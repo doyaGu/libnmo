@@ -37,7 +37,7 @@
 #include "object/nmo_class_ids.h"
 #include "object/nmo_object_repository.h"
 #include "object/nmo_context.h"
-#include "../../src/document/nmo_session.h"
+#include "../../src/document/document_internal.h"
 #include "type/nmo_type_query.h"
 
 #include <math.h>
@@ -1283,15 +1283,15 @@ static void check_file(const char *path, void *user)
     corpus_semantics_t *stats = (corpus_semantics_t *)user;
     stats->files++;
 
-    nmo_session_t *session = nmo_session_create(stats->ctx);
-    if (session == NULL || nmo_session_load_file(session, path, NULL, NULL) != NMO_OK) {
+    nmo_document_t *session = nmo_document_create(stats->ctx, NULL);
+    if (session == NULL || nmo_document_internal_load_file(session, path, NULL, NULL) != NMO_OK) {
         stats->load_errors++;
         printf("  %s: load failed\n", path);
-        nmo_session_destroy(session);
+        nmo_document_release(session);
         return;
     }
 
-    nmo_object_repository_t *repository = nmo_session_get_repository(session);
+    nmo_object_repository_t *repository = nmo_document_internal_repository(session);
     file_ctx_t file;
     file.stats = stats;
     file.path = path;
@@ -1316,7 +1316,7 @@ static void check_file(const char *path, void *user)
     }
     free(layers);
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
 }
 
 TEST(corpus_semantics_geometry, decoded_values_satisfy_engine_guarantees)

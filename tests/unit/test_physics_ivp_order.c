@@ -75,7 +75,7 @@ static nmo_object_id_t entity(engine_fixture_t *f, const char *name, float x, fl
     state->world_matrix[14] = z;
     state->current_mesh = nmo_ref_from_id(mesh);
     mesh_state->vertices = (nmo_vertex_t *)nmo_arena_alloc(
-        nmo_session_get_arena(f->session), 8u * sizeof(nmo_vertex_t), _Alignof(nmo_vertex_t));
+        nmo_document_internal_arena(f->session), 8u * sizeof(nmo_vertex_t), _Alignof(nmo_vertex_t));
     if (mesh_state->vertices == NULL) {
         return 0;
     }

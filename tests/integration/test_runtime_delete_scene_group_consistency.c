@@ -1,6 +1,6 @@
 #include "test_framework.h"
 #include "object/nmo_context.h"
-#include "../../src/document/nmo_session.h"
+#include "../../src/document/document_internal.h"
 #include "object/nmo_class_ids.h"
 #include "object/nmo_object_repository.h"
 #include "object/builtin/nmo_group_schemas.h"
@@ -11,19 +11,19 @@ TEST(runtime_delete_scene_group_consistency, delete_multiple_objects) {
     nmo_context_t *ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     ASSERT_NOT_NULL(repo);
 
     nmo_object_id_t ids[2] = {0, 0};
     ASSERT_EQ(
         NMO_OK,
-        nmo_session_create_object(session, NMO_CID_OBJECT, "scene-like", (nmo_guid_t){0, 0}, &ids[0], NULL));
+        nmo_document_internal_create_object(session, NMO_CID_OBJECT, "scene-like", (nmo_guid_t){0, 0}, &ids[0], NULL));
     ASSERT_EQ(
         NMO_OK,
-        nmo_session_create_object(session, NMO_CID_GROUP, "group-like", (nmo_guid_t){0, 0}, &ids[1], NULL));
+        nmo_document_internal_create_object(session, NMO_CID_GROUP, "group-like", (nmo_guid_t){0, 0}, &ids[1], NULL));
 
     nmo_object_t *group_obj = nmo_object_repository_find_by_id(repo, ids[1]);
     ASSERT_NOT_NULL(group_obj);
@@ -37,7 +37,7 @@ TEST(runtime_delete_scene_group_consistency, delete_multiple_objects) {
     nmo_runtime_report_t report = {0};
     ASSERT_EQ(
         NMO_OK,
-        nmo_session_destroy_objects(
+        nmo_document_internal_destroy_objects(
             session,
             &ids[0],
             1,
@@ -54,11 +54,11 @@ TEST(runtime_delete_scene_group_consistency, delete_multiple_objects) {
     nmo_object_id_t cascade_member = 0;
     ASSERT_EQ(
         NMO_OK,
-        nmo_session_create_object(session, NMO_CID_OBJECT, "cascade-member", (nmo_guid_t){0, 0}, &cascade_member, NULL));
+        nmo_document_internal_create_object(session, NMO_CID_OBJECT, "cascade-member", (nmo_guid_t){0, 0}, &cascade_member, NULL));
     nmo_object_id_t cascade_group = 0;
     ASSERT_EQ(
         NMO_OK,
-        nmo_session_create_object(session, NMO_CID_GROUP, "cascade-group", (nmo_guid_t){0, 0}, &cascade_group, NULL));
+        nmo_document_internal_create_object(session, NMO_CID_GROUP, "cascade-group", (nmo_guid_t){0, 0}, &cascade_group, NULL));
 
     nmo_object_t *cascade_group_obj = nmo_object_repository_find_by_id(repo, cascade_group);
     ASSERT_NOT_NULL(cascade_group_obj);
@@ -72,7 +72,7 @@ TEST(runtime_delete_scene_group_consistency, delete_multiple_objects) {
     report = (nmo_runtime_report_t){0};
     ASSERT_EQ(
         NMO_OK,
-        nmo_session_destroy_objects(
+        nmo_document_internal_destroy_objects(
             session,
             &cascade_member,
             1,
@@ -82,7 +82,7 @@ TEST(runtime_delete_scene_group_consistency, delete_multiple_objects) {
     ASSERT_NULL(nmo_object_repository_find_by_id(repo, cascade_member));
     ASSERT_NULL(nmo_object_repository_find_by_id(repo, cascade_group));
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 

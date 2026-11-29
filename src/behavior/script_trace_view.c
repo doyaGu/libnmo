@@ -135,7 +135,7 @@ NMO_API nmo_status_t nmo_behavior_trace_parameter_chain(
         return NMO_ERR_NOT_FOUND;
     }
 
-    if (nmo_document_internal_context(document) == NULL) {
+    if (nmo_document_get_context(document) == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
 
@@ -196,7 +196,7 @@ NMO_API nmo_status_t nmo_behavior_trace_script_tree(
         return NMO_ERR_NOT_FOUND;
     }
 
-    if (nmo_document_internal_context(document) == NULL) {
+    if (nmo_document_get_context(document) == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
 

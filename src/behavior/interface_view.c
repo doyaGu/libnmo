@@ -1,8 +1,8 @@
 #include "format/nmo_interface_view.h"
 
 #include "behavior_internal.h"
-#include "../document/nmo_session.h"
-#include "../document/nmo_session_pipeline.h"
+#include "../document/document_internal.h"
+#include "../document/nmo_document_pipeline.h"
 #include "object/nmo_class_ids.h"
 #include "type/nmo_object_guids.h"
 #include "object/nmo_object_repository.h"
@@ -57,7 +57,7 @@ static void nmo_interface_body_view_fill(
 }
 
 static nmo_status_t nmo_interface_view_get_data(
-    nmo_session_t *session,
+    nmo_document_t *document,
     nmo_object_id_t owner_behavior_id,
     const nmo_interface_data_t **out_data)
 {
@@ -68,19 +68,19 @@ static nmo_status_t nmo_interface_view_get_data(
     nmo_behavior_interface_diagnostics_t diagnostics = {0};
     nmo_status_t status = NMO_OK;
 
-    if (session == NULL || out_data == NULL) {
+    if (document == NULL || out_data == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
     *out_data = NULL;
 
-    status = nmo_session_ensure_behavior_acceleration(session);
+    status = nmo_document_internal_ensure_behavior_acceleration(document);
     if (status != NMO_OK) {
         return status;
     }
 
-    repository = nmo_session_get_repository(session);
-    registry = nmo_context_get_type_registry(nmo_session_get_context(session));
+    repository = nmo_document_internal_repository(document);
+    registry = nmo_context_get_type_registry(nmo_document_get_context(document));
     if (repository == NULL || registry == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -104,7 +104,7 @@ static nmo_status_t nmo_interface_view_get_data(
         return NMO_ERR_NOT_FOUND;
     }
     if (state->interface_data == NULL) {
-        nmo_session_get_behavior_interface_diagnostics(session, &diagnostics);
+        nmo_document_internal_get_behavior_interface_diagnostics(document, &diagnostics);
         if (diagnostics.attempted && diagnostics.status != NMO_OK) {
             return diagnostics.status;
         }
@@ -134,16 +134,15 @@ nmo_status_t nmo_interface_view_from_behavior(
     nmo_interface_view_t *out_view)
 {
     const nmo_interface_data_t *data = NULL;
-    nmo_session_t *session = nmo_document_internal_session(document);
 
-    if (session == NULL || out_view == NULL) {
+    if (document == NULL || out_view == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
     nmo_interface_view_clear(out_view);
 
     NMO_RETURN_IF_ERROR(nmo_interface_view_get_data(
-        session, owner_behavior_id, &data));
+        document, owner_behavior_id, &data));
 
     nmo_interface_view_fill_common(data, owner_behavior_id, out_view);
     out_view->behavior_id = data->script.behavior_id;
@@ -162,16 +161,15 @@ nmo_status_t nmo_interface_view_find_behavior(
 {
     const nmo_interface_data_t *data = NULL;
     size_t i = 0;
-    nmo_session_t *session = nmo_document_internal_session(document);
 
-    if (session == NULL || out_view == NULL) {
+    if (document == NULL || out_view == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
     nmo_interface_view_clear(out_view);
 
     NMO_RETURN_IF_ERROR(nmo_interface_view_get_data(
-        session, owner_behavior_id, &data));
+        document, owner_behavior_id, &data));
 
     if (behavior_id == owner_behavior_id || behavior_id == data->script.behavior_id) {
         return nmo_interface_view_from_behavior(document, owner_behavior_id, out_view);

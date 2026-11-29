@@ -138,9 +138,9 @@ static void check_interfaces(const char *path, void *user)
 {
     interface_stats_t *stats = (interface_stats_t *)user;
     stats->files++;
-    nmo_session_t *session = load_session(stats->ctx, path);
+    nmo_document_t *session = load_session(stats->ctx, path);
     if (session == NULL) return;
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     nmo_behavior_interface_parse_stats_t parse_stats;
     (void)nmo_behavior_parse_all_interfaces_ex(repo, NULL, &parse_stats);
     for (size_t i = 0; i < nmo_object_repository_get_count(repo); i++) {
@@ -175,7 +175,7 @@ static void check_interfaces(const char *path, void *user)
         }
         nmo_arena_destroy(arena);
     }
-    nmo_session_destroy(session);
+    nmo_document_release(session);
 }
 
 TEST(corpus_chunk_roundtrip, parsed_interfaces_write_back_to_their_chunk)

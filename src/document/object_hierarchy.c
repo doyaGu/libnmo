@@ -2,8 +2,7 @@
 
 #include "document_internal.h"
 #include "object/nmo_context.h"
-#include "nmo_session.h"
-#include "nmo_session_pipeline.h"
+#include "nmo_document_pipeline.h"
 #include "format/nmo_object.h"
 #include "object/nmo_ref_enumerate.h"
 
@@ -104,8 +103,7 @@ static bool tree_ownership_visitor(
 bool nmo_object_hierarchy_build(nmo_context_t *ctx,
                                 nmo_document_t *document,
                                 nmo_object_hierarchy_t *out_hierarchy) {
-    nmo_session_t *session = nmo_document_internal_session(document);
-    if (!ctx || !session || !out_hierarchy) {
+    if (!ctx || !document || !out_hierarchy) {
         return false;
     }
 
@@ -113,7 +111,7 @@ bool nmo_object_hierarchy_build(nmo_context_t *ctx,
 
     nmo_object_t **objects = NULL;
     size_t object_count = 0;
-    if (nmo_session_get_objects(session, &objects, &object_count) != NMO_OK) {
+    if (nmo_document_internal_get_objects(document, &objects, &object_count) != NMO_OK) {
         return false;
     }
 

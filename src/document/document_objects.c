@@ -141,7 +141,7 @@ nmo_status_t nmo_document_import_json(
 {
     if (out_fields_written != NULL) *out_fields_written = 0;
     if (document == NULL || json == NULL) return NMO_ERR_INVALID_ARGUMENT;
-    if (nmo_document_internal_is_partial_load(document)) {
+    if (nmo_document_is_partial_load(document)) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR,
                          "A document loaded with a partial profile cannot be edited");
     }

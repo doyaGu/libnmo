@@ -743,7 +743,7 @@ TEST(engine_narratives, attach_block_keeps_created_output_and_flow_when_class_is
 /* The owner's state at x, saved as a chunk (its initial value) */
 static nmo_chunk_t *entity_ic(engine_fixture_t *f, nmo_object_id_t id, float x)
 {
-    nmo_arena_t *arena = nmo_session_get_arena(f->session);
+    nmo_arena_t *arena = nmo_document_internal_arena(f->session);
     nmo_3dentity_state_t saved = *(nmo_3dentity_state_t *)fixture_state(f, id);
     saved.world_matrix[12] = x;
     nmo_chunk_t *chunk = nmo_chunk_create(arena);
@@ -776,7 +776,7 @@ static void install_level_scene(engine_fixture_t *f, const nmo_object_id_t *ids,
         descs[i].flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
         descs[i].initial_value = ics[i];
     }
-    nmo_arena_t *arena = nmo_session_get_arena(f->session);
+    nmo_arena_t *arena = nmo_document_internal_arena(f->session);
     nmo_chunk_t *chunk = nmo_chunk_create(arena);
     ASSERT_NOT_NULL(chunk);
     chunk->class_id = NMO_CID_SCENE;

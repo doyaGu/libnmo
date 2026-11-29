@@ -1177,7 +1177,7 @@ NMO_API nmo_status_t nmo_behavior_edit_fold_analyze(
     nmo_document_t *document,
     const nmo_behavior_fold_desc_t *desc,
     nmo_behavior_fold_report_t *report) {
-    nmo_context_t *ctx = nmo_document_internal_context(document);
+    nmo_context_t *ctx = nmo_document_get_context(document);
     if (!document || !ctx) {
         if (report) {
             memset(report, 0, sizeof(*report));
@@ -1193,7 +1193,7 @@ NMO_API nmo_status_t nmo_behavior_edit_fold_apply(
     nmo_document_t *document,
     const nmo_behavior_fold_desc_t *desc,
     nmo_behavior_fold_report_t *report) {
-    nmo_context_t *ctx = nmo_document_internal_context(document);
+    nmo_context_t *ctx = nmo_document_get_context(document);
     if (!document || !ctx) {
         if (report) {
             memset(report, 0, sizeof(*report));
@@ -1209,7 +1209,7 @@ NMO_API nmo_status_t nmo_behavior_edit_fold(
     nmo_document_t *document,
     const nmo_behavior_fold_desc_t *desc,
     nmo_behavior_fold_report_t *report) {
-    nmo_context_t *ctx = nmo_document_internal_context(document);
+    nmo_context_t *ctx = nmo_document_get_context(document);
     if (!document || !ctx) {
         if (report) {
             memset(report, 0, sizeof(*report));
@@ -1227,7 +1227,7 @@ NMO_API nmo_status_t nmo_behavior_edit_fold_in_script_tx(
     nmo_behavior_fold_report_t *report) {
     nmo_document_t *document = nmo_script_edit_document(tx);
     nmo_document_edit_t *edit = nmo_script_edit_document_edit(tx);
-    nmo_context_t *ctx = nmo_document_internal_context(document);
+    nmo_context_t *ctx = nmo_document_get_context(document);
     if (!tx || !document || !edit || !ctx) {
         if (report) {
             memset(report, 0, sizeof(*report));

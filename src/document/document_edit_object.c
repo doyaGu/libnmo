@@ -93,7 +93,7 @@ nmo_status_t nmo_object_edit_create(
             desc->class_id,
             desc->name,
             desc->type_guid,
-            &object_id);
+            &object_id, NULL);
     if (create_result != NMO_OK) {
         return create_result;
     }
@@ -105,7 +105,7 @@ nmo_status_t nmo_object_edit_create(
             edit->document,
             &object_id,
             1,
-            NMO_RUNTIME_REQUEST_DEFAULT);
+            NMO_RUNTIME_REQUEST_DEFAULT, NULL);
         return track_result;
     }
 
@@ -115,7 +115,7 @@ nmo_status_t nmo_object_edit_create(
             edit->document,
             &object_id,
             1,
-            NMO_RUNTIME_REQUEST_DEFAULT);
+            NMO_RUNTIME_REQUEST_DEFAULT, NULL);
         return attribute_result;
     }
 
@@ -155,7 +155,7 @@ nmo_status_t nmo_object_edit_copy(
             for (size_t j = i; j < count; ++j) {
                 if (out_ids[j] != 0u) {
                     (void)nmo_document_internal_destroy_objects(
-                        edit->document, &out_ids[j], 1, NMO_RUNTIME_REQUEST_DEFAULT);
+                        edit->document, &out_ids[j], 1, NMO_RUNTIME_REQUEST_DEFAULT, NULL);
                 }
             }
             return status;

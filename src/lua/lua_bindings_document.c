@@ -8,7 +8,7 @@
 #include "lua/nmo_lua_runtime.h"
 #include "object/nmo_object_index.h"
 #include "object/nmo_object_query.h"
-#include "../document/nmo_session_pipeline.h"
+#include "../document/nmo_document_pipeline.h"
 #include "lauxlib.h"
 
 static void nmo_lua_document_push_guid_string(lua_State *state, nmo_guid_t guid)
@@ -414,7 +414,6 @@ static nmo_status_t lua_document_edit_finish(nmo_document_edit_t *edit, nmo_stat
 static int nmo_lua_document_add_included_file(lua_State *state)
 {
     nmo_document_t *document = NULL;
-    nmo_session_t *session = NULL;
     const char *name = NULL;
     size_t data_size = 0u;
     const char *data = NULL;
@@ -428,10 +427,6 @@ static int nmo_lua_document_add_included_file(lua_State *state)
         return nmo_lua_raise_last_error(state, status, "Invalid document handle");
     }
 
-    session = nmo_document_internal_session(document);
-    if (session == NULL) {
-        return nmo_lua_raise_last_error(state, NMO_ERR_INVALID_STATE, "Document is detached");
-    }
 
     name = luaL_checkstring(state, 2);
     data = luaL_checklstring(state, 3, &data_size);
@@ -458,7 +453,7 @@ static int nmo_lua_document_add_included_file(lua_State *state)
 
             status = nmo_lua_collect_object_id_array(state,
                                                      4,
-                                                     session,
+                                                     document,
                                                      arena,
                                                      &owner_ids,
                                                      &owner_count);
@@ -529,7 +524,6 @@ static int nmo_lua_document_replace_included_file(lua_State *state)
 static int nmo_lua_document_set_included_file_owners(lua_State *state)
 {
     nmo_document_t *document = NULL;
-    nmo_session_t *session = NULL;
     uint32_t file_index = 0u;
     nmo_arena_t *arena = NULL;
     nmo_object_id_t *owner_ids = NULL;
@@ -540,10 +534,6 @@ static int nmo_lua_document_set_included_file_owners(lua_State *state)
         return nmo_lua_raise_last_error(state, status, "Invalid document handle");
     }
 
-    session = nmo_document_internal_session(document);
-    if (session == NULL) {
-        return nmo_lua_raise_last_error(state, NMO_ERR_INVALID_STATE, "Document is detached");
-    }
 
     file_index = nmo_lua_document_check_included_file_index(state, 2);
     if (!lua_isnoneornil(state, 3)) {
@@ -562,7 +552,7 @@ static int nmo_lua_document_set_included_file_owners(lua_State *state)
 
             status = nmo_lua_collect_object_id_array(state,
                                                      3,
-                                                     session,
+                                                     document,
                                                      arena,
                                                      &owner_ids,
                                                      &owner_count);
@@ -682,14 +672,13 @@ static int nmo_lua_document_rebuild_indexes(lua_State *state)
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(state, status, "Invalid document handle");
     }
-    nmo_session_t *session = nmo_document_internal_session(document);
 
     status = nmo_lua_check_optional_flags_arg(state, 2, 0u, &flags);
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(state, status, "Invalid index rebuild flags");
     }
 
-    status = nmo_session_rebuild_indexes(session, flags);
+    status = nmo_document_internal_rebuild_indexes(document, flags);
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(state, status, "Failed to rebuild document indexes");
     }
@@ -706,9 +695,8 @@ static int nmo_lua_document_object_index_stats(lua_State *state)
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(state, status, "Invalid document handle");
     }
-    nmo_session_t *session = nmo_document_internal_session(document);
 
-    status = nmo_session_get_object_index_stats(session, &stats);
+    status = nmo_document_internal_get_object_index_stats(document, &stats);
     if (status == NMO_ERR_NOT_FOUND) {
         lua_pushnil(state);
         return 1;
@@ -730,14 +718,13 @@ static int nmo_lua_document_invalidate_object_query(lua_State *state)
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(state, status, "Invalid document handle");
     }
-    nmo_session_t *session = nmo_document_internal_session(document);
 
     status = nmo_lua_check_optional_flags_arg(state, 2, NMO_OBJECT_QUERY_INDEX_ALL, &flags);
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(state, status, "Invalid query index flags");
     }
 
-    nmo_session_invalidate_object_query(session, flags);
+    nmo_document_internal_invalidate_object_query(document, flags);
     return 0;
 }
 
@@ -787,9 +774,8 @@ static int nmo_lua_document_behavior_interface_diagnostics(lua_State *state)
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(state, status, "Invalid document handle");
     }
-    nmo_session_t *session = nmo_document_internal_session(document);
 
-    nmo_session_get_behavior_interface_diagnostics(session, &diag);
+    nmo_document_internal_get_behavior_interface_diagnostics(document, &diag);
     nmo_lua_document_push_behavior_interface_diagnostics(state, &diag);
     return 1;
 }

@@ -36,7 +36,7 @@ static nmo_status_t commit_destroy_object(nmo_document_edit_t *edit, void *paylo
         edit->document,
         &action->id,
         1,
-        NMO_RUNTIME_REQUEST_STRICT | NMO_RUNTIME_REQUEST_DEFER_CACHE_INVALIDATION);
+        NMO_RUNTIME_REQUEST_STRICT | NMO_RUNTIME_REQUEST_DEFER_CACHE_INVALIDATION, NULL);
 }
 
 nmo_status_t nmo_behavior_edit_add_link(

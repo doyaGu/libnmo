@@ -38,7 +38,7 @@ static void begin(position_fixture_t *g, const eng_vector_t *points, size_t coun
     child->world_matrix[12] = 5; child->world_matrix[13] = 7; child->world_matrix[14] = 9;
     g->path = fixture_create(&g->f,NMO_CID_CURVE,"Path"); nmo_curve_state_t *path = fixture_state(&g->f,g->path); ASSERT_NOT_NULL(path);
     path->opened = 1; path->control_point_count = (uint32_t)count;
-    path->control_point_ids = nmo_arena_alloc(nmo_session_get_arena(g->f.session),count*sizeof(nmo_ref_t),_Alignof(nmo_ref_t)); ASSERT_NOT_NULL(path->control_point_ids);
+    path->control_point_ids = nmo_arena_alloc(nmo_document_internal_arena(g->f.session),count*sizeof(nmo_ref_t),_Alignof(nmo_ref_t)); ASSERT_NOT_NULL(path->control_point_ids);
     for (size_t i = 0; i < count; i++) {
         g->points[i] = fixture_create(&g->f,NMO_CID_CURVEPOINT,"Point"); nmo_curvepoint_state_t *p = fixture_state(&g->f,g->points[i]); ASSERT_NOT_NULL(p);
         p->base.parent = nmo_ref_from_id(g->path); p->base.has_entityndata_chunk = 1; p->curve = nmo_ref_from_id(g->path); p->linear = 1;
@@ -279,7 +279,7 @@ TEST(engine_position_on_curve, loaded_and_copied_followers_preserve_native_reset
     nmo_beobject_state_t *owner = fixture_state(&g.f,g.f.owner_id); owner->has_single_activity = 1; owner->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE;
     nmo_behavior_state_t *script = fixture_state(&g.f,g.f.script_id);
     script->has_single_activity = 1; script->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
-    const char *path = NMO_TEST_SCRATCH_FILE("engine_position_on_curve.cmo"); ASSERT_EQ(NMO_OK,nmo_session_save_file(g.f.session,path,NULL,NULL));
+    const char *path = NMO_TEST_SCRATCH_FILE("engine_position_on_curve.cmo"); ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(g.f.session,path,NULL,NULL));
     for (int started = 0; started < 2; started++) {
         engine_fixture_t host; fixture_begin_document(&host); fixture_begin_edit(&host);
         nmo_engine_options_t options = nmo_engine_options_default(); options.fail_on = NMO_ENGINE_FAIL_ALL; fixture_commit(&host,&options);

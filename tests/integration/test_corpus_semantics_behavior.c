@@ -48,7 +48,7 @@
 #include "object/nmo_statesave_ids.h"
 #include "object/nmo_context.h"
 #include "../../src/document/nmo_deserializer.h"
-#include "../../src/document/nmo_session.h"
+#include "../../src/document/document_internal.h"
 #include "type/nmo_object_guids.h"
 #include "type/nmo_operation_system.h"
 #include "type/nmo_param_guids.h"
@@ -1845,11 +1845,11 @@ static void check_file(const char *path, void *user)
     corpus_semantics_t *stats = (corpus_semantics_t *)user;
     stats->files++;
 
-    nmo_session_t *session = nmo_session_create(stats->ctx);
-    if (session == NULL || nmo_session_load_file(session, path, NULL, NULL) != NMO_OK) {
+    nmo_document_t *session = nmo_document_create(stats->ctx, NULL);
+    if (session == NULL || nmo_document_internal_load_file(session, path, NULL, NULL) != NMO_OK) {
         stats->load_errors++;
         printf("  %s: load failed\n", path);
-        nmo_session_destroy(session);
+        nmo_document_release(session);
         return;
     }
 
@@ -1857,8 +1857,8 @@ static void check_file(const char *path, void *user)
     memset(&file, 0, sizeof(file));
     file.stats = stats;
     file.path = path;
-    file.repo = nmo_session_get_repository(session);
-    file.arena = nmo_session_get_arena(session);
+    file.repo = nmo_document_internal_repository(session);
+    file.arena = nmo_document_internal_arena(session);
     file.types = nmo_context_get_type_registry(stats->ctx);
     file.ops = nmo_context_get_operation_registry(stats->ctx);
     file.bbs = nmo_context_get_bb_registry(stats->ctx);
@@ -1913,7 +1913,7 @@ static void check_file(const char *path, void *user)
 
     free(file.facts);
     free(file.slots);
-    nmo_session_destroy(session);
+    nmo_document_release(session);
 }
 
 TEST(corpus_semantics_behavior, decoded_graphs_and_parameters_satisfy_engine_guarantees)

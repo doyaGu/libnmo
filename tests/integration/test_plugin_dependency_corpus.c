@@ -9,7 +9,7 @@
 #include "core/nmo_guid.h"
 #include "object/nmo_context.h"
 #include "../../src/document/nmo_deserializer.h"
-#include "../../src/document/nmo_session.h"
+#include "../../src/document/document_internal.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -44,7 +44,7 @@ static void scan_plugin_dependencies_for_file(
 {
     stats->files_seen++;
 
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     if (session == NULL) {
         stats->load_errors++;
         record_first_error(stats, "failed to create session for %s", path);
@@ -58,18 +58,18 @@ static void scan_plugin_dependencies_for_file(
     if (st != NMO_OK) {
         stats->load_errors++;
         record_first_error(stats, "metadata load failed for %s with status %d", path, (int)st);
-        nmo_session_destroy(session);
+        nmo_document_release(session);
         return;
     }
 
     stats->files_loaded++;
 
     const nmo_plugin_diagnostics_t *diag =
-        nmo_session_get_plugin_diagnostics(session);
+        nmo_document_get_plugin_diagnostics(session);
     if (diag == NULL) {
         stats->load_errors++;
         record_first_error(stats, "plugin diagnostics unavailable for %s", path);
-        nmo_session_destroy(session);
+        nmo_document_release(session);
         return;
     }
 
@@ -89,7 +89,7 @@ static void scan_plugin_dependencies_for_file(
         }
     }
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
 }
 
 typedef struct plugin_corpus_scan {

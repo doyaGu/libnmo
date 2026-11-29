@@ -1562,7 +1562,7 @@ static nmo_object_id_t unit_cube(engine_fixture_t *f, const char *name, float x,
     if (object == 0 || state == NULL) {
         return 0;
     }
-    state->vertices = (nmo_vertex_t *)nmo_arena_alloc(nmo_session_get_arena(f->session), 8u * sizeof(nmo_vertex_t),
+    state->vertices = (nmo_vertex_t *)nmo_arena_alloc(nmo_document_internal_arena(f->session), 8u * sizeof(nmo_vertex_t),
                                                       _Alignof(nmo_vertex_t));
     if (state->vertices == NULL) {
         return 0;
@@ -1589,7 +1589,7 @@ static nmo_object_id_t square_curve(engine_fixture_t *f, nmo_object_id_t points[
     state->base.has_entityndata_chunk = 1;
     state->control_point_count = 4;
     state->opened = 0;
-    state->control_point_ids = (nmo_ref_t *)nmo_arena_alloc(nmo_session_get_arena(f->session), 4 * sizeof(nmo_ref_t),
+    state->control_point_ids = (nmo_ref_t *)nmo_arena_alloc(nmo_document_internal_arena(f->session), 4 * sizeof(nmo_ref_t),
                                                             _Alignof(nmo_ref_t));
     if (state->control_point_ids == NULL) {
         return 0;
@@ -1805,7 +1805,7 @@ static nmo_object_id_t grid_object(engine_fixture_t *f, const char *name, int si
     if (object == 0 || state == NULL) {
         return 0;
     }
-    nmo_arena_t *arena = nmo_session_get_arena(f->session);
+    nmo_arena_t *arena = nmo_document_internal_arena(f->session);
     uint32_t count = (uint32_t)(side * side), faces = (uint32_t)(2 * (side - 1) * (side - 1));
     state->vertices = (nmo_vertex_t *)nmo_arena_alloc(arena, count * sizeof(nmo_vertex_t), _Alignof(nmo_vertex_t));
     state->faces = (nmo_face_t *)nmo_arena_alloc(arena, faces * sizeof(nmo_face_t), _Alignof(nmo_face_t));
@@ -2001,7 +2001,7 @@ TEST(engine_tt, high_map_meshform_raises_vertices_by_texel_alpha)
     ASSERT_TRUE(ground && texture && material);
     ((nmo_material_state_t *)fixture_state(&f, material))->textures[0] = nmo_ref_from_id(texture);
     nmo_mesh_state_t *state = (nmo_mesh_state_t *)fixture_state(&f, mesh);
-    state->material_groups = (nmo_material_group_t *)nmo_arena_alloc(nmo_session_get_arena(f.session),
+    state->material_groups = (nmo_material_group_t *)nmo_arena_alloc(nmo_document_internal_arena(f.session),
                                                                      sizeof(nmo_material_group_t),
                                                                      _Alignof(nmo_material_group_t));
     ASSERT_TRUE(state->material_groups != NULL);

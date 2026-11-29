@@ -94,11 +94,11 @@ static nmo_status_t script_edit_find_message_manager_value(
     uint32_t *out_value)
 {
     const nmo_file_state_t *file_state = NULL;
-    if (!tx || !tx->session || !name || !out_value) {
+    if (!tx || !tx->document || !name || !out_value) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    file_state = nmo_session_get_file_state(tx->session);
+    file_state = nmo_document_get_file_state(tx->document);
     if (!file_state || !file_state->manager_data) {
         return NMO_ERR_NOT_FOUND;
     }
@@ -111,7 +111,7 @@ static nmo_status_t script_edit_find_message_manager_value(
         }
 
         nmo_chunk_t *chunk =
-            nmo_chunk_clone(manager->chunk, nmo_session_get_arena(tx->session));
+            nmo_chunk_clone(manager->chunk, nmo_document_internal_arena(tx->document));
         if (!chunk) {
             return NMO_ERR_NOMEM;
         }
@@ -170,11 +170,11 @@ static nmo_status_t script_edit_find_attribute_manager_value(
     uint32_t *out_value)
 {
     const nmo_file_state_t *file_state = NULL;
-    if (!tx || !tx->session || !name || !out_value) {
+    if (!tx || !tx->document || !name || !out_value) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    file_state = nmo_session_get_file_state(tx->session);
+    file_state = nmo_document_get_file_state(tx->document);
     if (!file_state || !file_state->manager_data) {
         return NMO_ERR_NOT_FOUND;
     }
@@ -187,7 +187,7 @@ static nmo_status_t script_edit_find_attribute_manager_value(
         }
 
         nmo_chunk_t *chunk =
-            nmo_chunk_clone(manager->chunk, nmo_session_get_arena(tx->session));
+            nmo_chunk_clone(manager->chunk, nmo_document_internal_arena(tx->document));
         if (!chunk) {
             return NMO_ERR_NOMEM;
         }
@@ -719,7 +719,7 @@ bool script_edit_resolve_parameter_owner(
 }
 
 static bool script_edit_resolve_common_parent_graph(
-    nmo_session_t *session,
+    nmo_document_t *document,
     nmo_object_id_t left_owner_id,
     nmo_object_id_t right_owner_id,
     nmo_object_id_t *out_parent_behavior_id)
@@ -730,7 +730,7 @@ static bool script_edit_resolve_common_parent_graph(
     if (out_parent_behavior_id) {
         *out_parent_behavior_id = 0u;
     }
-    if (!session || left_owner_id == 0u || right_owner_id == 0u) {
+    if (!document || left_owner_id == 0u || right_owner_id == 0u) {
         return false;
     }
 
@@ -741,7 +741,7 @@ static bool script_edit_resolve_common_parent_graph(
         return true;
     }
 
-    if (script_edit_behavior_is_direct_graph_member(session,
+    if (script_edit_behavior_is_direct_graph_member(document,
                                                     right_owner_id,
                                                     left_owner_id)) {
         if (out_parent_behavior_id) {
@@ -749,7 +749,7 @@ static bool script_edit_resolve_common_parent_graph(
         }
         return true;
     }
-    if (script_edit_behavior_is_direct_graph_member(session,
+    if (script_edit_behavior_is_direct_graph_member(document,
                                                     left_owner_id,
                                                     right_owner_id)) {
         if (out_parent_behavior_id) {
@@ -759,10 +759,10 @@ static bool script_edit_resolve_common_parent_graph(
     }
 
     /* a root (a script) has no parent */
-    if (!script_edit_find_direct_parent_behavior(session, left_owner_id, &left_parent_id)) {
+    if (!script_edit_find_direct_parent_behavior(document, left_owner_id, &left_parent_id)) {
         left_parent_id = 0u;
     }
-    if (!script_edit_find_direct_parent_behavior(session, right_owner_id, &right_parent_id)) {
+    if (!script_edit_find_direct_parent_behavior(document, right_owner_id, &right_parent_id)) {
         right_parent_id = 0u;
     }
 
@@ -786,7 +786,7 @@ static bool script_edit_resolve_common_parent_graph(
                 return true;
             }
             nmo_object_id_t next = 0u;
-            if (!script_edit_find_direct_parent_behavior(session, parent, &next)) {
+            if (!script_edit_find_direct_parent_behavior(document, parent, &next)) {
                 break;
             }
             parent = next;
@@ -805,7 +805,7 @@ static bool script_edit_resolve_common_parent_graph(
                 return true;
             }
             nmo_object_id_t next = 0u;
-            if (!script_edit_find_direct_parent_behavior(session, up, &next)) {
+            if (!script_edit_find_direct_parent_behavior(document, up, &next)) {
                 break;
             }
             up = next;
@@ -823,7 +823,7 @@ bool script_edit_graph_can_read(nmo_script_edit_tx_t *tx,
     if (!script_edit_resolve_parameter_owner(tx, index, parameter_id, &owner)) {
         return false;
     }
-    if (script_edit_resolve_common_parent_graph(tx->session, owner.owner_id, graph_id, NULL)) {
+    if (script_edit_resolve_common_parent_graph(tx->document, owner.owner_id, graph_id, NULL)) {
         return true;
     }
     nmo_object_repository_t *repo = nmo_document_internal_repository(tx->document);
@@ -1076,7 +1076,7 @@ bool script_edit_parameter_has_live_connections(
     const nmo_type_registry_t *registry = NULL;
     size_t object_count = 0;
 
-    if (!tx || !tx->session || parameter_id == 0u) {
+    if (!tx || !tx->document || parameter_id == 0u) {
         return false;
     }
 
@@ -1174,7 +1174,7 @@ nmo_object_id_t script_edit_input_value_holder(
     nmo_object_repository_t *repo = nmo_document_internal_repository(tx->document);
     nmo_object_id_t holder_id = 0u;
     if (script_edit_find_behavior_state_in_repo(registry, repo, input_owner_id, NULL) != NULL) {
-        if (!script_edit_find_direct_parent_behavior(tx->session, input_owner_id, &holder_id)) {
+        if (!script_edit_find_direct_parent_behavior(tx->document, input_owner_id, &holder_id)) {
             holder_id = input_owner_id;
         }
         return holder_id;
@@ -1192,7 +1192,7 @@ static nmo_status_t script_edit_detach_parameter_references(
     nmo_object_t *object = NULL;
     size_t object_count = 0;
 
-    if (!tx || !tx->edit || !tx->session || parameter_id == 0u) {
+    if (!tx || !tx->edit || !tx->document || parameter_id == 0u) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
@@ -1934,7 +1934,7 @@ NMO_API nmo_status_t nmo_script_edit_connect_parameter(
     /* a block reads a parameter of its graphs, of a block next to it, or a
      * local of any behavior (a "foreign local"), as Virtools allows; an
      * output writes into the same, or into a local of any behavior */
-    if (!script_edit_resolve_common_parent_graph(tx->session,
+    if (!script_edit_resolve_common_parent_graph(tx->document,
                                                  source_owner.owner_id,
                                                  target_owner.owner_id,
                                                  &common_parent_id) &&

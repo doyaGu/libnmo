@@ -446,7 +446,7 @@ bool nmo_behavior_graph_build(nmo_document_t *document,
 
     memset(out_graph, 0, sizeof(*out_graph));
 
-    ctx = nmo_document_internal_context(document);
+    ctx = nmo_document_get_context(document);
     registry = (nmo_type_registry_t *)nmo_document_internal_type_registry(document);
     repo = nmo_document_internal_repository(document);
     if (!registry || !repo) {

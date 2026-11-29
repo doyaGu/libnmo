@@ -22,7 +22,7 @@ static int file_exists(const char *path) {
     return 1;
 }
 
-static int collect_runtime_load_stats(const nmo_session_t *session,
+static int collect_runtime_load_stats(const nmo_document_t *session,
                                       const char *path,
                                       nmo_runtime_load_stats_t *out_stats) {
     if (session == NULL || out_stats == NULL) {
@@ -30,7 +30,7 @@ static int collect_runtime_load_stats(const nmo_session_t *session,
     }
 
     memset(out_stats, 0, sizeof(*out_stats));
-    int stats_result = nmo_session_get_runtime_load_stats(session, out_stats);
+    int stats_result = nmo_document_get_runtime_load_stats(session, out_stats);
     if (stats_result != NMO_OK) {
         printf("FAILED: runtime load stats unavailable (%s, error %d)\n",
                path, stats_result);
@@ -78,12 +78,12 @@ static int validate_runtime_load_no_regression(
     return 0;
 }
 
-static uint32_t find_object_class_id(const nmo_session_t *session, uint32_t object_id) {
+static uint32_t find_object_class_id(const nmo_document_t *session, uint32_t object_id) {
     if (session == NULL || object_id == 0) {
         return 0;
     }
 
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     if (repo == NULL) {
         return 0;
     }
@@ -96,8 +96,8 @@ static uint32_t find_object_class_id(const nmo_session_t *session, uint32_t obje
     return obj->class_id;
 }
 
-static int has_behavior_chunk_diff(const nmo_session_t *session1,
-                                   const nmo_session_t *session2,
+static int has_behavior_chunk_diff(const nmo_document_t *session1,
+                                   const nmo_document_t *session2,
                                    const nmo_comparison_result_t *result) {
     if (result == NULL) {
         return 0;
@@ -155,8 +155,8 @@ static int run_behavior_roundtrip(const char *input_file) {
         return 1;
     }
 
-    nmo_session_t *load1 = nmo_session_create(ctx);
-    nmo_session_t *load2 = NULL;
+    nmo_document_t *load1 = nmo_document_create(ctx, NULL);
+    nmo_document_t *load2 = NULL;
     int failed = 0;
 
     if (load1 == NULL) {
@@ -165,7 +165,7 @@ static int run_behavior_roundtrip(const char *input_file) {
         return 1;
     }
 
-    if (nmo_session_load_file(load1, input_file, NULL, NULL) != NMO_OK) {
+    if (nmo_document_internal_load_file(load1, input_file, NULL, NULL) != NMO_OK) {
         printf("FAILED: first load (%s)\n", input_file);
         failed = 1;
         goto cleanup;
@@ -178,20 +178,20 @@ static int run_behavior_roundtrip(const char *input_file) {
 
     nmo_save_options_t save_opts = nmo_save_options_default();
     save_opts.flags |= NMO_SAVE_REQUIRE_SCHEMA;
-    if (nmo_session_save_file(load1, temp_file, &save_opts, NULL) != NMO_OK) {
+    if (nmo_document_internal_save_file(load1, temp_file, &save_opts, NULL) != NMO_OK) {
         printf("FAILED: save (%s)\n", temp_file);
         failed = 1;
         goto cleanup;
     }
 
-    load2 = nmo_session_create(ctx);
+    load2 = nmo_document_create(ctx, NULL);
     if (load2 == NULL) {
         printf("FAILED: second session creation (%s)\n", input_file);
         failed = 1;
         goto cleanup;
     }
 
-    if (nmo_session_load_file(load2, temp_file, NULL, NULL) != NMO_OK) {
+    if (nmo_document_internal_load_file(load2, temp_file, NULL, NULL) != NMO_OK) {
         printf("FAILED: second load (%s)\n", temp_file);
         failed = 1;
         goto cleanup;
@@ -211,9 +211,11 @@ static int run_behavior_roundtrip(const char *input_file) {
     nmo_comparison_result_init(&cmp);
     nmo_document_t *doc1 = NULL;
     nmo_document_t *doc2 = NULL;
-    int compare_err = nmo_session_borrow_document(load1, &doc1);
+    doc1 = nmo_document_retain(load1);
+    int compare_err = doc1 != NULL ? NMO_OK : NMO_ERR_INVALID_ARGUMENT;
     if (compare_err == NMO_OK) {
-        compare_err = nmo_session_borrow_document(load2, &doc2);
+        doc2 = nmo_document_retain(load2);
+        compare_err = doc2 != NULL ? NMO_OK : NMO_ERR_INVALID_ARGUMENT;
     }
     if (compare_err == NMO_OK) {
         compare_err = nmo_document_compare(
@@ -246,9 +248,9 @@ static int run_behavior_roundtrip(const char *input_file) {
 
 cleanup:
     if (load2 != NULL) {
-        nmo_session_destroy(load2);
+        nmo_document_release(load2);
     }
-    nmo_session_destroy(load1);
+    nmo_document_release(load1);
     nmo_context_release(ctx);
     if (!failed) {
         remove(temp_file);

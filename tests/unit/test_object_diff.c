@@ -3,8 +3,8 @@
 #include "document/nmo_document.h"
 #include "object/nmo_context.h"
 #include "object/nmo_object_diff.h"
-#include "../../src/document/nmo_session.h"
-#include "../../src/document/nmo_session_pipeline.h"
+#include "../../src/document/document_internal.h"
+#include "../../src/document/nmo_document_pipeline.h"
 #include "core/nmo_array.h"
 #include "core/nmo_guid.h"
 #include "format/nmo_chunk_api.h"
@@ -79,8 +79,8 @@ typedef struct {
 
 typedef struct {
     nmo_context_t *ctx;
-    nmo_session_t *ses1;
-    nmo_session_t *ses2;
+    nmo_document_t *ses1;
+    nmo_document_t *ses2;
     nmo_document_t *doc1;
     nmo_document_t *doc2;
 } diff_fixture_t;
@@ -320,14 +320,14 @@ static bool fixture_init(diff_fixture_t *fx) {
         fixture_destroy(fx);
         return false;
     }
-    fx->ses1 = nmo_session_create(fx->ctx);
-    fx->ses2 = nmo_session_create(fx->ctx);
+    fx->ses1 = nmo_document_create(fx->ctx, NULL);
+    fx->ses2 = nmo_document_create(fx->ctx, NULL);
     if (!fx->ses1 || !fx->ses2) {
         fixture_destroy(fx);
         return false;
     }
-    if (nmo_session_borrow_document(fx->ses1, &fx->doc1) != NMO_OK ||
-        nmo_session_borrow_document(fx->ses2, &fx->doc2) != NMO_OK) {
+    if ((fx->doc1 = nmo_document_retain(fx->ses1)) == NULL ||
+        (fx->doc2 = nmo_document_retain(fx->ses2)) == NULL) {
         fixture_destroy(fx);
         return false;
     }
@@ -337,20 +337,20 @@ static bool fixture_init(diff_fixture_t *fx) {
 static void fixture_destroy(diff_fixture_t *fx) {
     if (fx->doc1) nmo_document_release(fx->doc1);
     if (fx->doc2) nmo_document_release(fx->doc2);
-    if (fx->ses1) nmo_session_destroy(fx->ses1);
-    if (fx->ses2) nmo_session_destroy(fx->ses2);
+    if (fx->ses1) nmo_document_release(fx->ses1);
+    if (fx->ses2) nmo_document_release(fx->ses2);
     if (fx->ctx) nmo_context_release(fx->ctx);
     memset(fx, 0, sizeof(*fx));
 }
 
 static nmo_object_t *add_object(nmo_context_t *ctx,
-                                nmo_session_t *ses,
+                                nmo_document_t *ses,
                                 nmo_object_id_t id,
                                 nmo_class_id_t class_id,
                                 const char *name,
                                 size_t state_size) {
     const nmo_allocator_t *allocator = nmo_context_get_allocator(ctx);
-    nmo_object_repository_t *repo = nmo_session_get_repository(ses);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(ses);
     nmo_object_t *obj = nmo_object_create(allocator, id, class_id);
     if (!obj) return NULL;
     if (name && nmo_object_set_name(obj, name) != NMO_OK) {

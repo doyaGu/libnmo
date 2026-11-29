@@ -17,19 +17,19 @@ nmo_status_t write_probe_open(write_semantic_probe_t *probe, const char *path) {
     probe->ctx = nmo_context_create(&desc);
     if (!probe->ctx) return NMO_ERR_NOMEM;
 
-    probe->session = nmo_session_create(probe->ctx);
+    probe->session = nmo_document_create(probe->ctx, NULL);
     if (!probe->session) {
         nmo_context_release(probe->ctx);
         probe->ctx = NULL;
         return NMO_ERR_NOMEM;
     }
 
-    nmo_status_t status = nmo_session_load_file(probe->session, path, NULL, NULL);
+    nmo_status_t status = nmo_document_internal_load_file(probe->session, path, NULL, NULL);
     if (status != NMO_OK) {
         write_probe_close(probe);
         return status;
     }
-    (void)nmo_session_ensure_behavior_acceleration(probe->session);
+    (void)nmo_document_internal_ensure_behavior_acceleration(probe->session);
 
     return NMO_OK;
 }
@@ -37,7 +37,7 @@ nmo_status_t write_probe_open(write_semantic_probe_t *probe, const char *path) {
 void write_probe_close(write_semantic_probe_t *probe) {
     if (!probe) return;
     if (probe->session) {
-        nmo_session_destroy(probe->session);
+        nmo_document_release(probe->session);
     }
     if (probe->ctx) {
         nmo_context_release(probe->ctx);
@@ -47,7 +47,7 @@ void write_probe_close(write_semantic_probe_t *probe) {
 
 nmo_object_repository_t *write_probe_repo(const write_semantic_probe_t *probe) {
     if (!probe || !probe->session) return NULL;
-    return nmo_session_get_repository(probe->session);
+    return nmo_document_internal_repository(probe->session);
 }
 
 static nmo_document_t *write_probe_document(const write_semantic_probe_t *probe) {
@@ -55,7 +55,7 @@ static nmo_document_t *write_probe_document(const write_semantic_probe_t *probe)
     if (!probe || !probe->session) {
         return NULL;
     }
-    if (nmo_session_borrow_document(probe->session, &document) != NMO_OK) {
+    if ((document = nmo_document_retain(probe->session)) == NULL) {
         return NULL;
     }
     return document;

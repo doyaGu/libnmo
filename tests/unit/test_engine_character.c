@@ -39,7 +39,7 @@ static nmo_object_id_t clip(engine_fixture_t *f, const char *name, nmo_object_id
 {
     nmo_object_id_t channel = fixture_create(f, NMO_CID_OBJECTANIMATION, "Channel");
     nmo_objectanimation_state_t *part = fixture_state(f, channel);
-    nmo_arena_t *arena = nmo_session_get_arena(f->session);
+    nmo_arena_t *arena = nmo_document_internal_arena(f->session);
     float *keys = nmo_arena_alloc(arena, 8*sizeof(float), _Alignof(float));
     nmo_objanim_controller_t *controller = nmo_arena_alloc(arena, sizeof(*controller), _Alignof(nmo_objanim_controller_t));
     nmo_ref_t *reference = nmo_arena_alloc(arena, sizeof(*reference), _Alignof(nmo_ref_t));
@@ -768,7 +768,7 @@ TEST(engine_character, loaded_scriptless_characters_restore_primary_queues_and_k
             part->controllers = NULL;
         } else if (formats[c] == CKOBJANIM_FORMAT_LEGACY) {
             nmo_object_t *object = nmo_object_repository_find_by_id(f.repo,channel);
-            object->chunk = nmo_chunk_create(nmo_session_get_arena(f.session));
+            object->chunk = nmo_chunk_create(nmo_document_internal_arena(f.session));
             ASSERT_NOT_NULL(object->chunk);
             object->chunk->class_id = NMO_CID_OBJECTANIMATION;
             object->chunk->data_version = 0;
@@ -776,7 +776,7 @@ TEST(engine_character, loaded_scriptless_characters_restore_primary_queues_and_k
         fixture_begin_edit(&f);
         fixture_commit_bare(&f,NULL);
         const char *path = NMO_TEST_SCRATCH_FILE("engine_character.cmo");
-        ASSERT_EQ(NMO_OK,nmo_session_save_file(f.session,path,NULL,NULL));
+        ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(f.session,path,NULL,NULL));
         for (size_t started = 0; started < 2; started++) {
             engine_fixture_t host;
             fixture_begin_document(&host);
@@ -1195,7 +1195,7 @@ TEST(engine_character, loaded_character_controls_remap_parameters_and_execute_al
             part->controllers = NULL; part->controller_count = 0;
         } else if (formats[c] == CKOBJANIM_FORMAT_LEGACY) {
             nmo_object_t *object = nmo_object_repository_find_by_id(f.repo,channel);
-            object->chunk = nmo_chunk_create(nmo_session_get_arena(f.session));
+            object->chunk = nmo_chunk_create(nmo_document_internal_arena(f.session));
             ASSERT_NOT_NULL(object->chunk);
             object->chunk->class_id = NMO_CID_OBJECTANIMATION;
             object->chunk->data_version = 0;
@@ -1229,7 +1229,7 @@ TEST(engine_character, loaded_character_controls_remap_parameters_and_execute_al
         script->has_single_activity = true;
         script->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
         const char *path = NMO_TEST_SCRATCH_FILE("engine_character_controls.cmo");
-        ASSERT_EQ(NMO_OK,nmo_session_save_file(f.session,path,NULL,NULL));
+        ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(f.session,path,NULL,NULL));
         engine_fixture_t host;
         fixture_begin_document(&host); fixture_begin_edit(&host);
         nmo_engine_options_t options = nmo_engine_options_default(); options.fail_on = NMO_ENGINE_FAIL_ALL;
@@ -1652,7 +1652,7 @@ TEST(engine_character, curve_follow_uses_unlimited_root_motion_to_turn_a_corner_
     nmo_curve_state_t *curve = fixture_state(&f,path);
     const nmo_vector_t points[] = {{0,20,0},{4,20,0},{4,20,4}};
     curve->control_point_count = COUNT(points);
-    curve->control_point_ids = nmo_arena_alloc(nmo_session_get_arena(f.session),sizeof(nmo_ref_t)*COUNT(points),_Alignof(nmo_ref_t));
+    curve->control_point_ids = nmo_arena_alloc(nmo_document_internal_arena(f.session),sizeof(nmo_ref_t)*COUNT(points),_Alignof(nmo_ref_t));
     ASSERT_NOT_NULL(curve->control_point_ids);
     for (size_t i = 0; i < COUNT(points); i++) {
         nmo_object_id_t id = fixture_create(&f,NMO_CID_CURVEPOINT,"Point");
@@ -1695,7 +1695,7 @@ static nmo_object_id_t controller_floor(engine_fixture_t *f, float height, bool 
     nmo_object_id_t mesh = fixture_create(f,NMO_CID_MESH,"Floor Mesh");
     nmo_3dentity_state_t *entity = fixture_state(f,id);
     nmo_mesh_state_t *state = fixture_state(f,mesh);
-    nmo_arena_t *arena = nmo_session_get_arena(f->session);
+    nmo_arena_t *arena = nmo_document_internal_arena(f->session);
     state->vertices = nmo_arena_alloc(arena,4*sizeof(*state->vertices),_Alignof(nmo_vertex_t));
     state->faces = nmo_arena_alloc(arena,2*sizeof(*state->faces),_Alignof(nmo_face_t));
     state->face_vertex_indices = nmo_arena_alloc(arena,6*sizeof(uint16_t),_Alignof(uint16_t));
@@ -1798,7 +1798,7 @@ static void controller_collection(engine_fixture_t *f, nmo_object_id_t block, co
 {
     nmo_parameter_state_t *state = fixture_state(f,controller_local(f,block,0));
     state->mode = CKPARAM_MODE_SUBCHUNK;
-    state->subchunk = nmo_chunk_create(nmo_session_get_arena(f->session));
+    state->subchunk = nmo_chunk_create(nmo_document_internal_arena(f->session));
     ASSERT_NOT_NULL(state->subchunk);
     state->subchunk->class_id = NMO_CID_OBJECTARRAY;
     ASSERT_EQ(NMO_OK,nmo_chunk_start_write(state->subchunk));
@@ -1820,7 +1820,7 @@ static void controller_format(engine_fixture_t *f, nmo_object_id_t animation, nm
         part->controllers = NULL; part->controller_count = 0;
     } else if (format == CKOBJANIM_FORMAT_LEGACY) {
         nmo_object_t *object = nmo_object_repository_find_by_id(f->repo,channel);
-        object->chunk = nmo_chunk_create(nmo_session_get_arena(f->session));
+        object->chunk = nmo_chunk_create(nmo_document_internal_arena(f->session));
         ASSERT_NOT_NULL(object->chunk);
         object->chunk->class_id = NMO_CID_OBJECTANIMATION; object->chunk->data_version = 0;
     }
@@ -1853,7 +1853,7 @@ TEST(engine_character, loaded_unlimited_controllers_read_native_collections_and_
         nmo_behavior_state_t *script = fixture_state(&f,f.script_id);
         script->has_single_activity = 1; script->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
         const char *path = NMO_TEST_SCRATCH_FILE("engine_unlimited.cmo");
-        ASSERT_EQ(NMO_OK,nmo_session_save_file(f.session,path,NULL,NULL));
+        ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(f.session,path,NULL,NULL));
         engine_fixture_t host;
         fixture_begin_document(&host); fixture_begin_edit(&host);
         nmo_engine_options_t options = nmo_engine_options_default(); options.fail_on = NMO_ENGINE_FAIL_ALL;
@@ -1953,7 +1953,7 @@ static void place(engine_fixture_t *f, nmo_object_id_t id, float x, float y, flo
     entity->world_matrix[12] = x; entity->world_matrix[13] = y; entity->world_matrix[14] = z;
     nmo_object_id_t mesh = fixture_create(f,NMO_CID_MESH,"Point");
     nmo_mesh_state_t *state = fixture_state(f,mesh);
-    state->vertices = nmo_arena_alloc(nmo_session_get_arena(f->session),sizeof(*state->vertices),_Alignof(nmo_vertex_t));
+    state->vertices = nmo_arena_alloc(nmo_document_internal_arena(f->session),sizeof(*state->vertices),_Alignof(nmo_vertex_t));
     if (state->vertices == NULL) return;
     memset(state->vertices,0,sizeof(*state->vertices));
     state->vertex_count = 1;

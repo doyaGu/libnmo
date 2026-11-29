@@ -1,8 +1,7 @@
 #include "chunk/nmo_chunk_index.h"
 
 #include "../document/document_internal.h"
-#include "../document/nmo_session.h"
-#include "../document/nmo_session_pipeline.h"
+#include "../document/nmo_document_pipeline.h"
 #include "format/nmo_chunk_api.h"
 #include "format/nmo_object.h"
 
@@ -93,8 +92,7 @@ bool nmo_chunk_index_collect_entries(nmo_document_t *document,
                                      nmo_chunk_index_entry_t **out_entries,
                                      size_t *out_count,
                                      size_t *out_object_count) {
-    nmo_session_t *session = nmo_document_internal_session(document);
-    if (!session || !out_entries || !out_count) {
+    if (!document || !out_entries || !out_count) {
         return false;
     }
 
@@ -106,7 +104,7 @@ bool nmo_chunk_index_collect_entries(nmo_document_t *document,
 
     nmo_object_t **objects = NULL;
     size_t object_count = 0;
-    if (nmo_session_get_objects(session, &objects, &object_count) != NMO_OK) {
+    if (nmo_document_internal_get_objects(document, &objects, &object_count) != NMO_OK) {
         return false;
     }
 

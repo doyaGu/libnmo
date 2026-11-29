@@ -8,14 +8,14 @@
 #include "edit/nmo_behavior_edit.h"
 
 static bool script_edit_io_can_source_control(
-    nmo_session_t *session,
+    nmo_document_t *document,
     const nmo_behavior_index_t *index,
     nmo_object_id_t parent_behavior_id,
     nmo_object_id_t io_id)
 {
     const nmo_port_owner_t *owner = NULL;
 
-    if (!script_edit_find_parent_graph_io_owner(session, index,
+    if (!script_edit_find_parent_graph_io_owner(document, index,
                                                 parent_behavior_id, io_id,
                                                 &owner)) {
         return false;
@@ -28,14 +28,14 @@ static bool script_edit_io_can_source_control(
 }
 
 static bool script_edit_io_can_target_control(
-    nmo_session_t *session,
+    nmo_document_t *document,
     const nmo_behavior_index_t *index,
     nmo_object_id_t parent_behavior_id,
     nmo_object_id_t io_id)
 {
     const nmo_port_owner_t *owner = NULL;
 
-    if (!script_edit_find_parent_graph_io_owner(session, index,
+    if (!script_edit_find_parent_graph_io_owner(document, index,
                                                 parent_behavior_id, io_id,
                                                 &owner)) {
         return false;
@@ -79,9 +79,9 @@ NMO_API nmo_status_t nmo_script_edit_add_behavior_link(
     if (rc != NMO_OK) {
         return rc;
     }
-    if (!script_edit_io_can_source_control(tx->session, index,
+    if (!script_edit_io_can_source_control(tx->document, index,
                                            parent_behavior_id, from_io_id) ||
-        !script_edit_io_can_target_control(tx->session, index,
+        !script_edit_io_can_target_control(tx->document, index,
                                            parent_behavior_id, to_io_id)) {
         return NMO_ERR_VALIDATION_FAILED;
     }
@@ -134,10 +134,10 @@ NMO_API nmo_status_t nmo_script_edit_rewire_behavior_link(
         return NMO_ERR_NOT_FOUND;
     }
     if ((from_io_id != 0 &&
-         !script_edit_io_can_source_control(tx->session, index,
+         !script_edit_io_can_source_control(tx->document, index,
                                             owner->owner_id, from_io_id)) ||
         (to_io_id != 0 &&
-         !script_edit_io_can_target_control(tx->session, index,
+         !script_edit_io_can_target_control(tx->document, index,
                                             owner->owner_id, to_io_id))) {
         return NMO_ERR_VALIDATION_FAILED;
     }

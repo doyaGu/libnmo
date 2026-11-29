@@ -8,7 +8,7 @@
 #include "behavior/nmo_behavior_view.h"
 #include "document/nmo_document_edit.h"
 #include "object/nmo_context.h"
-#include "../../src/document/nmo_session.h"
+#include "../../src/document/document_internal.h"
 #include "type/nmo_type_system.h"
 #include "type/nmo_type_guids.h"
 #include "object/nmo_class_ids.h"
@@ -126,7 +126,7 @@ TEST(param_value, mode_object) {
 
 TEST(param_value, mode_object_resolves_name_with_document) {
     nmo_context_t *ctx = nmo_context_create(NULL);
-    nmo_session_t *session = NULL;
+    nmo_document_t *session = NULL;
     nmo_document_t *document = NULL;
     nmo_type_registry_t *reg = NULL;
     nmo_object_id_t target_id = 0;
@@ -135,15 +135,15 @@ TEST(param_value, mode_object_resolves_name_with_document) {
     char expected[128];
 
     ASSERT_NOT_NULL(ctx);
-    session = nmo_session_create(ctx);
+    session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
     reg = nmo_context_get_type_registry(ctx);
 
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_OBJECT, "TargetObject", (nmo_guid_t){0, 0}, &target_id, NULL));
     ASSERT_TRUE(target_id != 0);
 
-    ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
+    document = nmo_document_retain(session);
     ASSERT_NOT_NULL(document);
     ASSERT_NOT_NULL(document);
 
@@ -158,7 +158,7 @@ TEST(param_value, mode_object_resolves_name_with_document) {
     ASSERT_STR_EQ(expected, buf);
 
     nmo_document_release(document);
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 

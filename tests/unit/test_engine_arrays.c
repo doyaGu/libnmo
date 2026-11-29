@@ -71,7 +71,7 @@ static nmo_object_id_t create_array(engine_fixture_t *f, int32_t key_column, uin
 {
     nmo_object_id_t id = fixture_create(f, NMO_CID_DATAARRAY, "Table");
     nmo_dataarray_state_t *state = (nmo_dataarray_state_t *)fixture_state(f, id);
-    nmo_arena_t *arena = nmo_session_get_arena(f->session);
+    nmo_arena_t *arena = nmo_document_internal_arena(f->session);
     if (state == NULL) {
         return 0;
     }
@@ -837,11 +837,11 @@ TEST(engine_arrays, insert_column_default_parameter_type_saves)
     fixture_commit(&f, NULL);
 
     const char *path = NMO_TEST_SCRATCH_FILE("engine_insert_column_default.cmo");
-    ASSERT_EQ(NMO_OK, nmo_session_save_file(f.session, path, NULL, NULL));
-    nmo_session_t *loaded = nmo_session_create(f.ctx);
+    ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(f.session, path, NULL, NULL));
+    nmo_document_t *loaded = nmo_document_create(f.ctx, NULL);
     ASSERT_NOT_NULL(loaded);
-    ASSERT_EQ(NMO_OK, nmo_session_load_file(loaded, path, NULL, NULL));
-    nmo_object_repository_t *repo = nmo_session_get_repository(loaded);
+    ASSERT_EQ(NMO_OK, nmo_document_internal_load_file(loaded, path, NULL, NULL));
+    nmo_object_repository_t *repo = nmo_document_internal_repository(loaded);
     const nmo_behavior_state_t *block = (const nmo_behavior_state_t *)nmo_object_get_state(
         nmo_object_repository_find_by_name(repo, "Insert Default"));
     ASSERT_NOT_NULL(block);
@@ -850,7 +850,7 @@ TEST(engine_arrays, insert_column_default_parameter_type_saves)
         CKPGUID_VECTOR,
         held_parameter_type(
             input_source(repo, nmo_behavior_ref_array_get_id(&block->in_parameters, 3)))));
-    nmo_session_destroy(loaded);
+    nmo_document_release(loaded);
     fixture_end(&f);
     remove(path);
 }

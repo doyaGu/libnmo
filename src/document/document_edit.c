@@ -281,7 +281,7 @@ static nmo_status_t commit_destroy_objects(
         return NMO_ERR_INVALID_ARGUMENT;
     }
     return nmo_document_internal_destroy_objects(
-        edit->document, action->ids, action->count, action->flags);
+        edit->document, action->ids, action->count, action->flags, NULL);
 }
 
 static nmo_status_t rollback_object_chunk(nmo_document_edit_t *edit, void *payload)
@@ -310,7 +310,7 @@ nmo_status_t nmo_document_edit_begin(
         return NMO_ERR_INVALID_ARGUMENT;
     }
     *out_edit = NULL;
-    if (nmo_document_internal_is_partial_load(document)) {
+    if (nmo_document_is_partial_load(document)) {
         return NMO_ERR_INVALID_STATE;
     }
 

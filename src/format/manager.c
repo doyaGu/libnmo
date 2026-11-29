@@ -80,7 +80,7 @@ nmo_status_t nmo_manager_set_on_event_hook(nmo_manager_t *manager, nmo_manager_o
  */
 nmo_status_t nmo_manager_invoke_event(
     nmo_manager_t *manager,
-    void *session,
+    void *document,
     const nmo_runtime_event_ctx_t *ctx) {
     if (manager == NULL || ctx == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
@@ -90,7 +90,7 @@ nmo_status_t nmo_manager_invoke_event(
         return NMO_OK; // No hook registered, success
     }
 
-    return manager->on_event(session, ctx, manager->user_data);
+    return manager->on_event(document, ctx, manager->user_data);
 }
 
 /**

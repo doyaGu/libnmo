@@ -30,7 +30,7 @@ static nmo_object_id_t clip(controller_fixture_t *g, const char *name, float tra
     engine_fixture_t *f = &g->f;
     nmo_object_id_t channel = fixture_create(f,NMO_CID_OBJECTANIMATION,name);
     nmo_objectanimation_state_t *part = fixture_state(f,channel);
-    nmo_arena_t *arena = nmo_session_get_arena(f->session);
+    nmo_arena_t *arena = nmo_document_internal_arena(f->session);
     float *keys = nmo_arena_alloc(arena,8*sizeof(float),_Alignof(float));
     nmo_objanim_controller_t *controller = nmo_arena_alloc(arena,sizeof(*controller),_Alignof(nmo_objanim_controller_t));
     nmo_ref_t *reference = nmo_arena_alloc(arena,sizeof(*reference),_Alignof(nmo_ref_t));
@@ -346,7 +346,7 @@ TEST(engine_character_controller, loaded_and_copied_controllers_rebind_messages_
         nmo_behavior_state_t *script = fixture_state(&g.f,g.f.script_id);
         script->has_single_activity = 1; script->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
         const char *path = NMO_TEST_SCRATCH_FILE("engine_character_controller.cmo");
-        ASSERT_EQ(NMO_OK,nmo_session_save_file(g.f.session,path,NULL,NULL));
+        ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(g.f.session,path,NULL,NULL));
         for (int started = 0; started < 2; started++) {
             engine_fixture_t host; fixture_begin_document(&host);
             const char *names[] = {"Joy_Button1","Joy_Down","Host Only","Joy_Left","Joy_Up","Joy_Right","Joy_Button2","Joy_Button6","Joy_Button4","Joy_Button3","Joy_Button5"};

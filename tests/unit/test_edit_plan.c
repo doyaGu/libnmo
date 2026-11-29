@@ -29,8 +29,6 @@
 #include "../src/edit/edit_plan_internal.h"
 #include "../../src/document/document_internal.h"
 #include "object/nmo_context.h"
-#include "document/nmo_document.h"
-#include "../../src/document/nmo_session.h"
 #include "type/nmo_type_guids.h"
 #include "type/nmo_param_guids.h"
 #include "type/nmo_type_query.h"
@@ -39,13 +37,13 @@
 #include <string.h>
 
 static void create_object_or_fail(
-    nmo_session_t *session,
+    nmo_document_t *session,
     nmo_class_id_t class_id,
     const char *name,
     nmo_object_id_t *out_id)
 {
     ASSERT_EQ(NMO_OK,
-              nmo_session_create_object(
+              nmo_document_internal_create_object(
                   session, class_id, name, (nmo_guid_t){0, 0}, out_id, NULL));
     ASSERT_TRUE(*out_id != 0);
 }
@@ -63,7 +61,7 @@ static nmo_edit_handle_ref_t edit_plan_test_handle_ref(
 
 typedef struct edit_plan_fixture {
     nmo_context_t *ctx;
-    nmo_session_t *session;
+    nmo_document_t *session;
     nmo_document_t *document;
     nmo_object_repository_t *repo;
 } edit_plan_fixture_t;
@@ -74,11 +72,11 @@ static void edit_plan_fixture_init(edit_plan_fixture_t *fixture)
     fixture->ctx = nmo_context_create(
         &(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
     ASSERT_NOT_NULL(fixture->ctx);
-    fixture->session = nmo_session_create(fixture->ctx);
+    fixture->session = nmo_document_create(fixture->ctx, NULL);
     ASSERT_NOT_NULL(fixture->session);
-    fixture->repo = nmo_session_get_repository(fixture->session);
+    fixture->repo = nmo_document_internal_repository(fixture->session);
     ASSERT_NOT_NULL(fixture->repo);
-    ASSERT_EQ(NMO_OK, nmo_session_borrow_document(fixture->session, &fixture->document));
+    fixture->document = nmo_document_retain(fixture->session);
 }
 
 static void edit_plan_fixture_dispose(edit_plan_fixture_t *fixture)
@@ -87,7 +85,7 @@ static void edit_plan_fixture_dispose(edit_plan_fixture_t *fixture)
         nmo_document_release(fixture->document);
     }
     if (fixture->session != NULL) {
-        nmo_session_destroy(fixture->session);
+        nmo_document_release(fixture->session);
     }
     if (fixture->ctx != NULL) {
         nmo_context_release(fixture->ctx);
@@ -210,11 +208,11 @@ static nmo_object_id_t find_named_parameter_in_ids(
 }
 
 static bool find_message_manager_value(
-    nmo_session_t *session,
+    nmo_document_t *session,
     const char *message_name,
     uint32_t *out_value)
 {
-    const nmo_file_state_t *file_state = nmo_session_get_file_state(session);
+    const nmo_file_state_t *file_state = nmo_document_get_file_state(session);
     if (!file_state || !file_state->manager_data || !message_name || !out_value) {
         return false;
     }
@@ -227,7 +225,7 @@ static bool find_message_manager_value(
         }
 
         nmo_chunk_t *chunk =
-            nmo_chunk_clone(manager->chunk, nmo_session_get_arena(session));
+            nmo_chunk_clone(manager->chunk, nmo_document_internal_arena(session));
         if (chunk == NULL ||
             nmo_chunk_start_read(chunk) != NMO_OK ||
             nmo_chunk_seek_identifier(chunk, 0x53u) != NMO_OK) {
@@ -252,11 +250,11 @@ static bool find_message_manager_value(
 }
 
 static void install_message_manager_or_fail(
-    nmo_session_t *session,
+    nmo_document_t *session,
     const char *const *names,
     uint32_t name_count)
 {
-    nmo_arena_t *arena = nmo_session_get_arena(session);
+    nmo_arena_t *arena = nmo_document_internal_arena(session);
     ASSERT_NOT_NULL(arena);
     nmo_chunk_t *chunk = nmo_chunk_create(arena);
     ASSERT_NOT_NULL(chunk);
@@ -276,14 +274,14 @@ static void install_message_manager_or_fail(
     manager_data->guid = NMO_MANAGER_GUID_MESSAGE;
     manager_data->chunk = chunk;
     manager_data->data_size = (uint32_t)nmo_chunk_get_size(chunk);
-    nmo_session_set_manager_data(session, manager_data, 1u);
+    nmo_document_internal_set_manager_data(session, manager_data, 1u);
 }
 
 static void install_truncated_manager_or_fail(
-    nmo_session_t *session,
+    nmo_document_t *session,
     bool attribute_manager)
 {
-    nmo_arena_t *arena = nmo_session_get_arena(session);
+    nmo_arena_t *arena = nmo_document_internal_arena(session);
     ASSERT_NOT_NULL(arena);
     nmo_chunk_t *chunk = nmo_chunk_create(arena);
     ASSERT_NOT_NULL(chunk);
@@ -307,14 +305,14 @@ static void install_truncated_manager_or_fail(
         : NMO_MANAGER_GUID_MESSAGE;
     manager_data->chunk = chunk;
     manager_data->data_size = (uint32_t)nmo_chunk_get_size(chunk);
-    nmo_session_set_manager_data(session, manager_data, 1u);
+    nmo_document_internal_set_manager_data(session, manager_data, 1u);
 }
 
 static void install_invalid_identifier_manager_or_fail(
-    nmo_session_t *session,
+    nmo_document_t *session,
     bool attribute_manager)
 {
-    nmo_arena_t *arena = nmo_session_get_arena(session);
+    nmo_arena_t *arena = nmo_document_internal_arena(session);
     ASSERT_NOT_NULL(arena);
     nmo_chunk_t *chunk = nmo_chunk_create(arena);
     ASSERT_NOT_NULL(chunk);
@@ -339,14 +337,14 @@ static void install_invalid_identifier_manager_or_fail(
         : NMO_MANAGER_GUID_MESSAGE;
     manager_data->chunk = chunk;
     manager_data->data_size = (uint32_t)nmo_chunk_get_size(chunk);
-    nmo_session_set_manager_data(session, manager_data, 1u);
+    nmo_document_internal_set_manager_data(session, manager_data, 1u);
 }
 
 static void install_cross_section_manager_or_fail(
-    nmo_session_t *session,
+    nmo_document_t *session,
     bool attribute_manager)
 {
-    nmo_arena_t *arena = nmo_session_get_arena(session);
+    nmo_arena_t *arena = nmo_document_internal_arena(session);
     ASSERT_NOT_NULL(arena);
     nmo_chunk_t *chunk = nmo_chunk_create(arena);
     ASSERT_NOT_NULL(chunk);
@@ -376,7 +374,7 @@ static void install_cross_section_manager_or_fail(
         : NMO_MANAGER_GUID_MESSAGE;
     manager_data->chunk = chunk;
     manager_data->data_size = (uint32_t)nmo_chunk_get_size(chunk);
-    nmo_session_set_manager_data(session, manager_data, 1u);
+    nmo_document_internal_set_manager_data(session, manager_data, 1u);
 }
 
 static bool report_contains_object_id(
@@ -1607,11 +1605,11 @@ TEST(edit_plan, executor_matches_authored_2d_text_golden_shape) {
     nmo_context_t *golden_ctx = nmo_context_create(
         &(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
     ASSERT_NOT_NULL(golden_ctx);
-    nmo_session_t *golden_session =
-        nmo_session_load(golden_ctx, NMO_TEST_DATA_FILE("Ballance/2D Text.nmo"));
+    nmo_document_t *golden_session =
+        nmo_document_internal_load(golden_ctx, NMO_TEST_DATA_FILE("Ballance/2D Text.nmo"));
     ASSERT_NOT_NULL(golden_session);
     nmo_object_repository_t *golden_repo =
-        nmo_session_get_repository(golden_session);
+        nmo_document_internal_repository(golden_session);
     ASSERT_NOT_NULL(golden_repo);
 
     const nmo_guid_t text_guid = NMO_GUID_INIT(0x055B29FEu, 0x662D5CA0u);
@@ -1677,7 +1675,7 @@ TEST(edit_plan, executor_matches_authored_2d_text_golden_shape) {
     nmo_edit_report_dispose(&report);
     nmo_edit_plan_destroy(plan);
     edit_plan_fixture_dispose(&fixture);
-    nmo_session_close_with_context(golden_ctx, golden_session);
+    nmo_document_internal_close_with_context(golden_ctx, golden_session);
 }
 
 TEST(edit_plan, executor_resolves_symbolic_message_default_from_manager_data) {
@@ -3883,7 +3881,7 @@ TEST(edit_plan, executor_reports_explicit_dataarray_cell_values) {
     edit_plan_fixture_init(&fixture);
 
     nmo_object_id_t dataarray_id = 0u;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         fixture.session,
         0,
         "Typed data array",
@@ -3898,7 +3896,7 @@ TEST(edit_plan, executor_reports_explicit_dataarray_cell_values) {
     nmo_dataarray_state_t *state = (nmo_dataarray_state_t *)
         nmo_type_query_object_get_ancestor_state_by_guid(
             registry, object, CKPGUID_DATAARRAY);
-    nmo_arena_t *arena = nmo_session_get_arena(fixture.session);
+    nmo_arena_t *arena = nmo_document_internal_arena(fixture.session);
     ASSERT_NOT_NULL(state);
     ASSERT_NOT_NULL(arena);
 
@@ -4062,7 +4060,7 @@ TEST(edit_plan, executor_reports_explicit_behavior_interface_policy) {
     edit_plan_fixture_init(&fixture);
 
     nmo_object_id_t behavior_id = 0u;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         fixture.session,
         0,
         "Typed behavior",
@@ -4119,7 +4117,7 @@ TEST(edit_plan, executor_reports_explicit_behavior_link_delay) {
     edit_plan_fixture_init(&fixture);
 
     nmo_object_id_t link_id = 0u;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         fixture.session,
         0,
         "Typed behavior link",
@@ -4182,14 +4180,14 @@ TEST(edit_plan, executor_reports_explicit_parameter_operation_removal) {
     nmo_object_id_t operation_id = 0u;
     create_object_or_fail(
         fixture.session, NMO_CID_3DENTITY, "Owner", &owner_id);
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         fixture.session,
         0,
         "Typed behavior",
         CKPGUID_BEHAVIOR,
         &behavior_id,
         NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         fixture.session,
         0,
         "Typed parameter operation",
@@ -4281,21 +4279,21 @@ TEST(edit_plan, executor_detaches_explicit_parameter_connections) {
         fixture.session, NMO_CID_3DENTITY, "Owner", &owner_id);
     create_object_or_fail(
         fixture.session, NMO_CID_BEHAVIOR, "Behavior", &behavior_id);
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         fixture.session,
         0,
         "Typed output",
         CKPGUID_PARAMETEROUT,
         &source_id,
         NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         fixture.session,
         0,
         "Typed input",
         CKPGUID_PARAMETERIN,
         &target_id,
         NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         fixture.session,
         0,
         "Typed operation",
@@ -4439,11 +4437,11 @@ TEST(edit_plan, executor_replaces_leaf_bb_in_transaction) {
     nmo_context_t *ctx = nmo_context_create(
         &(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session =
-        nmo_session_load(ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"));
+    nmo_document_t *session =
+        nmo_document_internal_load(ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"));
     ASSERT_NOT_NULL(session);
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
+    document = nmo_document_retain(session);
 
     nmo_edit_plan_t *plan = NULL;
     nmo_edit_report_t report;
@@ -4469,7 +4467,7 @@ TEST(edit_plan, executor_replaces_leaf_bb_in_transaction) {
     ASSERT_EQ(1u, report.changed_object_count);
     ASSERT_EQ(343u, report.changed_objects[0].id);
 
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     nmo_object_t *object = nmo_object_repository_find_by_id(repo, 343u);
     nmo_behavior_state_t *state = object
         ? (nmo_behavior_state_t *)nmo_object_get_state(object)
@@ -4480,7 +4478,7 @@ TEST(edit_plan, executor_replaces_leaf_bb_in_transaction) {
     nmo_edit_report_dispose(&report);
     nmo_edit_plan_destroy(plan);
     nmo_document_release(document);
-    nmo_session_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, session);
 }
 
 TEST(edit_plan, executor_replace_bb_dry_run_rolls_back) {
@@ -4488,13 +4486,13 @@ TEST(edit_plan, executor_replace_bb_dry_run_rolls_back) {
     nmo_context_t *ctx = nmo_context_create(
         &(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session =
-        nmo_session_load(ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"));
+    nmo_document_t *session =
+        nmo_document_internal_load(ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"));
     ASSERT_NOT_NULL(session);
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
+    document = nmo_document_retain(session);
 
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     nmo_object_t *object = nmo_object_repository_find_by_id(repo, 343u);
     nmo_behavior_state_t *state = object
         ? (nmo_behavior_state_t *)nmo_object_get_state(object)
@@ -4532,7 +4530,7 @@ TEST(edit_plan, executor_replace_bb_dry_run_rolls_back) {
     nmo_edit_report_dispose(&report);
     nmo_edit_plan_destroy(plan);
     nmo_document_release(document);
-    nmo_session_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, session);
 }
 
 TEST(edit_plan, executor_folds_closed_graph_in_transaction) {
@@ -4540,11 +4538,11 @@ TEST(edit_plan, executor_folds_closed_graph_in_transaction) {
     nmo_context_t *ctx = nmo_context_create(
         &(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session =
-        nmo_session_load(ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"));
+    nmo_document_t *session =
+        nmo_document_internal_load(ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"));
     ASSERT_NOT_NULL(session);
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
+    document = nmo_document_retain(session);
 
     nmo_object_id_t fold_nodes[] = {
         4166u, 4140u, 4147u, 4157u, 4165u,
@@ -4575,7 +4573,7 @@ TEST(edit_plan, executor_folds_closed_graph_in_transaction) {
     ASSERT_EQ(NMO_OK, report.operations[0].status);
     ASSERT_EQ(4166u, report.operations[0].result_id);
 
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     nmo_object_t *anchor = nmo_object_repository_find_by_id(repo, 4166u);
     nmo_behavior_state_t *state = anchor
         ? (nmo_behavior_state_t *)nmo_object_get_state(anchor)
@@ -4587,7 +4585,7 @@ TEST(edit_plan, executor_folds_closed_graph_in_transaction) {
     nmo_edit_report_dispose(&report);
     nmo_edit_plan_destroy(plan);
     nmo_document_release(document);
-    nmo_session_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, session);
 }
 
 TEST(edit_plan, executor_fold_dry_run_rolls_back) {
@@ -4595,13 +4593,13 @@ TEST(edit_plan, executor_fold_dry_run_rolls_back) {
     nmo_context_t *ctx = nmo_context_create(
         &(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session =
-        nmo_session_load(ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"));
+    nmo_document_t *session =
+        nmo_document_internal_load(ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"));
     ASSERT_NOT_NULL(session);
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
+    document = nmo_document_retain(session);
 
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     nmo_object_t *anchor = nmo_object_repository_find_by_id(repo, 4166u);
     nmo_behavior_state_t *anchor_state = anchor
         ? (nmo_behavior_state_t *)nmo_object_get_state(anchor)
@@ -4646,7 +4644,7 @@ TEST(edit_plan, executor_fold_dry_run_rolls_back) {
     nmo_edit_report_dispose(&report);
     nmo_edit_plan_destroy(plan);
     nmo_document_release(document);
-    nmo_session_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, session);
 }
 
 TEST(edit_plan, executor_fold_dry_run_reports_semantic_risks) {
@@ -4654,11 +4652,11 @@ TEST(edit_plan, executor_fold_dry_run_reports_semantic_risks) {
     nmo_context_t *ctx = nmo_context_create(
         &(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session =
-        nmo_session_load(ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"));
+    nmo_document_t *session =
+        nmo_document_internal_load(ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"));
     ASSERT_NOT_NULL(session);
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
+    document = nmo_document_retain(session);
 
     nmo_object_id_t fold_nodes[] = {237u, 358u};
     nmo_behavior_fold_desc_t fold = {
@@ -4698,7 +4696,7 @@ TEST(edit_plan, executor_fold_dry_run_reports_semantic_risks) {
     nmo_edit_report_dispose(&report);
     nmo_edit_plan_destroy(plan);
     nmo_document_release(document);
-    nmo_session_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, session);
 }
 
 TEST(edit_plan, array_sizing_checks_counts_and_growth_before_allocation)
@@ -4932,11 +4930,11 @@ TEST(edit_plan, executor_merges_edit_plan_semantic_validation) {
     nmo_context_t *ctx = nmo_context_create(
         &(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session =
-        nmo_session_load(ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"));
+    nmo_document_t *session =
+        nmo_document_internal_load(ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"));
     ASSERT_NOT_NULL(session);
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
+    document = nmo_document_retain(session);
 
     nmo_edit_plan_t *plan = NULL;
     ASSERT_EQ(NMO_OK, nmo_edit_plan_create(&plan));
@@ -4970,18 +4968,18 @@ TEST(edit_plan, executor_merges_edit_plan_semantic_validation) {
     nmo_edit_report_dispose(&report);
     nmo_edit_plan_destroy(plan);
     nmo_document_release(document);
-    nmo_session_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, session);
 }
 
 TEST(edit_plan, executor_reports_generic_activation_delay_risk) {
     TEST_REQUIRE_FIXTURE("Nop.cmo");
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session =
-        nmo_session_load(ctx, NMO_TEST_DATA_FILE("Nop.cmo"));
+    nmo_document_t *session =
+        nmo_document_internal_load(ctx, NMO_TEST_DATA_FILE("Nop.cmo"));
     ASSERT_NOT_NULL(session);
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
+    document = nmo_document_retain(session);
 
     nmo_edit_plan_t *plan = NULL;
     ASSERT_EQ(NMO_OK, nmo_edit_plan_create(&plan));
@@ -5008,7 +5006,7 @@ TEST(edit_plan, executor_reports_generic_activation_delay_risk) {
     nmo_edit_report_dispose(&report);
     nmo_edit_plan_destroy(plan);
     nmo_document_release(document);
-    nmo_session_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, session);
 }
 
 TEST(edit_plan, executor_fold_failure_reports_operation_diagnostic) {
@@ -5016,11 +5014,11 @@ TEST(edit_plan, executor_fold_failure_reports_operation_diagnostic) {
     nmo_context_t *ctx = nmo_context_create(
         &(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session =
-        nmo_session_load(ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"));
+    nmo_document_t *session =
+        nmo_document_internal_load(ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"));
     ASSERT_NOT_NULL(session);
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
+    document = nmo_document_retain(session);
 
     nmo_object_id_t fold_nodes[] = {2364u, 2208u};
     nmo_behavior_fold_map_t input_maps[] = {
@@ -5065,7 +5063,7 @@ TEST(edit_plan, executor_fold_failure_reports_operation_diagnostic) {
     nmo_edit_report_dispose(&report);
     nmo_edit_plan_destroy(plan);
     nmo_document_release(document);
-    nmo_session_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, session);
 }
 
 TEST(edit_plan, stores_probe_selector_analysis_metadata) {

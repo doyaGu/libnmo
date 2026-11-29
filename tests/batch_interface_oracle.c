@@ -18,7 +18,7 @@
 #endif
 
 #include "object/nmo_context.h"
-#include "../src/document/nmo_session.h"
+#include "../src/document/document_internal.h"
 #include "document/document_internal.h"
 #include "../src/behavior/behavior_internal.h"
 #include "format/nmo_object.h"
@@ -111,21 +111,21 @@ static void verify_file(const char *path, oracle_stats_t *stats) {
     stats->files_scanned++;
 
     nmo_context_t *ctx = nmo_context_create(NULL);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     if (session == NULL) {
         nmo_context_release(ctx);
         return;
     }
-    nmo_status_t load_ok = nmo_session_load_file(session, path, NULL, NULL);
+    nmo_status_t load_ok = nmo_document_internal_load_file(session, path, NULL, NULL);
     if (load_ok != NMO_OK ||
-        nmo_session_ensure_behavior_acceleration(session) != NMO_OK) {
-        nmo_session_destroy(session);
+        nmo_document_internal_ensure_behavior_acceleration(session) != NMO_OK) {
+        nmo_document_release(session);
         nmo_context_release(ctx);
         return;
     }
     stats->files_loaded++;
 
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     size_t count = 0;
     nmo_object_t **all = nmo_object_repository_get_all(repo, &count);
 
@@ -217,7 +217,7 @@ static void verify_file(const char *path, oracle_stats_t *stats) {
         nmo_arena_destroy(arena);
     }
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 

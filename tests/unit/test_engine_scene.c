@@ -32,7 +32,7 @@ static void place(engine_fixture_t *f, nmo_object_id_t id, float x, nmo_object_i
 static void save_ic(engine_fixture_t *f, nmo_class_id_t class_id, const void *state,
                      const nmo_type_vtable_t *vtable, nmo_chunk_t **out)
 {
-    nmo_arena_t *arena = nmo_session_get_arena(f->session);
+    nmo_arena_t *arena = nmo_document_internal_arena(f->session);
     nmo_chunk_t *chunk = nmo_chunk_create(arena);
     ASSERT_NOT_NULL(chunk);
     chunk->class_id = class_id;
@@ -72,7 +72,7 @@ static void install_scene_with_flags(engine_fixture_t *f, const nmo_object_id_t 
         nmo_object_t *object = nmo_object_repository_find_by_id(f->repo, ids[i]);
         if (object != NULL && object->class_id == NMO_CID_CAMERA) scene.starting_camera = descs[i].ref;
     }
-    nmo_arena_t *arena = nmo_session_get_arena(f->session);
+    nmo_arena_t *arena = nmo_document_internal_arena(f->session);
     nmo_chunk_t *chunk = nmo_chunk_create(arena);
     ASSERT_NOT_NULL(chunk);
     chunk->class_id = NMO_CID_SCENE;
@@ -1159,7 +1159,7 @@ TEST(engine_scene, file_saved_current_scene_is_selected_on_start)
     other_state->level = nmo_ref_from_id(level);
     fixture_commit(&f, NULL);
     const char *path = NMO_TEST_SCRATCH_FILE("engine_scene_saved_current.cmo");
-    ASSERT_EQ(NMO_OK, nmo_session_save_file(f.session, path, NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(f.session, path, NULL, NULL));
     nmo_engine_destroy(f.engine);
     nmo_document_release(f.document);
     f.engine = NULL;
@@ -1915,7 +1915,7 @@ TEST(engine_scene, partial_initial_value_keeps_unsaved_transform_members)
     place(&f, f.owner_id, 50, 0);
     place(&f, child, 51, f.owner_id);
     f.script_id = fixture_add_script(&f, "Script", &f.script_in);
-    nmo_chunk_t *ic = nmo_chunk_create(nmo_session_get_arena(f.session));
+    nmo_chunk_t *ic = nmo_chunk_create(nmo_document_internal_arena(f.session));
     ASSERT_NOT_NULL(ic);
     ic->class_id = NMO_CID_3DENTITY;
     ASSERT_EQ(NMO_OK, nmo_chunk_start_write(ic));
@@ -1949,7 +1949,7 @@ TEST(engine_scene, malformed_initial_value_fails_start_without_changing_the_obje
     engine_fixture_t f;
     fixture_begin_document(&f);
     place(&f, f.owner_id, 50, 0);
-    nmo_chunk_t *ic = nmo_chunk_create(nmo_session_get_arena(f.session));
+    nmo_chunk_t *ic = nmo_chunk_create(nmo_document_internal_arena(f.session));
     ASSERT_NOT_NULL(ic);
     ic->class_id = NMO_CID_3DENTITY;
     ASSERT_EQ(NMO_OK, nmo_chunk_start_write(ic));
@@ -2021,7 +2021,7 @@ TEST(engine_scene, saved_file_initial_values_restore_references_arrays_and_rende
     fixture_begin_edit(&f);
     fixture_commit(&f, NULL);
     const char *path = NMO_TEST_SCRATCH_FILE("engine_scene_initial_values.cmo");
-    ASSERT_EQ(NMO_OK, nmo_session_save_file(f.session, path, NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(f.session, path, NULL, NULL));
     nmo_engine_destroy(f.engine);
     f.engine = NULL;
     nmo_document_release(f.document);
@@ -2228,7 +2228,7 @@ TEST(engine_scene, file_saved_behavior_ic_restores_locals_and_sends_readstate)
                              CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET);
     fixture_commit(&f, NULL);
     const char *path = NMO_TEST_SCRATCH_FILE("engine_scene_behavior_ic.cmo");
-    ASSERT_EQ(NMO_OK, nmo_session_save_file(f.session, path, NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(f.session, path, NULL, NULL));
     nmo_engine_destroy(f.engine);
     nmo_document_release(f.document);
     f.engine = NULL;

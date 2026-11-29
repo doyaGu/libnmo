@@ -8,7 +8,7 @@
 #include "object/nmo_object_index.h"
 #include "object/nmo_object_query.h"
 #include "../document/nmo_runtime_kernel.h"
-#include "../document/nmo_session_pipeline.h"
+#include "../document/nmo_document_pipeline.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -337,7 +337,7 @@ nmo_status_t nmo_lua_check_script_edit_tx_handle(lua_State *state,
 
 nmo_status_t nmo_lua_collect_object_id_array(lua_State *state,
                                              int index,
-                                             nmo_session_t *session,
+                                             nmo_document_t *document,
                                              nmo_arena_t *arena,
                                              nmo_object_id_t **out_ids,
                                              size_t *out_count)
@@ -346,10 +346,10 @@ nmo_status_t nmo_lua_collect_object_id_array(lua_State *state,
     size_t count = 0u;
     nmo_object_id_t *ids = NULL;
 
-    if (state == NULL || session == NULL || arena == NULL ||
+    if (state == NULL || document == NULL || arena == NULL ||
         out_ids == NULL || out_count == NULL) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
-                         "Session, arena, and output ids must be non-null");
+                         "Document, arena, and output ids must be non-null");
     }
 
     table_index = lua_absindex(state, index);
@@ -393,7 +393,7 @@ nmo_status_t nmo_lua_collect_object_id_array(lua_State *state,
                                  "Expected object ids or object handles");
             }
             if (handle == NULL || handle->document == NULL ||
-                nmo_document_internal_session(handle->document) != session) {
+                handle->document != document) {
                 lua_pop(state, 1);
                 NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
                                  "Object handle belongs to a different document");

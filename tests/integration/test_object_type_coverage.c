@@ -9,7 +9,7 @@
 #include "../test_framework.h"
 #include "object/nmo_context.h"
 #include "document/nmo_document_load.h"
-#include "../../src/document/nmo_session.h"
+#include "../../src/document/document_internal.h"
 #include "format/nmo_object.h"
 #include "object/nmo_class_ids.h"
 #include "core/nmo_error.h"
@@ -28,10 +28,10 @@
 #define MAX_CID 64
 static int g_cid_seen[MAX_CID];
 
-static void scan_session_objects(nmo_session_t *session) {
+static void scan_session_objects(nmo_document_t *session) {
     nmo_object_t **objects = NULL;
     size_t count = 0;
-    if (nmo_session_get_objects(session, &objects, &count) != NMO_OK) {
+    if (nmo_document_internal_get_objects(session, &objects, &count) != NMO_OK) {
         return;
     }
     for (size_t i = 0; i < count; i++) {
@@ -46,7 +46,7 @@ static int load_and_scan(const char *path) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     if (!ctx) return 0;
 
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     if (!session) {
         nmo_context_release(ctx);
         return 0;
@@ -57,7 +57,7 @@ static int load_and_scan(const char *path) {
         scan_session_objects(session);
     }
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
     return (result == NMO_OK) ? 1 : 0;
 }

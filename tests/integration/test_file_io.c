@@ -1,5 +1,5 @@
 #include "../test_framework.h"
-#include "../../src/document/nmo_session.h"
+#include "../../src/document/document_internal.h"
 #include "object/nmo_context.h"
 #include "document/nmo_document_load.h"
 #include "document/nmo_document_save.h"
@@ -13,13 +13,13 @@
 
 static const char *k_test_filename = "test_io.nmo";
 static nmo_context_t *g_save_ctx = NULL;
-static nmo_session_t *g_save_session = NULL;
+static nmo_document_t *g_save_session = NULL;
 static nmo_context_t *g_load_ctx = NULL;
-static nmo_session_t *g_load_session = NULL;
+static nmo_document_t *g_load_session = NULL;
 
 static void teardown_file_io(void) {
     if (g_load_session != NULL) {
-        nmo_session_destroy(g_load_session);
+        nmo_document_release(g_load_session);
         g_load_session = NULL;
     }
     if (g_load_ctx != NULL) {
@@ -27,7 +27,7 @@ static void teardown_file_io(void) {
         g_load_ctx = NULL;
     }
     if (g_save_session != NULL) {
-        nmo_session_destroy(g_save_session);
+        nmo_document_release(g_save_session);
         g_save_session = NULL;
     }
     if (g_save_ctx != NULL) {
@@ -38,12 +38,12 @@ static void teardown_file_io(void) {
 }
 
 static nmo_status_t attach_test_chunk(
-    nmo_session_t *session,
+    nmo_document_t *session,
     nmo_object_t *object,
     nmo_class_id_t class_id,
     uint32_t marker)
 {
-    nmo_chunk_t *chunk = nmo_chunk_create(nmo_session_get_arena(session));
+    nmo_chunk_t *chunk = nmo_chunk_create(nmo_document_internal_arena(session));
     if (chunk == NULL) {
         return NMO_ERR_NOMEM;
     }
@@ -62,14 +62,14 @@ static nmo_status_t attach_test_chunk(
 }
 
 // Helper to create a session with a few objects
-nmo_session_t* create_test_session(nmo_context_t* ctx) {
-    nmo_session_t* session = nmo_session_create(ctx);
+nmo_document_t* create_test_session(nmo_context_t* ctx) {
+    nmo_document_t* session = nmo_document_create(ctx, NULL);
     if (!session) {
         fprintf(stderr, "ERROR: Failed to create session\n");
         return NULL;
     }
 
-    nmo_object_repository_t* repo = nmo_session_get_repository(session);
+    nmo_object_repository_t* repo = nmo_document_internal_repository(session);
     const nmo_allocator_t *allocator = nmo_context_get_allocator(ctx);
 
     // Object 1
@@ -79,7 +79,7 @@ nmo_session_t* create_test_session(nmo_context_t* ctx) {
         attach_test_chunk(session, obj1, 101, 0x11111111u) != NMO_OK ||
         nmo_object_repository_add(repo, &obj1) != NMO_OK) {
         nmo_object_destroy(obj1);
-        nmo_session_destroy(session);
+        nmo_document_release(session);
         fprintf(stderr, "ERROR: Failed to add object 1\n");
         return NULL;
     }
@@ -91,7 +91,7 @@ nmo_session_t* create_test_session(nmo_context_t* ctx) {
         attach_test_chunk(session, obj2, 102, 0x22222222u) != NMO_OK ||
         nmo_object_repository_add(repo, &obj2) != NMO_OK) {
         nmo_object_destroy(obj2);
-        nmo_session_destroy(session);
+        nmo_document_release(session);
         fprintf(stderr, "ERROR: Failed to add object 2\n");
         return NULL;
     }
@@ -115,7 +115,7 @@ TEST(file_io, roundtrip) {
     int save_result = nmo_save_file(g_save_session, k_test_filename, NULL);
     ASSERT_EQ(save_result, NMO_OK);
 
-    nmo_session_destroy(g_save_session);
+    nmo_document_release(g_save_session);
     g_save_session = NULL;
     nmo_context_release(g_save_ctx);
     g_save_ctx = NULL;
@@ -124,7 +124,7 @@ TEST(file_io, roundtrip) {
     nmo_context_desc_t load_desc = {0};  // Zero-initialized for defaults
     g_load_ctx = nmo_context_create(&load_desc);
     ASSERT_NOT_NULL(g_load_ctx);
-    g_load_session = nmo_session_create(g_load_ctx);
+    g_load_session = nmo_document_create(g_load_ctx, NULL);
     ASSERT_NOT_NULL(g_load_session);
 
     // 4. Load the file
@@ -132,7 +132,7 @@ TEST(file_io, roundtrip) {
     ASSERT_EQ(load_result, NMO_OK);
 
     // 5. Verify the loaded data
-    nmo_object_repository_t* load_repo = nmo_session_get_repository(g_load_session);
+    nmo_object_repository_t* load_repo = nmo_document_internal_repository(g_load_session);
     size_t object_count = 0;
     nmo_object_t** loaded_objects = nmo_object_repository_get_all(load_repo, &object_count);
     (void)loaded_objects;

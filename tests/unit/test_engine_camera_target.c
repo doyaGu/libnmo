@@ -246,7 +246,7 @@ TEST(engine_camera_target, serialized_target_initial_values_restore_both_nonnull
     for (int clear = 0; clear < 2; clear++) {
         nmo_targetcamera_state_t saved = *(nmo_targetcamera_state_t *)fixture_state(&g.f,g.camera);
         saved.has_target = !clear; saved.target = nmo_ref_from_id(clear ? 0 : g.second);
-        nmo_arena_t *arena = nmo_session_get_arena(g.f.session); nmo_chunk_t *chunk = nmo_chunk_create(arena); ASSERT_NOT_NULL(chunk); chunk->class_id = NMO_CID_TARGETCAMERA;
+        nmo_arena_t *arena = nmo_document_internal_arena(g.f.session); nmo_chunk_t *chunk = nmo_chunk_create(arena); ASSERT_NOT_NULL(chunk); chunk->class_id = NMO_CID_TARGETCAMERA;
         nmo_serialize_context_t context = nmo_serialize_context_create_nonfile(arena,g.f.repo,CK_STATESAVE_TCAMERAONLY);
         ASSERT_EQ(NMO_OK,nmo_chunk_start_write(chunk)); ASSERT_EQ(NMO_OK,nmo_targetcamera_vtable.serialize(&saved,chunk,NULL,&context)); nmo_chunk_close(chunk);
         ASSERT_EQ(NMO_OK,eng_load_ic(g.f.engine,g.camera,chunk)); ASSERT_TRUE(eng_set_camera_target(g.f.engine,g.camera,g.first));
@@ -258,7 +258,7 @@ TEST(engine_camera_target, serialized_target_initial_values_restore_both_nonnull
 TEST(engine_camera_target, partial_initial_values_without_target_sections_keep_the_current_attachment)
 {
     target_fixture_t g; begin(&g,true); ready(&g); eng_add_to_level_scene(g.f.engine,g.camera);
-    nmo_chunk_t *chunk = nmo_chunk_create(nmo_session_get_arena(g.f.session)); ASSERT_NOT_NULL(chunk); chunk->class_id = NMO_CID_TARGETCAMERA;
+    nmo_chunk_t *chunk = nmo_chunk_create(nmo_document_internal_arena(g.f.session)); ASSERT_NOT_NULL(chunk); chunk->class_id = NMO_CID_TARGETCAMERA;
     ASSERT_EQ(NMO_OK,nmo_chunk_start_write(chunk)); ASSERT_EQ(NMO_OK,nmo_chunk_write_identifier(chunk,CK_STATESAVE_OBJECTHIDDEN)); nmo_chunk_close(chunk);
     ASSERT_EQ(NMO_OK,eng_load_ic(g.f.engine,g.camera,chunk)); ASSERT_TRUE(eng_set_camera_target(g.f.engine,g.camera,g.second)); eng_restore_ic(g.f.engine,g.camera);
     ASSERT_EQ(g.second,eng_camera_target(g.f.engine,g.camera)); fixture_end(&g.f);
@@ -267,7 +267,7 @@ TEST(engine_camera_target, partial_initial_values_without_target_sections_keep_t
 TEST(engine_camera_target, malformed_target_initial_values_preserve_the_previous_saved_attachment)
 {
     target_fixture_t g; begin(&g,true); ready(&g); eng_add_to_level_scene(g.f.engine,g.camera); eng_save_ic(g.f.engine,g.camera);
-    nmo_chunk_t *chunk = nmo_chunk_create(nmo_session_get_arena(g.f.session)); ASSERT_NOT_NULL(chunk); chunk->class_id = NMO_CID_TARGETCAMERA;
+    nmo_chunk_t *chunk = nmo_chunk_create(nmo_document_internal_arena(g.f.session)); ASSERT_NOT_NULL(chunk); chunk->class_id = NMO_CID_TARGETCAMERA;
     ASSERT_EQ(NMO_OK,nmo_chunk_start_write(chunk)); ASSERT_EQ(NMO_OK,nmo_chunk_write_identifier(chunk,CK_STATESAVE_TCAMERATARGET)); nmo_chunk_close(chunk);
     ASSERT_EQ(NMO_ERR_TRUNCATED_CHUNK,eng_load_ic(g.f.engine,g.camera,chunk)); ASSERT_TRUE(eng_set_camera_target(g.f.engine,g.camera,g.second));
     eng_restore_ic(g.f.engine,g.camera); ASSERT_EQ(g.first,eng_camera_target(g.f.engine,g.camera)); fixture_end(&g.f);
@@ -306,13 +306,13 @@ TEST(engine_camera_target, loaded_and_copied_target_graphs_keep_versions_externa
         target_fixture_t source; behavior_begin(&source,true,legacy ? 0x10000 : 0x20000); char text[32];
         snprintf(text,sizeof(text),"%u",source.camera); ASSERT_EQ(source.camera_value,saved_input(&source,fixture_target(&source.f,source.block),text));
         snprintf(text,sizeof(text),"%u",source.second); ASSERT_EQ(source.target_value,saved_input(&source,BLOCK_PIN(&source.f,source.block,0),text));
-        nmo_arena_t *arena = nmo_session_get_arena(source.f.session); nmo_chunk_t *initial = nmo_chunk_create(arena); ASSERT_NOT_NULL(initial); initial->class_id = NMO_CID_TARGETCAMERA;
+        nmo_arena_t *arena = nmo_document_internal_arena(source.f.session); nmo_chunk_t *initial = nmo_chunk_create(arena); ASSERT_NOT_NULL(initial); initial->class_id = NMO_CID_TARGETCAMERA;
         nmo_serialize_context_t context = nmo_serialize_context_create_nonfile(arena,source.f.repo,CK_STATESAVE_TCAMERAONLY);
         ASSERT_EQ(NMO_OK,nmo_chunk_start_write(initial)); ASSERT_EQ(NMO_OK,nmo_targetcamera_vtable.serialize(fixture_state(&source.f,source.camera),initial,NULL,&context)); nmo_chunk_close(initial);
         fixture_commit_bare(&source.f,NULL);
         nmo_beobject_state_t *owner = fixture_state(&source.f,source.f.owner_id); owner->has_single_activity = 1; owner->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE;
         nmo_behavior_state_t *script = fixture_state(&source.f,source.f.script_id); script->has_single_activity = 1; script->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
-        const char *path = NMO_TEST_SCRATCH_FILE("engine_camera_target.cmo"); ASSERT_EQ(NMO_OK,nmo_session_save_file(source.f.session,path,NULL,NULL));
+        const char *path = NMO_TEST_SCRATCH_FILE("engine_camera_target.cmo"); ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(source.f.session,path,NULL,NULL));
         for (int started = 0; started < 2; started++) {
             target_fixture_t host; begin(&host,false); nmo_engine_options_t options = nmo_engine_options_default(); options.fail_on = NMO_ENGINE_FAIL_ALL; fixture_commit(&host.f,&options);
             if (started) ASSERT_EQ(NMO_OK,nmo_engine_start(host.f.engine,NMO_ENGINE_START_ALL));

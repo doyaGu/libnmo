@@ -1,7 +1,7 @@
 #include "test_framework.h"
 
 #include "object/nmo_context.h"
-#include "../../src/document/nmo_session.h"
+#include "../../src/document/document_internal.h"
 #include "format/nmo_chunk.h"
 #include "format/nmo_chunk_api.h"
 #include "format/nmo_object.h"
@@ -86,25 +86,25 @@ static int create_rename_fixture_files(const char *file1, const char *file2) {
     nmo_context_t *ctx = nmo_context_create(&desc);
     if (!ctx) return 0;
 
-    nmo_session_t *s1 = nmo_session_create(ctx);
-    nmo_session_t *s2 = nmo_session_create(ctx);
+    nmo_document_t *s1 = nmo_document_create(ctx, NULL);
+    nmo_document_t *s2 = nmo_document_create(ctx, NULL);
     if (!s1 || !s2) {
-        if (s1) nmo_session_destroy(s1);
-        if (s2) nmo_session_destroy(s2);
+        if (s1) nmo_document_release(s1);
+        if (s2) nmo_document_release(s2);
         nmo_context_release(ctx);
         return 0;
     }
 
     const nmo_allocator_t *alloc = nmo_context_get_allocator(ctx);
-    nmo_object_repository_t *r1 = nmo_session_get_repository(s1);
-    nmo_object_repository_t *r2 = nmo_session_get_repository(s2);
+    nmo_object_repository_t *r1 = nmo_document_internal_repository(s1);
+    nmo_object_repository_t *r2 = nmo_document_internal_repository(s2);
     nmo_object_t *o1 = nmo_object_create(alloc, 1, 1);
     nmo_object_t *o2 = nmo_object_create(alloc, 1, 1);
     if (!o1 || !o2) {
         if (o1) nmo_object_destroy(o1);
         if (o2) nmo_object_destroy(o2);
-        nmo_session_destroy(s1);
-        nmo_session_destroy(s2);
+        nmo_document_release(s1);
+        nmo_document_release(s2);
         nmo_context_release(ctx);
         return 0;
     }
@@ -112,20 +112,20 @@ static int create_rename_fixture_files(const char *file1, const char *file2) {
         nmo_object_set_name(o2, "ObjectAfter") != NMO_OK) {
         nmo_object_destroy(o1);
         nmo_object_destroy(o2);
-        nmo_session_destroy(s1);
-        nmo_session_destroy(s2);
+        nmo_document_release(s1);
+        nmo_document_release(s2);
         nmo_context_release(ctx);
         return 0;
     }
 
     uint8_t bytes[] = {1, 3, 5, 7, 9, 11, 13, 15};
-    nmo_chunk_t *c1 = nmo_chunk_create(nmo_session_get_arena(s1));
-    nmo_chunk_t *c2 = nmo_chunk_create(nmo_session_get_arena(s2));
+    nmo_chunk_t *c1 = nmo_chunk_create(nmo_document_internal_arena(s1));
+    nmo_chunk_t *c2 = nmo_chunk_create(nmo_document_internal_arena(s2));
     if (!c1 || !c2) {
         nmo_object_destroy(o1);
         nmo_object_destroy(o2);
-        nmo_session_destroy(s1);
-        nmo_session_destroy(s2);
+        nmo_document_release(s1);
+        nmo_document_release(s2);
         nmo_context_release(ctx);
         return 0;
     }
@@ -137,8 +137,8 @@ static int create_rename_fixture_files(const char *file1, const char *file2) {
         nmo_object_set_chunk(o2, c2) != NMO_OK) {
         nmo_object_destroy(o1);
         nmo_object_destroy(o2);
-        nmo_session_destroy(s1);
-        nmo_session_destroy(s2);
+        nmo_document_release(s1);
+        nmo_document_release(s2);
         nmo_context_release(ctx);
         return 0;
     }
@@ -149,17 +149,17 @@ static int create_rename_fixture_files(const char *file1, const char *file2) {
         nmo_object_repository_add(r2, &o2) != NMO_OK) {
         if (o1) nmo_object_destroy(o1);
         if (o2) nmo_object_destroy(o2);
-        nmo_session_destroy(s1);
-        nmo_session_destroy(s2);
+        nmo_document_release(s1);
+        nmo_document_release(s2);
         nmo_context_release(ctx);
         return 0;
     }
 
-    int ok = (nmo_session_save_file(s1, file1, NULL, NULL) == NMO_OK &&
-              nmo_session_save_file(s2, file2, NULL, NULL) == NMO_OK);
+    int ok = (nmo_document_internal_save_file(s1, file1, NULL, NULL) == NMO_OK &&
+              nmo_document_internal_save_file(s2, file2, NULL, NULL) == NMO_OK);
 
-    nmo_session_destroy(s1);
-    nmo_session_destroy(s2);
+    nmo_document_release(s1);
+    nmo_document_release(s2);
     nmo_context_release(ctx);
     return ok;
 }

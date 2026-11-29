@@ -24,7 +24,7 @@
 #include "object/builtin/nmo_scene_schemas.h"
 #include "object/builtin/nmo_texture_schemas.h"
 #include "object/nmo_context.h"
-#include "../../src/document/nmo_session.h"
+#include "../../src/document/document_internal.h"
 #include "../../src/document/nmo_runtime_kernel.h"
 
 #include <stdio.h>
@@ -147,7 +147,7 @@ static bool create_duplicate_camera_name_fixture(const char *path) {
         return false;
     }
 
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     if (!session) {
         nmo_context_release(ctx);
         return false;
@@ -156,16 +156,16 @@ static bool create_duplicate_camera_name_fixture(const char *path) {
     nmo_object_id_t plain_id = 0;
     nmo_object_id_t camera_id = 0;
     bool ok =
-        nmo_session_create_object(session, NMO_CID_OBJECT,
+        nmo_document_internal_create_object(session, NMO_CID_OBJECT,
                                   "SharedTypedName", (nmo_guid_t){0, 0},
                                   &plain_id, NULL) == NMO_OK &&
-        nmo_session_create_object(session, NMO_CID_CAMERA,
+        nmo_document_internal_create_object(session, NMO_CID_CAMERA,
                                   "SharedTypedName", (nmo_guid_t){0, 0},
                                   &camera_id, NULL) == NMO_OK &&
         plain_id != 0 && camera_id != 0 &&
-        nmo_session_save_file(session, path, NULL, NULL) == NMO_OK;
+        nmo_document_internal_save_file(session, path, NULL, NULL) == NMO_OK;
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
     return ok;
 }

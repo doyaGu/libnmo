@@ -378,7 +378,7 @@ nmo_status_t document_edit_action_remove_object(nmo_document_edit_t *edit, void 
         return status;
     }
     nmo_runtime_destroy_object_state(
-        nmo_document_internal_session(edit->document), object);
+        edit->document, object);
     nmo_object_destroy(object);
     return NMO_OK;
 }
@@ -611,17 +611,17 @@ static nmo_status_t document_edit_read_message_names_in(
 }
 
 nmo_status_t document_edit_read_message_manager_names(
-    nmo_session_t *session,
+    nmo_document_t *document,
     const nmo_manager_data_t *manager,
     const char ***out_names,
     uint32_t *out_count)
 {
-    if (session == NULL || manager == NULL || out_names == NULL ||
+    if (document == NULL || manager == NULL || out_names == NULL ||
         out_count == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     return document_edit_read_message_names_in(
-        nmo_session_get_arena(session), manager, out_names, out_count);
+        nmo_document_internal_arena(document), manager, out_names, out_count);
 }
 
 nmo_status_t nmo_document_message_names(
@@ -635,9 +635,8 @@ nmo_status_t nmo_document_message_names(
     }
     *out_names = NULL;
     *out_count = 0u;
-    const nmo_session_t *session = nmo_document_internal_session_const(document);
     const nmo_file_state_t *file_state =
-        session != NULL ? nmo_session_get_file_state(session) : NULL;
+        document != NULL ? nmo_document_get_file_state(document) : NULL;
     if (file_state == NULL || file_state->manager_data == NULL) {
         return NMO_ERR_NOT_FOUND;
     }

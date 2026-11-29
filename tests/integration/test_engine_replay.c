@@ -74,7 +74,7 @@ static void write_replay_file(const char *path)
     nmo_object_id_t array = fixture_create(&f, NMO_CID_DATAARRAY, "Table");
     nmo_dataarray_state_t *table = fixture_state(&f, array);
     ASSERT_NOT_NULL(table);
-    nmo_arena_t *arena = nmo_session_get_arena(f.session);
+    nmo_arena_t *arena = nmo_document_internal_arena(f.session);
     table->column_formats = nmo_arena_alloc(arena, sizeof(*table->column_formats),
                                             _Alignof(nmo_dataarray_column_format_t));
     table->rows = nmo_arena_alloc(arena, sizeof(*table->rows), _Alignof(nmo_dataarray_row_t));
@@ -173,7 +173,7 @@ static void write_replay_file(const char *path)
     fixture_link_in(&f, clock, clock_in, BLOCK_IN(&f, high, 0), 0);
     fixture_link_in(&f, clock, BLOCK_OUT(&f, high, 0), BLOCK_IN(&f, late, 0), 2);
     fixture_commit(&f, NULL);
-    ASSERT_EQ(NMO_OK, nmo_session_save_file(f.session, path, NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(f.session, path, NULL, NULL));
     fixture_end(&f);
 }
 

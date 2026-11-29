@@ -1032,7 +1032,7 @@ nmo_status_t nmo_lua_push_script_model(lua_State *state, nmo_document_t *documen
         return NMO_ERR_VALIDATION_FAILED;
     }
     /* m.catalog: blocks, operations and types by name, for edits */
-    script_push_catalog(state, nmo_document_internal_context(document));
+    script_push_catalog(state, nmo_document_get_context(document));
     lua_setfield(state, -2, "catalog");
     /* m.file_key: the same for every model of one document (a file before
        and after an edit's passes), another for another file's */

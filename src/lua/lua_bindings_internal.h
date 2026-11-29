@@ -14,7 +14,6 @@
 #include "object/nmo_object_repository.h"
 #include "document/nmo_document_edit.h"
 #include "object/nmo_context.h"
-#include "../document/nmo_session.h"
 #include "../document/document_internal.h"
 #include "lua_pushers_generated.h"
 
@@ -134,7 +133,7 @@ static inline const nmo_edit_handle_ref_t *nmo_lua_edit_ref_handle(const nmo_lua
 
 nmo_status_t nmo_lua_collect_object_id_array(lua_State *state,
                                              int index,
-                                             nmo_session_t *session,
+                                             nmo_document_t *document,
                                              nmo_arena_t *arena,
                                              nmo_object_id_t **out_ids,
                                              size_t *out_count);

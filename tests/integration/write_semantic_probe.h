@@ -9,7 +9,7 @@
 #include "object/nmo_object_repository.h"
 #include "object/builtin/nmo_parameter_schemas.h"
 #include "object/nmo_context.h"
-#include "../../src/document/nmo_session.h"
+#include "../../src/document/document_internal.h"
 #include "type/nmo_type_system.h"
 
 #include <stddef.h>
@@ -17,7 +17,7 @@
 
 typedef struct write_semantic_probe {
     nmo_context_t *ctx;
-    nmo_session_t *session;
+    nmo_document_t *session;
 } write_semantic_probe_t;
 
 nmo_status_t write_probe_open(write_semantic_probe_t *probe, const char *path);

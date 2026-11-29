@@ -24,7 +24,7 @@ static bool script_edit_parameter_belongs_to_parent_graph(
     if (!script_edit_resolve_parameter_owner(tx, index, parameter_id, &owner)) {
         return false;
     }
-    return script_edit_behavior_is_direct_graph_member(tx->session,
+    return script_edit_behavior_is_direct_graph_member(tx->document,
                                                        parent_behavior_id,
                                                        owner.owner_id);
 }
@@ -238,7 +238,7 @@ static const nmo_type_descriptor_t *script_edit_resolve_parameter_type_desc(
     nmo_type_registry_t *registry = NULL;
     nmo_guid_t type_guid = NMO_GUID_NULL;
 
-    if (!tx || !tx->ctx || !tx->session || parameter_id == 0u) {
+    if (!tx || !tx->ctx || !tx->document || parameter_id == 0u) {
         return NULL;
     }
 

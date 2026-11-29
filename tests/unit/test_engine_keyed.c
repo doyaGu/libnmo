@@ -21,7 +21,7 @@ static nmo_object_id_t part(engine_fixture_t *f, const char *name, nmo_object_id
     state->length = 8;
     state->entity = nmo_ref_from_id(entity);
     if (bytes != 0) {
-        state->controllers = nmo_arena_alloc(nmo_session_get_arena(f->session), sizeof(*state->controllers), _Alignof(nmo_objanim_controller_t));
+        state->controllers = nmo_arena_alloc(nmo_document_internal_arena(f->session), sizeof(*state->controllers), _Alignof(nmo_objanim_controller_t));
         if (state->controllers == NULL) return 0;
         state->controller_count = 1;
         *state->controllers = (nmo_objanim_controller_t){POSITION,bytes/16,bytes,keys};
@@ -404,7 +404,7 @@ TEST(engine_keyed, loaded_global_playback_restores_root_offsets_in_all_storage_f
         }
         if (formats[c] == CKOBJANIM_FORMAT_LEGACY) {
             nmo_object_t *object = nmo_object_repository_find_by_id(f.repo, root);
-            object->chunk = nmo_chunk_create(nmo_session_get_arena(f.session));
+            object->chunk = nmo_chunk_create(nmo_document_internal_arena(f.session));
             ASSERT_NOT_NULL(object->chunk);
             object->chunk->class_id = NMO_CID_OBJECTANIMATION;
             object->chunk->data_version = 0;
@@ -419,7 +419,7 @@ TEST(engine_keyed, loaded_global_playback_restores_root_offsets_in_all_storage_f
         script->has_single_activity = true;
         script->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
         const char *path = NMO_TEST_SCRATCH_FILE("engine_root_motion.cmo");
-        ASSERT_EQ(NMO_OK, nmo_session_save_file(f.session, path, NULL, NULL));
+        ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(f.session, path, NULL, NULL));
         engine_fixture_t host;
         fixture_begin_document(&host);
         fixture_begin_edit(&host);

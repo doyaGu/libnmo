@@ -240,7 +240,7 @@ TEST(engine_mimic, loaded_and_copied_graphs_keep_live_sources_speeds_and_targets
         owner->has_single_activity = 1; owner->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE;
         nmo_behavior_state_t *script = fixture_state(&g.f,g.f.script_id);
         script->has_single_activity = 1; script->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
-        const char *path = NMO_TEST_SCRATCH_FILE("engine_mimic.cmo"); ASSERT_EQ(NMO_OK,nmo_session_save_file(g.f.session,path,NULL,NULL));
+        const char *path = NMO_TEST_SCRATCH_FILE("engine_mimic.cmo"); ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(g.f.session,path,NULL,NULL));
         for (int started = 0; started < 2; started++) {
             engine_fixture_t host; fixture_begin_document(&host); fixture_begin_edit(&host);
             nmo_engine_options_t options = nmo_engine_options_default(); options.fail_on = NMO_ENGINE_FAIL_ALL;

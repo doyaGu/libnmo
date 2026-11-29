@@ -44,10 +44,10 @@ static yyjson_mut_val *find_summary_field(yyjson_mut_val *fields, const char *na
     return NULL;
 }
 
-static nmo_object_t *find_reflective_object(nmo_context_t *ctx, nmo_session_t *session) {
+static nmo_object_t *find_reflective_object(nmo_context_t *ctx, nmo_document_t *session) {
     nmo_object_t **objects = NULL;
     size_t count = 0;
-    if (nmo_session_get_objects(session, &objects, &count) != NMO_OK || !objects || count == 0) {
+    if (nmo_document_internal_get_objects(session, &objects, &count) != NMO_OK || !objects || count == 0) {
         return NULL;
     }
 
@@ -69,7 +69,7 @@ TEST(object_summary_api, summarize_to_text_and_json) {
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = NULL;
     ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, NMO_TEST_DATA_FILE("Nop.cmo"), NULL, NULL, &document));
-    nmo_session_t *session = nmo_document_internal_session(document);
+    nmo_document_t *session = document;
 
     nmo_object_t *obj = find_reflective_object(ctx, session);
     ASSERT_NOT_NULL(obj);

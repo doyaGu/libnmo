@@ -36,7 +36,7 @@ typedef enum nmo_runtime_event_kind {
  * @brief Manager event callback.
  */
 typedef nmo_status_t (*nmo_manager_on_event_fn)(
-    void *session,
+    void *document,
     const nmo_runtime_event_ctx_t *ctx,
     void *user_data);
 
@@ -111,13 +111,13 @@ NMO_API nmo_status_t nmo_manager_set_on_event_hook(nmo_manager_t *manager, nmo_m
 /**
  * @brief Dispatch runtime event to manager.
  * @param manager Manager
- * @param session Session context
+ * @param document The nmo_document_t the event happened in
  * @param ctx Event payload (required)
  * @return NMO_OK on success, or error if hook fails
  */
 NMO_API nmo_status_t nmo_manager_invoke_event(
     nmo_manager_t *manager,
-    void *session,
+    void *document,
     const nmo_runtime_event_ctx_t *ctx);
 
 /**

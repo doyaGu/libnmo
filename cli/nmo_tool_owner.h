@@ -11,12 +11,11 @@
 #include "object/nmo_object_edit.h"
 #include "object/nmo_object_hierarchy.h"
 #include "object/nmo_object_summary.h"
-#include "document/nmo_document.h"
 #include "format/nmo_interface_view.h"
 #include "../src/document/nmo_deserializer.h"
 #include "../src/document/nmo_runtime_kernel.h"
 #include "../src/document/nmo_serializer.h"
-#include "../src/document/nmo_session_pipeline.h"
+#include "../src/document/nmo_document_pipeline.h"
 
 #include <stddef.h>
 

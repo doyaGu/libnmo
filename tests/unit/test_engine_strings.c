@@ -436,7 +436,7 @@ TEST(engine_strings, material_operations)
     material->emissive_color = 0xFF003719u;
     /* group 0 has no material, as CKMesh's first group */
     mesh_state->material_groups = (nmo_material_group_t *)nmo_arena_alloc(
-        nmo_session_get_arena(f.session), 3u * sizeof(nmo_material_group_t),
+        nmo_document_internal_arena(f.session), 3u * sizeof(nmo_material_group_t),
         _Alignof(nmo_material_group_t));
     ASSERT_NOT_NULL(mesh_state->material_groups);
     memset(mesh_state->material_groups, 0, 3u * sizeof(nmo_material_group_t));

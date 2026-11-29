@@ -140,7 +140,7 @@ typedef struct nmo_extension_manager_desc {
     nmo_plugin_category_t category;
 
     /* Unified runtime event callback (optional). */
-    int (*on_event)(void *session, const nmo_runtime_event_ctx_t *ctx, void *user_data);
+    int (*on_event)(void *document, const nmo_runtime_event_ctx_t *ctx, void *user_data);
 
     /** User data passed to callbacks */
     void *user_data;

@@ -19,7 +19,6 @@
 #include "object/nmo_class_ids.h"
 #include "object/nmo_context.h"
 #include "object/nmo_object_repository.h"
-#include "../../src/document/nmo_session.h"
 #include "../../src/document/document_internal.h"
 #include "yyjson.h"
 
@@ -167,7 +166,7 @@ static bool create_group_fixture(void)
     if (!ctx) {
         return false;
     }
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     if (!session) {
         nmo_context_release(ctx);
         return false;
@@ -176,15 +175,15 @@ static bool create_group_fixture(void)
     nmo_object_id_t members[MEMBER_COUNT] = {0};
     bool ok = true;
     for (size_t i = 0; ok && i < MEMBER_COUNT; ++i) {
-        ok = nmo_session_create_object(session, NMO_CID_3DOBJECT, k_member_names[i],
+        ok = nmo_document_internal_create_object(session, NMO_CID_3DOBJECT, k_member_names[i],
                                        (nmo_guid_t){0, 0}, &members[i], NULL) == NMO_OK;
     }
     nmo_object_id_t group_id = 0;
-    ok = ok && nmo_session_create_object(session, NMO_CID_GROUP, MEMBER_GROUP_NAME,
+    ok = ok && nmo_document_internal_create_object(session, NMO_CID_GROUP, MEMBER_GROUP_NAME,
                                          (nmo_guid_t){0, 0}, &group_id, NULL) == NMO_OK;
 
     nmo_object_t *group = ok ? nmo_object_repository_find_by_id(
-                                   nmo_session_get_repository(session), group_id)
+                                   nmo_document_internal_repository(session), group_id)
                              : NULL;
     nmo_group_state_t *state = group ? (nmo_group_state_t *)group->state : NULL;
     nmo_ref_t *refs = NULL;
@@ -196,36 +195,36 @@ static bool create_group_fixture(void)
         refs[0] = nmo_ref_from_id(members[0]);
         refs[1] = nmo_ref_from_id(members[2]);
         refs[2] = nmo_ref_from_id(members[3]);
-        ok = nmo_session_save_file(session, INPUT_FILE, NULL, NULL) == NMO_OK;
+        ok = nmo_document_internal_save_file(session, INPUT_FILE, NULL, NULL) == NMO_OK;
     } else {
         ok = false;
     }
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
     return ok;
 }
 
 typedef struct loaded_group {
     nmo_context_t *ctx;
-    nmo_session_t *session;
+    nmo_document_t *session;
     nmo_object_id_t group_id;
     nmo_object_id_t member_ids[MEMBER_COUNT];
     const nmo_ref_t *refs;
     size_t ref_count;
 } loaded_group_t;
 
-static nmo_object_id_t find_id_by_name(nmo_session_t *session, const char *name)
+static nmo_object_id_t find_id_by_name(nmo_document_t *session, const char *name)
 {
     nmo_object_t *object = nmo_object_repository_find_by_name(
-        nmo_session_get_repository(session), name);
+        nmo_document_internal_repository(session), name);
     return object ? nmo_object_get_id(object) : NMO_OBJECT_ID_NONE;
 }
 
 static void unload_group(loaded_group_t *group)
 {
     if (group->session) {
-        nmo_session_destroy(group->session);
+        nmo_document_release(group->session);
     }
     if (group->ctx) {
         nmo_context_release(group->ctx);
@@ -238,9 +237,9 @@ static bool load_group(const char *path, loaded_group_t *out)
 {
     memset(out, 0, sizeof(*out));
     out->ctx = nmo_context_create(&(nmo_context_desc_t){0});
-    out->session = out->ctx ? nmo_session_create(out->ctx) : NULL;
+    out->session = out->ctx ? nmo_document_create(out->ctx, NULL) : NULL;
     if (!out->session ||
-        nmo_session_load_file(out->session, path, NULL, NULL) != NMO_OK) {
+        nmo_document_internal_load_file(out->session, path, NULL, NULL) != NMO_OK) {
         unload_group(out);
         return false;
     }
@@ -250,7 +249,7 @@ static bool load_group(const char *path, loaded_group_t *out)
     }
     out->group_id = find_id_by_name(out->session, MEMBER_GROUP_NAME);
     nmo_object_t *group = nmo_object_repository_find_by_id(
-        nmo_session_get_repository(out->session), out->group_id);
+        nmo_document_internal_repository(out->session), out->group_id);
     const nmo_group_state_t *state =
         group ? (const nmo_group_state_t *)group->state : NULL;
     if (!state) {

@@ -1,7 +1,7 @@
 #include "nmo_runtime_kernel.h"
 
 #include "object/nmo_context.h"
-#include "nmo_session.h"
+#include "document_internal.h"
 #include "core/nmo_arena.h"
 #include "core/nmo_arena_array.h"
 #include "core/nmo_bit_array.h"
@@ -27,7 +27,6 @@
 #include "type/nmo_type_runtime.h"
 #include "type/nmo_type_system.h"
 #include "core/nmo_logger.h"
-#include "session_internal.h"
 #include <string.h>
 
 /* ---- ID set (private) ---------------------------------------------------------------------------------------- */
@@ -939,11 +938,11 @@ nmo_status_t nmo_runtime_preview_delete(
 }
 
 nmo_status_t nmo_runtime_execute_delete(
-    nmo_session_t *session,
+    nmo_document_t *document,
     const nmo_runtime_request_t *request,
     nmo_runtime_report_t *report)
 {
-    if (session == NULL || request == NULL) {
+    if (document == NULL || request == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
@@ -951,9 +950,9 @@ nmo_status_t nmo_runtime_execute_delete(
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    nmo_context_t *ctx = nmo_session_get_context(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
-    nmo_arena_t *arena = nmo_session_get_arena(session);
+    nmo_context_t *ctx = nmo_document_get_context(document);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
+    nmo_arena_t *arena = nmo_document_internal_arena(document);
     const nmo_type_runtime_t *type_rt = (ctx != NULL) ? nmo_context_get_type_runtime(ctx) : NULL;
     nmo_logger_t *logger = (ctx != NULL) ? nmo_context_get_logger(ctx) : NULL;
     if (repo == NULL || arena == NULL) {
@@ -970,7 +969,7 @@ nmo_status_t nmo_runtime_execute_delete(
 
     /* Pre-validate safe-detach: ensure all surviving referrers can remap */
     if (request->flags & NMO_RUNTIME_REQUEST_SAFE_DETACH) {
-        nmo_ref_graph_t *graph = nmo_session_get_ref_graph(session);
+        nmo_ref_graph_t *graph = nmo_document_internal_ref_graph(document);
         nmo_status_t validate_result = runtime_validate_safe_detach(
             repo, type_rt, graph, &delete_set, request->flags, logger);
         if (validate_result != NMO_OK) {
@@ -1064,7 +1063,7 @@ nmo_status_t nmo_runtime_execute_delete(
             detached->state != NULL) {
             type->vtable->post_delete(detached->state, type, repo);
         }
-        nmo_runtime_destroy_object_state(session, detached);
+        nmo_runtime_destroy_object_state(document, detached);
         nmo_object_destroy(detached);
 
         if (report != NULL) {
@@ -1094,7 +1093,7 @@ nmo_status_t nmo_runtime_execute_delete(
      * Iterate in reverse so index shifts from remove don't skip entries. */
     if (request->flags & NMO_RUNTIME_REQUEST_CASCADE) {
         uint32_t file_count = 0;
-        nmo_included_file_t *files = nmo_session_get_included_files(session, &file_count);
+        nmo_included_file_t *files = nmo_document_get_included_files(document, &file_count);
         for (uint32_t fi = file_count; fi > 0; fi--) {
             nmo_included_file_t *f = &files[fi - 1];
             if (f->owner_ids.count == 0) {
@@ -1115,7 +1114,7 @@ nmo_status_t nmo_runtime_execute_delete(
                             "Removing orphaned included file %u (%s): all owners deleted",
                             fi - 1, f->name ? f->name : "<unnamed>");
                 }
-                nmo_session_remove_included_file(session, fi - 1);
+                nmo_document_internal_remove_included_file(document, fi - 1);
                 if (report != NULL) {
                     report->affected_objects++;
                 }

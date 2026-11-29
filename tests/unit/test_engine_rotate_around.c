@@ -258,7 +258,7 @@ TEST(engine_rotate_around, loaded_and_copied_orbits_keep_parameters_references_a
         owner->has_single_activity = 1; owner->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE;
         nmo_behavior_state_t *script = fixture_state(&g.f,g.f.script_id);
         script->has_single_activity = 1; script->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
-        const char *path = NMO_TEST_SCRATCH_FILE("engine_rotate_around.cmo"); ASSERT_EQ(NMO_OK,nmo_session_save_file(g.f.session,path,NULL,NULL));
+        const char *path = NMO_TEST_SCRATCH_FILE("engine_rotate_around.cmo"); ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(g.f.session,path,NULL,NULL));
         for (int started = 0; started < 2; started++) {
             engine_fixture_t host; fixture_begin_document(&host); fixture_begin_edit(&host);
             nmo_engine_options_t options = nmo_engine_options_default(); options.fail_on = NMO_ENGINE_FAIL_ALL; fixture_commit(&host,&options);
@@ -303,7 +303,7 @@ TEST(engine_rotate_around, curve_follow_moves_the_pivot_before_each_orbit_includ
         fixture_input_int(&g.f,BLOCK_PIN(&g.f,g.block,2),(int32_t)g.reference); fixture_input_int(&g.f,BLOCK_PIN(&g.f,g.block,3),keep_orientation);
         nmo_object_id_t path_id = fixture_create(&g.f,NMO_CID_CURVE,"Pivot Path"); nmo_curve_state_t *path = fixture_state(&g.f,path_id); ASSERT_NOT_NULL(path);
         path->opened = 1; path->control_point_count = 2;
-        path->control_point_ids = nmo_arena_alloc(nmo_session_get_arena(g.f.session),2*sizeof(nmo_ref_t),_Alignof(nmo_ref_t)); ASSERT_NOT_NULL(path->control_point_ids);
+        path->control_point_ids = nmo_arena_alloc(nmo_document_internal_arena(g.f.session),2*sizeof(nmo_ref_t),_Alignof(nmo_ref_t)); ASSERT_NOT_NULL(path->control_point_ids);
         for (size_t i = 0; i < 2; i++) {
             nmo_object_id_t id = fixture_create(&g.f,NMO_CID_CURVEPOINT,"Point"); nmo_curvepoint_state_t *point = fixture_state(&g.f,id); ASSERT_NOT_NULL(point);
             point->base.parent = nmo_ref_from_id(path_id); point->base.has_entityndata_chunk = 1; point->curve = nmo_ref_from_id(path_id); point->linear = 1;

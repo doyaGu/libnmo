@@ -291,7 +291,7 @@ TEST(engine_transform, loaded_character_nearest_outputs_feed_transforms_and_rema
     nmo_behavior_state_t *script = fixture_state(&source,source.script_id);
     script->has_single_activity = 1; script->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
     const char *path = NMO_TEST_SCRATCH_FILE("engine_character_nearest.cmo");
-    ASSERT_EQ(NMO_OK,nmo_session_save_file(source.session,path,NULL,NULL));
+    ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(source.session,path,NULL,NULL));
     for (int started = 0; started < 2; started++) {
         engine_fixture_t host; fixture_begin_document(&host); fixture_begin_edit(&host);
         nmo_engine_options_t options = nmo_engine_options_default(); options.fail_on = NMO_ENGINE_FAIL_ALL;
@@ -880,7 +880,7 @@ static nmo_object_id_t floor_object(engine_fixture_t *f)
     if (place_entity(f, object, 0.0f, 0.0f, 0.0f, 0) == 0 || entity == NULL || state == NULL) {
         return 0;
     }
-    nmo_arena_t *arena = nmo_session_get_arena(f->session);
+    nmo_arena_t *arena = nmo_document_internal_arena(f->session);
     state->vertices = (nmo_vertex_t *)nmo_arena_alloc(arena, 4u * sizeof(nmo_vertex_t), _Alignof(nmo_vertex_t));
     state->faces = (nmo_face_t *)nmo_arena_alloc(arena, 2u * sizeof(nmo_face_t), _Alignof(nmo_face_t));
     state->face_vertex_indices = (uint16_t *)nmo_arena_alloc(arena, 6u * sizeof(uint16_t), _Alignof(uint16_t));
@@ -984,7 +984,7 @@ static nmo_object_id_t cube_object(engine_fixture_t *f, const char *name, float 
     entity->world_matrix[2] = -sinf(angle);
     entity->world_matrix[8] = sinf(angle);
     entity->world_matrix[10] = cosf(angle);
-    state->vertices = (nmo_vertex_t *)nmo_arena_alloc(nmo_session_get_arena(f->session),
+    state->vertices = (nmo_vertex_t *)nmo_arena_alloc(nmo_document_internal_arena(f->session),
                                                       8u * sizeof(nmo_vertex_t), _Alignof(nmo_vertex_t));
     if (state->vertices == NULL) {
         return 0;
@@ -1157,7 +1157,7 @@ TEST(engine_transform, texture_sine_runs_its_clock_and_checks_the_channel)
     ASSERT_TRUE(mesh != 0);
     nmo_mesh_state_t *mesh_state = (nmo_mesh_state_t *)fixture_state(&f, mesh);
     ASSERT_NOT_NULL(mesh_state);
-    mesh_state->vertices = (nmo_vertex_t *)nmo_arena_alloc(nmo_session_get_arena(f.session),
+    mesh_state->vertices = (nmo_vertex_t *)nmo_arena_alloc(nmo_document_internal_arena(f.session),
                                                            2u * sizeof(nmo_vertex_t),
                                                            _Alignof(nmo_vertex_t));
     ASSERT_NOT_NULL(mesh_state->vertices);
@@ -1223,7 +1223,7 @@ static nmo_object_id_t triangle_object(engine_fixture_t *f, const char *name, co
     nmo_object_id_t mesh = fixture_create(f, NMO_CID_MESH, name);
     nmo_3dentity_state_t *entity = (nmo_3dentity_state_t *)fixture_state(f, object);
     nmo_mesh_state_t *state = (nmo_mesh_state_t *)fixture_state(f, mesh);
-    nmo_arena_t *arena = nmo_session_get_arena(f->session);
+    nmo_arena_t *arena = nmo_document_internal_arena(f->session);
     if (place_entity(f, object, x, y, z, 0) == 0 || entity == NULL || state == NULL) {
         return 0;
     }
@@ -1823,7 +1823,7 @@ TEST(engine_transform, nodal_paths_are_loaded_searched_and_switched)
     ASSERT_TRUE(behavior != NULL && behavior->local_parameters.count > 2);
     nmo_parameter_state_t *saved =
         (nmo_parameter_state_t *)fixture_state(&f, nmo_behavior_ref_array_get_id(&behavior->local_parameters, 2));
-    nmo_chunk_t *chunk = nmo_chunk_create(nmo_session_get_arena(f.session));
+    nmo_chunk_t *chunk = nmo_chunk_create(nmo_document_internal_arena(f.session));
     ASSERT_TRUE(saved != NULL && chunk != NULL);
     const int32_t edges[4][2][2] = {{{1, 1}, {3, 1}}, {{2, 1}, {-1, 0}}, {{-1, 0}, {-1, 0}}, {{2, 2}, {-1, 0}}};
     ASSERT_EQ(NMO_OK, nmo_chunk_start_write(chunk));

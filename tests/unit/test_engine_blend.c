@@ -20,7 +20,7 @@ static nmo_object_id_t channel(engine_fixture_t *f, const char *name, nmo_object
 {
     nmo_object_id_t id = fixture_create(f,NMO_CID_OBJECTANIMATION,name);
     nmo_objectanimation_state_t *state = fixture_state(f,id);
-    nmo_arena_t *arena = nmo_session_get_arena(f->session);
+    nmo_arena_t *arena = nmo_document_internal_arena(f->session);
     float *keys = nmo_arena_alloc(arena,8*sizeof(float),_Alignof(float));
     nmo_objanim_controller_t *controller = nmo_arena_alloc(arena,sizeof(*controller),_Alignof(nmo_objanim_controller_t));
     if (state == NULL || keys == NULL || controller == NULL) return 0;
@@ -40,7 +40,7 @@ static nmo_object_id_t clip(engine_fixture_t *f, const char *name, nmo_object_id
     state->base.has_length = state->base.has_character = 1;
     state->base.length = length; state->base.character = nmo_ref_from_id(character);
     state->animation_count = (uint32_t)count;
-    state->animation_ids = nmo_arena_alloc(nmo_session_get_arena(f->session),count*sizeof(nmo_ref_t),_Alignof(nmo_ref_t));
+    state->animation_ids = nmo_arena_alloc(nmo_document_internal_arena(f->session),count*sizeof(nmo_ref_t),_Alignof(nmo_ref_t));
     if (count != 0 && state->animation_ids == NULL) return 0;
     for (size_t i = 0; i < count; i++) state->animation_ids[i] = nmo_ref_from_id(channels[i]);
     return id;
@@ -402,7 +402,7 @@ TEST(engine_blend, obsolete_edit_output_drives_runtime_factor_and_frame_blocks_w
 
 TEST(engine_blend, obsolete_loaded_and_copied_callbacks_keep_remapped_outputs_and_recreate_after_originals_are_deleted)
 {
-    legacy_blend_fixture_t source; legacy_begin(&source); fixture_commit_bare(&source.f,NULL); const char *path = NMO_TEST_SCRATCH_FILE("engine_legacy_blend.cmo"); ASSERT_EQ(NMO_OK,nmo_session_save_file(source.f.session,path,NULL,NULL));
+    legacy_blend_fixture_t source; legacy_begin(&source); fixture_commit_bare(&source.f,NULL); const char *path = NMO_TEST_SCRATCH_FILE("engine_legacy_blend.cmo"); ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(source.f.session,path,NULL,NULL));
     for (int started = 0; started < 2; started++) {
         legacy_blend_fixture_t g = {0}; fixture_begin_document(&g.f); fixture_begin_edit(&g.f); nmo_engine_options_t options = nmo_engine_options_default(); options.fail_on = NMO_ENGINE_FAIL_ALL; fixture_commit(&g.f,&options); if (started) ASSERT_EQ(NMO_OK,nmo_engine_start(g.f.engine,NMO_ENGINE_START_ALL)); nmo_engine_set_file_resolver(g.f.engine,resolve_file,(void *)path); int32_t file = -1; ASSERT_EQ(NMO_OK,nmo_engine_load(g.f.engine,"legacy-blend.cmo",true,&file));
         g.block = nmo_engine_object_named(g.f.engine,"Create Legacy Blend",NMO_CID_BEHAVIOR); ASSERT_TRUE(g.block != 0); const eng_module_t *module = eng_module_of(g.f.engine,g.block,NULL);
@@ -492,7 +492,7 @@ TEST(engine_blend, saved_graph_creates_controls_and_applies_a_blend_after_module
     nmo_behavior_state_t *script = fixture_state(&source,source.script_id);
     script->has_single_activity = 1; script->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
     const char *path = NMO_TEST_SCRATCH_FILE("engine_blend_graph.cmo");
-    ASSERT_EQ(NMO_OK,nmo_session_save_file(source.session,path,NULL,NULL));
+    ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(source.session,path,NULL,NULL));
     for (int started = 0; started < 2; started++) {
         engine_fixture_t host; fixture_begin_document(&host); fixture_begin_edit(&host);
         nmo_engine_options_t options = nmo_engine_options_default(); options.fail_on = NMO_ENGINE_FAIL_ALL;
@@ -527,7 +527,7 @@ TEST(engine_blend, factory_keeps_cross_module_sources_and_local_copies_distinct)
     nmo_object_id_t extra = channel(&source,"External extra",source.owner_id,10,40), channels[] = {b,extra};
     ASSERT_TRUE(clip(&source,"External",0,20,channels,COUNT(channels)) != 0);
     const char *path = NMO_TEST_SCRATCH_FILE("engine_blend_external.cmo");
-    ASSERT_EQ(NMO_OK,nmo_session_save_file(source.session,path,NULL,NULL));
+    ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(source.session,path,NULL,NULL));
     engine_fixture_t f; fixture_begin_document(&f);
     nmo_object_id_t body, character = actor(&f,&body), a = channel(&f,"Local",body,10,10);
     nmo_object_id_t first = clip(&f,"Local",character,10,&a,1);

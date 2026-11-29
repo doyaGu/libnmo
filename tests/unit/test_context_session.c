@@ -6,10 +6,9 @@
 #include "test_framework.h"
 #include "document/nmo_document.h"
 #include "document/nmo_document_load.h"
-#include "document/nmo_document.h"
 #include "object/nmo_context.h"
-#include "../../src/document/nmo_session.h"
-#include "../../src/document/nmo_session_pipeline.h"
+#include "../../src/document/document_internal.h"
+#include "../../src/document/nmo_document_pipeline.h"
 #include "type/nmo_type_system.h"
 #include "type/nmo_operation_system.h"
 #include "type/nmo_type_runtime.h"
@@ -169,22 +168,22 @@ TEST(context_session, session_create) {
     nmo_context_t* ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_session_t* session = nmo_session_create(ctx);
+    nmo_document_t* session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
     /* Verify session retains context */
-    nmo_context_t* retained_ctx = nmo_session_get_context(session);
+    nmo_context_t* retained_ctx = nmo_document_get_context(session);
     ASSERT_EQ(ctx, retained_ctx);
 
     /* Verify session has arena */
-    nmo_arena_t* arena = nmo_session_get_arena(session);
+    nmo_arena_t* arena = nmo_document_internal_arena(session);
     ASSERT_NOT_NULL(arena);
 
     /* Verify session has repository */
-    nmo_object_repository_t* repo = nmo_session_get_repository(session);
+    nmo_object_repository_t* repo = nmo_document_internal_repository(session);
     ASSERT_NOT_NULL(repo);
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -199,14 +198,14 @@ TEST(context_session, session_retains_context) {
     int initial_refcount = nmo_context_get_refcount(ctx);
     ASSERT_EQ(1, initial_refcount);
 
-    nmo_session_t* session = nmo_session_create(ctx);
+    nmo_document_t* session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
     /* Session creation retains one reference */
     int refcount_after_session = nmo_context_get_refcount(ctx);
     ASSERT_EQ(2, refcount_after_session);
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
 
     /* Session destroy releases its retained reference */
     int refcount_after_destroy = nmo_context_get_refcount(ctx);
@@ -223,40 +222,40 @@ TEST(context_session, multiple_sessions) {
     nmo_context_t* ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_session_t* session1 = nmo_session_create(ctx);
+    nmo_document_t* session1 = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session1);
 
-    nmo_session_t* session2 = nmo_session_create(ctx);
+    nmo_document_t* session2 = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session2);
 
-    nmo_session_t* session3 = nmo_session_create(ctx);
+    nmo_document_t* session3 = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session3);
 
     /* All sessions should share the same context */
-    ASSERT_EQ(ctx, nmo_session_get_context(session1));
-    ASSERT_EQ(ctx, nmo_session_get_context(session2));
-    ASSERT_EQ(ctx, nmo_session_get_context(session3));
+    ASSERT_EQ(ctx, nmo_document_get_context(session1));
+    ASSERT_EQ(ctx, nmo_document_get_context(session2));
+    ASSERT_EQ(ctx, nmo_document_get_context(session3));
 
     /* But each should have its own arena and repository */
-    nmo_arena_t* arena1 = nmo_session_get_arena(session1);
-    nmo_arena_t* arena2 = nmo_session_get_arena(session2);
-    nmo_arena_t* arena3 = nmo_session_get_arena(session3);
+    nmo_arena_t* arena1 = nmo_document_internal_arena(session1);
+    nmo_arena_t* arena2 = nmo_document_internal_arena(session2);
+    nmo_arena_t* arena3 = nmo_document_internal_arena(session3);
 
     ASSERT_NE(arena1, arena2);
     ASSERT_NE(arena2, arena3);
     ASSERT_NE(arena1, arena3);
 
-    nmo_object_repository_t* repo1 = nmo_session_get_repository(session1);
-    nmo_object_repository_t* repo2 = nmo_session_get_repository(session2);
-    nmo_object_repository_t* repo3 = nmo_session_get_repository(session3);
+    nmo_object_repository_t* repo1 = nmo_document_internal_repository(session1);
+    nmo_object_repository_t* repo2 = nmo_document_internal_repository(session2);
+    nmo_object_repository_t* repo3 = nmo_document_internal_repository(session3);
 
     ASSERT_NE(repo1, repo2);
     ASSERT_NE(repo2, repo3);
     ASSERT_NE(repo1, repo3);
 
-    nmo_session_destroy(session1);
-    nmo_session_destroy(session2);
-    nmo_session_destroy(session3);
+    nmo_document_release(session1);
+    nmo_document_release(session2);
+    nmo_document_release(session3);
     nmo_context_release(ctx);
 }
 
@@ -268,11 +267,11 @@ TEST(context_session, session_file_info) {
     nmo_context_t* ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_session_t* session = nmo_session_create(ctx);
+    nmo_document_t* session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
     /* Get default file info (should be all zeros) */
-    nmo_file_info_t info = nmo_session_get_file_info(session);
+    nmo_file_info_t info = nmo_document_get_file_info(session);
     ASSERT_EQ(0, info.file_version);
     ASSERT_EQ(0, info.file_version2);
     ASSERT_EQ(0, info.product_version);
@@ -292,11 +291,11 @@ TEST(context_session, session_file_info) {
         .write_mode = 0x01
     };
 
-    int result = nmo_session_set_file_info(session, &new_info);
+    int result = nmo_document_internal_set_file_info(session, &new_info);
     ASSERT_EQ(NMO_OK, result);
 
     /* Verify file info was set */
-    info = nmo_session_get_file_info(session);
+    info = nmo_document_get_file_info(session);
     ASSERT_EQ(8, info.file_version);
     ASSERT_EQ(1, info.file_version2);
     ASSERT_EQ(0x13022002, info.ck_version);
@@ -307,7 +306,7 @@ TEST(context_session, session_file_info) {
     ASSERT_EQ(3, info.manager_count);
     ASSERT_EQ(0x01, info.write_mode);
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -322,7 +321,7 @@ TEST(context_session, null_inputs) {
     nmo_context_release(ctx);
 
     /* NULL context for session creation should fail */
-    nmo_session_t* session = nmo_session_create(NULL);
+    nmo_document_t* session = nmo_document_create(NULL, NULL);
     ASSERT_NULL(session);
 
     /* NULL context retain/release should be safe */
@@ -330,7 +329,7 @@ TEST(context_session, null_inputs) {
     nmo_context_release(NULL);
 
     /* NULL session destroy should be safe */
-    nmo_session_destroy(NULL);
+    nmo_document_release(NULL);
 }
 
 /**
@@ -345,11 +344,11 @@ TEST(context_session, type_registry_access) {
     ASSERT_NOT_NULL(registry);
 
     /* Registry should be shared across all sessions using this context */
-    nmo_session_t* session1 = nmo_session_create(ctx);
-    nmo_session_t* session2 = nmo_session_create(ctx);
+    nmo_document_t* session1 = nmo_document_create(ctx, NULL);
+    nmo_document_t* session2 = nmo_document_create(ctx, NULL);
 
-    nmo_context_t* ctx1 = nmo_session_get_context(session1);
-    nmo_context_t* ctx2 = nmo_session_get_context(session2);
+    nmo_context_t* ctx1 = nmo_document_get_context(session1);
+    nmo_context_t* ctx2 = nmo_document_get_context(session2);
 
     nmo_type_registry_t* reg1 = nmo_context_get_type_registry(ctx1);
     nmo_type_registry_t* reg2 = nmo_context_get_type_registry(ctx2);
@@ -357,8 +356,8 @@ TEST(context_session, type_registry_access) {
     ASSERT_EQ(registry, reg1);
     ASSERT_EQ(registry, reg2);
 
-    nmo_session_destroy(session1);
-    nmo_session_destroy(session2);
+    nmo_document_release(session1);
+    nmo_document_release(session2);
     nmo_context_release(ctx);
 }
 
@@ -370,11 +369,11 @@ TEST(context_session, operation_registry_access) {
     nmo_operation_registry_t *registry = nmo_context_get_operation_registry(ctx);
     ASSERT_NOT_NULL(registry);
 
-    nmo_session_t *session1 = nmo_session_create(ctx);
-    nmo_session_t *session2 = nmo_session_create(ctx);
+    nmo_document_t *session1 = nmo_document_create(ctx, NULL);
+    nmo_document_t *session2 = nmo_document_create(ctx, NULL);
 
-    nmo_context_t *ctx1 = nmo_session_get_context(session1);
-    nmo_context_t *ctx2 = nmo_session_get_context(session2);
+    nmo_context_t *ctx1 = nmo_document_get_context(session1);
+    nmo_context_t *ctx2 = nmo_document_get_context(session2);
 
     nmo_operation_registry_t *reg1 = nmo_context_get_operation_registry(ctx1);
     nmo_operation_registry_t *reg2 = nmo_context_get_operation_registry(ctx2);
@@ -382,8 +381,8 @@ TEST(context_session, operation_registry_access) {
     ASSERT_EQ(registry, reg1);
     ASSERT_EQ(registry, reg2);
 
-    nmo_session_destroy(session1);
-    nmo_session_destroy(session2);
+    nmo_document_release(session1);
+    nmo_document_release(session2);
     nmo_context_release(ctx);
 }
 

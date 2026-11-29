@@ -8,7 +8,7 @@
 #include "object/nmo_object_refs.h"
 #include "object/nmo_ref_graph.h"
 #include "../document/nmo_runtime_kernel.h"
-#include "../document/nmo_session_pipeline.h"
+#include "../document/nmo_document_pipeline.h"
 
 #include "lauxlib.h"
 
@@ -299,8 +299,7 @@ static int nmo_lua_object_count_class(lua_State *state)
 
     class_id = (nmo_class_id_t)luaL_checkinteger(state, 2);
     repository = nmo_document_get_repository(document);
-    nmo_session_t *session = nmo_document_internal_session(document);
-    nmo_object_index_t *index = nmo_session_get_object_index(session);
+    nmo_object_index_t *index = nmo_document_internal_get_object_index(document);
     size_t count = index != NULL
         ? nmo_object_index_count_by_class(index, class_id)
         : 0u;
@@ -341,8 +340,7 @@ static int nmo_lua_object_at_class(lua_State *state)
 
     repository = nmo_document_get_repository(document);
     size_t match_index = (size_t)(lua_index - 1);
-    nmo_session_t *session = nmo_document_internal_session(document);
-    nmo_object_index_t *index = nmo_session_get_object_index(session);
+    nmo_object_index_t *index = nmo_document_internal_get_object_index(document);
     if (index != NULL) {
         size_t class_count = 0u;
         nmo_object_t **objects =
@@ -540,7 +538,6 @@ static int nmo_lua_object_find_object_by_name(lua_State *state)
 static int nmo_lua_object_total_edge_count(lua_State *state)
 {
     nmo_document_t *document = NULL;
-    nmo_session_t *session = NULL;
     nmo_ref_graph_t *graph = NULL;
     nmo_ref_edge_t *edges = NULL;
     size_t count = 0u;
@@ -550,8 +547,7 @@ static int nmo_lua_object_total_edge_count(lua_State *state)
         return nmo_lua_raise_last_error(state, status, "Invalid document handle");
     }
 
-    session = nmo_document_internal_session(document);
-    graph = session != NULL ? nmo_session_get_ref_graph(session) : NULL;
+    graph = document != NULL ? nmo_document_internal_ref_graph(document) : NULL;
     if (graph == NULL) {
         return nmo_lua_raise_last_error(state, NMO_ERR_INVALID_STATE, "Reference graph is unavailable");
     }
@@ -567,7 +563,6 @@ static int nmo_lua_object_total_edge_count(lua_State *state)
 static int nmo_lua_object_broken_edge_count(lua_State *state)
 {
     nmo_document_t *document = NULL;
-    nmo_session_t *session = NULL;
     nmo_ref_graph_t *graph = NULL;
     nmo_ref_edge_t *broken_edges = NULL;
     size_t count = 0u;
@@ -577,8 +572,7 @@ static int nmo_lua_object_broken_edge_count(lua_State *state)
         return nmo_lua_raise_last_error(state, status, "Invalid document handle");
     }
 
-    session = nmo_document_internal_session(document);
-    graph = session != NULL ? nmo_session_get_ref_graph(session) : NULL;
+    graph = document != NULL ? nmo_document_internal_ref_graph(document) : NULL;
     if (graph == NULL) {
         return nmo_lua_raise_last_error(state, NMO_ERR_INVALID_STATE, "Reference graph is unavailable");
     }
@@ -644,7 +638,6 @@ static int nmo_lua_object_collect_edge_list(lua_State *state,
         .table_index = 0,
         .next_index = 1u,
     };
-    nmo_session_t *session = NULL;
     nmo_ref_graph_t *graph = NULL;
     nmo_ref_edge_t *edges = NULL;
     size_t count = 0u;
@@ -654,8 +647,7 @@ static int nmo_lua_object_collect_edge_list(lua_State *state,
     lua_createtable(state, 0, 0);
     ctx.table_index = lua_absindex(state, -1);
     if (all_edges) {
-        session = nmo_document_internal_session(document);
-        graph = session != NULL ? nmo_session_get_ref_graph(session) : NULL;
+        graph = document != NULL ? nmo_document_internal_ref_graph(document) : NULL;
         if (graph == NULL) {
             status = NMO_ERR_INVALID_STATE;
         } else {
@@ -790,7 +782,6 @@ static int nmo_lua_object_create_object(lua_State *state)
 {
     nmo_document_t *document = NULL;
     nmo_lua_handle_scope_t *document_scope = NULL;
-    nmo_session_t *session = NULL;
     nmo_class_id_t class_id = 0;
     const char *name = NULL;
     nmo_guid_t type_guid = NMO_GUID_NULL;
@@ -801,10 +792,6 @@ static int nmo_lua_object_create_object(lua_State *state)
         return nmo_lua_raise_last_error(state, status, "Invalid document handle");
     }
 
-    session = nmo_document_internal_session(document);
-    if (session == NULL) {
-        return nmo_lua_raise_last_error(state, NMO_ERR_INVALID_STATE, "Document has no backing session");
-    }
 
     class_id = (nmo_class_id_t)luaL_checkinteger(state, 2);
     name = luaL_checkstring(state, 3);
@@ -845,7 +832,6 @@ static int nmo_lua_object_create_object(lua_State *state)
 static int nmo_lua_object_copy_objects(lua_State *state)
 {
     nmo_document_t *document = NULL;
-    nmo_session_t *session = NULL;
     nmo_arena_t *arena = NULL;
     nmo_object_id_t *ids = NULL;
     size_t count = 0u;
@@ -857,16 +843,12 @@ static int nmo_lua_object_copy_objects(lua_State *state)
         return nmo_lua_raise_last_error(state, status, "Invalid document handle");
     }
 
-    session = nmo_document_internal_session(document);
-    if (session == NULL) {
-        return nmo_lua_raise_last_error(state, NMO_ERR_INVALID_STATE, "Document has no backing session");
-    }
 
     arena = nmo_arena_create(NULL, 0);
     if (arena == NULL) {
         return nmo_lua_raise_last_error(state, NMO_ERR_NOMEM, "Failed to allocate object id arena");
     }
-    status = nmo_lua_collect_object_id_array(state, 2, session, arena, &ids, &count);
+    status = nmo_lua_collect_object_id_array(state, 2, document, arena, &ids, &count);
     if (status == NMO_OK) {
         status = nmo_lua_check_optional_flags_arg(state, 3, 0u, &flags);
     }
@@ -885,7 +867,6 @@ static int nmo_lua_object_copy_objects(lua_State *state)
 static int nmo_lua_object_copy_objects_info(lua_State *state)
 {
     nmo_document_t *document = NULL;
-    nmo_session_t *session = NULL;
     nmo_arena_t *arena = NULL;
     nmo_object_id_t *ids = NULL;
     size_t count = 0u;
@@ -897,16 +878,12 @@ static int nmo_lua_object_copy_objects_info(lua_State *state)
         return nmo_lua_raise_last_error(state, status, "Invalid document handle");
     }
 
-    session = nmo_document_internal_session(document);
-    if (session == NULL) {
-        return nmo_lua_raise_last_error(state, NMO_ERR_INVALID_STATE, "Document has no backing session");
-    }
 
     arena = nmo_arena_create(NULL, 0);
     if (arena == NULL) {
         return nmo_lua_raise_last_error(state, NMO_ERR_NOMEM, "Failed to allocate object id arena");
     }
-    status = nmo_lua_collect_object_id_array(state, 2, session, arena, &ids, &count);
+    status = nmo_lua_collect_object_id_array(state, 2, document, arena, &ids, &count);
     if (status == NMO_OK) {
         status = nmo_lua_check_optional_flags_arg(state, 3, 0u, &flags);
     }
@@ -925,7 +902,6 @@ static int nmo_lua_object_copy_objects_info(lua_State *state)
 static int nmo_lua_object_destroy_objects(lua_State *state)
 {
     nmo_document_t *document = NULL;
-    nmo_session_t *session = NULL;
     nmo_arena_t *arena = NULL;
     nmo_object_id_t *ids = NULL;
     size_t count = 0u;
@@ -937,16 +913,12 @@ static int nmo_lua_object_destroy_objects(lua_State *state)
         return nmo_lua_raise_last_error(state, status, "Invalid document handle");
     }
 
-    session = nmo_document_internal_session(document);
-    if (session == NULL) {
-        return nmo_lua_raise_last_error(state, NMO_ERR_INVALID_STATE, "Document has no backing session");
-    }
 
     arena = nmo_arena_create(NULL, 0);
     if (arena == NULL) {
         return nmo_lua_raise_last_error(state, NMO_ERR_NOMEM, "Failed to allocate object id arena");
     }
-    status = nmo_lua_collect_object_id_array(state, 2, session, arena, &ids, &count);
+    status = nmo_lua_collect_object_id_array(state, 2, document, arena, &ids, &count);
     if (status == NMO_OK) {
         status = nmo_lua_check_optional_flags_arg(state, 3, 0u, &flags);
     }
@@ -965,7 +937,6 @@ static int nmo_lua_object_destroy_objects(lua_State *state)
 static int nmo_lua_object_destroy_objects_info(lua_State *state)
 {
     nmo_document_t *document = NULL;
-    nmo_session_t *session = NULL;
     nmo_arena_t *arena = NULL;
     nmo_object_id_t *ids = NULL;
     size_t count = 0u;
@@ -977,16 +948,12 @@ static int nmo_lua_object_destroy_objects_info(lua_State *state)
         return nmo_lua_raise_last_error(state, status, "Invalid document handle");
     }
 
-    session = nmo_document_internal_session(document);
-    if (session == NULL) {
-        return nmo_lua_raise_last_error(state, NMO_ERR_INVALID_STATE, "Document has no backing session");
-    }
 
     arena = nmo_arena_create(NULL, 0);
     if (arena == NULL) {
         return nmo_lua_raise_last_error(state, NMO_ERR_NOMEM, "Failed to allocate object id arena");
     }
-    status = nmo_lua_collect_object_id_array(state, 2, session, arena, &ids, &count);
+    status = nmo_lua_collect_object_id_array(state, 2, document, arena, &ids, &count);
     if (status == NMO_OK) {
         status = nmo_lua_check_optional_flags_arg(state, 3, 0u, &flags);
     }

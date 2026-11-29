@@ -26,7 +26,7 @@ extern "C" {
 typedef struct nmo_object_repository nmo_object_repository_t;
 typedef struct nmo_object nmo_object_t;
 typedef struct nmo_reference_resolver nmo_reference_resolver_t;
-typedef struct nmo_session nmo_session_t;
+typedef struct nmo_document nmo_document_t;
 
 /**
  * @brief Object reference descriptor
@@ -91,24 +91,24 @@ NMO_API nmo_reference_resolver_t *nmo_reference_resolver_create(
 );
 
 /**
- * @brief Get the resolver currently attached to a session, if any.
+ * @brief Get the resolver currently attached to a document, if any.
  * @ownership borrowed
  */
-NMO_API nmo_reference_resolver_t *nmo_session_get_reference_resolver(
-    const nmo_session_t *session);
+NMO_API nmo_reference_resolver_t *nmo_document_internal_get_reference_resolver(
+    const nmo_document_t *document);
 
 /**
- * @brief Ensure a resolver exists on the session and return it.
+ * @brief Ensure a resolver exists on the document and return it.
  * @ownership borrowed
  */
-NMO_API nmo_reference_resolver_t *nmo_session_ensure_reference_resolver(
-    nmo_session_t *session);
+NMO_API nmo_reference_resolver_t *nmo_document_internal_ensure_reference_resolver(
+    nmo_document_t *document);
 
 /**
- * @brief Destroy and clear the resolver currently attached to the session.
+ * @brief Destroy and clear the resolver currently attached to the document.
  */
-NMO_API void nmo_session_reset_reference_resolver(
-    nmo_session_t *session);
+NMO_API void nmo_document_internal_reset_reference_resolver(
+    nmo_document_t *document);
 
 /**
  * @brief Register custom resolution strategy

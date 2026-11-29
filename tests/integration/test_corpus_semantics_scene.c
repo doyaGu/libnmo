@@ -41,7 +41,7 @@
 #include "object/nmo_object_enum_defs.h"
 #include "object/nmo_object_repository.h"
 #include "object/nmo_context.h"
-#include "../../src/document/nmo_session.h"
+#include "../../src/document/document_internal.h"
 #include "type/nmo_param_guids.h"
 #include "type/nmo_type_query.h"
 
@@ -407,9 +407,9 @@ static const nmo_attribute_descriptor_t *attribute_by_index(const corpus_semanti
     return &stats->attribute_manager.attributes[index];
 }
 
-static void load_managers(corpus_semantics_t *stats, nmo_session_t *session)
+static void load_managers(corpus_semantics_t *stats, nmo_document_t *session)
 {
-    const nmo_file_state_t *file_state = nmo_session_get_file_state(session);
+    const nmo_file_state_t *file_state = nmo_document_get_file_state(session);
     nmo_deserialize_context_t context =
         nmo_deserialize_context_create(stats->arena, NULL, NULL, NMO_DESER_FLAG_FILE_MODE);
     memset(&stats->attribute_manager, 0, sizeof(stats->attribute_manager));
@@ -1735,15 +1735,15 @@ static void check_file(const char *path, void *user)
     stats->current = NULL;
     nmo_arena_reset(stats->arena);
 
-    nmo_session_t *session = nmo_session_create(stats->ctx);
-    if (session == NULL || nmo_session_load_file(session, path, NULL, NULL) != NMO_OK) {
+    nmo_document_t *session = nmo_document_create(stats->ctx, NULL);
+    if (session == NULL || nmo_document_internal_load_file(session, path, NULL, NULL) != NMO_OK) {
         stats->load_errors++;
         printf("  %s: load failed\n", path);
-        nmo_session_destroy(session);
+        nmo_document_release(session);
         return;
     }
-    stats->repository = nmo_session_get_repository(session);
-    stats->product_build = nmo_session_get_file_info(session).product_build;
+    stats->repository = nmo_document_internal_repository(session);
+    stats->product_build = nmo_document_get_file_info(session).product_build;
     stats->animation_parents.count = 0;
     stats->script_owners.count = 0;
     stats->claimed_parameters.count = 0;
@@ -1769,7 +1769,7 @@ static void check_file(const char *path, void *user)
     }
     check_root_positions(stats);
     stats->current = NULL;
-    nmo_session_destroy(session);
+    nmo_document_release(session);
 }
 
 TEST(corpus_semantics_scene, decoded_values_satisfy_engine_guarantees)

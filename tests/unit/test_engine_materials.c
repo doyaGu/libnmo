@@ -117,7 +117,7 @@ static bool place_at_origin(engine_fixture_t *f, nmo_object_id_t id)
  */
 static nmo_object_id_t quad_object(engine_fixture_t *f, nmo_object_id_t material, nmo_object_id_t *out_mesh)
 {
-    nmo_arena_t *arena = nmo_session_get_arena(f->session);
+    nmo_arena_t *arena = nmo_document_internal_arena(f->session);
     nmo_object_id_t object = fixture_create(f, NMO_CID_3DOBJECT, "Quad");
     nmo_object_id_t mesh = fixture_create(f, NMO_CID_MESH, "Quad Mesh");
     nmo_3dentity_state_t *entity = (nmo_3dentity_state_t *)fixture_state(f, object);

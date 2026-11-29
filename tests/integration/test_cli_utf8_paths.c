@@ -15,8 +15,7 @@
 #include "document/nmo_document_save.h"
 #include "object/nmo_context.h"
 #include "document/nmo_document.h"
-#include "document/nmo_document.h"
-#include "../../src/document/nmo_session.h"
+#include "../../src/document/document_internal.h"
 #include "../../src/platform/platform.h"
 
 #include <stdarg.h>
@@ -101,7 +100,7 @@ static nmo_status_t save_document(const char *path) {
     nmo_status_t status = document != NULL ? NMO_OK : NMO_ERR_NOMEM;
     nmo_object_id_t id = 0;
     if (status == NMO_OK) {
-        status = nmo_session_create_object(nmo_document_internal_session(document), 1, "utf8-object",
+        status = nmo_document_internal_create_object(document, 1, "utf8-object",
                                            (nmo_guid_t){0, 0}, &id, NULL);
     }
     if (status == NMO_OK) {

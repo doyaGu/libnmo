@@ -101,20 +101,20 @@ static int test_basic_round_trip(void) {
     nmo_context_t* ctx = nmo_context_create(&ctx_desc);
     if (ctx == NULL) return 1;
 
-    nmo_session_t* save_session = nmo_session_create(ctx);
+    nmo_document_t* save_session = nmo_document_create(ctx, NULL);
     if (save_session == NULL) {
         nmo_context_release(ctx);
         return 1;
     }
 
-    nmo_object_repository_t* save_repo = nmo_session_get_repository(save_session);
+    nmo_object_repository_t* save_repo = nmo_document_internal_repository(save_session);
     const nmo_allocator_t *allocator = nmo_context_get_allocator(ctx);
 
     /* Create test objects */
     for (size_t i = 0; i < 5; i++) {
         nmo_object_t *obj = nmo_object_create(allocator, (nmo_object_id_t) (i + 1), 0x10000000u + (uint32_t) i);
         if (obj == NULL) {
-            nmo_session_destroy(save_session);
+            nmo_document_release(save_session);
             nmo_context_release(ctx);
             return 1;
         }
@@ -122,7 +122,7 @@ static int test_basic_round_trip(void) {
         if (nmo_object_set_name(obj, "TestObject") != NMO_OK ||
             nmo_object_repository_add(save_repo, &obj) != NMO_OK) {
             nmo_object_destroy(obj);
-            nmo_session_destroy(save_session);
+            nmo_document_release(save_session);
             nmo_context_release(ctx);
             return 1;
         }
@@ -136,20 +136,20 @@ static int test_basic_round_trip(void) {
         .manager_count = 0,
         .write_mode = 0x01
     };
-    nmo_session_set_file_info(save_session, &file_info);
+    nmo_document_internal_set_file_info(save_session, &file_info);
 
     nmo_save_options_t save_opts = nmo_save_options_default();
     save_opts.flags |= NMO_SAVE_REQUIRE_SCHEMA;
     if (nmo_save_file(save_session, test_file, &save_opts) != NMO_OK) {
-        nmo_session_destroy(save_session);
+        nmo_document_release(save_session);
         nmo_context_release(ctx);
         unlink(test_file);
         return 1;
     }
 
-    nmo_session_destroy(save_session);
+    nmo_document_release(save_session);
 
-    nmo_session_t* load_session = nmo_session_create(ctx);
+    nmo_document_t* load_session = nmo_document_create(ctx, NULL);
     if (load_session == NULL) {
         nmo_context_release(ctx);
         unlink(test_file);
@@ -157,7 +157,7 @@ static int test_basic_round_trip(void) {
     }
 
     if (nmo_load_file(load_session, test_file, NULL) != NMO_OK) {
-        nmo_session_destroy(load_session);
+        nmo_document_release(load_session);
         nmo_context_release(ctx);
         unlink(test_file);
         return 1;
@@ -165,13 +165,13 @@ static int test_basic_round_trip(void) {
 
     /* Verify pipeline completed without error.
        Detailed object/chunk equality is covered by dedicated round-trip tests. */
-    nmo_object_repository_t* load_repo = nmo_session_get_repository(load_session);
+    nmo_object_repository_t* load_repo = nmo_document_internal_repository(load_session);
     size_t loaded_count;
     nmo_object_repository_get_all(load_repo, &loaded_count);
 
     printf("  (Saved 5 objects, loaded %zu)\n", loaded_count);
 
-    nmo_session_destroy(load_session);
+    nmo_document_release(load_session);
     nmo_context_release(ctx);
     unlink(test_file);
 
@@ -213,13 +213,13 @@ static int test_manager_hooks(void) {
 
     nmo_manager_registry_register(manager_reg, 1, manager);
 
-    nmo_session_t* save_session = nmo_session_create(ctx);
-    nmo_object_repository_t* save_repo = nmo_session_get_repository(save_session);
+    nmo_document_t* save_session = nmo_document_create(ctx, NULL);
+    nmo_object_repository_t* save_repo = nmo_document_internal_repository(save_session);
     const nmo_allocator_t *allocator = nmo_context_get_allocator(ctx);
 
     nmo_object_t *obj = nmo_object_create(allocator, 1, 0x99887766u);
     if (obj == NULL) {
-        nmo_session_destroy(save_session);
+        nmo_document_release(save_session);
         nmo_context_release(ctx);
         unlink(test_file);
         return 1;
@@ -227,7 +227,7 @@ static int test_manager_hooks(void) {
     if (nmo_object_set_name(obj, "HookedObject") != NMO_OK ||
         nmo_object_repository_add(save_repo, &obj) != NMO_OK) {
         nmo_object_destroy(obj);
-        nmo_session_destroy(save_session);
+        nmo_document_release(save_session);
         nmo_context_release(ctx);
         unlink(test_file);
         return 1;
@@ -241,16 +241,16 @@ static int test_manager_hooks(void) {
         .manager_count = 0,
         .write_mode = 0x01
     };
-    nmo_session_set_file_info(save_session, &file_info);
+    nmo_document_internal_set_file_info(save_session, &file_info);
 
     nmo_save_options_t save_opts = nmo_save_options_default();
     save_opts.flags |= NMO_SAVE_REQUIRE_SCHEMA;
     nmo_save_file(save_session, test_file, &save_opts);
-    nmo_session_destroy(save_session);
+    nmo_document_release(save_session);
 
-    nmo_session_t* load_session = nmo_session_create(ctx);
+    nmo_document_t* load_session = nmo_document_create(ctx, NULL);
     nmo_load_file(load_session, test_file, NULL);
-    nmo_session_destroy(load_session);
+    nmo_document_release(load_session);
 
     nmo_context_release(ctx);
     unlink(test_file);

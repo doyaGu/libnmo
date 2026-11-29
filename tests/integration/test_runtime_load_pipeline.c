@@ -3,10 +3,8 @@
 #include "document/nmo_document_load.h"
 #include "document/nmo_document_save.h"
 #include "object/nmo_object_query.h"
-#include "document/nmo_document.h"
 #include "object/nmo_context.h"
 #include "../../src/document/nmo_runtime_kernel.h"
-#include "../../src/document/nmo_session.h"
 #include "../../src/document/document_internal.h"
 
 #include <stdio.h>
@@ -22,13 +20,13 @@ TEST(runtime_load_pipeline, save_then_load_via_execute_path) {
     ASSERT_NOT_NULL(writer_document);
     ASSERT_NOT_NULL(writer_document);
 
-    nmo_session_t *writer = nmo_document_internal_session(writer_document);
+    nmo_document_t *writer = writer_document;
     ASSERT_NOT_NULL(writer);
 
     nmo_object_id_t id = 0;
     ASSERT_EQ(
         NMO_OK,
-        nmo_session_create_object(writer, 1, "pipeline-object", (nmo_guid_t){0, 0}, &id, NULL));
+        nmo_document_internal_create_object(writer, 1, "pipeline-object", (nmo_guid_t){0, 0}, &id, NULL));
     ASSERT_TRUE(id != 0);
 
     ASSERT_EQ(NMO_OK, nmo_document_save_file(writer_document, temp_file, NULL));

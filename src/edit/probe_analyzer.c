@@ -1642,7 +1642,7 @@ nmo_status_t nmo_probe_analyze_selector(
     result->has_delay = request->has_delay;
     result->delay = request->delay;
 
-    nmo_context_t *ctx = nmo_document_internal_context(document);
+    nmo_context_t *ctx = nmo_document_get_context(document);
     nmo_object_repository_t *repo =
         nmo_document_internal_repository(document);
     const nmo_type_registry_t *registry = nmo_context_get_type_registry(ctx);

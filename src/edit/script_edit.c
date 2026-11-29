@@ -98,7 +98,7 @@ static nmo_status_t script_edit_capture_broken_ref_baseline(nmo_script_edit_tx_t
     size_t broken_count = 0u;
     nmo_status_t rc = NMO_OK;
 
-    if (!tx || !tx->session) {
+    if (!tx || !tx->document) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
@@ -157,7 +157,7 @@ static nmo_status_t script_edit_capture_interface_diag_baseline(
 {
     nmo_status_t rc = NMO_OK;
 
-    if (!tx || !tx->session) {
+    if (!tx || !tx->document) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
@@ -324,14 +324,14 @@ nmo_behavior_state_t *script_edit_find_behavior_state_in_repo(
 }
 
 nmo_behavior_state_t *script_edit_find_behavior_state(
-    nmo_session_t *session,
+    nmo_document_t *document,
     nmo_object_id_t behavior_id,
     nmo_object_t **out_object)
 {
-    nmo_context_t *ctx = session ? nmo_session_get_context(session) : NULL;
+    nmo_context_t *ctx = document ? nmo_document_get_context(document) : NULL;
     return script_edit_find_behavior_state_in_repo(
         ctx ? nmo_context_get_type_registry(ctx) : NULL,
-        session ? nmo_session_get_repository(session) : NULL,
+        document ? nmo_document_internal_repository(document) : NULL,
         behavior_id,
         out_object);
 }
@@ -515,7 +515,7 @@ nmo_status_t script_edit_create_runtime_object(
 {
     nmo_object_id_t object_id = 0;
 
-    if (!tx || !tx->session || !tx->edit || !out_object_id) {
+    if (!tx || !tx->document || !tx->edit || !out_object_id) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
@@ -620,20 +620,20 @@ bool script_edit_is_pending_destroy(
 }
 
 bool script_edit_behavior_is_direct_graph_member(
-    nmo_session_t *session,
+    nmo_document_t *document,
     nmo_object_id_t parent_behavior_id,
     nmo_object_id_t behavior_id)
 {
     nmo_behavior_state_t *parent = NULL;
 
-    if (!session || parent_behavior_id == 0 || behavior_id == 0) {
+    if (!document || parent_behavior_id == 0 || behavior_id == 0) {
         return false;
     }
     if (behavior_id == parent_behavior_id) {
         return true;
     }
 
-    parent = script_edit_find_behavior_state(session, parent_behavior_id, NULL);
+    parent = script_edit_find_behavior_state(document, parent_behavior_id, NULL);
     if (!parent) {
         return false;
     }
@@ -642,20 +642,20 @@ bool script_edit_behavior_is_direct_graph_member(
 }
 
 bool script_edit_behavior_is_graph_member(
-    nmo_session_t *session,
+    nmo_document_t *document,
     nmo_object_id_t root_behavior_id,
     nmo_object_id_t behavior_id)
 {
     nmo_behavior_state_t *root = NULL;
 
-    if (!session || root_behavior_id == 0u || behavior_id == 0u) {
+    if (!document || root_behavior_id == 0u || behavior_id == 0u) {
         return false;
     }
     if (root_behavior_id == behavior_id) {
         return true;
     }
 
-    root = script_edit_find_behavior_state(session, root_behavior_id, NULL);
+    root = script_edit_find_behavior_state(document, root_behavior_id, NULL);
     if (!root || root->sub_behaviors.count == 0u) {
         return false;
     }
@@ -665,7 +665,7 @@ bool script_edit_behavior_is_graph_member(
             &root->sub_behaviors, i);
         if (sub_behavior_id == 0) continue;
         if (sub_behavior_id == behavior_id ||
-            script_edit_behavior_is_graph_member(session,
+            script_edit_behavior_is_graph_member(document,
                                                  sub_behavior_id,
                                                  behavior_id)) {
             return true;
@@ -676,7 +676,7 @@ bool script_edit_behavior_is_graph_member(
 }
 
 bool script_edit_find_direct_parent_behavior(
-    nmo_session_t *session,
+    nmo_document_t *document,
     nmo_object_id_t behavior_id,
     nmo_object_id_t *out_parent_behavior_id)
 {
@@ -687,11 +687,11 @@ bool script_edit_find_direct_parent_behavior(
     if (out_parent_behavior_id) {
         *out_parent_behavior_id = 0u;
     }
-    if (!session || behavior_id == 0u) {
+    if (!document || behavior_id == 0u) {
         return false;
     }
-    repo = nmo_session_get_repository(session);
-    registry = nmo_context_get_type_registry(nmo_session_get_context(session));
+    repo = nmo_document_internal_repository(document);
+    registry = nmo_context_get_type_registry(nmo_document_get_context(document));
     if (!repo || !registry) {
         return false;
     }
@@ -725,7 +725,7 @@ bool script_edit_find_direct_parent_behavior(
 }
 
 bool script_edit_find_parent_graph_io_owner(
-    nmo_session_t *session,
+    nmo_document_t *document,
     const nmo_behavior_index_t *index,
     nmo_object_id_t parent_behavior_id,
     nmo_object_id_t io_id,
@@ -736,14 +736,14 @@ bool script_edit_find_parent_graph_io_owner(
     if (out_owner) {
         *out_owner = NULL;
     }
-    if (!session || parent_behavior_id == 0 || io_id == 0) {
+    if (!document || parent_behavior_id == 0 || io_id == 0) {
         return false;
     }
 
     owner = index ? nmo_behavior_index_find(index, io_id) : NULL;
     if (!owner ||
         (owner->kind != NMO_PORT_IO_IN && owner->kind != NMO_PORT_IO_OUT) ||
-        !script_edit_behavior_is_direct_graph_member(session,
+        !script_edit_behavior_is_direct_graph_member(document,
                                                      parent_behavior_id,
                                                      owner->owner_id)) {
         return false;
@@ -990,7 +990,6 @@ NMO_API nmo_status_t nmo_script_edit_begin(nmo_document_t *document,
 {
     nmo_script_edit_tx_t *tx = NULL;
     nmo_status_t rc = NMO_OK;
-    nmo_session_t *seed_session = NULL;
     nmo_context_t *ctx = NULL;
 
     if (!document || !out_tx) {
@@ -1003,7 +1002,7 @@ NMO_API nmo_status_t nmo_script_edit_begin(nmo_document_t *document,
         return NMO_ERR_NOMEM;
     }
 
-    ctx = nmo_document_internal_context(document);
+    ctx = nmo_document_get_context(document);
     if (!ctx) {
         script_edit_tx_destroy(tx);
         return NMO_ERR_INVALID_STATE;
@@ -1016,13 +1015,7 @@ NMO_API nmo_status_t nmo_script_edit_begin(nmo_document_t *document,
     nmo_array_init(&tx->changed_object_ids, sizeof(nmo_object_id_t), 0, allocator);
     nmo_array_init(&tx->removed_io_refs, sizeof(script_edit_removed_io_ref_t), 0, allocator);
 
-    seed_session = nmo_document_internal_session(document);
-    if (!seed_session) {
-        script_edit_tx_destroy(tx);
-        return NMO_ERR_INVALID_STATE;
-    }
     tx->document = nmo_document_retain(document);
-    tx->session = seed_session;
     rc = nmo_document_edit_begin(tx->document, label, &tx->edit);
     if (rc != NMO_OK) {
         script_edit_tx_destroy(tx);
@@ -1133,7 +1126,7 @@ NMO_API nmo_status_t nmo_script_edit_validate(nmo_script_edit_tx_t *tx,
     size_t broken_ref_count = 0;
     nmo_status_t rc = NMO_OK;
 
-    if (!tx || tx->finished || !tx->session || !tx->ctx) {
+    if (!tx || tx->finished || !tx->document || !tx->ctx) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
@@ -1155,7 +1148,7 @@ NMO_API nmo_status_t nmo_script_edit_validate(nmo_script_edit_tx_t *tx,
         return NMO_ERR_INVALID_STATE;
     }
 
-    /* The low-level session edit API tracks its own flags internally, but it
+    /* The low-level document edit API tracks its own flags internally, but it
      * does not expose them. Validation therefore uses a conservative cache
      * refresh so mixed direct and helper mutations are checked consistently.
      */
@@ -1168,7 +1161,7 @@ NMO_API nmo_status_t nmo_script_edit_validate(nmo_script_edit_tx_t *tx,
     }
 
     if ((validation_flags & NMO_SCRIPT_EDIT_VALIDATE_ROUNDTRIP_READY) != 0u &&
-        nmo_document_internal_is_partial_load(tx->document)) {
+        nmo_document_is_partial_load(tx->document)) {
         script_edit_note_error(tx);
         return NMO_ERR_INVALID_STATE;
     }

@@ -5,15 +5,12 @@
 
 #include "nmo_deserializer.h"
 #include "nmo_id_mapping.h"
-#include "session_internal.h"
+#include "document_internal.h"
 
-#include "nmo_session.h"
-#include "nmo_session_pipeline.h"
+#include "nmo_document_pipeline.h"
 #include "object/nmo_context.h"
 #include "object/nmo_statesave_ids.h"
 #include "nmo_runtime_kernel.h"
-#include "nmo_deserializer.h"
-#include "nmo_session_pipeline.h"
 #include "nmo_reference_resolver.h"
 
 /* Plugin dependency checking uses extension layer (diagnostic only).
@@ -62,7 +59,7 @@
 
 typedef struct nmo_deserializer {
     /* Session + IO */
-    nmo_session_t *session;
+    nmo_document_t *document;
     nmo_io_interface_t *io;
     nmo_load_options_t options;
     nmo_load_stats_t stats;
@@ -220,7 +217,7 @@ static nmo_status_t deserializer_require_bytes(nmo_io_interface_t *io, uint64_t 
 }
 
 static int nmo_load_included_files(
-    nmo_session_t *session,
+    nmo_document_t *document,
     nmo_io_interface_t *io,
     const nmo_header1_t *hdr1,
     nmo_logger_t *logger,
@@ -229,15 +226,15 @@ static int nmo_load_included_files(
     uint32_t max_name_len,
     uint32_t max_data_size
 ) {
-    if (session == NULL || io == NULL) {
+    if (document == NULL || io == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
     uint32_t expected = (hdr1 != NULL) ? hdr1->included_file_count : 0;
     uint32_t parsed = 0;
     uint32_t initial_count = 0;
-    (void)nmo_session_get_included_files(session, &initial_count);
-    nmo_arena_t *arena = nmo_session_get_arena(session);
+    (void)nmo_document_get_included_files(document, &initial_count);
+    nmo_arena_t *arena = nmo_document_internal_arena(document);
 
     uint8_t *shadow_blob = NULL;
     size_t shadow_size = 0;
@@ -378,8 +375,8 @@ static int nmo_load_included_files(
             }
         }
 
-        int add_result = nmo_session_add_included_file_borrowed(
-            session,
+        int add_result = nmo_document_internal_add_included_file_borrowed(
+            document,
             name_buf,
             payload,
             data_size_val);
@@ -424,10 +421,10 @@ cleanup:
 
     if (result != NMO_OK) {
         uint32_t current_count = 0;
-        (void)nmo_session_get_included_files(session, &current_count);
+        (void)nmo_document_get_included_files(document, &current_count);
         while (current_count > initial_count) {
-            int rollback_result = nmo_session_remove_included_file(
-                session, current_count - 1u);
+            int rollback_result = nmo_document_internal_remove_included_file(
+                document, current_count - 1u);
             if (rollback_result != NMO_OK) {
                 nmo_log(logger, NMO_LOG_ERROR,
                         "Failed to roll back included file after load error: %d",
@@ -486,15 +483,15 @@ void nmo_load_diagnostics_destroy(nmo_load_diagnostics_t *diagnostics)
  * ============================================================================ */
 
 nmo_deserializer_t *nmo_deserializer_create(
-    nmo_session_t *session,
+    nmo_document_t *document,
     nmo_io_interface_t *io,
     const nmo_load_options_t *options)
 {
-    if (session == NULL || io == NULL) {
+    if (document == NULL || io == NULL) {
         return NULL;
     }
 
-    nmo_arena_t *arena = nmo_session_get_arena(session);
+    nmo_arena_t *arena = nmo_document_internal_arena(document);
     if (arena == NULL) {
         return NULL;
     }
@@ -518,7 +515,7 @@ nmo_deserializer_t *nmo_deserializer_create(
     ds->load_arena = load_arena;
     ds->section_allocator = arena_allocator;
 
-    ds->session = session;
+    ds->document = document;
     ds->io = io;
 
     if (options != NULL) {
@@ -536,12 +533,12 @@ nmo_deserializer_t *nmo_deserializer_create(
         ds->options.perf_stats = ds->perf_stats;
     }
 
-    /* Derive subsystems from session */
-    ds->ctx = nmo_session_get_context(session);
+    /* Derive subsystems from document */
+    ds->ctx = nmo_document_get_context(document);
     ds->arena = arena;
-    ds->repo = nmo_session_get_repository(session);
+    ds->repo = nmo_document_internal_repository(document);
     ds->logger = nmo_context_get_logger(ds->ctx);
-    ds->shadow_storage = nmo_session_get_shadow_storage(session);
+    ds->shadow_storage = nmo_document_internal_get_shadow_storage(document);
     ds->chunk_pool = NULL;
     ds->phase_completed = 0;
     ds->id_mapping = NULL;
@@ -558,7 +555,7 @@ nmo_status_t nmo_deserializer_parse_header(nmo_deserializer_t *ds)
         return NMO_ERR_INVALID_STATE;
     }
 
-    nmo_session_t *session = ds->session;
+    nmo_document_t *document = ds->document;
     nmo_io_interface_t *io = ds->io;
     nmo_arena_t *arena = ds->arena;
     nmo_logger_t *logger = ds->logger;
@@ -566,7 +563,7 @@ nmo_status_t nmo_deserializer_parse_header(nmo_deserializer_t *ds)
     const int preserve_shadow = (flags & NMO_LOAD_PRESERVE_SHADOW) != 0;
 
     if (ds->options.profile != NMO_LOAD_PROFILE_FULL &&
-        nmo_session_has_materialized_load_state(session)) {
+        nmo_document_has_materialized_load_state(document)) {
         return NMO_ERR_INVALID_STATE;
     }
 
@@ -577,7 +574,7 @@ nmo_status_t nmo_deserializer_parse_header(nmo_deserializer_t *ds)
         }
     }
 
-    nmo_session_reset_reference_resolver(session);
+    nmo_document_internal_reset_reference_resolver(document);
 
     /* Phase 2: Parse File Header */
     nmo_log(logger, NMO_LOG_INFO, "Phase 2: Parsing file header");
@@ -744,7 +741,7 @@ nmo_status_t nmo_deserializer_parse_header(nmo_deserializer_t *ds)
         }
     }
 
-    /* The session keeps the plugin dependencies; the rest of Header1 goes
+    /* The document keeps the plugin dependencies; the rest of Header1 goes
      * with the load. */
     nmo_plugin_dep_t *session_deps = NULL;
     if (ds->hdr1.plugin_dep_count > 0 && ds->hdr1.plugin_deps != NULL) {
@@ -760,7 +757,7 @@ nmo_status_t nmo_deserializer_parse_header(nmo_deserializer_t *ds)
         }
         memcpy(session_deps, ds->hdr1.plugin_deps, deps_bytes);
     }
-    int dep_store_result = nmo_session_set_plugin_dependencies(session, session_deps, ds->hdr1.plugin_dep_count);
+    int dep_store_result = nmo_document_internal_set_plugin_dependencies(document, session_deps, ds->hdr1.plugin_dep_count);
     if (dep_store_result != NMO_OK) {
         nmo_log(logger, NMO_LOG_ERROR,
                 "Failed to store plugin dependencies (code=%d)", dep_store_result);
@@ -781,13 +778,13 @@ nmo_status_t nmo_deserializer_parse_header(nmo_deserializer_t *ds)
     file_info.object_count = ds->header.object_count;
     file_info.manager_count = ds->header.manager_count;
     file_info.write_mode = ds->header.file_write_mode;
-    int info_result = nmo_session_set_file_info(session, &file_info);
+    int info_result = nmo_document_internal_set_file_info(document, &file_info);
     if (info_result != NMO_OK) {
         return info_result;
     }
 
-    int header_store_result = nmo_session_set_file_header(
-        session, &ds->header, sizeof(nmo_file_header_t));
+    int header_store_result = nmo_document_internal_set_file_header(
+        document, &ds->header, sizeof(nmo_file_header_t));
     if (header_store_result != NMO_OK) {
         return header_store_result;
     }
@@ -808,8 +805,8 @@ nmo_status_t nmo_deserializer_parse_header(nmo_deserializer_t *ds)
     }
 
     ds->phase_completed = 1;
-    nmo_session_internal_set_partial_load(
-        session, ds->options.profile != NMO_LOAD_PROFILE_FULL);
+    nmo_document_internal_set_partial_load(
+        document, ds->options.profile != NMO_LOAD_PROFILE_FULL);
     return NMO_OK;
 }
 
@@ -938,7 +935,7 @@ static nmo_status_t deserializer_check_crc(nmo_deserializer_t *ds,
                                            size_t data_unpacked_size)
 {
     const nmo_file_header_t *header = &ds->header;
-    nmo_file_info_t info = nmo_session_get_file_info(ds->session);
+    nmo_file_info_t info = nmo_document_get_file_info(ds->document);
     info.crc_stored = header->crc;
     info.crc_status = NMO_CRC_OK;
     info.crc_computed = header->crc;
@@ -953,7 +950,7 @@ static nmo_status_t deserializer_check_crc(nmo_deserializer_t *ds,
             info.crc_status = NMO_CRC_MISMATCH;
         }
     }
-    (void)nmo_session_set_file_info(ds->session, &info);
+    (void)nmo_document_internal_set_file_info(ds->document, &info);
 
     if (info.crc_status != NMO_CRC_MISMATCH) {
         return NMO_OK;
@@ -983,7 +980,7 @@ nmo_status_t nmo_deserializer_parse_objects(nmo_deserializer_t *ds)
         return NMO_ERR_INVALID_STATE;
     }
 
-    nmo_session_t *session = ds->session;
+    nmo_document_t *document = ds->document;
     nmo_io_interface_t *io = ds->io;
     nmo_arena_t *arena = ds->arena;
     nmo_logger_t *logger = ds->logger;
@@ -994,7 +991,7 @@ nmo_status_t nmo_deserializer_parse_objects(nmo_deserializer_t *ds)
     const int enforce_plugin_dependencies = (flags & NMO_LOAD_CHECK_DEPENDENCIES) != 0;
     nmo_status_t result;
 
-    nmo_session_internal_set_partial_load(session, objects_only);
+    nmo_document_internal_set_partial_load(document, objects_only);
 
     /* Phase 5: Start Load Session */
     nmo_log(logger, NMO_LOG_INFO, "Phase 5: Starting load session (max ID: %u)",
@@ -1011,13 +1008,13 @@ nmo_status_t nmo_deserializer_parse_objects(nmo_deserializer_t *ds)
     nmo_log(logger, NMO_LOG_INFO, "Phase 6: Checking plugin dependencies (%u plugins)",
             ds->hdr1.plugin_dep_count);
 
-    nmo_extension_registry_t *ext_registry = nmo_session_get_extension_registry(session);
+    nmo_extension_registry_t *ext_registry = nmo_document_internal_get_extension_registry(document);
 
     if (ds->hdr1.plugin_dep_count > 0 && ext_registry == NULL) {
         nmo_log(logger, NMO_LOG_WARN, "  Plugin dependencies present but extension registry is unavailable");
     }
 
-    const nmo_plugin_diagnostics_t *diag = nmo_session_get_plugin_diagnostics(session);
+    const nmo_plugin_diagnostics_t *diag = nmo_document_get_plugin_diagnostics(document);
     size_t missing_plugins = (diag != NULL) ? diag->missing_count : 0;
     size_t outdated_plugins = (diag != NULL) ? diag->outdated_count : 0;
     (void)outdated_plugins;
@@ -1088,7 +1085,7 @@ nmo_status_t nmo_deserializer_parse_objects(nmo_deserializer_t *ds)
                 event_ctx.event = NMO_RUNTIME_EVENT_PRE_LOAD;
                 event_ctx.manager_id = manager_id;
                 event_ctx.manager_guid = manager->guid;
-                int hook_result = nmo_manager_invoke_event(manager, session, &event_ctx);
+                int hook_result = nmo_manager_invoke_event(manager, document, &event_ctx);
                 if (hook_result != NMO_OK) {
                     nmo_log(logger, NMO_LOG_WARN, "  Manager %u pre-load hook failed: %d",
                             manager_id, hook_result);
@@ -1250,7 +1247,7 @@ nmo_status_t nmo_deserializer_parse_objects(nmo_deserializer_t *ds)
             if (pool_hint > data_size / sizeof(uint32_t)) {
                 pool_hint = data_size / sizeof(uint32_t);
             }
-            ds->chunk_pool = nmo_session_ensure_chunk_pool(session, pool_hint);
+            ds->chunk_pool = nmo_document_internal_ensure_chunk_pool(document, pool_hint);
             if (ds->chunk_pool == NULL) {
                 nmo_log(logger, NMO_LOG_WARN,
                         "Chunk pool unavailable; falling back to direct chunk allocations");
@@ -1258,7 +1255,7 @@ nmo_status_t nmo_deserializer_parse_objects(nmo_deserializer_t *ds)
         }
 
         uint64_t data_parse_start = load_perf_begin(ds);
-        /* The chunks and the manager array stay with the session; the object
+        /* The chunks and the manager array stay with the document; the object
          * entries and unpacked entry buffers go with the load. */
         result = nmo_data_section_parse_ex(data_buffer, data_size, ds->header.file_version,
                                            &ds->data_sect, ds->chunk_pool,
@@ -1273,9 +1270,9 @@ nmo_status_t nmo_deserializer_parse_objects(nmo_deserializer_t *ds)
         }
 
         if (data_to_end) {
-            nmo_file_info_t info = nmo_session_get_file_info(session);
+            nmo_file_info_t info = nmo_document_get_file_info(document);
             info.file_size = 32u + data_size;
-            (void)nmo_session_set_file_info(session, &info);
+            (void)nmo_document_internal_set_file_info(document, &info);
         }
 
         nmo_log(logger, NMO_LOG_INFO, "  Data section parsed successfully");
@@ -1295,7 +1292,7 @@ nmo_status_t nmo_deserializer_parse_objects(nmo_deserializer_t *ds)
     /* Load included files */
     {
         int included_result = nmo_load_included_files(
-            session,
+            document,
             io,
             &ds->hdr1,
             logger,
@@ -1327,8 +1324,8 @@ nmo_status_t nmo_deserializer_parse_objects(nmo_deserializer_t *ds)
             }
         }
 
-        /* Store manager data in session for round-trip */
-        nmo_session_set_manager_data(session, ds->data_sect.managers, ds->data_sect.manager_count);
+        /* Store manager data in document for round-trip */
+        nmo_document_internal_set_manager_data(document, ds->data_sect.managers, ds->data_sect.manager_count);
     } else {
         nmo_log(logger, NMO_LOG_INFO, "  No manager chunks to process");
     }
@@ -1346,7 +1343,7 @@ nmo_status_t nmo_deserializer_parse_objects(nmo_deserializer_t *ds)
 
     {
         /* Objects live in the allocator of the document they load into. */
-        const nmo_allocator_t *obj_allocator = &ds->session->allocator;
+        const nmo_allocator_t *obj_allocator = &ds->document->allocator;
         uint64_t object_create_start = load_perf_begin(ds);
         int prep_result = nmo_object_system_prepare_loaded_objects(
             obj_allocator,
@@ -1418,7 +1415,7 @@ nmo_status_t nmo_deserializer_parse_objects(nmo_deserializer_t *ds)
                 event_ctx.manager_id = 0;
                 event_ctx.manager_guid = mgr_data->guid;
                 event_ctx.manager_chunk_in = chunk;
-                int load_result = nmo_manager_invoke_event(manager, session, &event_ctx);
+                int load_result = nmo_manager_invoke_event(manager, document, &event_ctx);
                 if (load_result == NMO_OK) {
                     mgr_data->flags |= NMO_MANAGER_DATA_FLAG_DISPATCHED;
                     nmo_log(logger, NMO_LOG_INFO,
@@ -1460,7 +1457,7 @@ nmo_status_t nmo_deserializer_parse_objects(nmo_deserializer_t *ds)
          * when the load statistics are asked for. */
         nmo_reference_resolver_t *reference_resolver = NULL;
         if ((ds->options.flags & NMO_LOAD_STRICT) != 0) {
-            reference_resolver = nmo_session_ensure_reference_resolver(session);
+            reference_resolver = nmo_document_internal_ensure_reference_resolver(document);
             if (reference_resolver == NULL) {
                 nmo_log(logger, NMO_LOG_ERROR,
                         "  Failed to create session reference resolver");
@@ -1532,7 +1529,7 @@ skip_object_processing:
 
     nmo_log(logger, NMO_LOG_INFO, "Load complete: %zu objects loaded", ds->stats.object_count);
 
-    nmo_session_internal_set_deferred_object_states(session, objects_only);
+    nmo_document_internal_set_deferred_object_states(document, objects_only);
     ds->phase_completed = 2;
     return NMO_OK;
 }
@@ -1568,7 +1565,7 @@ nmo_status_t nmo_deserializer_finalize(nmo_deserializer_t *ds)
     nmo_runtime_report_t report;
     memset(&report, 0, sizeof(report));
 
-    int runtime_result = nmo_runtime_kernel_finalize_load(ds->session, &request, &report);
+    int runtime_result = nmo_runtime_kernel_finalize_load(ds->document, &request, &report);
     if (runtime_result != NMO_OK) {
         /* Recoverable hook and manager failures are counted inside the kernel.
          * Any error returned here means finalization itself did not complete. */
@@ -1586,7 +1583,7 @@ nmo_status_t nmo_deserializer_finalize(nmo_deserializer_t *ds)
        that a save can tell the objects that changed from those that did not. */
     {
         const nmo_type_runtime_t *type_rt = nmo_context_get_type_runtime(ds->ctx);
-        nmo_object_repository_t *repo = nmo_session_get_repository(ds->session);
+        nmo_object_repository_t *repo = nmo_document_internal_repository(ds->document);
         if (type_rt != NULL && repo != NULL) {
             nmo_object_system_fidelity_stats_t fidelity = {0};
             nmo_status_t fidelity_status =
@@ -1635,7 +1632,7 @@ void nmo_deserializer_destroy(nmo_deserializer_t *ds)
         return;
     }
 
-    /* Clean up load session if still active (error path) */
+    /* Clean up load document if still active (error path) */
     if (ds->id_mapping != NULL) {
         nmo_id_mapping_destroy(ds->id_mapping);
         ds->id_mapping = NULL;
@@ -1648,7 +1645,7 @@ void nmo_deserializer_destroy(nmo_deserializer_t *ds)
     }
 
     /* What only the load read goes now. The deserializer struct itself is
-     * in the session arena and goes with the session. */
+     * in the document arena and goes with the document. */
     deserializer_release_section(ds);
     nmo_arena_destroy(ds->load_arena);
     ds->load_arena = NULL;

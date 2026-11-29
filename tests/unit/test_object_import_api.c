@@ -10,10 +10,8 @@
 #include "object/nmo_object_edit.h"
 #include "object/nmo_object_repository.h"
 #include "object/builtin/nmo_sound_schemas.h"
-#include "document/nmo_document.h"
-#include "../../src/document/nmo_session.h"
-#include "../../src/document/nmo_session_pipeline.h"
 #include "../../src/document/document_internal.h"
+#include "../../src/document/nmo_document_pipeline.h"
 #include "type/nmo_reflection.h"
 
 #include <stdalign.h>
@@ -46,7 +44,7 @@ typedef struct import_counted_array_state {
 typedef struct import_api_fixture {
     nmo_context_t *ctx;
     nmo_document_t *document;
-    nmo_session_t *session;
+    nmo_document_t *session;
     nmo_type_registry_t *registry;
 } import_api_fixture_t;
 
@@ -84,7 +82,7 @@ static bool import_api_fixture_init(import_api_fixture_t *fixture)
         memset(fixture, 0, sizeof(*fixture));
         return false;
     }
-    fixture->session = nmo_document_internal_session(fixture->document);
+    fixture->session = fixture->document;
     fixture->registry = nmo_context_get_type_registry(fixture->ctx);
     if (fixture->session == NULL || fixture->registry == NULL) {
         nmo_document_release(fixture->document);
@@ -154,7 +152,7 @@ static bool break_registered_count_metadata(nmo_type_registry_t *registry)
     return true;
 }
 
-static nmo_object_t *create_import_test_object(nmo_session_t *session)
+static nmo_object_t *create_import_test_object(nmo_document_t *session)
 {
     nmo_object_t *obj = nmo_object_create(NULL, 9001u, IMPORT_RAW_ARRAY_CLASS_ID);
     if (!obj) {
@@ -165,7 +163,7 @@ static nmo_object_t *create_import_test_object(nmo_session_t *session)
         return NULL;
     }
     nmo_object_t *owned = obj;
-    if (nmo_object_repository_add(nmo_session_get_repository(session), &owned) != NMO_OK) {
+    if (nmo_object_repository_add(nmo_document_internal_repository(session), &owned) != NMO_OK) {
         nmo_object_destroy(obj);
         return NULL;
     }
@@ -173,10 +171,10 @@ static nmo_object_t *create_import_test_object(nmo_session_t *session)
         nmo_object_destroy(owned);
         return NULL;
     }
-    return nmo_object_repository_find_by_id(nmo_session_get_repository(session), 9001u);
+    return nmo_object_repository_find_by_id(nmo_document_internal_repository(session), 9001u);
 }
 
-static nmo_object_t *create_import_inline_array_object(nmo_session_t *session)
+static nmo_object_t *create_import_inline_array_object(nmo_document_t *session)
 {
     nmo_object_t *obj = nmo_object_create(NULL, 9101u, IMPORT_INLINE_ARRAY_CLASS_ID);
     if (!obj) {
@@ -201,7 +199,7 @@ static nmo_object_t *create_import_inline_array_object(nmo_session_t *session)
     }
 
     nmo_object_t *owned = obj;
-    if (nmo_object_repository_add(nmo_session_get_repository(session), &owned) != NMO_OK) {
+    if (nmo_object_repository_add(nmo_document_internal_repository(session), &owned) != NMO_OK) {
         nmo_array_dispose(&state->values);
         nmo_object_destroy(obj);
         return NULL;
@@ -211,10 +209,10 @@ static nmo_object_t *create_import_inline_array_object(nmo_session_t *session)
         nmo_object_destroy(owned);
         return NULL;
     }
-    return nmo_object_repository_find_by_id(nmo_session_get_repository(session), 9101u);
+    return nmo_object_repository_find_by_id(nmo_document_internal_repository(session), 9101u);
 }
 
-static nmo_object_t *create_import_counted_array_object(nmo_session_t *session)
+static nmo_object_t *create_import_counted_array_object(nmo_document_t *session)
 {
     nmo_object_t *obj = nmo_object_create(NULL, 9201u, IMPORT_COUNTED_ARRAY_CLASS_ID);
     if (!obj) {
@@ -225,7 +223,7 @@ static nmo_object_t *create_import_counted_array_object(nmo_session_t *session)
         return NULL;
     }
     nmo_object_t *owned = obj;
-    if (nmo_object_repository_add(nmo_session_get_repository(session), &owned) != NMO_OK) {
+    if (nmo_object_repository_add(nmo_document_internal_repository(session), &owned) != NMO_OK) {
         nmo_object_destroy(obj);
         return NULL;
     }
@@ -233,7 +231,7 @@ static nmo_object_t *create_import_counted_array_object(nmo_session_t *session)
         nmo_object_destroy(owned);
         return NULL;
     }
-    return nmo_object_repository_find_by_id(nmo_session_get_repository(session), 9201u);
+    return nmo_object_repository_find_by_id(nmo_document_internal_repository(session), 9201u);
 }
 
 static bool register_import_raw_array_type(nmo_type_registry_t *registry)
@@ -328,7 +326,7 @@ TEST(object_import_api, raw_pointer_array_missing_count_metadata_does_not_mutate
     ASSERT_TRUE(import_api_fixture_init(&fixture));
 
     nmo_type_registry_t *registry = fixture.registry;
-    nmo_session_t *session = fixture.session;
+    nmo_document_t *session = fixture.session;
     nmo_status_t status = nmo_type_registry_begin_update(registry);
     ASSERT_EQ(NMO_OK, status);
 
@@ -364,7 +362,7 @@ TEST(object_import_api, old_flat_map_schema_is_rejected) {
     ASSERT_TRUE(import_api_fixture_init(&fixture));
 
     nmo_type_registry_t *registry = fixture.registry;
-    nmo_session_t *session = fixture.session;
+    nmo_document_t *session = fixture.session;
     nmo_status_t status = nmo_type_registry_begin_update(registry);
     ASSERT_EQ(NMO_OK, status);
     ASSERT_TRUE(register_import_raw_array_type(registry));
@@ -385,7 +383,7 @@ TEST(object_import_api, old_value_str_bridge_schema_is_rejected) {
     ASSERT_TRUE(import_api_fixture_init(&fixture));
 
     nmo_type_registry_t *registry = fixture.registry;
-    nmo_session_t *session = fixture.session;
+    nmo_document_t *session = fixture.session;
     nmo_status_t status = nmo_type_registry_begin_update(registry);
     ASSERT_EQ(NMO_OK, status);
     ASSERT_TRUE(register_import_raw_array_type(registry));
@@ -407,7 +405,7 @@ TEST(object_import_api, snapshot_raw_pointer_array_imports_all_items) {
     ASSERT_TRUE(import_api_fixture_init(&fixture));
 
     nmo_type_registry_t *registry = fixture.registry;
-    nmo_session_t *session = fixture.session;
+    nmo_document_t *session = fixture.session;
     nmo_status_t status = nmo_type_registry_begin_update(registry);
     ASSERT_EQ(NMO_OK, status);
     ASSERT_TRUE(register_import_raw_array_type(registry));
@@ -442,7 +440,7 @@ TEST(object_import_api, counted_raw_pointer_array_imports_items_over_raw_hex) {
     ASSERT_TRUE(import_api_fixture_init(&fixture));
 
     nmo_type_registry_t *registry = fixture.registry;
-    nmo_session_t *session = fixture.session;
+    nmo_document_t *session = fixture.session;
     nmo_status_t status = nmo_type_registry_begin_update(registry);
     ASSERT_EQ(NMO_OK, status);
     ASSERT_TRUE(register_import_counted_array_type(registry));
@@ -482,7 +480,7 @@ TEST(object_import_api, raw_pointer_array_parse_failure_does_not_mutate) {
     ASSERT_TRUE(import_api_fixture_init(&fixture));
 
     nmo_type_registry_t *registry = fixture.registry;
-    nmo_session_t *session = fixture.session;
+    nmo_document_t *session = fixture.session;
     nmo_status_t status = nmo_type_registry_begin_update(registry);
     ASSERT_EQ(NMO_OK, status);
     ASSERT_TRUE(register_import_raw_array_type(registry));
@@ -516,7 +514,7 @@ TEST(object_import_api, inline_array_parse_failure_does_not_mutate) {
     ASSERT_TRUE(import_api_fixture_init(&fixture));
 
     nmo_type_registry_t *registry = fixture.registry;
-    nmo_session_t *session = fixture.session;
+    nmo_document_t *session = fixture.session;
     nmo_status_t status = nmo_type_registry_begin_update(registry);
     ASSERT_EQ(NMO_OK, status);
     ASSERT_TRUE(register_import_inline_array_type(registry));
@@ -557,7 +555,7 @@ TEST(object_import_api, failure_after_replacing_array_restores_it) {
     ASSERT_TRUE(import_api_fixture_init(&fixture));
 
     nmo_type_registry_t *registry = fixture.registry;
-    nmo_session_t *session = fixture.session;
+    nmo_document_t *session = fixture.session;
     nmo_status_t status = nmo_type_registry_begin_update(registry);
     ASSERT_EQ(NMO_OK, status);
     ASSERT_TRUE(register_import_inline_array_type(registry));
@@ -592,7 +590,7 @@ TEST(object_import_api, snapshot_inline_array_imports_all_items) {
     ASSERT_TRUE(import_api_fixture_init(&fixture));
 
     nmo_type_registry_t *registry = fixture.registry;
-    nmo_session_t *session = fixture.session;
+    nmo_document_t *session = fixture.session;
     nmo_status_t status = nmo_type_registry_begin_update(registry);
     ASSERT_EQ(NMO_OK, status);
     ASSERT_TRUE(register_import_inline_array_type(registry));
@@ -642,7 +640,7 @@ TEST(object_import_api, existing_object_import_uses_explicit_type) {
         object, sizeof(import_raw_array_state_t)));
     nmo_object_t *owned = object;
     ASSERT_EQ(NMO_OK, nmo_object_repository_add(
-        nmo_session_get_repository(fixture.session), &owned));
+        nmo_document_internal_repository(fixture.session), &owned));
     ASSERT_NULL(owned);
 
     const char json[] =
@@ -738,7 +736,7 @@ TEST(object_import_api, snapshot_disambiguates_inherited_fields) {
     ASSERT_TRUE(import_api_fixture_init(&fixture));
 
     nmo_object_id_t object_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         fixture.session,
         NMO_CID_WAVESOUND,
         "duplicate priority",
@@ -747,7 +745,7 @@ TEST(object_import_api, snapshot_disambiguates_inherited_fields) {
         NULL));
 
     nmo_object_t *obj = nmo_object_repository_find_by_id(
-        nmo_session_get_repository(fixture.session), object_id);
+        nmo_document_internal_repository(fixture.session), object_id);
     ASSERT_NOT_NULL(obj);
     nmo_wavesound_state_t *state =
         (nmo_wavesound_state_t *)nmo_object_get_state(obj);
@@ -784,7 +782,7 @@ TEST(object_import_api, object_owner_import_wrapper_imports_snapshot) {
     ASSERT_TRUE(import_api_fixture_init(&fixture));
 
     nmo_type_registry_t *registry = fixture.registry;
-    nmo_session_t *session = fixture.session;
+    nmo_document_t *session = fixture.session;
     nmo_status_t status = nmo_type_registry_begin_update(registry);
     ASSERT_EQ(NMO_OK, status);
     ASSERT_TRUE(register_import_inline_array_type(registry));
@@ -818,15 +816,15 @@ TEST(object_import_api, dry_run_create_missing_does_not_create_object_or_use_ses
     ASSERT_TRUE(import_api_fixture_init(&fixture));
 
     nmo_type_registry_t *registry = fixture.registry;
-    nmo_session_t *session = fixture.session;
+    nmo_document_t *session = fixture.session;
     nmo_status_t status = nmo_type_registry_begin_update(registry);
     ASSERT_EQ(NMO_OK, status);
     ASSERT_TRUE(register_import_raw_array_type(registry));
 
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     ASSERT_NOT_NULL(repo);
     size_t before_count = nmo_object_repository_get_count(repo);
-    size_t before_arena = nmo_arena_bytes_used(nmo_session_get_arena(session));
+    size_t before_arena = nmo_arena_bytes_used(nmo_document_internal_arena(session));
 
     const char json[] =
         "{\"objects\":[{\"id\":9301,\"class_name\":\"ImportRawArrayState\",\"name\":\"dry_run_new\","
@@ -847,7 +845,7 @@ TEST(object_import_api, dry_run_create_missing_does_not_create_object_or_use_ses
     ASSERT_EQ(0u, result.errors);
     ASSERT_EQ(before_count, nmo_object_repository_get_count(repo));
     ASSERT_NULL(nmo_object_repository_find_by_id(repo, 9301u));
-    ASSERT_EQ(before_arena, nmo_arena_bytes_used(nmo_session_get_arena(session)));
+    ASSERT_EQ(before_arena, nmo_arena_bytes_used(nmo_document_internal_arena(session)));
 
     import_api_fixture_destroy(&fixture);
 }
@@ -860,7 +858,7 @@ TEST(object_import_api, create_missing_commits_through_object_edit) {
     ASSERT_TRUE(register_import_raw_array_type(fixture.registry));
 
     nmo_object_repository_t *repo =
-        nmo_session_get_repository(fixture.session);
+        nmo_document_internal_repository(fixture.session);
     ASSERT_NOT_NULL(repo);
     size_t before_count = nmo_object_repository_get_count(repo);
 
@@ -904,15 +902,15 @@ TEST(object_import_api, failed_create_missing_import_does_not_leave_object_or_us
     ASSERT_TRUE(import_api_fixture_init(&fixture));
 
     nmo_type_registry_t *registry = fixture.registry;
-    nmo_session_t *session = fixture.session;
+    nmo_document_t *session = fixture.session;
     nmo_status_t status = nmo_type_registry_begin_update(registry);
     ASSERT_EQ(NMO_OK, status);
     ASSERT_TRUE(register_import_raw_array_type(registry));
 
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     ASSERT_NOT_NULL(repo);
     size_t before_count = nmo_object_repository_get_count(repo);
-    size_t before_arena = nmo_arena_bytes_used(nmo_session_get_arena(session));
+    size_t before_arena = nmo_arena_bytes_used(nmo_document_internal_arena(session));
 
     const char json[] =
         "{\"objects\":[{\"id\":9302,\"class_name\":\"ImportRawArrayState\",\"name\":\"bad_new\","
@@ -933,7 +931,7 @@ TEST(object_import_api, failed_create_missing_import_does_not_leave_object_or_us
     ASSERT_EQ(1u, result.errors);
     ASSERT_EQ(before_count, nmo_object_repository_get_count(repo));
     ASSERT_NULL(nmo_object_repository_find_by_id(repo, 9302u));
-    ASSERT_EQ(before_arena, nmo_arena_bytes_used(nmo_session_get_arena(session)));
+    ASSERT_EQ(before_arena, nmo_arena_bytes_used(nmo_document_internal_arena(session)));
 
     import_api_fixture_destroy(&fixture);
 }
@@ -943,7 +941,7 @@ TEST(object_import_api, dry_run_existing_pointer_array_does_not_use_session_aren
     ASSERT_TRUE(import_api_fixture_init(&fixture));
 
     nmo_type_registry_t *registry = fixture.registry;
-    nmo_session_t *session = fixture.session;
+    nmo_document_t *session = fixture.session;
     nmo_status_t status = nmo_type_registry_begin_update(registry);
     ASSERT_EQ(NMO_OK, status);
     ASSERT_TRUE(register_import_raw_array_type(registry));
@@ -955,7 +953,7 @@ TEST(object_import_api, dry_run_existing_pointer_array_does_not_use_session_aren
     ASSERT_EQ(0u, state->item_count);
     ASSERT_NULL(state->items);
 
-    size_t before_arena = nmo_arena_bytes_used(nmo_session_get_arena(session));
+    size_t before_arena = nmo_arena_bytes_used(nmo_document_internal_arena(session));
     const char json[] =
         "{\"objects\":[{\"id\":9001,\"fields\":["
         "{\"name\":\"items\",\"kind\":\"array\",\"type_guid\":\"{4E4D4F03-00200000}\","
@@ -971,7 +969,7 @@ TEST(object_import_api, dry_run_existing_pointer_array_does_not_use_session_aren
     ASSERT_EQ(NMO_OK, status);
     ASSERT_EQ(0u, state->item_count);
     ASSERT_NULL(state->items);
-    ASSERT_EQ(before_arena, nmo_arena_bytes_used(nmo_session_get_arena(session)));
+    ASSERT_EQ(before_arena, nmo_arena_bytes_used(nmo_document_internal_arena(session)));
 
     import_api_fixture_destroy(&fixture);
 }

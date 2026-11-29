@@ -26,7 +26,7 @@
 #include "../../src/document/nmo_deserializer.h"
 #include "../../src/document/nmo_serializer.h"
 #include "../../src/document/nmo_runtime_kernel.h"
-#include "../../src/document/nmo_session.h"
+#include "../../src/document/document_internal.h"
 
 #include <miniz.h>
 #include <stdio.h>
@@ -236,11 +236,11 @@ static void compare_repositories(
     }
 }
 
-static nmo_session_t *load_session(nmo_context_t *ctx, const char *path)
+static nmo_document_t *load_session(nmo_context_t *ctx, const char *path)
 {
-    nmo_session_t *session = nmo_session_create(ctx);
-    if (session != NULL && nmo_session_load_file(session, path, NULL, NULL) != NMO_OK) {
-        nmo_session_destroy(session);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
+    if (session != NULL && nmo_document_internal_load_file(session, path, NULL, NULL) != NMO_OK) {
+        nmo_document_release(session);
         return NULL;
     }
     return session;
@@ -253,9 +253,9 @@ static void check_file_roundtrip(const char *path, void *user)
 
     /* Saving rewrites parts of the chunks of the session it saves, so the
      * reference is a second load of the original file that is never saved. */
-    nmo_session_t *pristine = load_session(stats->ctx, path);
-    nmo_session_t *saved = load_session(stats->ctx, path);
-    nmo_session_t *reloaded = NULL;
+    nmo_document_t *pristine = load_session(stats->ctx, path);
+    nmo_document_t *saved = load_session(stats->ctx, path);
+    nmo_document_t *reloaded = NULL;
     if (pristine == NULL || saved == NULL) {
         stats->load_errors++;
         printf("  %s: load failed\n", path);
@@ -266,7 +266,7 @@ static void check_file_roundtrip(const char *path, void *user)
     if (stats->require_schema) {
         save_options.flags |= NMO_SAVE_REQUIRE_SCHEMA;
     }
-    if (nmo_session_save_file(saved, SCRATCH_FILE, &save_options, NULL) != NMO_OK) {
+    if (nmo_document_internal_save_file(saved, SCRATCH_FILE, &save_options, NULL) != NMO_OK) {
         stats->save_errors++;
         printf("  %s: save with required schema serialization failed\n", path);
         goto done;
@@ -279,13 +279,13 @@ static void check_file_roundtrip(const char *path, void *user)
         goto done;
     }
 
-    compare_repositories(nmo_session_get_repository(pristine),
-                         nmo_session_get_repository(reloaded), path, stats);
+    compare_repositories(nmo_document_internal_repository(pristine),
+                         nmo_document_internal_repository(reloaded), path, stats);
 
 done:
-    nmo_session_destroy(reloaded);
-    nmo_session_destroy(saved);
-    nmo_session_destroy(pristine);
+    nmo_document_release(reloaded);
+    nmo_document_release(saved);
+    nmo_document_release(pristine);
 }
 
 static nmo_object_repository_t *sort_repository;
@@ -401,12 +401,12 @@ static void check_deletion_keeps_the_others(nmo_context_t *ctx, const char *path
                                             nmo_class_id_t victim_class, size_t min_objects,
                                             const nmo_class_id_t *may_change, size_t may_change_count)
 {
-    nmo_session_t *pristine = load_session(ctx, path);
-    nmo_session_t *edited = load_session(ctx, path);
+    nmo_document_t *pristine = load_session(ctx, path);
+    nmo_document_t *edited = load_session(ctx, path);
     ASSERT_NOT_NULL(pristine);
     ASSERT_NOT_NULL(edited);
 
-    nmo_object_repository_t *repo = nmo_session_get_repository(edited);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(edited);
     size_t count = nmo_object_repository_get_count(repo);
     ASSERT_GE(count, min_objects);
 
@@ -433,22 +433,22 @@ static void check_deletion_keeps_the_others(nmo_context_t *ctx, const char *path
     request.payload.destroy.count = 1;
     nmo_runtime_report_t report;
     memset(&report, 0, sizeof(report));
-    ASSERT_EQ(NMO_OK, nmo_session_execute(edited, &request, &report));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_execute_runtime_request(edited, &request, &report));
     ASSERT_EQ(count - 1u, nmo_object_repository_get_count(repo));
 
     nmo_save_options_t save_options = nmo_save_options_default();
-    nmo_status_t save_status = nmo_session_save_file(edited, SCRATCH_FILE, &save_options, NULL);
+    nmo_status_t save_status = nmo_document_internal_save_file(edited, SCRATCH_FILE, &save_options, NULL);
     if (save_status != NMO_OK) {
         char detail[512];
         nmo_last_error_message_copy(detail, sizeof(detail));
         printf("  save failed (%d): %s\n", (int)save_status, detail);
     }
     ASSERT_EQ(NMO_OK, save_status);
-    nmo_session_t *reloaded = load_session(ctx, SCRATCH_FILE);
+    nmo_document_t *reloaded = load_session(ctx, SCRATCH_FILE);
     ASSERT_NOT_NULL(reloaded);
 
-    nmo_object_repository_t *before = nmo_session_get_repository(pristine);
-    nmo_object_repository_t *after = nmo_session_get_repository(reloaded);
+    nmo_object_repository_t *before = nmo_document_internal_repository(pristine);
+    nmo_object_repository_t *after = nmo_document_internal_repository(reloaded);
     ASSERT_EQ(count - 1u, nmo_object_repository_get_count(after));
 
     /* The writer may reorder the objects: pair them up by class and name. Only the ids inside a
@@ -566,9 +566,9 @@ static void check_deletion_keeps_the_others(nmo_context_t *ctx, const char *path
            refs_before_count, refs_after_count, ref_differences);
     ASSERT_EQ(0u, ref_differences);
     remove(SCRATCH_FILE);
-    nmo_session_destroy(reloaded);
-    nmo_session_destroy(edited);
-    nmo_session_destroy(pristine);
+    nmo_document_release(reloaded);
+    nmo_document_release(edited);
+    nmo_document_release(pristine);
     printf("  Deleted object %zu of %zu; %zu chunks outside the level and detached parameters differ in more than ids\n",
            victim_index, count, differing);
     ASSERT_EQ(0u, differing);

@@ -1,7 +1,7 @@
 #include "test_framework.h"
 #include "object/nmo_context.h"
 #include "../../src/document/nmo_runtime_kernel.h"
-#include "../../src/document/nmo_session.h"
+#include "../../src/document/document_internal.h"
 #include "object/nmo_object_repository.h"
 #include "object/nmo_ref_graph.h"
 #include "object/nmo_object_system.h"
@@ -182,25 +182,25 @@ TEST(runtime_kernel, file_header_allocation_failure_preserves_state) {
     };
     nmo_context_t *ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
     const uint32_t original_header = 0x12345678u;
     ASSERT_EQ(NMO_OK,
-              nmo_session_set_file_header(
+              nmo_document_internal_set_file_header(
                   session, &original_header, sizeof(original_header)));
-    const nmo_header_t *stored_header = nmo_session_get_header(session);
+    const nmo_header_t *stored_header = nmo_document_get_header(session);
     ASSERT_NOT_NULL(stored_header);
 
     fail_state.fail_allocations = 1;
     const uint8_t replacement = 0;
     ASSERT_EQ(NMO_ERR_NOMEM,
-              nmo_session_set_file_header(
+              nmo_document_internal_set_file_header(
                   session, &replacement, 1024u * 1024u));
-    ASSERT_TRUE(stored_header == nmo_session_get_header(session));
+    ASSERT_TRUE(stored_header == nmo_document_get_header(session));
 
     fail_state.fail_allocations = 0;
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -215,7 +215,7 @@ TEST(runtime_kernel, plugin_dependency_failure_preserves_state) {
     };
     nmo_context_t *ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
     nmo_plugin_dep_t original = {
@@ -224,9 +224,9 @@ TEST(runtime_kernel, plugin_dependency_failure_preserves_state) {
         .version = 7,
     };
     ASSERT_EQ(NMO_OK,
-              nmo_session_set_plugin_dependencies(session, &original, 1));
+              nmo_document_internal_set_plugin_dependencies(session, &original, 1));
     const nmo_plugin_diagnostics_t *diagnostics =
-        nmo_session_get_plugin_diagnostics(session);
+        nmo_document_get_plugin_diagnostics(session);
     ASSERT_NOT_NULL(diagnostics);
     ASSERT_EQ(1u, diagnostics->entry_count);
     ASSERT_EQ(7u, diagnostics->entries[0].required_version);
@@ -241,22 +241,22 @@ TEST(runtime_kernel, plugin_dependency_failure_preserves_state) {
 
     fail_state.fail_allocations = 1;
     ASSERT_EQ(NMO_ERR_NOMEM,
-              nmo_session_set_plugin_dependencies(
+              nmo_document_internal_set_plugin_dependencies(
                   session, replacement, (uint32_t)replacement_count));
-    diagnostics = nmo_session_get_plugin_diagnostics(session);
+    diagnostics = nmo_document_get_plugin_diagnostics(session);
     ASSERT_NOT_NULL(diagnostics);
     ASSERT_EQ(1u, diagnostics->entry_count);
     ASSERT_EQ(7u, diagnostics->entries[0].required_version);
 
     fail_state.fail_allocations = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_refresh_plugin_diagnostics(session));
-    diagnostics = nmo_session_get_plugin_diagnostics(session);
+    ASSERT_EQ(NMO_OK, nmo_document_internal_refresh_plugin_diagnostics(session));
+    diagnostics = nmo_document_get_plugin_diagnostics(session);
     ASSERT_NOT_NULL(diagnostics);
     ASSERT_EQ(1u, diagnostics->entry_count);
     ASSERT_EQ(7u, diagnostics->entries[0].required_version);
 
     free(replacement);
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -335,12 +335,12 @@ TEST(runtime_kernel, execute_create_and_delete) {
     nmo_context_t *ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
     nmo_runtime_report_t report = {0};
     nmo_object_id_t created_id = 0;
-    int create_result = nmo_session_create_object(
+    int create_result = nmo_document_internal_create_object(
         session,
         1,
         "runtime-kernel-object",
@@ -351,7 +351,7 @@ TEST(runtime_kernel, execute_create_and_delete) {
     ASSERT_TRUE(created_id != 0);
     ASSERT_EQ(1u, report.created_objects);
 
-    int delete_result = nmo_session_destroy_objects(
+    int delete_result = nmo_document_internal_destroy_objects(
         session,
         &created_id,
         1,
@@ -360,12 +360,12 @@ TEST(runtime_kernel, execute_create_and_delete) {
     ASSERT_EQ(NMO_OK, delete_result);
     ASSERT_EQ(1u, report.deleted_objects);
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
 TEST(runtime_kernel, invalid_execute_arguments) {
-    int result = nmo_session_execute(NULL, NULL, NULL);
+    int result = nmo_document_internal_execute_runtime_request(NULL, NULL, NULL);
     ASSERT_NE(NMO_OK, result);
 }
 
@@ -385,7 +385,7 @@ TEST(runtime_kernel, post_delete_runs_after_remove) {
     nmo_type_post_delete_fn old_post_delete = mutable_vtable->post_delete;
     mutable_vtable->post_delete = runtime_delete_probe_post_delete;
 
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
     g_runtime_delete_probe_id = 0;
@@ -395,7 +395,7 @@ TEST(runtime_kernel, post_delete_runs_after_remove) {
     nmo_runtime_report_t report = {0};
     ASSERT_EQ(
         NMO_OK,
-        nmo_session_create_object(session,
+        nmo_document_internal_create_object(session,
                                   1,
                                   "delete-probe",
                                   (nmo_guid_t){0, 0},
@@ -405,7 +405,7 @@ TEST(runtime_kernel, post_delete_runs_after_remove) {
 
     ASSERT_EQ(
         NMO_OK,
-        nmo_session_destroy_objects(session,
+        nmo_document_internal_destroy_objects(session,
                                     &g_runtime_delete_probe_id,
                                     1,
                                     NMO_RUNTIME_REQUEST_STRICT,
@@ -415,7 +415,7 @@ TEST(runtime_kernel, post_delete_runs_after_remove) {
     ASSERT_TRUE(g_runtime_post_delete_called != 0);
     ASSERT_TRUE(g_runtime_post_delete_after_remove != 0);
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -435,7 +435,7 @@ TEST(runtime_kernel, post_delete_runs_after_remove_non_object_type) {
     nmo_type_post_delete_fn old_post_delete = mutable_vtable->post_delete;
     mutable_vtable->post_delete = runtime_scene_delete_probe_post_delete;
 
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
     g_runtime_scene_probe_id = 0;
@@ -445,7 +445,7 @@ TEST(runtime_kernel, post_delete_runs_after_remove_non_object_type) {
     nmo_runtime_report_t report = {0};
     ASSERT_EQ(
         NMO_OK,
-        nmo_session_create_object(session,
+        nmo_document_internal_create_object(session,
                                   10,
                                   "delete-probe-scene",
                                   (nmo_guid_t){0, 0},
@@ -455,7 +455,7 @@ TEST(runtime_kernel, post_delete_runs_after_remove_non_object_type) {
 
     ASSERT_EQ(
         NMO_OK,
-        nmo_session_destroy_objects(session,
+        nmo_document_internal_destroy_objects(session,
                                     &g_runtime_scene_probe_id,
                                     1,
                                     NMO_RUNTIME_REQUEST_STRICT,
@@ -465,7 +465,7 @@ TEST(runtime_kernel, post_delete_runs_after_remove_non_object_type) {
     ASSERT_TRUE(g_runtime_scene_post_delete_called != 0);
     ASSERT_TRUE(g_runtime_scene_post_delete_after_remove != 0);
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -485,21 +485,21 @@ TEST(runtime_kernel, create_hook_failure_does_not_publish_object) {
     nmo_type_create_fn old_create = mutable_vtable->create;
     mutable_vtable->create = runtime_create_fail_hook;
 
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
     nmo_object_id_t created_id = 0;
     nmo_runtime_report_t report = {0};
-    int create_result = nmo_session_create_object(
+    int create_result = nmo_document_internal_create_object(
         session, NMO_CID_OBJECT, "create-fail", (nmo_guid_t){0, 0}, &created_id, &report);
 
     mutable_vtable->create = old_create;
 
     ASSERT_EQ(NMO_ERR_INVALID_STATE, create_result);
     ASSERT_EQ(0u, created_id);
-    ASSERT_EQ(0u, nmo_object_repository_get_count(nmo_session_get_repository(session)));
+    ASSERT_EQ(0u, nmo_object_repository_get_count(nmo_document_internal_repository(session)));
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -508,23 +508,23 @@ TEST(runtime_kernel, copy_preserves_internal_group_references) {
     nmo_context_t *ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     ASSERT_NOT_NULL(repo);
 
     nmo_object_id_t member_ids[2] = {0, 0};
     ASSERT_EQ(
         NMO_OK,
-        nmo_session_create_object(session, NMO_CID_OBJECT, "member-a", (nmo_guid_t){0, 0}, &member_ids[0], NULL));
+        nmo_document_internal_create_object(session, NMO_CID_OBJECT, "member-a", (nmo_guid_t){0, 0}, &member_ids[0], NULL));
     ASSERT_EQ(
         NMO_OK,
-        nmo_session_create_object(session, NMO_CID_OBJECT, "member-b", (nmo_guid_t){0, 0}, &member_ids[1], NULL));
+        nmo_document_internal_create_object(session, NMO_CID_OBJECT, "member-b", (nmo_guid_t){0, 0}, &member_ids[1], NULL));
 
     nmo_object_id_t group_id = 0;
     ASSERT_EQ(
         NMO_OK,
-        nmo_session_create_object(session, NMO_CID_GROUP, "group", (nmo_guid_t){0, 0}, &group_id, NULL));
+        nmo_document_internal_create_object(session, NMO_CID_GROUP, "group", (nmo_guid_t){0, 0}, &group_id, NULL));
 
     nmo_object_t *group_obj = nmo_object_repository_find_by_id(repo, group_id);
     ASSERT_NOT_NULL(group_obj);
@@ -539,12 +539,12 @@ TEST(runtime_kernel, copy_preserves_internal_group_references) {
     nmo_runtime_report_t report = {0};
     ASSERT_EQ(
         NMO_OK,
-        nmo_session_copy_objects(session, copy_ids, 3, NMO_RUNTIME_REQUEST_STRICT, &report));
+        nmo_document_internal_copy_objects(session, copy_ids, 3, NMO_RUNTIME_REQUEST_STRICT, &report));
     ASSERT_EQ(3u, report.copied_objects);
 
     nmo_object_t **objects = NULL;
     size_t object_count = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_get_objects(session, &objects, &object_count));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_get_objects(session, &objects, &object_count));
     ASSERT_EQ(6u, object_count);
 
     nmo_object_id_t cloned_group_id = 0;
@@ -583,7 +583,7 @@ TEST(runtime_kernel, copy_preserves_internal_group_references) {
     ASSERT_TRUE(runtime_contains_id(member_ids, 2, nmo_ref_runtime_id(&group_refs[0])) == 0);
     ASSERT_TRUE(runtime_contains_id(member_ids, 2, nmo_ref_runtime_id(&group_refs[1])) == 0);
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -592,20 +592,20 @@ TEST(runtime_kernel, delete_safe_detach_prunes_group_references) {
     nmo_context_t *ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     ASSERT_NOT_NULL(repo);
 
     nmo_object_id_t member_id = 0;
     ASSERT_EQ(
         NMO_OK,
-        nmo_session_create_object(session, NMO_CID_OBJECT, "member", (nmo_guid_t){0, 0}, &member_id, NULL));
+        nmo_document_internal_create_object(session, NMO_CID_OBJECT, "member", (nmo_guid_t){0, 0}, &member_id, NULL));
 
     nmo_object_id_t group_id = 0;
     ASSERT_EQ(
         NMO_OK,
-        nmo_session_create_object(session, NMO_CID_GROUP, "group", (nmo_guid_t){0, 0}, &group_id, NULL));
+        nmo_document_internal_create_object(session, NMO_CID_GROUP, "group", (nmo_guid_t){0, 0}, &group_id, NULL));
 
     nmo_object_t *group_obj = nmo_object_repository_find_by_id(repo, group_id);
     ASSERT_NOT_NULL(group_obj);
@@ -614,7 +614,7 @@ TEST(runtime_kernel, delete_safe_detach_prunes_group_references) {
     nmo_runtime_report_t report = {0};
     ASSERT_EQ(
         NMO_OK,
-        nmo_session_destroy_objects(
+        nmo_document_internal_destroy_objects(
             session,
             &member_id,
             1,
@@ -628,25 +628,25 @@ TEST(runtime_kernel, delete_safe_detach_prunes_group_references) {
     nmo_group_state_t *group_state = (nmo_group_state_t *)remaining_group->state;
     ASSERT_EQ(0u, group_state->object_ids.count);
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
 TEST(runtime_kernel, delete_safe_detach_uses_explicit_object_type) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     ASSERT_NOT_NULL(repo);
 
     nmo_object_id_t member_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_OBJECT, "member", NMO_NULL_GUID,
         &member_id, NULL));
 
     nmo_object_id_t group_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, 0, "typed-group", CKPGUID_GROUP, &group_id, NULL));
     nmo_object_t *group_obj =
         nmo_object_repository_find_by_id(repo, group_id);
@@ -655,7 +655,7 @@ TEST(runtime_kernel, delete_safe_detach_uses_explicit_object_type) {
     runtime_group_set_members(group_obj, &member_id, 1);
 
     nmo_runtime_report_t report = {0};
-    ASSERT_EQ(NMO_OK, nmo_session_destroy_objects(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_destroy_objects(
         session, &member_id, 1,
         NMO_RUNTIME_REQUEST_STRICT | NMO_RUNTIME_REQUEST_SAFE_DETACH,
         &report));
@@ -678,7 +678,7 @@ TEST(runtime_kernel, delete_safe_detach_uses_explicit_object_type) {
     ASSERT_EQ(NMO_CHUNK_VERSION4, serialized->chunk_version);
     ASSERT_EQ(NMO_CHUNK_DATA_VERSION_CURRENT, serialized->data_version);
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_arena_destroy(scratch_arena);
     nmo_arena_destroy(chunk_arena);
     nmo_context_release(ctx);
@@ -687,50 +687,50 @@ TEST(runtime_kernel, delete_safe_detach_uses_explicit_object_type) {
 TEST(runtime_kernel, copy_rejects_ambiguous_or_missing_sources_atomically) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     ASSERT_NOT_NULL(repo);
 
     nmo_object_id_t source_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_OBJECT, "copy-source", (nmo_guid_t){0, 0},
         &source_id, NULL));
     ASSERT_EQ(1u, nmo_object_repository_get_count(repo));
 
     nmo_object_id_t duplicate_ids[] = {source_id, source_id};
     nmo_runtime_report_t report = {0};
-    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_session_copy_objects(
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_document_internal_copy_objects(
         session, duplicate_ids, 2, NMO_RUNTIME_REQUEST_STRICT, &report));
     ASSERT_EQ(1u, nmo_object_repository_get_count(repo));
     ASSERT_EQ(0u, report.copied_objects);
     ASSERT_EQ(0u, report.affected_objects);
 
     nmo_object_id_t missing_ids[] = {source_id, 0x7fffff01u};
-    ASSERT_EQ(NMO_ERR_NOT_FOUND, nmo_session_copy_objects(
+    ASSERT_EQ(NMO_ERR_NOT_FOUND, nmo_document_internal_copy_objects(
         session, missing_ids, 2, NMO_RUNTIME_REQUEST_STRICT, &report));
     ASSERT_EQ(1u, nmo_object_repository_get_count(repo));
     ASSERT_EQ(0u, report.copied_objects);
     ASSERT_EQ(0u, report.affected_objects);
     ASSERT_NOT_NULL(nmo_object_repository_find_by_id(repo, source_id));
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
 TEST(runtime_kernel, copy_hook_failure_rolls_back_all_clones) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     ASSERT_NOT_NULL(repo);
 
     nmo_object_id_t source_ids[2] = {0, 0};
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_OBJECT, "copy-source-a", (nmo_guid_t){0, 0},
         &source_ids[0], NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_OBJECT, "copy-source-b", (nmo_guid_t){0, 0},
         &source_ids[1], NULL));
 
@@ -747,7 +747,7 @@ TEST(runtime_kernel, copy_hook_failure_rolls_back_all_clones) {
     mutable_vtable->prepare_dependencies = runtime_create_fail_hook;
 
     nmo_runtime_report_t report = {0};
-    nmo_status_t copy_result = nmo_session_copy_objects(
+    nmo_status_t copy_result = nmo_document_internal_copy_objects(
         session, source_ids, 2, NMO_RUNTIME_REQUEST_STRICT, &report);
     mutable_vtable->prepare_dependencies = old_prepare;
 
@@ -759,23 +759,23 @@ TEST(runtime_kernel, copy_hook_failure_rolls_back_all_clones) {
     ASSERT_NOT_NULL(nmo_object_repository_find_by_id(repo, source_ids[0]));
     ASSERT_NOT_NULL(nmo_object_repository_find_by_id(repo, source_ids[1]));
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
 TEST(runtime_kernel, ref_graph_creation_fails_on_edge_allocation_error) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     ASSERT_NOT_NULL(repo);
 
     nmo_object_id_t member_id = 0, group_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_OBJECT, "member", (nmo_guid_t){0, 0},
         &member_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_GROUP, "group", (nmo_guid_t){0, 0},
         &group_id, NULL));
     nmo_object_t *group = nmo_object_repository_find_by_id(repo, group_id);
@@ -796,20 +796,20 @@ TEST(runtime_kernel, ref_graph_creation_fails_on_edge_allocation_error) {
 
     fail_state.fail_allocations = 0;
     nmo_arena_destroy(arena);
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
 TEST(runtime_kernel, ref_graph_creation_propagates_enumerator_error) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     ASSERT_NOT_NULL(repo);
 
     nmo_object_id_t group_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_GROUP, "group", (nmo_guid_t){0, 0},
         &group_id, NULL));
 
@@ -831,7 +831,7 @@ TEST(runtime_kernel, ref_graph_creation_propagates_enumerator_error) {
 
     ASSERT_NULL(graph);
     nmo_arena_destroy(arena);
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -846,11 +846,11 @@ TEST(runtime_kernel, finalize_load_propagates_reference_resolver_oom) {
     };
     nmo_context_t *ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
     nmo_reference_resolver_t *resolver =
-        nmo_session_ensure_reference_resolver(session);
+        nmo_document_internal_ensure_reference_resolver(session);
     ASSERT_NOT_NULL(resolver);
     nmo_object_ref_t ref = {
         .id = 0x7FFFFF65u,
@@ -869,18 +869,18 @@ TEST(runtime_kernel, finalize_load_propagates_reference_resolver_oom) {
               nmo_runtime_kernel_finalize_load(session, NULL, &report));
 
     fail_state.fail_allocations = 0;
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
 TEST(runtime_kernel, finalize_load_propagates_index_rebuild_oom) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
     nmo_object_id_t object_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session,
         NMO_CID_OBJECT,
         "indexed",
@@ -894,11 +894,11 @@ TEST(runtime_kernel, finalize_load_propagates_index_rebuild_oom) {
         runtime_ref_graph_fail_free,
         &fail_state);
     nmo_object_index_t *index = nmo_object_index_create(
-        nmo_session_get_repository(session),
-        nmo_session_get_arena(session),
+        nmo_document_internal_repository(session),
+        nmo_document_internal_arena(session),
         &fail_allocator);
     ASSERT_NOT_NULL(index);
-    nmo_session_set_object_index(session, index);
+    nmo_document_internal_set_object_index(session, index);
     fail_state.fail_allocations = 1;
 
     nmo_runtime_report_t report = {0};
@@ -906,18 +906,18 @@ TEST(runtime_kernel, finalize_load_propagates_index_rebuild_oom) {
               nmo_runtime_kernel_finalize_load(session, NULL, &report));
 
     fail_state.fail_allocations = 0;
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
 TEST(runtime_kernel, finalize_load_propagates_dependency_hook_oom) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
     nmo_object_id_t object_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session,
         NMO_CID_OBJECT,
         "hooked",
@@ -953,7 +953,7 @@ TEST(runtime_kernel, finalize_load_propagates_dependency_hook_oom) {
     ASSERT_EQ(NMO_ERR_NOMEM, result);
     ASSERT_EQ(1u, report.object_hook_errors);
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -962,9 +962,9 @@ TEST(runtime_kernel, delete_safe_detach_prunes_behavior_links_with_deleted_io) {
     nmo_context_t *ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     ASSERT_NOT_NULL(repo);
 
     nmo_object_id_t behavior_id = 0;
@@ -974,19 +974,19 @@ TEST(runtime_kernel, delete_safe_detach_prunes_behavior_links_with_deleted_io) {
     nmo_object_id_t raw_link_id = 0;
     ASSERT_EQ(
         NMO_OK,
-        nmo_session_create_object(session, NMO_CID_BEHAVIOR, "behavior", (nmo_guid_t){0, 0}, &behavior_id, NULL));
+        nmo_document_internal_create_object(session, NMO_CID_BEHAVIOR, "behavior", (nmo_guid_t){0, 0}, &behavior_id, NULL));
     ASSERT_EQ(
         NMO_OK,
-        nmo_session_create_object(session, NMO_CID_BEHAVIORIO, "source", (nmo_guid_t){0, 0}, &source_io_id, NULL));
+        nmo_document_internal_create_object(session, NMO_CID_BEHAVIORIO, "source", (nmo_guid_t){0, 0}, &source_io_id, NULL));
     ASSERT_EQ(
         NMO_OK,
-        nmo_session_create_object(session, NMO_CID_BEHAVIORIO, "target", (nmo_guid_t){0, 0}, &target_io_id, NULL));
+        nmo_document_internal_create_object(session, NMO_CID_BEHAVIORIO, "target", (nmo_guid_t){0, 0}, &target_io_id, NULL));
     ASSERT_EQ(
         NMO_OK,
-        nmo_session_create_object(session, NMO_CID_BEHAVIORLINK, "link", (nmo_guid_t){0, 0}, &link_id, NULL));
+        nmo_document_internal_create_object(session, NMO_CID_BEHAVIORLINK, "link", (nmo_guid_t){0, 0}, &link_id, NULL));
     ASSERT_EQ(
         NMO_OK,
-        nmo_session_create_object(session, NMO_CID_BEHAVIORLINK, "raw-link", (nmo_guid_t){0, 0}, &raw_link_id, NULL));
+        nmo_document_internal_create_object(session, NMO_CID_BEHAVIORLINK, "raw-link", (nmo_guid_t){0, 0}, &raw_link_id, NULL));
 
     nmo_object_t *behavior_obj = nmo_object_repository_find_by_id(repo, behavior_id);
     nmo_object_t *link_obj = nmo_object_repository_find_by_id(repo, link_id);
@@ -1012,7 +1012,7 @@ TEST(runtime_kernel, delete_safe_detach_prunes_behavior_links_with_deleted_io) {
     nmo_runtime_report_t report = {0};
     ASSERT_EQ(
         NMO_OK,
-        nmo_session_destroy_objects(
+        nmo_document_internal_destroy_objects(
             session,
             &target_io_id,
             1,
@@ -1041,7 +1041,7 @@ TEST(runtime_kernel, delete_safe_detach_prunes_behavior_links_with_deleted_io) {
     ASSERT_EQ(source_io_id, nmo_behaviorlink_out_io_id(link_state));
     ASSERT_EQ(target_io_id, nmo_ref_serialized_id(&raw_link_state->in_io));
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -1055,20 +1055,20 @@ TEST(runtime_kernel, delete_cascade_removes_referencing_group) {
     nmo_context_t *ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     ASSERT_NOT_NULL(repo);
 
     nmo_object_id_t member_id = 0;
     ASSERT_EQ(
         NMO_OK,
-        nmo_session_create_object(session, NMO_CID_OBJECT, "member", (nmo_guid_t){0, 0}, &member_id, NULL));
+        nmo_document_internal_create_object(session, NMO_CID_OBJECT, "member", (nmo_guid_t){0, 0}, &member_id, NULL));
 
     nmo_object_id_t group_id = 0;
     ASSERT_EQ(
         NMO_OK,
-        nmo_session_create_object(session, NMO_CID_GROUP, "group", (nmo_guid_t){0, 0}, &group_id, NULL));
+        nmo_document_internal_create_object(session, NMO_CID_GROUP, "group", (nmo_guid_t){0, 0}, &group_id, NULL));
 
     nmo_object_t *group_obj = nmo_object_repository_find_by_id(repo, group_id);
     ASSERT_NOT_NULL(group_obj);
@@ -1082,7 +1082,7 @@ TEST(runtime_kernel, delete_cascade_removes_referencing_group) {
     nmo_runtime_report_t report = {0};
     ASSERT_EQ(
         NMO_OK,
-        nmo_session_destroy_objects(
+        nmo_document_internal_destroy_objects(
             session,
             &member_id,
             1,
@@ -1094,7 +1094,7 @@ TEST(runtime_kernel, delete_cascade_removes_referencing_group) {
     ASSERT_EQ((size_t)0, state_stats.current_bytes);
     ASSERT_EQ(state_stats.total_allocations, state_stats.total_frees);
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -1103,7 +1103,7 @@ TEST(runtime_kernel, deserialize_failure_does_not_publish_state_for_finalize) {
     nmo_context_t *ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
     nmo_type_registry_t *registry = nmo_context_get_type_registry(ctx);
@@ -1119,9 +1119,9 @@ TEST(runtime_kernel, deserialize_failure_does_not_publish_state_for_finalize) {
     mutable_vtable->deserialize = runtime_deserialize_fail_hook;
     mutable_vtable->prepare_dependencies = runtime_prepare_probe_hook;
 
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     ASSERT_NOT_NULL(repo);
-    nmo_arena_t *arena = nmo_session_get_arena(session);
+    nmo_arena_t *arena = nmo_document_internal_arena(session);
     ASSERT_NOT_NULL(arena);
     const nmo_type_runtime_t *type_rt = nmo_context_get_type_runtime(ctx);
     ASSERT_NOT_NULL(type_rt);
@@ -1180,16 +1180,16 @@ TEST(runtime_kernel, deserialize_failure_does_not_publish_state_for_finalize) {
 
     nmo_id_mapping_destroy(load_session);
     nmo_load_diagnostics_destroy(&diagnostics);
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
 TEST(runtime_kernel, normalize_removes_only_invalid_reference_records) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
 
     nmo_object_id_t valid_a = 0, valid_b = 0, behavior_id = 0, group_id = 0;
     nmo_object_id_t valid_behavior_a = 0, valid_behavior_b = 0;
@@ -1202,63 +1202,63 @@ TEST(runtime_kernel, normalize_removes_only_invalid_reference_records) {
     nmo_object_id_t valid_beobject_a = 0, valid_beobject_b = 0;
     nmo_object_id_t entity3d_id = 0, valid_mesh = 0;
     nmo_object_id_t synchro_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_OBJECT, "a", (nmo_guid_t){0, 0}, &valid_a, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_OBJECT, "b", (nmo_guid_t){0, 0}, &valid_b, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_BEHAVIOR, "behavior", (nmo_guid_t){0, 0},
         &behavior_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_BEHAVIOR, "behavior-a", (nmo_guid_t){0, 0},
         &valid_behavior_a, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_BEHAVIOR, "behavior-b", (nmo_guid_t){0, 0},
         &valid_behavior_b, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_BEHAVIORIO, "io-a", (nmo_guid_t){0, 0},
         &valid_io_a, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_BEHAVIORIO, "io-b", (nmo_guid_t){0, 0},
         &valid_io_b, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_GROUP, "group", (nmo_guid_t){0, 0}, &group_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_GRID, "grid", (nmo_guid_t){0, 0}, &grid_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_LAYER, "layer", (nmo_guid_t){0, 0},
         &valid_layer_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_KEYEDANIMATION, "keyed", (nmo_guid_t){0, 0},
         &keyed_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_OBJECTANIMATION, "animation-a", (nmo_guid_t){0, 0},
         &valid_animation_a, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_OBJECTANIMATION, "animation-b", (nmo_guid_t){0, 0},
         &valid_animation_b, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_PARAMETER, "parameter", (nmo_guid_t){0, 0},
         &valid_parameter, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_PARAMETERIN, "parameter-in", (nmo_guid_t){0, 0},
         &valid_parameter_in, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_PARAMETEROUT, "parameter-out", (nmo_guid_t){0, 0},
         &parameter_out_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_MATERIAL, "beobject-a", (nmo_guid_t){0, 0},
         &valid_beobject_a, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_MATERIAL, "beobject-b", (nmo_guid_t){0, 0},
         &valid_beobject_b, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_3DENTITY, "entity", (nmo_guid_t){0, 0},
         &entity3d_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_MESH, "mesh", (nmo_guid_t){0, 0},
         &valid_mesh, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_SYNCHRO, "synchro", (nmo_guid_t){0, 0},
         &synchro_id, NULL));
 
@@ -1471,7 +1471,7 @@ TEST(runtime_kernel, normalize_removes_only_invalid_reference_records) {
     ASSERT_EQ(valid_parameter,
               nmo_parameterout_destination_id(parameter_out, 0));
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_arena_destroy(chunk_arena);
     nmo_context_release(ctx);
 }
@@ -1479,12 +1479,12 @@ TEST(runtime_kernel, normalize_removes_only_invalid_reference_records) {
 TEST(runtime_kernel, behavior_normalize_validates_lanes_before_mutation) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
 
     nmo_object_id_t behavior_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_BEHAVIOR, "behavior", NMO_NULL_GUID,
         &behavior_id, NULL));
     nmo_behavior_state_t *behavior = (nmo_behavior_state_t *)
@@ -1506,16 +1506,16 @@ TEST(runtime_kernel, behavior_normalize_validates_lanes_before_mutation) {
     ASSERT_EQ(0x7FFFFF62u, behavior->owner.raw_id);
 
     behavior->outputs.element_size = saved_element_size;
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
 TEST(runtime_kernel, behavior_normalize_enforces_reference_classes) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     const nmo_type_runtime_t *type_rt = nmo_context_get_type_runtime(ctx);
     ASSERT_NOT_NULL(type_rt);
 
@@ -1525,22 +1525,22 @@ TEST(runtime_kernel, behavior_normalize_enforces_reference_classes) {
     nmo_object_id_t target_id = 0;
     nmo_object_id_t wrong_target_id = 0;
     nmo_object_id_t wrong_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_BEHAVIOR, "behavior", NMO_NULL_GUID,
         &behavior_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_BEOBJECT, "owner", NMO_NULL_GUID,
         &owner_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_SCENEOBJECT, "wrong-owner", NMO_NULL_GUID,
         &scene_object_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_PARAMETERIN, "target", NMO_NULL_GUID,
         &target_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_PARAMETEROUT, "wrong-target", NMO_NULL_GUID,
         &wrong_target_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_OBJECT, "wrong", NMO_NULL_GUID,
         &wrong_id, NULL));
 
@@ -1566,7 +1566,7 @@ TEST(runtime_kernel, behavior_normalize_enforces_reference_classes) {
         {&behavior->outputs, NMO_CID_BEHAVIORIO, "output", 0},
     };
     for (size_t i = 0; i < sizeof(lanes) / sizeof(lanes[0]); ++i) {
-        ASSERT_EQ(NMO_OK, nmo_session_create_object(
+        ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
             session, lanes[i].class_id, lanes[i].name, NMO_NULL_GUID,
             &lanes[i].valid_id, NULL));
         ASSERT_EQ(NMO_OK, nmo_behavior_ref_array_append(
@@ -1596,26 +1596,26 @@ TEST(runtime_kernel, behavior_normalize_enforces_reference_classes) {
     ASSERT_EQ(NMO_REF_NONE, behavior->owner.state);
     ASSERT_EQ(NMO_REF_NONE, behavior->target_parameter.state);
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
 TEST(runtime_kernel, normalize_single_object_reports_local_changes) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
     nmo_object_id_t first_id = 0;
     nmo_object_id_t second_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_GROUP, "first", (nmo_guid_t){0, 0},
         &first_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_GROUP, "second", (nmo_guid_t){0, 0},
         &second_id, NULL));
 
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     nmo_object_t *first = nmo_object_repository_find_by_id(repo, first_id);
     nmo_object_t *second = nmo_object_repository_find_by_id(repo, second_id);
     ASSERT_NOT_NULL(first);
@@ -1644,7 +1644,7 @@ TEST(runtime_kernel, normalize_single_object_reports_local_changes) {
     ASSERT_EQ(1u, changed);
     ASSERT_EQ(0u, second_state->object_ids.count);
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -1659,11 +1659,11 @@ TEST(runtime_kernel, deserialize_propagates_chunk_reader_oom) {
     };
     nmo_context_t *ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
-    nmo_arena_t *arena = nmo_session_get_arena(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_arena_t *arena = nmo_document_internal_arena(session);
     const nmo_type_runtime_t *type_rt = nmo_context_get_type_runtime(ctx);
     ASSERT_NOT_NULL(repo);
     ASSERT_NOT_NULL(arena);
@@ -1723,18 +1723,18 @@ TEST(runtime_kernel, deserialize_propagates_chunk_reader_oom) {
     fail_state.fail_allocations = 0;
     nmo_load_diagnostics_destroy(&diagnostics);
     nmo_id_mapping_destroy(load_session);
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
 TEST(runtime_kernel, deserialize_propagates_shadow_tail_oom) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
-    nmo_arena_t *arena = nmo_session_get_arena(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_arena_t *arena = nmo_document_internal_arena(session);
     const nmo_type_runtime_t *type_rt = nmo_context_get_type_runtime(ctx);
     ASSERT_NOT_NULL(repo);
     ASSERT_NOT_NULL(arena);
@@ -1792,7 +1792,7 @@ TEST(runtime_kernel, deserialize_propagates_shadow_tail_oom) {
     nmo_shadow_storage_destroy(shadow);
     nmo_arena_destroy(shadow_arena);
     nmo_id_mapping_destroy(load_session);
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -1807,11 +1807,11 @@ TEST(runtime_kernel, deserialize_propagates_reference_registration_oom) {
     };
     nmo_context_t *ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
-    nmo_arena_t *arena = nmo_session_get_arena(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_arena_t *arena = nmo_document_internal_arena(session);
     const nmo_type_runtime_t *type_rt = nmo_context_get_type_runtime(ctx);
     ASSERT_NOT_NULL(repo);
     ASSERT_NOT_NULL(arena);
@@ -1846,7 +1846,7 @@ TEST(runtime_kernel, deserialize_propagates_reference_registration_oom) {
     ASSERT_EQ(NMO_OK, nmo_id_mapping_register(load_session, group, 0));
 
     nmo_reference_resolver_t *resolver =
-        nmo_session_ensure_reference_resolver(session);
+        nmo_document_internal_ensure_reference_resolver(session);
     ASSERT_NOT_NULL(resolver);
     nmo_object_ref_t filler_ref = {
         .id = 0x7FFFFF66u,
@@ -1880,7 +1880,7 @@ TEST(runtime_kernel, deserialize_propagates_reference_registration_oom) {
 
     fail_state.fail_allocations = 0;
     nmo_id_mapping_destroy(load_session);
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -1934,12 +1934,12 @@ TEST(runtime_kernel, prepare_loaded_objects_propagates_remap_growth_oom) {
 TEST(runtime_kernel, beobject_normalize_validates_attributes_before_mutation) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
 
     nmo_object_id_t group_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_GROUP, "group", NMO_NULL_GUID,
         &group_id, NULL));
     nmo_group_state_t *group = (nmo_group_state_t *)
@@ -1966,19 +1966,19 @@ TEST(runtime_kernel, beobject_normalize_validates_attributes_before_mutation) {
     ASSERT_EQ(0x7FFFFF63u, attributes[0].parameter.raw_id);
 
     group->base.legacy_attributes.element_size = saved_element_size;
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
 TEST(runtime_kernel, normalize_reports_malformed_ref_arrays_before_mutation) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
 
     nmo_object_id_t group_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_GROUP, "group", NMO_NULL_GUID,
         &group_id, NULL));
     nmo_group_state_t *group = (nmo_group_state_t *)
@@ -2004,14 +2004,14 @@ TEST(runtime_kernel, normalize_reports_malformed_ref_arrays_before_mutation) {
     ASSERT_EQ(0x7FFFFF64u, attributes[0].parameter.raw_id);
 
     group->object_ids.element_size = saved_element_size;
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
 TEST(runtime_kernel, normalize_clears_raw_scalar_class_mismatch) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
     nmo_object_id_t entity_id = 0;
@@ -2025,41 +2025,41 @@ TEST(runtime_kernel, normalize_clears_raw_scalar_class_mismatch) {
     nmo_object_id_t texture_id = 0;
     nmo_object_id_t parameter_id = 0;
     nmo_object_id_t operation_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_3DENTITY, "entity", (nmo_guid_t){0, 0},
         &entity_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_MATERIAL, "material", (nmo_guid_t){0, 0},
         &material_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_TARGETCAMERA, "camera", (nmo_guid_t){0, 0},
         &camera_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_2DENTITY, "entity2d", (nmo_guid_t){0, 0},
         &entity2d_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_LEVEL, "level", (nmo_guid_t){0, 0},
         &level_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_SCENE, "scene", (nmo_guid_t){0, 0},
         &scene_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_BEHAVIORIO, "io", (nmo_guid_t){0, 0},
         &behavior_io_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_BEHAVIORLINK, "link", (nmo_guid_t){0, 0},
         &behavior_link_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_TEXTURE, "texture", (nmo_guid_t){0, 0},
         &texture_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_PARAMETER, "parameter", (nmo_guid_t){0, 0},
         &parameter_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_PARAMETEROPERATION, "operation", (nmo_guid_t){0, 0},
         &operation_id, NULL));
 
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     nmo_3dentity_state_t *entity = (nmo_3dentity_state_t *)
         nmo_object_repository_find_by_id(repo, entity_id)->state;
     ASSERT_NOT_NULL(entity);
@@ -2164,14 +2164,14 @@ TEST(runtime_kernel, normalize_clears_raw_scalar_class_mismatch) {
     ASSERT_EQ(NMO_REF_NONE, operation->in2.ref.state);
     ASSERT_EQ(NMO_REF_NONE, operation->out.ref.state);
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
 TEST(runtime_kernel, normalize_preserves_explicitly_typed_reference_targets) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
     nmo_object_id_t entity_id = 0;
@@ -2180,25 +2180,25 @@ TEST(runtime_kernel, normalize_preserves_explicitly_typed_reference_targets) {
     nmo_object_id_t parameter_in_id = 0;
     nmo_object_id_t parameter_out_id = 0;
     nmo_object_id_t operation_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_3DENTITY, "entity", NMO_NULL_GUID,
         &entity_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, 0, "typed-mesh", CKPGUID_MESH, &mesh_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_GROUP, "group", NMO_NULL_GUID,
         &group_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, 0, "typed-parameter-in", CKPGUID_PARAMETERIN,
         &parameter_in_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, 0, "typed-parameter-out", CKPGUID_PARAMETEROUT,
         &parameter_out_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_PARAMETEROPERATION, "operation", NMO_NULL_GUID,
         &operation_id, NULL));
 
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     nmo_object_t *entity_object =
         nmo_object_repository_find_by_id(repo, entity_id);
     ASSERT_NOT_NULL(entity_object);
@@ -2231,7 +2231,7 @@ TEST(runtime_kernel, normalize_preserves_explicitly_typed_reference_targets) {
     ASSERT_EQ(NMO_REF_RESOLVED, operation->in1.ref.state);
     ASSERT_EQ(parameter_in_id, operation->in1.ref.id);
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -2260,11 +2260,11 @@ TEST(runtime_kernel, normalize_does_not_infer_plugin_reference_classes) {
     ASSERT_EQ(NMO_OK, nmo_type_registry_register(types, &descriptor));
     ASSERT_EQ(NMO_OK, nmo_type_registry_finalize(types));
 
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     nmo_object_id_t material_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_MATERIAL, "material", NMO_NULL_GUID,
         &material_id, NULL));
 
@@ -2287,14 +2287,14 @@ TEST(runtime_kernel, normalize_does_not_infer_plugin_reference_classes) {
     ASSERT_EQ(0u, changed);
     ASSERT_EQ(material_id, nmo_ref_runtime_id(&state->target));
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
 TEST(runtime_kernel, normalize_enforces_parameterin_reference_classes) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
     nmo_object_id_t parameter_id = 0;
@@ -2305,32 +2305,32 @@ TEST(runtime_kernel, normalize_enforces_parameterin_reference_classes) {
     nmo_object_id_t shared_valid_id = 0;
     nmo_object_id_t direct_invalid_id = 0;
     nmo_object_id_t shared_invalid_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_PARAMETER, "parameter", NMO_NULL_GUID,
         &parameter_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_PARAMETEROUT, "parameter-out", NMO_NULL_GUID,
         &parameter_out_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_BEHAVIOR, "behavior", NMO_NULL_GUID,
         &behavior_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_PARAMETEROPERATION, "operation", NMO_NULL_GUID,
         &operation_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_PARAMETERIN, "direct-valid", NMO_NULL_GUID,
         &direct_valid_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_PARAMETERIN, "shared-valid", NMO_NULL_GUID,
         &shared_valid_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_PARAMETERIN, "direct-invalid", NMO_NULL_GUID,
         &direct_invalid_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_PARAMETERIN, "shared-invalid", NMO_NULL_GUID,
         &shared_invalid_id, NULL));
 
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     nmo_parameterin_state_t *direct_valid = (nmo_parameterin_state_t *)
         nmo_object_repository_find_by_id(repo, direct_valid_id)->state;
     nmo_parameterin_state_t *shared_valid = (nmo_parameterin_state_t *)
@@ -2370,14 +2370,14 @@ TEST(runtime_kernel, normalize_enforces_parameterin_reference_classes) {
     ASSERT_EQ(NMO_REF_NONE, shared_invalid->source.state);
     ASSERT_EQ(NMO_REF_NONE, shared_invalid->owner.state);
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
 TEST(runtime_kernel, normalize_uses_parameter_type_for_object_refs) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
     nmo_object_id_t texture_id = 0;
@@ -2385,23 +2385,23 @@ TEST(runtime_kernel, normalize_uses_parameter_type_for_object_refs) {
     nmo_object_id_t valid_parameter_id = 0;
     nmo_object_id_t invalid_parameter_id = 0;
     nmo_object_id_t unknown_parameter_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_TEXTURE, "texture", NMO_NULL_GUID,
         &texture_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_MATERIAL, "material", NMO_NULL_GUID,
         &material_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_PARAMETER, "valid", NMO_NULL_GUID,
         &valid_parameter_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_PARAMETER, "invalid", NMO_NULL_GUID,
         &invalid_parameter_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_PARAMETER, "unknown-type", NMO_NULL_GUID,
         &unknown_parameter_id, NULL));
 
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     nmo_parameter_state_t *valid = (nmo_parameter_state_t *)
         nmo_object_repository_find_by_id(repo, valid_parameter_id)->state;
     nmo_parameter_state_t *invalid = (nmo_parameter_state_t *)
@@ -2430,16 +2430,16 @@ TEST(runtime_kernel, normalize_uses_parameter_type_for_object_refs) {
     ASSERT_EQ(NMO_REF_NONE, invalid->object_ref.state);
     ASSERT_EQ(material_id, nmo_parameter_object_id(unknown));
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
 TEST(runtime_kernel, normalize_enforces_container_reference_classes) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
 
     nmo_object_id_t group_id = 0;
     nmo_object_id_t object_id = 0;
@@ -2454,38 +2454,38 @@ TEST(runtime_kernel, normalize_enforces_container_reference_classes) {
     nmo_object_id_t grid_id = 0;
     nmo_object_id_t layer_id = 0;
     nmo_object_id_t scene_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_GROUP, "group", NMO_NULL_GUID, &group_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_OBJECT, "object", NMO_NULL_GUID, &object_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_PLACE, "place", NMO_NULL_GUID, &place_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_3DENTITY, "entity", NMO_NULL_GUID,
         &entity_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_MATERIAL, "material", NMO_NULL_GUID,
         &material_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_SYNCHRO, "synchro", NMO_NULL_GUID,
         &synchro_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_CRITICALSECTION, "critical-valid", NMO_NULL_GUID,
         &valid_critical_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_CRITICALSECTION, "critical-invalid", NMO_NULL_GUID,
         &invalid_critical_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_KINEMATICCHAIN, "chain", NMO_NULL_GUID,
         &chain_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_BODYPART, "body-part", NMO_NULL_GUID,
         &body_part_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_GRID, "grid", NMO_NULL_GUID, &grid_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_LAYER, "layer", NMO_NULL_GUID, &layer_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_SCENE, "scene", NMO_NULL_GUID, &scene_id, NULL));
 
     nmo_group_state_t *group = (nmo_group_state_t *)
@@ -2566,25 +2566,25 @@ TEST(runtime_kernel, normalize_enforces_container_reference_classes) {
         &NMO_ARRAY_DATA(
             nmo_scene_object_desc_t, &scene->object_descs)[0].ref));
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
 TEST(runtime_kernel, dependency_remap_preserves_invalid_references) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
 
     nmo_object_id_t valid_id = 0, group_id = 0, link_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_OBJECT, "valid", (nmo_guid_t){0, 0},
         &valid_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_GROUP, "group", (nmo_guid_t){0, 0},
         &group_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_BEHAVIORLINK, "link", (nmo_guid_t){0, 0},
         &link_id, NULL));
 
@@ -2617,23 +2617,23 @@ TEST(runtime_kernel, dependency_remap_preserves_invalid_references) {
     ASSERT_EQ(NMO_REF_UNRESOLVED, link->in_io.state);
     ASSERT_EQ(valid_id, nmo_behaviorlink_out_io_id(link));
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
 TEST(runtime_kernel, copy_remap_updates_only_resolved_scene_members) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
 
     nmo_object_id_t scene_id = 0;
     nmo_object_id_t member_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_SCENE, "scene", (nmo_guid_t){0, 0},
         &scene_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_OBJECT, "member", (nmo_guid_t){0, 0},
         &member_id, NULL));
     nmo_scene_state_t *scene = (nmo_scene_state_t *)
@@ -2675,7 +2675,7 @@ TEST(runtime_kernel, copy_remap_updates_only_resolved_scene_members) {
     ASSERT_EQ(2u, descs[1].flags);
 
     nmo_arena_destroy(arena);
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -2715,20 +2715,20 @@ TEST(runtime_kernel, copy_remap_rejects_malformed_reference_storage) {
 TEST(runtime_kernel, safe_detach_removes_scene_members_atomically) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
 
     nmo_object_id_t scene_id = 0;
     nmo_object_id_t deleted_id = 0;
     nmo_object_id_t kept_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_SCENE, "scene", NMO_NULL_GUID,
         &scene_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_OBJECT, "deleted", NMO_NULL_GUID,
         &deleted_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_OBJECT, "kept", NMO_NULL_GUID,
         &kept_id, NULL));
 
@@ -2760,7 +2760,7 @@ TEST(runtime_kernel, safe_detach_removes_scene_members_atomically) {
         &scene->object_descs, descs, 3));
 
     nmo_runtime_report_t report = {0};
-    ASSERT_EQ(NMO_OK, nmo_session_destroy_objects(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_destroy_objects(
         session, &deleted_id, 1,
         NMO_RUNTIME_REQUEST_STRICT | NMO_RUNTIME_REQUEST_SAFE_DETACH,
         &report));
@@ -2775,7 +2775,7 @@ TEST(runtime_kernel, safe_detach_removes_scene_members_atomically) {
     ASSERT_EQ(0x7FFFFF51u, remaining[1].ref.raw_id);
     ASSERT_EQ(33u, remaining[1].flags);
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_arena_destroy(chunk_arena);
     nmo_context_release(ctx);
 }
@@ -3080,21 +3080,21 @@ TEST(runtime_kernel, copy_remap_updates_only_resolved_objectanimation_refs) {
 TEST(runtime_kernel, safe_detach_keeps_keyedanimation_sections_independent) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     ASSERT_NOT_NULL(repo);
 
     nmo_object_id_t keyed_id = 0;
     nmo_object_id_t animation_a = 0;
     nmo_object_id_t animation_b = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_KEYEDANIMATION, "keyed", (nmo_guid_t){0, 0},
         &keyed_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_OBJECTANIMATION, "a", (nmo_guid_t){0, 0},
         &animation_a, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_OBJECTANIMATION, "b", (nmo_guid_t){0, 0},
         &animation_b, NULL));
 
@@ -3124,7 +3124,7 @@ TEST(runtime_kernel, safe_detach_keeps_keyedanimation_sections_independent) {
     keyed->subanims = subanims;
 
     nmo_runtime_report_t report = {0};
-    ASSERT_EQ(NMO_OK, nmo_session_destroy_objects(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_destroy_objects(
         session, &animation_a, 1,
         NMO_RUNTIME_REQUEST_STRICT | NMO_RUNTIME_REQUEST_SAFE_DETACH,
         &report));
@@ -3139,7 +3139,7 @@ TEST(runtime_kernel, safe_detach_keeps_keyedanimation_sections_independent) {
               nmo_ref_runtime_id(&keyed->subanims[0].ref));
     ASSERT_EQ(chunk_b, keyed->subanims[0].chunk);
 
-    ASSERT_EQ(NMO_OK, nmo_session_destroy_objects(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_destroy_objects(
         session, &animation_b, 1,
         NMO_RUNTIME_REQUEST_STRICT | NMO_RUNTIME_REQUEST_SAFE_DETACH,
         &report));
@@ -3150,7 +3150,7 @@ TEST(runtime_kernel, safe_detach_keeps_keyedanimation_sections_independent) {
     ASSERT_EQ(0u, keyed->subanim_count);
     ASSERT(keyed->subanims == subanims);
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
     nmo_arena_destroy(chunk_arena);
 }
@@ -3265,24 +3265,24 @@ TEST(runtime_kernel, copy_remap_updates_only_resolved_grid_layers) {
 TEST(runtime_kernel, rejects_malformed_grid_storage_before_runtime_mutation) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     ASSERT_NOT_NULL(repo);
 
     nmo_object_id_t grid_id = 0;
     nmo_object_id_t victim_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_GRID, "grid", NMO_NULL_GUID,
         &grid_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_OBJECT, "victim", NMO_NULL_GUID,
         &victim_id, NULL));
     nmo_grid_state_t *grid = (nmo_grid_state_t *)
         nmo_object_repository_find_by_id(repo, grid_id)->state;
     ASSERT_NOT_NULL(grid);
 
-    ASSERT_NOT_NULL(nmo_session_get_ref_graph(session));
+    ASSERT_NOT_NULL(nmo_document_internal_ref_graph(session));
     const size_t saved_element_size = grid->layers.element_size;
     grid->layers.element_size = 1;
 
@@ -3293,7 +3293,7 @@ TEST(runtime_kernel, rejects_malformed_grid_storage_before_runtime_mutation) {
     ASSERT_EQ(0u, changed);
 
     nmo_runtime_report_t report = {0};
-    ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_session_destroy_objects(
+    ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_document_internal_destroy_objects(
         session, &victim_id, 1,
         NMO_RUNTIME_REQUEST_STRICT | NMO_RUNTIME_REQUEST_SAFE_DETACH,
         &report));
@@ -3301,24 +3301,24 @@ TEST(runtime_kernel, rejects_malformed_grid_storage_before_runtime_mutation) {
     ASSERT_NOT_NULL(nmo_object_repository_find_by_id(repo, victim_id));
 
     grid->layers.element_size = saved_element_size;
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
 TEST(runtime_kernel, safe_detach_rejects_malformed_ref_array_storage) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     ASSERT_NOT_NULL(repo);
 
     nmo_object_id_t victim_id = 0;
     nmo_object_id_t synchro_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_OBJECT, "victim", NMO_NULL_GUID,
         &victim_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_SYNCHRO, "synchro", NMO_NULL_GUID,
         &synchro_id, NULL));
     nmo_synchro_state_t *synchro = (nmo_synchro_state_t *)
@@ -3327,12 +3327,12 @@ TEST(runtime_kernel, safe_detach_rejects_malformed_ref_array_storage) {
     nmo_ref_t victim_ref = nmo_ref_from_id(victim_id);
     ASSERT_EQ(NMO_OK, nmo_array_append(&synchro->arrived_ids, &victim_ref));
 
-    ASSERT_NOT_NULL(nmo_session_get_ref_graph(session));
+    ASSERT_NOT_NULL(nmo_document_internal_ref_graph(session));
     const size_t saved_element_size = synchro->arrived_ids.element_size;
     synchro->arrived_ids.element_size = 1u;
 
     nmo_runtime_report_t report = {0};
-    ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_session_destroy_objects(
+    ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_document_internal_destroy_objects(
         session, &victim_id, 1,
         NMO_RUNTIME_REQUEST_STRICT | NMO_RUNTIME_REQUEST_SAFE_DETACH,
         &report));
@@ -3341,28 +3341,28 @@ TEST(runtime_kernel, safe_detach_rejects_malformed_ref_array_storage) {
     ASSERT_EQ(1u, synchro->arrived_ids.count);
 
     synchro->arrived_ids.element_size = saved_element_size;
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
 TEST(runtime_kernel, safe_detach_validates_behavior_before_mutation) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     ASSERT_NOT_NULL(repo);
 
     nmo_object_id_t victim_id = 0;
     nmo_object_id_t group_id = 0;
     nmo_object_id_t behavior_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_OBJECT, "victim", NMO_NULL_GUID,
         &victim_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_GROUP, "group", NMO_NULL_GUID,
         &group_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_BEHAVIOR, "behavior", NMO_NULL_GUID,
         &behavior_id, NULL));
     nmo_object_t *group_obj =
@@ -3373,12 +3373,12 @@ TEST(runtime_kernel, safe_detach_validates_behavior_before_mutation) {
         nmo_object_repository_find_by_id(repo, behavior_id)->state;
     ASSERT_NOT_NULL(behavior);
 
-    ASSERT_NOT_NULL(nmo_session_get_ref_graph(session));
+    ASSERT_NOT_NULL(nmo_document_internal_ref_graph(session));
     const size_t saved_element_size = behavior->outputs.element_size;
     behavior->outputs.element_size = 1u;
 
     nmo_runtime_report_t report = {0};
-    ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_session_destroy_objects(
+    ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_document_internal_destroy_objects(
         session, &victim_id, 1,
         NMO_RUNTIME_REQUEST_STRICT | NMO_RUNTIME_REQUEST_SAFE_DETACH,
         &report));
@@ -3390,31 +3390,31 @@ TEST(runtime_kernel, safe_detach_validates_behavior_before_mutation) {
         &NMO_ARRAY_DATA(nmo_ref_t, &group->object_ids)[0]));
 
     behavior->outputs.element_size = saved_element_size;
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
 TEST(runtime_kernel, safe_detach_prunes_all_beobject_attribute_layouts) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
 
     nmo_object_id_t modern_owner_id = 0;
     nmo_object_id_t legacy_owner_id = 0;
     nmo_object_id_t deleted_parameter_id = 0;
     nmo_object_id_t kept_parameter_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_BEOBJECT, "modern-owner", NMO_NULL_GUID,
         &modern_owner_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_BEOBJECT, "legacy-owner", NMO_NULL_GUID,
         &legacy_owner_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_PARAMETER, "deleted", NMO_NULL_GUID,
         &deleted_parameter_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_PARAMETER, "kept", NMO_NULL_GUID,
         &kept_parameter_id, NULL));
 
@@ -3456,7 +3456,7 @@ TEST(runtime_kernel, safe_detach_prunes_all_beobject_attribute_layouts) {
         &legacy_owner->legacy_attributes, legacy, 3));
 
     nmo_runtime_report_t report = {0};
-    ASSERT_EQ(NMO_OK, nmo_session_destroy_objects(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_destroy_objects(
         session, &deleted_parameter_id, 1,
         NMO_RUNTIME_REQUEST_STRICT | NMO_RUNTIME_REQUEST_SAFE_DETACH,
         &report));
@@ -3480,7 +3480,7 @@ TEST(runtime_kernel, safe_detach_prunes_all_beobject_attribute_layouts) {
     ASSERT_EQ(0x7FFFFF52u, remaining[1].parameter.raw_id);
     ASSERT_EQ(33, remaining[1].compatible_class_id);
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_arena_destroy(chunk_arena);
     nmo_context_release(ctx);
 }
@@ -3650,12 +3650,12 @@ TEST(runtime_kernel, dependency_remap_preserves_nonreference_state) {
 TEST(runtime_kernel, serializer_failure_does_not_reuse_raw_chunk) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
 
     nmo_object_id_t behavior_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_BEHAVIOR, "behavior", (nmo_guid_t){0, 0},
         &behavior_id, NULL));
     nmo_object_t *obj = nmo_object_repository_find_by_id(repo, behavior_id);
@@ -3690,7 +3690,7 @@ TEST(runtime_kernel, serializer_failure_does_not_reuse_raw_chunk) {
     ASSERT_EQ(NMO_ERR_NOT_FOUND, serialize_status);
     ASSERT_EQ(raw_chunk, obj->chunk);
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_arena_destroy(scratch);
     nmo_arena_destroy(arena);
     nmo_context_release(ctx);
@@ -3772,21 +3772,21 @@ TEST(runtime_kernel, copy_remap_preserves_invalid_character_references) {
 TEST(runtime_kernel, normalize_and_safe_detach_keep_character_parts_atomic) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     ASSERT_NOT_NULL(repo);
 
     nmo_object_id_t character_id = 0;
     nmo_object_id_t bodypart_id = 0;
     nmo_object_id_t wrong_class_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_CHARACTER, "character", (nmo_guid_t){0, 0},
         &character_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_BODYPART, "bodypart", (nmo_guid_t){0, 0},
         &bodypart_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_OBJECT, "wrong-class", (nmo_guid_t){0, 0},
         &wrong_class_id, NULL));
 
@@ -3819,7 +3819,7 @@ TEST(runtime_kernel, normalize_and_safe_detach_keep_character_parts_atomic) {
     ASSERT_EQ(valid_chunk, remaining[0].chunk);
 
     nmo_runtime_report_t report = {0};
-    ASSERT_EQ(NMO_OK, nmo_session_destroy_objects(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_destroy_objects(
         session, &bodypart_id, 1,
         NMO_RUNTIME_REQUEST_STRICT | NMO_RUNTIME_REQUEST_SAFE_DETACH,
         &report));
@@ -3828,7 +3828,7 @@ TEST(runtime_kernel, normalize_and_safe_detach_keep_character_parts_atomic) {
         nmo_object_repository_find_by_id(repo, character_id)->state;
     ASSERT_EQ(0u, character->body_parts.count);
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_arena_destroy(chunk_arena);
     nmo_context_release(ctx);
 }
@@ -3836,9 +3836,9 @@ TEST(runtime_kernel, normalize_and_safe_detach_keep_character_parts_atomic) {
 TEST(runtime_kernel, normalize_enforces_character_reference_classes) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
 
     nmo_object_id_t valid_character_id = 0;
     nmo_object_id_t invalid_character_id = 0;
@@ -3848,28 +3848,28 @@ TEST(runtime_kernel, normalize_enforces_character_reference_classes) {
     nmo_object_id_t body_part_id = 0;
     nmo_object_id_t entity_id = 0;
     nmo_object_id_t material_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_CHARACTER, "valid-character", NMO_NULL_GUID,
         &valid_character_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_CHARACTER, "invalid-character", NMO_NULL_GUID,
         &invalid_character_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_ANIMATION, "animation", NMO_NULL_GUID,
         &animation_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_KEYEDANIMATION, "keyed", NMO_NULL_GUID,
         &keyed_animation_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_OBJECTANIMATION, "object-animation", NMO_NULL_GUID,
         &object_animation_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_BODYPART, "body-part", NMO_NULL_GUID,
         &body_part_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_3DENTITY, "entity", NMO_NULL_GUID,
         &entity_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_MATERIAL, "material", NMO_NULL_GUID,
         &material_id, NULL));
 
@@ -3914,7 +3914,7 @@ TEST(runtime_kernel, normalize_enforces_character_reference_classes) {
     ASSERT_EQ(NMO_REF_NONE, invalid->root_body_part.state);
     ASSERT_EQ(NMO_REF_NONE, invalid->floor_ref.state);
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -3971,21 +3971,21 @@ TEST(runtime_kernel, copy_remap_updates_only_resolved_mesh_refs) {
 TEST(runtime_kernel, normalize_and_safe_detach_keep_mesh_records_atomic) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     ASSERT_NOT_NULL(repo);
 
     nmo_object_id_t mesh_id = 0;
     nmo_object_id_t material_id = 0;
     nmo_object_id_t wrong_class_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_MESH, "mesh", (nmo_guid_t){0, 0},
         &mesh_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_MATERIAL, "material", (nmo_guid_t){0, 0},
         &material_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_OBJECT, "wrong-class", (nmo_guid_t){0, 0},
         &wrong_class_id, NULL));
 
@@ -4048,7 +4048,7 @@ TEST(runtime_kernel, normalize_and_safe_detach_keep_mesh_records_atomic) {
     const nmo_object_id_t delete_id = material_object->id;
 
     nmo_runtime_report_t report = {0};
-    nmo_status_t delete_status = nmo_session_destroy_objects(
+    nmo_status_t delete_status = nmo_document_internal_destroy_objects(
         session, &delete_id, 1,
         NMO_RUNTIME_REQUEST_STRICT | NMO_RUNTIME_REQUEST_SAFE_DETACH,
         &report);
@@ -4066,7 +4066,7 @@ TEST(runtime_kernel, normalize_and_safe_detach_keep_mesh_records_atomic) {
     ASSERT_EQ(NMO_REF_NONE, mesh->material_channels[0].material.state);
     ASSERT_EQ(44u, mesh->material_channels[0].flags);
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -4190,17 +4190,17 @@ TEST(runtime_kernel, copy_remap_validates_patchmesh_adapter_hierarchy) {
 TEST(runtime_kernel, mesh_face_validation_precedes_reference_mutation) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     ASSERT_NOT_NULL(repo);
 
     nmo_object_id_t mesh_id = 0;
     nmo_object_id_t material_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_MESH, "mesh", (nmo_guid_t){0, 0},
         &mesh_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_MATERIAL, "material", (nmo_guid_t){0, 0},
         &material_id, NULL));
     nmo_object_t *mesh_object =
@@ -4219,7 +4219,7 @@ TEST(runtime_kernel, mesh_face_validation_precedes_reference_mutation) {
     mesh->faces = NULL;
 
     nmo_runtime_report_t report = {0};
-    ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_session_destroy_objects(
+    ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_document_internal_destroy_objects(
         session, &material_id, 1,
         NMO_RUNTIME_REQUEST_STRICT | NMO_RUNTIME_REQUEST_SAFE_DETACH,
         &report));
@@ -4238,24 +4238,24 @@ TEST(runtime_kernel, mesh_face_validation_precedes_reference_mutation) {
     ASSERT_EQ(0x7FFFFF31u, group.material.raw_id);
     ASSERT_EQ(31, group.padding);
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
 TEST(runtime_kernel, safe_detach_validates_patchmesh_legacy_before_mutation) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     ASSERT_NOT_NULL(repo);
 
     nmo_object_id_t patchmesh_id = 0;
     nmo_object_id_t material_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_PATCHMESH, "patchmesh", (nmo_guid_t){0, 0},
         &patchmesh_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_MATERIAL, "material", (nmo_guid_t){0, 0},
         &material_id, NULL));
 
@@ -4272,7 +4272,7 @@ TEST(runtime_kernel, safe_detach_validates_patchmesh_legacy_before_mutation) {
     patchmesh->legacy_materials = NULL;
 
     nmo_runtime_report_t report = {0};
-    ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_session_destroy_objects(
+    ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_document_internal_destroy_objects(
         session, &material_id, 1,
         NMO_RUNTIME_REQUEST_STRICT | NMO_RUNTIME_REQUEST_SAFE_DETACH,
         &report));
@@ -4280,28 +4280,28 @@ TEST(runtime_kernel, safe_detach_validates_patchmesh_legacy_before_mutation) {
     ASSERT_EQ(material_id, nmo_ref_runtime_id(&patch.material));
     ASSERT_EQ(41u, patch.patch.type);
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
 TEST(runtime_kernel, normalize_and_safe_detach_keep_patchmesh_records_atomic) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     ASSERT_NOT_NULL(repo);
 
     nmo_object_id_t patchmesh_id = 0;
     nmo_object_id_t material_id = 0;
     nmo_object_id_t wrong_class_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_PATCHMESH, "patchmesh", (nmo_guid_t){0, 0},
         &patchmesh_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_MATERIAL, "material", (nmo_guid_t){0, 0},
         &material_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_OBJECT, "wrong-class", (nmo_guid_t){0, 0},
         &wrong_class_id, NULL));
 
@@ -4348,7 +4348,7 @@ TEST(runtime_kernel, normalize_and_safe_detach_keep_patchmesh_records_atomic) {
     ASSERT_EQ(66u, patchmesh->channels[2].source_blend);
 
     nmo_runtime_report_t report = {0};
-    ASSERT_EQ(NMO_OK, nmo_session_destroy_objects(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_destroy_objects(
         session, &material_id, 1,
         NMO_RUNTIME_REQUEST_STRICT | NMO_RUNTIME_REQUEST_SAFE_DETACH,
         &report));
@@ -4361,7 +4361,7 @@ TEST(runtime_kernel, normalize_and_safe_detach_keep_patchmesh_records_atomic) {
     ASSERT_EQ(NMO_REF_NONE, patchmesh->channels[0].material.state);
     ASSERT_EQ(44u, patchmesh->channels[0].source_blend);
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -4487,15 +4487,15 @@ TEST(runtime_kernel, copy_remap_and_graph_include_skin_bones) {
     ASSERT_EQ(102u, bones[1].bone.raw_id);
     nmo_arena_destroy(arena);
 
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     nmo_object_id_t owner_id = 0;
     nmo_object_id_t bone_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_3DENTITY, "owner", NMO_NULL_GUID,
         &owner_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_3DENTITY, "bone", NMO_NULL_GUID,
         &bone_id, NULL));
     nmo_3dentity_state_t *owner = (nmo_3dentity_state_t *)
@@ -4529,7 +4529,7 @@ TEST(runtime_kernel, copy_remap_and_graph_include_skin_bones) {
     nmo_ref_graph_destroy(graph);
     nmo_arena_destroy(graph_arena);
     owner->skin = NULL;
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -4627,11 +4627,11 @@ TEST(runtime_kernel, dataarray_runtime_edits_validate_before_mutation) {
     ASSERT_EQ(101u, nmo_ref_runtime_id(&copy_cells[0].object_ref));
     nmo_arena_destroy(arena);
 
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     nmo_object_id_t dataarray_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_DATAARRAY, "array", NMO_NULL_GUID,
         &dataarray_id, NULL));
     nmo_dataarray_state_t *state = (nmo_dataarray_state_t *)
@@ -4659,31 +4659,31 @@ TEST(runtime_kernel, dataarray_runtime_edits_validate_before_mutation) {
     ASSERT_EQ(NMO_REF_UNRESOLVED, normalize_cells[0].object_ref.state);
     ASSERT_EQ(0x7FFFFF61u, normalize_cells[0].object_ref.raw_id);
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
 TEST(runtime_kernel, normalize_and_safe_detach_preserve_skin_indices) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
 
     nmo_object_id_t owner_id = 0;
     nmo_object_id_t valid_bone_id = 0;
     nmo_object_id_t deleted_bone_id = 0;
     nmo_object_id_t wrong_class_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_3DENTITY, "owner", NMO_NULL_GUID,
         &owner_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_3DENTITY, "valid-bone", NMO_NULL_GUID,
         &valid_bone_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_3DENTITY, "deleted-bone", NMO_NULL_GUID,
         &deleted_bone_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_OBJECT, "wrong", NMO_NULL_GUID,
         &wrong_class_id, NULL));
 
@@ -4737,7 +4737,7 @@ TEST(runtime_kernel, normalize_and_safe_detach_preserve_skin_indices) {
     ASSERT_EQ(deleted_bone_id, nmo_ref_runtime_id(&bones[3].bone));
 
     nmo_runtime_report_t report = {0};
-    ASSERT_EQ(NMO_OK, nmo_session_destroy_objects(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_destroy_objects(
         session, &deleted_bone_id, 1,
         NMO_RUNTIME_REQUEST_STRICT | NMO_RUNTIME_REQUEST_SAFE_DETACH,
         &report));
@@ -4751,31 +4751,31 @@ TEST(runtime_kernel, normalize_and_safe_detach_preserve_skin_indices) {
     }
 
     owner->skin = NULL;
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
 TEST(runtime_kernel, normalize_clears_invalid_dataarray_cells) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
 
     nmo_object_id_t dataarray_id = 0;
     nmo_object_id_t object_id = 0;
     nmo_object_id_t parameter_id = 0;
     nmo_object_id_t parameter_in_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_DATAARRAY, "array", NMO_NULL_GUID,
         &dataarray_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_OBJECT, "object", NMO_NULL_GUID,
         &object_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_PARAMETER, "parameter", NMO_NULL_GUID,
         &parameter_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_PARAMETERIN, "parameter-in", NMO_NULL_GUID,
         &parameter_in_id, NULL));
 
@@ -4818,31 +4818,31 @@ TEST(runtime_kernel, normalize_clears_invalid_dataarray_cells) {
     ASSERT_EQ(6u, state->column_count);
     ASSERT_EQ(1u, state->row_count);
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
 TEST(runtime_kernel, safe_detach_clears_dataarray_cells_in_place) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
 
     nmo_object_id_t dataarray_id = 0;
     nmo_object_id_t deleted_object_id = 0;
     nmo_object_id_t kept_object_id = 0;
     nmo_object_id_t deleted_parameter_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_DATAARRAY, "array", NMO_NULL_GUID,
         &dataarray_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_OBJECT, "deleted-object", NMO_NULL_GUID,
         &deleted_object_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_OBJECT, "kept-object", NMO_NULL_GUID,
         &kept_object_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_PARAMETER, "deleted-parameter", NMO_NULL_GUID,
         &deleted_parameter_id, NULL));
 
@@ -4880,7 +4880,7 @@ TEST(runtime_kernel, safe_detach_clears_dataarray_cells_in_place) {
         deleted_parameter_id,
     };
     nmo_runtime_report_t report = {0};
-    ASSERT_EQ(NMO_OK, nmo_session_destroy_objects(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_destroy_objects(
         session, deleted_ids, 2,
         NMO_RUNTIME_REQUEST_STRICT | NMO_RUNTIME_REQUEST_SAFE_DETACH,
         &report));
@@ -4896,7 +4896,7 @@ TEST(runtime_kernel, safe_detach_clears_dataarray_cells_in_place) {
     ASSERT_EQ(1u, state->row_count);
     ASSERT_EQ(5u, row.column_count);
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_chunk_destroy(parameter_chunk);
     nmo_arena_destroy(chunk_arena);
     nmo_context_release(ctx);
@@ -4905,25 +4905,25 @@ TEST(runtime_kernel, safe_detach_clears_dataarray_cells_in_place) {
 TEST(runtime_kernel, normalize_and_safe_detach_keep_place_portals_atomic) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     ASSERT_NOT_NULL(repo);
 
     nmo_object_id_t owner_id = 0;
     nmo_object_id_t destination_id = 0;
     nmo_object_id_t portal_id = 0;
     nmo_object_id_t wrong_class_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_PLACE, "owner", NMO_NULL_GUID,
         &owner_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_PLACE, "destination", NMO_NULL_GUID,
         &destination_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_3DENTITY, "portal", NMO_NULL_GUID,
         &portal_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_OBJECT, "wrong", NMO_NULL_GUID,
         &wrong_class_id, NULL));
 
@@ -4971,7 +4971,7 @@ TEST(runtime_kernel, normalize_and_safe_detach_keep_place_portals_atomic) {
     ASSERT_EQ(portal_id, nmo_ref_runtime_id(&remaining[0].portal));
 
     nmo_runtime_report_t report = {0};
-    ASSERT_EQ(NMO_OK, nmo_session_destroy_objects(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_destroy_objects(
         session, &portal_id, 1,
         NMO_RUNTIME_REQUEST_STRICT | NMO_RUNTIME_REQUEST_SAFE_DETACH,
         &report));
@@ -4980,32 +4980,32 @@ TEST(runtime_kernel, normalize_and_safe_detach_keep_place_portals_atomic) {
         nmo_object_repository_find_by_id(repo, owner_id)->state;
     ASSERT_EQ(0u, owner->portals.count);
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
 TEST(runtime_kernel, normalize_and_safe_detach_keep_curve_sections_independent) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     ASSERT_NOT_NULL(repo);
 
     nmo_object_id_t curve_id = 0;
     nmo_object_id_t point_a = 0;
     nmo_object_id_t point_b = 0;
     nmo_object_id_t wrong_class = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_CURVE, "curve", (nmo_guid_t){0, 0},
         &curve_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_CURVEPOINT, "point-a", (nmo_guid_t){0, 0},
         &point_a, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_CURVEPOINT, "point-b", (nmo_guid_t){0, 0},
         &point_b, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_OBJECT, "wrong", (nmo_guid_t){0, 0},
         &wrong_class, NULL));
 
@@ -5048,7 +5048,7 @@ TEST(runtime_kernel, normalize_and_safe_detach_keep_curve_sections_independent) 
     ASSERT_EQ(valid_chunk, curve->sub_points[0].chunk);
 
     nmo_runtime_report_t report = {0};
-    ASSERT_EQ(NMO_OK, nmo_session_destroy_objects(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_destroy_objects(
         session, &point_a, 1,
         NMO_RUNTIME_REQUEST_STRICT | NMO_RUNTIME_REQUEST_SAFE_DETACH,
         &report));
@@ -5061,7 +5061,7 @@ TEST(runtime_kernel, normalize_and_safe_detach_keep_curve_sections_independent) 
     ASSERT_EQ(point_b, nmo_ref_runtime_id(&curve->sub_points[0].ref));
     ASSERT_EQ(valid_chunk, curve->sub_points[0].chunk);
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_arena_destroy(chunk_arena);
     nmo_context_release(ctx);
 }
@@ -5072,13 +5072,13 @@ TEST(runtime_kernel, finalize_fits_layer_cells_after_owner_dimensions_are_known)
         for (size_t case_index = 0u; case_index < 4u; ++case_index) {
             nmo_context_t *ctx = nmo_context_create(NULL);
             ASSERT_NOT_NULL(ctx);
-            nmo_session_t *session = nmo_session_create(ctx);
+            nmo_document_t *session = nmo_document_create(ctx, NULL);
             ASSERT_NOT_NULL(session);
-            nmo_object_repository_t *repo = nmo_session_get_repository(session);
+            nmo_object_repository_t *repo = nmo_document_internal_repository(session);
             nmo_object_id_t ids[2] = {0};
             for (uint32_t i = 0u; i < 2u; ++i) {
                 const nmo_class_id_t class_id = i == grid_index ? NMO_CID_GRID : NMO_CID_LAYER;
-                ASSERT_EQ(NMO_OK, nmo_session_create_object(
+                ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
                     session, class_id, "cells", NMO_NULL_GUID, &ids[i], NULL));
             }
             const nmo_object_id_t grid_id = ids[grid_index];
@@ -5110,7 +5110,7 @@ TEST(runtime_kernel, finalize_fits_layer_cells_after_owner_dimensions_are_known)
             void *previous = layer->square_data;
             ASSERT_EQ(NMO_OK, nmo_runtime_kernel_finalize_load(session, NULL, NULL));
             ASSERT_EQ(previous, layer->square_data);
-            nmo_session_destroy(session);
+            nmo_document_release(session);
             nmo_context_release(ctx);
         }
     }
@@ -5120,13 +5120,13 @@ TEST(runtime_kernel, layer_cell_fitting_is_bounded_and_failure_atomic) {
     for (uint32_t mode = 0u; mode < 6u; ++mode) {
         nmo_context_t *ctx = nmo_context_create(NULL);
         ASSERT_NOT_NULL(ctx);
-        nmo_session_t *session = nmo_session_create(ctx);
+        nmo_document_t *session = nmo_document_create(ctx, NULL);
         ASSERT_NOT_NULL(session);
-        nmo_object_repository_t *repo = nmo_session_get_repository(session);
+        nmo_object_repository_t *repo = nmo_document_internal_repository(session);
         nmo_object_id_t grid_id = 0u, layer_id = 0u;
-        ASSERT_EQ(NMO_OK, nmo_session_create_object(session, NMO_CID_GRID,
+        ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(session, NMO_CID_GRID,
             "owner", NMO_NULL_GUID, &grid_id, NULL));
-        ASSERT_EQ(NMO_OK, nmo_session_create_object(session, NMO_CID_LAYER,
+        ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(session, NMO_CID_LAYER,
             "cells", NMO_NULL_GUID, &layer_id, NULL));
         nmo_grid_state_t *grid = nmo_object_repository_find_by_id(repo, grid_id)->state;
         nmo_object_t *object = nmo_object_repository_find_by_id(repo, layer_id);
@@ -5158,7 +5158,7 @@ TEST(runtime_kernel, layer_cell_fitting_is_bounded_and_failure_atomic) {
         ASSERT_EQ(sizeof(values), layer->square_data_size);
         ASSERT_EQ(11u, values[0]);
         ASSERT_EQ(22u, values[1]);
-        nmo_session_destroy(session);
+        nmo_document_release(session);
         nmo_context_release(ctx);
     }
 }
@@ -5168,13 +5168,13 @@ TEST(runtime_kernel, safe_detach_preserves_curve_and_place_child_world_poses) {
     for (size_t mode = 0u; mode < 3u; ++mode) {
         nmo_context_t *ctx = nmo_context_create(NULL);
         ASSERT_NOT_NULL(ctx);
-        nmo_session_t *session = nmo_session_create(ctx);
+        nmo_document_t *session = nmo_document_create(ctx, NULL);
         ASSERT_NOT_NULL(session);
-        nmo_object_repository_t *repo = nmo_session_get_repository(session);
+        nmo_object_repository_t *repo = nmo_document_internal_repository(session);
         nmo_object_id_t parent_id = 0u, child_id = 0u;
-        ASSERT_EQ(NMO_OK, nmo_session_create_object(session, parent_classes[mode],
+        ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(session, parent_classes[mode],
             "parent", NMO_NULL_GUID, &parent_id, NULL));
-        ASSERT_EQ(NMO_OK, nmo_session_create_object(session, NMO_CID_CURVEPOINT,
+        ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(session, NMO_CID_CURVEPOINT,
             "child", NMO_NULL_GUID, &child_id, NULL));
         nmo_object_t *parent = nmo_object_repository_find_by_id(repo, parent_id);
         nmo_object_t *child = nmo_object_repository_find_by_id(repo, child_id);
@@ -5189,7 +5189,7 @@ TEST(runtime_kernel, safe_detach_preserves_curve_and_place_child_world_poses) {
         memcpy(original, point->base.world_matrix, sizeof(original));
         ASSERT_EQ(NMO_OK, nmo_object_add_child(parent, child));
         nmo_runtime_report_t report = {0};
-        const nmo_status_t status = nmo_session_destroy_objects(session, &parent_id, 1u,
+        const nmo_status_t status = nmo_document_internal_destroy_objects(session, &parent_id, 1u,
             NMO_RUNTIME_REQUEST_SAFE_DETACH | NMO_RUNTIME_REQUEST_STRICT, &report);
         ASSERT_EQ(NMO_OK, status);
         ASSERT_EQ(1u, report.deleted_objects);
@@ -5199,7 +5199,7 @@ TEST(runtime_kernel, safe_detach_preserves_curve_and_place_child_world_poses) {
         if (mode == 0u) ASSERT_EQ(NMO_REF_NONE, point->curve.state);
         if (mode == 2u) ASSERT_EQ(NMO_REF_NONE, point->base.place.state);
         ASSERT_MEM_EQ(original, point->base.world_matrix, sizeof(original));
-        nmo_session_destroy(session);
+        nmo_document_release(session);
         nmo_context_release(ctx);
     }
 }
@@ -5208,14 +5208,14 @@ TEST(runtime_kernel, layer_save_tracks_owner_dimensions_without_mutating_cells) 
     for (int mode = 0; mode < 7; ++mode) {
         nmo_context_t *ctx = nmo_context_create(NULL);
         ASSERT_NOT_NULL(ctx);
-        nmo_session_t *session = nmo_session_create(ctx);
+        nmo_document_t *session = nmo_document_create(ctx, NULL);
         ASSERT_NOT_NULL(session);
-        nmo_object_repository_t *repo = nmo_session_get_repository(session);
+        nmo_object_repository_t *repo = nmo_document_internal_repository(session);
         const nmo_type_runtime_t *rt = nmo_context_get_type_runtime(ctx);
         nmo_object_id_t grid_id = 0, layer_id = 0;
-        ASSERT_EQ(NMO_OK, nmo_session_create_object(session, NMO_CID_GRID,
+        ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(session, NMO_CID_GRID,
             "grid", NMO_NULL_GUID, &grid_id, NULL));
-        ASSERT_EQ(NMO_OK, nmo_session_create_object(session, NMO_CID_LAYER,
+        ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(session, NMO_CID_LAYER,
             "layer", NMO_NULL_GUID, &layer_id, NULL));
         nmo_object_t *object = nmo_object_repository_find_by_id(repo, layer_id);
         nmo_grid_state_t *grid = nmo_object_repository_find_by_id(repo, grid_id)->state;
@@ -5270,7 +5270,7 @@ TEST(runtime_kernel, layer_save_tracks_owner_dimensions_without_mutating_cells) 
         ASSERT_TRUE(layer->square_data == cells);
         ASSERT_EQ(sizeof(cells), layer->square_data_size);
         ASSERT_EQ(29u, cells[1]);
-        nmo_session_destroy(session);
+        nmo_document_release(session);
         nmo_context_release(ctx);
     }
 }
@@ -5279,13 +5279,13 @@ TEST(runtime_kernel, layer_copy_fits_cells_and_rolls_back_invalid_owners) {
     for (int mode = 0; mode < 6; ++mode) {
         nmo_context_t *ctx = nmo_context_create(NULL);
         ASSERT_NOT_NULL(ctx);
-        nmo_session_t *session = nmo_session_create(ctx);
+        nmo_document_t *session = nmo_document_create(ctx, NULL);
         ASSERT_NOT_NULL(session);
-        nmo_object_repository_t *repo = nmo_session_get_repository(session);
+        nmo_object_repository_t *repo = nmo_document_internal_repository(session);
         nmo_object_id_t grid_id = 0, layer_id = 0;
-        ASSERT_EQ(NMO_OK, nmo_session_create_object(session, NMO_CID_GRID,
+        ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(session, NMO_CID_GRID,
             "grid", NMO_NULL_GUID, &grid_id, NULL));
-        ASSERT_EQ(NMO_OK, nmo_session_create_object(session, NMO_CID_LAYER,
+        ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(session, NMO_CID_LAYER,
             "layer", NMO_NULL_GUID, &layer_id, NULL));
         nmo_grid_state_t *grid = nmo_object_repository_find_by_id(repo, grid_id)->state;
         nmo_layer_state_t *layer = nmo_object_repository_find_by_id(repo, layer_id)->state;
@@ -5330,7 +5330,7 @@ TEST(runtime_kernel, layer_copy_fits_cells_and_rolls_back_invalid_owners) {
         ASSERT_TRUE(layer->square_data == cells);
         ASSERT_EQ(sizeof(cells), layer->square_data_size);
         ASSERT_EQ(29u, cells[1]);
-        nmo_session_destroy(session);
+        nmo_document_release(session);
         nmo_context_release(ctx);
     }
 }

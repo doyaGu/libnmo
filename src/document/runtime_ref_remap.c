@@ -22,7 +22,7 @@
 #include "type/nmo_type_runtime.h"
 #include "type/nmo_type_system.h"
 #include "core/nmo_array.h"
-#include "session_internal.h"
+#include "document_internal.h"
 
 #include <string.h>
 

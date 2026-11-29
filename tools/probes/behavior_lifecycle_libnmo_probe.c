@@ -47,7 +47,7 @@ static void install_scene(engine_fixture_t *f, const nmo_object_id_t *ids,
         nmo_object_t *object = nmo_object_repository_find_by_id(f->repo, ids[i]);
         if (object != NULL && object->class_id == NMO_CID_CAMERA) scene.starting_camera = descs[i].ref;
     }
-    nmo_arena_t *arena = nmo_session_get_arena(f->session);
+    nmo_arena_t *arena = nmo_document_internal_arena(f->session);
     nmo_chunk_t *chunk = nmo_chunk_create(arena);
     ASSERT_NOT_NULL(chunk);
     chunk->class_id = NMO_CID_SCENE;

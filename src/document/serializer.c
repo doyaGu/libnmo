@@ -19,7 +19,7 @@
  */
 
 #include "nmo_serializer.h"
-#include "session_internal.h"
+#include "document_internal.h"
 #include "extension/nmo_extension_registry.h"
 #include "core/nmo_arena.h"
 #include "core/nmo_logger.h"
@@ -110,7 +110,7 @@ static nmo_txn_durability_t save_txn_durability_from_options(
  */
 struct nmo_serializer {
     /* Input references (borrowed) */
-    nmo_session_t *session;
+    nmo_document_t *document;
     nmo_context_t *context;
     nmo_arena_t *arena;
     nmo_arena_t *scratch;             /**< Scratch arena for save-only temporaries */
@@ -170,7 +170,7 @@ struct nmo_serializer {
 
 static inline nmo_arena_t *save_scratch(const nmo_serializer_t *ctx) {
     /* The one-shot wrapper supplies reclaimable scratch storage. Public
-     * two-phase callers use the session arena promised by the API. */
+     * two-phase callers use the document arena promised by the API. */
     return ctx->scratch != NULL ? ctx->scratch : ctx->arena;
 }
 
@@ -399,15 +399,15 @@ static nmo_status_t save_fill_file_indices(nmo_serializer_t *ctx,
 
 
 nmo_serializer_t *nmo_serializer_create(
-    nmo_session_t *session,
+    nmo_document_t *document,
     const nmo_save_options_t *options)
 {
-    if (session == NULL) {
+    if (document == NULL) {
         return NULL;
     }
 
-    nmo_context_t *ctx = nmo_session_get_context(session);
-    nmo_arena_t *arena = nmo_session_get_arena(session);
+    nmo_context_t *ctx = nmo_document_get_context(document);
+    nmo_arena_t *arena = nmo_document_internal_arena(document);
 
     if (ctx == NULL || arena == NULL) {
         return NULL;
@@ -423,10 +423,10 @@ nmo_serializer_t *nmo_serializer_create(
     memset(save_ctx, 0, sizeof(nmo_serializer_t));
 
     /* Store borrowed references */
-    save_ctx->session = session;
+    save_ctx->document = document;
     save_ctx->context = ctx;
     save_ctx->arena = arena;
-    save_ctx->repo = nmo_session_get_repository(session);
+    save_ctx->repo = nmo_document_internal_repository(document);
     save_ctx->logger = nmo_context_get_logger(ctx);
     save_ctx->type_reg = nmo_context_get_type_registry(ctx);
     save_ctx->type_rt = nmo_context_get_type_runtime(ctx);
@@ -445,8 +445,8 @@ nmo_serializer_t *nmo_serializer_create(
         save_ctx->options.perf_stats = save_ctx->perf_stats;
     }
 
-    /* Get file info from session */
-    save_ctx->file_info = nmo_session_get_file_info(session);
+    /* Get file info from document */
+    save_ctx->file_info = nmo_document_get_file_info(document);
     /* CKFile::Save always writes the current file version. libnmo keeps the
      * version of a file it loaded from version 7 on; a file loaded below 7 has
      * no Header1 that could hold the object table, so it is written as 8. */
@@ -476,7 +476,7 @@ nmo_status_t nmo_serializer_layout(nmo_serializer_t *ctx) {
         return SAVE_ERR(NMO_ERR_INVALID_ARGUMENT, "NULL context");
     }
     ctx->phase1_complete = 0;
-    if (nmo_session_is_partial_load(ctx->session)) {
+    if (nmo_document_is_partial_load(ctx->document)) {
         return SAVE_ERR(NMO_ERR_INVALID_STATE, "Cannot save partial-load session");
     }
 
@@ -488,7 +488,7 @@ nmo_status_t nmo_serializer_layout(nmo_serializer_t *ctx) {
                                   "Validating session");
     if (result != NMO_OK) return result;
 
-    /* Step 1.1: Validate session state */
+    /* Step 1.1: Validate document state */
     result = save_validate_session(ctx);
     if (result != NMO_OK) return result;
 
@@ -649,14 +649,14 @@ nmo_save_perf_stats_t nmo_serializer_get_perf_stats(const nmo_serializer_t *ctx)
 }
 
 nmo_status_t nmo_save_file(
-    nmo_session_t *session,
+    nmo_document_t *document,
     const char *path,
     const nmo_save_options_t *options)
 {
-    if (session == NULL || path == NULL) {
+    if (document == NULL || path == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    if (nmo_session_is_partial_load(session)) {
+    if (nmo_document_is_partial_load(document)) {
         return NMO_ERR_INVALID_STATE;
     }
 
@@ -674,8 +674,8 @@ nmo_status_t nmo_save_file(
     if (options == NULL) {
         resolved = nmo_save_options_default();
 
-        /* Inherit compression from the session's original file */
-        nmo_file_info_t fi = nmo_session_get_file_info(session);
+        /* Inherit compression from the document's original file */
+        nmo_file_info_t fi = nmo_document_get_file_info(document);
         const uint32_t compression_mask =
             NMO_FILE_WRITE_CHUNK_COMPRESSED_OLD |
             NMO_FILE_WRITE_WHOLE_COMPRESSED;
@@ -690,7 +690,7 @@ nmo_status_t nmo_save_file(
         }
     }
 
-    nmo_serializer_t *ctx = nmo_serializer_create(session, &resolved);
+    nmo_serializer_t *ctx = nmo_serializer_create(document, &resolved);
     if (ctx == NULL) {
         return SAVE_ERR(NMO_ERR_NOMEM, "Failed to create save context");
     }
@@ -727,7 +727,7 @@ nmo_status_t nmo_save_file(
 static nmo_status_t save_validate_included_files(nmo_serializer_t *ctx) {
     if ((ctx->options.flags & NMO_SAVE_STRIP_INCLUDED_FILES) != 0u) return NMO_OK;
     uint32_t count = 0u;
-    const nmo_included_file_t *files = nmo_session_get_included_files(ctx->session, &count);
+    const nmo_included_file_t *files = nmo_document_get_included_files(ctx->document, &count);
     for (uint32_t i = 0u; i < count; ++i) {
         const nmo_included_file_t *entry = &files[i];
         const char *name = nmo_path_basename(entry->name != NULL ? entry->name : "");
@@ -895,7 +895,7 @@ static nmo_status_t save_execute_pre_hooks(nmo_serializer_t *ctx) {
                 .manager_id = manager_id,
                 .manager_guid = manager->guid
             };
-            int hook_result = nmo_manager_invoke_event(manager, ctx->session, &event_ctx);
+            int hook_result = nmo_manager_invoke_event(manager, ctx->document, &event_ctx);
             if (hook_result != NMO_OK) {
                 nmo_log(ctx->logger, NMO_LOG_WARN,
                         "  Manager %u pre-save hook failed: %d", manager_id, hook_result);
@@ -1007,8 +1007,8 @@ static nmo_status_t save_serialize_managers(nmo_serializer_t *ctx) {
 
     nmo_id_remap_t *remap_table = ctx->file_index_remap;
 
-    /* Get session manager data for round-trip preservation */
-    const nmo_file_state_t *mgr_fstate = nmo_session_get_file_state(ctx->session);
+    /* Get document manager data for round-trip preservation */
+    const nmo_file_state_t *mgr_fstate = nmo_document_get_file_state(ctx->document);
     uint32_t session_manager_count = mgr_fstate ? mgr_fstate->manager_data_count : 0;
     nmo_manager_data_t *session_managers = mgr_fstate ? mgr_fstate->manager_data : NULL;
 
@@ -1052,7 +1052,7 @@ static nmo_status_t save_serialize_managers(nmo_serializer_t *ctx) {
                 .manager_guid = manager->guid,
                 .manager_chunk_out = &chunk
             };
-            int save_event_result = nmo_manager_invoke_event(manager, ctx->session, &event_ctx);
+            int save_event_result = nmo_manager_invoke_event(manager, ctx->document, &event_ctx);
             if (save_event_result != NMO_OK) {
                 nmo_log(ctx->logger, NMO_LOG_WARN,
                         "  Manager %s pre-save event failed (code=%d)",
@@ -1082,7 +1082,7 @@ static nmo_status_t save_serialize_managers(nmo_serializer_t *ctx) {
         }
     }
 
-    /* Preserve unmanaged session chunks for round-trip */
+    /* Preserve unmanaged document chunks for round-trip */
     if (session_managers != NULL) {
         for (uint32_t i = 0; i < session_manager_count; i++) {
             nmo_manager_data_t *fallback = &session_managers[i];
@@ -1137,7 +1137,7 @@ static nmo_status_t save_serialize_objects(nmo_serializer_t *ctx) {
     size_t serialized_count = 0;
     size_t reused_count = 0;
     size_t skipped_count = 0;
-    const nmo_shadow_storage_t *shadow_storage = nmo_session_get_shadow_storage(ctx->session);
+    const nmo_shadow_storage_t *shadow_storage = nmo_document_internal_get_shadow_storage(ctx->document);
 
     nmo_id_remap_t *remap_table = ctx->file_index_remap;
     const int require_schema = (ctx->options.flags & NMO_SAVE_REQUIRE_SCHEMA) != 0;
@@ -1475,7 +1475,7 @@ static bool save_guid_set_has(const nmo_guid_t *set, size_t count, nmo_guid_t gu
  * block plugins before the prototypes, as CK2 orders them.
  */
 static nmo_status_t save_build_plugin_deps(nmo_serializer_t *ctx) {
-    const nmo_file_state_t *dep_fstate = nmo_session_get_file_state(ctx->session);
+    const nmo_file_state_t *dep_fstate = nmo_document_get_file_state(ctx->document);
     uint32_t stored_count = dep_fstate ? dep_fstate->plugin_dep_count : 0;
     nmo_plugin_dep_t *stored = dep_fstate ? dep_fstate->plugin_deps : NULL;
     if (stored_count > 0 && stored == NULL) {
@@ -1487,9 +1487,9 @@ static nmo_status_t save_build_plugin_deps(nmo_serializer_t *ctx) {
         return NMO_OK;
     }
 
-    nmo_context_t *context = nmo_session_get_context(ctx->session);
+    nmo_context_t *context = nmo_document_get_context(ctx->document);
     const nmo_behavior_registry_t *blocks = context ? nmo_context_get_bb_registry(context) : NULL;
-    nmo_extension_registry_t *plugins = nmo_session_get_extension_registry(ctx->session);
+    nmo_extension_registry_t *plugins = nmo_document_internal_get_extension_registry(ctx->document);
 
     /* What the saved objects and manager data need, each GUID once */
     size_t capacity = 0;
@@ -1654,8 +1654,8 @@ static nmo_status_t save_build_header1(nmo_serializer_t *ctx) {
 
     /* Include files handling */
     uint32_t session_included_count = 0;
-    nmo_included_file_t *session_included_files = nmo_session_get_included_files(
-        ctx->session, &session_included_count);
+    nmo_included_file_t *session_included_files = nmo_document_get_included_files(
+        ctx->document, &session_included_count);
 
     bool strip_included = (ctx->options.flags & NMO_SAVE_STRIP_INCLUDED_FILES) != 0;
 
@@ -1817,7 +1817,7 @@ static nmo_status_t save_compress_sections(nmo_serializer_t *ctx) {
 }
 
 static nmo_status_t save_write_file(nmo_serializer_t *ctx, const char *path) {
-    /* Included entries are borrowed from the session, so recheck after layout
+    /* Included entries are borrowed from the document, so recheck after layout
      * and before opening a transaction or touching their payload bytes. */
     NMO_RETURN_IF_ERROR(save_validate_included_files(ctx));
     nmo_log(ctx->logger, NMO_LOG_INFO, "Step 2.2: Writing file with CRC");
@@ -1969,10 +1969,10 @@ static nmo_status_t save_write_file(nmo_serializer_t *ctx, const char *path) {
 
     /* Write included files */
     uint32_t session_included_count = 0;
-    nmo_included_file_t *session_included_files = nmo_session_get_included_files(
-        ctx->session, &session_included_count);
+    nmo_included_file_t *session_included_files = nmo_document_get_included_files(
+        ctx->document, &session_included_count);
     bool strip_included = (ctx->options.flags & NMO_SAVE_STRIP_INCLUDED_FILES) != 0;
-    const nmo_shadow_storage_t *shadow_storage = nmo_session_get_shadow_storage(ctx->session);
+    const nmo_shadow_storage_t *shadow_storage = nmo_document_internal_get_shadow_storage(ctx->document);
     size_t shadow_size = 0;
     const void *shadow_blob = NULL;
     bool use_shadow_included = false;
@@ -2070,7 +2070,7 @@ static nmo_status_t save_execute_post_hooks(nmo_serializer_t *ctx) {
                 .manager_id = manager_id,
                 .manager_guid = manager->guid
             };
-            int hook_result = nmo_manager_invoke_event(manager, ctx->session, &event_ctx);
+            int hook_result = nmo_manager_invoke_event(manager, ctx->document, &event_ctx);
             if (hook_result != NMO_OK) {
                 nmo_log(ctx->logger, NMO_LOG_WARN,
                         "  Manager %u post-save hook failed: %d", manager_id, hook_result);

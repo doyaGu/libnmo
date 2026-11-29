@@ -1,6 +1,6 @@
 #include "test_framework.h"
 #include "object/nmo_context.h"
-#include "../../src/document/nmo_session.h"
+#include "../../src/document/document_internal.h"
 #include "core/nmo_arena.h"
 #include <string.h>
 
@@ -9,7 +9,7 @@
 TEST(strip_preview, null_session_returns_error) {
     ASSERT_EQ(
         NMO_ERR_INVALID_ARGUMENT,
-        nmo_session_preview_destroy(NULL, NULL, 0, 0, NULL, NULL, NULL));
+        nmo_document_internal_preview_destroy(NULL, NULL, 0, 0, NULL, NULL, NULL));
 }
 
 TEST(strip_preview, null_ids_returns_error) {
@@ -18,17 +18,17 @@ TEST(strip_preview, null_ids_returns_error) {
     nmo_context_t *ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
     nmo_object_id_t *out_ids = NULL;
     size_t out_count = 0;
-    nmo_arena_t *arena = nmo_session_get_arena(session);
+    nmo_arena_t *arena = nmo_document_internal_arena(session);
     ASSERT_EQ(
         NMO_ERR_INVALID_ARGUMENT,
-        nmo_session_preview_destroy(session, NULL, 1, 0, arena, &out_ids, &out_count));
+        nmo_document_internal_preview_destroy(session, NULL, 1, 0, arena, &out_ids, &out_count));
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -38,18 +38,18 @@ TEST(strip_preview, zero_count_returns_error) {
     nmo_context_t *ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
     nmo_object_id_t id = 1;
     nmo_object_id_t *out_ids = NULL;
     size_t out_count = 0;
-    nmo_arena_t *arena = nmo_session_get_arena(session);
+    nmo_arena_t *arena = nmo_document_internal_arena(session);
     ASSERT_EQ(
         NMO_ERR_INVALID_ARGUMENT,
-        nmo_session_preview_destroy(session, &id, 0, 0, arena, &out_ids, &out_count));
+        nmo_document_internal_preview_destroy(session, &id, 0, 0, arena, &out_ids, &out_count));
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -59,16 +59,16 @@ TEST(strip_preview, null_output_params_returns_error) {
     nmo_context_t *ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
     nmo_object_id_t id = 1;
-    nmo_arena_t *arena = nmo_session_get_arena(session);
+    nmo_arena_t *arena = nmo_document_internal_arena(session);
     ASSERT_EQ(
         NMO_ERR_INVALID_ARGUMENT,
-        nmo_session_preview_destroy(session, &id, 1, 0, arena, NULL, NULL));
+        nmo_document_internal_preview_destroy(session, &id, 1, 0, arena, NULL, NULL));
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -80,7 +80,7 @@ TEST(strip_preview, preview_returns_direct_ids_only) {
     nmo_context_t *ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
     /* Create two objects */
@@ -88,19 +88,19 @@ TEST(strip_preview, preview_returns_direct_ids_only) {
     nmo_runtime_report_t report;
     memset(&report, 0, sizeof(report));
     ASSERT_EQ(NMO_OK,
-        nmo_session_create_object(session, 1, "objA", (nmo_guid_t){0, 0}, &id_a, &report));
+        nmo_document_internal_create_object(session, 1, "objA", (nmo_guid_t){0, 0}, &id_a, &report));
     ASSERT_TRUE(id_a != 0);
     memset(&report, 0, sizeof(report));
     ASSERT_EQ(NMO_OK,
-        nmo_session_create_object(session, 1, "objB", (nmo_guid_t){0, 0}, &id_b, &report));
+        nmo_document_internal_create_object(session, 1, "objB", (nmo_guid_t){0, 0}, &id_b, &report));
     ASSERT_TRUE(id_b != 0);
 
     /* Preview delete of objA only, no cascade */
     nmo_object_id_t *out_ids = NULL;
     size_t out_count = 0;
-    nmo_arena_t *arena = nmo_session_get_arena(session);
+    nmo_arena_t *arena = nmo_document_internal_arena(session);
     ASSERT_EQ(NMO_OK,
-        nmo_session_preview_destroy(session, &id_a, 1,
+        nmo_document_internal_preview_destroy(session, &id_a, 1,
             NMO_RUNTIME_REQUEST_DEFAULT, arena, &out_ids, &out_count));
 
     /* Should return exactly the one ID requested */
@@ -111,10 +111,10 @@ TEST(strip_preview, preview_returns_direct_ids_only) {
     /* Verify both objects still exist (preview is non-destructive) */
     nmo_object_t **objects = NULL;
     size_t obj_count = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_get_objects(session, &objects, &obj_count));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_get_objects(session, &objects, &obj_count));
     ASSERT_EQ(2u, (unsigned)obj_count);
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -126,7 +126,7 @@ TEST(strip_preview, no_cascade_without_flag) {
     nmo_context_t *ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
     /* Create two objects */
@@ -134,23 +134,23 @@ TEST(strip_preview, no_cascade_without_flag) {
     nmo_runtime_report_t report;
     memset(&report, 0, sizeof(report));
     ASSERT_EQ(NMO_OK,
-        nmo_session_create_object(session, 1, "objA", (nmo_guid_t){0, 0}, &id_a, &report));
+        nmo_document_internal_create_object(session, 1, "objA", (nmo_guid_t){0, 0}, &id_a, &report));
     memset(&report, 0, sizeof(report));
     ASSERT_EQ(NMO_OK,
-        nmo_session_create_object(session, 2, "objB", (nmo_guid_t){0, 0}, &id_b, &report));
+        nmo_document_internal_create_object(session, 2, "objB", (nmo_guid_t){0, 0}, &id_b, &report));
 
     /* Preview delete of objA without CASCADE flag -- should get only objA */
     nmo_object_id_t *out_ids = NULL;
     size_t out_count = 0;
-    nmo_arena_t *arena = nmo_session_get_arena(session);
+    nmo_arena_t *arena = nmo_document_internal_arena(session);
     ASSERT_EQ(NMO_OK,
-        nmo_session_preview_destroy(session, &id_a, 1,
+        nmo_document_internal_preview_destroy(session, &id_a, 1,
             NMO_RUNTIME_REQUEST_DEFAULT, arena, &out_ids, &out_count));
 
     ASSERT_EQ(1u, (unsigned)out_count);
     ASSERT_EQ(id_a, out_ids[0]);
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -162,27 +162,27 @@ TEST(strip_preview, cascade_flag_without_refs_returns_direct_only) {
     nmo_context_t *ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
     nmo_object_id_t id_a = 0;
     nmo_runtime_report_t report;
     memset(&report, 0, sizeof(report));
     ASSERT_EQ(NMO_OK,
-        nmo_session_create_object(session, 1, "solo", (nmo_guid_t){0, 0}, &id_a, &report));
+        nmo_document_internal_create_object(session, 1, "solo", (nmo_guid_t){0, 0}, &id_a, &report));
 
     nmo_object_id_t *out_ids = NULL;
     size_t out_count = 0;
-    nmo_arena_t *arena = nmo_session_get_arena(session);
+    nmo_arena_t *arena = nmo_document_internal_arena(session);
     ASSERT_EQ(NMO_OK,
-        nmo_session_preview_destroy(session, &id_a, 1,
+        nmo_document_internal_preview_destroy(session, &id_a, 1,
             NMO_RUNTIME_REQUEST_CASCADE, arena, &out_ids, &out_count));
 
     /* Without type runtime / typed refs, cascade adds nothing */
     ASSERT_EQ(1u, (unsigned)out_count);
     ASSERT_EQ(id_a, out_ids[0]);
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -194,7 +194,7 @@ TEST(strip_preview, multiple_direct_ids) {
     nmo_context_t *ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
     nmo_object_id_t ids[3];
@@ -203,14 +203,14 @@ TEST(strip_preview, multiple_direct_ids) {
         memset(&report, 0, sizeof(report));
         ids[i] = 0;
         ASSERT_EQ(NMO_OK,
-            nmo_session_create_object(session, 1, "obj", (nmo_guid_t){0, 0}, &ids[i], &report));
+            nmo_document_internal_create_object(session, 1, "obj", (nmo_guid_t){0, 0}, &ids[i], &report));
     }
 
     nmo_object_id_t *out_ids = NULL;
     size_t out_count = 0;
-    nmo_arena_t *arena = nmo_session_get_arena(session);
+    nmo_arena_t *arena = nmo_document_internal_arena(session);
     ASSERT_EQ(NMO_OK,
-        nmo_session_preview_destroy(session, ids, 3,
+        nmo_document_internal_preview_destroy(session, ids, 3,
             NMO_RUNTIME_REQUEST_DEFAULT, arena, &out_ids, &out_count));
 
     ASSERT_EQ(3u, (unsigned)out_count);
@@ -227,7 +227,7 @@ TEST(strip_preview, multiple_direct_ids) {
         ASSERT_TRUE(found);
     }
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -239,21 +239,21 @@ TEST(strip_preview, nonexistent_id_skipped_without_strict) {
     nmo_context_t *ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
     nmo_object_id_t bogus = 9999;
     nmo_object_id_t *out_ids = NULL;
     size_t out_count = 0;
-    nmo_arena_t *arena = nmo_session_get_arena(session);
+    nmo_arena_t *arena = nmo_document_internal_arena(session);
     ASSERT_EQ(NMO_OK,
-        nmo_session_preview_destroy(session, &bogus, 1,
+        nmo_document_internal_preview_destroy(session, &bogus, 1,
             NMO_RUNTIME_REQUEST_DEFAULT, arena, &out_ids, &out_count));
 
     /* Bogus ID is silently skipped */
     ASSERT_EQ(0u, (unsigned)out_count);
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -265,18 +265,18 @@ TEST(strip_preview, nonexistent_id_strict_returns_error) {
     nmo_context_t *ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
     nmo_object_id_t bogus = 9999;
     nmo_object_id_t *out_ids = NULL;
     size_t out_count = 0;
-    nmo_arena_t *arena = nmo_session_get_arena(session);
+    nmo_arena_t *arena = nmo_document_internal_arena(session);
     ASSERT_EQ(NMO_ERR_NOT_FOUND,
-        nmo_session_preview_destroy(session, &bogus, 1,
+        nmo_document_internal_preview_destroy(session, &bogus, 1,
             NMO_RUNTIME_REQUEST_STRICT, arena, &out_ids, &out_count));
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 

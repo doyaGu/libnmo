@@ -82,7 +82,6 @@ static int nmo_lua_runtime_preview_destroy(lua_State *state)
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(state, status, "Invalid document handle");
     }
-    nmo_session_t *session = nmo_document_internal_session(document);
 
     nmo_arena_t *arena = nmo_arena_create(NULL, 0);
     if (arena == NULL) {
@@ -96,7 +95,7 @@ static int nmo_lua_runtime_preview_destroy(lua_State *state)
     uint32_t flags = 0u;
     status = nmo_lua_collect_object_id_array(state,
                                              2,
-                                             session,
+                                             document,
                                              arena,
                                              &input_ids,
                                              &input_count);
@@ -110,7 +109,7 @@ static int nmo_lua_runtime_preview_destroy(lua_State *state)
 
     nmo_object_id_t *expanded_ids = NULL;
     size_t expanded_count = 0;
-    status = nmo_session_preview_destroy(session,
+    status = nmo_document_internal_preview_destroy(document,
                                          input_ids,
                                          input_count,
                                          flags,
@@ -135,7 +134,6 @@ static int nmo_lua_runtime_preview_destroy_ids(lua_State *state)
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(state, status, "Invalid document handle");
     }
-    nmo_session_t *session = nmo_document_internal_session(document);
 
     nmo_arena_t *arena = nmo_arena_create(NULL, 0);
     if (arena == NULL) {
@@ -158,7 +156,7 @@ static int nmo_lua_runtime_preview_destroy_ids(lua_State *state)
 
     nmo_object_id_t *expanded_ids = NULL;
     size_t expanded_count = 0;
-    status = nmo_session_preview_destroy(session,
+    status = nmo_document_internal_preview_destroy(document,
                                          input_ids,
                                          input_count,
                                          0u,
@@ -189,7 +187,6 @@ static int nmo_lua_runtime_preview_destroy_info(lua_State *state)
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(state, status, "Invalid document handle");
     }
-    nmo_session_t *session = nmo_document_internal_session(document);
 
     arena = nmo_arena_create(NULL, 0);
     if (arena == NULL) {
@@ -200,7 +197,7 @@ static int nmo_lua_runtime_preview_destroy_info(lua_State *state)
 
     status = nmo_lua_collect_object_id_array(state,
                                              2,
-                                             session,
+                                             document,
                                              arena,
                                              &input_ids,
                                              &input_count);
@@ -208,8 +205,8 @@ static int nmo_lua_runtime_preview_destroy_info(lua_State *state)
         status = nmo_lua_check_optional_flags_arg(state, 3, 0u, &flags);
     }
     if (status == NMO_OK) {
-        status = nmo_session_preview_destroy(
-            session,
+        status = nmo_document_internal_preview_destroy(
+            document,
             input_ids,
             input_count,
             flags,

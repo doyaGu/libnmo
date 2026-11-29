@@ -428,7 +428,7 @@ static nmo_status_t edit_apply_add_node(const edit_apply_env_t *env)
     };
     /* the inputs later steps give a value: their defaults are not looked up */
     const nmo_behavior_proto_t *proto = nmo_behavior_registry_find(
-        nmo_context_get_bb_registry(nmo_document_internal_context(nmo_script_edit_document(tx))),
+        nmo_context_get_bb_registry(nmo_document_get_context(nmo_script_edit_document(tx))),
         op->data.add_node.bb_guid);
     bool *given = NULL;
     if (proto != NULL && proto->input_param_count > 0u) {

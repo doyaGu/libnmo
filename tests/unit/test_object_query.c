@@ -11,9 +11,8 @@
 #include "object/nmo_object_repository.h"
 #include "format/nmo_object.h"
 #include "object/nmo_context.h"
-#include "../../src/document/nmo_session.h"
-#include "../../src/document/nmo_session_pipeline.h"
 #include "../../src/document/document_internal.h"
+#include "../../src/document/nmo_document_pipeline.h"
 #include "core/nmo_guid.h"
 #include "core/nmo_allocator.h"
 #include "core/nmo_arena.h"
@@ -380,10 +379,10 @@ TEST(object_query, owner_find_first_filters_by_guid)
     nmo_allocator_t allocator = nmo_allocator_default();
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
     nmo_document_t *document = NULL;
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     ASSERT_NOT_NULL(repo);
 
     nmo_object_t *target = make_object(&allocator, 10, NMO_CID_OBJECT, "GuidTarget");
@@ -397,7 +396,7 @@ TEST(object_query, owner_find_first_filters_by_guid)
     };
     nmo_object_t *found = NULL;
     size_t found_index = SIZE_MAX;
-    ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
+    document = nmo_document_retain(session);
     ASSERT_EQ(NMO_OK, nmo_object_query_find_first(document, &query, &found, &found_index));
     ASSERT_NOT_NULL(found);
     ASSERT_EQ(10, nmo_object_get_id(found));
@@ -414,7 +413,7 @@ TEST(object_query, owner_find_first_filters_by_guid)
     ASSERT_NULL(found);
 
     nmo_document_release(document);
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -668,7 +667,7 @@ TEST(object_query, owner_query_api_tracks_direct_repository_mutation)
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(document);
-    nmo_session_t *session = nmo_document_internal_session(document);
+    nmo_document_t *session = document;
     ASSERT_NOT_NULL(session);
     nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     ASSERT_NOT_NULL(repo);
@@ -734,7 +733,7 @@ TEST(object_query, owner_query_api_tracks_type_guid_mutation)
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(document);
-    nmo_session_t *session = nmo_document_internal_session(document);
+    nmo_document_t *session = document;
     ASSERT_NOT_NULL(session);
     nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     ASSERT_NOT_NULL(repo);

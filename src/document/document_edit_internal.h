@@ -133,7 +133,7 @@ bool document_edit_object_is_entity_target(
     const nmo_type_registry_t *registry,
     const nmo_object_t *object);
 nmo_status_t document_edit_read_message_manager_names(
-    nmo_session_t *session,
+    nmo_document_t *document,
     const nmo_manager_data_t *manager,
     const char ***out_names,
     uint32_t *out_count);

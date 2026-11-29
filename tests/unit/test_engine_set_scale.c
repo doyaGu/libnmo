@@ -121,7 +121,7 @@ TEST(engine_set_scale, sprite_initial_values_restore_runtime_and_serialized_size
     ASSERT_EQ(0,memcmp(&snapshot,runtime,sizeof(snapshot))); quad(g.f.engine,g.sprite,-1,.25f,15,6.25f);
     nmo_sprite3d_state_t saved = *(nmo_sprite3d_state_t *)fixture_state(&g.f,g.sprite);
     saved.half_width = 3; saved.half_height = 4; saved.offset = (nmo_vector2_t){-.5f,.25f}; saved.mode = VXSPRITE3D_XROTATE;
-    nmo_arena_t *arena = nmo_session_get_arena(g.f.session); nmo_chunk_t *chunk = nmo_chunk_create(arena); ASSERT_NOT_NULL(chunk);
+    nmo_arena_t *arena = nmo_document_internal_arena(g.f.session); nmo_chunk_t *chunk = nmo_chunk_create(arena); ASSERT_NOT_NULL(chunk);
     chunk->class_id = NMO_CID_SPRITE3D; ASSERT_EQ(NMO_OK,nmo_chunk_start_write(chunk));
     nmo_serialize_context_t context = nmo_serialize_context_create_nonfile(arena,g.f.repo,CK_STATESAVE_ALL);
     ASSERT_EQ(NMO_OK,nmo_sprite3d_serialize(&saved,chunk,NULL,&context)); nmo_chunk_close(chunk);
@@ -356,7 +356,7 @@ TEST(engine_set_scale, loaded_and_copied_scale_graphs_remap_entities_and_sprites
         owner->has_single_activity = 1; owner->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE;
         nmo_behavior_state_t *script = fixture_state(f,f->script_id);
         script->has_single_activity = 1; script->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
-        const char *path = NMO_TEST_SCRATCH_FILE("engine_set_scale.cmo"); ASSERT_EQ(NMO_OK,nmo_session_save_file(f->session,path,NULL,NULL));
+        const char *path = NMO_TEST_SCRATCH_FILE("engine_set_scale.cmo"); ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(f->session,path,NULL,NULL));
         for (int started = 0; started < 2; started++) {
             engine_fixture_t host; fixture_begin_document(&host); fixture_begin_edit(&host);
             nmo_engine_options_t options = nmo_engine_options_default(); options.fail_on = NMO_ENGINE_FAIL_ALL; fixture_commit(&host,&options);

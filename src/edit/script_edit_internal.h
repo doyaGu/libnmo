@@ -26,7 +26,6 @@ typedef struct script_edit_removed_io_ref {
 
 struct nmo_script_edit_tx {
     nmo_context_t *ctx;
-    nmo_session_t *session;
     nmo_document_t *document;
     nmo_document_edit_t *edit;
     nmo_script_edit_report_t report;
@@ -80,7 +79,7 @@ nmo_behavior_state_t *script_edit_find_behavior_state_in_repo(
     nmo_object_t **out_object);
 
 nmo_behavior_state_t *script_edit_find_behavior_state(
-    nmo_session_t *session,
+    nmo_document_t *document,
     nmo_object_id_t behavior_id,
     nmo_object_t **out_object);
 
@@ -138,12 +137,12 @@ bool script_edit_is_pending_destroy(
     nmo_object_id_t object_id);
 
 bool script_edit_behavior_is_direct_graph_member(
-    nmo_session_t *session,
+    nmo_document_t *document,
     nmo_object_id_t parent_behavior_id,
     nmo_object_id_t behavior_id);
 
 bool script_edit_behavior_is_graph_member(
-    nmo_session_t *session,
+    nmo_document_t *document,
     nmo_object_id_t root_behavior_id,
     nmo_object_id_t behavior_id);
 
@@ -156,12 +155,12 @@ bool script_edit_graph_can_read(nmo_script_edit_tx_t *tx,
                                 nmo_object_id_t parameter_id);
 
 bool script_edit_find_direct_parent_behavior(
-    nmo_session_t *session,
+    nmo_document_t *document,
     nmo_object_id_t behavior_id,
     nmo_object_id_t *out_parent_behavior_id);
 
 bool script_edit_find_parent_graph_io_owner(
-    nmo_session_t *session,
+    nmo_document_t *document,
     const nmo_behavior_index_t *index,
     nmo_object_id_t parent_behavior_id,
     nmo_object_id_t io_id,

@@ -359,7 +359,7 @@ static void save_dependencies(engine_fixture_t *f, nmo_object_id_t param, const 
     nmo_parameter_state_t *state = (nmo_parameter_state_t *)(f->engine != NULL ? fixture_engine_state(f, param)
                                                                                 : fixture_state(f, param));
     ASSERT_NOT_NULL(state);
-    nmo_chunk_t *chunk = nmo_chunk_create(nmo_session_get_arena(f->session));
+    nmo_chunk_t *chunk = nmo_chunk_create(nmo_document_internal_arena(f->session));
     ASSERT_NOT_NULL(chunk);
     ASSERT_EQ(NMO_OK, nmo_chunk_start_write(chunk));
     ASSERT_EQ(NMO_OK, nmo_chunk_write_identifier(chunk, DEPENDENCIES_CHUNK_CUSTOM));
@@ -1164,7 +1164,7 @@ static void log_shortcut_check(const nmo_engine_t *engine, nmo_object_id_t param
 static void bind_saved_parameter_cells(engine_fixture_t *f, nmo_object_id_t array,
                                        nmo_object_id_t parameter, nmo_guid_t type, uint32_t rows)
 {
-    nmo_arena_t *arena = nmo_session_get_arena(f->session);
+    nmo_arena_t *arena = nmo_document_internal_arena(f->session);
     nmo_dataarray_state_t *table = fixture_state(f, array);
     table->column_count = 1;
     table->row_count = rows;
@@ -2132,7 +2132,7 @@ TEST(engine_copy, mesh_edits_leave_the_host_document_unchanged)
     nmo_object_id_t mesh = fixture_create(&f, NMO_CID_MESH, "Mesh");
     nmo_mesh_state_t *state = fixture_state(&f, mesh);
     ASSERT_NOT_NULL(state);
-    nmo_arena_t *arena = nmo_session_get_arena(f.session);
+    nmo_arena_t *arena = nmo_document_internal_arena(f.session);
     state->vertex_count = 1;
     state->vertices = nmo_arena_alloc(arena, sizeof(*state->vertices), _Alignof(nmo_vertex_t));
     state->vertex_colors = nmo_arena_alloc(arena, sizeof(uint32_t), 4);

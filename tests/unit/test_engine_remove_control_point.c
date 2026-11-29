@@ -23,7 +23,7 @@ static nmo_object_id_t path(engine_fixture_t *f, const char *name, const int *or
     if (curve == NULL) return 0;
     curve->base.has_entityndata_chunk = 1; curve->has_curve_data = curve->has_curveonly_chunk = 1;
     curve->control_point_count = (uint32_t)count;
-    curve->control_point_ids = count != 0 ? nmo_arena_alloc(nmo_session_get_arena(f->session),count*sizeof(nmo_ref_t),_Alignof(nmo_ref_t)) : NULL;
+    curve->control_point_ids = count != 0 ? nmo_arena_alloc(nmo_document_internal_arena(f->session),count*sizeof(nmo_ref_t),_Alignof(nmo_ref_t)) : NULL;
     if (count != 0 && curve->control_point_ids == NULL) return 0;
     const eng_vector_t positions[] = {{0,0,0},{4,4,0},{8,0,0}};
     for (size_t i = 0; i < count; i++) {
@@ -141,7 +141,7 @@ TEST(engine_remove_control_point, copies_take_live_membership_remap_copied_point
 
 static nmo_chunk_t *point_list_chunk(curve_fixture_t *g, bool modern, const nmo_object_id_t *ids, size_t count)
 {
-    nmo_chunk_t *chunk = nmo_chunk_create(nmo_session_get_arena(g->f.session));
+    nmo_chunk_t *chunk = nmo_chunk_create(nmo_document_internal_arena(g->f.session));
     if (chunk == NULL) return NULL;
     chunk->class_id = NMO_CID_CURVE; nmo_chunk_set_data_version(chunk,modern ? 5 : 0);
     if (nmo_chunk_start_write(chunk) != NMO_OK || nmo_chunk_write_identifier(chunk,modern ? CK_STATESAVE_CURVEONLY : CK_STATESAVE_CURVECONTROLPOINT) != NMO_OK || nmo_chunk_write_object_sequence_start(chunk,(uint32_t)count) != NMO_OK) return NULL;
@@ -160,7 +160,7 @@ TEST(engine_remove_control_point, initial_conditions_restore_only_saved_live_mod
         nmo_chunk_t *chunk = point_list_chunk(&g,modern != 0,g.points,3); ASSERT_NOT_NULL(chunk); ASSERT_EQ(NMO_OK,eng_load_ic(g.f.engine,g.curve,chunk)); eng_restore_ic(g.f.engine,g.curve); points(g.f.engine,g.curve,g.points,3);
         ASSERT_TRUE(eng_curve_remove_point(g.f.engine,g.curve,g.points[1]));
     }
-    nmo_chunk_t *properties = nmo_chunk_create(nmo_session_get_arena(g.f.session)); ASSERT_NOT_NULL(properties); properties->class_id = NMO_CID_CURVE;
+    nmo_chunk_t *properties = nmo_chunk_create(nmo_document_internal_arena(g.f.session)); ASSERT_NOT_NULL(properties); properties->class_id = NMO_CID_CURVE;
     ASSERT_EQ(NMO_OK,nmo_chunk_start_write(properties)); ASSERT_EQ(NMO_OK,nmo_chunk_write_identifier(properties,CK_STATESAVE_CURVEFITCOEFF)); ASSERT_EQ(NMO_OK,nmo_chunk_write_float(properties,.25f)); nmo_chunk_close(properties);
     ASSERT_EQ(NMO_OK,eng_load_ic(g.f.engine,g.curve,properties)); eng_restore_ic(g.f.engine,g.curve); points(g.f.engine,g.curve,(nmo_object_id_t[]){g.points[0],g.points[2]},2);
     eng_save_ic(g.f.engine,g.curve); nmo_engine_destroy_object(g.f.engine,g.points[0]); eng_restore_ic(g.f.engine,g.curve); points(g.f.engine,g.curve,&g.points[2],1);
@@ -313,7 +313,7 @@ TEST(engine_remove_control_point, loaded_and_copied_graphs_remap_targets_and_kee
     fixture_commit_bare(&g.f,NULL);
     nmo_beobject_state_t *owner = fixture_state(&g.f,g.f.owner_id); owner->has_single_activity = 1; owner->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE;
     nmo_behavior_state_t *script = fixture_state(&g.f,g.f.script_id); script->has_single_activity = 1; script->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
-    const char *file_path = NMO_TEST_SCRATCH_FILE("engine_remove_control_point.cmo"); ASSERT_EQ(NMO_OK,nmo_session_save_file(g.f.session,file_path,NULL,NULL));
+    const char *file_path = NMO_TEST_SCRATCH_FILE("engine_remove_control_point.cmo"); ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(g.f.session,file_path,NULL,NULL));
     for (int started = 0; started < 2; started++) {
         engine_fixture_t host; fixture_begin_document(&host); fixture_begin_edit(&host);
         nmo_engine_options_t options = nmo_engine_options_default(); options.fail_on = NMO_ENGINE_FAIL_ALL; fixture_commit(&host,&options);

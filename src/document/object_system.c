@@ -9,10 +9,10 @@
 
 #include "object/nmo_object_repository.h"
 #include "format/nmo_id_remap.h"
-#include "nmo_session_pipeline.h"
+#include "nmo_document_pipeline.h"
 #include "object/nmo_shadow_storage.h"
 #include "nmo_reference_resolver.h"
-#include "session_internal.h"
+#include "document_internal.h"
 #include "object/nmo_ref_enumerate.h"
 
 #include "format/nmo_header1.h"

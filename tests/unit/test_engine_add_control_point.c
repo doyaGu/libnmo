@@ -25,7 +25,7 @@ static nmo_object_id_t path(engine_fixture_t *f, const char *name, const eng_vec
     if (curve == NULL) return 0;
     curve->base.has_entityndata_chunk = 1; curve->has_curve_data = curve->has_curveonly_chunk = 1;
     curve->control_point_count = (uint32_t)count;
-    curve->control_point_ids = count != 0 ? nmo_arena_alloc(nmo_session_get_arena(f->session),count*sizeof(nmo_ref_t),_Alignof(nmo_ref_t)) : NULL;
+    curve->control_point_ids = count != 0 ? nmo_arena_alloc(nmo_document_internal_arena(f->session),count*sizeof(nmo_ref_t),_Alignof(nmo_ref_t)) : NULL;
     if (count != 0 && curve->control_point_ids == NULL) return 0;
     for (size_t i = 0; i < count; i++) {
         char point_name[64]; snprintf(point_name,sizeof(point_name),"%s Point %zu",name,i);
@@ -377,7 +377,7 @@ TEST(engine_add_control_point, loaded_and_copied_graphs_remap_generated_points_a
     fixture_commit_bare(&g.f,NULL);
     nmo_beobject_state_t *owner = fixture_state(&g.f,g.f.owner_id); owner->has_single_activity = 1; owner->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE;
     nmo_behavior_state_t *script = fixture_state(&g.f,g.f.script_id); script->has_single_activity = 1; script->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
-    const char *file_path = NMO_TEST_SCRATCH_FILE("engine_add_control_point.cmo"); ASSERT_EQ(NMO_OK,nmo_session_save_file(g.f.session,file_path,NULL,NULL));
+    const char *file_path = NMO_TEST_SCRATCH_FILE("engine_add_control_point.cmo"); ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(g.f.session,file_path,NULL,NULL));
     for (int started = 0; started < 2; started++) {
         engine_fixture_t host; fixture_begin_document(&host); fixture_begin_edit(&host); nmo_engine_options_t options = nmo_engine_options_default(); options.fail_on = NMO_ENGINE_FAIL_ALL; fixture_commit(&host,&options);
         if (started) ASSERT_EQ(NMO_OK,nmo_engine_start(host.engine,NMO_ENGINE_START_ALL));

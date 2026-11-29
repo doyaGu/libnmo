@@ -32,10 +32,8 @@
 #include "project/nmo_scene_authoring.h"
 #include "project/nmo_script_authoring.h"
 #include "document/nmo_document.h"
-#include "document/nmo_document.h"
 #include "../../src/document/nmo_serializer.h"
 #include "../../src/document/document_internal.h"
-#include "../../src/document/session_internal.h"
 
 #include <errno.h>
 #include <stdarg.h>
@@ -135,7 +133,7 @@ static nmo_status_t generate_all_classes(nmo_context_t *ctx, const char *path) {
             break;
         }
         nmo_object_id_t id = 0;
-        status = nmo_session_create_object(nmo_document_internal_session(document),
+        status = nmo_document_internal_create_object(document,
                                            (nmo_class_id_t)class_id, name,
                                            (nmo_guid_t){0, 0}, &id, NULL);
         free(name);
@@ -206,14 +204,14 @@ static nmo_status_t resave(nmo_context_t *ctx, const char *source, const char *t
     if (data == NULL) {
         return NMO_ERR_FILE_NOT_FOUND;
     }
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     nmo_status_t status = session != NULL ? fuzz_load_memory(session, data, size, NULL)
                                           : NMO_ERR_NOMEM;
     nmo_save_options_t options = save_options(compressed);
     if (status == NMO_OK) {
-        status = nmo_session_save_file(session, target, &options, NULL);
+        status = nmo_document_internal_save_file(session, target, &options, NULL);
     }
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     free(data);
     return status;
 }
@@ -227,11 +225,11 @@ static size_t write_chunks(nmo_context_t *ctx, const char *source, const char *c
         return 0;
     }
     size_t written = 0;
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     nmo_arena_t *arena = nmo_arena_create(NULL, 0);
     if (session != NULL && arena != NULL &&
         fuzz_load_memory(session, data, size, NULL) == NMO_OK) {
-        nmo_object_repository_t *repository = nmo_session_get_repository(session);
+        nmo_object_repository_t *repository = nmo_document_internal_repository(session);
         size_t count = nmo_object_repository_get_count(repository);
         for (size_t i = 0; i < count; i++) {
             nmo_object_t *object = nmo_object_repository_get_by_index(repository, i);
@@ -251,7 +249,7 @@ static size_t write_chunks(nmo_context_t *ctx, const char *source, const char *c
         }
     }
     nmo_arena_destroy(arena);
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     free(data);
     return written;
 }

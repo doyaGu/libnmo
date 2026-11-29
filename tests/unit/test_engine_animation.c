@@ -90,7 +90,7 @@ static void use_linear_progression(engine_fixture_t *f, nmo_object_id_t pin)
     ASSERT_EQ(NMO_OK, nmo_script_edit_ensure_input_parameter_source(f->tx, pin, &source));
     nmo_parameter_state_t *parameter = fixture_state(f, source);
     ASSERT_NOT_NULL(parameter);
-    nmo_arena_t *arena = nmo_session_get_arena(f->session);
+    nmo_arena_t *arena = nmo_document_internal_arena(f->session);
     nmo_chunk_t *curve = nmo_chunk_create(arena);
     nmo_chunk_t *value = nmo_chunk_create(arena);
     ASSERT_NOT_NULL(curve);
@@ -328,7 +328,7 @@ TEST(engine_animation, saved_global_animation_plays_tcb_channels_after_loading)
     }
     fixture_commit(&f, NULL);
     const char *path = NMO_TEST_SCRATCH_FILE("engine_animation_tcb.cmo");
-    ASSERT_EQ(NMO_OK, nmo_session_save_file(f.session, path, NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(f.session, path, NULL, NULL));
     nmo_document_t *document = NULL;
     nmo_engine_t *engine = NULL;
     ASSERT_EQ(NMO_OK, nmo_document_load_file(f.ctx, path, NULL, NULL, &document));

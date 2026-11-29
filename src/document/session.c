@@ -1,14 +1,14 @@
 /**
  * @file session.c
- * @brief The session: what one loaded file holds (repository, file state,
- *        included files, indexes, caches) and the accessors of that state
+ * @brief The document's state: what one loaded file holds (repository, file
+ *        state, included files, indexes, caches) and the accessors of that state
  *
- * Creating and destroying a session, and the operations that run through the
- * runtime kernel or build the behavior acceleration, are in
- * src/document/document.c.
+ * Creating and releasing a document, and the operations that run through the
+ * runtime kernel, are in src/document/document.c; the behavior acceleration is
+ * in src/behavior/behavior_acceleration.c.
  */
 
-#include "session_internal.h"
+#include "document_internal.h"
 #include "extension/nmo_behavior_registry.h"
 #include "extension/nmo_extension_registry.h"
 #include "core/nmo_utils.h"
@@ -28,8 +28,8 @@
 #define DEFAULT_CHUNK_POOL_CAPACITY 128
 #define REF_GRAPH_ARENA_SIZE (64 * 1024)
 
-static nmo_status_t nmo_session_build_plugin_diagnostics(
-    nmo_session_t *session,
+static nmo_status_t nmo_document_internal_build_plugin_diagnostics(
+    nmo_document_t *document,
     const nmo_plugin_dep_t *deps,
     size_t dep_count,
     size_t *out_missing,
@@ -38,170 +38,170 @@ static nmo_status_t nmo_session_build_plugin_diagnostics(
 /**
  * Get context
  */
-nmo_context_t *nmo_session_get_context(const nmo_session_t *session) {
-    return session ? session->context : NULL;
+nmo_context_t *nmo_document_get_context(const nmo_document_t *document) {
+    return document ? document->context : NULL;
 }
 
-nmo_extension_registry_t *nmo_session_get_extension_registry(const nmo_session_t *session) {
-    if (session == NULL) {
+nmo_extension_registry_t *nmo_document_internal_get_extension_registry(const nmo_document_t *document) {
+    if (document == NULL) {
         return NULL;
     }
-    return nmo_context_get_extension_registry(session->context);
+    return nmo_context_get_extension_registry(document->context);
 }
 
 /**
  * Get arena
  */
-nmo_arena_t *nmo_session_get_arena(const nmo_session_t *session) {
-    return session ? session->arena : NULL;
+nmo_arena_t *nmo_document_internal_arena(const nmo_document_t *document) {
+    return document ? document->arena : NULL;
 }
 
 /**
  * Get object repository
  */
-nmo_object_repository_t *nmo_session_get_repository(const nmo_session_t *session) {
-    return session ? session->repository : NULL;
+nmo_object_repository_t *nmo_document_internal_repository(const nmo_document_t *document) {
+    return document ? document->repository : NULL;
 }
 
-nmo_ref_graph_t *nmo_session_get_ref_graph(nmo_session_t *session) {
-    if (session == NULL || session->live) return NULL;
-    if (session->cached_ref_graph != NULL) {
-        return session->cached_ref_graph;
+nmo_ref_graph_t *nmo_document_internal_ref_graph(nmo_document_t *document) {
+    if (document == NULL || document->live) return NULL;
+    if (document->cached_ref_graph != NULL) {
+        return document->cached_ref_graph;
     }
 
     /* Lazy build: need repository + type registry */
-    if (session->repository == NULL || session->context == NULL) {
+    if (document->repository == NULL || document->context == NULL) {
         return NULL;
     }
-    const nmo_type_runtime_t *type_rt = nmo_context_get_type_runtime(session->context);
+    const nmo_type_runtime_t *type_rt = nmo_context_get_type_runtime(document->context);
     if (type_rt == NULL || type_rt->types == NULL) {
         return NULL;
     }
 
     /* Create dedicated arena if needed */
-    if (session->ref_graph_arena == NULL) {
-        session->ref_graph_arena = nmo_arena_create(&session->allocator, REF_GRAPH_ARENA_SIZE);
-        if (session->ref_graph_arena == NULL) {
+    if (document->ref_graph_arena == NULL) {
+        document->ref_graph_arena = nmo_arena_create(&document->allocator, REF_GRAPH_ARENA_SIZE);
+        if (document->ref_graph_arena == NULL) {
             return NULL;
         }
     }
 
-    session->cached_ref_graph = nmo_ref_graph_create(
-        session->repository, type_rt->types, session->ref_graph_arena);
-    return session->cached_ref_graph;
+    document->cached_ref_graph = nmo_ref_graph_create(
+        document->repository, type_rt->types, document->ref_graph_arena);
+    return document->cached_ref_graph;
 }
 
-void nmo_session_invalidate_ref_graph(nmo_session_t *session) {
-    if (session == NULL) return;
-    if (session->cached_ref_graph != NULL) {
-        nmo_ref_graph_destroy(session->cached_ref_graph);
-        session->cached_ref_graph = NULL;
+void nmo_document_internal_invalidate_ref_graph(nmo_document_t *document) {
+    if (document == NULL) return;
+    if (document->cached_ref_graph != NULL) {
+        nmo_ref_graph_destroy(document->cached_ref_graph);
+        document->cached_ref_graph = NULL;
     }
     /* Reset arena rather than destroy - avoids alloc/free churn and pointer
-     * reuse issues.  The arena is destroyed in nmo_session_destroy(). */
-    if (session->ref_graph_arena != NULL) {
-        nmo_arena_reset(session->ref_graph_arena);
+     * reuse issues.  The arena is destroyed in nmo_document_release(). */
+    if (document->ref_graph_arena != NULL) {
+        nmo_arena_reset(document->ref_graph_arena);
     }
 }
 
-nmo_chunk_pool_t *nmo_session_get_chunk_pool(const nmo_session_t *session) {
-    return session ? session->chunk_pool : NULL;
+nmo_chunk_pool_t *nmo_document_internal_get_chunk_pool(const nmo_document_t *document) {
+    return document ? document->chunk_pool : NULL;
 }
 
 uint32_t nmo_id_sanitize(uint32_t raw_id) {
     return raw_id & ~NMO_OBJECT_REFERENCE_FLAG;
 }
 
-nmo_shadow_storage_t *nmo_session_get_shadow_storage(const nmo_session_t *session) {
-    return session ? session->shadow_storage : NULL;
+nmo_shadow_storage_t *nmo_document_internal_get_shadow_storage(const nmo_document_t *document) {
+    return document ? document->shadow_storage : NULL;
 }
 
-nmo_chunk_pool_t *nmo_session_ensure_chunk_pool(
-    nmo_session_t *session,
+nmo_chunk_pool_t *nmo_document_internal_ensure_chunk_pool(
+    nmo_document_t *document,
     size_t initial_capacity_hint
 ) {
-    if (session == NULL || session->arena == NULL) {
+    if (document == NULL || document->arena == NULL) {
         return NULL;
     }
 
-    if (session->chunk_pool != NULL) {
-        return session->chunk_pool;
+    if (document->chunk_pool != NULL) {
+        return document->chunk_pool;
     }
 
     size_t capacity = initial_capacity_hint > 0 ? initial_capacity_hint : DEFAULT_CHUNK_POOL_CAPACITY;
-    session->chunk_pool = nmo_chunk_pool_create(capacity, session->arena);
-    session->chunk_pool_capacity = (session->chunk_pool != NULL) ? capacity : 0;
-    return session->chunk_pool;
+    document->chunk_pool = nmo_chunk_pool_create(capacity, document->arena);
+    document->chunk_pool_capacity = (document->chunk_pool != NULL) ? capacity : 0;
+    return document->chunk_pool;
 }
 
 /**
  * Get consolidated file state
  */
-const nmo_file_state_t *nmo_session_get_file_state(const nmo_session_t *session) {
-    if (session == NULL) {
+const nmo_file_state_t *nmo_document_get_file_state(const nmo_document_t *document) {
+    if (document == NULL) {
         return NULL;
     }
-    return &session->file_state;
+    return &document->file_state;
 }
 
-nmo_file_info_t nmo_session_get_file_info(const nmo_session_t *session) {
-    if (session) {
-        return session->file_state.info;
+nmo_file_info_t nmo_document_get_file_info(const nmo_document_t *document) {
+    if (document) {
+        return document->file_state.info;
     }
     nmo_file_info_t empty;
     memset(&empty, 0, sizeof(empty));
     return empty;
 }
 
-nmo_status_t nmo_session_set_file_info(nmo_session_t *session, const nmo_file_info_t *info) {
-    if (session == NULL || info == NULL) {
+nmo_status_t nmo_document_internal_set_file_info(nmo_document_t *document, const nmo_file_info_t *info) {
+    if (document == NULL || info == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    session->file_state.info = *info;
+    document->file_state.info = *info;
     return NMO_OK;
 }
 
 /**
  * Set manager data
  */
-void nmo_session_set_manager_data(nmo_session_t *session, nmo_manager_data_t *data, uint32_t count) {
-    if (session != NULL) {
-        session->file_state.manager_data = data;
-        session->file_state.manager_data_count = count;
+void nmo_document_internal_set_manager_data(nmo_document_t *document, nmo_manager_data_t *data, uint32_t count) {
+    if (document != NULL) {
+        document->file_state.manager_data = data;
+        document->file_state.manager_data_count = count;
     }
 }
 
-nmo_status_t nmo_session_set_plugin_dependencies(
-    nmo_session_t *session,
+nmo_status_t nmo_document_internal_set_plugin_dependencies(
+    nmo_document_t *document,
     nmo_plugin_dep_t *deps,
     uint32_t count
 ) {
-    if (session == NULL) {
+    if (document == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     if (count > 0 && deps == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    nmo_status_t result = nmo_session_build_plugin_diagnostics(
-        session, deps, count, NULL, NULL);
+    nmo_status_t result = nmo_document_internal_build_plugin_diagnostics(
+        document, deps, count, NULL, NULL);
     if (result != NMO_OK) {
         return result;
     }
 
-    session->file_state.plugin_deps = count > 0 ? deps : NULL;
-    session->file_state.plugin_dep_count = count;
+    document->file_state.plugin_deps = count > 0 ? deps : NULL;
+    document->file_state.plugin_dep_count = count;
     return NMO_OK;
 }
 
-static nmo_status_t nmo_session_copy_owner_ids(
-    nmo_session_t *session,
+static nmo_status_t nmo_document_internal_copy_owner_ids(
+    nmo_document_t *document,
     nmo_included_file_t *entry,
     const nmo_object_id_t *owner_ids,
     uint32_t owner_count
 ) {
-    if (entry == NULL || session == NULL) {
+    if (entry == NULL || document == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
@@ -217,8 +217,8 @@ static nmo_status_t nmo_session_copy_owner_ids(
     return NMO_OK;
 }
 
-static nmo_status_t nmo_session_store_included_file(
-    nmo_session_t *session,
+static nmo_status_t nmo_document_internal_store_included_file(
+    nmo_document_t *document,
     const char *name,
     const void *data,
     uint32_t size,
@@ -228,7 +228,7 @@ static nmo_status_t nmo_session_store_included_file(
     uint32_t meta_attrs = (meta != NULL) ? meta->attributes : 0u;
     const int metadata_only = (meta_attrs & NMO_INCLUDED_FILE_ATTR_METADATA_ONLY) != 0;
 
-    if (session == NULL || name == NULL) {
+    if (document == NULL || name == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
@@ -237,20 +237,20 @@ static nmo_status_t nmo_session_store_included_file(
     }
 
     nmo_included_file_t *entry = NULL;
-    if (nmo_arena_array_extend(&session->included_files, 1, (void **)&entry) != NMO_OK || entry == NULL) {
+    if (nmo_arena_array_extend(&document->included_files, 1, (void **)&entry) != NMO_OK || entry == NULL) {
         return NMO_ERR_NOMEM;
     }
 
     memset(entry, 0, sizeof(*entry));
-    if (nmo_arena_array_init(&entry->owner_ids, sizeof(nmo_object_id_t), 0, session->arena) != NMO_OK) {
-        (void)nmo_arena_array_pop(&session->included_files, NULL);
+    if (nmo_arena_array_init(&entry->owner_ids, sizeof(nmo_object_id_t), 0, document->arena) != NMO_OK) {
+        (void)nmo_arena_array_pop(&document->included_files, NULL);
         return NMO_ERR_NOMEM;
     }
 
     size_t name_len = strlen(name);
-    char *name_copy = (char *) nmo_arena_alloc(session->arena, name_len + 1, 1);
+    char *name_copy = (char *) nmo_arena_alloc(document->arena, name_len + 1, 1);
     if (name_copy == NULL) {
-        (void)nmo_arena_array_pop(&session->included_files, NULL);
+        (void)nmo_arena_array_pop(&document->included_files, NULL);
         return NMO_ERR_NOMEM;
     }
     memcpy(name_copy, name, name_len + 1);
@@ -259,9 +259,9 @@ static nmo_status_t nmo_session_store_included_file(
     void *payload = NULL;
     if (size > 0 && !metadata_only && payload_src != NULL) {
         if (copy_payload) {
-            payload = nmo_arena_alloc(session->arena, size, 1);
+            payload = nmo_arena_alloc(document->arena, size, 1);
             if (payload == NULL) {
-                (void)nmo_arena_array_pop(&session->included_files, NULL);
+                (void)nmo_arena_array_pop(&document->included_files, NULL);
                 return NMO_ERR_NOMEM;
             }
             memcpy(payload, payload_src, size);
@@ -280,13 +280,13 @@ static nmo_status_t nmo_session_store_included_file(
     entry->attributes = entry_attributes;
 
     if (meta != NULL) {
-        nmo_status_t owner_result = nmo_session_copy_owner_ids(
-            session,
+        nmo_status_t owner_result = nmo_document_internal_copy_owner_ids(
+            document,
             entry,
             meta->owner_ids,
             meta->owner_count);
         if (owner_result != NMO_OK) {
-            (void)nmo_arena_array_pop(&session->included_files, NULL);
+            (void)nmo_arena_array_pop(&document->included_files, NULL);
             return owner_result;
         }
     }
@@ -294,55 +294,55 @@ static nmo_status_t nmo_session_store_included_file(
     return NMO_OK;
 }
 
-nmo_status_t nmo_session_add_included_file(
-    nmo_session_t *session,
+nmo_status_t nmo_document_internal_add_included_file(
+    nmo_document_t *document,
     const char *name,
     const void *data,
     uint32_t size
 ) {
-    return nmo_session_store_included_file(session, name, data, size, 1, NULL);
+    return nmo_document_internal_store_included_file(document, name, data, size, 1, NULL);
 }
 
-nmo_status_t nmo_session_add_included_file_ex(
-    nmo_session_t *session,
+nmo_status_t nmo_document_internal_add_included_file_ex(
+    nmo_document_t *document,
     const char *name,
     const void *data,
     uint32_t size,
     const nmo_included_file_metadata_t *meta
 ) {
-    return nmo_session_store_included_file(session, name, data, size, 1, meta);
+    return nmo_document_internal_store_included_file(document, name, data, size, 1, meta);
 }
 
-nmo_status_t nmo_session_add_included_file_borrowed(
-    nmo_session_t *session,
+nmo_status_t nmo_document_internal_add_included_file_borrowed(
+    nmo_document_t *document,
     const char *name,
     const void *data,
     uint32_t size
 ) {
-    return nmo_session_store_included_file(session, name, data, size, 0, NULL);
+    return nmo_document_internal_store_included_file(document, name, data, size, 0, NULL);
 }
 
-nmo_status_t nmo_session_add_included_file_borrowed_ex(
-    nmo_session_t *session,
+nmo_status_t nmo_document_internal_add_included_file_borrowed_ex(
+    nmo_document_t *document,
     const char *name,
     const void *data,
     uint32_t size,
     const nmo_included_file_metadata_t *meta
 ) {
-    return nmo_session_store_included_file(session, name, data, size, 0, meta);
+    return nmo_document_internal_store_included_file(document, name, data, size, 0, meta);
 }
 
-nmo_status_t nmo_session_set_included_file_owners(
-    nmo_session_t *session,
+nmo_status_t nmo_document_internal_set_included_file_owners(
+    nmo_document_t *document,
     uint32_t index,
     const nmo_object_id_t *owner_ids,
     uint32_t owner_count
 ) {
-    if (session == NULL || index >= session->included_files.count) {
+    if (document == NULL || index >= document->included_files.count) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    nmo_included_file_t *entry = (nmo_included_file_t *)nmo_arena_array_get(&session->included_files, index);
+    nmo_included_file_t *entry = (nmo_included_file_t *)nmo_arena_array_get(&document->included_files, index);
     if (entry == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
@@ -352,14 +352,14 @@ nmo_status_t nmo_session_set_included_file_owners(
         return NMO_OK;
     }
 
-    return nmo_session_copy_owner_ids(session, entry, owner_ids, owner_count);
+    return nmo_document_internal_copy_owner_ids(document, entry, owner_ids, owner_count);
 }
 
-nmo_included_file_t *nmo_session_get_included_files(
-    const nmo_session_t *session,
+nmo_included_file_t *nmo_document_get_included_files(
+    const nmo_document_t *document,
     uint32_t *out_count
 ) {
-    if (session == NULL) {
+    if (document == NULL) {
         if (out_count != NULL) {
             *out_count = 0;
         }
@@ -367,19 +367,19 @@ nmo_included_file_t *nmo_session_get_included_files(
     }
 
     if (out_count != NULL) {
-        *out_count = (uint32_t) session->included_files.count;
+        *out_count = (uint32_t) document->included_files.count;
     }
 
-    return (nmo_included_file_t *) session->included_files.data;
+    return (nmo_included_file_t *) document->included_files.data;
 }
 
-nmo_status_t nmo_session_replace_included_file(
-    nmo_session_t *session,
+nmo_status_t nmo_document_internal_replace_included_file(
+    nmo_document_t *document,
     uint32_t index,
     const void *new_data,
     uint32_t new_size
 ) {
-    if (session == NULL || index >= session->included_files.count) {
+    if (document == NULL || index >= document->included_files.count) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     if (new_size > 0 && new_data == NULL) {
@@ -387,7 +387,7 @@ nmo_status_t nmo_session_replace_included_file(
     }
 
     nmo_included_file_t *entry = (nmo_included_file_t *)nmo_arena_array_get(
-        &session->included_files, index);
+        &document->included_files, index);
     if (entry == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
@@ -395,7 +395,7 @@ nmo_status_t nmo_session_replace_included_file(
     /* Arena-allocate new payload (old data leaks into arena, freed on destroy) */
     void *payload = NULL;
     if (new_size > 0) {
-        payload = nmo_arena_alloc(session->arena, new_size, 1);
+        payload = nmo_arena_alloc(document->arena, new_size, 1);
         if (payload == NULL) {
             return NMO_ERR_NOMEM;
         }
@@ -409,15 +409,15 @@ nmo_status_t nmo_session_replace_included_file(
     return NMO_OK;
 }
 
-nmo_status_t nmo_session_remove_included_file(
-    nmo_session_t *session,
+nmo_status_t nmo_document_internal_remove_included_file(
+    nmo_document_t *document,
     uint32_t index
 ) {
-    if (session == NULL || index >= session->included_files.count) {
+    if (document == NULL || index >= document->included_files.count) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    nmo_status_t rc = nmo_arena_array_remove(&session->included_files, index, NULL);
+    nmo_status_t rc = nmo_arena_array_remove(&document->included_files, index, NULL);
     if (rc != NMO_OK) {
         return rc;
     }
@@ -425,14 +425,14 @@ nmo_status_t nmo_session_remove_included_file(
     /* Invalidate shadow blob -- it still contains the removed file's data.
      * Without this, the save pipeline's all_borrowed check would pass
      * and write the stale shadow blob verbatim. */
-    if (session->shadow_storage != NULL) {
-        nmo_shadow_capture_included_files(session->shadow_storage, NULL, 0);
+    if (document->shadow_storage != NULL) {
+        nmo_shadow_capture_included_files(document->shadow_storage, NULL, 0);
     }
 
     return NMO_OK;
 }
 
-struct nmo_session_file_state_snapshot {
+struct nmo_document_file_state_snapshot {
     nmo_file_info_t info;
     uint32_t count;
     nmo_included_file_t *entries;
@@ -442,7 +442,7 @@ struct nmo_session_file_state_snapshot {
     size_t shadow_size;
 };
 
-void nmo_session_file_state_snapshot_free(nmo_session_file_state_snapshot_t *snapshot)
+void nmo_document_internal_file_state_snapshot_free(nmo_document_file_state_snapshot_t *snapshot)
 {
     if (snapshot == NULL) {
         return;
@@ -457,27 +457,27 @@ void nmo_session_file_state_snapshot_free(nmo_session_file_state_snapshot_t *sna
     free(snapshot);
 }
 
-nmo_session_file_state_snapshot_t *nmo_session_snapshot_file_state(const nmo_session_t *session)
+nmo_document_file_state_snapshot_t *nmo_document_internal_snapshot_file_state(const nmo_document_t *document)
 {
-    if (session == NULL) {
+    if (document == NULL) {
         return NULL;
     }
-    nmo_session_file_state_snapshot_t *snapshot =
-        (nmo_session_file_state_snapshot_t *)calloc(1, sizeof(*snapshot));
+    nmo_document_file_state_snapshot_t *snapshot =
+        (nmo_document_file_state_snapshot_t *)calloc(1, sizeof(*snapshot));
     if (snapshot == NULL) {
         return NULL;
     }
-    snapshot->info = session->file_state.info;
-    snapshot->count = (uint32_t)session->included_files.count;
+    snapshot->info = document->file_state.info;
+    snapshot->count = (uint32_t)document->included_files.count;
     if (snapshot->count > 0) {
         snapshot->entries = (nmo_included_file_t *)calloc(snapshot->count, sizeof(*snapshot->entries));
         snapshot->owner_ids = (nmo_object_id_t **)calloc(snapshot->count, sizeof(*snapshot->owner_ids));
         snapshot->owner_counts = (uint32_t *)calloc(snapshot->count, sizeof(*snapshot->owner_counts));
         if (snapshot->entries == NULL || snapshot->owner_ids == NULL || snapshot->owner_counts == NULL) {
-            nmo_session_file_state_snapshot_free(snapshot);
+            nmo_document_internal_file_state_snapshot_free(snapshot);
             return NULL;
         }
-        memcpy(snapshot->entries, session->included_files.data,
+        memcpy(snapshot->entries, document->included_files.data,
                snapshot->count * sizeof(*snapshot->entries));
     }
     for (uint32_t i = 0; i < snapshot->count; ++i) {
@@ -487,18 +487,18 @@ nmo_session_file_state_snapshot_t *nmo_session_snapshot_file_state(const nmo_ses
         }
         snapshot->owner_ids[i] = (nmo_object_id_t *)malloc(owners->count * sizeof(nmo_object_id_t));
         if (snapshot->owner_ids[i] == NULL) {
-            nmo_session_file_state_snapshot_free(snapshot);
+            nmo_document_internal_file_state_snapshot_free(snapshot);
             return NULL;
         }
         memcpy(snapshot->owner_ids[i], owners->data, owners->count * sizeof(nmo_object_id_t));
         snapshot->owner_counts[i] = (uint32_t)owners->count;
     }
     size_t shadow_size = 0;
-    const void *shadow = nmo_shadow_get_included_files(session->shadow_storage, &shadow_size);
+    const void *shadow = nmo_shadow_get_included_files(document->shadow_storage, &shadow_size);
     if (shadow != NULL && shadow_size > 0) {
         snapshot->shadow = malloc(shadow_size);
         if (snapshot->shadow == NULL) {
-            nmo_session_file_state_snapshot_free(snapshot);
+            nmo_document_internal_file_state_snapshot_free(snapshot);
             return NULL;
         }
         memcpy(snapshot->shadow, shadow, shadow_size);
@@ -507,22 +507,22 @@ nmo_session_file_state_snapshot_t *nmo_session_snapshot_file_state(const nmo_ses
     return snapshot;
 }
 
-nmo_status_t nmo_session_restore_file_state(
-    nmo_session_t *session,
-    const nmo_session_file_state_snapshot_t *snapshot)
+nmo_status_t nmo_document_internal_restore_file_state(
+    nmo_document_t *document,
+    const nmo_document_file_state_snapshot_t *snapshot)
 {
-    if (session == NULL || snapshot == NULL) {
+    if (document == NULL || snapshot == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    session->file_state.info = snapshot->info;
-    nmo_arena_array_clear(&session->included_files);
+    document->file_state.info = snapshot->info;
+    nmo_arena_array_clear(&document->included_files);
     for (uint32_t i = 0; i < snapshot->count; ++i) {
         nmo_included_file_t *entry = NULL;
-        if (nmo_arena_array_extend(&session->included_files, 1, (void **)&entry) != NMO_OK || entry == NULL) {
+        if (nmo_arena_array_extend(&document->included_files, 1, (void **)&entry) != NMO_OK || entry == NULL) {
             return NMO_ERR_NOMEM;
         }
         *entry = snapshot->entries[i];
-        if (nmo_arena_array_init(&entry->owner_ids, sizeof(nmo_object_id_t), 0, session->arena) != NMO_OK) {
+        if (nmo_arena_array_init(&entry->owner_ids, sizeof(nmo_object_id_t), 0, document->arena) != NMO_OK) {
             return NMO_ERR_NOMEM;
         }
         if (snapshot->owner_counts[i] > 0 &&
@@ -531,26 +531,26 @@ nmo_status_t nmo_session_restore_file_state(
             return NMO_ERR_NOMEM;
         }
     }
-    if (session->shadow_storage != NULL) {
-        return nmo_shadow_capture_included_files(session->shadow_storage, snapshot->shadow,
+    if (document->shadow_storage != NULL) {
+        return nmo_shadow_capture_included_files(document->shadow_storage, snapshot->shadow,
                                                  snapshot->shadow_size);
     }
     return NMO_OK;
 }
 
 /**
- * Get all objects from session
+ * Get all objects from document
  */
-nmo_status_t nmo_session_get_objects(
-    nmo_session_t *session,
+nmo_status_t nmo_document_internal_get_objects(
+    nmo_document_t *document,
     nmo_object_t ***out_objects,
     size_t *out_count
 ) {
-    if (session == NULL || out_objects == NULL || out_count == NULL) {
+    if (document == NULL || out_objects == NULL || out_count == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    nmo_object_repository_t *repo = session->repository;
+    nmo_object_repository_t *repo = document->repository;
     if (repo == NULL) {
         *out_objects = NULL;
         *out_count = 0;
@@ -564,183 +564,183 @@ nmo_status_t nmo_session_get_objects(
 /**
  * Set object index
  */
-void nmo_session_set_object_index(nmo_session_t *session, nmo_object_index_t *index) {
-    if (session != NULL) {
-        if (session->object_index != NULL && session->object_index != index) {
-            nmo_object_index_destroy(session->object_index);
+void nmo_document_internal_set_object_index(nmo_document_t *document, nmo_object_index_t *index) {
+    if (document != NULL) {
+        if (document->object_index != NULL && document->object_index != index) {
+            nmo_object_index_destroy(document->object_index);
         }
-        session->object_index = index;
-        nmo_object_repository_set_index(session->repository, index);
+        document->object_index = index;
+        nmo_object_repository_set_index(document->repository, index);
     }
 }
 
 /**
  * Get object index
  */
-nmo_object_index_t *nmo_session_get_object_index(const nmo_session_t *session) {
-    return (session != NULL) ? session->object_index : NULL;
+nmo_object_index_t *nmo_document_internal_get_object_index(const nmo_document_t *document) {
+    return (document != NULL) ? document->object_index : NULL;
 }
 
 /**
  * Rebuild object indexes
  */
-nmo_status_t nmo_session_rebuild_indexes(nmo_session_t *session, uint32_t flags) {
-    if (session == NULL) {
+nmo_status_t nmo_document_internal_rebuild_indexes(nmo_document_t *document, uint32_t flags) {
+    if (document == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     
-    if (session->object_index == NULL) {
+    if (document->object_index == NULL) {
         /* Create index if it doesn't exist */
-        session->object_index = nmo_object_index_create(session->repository, session->arena, &session->allocator);
-        if (session->object_index == NULL) {
+        document->object_index = nmo_object_index_create(document->repository, document->arena, &document->allocator);
+        if (document->object_index == NULL) {
             return NMO_ERR_NOMEM;
         }
-        nmo_object_repository_set_index(session->repository, session->object_index);
+        nmo_object_repository_set_index(document->repository, document->object_index);
     }
 
     if (flags == 0) {
-        flags = nmo_object_index_get_active_flags(session->object_index);
+        flags = nmo_object_index_get_active_flags(document->object_index);
         if (flags == 0) {
             flags = NMO_INDEX_BUILD_ALL;
         }
     }
     
     /* Rebuild object index */
-    nmo_status_t result = nmo_object_index_rebuild(session->object_index, flags);
+    nmo_status_t result = nmo_object_index_rebuild(document->object_index, flags);
     if (result != NMO_OK) {
         return result;
     }
 
-    if (session->object_query_index != NULL) {
+    if (document->object_query_index != NULL) {
         nmo_object_query_index_invalidate(
-            session->object_query_index,
+            document->object_query_index,
             NMO_OBJECT_QUERY_INDEX_ALL);
     }
     return NMO_OK;
 }
 
-nmo_status_t nmo_session_get_object_index_stats(
-    const nmo_session_t *session,
+nmo_status_t nmo_document_internal_get_object_index_stats(
+    const nmo_document_t *document,
     nmo_index_stats_t *stats
 ) {
-    if (session == NULL || stats == NULL) {
+    if (document == NULL || stats == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    if (session->object_index == NULL) {
+    if (document->object_index == NULL) {
         memset(stats, 0, sizeof(*stats));
         return NMO_ERR_NOT_FOUND;
     }
 
-    return nmo_object_index_get_stats(session->object_index, stats);
+    return nmo_object_index_get_stats(document->object_index, stats);
 }
 
-void nmo_session_invalidate_object_query(
-    nmo_session_t *session,
+void nmo_document_internal_invalidate_object_query(
+    nmo_document_t *document,
     uint32_t flags)
 {
-    if (session == NULL || session->object_query_index == NULL) {
+    if (document == NULL || document->object_query_index == NULL) {
         return;
     }
-    nmo_object_query_index_invalidate(session->object_query_index, flags);
+    nmo_object_query_index_invalidate(document->object_query_index, flags);
 }
 
-nmo_status_t nmo_session_get_runtime_load_stats(
-    const nmo_session_t *session,
+nmo_status_t nmo_document_get_runtime_load_stats(
+    const nmo_document_t *document,
     nmo_runtime_load_stats_t *out_stats
 ) {
-    if (session == NULL || out_stats == NULL) {
+    if (document == NULL || out_stats == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    if (!session->finish_stats_valid) {
+    if (!document->finish_stats_valid) {
         memset(out_stats, 0, sizeof(*out_stats));
         return NMO_ERR_NOT_FOUND;
     }
 
-    *out_stats = session->finish_stats;
-    if (!session->finish_references_counted) {
+    *out_stats = document->finish_stats;
+    if (!document->finish_references_counted) {
         /* A load counts references only when it is strict; count them now,
          * in the objects as they are. */
-        return nmo_session_internal_count_references(session, out_stats);
+        return nmo_document_internal_count_references(document, out_stats);
     }
     return NMO_OK;
 }
 
-void nmo_session_internal_set_load_stats(
-    nmo_session_t *session,
+void nmo_document_internal_set_load_stats(
+    nmo_document_t *document,
     const nmo_runtime_load_stats_t *stats,
     int references_counted
 ) {
-    if (session == NULL || stats == NULL) {
+    if (document == NULL || stats == NULL) {
         return;
     }
 
-    session->finish_stats = *stats;
-    session->finish_stats_valid = 1;
-    session->finish_references_counted = references_counted ? 1 : 0;
+    document->finish_stats = *stats;
+    document->finish_stats_valid = 1;
+    document->finish_references_counted = references_counted ? 1 : 0;
 }
 
-void nmo_session_set_runtime_load_stats(
-    nmo_session_t *session,
+void nmo_document_internal_set_runtime_load_stats(
+    nmo_document_t *document,
     const nmo_runtime_load_stats_t *stats
 ) {
-    nmo_session_internal_set_load_stats(session, stats, 1);
+    nmo_document_internal_set_load_stats(document, stats, 1);
 }
 
-void nmo_session_set_plugin_diagnostics(
-    nmo_session_t *session,
+void nmo_document_internal_set_plugin_diagnostics(
+    nmo_document_t *document,
     const nmo_plugin_dependency_status_t *entries,
     size_t entry_count,
     size_t missing_count,
     size_t outdated_count,
     int plugin_manager_available
 ) {
-    if (session == NULL) {
+    if (document == NULL) {
         return;
     }
 
-    session->plugin_diag.entries = entries;
-    session->plugin_diag.entry_count = entry_count;
-    session->plugin_diag.missing_count = missing_count;
-    session->plugin_diag.outdated_count = outdated_count;
-    session->plugin_diag.extension_registry_available = plugin_manager_available ? 1 : 0;
-    session->plugin_diag_valid = 1;
+    document->plugin_diag.entries = entries;
+    document->plugin_diag.entry_count = entry_count;
+    document->plugin_diag.missing_count = missing_count;
+    document->plugin_diag.outdated_count = outdated_count;
+    document->plugin_diag.extension_registry_available = plugin_manager_available ? 1 : 0;
+    document->plugin_diag_valid = 1;
 }
 
-static bool nmo_session_plugin_category_matches(
+static bool nmo_document_internal_plugin_category_matches(
     nmo_plugin_category_t required,
     nmo_plugin_category_t registered)
 {
     return required == NMO_PLUGIN_CUSTOM_DLL || required == registered;
 }
 
-const nmo_plugin_diagnostics_t *nmo_session_get_plugin_diagnostics(
-    const nmo_session_t *session
+const nmo_plugin_diagnostics_t *nmo_document_get_plugin_diagnostics(
+    const nmo_document_t *document
 ) {
-    if (session == NULL || !session->plugin_diag_valid) {
+    if (document == NULL || !document->plugin_diag_valid) {
         return NULL;
     }
 
-    return &session->plugin_diag;
+    return &document->plugin_diag;
 }
 
-static nmo_status_t nmo_session_build_plugin_diagnostics(
-    nmo_session_t *session,
+static nmo_status_t nmo_document_internal_build_plugin_diagnostics(
+    nmo_document_t *document,
     const nmo_plugin_dep_t *deps,
     size_t dep_count,
     size_t *out_missing,
     size_t *out_outdated
 ) {
-    if (session == NULL) {
+    if (document == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     if (dep_count > 0 && deps == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    nmo_arena_t *arena = nmo_session_get_arena(session);
-    nmo_context_t *ctx = nmo_session_get_context(session);
+    nmo_arena_t *arena = nmo_document_internal_arena(document);
+    nmo_context_t *ctx = nmo_document_get_context(document);
     nmo_extension_registry_t *ext_registry = ctx != NULL
         ? nmo_context_get_extension_registry(ctx)
         : NULL;
@@ -765,7 +765,7 @@ static nmo_status_t nmo_session_build_plugin_diagnostics(
             return NMO_ERR_NOMEM;
         }
         entries = nmo_alloc(
-            &session->allocator,
+            &document->allocator,
             entries_size,
             alignof(nmo_plugin_dependency_status_t));
         if (entries == NULL) {
@@ -795,12 +795,12 @@ static nmo_status_t nmo_session_build_plugin_diagnostics(
             : NULL;
         bool registered_matches =
             registered != NULL &&
-            nmo_session_plugin_category_matches(
+            nmo_document_internal_plugin_category_matches(
                 (nmo_plugin_category_t)dep->category,
                 registered->category);
         bool behavior_matches =
             bb_proto != NULL &&
-            nmo_session_plugin_category_matches(
+            nmo_document_internal_plugin_category_matches(
                 (nmo_plugin_category_t)dep->category,
                 NMO_PLUGIN_BEHAVIOR_DLL);
 
@@ -832,9 +832,9 @@ static nmo_status_t nmo_session_build_plugin_diagnostics(
     }
 
     nmo_status_t reserve_result = nmo_arena_array_reserve(
-        &session->plugin_diag_entries, entry_count);
+        &document->plugin_diag_entries, entry_count);
     if (reserve_result != NMO_OK) {
-        nmo_free(&session->allocator, entries);
+        nmo_free(&document->allocator, entries);
         return reserve_result;
     }
 
@@ -843,7 +843,7 @@ static nmo_status_t nmo_session_build_plugin_diagnostics(
             const char *stored_name = nmo_arena_strdup(
                 arena, entries[i].resolved_name);
             if (stored_name == NULL) {
-                nmo_free(&session->allocator, entries);
+                nmo_free(&document->allocator, entries);
                 return NMO_ERR_NOMEM;
             }
             entries[i].resolved_name = stored_name;
@@ -851,18 +851,18 @@ static nmo_status_t nmo_session_build_plugin_diagnostics(
     }
 
     if (entry_count > 0) {
-        memcpy(session->plugin_diag_entries.data, entries, entries_size);
+        memcpy(document->plugin_diag_entries.data, entries, entries_size);
     }
-    session->plugin_diag_entries.count = entry_count;
-    nmo_free(&session->allocator, entries);
+    document->plugin_diag_entries.count = entry_count;
+    nmo_free(&document->allocator, entries);
 
     const nmo_plugin_dependency_status_t *published_entries =
         entry_count > 0
             ? (const nmo_plugin_dependency_status_t *)
-                  session->plugin_diag_entries.data
+                  document->plugin_diag_entries.data
             : NULL;
-    nmo_session_set_plugin_diagnostics(
-        session,
+    nmo_document_internal_set_plugin_diagnostics(
+        document,
         published_entries,
         entry_count,
         missing,
@@ -879,45 +879,45 @@ static nmo_status_t nmo_session_build_plugin_diagnostics(
     return NMO_OK;
 }
 
-nmo_status_t nmo_session_refresh_plugin_diagnostics(nmo_session_t *session) {
-    if (session == NULL) {
+nmo_status_t nmo_document_internal_refresh_plugin_diagnostics(nmo_document_t *document) {
+    if (document == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    return nmo_session_build_plugin_diagnostics(
-        session,
-        session->file_state.plugin_deps,
-        session->file_state.plugin_dep_count,
+    return nmo_document_internal_build_plugin_diagnostics(
+        document,
+        document->file_state.plugin_deps,
+        document->file_state.plugin_dep_count,
         NULL,
         NULL);
 }
 
 /**
- * Get file header from session
+ * Get file header from document
  */
-const nmo_header_t *nmo_session_get_header(const nmo_session_t *session) {
-    if (session == NULL) {
+const nmo_header_t *nmo_document_get_header(const nmo_document_t *document) {
+    if (document == NULL) {
         return NULL;
     }
 
     /* Return stored file header (opaque pointer, caller knows the type) */
-    return (const nmo_header_t *)session->file_header;
+    return (const nmo_header_t *)document->file_header;
 }
 
 /**
  * Set file header (internal use by parser)
  */
-nmo_status_t nmo_session_set_file_header(
-    nmo_session_t *session,
+nmo_status_t nmo_document_internal_set_file_header(
+    nmo_document_t *document,
     const void *header,
     size_t header_size) {
-    if (session == NULL || header == NULL || session->arena == NULL || header_size == 0) {
+    if (document == NULL || header == NULL || document->arena == NULL || header_size == 0) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     
-    /* Allocate header in session arena */
+    /* Allocate header in document arena */
     void *stored_header = nmo_arena_alloc(
-        session->arena,
+        document->arena,
         header_size,
         NMO_MAX_ALIGN
     );
@@ -928,167 +928,167 @@ nmo_status_t nmo_session_set_file_header(
 
     /* Publish only after the complete header has been copied. */
     memcpy(stored_header, header, header_size);
-    session->file_header = stored_header;
-    session->file_header_size = header_size;
+    document->file_header = stored_header;
+    document->file_header_size = header_size;
     return NMO_OK;
 }
 
-nmo_reference_resolver_t *nmo_session_get_reference_resolver(
-    const nmo_session_t *session
+nmo_reference_resolver_t *nmo_document_internal_get_reference_resolver(
+    const nmo_document_t *document
 ) {
-    return (session != NULL) ? session->reference_resolver : NULL;
+    return (document != NULL) ? document->reference_resolver : NULL;
 }
 
-nmo_reference_resolver_t *nmo_session_ensure_reference_resolver(
-    nmo_session_t *session
+nmo_reference_resolver_t *nmo_document_internal_ensure_reference_resolver(
+    nmo_document_t *document
 ) {
-    if (session == NULL) {
+    if (document == NULL) {
         return NULL;
     }
 
-    if (session->reference_resolver != NULL) {
-        return session->reference_resolver;
+    if (document->reference_resolver != NULL) {
+        return document->reference_resolver;
     }
 
-    if (session->repository == NULL || session->arena == NULL) {
+    if (document->repository == NULL || document->arena == NULL) {
         return NULL;
     }
 
-    if (session->reference_resolver_arena == NULL) {
-        session->reference_resolver_arena = nmo_arena_create(&session->allocator, 4096);
-        if (session->reference_resolver_arena == NULL) {
+    if (document->reference_resolver_arena == NULL) {
+        document->reference_resolver_arena = nmo_arena_create(&document->allocator, 4096);
+        if (document->reference_resolver_arena == NULL) {
             return NULL;
         }
     }
 
     nmo_reference_resolver_t *resolver = nmo_reference_resolver_create(
-        session->repository,
-        session->reference_resolver_arena
+        document->repository,
+        document->reference_resolver_arena
     );
 
     if (resolver != NULL) {
-        session->reference_resolver = resolver;
+        document->reference_resolver = resolver;
     }
 
     return resolver;
 }
 
-void nmo_session_reset_reference_resolver(nmo_session_t *session) {
-    if (session != NULL) {
-        if (session->reference_resolver != NULL) {
-            nmo_reference_resolver_destroy(session->reference_resolver);
-            session->reference_resolver = NULL;
+void nmo_document_internal_reset_reference_resolver(nmo_document_t *document) {
+    if (document != NULL) {
+        if (document->reference_resolver != NULL) {
+            nmo_reference_resolver_destroy(document->reference_resolver);
+            document->reference_resolver = NULL;
         }
-        if (session->reference_resolver_arena != NULL) {
-            nmo_arena_destroy(session->reference_resolver_arena);
-            session->reference_resolver_arena = NULL;
+        if (document->reference_resolver_arena != NULL) {
+            nmo_arena_destroy(document->reference_resolver_arena);
+            document->reference_resolver_arena = NULL;
         }
     }
 }
 
-void nmo_session_set_runtime_ops(nmo_session_t *session,
+void nmo_document_internal_set_runtime_ops(nmo_document_t *document,
                                  const nmo_runtime_ops_t *ops) {
-    if (session && ops) session->runtime_ops = *ops;
+    if (document && ops) document->runtime_ops = *ops;
 }
 
-const nmo_runtime_ops_t *nmo_session_get_runtime_ops(
-    const nmo_session_t *session) {
-    return session ? &session->runtime_ops : NULL;
+const nmo_runtime_ops_t *nmo_document_internal_get_runtime_ops(
+    const nmo_document_t *document) {
+    return document ? &document->runtime_ops : NULL;
 }
 
-void nmo_session_internal_set_partial_load(nmo_session_t *session, int partial) {
-    if (session != NULL) {
-        session->partial_load = partial ? 1 : 0;
+void nmo_document_internal_set_partial_load(nmo_document_t *document, int partial) {
+    if (document != NULL) {
+        document->partial_load = partial ? 1 : 0;
     }
 }
 
-void nmo_session_internal_set_deferred_object_states(nmo_session_t *session, int deferred) {
-    if (session != NULL) {
-        session->deferred_object_states = deferred ? 1 : 0;
+void nmo_document_internal_set_deferred_object_states(nmo_document_t *document, int deferred) {
+    if (document != NULL) {
+        document->deferred_object_states = deferred ? 1 : 0;
     }
 }
 
-int nmo_session_has_materialized_load_state(const nmo_session_t *session) {
-    if (session == NULL) {
+int nmo_document_has_materialized_load_state(const nmo_document_t *document) {
+    if (document == NULL) {
         return 0;
     }
-    if (session->partial_load) {
+    if (document->partial_load) {
         return 1;
     }
-    if (session->file_header != NULL || session->file_header_size != 0) {
+    if (document->file_header != NULL || document->file_header_size != 0) {
         return 1;
     }
-    if (session->file_state.info.file_version != 0 ||
-        session->file_state.info.file_version2 != 0 ||
-        session->file_state.info.ck_version != 0 ||
-        session->file_state.info.product_version != 0 ||
-        session->file_state.info.product_build != 0 ||
-        session->file_state.info.file_size != 0 ||
-        session->file_state.info.object_count != 0 ||
-        session->file_state.info.manager_count != 0 ||
-        session->file_state.info.write_mode != 0) {
+    if (document->file_state.info.file_version != 0 ||
+        document->file_state.info.file_version2 != 0 ||
+        document->file_state.info.ck_version != 0 ||
+        document->file_state.info.product_version != 0 ||
+        document->file_state.info.product_build != 0 ||
+        document->file_state.info.file_size != 0 ||
+        document->file_state.info.object_count != 0 ||
+        document->file_state.info.manager_count != 0 ||
+        document->file_state.info.write_mode != 0) {
         return 1;
     }
-    if (session->file_state.manager_data != NULL ||
-        session->file_state.manager_data_count != 0 ||
-        session->file_state.plugin_deps != NULL ||
-        session->file_state.plugin_dep_count != 0) {
+    if (document->file_state.manager_data != NULL ||
+        document->file_state.manager_data_count != 0 ||
+        document->file_state.plugin_deps != NULL ||
+        document->file_state.plugin_dep_count != 0) {
         return 1;
     }
-    if (session->repository != NULL &&
-        nmo_object_repository_get_count(session->repository) > 0) {
+    if (document->repository != NULL &&
+        nmo_object_repository_get_count(document->repository) > 0) {
         return 1;
     }
-    if (session->included_files.count > 0 ||
-        session->finish_stats_valid ||
-        session->plugin_diag_valid ||
-        session->chunk_pool != NULL ||
-        (session->shadow_storage != NULL &&
-         nmo_shadow_has_included_files(session->shadow_storage))) {
+    if (document->included_files.count > 0 ||
+        document->finish_stats_valid ||
+        document->plugin_diag_valid ||
+        document->chunk_pool != NULL ||
+        (document->shadow_storage != NULL &&
+         nmo_shadow_has_included_files(document->shadow_storage))) {
         return 1;
     }
     return 0;
 }
 
-int nmo_session_is_partial_load(const nmo_session_t *session) {
-    return (session != NULL) ? session->partial_load : 0;
+int nmo_document_is_partial_load(const nmo_document_t *document) {
+    return (document != NULL) ? document->partial_load : 0;
 }
 
-void nmo_session_invalidate_behavior_index(nmo_session_t *session) {
-    if (session != NULL) {
-        session->behavior_accel_dirty = 1;
-        session->behavior_interface_dirty = 1;
-        session->behavior_accel_built = 0;
-        session->behavior_interface_parse_attempted = 0;
-        memset(&session->behavior_interface_parse_stats, 0,
-               sizeof(session->behavior_interface_parse_stats));
+void nmo_document_internal_invalidate_behavior_index(nmo_document_t *document) {
+    if (document != NULL) {
+        document->behavior_accel_dirty = 1;
+        document->behavior_interface_dirty = 1;
+        document->behavior_accel_built = 0;
+        document->behavior_interface_parse_attempted = 0;
+        memset(&document->behavior_interface_parse_stats, 0,
+               sizeof(document->behavior_interface_parse_stats));
     }
 }
 
-nmo_status_t nmo_runtime_apply_edit_flags(nmo_session_t *session, uint32_t flags)
+nmo_status_t nmo_runtime_apply_edit_flags(nmo_document_t *document, uint32_t flags)
 {
-    if (session == NULL) {
+    if (document == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     if ((flags & ~NMO_DOCUMENT_EDIT_KNOWN_FLAGS) != 0u) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    if (nmo_session_is_partial_load(session)) {
+    if (nmo_document_is_partial_load(document)) {
         return NMO_ERR_INVALID_STATE;
     }
     if ((flags & NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH) != 0u) {
-        nmo_session_invalidate_behavior_index(session);
-        nmo_session_invalidate_ref_graph(session);
+        nmo_document_internal_invalidate_behavior_index(document);
+        nmo_document_internal_invalidate_ref_graph(document);
     } else if ((flags & NMO_DOCUMENT_EDIT_REFERENCES) != 0u) {
-        nmo_session_invalidate_ref_graph(session);
+        nmo_document_internal_invalidate_ref_graph(document);
     }
     if ((flags & NMO_DOCUMENT_EDIT_NAMES) != 0u) {
-        nmo_session_invalidate_object_query(session, NMO_OBJECT_QUERY_INDEX_NAMES);
-        return nmo_session_rebuild_indexes(session, NMO_INDEX_BUILD_ALL);
+        nmo_document_internal_invalidate_object_query(document, NMO_OBJECT_QUERY_INDEX_NAMES);
+        return nmo_document_internal_rebuild_indexes(document, NMO_INDEX_BUILD_ALL);
     }
     if ((flags & NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH) != 0u) {
-        nmo_session_invalidate_object_query(
-            session,
+        nmo_document_internal_invalidate_object_query(
+            document,
             NMO_OBJECT_QUERY_INDEX_MEMBERSHIP);
     }
     if ((flags & NMO_DOCUMENT_EDIT_RESOURCES) != 0u) {

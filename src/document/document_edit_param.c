@@ -312,17 +312,17 @@ static bool document_edit_has_manager_value_separator(const char *value_str)
 }
 
 static nmo_status_t document_edit_find_message_manager_entry(
-    nmo_session_t *session,
+    nmo_document_t *document,
     const char *name_begin,
     size_t name_len,
     uint32_t *out_value)
 {
-    if (session == NULL || name_begin == NULL || name_len == 0u ||
+    if (document == NULL || name_begin == NULL || name_len == 0u ||
         out_value == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    const nmo_file_state_t *file_state = nmo_session_get_file_state(session);
+    const nmo_file_state_t *file_state = nmo_document_get_file_state(document);
     if (file_state == NULL || file_state->manager_data == NULL) {
         return NMO_ERR_NOT_FOUND;
     }
@@ -337,7 +337,7 @@ static nmo_status_t document_edit_find_message_manager_entry(
         const char **names = NULL;
         uint32_t name_count = 0u;
         if (document_edit_read_message_manager_names(
-                session, manager, &names, &name_count) != NMO_OK) {
+                document, manager, &names, &name_count) != NMO_OK) {
             continue;
         }
         for (uint32_t index = 0; index < name_count; ++index) {
@@ -406,8 +406,8 @@ static nmo_status_t document_edit_prepare_manager_parameter_value(
                               NMO_MANAGER_GUID_ATTRIBUTE))) {
             return NMO_ERR_NOT_SUPPORTED;
         }
-        nmo_session_t *session =
-            nmo_document_internal_session(edit->document);
+        nmo_document_t *document =
+            edit->document;
         nmo_status_t status = NMO_ERR_NOT_FOUND;
         if (manager_entry.policy == NMO_MANAGER_ENTRY_POLICY_CREATE_MISSING) {
             size_t name_len = (size_t)(name_end - name_begin);
@@ -431,7 +431,7 @@ static nmo_status_t document_edit_prepare_manager_parameter_value(
             }
             memcpy(name_copy, name_begin, name_len);
             name_copy[name_len] = '\0';
-            (void)session;
+            (void)document;
             status = nmo_object_edit_ensure_attribute_manager_entry(
                 edit, name_copy, &no_create, out_value);
         }
@@ -448,7 +448,7 @@ static nmo_status_t document_edit_prepare_manager_parameter_value(
         return NMO_ERR_NOT_SUPPORTED;
     }
 
-    nmo_session_t *session = nmo_document_internal_session(edit->document);
+    nmo_document_t *document = edit->document;
     nmo_status_t status = NMO_ERR_NOT_FOUND;
     if (manager_entry.policy == NMO_MANAGER_ENTRY_POLICY_CREATE_MISSING) {
         size_t name_len = (size_t)(name_end - name_begin);
@@ -463,7 +463,7 @@ static nmo_status_t document_edit_prepare_manager_parameter_value(
             edit, name_copy, out_value);
     } else {
         status = document_edit_find_message_manager_entry(
-            session, name_begin, (size_t)(name_end - name_begin), out_value);
+            document, name_begin, (size_t)(name_end - name_begin), out_value);
     }
     if (status != NMO_OK) {
         return status;

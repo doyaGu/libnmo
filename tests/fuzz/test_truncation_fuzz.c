@@ -12,7 +12,7 @@
 #include "../test_framework.h"
 #include "object/nmo_context.h"
 #include "document/nmo_document_load.h"
-#include "../../src/document/nmo_session.h"
+#include "../../src/document/document_internal.h"
 #include "core/nmo_error.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -112,7 +112,7 @@ static void try_load_truncated(const char *path, size_t trunc_size) {
         return;
     }
 
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     if (!session) {
         nmo_context_release(ctx);
         remove(temp_path);
@@ -124,16 +124,16 @@ static void try_load_truncated(const char *path, size_t trunc_size) {
     if (load_result == NMO_OK) {
         const char *saved_path = "fuzz_trunc_roundtrip.tmp";
         remove(saved_path);
-        ASSERT_EQ(NMO_OK, nmo_session_save_file(session, saved_path, NULL, NULL));
+        ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(session, saved_path, NULL, NULL));
 
-        nmo_session_t *reload = nmo_session_create(ctx);
+        nmo_document_t *reload = nmo_document_create(ctx, NULL);
         ASSERT_NOT_NULL(reload);
         ASSERT_EQ(NMO_OK, nmo_load_file(reload, saved_path, NULL));
-        nmo_session_destroy(reload);
+        nmo_document_release(reload);
         remove(saved_path);
     }
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
     remove(temp_path);
 

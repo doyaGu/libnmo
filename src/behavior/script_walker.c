@@ -364,7 +364,7 @@ nmo_status_t nmo_behavior_analyze_dump_text(
 
     dump_ctx_t dctx;
     dctx.document = document;
-    dctx.ctx = nmo_document_internal_context(document);
+    dctx.ctx = nmo_document_get_context(document);
     dctx.registry = (nmo_type_registry_t *)nmo_document_internal_type_registry(document);
     dctx.repo = nmo_document_internal_repository(document);
     dctx.out = out;

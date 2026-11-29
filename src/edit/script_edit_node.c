@@ -134,7 +134,7 @@ static nmo_status_t script_edit_remove_links_for_io(
             }
             if (deleted_root_id != 0u &&
                 script_edit_behavior_is_graph_member(
-                    tx->session,
+                    tx->document,
                     deleted_root_id,
                     nmo_object_get_id(behavior_obj))) {
                 continue;
@@ -821,9 +821,9 @@ NMO_API nmo_status_t nmo_script_edit_move_node(
     }
     nmo_object_id_t parent_id = 0u, node_parent_id = 0u;
     const bool before_nested =
-        script_edit_find_direct_parent_behavior(tx->session, before_id, &parent_id);
+        script_edit_find_direct_parent_behavior(tx->document, before_id, &parent_id);
     const bool node_nested =
-        script_edit_find_direct_parent_behavior(tx->session, node_id, &node_parent_id);
+        script_edit_find_direct_parent_behavior(tx->document, node_id, &node_parent_id);
     if (!before_nested && !node_nested) {
         /* two scripts: among the scripts of the object they share */
         nmo_object_id_t owner_id = 0u, before_owner_id = 0u;
@@ -926,7 +926,7 @@ static nmo_status_t script_edit_remove_script(nmo_script_edit_tx_t *tx, nmo_obje
         nmo_object_id_t holder = 0u;
         if ((script_state->flags & CKBEHAVIOR_SCRIPT) == 0u ||
             nmo_object_edit_find_script_owner(tx->edit, script_id, &holder) == NMO_OK ||
-            script_edit_find_direct_parent_behavior(tx->session, script_id, &holder)) {
+            script_edit_find_direct_parent_behavior(tx->document, script_id, &holder)) {
             NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
                              "only a script of no object is removed without a parent");
         }

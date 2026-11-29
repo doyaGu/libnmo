@@ -191,7 +191,7 @@ TEST(phase_stats, load_records_required_phases) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
     nmo_load_perf_stats_t stats;
@@ -220,15 +220,15 @@ TEST(phase_stats, load_records_required_phases) {
     ASSERT_TRUE(stats.packed_data_bytes > 0);
     ASSERT_TRUE(stats.unpacked_data_bytes > 0);
 
-    nmo_session_t *strict_session = nmo_session_create(ctx);
+    nmo_document_t *strict_session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(strict_session);
     nmo_load_perf_stats_reset(&stats);
     opts.flags |= NMO_LOAD_STRICT;
     ASSERT_EQ(NMO_OK, nmo_load_file(strict_session, fixture, &opts));
     ASSERT_TRUE(stats.phases[NMO_LOAD_PERF_REFERENCE_RESOLVE].calls > 0);
-    nmo_session_destroy(strict_session);
+    nmo_document_release(strict_session);
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -243,7 +243,7 @@ TEST(phase_stats, save_records_required_phases) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
     ASSERT_EQ(NMO_OK, nmo_load_file(session, fixture, NULL));
@@ -282,15 +282,15 @@ TEST(phase_stats, save_records_required_phases) {
     nmo_context_t *roundtrip_ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(roundtrip_ctx);
 
-    nmo_session_t *roundtrip = nmo_session_create(roundtrip_ctx);
+    nmo_document_t *roundtrip = nmo_document_create(roundtrip_ctx, NULL);
     ASSERT_NOT_NULL(roundtrip);
     ASSERT_EQ(NMO_OK, nmo_load_file(roundtrip, output_path, NULL));
-    ASSERT_FALSE(nmo_session_is_partial_load(roundtrip));
+    ASSERT_FALSE(nmo_document_is_partial_load(roundtrip));
 
     remove(output_path);
-    nmo_session_destroy(roundtrip);
+    nmo_document_release(roundtrip);
     nmo_context_release(roundtrip_ctx);
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -308,7 +308,7 @@ TEST(phase_stats, save_fast_durability_records_transaction_phases) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
     ASSERT_EQ(NMO_OK, nmo_load_file(session, fixture, NULL));
@@ -332,7 +332,7 @@ TEST(phase_stats, save_fast_durability_records_transaction_phases) {
     ASSERT_TRUE(stats.phases[NMO_SAVE_PERF_TXN_COMMIT].calls > 0);
 
     remove(output_path);
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -347,7 +347,7 @@ TEST(phase_stats, metadata_profile_skips_full_load_phases) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
     nmo_load_perf_stats_t stats;
@@ -360,7 +360,7 @@ TEST(phase_stats, metadata_profile_skips_full_load_phases) {
 
     ASSERT_EQ(NMO_OK, nmo_load_file(session, fixture, &opts));
 
-    ASSERT_TRUE(nmo_session_is_partial_load(session));
+    ASSERT_TRUE(nmo_document_is_partial_load(session));
     ASSERT_TRUE(stats.phases[NMO_LOAD_PERF_OPEN_DETECT].calls > 0);
     ASSERT_TRUE(stats.phases[NMO_LOAD_PERF_HEADER1_READ].calls > 0);
     ASSERT_TRUE(stats.phases[NMO_LOAD_PERF_HEADER1_PARSE].calls > 0);
@@ -371,7 +371,7 @@ TEST(phase_stats, metadata_profile_skips_full_load_phases) {
     ASSERT_EQ(0, stats.phases[NMO_LOAD_PERF_REFERENCE_RESOLVE].calls);
     ASSERT_EQ(0, stats.phases[NMO_LOAD_PERF_INDEX_REBUILD].calls);
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -452,7 +452,7 @@ static int phase_stats_run_benchmark(const phase_stats_bench_options_t *opts) {
             fprintf(stderr, "failed to create context\n");
             return 1;
         }
-        nmo_session_t *session = nmo_session_create(ctx);
+        nmo_document_t *session = nmo_document_create(ctx, NULL);
         if (session == NULL) {
             nmo_context_release(ctx);
             fprintf(stderr, "failed to create session\n");
@@ -470,7 +470,7 @@ static int phase_stats_run_benchmark(const phase_stats_bench_options_t *opts) {
         uint64_t load_end = nmo_perf_now_ticks();
         if (load_status != NMO_OK) {
             fprintf(stderr, "load failed: %s\n", nmo_error_string(load_status));
-            nmo_session_destroy(session);
+            nmo_document_release(session);
             nmo_context_release(ctx);
             return 1;
         }
@@ -497,7 +497,7 @@ static int phase_stats_run_benchmark(const phase_stats_bench_options_t *opts) {
             uint64_t save_end = nmo_perf_now_ticks();
             if (save_status != NMO_OK) {
                 fprintf(stderr, "save failed: %s\n", nmo_error_string(save_status));
-                nmo_session_destroy(session);
+                nmo_document_release(session);
                 nmo_context_release(ctx);
                 remove(output_path);
                 return 1;
@@ -506,13 +506,13 @@ static int phase_stats_run_benchmark(const phase_stats_bench_options_t *opts) {
             phase_stats_add_save(&save_sum, &save_stats);
 
             nmo_context_t *rt_ctx = nmo_context_create(NULL);
-            nmo_session_t *rt_session = rt_ctx ? nmo_session_create(rt_ctx) : NULL;
+            nmo_document_t *rt_session = rt_ctx ? nmo_document_create(rt_ctx, NULL) : NULL;
             if (rt_ctx == NULL || rt_session == NULL ||
                 nmo_load_file(rt_session, output_path, NULL) != NMO_OK) {
                 roundtrip_ok = 0;
             }
             if (rt_session != NULL) {
-                nmo_session_destroy(rt_session);
+                nmo_document_release(rt_session);
             }
             if (rt_ctx != NULL) {
                 nmo_context_release(rt_ctx);
@@ -520,7 +520,7 @@ static int phase_stats_run_benchmark(const phase_stats_bench_options_t *opts) {
             remove(output_path);
         }
 
-        nmo_session_destroy(session);
+        nmo_document_release(session);
         nmo_context_release(ctx);
     }
 

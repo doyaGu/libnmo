@@ -218,7 +218,7 @@ TEST(engine_character_goto, loaded_and_copied_graphs_rebind_messages_and_keep_li
     nmo_behavior_state_t *script = fixture_state(&g.f,g.f.script_id);
     script->has_single_activity = 1; script->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
     const char *path = NMO_TEST_SCRATCH_FILE("engine_character_goto.cmo");
-    ASSERT_EQ(NMO_OK,nmo_session_save_file(g.f.session,path,NULL,NULL));
+    ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(g.f.session,path,NULL,NULL));
     for (int started = 0; started < 2; started++) {
         engine_fixture_t host; fixture_begin_document(&host);
         const char *names[] = {"Joy_Left","Host Only","Joy_Right","Joy_Up","Joy_Down"};

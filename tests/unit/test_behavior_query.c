@@ -3,10 +3,9 @@
 #include "behavior/nmo_behavior_query.h"
 #include "document/nmo_document.h"
 #include "document/nmo_document_load.h"
-#include "../../src/document/nmo_session.h"
-#include "../../src/document/nmo_runtime_kernel.h"
-#include "../../src/document/nmo_session_pipeline.h"
 #include "../../src/document/document_internal.h"
+#include "../../src/document/nmo_runtime_kernel.h"
+#include "../../src/document/nmo_document_pipeline.h"
 #include "object/nmo_context.h"
 #include "object/builtin/nmo_beobject_schemas.h"
 #include "object/nmo_class_ids.h"
@@ -17,12 +16,12 @@
 #include "type/nmo_type_query.h"
 
 static nmo_object_id_t create_object_or_zero(
-    nmo_session_t *session,
+    nmo_document_t *session,
     nmo_class_id_t class_id,
     const char *name)
 {
     nmo_object_id_t id = 0;
-    if (nmo_session_create_object(session, class_id, name,
+    if (nmo_document_internal_create_object(session, class_id, name,
             (nmo_guid_t){0, 0}, &id, NULL) != NMO_OK) {
         return 0;
     }
@@ -76,7 +75,7 @@ TEST(behavior_query, synthetic_document_exposes_owner_and_script_summary)
 {
     nmo_context_t *ctx = nmo_context_create(NULL);
     nmo_document_t *document = NULL;
-    nmo_session_t *session = NULL;
+    nmo_document_t *session = NULL;
     nmo_object_repository_t *repo = NULL;
     nmo_object_t *owner = NULL;
     nmo_beobject_state_t *owner_state = NULL;
@@ -91,7 +90,7 @@ TEST(behavior_query, synthetic_document_exposes_owner_and_script_summary)
     ASSERT_NOT_NULL(ctx);
     document = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(document);
-    session = nmo_document_internal_session(document);
+    session = document;
     ASSERT_NOT_NULL(session);
 
     owner_id = create_object_or_zero(session, NMO_CID_BEOBJECT, "Owner");
@@ -101,7 +100,7 @@ TEST(behavior_query, synthetic_document_exposes_owner_and_script_summary)
     ASSERT_TRUE(script_a != 0u);
     ASSERT_TRUE(script_b != 0u);
 
-    repo = nmo_session_get_repository(session);
+    repo = nmo_document_internal_repository(session);
     ASSERT_NOT_NULL(repo);
     owner = nmo_object_repository_find_by_id(repo, owner_id);
     ASSERT_NOT_NULL(owner);
@@ -175,18 +174,18 @@ TEST(behavior_query, explicit_owner_type_exposes_scripts)
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(document);
-    nmo_session_t *session = nmo_document_internal_session(document);
+    nmo_document_t *session = document;
     ASSERT_NOT_NULL(session);
 
     nmo_object_id_t owner_id = 0;
     nmo_object_id_t script_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, 0, "Typed owner", CKPGUID_GROUP, &owner_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, NMO_CID_BEHAVIOR, "Script", NMO_NULL_GUID,
         &script_id, NULL));
 
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     nmo_object_t *owner = nmo_object_repository_find_by_id(repo, owner_id);
     ASSERT_NOT_NULL(owner);
     nmo_beobject_state_t *owner_state = (nmo_beobject_state_t *)

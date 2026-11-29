@@ -60,7 +60,7 @@ static nmo_object_id_t grid_mesh(engine_fixture_t *f, const char *name, int side
     if (state == NULL) {
         return 0;
     }
-    nmo_arena_t *arena = nmo_session_get_arena(f->session);
+    nmo_arena_t *arena = nmo_document_internal_arena(f->session);
     uint32_t count = (uint32_t)(side * side), faces = (uint32_t)(2 * (side - 1) * (side - 1));
     state->vertices = (nmo_vertex_t *)nmo_arena_alloc(arena, count * sizeof(nmo_vertex_t), _Alignof(nmo_vertex_t));
     state->faces = (nmo_face_t *)nmo_arena_alloc(arena, faces * sizeof(nmo_face_t), _Alignof(nmo_face_t));
@@ -124,7 +124,7 @@ static nmo_object_id_t object_with(engine_fixture_t *f, const char *name, nmo_ob
     state->world_matrix[13] = y;
     state->world_matrix[14] = z;
     if (mesh != 0) {
-        nmo_arena_t *arena = nmo_session_get_arena(f->session);
+        nmo_arena_t *arena = nmo_document_internal_arena(f->session);
         state->current_mesh = nmo_ref_from_id(mesh);
         state->mesh_ids = (nmo_ref_t *)nmo_arena_alloc(arena, sizeof(nmo_ref_t), _Alignof(nmo_ref_t));
         if (state->mesh_ids != NULL) {
@@ -398,7 +398,7 @@ TEST(engine_mesh_modifiers, mesh_morpher_shows_a_blended_copy_of_the_start_mesh)
     script->has_single_activity = 1;
     script->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
     const char *path = NMO_TEST_SCRATCH_FILE("engine_mesh_morpher.cmo");
-    nmo_status_t saved = nmo_session_save_file(source.session, path, NULL, NULL);
+    nmo_status_t saved = nmo_document_internal_save_file(source.session, path, NULL, NULL);
     ASSERT_EQ(NMO_OK, saved);
 
     engine_fixture_t host;

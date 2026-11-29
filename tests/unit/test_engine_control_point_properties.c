@@ -26,7 +26,7 @@ static nmo_object_id_t path(engine_fixture_t *f, const char *name, nmo_object_id
     nmo_curve_state_t *curve = fixture_state(f,id);
     if (curve == NULL) return 0;
     curve->base.has_entityndata_chunk = 1; curve->control_point_count = 3;
-    curve->control_point_ids = nmo_arena_alloc(nmo_session_get_arena(f->session),3*sizeof(nmo_ref_t),_Alignof(nmo_ref_t));
+    curve->control_point_ids = nmo_arena_alloc(nmo_document_internal_arena(f->session),3*sizeof(nmo_ref_t),_Alignof(nmo_ref_t));
     if (curve->control_point_ids == NULL) return 0;
     const eng_vector_t positions[] = {{0,0,0},{4,4,0},{8,0,0}};
     for (size_t i = 0; i < 3; i++) {
@@ -142,7 +142,7 @@ TEST(engine_control_point_properties, initial_conditions_restore_live_and_serial
 {
     point_fixture_t g; begin(&g); commit(&g); set(g.f.engine,g.points[1],1,2,3,-7); eng_save_ic(g.f.engine,g.points[1]);
     set(g.f.engine,g.points[1],0,0,0,0); eng_restore_ic(g.f.engine,g.points[1]); properties(g.f.engine,g.points[1],1,2,3,-7);
-    nmo_arena_t *arena = nmo_session_get_arena(g.f.session); nmo_chunk_t *partial = nmo_chunk_create(arena); ASSERT_NOT_NULL(partial);
+    nmo_arena_t *arena = nmo_document_internal_arena(g.f.session); nmo_chunk_t *partial = nmo_chunk_create(arena); ASSERT_NOT_NULL(partial);
     partial->class_id = NMO_CID_CURVEPOINT; ASSERT_EQ(NMO_OK,nmo_chunk_start_write(partial));
     ASSERT_EQ(NMO_OK,nmo_chunk_write_identifier(partial,CK_STATESAVE_CURVEPOINTTCB));
     ASSERT_EQ(NMO_OK,nmo_chunk_write_float(partial,5)); ASSERT_EQ(NMO_OK,nmo_chunk_write_float(partial,6)); ASSERT_EQ(NMO_OK,nmo_chunk_write_float(partial,4)); nmo_chunk_close(partial);
@@ -396,7 +396,7 @@ TEST(engine_control_point_properties, loaded_and_copied_graphs_remap_point_targe
     fixture_commit_bare(&g.f,NULL);
     nmo_beobject_state_t *owner = fixture_state(&g.f,g.f.owner_id); owner->has_single_activity = 1; owner->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE;
     nmo_behavior_state_t *script = fixture_state(&g.f,g.f.script_id); script->has_single_activity = 1; script->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
-    const char *file_path = NMO_TEST_SCRATCH_FILE("engine_control_point_properties.cmo"); ASSERT_EQ(NMO_OK,nmo_session_save_file(g.f.session,file_path,NULL,NULL));
+    const char *file_path = NMO_TEST_SCRATCH_FILE("engine_control_point_properties.cmo"); ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(g.f.session,file_path,NULL,NULL));
     for (int started = 0; started < 2; started++) {
         engine_fixture_t host; fixture_begin_document(&host); fixture_begin_edit(&host);
         nmo_engine_options_t options = nmo_engine_options_default(); options.fail_on = NMO_ENGINE_FAIL_ALL; fixture_commit(&host,&options);

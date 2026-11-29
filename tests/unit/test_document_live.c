@@ -12,7 +12,6 @@
 #include "object/nmo_object_repository.h"
 #include "document/nmo_document.h"
 #include "document/nmo_document_live.h"
-#include "document/nmo_document.h"
 #include "../../src/document/nmo_runtime_kernel.h"
 #include "../../src/behavior/behavior_internal.h"
 #include "../../src/document/document_internal.h"
@@ -87,17 +86,17 @@ TEST(document_live, holds_back_derived_caches)
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = NULL;
     load(ctx, &document);
-    nmo_session_t *session = nmo_document_internal_session(document);
-    ASSERT_NOT_NULL(nmo_session_get_ref_graph(session));
+    nmo_document_t *session = document;
+    ASSERT_NOT_NULL(nmo_document_internal_ref_graph(session));
     ASSERT_NOT_NULL(nmo_document_internal_behavior_index(document));
 
     nmo_document_live_t *live = NULL;
     ASSERT_EQ(NMO_OK, nmo_document_live_begin(document, &live));
-    ASSERT_NULL(nmo_session_get_ref_graph(session));
+    ASSERT_NULL(nmo_document_internal_ref_graph(session));
     ASSERT_NULL(nmo_document_internal_behavior_index(document));
     nmo_document_live_end(live);
 
-    ASSERT_NOT_NULL(nmo_session_get_ref_graph(session));
+    ASSERT_NOT_NULL(nmo_document_internal_ref_graph(session));
     ASSERT_NOT_NULL(nmo_document_internal_behavior_index(document));
     nmo_document_release(document);
     nmo_context_release(ctx);

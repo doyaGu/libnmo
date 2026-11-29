@@ -19,7 +19,7 @@
 #include "object/builtin/nmo_behaviorlink_schemas.h"
 #include "core/nmo_array.h"
 #include "object/nmo_context.h"
-#include "../../src/document/nmo_session.h"
+#include "../../src/document/document_internal.h"
 #include "yyjson.h"
 
 #include <stdio.h>
@@ -206,7 +206,7 @@ static bool create_behavior_link_fixture(
         return false;
     }
 
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     if (session == NULL) {
         nmo_context_release(ctx);
         return false;
@@ -220,21 +220,21 @@ static bool create_behavior_link_fixture(
     nmo_object_id_t from_id = 0;
     nmo_object_id_t to_id = 0;
     bool ok =
-        nmo_session_create_object(session, NMO_CID_3DENTITY, "Owner",
+        nmo_document_internal_create_object(session, NMO_CID_3DENTITY, "Owner",
                                   (nmo_guid_t){0, 0}, &owner_id, &report) == NMO_OK &&
-        nmo_session_create_object(session, NMO_CID_BEHAVIOR, "Graph",
+        nmo_document_internal_create_object(session, NMO_CID_BEHAVIOR, "Graph",
                                   (nmo_guid_t){0, 0}, &behavior_id, &report) == NMO_OK &&
-        nmo_session_create_object(session, NMO_CID_BEHAVIOR, "Source",
+        nmo_document_internal_create_object(session, NMO_CID_BEHAVIOR, "Source",
                                   (nmo_guid_t){0, 0}, &source_behavior_id, &report) == NMO_OK &&
-        nmo_session_create_object(session, NMO_CID_BEHAVIOR, "Target",
+        nmo_document_internal_create_object(session, NMO_CID_BEHAVIOR, "Target",
                                   (nmo_guid_t){0, 0}, &target_behavior_id, &report) == NMO_OK &&
-        nmo_session_create_object(session, NMO_CID_BEHAVIORIO, "Out",
+        nmo_document_internal_create_object(session, NMO_CID_BEHAVIORIO, "Out",
                                   (nmo_guid_t){0, 0}, &from_id, &report) == NMO_OK &&
-        nmo_session_create_object(session, NMO_CID_BEHAVIORIO, "In",
+        nmo_document_internal_create_object(session, NMO_CID_BEHAVIORIO, "In",
                                   (nmo_guid_t){0, 0}, &to_id, &report) == NMO_OK;
 
     if (ok) {
-        nmo_object_repository_t *repo = nmo_session_get_repository(session);
+        nmo_object_repository_t *repo = nmo_document_internal_repository(session);
         nmo_object_t *owner_obj =
             repo ? nmo_object_repository_find_by_id(repo, owner_id) : NULL;
         nmo_object_t *behavior_obj =
@@ -283,7 +283,7 @@ static bool create_behavior_link_fixture(
         ok = nmo_save_file(session, path, &save_opts) == NMO_OK;
     }
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
     if (ok) {
         *out_behavior_id = behavior_id;
@@ -318,19 +318,19 @@ static bool create_sectioned_graph_interface_fixture(const char *path) {
         return false;
     }
 
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     if (session == NULL) {
         nmo_context_release(ctx);
         return false;
     }
 
-    bool ok = nmo_session_load_file(session, NMO_INTERFACE_EDIT_FIXTURE,
+    bool ok = nmo_document_internal_load_file(session, NMO_INTERFACE_EDIT_FIXTURE,
                                     NULL, NULL) == NMO_OK;
     if (ok) {
-        ok = nmo_session_ensure_behavior_acceleration(session) == NMO_OK;
+        ok = nmo_document_internal_ensure_behavior_acceleration(session) == NMO_OK;
     }
     if (ok) {
-        nmo_object_repository_t *repo = nmo_session_get_repository(session);
+        nmo_object_repository_t *repo = nmo_document_internal_repository(session);
         nmo_object_t *obj = repo
             ? nmo_object_repository_find_by_id(repo, NMO_INTERFACE_EDIT_TARGET_ID)
             : NULL;
@@ -350,7 +350,7 @@ static bool create_sectioned_graph_interface_fixture(const char *path) {
         ok = nmo_save_file(session, path, &save_opts) == NMO_OK;
     }
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
     return ok && file_exists(path);
 }

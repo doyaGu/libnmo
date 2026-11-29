@@ -33,8 +33,7 @@
 #include "object/nmo_object_repository.h"
 #include "object/nmo_statesave_ids.h"
 #include "document/nmo_document.h"
-#include "document/nmo_document.h"
-#include "../../src/document/nmo_session.h"
+#include "../../src/document/document_internal.h"
 
 #include <string.h>
 
@@ -51,7 +50,7 @@ typedef struct engine_fixture {
     size_t region_capacity;
 #endif
     nmo_context_t *ctx;
-    nmo_session_t *session;
+    nmo_document_t *session;
     nmo_object_repository_t *repo;
     nmo_object_id_t owner_id;
     nmo_object_id_t script_id; /* the first script */
@@ -68,7 +67,7 @@ static inline nmo_object_id_t fixture_create(engine_fixture_t *f, nmo_class_id_t
                                       const char *name)
 {
     nmo_object_id_t id = 0;
-    if (nmo_session_create_object(f->session, class_id, name, (nmo_guid_t){0, 0}, &id, NULL) !=
+    if (nmo_document_internal_create_object(f->session, class_id, name, (nmo_guid_t){0, 0}, &id, NULL) !=
         NMO_OK) {
         return 0;
     }
@@ -124,7 +123,7 @@ static inline nmo_object_id_t fixture_add_script(engine_fixture_t *f, const char
 static inline void fixture_install_messages(engine_fixture_t *f, const char *const *names,
                                             int32_t count)
 {
-    nmo_arena_t *arena = nmo_session_get_arena(f->session);
+    nmo_arena_t *arena = nmo_document_internal_arena(f->session);
     nmo_chunk_t *chunk = nmo_chunk_create(arena);
     ASSERT_NOT_NULL(chunk);
     ASSERT_EQ(NMO_OK, nmo_chunk_start_write(chunk));
@@ -143,13 +142,13 @@ static inline void fixture_install_messages(engine_fixture_t *f, const char *con
         .chunk = chunk,
         .flags = 0u,
     };
-    nmo_session_set_manager_data(f->session, manager, 1u);
+    nmo_document_internal_set_manager_data(f->session, manager, 1u);
 }
 
 /* Context, session and owner; add scripts, then fixture_begin_edit(). */
 static inline void fixture_install_behavior_budget(engine_fixture_t *f, int32_t budget, bool with_data)
 {
-    nmo_arena_t *arena = nmo_session_get_arena(f->session);
+    nmo_arena_t *arena = nmo_document_internal_arena(f->session);
     nmo_chunk_t *chunk = NULL;
     if (with_data) {
         chunk = nmo_chunk_create(arena);
@@ -163,7 +162,7 @@ static inline void fixture_install_behavior_budget(engine_fixture_t *f, int32_t 
     ASSERT_NOT_NULL(manager);
     *manager = (nmo_manager_data_t){.guid = NMO_MANAGER_GUID_BEHAVIOR, .chunk = chunk,
         .data_size = chunk != NULL ? (uint32_t)nmo_chunk_get_size(chunk) : 0};
-    nmo_session_set_manager_data(f->session, manager, 1);
+    nmo_document_internal_set_manager_data(f->session, manager, 1);
 }
 
 /* Context, session and owner; add scripts, then fixture_begin_edit(). */
@@ -172,9 +171,9 @@ static inline void fixture_begin_document_with_allocator(engine_fixture_t *f, co
     memset(f, 0, sizeof(*f));
     f->ctx = nmo_context_create(&(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR, .allocator = allocator});
     ASSERT_NOT_NULL(f->ctx);
-    f->session = nmo_session_create(f->ctx);
+    f->session = nmo_document_create(f->ctx, NULL);
     ASSERT_NOT_NULL(f->session);
-    f->repo = nmo_session_get_repository(f->session);
+    f->repo = nmo_document_internal_repository(f->session);
     f->owner_id = fixture_create(f, NMO_CID_3DENTITY, "Owner");
     ASSERT_TRUE(f->owner_id != 0);
 }
@@ -187,7 +186,7 @@ static inline void fixture_begin_document(engine_fixture_t *f)
 static inline void fixture_begin_edit(engine_fixture_t *f)
 {
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_session_borrow_document(f->session, &document));
+    document = nmo_document_retain(f->session);
     ASSERT_EQ(NMO_OK, nmo_script_edit_begin(document, "engine fixture", &f->tx));
     nmo_document_release(document);
 }
@@ -283,7 +282,7 @@ static inline void fixture_make_engine(engine_fixture_t *f, const nmo_engine_opt
 {
     ASSERT_EQ(NMO_OK, nmo_script_edit_commit(f->tx));
     f->tx = NULL;
-    ASSERT_EQ(NMO_OK, nmo_session_borrow_document(f->session, &f->document));
+    f->document = nmo_document_retain(f->session);
 #ifdef NMO_HAS_CHECKPOINTS
     if (f->region_capacity) {
         ASSERT_EQ(NMO_OK, nmo_engine_create_with_region(f->document, options, f->region_capacity, &f->engine));
@@ -322,7 +321,7 @@ static inline void fixture_end(engine_fixture_t *f)
     if (f->document != NULL) {
         nmo_document_release(f->document);
     }
-    nmo_session_destroy(f->session);
+    nmo_document_release(f->session);
     nmo_context_release(f->ctx);
 }
 
@@ -340,5 +339,11 @@ static inline void read_value(engine_fixture_t *f, nmo_object_id_t param, void *
     ASSERT_TRUE(data_size >= size);
     memcpy(out, data, size);
 }
+
+/* Old names kept for test_cli_behavior_run.c and test_physics_ivp.c, which are
+ * being changed elsewhere; delete once they use the document names. */
+#define nmo_session_save_file(document, path, options, report) \
+    nmo_document_internal_save_file((document), (path), (options), (report))
+#define nmo_session_get_arena(document) nmo_document_internal_arena(document)
 
 #endif /* NMO_TEST_ENGINE_FIXTURE_H */

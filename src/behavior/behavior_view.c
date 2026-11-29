@@ -156,7 +156,7 @@ nmo_status_t nmo_behavior_view_describe_boundary(
     }
 
     nmo_behavior_boundary_view_clear(out_view);
-    if (nmo_document_internal_context(document) == NULL) {
+    if (nmo_document_get_context(document) == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
 

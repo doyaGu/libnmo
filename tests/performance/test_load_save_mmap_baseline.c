@@ -85,18 +85,18 @@ static int benchmark_load_ms(
 
     double start = test_get_time_ms();
     for (size_t i = 0; i < iterations; i++) {
-        nmo_session_t *session = nmo_session_create(ctx);
+        nmo_document_t *session = nmo_document_create(ctx, NULL);
         if (session == NULL) {
             return 0;
         }
 
         int status = nmo_load_file(session, path, NULL);
         if (status != NMO_OK) {
-            nmo_session_destroy(session);
+            nmo_document_release(session);
             return 0;
         }
 
-        nmo_session_destroy(session);
+        nmo_document_release(session);
     }
     *out_ms = (test_get_time_ms() - start) / (double)iterations;
     return 1;
@@ -113,12 +113,12 @@ static int benchmark_save_ms(
         return 0;
     }
 
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     if (session == NULL) {
         return 0;
     }
     if (nmo_load_file(session, path, NULL) != NMO_OK) {
-        nmo_session_destroy(session);
+        nmo_document_release(session);
         return 0;
     }
 
@@ -132,7 +132,7 @@ static int benchmark_save_ms(
         save_opts.flags |= NMO_SAVE_REQUIRE_SCHEMA;
         int status = nmo_save_file(session, output_path, &save_opts);
         if (status != NMO_OK) {
-            nmo_session_destroy(session);
+            nmo_document_release(session);
             remove(output_path);
             return 0;
         }
@@ -140,7 +140,7 @@ static int benchmark_save_ms(
     }
 
     *out_ms = (test_get_time_ms() - start) / (double)iterations;
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     return 1;
 }
 

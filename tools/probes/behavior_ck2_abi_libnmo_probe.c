@@ -3,11 +3,11 @@
 #include "format/nmo_manager_registry.h"
 #include "object/nmo_context.h"
 #include "../../src/document/nmo_runtime_kernel.h"
-#include "../../src/document/nmo_session.h"
+#include "../../src/document/document_internal.h"
 
 #include <stdio.h>
 
-static int run(nmo_context_t *context, nmo_session_t *session, const char *native, const char *bridge)
+static int run(nmo_context_t *context, nmo_document_t *document, const char *native, const char *bridge)
 {
     nmo_extension_registry_t *extensions = nmo_context_get_extension_registry(context);
     nmo_manager_registry_t *managers = nmo_context_get_manager_registry(context);
@@ -25,7 +25,7 @@ static int run(nmo_context_t *context, nmo_session_t *session, const char *nativ
     const unsigned *frames = manager != NULL ? manager->user_data : NULL;
     nmo_runtime_report_t report;
     nmo_runtime_request_t request = {.kind = NMO_RUNTIME_OP_LOAD};
-    if (frames == NULL || *frames != 0 || nmo_runtime_kernel_finalize_load(session, &request, &report) != NMO_OK ||
+    if (frames == NULL || *frames != 0 || nmo_runtime_kernel_finalize_load(document, &request, &report) != NMO_OK ||
         report.manager_event_errors != 0 || *frames != 1) {
         fputs("The libnmo post-load event did not execute the CK2 plugin's frame callback\n", stderr);
         return 1;
@@ -44,9 +44,9 @@ int main(int argc, char **argv)
     if (argc != 3) return 2;
     nmo_context_t *context = nmo_context_create(NULL);
     if (context == NULL) return 1;
-    nmo_session_t *session = nmo_session_create(context);
-    int status = session != NULL ? run(context, session, argv[1], argv[2]) : 1;
-    if (session != NULL) nmo_session_destroy(session);
+    nmo_document_t *document = nmo_document_create(context, NULL);
+    int status = document != NULL ? run(context, document, argv[1], argv[2]) : 1;
+    if (document != NULL) nmo_document_release(document);
     nmo_context_release(context);
     return status;
 }

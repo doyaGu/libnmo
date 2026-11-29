@@ -36,7 +36,7 @@ extern "C" {
 #endif
 
 /* Forward declarations */
-typedef struct nmo_session nmo_session_t;
+typedef struct nmo_document nmo_document_t;
 typedef struct nmo_allocator nmo_allocator_t;
 typedef struct nmo_object_repository nmo_object_repository_t;
 typedef struct nmo_object nmo_object_t;
@@ -117,7 +117,7 @@ typedef enum nmo_load_flags {
 /**
  * @brief Amount of file data to materialize during load.
  *
- * Every profile but FULL leaves the session read only: it cannot be changed or
+ * Every profile but FULL leaves the document read only: it cannot be changed or
  * saved, nor loaded into again.
  */
 typedef enum nmo_load_profile {
@@ -127,7 +127,7 @@ typedef enum nmo_load_profile {
     /**
      * The object table: every object with its id, class, name and chunk, and
      * the manager chunks, but no object state, and no manager or finalize
-     * hooks. nmo_session_load_object_state() parses an object's state when it
+     * hooks. nmo_document_load_object_state() parses an object's state when it
      * is needed.
      */
     NMO_LOAD_PROFILE_OBJECTS
@@ -183,14 +183,14 @@ typedef struct nmo_load_stats {
 /**
  * @brief Create a deserializer for phased file loading
  *
- * @param session Session to load into
+ * @param document Document to load into
  * @param io      IO interface (ownership transferred to deserializer)
  * @param options Load options (NULL for defaults)
  * @return Deserializer context, or NULL on error
  * @ownership owned
  */
 NMO_API nmo_deserializer_t *nmo_deserializer_create(
-    nmo_session_t *session,
+    nmo_document_t *document,
     nmo_io_interface_t *io,
     const nmo_load_options_t *options);
 

@@ -143,7 +143,7 @@ static void collect_reference_stats(
     }
 
     nmo_runtime_load_stats_t finish_stats = {0};
-    if (nmo_document_internal_get_runtime_load_stats(document, &finish_stats) == NMO_OK) {
+    if (nmo_document_get_runtime_load_stats(document, &finish_stats) == NMO_OK) {
         stats->references.total_references = finish_stats.references.total;
         stats->references.resolved = finish_stats.references.resolved;
         stats->references.unresolved = finish_stats.references.unresolved;

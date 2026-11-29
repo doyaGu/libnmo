@@ -1,16 +1,16 @@
 /**
- * @file nmo_session_pipeline.h
- * @brief Advanced session pipeline/state staging helpers.
+ * @file nmo_document_internal_pipeline.h
+ * @brief Load pipeline staging helpers for the document's state.
  *
  * These APIs are public for in-tree load/save plumbing, diagnostics staging,
  * and specialized C consumers. They are intentionally not part of the default
- * stable workflow/query surface exposed by nmo_session.h.
+ * stable workflow/query surface exposed by document/nmo_document.h.
  */
 
-#ifndef NMO_SESSION_PIPELINE_H
-#define NMO_SESSION_PIPELINE_H
+#ifndef NMO_DOCUMENT_PIPELINE_H
+#define NMO_DOCUMENT_PIPELINE_H
 
-#include "nmo_session.h"
+#include "document/nmo_document.h"
 #include "nmo_types.h"
 #include "core/nmo_error.h"
 
@@ -32,7 +32,7 @@ typedef struct nmo_object nmo_object_t;
 typedef struct nmo_index_stats nmo_index_stats_t;
 
 /*
- * Pipeline staging and raw session-state setters remain public for advanced C
+ * Pipeline staging and raw document-state setters remain public for advanced C
  * consumers and in-tree loader/save orchestration, but they are not the
  * default binding-facing workflow contract.
  */
@@ -54,12 +54,12 @@ typedef struct nmo_behavior_interface_diagnostics {
     size_t first_error_chunk_dwords;
 } nmo_behavior_interface_diagnostics_t;
 
-NMO_API nmo_chunk_pool_t *nmo_session_get_chunk_pool(
-    const nmo_session_t *session);
-NMO_API nmo_shadow_storage_t *nmo_session_get_shadow_storage(
-    const nmo_session_t *session);
-NMO_API nmo_chunk_pool_t *nmo_session_ensure_chunk_pool(
-    nmo_session_t *session,
+NMO_API nmo_chunk_pool_t *nmo_document_internal_get_chunk_pool(
+    const nmo_document_t *document);
+NMO_API nmo_shadow_storage_t *nmo_document_internal_get_shadow_storage(
+    const nmo_document_t *document);
+NMO_API nmo_chunk_pool_t *nmo_document_internal_ensure_chunk_pool(
+    nmo_document_t *document,
     size_t initial_capacity_hint);
 /**
  * @brief An object id without the reference flag
@@ -68,23 +68,23 @@ NMO_API nmo_chunk_pool_t *nmo_session_ensure_chunk_pool(
  * NMO_OBJECT_REFERENCE_FLAG; the id itself is the rest.
  */
 NMO_API uint32_t nmo_id_sanitize(uint32_t raw_id);
-NMO_API nmo_object_index_t *nmo_session_get_object_index(
-    const nmo_session_t *session);
-NMO_API nmo_status_t nmo_session_get_object_index_stats(
-    const nmo_session_t *session,
+NMO_API nmo_object_index_t *nmo_document_internal_get_object_index(
+    const nmo_document_t *document);
+NMO_API nmo_status_t nmo_document_internal_get_object_index_stats(
+    const nmo_document_t *document,
     nmo_index_stats_t *stats);
 
 /**
- * @brief Set the session-owned object index directly.
+ * @brief Set the document-owned object index directly.
  *
  * Advanced staging helper used by the runtime load pipeline.
  */
-NMO_API void nmo_session_set_object_index(
-    nmo_session_t *session,
+NMO_API void nmo_document_internal_set_object_index(
+    nmo_document_t *document,
     nmo_object_index_t *index);
 
 #ifdef __cplusplus
 }
 #endif
 
-#endif /* NMO_SESSION_PIPELINE_H */
+#endif /* NMO_DOCUMENT_PIPELINE_H */

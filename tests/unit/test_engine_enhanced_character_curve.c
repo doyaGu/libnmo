@@ -26,7 +26,7 @@ static nmo_object_id_t path(engine_fixture_t *f, const eng_vector_t *points, siz
     nmo_curve_state_t *state = fixture_state(f,id);
     if (state == NULL) return 0;
     state->control_point_count = (uint32_t)count;
-    state->control_point_ids = nmo_arena_alloc(nmo_session_get_arena(f->session),count*sizeof(nmo_ref_t),_Alignof(nmo_ref_t));
+    state->control_point_ids = nmo_arena_alloc(nmo_document_internal_arena(f->session),count*sizeof(nmo_ref_t),_Alignof(nmo_ref_t));
     if (count != 0 && state->control_point_ids == NULL) return 0;
     for (size_t i = 0; i < count; i++) {
         nmo_object_id_t point = fixture_create(f,NMO_CID_CURVEPOINT,"Point");
@@ -45,7 +45,7 @@ static nmo_object_id_t clip(enhanced_fixture_t *g, const char *name, float start
     engine_fixture_t *f = &g->f;
     nmo_object_id_t channel = fixture_create(f,NMO_CID_OBJECTANIMATION,name);
     nmo_objectanimation_state_t *part = fixture_state(f,channel);
-    nmo_arena_t *arena = nmo_session_get_arena(f->session);
+    nmo_arena_t *arena = nmo_document_internal_arena(f->session);
     float *keys = nmo_arena_alloc(arena,8*sizeof(float),_Alignof(float));
     nmo_objanim_controller_t *controller = nmo_arena_alloc(arena,sizeof(*controller),_Alignof(nmo_objanim_controller_t));
     if (part == NULL || keys == NULL || controller == NULL) return 0;
@@ -297,7 +297,7 @@ TEST(engine_enhanced_character_curve, loaded_and_copied_followers_bind_their_own
     nmo_behavior_state_t *script = fixture_state(&source.f,source.f.script_id);
     script->has_single_activity = 1; script->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
     const char *file_path = NMO_TEST_SCRATCH_FILE("engine_enhanced_character_curve.cmo");
-    ASSERT_EQ(NMO_OK,nmo_session_save_file(source.f.session,file_path,NULL,NULL));
+    ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(source.f.session,file_path,NULL,NULL));
     for (int started = 0; started < 2; started++) {
         enhanced_fixture_t host = {0}; fixture_begin_document(&host.f); fixture_begin_edit(&host.f);
         nmo_engine_options_t options = nmo_engine_options_default(); options.fail_on = NMO_ENGINE_FAIL_ALL;

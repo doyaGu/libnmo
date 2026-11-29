@@ -10,7 +10,6 @@
 #include "object/nmo_object_repository.h"
 #include "document_internal.h"
 #include "object/nmo_context.h"
-#include "nmo_session.h"
 #include "type/nmo_type_system.h"
 
 #include <ctype.h>

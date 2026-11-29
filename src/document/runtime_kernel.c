@@ -2,8 +2,8 @@
 #include "../object/object_storage_internal.h"
 
 #include "object/nmo_context.h"
-#include "nmo_session.h"
-#include "nmo_session_pipeline.h"
+#include "document_internal.h"
+#include "nmo_document_pipeline.h"
 #include "object/nmo_edit_flags.h"
 #include "core/nmo_arena.h"
 #include "core/nmo_logger.h"
@@ -21,7 +21,6 @@
 #include "type/nmo_type_runtime.h"
 #include "type/nmo_type_system.h"
 #include "type/nmo_object_guids.h"
-#include "session_internal.h"
 #include <string.h>
 
 /* ── Report init ───────────────────────────────────────────────── */
@@ -64,16 +63,16 @@ static void runtime_load_perf_end(nmo_load_perf_stats_t *stats,
 }
 
 static int runtime_dispatch_manager_event(
-    nmo_session_t *session,
+    nmo_document_t *document,
     nmo_runtime_event_kind_t event_kind,
     const nmo_runtime_event_ctx_t *template_ctx,
     uint32_t *out_errors)
 {
-    if (session == NULL) {
+    if (document == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    nmo_context_t *ctx = nmo_session_get_context(session);
+    nmo_context_t *ctx = nmo_document_get_context(document);
     if (ctx == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -108,7 +107,7 @@ static int runtime_dispatch_manager_event(
             event_ctx.manager_guid = manager->guid;
         }
 
-        int event_result = nmo_manager_invoke_event(manager, session, &event_ctx);
+        int event_result = nmo_manager_invoke_event(manager, document, &event_ctx);
         if (event_result != NMO_OK) {
             errors++;
         }
@@ -188,7 +187,7 @@ static size_t runtime_build_create_plan(
 
 static int runtime_create_state_layers(
     void *state,
-    nmo_session_t *session,
+    nmo_document_t *document,
     const runtime_created_layer_t *plan,
     size_t plan_count,
     runtime_created_layer_t *out_created_layers,
@@ -210,7 +209,7 @@ static int runtime_create_state_layers(
 
         uint8_t *layer_state = (uint8_t *)state + plan[i].offset;
         int result = nmo_object_create_state_layer(
-            layer_state, layer_type, session, &session->allocator);
+            layer_state, layer_type, document, &document->allocator);
         if (result != NMO_OK) {
             return result;
         }
@@ -251,14 +250,14 @@ static void runtime_destroy_state_layers(
 /* ── Create operation ──────────────────────────────────────────── */
 
 void nmo_runtime_destroy_object_state(
-    nmo_session_t *session,
+    nmo_document_t *document,
     nmo_object_t *object)
 {
-    if (session == NULL || object == NULL || object->state == NULL) {
+    if (document == NULL || object == NULL || object->state == NULL) {
         return;
     }
 
-    nmo_context_t *ctx = nmo_session_get_context(session);
+    nmo_context_t *ctx = nmo_document_get_context(document);
     const nmo_type_runtime_t *type_rt =
         (ctx != NULL) ? nmo_context_get_type_runtime(ctx) : NULL;
     const nmo_type_descriptor_t *type =
@@ -271,26 +270,26 @@ void nmo_runtime_destroy_object_state(
     size_t destroy_count = runtime_build_create_plan(
         type_rt->types, type, destroy_plan, RUNTIME_MAX_HIERARCHY_DEPTH);
     runtime_destroy_state_layers(
-        object->state, session, destroy_plan, destroy_count);
+        object->state, document, destroy_plan, destroy_count);
 }
 
 static int runtime_execute_create(
-    nmo_session_t *session,
+    nmo_document_t *document,
     const nmo_runtime_request_t *request,
     nmo_runtime_report_t *report)
 {
-    if (session == NULL || request == NULL) {
+    if (document == NULL || request == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    nmo_context_t *ctx = nmo_session_get_context(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
-    nmo_arena_t *arena = nmo_session_get_arena(session);
+    nmo_context_t *ctx = nmo_document_get_context(document);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
+    nmo_arena_t *arena = nmo_document_internal_arena(document);
     if (ctx == NULL || repo == NULL || arena == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
 
-    const nmo_allocator_t *alloc = &session->allocator;
+    const nmo_allocator_t *alloc = &document->allocator;
     nmo_object_t *object = nmo_object_create(
         alloc,
         NMO_OBJECT_ID_NONE,
@@ -337,14 +336,14 @@ static int runtime_execute_create(
                 type_rt->types, type, create_plan, RUNTIME_MAX_HIERARCHY_DEPTH);
             int create_result = runtime_create_state_layers(
                 object->state,
-                session,
+                document,
                 create_plan,
                 plan_count,
                 created_layers,
                 RUNTIME_MAX_HIERARCHY_DEPTH,
                 &created_count);
             if (create_result != NMO_OK) {
-                runtime_destroy_state_layers(object->state, session, created_layers, created_count);
+                runtime_destroy_state_layers(object->state, document, created_layers, created_count);
                 nmo_object_destroy(object);
                 return create_result;
             }
@@ -354,7 +353,7 @@ static int runtime_execute_create(
     nmo_object_t *owned = object;
     int add_result = nmo_object_repository_add(repo, &owned);
     if (add_result != NMO_OK) {
-        nmo_runtime_destroy_object_state(session, object);
+        nmo_runtime_destroy_object_state(document, object);
         nmo_object_destroy(object);
         return add_result;
     }
@@ -373,18 +372,18 @@ static int runtime_execute_create(
 /* ── Clone + Copy operation ────────────────────────────────────── */
 
 static int runtime_clone_object(
-    nmo_session_t *session,
+    nmo_document_t *document,
     const nmo_object_t *source,
     const nmo_type_descriptor_t *type,
     nmo_object_t **out_clone)
 {
-    if (session == NULL || source == NULL || out_clone == NULL) {
+    if (document == NULL || source == NULL || out_clone == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     *out_clone = NULL;
 
-    const nmo_allocator_t *alloc = &session->allocator;
-    nmo_arena_t *arena = nmo_session_get_arena(session);
+    const nmo_allocator_t *alloc = &document->allocator;
+    nmo_arena_t *arena = nmo_document_internal_arena(document);
     if (arena == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -437,7 +436,7 @@ static int runtime_clone_object(
 }
 
 static int runtime_rollback_copies(
-    nmo_session_t *session,
+    nmo_document_t *document,
     nmo_object_repository_t *repo,
     nmo_object_t **clones,
     size_t clone_count)
@@ -453,7 +452,7 @@ static int runtime_rollback_copies(
         nmo_object_t *detached = NULL;
         int take_result = nmo_object_repository_take(repo, clone->id, &detached);
         if (take_result == NMO_OK && detached != NULL) {
-            nmo_runtime_destroy_object_state(session, detached);
+            nmo_runtime_destroy_object_state(document, detached);
             nmo_object_destroy(detached);
         } else if (rollback_result == NMO_OK) {
             rollback_result = take_result != NMO_OK
@@ -465,27 +464,27 @@ static int runtime_rollback_copies(
 }
 
 static int runtime_abort_copy(
-    nmo_session_t *session,
+    nmo_document_t *document,
     nmo_object_repository_t *repo,
     nmo_object_t **clones,
     size_t clone_count,
     int operation_result)
 {
     int rollback_result = runtime_rollback_copies(
-        session, repo, clones, clone_count);
+        document, repo, clones, clone_count);
     return rollback_result != NMO_OK ? rollback_result : operation_result;
 }
 
 static nmo_status_t runtime_fit_layer_cells(
-    nmo_session_t *session, nmo_object_repository_t *repo,
+    nmo_document_t *document, nmo_object_repository_t *repo,
     const nmo_type_registry_t *types, nmo_object_t *const *objects, size_t count);
 
 static int runtime_execute_copy(
-    nmo_session_t *session,
+    nmo_document_t *document,
     const nmo_runtime_request_t *request,
     nmo_runtime_report_t *report)
 {
-    if (session == NULL || request == NULL) {
+    if (document == NULL || request == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
@@ -495,14 +494,14 @@ static int runtime_execute_copy(
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    nmo_context_t *ctx = nmo_session_get_context(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_context_t *ctx = nmo_document_get_context(document);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     const nmo_type_runtime_t *type_rt = (ctx != NULL) ? nmo_context_get_type_runtime(ctx) : NULL;
     if (repo == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
 
-    nmo_arena_t *arena = nmo_session_get_arena(session);
+    nmo_arena_t *arena = nmo_document_internal_arena(document);
     if (arena == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -570,19 +569,19 @@ static int runtime_execute_copy(
         nmo_object_t *src = sources[i];
         const nmo_type_descriptor_t *type = types[i];
         nmo_object_t *clone = NULL;
-        int clone_result = runtime_clone_object(session, src, type, &clone);
+        int clone_result = runtime_clone_object(document, src, type, &clone);
         if (clone_result != NMO_OK) {
             return runtime_abort_copy(
-                session, repo, clones, copied_count, clone_result);
+                document, repo, clones, copied_count, clone_result);
         }
 
         nmo_object_t *owned = clone;
         int add_result = nmo_object_repository_add(repo, &owned);
         if (add_result != NMO_OK) {
-            nmo_runtime_destroy_object_state(session, clone);
+            nmo_runtime_destroy_object_state(document, clone);
             nmo_object_destroy(clone);
             return runtime_abort_copy(
-                session, repo, clones, copied_count, add_result);
+                document, repo, clones, copied_count, add_result);
         }
 
         clones[copied_count] = clone;
@@ -592,14 +591,14 @@ static int runtime_execute_copy(
     nmo_id_remap_t *copy_remap = nmo_id_remap_create(arena);
     if (copy_remap == NULL) {
         return runtime_abort_copy(
-            session, repo, clones, copied_count, NMO_ERR_NOMEM);
+            document, repo, clones, copied_count, NMO_ERR_NOMEM);
     }
 
     for (size_t i = 0; i < copied_count; i++) {
         nmo_status_t add_st = nmo_id_remap_add(copy_remap, sources[i]->id, clones[i]->id);
         if (add_st != NMO_OK) {
             return runtime_abort_copy(
-                session, repo, clones, copied_count, add_st);
+                document, repo, clones, copied_count, add_st);
         }
     }
 
@@ -620,14 +619,14 @@ static int runtime_execute_copy(
                 report->object_hook_errors++;
             }
             return runtime_abort_copy(
-                session, repo, clones, copied_count, hook_result);
+                document, repo, clones, copied_count, hook_result);
         }
 
         hook_result = runtime_fit_layer_cells(
-            session, repo, type_rt->types, &clone, 1u);
+            document, repo, type_rt->types, &clone, 1u);
         if (hook_result != NMO_OK) {
             return runtime_abort_copy(
-                session, repo, clones, copied_count, hook_result);
+                document, repo, clones, copied_count, hook_result);
         }
 
         if (type->vtable != NULL && type->vtable->prepare_dependencies != NULL) {
@@ -638,7 +637,7 @@ static int runtime_execute_copy(
                     report->object_hook_errors++;
                 }
                 return runtime_abort_copy(
-                    session, repo, clones, copied_count, hook_result);
+                    document, repo, clones, copied_count, hook_result);
             }
         }
 
@@ -650,7 +649,7 @@ static int runtime_execute_copy(
                     report->object_hook_errors++;
                 }
                 return runtime_abort_copy(
-                    session, repo, clones, copied_count, hook_result);
+                    document, repo, clones, copied_count, hook_result);
             }
         }
     }
@@ -670,7 +669,7 @@ static int runtime_execute_copy(
 
 /* Match CKLayer's owner-sized cell copies once all states and reference
  * mappings are available, independently of load/copy order. */
-static nmo_status_t runtime_fit_layer_cells(nmo_session_t *session,
+static nmo_status_t runtime_fit_layer_cells(nmo_document_t *document,
                                             nmo_object_repository_t *repo,
                                             const nmo_type_registry_t *types,
                                             nmo_object_t *const *objects,
@@ -699,7 +698,7 @@ static nmo_status_t runtime_fit_layer_cells(nmo_session_t *session,
         NMO_VALIDATE_BYTES(layer->square_data, layer->square_data_size, "layer cells");
         if ((layer->square_data_size & 3u) != 0u) return NMO_ERR_INVALID_FORMAT;
         nmo_arena_t *arena = nmo_object_get_storage_arena(object);
-        if (arena == NULL) arena = nmo_session_get_arena(session);
+        if (arena == NULL) arena = nmo_document_internal_arena(document);
         void *fitted = nmo_arena_alloc(arena, bytes, _Alignof(uint32_t));
         if (fitted == NULL) return NMO_ERR_NOMEM;
         memset(fitted, 0, bytes);
@@ -749,19 +748,19 @@ static nmo_status_t runtime_fill_reference_stats(
     return NMO_OK;
 }
 
-nmo_status_t nmo_session_internal_count_references(
-    const nmo_session_t *session,
+nmo_status_t nmo_document_internal_count_references(
+    const nmo_document_t *document,
     nmo_runtime_load_stats_t *stats)
 {
-    if (session == NULL || stats == NULL) {
+    if (document == NULL || stats == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    /* Counting only reads the session: the resolver is a temporary one. */
-    nmo_session_t *readable = (nmo_session_t *)session;
-    nmo_context_t *ctx = nmo_session_get_context(readable);
-    nmo_object_repository_t *repo = nmo_session_get_repository(readable);
+    /* Counting only reads the document: the resolver is a temporary one. */
+    nmo_document_t *readable = (nmo_document_t *)document;
+    nmo_context_t *ctx = nmo_document_get_context(readable);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(readable);
     const nmo_type_runtime_t *type_rt = ctx != NULL ? nmo_context_get_type_runtime(ctx) : NULL;
-    nmo_arena_t *session_arena = nmo_session_get_arena(readable);
+    nmo_arena_t *session_arena = nmo_document_internal_arena(readable);
     if (repo == NULL || type_rt == NULL || type_rt->types == NULL || session_arena == NULL) {
         return NMO_OK;
     }
@@ -790,11 +789,11 @@ nmo_status_t nmo_session_internal_count_references(
 }
 
 nmo_status_t nmo_runtime_kernel_finalize_load(
-    nmo_session_t *session,
+    nmo_document_t *document,
     const nmo_runtime_request_t *request,
     nmo_runtime_report_t *out_report)
 {
-    if (session == NULL) {
+    if (document == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
@@ -808,8 +807,8 @@ nmo_status_t nmo_runtime_kernel_finalize_load(
         strict_mode = 1;
     }
 
-    nmo_context_t *ctx = nmo_session_get_context(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_context_t *ctx = nmo_document_get_context(document);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     nmo_logger_t *logger = (ctx != NULL) ? nmo_context_get_logger(ctx) : NULL;
     const nmo_type_runtime_t *type_rt = (ctx != NULL) ? nmo_context_get_type_runtime(ctx) : NULL;
 
@@ -817,9 +816,9 @@ nmo_status_t nmo_runtime_kernel_finalize_load(
     memset(&finish_stats, 0, sizeof(finish_stats));
     nmo_load_perf_stats_t *perf_stats = runtime_load_perf_stats(request);
 
-    /* A strict load registered its references in the session's resolver. */
+    /* A strict load registered its references in the document's resolver. */
     int references_counted = 0;
-    nmo_reference_resolver_t *resolver = nmo_session_get_reference_resolver(session);
+    nmo_reference_resolver_t *resolver = nmo_document_internal_get_reference_resolver(document);
     if (resolver != NULL) {
         uint64_t reference_start = runtime_load_perf_begin(perf_stats);
         nmo_status_t resolve_result = runtime_fill_reference_stats(resolver, &finish_stats);
@@ -830,13 +829,13 @@ nmo_status_t nmo_runtime_kernel_finalize_load(
         references_counted = 1;
 
         /* The references were registered to count what resolves; nothing
-         * points into them, so they go with the load instead of the session. */
-        nmo_session_reset_reference_resolver(session);
+         * points into them, so they go with the load instead of the document. */
+        nmo_document_internal_reset_reference_resolver(document);
     }
 
     /* Strict mode: fail if any references are unresolved */
     if (strict_mode && finish_stats.references.unresolved > 0) {
-        nmo_session_set_runtime_load_stats(session, &finish_stats);
+        nmo_document_internal_set_runtime_load_stats(document, &finish_stats);
         if (logger != NULL) {
             nmo_log(logger, NMO_LOG_ERROR,
                     "Strict mode: %u unresolved references",
@@ -908,15 +907,15 @@ nmo_status_t nmo_runtime_kernel_finalize_load(
 
     if (repo != NULL && type_rt != NULL && type_rt->types != NULL) {
         NMO_RETURN_IF_ERROR(runtime_fit_layer_cells(
-            session, repo, type_rt->types, NULL, nmo_object_repository_get_count(repo)));
+            document, repo, type_rt->types, NULL, nmo_object_repository_get_count(repo)));
     }
 
     /* Post-load callback (e.g., build behavior index) */
     {
-        const nmo_runtime_ops_t *ops = nmo_session_get_runtime_ops(session);
+        const nmo_runtime_ops_t *ops = nmo_document_internal_get_runtime_ops(document);
         if (ops && ops->post_load) {
             uint64_t behavior_start = runtime_load_perf_begin(perf_stats);
-            ops->post_load(session);
+            ops->post_load(document);
             runtime_load_perf_end(perf_stats, NMO_LOAD_PERF_BEHAVIOR_POST_LOAD, behavior_start);
         }
     }
@@ -924,7 +923,7 @@ nmo_status_t nmo_runtime_kernel_finalize_load(
     uint32_t manager_errors = 0;
     uint64_t manager_start = runtime_load_perf_begin(perf_stats);
     (void)runtime_dispatch_manager_event(
-        session,
+        document,
         NMO_RUNTIME_EVENT_POST_LOAD,
         NULL,
         &manager_errors);
@@ -936,7 +935,7 @@ nmo_status_t nmo_runtime_kernel_finalize_load(
     }
 
     uint64_t index_start = runtime_load_perf_begin(perf_stats);
-    nmo_status_t index_result = nmo_session_rebuild_indexes(session, NMO_INDEX_BUILD_ALL);
+    nmo_status_t index_result = nmo_document_internal_rebuild_indexes(document, NMO_INDEX_BUILD_ALL);
     runtime_load_perf_end(perf_stats, NMO_LOAD_PERF_INDEX_REBUILD, index_start);
     if (index_result != NMO_OK && logger != NULL) {
         nmo_log(logger, NMO_LOG_WARN,
@@ -947,7 +946,7 @@ nmo_status_t nmo_runtime_kernel_finalize_load(
     }
 
     finish_stats.flags = 0;
-    nmo_session_internal_set_load_stats(session, &finish_stats, references_counted);
+    nmo_document_internal_set_load_stats(document, &finish_stats, references_counted);
 
     if (out_report != NULL) {
         out_report->status = NMO_OK;
@@ -958,11 +957,11 @@ nmo_status_t nmo_runtime_kernel_finalize_load(
 /* ── Kernel dispatcher ─────────────────────────────────────────── */
 
 nmo_status_t nmo_runtime_kernel_execute(
-    nmo_session_t *session,
+    nmo_document_t *document,
     const nmo_runtime_request_t *request,
     nmo_runtime_report_t *out_report)
 {
-    if (session == NULL || request == NULL) {
+    if (document == NULL || request == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
@@ -971,9 +970,9 @@ nmo_status_t nmo_runtime_kernel_execute(
     nmo_status_t result = NMO_OK;
     switch (request->kind) {
         case NMO_RUNTIME_OP_LOAD: {
-            const nmo_runtime_ops_t *ops = nmo_session_get_runtime_ops(session);
+            const nmo_runtime_ops_t *ops = nmo_document_internal_get_runtime_ops(document);
             if (ops && ops->load_file)
-                result = ops->load_file(session,
+                result = ops->load_file(document,
                     request->payload.load.path,
                     request->payload.load.options);
             else
@@ -981,9 +980,9 @@ nmo_status_t nmo_runtime_kernel_execute(
             break;
         }
         case NMO_RUNTIME_OP_SAVE: {
-            const nmo_runtime_ops_t *ops = nmo_session_get_runtime_ops(session);
+            const nmo_runtime_ops_t *ops = nmo_document_internal_get_runtime_ops(document);
             if (ops && ops->save_file)
-                result = ops->save_file(session,
+                result = ops->save_file(document,
                     request->payload.save.path,
                     request->payload.save.options);
             else
@@ -991,42 +990,42 @@ nmo_status_t nmo_runtime_kernel_execute(
             break;
         }
         case NMO_RUNTIME_OP_CREATE:
-            result = runtime_execute_create(session, request, out_report);
+            result = runtime_execute_create(document, request, out_report);
             if (result == NMO_OK &&
                 (request->flags & NMO_RUNTIME_REQUEST_DEFER_CACHE_INVALIDATION) == 0u) {
                 (void)nmo_runtime_apply_edit_flags(
-                    session,
+                    document,
                     NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH | NMO_DOCUMENT_EDIT_REFERENCES);
             }
             break;
         case NMO_RUNTIME_OP_COPY:
             (void)runtime_dispatch_manager_event(
-                session, NMO_RUNTIME_EVENT_PRE_COPY, NULL,
+                document, NMO_RUNTIME_EVENT_PRE_COPY, NULL,
                 out_report != NULL ? &out_report->manager_event_errors : NULL);
-            result = runtime_execute_copy(session, request, out_report);
+            result = runtime_execute_copy(document, request, out_report);
             if (result == NMO_OK &&
                 (request->flags & NMO_RUNTIME_REQUEST_DEFER_CACHE_INVALIDATION) == 0u) {
                 (void)nmo_runtime_apply_edit_flags(
-                    session,
+                    document,
                     NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH | NMO_DOCUMENT_EDIT_REFERENCES);
             }
             (void)runtime_dispatch_manager_event(
-                session, NMO_RUNTIME_EVENT_POST_COPY, NULL,
+                document, NMO_RUNTIME_EVENT_POST_COPY, NULL,
                 out_report != NULL ? &out_report->manager_event_errors : NULL);
             break;
         case NMO_RUNTIME_OP_DELETE:
             (void)runtime_dispatch_manager_event(
-                session, NMO_RUNTIME_EVENT_PRE_DELETE, NULL,
+                document, NMO_RUNTIME_EVENT_PRE_DELETE, NULL,
                 out_report != NULL ? &out_report->manager_event_errors : NULL);
-            result = nmo_runtime_execute_delete(session, request, out_report);
+            result = nmo_runtime_execute_delete(document, request, out_report);
             if (result == NMO_OK &&
                 (request->flags & NMO_RUNTIME_REQUEST_DEFER_CACHE_INVALIDATION) == 0u) {
                 (void)nmo_runtime_apply_edit_flags(
-                    session,
+                    document,
                     NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH | NMO_DOCUMENT_EDIT_REFERENCES);
             }
             (void)runtime_dispatch_manager_event(
-                session, NMO_RUNTIME_EVENT_POST_DELETE, NULL,
+                document, NMO_RUNTIME_EVENT_POST_DELETE, NULL,
                 out_report != NULL ? &out_report->manager_event_errors : NULL);
             break;
         default:

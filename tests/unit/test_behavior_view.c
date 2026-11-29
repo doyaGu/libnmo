@@ -13,20 +13,20 @@
 #include "object/nmo_object_repository.h"
 #include "document/nmo_document_edit.h"
 #include "object/nmo_context.h"
-#include "../../src/document/nmo_session.h"
+#include "../../src/document/document_internal.h"
 #include "../../src/document/nmo_runtime_kernel.h"
-#include "../../src/document/nmo_session_pipeline.h"
+#include "../../src/document/nmo_document_pipeline.h"
 
 #include <stdint.h>
 #include <string.h>
 
 static nmo_object_id_t test_create_object(
-    nmo_session_t *session,
+    nmo_document_t *session,
     nmo_class_id_t class_id,
     const char *name)
 {
     nmo_object_id_t id = 0;
-    if (nmo_session_create_object(
+    if (nmo_document_internal_create_object(
             session, class_id, name, (nmo_guid_t){0, 0}, &id, NULL) != NMO_OK) {
         return 0;
     }
@@ -34,10 +34,10 @@ static nmo_object_id_t test_create_object(
 }
 
 static nmo_object_t *test_find_object(
-    nmo_session_t *session,
+    nmo_document_t *session,
     nmo_object_id_t object_id)
 {
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     if (repo == NULL) {
         return NULL;
     }
@@ -45,7 +45,7 @@ static nmo_object_t *test_find_object(
 }
 
 static nmo_behavior_state_t *test_behavior_state(
-    nmo_session_t *session,
+    nmo_document_t *session,
     nmo_object_id_t behavior_id)
 {
     nmo_object_t *object = test_find_object(session, behavior_id);
@@ -61,7 +61,7 @@ static void test_append_id(nmo_array_t *array, nmo_object_id_t id)
 }
 
 static nmo_interface_data_t *test_attach_interface_data(
-    nmo_session_t *session,
+    nmo_document_t *session,
     nmo_object_id_t behavior_id)
 {
     nmo_object_t *object = test_find_object(session, behavior_id);
@@ -93,7 +93,7 @@ static nmo_interface_data_t *test_attach_interface_data(
 }
 
 static nmo_object_id_t test_create_behavior_link(
-    nmo_session_t *session,
+    nmo_document_t *session,
     nmo_behavior_state_t *owner,
     nmo_object_id_t source_io,
     nmo_object_id_t target_io)
@@ -126,7 +126,7 @@ TEST(behavior_view, summarizes_behavior_without_exposing_state_layout) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
     nmo_object_id_t behavior_id = test_create_object(session, NMO_CID_BEHAVIOR, "Graph");
@@ -163,7 +163,7 @@ TEST(behavior_view, summarizes_behavior_without_exposing_state_layout) {
 
     nmo_behavior_view_t view;
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
+    document = nmo_document_retain(session);
     ASSERT_NOT_NULL(document);
     ASSERT_NOT_NULL(document);
     ASSERT_EQ(NMO_OK, nmo_behavior_view_from_behavior(document, behavior_id, &view));
@@ -190,7 +190,7 @@ TEST(behavior_view, summarizes_behavior_without_exposing_state_layout) {
     ASSERT_EQ(4u, view.interface_view.body.link_count);
 
     nmo_document_release(document);
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -198,7 +198,7 @@ TEST(behavior_view, summarizes_boundary_counts_without_exposing_graph_arrays) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
     nmo_object_id_t parent = test_create_object(session, NMO_CID_BEHAVIOR, "Parent");
@@ -238,11 +238,11 @@ TEST(behavior_view, summarizes_boundary_counts_without_exposing_graph_arrays) {
     ASSERT_TRUE(test_create_behavior_link(session, anchor_state, anchor_in, child_in) != 0);
     ASSERT_TRUE(test_create_behavior_link(session, anchor_state, child_out, external_in) != 0);
 
-    ASSERT_EQ(NMO_OK, nmo_session_ensure_behavior_acceleration(session));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_ensure_behavior_acceleration(session));
 
     nmo_behavior_boundary_view_t boundary;
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
+    document = nmo_document_retain(session);
     ASSERT_NOT_NULL(document);
     ASSERT_NOT_NULL(document);
     ASSERT_EQ(NMO_OK,
@@ -258,7 +258,7 @@ TEST(behavior_view, summarizes_boundary_counts_without_exposing_graph_arrays) {
     ASSERT_EQ(0u, boundary.missing_nodes);
 
     nmo_document_release(document);
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -266,17 +266,16 @@ TEST(behavior_view, accepts_explicit_behavior_type) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
     nmo_object_id_t behavior_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, 0, "Typed behavior", CKPGUID_BEHAVIOR,
         &behavior_id, NULL));
 
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_session_borrow_document(
-        session, &document));
+    document = nmo_document_retain(session);
 
     nmo_behavior_view_t view = {0};
     ASSERT_EQ(NMO_OK, nmo_behavior_view_from_behavior(
@@ -288,7 +287,7 @@ TEST(behavior_view, accepts_explicit_behavior_type) {
     ASSERT_EQ(NMO_OK, view.edit_graph_status);
 
     nmo_document_release(document);
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 

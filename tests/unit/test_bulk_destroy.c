@@ -1,6 +1,6 @@
 #include "test_framework.h"
 #include "object/nmo_context.h"
-#include "../../src/document/nmo_session.h"
+#include "../../src/document/document_internal.h"
 #include "object/nmo_object_repository.h"
 #include "format/nmo_object.h"
 
@@ -12,10 +12,10 @@ TEST(bulk_destroy, take_and_destroy_all) {
     nmo_context_t *ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_session_t *session = nmo_session_load(ctx, NMO_TEST_DATA_FILE("Ballance/P_Modul_01.nmo"));
+    nmo_document_t *session = nmo_document_internal_load(ctx, NMO_TEST_DATA_FILE("Ballance/P_Modul_01.nmo"));
     ASSERT_NOT_NULL(session);
 
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     ASSERT_NOT_NULL(repo);
 
     size_t total = 0;
@@ -47,7 +47,7 @@ TEST(bulk_destroy, take_and_destroy_all) {
     ASSERT_EQ(total, destroyed);
 
     free(ids);
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -57,10 +57,10 @@ TEST(bulk_destroy, session_destroy_objects_bulk) {
     nmo_context_t *ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_session_t *session = nmo_session_load(ctx, NMO_TEST_DATA_FILE("Ballance/P_Modul_01.nmo"));
+    nmo_document_t *session = nmo_document_internal_load(ctx, NMO_TEST_DATA_FILE("Ballance/P_Modul_01.nmo"));
     ASSERT_NOT_NULL(session);
 
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     size_t total = 0;
     nmo_object_t **all = nmo_object_repository_get_all(repo, &total);
     ASSERT_TRUE(total > 0);
@@ -90,13 +90,13 @@ TEST(bulk_destroy, session_destroy_objects_bulk) {
 
     fprintf(stderr, "  removing %zu / %zu objects\n", remove_count, total);
     nmo_runtime_report_t report = {0};
-    int rc = nmo_session_destroy_objects(session, remove_ids, remove_count, 0, &report);
+    int rc = nmo_document_internal_destroy_objects(session, remove_ids, remove_count, 0, &report);
     fprintf(stderr, "  destroy returned %d, deleted=%zu\n", rc, report.deleted_objects);
     ASSERT_EQ(NMO_OK, rc);
     ASSERT_EQ(remove_count, report.deleted_objects);
 
     free(remove_ids);
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 

@@ -8,7 +8,7 @@
 #include "object/nmo_object_repository.h"
 #include "object/builtin/nmo_behavior_schemas.h"
 #include "object/nmo_context.h"
-#include "../../src/document/nmo_session.h"
+#include "../../src/document/document_internal.h"
 #include "yyjson.h"
 
 #include <stdio.h>
@@ -882,7 +882,7 @@ static bool create_interface_sub_fixture(const char *input_path,
                                          uint32_t behavior_id)
 {
     nmo_context_t *ctx = NULL;
-    nmo_session_t *session = NULL;
+    nmo_document_t *session = NULL;
     nmo_object_repository_t *repo = NULL;
     nmo_object_t *obj = NULL;
     nmo_behavior_state_t *state = NULL;
@@ -897,18 +897,18 @@ static bool create_interface_sub_fixture(const char *input_path,
         return false;
     }
 
-    session = nmo_session_create(ctx);
+    session = nmo_document_create(ctx, NULL);
     if (!session) {
         nmo_context_release(ctx);
         return false;
     }
 
-    if (nmo_session_load_file(session, input_path, NULL, NULL) != NMO_OK ||
-        nmo_session_ensure_behavior_acceleration(session) != NMO_OK) {
+    if (nmo_document_internal_load_file(session, input_path, NULL, NULL) != NMO_OK ||
+        nmo_document_internal_ensure_behavior_acceleration(session) != NMO_OK) {
         goto cleanup;
     }
 
-    repo = nmo_session_get_repository(session);
+    repo = nmo_document_internal_repository(session);
     obj = repo ? nmo_object_repository_find_by_id(repo, NMO_SCRIPT_INTERFACE_TARGET_ID) : NULL;
     state = obj ? (nmo_behavior_state_t *)nmo_object_get_state(obj) : NULL;
     if (!state || !state->interface_data || state->interface_data->sub_count == 0u) {
@@ -940,7 +940,7 @@ static bool create_interface_sub_fixture(const char *input_path,
 
 cleanup:
     if (session) {
-        nmo_session_destroy(session);
+        nmo_document_release(session);
     }
     if (ctx) {
         nmo_context_release(ctx);
@@ -956,7 +956,7 @@ static bool create_interface_link_fixture(const char *input_path,
                                           uint32_t to_id)
 {
     nmo_context_t *ctx = NULL;
-    nmo_session_t *session = NULL;
+    nmo_document_t *session = NULL;
     nmo_object_repository_t *repo = NULL;
     nmo_object_t *obj = NULL;
     nmo_behavior_state_t *state = NULL;
@@ -972,18 +972,18 @@ static bool create_interface_link_fixture(const char *input_path,
         return false;
     }
 
-    session = nmo_session_create(ctx);
+    session = nmo_document_create(ctx, NULL);
     if (!session) {
         nmo_context_release(ctx);
         return false;
     }
 
-    if (nmo_session_load_file(session, input_path, NULL, NULL) != NMO_OK ||
-        nmo_session_ensure_behavior_acceleration(session) != NMO_OK) {
+    if (nmo_document_internal_load_file(session, input_path, NULL, NULL) != NMO_OK ||
+        nmo_document_internal_ensure_behavior_acceleration(session) != NMO_OK) {
         goto cleanup;
     }
 
-    repo = nmo_session_get_repository(session);
+    repo = nmo_document_internal_repository(session);
     obj = repo ? nmo_object_repository_find_by_id(repo, owner_behavior_id) : NULL;
     state = obj ? (nmo_behavior_state_t *)nmo_object_get_state(obj) : NULL;
     if (!state || !state->interface_data) {
@@ -1030,7 +1030,7 @@ static bool create_interface_link_fixture(const char *input_path,
 
 cleanup:
     if (session) {
-        nmo_session_destroy(session);
+        nmo_document_release(session);
     }
     if (ctx) {
         nmo_context_release(ctx);
@@ -1044,7 +1044,7 @@ static bool create_interface_operation_fixture(const char *input_path,
                                                uint32_t op_id)
 {
     nmo_context_t *ctx = NULL;
-    nmo_session_t *session = NULL;
+    nmo_document_t *session = NULL;
     nmo_object_repository_t *repo = NULL;
     nmo_object_t *obj = NULL;
     nmo_behavior_state_t *state = NULL;
@@ -1060,18 +1060,18 @@ static bool create_interface_operation_fixture(const char *input_path,
         return false;
     }
 
-    session = nmo_session_create(ctx);
+    session = nmo_document_create(ctx, NULL);
     if (!session) {
         nmo_context_release(ctx);
         return false;
     }
 
-    if (nmo_session_load_file(session, input_path, NULL, NULL) != NMO_OK ||
-        nmo_session_ensure_behavior_acceleration(session) != NMO_OK) {
+    if (nmo_document_internal_load_file(session, input_path, NULL, NULL) != NMO_OK ||
+        nmo_document_internal_ensure_behavior_acceleration(session) != NMO_OK) {
         goto cleanup;
     }
 
-    repo = nmo_session_get_repository(session);
+    repo = nmo_document_internal_repository(session);
     obj = repo ? nmo_object_repository_find_by_id(repo, owner_behavior_id) : NULL;
     state = obj ? (nmo_behavior_state_t *)nmo_object_get_state(obj) : NULL;
     if (!state || !state->interface_data) {
@@ -1122,7 +1122,7 @@ static bool create_interface_operation_fixture(const char *input_path,
 
 cleanup:
     if (session) {
-        nmo_session_destroy(session);
+        nmo_document_release(session);
     }
     if (ctx) {
         nmo_context_release(ctx);
@@ -1136,7 +1136,7 @@ static bool create_interface_shared_param_fixture(const char *input_path,
                                                   uint32_t param_id)
 {
     nmo_context_t *ctx = NULL;
-    nmo_session_t *session = NULL;
+    nmo_document_t *session = NULL;
     nmo_object_repository_t *repo = NULL;
     nmo_object_t *obj = NULL;
     nmo_behavior_state_t *state = NULL;
@@ -1152,18 +1152,18 @@ static bool create_interface_shared_param_fixture(const char *input_path,
         return false;
     }
 
-    session = nmo_session_create(ctx);
+    session = nmo_document_create(ctx, NULL);
     if (!session) {
         nmo_context_release(ctx);
         return false;
     }
 
-    if (nmo_session_load_file(session, input_path, NULL, NULL) != NMO_OK ||
-        nmo_session_ensure_behavior_acceleration(session) != NMO_OK) {
+    if (nmo_document_internal_load_file(session, input_path, NULL, NULL) != NMO_OK ||
+        nmo_document_internal_ensure_behavior_acceleration(session) != NMO_OK) {
         goto cleanup;
     }
 
-    repo = nmo_session_get_repository(session);
+    repo = nmo_document_internal_repository(session);
     obj = repo ? nmo_object_repository_find_by_id(repo, owner_behavior_id) : NULL;
     state = obj ? (nmo_behavior_state_t *)nmo_object_get_state(obj) : NULL;
     if (!state || !state->interface_data) {
@@ -1216,7 +1216,7 @@ static bool create_interface_shared_param_fixture(const char *input_path,
 
 cleanup:
     if (session) {
-        nmo_session_destroy(session);
+        nmo_document_release(session);
     }
     if (ctx) {
         nmo_context_release(ctx);
@@ -1230,7 +1230,7 @@ static bool create_interface_graph_io_fixture(const char *input_path,
                                               int32_t input_index)
 {
     nmo_context_t *ctx = NULL;
-    nmo_session_t *session = NULL;
+    nmo_document_t *session = NULL;
     nmo_object_repository_t *repo = NULL;
     nmo_object_t *obj = NULL;
     nmo_behavior_state_t *state = NULL;
@@ -1248,18 +1248,18 @@ static bool create_interface_graph_io_fixture(const char *input_path,
         return false;
     }
 
-    session = nmo_session_create(ctx);
+    session = nmo_document_create(ctx, NULL);
     if (!session) {
         nmo_context_release(ctx);
         return false;
     }
 
-    if (nmo_session_load_file(session, input_path, NULL, NULL) != NMO_OK ||
-        nmo_session_ensure_behavior_acceleration(session) != NMO_OK) {
+    if (nmo_document_internal_load_file(session, input_path, NULL, NULL) != NMO_OK ||
+        nmo_document_internal_ensure_behavior_acceleration(session) != NMO_OK) {
         goto cleanup;
     }
 
-    repo = nmo_session_get_repository(session);
+    repo = nmo_document_internal_repository(session);
     obj = repo ? nmo_object_repository_find_by_id(repo, NMO_SCRIPT_INTERFACE_TARGET_ID) : NULL;
     state = obj ? (nmo_behavior_state_t *)nmo_object_get_state(obj) : NULL;
     if (!state || !state->interface_data) {
@@ -1318,7 +1318,7 @@ static bool create_interface_graph_io_fixture(const char *input_path,
 
 cleanup:
     if (session) {
-        nmo_session_destroy(session);
+        nmo_document_release(session);
     }
     if (ctx) {
         nmo_context_release(ctx);

@@ -16,7 +16,7 @@
 #include "object/nmo_object_repository.h"
 #include "object/nmo_context.h"
 #include "../../src/document/nmo_deserializer.h"
-#include "../../src/document/nmo_session.h"
+#include "../../src/document/document_internal.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -104,15 +104,15 @@ static void check_file(const char *path, void *user)
     corpus_invariants_t *stats = (corpus_invariants_t *)user;
     stats->files++;
 
-    nmo_session_t *session = nmo_session_create(stats->ctx);
-    if (session == NULL || nmo_session_load_file(session, path, NULL, NULL) != NMO_OK) {
+    nmo_document_t *session = nmo_document_create(stats->ctx, NULL);
+    if (session == NULL || nmo_document_internal_load_file(session, path, NULL, NULL) != NMO_OK) {
         stats->load_errors++;
         printf("  %s: load failed\n", path);
-        nmo_session_destroy(session);
+        nmo_document_release(session);
         return;
     }
 
-    nmo_object_repository_t *repository = nmo_session_get_repository(session);
+    nmo_object_repository_t *repository = nmo_document_internal_repository(session);
     size_t count = nmo_object_repository_get_count(repository);
     for (size_t i = 0; i < count; i++) {
         const nmo_object_t *object = nmo_object_repository_get_by_index(repository, i);
@@ -142,7 +142,7 @@ static void check_file(const char *path, void *user)
         }
     }
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
 }
 
 TEST(corpus_invariants, decoded_values_satisfy_engine_guarantees)

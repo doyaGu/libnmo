@@ -1,8 +1,8 @@
-#ifndef NMO_SESSION_RUNTIME_KERNEL_H
-#define NMO_SESSION_RUNTIME_KERNEL_H
+#ifndef NMO_DOCUMENT_RUNTIME_KERNEL_H
+#define NMO_DOCUMENT_RUNTIME_KERNEL_H
 
 #include "document/nmo_document.h"
-#include "nmo_session.h"
+#include "document/nmo_document.h"
 #include "nmo_types.h"
 #include "core/nmo_error.h"
 #include "core/nmo_guid.h"
@@ -28,15 +28,15 @@ typedef struct nmo_arena nmo_arena_t;
 /**
  * @brief Runtime operation callbacks (set by app layer, called by runtime kernel)
  *
- * These callbacks decouple the session-layer runtime kernel from
+ * These callbacks decouple the document's runtime kernel from
  * app-layer load/save functions and behavior-layer index building.
  */
 typedef struct nmo_runtime_ops {
-    nmo_status_t (*load_file)(nmo_session_t *session, const char *path,
+    nmo_status_t (*load_file)(nmo_document_t *document, const char *path,
                               const nmo_load_options_t *opts);
-    nmo_status_t (*save_file)(nmo_session_t *session, const char *path,
+    nmo_status_t (*save_file)(nmo_document_t *document, const char *path,
                               const nmo_save_options_t *opts);
-    void (*post_load)(nmo_session_t *session); /**< Called after remap (e.g., build behavior index) */
+    void (*post_load)(nmo_document_t *document); /**< Called after remap (e.g., build behavior index) */
 } nmo_runtime_ops_t;
 
 typedef enum nmo_runtime_op_kind {
@@ -92,46 +92,46 @@ typedef struct nmo_runtime_report {
 } nmo_runtime_report_t;
 
 /**
- * @brief Execute an advanced runtime-kernel request against the session.
+ * @brief Execute an advanced runtime-kernel request against the document.
  *
  * Ordinary consumers should prefer owner-led document APIs.
- * This header keeps advanced runtime-kernel entry points and session-shaped
+ * This header keeps advanced runtime-kernel entry points and document-shaped
  * workflow wrappers for low-level callers.
  */
-NMO_API nmo_status_t nmo_session_execute(
-    nmo_session_t *session,
+NMO_API nmo_status_t nmo_document_internal_execute_runtime_request(
+    nmo_document_t *document,
     const nmo_runtime_request_t *request,
     nmo_runtime_report_t *out_report);
 
 /**
- * @brief Install runtime operation callbacks for the session.
+ * @brief Install runtime operation callbacks for the document.
  *
  * Advanced setup API used by the app/load-save orchestration layer.
  */
-NMO_API void nmo_session_set_runtime_ops(
-    nmo_session_t *session,
+NMO_API void nmo_document_internal_set_runtime_ops(
+    nmo_document_t *document,
     const nmo_runtime_ops_t *ops);
 
 /**
- * @brief Get the runtime operation callbacks installed on the session.
+ * @brief Get the runtime operation callbacks installed on the document.
  * @ownership borrowed
  */
-NMO_API const nmo_runtime_ops_t *nmo_session_get_runtime_ops(
-    const nmo_session_t *session);
+NMO_API const nmo_runtime_ops_t *nmo_document_internal_get_runtime_ops(
+    const nmo_document_t *document);
 
 NMO_API nmo_status_t nmo_runtime_kernel_execute(
-    nmo_session_t *session,
+    nmo_document_t *document,
     const nmo_runtime_request_t *request,
     nmo_runtime_report_t *out_report);
 
 /* Load-specific finalization used by parser once deserialize is complete. */
 NMO_API nmo_status_t nmo_runtime_kernel_finalize_load(
-    nmo_session_t *session,
+    nmo_document_t *document,
     const nmo_runtime_request_t *request,
     nmo_runtime_report_t *out_report);
 
 NMO_API nmo_status_t nmo_runtime_execute_delete(
-    nmo_session_t *session,
+    nmo_document_t *document,
     const nmo_runtime_request_t *request,
     nmo_runtime_report_t *report);
 NMO_API nmo_status_t nmo_runtime_preview_delete(
@@ -166,4 +166,4 @@ NMO_API nmo_status_t nmo_runtime_normalize_object_invalid_refs(
 }
 #endif
 
-#endif /* NMO_SESSION_RUNTIME_KERNEL_H */
+#endif /* NMO_DOCUMENT_RUNTIME_KERNEL_H */

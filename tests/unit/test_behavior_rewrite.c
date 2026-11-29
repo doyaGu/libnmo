@@ -22,28 +22,28 @@
 #include "object/nmo_object_repository.h"
 #include "object/nmo_context.h"
 #include "../../src/document/nmo_runtime_kernel.h"
-#include "../../src/document/nmo_session.h"
+#include "../../src/document/document_internal.h"
 #include "type/nmo_type_query.h"
 
 #include <stdint.h>
 
 static bool open_test_file(const char *path,
                            nmo_context_t **out_ctx,
-                           nmo_session_t **out_session)
+                           nmo_document_t **out_session)
 {
     char errbuf[256] = {0};
-    return nmo_session_open_file_with_context(path, out_ctx, out_session,
+    return nmo_document_internal_open_file_with_context(path, out_ctx, out_session,
                                               errbuf, sizeof(errbuf));
 }
 
-static nmo_object_t *test_find_object(nmo_session_t *session,
+static nmo_object_t *test_find_object(nmo_document_t *session,
                                       nmo_object_id_t id)
 {
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     return repo ? nmo_object_repository_find_by_id(repo, id) : NULL;
 }
 
-static nmo_behavior_state_t *test_behavior_state(nmo_session_t *session,
+static nmo_behavior_state_t *test_behavior_state(nmo_document_t *session,
                                                  nmo_object_id_t id)
 {
     nmo_object_t *object = test_find_object(session, id);
@@ -52,7 +52,7 @@ static nmo_behavior_state_t *test_behavior_state(nmo_session_t *session,
 }
 
 static nmo_behaviorlink_state_t *test_behavior_link_state(
-    nmo_session_t *session,
+    nmo_document_t *session,
     nmo_object_id_t id)
 {
     nmo_object_t *object = test_find_object(session, id);
@@ -61,13 +61,13 @@ static nmo_behaviorlink_state_t *test_behavior_link_state(
         : NULL;
 }
 
-static nmo_object_id_t test_create_object(nmo_session_t *session,
+static nmo_object_id_t test_create_object(nmo_document_t *session,
                                           nmo_class_id_t class_id,
                                           const char *name)
 {
     nmo_runtime_report_t report = {0};
     nmo_object_id_t id = 0;
-    if (nmo_session_create_object(session, class_id, name,
+    if (nmo_document_internal_create_object(session, class_id, name,
                                   (nmo_guid_t){0, 0}, &id,
                                   &report) != NMO_OK ||
         id == 0) {
@@ -77,12 +77,12 @@ static nmo_object_id_t test_create_object(nmo_session_t *session,
 }
 
 static nmo_object_id_t test_create_typed_object(
-    nmo_session_t *session,
+    nmo_document_t *session,
     const char *name,
     nmo_guid_t type_guid)
 {
     nmo_object_id_t id = 0;
-    if (nmo_session_create_object(
+    if (nmo_document_internal_create_object(
             session, 0, name, type_guid, &id, NULL) != NMO_OK) {
         return 0;
     }
@@ -103,12 +103,13 @@ static void test_append_id(nmo_array_t *array, nmo_object_id_t id)
 }
 
 static nmo_status_t test_behavior_fold_analyze(
-    nmo_session_t *session,
+    nmo_document_t *session,
     const nmo_behavior_fold_desc_t *desc,
     nmo_behavior_fold_report_t *report)
 {
     nmo_document_t *document = NULL;
-    nmo_status_t rc = nmo_session_borrow_document(session, &document);
+    document = nmo_document_retain(session);
+    nmo_status_t rc = document != NULL ? NMO_OK : NMO_ERR_INVALID_ARGUMENT;
     if (rc != NMO_OK) {
         return rc;
     }
@@ -118,12 +119,13 @@ static nmo_status_t test_behavior_fold_analyze(
 }
 
 static nmo_status_t test_behavior_fold_apply(
-    nmo_session_t *session,
+    nmo_document_t *session,
     const nmo_behavior_fold_desc_t *desc,
     nmo_behavior_fold_report_t *report)
 {
     nmo_document_t *document = NULL;
-    nmo_status_t rc = nmo_session_borrow_document(session, &document);
+    document = nmo_document_retain(session);
+    nmo_status_t rc = document != NULL ? NMO_OK : NMO_ERR_INVALID_ARGUMENT;
     if (rc != NMO_OK) {
         return rc;
     }
@@ -133,12 +135,13 @@ static nmo_status_t test_behavior_fold_apply(
 }
 
 static nmo_status_t test_behavior_fold(
-    nmo_session_t *session,
+    nmo_document_t *session,
     const nmo_behavior_fold_desc_t *desc,
     nmo_behavior_fold_report_t *report)
 {
     nmo_document_t *document = NULL;
-    nmo_status_t rc = nmo_session_borrow_document(session, &document);
+    document = nmo_document_retain(session);
+    nmo_status_t rc = document != NULL ? NMO_OK : NMO_ERR_INVALID_ARGUMENT;
     if (rc != NMO_OK) {
         return rc;
     }
@@ -147,7 +150,7 @@ static nmo_status_t test_behavior_fold(
     return rc;
 }
 
-static nmo_object_id_t test_create_behavior_link(nmo_session_t *session,
+static nmo_object_id_t test_create_behavior_link(nmo_document_t *session,
                                                  nmo_behavior_state_t *owner,
                                                  nmo_object_id_t source_io,
                                                  nmo_object_id_t target_io)
@@ -169,7 +172,7 @@ static nmo_object_id_t test_create_behavior_link(nmo_session_t *session,
 
 static nmo_object_id_t test_create_typed_behavior_link(
     nmo_context_t *ctx,
-    nmo_session_t *session,
+    nmo_document_t *session,
     nmo_behavior_state_t *owner,
     nmo_object_id_t source_io,
     nmo_object_id_t target_io)
@@ -194,7 +197,7 @@ static nmo_object_id_t test_create_typed_behavior_link(
 
 static bool create_control_output_fold_fixture(
     nmo_context_t **out_ctx,
-    nmo_session_t **out_session,
+    nmo_document_t **out_session,
     nmo_object_id_t *out_parent,
     nmo_object_id_t *out_anchor,
     nmo_object_id_t *out_child,
@@ -206,7 +209,7 @@ static bool create_control_output_fold_fixture(
     if (!ctx) {
         return false;
     }
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     if (!session) {
         nmo_context_release(ctx);
         return false;
@@ -246,7 +249,7 @@ static bool create_control_output_fold_fixture(
         test_behavior_state(session, external);
     if (!parent_state || !owner_state || !anchor_state || !child_state ||
         !external_state) {
-        nmo_session_destroy(session);
+        nmo_document_release(session);
         nmo_context_release(ctx);
         return false;
     }
@@ -267,8 +270,8 @@ static bool create_control_output_fold_fixture(
         ctx, session, parent_state, child_out, external_in);
 
     if (external_link == 0 ||
-        nmo_session_ensure_behavior_acceleration(session) != NMO_OK) {
-        nmo_session_destroy(session);
+        nmo_document_internal_ensure_behavior_acceleration(session) != NMO_OK) {
+        nmo_document_release(session);
         nmo_context_release(ctx);
         return false;
     }
@@ -285,7 +288,7 @@ static bool create_control_output_fold_fixture(
 
 static bool create_parameter_output_fold_fixture(
     nmo_context_t **out_ctx,
-    nmo_session_t **out_session,
+    nmo_document_t **out_session,
     nmo_object_id_t *out_parent,
     nmo_object_id_t *out_anchor,
     nmo_object_id_t *out_child,
@@ -297,7 +300,7 @@ static bool create_parameter_output_fold_fixture(
     if (!ctx) {
         return false;
     }
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     if (!session) {
         nmo_context_release(ctx);
         return false;
@@ -346,7 +349,7 @@ static bool create_parameter_output_fold_fixture(
             CKPGUID_PARAMETERIN);
     if (!parent_state || !owner_state || !anchor_state || !child_state ||
         !external_state || !anchor_out || !child_out || !external_in) {
-        nmo_session_destroy(session);
+        nmo_document_release(session);
         nmo_context_release(ctx);
         return false;
     }
@@ -366,8 +369,8 @@ static bool create_parameter_output_fold_fixture(
     test_append_id(&child_state->out_parameters, child_out_param);
     test_append_id(&external_state->in_parameters, external_in_param);
 
-    if (nmo_session_ensure_behavior_acceleration(session) != NMO_OK) {
-        nmo_session_destroy(session);
+    if (nmo_document_internal_ensure_behavior_acceleration(session) != NMO_OK) {
+        nmo_document_release(session);
         nmo_context_release(ctx);
         return false;
     }
@@ -384,7 +387,7 @@ static bool create_parameter_output_fold_fixture(
 
 static bool create_parameter_input_fold_fixture(
     nmo_context_t **out_ctx,
-    nmo_session_t **out_session,
+    nmo_document_t **out_session,
     nmo_object_id_t *out_parent,
     nmo_object_id_t *out_anchor,
     nmo_object_id_t *out_child,
@@ -396,7 +399,7 @@ static bool create_parameter_input_fold_fixture(
     if (!ctx) {
         return false;
     }
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     if (!session) {
         nmo_context_release(ctx);
         return false;
@@ -445,7 +448,7 @@ static bool create_parameter_input_fold_fixture(
             CKPGUID_PARAMETEROUT);
     if (!parent_state || !owner_state || !anchor_state || !child_state ||
         !external_state || !anchor_in || !child_in || !external_out) {
-        nmo_session_destroy(session);
+        nmo_document_release(session);
         nmo_context_release(ctx);
         return false;
     }
@@ -465,8 +468,8 @@ static bool create_parameter_input_fold_fixture(
     test_append_id(&child_state->in_parameters, child_in_param);
     test_append_id(&external_state->out_parameters, external_out_param);
 
-    if (nmo_session_ensure_behavior_acceleration(session) != NMO_OK) {
-        nmo_session_destroy(session);
+    if (nmo_document_internal_ensure_behavior_acceleration(session) != NMO_OK) {
+        nmo_document_release(session);
         nmo_context_release(ctx);
         return false;
     }
@@ -485,7 +488,7 @@ TEST(beh_rewrite, fold_analyze_reports_selected_boundary_plan)
 {
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
     nmo_context_t *ctx = NULL;
-    nmo_session_t *session = NULL;
+    nmo_document_t *session = NULL;
     if (!open_test_file(NMO_TEST_DATA_FILE("Ballance/base.cmo"),
                         &ctx, &session)) {
         return;
@@ -538,13 +541,13 @@ TEST(beh_rewrite, fold_analyze_reports_selected_boundary_plan)
     ASSERT_TRUE(report.boundary.control_out_count > 0);
 
     nmo_behavior_edit_fold_report_free(&report);
-    nmo_session_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, session);
 }
 
 TEST(beh_rewrite, fold_apply_retargets_control_out_to_anchor_output)
 {
     nmo_context_t *ctx = NULL;
-    nmo_session_t *session = NULL;
+    nmo_document_t *session = NULL;
     nmo_object_id_t parent = 0;
     nmo_object_id_t anchor = 0;
     nmo_object_id_t child = 0;
@@ -582,13 +585,13 @@ TEST(beh_rewrite, fold_apply_retargets_control_out_to_anchor_output)
     ASSERT_NULL(test_find_object(session, child));
 
     nmo_behavior_edit_fold_report_free(&report);
-    nmo_session_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, session);
 }
 
 TEST(beh_rewrite, fold_apply_retargets_parameter_out_to_anchor_output_parameter)
 {
     nmo_context_t *ctx = NULL;
-    nmo_session_t *session = NULL;
+    nmo_document_t *session = NULL;
     nmo_object_id_t parent = 0;
     nmo_object_id_t anchor = 0;
     nmo_object_id_t child = 0;
@@ -630,13 +633,13 @@ TEST(beh_rewrite, fold_apply_retargets_parameter_out_to_anchor_output_parameter)
     ASSERT_NULL(test_find_object(session, child));
 
     nmo_behavior_edit_fold_report_free(&report);
-    nmo_session_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, session);
 }
 
 TEST(beh_rewrite, fold_apply_retargets_parameter_in_to_anchor_input_parameter)
 {
     nmo_context_t *ctx = NULL;
-    nmo_session_t *session = NULL;
+    nmo_document_t *session = NULL;
     nmo_object_id_t parent = 0;
     nmo_object_id_t anchor = 0;
     nmo_object_id_t child = 0;
@@ -678,13 +681,13 @@ TEST(beh_rewrite, fold_apply_retargets_parameter_in_to_anchor_input_parameter)
     ASSERT_NULL(test_find_object(session, child));
 
     nmo_behavior_edit_fold_report_free(&report);
-    nmo_session_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, session);
 }
 
 TEST(beh_rewrite, fold_analyze_blocks_write_for_missing_control_output_target)
 {
     nmo_context_t *ctx = NULL;
-    nmo_session_t *session = NULL;
+    nmo_document_t *session = NULL;
     nmo_object_id_t parent = 0;
     nmo_object_id_t anchor = 0;
     nmo_object_id_t child = 0;
@@ -725,14 +728,14 @@ TEST(beh_rewrite, fold_analyze_blocks_write_for_missing_control_output_target)
     ASSERT_TRUE(report.write_blocker_count > 0u);
 
     nmo_behavior_edit_fold_report_free(&report);
-    nmo_session_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, session);
 }
 
 TEST(beh_rewrite, fold_write_rejects_until_supported)
 {
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
     nmo_context_t *ctx = NULL;
-    nmo_session_t *session = NULL;
+    nmo_document_t *session = NULL;
     if (!open_test_file(NMO_TEST_DATA_FILE("Ballance/base.cmo"),
                         &ctx, &session)) {
         return;
@@ -787,14 +790,14 @@ TEST(beh_rewrite, fold_write_rejects_until_supported)
     ASSERT_NOT_NULL(report.diagnostic_message);
 
     nmo_behavior_edit_fold_report_free(&report);
-    nmo_session_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, session);
 }
 
 TEST(beh_rewrite, fold_apply_rejects_until_supported)
 {
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
     nmo_context_t *ctx = NULL;
-    nmo_session_t *session = NULL;
+    nmo_document_t *session = NULL;
     if (!open_test_file(NMO_TEST_DATA_FILE("Ballance/base.cmo"),
                         &ctx, &session)) {
         return;
@@ -850,14 +853,14 @@ TEST(beh_rewrite, fold_apply_rejects_until_supported)
     ASSERT_NOT_NULL(report.diagnostic_message);
 
     nmo_behavior_edit_fold_report_free(&report);
-    nmo_session_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, session);
 }
 
 TEST(beh_rewrite, fold_apply_requires_preserve_boundary)
 {
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
     nmo_context_t *ctx = NULL;
-    nmo_session_t *session = NULL;
+    nmo_document_t *session = NULL;
     if (!open_test_file(NMO_TEST_DATA_FILE("Ballance/base.cmo"),
                         &ctx, &session)) {
         return;
@@ -884,14 +887,14 @@ TEST(beh_rewrite, fold_apply_requires_preserve_boundary)
     ASSERT_STR_EQ("preserve_boundary_required", report.diagnostic_code);
 
     nmo_behavior_edit_fold_report_free(&report);
-    nmo_session_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, session);
 }
 
 TEST(beh_rewrite, fold_analyze_uses_explicit_anchor)
 {
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
     nmo_context_t *ctx = NULL;
-    nmo_session_t *session = NULL;
+    nmo_document_t *session = NULL;
     if (!open_test_file(NMO_TEST_DATA_FILE("Ballance/base.cmo"),
                         &ctx, &session)) {
         return;
@@ -920,14 +923,14 @@ TEST(beh_rewrite, fold_analyze_uses_explicit_anchor)
     ASSERT_EQ(2364u, report.nodes_to_delete[0]);
 
     nmo_behavior_edit_fold_report_free(&report);
-    nmo_session_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, session);
 }
 
 TEST(beh_rewrite, fold_analyze_preserve_boundary_enables_edges)
 {
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
     nmo_context_t *ctx = NULL;
-    nmo_session_t *session = NULL;
+    nmo_document_t *session = NULL;
     if (!open_test_file(NMO_TEST_DATA_FILE("Ballance/base.cmo"),
                         &ctx, &session)) {
         return;
@@ -968,14 +971,14 @@ TEST(beh_rewrite, fold_analyze_preserve_boundary_enables_edges)
     ASSERT_TRUE(report.preserve_params);
 
     nmo_behavior_edit_fold_report_free(&report);
-    nmo_session_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, session);
 }
 
 TEST(beh_rewrite, fold_analyze_rejects_ambiguous_input_without_map)
 {
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
     nmo_context_t *ctx = NULL;
-    nmo_session_t *session = NULL;
+    nmo_document_t *session = NULL;
     if (!open_test_file(NMO_TEST_DATA_FILE("Ballance/base.cmo"),
                         &ctx, &session)) {
         return;
@@ -1001,14 +1004,14 @@ TEST(beh_rewrite, fold_analyze_rejects_ambiguous_input_without_map)
     ASSERT_STR_EQ("input_map_required", report.diagnostic_code);
 
     nmo_behavior_edit_fold_report_free(&report);
-    nmo_session_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, session);
 }
 
 TEST(beh_rewrite, fold_analyze_reports_maps)
 {
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
     nmo_context_t *ctx = NULL;
-    nmo_session_t *session = NULL;
+    nmo_document_t *session = NULL;
     if (!open_test_file(NMO_TEST_DATA_FILE("Ballance/base.cmo"),
                         &ctx, &session)) {
         return;
@@ -1069,14 +1072,14 @@ TEST(beh_rewrite, fold_analyze_reports_maps)
     ASSERT_EQ(0u, report.parameter_map_count);
 
     nmo_behavior_edit_fold_report_free(&report);
-    nmo_session_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, session);
 }
 
 TEST(beh_rewrite, fold_analyze_rejects_duplicate_input_map_target)
 {
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
     nmo_context_t *ctx = NULL;
-    nmo_session_t *session = NULL;
+    nmo_document_t *session = NULL;
     if (!open_test_file(NMO_TEST_DATA_FILE("Ballance/base.cmo"),
                         &ctx, &session)) {
         return;
@@ -1116,14 +1119,14 @@ TEST(beh_rewrite, fold_analyze_rejects_duplicate_input_map_target)
     ASSERT_STR_EQ("input_map_invalid", report.diagnostic_code);
 
     nmo_behavior_edit_fold_report_free(&report);
-    nmo_session_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, session);
 }
 
 TEST(beh_rewrite, fold_analyze_reports_interface_mode)
 {
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
     nmo_context_t *ctx = NULL;
-    nmo_session_t *session = NULL;
+    nmo_document_t *session = NULL;
     if (!open_test_file(NMO_TEST_DATA_FILE("Ballance/base.cmo"),
                         &ctx, &session)) {
         return;
@@ -1164,14 +1167,14 @@ TEST(beh_rewrite, fold_analyze_reports_interface_mode)
               report.interface_mode);
 
     nmo_behavior_edit_fold_report_free(&report);
-    nmo_session_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, session);
 }
 
 TEST(beh_rewrite, fold_analyze_rejects_anchor_outside_selection)
 {
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
     nmo_context_t *ctx = NULL;
-    nmo_session_t *session = NULL;
+    nmo_document_t *session = NULL;
     if (!open_test_file(NMO_TEST_DATA_FILE("Ballance/base.cmo"),
                         &ctx, &session)) {
         return;
@@ -1199,14 +1202,14 @@ TEST(beh_rewrite, fold_analyze_rejects_anchor_outside_selection)
     ASSERT_EQ(2178u, report.anchor_id);
 
     nmo_behavior_edit_fold_report_free(&report);
-    nmo_session_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, session);
 }
 
 TEST(beh_rewrite, fold_analyze_rejects_parent_in_selected_nodes)
 {
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
     nmo_context_t *ctx = NULL;
-    nmo_session_t *session = NULL;
+    nmo_document_t *session = NULL;
     if (!open_test_file(NMO_TEST_DATA_FILE("Ballance/base.cmo"),
                         &ctx, &session)) {
         return;
@@ -1233,18 +1236,18 @@ TEST(beh_rewrite, fold_analyze_rejects_parent_in_selected_nodes)
     ASSERT_EQ(4692u, report.parent_id);
 
     nmo_behavior_edit_fold_report_free(&report);
-    nmo_session_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, session);
 }
 
 TEST(beh_rewrite, replace_bb_uses_explicit_behavior_type)
 {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
     nmo_object_id_t behavior_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, 0, "Typed BB", CKPGUID_BEHAVIOR,
         &behavior_id, NULL));
     nmo_object_t *behavior = test_find_object(session, behavior_id);
@@ -1258,7 +1261,7 @@ TEST(beh_rewrite, replace_bb_uses_explicit_behavior_type)
         (nmo_guid_t)NMO_GUID_INIT(0x11111111u, 0x22222222u);
 
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
+    document = nmo_document_retain(session);
     const nmo_guid_t replacement =
         NMO_GUID_INIT(0x33333333u, 0x44444444u);
     nmo_behavior_replace_bb_desc_t desc = {
@@ -1275,7 +1278,7 @@ TEST(beh_rewrite, replace_bb_uses_explicit_behavior_type)
 
     nmo_behavior_edit_semantic_risks_free(report.semantic_risks);
     nmo_document_release(document);
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -1283,11 +1286,11 @@ TEST(beh_rewrite, replace_bb_in_edit_renames_and_rolls_back_with_the_edit)
 {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
     nmo_object_id_t behavior_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
         session, 0, "Old BB", CKPGUID_BEHAVIOR,
         &behavior_id, NULL));
     nmo_object_t *behavior = test_find_object(session, behavior_id);
@@ -1301,7 +1304,7 @@ TEST(beh_rewrite, replace_bb_in_edit_renames_and_rolls_back_with_the_edit)
     state->block_guid = original;
 
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
+    document = nmo_document_retain(session);
     const nmo_guid_t replacement =
         NMO_GUID_INIT(0x33333333u, 0x44444444u);
     nmo_behavior_replace_bb_desc_t desc = {
@@ -1333,7 +1336,7 @@ TEST(beh_rewrite, replace_bb_in_edit_renames_and_rolls_back_with_the_edit)
 
     nmo_behavior_edit_semantic_risks_free(report.semantic_risks);
     nmo_document_release(document);
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 

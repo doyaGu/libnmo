@@ -936,7 +936,7 @@ TEST(engine_operations, curve_getters)
     ASSERT_TRUE(curve != NULL);
     curve->opened = 1;
     curve->control_point_count = 3u;
-    curve->control_point_ids = nmo_arena_alloc(nmo_session_get_arena(f.session), 3u * sizeof(nmo_ref_t),
+    curve->control_point_ids = nmo_arena_alloc(nmo_document_internal_arena(f.session), 3u * sizeof(nmo_ref_t),
                                                _Alignof(nmo_ref_t));
     ASSERT_TRUE(curve->control_point_ids != NULL);
     nmo_object_id_t points[3];

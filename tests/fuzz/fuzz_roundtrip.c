@@ -13,7 +13,6 @@
 #include "document/nmo_document.h"
 #include "../../src/document/nmo_serializer.h"
 #include "../../src/document/document_internal.h"
-#include "../../src/document/session_internal.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -28,7 +27,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     }
 
     nmo_context_t *ctx = fuzz_context();
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     if (session == NULL) {
         fuzz_fail("cannot create a session", NMO_ERR_NOMEM);
     }
@@ -36,12 +35,12 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     /* A save refuses a session without objects, on purpose, so a file whose
      * entries all come to nothing has no round trip. */
     if (fuzz_load_memory(session, data, size, NULL) == NMO_OK &&
-        nmo_object_repository_get_count(nmo_session_get_repository(session)) > 0) {
+        nmo_object_repository_get_count(nmo_document_internal_repository(session)) > 0) {
         remove(scratch);
         /* The default save, without the flush to disk that makes it durable. */
         nmo_save_options_t options = nmo_save_options_default();
         options.durability = NMO_SAVE_DURABILITY_FAST;
-        nmo_status_t status = nmo_session_save_file(session, scratch, &options, NULL);
+        nmo_status_t status = nmo_document_internal_save_file(session, scratch, &options, NULL);
         if (status != NMO_OK) {
             fuzz_fail("a file that loads does not save", status);
         }
@@ -51,7 +50,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
         if (saved == NULL) {
             fuzz_fail("cannot read the saved file back", NMO_ERR_FILE_NOT_FOUND);
         }
-        nmo_session_t *reload = nmo_session_create(ctx);
+        nmo_document_t *reload = nmo_document_create(ctx, NULL);
         if (reload == NULL) {
             fuzz_fail("cannot create a session", NMO_ERR_NOMEM);
         }
@@ -59,11 +58,11 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
         if (status != NMO_OK) {
             fuzz_fail("a saved file does not load", status);
         }
-        nmo_session_destroy(reload);
+        nmo_document_release(reload);
         free(saved);
         remove(scratch);
     }
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     return 0;
 }

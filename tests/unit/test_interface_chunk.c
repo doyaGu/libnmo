@@ -16,7 +16,7 @@
 #include "core/nmo_arena_array.h"
 #include "core/nmo_allocator.h"
 #include "object/nmo_context.h"
-#include "../../src/document/nmo_session.h"
+#include "../../src/document/document_internal.h"
 #include "object/nmo_object_repository.h"
 #include "object/nmo_class_ids.h"
 #include "object/builtin/nmo_behavior_schemas.h"
@@ -1704,19 +1704,19 @@ TEST(interface_chunk, integration_real_file) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
     /* Try BBSamples file first (should have interface chunks) */
-    int load_ok = nmo_session_load_file(session,
+    int load_ok = nmo_document_internal_load_file(session,
         NMO_TEST_DATA_FILE("BBSamples/3D Transformations/Look At.cmo"), NULL, NULL);
     ASSERT_EQ(NMO_OK, load_ok);
 
-    ASSERT_EQ(NMO_OK, nmo_session_ensure_behavior_acceleration(session));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_ensure_behavior_acceleration(session));
 
     /* Behavior acceleration should parse interface chunks on demand.
      * Iterate all behaviors and check that at least one has interface_data. */
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     ASSERT_NOT_NULL(repo);
 
     size_t count = 0;
@@ -1765,7 +1765,7 @@ TEST(interface_chunk, integration_real_file) {
     }
     /* else: file has no interface chunks, just verify pipeline didn't crash */
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -1774,15 +1774,15 @@ TEST(interface_chunk, integration_prevent_collision_parses_all_interfaces) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
-    int load_ok = nmo_session_load_file(session,
+    int load_ok = nmo_document_internal_load_file(session,
         NMO_TEST_DATA_FILE("BBSamples/Collisions/Prevent Collision.cmo"), NULL, NULL);
     ASSERT_EQ(NMO_OK, load_ok);
-    ASSERT_EQ(NMO_OK, nmo_session_ensure_behavior_acceleration(session));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_ensure_behavior_acceleration(session));
 
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     ASSERT_NOT_NULL(repo);
 
     nmo_object_t *script = nmo_object_repository_find_by_file_id(repo, 250);
@@ -1797,7 +1797,7 @@ TEST(interface_chunk, integration_prevent_collision_parses_all_interfaces) {
     ASSERT_NOT_NULL(state->interface_chunk);
     ASSERT_TRUE(state->interface_data->sub_count > 0);
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -2330,15 +2330,15 @@ TEST(interface_chunk, write_real_file_byte_level_oracle) {
     TEST_REQUIRE_FIXTURE("BBSamples/Collisions/Prevent Collision.cmo");
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
-    int load_ok = nmo_session_load_file(session,
+    int load_ok = nmo_document_internal_load_file(session,
         NMO_TEST_DATA_FILE("BBSamples/Collisions/Prevent Collision.cmo"), NULL, NULL);
     ASSERT_EQ(NMO_OK, load_ok);
-    ASSERT_EQ(NMO_OK, nmo_session_ensure_behavior_acceleration(session));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_ensure_behavior_acceleration(session));
 
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     size_t count = 0;
     nmo_object_t **all = nmo_object_repository_get_all(repo, &count);
 
@@ -2405,7 +2405,7 @@ TEST(interface_chunk, write_real_file_byte_level_oracle) {
 
     ASSERT_TRUE(tested > 0);
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -2738,19 +2738,19 @@ TEST(interface_chunk, serialize_structured_write_round_trip) {
      * the modification would be lost. */
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
-    int load_ok = nmo_session_load_file(session,
+    int load_ok = nmo_document_internal_load_file(session,
         NMO_TEST_DATA_FILE("BBSamples/Collisions/Prevent Collision.cmo"), NULL, NULL);
     ASSERT_EQ(NMO_OK, load_ok);
-    ASSERT_EQ(NMO_OK, nmo_session_ensure_behavior_acceleration(session));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_ensure_behavior_acceleration(session));
 
     /* Find behavior 253 (file_id 250), a Script with interface_data */
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     nmo_object_t *obj = nmo_object_repository_find_by_file_id(repo, 250);
     if (!obj) {
-        nmo_session_destroy(session);
+        nmo_document_release(session);
         nmo_context_release(ctx);
         return;
     }
@@ -2771,16 +2771,16 @@ TEST(interface_chunk, serialize_structured_write_round_trip) {
     int save_ok = nmo_save_file(session, temp_path, &save_opts);
     ASSERT_EQ(NMO_OK, save_ok);
 
-    nmo_session_destroy(session);
+    nmo_document_release(session);
 
     /* Reload and verify the modification persisted */
-    nmo_session_t *session2 = nmo_session_create(ctx);
+    nmo_document_t *session2 = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session2);
-    int load2_ok = nmo_session_load_file(session2, temp_path, NULL, NULL);
+    int load2_ok = nmo_document_internal_load_file(session2, temp_path, NULL, NULL);
     ASSERT_EQ(NMO_OK, load2_ok);
-    ASSERT_EQ(NMO_OK, nmo_session_ensure_behavior_acceleration(session2));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_ensure_behavior_acceleration(session2));
 
-    nmo_object_repository_t *repo2 = nmo_session_get_repository(session2);
+    nmo_object_repository_t *repo2 = nmo_document_internal_repository(session2);
     nmo_object_t *obj2 = nmo_object_repository_find_by_file_id(repo2, 250);
     ASSERT_NOT_NULL(obj2);
 
@@ -2798,15 +2798,15 @@ TEST(interface_chunk, serialize_structured_write_round_trip) {
     const char *temp_path2 = "test_interface_serialize_tmp2.cmo";
     int save2_ok = nmo_save_file(session2, temp_path2, &save_opts);
     ASSERT_EQ(NMO_OK, save2_ok);
-    nmo_session_destroy(session2);
+    nmo_document_release(session2);
 
-    nmo_session_t *session3 = nmo_session_create(ctx);
+    nmo_document_t *session3 = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session3);
-    int load3_ok = nmo_session_load_file(session3, temp_path2, NULL, NULL);
+    int load3_ok = nmo_document_internal_load_file(session3, temp_path2, NULL, NULL);
     ASSERT_EQ(NMO_OK, load3_ok);
-    ASSERT_EQ(NMO_OK, nmo_session_ensure_behavior_acceleration(session3));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_ensure_behavior_acceleration(session3));
 
-    nmo_object_repository_t *repo3 = nmo_session_get_repository(session3);
+    nmo_object_repository_t *repo3 = nmo_document_internal_repository(session3);
     nmo_object_t *obj3 = nmo_object_repository_find_by_file_id(repo3, 250);
     ASSERT_NOT_NULL(obj3);
 
@@ -2817,7 +2817,7 @@ TEST(interface_chunk, serialize_structured_write_round_trip) {
     ASSERT_EQ(nmo_object_get_id(obj3), state3->interface_data->script.behavior_id);
     ASSERT_FLOAT_EQ(modified_h_start, state3->interface_data->script.h_start_pos, 0.01f);
 
-    nmo_session_destroy(session3);
+    nmo_document_release(session3);
     nmo_context_release(ctx);
     remove(temp_path);
     remove(temp_path2);

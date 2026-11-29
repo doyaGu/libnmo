@@ -43,7 +43,7 @@ static void input_float(engine_fixture_t *f, nmo_object_id_t pin, float value)
 static bool save_curve(engine_fixture_t *f, nmo_object_id_t param, const test_point_t *points,
                        uint32_t count, bool zero_tcb_tangents)
 {
-    nmo_arena_t *arena = nmo_session_get_arena(f->session);
+    nmo_arena_t *arena = nmo_document_internal_arena(f->session);
     nmo_parameter_state_t *state = (nmo_parameter_state_t *)fixture_state(f, param);
     nmo_chunk_t *curve = nmo_chunk_create(arena);
     nmo_chunk_t *saved = nmo_chunk_create(arena);
@@ -90,7 +90,7 @@ static bool save_curve(engine_fixture_t *f, nmo_object_id_t param, const test_po
 static bool save_old_curve(engine_fixture_t *f, nmo_object_id_t param, const test_point_t *points,
                            uint32_t count)
 {
-    nmo_arena_t *arena = nmo_session_get_arena(f->session);
+    nmo_arena_t *arena = nmo_document_internal_arena(f->session);
     nmo_parameter_state_t *state = (nmo_parameter_state_t *)fixture_state(f, param);
     nmo_chunk_t *curve = nmo_chunk_create(arena);
     nmo_chunk_t *saved = nmo_chunk_create(arena);

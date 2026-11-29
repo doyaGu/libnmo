@@ -388,7 +388,7 @@ TEST(engine_addons, replace_rendering_swaps_a_material_in_the_draws)
     ASSERT_TRUE(object != 0 && mesh != 0 && from != 0 && to != 0);
     /* one face in the group of From */
     nmo_mesh_state_t *state = (nmo_mesh_state_t *)fixture_state(&f, mesh);
-    nmo_arena_t *arena = nmo_session_get_arena(f.session);
+    nmo_arena_t *arena = nmo_document_internal_arena(f.session);
     state->vertices = (nmo_vertex_t *)nmo_arena_alloc(arena, 3 * sizeof(nmo_vertex_t), _Alignof(nmo_vertex_t));
     state->faces = (nmo_face_t *)nmo_arena_alloc(arena, sizeof(nmo_face_t), _Alignof(nmo_face_t));
     state->face_vertex_indices = (uint16_t *)nmo_arena_alloc(arena, 3 * sizeof(uint16_t), _Alignof(uint16_t));
@@ -447,7 +447,7 @@ static nmo_object_id_t grid_mesh(engine_fixture_t *f, const char *name, int side
     if (state == NULL) {
         return 0;
     }
-    nmo_arena_t *arena = nmo_session_get_arena(f->session);
+    nmo_arena_t *arena = nmo_document_internal_arena(f->session);
     uint32_t count = (uint32_t)(side * side), faces = (uint32_t)(2 * (side - 1) * (side - 1));
     state->vertices = (nmo_vertex_t *)nmo_arena_alloc(arena, count * sizeof(nmo_vertex_t), _Alignof(nmo_vertex_t));
     state->faces = (nmo_face_t *)nmo_arena_alloc(arena, faces * sizeof(nmo_face_t), _Alignof(nmo_face_t));
@@ -1021,7 +1021,7 @@ TEST(engine_addons, lightmap_load_draws_the_saved_lightmaps)
     ASSERT_TRUE(lightmap != 0);
     fixture_link(&f, f.script_in, BLOCK_IN(&f, lightmap, 0), 0);
     nmo_parameter_state_t *local = (nmo_parameter_state_t *)fixture_state(&f, local_of(&f, lightmap, 1));
-    nmo_chunk_t *chunk = nmo_chunk_create(nmo_session_get_arena(f.session));
+    nmo_chunk_t *chunk = nmo_chunk_create(nmo_document_internal_arena(f.session));
     ASSERT_TRUE(local != NULL && chunk != NULL);
     const uint16_t indices[3] = {0, 1, 2};
     const struct { float x, y, z; uint32_t diffuse, specular; float u, v; uint32_t index; } vertices[3] = {

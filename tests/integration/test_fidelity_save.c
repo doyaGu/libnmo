@@ -28,7 +28,7 @@
 #include "type/nmo_type_guids.h"
 #include "type/nmo_param_guids.h"
 #include "object/nmo_object_enum_guids.h"
-#include "../../src/document/nmo_session.h"
+#include "../../src/document/document_internal.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -37,11 +37,11 @@
 #define SCRATCH_FILE "fidelity_save.tmp"
 #define EXTRA_DWORD 0xC0FFEE42u
 
-static nmo_session_t *load_session(nmo_context_t *ctx, const char *path)
+static nmo_document_t *load_session(nmo_context_t *ctx, const char *path)
 {
-    nmo_session_t *session = nmo_session_create(ctx);
-    if (session != NULL && nmo_session_load_file(session, path, NULL, NULL) != NMO_OK) {
-        nmo_session_destroy(session);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
+    if (session != NULL && nmo_document_internal_load_file(session, path, NULL, NULL) != NMO_OK) {
+        nmo_document_release(session);
         return NULL;
     }
     return session;
@@ -83,9 +83,9 @@ TEST(fidelity_save, edited_material_keeps_trailing_dwords)
 
     char path[1024];
     snprintf(path, sizeof(path), "%s/Ballance/base.cmo", NMO_TEST_DATA_DIR);
-    nmo_session_t *session = load_session(ctx, path);
+    nmo_document_t *session = load_session(ctx, path);
     ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
 
     /* The first material with a name no other object of its class shares. */
     nmo_object_t *material = NULL;
@@ -127,11 +127,11 @@ TEST(fidelity_save, edited_material_keeps_trailing_dwords)
     state->specular_power = new_power;
 
     nmo_save_options_t options = nmo_save_options_default();
-    ASSERT_EQ(NMO_OK, nmo_session_save_file(session, SCRATCH_FILE, &options, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(session, SCRATCH_FILE, &options, NULL));
 
-    nmo_session_t *reloaded = load_session(ctx, SCRATCH_FILE);
+    nmo_document_t *reloaded = load_session(ctx, SCRATCH_FILE);
     ASSERT_NOT_NULL(reloaded);
-    nmo_object_repository_t *after = nmo_session_get_repository(reloaded);
+    nmo_object_repository_t *after = nmo_document_internal_repository(reloaded);
     const nmo_object_t *saved = NULL;
     for (size_t i = 0; i < nmo_object_repository_get_count(after) && saved == NULL; i++) {
         const nmo_object_t *candidate = nmo_object_repository_get_by_index(after, i);
@@ -159,8 +159,8 @@ TEST(fidelity_save, edited_material_keeps_trailing_dwords)
     ASSERT_TRUE(found);
 
     remove(SCRATCH_FILE);
-    nmo_session_destroy(reloaded);
-    nmo_session_destroy(session);
+    nmo_document_release(reloaded);
+    nmo_document_release(session);
     nmo_context_release(ctx);
     (void)extra_position;
 }
@@ -200,9 +200,9 @@ TEST(fidelity_save, level_scene_follows_the_objects_when_indices_change)
     ASSERT_NOT_NULL(ctx);
     char path[1024];
     snprintf(path, sizeof(path), "%s/Demo/Tunnel.cmo", NMO_TEST_DATA_DIR);
-    nmo_session_t *session = load_session(ctx, path);
+    nmo_document_t *session = load_session(ctx, path);
     ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
 
     static char before[512][64];
     static char after[512][64];
@@ -231,14 +231,14 @@ TEST(fidelity_save, level_scene_follows_the_objects_when_indices_change)
     request.payload.destroy.count = 1;
     nmo_runtime_report_t report;
     memset(&report, 0, sizeof(report));
-    ASSERT_EQ(NMO_OK, nmo_session_execute(session, &request, &report));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_execute_runtime_request(session, &request, &report));
 
     nmo_save_options_t options = nmo_save_options_default();
-    ASSERT_EQ(NMO_OK, nmo_session_save_file(session, SCRATCH_FILE, &options, NULL));
-    nmo_session_t *reloaded = load_session(ctx, SCRATCH_FILE);
+    ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(session, SCRATCH_FILE, &options, NULL));
+    nmo_document_t *reloaded = load_session(ctx, SCRATCH_FILE);
     ASSERT_NOT_NULL(reloaded);
     const size_t after_count =
-        level_scene_names(nmo_session_get_repository(reloaded), after, 512, NULL, NULL);
+        level_scene_names(nmo_document_internal_repository(reloaded), after, 512, NULL, NULL);
     if (before_count != after_count) {
         for (size_t i = 0; i < before_count; i++) printf("  b[%zu]=%s a=%s\n", i, before[i], i < after_count ? after[i] : "-");
     }
@@ -248,8 +248,8 @@ TEST(fidelity_save, level_scene_follows_the_objects_when_indices_change)
     }
 
     remove(SCRATCH_FILE);
-    nmo_session_destroy(reloaded);
-    nmo_session_destroy(session);
+    nmo_document_release(reloaded);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -265,8 +265,8 @@ TEST(fidelity_save, full_save_after_a_strip_save_is_unchanged)
     ASSERT_NOT_NULL(ctx);
     char path[1024];
     snprintf(path, sizeof(path), "%s/Ballance/base.cmo", NMO_TEST_DATA_DIR);
-    nmo_session_t *plain = load_session(ctx, path);
-    nmo_session_t *subset = load_session(ctx, path);
+    nmo_document_t *plain = load_session(ctx, path);
+    nmo_document_t *subset = load_session(ctx, path);
     ASSERT_NOT_NULL(plain);
     ASSERT_NOT_NULL(subset);
 
@@ -274,11 +274,11 @@ TEST(fidelity_save, full_save_after_a_strip_save_is_unchanged)
      * (here with the same flag the tools use to strip included files). */
     nmo_save_options_t partial = nmo_save_options_default();
     partial.flags |= NMO_SAVE_STRIP_INCLUDED_FILES;
-    ASSERT_EQ(NMO_OK, nmo_session_save_file(subset, SCRATCH_FILE, &partial, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(subset, SCRATCH_FILE, &partial, NULL));
 
     /* That save replaced the chunk of every object that has a state, so none of
      * them may still claim the digest of the chunk it was loaded with. */
-    nmo_object_repository_t *subset_repo = nmo_session_get_repository(subset);
+    nmo_object_repository_t *subset_repo = nmo_document_internal_repository(subset);
     size_t still_captured = 0;
     for (size_t i = 0; i < nmo_object_repository_get_count(subset_repo); i++) {
         const nmo_object_t *candidate = nmo_object_repository_get_by_index(subset_repo, i);
@@ -290,15 +290,15 @@ TEST(fidelity_save, full_save_after_a_strip_save_is_unchanged)
     ASSERT_EQ(0u, still_captured);
 
     nmo_save_options_t full = nmo_save_options_default();
-    ASSERT_EQ(NMO_OK, nmo_session_save_file(plain, "fidelity_plain.tmp", &full, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_save_file(subset, SCRATCH_FILE, &full, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(plain, "fidelity_plain.tmp", &full, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(subset, SCRATCH_FILE, &full, NULL));
 
-    nmo_session_t *a = load_session(ctx, "fidelity_plain.tmp");
-    nmo_session_t *b = load_session(ctx, SCRATCH_FILE);
+    nmo_document_t *a = load_session(ctx, "fidelity_plain.tmp");
+    nmo_document_t *b = load_session(ctx, SCRATCH_FILE);
     ASSERT_NOT_NULL(a);
     ASSERT_NOT_NULL(b);
-    nmo_object_repository_t *ra = nmo_session_get_repository(a);
-    nmo_object_repository_t *rb = nmo_session_get_repository(b);
+    nmo_object_repository_t *ra = nmo_document_internal_repository(a);
+    nmo_object_repository_t *rb = nmo_document_internal_repository(b);
     ASSERT_EQ(nmo_object_repository_get_count(ra), nmo_object_repository_get_count(rb));
     size_t different = 0;
     for (size_t i = 0; i < nmo_object_repository_get_count(ra); i++) {
@@ -318,10 +318,10 @@ TEST(fidelity_save, full_save_after_a_strip_save_is_unchanged)
 
     remove(SCRATCH_FILE);
     remove("fidelity_plain.tmp");
-    nmo_session_destroy(a);
-    nmo_session_destroy(b);
-    nmo_session_destroy(plain);
-    nmo_session_destroy(subset);
+    nmo_document_release(a);
+    nmo_document_release(b);
+    nmo_document_release(plain);
+    nmo_document_release(subset);
     nmo_context_release(ctx);
 }
 
@@ -337,9 +337,9 @@ TEST(fidelity_save, state_the_schema_refuses_keeps_its_loaded_chunk)
     ASSERT_NOT_NULL(ctx);
     char path[1024];
     snprintf(path, sizeof(path), "%s/Ballance/base.cmo", NMO_TEST_DATA_DIR);
-    nmo_session_t *session = load_session(ctx, path);
+    nmo_document_t *session = load_session(ctx, path);
     ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
 
     nmo_object_t *mesh = NULL;
     for (size_t i = 0; i < nmo_object_repository_get_count(repo) && mesh == NULL; i++) {
@@ -362,12 +362,12 @@ TEST(fidelity_save, state_the_schema_refuses_keeps_its_loaded_chunk)
     ASSERT_TRUE(mesh->fidelity_unserializable);
 
     nmo_save_options_t options = nmo_save_options_default();
-    ASSERT_EQ(NMO_OK, nmo_session_save_file(session, SCRATCH_FILE, &options, NULL));
-    nmo_session_t *reloaded = load_session(ctx, SCRATCH_FILE);
+    ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(session, SCRATCH_FILE, &options, NULL));
+    nmo_document_t *reloaded = load_session(ctx, SCRATCH_FILE);
     ASSERT_NOT_NULL(reloaded);
     remove(SCRATCH_FILE);
-    nmo_session_destroy(reloaded);
-    nmo_session_destroy(session);
+    nmo_document_release(reloaded);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -397,13 +397,13 @@ TEST(fidelity_save, resizing_only_the_grid_rewrites_the_layer_buffer)
 {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
     nmo_object_id_t grid_id = 0, layer_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(session, NMO_CID_GRID,
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(session, NMO_CID_GRID,
         "resize-grid", NMO_NULL_GUID, &grid_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_session_create_object(session, NMO_CID_LAYER,
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(session, NMO_CID_LAYER,
         "resize-layer", NMO_NULL_GUID, &layer_id, NULL));
     nmo_grid_state_t *grid = nmo_object_repository_find_by_id(repo, grid_id)->state;
     nmo_layer_state_t *layer = nmo_object_repository_find_by_id(repo, layer_id)->state;
@@ -416,11 +416,11 @@ TEST(fidelity_save, resizing_only_the_grid_rewrites_the_layer_buffer)
     layer->square_data_size = sizeof(cells);
     nmo_grid_layer_t entry = {.ref = nmo_ref_from_id(layer_id)};
     ASSERT_EQ(NMO_OK, nmo_array_append(&grid->layers, &entry));
-    ASSERT_EQ(NMO_OK, nmo_session_save_file(session, SCRATCH_FILE, NULL, NULL));
-    nmo_session_destroy(session);
+    ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(session, SCRATCH_FILE, NULL, NULL));
+    nmo_document_release(session);
     session = load_session(ctx, SCRATCH_FILE);
     ASSERT_NOT_NULL(session);
-    repo = nmo_session_get_repository(session);
+    repo = nmo_document_internal_repository(session);
     nmo_object_t *grid_object = nmo_object_repository_find_by_name(repo, "resize-grid");
     nmo_object_t *layer_object = nmo_object_repository_find_by_name(repo, "resize-layer");
     ASSERT_NOT_NULL(grid_object);
@@ -431,11 +431,11 @@ TEST(fidelity_save, resizing_only_the_grid_rewrites_the_layer_buffer)
     const void *original_cells = layer->square_data;
     grid->width = 4;
     for (int save = 0; save < 2; ++save) {
-        ASSERT_EQ(NMO_OK, nmo_session_save_file(session, SCRATCH_FILE, NULL, NULL));
-        nmo_session_t *reloaded = load_session(ctx, SCRATCH_FILE);
+        ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(session, SCRATCH_FILE, NULL, NULL));
+        nmo_document_t *reloaded = load_session(ctx, SCRATCH_FILE);
         ASSERT_NOT_NULL(reloaded);
         nmo_object_t *saved = nmo_object_repository_find_by_name(
-            nmo_session_get_repository(reloaded), "resize-layer");
+            nmo_document_internal_repository(reloaded), "resize-layer");
         ASSERT_NOT_NULL(saved);
         /* Inspect the wire directly: load-time fitting would hide a stale
            two-cell buffer and make a state-only roundtrip test pass. */
@@ -453,10 +453,10 @@ TEST(fidelity_save, resizing_only_the_grid_rewrites_the_layer_buffer)
         ASSERT_MEM_EQ(expected, raw, bytes);
         ASSERT_TRUE(layer->square_data == original_cells);
         ASSERT_EQ(sizeof(cells), layer->square_data_size);
-        nmo_session_destroy(reloaded);
+        nmo_document_release(reloaded);
     }
     remove(SCRATCH_FILE);
-    nmo_session_destroy(session);
+    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 

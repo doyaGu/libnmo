@@ -73,7 +73,7 @@ static nmo_object_id_t entity(engine_fixture_t *f, const char *name, nmo_object_
 
 static nmo_object_id_t curve(engine_fixture_t *f, const char *name, nmo_object_id_t target, float start, float end)
 {
-    nmo_arena_t *arena = nmo_session_get_arena(f->session);
+    nmo_arena_t *arena = nmo_document_internal_arena(f->session);
     float *keys = nmo_arena_alloc(arena, 8*sizeof(float), _Alignof(float));
     nmo_objanim_controller_t *controller = nmo_arena_alloc(arena, sizeof(*controller), _Alignof(nmo_objanim_controller_t));
     if (keys == NULL || controller == NULL) return 0;
@@ -110,7 +110,7 @@ static float x(const nmo_engine_t *engine, nmo_object_id_t target)
 static void append_controller(engine_fixture_t *f, nmo_object_id_t id, nmo_objanim_controller_t controller)
 {
     nmo_objectanimation_state_t *state = fixture_state(f, id);
-    nmo_objanim_controller_t *array = nmo_arena_alloc(nmo_session_get_arena(f->session),
+    nmo_objanim_controller_t *array = nmo_arena_alloc(nmo_document_internal_arena(f->session),
         (state->controller_count+1)*sizeof(*array), _Alignof(nmo_objanim_controller_t));
     ASSERT_NOT_NULL(array);
     memcpy(array, state->controllers, state->controller_count*sizeof(*array));
@@ -553,7 +553,7 @@ TEST(engine_animation_lod, loaded_global_playback_uses_character_lod_and_render_
         }
         if (formats[c] == CKOBJANIM_FORMAT_LEGACY) {
             nmo_object_t *object = nmo_object_repository_find_by_id(f.repo, b);
-            object->chunk = nmo_chunk_create(nmo_session_get_arena(f.session));
+            object->chunk = nmo_chunk_create(nmo_document_internal_arena(f.session));
             ASSERT_NOT_NULL(object->chunk);
             object->chunk->class_id = NMO_CID_OBJECTANIMATION;
             object->chunk->data_version = 0;
@@ -568,7 +568,7 @@ TEST(engine_animation_lod, loaded_global_playback_uses_character_lod_and_render_
         keyed_state->base.length = 8;
         global_playback(&f, keyed);
         const char *path = NMO_TEST_SCRATCH_FILE("engine_animation_lod.cmo");
-        ASSERT_EQ(NMO_OK, nmo_session_save_file(f.session, path, NULL, NULL));
+        ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(f.session, path, NULL, NULL));
         engine_fixture_t host;
         fixture_begin_document(&host);
         fixture_begin_edit(&host);

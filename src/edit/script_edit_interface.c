@@ -21,13 +21,13 @@ static bool script_edit_interface_owner_matches(const nmo_port_owner_t *owner,
 }
 
 static bool script_edit_behavior_array_contains(
-    nmo_session_t *session,
+    nmo_document_t *document,
     nmo_object_id_t behavior_id,
     const char *field_name,
     nmo_object_id_t object_id)
 {
     nmo_behavior_state_t *state = script_edit_find_behavior_state(
-        session, behavior_id, NULL);
+        document, behavior_id, NULL);
     if (!state || !field_name || object_id == NMO_OBJECT_ID_NONE) return false;
     const nmo_array_t *array = NULL;
     if (strcmp(field_name, "operations") == 0) {
@@ -82,7 +82,7 @@ static bool script_edit_interface_object_matches(
 }
 
 static nmo_object_t *script_edit_find_interface_object(
-    nmo_session_t *session,
+    nmo_document_t *document,
     nmo_object_id_t interface_id,
     bool interface_ids_are_runtime,
     script_edit_interface_object_kind_t kind)
@@ -91,12 +91,12 @@ static nmo_object_t *script_edit_find_interface_object(
     const nmo_type_registry_t *registry = NULL;
     nmo_object_t *object = NULL;
 
-    if (!session || interface_id == 0u) {
+    if (!document || interface_id == 0u) {
         return NULL;
     }
 
-    repo = nmo_session_get_repository(session);
-    registry = nmo_context_get_type_registry(nmo_session_get_context(session));
+    repo = nmo_document_internal_repository(document);
+    registry = nmo_context_get_type_registry(nmo_document_get_context(document));
     if (!repo || !registry) {
         return NULL;
     }
@@ -125,13 +125,13 @@ static nmo_object_t *script_edit_find_interface_object(
 }
 
 static nmo_object_id_t script_edit_resolve_interface_object_id(
-    nmo_session_t *session,
+    nmo_document_t *document,
     nmo_object_id_t interface_id,
     bool interface_ids_are_runtime,
     script_edit_interface_object_kind_t kind,
     nmo_object_t **out_object)
 {
-    nmo_object_t *object = script_edit_find_interface_object(session,
+    nmo_object_t *object = script_edit_find_interface_object(document,
                                                              interface_id,
                                                              interface_ids_are_runtime,
                                                              kind);
@@ -142,14 +142,14 @@ static nmo_object_id_t script_edit_resolve_interface_object_id(
 }
 
 static nmo_behavior_state_t *script_edit_resolve_interface_behavior_state(
-    nmo_session_t *session,
+    nmo_document_t *document,
     nmo_object_id_t interface_behavior_id,
     bool interface_ids_are_runtime,
     nmo_object_id_t *out_runtime_behavior_id)
 {
     nmo_object_t *object = NULL;
     nmo_object_id_t runtime_behavior_id = script_edit_resolve_interface_object_id(
-        session,
+        document,
         interface_behavior_id,
         interface_ids_are_runtime,
         SCRIPT_EDIT_INTERFACE_OBJECT_BEHAVIOR,
@@ -159,7 +159,7 @@ static nmo_behavior_state_t *script_edit_resolve_interface_behavior_state(
         *out_runtime_behavior_id = runtime_behavior_id;
     }
     return (nmo_behavior_state_t *)script_edit_get_object_state(
-        nmo_context_get_type_registry(nmo_session_get_context(session)),
+        nmo_context_get_type_registry(nmo_document_get_context(document)),
         object,
         NMO_CID_BEHAVIOR,
         CKPGUID_BEHAVIOR);
@@ -176,7 +176,7 @@ static bool script_edit_interface_endpoint_exists(
         return true;
     }
     nmo_object_t *object = script_edit_find_interface_object(
-        tx->session,
+        tx->document,
         object_id,
         interface_ids_are_runtime,
         SCRIPT_EDIT_INTERFACE_OBJECT_ANY);
@@ -191,7 +191,7 @@ static bool script_edit_interface_link_is_valid(
     const nmo_interface_link_t *link,
     bool interface_ids_are_runtime)
 {
-    nmo_session_t *session = tx->session;
+    nmo_document_t *document = tx->document;
     nmo_object_id_t link_id = 0u;
     const nmo_port_owner_t *owner = NULL;
 
@@ -206,7 +206,7 @@ static bool script_edit_interface_link_is_valid(
                                                      link->end.id,
                                                      interface_ids_are_runtime);
     }
-    link_id = script_edit_resolve_interface_object_id(session,
+    link_id = script_edit_resolve_interface_object_id(document,
                                                       link->link_id,
                                                       interface_ids_are_runtime,
                                                       SCRIPT_EDIT_INTERFACE_OBJECT_LINK,
@@ -216,7 +216,7 @@ static bool script_edit_interface_link_is_valid(
         return false;
     }
     if (!script_edit_behavior_array_contains(
-            session, owner_id, "sub_behavior_links", link_id)) {
+            document, owner_id, "sub_behavior_links", link_id)) {
         return false;
     }
     return script_edit_interface_endpoint_exists(tx,
@@ -229,7 +229,7 @@ static bool script_edit_interface_link_is_valid(
 }
 
 static bool script_edit_interface_operation_is_valid(
-    nmo_session_t *session,
+    nmo_document_t *document,
     const nmo_behavior_index_t *index,
     nmo_object_id_t owner_id,
     const nmo_interface_operation_t *op,
@@ -242,7 +242,7 @@ static bool script_edit_interface_operation_is_valid(
         return false;
     }
     operation_id = script_edit_resolve_interface_object_id(
-        session,
+        document,
         op->id,
         interface_ids_are_runtime,
         SCRIPT_EDIT_INTERFACE_OBJECT_OPERATION,
@@ -252,11 +252,11 @@ static bool script_edit_interface_operation_is_valid(
         return false;
     }
     return script_edit_behavior_array_contains(
-        session, owner_id, "operations", operation_id);
+        document, owner_id, "operations", operation_id);
 }
 
 static bool script_edit_interface_shared_param_is_valid(
-    nmo_session_t *session,
+    nmo_document_t *document,
     const nmo_behavior_index_t *index,
     nmo_object_id_t owner_id,
     const nmo_interface_param_t *param,
@@ -270,7 +270,7 @@ static bool script_edit_interface_shared_param_is_valid(
         return false;
     }
     source_id = script_edit_resolve_interface_object_id(
-        session,
+        document,
         param->source_id,
         interface_ids_are_runtime,
         SCRIPT_EDIT_INTERFACE_OBJECT_PARAMETER,
@@ -355,13 +355,13 @@ static bool script_edit_interface_body_is_valid(
     const nmo_interface_body_t *body,
     bool interface_ids_are_runtime)
 {
-    nmo_session_t *session = tx->session;
+    nmo_document_t *document = tx->document;
     nmo_behavior_state_t *owner_state = NULL;
 
     if (!body || !body->has_body) {
         return true;
     }
-    owner_state = script_edit_find_behavior_state(session, owner_id, NULL);
+    owner_state = script_edit_find_behavior_state(document, owner_id, NULL);
     if (!owner_state) {
         return false;
     }
@@ -376,7 +376,7 @@ static bool script_edit_interface_body_is_valid(
         }
     }
     for (size_t i = 0; i < body->operation_count; ++i) {
-        if (!script_edit_interface_operation_is_valid(session,
+        if (!script_edit_interface_operation_is_valid(document,
                                                       index,
                                                       owner_id,
                                                       &body->operations[i],
@@ -389,7 +389,7 @@ static bool script_edit_interface_body_is_valid(
             return false;
         }
         for (size_t i = 0; i < body->params.shared_count; ++i) {
-            if (!script_edit_interface_shared_param_is_valid(session,
+            if (!script_edit_interface_shared_param_is_valid(document,
                                                              index,
                                                              owner_id,
                                                              &body->params.shared[i],
@@ -415,7 +415,7 @@ NMO_API nmo_status_t nmo_script_edit_validate_interface_refs(
     nmo_object_id_t script_behavior_id = 0u;
     bool interface_ids_are_runtime = false;
 
-    if (!tx || !tx->session || behavior_id == 0u) {
+    if (!tx || !tx->document || behavior_id == 0u) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
@@ -436,7 +436,7 @@ NMO_API nmo_status_t nmo_script_edit_validate_interface_refs(
         : behavior_id;
     index = nmo_document_internal_behavior_index(tx->document);
     script_behavior = script_edit_resolve_interface_behavior_state(
-        tx->session,
+        tx->document,
         script_behavior_id,
         interface_ids_are_runtime,
         &script_behavior_id);
@@ -453,12 +453,12 @@ NMO_API nmo_status_t nmo_script_edit_validate_interface_refs(
         const nmo_interface_behavior_t *sub = &behavior->interface_data->subs[i];
         nmo_object_id_t sub_behavior_id = 0u;
         nmo_behavior_state_t *sub_behavior = script_edit_resolve_interface_behavior_state(
-            tx->session,
+            tx->document,
             sub->behavior_id,
             interface_ids_are_runtime,
             &sub_behavior_id);
 
-        if (!script_edit_behavior_is_graph_member(tx->session,
+        if (!script_edit_behavior_is_graph_member(tx->document,
                                                   script_behavior_id,
                                                   sub_behavior_id) ||
             !sub_behavior) {
@@ -635,7 +635,7 @@ static bool script_edit_apply_removed_io_refs_to_behavior(
 }
 
 static bool script_edit_rewrite_interface_endpoint_to_runtime(
-    nmo_session_t *session,
+    nmo_document_t *document,
     nmo_interface_endpoint_t *endpoint,
     bool interface_ids_are_runtime)
 {
@@ -646,7 +646,7 @@ static bool script_edit_rewrite_interface_endpoint_to_runtime(
     }
 
     runtime_id = script_edit_resolve_interface_object_id(
-        session,
+        document,
         endpoint->id,
         interface_ids_are_runtime,
         SCRIPT_EDIT_INTERFACE_OBJECT_ANY,
@@ -660,7 +660,7 @@ static bool script_edit_rewrite_interface_endpoint_to_runtime(
 }
 
 static bool script_edit_rewrite_interface_body_to_runtime(
-    nmo_session_t *session,
+    nmo_document_t *document,
     nmo_interface_body_t *body,
     bool interface_ids_are_runtime)
 {
@@ -672,7 +672,7 @@ static bool script_edit_rewrite_interface_body_to_runtime(
 
     for (size_t i = 0; i < body->link_count; ++i) {
         nmo_object_id_t runtime_link_id = script_edit_resolve_interface_object_id(
-            session,
+            document,
             body->links[i].link_id,
             interface_ids_are_runtime,
             SCRIPT_EDIT_INTERFACE_OBJECT_LINK,
@@ -682,18 +682,18 @@ static bool script_edit_rewrite_interface_body_to_runtime(
             changed = true;
         }
         changed |= script_edit_rewrite_interface_endpoint_to_runtime(
-            session,
+            document,
             &body->links[i].start,
             interface_ids_are_runtime);
         changed |= script_edit_rewrite_interface_endpoint_to_runtime(
-            session,
+            document,
             &body->links[i].end,
             interface_ids_are_runtime);
     }
 
     for (size_t i = 0; i < body->operation_count; ++i) {
         nmo_object_id_t runtime_operation_id = script_edit_resolve_interface_object_id(
-            session,
+            document,
             body->operations[i].id,
             interface_ids_are_runtime,
             SCRIPT_EDIT_INTERFACE_OBJECT_OPERATION,
@@ -708,7 +708,7 @@ static bool script_edit_rewrite_interface_body_to_runtime(
     if (body->has_params) {
         for (size_t i = 0; i < body->params.shared_count; ++i) {
             nmo_object_id_t runtime_source_id = script_edit_resolve_interface_object_id(
-                session,
+                document,
                 body->params.shared[i].source_id,
                 interface_ids_are_runtime,
                 SCRIPT_EDIT_INTERFACE_OBJECT_PARAMETER,
@@ -725,19 +725,19 @@ static bool script_edit_rewrite_interface_body_to_runtime(
 }
 
 static bool script_edit_rewrite_interface_data_to_runtime(
-    nmo_session_t *session,
+    nmo_document_t *document,
     nmo_interface_data_t *idata,
     bool interface_ids_are_runtime)
 {
     bool changed = false;
 
-    if (!session || !idata) {
+    if (!document || !idata) {
         return false;
     }
 
     if (idata->script.behavior_id != 0u) {
         nmo_object_id_t runtime_script_id = script_edit_resolve_interface_object_id(
-            session,
+            document,
             idata->script.behavior_id,
             interface_ids_are_runtime,
             SCRIPT_EDIT_INTERFACE_OBJECT_BEHAVIOR,
@@ -747,13 +747,13 @@ static bool script_edit_rewrite_interface_data_to_runtime(
             changed = true;
         }
     }
-    changed |= script_edit_rewrite_interface_body_to_runtime(session,
+    changed |= script_edit_rewrite_interface_body_to_runtime(document,
                                                              &idata->script.body,
                                                              interface_ids_are_runtime);
 
     for (size_t i = 0; i < idata->sub_count; ++i) {
         nmo_object_id_t runtime_behavior_id = script_edit_resolve_interface_object_id(
-            session,
+            document,
             idata->subs[i].behavior_id,
             interface_ids_are_runtime,
             SCRIPT_EDIT_INTERFACE_OBJECT_BEHAVIOR,
@@ -763,7 +763,7 @@ static bool script_edit_rewrite_interface_data_to_runtime(
             idata->subs[i].behavior_id = runtime_behavior_id;
             changed = true;
         }
-        changed |= script_edit_rewrite_interface_body_to_runtime(session,
+        changed |= script_edit_rewrite_interface_body_to_runtime(document,
                                                                  &idata->subs[i].body,
                                                                  interface_ids_are_runtime);
     }
@@ -778,7 +778,7 @@ static bool script_edit_canonicalize_interface_body(
     nmo_interface_body_t *body,
     bool interface_ids_are_runtime)
 {
-    nmo_session_t *session = tx->session;
+    nmo_document_t *document = tx->document;
     nmo_behavior_state_t *owner_state = NULL;
     size_t write_index = 0u;
     bool changed = false;
@@ -786,7 +786,7 @@ static bool script_edit_canonicalize_interface_body(
     if (!body || !body->has_body) {
         return false;
     }
-    owner_state = script_edit_find_behavior_state(session, owner_id, NULL);
+    owner_state = script_edit_find_behavior_state(document, owner_id, NULL);
     if (!owner_state) {
         return false;
     }
@@ -809,7 +809,7 @@ static bool script_edit_canonicalize_interface_body(
 
     write_index = 0u;
     for (size_t read_index = 0; read_index < body->operation_count; ++read_index) {
-        if (!script_edit_interface_operation_is_valid(session,
+        if (!script_edit_interface_operation_is_valid(document,
                                                       index,
                                                       owner_id,
                                                       &body->operations[read_index],
@@ -832,7 +832,7 @@ static bool script_edit_canonicalize_interface_body(
         write_index = 0u;
         for (size_t read_index = 0; read_index < body->params.shared_count; ++read_index) {
             if (!script_edit_interface_shared_param_is_valid(
-                    session,
+                    document,
                     index,
                     owner_id,
                     &body->params.shared[read_index],
@@ -929,7 +929,7 @@ NMO_API nmo_status_t nmo_script_edit_apply_interface_policy(
     }
     interface_ids_are_runtime = behavior->interface_ids_are_runtime;
     if (!interface_ids_are_runtime) {
-        if (script_edit_rewrite_interface_data_to_runtime(tx->session,
+        if (script_edit_rewrite_interface_data_to_runtime(tx->document,
                                                           idata,
                                                           false)) {
             tx->report.interface_changes++;
@@ -944,7 +944,7 @@ NMO_API nmo_status_t nmo_script_edit_apply_interface_policy(
 
     for (size_t read_index = 0; read_index < idata->sub_count; ++read_index) {
         nmo_interface_behavior_t *sub = &idata->subs[read_index];
-        if (!script_edit_behavior_is_graph_member(tx->session,
+        if (!script_edit_behavior_is_graph_member(tx->document,
                                                   script_behavior_id,
                                                   sub->behavior_id)) {
             tx->report.interface_changes++;
@@ -1057,23 +1057,23 @@ static void script_edit_interface_ref_list_add(
 /* True when an ID the interface stores names node_id or a behavior inside it. The ID
    is resolved in the interface's own ID space first, as the interface writer does. */
 static bool script_edit_interface_id_is_in_node(
-    nmo_session_t *session,
+    nmo_document_t *document,
     nmo_object_id_t interface_id,
     bool interface_ids_are_runtime,
     nmo_object_id_t node_id)
 {
     nmo_object_t *object = script_edit_find_interface_object(
-        session,
+        document,
         interface_id,
         interface_ids_are_runtime,
         SCRIPT_EDIT_INTERFACE_OBJECT_ANY);
     return object != NULL &&
            script_edit_behavior_is_graph_member(
-               session, node_id, nmo_object_get_id(object));
+               document, node_id, nmo_object_get_id(object));
 }
 
 static void script_edit_collect_node_link_refs(
-    nmo_session_t *session,
+    nmo_document_t *document,
     nmo_object_id_t interface_owner_id,
     const nmo_interface_body_t *body,
     bool interface_ids_are_runtime,
@@ -1086,9 +1086,9 @@ static void script_edit_collect_node_link_refs(
     for (size_t i = 0; i < body->link_count; ++i) {
         const nmo_interface_link_t *link = &body->links[i];
         if (!script_edit_interface_id_is_in_node(
-                session, link->start.id, interface_ids_are_runtime, node_id) &&
+                document, link->start.id, interface_ids_are_runtime, node_id) &&
             !script_edit_interface_id_is_in_node(
-                session, link->end.id, interface_ids_are_runtime, node_id)) {
+                document, link->end.id, interface_ids_are_runtime, node_id)) {
             continue;
         }
         script_edit_interface_ref_list_add(list, &(nmo_script_edit_interface_ref_t){
@@ -1102,7 +1102,7 @@ static void script_edit_collect_node_link_refs(
 }
 
 static void script_edit_collect_node_interface_refs(
-    nmo_session_t *session,
+    nmo_document_t *document,
     nmo_object_id_t interface_owner_id,
     const nmo_behavior_state_t *owner,
     nmo_object_id_t node_id,
@@ -1114,7 +1114,7 @@ static void script_edit_collect_node_interface_refs(
     for (size_t i = 0; i < idata->sub_count; ++i) {
         const nmo_interface_behavior_t *sub = &idata->subs[i];
         if (script_edit_interface_id_is_in_node(
-                session, sub->behavior_id, ids_are_runtime, node_id)) {
+                document, sub->behavior_id, ids_are_runtime, node_id)) {
             /* The box goes, and the layout inside it with it. */
             script_edit_interface_ref_list_add(list, &(nmo_script_edit_interface_ref_t){
                 .kind = NMO_SCRIPT_EDIT_INTERFACE_REF_BEHAVIOR,
@@ -1124,10 +1124,10 @@ static void script_edit_collect_node_interface_refs(
             continue;
         }
         script_edit_collect_node_link_refs(
-            session, interface_owner_id, &sub->body, ids_are_runtime, node_id, list);
+            document, interface_owner_id, &sub->body, ids_are_runtime, node_id, list);
     }
     script_edit_collect_node_link_refs(
-        session, interface_owner_id, &idata->script.body, ids_are_runtime, node_id, list);
+        document, interface_owner_id, &idata->script.body, ids_are_runtime, node_id, list);
 }
 
 NMO_API nmo_status_t nmo_script_edit_find_node_interface_refs(
@@ -1142,7 +1142,6 @@ NMO_API nmo_status_t nmo_script_edit_find_node_interface_refs(
         .refs = out_refs,
         .capacity = capacity,
     };
-    nmo_session_t *session = NULL;
     nmo_object_repository_t *repo = NULL;
     nmo_object_id_t owner_id = parent_behavior_id;
 
@@ -1153,12 +1152,11 @@ NMO_API nmo_status_t nmo_script_edit_find_node_interface_refs(
         (capacity > 0u && !out_refs)) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    session = nmo_document_internal_session(document);
-    repo = session ? nmo_session_get_repository(session) : NULL;
+    repo = document ? nmo_document_internal_repository(document) : NULL;
     if (!repo) {
         return NMO_ERR_INVALID_STATE;
     }
-    if (!script_edit_find_behavior_state(session, parent_behavior_id, NULL)) {
+    if (!script_edit_find_behavior_state(document, parent_behavior_id, NULL)) {
         return NMO_ERR_NOT_FOUND;
     }
 
@@ -1168,15 +1166,15 @@ NMO_API nmo_status_t nmo_script_edit_find_node_interface_refs(
          owner_id != 0u && visited < nmo_object_repository_get_count(repo);
          ++visited) {
         const nmo_behavior_state_t *owner =
-            script_edit_find_behavior_state(session, owner_id, NULL);
+            script_edit_find_behavior_state(document, owner_id, NULL);
         if (!owner) {
             break;
         }
         if (owner->interface_data) {
             script_edit_collect_node_interface_refs(
-                session, owner_id, owner, node_id, &list);
+                document, owner_id, owner, node_id, &list);
         }
-        if (!script_edit_find_direct_parent_behavior(session, owner_id, &owner_id)) {
+        if (!script_edit_find_direct_parent_behavior(document, owner_id, &owner_id)) {
             break;
         }
     }

@@ -9,13 +9,13 @@
 #include "object/nmo_context.h"
 #include "object/nmo_object_repository.h"
 #include "document/nmo_document_edit.h"
-#include "../../src/document/nmo_session.h"
+#include "../../src/document/document_internal.h"
 
 /* Ballanced/Source/CK2 regressions 765778d and 895d6d6. SAFE_DETACH supplies
  * deletion notification semantics here; IO ownership comes from graph membership. */
 typedef struct behavior_delete_fixture {
     nmo_context_t *ctx;
-    nmo_session_t *session;
+    nmo_document_t *session;
     nmo_object_repository_t *repo;
     nmo_object_id_t graph_id, source_id, destination_id, link_id;
     nmo_behavior_state_t *graph;
@@ -25,16 +25,16 @@ typedef struct behavior_delete_fixture {
 static nmo_status_t create_object(
     behavior_delete_fixture_t *f, nmo_class_id_t class_id, nmo_object_id_t *out_id)
 {
-    return nmo_session_create_object(f->session, class_id, NULL, NMO_NULL_GUID, out_id, NULL);
+    return nmo_document_internal_create_object(f->session, class_id, NULL, NMO_NULL_GUID, out_id, NULL);
 }
 
 static nmo_status_t fixture_open(behavior_delete_fixture_t *f)
 {
     f->ctx = nmo_context_create(NULL);
     if (f->ctx == NULL) return NMO_ERR_NOMEM;
-    f->session = nmo_session_create(f->ctx);
+    f->session = nmo_document_create(f->ctx, NULL);
     if (f->session == NULL) return NMO_ERR_NOMEM;
-    f->repo = nmo_session_get_repository(f->session);
+    f->repo = nmo_document_internal_repository(f->session);
     NMO_RETURN_IF_ERROR(create_object(f, NMO_CID_BEHAVIOR, &f->graph_id));
     NMO_RETURN_IF_ERROR(create_object(f, NMO_CID_BEHAVIORIO, &f->source_id));
     NMO_RETURN_IF_ERROR(create_object(f, NMO_CID_BEHAVIORIO, &f->destination_id));
@@ -57,14 +57,14 @@ static nmo_status_t fixture_open(behavior_delete_fixture_t *f)
 
 static void fixture_close(behavior_delete_fixture_t *f)
 {
-    nmo_session_destroy(f->session);
+    nmo_document_release(f->session);
     nmo_context_release(f->ctx);
 }
 
 static nmo_status_t destroy_objects(
     behavior_delete_fixture_t *f, const nmo_object_id_t *ids, size_t count)
 {
-    return nmo_session_destroy_objects(f->session, ids, count,
+    return nmo_document_internal_destroy_objects(f->session, ids, count,
         NMO_RUNTIME_REQUEST_STRICT | NMO_RUNTIME_REQUEST_SAFE_DETACH, NULL);
 }
 
@@ -178,7 +178,7 @@ TEST(behavior_delete, detached_io_owner_deletion_invalidates_cached_ownership)
 {
     behavior_delete_fixture_t f = {0};
     ASSERT_EQ(NMO_OK, fixture_open(&f));
-    nmo_behavior_index_t *index = nmo_session_get_behavior_index(f.session);
+    nmo_behavior_index_t *index = nmo_document_internal_behavior_index(f.session);
     ASSERT_NOT_NULL(index);
     const nmo_port_owner_t *source_owner = nmo_behavior_index_find(index, f.source_id);
     const nmo_port_owner_t *destination_owner =
@@ -194,7 +194,7 @@ TEST(behavior_delete, detached_io_owner_deletion_invalidates_cached_ownership)
     ASSERT_NULL(nmo_object_repository_find_by_id(f.repo, f.graph_id));
     ASSERT_NOT_NULL(nmo_object_repository_find_by_id(f.repo, f.source_id));
     ASSERT_NOT_NULL(nmo_object_repository_find_by_id(f.repo, f.destination_id));
-    index = nmo_session_get_behavior_index(f.session);
+    index = nmo_document_internal_behavior_index(f.session);
     ASSERT_NOT_NULL(index);
     ASSERT_NULL(nmo_behavior_index_find(index, f.source_id));
     ASSERT_NULL(nmo_behavior_index_find(index, f.destination_id));
@@ -221,13 +221,13 @@ TEST(behavior_delete, graph_deletion_preserves_surviving_child_endpoints)
     ASSERT_EQ(NMO_OK, nmo_behavior_ref_array_append(&child->outputs, f.source_id, NULL));
     ASSERT_EQ(NMO_OK, nmo_behavior_ref_array_append(&child->inputs, f.destination_id, NULL));
     /* Warm the index while the child still belongs to its parent graph. */
-    nmo_behavior_index_t *index = nmo_session_get_behavior_index(f.session);
+    nmo_behavior_index_t *index = nmo_document_internal_behavior_index(f.session);
     ASSERT_NOT_NULL(index);
     ASSERT_NOT_NULL(nmo_behavior_index_find(index, child_id));
 
     ASSERT_EQ(NMO_OK, destroy_objects(&f, &f.graph_id, 1));
     ASSERT_NOT_NULL(nmo_object_repository_find_by_id(f.repo, child_id));
-    index = nmo_session_get_behavior_index(f.session);
+    index = nmo_document_internal_behavior_index(f.session);
     ASSERT_NOT_NULL(index);
     ASSERT_NULL(nmo_behavior_index_find(index, child_id));
     const nmo_port_owner_t *source_owner = nmo_behavior_index_find(index, f.source_id);
@@ -249,7 +249,7 @@ TEST(behavior_delete, deferred_source_deletion_clears_endpoint_on_commit)
     ASSERT_EQ(NMO_OK, fixture_open(&f));
     nmo_document_t *document = NULL;
     nmo_document_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_session_borrow_document(f.session, &document));
+    document = nmo_document_retain(f.session);
     ASSERT_EQ(NMO_OK, nmo_document_edit_begin(document, "Delete parked source", &edit));
     ASSERT_EQ(NMO_OK, nmo_document_edit_defer_destroy_objects(edit, &f.source_id, 1,
         NMO_RUNTIME_REQUEST_STRICT | NMO_RUNTIME_REQUEST_SAFE_DETACH));
@@ -270,7 +270,7 @@ TEST(behavior_delete, deferred_source_deletion_rollback_preserves_endpoints)
     ASSERT_EQ(NMO_OK, fixture_open(&f));
     nmo_document_t *document = NULL;
     nmo_document_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_session_borrow_document(f.session, &document));
+    document = nmo_document_retain(f.session);
     ASSERT_EQ(NMO_OK, nmo_document_edit_begin(document, "Keep parked source", &edit));
     ASSERT_EQ(NMO_OK, nmo_document_edit_defer_destroy_objects(edit, &f.source_id, 1,
         NMO_RUNTIME_REQUEST_STRICT | NMO_RUNTIME_REQUEST_SAFE_DETACH));
@@ -286,7 +286,7 @@ TEST(behavior_delete, deletion_without_safe_detach_preserves_endpoint_values)
 {
     behavior_delete_fixture_t f = {0};
     ASSERT_EQ(NMO_OK, fixture_open(&f));
-    ASSERT_EQ(NMO_OK, nmo_session_destroy_objects(f.session, &f.destination_id, 1,
+    ASSERT_EQ(NMO_OK, nmo_document_internal_destroy_objects(f.session, &f.destination_id, 1,
         NMO_RUNTIME_REQUEST_STRICT, NULL));
     ASSERT_NULL(nmo_object_repository_find_by_id(f.repo, f.destination_id));
     ASSERT_EQ(f.source_id, nmo_behaviorlink_in_io_id(f.link));

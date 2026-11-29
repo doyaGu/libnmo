@@ -13,11 +13,9 @@
 #include "document/nmo_document_load.h"
 #include "document/nmo_document_save.h"
 #include "object/nmo_context.h"
-#include "document/nmo_document.h"
 #include "../../src/document/nmo_deserializer.h"
 #include "../../src/document/nmo_runtime_kernel.h"
 #include "../../src/document/nmo_serializer.h"
-#include "../../src/document/nmo_session.h"
 #include "../../src/document/document_internal.h"
 
 #include <stdio.h>
@@ -88,7 +86,7 @@ static int save_generated(nmo_context_t *ctx, const char *path)
     int status = NMO_OK;
     if (status == NMO_OK) {
         nmo_object_id_t id = 0;
-        status = nmo_session_create_object(nmo_document_internal_session(document), 1,
+        status = nmo_document_internal_create_object(document, 1,
                                            "checksum-object", (nmo_guid_t){0, 0}, &id, NULL);
     }
     if (status == NMO_OK) {

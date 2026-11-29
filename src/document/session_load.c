@@ -1,12 +1,12 @@
 /**
  * @file session_load.c
- * @brief High-level file load into a session
+ * @brief High-level file load into a document
  *
  * Selects the IO (mmap for uncompressed files) and delegates to the phased
- * deserializer API in session/deserializer.c.
+ * deserializer API in deserializer.c.
  */
 
-#include "session_internal.h"
+#include "document_internal.h"
 #include "nmo_deserializer.h"
 #include "io/nmo_io.h"
 #include "io/nmo_io_file.h"
@@ -103,10 +103,10 @@ static nmo_status_t nmo_detect_file_compression(const char *path,
  * Detects compression and uses mmap for uncompressed files when
  * supported, falling back to standard file IO otherwise.
  */
-nmo_status_t nmo_load_file(nmo_session_t *session,
+nmo_status_t nmo_load_file(nmo_document_t *document,
                            const char *path,
                            const nmo_load_options_t *opts) {
-    if (session == NULL || path == NULL) {
+    if (document == NULL || path == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
@@ -126,13 +126,13 @@ nmo_status_t nmo_load_file(nmo_session_t *session,
         return NMO_ERR_INVALID_ARGUMENT;
     }
     if (opts->profile != NMO_LOAD_PROFILE_FULL) {
-        if (nmo_session_has_materialized_load_state(session)) {
+        if (nmo_document_has_materialized_load_state(document)) {
             return NMO_ERR_INVALID_STATE;
         }
     }
     nmo_load_perf_stats_t *perf_stats = load_perf_sink_from_options(opts, &local_perf_stats);
 
-    nmo_context_t *ctx = nmo_session_get_context(session);
+    nmo_context_t *ctx = nmo_document_get_context(document);
     nmo_logger_t *logger = nmo_context_get_logger(ctx);
 
     /* Select best IO path automatically (mmap for uncompressed, fallback to standard) */
@@ -170,7 +170,7 @@ nmo_status_t nmo_load_file(nmo_session_t *session,
     load_perf_end(perf_stats, NMO_LOAD_PERF_OPEN_DETECT, open_detect_start);
 
     /* Run the phased deserializer pipeline */
-    nmo_deserializer_t *ds = nmo_deserializer_create(session, io, opts);
+    nmo_deserializer_t *ds = nmo_deserializer_create(document, io, opts);
     if (ds == NULL) {
         nmo_io_close(io);
         return NMO_ERR_NOMEM;
@@ -196,17 +196,17 @@ nmo_status_t nmo_load_file(nmo_session_t *session,
 /*
  * What a full load does for one object: the schema reads its chunk, then its
  * own dependency hooks run as finalize runs them (a failed hook is logged and
- * the state kept). The session-wide steps of finalize are not run.
+ * the state kept). The document-wide steps of finalize are not run.
  */
-nmo_status_t nmo_session_load_object_state(nmo_session_t *session, nmo_object_id_t id)
+nmo_status_t nmo_document_load_object_state(nmo_document_t *document, nmo_object_id_t id)
 {
-    if (session == NULL) {
+    if (document == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    if (!session->deferred_object_states) {
+    if (!document->deferred_object_states) {
         return NMO_ERR_INVALID_STATE;
     }
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     nmo_object_t *obj = repo != NULL ? nmo_object_repository_find_by_id(repo, id) : NULL;
     if (obj == NULL) {
         return NMO_ERR_NOT_FOUND;
@@ -214,14 +214,14 @@ nmo_status_t nmo_session_load_object_state(nmo_session_t *session, nmo_object_id
     if (obj->state != NULL) {
         return NMO_OK;
     }
-    nmo_context_t *ctx = nmo_session_get_context(session);
+    nmo_context_t *ctx = nmo_document_get_context(document);
     const nmo_type_runtime_t *type_rt = ctx != NULL ? nmo_context_get_type_runtime(ctx) : NULL;
     if (type_rt == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
 
     nmo_status_t result = nmo_object_system_deserialize_object(
-        obj, repo, type_rt, nmo_session_get_arena(session),
+        obj, repo, type_rt, nmo_document_internal_arena(document),
         NMO_DESER_FLAG_FILE_MODE | NMO_DESER_FLAG_PRESERVE_RAW);
     if (result != NMO_OK || obj->state == NULL) {
         return result;

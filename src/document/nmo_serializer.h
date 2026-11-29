@@ -37,7 +37,7 @@ extern "C" {
 #endif
 
 /* Forward declarations */
-typedef struct nmo_session nmo_session_t;
+typedef struct nmo_document nmo_document_t;
 typedef struct nmo_serializer nmo_serializer_t;
 typedef struct nmo_object_repository nmo_object_repository_t;
 typedef struct nmo_object nmo_object_t;
@@ -84,7 +84,7 @@ typedef struct nmo_save_object_layout {
 /**
  * Inspect the object table prepared for this save before any output is written.
  * Records are ordered by file_object_index and borrowed only during the callback.
- * The callback must not modify the session or reenter the serializer. Returning
+ * The callback must not modify the document or reenter the serializer. Returning
  * an error aborts this layout and prevents it from being committed. A successful
  * callback reports the prepared layout. File commit can still fail separately.
  */
@@ -198,21 +198,21 @@ typedef struct nmo_save_stats {
  * @brief Create a save context for two-phase commit
  *
  * The save context holds all intermediate state between Phase 1 and Phase 2.
- * Allocations use the session's arena.
+ * Allocations use the document's arena.
  *
- * @param session Session to save from
+ * @param document Document to save from
  * @param options Save options (NULL for defaults)
  * @return Save context, or NULL on error
  * @ownership owned
  */
 NMO_API nmo_serializer_t *nmo_serializer_create(
-    nmo_session_t *session,
+    nmo_document_t *document,
     const nmo_save_options_t *options);
 
 /**
  * @brief Destroy save context
  *
- * Frees the save context. Does not affect session or arena.
+ * Frees the save context. Does not affect the document or arena.
  *
  * @param ctx Save context to destroy
  */

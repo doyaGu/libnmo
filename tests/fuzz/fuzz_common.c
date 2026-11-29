@@ -44,7 +44,7 @@ nmo_context_t *fuzz_context(void) {
     return ctx;
 }
 
-nmo_status_t fuzz_load_memory(nmo_session_t *session, const uint8_t *data, size_t size,
+nmo_status_t fuzz_load_memory(nmo_document_t *session, const uint8_t *data, size_t size,
                               const nmo_load_options_t *options) {
     if (session == NULL || data == NULL || size == 0) {
         return NMO_ERR_INVALID_ARGUMENT;

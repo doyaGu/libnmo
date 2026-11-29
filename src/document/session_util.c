@@ -1,7 +1,6 @@
 #include "document_internal.h"
 #include "object/nmo_context.h"
 #include "nmo_runtime_kernel.h"
-#include "nmo_session.h"
 #include "core/nmo_error.h"
 
 #include <string.h>
@@ -22,18 +21,18 @@ static void nmo_set_error_text(char *errbuf, size_t errbuf_size, const char *msg
 #endif
 }
 
-bool nmo_session_open_file_with_context(const char *path,
+bool nmo_document_internal_open_file_with_context(const char *path,
                                         nmo_context_t **out_ctx,
-                                        nmo_session_t **out_session,
+                                        nmo_document_t **out_document,
                                         char *errbuf,
                                         size_t errbuf_size) {
-    if (!path || !out_ctx || !out_session) {
+    if (!path || !out_ctx || !out_document) {
         nmo_set_error_text(errbuf, errbuf_size, "Invalid arguments");
         return false;
     }
 
     *out_ctx = NULL;
-    *out_session = NULL;
+    *out_document = NULL;
 
     /* Create context 閳?data_dir is resolved by context from NMO_DATA_DIR env,
      * or NULL if not set (graceful degradation without Virtools data). */
@@ -43,8 +42,8 @@ bool nmo_session_open_file_with_context(const char *path,
         return false;
     }
 
-    nmo_session_t *session = nmo_session_load(ctx, path);
-    if (!session) {
+    nmo_document_t *document = nmo_document_internal_load(ctx, path);
+    if (!document) {
         const char *last = nmo_last_error_message();
         nmo_set_error_text(errbuf, errbuf_size, (last && last[0]) ? last : "Failed to load file");
         nmo_context_release(ctx);
@@ -52,14 +51,14 @@ bool nmo_session_open_file_with_context(const char *path,
     }
 
     *out_ctx = ctx;
-    *out_session = session;
+    *out_document = document;
     nmo_set_error_text(errbuf, errbuf_size, NULL);
     return true;
 }
 
-void nmo_session_close_with_context(nmo_context_t *ctx, nmo_session_t *session) {
-    if (session) {
-        nmo_session_destroy(session);
+void nmo_document_internal_close_with_context(nmo_context_t *ctx, nmo_document_t *document) {
+    if (document) {
+        nmo_document_release(document);
     }
     if (ctx) {
         nmo_context_release(ctx);

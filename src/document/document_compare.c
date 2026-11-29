@@ -36,7 +36,7 @@ static int object_is_reference_only(const nmo_object_t *obj) {
 
 static nmo_file_info_t document_file_info(const nmo_document_t *document)
 {
-    const nmo_file_state_t *file_state = nmo_document_internal_file_state(document);
+    const nmo_file_state_t *file_state = nmo_document_get_file_state(document);
     nmo_file_info_t info = {0};
 
     if (file_state != NULL) {
@@ -254,8 +254,8 @@ int nmo_document_compare_file_info(const nmo_document_t *document1,
         match = 0;
     }
 
-    const nmo_file_state_t *state1 = nmo_document_internal_file_state(document1);
-    const nmo_file_state_t *state2 = nmo_document_internal_file_state(document2);
+    const nmo_file_state_t *state1 = nmo_document_get_file_state(document1);
+    const nmo_file_state_t *state2 = nmo_document_get_file_state(document2);
     uint32_t plugins1 = state1 != NULL ? state1->plugin_dep_count : 0;
     uint32_t plugins2 = state2 != NULL ? state2->plugin_dep_count : 0;
     bool plugin_match = plugins1 == plugins2;
@@ -706,8 +706,8 @@ static int nmo_document_compare_managers(const nmo_document_t *document1,
 
     uint32_t count1 = 0;
     uint32_t count2 = 0;
-    const nmo_file_state_t *mfs1 = nmo_document_internal_file_state(document1);
-    const nmo_file_state_t *mfs2 = nmo_document_internal_file_state(document2);
+    const nmo_file_state_t *mfs1 = nmo_document_get_file_state(document1);
+    const nmo_file_state_t *mfs2 = nmo_document_get_file_state(document2);
     nmo_manager_data_t *managers1 = mfs1 ? mfs1->manager_data : NULL;
     nmo_manager_data_t *managers2 = mfs2 ? mfs2->manager_data : NULL;
     count1 = mfs1 ? mfs1->manager_data_count : 0;

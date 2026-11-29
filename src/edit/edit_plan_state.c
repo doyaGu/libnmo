@@ -38,10 +38,9 @@ nmo_status_t edit_plan_read_manager_snapshot(
         return NMO_ERR_INVALID_ARGUMENT;
     }
     memset(snapshot, 0, sizeof(*snapshot));
-    nmo_session_t *session = nmo_document_internal_session(document);
     const nmo_file_state_t *file_state =
-        session != NULL ? nmo_session_get_file_state(session) : NULL;
-    if (session == NULL || file_state == NULL ||
+        document != NULL ? nmo_document_get_file_state(document) : NULL;
+    if (document == NULL || file_state == NULL ||
         file_state->manager_data == NULL) {
         return NMO_OK;
     }
@@ -54,7 +53,7 @@ nmo_status_t edit_plan_read_manager_snapshot(
         }
         snapshot->has_message_manager = true;
         nmo_chunk_t *chunk =
-            nmo_chunk_clone(manager->chunk, nmo_session_get_arena(session));
+            nmo_chunk_clone(manager->chunk, nmo_document_internal_arena(document));
         if (chunk == NULL) {
             edit_plan_manager_snapshot_dispose(snapshot);
             return NMO_ERR_NOMEM;
@@ -129,7 +128,7 @@ nmo_status_t edit_plan_read_manager_snapshot(
             continue;
         }
         nmo_chunk_t *chunk =
-            nmo_chunk_clone(manager->chunk, nmo_session_get_arena(session));
+            nmo_chunk_clone(manager->chunk, nmo_document_internal_arena(document));
         if (chunk == NULL) {
             edit_plan_manager_snapshot_dispose(snapshot);
             return NMO_ERR_NOMEM;

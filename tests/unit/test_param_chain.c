@@ -8,7 +8,7 @@
 #include "behavior/nmo_behavior_query.h"
 #include "object/nmo_context.h"
 #include "document/nmo_document_edit.h"
-#include "../../src/document/nmo_session.h"
+#include "../../src/document/document_internal.h"
 #include "core/nmo_array.h"
 #include "format/nmo_object.h"
 #include "object/nmo_class_ids.h"
@@ -18,10 +18,10 @@
 
 static bool open_test_file(const char *path,
                            nmo_context_t **out_ctx,
-                           nmo_session_t **out_session)
+                           nmo_document_t **out_session)
 {
     char errbuf[256] = {0};
-    return nmo_session_open_file_with_context(path, out_ctx, out_session,
+    return nmo_document_internal_open_file_with_context(path, out_ctx, out_session,
                                               errbuf, sizeof(errbuf));
 }
 
@@ -67,15 +67,16 @@ static bool find_pin_visitor(nmo_object_id_t behavior_id,
 static nmo_status_t open_test_document(
     const char *path,
     nmo_context_t **out_ctx,
-    nmo_session_t **out_session,
+    nmo_document_t **out_session,
     nmo_document_t **out_document)
 {
     if (!open_test_file(path, out_ctx, out_session)) {
         return NMO_ERR_CANT_OPEN_FILE;
     }
-    nmo_status_t st = nmo_session_borrow_document(*out_session, out_document);
+    *out_document = nmo_document_retain(*out_session);
+    nmo_status_t st = *out_document != NULL ? NMO_OK : NMO_ERR_INVALID_ARGUMENT;
     if (st != NMO_OK) {
-        nmo_session_close_with_context(*out_ctx, *out_session);
+        nmo_document_internal_close_with_context(*out_ctx, *out_session);
         *out_ctx = NULL;
         *out_session = NULL;
         return st;
@@ -111,7 +112,7 @@ TEST(param_chain, basic_chain_has_steps)
 {
     TEST_REQUIRE_FIXTURE("Ballance/Gameplay.nmo");
     nmo_context_t *ctx = NULL;
-    nmo_session_t *session = NULL;
+    nmo_document_t *session = NULL;
     nmo_document_t *document = NULL;
     if (open_test_document(NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo"),
                             &ctx, &session, &document) != NMO_OK)
@@ -121,7 +122,7 @@ TEST(param_chain, basic_chain_has_steps)
     find_pins(document, &fctx);
     if (fctx.found_direct == 0) {
         nmo_document_release(document);
-        nmo_session_close_with_context(ctx, session);
+        nmo_document_internal_close_with_context(ctx, session);
         return;
     }
 
@@ -143,14 +144,14 @@ TEST(param_chain, basic_chain_has_steps)
 
     nmo_array_dispose(&chain);
     nmo_document_release(document);
-    nmo_session_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, session);
 }
 
 TEST(param_chain, shared_source_detected)
 {
     TEST_REQUIRE_FIXTURE("Ballance/Gameplay.nmo");
     nmo_context_t *ctx = NULL;
-    nmo_session_t *session = NULL;
+    nmo_document_t *session = NULL;
     nmo_document_t *document = NULL;
     if (open_test_document(NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo"),
                             &ctx, &session, &document) != NMO_OK)
@@ -160,7 +161,7 @@ TEST(param_chain, shared_source_detected)
     find_pins(document, &fctx);
     if (fctx.found_shared == 0) {
         nmo_document_release(document);
-        nmo_session_close_with_context(ctx, session);
+        nmo_document_internal_close_with_context(ctx, session);
         return;
     }
 
@@ -189,14 +190,14 @@ TEST(param_chain, shared_source_detected)
 
     nmo_array_dispose(&chain);
     nmo_document_release(document);
-    nmo_session_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, session);
 }
 
 TEST(param_chain, owner_id_populated)
 {
     TEST_REQUIRE_FIXTURE("Ballance/Gameplay.nmo");
     nmo_context_t *ctx = NULL;
-    nmo_session_t *session = NULL;
+    nmo_document_t *session = NULL;
     nmo_document_t *document = NULL;
     if (open_test_document(NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo"),
                             &ctx, &session, &document) != NMO_OK)
@@ -206,7 +207,7 @@ TEST(param_chain, owner_id_populated)
     find_pins(document, &fctx);
     if (fctx.found_direct == 0) {
         nmo_document_release(document);
-        nmo_session_close_with_context(ctx, session);
+        nmo_document_internal_close_with_context(ctx, session);
         return;
     }
 
@@ -227,14 +228,14 @@ TEST(param_chain, owner_id_populated)
 
     nmo_array_dispose(&chain);
     nmo_document_release(document);
-    nmo_session_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, session);
 }
 
 TEST(param_chain, max_depth_respected)
 {
     TEST_REQUIRE_FIXTURE("Ballance/Gameplay.nmo");
     nmo_context_t *ctx = NULL;
-    nmo_session_t *session = NULL;
+    nmo_document_t *session = NULL;
     nmo_document_t *document = NULL;
     if (open_test_document(NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo"),
                             &ctx, &session, &document) != NMO_OK)
@@ -244,7 +245,7 @@ TEST(param_chain, max_depth_respected)
     find_pins(document, &fctx);
     if (fctx.found_direct == 0) {
         nmo_document_release(document);
-        nmo_session_close_with_context(ctx, session);
+        nmo_document_internal_close_with_context(ctx, session);
         return;
     }
 
@@ -258,7 +259,7 @@ TEST(param_chain, max_depth_respected)
 
     nmo_array_dispose(&chain);
     nmo_document_release(document);
-    nmo_session_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, session);
 }
 
 TEST_MAIN_BEGIN()
