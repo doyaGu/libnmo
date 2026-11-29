@@ -14,6 +14,7 @@
 #include "engine_array.h"
 #include "engine_animation.h"
 #include "engine_attributes.h"
+#include "engine_audio.h"
 #include "engine_base.h"
 #include "engine_camera.h"
 #include "engine_character.h"
@@ -144,6 +145,7 @@ struct nmo_engine {
     eng_floors_t floors;
     eng_grids_t grids;
     eng_input_t input;
+    eng_audio_t audio;
     eng_media_t media;
     eng_midi_t midi;
     ENG_VEC(nmo_engine_missing_operation_t) missing_operations;

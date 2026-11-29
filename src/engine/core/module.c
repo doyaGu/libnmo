@@ -513,8 +513,7 @@ nmo_object_id_t eng_object_named(const nmo_engine_t *engine, const char *name, u
  */
 nmo_object_id_t eng_create_runtime_object(nmo_engine_t *engine, uint32_t class_id, const char *name)
 {
-    if (class_id == NMO_CID_WAVESOUND &&
-        !ENG_RUNTIME_RESERVE(engine, engine->media.sounds, engine->media.sounds.count + 1u)) {
+    if (class_id == NMO_CID_WAVESOUND && !eng_audio_reserve_sound(engine)) {
         return 0;
     }
     int32_t index = -1;

@@ -1,6 +1,7 @@
 // NeMo2 logical audio and Behavior IO acceptance probes.
 #include "engine_fixture.h"
 #include "../../src/engine/engine_internal.h"
+#include "../../src/engine/audio/audio_internal.h"
 #include "object/builtin/nmo_sound_schemas.h"
 #include <math.h>
 #define FADE_IN NMO_GUID(0x742215ea,0x08a06c46)

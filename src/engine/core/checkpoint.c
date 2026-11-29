@@ -98,11 +98,11 @@ static nmo_status_t capture(nmo_engine_t *engine, uint32_t flags, nmo_engine_che
     if (image->engine)
         image->physics =
             image->ops->capture(binding.provider, root ? root->physics : NULL);
-    if (!image->physics || !eng_wave_cache_retain(engine->media.waves)) {
+    if (!image->physics || !eng_wave_cache_retain(eng_audio_wave_cache(engine))) {
         nmo_engine_checkpoint_destroy(image);
         return NMO_ERR_NOMEM;
     }
-    image->waves = engine->media.waves;
+    image->waves = eng_audio_wave_cache(engine);
     *out = image;
     return NMO_OK;
 }
@@ -208,7 +208,7 @@ nmo_status_t nmo_engine_checkpoint_restore_timed(nmo_engine_t *engine,
         return status;
     if (!eng_wave_cache_retain(image->waves))
         return NMO_ERR_NOMEM;
-    eng_wave_cache_t *previous = engine->media.waves;
+    eng_wave_cache_t *previous = eng_audio_wave_cache(engine);
     measured = measured && nmo_platform_monotonic_ns(&prepared);
     if (!image->ops->restore(binding.provider, image->physics)) {
         eng_wave_cache_release(image->waves);

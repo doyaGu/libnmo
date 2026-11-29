@@ -5,7 +5,7 @@
  *        sequencer states, which the host follows to play the files.
  */
 
-#include "../engine_internal.h"
+#include "audio_internal.h"
 #include "engine/nmo_engine_midi.h"
 
 #include "object/builtin/nmo_sound_schemas.h"

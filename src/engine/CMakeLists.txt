@@ -4,7 +4,12 @@
 
 # core/: the CK2 runtime the graphs run in, its managers and the manager hooks
 # the block packs (src/bb) add theirs through. The engine registers no blocks.
+# audio/: the sound and MIDI managers, which the core reaches through the
+# subsystem table and engine_audio.h / engine_midi.h.
 set(NMO_ENGINE_SOURCES
+    audio/midi.c
+    audio/sound.c
+    audio/sound_control.c
     core/affine.c
     core/array.c
     core/array_ports.c
@@ -86,8 +91,6 @@ set(NMO_ENGINE_SOURCES
     core/bitmap_edit.c
     core/bitmap_effects.c
     core/media.c
-    core/sound.c
-    core/sound_control.c
     core/motor_sound.c
     core/movie.c
     core/message.c
@@ -98,7 +101,6 @@ set(NMO_ENGINE_SOURCES
     core/operations/query.c
     core/operations/values.c
     core/owner.c
-    core/midi.c
     core/param.c
     core/param_text.c
     core/parameter_sources.c

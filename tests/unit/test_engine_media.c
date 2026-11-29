@@ -2,6 +2,7 @@
 #include "engine/nmo_engine_midi.h"
 #include "../../src/engine/engine_internal.h"
 #include "../../src/engine/engine_transform.h"
+#include "../../src/engine/audio/audio_internal.h"
 #include "../../src/engine/core/operations/operations_internal.h"
 #include "../../src/engine/core/particles/particles_internal.h"
 
@@ -2240,7 +2241,7 @@ TEST(engine_media, replaced_sound_manager_owns_listener_state_but_fade_progress_
     ASSERT_EQ(NMO_OK, eng_set_manager_active(f.engine, &replacement_sound_manager, true));
     ASSERT_EQ(1u, recorder->initializations);
     ASSERT_TRUE(recorder->visible_at_init);
-    ASSERT_FALSE(f.engine->media.sound_provider_active);
+    ASSERT_FALSE(f.engine->audio.sound_provider_active);
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 5.0f));
     for (size_t i = 0; i < sizeof(inputs) / sizeof(*inputs); i++) {
         ASSERT_FALSE(nmo_engine_io_is_active(f.engine, inputs[i]));
@@ -2259,7 +2260,7 @@ TEST(engine_media, replaced_sound_manager_owns_listener_state_but_fade_progress_
     ASSERT_EQ(1u, recorder->instance_updates);
     ASSERT_EQ(0u, recorder->instance);
     ASSERT_FLOAT_EQ(0.625f, recorder->instance_gain, 0.0f);
-    ASSERT_EQ(0u, f.engine->media.instances.count);
+    ASSERT_EQ(0u, f.engine->audio.instances.count);
     nmo_object_id_t heard_by;
     ASSERT_TRUE(nmo_engine_sound_listener(f.engine, &heard_by, NULL, NULL, NULL));
     ASSERT_EQ(ear, heard_by);
@@ -2276,7 +2277,7 @@ TEST(engine_media, replaced_sound_manager_owns_listener_state_but_fade_progress_
     ASSERT_EQ(NMO_OK, eng_set_manager_active(f.engine, stock, true));
     ASSERT_EQ(1u, recorder->ends);
     ASSERT_TRUE(recorder->visible_at_end);
-    ASSERT_TRUE(f.engine->media.sound_provider_active);
+    ASSERT_TRUE(f.engine->audio.sound_provider_active);
     const eng_listener_settings_t *restored = eng_sound_listener_settings(f.engine);
     ASSERT_EQ(f.owner_id, restored->listener);
     ASSERT_FLOAT_EQ(0.25f, restored->global_gain, 0.0f);
@@ -2369,13 +2370,13 @@ TEST(engine_media, play_sound_instance_passes_the_pulse_but_skips_gain_without_m
     ASSERT_FALSE(nmo_engine_io_is_active(f.engine, input));
     ASSERT_EQ(1u, runs(&f, exit));
     ASSERT_EQ(0u, reads);
-    ASSERT_EQ(0u, f.engine->media.instances.count);
+    ASSERT_EQ(0u, f.engine->audio.instances.count);
 
     ASSERT_EQ(NMO_OK, eng_set_manager_active(f.engine, desc, true));
     ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, f.script_id, true, true));
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
     ASSERT_EQ(1u, reads);
-    ASSERT_EQ(1u, f.engine->media.instances.count);
+    ASSERT_EQ(1u, f.engine->audio.instances.count);
     fixture_end(&f);
 }
 
@@ -2444,7 +2445,7 @@ TEST(engine_media, rollback_restores_expired_sound_instances_and_their_source)
     for (int pass = 0; pass < 3; ++pass) {
         eng_sound_set_file(f.engine, sound, "branch.wav");
         ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20));
-        ASSERT_EQ(0u, f.engine->media.instances.count);
+        ASSERT_EQ(0u, f.engine->audio.instances.count);
         for (int i = 0; i < 24; ++i) ASSERT_TRUE(eng_sound_play_instance(f.engine, sound, 0, NULL) != 0);
         ASSERT_EQ(NMO_OK, nmo_memory_region_restore(f.engine->runtime_region, root));
         size_t count = 0;
@@ -2958,18 +2959,18 @@ TEST(engine_media, switching_device_providers_clears_published_input_and_audio)
     eng_sound_play(&b, audio, true, 0);
     eng_sound_play_instance(f.engine, audio, 0, NULL);
     ASSERT_TRUE(nmo_engine_sound_is_playing(f.engine, id));
-    ASSERT_EQ(1u, f.engine->media.instances.count);
+    ASSERT_EQ(1u, f.engine->audio.instances.count);
 
     ASSERT_EQ(NMO_OK, eng_set_manager_active(f.engine, input, false));
     ASSERT_EQ(NMO_OK, eng_set_manager_active(f.engine, sound, false));
     ASSERT_FALSE(nmo_engine_is_key_down(f.engine, 30));
     ASSERT_FALSE(nmo_engine_joystick_state(f.engine, 0, NULL));
     ASSERT_FALSE(nmo_engine_sound_is_playing(f.engine, id));
-    ASSERT_EQ(0u, f.engine->media.instances.count);
+    ASSERT_EQ(0u, f.engine->audio.instances.count);
     eng_sound_play(&b, audio, true, 0);
     eng_sound_play_instance(f.engine, audio, 0, NULL);
     ASSERT_FALSE(nmo_engine_sound_is_playing(f.engine, id));
-    ASSERT_EQ(0u, f.engine->media.instances.count);
+    ASSERT_EQ(0u, f.engine->audio.instances.count);
     nmo_engine_set_key(f.engine, 30, true);
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1));
     ASSERT_FALSE(nmo_engine_is_key_down(f.engine, 30));

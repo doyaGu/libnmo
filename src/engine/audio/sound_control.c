@@ -3,7 +3,7 @@
  * @brief Wave sound controls and sound manager updates.
  */
 
-#include "../engine_internal.h"
+#include "audio_internal.h"
 #include "engine/nmo_engine_sound.h"
 
 #include "object/builtin/nmo_sound_schemas.h"

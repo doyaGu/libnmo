@@ -2,6 +2,7 @@
 #include "../../src/physics_ivp/checkpoint.h"
 #ifdef NMO_HAS_CHECKPOINTS
 #include "../../src/engine/engine_internal.h"
+#include "../../src/engine/audio/audio_internal.h"
 #endif
 
 #include "engine/nmo_physics_ivp.h"
@@ -631,7 +632,7 @@ TEST(physics_ivp, checkpoint_rejection_preserves_the_live_frame_and_its_resource
     nmo_engine_checkpoint_destroy(host_image);
     /* Exhaust the last resource reservation after both regions were captured.
      * Restore also needs a pin before it can commit either region. */
-    eng_wave_cache_t *cache = f.engine->media.waves;
+    eng_wave_cache_t *cache = f.engine->audio.waves;
     size_t refs = cache->references;
     cache->references = SIZE_MAX;
     nmo_engine_checkpoint_t *failed = root;
