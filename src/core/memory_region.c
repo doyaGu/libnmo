@@ -33,6 +33,9 @@ struct nmo_region_image {
     unsigned char *bytes;
 };
 
+/* A block this large starts on a patch line (see region_allocate). */
+#define REGION_LINE_ALIGNED_SIZE 1024u
+
 static size_t round_up(size_t value, size_t unit) {
     if (unit == 0 || value > SIZE_MAX - (unit - 1))
         return 0;
@@ -61,6 +64,13 @@ static void *region_allocate(void *ctx, size_t size, size_t alignment) {
         alignment = NMO_MAX_ALIGN;
     if (!size || (alignment & (alignment - 1)))
         return NULL;
+    /* A checkpoint records the changed lines of the region. A large block, such as an
+     * engine's table of runtime objects, starts on a line, so its fixed-size entries
+     * cover the same lines wherever earlier allocations left the block, and a frame's
+     * writes dirty no more lines than the entries need. Smaller blocks keep their
+     * alignment: padding them would cost more memory than it saves. */
+    if (size >= REGION_LINE_ALIGNED_SIZE && alignment < NMO_REGION_PATCH_LINE)
+        alignment = NMO_REGION_PATCH_LINE;
     region_header_t *h = (region_header_t *)(void *)r->base;
     size_t *link = &h->first_free;
     for (;;) {

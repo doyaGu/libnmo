@@ -416,7 +416,36 @@ TEST(memory_region, tracking_a_small_root_releases_the_previous_overlay) {
     nmo_memory_region_destroy(region);
 }
 
+/* Large blocks start on a patch line whatever came before them, so the lines a
+ * frame's writes dirty do not depend on allocation order; small blocks keep
+ * their own alignment. */
+TEST(memory_region, large_blocks_start_on_a_patch_line) {
+    nmo_memory_region_t *r = nmo_memory_region_create(512 * 1024);
+    ASSERT_NOT_NULL(r);
+    nmo_allocator_t *a = nmo_memory_region_get_allocator(r);
+    for (size_t shift = 0; shift < 8; ++shift) {
+        void *small = nmo_alloc(a, 24, 0);
+        ASSERT_NOT_NULL(small);
+        unsigned char *large = nmo_alloc(a, 1024, 0);
+        ASSERT_NOT_NULL(large);
+        ASSERT_EQ((uintptr_t)large % NMO_REGION_PATCH_LINE, 0u);
+        unsigned char *explicit_page = nmo_alloc(a, 2048, 4096);
+        ASSERT_NOT_NULL(explicit_page);
+        ASSERT_EQ((uintptr_t)explicit_page % 4096u, 0u);
+    }
+    size_t misaligned = 0;
+    for (size_t i = 0; i < 16; ++i) {
+        void *small = nmo_alloc(a, 40, 0);
+        ASSERT_NOT_NULL(small);
+        if ((uintptr_t)small % NMO_REGION_PATCH_LINE != 0u)
+            misaligned++;
+    }
+    ASSERT_TRUE(misaligned > 0u);
+    nmo_memory_region_destroy(r);
+}
+
 TEST_MAIN_BEGIN()
+REGISTER_TEST(memory_region, large_blocks_start_on_a_patch_line);
 REGISTER_TEST(memory_region, restores_allocations_and_free_list);
 REGISTER_TEST(memory_region, first_child_and_sparse_dirty_groups_restore_every_byte);
 REGISTER_TEST(memory_region, tracking_a_small_root_releases_the_previous_overlay);

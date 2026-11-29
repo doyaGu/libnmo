@@ -10,6 +10,9 @@ typedef struct nmo_checkpoint_buffer {
     unsigned char *data;
 } nmo_checkpoint_buffer_t;
 
+/* The unit a patch records: one changed line of a region. */
+#define NMO_REGION_PATCH_LINE 64u
+
 /* One bit per 64-byte line of a 4 KiB tile. The immutable directory also
  * identifies bytes to undo when moving directly between two saved images. */
 typedef struct nmo_region_tile {

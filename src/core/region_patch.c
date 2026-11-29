@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { LINE = 64, TILE = LINE * 64 };
+enum { LINE = NMO_REGION_PATCH_LINE, TILE = LINE * 64 };
 
 static size_t span_at(size_t size, size_t offset, size_t limit) {
     if (offset >= size)
