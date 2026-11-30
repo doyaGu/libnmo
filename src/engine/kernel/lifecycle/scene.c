@@ -134,7 +134,7 @@ eng_behavior_snapshot_t *eng_capture_behavior(nmo_engine_t *engine, int32_t inde
             int32_t local = *eng_index(engine, node.first_local + i);
             if (local < 0) continue;
             const eng_param_t *param = &engine->params.data[local];
-            if (eng_map_get(&engine->destroyed, param->id) >= 0) continue;
+            if (eng_destroyed(engine, param->id)) continue;
             eng_saved_local_t *entry = &saved->locals[saved->local_count++];
             if (!save_local_value(engine, entry, param)) goto failed;
         }
@@ -170,7 +170,7 @@ static void apply_custom_local(nmo_engine_t *engine, const eng_saved_local_t *sa
         eng_leave_callback_scope(engine);
     }
     if (status == NMO_OK && !engine->shutdown_requested &&
-        eng_map_get(&engine->destroyed, saved->id) < 0 &&
+        !eng_destroyed(engine, saved->id) &&
         eng_map_get(&engine->param_map, saved->id) == index) {
         eng_param_t *param = &engine->params.data[index];
         if (eng_param_resize(param, type->size)) {
@@ -187,14 +187,14 @@ static void eng_apply_behavior(nmo_engine_t *engine, nmo_object_id_t id,
                                 const eng_behavior_snapshot_t *saved)
 {
     int32_t node = eng_map_get(&engine->node_map, id);
-    if (node < 0 || eng_map_get(&engine->destroyed, id) >= 0) return;
+    if (node < 0 || eng_destroyed(engine, id)) return;
     eng_set_object_visibility(engine, id, saved->visibility);
     for (uint32_t i = 0; i < saved->child_count; ++i) {
         eng_apply_behavior(engine, saved->children[i]->id, saved->children[i]);
     }
     for (uint32_t i = 0; i < saved->local_count; ++i) {
         const eng_saved_local_t *entry = &saved->locals[i];
-        if (eng_map_get(&engine->destroyed, entry->id) >= 0) continue;
+        if (eng_destroyed(engine, entry->id)) continue;
         int32_t local = eng_map_get(&engine->param_map, entry->id);
         if (local < 0) continue;
         eng_param_t *param = &engine->params.data[local];
@@ -617,7 +617,7 @@ nmo_status_t eng_load_ic(nmo_engine_t *engine, nmo_object_id_t id, const nmo_chu
 static bool eng_capture_state(nmo_engine_t *engine, nmo_object_id_t id, eng_ic_t *out)
 {
     int32_t node = eng_map_get(&engine->node_map, id);
-    if (node >= 0 && eng_map_get(&engine->destroyed, id) < 0) {
+    if (node >= 0 && !eng_destroyed(engine, id)) {
         memset(out, 0, sizeof(*out));
         out->id = id;
         out->behavior = eng_capture_behavior(engine, node);

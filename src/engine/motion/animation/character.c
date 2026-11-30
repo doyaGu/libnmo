@@ -8,7 +8,7 @@
 
 static const nmo_character_state_t *character_state(const nmo_engine_t *engine, nmo_object_id_t id)
 {
-    if (eng_map_get(&engine->destroyed, id) >= 0) return NULL;
+    if (eng_destroyed(engine, id)) return NULL;
     nmo_world_row_t row;
     return nmo_world_resolve(engine->world, id, &row) && row.class_id == NMO_CID_CHARACTER ? nmo_world_row_get(&row, NMO_CID_CHARACTER) : NULL;
 }

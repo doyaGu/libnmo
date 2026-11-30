@@ -303,21 +303,19 @@ static bool reserve_array_retirements(nmo_engine_t *engine, const eng_array_t *a
     size_t last_row = row >= 0 ? first_row + 1 : array->row_count;
     size_t first_column = column >= 0 ? (size_t)column : 0;
     size_t last_column = column >= 0 ? first_column + 1 : array->column_count;
-    size_t deferred = 0, immediate = 0;
+    size_t deferred = 0;
     for (size_t c = first_column; c < last_column; c++) {
         if (array->columns[c].type != CKARRAYTYPE_PARAMETER) continue;
         for (size_t r = first_row; r < last_row; r++) {
             const eng_cell_t *cell = eng_array_cell(array, r, c);
             if (cell->owns_parameter && eng_live_value_parameter(engine, cell->parameter) != NULL) {
                 if (engine->dynamic.defer) deferred++;
-                else immediate++;
             } else if (cell->parameter == 0 && eng_defer_parameter_retirement(engine, cell->param_type, true)) {
                 deferred++;
             }
         }
     }
-    return eng_map_reserve(&engine->destroyed, immediate) &&
-           eng_reserve_parameter_retirements(engine, deferred);
+    return eng_reserve_parameter_retirements(engine, deferred);
 }
 
 static void retire_array(nmo_engine_t *engine, eng_array_t *array, bool cells_in_batch)
@@ -2042,7 +2040,7 @@ void eng_prune_deleted_array_refs(nmo_engine_t *engine)
 {
     for (size_t a = 0; a < engine->arrays.count; a++) {
         eng_array_t *array = &engine->arrays.data[a];
-        if (eng_map_get(&engine->destroyed, array->id) >= 0) continue;
+        if (eng_destroyed(engine, array->id)) continue;
         for (uint32_t c = 0; c < array->column_count; c++) {
             const eng_column_t *column = &array->columns[c];
             if (column->type != CKARRAYTYPE_PARAMETER) continue;
@@ -2114,18 +2112,16 @@ static void release_shortcut_copies(nmo_engine_t *engine, eng_array_shortcut_cop
 /* Build the replacements and reserve their maps before any deletion callback.
  * Keep their IDs hidden until CheckPreDeletion installs them in their cells. */
 nmo_status_t eng_prepare_array_shortcuts(nmo_engine_t *engine, const eng_map_t *deleting,
-                                         size_t retirements, eng_array_shortcut_copy_t **out)
+                                         eng_array_shortcut_copy_t **out)
 {
     *out = NULL;
-    if (deleting->count == 0) {
-        return eng_map_reserve(&engine->destroyed, retirements) ? NMO_OK : NMO_ERR_NOMEM;
-    }
+    if (deleting->count == 0) return NMO_OK;
     eng_array_shortcut_copy_t *copies = NULL;
     eng_array_shortcut_copy_t **tail = &copies;
     size_t count = 0;
     for (size_t a = 0; a < engine->arrays.count; a++) {
         const eng_array_t *array = &engine->arrays.data[a];
-        if (eng_map_get(deleting, array->id) >= 0 || eng_map_get(&engine->destroyed, array->id) >= 0) continue;
+        if (eng_map_get(deleting, array->id) >= 0 || eng_destroyed(engine, array->id)) continue;
         size_t cells = array->row_count * array->column_count;
         for (size_t i = 0; i < cells; i++) {
             const eng_cell_t *cell = &array->cells[i];
@@ -2143,9 +2139,7 @@ nmo_status_t eng_prepare_array_shortcuts(nmo_engine_t *engine, const eng_map_t *
             count++;
         }
     }
-    if (count > SIZE_MAX - retirements || engine->params.count > INT32_MAX ||
-        count > INT32_MAX - engine->params.count ||
-        !eng_map_reserve(&engine->destroyed, retirements + count) ||
+    if (engine->params.count > INT32_MAX || count > INT32_MAX - engine->params.count ||
         !eng_map_reserve(&engine->param_map, count)) goto failed;
     if (count != 0 && !ENG_RUNTIME_RESERVE(engine, engine->params, engine->params.count + count)) goto failed;
 

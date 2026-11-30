@@ -43,7 +43,7 @@ static const nmo_objectanimation_state_t *anim_state(const nmo_engine_t *engine,
 {
     nmo_world_row_t object_row;
     nmo_world_resolve(engine->world, id, &object_row);
-    return eng_map_get(&engine->destroyed,id) < 0 && object_row.class_id == NMO_CID_OBJECTANIMATION
+    return !eng_destroyed(engine, id) && object_row.class_id == NMO_CID_OBJECTANIMATION
         ? nmo_world_row_get(&object_row, NMO_CID_OBJECTANIMATION) : NULL;
 }
 

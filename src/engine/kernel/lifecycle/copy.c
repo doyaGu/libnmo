@@ -1087,16 +1087,10 @@ void eng_finish_parameter_storage_deletions(nmo_engine_t *engine)
     nmo_free(engine->runtime_allocator, values);
 }
 
-static nmo_status_t prepare_deletions(copy_set_t *set, bool flush_retired,
-                                      eng_array_shortcut_copy_t **shortcuts)
+static nmo_status_t prepare_deletions(copy_set_t *set, eng_array_shortcut_copy_t **shortcuts)
 {
     if (set->status != NMO_OK) return set->status;
-    const eng_dynamic_t *dynamic = &set->engine->dynamic;
-    size_t retirements = set->ids.count;
-    for (size_t i = 0; flush_retired && i < dynamic->retired_values.count; i++) {
-        if (dynamic->retired_values.data[i].parameter != 0) retirements++;
-    }
-    return eng_prepare_array_shortcuts(set->engine, &set->index, retirements, shortcuts);
+    return eng_prepare_array_shortcuts(set->engine, &set->index, shortcuts);
 }
 
 static void finish_deletions(copy_set_t *set, eng_array_shortcut_copy_t *shortcuts,
@@ -1206,7 +1200,7 @@ nmo_status_t eng_destroy_objects(nmo_engine_t *engine, const nmo_object_id_t *id
     copy_set_t set = {.engine = engine, .deleting = true};
     collect_deletions(&set, ids, count, deps);
     eng_array_shortcut_copy_t *shortcuts;
-    nmo_status_t status = prepare_deletions(&set, false, &shortcuts);
+    nmo_status_t status = prepare_deletions(&set, &shortcuts);
     if (status == NMO_OK) finish_deletions(&set, shortcuts, false, false);
     release_copy_set(&set);
     return status;
@@ -1229,7 +1223,7 @@ nmo_status_t eng_finish_deferred_deletions(nmo_engine_t *engine)
         collect_deletions(&set, entry->ids, entry->count, entry->deps);
     }
     eng_array_shortcut_copy_t *shortcuts;
-    nmo_status_t status = prepare_deletions(&set, true, &shortcuts);
+    nmo_status_t status = prepare_deletions(&set, &shortcuts);
     if (status != NMO_OK) {
         release_copy_set(&set);
         return status;

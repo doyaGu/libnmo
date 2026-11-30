@@ -17,7 +17,7 @@
 /* The engine's state of sound `id`, made the first time; NULL when `id` is no CKWaveSound. */
 eng_sound_t *eng_sound(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    if (id == 0 || eng_map_get(&engine->destroyed, id) >= 0) return NULL;
+    if (id == 0 || eng_destroyed(engine, id)) return NULL;
     for (size_t i = 0; i < engine->audio.sounds.count; i++) {
         if (engine->audio.sounds.data[i].id == id) {
             return &engine->audio.sounds.data[i];

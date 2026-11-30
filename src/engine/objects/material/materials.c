@@ -64,7 +64,7 @@ nmo_status_t nmo_engine_register_material_effect_port(nmo_engine_t *engine, nmo_
 
 nmo_object_id_t nmo_engine_material_texture(nmo_engine_t *engine, nmo_object_id_t material)
 {
-    if (engine == NULL || eng_map_get(&engine->destroyed, material) >= 0) return 0;
+    if (engine == NULL || eng_destroyed(engine, material)) return 0;
     const eng_material_t *state = eng_material(engine, material);
     nmo_object_id_t texture = state != NULL ? state->desc.texture : 0;
     return nmo_world_get(engine->world, texture, NMO_CID_TEXTURE) != NULL ? texture : 0;

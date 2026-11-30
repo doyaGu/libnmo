@@ -55,7 +55,7 @@ static bool connected(nmo_engine_t *engine, nmo_object_id_t place)
 
 static nmo_object_id_t group(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    return eng_map_get(&engine->destroyed,id) < 0 && nmo_world_class(engine->world, id) == NMO_CID_GROUP ? id : 0;
+    return !eng_destroyed(engine, id) && nmo_world_class(engine->world, id) == NMO_CID_GROUP ? id : 0;
 }
 
 static void show_group(nmo_engine_t *engine, nmo_object_id_t id, int show)
@@ -86,7 +86,7 @@ static bool clip(nmo_rect_t *rect, nmo_rect_t through)
 static void output(nmo_engine_t *engine, portal_manager_t *manager, int pos, const portal_ids_t *ids, bool notify)
 {
     int32_t index = eng_map_get(&engine->node_map,manager->behavior);
-    if (index < 0 || eng_map_get(&engine->destroyed,manager->behavior) >= 0) return;
+    if (index < 0 || eng_destroyed(engine, manager->behavior)) return;
     const eng_node_t *node = &engine->nodes.data[index];
     const int outputs[] = {manager->ports.current_output, manager->ports.rendered_output,
                            manager->ports.transparent_output};
@@ -175,7 +175,7 @@ static void render(nmo_engine_t *engine, void *data, eng_render_stage_t stage, c
     manager->current.count = manager->rendered.count = manager->trans.count = manager->path.count = 0;
     for (int i = 0; i < 3; i++) output(engine,manager,i,&manager->current,false);
     int32_t node = eng_map_get(&engine->node_map,manager->behavior); manager->trans_group = 0;
-    if (node >= 0 && eng_map_get(&engine->destroyed,manager->behavior) < 0) {
+    if (node >= 0 && !eng_destroyed(engine, manager->behavior)) {
         nmo_engine_block_t block = {engine, node};
         manager->trans_group = group(engine,
             nmo_engine_block_get_input_object(&block, manager->ports.transparent_input));

@@ -100,7 +100,6 @@ static nmo_status_t create_engine(nmo_document_t *document, nmo_context_t *ctx,
     engine->types = nmo_context_get_type_registry(ctx);
     engine->host_allocator = nmo_context_get_allocator(ctx);
     engine->runtime_allocator = engine->region_storage ? engine->region_storage : engine->host_allocator;
-    engine->destroyed.allocator = engine->runtime_allocator;
     engine->node_map.allocator = engine->region_storage;
     engine->io_map.allocator = engine->region_storage;
     engine->param_map.allocator = engine->region_storage;
@@ -237,7 +236,7 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     eng_notify_array_deletions(engine);
     for (size_t i = 0; i < engine->params.count; i++) {
         nmo_object_id_t id = engine->params.data[i].id;
-        if (id != 0 && eng_map_get(&engine->destroyed, id) < 0) eng_notify_parameter_delete(engine, id);
+        if (id != 0 && !eng_destroyed(engine, id)) eng_notify_parameter_delete(engine, id);
     }
     nmo_type_registry_stop_listening_for_retirement(engine->types, &engine->type_retirement);
     for (size_t i = 0; i < engine->params.count; i++) {
@@ -276,7 +275,6 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     eng_map_release(&engine->operation_map);
     eng_map_release(&engine->object_map);
     eng_free_scene_memberships(engine);
-    eng_map_release(&engine->destroyed);
     eng_storage_free(engine->region_storage, engine->dynamic.objects.data);
     eng_free_deferred_deletions(engine);
     eng_free_modules(engine);
@@ -371,7 +369,7 @@ nmo_object_id_t nmo_engine_behavior_owner(const nmo_engine_t *engine, nmo_object
 uint32_t nmo_engine_behavior_flags(const nmo_engine_t *engine, nmo_object_id_t behavior_id)
 {
     const eng_node_t *node = eng_find_node(engine, behavior_id);
-    return node != NULL && eng_map_get(&engine->destroyed, behavior_id) < 0 ? node->flags : 0u;
+    return node != NULL && !eng_destroyed(engine, behavior_id) ? node->flags : 0u;
 }
 
 /* Append text to buffer at *length, snprintf-style: *length counts what is needed */
@@ -474,7 +472,7 @@ nmo_status_t nmo_engine_move_io_link(nmo_engine_t *engine, nmo_object_id_t io_id
 {
     if (engine == NULL) return NMO_ERR_INVALID_ARGUMENT;
     int32_t index = eng_map_get(&engine->io_map, io_id);
-    if (index < 0 || eng_map_get(&engine->destroyed, io_id) >= 0) return NMO_ERR_NOT_FOUND;
+    if (index < 0 || eng_destroyed(engine, io_id)) return NMO_ERR_NOT_FOUND;
     const eng_io_t *io = &engine->ios.data[index];
     if (from >= io->link_count || to >= io->link_count) return NMO_ERR_OUT_OF_BOUNDS;
     int32_t *links = &engine->indexes.data[io->first_link];
@@ -533,7 +531,7 @@ nmo_status_t nmo_engine_set_param_value(nmo_engine_t *engine,
         return NMO_ERR_NOT_FOUND;
     }
     eng_param_t *param = &engine->params.data[index];
-    if (param->array_value && eng_map_get(&engine->destroyed, param_id) >= 0) return NMO_ERR_NOT_FOUND;
+    if (param->array_value && eng_destroyed(engine, param_id)) return NMO_ERR_NOT_FOUND;
     if (param->kind == ENG_PARAM_INPUT) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
@@ -642,7 +640,7 @@ bool nmo_engine_diagnostic_summary(const nmo_engine_t *engine,
     uint32_t active_behaviors = 0;
     for (size_t i = 0; i < engine->nodes.count; ++i) {
         const eng_node_t *node = &engine->nodes.data[i];
-        if (eng_map_get(&engine->destroyed, node->id) >= 0) continue;
+        if (eng_destroyed(engine, node->id)) continue;
         if ((node->flags & CKBEHAVIOR_ACTIVE) != 0) {
             active_behaviors++;
             if ((node->flags & CKBEHAVIOR_SCRIPT) != 0) {

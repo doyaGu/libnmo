@@ -6,7 +6,7 @@
 
 const nmo_animation_state_t *eng_animation_state(const nmo_engine_t *engine, nmo_object_id_t animation)
 {
-    if (eng_map_get(&engine->destroyed, animation) >= 0) return NULL;
+    if (eng_destroyed(engine, animation)) return NULL;
     nmo_world_row_t row;
     uint32_t type = nmo_world_resolve(engine->world, animation, &row) ? row.class_id : 0;
     return type == NMO_CID_ANIMATION || type == NMO_CID_KEYEDANIMATION ? nmo_world_row_get(&row, NMO_CID_ANIMATION) : NULL;

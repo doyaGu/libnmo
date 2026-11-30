@@ -90,7 +90,7 @@ nmo_status_t nmo_engine_character_share_animation_keys(nmo_engine_t *engine, nmo
     if (eng_entity_index(engine, source) < 0 ||
         !nmo_engine_object_is_derived_from(engine, source, NMO_CID_CHARACTER))
         return NMO_ERR_NOT_FOUND;
-    int32_t count = eng_map_get(&engine->destroyed, group) < 0 ? nmo_engine_group_count(engine, group) : -1;
+    int32_t count = !eng_destroyed(engine, group) ? nmo_engine_group_count(engine, group) : -1;
     if (count < 0) return NMO_ERR_NOT_FOUND;
     ENG_VEC(nmo_object_id_t) candidates = {0};
     uint32_t count_shared = 0;

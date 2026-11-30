@@ -31,7 +31,7 @@ static bool collect(nmo_engine_t *engine, int32_t root, fit_points_t *points, fi
         const nmo_3dentity_state_t *entity = nmo_world_get(engine->world, id, NMO_CID_3DENTITY);
         nmo_object_id_t mesh_id = entity != NULL ? nmo_world_ref(engine->world,id,&entity->current_mesh) : 0;
         nmo_engine_mesh_t mesh;
-        if (eng_map_get(&engine->destroyed,mesh_id) < 0 && nmo_engine_mesh(engine,mesh_id,&mesh)) {
+        if (!eng_destroyed(engine, mesh_id) && nmo_engine_mesh(engine,mesh_id,&mesh)) {
             for (int32_t i = 0; mesh.vertices != NULL && i < mesh.vertex_count; i++) {
                 const nmo_vector_t *v = &mesh.vertices[i].position; eng_vector_t local = {v->x,v->y,v->z}, *world = NULL;
                 if (!ENG_VEC_PUSH(*points,world)) return false;

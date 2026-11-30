@@ -117,7 +117,7 @@ void nmo_engine_group_combine(nmo_engine_t *engine, nmo_object_id_t group, int32
 nmo_object_id_t nmo_engine_group_nearest_entity(nmo_engine_t *engine, nmo_object_id_t group_id,
     const float origin[3], float max_distance)
 {
-    if (engine == NULL || origin == NULL || eng_map_get(&engine->destroyed, group_id) >= 0) return 0;
+    if (engine == NULL || origin == NULL || eng_destroyed(engine, group_id)) return 0;
     const eng_group_t *group = eng_find_group(engine, group_id);
     if (group == NULL) return 0;
     nmo_object_id_t nearest = 0;

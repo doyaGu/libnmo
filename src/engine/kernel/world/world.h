@@ -43,6 +43,7 @@ typedef struct nmo_world_backend {
     /* Writes. writable: whether the object's state can be changed in place; false for no
        object. arena: where the arrays its state points to go */
     bool (*writable)(nmo_world_t *world, nmo_object_id_t id);
+    bool (*hidden)(const nmo_world_t *world, nmo_object_id_t id);
     nmo_status_t (*set_hidden)(nmo_world_t *world, nmo_object_id_t id, bool hidden);
     nmo_arena_t *(*arena)(nmo_world_t *world, nmo_object_id_t id);
     nmo_status_t (*set_name)(nmo_world_t *world, nmo_object_id_t id, const char *name);
@@ -133,6 +134,8 @@ nmo_status_t nmo_world_copy_state(nmo_world_t *world, nmo_object_id_t copy, nmo_
    and removed. What the engine destroys, or takes away for a while (an array shortcut's
    replacement), is hidden. */
 nmo_status_t nmo_world_set_hidden(nmo_world_t *world, nmo_object_id_t id, bool hidden);
+/* Whether the world holds object `id` hidden; false for one it shows or does not hold */
+bool nmo_world_hidden(const nmo_world_t *world, nmo_object_id_t id);
 /* The arena for the arrays object `id`'s state points to: the world's own. NULL for no object or
    out of memory. */
 nmo_arena_t *nmo_world_arena(nmo_world_t *world, nmo_object_id_t id);

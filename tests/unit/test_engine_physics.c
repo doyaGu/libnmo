@@ -2120,7 +2120,6 @@ TEST(engine_physics, contact_output_rebuild_recovers_after_an_allocation_failure
         const int old_outputs = nmo_engine_block_output_count(&block);
         const int32_t groups = 2;
         ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, setting, &groups, sizeof(groups)));
-        if (fail >= 0) ASSERT_TRUE(eng_map_reserve(&f.engine->destroyed, (size_t)old_outputs));
         const size_t old_indexes = f.engine->indexes.count;
         heap.before_failure = fail < 0 ? 0 : fail;
         int32_t result = -1;

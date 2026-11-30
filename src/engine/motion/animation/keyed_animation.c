@@ -249,7 +249,7 @@ nmo_object_id_t eng_keyed_animation_part(nmo_engine_t *engine, nmo_object_id_t a
     size_t count = runtime->sorted ? runtime->order.count : state->animation_count;
     for (size_t i = 0; i < count; i++) {
         nmo_object_id_t id = runtime->sorted ? runtime->order.data[i].id : nmo_world_ref(engine->world,animation,&state->animation_ids[i]);
-        if (eng_map_get(&engine->destroyed,id) < 0 && keyed_entity(engine,id) == entity) return id;
+        if (!eng_destroyed(engine, id) && keyed_entity(engine,id) == entity) return id;
     }
     return 0;
 }

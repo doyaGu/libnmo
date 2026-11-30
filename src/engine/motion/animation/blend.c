@@ -4,7 +4,7 @@
 
 float eng_animation_merge_factor(const nmo_engine_t *engine, nmo_object_id_t animation)
 {
-    if (eng_map_get(&engine->destroyed,animation) >= 0) return 0;
+    if (eng_destroyed(engine, animation)) return 0;
     int32_t index = eng_map_get(&engine->animations.blend_map,animation);
     if (index >= 0) return engine->animations.blends.data[index].factor;
     nmo_world_row_t object_row;
@@ -37,7 +37,7 @@ static bool blend_factor(nmo_engine_t *engine, nmo_object_id_t animation, float 
 
 bool eng_animation_set_merge_factor(nmo_engine_t *engine, nmo_object_id_t animation, float factor)
 {
-    if (eng_map_get(&engine->destroyed,animation) >= 0) return false;
+    if (eng_destroyed(engine, animation)) return false;
     uint32_t type = nmo_world_class(engine->world, animation);
     if (type == NMO_CID_ANIMATION) return true; /* Base virtual method is empty. */
     if (type != NMO_CID_OBJECTANIMATION && type != NMO_CID_KEYEDANIMATION) return false;

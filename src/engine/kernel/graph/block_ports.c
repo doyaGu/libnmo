@@ -67,8 +67,7 @@ bool nmo_engine_block_replace_outputs(nmo_engine_block_t *block, uint32_t count,
     size_t base = engine->ios.count;
     if (base > (size_t)INT32_MAX + 1u || count > (size_t)INT32_MAX + 1u - base ||
         !ENG_RUNTIME_RESERVE(engine, engine->ios, base + count) ||
-        !eng_map_reserve(&engine->io_map, count) ||
-        !eng_map_reserve(&engine->destroyed, (size_t)node->output_count + count)) return false;
+        !eng_map_reserve(&engine->io_map, count)) return false;
     uint32_t first = eng_alloc_indexes(engine, count);
     if (first == UINT32_MAX) return false;
 
@@ -349,8 +348,7 @@ bool nmo_engine_block_replace_input_tail(nmo_engine_block_t *block, uint32_t pre
     size_t base = engine->params.count;
     if (base > (size_t)INT32_MAX + 1u || count > (size_t)INT32_MAX + 1u - base ||
         !ENG_RUNTIME_RESERVE(engine, engine->params, base + count) ||
-        !eng_map_reserve(&engine->param_map, count) ||
-        !eng_map_reserve(&engine->destroyed, (size_t)(node->pin_count - prefix) + count)) return false;
+        !eng_map_reserve(&engine->param_map, count)) return false;
     uint32_t first = eng_alloc_indexes(engine, (size_t)prefix + count);
     if (first == UINT32_MAX) return false;
     if (prefix != 0) {

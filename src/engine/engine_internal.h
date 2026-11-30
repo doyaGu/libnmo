@@ -95,7 +95,6 @@ struct nmo_engine {
     eng_characters_t characters;
     eng_kinematics_t kinematics;
     eng_map_t array_map, group_map, entity_map;
-    eng_map_t destroyed; /* the objects nmo_engine_destroy_object() deleted */
     /* CKObject::Show at run time: object -> its CK_OBJECT_VISIBLE and HIERACHICALHIDE flags */
     eng_map_t shown;
     bool has_level_scene;

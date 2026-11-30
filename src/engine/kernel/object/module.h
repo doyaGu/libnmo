@@ -122,9 +122,12 @@ int32_t eng_module_owner_index(const nmo_engine_t *engine, const eng_module_t *m
 /* Take object `id` out of the world (its ID stays taken); its document, if it has one, keeps it,
    and nothing reads presence there. False when the world has no such object */
 bool eng_discard_object(nmo_engine_t *engine, nmo_object_id_t id);
-/* Hide `id` (destroyed, or a shortcut replacement taken away for a while) or show it again: the
-   engine's destroyed map and the world (nmo_world_set_hidden) together */
+/* Hide `id` (destroyed, or a shortcut replacement taken away for a while) or show it again
+   (nmo_world_set_hidden) */
 void eng_set_hidden(nmo_engine_t *engine, nmo_object_id_t id, bool hidden);
+/* Whether the engine destroyed object `id` (nmo_engine_destroy_object) or took it away for a
+   while (an array shortcut's replacement): the world holds it hidden */
+bool eng_destroyed(const nmo_engine_t *engine, nmo_object_id_t id);
 /* Rename `id` through the world (nmo_world_set_name) */
 nmo_status_t eng_set_object_name(nmo_engine_t *engine, nmo_object_id_t id, const char *name);
 #ifdef NMO_HAS_CHECKPOINTS

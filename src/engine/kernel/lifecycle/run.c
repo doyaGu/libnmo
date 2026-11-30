@@ -431,7 +431,7 @@ nmo_status_t nmo_engine_activate_script(nmo_engine_t *engine, nmo_object_id_t sc
         return NMO_ERR_INVALID_ARGUMENT;
     }
     int32_t index = eng_map_get(&engine->node_map, script_id);
-    if (index < 0 || eng_map_get(&engine->destroyed, script_id) >= 0 ||
+    if (index < 0 || eng_destroyed(engine, script_id) ||
         (engine->nodes.data[index].flags & CKBEHAVIOR_SCRIPT) == 0) {
         return NMO_ERR_NOT_FOUND;
     }
@@ -485,7 +485,7 @@ nmo_status_t nmo_engine_activate_object_ex(nmo_engine_t *engine, nmo_object_id_t
         return NMO_ERR_INVALID_ARGUMENT;
     }
     if (!eng_in_scene(engine, object_id)) return NMO_OK;
-    if (eng_map_get(&engine->destroyed, object_id) >= 0) return NMO_ERR_NOT_FOUND;
+    if (eng_destroyed(engine, object_id)) return NMO_ERR_NOT_FOUND;
     eng_scene_member_t *desc = eng_find_scene_member(eng_current_scene(engine), object_id);
     bool was_active = desc != NULL ? (desc->flags & CK_SCENEOBJECT_ACTIVE) != 0
                                    : nmo_engine_object_is_active(engine, object_id);
@@ -582,7 +582,7 @@ bool nmo_engine_parent_script_is_active(const nmo_engine_t *engine, nmo_object_i
 {
     int32_t index = engine != NULL ? eng_map_get(&engine->node_map, behavior_id) : -1;
     const eng_node_t *node = index >= 0 ? &engine->nodes.data[index] : NULL;
-    if (node == NULL || eng_map_get(&engine->destroyed, behavior_id) >= 0 || node->owner == 0) {
+    if (node == NULL || eng_destroyed(engine, behavior_id) || node->owner == 0) {
         return false;
     }
     if (nmo_world_class(engine->world, node->owner) == NMO_CID_LEVEL) {
@@ -654,7 +654,7 @@ void nmo_engine_destroy_object(nmo_engine_t *engine, nmo_object_id_t id)
 
 void eng_destroy_object_now(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    if (engine == NULL || id == 0 || eng_map_get(&engine->destroyed, id) >= 0) {
+    if (engine == NULL || id == 0 || eng_destroyed(engine, id)) {
         return;
     }
     eng_notify_parameter_delete(engine, id);

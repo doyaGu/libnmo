@@ -110,7 +110,7 @@ static nmo_status_t notify_edition(nmo_engine_t *engine,
         return NMO_ERR_INVALID_STATE;
     }
     int32_t index = eng_map_get(&engine->node_map,behavior_id);
-    if (index < 0 || !engine->nodes.data[index].uses_function || eng_map_get(&engine->destroyed,behavior_id) >= 0) return NMO_ERR_NOT_FOUND;
+    if (index < 0 || !engine->nodes.data[index].uses_function || eng_destroyed(engine, behavior_id)) return NMO_ERR_NOT_FOUND;
     eng_node_t *node = &engine->nodes.data[index];
     if (!engine->started) { node->block = eng_find_block(engine,node->prototype); node->fn = node->block != NULL ? node->block->desc.function : NULL; }
     if (node->block == NULL) return NMO_ERR_NOT_SUPPORTED;

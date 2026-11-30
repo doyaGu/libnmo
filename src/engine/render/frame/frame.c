@@ -326,7 +326,7 @@ static bool eng_node_last(nmo_engine_t *engine, int32_t index)
     }
     const eng_sprite3d_t *sprite = eng_sprite3d(engine, id);
     if (sprite != NULL) {
-        eng_material_t *material = sprite->material != 0 && eng_map_get(&engine->destroyed, sprite->material) < 0
+        eng_material_t *material = sprite->material != 0 && !eng_destroyed(engine, sprite->material)
                                        ? eng_material(engine, sprite->material)
                                        : NULL;
         return material != NULL && material->desc.alpha_blend;

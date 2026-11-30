@@ -1170,6 +1170,13 @@ static bool storage_writable(nmo_world_t *world, nmo_object_id_t id)
     return slot_of(storage_of(world), id) != NULL;
 }
 
+static bool storage_hidden(const nmo_world_t *world, nmo_object_id_t id)
+{
+    const ws_storage_t *st = storage_of(world);
+    const ws_slot_t *slot = slot_held(st, id);
+    return slot != NULL && !bit_get(segment_of(st, slot)->live, slot->row);
+}
+
 /* A hidden object keeps its ID, record, row and state, and goes out of the reads and walks (its
    row's live bit clear) until shown again */
 static nmo_status_t storage_set_hidden(nmo_world_t *world, nmo_object_id_t id, bool hidden)
@@ -1375,6 +1382,7 @@ const nmo_world_backend_t nmo_world_storage_backend = {
     .iter_name = storage_iter_name,
     .named = storage_named,
     .writable = storage_writable,
+    .hidden = storage_hidden,
     .set_hidden = storage_set_hidden,
     .arena = storage_arena,
     .set_name = storage_set_name,

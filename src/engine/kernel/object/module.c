@@ -203,7 +203,7 @@ nmo_object_id_t eng_object_ref(const nmo_engine_t *engine, nmo_object_id_t owner
         return 0;
     }
     nmo_object_id_t id = eng_module_id(eng_module_of(engine, owner, NULL), local);
-    return eng_find_object(engine, id) != NULL && eng_map_get(&engine->destroyed, id) < 0 ? id : 0;
+    return eng_find_object(engine, id) != NULL ? id : 0;
 }
 
 nmo_object_id_t eng_module_id_outside(const eng_module_t *module, nmo_object_id_t local)
@@ -684,9 +684,13 @@ bool eng_discard_object(nmo_engine_t *engine, nmo_object_id_t id)
     return nmo_world_remove(engine->world, id) == NMO_OK;
 }
 
+bool eng_destroyed(const nmo_engine_t *engine, nmo_object_id_t id)
+{
+    return nmo_world_hidden(engine->world, id);
+}
+
 void eng_set_hidden(nmo_engine_t *engine, nmo_object_id_t id, bool hidden)
 {
-    (void)eng_map_put(&engine->destroyed, id, hidden ? 1 : -1);
     (void)nmo_world_set_hidden(engine->world, id, hidden);
 }
 

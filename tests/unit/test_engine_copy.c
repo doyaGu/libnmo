@@ -1717,15 +1717,18 @@ TEST(engine_copy, dependency_allocation_failure_leaves_the_entire_deletion_batch
     f.engine->dynamic.defer = true;
     ASSERT_EQ(NMO_OK, eng_destroy_objects(f.engine, ids, count, NULL));
     f.engine->dynamic.defer = false;
-    heap.allocations_before_failure = 5; /* The destroyed-ID reservation follows collection. */
-    heap.armed = true;
-    nmo_status_t step = nmo_engine_step(f.engine, 16);
-    heap.armed = false;
-    ASSERT_EQ(NMO_ERR_NOMEM, step);
-    ASSERT_EQ(0u, log.calls);
-    ASSERT_EQ(0u, log.detaches);
-    ASSERT_EQ(NMO_CID_PARAMETERLOCAL, nmo_engine_object_class(f.engine, log.first));
-    ASSERT_EQ(NMO_CID_PARAMETERLOCAL, nmo_engine_object_class(f.engine, log.second));
+    /* A deferred batch's collection fails as an immediate one does, and the batch stays */
+    for (unsigned allocation = 0; allocation < 5; allocation++) {
+        heap.allocations_before_failure = allocation;
+        heap.armed = true;
+        nmo_status_t step = nmo_engine_step(f.engine, 16);
+        heap.armed = false;
+        ASSERT_EQ(NMO_ERR_NOMEM, step);
+        ASSERT_EQ(0u, log.calls);
+        ASSERT_EQ(0u, log.detaches);
+        ASSERT_EQ(NMO_CID_PARAMETERLOCAL, nmo_engine_object_class(f.engine, log.first));
+        ASSERT_EQ(NMO_CID_PARAMETERLOCAL, nmo_engine_object_class(f.engine, log.second));
+    }
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16)); /* The original batch is still pending. */
     ASSERT_EQ(2u, log.calls);
     ASSERT_EQ(1u, log.detaches);

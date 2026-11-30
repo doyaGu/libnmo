@@ -29,7 +29,7 @@ void eng_sprite3d_from_state(const nmo_engine_t *engine, nmo_object_id_t id,
 
 eng_sprite3d_t *eng_sprite3d(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    if (eng_map_get(&engine->destroyed,id) >= 0) return NULL;
+    if (eng_destroyed(engine, id)) return NULL;
     const nmo_sprite3d_state_t *state = nmo_world_get(engine->world, id, NMO_CID_SPRITE3D);
     if (state == NULL) return NULL;
     int32_t index = eng_map_get(&engine->sprites3d.sprite_3d_map,id);
@@ -171,7 +171,7 @@ bool eng_draw_sprite3d(nmo_engine_t *engine, const eng_entity_t *entity, const f
     const eng_sprite3d_t *state = eng_sprite3d(engine,entity->id);
     if (state == NULL) return false;
     nmo_object_id_t material_id = state->material;
-    eng_material_t *material = material_id != 0 && eng_map_get(&engine->destroyed,material_id) < 0
+    eng_material_t *material = material_id != 0 && !eng_destroyed(engine, material_id)
         ? eng_material(engine, material_id) : NULL;
     if (material == NULL) {
         return true; /* only a sprite with a material joins a batch */

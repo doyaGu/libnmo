@@ -160,6 +160,11 @@ nmo_object_id_t nmo_world_ref(const nmo_world_t *world, nmo_object_id_t holder,
     return world != NULL && ref != NULL ? world->backend->ref(world, holder, ref) : 0;
 }
 
+bool nmo_world_hidden(const nmo_world_t *world, nmo_object_id_t id)
+{
+    return world != NULL && id != 0 && world->backend->hidden(world, id);
+}
+
 nmo_status_t nmo_world_set_hidden(nmo_world_t *world, nmo_object_id_t id, bool hidden)
 {
     if (world == NULL) return NMO_ERR_INVALID_ARGUMENT;

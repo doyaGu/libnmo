@@ -1135,7 +1135,7 @@ static void clear_buoyancy_installations(nmo_engine_t *engine, nmo_object_id_t e
     for (size_t i = 0; i < engine->nodes.count; i++) {
         const eng_node_t *node = &engine->nodes.data[i];
         if (node->block == NULL || node->block->desc.callback != callback ||
-            eng_map_get(&engine->destroyed, node->id) >= 0) continue;
+            eng_destroyed(engine, node->id)) continue;
         blk_t block = {engine, (int32_t)i};
         nmo_object_id_t *body = nmo_engine_block_state(&block, 0);
         if (entity == 0 || (body != NULL && *body == entity)) {

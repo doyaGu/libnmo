@@ -29,7 +29,7 @@ static bool ik_decompose(float **a, int m, int n, float *w, float **v, float *rv
 
 static const nmo_kinematicchain_state_t *ik_chain(const nmo_engine_t *engine, nmo_object_id_t chain)
 {
-    if (engine == NULL || eng_map_get(&engine->destroyed,chain) >= 0) return NULL;
+    if (engine == NULL || eng_destroyed(engine, chain)) return NULL;
     nmo_world_row_t row;
     return nmo_world_resolve(engine->world, chain, &row) && row.class_id == NMO_CID_KINEMATICCHAIN ? nmo_world_row_get(&row, NMO_CID_KINEMATICCHAIN) : NULL;
 }
