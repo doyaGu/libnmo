@@ -307,7 +307,7 @@ static nmo_status_t op_get_current_mesh(nmo_engine_t *engine, eng_param_t *src1,
     nmo_object_id_t id = (nmo_object_id_t)param_u32(src1);
     const nmo_3dentity_state_t *entity = nmo_world_get(engine->world, id, NMO_CID_3DENTITY);
     nmo_object_id_t mesh = entity != NULL ? nmo_ref_runtime_id(&entity->current_mesh) : 0u;
-    return write_u32(engine, out, (uint32_t)nmo_world_ref_id(engine->world, id, mesh));
+    return write_u32(engine, out, (uint32_t)mesh);
 }
 
 /* ============================================================================

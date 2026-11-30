@@ -59,7 +59,7 @@ const eng_curve_points_t *eng_curve_points(nmo_engine_t *engine, nmo_object_id_t
         if (points.ids == NULL) return NULL;
     }
     for (uint32_t i = 0; i < state->control_point_count; i++) {
-        nmo_object_id_t id = nmo_world_ref_id(engine->world,curve,nmo_ref_runtime_id(&state->control_point_ids[i]));
+        nmo_object_id_t id = nmo_ref_runtime_id(&state->control_point_ids[i]);
         if (live_point(engine,id)) points.ids[points.count++] = id;
     }
     eng_curve_points_t *stored = store_points(engine,curve,points);

@@ -45,7 +45,7 @@ const eng_portal_list_t *eng_place_portals(nmo_engine_t *engine, nmo_object_id_t
     if (!ENG_RUNTIME_RESERVE(engine, links, state->portals.count)) return NULL;
     const nmo_place_portal_entry_t *saved = state->portals.data;
     for (size_t i = 0; i < state->portals.count; i++) {
-        eng_portal_link_t link = {nmo_world_ref_id(engine->world,place,nmo_ref_runtime_id(&saved[i].place)),nmo_world_ref_id(engine->world,place,nmo_ref_runtime_id(&saved[i].portal))};
+        eng_portal_link_t link = {nmo_ref_runtime_id(&saved[i].place),nmo_ref_runtime_id(&saved[i].portal)};
         if (place_state(engine,link.place) != NULL && (link.portal == 0 || eng_entity_index(engine,link.portal) >= 0)) links.data[links.count++] = link;
     }
     eng_place_portals_t *entry = NULL; index = (int32_t)engine->portals.places.count;

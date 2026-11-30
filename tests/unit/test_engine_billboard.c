@@ -287,8 +287,8 @@ static nmo_object_id_t runtime_source(nmo_engine_t *engine, nmo_object_id_t bloc
 {
     const nmo_behavior_state_t *behavior = engine_state(engine,block);
     if (behavior == NULL) return 0;
-    nmo_object_id_t pin = engine_ref_id(engine,block,pos < 0 ? nmo_behavior_target_parameter_id(behavior) : nmo_behavior_ref_array_get_id(&behavior->in_parameters,(size_t)pos)); const nmo_parameterin_state_t *input = engine_state(engine,pin);
-    return input != NULL ? engine_ref_id(engine,pin,nmo_parameterin_source_id(input)) : 0;
+    nmo_object_id_t pin = pos < 0 ? nmo_behavior_target_parameter_id(behavior) : nmo_behavior_ref_array_get_id(&behavior->in_parameters,(size_t)pos); const nmo_parameterin_state_t *input = engine_state(engine,pin);
+    return input != NULL ? nmo_parameterin_source_id(input) : 0;
 }
 
 TEST(engine_billboard, loaded_and_copied_graphs_remap_cameras_sprites_and_textures_and_keep_runtime_sizes_independent)

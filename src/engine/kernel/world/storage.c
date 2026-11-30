@@ -1024,18 +1024,10 @@ static nmo_object_id_t storage_ref(const nmo_world_t *world, nmo_object_id_t hol
     return id != 0 && slot_of(storage_of(world), id) != NULL ? id : 0u;
 }
 
-static nmo_object_id_t storage_ref_id(const nmo_world_t *world, nmo_object_id_t holder,
-                                      nmo_object_id_t id)
-{
-    (void)world;
-    (void)holder;
-    return id;
-}
-
 static bool storage_ref_to(const nmo_world_t *world, nmo_object_id_t holder,
                            nmo_object_id_t target, nmo_ref_t *out)
 {
-    /* As over the documents, an object the engine hid can still be referenced */
+    /* An object the engine hid can still be referenced */
     const ws_storage_t *st = storage_of(world);
     if (slot_held(st, holder) == NULL || (target != 0 && slot_held(st, target) == NULL)) {
         return false;
@@ -1251,13 +1243,11 @@ const nmo_world_backend_t nmo_world_storage_backend = {
     .name = storage_name,
     .get = storage_get,
     .ref = storage_ref,
-    .ref_id = storage_ref_id,
     .ref_to = storage_ref_to,
     .query_next = storage_query_next,
     .iter_name = storage_iter_name,
     .named = storage_named,
     .writable = storage_writable,
-    .writable_in_place = storage_writable,
     .set_hidden = storage_set_hidden,
     .arena = storage_arena,
     .set_name = storage_set_name,

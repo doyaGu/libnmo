@@ -199,7 +199,7 @@ static const char *resolve_file(void *data, const char *name)
 static nmo_object_id_t runtime_local(nmo_engine_t *engine, nmo_object_id_t block)
 {
     const nmo_behavior_state_t *state = engine_state(engine,block);
-    return engine_ref_id(engine,block,nmo_behavior_ref_array_get_id(&state->local_parameters,0));
+    return nmo_behavior_ref_array_get_id(&state->local_parameters,0);
 }
 
 TEST(engine_character_goto, loaded_and_copied_graphs_rebind_messages_and_keep_live_roots)

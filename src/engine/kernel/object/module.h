@@ -182,10 +182,10 @@ typedef enum eng_saved_refs {
     ENG_SAVED_REFS_EMBEDDED_FILE_ID,
 } eng_saved_refs_t;
 
-/* The engine ID a reference of a saved state names; `holder` is the object whose live state it
-   is (ENG_SAVED_REFS_LIVE), `module` the document of a chunk (the other kinds) */
-nmo_object_id_t eng_resolve_saved_ref(const eng_module_t *module, nmo_object_id_t holder,
-                                      eng_saved_refs_t refs, const nmo_ref_t *ref);
+/* The engine ID a reference of a saved state names: a world state's (ENG_SAVED_REFS_LIVE) as
+   it is, the others through `module`, the document of the chunk */
+nmo_object_id_t eng_resolve_saved_ref(const eng_module_t *module, eng_saved_refs_t refs,
+                                      const nmo_ref_t *ref);
 /* The engine ID an object's reference names in the object's document; 0 for none or a
    destroyed object */
 nmo_object_id_t eng_object_ref(const nmo_engine_t *engine, nmo_object_id_t owner,

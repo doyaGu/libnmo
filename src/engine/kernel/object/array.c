@@ -92,14 +92,14 @@ static inline eng_cell_t *eng_array_cell(const eng_array_t *array, size_t row, s
     return &array->cells[row * array->column_count + column];
 }
 
-/* A cell's value from the file: a cell of array `holder`'s live state or of one decoded from a
-   chunk of `module`'s document */
-static bool eng_cell_load(nmo_engine_t *engine, const eng_module_t *module, nmo_object_id_t holder,
-                          eng_saved_refs_t refs, const eng_column_t *column,
-                          const nmo_dataarray_cell_t *saved, eng_cell_t *cell)
+/* A cell's value from the file: a cell of an array's live state or of one decoded from a chunk
+   of `module`'s document */
+static bool eng_cell_load(nmo_engine_t *engine, const eng_module_t *module, eng_saved_refs_t refs,
+                          const eng_column_t *column, const nmo_dataarray_cell_t *saved,
+                          eng_cell_t *cell)
 {
     if (column->type == CKARRAYTYPE_PARAMETER && module != NULL) {
-        nmo_object_id_t id = eng_resolve_saved_ref(module, holder, refs, &saved->parameter.ref);
+        nmo_object_id_t id = eng_resolve_saved_ref(module, refs, &saved->parameter.ref);
         if (id != 0) {
             nmo_status_t status = eng_load_parameter_object(engine, id);
             if (status == NMO_ERR_NOMEM) return false;
@@ -120,7 +120,7 @@ static bool eng_cell_load(nmo_engine_t *engine, const eng_module_t *module, nmo_
         memcpy(&cell->value, &saved->float_value, sizeof(cell->value));
         return true;
     case CKARRAYTYPE_OBJECT:
-        cell->value = (uint32_t)eng_resolve_saved_ref(module, holder, refs, &saved->object_ref);
+        cell->value = (uint32_t)eng_resolve_saved_ref(module, refs, &saved->object_ref);
         return true;
     case CKARRAYTYPE_STRING:
         cell->text = eng_storage_strdup(engine->region_storage, saved->string_value);
@@ -179,7 +179,7 @@ nmo_status_t eng_array_from_state(nmo_engine_t *engine, const eng_module_t *modu
         for (uint32_t c = 0; c < array->column_count; c++) {
             eng_cell_t *cell = eng_array_cell(array, r, c);
             bool ok = c < row->column_count
-                          ? eng_cell_load(engine, module, id, refs, &array->columns[c], &row->cells[c], cell)
+                          ? eng_cell_load(engine, module, refs, &array->columns[c], &row->cells[c], cell)
                           : eng_cell_init(engine, &array->columns[c], cell);
             if (!ok) {
                 array->row_count = r + 1u; /* the cells so far are freed with the array */
@@ -1923,9 +1923,9 @@ static nmo_status_t eng_load_group(nmo_engine_t *engine, nmo_object_id_t id,
     group->count = 0;
     group->capacity = count > 0 ? count : 1u;
     for (size_t i = 0; i < count; i++) {
-        nmo_object_id_t local = nmo_ref_runtime_id(&((const nmo_ref_t *)state->object_ids.data)[i]);
-        if (local != 0) {
-            objects[group->count++] = nmo_world_ref_id(engine->world, id, local);
+        nmo_object_id_t member = nmo_ref_runtime_id(&((const nmo_ref_t *)state->object_ids.data)[i]);
+        if (member != 0) {
+            objects[group->count++] = member;
         }
     }
     if (!eng_map_put(&engine->group_map, id, (int32_t)(engine->groups.count - 1u))) {

@@ -39,7 +39,7 @@ nmo_status_t eng_scene_import(eng_scene_t *scene, const nmo_scene_state_t *state
     }
     const nmo_scene_object_desc_t *descs = state->object_descs.data;
     for (size_t j = 0; j < state->object_descs.count; j++) {
-        nmo_object_id_t id = eng_resolve_saved_ref(module, scene->id, refs, &descs[j].ref);
+        nmo_object_id_t id = eng_resolve_saved_ref(module, refs, &descs[j].ref);
         if (id == 0 || eng_map_get(&scene->objects, id) >= 0) continue;
         if (!eng_map_put(&scene->objects, id, 1)) return NMO_ERR_NOMEM;
         scene->members.data[scene->members.count++] = (eng_scene_member_t){
@@ -57,8 +57,8 @@ nmo_status_t eng_scene_import(eng_scene_t *scene, const nmo_scene_state_t *state
     scene->fog_start = state->fog_start;
     scene->fog_end = state->fog_end;
     scene->fog_density = state->fog_density;
-    scene->background_texture = eng_resolve_saved_ref(module, scene->id, refs, &state->background_texture);
-    scene->starting_camera = eng_resolve_saved_ref(module, scene->id, refs, &state->starting_camera);
+    scene->background_texture = eng_resolve_saved_ref(module, refs, &state->background_texture);
+    scene->starting_camera = eng_resolve_saved_ref(module, refs, &state->starting_camera);
     return NMO_OK;
 }
 
@@ -87,7 +87,7 @@ nmo_status_t eng_read_level_scene(nmo_engine_t *engine, nmo_object_id_t level_id
     const eng_module_t *module = eng_module_of(engine, level_id, NULL);
     scene->objects.allocator = engine->region_storage;
     scene->ics.map.allocator = engine->region_storage;
-    scene->id = nmo_world_ref_id(engine->world, level_id, nmo_ref_runtime_id(&level->level_scene));
+    scene->id = nmo_ref_runtime_id(&level->level_scene);
     nmo_chunk_t *chunk = level->level_scene_chunk;
     if (chunk == NULL) {
         nmo_world_row_t row;
@@ -380,13 +380,13 @@ static void sync_merged_activity(nmo_engine_t *engine, const eng_scene_member_t 
     if (index >= 0) engine->nodes.data[index].scene_active = active;
 }
 
-/* The scenes of level `source`, whose state is `level` */
-static nmo_status_t join_level_scenes(nmo_engine_t *engine, nmo_object_id_t source,
-                                       const nmo_level_state_t *level, nmo_object_id_t default_scene)
+/* The scenes of a level whose state is `level` */
+static nmo_status_t join_level_scenes(nmo_engine_t *engine, const nmo_level_state_t *level,
+                                       nmo_object_id_t default_scene)
 {
     const nmo_ref_t *refs = level->scene_ids.data;
     for (size_t i = 0; i < level->scene_ids.count; i++) {
-        nmo_object_id_t scene = nmo_world_ref_id(engine->world, source, nmo_ref_runtime_id(&refs[i]));
+        nmo_object_id_t scene = nmo_ref_runtime_id(&refs[i]);
         if (scene == default_scene) continue;
         nmo_status_t status = join_loaded_scene(engine, scene);
         if (status != NMO_OK) return status;
@@ -431,7 +431,7 @@ static nmo_status_t merge_loaded_level(nmo_engine_t *engine, nmo_object_id_t sou
         if (incoming.id != 0 && incoming.id != target->id) nmo_engine_destroy_object(engine, incoming.id);
         eng_merge_attributes(engine, source, engine->level_id);
         eng_remap_object_outputs(engine, source, engine->level_id, NMO_CID_OBJECT);
-        status = join_level_scenes(engine, source, level, incoming.id);
+        status = join_level_scenes(engine, level, incoming.id);
     }
     eng_free_scene(&incoming);
     return status;
@@ -469,7 +469,7 @@ static nmo_status_t merge_level_as_scene(nmo_engine_t *engine, nmo_object_id_t s
         /* CKLevel::Merge(asScene) makes two passes over the output parameters. */
         eng_remap_object_outputs(engine, source, engine->level_id, NMO_CID_LEVEL);
         eng_remap_object_outputs(engine, source, scene, NMO_CID_OBJECT);
-        status = join_level_scenes(engine, source, level, scene);
+        status = join_level_scenes(engine, level, scene);
     }
     eng_free_scene(&incoming);
     return status;

@@ -162,12 +162,12 @@ nmo_object_id_t eng_module_file_object(const eng_module_t *module, nmo_object_id
     return eng_module_id(module, object != NULL ? object->id : file_id);
 }
 
-nmo_object_id_t eng_resolve_saved_ref(const eng_module_t *module, nmo_object_id_t holder,
-                                      eng_saved_refs_t refs, const nmo_ref_t *ref)
+nmo_object_id_t eng_resolve_saved_ref(const eng_module_t *module, eng_saved_refs_t refs,
+                                      const nmo_ref_t *ref)
 {
     switch (refs) {
     case ENG_SAVED_REFS_LIVE:
-        return module != NULL ? nmo_world_ref_id(module->engine->world, holder, nmo_ref_runtime_id(ref)) : 0;
+        return module != NULL ? nmo_ref_runtime_id(ref) : 0;
     case ENG_SAVED_REFS_EMBEDDED_FILE_ID:
         return eng_module_file_object(module, ref->raw_id);
     case ENG_SAVED_REFS_EMBEDDED_RUNTIME:

@@ -645,9 +645,6 @@ TEST(world_storage, stored_ids_are_world_ids)
     ASSERT_EQ(NMO_OK, nmo_world_reserve(world, 4, &first));
     ASSERT_EQ(NMO_OK, nmo_world_add(world, 1, NMO_CID_3DENTITY, NULL));
     ASSERT_EQ(NMO_OK, nmo_world_add(world, 2, NMO_CID_MESH, NULL));
-    ASSERT_EQ(2u, nmo_world_ref_id(world, 1, 2));
-    ASSERT_EQ(3u, nmo_world_ref_id(world, 1, 3));
-    ASSERT_EQ(0u, nmo_world_ref_id(world, 1, 0));
     nmo_ref_t ref = nmo_ref_from_id(77);
     ASSERT_TRUE(nmo_world_ref_to(world, 1, 2, &ref));
     ASSERT_EQ(2u, nmo_ref_runtime_id(&ref));
@@ -680,7 +677,7 @@ TEST(world_storage, arrays_go_in_the_worlds_arena)
     ASSERT_TRUE(arena == nmo_world_arena(world, 2));
     ASSERT_NULL(nmo_world_arena(world, 3));
     ASSERT_NULL(nmo_world_arena(world, 0));
-    nmo_3dentity_state_t *entity = nmo_world_get_mut_in_place(world, 1, NMO_CID_3DENTITY);
+    nmo_3dentity_state_t *entity = nmo_world_get_mut(world, 1, NMO_CID_3DENTITY);
     ASSERT_NOT_NULL(entity);
     ASSERT_TRUE(entity == nmo_world_get_mut(world, 1, NMO_CID_3DENTITY));
     entity->mesh_ids = nmo_arena_alloc(arena, sizeof(nmo_ref_t), _Alignof(nmo_ref_t));
@@ -689,7 +686,7 @@ TEST(world_storage, arrays_go_in_the_worlds_arena)
     entity->mesh_count = 1;
     const nmo_3dentity_state_t *read = nmo_world_get(world, 1, NMO_CID_3DENTITY);
     ASSERT_EQ(2u, nmo_world_ref(world, 1, &read->mesh_ids[0]));
-    ASSERT_NULL(nmo_world_get_mut_in_place(world, 3, NMO_CID_3DENTITY));
+    ASSERT_NULL(nmo_world_get_mut(world, 3, NMO_CID_3DENTITY));
     nmo_world_destroy(world);
     nmo_context_release(ctx);
 }

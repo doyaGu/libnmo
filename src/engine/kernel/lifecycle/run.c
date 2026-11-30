@@ -73,8 +73,7 @@ static nmo_status_t eng_load_level_scene(nmo_engine_t *engine)
         }
     }
     if (level == NULL || level->level_scene_chunk == NULL) return NMO_OK;
-    nmo_object_id_t saved =
-        nmo_world_ref_id(engine->world, engine->level_id, nmo_ref_runtime_id(&level->current_scene));
+    nmo_object_id_t saved = nmo_ref_runtime_id(&level->current_scene);
     nmo_status_t status = eng_read_level_scene(engine, engine->level_id, level, &engine->level_scene);
     if (status == NMO_OK) {
         eng_scene_t *current = eng_scene_by_id(engine, saved);

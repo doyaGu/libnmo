@@ -1190,12 +1190,6 @@ bool nmo_engine_object_animation_set_step(nmo_engine_t *engine,
     return engine != NULL && eng_object_animation_set_step(engine, animation, step);
 }
 
-/* An object a reference of `owner`'s state names, as an engine ID */
-static nmo_object_id_t referenced(const nmo_engine_t *engine, nmo_object_id_t owner,
-                                  const nmo_ref_t *ref)
-{
-    return nmo_world_ref_id(engine->world, owner, nmo_ref_runtime_id(ref));
-}
 
 /*
  * Both global animation controls reset the characters of animated body parts
@@ -1208,12 +1202,12 @@ void nmo_engine_animation_reset_characters(nmo_engine_t *engine, nmo_object_id_t
     const nmo_keyedanimation_state_t *keyed = engine != NULL && animation != 0 ? nmo_world_get(engine->world, animation, NMO_CID_KEYEDANIMATION) : NULL;
     nmo_object_id_t last = 0;
     for (uint32_t i = 0; keyed != NULL && i < keyed->animation_count; i++) {
-        nmo_object_id_t part_animation = referenced(engine, animation, &keyed->animation_ids[i]);
+        nmo_object_id_t part_animation = nmo_ref_runtime_id(&keyed->animation_ids[i]);
         const nmo_objectanimation_state_t *state = part_animation != 0 ? nmo_world_get(engine->world, part_animation, NMO_CID_OBJECTANIMATION) : NULL;
         nmo_object_id_t entity = state != NULL ? eng_object_animation_entity(engine,part_animation) : 0;
         const nmo_bodypart_state_t *part = entity != 0 ? nmo_world_get(engine->world, entity, NMO_CID_BODYPART) : NULL;
         nmo_object_id_t character =
-            part != NULL && part->has_character ? referenced(engine, entity, &part->character) : 0;
+            part != NULL && part->has_character ? nmo_ref_runtime_id(&part->character) : 0;
         int32_t index = character != 0 ? eng_entity_index(engine, character) : -1;
         if (index < 0 || character == last) {
             continue;

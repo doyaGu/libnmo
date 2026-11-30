@@ -316,7 +316,6 @@ TEST(engine_world, a_second_load_references_its_own_window)
         if (mesh == 0) continue;
         nmo_object_id_t local = 0;
         ASSERT_TRUE(eng_module_of(f.engine, mesh, &local) == second);
-        ASSERT_EQ(mesh, nmo_world_ref_id(f.world, id, mesh));
         ASSERT_EQ(mesh, nmo_world_ref(f.world, id, &state->current_mesh));
         /* The same mesh of the first load is another object, which a reference can name too */
         nmo_object_id_t other = eng_module_id(first, local);
@@ -392,7 +391,7 @@ TEST(engine_world, writes_leave_a_shared_document_shared)
         if (nmo_world_get(f.world, id, NMO_CID_OBJECT) != NULL) with_state[found++] = id;
     }
     ASSERT_TRUE(with_state[1] != 0);
-    void *state = nmo_world_get_mut_in_place(f.world, with_state[0], NMO_CID_OBJECT);
+    void *state = nmo_world_get_mut(f.world, with_state[0], NMO_CID_OBJECT);
     ASSERT_NOT_NULL(state);
     ASSERT_TRUE(state == nmo_world_get_mut(f.world, with_state[0], NMO_CID_OBJECT));
     nmo_arena_t *arena = nmo_world_arena(f.world, with_state[0]);
@@ -400,7 +399,7 @@ TEST(engine_world, writes_leave_a_shared_document_shared)
     ASSERT_TRUE(arena == nmo_world_arena(f.world, with_state[1]));
     ASSERT_NULL(f.engine->modules.data[f.owner].live);
     ASSERT_NULL(nmo_world_arena(f.world, 0));
-    ASSERT_NULL(nmo_world_get_mut_in_place(f.world, 0, NMO_CID_OBJECT));
+    ASSERT_NULL(nmo_world_get_mut(f.world, 0, NMO_CID_OBJECT));
     shared_fixture_close(&f);
 }
 

@@ -211,7 +211,7 @@ static void prepare(copy_set_t *set, nmo_object_id_t id);
 static void prepare_stored(copy_set_t *set, nmo_object_id_t stored)
 {
     if (stored != 0) {
-        prepare(set, nmo_world_ref_id(set->engine->world, set->holder, stored));
+        prepare(set, stored);
     }
 }
 

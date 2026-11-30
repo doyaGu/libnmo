@@ -94,14 +94,6 @@ static inline void *engine_state_mut(nmo_engine_t *engine, nmo_object_id_t id)
     return nmo_world_get_mut(engine->world, id, nmo_world_class(engine->world, id));
 }
 
-/* The engine ID an object ID held in `holder`'s engine state names (a reference's runtime ID,
-   an ID array's element, a parameter's source) */
-static inline nmo_object_id_t engine_ref_id(const nmo_engine_t *engine, nmo_object_id_t holder,
-                                            nmo_object_id_t stored)
-{
-    return nmo_world_ref_id(engine->world, holder, stored);
-}
-
 /* The engine's state of object `id`, to change after fixture_commit() (changes to
    fixture_state() then no longer reach the engine). NULL before the engine exists or for a
    missing object. */

@@ -101,8 +101,7 @@ bool eng_sprite_text_set(nmo_engine_t *engine, nmo_object_id_t id, const char *t
     }
     eng_storage_free(engine->region_storage, owned->text);
     owned->text = copy;
-    /* The state too when that copies nothing: a shared document stays shared */
-    nmo_spritetext_state_t *written = nmo_world_get_mut_in_place(engine->world, id, NMO_CID_SPRITETEXT);
+    nmo_spritetext_state_t *written = nmo_world_get_mut(engine->world, id, NMO_CID_SPRITETEXT);
     if (written != NULL) {
         written->text_content = copy;
     }

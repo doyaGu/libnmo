@@ -297,9 +297,9 @@ static nmo_object_id_t loaded_source(nmo_engine_t *engine, nmo_object_id_t block
 {
     const nmo_behavior_state_t *behavior = engine_state(engine,block);
     if (behavior == NULL) return 0;
-    nmo_object_id_t pin = engine_ref_id(engine,block,pos < 0 ? nmo_behavior_target_parameter_id(behavior) : nmo_behavior_ref_array_get_id(&behavior->in_parameters,(size_t)pos));
+    nmo_object_id_t pin = pos < 0 ? nmo_behavior_target_parameter_id(behavior) : nmo_behavior_ref_array_get_id(&behavior->in_parameters,(size_t)pos);
     const nmo_parameterin_state_t *input = engine_state(engine,pin);
-    return input != NULL ? engine_ref_id(engine,pin,nmo_parameterin_source_id(input)) : 0;
+    return input != NULL ? nmo_parameterin_source_id(input) : 0;
 }
 
 TEST(engine_remove_control_point, loaded_and_copied_graphs_remap_targets_and_keep_live_membership_independent)

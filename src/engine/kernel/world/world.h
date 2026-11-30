@@ -32,8 +32,6 @@ typedef struct nmo_world_backend {
     void *(*get)(const nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c);
     nmo_object_id_t (*ref)(const nmo_world_t *world, nmo_object_id_t holder,
                            const nmo_ref_t *ref);
-    nmo_object_id_t (*ref_id)(const nmo_world_t *world, nmo_object_id_t holder,
-                              nmo_object_id_t id);
     bool (*ref_to)(const nmo_world_t *world, nmo_object_id_t holder, nmo_object_id_t target,
                    nmo_ref_t *out);
     /* The walk's next range; it->world, it->desc and zeroed cursors on the first call */
@@ -42,18 +40,14 @@ typedef struct nmo_world_backend {
     const char *(*iter_name)(const nmo_world_iter_t *it, uint32_t i);
     nmo_object_id_t (*named)(const nmo_world_t *world, const char *name, nmo_class_id_t class_id,
                              nmo_world_keep_fn keep, void *user);
-    /* Writes. writable: make the object's state safe to change in place (the document
-       backend copies a document it shares); false for no object. writable_in_place: the same
-       when that copies nothing, else false. arena: writable, then where the arrays its state
-       points to go */
+    /* Writes. writable: whether the object's state can be changed in place; false for no
+       object. arena: where the arrays its state points to go */
     bool (*writable)(nmo_world_t *world, nmo_object_id_t id);
-    bool (*writable_in_place)(nmo_world_t *world, nmo_object_id_t id);
     nmo_status_t (*set_hidden)(nmo_world_t *world, nmo_object_id_t id, bool hidden);
     nmo_arena_t *(*arena)(nmo_world_t *world, nmo_object_id_t id);
     nmo_status_t (*set_name)(nmo_world_t *world, nmo_object_id_t id, const char *name);
     nmo_status_t (*set_flags)(nmo_world_t *world, nmo_object_id_t id, uint32_t flags);
-    /* Structure; NULL where the backend cannot (the engine still makes the document
-       backend's objects) */
+    /* Structure; NULL where the backend cannot */
     nmo_status_t (*register_component)(nmo_world_t *world, const nmo_component_desc_t *desc,
                                        nmo_component_id_t *out);
     nmo_status_t (*reserve)(nmo_world_t *world, nmo_object_id_t count, nmo_object_id_t *out_first);
@@ -96,8 +90,7 @@ nmo_status_t nmo_world_create_backed(const nmo_type_registry_t *types, nmo_alloc
                                      const nmo_world_backend_t *backend, void *impl,
                                      nmo_world_t **out);
 
-/* The layer column map of `class_id` (one column, 0, for each layer it has); inline, as every
-   document-backed lookup reads it */
+/* The layer column map of `class_id` (one column, 0, for each layer it has) */
 static inline const uint8_t *nmo_world_class_columns(const nmo_world_t *world,
                                                      nmo_class_id_t class_id)
 {
@@ -121,14 +114,8 @@ bool nmo_world_class_is_a(const nmo_world_t *world, nmo_class_id_t class_id, nmo
 size_t nmo_world_collect(const nmo_world_t *world, const nmo_world_query_desc_t *desc,
                          nmo_object_id_t **out_ids);
 
-/* The world ID that object ID `id`, stored in object `holder`'s state (a resolved reference's
-   ID, an ID field, an ID array's element), names, whether or not that object still exists; 0
-   for 0. Storage holds world IDs, so it is `id`; the documents hold their own. */
-nmo_object_id_t nmo_world_ref_id(const nmo_world_t *world, nmo_object_id_t holder,
-                                 nmo_object_id_t id);
 /* What object `holder`'s state stores to reference object `target` (0: none), into *out; false,
-   *out untouched, when it cannot: no holder or target, or over the documents a target of
-   another document */
+   *out untouched, when the world holds no such holder or target. A state stores world IDs. */
 bool nmo_world_ref_to(const nmo_world_t *world, nmo_object_id_t holder, nmo_object_id_t target,
                       nmo_ref_t *out);
 
@@ -138,8 +125,7 @@ bool nmo_world_ref_to(const nmo_world_t *world, nmo_object_id_t holder, nmo_obje
 nmo_object_id_t nmo_world_named(const nmo_world_t *world, const char *name, nmo_class_id_t class_id,
                                 nmo_world_keep_fn keep, void *user);
 /* Object `copy`'s state replaced with a copy of object `original`'s as it is now (both of one class),
-   every stored object ID mapped through `map`; the copy shares no buffer with the original. Over
-   the documents a no-op: Object Copy's session copied their states, which are current there. */
+   every stored object ID mapped through `map`; the copy shares no buffer with the original. */
 nmo_status_t nmo_world_copy_state(nmo_world_t *world, nmo_object_id_t copy, nmo_object_id_t original,
                                   nmo_object_id_map_fn map, void *user);
 /* Hide object `id`, or show it again: hidden, it keeps its ID, name and state but no read or walk
@@ -147,14 +133,9 @@ nmo_status_t nmo_world_copy_state(nmo_world_t *world, nmo_object_id_t copy, nmo_
    and removed. What the engine destroys, or takes away for a while (an array shortcut's
    replacement), is hidden. */
 nmo_status_t nmo_world_set_hidden(nmo_world_t *world, nmo_object_id_t id, bool hidden);
-/* The arena for the arrays object `id`'s state points to, its state made writable first as
-   nmo_world_get_mut makes it (read the state after this call): over the documents the live
-   arena of the document that holds it, over storage the world's own. NULL for no object or out
-   of memory. */
+/* The arena for the arrays object `id`'s state points to: the world's own. NULL for no object or
+   out of memory. */
 nmo_arena_t *nmo_world_arena(nmo_world_t *world, nmo_object_id_t id);
-/* nmo_world_get_mut when that copies nothing: NULL for an object of a document the engine shares
-   (which stays shared), as for no object */
-void *nmo_world_get_mut_in_place(nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c);
 
 /* The world's own storage (kernel/world/storage.c) */
 extern const nmo_world_backend_t nmo_world_storage_backend;

@@ -250,13 +250,12 @@ nmo_status_t eng_load_entities(nmo_engine_t *engine, const eng_range_t *range)
         for (uint32_t i = 0; i < it.count; i++) {
             nmo_world_row_t row = nmo_world_iter_row(&it, i);
             const nmo_3dentity_state_t *state = nmo_world_row_get(&row, NMO_CID_3DENTITY);
-            nmo_object_id_t parent_local = state != NULL ? nmo_ref_runtime_id(&state->parent) : 0u;
-            if (parent_local == 0) {
+            nmo_object_id_t parent_id = state != NULL ? nmo_ref_runtime_id(&state->parent) : 0u;
+            if (parent_id == 0) {
                 continue;
             }
             int32_t index = eng_entity_index(engine, it.ids[i]);
-            int32_t parent =
-                eng_entity_index(engine, nmo_world_ref_id(engine->world, it.ids[i], parent_local));
+            int32_t parent = eng_entity_index(engine, parent_id);
             if (index >= (int32_t)first && parent >= 0 && parent != index) {
                 eng_entity_link(engine, index, parent);
             }
@@ -729,8 +728,7 @@ static const nmo_mesh_state_t *eng_entity_mesh(nmo_engine_t *engine, int32_t ind
 {
     nmo_object_id_t id = eng_entity_at(engine, index)->id;
     const nmo_3dentity_state_t *state = nmo_world_get(engine->world, id, NMO_CID_3DENTITY);
-    nmo_object_id_t mesh_local = state != NULL ? nmo_ref_runtime_id(&state->current_mesh) : 0u;
-    nmo_object_id_t mesh_id = nmo_world_ref_id(engine->world, id, mesh_local);
+    nmo_object_id_t mesh_id = state != NULL ? nmo_ref_runtime_id(&state->current_mesh) : 0u;
     if (out_mesh != NULL) {
         *out_mesh = mesh_id;
     }
@@ -1069,16 +1067,15 @@ int eng_point_in_face(const float *p, const float *a, const float *b, const floa
     return 2;
 }
 
-/* Whether the material of a material group of mesh `mesh_id` is two-sided (CKMaterial::IsTwoSided) */
-static bool eng_group_two_sided(nmo_engine_t *engine, nmo_object_id_t mesh_id,
-                                const nmo_mesh_state_t *mesh, uint32_t group)
+/* Whether the material of a material group of `mesh` is two-sided (CKMaterial::IsTwoSided) */
+static bool eng_group_two_sided(nmo_engine_t *engine, const nmo_mesh_state_t *mesh, uint32_t group)
 {
     if (group >= mesh->material_group_count) {
         return false;
     }
-    nmo_object_id_t local = nmo_ref_runtime_id(&mesh->material_groups[group].material);
     nmo_world_row_t material_row;
-    nmo_world_resolve(engine->world, nmo_world_ref_id(engine->world, mesh_id, local), &material_row);
+    nmo_world_resolve(engine->world, nmo_ref_runtime_id(&mesh->material_groups[group].material),
+                      &material_row);
     if (material_row.class_id != NMO_CID_MATERIAL) {
         return false;
     }
@@ -1194,7 +1191,7 @@ int eng_entity_ray_intersection(nmo_engine_t *engine, int32_t index, const eng_v
         }
         const nmo_vector_t normal = {cross.x, cross.y, cross.z};
         const nmo_vector_t *n = &normal;
-        bool culled = !eng_group_two_sided(engine, mesh_id, mesh, mesh->faces[f].material_group_idx);
+        bool culled = !eng_group_two_sided(engine, mesh, mesh->faces[f].material_group_idx);
         double denominator = (double)n->x * d[0] + (double)n->y * d[1] + (double)n->z * d[2];
         if (culled ? denominator > -ENG_EPSILON : fabs(denominator) < ENG_EPSILON) {
             continue;

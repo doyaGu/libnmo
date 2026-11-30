@@ -279,7 +279,7 @@ static nmo_object_id_t runtime_parameter(nmo_engine_t *engine, nmo_object_id_t b
 {
     const nmo_behavior_state_t *state = engine_state(engine,block);
     nmo_object_id_t id = nmo_behavior_ref_array_get_id(is_local ? &state->local_parameters : &state->out_parameters,index);
-    return engine_ref_id(engine,block,id);
+    return id;
 }
 
 TEST(engine_enhanced_character_curve, loaded_and_copied_followers_bind_their_own_paths_and_animations)

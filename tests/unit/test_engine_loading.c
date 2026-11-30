@@ -626,7 +626,7 @@ TEST(engine_loading, merged_level_and_default_scene_transfer_attributes_and_obje
     nmo_object_id_t imported_level = nmo_engine_object_named(f.engine, "Imported Level", NMO_CID_LEVEL);
     const nmo_level_state_t *imported = engine_state(f.engine, imported_level);
     ASSERT_NOT_NULL(imported);
-    nmo_object_id_t old_scene = engine_ref_id(f.engine, imported_level, nmo_ref_runtime_id(&imported->level_scene));
+    nmo_object_id_t old_scene = nmo_ref_runtime_id(&imported->level_scene);
     ASSERT_TRUE(old_scene != 0 && old_scene != host_scene);
     ASSERT_EQ(old_scene, value);
     fixture_end(&f);
