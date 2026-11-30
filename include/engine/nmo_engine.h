@@ -490,7 +490,8 @@ NMO_API nmo_status_t nmo_engine_load_level_as_scene(nmo_engine_t *engine,
                                                     const char *name, int32_t *out_file);
 /** The name a loaded file was loaded by; NULL for the engine's own document. */
 NMO_API const char *nmo_engine_loaded_file_name(const nmo_engine_t *engine, int32_t file);
-/** The objects of a loaded file, in the file's order, by engine ID. */
+/** The objects of a loaded file, in the file's order, by engine ID: those it loaded, including
+    any destroyed or discarded since (nmo_world_has() says which are still there). */
 NMO_API int32_t nmo_engine_loaded_object_count(const nmo_engine_t *engine, int32_t file);
 NMO_API nmo_object_id_t nmo_engine_loaded_object(const nmo_engine_t *engine,
                                                  int32_t file,

@@ -802,20 +802,30 @@ TEST(engine_world, an_empty_document_takes_no_window)
     nmo_context_release(ctx);
 }
 
-/* An object the engine discards leaves the world and the document it owns; its ID stays taken */
-TEST(engine_world, a_discard_leaves_the_world_and_the_document)
+/* An object the engine discards leaves the world, not its document; its ID stays taken, and
+   what reads documents takes the world's answer on whether it is there */
+TEST(engine_world, a_discard_leaves_the_world_only)
 {
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
     world_fixture_t f = {0};
     ASSERT_TRUE(world_fixture_open(&f));
     const eng_module_t *module = &f.engine->modules.data[0];
-    ASSERT_NOT_NULL(module->live);
     nmo_object_id_t id = named_object(f.engine, 0), local = 0;
     ASSERT_TRUE(id != 0);
     ASSERT_TRUE(eng_module_of(f.engine, id, &local) == module);
+    nmo_class_id_t cid = nmo_world_class(f.world, id);
+    int32_t listed = nmo_engine_loaded_object_count(f.engine, 0);
+    ASSERT_NOT_NULL(eng_find_object(f.engine, id));
     ASSERT_TRUE(eng_discard_object(f.engine, id));
     ASSERT_FALSE(nmo_world_has(f.world, id));
-    ASSERT_NULL(nmo_object_repository_find_by_id(module->repo, local));
+    /* The document keeps it, and no reader takes that for presence */
+    ASSERT_NOT_NULL(nmo_object_repository_find_by_id(module->repo, local));
+    ASSERT_NULL(eng_find_object(f.engine, id));
+    nmo_object_id_t *ids = NULL;
+    size_t n = eng_objects_of_class(f.engine, (uint32_t)cid, &ids);
+    for (size_t i = 0; i < n; i++) ASSERT_TRUE(ids[i] != id);
+    free(ids);
+    ASSERT_EQ(listed, nmo_engine_loaded_object_count(f.engine, 0));
     ASSERT_FALSE(eng_discard_object(f.engine, id));
     ASSERT_EQ(NMO_ERR_NOT_FOUND, nmo_world_remove(f.world, 0));
     world_fixture_close(&f);
@@ -860,6 +870,6 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_world, ranged_walk_keeps_only_its_ids);
     REGISTER_TEST(engine_world, every_class_walks_in_engine_order);
     REGISTER_TEST(engine_world, an_empty_document_takes_no_window);
-    REGISTER_TEST(engine_world, a_discard_leaves_the_world_and_the_document);
+    REGISTER_TEST(engine_world, a_discard_leaves_the_world_only);
     REGISTER_TEST(engine_world, no_world_answers_nothing);
 TEST_MAIN_END()

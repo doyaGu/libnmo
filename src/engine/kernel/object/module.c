@@ -338,7 +338,6 @@ size_t eng_objects_of_class(nmo_engine_t *engine, uint32_t class_id, nmo_object_
             nmo_object_id_t *made = NULL;
             size_t n = world_module_objects(engine, module, class_id, &made);
             for (size_t i = 0; i < n; i++) {
-                if (eng_map_get(&engine->destroyed, made[i]) >= 0) continue;
                 if (!eng_vec_reserve((void **)&ids, &capacity, count + 1u, sizeof(*ids))) {
                     free(made);
                     free(ids);
@@ -357,8 +356,9 @@ size_t eng_objects_of_class(nmo_engine_t *engine, uint32_t class_id, nmo_object_
                 (uint32_t)nmo_object_get_class_id(object) != class_id) {
                 continue;
             }
+            /* the world says which are there: a document keeps what was destroyed or discarded */
             nmo_object_id_t id = eng_module_id(module, local);
-            if (eng_map_get(&engine->destroyed, id) >= 0) {
+            if (!nmo_world_has(engine->world, id)) {
                 continue;
             }
             if (!eng_vec_reserve((void **)&ids, &capacity, count + 1u, sizeof(*ids))) {
@@ -377,7 +377,9 @@ size_t eng_objects_of_class(nmo_engine_t *engine, uint32_t class_id, nmo_object_
 
 nmo_object_t *eng_find_object(const nmo_engine_t *engine, nmo_object_id_t id)
 {
-    if (engine->ending || eng_map_get(&engine->destroyed, id) >= 0) return NULL;
+    /* The world says whether it is there: a document keeps what the engine destroyed or
+       discarded */
+    if (engine->ending || !nmo_world_has(engine->world, id)) return NULL;
     nmo_object_id_t local = 0;
     const eng_module_t *module = eng_module_of(engine, id, &local);
     return module != NULL && module->repo != NULL ? nmo_object_repository_find_by_id(module->repo, local)
@@ -674,24 +676,8 @@ nmo_object_id_t nmo_engine_object_script(const nmo_engine_t *engine, nmo_object_
     return engine->nodes.data[engine->indexes.data[script]].id;
 }
 
-nmo_status_t eng_document_discard(nmo_engine_t *engine, nmo_object_id_t id)
-{
-    nmo_object_id_t local = 0;
-    const eng_module_t *module = eng_module_of(engine, id, &local);
-    /* A world module's objects are in no document */
-    if (module == NULL || (module->flags & ENG_MODULE_WORLD) != 0) return NMO_ERR_NOT_FOUND;
-    nmo_document_live_t *live = engine->modules.data[eng_module_owner_index(engine, module)].live;
-    if (live != NULL) return nmo_document_live_discard_object(live, local);
-    if (module->shared != NULL) return NMO_ERR_NOT_SUPPORTED;
-    nmo_object_t *object = NULL;
-    nmo_status_t status = nmo_object_repository_take(module->repo, local, &object);
-    if (status == NMO_OK) nmo_object_destroy(object);
-    return status;
-}
-
 bool eng_discard_object(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    (void)eng_document_discard(engine, id);
     return nmo_world_remove(engine->world, id) == NMO_OK;
 }
 

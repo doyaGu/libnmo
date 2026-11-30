@@ -117,11 +117,8 @@ int32_t eng_module_owner_index(const nmo_engine_t *engine, const eng_module_t *m
 nmo_status_t eng_own_module(nmo_engine_t *engine, int32_t module);
 /* eng_own_module for the module that holds `id`; false for none or when it cannot */
 bool eng_own_object_module(nmo_engine_t *engine, nmo_object_id_t id);
-/* Take object `id` out of the document that holds it: an owned document discards it, one the engine
-   alone holds gives it up; a shared document keeps it (NMO_ERR_NOT_SUPPORTED) */
-nmo_status_t eng_document_discard(nmo_engine_t *engine, nmo_object_id_t id);
-/* Take object `id` out of the world and of its document (its ID stays taken; a shared document
-   keeps the one it loaded, which nothing reads any more); false when the world has no such object */
+/* Take object `id` out of the world (its ID stays taken); its document, if it has one, keeps it,
+   and nothing reads presence there. False when the world has no such object */
 bool eng_discard_object(nmo_engine_t *engine, nmo_object_id_t id);
 /* Hide `id` (destroyed, or a shortcut replacement taken away for a while) or show it again: the
    engine's destroyed map and the world (nmo_world_set_hidden) together */
@@ -140,8 +137,11 @@ nmo_status_t eng_load_object_file(nmo_engine_t *engine, const char *name, bool d
 /* The document of engine ID `id`, and its ID there; NULL when none has it. */
 const eng_module_t *eng_module_of(const nmo_engine_t *engine, nmo_object_id_t id,
                                   nmo_object_id_t *out_local);
-/* The objects of class `class_id` (exactly), not deleted, by engine ID (their creation order) */
+/* The objects of class `class_id` (exactly) the documents and world modules hold, those the world
+   has (not destroyed or discarded), by engine ID (their creation order) */
 size_t eng_objects_of_class(nmo_engine_t *engine, uint32_t class_id, nmo_object_id_t **out_ids);
+/* The document object of engine ID `id`, as it was loaded; NULL for an object the world does not
+   have (destroyed or discarded: its document keeps it) or one in no document */
 nmo_object_t *eng_find_object(const nmo_engine_t *engine, nmo_object_id_t id);
 /* The engine's world: its own storage, which keeps no state for the rows of the behavior graph's
    classes (behaviors, behavior IOs and links, parameter inputs, parameter operations, parameter

@@ -50,7 +50,7 @@ bool eng_block_append_io(nmo_engine_block_t *block, bool output, const char *nam
     return true;
 }
 
-/* Out of the world; hidden when its document is shared and keeps it */
+/* Out of the world; hidden when the world cannot take it out now */
 static void discard_staged_object(nmo_engine_t *engine, nmo_object_id_t id)
 {
     if (!eng_discard_object(engine, id)) {
