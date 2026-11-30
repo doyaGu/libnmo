@@ -384,14 +384,14 @@ static void planar_shadow_draw(nmo_engine_t *engine, nmo_object_id_t plane_id, i
     int32_t plane_flag = get_in_int(b, ports->group, 1);
     nmo_object_id_t light_id = nmo_engine_block_get_input_object(b, ports->light);
     int32_t light = eng_entity_index(engine, light_id);
-    eng_light_t *desc = light >= 0 ? eng_light(engine, light_id) : NULL;
+    const nmo_light_state_t *desc = light >= 0 ? eng_light(engine, light_id) : NULL;
     float color_in[4] = {0.0f, 0.0f, 0.0f, 1.0f};
     nmo_engine_block_get_input_value(b, ports->color, color_in, sizeof(color_in));
     uint32_t color = vxcolor_to_color(color_in);
     eng_vector_t local_normal = get_in_vector(b, ports->normal, 0.0f, 1.0f, 0.0f);
     eng_vector_t eye = viewpoint_in(engine, plane);
     if (light >= 0 && eye.x * local_normal.x + eye.y * local_normal.y + eye.z * local_normal.z >= 0.0f) {
-        bool directional = desc != NULL && desc->type == VX_LIGHTDIREC;
+        bool directional = desc != NULL && desc->light_data.type == VX_LIGHTDIREC;
         const eng_matrix_t *lw = &engine->entities.data[light].world;
         visuals_plane_t edges[4];
         plane_edges(engine, plane, local_normal, vec_xyz(lw->m[3][0], lw->m[3][1], lw->m[3][2]), edges);

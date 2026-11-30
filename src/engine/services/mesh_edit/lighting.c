@@ -121,27 +121,27 @@ bool nmo_engine_mesh_bake_lighting(nmo_engine_t *engine, nmo_object_id_t entity,
     size_t count = 0;
     eng_vector_t entity_position = eng_entity_position(engine, index, -1);
     for (size_t i = 0; lights != NULL && i < total; i++) {
-        const eng_light_t *light = eng_light(engine, ids[i]);
+        const nmo_light_state_t *light = eng_light(engine, ids[i]);
         int32_t at = eng_entity_index(engine, ids[i]);
         if (light == NULL || at < 0 || !eng_in_scene(engine, ids[i]) ||
             !(eng_object_visibility(engine, ids[i]) & CK_OBJECT_VISIBLE)) {
             continue;
         }
         eng_vector_t world = eng_entity_position(engine, at, -1);
-        if (light->type == VX_LIGHTSPOT || light->type == VX_LIGHTPOINT) {
+        if (light->light_data.type == VX_LIGHTSPOT || light->light_data.type == VX_LIGHTPOINT) {
             eng_vector_t apart = {entity_position.x - world.x, entity_position.y - world.y,
                                   entity_position.z - world.z};
-            if (light->range < eng_vector_magnitude(&apart) - radius) {
+            if (light->light_data.range < eng_vector_magnitude(&apart) - radius) {
                 continue;
             }
         }
         mm_light_t *prepared = &lights[count++];
-        prepared->type = light->type;
+        prepared->type = light->light_data.type;
         prepared->position = eng_entity_position(engine, at, index);
-        if (light->type == VX_LIGHTPARA) {
+        if (light->light_data.type == VX_LIGHTPARA) {
             eng_vector_normalize(&prepared->position);
         }
-        if (light->type == VX_LIGHTPOINT) {
+        if (light->light_data.type == VX_LIGHTPOINT) {
             prepared->direction = prepared->position;
         } else {
             const eng_matrix_t *m = &engine->entities.data[at].world;
@@ -151,17 +151,20 @@ bool nmo_engine_mesh_bake_lighting(nmo_engine_t *engine, nmo_object_id_t entity,
             prepared->direction =
                 (eng_vector_t){-prepared->direction.x, -prepared->direction.y, -prepared->direction.z};
         }
-        memcpy(prepared->att, light->attenuation, sizeof(prepared->att));
-        prepared->range = light->range;
-        prepared->inv_range = 1.0f / light->range;
-        prepared->r = light->color[0], prepared->g = light->color[1], prepared->b = light->color[2];
-        if (light->type == VX_LIGHTSPOT) {
-            prepared->falloff = light->fall_off_shape;
-            prepared->cosphi = cosf(light->fall_off * 0.5f);
-            prepared->costheta = cosf(light->hot_spot * 0.5f);
+        prepared->att[0] = light->light_data.attenuation0;
+        prepared->att[1] = light->light_data.attenuation1;
+        prepared->att[2] = light->light_data.attenuation2;
+        prepared->range = light->light_data.range;
+        prepared->inv_range = 1.0f / light->light_data.range;
+        prepared->r = light->light_data.diffuse.r, prepared->g = light->light_data.diffuse.g,
+        prepared->b = light->light_data.diffuse.b;
+        if (light->light_data.type == VX_LIGHTSPOT) {
+            prepared->falloff = light->light_data.falloff;
+            prepared->cosphi = cosf(light->light_data.outer_spot_cone * 0.5f);
+            prepared->costheta = cosf(light->light_data.inner_spot_cone * 0.5f);
             prepared->inv_theta_minus_phi = 1.0f / (prepared->costheta - prepared->cosphi);
         }
-        prepared->specular = with_specular && light->specular;
+        prepared->specular = with_specular && eng_light_specular(light);
         if (prepared->specular) {
             eng_vector_t eye = camera_position;
             eng_vector_normalize(&eye);

@@ -7,6 +7,8 @@
 #include "../../src/engine/engine_internal.h"
 
 #include "object/builtin/nmo_light_schemas.h"
+#include "object/builtin/nmo_targetlight_schemas.h"
+#include "engine/nmo_engine_light.h"
 #include "object/builtin/nmo_object_schemas.h"
 #include "object/builtin/nmo_parameter_schemas.h"
 #include "object/builtin/nmo_parameteroperation_schemas.h"
@@ -144,23 +146,23 @@ TEST(engine_lights, setters_change_the_light_the_engine_keeps)
     start(&f);
 
     step(&f, 1);
-    const eng_light_t *l = eng_light(f.engine, light);
+    const nmo_light_state_t *l = eng_light(f.engine, light);
     ASSERT_NOT_NULL(l);
-    ASSERT_FLOAT_EQ(2.0f, l->attenuation[0], 0.0f);
-    ASSERT_FLOAT_EQ(0.5f, l->attenuation[1], 0.0f);
-    ASSERT_FLOAT_EQ(0.25f, l->attenuation[2], 0.0f);
-    ASSERT_FLOAT_EQ(30.0f, l->range, 0.0f);
-    ASSERT_EQ(VX_LIGHTSPOT, l->type);
-    ASSERT_TRUE(l->specular);
-    ASSERT_FLOAT_EQ(0.5f, l->fall_off, 0.0f);
-    ASSERT_FLOAT_EQ(2.0f, l->fall_off_shape, 0.0f);
-    ASSERT_FLOAT_EQ(0.3f, l->hot_spot, 0.0f);
+    ASSERT_FLOAT_EQ(2.0f, l->light_data.attenuation0, 0.0f);
+    ASSERT_FLOAT_EQ(0.5f, l->light_data.attenuation1, 0.0f);
+    ASSERT_FLOAT_EQ(0.25f, l->light_data.attenuation2, 0.0f);
+    ASSERT_FLOAT_EQ(30.0f, l->light_data.range, 0.0f);
+    ASSERT_EQ(VX_LIGHTSPOT, l->light_data.type);
+    ASSERT_TRUE(eng_light_specular(l));
+    ASSERT_FLOAT_EQ(0.5f, l->light_data.outer_spot_cone, 0.0f);
+    ASSERT_FLOAT_EQ(2.0f, l->light_data.falloff, 0.0f);
+    ASSERT_FLOAT_EQ(0.3f, l->light_data.inner_spot_cone, 0.0f);
 
     step(&f, 2);
     l = eng_light(f.engine, light);
-    ASSERT_FLOAT_EQ(2.0f, l->attenuation[0], 0.0f);
-    ASSERT_FLOAT_EQ(0.125f, l->attenuation[1], 0.0f);
-    ASSERT_FLOAT_EQ(0.0625f, l->attenuation[2], 0.0f);
+    ASSERT_FLOAT_EQ(2.0f, l->light_data.attenuation0, 0.0f);
+    ASSERT_FLOAT_EQ(0.125f, l->light_data.attenuation1, 0.0f);
+    ASSERT_FLOAT_EQ(0.0625f, l->light_data.attenuation2, 0.0f);
     fixture_end(&f);
 }
 
@@ -179,11 +181,13 @@ static void observe_attenuation_read(const nmo_engine_event_t *event, void *data
     if (event->kind != NMO_ENGINE_EVENT_OPERATION) return;
     for (size_t i = 0; i < 3; ++i) {
         if (event->object_id == reads->operations[i] && reads->count < 3) {
-            const eng_light_t *light = eng_light(reads->engine, reads->light);
+            const nmo_light_state_t *light = eng_light(reads->engine, reads->light);
             if (light == NULL) return;
             const size_t row = reads->count++;
             reads->seen[row] = event->object_id;
-            memcpy(reads->before[row], light->attenuation, sizeof(light->attenuation));
+            reads->before[row][0] = light->light_data.attenuation0;
+            reads->before[row][1] = light->light_data.attenuation1;
+            reads->before[row][2] = light->light_data.attenuation2;
             return;
         }
     }
@@ -232,11 +236,11 @@ TEST(engine_lights, attenuation_commits_each_coefficient_before_the_next_active_
             ASSERT_FLOAT_EQ(expected[i][c], reads.before[i][c], 0.0f);
         }
     }
-    const eng_light_t *out = eng_light(f.engine, light);
+    const nmo_light_state_t *out = eng_light(f.engine, light);
     ASSERT_NOT_NULL(out);
-    ASSERT_FLOAT_EQ(2.0f, out->attenuation[0], 0.0f);
-    ASSERT_FLOAT_EQ(4.0f, out->attenuation[1], 0.0f);
-    ASSERT_FLOAT_EQ(8.0f, out->attenuation[2], 0.0f);
+    ASSERT_FLOAT_EQ(2.0f, out->light_data.attenuation0, 0.0f);
+    ASSERT_FLOAT_EQ(4.0f, out->light_data.attenuation1, 0.0f);
+    ASSERT_FLOAT_EQ(8.0f, out->light_data.attenuation2, 0.0f);
     fixture_end(&f);
 }
 
@@ -259,16 +263,65 @@ TEST(engine_lights, set_light_target_takes_plain_3d_entities_only)
     start(&f);
 
     step(&f, 1);
-    ASSERT_EQ(aim, eng_light(f.engine, light)->target);
+    ASSERT_EQ(aim, eng_light_target(f.engine, light));
     ASSERT_TRUE((entity_flags(&f, aim) & CK_3DENTITY_TARGETLIGHT) != 0);
     ASSERT_TRUE((entity_flags(&f, aim) & CK_3DENTITY_FRAME) == 0);
 
     /* A 3D object derives from 3D Entity but is not one: no target */
     step(&f, 2);
-    ASSERT_EQ(0u, eng_light(f.engine, light)->target);
+    ASSERT_EQ(0u, eng_light_target(f.engine, light));
     ASSERT_TRUE((entity_flags(&f, aim) & CK_3DENTITY_TARGETLIGHT) == 0);
     ASSERT_TRUE((entity_flags(&f, aim) & CK_3DENTITY_FRAME) != 0);
     ASSERT_TRUE((entity_flags(&f, object) & CK_3DENTITY_TARGETLIGHT) == 0);
+    fixture_end(&f);
+}
+
+/* A light's state is the world's CKLight layer alone: what blocks write is what the world holds,
+   and a copy takes it as it is now */
+TEST(engine_lights, a_light_is_the_worlds_alone)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t light = fixture_create(&f, NMO_CID_TARGETLIGHT, "Spot");
+    nmo_object_id_t aim = fixture_create(&f, NMO_CID_3DENTITY, "Aim");
+    ASSERT_TRUE(light != 0 && aim != 0);
+    start(&f);
+
+    const float range = 42.0f, color[4] = {0.25f, 0.5f, 0.75f, 1.0f};
+    const int32_t on = 1;
+    ASSERT_TRUE(nmo_engine_light_write(f.engine, light, NMO_ENGINE_LIGHT_RANGE, &range, sizeof(range)));
+    ASSERT_TRUE(nmo_engine_light_write(f.engine, light, NMO_ENGINE_LIGHT_COLOR, color, sizeof(color)));
+    ASSERT_TRUE(nmo_engine_light_write(f.engine, light, NMO_ENGINE_LIGHT_SPECULAR, &on, sizeof(on)));
+    ASSERT_TRUE(nmo_engine_light_set_target(f.engine, light, aim));
+
+    nmo_world_t *world = nmo_engine_world(f.engine);
+    const nmo_light_state_t *state = nmo_world_get(world, light, NMO_CID_LIGHT);
+    ASSERT_NOT_NULL(state);
+    ASSERT_FLOAT_EQ(42.0f, state->light_data.range, 0.0f);
+    ASSERT_FLOAT_EQ(0.75f, state->light_data.diffuse.b, 0.0f);
+    ASSERT_TRUE((state->flags & NMO_LIGHT_FLAG_SPECULAR) != 0);
+    const nmo_targetlight_state_t *target = nmo_world_get(world, light, NMO_CID_TARGETLIGHT);
+    ASSERT_NOT_NULL(target);
+    ASSERT_TRUE(target->has_target);
+    ASSERT_EQ(aim, nmo_world_ref(world, light, &target->target));
+    nmo_engine_light_settings_t settings;
+    ASSERT_TRUE(nmo_engine_light_get(f.engine, light, &settings));
+    ASSERT_FLOAT_EQ(42.0f, settings.range, 0.0f);
+    ASSERT_EQ(aim, settings.target);
+
+    /* A copy without its target keeps the original's, and its settings as they are now */
+    nmo_object_id_t copy = 0;
+    ASSERT_EQ(NMO_OK, nmo_engine_copy_objects(f.engine, &light, 1, false, &copy));
+    ASSERT_TRUE(copy != 0);
+    ASSERT_TRUE(nmo_engine_light_get(f.engine, copy, &settings));
+    ASSERT_FLOAT_EQ(42.0f, settings.range, 0.0f);
+    ASSERT_FLOAT_EQ(0.5f, settings.color.g, 0.0f);
+    ASSERT_TRUE(settings.specular);
+    ASSERT_EQ(aim, settings.target);
+
+    /* A destroyed light has no settings */
+    nmo_engine_destroy_object(f.engine, copy);
+    ASSERT_FALSE(nmo_engine_light_get(f.engine, copy, &settings));
     fixture_end(&f);
 }
 
@@ -295,16 +348,16 @@ TEST(engine_lights, light_color_progression_stops_short_of_the_end_color)
 
     /* The curve is read before the time advances: 0, 1/4, 2/4, then 3/4 and out */
     step(&f, 2);
-    const eng_light_t *l = eng_light(f.engine, light);
-    ASSERT_FLOAT_EQ(0.25f, l->color[0], 1e-5f);
+    const nmo_light_state_t *l = eng_light(f.engine, light);
+    ASSERT_FLOAT_EQ(0.25f, l->light_data.diffuse.r, 1e-5f);
     ASSERT_EQ(0u, runs(&f, done));
     step(&f, 6);
     l = eng_light(f.engine, light);
     ASSERT_EQ(1u, runs(&f, done));
-    ASSERT_FLOAT_EQ(0.75f, l->color[0], 1e-5f);
-    ASSERT_FLOAT_EQ(0.375f, l->color[1], 1e-5f);
-    ASSERT_FLOAT_EQ(0.1875f, l->color[2], 1e-5f);
-    ASSERT_FLOAT_EQ(0.5f, l->color[3], 0.0f); /* the start alpha */
+    ASSERT_FLOAT_EQ(0.75f, l->light_data.diffuse.r, 1e-5f);
+    ASSERT_FLOAT_EQ(0.375f, l->light_data.diffuse.g, 1e-5f);
+    ASSERT_FLOAT_EQ(0.1875f, l->light_data.diffuse.b, 1e-5f);
+    ASSERT_FLOAT_EQ(0.5f, l->light_data.diffuse.a, 0.0f); /* the start alpha */
     fixture_end(&f);
 }
 
@@ -452,6 +505,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_lights, setters_change_the_light_the_engine_keeps);
     REGISTER_TEST(engine_lights, attenuation_commits_each_coefficient_before_the_next_active_read);
     REGISTER_TEST(engine_lights, set_light_target_takes_plain_3d_entities_only);
+    REGISTER_TEST(engine_lights, a_light_is_the_worlds_alone);
     REGISTER_TEST(engine_lights, light_color_progression_stops_short_of_the_end_color);
     REGISTER_TEST(engine_lights, light_sprite_follows_the_light_until_off);
     REGISTER_TEST(engine_lights, frame_lights_skip_hidden_and_hierarchically_hidden_lights);

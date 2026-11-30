@@ -815,7 +815,7 @@ static nmo_status_t op_get_camera_target(nmo_engine_t *engine, eng_param_t *src1
     return camera != 0 ? write_u32(engine, out, (uint32_t)eng_camera_target(engine, camera)) : NMO_OK;
 }
 
-/* CK3dEntityGetTargetTargetLight: the saved target */
+/* CK3dEntityGetTargetTargetLight: the target as it is now */
 static nmo_status_t op_get_light_target(nmo_engine_t *engine, eng_param_t *src1,
                                         eng_param_t *src2, eng_param_t *out)
 {
@@ -830,7 +830,7 @@ static nmo_status_t op_get_light_target(nmo_engine_t *engine, eng_param_t *src1,
     return write_u32(engine, out, target != 0 && nmo_world_has(engine->world, target) ? (uint32_t)target : 0u);
 }
 
-/* CKFloatGetRangeLight: the saved range */
+/* CKFloatGetRangeLight: the range as it is now */
 static nmo_status_t op_get_light_range(nmo_engine_t *engine, eng_param_t *src1, eng_param_t *src2,
                                        eng_param_t *out)
 {
@@ -845,8 +845,11 @@ static nmo_status_t op_get_light_color(nmo_engine_t *engine, eng_param_t *src1, 
 {
     (void)src2;
     nmo_object_id_t id = param_object_of_class(engine, src1, NMO_CID_LIGHT);
-    const eng_light_t *light = id != 0 ? eng_light(engine, id) : NULL;
-    return light != NULL ? write_floats(engine, out, light->color, 4u) : NMO_OK;
+    const nmo_light_state_t *light = id != 0 ? eng_light(engine, id) : NULL;
+    if (light == NULL) return NMO_OK;
+    const nmo_color_t *diffuse = &light->light_data.diffuse;
+    const float color[4] = {diffuse->r, diffuse->g, diffuse->b, diffuse->a};
+    return write_floats(engine, out, color, 4u);
 }
 
 /* CKTextureGetTextureMaterial: the material's texture as it is now */

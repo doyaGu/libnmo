@@ -5,32 +5,30 @@
 
 #include "../context/context.h"
 
-/* A CKLight's state the blocks change: its color, activity and VxLight data, and a target light's target */
-typedef struct eng_light {
-    nmo_object_id_t id;
-    float color[4];
-    bool active;
-    int32_t type;          /* VXLIGHT_TYPE */
-    float range;
-    float attenuation[3];  /* constant, linear, quadratic */
-    float hot_spot;        /* the inner cone (InnerSpotCone) */
-    float fall_off;        /* the outer cone (OuterSpotCone) */
-    float fall_off_shape;  /* Falloff */
-    bool specular;
-    nmo_object_id_t target; /* CKTargetLight's; 0 for none */
-} eng_light_t;
+#include "object/builtin/nmo_light_schemas.h"
 
-/* The lighting module's state (the engine's lights): lights as blocks change them */
+/* The lighting module's state: the lights eng_frame_lights() gathered for the last frame. A
+   light's own state is the world's CKLight layer (nmo_light_state_t), which blocks change. */
 typedef struct eng_lights {
-    ENG_VEC(eng_light_t) lights;
-    eng_map_t light_map;
-    ENG_VEC(nmo_engine_light_t) frame_lights; /* what eng_frame_lights() gathered for the last frame */
+    ENG_VEC(nmo_engine_light_t) frame_lights;
 } eng_lights_t;
 /* The lights eng_frame_lights() gathered, `*count` of them */
 const nmo_engine_light_t *eng_frame_lights_list(const nmo_engine_t *engine, size_t *count);
 
-/* A light's run time state; NULL for no light */
-eng_light_t *eng_light(nmo_engine_t *engine, nmo_object_id_t id);
+/* A light's state as it is now, the world's CKLight layer; NULL for no light */
+const nmo_light_state_t *eng_light(const nmo_engine_t *engine, nmo_object_id_t id);
+/* CKLight::GetActivity and GetSpecularFlag */
+static inline bool eng_light_active(const nmo_light_state_t *light)
+{
+    return (light->flags & NMO_LIGHT_FLAG_ACTIVE) != 0;
+}
+static inline bool eng_light_specular(const nmo_light_state_t *light)
+{
+    return (light->flags & NMO_LIGHT_FLAG_SPECULAR) != 0;
+}
+/* CKTargetLight::GetTarget: 0 for none, a light that is no target light, or a target the world
+   does not show */
+nmo_object_id_t eng_light_target(const nmo_engine_t *engine, nmo_object_id_t light);
 /* CKTargetLight::SetTarget: the light points at `target` (0 for none), its flags moved over; false for no target light */
 bool eng_set_light_target(nmo_engine_t *engine, nmo_object_id_t light, nmo_object_id_t target);
 void eng_frame_lights(nmo_engine_t *engine);

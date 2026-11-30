@@ -1,6 +1,7 @@
 /**
  * @file light.c
- * @brief Live light settings, target attachments and render frame lights.
+ * @brief Lights as the world keeps them (the CKLight layer blocks change), target attachments
+ *        and render frame lights.
  */
 
 #include "../../engine_internal.h"
@@ -14,47 +15,27 @@
 
 #include <string.h>
 
-eng_light_t *eng_light(nmo_engine_t *engine, nmo_object_id_t id)
+_Static_assert(sizeof(VXLIGHT_TYPE) == sizeof(int32_t), "a light's type is written as an int32");
+
+const nmo_light_state_t *eng_light(const nmo_engine_t *engine, nmo_object_id_t id)
 {
-    int32_t at = eng_map_get(&engine->lights.light_map, id);
-    if (at >= 0) {
-        return &engine->lights.lights.data[at];
-    }
-    const nmo_light_state_t *state =
-        (const nmo_light_state_t *)nmo_world_get(engine->world, id, NMO_CID_LIGHT);
-    if (state == NULL) {
-        return NULL;
-    }
-    eng_light_t *light = NULL;
-    if (!ENG_RUNTIME_PUSH(engine, engine->lights.lights, light)) {
-        return NULL;
-    }
-    memset(light, 0, sizeof(*light));
-    light->id = id;
-    light->color[0] = state->light_data.diffuse.r;
-    light->color[1] = state->light_data.diffuse.g;
-    light->color[2] = state->light_data.diffuse.b;
-    light->color[3] = state->light_data.diffuse.a;
-    light->active = (state->flags & NMO_LIGHT_FLAG_ACTIVE) != 0;
-    light->type = (int32_t)state->light_data.type;
-    light->range = state->light_data.range;
-    light->attenuation[0] = state->light_data.attenuation0;
-    light->attenuation[1] = state->light_data.attenuation1;
-    light->attenuation[2] = state->light_data.attenuation2;
-    light->hot_spot = state->light_data.inner_spot_cone;
-    light->fall_off = state->light_data.outer_spot_cone;
-    light->fall_off_shape = state->light_data.falloff;
-    light->specular = (state->flags & NMO_LIGHT_FLAG_SPECULAR) != 0;
-    const nmo_targetlight_state_t *target =
-        (const nmo_targetlight_state_t *)nmo_world_get(engine->world, id, NMO_CID_TARGETLIGHT);
-    if (target != NULL && target->has_target) {
-        light->target = nmo_world_ref(engine->world, id, &target->target);
-    }
-    if (!eng_map_put(&engine->lights.light_map, id, (int32_t)engine->lights.lights.count - 1)) {
-        engine->lights.lights.count--;
-        return NULL;
-    }
-    return light;
+    return nmo_world_get(engine->world, id, NMO_CID_LIGHT);
+}
+
+nmo_object_id_t eng_light_target(const nmo_engine_t *engine, nmo_object_id_t id)
+{
+    const nmo_targetlight_state_t *light = nmo_world_get(engine->world, id, NMO_CID_TARGETLIGHT);
+    return light != NULL && light->has_target ? nmo_world_ref(engine->world, id, &light->target) : 0;
+}
+
+/* The target the world stores for target light `id` */
+static void store_target(nmo_engine_t *engine, nmo_object_id_t id, nmo_object_id_t target)
+{
+    nmo_targetlight_state_t *light = nmo_world_get_mut(engine->world, id, NMO_CID_TARGETLIGHT);
+    if (light == NULL) return;
+    nmo_ref_t ref = nmo_ref_from_id(0);
+    light->has_target = target != 0 && nmo_world_ref_to(engine->world, id, target, &ref);
+    light->target = light->has_target ? ref : nmo_ref_from_id(0);
 }
 
 bool eng_set_light_target(nmo_engine_t *engine, nmo_object_id_t id, nmo_object_id_t target)
@@ -62,11 +43,11 @@ bool eng_set_light_target(nmo_engine_t *engine, nmo_object_id_t id, nmo_object_i
     if (nmo_world_get(engine->world, id, NMO_CID_TARGETLIGHT) == NULL) {
         return false;
     }
-    eng_light_t *light = eng_light(engine, id);
-    if (light == NULL || target == id) {
-        return light != NULL;
+    if (target == id) {
+        return true;
     }
-    int32_t old = light->target != 0 ? eng_entity_index(engine, light->target) : -1;
+    nmo_object_id_t current = eng_light_target(engine, id);
+    int32_t old = current != 0 ? eng_entity_index(engine, current) : -1;
     if (old >= 0) {
         uint32_t *flags = &engine->entities.data[old].entity_flags;
         *flags = (*flags & ~(uint32_t)CK_3DENTITY_TARGETLIGHT) | CK_3DENTITY_FRAME;
@@ -75,28 +56,27 @@ bool eng_set_light_target(nmo_engine_t *engine, nmo_object_id_t id, nmo_object_i
     if (index >= 0) {
         uint32_t *flags = &engine->entities.data[index].entity_flags;
         *flags = (*flags | CK_3DENTITY_TARGETLIGHT) & ~(uint32_t)CK_3DENTITY_FRAME;
-        light->target = target;
-    } else {
-        light->target = 0;
     }
+    store_target(engine, id, index >= 0 ? target : 0);
     return true;
 }
 
 bool nmo_engine_light_get(nmo_engine_t *engine, nmo_object_id_t id, nmo_engine_light_settings_t *out)
 {
-    const eng_light_t *light = engine != NULL ? eng_light(engine, id) : NULL;
+    const nmo_light_state_t *light = engine != NULL ? eng_light(engine, id) : NULL;
     if (light == NULL) return false;
     if (out != NULL) {
+        const nmo_light_data_t *data = &light->light_data;
         *out = (nmo_engine_light_settings_t){
-            .color = {light->color[0], light->color[1], light->color[2], light->color[3]},
-            .attenuation = {light->attenuation[0], light->attenuation[1], light->attenuation[2]},
-            .range = light->range,
-            .inner_cone = light->hot_spot,
-            .outer_cone = light->fall_off,
-            .falloff = light->fall_off_shape,
-            .type = light->type,
-            .specular = light->specular,
-            .target = light->target,
+            .color = {data->diffuse.r, data->diffuse.g, data->diffuse.b, data->diffuse.a},
+            .attenuation = {data->attenuation0, data->attenuation1, data->attenuation2},
+            .range = data->range,
+            .inner_cone = data->inner_spot_cone,
+            .outer_cone = data->outer_spot_cone,
+            .falloff = data->falloff,
+            .type = (int32_t)data->type,
+            .specular = eng_light_specular(light),
+            .target = eng_light_target(engine, id),
         };
     }
     return true;
@@ -106,31 +86,33 @@ bool nmo_engine_light_write(nmo_engine_t *engine, nmo_object_id_t id,
     nmo_engine_light_property_t property, const void *value, size_t size)
 {
     if (engine == NULL || (size != 0 && value == NULL)) return false;
-    eng_light_t *light = eng_light(engine, id);
+    nmo_light_state_t *light = nmo_world_get_mut(engine->world, id, NMO_CID_LIGHT);
     if (light == NULL) return false;
+    nmo_light_data_t *data = &light->light_data;
 
     void *destination;
     size_t capacity = sizeof(float);
     switch (property) {
     case NMO_ENGINE_LIGHT_COLOR:
-        destination = light->color;
-        capacity = sizeof(light->color);
+        destination = &data->diffuse;
+        capacity = sizeof(data->diffuse);
         break;
-    case NMO_ENGINE_LIGHT_CONSTANT_ATTENUATION: destination = &light->attenuation[0]; break;
-    case NMO_ENGINE_LIGHT_LINEAR_ATTENUATION: destination = &light->attenuation[1]; break;
-    case NMO_ENGINE_LIGHT_QUADRATIC_ATTENUATION: destination = &light->attenuation[2]; break;
-    case NMO_ENGINE_LIGHT_RANGE: destination = &light->range; break;
-    case NMO_ENGINE_LIGHT_INNER_CONE: destination = &light->hot_spot; break;
-    case NMO_ENGINE_LIGHT_OUTER_CONE: destination = &light->fall_off; break;
-    case NMO_ENGINE_LIGHT_FALLOFF: destination = &light->fall_off_shape; break;
+    case NMO_ENGINE_LIGHT_CONSTANT_ATTENUATION: destination = &data->attenuation0; break;
+    case NMO_ENGINE_LIGHT_LINEAR_ATTENUATION: destination = &data->attenuation1; break;
+    case NMO_ENGINE_LIGHT_QUADRATIC_ATTENUATION: destination = &data->attenuation2; break;
+    case NMO_ENGINE_LIGHT_RANGE: destination = &data->range; break;
+    case NMO_ENGINE_LIGHT_INNER_CONE: destination = &data->inner_spot_cone; break;
+    case NMO_ENGINE_LIGHT_OUTER_CONE: destination = &data->outer_spot_cone; break;
+    case NMO_ENGINE_LIGHT_FALLOFF: destination = &data->falloff; break;
     case NMO_ENGINE_LIGHT_TYPE:
-        destination = &light->type;
-        capacity = sizeof(light->type);
+        destination = &data->type;
+        capacity = sizeof(data->type);
         break;
     case NMO_ENGINE_LIGHT_SPECULAR: {
-        int32_t flag = light->specular ? 1 : 0;
+        int32_t flag = eng_light_specular(light) ? 1 : 0;
         if (size != 0) memcpy(&flag, value, size < sizeof(flag) ? size : sizeof(flag));
-        light->specular = flag != 0;
+        light->flags = flag != 0 ? light->flags | NMO_LIGHT_FLAG_SPECULAR
+                                 : light->flags & ~NMO_LIGHT_FLAG_SPECULAR;
         return true;
     }
     default: return false;
@@ -154,124 +136,145 @@ void eng_frame_lights(nmo_engine_t *engine)
             (eng_object_flags(engine, entity->id) & OBJECT_VISIBLE) == 0) {
             continue;
         }
-        const nmo_light_state_t *state =
-            (const nmo_light_state_t *)nmo_world_get(engine->world, entity->id, NMO_CID_LIGHT);
-        eng_light_t *light = state != NULL ? eng_light(engine, entity->id) : NULL;
+        const nmo_light_state_t *light = eng_light(engine, entity->id);
         nmo_engine_light_t *out = NULL;
-        if (light == NULL || !light->active || !ENG_RUNTIME_PUSH(engine, engine->lights.frame_lights, out)) {
+        if (light == NULL || !eng_light_active(light) ||
+            !ENG_RUNTIME_PUSH(engine, engine->lights.frame_lights, out)) {
             continue;
         }
         entity = &engine->entities.data[i];
+        const nmo_light_data_t *data = &light->light_data;
         out->id = entity->id;
-        out->type = light->type;
-        float power = state->has_light_power_chunk ? state->light_power : 1.0f;
-        for (int c = 0; c < 3; c++) {
-            out->color[c] = light->color[c] * power;
-        }
-        out->color[3] = light->color[3];
+        out->type = (int32_t)data->type;
+        float power = light->has_light_power_chunk ? light->light_power : 1.0f;
+        out->color[0] = data->diffuse.r * power;
+        out->color[1] = data->diffuse.g * power;
+        out->color[2] = data->diffuse.b * power;
+        out->color[3] = data->diffuse.a;
         for (int c = 0; c < 3; c++) {
             out->position[c] = entity->world.m[3][c];
             out->direction[c] = entity->world.m[2][c];
         }
-        out->range = light->range;
-        memcpy(out->attenuation, light->attenuation, sizeof(out->attenuation));
-        out->inner_cone = light->hot_spot;
-        out->outer_cone = light->fall_off;
-        out->falloff = light->fall_off_shape;
-        out->specular = light->specular;
+        out->range = data->range;
+        out->attenuation[0] = data->attenuation0;
+        out->attenuation[1] = data->attenuation1;
+        out->attenuation[2] = data->attenuation2;
+        out->inner_cone = data->inner_spot_cone;
+        out->outer_cone = data->outer_spot_cone;
+        out->falloff = data->falloff;
+        out->specular = eng_light_specular(light);
     }
 }
 
-/* A light's run time state in a saved object state, with a target light's target */
-static nmo_status_t light_capture(nmo_engine_t *engine, nmo_object_id_t id, void *saved)
+/* A light's state in a saved object state (an initial condition), with a target light's target */
+typedef struct light_saved {
+    float color[4];
+    bool active;
+    int32_t type;          /* VXLIGHT_TYPE */
+    float range;
+    float attenuation[3];  /* constant, linear, quadratic */
+    float hot_spot;        /* the inner cone (InnerSpotCone) */
+    float fall_off;        /* the outer cone (OuterSpotCone) */
+    float fall_off_shape;  /* Falloff */
+    bool specular;
+    nmo_object_id_t target; /* CKTargetLight's; 0 for none */
+} light_saved_t;
+
+static void save_light(const nmo_light_state_t *light, light_saved_t *saved)
 {
-    const eng_light_t *light = eng_light(engine, id);
+    const nmo_light_data_t *data = &light->light_data;
+    saved->color[0] = data->diffuse.r;
+    saved->color[1] = data->diffuse.g;
+    saved->color[2] = data->diffuse.b;
+    saved->color[3] = data->diffuse.a;
+    saved->active = eng_light_active(light);
+    saved->type = (int32_t)data->type;
+    saved->range = data->range;
+    saved->attenuation[0] = data->attenuation0;
+    saved->attenuation[1] = data->attenuation1;
+    saved->attenuation[2] = data->attenuation2;
+    saved->hot_spot = data->inner_spot_cone;
+    saved->fall_off = data->outer_spot_cone;
+    saved->fall_off_shape = data->falloff;
+    saved->specular = eng_light_specular(light);
+}
+
+static nmo_status_t light_capture(nmo_engine_t *engine, nmo_object_id_t id, void *data)
+{
+    const nmo_light_state_t *light = eng_light(engine, id);
     if (light == NULL) return NMO_ERR_NOT_FOUND;
-    *(eng_light_t *)saved = *light;
+    light_saved_t *saved = data;
+    memset(saved, 0, sizeof(*saved));
+    save_light(light, saved);
+    saved->target = eng_light_target(engine, id);
     return NMO_OK;
 }
 
-static nmo_status_t light_read(nmo_engine_t *engine, const eng_state_source_t *source, void *saved)
+static nmo_status_t light_read(nmo_engine_t *engine, const eng_state_source_t *source, void *data)
 {
     const nmo_light_state_t *light = eng_state_source_ancestor(engine, source, CKPGUID_LIGHT);
     if (light == NULL || !light->has_light_data_chunk) return NMO_ERR_NOT_FOUND;
-    eng_light_t *l = saved;
-    l->id = source->id;
-    l->color[0] = light->light_data.diffuse.r;
-    l->color[1] = light->light_data.diffuse.g;
-    l->color[2] = light->light_data.diffuse.b;
-    l->color[3] = light->light_data.diffuse.a;
-    l->active = (light->flags & NMO_LIGHT_FLAG_ACTIVE) != 0;
-    l->type = (int32_t)light->light_data.type;
-    l->range = light->light_data.range;
-    l->attenuation[0] = light->light_data.attenuation0;
-    l->attenuation[1] = light->light_data.attenuation1;
-    l->attenuation[2] = light->light_data.attenuation2;
-    l->hot_spot = light->light_data.inner_spot_cone;
-    l->fall_off = light->light_data.outer_spot_cone;
-    l->fall_off_shape = light->light_data.falloff;
-    l->specular = (light->flags & NMO_LIGHT_FLAG_SPECULAR) != 0;
+    light_saved_t *saved = data;
+    save_light(light, saved);
     const nmo_targetlight_state_t *target_light =
         eng_state_source_ancestor(engine, source, CKPGUID_TARGETLIGHT);
     if (target_light != NULL && target_light->has_target) {
-        l->target = eng_state_source_ref(source, &target_light->target);
+        saved->target = eng_state_source_ref(source, &target_light->target);
     }
     return NMO_OK;
 }
 
 static void light_apply(nmo_engine_t *engine, nmo_object_id_t id, const void *data)
 {
-    const eng_light_t *saved = data;
-    eng_light_t *light = eng_light(engine, id);
+    const light_saved_t *saved = data;
+    nmo_light_state_t *light = nmo_world_get_mut(engine->world, id, NMO_CID_LIGHT);
     if (light == NULL) return;
-    *light = *saved;
-    light->target = 0;
+    nmo_light_data_t *out = &light->light_data;
+    out->diffuse = (nmo_color_t){saved->color[0], saved->color[1], saved->color[2], saved->color[3]};
+    out->type = (VXLIGHT_TYPE)saved->type;
+    out->range = saved->range;
+    out->attenuation0 = saved->attenuation[0];
+    out->attenuation1 = saved->attenuation[1];
+    out->attenuation2 = saved->attenuation[2];
+    out->inner_spot_cone = saved->hot_spot;
+    out->outer_spot_cone = saved->fall_off;
+    out->falloff = saved->fall_off_shape;
+    uint32_t flags = light->flags & ~(NMO_LIGHT_FLAG_ACTIVE | NMO_LIGHT_FLAG_SPECULAR);
+    light->flags = flags | (saved->active ? NMO_LIGHT_FLAG_ACTIVE : 0u) |
+                   (saved->specular ? NMO_LIGHT_FLAG_SPECULAR : 0u);
+    store_target(engine, id, 0);
     eng_set_light_target(engine, id, saved->target); /* the saved target, with its flags */
 }
 
+/* The copy's state is the original's (the world copied it); its target is the original's
+   target's copy when the copy options take it, else the original's */
 static void light_remap_dependencies(nmo_engine_t *engine, nmo_object_id_t original,
                                      nmo_object_id_t copy, const eng_copy_t *set)
 {
-    const eng_light_t *light = eng_light(engine, original);
-    if (light == NULL) return;
-    eng_light_t state = *light;
-    eng_light_t *dest = eng_light(engine, copy);
-    if (dest == NULL) return;
-    state.id = copy;
-    nmo_object_id_t target = eng_copy_remap(set, state.target,
+    if (eng_light(engine, original) == NULL || eng_light(engine, copy) == NULL) return;
+    nmo_object_id_t target = eng_copy_remap(set, eng_light_target(engine, original),
                                             (eng_copy_class_dependencies(set, NMO_CID_TARGETLIGHT) & 1u) != 0);
-    state.target = dest->target;
-    *dest = state;
     eng_set_light_target(engine, copy, target);
 }
 
 const eng_object_kind_t eng_light_kind = {
     .name = "light",
     .class_id = NMO_CID_LIGHT,
-    .saved_size = sizeof(eng_light_t),
+    .saved_size = sizeof(light_saved_t),
     .capture = light_capture,
     .read = light_read,
     .apply = light_apply,
     .remap_dependencies = light_remap_dependencies,
 };
 
-static void lights_init(nmo_engine_t *engine, void *manager_state)
-{
-    (void)manager_state;
-    engine->lights.light_map.allocator = engine->region_storage;
-}
-
 static void free_lights(nmo_engine_t *engine, void *manager_state)
 {
     (void)manager_state;
-    eng_storage_free(engine->region_storage, engine->lights.lights.data);
-    eng_map_release(&engine->lights.light_map);
     eng_storage_free(engine->region_storage, engine->lights.frame_lights.data);
 }
 
 const eng_manager_desc_t eng_lights_desc = {
     .name = "lights",
-    .init = lights_init,
     .destroy = free_lights,
 };
 

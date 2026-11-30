@@ -197,12 +197,12 @@ void nmo_engine_block_update_projected_shadow(nmo_engine_block_t *b, nmo_object_
     float tanfov = tanf(SHADOW_FOV * 0.5f);
     nmo_object_id_t light_id = nmo_engine_block_get_input_object(b, ports->light);
     int32_t light = light_id != 0 ? eng_entity_index(engine, light_id) : -1;
-    eng_light_t *light_desc = light >= 0 ? eng_light(engine, light_id) : NULL;
+    const nmo_light_state_t *light_desc = light >= 0 ? eng_light(engine, light_id) : NULL;
     int32_t camera = eng_entity_index(engine, caster->camera);
     if (light < 0 || camera < 0) {
         return;
     }
-    bool perspective = light_desc == NULL || light_desc->type != VX_LIGHTDIREC;
+    bool perspective = light_desc == NULL || light_desc->light_data.type != VX_LIGHTDIREC;
     eng_vector_t barycenter;
     eng_entity_bary_center(engine, index, &barycenter);
     float lmin = get_in_float(b, ports->min_distance, 5.0f), lmax = get_in_float(b, ports->max_distance, 50.0f);

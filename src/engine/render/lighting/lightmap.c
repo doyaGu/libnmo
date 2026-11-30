@@ -935,7 +935,7 @@ static void compute_point_color(nmo_engine_t *engine, lightmap_t *lm, float lum[
     lm->current_light = 0;
     for (size_t i = 0; i < lm->filtered_lights.count; i++, lm->current_light++) {
         nmo_object_id_t id = lm->filtered_lights.data[i];
-        const eng_light_t *light = eng_light(engine, id);
+        const nmo_light_state_t *light = eng_light(engine, id);
         const eng_matrix_t *world = lm_world(engine, id);
         if (light == NULL || world == NULL) {
             continue;
@@ -944,18 +944,19 @@ static void compute_point_color(nmo_engine_t *engine, lightmap_t *lm, float lum[
         eng_vector_t axis = v_normalized((eng_vector_t){world->m[2][0], world->m[2][1], world->m[2][2]});
         float factor = 0.0f;
         bool lit = false;
-        switch (light->type) {
+        switch (light->light_data.type) {
         case VX_LIGHTDIREC:
             factor = -v_dot(normal, axis);
             lit = factor > 0.0f && compute_visibility(engine, lm, v_add(position, v_scale(axis, -100000.0f)), position, trans);
             break;
         case VX_LIGHTPOINT: {
             eng_vector_t direction = v_sub(light_position, position);
-            float att = v_mag(direction), range = light->range;
+            float att = v_mag(direction), range = light->light_data.range;
             if (att < range) {
                 direction = v_scale(direction, 1.0f / att);
                 att = (range - att) / range;
-                att = light->attenuation[0] + light->attenuation[1] * att + light->attenuation[2] * att * att;
+                att = light->light_data.attenuation0 + light->light_data.attenuation1 * att +
+                      light->light_data.attenuation2 * att * att;
                 factor = att * v_dot(normal, direction);
                 lit = factor > 0.0f && compute_visibility(engine, lm, light_position, position, trans);
             }
@@ -963,8 +964,9 @@ static void compute_point_color(nmo_engine_t *engine, lightmap_t *lm, float lum[
         }
         case VX_LIGHTSPOT: {
             eng_vector_t direction = v_sub(light_position, position);
-            float att = v_mag(direction), range = light->range;
-            float costheta = cosf(light->hot_spot * 0.5f), cosphi = cosf(light->fall_off * 0.5f);
+            float att = v_mag(direction), range = light->light_data.range;
+            float costheta = cosf(light->light_data.inner_spot_cone * 0.5f);
+            float cosphi = cosf(light->light_data.outer_spot_cone * 0.5f);
             float inv = 1.0f / (costheta - cosphi);
             if (att < range) {
                 direction = v_scale(direction, 1.0f / att);
@@ -973,12 +975,13 @@ static void compute_point_color(nmo_engine_t *engine, lightmap_t *lm, float lum[
                     float spot = 1.0f;
                     if (rho <= costheta) {
                         spot = (rho - cosphi) * inv;
-                        if (light->fall_off_shape != 1.0f) {
-                            spot = powf(spot, light->fall_off_shape);
+                        if (light->light_data.falloff != 1.0f) {
+                            spot = powf(spot, light->light_data.falloff);
                         }
                     }
                     att = (range - att) / range;
-                    float attspot = light->attenuation[0] + light->attenuation[1] * att + light->attenuation[2] * att * att;
+                    float attspot = light->light_data.attenuation0 + light->light_data.attenuation1 * att +
+                                    light->light_data.attenuation2 * att * att;
                     attspot *= spot;
                     factor = attspot * v_dot(normal, direction);
                     lit = factor > 0.0f && compute_visibility(engine, lm, light_position, position, trans);
@@ -990,8 +993,10 @@ static void compute_point_color(nmo_engine_t *engine, lightmap_t *lm, float lum[
             break;
         }
         if (lit) {
+            const nmo_color_t *diffuse = &light->light_data.diffuse;
+            const float color[4] = {diffuse->r, diffuse->g, diffuse->b, diffuse->a};
             for (int k = 0; k < 4; k++) {
-                lum[k] += light->color[k] * trans[k] * factor;
+                lum[k] += color[k] * trans[k] * factor;
             }
         }
     }
@@ -1416,7 +1421,7 @@ static void filter_world(nmo_engine_t *engine, lightmap_t *lm, bool smooth, eng_
     lm->filtered_lights.count = 0;
     for (size_t l = 0; l < lm->lights.count; l++) {
         nmo_object_id_t id = lm->lights.data[l];
-        const eng_light_t *light = eng_light(engine, id);
+        const nmo_light_state_t *light = eng_light(engine, id);
         const eng_matrix_t *world = lm_world(engine, id);
         if (light == NULL || world == NULL) {
             continue;
@@ -1427,8 +1432,8 @@ static void filter_world(nmo_engine_t *engine, lightmap_t *lm, bool smooth, eng_
             if (dp < 0.0f) {
                 continue;
             }
-            if (light->type != VX_LIGHTDIREC) {
-                float range = light->range;
+            if (light->light_data.type != VX_LIGHTDIREC) {
+                float range = light->light_data.range;
                 if (range < dp) {
                     continue;
                 }

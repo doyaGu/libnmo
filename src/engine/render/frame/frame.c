@@ -34,9 +34,9 @@ static void eng_prepare_camera(nmo_engine_t *engine, size_t i)
     if (nmo_type_registry_is_class_derived_from(engine->types,class_id,NMO_CID_TARGETCAMERA)) {
         target = eng_camera_target(engine,entity->id);
     } else if (class_id == NMO_CID_TARGETLIGHT) {
-        const eng_light_t *light = eng_light(engine, entity->id);
-        entity = &engine->entities.data[i];
-        target = light != NULL && light->type != VX_LIGHTPOINT ? light->target : 0;
+        const nmo_light_state_t *light = eng_light(engine, entity->id);
+        target = light != NULL && light->light_data.type != VX_LIGHTPOINT
+                     ? eng_light_target(engine, entity->id) : 0;
     }
     if (target_ref != NULL) target = nmo_world_ref(engine->world, entity->id,target_ref);
     int32_t target_index = target != 0 ? eng_entity_index(engine, target) : -1;

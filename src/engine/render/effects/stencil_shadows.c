@@ -294,8 +294,9 @@ static eng_vector_t stencil_light_direction(nmo_engine_t *engine, int32_t light,
                                             const eng_vector_t *at, int32_t type)
 {
     if (type == VX_LIGHTSPOT) {
-        const eng_light_t *state = eng_light(engine, engine->entities.data[light].id);
-        int32_t target = state != NULL ? eng_entity_index(engine, state->target) : -1;
+        nmo_object_id_t id = engine->entities.data[light].id;
+        int32_t target = eng_light(engine, id) != NULL
+                             ? eng_entity_index(engine, eng_light_target(engine, id)) : -1;
         if (target >= 0) {
             eng_vector_t to = eng_entity_position(engine, target, object);
             eng_vector_t d = {at->x - to.x, at->y - to.y, at->z - to.z};
@@ -450,8 +451,8 @@ int32_t nmo_engine_block_queue_stencil_shadow(nmo_engine_block_t *b, nmo_object_
     nmo_engine_t *engine = b->engine;
     int32_t light = eng_entity_index(engine, light_id);
     if (light < 0) return VX_LIGHTPOINT;
-    const eng_light_t *light_state = eng_light(engine, engine->entities.data[light].id);
-    int32_t light_type = light_state != NULL ? light_state->type : VX_LIGHTPOINT;
+    const nmo_light_state_t *light_state = eng_light(engine, engine->entities.data[light].id);
+    int32_t light_type = light_state != NULL ? (int32_t)light_state->light_data.type : VX_LIGHTPOINT;
     nmo_engine_block_set_local_value(b, matrix_local, &engine->entities.data[light].world, sizeof(eng_matrix_t));
     toolbox_render_t *tr = (toolbox_render_t *)eng_manager_state(engine, &toolbox_render);
     int32_t *queued = NULL;
