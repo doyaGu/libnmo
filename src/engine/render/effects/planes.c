@@ -30,11 +30,12 @@ static int32_t attribute_field(nmo_engine_t *engine, const eng_attribute_t *attr
     if (param >= 0) {
         return eng_param_read_int(&engine->params.data[param]);
     }
-    const nmo_parameter_state_t *state = nmo_world_get(engine->world, id, NMO_CID_PARAMETER);
+    nmo_object_id_t holder = 0;
+    const nmo_parameter_state_t *state = eng_parameter_saved_state(engine, id, &module, &holder);
     uint8_t *bytes = NULL;
     uint32_t size = 0;
-    /* an object parameter's bytes hold the engine ID already, as a loaded parameter's do */
-    if (state != NULL && eng_parameter_state_bytes(NULL, module, id, state, 4, &bytes, &size) && size >= 4) {
+    /* an object parameter's bytes hold the engine ID, as a loaded parameter's do */
+    if (state != NULL && eng_parameter_state_bytes(NULL, module, holder, state, 4, &bytes, &size) && size >= 4) {
         memcpy(&fallback, bytes, 4);
     }
     free(bytes);

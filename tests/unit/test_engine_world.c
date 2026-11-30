@@ -10,6 +10,7 @@
 #include "engine/nmo_world.h"
 #include "type/nmo_type_query.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
+#include "object/builtin/nmo_parameterlocal_schemas.h"
 #include "../../src/engine/engine_internal.h"
 
 #include <stdio.h>
@@ -345,6 +346,50 @@ TEST(engine_world, a_second_load_references_its_own_window)
     world_fixture_close(&f);
 }
 
+/* A local's state stays in its document: a second load's locals hold that window's engine IDs,
+   in the objects they name and the behaviors they are "myself" of */
+TEST(engine_world, a_second_load_reads_its_locals_with_its_ids)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    world_fixture_t f = {0};
+    ASSERT_TRUE(world_fixture_open(&f));
+    nmo_engine_set_file_resolver(f.engine, resolve_base, NULL);
+    int32_t file = -1;
+    ASSERT_EQ(NMO_OK, nmo_engine_load(f.engine, "base.cmo", false, &file));
+    const eng_module_t *second = &f.engine->modules.data[file];
+    size_t locals = 0, objects = 0, myself = 0;
+    for (int32_t i = 0; i < nmo_engine_loaded_object_count(f.engine, file); i++) {
+        nmo_object_id_t id = nmo_engine_loaded_object(f.engine, file, i);
+        if (nmo_world_class(f.world, id) != NMO_CID_PARAMETERLOCAL) continue;
+        ASSERT_NULL(nmo_world_get(f.world, id, NMO_CID_PARAMETER));
+        const eng_module_t *module = NULL;
+        const nmo_parameterlocal_state_t *local =
+            eng_graph_state(f.engine, id, NMO_CID_PARAMETERLOCAL, &module);
+        ASSERT_NOT_NULL(local);
+        ASSERT_TRUE(module == second);
+        locals++;
+        int32_t index = eng_map_get(&f.engine->param_map, id);
+        if (index < 0) continue;
+        const eng_param_t *param = &f.engine->params.data[index];
+        const nmo_parameter_state_t *base = (const nmo_parameter_state_t *)local;
+        if (base->mode == CKPARAM_MODE_OBJECT && nmo_parameter_object_id(base) != 0 &&
+            param->size >= sizeof(uint32_t)) {
+            uint32_t value = 0;
+            memcpy(&value, param->data, sizeof(value));
+            ASSERT_EQ(eng_module_id(second, nmo_parameter_object_id(base)), value);
+            objects++;
+        }
+        if (local->is_myself) {
+            ASSERT_EQ(eng_module_id(second, nmo_parameterlocal_owner_id(local)), param->myself_of);
+            myself++;
+        }
+    }
+    printf("  locals=%zu objects=%zu myself=%zu\n", locals, objects, myself);
+    ASSERT_GT(locals, (size_t)100);
+    ASSERT_GT(objects, (size_t)0);
+    world_fixture_close(&f);
+}
+
 #ifdef NMO_HAS_CHECKPOINTS
 /* An engine whose second load of base.cmo comes from a module cache, which shares its document */
 typedef struct shared_fixture {
@@ -634,6 +679,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_world, records_and_layers_match_object_lookups);
     REGISTER_TEST(engine_world, references_match_eng_object_ref);
     REGISTER_TEST(engine_world, a_second_load_references_its_own_window);
+    REGISTER_TEST(engine_world, a_second_load_reads_its_locals_with_its_ids);
     REGISTER_TEST(engine_world, a_rename_leaves_the_document_alone);
     REGISTER_TEST(engine_world, a_lookup_by_name_matches_a_walk);
 #ifdef NMO_HAS_CHECKPOINTS

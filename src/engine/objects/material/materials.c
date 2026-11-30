@@ -119,11 +119,9 @@ static void eng_material_texgen(const nmo_engine_t *engine, nmo_object_id_t id,
         !state->has_effect_param) {
         return;
     }
-    nmo_object_id_t param = nmo_world_ref(engine->world, id, &state->effect_parameter);
-    nmo_world_row_t object_row;
-    nmo_world_resolve(engine->world, param, &object_row);
-    const nmo_parameter_state_t *value =
-        nmo_world_row_get(&object_row, NMO_CID_PARAMETER);
+    nmo_object_id_t param = nmo_world_ref(engine->world, id, &state->effect_parameter), holder = 0;
+    const eng_module_t *param_module = NULL;
+    const nmo_parameter_state_t *value = eng_parameter_saved_state(engine, param, &param_module, &holder);
     if (value == NULL) {
         return;
     }

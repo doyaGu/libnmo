@@ -180,7 +180,9 @@ bool eng_parameter_state_bytes(nmo_allocator_t *storage, const eng_module_t *mod
 }
 
 /* The value bytes a CKParameter holds in memory, from its saved state. */
-static bool eng_param_load_value(const eng_module_t *module, eng_param_t *param,
+/* `holder` is what eng_parameter_state_bytes takes: the parameter for the world's state, 0 for
+   its document's (whose IDs are `module`'s) */
+static bool eng_param_load_value(const eng_module_t *module, nmo_object_id_t holder, eng_param_t *param,
                                  const nmo_parameter_state_t *state)
 {
     uint8_t *data = NULL;
@@ -189,7 +191,7 @@ static bool eng_param_load_value(const eng_module_t *module, eng_param_t *param,
     bool loaded = nmo_guid_equals(param->type, CKPGUID_2DCURVE)
                       ? eng_curve_value(param->data_allocator, state, &data, &size)
                       : eng_parameter_state_bytes(
-                            param->data_allocator, module, param->id, state,
+                            param->data_allocator, module, holder, state,
                             param->type_desc != NULL ? param->type_desc->size : 0u, &data, &size);
     if (!loaded) {
         return false;
@@ -212,10 +214,10 @@ static int32_t eng_load_param(eng_builder_t *b, nmo_object_id_t id)
         return existing;
     }
     nmo_class_id_t class_id = nmo_world_class(engine->world, id);
-    /* An input's state stays in its document (eng_graph_state) */
+    /* An input's and a local's state stay in their document (eng_graph_state) */
     const eng_module_t *graph = NULL;
-    const void *state = class_id == NMO_CID_PARAMETERIN
-                            ? eng_graph_state(engine, id, NMO_CID_PARAMETERIN, &graph)
+    const void *state = class_id == NMO_CID_PARAMETERIN || class_id == NMO_CID_PARAMETERLOCAL
+                            ? eng_graph_state(engine, id, class_id, &graph)
                             : nmo_world_get(engine->world, id, class_id);
     if (state == NULL) {
         return -1;
@@ -262,7 +264,8 @@ static int32_t eng_load_param(eng_builder_t *b, nmo_object_id_t id)
     param->type_desc = nmo_type_registry_find_by_guid(engine->types, param->type);
     uint32_t flags = nmo_world_flags(engine->world, id);
     param->disabled = (flags & CK_PARAMETERIN_DISABLED) != 0;
-    if (!eng_param_load_value(b->module, param, base)) {
+    if (!(graph != NULL ? eng_param_load_value(graph, 0, param, base)
+                        : eng_param_load_value(b->module, id, param, base))) {
         return -2;
     }
     if (class_id == NMO_CID_PARAMETERLOCAL) {
@@ -270,7 +273,7 @@ static int32_t eng_load_param(eng_builder_t *b, nmo_object_id_t id)
         param->setting = local->is_setting || (flags & CK_PARAMETEROUT_SETTINGS) != 0;
         if (local->is_myself) {
             param->myself = true;
-            param->myself_of = nmo_parameterlocal_owner_id(local);
+            param->myself_of = eng_module_id(graph, nmo_parameterlocal_owner_id(local));
         }
     }
     if (class_id != NMO_CID_PARAMETEROUT) {

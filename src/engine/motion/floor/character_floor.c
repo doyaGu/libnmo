@@ -28,10 +28,11 @@ static int32_t floor_setting(nmo_engine_t *engine, const eng_attribute_t *attrib
     nmo_object_id_t id = module != NULL ? eng_module_id(module, local) : 0;
     int32_t param = eng_map_get(&engine->param_map, id);
     if (param >= 0) return eng_param_read_int(&engine->params.data[param]);
-    const nmo_parameter_state_t *state = nmo_world_get(engine->world, id, NMO_CID_PARAMETER);
+    nmo_object_id_t holder = 0;
+    const nmo_parameter_state_t *state = eng_parameter_saved_state(engine, id, &module, &holder);
     uint8_t *bytes = NULL;
     uint32_t size = 0;
-    if (state != NULL && eng_parameter_state_bytes(NULL, module, id, state, 4, &bytes, &size) && size >= 4)
+    if (state != NULL && eng_parameter_state_bytes(NULL, module, holder, state, 4, &bytes, &size) && size >= 4)
         memcpy(&fallback, bytes, 4);
     free(bytes);
     return fallback;

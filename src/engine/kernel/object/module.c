@@ -278,10 +278,11 @@ nmo_object_t *eng_find_object(const nmo_engine_t *engine, nmo_object_id_t id)
 }
 
 /* The behavior graph's classes: the engine runs it from the nodes, IOs, links, operations and
-   parameters it builds at load, so the world keeps their records and not their states */
+   parameters it builds at load (a behavior's locals among them), so the world keeps their records
+   and not their states */
 static const nmo_class_id_t graph_classes[] = {
     NMO_CID_BEHAVIOR, NMO_CID_BEHAVIORIO, NMO_CID_BEHAVIORLINK, NMO_CID_PARAMETERIN,
-    NMO_CID_PARAMETEROPERATION,
+    NMO_CID_PARAMETEROPERATION, NMO_CID_PARAMETERLOCAL,
 };
 
 nmo_status_t eng_world_open(nmo_engine_t *engine)
@@ -314,6 +315,22 @@ const void *eng_graph_state(const nmo_engine_t *engine, nmo_object_id_t id, nmo_
         ? nmo_type_query_object_get_ancestor_state_by_guid(engine->types, object, type->guid)
         : NULL;
     if (state != NULL) *out_module = module;
+    return state;
+}
+
+const nmo_parameter_state_t *eng_parameter_saved_state(const nmo_engine_t *engine, nmo_object_id_t id,
+                                                       const eng_module_t **io_module,
+                                                       nmo_object_id_t *out_holder)
+{
+    *out_holder = id;
+    const nmo_parameter_state_t *state = nmo_world_get(engine->world, id, NMO_CID_PARAMETER);
+    if (state != NULL) return state;
+    const eng_module_t *graph = NULL;
+    state = eng_graph_state(engine, id, NMO_CID_PARAMETER, &graph);
+    if (state != NULL) {
+        *io_module = graph;
+        *out_holder = 0;
+    }
     return state;
 }
 

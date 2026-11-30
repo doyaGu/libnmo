@@ -120,11 +120,14 @@ static void graph_update_distance(nmo_engine_t *engine, nodal_graph_t *graph)
  */
 static void graph_load(nmo_engine_t *engine, nodal_graph_t *graph, nmo_object_id_t chunk_param)
 {
-    const nmo_parameter_state_t *value = chunk_param != 0 ? nmo_world_get(engine->world, chunk_param, NMO_CID_PARAMETER) : NULL;
+    /* a block's state chunk is a local: the module's IDs are the chunk's either way */
+    const eng_module_t *module = eng_module_of(engine, chunk_param, NULL);
+    nmo_object_id_t holder = 0;
+    const nmo_parameter_state_t *value =
+        chunk_param != 0 ? eng_parameter_saved_state(engine, chunk_param, &module, &holder) : NULL;
     if (value == NULL || value->mode != CKPARAM_MODE_SUBCHUNK || value->subchunk == NULL) {
         return;
     }
-    const eng_module_t *module = eng_module_of(engine, chunk_param, NULL);
     nmo_arena_t *arena = nmo_arena_create(NULL, 4096u);
     nmo_chunk_t *chunk = arena != NULL ? nmo_chunk_clone(value->subchunk, arena) : NULL;
     int32_t version = 0, count = 0;

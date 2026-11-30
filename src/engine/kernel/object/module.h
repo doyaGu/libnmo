@@ -125,13 +125,21 @@ const eng_module_t *eng_module_of(const nmo_engine_t *engine, nmo_object_id_t id
 size_t eng_objects_of_class(nmo_engine_t *engine, uint32_t class_id, nmo_object_id_t **out_ids);
 nmo_object_t *eng_find_object(const nmo_engine_t *engine, nmo_object_id_t id);
 /* The engine's world: its own storage, which keeps no state for the behavior graph's classes
-   (behaviors, behavior IOs and links, parameter inputs, parameter operations) */
+   (behaviors, behavior IOs and links, parameter inputs, parameter operations, parameter locals) */
 nmo_status_t eng_world_open(nmo_engine_t *engine);
 /* The state as `layer` of object `id` of a behavior graph class, which stays in its document,
    and in *out_module the module whose document IDs it holds (eng_module_id makes them engine
    IDs); NULL (and *out_module NULL) for none, or an object the world does not show */
 const void *eng_graph_state(const nmo_engine_t *engine, nmo_object_id_t id, nmo_class_id_t layer,
                             const eng_module_t **out_module);
+/* The saved state of parameter `id` as a CKParameter: the world's, or its document's for a class
+   the world keeps no state of (a local). For a document's state *io_module becomes the module
+   whose IDs it holds and *out_holder 0, else *out_holder is `id`: what eng_parameter_state_bytes
+   takes. NULL for none */
+const struct nmo_parameter_state *eng_parameter_saved_state(const nmo_engine_t *engine,
+                                                            nmo_object_id_t id,
+                                                            const eng_module_t **io_module,
+                                                            nmo_object_id_t *out_holder);
 /* Read the authored state for an object's type or one of its ancestors. */
 const void *eng_object_typed_state(const nmo_engine_t *engine, nmo_object_id_t id, nmo_guid_t type);
 /* A module's document IDs as the engine maps them, as an nmo_object_id_map_fn's user */
