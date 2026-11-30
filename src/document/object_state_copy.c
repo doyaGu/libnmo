@@ -4,7 +4,7 @@
  *        mapped: the type's own deep copy, then the copy remap's walk of every
  *        reference, through the caller's function instead of a copy's ID table.
  *        With NMO_OBJECT_STATE_COPY_SHARE, the buffers that hold no reference
- *        stay the source's.
+ *        stay the source's. A new object's default state, without a document.
  */
 
 #include "document/nmo_object_state_copy.h"
@@ -147,4 +147,20 @@ nmo_status_t nmo_object_state_copy(const nmo_type_registry_t *types,
     (void)nmo_object_layout_share(previous);
     free(offsets);
     return status == NMO_OK ? nmo_runtime_map_refs(type, out_state, map, user) : status;
+}
+
+nmo_status_t nmo_object_state_create(const nmo_type_registry_t *types, nmo_class_id_t class_id,
+                                     nmo_arena_t *arena, void *out_state, size_t capacity)
+{
+    if (types == NULL || arena == NULL || out_state == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    const nmo_type_descriptor_t *type =
+        nmo_type_registry_find_by_class_id_inherited(types, (uint32_t)class_id);
+    if (type == NULL || type->size == 0) return NMO_ERR_NOT_FOUND;
+    size_t size = type->ext != NULL && type->ext->total_state_size > 0 ? type->ext->total_state_size
+                                                                      : type->size;
+    if (size > capacity) return NMO_ERR_INVALID_ARGUMENT;
+    nmo_allocator_t storage;
+    nmo_status_t status = nmo_arena_get_allocator(arena, &storage);
+    if (status != NMO_OK) return status;
+    return nmo_runtime_create_state(types, type, out_state, arena, &storage);
 }

@@ -2,7 +2,8 @@
  * @file nmo_object_state_copy.h
  * @brief Copy one object's state out of its document, every reference mapped
  *        to the ID its target takes elsewhere: how a runtime that keeps its
- *        own objects (the engine's world) loads them.
+ *        own objects (the engine's world) loads them; and make a new object's
+ *        default state without a document.
  *
  * libnmo knows where a state's references are, the reflected fields and the
  * ones its types keep in their own structures (behavior links, attributes,
@@ -67,6 +68,28 @@ NMO_API nmo_status_t nmo_object_state_copy(const nmo_type_registry_t *types,
                                            const nmo_object_t *source, nmo_arena_t *arena,
                                            nmo_object_id_map_fn map, void *user, uint32_t flags,
                                            void *out_state, size_t capacity);
+
+/**
+ * @brief A new object's default state, as a document's create makes it: each
+ *        layer of the class's type (its own or its nearest registered
+ *        ancestor's) created, the base first.
+ *
+ * What the state allocates comes from `arena` (nmo_object_state_arena_create()),
+ * its resizable arrays from the arena's allocator, which
+ * nmo_object_state_release() frees, as for a copy. On failure the layers made
+ * are destroyed again.
+ *
+ * @param types The registry the class's type is in
+ * @param class_id The new object's class
+ * @param arena Where the state's allocations go
+ * @param out_state `capacity` zeroed bytes that receive the state
+ * @param capacity Bytes at `out_state`
+ * @return NMO_OK; NMO_ERR_NOT_FOUND for a class without a type or state;
+ *         NMO_ERR_INVALID_ARGUMENT when the state does not fit
+ */
+NMO_API nmo_status_t nmo_object_state_create(const nmo_type_registry_t *types,
+                                             nmo_class_id_t class_id, nmo_arena_t *arena,
+                                             void *out_state, size_t capacity);
 
 /**
  * @brief An arena to copy states into, as a document's: what a copy allocates

@@ -149,6 +149,12 @@ NMO_API nmo_status_t nmo_runtime_remap_copy_refs(
     const nmo_type_descriptor_t *type,
     void *instance,
     const nmo_id_remap_t *remap);
+/* Each layer of `type` created in `state` (zeroed, the type's full state), the base first, with
+   `context` and `storage` for what a layer allocates; on failure the layers made are destroyed
+   again: a new object's default state, as a document's create makes it */
+NMO_API nmo_status_t nmo_runtime_create_state(const nmo_type_registry_t *types,
+                                              const nmo_type_descriptor_t *type, void *state,
+                                              void *context, const nmo_allocator_t *storage);
 /* Map every reference of `instance` (a `type` state, its ancestors included) through `map`,
    which is called for every stored ID and maps each one, 0 included */
 NMO_API nmo_status_t nmo_runtime_map_refs(

@@ -187,7 +187,8 @@ static size_t runtime_build_create_plan(
 
 static int runtime_create_state_layers(
     void *state,
-    nmo_document_t *document,
+    void *context,
+    const nmo_allocator_t *storage,
     const runtime_created_layer_t *plan,
     size_t plan_count,
     runtime_created_layer_t *out_created_layers,
@@ -208,8 +209,7 @@ static int runtime_create_state_layers(
         }
 
         uint8_t *layer_state = (uint8_t *)state + plan[i].offset;
-        int result = nmo_object_create_state_layer(
-            layer_state, layer_type, document, &document->allocator);
+        int result = nmo_object_create_state_layer(layer_state, layer_type, context, storage);
         if (result != NMO_OK) {
             return result;
         }
@@ -245,6 +245,26 @@ static void runtime_destroy_state_layers(
         uint8_t *layer_state = (uint8_t *)state + created_layers[i].offset;
         layer_type->vtable->destroy(layer_state, layer_type, context);
     }
+}
+
+nmo_status_t nmo_runtime_create_state(const nmo_type_registry_t *types,
+                                      const nmo_type_descriptor_t *type, void *state,
+                                      void *context, const nmo_allocator_t *storage)
+{
+    if (types == NULL || type == NULL || state == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    runtime_created_layer_t create_plan[RUNTIME_MAX_HIERARCHY_DEPTH];
+    runtime_created_layer_t created_layers[RUNTIME_MAX_HIERARCHY_DEPTH];
+    size_t created_count = 0;
+    size_t plan_count = runtime_build_create_plan(types, type, create_plan, RUNTIME_MAX_HIERARCHY_DEPTH);
+    int result = runtime_create_state_layers(state, context, storage, create_plan, plan_count,
+                                             created_layers, RUNTIME_MAX_HIERARCHY_DEPTH,
+                                             &created_count);
+    if (result != NMO_OK) {
+        runtime_destroy_state_layers(state, context, created_layers, created_count);
+    }
+    return result;
 }
 
 /* ── Create operation ──────────────────────────────────────────── */
@@ -331,9 +351,6 @@ static int runtime_execute_create(
     const nmo_type_descriptor_t *type = runtime_find_type_for_object(type_rt, object);
     if (type != NULL && type->size > 0) {
         uint32_t state_size = type->size;
-        runtime_created_layer_t create_plan[RUNTIME_MAX_HIERARCHY_DEPTH];
-        runtime_created_layer_t created_layers[RUNTIME_MAX_HIERARCHY_DEPTH];
-        size_t created_count = 0;
         if (type->ext != NULL && type->ext->total_state_size > 0) {
             state_size = type->ext->total_state_size;
         }
@@ -345,18 +362,9 @@ static int runtime_execute_create(
         }
 
         if (object->state != NULL) {
-            size_t plan_count = runtime_build_create_plan(
-                type_rt->types, type, create_plan, RUNTIME_MAX_HIERARCHY_DEPTH);
-            int create_result = runtime_create_state_layers(
-                object->state,
-                document,
-                create_plan,
-                plan_count,
-                created_layers,
-                RUNTIME_MAX_HIERARCHY_DEPTH,
-                &created_count);
+            int create_result = nmo_runtime_create_state(type_rt->types, type, object->state,
+                                                         document, &document->allocator);
             if (create_result != NMO_OK) {
-                runtime_destroy_state_layers(object->state, document, created_layers, created_count);
                 nmo_object_destroy(object);
                 return create_result;
             }
