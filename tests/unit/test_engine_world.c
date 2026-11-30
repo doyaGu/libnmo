@@ -434,6 +434,75 @@ TEST(engine_world, a_rename_leaves_a_shared_document_alone)
     ASSERT_STR_EQ(saved, nmo_object_get_name(nmo_object_repository_find_by_id(module->repo, local)));
     shared_fixture_close(&f);
 }
+
+static uint64_t mix(uint64_t hash, uint64_t value)
+{
+    for (int i = 0; i < 8; i++, value >>= 8) hash = (hash ^ (value & 0xffu)) * 1099511628211ull;
+    return hash;
+}
+
+/* Every object of `document`: its ID, class, flags, name and its type's hash of its state */
+static uint64_t document_fingerprint(const nmo_document_t *document, const nmo_type_registry_t *types)
+{
+    const nmo_object_repository_t *repo = nmo_document_get_repository(document);
+    size_t count = nmo_object_repository_get_count(repo);
+    uint64_t hash = mix(14695981039346656037ull, count);
+    for (size_t i = 0; i < count; i++) {
+        const nmo_object_t *object = nmo_object_repository_get_by_index(repo, i);
+        hash = mix(hash, nmo_object_get_id(object));
+        hash = mix(hash, nmo_object_get_class_id(object));
+        hash = mix(hash, nmo_object_get_flags(object));
+        for (const char *name = nmo_object_get_name(object); name != NULL && *name != 0; name++) {
+            hash = mix(hash, (unsigned char)*name);
+        }
+        const nmo_type_descriptor_t *type =
+            nmo_type_registry_find_by_class_id_inherited(types, nmo_object_get_class_id(object));
+        const void *state = nmo_object_get_state(object);
+        if (state != NULL && type != NULL && type->vtable != NULL && type->vtable->hash != NULL) {
+            hash = mix(hash, type->vtable->hash(state));
+        }
+    }
+    return hash;
+}
+
+/* The module cache's document is read only: the frames, renames, writes, copies, creations and
+   discards of its objects in an engine leave it as it was loaded */
+TEST(engine_world, a_run_leaves_the_cached_document_as_it_was)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    shared_fixture_t f = {0};
+    ASSERT_TRUE(shared_fixture_open(&f));
+    nmo_document_t *cached = f.engine->modules.data[f.file].shared->document;
+    const nmo_type_registry_t *types = nmo_context_get_type_registry(f.loader);
+    uint64_t before = document_fingerprint(cached, types);
+
+    nmo_object_id_t entity = 0, arrays[4] = {0};
+    int32_t found = 0;
+    for (int32_t i = 0; i < nmo_engine_loaded_object_count(f.engine, f.file); i++) {
+        nmo_object_id_t id = nmo_engine_loaded_object(f.engine, f.file, i);
+        if (entity == 0 && nmo_world_get(f.world, id, NMO_CID_3DENTITY) != NULL) entity = id;
+        if (found < 4 && nmo_world_class(f.world, id) == NMO_CID_DATAARRAY) arrays[found++] = id;
+    }
+    ASSERT_TRUE(entity != 0);
+    ASSERT_EQ(4, found);
+    nmo_3dentity_state_t *placed = nmo_world_get_mut(f.world, entity, NMO_CID_3DENTITY);
+    ASSERT_NOT_NULL(placed);
+    placed->world_matrix[12] += 10.0f;
+    ASSERT_EQ(NMO_OK, eng_set_object_name(f.engine, arrays[0], "Cached rename"));
+    ASSERT_EQ(NMO_OK, nmo_world_set_flags(f.world, arrays[0],
+                                          nmo_world_flags(f.world, arrays[0]) |
+                                              CK_OBJECT_NOTTOBELISTEDANDSAVED));
+    nmo_object_id_t copies[2] = {0};
+    ASSERT_EQ(NMO_OK, nmo_engine_copy_objects(f.engine, &arrays[1], 2, true, copies));
+    ASSERT_TRUE(copies[0] != 0 && copies[1] != 0);
+    ASSERT_NE(0u, eng_create_object(f.engine, NMO_CID_3DENTITY, "Cached creation"));
+    ASSERT_TRUE(eng_discard_object(f.engine, arrays[3]));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
+    for (int frame = 0; frame < 30; frame++) ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+
+    ASSERT_TRUE(before == document_fingerprint(cached, types));
+    shared_fixture_close(&f);
+}
 #endif
 
 TEST(engine_world, writes_reach_the_same_object)
@@ -570,6 +639,7 @@ TEST_MAIN_BEGIN()
 #ifdef NMO_HAS_CHECKPOINTS
     REGISTER_TEST(engine_world, writes_leave_a_shared_document_shared);
     REGISTER_TEST(engine_world, a_rename_leaves_a_shared_document_alone);
+    REGISTER_TEST(engine_world, a_run_leaves_the_cached_document_as_it_was);
 #endif
     REGISTER_TEST(engine_world, writes_reach_the_same_object);
     REGISTER_TEST(engine_world, ranged_walk_keeps_only_its_ids);
