@@ -371,39 +371,15 @@ uint32_t *eng_mesh_copy_colors(nmo_engine_t *engine, eng_mesh_copy_t *copy)
     return copy->colors;
 }
 
-/* The arena of a module's own document (a range over an owned document borrows its owner's);
-   the engine's own for a borrowed document */
-static nmo_arena_t *eng_module_arena(nmo_engine_t *engine, const eng_module_t *module)
-{
-    int32_t owner = eng_module_owner_index(engine, module);
-    nmo_document_live_t *live = engine->modules.data[owner].live;
-    if (live != NULL) {
-        return nmo_document_live_arena(live);
-    }
-    if (engine->arena == NULL) {
-        engine->arena = nmo_arena_create(engine->region_storage, 64u * 1024u);
-    }
-    return engine->arena;
-}
-
-/* Mesh topology and entity mesh lists live in serialized object state. Obtain
- * the private document before resolving pointers into a checkpointable world. */
-static bool prepare_mesh_edit(nmo_engine_t *engine, nmo_object_id_t id)
-{
-    const eng_module_t *module = eng_module_of(engine, id, NULL);
-    return module && eng_own_module(engine, eng_module_owner_index(engine, module)) == NMO_OK;
-}
-
-/* A mesh's state to change, its run time copy and its session's arena; false for no mesh */
+/* A mesh's state to change, its run time copy and the arena for its arrays; false for no mesh.
+   The arena first: it makes the state writable, which may move it */
 static bool eng_mesh_parts(nmo_engine_t *engine, nmo_object_id_t mesh, nmo_mesh_state_t **state,
                            eng_mesh_copy_t **copy, nmo_arena_t **arena)
 {
-    if (!prepare_mesh_edit(engine, mesh)) return false;
-    const eng_module_t *module = mesh != 0 ? eng_module_of(engine, mesh, NULL) : NULL;
-    *state = (nmo_mesh_state_t *)eng_mesh_state(engine, mesh);
+    *arena = nmo_world_arena(engine->world, mesh);
+    *state = *arena != NULL ? nmo_world_get_mut(engine->world, mesh, NMO_CID_MESH) : NULL;
     *copy = *state != NULL ? eng_mesh_copy(engine, mesh) : NULL;
-    *arena = module != NULL ? eng_module_arena(engine, module) : NULL;
-    return *state != NULL && *copy != NULL && *arena != NULL;
+    return *state != NULL && *copy != NULL;
 }
 
 bool eng_mesh_remap_vertices(nmo_engine_t *engine, nmo_object_id_t mesh, const int32_t *sources, int32_t count)
@@ -686,12 +662,9 @@ nmo_object_id_t eng_mesh_duplicate(nmo_engine_t *engine, nmo_object_id_t model, 
     const nmo_mesh_state_t *from = eng_mesh_state(engine, source);
     nmo_object_id_t id = from != NULL ? eng_create_related_object_with_options(engine, model, NMO_CID_MESH,
                                                                                  name, false) : 0;
-    const eng_module_t *module = id != 0 ? eng_module_of(engine, id, NULL) : NULL;
-    nmo_world_row_t object_row;
-    nmo_world_resolve(engine->world, id, &object_row);
-    nmo_mesh_state_t *state = nmo_world_row_get(&object_row, NMO_CID_MESH);
-    nmo_arena_t *arena = module != NULL ? eng_module_arena(engine, module) : NULL;
-    if (arena == NULL || state == NULL) {
+    nmo_arena_t *arena = id != 0 ? nmo_world_arena(engine->world, id) : NULL;
+    nmo_mesh_state_t *state = arena != NULL ? nmo_world_get_mut(engine->world, id, NMO_CID_MESH) : NULL;
+    if (state == NULL) {
         return 0;
     }
     const eng_mesh_copy_t *moved = eng_mesh_copy_find(engine, source);
@@ -980,14 +953,11 @@ nmo_object_id_t eng_create_mesh(nmo_engine_t *engine, const char *name, int32_t 
                                 int32_t face_count, nmo_mesh_state_t **out_state)
 {
     nmo_object_id_t id = vertex_count >= 0 && face_count >= 0 ? eng_create_object(engine, NMO_CID_MESH, name) : 0;
-    const eng_module_t *module = id != 0 ? eng_module_of(engine, id, NULL) : NULL;
-    nmo_world_row_t object_row;
-    nmo_world_resolve(engine->world, id, &object_row);
-    nmo_mesh_state_t *state = nmo_world_row_get(&object_row, NMO_CID_MESH);
-    if (module == NULL || module->live == NULL || state == NULL) {
+    nmo_arena_t *arena = id != 0 ? nmo_world_arena(engine->world, id) : NULL;
+    nmo_mesh_state_t *state = arena != NULL ? nmo_world_get_mut(engine->world, id, NMO_CID_MESH) : NULL;
+    if (state == NULL) {
         return 0;
     }
-    nmo_arena_t *arena = nmo_document_live_arena(module->live);
     size_t vertices = (size_t)(vertex_count > 0 ? vertex_count : 1);
     size_t faces = (size_t)(face_count > 0 ? face_count : 1);
     state->vertices = (nmo_vertex_t *)nmo_arena_alloc(arena, vertices * sizeof(nmo_vertex_t), _Alignof(nmo_vertex_t));
@@ -1013,35 +983,23 @@ nmo_object_id_t eng_create_mesh(nmo_engine_t *engine, const char *name, int32_t 
     return id;
 }
 
-/* The 3D entity state of an entity and its module; NULL for none */
-static nmo_3dentity_state_t *eng_entity_state_of(nmo_engine_t *engine, nmo_object_id_t entity,
-                                                 const eng_module_t **module)
-{
-    bool exists = nmo_world_has(engine->world, entity);
-    *module = exists ? eng_module_of(engine, entity, NULL) : NULL;
-    return exists && *module != NULL ? nmo_world_get_mut(engine->world, entity, NMO_CID_3DENTITY) : NULL;
-}
-
 int32_t eng_entity_mesh_count(nmo_engine_t *engine, nmo_object_id_t entity)
 {
-    const eng_module_t *module = NULL;
-    const nmo_3dentity_state_t *state = eng_entity_state_of(engine, entity, &module);
+    const nmo_3dentity_state_t *state = nmo_world_get(engine->world, entity, NMO_CID_3DENTITY);
     return state != NULL ? (int32_t)state->mesh_count : 0;
 }
 
 nmo_object_id_t eng_entity_mesh_at(nmo_engine_t *engine, nmo_object_id_t entity, int32_t index)
 {
-    const eng_module_t *module = NULL;
-    const nmo_3dentity_state_t *state = eng_entity_state_of(engine, entity, &module);
+    const nmo_3dentity_state_t *state = nmo_world_get(engine->world, entity, NMO_CID_3DENTITY);
     return state != NULL && index >= 0 && (uint32_t)index < state->mesh_count
                ? nmo_world_ref(engine->world, entity, &state->mesh_ids[index]) : 0;
 }
 
 bool eng_entity_add_mesh(nmo_engine_t *engine, nmo_object_id_t entity, nmo_object_id_t mesh)
 {
-    if (!prepare_mesh_edit(engine, entity)) return false;
-    const eng_module_t *module = NULL;
-    nmo_3dentity_state_t *state = eng_entity_state_of(engine, entity, &module);
+    nmo_arena_t *arena = nmo_world_arena(engine->world, entity);
+    nmo_3dentity_state_t *state = arena != NULL ? nmo_world_get_mut(engine->world, entity, NMO_CID_3DENTITY) : NULL;
     nmo_ref_t ref;
     if (state == NULL || mesh == 0 || !nmo_world_ref_to(engine->world, entity, mesh, &ref)) {
         return false;
@@ -1051,9 +1009,8 @@ bool eng_entity_add_mesh(nmo_engine_t *engine, nmo_object_id_t entity, nmo_objec
             return true;
         }
     }
-    nmo_arena_t *arena = eng_module_arena(engine, module);
-    nmo_ref_t *ids = arena != NULL ? (nmo_ref_t *)nmo_arena_alloc(arena, (state->mesh_count + 1u) * sizeof(nmo_ref_t),
-                                                                  _Alignof(nmo_ref_t)) : NULL;
+    nmo_ref_t *ids = (nmo_ref_t *)nmo_arena_alloc(arena, (state->mesh_count + 1u) * sizeof(nmo_ref_t),
+                                                  _Alignof(nmo_ref_t));
     if (ids == NULL) {
         return false;
     }
@@ -1068,9 +1025,7 @@ bool eng_entity_add_mesh(nmo_engine_t *engine, nmo_object_id_t entity, nmo_objec
 
 bool eng_entity_remove_mesh(nmo_engine_t *engine, nmo_object_id_t entity, nmo_object_id_t mesh)
 {
-    if (!prepare_mesh_edit(engine, entity)) return false;
-    const eng_module_t *module = NULL;
-    nmo_3dentity_state_t *state = eng_entity_state_of(engine, entity, &module);
+    nmo_3dentity_state_t *state = nmo_world_get_mut(engine->world, entity, NMO_CID_3DENTITY);
     for (uint32_t i = 0; state != NULL && mesh != 0 && i < state->mesh_count; i++) {
         if (nmo_world_ref(engine->world, entity, &state->mesh_ids[i]) != mesh) {
             continue;

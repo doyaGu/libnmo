@@ -194,6 +194,26 @@ static bool document_writable(nmo_world_t *world, nmo_object_id_t id)
     return eng_own_object_module((nmo_engine_t *)world->impl, id);
 }
 
+/* Already the engine's own: a document of its own or one it copied */
+static bool document_writable_in_place(nmo_world_t *world, nmo_object_id_t id)
+{
+    const nmo_engine_t *engine = engine_of(world);
+    const eng_module_t *module = eng_module_of(engine, id, NULL);
+    return module != NULL && engine->modules.data[eng_module_owner_index(engine, module)].live != NULL;
+}
+
+/* The live arena of the document that holds the object (a range made at run time borrows its
+   owner's), owning the document first */
+static nmo_arena_t *document_arena(nmo_world_t *world, nmo_object_id_t id)
+{
+    nmo_engine_t *engine = (nmo_engine_t *)world->impl;
+    const eng_module_t *module = eng_module_of(engine, id, NULL);
+    if (module == NULL) return NULL;
+    int32_t owner = eng_module_owner_index(engine, module);
+    if (eng_own_module(engine, owner) != NMO_OK) return NULL;
+    return nmo_document_live_arena(engine->modules.data[owner].live);
+}
+
 /* An object of a document the engine owns is renamed in its repository, which keeps the
    repository's name index right; one of a shared document gets the engine's own override
    (eng_set_object_name), so the shared document is never written */
@@ -229,6 +249,8 @@ const nmo_world_backend_t eng_document_world_backend = {
     .ref_to = document_ref_to,
     .query_next = document_query_next,
     .writable = document_writable,
+    .writable_in_place = document_writable_in_place,
+    .arena = document_arena,
     .set_name = document_set_name,
     .set_flags = document_set_flags,
 };

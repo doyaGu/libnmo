@@ -1827,11 +1827,9 @@ float nmo_engine_entity_radius(nmo_engine_t *engine, nmo_object_id_t entity)
     return index >= 0 ? eng_entity_radius(engine, index) : 0.0f;
 }
 
-/* RCK3dEntity::SetCurrentMesh, in the entity's module (owned for the edit) */
+/* RCK3dEntity::SetCurrentMesh */
 bool eng_entity_set_current_mesh(nmo_engine_t *engine, nmo_object_id_t entity, nmo_object_id_t mesh)
 {
-    const eng_module_t *module = eng_module_of(engine, entity, NULL);
-    if (module == NULL || eng_own_module(engine, eng_module_owner_index(engine, module)) != NMO_OK) return false;
     nmo_3dentity_state_t *state = nmo_world_get_mut(engine->world, entity, NMO_CID_3DENTITY);
     nmo_ref_t ref;
     if (state == NULL || !nmo_world_ref_to(engine->world, entity, mesh, &ref)) {

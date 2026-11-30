@@ -19,6 +19,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+typedef struct nmo_arena nmo_arena_t;
+
 typedef struct nmo_world_backend {
     /* Reads */
     bool (*resolve)(const nmo_world_t *world, nmo_object_id_t id, nmo_world_row_t *out);
@@ -35,8 +37,12 @@ typedef struct nmo_world_backend {
     /* The walk's next range; it->world, it->desc and zeroed cursors on the first call */
     bool (*query_next)(nmo_world_iter_t *it);
     /* Writes. writable: make the object's state safe to change in place (the document
-       backend copies a document it shares); false for no object */
+       backend copies a document it shares); false for no object. writable_in_place: the same
+       when that copies nothing, else false. arena: writable, then where the arrays its state
+       points to go */
     bool (*writable)(nmo_world_t *world, nmo_object_id_t id);
+    bool (*writable_in_place)(nmo_world_t *world, nmo_object_id_t id);
+    nmo_arena_t *(*arena)(nmo_world_t *world, nmo_object_id_t id);
     nmo_status_t (*set_name)(nmo_world_t *world, nmo_object_id_t id, const char *name);
     nmo_status_t (*set_flags)(nmo_world_t *world, nmo_object_id_t id, uint32_t flags);
     /* Structure; NULL where the backend cannot (the engine still makes the document
@@ -116,6 +122,15 @@ nmo_object_id_t nmo_world_ref_id(const nmo_world_t *world, nmo_object_id_t holde
    another document */
 bool nmo_world_ref_to(const nmo_world_t *world, nmo_object_id_t holder, nmo_object_id_t target,
                       nmo_ref_t *out);
+
+/* The arena for the arrays object `id`'s state points to, its state made writable first as
+   nmo_world_get_mut makes it (read the state after this call): over the documents the live
+   arena of the document that holds it, over storage the world's own. NULL for no object or out
+   of memory. */
+nmo_arena_t *nmo_world_arena(nmo_world_t *world, nmo_object_id_t id);
+/* nmo_world_get_mut when that copies nothing: NULL for an object of a document the engine shares
+   (which stays shared), as for no object */
+void *nmo_world_get_mut_in_place(nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c);
 
 /* The world's own storage (kernel/world/storage.c) */
 extern const nmo_world_backend_t nmo_world_storage_backend;

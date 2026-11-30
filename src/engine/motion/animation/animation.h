@@ -29,7 +29,6 @@ nmo_status_t eng_keyed_animation_transition(nmo_engine_t *engine, nmo_object_id_
 bool eng_keyed_animation_channels(nmo_engine_t *engine, nmo_object_id_t animation,
     const eng_animation_channel_t **out, size_t *count);
 void eng_keyed_animation_refresh(nmo_engine_t *engine, nmo_object_id_t animation);
-nmo_arena_t *eng_animation_edit_arena(nmo_engine_t *engine, nmo_object_id_t animation);
 nmo_status_t eng_animation_transition_morph(nmo_engine_t *engine, nmo_object_id_t from, float from_frame,
     nmo_object_id_t to, float to_frame, nmo_arena_t *arena,
     const nmo_objectanimation_state_t *previous, nmo_objectanimation_state_t *result);

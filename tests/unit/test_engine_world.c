@@ -273,6 +273,56 @@ TEST(engine_world, stored_ids_go_through_the_holders_window)
     world_fixture_close(&f);
 }
 
+#ifdef NMO_HAS_CHECKPOINTS
+/* A file the module cache shares is the engine's to write only once something asks for the
+   arena of one of its objects, which makes the engine's own copy; until then an in-place write
+   is refused and the document stays shared */
+TEST(engine_world, an_arena_makes_a_shared_document_the_engines_own)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    nmo_context_desc_t desc = {.data_dir = NMO_TEST_DATA_DIR};
+    nmo_context_t *ctx = nmo_context_create(&desc), *loader = nmo_context_create(&desc);
+    ASSERT_TRUE(ctx != NULL && loader != NULL);
+    nmo_document_t *document = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"), NULL, NULL,
+                                             &document));
+    nmo_engine_t *engine = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_create_with_region(document, NULL, 64u * 1024u * 1024u, &engine));
+    nmo_engine_module_cache_t *cache = nmo_engine_module_cache_create(loader);
+    ASSERT_NOT_NULL(cache);
+    ASSERT_EQ(NMO_OK, nmo_engine_set_module_cache(engine, cache));
+    nmo_engine_set_file_resolver(engine, resolve_base, NULL);
+    int32_t file = -1;
+    ASSERT_EQ(NMO_OK, nmo_engine_load(engine, "base.cmo", false, &file));
+    ASSERT_NOT_NULL(engine->modules.data[file].shared);
+    int32_t owner = eng_module_owner_index(engine, &engine->modules.data[file]);
+    ASSERT_NULL(engine->modules.data[owner].live);
+    nmo_world_t *world = nmo_engine_world(engine);
+    nmo_object_id_t with_state[2] = {0, 0};
+    for (int32_t i = 0, found = 0; i < nmo_engine_loaded_object_count(engine, file) && found < 2; i++) {
+        nmo_object_id_t id = nmo_engine_loaded_object(engine, file, i);
+        if (nmo_world_get(world, id, NMO_CID_OBJECT) != NULL) with_state[found++] = id;
+    }
+    ASSERT_TRUE(with_state[1] != 0);
+    ASSERT_NULL(nmo_world_get_mut_in_place(world, with_state[0], NMO_CID_OBJECT));
+    ASSERT_NULL(engine->modules.data[owner].live);
+    nmo_arena_t *arena = nmo_world_arena(world, with_state[0]);
+    ASSERT_NOT_NULL(arena);
+    ASSERT_NOT_NULL(engine->modules.data[owner].live);
+    void *state = nmo_world_get_mut_in_place(world, with_state[0], NMO_CID_OBJECT);
+    ASSERT_NOT_NULL(state);
+    ASSERT_TRUE(state == nmo_world_get_mut(world, with_state[0], NMO_CID_OBJECT));
+    ASSERT_TRUE(arena == nmo_world_arena(world, with_state[1]));
+    ASSERT_NULL(nmo_world_arena(world, 0));
+    ASSERT_NULL(nmo_world_get_mut_in_place(world, 0, NMO_CID_OBJECT));
+    nmo_engine_destroy(engine);
+    nmo_engine_module_cache_destroy(cache);
+    nmo_document_release(document);
+    nmo_context_release(loader);
+    nmo_context_release(ctx);
+}
+#endif
+
 TEST(engine_world, writes_reach_the_same_object)
 {
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
@@ -521,6 +571,9 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_world, collect_keeps_id_order_after_a_repository_swap);
     REGISTER_TEST(engine_world, references_match_eng_object_ref);
     REGISTER_TEST(engine_world, stored_ids_go_through_the_holders_window);
+#ifdef NMO_HAS_CHECKPOINTS
+    REGISTER_TEST(engine_world, an_arena_makes_a_shared_document_the_engines_own);
+#endif
     REGISTER_TEST(engine_world, writes_reach_the_same_object);
     REGISTER_TEST(engine_world, ranged_walk_keeps_only_its_ids);
     REGISTER_TEST(engine_world, every_class_walks_in_engine_order);

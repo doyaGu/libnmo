@@ -77,7 +77,7 @@ void eng_copy_animation_keys(nmo_engine_t *engine, nmo_object_id_t source, nmo_o
     if (index < 0) return;
     eng_animation_key_data_t *data = engine->animations.keys.data[index].data;
     if (!share) {
-        nmo_arena_t *arena = eng_animation_edit_arena(engine,target);
+        nmo_arena_t *arena = nmo_world_arena(engine->world,target);
         const nmo_type_descriptor_t *type = nmo_type_registry_find_by_class_id(engine->types,NMO_CID_OBJECTANIMATION);
         nmo_objectanimation_state_t copy = {0};
         if (arena == NULL || nmo_objectanimation_vtable.copy(&data->state,&copy,type,arena) != NMO_OK) return;

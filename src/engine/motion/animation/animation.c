@@ -997,7 +997,7 @@ nmo_status_t eng_object_animation_capture_transition(nmo_engine_t *engine, nmo_o
         va = anim_velocity(engine,from,from_step,a.length);
         vb = anim_velocity(engine,to,to_step,b.length);
     }
-    nmo_arena_t *arena = eng_animation_edit_arena(engine,result);
+    nmo_arena_t *arena = nmo_world_arena(engine->world,result);
     if (arena == NULL) return NMO_ERR_NOMEM;
     nmo_objectanimation_state_t *target = nmo_world_get_mut(engine->world, result, NMO_CID_OBJECTANIMATION);
     nmo_objectanimation_state_t generated = {.base=target->base,.format=CKOBJANIM_FORMAT_CONTROLLERS,

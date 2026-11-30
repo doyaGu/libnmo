@@ -78,7 +78,6 @@ const char *eng_sprite_text_get(const nmo_engine_t *engine, nmo_object_id_t id)
 
 bool eng_sprite_text_set(nmo_engine_t *engine, nmo_object_id_t id, const char *text)
 {
-    const eng_module_t *module = id != 0 ? eng_module_of(engine, id, NULL) : NULL;
     const nmo_spritetext_state_t *state = id != 0 ? nmo_world_get(engine->world, id, NMO_CID_SPRITETEXT) : NULL;
     if (state == NULL) {
         return false;
@@ -102,8 +101,10 @@ bool eng_sprite_text_set(nmo_engine_t *engine, nmo_object_id_t id, const char *t
     }
     eng_storage_free(engine->region_storage, owned->text);
     owned->text = copy;
-    if (module != NULL && engine->modules.data[eng_module_owner_index(engine, module)].live != NULL) {
-        ((nmo_spritetext_state_t *)state)->text_content = copy;
+    /* The state too when that copies nothing: a shared document stays shared */
+    nmo_spritetext_state_t *written = nmo_world_get_mut_in_place(engine->world, id, NMO_CID_SPRITETEXT);
+    if (written != NULL) {
+        written->text_content = copy;
     }
     return true;
 }

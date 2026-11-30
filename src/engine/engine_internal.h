@@ -57,9 +57,6 @@ struct nmo_engine {
     nmo_context_t *context;
     uintptr_t owner_thread; /* immutable during the engine's lifetime */
     ENG_VEC(eng_module_t) modules; /* the first is the document the engine was made for */
-    /* What blocks give the states of a document without a session of its own (the document the
-       engine was made for): made when first needed, gone with the engine */
-    nmo_arena_t *arena;
     nmo_type_registry_t *types;
     /* Runtime data formerly on the C heap uses region_storage when present.
      * Allocations historically delegated to the context use runtime_allocator. */

@@ -289,9 +289,6 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     eng_free_modules(engine);
     nmo_world_destroy(engine->world);
     engine->world = NULL;
-    if (engine->arena != NULL) {
-        nmo_arena_destroy(engine->arena);
-    }
 #ifdef NMO_HAS_CHECKPOINTS
     if (engine->module_cache != NULL) {
         eng_module_cache_release(engine->module_cache);

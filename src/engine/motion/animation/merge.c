@@ -63,7 +63,7 @@ static nmo_object_id_t merge_channel(nmo_engine_t *engine, nmo_object_id_t paren
     nmo_object_id_t entity = eng_object_animation_entity(engine,first);
     nmo_object_id_t child = eng_create_related_object(engine,parent,NMO_CID_OBJECTANIMATION);
     if (child == 0) return 0;
-    nmo_arena_t *arena = eng_animation_edit_arena(engine,child);
+    nmo_arena_t *arena = nmo_world_arena(engine->world,child);
     nmo_objectanimation_state_t *state = nmo_world_get_mut(engine->world, child, NMO_CID_OBJECTANIMATION);
     nmo_objectanimation_state_t generated = *state;
     if (arena == NULL || !merge_name(engine,child,nmo_engine_object_name(engine,first))) goto failed;
@@ -123,7 +123,7 @@ nmo_object_id_t eng_keyed_animation_merge(nmo_engine_t *engine, nmo_object_id_t 
     if (capacity > UINT32_MAX || capacity > SIZE_MAX/sizeof(nmo_ref_t)) return 0;
     nmo_object_id_t result = eng_create_related_object(engine,first,NMO_CID_KEYEDANIMATION);
     if (result == 0) return 0;
-    nmo_arena_t *arena = eng_animation_edit_arena(engine,result);
+    nmo_arena_t *arena = nmo_world_arena(engine->world,result);
     nmo_ref_t *refs = arena != NULL && capacity != 0 ? nmo_arena_alloc(arena,capacity*sizeof(*refs),_Alignof(nmo_ref_t)) : NULL;
     size_t count = 0;
     if (arena == NULL || (capacity != 0 && refs == NULL)) goto failed;

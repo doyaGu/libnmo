@@ -969,6 +969,13 @@ static bool storage_writable(nmo_world_t *world, nmo_object_id_t id)
     return slot_of(storage_of(world), id) != NULL;
 }
 
+/* Every object's arrays go in the storage's arena */
+static nmo_arena_t *storage_arena(nmo_world_t *world, nmo_object_id_t id)
+{
+    ws_storage_t *st = storage_of(world);
+    return slot_of(st, id) != NULL && ensure_arena(world, st) == NMO_OK ? st->arena : NULL;
+}
+
 static nmo_status_t storage_set_name(nmo_world_t *world, nmo_object_id_t id, const char *name)
 {
     ws_record_t *record = record_of(storage_of(world), id);
@@ -1152,6 +1159,8 @@ const nmo_world_backend_t nmo_world_storage_backend = {
     .ref_to = storage_ref_to,
     .query_next = storage_query_next,
     .writable = storage_writable,
+    .writable_in_place = storage_writable,
+    .arena = storage_arena,
     .set_name = storage_set_name,
     .set_flags = storage_set_flags,
     .register_component = storage_register,

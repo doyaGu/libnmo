@@ -5,17 +5,6 @@
 
 #include <math.h>
 
-nmo_arena_t *eng_animation_edit_arena(nmo_engine_t *engine, nmo_object_id_t animation)
-{
-    const eng_module_t *module = eng_module_of(engine, animation, NULL);
-    if (module == NULL) return NULL;
-    int32_t owner = eng_module_owner_index(engine, module);
-    if (engine->modules.data[owner].live != NULL) {
-        return nmo_document_live_arena(engine->modules.data[owner].live);
-    }
-    return eng_own_module(engine, owner) == NMO_OK ? nmo_document_live_arena(engine->modules.data[owner].live) : NULL;
-}
-
 typedef struct transition_pair {
     nmo_object_id_t from, to;
     eng_animation_pose_t starting;
@@ -95,7 +84,7 @@ nmo_status_t eng_keyed_animation_transition(nmo_engine_t *engine, nmo_object_id_
         }
         step_to = out_length != 0 ? best_frame/out_length : 0;
     }
-    nmo_arena_t *arena = eng_animation_edit_arena(engine,result);
+    nmo_arena_t *arena = nmo_world_arena(engine->world,result);
     if (arena == NULL) { free(pairs); return NMO_ERR_NOMEM; }
     const nmo_keyedanimation_state_t *old = nmo_world_get(engine->world, result, NMO_CID_KEYEDANIMATION);
     size_t capacity = old->animation_count > out_count ? old->animation_count : out_count;

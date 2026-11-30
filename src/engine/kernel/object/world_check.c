@@ -480,6 +480,22 @@ static bool check_writable(nmo_world_t *world, nmo_object_id_t id)
     return writable;
 }
 
+static bool check_writable_in_place(nmo_world_t *world, nmo_object_id_t id)
+{
+    bool writable = documents->writable_in_place(world, id);
+    eng_world_check_t *check = checking(world);
+    if (check != NULL && writable) mark_dirty(check, id);
+    return writable;
+}
+
+static nmo_arena_t *check_arena(nmo_world_t *world, nmo_object_id_t id)
+{
+    nmo_arena_t *arena = documents->arena(world, id);
+    eng_world_check_t *check = checking(world);
+    if (check != NULL && arena != NULL) mark_dirty(check, id);
+    return arena;
+}
+
 static nmo_status_t check_set_name(nmo_world_t *world, nmo_object_id_t id, const char *name)
 {
     nmo_status_t status = documents->set_name(world, id, name);
@@ -520,6 +536,8 @@ static const nmo_world_backend_t check_backend = {
     .ref_to = check_ref_to,
     .query_next = check_query_next,
     .writable = check_writable,
+    .writable_in_place = check_writable_in_place,
+    .arena = check_arena,
     .set_name = check_set_name,
     .set_flags = check_set_flags,
     .destroy = check_destroy,

@@ -665,6 +665,35 @@ TEST(world_storage, stored_ids_are_world_ids)
     nmo_context_release(ctx);
 }
 
+/* Every object's arrays go in the world's own arena, and every state is written in place */
+TEST(world_storage, arrays_go_in_the_worlds_arena)
+{
+    nmo_context_t *ctx = NULL;
+    nmo_world_t *world = open_world(&ctx, &g_heap);
+    ASSERT_NOT_NULL(world);
+    nmo_object_id_t first = 0;
+    ASSERT_EQ(NMO_OK, nmo_world_reserve(world, 4, &first));
+    ASSERT_EQ(NMO_OK, nmo_world_add(world, 1, NMO_CID_3DENTITY, NULL));
+    ASSERT_EQ(NMO_OK, nmo_world_add(world, 2, NMO_CID_MESH, NULL));
+    nmo_arena_t *arena = nmo_world_arena(world, 1);
+    ASSERT_NOT_NULL(arena);
+    ASSERT_TRUE(arena == nmo_world_arena(world, 2));
+    ASSERT_NULL(nmo_world_arena(world, 3));
+    ASSERT_NULL(nmo_world_arena(world, 0));
+    nmo_3dentity_state_t *entity = nmo_world_get_mut_in_place(world, 1, NMO_CID_3DENTITY);
+    ASSERT_NOT_NULL(entity);
+    ASSERT_TRUE(entity == nmo_world_get_mut(world, 1, NMO_CID_3DENTITY));
+    entity->mesh_ids = nmo_arena_alloc(arena, sizeof(nmo_ref_t), _Alignof(nmo_ref_t));
+    ASSERT_NOT_NULL(entity->mesh_ids);
+    ASSERT_TRUE(nmo_world_ref_to(world, 1, 2, &entity->mesh_ids[0]));
+    entity->mesh_count = 1;
+    const nmo_3dentity_state_t *read = nmo_world_get(world, 1, NMO_CID_3DENTITY);
+    ASSERT_EQ(2u, nmo_world_ref(world, 1, &read->mesh_ids[0]));
+    ASSERT_NULL(nmo_world_get_mut_in_place(world, 3, NMO_CID_3DENTITY));
+    nmo_world_destroy(world);
+    nmo_context_release(ctx);
+}
+
 TEST(world_storage, refused_calls_change_nothing)
 {
     nmo_context_t *ctx = NULL;
@@ -1332,6 +1361,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(world_storage, column_components_are_limited);
     REGISTER_TEST(world_storage, records_and_references);
     REGISTER_TEST(world_storage, stored_ids_are_world_ids);
+    REGISTER_TEST(world_storage, arrays_go_in_the_worlds_arena);
     REGISTER_TEST(world_storage, refused_calls_change_nothing);
     REGISTER_TEST(world_storage, create_needs_an_allocator_and_types);
     REGISTER_TEST(world_storage, a_load_copies_records_states_and_references);

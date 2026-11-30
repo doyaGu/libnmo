@@ -160,6 +160,17 @@ nmo_object_id_t nmo_world_ref(const nmo_world_t *world, nmo_object_id_t holder,
     return world != NULL && ref != NULL ? world->backend->ref(world, holder, ref) : 0;
 }
 
+nmo_arena_t *nmo_world_arena(nmo_world_t *world, nmo_object_id_t id)
+{
+    return world != NULL && id != 0 ? world->backend->arena(world, id) : NULL;
+}
+
+void *nmo_world_get_mut_in_place(nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c)
+{
+    if (world == NULL || id == 0 || !world->backend->writable_in_place(world, id)) return NULL;
+    return world->backend->get(world, id, c);
+}
+
 nmo_object_id_t nmo_world_ref_id(const nmo_world_t *world, nmo_object_id_t holder,
                                  nmo_object_id_t id)
 {
