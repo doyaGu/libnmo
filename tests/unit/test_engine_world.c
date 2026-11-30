@@ -439,6 +439,8 @@ TEST(engine_world, structure_calls_are_refused)
     ASSERT_EQ(NMO_ERR_NOT_SUPPORTED, nmo_world_register_component(f.world, &(nmo_component_desc_t){
         .kind = NMO_COMPONENT_SPARSE, .size = 4}, &c));
     ASSERT_NULL(nmo_world_sparse_ensure(f.world, 1, NMO_WORLD_CLASS_LIMIT));
+    nmo_world_source_t source; /* its references hold document IDs: no source */
+    ASSERT_EQ(NMO_ERR_NOT_SUPPORTED, nmo_world_object_source(f.world, 0, 0, &source));
     ASSERT_EQ(NMO_ERR_NOT_SUPPORTED, nmo_world_sparse_remove(f.world, 1, NMO_WORLD_CLASS_LIMIT));
     world_fixture_close(&f);
 }

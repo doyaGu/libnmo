@@ -288,55 +288,88 @@ nmo_status_t nmo_world_sparse_remove(nmo_world_t *world, nmo_object_id_t id, nmo
 
 /* ---- the world as an object source ---- */
 
-static nmo_class_id_t source_class(void *user, nmo_object_id_t id)
+static const nmo_world_t *source_world(void *user)
 {
-    return nmo_world_class(user, id);
+    return ((const nmo_world_source_t *)user)->world;
 }
 
-/* The state at the row's first layer: every layer of a class starts at its state */
+static nmo_class_id_t source_class(void *user, nmo_object_id_t id)
+{
+    return nmo_world_class(source_world(user), id);
+}
+
+/* The state at the row's first layer: while states nest, every layer starts at the state */
 static const void *source_state(void *user, nmo_object_id_t id)
 {
     nmo_world_row_t row;
-    if (!nmo_world_resolve(user, id, &row)) return NULL;
+    if (!nmo_world_resolve(source_world(user), id, &row)) return NULL;
     for (nmo_component_id_t c = 1; c < NMO_WORLD_CLASS_LIMIT; c++) {
         if (row.column_of[c] != NMO_WORLD_NO_COLUMN) return nmo_world_row_get(&row, c);
     }
     return NULL;
 }
 
-static const char *source_name(void *user, nmo_object_id_t id)
+/* A layer is a component: the object has it when its class is or derives from the layer's */
+static const void *source_layer(void *user, nmo_object_id_t id, const nmo_type_descriptor_t *layer)
 {
-    return nmo_world_name(user, id);
+    if (layer == NULL || layer->class_id == 0 || layer->class_id >= NMO_WORLD_CLASS_LIMIT) {
+        return NULL;
+    }
+    return nmo_world_get(source_world(user), id, (nmo_component_id_t)layer->class_id);
 }
 
-/* *cursor: the last ID given (0 before the first) */
+static const char *source_name(void *user, nmo_object_id_t id)
+{
+    return nmo_world_name(source_world(user), id);
+}
+
+/* *cursor: the last ID given (0 before the first). The next one is usually right after it; a
+   gap is crossed with one walk */
 static bool source_next(void *user, size_t *cursor, nmo_object_id_t *out_id)
 {
-    if (*cursor >= UINT32_MAX) return false;
-    nmo_world_query_desc_t after = {
-        .order = NMO_WORLD_ORDER_ENGINE,
-        .first_id = (nmo_object_id_t)*cursor + 1u,
-        .last_id = UINT32_MAX,
-    };
-    nmo_world_iter_t it;
-    nmo_world_query_begin(user, &after, &it);
-    if (!nmo_world_query_next(&it) || it.count == 0) return false;
-    *out_id = it.ids[0];
-    *cursor = it.ids[0];
+    const nmo_world_source_t *holder = user;
+    bool ranged = holder->first_id != 0 || holder->last_id != 0;
+    nmo_object_id_t last = ranged ? holder->last_id : UINT32_MAX;
+    uint64_t after = *cursor == 0 && ranged ? (uint64_t)holder->first_id - 1u : (uint64_t)*cursor;
+    if (after >= last) return false;
+    nmo_object_id_t next = (nmo_object_id_t)(after + 1u);
+    if (!nmo_world_has(holder->world, next)) {
+        nmo_world_query_desc_t rest = {
+            .order = NMO_WORLD_ORDER_ENGINE, .first_id = next, .last_id = last,
+        };
+        nmo_world_iter_t it;
+        nmo_world_query_begin(holder->world, &rest, &it);
+        if (!nmo_world_query_next(&it) || it.count == 0) return false;
+        next = it.ids[0];
+    }
+    *out_id = next;
+    *cursor = next;
     return true;
 }
 
-void nmo_world_object_source(const nmo_world_t *world, nmo_object_source_t *out)
+nmo_status_t nmo_world_object_source(const nmo_world_t *world, nmo_object_id_t first_id,
+                                     nmo_object_id_t last_id, nmo_world_source_t *out)
 {
-    if (out == NULL) return;
-    *out = (nmo_object_source_t){
-        .user = (void *)(uintptr_t)world,
-        .types = world != NULL ? world->types : NULL,
-        .class_of = source_class,
-        .state = source_state,
-        .name = source_name,
-        .next = source_next,
+    if (world == NULL || out == NULL || (first_id != 0 && last_id < first_id) ||
+        (first_id == 0 && last_id != 0)) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    if (world->backend != &nmo_world_storage_backend) return NMO_ERR_NOT_SUPPORTED;
+    *out = (nmo_world_source_t){
+        .source = {
+            .user = out,
+            .types = world->types,
+            .class_of = source_class,
+            .state = source_state,
+            .layer = source_layer,
+            .name = source_name,
+            .next = source_next,
+        },
+        .world = world,
+        .first_id = first_id,
+        .last_id = last_id,
     };
+    return NMO_OK;
 }
 
 /* ---- queries ---- */

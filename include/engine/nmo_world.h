@@ -235,19 +235,34 @@ NMO_API nmo_status_t nmo_world_sparse_remove(nmo_world_t *world, nmo_object_id_t
 NMO_API nmo_object_id_t nmo_world_ref(const nmo_world_t *world, nmo_object_id_t holder,
                                       const nmo_ref_t *ref);
 
+/** A world's objects as an object source; `source` reads this struct, so keep it as long. */
+typedef struct nmo_world_source {
+    nmo_object_source_t source;        /**< what to pass on */
+    const nmo_world_t *world;
+    nmo_object_id_t first_id, last_id; /**< the objects `next` walks; both 0 for all */
+} nmo_world_source_t;
+
 /**
- * @brief The world's objects as an object source (document/nmo_object_source.h).
+ * @brief A world's objects as an object source (document/nmo_object_source.h).
  *
- * Objects come in ID order, each with its class, state and name. A script model
- * built from it (nmo_script_model_build_from()) uses world IDs, which needs
- * states whose references hold world IDs: a world made with nmo_world_create(),
- * not the engine's world over its documents. The source has no building block
- * registry or message names; set `behaviors` and `message_name` to add them.
+ * `next` walks the objects with IDs in [first_id, last_id] in ID order (a copy
+ * batch's, say); every object of the world answers by ID, so references out of
+ * the range still read. A script model built from it
+ * (nmo_script_model_build_from()) uses world IDs. The source has no building
+ * block registry or message names; set `source.behaviors` and
+ * `source.message_name` to add them.
  *
- * @param world The world; it must outlive the source's use
+ * @param world A world made with nmo_world_create(), whose references hold world
+ *        IDs; it must outlive the source's use
+ * @param first_id The first ID to walk (0 with `last_id` 0: all)
+ * @param last_id The last ID to walk
  * @param out Receives the source
+ * @return NMO_OK; NMO_ERR_INVALID_ARGUMENT for a NULL argument or a range
+ *         ending before it starts; NMO_ERR_NOT_SUPPORTED for the engine's world
+ *         over its documents, whose references hold document IDs
  */
-NMO_API void nmo_world_object_source(const nmo_world_t *world, nmo_object_source_t *out);
+NMO_API nmo_status_t nmo_world_object_source(const nmo_world_t *world, nmo_object_id_t first_id,
+                                             nmo_object_id_t last_id, nmo_world_source_t *out);
 
 /* ---- row handles: resolve once, read several components inline ---- */
 
