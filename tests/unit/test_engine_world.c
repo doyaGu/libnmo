@@ -7,6 +7,7 @@
 #include "engine/nmo_engine.h"
 #include "engine/nmo_world.h"
 #include "type/nmo_type_query.h"
+#include "object/builtin/nmo_3dentity_schemas.h"
 #include "../../src/engine/engine_internal.h"
 
 #include <stdlib.h>
@@ -22,7 +23,8 @@ static bool world_fixture_open(world_fixture_t *f)
 {
     f->ctx = nmo_context_create(&(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
     if (f->ctx == NULL ||
-        nmo_document_load_file(f->ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"), NULL, NULL, &f->document) != NMO_OK ||
+        nmo_document_load_file(f->ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"), NULL, NULL,
+                               &f->document) != NMO_OK ||
         nmo_engine_create(f->document, NULL, &f->engine) != NMO_OK) {
         return false;
     }
@@ -97,10 +99,12 @@ TEST(engine_world, derived_class_walk_concatenates_classes_in_order)
     ASSERT_TRUE(world_fixture_open(&f));
     const nmo_type_registry_t *types = f.engine->types;
     nmo_object_id_t *walked = NULL;
-    size_t m = walk(f.world, (nmo_world_query_desc_t){.class_id = NMO_CID_3DENTITY, .derived = true}, &walked);
+    nmo_world_query_desc_t entities = {.class_id = NMO_CID_3DENTITY, .derived = true};
+    size_t m = walk(f.world, entities, &walked);
     size_t at = 0;
     for (nmo_class_id_t cid = 1; cid < NMO_WORLD_COMPONENT_MAX; cid++) {
-        if (!class_registered(types, cid) || !nmo_type_registry_is_class_derived_from(types, cid, NMO_CID_3DENTITY)) {
+        if (!class_registered(types, cid) ||
+            !nmo_type_registry_is_class_derived_from(types, cid, NMO_CID_3DENTITY)) {
             continue;
         }
         nmo_object_id_t *expected = NULL;
@@ -142,7 +146,8 @@ TEST(engine_world, records_and_layers_match_object_lookups)
         ASSERT_TRUE(nmo_world_resolve(f.world, id, &row));
         for (nmo_class_id_t cid = 1; cid < NMO_WORLD_COMPONENT_MAX; cid++) {
             if (!class_registered(types, cid)) continue;
-            const void *expected = eng_object_typed_state(f.engine, id, nmo_type_query_find_by_class_id(types, cid)->guid);
+            nmo_guid_t layer = nmo_type_query_find_by_class_id(types, cid)->guid;
+            const void *expected = eng_object_typed_state(f.engine, id, layer);
             ASSERT_TRUE(expected == nmo_world_get(f.world, id, cid));
             ASSERT_TRUE(expected == nmo_world_row_get(&row, cid));
             ASSERT_EQ(expected != NULL, nmo_world_is_a(f.world, id, cid));
@@ -180,7 +185,8 @@ TEST(engine_world, collect_keeps_id_order_after_a_repository_swap)
     ASSERT_TRUE(swapped);
     nmo_object_id_t *expected = NULL, *collected = NULL;
     size_t n = eng_objects_of_class(f.engine, NMO_CID_DATAARRAY, &expected);
-    size_t m = nmo_world_collect(f.world, &(nmo_world_query_desc_t){.class_id = NMO_CID_DATAARRAY}, &collected);
+    size_t m = nmo_world_collect(f.world, &(nmo_world_query_desc_t){.class_id = NMO_CID_DATAARRAY},
+                                 &collected);
     ASSERT_EQ(n, m);
     ASSERT_EQ(n_walk, m);
     for (size_t i = 0; i < n; i++) {
@@ -193,9 +199,99 @@ TEST(engine_world, collect_keeps_id_order_after_a_repository_swap)
     world_fixture_close(&f);
 }
 
+TEST(engine_world, references_match_eng_object_ref)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    world_fixture_t f = {0};
+    ASSERT_TRUE(world_fixture_open(&f));
+    nmo_object_id_t *ids = NULL;
+    size_t n = walk(f.world, (nmo_world_query_desc_t){.class_id = NMO_CID_3DENTITY, .derived = true},
+                    &ids);
+    size_t resolved = 0;
+    for (size_t i = 0; i < n; i++) {
+        const nmo_3dentity_state_t *state = nmo_world_get(f.world, ids[i], NMO_CID_3DENTITY);
+        ASSERT_NOT_NULL(state);
+        const nmo_ref_t *refs[] = {&state->parent, &state->current_mesh};
+        for (size_t r = 0; r < 2; r++) {
+            nmo_object_id_t expected = eng_object_ref(f.engine, ids[i], refs[r]);
+            ASSERT_EQ(expected, nmo_world_ref(f.world, ids[i], refs[r]));
+            resolved += expected != 0;
+        }
+    }
+    ASSERT_GT(resolved, (size_t)0);
+    free(ids);
+    world_fixture_close(&f);
+}
+
+TEST(engine_world, writes_reach_the_same_object)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    world_fixture_t f = {0};
+    ASSERT_TRUE(world_fixture_open(&f));
+    nmo_object_id_t id = eng_create_object(f.engine, NMO_CID_3DENTITY, "world-write");
+    ASSERT_NE(0u, id);
+    nmo_3dentity_state_t *state = nmo_world_get_mut(f.world, id, NMO_CID_3DENTITY);
+    ASSERT_NOT_NULL(state);
+    ASSERT_TRUE((const void *)state == nmo_world_get(f.world, id, NMO_CID_3DENTITY));
+    uint32_t flags = nmo_world_flags(f.world, id);
+    ASSERT_EQ(NMO_OK, nmo_world_set_flags(f.world, id, flags | CK_OBJECT_NOTTOBELISTEDANDSAVED));
+    ASSERT_EQ(flags | CK_OBJECT_NOTTOBELISTEDANDSAVED, nmo_world_flags(f.world, id));
+    ASSERT_EQ(NMO_OK, nmo_world_set_name(f.world, id, "world-renamed"));
+    ASSERT_STR_EQ("world-renamed", nmo_world_name(f.world, id));
+    ASSERT_TRUE(nmo_engine_object_name(f.engine, id) == nmo_world_name(f.world, id));
+    ASSERT_EQ(NMO_ERR_NOT_FOUND, nmo_world_set_flags(f.world, 0, 0));
+    ASSERT_NULL(nmo_world_get_mut(f.world, 0, NMO_CID_3DENTITY));
+    world_fixture_close(&f);
+}
+
+TEST(engine_world, ranged_walk_keeps_only_its_ids)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    world_fixture_t f = {0};
+    ASSERT_TRUE(world_fixture_open(&f));
+    nmo_object_id_t *all = NULL, *ranged = NULL;
+    size_t n = walk(f.world, (nmo_world_query_desc_t){.order = NMO_WORLD_ORDER_ENGINE}, &all);
+    ASSERT_GT(n, (size_t)100);
+    nmo_object_id_t first = all[n / 4], last = all[n / 2];
+    size_t m = walk(f.world, (nmo_world_query_desc_t){.first_id = first, .last_id = last}, &ranged);
+    size_t at = 0;
+    for (size_t i = 0; i < n; i++) {
+        if (all[i] < first || all[i] > last) continue;
+        ASSERT_LT(at, m);
+        ASSERT_EQ(all[i], ranged[at++]);
+    }
+    ASSERT_EQ(at, m);
+    free(all);
+    free(ranged);
+    world_fixture_close(&f);
+}
+
+TEST(engine_world, no_world_answers_nothing)
+{
+    nmo_world_row_t row;
+    ASSERT_FALSE(nmo_world_resolve(NULL, 1, &row));
+    ASSERT_NULL(nmo_world_row_get(&row, NMO_CID_OBJECT));
+    ASSERT_EQ(0u, row.class_id);
+    ASSERT_FALSE(nmo_world_has(NULL, 1));
+    ASSERT_EQ(0u, nmo_world_class(NULL, 1));
+    ASSERT_NULL(nmo_world_get(NULL, 1, NMO_CID_OBJECT));
+    ASSERT_NULL(nmo_world_name(NULL, 1));
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_world_set_flags(NULL, 1, 0));
+    nmo_world_iter_t it;
+    nmo_world_query_begin(NULL, &(nmo_world_query_desc_t){0}, &it);
+    ASSERT_FALSE(nmo_world_query_next(&it));
+    nmo_object_id_t *ids = (nmo_object_id_t *)&row;
+    ASSERT_EQ((size_t)0, nmo_world_collect(NULL, &(nmo_world_query_desc_t){0}, &ids));
+    ASSERT_NULL(ids);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_world, exact_class_walks_match_objects_of_class);
     REGISTER_TEST(engine_world, derived_class_walk_concatenates_classes_in_order);
     REGISTER_TEST(engine_world, records_and_layers_match_object_lookups);
     REGISTER_TEST(engine_world, collect_keeps_id_order_after_a_repository_swap);
+    REGISTER_TEST(engine_world, references_match_eng_object_ref);
+    REGISTER_TEST(engine_world, writes_reach_the_same_object);
+    REGISTER_TEST(engine_world, ranged_walk_keeps_only_its_ids);
+    REGISTER_TEST(engine_world, no_world_answers_nothing);
 TEST_MAIN_END()
