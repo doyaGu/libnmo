@@ -2152,7 +2152,7 @@ nmo_status_t eng_prepare_array_shortcuts(nmo_engine_t *engine, const eng_map_t *
     for (eng_array_shortcut_copy_t *copy = copies; copy != NULL; copy = copy->next) {
         copy->replacement = eng_create_runtime_object(engine, NMO_CID_PARAMETEROUT, NULL);
         if (copy->replacement == 0) goto failed;
-        eng_map_put(&engine->destroyed, copy->replacement, 1);
+        eng_set_hidden(engine, copy->replacement, true);
     }
     for (eng_array_shortcut_copy_t *copy = copies; copy != NULL; copy = copy->next) {
         eng_map_put(&engine->param_map, copy->replacement, (int32_t)engine->params.count);
@@ -2198,7 +2198,7 @@ void eng_apply_array_shortcuts(nmo_engine_t *engine, eng_array_shortcut_copy_t *
         eng_param_copy_bytes(engine, replacement->id, replacement->data, replacement->size,
                              source->id, source->data, source->size, source->type);
         copy->data = NULL;
-        eng_map_put(&engine->destroyed, copy->replacement, -1);
+        eng_set_hidden(engine, copy->replacement, false);
         nmo_parameterout_state_t *state =
             nmo_world_get_mut(engine->world, copy->replacement, NMO_CID_PARAMETEROUT);
         if (state != NULL) state->base.type_guid = replacement->type;

@@ -54,7 +54,7 @@ bool eng_block_append_io(nmo_engine_block_t *block, bool output, const char *nam
 static void discard_staged_object(nmo_engine_t *engine, nmo_object_id_t id)
 {
     if (nmo_world_remove(engine->world, id) != NMO_OK) {
-        (void)eng_map_put(&engine->destroyed, id, 1);
+        eng_set_hidden(engine, id, true);
     }
 }
 

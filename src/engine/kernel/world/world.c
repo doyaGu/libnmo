@@ -160,6 +160,12 @@ nmo_object_id_t nmo_world_ref(const nmo_world_t *world, nmo_object_id_t holder,
     return world != NULL && ref != NULL ? world->backend->ref(world, holder, ref) : 0;
 }
 
+nmo_status_t nmo_world_set_hidden(nmo_world_t *world, nmo_object_id_t id, bool hidden)
+{
+    if (world == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    return id != 0 ? world->backend->set_hidden(world, id, hidden) : NMO_ERR_NOT_FOUND;
+}
+
 nmo_status_t nmo_world_copy_state(nmo_world_t *world, nmo_object_id_t copy, nmo_object_id_t original,
                                   nmo_object_id_map_fn map, void *user)
 {

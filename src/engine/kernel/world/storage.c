@@ -293,11 +293,21 @@ static void free_pages(const nmo_world_t *world, ws_pages_t *index)
     ws_free(world, index->pages);
 }
 
-/* The slot of a live object, NULL for none */
-static ws_slot_t *slot_of(const ws_storage_t *st, nmo_object_id_t id)
+/* The slot of an object the storage holds, hidden or not; NULL for none */
+static ws_slot_t *slot_held(const ws_storage_t *st, nmo_object_id_t id)
 {
     ws_slot_t *slot = page_entry(&st->index, sizeof(ws_slot_t), id);
     return slot != NULL && slot->segment != 0 && slot->segment != WS_REMOVED ? slot : NULL;
+}
+
+static ws_segment_t *segment_of(const ws_storage_t *st, const ws_slot_t *slot);
+
+/* The slot of a live object, one the reads and walks see (its row's live bit set: a hidden
+   object's is clear), NULL for none */
+static ws_slot_t *slot_of(const ws_storage_t *st, nmo_object_id_t id)
+{
+    ws_slot_t *slot = slot_held(st, id);
+    return slot != NULL && bit_get(segment_of(st, slot)->live, slot->row) ? slot : NULL;
 }
 
 static ws_segment_t *segment_of(const ws_storage_t *st, const ws_slot_t *slot)
@@ -525,7 +535,7 @@ static void open_row(ws_storage_t *st, ws_segment_t *segment, uint32_t at)
         }
         for (uint32_t row = segment->count; row > at; row--) {
             bit_set(segment->live, row, bit_get(segment->live, row - 1u));
-            ws_slot_t *slot = slot_of(st, segment->ids[row]);
+            ws_slot_t *slot = slot_held(st, segment->ids[row]);
             if (slot != NULL) slot->row = row;
         }
     }
@@ -742,7 +752,7 @@ static nmo_status_t storage_remove(nmo_world_t *world, nmo_object_id_t id)
 {
     ws_storage_t *st = storage_of(world);
     if (st->hook_depth != 0) return NMO_ERR_INVALID_STATE;
-    ws_slot_t *slot = slot_of(st, id);
+    ws_slot_t *slot = slot_held(st, id);
     if (slot == NULL) return NMO_ERR_NOT_FOUND;
     ws_segment_t *segment = segment_of(st, slot);
     uint32_t row = slot->row;
@@ -977,13 +987,13 @@ static nmo_object_id_t storage_named(const nmo_world_t *world, const char *name,
 static void *storage_get(const nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c)
 {
     const ws_storage_t *st = storage_of(world);
+    const ws_slot_t *slot = slot_of(st, id);
+    if (slot == NULL) return NULL;
     const ws_component_t *component = component_of(st, c);
     if (component != NULL && component->kind == NMO_COMPONENT_SPARSE) {
         const uint32_t *entry = sparse_entry(component, id);
         return entry != NULL ? sparse_data(component, *entry) : NULL;
     }
-    const ws_slot_t *slot = slot_of(st, id);
-    if (slot == NULL) return NULL;
     nmo_world_row_t row = row_at(segment_of(st, slot), slot->row);
     return nmo_world_row_get(&row, c);
 }
@@ -1008,8 +1018,9 @@ static nmo_object_id_t storage_ref_id(const nmo_world_t *world, nmo_object_id_t 
 static bool storage_ref_to(const nmo_world_t *world, nmo_object_id_t holder,
                            nmo_object_id_t target, nmo_ref_t *out)
 {
+    /* As over the documents, an object the engine hid can still be referenced */
     const ws_storage_t *st = storage_of(world);
-    if (slot_of(st, holder) == NULL || (target != 0 && slot_of(st, target) == NULL)) {
+    if (slot_held(st, holder) == NULL || (target != 0 && slot_held(st, target) == NULL)) {
         return false;
     }
     *out = nmo_ref_from_id(target);
@@ -1021,6 +1032,17 @@ static bool storage_ref_to(const nmo_world_t *world, nmo_object_id_t holder,
 static bool storage_writable(nmo_world_t *world, nmo_object_id_t id)
 {
     return slot_of(storage_of(world), id) != NULL;
+}
+
+/* A hidden object keeps its ID, record, row and state, and goes out of the reads and walks (its
+   row's live bit clear) until shown again */
+static nmo_status_t storage_set_hidden(nmo_world_t *world, nmo_object_id_t id, bool hidden)
+{
+    ws_storage_t *st = storage_of(world);
+    const ws_slot_t *slot = slot_held(st, id);
+    if (slot == NULL) return NMO_ERR_NOT_FOUND;
+    bit_set(segment_of(st, slot)->live, slot->row, !hidden);
+    return NMO_OK;
 }
 
 /* Every object's arrays go in the storage's arena */
@@ -1159,7 +1181,9 @@ static void storage_destroy(nmo_world_t *world)
     for (uint32_t s = 0; s < st->segment_count; s++) {
         const ws_segment_t *segment = st->segments[s];
         for (uint32_t row = 0; row < segment->count; row++) {
-            if (bit_get(segment->live, row)) {
+            /* hidden objects too: a row whose ID's slot is this row */
+            const ws_slot_t *slot = slot_held(st, segment->ids[row]);
+            if (slot != NULL && st->segments[slot->segment - 1u] == segment && slot->row == row) {
                 run_column_hooks(world, st, segment, row, WS_HOOK_REMOVE);
             }
         }
@@ -1216,6 +1240,7 @@ const nmo_world_backend_t nmo_world_storage_backend = {
     .named = storage_named,
     .writable = storage_writable,
     .writable_in_place = storage_writable,
+    .set_hidden = storage_set_hidden,
     .arena = storage_arena,
     .set_name = storage_set_name,
     .set_flags = storage_set_flags,

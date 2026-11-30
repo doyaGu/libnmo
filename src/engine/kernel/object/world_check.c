@@ -473,6 +473,16 @@ static nmo_status_t check_copy_state(nmo_world_t *world, nmo_object_id_t copy,
     return status;
 }
 
+static nmo_status_t check_set_hidden(nmo_world_t *world, nmo_object_id_t id, bool hidden)
+{
+    nmo_status_t status = documents->set_hidden(world, id, hidden);
+    eng_world_check_t *check = mirroring(engine_of(world));
+    if (status != NMO_OK || check == NULL) return status;
+    nmo_status_t mirrored = nmo_world_set_hidden(check->storage, id, hidden);
+    if (mirrored != NMO_OK) differ(check, "hidden", id, "status %d", (int)mirrored);
+    return status;
+}
+
 /* An object taken out of its document leaves the storage world too */
 static nmo_status_t check_remove(nmo_world_t *world, nmo_object_id_t id)
 {
@@ -543,6 +553,7 @@ static const nmo_world_backend_t check_backend = {
     .named = check_named,
     .writable = check_writable,
     .writable_in_place = check_writable_in_place,
+    .set_hidden = check_set_hidden,
     .arena = check_arena,
     .set_name = check_set_name,
     .set_flags = check_set_flags,

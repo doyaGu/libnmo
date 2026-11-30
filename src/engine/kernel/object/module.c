@@ -432,6 +432,12 @@ nmo_object_id_t nmo_engine_object_script(const nmo_engine_t *engine, nmo_object_
     return engine->nodes.data[engine->indexes.data[script]].id;
 }
 
+void eng_set_hidden(nmo_engine_t *engine, nmo_object_id_t id, bool hidden)
+{
+    (void)eng_map_put(&engine->destroyed, id, hidden ? 1 : -1);
+    (void)nmo_world_set_hidden(engine->world, id, hidden);
+}
+
 nmo_status_t eng_set_object_name(nmo_engine_t *engine, nmo_object_id_t id, const char *name)
 {
     return engine != NULL ? nmo_world_set_name(engine->world, id, name) : NMO_ERR_NOT_FOUND;

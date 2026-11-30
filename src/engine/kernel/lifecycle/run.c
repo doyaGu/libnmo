@@ -685,13 +685,13 @@ void eng_destroy_object_now(nmo_engine_t *engine, nmo_object_id_t id)
             int32_t script = *eng_index(engine, engine->objects.data[index].first_script);
             eng_destroy_object_now(engine, engine->nodes.data[script].id);
         }
-        eng_map_put(&engine->destroyed, id, 1);
+        eng_set_hidden(engine, id, true);
         eng_forget_messages_for_object(engine, id);
         return;
     }
     int32_t node = eng_map_get(&engine->node_map, id);
     if (node >= 0) eng_retire_behavior(engine, node);
-    eng_map_put(&engine->destroyed, id, 1);
+    eng_set_hidden(engine, id, true);
     eng_forget_messages_for_object(engine, id);
 }
 

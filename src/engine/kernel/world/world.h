@@ -49,6 +49,7 @@ typedef struct nmo_world_backend {
        points to go */
     bool (*writable)(nmo_world_t *world, nmo_object_id_t id);
     bool (*writable_in_place)(nmo_world_t *world, nmo_object_id_t id);
+    nmo_status_t (*set_hidden)(nmo_world_t *world, nmo_object_id_t id, bool hidden);
     nmo_arena_t *(*arena)(nmo_world_t *world, nmo_object_id_t id);
     nmo_status_t (*set_name)(nmo_world_t *world, nmo_object_id_t id, const char *name);
     nmo_status_t (*set_flags)(nmo_world_t *world, nmo_object_id_t id, uint32_t flags);
@@ -142,6 +143,11 @@ nmo_object_id_t nmo_world_named(const nmo_world_t *world, const char *name, nmo_
    the documents a no-op: Object Copy's session copied their states, which are current there. */
 nmo_status_t nmo_world_copy_state(nmo_world_t *world, nmo_object_id_t copy, nmo_object_id_t original,
                                   nmo_object_id_map_fn map, void *user);
+/* Hide object `id`, or show it again: hidden, it keeps its ID, name and state but no read or walk
+   finds it, and a reference to it reads as none; it can still be referenced (nmo_world_ref_to)
+   and removed. What the engine destroys, or takes away for a while (an array shortcut's
+   replacement), is hidden. */
+nmo_status_t nmo_world_set_hidden(nmo_world_t *world, nmo_object_id_t id, bool hidden);
 /* The arena for the arrays object `id`'s state points to, its state made writable first as
    nmo_world_get_mut makes it (read the state after this call): over the documents the live
    arena of the document that holds it, over storage the world's own. NULL for no object or out

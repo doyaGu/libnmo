@@ -98,6 +98,9 @@ int32_t eng_module_owner_index(const nmo_engine_t *engine, const eng_module_t *m
 nmo_status_t eng_own_module(nmo_engine_t *engine, int32_t module);
 /* Ensure the module owning `id` has a private live copy before mutating its object state. */
 bool eng_own_object_module(nmo_engine_t *engine, nmo_object_id_t id);
+/* Hide `id` (destroyed, or a shortcut replacement taken away for a while) or show it again: the
+   engine's destroyed map and the world (nmo_world_set_hidden) together */
+void eng_set_hidden(nmo_engine_t *engine, nmo_object_id_t id, bool hidden);
 /* Rename `id` through the world (nmo_world_set_name) */
 nmo_status_t eng_set_object_name(nmo_engine_t *engine, nmo_object_id_t id, const char *name);
 /* The names the engine gives objects of a document it shares, which it never writes: whether

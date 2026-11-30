@@ -738,6 +738,68 @@ TEST(world_storage, names_are_found_in_id_order)
     nmo_context_release(ctx);
 }
 
+/* A hidden object keeps its ID, name and state out of every read and walk until shown again; it
+   can still be referenced and removed, and a destroyed world still runs its hooks */
+TEST(world_storage, a_hidden_object_is_out_of_sight_until_shown)
+{
+    nmo_context_t *ctx = NULL;
+    nmo_world_t *world = open_world(&ctx, &g_heap);
+    ASSERT_NOT_NULL(world);
+    hook_log_t log = {0};
+    nmo_component_id_t column = 0;
+    nmo_class_id_t carriers[] = {NMO_CID_3DENTITY};
+    nmo_component_desc_t desc = {
+        .kind = NMO_COMPONENT_COLUMN, .size = 4, .align = 4, .classes = carriers, .class_count = 1,
+        .hooks = {.user = &log, .remove = on_remove},
+    };
+    ASSERT_EQ(NMO_OK, nmo_world_register_component(world, &desc, &column));
+    nmo_object_id_t first = 0;
+    ASSERT_EQ(NMO_OK, nmo_world_reserve(world, 8, &first));
+    for (nmo_object_id_t id = 1; id <= 4; id++) {
+        ASSERT_EQ(NMO_OK, nmo_world_add(world, id, NMO_CID_3DENTITY, id == 2 ? "hidden" : NULL));
+    }
+    nmo_3dentity_state_t *state = nmo_world_get_mut(world, 2, NMO_CID_3DENTITY);
+    ASSERT_NOT_NULL(state);
+    state->world_matrix[12] = 5.0f;
+    ASSERT_EQ(NMO_OK, nmo_world_set_hidden(world, 2, true));
+    ASSERT_FALSE(nmo_world_has(world, 2));
+    ASSERT_NULL(nmo_world_get(world, 2, NMO_CID_3DENTITY));
+    ASSERT_NULL(nmo_world_get_mut(world, 2, NMO_CID_3DENTITY));
+    ASSERT_NULL(nmo_world_name(world, 2));
+    ASSERT_NULL(nmo_world_get(world, 2, column));
+    ASSERT_EQ(0u, nmo_world_named(world, "hidden", 0, NULL, NULL));
+    nmo_ref_t ref = nmo_ref_from_id(0);
+    ASSERT_TRUE(nmo_world_ref_to(world, 1, 2, &ref));
+    ASSERT_EQ(0u, nmo_world_ref(world, 1, &ref));
+    ASSERT_EQ(NMO_ERR_ALREADY_EXISTS, nmo_world_add(world, 2, NMO_CID_GROUP, NULL));
+    nmo_object_id_t seen[4];
+    size_t count = 0;
+    nmo_world_iter_t it;
+    nmo_world_query_begin(world, &(nmo_world_query_desc_t){.order = NMO_WORLD_ORDER_ENGINE}, &it);
+    while (nmo_world_query_next(&it)) {
+        for (uint32_t i = 0; i < it.count && count < 4; i++) seen[count++] = it.ids[i];
+    }
+    ASSERT_EQ((size_t)3, count);
+    ASSERT_TRUE(seen[0] == 1 && seen[1] == 3 && seen[2] == 4);
+    /* Shown again as it was */
+    ASSERT_EQ(NMO_OK, nmo_world_set_hidden(world, 2, false));
+    ASSERT_STR_EQ("hidden", nmo_world_name(world, 2));
+    const nmo_3dentity_state_t *shown = nmo_world_get(world, 2, NMO_CID_3DENTITY);
+    ASSERT_NOT_NULL(shown);
+    ASSERT_FLOAT_EQ(5.0f, shown->world_matrix[12], 0.0f);
+    ASSERT_EQ(2u, nmo_world_ref(world, 1, &ref));
+    /* Hidden objects can be removed, and a world destroyed with one runs its hooks */
+    ASSERT_EQ(NMO_OK, nmo_world_set_hidden(world, 3, true));
+    ASSERT_EQ(NMO_OK, nmo_world_remove(world, 3));
+    ASSERT_EQ(1, log.removed);
+    ASSERT_EQ(NMO_ERR_NOT_FOUND, nmo_world_set_hidden(world, 3, false));
+    ASSERT_EQ(NMO_OK, nmo_world_set_hidden(world, 4, true));
+    ASSERT_EQ(NMO_ERR_NOT_FOUND, nmo_world_set_hidden(world, 0, true));
+    nmo_world_destroy(world);
+    ASSERT_EQ(4, log.removed);
+    nmo_context_release(ctx);
+}
+
 TEST(world_storage, refused_calls_change_nothing)
 {
     nmo_context_t *ctx = NULL;
@@ -1468,6 +1530,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(world_storage, stored_ids_are_world_ids);
     REGISTER_TEST(world_storage, arrays_go_in_the_worlds_arena);
     REGISTER_TEST(world_storage, names_are_found_in_id_order);
+    REGISTER_TEST(world_storage, a_hidden_object_is_out_of_sight_until_shown);
     REGISTER_TEST(world_storage, refused_calls_change_nothing);
     REGISTER_TEST(world_storage, create_needs_an_allocator_and_types);
     REGISTER_TEST(world_storage, a_load_copies_records_states_and_references);

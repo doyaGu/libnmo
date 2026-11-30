@@ -250,6 +250,13 @@ static bool document_writable(nmo_world_t *world, nmo_object_id_t id)
     return eng_own_object_module((nmo_engine_t *)world->impl, id);
 }
 
+/* The engine's destroyed map hides objects from every lookup over the documents already */
+static nmo_status_t document_set_hidden(nmo_world_t *world, nmo_object_id_t id, bool hidden)
+{
+    (void)hidden;
+    return eng_module_of(engine_of(world), id, NULL) != NULL ? NMO_OK : NMO_ERR_NOT_FOUND;
+}
+
 /* Already the engine's own: a document of its own or one it copied */
 static bool document_writable_in_place(nmo_world_t *world, nmo_object_id_t id)
 {
@@ -360,6 +367,7 @@ const nmo_world_backend_t eng_document_world_backend = {
     .named = document_named,
     .writable = document_writable,
     .writable_in_place = document_writable_in_place,
+    .set_hidden = document_set_hidden,
     .arena = document_arena,
     .set_name = document_set_name,
     .set_flags = document_set_flags,
