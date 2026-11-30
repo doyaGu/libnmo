@@ -249,11 +249,10 @@ static void sprite3d_apply(nmo_engine_t *engine, nmo_object_id_t id, const void 
 
 /* RCKSprite3D::PrepareDependencies: its material */
 static void sprite3d_prepare_dependencies(nmo_engine_t *engine, eng_copy_prepare_t *prepare,
-                                          nmo_object_id_t id, nmo_object_t *object)
+                                          nmo_object_id_t id, nmo_class_id_t class_id)
 {
-    (void)id;
-    const nmo_sprite3d_state_t *sprite =
-        nmo_type_query_object_get_ancestor_state_by_guid(engine->types, object, CKPGUID_SPRITE3D);
+    (void)class_id;
+    const nmo_sprite3d_state_t *sprite = nmo_world_get(engine->world, id, NMO_CID_SPRITE3D);
     if (sprite != NULL && (eng_copy_prepare_dependencies(prepare, NMO_CID_SPRITE3D) & 1u)) {
         eng_copy_prepare_ref(prepare, &sprite->material);
     }

@@ -251,8 +251,9 @@ void nmo_engine_entity2d_fill_rect(nmo_engine_t *engine, nmo_object_id_t target,
         entity->flags &= ~(uint32_t)CK_2DENTITY_USESRCRECT;
     } else {
         float image_w = 1.0f, image_h = 1.0f;
-        nmo_object_t *object = eng_find_object(engine, target);
-        eng_texture_t *bitmap = object != NULL && nmo_object_get_class_id(object) == NMO_CID_SPRITE
+        nmo_world_row_t object_row;
+        bool object_found = nmo_world_resolve(engine->world, target, &object_row);
+        eng_texture_t *bitmap = object_found && object_row.class_id == NMO_CID_SPRITE
                                     ? eng_texture(engine, target) : NULL;
         int32_t bw = 0, bh = 0;
         if (bitmap != NULL) {

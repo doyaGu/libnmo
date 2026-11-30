@@ -374,7 +374,7 @@ void eng_visuals_draw_marks(nmo_engine_t *engine, const visuals_callback_t *call
         }
         nmo_engine_draw_t *draw = eng_visuals_push_primitive(engine, callback->target, first, vertices[0].p);
         if (draw != NULL) {
-            draw->material = eng_find_object(engine, list->material) != NULL ? list->material : 0;
+            draw->material = nmo_world_has(engine->world, list->material) ? list->material : 0;
             draw->two_sided = true;
             draw->projection_z_scale = 1.001f;
             draw->transparent = transparent;

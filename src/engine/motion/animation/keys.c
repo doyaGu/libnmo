@@ -38,24 +38,19 @@ static bool bind_data(nmo_engine_t *engine, nmo_object_id_t animation, eng_anima
  * payloads stay in their module arenas, which outlive logical object deletion. */
 static bool capture_data(nmo_engine_t *engine)
 {
-    for (size_t m = 0; m < engine->modules.count; m++) {
-        const eng_module_t *module = &engine->modules.data[m];
-        size_t count = module->repo != NULL ? nmo_object_repository_get_count(module->repo) : 0u;
-        for (size_t i = 0; i < count; i++) {
-            const nmo_object_t *object = nmo_object_repository_get_by_index(module->repo, i);
-            if (object == NULL || nmo_object_get_class_id(object) != NMO_CID_OBJECTANIMATION) continue;
-            nmo_object_id_t local = nmo_object_get_id(object);
-            if (!eng_module_has(module,local)) continue;
-            nmo_object_id_t id = eng_module_id(module,local); eng_animation_source_t source;
-            if (eng_map_get(&engine->animations.key_map,id) >= 0 || !eng_animation_source(engine,id,&source)) continue;
-            eng_animation_key_data_t *data = NULL;
-            for (size_t k = 0; source.keys != NULL && k < engine->animations.key_data.count; k++) {
-                eng_animation_key_data_t *candidate = engine->animations.key_data.data[k];
-                if (candidate->origin == source.keys || &candidate->state == source.keys) { data = candidate; break; }
-            }
-            if (data == NULL) data = new_data(engine,source.keys);
-            if (data == NULL || !bind_data(engine,id,data)) return false;
+    /* A destroyed animation has no source, so the walk's skipping it changes nothing */
+    nmo_world_iter_t it;
+    nmo_world_query_begin(engine->world, &(nmo_world_query_desc_t){.class_id = NMO_CID_OBJECTANIMATION}, &it);
+    while (nmo_world_query_next(&it)) {
+        nmo_object_id_t id = it.ids[0]; eng_animation_source_t source;
+        if (eng_map_get(&engine->animations.key_map,id) >= 0 || !eng_animation_source(engine,id,&source)) continue;
+        eng_animation_key_data_t *data = NULL;
+        for (size_t k = 0; source.keys != NULL && k < engine->animations.key_data.count; k++) {
+            eng_animation_key_data_t *candidate = engine->animations.key_data.data[k];
+            if (candidate->origin == source.keys || &candidate->state == source.keys) { data = candidate; break; }
         }
+        if (data == NULL) data = new_data(engine,source.keys);
+        if (data == NULL || !bind_data(engine,id,data)) return false;
     }
     return true;
 }

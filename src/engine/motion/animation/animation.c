@@ -41,9 +41,10 @@ typedef struct anim_quat {
 
 static const nmo_objectanimation_state_t *anim_state(const nmo_engine_t *engine, nmo_object_id_t id)
 {
-    nmo_object_t *object = eng_find_object(engine, id);
-    return eng_map_get(&engine->destroyed,id) < 0 && object != NULL && nmo_object_get_class_id(object) == NMO_CID_OBJECTANIMATION
-        ? (const nmo_objectanimation_state_t *)nmo_object_get_state(object) : NULL;
+    nmo_world_row_t object_row;
+    bool object_found = nmo_world_resolve(engine->world, id, &object_row);
+    return eng_map_get(&engine->destroyed,id) < 0 && object_found && object_row.class_id == NMO_CID_OBJECTANIMATION
+        ? (const nmo_objectanimation_state_t *)nmo_world_row_get(&object_row, NMO_CID_OBJECTANIMATION) : NULL;
 }
 
 static nmo_object_id_t anim_shared_next(const nmo_engine_t *engine, nmo_object_id_t id)
@@ -998,7 +999,7 @@ nmo_status_t eng_object_animation_capture_transition(nmo_engine_t *engine, nmo_o
     }
     nmo_arena_t *arena = eng_animation_edit_arena(engine,result);
     if (arena == NULL) return NMO_ERR_NOMEM;
-    nmo_objectanimation_state_t *target = nmo_object_get_state(eng_find_object(engine,result));
+    nmo_objectanimation_state_t *target = nmo_world_get_mut(engine->world, result, NMO_CID_OBJECTANIMATION);
     nmo_objectanimation_state_t generated = {.base=target->base,.format=CKOBJANIM_FORMAT_CONTROLLERS,
         .flags=target->flags & ~CK_OBJECTANIMATION_MERGED,.has_length=1,.length=length,.merge_factor=0.5f};
     /* A retargeted channel can belong to another module. Its live engine
@@ -1050,7 +1051,7 @@ nmo_status_t eng_object_animation_transition(nmo_engine_t *engine, nmo_object_id
     nmo_status_t status = eng_object_animation_capture_transition(engine,result,from,from_step,to,to_step,length,velocity,dont_turn,starting,&generated);
     if (status == NMO_OK && !eng_object_animation_set_entity(engine,result,eng_object_animation_entity(engine,to))) return NMO_ERR_NOMEM;
     if (status == NMO_OK) {
-        *(nmo_objectanimation_state_t *)nmo_object_get_state(eng_find_object(engine,result)) = generated;
+        *(nmo_objectanimation_state_t *)nmo_world_get_mut(engine->world, result, NMO_CID_OBJECTANIMATION) = generated;
         eng_animation_keys_changed(engine,result,&generated);
     }
     return status;
@@ -1167,11 +1168,12 @@ bool eng_object_animation_set_frame(nmo_engine_t *engine, nmo_object_id_t animat
 
 bool eng_animation_set_step(nmo_engine_t *engine, nmo_object_id_t animation, float step)
 {
-    nmo_object_t *object = eng_find_object(engine, animation);
-    if (object != NULL && nmo_object_get_class_id(object) == NMO_CID_ANIMATION) {
+    nmo_world_row_t object_row;
+    bool object_found = nmo_world_resolve(engine->world, animation, &object_row);
+    if (object_found && object_row.class_id == NMO_CID_ANIMATION) {
         return eng_animation_set_current_step(engine, animation, step);
     }
-    if (object == NULL || nmo_object_get_class_id(object) != NMO_CID_KEYEDANIMATION) {
+    if (!object_found || object_row.class_id != NMO_CID_KEYEDANIMATION) {
         return eng_object_animation_set_step(engine, animation, step);
     }
     return eng_keyed_animation_set_step(engine, animation, step);

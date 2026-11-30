@@ -462,7 +462,7 @@ static void prepare_object(copy_set_t *set, nmo_object_t *object, nmo_object_id_
     /* The modules' classes: a target camera's target, a place's portals, a 3D sprite's or 2D
        entity's material, a 2D entity's children, a mesh's or material's dependencies, a
        character's floor (kernel/object/object_kind.h) */
-    eng_object_kinds_prepare(engine, set, class_id, id, object);
+    eng_object_kinds_prepare(engine, set, class_id, id);
 }
 
 void eng_copy_prepare_object(eng_copy_prepare_t *prepare_set, nmo_object_id_t id)

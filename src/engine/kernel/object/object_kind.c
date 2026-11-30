@@ -138,12 +138,12 @@ void eng_saved_parts_release(nmo_allocator_t *storage, eng_saved_parts_t *parts)
 }
 
 void eng_object_kinds_prepare(nmo_engine_t *engine, eng_copy_prepare_t *prepare, nmo_class_id_t class_id,
-                              nmo_object_id_t id, nmo_object_t *object)
+                              nmo_object_id_t id)
 {
     for (size_t i = 0; i < engine->object_kinds.count; i++) {
         const eng_object_kind_t *kind = engine->object_kinds.data[i];
         if (kind->prepare_dependencies != NULL && kind_applies(engine, kind, class_id)) {
-            kind->prepare_dependencies(engine, prepare, id, object);
+            kind->prepare_dependencies(engine, prepare, id, class_id);
         }
     }
 }

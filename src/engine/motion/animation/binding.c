@@ -14,8 +14,8 @@
 static const nmo_objectanimation_state_t *binding_part(const nmo_engine_t *engine, nmo_object_id_t id)
 {
     if (eng_map_get(&engine->destroyed,id) >= 0) return NULL;
-    nmo_object_t *object = eng_find_object(engine,id);
-    return object != NULL && nmo_object_get_class_id(object) == NMO_CID_OBJECTANIMATION ? nmo_object_get_state(object) : NULL;
+    nmo_world_row_t row;
+    return nmo_world_resolve(engine->world, id, &row) && row.class_id == NMO_CID_OBJECTANIMATION ? nmo_world_row_get(&row, NMO_CID_OBJECTANIMATION) : NULL;
 }
 
 static eng_animation_binding_t *binding_runtime(nmo_engine_t *engine, nmo_object_id_t id)
@@ -98,7 +98,7 @@ nmo_status_t nmo_engine_character_bind_animation(nmo_engine_t *engine, nmo_objec
     nmo_status_t status = eng_character_add_animation(engine, character, animation);
     if (status != NMO_OK) return status;
     if (nmo_world_class(engine->world, animation) != NMO_CID_KEYEDANIMATION) return NMO_OK;
-    const nmo_keyedanimation_state_t *state = nmo_object_get_state(eng_find_object(engine, animation));
+    const nmo_keyedanimation_state_t *state = nmo_world_get(engine->world, animation, NMO_CID_KEYEDANIMATION);
     if (state->animation_ids == NULL) return NMO_OK;
     const size_t parts = eng_character_bodypart_count(engine, character);
     size_t attributed = 0;

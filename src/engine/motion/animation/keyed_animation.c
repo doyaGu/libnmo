@@ -8,8 +8,9 @@
 
 static const void *keyed_state(const nmo_engine_t *engine, nmo_object_id_t id, uint32_t class_id)
 {
-    nmo_object_t *object = eng_find_object(engine, id);
-    return object != NULL && nmo_object_get_class_id(object) == class_id ? nmo_object_get_state(object) : NULL;
+    nmo_world_row_t row;
+    return nmo_world_resolve(engine->world, id, &row) && row.class_id == class_id
+        ? nmo_world_row_get(&row, (nmo_component_id_t)class_id) : NULL;
 }
 
 static const nmo_objectanimation_state_t *keyed_part(const nmo_engine_t *engine, nmo_object_id_t id)
@@ -54,14 +55,11 @@ static eng_keyed_animation_t *keyed_runtime(nmo_engine_t *engine, nmo_object_id_
 static nmo_status_t load_animations(nmo_engine_t *engine, void *manager_state, const eng_range_t *range)
 {
     (void)manager_state;
-    const eng_module_t *module = &engine->modules.data[range->module];
-    size_t count = module->repo != NULL ? nmo_object_repository_get_count(module->repo) : 0u;
-    for (size_t i = 0; i < count; i++) {
-        nmo_object_t *object = nmo_object_repository_get_by_index(module->repo, i);
-        if (object == NULL) continue;
-        nmo_object_id_t id = nmo_object_get_id(object);
-        if (id < range->first || id > range->last || nmo_object_get_class_id(object) != NMO_CID_KEYEDANIMATION) continue;
-        if (keyed_runtime(engine, eng_module_id(module, id)) == NULL) return NMO_ERR_NOMEM;
+    nmo_world_query_desc_t desc = eng_range_query(engine, range, NMO_CID_KEYEDANIMATION, false);
+    nmo_world_iter_t it;
+    nmo_world_query_begin(engine->world, &desc, &it);
+    while (nmo_world_query_next(&it)) {
+        if (keyed_runtime(engine, it.ids[0]) == NULL) return NMO_ERR_NOMEM;
     }
     return NMO_OK;
 }
@@ -176,7 +174,7 @@ bool eng_animation_root_offset(const nmo_engine_t *engine, nmo_object_id_t anima
     int32_t index = eng_map_get(&engine->animations.parents, animation);
     if (index < 0) return false;
     const eng_keyed_animation_t *runtime = &engine->animations.keyed.data[index];
-    if (runtime->root_animation != animation || eng_find_object(engine, runtime->id) == NULL) return false;
+    if (runtime->root_animation != animation || !nmo_world_has(engine->world, runtime->id)) return false;
     *out = runtime->offset;
     return true;
 }
@@ -304,7 +302,7 @@ static bool keyed_order(nmo_engine_t *engine, eng_keyed_animation_t *runtime,
         float contribution = -1e30f;
         if (character != 0 && keyed_part(engine, id) != NULL) {
             contribution = -1e10f;
-            if (entity != 0 && eng_find_object(engine, entity) != NULL && eng_entity_index(engine, entity) >= 0) {
+            if (entity != 0 && nmo_world_has(engine->world, entity) && eng_entity_index(engine, entity) >= 0) {
                 contribution = entity == runtime->root_entity || entity == floor ? 1e30f : eng_animation_contribution(engine, id);
             }
         }

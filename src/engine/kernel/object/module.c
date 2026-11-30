@@ -527,6 +527,19 @@ nmo_object_id_t nmo_engine_object_named(const nmo_engine_t *engine, const char *
     return eng_object_named(engine, name, (uint32_t)class_id);
 }
 
+nmo_world_query_desc_t eng_range_query(const nmo_engine_t *engine, const eng_range_t *range, nmo_class_id_t class_id,
+                                       bool derived)
+{
+    const eng_module_t *module = &engine->modules.data[range->module];
+    return (nmo_world_query_desc_t){
+        .class_id = class_id,
+        .derived = derived,
+        .order = NMO_WORLD_ORDER_ENGINE,
+        .first_id = eng_module_id(module, range->first),
+        .last_id = eng_module_id(module, range->last),
+    };
+}
+
 int32_t nmo_engine_object_class(const nmo_engine_t *engine, nmo_object_id_t id)
 {
     nmo_object_t *object = eng_find_object(engine, id);

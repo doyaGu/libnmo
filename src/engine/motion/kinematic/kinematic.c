@@ -30,8 +30,8 @@ static bool ik_decompose(float **a, int m, int n, float *w, float **v, float *rv
 static const nmo_kinematicchain_state_t *ik_chain(const nmo_engine_t *engine, nmo_object_id_t chain)
 {
     if (engine == NULL || eng_map_get(&engine->destroyed,chain) >= 0) return NULL;
-    nmo_object_t *object = eng_find_object(engine,chain);
-    return object != NULL && nmo_object_get_class_id(object) == NMO_CID_KINEMATICCHAIN ? nmo_object_get_state(object) : NULL;
+    nmo_world_row_t row;
+    return nmo_world_resolve(engine->world, chain, &row) && row.class_id == NMO_CID_KINEMATICCHAIN ? nmo_world_row_get(&row, NMO_CID_KINEMATICCHAIN) : NULL;
 }
 
 static nmo_object_id_t ik_live_body(const nmo_engine_t *engine, nmo_object_id_t id)
@@ -193,9 +193,10 @@ static bool ik_rotate(nmo_engine_t *engine, ik_body_t *bodies, size_t count,
 
 static bool ik_prepare_body(nmo_engine_t *engine, ik_body_t *body, int32_t entity)
 {
-    nmo_object_t *object = eng_find_object(engine,engine->entities.data[entity].id);
-    if (object == NULL || nmo_object_get_class_id(object) != NMO_CID_BODYPART) return false;
-    const nmo_bodypart_state_t *state = nmo_object_get_state(object);
+    nmo_world_row_t object_row;
+    bool object_found = nmo_world_resolve(engine->world, engine->entities.data[entity].id, &object_row);
+    if (!object_found || object_row.class_id != NMO_CID_BODYPART) return false;
+    const nmo_bodypart_state_t *state = nmo_world_row_get(&object_row, NMO_CID_BODYPART);
     body->entity = entity; body->joint = state->rotation_joint;
     body->original = engine->entities.data[entity].local;
     body->locked = (body->joint.flags & 7) == 0;

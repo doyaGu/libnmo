@@ -55,7 +55,7 @@ struct eng_object_kind {
     /* CKObject::PrepareDependencies: the objects a copy or delete of this one brings, after the
        kernel's (its attributes, a 3D entity's children and mesh, a group's or array's objects) */
     void (*prepare_dependencies)(nmo_engine_t *engine, eng_copy_prepare_t *prepare,
-                                 nmo_object_id_t id, nmo_object_t *object);
+                                 nmo_object_id_t id, nmo_class_id_t class_id);
     /* CKObject::Copy: `copy` takes the run time members of `original`, after the kernel's own
        (attributes, curves, arrays, groups); NMO_ERR_NOMEM fails the copy */
     nmo_status_t (*copy)(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
@@ -115,7 +115,7 @@ void eng_saved_parts_apply(nmo_engine_t *engine, nmo_object_id_t id, const eng_s
 void eng_saved_parts_release(nmo_allocator_t *storage, eng_saved_parts_t *parts);
 /* Every kind of the class's prepare_dependencies, copy or remap_dependencies, in order */
 void eng_object_kinds_prepare(nmo_engine_t *engine, eng_copy_prepare_t *prepare, nmo_class_id_t class_id,
-                              nmo_object_id_t id, nmo_object_t *object);
+                              nmo_object_id_t id);
 nmo_status_t eng_object_kinds_copy(nmo_engine_t *engine, nmo_class_id_t class_id, nmo_object_id_t original,
                                    nmo_object_id_t copy, const eng_copy_t *set);
 void eng_object_kinds_remap(nmo_engine_t *engine, nmo_class_id_t class_id, nmo_object_id_t original,

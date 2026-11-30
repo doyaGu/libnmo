@@ -141,9 +141,9 @@ const eng_manager_desc_t eng_portals_desc = {
 
 /* RCKPlace::PrepareDependencies: its portals */
 static void place_prepare_dependencies(nmo_engine_t *engine, eng_copy_prepare_t *prepare,
-                                       nmo_object_id_t id, nmo_object_t *object)
+                                       nmo_object_id_t id, nmo_class_id_t class_id)
 {
-    (void)object;
+    (void)class_id;
     if ((eng_copy_prepare_dependencies(prepare, NMO_CID_PLACE) & 1u) == 0) return;
     for (size_t i = 0; ; i++) {
         const eng_portal_list_t *links = eng_place_portals(engine, id);

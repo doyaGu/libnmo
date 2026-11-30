@@ -687,8 +687,9 @@ nmo_object_id_t eng_mesh_duplicate(nmo_engine_t *engine, nmo_object_id_t model, 
     nmo_object_id_t id = from != NULL ? eng_create_related_object_with_options(engine, model, NMO_CID_MESH,
                                                                                  name, false) : 0;
     const eng_module_t *module = id != 0 ? eng_module_of(engine, id, NULL) : NULL;
-    nmo_object_t *object = id != 0 ? eng_find_object(engine, id) : NULL;
-    nmo_mesh_state_t *state = object != NULL ? (nmo_mesh_state_t *)nmo_object_get_state(object) : NULL;
+    nmo_world_row_t object_row;
+    bool object_found = nmo_world_resolve((id != 0) ? engine->world : NULL, id, &object_row);
+    nmo_mesh_state_t *state = object_found ? (nmo_mesh_state_t *)nmo_world_row_get(&object_row, NMO_CID_MESH) : NULL;
     nmo_arena_t *arena = module != NULL ? eng_module_arena(engine, module) : NULL;
     if (arena == NULL || state == NULL) {
         return 0;
@@ -980,8 +981,9 @@ nmo_object_id_t eng_create_mesh(nmo_engine_t *engine, const char *name, int32_t 
 {
     nmo_object_id_t id = vertex_count >= 0 && face_count >= 0 ? eng_create_object(engine, NMO_CID_MESH, name) : 0;
     const eng_module_t *module = id != 0 ? eng_module_of(engine, id, NULL) : NULL;
-    nmo_object_t *object = id != 0 ? eng_find_object(engine, id) : NULL;
-    nmo_mesh_state_t *state = object != NULL ? (nmo_mesh_state_t *)nmo_object_get_state(object) : NULL;
+    nmo_world_row_t object_row;
+    bool object_found = nmo_world_resolve((id != 0) ? engine->world : NULL, id, &object_row);
+    nmo_mesh_state_t *state = object_found ? (nmo_mesh_state_t *)nmo_world_row_get(&object_row, NMO_CID_MESH) : NULL;
     if (module == NULL || module->live == NULL || state == NULL) {
         return 0;
     }
@@ -1207,10 +1209,10 @@ const eng_manager_desc_t eng_meshes_desc = {
 
 /* RCKMesh::PrepareDependencies: its materials */
 static void mesh_prepare_dependencies(nmo_engine_t *engine, eng_copy_prepare_t *prepare,
-                                      nmo_object_id_t id, nmo_object_t *object)
+                                      nmo_object_id_t id, nmo_class_id_t class_id)
 {
-    const nmo_mesh_state_t *state =
-        nmo_type_query_object_get_ancestor_state_by_guid(engine->types, object, CKPGUID_MESH);
+    (void)class_id;
+    const nmo_mesh_state_t *state = nmo_world_get(engine->world, id, NMO_CID_MESH);
     if (state == NULL || (eng_copy_prepare_dependencies(prepare, NMO_CID_MESH) & 1u) == 0) return;
     const eng_mesh_copy_t *live = eng_mesh_copy_find(engine, id);
     if (live != NULL && live->groups != NULL) {

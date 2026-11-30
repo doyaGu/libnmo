@@ -446,7 +446,7 @@ bool nmo_engine_block_rename_input_sources(nmo_engine_block_t *block, uint32_t c
         edits[i].pin = eng_node_param(engine, node->first_pin, node->pin_count, i);
         if (edits[i].pin == NULL) break;
         edits[i].source = eng_param_real_source(engine, edits[i].pin);
-        if (edits[i].source != NULL && eng_find_object(engine, edits[i].source->id) == NULL) {
+        if (edits[i].source != NULL && !nmo_world_has(engine->world, edits[i].source->id)) {
             edits[i].source = NULL;
         }
         edits[i].pin_name = eng_storage_strdup(engine->region_storage, names[i]);

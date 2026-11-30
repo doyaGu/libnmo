@@ -391,9 +391,9 @@ static void camera_apply(nmo_engine_t *engine, nmo_object_id_t id, const void *d
 
 /* RCKTargetCamera::PrepareDependencies: its target */
 static void camera_prepare_dependencies(nmo_engine_t *engine, eng_copy_prepare_t *prepare,
-                                        nmo_object_id_t id, nmo_object_t *object)
+                                        nmo_object_id_t id, nmo_class_id_t class_id)
 {
-    if (eng_is_child_class(engine, nmo_object_get_class_id(object), NMO_CID_TARGETCAMERA) &&
+    if (eng_is_child_class(engine, class_id, NMO_CID_TARGETCAMERA) &&
         (eng_copy_prepare_dependencies(prepare, NMO_CID_TARGETCAMERA) & 1u)) {
         eng_copy_prepare_object(prepare, eng_camera_target(engine, id));
     }

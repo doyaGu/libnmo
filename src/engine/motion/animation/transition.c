@@ -107,7 +107,7 @@ nmo_status_t eng_keyed_animation_transition(nmo_engine_t *engine, nmo_object_id_
     }
     nmo_arena_t *arena = eng_animation_edit_arena(engine,result);
     if (arena == NULL) { free(pairs); return NMO_ERR_NOMEM; }
-    const nmo_keyedanimation_state_t *old = nmo_object_get_state(eng_find_object(engine,result));
+    const nmo_keyedanimation_state_t *old = nmo_world_get(engine->world, result, NMO_CID_KEYEDANIMATION);
     size_t capacity = old->animation_count > out_count ? old->animation_count : out_count;
     nmo_object_id_t *ids = calloc(capacity != 0 ? capacity : 1,sizeof(*ids));
     nmo_object_id_t *entities = calloc(capacity != 0 ? capacity : 1,sizeof(*entities));
@@ -140,7 +140,7 @@ nmo_status_t eng_keyed_animation_transition(nmo_engine_t *engine, nmo_object_id_
     if (!eng_animation_set_character(engine,result,eng_animation_character(engine,result))) status = NMO_ERR_NOMEM;
     for (size_t i = 0; status == NMO_OK && i < count; i++) {
         if (!eng_animation_local_ref(engine,result,ids[i],&refs[i])) { status = NMO_ERR_INVALID_ARGUMENT; break; }
-        const nmo_objectanimation_state_t *state = nmo_object_get_state(eng_find_object(engine,ids[i]));
+        const nmo_objectanimation_state_t *state = nmo_world_get(engine->world, ids[i], NMO_CID_OBJECTANIMATION);
         states[i] = (nmo_objectanimation_state_t){.base=state->base,.format=CKOBJANIM_FORMAT_CONTROLLERS,.has_length=1,.length=length,.merge_factor=.5f};
         if (!eng_object_animation_set_entity(engine,ids[i],eng_object_animation_entity(engine,ids[i]))) status = NMO_ERR_NOMEM;
     }
@@ -163,10 +163,10 @@ nmo_status_t eng_keyed_animation_transition(nmo_engine_t *engine, nmo_object_id_
     if (status == NMO_OK) {
         for (size_t i = 0; i < count; i++) {
             eng_object_animation_set_entity(engine,ids[i],entities[i]);
-            *(nmo_objectanimation_state_t *)nmo_object_get_state(eng_find_object(engine,ids[i])) = states[i];
+            *(nmo_objectanimation_state_t *)nmo_world_get_mut(engine->world, ids[i], NMO_CID_OBJECTANIMATION) = states[i];
             eng_animation_keys_changed(engine,ids[i],&states[i]);
         }
-        *(nmo_keyedanimation_state_t *)nmo_object_get_state(eng_find_object(engine,result)) = generated;
+        *(nmo_keyedanimation_state_t *)nmo_world_get_mut(engine->world, result, NMO_CID_KEYEDANIMATION) = generated;
         eng_keyed_animation_refresh(engine,result);
         eng_keyed_animation_set_root_entity(engine,result,root);
         eng_animation_set_character(engine,result,character);

@@ -28,8 +28,7 @@
 static void eng_prepare_camera(nmo_engine_t *engine, size_t i)
 {
     const eng_entity_t *entity = &engine->entities.data[i];
-    nmo_object_t *object = entity->destroyed ? NULL : eng_find_object(engine, entity->id);
-    uint32_t class_id = object != NULL ? nmo_object_get_class_id(object) : 0;
+    uint32_t class_id = entity->destroyed ? 0 : nmo_world_class(engine->world, entity->id);
     const nmo_ref_t *target_ref = NULL;
     nmo_object_id_t target = 0;
     if (nmo_type_registry_is_class_derived_from(engine->types,class_id,NMO_CID_TARGETCAMERA)) {

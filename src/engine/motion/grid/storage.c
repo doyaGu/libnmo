@@ -142,9 +142,10 @@ static eng_grid_t *grid_of(nmo_engine_t *engine, nmo_object_id_t id)
 /* CKLayer::Load: its type from its name, its grid and the squares it saved */
 static void add_layer(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    const nmo_object_t *object = eng_find_object(engine, id);
+    nmo_world_row_t object_row;
+    bool object_found = nmo_world_resolve(engine->world, id, &object_row);
     const nmo_layer_state_t *state =
-        object != NULL ? (const nmo_layer_state_t *)nmo_object_get_state(object) : NULL;
+        object_found ? (const nmo_layer_state_t *)nmo_world_row_get(&object_row, NMO_CID_LAYER) : NULL;
     eng_layer_t *layer = NULL;
     if (state == NULL || !ENG_RUNTIME_PUSH(engine, engine->grids.layers, layer)) {
         return;
@@ -175,9 +176,10 @@ static void add_layer(nmo_engine_t *engine, nmo_object_id_t id)
 
 static void add_grid(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    const nmo_object_t *object = eng_find_object(engine, id);
+    nmo_world_row_t object_row;
+    bool object_found = nmo_world_resolve(engine->world, id, &object_row);
     const nmo_grid_state_t *state =
-        object != NULL ? (const nmo_grid_state_t *)nmo_object_get_state(object) : NULL;
+        object_found ? (const nmo_grid_state_t *)nmo_world_row_get(&object_row, NMO_CID_GRID) : NULL;
     eng_grid_t *grid = NULL;
     if (state == NULL || !ENG_RUNTIME_PUSH(engine, engine->grids.grids, grid)) {
         return;
@@ -291,7 +293,7 @@ eng_grid_snapshot_t *eng_grid_capture(nmo_engine_t *engine, nmo_object_id_t id)
     if (snapshot->layers == NULL) goto fail;
     for (size_t i = 0; i < grid->layers.count; i++) {
         const eng_layer_t *layer = layer_of(engine, grid->layers.data[i]);
-        if (layer == NULL || eng_find_object(engine, layer->id) == NULL) continue;
+        if (layer == NULL || !nmo_world_has(engine->world, layer->id)) continue;
         eng_layer_t *saved = &snapshot->layers[snapshot->count++];
         *saved = *layer;
         if (layer->count > 0) {
@@ -331,7 +333,7 @@ static void install_layer_squares(nmo_allocator_t *allocator, eng_layer_t *dest,
 static eng_layer_t *layer_to_restore(nmo_engine_t *engine, nmo_object_id_t grid, nmo_object_id_t id)
 {
     eng_layer_t *layer = layer_of(engine, id);
-    return layer != NULL && layer->grid == grid && eng_find_object(engine, id) != NULL ? layer : NULL;
+    return layer != NULL && layer->grid == grid && nmo_world_has(engine->world, id) ? layer : NULL;
 }
 
 void eng_grid_restore(nmo_engine_t *engine, nmo_object_id_t id, const eng_grid_snapshot_t *snapshot)
@@ -398,7 +400,7 @@ bool eng_grid_copy_values(nmo_engine_t *engine, nmo_object_id_t original, nmo_ob
 
 bool eng_grid_active(nmo_engine_t *engine, const eng_grid_t *grid)
 {
-    return grid != NULL && eng_find_object(engine, grid->id) != NULL && eng_in_scene(engine, grid->id) &&
+    return grid != NULL && nmo_world_has(engine->world, grid->id) && eng_in_scene(engine, grid->id) &&
            nmo_engine_object_is_active(engine, grid->id);
 }
 

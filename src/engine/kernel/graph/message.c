@@ -710,7 +710,7 @@ nmo_engine_message_t *nmo_engine_block_retain_received_message(const nmo_engine_
     const eng_received_t *entry = eng_last_frame_message(block->engine, receiver, position);
     if (entry == NULL || entry->type != type) return NULL;
     nmo_engine_message_retain(entry->message);
-    if (sender != NULL) *sender = eng_find_object(block->engine, entry->sender) != NULL ? entry->sender : 0;
+    if (sender != NULL) *sender = nmo_world_has(block->engine->world, entry->sender) ? entry->sender : 0;
     return entry->message;
 }
 

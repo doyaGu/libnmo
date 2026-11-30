@@ -334,9 +334,10 @@ bool nmo_engine_mesh_sphere(nmo_engine_t *engine, nmo_object_id_t mesh, nmo_vect
 
 static nmo_patchmesh_state_t *patch_state(const nmo_engine_t *engine, nmo_object_id_t mesh)
 {
-    nmo_object_t *object = engine != NULL && mesh != 0 ? eng_find_object(engine, mesh) : NULL;
-    return object != NULL && nmo_object_get_class_id(object) == NMO_CID_PATCHMESH
-               ? nmo_object_get_state(object)
+    nmo_world_row_t row;
+    return engine != NULL && mesh != 0 && nmo_world_resolve(engine->world, mesh, &row) &&
+                   row.class_id == NMO_CID_PATCHMESH
+               ? nmo_world_row_get(&row, NMO_CID_PATCHMESH)
                : NULL;
 }
 

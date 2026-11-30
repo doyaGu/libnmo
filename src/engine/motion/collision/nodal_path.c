@@ -95,7 +95,7 @@ static void graph_update_distance(nmo_engine_t *engine, nodal_graph_t *graph)
 {
     for (int32_t i = 0; i < graph->count;) {
         int32_t index = eng_entity_index(engine, graph->states[i].node);
-        if (index < 0 && eng_find_object(engine, graph->states[i].node) == NULL) {
+        if (index < 0 && !nmo_world_has(engine->world, graph->states[i].node)) {
             graph_delete_state(engine, graph, i); /* GetSafeEntity */
             continue;
         }

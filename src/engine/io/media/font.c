@@ -214,9 +214,10 @@ static void font_create_from_texture(nmo_engine_t *engine, eng_font_t *font, boo
         font->glyphs[k] = glyph;
     }
     /* The font texture's own transparency: its transparent color, else its alpha */
-    nmo_object_t *object = eng_find_object(engine, font->texture);
+    nmo_world_row_t object_row;
+    bool object_found = nmo_world_resolve(engine->world, font->texture, &object_row);
     const nmo_texture_state_t *state =
-        object != NULL ? (const nmo_texture_state_t *)nmo_object_get_state(object) : NULL;
+        object_found ? (const nmo_texture_state_t *)nmo_world_row_get(&object_row, NMO_CID_TEXTURE) : NULL;
     bool alpha = state == NULL || !state->is_transparent;
     uint32_t transparent = state != NULL && state->has_transparent_color ? state->transparent_color : 0;
     float upixel = 1.0f / tw;

@@ -651,9 +651,10 @@ bool eng_texture_resize(nmo_engine_t *engine, eng_texture_t *texture, int32_t wi
 static const nmo_texture_state_t *eng_texture_state(const nmo_engine_t *engine,
                                                    nmo_object_id_t texture)
 {
-    nmo_object_t *object = engine != NULL && texture != 0 ? eng_find_object(engine, texture) : NULL;
-    return object != NULL && nmo_object_get_class_id(object) == NMO_CID_TEXTURE
-               ? (const nmo_texture_state_t *)nmo_object_get_state(object)
+    nmo_world_row_t object_row;
+    bool object_found = nmo_world_resolve((engine != NULL && texture != 0) ? engine->world : NULL, texture, &object_row);
+    return object_found && object_row.class_id == NMO_CID_TEXTURE
+               ? (const nmo_texture_state_t *)nmo_world_row_get(&object_row, NMO_CID_TEXTURE)
                : NULL;
 }
 

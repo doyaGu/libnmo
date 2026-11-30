@@ -50,6 +50,10 @@ NMO_API nmo_class_id_t nmo_world_class(const nmo_world_t *world, nmo_object_id_t
 NMO_API const char *nmo_world_name(const nmo_world_t *world, nmo_object_id_t id);
 /** The object's CK_OBJECT flags, 0 for no object. */
 NMO_API uint32_t nmo_world_flags(const nmo_world_t *world, nmo_object_id_t id);
+/** Set the object's CK_OBJECT flags. */
+NMO_API void nmo_world_set_flags(nmo_world_t *world, nmo_object_id_t id, uint32_t flags);
+/** Rename the object. */
+NMO_API nmo_status_t nmo_world_set_name(nmo_world_t *world, nmo_object_id_t id, const char *name);
 /** Whether the object's class is `class_id` or derives from it. */
 NMO_API bool nmo_world_is_a(const nmo_world_t *world, nmo_object_id_t id, nmo_class_id_t class_id);
 
@@ -78,7 +82,7 @@ typedef struct nmo_world_row {
     nmo_class_id_t class_id;   /**< the object's class */
 } nmo_world_row_t;
 
-/** Fill `out` for the object; false for no object. */
+/** Fill `out` for the object; false for no object, and then `out` has no components. */
 NMO_API bool nmo_world_resolve(const nmo_world_t *world, nmo_object_id_t id, nmo_world_row_t *out);
 
 /** The row's component `c`, NULL when it has none. */
@@ -103,6 +107,8 @@ typedef struct nmo_world_query_desc {
     nmo_class_id_t class_id;   /**< the class to visit */
     bool derived;              /**< also its subclasses */
     nmo_world_order_t order;
+    /** Only objects with IDs in [first_id, last_id]; both 0 for all */
+    nmo_object_id_t first_id, last_id;
 } nmo_world_query_desc_t;
 
 /** A walk over the objects a query matches, a range at a time. */

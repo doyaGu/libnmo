@@ -3123,10 +3123,10 @@ static void forget_destroyed(gp_t *gp, nmo_engine_t *engine)
         if (p->target == 0 || p->function == st_finish) {
             continue;
         }
-        if (eng_find_object(engine, p->target) == NULL ||
-            (p->grid_start != 0 && eng_find_object(engine, p->grid_start) == NULL) ||
-            (p->grid_end != 0 && eng_find_object(engine, p->grid_end) == NULL) ||
-            (p->grid_search != 0 && eng_find_object(engine, p->grid_search) == NULL)) {
+        if (!nmo_world_has(engine->world, p->target) ||
+            (p->grid_start != 0 && !nmo_world_has(engine->world, p->grid_start)) ||
+            (p->grid_end != 0 && !nmo_world_has(engine->world, p->grid_end)) ||
+            (p->grid_search != 0 && !nmo_world_has(engine->world, p->grid_search))) {
             unregister_problem(gp, p->target, false);
             p->function = st_finish;
         }
@@ -3136,8 +3136,8 @@ static void forget_destroyed(gp_t *gp, nmo_engine_t *engine)
         if (f->state == FS_FINISH) {
             continue;
         }
-        if (eng_find_object(engine, f->target) == NULL || eng_find_object(engine, f->charac) == NULL ||
-            eng_find_object(engine, f->grid) == NULL) {
+        if (!nmo_world_has(engine->world, f->target) || !nmo_world_has(engine->world, f->charac) ||
+            !nmo_world_has(engine->world, f->grid)) {
             unregister_follow(gp, engine, f->path_id);
         }
     }
@@ -3265,7 +3265,7 @@ bool nmo_engine_grid_path_take(nmo_engine_t *engine, nmo_object_id_t target, nmo
     }
     case NMO_ENGINE_GRID_PATH_CURVE: {
         nmo_object_id_t curve = *value;
-        if (curve == 0 || eng_find_object(engine, curve) == NULL) {
+        if (curve == 0 || !nmo_world_has(engine->world, curve)) {
             curve = eng_create_object(engine, NMO_CID_CURVE, "Result Path");
             if (curve != 0) {
                 eng_add_to_level_scene(engine, curve);

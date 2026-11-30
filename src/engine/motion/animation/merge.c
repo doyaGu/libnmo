@@ -9,9 +9,7 @@
 
 static bool merge_name(nmo_engine_t *engine, nmo_object_id_t id, const char *name)
 {
-    nmo_object_id_t local = 0;
-    const eng_module_t *module = eng_module_of(engine,id,&local);
-    return module != NULL && nmo_object_repository_rename(module->repo,local,name) == NMO_OK;
+    return nmo_world_set_name(engine->world, id, name) == NMO_OK;
 }
 
 static void merge_ref(nmo_engine_t *engine, nmo_object_id_t owner, nmo_object_id_t target, nmo_ref_t *out)
@@ -66,7 +64,7 @@ static nmo_object_id_t merge_channel(nmo_engine_t *engine, nmo_object_id_t paren
     nmo_object_id_t child = eng_create_related_object(engine,parent,NMO_CID_OBJECTANIMATION);
     if (child == 0) return 0;
     nmo_arena_t *arena = eng_animation_edit_arena(engine,child);
-    nmo_objectanimation_state_t *state = nmo_object_get_state(eng_find_object(engine,child));
+    nmo_objectanimation_state_t *state = nmo_world_get_mut(engine->world, child, NMO_CID_OBJECTANIMATION);
     nmo_objectanimation_state_t generated = *state;
     if (arena == NULL || !merge_name(engine,child,nmo_engine_object_name(engine,first))) goto failed;
     if (second == 0 && source.keys != NULL) {
@@ -116,8 +114,8 @@ nmo_object_id_t eng_keyed_animation_merge(nmo_engine_t *engine, nmo_object_id_t 
         nmo_world_class(engine->world, second) != NMO_CID_KEYEDANIMATION) return 0;
     nmo_object_id_t character = eng_animation_character(engine,first);
     if (character == 0) return 0;
-    const nmo_keyedanimation_state_t *left = nmo_object_get_state(eng_find_object(engine,first));
-    const nmo_keyedanimation_state_t *right = nmo_object_get_state(eng_find_object(engine,second));
+    const nmo_keyedanimation_state_t *left = nmo_world_get(engine->world, first, NMO_CID_KEYEDANIMATION);
+    const nmo_keyedanimation_state_t *right = nmo_world_get(engine->world, second, NMO_CID_KEYEDANIMATION);
     float left_length = eng_animation_length(&left->base), right_length = eng_animation_length(&right->base);
     float length = right_length >= left_length ? right_length : left_length;
     if (!isfinite(length)) return 0;
@@ -151,7 +149,7 @@ nmo_object_id_t eng_keyed_animation_merge(nmo_engine_t *engine, nmo_object_id_t 
             count++;
         }
     }
-    nmo_keyedanimation_state_t *state = nmo_object_get_state(eng_find_object(engine,result));
+    nmo_keyedanimation_state_t *state = nmo_world_get_mut(engine->world, result, NMO_CID_KEYEDANIMATION);
     state->base.has_data = state->base.has_length = state->base.has_character = 1;
     state->base.length = length; state->has_merge = 1; state->merged = 1; state->merge_factor = .5f;
     state->animation_count = (uint32_t)count; state->animation_ids = refs;

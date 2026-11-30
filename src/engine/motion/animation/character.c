@@ -9,8 +9,8 @@
 static const nmo_character_state_t *character_state(const nmo_engine_t *engine, nmo_object_id_t id)
 {
     if (eng_map_get(&engine->destroyed, id) >= 0) return NULL;
-    nmo_object_t *object = eng_find_object(engine, id);
-    return object != NULL && nmo_object_get_class_id(object) == NMO_CID_CHARACTER ? nmo_object_get_state(object) : NULL;
+    nmo_world_row_t row;
+    return nmo_world_resolve(engine->world, id, &row) && row.class_id == NMO_CID_CHARACTER ? nmo_world_row_get(&row, NMO_CID_CHARACTER) : NULL;
 }
 
 static eng_character_t *character_runtime(nmo_engine_t *engine, nmo_object_id_t id)
@@ -168,25 +168,22 @@ bool eng_character_set_floor_reference(nmo_engine_t *engine, nmo_object_id_t cha
 static nmo_status_t load_characters(nmo_engine_t *engine, void *manager_state, const eng_range_t *range)
 {
     (void)manager_state;
-    const eng_module_t *module = &engine->modules.data[range->module];
-    size_t count = module->repo != NULL ? nmo_object_repository_get_count(module->repo) : 0;
-    for (size_t i = 0; i < count; i++) {
-        nmo_object_t *object = nmo_object_repository_get_by_index(module->repo, i);
-        if (object == NULL) continue;
-        nmo_object_id_t id = nmo_object_get_id(object);
-        if (id < range->first || id > range->last || nmo_object_get_class_id(object) != NMO_CID_CHARACTER) continue;
-        nmo_object_id_t runtime_id = eng_module_id(module, id);
+    nmo_world_query_desc_t desc = eng_range_query(engine, range, NMO_CID_CHARACTER, false);
+    nmo_world_iter_t it;
+    nmo_world_query_begin(engine->world, &desc, &it);
+    while (nmo_world_query_next(&it)) {
+        nmo_object_id_t runtime_id = it.ids[0];
         eng_character_t *runtime = character_runtime(engine, runtime_id);
         if (runtime == NULL) return NMO_ERR_NOMEM;
         /* Automatic characters remain behavior-manager objects even without
          * scripts. Existing script owners retain their place and priority. */
         if (runtime->automatic && eng_map_get(&engine->object_map, runtime_id) < 0) {
-            const nmo_character_state_t *state = nmo_object_get_state(object);
+            const nmo_beobject_state_t *state = nmo_world_row_get(&it.row, NMO_CID_BEOBJECT);
             eng_object_t *entry = NULL;
             int32_t index = (int32_t)engine->objects.count;
             if (!ENG_RUNTIME_PUSH(engine, engine->objects, entry) || !eng_map_put(&engine->object_map, runtime_id, index)) return NMO_ERR_NOMEM;
             entry->id = runtime_id;
-            entry->priority = ((const nmo_beobject_state_t *)state)->priority;
+            entry->priority = state->priority;
             entry->order = (uint32_t)index;
         }
     }
@@ -304,8 +301,7 @@ nmo_object_id_t eng_character_warper(nmo_engine_t *engine, nmo_object_id_t chara
     if (runtime->warper != 0) return eng_animation_playback_state(engine,runtime->warper) != NULL ? runtime->warper : 0;
     nmo_object_id_t id = eng_create_related_object(engine,character,NMO_CID_KEYEDANIMATION);
     if (id == 0) return 0;
-    nmo_object_t *object = eng_find_object(engine,id);
-    nmo_keyedanimation_state_t *state = nmo_object_get_state(object);
+    nmo_keyedanimation_state_t *state = nmo_world_get_mut(engine->world, id, NMO_CID_KEYEDANIMATION);
     state->base.has_character = state->base.has_root_entity = state->base.has_data = 1;
     state->base.flags |= CKANIMATION_ALLOWTURN;
     if (!eng_animation_local_ref(engine,id,character,&state->base.character)) {
@@ -313,7 +309,7 @@ nmo_object_id_t eng_character_warper(nmo_engine_t *engine, nmo_object_id_t chara
         return 0;
     }
     if (!eng_animation_local_ref(engine,id,runtime->root,&state->base.root_entity)) state->base.root_entity = nmo_ref_from_id(0);
-    object->flags |= CK_OBJECT_NOTTOBELISTEDANDSAVED;
+    nmo_world_set_flags(engine->world, id, nmo_world_flags(engine->world, id) | CK_OBJECT_NOTTOBELISTEDANDSAVED);
     eng_keyed_animation_refresh(engine,id);
     eng_keyed_animation_set_root_entity(engine,id,runtime->root);
     runtime->warper = id;
@@ -476,11 +472,12 @@ static float character_remainder(const nmo_animation_state_t *source, const nmo_
 static bool character_secondary_bodies(nmo_engine_t *engine, eng_secondary_gate_t *gate)
 {
     if (!character_keyed(engine, gate->animation)) return true;
-    const nmo_keyedanimation_state_t *state = nmo_object_get_state(eng_find_object(engine, gate->animation));
+    const nmo_keyedanimation_state_t *state = nmo_world_get(engine->world, gate->animation, NMO_CID_KEYEDANIMATION);
     for (uint32_t i = 0; state->animation_ids != NULL && i < state->animation_count; i++) {
         nmo_object_id_t channel = eng_object_ref(engine, gate->animation, &state->animation_ids[i]);
-        nmo_object_t *object = eng_find_object(engine, channel);
-        if (object == NULL || nmo_object_get_class_id(object) != NMO_CID_OBJECTANIMATION) continue;
+        nmo_world_row_t object_row;
+        bool object_found = nmo_world_resolve(engine->world, channel, &object_row);
+        if (!object_found || object_row.class_id != NMO_CID_OBJECTANIMATION) continue;
         nmo_object_id_t body = eng_object_animation_entity(engine,channel);
         if (!nmo_type_registry_is_class_derived_from(engine->types, nmo_world_class(engine->world, body), NMO_CID_BODYPART)) continue;
         nmo_object_id_t *slot = NULL;
@@ -538,7 +535,7 @@ static nmo_object_id_t character_secondary_warper(nmo_engine_t *engine, eng_char
     if (!ENG_RUNTIME_RESERVE(engine, runtime->secondary_warpers, runtime->secondary_warpers.count+1)) return 0;
     nmo_object_id_t id = eng_create_related_object(engine,runtime->id,NMO_CID_KEYEDANIMATION);
     if (id == 0) return 0;
-    nmo_keyedanimation_state_t *state = nmo_object_get_state(eng_find_object(engine,id));
+    nmo_keyedanimation_state_t *state = nmo_world_get_mut(engine->world, id, NMO_CID_KEYEDANIMATION);
     state->base.flags |= CKANIMATION_SECONDARYWARPER;
     runtime->secondary_warpers.data[runtime->secondary_warpers.count++] = id;
     return id;
@@ -991,9 +988,9 @@ const eng_manager_desc_t eng_characters_desc = {
 
 /* A character brings the floor it stands on */
 static void character_prepare_dependencies(nmo_engine_t *engine, eng_copy_prepare_t *prepare,
-                                           nmo_object_id_t id, nmo_object_t *object)
+                                           nmo_object_id_t id, nmo_class_id_t class_id)
 {
-    if (nmo_object_get_class_id(object) == NMO_CID_CHARACTER) {
+    if (class_id == NMO_CID_CHARACTER) {
         eng_copy_prepare_object(prepare, eng_character_floor_reference(engine, id));
     }
 }

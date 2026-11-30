@@ -701,10 +701,11 @@ nmo_object_id_t nmo_engine_block_target(nmo_engine_block_t *block)
     const eng_param_t *param = &block->engine->params.data[node->target];
     int32_t class_id = param->type_desc != NULL ? (int32_t)param->type_desc->object_class_id : 0;
     if (class_id > 0) {
-        nmo_object_t *object = eng_find_object(block->engine, (nmo_object_id_t)id);
-        if (object == NULL ||
+        nmo_world_row_t object_row;
+        bool object_found = nmo_world_resolve(block->engine->world, (nmo_object_id_t)id, &object_row);
+        if (!object_found ||
             !nmo_type_registry_is_class_derived_from(block->engine->types,
-                                                     (uint32_t)nmo_object_get_class_id(object),
+                                                     (uint32_t)object_row.class_id,
                                                      (uint32_t)class_id)) {
             return 0;
         }

@@ -120,9 +120,10 @@ static void eng_material_texgen(const nmo_engine_t *engine, nmo_object_id_t id,
         return;
     }
     nmo_object_id_t param = eng_object_ref(engine, id, &state->effect_parameter);
-    nmo_object_t *object = param != 0 ? eng_find_object(engine, param) : NULL;
+    nmo_world_row_t object_row;
+    bool object_found = nmo_world_resolve((param != 0) ? engine->world : NULL, param, &object_row);
     const nmo_parameter_state_t *value =
-        object != NULL ? (const nmo_parameter_state_t *)nmo_object_get_state(object) : NULL;
+        object_found ? (const nmo_parameter_state_t *)nmo_world_row_get(&object_row, NMO_CID_PARAMETER) : NULL;
     if (value == NULL) {
         return;
     }
@@ -202,11 +203,12 @@ eng_material_t *eng_material(nmo_engine_t *engine, nmo_object_id_t id)
     if (at >= 0) {
         return &engine->materials.materials.data[at];
     }
-    nmo_object_t *object = id != 0 ? eng_find_object(engine, id) : NULL;
-    if (object == NULL || nmo_object_get_class_id(object) != NMO_CID_MATERIAL) {
+    nmo_world_row_t object_row;
+    bool object_found = nmo_world_resolve((id != 0) ? engine->world : NULL, id, &object_row);
+    if (!object_found || object_row.class_id != NMO_CID_MATERIAL) {
         return NULL;
     }
-    const nmo_material_state_t *state = (const nmo_material_state_t *)nmo_object_get_state(object);
+    const nmo_material_state_t *state = (const nmo_material_state_t *)nmo_world_row_get(&object_row, NMO_CID_MATERIAL);
     if (state == NULL) {
         return NULL;
     }
@@ -258,10 +260,11 @@ eng_material_t *eng_material_new(nmo_engine_t *engine, nmo_object_id_t id)
 bool eng_texture_keyed(const nmo_engine_t *engine, nmo_object_id_t texture)
 {
     if (texture != 0 && eng_texture_transparent(engine, texture)) return true;
-    nmo_object_t *object = texture != 0 ? eng_find_object(engine, texture) : NULL;
+    nmo_world_row_t object_row;
+    bool object_found = nmo_world_resolve((texture != 0) ? engine->world : NULL, texture, &object_row);
     const nmo_texture_state_t *state =
-        object != NULL && nmo_object_get_class_id(object) == NMO_CID_TEXTURE
-            ? (const nmo_texture_state_t *)nmo_object_get_state(object)
+        object_found && object_row.class_id == NMO_CID_TEXTURE
+            ? (const nmo_texture_state_t *)nmo_world_row_get(&object_row, NMO_CID_TEXTURE)
             : NULL;
     return state != NULL && state->is_transparent;
 }
@@ -288,10 +291,11 @@ bool nmo_engine_material(const nmo_engine_t *engine, nmo_object_id_t material,
         eng_texture_alpha_test(engine, out);
         return true;
     }
-    nmo_object_t *object = material != 0 ? eng_find_object(engine, material) : NULL;
+    nmo_world_row_t object_row;
+    bool object_found = nmo_world_resolve((material != 0) ? engine->world : NULL, material, &object_row);
     const nmo_material_state_t *state =
-        object != NULL && nmo_object_get_class_id(object) == NMO_CID_MATERIAL
-            ? (const nmo_material_state_t *)nmo_object_get_state(object)
+        object_found && object_row.class_id == NMO_CID_MATERIAL
+            ? (const nmo_material_state_t *)nmo_world_row_get(&object_row, NMO_CID_MATERIAL)
             : NULL;
     if (state == NULL) {
         return false;
@@ -415,10 +419,10 @@ static void material_apply(nmo_engine_t *engine, nmo_object_id_t id, const void 
 
 /* RCKMaterial::PrepareDependencies: its textures, and its effect parameter always */
 static void material_prepare_dependencies(nmo_engine_t *engine, eng_copy_prepare_t *prepare,
-                                          nmo_object_id_t id, nmo_object_t *object)
+                                          nmo_object_id_t id, nmo_class_id_t class_id)
 {
-    const nmo_material_state_t *state =
-        nmo_type_query_object_get_ancestor_state_by_guid(engine->types, object, CKPGUID_MATERIAL);
+    (void)class_id;
+    const nmo_material_state_t *state = nmo_world_get(engine->world, id, NMO_CID_MATERIAL);
     if (state == NULL) return;
     if (eng_copy_prepare_dependencies(prepare, NMO_CID_MATERIAL) & 1u) {
         for (int i = 0; i < 4; i++) eng_copy_prepare_ref(prepare, &state->textures[i]);

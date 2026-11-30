@@ -33,10 +33,14 @@ typedef struct nmo_world_backend {
     bool (*object)(const void *impl, nmo_object_id_t id, nmo_world_object_t *out);
     /* The world ID `ref` in `holder`'s state points to, 0 for none */
     nmo_object_id_t (*ref)(const void *impl, nmo_object_id_t holder, const nmo_ref_t *ref);
-    /* The next live object after `cursor` in engine order, of exactly `class_id` (0: any);
-       cursor[0] and cursor[1] start at 0 */
-    bool (*next)(const void *impl, nmo_class_id_t class_id, size_t cursor[2], nmo_object_id_t *out_id,
-                 nmo_world_object_t *out);
+    /* The next live object after `cursor` in engine order, of exactly `class_id` (0: any) and
+       with an ID in [first, last] (0, 0: any); cursor[0] and cursor[1] start at 0 */
+    bool (*next)(const void *impl, nmo_class_id_t class_id, nmo_object_id_t first, nmo_object_id_t last,
+                 size_t cursor[2], nmo_object_id_t *out_id, nmo_world_object_t *out);
+    /* Rename the object */
+    nmo_status_t (*set_name)(const void *impl, nmo_object_id_t id, const char *name);
+    /* Set the object's CK_OBJECT flags */
+    void (*set_flags)(const void *impl, nmo_object_id_t id, uint32_t flags);
 } nmo_world_backend_t;
 
 struct nmo_world {

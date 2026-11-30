@@ -109,9 +109,10 @@ static void lod_set_object(nmo_engine_t *engine, lod_state_t *lod, nmo_object_id
             }
         }
     }
-    nmo_object_t *object = eng_find_object(engine, entity);
-    if ((options->flags & NMO_ENGINE_LOD_ANIMATION) && object != NULL &&
-        nmo_object_get_class_id(object) == NMO_CID_CHARACTER) {
+    nmo_world_row_t object_row;
+    bool object_found = nmo_world_resolve(engine->world, entity, &object_row);
+    if ((options->flags & NMO_ENGINE_LOD_ANIMATION) && object_found &&
+        object_row.class_id == NMO_CID_CHARACTER) {
         eng_character_set_animation_lod(engine, entity, faces);
     }
     nmo_object_id_t mesh = nmo_engine_entity_mesh_id(engine, entity);

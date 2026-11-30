@@ -229,7 +229,7 @@ static nmo_status_t op_get_script_count(nmo_engine_t *engine, eng_param_t *src1,
 {
     (void)src2;
     nmo_object_id_t id = (nmo_object_id_t)param_u32(src1);
-    if (eng_find_object(engine, id) == NULL) {
+    if (!nmo_world_has(engine->world, id)) {
         return NMO_OK;
     }
     const eng_object_t *owner = script_owner(engine, id);
@@ -241,7 +241,7 @@ static nmo_status_t op_get_script_index(nmo_engine_t *engine, eng_param_t *src1,
                                         eng_param_t *src2, eng_param_t *out)
 {
     nmo_object_id_t id = (nmo_object_id_t)param_u32(src1);
-    if (eng_find_object(engine, id) == NULL) {
+    if (!nmo_world_has(engine->world, id)) {
         return NMO_OK;
     }
     const eng_object_t *owner = script_owner(engine, id);
@@ -867,7 +867,7 @@ static nmo_status_t op_get_element_array(nmo_engine_t *engine, eng_param_t *src1
         ((size_t)index + 1u) * sizeof(uint32_t) <= src1->size) {
         memcpy(&id, src1->data + (size_t)index * sizeof(uint32_t), sizeof(id));
     }
-    return write_u32(engine, out, id != 0 && eng_find_object(engine, id) != NULL ? id : 0u);
+    return write_u32(engine, out, id != 0 && nmo_world_has(engine->world, id) ? id : 0u);
 }
 
 /* CKObjectGetElementGroupInt: the group's object at the index, 0 for none */

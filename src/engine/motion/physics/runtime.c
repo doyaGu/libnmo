@@ -389,7 +389,7 @@ static void cancel_waiting_calls_on(nmo_engine_t *engine, eng_physics_call_t *ca
 {
     for (; call != NULL; call = call->next) {
         if (call->cancelled || call->kind == NMO_ENGINE_PHYSICS_REQUEST_WAKE_UP || call->kind == NMO_ENGINE_PHYSICS_REQUEST_DELETE_SURFACES ||
-            eng_find_object(engine, call->behavior) == NULL) continue;
+            !nmo_world_has(engine->world, call->behavior)) continue;
         blk_t block = {engine, call->node};
         if (nmo_engine_block_target(&block) == entity ||
             (!call->cancelled && call->kind >= 0 && call->kind != NMO_ENGINE_PHYSICS_FORCE &&
@@ -635,7 +635,7 @@ static bool call_constraint(nmo_engine_t *engine, eng_physics_call_t *call,
             second >= 0 ? physics->objects.data[second].handle : NULL, &handle);
     }
     /* The provider can detach or delete the block while creating its handle. */
-    int32_t *slot = status == NMO_OK && !call->cancelled && eng_find_object(engine, call->behavior) != NULL
+    int32_t *slot = status == NMO_OK && !call->cancelled && nmo_world_has(engine->world, call->behavior)
                         ? block_constraint(b) : NULL;
     eng_physics_constraint_t *record = NULL;
     if (slot != NULL && *slot == 0 && PHYSICS_PUSH(physics, physics->constraints, record)) {
@@ -1261,7 +1261,7 @@ static bool physics_binding_matches(nmo_engine_t *engine, int32_t node,
                                     nmo_object_id_t entity, bool joint)
 {
     blk_t block = {engine, node};
-    if (engine->shutdown_requested || eng_find_object(engine, nmo_engine_block_id(&block)) == NULL) {
+    if (engine->shutdown_requested || !nmo_world_has(engine->world, nmo_engine_block_id(&block))) {
         return false;
     }
     return nmo_engine_block_target(&block) == entity ||
@@ -1359,7 +1359,7 @@ static void reset_world(nmo_engine_t *engine, eng_physics_world_reset_t mode)
         eng_physics_contacts_t *contacts = &physics->contacts.data[i];
         clear_world_slot(engine, contacts->node, i);
         blk_t block = {engine, contacts->node};
-        if (contacts->alive && eng_find_object(engine, nmo_engine_block_id(&block)) != NULL) {
+        if (contacts->alive && nmo_world_has(engine->world, nmo_engine_block_id(&block))) {
             nmo_object_id_t target = nmo_engine_block_target(&block);
             if (target != 0) (void)profiled_physics_object(&block, target);
             end_contact_outputs(&block, contacts);
@@ -1427,14 +1427,14 @@ static bool call_run(nmo_engine_t *engine, eng_physics_call_t *call)
  * can cancel it or clear either queue, and only this invocation may free it. */
 static bool run_pending_call(nmo_engine_t *engine, eng_physics_call_t *call)
 {
-    if (eng_find_object(engine, call->behavior) == NULL) return false;
+    if (!nmo_world_has(engine->world, call->behavior)) return false;
     eng_physics_t *physics = physics_of(engine);
     call->next = physics->active_call;
     physics->active_call = call;
     bool done = call_run(engine, call);
     physics->active_call = call->next;
     return !done && !call->cancelled && !engine->shutdown_requested &&
-           eng_find_object(engine, call->behavior) != NULL;
+           nmo_world_has(engine->world, call->behavior);
 }
 
 /* All current Physics_RT requests use the pre-simulation type-2 queue. */

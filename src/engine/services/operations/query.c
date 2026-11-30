@@ -304,7 +304,7 @@ static nmo_status_t op_is_visible(nmo_engine_t *engine, eng_param_t *src1, eng_p
 {
     (void)src2;
     nmo_object_id_t id = (nmo_object_id_t)param_u32(src1);
-    if (id == 0 || eng_find_object(engine, id) == NULL) {
+    if (id == 0 || !nmo_world_has(engine->world, id)) {
         return NMO_OK;
     }
     return write_u32(engine, out,
@@ -317,7 +317,7 @@ static nmo_status_t op_is_active_object(nmo_engine_t *engine, eng_param_t *src1,
 {
     (void)src2;
     nmo_object_id_t id = (nmo_object_id_t)param_u32(src1);
-    if (id == 0 || eng_find_object(engine, id) == NULL) {
+    if (id == 0 || !nmo_world_has(engine->world, id)) {
         return NMO_OK;
     }
     return write_u32(engine, out, nmo_engine_object_is_active(engine, id) ? 1u : 0u);
@@ -329,7 +329,7 @@ static nmo_status_t op_is_active_script(nmo_engine_t *engine, eng_param_t *src1,
 {
     (void)src2;
     nmo_object_id_t id = (nmo_object_id_t)param_u32(src1);
-    if (id == 0 || eng_find_object(engine, id) == NULL) {
+    if (id == 0 || !nmo_world_has(engine->world, id)) {
         return NMO_OK;
     }
     return write_u32(engine, out, nmo_engine_behavior_is_active(engine, id) ? 1u : 0u);
@@ -359,7 +359,7 @@ static nmo_status_t op_is_in_collection(nmo_engine_t *engine, eng_param_t *src1,
                                         eng_param_t *src2, eng_param_t *out)
 {
     nmo_object_id_t id = (nmo_object_id_t)param_u32(src2);
-    if (id == 0 || eng_find_object(engine, id) == NULL) {
+    if (id == 0 || !nmo_world_has(engine->world, id)) {
         return write_u32(engine, out, 0u);
     }
     size_t count = src1 != NULL ? src1->size / sizeof(uint32_t) : 0u;
@@ -471,7 +471,7 @@ static nmo_status_t op_get_reference_place(nmo_engine_t *engine, eng_param_t *sr
         (const nmo_3dentity_state_t *)param_state(engine, src1, NMO_CID_3DENTITY);
     nmo_object_id_t place =
         entity != NULL ? eng_object_ref(engine, (nmo_object_id_t)param_u32(src1), &entity->place) : 0;
-    return write_u32(engine, out, place != 0 && eng_find_object(engine, place) != NULL ? (uint32_t)place : 0u);
+    return write_u32(engine, out, place != 0 && nmo_world_has(engine->world, place) ? (uint32_t)place : 0u);
 }
 
 /* CKIntGetAnimationCount3dEntity */
@@ -826,7 +826,7 @@ static nmo_status_t op_get_light_target(nmo_engine_t *engine, eng_param_t *src1,
     }
     nmo_object_id_t target =
         light->has_target ? eng_object_ref(engine, (nmo_object_id_t)param_u32(src1), &light->target) : 0;
-    return write_u32(engine, out, target != 0 && eng_find_object(engine, target) != NULL ? (uint32_t)target : 0u);
+    return write_u32(engine, out, target != 0 && nmo_world_has(engine->world, target) ? (uint32_t)target : 0u);
 }
 
 /* CKFloatGetRangeLight: the saved range */
@@ -1025,7 +1025,7 @@ static nmo_status_t op_is_derived_from(nmo_engine_t *engine, eng_param_t *src1, 
                                        eng_param_t *out)
 {
     nmo_object_id_t a = (nmo_object_id_t)param_u32(src1), b = (nmo_object_id_t)param_u32(src2);
-    if (a == 0 || b == 0 || eng_find_object(engine, a) == NULL || eng_find_object(engine, b) == NULL) {
+    if (a == 0 || b == 0 || !nmo_world_has(engine->world, a) || !nmo_world_has(engine->world, b)) {
         return NMO_OK;
     }
     return write_u32(engine, out, object_is_of_class(engine, a, nmo_world_class(engine->world, b)) ? 1u : 0u);
@@ -1038,7 +1038,7 @@ static nmo_status_t op_dynamic_cast(nmo_engine_t *engine, eng_param_t *src1, eng
     (void)src2;
     nmo_object_id_t id = (nmo_object_id_t)param_u32(src1);
     const int32_t wanted = result_class(out);
-    const bool is = id != 0 && eng_find_object(engine, id) != NULL &&
+    const bool is = id != 0 && nmo_world_has(engine->world, id) &&
                     (wanted == 0 || object_is_of_class(engine, id, wanted));
     return write_u32(engine, out, is ? (uint32_t)id : 0u);
 }
@@ -1680,7 +1680,7 @@ static nmo_status_t op_get_curve_point_length(nmo_engine_t *engine, eng_param_t 
                                               eng_param_t *src2, eng_param_t *out)
 {
     float length;
-    if (param_id(src1) == 0 || eng_find_object(engine, param_id(src1)) == NULL) {
+    if (param_id(src1) == 0 || !nmo_world_has(engine->world, param_id(src1))) {
         return NMO_OK;
     }
     nmo_object_id_t point = param_object_of_class(engine, src2, NMO_CID_CURVEPOINT);
@@ -1771,7 +1771,7 @@ static nmo_status_t op_get_place_portal(nmo_engine_t *engine, eng_param_t *src1,
 {
     nmo_object_id_t other = param_id(src1), place = param_id(src2);
     const eng_portal_list_t *links =
-        other != 0 && eng_find_object(engine, other) != NULL && place != 0 ? eng_place_portals(engine, place) : NULL;
+        other != 0 && nmo_world_has(engine->world, other) && place != 0 ? eng_place_portals(engine, place) : NULL;
     for (size_t i = 0; links != NULL && i < links->count; i++) {
         if (links->data[i].place == other) {
             return write_u32(engine, out, links->data[i].portal);

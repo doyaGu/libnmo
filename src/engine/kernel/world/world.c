@@ -114,6 +114,16 @@ uint32_t nmo_world_flags(const nmo_world_t *world, nmo_object_id_t id)
     return world != NULL && world->backend->object(world->impl, id, &object) ? object.flags : 0u;
 }
 
+void nmo_world_set_flags(nmo_world_t *world, nmo_object_id_t id, uint32_t flags)
+{
+    if (world != NULL) world->backend->set_flags(world->impl, id, flags);
+}
+
+nmo_status_t nmo_world_set_name(nmo_world_t *world, nmo_object_id_t id, const char *name)
+{
+    return world != NULL ? world->backend->set_name(world->impl, id, name) : NMO_ERR_INVALID_ARGUMENT;
+}
+
 bool nmo_world_is_a(const nmo_world_t *world, nmo_object_id_t id, nmo_class_id_t class_id)
 {
     nmo_world_object_t object;
@@ -149,8 +159,14 @@ static void fill_row(const nmo_world_t *world, const nmo_world_object_t *object,
 
 bool nmo_world_resolve(const nmo_world_t *world, nmo_object_id_t id, nmo_world_row_t *out)
 {
+    if (out == NULL) return false;
     nmo_world_object_t object;
-    if (out == NULL || world == NULL || !world->backend->object(world->impl, id, &object)) return false;
+    if (world == NULL || !world->backend->object(world->impl, id, &object)) {
+        /* A row with no components, so reading one gives NULL */
+        static void *const no_state = NULL;
+        *out = (nmo_world_row_t){.columns = &no_state, .strides = no_strides, .column_of = no_columns};
+        return false;
+    }
     fill_row(world, &object, out);
     return true;
 }
@@ -214,15 +230,15 @@ bool nmo_world_query_next(nmo_world_iter_t *it)
             nmo_class_id_t cid = next_derived_class(world, desc->class_id, it->cursor[2]);
             if (cid >= world->class_limit) return false;
             it->cursor[2] = cid;
-            if (world->backend->next(world->impl, cid, it->cursor, &id, &object)) break;
+            if (world->backend->next(world->impl, cid, desc->first_id, desc->last_id, it->cursor, &id, &object)) break;
             it->cursor[0] = it->cursor[1] = 0;
             it->cursor[2] = (size_t)cid + 1u;
         }
     } else if (desc->derived) {
         do {
-            if (!world->backend->next(world->impl, 0, it->cursor, &id, &object)) return false;
+            if (!world->backend->next(world->impl, 0, desc->first_id, desc->last_id, it->cursor, &id, &object)) return false;
         } while (!class_has(world, object.class_id, desc->class_id));
-    } else if (!world->backend->next(world->impl, desc->class_id, it->cursor, &id, &object)) {
+    } else if (!world->backend->next(world->impl, desc->class_id, desc->first_id, desc->last_id, it->cursor, &id, &object)) {
         return false;
     }
     it->id = id;

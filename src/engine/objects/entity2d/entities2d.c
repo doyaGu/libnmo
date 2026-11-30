@@ -621,17 +621,17 @@ static void entity_2d_apply(nmo_engine_t *engine, nmo_object_id_t id, const void
     nmo_object_id_t old_parent = entity->parent;
     *entity = *(const eng_2d_t *)saved;
     entity->id = id;
-    nmo_object_id_t parent = eng_find_object(engine, entity->parent) != NULL ? entity->parent : 0;
+    nmo_object_id_t parent = nmo_world_has(engine->world, entity->parent) ? entity->parent : 0;
     entity->parent = old_parent;
-    if (eng_find_object(engine, entity->material) == NULL) entity->material = 0;
+    if (!nmo_world_has(engine->world, entity->material)) entity->material = 0;
     eng_2d_set_parent(engine, id, parent);
 }
 
 /* RCK2dEntity::PrepareDependencies: its material, and its children */
 static void entity_2d_prepare_dependencies(nmo_engine_t *engine, eng_copy_prepare_t *prepare,
-                                           nmo_object_id_t id, nmo_object_t *object)
+                                           nmo_object_id_t id, nmo_class_id_t class_id)
 {
-    (void)object;
+    (void)class_id;
     uint32_t mask = eng_copy_prepare_dependencies(prepare, NMO_CID_2DENTITY);
     const eng_2d_t *entity = eng_2d_entity(engine, id);
     if (entity != NULL && (mask & 1u)) eng_copy_prepare_object(prepare, entity->material);

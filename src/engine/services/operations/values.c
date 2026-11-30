@@ -1085,7 +1085,7 @@ static nmo_status_t op_array_add_object(nmo_engine_t *e, eng_param_t *a, eng_par
                                         eng_param_t *o)
 {
     const uint32_t id = (uint32_t)read_int(b);
-    if (a == NULL || id == 0 || eng_find_object(e, id) == NULL) {
+    if (a == NULL || id == 0 || !nmo_world_has(e->world, id)) {
         return write_dword(e, o, 0);
     }
     const id_list_t list = read_ids(a);
@@ -1110,7 +1110,7 @@ static nmo_status_t op_array_remove_object(nmo_engine_t *e, eng_param_t *a, eng_
 {
     const uint32_t id = (uint32_t)read_int(b);
     const id_list_t list = read_ids(a);
-    if (a == NULL || id == 0 || eng_find_object(e, id) == NULL || !has_id(list, id)) {
+    if (a == NULL || id == 0 || !nmo_world_has(e->world, id) || !has_id(list, id)) {
         return write_dword(e, o, 0);
     }
     uint32_t *ids = (uint32_t *)malloc(list.count * sizeof(uint32_t));

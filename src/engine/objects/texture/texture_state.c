@@ -25,11 +25,12 @@ const eng_screen_mode_t eng_screen_modes[ENG_SCREEN_MODE_COUNT] = {
 static const nmo_sprite_state_t *eng_sprite_bitmap_state(const nmo_engine_t *engine, nmo_object_id_t id)
 {
     for (int depth = 0; id != 0 && depth < 8; depth++) {
-        nmo_object_t *object = eng_find_object(engine, id);
-        if (object == NULL || nmo_object_get_class_id(object) != NMO_CID_SPRITE) {
+        nmo_world_row_t object_row;
+        bool object_found = nmo_world_resolve(engine->world, id, &object_row);
+        if (!object_found || object_row.class_id != NMO_CID_SPRITE) {
             return NULL;
         }
-        const nmo_sprite_state_t *state = (const nmo_sprite_state_t *)nmo_object_get_state(object);
+        const nmo_sprite_state_t *state = (const nmo_sprite_state_t *)nmo_world_row_get(&object_row, NMO_CID_SPRITE);
         if (state == NULL || !state->has_sprite_ref) {
             return state;
         }
@@ -41,10 +42,11 @@ static const nmo_sprite_state_t *eng_sprite_bitmap_state(const nmo_engine_t *eng
 bool eng_bitmap_view(const nmo_engine_t *engine, nmo_object_id_t id, nmo_bitmap_slots_t *out)
 {
     memset(out, 0, sizeof(*out));
-    nmo_object_t *object = id != 0 ? eng_find_object(engine, id) : NULL;
-    uint32_t class_id = object != NULL ? nmo_object_get_class_id(object) : 0;
+    nmo_world_row_t object_row;
+    bool object_found = nmo_world_resolve((id != 0) ? engine->world : NULL, id, &object_row);
+    uint32_t class_id = object_found ? object_row.class_id : 0;
     if (class_id == NMO_CID_TEXTURE) {
-        const nmo_texture_state_t *state = (const nmo_texture_state_t *)nmo_object_get_state(object);
+        const nmo_texture_state_t *state = (const nmo_texture_state_t *)nmo_world_row_get(&object_row, NMO_CID_TEXTURE);
         if (state == NULL) {
             return false;
         }
@@ -76,8 +78,9 @@ eng_texture_t *eng_texture(nmo_engine_t *engine, nmo_object_id_t id)
             return &engine->textures.textures.data[i];
         }
     }
-    nmo_object_t *object = id != 0 ? eng_find_object(engine, id) : NULL;
-    uint32_t class_id = object != NULL ? nmo_object_get_class_id(object) : 0;
+    nmo_world_row_t object_row;
+    bool object_found = nmo_world_resolve((id != 0) ? engine->world : NULL, id, &object_row);
+    uint32_t class_id = object_found ? object_row.class_id : 0;
     if (class_id == NMO_CID_SPRITE) {
         /* A sprite's bitmap, as its file or the sprite it shares it with left it */
         const nmo_sprite_state_t *sprite = eng_sprite_bitmap_state(engine, id);
@@ -96,7 +99,7 @@ eng_texture_t *eng_texture(nmo_engine_t *engine, nmo_object_id_t id)
     if (class_id != NMO_CID_TEXTURE) {
         return NULL;
     }
-    const nmo_texture_state_t *state = (const nmo_texture_state_t *)nmo_object_get_state(object);
+    const nmo_texture_state_t *state = (const nmo_texture_state_t *)nmo_world_row_get(&object_row, NMO_CID_TEXTURE);
     eng_texture_t *texture = NULL;
     if (!ENG_RUNTIME_PUSH(engine, engine->textures.textures, texture)) {
         return NULL;
@@ -141,10 +144,11 @@ int32_t nmo_engine_texture_current_slot(const nmo_engine_t *engine, nmo_object_i
             return engine->textures.textures.data[i].current_slot;
         }
     }
-    nmo_object_t *object = engine != NULL ? eng_find_object(engine, texture_id) : NULL;
+    nmo_world_row_t object_row;
+    bool object_found = nmo_world_resolve((engine != NULL) ? engine->world : NULL, texture_id, &object_row);
     const nmo_texture_state_t *state =
-        object != NULL && nmo_object_get_class_id(object) == NMO_CID_TEXTURE
-            ? (const nmo_texture_state_t *)nmo_object_get_state(object)
+        object_found && object_row.class_id == NMO_CID_TEXTURE
+            ? (const nmo_texture_state_t *)nmo_world_row_get(&object_row, NMO_CID_TEXTURE)
             : NULL;
     return state != NULL && state->has_current_slot ? state->current_slot : 0;
 }

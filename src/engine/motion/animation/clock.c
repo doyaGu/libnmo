@@ -7,9 +7,9 @@
 const nmo_animation_state_t *eng_animation_state(const nmo_engine_t *engine, nmo_object_id_t animation)
 {
     if (eng_map_get(&engine->destroyed, animation) >= 0) return NULL;
-    nmo_object_t *object = eng_find_object(engine, animation);
-    uint32_t type = object != NULL ? nmo_object_get_class_id(object) : 0;
-    return type == NMO_CID_ANIMATION || type == NMO_CID_KEYEDANIMATION ? nmo_object_get_state(object) : NULL;
+    nmo_world_row_t row;
+    uint32_t type = nmo_world_resolve(engine->world, animation, &row) ? row.class_id : 0;
+    return type == NMO_CID_ANIMATION || type == NMO_CID_KEYEDANIMATION ? nmo_world_row_get(&row, NMO_CID_ANIMATION) : NULL;
 }
 
 float eng_animation_length(const nmo_animation_state_t *state)

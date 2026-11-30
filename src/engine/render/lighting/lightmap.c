@@ -139,7 +139,7 @@ static void lm_free_map(nmo_engine_t *engine, lm_map_t *map)
 
 static void lm_destroy_object(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    if (id != 0 && eng_find_object(engine, id) != NULL) {
+    if (id != 0 && nmo_world_has(engine->world, id)) {
         eng_destroy_objects(engine, &id, 1, NULL);
     }
 }
@@ -1803,7 +1803,7 @@ static void lm_render(nmo_engine_t *engine, nmo_object_id_t entity, int32_t node
     uint32_t seed = 1u;
     for (size_t o = 0; o < lm->objects.count;) {
         lm_object_t *object = lm->objects.data[o];
-        if (object->object == 0 || eng_find_object(engine, object->object) == NULL) {
+        if (object->object == 0 || !nmo_world_has(engine->world, object->object)) {
             for (size_t t = 0; t < object->maps.count; t++) {
                 lm_destroy_object(engine, object->maps.data[t]->texture);
                 lm_free_map(engine, object->maps.data[t]);

@@ -225,21 +225,16 @@ static void eng_entity_link(nmo_engine_t *engine, int32_t index, int32_t parent_
 nmo_status_t eng_load_entities(nmo_engine_t *engine, const eng_range_t *range)
 {
     const eng_module_t *owner = &engine->modules.data[range->module];
-    size_t count = owner->repo != NULL ? nmo_object_repository_get_count(owner->repo) : 0u;
     size_t first = engine->entities.count;
-    for (size_t i = 0; i < count; i++) {
-        nmo_object_t *object = nmo_object_repository_get_by_index(owner->repo, i);
-        if (object == NULL || nmo_object_get_id(object) < range->first ||
-            nmo_object_get_id(object) > range->last) {
-            continue;
-        }
-        const nmo_3dentity_state_t *state =
-            (const nmo_3dentity_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(
-                engine->types, object, CKPGUID_3DENTITY);
+    nmo_world_query_desc_t desc = eng_range_query(engine, range, NMO_CID_3DENTITY, true);
+    nmo_world_iter_t it;
+    nmo_world_query_begin(engine->world, &desc, &it);
+    while (nmo_world_query_next(&it)) {
+        const nmo_3dentity_state_t *state = nmo_world_row_get(&it.row, NMO_CID_3DENTITY);
         if (state == NULL) {
             continue;
         }
-        nmo_object_id_t id = eng_module_id(owner, nmo_object_get_id(object));
+        nmo_object_id_t id = it.ids[0];
         if (eng_entity_add(engine, id, state->world_matrix, state->moveable_flags) < 0) {
             return NMO_ERR_NOMEM;
         }
@@ -248,20 +243,14 @@ nmo_status_t eng_load_entities(nmo_engine_t *engine, const eng_range_t *range)
         engine->entities.data[engine->entities.count-1].render_priority = nmo_3dentity_effective_z_order(state);
     }
     /* The parents, once every entity of the file is there */
-    for (size_t i = 0; i < count; i++) {
-        nmo_object_t *object = nmo_object_repository_get_by_index(owner->repo, i);
-        if (object == NULL || nmo_object_get_id(object) < range->first ||
-            nmo_object_get_id(object) > range->last) {
-            continue;
-        }
-        const nmo_3dentity_state_t *state =
-            (const nmo_3dentity_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(
-                engine->types, object, CKPGUID_3DENTITY);
+    nmo_world_query_begin(engine->world, &desc, &it);
+    while (nmo_world_query_next(&it)) {
+        const nmo_3dentity_state_t *state = nmo_world_row_get(&it.row, NMO_CID_3DENTITY);
         nmo_object_id_t parent_local = state != NULL ? nmo_ref_runtime_id(&state->parent) : 0u;
         if (parent_local == 0) {
             continue;
         }
-        int32_t index = eng_entity_index(engine, eng_module_id(owner, nmo_object_get_id(object)));
+        int32_t index = eng_entity_index(engine, it.ids[0]);
         int32_t parent = eng_entity_index(engine, eng_module_id(owner, parent_local));
         if (index >= (int32_t)first && parent >= 0 && parent != index) {
             eng_entity_link(engine, index, parent);
@@ -1082,11 +1071,12 @@ static bool eng_group_two_sided(nmo_engine_t *engine, const eng_module_t *module
         return false;
     }
     nmo_object_id_t local = nmo_ref_runtime_id(&mesh->material_groups[group].material);
-    nmo_object_t *material = local != 0 ? eng_find_object(engine, eng_module_id(module, local)) : NULL;
-    if (material == NULL || nmo_object_get_class_id(material) != NMO_CID_MATERIAL) {
+    nmo_world_row_t material_row;
+    bool material_found = nmo_world_resolve((local != 0) ? engine->world : NULL, eng_module_id(module, local), &material_row);
+    if (!material_found || material_row.class_id != NMO_CID_MATERIAL) {
         return false;
     }
-    const nmo_material_state_t *state = (const nmo_material_state_t *)nmo_object_get_state(material);
+    const nmo_material_state_t *state = (const nmo_material_state_t *)nmo_world_row_get(&material_row, NMO_CID_MATERIAL);
     return state != NULL && (state->packed_flags & 1u) != 0;
 }
 

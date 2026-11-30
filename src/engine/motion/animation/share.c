@@ -94,23 +94,15 @@ nmo_status_t nmo_engine_character_share_animation_keys(nmo_engine_t *engine, nmo
     if (count < 0) return NMO_ERR_NOT_FOUND;
     ENG_VEC(nmo_object_id_t) candidates = {0};
     uint32_t count_shared = 0;
-    for (size_t m = 0; m < engine->modules.count; m++) {
-        const eng_module_t *module = &engine->modules.data[m];
-        size_t objects_count = module->repo != NULL ? nmo_object_repository_get_count(module->repo) : 0u;
-        for (size_t i = 0; i < objects_count; i++) {
-            const nmo_object_t *object = nmo_object_repository_get_by_index(module->repo, i);
-            if (object != NULL && nmo_object_get_class_id(object) == NMO_CID_OBJECTANIMATION) {
-                nmo_object_id_t local = nmo_object_get_id(object), *slot = NULL;
-                if (!eng_module_has(module, local)) continue;
-                nmo_object_id_t id = eng_module_id(module, local);
-                if (eng_map_get(&engine->destroyed, id) >= 0) continue;
-                if (!ENG_VEC_PUSH(candidates, slot)) {
-                    free(candidates.data);
-                    return NMO_ERR_NOMEM;
-                }
-                *slot = id;
-            }
+    nmo_world_iter_t it;
+    nmo_world_query_begin(engine->world, &(nmo_world_query_desc_t){.class_id = NMO_CID_OBJECTANIMATION}, &it);
+    while (nmo_world_query_next(&it)) {
+        nmo_object_id_t *slot = NULL;
+        if (!ENG_VEC_PUSH(candidates, slot)) {
+            free(candidates.data);
+            return NMO_ERR_NOMEM;
         }
+        *slot = it.ids[0];
     }
     for (int32_t i = 0; i < count; i++) {
         nmo_object_id_t character = nmo_engine_group_object(engine, group, i);
@@ -121,7 +113,7 @@ nmo_status_t nmo_engine_character_share_animation_keys(nmo_engine_t *engine, nmo
         for (size_t j = 0; j < eng_character_animation_count(engine, source); j++) {
             nmo_object_id_t animation = eng_character_animation(engine, source, j);
             if (nmo_world_class(engine->world, animation) != NMO_CID_KEYEDANIMATION) continue;
-            const nmo_keyedanimation_state_t *keyed = nmo_object_get_state(eng_find_object(engine, animation));
+            const nmo_keyedanimation_state_t *keyed = nmo_world_get(engine->world, animation, NMO_CID_KEYEDANIMATION);
             for (uint32_t k = 0; keyed->animation_ids != NULL && k < keyed->animation_count; k++) {
                 nmo_object_id_t part = eng_object_ref(engine, animation, &keyed->animation_ids[k]);
                 for (size_t n = 0; n < candidates.count; n++) {

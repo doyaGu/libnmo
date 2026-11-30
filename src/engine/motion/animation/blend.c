@@ -7,13 +7,14 @@ float eng_animation_merge_factor(const nmo_engine_t *engine, nmo_object_id_t ani
     if (eng_map_get(&engine->destroyed,animation) >= 0) return 0;
     int32_t index = eng_map_get(&engine->animations.blend_map,animation);
     if (index >= 0) return engine->animations.blends.data[index].factor;
-    nmo_object_t *object = eng_find_object(engine,animation);
-    if (object == NULL) return 0;
-    uint32_t type = nmo_object_get_class_id(object);
+    nmo_world_row_t object_row;
+    bool object_found = nmo_world_resolve(engine->world, animation, &object_row);
+    if (!object_found) return 0;
+    uint32_t type = object_row.class_id;
     if (type == NMO_CID_OBJECTANIMATION)
-        return ((const nmo_objectanimation_state_t *)nmo_object_get_state(object))->merge_factor;
+        return ((const nmo_objectanimation_state_t *)nmo_world_row_get(&object_row, NMO_CID_OBJECTANIMATION))->merge_factor;
     if (type == NMO_CID_KEYEDANIMATION)
-        return ((const nmo_keyedanimation_state_t *)nmo_object_get_state(object))->merge_factor;
+        return ((const nmo_keyedanimation_state_t *)nmo_world_row_get(&object_row, NMO_CID_KEYEDANIMATION))->merge_factor;
     return 0;
 }
 
@@ -42,7 +43,7 @@ bool eng_animation_set_merge_factor(nmo_engine_t *engine, nmo_object_id_t animat
     if (type != NMO_CID_OBJECTANIMATION && type != NMO_CID_KEYEDANIMATION) return false;
     if (!blend_factor(engine,animation,factor)) return false;
     if (type == NMO_CID_KEYEDANIMATION) {
-        const nmo_keyedanimation_state_t *state = nmo_object_get_state(eng_find_object(engine,animation));
+        const nmo_keyedanimation_state_t *state = nmo_world_get(engine->world, animation, NMO_CID_KEYEDANIMATION);
         for (uint32_t i = 0; state->animation_ids != NULL && i < state->animation_count; i++) {
             nmo_object_id_t part = eng_object_ref(engine,animation,&state->animation_ids[i]);
             if (nmo_world_class(engine->world, part) == NMO_CID_OBJECTANIMATION && !blend_factor(engine,part,factor)) return false;
@@ -58,9 +59,10 @@ nmo_object_id_t eng_animation_merge_source(const nmo_engine_t *engine, nmo_objec
         const eng_animation_blend_t *blend = &engine->animations.blends.data[index];
         return second ? blend->second : blend->first;
     }
-    nmo_object_t *object = eng_find_object(engine,animation);
-    if (object == NULL || nmo_object_get_class_id(object) != NMO_CID_OBJECTANIMATION) return 0;
-    const nmo_objectanimation_state_t *state = nmo_object_get_state(object);
+    nmo_world_row_t object_row;
+    bool object_found = nmo_world_resolve(engine->world, animation, &object_row);
+    if (!object_found || object_row.class_id != NMO_CID_OBJECTANIMATION) return 0;
+    const nmo_objectanimation_state_t *state = nmo_world_row_get(&object_row, NMO_CID_OBJECTANIMATION);
     return eng_object_ref(engine,animation,second ? &state->anim2 : &state->anim1);
 }
 
