@@ -100,6 +100,12 @@ The objects an engine runs live in a world, an entity-component store whose publ
   mapped (`NMO_OBJECT_STATE_COPY_SHARE` borrows its plain buffers);
   `nmo_object_state_arena_create()` makes the arena both allocate from and
   `nmo_object_state_release()` frees what a state holds.
+- **`NMO_LOAD_DISCARD_CHUNKS`** frees each object's source chunk once the load has decoded
+  its state, as CKFile does after a load, and skips the fidelity capture. The document keeps
+  its states and its managers' data; `nmo_document_has_source_chunks()` reports the discard,
+  a clone inherits it, and saving or comparing chunks (`NMO_COMPARE_CHUNKS`) refuses such a
+  document with `NMO_ERR_INVALID_STATE`. Full profile only, without
+  `NMO_LOAD_PRESERVE_SHADOW`.
 
 ### Changed - The engine keeps its run-time state in its world
 
@@ -122,6 +128,15 @@ The objects an engine runs live in a world, an entity-component store whose publ
   `_discard_object()`), added earlier in this cycle for the engine's writes.
 - **Memory:** a Level 12 pool state's root image went from 158.7 MB to 143.4 MB and the
   320-state peak RSS from 343.5 MB to 312.9 MB.
+- **The engine's files keep no chunks.** The files an engine loads at run time and those a
+  module cache shares are loaded with `NMO_LOAD_DISCARD_CHUNKS` and made with 16 KiB
+  arena blocks (an engine without a region used the 1 MiB document default). The files a
+  Level 12 run loads hold 48.3 MB instead of 97.8 MB (56.9 MB resident instead of
+  73.4 MB); a single-process run into Level 1 peaks at 301.6 MB instead of 324.0 MB.
+  `nmo_engine_file_options_t` (`arena_block_size`, `keep_chunks`) sets both, through
+  `nmo_engine_options_t.files` for an engine's loads and **a new second parameter of
+  `nmo_engine_module_cache_create()`** for a cache's (NULL: the defaults). `nmo behavior
+  run --keep-chunks` keeps them.
 
 ### Added - Games from a manifest
 
