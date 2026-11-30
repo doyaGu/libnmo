@@ -170,6 +170,12 @@ bool nmo_world_resolve(const nmo_world_t *world, nmo_object_id_t id, nmo_world_r
     return true;
 }
 
+static int compare_ids(const void *a, const void *b)
+{
+    nmo_object_id_t x = *(const nmo_object_id_t *)a, y = *(const nmo_object_id_t *)b;
+    return x < y ? -1 : x > y;
+}
+
 size_t nmo_world_collect(const nmo_world_t *world, const nmo_world_query_desc_t *desc, nmo_object_id_t **out_ids)
 {
     *out_ids = NULL;
@@ -192,6 +198,7 @@ size_t nmo_world_collect(const nmo_world_t *world, const nmo_world_query_desc_t 
         memcpy(ids + count, it.ids, it.count * sizeof(*ids));
         count += it.count;
     }
+    if (count > 1) qsort(ids, count, sizeof(*ids), compare_ids);
     *out_ids = ids;
     return count;
 }

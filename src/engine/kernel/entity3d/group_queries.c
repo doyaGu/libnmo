@@ -32,15 +32,16 @@ void nmo_engine_group_fill_by_class(nmo_engine_t *engine, nmo_object_id_t group,
             !nmo_type_registry_is_class_derived_from(engine->types, (uint32_t)c, (uint32_t)class_id)) {
             continue;
         }
-        nmo_world_iter_t it;
-        nmo_world_query_begin(engine->world, &(nmo_world_query_desc_t){.class_id = (nmo_class_id_t)c}, &it);
-        while (nmo_world_query_next(&it)) {
-            nmo_object_id_t id = it.ids[0];
+        nmo_object_id_t *ids = NULL;
+        size_t count = nmo_world_collect(engine->world, &(nmo_world_query_desc_t){.class_id = (nmo_class_id_t)c}, &ids);
+        for (size_t i = 0; i < count; i++) {
+            nmo_object_id_t id = ids[i];
             if (nmo_world_has(engine->world, id) && !(nmo_world_flags(engine->world, id) & CK_OBJECT_PRIVATE) &&
                 (!in_scene || eng_in_scene(engine, id))) {
                 eng_group_add(engine, group, id);
             }
         }
+        free(ids);
     }
 }
 

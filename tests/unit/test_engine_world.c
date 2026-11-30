@@ -53,8 +53,15 @@ static size_t walk(const nmo_world_t *world, nmo_world_query_desc_t desc, nmo_ob
     while (nmo_world_query_next(&it)) {
         for (uint32_t i = 0; i < it.count; i++) {
             if (count == capacity) {
-                capacity = capacity ? capacity * 2 : 64;
-                ids = realloc(ids, capacity * sizeof(*ids));
+                size_t grown = capacity ? capacity * 2 : 64;
+                nmo_object_id_t *bigger = realloc(ids, grown * sizeof(*ids));
+                if (bigger == NULL) {
+                    free(ids);
+                    *out = NULL;
+                    return 0;
+                }
+                ids = bigger;
+                capacity = grown;
             }
             ids[count++] = it.ids[i];
         }
@@ -149,8 +156,46 @@ TEST(engine_world, records_and_layers_match_object_lookups)
     world_fixture_close(&f);
 }
 
+TEST(engine_world, collect_keeps_id_order_after_a_repository_swap)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    world_fixture_t f = {0};
+    ASSERT_TRUE(world_fixture_open(&f));
+    nmo_object_id_t made[4];
+    for (int i = 0; i < 4; i++) {
+        made[i] = eng_create_object(f.engine, NMO_CID_DATAARRAY, "world-order");
+        ASSERT_NE(0u, made[i]);
+    }
+    /* Taking an object out of a repository moves its last entry into the gap, so the
+       created module's repository order is no longer ID order */
+    nmo_object_id_t local = 0;
+    const eng_module_t *module = eng_module_of(f.engine, made[1], &local);
+    ASSERT_NOT_NULL(module);
+    ASSERT_NOT_NULL(module->live);
+    ASSERT_EQ(NMO_OK, nmo_document_live_discard_object(module->live, local));
+    nmo_object_id_t *walked = NULL;
+    size_t n_walk = walk(f.world, (nmo_world_query_desc_t){.class_id = NMO_CID_DATAARRAY}, &walked);
+    bool swapped = false;
+    for (size_t i = 1; i < n_walk; i++) swapped = swapped || walked[i] < walked[i - 1];
+    ASSERT_TRUE(swapped);
+    nmo_object_id_t *expected = NULL, *collected = NULL;
+    size_t n = eng_objects_of_class(f.engine, NMO_CID_DATAARRAY, &expected);
+    size_t m = nmo_world_collect(f.world, &(nmo_world_query_desc_t){.class_id = NMO_CID_DATAARRAY}, &collected);
+    ASSERT_EQ(n, m);
+    ASSERT_EQ(n_walk, m);
+    for (size_t i = 0; i < n; i++) {
+        ASSERT_EQ(expected[i], collected[i]);
+        if (i > 0) ASSERT_LT(collected[i - 1], collected[i]);
+    }
+    free(walked);
+    free(expected);
+    free(collected);
+    world_fixture_close(&f);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_world, exact_class_walks_match_objects_of_class);
     REGISTER_TEST(engine_world, derived_class_walk_concatenates_classes_in_order);
     REGISTER_TEST(engine_world, records_and_layers_match_object_lookups);
+    REGISTER_TEST(engine_world, collect_keeps_id_order_after_a_repository_swap);
 TEST_MAIN_END()

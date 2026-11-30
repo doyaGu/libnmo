@@ -128,11 +128,12 @@ static void entity_2d_pre_delete(nmo_engine_t *engine, nmo_object_id_t id)
 
 static void eng_load_2d_class(nmo_engine_t *engine, uint32_t class_id)
 {
-    nmo_world_iter_t it;
-    nmo_world_query_begin(engine->world, &(nmo_world_query_desc_t){.class_id = class_id}, &it);
-    while (nmo_world_query_next(&it)) {
-        eng_2d_entity(engine, it.ids[0]);
+    nmo_object_id_t *ids = NULL;
+    size_t count = nmo_world_collect(engine->world, &(nmo_world_query_desc_t){.class_id = class_id}, &ids);
+    for (size_t i = 0; i < count; i++) {
+        eng_2d_entity(engine, ids[i]);
     }
+    free(ids);
 }
 
 /* The 2D entities of every file loaded so far */

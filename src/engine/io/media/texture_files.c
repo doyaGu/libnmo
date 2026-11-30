@@ -15,31 +15,32 @@ void nmo_engine_texture_residency(nmo_engine_t *engine, int32_t *total, int32_t 
         *total = *resident = 0;
         return;
     }
-    int32_t count = 0, in_video = 0;
-    nmo_world_iter_t it;
-    nmo_world_query_begin(engine->world, &(nmo_world_query_desc_t){.class_id = NMO_CID_TEXTURE}, &it);
-    while (nmo_world_query_next(&it)) {
-        count++;
-        if (eng_map_get(&eng_toolbox_state(engine)->video_textures, it.ids[0]) >= 0) {
+    nmo_object_id_t *ids = NULL;
+    size_t count = nmo_world_collect(engine->world, &(nmo_world_query_desc_t){.class_id = NMO_CID_TEXTURE}, &ids);
+    int32_t in_video = 0;
+    for (size_t i = 0; i < count; i++) {
+        if (eng_map_get(&eng_toolbox_state(engine)->video_textures, ids[i]) >= 0) {
             in_video++;
         }
     }
-    *total = count;
+    free(ids);
+    *total = (int32_t)count;
     *resident = in_video;
 }
 
 int32_t nmo_engine_preload_textures(nmo_engine_t *engine)
 {
     if (eng_toolbox_state(engine) == NULL) return 0;
+    nmo_object_id_t *ids = NULL;
+    size_t count = nmo_world_collect(engine->world, &(nmo_world_query_desc_t){.class_id = NMO_CID_TEXTURE}, &ids);
     int32_t moved = 0;
-    nmo_world_iter_t it;
-    nmo_world_query_begin(engine->world, &(nmo_world_query_desc_t){.class_id = NMO_CID_TEXTURE}, &it);
-    while (nmo_world_query_next(&it)) {
-        if (eng_map_get(&eng_toolbox_state(engine)->video_textures, it.ids[0]) < 0 &&
-            eng_map_put(&eng_toolbox_state(engine)->video_textures, it.ids[0], 1)) {
+    for (size_t i = 0; i < count; i++) {
+        if (eng_map_get(&eng_toolbox_state(engine)->video_textures, ids[i]) < 0 &&
+            eng_map_put(&eng_toolbox_state(engine)->video_textures, ids[i], 1)) {
             moved++;
         }
     }
+    free(ids);
     return moved;
 }
 
@@ -53,7 +54,6 @@ void nmo_engine_flush_textures(nmo_engine_t *engine)
 
 void nmo_engine_list_texture_files(nmo_engine_t *engine, nmo_object_id_t array)
 {
-    /* Rows removed again may destroy cell parameters: walk a copy */
     nmo_object_id_t *ids = NULL;
     size_t count = nmo_world_collect(engine->world, &(nmo_world_query_desc_t){.class_id = NMO_CID_TEXTURE}, &ids);
     for (size_t i = 0; i < count; i++) {

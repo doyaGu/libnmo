@@ -1795,9 +1795,10 @@ static nmo_status_t op_get_current_level(nmo_engine_t *engine, eng_param_t *src1
 {
     (void)src1;
     (void)src2;
-    nmo_world_iter_t it;
-    nmo_world_query_begin(engine->world, &(nmo_world_query_desc_t){.class_id = NMO_CID_LEVEL}, &it);
-    nmo_object_id_t level = nmo_world_query_next(&it) ? it.ids[0] : 0;
+    nmo_object_id_t *ids = NULL;
+    size_t count = nmo_world_collect(engine->world, &(nmo_world_query_desc_t){.class_id = NMO_CID_LEVEL}, &ids);
+    nmo_object_id_t level = count > 0 ? ids[0] : 0;
+    free(ids);
     return level != 0 ? write_u32(engine, out, level) : NMO_OK;
 }
 

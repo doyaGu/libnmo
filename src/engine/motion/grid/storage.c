@@ -228,19 +228,22 @@ static void grids_sync(nmo_engine_t *engine)
         return;
     }
     engine->grids.synced = next;
-    nmo_world_iter_t it;
-    nmo_world_query_begin(engine->world, &(nmo_world_query_desc_t){.class_id = NMO_CID_LAYER}, &it);
-    while (nmo_world_query_next(&it)) {
-        if (layer_of(engine, it.ids[0]) == NULL) {
-            add_layer(engine, it.ids[0]);
+    nmo_object_id_t *ids = NULL;
+    size_t count = nmo_world_collect(engine->world, &(nmo_world_query_desc_t){.class_id = NMO_CID_LAYER}, &ids);
+    for (size_t i = 0; i < count; i++) {
+        if (layer_of(engine, ids[i]) == NULL) {
+            add_layer(engine, ids[i]);
         }
     }
-    nmo_world_query_begin(engine->world, &(nmo_world_query_desc_t){.class_id = NMO_CID_GRID}, &it);
-    while (nmo_world_query_next(&it)) {
-        if (grid_of(engine, it.ids[0]) == NULL) {
-            add_grid(engine, it.ids[0]);
+    free(ids);
+    ids = NULL;
+    count = nmo_world_collect(engine->world, &(nmo_world_query_desc_t){.class_id = NMO_CID_GRID}, &ids);
+    for (size_t i = 0; i < count; i++) {
+        if (grid_of(engine, ids[i]) == NULL) {
+            add_grid(engine, ids[i]);
         }
     }
+    free(ids);
     for (size_t i = 0; i < engine->grids.layers.count; i++) {
         eng_layer_t *layer = &engine->grids.layers.data[i];
         const eng_grid_t *grid = layer->grid != 0 ? grid_of(engine, layer->grid) : NULL;

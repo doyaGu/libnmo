@@ -771,11 +771,12 @@ static void lm_set_objects(nmo_engine_t *engine, void *vec, nmo_object_id_t grou
         }
         return;
     }
-    nmo_world_iter_t it;
-    nmo_world_query_begin(engine->world, &(nmo_world_query_desc_t){.class_id = NMO_CID_3DOBJECT}, &it);
-    while (nmo_world_query_next(&it)) {
-        push_id(engine, v, it.ids[0]);
+    nmo_object_id_t *ids = NULL;
+    size_t count = nmo_world_collect(engine->world, &(nmo_world_query_desc_t){.class_id = NMO_CID_3DOBJECT}, &ids);
+    for (size_t i = 0; i < count; i++) {
+        push_id(engine, v, ids[i]);
     }
+    free(ids);
 }
 
 /* SetLights: the group's lights, without one every light then every target light */
@@ -794,11 +795,12 @@ static void lm_set_lights(nmo_engine_t *engine, lightmap_t *lm, nmo_object_id_t 
     }
     const uint32_t classes[2] = {NMO_CID_LIGHT, NMO_CID_TARGETLIGHT};
     for (int c = 0; c < 2; c++) {
-        nmo_world_iter_t it;
-        nmo_world_query_begin(engine->world, &(nmo_world_query_desc_t){.class_id = classes[c]}, &it);
-        while (nmo_world_query_next(&it)) {
-            push_id(engine, &lm->lights, it.ids[0]);
+        nmo_object_id_t *ids = NULL;
+        size_t count = nmo_world_collect(engine->world, &(nmo_world_query_desc_t){.class_id = classes[c]}, &ids);
+        for (size_t i = 0; i < count; i++) {
+            push_id(engine, &lm->lights, ids[i]);
         }
+        free(ids);
     }
 }
 
