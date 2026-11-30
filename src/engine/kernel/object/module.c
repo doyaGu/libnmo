@@ -417,7 +417,10 @@ nmo_object_id_t eng_create_runtime_object(nmo_engine_t *engine, uint32_t class_i
         return 0;
     }
     nmo_object_id_t id = module->offset + local;
-    if (eng_world_load_range(engine, index, local, local, false) != NMO_OK) return 0;
+    if (eng_world_load_range(engine, index, local, local, false) != NMO_OK) {
+        (void)nmo_document_live_discard_object(module->live, local); /* none half made */
+        return 0;
+    }
     eng_object_kinds_created(engine, class_id, id);
     return id;
 }
@@ -430,6 +433,28 @@ nmo_object_id_t nmo_engine_object_script(const nmo_engine_t *engine, nmo_object_
     }
     uint32_t script = engine->objects.data[at].first_script + index;
     return engine->nodes.data[engine->indexes.data[script]].id;
+}
+
+nmo_status_t eng_document_discard(nmo_engine_t *engine, nmo_object_id_t id)
+{
+    nmo_object_id_t local = 0;
+    const eng_module_t *module = eng_module_of(engine, id, &local);
+    if (module == NULL) return NMO_ERR_NOT_FOUND;
+    nmo_document_live_t *live = engine->modules.data[eng_module_owner_index(engine, module)].live;
+    if (live != NULL) return nmo_document_live_discard_object(live, local);
+    if (module->shared != NULL) return NMO_ERR_NOT_SUPPORTED;
+    nmo_object_t *object = NULL;
+    nmo_status_t status = nmo_object_repository_take(module->repo, local, &object);
+    if (status == NMO_OK) nmo_object_destroy(object);
+    return status;
+}
+
+/* Over its own storage the world drops the object whatever its document does: a shared document
+   keeps the one it loaded, which nothing reads any more */
+bool eng_discard_object(nmo_engine_t *engine, nmo_object_id_t id)
+{
+    if (!engine->world_on_documents) (void)eng_document_discard(engine, id);
+    return nmo_world_remove(engine->world, id) == NMO_OK;
 }
 
 void eng_set_hidden(nmo_engine_t *engine, nmo_object_id_t id, bool hidden)
@@ -563,9 +588,11 @@ nmo_object_id_t nmo_engine_loaded_object(const nmo_engine_t *engine, int32_t fil
     return module != NULL && index >= 0 && index < module->loaded_count ? module->loaded[index] : 0;
 }
 
+/* While the engine ends its objects are gone, as for CK's managers ending: lookups of an object's
+   name or class find nothing */
 const char *nmo_engine_object_name(const nmo_engine_t *engine, nmo_object_id_t id)
 {
-    if (engine == NULL) return NULL;
+    if (engine == NULL || engine->ending) return NULL;
     const char *renamed = runtime_name(engine, id);
     if (renamed != NULL) return nmo_world_has(engine->world, id) ? renamed : NULL;
     return nmo_world_name(engine->world, id);
@@ -592,7 +619,7 @@ nmo_world_query_desc_t eng_range_query(const nmo_engine_t *engine, const eng_ran
 
 int32_t nmo_engine_object_class(const nmo_engine_t *engine, nmo_object_id_t id)
 {
-    return engine != NULL ? (int32_t)nmo_world_class(engine->world, id) : 0;
+    return engine != NULL && !engine->ending ? (int32_t)nmo_world_class(engine->world, id) : 0;
 }
 
 int32_t nmo_engine_object_priority(const nmo_engine_t *engine, nmo_object_id_t target)

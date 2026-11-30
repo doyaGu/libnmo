@@ -561,7 +561,11 @@ nmo_object_id_t eng_create_related_object_with_options(nmo_engine_t *engine, nmo
     if (nmo_document_live_create_object(engine->modules.data[source].live, (nmo_class_id_t)class_id,
                                         name != NULL ? name : "", NMO_GUID(0u, 0u), &local) != NMO_OK) return 0;
     int32_t range = copies_module(engine, source, local, local);
-    if (range < 0 || eng_load_range(engine, range, local, local) != NMO_OK) return 0;
+    if (range < 0) {
+        (void)nmo_document_live_discard_object(engine->modules.data[source].live, local);
+        return 0;
+    }
+    if (eng_load_range(engine, range, local, local) != NMO_OK) return 0;
     nmo_object_id_t id = eng_module_id(&engine->modules.data[range], local);
     if (dynamic) eng_mark_dynamic(engine,id);
     return id;

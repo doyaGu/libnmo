@@ -1,6 +1,8 @@
 /*
- * The world over the engine's documents answers as the functions it replaces:
- * eng_find_object, eng_object_typed_state and eng_objects_of_class.
+ * The world over the engine's documents, which an engine runs on under
+ * NMO_ENGINE_CHECK_WORLD (without it, on its own storage), answers as the
+ * functions it replaces: eng_find_object, eng_object_typed_state and
+ * eng_objects_of_class.
  */
 #include "test_framework.h"
 #include "nmo.h"
@@ -20,17 +22,32 @@ typedef struct world_fixture {
     nmo_world_t *world;
 } world_fixture_t;
 
-static bool world_fixture_open(world_fixture_t *f)
+/* An engine that runs on its documents */
+static nmo_engine_options_t on_documents(void)
 {
+    nmo_engine_options_t options = nmo_engine_options_default();
+    options.checks = NMO_ENGINE_CHECK_WORLD;
+    return options;
+}
+
+/* An engine over base.cmo, on its documents (`options` NULL) or as `options` say */
+static bool engine_fixture_open_with(world_fixture_t *f, const nmo_engine_options_t *options)
+{
+    nmo_engine_options_t documents = on_documents();
     f->ctx = nmo_context_create(&(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
     if (f->ctx == NULL ||
         nmo_document_load_file(f->ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"), NULL, NULL,
                                &f->document) != NMO_OK ||
-        nmo_engine_create(f->document, NULL, &f->engine) != NMO_OK) {
+        nmo_engine_create(f->document, options != NULL ? options : &documents, &f->engine) != NMO_OK) {
         return false;
     }
     f->world = nmo_engine_world(f->engine);
     return f->world != NULL;
+}
+
+static bool world_fixture_open(world_fixture_t *f)
+{
+    return engine_fixture_open_with(f, NULL);
 }
 
 static void world_fixture_close(world_fixture_t *f)
@@ -382,7 +399,8 @@ TEST(engine_world, an_arena_makes_a_shared_document_the_engines_own)
     ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"), NULL, NULL,
                                              &document));
     nmo_engine_t *engine = NULL;
-    ASSERT_EQ(NMO_OK, nmo_engine_create_with_region(document, NULL, 64u * 1024u * 1024u, &engine));
+    nmo_engine_options_t options = on_documents();
+    ASSERT_EQ(NMO_OK, nmo_engine_create_with_region(document, &options, 64u * 1024u * 1024u, &engine));
     nmo_engine_module_cache_t *cache = nmo_engine_module_cache_create(loader);
     ASSERT_NOT_NULL(cache);
     ASSERT_EQ(NMO_OK, nmo_engine_set_module_cache(engine, cache));
@@ -429,7 +447,8 @@ TEST(engine_world, a_rename_leaves_a_shared_document_alone)
     ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"), NULL, NULL,
                                              &document));
     nmo_engine_t *engine = NULL;
-    ASSERT_EQ(NMO_OK, nmo_engine_create_with_region(document, NULL, 64u * 1024u * 1024u, &engine));
+    nmo_engine_options_t options = on_documents();
+    ASSERT_EQ(NMO_OK, nmo_engine_create_with_region(document, &options, 64u * 1024u * 1024u, &engine));
     nmo_engine_module_cache_t *cache = nmo_engine_module_cache_create(loader);
     ASSERT_NOT_NULL(cache);
     ASSERT_EQ(NMO_OK, nmo_engine_set_module_cache(engine, cache));
@@ -665,7 +684,8 @@ TEST(engine_world, nothing_is_checked_without_the_option)
 {
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
     world_fixture_t f = {0};
-    ASSERT_TRUE(world_fixture_open(&f));
+    nmo_engine_options_t options = nmo_engine_options_default();
+    ASSERT_TRUE(engine_fixture_open_with(&f, &options));
     (void)nmo_world_flags(f.world, 1);
     uint64_t compared = 7;
     ASSERT_EQ((uint64_t)0, nmo_engine_world_check_differences(f.engine, &compared));

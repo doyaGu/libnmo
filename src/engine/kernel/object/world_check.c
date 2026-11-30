@@ -566,9 +566,10 @@ static const nmo_world_backend_t check_backend = {
 nmo_status_t eng_world_open(nmo_engine_t *engine)
 {
     if (!(engine->options.checks & NMO_ENGINE_CHECK_WORLD)) {
-        return nmo_world_create_backed(engine->types, engine->runtime_allocator,
-                                       &eng_document_world_backend, engine, &engine->world);
+        nmo_world_desc_t own = {.allocator = engine->runtime_allocator, .types = engine->types};
+        return nmo_world_create(&own, &engine->world);
     }
+    engine->world_on_documents = true;
     eng_world_check_t *check = nmo_alloc(engine->runtime_allocator, sizeof(*check),
                                          _Alignof(eng_world_check_t));
     check_counts_t *counts = calloc(1, sizeof(*counts));

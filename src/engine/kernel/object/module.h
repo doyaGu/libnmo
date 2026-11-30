@@ -98,6 +98,12 @@ int32_t eng_module_owner_index(const nmo_engine_t *engine, const eng_module_t *m
 nmo_status_t eng_own_module(nmo_engine_t *engine, int32_t module);
 /* Ensure the module owning `id` has a private live copy before mutating its object state. */
 bool eng_own_object_module(nmo_engine_t *engine, nmo_object_id_t id);
+/* Take object `id` out of the document that holds it: an owned document discards it, one the engine
+   alone holds gives it up; a shared document keeps it (NMO_ERR_NOT_SUPPORTED) */
+nmo_status_t eng_document_discard(nmo_engine_t *engine, nmo_object_id_t id);
+/* Take object `id` out of the world and of its document (its ID stays taken); false when a shared
+   document keeps it while the world is the documents (the caller hides it instead) */
+bool eng_discard_object(nmo_engine_t *engine, nmo_object_id_t id);
 /* Hide `id` (destroyed, or a shortcut replacement taken away for a while) or show it again: the
    engine's destroyed map and the world (nmo_world_set_hidden) together */
 void eng_set_hidden(nmo_engine_t *engine, nmo_object_id_t id, bool hidden);
@@ -128,10 +134,11 @@ const void *eng_object_typed_state(const nmo_engine_t *engine, nmo_object_id_t i
 /* The world's backend over the engine's documents (kernel/object/world_document.c): objects found
    and walked as eng_find_object and eng_objects_of_class find and walk them */
 extern const nmo_world_backend_t eng_document_world_backend;
-/* The engine's world (kernel/object/world_check.c): over the documents, with the storage world
-   beside it under NMO_ENGINE_CHECK_WORLD, which every load, removal and rename through the world
-   keeps in step. At the end of a frame the states written through it are copied again (nothing
-   without the check). */
+/* The engine's world (kernel/object/world_check.c): its own storage, which the documents fill
+   (each module's window, each object made or copied) and which keeps every state the engine
+   reads and writes; under NMO_ENGINE_CHECK_WORLD the documents themselves, with a storage world
+   beside them that every load, removal and rename keeps in step and whose answers are compared.
+   At the end of a frame the states written through the check's world are copied again. */
 typedef struct eng_world_check eng_world_check_t;
 nmo_status_t eng_world_open(nmo_engine_t *engine);
 void eng_world_check_frame_end(nmo_engine_t *engine);

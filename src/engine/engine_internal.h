@@ -180,6 +180,8 @@ struct nmo_engine {
     /* NMO_ENGINE_CHECK_WORLD: the storage world beside the documents
        (kernel/object/world_check.c) */
     struct eng_world_check *world_check;
+    /* The world is the documents (the check runs on them): they take objects out themselves */
+    bool world_on_documents;
     size_t *manager_buckets;
     size_t manager_bucket_count, native_manager_count;
     size_t manager_inactive_sequence;

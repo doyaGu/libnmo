@@ -319,17 +319,7 @@ static nmo_status_t document_load(nmo_world_t *world, const nmo_world_load_desc_
    shared document keeps it (NMO_ERR_NOT_SUPPORTED: the engine hides it instead) */
 static nmo_status_t document_remove(nmo_world_t *world, nmo_object_id_t id)
 {
-    nmo_engine_t *engine = world->impl;
-    nmo_object_id_t local = 0;
-    const eng_module_t *module = eng_module_of(engine, id, &local);
-    if (module == NULL) return NMO_ERR_NOT_FOUND;
-    nmo_document_live_t *live = engine->modules.data[eng_module_owner_index(engine, module)].live;
-    if (live != NULL) return nmo_document_live_discard_object(live, local);
-    if (module->shared != NULL) return NMO_ERR_NOT_SUPPORTED;
-    nmo_object_t *object = NULL;
-    nmo_status_t status = nmo_object_repository_take(module->repo, local, &object);
-    if (status == NMO_OK) nmo_object_destroy(object);
-    return status;
+    return eng_document_discard((nmo_engine_t *)world->impl, id);
 }
 
 /* Object Copy's session copied the documents' states, which are current there */

@@ -53,7 +53,7 @@ bool eng_block_append_io(nmo_engine_block_t *block, bool output, const char *nam
 /* Out of the world; hidden when its document is shared and keeps it */
 static void discard_staged_object(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    if (nmo_world_remove(engine->world, id) != NMO_OK) {
+    if (!eng_discard_object(engine, id)) {
         eng_set_hidden(engine, id, true);
     }
 }

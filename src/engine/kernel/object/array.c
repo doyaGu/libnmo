@@ -2097,7 +2097,7 @@ bool eng_reserve_array_shortcut_values(eng_array_shortcut_copy_t *copies, size_t
 
 static void discard_shortcut_object(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    (void)nmo_world_remove(engine->world, id);
+    (void)eng_discard_object(engine, id);
 }
 
 static void release_shortcut_copies(nmo_engine_t *engine, eng_array_shortcut_copy_t *copies)
