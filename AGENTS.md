@@ -11,8 +11,8 @@
 
 - Build out-of-tree only: configure and build in a directory outside the repository (a scratch directory, `/tmp/...`, etc.), never inside the repository itself.
 - Never compile a single file directly in the repository root (or any other repository directory) for a quick check, even though `.o`/`.obj`/etc. are gitignored — it still litters the working tree for every other session and for the user. Use an out-of-tree build, or compile into a scratch directory, instead.
-- Reuse a fixed out-of-tree Ninja build directory per configuration (`-G Ninja`) with `ccache` enabled (`-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache` when installed) so verification runs incrementally instead of creating fresh build trees each round.
-- Configure C/C++ unit-test and ASan builds with `-DNMO_BUILD_SHARED=ON` by default so test binaries link against one shared library instead of duplicating static archives, using static builds only when a configuration specifically requires them.
+- Reuse a fixed out-of-tree Ninja build directory per configuration under `/tmp/libnmo-build/<config>` (e.g. `debug-asan`, `release`, `checkpoints`, `no-engine`) so incremental builds only recompile modified files instead of creating fresh per-step trees. `NMO_USE_CCACHE=ON` enables `ccache` automatically when installed (falling back to `/tmp/libnmo-ccache` when the default cache directory is not writable).
+- Configure C/C++ unit-test and ASan builds with `-DNMO_BUILD_SHARED=ON` by default so test binaries link against one shared library instead of duplicating static archives. Use static builds (`-DNMO_BUILD_SHARED=OFF`, in a dedicated fixed tree with targeted `--target ...` builds) only when a configuration specifically requires them (`test_player_render_size`, `behavior_kernel_libnmo_probe` / `test_scalar_reads_*`, Emscripten/WASM, or static release/checkpoint benchmarks).
 
 ## Runtime Checkpoints and Simulation Pool
 
