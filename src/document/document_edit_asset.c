@@ -484,6 +484,8 @@ nmo_status_t nmo_asset_edit_set_texture_video_format(
     if (status != NMO_OK) {
         return status;
     }
+    state->has_oldtexonly = 1;
+    state->has_transparent_color = 1;
     state->has_desired_video_format = 1;
     state->desired_video_format = (uint32_t)format;
     nmo_document_edit_mark(edit, NMO_DOCUMENT_EDIT_OBJECT_STATE);

@@ -767,6 +767,8 @@ TEST(asset_authoring, executor_binds_shared_materials) {
     ASSERT_NOT_NULL(glass_texture);
     const nmo_texture_state_t *texture_state =
         (const nmo_texture_state_t *)nmo_object_get_state(glass_texture);
+    ASSERT_EQ(1u, texture_state->has_transparent_color);
+    ASSERT_EQ(0u, texture_state->transparent_color);
     ASSERT_EQ(1u, texture_state->has_desired_video_format);
     ASSERT_EQ((uint32_t)_32_ARGB8888, texture_state->desired_video_format);
 

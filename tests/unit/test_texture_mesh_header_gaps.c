@@ -105,6 +105,77 @@ TEST(texture_gaps, desired_video_format_keeps_the_stored_value)
     nmo_arena_destroy(arena);
 }
 
+TEST(texture_gaps, desired_video_format_writes_transparent_color_before_format)
+{
+    nmo_arena_t *arena = nmo_arena_create(NULL, 1 << 16);
+    ASSERT_NOT_NULL(arena);
+    nmo_serialize_context_t ser_ctx = nmo_serialize_context_create(
+        arena, NULL, NMO_SERIALIZE_FLAG_FILE_MODE, 0);
+
+    /* Single-slot texture: Virtools 2.1 RCKTexture::Load reads flags,
+       transparent_color, then desired_video_format (if flags & 0x200). */
+    nmo_texture_state_t single;
+    ASSERT_EQ(NMO_OK, nmo_texture_vtable.create(&single, NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_texture_set_external_file(&single, arena, "Alpha.tga"));
+    single.has_desired_video_format = 1u;
+    single.desired_video_format = (uint32_t)_32_ARGB8888;
+    ASSERT_EQ(1u, single.has_transparent_color);
+
+    nmo_chunk_t *chunk = nmo_chunk_create(arena);
+    ASSERT_NOT_NULL(chunk);
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_write(chunk));
+    ASSERT_EQ(NMO_OK, nmo_texture_serialize(&single, chunk, NULL, &ser_ctx));
+    nmo_chunk_close(chunk);
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_read(chunk));
+    size_t dwords = 0u;
+    ASSERT_EQ(NMO_OK, nmo_chunk_seek_identifier_with_size(
+        chunk, CK_STATESAVE_OLDTEXONLY, &dwords));
+    ASSERT_EQ(3u, dwords);
+    uint32_t flags = 0u, transparent = 0xFFFFFFFFu, fmt = 0u;
+    ASSERT_EQ(NMO_OK, nmo_chunk_read_dword(chunk, &flags));
+    ASSERT_EQ(NMO_OK, nmo_chunk_read_dword(chunk, &transparent));
+    ASSERT_EQ(NMO_OK, nmo_chunk_read_dword(chunk, &fmt));
+    ASSERT_NE(0u, flags & 0x200u);
+    ASSERT_EQ(0u, transparent);
+    ASSERT_EQ((uint32_t)_32_ARGB8888, fmt);
+
+    /* Multi-slot texture with desired_video_format and unset transparent/slot
+       flags must still write transparent_color and current_slot before format. */
+    nmo_texture_state_t multi;
+    ASSERT_EQ(NMO_OK, nmo_texture_vtable.create(&multi, NULL, NULL));
+    char *slot_names[2] = {"a.bmp", "b.bmp"};
+    multi.has_slot_filenames = 1u;
+    multi.slot_count = 2u;
+    multi.slot_filenames = slot_names;
+    multi.has_oldtexonly = 1u;
+    multi.has_desired_video_format = 1u;
+    multi.desired_video_format = (uint32_t)_16_ARGB1555;
+
+    nmo_chunk_t *multi_chunk = nmo_chunk_create(arena);
+    ASSERT_NOT_NULL(multi_chunk);
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_write(multi_chunk));
+    ASSERT_EQ(NMO_OK, nmo_texture_serialize(&multi, multi_chunk, NULL, &ser_ctx));
+    nmo_chunk_close(multi_chunk);
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_read(multi_chunk));
+    dwords = 0u;
+    ASSERT_EQ(NMO_OK, nmo_chunk_seek_identifier_with_size(
+        multi_chunk, CK_STATESAVE_OLDTEXONLY, &dwords));
+    ASSERT_EQ(4u, dwords);
+    int32_t cur_slot = -1;
+    ASSERT_EQ(NMO_OK, nmo_chunk_read_dword(multi_chunk, &flags));
+    ASSERT_EQ(NMO_OK, nmo_chunk_read_dword(multi_chunk, &transparent));
+    ASSERT_EQ(NMO_OK, nmo_chunk_read_int(multi_chunk, &cur_slot));
+    ASSERT_EQ(NMO_OK, nmo_chunk_read_dword(multi_chunk, &fmt));
+    ASSERT_NE(0u, flags & 0x200u);
+    ASSERT_EQ(0u, transparent);
+    ASSERT_EQ(0, cur_slot);
+    ASSERT_EQ((uint32_t)_16_ARGB1555, fmt);
+
+    nmo_texture_vtable.destroy(&single, NULL, NULL);
+    nmo_texture_vtable.destroy(&multi, NULL, NULL);
+    nmo_arena_destroy(arena);
+}
+
 /* ------------------------------------------------------------------------
  * Raw bitmap slots below 24 bits per pixel
  * ------------------------------------------------------------------------ */
@@ -884,6 +955,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(material_gaps, legacy_color_prefixes_keep_constructor_defaults);
     REGISTER_TEST(texture_gaps, reader_dimensions_are_required_only_for_nonempty_slots);
     REGISTER_TEST(texture_gaps, desired_video_format_keeps_the_stored_value);
+    REGISTER_TEST(texture_gaps, desired_video_format_writes_transparent_color_before_format);
     REGISTER_TEST(texture_gaps, raw_slot_below_24_bits_per_pixel_decodes_like_32);
     REGISTER_TEST(mesh_gaps, weight_section_of_eight_bytes_is_the_uniform_form);
     REGISTER_TEST(mesh_gaps, weight_section_of_more_than_eight_bytes_is_a_buffer);

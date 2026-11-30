@@ -1358,10 +1358,12 @@ static nmo_status_t nmo_texture_serialize_internal(
         chunk->data_version = NMO_CHUNK_DATA_VERSION_CURRENT;
     }
     nmo_texture_state_t packed_layout = *state;
-    if (packed_layout.transparent_color != 0u) {
+    if (packed_layout.transparent_color != 0u ||
+        packed_layout.has_desired_video_format) {
         packed_layout.has_transparent_color = 1;
     }
-    if (packed_layout.current_slot != 0) {
+    if (packed_layout.current_slot != 0 ||
+        (packed_layout.has_desired_video_format && packed_layout.slot_count > 1u)) {
         packed_layout.has_current_slot = 1;
     }
     const bool has_packed_state =
@@ -1841,6 +1843,7 @@ nmo_status_t nmo_texture_replace_bitmap(
     state->reader_bpp = 32;
     state->save_options = NMO_CKTEXTURE_IMAGEFORMAT;
     state->has_oldtexonly = 1;
+    state->has_transparent_color = 1;
 
     /* The pixels replace the whole image: one slot, no movie, no cube faces
        and nothing that described the old image (mipmaps, save format). */
@@ -1902,6 +1905,7 @@ nmo_status_t nmo_texture_set_external_file(
     state->slot_filenames = names;
     state->save_options = NMO_CKTEXTURE_EXTERNAL;
     state->has_oldtexonly = 1;
+    state->has_transparent_color = 1;
     state->reader_width = 0;
     state->reader_height = 0;
     state->reader_bpp = 0;
