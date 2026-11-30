@@ -32,9 +32,9 @@ nmo_status_t nmo_behavior_op_block_operation_guid_from(const nmo_object_source_t
                                                        nmo_guid_t *out_guid);
 /* nmo_behavior_param_value_to_string with object and message names from a source (NULL for
    none) */
-nmo_status_t nmo_behavior_param_value_text(const nmo_parameter_state_t *param,
-                                           const nmo_type_registry_t *registry,
-                                           const nmo_object_source_t *source,
-                                           char *buffer, size_t buffer_size);
+nmo_status_t nmo_behavior_param_value_to_string_from(const nmo_parameter_state_t *param,
+                                                     const nmo_type_registry_t *registry,
+                                                     const nmo_object_source_t *source,
+                                                     char *buffer, size_t buffer_size);
 
 #endif /* NMO_BEHAVIOR_INTERNAL_H */

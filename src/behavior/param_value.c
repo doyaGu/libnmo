@@ -236,12 +236,12 @@ nmo_status_t nmo_behavior_param_value_to_string(
     size_t buffer_size)
 {
     nmo_object_source_t source;
-    if (document != NULL) nmo_document_object_source((nmo_document_t *)document, &source);
-    return nmo_behavior_param_value_text(param, registry, document != NULL ? &source : NULL,
-                                         buffer, buffer_size);
+    bool named = document != NULL && nmo_document_object_source(document, &source) == NMO_OK;
+    return nmo_behavior_param_value_to_string_from(param, registry, named ? &source : NULL,
+                                                   buffer, buffer_size);
 }
 
-nmo_status_t nmo_behavior_param_value_text(
+nmo_status_t nmo_behavior_param_value_to_string_from(
     const nmo_parameter_state_t *param,
     const nmo_type_registry_t *registry,
     const nmo_object_source_t *source,

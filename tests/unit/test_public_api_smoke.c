@@ -5,10 +5,15 @@
 
 #include "test_framework.h"
 #include "nmo.h"
+#ifdef NMO_OBJECT_SOURCE_H
+#error "the umbrella header must not include document/nmo_object_source.h"
+#endif
 #include "nmo_project.h"
 #include "object/nmo_context.h"
 #include "document/nmo_document.h"
 #include "document/nmo_document_live.h"
+#include "document/nmo_object_source.h"
+#include "document/nmo_object_state_copy.h"
 #include "document/nmo_document_load.h"
 #include "document/nmo_document_file_state.h"
 #include "document/nmo_document_save.h"
@@ -247,6 +252,10 @@ TEST(public_api_smoke, public_api_tier_signals_are_declared) {
 
     ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_SINGLE_TIER, NMO_DOCUMENT_LIVE_PUBLIC_HEADER_KIND);
     ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_DOCUMENT_LIVE_API_TIER);
+    ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_SINGLE_TIER, NMO_OBJECT_SOURCE_PUBLIC_HEADER_KIND);
+    ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_OBJECT_SOURCE_API_TIER);
+    ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_SINGLE_TIER, NMO_OBJECT_STATE_COPY_PUBLIC_HEADER_KIND);
+    ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_OBJECT_STATE_COPY_API_TIER);
 
     ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_MIXED_TIER, NMO_DOCUMENT_PUBLIC_HEADER_KIND);
     ASSERT_EQ(NMO_API_TIER_STABLE_CONSUMER, NMO_DOCUMENT_LIFECYCLE_API_TIER);

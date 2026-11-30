@@ -9,7 +9,6 @@
 #include "nmo_types.h"
 #include "core/nmo_error.h"
 #include "core/nmo_guid.h"
-#include "document/nmo_object_source.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -41,6 +40,8 @@ extern "C" {
 typedef struct nmo_document nmo_document_t;
 typedef struct nmo_allocator nmo_allocator_t;
 typedef struct nmo_script_model nmo_script_model_t;
+/* document/nmo_object_source.h, which is not part of the umbrella header */
+typedef struct nmo_object_source nmo_object_source_t;
 
 typedef enum nmo_script_node_kind {
     NMO_SCRIPT_NODE_SCRIPT = 0,
@@ -187,11 +188,11 @@ NMO_API nmo_status_t nmo_script_model_build(nmo_document_t *document, nmo_alloca
  * @brief Build the model of the behavior graphs of a source's objects.
  *
  * As nmo_script_model_build(), from any object source (a document's, a world's):
- * the model's IDs are the source's, and its accessors read the source, which
- * must outlive the model. nmo_script_model_build() is this over the document's
- * source.
+ * the model's IDs are the source's, and some accessors read the source later.
+ * nmo_script_model_build() is this over the document's source.
  *
- * @param source The objects; copied, so only what it reads must outlive the model
+ * @param source The objects. The struct is copied; what it reads (its `user`
+ *        data: the document, the world) must outlive the model
  * @param allocator The model's memory (NULL: the default allocator)
  * @param out_model Receives the model; destroy it with nmo_script_model_destroy()
  * @return NMO_OK; NMO_ERR_INVALID_STATE for a source without types or a
@@ -274,7 +275,8 @@ typedef enum nmo_script_value_kind {
  * local, a plain parameter, or an output. `*out_holder_id` is that
  * parameter, or the last input reached for NMO_SCRIPT_VALUE_NONE. Only
  * the writes inside the model count: a parameter another file writes reads
- * as saved.
+ * as saved. Reads the parameters' current states through the model's source
+ * (see the note at nmo_script_model_param_value()).
  */
 NMO_API nmo_script_value_kind_t nmo_script_model_value_source(const nmo_script_model_t *model,
                                                               nmo_object_id_t param_id,
@@ -284,6 +286,12 @@ NMO_API nmo_script_value_kind_t nmo_script_model_value_source(const nmo_script_m
  * The decoded value of a parameter holding one (a local, an output, or a
  * plain parameter; not an input), into `buffer`. NMO_ERR_NOT_FOUND when the
  * parameter has no value.
+ *
+ * This, nmo_script_model_value_source() and nmo_script_model_param_datum() read
+ * the parameter's state through the model's source when called, not when the
+ * model was built: a model over a document an executor runs gives the values
+ * the executor wrote since. The other accessors answer from the model, built
+ * from what does not change at run time (graph shape, owners, types).
  */
 NMO_API nmo_status_t nmo_script_model_param_value(const nmo_script_model_t *model,
                                                   nmo_object_id_t param_id,

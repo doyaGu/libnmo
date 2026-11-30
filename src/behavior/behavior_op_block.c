@@ -72,7 +72,11 @@ nmo_status_t nmo_behavior_op_block_operation_guid(
     if (document == NULL || out_guid == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
+    *out_guid = NMO_GUID(0u, 0u);
     nmo_object_source_t source;
-    nmo_document_object_source(document, &source);
-    return nmo_behavior_op_block_operation_guid_from(&source, behavior_id, out_guid);
+    nmo_status_t status = nmo_document_object_source(document, &source);
+    /* A document whose objects cannot be read holds no Op block */
+    return status == NMO_OK
+               ? nmo_behavior_op_block_operation_guid_from(&source, behavior_id, out_guid)
+               : NMO_ERR_NOT_FOUND;
 }

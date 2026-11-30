@@ -2,6 +2,8 @@
 
 #include "behavior/nmo_script_index.h"
 #include "behavior/nmo_script_model.h"
+#include "type/nmo_object_guids.h"
+#include "behavior/nmo_behavior_query.h"
 #include "core/nmo_array.h"
 #include "format/nmo_object.h"
 #include "object/builtin/nmo_behavior_schemas.h"
@@ -536,6 +538,13 @@ static const void *counted_state(void *user, nmo_object_id_t id)
     return c->inner.state(c->inner.user, id);
 }
 
+static const void *counted_layer(void *user, nmo_object_id_t id, const nmo_type_descriptor_t *layer)
+{
+    counting_source_t *c = user;
+    c->calls++;
+    return c->inner.layer(c->inner.user, id, layer);
+}
+
 static const char *counted_name(void *user, nmo_object_id_t id)
 {
     counting_source_t *c = user;
@@ -572,11 +581,12 @@ TEST(script_model, a_model_from_the_documents_source_is_the_documents)
     nmo_script_model_t *built = NULL, *from = NULL;
     ASSERT_EQ(NMO_OK, nmo_script_model_build(document, NULL, &built));
     counting_source_t counting = {0};
-    nmo_document_object_source(document, &counting.inner);
+    ASSERT_EQ(NMO_OK, nmo_document_object_source(document, &counting.inner));
     nmo_object_source_t source = counting.inner;
     source.user = &counting;
     source.class_of = counted_class;
     source.state = counted_state;
+    source.layer = counted_layer;
     source.name = counted_name;
     source.next = counted_next;
     source.message_name = NULL; /* the values are compared through the document's source below */
@@ -595,13 +605,13 @@ TEST(script_model, a_model_from_the_documents_source_is_the_documents)
     ASSERT_GT(nodes, (size_t)100);
     nmo_script_model_destroy(from);
     /* The document's own source: every parameter's value text is the same */
-    nmo_document_object_source(document, &source);
+    ASSERT_EQ(NMO_OK, nmo_document_object_source(document, &source));
     ASSERT_EQ(NMO_OK, nmo_script_model_build_from(&source, NULL, &from));
     size_t params = 0;
     const nmo_script_param_t *list = nmo_script_model_params(built, &params);
     size_t texts = 0;
     for (size_t i = 0; i < params; i++) {
-        char a[256], b[256];
+        char a[256], b[256]; /* nmo_script_model_param_value fills a caller's buffer */
         nmo_status_t sa = nmo_script_model_param_value(built, list[i].id, a, sizeof(a));
         nmo_status_t sb = nmo_script_model_param_value(from, list[i].id, b, sizeof(b));
         ASSERT_EQ(sa, sb);
@@ -617,6 +627,67 @@ TEST(script_model, a_model_from_the_documents_source_is_the_documents)
     nmo_context_release(ctx);
 }
 
+/* Every script's owner in the model is the one the behavior query gives (the first object
+   listing it, by the object's own type), with and without an explicit type GUID */
+static void assert_owners_match_the_query(nmo_document_t *document, size_t at_least)
+{
+    nmo_script_model_t *model = NULL;
+    ASSERT_EQ(NMO_OK, nmo_script_model_build(document, NULL, &model));
+    nmo_array_t scripts;
+    ASSERT_EQ(NMO_OK, nmo_array_init(&scripts, sizeof(nmo_behavior_script_view_t), 32, NULL));
+    ASSERT_EQ(NMO_OK, nmo_behavior_query_collect_scripts(document, &scripts));
+    const nmo_behavior_script_view_t *views = scripts.data;
+    size_t checked = 0;
+    for (size_t i = 0; i < scripts.count; i++) {
+        bool first = true;
+        for (size_t j = 0; j < i; j++) first = first && views[j].script_id != views[i].script_id;
+        const nmo_script_node_t *node = nmo_script_model_find_node(model, views[i].script_id);
+        if (!first || node == NULL || node->parent_id != 0) continue;
+        ASSERT_EQ(views[i].owner_id, node->owner_object_id);
+        checked++;
+    }
+    size_t roots = 0;
+    const nmo_object_id_t *root = nmo_script_model_roots(model, &roots);
+    for (size_t r = 0; r < roots; r++) {
+        bool listed = false;
+        for (size_t i = 0; i < scripts.count && !listed; i++) {
+            listed = views[i].script_id == root[r];
+        }
+        if (!listed) ASSERT_EQ(0u, nmo_script_model_find_node(model, root[r])->owner_object_id);
+    }
+    ASSERT_GE(checked, at_least);
+    ASSERT_GT(roots, (size_t)0);
+    nmo_array_dispose(&scripts);
+    nmo_script_model_destroy(model);
+}
+
+TEST(script_model, script_owners_are_the_behavior_querys)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    nmo_context_t *ctx = nmo_context_create(NULL);
+    ASSERT_NOT_NULL(ctx);
+    nmo_document_t *document = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"), NULL,
+                                             NULL, &document));
+    assert_owners_match_the_query(document, 1);
+    /* An owner whose explicit type GUID says it is no BeObject owns nothing, as the query says */
+    nmo_array_t scripts;
+    ASSERT_EQ(NMO_OK, nmo_array_init(&scripts, sizeof(nmo_behavior_script_view_t), 32, NULL));
+    ASSERT_EQ(NMO_OK, nmo_behavior_query_collect_scripts(document, &scripts));
+    ASSERT_GT(scripts.count, (size_t)0);
+    nmo_object_id_t owner = ((const nmo_behavior_script_view_t *)scripts.data)[0].owner_id;
+    nmo_array_dispose(&scripts);
+    nmo_object_t *object =
+        nmo_object_repository_find_by_id(nmo_document_internal_repository(document), owner);
+    ASSERT_NOT_NULL(object);
+    nmo_guid_t type_guid = object->type_guid;
+    object->type_guid = CKPGUID_PARAMETER;
+    assert_owners_match_the_query(document, 0);
+    object->type_guid = type_guid; /* the document frees the state by its type */
+    nmo_document_release(document);
+    nmo_context_release(ctx);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(script_model, separates_role_from_function_metadata);
     REGISTER_TEST(script_model, rejects_cyclic_and_multiple_parent_hierarchies);
@@ -625,6 +696,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(script_model, names_the_holder_of_an_exported_input);
     REGISTER_TEST(script_model, decodes_saved_values_as_data);
     REGISTER_TEST(script_model, a_model_from_the_documents_source_is_the_documents);
+    REGISTER_TEST(script_model, script_owners_are_the_behavior_querys);
     REGISTER_TEST(script_index, indexes_messages_arrays_and_scripts);
     REGISTER_TEST(script_index, indexes_function_scripts_without_changing_their_role);
 TEST_MAIN_END()

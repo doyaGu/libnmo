@@ -28,6 +28,7 @@
 #include "document/nmo_document_edit.h"
 #include "type/nmo_param_guids.h"
 #include "type/nmo_reflection.h"
+#include "type/nmo_object_guids.h"
 #include "type/nmo_type_guids.h"
 #include "type/nmo_type_system.h"
 #include "behavior_internal.h"
@@ -202,13 +203,17 @@ static const char *model_object_name(const nmo_script_model_t *model, nmo_object
     return name != NULL ? name : "";
 }
 
+/* The object's state when it is exactly of class `class_id`; NULL otherwise */
+static const void *model_state_of(const nmo_script_model_t *model, nmo_object_id_t id,
+                                  nmo_class_id_t class_id)
+{
+    return model_class(model, id) == class_id ? model_state(model, id) : NULL;
+}
+
 static const nmo_behavior_state_t *model_behavior_state(const nmo_script_model_t *model,
                                                         nmo_object_id_t id)
 {
-    if (model_class(model, id) != NMO_CID_BEHAVIOR) {
-        return NULL;
-    }
-    return (const nmo_behavior_state_t *)model_state(model, id);
+    return model_state_of(model, id, NMO_CID_BEHAVIOR);
 }
 
 static nmo_guid_t model_param_type_guid(nmo_class_id_t class_id, const void *state)
@@ -332,8 +337,8 @@ static bool model_add_operations(nmo_script_model_t *model,
     for (size_t i = 0; i < array->count; i++) {
         nmo_object_id_t id = nmo_behavior_ref_array_get_id(array, i);
         const nmo_parameteroperation_state_t *state =
-            (const nmo_parameteroperation_state_t *)model_state(model, id);
-        if (state == NULL || model_class(model, id) != NMO_CID_PARAMETEROPERATION) {
+            model_state_of(model, id, NMO_CID_PARAMETEROPERATION);
+        if (state == NULL) {
             continue;
         }
         nmo_script_operation_t *op =
@@ -370,9 +375,8 @@ static bool model_add_links(nmo_script_model_t *model,
 {
     for (size_t i = 0; i < array->count; i++) {
         nmo_object_id_t id = nmo_behavior_ref_array_get_id(array, i);
-        const nmo_behaviorlink_state_t *state =
-            (const nmo_behaviorlink_state_t *)model_state(model, id);
-        if (state == NULL || model_class(model, id) != NMO_CID_BEHAVIORLINK) {
+        const nmo_behaviorlink_state_t *state = model_state_of(model, id, NMO_CID_BEHAVIORLINK);
+        if (state == NULL) {
             continue;
         }
         nmo_script_link_t *link = (nmo_script_link_t *)model_vec_push(&model->allocator, &model->links,
@@ -664,8 +668,7 @@ static bool model_add_writes(nmo_script_model_t *model,
     if (model_class(model, param->id) != NMO_CID_PARAMETEROUT) {
         return true;
     }
-    const nmo_parameterout_state_t *pout =
-        (const nmo_parameterout_state_t *)model_state(model, param->id);
+    const nmo_parameterout_state_t *pout = model_state(model, param->id);
     nmo_script_param_t copy = *param; /* pushing may move the params */
     for (uint32_t i = 0; pout != NULL && i < pout->destination_count; i++) {
         nmo_object_id_t dest_id = nmo_parameterout_destination_id(pout, i);
@@ -827,21 +830,19 @@ static bool model_build_lookups(nmo_script_model_t *model)
  * Build
  * ============================================================================ */
 
-/* The owners of the source's scripts, keyed by script id: each BeObject's scripts, in the
-   source's order */
+/* The owners of the source's scripts, keyed by script id: the scripts of each object the source
+   sees as a BeObject (by the object's own type, as the behavior queries tell script owners), in
+   the source's order; a script two objects list keeps its first owner */
 static bool model_collect_script_owners(nmo_script_model_t *model, model_map_t *owners)
 {
+    const nmo_type_descriptor_t *beobject =
+        nmo_type_registry_find_by_guid(model->registry, CKPGUID_BEOBJECT);
     size_t cursor = 0;
     nmo_object_id_t owner = 0;
     bool ok = true;
-    while (ok && model->source.next(model->source.user, &cursor, &owner)) {
-        nmo_class_id_t class_id = model_class(model, owner);
-        if (class_id == 0 ||
-            !nmo_type_registry_is_class_derived_from(model->registry, class_id, NMO_CID_BEOBJECT)) {
-            continue;
-        }
-        /* A derived state starts with its BeObject layer */
-        const nmo_beobject_state_t *be_state = model_state(model, owner);
+    while (ok && beobject != NULL && model->source.next(model->source.user, &cursor, &owner)) {
+        const nmo_beobject_state_t *be_state =
+            model->source.layer(model->source.user, owner, beobject);
         for (size_t s = 0; ok && be_state != NULL && s < be_state->scripts.count; s++) {
             nmo_object_id_t script_id = nmo_beobject_script_array_get_id(&be_state->scripts, s);
             if (script_id != 0) {
@@ -905,7 +906,7 @@ nmo_status_t nmo_script_model_build_from(const nmo_object_source_t *source,
     }
     *out_model = NULL;
     if (source->types == NULL || source->class_of == NULL || source->state == NULL ||
-        source->name == NULL || source->next == NULL) {
+        source->layer == NULL || source->name == NULL || source->next == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
     nmo_allocator_t storage = allocator != NULL ? *allocator : nmo_allocator_default();
@@ -933,10 +934,10 @@ nmo_status_t nmo_script_model_build(nmo_document_t *document, nmo_allocator_t *a
         return NMO_ERR_INVALID_ARGUMENT;
     }
     *out_model = NULL;
-    if (nmo_document_internal_repository(document) == NULL) return NMO_ERR_INVALID_STATE;
     nmo_object_source_t source;
-    nmo_document_object_source(document, &source);
-    return nmo_script_model_build_from(&source, allocator, out_model);
+    nmo_status_t status = nmo_document_object_source(document, &source);
+    return status == NMO_OK ? nmo_script_model_build_from(&source, allocator, out_model)
+                            : status;
 }
 
 void nmo_script_model_destroy(nmo_script_model_t *model)
@@ -1149,8 +1150,8 @@ nmo_status_t nmo_script_model_param_value(const nmo_script_model_t *model,
     if (state == NULL || !state->has_state) {
         return NMO_ERR_NOT_FOUND;
     }
-    nmo_status_t status = nmo_behavior_param_value_text(state, model->registry, &model->source,
-                                                        buffer, buffer_size);
+    nmo_status_t status = nmo_behavior_param_value_to_string_from(
+        state, model->registry, &model->source, buffer, buffer_size);
     if (status == NMO_OK && buffer[0] == '\0') {
         return NMO_ERR_NOT_FOUND;
     }
