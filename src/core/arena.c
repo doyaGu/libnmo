@@ -301,6 +301,16 @@ size_t nmo_arena_bytes_used(nmo_arena_t *arena) {
     return arena ? arena->bytes_used : 0;
 }
 
+bool nmo_arena_owns(const nmo_arena_t *arena, const void *pointer) {
+    uintptr_t at = (uintptr_t)pointer;
+    for (const nmo_arena_chunk_t *chunk = arena != NULL ? arena->first : NULL; chunk != NULL;
+         chunk = chunk->next) {
+        uintptr_t start = (uintptr_t)chunk->data;
+        if (at >= start && at - start < chunk->size) return true;
+    }
+    return false;
+}
+
 size_t nmo_arena_block_available(const nmo_arena_t *arena) {
     if (arena == NULL || arena->current == NULL) {
         return 0;

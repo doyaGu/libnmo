@@ -801,7 +801,7 @@ static nmo_status_t copy_state(nmo_world_t *world, ws_storage_t *st, nmo_object_
     if (status != NMO_OK) return status;
     void *state = cell(segment, 0, slot->row);
     memset(state, 0, table->strides[0]);
-    return nmo_object_state_copy(world->types, object, st->arena, map, user, state,
+    return nmo_object_state_copy(world->types, object, st->arena, map, user, 0u, state,
                                  table->strides[0]);
 }
 

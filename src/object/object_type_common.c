@@ -749,6 +749,32 @@ static nmo_status_t layout_copy_members_into(
     void *dst,
     nmo_arena_t *arena);
 
+static NMO_THREAD_LOCAL const nmo_object_layout_share_t *g_layout_share;
+
+const nmo_object_layout_share_t *nmo_object_layout_share(const nmo_object_layout_share_t *policy)
+{
+    const nmo_object_layout_share_t *previous = g_layout_share;
+    g_layout_share = policy;
+    return previous;
+}
+
+/* Whether the copy shares this member of `src` with it: only a member of the state the policy
+   names, at one of its offsets (a member of a record elsewhere never is) */
+static bool layout_member_shared(const void *src, const nmo_object_state_member_t *member)
+{
+    const nmo_object_layout_share_t *share = g_layout_share;
+    if (share == NULL || share->count == 0) return false;
+    uintptr_t at = (uintptr_t)src + member->offset, state = (uintptr_t)share->state;
+    if (at < state) return false;
+    size_t offset = (size_t)(at - state), low = 0, high = share->count;
+    while (low < high) {
+        size_t mid = low + (high - low) / 2u;
+        if (share->offsets[mid] < offset) low = mid + 1u;
+        else high = mid;
+    }
+    return low < share->count && share->offsets[low] == offset;
+}
+
 static nmo_status_t layout_copy_owned(
     const nmo_object_state_member_t *member,
     const void *src,
@@ -783,6 +809,10 @@ static nmo_status_t layout_copy_owned(
         }
         const void *from = layout_pointer_member(src, member);
         if (bytes == 0) return NMO_OK;
+        if (member->record == NULL && from != NULL && layout_member_shared(src, member)) {
+            out->pointer = (void *)(uintptr_t)from;
+            return NMO_OK;
+        }
         if (from == NULL || arena == NULL) return NMO_ERR_INVALID_ARGUMENT;
         /* The element type is not known here, so align for any of them. */
         void *copy = nmo_arena_alloc(arena, bytes, NMO_MAX_ALIGN);
@@ -816,6 +846,10 @@ static nmo_status_t layout_copy_owned(
         return NMO_OK;
     }
     case NMO_OBJECT_STATE_MEMBER_STRING: {
+        if (layout_member_shared(src, member)) {
+            out->pointer = (void *)(uintptr_t)layout_pointer_member(src, member);
+            return NMO_OK;
+        }
         char *string = NULL;
         const nmo_status_t result = nmo_object_copy_string(
             arena, &string, layout_pointer_member(src, member));

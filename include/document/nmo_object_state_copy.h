@@ -6,8 +6,9 @@
  *
  * libnmo knows where a state's references are, the reflected fields and the
  * ones its types keep in their own structures (behavior links, attributes,
- * data-array cells, grid layers, portals, skin bones). The copy owns every
- * allocation it points to, so writing it never touches the document.
+ * data-array cells, grid layers, portals, skin bones). Unless it shares plain
+ * buffers (NMO_OBJECT_STATE_COPY_SHARE), the copy owns every allocation it
+ * points to, so writing it never touches the document.
  * Not part of the umbrella header.
  */
 
@@ -34,16 +35,25 @@ typedef struct nmo_type_registry nmo_type_registry_t;
 typedef nmo_object_id_t (*nmo_object_id_map_fn)(void *user, nmo_object_id_t id);
 
 /**
+ * Leave the state's plain buffers that hold no reference (arrays of vertices,
+ * indices, colors, weights, pixels; strings) pointing into the source instead of
+ * copying them. The copy must then not write those buffers, nor outlive the
+ * source document; to write one, copy it first and repoint the field.
+ */
+#define NMO_OBJECT_STATE_COPY_SHARE (1u << 0)
+
+/**
  * Copy `source`'s state into `out_state`, which holds `capacity` zeroed bytes.
  * Everything the copy owns is allocated in `arena`, and every resolved
  * reference in it (`id`, not `raw_id`) and every stored object ID is mapped
- * through `map`. NMO_ERR_NOT_FOUND for an object without state or type,
+ * through `map`. `flags`: NMO_OBJECT_STATE_COPY_* (0 copies everything).
+ * NMO_ERR_NOT_FOUND for an object without state or type,
  * NMO_ERR_INVALID_ARGUMENT when the state does not fit; on failure `out_state`
  * may hold part of a copy, whose allocations stay in `arena`.
  */
 NMO_API nmo_status_t nmo_object_state_copy(const nmo_type_registry_t *types,
                                            const nmo_object_t *source, nmo_arena_t *arena,
-                                           nmo_object_id_map_fn map, void *user,
+                                           nmo_object_id_map_fn map, void *user, uint32_t flags,
                                            void *out_state, size_t capacity);
 
 #ifdef __cplusplus

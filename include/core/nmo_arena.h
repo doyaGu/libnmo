@@ -226,6 +226,15 @@ NMO_API nmo_status_t nmo_arena_get_config(const nmo_arena_t *arena, nmo_arena_co
  */
 NMO_API const char *nmo_arena_strdup(nmo_arena_t *arena, const char *str);
 
+/**
+ * @brief Whether `pointer` is inside memory the arena handed out
+ *
+ * @param arena Arena (NULL owns nothing)
+ * @param pointer Any address
+ * @return true when it lies in one of the arena's blocks
+ */
+NMO_API bool nmo_arena_owns(const nmo_arena_t *arena, const void *pointer);
+
 #ifdef __cplusplus
 }
 #endif
