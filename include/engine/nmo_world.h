@@ -11,18 +11,19 @@
  * registered: columns every object of some classes carries, and sparse ones an
  * object may have.
  *
- * A world made with nmo_world_create() keeps its objects itself; the engine's
- * world (nmo_engine_world) still answers from the engine's documents and
- * returns NMO_ERR_NOT_SUPPORTED for the calls that add or remove objects.
+ * A world made with nmo_world_create() keeps its objects itself, as the
+ * engine's world (nmo_engine_world) does: there the engine adds, loads and
+ * removes the objects (load, create, copy and destroy them through the engine,
+ * not on its world), and the objects' components are read and written here.
+ * A behavior graph object (behavior, IO, link, parameter input, operation,
+ * parameter local) that a file loaded keeps its state in the document the
+ * engine reads: its layers answer NULL. One made or copied at run time has
+ * its state here.
  *
  * A world belongs to one thread. Pointers and rows it hands out stay valid
  * until the object is removed, or until an object is added to the same class
  * and ID window (the rows of a window move as it grows); a sparse component's
  * data stays valid until that component is given to or taken from any object.
- * While the engine runs on documents, the first write (nmo_world_get_mut,
- * nmo_world_set_flags) to an object of a document it shares copies that
- * document and moves its objects' states as well, so look them up again
- * after it.
  */
 
 #ifndef NMO_WORLD_H
@@ -171,8 +172,7 @@ typedef struct nmo_world_load_desc {
  * @param out_first Receives the world ID of `desc->first`
  * @return NMO_OK; NMO_ERR_OUT_OF_BOUNDS when `at` and the range are not inside
  *         one window; NMO_ERR_ALREADY_EXISTS for an ID in use or removed;
- *         NMO_ERR_INVALID_STATE in a hook; NMO_ERR_NOT_SUPPORTED for the
- *         engine's world
+ *         NMO_ERR_INVALID_STATE in a hook
  */
 NMO_API nmo_status_t nmo_world_load(nmo_world_t *world, const nmo_world_load_desc_t *desc,
                                     nmo_object_id_t *out_first);
@@ -197,8 +197,7 @@ NMO_API bool nmo_world_is_a(const nmo_world_t *world, nmo_object_id_t id, nmo_cl
 /** The object's component `c`, NULL when it has none. */
 NMO_API const void *nmo_world_get(const nmo_world_t *world, nmo_object_id_t id,
                                   nmo_component_id_t c);
-/** The same component, to change in place. The first write to an object of a document the
-    engine shares copies that document (see the pointer note above). */
+/** The same component, to change in place (a loaded array through nmo_world_buffer_mut()). */
 NMO_API void *nmo_world_get_mut(nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c);
 
 /**
@@ -229,8 +228,7 @@ NMO_API nmo_status_t nmo_world_sparse_remove(nmo_world_t *world, nmo_object_id_t
 
 /**
  * The world ID that `ref`, stored in object `holder`'s state, points to; 0
- * for none or for an object that no longer exists. In a world made with
- * nmo_world_create() references hold world IDs.
+ * for none or for an object that no longer exists. References hold world IDs.
  */
 NMO_API nmo_object_id_t nmo_world_ref(const nmo_world_t *world, nmo_object_id_t holder,
                                       const nmo_ref_t *ref);
@@ -258,8 +256,7 @@ typedef struct nmo_world_source {
  * @param last_id The last ID to walk
  * @param out Receives the source
  * @return NMO_OK; NMO_ERR_INVALID_ARGUMENT for a NULL argument or a range
- *         ending before it starts; NMO_ERR_NOT_SUPPORTED for the engine's world
- *         over its documents, whose references hold document IDs
+ *         ending before it starts
  */
 NMO_API nmo_status_t nmo_world_object_source(const nmo_world_t *world, nmo_object_id_t first_id,
                                              nmo_object_id_t last_id, nmo_world_source_t *out);

@@ -443,12 +443,13 @@ editor development is paused. The toolchain has no dependency on that applicatio
   macros remain.
 - **One document handle**: `nmo_document_t` is the only handle on a loaded
   file. It is reference-counted (`nmo_document_retain()`/`nmo_document_release()`)
-  in its own allocator, and it changes in exactly two ways: journaled edit
-  transactions (`document/nmo_document_edit.h`), which commit together or roll
-  back, including the file info and included files; and executor live access
-  (`document/nmo_document_live.h`), which the engine holds on the private clone
-  of the host document it runs on (`nmo_document_clone()`). Sessions are the
-  document's internal storage and have no public header.
+  in its own allocator, and it changes in one way: journaled edit transactions
+  (`document/nmo_document_edit.h`), which commit together or roll back,
+  including the file info and included files. The engine only reads the
+  documents it runs: it borrows the host's document as it is and keeps what a
+  run changes, and the objects it makes or copies, in its world
+  (`engine/nmo_world.h`). Sessions are the document's internal storage and have
+  no public header.
 - **Downward dependencies**: lower layers do not include headers from higher
   layers. `test_layering_audit` blocks new violations; the allowlist for
   existing ones (`tests/layering_allowlist.txt`) is empty.

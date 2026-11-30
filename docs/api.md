@@ -26,7 +26,7 @@ document it runs on.
 | `nmo_document_object_count()` / `_object_at()` / `_object_name()` | Walk the document's objects | `include/document/nmo_document_objects.h` |
 | `nmo_document_edit_begin()` / `_commit()` / `_rollback()` | Open, commit or discard an edit transaction | `include/document/nmo_document_edit.h` |
 | `nmo_document_edit_set_file_info()` and the `nmo_document_edit_*_included_file*()` functions | Change the file info and included files inside an edit | `include/document/nmo_document_edit.h` |
-| `nmo_document_live_begin()` / `_end()` | Executor live access: change the document in place, derived caches held back | `include/document/nmo_document_live.h` |
+| `nmo_object_state_create()` / `nmo_object_state_copy()` | A new object's state, or a copy of an object's with its references mapped, made outside a document | `include/document/nmo_object_state_copy.h` |
 
 ## Error Handling
 

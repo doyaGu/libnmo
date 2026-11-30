@@ -36,11 +36,11 @@ and sessions are internal. Code written against earlier versions changes as foll
   `nmo_document_retain()` and let go with `nmo_document_release()` (formerly
   `nmo_document_destroy()`); `nmo_document_clone()` copies the objects with their IDs.
   Objects live in the document's allocator (`nmo_load_options_t.allocator` is gone).
-- **Executor live access** (`document/nmo_document_live.h`) is the other way to change a
-  document: an engine writes in place on a document it holds live, and every engine runs on
-  its own live clone of the host document, which it only reads.
+- **An engine only reads documents.** It borrows the host's document as it is and keeps
+  what a run changes in its world (see "The engine's world" below); edit transactions are
+  the one way a document changes.
 - **`nmo_document_get_repository()` returns a const repository**; changes go through an
-  edit or live access. `nmo_object_edit_copy()` copies objects inside an edit (a rollback
+  edit. `nmo_object_edit_copy()` copies objects inside an edit (a rollback
   removes the copies) and `nmo_object_edit_destroy()` destroys them when the edit commits;
   the copy and destroy flags `NMO_RUNTIME_REQUEST_*` are declared in
   `document/nmo_document.h`. Lua's `nmo.object.create_object`, `copy_objects` and
@@ -56,7 +56,7 @@ and sessions are internal. Code written against earlier versions changes as foll
   `nmo_object_field_edit_t`, `nmo_object_field_edit_result_t` and
   `nmo_behavior_interface_diagnostics_t`, formerly `nmo_session_*`, and the
   `NMO_PLUGIN_DEP_STATUS_*` flags, formerly `NMO_SESSION_PLUGIN_DEP_STATUS_*`.
-- **Headers:** `runtime/nmo_document.h`, `nmo_document_edit.h`, `nmo_document_live.h` and
+- **Headers:** `runtime/nmo_document.h`, `nmo_document_edit.h` and
   `nmo_behavior_link_edit.h` are under `document/`; there is no `runtime/` directory, and
   the forwarders `document/nmo_document.h` (to `runtime/`) and `runtime/nmo_context.h` (to
   `object/`) are gone. The session, runtime and document layers are one layer, `document`.
@@ -66,6 +66,62 @@ and sessions are internal. Code written against earlier versions changes as foll
   `object_index_stats`, `invalidate_object_query`, `behavior_interface_diagnostics` and the
   `edit_flags`, `index_build_flags` and `query_index_flags` tables. A behavior execution
   callback receives `(ctx, document, runtime, tx)`.
+
+### Added - The engine's world
+
+The objects an engine runs live in a world, an entity-component store whose public header is
+`engine/nmo_world.h` (advanced C tier). A world can also be made on its own.
+
+- **Worlds.** `nmo_world_create()` makes one in an allocator, so a region's allocator
+  checkpoints it with the region, and `nmo_world_destroy()` frees it; `nmo_engine_world()`
+  is the engine's. A class's state struct is a layer component whose ID is the class ID:
+  `nmo_world_get(world, id, NMO_CID_3DENTITY)` is an object's state seen as a CK3dEntity.
+  `nmo_world_register_component()` adds column components (every object of some classes,
+  `NMO_COMPONENT_COLUMN`) and sparse ones (`NMO_COMPONENT_SPARSE`), with add and remove
+  hooks.
+- **Objects.** `nmo_world_reserve()`, `nmo_world_add()`, `nmo_world_remove()` and
+  `nmo_world_load()` (a range of a document's objects, references mapped and plain buffers
+  borrowed from the document); `nmo_world_has()`, `_class()`, `_is_a()`, `_name()`,
+  `_flags()`, `_set_name()` and `_set_flags()`.
+- **Components.** `nmo_world_get()`, `nmo_world_get_mut()`, `nmo_world_buffer_mut()` (a loaded
+  array to write), `nmo_world_sparse_ensure()` and `_sparse_remove()`, and `nmo_world_ref()`
+  for a reference a state holds.
+- **Walks.** `nmo_world_query_begin()` and `_next()` over a class (or its subclasses), an ID
+  range and an order (`NMO_WORLD_ORDER_CLASS` or `_ENGINE`), with `nmo_world_iter_row()`
+  and `_iter_name()`; `nmo_world_resolve()` and `nmo_world_row_get()` read several
+  components of one object at once.
+- **Object sources** (`document/nmo_object_source.h`): objects read by ID from a document
+  (`nmo_document_object_source()`) or a world (`nmo_world_object_source()`), and
+  `nmo_script_model_build_from()`, which builds a script model from either;
+  `nmo_script_model_build()` is that over a document.
+- **Object states outside a document** (`document/nmo_object_state_copy.h`):
+  `nmo_object_state_create()` makes the state a new object of a class has, as a document's
+  create does; `nmo_object_state_copy()` copies an object's state with every reference
+  mapped (`NMO_OBJECT_STATE_COPY_SHARE` borrows its plain buffers);
+  `nmo_object_state_arena_create()` makes the arena both allocate from and
+  `nmo_object_state_release()` frees what a state holds.
+
+### Changed - The engine keeps its run-time state in its world
+
+- **What a run changes is in the world**, not in a document: matrices, states, names,
+  flags, and the objects blocks create, copy (Object Copy, `nmo_engine_copy_objects()`) or
+  make for a model. Copies no longer clone their originals' document or parse its scripts
+  again; a batch's script model is built from the world. A discard takes an object out of
+  the world only, and `nmo_engine_loaded_object()` lists what a file loaded, discarded
+  objects included.
+- **The engine borrows the host's document** instead of running on a clone of it. As
+  before, `nmo_engine_create()`'s document must outlive the engine and its checkpoints and
+  must not change while it runs; **`nmo_engine_create_worker()`'s source is now borrowed for
+  the engine's life too** (it was read only during construction). Workers may share it;
+  serialize their construction. A host that goes on changing its document gives the engine
+  a copy.
+- **`NMO_ENGINE_GUARD_DOCUMENTS`** (CMake option, off by default; on in CI) fingerprints
+  every document an engine reads and aborts in `nmo_engine_destroy()` when one changed.
+- **Removed:** `document/nmo_document_live.h` (`nmo_document_live_begin()`, `_end()`,
+  `_repository()`, `_arena()`, `_create_object()`, `_copy_objects()`,
+  `_discard_object()`), added earlier in this cycle for the engine's writes.
+- **Memory:** a Level 12 pool state's root image went from 158.7 MB to 143.4 MB and the
+  320-state peak RSS from 343.5 MB to 312.9 MB.
 
 ### Added - Games from a manifest
 
