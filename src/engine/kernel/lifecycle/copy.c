@@ -165,7 +165,7 @@ typedef struct copy_set {
     const eng_dependencies_t *deps;
     bool deleting;              /* CK_DEPENDENCIES_DELETE rather than COPY */
     bool parent_dynamic;
-    const eng_module_t *current; /* the module of the object being prepared */
+    nmo_object_id_t holder;      /* the object being prepared, whose state names the others */
     ENG_VEC(nmo_object_id_t) ids; /* engine IDs, in the order they were added */
     eng_map_t index;
     nmo_status_t status;
@@ -213,22 +213,23 @@ static const void *ancestor_state(const nmo_engine_t *engine, nmo_object_t *obje
 
 static void prepare(copy_set_t *set, nmo_object_id_t id);
 
-/* An object a reference of `owner_local`'s state names, as an engine ID */
+/* An object an ID stored in the holder's state names */
+static void prepare_stored(copy_set_t *set, nmo_object_id_t stored)
+{
+    if (stored != 0) {
+        prepare(set, nmo_world_ref_id(set->engine->world, set->holder, stored));
+    }
+}
+
 static void prepare_ref(copy_set_t *set, const nmo_ref_t *ref)
 {
-    nmo_object_id_t local = nmo_ref_runtime_id(ref);
-    if (local != 0) {
-        prepare(set, eng_module_id(set->current, local));
-    }
+    prepare_stored(set, nmo_ref_runtime_id(ref));
 }
 
 static void prepare_behavior_array(copy_set_t *set, const nmo_array_t *array)
 {
     for (size_t i = 0; array != NULL && i < array->count; i++) {
-        nmo_object_id_t local = nmo_behavior_ref_array_get_id(array, i);
-        if (local != 0) {
-            prepare(set, eng_module_id(set->current, local));
-        }
+        prepare_stored(set, nmo_behavior_ref_array_get_id(array, i));
     }
 }
 
@@ -246,8 +247,7 @@ static void prepare_beobject(copy_set_t *set, nmo_object_t *object)
     }
     uint32_t mask = class_dependencies(set->deps, NMO_CID_BEOBJECT);
     if (set->deleting || (mask & 1u)) {
-        nmo_object_id_t owner = eng_module_id(set->current, nmo_object_get_id(object));
-        int32_t index = eng_map_get(&engine->object_map, owner);
+        int32_t index = eng_map_get(&engine->object_map, set->holder);
         if (index >= 0) {
             const eng_object_t *entry = &engine->objects.data[index];
             for (uint32_t i = 0; i < entry->script_count; ++i) {
@@ -260,10 +260,9 @@ static void prepare_beobject(copy_set_t *set, nmo_object_t *object)
         }
     }
     if ((mask & 2u) || set->deleting) {
-        nmo_object_id_t owner = eng_module_id(set->current, nmo_object_get_id(object));
         for (size_t a = 0; a < engine->attributes.values.count; a++) {
             const eng_attribute_t *attribute = &engine->attributes.values.data[a];
-            if (attribute->object != owner || attribute->parameter == 0) continue;
+            if (attribute->object != set->holder || attribute->parameter == 0) continue;
             int32_t type = attribute->type;
             uint32_t flags = type >= 0 && (size_t)type < engine->attributes.types.count
                                  ? engine->attributes.types.data[type].flags
@@ -282,10 +281,7 @@ static void prepare_behavior(copy_set_t *set, nmo_object_t *object)
     if (state == NULL) {
         return;
     }
-    nmo_object_id_t target = nmo_behavior_target_parameter_id(state);
-    if (target != 0) {
-        prepare(set, eng_module_id(set->current, target));
-    }
+    prepare_stored(set, nmo_behavior_target_parameter_id(state));
     prepare_behavior_array(set, &state->inputs);
     prepare_behavior_array(set, &state->outputs);
     prepare_behavior_array(set, &state->sub_behavior_links);
@@ -305,9 +301,7 @@ static void prepare_operation(copy_set_t *set, nmo_object_t *object)
                               nmo_parameteroperation_in2_id(state),
                               nmo_parameteroperation_out_id(state)};
     for (int i = 0; state != NULL && i < 3; i++) {
-        if (ids[i] != 0) {
-            prepare(set, eng_module_id(set->current, ids[i]));
-        }
+        prepare_stored(set, ids[i]);
     }
 }
 
@@ -416,12 +410,12 @@ static void prepare(copy_set_t *set, nmo_object_id_t id)
         return;
     }
     set->ids.data[set->ids.count++] = id;
-    const eng_module_t *outer = set->current;
+    const nmo_object_id_t outer = set->holder;
     const bool outer_dynamic = set->parent_dynamic;
-    set->current = module;
+    set->holder = id;
     set->parent_dynamic = dynamic;
     prepare_object(set, object, id);
-    set->current = outer;
+    set->holder = outer;
     set->parent_dynamic = outer_dynamic;
 }
 

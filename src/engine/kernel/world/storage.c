@@ -23,6 +23,7 @@
 #include "core/nmo_arena.h"
 #include "format/nmo_object.h"
 #include "object/nmo_object_repository.h"
+#include "object/nmo_ref.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -942,6 +943,25 @@ static nmo_object_id_t storage_ref(const nmo_world_t *world, nmo_object_id_t hol
     return id != 0 && slot_of(storage_of(world), id) != NULL ? id : 0u;
 }
 
+static nmo_object_id_t storage_ref_id(const nmo_world_t *world, nmo_object_id_t holder,
+                                      nmo_object_id_t id)
+{
+    (void)world;
+    (void)holder;
+    return id;
+}
+
+static bool storage_ref_to(const nmo_world_t *world, nmo_object_id_t holder,
+                           nmo_object_id_t target, nmo_ref_t *out)
+{
+    const ws_storage_t *st = storage_of(world);
+    if (slot_of(st, holder) == NULL || (target != 0 && slot_of(st, target) == NULL)) {
+        return false;
+    }
+    *out = nmo_ref_from_id(target);
+    return true;
+}
+
 /* ---- writes ---- */
 
 static bool storage_writable(nmo_world_t *world, nmo_object_id_t id)
@@ -1128,6 +1148,8 @@ const nmo_world_backend_t nmo_world_storage_backend = {
     .name = storage_name,
     .get = storage_get,
     .ref = storage_ref,
+    .ref_id = storage_ref_id,
+    .ref_to = storage_ref_to,
     .query_next = storage_query_next,
     .writable = storage_writable,
     .set_name = storage_set_name,

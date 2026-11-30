@@ -1004,7 +1004,7 @@ nmo_status_t eng_object_animation_capture_transition(nmo_engine_t *engine, nmo_o
         .flags=target->flags & ~CK_OBJECTANIMATION_MERGED,.has_length=1,.length=length,.merge_factor=0.5f};
     /* A retargeted channel can belong to another module. Its live engine
      * binding is installed only after the complete transition is captured. */
-    if (!eng_animation_local_ref(engine,result,entity,&generated.entity)) generated.entity = nmo_ref_from_id(0);
+    if (!nmo_world_ref_to(engine->world,result,entity,&generated.entity)) generated.entity = nmo_ref_from_id(0);
     generated.controllers = nmo_arena_alloc(arena,5*sizeof(*generated.controllers),_Alignof(nmo_objanim_controller_t));
     if (generated.controllers == NULL) return NMO_ERR_NOMEM;
     const uint32_t masks[] = {ENG_ANIM_POSITION,ENG_ANIM_ROTATION,ENG_ANIM_SCALE,ENG_ANIM_AXIS};
@@ -1194,9 +1194,7 @@ bool nmo_engine_object_animation_set_step(nmo_engine_t *engine,
 static nmo_object_id_t referenced(const nmo_engine_t *engine, nmo_object_id_t owner,
                                   const nmo_ref_t *ref)
 {
-    const eng_module_t *module = eng_module_of(engine, owner, NULL);
-    nmo_object_id_t local = nmo_ref_runtime_id(ref);
-    return module != NULL && local != 0 ? eng_module_id(module, local) : 0;
+    return nmo_world_ref_id(engine->world, owner, nmo_ref_runtime_id(ref));
 }
 
 /*

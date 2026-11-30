@@ -39,7 +39,7 @@ static bool attribute_value_init(nmo_engine_t *engine, const eng_module_t *modul
         return eng_curve_value(value->data_allocator, state, &value->data, &value->size);
     }
     if (state != NULL) {
-        return eng_parameter_state_bytes(value->data_allocator, module, state,
+        return eng_parameter_state_bytes(value->data_allocator, module, 0, state,
                                          value->type_desc != NULL ? value->type_desc->size : 0u,
                                          &value->data, &value->size);
     }
@@ -77,9 +77,10 @@ static nmo_status_t attribute_add(nmo_engine_t *engine, const eng_module_t *modu
 }
 
 static const nmo_parameter_state_t *attribute_parameter_state(
-    const nmo_engine_t *engine, const eng_module_t *module, eng_saved_refs_t refs, const nmo_ref_t *ref)
+    const nmo_engine_t *engine, const eng_module_t *module, nmo_object_id_t holder,
+    eng_saved_refs_t refs, const nmo_ref_t *ref)
 {
-    nmo_object_id_t parameter = eng_resolve_saved_ref(module, refs, ref);
+    nmo_object_id_t parameter = eng_resolve_saved_ref(module, holder, refs, ref);
     return nmo_world_get(engine->world, parameter, NMO_CID_PARAMETER);
 }
 
@@ -125,7 +126,9 @@ static nmo_status_t apply_legacy_attribute_chunk(nmo_engine_t *engine, const eng
     if (status == NMO_OK && state.has_state) {
         nmo_object_id_t target = 0;
         if (state.mode == CKPARAM_MODE_OBJECT) {
-            target = eng_resolve_saved_ref(module, refs, &state.object_ref);
+            /* decoded from the chunk: the IDs of the holder's document, not live ones */
+            eng_saved_refs_t chunk_refs = refs == ENG_SAVED_REFS_LIVE ? ENG_SAVED_REFS_DOCUMENT : refs;
+            target = eng_resolve_saved_ref(module, 0, chunk_refs, &state.object_ref);
             state.object_ref = nmo_ref_from_id(0);
         }
         eng_param_t replacement;
@@ -173,8 +176,9 @@ static nmo_status_t load_legacy_attributes(nmo_engine_t *engine, const eng_modul
         int32_t type = register_legacy_attribute(engine, saved, compatible);
         if (type < 0) return NMO_ERR_NOMEM;
         const eng_attribute_type_t *registered = &engine->attributes.types.data[type];
-        const nmo_parameter_state_t *value = attribute_parameter_state(engine, module, refs, &saved->parameter);
-        nmo_object_id_t parameter = eng_resolve_saved_ref(module, refs, &saved->parameter);
+        const nmo_parameter_state_t *value =
+            attribute_parameter_state(engine, module, object, refs, &saved->parameter);
+        nmo_object_id_t parameter = eng_resolve_saved_ref(module, object, refs, &saved->parameter);
         eng_attribute_t *existing = eng_attribute_find(engine, object, type);
         if (existing == NULL) {
             if (!nmo_type_registry_is_class_derived_from(
@@ -218,10 +222,11 @@ nmo_status_t eng_load_object_attributes(nmo_engine_t *engine, const eng_module_t
         const nmo_beobject_attribute_t *saved = &attributes[i];
         int32_t type = eng_module_attribute_type(module, (int32_t)saved->type_id);
         if (eng_attribute_find(engine, object, type) != NULL) continue;
-        const nmo_parameter_state_t *value = attribute_parameter_state(engine, module, refs, &saved->parameter);
+        const nmo_parameter_state_t *value =
+            attribute_parameter_state(engine, module, object, refs, &saved->parameter);
         nmo_status_t status = attribute_add(engine, module, object, type,
                                            value != NULL ? value->type_guid : NMO_GUID_NULL, value,
-                                           eng_resolve_saved_ref(module, refs, &saved->parameter));
+                                           eng_resolve_saved_ref(module, object, refs, &saved->parameter));
         if (status != NMO_OK) return status;
     }
     return NMO_OK;
@@ -245,7 +250,7 @@ nmo_status_t eng_load_attributes(nmo_engine_t *engine, const eng_range_t *range)
             continue;
         }
         nmo_object_id_t id = eng_module_id(owner, nmo_object_get_id(object));
-        nmo_status_t status = eng_load_object_attributes(engine, owner, id, be, ENG_SAVED_REFS_DECODED);
+        nmo_status_t status = eng_load_object_attributes(engine, owner, id, be, ENG_SAVED_REFS_LIVE);
         if (status != NMO_OK) return status;
     }
     return NMO_OK;
@@ -415,7 +420,8 @@ bool eng_struct_field_bytes(nmo_engine_t *engine, nmo_object_id_t holder, const 
     const nmo_parameter_state_t *state = nmo_world_get(engine->world, id, NMO_CID_PARAMETER);
     uint8_t *bytes = NULL;
     uint32_t count = 0;
-    bool found = state != NULL && eng_parameter_state_bytes(NULL, module, state, out_size, &bytes, &count) && count >= out_size;
+    bool found = state != NULL && eng_parameter_state_bytes(NULL, module, id, state, out_size, &bytes, &count) &&
+                 count >= out_size;
     if (found) {
         memcpy(out, bytes, out_size);
     }

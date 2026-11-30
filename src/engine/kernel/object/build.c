@@ -117,8 +117,9 @@ failed:
     return false;
 }
 
-bool eng_parameter_state_bytes(nmo_allocator_t *storage, const eng_module_t *module, const nmo_parameter_state_t *state,
-                               size_t fallback_size, uint8_t **out_data, uint32_t *out_size)
+bool eng_parameter_state_bytes(nmo_allocator_t *storage, const eng_module_t *module, nmo_object_id_t holder,
+                               const nmo_parameter_state_t *state, size_t fallback_size,
+                               uint8_t **out_data, uint32_t *out_size)
 {
     if (nmo_guid_equals(state->type_guid,CKPGUID_OBJECTARRAY)) return eng_collection_state_bytes(storage, module, state, false, out_data, out_size);
     const void *source = NULL;
@@ -140,7 +141,9 @@ bool eng_parameter_state_bytes(nmo_allocator_t *storage, const eng_module_t *mod
         }
         break;
     case CKPARAM_MODE_OBJECT:
-        value = (uint32_t)eng_module_id(module, nmo_parameter_object_id(state));
+        value = (uint32_t)(holder != 0 && module != NULL
+                               ? nmo_world_ref_id(module->engine->world, holder, nmo_parameter_object_id(state))
+                               : eng_module_id(module, nmo_parameter_object_id(state)));
         source = &value;
         size = sizeof(value);
         break;
@@ -182,8 +185,8 @@ static bool eng_param_load_value(const eng_module_t *module, eng_param_t *param,
     bool loaded = nmo_guid_equals(param->type, CKPGUID_2DCURVE)
                       ? eng_curve_value(param->data_allocator, state, &data, &size)
                       : eng_parameter_state_bytes(
-                            param->data_allocator, module, state, param->type_desc != NULL ? param->type_desc->size : 0u,
-                            &data, &size);
+                            param->data_allocator, module, param->id, state,
+                            param->type_desc != NULL ? param->type_desc->size : 0u, &data, &size);
     if (!loaded) {
         return false;
     }

@@ -16,16 +16,6 @@ nmo_arena_t *eng_animation_edit_arena(nmo_engine_t *engine, nmo_object_id_t anim
     return eng_own_module(engine, owner) == NMO_OK ? nmo_document_live_arena(engine->modules.data[owner].live) : NULL;
 }
 
-bool eng_animation_local_ref(const nmo_engine_t *engine, nmo_object_id_t owner, nmo_object_id_t target, nmo_ref_t *out)
-{
-    if (target == 0) { *out = nmo_ref_from_id(0); return true; }
-    nmo_object_id_t local = 0;
-    const eng_module_t *from = eng_module_of(engine,owner,NULL), *to = eng_module_of(engine,target,&local);
-    if (from == NULL || to == NULL || from->owner != to->owner) return false;
-    *out = nmo_ref_from_id(local);
-    return true;
-}
-
 typedef struct transition_pair {
     nmo_object_id_t from, to;
     eng_animation_pose_t starting;
@@ -133,13 +123,13 @@ nmo_status_t eng_keyed_animation_transition(nmo_engine_t *engine, nmo_object_id_
         (out_flags & (CKANIMATION_LINKTOFRAMERATE|CKANIMATION_ALLOWTURN)) | CKANIMATION_SUBANIMSSORTED;
     generated.has_merge = 0; generated.merged = 0; generated.subanim_count = 0; generated.subanims = NULL;
     generated.animation_ids = refs; generated.animation_count = (uint32_t)count;
-    if (!eng_animation_local_ref(engine,result,root,&generated.base.root_entity)) generated.base.root_entity = nmo_ref_from_id(0);
-    if (!eng_animation_local_ref(engine,result,character,&generated.base.character)) generated.base.character = nmo_ref_from_id(0);
+    if (!nmo_world_ref_to(engine->world,result,root,&generated.base.root_entity)) generated.base.root_entity = nmo_ref_from_id(0);
+    if (!nmo_world_ref_to(engine->world,result,character,&generated.base.character)) generated.base.character = nmo_ref_from_id(0);
     /* Reserve live binding entries before capturing. Installing final engine
      * IDs then needs no allocation and preserves existing poses on failure. */
     if (!eng_animation_set_character(engine,result,eng_animation_character(engine,result))) status = NMO_ERR_NOMEM;
     for (size_t i = 0; status == NMO_OK && i < count; i++) {
-        if (!eng_animation_local_ref(engine,result,ids[i],&refs[i])) { status = NMO_ERR_INVALID_ARGUMENT; break; }
+        if (!nmo_world_ref_to(engine->world,result,ids[i],&refs[i])) { status = NMO_ERR_INVALID_ARGUMENT; break; }
         const nmo_objectanimation_state_t *state = nmo_world_get(engine->world, ids[i], NMO_CID_OBJECTANIMATION);
         states[i] = (nmo_objectanimation_state_t){.base=state->base,.format=CKOBJANIM_FORMAT_CONTROLLERS,.has_length=1,.length=length,.merge_factor=.5f};
         if (!eng_object_animation_set_entity(engine,ids[i],eng_object_animation_entity(engine,ids[i]))) status = NMO_ERR_NOMEM;

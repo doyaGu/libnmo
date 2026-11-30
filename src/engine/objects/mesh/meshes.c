@@ -1042,9 +1042,8 @@ bool eng_entity_add_mesh(nmo_engine_t *engine, nmo_object_id_t entity, nmo_objec
     if (!prepare_mesh_edit(engine, entity)) return false;
     const eng_module_t *module = NULL;
     nmo_3dentity_state_t *state = eng_entity_state_of(engine, entity, &module);
-    nmo_object_id_t local = 0;
-    const eng_module_t *mesh_module = mesh != 0 ? eng_module_of(engine, mesh, &local) : NULL;
-    if (state == NULL || mesh_module == NULL || mesh_module->owner != module->owner) {
+    nmo_ref_t ref;
+    if (state == NULL || mesh == 0 || !nmo_world_ref_to(engine->world, entity, mesh, &ref)) {
         return false;
     }
     for (uint32_t i = 0; i < state->mesh_count; i++) {
@@ -1061,7 +1060,7 @@ bool eng_entity_add_mesh(nmo_engine_t *engine, nmo_object_id_t entity, nmo_objec
     if (state->mesh_count > 0) {
         memcpy(ids, state->mesh_ids, state->mesh_count * sizeof(nmo_ref_t));
     }
-    ids[state->mesh_count] = nmo_ref_from_id(local);
+    ids[state->mesh_count] = ref;
     state->mesh_ids = ids;
     state->mesh_count++;
     return true;

@@ -56,7 +56,6 @@ static bool eng_object_starts_active(nmo_engine_t *engine, nmo_object_id_t id)
 
 static nmo_status_t eng_load_level_scene(nmo_engine_t *engine)
 {
-    const eng_module_t *module = &engine->modules.data[0];
     const eng_range_t range = eng_module_range(engine, 0);
     nmo_world_query_desc_t desc = eng_range_query(engine, &range, NMO_CID_LEVEL, false);
     const nmo_level_state_t *level = NULL;
@@ -74,7 +73,8 @@ static nmo_status_t eng_load_level_scene(nmo_engine_t *engine)
         }
     }
     if (level == NULL || level->level_scene_chunk == NULL) return NMO_OK;
-    nmo_object_id_t saved = eng_module_id(module, nmo_ref_runtime_id(&level->current_scene));
+    nmo_object_id_t saved =
+        nmo_world_ref_id(engine->world, engine->level_id, nmo_ref_runtime_id(&level->current_scene));
     nmo_status_t status = eng_read_level_scene(engine, engine->level_id, level, &engine->level_scene);
     if (status == NMO_OK) {
         eng_scene_t *current = eng_scene_by_id(engine, saved);

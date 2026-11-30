@@ -160,6 +160,19 @@ nmo_object_id_t nmo_world_ref(const nmo_world_t *world, nmo_object_id_t holder,
     return world != NULL && ref != NULL ? world->backend->ref(world, holder, ref) : 0;
 }
 
+nmo_object_id_t nmo_world_ref_id(const nmo_world_t *world, nmo_object_id_t holder,
+                                 nmo_object_id_t id)
+{
+    return world != NULL && id != 0 ? world->backend->ref_id(world, holder, id) : 0;
+}
+
+bool nmo_world_ref_to(const nmo_world_t *world, nmo_object_id_t holder, nmo_object_id_t target,
+                      nmo_ref_t *out)
+{
+    if (world == NULL || out == NULL) return false;
+    return world->backend->ref_to(world, holder, target, out);
+}
+
 bool nmo_world_resolve(const nmo_world_t *world, nmo_object_id_t id, nmo_world_row_t *out)
 {
     if (out == NULL) return false;

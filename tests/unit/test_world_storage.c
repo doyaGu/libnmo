@@ -15,6 +15,7 @@
 #include "behavior/nmo_script_model.h"
 #include "object/nmo_context.h"
 #include "type/nmo_type_query.h"
+#include "../../src/engine/kernel/world/world.h"
 #ifdef NMO_HAS_CHECKPOINTS
 #include "region/nmo_memory_region.h"
 #include "../../src/region/memory_region_internal.h"
@@ -629,6 +630,37 @@ TEST(world_storage, records_and_references)
     ASSERT_EQ(0u, nmo_world_ref(world, 0, &to_one));
     ASSERT_EQ(NMO_ERR_ALREADY_EXISTS, nmo_world_add(world, 1, NMO_CID_GROUP, NULL));
     ASSERT_EQ(0u, nmo_world_ref(world, 0, &to_one));
+    nmo_world_destroy(world);
+    nmo_context_release(ctx);
+}
+
+/* States hold world IDs: a stored ID is the object's, read whether or not it is there, and a
+   reference made needs both objects */
+TEST(world_storage, stored_ids_are_world_ids)
+{
+    nmo_context_t *ctx = NULL;
+    nmo_world_t *world = open_world(&ctx, &g_heap);
+    ASSERT_NOT_NULL(world);
+    nmo_object_id_t first = 0;
+    ASSERT_EQ(NMO_OK, nmo_world_reserve(world, 4, &first));
+    ASSERT_EQ(NMO_OK, nmo_world_add(world, 1, NMO_CID_3DENTITY, NULL));
+    ASSERT_EQ(NMO_OK, nmo_world_add(world, 2, NMO_CID_MESH, NULL));
+    ASSERT_EQ(2u, nmo_world_ref_id(world, 1, 2));
+    ASSERT_EQ(3u, nmo_world_ref_id(world, 1, 3));
+    ASSERT_EQ(0u, nmo_world_ref_id(world, 1, 0));
+    nmo_ref_t ref = nmo_ref_from_id(77);
+    ASSERT_TRUE(nmo_world_ref_to(world, 1, 2, &ref));
+    ASSERT_EQ(2u, nmo_ref_runtime_id(&ref));
+    ASSERT_EQ(2u, nmo_world_ref(world, 1, &ref));
+    ASSERT_TRUE(nmo_world_ref_to(world, 1, 0, &ref));
+    ASSERT_EQ(0u, nmo_ref_runtime_id(&ref));
+    ref = nmo_ref_from_id(77);
+    ASSERT_FALSE(nmo_world_ref_to(world, 1, 3, &ref));
+    ASSERT_FALSE(nmo_world_ref_to(world, 3, 2, &ref));
+    ASSERT_FALSE(nmo_world_ref_to(world, 0, 0, &ref));
+    ASSERT_EQ(77u, ref.id);
+    ASSERT_EQ(NMO_OK, nmo_world_remove(world, 2));
+    ASSERT_FALSE(nmo_world_ref_to(world, 1, 2, &ref));
     nmo_world_destroy(world);
     nmo_context_release(ctx);
 }
@@ -1299,6 +1331,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(world_storage, failed_adds_leave_nothing_behind);
     REGISTER_TEST(world_storage, column_components_are_limited);
     REGISTER_TEST(world_storage, records_and_references);
+    REGISTER_TEST(world_storage, stored_ids_are_world_ids);
     REGISTER_TEST(world_storage, refused_calls_change_nothing);
     REGISTER_TEST(world_storage, create_needs_an_allocator_and_types);
     REGISTER_TEST(world_storage, a_load_copies_records_states_and_references);

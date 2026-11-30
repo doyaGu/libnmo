@@ -365,6 +365,21 @@ static nmo_object_id_t check_ref(const nmo_world_t *world, nmo_object_id_t holde
     return id;
 }
 
+/* The documents' answers: a plain ID comes without its place in the state, so there is no stored
+   copy to compare, and a reference made for a write reaches the storage world when the
+   frame's written states are copied */
+static nmo_object_id_t check_ref_id(const nmo_world_t *world, nmo_object_id_t holder,
+                                    nmo_object_id_t id)
+{
+    return documents->ref_id(world, holder, id);
+}
+
+static bool check_ref_to(const nmo_world_t *world, nmo_object_id_t holder,
+                         nmo_object_id_t target, nmo_ref_t *out)
+{
+    return documents->ref_to(world, holder, target, out);
+}
+
 /* The objects and classes of a walk */
 typedef struct walked {
     nmo_object_id_t *ids;
@@ -501,6 +516,8 @@ static const nmo_world_backend_t check_backend = {
     .name = check_name,
     .get = check_get,
     .ref = check_ref,
+    .ref_id = check_ref_id,
+    .ref_to = check_ref_to,
     .query_next = check_query_next,
     .writable = check_writable,
     .set_name = check_set_name,

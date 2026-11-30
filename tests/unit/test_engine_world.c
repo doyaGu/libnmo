@@ -223,6 +223,56 @@ TEST(engine_world, references_match_eng_object_ref)
     world_fixture_close(&f);
 }
 
+static const char *resolve_base(void *data, const char *name)
+{
+    (void)data;
+    (void)name;
+    return NMO_TEST_DATA_FILE("Ballance/base.cmo");
+}
+
+/* A stored ID is read and a reference made through the holder's window: a second load of
+   base.cmo sits at an offset, and its states cannot reference the first document's objects */
+TEST(engine_world, stored_ids_go_through_the_holders_window)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    world_fixture_t f = {0};
+    ASSERT_TRUE(world_fixture_open(&f));
+    nmo_engine_set_file_resolver(f.engine, resolve_base, NULL);
+    int32_t file = -1;
+    ASSERT_EQ(NMO_OK, nmo_engine_load(f.engine, "base.cmo", false, &file));
+    ASSERT_TRUE(file > 0);
+    const eng_module_t *first = &f.engine->modules.data[0];
+    size_t checked = 0;
+    for (int32_t i = 0; i < nmo_engine_loaded_object_count(f.engine, file); i++) {
+        nmo_object_id_t id = nmo_engine_loaded_object(f.engine, file, i);
+        const nmo_3dentity_state_t *state = nmo_world_get(f.world, id, NMO_CID_3DENTITY);
+        nmo_object_id_t stored = state != NULL ? nmo_ref_runtime_id(&state->current_mesh) : 0u;
+        if (stored == 0) continue;
+        nmo_object_id_t mesh = nmo_world_ref_id(f.world, id, stored);
+        ASSERT_NE(stored, mesh);
+        ASSERT_EQ(mesh, nmo_world_ref(f.world, id, &state->current_mesh));
+        nmo_ref_t ref = nmo_ref_from_id(0);
+        ASSERT_TRUE(nmo_world_ref_to(f.world, id, mesh, &ref));
+        ASSERT_EQ(stored, nmo_ref_runtime_id(&ref));
+        /* The same mesh of the first load is another document's */
+        nmo_object_id_t other = eng_module_id(first, stored);
+        ASSERT_NE(other, mesh);
+        ASSERT_EQ(NMO_CID_MESH, nmo_world_class(f.world, other));
+        nmo_ref_t untouched = nmo_ref_from_id(77);
+        ASSERT_FALSE(nmo_world_ref_to(f.world, id, other, &untouched));
+        ASSERT_EQ(77u, untouched.id);
+        ASSERT_TRUE(nmo_world_ref_to(f.world, id, 0, &ref));
+        ASSERT_EQ(0u, nmo_ref_runtime_id(&ref));
+        checked++;
+    }
+    ASSERT_GT(checked, (size_t)0);
+    nmo_ref_t none = nmo_ref_from_id(77);
+    ASSERT_EQ(0u, nmo_world_ref_id(f.world, 0, 5));
+    ASSERT_FALSE(nmo_world_ref_to(f.world, 0, 0, &none));
+    ASSERT_EQ(77u, none.id);
+    world_fixture_close(&f);
+}
+
 TEST(engine_world, writes_reach_the_same_object)
 {
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
@@ -470,6 +520,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_world, records_and_layers_match_object_lookups);
     REGISTER_TEST(engine_world, collect_keeps_id_order_after_a_repository_swap);
     REGISTER_TEST(engine_world, references_match_eng_object_ref);
+    REGISTER_TEST(engine_world, stored_ids_go_through_the_holders_window);
     REGISTER_TEST(engine_world, writes_reach_the_same_object);
     REGISTER_TEST(engine_world, ranged_walk_keeps_only_its_ids);
     REGISTER_TEST(engine_world, every_class_walks_in_engine_order);

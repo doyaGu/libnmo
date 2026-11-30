@@ -28,6 +28,10 @@ typedef struct nmo_world_backend {
     void *(*get)(const nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c);
     nmo_object_id_t (*ref)(const nmo_world_t *world, nmo_object_id_t holder,
                            const nmo_ref_t *ref);
+    nmo_object_id_t (*ref_id)(const nmo_world_t *world, nmo_object_id_t holder,
+                              nmo_object_id_t id);
+    bool (*ref_to)(const nmo_world_t *world, nmo_object_id_t holder, nmo_object_id_t target,
+                   nmo_ref_t *out);
     /* The walk's next range; it->world, it->desc and zeroed cursors on the first call */
     bool (*query_next)(nmo_world_iter_t *it);
     /* Writes. writable: make the object's state safe to change in place (the document
@@ -101,6 +105,17 @@ bool nmo_world_class_is_a(const nmo_world_t *world, nmo_class_id_t class_id, nmo
    destroys objects. *out_ids is malloc'd (NULL for none); the count, or 0 out of memory */
 size_t nmo_world_collect(const nmo_world_t *world, const nmo_world_query_desc_t *desc,
                          nmo_object_id_t **out_ids);
+
+/* The world ID that object ID `id`, stored in object `holder`'s state (a resolved reference's
+   ID, an ID field, an ID array's element), names, whether or not that object still exists; 0
+   for 0. Storage holds world IDs, so it is `id`; the documents hold their own. */
+nmo_object_id_t nmo_world_ref_id(const nmo_world_t *world, nmo_object_id_t holder,
+                                 nmo_object_id_t id);
+/* What object `holder`'s state stores to reference object `target` (0: none), into *out; false,
+   *out untouched, when it cannot: no holder or target, or over the documents a target of
+   another document */
+bool nmo_world_ref_to(const nmo_world_t *world, nmo_object_id_t holder, nmo_object_id_t target,
+                      nmo_ref_t *out);
 
 /* The world's own storage (kernel/world/storage.c) */
 extern const nmo_world_backend_t nmo_world_storage_backend;

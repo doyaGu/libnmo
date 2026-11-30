@@ -13,10 +13,10 @@ int32_t eng_visuals_attribute_type_named(const nmo_engine_t *engine, const char 
     return -1;
 }
 
-/* A field of a structure attribute's value (its parameters' ids, one a field): an int, or with
-   `object` the object it names (an engine ID) */
+/* A field of a structure attribute's value (its parameters' ids, one a field): an int, or the
+   engine ID of the object an object field names */
 static int32_t attribute_field(nmo_engine_t *engine, const eng_attribute_t *attribute, uint32_t field,
-                               bool object, int32_t fallback)
+                               int32_t fallback)
 {
     const eng_param_t *value = eng_attribute_read_parameter(engine, attribute);
     if (value == NULL || value->size / 4 <= field) {
@@ -33,11 +33,9 @@ static int32_t attribute_field(nmo_engine_t *engine, const eng_attribute_t *attr
     const nmo_parameter_state_t *state = nmo_world_get(engine->world, id, NMO_CID_PARAMETER);
     uint8_t *bytes = NULL;
     uint32_t size = 0;
-    if (state != NULL && eng_parameter_state_bytes(NULL, module, state, 4, &bytes, &size) && size >= 4) {
+    /* an object parameter's bytes hold the engine ID already, as a loaded parameter's do */
+    if (state != NULL && eng_parameter_state_bytes(NULL, module, id, state, 4, &bytes, &size) && size >= 4) {
         memcpy(&fallback, bytes, 4);
-        if (object) {
-            fallback = (int32_t)eng_module_id(module, (nmo_object_id_t)fallback);
-        }
     }
     free(bytes);
     return fallback;
@@ -228,10 +226,10 @@ static void planar_reflection_draw(nmo_engine_t *engine, nmo_object_id_t plane, 
         eng_attribute_t attribute = engine->attributes.values.data[i];
         int32_t entity = attribute.type == type ? eng_entity_index(engine, attribute.object) : -1;
         if (entity < 0 || entity == index || engine->entities.data[entity].destroyed ||
-            !(plane_flag & attribute_field(engine, &attribute, 0, false, 1))) {
+            !(plane_flag & attribute_field(engine, &attribute, 0, 1))) {
             continue;
         }
-        nmo_object_id_t mesh = (nmo_object_id_t)attribute_field(engine, &attribute, 1, true, 0);
+        nmo_object_id_t mesh = (nmo_object_id_t)attribute_field(engine, &attribute, 1, 0);
         eng_matrix_t world;
         eng_matrix_multiply(&world, &reflect, &engine->entities.data[entity].world);
         if (mesh != 0) {
@@ -410,10 +408,10 @@ static void planar_shadow_draw(nmo_engine_t *engine, nmo_object_id_t plane_id, i
             eng_attribute_t attribute = engine->attributes.values.data[i];
             int32_t entity = attribute.type == type ? eng_entity_index(engine, attribute.object) : -1;
             if (entity < 0 || engine->entities.data[entity].destroyed || !entity_shown(engine, entity) ||
-                !(plane_flag & attribute_field(engine, &attribute, 0, false, 1))) {
+                !(plane_flag & attribute_field(engine, &attribute, 0, 1))) {
                 continue;
             }
-            nmo_object_id_t mesh = (nmo_object_id_t)attribute_field(engine, &attribute, 1, true, 0);
+            nmo_object_id_t mesh = (nmo_object_id_t)attribute_field(engine, &attribute, 1, 0);
             bool hierarchy = mesh == 0;
             if (hierarchy) {
                 mesh = eng_visuals_shown_mesh(engine, attribute.object);

@@ -31,7 +31,7 @@ static int32_t floor_setting(nmo_engine_t *engine, const eng_attribute_t *attrib
     const nmo_parameter_state_t *state = nmo_world_get(engine->world, id, NMO_CID_PARAMETER);
     uint8_t *bytes = NULL;
     uint32_t size = 0;
-    if (state != NULL && eng_parameter_state_bytes(NULL, module, state, 4, &bytes, &size) && size >= 4)
+    if (state != NULL && eng_parameter_state_bytes(NULL, module, id, state, 4, &bytes, &size) && size >= 4)
         memcpy(&fallback, bytes, 4);
     free(bytes);
     return fallback;

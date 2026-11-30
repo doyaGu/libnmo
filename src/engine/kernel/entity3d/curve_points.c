@@ -58,9 +58,8 @@ const eng_curve_points_t *eng_curve_points(nmo_engine_t *engine, nmo_object_id_t
         points.ids = eng_storage_calloc(engine->region_storage, state->control_point_count, sizeof(*points.ids));
         if (points.ids == NULL) return NULL;
     }
-    const eng_module_t *module = eng_module_of(engine,curve,NULL);
     for (uint32_t i = 0; i < state->control_point_count; i++) {
-        nmo_object_id_t id = eng_module_id(module,nmo_ref_runtime_id(&state->control_point_ids[i]));
+        nmo_object_id_t id = nmo_world_ref_id(engine->world,curve,nmo_ref_runtime_id(&state->control_point_ids[i]));
         if (live_point(engine,id)) points.ids[points.count++] = id;
     }
     eng_curve_points_t *stored = store_points(engine,curve,points);

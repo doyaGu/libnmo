@@ -168,13 +168,21 @@ static inline bool eng_module_has(const eng_module_t *module, nmo_object_id_t lo
 {
     return local >= module->first_local && local <= module->last_local;
 }
+/* Where the references of a saved state come from: the live state of an object (read through
+   the world), a chunk of the module's document decoded with its context (the document's IDs),
+   or a chunk embedded in a state, decoded alone (the IDs saved with its file's context, or
+   without it the file's own) */
 typedef enum eng_saved_refs {
-    ENG_SAVED_REFS_DECODED,
+    ENG_SAVED_REFS_LIVE,
+    ENG_SAVED_REFS_DOCUMENT,
     ENG_SAVED_REFS_EMBEDDED_RUNTIME,
     ENG_SAVED_REFS_EMBEDDED_FILE_ID,
 } eng_saved_refs_t;
 
-nmo_object_id_t eng_resolve_saved_ref(const eng_module_t *module, eng_saved_refs_t refs, const nmo_ref_t *ref);
+/* The engine ID a reference of a saved state names; `holder` is the object whose live state it
+   is (ENG_SAVED_REFS_LIVE), `module` the document of a chunk (the other kinds) */
+nmo_object_id_t eng_resolve_saved_ref(const eng_module_t *module, nmo_object_id_t holder,
+                                      eng_saved_refs_t refs, const nmo_ref_t *ref);
 /* The engine ID an object's reference names in the object's document; 0 for none or a
    destroyed object */
 nmo_object_id_t eng_object_ref(const nmo_engine_t *engine, nmo_object_id_t owner,
@@ -206,10 +214,12 @@ typedef struct nmo_parameter_state nmo_parameter_state_t;
  * The bytes a CKParameter of document `module` holds in memory, from its
  * saved state, allocated from storage (NULL uses the C heap); zeroes of `fallback_size` when the
  * state holds no flat value. Object IDs and message and attribute types come
- * out as the engine's.
+ * out as the engine's. `holder` is the parameter whose live state `state` is, 0 for a state
+ * decoded from a chunk of the document.
  */
-bool eng_parameter_state_bytes(nmo_allocator_t *storage, const eng_module_t *module, const nmo_parameter_state_t *state,
-                               size_t fallback_size, uint8_t **out_data, uint32_t *out_size);
+bool eng_parameter_state_bytes(nmo_allocator_t *storage, const eng_module_t *module, nmo_object_id_t holder,
+                               const nmo_parameter_state_t *state, size_t fallback_size,
+                               uint8_t **out_data, uint32_t *out_size);
 
 bool eng_collection_state_bytes(nmo_allocator_t *storage, const eng_module_t *module, const nmo_parameter_state_t *state,
                                   bool saved_ids, uint8_t **out_data, uint32_t *out_size);

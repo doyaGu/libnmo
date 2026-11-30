@@ -224,7 +224,6 @@ static void eng_entity_link(nmo_engine_t *engine, int32_t index, int32_t parent_
  */
 nmo_status_t eng_load_entities(nmo_engine_t *engine, const eng_range_t *range)
 {
-    const eng_module_t *owner = &engine->modules.data[range->module];
     size_t first = engine->entities.count;
     nmo_world_query_desc_t desc = eng_range_query(engine, range, NMO_CID_3DENTITY, true);
     nmo_world_iter_t it;
@@ -256,7 +255,8 @@ nmo_status_t eng_load_entities(nmo_engine_t *engine, const eng_range_t *range)
                 continue;
             }
             int32_t index = eng_entity_index(engine, it.ids[i]);
-            int32_t parent = eng_entity_index(engine, eng_module_id(owner, parent_local));
+            int32_t parent =
+                eng_entity_index(engine, nmo_world_ref_id(engine->world, it.ids[i], parent_local));
             if (index >= (int32_t)first && parent >= 0 && parent != index) {
                 eng_entity_link(engine, index, parent);
             }
@@ -721,18 +721,18 @@ void eng_entity_look_at(nmo_engine_t *engine, int32_t index, const eng_vector_t 
     eng_entity_set_orientation(engine, index, &dir, &up, &right, -1, keep_children);
 }
 
-/* The entity's current mesh, with its runtime geometry when requested. */
+/* The entity's current mesh (its ID into *out_mesh when asked), with its runtime geometry when
+   requested. */
 static const nmo_mesh_state_t *eng_entity_mesh(nmo_engine_t *engine, int32_t index,
-                                               const eng_module_t **out_module,
+                                               nmo_object_id_t *out_mesh,
                                                nmo_mesh_state_t *runtime)
 {
     nmo_object_id_t id = eng_entity_at(engine, index)->id;
     const nmo_3dentity_state_t *state = nmo_world_get(engine->world, id, NMO_CID_3DENTITY);
     nmo_object_id_t mesh_local = state != NULL ? nmo_ref_runtime_id(&state->current_mesh) : 0u;
-    const eng_module_t *module = eng_module_of(engine, id, NULL);
-    nmo_object_id_t mesh_id = mesh_local != 0 ? eng_module_id(module, mesh_local) : 0;
-    if (out_module != NULL) {
-        *out_module = module;
+    nmo_object_id_t mesh_id = nmo_world_ref_id(engine->world, id, mesh_local);
+    if (out_mesh != NULL) {
+        *out_mesh = mesh_id;
     }
     const nmo_mesh_state_t *file = mesh_id != 0 ? nmo_world_get(engine->world, mesh_id, NMO_CID_MESH) : NULL;
     if (file == NULL || runtime == NULL) return file;
@@ -1069,8 +1069,8 @@ int eng_point_in_face(const float *p, const float *a, const float *b, const floa
     return 2;
 }
 
-/* Whether the material of a material group is two-sided (CKMaterial::IsTwoSided) */
-static bool eng_group_two_sided(nmo_engine_t *engine, const eng_module_t *module,
+/* Whether the material of a material group of mesh `mesh_id` is two-sided (CKMaterial::IsTwoSided) */
+static bool eng_group_two_sided(nmo_engine_t *engine, nmo_object_id_t mesh_id,
                                 const nmo_mesh_state_t *mesh, uint32_t group)
 {
     if (group >= mesh->material_group_count) {
@@ -1078,7 +1078,7 @@ static bool eng_group_two_sided(nmo_engine_t *engine, const eng_module_t *module
     }
     nmo_object_id_t local = nmo_ref_runtime_id(&mesh->material_groups[group].material);
     nmo_world_row_t material_row;
-    nmo_world_resolve((local != 0) ? engine->world : NULL, eng_module_id(module, local), &material_row);
+    nmo_world_resolve(engine->world, nmo_world_ref_id(engine->world, mesh_id, local), &material_row);
     if (material_row.class_id != NMO_CID_MATERIAL) {
         return false;
     }
@@ -1161,9 +1161,9 @@ bool eng_entity_floor_height(nmo_engine_t *engine, int32_t index, const eng_vect
 int eng_entity_ray_intersection(nmo_engine_t *engine, int32_t index, const eng_vector_t *pos1,
                                 const eng_vector_t *pos2, eng_ray_hit_t *hit)
 {
-    const eng_module_t *module = NULL;
+    nmo_object_id_t mesh_id = 0;
     nmo_mesh_state_t runtime;
-    const nmo_mesh_state_t *mesh = eng_entity_mesh(engine, index, &module, &runtime);
+    const nmo_mesh_state_t *mesh = eng_entity_mesh(engine, index, &mesh_id, &runtime);
     if (mesh == NULL || mesh->face_count == 0 || mesh->vertex_count == 0) {
         return 0;
     }
@@ -1194,7 +1194,7 @@ int eng_entity_ray_intersection(nmo_engine_t *engine, int32_t index, const eng_v
         }
         const nmo_vector_t normal = {cross.x, cross.y, cross.z};
         const nmo_vector_t *n = &normal;
-        bool culled = !eng_group_two_sided(engine, module, mesh, mesh->faces[f].material_group_idx);
+        bool culled = !eng_group_two_sided(engine, mesh_id, mesh, mesh->faces[f].material_group_idx);
         double denominator = (double)n->x * d[0] + (double)n->y * d[1] + (double)n->z * d[2];
         if (culled ? denominator > -ENG_EPSILON : fabs(denominator) < ENG_EPSILON) {
             continue;
@@ -1830,21 +1830,18 @@ float nmo_engine_entity_radius(nmo_engine_t *engine, nmo_object_id_t entity)
 /* RCK3dEntity::SetCurrentMesh, in the entity's module (owned for the edit) */
 bool eng_entity_set_current_mesh(nmo_engine_t *engine, nmo_object_id_t entity, nmo_object_id_t mesh)
 {
-    nmo_object_id_t local = 0;
     const eng_module_t *module = eng_module_of(engine, entity, NULL);
     if (module == NULL || eng_own_module(engine, eng_module_owner_index(engine, module)) != NMO_OK) return false;
     nmo_3dentity_state_t *state = nmo_world_get_mut(engine->world, entity, NMO_CID_3DENTITY);
-    /* a module over the same session (a range of objects made at run time) shares its IDs */
-    const eng_module_t *mesh_module = mesh != 0 ? eng_module_of(engine, mesh, &local) : NULL;
-    if (state == NULL || module == NULL ||
-        (mesh != 0 && (mesh_module == NULL || mesh_module->owner != module->owner))) {
+    nmo_ref_t ref;
+    if (state == NULL || !nmo_world_ref_to(engine->world, entity, mesh, &ref)) {
         return false;
     }
     /* RCK3dEntity::SetCurrentMesh: another mesh takes the box set away */
-    if (mesh != 0 && nmo_ref_runtime_id(&state->current_mesh) != local) {
+    if (mesh != 0 && nmo_ref_runtime_id(&state->current_mesh) != nmo_ref_runtime_id(&ref)) {
         eng_entity_set_user_box(engine, eng_entity_index(engine, entity), NULL, NULL, false);
     }
-    state->current_mesh = nmo_ref_from_id(local);
+    state->current_mesh = ref;
     return true;
 }
 

@@ -40,6 +40,8 @@ typedef struct eng_attributes {
 } eng_attributes_t;
 
 nmo_status_t eng_load_attributes(nmo_engine_t *engine, const eng_range_t *range);
+/* Object `object`'s attributes from a BeObject state: its live state (ENG_SAVED_REFS_LIVE) or
+   one decoded from a chunk of `module`'s document */
 nmo_status_t eng_load_object_attributes(nmo_engine_t *engine, const eng_module_t *module,
                                        nmo_object_id_t object, const nmo_beobject_state_t *state,
                                        eng_saved_refs_t refs);

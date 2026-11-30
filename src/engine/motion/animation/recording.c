@@ -181,7 +181,7 @@ bool nmo_engine_block_begin_animation_recording(nmo_engine_block_t *b, nmo_objec
             entries[j].animation = rec_animation(engine, full, object);
             free(full);
             if (refs != NULL && entries[j].animation != 0 &&
-                eng_animation_local_ref(engine, h->keyed, entries[j].animation, &refs[held])) {
+                nmo_world_ref_to(engine->world, h->keyed, entries[j].animation, &refs[held])) {
                 held++;
             }
         }

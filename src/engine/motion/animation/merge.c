@@ -14,7 +14,7 @@ static bool merge_name(nmo_engine_t *engine, nmo_object_id_t id, const char *nam
 
 static void merge_ref(nmo_engine_t *engine, nmo_object_id_t owner, nmo_object_id_t target, nmo_ref_t *out)
 {
-    if (!eng_animation_local_ref(engine,owner,target,out)) *out = nmo_ref_from_id(0);
+    if (!nmo_world_ref_to(engine->world,owner,target,out)) *out = nmo_ref_from_id(0);
 }
 
 /* Union-only channels clone their keys and stretch key times, leaving both
@@ -145,7 +145,7 @@ nmo_object_id_t eng_keyed_animation_merge(nmo_engine_t *engine, nmo_object_id_t 
             nmo_object_id_t child = merge_channel(engine,result,part,match,length);
             if (child == 0) goto failed;
             /* Every result channel is allocated in this result's repository. */
-            if (!eng_animation_local_ref(engine,result,child,&refs[count])) { nmo_engine_destroy_object(engine,child); goto failed; }
+            if (!nmo_world_ref_to(engine->world,result,child,&refs[count])) { nmo_engine_destroy_object(engine,child); goto failed; }
             count++;
         }
     }

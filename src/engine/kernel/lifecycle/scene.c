@@ -392,7 +392,7 @@ static nmo_status_t eng_decode_ic_local(nmo_engine_t *engine, const eng_module_t
                        nmo_type_registry_get_type_manager(engine->types, base->type_guid) != NULL) {
                 status = capture_custom_local(engine->region_storage, module, base->subchunk, &entry->custom);
             } else if (base->mode == CKPARAM_MODE_BUFFER || base->mode == CKPARAM_MODE_MANAGER) {
-                entry->has_value = eng_parameter_state_bytes(engine->region_storage, module, base, type != NULL ? type->size : 0,
+                entry->has_value = eng_parameter_state_bytes(engine->region_storage, module, 0, base, type != NULL ? type->size : 0,
                                                              &entry->data, &entry->size);
                 if (!entry->has_value) status = NMO_ERR_NOMEM;
             }
@@ -578,7 +578,8 @@ nmo_status_t eng_load_scene_ic(nmo_engine_t *engine, eng_ics_t *ics, nmo_object_
         if (object->class_id == NMO_CID_DATAARRAY &&
             nmo_chunk_seek_identifier(saved, CK_STATESAVE_DATAARRAYFORMAT) == NMO_OK) {
             ic.has_array = true;
-            status = eng_array_from_state(engine, module, id, decoded.state, &ic.array);
+            status = eng_array_from_state(engine, module, id, ENG_SAVED_REFS_DOCUMENT, decoded.state,
+                                          &ic.array);
         }
     }
     if (status == NMO_OK && !attributes_only) {

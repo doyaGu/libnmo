@@ -8,8 +8,8 @@
 #define ENG_KERNEL_OBJECT_ARRAY_H
 
 #include "../base/base.h"
+#include "module.h"
 
-typedef struct eng_module eng_module_t;
 typedef struct nmo_dataarray_state nmo_dataarray_state_t;
 typedef struct eng_array_shortcut_copy eng_array_shortcut_copy_t;
 
@@ -63,9 +63,11 @@ nmo_status_t eng_array_store_cell(nmo_engine_t *engine, nmo_object_id_t array, i
 bool eng_array_clone(nmo_engine_t *engine, eng_array_t *dest, const eng_array_t *source,
                      bool copy_parameters);
 void eng_install_array_copy(nmo_engine_t *engine, nmo_object_id_t to, eng_array_t *copy);
+/* Array `id`'s rows and columns from a data array state: its live state (ENG_SAVED_REFS_LIVE) or
+   one decoded from a chunk of `module`'s document (ENG_SAVED_REFS_DOCUMENT) */
 nmo_status_t eng_array_from_state(nmo_engine_t *engine, const eng_module_t *module,
-                                   nmo_object_id_t id, const nmo_dataarray_state_t *state,
-                                   eng_array_t *array);
+                                   nmo_object_id_t id, eng_saved_refs_t refs,
+                                   const nmo_dataarray_state_t *state, eng_array_t *array);
 bool eng_retire_array(nmo_engine_t *engine, eng_array_t *array);
 void eng_retire_array_in_batch(nmo_engine_t *engine, eng_array_t *array);
 void eng_notify_array_deletions(nmo_engine_t *engine);

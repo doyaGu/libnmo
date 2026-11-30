@@ -68,6 +68,32 @@ static nmo_object_id_t document_ref(const nmo_world_t *world, nmo_object_id_t ho
     return eng_object_ref(engine_of(world), holder, ref);
 }
 
+/* A document's states hold its own IDs: through the holder's module window */
+static nmo_object_id_t document_ref_id(const nmo_world_t *world, nmo_object_id_t holder,
+                                       nmo_object_id_t id)
+{
+    const eng_module_t *module = eng_module_of(engine_of(world), holder, NULL);
+    return module != NULL ? eng_module_id(module, id) : 0;
+}
+
+/* The target's ID in the holder's document; none in another document */
+static bool document_ref_to(const nmo_world_t *world, nmo_object_id_t holder,
+                            nmo_object_id_t target, nmo_ref_t *out)
+{
+    const nmo_engine_t *engine = engine_of(world);
+    const eng_module_t *from = eng_module_of(engine, holder, NULL);
+    if (from == NULL) return false;
+    if (target == 0) {
+        *out = nmo_ref_from_id(0);
+        return true;
+    }
+    nmo_object_id_t local = 0;
+    const eng_module_t *to = eng_module_of(engine, target, &local);
+    if (to == NULL || to->owner != from->owner) return false;
+    *out = nmo_ref_from_id(local);
+    return true;
+}
+
 /* The next live object after the cursor in engine order, of exactly `class_id` (0: any) and
    with an ID in [first, last] (0, 0: any). cursor[0]: the module, cursor[1]: the next index
    in its repository. A walk over an ID range reads only the modules whose windows meet it, as
@@ -199,6 +225,8 @@ const nmo_world_backend_t eng_document_world_backend = {
     .name = document_name,
     .get = document_get,
     .ref = document_ref,
+    .ref_id = document_ref_id,
+    .ref_to = document_ref_to,
     .query_next = document_query_next,
     .writable = document_writable,
     .set_name = document_set_name,
