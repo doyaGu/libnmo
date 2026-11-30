@@ -136,6 +136,8 @@ struct nmo_document {
     int partial_load;
     /* Loaded with NMO_LOAD_PROFILE_OBJECTS: object states are parsed on request. */
     int deferred_object_states;
+    /* Loaded with NMO_LOAD_DISCARD_CHUNKS: its objects have no source chunks. */
+    int chunks_discarded;
 
     /* Cached reference graph (lazy-built, invalidated on mutation) */
     nmo_ref_graph_t *cached_ref_graph;
@@ -268,6 +270,7 @@ nmo_status_t nmo_save_file(
     const char *path,
     const nmo_save_options_t *opts);
 void nmo_document_internal_set_partial_load(nmo_document_t *document, int partial);
+void nmo_document_internal_set_chunks_discarded(nmo_document_t *document);
 void nmo_document_internal_set_deferred_object_states(nmo_document_t *document, int deferred);
 /**
  * Parses the state of one object of a document loaded with

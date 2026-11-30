@@ -131,6 +131,8 @@ nmo_status_t nmo_document_clone(nmo_context_t *ctx, const nmo_document_t *source
         nmo_document_release(document);
         return status;
     }
+    /* Its objects have no chunks either */
+    document->chunks_discarded = source->chunks_discarded;
     *out_document = document;
     return NMO_OK;
 }

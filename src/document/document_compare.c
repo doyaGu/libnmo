@@ -1016,6 +1016,11 @@ nmo_status_t nmo_document_compare(const nmo_document_t *document1,
     if (document1 == NULL || document2 == NULL || result == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
+    /* Chunks a load discarded cannot be compared */
+    if ((flags & NMO_COMPARE_CHUNKS) != 0 &&
+        (!nmo_document_has_source_chunks(document1) || !nmo_document_has_source_chunks(document2))) {
+        return NMO_ERR_INVALID_STATE;
+    }
     
     /* Use STRICT flags if no specific flags provided */
     if (flags == NMO_COMPARE_DEFAULT) {

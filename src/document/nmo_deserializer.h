@@ -112,6 +112,15 @@ typedef enum nmo_load_flags {
     NMO_LOAD_PRESERVE_SHADOW    = 0x0080,
     NMO_LOAD_STRICT             = 0x0100, /**< Error on unresolved references */
     NMO_LOAD_VERIFY_CRC         = 0x0200, /**< Error on a file checksum mismatch, as CK2 does (default: warn) */
+    /**
+     * Free each object's source chunk once the load has decoded its state, as
+     * CKFile frees its chunks after a load: a document that is only read (an
+     * engine's) keeps its states without the bytes they came from. Such a
+     * document cannot be saved or compared, which need those bytes
+     * (nmo_document_has_source_chunks()). Full profile only, and not with
+     * NMO_LOAD_PRESERVE_SHADOW (NMO_ERR_INVALID_ARGUMENT).
+     */
+    NMO_LOAD_DISCARD_CHUNKS     = 0x0400,
 } nmo_load_flags_t;
 
 /**

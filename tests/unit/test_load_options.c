@@ -8,6 +8,7 @@
 #include "document/nmo_document_load.h"
 #include "document/nmo_document.h"
 #include "document/nmo_document_save.h"
+#include "document/nmo_document_compare.h"
 #include "io/nmo_io_file.h"
 #include "io/nmo_io_memory.h"
 #include "object/nmo_class_ids.h"
@@ -788,6 +789,122 @@ TEST(load_options, manager_data_views_only_read_the_document)
     nmo_document_release(empty);
     nmo_arena_destroy(arena);
     nmo_document_release(document);
+    nmo_context_release(ctx);
+}
+
+/* A load that discards chunks keeps every state, as the full load decodes it, and the managers'
+   data, in less memory; the document then refuses what needs the chunks */
+TEST(load_options, discarded_chunks_keep_states_and_refuse_saves)
+{
+    const char *path = "data/Ballance/Gameplay.nmo";
+    TEST_REQUIRE_FILE(path);
+    nmo_context_t *ctx = nmo_context_create(NULL);
+    ASSERT_NOT_NULL(ctx);
+    nmo_allocator_stats_t full_stats = {0}, lean_stats = {0};
+    nmo_allocator_tracking_t full_tracking, lean_tracking;
+    nmo_allocator_t full_allocator =
+        nmo_allocator_tracking_init(&full_tracking, nmo_allocator_default(), &full_stats);
+    nmo_allocator_t lean_allocator =
+        nmo_allocator_tracking_init(&lean_tracking, nmo_allocator_default(), &lean_stats);
+    nmo_document_t *full = NULL, *lean = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, path, NULL,
+                                             &(nmo_document_desc_t){.allocator = &full_allocator},
+                                             &full));
+    nmo_load_options_t options = nmo_load_options_default();
+    options.flags |= NMO_LOAD_DISCARD_CHUNKS;
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, path, &options,
+                                             &(nmo_document_desc_t){.allocator = &lean_allocator},
+                                             &lean));
+    ASSERT_TRUE(nmo_document_has_source_chunks(full));
+    ASSERT_FALSE(nmo_document_has_source_chunks(lean));
+    ASSERT_TRUE(lean_stats.current_bytes < full_stats.current_bytes * 3u / 4u);
+
+    nmo_object_repository_t *full_repo = nmo_document_internal_repository(full);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(lean);
+    const size_t count = nmo_object_repository_get_count(full_repo);
+    ASSERT_TRUE(count > 0u);
+    ASSERT_EQ(count, nmo_object_repository_get_count(repo));
+    const nmo_type_runtime_t *types = nmo_context_get_type_runtime(ctx);
+    nmo_arena_t *arena = nmo_arena_create(NULL, 1u << 16);
+    ASSERT_NOT_NULL(arena);
+    size_t with_state = 0u;
+    for (size_t i = 0u; i < count; ++i) {
+        nmo_object_t *expected = nmo_object_repository_get_by_index(full_repo, i);
+        nmo_object_t *object = nmo_object_repository_get_by_index(repo, i);
+        ASSERT_EQ(expected->id, object->id);
+        ASSERT_EQ(expected->class_id, object->class_id);
+        ASSERT_EQ(expected->file_id, object->file_id);
+        ASSERT_STR_EQ(expected->name ? expected->name : "", object->name ? object->name : "");
+        ASSERT_NOT_NULL(expected->chunk);
+        ASSERT_NULL(object->chunk);
+        ASSERT_EQ(expected->state != NULL, object->state != NULL);
+        if (object->state == NULL) continue;
+        with_state++;
+        nmo_status_t expected_status = NMO_OK, status = NMO_OK;
+        nmo_chunk_t *expected_chunk = nmo_object_system_serialize_object_state(
+            expected, types, arena, arena, full_repo, NULL, &expected_status);
+        nmo_chunk_t *chunk = nmo_object_system_serialize_object_state(
+            object, types, arena, arena, repo, NULL, &status);
+        ASSERT_EQ(expected_status, status);
+        size_t expected_size = 0u, size = 0u;
+        const void *expected_bytes = expected_chunk != NULL
+            ? nmo_chunk_get_data(expected_chunk, &expected_size) : NULL;
+        const void *bytes = chunk != NULL ? nmo_chunk_get_data(chunk, &size) : NULL;
+        ASSERT_EQ(expected_size, size);
+        ASSERT_TRUE(size == 0u || memcmp(expected_bytes, bytes, size) == 0);
+    }
+    ASSERT_TRUE(with_state > 0u);
+
+    /* The managers' data stays, in the document's own memory */
+    const nmo_file_state_t *full_file = nmo_document_get_file_state(full);
+    const nmo_file_state_t *file = nmo_document_get_file_state(lean);
+    ASSERT_TRUE(full_file->manager_data_count > 0u);
+    ASSERT_EQ(full_file->manager_data_count, file->manager_data_count);
+    for (uint32_t i = 0; i < file->manager_data_count; i++) {
+        const nmo_manager_data_t *expected = &full_file->manager_data[i];
+        const nmo_manager_data_t *manager = &file->manager_data[i];
+        ASSERT_TRUE(nmo_guid_equals(expected->guid, manager->guid));
+        ASSERT_EQ(expected->chunk != NULL, manager->chunk != NULL);
+        if (manager->chunk == NULL) continue;
+        size_t expected_size = 0u, size = 0u;
+        const void *expected_bytes = nmo_chunk_get_data(expected->chunk, &expected_size);
+        const void *bytes = nmo_chunk_get_data(manager->chunk, &size);
+        ASSERT_EQ(expected_size, size);
+        ASSERT_TRUE(size == 0u || memcmp(expected_bytes, bytes, size) == 0);
+    }
+    const char **names = NULL;
+    uint32_t name_count = 0;
+    ASSERT_EQ(NMO_OK, nmo_document_message_names(lean, arena, &names, &name_count));
+    ASSERT_TRUE(name_count > 0u);
+    nmo_arena_destroy(arena);
+
+    /* Nothing that needs the chunks: no save, no chunk comparison; a clone has none either */
+    ASSERT_EQ(NMO_ERR_INVALID_STATE,
+              nmo_save_file(lean, NMO_TEST_SCRATCH_FILE("discarded_chunks_should_not_save.nmo"), NULL));
+    static nmo_comparison_result_t result;
+    nmo_comparison_result_init(&result);
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_document_compare(full, lean, NMO_COMPARE_CHUNKS, &result));
+    nmo_comparison_result_init(&result);
+    ASSERT_EQ(NMO_OK, nmo_document_compare(full, lean, NMO_COMPARE_STRUCTURE | NMO_COMPARE_NAMES |
+                                                         NMO_COMPARE_CLASS_IDS, &result));
+    ASSERT_TRUE(result.match);
+    nmo_document_t *clone = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_clone(ctx, lean, NULL, &clone));
+    ASSERT_FALSE(nmo_document_has_source_chunks(clone));
+    nmo_document_release(clone);
+
+    /* Only a full load, without the shadow, discards */
+    nmo_document_t *refused = NULL;
+    options.profile = NMO_LOAD_PROFILE_OBJECTS;
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_document_load_file(ctx, path, &options, NULL, &refused));
+    ASSERT_NULL(refused);
+    options.profile = NMO_LOAD_PROFILE_FULL;
+    options.flags |= NMO_LOAD_PRESERVE_SHADOW;
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_document_load_file(ctx, path, &options, NULL, &refused));
+    ASSERT_NULL(refused);
+
+    nmo_document_release(lean);
+    nmo_document_release(full);
     nmo_context_release(ctx);
 }
 
@@ -1578,6 +1695,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(load_options, diagnostics_lifecycle_is_caller_owned);
     REGISTER_TEST(load_options, diagnostics_capture_current_chunk_section);
     REGISTER_TEST(load_options, manager_data_views_only_read_the_document);
+    REGISTER_TEST(load_options, discarded_chunks_keep_states_and_refuse_saves);
     REGISTER_TEST(load_options, failing_document_allocator_fails_the_load);
     REGISTER_TEST(load_options, document_allocator_holds_loaded_objects);
     REGISTER_TEST(load_options, phased_header_parse_preserves_format_errors);

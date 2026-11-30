@@ -1002,6 +1002,16 @@ void nmo_document_internal_set_partial_load(nmo_document_t *document, int partia
     }
 }
 
+void nmo_document_internal_set_chunks_discarded(nmo_document_t *document) {
+    if (document != NULL) {
+        document->chunks_discarded = 1;
+    }
+}
+
+int nmo_document_has_source_chunks(const nmo_document_t *document) {
+    return document != NULL && !document->chunks_discarded;
+}
+
 void nmo_document_internal_set_deferred_object_states(nmo_document_t *document, int deferred) {
     if (document != NULL) {
         document->deferred_object_states = deferred ? 1 : 0;

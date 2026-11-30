@@ -479,6 +479,9 @@ nmo_status_t nmo_serializer_layout(nmo_serializer_t *ctx) {
     if (nmo_document_is_partial_load(ctx->document)) {
         return SAVE_ERR(NMO_ERR_INVALID_STATE, "Cannot save partial-load document");
     }
+    if (!nmo_document_has_source_chunks(ctx->document)) {
+        return SAVE_ERR(NMO_ERR_INVALID_STATE, "Cannot save a document loaded without its chunks");
+    }
 
     nmo_log(ctx->logger, NMO_LOG_INFO, "=== Save Pipeline Phase 1: Layout & Serialize ===");
 
@@ -656,7 +659,7 @@ nmo_status_t nmo_save_file(
     if (document == NULL || path == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    if (nmo_document_is_partial_load(document)) {
+    if (nmo_document_is_partial_load(document) || !nmo_document_has_source_chunks(document)) {
         return NMO_ERR_INVALID_STATE;
     }
 

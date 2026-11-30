@@ -34,6 +34,9 @@ NMO_API const nmo_file_state_t *nmo_document_get_file_state(
 NMO_API nmo_file_info_t nmo_document_get_file_info(const nmo_document_t *document);
 NMO_API const nmo_header_t *nmo_document_get_header(const nmo_document_t *document);
 NMO_API int nmo_document_is_partial_load(const nmo_document_t *document);
+/* Whether the document's objects keep the chunks they were loaded from: not after a load with
+   NMO_LOAD_DISCARD_CHUNKS (nor for a clone of such a document). Saving and comparing need them. */
+NMO_API int nmo_document_has_source_chunks(const nmo_document_t *document);
 NMO_API int nmo_document_has_materialized_load_state(const nmo_document_t *document);
 NMO_API nmo_status_t nmo_document_get_runtime_load_stats(
     const nmo_document_t *document,

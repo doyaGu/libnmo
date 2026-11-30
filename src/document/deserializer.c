@@ -83,6 +83,8 @@ typedef struct nmo_deserializer {
     nmo_logger_t *logger;
     nmo_shadow_storage_t *shadow_storage;
     nmo_chunk_pool_t *chunk_pool;
+    /* NMO_LOAD_DISCARD_CHUNKS: the objects' chunks, freed once their states are decoded */
+    nmo_arena_t *chunk_arena;
 
     /* Header data */
     nmo_file_header_t header;
@@ -546,6 +548,50 @@ nmo_deserializer_t *nmo_deserializer_create(
     return ds;
 }
 
+/* NMO_LOAD_DISCARD_CHUNKS: the data section was parsed into the chunk arena. The manager array
+   and chunks are copied into the document's arena, which keeps them, and what decoding a state
+   takes from an object's chunk (the sub-chunks it reads: a behavior's interface chunk, a
+   parameter's value) is made there too */
+static nmo_status_t deserializer_keep_managers(nmo_deserializer_t *ds, nmo_arena_t *arena)
+{
+    nmo_data_section_t *section = &ds->data_sect;
+    if (section->managers != NULL && section->manager_count != 0) {
+        nmo_manager_data_t *managers = nmo_arena_alloc(
+            arena, (size_t)section->manager_count * sizeof(*managers), alignof(nmo_manager_data_t));
+        if (managers == NULL) return NMO_ERR_NOMEM;
+        for (uint32_t i = 0; i < section->manager_count; i++) {
+            managers[i] = section->managers[i];
+            if (managers[i].chunk != NULL) {
+                managers[i].chunk = nmo_chunk_clone(section->managers[i].chunk, arena);
+                if (managers[i].chunk == NULL) return NMO_ERR_NOMEM;
+            }
+        }
+        section->managers = managers;
+    }
+    for (uint32_t i = 0; section->objects != NULL && i < section->object_count; i++) {
+        if (section->objects[i].chunk != NULL) section->objects[i].chunk->arena = arena;
+    }
+    return NMO_OK;
+}
+
+/* NMO_LOAD_DISCARD_CHUNKS: the objects this load made let go of their chunks, which go */
+static void deserializer_discard_chunks(nmo_deserializer_t *ds)
+{
+    if (ds->chunk_arena == NULL) return;
+    size_t count = ds->repo != NULL ? nmo_object_repository_get_count(ds->repo) : 0u;
+    for (size_t i = 0; i < count; i++) {
+        nmo_object_t *object = nmo_object_repository_get_by_index(ds->repo, i);
+        if (object != NULL && object->chunk != NULL && nmo_arena_owns(ds->chunk_arena, object->chunk)) {
+            object->chunk = NULL;
+        }
+    }
+    for (uint32_t i = 0; ds->data_sect.objects != NULL && i < ds->data_sect.object_count; i++) {
+        ds->data_sect.objects[i].chunk = NULL;
+    }
+    nmo_arena_destroy(ds->chunk_arena);
+    ds->chunk_arena = NULL;
+}
+
 nmo_status_t nmo_deserializer_parse_header(nmo_deserializer_t *ds)
 {
     if (ds == NULL) {
@@ -565,6 +611,10 @@ nmo_status_t nmo_deserializer_parse_header(nmo_deserializer_t *ds)
     if (ds->options.profile != NMO_LOAD_PROFILE_FULL &&
         nmo_document_has_materialized_load_state(document)) {
         return NMO_ERR_INVALID_STATE;
+    }
+    if ((flags & NMO_LOAD_DISCARD_CHUNKS) != 0 &&
+        (ds->options.profile != NMO_LOAD_PROFILE_FULL || preserve_shadow)) {
+        return NMO_ERR_INVALID_ARGUMENT;
     }
 
     if (ds->shadow_storage != NULL) {
@@ -1256,10 +1306,24 @@ nmo_status_t nmo_deserializer_parse_objects(nmo_deserializer_t *ds)
 
         uint64_t data_parse_start = load_perf_begin(ds);
         /* The chunks and the manager array stay with the document; the object
-         * entries and unpacked entry buffers go with the load. */
+         * entries and unpacked entry buffers go with the load. Chunks to be
+         * discarded go to an arena of their own, the managers' copied out. */
+        if ((ds->options.flags & NMO_LOAD_DISCARD_CHUNKS) != 0 && ds->chunk_arena == NULL) {
+            ds->chunk_arena = nmo_arena_create(&ds->section_allocator, 64u * 1024u);
+            if (ds->chunk_arena == NULL) {
+                nmo_id_mapping_destroy(id_map);
+                ds->id_mapping = NULL;
+                return NMO_ERR_NOMEM;
+            }
+        }
         result = nmo_data_section_parse_ex(data_buffer, data_size, ds->header.file_version,
-                                           &ds->data_sect, ds->chunk_pool,
-                                           arena, ds->load_arena);
+                                           &ds->data_sect,
+                                           ds->chunk_arena != NULL ? NULL : ds->chunk_pool,
+                                           ds->chunk_arena != NULL ? ds->chunk_arena : arena,
+                                           ds->load_arena);
+        if (result == NMO_OK && ds->chunk_arena != NULL) {
+            result = deserializer_keep_managers(ds, arena);
+        }
         load_perf_end(ds, NMO_LOAD_PERF_DATA_PARSE, data_parse_start);
         deserializer_release_section(ds);
         if (result != NMO_OK) {
@@ -1580,8 +1644,12 @@ nmo_status_t nmo_deserializer_finalize(nmo_deserializer_t *ds)
     }
 
     /* The load is complete: remember what each object's state serializes to, so
-       that a save can tell the objects that changed from those that did not. */
-    {
+       that a save can tell the objects that changed from those that did not; or,
+       with NMO_LOAD_DISCARD_CHUNKS, let the chunks go, as nothing will save it. */
+    if (ds->chunk_arena != NULL) {
+        deserializer_discard_chunks(ds);
+        nmo_document_internal_set_chunks_discarded(ds->document);
+    } else {
         const nmo_type_runtime_t *type_rt = nmo_context_get_type_runtime(ds->ctx);
         nmo_object_repository_t *repo = nmo_document_internal_repository(ds->document);
         if (type_rt != NULL && repo != NULL) {
@@ -1647,6 +1715,7 @@ void nmo_deserializer_destroy(nmo_deserializer_t *ds)
     /* What only the load read goes now. The deserializer struct itself is
      * in the document arena and goes with the document. */
     deserializer_release_section(ds);
+    deserializer_discard_chunks(ds);
     nmo_arena_destroy(ds->load_arena);
     ds->load_arena = NULL;
 }
