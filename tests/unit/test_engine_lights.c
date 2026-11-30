@@ -7,6 +7,7 @@
 #include "../../src/engine/engine_internal.h"
 
 #include "object/builtin/nmo_light_schemas.h"
+#include "object/builtin/nmo_object_schemas.h"
 #include "object/builtin/nmo_parameter_schemas.h"
 #include "object/builtin/nmo_parameteroperation_schemas.h"
 #include "type/nmo_param_guids.h"
@@ -386,10 +387,72 @@ TEST(engine_lights, light_sprite_follows_the_light_until_off)
     fixture_end(&f);
 }
 
+static bool frame_has_light(const nmo_engine_frame_t *frame, nmo_object_id_t id)
+{
+    for (int32_t i = 0; i < frame->light_count; i++) {
+        if (frame->lights[i].id == id) {
+            return true;
+        }
+    }
+    return false;
+}
+
+TEST(engine_lights, frame_lights_skip_hidden_and_hierarchically_hidden_lights)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t visible = fixture_create(&f, NMO_CID_TARGETLIGHT, "Visible");
+    nmo_object_id_t hidden = fixture_create(&f, NMO_CID_TARGETLIGHT, "Hidden");
+    nmo_object_id_t parent = fixture_create(&f, NMO_CID_3DENTITY, "Parent");
+    nmo_object_id_t child = fixture_create(&f, NMO_CID_LIGHT, "Child");
+    ASSERT_TRUE(visible != 0 && hidden != 0 && parent != 0 && child != 0);
+
+    nmo_light_state_t *hidden_state = (nmo_light_state_t *)fixture_state(&f, hidden);
+    nmo_light_state_t *child_state = (nmo_light_state_t *)fixture_state(&f, child);
+    ASSERT_NOT_NULL(hidden_state);
+    ASSERT_NOT_NULL(child_state);
+    hidden_state->entity.base.base.base.base.visibility_flags = 0;
+    child_state->entity.parent = nmo_ref_from_id(parent);
+    child_state->entity.has_parent_chunk = 1;
+    start(&f);
+
+    nmo_engine_frame_t frame;
+    ASSERT_EQ(NMO_OK, nmo_engine_render_frame(f.engine, &frame));
+    ASSERT_EQ(2, frame.light_count);
+    ASSERT_TRUE(frame_has_light(&frame, visible));
+    ASSERT_TRUE(!frame_has_light(&frame, hidden));
+    ASSERT_TRUE(frame_has_light(&frame, child));
+
+    /* Show/Hide toggles a light in the rendered frame, matching CKObject::Show. */
+    eng_show(f.engine, hidden, 1);
+    ASSERT_EQ(NMO_OK, nmo_engine_render_frame(f.engine, &frame));
+    ASSERT_EQ(3, frame.light_count);
+    ASSERT_TRUE(frame_has_light(&frame, hidden));
+
+    eng_show(f.engine, hidden, 0);
+    ASSERT_EQ(NMO_OK, nmo_engine_render_frame(f.engine, &frame));
+    ASSERT_EQ(2, frame.light_count);
+    ASSERT_TRUE(!frame_has_light(&frame, hidden));
+
+    /* Hierarchical hide on an ancestor suppresses descendant lights too. */
+    eng_show(f.engine, parent, 2);
+    ASSERT_EQ(NMO_OK, nmo_engine_render_frame(f.engine, &frame));
+    ASSERT_EQ(1, frame.light_count);
+    ASSERT_TRUE(frame_has_light(&frame, visible));
+    ASSERT_TRUE(!frame_has_light(&frame, child));
+
+    eng_show(f.engine, parent, 1);
+    ASSERT_EQ(NMO_OK, nmo_engine_render_frame(f.engine, &frame));
+    ASSERT_EQ(2, frame.light_count);
+    ASSERT_TRUE(frame_has_light(&frame, child));
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_lights, setters_change_the_light_the_engine_keeps);
     REGISTER_TEST(engine_lights, attenuation_commits_each_coefficient_before_the_next_active_read);
     REGISTER_TEST(engine_lights, set_light_target_takes_plain_3d_entities_only);
     REGISTER_TEST(engine_lights, light_color_progression_stops_short_of_the_end_color);
     REGISTER_TEST(engine_lights, light_sprite_follows_the_light_until_off);
+    REGISTER_TEST(engine_lights, frame_lights_skip_hidden_and_hierarchically_hidden_lights);
 TEST_MAIN_END()

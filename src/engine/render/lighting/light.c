@@ -149,7 +149,9 @@ void eng_frame_lights(nmo_engine_t *engine)
     engine->lights.frame_lights.count = 0;
     for (size_t i = 0; i < engine->entities.count; i++) {
         const eng_entity_t *entity = &engine->entities.data[i];
-        if (entity->destroyed || !eng_in_scene(engine, entity->id)) {
+        if (entity->destroyed || !eng_in_scene(engine, entity->id) ||
+            eng_hidden_by_parent(engine, entity) ||
+            (eng_object_flags(engine, entity->id) & OBJECT_VISIBLE) == 0) {
             continue;
         }
         const nmo_light_state_t *state =
