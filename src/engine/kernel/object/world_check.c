@@ -208,21 +208,6 @@ void eng_world_check_objects(nmo_engine_t *engine, int32_t index, nmo_object_id_
     if (status != NMO_OK) differ(check, "new objects", at, "status %d", (int)status);
 }
 
-void eng_world_check_names(nmo_engine_t *engine, int32_t index, nmo_object_id_t first,
-                           nmo_object_id_t last)
-{
-    const eng_module_t *module = &engine->modules.data[index];
-    if (mirroring(engine) == NULL || module->repo == NULL || first == 0) return;
-    for (nmo_object_id_t local = first; local <= last; local++) {
-        const nmo_object_t *object = nmo_object_repository_find_by_id(module->repo, local);
-        if (object != NULL) {
-            eng_world_check_rename(engine, eng_module_id(module, local),
-                                   nmo_object_get_name(object));
-        }
-        if (local == last) break;
-    }
-}
-
 void eng_world_check_discard(nmo_engine_t *engine, nmo_object_id_t id)
 {
     eng_world_check_t *check = mirroring(engine);

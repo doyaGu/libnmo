@@ -98,8 +98,13 @@ int32_t eng_module_owner_index(const nmo_engine_t *engine, const eng_module_t *m
 nmo_status_t eng_own_module(nmo_engine_t *engine, int32_t module);
 /* Ensure the module owning `id` has a private live copy before mutating its object state. */
 bool eng_own_object_module(nmo_engine_t *engine, nmo_object_id_t id);
-/* Rename `id`: writes in place for owned modules, or records an engine-side override for shared ones. */
+/* Rename `id` through the world (nmo_world_set_name) */
 nmo_status_t eng_set_object_name(nmo_engine_t *engine, nmo_object_id_t id, const char *name);
+/* The names the engine gives objects of a document it shares, which it never writes: whether
+   `id` has one (into *out, maybe NULL), and setting it (with `create` false, only one already
+   there changes). For the world over the documents (kernel/object/world_document.c) */
+bool eng_name_override(const nmo_engine_t *engine, nmo_object_id_t id, const char **out);
+nmo_status_t eng_override_name(nmo_engine_t *engine, nmo_object_id_t id, const char *name, bool create);
 #ifdef NMO_HAS_CHECKPOINTS
 bool eng_module_cache_retain(nmo_engine_module_cache_t *cache);
 void eng_module_cache_release(nmo_engine_module_cache_t *cache);
@@ -123,15 +128,13 @@ extern const nmo_world_backend_t eng_document_world_backend;
 /* The engine's world (kernel/object/world_check.c): over the documents, with the storage world
    beside it under NMO_ENGINE_CHECK_WORLD. The calls below keep that storage world in step and
    do nothing without the check: a module's window and objects once it is set up, objects made
-   or copied into a module's window, names its document gave such objects afterwards, an object
-   taken out of its document, a rename, and the end of a frame (written states are copied). */
+   or copied into a module's window, an object taken out of its document, a rename, and the end
+   of a frame (written states are copied). */
 typedef struct eng_world_check eng_world_check_t;
 nmo_status_t eng_world_open(nmo_engine_t *engine);
 void eng_world_check_module(nmo_engine_t *engine, int32_t module);
 void eng_world_check_objects(nmo_engine_t *engine, int32_t module, nmo_object_id_t first,
                              nmo_object_id_t last);
-void eng_world_check_names(nmo_engine_t *engine, int32_t module, nmo_object_id_t first,
-                           nmo_object_id_t last);
 void eng_world_check_discard(nmo_engine_t *engine, nmo_object_id_t id);
 void eng_world_check_rename(nmo_engine_t *engine, nmo_object_id_t id, const char *name);
 void eng_world_check_frame_end(nmo_engine_t *engine);

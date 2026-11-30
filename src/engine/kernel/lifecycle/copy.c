@@ -790,19 +790,13 @@ static char *secure_name(const nmo_engine_t *engine, const char *name, uint32_t 
         highest = atoi(name + length - 3);
         length -= 3;
     }
-    for (size_t m = 0; m < engine->modules.count; m++) {
-        const eng_module_t *module = &engine->modules.data[m];
-        size_t count = module->repo != NULL ? nmo_object_repository_get_count(module->repo) : 0u;
-        for (size_t i = 0; i < count; i++) {
-            const nmo_object_t *object = nmo_object_repository_get_by_index(module->repo, i);
-            if (object == NULL) continue;
-            nmo_object_id_t local = nmo_object_get_id(object);
-            nmo_object_id_t eng_id = eng_module_id(module, local);
-            const char *other = nmo_engine_object_name(engine, eng_id);
-            if (other == NULL || (uint32_t)nmo_object_get_class_id(object) != class_id ||
-                !eng_module_has(module, local) ||
-                eng_map_get(&engine->destroyed, eng_id) >= 0 ||
-                strncmp(other, name, length) != 0) {
+    nmo_world_query_desc_t same = {.class_id = class_id, .order = NMO_WORLD_ORDER_ENGINE};
+    nmo_world_iter_t it;
+    nmo_world_query_begin(engine->world, &same, &it);
+    while (nmo_world_query_next(&it)) {
+        for (uint32_t i = 0; i < it.count; i++) {
+            const char *other = nmo_engine_object_name(engine, it.ids[i]);
+            if (other == NULL || strncmp(other, name, length) != 0) {
                 continue;
             }
             int number = other[length] != '\0' ? atoi(other + length) : 0;
@@ -826,22 +820,21 @@ static char *secure_name(const nmo_engine_t *engine, const char *name, uint32_t 
  * keeps names), else none but for shared names and parameter ins and outs.
  * The dependencies read are CKObject's, whatever the copy's class.
  */
-static nmo_status_t name_copy(nmo_engine_t *engine, nmo_object_repository_t *repo,
-                              nmo_object_id_t local, const eng_dependencies_t *deps)
+static nmo_status_t name_copy(nmo_engine_t *engine, nmo_object_id_t copy, const eng_dependencies_t *deps)
 {
-    nmo_object_t *object = nmo_object_repository_find_by_id(repo, local);
-    const char *name = object != NULL ? nmo_object_get_name(object) : NULL;
+    nmo_world_t *world = engine->world;
+    const char *name = nmo_world_name(world, copy);
     if (name == NULL) {
         return NMO_OK;
     }
-    uint32_t class_id = (uint32_t)nmo_object_get_class_id(object);
+    uint32_t class_id = nmo_world_class(world, copy);
     uint32_t dependencies = class_dependencies(deps, NMO_CID_OBJECT);
     if ((dependencies & 1u) == 0) {
-        if ((nmo_object_get_flags(object) & CK_OBJECT_NAMESHARED) != 0 ||
+        if ((nmo_world_flags(world, copy) & CK_OBJECT_NAMESHARED) != 0 ||
             class_id == NMO_CID_PARAMETEROUT || class_id == NMO_CID_PARAMETERIN) {
             return NMO_OK;
         }
-        return nmo_object_repository_rename(repo, local, NULL);
+        return nmo_world_set_name(world, copy, NULL);
     }
     if (class_keeps_copy_names(class_id) || (dependencies & 2u) == 0) {
         return NMO_OK;
@@ -850,7 +843,7 @@ static nmo_status_t name_copy(nmo_engine_t *engine, nmo_object_repository_t *rep
     if (secure == NULL) {
         return NMO_ERR_NOMEM;
     }
-    nmo_status_t status = nmo_object_repository_rename(repo, local, secure);
+    nmo_status_t status = nmo_world_set_name(world, copy, secure);
     free(secure);
     return status;
 }
@@ -913,12 +906,11 @@ static nmo_status_t copy_session(nmo_engine_t *engine, int32_t source,
     status = eng_load_range(engine, copied_module, locals[0], locals[count - 1u]);
     if (status != NMO_OK) goto done;
     for (size_t i = 0; i < count; i++) {
-        status = name_copy(engine, repo, locals[i], set->deps);
-        if (status != NMO_OK) goto done;
         copies[indices[i]] = eng_module_id(&engine->modules.data[copied_module], locals[i]);
+        status = name_copy(engine, copies[indices[i]], set->deps);
+        if (status != NMO_OK) goto done;
         if (dynamic) eng_mark_dynamic(engine, copies[indices[i]]);
     }
-    eng_world_check_names(engine, copied_module, locals[0], locals[count - 1u]);
 done:
     nmo_free(allocator, indices);
     nmo_free(allocator, locals);

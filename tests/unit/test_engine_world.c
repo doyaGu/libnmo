@@ -10,6 +10,7 @@
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "../../src/engine/engine_internal.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 
 typedef struct world_fixture {
@@ -223,6 +224,38 @@ TEST(engine_world, references_match_eng_object_ref)
     world_fixture_close(&f);
 }
 
+/* The first object of the walk with a name */
+static nmo_object_id_t named_object(nmo_engine_t *engine, int32_t file)
+{
+    for (int32_t i = 0; i < nmo_engine_loaded_object_count(engine, file); i++) {
+        nmo_object_id_t id = nmo_engine_loaded_object(engine, file, i);
+        if (nmo_world_name(nmo_engine_world(engine), id) != NULL) return id;
+    }
+    return 0;
+}
+
+/* A rename in a document the engine owns goes through its repository, whose name index then finds
+   the object; the world and the engine read the new name */
+TEST(engine_world, a_rename_reaches_the_repository_index)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    world_fixture_t f = {0};
+    ASSERT_TRUE(world_fixture_open(&f));
+    nmo_object_id_t id = named_object(f.engine, 0);
+    ASSERT_TRUE(id != 0);
+    ASSERT_EQ(NMO_OK, eng_set_object_name(f.engine, id, "Renamed by the test"));
+    ASSERT_STR_EQ("Renamed by the test", nmo_world_name(f.world, id));
+    ASSERT_STR_EQ("Renamed by the test", nmo_engine_object_name(f.engine, id));
+    ASSERT_EQ(id, nmo_engine_object_named(f.engine, "Renamed by the test", 0));
+    nmo_object_id_t local = 0;
+    const eng_module_t *module = eng_module_of(f.engine, id, &local);
+    const nmo_object_t *found = nmo_object_repository_find_by_name(module->repo, "Renamed by the test");
+    ASSERT_NOT_NULL(found);
+    ASSERT_EQ(local, nmo_object_get_id(found));
+    ASSERT_EQ(NMO_ERR_NOT_FOUND, eng_set_object_name(f.engine, 0, "None"));
+    world_fixture_close(&f);
+}
+
 static const char *resolve_base(void *data, const char *name)
 {
     (void)data;
@@ -315,6 +348,56 @@ TEST(engine_world, an_arena_makes_a_shared_document_the_engines_own)
     ASSERT_TRUE(arena == nmo_world_arena(world, with_state[1]));
     ASSERT_NULL(nmo_world_arena(world, 0));
     ASSERT_NULL(nmo_world_get_mut_in_place(world, 0, NMO_CID_OBJECT));
+    nmo_engine_destroy(engine);
+    nmo_engine_module_cache_destroy(cache);
+    nmo_document_release(document);
+    nmo_context_release(loader);
+    nmo_context_release(ctx);
+}
+
+/* A rename in a shared document is the engine's own until the engine copies the document; the
+   rename after that is the copy's, and the engine's earlier name follows it */
+TEST(engine_world, a_rename_leaves_a_shared_document_alone)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    nmo_context_desc_t desc = {.data_dir = NMO_TEST_DATA_DIR};
+    nmo_context_t *ctx = nmo_context_create(&desc), *loader = nmo_context_create(&desc);
+    ASSERT_TRUE(ctx != NULL && loader != NULL);
+    nmo_document_t *document = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"), NULL, NULL,
+                                             &document));
+    nmo_engine_t *engine = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_create_with_region(document, NULL, 64u * 1024u * 1024u, &engine));
+    nmo_engine_module_cache_t *cache = nmo_engine_module_cache_create(loader);
+    ASSERT_NOT_NULL(cache);
+    ASSERT_EQ(NMO_OK, nmo_engine_set_module_cache(engine, cache));
+    nmo_engine_set_file_resolver(engine, resolve_base, NULL);
+    int32_t file = -1;
+    ASSERT_EQ(NMO_OK, nmo_engine_load(engine, "base.cmo", false, &file));
+    nmo_world_t *world = nmo_engine_world(engine);
+    nmo_object_id_t id = named_object(engine, file);
+    ASSERT_TRUE(id != 0);
+    char saved[256];
+    snprintf(saved, sizeof(saved), "%s", nmo_world_name(world, id));
+    int32_t owner = eng_module_owner_index(engine, &engine->modules.data[file]);
+    ASSERT_EQ(NMO_OK, eng_set_object_name(engine, id, "Shared rename"));
+    ASSERT_NULL(engine->modules.data[owner].live);
+    ASSERT_STR_EQ("Shared rename", nmo_world_name(world, id));
+    ASSERT_STR_EQ("Shared rename", nmo_engine_object_name(engine, id));
+    ASSERT_EQ(id, nmo_engine_object_named(engine, "Shared rename", 0));
+    nmo_object_id_t local = 0;
+    const eng_module_t *module = eng_module_of(engine, id, &local);
+    ASSERT_STR_EQ(saved, nmo_object_get_name(nmo_object_repository_find_by_id(module->repo, local)));
+    /* The engine copies the document; a rename now is the copy's */
+    ASSERT_NOT_NULL(nmo_world_arena(world, id));
+    ASSERT_NOT_NULL(engine->modules.data[owner].live);
+    ASSERT_STR_EQ("Shared rename", nmo_world_name(world, id));
+    ASSERT_EQ(NMO_OK, eng_set_object_name(engine, id, "Owned rename"));
+    ASSERT_STR_EQ("Owned rename", nmo_world_name(world, id));
+    module = eng_module_of(engine, id, &local);
+    const nmo_object_t *found = nmo_object_repository_find_by_name(module->repo, "Owned rename");
+    ASSERT_NOT_NULL(found);
+    ASSERT_EQ(local, nmo_object_get_id(found));
     nmo_engine_destroy(engine);
     nmo_engine_module_cache_destroy(cache);
     nmo_document_release(document);
@@ -571,8 +654,10 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_world, collect_keeps_id_order_after_a_repository_swap);
     REGISTER_TEST(engine_world, references_match_eng_object_ref);
     REGISTER_TEST(engine_world, stored_ids_go_through_the_holders_window);
+    REGISTER_TEST(engine_world, a_rename_reaches_the_repository_index);
 #ifdef NMO_HAS_CHECKPOINTS
     REGISTER_TEST(engine_world, an_arena_makes_a_shared_document_the_engines_own);
+    REGISTER_TEST(engine_world, a_rename_leaves_a_shared_document_alone);
 #endif
     REGISTER_TEST(engine_world, writes_reach_the_same_object);
     REGISTER_TEST(engine_world, ranged_walk_keeps_only_its_ids);

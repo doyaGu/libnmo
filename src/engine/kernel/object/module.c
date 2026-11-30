@@ -262,41 +262,57 @@ const void *eng_object_typed_state(const nmo_engine_t *engine, nmo_object_id_t i
         ? nmo_type_query_object_get_ancestor_state_by_guid(engine->types, object, type) : NULL;
 }
 
-static const char *runtime_object_name(const nmo_engine_t *engine, nmo_object_id_t id,
-                                       const nmo_object_t *object)
-{
-    int32_t param = eng_map_get(&engine->param_map, id);
-    if (param >= 0 && engine->params.data[param].runtime_name != NULL) {
-        return engine->params.data[param].runtime_name;
-    }
-    int32_t override = eng_map_get(&engine->object_name_map, id);
-    if (override >= 0) {
-        return engine->object_names.data[override];
-    }
-    return nmo_object_get_name(object);
-}
-
 nmo_object_id_t eng_object_named(const nmo_engine_t *engine, const char *name, uint32_t class_id)
 {
-    for (size_t m = 0; engine != NULL && !engine->ending && name != NULL && m < engine->modules.count; m++) {
-        const eng_module_t *module = &engine->modules.data[m];
-        size_t count = nmo_object_repository_get_count(module->repo);
-        for (size_t i = 0; i < count; i++) {
-            const nmo_object_t *object = nmo_object_repository_get_by_index(module->repo, i);
-            nmo_object_id_t local = nmo_object_get_id(object);
-            if (!eng_module_has(module, local)) continue;
-            nmo_object_id_t id = eng_module_id(module, local);
-            const char *object_name = runtime_object_name(engine, id, object);
-            if (object_name != NULL && strcmp(object_name, name) == 0 &&
-                eng_map_get(&engine->destroyed, id) < 0 &&
-                (class_id == 0 ||
-                 nmo_type_registry_is_class_derived_from(
-                     engine->types, (uint32_t)nmo_object_get_class_id(object), class_id))) {
-                return id;
+    if (engine == NULL || engine->ending || name == NULL) return 0;
+    nmo_world_query_desc_t all = {.order = NMO_WORLD_ORDER_ENGINE};
+    nmo_world_iter_t it;
+    nmo_world_query_begin(engine->world, &all, &it);
+    while (nmo_world_query_next(&it)) {
+        for (uint32_t i = 0; i < it.count; i++) {
+            if (class_id != 0) {
+                nmo_world_row_t row = nmo_world_iter_row(&it, i);
+                if (!nmo_type_registry_is_class_derived_from(engine->types, row.class_id, class_id)) continue;
             }
+            const char *object_name = nmo_engine_object_name(engine, it.ids[i]);
+            if (object_name != NULL && strcmp(object_name, name) == 0) return it.ids[i];
         }
     }
     return 0;
+}
+
+bool eng_name_override(const nmo_engine_t *engine, nmo_object_id_t id, const char **out)
+{
+    int32_t at = eng_map_get(&engine->object_name_map, id);
+    if (at < 0) return false;
+    *out = engine->object_names.data[at];
+    return true;
+}
+
+nmo_status_t eng_override_name(nmo_engine_t *engine, nmo_object_id_t id, const char *name, bool create)
+{
+    int32_t existing = eng_map_get(&engine->object_name_map, id);
+    if (existing < 0 && !create) return NMO_OK;
+    char *copy = name != NULL ? eng_storage_strdup(engine->region_storage, name) : NULL;
+    if (name != NULL && copy == NULL) return NMO_ERR_NOMEM;
+    if (existing >= 0) {
+        eng_storage_free(engine->region_storage, engine->object_names.data[existing]);
+        engine->object_names.data[existing] = copy;
+        return NMO_OK;
+    }
+    char **slot = NULL;
+    if (!ENG_RUNTIME_PUSH(engine, engine->object_names, slot)) {
+        eng_storage_free(engine->region_storage, copy);
+        return NMO_ERR_NOMEM;
+    }
+    int32_t slot_index = (int32_t)(engine->object_names.count - 1u);
+    if (!eng_map_put(&engine->object_name_map, id, slot_index)) {
+        engine->object_names.count--;
+        eng_storage_free(engine->region_storage, copy);
+        return NMO_ERR_NOMEM;
+    }
+    *slot = copy;
+    return NMO_OK;
 }
 
 /* The IDs the module of created objects keeps, after the files loaded before its first object */
@@ -368,46 +384,7 @@ nmo_object_id_t nmo_engine_object_script(const nmo_engine_t *engine, nmo_object_
 
 nmo_status_t eng_set_object_name(nmo_engine_t *engine, nmo_object_id_t id, const char *name)
 {
-    if (engine == NULL || id == 0) return NMO_ERR_NOT_FOUND;
-    nmo_object_id_t local = 0;
-    const eng_module_t *module = eng_module_of(engine, id, &local);
-    nmo_object_t *object = eng_find_object(engine, id);
-    if (module == NULL || object == NULL) return NMO_ERR_NOT_FOUND;
-    if (engine->modules.data[module->owner].live != NULL) {
-        int32_t existing = eng_map_get(&engine->object_name_map, id);
-        if (existing >= 0) {
-            char *copy = name != NULL ? eng_storage_strdup(engine->region_storage, name) : NULL;
-            if (name != NULL && copy == NULL) return NMO_ERR_NOMEM;
-            eng_storage_free(engine->region_storage, engine->object_names.data[existing]);
-            engine->object_names.data[existing] = copy;
-        }
-        nmo_status_t renamed = nmo_object_set_name(object, name);
-        if (renamed == NMO_OK) eng_world_check_rename(engine, id, name);
-        return renamed;
-    }
-    char *copy = name != NULL ? eng_storage_strdup(engine->region_storage, name) : NULL;
-    if (name != NULL && copy == NULL) return NMO_ERR_NOMEM;
-    int32_t existing = eng_map_get(&engine->object_name_map, id);
-    if (existing >= 0) {
-        eng_storage_free(engine->region_storage, engine->object_names.data[existing]);
-        engine->object_names.data[existing] = copy;
-        eng_world_check_rename(engine, id, name);
-        return NMO_OK;
-    }
-    char **slot = NULL;
-    if (!ENG_RUNTIME_PUSH(engine, engine->object_names, slot)) {
-        eng_storage_free(engine->region_storage, copy);
-        return NMO_ERR_NOMEM;
-    }
-    int32_t slot_index = (int32_t)(engine->object_names.count - 1u);
-    if (!eng_map_put(&engine->object_name_map, id, slot_index)) {
-        engine->object_names.count--;
-        eng_storage_free(engine->region_storage, copy);
-        return NMO_ERR_NOMEM;
-    }
-    *slot = copy;
-    eng_world_check_rename(engine, id, name);
-    return NMO_OK;
+    return engine != NULL ? nmo_world_set_name(engine->world, id, name) : NMO_ERR_NOT_FOUND;
 }
 
 nmo_status_t nmo_engine_object_rename(nmo_engine_t *engine, nmo_object_id_t id, const char *name)
@@ -532,8 +509,13 @@ nmo_object_id_t nmo_engine_loaded_object(const nmo_engine_t *engine, int32_t fil
 
 const char *nmo_engine_object_name(const nmo_engine_t *engine, nmo_object_id_t id)
 {
-    nmo_object_t *object = eng_find_object(engine, id);
-    return object != NULL ? runtime_object_name(engine, id, object) : NULL;
+    if (engine == NULL) return NULL;
+    /* A parameter a behavior renamed keeps that name */
+    int32_t param = eng_map_get(&engine->param_map, id);
+    if (param >= 0 && engine->params.data[param].runtime_name != NULL) {
+        return nmo_world_has(engine->world, id) ? engine->params.data[param].runtime_name : NULL;
+    }
+    return nmo_world_name(engine->world, id);
 }
 
 nmo_object_id_t nmo_engine_object_named(const nmo_engine_t *engine, const char *name,

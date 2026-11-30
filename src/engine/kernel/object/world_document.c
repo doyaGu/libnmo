@@ -46,9 +46,14 @@ static uint32_t document_flags(const nmo_world_t *world, nmo_object_id_t id)
     return object != NULL ? object->flags : 0u;
 }
 
+/* The engine's name for an object of a document it shares, else its document's */
 static const char *document_name(const nmo_world_t *world, nmo_object_id_t id)
 {
-    return nmo_engine_object_name(engine_of(world), id);
+    const nmo_engine_t *engine = engine_of(world);
+    const nmo_object_t *object = eng_find_object(engine, id);
+    const char *override = NULL;
+    if (object == NULL) return NULL;
+    return eng_name_override(engine, id, &override) ? override : nmo_object_get_name(object);
 }
 
 /* Documents hold layers only */
@@ -215,18 +220,20 @@ static nmo_arena_t *document_arena(nmo_world_t *world, nmo_object_id_t id)
 }
 
 /* An object of a document the engine owns is renamed in its repository, which keeps the
-   repository's name index right; one of a shared document gets the engine's own override
-   (eng_set_object_name), so the shared document is never written */
+   repository's name index right (and a name given while the document was shared follows); one
+   of a shared document gets the engine's own name, so the shared document is never written */
 static nmo_status_t document_set_name(nmo_world_t *world, nmo_object_id_t id, const char *name)
 {
     nmo_engine_t *engine = world->impl;
     nmo_object_id_t local = 0;
     const eng_module_t *module = eng_module_of(engine, id, &local);
-    if (module == NULL) return NMO_ERR_NOT_FOUND;
+    if (module == NULL || eng_find_object(engine, id) == NULL) return NMO_ERR_NOT_FOUND;
     if (engine->modules.data[module->owner].live == NULL) {
-        return eng_set_object_name(engine, id, name);
+        return eng_override_name(engine, id, name, true);
     }
-    return nmo_object_repository_rename(module->repo, local, name);
+    nmo_object_repository_t *repo = module->repo;
+    nmo_status_t status = eng_override_name(engine, id, name, false);
+    return status == NMO_OK ? nmo_object_repository_rename(repo, local, name) : status;
 }
 
 static nmo_status_t document_set_flags(nmo_world_t *world, nmo_object_id_t id, uint32_t flags)
