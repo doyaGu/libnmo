@@ -50,8 +50,8 @@ eng_2d_t *eng_2d_entity(nmo_engine_t *engine, nmo_object_id_t id)
         entity->source.right = entity->source.bottom = 1.0f;
     }
     entity->z_order = state->has_z_order ? state->z_order : 0;
-    entity->material = state->has_material ? eng_object_ref(engine, id, &state->material) : 0;
-    entity->parent = state->has_parent ? eng_object_ref(engine, id, &state->parent) : 0;
+    entity->material = state->has_material ? nmo_world_ref(engine->world, id, &state->material) : 0;
+    entity->parent = state->has_parent ? nmo_world_ref(engine->world, id, &state->parent) : 0;
     entity->destroyed = eng_map_get(&engine->destroyed, id) >= 0;
     if (!eng_map_put(&engine->entities2d.entity_2d_map, id,
                      (int32_t)engine->entities2d.entities_2d.count - 1)) {

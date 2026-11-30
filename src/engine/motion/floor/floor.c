@@ -140,7 +140,7 @@ static bool floor_mesh(nmo_engine_t *engine, nmo_object_id_t floor, nmo_object_i
 {
     const nmo_3dentity_state_t *state =
         (const nmo_3dentity_state_t *)nmo_world_get(engine->world, floor, NMO_CID_3DENTITY);
-    *id = state != NULL ? eng_object_ref(engine, floor, &state->current_mesh) : 0;
+    *id = state != NULL ? nmo_world_ref(engine->world, floor, &state->current_mesh) : 0;
     return *id != 0 && nmo_engine_mesh(engine, *id, mesh);
 }
 

@@ -452,7 +452,7 @@ int nmo_engine_block_apply_volumetric_fog(nmo_engine_block_t *b, nmo_object_id_t
         nmo_object_id_t id = nmo_engine_group_object(engine, group, g);
         int32_t index = eng_entity_index(engine, id);
         const nmo_3dentity_state_t *state = index >= 0 ? nmo_world_get(engine->world, id, NMO_CID_3DENTITY) : NULL;
-        nmo_object_id_t mesh = state != NULL ? eng_object_ref(engine, id, &state->current_mesh) : 0;
+        nmo_object_id_t mesh = state != NULL ? nmo_world_ref(engine->world, id, &state->current_mesh) : 0;
         eng_mesh_copy_t *copy = mesh != 0 ? eng_mesh_copy(engine, mesh) : NULL;
         if (copy == NULL || camera < 0 || !(eng_object_visibility(engine, id) & CK_OBJECT_VISIBLE) ||
             eng_entity_all_outside_frustum(engine, index)) {

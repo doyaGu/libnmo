@@ -55,7 +55,7 @@ eng_sound_t *eng_sound(nmo_engine_t *engine, nmo_object_id_t id)
     sound->max_distance = settings ? state->max_distance : 100.0f;
     sound->mute_after_max = settings && state->distance_behavior != 0;
     if (settings) {
-        sound->attached = eng_object_ref(engine, id, &state->attached_object);
+        sound->attached = nmo_world_ref(engine->world, id, &state->attached_object);
         memcpy(sound->place, &state->position, sizeof(sound->place));
         memcpy(sound->heading, &state->direction, sizeof(sound->heading));
     } else {

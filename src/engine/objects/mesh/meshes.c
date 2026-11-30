@@ -41,7 +41,7 @@ nmo_object_id_t nmo_engine_entity_mesh_id(const nmo_engine_t *engine, nmo_object
 {
     const nmo_3dentity_state_t *state =
         engine != NULL ? nmo_world_get(engine->world, entity, NMO_CID_3DENTITY) : NULL;
-    return state != NULL ? eng_object_ref(engine, entity, &state->current_mesh) : 0;
+    return state != NULL ? nmo_world_ref(engine->world, entity, &state->current_mesh) : 0;
 }
 
 /* ============================================================================
@@ -99,7 +99,7 @@ static eng_mesh_copy_t *eng_make_mesh_copy(nmo_engine_t *engine, nmo_object_id_t
         if (!ENG_STORAGE_PUSH(copy->storage, copy->channels, channel)) {
             break;
         }
-        channel->material = eng_object_ref(engine, mesh, &file->material);
+        channel->material = nmo_world_ref(engine->world, mesh, &file->material);
         channel->source_blend = (int32_t)file->source_blend;
         channel->dest_blend = (int32_t)file->dest_blend;
         channel->active = (file->flags & VXCHANNEL_ACTIVE) != 0;
@@ -277,7 +277,7 @@ nmo_object_id_t nmo_engine_mesh_material(const nmo_engine_t *engine, nmo_object_
     if (state == NULL || group < 0 || (uint32_t)group >= state->material_group_count) {
         return 0;
     }
-    return eng_object_ref(engine, mesh, &state->material_groups[group].material);
+    return nmo_world_ref(engine->world, mesh, &state->material_groups[group].material);
 }
 
 nmo_face_t *eng_mesh_copy_faces(nmo_engine_t *engine, eng_mesh_copy_t *copy)
@@ -734,7 +734,7 @@ nmo_object_id_t eng_mesh_duplicate(nmo_engine_t *engine, nmo_object_id_t model, 
     /* the groups' materials, when the copy's document can refer to them */
     for (size_t g = 0; g < groups; g++) {
         nmo_object_id_t material = moved != NULL && moved->groups != NULL && g < (size_t)moved->group_count
-                                       ? moved->groups[g] : eng_object_ref(engine, source, &from->material_groups[g].material);
+                                       ? moved->groups[g] : nmo_world_ref(engine->world, source, &from->material_groups[g].material);
         nmo_object_id_t local = 0;
         state->material_groups[g] = (nmo_material_group_t){0};
         if (material != 0 && eng_module_of(engine, material, &local) == module) {
@@ -836,7 +836,7 @@ static bool eng_mesh_groups(nmo_engine_t *engine, nmo_object_id_t mesh, eng_mesh
             return false;
         }
         for (uint32_t g = 0; g < count; g++) {
-            copy->groups[g] = eng_object_ref(engine, mesh, &state->material_groups[g].material);
+            copy->groups[g] = nmo_world_ref(engine->world, mesh, &state->material_groups[g].material);
         }
         copy->group_count = (int32_t)count;
     }
@@ -1034,7 +1034,7 @@ nmo_object_id_t eng_entity_mesh_at(nmo_engine_t *engine, nmo_object_id_t entity,
     const eng_module_t *module = NULL;
     const nmo_3dentity_state_t *state = eng_entity_state_of(engine, entity, &module);
     return state != NULL && index >= 0 && (uint32_t)index < state->mesh_count
-               ? eng_object_ref(engine, entity, &state->mesh_ids[index]) : 0;
+               ? nmo_world_ref(engine->world, entity, &state->mesh_ids[index]) : 0;
 }
 
 bool eng_entity_add_mesh(nmo_engine_t *engine, nmo_object_id_t entity, nmo_object_id_t mesh)
@@ -1048,7 +1048,7 @@ bool eng_entity_add_mesh(nmo_engine_t *engine, nmo_object_id_t entity, nmo_objec
         return false;
     }
     for (uint32_t i = 0; i < state->mesh_count; i++) {
-        if (eng_object_ref(engine, entity, &state->mesh_ids[i]) == mesh) {
+        if (nmo_world_ref(engine->world, entity, &state->mesh_ids[i]) == mesh) {
             return true;
         }
     }
@@ -1073,14 +1073,14 @@ bool eng_entity_remove_mesh(nmo_engine_t *engine, nmo_object_id_t entity, nmo_ob
     const eng_module_t *module = NULL;
     nmo_3dentity_state_t *state = eng_entity_state_of(engine, entity, &module);
     for (uint32_t i = 0; state != NULL && mesh != 0 && i < state->mesh_count; i++) {
-        if (eng_object_ref(engine, entity, &state->mesh_ids[i]) != mesh) {
+        if (nmo_world_ref(engine->world, entity, &state->mesh_ids[i]) != mesh) {
             continue;
         }
         memmove(&state->mesh_ids[i], &state->mesh_ids[i + 1], (state->mesh_count - i - 1u) * sizeof(nmo_ref_t));
         state->mesh_count--;
-        if (eng_object_ref(engine, entity, &state->current_mesh) == mesh) {
+        if (nmo_world_ref(engine->world, entity, &state->current_mesh) == mesh) {
             eng_entity_set_current_mesh(engine, entity, state->mesh_count > 0
-                                                            ? eng_object_ref(engine, entity, &state->mesh_ids[0]) : 0);
+                                                            ? nmo_world_ref(engine->world, entity, &state->mesh_ids[0]) : 0);
         }
         return true;
     }

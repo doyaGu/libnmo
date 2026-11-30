@@ -747,7 +747,7 @@ static bool builder_simplify(lm_builder_t *b, float threshold)
 static nmo_object_id_t lm_entity_mesh(nmo_engine_t *engine, nmo_object_id_t id)
 {
     const nmo_3dentity_state_t *state = eng_entity_index(engine, id) >= 0 ? nmo_world_get(engine->world, id, NMO_CID_3DENTITY) : NULL;
-    return state != NULL ? eng_object_ref(engine, id, &state->current_mesh) : 0;
+    return state != NULL ? nmo_world_ref(engine->world, id, &state->current_mesh) : 0;
 }
 
 static void push_id(nmo_engine_t *engine, void *vec, nmo_object_id_t id)

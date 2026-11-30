@@ -51,7 +51,7 @@ static nmo_object_id_t anim_shared_next(const nmo_engine_t *engine, nmo_object_i
 {
     const nmo_objectanimation_state_t *state = anim_state(engine, id);
     return state != NULL && state->format == CKOBJANIM_FORMAT_SHARED
-        ? eng_object_ref(engine, id, &state->shared_anim) : 0;
+        ? nmo_world_ref(engine->world, id, &state->shared_anim) : 0;
 }
 
 bool eng_animation_source(const nmo_engine_t *engine, nmo_object_id_t animation,

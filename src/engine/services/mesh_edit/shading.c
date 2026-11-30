@@ -142,7 +142,7 @@ bool nmo_engine_block_reflect_mesh_uvs(nmo_engine_block_t *b, nmo_object_id_t ta
     const nmo_3dentity_state_t *state =
         (const nmo_3dentity_state_t *)nmo_world_get(engine->world, target, NMO_CID_3DENTITY);
     eng_mesh_copy_t *mesh =
-        state != NULL ? eng_mesh_copy(engine, eng_object_ref(engine, target, &state->current_mesh)) : NULL;
+        state != NULL ? eng_mesh_copy(engine, nmo_world_ref(engine->world, target, &state->current_mesh)) : NULL;
     nmo_engine_mesh_t desc;
     if (mesh == NULL || !nmo_engine_mesh(engine, mesh->mesh, &desc)) {
         return false;

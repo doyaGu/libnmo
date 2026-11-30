@@ -103,7 +103,7 @@ static nmo_object_id_t merge_part(const nmo_engine_t *engine, nmo_object_id_t id
         const eng_keyed_animation_t *keyed = &engine->animations.keyed.data[runtime];
         return index < keyed->order.count ? keyed->order.data[index].id : 0;
     }
-    return state->animation_ids != NULL ? eng_object_ref(engine,id,&state->animation_ids[index]) : 0;
+    return state->animation_ids != NULL ? nmo_world_ref(engine->world, id,&state->animation_ids[index]) : 0;
 }
 
 nmo_object_id_t eng_keyed_animation_merge(nmo_engine_t *engine, nmo_object_id_t first,
@@ -162,7 +162,7 @@ nmo_object_id_t eng_keyed_animation_merge(nmo_engine_t *engine, nmo_object_id_t 
     eng_add_to_level_scene(engine,result);
     return result;
 failed:
-    for (size_t i = 0; i < count; i++) nmo_engine_destroy_object(engine,eng_object_ref(engine,result,&refs[i]));
+    for (size_t i = 0; i < count; i++) nmo_engine_destroy_object(engine,nmo_world_ref(engine->world, result,&refs[i]));
     nmo_engine_destroy_object(engine,result);
     return 0;
 }

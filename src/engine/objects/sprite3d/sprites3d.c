@@ -21,7 +21,7 @@
 void eng_sprite3d_from_state(const nmo_engine_t *engine, nmo_object_id_t id,
     const nmo_sprite3d_state_t *state, eng_sprite3d_t *out)
 {
-    *out = (eng_sprite3d_t){.id=id, .material=state->has_data ? eng_object_ref(engine,id,&state->material) : 0,
+    *out = (eng_sprite3d_t){.id=id, .material=state->has_data ? nmo_world_ref(engine->world, id,&state->material) : 0,
         .mode=state->mode, .offset=state->offset, .uv_rect=state->uv_rect,
         .min={(state->offset.x-1)*state->half_width, (state->offset.y-1)*state->half_height},
         .max={(state->offset.x+1)*state->half_width, (state->offset.y+1)*state->half_height}};

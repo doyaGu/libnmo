@@ -34,7 +34,7 @@ static const nmo_sprite_state_t *eng_sprite_bitmap_state(const nmo_engine_t *eng
         if (state == NULL || !state->has_sprite_ref) {
             return state;
         }
-        id = eng_object_ref(engine, id, &state->sprite_ref);
+        id = nmo_world_ref(engine->world, id, &state->sprite_ref);
     }
     return NULL;
 }

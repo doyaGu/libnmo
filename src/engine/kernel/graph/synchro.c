@@ -39,7 +39,7 @@ static bool synchro_load_refs(const nmo_engine_t *engine, nmo_object_id_t owner,
 {
     const nmo_ref_t *saved = (const nmo_ref_t *)refs->data;
     for (size_t i = 0; i < refs->count; i++) {
-        nmo_object_id_t id = eng_object_ref(engine, owner, &saved[i]);
+        nmo_object_id_t id = nmo_world_ref(engine->world, owner, &saved[i]);
         if (id == 0) {
             continue;
         }
@@ -82,7 +82,7 @@ eng_synchro_t *eng_synchro(nmo_engine_t *engine, nmo_object_id_t id)
             return NULL;
         }
     } else {
-        synchro.in_section = eng_object_ref(engine, id, &section->object_in_section);
+        synchro.in_section = nmo_world_ref(engine->world, id, &section->object_in_section);
     }
     eng_synchro_t *slot = NULL;
     index = (int32_t)engine->synchros.entries.count;

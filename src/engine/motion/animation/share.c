@@ -80,7 +80,7 @@ static bool same_hierarchy(nmo_engine_t *engine, nmo_object_id_t first, nmo_obje
 static nmo_object_id_t body_character(nmo_engine_t *engine, nmo_object_id_t id)
 {
     const nmo_bodypart_state_t *body = eng_entity_index(engine, id) >= 0 ? nmo_world_get(engine->world, id, NMO_CID_BODYPART) : NULL;
-    return body != NULL ? eng_object_ref(engine, id, &body->character) : 0;
+    return body != NULL ? nmo_world_ref(engine->world, id, &body->character) : 0;
 }
 
 nmo_status_t nmo_engine_character_share_animation_keys(nmo_engine_t *engine, nmo_object_id_t source,
@@ -115,7 +115,7 @@ nmo_status_t nmo_engine_character_share_animation_keys(nmo_engine_t *engine, nmo
             if (nmo_world_class(engine->world, animation) != NMO_CID_KEYEDANIMATION) continue;
             const nmo_keyedanimation_state_t *keyed = nmo_world_get(engine->world, animation, NMO_CID_KEYEDANIMATION);
             for (uint32_t k = 0; keyed->animation_ids != NULL && k < keyed->animation_count; k++) {
-                nmo_object_id_t part = eng_object_ref(engine, animation, &keyed->animation_ids[k]);
+                nmo_object_id_t part = nmo_world_ref(engine->world, animation, &keyed->animation_ids[k]);
                 for (size_t n = 0; n < candidates.count; n++) {
                     nmo_object_id_t candidate = candidates.data[n];
                     if (candidate != part &&

@@ -28,7 +28,7 @@ static eng_keyed_animation_t *keyed_runtime(nmo_engine_t *engine, nmo_object_id_
         index = (int32_t)engine->animations.keyed.count;
         if (!ENG_RUNTIME_PUSH(engine, engine->animations.keyed, runtime)) return NULL;
         runtime->id = id;
-        runtime->root_entity = eng_object_ref(engine, id, &state->base.root_entity);
+        runtime->root_entity = nmo_world_ref(engine->world, id, &state->base.root_entity);
         if (!eng_map_put(&engine->animations.keyed_map, id, index)) {
             engine->animations.keyed.count--;
             return NULL;
@@ -38,7 +38,7 @@ static eng_keyed_animation_t *keyed_runtime(nmo_engine_t *engine, nmo_object_id_
     /* Native Load transfers each child's pending nonzero vector, in list order,
      * once. The transfer and parent links belong to this engine, not the file. */
     for (uint32_t i = 0; i < state->animation_count; i++) {
-        nmo_object_id_t part = eng_object_ref(engine, id, &state->animation_ids[i]);
+        nmo_object_id_t part = nmo_world_ref(engine->world, id, &state->animation_ids[i]);
         const nmo_objectanimation_state_t *child = keyed_part(engine, part);
         if (child == NULL) continue;
         if (!eng_map_put(&engine->animations.parents, part, index)) return NULL;
@@ -123,7 +123,7 @@ static nmo_object_id_t keyed_hierarchy_root(nmo_engine_t *engine, nmo_object_id_
 {
     int32_t entity = -1;
     for (uint32_t i = 0; entity < 0 && i < state->animation_count; i++) {
-        nmo_object_id_t part = eng_object_ref(engine, id, &state->animation_ids[i]);
+        nmo_object_id_t part = nmo_world_ref(engine->world, id, &state->animation_ids[i]);
         entity = eng_entity_index(engine, keyed_entity(engine, part));
     }
     nmo_object_id_t character = eng_animation_character(engine,id);
@@ -141,7 +141,7 @@ static bool keyed_contains(const nmo_engine_t *engine, const nmo_keyedanimation_
                             nmo_object_id_t group, nmo_object_id_t part)
 {
     for (uint32_t i = 0; i < state->animation_count; i++) {
-        if (eng_object_ref(engine, group, &state->animation_ids[i]) == part) return true;
+        if (nmo_world_ref(engine->world, group, &state->animation_ids[i]) == part) return true;
     }
     return false;
 }
@@ -160,7 +160,7 @@ static nmo_object_id_t keyed_root(nmo_engine_t *engine, eng_keyed_animation_t *r
         keyed_entity(engine, runtime->root_animation) == root) return runtime->root_animation;
     runtime->root_animation = 0;
     for (uint32_t i = 0; i < state->animation_count; i++) {
-        nmo_object_id_t part = eng_object_ref(engine, runtime->id, &state->animation_ids[i]);
+        nmo_object_id_t part = nmo_world_ref(engine->world, runtime->id, &state->animation_ids[i]);
         if (keyed_entity(engine, part) == root) {
             runtime->root_animation = part;
             break;
@@ -244,7 +244,7 @@ nmo_object_id_t eng_keyed_animation_part(nmo_engine_t *engine, nmo_object_id_t a
     if (entity == runtime->root_entity) return eng_keyed_animation_root(engine,animation);
     size_t count = runtime->sorted ? runtime->order.count : state->animation_count;
     for (size_t i = 0; i < count; i++) {
-        nmo_object_id_t id = runtime->sorted ? runtime->order.data[i].id : eng_object_ref(engine,animation,&state->animation_ids[i]);
+        nmo_object_id_t id = runtime->sorted ? runtime->order.data[i].id : nmo_world_ref(engine->world, animation,&state->animation_ids[i]);
         if (eng_map_get(&engine->destroyed,id) < 0 && keyed_entity(engine,id) == entity) return id;
     }
     return 0;
@@ -283,7 +283,7 @@ static bool keyed_order(nmo_engine_t *engine, eng_keyed_animation_t *runtime,
     bool changed = !runtime->sorted || runtime->members.count != state->animation_count ||
         runtime->sort_character != character || runtime->sort_root != runtime->root_entity || runtime->sort_floor != floor;
     for (uint32_t i = 0; !changed && i < state->animation_count; i++) {
-        nmo_object_id_t id = eng_object_ref(engine, runtime->id, &state->animation_ids[i]);
+        nmo_object_id_t id = nmo_world_ref(engine->world, runtime->id, &state->animation_ids[i]);
         if (runtime->members.data[i].id != id || runtime->members.data[i].entity != keyed_entity(engine, id)) changed = true;
     }
     if (!changed) return true;
@@ -292,7 +292,7 @@ static bool keyed_order(nmo_engine_t *engine, eng_keyed_animation_t *runtime,
     runtime->members.count = state->animation_count;
     runtime->order.count = 0;
     for (uint32_t i = 0; i < state->animation_count; i++) {
-        nmo_object_id_t id = eng_object_ref(engine, runtime->id, &state->animation_ids[i]);
+        nmo_object_id_t id = nmo_world_ref(engine->world, runtime->id, &state->animation_ids[i]);
         nmo_object_id_t entity = keyed_entity(engine, id);
         runtime->members.data[i] = (eng_animation_member_t){id,entity};
         /* CheckPreDeletion removes dead object references from the runtime
@@ -332,7 +332,7 @@ void eng_keyed_animation_refresh(nmo_engine_t *engine, nmo_object_id_t animation
     const nmo_keyedanimation_state_t *state = keyed_state(engine,animation,NMO_CID_KEYEDANIMATION);
     if (index < 0 || state == NULL) return;
     eng_keyed_animation_t *runtime = &engine->animations.keyed.data[index];
-    runtime->root_entity = eng_object_ref(engine,animation,&state->base.root_entity);
+    runtime->root_entity = nmo_world_ref(engine->world, animation,&state->base.root_entity);
     runtime->root_animation = 0;
     runtime->sorted = runtime->ready = false;
 }

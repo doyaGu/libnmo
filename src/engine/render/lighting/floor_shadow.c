@@ -24,7 +24,7 @@ static eng_mesh_copy_t *shadow_floor_mesh(nmo_engine_t *engine, nmo_object_id_t 
 {
     const nmo_3dentity_state_t *state =
         (const nmo_3dentity_state_t *)nmo_world_get(engine->world, floor, NMO_CID_3DENTITY);
-    return state != NULL ? eng_mesh_copy(engine, eng_object_ref(engine, floor, &state->current_mesh))
+    return state != NULL ? eng_mesh_copy(engine, nmo_world_ref(engine->world, floor, &state->current_mesh))
                          : NULL;
 }
 

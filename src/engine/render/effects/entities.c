@@ -100,7 +100,7 @@ static void make_transparent(nmo_engine_t *engine, nmo_object_id_t id, int32_t s
     } else {
         const nmo_3dentity_state_t *state = nmo_world_get(engine->world, id, NMO_CID_3DENTITY);
         for (uint32_t m = 0; state != NULL && m < state->mesh_count; m++) {
-            transparent_mesh(engine, eng_object_ref(engine, id, &state->mesh_ids[m]), source, dest, alpha);
+            transparent_mesh(engine, nmo_world_ref(engine->world, id, &state->mesh_ids[m]), source, dest, alpha);
         }
     }
 }

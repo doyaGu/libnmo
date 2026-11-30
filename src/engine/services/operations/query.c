@@ -407,7 +407,7 @@ static nmo_status_t op_collision_box_entity(nmo_engine_t *engine, eng_param_t *s
 {
     const nmo_3dentity_state_t *entity = param_state(engine, src2, NMO_CID_3DENTITY);
     nmo_object_id_t mesh_id =
-        entity != NULL ? eng_object_ref(engine, (nmo_object_id_t)param_u32(src2), &entity->current_mesh) : 0;
+        entity != NULL ? nmo_world_ref(engine->world, (nmo_object_id_t)param_u32(src2), &entity->current_mesh) : 0;
     nmo_engine_mesh_t mesh;
     if (mesh_id == 0 || !nmo_engine_mesh(engine, mesh_id, &mesh)) {
         return NMO_OK;
@@ -455,7 +455,7 @@ static nmo_status_t op_get_mesh_list(nmo_engine_t *engine, eng_param_t *src1, en
         return NMO_ERR_NOMEM;
     }
     for (uint32_t i = 0; i < entity->mesh_count; i++) {
-        ids[i] = (uint32_t)eng_object_ref(engine, owner, &entity->mesh_ids[i]);
+        ids[i] = (uint32_t)nmo_world_ref(engine->world, owner, &entity->mesh_ids[i]);
     }
     nmo_status_t status = write_ids(engine, out, ids, entity->mesh_count);
     free(ids);
@@ -470,7 +470,7 @@ static nmo_status_t op_get_reference_place(nmo_engine_t *engine, eng_param_t *sr
     const nmo_3dentity_state_t *entity =
         (const nmo_3dentity_state_t *)param_state(engine, src1, NMO_CID_3DENTITY);
     nmo_object_id_t place =
-        entity != NULL ? eng_object_ref(engine, (nmo_object_id_t)param_u32(src1), &entity->place) : 0;
+        entity != NULL ? nmo_world_ref(engine->world, (nmo_object_id_t)param_u32(src1), &entity->place) : 0;
     return write_u32(engine, out, place != 0 && nmo_world_has(engine->world, place) ? (uint32_t)place : 0u);
 }
 
@@ -496,7 +496,7 @@ static nmo_status_t op_get_object_animation_at(nmo_engine_t *engine, eng_param_t
     int32_t index = (int32_t)param_u32(src2);
     nmo_object_id_t animation =
         index >= 0 && (uint32_t)index < entity->animation_count
-            ? eng_object_ref(engine, (nmo_object_id_t)param_u32(src1), &entity->animation_ids[index])
+            ? nmo_world_ref(engine->world, (nmo_object_id_t)param_u32(src1), &entity->animation_ids[index])
             : 0;
     return write_u32(engine, out, (uint32_t)animation);
 }
@@ -513,7 +513,7 @@ static nmo_status_t op_get_object_animation_named(nmo_engine_t *engine, eng_para
     }
     for (uint32_t i = 0; i < entity->animation_count; i++) {
         nmo_object_id_t animation =
-            eng_object_ref(engine, (nmo_object_id_t)param_u32(src1), &entity->animation_ids[i]);
+            nmo_world_ref(engine->world, (nmo_object_id_t)param_u32(src1), &entity->animation_ids[i]);
         const char *name = animation != 0 ? nmo_engine_object_name(engine, animation) : NULL;
         if (name != NULL && strstr(name, wanted) != NULL) {
             return write_u32(engine, out, (uint32_t)animation);
@@ -825,7 +825,7 @@ static nmo_status_t op_get_light_target(nmo_engine_t *engine, eng_param_t *src1,
         return NMO_OK;
     }
     nmo_object_id_t target =
-        light->has_target ? eng_object_ref(engine, (nmo_object_id_t)param_u32(src1), &light->target) : 0;
+        light->has_target ? nmo_world_ref(engine->world, (nmo_object_id_t)param_u32(src1), &light->target) : 0;
     return write_u32(engine, out, target != 0 && nmo_world_has(engine->world, target) ? (uint32_t)target : 0u);
 }
 
@@ -1400,7 +1400,7 @@ static nmo_status_t op_pick_at(nmo_engine_t *engine, int32_t x, int32_t y, eng_p
         result = picked;
     } else if (picked != 0 && wanted == NMO_CID_MESH) {
         const nmo_3dentity_state_t *entity = nmo_world_get(engine->world, picked, NMO_CID_3DENTITY);
-        result = entity != NULL ? eng_object_ref(engine, picked, &entity->current_mesh) : 0;
+        result = entity != NULL ? nmo_world_ref(engine->world, picked, &entity->current_mesh) : 0;
     }
     return write_u32(engine, out, (uint32_t)result);
 }

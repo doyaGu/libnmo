@@ -38,7 +38,7 @@ static void eng_prepare_camera(nmo_engine_t *engine, size_t i)
         entity = &engine->entities.data[i];
         target = light != NULL && light->type != VX_LIGHTPOINT ? light->target : 0;
     }
-    if (target_ref != NULL) target = eng_object_ref(engine,entity->id,target_ref);
+    if (target_ref != NULL) target = nmo_world_ref(engine->world, entity->id,target_ref);
     int32_t target_index = target != 0 ? eng_entity_index(engine, target) : -1;
     if (target_index >= 0) {
         eng_vector_t origin = {0.0f, 0.0f, 0.0f};

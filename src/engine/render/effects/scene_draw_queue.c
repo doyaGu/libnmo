@@ -513,7 +513,7 @@ static void shadow_stencil_render(nmo_engine_t *engine, int32_t node)
         nmo_object_id_t id = casters.data[c];
         int32_t index = eng_entity_index(engine, id);
         const nmo_3dentity_state_t *state = nmo_world_get(engine->world, id, NMO_CID_3DENTITY);
-        nmo_object_id_t mesh = state != NULL ? eng_object_ref(engine, id, &state->current_mesh) : 0;
+        nmo_object_id_t mesh = state != NULL ? nmo_world_ref(engine->world, id, &state->current_mesh) : 0;
         nmo_engine_mesh_t shape;
         if (mesh == 0 || !nmo_engine_mesh(engine, mesh, &shape) || shape.face_count <= 0 || shape.indices == NULL) {
             continue;

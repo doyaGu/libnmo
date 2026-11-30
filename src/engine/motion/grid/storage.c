@@ -162,7 +162,7 @@ static void add_layer(nmo_engine_t *engine, nmo_object_id_t id)
         state->version >= 2) {
         engine->grids.type_params.data[layer->type] = state->version >= 3 ? state->param_guid : CKPGUID_INT;
     }
-    layer->grid = eng_object_ref(engine, id, &state->grid);
+    layer->grid = nmo_world_ref(engine->world, id, &state->grid);
     int32_t count = state->square_data != NULL ? (int32_t)(state->square_data_size / 4u) : 0;
     if (count > 0) {
         layer->squares = nmo_alloc(engine->runtime_allocator,
@@ -191,7 +191,7 @@ static void add_grid(nmo_engine_t *engine, nmo_object_id_t id)
     grid->priority = state->priority;
     for (size_t i = 0; i < state->layers.count; i++) {
         const nmo_grid_layer_t *entry = (const nmo_grid_layer_t *)nmo_array_get(&state->layers, i);
-        nmo_object_id_t layer = entry != NULL ? eng_object_ref(engine, id, &entry->ref) : 0;
+        nmo_object_id_t layer = entry != NULL ? nmo_world_ref(engine->world, id, &entry->ref) : 0;
         nmo_object_id_t *slot = NULL;
         if (layer != 0 && ENG_RUNTIME_PUSH(engine, grid->layers, slot)) {
             *slot = layer;

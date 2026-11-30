@@ -1782,7 +1782,7 @@ static nmo_object_id_t eng_curve_of_point(nmo_engine_t *engine, nmo_object_id_t 
     }
     if (curve == 0) {
         const nmo_curvepoint_state_t *state = nmo_world_get(engine->world, point, NMO_CID_CURVEPOINT);
-        curve = state != NULL ? eng_object_ref(engine, point, &state->curve) : 0;
+        curve = state != NULL ? nmo_world_ref(engine->world, point, &state->curve) : 0;
     }
     return curve;
 }

@@ -119,7 +119,7 @@ static void eng_material_texgen(const nmo_engine_t *engine, nmo_object_id_t id,
         !state->has_effect_param) {
         return;
     }
-    nmo_object_id_t param = eng_object_ref(engine, id, &state->effect_parameter);
+    nmo_object_id_t param = nmo_world_ref(engine->world, id, &state->effect_parameter);
     nmo_world_row_t object_row;
     bool object_found = nmo_world_resolve((param != 0) ? engine->world : NULL, param, &object_row);
     const nmo_parameter_state_t *value =
@@ -175,7 +175,7 @@ void eng_material_from_state(const nmo_engine_t *engine, nmo_object_id_t id,
     eng_color_floats(state->specular_color, out->specular);
     eng_color_floats(state->emissive_color, out->emissive);
     out->power = state->specular_power;
-    out->texture = eng_object_ref(engine, id, &state->textures[0]);
+    out->texture = nmo_world_ref(engine->world, id, &state->textures[0]);
     uint32_t modes = state->packed_modes;
     out->texture_blend = (int32_t)(modes & 0xFu);
     out->min_filter = (int32_t)((modes >> 4) & 0xFu);

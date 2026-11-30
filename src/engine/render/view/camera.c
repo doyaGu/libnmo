@@ -41,7 +41,7 @@ nmo_object_id_t eng_camera_target(nmo_engine_t *engine, nmo_object_id_t camera)
     if (entry != NULL) {
         target = entry->target;
     } else if (source->has_target) {
-        target = eng_object_ref(engine, camera, &source->target);
+        target = nmo_world_ref(engine->world, camera, &source->target);
     }
     return eng_entity_index(engine, target) >= 0 ? target : 0;
 }

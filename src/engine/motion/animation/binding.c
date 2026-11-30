@@ -39,7 +39,7 @@ nmo_object_id_t eng_animation_character(const nmo_engine_t *engine, nmo_object_i
     if (state == NULL) return 0;
     int32_t index = eng_map_get(&engine->animations.binding_map,animation);
     const eng_animation_binding_t *binding = index >= 0 ? &engine->animations.bindings.data[index] : NULL;
-    nmo_object_id_t character = binding != NULL && binding->has_character ? binding->character : eng_object_ref(engine,animation,&state->character);
+    nmo_object_id_t character = binding != NULL && binding->has_character ? binding->character : nmo_world_ref(engine->world, animation,&state->character);
     return eng_entity_index(engine,character) >= 0 && nmo_world_class(engine->world, character) == NMO_CID_CHARACTER ? character : 0;
 }
 
@@ -59,7 +59,7 @@ nmo_object_id_t eng_object_animation_entity(const nmo_engine_t *engine, nmo_obje
     if (state == NULL) return 0;
     int32_t index = eng_map_get(&engine->animations.binding_map,animation);
     const eng_animation_binding_t *binding = index >= 0 ? &engine->animations.bindings.data[index] : NULL;
-    nmo_object_id_t entity = binding != NULL && binding->has_entity ? binding->entity : eng_object_ref(engine,animation,&state->entity);
+    nmo_object_id_t entity = binding != NULL && binding->has_entity ? binding->entity : nmo_world_ref(engine->world, animation,&state->entity);
     return eng_entity_index(engine,entity) >= 0 ? entity : 0;
 }
 
@@ -108,7 +108,7 @@ nmo_status_t nmo_engine_character_bind_animation(nmo_engine_t *engine, nmo_objec
         const bool match_suffix = pass != 0;
         if (match_suffix && attributed == state->animation_count) break;
         for (uint32_t i = 0; i < state->animation_count; ++i) {
-            nmo_object_id_t channel = eng_object_ref(engine, animation, &state->animation_ids[i]);
+            nmo_object_id_t channel = nmo_world_ref(engine->world, animation, &state->animation_ids[i]);
             if (nmo_world_class(engine->world, channel) != NMO_CID_OBJECTANIMATION ||
                 (match_suffix && eng_map_get(&exact, channel) >= 0)) continue;
             const char *name = nmo_engine_object_name(engine, channel);

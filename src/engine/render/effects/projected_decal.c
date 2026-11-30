@@ -161,7 +161,7 @@ void nmo_engine_block_create_projected_decal(nmo_engine_block_t *b)
     nmo_object_id_t target = nmo_engine_block_target(b);
     int32_t index = eng_entity_index(engine, target);
     const nmo_3dentity_state_t *state = index >= 0 ? nmo_world_get(engine->world, target, NMO_CID_3DENTITY) : NULL;
-    nmo_object_id_t mesh = state != NULL ? eng_object_ref(engine, target, &state->current_mesh) : 0;
+    nmo_object_id_t mesh = state != NULL ? nmo_world_ref(engine->world, target, &state->current_mesh) : 0;
     nmo_engine_mesh_t shape;
     if (mesh == 0 || !nmo_engine_mesh(engine, mesh, &shape)) {
         return;

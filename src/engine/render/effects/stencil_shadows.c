@@ -209,9 +209,9 @@ static nmo_object_id_t entity_mesh_at(nmo_engine_t *engine, nmo_object_id_t enti
         return 0;
     }
     if ((uint32_t)index < state->mesh_count && state->mesh_ids != NULL) {
-        return eng_object_ref(engine, entity, &state->mesh_ids[index]);
+        return nmo_world_ref(engine->world, entity, &state->mesh_ids[index]);
     }
-    return index == 0 ? eng_object_ref(engine, entity, &state->current_mesh) : 0;
+    return index == 0 ? nmo_world_ref(engine->world, entity, &state->current_mesh) : 0;
 }
 
 /* On: the casters' edges, and a shadow entity and mesh each (with room for every edge) */

@@ -350,7 +350,7 @@ nmo_status_t eng_animation_transition_morph(nmo_engine_t *engine, nmo_object_id_
     } else {
         nmo_object_id_t entity = eng_object_animation_entity(engine,to);
         const nmo_3dentity_state_t *target = morph_state(engine, entity, NMO_CID_3DENTITY);
-        nmo_object_id_t mesh = target != NULL ? eng_object_ref(engine,entity,&target->current_mesh) : 0;
+        nmo_object_id_t mesh = target != NULL ? nmo_world_ref(engine->world, entity,&target->current_mesh) : 0;
         const nmo_mesh_state_t *original = morph_state(engine, mesh, NMO_CID_MESH);
         if (original == NULL || original->vertices == NULL || original->vertex_count > count) {
             free(samples); morph_retain(previous,result); return NMO_OK;
@@ -413,7 +413,7 @@ void eng_animation_morph(nmo_engine_t *engine, nmo_object_id_t animation,
     uint32_t work = ENG_ANIMATION_WORK_LIMIT;
     uint32_t count = morph_count(engine, &animation_source, NULL, &work);
     if (count == 0) return;
-    nmo_object_id_t mesh = eng_object_ref(engine, entity, &target->current_mesh);
+    nmo_object_id_t mesh = nmo_world_ref(engine->world, entity, &target->current_mesh);
     const nmo_mesh_state_t *original = (const nmo_mesh_state_t *)morph_state(engine, mesh, NMO_CID_MESH);
     if (original == NULL || original->vertices == NULL || original->vertex_count == 0 ||
         original->vertex_count > count) return;

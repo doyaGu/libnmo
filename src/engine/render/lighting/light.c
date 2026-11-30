@@ -48,7 +48,7 @@ eng_light_t *eng_light(nmo_engine_t *engine, nmo_object_id_t id)
     const nmo_targetlight_state_t *target =
         (const nmo_targetlight_state_t *)nmo_world_get(engine->world, id, NMO_CID_TARGETLIGHT);
     if (target != NULL && target->has_target) {
-        light->target = eng_object_ref(engine, id, &target->target);
+        light->target = nmo_world_ref(engine->world, id, &target->target);
     }
     if (!eng_map_put(&engine->lights.light_map, id, (int32_t)engine->lights.lights.count - 1)) {
         engine->lights.lights.count--;

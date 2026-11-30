@@ -64,8 +64,8 @@ bool eng_kinematic_effectors(const nmo_engine_t *engine, nmo_object_id_t chain,
     if (state == NULL) return false;
     int32_t index = eng_map_get(&engine->kinematics.map,chain);
     const eng_kinematic_chain_t *runtime = index >= 0 ? &engine->kinematics.chains.data[index] : NULL;
-    if (start != NULL) *start = ik_live_body(engine,runtime != NULL ? runtime->start : eng_object_ref(engine,chain,&state->start_effector));
-    if (end != NULL) *end = ik_live_body(engine,runtime != NULL ? runtime->end : eng_object_ref(engine,chain,&state->end_effector));
+    if (start != NULL) *start = ik_live_body(engine,runtime != NULL ? runtime->start : nmo_world_ref(engine->world, chain,&state->start_effector));
+    if (end != NULL) *end = ik_live_body(engine,runtime != NULL ? runtime->end : nmo_world_ref(engine->world, chain,&state->end_effector));
     return true;
 }
 
