@@ -277,6 +277,46 @@ nmo_object_t *eng_find_object(const nmo_engine_t *engine, nmo_object_id_t id)
     return module != NULL ? nmo_object_repository_find_by_id(module->repo, local) : NULL;
 }
 
+/* The behavior graph's classes: the engine runs it from the nodes, IOs, links, operations and
+   parameters it builds at load, so the world keeps their records and not their states */
+static const nmo_class_id_t graph_classes[] = {
+    NMO_CID_BEHAVIOR, NMO_CID_BEHAVIORIO, NMO_CID_BEHAVIORLINK, NMO_CID_PARAMETERIN,
+    NMO_CID_PARAMETEROPERATION,
+};
+
+nmo_status_t eng_world_open(nmo_engine_t *engine)
+{
+    nmo_world_desc_t desc = {.allocator = engine->runtime_allocator, .types = engine->types};
+    nmo_status_t status = nmo_world_create(&desc, &engine->world);
+    if (status == NMO_OK) {
+        status = nmo_world_storage_leave_states(engine->world, graph_classes,
+                                                sizeof(graph_classes) / sizeof(graph_classes[0]));
+    }
+    return status;
+}
+
+const void *eng_graph_state(const nmo_engine_t *engine, nmo_object_id_t id, nmo_class_id_t layer,
+                            const eng_module_t **out_module)
+{
+    *out_module = NULL;
+    nmo_class_id_t class_id = nmo_world_class(engine->world, id);
+    bool graph = false;
+    for (size_t i = 0; i < sizeof(graph_classes) / sizeof(graph_classes[0]); i++) {
+        graph = graph || graph_classes[i] == class_id;
+    }
+    if (!graph) return NULL;
+    nmo_object_id_t local = 0;
+    const eng_module_t *module = eng_module_of(engine, id, &local);
+    nmo_object_t *object =
+        module != NULL ? nmo_object_repository_find_by_id(module->repo, local) : NULL;
+    const nmo_type_descriptor_t *type = nmo_type_query_find_by_class_id(engine->types, layer);
+    const void *state = object != NULL && type != NULL
+        ? nmo_type_query_object_get_ancestor_state_by_guid(engine->types, object, type->guid)
+        : NULL;
+    if (state != NULL) *out_module = module;
+    return state;
+}
+
 const void *eng_object_typed_state(const nmo_engine_t *engine, nmo_object_id_t id, nmo_guid_t type)
 {
     nmo_object_t *object = id != 0 ? eng_find_object(engine, id) : NULL;

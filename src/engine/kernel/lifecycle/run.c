@@ -28,10 +28,10 @@
 /* The scene activity flags of a script: the ones the file records, else the default. */
 static uint32_t eng_script_scene_flags(nmo_engine_t *engine, const eng_node_t *node)
 {
-    nmo_world_row_t row;
-    nmo_world_resolve(engine->world, node->id, &row);
+    const eng_module_t *graph = NULL;
     const nmo_behavior_state_t *state =
-        row.class_id == NMO_CID_BEHAVIOR ? nmo_world_row_get(&row, NMO_CID_BEHAVIOR) : NULL;
+        nmo_world_class(engine->world, node->id) == NMO_CID_BEHAVIOR
+            ? eng_graph_state(engine, node->id, NMO_CID_BEHAVIOR, &graph) : NULL;
     if (state != NULL && state->has_single_activity) {
         return state->single_activity_flags;
     }
@@ -541,7 +541,8 @@ bool eng_saved_activity(nmo_engine_t *engine, nmo_object_id_t id, uint32_t *out_
         return false;
     }
     if (row.class_id == NMO_CID_BEHAVIOR) {
-        const nmo_behavior_state_t *state = nmo_world_row_get(&row, NMO_CID_BEHAVIOR);
+        const eng_module_t *graph = NULL;
+        const nmo_behavior_state_t *state = eng_graph_state(engine, id, NMO_CID_BEHAVIOR, &graph);
         *out_flags = state != NULL ? state->single_activity_flags : 0u;
         return state != NULL && state->has_single_activity;
     }

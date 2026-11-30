@@ -139,8 +139,7 @@ static nmo_status_t create_engine(nmo_document_t *document, nmo_context_t *ctx,
     /* CKTimeManager's constructor */
     engine->time_settings = (nmo_engine_time_settings_t){0x10u | 0x1u, 60.0f, 60.0f, 1.0f, 1.0f,
                                                          200.0f};
-    nmo_world_desc_t world = {.allocator = engine->runtime_allocator, .types = engine->types};
-    nmo_status_t status = nmo_world_create(&world, &engine->world);
+    nmo_status_t status = eng_world_open(engine);
     if (status == NMO_OK) status = eng_modules_register(engine);
     if (status == NMO_OK) {
         /* Blocks edit document-backed object state in place. Every engine runs

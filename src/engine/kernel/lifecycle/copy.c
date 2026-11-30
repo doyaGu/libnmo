@@ -220,10 +220,12 @@ static void prepare_ref(copy_set_t *set, const nmo_ref_t *ref)
     prepare_stored(set, nmo_ref_runtime_id(ref));
 }
 
-static void prepare_behavior_array(copy_set_t *set, const nmo_array_t *array)
+/* The objects a reference array of a behavior graph state names, in `module`'s document IDs */
+static void prepare_behavior_array(copy_set_t *set, const eng_module_t *module,
+                                   const nmo_array_t *array)
 {
     for (size_t i = 0; array != NULL && i < array->count; i++) {
-        prepare_stored(set, nmo_behavior_ref_array_get_id(array, i));
+        prepare_stored(set, eng_module_id(module, nmo_behavior_ref_array_get_id(array, i)));
     }
 }
 
@@ -270,31 +272,34 @@ static void prepare_beobject(copy_set_t *set)
 /* CKBehavior::PrepareDependencies: its IOs, links, sub-behaviors, operations and parameters */
 static void prepare_behavior(copy_set_t *set)
 {
-    const nmo_behavior_state_t *state = nmo_world_get(set->engine->world, set->holder, NMO_CID_BEHAVIOR);
+    const eng_module_t *module = NULL;
+    const nmo_behavior_state_t *state =
+        eng_graph_state(set->engine, set->holder, NMO_CID_BEHAVIOR, &module);
     if (state == NULL) {
         return;
     }
-    prepare_stored(set, nmo_behavior_target_parameter_id(state));
-    prepare_behavior_array(set, &state->inputs);
-    prepare_behavior_array(set, &state->outputs);
-    prepare_behavior_array(set, &state->sub_behavior_links);
-    prepare_behavior_array(set, &state->sub_behaviors);
-    prepare_behavior_array(set, &state->operations);
-    prepare_behavior_array(set, &state->in_parameters);
-    prepare_behavior_array(set, &state->out_parameters);
-    prepare_behavior_array(set, &state->local_parameters);
+    prepare_stored(set, eng_module_id(module, nmo_behavior_target_parameter_id(state)));
+    prepare_behavior_array(set, module, &state->inputs);
+    prepare_behavior_array(set, module, &state->outputs);
+    prepare_behavior_array(set, module, &state->sub_behavior_links);
+    prepare_behavior_array(set, module, &state->sub_behaviors);
+    prepare_behavior_array(set, module, &state->operations);
+    prepare_behavior_array(set, module, &state->in_parameters);
+    prepare_behavior_array(set, module, &state->out_parameters);
+    prepare_behavior_array(set, module, &state->local_parameters);
 }
 
 /* CKParameterOperation::PrepareDependencies: its two inputs and its output */
 static void prepare_operation(copy_set_t *set)
 {
+    const eng_module_t *module = NULL;
     const nmo_parameteroperation_state_t *state =
-        nmo_world_get(set->engine->world, set->holder, NMO_CID_PARAMETEROPERATION);
+        eng_graph_state(set->engine, set->holder, NMO_CID_PARAMETEROPERATION, &module);
     nmo_object_id_t ids[3] = {nmo_parameteroperation_in1_id(state),
                               nmo_parameteroperation_in2_id(state),
                               nmo_parameteroperation_out_id(state)};
     for (int i = 0; state != NULL && i < 3; i++) {
-        prepare_stored(set, ids[i]);
+        prepare_stored(set, eng_module_id(module, ids[i]));
     }
 }
 

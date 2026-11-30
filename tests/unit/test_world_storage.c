@@ -1202,6 +1202,49 @@ TEST(world_storage, a_failed_load_takes_its_objects_back)
     close_doc(&d);
 }
 
+/* Rows of a class the world leaves the states of keep their record and none of their layers;
+   a load copies no state for them. Refused once a table of the class exists. */
+TEST(world_storage, a_class_can_keep_no_state)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    loaded_doc_t d = {0};
+    ASSERT_TRUE(open_doc(&d, NMO_TEST_DATA_FILE("Ballance/base.cmo")));
+    nmo_world_t *world = world_for(&d, &g_heap);
+    ASSERT_NOT_NULL(world);
+    const nmo_class_id_t behavior = NMO_CID_BEHAVIOR;
+    ASSERT_EQ(NMO_OK, nmo_world_storage_leave_states(world, &behavior, 1));
+    nmo_world_load_desc_t desc = {.repository = d.repo, .first = 1, .last = d.highest};
+    nmo_object_id_t first = 0;
+    ASSERT_EQ(NMO_OK, nmo_world_load(world, &desc, &first));
+    size_t behaviors = 0, entities = 0;
+    nmo_class_id_t entity = 0;
+    for (size_t i = 0; i < nmo_object_repository_get_count(d.repo); i++) {
+        const nmo_object_t *object = nmo_object_repository_get_by_index(d.repo, i);
+        nmo_object_id_t id = first + (nmo_object_get_id(object) - 1u);
+        ASSERT_TRUE(nmo_world_has(world, id));
+        ASSERT_EQ(nmo_object_get_class_id(object), nmo_world_class(world, id));
+        ASSERT_TRUE(nmo_world_name(world, id) == nmo_object_get_name(object));
+        if (nmo_object_get_class_id(object) == NMO_CID_BEHAVIOR) {
+            ASSERT_NULL(nmo_world_get(world, id, NMO_CID_BEHAVIOR));
+            ASSERT_NULL(nmo_world_get(world, id, NMO_CID_OBJECT));
+            ASSERT_TRUE(nmo_world_is_a(world, id, NMO_CID_BEHAVIOR));
+            behaviors++;
+        } else if (nmo_world_is_a(world, id, NMO_CID_3DENTITY)) {
+            ASSERT_NOT_NULL(nmo_world_get(world, id, NMO_CID_3DENTITY));
+            entity = nmo_world_class(world, id);
+            entities++;
+        }
+    }
+    ASSERT_GT(behaviors, (size_t)0);
+    ASSERT_GT(entities, (size_t)0);
+    const nmo_class_id_t beyond = NMO_WORLD_CLASS_LIMIT;
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_world_storage_leave_states(world, &entity, 1));
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_world_storage_leave_states(world, &beyond, 1));
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_world_storage_leave_states(NULL, &behavior, 1));
+    nmo_world_destroy(world);
+    close_doc(&d);
+}
+
 /* A loaded object's name is its document's until a rename gives the world a copy of its own;
    a removal leaves the document's name as it was */
 TEST(world_storage, a_loaded_name_is_borrowed_until_a_rename)
@@ -1652,6 +1695,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(world_storage, a_load_fills_a_window_reserved_before);
     REGISTER_TEST(world_storage, a_failed_load_takes_its_objects_back);
     REGISTER_TEST(world_storage, a_loaded_name_is_borrowed_until_a_rename);
+    REGISTER_TEST(world_storage, a_class_can_keep_no_state);
     REGISTER_TEST(world_storage, a_borrowed_array_is_copied_before_its_first_write);
     REGISTER_TEST(world_storage, a_script_model_from_the_world_is_the_documents);
 #ifdef NMO_HAS_CHECKPOINTS

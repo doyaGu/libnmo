@@ -124,6 +124,14 @@ const eng_module_t *eng_module_of(const nmo_engine_t *engine, nmo_object_id_t id
 /* The objects of class `class_id` (exactly), not deleted, by engine ID (their creation order) */
 size_t eng_objects_of_class(nmo_engine_t *engine, uint32_t class_id, nmo_object_id_t **out_ids);
 nmo_object_t *eng_find_object(const nmo_engine_t *engine, nmo_object_id_t id);
+/* The engine's world: its own storage, which keeps no state for the behavior graph's classes
+   (behaviors, behavior IOs and links, parameter inputs, parameter operations) */
+nmo_status_t eng_world_open(nmo_engine_t *engine);
+/* The state as `layer` of object `id` of a behavior graph class, which stays in its document,
+   and in *out_module the module whose document IDs it holds (eng_module_id makes them engine
+   IDs); NULL (and *out_module NULL) for none, or an object the world does not show */
+const void *eng_graph_state(const nmo_engine_t *engine, nmo_object_id_t id, nmo_class_id_t layer,
+                            const eng_module_t **out_module);
 /* Read the authored state for an object's type or one of its ancestors. */
 const void *eng_object_typed_state(const nmo_engine_t *engine, nmo_object_id_t id, nmo_guid_t type);
 /* A module's document IDs as the engine maps them, as an nmo_object_id_map_fn's user */

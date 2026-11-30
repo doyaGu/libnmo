@@ -250,7 +250,7 @@ static const char *resolve_file(void *data, const char *name)
 static nmo_object_id_t runtime_local(nmo_engine_t *engine, nmo_object_id_t block)
 {
     const nmo_behavior_state_t *state = engine_state(engine,block);
-    return nmo_behavior_ref_array_get_id(&state->local_parameters,0);
+    return engine_ref_id(engine,block,nmo_behavior_ref_array_get_id(&state->local_parameters,0));
 }
 
 static eng_vector_t runtime_up(nmo_engine_t *engine, nmo_object_id_t block)

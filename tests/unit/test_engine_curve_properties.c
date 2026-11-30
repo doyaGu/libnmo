@@ -188,7 +188,7 @@ static void graph_commit(curve_fixture_t *g)
 static nmo_object_id_t output(nmo_engine_t *engine, nmo_object_id_t block, size_t pos)
 {
     const nmo_behavior_state_t *state = engine_state(engine,block);
-    return state != NULL ? nmo_behavior_ref_array_get_id(&state->out_parameters,pos) : 0;
+    return state != NULL ? engine_ref_id(engine,block,nmo_behavior_ref_array_get_id(&state->out_parameters,pos)) : 0;
 }
 
 static void outputs(engine_fixture_t *f, nmo_object_id_t block, int32_t opened, int32_t steps, float fitting, float length)
@@ -370,9 +370,9 @@ static nmo_object_id_t loaded_source(nmo_engine_t *engine, nmo_object_id_t block
 {
     const nmo_behavior_state_t *behavior = engine_state(engine,block);
     if (behavior == NULL) return 0;
-    nmo_object_id_t pin = pos < 0 ? nmo_behavior_target_parameter_id(behavior) : nmo_behavior_ref_array_get_id(&behavior->in_parameters,(size_t)pos);
+    nmo_object_id_t pin = engine_ref_id(engine,block,pos < 0 ? nmo_behavior_target_parameter_id(behavior) : nmo_behavior_ref_array_get_id(&behavior->in_parameters,(size_t)pos));
     const nmo_parameterin_state_t *input = engine_state(engine,pin);
-    return input != NULL ? nmo_parameterin_source_id(input) : 0;
+    return input != NULL ? engine_ref_id(engine,pin,nmo_parameterin_source_id(input)) : 0;
 }
 
 TEST(engine_curve_properties, loaded_and_copied_graphs_keep_curve_properties_points_and_parameters_independent)

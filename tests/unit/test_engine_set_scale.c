@@ -321,9 +321,9 @@ static nmo_object_id_t loaded_source(nmo_engine_t *engine, nmo_object_id_t block
 {
     const nmo_behavior_state_t *behavior = engine_state(engine,block);
     if (behavior == NULL) return 0;
-    nmo_object_id_t pin = pos < 0 ? nmo_behavior_target_parameter_id(behavior) : nmo_behavior_ref_array_get_id(&behavior->in_parameters,(size_t)pos);
+    nmo_object_id_t pin = engine_ref_id(engine,block,pos < 0 ? nmo_behavior_target_parameter_id(behavior) : nmo_behavior_ref_array_get_id(&behavior->in_parameters,(size_t)pos));
     const nmo_parameterin_state_t *input = engine_state(engine,pin);
-    return input != NULL ? nmo_parameterin_source_id(input) : 0;
+    return input != NULL ? engine_ref_id(engine,pin,nmo_parameterin_source_id(input)) : 0;
 }
 
 static nmo_object_id_t sprite_graph(sprite_fixture_t *g, nmo_guid_t guid, nmo_object_id_t *out)

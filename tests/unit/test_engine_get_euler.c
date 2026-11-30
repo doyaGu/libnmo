@@ -76,7 +76,7 @@ static void angles(engine_fixture_t *f, nmo_object_id_t block, float x, float y,
     const float expected[] = {x,y,z};
     const nmo_behavior_state_t *state = engine_state(f->engine,block); ASSERT_NOT_NULL(state);
     for (int i = 0; i < 3; i++) {
-        nmo_object_id_t output = nmo_behavior_ref_array_get_id(&state->out_parameters,(size_t)i);
+        nmo_object_id_t output = engine_ref_id(f->engine,block,nmo_behavior_ref_array_get_id(&state->out_parameters,(size_t)i));
         float actual = NAN; read_value(f,output,&actual,sizeof(actual));
         ASSERT_TRUE(isfinite(actual)); ASSERT_FLOAT_EQ(expected[i],actual,3e-7f);
     }
@@ -262,9 +262,9 @@ static nmo_object_id_t loaded_target_source(nmo_engine_t *engine, nmo_object_id_
 {
     const nmo_behavior_state_t *behavior = engine_state(engine,block);
     if (behavior == NULL) return 0;
-    nmo_object_id_t pin = nmo_behavior_target_parameter_id(behavior);
+    nmo_object_id_t pin = engine_ref_id(engine,block,nmo_behavior_target_parameter_id(behavior));
     const nmo_parameterin_state_t *input = engine_state(engine,pin);
-    return input != NULL ? nmo_parameterin_source_id(input) : 0;
+    return input != NULL ? engine_ref_id(engine,pin,nmo_parameterin_source_id(input)) : 0;
 }
 
 TEST(engine_get_euler, loaded_and_copied_graphs_remap_live_targets_and_all_three_output_connections)

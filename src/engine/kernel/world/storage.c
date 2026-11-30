@@ -118,6 +118,7 @@ typedef struct ws_storage {
     uint32_t object_count;
     uint32_t hook_depth;          /* hooks running: structure is refused */
     nmo_arena_t *arena;           /* loaded states' allocations; made by the first load */
+    uint64_t stateless[NMO_WORLD_CLASS_LIMIT / 64u]; /* classes whose rows keep no state */
 } ws_storage_t;
 
 typedef enum ws_hook {
@@ -360,8 +361,10 @@ static ws_table_t *make_table(const nmo_world_t *world, ws_storage_t *st, nmo_cl
     memset(table->column_of, NMO_WORLD_NO_COLUMN, sizeof(table->column_of));
     /* The class's state struct, its own type's or its nearest registered ancestor's: column 0,
        every layer the class has. A class with no layer (a chunk-only object) has no state. */
+    bool stateless = class_id < NMO_WORLD_CLASS_LIMIT &&
+                     (st->stateless[class_id / 64u] >> (class_id % 64u) & 1u) != 0;
     const nmo_type_descriptor_t *type =
-        class_id < NMO_WORLD_CLASS_LIMIT && world->row_of[class_id] != 0
+        !stateless && class_id < NMO_WORLD_CLASS_LIMIT && world->row_of[class_id] != 0
             ? nmo_type_registry_find_by_class_id_inherited(world->types, class_id) : NULL;
     if (type != NULL && type->size != 0) {
         add_column(table, type->size, align_of(type->alignment), WS_NO_COMPONENT);
@@ -885,6 +888,21 @@ static nmo_status_t storage_copy_state(nmo_world_t *world, nmo_object_id_t copy,
     void *state = cell(target, 0, to->row);
     return nmo_object_state_copy(world->types, &view, st->arena, map, user, 0, state,
                                  table->strides[0]);
+}
+
+nmo_status_t nmo_world_storage_leave_states(nmo_world_t *world, const nmo_class_id_t *classes,
+                                            size_t count)
+{
+    if (world == NULL || world->backend != &nmo_world_storage_backend || (count != 0 && classes == NULL)) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    ws_storage_t *st = storage_of(world);
+    for (size_t i = 0; i < count; i++) {
+        if (classes[i] >= NMO_WORLD_CLASS_LIMIT) return NMO_ERR_INVALID_ARGUMENT;
+        if (table_of_class(st, classes[i]) != NULL) return NMO_ERR_INVALID_STATE;
+    }
+    for (size_t i = 0; i < count; i++) st->stateless[classes[i] / 64u] |= 1ull << (classes[i] % 64u);
+    return NMO_OK;
 }
 
 nmo_status_t nmo_world_storage_copy_state(nmo_world_t *world, nmo_object_id_t id,

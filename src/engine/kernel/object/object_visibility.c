@@ -14,6 +14,8 @@ int32_t eng_object_flags(const nmo_engine_t *engine, nmo_object_id_t id)
         return shown;
     }
     const nmo_object_state_t *state = nmo_world_get(engine->world, id, NMO_CID_OBJECT);
+    const eng_module_t *graph = NULL;
+    if (state == NULL) state = eng_graph_state(engine, id, NMO_CID_OBJECT, &graph);
     if (state == NULL) {
         return OBJECT_VISIBLE;
     }

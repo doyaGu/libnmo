@@ -137,7 +137,7 @@ TEST(engine_world, records_and_layers_match_object_lookups)
                                              .order = NMO_WORLD_ORDER_ENGINE},
                     &ids);
     ASSERT_GT(n, (size_t)1000);
-    size_t layers = 0;
+    size_t layers = 0, graph = 0;
     for (size_t i = 0; i < n; i++) {
         nmo_object_id_t id = ids[i];
         const nmo_object_t *object = eng_find_object(f.engine, id);
@@ -149,18 +149,28 @@ TEST(engine_world, records_and_layers_match_object_lookups)
         ASSERT_TRUE(name == loaded || (name != NULL && loaded != NULL && strcmp(name, loaded) == 0));
         nmo_world_row_t row;
         ASSERT_TRUE(nmo_world_resolve(f.world, id, &row));
+        /* The behavior graph's states stay in the document: the world keeps none of them */
+        const eng_module_t *module = NULL;
+        bool in_document = eng_graph_state(f.engine, id, row.class_id, &module) != NULL;
+        graph += in_document;
         for (nmo_class_id_t cid = 1; cid < NMO_WORLD_COMPONENT_MAX; cid++) {
             if (!class_registered(types, cid)) continue;
             nmo_guid_t layer = nmo_type_query_find_by_class_id(types, cid)->guid;
             const void *expected = eng_object_typed_state(f.engine, id, layer);
             const void *state = nmo_world_get(f.world, id, cid);
-            ASSERT_EQ(expected != NULL, state != NULL);
+            if (in_document) {
+                ASSERT_NULL(state);
+                ASSERT_TRUE(expected == eng_graph_state(f.engine, id, cid, &module));
+            } else {
+                ASSERT_EQ(expected != NULL, state != NULL);
+            }
             ASSERT_TRUE(state == nmo_world_row_get(&row, cid));
             ASSERT_EQ(expected != NULL, nmo_world_is_a(f.world, id, cid));
             layers += expected != NULL;
         }
     }
     ASSERT_GT(layers, n);
+    ASSERT_GT(graph, (size_t)1000);
     ASSERT_FALSE(nmo_world_has(f.world, 0));
     ASSERT_NULL(nmo_world_get(f.world, 0, NMO_CID_OBJECT));
     free(ids);

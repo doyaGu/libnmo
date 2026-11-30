@@ -82,16 +82,37 @@ static inline void *fixture_state(engine_fixture_t *f, nmo_object_id_t id)
 
 /* The engine's state of object `id` as its world keeps it (the state of its class), to read;
    NULL for a missing object. The engine runs on its own objects: what it does shows here, not in
-   the document a fixture built. */
+   the document a fixture built. The behavior graph's states stay in their documents
+   (eng_graph_state), whose IDs eng_module_id makes the engine's. */
 static inline const void *engine_state(const nmo_engine_t *engine, nmo_object_id_t id)
 {
-    return nmo_world_get(engine->world, id, nmo_world_class(engine->world, id));
+    nmo_class_id_t class_id = nmo_world_class(engine->world, id);
+    const void *state = nmo_world_get(engine->world, id, class_id);
+    const eng_module_t *module = NULL;
+    return state != NULL ? state : eng_graph_state(engine, id, class_id, &module);
 }
 
 /* The same, to change */
 static inline void *engine_state_mut(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    return nmo_world_get_mut(engine->world, id, nmo_world_class(engine->world, id));
+    nmo_class_id_t class_id = nmo_world_class(engine->world, id);
+    void *state = nmo_world_get_mut(engine->world, id, class_id);
+    const eng_module_t *module = NULL;
+    return state != NULL ? state : (void *)eng_graph_state(engine, id, class_id, &module);
+}
+
+/* The engine ID an object ID held in `holder`'s state names (a reference's runtime ID, an ID
+   array's element, a parameter's source): a world state holds engine IDs, a behavior graph
+   state its document's */
+static inline nmo_object_id_t engine_ref_id(const nmo_engine_t *engine, nmo_object_id_t holder,
+                                            nmo_object_id_t stored)
+{
+    const eng_module_t *module = NULL;
+    nmo_class_id_t class_id = nmo_world_class(engine->world, holder);
+    return nmo_world_get(engine->world, holder, class_id) == NULL &&
+                   eng_graph_state(engine, holder, class_id, &module) != NULL
+               ? eng_module_id(module, stored)
+               : stored;
 }
 
 /* The engine's state of object `id`, to change after fixture_commit() (changes to

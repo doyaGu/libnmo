@@ -41,11 +41,13 @@
      CKBEHAVIOR_EXECUTEDLASTFRAME | CKBEHAVIOR_DEACTIVATENEXTFRAME |                        \
      CKBEHAVIOR_RESETNEXTFRAME | CKBEHAVIOR_ACTIVATENEXTFRAME)
 
-/* A build reads the script model of a module's document, in its IDs, and the objects' states
-   from the world */
+/* A build reads the script model of a module's document, in its IDs, the behavior graph's states
+   from that document (the world keeps none, eng_graph_state) and the other objects' states from
+   the world */
 typedef struct eng_builder {
     nmo_engine_t *engine;
     const eng_module_t *module;
+    nmo_guid_t behavior_type;    /* the behavior state's type */
     nmo_object_id_t first, last; /* the document IDs built */
     /* The engine's counts before the document: its first node, IO, link, operation, param */
     size_t node_base, io_base, link_base, op_base, param_base;
@@ -210,7 +212,11 @@ static int32_t eng_load_param(eng_builder_t *b, nmo_object_id_t id)
         return existing;
     }
     nmo_class_id_t class_id = nmo_world_class(engine->world, id);
-    const void *state = nmo_world_get(engine->world, id, class_id);
+    /* An input's state stays in its document (eng_graph_state) */
+    const eng_module_t *graph = NULL;
+    const void *state = class_id == NMO_CID_PARAMETERIN
+                            ? eng_graph_state(engine, id, NMO_CID_PARAMETERIN, &graph)
+                            : nmo_world_get(engine->world, id, class_id);
     if (state == NULL) {
         return -1;
     }
@@ -240,7 +246,7 @@ static int32_t eng_load_param(eng_builder_t *b, nmo_object_id_t id)
         param->type_desc = nmo_type_registry_find_by_guid(engine->types, param->type);
         param->shared = pin->is_shared != 0;
         param->disabled = pin->is_disabled != 0;
-        int32_t source = eng_load_param(b, nmo_parameterin_source_id(pin));
+        int32_t source = eng_load_param(b, eng_module_id(graph, nmo_parameterin_source_id(pin)));
         if (source == -2) {
             return -2;
         }
@@ -306,15 +312,15 @@ nmo_status_t eng_load_parameter_object(nmo_engine_t *engine, nmo_object_id_t id)
     return index >= 0 && eng_live_value_parameter(engine, id) != NULL ? NMO_OK : NMO_ERR_NOT_FOUND;
 }
 
-/* Load the parameters of a reference array of a state into index slots; false on OOM. */
+/* Load the parameters of a reference array of a behavior's state (the built document's IDs)
+   into index slots; false on OOM. */
 static bool eng_load_param_array(eng_builder_t *b, const nmo_array_t *array, uint32_t *out_first,
                                  uint32_t *out_count)
 {
     nmo_engine_t *engine = b->engine;
     size_t count = array != NULL ? array->count : 0u;
     for (size_t i = 0; i < count; i++) {
-        nmo_object_id_t id = nmo_behavior_ref_array_get_id(array, i);
-        if (eng_load_param(b, id) == -2) {
+        if (eng_load_param(b, B_ID(b, nmo_behavior_ref_array_get_id(array, i))) == -2) {
             return false;
         }
     }
@@ -323,7 +329,7 @@ static bool eng_load_param_array(eng_builder_t *b, const nmo_array_t *array, uin
         return false;
     }
     for (size_t i = 0; i < count; i++) {
-        nmo_object_id_t id = nmo_behavior_ref_array_get_id(array, i);
+        nmo_object_id_t id = B_ID(b, nmo_behavior_ref_array_get_id(array, i));
         engine->indexes.data[first + i] = eng_map_get(&engine->param_map, id);
     }
     *out_first = first;
@@ -335,11 +341,14 @@ static bool eng_load_param_array(eng_builder_t *b, const nmo_array_t *array, uin
  * Behaviors
  * ============================================================================ */
 
+/* A behavior of the built document as it saved it; the IDs it holds are the document's (B_ID) */
 static const nmo_behavior_state_t *eng_behavior_state(eng_builder_t *b, nmo_object_id_t id)
 {
-    nmo_object_id_t behavior = B_ID(b, id);
-    return nmo_world_class(b->engine->world, behavior) == NMO_CID_BEHAVIOR
-               ? nmo_world_get(b->engine->world, behavior, NMO_CID_BEHAVIOR) : NULL;
+    nmo_object_t *object = nmo_object_repository_find_by_id(b->module->repo, id);
+    return object != NULL && nmo_object_get_class_id(object) == NMO_CID_BEHAVIOR
+               ? nmo_type_query_object_get_ancestor_state_by_guid(b->engine->types, object,
+                                                                  b->behavior_type)
+               : NULL;
 }
 
 static nmo_status_t eng_build_nodes(eng_builder_t *b)
@@ -384,9 +393,10 @@ static nmo_status_t eng_build_nodes(eng_builder_t *b)
         io->id = B_ID(b, ios[i].id);
         io->node = eng_map_get(&engine->node_map, B_ID(b, ios[i].node_id));
         io->is_output = ios[i].is_output;
+        const eng_module_t *graph = NULL;
         const nmo_behaviorio_state_t *state =
             nmo_world_class(engine->world, io->id) == NMO_CID_BEHAVIORIO
-                ? nmo_world_get(engine->world, io->id, NMO_CID_BEHAVIORIO) : NULL;
+                ? eng_graph_state(engine, io->id, NMO_CID_BEHAVIORIO, &graph) : NULL;
         io->active = state != NULL && (state->old_flags & NMO_BEHAVIORIO_OLD_ACTIVE) != 0;
     }
     /* The engine index of each model link (a graph's links are built together) */
@@ -475,7 +485,7 @@ static nmo_status_t eng_build_nodes(eng_builder_t *b)
         }
         uint32_t first_pin = 0, pin_count = 0, first_pout = 0, pout_count = 0;
         uint32_t first_local = 0, local_count = 0;
-        nmo_object_id_t target_id = nmo_behavior_target_parameter_id(state);
+        nmo_object_id_t target_id = B_ID(b, nmo_behavior_target_parameter_id(state));
         if (!eng_load_param_array(b, &state->in_parameters, &first_pin, &pin_count) ||
             !eng_load_param_array(b, &state->out_parameters, &first_pout, &pout_count) ||
             !eng_load_param_array(b, &state->local_parameters, &first_local, &local_count) ||
@@ -715,9 +725,12 @@ nmo_status_t eng_build_module(nmo_engine_t *engine, const eng_range_t *range)
         .op_base = engine->operations.count,
         .param_base = engine->params.count,
     };
-    if (b.module->repo == NULL || engine->types == NULL) {
+    const nmo_type_descriptor_t *behavior =
+        engine->types != NULL ? nmo_type_query_find_by_class_id(engine->types, NMO_CID_BEHAVIOR) : NULL;
+    if (b.module->repo == NULL || behavior == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
+    b.behavior_type = behavior->guid;
     nmo_status_t status = eng_build_nodes(&b);
     if (status == NMO_OK) {
         status = eng_build_io_links(&b);
