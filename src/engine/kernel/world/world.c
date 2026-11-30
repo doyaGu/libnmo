@@ -38,19 +38,15 @@ nmo_status_t nmo_world_create(const nmo_type_registry_t *types, nmo_allocator_t 
         const nmo_type_descriptor_t *type = nmo_type_query_find_by_class_id(types, cid);
         layer[cid] = type != NULL && type->class_id == cid;
     }
-    nmo_world_t *world = nmo_alloc(allocator, sizeof(*world), _Alignof(nmo_world_t));
+    /* Build every class's row in scratch memory, then keep only the rows in use (row 0: none) */
     const size_t table_bytes = (size_t)NMO_WORLD_COMPONENT_MAX * NMO_WORLD_COMPONENT_MAX;
-    uint8_t *rows = nmo_alloc(allocator, table_bytes, 1);
-    if (world == NULL || rows == NULL) {
-        nmo_free(allocator, world);
-        nmo_free(allocator, rows);
-        return NMO_ERR_NOMEM;
-    }
-    *world = (nmo_world_t){.backend = backend, .impl = impl, .types = types, .rows = rows};
-    memset(rows, NMO_WORLD_NO_COLUMN, NMO_WORLD_COMPONENT_MAX);
+    uint8_t *scratch = malloc(table_bytes);
+    if (scratch == NULL) return NMO_ERR_NOMEM;
+    uint8_t row_of[NMO_WORLD_COMPONENT_MAX] = {0};
+    memset(scratch, NMO_WORLD_NO_COLUMN, NMO_WORLD_COMPONENT_MAX);
     size_t count = 1;
     for (nmo_class_id_t cid = 1; cid < NMO_WORLD_COMPONENT_MAX; cid++) {
-        uint8_t *row = rows + count * NMO_WORLD_COMPONENT_MAX;
+        uint8_t *row = scratch + count * NMO_WORLD_COMPONENT_MAX;
         memset(row, NMO_WORLD_NO_COLUMN, NMO_WORLD_COMPONENT_MAX);
         bool any = false;
         for (nmo_class_id_t base = 1; base < NMO_WORLD_COMPONENT_MAX; base++) {
@@ -59,8 +55,20 @@ nmo_status_t nmo_world_create(const nmo_type_registry_t *types, nmo_allocator_t 
                 any = true;
             }
         }
-        if (any) world->row_of[cid] = (uint8_t)count++;
+        if (any) row_of[cid] = (uint8_t)count++;
     }
+    nmo_world_t *world = nmo_alloc(allocator, sizeof(*world), _Alignof(nmo_world_t));
+    uint8_t *rows = nmo_alloc(allocator, count * NMO_WORLD_COMPONENT_MAX, 1);
+    if (world == NULL || rows == NULL) {
+        free(scratch);
+        nmo_free(allocator, world);
+        nmo_free(allocator, rows);
+        return NMO_ERR_NOMEM;
+    }
+    memcpy(rows, scratch, count * NMO_WORLD_COMPONENT_MAX);
+    free(scratch);
+    *world = (nmo_world_t){.backend = backend, .impl = impl, .types = types, .rows = rows};
+    memcpy(world->row_of, row_of, sizeof(row_of));
     *out = world;
     return NMO_OK;
 }
