@@ -441,6 +441,51 @@ nmo_status_t nmo_level_scene_add_like(
     return nmo_level_scene_join(state, arena, object_id, like_id, NULL);
 }
 
+nmo_status_t nmo_level_scene_set_object_flags(
+    nmo_level_state_t *state,
+    nmo_arena_t *arena,
+    nmo_object_id_t object_id,
+    uint32_t flags)
+{
+    if (state == NULL || arena == NULL || object_id == 0u) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    nmo_chunk_t *sub = state->level_scene_chunk;
+    if (sub == NULL || state->level_scene_id_count == 0) {
+        return NMO_ERR_NOT_FOUND;
+    }
+    nmo_scene_state_t *scene = nmo_arena_alloc(arena, sizeof(*scene), _Alignof(nmo_scene_state_t));
+    if (scene == NULL || nmo_scene_vtable.create(scene, NULL, NULL) != NMO_OK) {
+        return NMO_ERR_NOMEM;
+    }
+    nmo_chunk_t *runtime = nmo_chunk_clone(sub, arena);
+    nmo_status_t status = runtime != NULL ? NMO_OK : NMO_ERR_NOMEM;
+    if (status == NMO_OK) {
+        runtime->chunk_options &= ~(uint32_t)NMO_CHUNK_OPTION_FILE;
+        nmo_chunk_set_file_context(runtime, NULL);
+        status = nmo_chunk_start_read(runtime);
+    }
+    if (status == NMO_OK) status = nmo_scene_deserialize(scene, runtime, NULL, NULL);
+    nmo_scene_object_desc_t *present = NULL;
+    nmo_scene_object_desc_t *descs =
+        status == NMO_OK ? (nmo_scene_object_desc_t *)scene->object_descs.data : NULL;
+    for (size_t i = 0; descs != NULL && i < scene->object_descs.count; ++i) {
+        if (nmo_ref_runtime_id(&descs[i].ref) == object_id) {
+            present = &descs[i];
+            break;
+        }
+    }
+    if (status == NMO_OK && present == NULL) {
+        status = NMO_ERR_NOT_FOUND;
+    }
+    if (status == NMO_OK) {
+        present->flags = flags;
+        status = nmo_level_scene_set(state, arena, scene);
+    }
+    nmo_scene_vtable.destroy(scene, NULL, NULL);
+    return status;
+}
+
 nmo_status_t nmo_level_scene_set(
     nmo_level_state_t *state,
     nmo_arena_t *arena,

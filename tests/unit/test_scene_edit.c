@@ -523,6 +523,64 @@ TEST(scene_edit, edits_explicit_scene_types)
     scene_edit_fixture_destroy(&fixture);
 }
 
+TEST(scene_edit, updates_object_flags_in_scene_and_level_scene_with_rollback)
+{
+    scene_edit_fixture_t fixture = {0};
+    scene_edit_fixture_create(&fixture);
+
+    nmo_object_id_t level_id = 0u;
+    nmo_object_id_t scene_id = 0u;
+    nmo_object_id_t object_id = 0u;
+    nmo_document_edit_t *edit = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(fixture.document, "setup", &edit));
+    ASSERT_EQ(NMO_OK,
+              nmo_object_edit_create(
+                  edit,
+                  &(nmo_object_create_desc_t){.class_id = NMO_CID_LEVEL, .name = "Level"},
+                  &level_id));
+    ASSERT_EQ(NMO_OK,
+              nmo_object_edit_create(
+                  edit,
+                  &(nmo_object_create_desc_t){.class_id = NMO_CID_SCENE, .name = "Scene"},
+                  &scene_id));
+    ASSERT_EQ(NMO_OK,
+              nmo_object_edit_create(
+                  edit,
+                  &(nmo_object_create_desc_t){.class_id = NMO_CID_3DENTITY, .name = "Actor"},
+                  &object_id));
+    ASSERT_EQ(NMO_OK,
+              nmo_scene_edit_add_object(
+                  edit,
+                  scene_id,
+                  object_id,
+                  NMO_SCENE_MEMBERSHIP_ACTIVE | NMO_SCENE_MEMBERSHIP_START_ACTIVE));
+    ASSERT_EQ(NMO_OK, nmo_scene_edit_set_level_scene(edit, level_id, scene_id));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
+
+    const uint32_t inactive = CK_SCENEOBJECT_START_DEACTIVATE | CK_SCENEOBJECT_START_RESET;
+    nmo_scene_state_t *scene_state =
+        (nmo_scene_state_t *)nmo_object_get_state(find_one_or_null(fixture.document, scene_id));
+    ASSERT_NOT_NULL(scene_state);
+
+    /* Rolled back edit leaves the original START_ACTIVATE flags intact. */
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(fixture.document, "rollback flags", &edit));
+    ASSERT_EQ(NMO_OK, nmo_scene_edit_set_object_flags(edit, object_id, inactive));
+    const nmo_scene_object_desc_t *descs =
+        NMO_ARRAY_DATA(nmo_scene_object_desc_t, &scene_state->object_descs);
+    ASSERT_EQ(inactive, descs[0].flags);
+    nmo_document_edit_rollback(edit);
+    ASSERT_TRUE((descs[0].flags & CK_SCENEOBJECT_START_ACTIVATE) != 0u);
+
+    /* Committed edit updates both the CKScene and the CKLevel embedded scene. */
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(fixture.document, "deactivate", &edit));
+    ASSERT_EQ(NMO_OK, nmo_scene_edit_set_object_flags(edit, object_id, inactive));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
+    ASSERT_EQ(inactive, descs[0].flags);
+    ASSERT_TRUE((descs[0].flags & CK_SCENEOBJECT_START_ACTIVATE) == 0u);
+
+    scene_edit_fixture_destroy(&fixture);
+}
+
 TEST_MAIN_BEGIN()
 REGISTER_TEST(scene_edit, adds_object_to_scene_membership);
 REGISTER_TEST(scene_edit, rollback_removes_scene_membership);
@@ -532,4 +590,5 @@ REGISTER_TEST(scene_edit, sets_active_camera);
 REGISTER_TEST(scene_edit, rollback_after_settings_and_members_keeps_scene_intact);
 REGISTER_TEST(scene_edit, copies_scene_membership);
 REGISTER_TEST(scene_edit, edits_explicit_scene_types);
+REGISTER_TEST(scene_edit, updates_object_flags_in_scene_and_level_scene_with_rollback);
 TEST_MAIN_END()

@@ -324,6 +324,70 @@ nmo_status_t nmo_scene_edit_add_to_scenes_of(
     return scene_edit_join_scenes_of(edit, object_id, owner_id, &flags);
 }
 
+nmo_status_t nmo_scene_edit_set_object_flags(
+    nmo_document_edit_t *edit,
+    nmo_object_id_t object_id,
+    uint32_t flags)
+{
+    if (edit == NULL || edit->finished || object_id == 0u) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    nmo_object_repository_t *repo = nmo_document_internal_repository(edit->document);
+    nmo_arena_t *arena = nmo_document_internal_arena(edit->document);
+    const nmo_type_registry_t *registry = document_edit_type_registry(edit);
+    if (repo == NULL || arena == NULL || registry == NULL) {
+        return NMO_ERR_INVALID_STATE;
+    }
+    size_t count = nmo_object_repository_get_count(repo);
+    for (size_t i = 0u; i < count; ++i) {
+        nmo_object_t *object = nmo_object_repository_get_by_index(repo, i);
+        if (object == NULL) {
+            continue;
+        }
+        if (nmo_object_get_class_id(object) == NMO_CID_LEVEL) {
+            nmo_level_state_t *level = (nmo_level_state_t *)document_edit_object_state(
+                registry, object, NMO_CID_LEVEL, CKPGUID_LEVEL);
+            if (level == NULL) {
+                continue;
+            }
+            NMO_RETURN_IF_ERROR(nmo_document_edit_snapshot_bytes(
+                edit, &level->level_scene_chunk, sizeof(level->level_scene_chunk)));
+            NMO_RETURN_IF_ERROR(nmo_document_edit_snapshot_bytes(
+                edit, &level->level_scene_id_positions, sizeof(level->level_scene_id_positions)));
+            NMO_RETURN_IF_ERROR(nmo_document_edit_snapshot_bytes(
+                edit, &level->level_scene_id_count, sizeof(level->level_scene_id_count)));
+            nmo_status_t status =
+                nmo_level_scene_set_object_flags(level, arena, object_id, flags);
+            if (status != NMO_OK && status != NMO_ERR_NOT_FOUND) {
+                return status;
+            }
+            if (status == NMO_OK) {
+                nmo_document_edit_mark(edit, NMO_DOCUMENT_EDIT_OBJECT_STATE |
+                                                  NMO_DOCUMENT_EDIT_REFERENCES);
+            }
+            continue;
+        }
+        nmo_scene_state_t *scene = (nmo_scene_state_t *)document_edit_object_state(
+            registry, object, NMO_CID_SCENE, CKPGUID_SCENE);
+        if (scene == NULL) {
+            continue;
+        }
+        nmo_scene_object_desc_t *descs =
+            NMO_ARRAY_DATA(nmo_scene_object_desc_t, &scene->object_descs);
+        size_t existing = nmo_array_size(&scene->object_descs);
+        for (size_t k = 0u; k < existing; ++k) {
+            if (nmo_ref_runtime_id(&descs[k].ref) == object_id) {
+                NMO_RETURN_IF_ERROR(
+                    nmo_document_edit_snapshot_bytes(edit, &descs[k].flags, sizeof(descs[k].flags)));
+                descs[k].flags = flags;
+                nmo_document_edit_mark(edit, NMO_DOCUMENT_EDIT_OBJECT_STATE);
+                break;
+            }
+        }
+    }
+    return NMO_OK;
+}
+
 /* Undo for the environment fields of a scene */
 static nmo_status_t document_edit_snapshot_scene_environment(
     nmo_document_edit_t *edit,

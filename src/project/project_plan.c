@@ -139,6 +139,7 @@ typedef struct project_script_record {
     uint32_t handle;
     uint32_t object_handle;
     char *name;
+    bool active;
     project_script_step_record_t *steps;
     size_t step_count;
     size_t step_capacity;
@@ -842,6 +843,7 @@ nmo_status_t nmo_project_plan_clone(
             dst->handle = src->handle;
             dst->object_handle = src->object_handle;
             dst->name = project_plan_strdup(src->name);
+            dst->active = src->active;
             if (src->name && !dst->name) {
                 nmo_project_plan_destroy(clone);
                 NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
@@ -1630,10 +1632,29 @@ nmo_status_t nmo_project_plan_add_object_script(
     script->handle = handle;
     script->object_handle = object_handle;
     script->name = name_copy;
+    script->active = true;
 
     if (out_script_handle) {
         *out_script_handle = handle;
     }
+    NMO_RETURN_OK();
+}
+
+nmo_status_t nmo_project_plan_script_set_active(
+    nmo_project_plan_t *plan,
+    uint32_t script_handle,
+    bool active)
+{
+    if (!plan || script_handle == 0u) {
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
+                         "plan and script handle are required");
+    }
+    project_script_record_t *script = project_plan_find_script(plan, script_handle);
+    if (!script) {
+        NMO_RETURN_ERROR(NMO_ERR_NOT_FOUND, NMO_SEVERITY_ERROR,
+                         "project script handle not found");
+    }
+    script->active = active;
     NMO_RETURN_OK();
 }
 
@@ -1660,6 +1681,7 @@ nmo_status_t nmo_project_plan_get_script(
     out_script->handle = script->handle;
     out_script->object_handle = script->object_handle;
     out_script->name = script->name;
+    out_script->active = script->active;
     out_script->step_count = script->step_count;
     NMO_RETURN_OK();
 }

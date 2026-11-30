@@ -132,6 +132,17 @@ NMO_API nmo_status_t nmo_level_scene_add_like(
     nmo_object_id_t like_id);
 
 /**
+ * Update the scene descriptor flags of `object_id` in the level's own scene,
+ * keeping its initial value intact. NMO_ERR_NOT_FOUND when the level has no
+ * scene whose ids it knows, or `object_id` is not in it.
+ */
+NMO_API nmo_status_t nmo_level_scene_set_object_flags(
+    nmo_level_state_t *state,
+    nmo_arena_t *arena,
+    nmo_object_id_t object_id,
+    uint32_t flags);
+
+/**
  * Make `scene` the level's own scene: the scene a level launches with, whose
  * objects start active or not by their flags, and whose background, ambient
  * light, fog and starting camera the level shows. Its object ids are runtime

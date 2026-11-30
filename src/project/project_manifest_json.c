@@ -1786,17 +1786,28 @@ static nmo_status_t manifest_parse_scripts(
     yyjson_val *script_obj = NULL;
     yyjson_arr_foreach(scripts, script_index, script_max, script_obj) {
         static const char *const allowed[] = {
-            "name", "debug_output", "template", "message", NULL};
+            "name", "active", "debug_output", "template", "message", NULL};
         const char *name = NULL;
         uint32_t script_handle = 0u;
         NMO_RETURN_IF_ERROR(
             manifest_reject_unknown_fields(script_obj, "script", allowed));
         NMO_RETURN_IF_ERROR(manifest_required_string(script_obj, "name", &name));
+        yyjson_val *active_val = yyjson_obj_get(script_obj, "active");
+        if (active_val && !yyjson_is_bool(active_val)) {
+            NMO_RETURN_ERROR(NMO_ERR_INVALID_FORMAT, NMO_SEVERITY_ERROR,
+                             "manifest script.active must be a boolean");
+        }
         NMO_RETURN_IF_ERROR(nmo_project_plan_add_object_script(
             ctx->plan,
             object_handle,
             name,
             &script_handle));
+        if (active_val) {
+            NMO_RETURN_IF_ERROR(nmo_project_plan_script_set_active(
+                ctx->plan,
+                script_handle,
+                yyjson_get_bool(active_val)));
+        }
 
         const char *template_name = NULL;
         NMO_RETURN_IF_ERROR(manifest_optional_string(

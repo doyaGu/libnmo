@@ -4,6 +4,7 @@
 #include "core/nmo_guid.h"
 #include "object/nmo_class_ids.h"
 #include "object/nmo_object_edit.h"
+#include "object/nmo_scene_edit.h"
 #include "project/nmo_script_authoring.h"
 #include "document/nmo_document_edit.h"
 
@@ -319,6 +320,30 @@ static nmo_status_t project_script_create_root(
     return status;
 }
 
+static nmo_status_t project_script_deactivate_at_start(
+    nmo_document_t *document,
+    nmo_object_id_t behavior_id)
+{
+    const uint32_t flags = CK_SCENEOBJECT_START_DEACTIVATE | CK_SCENEOBJECT_START_RESET;
+    nmo_document_edit_t *edit = NULL;
+    NMO_RETURN_IF_ERROR(nmo_document_edit_begin(document, "project script activity", &edit));
+
+    nmo_status_t status = nmo_scene_edit_set_object_flags(edit, behavior_id, flags);
+    if (status == NMO_OK) {
+        const nmo_object_field_edit_t fields[] = {
+            {"has_single_activity", "true"},
+            {"single_activity_flags", "24"},
+        };
+        status = nmo_object_edit_set_fields(edit, behavior_id, fields, 2u, NULL);
+    }
+    if (status == NMO_OK) {
+        status = nmo_document_edit_commit(edit);
+    } else {
+        nmo_document_edit_rollback(edit);
+    }
+    return status;
+}
+
 nmo_status_t nmo_project_author_scripts(
     nmo_document_t *document,
     const nmo_project_plan_t *plan,
@@ -348,6 +373,9 @@ nmo_status_t nmo_project_author_scripts(
             script.name,
             &behavior_id,
             &start_id));
+        if (!script.active) {
+            NMO_RETURN_IF_ERROR(project_script_deactivate_at_start(document, behavior_id));
+        }
 
         for (size_t j = 0u; j < script.step_count; ++j) {
             nmo_project_script_step_desc_t step = {0};

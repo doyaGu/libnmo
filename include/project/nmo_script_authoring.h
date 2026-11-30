@@ -3,6 +3,7 @@
 
 #include "project/nmo_project_plan.h"
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -27,6 +28,7 @@ typedef struct nmo_project_script_desc {
     uint32_t handle;
     uint32_t object_handle;
     const char *name;
+    bool active;
     size_t step_count;
 } nmo_project_script_desc_t;
 
@@ -40,6 +42,11 @@ NMO_API nmo_status_t nmo_project_plan_add_object_script(
     uint32_t object_handle,
     const char *name,
     uint32_t *out_script_handle);
+
+NMO_API nmo_status_t nmo_project_plan_script_set_active(
+    nmo_project_plan_t *plan,
+    uint32_t script_handle,
+    bool active);
 
 NMO_API size_t nmo_project_plan_script_count(
     const nmo_project_plan_t *plan);

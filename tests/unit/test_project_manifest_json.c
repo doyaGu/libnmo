@@ -1461,6 +1461,45 @@ TEST(project_manifest_json, parses_hidden_objects)
     ASSERT_NULL(plan);
 }
 
+TEST(project_manifest_json, parses_script_active_flag)
+{
+    const char *json =
+        "{\"version\":1,\"document\":{\"name\":\"S\"},"
+        "\"scenes\":[{\"name\":\"Level\",\"objects\":[{"
+        "\"name\":\"Host\",\"class\":\"CKBeObject\",\"scripts\":["
+        "{\"name\":\"Starts\"},"
+        "{\"name\":\"Called\",\"active\":false},"
+        "{\"name\":\"ExplicitOn\",\"active\":true}"
+        "]}]}]}";
+    nmo_project_plan_t *plan = NULL;
+    ASSERT_EQ(NMO_OK, nmo_project_manifest_json_read(json, strlen(json), &plan));
+    ASSERT_NOT_NULL(plan);
+    ASSERT_EQ(3u, nmo_project_plan_script_count(plan));
+
+    nmo_project_script_desc_t s = {0};
+    ASSERT_EQ(NMO_OK, nmo_project_plan_get_script(plan, 0u, &s));
+    ASSERT_TRUE(s.active);
+    ASSERT_EQ(NMO_OK, nmo_project_plan_get_script(plan, 1u, &s));
+    ASSERT_FALSE(s.active);
+    ASSERT_EQ(NMO_OK, nmo_project_plan_get_script(plan, 2u, &s));
+    ASSERT_TRUE(s.active);
+
+    nmo_project_plan_t *cloned = NULL;
+    ASSERT_EQ(NMO_OK, nmo_project_plan_clone(plan, &cloned));
+    ASSERT_EQ(NMO_OK, nmo_project_plan_get_script(cloned, 1u, &s));
+    ASSERT_FALSE(s.active);
+    nmo_project_plan_destroy(cloned);
+    nmo_project_plan_destroy(plan);
+
+    const char *bad =
+        "{\"version\":1,\"document\":{\"name\":\"S\"},"
+        "\"scenes\":[{\"name\":\"Level\",\"objects\":[{"
+        "\"name\":\"Host\",\"class\":\"CKBeObject\",\"scripts\":["
+        "{\"name\":\"Bad\",\"active\":\"no\"}]}]}]}";
+    ASSERT_EQ(NMO_ERR_INVALID_FORMAT, nmo_project_manifest_json_read(bad, strlen(bad), &plan));
+    ASSERT_NULL(plan);
+}
+
 TEST_MAIN_BEGIN()
 REGISTER_TEST(project_manifest_json, parses_minimal_visible_scene);
 REGISTER_TEST(project_manifest_json, parses_named_obj_materials);
@@ -1501,4 +1540,5 @@ REGISTER_TEST(project_manifest_json, parses_external_texture_save);
 REGISTER_TEST(project_manifest_json, parses_shared_materials);
 REGISTER_TEST(project_manifest_json, rejects_bad_texture_format_and_alpha_ref);
 REGISTER_TEST(project_manifest_json, parses_hidden_objects);
+REGISTER_TEST(project_manifest_json, parses_script_active_flag);
 TEST_MAIN_END()

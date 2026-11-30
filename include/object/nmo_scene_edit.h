@@ -52,6 +52,13 @@ NMO_API nmo_status_t nmo_scene_edit_add_to_scenes_of(
     nmo_object_id_t object_id,
     nmo_object_id_t owner_id);
 
+/* Update `object_id`'s scene descriptor flags (CK_SCENEOBJECT_*) in every
+ * scene it belongs to, including the level's own scene. */
+NMO_API nmo_status_t nmo_scene_edit_set_object_flags(
+    nmo_document_edit_t *edit,
+    nmo_object_id_t object_id,
+    uint32_t flags);
+
 /* Make level `level_id`'s own scene, the one it launches with, a copy of
  * scene `scene_id` as it is now: its objects and their flags, background,
  * ambient light, fog and starting camera. */
