@@ -337,17 +337,20 @@ if(TARGET nmo_cli)
         ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_completion.c
     )
 
+    # Compile the mirrored CLI/REPL sources once and share across both REPL tests.
+    add_library(nmo_cli_repl_lib STATIC ${REPL_COMMAND_MIRROR_SOURCES})
+    # nmo_cli generates the analyses nmo_cmd_script_analyze.c includes.
+    add_dependencies(nmo_cli_repl_lib nmo_cli)
+    target_include_directories(nmo_cli_repl_lib PUBLIC ${PROJECT_SOURCE_DIR}/cli
+                               ${PROJECT_BINARY_DIR}/cli)
+    target_link_libraries(nmo_cli_repl_lib PUBLIC nmo_project nmo_lua nmo yyjson
+                          PRIVATE nmo_cli_behavior_run)
+
     add_executable(test_repl_write_commands
         test_repl_write_commands.c
         write_semantic_probe.c
-        ${REPL_COMMAND_MIRROR_SOURCES}
     )
-    # nmo_cli generates the analyses nmo_cmd_script_analyze.c includes.
-    add_dependencies(test_repl_write_commands nmo_cli)
-    target_include_directories(test_repl_write_commands PRIVATE ${PROJECT_SOURCE_DIR}/cli
-                               ${PROJECT_BINARY_DIR}/cli)
-    target_link_libraries(test_repl_write_commands PRIVATE nmo_project nmo_lua nmo_cli_behavior_run
-                          nmo test_framework yyjson)
+    target_link_libraries(test_repl_write_commands PRIVATE nmo_cli_repl_lib test_framework)
     add_test(NAME test_repl_write_commands COMMAND test_repl_write_commands)
     set_tests_properties(test_repl_write_commands PROPERTIES SKIP_RETURN_CODE 77)
     set_tests_properties(test_repl_write_commands PROPERTIES
@@ -356,16 +359,11 @@ if(TARGET nmo_cli)
 
     add_executable(test_repl_read_commands
         test_repl_read_commands.c
-        ${REPL_COMMAND_MIRROR_SOURCES}
     )
-    add_dependencies(test_repl_read_commands nmo_cli)
-    target_include_directories(test_repl_read_commands PRIVATE ${PROJECT_SOURCE_DIR}/cli
-                               ${PROJECT_BINARY_DIR}/cli)
     target_compile_definitions(test_repl_read_commands PRIVATE
         NMO_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
     )
-    target_link_libraries(test_repl_read_commands PRIVATE nmo_project nmo_lua nmo_cli_behavior_run
-                          nmo test_framework yyjson)
+    target_link_libraries(test_repl_read_commands PRIVATE nmo_cli_repl_lib test_framework)
     add_test(NAME test_repl_read_commands COMMAND test_repl_read_commands)
     set_tests_properties(test_repl_read_commands PROPERTIES SKIP_RETURN_CODE 77)
     set_tests_properties(test_repl_read_commands PROPERTIES
