@@ -1034,12 +1034,14 @@ static nmo_status_t project_report_populate_diff(
             document_name));
     }
 
-    for (size_t i = 0u; i < nmo_project_plan_scene_count(plan); ++i) {
-        nmo_project_scene_desc_t scene = {0};
-        NMO_RETURN_IF_ERROR(nmo_project_plan_get_scene(plan, i, &scene));
-        NMO_RETURN_IF_ERROR(project_report_add_created(
-            &report->scene_diff,
-            scene.name));
+    if (nmo_project_plan_document_kind(plan) != NMO_PROJECT_DOCUMENT_OBJECTS) {
+        for (size_t i = 0u; i < nmo_project_plan_scene_count(plan); ++i) {
+            nmo_project_scene_desc_t scene = {0};
+            NMO_RETURN_IF_ERROR(nmo_project_plan_get_scene(plan, i, &scene));
+            NMO_RETURN_IF_ERROR(project_report_add_created(
+                &report->scene_diff,
+                scene.name));
+        }
     }
 
     for (size_t i = 0u; i < nmo_project_plan_object_count(plan); ++i) {
@@ -1510,7 +1512,7 @@ nmo_status_t nmo_project_executor_execute_to_file_in(
 
     nmo_context_retain(ctx); /* released with the rest below */
 
-    const nmo_file_info_t generated_info = {.file_version = 9u};
+    const nmo_file_info_t generated_info = {.file_version = 8u};
     nmo_document_t *document = nmo_document_create(
         ctx, &(nmo_document_desc_t){.file_info = &generated_info});
     if (!document) {
@@ -1527,35 +1529,39 @@ nmo_status_t nmo_project_executor_execute_to_file_in(
         return status;
     }
 
-    nmo_object_id_t root_id = 0;
-    nmo_object_create_desc_t root = {
-        .class_id = NMO_CID_OBJECT,
-        .name = nmo_project_plan_document_name(plan),
-        .type_guid = NMO_GUID_NULL,
-    };
-    status = nmo_object_edit_create(
-        edit,
-        &root,
-        &root_id);
-    if (status != NMO_OK) {
-        nmo_last_error_saved_t *error = nmo_last_error_save();
-        nmo_document_edit_rollback(edit);
-        nmo_document_release(document);
-        nmo_context_release(ctx);
-        nmo_last_error_restore(error);
-        return status;
-    }
-
-    /* CKLevel: what a player loads and launches, through its own scene */
+    const bool is_objects =
+        nmo_project_plan_document_kind(plan) == NMO_PROJECT_DOCUMENT_OBJECTS;
     nmo_object_id_t level_id = 0;
-    status = nmo_object_edit_create(
-        edit,
-        &(nmo_object_create_desc_t){
-            .class_id = NMO_CID_LEVEL,
+    if (!is_objects) {
+        nmo_object_id_t root_id = 0;
+        nmo_object_create_desc_t root = {
+            .class_id = NMO_CID_OBJECT,
             .name = nmo_project_plan_document_name(plan),
             .type_guid = NMO_GUID_NULL,
-        },
-        &level_id);
+        };
+        status = nmo_object_edit_create(
+            edit,
+            &root,
+            &root_id);
+        if (status != NMO_OK) {
+            nmo_last_error_saved_t *error = nmo_last_error_save();
+            nmo_document_edit_rollback(edit);
+            nmo_document_release(document);
+            nmo_context_release(ctx);
+            nmo_last_error_restore(error);
+            return status;
+        }
+
+        /* CKLevel: what a player loads and launches, through its own scene */
+        status = nmo_object_edit_create(
+            edit,
+            &(nmo_object_create_desc_t){
+                .class_id = NMO_CID_LEVEL,
+                .name = nmo_project_plan_document_name(plan),
+                .type_guid = NMO_GUID_NULL,
+            },
+            &level_id);
+    }
 
     nmo_project_runtime_object_t *objects = NULL;
     size_t object_count = 0u;

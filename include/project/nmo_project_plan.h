@@ -20,6 +20,13 @@ extern "C" {
 
 typedef struct nmo_project_plan nmo_project_plan_t;
 
+typedef enum nmo_project_document_kind {
+    /* Playable composition (.cmo): creates root CKObject, CKLevel and CKScene(s). */
+    NMO_PROJECT_DOCUMENT_COMPOSITION = 0,
+    /* Object library (.nmo): authors objects, assets, groups and scripts only. */
+    NMO_PROJECT_DOCUMENT_OBJECTS = 1
+} nmo_project_document_kind_t;
+
 typedef struct nmo_project_scene_desc {
     uint32_t handle;
     const char *name;
@@ -182,6 +189,13 @@ NMO_API nmo_status_t nmo_project_plan_set_document_name(
     const char *name);
 
 NMO_API const char *nmo_project_plan_document_name(
+    const nmo_project_plan_t *plan);
+
+NMO_API nmo_status_t nmo_project_plan_set_document_kind(
+    nmo_project_plan_t *plan,
+    nmo_project_document_kind_t kind);
+
+NMO_API nmo_project_document_kind_t nmo_project_plan_document_kind(
     const nmo_project_plan_t *plan);
 
 NMO_API size_t nmo_project_plan_scene_count(

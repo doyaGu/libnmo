@@ -1500,6 +1500,32 @@ TEST(project_manifest_json, parses_script_active_flag)
     ASSERT_NULL(plan);
 }
 
+TEST(project_manifest_json, parses_document_kind)
+{
+    const char *default_json =
+        "{\"version\":1,\"document\":{\"name\":\"Comp\"},\"scenes\":[]}";
+    nmo_project_plan_t *plan = NULL;
+    ASSERT_EQ(NMO_OK, nmo_project_manifest_json_read(default_json, strlen(default_json), &plan));
+    ASSERT_EQ(NMO_PROJECT_DOCUMENT_COMPOSITION, nmo_project_plan_document_kind(plan));
+    nmo_project_plan_destroy(plan);
+
+    const char *objects_json =
+        "{\"version\":1,\"document\":{\"name\":\"Level_01\",\"kind\":\"objects\"},\"scenes\":[]}";
+    ASSERT_EQ(NMO_OK, nmo_project_manifest_json_read(objects_json, strlen(objects_json), &plan));
+    ASSERT_EQ(NMO_PROJECT_DOCUMENT_OBJECTS, nmo_project_plan_document_kind(plan));
+    nmo_project_plan_t *cloned = NULL;
+    ASSERT_EQ(NMO_OK, nmo_project_plan_clone(plan, &cloned));
+    ASSERT_EQ(NMO_PROJECT_DOCUMENT_OBJECTS, nmo_project_plan_document_kind(cloned));
+    nmo_project_plan_destroy(cloned);
+    nmo_project_plan_destroy(plan);
+
+    const char *bad_json =
+        "{\"version\":1,\"document\":{\"name\":\"Bad\",\"kind\":\"library\"},\"scenes\":[]}";
+    ASSERT_EQ(NMO_ERR_INVALID_FORMAT,
+              nmo_project_manifest_json_read(bad_json, strlen(bad_json), &plan));
+    ASSERT_NULL(plan);
+}
+
 TEST_MAIN_BEGIN()
 REGISTER_TEST(project_manifest_json, parses_minimal_visible_scene);
 REGISTER_TEST(project_manifest_json, parses_named_obj_materials);
@@ -1541,4 +1567,5 @@ REGISTER_TEST(project_manifest_json, parses_shared_materials);
 REGISTER_TEST(project_manifest_json, rejects_bad_texture_format_and_alpha_ref);
 REGISTER_TEST(project_manifest_json, parses_hidden_objects);
 REGISTER_TEST(project_manifest_json, parses_script_active_flag);
+REGISTER_TEST(project_manifest_json, parses_document_kind);
 TEST_MAIN_END()

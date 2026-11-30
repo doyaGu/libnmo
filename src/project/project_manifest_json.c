@@ -2874,7 +2874,7 @@ static nmo_status_t manifest_parse_root(
 {
     static const char *const root_allowed[] = {
         "version", "output", "document", "materials", "scenes", "groups", NULL};
-    static const char *const document_allowed[] = {"name", NULL};
+    static const char *const document_allowed[] = {"name", "kind", NULL};
     NMO_RETURN_IF_ERROR(manifest_reject_unknown_fields(root, "root", root_allowed));
 
     yyjson_val *version = yyjson_obj_get(root, "version");
@@ -2899,6 +2899,20 @@ static nmo_status_t manifest_parse_root(
     const char *document_name = NULL;
     NMO_RETURN_IF_ERROR(manifest_required_string(document, "name", &document_name));
     NMO_RETURN_IF_ERROR(nmo_project_plan_set_document_name(ctx->plan, document_name));
+    const char *document_kind = NULL;
+    NMO_RETURN_IF_ERROR(manifest_optional_string(document, "kind", &document_kind));
+    if (document_kind) {
+        if (strcmp(document_kind, "composition") == 0) {
+            NMO_RETURN_IF_ERROR(nmo_project_plan_set_document_kind(
+                ctx->plan, NMO_PROJECT_DOCUMENT_COMPOSITION));
+        } else if (strcmp(document_kind, "objects") == 0) {
+            NMO_RETURN_IF_ERROR(nmo_project_plan_set_document_kind(
+                ctx->plan, NMO_PROJECT_DOCUMENT_OBJECTS));
+        } else {
+            NMO_RETURN_ERROR(NMO_ERR_INVALID_FORMAT, NMO_SEVERITY_ERROR,
+                             "manifest document.kind must be 'composition' or 'objects'");
+        }
+    }
 
     NMO_RETURN_IF_ERROR(manifest_parse_shared_materials(
         ctx,

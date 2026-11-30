@@ -1194,6 +1194,33 @@ TEST(project_validator, reports_shared_material_issues)
     nmo_project_plan_destroy(plan);
 }
 
+TEST(project_validator, rejects_scene_settings_in_objects_document)
+{
+    const char *json =
+        "{"
+        "\"version\":1,"
+        "\"document\":{\"name\":\"Level_01\",\"kind\":\"objects\"},"
+        "\"scenes\":[{"
+            "\"name\":\"Level_01\","
+            "\"startup_active\":true,"
+            "\"environment\":{\"background_color\":[0.1,0.2,0.3,1.0]},"
+            "\"objects\":["
+                "{\"name\":\"Floor\",\"class\":\"CK3dObject\"}"
+            "]"
+        "}]"
+        "}";
+
+    nmo_project_plan_t *plan = NULL;
+    nmo_project_validation_report_t report;
+    ASSERT_EQ(NMO_OK, nmo_project_manifest_json_read(json, strlen(json), &plan));
+    nmo_project_validation_report_init(&report);
+    ASSERT_EQ(NMO_OK, nmo_project_validate_plan(plan, &report));
+    ASSERT_FALSE(report.ok);
+    ASSERT_TRUE(nmo_project_validation_contains(&report, "objects_document_scene_settings"));
+    nmo_project_validation_report_dispose(&report);
+    nmo_project_plan_destroy(plan);
+}
+
 TEST_MAIN_BEGIN()
 REGISTER_TEST(project_validator, rejects_missing_document_name);
 REGISTER_TEST(project_validator, accepts_named_empty_project);
@@ -1221,4 +1248,5 @@ REGISTER_TEST(project_validator, reports_invalid_objectanimation_controller_payl
 REGISTER_TEST(project_validator, accepts_missing_external_texture_file);
 REGISTER_TEST(project_validator, reports_group_issues);
 REGISTER_TEST(project_validator, reports_shared_material_issues);
+REGISTER_TEST(project_validator, rejects_scene_settings_in_objects_document);
 TEST_MAIN_END()

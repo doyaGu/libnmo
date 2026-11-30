@@ -306,11 +306,13 @@ nmo_status_t nmo_project_author_scenes(
     *out_objects = NULL;
     *out_object_count = 0u;
 
+    const bool author_scenes =
+        nmo_project_plan_document_kind(plan) != NMO_PROJECT_DOCUMENT_OBJECTS;
     project_authored_scene_t *authored_scenes = NULL;
     nmo_project_runtime_object_t *authored_objects = NULL;
     size_t scene_count = nmo_project_plan_scene_count(plan);
     size_t object_count = nmo_project_plan_object_count(plan);
-    if (scene_count > 0u) {
+    if (author_scenes && scene_count > 0u) {
         authored_scenes = (project_authored_scene_t *)calloc(
             scene_count,
             sizeof(*authored_scenes));
@@ -321,36 +323,38 @@ nmo_status_t nmo_project_author_scenes(
     }
 
     nmo_status_t status = NMO_OK;
-    for (size_t i = 0; i < scene_count; ++i) {
-        nmo_project_scene_desc_t scene = {0};
-        status = nmo_project_plan_get_scene(plan, i, &scene);
-        if (status != NMO_OK) {
-            goto cleanup;
-        }
+    if (author_scenes) {
+        for (size_t i = 0; i < scene_count; ++i) {
+            nmo_project_scene_desc_t scene = {0};
+            status = nmo_project_plan_get_scene(plan, i, &scene);
+            if (status != NMO_OK) {
+                goto cleanup;
+            }
 
-        nmo_object_id_t scene_id = 0;
-        nmo_object_create_desc_t scene_create = {
-            .class_id = NMO_CID_SCENE,
-            .name = scene.name,
-            .type_guid = NMO_GUID_NULL,
-        };
-        status = nmo_object_edit_create(
-            edit,
-            &scene_create,
-            &scene_id);
-        if (status != NMO_OK) {
-            goto cleanup;
-        }
+            nmo_object_id_t scene_id = 0;
+            nmo_object_create_desc_t scene_create = {
+                .class_id = NMO_CID_SCENE,
+                .name = scene.name,
+                .type_guid = NMO_GUID_NULL,
+            };
+            status = nmo_object_edit_create(
+                edit,
+                &scene_create,
+                &scene_id);
+            if (status != NMO_OK) {
+                goto cleanup;
+            }
 
-        authored_scenes[i].plan_handle = scene.handle;
-        authored_scenes[i].object_id = scene_id;
+            authored_scenes[i].plan_handle = scene.handle;
+            authored_scenes[i].object_id = scene_id;
 
-        status = project_authoring_set_scene_environment(
-            edit,
-            scene_id,
-            &scene);
-        if (status != NMO_OK) {
-            goto cleanup;
+            status = project_authoring_set_scene_environment(
+                edit,
+                scene_id,
+                &scene);
+            if (status != NMO_OK) {
+                goto cleanup;
+            }
         }
     }
 
@@ -389,30 +393,32 @@ nmo_status_t nmo_project_author_scenes(
         authored_objects[i].object_id = object_id;
     }
 
-    for (size_t i = 0; i < scene_count; ++i) {
-        nmo_project_scene_desc_t scene = {0};
-        status = nmo_project_plan_get_scene(plan, i, &scene);
-        if (status != NMO_OK) {
-            goto cleanup;
-        }
-        if (scene.active_camera_handle == 0u) {
-            continue;
-        }
-        nmo_object_id_t scene_id = authored_scenes[i].object_id;
-        nmo_object_id_t camera_id = project_authoring_find_object_id(
-            authored_objects,
-            object_count,
-            scene.active_camera_handle);
-        if (scene_id == 0u || camera_id == 0u) {
-            status = NMO_ERR_INVALID_ARGUMENT;
-            goto cleanup;
-        }
-        status = project_authoring_set_scene_active_camera(
-            edit,
-            scene_id,
-            camera_id);
-        if (status != NMO_OK) {
-            goto cleanup;
+    if (author_scenes) {
+        for (size_t i = 0; i < scene_count; ++i) {
+            nmo_project_scene_desc_t scene = {0};
+            status = nmo_project_plan_get_scene(plan, i, &scene);
+            if (status != NMO_OK) {
+                goto cleanup;
+            }
+            if (scene.active_camera_handle == 0u) {
+                continue;
+            }
+            nmo_object_id_t scene_id = authored_scenes[i].object_id;
+            nmo_object_id_t camera_id = project_authoring_find_object_id(
+                authored_objects,
+                object_count,
+                scene.active_camera_handle);
+            if (scene_id == 0u || camera_id == 0u) {
+                status = NMO_ERR_INVALID_ARGUMENT;
+                goto cleanup;
+            }
+            status = project_authoring_set_scene_active_camera(
+                edit,
+                scene_id,
+                camera_id);
+            if (status != NMO_OK) {
+                goto cleanup;
+            }
         }
     }
 
@@ -544,7 +550,7 @@ nmo_status_t nmo_project_author_scenes(
             }
         }
 
-        if (object.scene_handle != 0u) {
+        if (author_scenes && object.scene_handle != 0u) {
             nmo_object_id_t scene_id = project_authoring_find_scene_id(
                 authored_scenes,
                 scene_count,
@@ -564,7 +570,7 @@ nmo_status_t nmo_project_author_scenes(
         }
     }
 
-    if (level_id != 0u && scene_count > 0u) {
+    if (author_scenes && level_id != 0u && scene_count > 0u) {
         status = nmo_scene_edit_set_level_scene(edit, level_id, authored_scenes[0].object_id);
     }
 

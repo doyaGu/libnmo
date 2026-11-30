@@ -147,6 +147,7 @@ typedef struct project_script_record {
 
 struct nmo_project_plan {
     char *document_name;
+    nmo_project_document_kind_t document_kind;
     project_scene_record_t *scenes;
     size_t scene_count;
     size_t scene_capacity;
@@ -532,6 +533,7 @@ nmo_status_t nmo_project_plan_clone(
                              "failed to clone document name");
         }
     }
+    clone->document_kind = plan->document_kind;
     clone->next_scene_handle = plan->next_scene_handle;
     clone->next_object_handle = plan->next_object_handle;
     clone->next_script_handle = plan->next_script_handle;
@@ -953,6 +955,29 @@ nmo_status_t nmo_project_plan_set_document_name(
 const char *nmo_project_plan_document_name(const nmo_project_plan_t *plan)
 {
     return plan ? plan->document_name : NULL;
+}
+
+nmo_status_t nmo_project_plan_set_document_kind(
+    nmo_project_plan_t *plan,
+    nmo_project_document_kind_t kind)
+{
+    if (!plan) {
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
+                         "plan is required");
+    }
+    if (kind != NMO_PROJECT_DOCUMENT_COMPOSITION &&
+        kind != NMO_PROJECT_DOCUMENT_OBJECTS) {
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
+                         "unsupported project document kind");
+    }
+    plan->document_kind = kind;
+    NMO_RETURN_OK();
+}
+
+nmo_project_document_kind_t nmo_project_plan_document_kind(
+    const nmo_project_plan_t *plan)
+{
+    return plan ? plan->document_kind : NMO_PROJECT_DOCUMENT_COMPOSITION;
 }
 
 size_t nmo_project_plan_scene_count(const nmo_project_plan_t *plan)

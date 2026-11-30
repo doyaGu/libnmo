@@ -1,4 +1,5 @@
 #include "test_framework.h"
+#include "document/nmo_document_file_state.h"
 #include "document/nmo_document_load.h"
 #include "object/builtin/nmo_group_schemas.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
@@ -543,6 +544,84 @@ TEST(scene_authoring, executor_saves_hidden_objects)
     remove(output_path);
 }
 
+TEST(scene_authoring, executor_writes_v8_and_objects_kind_without_level_wrapper)
+{
+    const char *output_path = "test_scene_authoring_objects_v8.nmo";
+    nmo_project_plan_t *plan = NULL;
+    uint32_t scene = 0u;
+    uint32_t floor_obj = 0u;
+    uint32_t group = 0u;
+
+    ASSERT_EQ(NMO_OK, nmo_project_plan_create(&plan));
+    ASSERT_EQ(NMO_OK, nmo_project_plan_set_document_name(plan, "Level_01"));
+    ASSERT_EQ(NMO_OK, nmo_project_plan_set_document_kind(plan, NMO_PROJECT_DOCUMENT_OBJECTS));
+    ASSERT_EQ(NMO_OK, nmo_project_plan_add_scene(plan, "Level_01", &scene));
+    ASSERT_EQ(NMO_OK, nmo_project_plan_add_object(
+                          plan,
+                          &(nmo_project_object_spec_t){
+                              .scene_handle = scene,
+                              .class_id = NMO_CID_3DOBJECT,
+                              .name = "A01_Floor_01",
+                              .flags = NMO_PROJECT_OBJECT_FLAG_ACTIVE,
+                              .has_position = true,
+                              .position = {10.0f, 0.0f, -5.0f},
+                          },
+                          &floor_obj));
+    ASSERT_EQ(NMO_OK, nmo_project_plan_add_group(plan, "Phys_Floors", &group));
+    ASSERT_EQ(NMO_OK, nmo_project_plan_add_group_member(plan, group, floor_obj));
+
+    nmo_project_report_t report;
+    nmo_project_report_init(&report);
+    ASSERT_EQ(NMO_OK, nmo_project_executor_execute_to_file(plan, output_path, &report));
+    ASSERT_TRUE(report.ok);
+    ASSERT_EQ(0u, report.scene_diff.created.count);
+    ASSERT_TRUE(nmo_project_report_diff_has_created_object(&report, "A01_Floor_01"));
+
+    nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
+    ASSERT_NOT_NULL(ctx);
+    nmo_document_t *doc = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, NULL, &doc));
+
+    nmo_file_info_t info = nmo_document_get_file_info(doc);
+    ASSERT_EQ(8u, info.file_version);
+
+    size_t count = 0u;
+    ASSERT_EQ(NMO_OK, nmo_object_query_count(doc, &(nmo_object_query_t){.class_id = NMO_CID_OBJECT}, &count));
+    ASSERT_EQ(0u, count);
+    ASSERT_EQ(NMO_OK, nmo_object_query_count(doc, &(nmo_object_query_t){.class_id = NMO_CID_LEVEL}, &count));
+    ASSERT_EQ(0u, count);
+    ASSERT_EQ(NMO_OK, nmo_object_query_count(doc, &(nmo_object_query_t){.class_id = NMO_CID_SCENE}, &count));
+    ASSERT_EQ(0u, count);
+    ASSERT_EQ(NMO_OK, nmo_object_query_count(doc, &(nmo_object_query_t){.class_id = NMO_CID_3DOBJECT}, &count));
+    ASSERT_EQ(1u, count);
+    ASSERT_EQ(NMO_OK, nmo_object_query_count(doc, &(nmo_object_query_t){.class_id = NMO_CID_GROUP}, &count));
+    ASSERT_EQ(1u, count);
+
+    nmo_object_t *object = NULL;
+    ASSERT_EQ(NMO_OK, nmo_object_query_find_first(
+                          doc,
+                          &(nmo_object_query_t){
+                              .class_id = NMO_CID_3DOBJECT,
+                              .name = "A01_Floor_01",
+                              .name_mode = NMO_OBJECT_QUERY_NAME_EXACT,
+                          },
+                          &object,
+                          NULL));
+    ASSERT_NOT_NULL(object);
+    const nmo_type_registry_t *registry = nmo_context_get_type_registry(ctx);
+    const nmo_3dentity_state_t *entity = (const nmo_3dentity_state_t *)
+        nmo_type_query_object_get_ancestor_state_by_guid(registry, object, CKPGUID_3DENTITY);
+    ASSERT_NOT_NULL(entity);
+    ASSERT_EQ(0u, entity->moveable_flags & (uint32_t)VX_MOVEABLE_WORLDALIGNED);
+    ASSERT_FLOAT_EQ(10.0f, entity->world_matrix[12], 0.0001f);
+
+    nmo_document_release(doc);
+    nmo_context_release(ctx);
+    nmo_project_report_dispose(&report);
+    nmo_project_plan_destroy(plan);
+    remove(output_path);
+}
+
 TEST_MAIN_BEGIN()
 REGISTER_TEST(scene_authoring, adds_scene_to_project_plan);
 REGISTER_TEST(scene_authoring, clones_scene_metadata);
@@ -554,4 +633,5 @@ REGISTER_TEST(scene_authoring, executor_authors_scene_environment);
 REGISTER_TEST(scene_authoring, stores_and_clones_groups);
 REGISTER_TEST(scene_authoring, executor_authors_groups);
 REGISTER_TEST(scene_authoring, executor_saves_hidden_objects);
+REGISTER_TEST(scene_authoring, executor_writes_v8_and_objects_kind_without_level_wrapper);
 TEST_MAIN_END()

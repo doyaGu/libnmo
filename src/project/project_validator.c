@@ -312,10 +312,26 @@ static nmo_status_t project_validation_check_duplicate_scenes(
     const nmo_project_plan_t *plan,
     nmo_project_validation_report_t *report)
 {
+    const bool is_objects =
+        nmo_project_plan_document_kind(plan) == NMO_PROJECT_DOCUMENT_OBJECTS;
     size_t scene_count = nmo_project_plan_scene_count(plan);
     for (size_t i = 0; i < scene_count; ++i) {
         nmo_project_scene_desc_t lhs = {0};
         NMO_RETURN_IF_ERROR(nmo_project_plan_get_scene(plan, i, &lhs));
+        if (is_objects &&
+            (lhs.active_camera_handle != 0u ||
+             lhs.startup_active ||
+             lhs.has_background_color ||
+             lhs.has_ambient_light ||
+             lhs.has_fog)) {
+            NMO_RETURN_IF_ERROR(project_validation_add_issue_ex(
+                report,
+                "objects_document_scene_settings",
+                "Object library document cannot configure scene camera, startup state, or environment",
+                "scene",
+                lhs.name,
+                lhs.source_path));
+        }
         for (size_t j = i + 1u; j < scene_count; ++j) {
             nmo_project_scene_desc_t rhs = {0};
             NMO_RETURN_IF_ERROR(nmo_project_plan_get_scene(plan, j, &rhs));
