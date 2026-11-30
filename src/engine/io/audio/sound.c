@@ -79,7 +79,9 @@ static nmo_status_t load_sounds(nmo_engine_t *engine, void *manager_state, const
     nmo_world_iter_t it;
     nmo_world_query_begin(engine->world, &desc, &it);
     while (nmo_world_query_next(&it)) {
-        if (eng_sound(engine, it.ids[0]) == NULL) return NMO_ERR_NOMEM;
+        for (uint32_t i = 0; i < it.count; i++) {
+            if (eng_sound(engine, it.ids[i]) == NULL) return NMO_ERR_NOMEM;
+        }
     }
     return NMO_OK;
 }

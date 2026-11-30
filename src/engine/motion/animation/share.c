@@ -97,12 +97,14 @@ nmo_status_t nmo_engine_character_share_animation_keys(nmo_engine_t *engine, nmo
     nmo_world_iter_t it;
     nmo_world_query_begin(engine->world, &(nmo_world_query_desc_t){.class_id = NMO_CID_OBJECTANIMATION}, &it);
     while (nmo_world_query_next(&it)) {
-        nmo_object_id_t *slot = NULL;
-        if (!ENG_VEC_PUSH(candidates, slot)) {
-            free(candidates.data);
-            return NMO_ERR_NOMEM;
+        for (uint32_t i = 0; i < it.count; i++) {
+            nmo_object_id_t *slot = NULL;
+            if (!ENG_VEC_PUSH(candidates, slot)) {
+                free(candidates.data);
+                return NMO_ERR_NOMEM;
+            }
+            *slot = it.ids[i];
         }
-        *slot = it.ids[0];
     }
     for (int32_t i = 0; i < count; i++) {
         nmo_object_id_t character = nmo_engine_group_object(engine, group, i);

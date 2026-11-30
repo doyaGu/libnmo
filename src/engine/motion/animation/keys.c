@@ -42,15 +42,17 @@ static bool capture_data(nmo_engine_t *engine)
     nmo_world_iter_t it;
     nmo_world_query_begin(engine->world, &(nmo_world_query_desc_t){.class_id = NMO_CID_OBJECTANIMATION}, &it);
     while (nmo_world_query_next(&it)) {
-        nmo_object_id_t id = it.ids[0]; eng_animation_source_t source;
-        if (eng_map_get(&engine->animations.key_map,id) >= 0 || !eng_animation_source(engine,id,&source)) continue;
-        eng_animation_key_data_t *data = NULL;
-        for (size_t k = 0; source.keys != NULL && k < engine->animations.key_data.count; k++) {
-            eng_animation_key_data_t *candidate = engine->animations.key_data.data[k];
-            if (candidate->origin == source.keys || &candidate->state == source.keys) { data = candidate; break; }
+        for (uint32_t i = 0; i < it.count; i++) {
+            nmo_object_id_t id = it.ids[i]; eng_animation_source_t source;
+            if (eng_map_get(&engine->animations.key_map,id) >= 0 || !eng_animation_source(engine,id,&source)) continue;
+            eng_animation_key_data_t *data = NULL;
+            for (size_t k = 0; source.keys != NULL && k < engine->animations.key_data.count; k++) {
+                eng_animation_key_data_t *candidate = engine->animations.key_data.data[k];
+                if (candidate->origin == source.keys || &candidate->state == source.keys) { data = candidate; break; }
+            }
+            if (data == NULL) data = new_data(engine,source.keys);
+            if (data == NULL || !bind_data(engine,id,data)) return false;
         }
-        if (data == NULL) data = new_data(engine,source.keys);
-        if (data == NULL || !bind_data(engine,id,data)) return false;
     }
     return true;
 }

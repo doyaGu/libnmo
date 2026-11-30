@@ -123,6 +123,14 @@ typedef struct nmo_world_iter {
     nmo_object_id_t id;
 } nmo_world_iter_t;
 
+/** The row of object `i` of the iterator's current range (i < it->count). */
+static inline nmo_world_row_t nmo_world_iter_row(const nmo_world_iter_t *it, uint32_t i)
+{
+    nmo_world_row_t row = it->row;
+    row.row += i;
+    return row;
+}
+
 /** Start a walk; call nmo_world_query_next() before reading a range. */
 NMO_API void nmo_world_query_begin(const nmo_world_t *world, const nmo_world_query_desc_t *desc,
                                    nmo_world_iter_t *it);

@@ -230,30 +230,36 @@ nmo_status_t eng_load_entities(nmo_engine_t *engine, const eng_range_t *range)
     nmo_world_iter_t it;
     nmo_world_query_begin(engine->world, &desc, &it);
     while (nmo_world_query_next(&it)) {
-        const nmo_3dentity_state_t *state = nmo_world_row_get(&it.row, NMO_CID_3DENTITY);
-        if (state == NULL) {
-            continue;
+        for (uint32_t i = 0; i < it.count; i++) {
+            nmo_world_row_t row = nmo_world_iter_row(&it, i);
+            const nmo_3dentity_state_t *state = nmo_world_row_get(&row, NMO_CID_3DENTITY);
+            if (state == NULL) {
+                continue;
+            }
+            nmo_object_id_t id = it.ids[i];
+            if (eng_entity_add(engine, id, state->world_matrix, state->moveable_flags) < 0) {
+                return NMO_ERR_NOMEM;
+            }
+            engine->entities.data[engine->entities.count-1].entity_flags = state->entity_flags;
+            /* RCK3dEntity::Load's SetPriority of a saved Z order */
+            engine->entities.data[engine->entities.count-1].render_priority = nmo_3dentity_effective_z_order(state);
         }
-        nmo_object_id_t id = it.ids[0];
-        if (eng_entity_add(engine, id, state->world_matrix, state->moveable_flags) < 0) {
-            return NMO_ERR_NOMEM;
-        }
-        engine->entities.data[engine->entities.count-1].entity_flags = state->entity_flags;
-        /* RCK3dEntity::Load's SetPriority of a saved Z order */
-        engine->entities.data[engine->entities.count-1].render_priority = nmo_3dentity_effective_z_order(state);
     }
     /* The parents, once every entity of the file is there */
     nmo_world_query_begin(engine->world, &desc, &it);
     while (nmo_world_query_next(&it)) {
-        const nmo_3dentity_state_t *state = nmo_world_row_get(&it.row, NMO_CID_3DENTITY);
-        nmo_object_id_t parent_local = state != NULL ? nmo_ref_runtime_id(&state->parent) : 0u;
-        if (parent_local == 0) {
-            continue;
-        }
-        int32_t index = eng_entity_index(engine, it.ids[0]);
-        int32_t parent = eng_entity_index(engine, eng_module_id(owner, parent_local));
-        if (index >= (int32_t)first && parent >= 0 && parent != index) {
-            eng_entity_link(engine, index, parent);
+        for (uint32_t i = 0; i < it.count; i++) {
+            nmo_world_row_t row = nmo_world_iter_row(&it, i);
+            const nmo_3dentity_state_t *state = nmo_world_row_get(&row, NMO_CID_3DENTITY);
+            nmo_object_id_t parent_local = state != NULL ? nmo_ref_runtime_id(&state->parent) : 0u;
+            if (parent_local == 0) {
+                continue;
+            }
+            int32_t index = eng_entity_index(engine, it.ids[i]);
+            int32_t parent = eng_entity_index(engine, eng_module_id(owner, parent_local));
+            if (index >= (int32_t)first && parent >= 0 && parent != index) {
+                eng_entity_link(engine, index, parent);
+            }
         }
     }
     for (size_t i = first; i < engine->entities.count; i++) {

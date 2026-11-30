@@ -172,19 +172,22 @@ static nmo_status_t load_characters(nmo_engine_t *engine, void *manager_state, c
     nmo_world_iter_t it;
     nmo_world_query_begin(engine->world, &desc, &it);
     while (nmo_world_query_next(&it)) {
-        nmo_object_id_t runtime_id = it.ids[0];
-        eng_character_t *runtime = character_runtime(engine, runtime_id);
-        if (runtime == NULL) return NMO_ERR_NOMEM;
-        /* Automatic characters remain behavior-manager objects even without
-         * scripts. Existing script owners retain their place and priority. */
-        if (runtime->automatic && eng_map_get(&engine->object_map, runtime_id) < 0) {
-            const nmo_beobject_state_t *state = nmo_world_row_get(&it.row, NMO_CID_BEOBJECT);
-            eng_object_t *entry = NULL;
-            int32_t index = (int32_t)engine->objects.count;
-            if (!ENG_RUNTIME_PUSH(engine, engine->objects, entry) || !eng_map_put(&engine->object_map, runtime_id, index)) return NMO_ERR_NOMEM;
-            entry->id = runtime_id;
-            entry->priority = state->priority;
-            entry->order = (uint32_t)index;
+        for (uint32_t i = 0; i < it.count; i++) {
+            nmo_world_row_t row = nmo_world_iter_row(&it, i);
+            nmo_object_id_t runtime_id = it.ids[i];
+            eng_character_t *runtime = character_runtime(engine, runtime_id);
+            if (runtime == NULL) return NMO_ERR_NOMEM;
+            /* Automatic characters remain behavior-manager objects even without
+             * scripts. Existing script owners retain their place and priority. */
+            if (runtime->automatic && eng_map_get(&engine->object_map, runtime_id) < 0) {
+                const nmo_beobject_state_t *state = nmo_world_row_get(&row, NMO_CID_BEOBJECT);
+                eng_object_t *entry = NULL;
+                int32_t index = (int32_t)engine->objects.count;
+                if (!ENG_RUNTIME_PUSH(engine, engine->objects, entry) || !eng_map_put(&engine->object_map, runtime_id, index)) return NMO_ERR_NOMEM;
+                entry->id = runtime_id;
+                entry->priority = state->priority;
+                entry->order = (uint32_t)index;
+            }
         }
     }
     return NMO_OK;

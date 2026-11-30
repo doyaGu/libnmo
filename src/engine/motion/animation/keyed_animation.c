@@ -59,7 +59,9 @@ static nmo_status_t load_animations(nmo_engine_t *engine, void *manager_state, c
     nmo_world_iter_t it;
     nmo_world_query_begin(engine->world, &desc, &it);
     while (nmo_world_query_next(&it)) {
-        if (keyed_runtime(engine, it.ids[0]) == NULL) return NMO_ERR_NOMEM;
+        for (uint32_t i = 0; i < it.count; i++) {
+            if (keyed_runtime(engine, it.ids[i]) == NULL) return NMO_ERR_NOMEM;
+        }
     }
     return NMO_OK;
 }
