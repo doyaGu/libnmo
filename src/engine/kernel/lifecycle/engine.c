@@ -593,21 +593,9 @@ bool nmo_engine_diagnostic_summary(const nmo_engine_t *engine,
     out->next_engine_id = eng_next_engine_id(engine);
 
     uint32_t live_objects = 0;
-    for (size_t m = 0; m < engine->modules.count; ++m) {
-        const eng_module_t *module = &engine->modules.data[m];
-        if (module->repo == NULL) continue;
-        size_t count = nmo_object_repository_get_count(module->repo);
-        for (size_t i = 0; i < count; ++i) {
-            const nmo_object_t *object = nmo_object_repository_get_by_index(module->repo, i);
-            if (object == NULL) continue;
-            nmo_object_id_t local = nmo_object_get_id(object);
-            if (!eng_module_has(module, local)) continue;
-            nmo_object_id_t id = eng_module_id(module, local);
-            if (eng_map_get(&engine->destroyed, id) < 0) {
-                live_objects++;
-            }
-        }
-    }
+    nmo_world_iter_t it;
+    nmo_world_query_begin(engine->world, &(nmo_world_query_desc_t){0}, &it);
+    while (nmo_world_query_next(&it)) live_objects += it.count;
     out->live_object_count = live_objects;
 
     const uint64_t fnv_offset = 14695981039346656037ULL;

@@ -614,9 +614,8 @@ static bool eng_capture_state(nmo_engine_t *engine, nmo_object_id_t id, eng_ic_t
     const eng_array_t *array = eng_find_array(engine, id);
     float world[16];
     bool has_matrix = nmo_engine_entity_world_matrix(engine, id, world);
-    nmo_object_t *object = eng_find_object(engine, id);
-    uint32_t class_id = object != NULL ? nmo_object_get_class_id(object) : 0u;
-    if (object == NULL && array == NULL && !has_matrix) return false;
+    uint32_t class_id = nmo_world_class(engine->world, id);
+    if (class_id == 0 && array == NULL && !has_matrix) return false;
     memset(out, 0, sizeof(*out));
     eng_ic_t *ic = out;
     ic->id = id;
@@ -854,7 +853,7 @@ static bool is_dynamic(const nmo_engine_t *engine, nmo_object_id_t id)
 static nmo_object_id_t current_mesh_of(nmo_engine_t *engine, nmo_object_id_t id)
 {
     const nmo_3dentity_state_t *state = (const nmo_3dentity_state_t *)nmo_world_get(engine->world, id, NMO_CID_3DENTITY);
-    return state != NULL ? eng_object_ref(engine, id, &state->current_mesh) : 0;
+    return state != NULL ? nmo_world_ref(engine->world, id, &state->current_mesh) : 0;
 }
 
 /* The object's initial value read back, a dynamic one's current mesh kept; false without one */

@@ -90,9 +90,10 @@ nmo_status_t eng_read_level_scene(nmo_engine_t *engine, nmo_object_id_t level_id
     scene->id = eng_module_id(module, nmo_ref_runtime_id(&level->level_scene));
     nmo_chunk_t *chunk = level->level_scene_chunk;
     if (chunk == NULL) {
-        nmo_object_t *object = eng_find_object(engine, scene->id);
-        const nmo_scene_state_t *state = nmo_object_get_state(object);
-        if (state == NULL || nmo_object_get_class_id(object) != NMO_CID_SCENE) return NMO_OK;
+        nmo_world_row_t row;
+        nmo_world_resolve(engine->world, scene->id, &row);
+        const nmo_scene_state_t *state = nmo_world_row_get(&row, NMO_CID_SCENE);
+        if (state == NULL || row.class_id != NMO_CID_SCENE) return NMO_OK;
         nmo_status_t status = eng_scene_import(scene, state, module, ENG_SAVED_REFS_DECODED);
         return status == NMO_OK ? eng_scene_prepare_ics(engine, scene) : status;
     }
@@ -137,24 +138,24 @@ void eng_scene_apply_environment(nmo_engine_t *engine, const eng_scene_t *scene)
 nmo_status_t eng_load_scene_memberships(nmo_engine_t *engine, const eng_range_t *range)
 {
     const eng_module_t *module = &engine->modules.data[range->module];
-    size_t count = module->repo != NULL ? nmo_object_repository_get_count(module->repo) : 0u;
-    for (size_t i = 0; i < count; i++) {
-        const nmo_object_t *object = nmo_object_repository_get_by_index(module->repo, i);
-        if (object == NULL) continue;
-        nmo_object_id_t local = nmo_object_get_id(object);
-        if (local < range->first || local > range->last ||
-            nmo_object_get_class_id(object) != NMO_CID_SCENE) continue;
-        const nmo_scene_state_t *state = nmo_object_get_state(object);
-        if (state == NULL) continue;
-        eng_scene_t scene = {.id = eng_module_id(module, local), .objects.allocator = engine->region_storage,
-                             .ics.map.allocator = engine->region_storage};
-        nmo_status_t status = eng_scene_import(&scene, state, module, ENG_SAVED_REFS_DECODED);
-        eng_scene_t *slot = NULL;
-        if (status != NMO_OK || !ENG_RUNTIME_PUSH(engine, engine->additional_scenes, slot)) {
-            eng_free_scene(&scene);
-            return status != NMO_OK ? status : NMO_ERR_NOMEM;
+    nmo_world_query_desc_t desc = eng_range_query(engine, range, NMO_CID_SCENE, false);
+    nmo_world_iter_t it;
+    nmo_world_query_begin(engine->world, &desc, &it);
+    while (nmo_world_query_next(&it)) {
+        for (uint32_t i = 0; i < it.count; i++) {
+            nmo_world_row_t row = nmo_world_iter_row(&it, i);
+            const nmo_scene_state_t *state = nmo_world_row_get(&row, NMO_CID_SCENE);
+            if (state == NULL) continue;
+            eng_scene_t scene = {.id = it.ids[i], .objects.allocator = engine->region_storage,
+                                 .ics.map.allocator = engine->region_storage};
+            nmo_status_t status = eng_scene_import(&scene, state, module, ENG_SAVED_REFS_DECODED);
+            eng_scene_t *slot = NULL;
+            if (status != NMO_OK || !ENG_RUNTIME_PUSH(engine, engine->additional_scenes, slot)) {
+                eng_free_scene(&scene);
+                return status != NMO_OK ? status : NMO_ERR_NOMEM;
+            }
+            *slot = scene;
         }
-        *slot = scene;
     }
     return NMO_OK;
 }
@@ -345,7 +346,7 @@ static nmo_status_t join_loaded_scene(nmo_engine_t *engine, nmo_object_id_t scen
 static nmo_status_t move_loaded_scripts(nmo_engine_t *engine, nmo_object_id_t source,
                                         nmo_object_id_t target)
 {
-    if (source == 0 || target == 0 || source == target || eng_find_object(engine, target) == NULL) return NMO_OK;
+    if (source == 0 || target == 0 || source == target || !nmo_world_has(engine->world, target)) return NMO_OK;
     int32_t index = eng_map_get(&engine->object_map, source);
     if (index < 0) return NMO_OK;
     const eng_object_t *object = &engine->objects.data[index];
@@ -394,7 +395,7 @@ static nmo_status_t join_level_scenes(nmo_engine_t *engine, int32_t module,
 
 static nmo_status_t merge_loaded_level(nmo_engine_t *engine, int32_t module, nmo_object_id_t source)
 {
-    const nmo_level_state_t *level = nmo_object_get_state(eng_find_object(engine, source));
+    const nmo_level_state_t *level = nmo_world_get(engine->world, source, NMO_CID_LEVEL);
     if (level == NULL) return NMO_ERR_INVALID_STATE;
     eng_scene_t incoming = {0};
     nmo_status_t status = eng_read_level_scene(engine, source, level, &incoming);
@@ -405,7 +406,7 @@ static nmo_status_t merge_loaded_level(nmo_engine_t *engine, int32_t module, nmo
     if (status == NMO_OK) eng_merge_attributes(engine, incoming.id, target->id);
     for (size_t i = 0; status == NMO_OK && i < incoming.members.count; i++) {
         const eng_scene_member_t *member = &incoming.members.data[i];
-        if (member->id == incoming.id || member->id == source || eng_find_object(engine, member->id) == NULL) continue;
+        if (member->id == incoming.id || member->id == source || !nmo_world_has(engine->world, member->id)) continue;
         eng_scene_member_t *existing = eng_find_scene_member(target, member->id);
         if (existing == NULL && !eng_scene_insert(target, member->id, member->flags)) {
             status = NMO_ERR_NOMEM;
@@ -437,14 +438,14 @@ static nmo_status_t merge_loaded_level(nmo_engine_t *engine, int32_t module, nmo
 
 static nmo_status_t merge_level_as_scene(nmo_engine_t *engine, int32_t module, nmo_object_id_t source)
 {
-    const nmo_level_state_t *level = nmo_object_get_state(eng_find_object(engine, source));
+    const nmo_level_state_t *level = nmo_world_get(engine->world, source, NMO_CID_LEVEL);
     if (level == NULL) return NMO_ERR_INVALID_STATE;
     eng_scene_t incoming = {0};
     nmo_status_t status = eng_read_level_scene(engine, source, level, &incoming);
     if (status == NMO_OK) status = ensure_level_scene_object(engine, source, &incoming);
     if (status == NMO_OK) status = move_loaded_scripts(engine, source, incoming.id);
     nmo_object_id_t scene = incoming.id;
-    if (status == NMO_OK && eng_find_object(engine, scene) == NULL) status = NMO_ERR_INVALID_STATE;
+    if (status == NMO_OK && !nmo_world_has(engine->world, scene)) status = NMO_ERR_INVALID_STATE;
     if (status == NMO_OK && nmo_engine_object_name(engine, scene) == NULL) {
         status = eng_set_object_name(engine, scene, "Merged Scene");
     }

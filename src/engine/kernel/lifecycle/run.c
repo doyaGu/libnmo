@@ -28,11 +28,10 @@
 /* The scene activity flags of a script: the ones the file records, else the default. */
 static uint32_t eng_script_scene_flags(nmo_engine_t *engine, const eng_node_t *node)
 {
-    nmo_object_t *object = eng_find_object(engine, node->id);
+    nmo_world_row_t row;
+    nmo_world_resolve(engine->world, node->id, &row);
     const nmo_behavior_state_t *state =
-        object != NULL && nmo_object_get_class_id(object) == NMO_CID_BEHAVIOR
-            ? (const nmo_behavior_state_t *)nmo_object_get_state(object)
-            : NULL;
+        row.class_id == NMO_CID_BEHAVIOR ? nmo_world_row_get(&row, NMO_CID_BEHAVIOR) : NULL;
     if (state != NULL && state->has_single_activity) {
         return state->single_activity_flags;
     }
@@ -58,15 +57,20 @@ static bool eng_object_starts_active(nmo_engine_t *engine, nmo_object_id_t id)
 static nmo_status_t eng_load_level_scene(nmo_engine_t *engine)
 {
     const eng_module_t *module = &engine->modules.data[0];
-    size_t count = module->repo != NULL ? nmo_object_repository_get_count(module->repo) : 0u;
+    const eng_range_t range = eng_module_range(engine, 0);
+    nmo_world_query_desc_t desc = eng_range_query(engine, &range, NMO_CID_LEVEL, false);
     const nmo_level_state_t *level = NULL;
-    for (size_t i = 0; i < count; i++) {
-        const nmo_object_t *object = nmo_object_repository_get_by_index(module->repo, i);
-        if (object == NULL || nmo_object_get_class_id(object) != NMO_CID_LEVEL) continue;
-        level = nmo_object_get_state(object);
-        if (level != NULL && level->level_scene_chunk != NULL) {
-            engine->level_id = nmo_object_get_id(object);
-            break;
+    bool found = false;
+    nmo_world_iter_t it;
+    nmo_world_query_begin(engine->world, &desc, &it);
+    while (!found && nmo_world_query_next(&it)) {
+        for (uint32_t i = 0; i < it.count && !found; i++) {
+            nmo_world_row_t row = nmo_world_iter_row(&it, i);
+            level = nmo_world_row_get(&row, NMO_CID_LEVEL);
+            if (level != NULL && level->level_scene_chunk != NULL) {
+                engine->level_id = it.ids[i];
+                found = true;
+            }
         }
     }
     if (level == NULL || level->level_scene_chunk == NULL) return NMO_OK;
@@ -176,8 +180,8 @@ nmo_status_t nmo_engine_start(nmo_engine_t *engine, nmo_engine_start_mode_t mode
         object->active = mode != NMO_ENGINE_START_SCENE_DEFAULT ||
                          (has_scene ? (scene->id != 0 && object->id == scene->id) ||
                                           eng_scene_starts_active(scene, object->id) ||
-                                          eng_find_object(engine, object->id) == NULL ||
-                                          nmo_object_get_class_id(eng_find_object(engine, object->id)) == NMO_CID_LEVEL
+                                          !nmo_world_has(engine->world, object->id) ||
+                                          nmo_world_class(engine->world, object->id) == NMO_CID_LEVEL
                                     : eng_object_starts_active(engine, object->id));
         bool any_active = false;
         for (uint32_t s = 0; s < object->script_count; s++) {
@@ -273,7 +277,7 @@ void eng_reset_current_scene(nmo_engine_t *engine)
     for (size_t i = 0; i < scene->members.count; i++) {
         eng_scene_member_t *entry = &scene->members.data[i];
         nmo_object_id_t id = entry->id;
-        if (eng_find_object(engine, id) == NULL) continue;
+        if (!nmo_world_has(engine->world, id)) continue;
         uint32_t flags = entry->flags;
         bool listed = false;
         if ((flags & CK_SCENEOBJECT_START_ACTIVATE) != 0) {
@@ -378,7 +382,7 @@ static nmo_status_t eng_launch_pending_scene(nmo_engine_t *engine)
     for (size_t i = 0; i < eng_current_scene(engine)->members.count; i++) {
         eng_scene_member_t *desc = &eng_current_scene(engine)->members.data[i];
         nmo_object_id_t id = desc->id;
-        if (eng_find_object(engine, id) == NULL) continue;
+        if (!nmo_world_has(engine->world, id)) continue;
         uint32_t flags = desc->flags;
         bool active = activity == CK_SCENEOBJECTACTIVITY_ACTIVATE;
         bool nothing = activity == CK_SCENEOBJECTACTIVITY_DONOTHING;
@@ -520,7 +524,7 @@ nmo_status_t nmo_engine_activate_object(nmo_engine_t *engine, nmo_object_id_t ob
 
 bool nmo_engine_object_is_active(const nmo_engine_t *engine, nmo_object_id_t object_id)
 {
-    if (engine == NULL || eng_find_object(engine, object_id) == NULL) return false;
+    if (engine == NULL || !nmo_world_has(engine->world, object_id)) return false;
     if (engine->has_level_scene || engine->current_scene != 0)
         return eng_current_scene_object_is_active(engine, object_id);
 
@@ -581,8 +585,7 @@ bool nmo_engine_parent_script_is_active(const nmo_engine_t *engine, nmo_object_i
     if (node == NULL || eng_map_get(&engine->destroyed, behavior_id) >= 0 || node->owner == 0) {
         return false;
     }
-    nmo_object_t *owner = eng_find_object(engine, node->owner);
-    if (owner != NULL && nmo_object_get_class_id(owner) == NMO_CID_LEVEL) {
+    if (nmo_world_class(engine->world, node->owner) == NMO_CID_LEVEL) {
         return true;
     }
     if (!eng_in_scene(engine, node->owner)) {

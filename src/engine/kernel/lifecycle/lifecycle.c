@@ -151,18 +151,13 @@ nmo_status_t nmo_engine_play(nmo_engine_t *engine)
 static void eng_reset_level_objects(nmo_engine_t *engine)
 {
     eng_managers_reset_level(engine);
-    for (size_t i = 0; i < engine->modules.count; ++i) {
-        const eng_module_t *module = &engine->modules.data[i];
-        size_t count = module->repo != NULL ? nmo_object_repository_get_count(module->repo) : 0u;
-        for (size_t j = 0; j < count; ++j) {
-            const nmo_object_t *object = nmo_object_repository_get_by_index(module->repo, j);
-            if (object == NULL) continue;
-            nmo_class_id_t cls = nmo_object_get_class_id(object);
+    nmo_world_iter_t it;
+    nmo_world_query_begin(engine->world, &(nmo_world_query_desc_t){0}, &it);
+    while (nmo_world_query_next(&it)) {
+        for (uint32_t j = 0; j < it.count; ++j) {
+            nmo_class_id_t cls = it.row.class_id;
             if (cls != NMO_CID_SYNCHRO && cls != NMO_CID_CRITICALSECTION && cls != NMO_CID_STATE) continue;
-            nmo_object_id_t id = nmo_object_get_id(object);
-            if (!eng_module_has(module, id)) continue;
-            id = eng_module_id(module, id);
-            if (eng_map_get(&engine->destroyed, id) >= 0) continue;
+            nmo_object_id_t id = it.ids[j];
             eng_synchro_t *state = eng_synchro(engine, id);
             if (state == NULL) continue;
             state->arrived.count = state->passed.count = 0;

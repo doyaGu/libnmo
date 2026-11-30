@@ -81,7 +81,7 @@ static uint32_t script_position(const nmo_engine_t *engine, int32_t owner, int32
 
 static bool can_host_script(nmo_engine_t *engine, int32_t script, nmo_object_id_t owner)
 {
-    if (owner == 0 || eng_find_object(engine, owner) == NULL) return false;
+    if (owner == 0 || !nmo_world_has(engine->world, owner)) return false;
     const eng_node_t *node = &engine->nodes.data[script];
     nmo_class_id_t class_id = eng_object_class(engine, owner);
     return eng_is_child_class(engine, class_id, NMO_CID_BEOBJECT) &&
