@@ -66,6 +66,7 @@ typedef struct run_args {
     nmo_engine_unknown_block_t unknown;
     uint32_t max_iterations;
     uint32_t seed;
+    bool keep_chunks; /* --keep-chunks: the files the run loads keep their chunks */
     bool trace;
     bool strict;
     const char *path; /* --path: where loaded files are found, besides the file's folder */
@@ -2455,6 +2456,7 @@ static int run_world(nmo_cmd_ctx_t *ctx, const run_args_t *args,
     options.max_iterations = (int32_t)args->max_iterations;
     options.random_seed = args->seed;
     options.fail_on = args->strict ? NMO_ENGINE_FAIL_ALL : 0;
+    options.files.keep_chunks = args->keep_chunks;
 
     nmo_engine_t *engine = NULL;
     nmo_status_t status;
@@ -2827,7 +2829,8 @@ static int run_execute(nmo_cmd_ctx_t *ctx, const run_args_t *args)
             return NMO_CLI_EXIT_INTERNAL_ERROR;
         }
         host.geometry = nmo_physics_ivp_geometry_cache_create();
-        host.modules = nmo_engine_module_cache_create(loader.ctx);
+        host.modules = nmo_engine_module_cache_create(
+            loader.ctx, &(nmo_engine_file_options_t){.keep_chunks = args->keep_chunks});
         nmo_context_release(loader.ctx);
         size_t empty_cache = nmo_physics_ivp_geometry_cache_bytes(host.geometry);
         bool ok = host.geometry && host.modules && run_pool_scheduler_serve(
@@ -2857,6 +2860,8 @@ static bool run_parse_args(nmo_cmd_ctx_t *c, int argc, char **argv, bool expect_
          "Exit with code 3 on an unknown block, execution error or iteration limit"},
         {"--max-iterations", NULL, NMO_OPT_UINT, "Override iterations per graph (default: file budget, otherwise 8000)"},
         {"--seed", NULL, NMO_OPT_UINT, "Random seed (default: 1)"},
+        {"--keep-chunks", NULL, NMO_OPT_FLAG,
+         "Keep the chunks of the files the run loads (default: freed once their states are decoded)"},
         {"--trace", "-t", NMO_OPT_FLAG, "Show links, operations and graphs too"},
         {"--keys", "-k", NMO_OPT_STRING,
          "Keys held down: KEY@FRAME[-FRAME],... (names like Space, or scan codes)"},
@@ -2919,7 +2924,7 @@ static bool run_parse_args(nmo_cmd_ctx_t *c, int argc, char **argv, bool expect_
          "List no events, only the summary (the default for a window played until it closes)"},
     };
     enum { OPT_FRAMES, OPT_DELTA, OPT_START, OPT_SCRIPT, OPT_UNKNOWN, OPT_STRICT, OPT_MAX_ITER, OPT_SEED,
-           OPT_TRACE, OPT_KEYS, OPT_STEER, OPT_STEER_OBJECT, OPT_STEER_LOG,
+           OPT_KEEP_CHUNKS, OPT_TRACE, OPT_KEYS, OPT_STEER, OPT_STEER_OBJECT, OPT_STEER_LOG,
            OPT_PHYSICS_LOG, OPT_CONTROL, OPT_POOL, OPT_POOL_CACHE, OPT_OBSERVE, OPT_OBSERVE_ARRAY,
            OPT_RECORD_USES, OPT_LUA, OPT_PATH, OPT_WRITE, OPT_MESSAGE, OPT_REGISTRY, OPT_PHYSICS,
            OPT_WINDOW, OPT_SHOT, OPT_HEADLESS, OPT_RENDERER, OPT_MUTE, OPT_MIPMAPS, OPT_QUIET, OPT_COUNT };
@@ -2999,6 +3004,7 @@ static bool run_parse_args(nmo_cmd_ctx_t *c, int argc, char **argv, bool expect_
     out->script_id = nmo_opt_uint_or(&vals[OPT_SCRIPT], 0u);
     out->max_iterations = nmo_opt_uint_or(&vals[OPT_MAX_ITER], 0u);
     out->seed = nmo_opt_uint_or(&vals[OPT_SEED], 1u);
+    out->keep_chunks = nmo_opt_flag(&vals[OPT_KEEP_CHUNKS]);
     out->trace = nmo_opt_flag(&vals[OPT_TRACE]);
     out->strict = nmo_opt_flag(&vals[OPT_STRICT]) || (c->global != NULL && c->global->strict_mode);
     out->keys = nmo_opt_str(&vals[OPT_KEYS]);

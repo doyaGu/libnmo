@@ -39,15 +39,22 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* How the engine makes the documents it loads. They share a bounded world
- * region: their arena grows with their content, so a small module does not
- * take a full MiB, and they borrow the context the world already pins. */
-nmo_document_desc_t eng_module_document_desc(const nmo_engine_t *engine)
+/* A document's arena grows with its content from blocks this small, so a small file does not take
+   a full block of the document default (1 MiB) */
+#define ENG_FILE_ARENA_BLOCK 16384u
+
+void eng_file_load_setup(const nmo_engine_file_options_t *files, const nmo_allocator_t *storage,
+                         nmo_document_desc_t *out_desc, nmo_load_options_t *out_options)
 {
-    return engine->region_storage
-        ? (nmo_document_desc_t){.allocator = engine->region_storage, .arena_block_size = 16384u,
-                                .borrow_context = true}
-        : (nmo_document_desc_t){0};
+    *out_desc = (nmo_document_desc_t){
+        .allocator = storage,
+        .arena_block_size = files->arena_block_size != 0 ? files->arena_block_size
+                                                         : ENG_FILE_ARENA_BLOCK,
+        .borrow_context = storage != NULL,
+    };
+    *out_options = nmo_load_options_default();
+    /* Nothing reads the chunks once their states are decoded */
+    if (!files->keep_chunks) out_options->flags |= NMO_LOAD_DISCARD_CHUNKS;
 }
 
 #ifdef NMO_ENGINE_GUARD_DOCUMENTS

@@ -1232,7 +1232,7 @@ TEST(physics_ivp, shared_module_cache_dedups_renames_and_rolls_back)
     fixture_begin_document(&source);
     ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(source.document, path, NULL, NULL));
 
-    nmo_engine_module_cache_t *cache = nmo_engine_module_cache_create(source.ctx);
+    nmo_engine_module_cache_t *cache = nmo_engine_module_cache_create(source.ctx, NULL);
     ASSERT_NOT_NULL(cache);
     size_t empty_bytes = nmo_engine_module_cache_bytes(cache);
     ASSERT_TRUE(empty_bytes > 0u);

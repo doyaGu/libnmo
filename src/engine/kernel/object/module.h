@@ -14,6 +14,7 @@
 #include "object/builtin/nmo_attributemanager_schemas.h"
 #include "object/nmo_object_repository.h"
 #include "document/nmo_document.h"
+#include "document/nmo_document_load.h"
 
 /* Immutable parsed file shared across worker engines via nmo_engine_module_cache_t. */
 typedef struct eng_shared_module {
@@ -286,9 +287,12 @@ nmo_class_id_t eng_object_class(nmo_engine_t *engine, nmo_object_id_t id);
 /* CKIsChildClassOf for class ids. */
 bool eng_is_child_class(nmo_engine_t *engine, nmo_class_id_t class_id, nmo_class_id_t base);
 
-/* The description a document the engine loads is made with (in the world region, so that a
-   restore to before the load takes it back) (kernel/object/module.c) */
-nmo_document_desc_t eng_module_document_desc(const nmo_engine_t *engine);
+/* How a file the engine or a module cache loads is read, by `files`: its document's description,
+   in `storage` when not NULL (a world region, so that a restore to before the load takes it back,
+   or a module cache's allocator; the document borrows the context, which they pin), and its load
+   options (kernel/object/module.c) */
+void eng_file_load_setup(const nmo_engine_file_options_t *files, const nmo_allocator_t *storage,
+                         nmo_document_desc_t *out_desc, nmo_load_options_t *out_options);
 /* A message type appended under `name`, even if one has it; -1 out of memory */
 int32_t eng_message_type_append(nmo_engine_t *engine, const char *name);
 

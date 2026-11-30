@@ -354,6 +354,41 @@ TEST(engine_world, a_second_load_references_its_own_window)
     world_fixture_close(&f);
 }
 
+/* A file the engine loads keeps no chunks unless its options say so: only the states decoded
+   from them are read, and the run goes on as before */
+TEST(engine_world, files_the_engine_loads_keep_no_chunks)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    for (int keep = 0; keep < 2; keep++) {
+        world_fixture_t f = {0};
+        f.ctx = nmo_context_create(&(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
+        ASSERT_NOT_NULL(f.ctx);
+        ASSERT_EQ(NMO_OK, nmo_document_load_file(f.ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"),
+                                                 NULL, NULL, &f.document));
+        nmo_engine_options_t options = nmo_engine_options_default();
+        options.files.keep_chunks = keep != 0;
+        ASSERT_EQ(NMO_OK, nmo_engine_create(f.document, &options, &f.engine));
+        f.world = nmo_engine_world(f.engine);
+        nmo_engine_set_file_resolver(f.engine, resolve_base, NULL);
+        int32_t file = -1;
+        ASSERT_EQ(NMO_OK, nmo_engine_load(f.engine, "base.cmo", false, &file));
+        const eng_module_t *module = &f.engine->modules.data[file];
+        ASSERT_TRUE(module->owns_document);
+        ASSERT_EQ(keep != 0, nmo_document_has_source_chunks(module->document) != 0);
+        /* The host's document is the host's, loaded as it chose */
+        ASSERT_TRUE(nmo_document_has_source_chunks(f.document));
+        const nmo_object_repository_t *repo = nmo_document_get_repository(module->document);
+        size_t with_chunk = 0;
+        for (size_t i = 0; i < nmo_object_repository_get_count(repo); i++) {
+            with_chunk += nmo_object_repository_get_by_index(repo, i)->chunk != NULL;
+        }
+        ASSERT_TRUE(keep ? with_chunk > 0 : with_chunk == 0);
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
+        for (int frame = 0; frame < 30; frame++) ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+        world_fixture_close(&f);
+    }
+}
+
 /* A local's state stays in its document: a second load's locals hold that window's engine IDs,
    in the objects they name and the behaviors they are "myself" of */
 TEST(engine_world, a_second_load_reads_its_locals_with_its_ids)
@@ -538,7 +573,7 @@ static bool shared_fixture_open(shared_fixture_t *f)
         nmo_engine_create_with_region(f->document, NULL, 64u * 1024u * 1024u, &f->engine) != NMO_OK) {
         return false;
     }
-    f->cache = nmo_engine_module_cache_create(f->loader);
+    f->cache = nmo_engine_module_cache_create(f->loader, NULL);
     if (f->cache == NULL || nmo_engine_set_module_cache(f->engine, f->cache) != NMO_OK) return false;
     nmo_engine_set_file_resolver(f->engine, resolve_base, NULL);
     f->file = -1;
@@ -719,6 +754,27 @@ TEST(engine_world, a_run_leaves_the_cached_document_as_it_was)
 
     ASSERT_TRUE(before == document_fingerprint(cached, types));
     shared_fixture_close(&f);
+}
+
+/* A module cache's files keep no chunks unless its options say so */
+TEST(engine_world, a_module_cache_keeps_its_files_without_chunks)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    shared_fixture_t f = {0};
+    ASSERT_TRUE(shared_fixture_open(&f));
+    ASSERT_FALSE(nmo_document_has_source_chunks(f.engine->modules.data[f.file].shared->document));
+    shared_fixture_close(&f);
+
+    nmo_context_t *loader = nmo_context_create(&(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
+    ASSERT_NOT_NULL(loader);
+    nmo_engine_module_cache_t *cache =
+        nmo_engine_module_cache_create(loader, &(nmo_engine_file_options_t){.keep_chunks = true});
+    ASSERT_NOT_NULL(cache);
+    eng_shared_module_t *entry = NULL;
+    ASSERT_EQ(NMO_OK, eng_module_cache_load(cache, NMO_TEST_DATA_FILE("Ballance/base.cmo"), &entry));
+    ASSERT_TRUE(nmo_document_has_source_chunks(entry->document));
+    nmo_engine_module_cache_destroy(cache);
+    nmo_context_release(loader);
 }
 #endif
 
@@ -912,6 +968,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_world, records_and_layers_match_object_lookups);
     REGISTER_TEST(engine_world, references_match_eng_object_ref);
     REGISTER_TEST(engine_world, a_second_load_references_its_own_window);
+    REGISTER_TEST(engine_world, files_the_engine_loads_keep_no_chunks);
     REGISTER_TEST(engine_world, a_second_load_reads_its_locals_with_its_ids);
     REGISTER_TEST(engine_world, a_copy_keeps_its_graph_states_in_the_world);
     REGISTER_TEST(engine_world, a_rename_leaves_the_document_alone);
@@ -920,6 +977,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_world, writes_leave_a_shared_document_shared);
     REGISTER_TEST(engine_world, a_rename_leaves_a_shared_document_alone);
     REGISTER_TEST(engine_world, a_run_leaves_the_cached_document_as_it_was);
+    REGISTER_TEST(engine_world, a_module_cache_keeps_its_files_without_chunks);
     REGISTER_TEST(engine_world, objects_made_at_run_time_take_world_ids);
 #endif
     REGISTER_TEST(engine_world, writes_reach_the_same_object);

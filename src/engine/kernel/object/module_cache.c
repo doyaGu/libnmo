@@ -10,6 +10,7 @@
 #include "../../../platform/platform.h"
 #include "../../../platform/threads.h"
 #include "document/nmo_document_load.h"
+#include "../../../document/nmo_deserializer.h"
 #include "format/nmo_chunk_api.h"
 #include "format/nmo_data.h"
 #include "format/nmo_file_state.h"
@@ -171,6 +172,7 @@ struct nmo_engine_module_cache {
     nmo_platform_mutex_t mutex;
     nmo_context_t *context;
     nmo_allocator_t allocator;
+    nmo_engine_file_options_t files;
     size_t refs;
     size_t bytes;
     eng_shared_module_t *buckets[MODULE_CACHE_BUCKETS];
@@ -221,7 +223,8 @@ static void destroy_entry(eng_shared_module_t *entry)
     free(entry);
 }
 
-nmo_engine_module_cache_t *nmo_engine_module_cache_create(nmo_context_t *context)
+nmo_engine_module_cache_t *nmo_engine_module_cache_create(nmo_context_t *context,
+                                                          const nmo_engine_file_options_t *files)
 {
     if (!context) return NULL;
     nmo_engine_module_cache_t *cache = calloc(1, sizeof(*cache));
@@ -233,6 +236,7 @@ nmo_engine_module_cache_t *nmo_engine_module_cache_create(nmo_context_t *context
     nmo_context_retain(context);
     cache->context = context;
     cache->allocator = nmo_allocator_custom(cache_alloc, cache_free, cache);
+    if (files != NULL) cache->files = *files;
     cache->refs = 1;
     cache->bytes = nmo_platform_heap_bytes(cache, sizeof(*cache));
     return cache;
@@ -355,13 +359,11 @@ nmo_status_t eng_module_cache_load(nmo_engine_module_cache_t *cache, const char 
         }
     }
 
-    const nmo_document_desc_t desc = {
-        .allocator = &cache->allocator,
-        .arena_block_size = 16384u,
-        .borrow_context = true,
-    };
+    nmo_document_desc_t desc;
+    nmo_load_options_t options;
+    eng_file_load_setup(&cache->files, &cache->allocator, &desc, &options);
     nmo_document_t *document = NULL;
-    if (nmo_document_load_file(cache->context, path, NULL, &desc, &document) != NMO_OK) {
+    if (nmo_document_load_file(cache->context, path, &options, &desc, &document) != NMO_OK) {
         nmo_platform_mutex_unlock(&cache->mutex);
         return NMO_ERR_CANT_READ_FILE;
     }

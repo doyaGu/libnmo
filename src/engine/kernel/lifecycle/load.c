@@ -330,8 +330,9 @@ static nmo_status_t module_load(nmo_engine_t *engine, const char *path, int32_t 
     }
 #endif
     nmo_context_t *ctx = engine->context;
-    const nmo_document_desc_t desc = eng_module_document_desc(engine);
-    nmo_load_options_t options = nmo_load_options_default();
+    nmo_document_desc_t desc;
+    nmo_load_options_t options;
+    eng_file_load_setup(&engine->options.files, engine->region_storage, &desc, &options);
     nmo_document_t *document = NULL;
     if (ctx == NULL || nmo_document_load_file(ctx, path, &options, &desc, &document) != NMO_OK) {
         return NMO_ERR_CANT_READ_FILE;

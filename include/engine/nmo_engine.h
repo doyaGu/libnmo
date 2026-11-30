@@ -94,6 +94,18 @@ typedef enum nmo_engine_unknown_block {
 #define NMO_ENGINE_FAIL_ALL (NMO_ENGINE_FAIL_UNKNOWN_BLOCK | NMO_ENGINE_FAIL_BLOCK_ERROR | \
                              NMO_ENGINE_FAIL_OPERATION_ERROR | NMO_ENGINE_FAIL_INFINITE_LOOP)
 
+/* How the engine keeps a file it loads: one nmo_engine_load or Object Load reads, or a module
+   cache shares. A zeroed struct gives the defaults. */
+typedef struct nmo_engine_file_options {
+    /* The size of the document arena's blocks; 0: 16 KiB, so a small file does not take a full
+       block of the document default (1 MiB) */
+    size_t arena_block_size;
+    /* Keep the chunks the file's objects were loaded from. The engine reads only the states
+       decoded from them and never saves a file it loads, so by default the load frees them
+       (NMO_LOAD_DISCARD_CHUNKS) */
+    bool keep_chunks;
+} nmo_engine_file_options_t;
+
 typedef struct nmo_engine_options {
     size_t struct_size;
     /* Positive values override the file's BehaviorManager budget. 0 selects
@@ -108,6 +120,8 @@ typedef struct nmo_engine_options {
        behaviors and frame post-processing. The current C block finishes its
        call; changes already made are not rolled back. */
     uint64_t fail_on;
+    /* How the engine keeps the files it loads; zeroed: the defaults */
+    nmo_engine_file_options_t files;
 } nmo_engine_options_t;
 
 NMO_API nmo_engine_options_t nmo_engine_options_default(void);
@@ -205,9 +219,12 @@ typedef struct nmo_engine_module_cache nmo_engine_module_cache_t;
  * @brief Create a shared read-only module cache backed by `context`.
  * @param context Dedicated loader context (retained by the cache, accessed only
  *        under the cache's lock) with the same type/plugin definitions as workers.
+ * @param files How the cache keeps the files it loads, or NULL for the defaults
+ *        (nmo_engine_file_options_t); an engine's own options do not apply to them.
  * @return Owned cache handle, or NULL on error.
  */
-NMO_API nmo_engine_module_cache_t *nmo_engine_module_cache_create(nmo_context_t *context);
+NMO_API nmo_engine_module_cache_t *nmo_engine_module_cache_create(
+    nmo_context_t *context, const nmo_engine_file_options_t *files);
 /** @brief Release the caller's reference to `cache`; safe with NULL. */
 NMO_API void nmo_engine_module_cache_destroy(nmo_engine_module_cache_t *cache);
 /** @brief Approximate bytes currently held by `cache`. */
