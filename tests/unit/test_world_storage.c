@@ -1,8 +1,8 @@
 /*
  * The world's own storage (nmo_world_create): IDs in order across windows,
  * class and engine order walks, segment growth, chunk-only objects,
- * registered components with their hooks, refused calls, and a region
- * checkpoint of the whole world.
+ * registered components with their hooks and alignment, refused and failed
+ * calls, and a region checkpoint of the whole world.
  */
 #include "test_framework.h"
 #include "nmo.h"
@@ -11,6 +11,7 @@
 #include "type/nmo_type_query.h"
 #ifdef NMO_HAS_CHECKPOINTS
 #include "region/nmo_memory_region.h"
+#include "../../src/region/memory_region_internal.h"
 #endif
 
 #include <stdlib.h>
@@ -52,17 +53,35 @@ static walk_t walk(const nmo_world_t *world, nmo_world_query_desc_t desc)
     nmo_world_query_begin(world, &desc, &it);
     while (nmo_world_query_next(&it)) {
         out.ranges++;
-        for (uint32_t i = 0; i < it.count && out.count < 256; i++) out.ids[out.count++] = it.ids[i];
+        for (uint32_t i = 0; i < it.count && out.count < 256; i++) {
+            out.ids[out.count++] = it.ids[i];
+        }
     }
     return out;
 }
 
-static void add_all(nmo_world_t *world, nmo_class_id_t cid, const nmo_object_id_t *ids, size_t n,
-                    nmo_status_t *status)
+static bool walked(const walk_t *w, const nmo_object_id_t *ids, size_t n)
 {
-    *status = NMO_OK;
-    for (size_t i = 0; i < n && *status == NMO_OK; i++) *status = nmo_world_add(world, ids[i], cid, NULL);
+    return w->count == n && memcmp(w->ids, ids, n * sizeof(*ids)) == 0;
 }
+
+#define WALKED(w, ...) \
+    walked(&(w), (const nmo_object_id_t[]){__VA_ARGS__}, \
+           sizeof((nmo_object_id_t[]){__VA_ARGS__}) / sizeof(nmo_object_id_t))
+
+static nmo_status_t add_all(nmo_world_t *world, nmo_class_id_t cid, const nmo_object_id_t *ids,
+                            size_t n)
+{
+    nmo_status_t status = NMO_OK;
+    for (size_t i = 0; i < n && status == NMO_OK; i++) {
+        status = nmo_world_add(world, ids[i], cid, NULL);
+    }
+    return status;
+}
+
+#define ADD_ALL(world, cid, ...) \
+    add_all((world), (cid), (const nmo_object_id_t[]){__VA_ARGS__}, \
+            sizeof((nmo_object_id_t[]){__VA_ARGS__}) / sizeof(nmo_object_id_t))
 
 /* Mark an object's 3D entity state with its ID */
 static void mark(nmo_world_t *world, nmo_object_id_t id)
@@ -77,6 +96,13 @@ static uint32_t marked(const nmo_world_t *world, nmo_object_id_t id)
     return state != NULL ? *state ^ 0xA5A5A5A5u : 0u;
 }
 
+static nmo_status_t register_sparse(nmo_world_t *world, uint32_t size, uint32_t align,
+                                    nmo_component_id_t *out)
+{
+    nmo_component_desc_t desc = {.kind = NMO_COMPONENT_SPARSE, .size = size, .align = align};
+    return nmo_world_register_component(world, &desc, out);
+}
+
 TEST(world_storage, ids_stay_in_order_across_windows)
 {
     nmo_context_t *ctx = NULL;
@@ -89,24 +115,18 @@ TEST(world_storage, ids_stay_in_order_across_windows)
     ASSERT_EQ(1u, a);
     ASSERT_EQ(11u, b);
     /* The later window fills first */
-    nmo_status_t status;
-    add_all(world, NMO_CID_3DENTITY, (nmo_object_id_t[]){15, 12, 20}, 3, &status);
-    ASSERT_EQ(NMO_OK, status);
-    add_all(world, NMO_CID_3DENTITY, (nmo_object_id_t[]){7, 3, 10, 1}, 4, &status);
-    ASSERT_EQ(NMO_OK, status);
-    static const nmo_object_id_t expected[] = {1, 3, 7, 10, 12, 15, 20};
+    ASSERT_EQ(NMO_OK, ADD_ALL(world, NMO_CID_3DENTITY, 15, 12, 20));
+    ASSERT_EQ(NMO_OK, ADD_ALL(world, NMO_CID_3DENTITY, 7, 3, 10, 1));
     walk_t w = walk(world, (nmo_world_query_desc_t){.class_id = NMO_CID_3DENTITY});
-    ASSERT_EQ((size_t)7, w.count);
+    ASSERT_TRUE(WALKED(w, 1, 3, 7, 10, 12, 15, 20));
     ASSERT_EQ((size_t)2, w.ranges); /* one run per window */
-    ASSERT_MEM_EQ(expected, w.ids, sizeof(expected));
     w = walk(world, (nmo_world_query_desc_t){.order = NMO_WORLD_ORDER_ENGINE});
-    ASSERT_EQ((size_t)7, w.count);
-    ASSERT_MEM_EQ(expected, w.ids, sizeof(expected));
+    ASSERT_TRUE(WALKED(w, 1, 3, 7, 10, 12, 15, 20));
     /* A window still takes IDs after a later one */
     ASSERT_EQ(NMO_OK, nmo_world_add(world, 5, NMO_CID_3DENTITY, "five"));
-    w = walk(world, (nmo_world_query_desc_t){.class_id = NMO_CID_3DENTITY, .first_id = 4, .last_id = 12});
-    ASSERT_EQ((size_t)4, w.count);
-    ASSERT_MEM_EQ(((nmo_object_id_t[]){5, 7, 10, 12}), w.ids, 4 * sizeof(nmo_object_id_t));
+    w = walk(world, (nmo_world_query_desc_t){
+        .class_id = NMO_CID_3DENTITY, .first_id = 4, .last_id = 12});
+    ASSERT_TRUE(WALKED(w, 5, 7, 10, 12));
     ASSERT_STR_EQ("five", nmo_world_name(world, 5));
     nmo_world_destroy(world);
     nmo_context_release(ctx);
@@ -122,40 +142,37 @@ TEST(world_storage, walks_follow_class_and_engine_order)
     nmo_object_id_t first = 0;
     ASSERT_EQ(NMO_OK, nmo_world_reserve(world, 16, &first));
     /* IDs interleave the classes: 3D object 1, 4, 7; camera 2, 5; entity 3, 8; group 6 */
-    nmo_status_t status;
-    add_all(world, NMO_CID_3DOBJECT, (nmo_object_id_t[]){7, 1, 4}, 3, &status);
-    ASSERT_EQ(NMO_OK, status);
-    add_all(world, NMO_CID_CAMERA, (nmo_object_id_t[]){5, 2}, 2, &status);
-    ASSERT_EQ(NMO_OK, status);
-    add_all(world, NMO_CID_3DENTITY, (nmo_object_id_t[]){8, 3}, 2, &status);
-    ASSERT_EQ(NMO_OK, status);
+    ASSERT_EQ(NMO_OK, ADD_ALL(world, NMO_CID_3DOBJECT, 7, 1, 4));
+    ASSERT_EQ(NMO_OK, ADD_ALL(world, NMO_CID_CAMERA, 5, 2));
+    ASSERT_EQ(NMO_OK, ADD_ALL(world, NMO_CID_3DENTITY, 8, 3));
     ASSERT_EQ(NMO_OK, nmo_world_add(world, 6, NMO_CID_GROUP, NULL));
 
     /* Class order: 3D entity (33), camera (34), 3D object (41), each in ID order */
-    walk_t w = walk(world, (nmo_world_query_desc_t){.class_id = NMO_CID_3DENTITY, .derived = true});
-    ASSERT_EQ((size_t)7, w.count);
-    ASSERT_MEM_EQ(((nmo_object_id_t[]){3, 8, 2, 5, 1, 4, 7}), w.ids, 7 * sizeof(nmo_object_id_t));
+    nmo_world_query_desc_t entities = {.class_id = NMO_CID_3DENTITY, .derived = true};
+    walk_t w = walk(world, entities);
+    ASSERT_TRUE(WALKED(w, 3, 8, 2, 5, 1, 4, 7));
     ASSERT_EQ((size_t)3, w.ranges);
     /* Engine order: the same objects by ID */
-    w = walk(world, (nmo_world_query_desc_t){
-        .class_id = NMO_CID_3DENTITY, .derived = true, .order = NMO_WORLD_ORDER_ENGINE});
-    ASSERT_EQ((size_t)7, w.count);
-    ASSERT_MEM_EQ(((nmo_object_id_t[]){1, 2, 3, 4, 5, 7, 8}), w.ids, 7 * sizeof(nmo_object_id_t));
-    /* Every class: group (23) first in class order; all by ID in engine order */
+    entities.order = NMO_WORLD_ORDER_ENGINE;
+    w = walk(world, entities);
+    ASSERT_TRUE(WALKED(w, 1, 2, 3, 4, 5, 7, 8));
+    /* Every class: by ID in either order, with or without `derived` */
     w = walk(world, (nmo_world_query_desc_t){0});
-    ASSERT_EQ((size_t)8, w.count);
-    ASSERT_EQ(6u, w.ids[0]);
-    w = walk(world, (nmo_world_query_desc_t){.order = NMO_WORLD_ORDER_ENGINE, .first_id = 3, .last_id = 6});
-    ASSERT_MEM_EQ(((nmo_object_id_t[]){3, 4, 5, 6}), w.ids, 4 * sizeof(nmo_object_id_t));
-    ASSERT_EQ((size_t)4, w.count);
+    ASSERT_TRUE(WALKED(w, 1, 2, 3, 4, 5, 6, 7, 8));
+    w = walk(world, (nmo_world_query_desc_t){.derived = true});
+    ASSERT_TRUE(WALKED(w, 1, 2, 3, 4, 5, 6, 7, 8));
+    w = walk(world, (nmo_world_query_desc_t){
+        .order = NMO_WORLD_ORDER_ENGINE, .first_id = 3, .last_id = 6});
+    ASSERT_TRUE(WALKED(w, 3, 4, 5, 6));
     /* One class, exact, either order */
-    w = walk(world, (nmo_world_query_desc_t){.class_id = NMO_CID_CAMERA, .order = NMO_WORLD_ORDER_ENGINE});
-    ASSERT_MEM_EQ(((nmo_object_id_t[]){2, 5}), w.ids, 2 * sizeof(nmo_object_id_t));
-    ASSERT_EQ((size_t)2, w.count);
+    w = walk(world, (nmo_world_query_desc_t){
+        .class_id = NMO_CID_CAMERA, .order = NMO_WORLD_ORDER_ENGINE});
+    ASSERT_TRUE(WALKED(w, 2, 5));
     /* A walk's rows read the objects it names */
-    nmo_world_iter_t it;
-    nmo_world_query_begin(world, &(nmo_world_query_desc_t){.class_id = NMO_CID_3DENTITY, .derived = true}, &it);
     for (nmo_object_id_t id = 1; id <= 8; id++) mark(world, id);
+    entities.order = NMO_WORLD_ORDER_CLASS;
+    nmo_world_iter_t it;
+    nmo_world_query_begin(world, &entities, &it);
     size_t seen = 0;
     while (nmo_world_query_next(&it)) {
         for (uint32_t i = 0; i < it.count; i++, seen++) {
@@ -164,7 +181,8 @@ TEST(world_storage, walks_follow_class_and_engine_order)
             ASSERT_NOT_NULL(state);
             ASSERT_EQ(it.ids[i], *state ^ 0xA5A5A5A5u);
             ASSERT_NOT_NULL(nmo_world_row_get(&row, NMO_CID_BEOBJECT));
-            ASSERT_EQ(row.class_id == NMO_CID_3DOBJECT, nmo_world_row_get(&row, NMO_CID_3DOBJECT) != NULL);
+            ASSERT_EQ(row.class_id == NMO_CID_3DOBJECT,
+                      nmo_world_row_get(&row, NMO_CID_3DOBJECT) != NULL);
         }
     }
     ASSERT_EQ((size_t)7, seen);
@@ -205,27 +223,27 @@ TEST(world_storage, segments_grow_and_keep_rows_in_order)
     w = walk(world, (nmo_world_query_desc_t){.class_id = NMO_CID_3DENTITY});
     ASSERT_EQ((size_t)197, w.count);
     ASSERT_EQ((size_t)3, w.ranges);
-    w = walk(world, (nmo_world_query_desc_t){.class_id = NMO_CID_3DENTITY, .first_id = 45, .last_id = 130});
+    w = walk(world, (nmo_world_query_desc_t){
+        .class_id = NMO_CID_3DENTITY, .first_id = 45, .last_id = 130});
     ASSERT_EQ((size_t)83, w.count);
     ASSERT_EQ((size_t)3, w.ranges);
     ASSERT_EQ(45u, w.ids[0]);
     ASSERT_EQ(130u, w.ids[82]);
-    w = walk(world, (nmo_world_query_desc_t){.order = NMO_WORLD_ORDER_ENGINE, .first_id = 45, .last_id = 130});
+    w = walk(world, (nmo_world_query_desc_t){
+        .order = NMO_WORLD_ORDER_ENGINE, .first_id = 45, .last_id = 130});
     ASSERT_EQ((size_t)83, w.count);
     ASSERT_EQ((size_t)3, w.ranges);
-    /* Back again, in its old row and zeroed; a removed ID may change class */
-    ASSERT_EQ(NMO_OK, nmo_world_add(world, 50, NMO_CID_3DENTITY, NULL));
-    ASSERT_EQ(0u, *(const uint32_t *)nmo_world_get(world, 50, NMO_CID_3DENTITY));
-    ASSERT_EQ(NMO_OK, nmo_world_add(world, 51, NMO_CID_3DOBJECT, NULL));
-    ASSERT_EQ(NMO_CID_3DOBJECT, nmo_world_class(world, 51));
-    w = walk(world, (nmo_world_query_desc_t){.class_id = NMO_CID_3DENTITY});
-    ASSERT_EQ((size_t)198, w.count);
-    w = walk(world, (nmo_world_query_desc_t){.class_id = NMO_CID_3DENTITY, .derived = true,
-                                             .order = NMO_WORLD_ORDER_ENGINE});
-    ASSERT_EQ((size_t)199, w.count);
+    /* A removed ID never comes back, in its class or another */
+    ASSERT_EQ(NMO_ERR_ALREADY_EXISTS, nmo_world_add(world, 50, NMO_CID_3DENTITY, NULL));
+    ASSERT_EQ(NMO_ERR_ALREADY_EXISTS, nmo_world_add(world, 51, NMO_CID_3DOBJECT, NULL));
+    ASSERT_FALSE(nmo_world_has(world, 51));
+    ASSERT_EQ(NMO_ERR_NOT_FOUND, nmo_world_remove(world, 50));
+    w = walk(world, (nmo_world_query_desc_t){
+        .class_id = NMO_CID_3DENTITY, .derived = true, .order = NMO_WORLD_ORDER_ENGINE});
+    ASSERT_EQ((size_t)197, w.count);
     for (size_t i = 1; i < w.count; i++) ASSERT_LT(w.ids[i - 1], w.ids[i]);
-    for (nmo_object_id_t id = 52; id <= 200; id++) {
-        if (id != 120) ASSERT_EQ(id, marked(world, id));
+    for (nmo_object_id_t id = 1; id <= 200; id++) {
+        if (id != 50 && id != 51 && id != 120) ASSERT_EQ(id, marked(world, id));
     }
     nmo_world_destroy(world);
     nmo_context_release(ctx);
@@ -236,7 +254,8 @@ TEST(world_storage, chunk_only_objects_keep_a_record)
     nmo_context_t *ctx = NULL;
     nmo_world_t *world = open_world(&ctx, &g_heap);
     ASSERT_NOT_NULL(world);
-    ASSERT_NULL(nmo_type_query_find_by_class_id(nmo_context_get_type_registry(ctx), CHUNK_ONLY_CLASS));
+    ASSERT_NULL(nmo_type_query_find_by_class_id(nmo_context_get_type_registry(ctx),
+                                                CHUNK_ONLY_CLASS));
     nmo_object_id_t first = 0;
     ASSERT_EQ(NMO_OK, nmo_world_reserve(world, 4, &first));
     ASSERT_EQ(NMO_OK, nmo_world_add(world, 2, CHUNK_ONLY_CLASS, "opaque"));
@@ -253,14 +272,9 @@ TEST(world_storage, chunk_only_objects_keep_a_record)
     ASSERT_EQ(NMO_OK, nmo_world_set_flags(world, 2, 0x40u));
     ASSERT_EQ(0x40u, nmo_world_flags(world, 2));
     walk_t w = walk(world, (nmo_world_query_desc_t){.class_id = CHUNK_ONLY_CLASS});
-    ASSERT_EQ((size_t)1, w.count);
-    ASSERT_EQ(2u, w.ids[0]);
-    w = walk(world, (nmo_world_query_desc_t){.order = NMO_WORLD_ORDER_ENGINE});
-    ASSERT_EQ((size_t)2, w.count);
-    ASSERT_EQ(2u, w.ids[0]);
+    ASSERT_TRUE(WALKED(w, 2));
     w = walk(world, (nmo_world_query_desc_t){0});
-    ASSERT_EQ((size_t)2, w.count);
-    ASSERT_EQ(3u, w.ids[0]); /* classes in ascending ID: 33 before 300 */
+    ASSERT_TRUE(WALKED(w, 2, 3));
     nmo_world_destroy(world);
     nmo_context_release(ctx);
 }
@@ -298,17 +312,21 @@ TEST(world_storage, registered_components_run_their_hooks)
     hook_log_t column_log = {0}, sparse_log = {0};
     nmo_component_id_t column = 0, sparse = 0;
     nmo_class_id_t carriers[] = {NMO_CID_3DENTITY};
-    ASSERT_EQ(NMO_OK, nmo_world_register_component(world, &(nmo_component_desc_t){
-        .name = "velocity", .kind = NMO_COMPONENT_COLUMN, .size = 12, .align = 4,
+    nmo_component_desc_t velocity_desc = {
+        .kind = NMO_COMPONENT_COLUMN, .size = 12, .align = 4,
         .classes = carriers, .class_count = 1,
-        .hooks = {.user = &column_log, .add = on_add, .remove = on_remove}}, &column));
-    ASSERT_EQ(NMO_OK, nmo_world_register_component(world, &(nmo_component_desc_t){
-        .name = "tag", .kind = NMO_COMPONENT_SPARSE, .size = 24, .align = 8,
-        .hooks = {.user = &sparse_log, .add = on_add, .remove = on_remove}}, &sparse));
+        .hooks = {.user = &column_log, .add = on_add, .remove = on_remove},
+    };
+    nmo_component_desc_t tag_desc = {
+        .kind = NMO_COMPONENT_SPARSE, .size = 24, .align = 8,
+        .hooks = {.user = &sparse_log, .add = on_add, .remove = on_remove},
+    };
+    ASSERT_EQ(NMO_OK, nmo_world_register_component(world, &velocity_desc, &column));
+    ASSERT_EQ(NMO_OK, nmo_world_register_component(world, &tag_desc, &sparse));
     ASSERT_EQ((nmo_component_id_t)NMO_WORLD_CLASS_LIMIT, column);
     ASSERT_EQ((nmo_component_id_t)(NMO_WORLD_CLASS_LIMIT + 1), sparse);
-    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_world_register_component(world, &(nmo_component_desc_t){
-        .kind = NMO_COMPONENT_COLUMN, .size = 4}, &column));
+    nmo_component_desc_t no_classes = {.kind = NMO_COMPONENT_COLUMN, .size = 4};
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_world_register_component(world, &no_classes, &column));
 
     nmo_object_id_t first = 0;
     ASSERT_EQ(NMO_OK, nmo_world_reserve(world, 8, &first));
@@ -317,8 +335,7 @@ TEST(world_storage, registered_components_run_their_hooks)
     ASSERT_EQ(NMO_OK, nmo_world_add(world, 3, NMO_CID_3DENTITY, NULL));
     ASSERT_EQ(2, column_log.added); /* subclasses carry it, a group does not */
     ASSERT_EQ(0, column_log.last_value);
-    ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_world_register_component(world, &(nmo_component_desc_t){
-        .kind = NMO_COMPONENT_SPARSE, .size = 4}, &sparse));
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, register_sparse(world, 4, 0, &sparse));
     uint8_t *velocity = nmo_world_get_mut(world, 1, column);
     ASSERT_NOT_NULL(velocity);
     ASSERT_EQ((uintptr_t)0, (uintptr_t)velocity % 4u);
@@ -366,6 +383,206 @@ TEST(world_storage, registered_components_run_their_hooks)
     nmo_context_release(ctx);
 }
 
+TEST(world_storage, sparse_components_keep_their_alignment)
+{
+    nmo_context_t *ctx = NULL;
+    nmo_world_t *world = open_world(&ctx, &g_heap);
+    ASSERT_NOT_NULL(world);
+    nmo_component_id_t odd = 0, tiny = 0;
+    ASSERT_EQ(NMO_OK, register_sparse(world, 12, 8, &odd));  /* stride 16, not 12 */
+    ASSERT_EQ(NMO_OK, register_sparse(world, 3, 0, &tiny));  /* the platform's alignment */
+    nmo_object_id_t first = 0;
+    ASSERT_EQ(NMO_OK, nmo_world_reserve(world, 16, &first));
+    for (nmo_object_id_t id = 1; id <= 10; id++) {
+        ASSERT_EQ(NMO_OK, nmo_world_add(world, id, NMO_CID_3DENTITY, NULL));
+        uint8_t *a = nmo_world_sparse_ensure(world, id, odd);
+        uint8_t *b = nmo_world_sparse_ensure(world, id, tiny);
+        ASSERT_NOT_NULL(a);
+        ASSERT_NOT_NULL(b);
+        memset(a, (int)id, 12);
+        memset(b, (int)id, 3);
+    }
+    ASSERT_EQ(NMO_OK, nmo_world_sparse_remove(world, 3, odd));
+    ASSERT_EQ(NMO_OK, nmo_world_sparse_remove(world, 7, tiny));
+    for (nmo_object_id_t id = 1; id <= 10; id++) {
+        const uint8_t *a = nmo_world_get(world, id, odd);
+        const uint8_t *b = nmo_world_get(world, id, tiny);
+        if (id == 3) {
+            ASSERT_NULL(a);
+        } else {
+            ASSERT_NOT_NULL(a);
+            ASSERT_EQ((uintptr_t)0, (uintptr_t)a % 8u);
+            ASSERT_EQ(id, a[0]);
+            ASSERT_EQ(id, a[11]);
+        }
+        if (id == 7) {
+            ASSERT_NULL(b);
+        } else {
+            ASSERT_NOT_NULL(b);
+            ASSERT_EQ((uintptr_t)0, (uintptr_t)b % _Alignof(max_align_t));
+            ASSERT_EQ(id, b[2]);
+        }
+    }
+    nmo_world_destroy(world);
+    nmo_context_release(ctx);
+}
+
+/* A hook that tries to change the world's structure, and what the world said */
+typedef struct meddler {
+    nmo_component_id_t sparse;
+    int calls;
+    nmo_status_t added, removed, sparse_removed, registered, renamed;
+    void *ensured;
+} meddler_t;
+
+static void meddle(void *user, nmo_world_t *world, nmo_object_id_t id, void *data)
+{
+    (void)data;
+    meddler_t *m = user;
+    nmo_component_id_t c = 0;
+    m->calls++;
+    m->added = nmo_world_add(world, 3, NMO_CID_3DENTITY, NULL);
+    m->removed = nmo_world_remove(world, id == 1 ? 2 : 1);
+    m->ensured = nmo_world_sparse_ensure(world, id, m->sparse);
+    m->sparse_removed = nmo_world_sparse_remove(world, id, m->sparse);
+    m->registered = register_sparse(world, 4, 0, &c);
+    m->renamed = nmo_world_set_name(world, id, "renamed in a hook");
+}
+
+static void assert_refused(const meddler_t *m)
+{
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, m->added);
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, m->removed);
+    ASSERT_NULL(m->ensured);
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, m->sparse_removed);
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, m->registered);
+    ASSERT_EQ(NMO_OK, m->renamed);
+}
+
+TEST(world_storage, hooks_cannot_change_the_structure)
+{
+    nmo_context_t *ctx = NULL;
+    nmo_world_t *world = open_world(&ctx, &g_heap);
+    ASSERT_NOT_NULL(world);
+    meddler_t m = {0};
+    nmo_class_id_t carriers[] = {NMO_CID_3DENTITY};
+    nmo_component_desc_t desc = {
+        .kind = NMO_COMPONENT_COLUMN, .size = 8, .classes = carriers, .class_count = 1,
+        .hooks = {.user = &m, .add = meddle, .remove = meddle},
+    };
+    nmo_component_id_t column = 0;
+    ASSERT_EQ(NMO_OK, nmo_world_register_component(world, &desc, &column));
+    ASSERT_EQ(NMO_OK, register_sparse(world, 4, 0, &m.sparse));
+    nmo_object_id_t first = 0;
+    ASSERT_EQ(NMO_OK, nmo_world_reserve(world, 8, &first));
+    ASSERT_EQ(NMO_OK, nmo_world_add(world, 2, NMO_CID_3DENTITY, NULL));
+    ASSERT_EQ(1, m.calls);
+    assert_refused(&m);
+    ASSERT_EQ(NMO_OK, nmo_world_add(world, 1, NMO_CID_3DENTITY, NULL));
+    ASSERT_EQ(2, m.calls);
+    assert_refused(&m);
+    ASSERT_EQ(NMO_OK, nmo_world_remove(world, 1));
+    ASSERT_EQ(3, m.calls);
+    assert_refused(&m);
+    ASSERT_TRUE(nmo_world_has(world, 2));
+    ASSERT_FALSE(nmo_world_has(world, 3));
+    ASSERT_STR_EQ("renamed in a hook", nmo_world_name(world, 2));
+    walk_t w = walk(world, (nmo_world_query_desc_t){.class_id = NMO_CID_3DENTITY});
+    ASSERT_TRUE(WALKED(w, 2));
+    nmo_world_destroy(world);
+    ASSERT_EQ(4, m.calls);
+    nmo_context_release(ctx);
+}
+
+/* An allocator that fails once `left` allocations have succeeded (-1: never) */
+typedef struct budget {
+    nmo_allocator_t heap;
+    long left;
+} budget_t;
+
+static void *budget_alloc(void *user, size_t size, size_t align)
+{
+    budget_t *b = user;
+    if (b->left == 0) return NULL;
+    if (b->left > 0) b->left--;
+    return nmo_alloc(&b->heap, size, align);
+}
+
+static void budget_free(void *user, void *p)
+{
+    nmo_free(&((budget_t *)user)->heap, p);
+}
+
+/* Add `id` with an allocation budget of 0, 1, 2, ... until it succeeds; after each failure
+   the world must look untouched (and, with `may_register`, still take registrations: no
+   table was left behind). The number of failures, or -1 when a failure left a trace. */
+static int add_until_it_fits(nmo_world_t *world, budget_t *budget, nmo_object_id_t id,
+                             size_t live_before, bool may_register)
+{
+    int failures = 0;
+    for (long n = 0; n < 64; n++) {
+        budget->left = n;
+        nmo_status_t status = nmo_world_add(world, id, NMO_CID_3DENTITY, "fits");
+        budget->left = -1;
+        if (status == NMO_OK) return failures;
+        nmo_component_id_t c = 0;
+        if (status != NMO_ERR_NOMEM || nmo_world_has(world, id) ||
+            walk(world, (nmo_world_query_desc_t){0}).count != live_before ||
+            (may_register && register_sparse(world, 4, 0, &c) != NMO_OK)) {
+            return -1;
+        }
+        failures++;
+    }
+    return -1;
+}
+
+TEST(world_storage, failed_adds_leave_nothing_behind)
+{
+    budget_t budget = {.heap = nmo_allocator_default(), .left = -1};
+    nmo_allocator_t allocator = nmo_allocator_custom(budget_alloc, budget_free, &budget);
+    nmo_context_t *ctx = NULL;
+    nmo_world_t *world = open_world(&ctx, &allocator);
+    ASSERT_NOT_NULL(world);
+    nmo_object_id_t first = 0;
+    ASSERT_EQ(NMO_OK, nmo_world_reserve(world, 4, &first));
+    /* The first add makes the index page, the name, the table, its segment and its rows */
+    int failures = add_until_it_fits(world, &budget, 2, 0, true);
+    ASSERT_GT(failures, 5);
+    ASSERT_STR_EQ("fits", nmo_world_name(world, 2));
+    /* A new window: only the segment and its rows are new */
+    ASSERT_EQ(NMO_OK, nmo_world_reserve(world, 4, &first));
+    failures = add_until_it_fits(world, &budget, 6, 1, false);
+    ASSERT_GT(failures, 2);
+    walk_t w = walk(world, (nmo_world_query_desc_t){.class_id = NMO_CID_3DENTITY});
+    ASSERT_TRUE(WALKED(w, 2, 6));
+    ASSERT_EQ((size_t)2, w.ranges);
+    nmo_world_destroy(world);
+    nmo_context_release(ctx);
+}
+
+TEST(world_storage, column_components_are_limited)
+{
+    nmo_context_t *ctx = NULL;
+    nmo_world_t *world = open_world(&ctx, &g_heap);
+    ASSERT_NOT_NULL(world);
+    nmo_class_id_t carriers[] = {NMO_CID_OBJECT};
+    nmo_component_desc_t desc = {
+        .kind = NMO_COMPONENT_COLUMN, .size = 4, .classes = carriers, .class_count = 1,
+    };
+    nmo_component_id_t c = 0;
+    for (int i = 0; i < 15; i++) {
+        ASSERT_EQ(NMO_OK, nmo_world_register_component(world, &desc, &c));
+    }
+    ASSERT_EQ(NMO_ERR_LIMIT_EXCEEDED, nmo_world_register_component(world, &desc, &c));
+    ASSERT_EQ(NMO_OK, register_sparse(world, 4, 0, &c)); /* sparse ones are not columns */
+    nmo_object_id_t first = 0;
+    ASSERT_EQ(NMO_OK, nmo_world_reserve(world, 2, &first));
+    ASSERT_EQ(NMO_OK, nmo_world_add(world, 1, NMO_CID_3DOBJECT, NULL));
+    ASSERT_NOT_NULL(nmo_world_get(world, 1, (nmo_component_id_t)(NMO_WORLD_CLASS_LIMIT + 14)));
+    nmo_world_destroy(world);
+    nmo_context_release(ctx);
+}
+
 TEST(world_storage, records_and_references)
 {
     nmo_context_t *ctx = NULL;
@@ -391,7 +608,10 @@ TEST(world_storage, records_and_references)
     ASSERT_EQ(1u, nmo_world_ref(world, 0, &to_one));
     ASSERT_EQ(0u, nmo_world_ref(world, 0, &to_two));
     ASSERT_EQ(0u, nmo_world_ref(world, 0, &unresolved));
+    /* A reference to a removed object stays dead: its ID cannot be added again */
     ASSERT_EQ(NMO_OK, nmo_world_remove(world, 1));
+    ASSERT_EQ(0u, nmo_world_ref(world, 0, &to_one));
+    ASSERT_EQ(NMO_ERR_ALREADY_EXISTS, nmo_world_add(world, 1, NMO_CID_GROUP, NULL));
     ASSERT_EQ(0u, nmo_world_ref(world, 0, &to_one));
     nmo_world_destroy(world);
     nmo_context_release(ctx);
@@ -412,6 +632,7 @@ TEST(world_storage, refused_calls_change_nothing)
     mark(world, 2);
     ASSERT_EQ(NMO_ERR_ALREADY_EXISTS, nmo_world_add(world, 2, NMO_CID_GROUP, "again"));
     ASSERT_EQ(NMO_ERR_OUT_OF_BOUNDS, nmo_world_add(world, 5, NMO_CID_3DENTITY, NULL));
+    ASSERT_EQ(NMO_ERR_OUT_OF_BOUNDS, nmo_world_add(world, UINT32_MAX, NMO_CID_3DENTITY, NULL));
     ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_world_add(world, 3, 0, NULL));
     ASSERT_EQ(NMO_ERR_NOT_FOUND, nmo_world_remove(world, 3));
     ASSERT_EQ(NMO_ERR_NOT_FOUND, nmo_world_remove(world, 0));
@@ -419,7 +640,7 @@ TEST(world_storage, refused_calls_change_nothing)
     ASSERT_STR_EQ("two", nmo_world_name(world, 2));
     ASSERT_EQ(2u, marked(world, 2));
     walk_t w = walk(world, (nmo_world_query_desc_t){.order = NMO_WORLD_ORDER_ENGINE});
-    ASSERT_EQ((size_t)1, w.count);
+    ASSERT_TRUE(WALKED(w, 2));
     /* The next window starts where the last good one ended */
     ASSERT_EQ(NMO_OK, nmo_world_reserve(world, 1, &first));
     ASSERT_EQ(5u, first);
@@ -457,22 +678,29 @@ static dump_t dump_world(const nmo_world_t *world, nmo_component_id_t sparse)
 {
     dump_t d = {0};
     nmo_world_iter_t it;
-    nmo_world_query_begin(world, &(nmo_world_query_desc_t){.order = NMO_WORLD_ORDER_ENGINE}, &it);
+    nmo_world_query_begin(world, &(nmo_world_query_desc_t){0}, &it);
     while (nmo_world_query_next(&it)) {
-        nmo_object_id_t id = it.ids[0];
-        nmo_class_id_t cid = nmo_world_class(world, id);
-        uint32_t flags = nmo_world_flags(world, id);
-        const char *name = nmo_world_name(world, id);
-        dump_append(&d, &id, sizeof(id));
-        dump_append(&d, &cid, sizeof(cid));
-        dump_append(&d, &flags, sizeof(flags));
-        dump_append(&d, name != NULL ? name : "", name != NULL ? strlen(name) + 1 : 1);
-        const void *state = nmo_world_get(world, id, NMO_CID_3DENTITY);
-        if (state != NULL) dump_append(&d, state, sizeof(nmo_3dentity_state_t));
-        const void *tag = nmo_world_get(world, id, sparse);
-        if (tag != NULL) dump_append(&d, tag, 16);
+        for (uint32_t i = 0; i < it.count; i++) {
+            nmo_object_id_t id = it.ids[i];
+            nmo_class_id_t cid = nmo_world_class(world, id);
+            uint32_t flags = nmo_world_flags(world, id);
+            const char *name = nmo_world_name(world, id);
+            dump_append(&d, &id, sizeof(id));
+            dump_append(&d, &cid, sizeof(cid));
+            dump_append(&d, &flags, sizeof(flags));
+            dump_append(&d, name != NULL ? name : "", name != NULL ? strlen(name) + 1 : 1);
+            const void *state = nmo_world_get(world, id, NMO_CID_3DENTITY);
+            if (state != NULL) dump_append(&d, state, sizeof(nmo_3dentity_state_t));
+            const void *tag = nmo_world_get(world, id, sparse);
+            if (tag != NULL) dump_append(&d, tag, 16);
+        }
     }
     return d;
+}
+
+static bool same_dump(const dump_t *a, const dump_t *b)
+{
+    return a->size == b->size && memcmp(a->bytes, b->bytes, a->size) == 0;
 }
 
 TEST(world_storage, region_restore_brings_back_the_world_and_its_future)
@@ -483,12 +711,12 @@ TEST(world_storage, region_restore_brings_back_the_world_and_its_future)
     nmo_world_t *world = open_world(&ctx, nmo_memory_region_get_allocator(region));
     ASSERT_NOT_NULL(world);
     nmo_component_id_t sparse = 0;
-    ASSERT_EQ(NMO_OK, nmo_world_register_component(world, &(nmo_component_desc_t){
-        .name = "tag", .kind = NMO_COMPONENT_SPARSE, .size = 16, .align = 8}, &sparse));
+    ASSERT_EQ(NMO_OK, register_sparse(world, 16, 8, &sparse));
     nmo_object_id_t first = 0;
     ASSERT_EQ(NMO_OK, nmo_world_reserve(world, 64, &first));
     for (nmo_object_id_t id = 1; id <= 40; id += 3) {
-        ASSERT_EQ(NMO_OK, nmo_world_add(world, id, id % 2 ? NMO_CID_3DENTITY : NMO_CID_3DOBJECT, "obj"));
+        nmo_class_id_t cid = id % 2 ? NMO_CID_3DENTITY : NMO_CID_3DOBJECT;
+        ASSERT_EQ(NMO_OK, nmo_world_add(world, id, cid, "obj"));
         mark(world, id);
     }
     ASSERT_EQ(NMO_OK, nmo_world_add(world, 2, CHUNK_ONLY_CLASS, "chunk"));
@@ -497,15 +725,19 @@ TEST(world_storage, region_restore_brings_back_the_world_and_its_future)
     size_t used = nmo_memory_region_used(region);
     nmo_region_image_t *image = nmo_region_image_create(region);
     ASSERT_NOT_NULL(image);
+    ASSERT_TRUE(nmo_region_image_matches(region, image));
 
     /* A branch: new windows and tables, growth, removals, renames and writes */
     nmo_object_id_t branch = 0;
     ASSERT_EQ(NMO_OK, nmo_world_reserve(world, 500, &branch));
     ASSERT_EQ(65u, branch);
     for (nmo_object_id_t id = branch + 499; id >= branch; id--) {
-        ASSERT_EQ(NMO_OK, nmo_world_add(world, id, id % 3 ? NMO_CID_CAMERA : NMO_CID_GROUP, "branch"));
+        nmo_class_id_t cid = id % 3 ? NMO_CID_CAMERA : NMO_CID_GROUP;
+        ASSERT_EQ(NMO_OK, nmo_world_add(world, id, cid, "branch"));
     }
-    for (nmo_object_id_t id = 3; id <= 40; id += 3) ASSERT_EQ(NMO_OK, nmo_world_add(world, id, NMO_CID_3DENTITY, NULL));
+    for (nmo_object_id_t id = 3; id <= 40; id += 3) {
+        ASSERT_EQ(NMO_OK, nmo_world_add(world, id, NMO_CID_3DENTITY, NULL));
+    }
     ASSERT_EQ(NMO_OK, nmo_world_remove(world, 4));
     ASSERT_EQ(NMO_OK, nmo_world_set_name(world, 1, "renamed in the branch"));
     ASSERT_EQ(NMO_OK, nmo_world_set_flags(world, 2, 7u));
@@ -513,13 +745,15 @@ TEST(world_storage, region_restore_brings_back_the_world_and_its_future)
     *(uint32_t *)nmo_world_get_mut(world, 7, NMO_CID_3DENTITY) = 0;
     memset(nmo_world_sparse_ensure(world, 10, sparse), 0x10, 16);
     dump_t branched = dump_world(world, sparse);
-    ASSERT_TRUE(branched.size != before.size || memcmp(branched.bytes, before.bytes, before.size) != 0);
+    ASSERT_FALSE(same_dump(&before, &branched));
+    ASSERT_FALSE(nmo_region_image_matches(region, image));
 
+    /* Back: the same bytes, so the same world */
     ASSERT_EQ(NMO_OK, nmo_memory_region_restore(region, image));
     ASSERT_EQ(used, nmo_memory_region_used(region));
+    ASSERT_TRUE(nmo_region_image_matches(region, image));
     dump_t after = dump_world(world, sparse);
-    ASSERT_EQ(before.size, after.size);
-    ASSERT_MEM_EQ(before.bytes, after.bytes, before.size);
+    ASSERT_TRUE(same_dump(&before, &after));
 
     /* Its future is the original's: the same next window, the branch's IDs free again, the
        removed object back with its component */
@@ -553,6 +787,10 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(world_storage, segments_grow_and_keep_rows_in_order);
     REGISTER_TEST(world_storage, chunk_only_objects_keep_a_record);
     REGISTER_TEST(world_storage, registered_components_run_their_hooks);
+    REGISTER_TEST(world_storage, sparse_components_keep_their_alignment);
+    REGISTER_TEST(world_storage, hooks_cannot_change_the_structure);
+    REGISTER_TEST(world_storage, failed_adds_leave_nothing_behind);
+    REGISTER_TEST(world_storage, column_components_are_limited);
     REGISTER_TEST(world_storage, records_and_references);
     REGISTER_TEST(world_storage, refused_calls_change_nothing);
     REGISTER_TEST(world_storage, create_needs_an_allocator_and_types);

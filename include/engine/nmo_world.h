@@ -58,14 +58,19 @@ typedef uint16_t nmo_component_id_t;
 
 /* ---- worlds ---- */
 
+/** How to make a world that keeps its objects itself. */
 typedef struct nmo_world_desc {
-    nmo_allocator_t *allocator;        /**< every byte the world keeps (a region's, to checkpoint it) */
-    const nmo_type_registry_t *types;  /**< the classes and their state structs */
+    /** Every byte the world keeps; a region's allocator checkpoints the world with the region. */
+    nmo_allocator_t *allocator;
+    /** The classes and their state structs. Borrowed: it must outlive the world, and every
+        checkpoint image of it. */
+    const nmo_type_registry_t *types;
 } nmo_world_desc_t;
 
 /** A world that keeps its objects itself, all of them in `desc->allocator`. */
 NMO_API nmo_status_t nmo_world_create(const nmo_world_desc_t *desc, nmo_world_t **out);
-/** Free a world made with nmo_world_create(). */
+/** Free a world made with nmo_world_create(); the objects still there lose their components
+    first, remove hooks included. */
 NMO_API void nmo_world_destroy(nmo_world_t *world);
 /** The engine's world. */
 NMO_API nmo_world_t *nmo_engine_world(nmo_engine_t *engine);
@@ -77,23 +82,36 @@ typedef enum nmo_component_kind {
     NMO_COMPONENT_SPARSE = 2,  /**< an object has one once nmo_world_sparse_ensure() gave it */
 } nmo_component_kind_t;
 
-/** Called with the component's zeroed data when an object gets it, and before it goes. */
+/**
+ * Called with the component's zeroed data when an object gets it, and before it
+ * goes (on nmo_world_remove(), nmo_world_sparse_remove() and nmo_world_destroy()).
+ * A hook may read and write objects, but while one runs the world refuses to add
+ * or remove objects or sparse components (NMO_ERR_INVALID_STATE, or NULL from
+ * nmo_world_sparse_ensure() for a new one). A region restore runs no hooks:
+ * whatever a hook keeps outside the world needs a rollback of its own.
+ */
 typedef struct nmo_component_hooks {
-    void *user;
+    void *user;  /**< passed back to both hooks */
     void (*add)(void *user, nmo_world_t *world, nmo_object_id_t id, void *data);
     void (*remove)(void *user, nmo_world_t *world, nmo_object_id_t id, void *data);
 } nmo_component_hooks_t;
 
+/** A component to register. */
 typedef struct nmo_component_desc {
-    const char *name;
     nmo_component_kind_t kind;
-    uint32_t size, align;
-    const nmo_class_id_t *classes;     /**< NMO_COMPONENT_COLUMN: the classes that carry it */
-    size_t class_count;
-    nmo_component_hooks_t hooks;
+    uint32_t size;                 /**< bytes, not 0 */
+    uint32_t align;                /**< a power of two; 0 for the platform's largest */
+    /** NMO_COMPONENT_COLUMN: the classes whose objects (subclasses' too) carry it */
+    const nmo_class_id_t *classes;
+    size_t class_count;            /**< entries in `classes`, not 0 for a column */
+    nmo_component_hooks_t hooks;   /**< either hook may be NULL */
 } nmo_component_desc_t;
 
-/** Register a component before the world has objects; *out receives its ID. */
+/**
+ * Register a component before the first nmo_world_add(); *out receives its ID.
+ * NMO_ERR_INVALID_STATE after it, NMO_ERR_LIMIT_EXCEEDED past 256 components or
+ * 15 column components.
+ */
 NMO_API nmo_status_t nmo_world_register_component(nmo_world_t *world,
                                                   const nmo_component_desc_t *desc,
                                                   nmo_component_id_t *out);
@@ -104,13 +122,16 @@ NMO_API nmo_status_t nmo_world_register_component(nmo_world_t *world,
 NMO_API nmo_status_t nmo_world_reserve(nmo_world_t *world, nmo_object_id_t count,
                                        nmo_object_id_t *out_first);
 /**
- * Add an object with a reserved, unused ID. Its state and columns start zeroed.
- * NMO_ERR_OUT_OF_BOUNDS for an ID outside every window, NMO_ERR_ALREADY_EXISTS
- * for one in use; a refused add changes nothing.
+ * Add an object with a reserved ID never added before. Its state and columns
+ * start zeroed. NMO_ERR_OUT_OF_BOUNDS for an ID outside every window,
+ * NMO_ERR_ALREADY_EXISTS for one in use or removed, NMO_ERR_INVALID_STATE in a
+ * hook. A refused or failed add changes nothing.
  */
 NMO_API nmo_status_t nmo_world_add(nmo_world_t *world, nmo_object_id_t id,
                                    nmo_class_id_t class_id, const char *name);
-/** Remove an object, its components with it. Its ID stays reserved. */
+/** Remove an object, its components with it (their remove hooks first). Its ID stays reserved
+    and cannot be added again, so a reference to it resolves to nothing from then on.
+    NMO_ERR_INVALID_STATE in a hook. */
 NMO_API nmo_status_t nmo_world_remove(nmo_world_t *world, nmo_object_id_t id);
 
 /** Whether the object exists (and is not destroyed). */
@@ -137,10 +158,12 @@ NMO_API const void *nmo_world_get(const nmo_world_t *world, nmo_object_id_t id,
     engine shares copies that document (see the pointer note above). */
 NMO_API void *nmo_world_get_mut(nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c);
 
-/** Give the object sparse component `c` (zeroed the first time); NULL for none. */
+/** Give the object sparse component `c` (zeroed the first time); NULL for no object, no such
+    sparse component, or a new one asked for in a hook. */
 NMO_API void *nmo_world_sparse_ensure(nmo_world_t *world, nmo_object_id_t id,
                                       nmo_component_id_t c);
-/** Take sparse component `c` from the object; NMO_ERR_NOT_FOUND when it has none. */
+/** Take sparse component `c` from the object (its remove hook first); NMO_ERR_NOT_FOUND when it
+    has none, NMO_ERR_INVALID_STATE in a hook. */
 NMO_API nmo_status_t nmo_world_sparse_remove(nmo_world_t *world, nmo_object_id_t id,
                                              nmo_component_id_t c);
 
@@ -185,8 +208,10 @@ typedef enum nmo_world_order {
 } nmo_world_order_t;
 
 typedef struct nmo_world_query_desc {
-    nmo_class_id_t class_id;   /**< the class to visit; 0 for every class */
-    bool derived;              /**< also its subclasses */
+    /** The class to visit; 0 for every class, which always goes in engine order */
+    nmo_class_id_t class_id;
+    /** Also every class nmo_world_is_a() puts under it (no meaning for class 0) */
+    bool derived;
     nmo_world_order_t order;
     /** Only objects with IDs in [first_id, last_id]; both 0 for all */
     nmo_object_id_t first_id, last_id;
