@@ -31,6 +31,8 @@ typedef struct nmo_world_object {
 typedef struct nmo_world_backend {
     /* The object `id`; false for none or a destroyed one */
     bool (*object)(const void *impl, nmo_object_id_t id, nmo_world_object_t *out);
+    /* Its class alone, 0 for none: the engine's most frequent question */
+    nmo_class_id_t (*class_of)(const void *impl, nmo_object_id_t id);
     /* The world ID `ref` in `holder`'s state points to, 0 for none */
     nmo_object_id_t (*ref)(const void *impl, nmo_object_id_t holder, const nmo_ref_t *ref);
     /* The next live object after `cursor` in engine order, of exactly `class_id` (0: any) and

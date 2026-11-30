@@ -7,14 +7,13 @@
 #include "../../engine_internal.h"
 #include "format/nmo_object.h"
 
+/* Read the fields directly: this runs for every lookup the engine makes */
 static void describe(nmo_object_t *object, nmo_world_object_t *out)
 {
-    *out = (nmo_world_object_t){
-        .class_id = nmo_object_get_class_id(object),
-        .flags = nmo_object_get_flags(object),
-        .name = nmo_object_get_name(object),
-        .state = &object->state,
-    };
+    out->class_id = object->class_id;
+    out->flags = object->flags;
+    out->name = object->name;
+    out->state = &object->state;
 }
 
 static bool document_object(const void *impl, nmo_object_id_t id, nmo_world_object_t *out)
@@ -23,6 +22,12 @@ static bool document_object(const void *impl, nmo_object_id_t id, nmo_world_obje
     if (object == NULL) return false;
     describe(object, out);
     return true;
+}
+
+static nmo_class_id_t document_class_of(const void *impl, nmo_object_id_t id)
+{
+    const nmo_object_t *object = id != 0 ? eng_find_object((const nmo_engine_t *)impl, id) : NULL;
+    return object != NULL ? object->class_id : 0;
 }
 
 static nmo_object_id_t document_ref(const void *impl, nmo_object_id_t holder, const nmo_ref_t *ref)
@@ -73,6 +78,7 @@ static void document_set_flags(const void *impl, nmo_object_id_t id, uint32_t fl
 
 const nmo_world_backend_t eng_document_world_backend = {
     .object = document_object,
+    .class_of = document_class_of,
     .ref = document_ref,
     .next = document_next,
     .set_name = document_set_name,

@@ -98,8 +98,7 @@ bool nmo_world_has(const nmo_world_t *world, nmo_object_id_t id)
 
 nmo_class_id_t nmo_world_class(const nmo_world_t *world, nmo_object_id_t id)
 {
-    nmo_world_object_t object;
-    return world != NULL && world->backend->object(world->impl, id, &object) ? object.class_id : 0;
+    return world != NULL ? world->backend->class_of(world->impl, id) : 0;
 }
 
 const char *nmo_world_name(const nmo_world_t *world, nmo_object_id_t id)
