@@ -29,6 +29,7 @@
 #define NMO_WORLD_H
 
 #include "core/nmo_allocator.h"
+#include "document/nmo_object_source.h"
 #include "document/nmo_object_state_copy.h"
 #include "engine/nmo_engine.h"
 #include "object/nmo_class_ids.h"
@@ -233,6 +234,20 @@ NMO_API nmo_status_t nmo_world_sparse_remove(nmo_world_t *world, nmo_object_id_t
  */
 NMO_API nmo_object_id_t nmo_world_ref(const nmo_world_t *world, nmo_object_id_t holder,
                                       const nmo_ref_t *ref);
+
+/**
+ * @brief The world's objects as an object source (document/nmo_object_source.h).
+ *
+ * Objects come in ID order, each with its class, state and name. A script model
+ * built from it (nmo_script_model_build_from()) uses world IDs, which needs
+ * states whose references hold world IDs: a world made with nmo_world_create(),
+ * not the engine's world over its documents. The source has no building block
+ * registry or message names; set `behaviors` and `message_name` to add them.
+ *
+ * @param world The world; it must outlive the source's use
+ * @param out Receives the source
+ */
+NMO_API void nmo_world_object_source(const nmo_world_t *world, nmo_object_source_t *out);
 
 /* ---- row handles: resolve once, read several components inline ---- */
 

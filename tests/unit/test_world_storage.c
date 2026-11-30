@@ -12,6 +12,8 @@
 #include "object/nmo_object_repository.h"
 #include "object/nmo_ref_enumerate.h"
 #include "format/nmo_object.h"
+#include "behavior/nmo_script_model.h"
+#include "object/nmo_context.h"
 #include "type/nmo_type_query.h"
 #ifdef NMO_HAS_CHECKPOINTS
 #include "region/nmo_memory_region.h"
@@ -969,6 +971,106 @@ TEST(world_storage, a_borrowed_array_is_copied_before_its_first_write)
     close_doc(&d);
 }
 
+/* ---- script models from the world ---- */
+
+static bool same_text(const char *a, const char *b)
+{
+    return (a == NULL || b == NULL) ? a == b : strcmp(a, b) == 0;
+}
+
+#define SHIFTED(id) ((id) != 0 ? (id) + offset : 0u)
+
+/* `world` was built from `doc` with every ID `offset` later: the same graphs */
+static void assert_shifted_model(const nmo_script_model_t *doc, const nmo_script_model_t *world,
+                                 nmo_object_id_t offset)
+{
+    size_t n = 0, m = 0;
+    const nmo_script_node_t *a = nmo_script_model_nodes(doc, &n);
+    const nmo_script_node_t *b = nmo_script_model_nodes(world, &m);
+    ASSERT_EQ(n, m);
+    ASSERT_GT(n, (size_t)100);
+    for (size_t i = 0; i < n; i++) {
+        ASSERT_EQ(SHIFTED(a[i].id), b[i].id);
+        ASSERT_EQ(a[i].kind, b[i].kind);
+        ASSERT_TRUE(same_text(a[i].name, b[i].name));
+        ASSERT_EQ(SHIFTED(a[i].parent_id), b[i].parent_id);
+        ASSERT_EQ(SHIFTED(a[i].owner_object_id), b[i].owner_object_id);
+        ASSERT_EQ(a[i].depth, b[i].depth);
+        ASSERT_EQ(a[i].flags, b[i].flags);
+        ASSERT_TRUE(nmo_guid_equals(a[i].prototype_guid, b[i].prototype_guid));
+        ASSERT_TRUE(same_text(a[i].prototype_name, b[i].prototype_name));
+        ASSERT_TRUE(nmo_guid_equals(a[i].operation_guid, b[i].operation_guid));
+        ASSERT_EQ(a[i].child_count, b[i].child_count);
+        ASSERT_EQ(a[i].input_count + a[i].output_count, b[i].input_count + b[i].output_count);
+        ASSERT_EQ(a[i].param_count, b[i].param_count);
+        ASSERT_EQ(a[i].link_count, b[i].link_count);
+        ASSERT_EQ(a[i].data_edge_count, b[i].data_edge_count);
+    }
+    const nmo_object_id_t *ra = nmo_script_model_roots(doc, &n);
+    const nmo_object_id_t *rb = nmo_script_model_roots(world, &m);
+    ASSERT_EQ(n, m);
+    for (size_t i = 0; i < n; i++) ASSERT_EQ(SHIFTED(ra[i]), rb[i]);
+    const nmo_script_param_t *pa = nmo_script_model_params(doc, &n);
+    const nmo_script_param_t *pb = nmo_script_model_params(world, &m);
+    ASSERT_EQ(n, m);
+    for (size_t i = 0; i < n; i++) {
+        ASSERT_EQ(SHIFTED(pa[i].id), pb[i].id);
+        ASSERT_EQ(SHIFTED(pa[i].owner_id), pb[i].owner_id);
+        ASSERT_EQ(pa[i].role, pb[i].role);
+        ASSERT_EQ(pa[i].class_id, pb[i].class_id);
+        ASSERT_TRUE(same_text(pa[i].name, pb[i].name));
+        ASSERT_TRUE(nmo_guid_equals(pa[i].type_guid, pb[i].type_guid));
+        ASSERT_EQ(SHIFTED(pa[i].source_id), pb[i].source_id);
+    }
+    const nmo_script_link_t *la = nmo_script_model_links(doc, &n);
+    const nmo_script_link_t *lb = nmo_script_model_links(world, &m);
+    ASSERT_EQ(n, m);
+    for (size_t i = 0; i < n; i++) {
+        ASSERT_EQ(SHIFTED(la[i].source_io_id), lb[i].source_io_id);
+        ASSERT_EQ(SHIFTED(la[i].target_io_id), lb[i].target_io_id);
+        ASSERT_EQ(SHIFTED(la[i].target_node_id), lb[i].target_node_id);
+        ASSERT_EQ(la[i].activation_delay, lb[i].activation_delay);
+    }
+    const nmo_script_data_edge_t *ea = nmo_script_model_data_edges(doc, &n);
+    const nmo_script_data_edge_t *eb = nmo_script_model_data_edges(world, &m);
+    ASSERT_EQ(n, m);
+    for (size_t i = 0; i < n; i++) {
+        ASSERT_EQ(ea[i].kind, eb[i].kind);
+        ASSERT_EQ(SHIFTED(ea[i].source_id), eb[i].source_id);
+        ASSERT_EQ(SHIFTED(ea[i].target_id), eb[i].target_id);
+    }
+}
+
+TEST(world_storage, a_script_model_from_the_world_is_the_documents)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    loaded_doc_t d = {0};
+    ASSERT_TRUE(open_doc(&d, NMO_TEST_DATA_FILE("Ballance/base.cmo")));
+    nmo_script_model_t *expected = NULL;
+    ASSERT_EQ(NMO_OK, nmo_script_model_build(d.document, NULL, &expected));
+    static const nmo_object_id_t offsets[] = {0, 1000};
+    for (size_t k = 0; k < 2; k++) {
+        nmo_object_id_t offset = offsets[k];
+        nmo_world_t *world = world_for(&d, &g_heap);
+        ASSERT_NOT_NULL(world);
+        nmo_object_id_t first = 0;
+        if (offset != 0) ASSERT_EQ(NMO_OK, nmo_world_reserve(world, offset, &first));
+        nmo_world_load_desc_t desc = {.repository = d.repo, .first = 1, .last = d.highest};
+        ASSERT_EQ(NMO_OK, nmo_world_load(world, &desc, &first));
+        ASSERT_EQ(offset + 1u, first);
+        nmo_object_source_t source;
+        nmo_world_object_source(world, &source);
+        source.behaviors = nmo_context_get_bb_registry(d.ctx);
+        nmo_script_model_t *model = NULL;
+        ASSERT_EQ(NMO_OK, nmo_script_model_build_from(&source, NULL, &model));
+        assert_shifted_model(expected, model, offset);
+        nmo_script_model_destroy(model);
+        nmo_world_destroy(world);
+    }
+    nmo_script_model_destroy(expected);
+    close_doc(&d);
+}
+
 #ifdef NMO_HAS_CHECKPOINTS
 /* Everything a walk can see, as bytes */
 typedef struct dump {
@@ -1190,6 +1292,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(world_storage, a_load_fills_a_window_reserved_before);
     REGISTER_TEST(world_storage, a_failed_load_takes_its_objects_back);
     REGISTER_TEST(world_storage, a_borrowed_array_is_copied_before_its_first_write);
+    REGISTER_TEST(world_storage, a_script_model_from_the_world_is_the_documents);
 #ifdef NMO_HAS_CHECKPOINTS
     REGISTER_TEST(world_storage, region_restore_brings_back_the_world_and_its_future);
     REGISTER_TEST(world_storage, a_loaded_world_restores_with_its_region);

@@ -286,6 +286,59 @@ nmo_status_t nmo_world_sparse_remove(nmo_world_t *world, nmo_object_id_t id, nmo
     return id != 0 ? world->backend->sparse_remove(world, id, c) : NMO_ERR_NOT_FOUND;
 }
 
+/* ---- the world as an object source ---- */
+
+static nmo_class_id_t source_class(void *user, nmo_object_id_t id)
+{
+    return nmo_world_class(user, id);
+}
+
+/* The state at the row's first layer: every layer of a class starts at its state */
+static const void *source_state(void *user, nmo_object_id_t id)
+{
+    nmo_world_row_t row;
+    if (!nmo_world_resolve(user, id, &row)) return NULL;
+    for (nmo_component_id_t c = 1; c < NMO_WORLD_CLASS_LIMIT; c++) {
+        if (row.column_of[c] != NMO_WORLD_NO_COLUMN) return nmo_world_row_get(&row, c);
+    }
+    return NULL;
+}
+
+static const char *source_name(void *user, nmo_object_id_t id)
+{
+    return nmo_world_name(user, id);
+}
+
+/* *cursor: the last ID given (0 before the first) */
+static bool source_next(void *user, size_t *cursor, nmo_object_id_t *out_id)
+{
+    if (*cursor >= UINT32_MAX) return false;
+    nmo_world_query_desc_t after = {
+        .order = NMO_WORLD_ORDER_ENGINE,
+        .first_id = (nmo_object_id_t)*cursor + 1u,
+        .last_id = UINT32_MAX,
+    };
+    nmo_world_iter_t it;
+    nmo_world_query_begin(user, &after, &it);
+    if (!nmo_world_query_next(&it) || it.count == 0) return false;
+    *out_id = it.ids[0];
+    *cursor = it.ids[0];
+    return true;
+}
+
+void nmo_world_object_source(const nmo_world_t *world, nmo_object_source_t *out)
+{
+    if (out == NULL) return;
+    *out = (nmo_object_source_t){
+        .user = (void *)(uintptr_t)world,
+        .types = world != NULL ? world->types : NULL,
+        .class_of = source_class,
+        .state = source_state,
+        .name = source_name,
+        .next = source_next,
+    };
+}
+
 /* ---- queries ---- */
 
 static int compare_ids(const void *a, const void *b)
