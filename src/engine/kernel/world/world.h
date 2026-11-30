@@ -45,10 +45,10 @@ typedef struct nmo_world_backend {
     nmo_status_t (*remove)(nmo_world_t *world, nmo_object_id_t id);
     nmo_status_t (*load)(nmo_world_t *world, const nmo_world_load_desc_t *desc,
                          nmo_object_id_t *out_first);
-    /* The writable buffer of the pointer field at `field` (its bytes) in an object's state,
-       `bytes` long, repointing the field if it must copy; NULL for a backend whose buffers are
-       all its own */
-    void *(*buffer_mut)(nmo_world_t *world, void *field, size_t bytes);
+    /* The writable buffer of the pointer field whose bytes are at `slot` in an object's state,
+       `bytes` long (0: unknown), repointing the field if it must copy; NULL when it cannot hand
+       one out. A NULL op: a backend whose buffers are all its own */
+    void *(*buffer_mut)(nmo_world_t *world, void *slot, size_t bytes);
     void *(*sparse_ensure)(nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c);
     nmo_status_t (*sparse_remove)(nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c);
     /* Free the backend's own data (not the world) */

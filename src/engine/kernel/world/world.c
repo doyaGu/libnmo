@@ -257,21 +257,20 @@ void *nmo_world_buffer_mut(nmo_world_t *world, nmo_object_id_t id, nmo_component
     if (world == NULL || id == 0 || c == 0 || c >= NMO_WORLD_CLASS_LIMIT) return NULL;
     const nmo_type_descriptor_t *layer = nmo_type_query_find_by_class_id(world->types, c);
     if (layer == NULL || layer->class_id != c || field >= layer->field_count) return NULL;
-    const nmo_type_field_t *f = &layer->fields[field];
-    if (!(f->flags & (NMO_FIELD_POINTER | NMO_FIELD_REPEATED)) || f->size != sizeof(void *) ||
-        nmo_field_is_base_embedding(layer, f)) {
+    const nmo_type_field_t *descriptor = &layer->fields[field];
+    if (!(descriptor->flags & (NMO_FIELD_POINTER | NMO_FIELD_REPEATED)) ||
+        descriptor->size != sizeof(void *) || nmo_field_is_base_embedding(layer, descriptor)) {
         return NULL;
     }
     uint8_t *state = nmo_world_get_mut(world, id, c);
     if (state == NULL) return NULL;
     void *data = NULL; /* the field holds a typed pointer: read and write it as bytes */
-    memcpy(&data, state + f->offset, sizeof(data));
+    memcpy(&data, state + descriptor->offset, sizeof(data));
+    if (data == NULL || world->backend->buffer_mut == NULL) return data;
+    /* A size the reflection cannot give is 0: the backend hands out only buffers of its own */
     size_t bytes = 0;
-    if (data == NULL || world->backend->buffer_mut == NULL ||
-        !buffer_bytes(world, layer, f, state, data, &bytes) || bytes == 0) {
-        return data;
-    }
-    return world->backend->buffer_mut(world, state + f->offset, bytes);
+    if (!buffer_bytes(world, layer, descriptor, state, data, &bytes)) bytes = 0;
+    return world->backend->buffer_mut(world, state + descriptor->offset, bytes);
 }
 
 void *nmo_world_sparse_ensure(nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c)

@@ -873,18 +873,19 @@ static nmo_status_t storage_load(nmo_world_t *world, const nmo_world_load_desc_t
     return status;
 }
 
-/* A buffer a load left in its document is copied into the arena before its first write */
-static void *storage_buffer_mut(nmo_world_t *world, void *field, size_t bytes)
+/* A buffer a load left in its document is copied into the arena before its first write; one it
+   cannot size is not handed out */
+static void *storage_buffer_mut(nmo_world_t *world, void *slot, size_t bytes)
 {
     ws_storage_t *st = storage_of(world);
     void *data = NULL;
-    memcpy(&data, field, sizeof(data));
+    memcpy(&data, slot, sizeof(data));
     if (nmo_arena_owns(st->arena, data)) return data;
-    if (ensure_arena(world, st) != NMO_OK) return NULL;
+    if (bytes == 0 || ensure_arena(world, st) != NMO_OK) return NULL;
     void *copy = nmo_arena_alloc(st->arena, bytes, _Alignof(max_align_t));
     if (copy == NULL) return NULL;
     memcpy(copy, data, bytes);
-    memcpy(field, &copy, sizeof(copy));
+    memcpy(slot, &copy, sizeof(copy));
     return copy;
 }
 

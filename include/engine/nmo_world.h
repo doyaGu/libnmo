@@ -141,7 +141,9 @@ typedef struct nmo_object_repository nmo_object_repository_t;
 
 /** The objects nmo_world_load() takes from a document. */
 typedef struct nmo_world_load_desc {
-    /** The document's objects; read, never written, and only while loading */
+    /** The document's objects; never written. The loaded states borrow its buffers that hold no
+        reference (NMO_OBJECT_STATE_COPY_SHARE), so its document must outlive the world and
+        every checkpoint image of it, unchanged in those buffers. */
     const nmo_object_repository_t *repository;
     /** The IDs to load: `last - first + 1` world IDs, `first` at the start */
     nmo_object_id_t first, last;
@@ -155,12 +157,21 @@ typedef struct nmo_world_load_desc {
 } nmo_world_load_desc_t;
 
 /**
- * Add each object of the range in ID order with its class, name and flags, and
- * its state copied with every reference mapped (nmo_object_state_copy()); the
- * copies' allocations are the world's. *out_first receives the world ID of
- * `first`. On failure the objects the load added are removed again (a window it
- * reserved stays reserved). NMO_ERR_OUT_OF_BOUNDS when `at` and the range are
- * not inside one window, NMO_ERR_INVALID_STATE in a hook.
+ * @brief Load a range of a document's objects.
+ *
+ * Adds each object of the range in ID order with its class, name and flags,
+ * and its state copied with every reference mapped and its plain buffers
+ * borrowed (nmo_object_state_copy()); the copies' allocations are the world's.
+ * On failure the objects the load added are removed again (a window it
+ * reserved stays reserved).
+ *
+ * @param world A world made with nmo_world_create()
+ * @param desc The document, the range, where it goes and how references map
+ * @param out_first Receives the world ID of `desc->first`
+ * @return NMO_OK; NMO_ERR_OUT_OF_BOUNDS when `at` and the range are not inside
+ *         one window; NMO_ERR_ALREADY_EXISTS for an ID in use or removed;
+ *         NMO_ERR_INVALID_STATE in a hook; NMO_ERR_NOT_SUPPORTED for the
+ *         engine's world
  */
 NMO_API nmo_status_t nmo_world_load(nmo_world_t *world, const nmo_world_load_desc_t *desc,
                                     nmo_object_id_t *out_first);
@@ -190,12 +201,18 @@ NMO_API const void *nmo_world_get(const nmo_world_t *world, nmo_object_id_t id,
 NMO_API void *nmo_world_get_mut(nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c);
 
 /**
- * The array or string that reflected field `field` (an index into the fields of
- * layer `c`'s type) of the object points to, to write. A load leaves buffers
- * that hold no reference in their document (NMO_OBJECT_STATE_COPY_SHARE); the
- * first call copies such a buffer into the world and repoints the field, so
- * write a loaded array only through this. NULL for no object, layer, array
- * field or data.
+ * @brief The array or string an object's field points to, to write.
+ *
+ * A load leaves buffers that hold no reference in their document
+ * (NMO_OBJECT_STATE_COPY_SHARE); the first call copies such a buffer into the
+ * world and repoints the field, so write a loaded array only through this.
+ *
+ * @param world The world
+ * @param id The object
+ * @param c The layer, a class ID
+ * @param field An index into the reflected fields of the layer's type
+ * @return The buffer; NULL for no object, layer, array field or data, or for a
+ *         borrowed buffer whose length the reflection cannot give
  */
 NMO_API void *nmo_world_buffer_mut(nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c,
                                    uint16_t field);

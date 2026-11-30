@@ -955,6 +955,15 @@ TEST(world_storage, a_borrowed_array_is_copied_before_its_first_write)
                                      field_index(types, NMO_CID_MESH, "vertex_count")));
     ASSERT_NULL(nmo_world_buffer_mut(world, mesh->id, NMO_CID_MESH, UINT16_MAX));
     ASSERT_NULL(nmo_world_buffer_mut(world, d.highest + 50, NMO_CID_MESH, vertices));
+    /* An array a function counts is never borrowed: its reflected count may not size it */
+    const nmo_mesh_state_t *source_faces = mesh->state;
+    if (source_faces->face_count != 0) {
+        const nmo_mesh_state_t *copied = nmo_world_get(world, mesh->id, NMO_CID_MESH);
+        ASSERT_TRUE(copied->face_vertex_indices != source_faces->face_vertex_indices);
+        uint16_t indices = field_index(types, NMO_CID_MESH, "face_vertex_indices");
+        ASSERT_TRUE(nmo_world_buffer_mut(world, mesh->id, NMO_CID_MESH, indices) ==
+                    (void *)copied->face_vertex_indices);
+    }
     free(before);
     nmo_world_destroy(world);
     close_doc(&d);
