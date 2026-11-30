@@ -6,6 +6,7 @@
 #include "nmo_types.h"
 #include "core/nmo_error.h"
 #include "core/nmo_guid.h"
+#include "document/nmo_object_state_copy.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -148,6 +149,13 @@ NMO_API nmo_status_t nmo_runtime_remap_copy_refs(
     const nmo_type_descriptor_t *type,
     void *instance,
     const nmo_id_remap_t *remap);
+/* Map every reference of `instance` (a `type` state, its ancestors included) through `map`,
+   which is called for every stored ID and maps each one, 0 included */
+NMO_API nmo_status_t nmo_runtime_map_refs(
+    const nmo_type_descriptor_t *type,
+    void *instance,
+    nmo_object_id_map_fn map,
+    void *user);
 NMO_API nmo_status_t nmo_runtime_remap_all_refs(
     nmo_object_repository_t *repo,
     const nmo_type_runtime_t *type_rt,

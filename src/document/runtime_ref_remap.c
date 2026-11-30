@@ -28,20 +28,32 @@
 
 /* ---- ID remap lookup ------------------------------------------------------------------------------------------ */
 
+/* Where a remapped ID comes from: a copy's ID table, or a caller's function that maps every
+   ID (its 0 included) */
+typedef struct runtime_id_map {
+    const nmo_id_remap_t *table;
+    nmo_object_id_map_fn map;
+    void *user;
+} runtime_id_map_t;
+
 static bool runtime_lookup_mapping(
-    const nmo_id_remap_t *remap,
+    const runtime_id_map_t *remap,
     nmo_object_id_t old_id,
     nmo_object_id_t *out_new_id)
 {
     if (remap == NULL || out_new_id == NULL || old_id == NMO_OBJECT_ID_NONE) {
         return false;
     }
-    return nmo_id_remap_lookup_id(remap, old_id, out_new_id) == NMO_OK;
+    if (remap->table == NULL) {
+        *out_new_id = remap->map(remap->user, old_id);
+        return true;
+    }
+    return nmo_id_remap_lookup_id(remap->table, old_id, out_new_id) == NMO_OK;
 }
 
 static nmo_object_id_t runtime_remap_layout_id(nmo_object_id_t id, void *user)
 {
-    const nmo_id_remap_t *remap = user;
+    const runtime_id_map_t *remap = user;
     nmo_object_id_t mapped;
     return runtime_lookup_mapping(remap, id, &mapped) ? mapped : id;
 }
@@ -55,13 +67,13 @@ static bool runtime_resolve_remapped_ref(
     (void)expected_class_id;
     if (ref == NULL || ref->state != NMO_REF_RESOLVED) return false;
     return runtime_lookup_mapping(
-        (const nmo_id_remap_t *)context, ref->id, out_replacement_id);
+        (const runtime_id_map_t *)context, ref->id, out_replacement_id);
 }
 
 /* ---- Ref-field remap callback ------------------------------------------------------------------------ */
 
 typedef struct runtime_ref_remap_ctx {
-    const nmo_id_remap_t *remap;
+    const runtime_id_map_t *remap;
     const nmo_type_descriptor_t *type;
     void *instance;
     nmo_status_t status;
@@ -212,7 +224,7 @@ static bool runtime_remap_ref_field(
 
 static nmo_status_t runtime_remap_behavior_refs(
     nmo_behavior_state_t *state,
-    const nmo_id_remap_t *remap)
+    const runtime_id_map_t *remap)
 {
     if (state == NULL) return NMO_OK;
     nmo_array_t *arrays[] = {
@@ -249,7 +261,7 @@ static nmo_status_t runtime_remap_behavior_refs(
 
 static nmo_status_t runtime_remap_beobject_attributes(
     nmo_beobject_state_t *state,
-    const nmo_id_remap_t *remap)
+    const runtime_id_map_t *remap)
 {
     if (state == NULL) return NMO_OK;
     if ((state->attributes.count > 0 && state->attributes.data == NULL) ||
@@ -294,7 +306,7 @@ static nmo_status_t runtime_remap_beobject_attributes(
 
 static nmo_status_t runtime_remap_grid_layers(
     nmo_grid_state_t *state,
-    const nmo_id_remap_t *remap)
+    const runtime_id_map_t *remap)
 {
     if (state == NULL) return NMO_OK;
     if (state->layers.element_size != sizeof(nmo_grid_layer_t) ||
@@ -315,7 +327,7 @@ static nmo_status_t runtime_remap_grid_layers(
 
 static nmo_status_t runtime_remap_place_refs(
     nmo_place_state_t *state,
-    const nmo_id_remap_t *remap)
+    const runtime_id_map_t *remap)
 {
     if (state == NULL) return NMO_OK;
     if (state->portals.element_size != sizeof(nmo_place_portal_entry_t) ||
@@ -339,7 +351,7 @@ static nmo_status_t runtime_remap_place_refs(
 
 static nmo_status_t runtime_remap_3dentity_skin_refs(
     nmo_3dentity_state_t *state,
-    const nmo_id_remap_t *remap)
+    const runtime_id_map_t *remap)
 {
     if (state == NULL || state->skin == NULL) return NMO_OK;
     nmo_3dentity_skin_t *skin = state->skin;
@@ -389,7 +401,7 @@ static nmo_status_t runtime_validate_dataarray_ref_storage(
 
 static nmo_status_t runtime_remap_dataarray_refs(
     nmo_dataarray_state_t *state,
-    const nmo_id_remap_t *remap)
+    const runtime_id_map_t *remap)
 {
     if (state == NULL) return NMO_OK;
     NMO_RETURN_IF_ERROR(runtime_validate_dataarray_ref_storage(state));
@@ -427,20 +439,12 @@ static nmo_status_t runtime_remap_dataarray_refs(
 
 /* ---- Public API ---------------------------------------------------------------------------------------------------- */
 
-nmo_status_t nmo_runtime_remap_copy_refs(
-    const nmo_type_runtime_t *type_rt,
+/* Every reference of the instance, its whole type hierarchy, through `remap` */
+static nmo_status_t runtime_remap_refs(
     const nmo_type_descriptor_t *type,
     void *instance,
-    const nmo_id_remap_t *remap)
+    const runtime_id_map_t *remap)
 {
-    if (type_rt == NULL || type_rt->types == NULL || type == NULL || instance == NULL) {
-        return NMO_ERR_INVALID_ARGUMENT;
-    }
-
-    if (remap == NULL || nmo_id_remap_get_count(remap) == 0) {
-        return NMO_OK;
-    }
-
     const nmo_mutable_ref_request_t validate_request = {
         .operation = NMO_MUTABLE_REF_VALIDATE,
         .resolve = NULL,
@@ -518,6 +522,36 @@ nmo_status_t nmo_runtime_remap_copy_refs(
         .context = remap,
     };
     return nmo_mutable_refs_apply(type, instance, &remap_request, NULL);
+}
+
+nmo_status_t nmo_runtime_remap_copy_refs(
+    const nmo_type_runtime_t *type_rt,
+    const nmo_type_descriptor_t *type,
+    void *instance,
+    const nmo_id_remap_t *remap)
+{
+    if (type_rt == NULL || type_rt->types == NULL || type == NULL || instance == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+
+    if (remap == NULL || nmo_id_remap_get_count(remap) == 0) {
+        return NMO_OK;
+    }
+    const runtime_id_map_t table = {.table = remap};
+    return runtime_remap_refs(type, instance, &table);
+}
+
+nmo_status_t nmo_runtime_map_refs(
+    const nmo_type_descriptor_t *type,
+    void *instance,
+    nmo_object_id_map_fn map,
+    void *user)
+{
+    if (type == NULL || instance == NULL || map == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    const runtime_id_map_t function = {.map = map, .user = user};
+    return runtime_remap_refs(type, instance, &function);
 }
 
 nmo_status_t nmo_runtime_remap_all_refs(

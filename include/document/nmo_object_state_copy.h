@@ -1,0 +1,53 @@
+/**
+ * @file nmo_object_state_copy.h
+ * @brief Copy one object's state out of its document, every reference mapped
+ *        to the ID its target takes elsewhere: how a runtime that keeps its
+ *        own objects (the engine's world) loads them.
+ *
+ * libnmo knows where a state's references are, the reflected fields and the
+ * ones its types keep in their own structures (behavior links, attributes,
+ * data-array cells, grid layers, portals, skin bones). The copy owns every
+ * allocation it points to, so writing it never touches the document.
+ * Not part of the umbrella header.
+ */
+
+#ifndef NMO_OBJECT_STATE_COPY_H
+#define NMO_OBJECT_STATE_COPY_H
+
+#include "nmo_types.h"
+#include "core/nmo_error.h"
+
+#include <stddef.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define NMO_OBJECT_STATE_COPY_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
+#define NMO_OBJECT_STATE_COPY_API_TIER NMO_API_TIER_ADVANCED_C
+
+typedef struct nmo_arena nmo_arena_t;
+typedef struct nmo_object nmo_object_t;
+typedef struct nmo_type_registry nmo_type_registry_t;
+
+/** The ID that object `id` of the source document takes in the copy's world; 0 for none. */
+typedef nmo_object_id_t (*nmo_object_id_map_fn)(void *user, nmo_object_id_t id);
+
+/**
+ * Copy `source`'s state into `out_state`, which holds `capacity` zeroed bytes.
+ * Everything the copy owns is allocated in `arena`, and every resolved
+ * reference in it (`id`, not `raw_id`) and every stored object ID is mapped
+ * through `map`. NMO_ERR_NOT_FOUND for an object without state or type,
+ * NMO_ERR_INVALID_ARGUMENT when the state does not fit; on failure `out_state`
+ * may hold part of a copy, whose allocations stay in `arena`.
+ */
+NMO_API nmo_status_t nmo_object_state_copy(const nmo_type_registry_t *types,
+                                           const nmo_object_t *source, nmo_arena_t *arena,
+                                           nmo_object_id_map_fn map, void *user,
+                                           void *out_state, size_t capacity);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* NMO_OBJECT_STATE_COPY_H */
