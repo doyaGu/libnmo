@@ -748,6 +748,8 @@ static nmo_status_t storage_add(nmo_world_t *world, nmo_object_id_t id, nmo_clas
     return NMO_OK;
 }
 
+static void release_state(const nmo_world_t *world, const ws_segment_t *segment, uint32_t row);
+
 static nmo_status_t storage_remove(nmo_world_t *world, nmo_object_id_t id)
 {
     ws_storage_t *st = storage_of(world);
@@ -757,6 +759,7 @@ static nmo_status_t storage_remove(nmo_world_t *world, nmo_object_id_t id)
     ws_segment_t *segment = segment_of(st, slot);
     uint32_t row = slot->row;
     run_column_hooks(world, st, segment, row, WS_HOOK_REMOVE);
+    release_state(world, segment, row);
     for (uint32_t i = 0; i < st->component_count; i++) {
         ws_component_t *component = &st->components[i];
         uint32_t *entry =
@@ -792,10 +795,24 @@ static nmo_object_id_t map_onto_window(void *user, nmo_object_id_t id)
                                                      : 0u;
 }
 
+/* The arena states are copied into, as a document's: their resizable arrays come from the world's
+   allocator, and release_state frees them */
 static nmo_status_t ensure_arena(const nmo_world_t *world, ws_storage_t *st)
 {
-    if (st->arena == NULL) st->arena = nmo_arena_create(world->allocator, 64u * 1024u);
+    if (st->arena == NULL) st->arena = nmo_object_state_arena_create(world->allocator, 64u * 1024u);
     return st->arena != NULL ? NMO_OK : NMO_ERR_NOMEM;
+}
+
+/* Free what a row's state holds outside the arena (its arrays), before the state goes or is
+   written over; the state's bytes are left zero */
+static void release_state(const nmo_world_t *world, const ws_segment_t *segment, uint32_t row)
+{
+    const ws_table_t *table = segment->table;
+    if (table->column_count == 0 || table->column_component[0] != WS_NO_COMPONENT) return;
+    void *state = cell(segment, 0, row);
+    nmo_object_t view = {.class_id = table->class_id, .state = state, .state_size = table->strides[0]};
+    nmo_object_state_release(world->types, &view);
+    memset(state, 0, table->strides[0]);
 }
 
 /* Copy a document object's state over object `id`'s, which it replaces */
@@ -810,8 +827,8 @@ static nmo_status_t copy_state(nmo_world_t *world, ws_storage_t *st, nmo_object_
     if (!has_state || object->state == NULL) return NMO_OK;
     nmo_status_t status = ensure_arena(world, st);
     if (status != NMO_OK) return status;
+    release_state(world, segment, slot->row);
     void *state = cell(segment, 0, slot->row);
-    memset(state, 0, table->strides[0]);
     return nmo_object_state_copy(world->types, object, st->arena, map, user,
                                  NMO_OBJECT_STATE_COPY_SHARE, state, table->strides[0]);
 }
@@ -839,8 +856,8 @@ static nmo_status_t storage_copy_state(nmo_world_t *world, nmo_object_id_t copy,
         .id = original, .class_id = table->class_id,
         .state = cell(source, 0, from->row), .state_size = table->strides[0],
     };
+    release_state(world, target, to->row);
     void *state = cell(target, 0, to->row);
-    memset(state, 0, table->strides[0]);
     return nmo_object_state_copy(world->types, &view, st->arena, map, user, 0, state,
                                  table->strides[0]);
 }
@@ -1185,6 +1202,7 @@ static void storage_destroy(nmo_world_t *world)
             const ws_slot_t *slot = slot_held(st, segment->ids[row]);
             if (slot != NULL && st->segments[slot->segment - 1u] == segment && slot->row == row) {
                 run_column_hooks(world, st, segment, row, WS_HOOK_REMOVE);
+                release_state(world, segment, row);
             }
         }
     }

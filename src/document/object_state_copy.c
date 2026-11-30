@@ -10,6 +10,7 @@
 #include "document/nmo_object_state_copy.h"
 
 #include "nmo_runtime_kernel.h"
+#include "../core/arena_internal.h"
 #include "../object/object_storage_internal.h"
 #include "format/nmo_object.h"
 #include "type/nmo_reflection.h"
@@ -106,6 +107,13 @@ static size_t *shareable_offsets(const nmo_type_registry_t *types,
     }
     *out_count = count;
     return offsets;
+}
+
+nmo_arena_t *nmo_object_state_arena_create(nmo_allocator_t *allocator, size_t block_size)
+{
+    nmo_arena_t *arena = nmo_arena_create(allocator, block_size != 0 ? block_size : 64u * 1024u);
+    if (arena != NULL) nmo_arena_use_destination_allocator_for_copies(arena);
+    return arena;
 }
 
 nmo_status_t nmo_object_state_copy(const nmo_type_registry_t *types,

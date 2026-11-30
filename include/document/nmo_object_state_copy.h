@@ -27,6 +27,7 @@ extern "C" {
 #define NMO_OBJECT_STATE_COPY_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
 #define NMO_OBJECT_STATE_COPY_API_TIER NMO_API_TIER_ADVANCED_C
 
+typedef struct nmo_allocator nmo_allocator_t;
 typedef struct nmo_arena nmo_arena_t;
 typedef struct nmo_object nmo_object_t;
 typedef struct nmo_type_registry nmo_type_registry_t;
@@ -66,6 +67,30 @@ NMO_API nmo_status_t nmo_object_state_copy(const nmo_type_registry_t *types,
                                            const nmo_object_t *source, nmo_arena_t *arena,
                                            nmo_object_id_map_fn map, void *user, uint32_t flags,
                                            void *out_state, size_t capacity);
+
+/**
+ * @brief An arena to copy states into, as a document's: what a copy allocates
+ *        goes with the arena, except its resizable arrays (nmo_array_t members),
+ *        which are made with `allocator` so they can grow, and which
+ *        nmo_object_state_release() frees.
+ *
+ * @param allocator Where the arena's blocks and the copies' arrays come from (NULL: the default)
+ * @param block_size The arena's first block (0: a default)
+ * @return The arena (nmo_arena_destroy() frees it); NULL out of memory
+ */
+NMO_API nmo_arena_t *nmo_object_state_arena_create(nmo_allocator_t *allocator, size_t block_size);
+
+/**
+ * @brief Free what a copied state holds outside its arena, its resizable
+ *        arrays, each layer of its type as a document's discard frees them.
+ *
+ * Nothing the arena holds is freed, nor a buffer the copy shares
+ * (NMO_OBJECT_STATE_COPY_SHARE): those are plain pointers, never arrays.
+ *
+ * @param types The registry the object's type is in
+ * @param object The class, type and state to release (`state` may be NULL)
+ */
+NMO_API void nmo_object_state_release(const nmo_type_registry_t *types, const nmo_object_t *object);
 
 #ifdef __cplusplus
 }

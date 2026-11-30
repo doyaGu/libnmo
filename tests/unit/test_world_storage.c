@@ -1066,6 +1066,75 @@ TEST(world_storage, a_state_copies_from_another_row_with_its_references_mapped)
     close_doc(&d);
 }
 
+typedef struct counted {
+    nmo_allocator_t heap;
+    long live;
+} counted_t;
+
+static void *counted_alloc(void *user, size_t size, size_t align)
+{
+    counted_t *c = user;
+    void *p = nmo_alloc(&c->heap, size, align);
+    if (p != NULL) c->live++;
+    return p;
+}
+
+static void counted_free(void *user, void *p)
+{
+    counted_t *c = user;
+    if (p != NULL) c->live--;
+    nmo_free(&c->heap, p);
+}
+
+/* The world's copies keep what they allocate to the world: their arrays come from the world's
+   allocator, not the document's, and go with each removed, copied over or destroyed state */
+TEST(world_storage, copied_states_allocate_from_the_world_and_free_it)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    counted_t doc_heap = {.heap = nmo_allocator_default()}, world_heap = {.heap = nmo_allocator_default()};
+    nmo_allocator_t doc_allocator = nmo_allocator_custom(counted_alloc, counted_free, &doc_heap);
+    nmo_allocator_t world_allocator = nmo_allocator_custom(counted_alloc, counted_free, &world_heap);
+    loaded_doc_t d = {0};
+    d.ctx = nmo_context_create(&(nmo_context_desc_t){.allocator = &doc_allocator});
+    ASSERT_NOT_NULL(d.ctx);
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(d.ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"), NULL,
+                                             NULL, &d.document));
+    d.repo = nmo_document_get_repository(d.document);
+    size_t n = nmo_object_repository_get_count(d.repo);
+    for (size_t i = 0; i < n; i++) {
+        nmo_object_id_t id = nmo_object_get_id(nmo_object_repository_get_by_index(d.repo, i));
+        if (id > d.highest) d.highest = id;
+    }
+    long doc_live = doc_heap.live;
+    nmo_world_t *world = world_for(&d, &world_allocator);
+    ASSERT_NOT_NULL(world);
+    nmo_object_id_t first = 0;
+    nmo_world_load_desc_t desc = {.repository = d.repo, .first = 1, .last = d.highest};
+    ASSERT_EQ(NMO_OK, nmo_world_load(world, &desc, &first));
+    ASSERT_EQ(doc_live, doc_heap.live);
+    /* Behaviors hold arrays: copy one over another, remove a third */
+    nmo_object_id_t behaviors[3] = {0, 0, 0};
+    size_t found = 0;
+    for (size_t i = 0; i < n && found < 3; i++) {
+        const nmo_object_t *object = nmo_object_repository_get_by_index(d.repo, i);
+        const nmo_behavior_state_t *state = object->class_id == NMO_CID_BEHAVIOR ? object->state : NULL;
+        if (state != NULL && state->in_parameters.count != 0) behaviors[found++] = object->id + first - 1u;
+    }
+    ASSERT_EQ((size_t)3, found);
+    const nmo_behavior_state_t *loaded = nmo_world_get(world, behaviors[0], NMO_CID_BEHAVIOR);
+    ASSERT_TRUE(loaded->in_parameters.allocator.user_data == &world_heap);
+    nmo_object_id_t none = 0;
+    ASSERT_EQ(NMO_OK, nmo_world_copy_state(world, behaviors[1], behaviors[0], shifted, &none));
+    long copied = world_heap.live;
+    ASSERT_EQ(NMO_OK, nmo_world_remove(world, behaviors[2]));
+    ASSERT_LT(world_heap.live, copied); /* its arrays went with it */
+    ASSERT_EQ(doc_live, doc_heap.live);
+    nmo_world_destroy(world);
+    ASSERT_EQ(0, world_heap.live);
+    ASSERT_EQ(doc_live, doc_heap.live);
+    close_doc(&d);
+}
+
 TEST(world_storage, a_load_fills_a_window_reserved_before)
 {
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
@@ -1535,6 +1604,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(world_storage, create_needs_an_allocator_and_types);
     REGISTER_TEST(world_storage, a_load_copies_records_states_and_references);
     REGISTER_TEST(world_storage, a_state_copies_from_another_row_with_its_references_mapped);
+    REGISTER_TEST(world_storage, copied_states_allocate_from_the_world_and_free_it);
     REGISTER_TEST(world_storage, a_load_fills_a_window_reserved_before);
     REGISTER_TEST(world_storage, a_failed_load_takes_its_objects_back);
     REGISTER_TEST(world_storage, a_borrowed_array_is_copied_before_its_first_write);
