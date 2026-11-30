@@ -205,12 +205,6 @@ static bool derives(const nmo_engine_t *engine, uint32_t class_id, uint32_t base
     return nmo_type_registry_is_class_derived_from(engine->types, class_id, base);
 }
 
-static const void *ancestor_state(const nmo_engine_t *engine, nmo_object_t *object,
-                                  nmo_guid_t guid)
-{
-    return nmo_type_query_object_get_ancestor_state_by_guid(engine->types, object, guid);
-}
-
 static void prepare(copy_set_t *set, nmo_object_id_t id);
 
 /* An object an ID stored in the holder's state names */
@@ -237,11 +231,10 @@ static void prepare_behavior_array(copy_set_t *set, const nmo_array_t *array)
  * CKBeObject::PrepareDependencies: its scripts (copying, those not locked)
  * and its attributes' parameters; deleting, both always.
  */
-static void prepare_beobject(copy_set_t *set, nmo_object_t *object)
+static void prepare_beobject(copy_set_t *set)
 {
     nmo_engine_t *engine = set->engine;
-    const nmo_beobject_state_t *be = (const nmo_beobject_state_t *)ancestor_state(
-        engine, object, CKPGUID_BEOBJECT);
+    const nmo_beobject_state_t *be = nmo_world_get(engine->world, set->holder, NMO_CID_BEOBJECT);
     if (be == NULL) {
         return;
     }
@@ -275,9 +268,9 @@ static void prepare_beobject(copy_set_t *set, nmo_object_t *object)
 }
 
 /* CKBehavior::PrepareDependencies: its IOs, links, sub-behaviors, operations and parameters */
-static void prepare_behavior(copy_set_t *set, nmo_object_t *object)
+static void prepare_behavior(copy_set_t *set)
 {
-    const nmo_behavior_state_t *state = (const nmo_behavior_state_t *)nmo_object_get_state(object);
+    const nmo_behavior_state_t *state = nmo_world_get(set->engine->world, set->holder, NMO_CID_BEHAVIOR);
     if (state == NULL) {
         return;
     }
@@ -293,10 +286,10 @@ static void prepare_behavior(copy_set_t *set, nmo_object_t *object)
 }
 
 /* CKParameterOperation::PrepareDependencies: its two inputs and its output */
-static void prepare_operation(copy_set_t *set, nmo_object_t *object)
+static void prepare_operation(copy_set_t *set)
 {
     const nmo_parameteroperation_state_t *state =
-        (const nmo_parameteroperation_state_t *)nmo_object_get_state(object);
+        nmo_world_get(set->engine->world, set->holder, NMO_CID_PARAMETEROPERATION);
     nmo_object_id_t ids[3] = {nmo_parameteroperation_in1_id(state),
                               nmo_parameteroperation_in2_id(state),
                               nmo_parameteroperation_out_id(state)};
@@ -306,11 +299,10 @@ static void prepare_operation(copy_set_t *set, nmo_object_t *object)
 }
 
 /* RCK3dEntity::PrepareDependencies: meshes, children (the engine's), object animations */
-static void prepare_3dentity(copy_set_t *set, nmo_object_t *object, nmo_object_id_t id)
+static void prepare_3dentity(copy_set_t *set, nmo_object_id_t id)
 {
     nmo_engine_t *engine = set->engine;
-    const nmo_3dentity_state_t *state = (const nmo_3dentity_state_t *)ancestor_state(
-        engine, object, CKPGUID_3DENTITY);
+    const nmo_3dentity_state_t *state = nmo_world_get(engine->world, id, NMO_CID_3DENTITY);
     uint32_t mask = class_dependencies(set->deps, NMO_CID_3DENTITY);
     if (state != NULL && (mask & 1u)) {
         for (uint32_t i = 0; i < state->mesh_count; i++) {
@@ -384,7 +376,7 @@ static void prepare_array(copy_set_t *set, nmo_object_id_t id)
     }
 }
 
-static void prepare_object(copy_set_t *set, nmo_object_t *object, nmo_object_id_t id);
+static void prepare_object(copy_set_t *set, nmo_class_id_t class_id, nmo_object_id_t id);
 
 /*
  * PrepareDependencies of an object: itself once, then what its classes
@@ -394,14 +386,9 @@ static void prepare(copy_set_t *set, nmo_object_id_t id)
 {
     if (set->status != NMO_OK) return;
     nmo_engine_t *engine = set->engine;
-    nmo_object_id_t local = 0;
-    const eng_module_t *module = eng_module_of(engine, id, &local);
-    if (module == NULL || eng_map_get(&set->index, id) >= 0) {
-        return;
-    }
-    if (eng_map_get(&engine->destroyed, id) >= 0) return;
-    nmo_object_t *object = nmo_object_repository_find_by_id(module->repo, local);
-    if (object == NULL) return;
+    if (eng_map_get(&set->index, id) >= 0) return;
+    nmo_class_id_t class_id = nmo_world_class(engine->world, id);
+    if (class_id == 0) return;
     bool dynamic = eng_is_dynamic(engine, id);
     if (set->parent_dynamic && !dynamic) return;
     if (set->ids.count > INT32_MAX || !reserve_collected_id(set) ||
@@ -414,19 +401,18 @@ static void prepare(copy_set_t *set, nmo_object_id_t id)
     const bool outer_dynamic = set->parent_dynamic;
     set->holder = id;
     set->parent_dynamic = dynamic;
-    prepare_object(set, object, id);
+    prepare_object(set, class_id, id);
     set->holder = outer;
     set->parent_dynamic = outer_dynamic;
 }
 
-static void prepare_object(copy_set_t *set, nmo_object_t *object, nmo_object_id_t id)
+static void prepare_object(copy_set_t *set, nmo_class_id_t class_id, nmo_object_id_t id)
 {
     nmo_engine_t *engine = set->engine;
-    uint32_t class_id = (uint32_t)nmo_object_get_class_id(object);
     /* RCKKeyedAnimation::PrepareDependencies always brings its channels,
      * including when no class dependency mask was requested. */
     if (class_id == NMO_CID_KEYEDANIMATION) {
-        const nmo_keyedanimation_state_t *state = nmo_object_get_state(object);
+        const nmo_keyedanimation_state_t *state = nmo_world_get(engine->world, id, NMO_CID_KEYEDANIMATION);
         if (state != NULL) {
             for (uint32_t i = 0; state->animation_ids != NULL && i < state->animation_count; i++) {
                 prepare_ref(set, &state->animation_ids[i]);
@@ -435,19 +421,19 @@ static void prepare_object(copy_set_t *set, nmo_object_t *object, nmo_object_id_
         return;
     }
     if (class_id == NMO_CID_BEHAVIOR) {
-        prepare_behavior(set, object);
+        prepare_behavior(set);
         return;
     }
     if (class_id == NMO_CID_PARAMETEROPERATION) {
-        prepare_operation(set, object);
+        prepare_operation(set);
         return;
     }
     if (!derives(engine, class_id, NMO_CID_BEOBJECT)) {
         return;
     }
-    prepare_beobject(set, object);
+    prepare_beobject(set);
     if (derives(engine, class_id, NMO_CID_3DENTITY)) {
-        prepare_3dentity(set, object, id);
+        prepare_3dentity(set, id);
     } else if (derives(engine, class_id, NMO_CID_GROUP)) {
         prepare_group(set, id);
     } else if (derives(engine, class_id, NMO_CID_DATAARRAY)) {
@@ -1188,7 +1174,7 @@ static void finish_deletions(copy_set_t *set, eng_array_shortcut_copy_t *shortcu
     engine->dynamic.preparing_delete = true;
     for (size_t i = 0; i < set->ids.count; ++i) {
         int32_t index = eng_map_get(&engine->node_map, set->ids.data[i]);
-        if (index >= 0 && eng_find_object(engine, engine->nodes.data[index].owner) != NULL) {
+        if (index >= 0 && nmo_world_has(engine->world, engine->nodes.data[index].owner)) {
             eng_block_callback(engine, index, NMO_ENGINE_MSG_DETACH);
         }
     }

@@ -472,13 +472,13 @@ nmo_status_t eng_load_scene_ic(nmo_engine_t *engine, eng_ics_t *ics, nmo_object_
                                const nmo_chunk_t *chunk)
 {
     if (eng_map_get(&engine->node_map, id) >= 0) return eng_load_behavior_ic(engine, ics, id, chunk);
-    nmo_object_t *object = eng_find_object(engine, id);
-    if (object == NULL) return NMO_OK;
+    nmo_class_id_t class_id = nmo_world_class(engine->world, id);
+    if (class_id == 0) return NMO_OK;
     bool attributes_only = eng_entity_index(engine, id) < 0 &&
-                           object->class_id != NMO_CID_DATAARRAY && object->class_id != NMO_CID_MATERIAL;
-    if (attributes_only && !eng_is_child_class(engine, object->class_id, NMO_CID_BEOBJECT)) return NMO_OK;
+                           class_id != NMO_CID_DATAARRAY && class_id != NMO_CID_MATERIAL;
+    if (attributes_only && !eng_is_child_class(engine, class_id, NMO_CID_BEOBJECT)) return NMO_OK;
     const nmo_type_descriptor_t *type = nmo_type_registry_find_by_class_id(
-        engine->types, attributes_only ? NMO_CID_BEOBJECT : object->class_id);
+        engine->types, attributes_only ? NMO_CID_BEOBJECT : class_id);
     if (type == NULL || type->vtable == NULL || type->vtable->deserialize == NULL) {
         return NMO_ERR_NOT_SUPPORTED;
     }
@@ -490,12 +490,14 @@ nmo_status_t eng_load_scene_ic(nmo_engine_t *engine, eng_ics_t *ics, nmo_object_
         nmo_arena_destroy(arena);
         return NMO_OK;
     }
-    nmo_object_t decoded = {.id = object->id, .class_id = type->class_id,
+    /* Decoded as its document decodes it: the document's ID, the type's whole state */
+    nmo_object_id_t local = 0;
+    const eng_module_t *module = eng_module_of(engine, id, &local);
+    nmo_object_t decoded = {.id = local, .class_id = type->class_id,
                             .type_guid = type->guid,
-                            .state_size = attributes_only ? sizeof(nmo_beobject_state_t) : object->state_size};
+                            .state_size = attributes_only ? sizeof(nmo_beobject_state_t) : type->size};
     decoded.state = nmo_arena_alloc(arena, decoded.state_size, NMO_MAX_ALIGN);
     nmo_status_t status = decoded.state != NULL && saved != NULL ? NMO_OK : NMO_ERR_NOMEM;
-    const eng_module_t *module = eng_module_of(engine, id, NULL);
     const nmo_type_runtime_t runtime = {.types = engine->types, .ops = engine->operations_registry};
     nmo_deserialize_context_t context = nmo_deserialize_context_create(arena, module->repo, &runtime, 0);
     context.object = &decoded;
@@ -568,14 +570,14 @@ nmo_status_t eng_load_scene_ic(nmo_engine_t *engine, eng_ics_t *ics, nmo_object_
             engine->types, &decoded, CKPGUID_3DENTITY);
         if (entity != NULL) {
             /* CKPlace's non-file Load stops at CKBeObject; it leaves 3D flags alone. */
-            ic.has_entity_flags = !nmo_type_registry_is_class_derived_from(engine->types,object->class_id,NMO_CID_PLACE) && (entity->has_entityndata_chunk || entity->has_flags_chunk);
+            ic.has_entity_flags = !nmo_type_registry_is_class_derived_from(engine->types,class_id,NMO_CID_PLACE) && (entity->has_entityndata_chunk || entity->has_flags_chunk);
             ic.entity_flags = entity->entity_flags;
             ic.has_matrix = entity->has_entityndata_chunk || entity->has_matrix_chunk;
             memcpy(ic.world, entity->world_matrix, sizeof(ic.world));
             ic.has_parent = entity->has_entityndata_chunk || entity->has_parent_chunk;
             ic.parent = eng_ic_ref(module, own_ids, &entity->parent);
         }
-        if (object->class_id == NMO_CID_DATAARRAY &&
+        if (class_id == NMO_CID_DATAARRAY &&
             nmo_chunk_seek_identifier(saved, CK_STATESAVE_DATAARRAYFORMAT) == NMO_OK) {
             ic.has_array = true;
             status = eng_array_from_state(engine, module, id, ENG_SAVED_REFS_DOCUMENT, decoded.state,
