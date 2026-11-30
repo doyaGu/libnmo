@@ -74,11 +74,9 @@ static void trigger(euler_fixture_t *g)
 static void angles(engine_fixture_t *f, nmo_object_id_t block, float x, float y, float z)
 {
     const float expected[] = {x,y,z};
-    nmo_object_t *object = eng_find_object(f->engine,block); ASSERT_NOT_NULL(object);
-    const nmo_behavior_state_t *state = nmo_object_get_state(object); ASSERT_NOT_NULL(state);
-    const eng_module_t *module = eng_module_of(f->engine,block,NULL); ASSERT_NOT_NULL(module);
+    const nmo_behavior_state_t *state = engine_state(f->engine,block); ASSERT_NOT_NULL(state);
     for (int i = 0; i < 3; i++) {
-        nmo_object_id_t output = eng_module_id(module,nmo_behavior_ref_array_get_id(&state->out_parameters,(size_t)i));
+        nmo_object_id_t output = engine_ref_id(f->engine,block,nmo_behavior_ref_array_get_id(&state->out_parameters,(size_t)i));
         float actual = NAN; read_value(f,output,&actual,sizeof(actual));
         ASSERT_TRUE(isfinite(actual)); ASSERT_FLOAT_EQ(expected[i],actual,3e-7f);
     }
@@ -262,13 +260,11 @@ static const char *resolve_file(void *data, const char *name)
 
 static nmo_object_id_t loaded_target_source(nmo_engine_t *engine, nmo_object_id_t block)
 {
-    nmo_object_t *object = eng_find_object(engine,block);
-    const nmo_behavior_state_t *behavior = object != NULL ? nmo_object_get_state(object) : NULL;
-    const eng_module_t *module = eng_module_of(engine,block,NULL);
-    if (behavior == NULL || module == NULL) return 0;
-    object = eng_find_object(engine,eng_module_id(module,nmo_behavior_target_parameter_id(behavior)));
-    const nmo_parameterin_state_t *input = object != NULL ? nmo_object_get_state(object) : NULL;
-    return input != NULL ? eng_module_id(module,nmo_parameterin_source_id(input)) : 0;
+    const nmo_behavior_state_t *behavior = engine_state(engine,block);
+    if (behavior == NULL) return 0;
+    nmo_object_id_t pin = engine_ref_id(engine,block,nmo_behavior_target_parameter_id(behavior));
+    const nmo_parameterin_state_t *input = engine_state(engine,pin);
+    return input != NULL ? engine_ref_id(engine,pin,nmo_parameterin_source_id(input)) : 0;
 }
 
 TEST(engine_get_euler, loaded_and_copied_graphs_remap_live_targets_and_all_three_output_connections)

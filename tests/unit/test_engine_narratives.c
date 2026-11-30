@@ -379,7 +379,7 @@ TEST(engine_narratives, object_rename_and_attach_script)
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 10.0f));
 
-    ASSERT_STR_EQ("Renamed", nmo_object_get_name(eng_find_object(f.engine, receiver)));
+    ASSERT_STR_EQ("Renamed", nmo_world_name(f.engine->world, receiver));
     nmo_object_id_t copy = 0;
     read_value(&f, BLOCK_POUT(&f, attach, 0), &copy, sizeof(copy));
     ASSERT_TRUE(copy != 0 && copy != template);

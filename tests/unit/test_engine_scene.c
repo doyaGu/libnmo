@@ -654,7 +654,7 @@ static void manager_registration_event(char event)
 static void manager_init(nmo_engine_t *engine, void *state)
 {
     ASSERT_EQ(0, *(int *)state);
-    ASSERT_NOT_NULL(eng_find_object(engine, registration_log.owner));
+    ASSERT_TRUE(nmo_world_has(engine->world, registration_log.owner));
     *(int *)state = 3;
     manager_registration_event('I');
 }
@@ -1438,7 +1438,7 @@ static int reenter_migration(nmo_engine_block_t *block, uint32_t message)
                          !eng_add_script(engine, log->main_script, log->destination);
     log->other_moved = eng_attach_script(engine, log->other_script, log->other_destination);
     nmo_engine_destroy_object(engine, log->victim);
-    log->deletion_deferred = eng_find_object(engine, log->victim) != NULL;
+    log->deletion_deferred = nmo_world_has(engine->world, log->victim);
     return NMO_ENGINE_BR_OK;
 }
 
@@ -1558,7 +1558,7 @@ TEST(engine_scene, migration_reserves_script_storage_and_guards_nested_ownership
     ASSERT_TRUE(eng_in_scene(f.engine, sibling));
     int32_t other = eng_map_get(&f.engine->node_map, log.other_script);
     ASSERT_EQ(log.other_destination, f.engine->nodes.data[other].owner);
-    ASSERT_NULL(eng_find_object(f.engine, log.victim));
+    ASSERT_FALSE(nmo_world_has(f.engine->world, log.victim));
     ASSERT_EQ(0u, f.engine->owner_change_depth);
     fixture_end(&f);
 }
@@ -1802,7 +1802,7 @@ TEST(engine_scene, reset_launch_restores_ic_and_play_reactivates_level_scripts)
     ASSERT_FALSE(nmo_engine_behavior_is_active(f.engine, f.script_id));
     ASSERT_TRUE(nmo_engine_parent_script_is_active(f.engine, f.script_id));
     ASSERT_FALSE(eng_synchro(f.engine, state)->state_active);
-    ASSERT_TRUE(eng_find_object(f.engine, dynamic) == NULL);
+    ASSERT_FALSE(nmo_world_has(f.engine->world, dynamic));
     ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, f.owner_id, world));
     ASSERT_FLOAT_EQ(3, world[12], 0);
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));

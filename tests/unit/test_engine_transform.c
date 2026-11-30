@@ -252,11 +252,10 @@ static const char *resolve_nearest_file(void *data, const char *name)
 
 static nmo_object_id_t nearest_output(nmo_engine_t *engine, nmo_object_id_t block)
 {
-    nmo_object_t *object = eng_find_object(engine,block);
-    const nmo_behavior_state_t *state = object != NULL ? nmo_object_get_state(object) : NULL;
+    const nmo_behavior_state_t *state = engine_state(engine,block);
     nmo_object_id_t local = state != NULL ? nmo_behavior_ref_array_get_id(&state->out_parameters,0) : 0;
     nmo_object_id_t result = 0;
-    nmo_object_id_t parameter = eng_module_id(eng_module_of(engine,block,NULL),local);
+    nmo_object_id_t parameter = engine_ref_id(engine,block,local);
     const void *data = NULL; size_t size = 0;
     if (nmo_engine_param_value(engine,parameter,&data,&size,NULL) == NMO_OK && size >= sizeof(result)) memcpy(&result,data,sizeof(result));
     return result;
@@ -326,8 +325,8 @@ TEST(engine_transform, loaded_character_nearest_outputs_feed_transforms_and_rema
         ASSERT_EQ(NMO_OK,nmo_engine_copy_objects(host.engine,ids,11,false,copies));
         ASSERT_EQ(copies[2],nmo_engine_group_object(host.engine,copies[4],1));
         ASSERT_EQ(copies[3],nmo_engine_group_object(host.engine,copies[4],2));
-        const nmo_behavior_state_t *copied_state = nmo_object_get_state(eng_find_object(host.engine,copies[6]));
-        nmo_object_id_t pin = eng_module_id(eng_module_of(host.engine,copies[6],NULL),nmo_behavior_ref_array_get_id(&copied_state->in_parameters,0));
+        const nmo_behavior_state_t *copied_state = engine_state(host.engine,copies[6]);
+        nmo_object_id_t pin = engine_ref_id(host.engine,copies[6],nmo_behavior_ref_array_get_id(&copied_state->in_parameters,0));
         nmo_object_id_t actual_group = 0; read_value(&host,pin,&actual_group,sizeof(actual_group));
         ASSERT_EQ(copies[4],actual_group);
         ASSERT_EQ(copies[2],nearest_output(host.engine,copies[6]));

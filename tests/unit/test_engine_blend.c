@@ -160,8 +160,8 @@ TEST(engine_blend, factory_pairs_live_targets_and_unions_independent_stretched_c
     ASSERT_TRUE(common != 0 && combined != 0 && common != combined);
     ASSERT_STR_EQ("First+Second",nmo_engine_object_name(f.engine,common));
     ASSERT_EQ(character,eng_animation_character(f.engine,common)); ASSERT_EQ(body,eng_keyed_animation_root_entity(f.engine,common));
-    const nmo_keyedanimation_state_t *intersection = nmo_object_get_state(eng_find_object(f.engine,common));
-    const nmo_keyedanimation_state_t *full = nmo_object_get_state(eng_find_object(f.engine,combined));
+    const nmo_keyedanimation_state_t *intersection = engine_state(f.engine,common);
+    const nmo_keyedanimation_state_t *full = engine_state(f.engine,combined);
     ASSERT_EQ(1u,intersection->animation_count); ASSERT_EQ(3u,full->animation_count);
     ASSERT_TRUE(intersection->merged); ASSERT_FLOAT_EQ(20,intersection->base.length,0);
     ASSERT_EQ(0u,eng_character_animation_count(f.engine,character)); /* The block's separate setting attaches it. */
@@ -175,7 +175,7 @@ TEST(engine_blend, factory_pairs_live_targets_and_unions_independent_stretched_c
     ASSERT_TRUE(eng_animation_set_frame(f.engine,combined,10));
     ASSERT_FLOAT_EQ(20,position(f.engine,left_only),1e-6f); ASSERT_FLOAT_EQ(30,position(f.engine,right_only),1e-6f);
     const nmo_objectanimation_state_t *saved = fixture_state(&f,lone);
-    const nmo_objectanimation_state_t *cloned = nmo_object_get_state(eng_find_object(f.engine,copied_lone));
+    const nmo_objectanimation_state_t *cloned = engine_state(f.engine,copied_lone);
     ASSERT_FLOAT_EQ(5,((const float *)saved->controllers[0].data)[4],0);
     ASSERT_FLOAT_EQ(20,((const float *)cloned->controllers[0].data)[4],0);
     ASSERT_EQ(10,((const nmo_objectanimation_state_t *)fixture_state(&f,a))->length);
@@ -250,7 +250,7 @@ TEST(engine_blend, union_stretches_variable_key_formats_and_detaches_shared_data
         nmo_object_id_t result = eng_keyed_animation_merge(f.engine,first,second,false);
         ASSERT_TRUE(result != 0);
         nmo_object_id_t part = eng_keyed_animation_part(f.engine,result,body); ASSERT_TRUE(part != 0);
-        const nmo_objectanimation_state_t *copy = nmo_object_get_state(eng_find_object(f.engine,part));
+        const nmo_objectanimation_state_t *copy = engine_state(f.engine,part);
         ASSERT_EQ(formats[mode],copy->format); ASSERT_EQ(CK_OBJECTANIMATION_IGNOREROT,copy->flags);
         ASSERT_FALSE(copy->has_shared_anim); ASSERT_FLOAT_EQ(20,copy->length,0);
         float time; memcpy(&time,(uint8_t *)copy->controllers[0].data+(mode == 0 ? sizeof(bezier[0]) : 4*sizeof(float)),sizeof(time)); ASSERT_FLOAT_EQ(20,time,0);
@@ -337,7 +337,7 @@ TEST(engine_blend, obsolete_create_uses_only_edit_callbacks_and_keeps_the_defaul
 {
     legacy_blend_fixture_t g; legacy_begin(&g); const nmo_behavior_state_t *prototype = fixture_state(&g.f,g.block); ASSERT_EQ(0u,prototype->inputs.count); ASSERT_EQ(0u,prototype->outputs.count); ASSERT_EQ(0u,prototype->local_parameters.count); ASSERT_EQ(0u,fixture_target(&g.f,g.block)); legacy_ready(&g);
     ASSERT_EQ(NMO_OK,nmo_engine_start(g.f.engine,NMO_ENGINE_START_ALL)); ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,16)); nmo_object_id_t unset = 99; read_value(&g.f,g.output,&unset,sizeof(unset)); ASSERT_EQ(0u,unset); ASSERT_EQ(0u,eng_character_animation_count(g.f.engine,g.f.owner_id));
-    nmo_object_id_t result = legacy_edit(&g); ASSERT_TRUE(result != 0); const nmo_keyedanimation_state_t *state = nmo_object_get_state(eng_find_object(g.f.engine,result)); ASSERT_EQ(3u,state->animation_count); ASSERT_EQ(g.f.owner_id,eng_animation_character(g.f.engine,result)); ASSERT_EQ(1u,eng_character_animation_count(g.f.engine,g.f.owner_id)); ASSERT_EQ(result,eng_character_animation(g.f.engine,g.f.owner_id,0)); ASSERT_EQ(0u,eng_character_animation_count(g.f.engine,g.source)); ASSERT_FLOAT_EQ(.5f,eng_animation_merge_factor(g.f.engine,result),0);
+    nmo_object_id_t result = legacy_edit(&g); ASSERT_TRUE(result != 0); const nmo_keyedanimation_state_t *state = engine_state(g.f.engine,result); ASSERT_EQ(3u,state->animation_count); ASSERT_EQ(g.f.owner_id,eng_animation_character(g.f.engine,result)); ASSERT_EQ(1u,eng_character_animation_count(g.f.engine,g.f.owner_id)); ASSERT_EQ(result,eng_character_animation(g.f.engine,g.f.owner_id,0)); ASSERT_EQ(0u,eng_character_animation_count(g.f.engine,g.source)); ASSERT_FLOAT_EQ(.5f,eng_animation_merge_factor(g.f.engine,result),0);
     g.f.engine->entities.data[eng_entity_index(g.f.engine,g.f.owner_id)].moveable_flags |= VX_MOVEABLE_CHARACTERRENDERED; ASSERT_TRUE(eng_animation_set_frame(g.f.engine,result,10)); ASSERT_FLOAT_EQ(10,position(g.f.engine,g.source_body),1e-6f); ASSERT_FLOAT_EQ(40,position(g.f.engine,g.owner_body),1e-6f); nmo_object_id_t extra_entity = eng_object_animation_entity(g.f.engine,g.extra); ASSERT_FLOAT_EQ(20,position(g.f.engine,extra_entity),1e-6f); ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,16)); ASSERT_EQ(0u,runs(&g.f,g.block)); ASSERT_EQ(result,legacy_edit(&g)); fixture_end(&g.f);
 }
 
@@ -382,8 +382,8 @@ TEST(engine_blend, obsolete_create_replaces_deleted_or_cleared_outputs_only_once
 TEST(engine_blend, obsolete_create_inherits_source_dynamic_lifetime_and_leaves_document_membership_and_output_untouched)
 {
     for (int dynamic = 0; dynamic < 2; dynamic++) {
-        legacy_blend_fixture_t g; legacy_begin(&g); legacy_ready(&g); if (dynamic) eng_mark_dynamic(g.f.engine,g.first); nmo_object_id_t result = legacy_edit(&g); ASSERT_TRUE(result != 0); const nmo_keyedanimation_state_t *merged = nmo_object_get_state(eng_find_object(g.f.engine,result)); nmo_object_id_t parts[3]; ASSERT_EQ(COUNT(parts),merged->animation_count);
-        for (size_t i = 0; i < COUNT(parts); i++) parts[i] = eng_object_ref(g.f.engine,result,&merged->animation_ids[i]);
+        legacy_blend_fixture_t g; legacy_begin(&g); legacy_ready(&g); if (dynamic) eng_mark_dynamic(g.f.engine,g.first); nmo_object_id_t result = legacy_edit(&g); ASSERT_TRUE(result != 0); const nmo_keyedanimation_state_t *merged = engine_state(g.f.engine,result); nmo_object_id_t parts[3]; ASSERT_EQ(COUNT(parts),merged->animation_count);
+        for (size_t i = 0; i < COUNT(parts); i++) parts[i] = nmo_world_ref(g.f.engine->world,result,&merged->animation_ids[i]);
         ASSERT_EQ(0u,nmo_parameter_object_id(fixture_state(&g.f,g.output))); ASSERT_EQ(0u,((nmo_character_state_t *)fixture_state(&g.f,g.f.owner_id))->animations.count);
         ASSERT_EQ(NMO_OK,nmo_engine_start(g.f.engine,NMO_ENGINE_START_ALL)); g.f.engine->dynamic.delete_all = true; ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,0)); ASSERT_EQ(dynamic ? 0u : 1u,eng_character_animation_count(g.f.engine,g.f.owner_id)); ASSERT_EQ(dynamic ? 0u : g.f.owner_id,eng_animation_character(g.f.engine,result));
         for (size_t i = 0; i < COUNT(parts); i++) { eng_animation_source_t source; ASSERT_EQ(!dynamic,eng_animation_source(g.f.engine,parts[i],&source)); }
@@ -408,7 +408,7 @@ TEST(engine_blend, obsolete_loaded_and_copied_callbacks_keep_remapped_outputs_an
         g.block = nmo_engine_object_named(g.f.engine,"Create Legacy Blend",NMO_CID_BEHAVIOR); ASSERT_TRUE(g.block != 0); const eng_module_t *module = eng_module_of(g.f.engine,g.block,NULL);
         g.f.owner_id = eng_module_id(module,source.f.owner_id); g.source = eng_module_id(module,source.source); g.owner_body = eng_module_id(module,source.owner_body); g.source_body = eng_module_id(module,source.source_body); g.first = eng_module_id(module,source.first); g.second = eng_module_id(module,source.second); g.extra = eng_module_id(module,source.extra); g.f.script_id = eng_module_id(module,source.f.script_id); g.inputs[0] = eng_module_id(module,source.inputs[0]); g.inputs[1] = eng_module_id(module,source.inputs[1]); g.output = eng_module_id(module,source.output);
         nmo_object_id_t unset = 99; read_value(&g.f,g.output,&unset,sizeof(unset)); ASSERT_EQ(0u,unset); ASSERT_EQ(0u,eng_character_animation_count(g.f.engine,g.f.owner_id)); ASSERT_EQ(g.f.owner_id,nmo_engine_block_owner(&(nmo_engine_block_t){g.f.engine,eng_map_get(&g.f.engine->node_map,g.block)}));
-        nmo_object_id_t result = legacy_edit(&g); ASSERT_TRUE(result != 0); ASSERT_EQ(g.f.owner_id,eng_animation_character(g.f.engine,result)); ASSERT_EQ(3u,((nmo_keyedanimation_state_t *)nmo_object_get_state(eng_find_object(g.f.engine,result)))->animation_count); ASSERT_TRUE(eng_animation_set_merge_factor(g.f.engine,result,.25f)); if (!started) ASSERT_EQ(NMO_OK,nmo_engine_start(g.f.engine,NMO_ENGINE_START_ALL));
+        nmo_object_id_t result = legacy_edit(&g); ASSERT_TRUE(result != 0); ASSERT_EQ(g.f.owner_id,eng_animation_character(g.f.engine,result)); ASSERT_EQ(3u,((const nmo_keyedanimation_state_t *)engine_state(g.f.engine,result))->animation_count); ASSERT_TRUE(eng_animation_set_merge_factor(g.f.engine,result,.25f)); if (!started) ASSERT_EQ(NMO_OK,nmo_engine_start(g.f.engine,NMO_ENGINE_START_ALL));
         nmo_object_id_t ids[] = {g.f.owner_id,g.source,g.owner_body,g.source_body,g.first,g.second,eng_object_animation_entity(g.f.engine,g.extra),g.block,g.f.script_id,g.inputs[0],g.inputs[1],g.output,result}, copies[COUNT(ids)] = {0}; ASSERT_EQ(NMO_OK,nmo_engine_copy_objects(g.f.engine,ids,COUNT(ids),false,copies)); for (size_t i = 0; i < COUNT(copies); i++) ASSERT_TRUE(copies[i] != 0);
         nmo_object_id_t copied_output = 0; read_value(&g.f,copies[11],&copied_output,sizeof(copied_output)); ASSERT_EQ(copies[12],copied_output); g.f.owner_id = copies[0]; g.block = copies[7]; g.f.script_id = copies[8]; g.output = copies[11]; ASSERT_EQ(copies[12],legacy_edit(&g)); ASSERT_EQ(1u,eng_character_animation_count(g.f.engine,copies[0]));
         for (size_t i = 0; i < COUNT(ids); i++) { nmo_engine_destroy_object(g.f.engine,ids[i]); } g.f.engine->entities.data[eng_entity_index(g.f.engine,copies[0])].moveable_flags |= VX_MOVEABLE_CHARACTERRENDERED; ASSERT_TRUE(eng_animation_set_frame(g.f.engine,copies[12],10)); ASSERT_FLOAT_EQ(7.5f,position(g.f.engine,copies[3]),1e-6f); ASSERT_EQ(copies[12],legacy_edit(&g)); ASSERT_EQ(copies[0],eng_animation_character(g.f.engine,copies[12]));
@@ -440,7 +440,7 @@ TEST(engine_blend, create_block_honors_settings_reuses_absent_inputs_and_creates
         fixture_commit(&f,&options); ASSERT_EQ(NMO_OK,nmo_engine_start(f.engine,NMO_ENGINE_START_ALL));
         ASSERT_TRUE(nmo_engine_has_block(f.engine,GUID_CREATE)); ASSERT_EQ(NMO_OK,nmo_engine_step(f.engine,0));
         nmo_object_id_t result = 0; read_value(&f,BLOCK_POUT(&f,block,0),&result,sizeof(result)); ASSERT_TRUE(result != 0);
-        const nmo_keyedanimation_state_t *state = nmo_object_get_state(eng_find_object(f.engine,result));
+        const nmo_keyedanimation_state_t *state = engine_state(f.engine,result);
         ASSERT_EQ(defaults ? 1u : 2u,state->animation_count);
         ASSERT_EQ((size_t)defaults,eng_character_animation_count(f.engine,recipient));
         ASSERT_EQ(defaults ? recipient : character,eng_animation_character(f.engine,result));

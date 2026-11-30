@@ -815,8 +815,8 @@ static int observe_delete_detach(nmo_engine_block_t *block, uint32_t message)
     log->alive_during_detach &=
         nmo_engine_block_id(block) == log->children[log->detaches % 2] &&
         nmo_engine_block_owner(block) == log->owner &&
-        eng_find_object(engine, log->children[0]) != NULL &&
-        eng_find_object(engine, log->children[1]) != NULL;
+        nmo_world_has(engine->world, log->children[0]) &&
+        nmo_world_has(engine->world, log->children[1]);
     log->detaches++;
     return NMO_ENGINE_BR_GENERICERROR; /* deletion does not use SetOwner's veto */
 }
@@ -830,8 +830,8 @@ static int queue_test_deletions(nmo_engine_block_t *block)
     eng_destroy_objects(engine, &log->children[1], 1, &deps);
     nmo_engine_destroy_object(engine, log->children[0]);
     log->queued_without_notification = log->detaches == 0 &&
-        eng_find_object(engine, log->children[0]) != NULL &&
-        eng_find_object(engine, log->children[1]) != NULL;
+        nmo_world_has(engine->world, log->children[0]) &&
+        nmo_world_has(engine->world, log->children[1]);
     nmo_engine_block_activate_input(block, 0, false);
     return NMO_ENGINE_BR_OK;
 }
@@ -862,8 +862,8 @@ TEST(engine_copy, deletion_notifies_owned_blocks_before_the_batch_disappears)
         }
         ASSERT_EQ(2u, log.detaches);
         ASSERT_TRUE(log.alive_during_detach);
-        ASSERT_TRUE(eng_find_object(f.engine, log.children[0]) == NULL);
-        ASSERT_TRUE(eng_find_object(f.engine, log.children[1]) == NULL);
+        ASSERT_FALSE(nmo_world_has(f.engine->world, log.children[0]));
+        ASSERT_FALSE(nmo_world_has(f.engine->world, log.children[1]));
         fixture_end(&f);
     }
 }

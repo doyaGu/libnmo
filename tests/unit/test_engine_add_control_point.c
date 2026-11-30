@@ -358,15 +358,12 @@ static const char *resolve_file(void *data, const char *name)
 
 static nmo_object_id_t runtime_parameter(nmo_engine_t *engine, nmo_object_id_t block, int pos, bool output)
 {
-    nmo_object_t *object = eng_find_object(engine,block);
-    const nmo_behavior_state_t *behavior = object != NULL ? nmo_object_get_state(object) : NULL;
-    const eng_module_t *module = eng_module_of(engine,block,NULL);
-    if (behavior == NULL || module == NULL) return 0;
-    nmo_object_id_t pin = output ? nmo_behavior_ref_array_get_id(&behavior->out_parameters,(size_t)pos) : pos < 0 ? nmo_behavior_target_parameter_id(behavior) : nmo_behavior_ref_array_get_id(&behavior->in_parameters,(size_t)pos);
-    if (output) return eng_module_id(module,pin);
-    object = eng_find_object(engine,eng_module_id(module,pin));
-    const nmo_parameterin_state_t *input = object != NULL ? nmo_object_get_state(object) : NULL;
-    return input != NULL ? eng_module_id(module,nmo_parameterin_source_id(input)) : 0;
+    const nmo_behavior_state_t *behavior = engine_state(engine,block);
+    if (behavior == NULL) return 0;
+    nmo_object_id_t pin = engine_ref_id(engine,block,output ? nmo_behavior_ref_array_get_id(&behavior->out_parameters,(size_t)pos) : pos < 0 ? nmo_behavior_target_parameter_id(behavior) : nmo_behavior_ref_array_get_id(&behavior->in_parameters,(size_t)pos));
+    if (output) return pin;
+    const nmo_parameterin_state_t *input = engine_state(engine,pin);
+    return input != NULL ? engine_ref_id(engine,pin,nmo_parameterin_source_id(input)) : 0;
 }
 
 TEST(engine_add_control_point, loaded_and_copied_graphs_remap_generated_points_and_keep_future_insertions_independent)

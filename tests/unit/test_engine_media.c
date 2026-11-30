@@ -2599,7 +2599,7 @@ TEST(engine_media, stock_settings_update_runtime_control_and_parameter_ports)
     ASSERT_TRUE(nmo_guid_equals(CKPGUID_FLOAT, nmo_engine_block_input_parameter_type(&p, 1)));
     ASSERT_EQ(source, f.engine->params.data[uv_index].source);
     ASSERT_EQ(0, strcmp(nmo_engine_object_name(f.engine, uv_id), "U"));
-    ASSERT_NULL(eng_find_object(f.engine, old_address));
+    ASSERT_FALSE(nmo_world_has(f.engine->world, old_address));
     eng_param_t *v = eng_node_param(f.engine, node->first_pin, node->pin_count, 2);
     eng_param_t *address = eng_node_param(f.engine, node->first_pin, node->pin_count, 3);
     ASSERT_NOT_NULL(v);
@@ -2613,7 +2613,7 @@ TEST(engine_media, stock_settings_update_runtime_control_and_parameter_ports)
     ASSERT_TRUE(nmo_guid_equals(CKPGUID_2DVECTOR, nmo_engine_block_input_parameter_type(&p, 1)));
     ASSERT_TRUE(nmo_guid_equals(CKPGUID_ADDRESSMODE, nmo_engine_block_input_parameter_type(&p, 2)));
     ASSERT_EQ(v_id, eng_node_param(f.engine, node->first_pin, node->pin_count, 2)->id);
-    ASSERT_NULL(eng_find_object(f.engine, address_id));
+    ASSERT_FALSE(nmo_world_has(f.engine->world, address_id));
 
     nmo_engine_block_t l = {f.engine, eng_map_get(&f.engine->node_map, loader)};
     ASSERT_EQ(NMO_OK, nmo_engine_block_set_local_value(&l, 2, &off, sizeof(off)));
@@ -2628,7 +2628,7 @@ TEST(engine_media, stock_settings_update_runtime_control_and_parameter_ports)
     ASSERT_EQ(NMO_OK, nmo_engine_block_set_local_value(&l, 2, &off, sizeof(off)));
     ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_settings_edited(f.engine, loader, &result));
     ASSERT_EQ(1, nmo_engine_block_input_count(&l));
-    ASSERT_NOT_NULL(eng_find_object(f.engine, kill)); /* native RemoveInput retains the object */
+    ASSERT_TRUE(nmo_world_has(f.engine->world, kill)); /* native RemoveInput retains the object */
 
     nmo_engine_block_t m = {f.engine, eng_map_get(&f.engine->node_map, mouse)};
     ASSERT_EQ(NMO_OK, nmo_engine_block_set_local_value(&m, 4, &off, sizeof(off)));
@@ -2715,7 +2715,7 @@ TEST(engine_media, edited_callbacks_match_copy_outputs_and_string_formats)
     ASSERT_EQ(format, local->id);
     ASSERT_EQ(0, strcmp(nmo_engine_object_name(f.engine, format), "Score"));
     ASSERT_EQ(0, strcmp((const char *)local->data, "%d"));
-    ASSERT_NULL(eng_find_object(f.engine, removed));
+    ASSERT_FALSE(nmo_world_has(f.engine->world, removed));
     fixture_end(&f);
 }
 
@@ -2778,8 +2778,8 @@ TEST(engine_media, modify_component_preserves_retained_ports_and_resets_on_type_
     ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_edited(f.engine, modify, &result));
     ASSERT_EQ(NMO_ENGINE_BR_OK, result);
     ASSERT_EQ(1u, node->pin_count);
-    ASSERT_NULL(eng_find_object(f.engine, x));
-    ASSERT_NULL(eng_find_object(f.engine, y));
+    ASSERT_FALSE(nmo_world_has(f.engine->world, x));
+    ASSERT_FALSE(nmo_world_has(f.engine->world, y));
     ASSERT_EQ(main_out, eng_node_param(f.engine, node->first_pout, node->pout_count, 0)->id);
     ASSERT_TRUE(nmo_guid_equals(CKPGUID_EULERANGLES, nmo_engine_block_output_parameter_type(&b, 0)));
     const eng_param_t *local = eng_node_param(f.engine, node->first_local, node->local_count, 0);
@@ -2871,8 +2871,8 @@ TEST(engine_media, material_effect_edits_update_the_owned_source_chain)
     ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_edited(f.engine, material_effect, &result));
     ASSERT_EQ(NMO_ENGINE_BR_OK, result);
     ASSERT_EQ(4u, node->pin_count);
-    ASSERT_NULL(eng_find_object(f.engine, fifth));
-    ASSERT_NOT_NULL(eng_find_object(f.engine, f.engine->params.data[local].id));
+    ASSERT_FALSE(nmo_world_has(f.engine->world, fifth));
+    ASSERT_TRUE(nmo_world_has(f.engine->world, f.engine->params.data[local].id));
 
     ASSERT_EQ(NMO_OK, eng_param_write(f.engine, selector, &gain, sizeof(gain)));
     ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_edited(f.engine, material_effect, &result));

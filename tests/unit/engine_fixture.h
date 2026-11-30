@@ -80,12 +80,34 @@ static inline void *fixture_state(engine_fixture_t *f, nmo_object_id_t id)
     return nmo_object_get_state(nmo_object_repository_find_by_id(f->repo, id));
 }
 
-/* The engine's state of object `id`: the engine runs on its own copy of the
-   document, so changes made after fixture_commit() go here, not to
-   fixture_state(). NULL before the engine exists or for a missing object. */
+/* The engine's state of object `id` as its world keeps it (the state of its class), to read;
+   NULL for a missing object. The engine runs on its own objects: what it does shows here, not in
+   the document a fixture built. */
+static inline const void *engine_state(const nmo_engine_t *engine, nmo_object_id_t id)
+{
+    return nmo_world_get(engine->world, id, nmo_world_class(engine->world, id));
+}
+
+/* The same, to change */
+static inline void *engine_state_mut(nmo_engine_t *engine, nmo_object_id_t id)
+{
+    return nmo_world_get_mut(engine->world, id, nmo_world_class(engine->world, id));
+}
+
+/* The engine ID an object ID held in `holder`'s engine state names (a reference's runtime ID,
+   an ID array's element, a parameter's source) */
+static inline nmo_object_id_t engine_ref_id(const nmo_engine_t *engine, nmo_object_id_t holder,
+                                            nmo_object_id_t stored)
+{
+    return nmo_world_ref_id(engine->world, holder, stored);
+}
+
+/* The engine's state of object `id`, to change after fixture_commit() (changes to
+   fixture_state() then no longer reach the engine). NULL before the engine exists or for a
+   missing object. */
 static inline void *fixture_engine_state(engine_fixture_t *f, nmo_object_id_t id)
 {
-    return f->engine != NULL ? nmo_object_get_state(eng_find_object(f->engine, id)) : NULL;
+    return f->engine != NULL ? engine_state_mut(f->engine, id) : NULL;
 }
 
 /* A script of the owner with one input; 0 on failure. Before fixture_begin_edit(). */

@@ -320,8 +320,8 @@ static const char *resolve_file(void *data, const char *name)
 
 static void expect_message_table(nmo_engine_t *engine, nmo_object_id_t block, bool enhanced)
 {
-    const nmo_behavior_state_t *state = nmo_object_get_state(eng_find_object(engine,block));
-    nmo_object_id_t parameter = eng_module_id(eng_module_of(engine,block,NULL),nmo_behavior_ref_array_get_id(&state->local_parameters,0));
+    const nmo_behavior_state_t *state = engine_state(engine,block);
+    nmo_object_id_t parameter = engine_ref_id(engine,block,nmo_behavior_ref_array_get_id(&state->local_parameters,0));
     const void *data = NULL; size_t size = 0;
     size_t count = enhanced ? 10 : 6; ASSERT_EQ(NMO_OK,nmo_engine_param_value(engine,parameter,&data,&size,NULL)); ASSERT_EQ((count+1)*sizeof(int32_t),size);
     int32_t table[11]; memcpy(table,data,size);

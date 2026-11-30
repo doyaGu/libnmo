@@ -319,14 +319,11 @@ static const char *resolve_file(void *data, const char *name)
 
 static nmo_object_id_t loaded_source(nmo_engine_t *engine, nmo_object_id_t block, int pos)
 {
-    nmo_object_t *object = eng_find_object(engine,block);
-    const nmo_behavior_state_t *behavior = object != NULL ? nmo_object_get_state(object) : NULL;
-    const eng_module_t *module = eng_module_of(engine,block,NULL);
-    if (behavior == NULL || module == NULL) return 0;
-    nmo_object_id_t pin = pos < 0 ? nmo_behavior_target_parameter_id(behavior) : nmo_behavior_ref_array_get_id(&behavior->in_parameters,(size_t)pos);
-    object = eng_find_object(engine,eng_module_id(module,pin));
-    const nmo_parameterin_state_t *input = object != NULL ? nmo_object_get_state(object) : NULL;
-    return input != NULL ? eng_module_id(module,nmo_parameterin_source_id(input)) : 0;
+    const nmo_behavior_state_t *behavior = engine_state(engine,block);
+    if (behavior == NULL) return 0;
+    nmo_object_id_t pin = engine_ref_id(engine,block,pos < 0 ? nmo_behavior_target_parameter_id(behavior) : nmo_behavior_ref_array_get_id(&behavior->in_parameters,(size_t)pos));
+    const nmo_parameterin_state_t *input = engine_state(engine,pin);
+    return input != NULL ? engine_ref_id(engine,pin,nmo_parameterin_source_id(input)) : 0;
 }
 
 static nmo_object_id_t sprite_graph(sprite_fixture_t *g, nmo_guid_t guid, nmo_object_id_t *out)

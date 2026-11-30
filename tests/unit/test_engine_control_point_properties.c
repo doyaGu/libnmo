@@ -200,10 +200,8 @@ static void graph_commit(point_fixture_t *g)
 
 static nmo_object_id_t output(nmo_engine_t *engine, nmo_object_id_t block, size_t pos)
 {
-    nmo_object_t *object = eng_find_object(engine,block);
-    const nmo_behavior_state_t *state = object != NULL ? nmo_object_get_state(object) : NULL;
-    const eng_module_t *module = eng_module_of(engine,block,NULL);
-    return state != NULL && module != NULL ? eng_module_id(module,nmo_behavior_ref_array_get_id(&state->out_parameters,pos)) : 0;
+    const nmo_behavior_state_t *state = engine_state(engine,block);
+    return state != NULL ? engine_ref_id(engine,block,nmo_behavior_ref_array_get_id(&state->out_parameters,pos)) : 0;
 }
 
 static void outputs(engine_fixture_t *f, nmo_object_id_t block, float bias, float tension, float continuity, int32_t linear)
@@ -377,14 +375,11 @@ static const char *resolve_file(void *data, const char *name)
 
 static nmo_object_id_t loaded_source(nmo_engine_t *engine, nmo_object_id_t block, int pos)
 {
-    nmo_object_t *object = eng_find_object(engine,block);
-    const nmo_behavior_state_t *behavior = object != NULL ? nmo_object_get_state(object) : NULL;
-    const eng_module_t *module = eng_module_of(engine,block,NULL);
-    if (behavior == NULL || module == NULL) return 0;
-    nmo_object_id_t pin = pos < 0 ? nmo_behavior_target_parameter_id(behavior) : nmo_behavior_ref_array_get_id(&behavior->in_parameters,(size_t)pos);
-    object = eng_find_object(engine,eng_module_id(module,pin));
-    const nmo_parameterin_state_t *input = object != NULL ? nmo_object_get_state(object) : NULL;
-    return input != NULL ? eng_module_id(module,nmo_parameterin_source_id(input)) : 0;
+    const nmo_behavior_state_t *behavior = engine_state(engine,block);
+    if (behavior == NULL) return 0;
+    nmo_object_id_t pin = engine_ref_id(engine,block,pos < 0 ? nmo_behavior_target_parameter_id(behavior) : nmo_behavior_ref_array_get_id(&behavior->in_parameters,(size_t)pos));
+    const nmo_parameterin_state_t *input = engine_state(engine,pin);
+    return input != NULL ? engine_ref_id(engine,pin,nmo_parameterin_source_id(input)) : 0;
 }
 
 TEST(engine_control_point_properties, loaded_and_copied_graphs_remap_point_targets_and_preserve_independent_curve_edits)

@@ -177,8 +177,8 @@ static const char *resolve_file(void *data, const char *name)
 
 static nmo_object_id_t runtime_chain(nmo_engine_t *engine, nmo_object_id_t block)
 {
-    const nmo_behavior_state_t *state = nmo_object_get_state(eng_find_object(engine,block));
-    nmo_object_id_t parameter = eng_module_id(eng_module_of(engine,block,NULL),nmo_behavior_ref_array_get_id(&state->local_parameters,0));
+    const nmo_behavior_state_t *state = engine_state(engine,block);
+    nmo_object_id_t parameter = engine_ref_id(engine,block,nmo_behavior_ref_array_get_id(&state->local_parameters,0));
     const void *data = NULL; size_t size = 0;
     if (nmo_engine_param_value(engine,parameter,&data,&size,NULL) != NMO_OK || size < sizeof(nmo_object_id_t)) return 0;
     nmo_object_id_t id; memcpy(&id,data,sizeof(id)); return id;

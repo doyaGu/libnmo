@@ -264,9 +264,9 @@ static const char *resolve_file(void *data, const char *name)
 
 static nmo_object_id_t runtime_param(nmo_engine_t *engine, nmo_object_id_t block, bool is_local, size_t index)
 {
-    const nmo_behavior_state_t *state = nmo_object_get_state(eng_find_object(engine,block));
+    const nmo_behavior_state_t *state = engine_state(engine,block);
     nmo_object_id_t id = nmo_behavior_ref_array_get_id(is_local ? &state->local_parameters : &state->out_parameters,index);
-    return eng_module_id(eng_module_of(engine,block,NULL),id);
+    return engine_ref_id(engine,block,id);
 }
 
 TEST(engine_character_curve, loaded_followers_rebind_messages_and_copies_keep_independent_paths)

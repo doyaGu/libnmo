@@ -788,7 +788,7 @@ static void assert_animation_recorder_keys_local_transform(bool grouped)
     ASSERT_EQ(take, nmo_engine_object_named(f.engine, "Take", grouped ? NMO_CID_KEYEDANIMATION : NMO_CID_OBJECTANIMATION));
     nmo_object_id_t recorded = nmo_engine_object_named(f.engine, object_animation, NMO_CID_OBJECTANIMATION);
     ASSERT_TRUE(recorded != 0);
-    const nmo_objectanimation_state_t *state = (const nmo_objectanimation_state_t *)nmo_object_get_state(eng_find_object(f.engine, recorded));
+    const nmo_objectanimation_state_t *state = (const nmo_objectanimation_state_t *)engine_state(f.engine, recorded);
     ASSERT_EQ(3u, state->controller_count);
     ASSERT_EQ(3u, state->controllers[0].key_count);
     const float *keys = (const float *)state->controllers[0].data;
@@ -797,7 +797,7 @@ static void assert_animation_recorder_keys_local_transform(bool grouped)
     ASSERT_FLOAT_EQ(2.0f, state->length, 0.0f);
     ASSERT_EQ(box, eng_object_animation_entity(f.engine, recorded));
     if (grouped) {
-        const nmo_keyedanimation_state_t *keyed = (const nmo_keyedanimation_state_t *)nmo_object_get_state(eng_find_object(f.engine, take));
+        const nmo_keyedanimation_state_t *keyed = (const nmo_keyedanimation_state_t *)engine_state(f.engine, take);
         ASSERT_EQ(1u, keyed->animation_count);
         ASSERT_FLOAT_EQ(2.0f, keyed->base.length, 0.0f);
     }

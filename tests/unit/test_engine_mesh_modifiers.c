@@ -145,12 +145,8 @@ static nmo_vector_t vertex_of(engine_fixture_t *f, nmo_object_id_t mesh, int v)
 
 static nmo_object_id_t current_mesh(engine_fixture_t *f, nmo_object_id_t entity)
 {
-    nmo_object_t *object = eng_find_object(f->engine, entity);
-    const nmo_3dentity_state_t *state = object != NULL
-        ? (const nmo_3dentity_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(f->engine->types, object,
-                                                                                          CKPGUID_3DENTITY)
-        : NULL;
-    return state != NULL ? eng_object_ref(f->engine, entity, &state->current_mesh) : 0;
+    const nmo_3dentity_state_t *state = nmo_world_get(f->engine->world, entity, NMO_CID_3DENTITY);
+    return state != NULL ? nmo_world_ref(f->engine->world, entity, &state->current_mesh) : 0;
 }
 
 TEST(engine_mesh_modifiers, entity_mesh_blocks_keep_its_meshes)
