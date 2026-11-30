@@ -602,3 +602,13 @@ foreach(_nmo_test IN ITEMS
         test_project_report_diff test_scene_authoring test_asset_authoring)
     target_link_libraries(${_nmo_test} PRIVATE nmo_project)
 endforeach()
+
+if(TARGET nmo::flow)
+    add_unit_test(test_flow)
+    target_link_libraries(test_flow PRIVATE nmo::flow)
+    if(TARGET nmo::bb_virtools)
+        target_link_libraries(test_flow PRIVATE nmo::bb_virtools)
+    endif()
+    target_compile_definitions(test_flow PRIVATE
+        NMO_FLOW_LIBRARY_DIR="${NMO_NEMOFLOW_SOURCE_DIR}/library")
+endif()
