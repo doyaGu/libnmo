@@ -132,7 +132,9 @@ The objects an engine runs live in a world, an entity-component store whose publ
   module cache shares are loaded with `NMO_LOAD_DISCARD_CHUNKS` and made with 16 KiB
   arena blocks (an engine without a region used the 1 MiB document default). The files a
   Level 12 run loads hold 48.3 MB instead of 97.8 MB (56.9 MB resident instead of
-  73.4 MB); a single-process run into Level 1 peaks at 301.6 MB instead of 324.0 MB.
+  73.4 MB); a single-process run into Level 1 peaks at 301.6 MB instead of 324.0 MB, and a
+  Level 12 pool state's root image takes 72.0 MB instead of 91.4 MB (320-state peak RSS
+  172.7 MB instead of 208.7 MB; both against the current harness).
   `nmo_engine_file_options_t` (`arena_block_size`, `keep_chunks`) sets both, through
   `nmo_engine_options_t.files` for an engine's loads and **a new second parameter of
   `nmo_engine_module_cache_create()`** for a cache's (NULL: the defaults). `nmo behavior
