@@ -107,6 +107,7 @@ TEST(entity_edit, sets_parent)
     ASSERT_NOT_NULL(child);
     ASSERT_EQ(parent_id, nmo_ref_runtime_id(&child->parent));
     ASSERT_FALSE(child->has_parent_chunk);
+    ASSERT_EQ(0u, child->moveable_flags & (uint32_t)VX_MOVEABLE_WORLDALIGNED);
 
     entity_edit_fixture_destroy(&fixture);
 }
@@ -205,6 +206,7 @@ TEST(entity_edit, sets_world_matrix)
         ASSERT_FLOAT_EQ(matrix[i], entity->world_matrix[i], 0.0001f);
     }
     ASSERT_FALSE(entity->has_matrix_chunk);
+    ASSERT_EQ(0u, entity->moveable_flags & (uint32_t)VX_MOVEABLE_WORLDALIGNED);
 
     entity_edit_fixture_destroy(&fixture);
 }

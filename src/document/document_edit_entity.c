@@ -177,6 +177,9 @@ nmo_status_t nmo_entity_edit_set_parent(
 
     state->parent = parent_id != 0u
         ? nmo_ref_from_id(parent_id) : nmo_ref_from_raw(NMO_OBJECT_ID_NONE);
+    if (parent_id != 0u) {
+        state->moveable_flags &= ~(uint32_t)VX_MOVEABLE_WORLDALIGNED;
+    }
     nmo_document_edit_mark(
         edit,
         NMO_DOCUMENT_EDIT_OBJECT_STATE | NMO_DOCUMENT_EDIT_REFERENCES);
@@ -279,6 +282,9 @@ nmo_status_t nmo_entity_edit_set_world_matrix(
     }
 
     memcpy(state->world_matrix, matrix, sizeof(state->world_matrix));
+    /* RCK3dEntity::SetWorldMatrix clears VX_MOVEABLE_WORLDALIGNED; Virtools 2.1
+       keeps that bit on load, so leaving it set breaks transforms and culling. */
+    state->moveable_flags &= ~(uint32_t)VX_MOVEABLE_WORLDALIGNED;
     nmo_document_edit_mark(edit, NMO_DOCUMENT_EDIT_OBJECT_STATE);
     return NMO_OK;
 }
