@@ -22,7 +22,6 @@
 typedef struct nmo_world_object {
     nmo_class_id_t class_id;
     uint32_t flags;
-    const char *name;
     /* Where the backend keeps the object's state pointer (NULL inside for no state); a row
        handle's column, so it stays put while the object exists */
     void *const *state;
@@ -33,6 +32,11 @@ typedef struct nmo_world_backend {
     bool (*object)(const void *impl, nmo_object_id_t id, nmo_world_object_t *out);
     /* Its class alone, 0 for none: the engine's most frequent question */
     nmo_class_id_t (*class_of)(const void *impl, nmo_object_id_t id);
+    /* Its name as the engine shows it, NULL for none */
+    const char *(*name)(const void *impl, nmo_object_id_t id);
+    /* Make the object's state safe to change in place (the document backend copies a document
+       it shares on the first write); false for no object */
+    bool (*writable)(void *impl, nmo_object_id_t id);
     /* The world ID `ref` in `holder`'s state points to, 0 for none */
     nmo_object_id_t (*ref)(const void *impl, nmo_object_id_t holder, const nmo_ref_t *ref);
     /* The next live object after `cursor` in engine order, of exactly `class_id` (0: any) and
@@ -40,14 +44,14 @@ typedef struct nmo_world_backend {
     bool (*next)(const void *impl, nmo_class_id_t class_id, nmo_object_id_t first, nmo_object_id_t last,
                  size_t cursor[2], nmo_object_id_t *out_id, nmo_world_object_t *out);
     /* Rename the object */
-    nmo_status_t (*set_name)(const void *impl, nmo_object_id_t id, const char *name);
-    /* Set the object's CK_OBJECT flags */
-    void (*set_flags)(const void *impl, nmo_object_id_t id, uint32_t flags);
+    nmo_status_t (*set_name)(void *impl, nmo_object_id_t id, const char *name);
+    /* Set the object's CK_OBJECT flags; NMO_ERR_NOT_FOUND for no object */
+    nmo_status_t (*set_flags)(void *impl, nmo_object_id_t id, uint32_t flags);
 } nmo_world_backend_t;
 
 struct nmo_world {
     const nmo_world_backend_t *backend;
-    const void *impl;
+    void *impl;
     const nmo_type_registry_t *types;
     /* Classes below class_limit have a row of NMO_WORLD_COMPONENT_MAX bytes in column_of:
        0 where the class has that layer component (it derives from that class), else 0xFF */
@@ -57,7 +61,7 @@ struct nmo_world {
 
 /* A world over `backend`, its class tables built from `types` */
 nmo_status_t nmo_world_create(const nmo_type_registry_t *types, nmo_allocator_t *allocator,
-                              const nmo_world_backend_t *backend, const void *impl, nmo_world_t **out);
+                              const nmo_world_backend_t *backend, void *impl, nmo_world_t **out);
 void nmo_world_destroy(nmo_world_t *world, nmo_allocator_t *allocator);
 
 /* The IDs a query matches in ascending order, copied before the caller changes anything: what

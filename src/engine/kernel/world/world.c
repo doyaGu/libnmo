@@ -25,7 +25,7 @@ static const uint8_t no_columns[NMO_WORLD_COMPONENT_MAX] = {
 static const uint32_t no_strides[1] = {0u};
 
 nmo_status_t nmo_world_create(const nmo_type_registry_t *types, nmo_allocator_t *allocator,
-                              const nmo_world_backend_t *backend, const void *impl, nmo_world_t **out)
+                              const nmo_world_backend_t *backend, void *impl, nmo_world_t **out)
 {
     if (out == NULL) return NMO_ERR_INVALID_ARGUMENT;
     *out = NULL;
@@ -103,8 +103,7 @@ nmo_class_id_t nmo_world_class(const nmo_world_t *world, nmo_object_id_t id)
 
 const char *nmo_world_name(const nmo_world_t *world, nmo_object_id_t id)
 {
-    nmo_world_object_t object;
-    return world != NULL && world->backend->object(world->impl, id, &object) ? object.name : NULL;
+    return world != NULL ? world->backend->name(world->impl, id) : NULL;
 }
 
 uint32_t nmo_world_flags(const nmo_world_t *world, nmo_object_id_t id)
@@ -113,9 +112,9 @@ uint32_t nmo_world_flags(const nmo_world_t *world, nmo_object_id_t id)
     return world != NULL && world->backend->object(world->impl, id, &object) ? object.flags : 0u;
 }
 
-void nmo_world_set_flags(nmo_world_t *world, nmo_object_id_t id, uint32_t flags)
+nmo_status_t nmo_world_set_flags(nmo_world_t *world, nmo_object_id_t id, uint32_t flags)
 {
-    if (world != NULL) world->backend->set_flags(world->impl, id, flags);
+    return world != NULL ? world->backend->set_flags(world->impl, id, flags) : NMO_ERR_INVALID_ARGUMENT;
 }
 
 nmo_status_t nmo_world_set_name(nmo_world_t *world, nmo_object_id_t id, const char *name)
@@ -137,7 +136,7 @@ const void *nmo_world_get(const nmo_world_t *world, nmo_object_id_t id, nmo_comp
 
 void *nmo_world_get_mut(nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c)
 {
-    return state_of(world, id, c);
+    return world != NULL && world->backend->writable(world->impl, id) ? state_of(world, id, c) : NULL;
 }
 
 nmo_object_id_t nmo_world_ref(const nmo_world_t *world, nmo_object_id_t holder, const nmo_ref_t *ref)

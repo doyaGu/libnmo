@@ -9,8 +9,11 @@
  * nmo_world_get(world, id, NMO_CID_3DENTITY) is the object's state seen as a
  * CK3dEntity, or NULL when the object is no 3D entity.
  *
- * A world belongs to its engine's thread. Pointers it hands out stay valid
- * until the object is destroyed.
+ * A world belongs to its engine's thread. Pointers and rows it hands out stay
+ * valid until the object is destroyed or, while the engine runs on documents,
+ * until the first write (nmo_world_get_mut, nmo_world_set_flags) to an object
+ * of a document it shares: that write copies the document and moves its
+ * objects' states, so look them up again after it.
  */
 
 #ifndef NMO_WORLD_H
@@ -46,13 +49,13 @@ NMO_API nmo_world_t *nmo_engine_world(nmo_engine_t *engine);
 NMO_API bool nmo_world_has(const nmo_world_t *world, nmo_object_id_t id);
 /** The object's class, 0 for no object. */
 NMO_API nmo_class_id_t nmo_world_class(const nmo_world_t *world, nmo_object_id_t id);
-/** The object's name, NULL for no object or no name. */
+/** The object's name as the engine shows it (run-time renames included), NULL for none. */
 NMO_API const char *nmo_world_name(const nmo_world_t *world, nmo_object_id_t id);
 /** The object's CK_OBJECT flags, 0 for no object. */
 NMO_API uint32_t nmo_world_flags(const nmo_world_t *world, nmo_object_id_t id);
-/** Set the object's CK_OBJECT flags. */
-NMO_API void nmo_world_set_flags(nmo_world_t *world, nmo_object_id_t id, uint32_t flags);
-/** Rename the object. */
+/** Set the object's CK_OBJECT flags. NMO_ERR_NOT_FOUND for no object. */
+NMO_API nmo_status_t nmo_world_set_flags(nmo_world_t *world, nmo_object_id_t id, uint32_t flags);
+/** Rename the object, as the engine's rename does. */
 NMO_API nmo_status_t nmo_world_set_name(nmo_world_t *world, nmo_object_id_t id, const char *name);
 /** Whether the object's class is `class_id` or derives from it. */
 NMO_API bool nmo_world_is_a(const nmo_world_t *world, nmo_object_id_t id, nmo_class_id_t class_id);
@@ -61,7 +64,8 @@ NMO_API bool nmo_world_is_a(const nmo_world_t *world, nmo_object_id_t id, nmo_cl
 
 /** The object's component `c`, NULL when it has none. */
 NMO_API const void *nmo_world_get(const nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c);
-/** The same component, to change in place. */
+/** The same component, to change in place. The first write to an object of a document the
+    engine shares copies that document (see the pointer note above). */
 NMO_API void *nmo_world_get_mut(nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c);
 
 /**

@@ -12,7 +12,6 @@ static void describe(nmo_object_t *object, nmo_world_object_t *out)
 {
     out->class_id = object->class_id;
     out->flags = object->flags;
-    out->name = object->name;
     out->state = &object->state;
 }
 
@@ -63,22 +62,43 @@ static bool document_next(const void *impl, nmo_class_id_t class_id, nmo_object_
     return false;
 }
 
-static nmo_status_t document_set_name(const void *impl, nmo_object_id_t id, const char *name)
+static const char *document_name(const void *impl, nmo_object_id_t id)
 {
-    nmo_object_id_t local = 0;
-    const eng_module_t *module = eng_module_of((const nmo_engine_t *)impl, id, &local);
-    return module != NULL ? nmo_object_repository_rename(module->repo, local, name) : NMO_ERR_NOT_FOUND;
+    return id != 0 ? nmo_engine_object_name((const nmo_engine_t *)impl, id) : NULL;
 }
 
-static void document_set_flags(const void *impl, nmo_object_id_t id, uint32_t flags)
+static bool document_writable(void *impl, nmo_object_id_t id)
 {
-    nmo_object_t *object = id != 0 ? eng_find_object((const nmo_engine_t *)impl, id) : NULL;
-    if (object != NULL) object->flags = flags;
+    return eng_own_object_module((nmo_engine_t *)impl, id);
+}
+
+/* An object of a document the engine owns is renamed in its repository, which keeps the
+   repository's name index right; one of a shared document gets the engine's own override
+   (eng_set_object_name), so the shared document is never written */
+static nmo_status_t document_set_name(void *impl, nmo_object_id_t id, const char *name)
+{
+    nmo_engine_t *engine = impl;
+    nmo_object_id_t local = 0;
+    const eng_module_t *module = id != 0 ? eng_module_of(engine, id, &local) : NULL;
+    if (module == NULL) return NMO_ERR_NOT_FOUND;
+    if (engine->modules.data[module->owner].live == NULL) return eng_set_object_name(engine, id, name);
+    return nmo_object_repository_rename(module->repo, local, name);
+}
+
+static nmo_status_t document_set_flags(void *impl, nmo_object_id_t id, uint32_t flags)
+{
+    nmo_engine_t *engine = impl;
+    nmo_object_t *object = document_writable(engine, id) ? eng_find_object(engine, id) : NULL;
+    if (object == NULL) return NMO_ERR_NOT_FOUND;
+    object->flags = flags;
+    return NMO_OK;
 }
 
 const nmo_world_backend_t eng_document_world_backend = {
     .object = document_object,
     .class_of = document_class_of,
+    .name = document_name,
+    .writable = document_writable,
     .ref = document_ref,
     .next = document_next,
     .set_name = document_set_name,
