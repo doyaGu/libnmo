@@ -332,6 +332,7 @@ nmo_object_id_t eng_create_runtime_object(nmo_engine_t *engine, uint32_t class_i
         module->created = true;
         module->document = document;
         module->live = live;
+        eng_world_check_module(engine, index);
     }
     eng_module_t *module = &engine->modules.data[index];
     nmo_object_id_t local = 0;
@@ -341,6 +342,7 @@ nmo_object_id_t eng_create_runtime_object(nmo_engine_t *engine, uint32_t class_i
         return 0;
     }
     nmo_object_id_t id = module->offset + local;
+    eng_world_check_objects(engine, index, local, local);
     eng_object_kinds_created(engine, class_id, id);
     return id;
 }
@@ -370,7 +372,9 @@ nmo_status_t eng_set_object_name(nmo_engine_t *engine, nmo_object_id_t id, const
             eng_storage_free(engine->region_storage, engine->object_names.data[existing]);
             engine->object_names.data[existing] = copy;
         }
-        return nmo_object_set_name(object, name);
+        nmo_status_t renamed = nmo_object_set_name(object, name);
+        if (renamed == NMO_OK) eng_world_check_rename(engine, id, name);
+        return renamed;
     }
     char *copy = name != NULL ? eng_storage_strdup(engine->region_storage, name) : NULL;
     if (name != NULL && copy == NULL) return NMO_ERR_NOMEM;
@@ -378,6 +382,7 @@ nmo_status_t eng_set_object_name(nmo_engine_t *engine, nmo_object_id_t id, const
     if (existing >= 0) {
         eng_storage_free(engine->region_storage, engine->object_names.data[existing]);
         engine->object_names.data[existing] = copy;
+        eng_world_check_rename(engine, id, name);
         return NMO_OK;
     }
     char **slot = NULL;
@@ -392,6 +397,7 @@ nmo_status_t eng_set_object_name(nmo_engine_t *engine, nmo_object_id_t id, const
         return NMO_ERR_NOMEM;
     }
     *slot = copy;
+    eng_world_check_rename(engine, id, name);
     return NMO_OK;
 }
 

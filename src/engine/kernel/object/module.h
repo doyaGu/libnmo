@@ -120,6 +120,17 @@ const void *eng_object_typed_state(const nmo_engine_t *engine, nmo_object_id_t i
 /* The world's backend over the engine's documents (kernel/object/world_document.c): objects found
    and walked as eng_find_object and eng_objects_of_class find and walk them */
 extern const nmo_world_backend_t eng_document_world_backend;
+/* The engine's world (kernel/object/world_check.c): over the documents, with the storage world
+   beside it under NMO_ENGINE_CHECK_WORLD. The calls below keep that storage world in step and
+   do nothing without the check: a module's window and objects once it is set up, objects made
+   or copied into a module's window, an object taken out of its document, a rename. */
+typedef struct eng_world_check eng_world_check_t;
+nmo_status_t eng_world_open(nmo_engine_t *engine);
+void eng_world_check_module(nmo_engine_t *engine, int32_t module);
+void eng_world_check_objects(nmo_engine_t *engine, int32_t module, nmo_object_id_t first,
+                             nmo_object_id_t last);
+void eng_world_check_discard(nmo_engine_t *engine, nmo_object_id_t id);
+void eng_world_check_rename(nmo_engine_t *engine, nmo_object_id_t id, const char *name);
 /* A world query over the objects of a loaded range, in engine order */
 nmo_world_query_desc_t eng_range_query(const nmo_engine_t *engine, const eng_range_t *range,
                                        nmo_class_id_t class_id, bool derived);

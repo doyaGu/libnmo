@@ -108,9 +108,22 @@ typedef struct nmo_engine_options {
        behaviors and frame post-processing. The current C block finishes its
        call; changes already made are not rolled back. */
     uint64_t fail_on;
+    /* NMO_ENGINE_CHECK_* flags: development checks that cost time and memory; 0 for none. */
+    uint32_t checks;
 } nmo_engine_options_t;
 
+/* Run the world's own storage beside the documents the engine reads, mirroring every load,
+   creation, copy and removal, and compare every answer the world gives (the documents'
+   answers are the ones the engine uses). Differences are written to stderr and counted
+   (nmo_engine_world_check_differences). */
+#define NMO_ENGINE_CHECK_WORLD (1u << 0)
+
 NMO_API nmo_engine_options_t nmo_engine_options_default(void);
+
+/* The differences NMO_ENGINE_CHECK_WORLD found so far, and the answers it compared; 0 and 0
+   without the check. */
+NMO_API uint64_t nmo_engine_world_check_differences(const nmo_engine_t *engine,
+                                                    uint64_t *out_compared);
 
 /* Which scripts nmo_engine_start() activates. */
 typedef enum nmo_engine_start_mode {

@@ -288,6 +288,90 @@ TEST(engine_world, every_class_walks_in_engine_order)
     world_fixture_close(&f);
 }
 
+/* An engine made with NMO_ENGINE_CHECK_WORLD over base.cmo */
+static bool checked_fixture_open(world_fixture_t *f)
+{
+    f->ctx = nmo_context_create(&(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
+    nmo_engine_options_t options = nmo_engine_options_default();
+    options.checks = NMO_ENGINE_CHECK_WORLD;
+    if (f->ctx == NULL ||
+        nmo_document_load_file(f->ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"), NULL, NULL,
+                               &f->document) != NMO_OK ||
+        nmo_engine_create(f->document, &options, &f->engine) != NMO_OK) {
+        return false;
+    }
+    f->world = nmo_engine_world(f->engine);
+    return f->world != NULL;
+}
+
+TEST(engine_world, the_storage_world_answers_alike_under_the_check)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    world_fixture_t f = {0};
+    ASSERT_TRUE(checked_fixture_open(&f));
+    nmo_object_id_t *ids = NULL;
+    size_t n = walk(f.world, (nmo_world_query_desc_t){0}, &ids);
+    ASSERT_GT(n, (size_t)1000);
+    for (size_t i = 0; i < n; i++) {
+        nmo_world_row_t row;
+        ASSERT_TRUE(nmo_world_resolve(f.world, ids[i], &row));
+        (void)nmo_world_name(f.world, ids[i]);
+        (void)nmo_world_flags(f.world, ids[i]);
+        (void)nmo_world_get(f.world, ids[i], NMO_CID_3DENTITY);
+    }
+    free(ids);
+    nmo_object_id_t *entities = NULL;
+    size_t m = walk(f.world, (nmo_world_query_desc_t){.class_id = NMO_CID_3DENTITY,
+                                                      .derived = true}, &entities);
+    for (size_t i = 0; i < m; i++) {
+        const nmo_3dentity_state_t *state = nmo_world_get(f.world, entities[i], NMO_CID_3DENTITY);
+        (void)nmo_world_ref(f.world, entities[i], &state->parent);
+    }
+    free(entities);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
+    for (int frame = 0; frame < 60; frame++) ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.667f));
+    uint64_t compared = 0;
+    ASSERT_EQ((uint64_t)0, nmo_engine_world_check_differences(f.engine, &compared));
+    ASSERT_GT(compared, (uint64_t)(4 * n));
+    world_fixture_close(&f);
+}
+
+TEST(engine_world, the_check_sees_a_write_past_the_world)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    world_fixture_t f = {0};
+    ASSERT_TRUE(checked_fixture_open(&f));
+    nmo_object_id_t *ids = NULL;
+    ASSERT_GT(walk(f.world, (nmo_world_query_desc_t){.class_id = NMO_CID_3DENTITY,
+                                                     .derived = true}, &ids), (size_t)0);
+    nmo_object_id_t id = ids[0];
+    free(ids);
+    /* Flags written in the document itself, not through the world */
+    ASSERT_TRUE(eng_own_object_module(f.engine, id));
+    nmo_object_t *object = eng_find_object(f.engine, id);
+    ASSERT_NOT_NULL(object);
+    object->flags ^= 0x8000u;
+    (void)nmo_world_flags(f.world, id);
+    ASSERT_EQ((uint64_t)1, nmo_engine_world_check_differences(f.engine, NULL));
+    /* Through the world, both see it */
+    ASSERT_EQ(NMO_OK, nmo_world_set_flags(f.world, id, object->flags ^ 0x4000u));
+    (void)nmo_world_flags(f.world, id);
+    ASSERT_EQ((uint64_t)1, nmo_engine_world_check_differences(f.engine, NULL));
+    world_fixture_close(&f);
+}
+
+TEST(engine_world, nothing_is_checked_without_the_option)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    world_fixture_t f = {0};
+    ASSERT_TRUE(world_fixture_open(&f));
+    (void)nmo_world_flags(f.world, 1);
+    uint64_t compared = 7;
+    ASSERT_EQ((uint64_t)0, nmo_engine_world_check_differences(f.engine, &compared));
+    ASSERT_EQ((uint64_t)0, compared);
+    world_fixture_close(&f);
+}
+
 TEST(engine_world, structure_calls_are_refused)
 {
     world_fixture_t f = {0};
@@ -332,6 +416,9 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_world, writes_reach_the_same_object);
     REGISTER_TEST(engine_world, ranged_walk_keeps_only_its_ids);
     REGISTER_TEST(engine_world, every_class_walks_in_engine_order);
+    REGISTER_TEST(engine_world, the_storage_world_answers_alike_under_the_check);
+    REGISTER_TEST(engine_world, the_check_sees_a_write_past_the_world);
+    REGISTER_TEST(engine_world, nothing_is_checked_without_the_option);
     REGISTER_TEST(engine_world, structure_calls_are_refused);
     REGISTER_TEST(engine_world, no_world_answers_nothing);
 TEST_MAIN_END()

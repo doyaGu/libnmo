@@ -180,6 +180,8 @@ struct nmo_engine {
     const eng_lifecycle_services_t *lifecycle;
     /* The objects the engine runs, their records and state (kernel/world/world.h) */
     nmo_world_t *world;
+    /* NMO_ENGINE_CHECK_WORLD: the storage world beside the documents (kernel/object/world_check.c) */
+    struct eng_world_check *world_check;
     size_t *manager_buckets;
     size_t manager_bucket_count, native_manager_count;
     size_t manager_inactive_sequence;

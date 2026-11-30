@@ -58,11 +58,13 @@ static void discard_staged_object(nmo_engine_t *engine, nmo_object_id_t id)
         module != NULL ? engine->modules.data[eng_module_owner_index(engine, module)].live : NULL;
     nmo_object_t *object = NULL;
     if (live != NULL && nmo_document_live_discard_object(live, local) == NMO_OK) {
+        eng_world_check_discard(engine, id);
         return;
     }
     if (live == NULL && module != NULL && module->shared == NULL &&
         nmo_object_repository_take(module->repo, local, &object) == NMO_OK) {
         nmo_object_destroy(object);
+        eng_world_check_discard(engine, id);
     } else {
         (void)eng_map_put(&engine->destroyed, id, 1);
     }

@@ -524,7 +524,9 @@ static int32_t copies_module(nmo_engine_t *engine, int32_t source, nmo_object_id
 {
     eng_module_t *origin = &engine->modules.data[source];
     if (eng_module_has(origin, first) && eng_module_has(origin, last)) {
-        return rebuild_model(origin) == NMO_OK ? source : -1;
+        if (rebuild_model(origin) != NMO_OK) return -1;
+        eng_world_check_objects(engine, source, first, last);
+        return source;
     }
     eng_module_t module;
     memset(&module, 0, sizeof(module));
@@ -552,6 +554,7 @@ static int32_t copies_module(nmo_engine_t *engine, int32_t source, nmo_object_id
         return -1;
     }
     *slot = module;
+    eng_world_check_module(engine, (int32_t)engine->modules.count - 1);
     return (int32_t)engine->modules.count - 1;
 }
 
