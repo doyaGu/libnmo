@@ -838,6 +838,40 @@ TEST(world_storage, a_load_copies_records_states_and_references)
     close_doc(&d);
 }
 
+TEST(world_storage, a_load_fills_a_window_reserved_before)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    loaded_doc_t d = {0};
+    ASSERT_TRUE(open_doc(&d, NMO_TEST_DATA_FILE("Ballance/base.cmo")));
+    nmo_world_t *world = world_for(&d, &g_heap);
+    ASSERT_NOT_NULL(world);
+    nmo_object_id_t window = 0, out = 0;
+    ASSERT_EQ(NMO_OK, nmo_world_reserve(world, d.highest + 100, &window));
+    /* Two parts of the document, the later one first, each where the window puts it */
+    nmo_object_id_t half = d.highest / 2;
+    nmo_world_load_desc_t later = {.repository = d.repo, .first = half + 1, .last = d.highest,
+                                   .at = window + half};
+    nmo_world_load_desc_t earlier = {.repository = d.repo, .first = 1, .last = half,
+                                     .at = window};
+    ASSERT_EQ(NMO_OK, nmo_world_load(world, &later, &out));
+    ASSERT_EQ(window + half, out);
+    ASSERT_EQ(NMO_OK, nmo_world_load(world, &earlier, &out));
+    ASSERT_EQ(window, out);
+    ASSERT_EQ(nmo_object_repository_get_count(d.repo), live_objects(world));
+    /* Inside the window again: the IDs are taken. Past its end: refused, nothing added */
+    ASSERT_EQ(NMO_ERR_ALREADY_EXISTS, nmo_world_load(world, &earlier, &out));
+    ASSERT_EQ(nmo_object_repository_get_count(d.repo), live_objects(world));
+    nmo_world_load_desc_t past = {.repository = d.repo, .first = 1, .last = 200,
+                                  .at = window + d.highest};
+    ASSERT_EQ(NMO_ERR_OUT_OF_BOUNDS, nmo_world_load(world, &past, &out));
+    nmo_world_load_desc_t outside = {.repository = d.repo, .first = 1, .last = 1,
+                                     .at = window + d.highest + 1000};
+    ASSERT_EQ(NMO_ERR_OUT_OF_BOUNDS, nmo_world_load(world, &outside, &out));
+    ASSERT_EQ(nmo_object_repository_get_count(d.repo), live_objects(world));
+    nmo_world_destroy(world);
+    close_doc(&d);
+}
+
 TEST(world_storage, a_failed_load_takes_its_objects_back)
 {
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
@@ -1044,6 +1078,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(world_storage, refused_calls_change_nothing);
     REGISTER_TEST(world_storage, create_needs_an_allocator_and_types);
     REGISTER_TEST(world_storage, a_load_copies_records_states_and_references);
+    REGISTER_TEST(world_storage, a_load_fills_a_window_reserved_before);
     REGISTER_TEST(world_storage, a_failed_load_takes_its_objects_back);
 #ifdef NMO_HAS_CHECKPOINTS
     REGISTER_TEST(world_storage, region_restore_brings_back_the_world_and_its_future);

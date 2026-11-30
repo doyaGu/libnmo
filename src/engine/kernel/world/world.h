@@ -101,5 +101,9 @@ size_t nmo_world_collect(const nmo_world_t *world, const nmo_world_query_desc_t 
 /* The world's own storage (kernel/world/storage.c) */
 extern const nmo_world_backend_t nmo_world_storage_backend;
 nmo_status_t nmo_world_storage_open(nmo_world_t *world);
+/* Replace object `id`'s state with a copy of the document object's, as a load copies it */
+nmo_status_t nmo_world_storage_copy_state(nmo_world_t *world, nmo_object_id_t id,
+                                          const nmo_object_t *object, nmo_object_id_map_fn map,
+                                          void *user);
 
 #endif /* ENG_KERNEL_WORLD_WORLD_H */

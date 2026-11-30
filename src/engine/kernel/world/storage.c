@@ -762,6 +762,13 @@ static nmo_status_t storage_remove(nmo_world_t *world, nmo_object_id_t id)
 
 /* ---- loads ---- */
 
+static ws_record_t *record_of(const ws_storage_t *st, nmo_object_id_t id)
+{
+    const ws_slot_t *slot = slot_of(st, id);
+    return slot != NULL ? &segment_of(st, slot)->records[slot->row] : NULL;
+}
+
+
 /* The map a load without one uses: its range onto its window, any other ID to none */
 typedef struct ws_window_map {
     nmo_object_id_t first, last, world_first;
@@ -774,20 +781,55 @@ static nmo_object_id_t map_onto_window(void *user, nmo_object_id_t id)
                                                      : 0u;
 }
 
-/* Add one document object as `id`: its record, then its state copied into its row */
+static nmo_status_t ensure_arena(const nmo_world_t *world, ws_storage_t *st)
+{
+    if (st->arena == NULL) st->arena = nmo_arena_create(world->allocator, 64u * 1024u);
+    return st->arena != NULL ? NMO_OK : NMO_ERR_NOMEM;
+}
+
+/* Copy a document object's state over object `id`'s, which it replaces */
+static nmo_status_t copy_state(nmo_world_t *world, ws_storage_t *st, nmo_object_id_t id,
+                               const nmo_object_t *object, nmo_object_id_map_fn map, void *user)
+{
+    const ws_slot_t *slot = slot_of(st, id);
+    if (slot == NULL) return NMO_ERR_NOT_FOUND;
+    const ws_segment_t *segment = segment_of(st, slot);
+    const ws_table_t *table = segment->table;
+    bool has_state = table->column_count != 0 && table->column_component[0] == WS_NO_COMPONENT;
+    if (!has_state || object->state == NULL) return NMO_OK;
+    nmo_status_t status = ensure_arena(world, st);
+    if (status != NMO_OK) return status;
+    void *state = cell(segment, 0, slot->row);
+    memset(state, 0, table->strides[0]);
+    return nmo_object_state_copy(world->types, object, st->arena, map, user, state,
+                                 table->strides[0]);
+}
+
+nmo_status_t nmo_world_storage_copy_state(nmo_world_t *world, nmo_object_id_t id,
+                                          const nmo_object_t *object, nmo_object_id_map_fn map,
+                                          void *user)
+{
+    return copy_state(world, storage_of(world), id, object, map, user);
+}
+
+/* Add one document object as `id`: its record, then its state copied into its row. A failure
+   leaves no object behind. */
 static nmo_status_t load_object(nmo_world_t *world, ws_storage_t *st, const nmo_object_t *object,
                                 nmo_object_id_t id, nmo_object_id_map_fn map, void *user)
 {
     nmo_status_t status = storage_add(world, id, object->class_id, nmo_object_get_name(object));
     if (status != NMO_OK) return status;
-    const ws_slot_t *slot = slot_of(st, id);
-    ws_segment_t *segment = segment_of(st, slot);
-    segment->records[slot->row].flags = object->flags;
-    const ws_table_t *table = segment->table;
-    bool has_state = table->column_count != 0 && table->column_component[0] == WS_NO_COMPONENT;
-    if (!has_state || object->state == NULL) return NMO_OK;
-    return nmo_object_state_copy(world->types, object, st->arena, map, user,
-                                 cell(segment, 0, slot->row), table->strides[0]);
+    record_of(st, id)->flags = object->flags;
+    status = copy_state(world, st, id, object, map, user);
+    if (status != NMO_OK) (void)storage_remove(world, id);
+    return status;
+}
+
+static int by_object_id(const void *a, const void *b)
+{
+    nmo_object_id_t x = nmo_object_get_id(*(const nmo_object_t *const *)a);
+    nmo_object_id_t y = nmo_object_get_id(*(const nmo_object_t *const *)b);
+    return x < y ? -1 : x > y;
 }
 
 static nmo_status_t storage_load(nmo_world_t *world, const nmo_world_load_desc_t *desc,
@@ -796,36 +838,39 @@ static nmo_status_t storage_load(nmo_world_t *world, const nmo_world_load_desc_t
     ws_storage_t *st = storage_of(world);
     if (st->hook_depth != 0) return NMO_ERR_INVALID_STATE;
     nmo_object_id_t count = desc->last - desc->first + 1u;
-    /* The range's objects by ID, so their rows are appended in order */
-    const nmo_object_t **by_id = calloc(count, sizeof(*by_id));
-    if (by_id == NULL) return NMO_ERR_NOMEM;
-    size_t total = nmo_object_repository_get_count(desc->repository);
+    nmo_object_id_t first = desc->at;
+    if (first != 0 && (count > UINT32_MAX - first || window_of(st, first) == NULL ||
+                       window_of(st, first) != window_of(st, first + count - 1u))) {
+        return NMO_ERR_OUT_OF_BOUNDS;
+    }
+    /* The range's objects in ID order, so their rows are appended */
+    size_t total = nmo_object_repository_get_count(desc->repository), found = 0;
+    const nmo_object_t **objects = total != 0 ? malloc(total * sizeof(*objects)) : NULL;
+    if (total != 0 && objects == NULL) return NMO_ERR_NOMEM;
     for (size_t i = 0; i < total; i++) {
         const nmo_object_t *object = nmo_object_repository_get_by_index(desc->repository, i);
         nmo_object_id_t id = object != NULL ? nmo_object_get_id(object) : 0u;
-        if (id >= desc->first && id <= desc->last) by_id[id - desc->first] = object;
+        if (id >= desc->first && id <= desc->last) objects[found++] = object;
     }
-    nmo_object_id_t first = 0;
-    nmo_status_t status = storage_reserve(world, count, &first);
-    if (status == NMO_OK && st->arena == NULL) {
-        st->arena = nmo_arena_create(world->allocator, 64u * 1024u);
-        if (st->arena == NULL) status = NMO_ERR_NOMEM;
-    }
+    if (found > 1) qsort(objects, found, sizeof(*objects), by_object_id);
+    nmo_status_t status = first == 0 ? storage_reserve(world, count, &first) : NMO_OK;
     ws_window_map_t window = {desc->first, desc->last, first};
     nmo_object_id_map_fn map = desc->map != NULL ? desc->map : map_onto_window;
     void *user = desc->map != NULL ? desc->user : &window;
-    nmo_object_id_t done = 0;
-    for (; status == NMO_OK && done < count; done++) {
-        const nmo_object_t *object = by_id[done];
-        if (object != NULL) status = load_object(world, st, object, first + done, map, user);
+    size_t added = 0;
+    while (status == NMO_OK && added < found) {
+        const nmo_object_t *object = objects[added];
+        nmo_object_id_t id = first + (nmo_object_get_id(object) - desc->first);
+        status = load_object(world, st, object, id, map, user);
+        if (status == NMO_OK) added++;
     }
-    free(by_id);
-    if (status != NMO_OK) {
-        for (nmo_object_id_t k = 0; k < done; k++) (void)storage_remove(world, first + k);
-        return status;
+    /* Take back what this load added, and only that */
+    for (size_t k = 0; status != NMO_OK && k < added; k++) {
+        (void)storage_remove(world, first + (nmo_object_get_id(objects[k]) - desc->first));
     }
-    *out_first = first;
-    return NMO_OK;
+    free(objects);
+    if (status == NMO_OK) *out_first = first;
+    return status;
 }
 
 /* ---- reads ---- */
@@ -837,12 +882,6 @@ static bool storage_resolve(const nmo_world_t *world, nmo_object_id_t id, nmo_wo
     if (slot == NULL) return false;
     *out = row_at(segment_of(st, slot), slot->row);
     return true;
-}
-
-static ws_record_t *record_of(const ws_storage_t *st, nmo_object_id_t id)
-{
-    const ws_slot_t *slot = slot_of(st, id);
-    return slot != NULL ? &segment_of(st, slot)->records[slot->row] : NULL;
 }
 
 static nmo_class_id_t storage_class_of(const nmo_world_t *world, nmo_object_id_t id)

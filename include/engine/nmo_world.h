@@ -143,8 +143,11 @@ typedef struct nmo_object_repository nmo_object_repository_t;
 typedef struct nmo_world_load_desc {
     /** The document's objects; read, never written, and only while loading */
     const nmo_object_repository_t *repository;
-    /** The IDs to load: a window of `last - first + 1` world IDs, `first` at its start */
+    /** The IDs to load: `last - first + 1` world IDs, `first` at the start */
     nmo_object_id_t first, last;
+    /** 0 to reserve a new window for them; else the world ID `first` takes in a window reserved
+        before, whose IDs for the range must never have been added */
+    nmo_object_id_t at;
     /** The world ID of the document's object `id`, for references; NULL maps the range onto
         its window and every other ID to 0 */
     nmo_object_id_map_fn map;
@@ -152,11 +155,12 @@ typedef struct nmo_world_load_desc {
 } nmo_world_load_desc_t;
 
 /**
- * Reserve a window for the range and add each of its objects in ID order with
- * its class, name and flags, and its state copied with every reference mapped
- * (nmo_object_state_copy()); the copies' allocations are the world's. *out_first
- * receives the window's first ID. On failure the objects the load added are
- * removed again and the window stays reserved. NMO_ERR_INVALID_STATE in a hook.
+ * Add each object of the range in ID order with its class, name and flags, and
+ * its state copied with every reference mapped (nmo_object_state_copy()); the
+ * copies' allocations are the world's. *out_first receives the world ID of
+ * `first`. On failure the objects the load added are removed again (a window it
+ * reserved stays reserved). NMO_ERR_OUT_OF_BOUNDS when `at` and the range are
+ * not inside one window, NMO_ERR_INVALID_STATE in a hook.
  */
 NMO_API nmo_status_t nmo_world_load(nmo_world_t *world, const nmo_world_load_desc_t *desc,
                                     nmo_object_id_t *out_first);
