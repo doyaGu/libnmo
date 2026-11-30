@@ -1,28 +1,40 @@
 /**
  * @file nmo_world.h
  * @brief The engine's world: the objects it runs, their records and their
- *        state components, read by object ID and walked by class.
+ *        components, read by object ID and walked by class.
  *
  * A built-in or plugin class's state struct is a layer component; its
  * component ID is the class ID, and an object has every layer of the classes
  * it derives from (a derived state struct starts with its parent's).
  * nmo_world_get(world, id, NMO_CID_3DENTITY) is the object's state seen as a
- * CK3dEntity, or NULL when the object is no 3D entity.
+ * CK3dEntity, or NULL when the object is no 3D entity. Other components are
+ * registered: columns every object of some classes carries, and sparse ones an
+ * object may have.
  *
- * A world belongs to its engine's thread. Pointers and rows it hands out stay
- * valid until the object is destroyed or, while the engine runs on documents,
- * until the first write (nmo_world_get_mut, nmo_world_set_flags) to an object
- * of a document it shares: that write copies the document and moves its
- * objects' states, so look them up again after it.
+ * A world made with nmo_world_create() keeps its objects itself; the engine's
+ * world (nmo_engine_world) still answers from the engine's documents and
+ * returns NMO_ERR_NOT_SUPPORTED for the calls that add or remove objects.
+ *
+ * A world belongs to one thread. Pointers and rows it hands out stay valid
+ * until the object is removed, or until an object is added to the same class
+ * and ID window (the rows of a window move as it grows); a sparse component's
+ * data stays valid until that component is given to or taken from any object.
+ * While the engine runs on documents, the first write (nmo_world_get_mut,
+ * nmo_world_set_flags) to an object of a document it shares copies that
+ * document and moves its objects' states as well, so look them up again
+ * after it.
  */
 
 #ifndef NMO_WORLD_H
 #define NMO_WORLD_H
 
+#include "core/nmo_allocator.h"
 #include "engine/nmo_engine.h"
 #include "object/nmo_class_ids.h"
+#include "type/nmo_type_system.h"
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #define NMO_WORLD_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
@@ -34,18 +46,72 @@ extern "C" {
 
 typedef struct nmo_world nmo_world_t;
 
-/** A component ID. A layer component's ID is its class ID. */
+/** A component ID: a class ID below NMO_WORLD_CLASS_LIMIT for a layer, else a registered one. */
 typedef uint16_t nmo_component_id_t;
 
-/** Component IDs are below this; so are the classes that have layer components. */
-#define NMO_WORLD_COMPONENT_MAX 256u
+/** Classes below this have layer components; registered components take IDs from it up. */
+#define NMO_WORLD_CLASS_LIMIT 256u
+/** Component IDs are below this. */
+#define NMO_WORLD_COMPONENT_MAX 512u
 /** In a row's column map: the object has no such component. */
 #define NMO_WORLD_NO_COLUMN 0xFFu
 
+/* ---- worlds ---- */
+
+typedef struct nmo_world_desc {
+    nmo_allocator_t *allocator;        /**< every byte the world keeps (a region's, to checkpoint it) */
+    const nmo_type_registry_t *types;  /**< the classes and their state structs */
+} nmo_world_desc_t;
+
+/** A world that keeps its objects itself, all of them in `desc->allocator`. */
+NMO_API nmo_status_t nmo_world_create(const nmo_world_desc_t *desc, nmo_world_t **out);
+/** Free a world made with nmo_world_create(). */
+NMO_API void nmo_world_destroy(nmo_world_t *world);
 /** The engine's world. */
 NMO_API nmo_world_t *nmo_engine_world(nmo_engine_t *engine);
 
+/* ---- registered components ---- */
+
+typedef enum nmo_component_kind {
+    NMO_COMPONENT_COLUMN = 1,  /**< every object of the given classes (and subclasses) has one */
+    NMO_COMPONENT_SPARSE = 2,  /**< an object has one once nmo_world_sparse_ensure() gave it */
+} nmo_component_kind_t;
+
+/** Called with the component's zeroed data when an object gets it, and before it goes. */
+typedef struct nmo_component_hooks {
+    void *user;
+    void (*add)(void *user, nmo_world_t *world, nmo_object_id_t id, void *data);
+    void (*remove)(void *user, nmo_world_t *world, nmo_object_id_t id, void *data);
+} nmo_component_hooks_t;
+
+typedef struct nmo_component_desc {
+    const char *name;
+    nmo_component_kind_t kind;
+    uint32_t size, align;
+    const nmo_class_id_t *classes;     /**< NMO_COMPONENT_COLUMN: the classes that carry it */
+    size_t class_count;
+    nmo_component_hooks_t hooks;
+} nmo_component_desc_t;
+
+/** Register a component before the world has objects; *out receives its ID. */
+NMO_API nmo_status_t nmo_world_register_component(nmo_world_t *world,
+                                                  const nmo_component_desc_t *desc,
+                                                  nmo_component_id_t *out);
+
 /* ---- objects and their records ---- */
+
+/** Take the next `count` object IDs as a window; *out_first is the first. IDs are not reused. */
+NMO_API nmo_status_t nmo_world_reserve(nmo_world_t *world, nmo_object_id_t count,
+                                       nmo_object_id_t *out_first);
+/**
+ * Add an object with a reserved, unused ID. Its state and columns start zeroed.
+ * NMO_ERR_OUT_OF_BOUNDS for an ID outside every window, NMO_ERR_ALREADY_EXISTS
+ * for one in use; a refused add changes nothing.
+ */
+NMO_API nmo_status_t nmo_world_add(nmo_world_t *world, nmo_object_id_t id,
+                                   nmo_class_id_t class_id, const char *name);
+/** Remove an object, its components with it. Its ID stays reserved. */
+NMO_API nmo_status_t nmo_world_remove(nmo_world_t *world, nmo_object_id_t id);
 
 /** Whether the object exists (and is not destroyed). */
 NMO_API bool nmo_world_has(const nmo_world_t *world, nmo_object_id_t id);
@@ -71,16 +137,24 @@ NMO_API const void *nmo_world_get(const nmo_world_t *world, nmo_object_id_t id,
     engine shares copies that document (see the pointer note above). */
 NMO_API void *nmo_world_get_mut(nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c);
 
+/** Give the object sparse component `c` (zeroed the first time); NULL for none. */
+NMO_API void *nmo_world_sparse_ensure(nmo_world_t *world, nmo_object_id_t id,
+                                      nmo_component_id_t c);
+/** Take sparse component `c` from the object; NMO_ERR_NOT_FOUND when it has none. */
+NMO_API nmo_status_t nmo_world_sparse_remove(nmo_world_t *world, nmo_object_id_t id,
+                                             nmo_component_id_t c);
+
 /**
  * The world ID that `ref`, stored in object `holder`'s state, points to; 0
- * for none or for an object that no longer exists.
+ * for none or for an object that no longer exists. In a world made with
+ * nmo_world_create() references hold world IDs.
  */
 NMO_API nmo_object_id_t nmo_world_ref(const nmo_world_t *world, nmo_object_id_t holder,
                                       const nmo_ref_t *ref);
 
 /* ---- row handles: resolve once, read several components inline ---- */
 
-/** Where one object's components are. Valid while the object exists. */
+/** Where one object's components are. Valid as long as pointers are (see above). */
 typedef struct nmo_world_row {
     void *const *columns;      /**< column bases */
     const uint32_t *strides;   /**< bytes per row of each column */
@@ -92,7 +166,7 @@ typedef struct nmo_world_row {
 /** Fill `out` for the object; false for no object, and then `out` has no components. */
 NMO_API bool nmo_world_resolve(const nmo_world_t *world, nmo_object_id_t id, nmo_world_row_t *out);
 
-/** The row's component `c`, NULL when it has none. */
+/** The row's dense component `c` (a layer or a column), NULL when it has none. */
 static inline void *nmo_world_row_get(const nmo_world_row_t *row, nmo_component_id_t c)
 {
     if (c >= NMO_WORLD_COMPONENT_MAX) return NULL;
@@ -111,7 +185,7 @@ typedef enum nmo_world_order {
 } nmo_world_order_t;
 
 typedef struct nmo_world_query_desc {
-    nmo_class_id_t class_id;   /**< the class to visit */
+    nmo_class_id_t class_id;   /**< the class to visit; 0 for every class */
     bool derived;              /**< also its subclasses */
     nmo_world_order_t order;
     /** Only objects with IDs in [first_id, last_id]; both 0 for all */
@@ -138,7 +212,8 @@ static inline nmo_world_row_t nmo_world_iter_row(const nmo_world_iter_t *it, uin
     return row;
 }
 
-/** Start a walk; call nmo_world_query_next() before reading a range. */
+/** Start a walk; call nmo_world_query_next() before reading a range. The world must not
+    gain or lose objects during the walk. */
 NMO_API void nmo_world_query_begin(const nmo_world_t *world, const nmo_world_query_desc_t *desc,
                                    nmo_world_iter_t *it);
 /** Move to the next range; false at the end. */

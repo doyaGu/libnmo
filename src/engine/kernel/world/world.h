@@ -1,10 +1,11 @@
 /**
  * @file kernel/world/world.h
- * @brief The world's internals: the backend that holds the objects and the
- *        class tables that answer which layer components a class has.
+ * @brief The world's internals: the backend that keeps the objects and the
+ *        class tables that say which layer components a class has.
  *
- * Until the world keeps its own storage, a backend over the engine's
- * documents (kernel/object/world_document.c) answers for it.
+ * Two backends: the world's own storage (kernel/world/storage.c, made by
+ * nmo_world_create) and, until the engine moves onto that, one over the
+ * engine's documents (kernel/object/world_document.c).
  */
 
 #ifndef ENG_KERNEL_WORLD_WORLD_H
@@ -18,58 +19,73 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* One object as a backend reports it */
-typedef struct nmo_world_object {
-    nmo_class_id_t class_id;
-    uint32_t flags;
-    /* Where the backend keeps the object's state pointer (NULL inside for no state); a row
-       handle's column, so it stays put while the object exists */
-    void *const *state;
-} nmo_world_object_t;
-
 typedef struct nmo_world_backend {
-    /* The object `id`; false for none or a destroyed one */
-    bool (*object)(const void *impl, nmo_object_id_t id, nmo_world_object_t *out);
-    /* Its class alone, 0 for none: the engine's most frequent question */
-    nmo_class_id_t (*class_of)(const void *impl, nmo_object_id_t id);
-    /* Its name as the engine shows it, NULL for none */
-    const char *(*name)(const void *impl, nmo_object_id_t id);
-    /* Make the object's state safe to change in place (the document backend copies a document
-       it shares on the first write); false for no object */
-    bool (*writable)(void *impl, nmo_object_id_t id);
-    /* The world ID `ref` in `holder`'s state points to, 0 for none */
-    nmo_object_id_t (*ref)(const void *impl, nmo_object_id_t holder, const nmo_ref_t *ref);
-    /* The next live object after `cursor` in engine order, of exactly `class_id` (0: any) and
-       with an ID in [first, last] (0, 0: any); cursor[0] and cursor[1] start at 0 */
-    bool (*next)(const void *impl, nmo_class_id_t class_id, nmo_object_id_t first,
-                 nmo_object_id_t last, size_t cursor[2], nmo_object_id_t *out_id,
-                 nmo_world_object_t *out);
-    /* Rename the object */
-    nmo_status_t (*set_name)(void *impl, nmo_object_id_t id, const char *name);
-    /* Set the object's CK_OBJECT flags; NMO_ERR_NOT_FOUND for no object */
-    nmo_status_t (*set_flags)(void *impl, nmo_object_id_t id, uint32_t flags);
+    /* Reads */
+    bool (*resolve)(const nmo_world_t *world, nmo_object_id_t id, nmo_world_row_t *out);
+    nmo_class_id_t (*class_of)(const nmo_world_t *world, nmo_object_id_t id);
+    uint32_t (*flags)(const nmo_world_t *world, nmo_object_id_t id);
+    const char *(*name)(const nmo_world_t *world, nmo_object_id_t id);
+    void *(*get)(const nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c);
+    nmo_object_id_t (*ref)(const nmo_world_t *world, nmo_object_id_t holder,
+                           const nmo_ref_t *ref);
+    /* The walk's next range; it->world, it->desc and zeroed cursors on the first call */
+    bool (*query_next)(nmo_world_iter_t *it);
+    /* Writes. writable: make the object's state safe to change in place (the document
+       backend copies a document it shares); false for no object */
+    bool (*writable)(nmo_world_t *world, nmo_object_id_t id);
+    nmo_status_t (*set_name)(nmo_world_t *world, nmo_object_id_t id, const char *name);
+    nmo_status_t (*set_flags)(nmo_world_t *world, nmo_object_id_t id, uint32_t flags);
+    /* Structure; NULL where the backend cannot (the engine still makes the document
+       backend's objects) */
+    nmo_status_t (*register_component)(nmo_world_t *world, const nmo_component_desc_t *desc,
+                                       nmo_component_id_t *out);
+    nmo_status_t (*reserve)(nmo_world_t *world, nmo_object_id_t count, nmo_object_id_t *out_first);
+    nmo_status_t (*add)(nmo_world_t *world, nmo_object_id_t id, nmo_class_id_t class_id,
+                        const char *name);
+    nmo_status_t (*remove)(nmo_world_t *world, nmo_object_id_t id);
+    void *(*sparse_ensure)(nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c);
+    nmo_status_t (*sparse_remove)(nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c);
+    /* Free the backend's own data (not the world) */
+    void (*destroy)(nmo_world_t *world);
 } nmo_world_backend_t;
 
 struct nmo_world {
     const nmo_world_backend_t *backend;
     void *impl;
     const nmo_type_registry_t *types;
-    /* The column map of every class below NMO_WORLD_COMPONENT_MAX: rows[row_of[class]] holds,
+    nmo_allocator_t *allocator;
+    /* The column map of every class below NMO_WORLD_CLASS_LIMIT: rows[row_of[class]] holds,
        per component, 0 where the class has that layer (it derives from that class, its own
-       type or its nearest registered ancestor's) or NMO_WORLD_NO_COLUMN. Row 0 has no layers. */
-    uint8_t row_of[NMO_WORLD_COMPONENT_MAX];
+       type or its nearest registered ancestor's) or NMO_WORLD_NO_COLUMN. Row 0 has no
+       layers. A row is NMO_WORLD_COMPONENT_MAX bytes; registered components are never in it. */
+    uint8_t row_of[NMO_WORLD_CLASS_LIMIT];
     uint8_t *rows;
 };
 
-/* A world over `backend`, its class tables built from `types` */
-nmo_status_t nmo_world_create(const nmo_type_registry_t *types, nmo_allocator_t *allocator,
-                              const nmo_world_backend_t *backend, void *impl, nmo_world_t **out);
-void nmo_world_destroy(nmo_world_t *world, nmo_allocator_t *allocator);
+/* A row with no components, and the strides of a one-column row */
+extern const uint8_t nmo_world_no_columns[NMO_WORLD_COMPONENT_MAX];
+extern const uint32_t nmo_world_one_column_strides[1];
+
+/* A world over `backend` and `impl`, its class tables built from `types` */
+nmo_status_t nmo_world_create_backed(const nmo_type_registry_t *types, nmo_allocator_t *allocator,
+                                     const nmo_world_backend_t *backend, void *impl,
+                                     nmo_world_t **out);
+
+/* The layer column map of `class_id` (one column, 0, for each layer it has) */
+const uint8_t *nmo_world_class_columns(const nmo_world_t *world, nmo_class_id_t class_id);
+/* Whether objects of `class_id` have layer component `c` */
+bool nmo_world_class_has(const nmo_world_t *world, nmo_class_id_t class_id, nmo_component_id_t c);
+/* Whether `class_id` is `base` or derives from it: the tables, else the registry */
+bool nmo_world_class_is_a(const nmo_world_t *world, nmo_class_id_t class_id, nmo_class_id_t base);
 
 /* The IDs a query matches in ascending order, copied before the caller changes anything: what
    eng_objects_of_class gave, for walks that keep CK's list order or whose body creates or
    destroys objects. *out_ids is malloc'd (NULL for none); the count, or 0 out of memory */
 size_t nmo_world_collect(const nmo_world_t *world, const nmo_world_query_desc_t *desc,
                          nmo_object_id_t **out_ids);
+
+/* The world's own storage (kernel/world/storage.c) */
+extern const nmo_world_backend_t nmo_world_storage_backend;
+nmo_status_t nmo_world_storage_open(nmo_world_t *world);
 
 #endif /* ENG_KERNEL_WORLD_WORLD_H */

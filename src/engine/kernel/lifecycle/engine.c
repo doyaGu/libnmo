@@ -140,8 +140,9 @@ static nmo_status_t create_engine(nmo_document_t *document, nmo_context_t *ctx,
     /* CKTimeManager's constructor */
     engine->time_settings = (nmo_engine_time_settings_t){0x10u | 0x1u, 60.0f, 60.0f, 1.0f, 1.0f,
                                                          200.0f};
-    nmo_status_t status = nmo_world_create(engine->types, engine->runtime_allocator,
-                                           &eng_document_world_backend, engine, &engine->world);
+    nmo_status_t status = nmo_world_create_backed(engine->types, engine->runtime_allocator,
+                                                  &eng_document_world_backend, engine,
+                                                  &engine->world);
     if (status == NMO_OK) status = eng_modules_register(engine);
     if (status == NMO_OK) {
         /* Blocks edit document-backed object state in place. Every engine runs
@@ -288,7 +289,7 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     eng_storage_free(engine->region_storage, engine->dynamic.objects.data);
     eng_free_deferred_deletions(engine);
     eng_free_modules(engine);
-    nmo_world_destroy(engine->world, engine->runtime_allocator);
+    nmo_world_destroy(engine->world);
     engine->world = NULL;
     if (engine->arena != NULL) {
         nmo_arena_destroy(engine->arena);

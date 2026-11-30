@@ -11,45 +11,45 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* A document-backed row has one column and every component sits at its start */
-static const uint32_t no_strides[1] = {0u};
-
-/* The column map of a row with no components, for a lookup without a world */
-static const uint8_t no_columns[NMO_WORLD_COMPONENT_MAX] = {
 #define NMO_WORLD_NONE_2 NMO_WORLD_NO_COLUMN, NMO_WORLD_NO_COLUMN
 #define NMO_WORLD_NONE_8 NMO_WORLD_NONE_2, NMO_WORLD_NONE_2, NMO_WORLD_NONE_2, NMO_WORLD_NONE_2
 #define NMO_WORLD_NONE_64 NMO_WORLD_NONE_8, NMO_WORLD_NONE_8, NMO_WORLD_NONE_8, NMO_WORLD_NONE_8, \
                           NMO_WORLD_NONE_8, NMO_WORLD_NONE_8, NMO_WORLD_NONE_8, NMO_WORLD_NONE_8
+const uint8_t nmo_world_no_columns[NMO_WORLD_COMPONENT_MAX] = {
     NMO_WORLD_NONE_64, NMO_WORLD_NONE_64, NMO_WORLD_NONE_64, NMO_WORLD_NONE_64,
+    NMO_WORLD_NONE_64, NMO_WORLD_NONE_64, NMO_WORLD_NONE_64, NMO_WORLD_NONE_64,
+};
 #undef NMO_WORLD_NONE_64
 #undef NMO_WORLD_NONE_8
 #undef NMO_WORLD_NONE_2
-};
 
-nmo_status_t nmo_world_create(const nmo_type_registry_t *types, nmo_allocator_t *allocator,
-                              const nmo_world_backend_t *backend, void *impl, nmo_world_t **out)
+const uint32_t nmo_world_one_column_strides[1] = {0u};
+
+nmo_status_t nmo_world_create_backed(const nmo_type_registry_t *types, nmo_allocator_t *allocator,
+                                     const nmo_world_backend_t *backend, void *impl,
+                                     nmo_world_t **out)
 {
     if (out == NULL) return NMO_ERR_INVALID_ARGUMENT;
     *out = NULL;
     if (types == NULL || backend == NULL) return NMO_ERR_INVALID_ARGUMENT;
     /* The layer components: the classes with a type of their own */
-    bool layer[NMO_WORLD_COMPONENT_MAX] = {false};
-    for (nmo_class_id_t cid = 1; cid < NMO_WORLD_COMPONENT_MAX; cid++) {
+    bool layer[NMO_WORLD_CLASS_LIMIT] = {false};
+    for (nmo_class_id_t cid = 1; cid < NMO_WORLD_CLASS_LIMIT; cid++) {
         const nmo_type_descriptor_t *type = nmo_type_query_find_by_class_id(types, cid);
         layer[cid] = type != NULL && type->class_id == cid;
     }
     /* Build every class's row in scratch memory, then keep only the rows in use (row 0: none) */
-    const size_t table_bytes = (size_t)NMO_WORLD_COMPONENT_MAX * NMO_WORLD_COMPONENT_MAX;
-    uint8_t *scratch = malloc(table_bytes);
+    const size_t row_bytes = NMO_WORLD_COMPONENT_MAX;
+    uint8_t *scratch = malloc((size_t)NMO_WORLD_CLASS_LIMIT * row_bytes);
     if (scratch == NULL) return NMO_ERR_NOMEM;
-    uint8_t row_of[NMO_WORLD_COMPONENT_MAX] = {0};
-    memset(scratch, NMO_WORLD_NO_COLUMN, NMO_WORLD_COMPONENT_MAX);
+    uint8_t row_of[NMO_WORLD_CLASS_LIMIT] = {0};
+    memset(scratch, NMO_WORLD_NO_COLUMN, row_bytes);
     size_t count = 1;
-    for (nmo_class_id_t cid = 1; cid < NMO_WORLD_COMPONENT_MAX; cid++) {
-        uint8_t *row = scratch + count * NMO_WORLD_COMPONENT_MAX;
-        memset(row, NMO_WORLD_NO_COLUMN, NMO_WORLD_COMPONENT_MAX);
+    for (nmo_class_id_t cid = 1; cid < NMO_WORLD_CLASS_LIMIT; cid++) {
+        uint8_t *row = scratch + count * row_bytes;
+        memset(row, NMO_WORLD_NO_COLUMN, row_bytes);
         bool any = false;
-        for (nmo_class_id_t base = 1; base < NMO_WORLD_COMPONENT_MAX; base++) {
+        for (nmo_class_id_t base = 1; base < NMO_WORLD_CLASS_LIMIT; base++) {
             if (layer[base] && nmo_type_registry_is_class_derived_from(types, cid, base)) {
                 row[base] = 0;
                 any = true;
@@ -58,144 +58,194 @@ nmo_status_t nmo_world_create(const nmo_type_registry_t *types, nmo_allocator_t 
         if (any) row_of[cid] = (uint8_t)count++;
     }
     nmo_world_t *world = nmo_alloc(allocator, sizeof(*world), _Alignof(nmo_world_t));
-    uint8_t *rows = nmo_alloc(allocator, count * NMO_WORLD_COMPONENT_MAX, 1);
+    uint8_t *rows = nmo_alloc(allocator, count * row_bytes, 1);
     if (world == NULL || rows == NULL) {
         free(scratch);
         nmo_free(allocator, world);
         nmo_free(allocator, rows);
         return NMO_ERR_NOMEM;
     }
-    memcpy(rows, scratch, count * NMO_WORLD_COMPONENT_MAX);
+    memcpy(rows, scratch, count * row_bytes);
     free(scratch);
-    *world = (nmo_world_t){.backend = backend, .impl = impl, .types = types, .rows = rows};
+    *world = (nmo_world_t){
+        .backend = backend, .impl = impl, .types = types, .allocator = allocator, .rows = rows,
+    };
     memcpy(world->row_of, row_of, sizeof(row_of));
     *out = world;
     return NMO_OK;
 }
 
-void nmo_world_destroy(nmo_world_t *world, nmo_allocator_t *allocator)
+nmo_status_t nmo_world_create(const nmo_world_desc_t *desc, nmo_world_t **out)
+{
+    if (out != NULL) *out = NULL;
+    if (desc == NULL || desc->allocator == NULL || desc->types == NULL || out == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    nmo_world_t *world = NULL;
+    nmo_status_t status = nmo_world_create_backed(desc->types, desc->allocator,
+                                                  &nmo_world_storage_backend, NULL, &world);
+    if (status == NMO_OK) status = nmo_world_storage_open(world);
+    if (status != NMO_OK) {
+        nmo_world_destroy(world);
+        return status;
+    }
+    *out = world;
+    return NMO_OK;
+}
+
+void nmo_world_destroy(nmo_world_t *world)
 {
     if (world == NULL) return;
+    if (world->impl != NULL && world->backend->destroy != NULL) world->backend->destroy(world);
+    nmo_allocator_t *allocator = world->allocator;
     nmo_free(allocator, world->rows);
     nmo_free(allocator, world);
 }
 
-/* Which layer components objects of `class_id` have; none at or above the component limit */
-static const uint8_t *class_columns(const nmo_world_t *world, nmo_class_id_t class_id)
+const uint8_t *nmo_world_class_columns(const nmo_world_t *world, nmo_class_id_t class_id)
 {
-    size_t row = class_id < NMO_WORLD_COMPONENT_MAX ? world->row_of[class_id] : 0u;
+    size_t row = class_id < NMO_WORLD_CLASS_LIMIT ? world->row_of[class_id] : 0u;
     return world->rows + row * NMO_WORLD_COMPONENT_MAX;
 }
 
-/* Whether objects of `class_id` have layer component `c`: the table alone, as a row says */
-static bool class_has(const nmo_world_t *world, nmo_class_id_t class_id, nmo_component_id_t c)
+bool nmo_world_class_has(const nmo_world_t *world, nmo_class_id_t class_id, nmo_component_id_t c)
 {
-    return c < NMO_WORLD_COMPONENT_MAX && class_columns(world, class_id)[c] == 0;
+    return c < NMO_WORLD_CLASS_LIMIT && nmo_world_class_columns(world, class_id)[c] == 0;
 }
 
-static void *state_of(const nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c)
+bool nmo_world_class_is_a(const nmo_world_t *world, nmo_class_id_t class_id, nmo_class_id_t base)
 {
-    nmo_world_object_t object;
-    if (world == NULL || !world->backend->object(world->impl, id, &object) ||
-        *object.state == NULL || !class_has(world, object.class_id, c)) {
-        return NULL;
+    if (class_id == 0 || base == 0) return false;
+    /* A layer class and a class inside the table: the table knows */
+    if (class_id < NMO_WORLD_CLASS_LIMIT && base < NMO_WORLD_CLASS_LIMIT &&
+        nmo_world_class_has(world, base, (nmo_component_id_t)base)) {
+        return nmo_world_class_has(world, class_id, (nmo_component_id_t)base);
     }
-    return *object.state;
+    /* Anything else: ask the registry, as a class test always did */
+    return nmo_type_registry_is_class_derived_from(world->types, class_id, base);
 }
+
+/* ---- reads ---- */
 
 bool nmo_world_has(const nmo_world_t *world, nmo_object_id_t id)
 {
-    nmo_world_object_t object;
-    return world != NULL && world->backend->object(world->impl, id, &object);
+    return world != NULL && id != 0 && world->backend->class_of(world, id) != 0;
 }
 
 nmo_class_id_t nmo_world_class(const nmo_world_t *world, nmo_object_id_t id)
 {
-    return world != NULL ? world->backend->class_of(world->impl, id) : 0;
+    return world != NULL && id != 0 ? world->backend->class_of(world, id) : 0;
 }
 
 const char *nmo_world_name(const nmo_world_t *world, nmo_object_id_t id)
 {
-    return world != NULL ? world->backend->name(world->impl, id) : NULL;
+    return world != NULL && id != 0 ? world->backend->name(world, id) : NULL;
 }
 
 uint32_t nmo_world_flags(const nmo_world_t *world, nmo_object_id_t id)
 {
-    nmo_world_object_t object;
-    return world != NULL && world->backend->object(world->impl, id, &object) ? object.flags : 0u;
-}
-
-nmo_status_t nmo_world_set_flags(nmo_world_t *world, nmo_object_id_t id, uint32_t flags)
-{
-    if (world == NULL) return NMO_ERR_INVALID_ARGUMENT;
-    return world->backend->set_flags(world->impl, id, flags);
-}
-
-nmo_status_t nmo_world_set_name(nmo_world_t *world, nmo_object_id_t id, const char *name)
-{
-    if (world == NULL) return NMO_ERR_INVALID_ARGUMENT;
-    return world->backend->set_name(world->impl, id, name);
+    return world != NULL && id != 0 ? world->backend->flags(world, id) : 0u;
 }
 
 bool nmo_world_is_a(const nmo_world_t *world, nmo_object_id_t id, nmo_class_id_t class_id)
 {
-    nmo_world_object_t object;
-    if (world == NULL || class_id == 0 || !world->backend->object(world->impl, id, &object)) {
-        return false;
-    }
-    /* A layer class and an object class inside the table: the table knows */
-    if (object.class_id < NMO_WORLD_COMPONENT_MAX && class_id < NMO_WORLD_COMPONENT_MAX &&
-        class_has(world, class_id, (nmo_component_id_t)class_id)) {
-        return class_has(world, object.class_id, (nmo_component_id_t)class_id);
-    }
-    /* Anything else: ask the registry, as a class test always did */
-    return nmo_type_registry_is_class_derived_from(world->types, object.class_id, class_id);
+    nmo_class_id_t own = nmo_world_class(world, id);
+    return own != 0 && nmo_world_class_is_a(world, own, class_id);
 }
 
 const void *nmo_world_get(const nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c)
 {
-    return state_of(world, id, c);
+    return world != NULL && id != 0 ? world->backend->get(world, id, c) : NULL;
 }
 
 void *nmo_world_get_mut(nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c)
 {
-    if (world == NULL || !world->backend->writable(world->impl, id)) return NULL;
-    return state_of(world, id, c);
+    if (world == NULL || id == 0 || !world->backend->writable(world, id)) return NULL;
+    return world->backend->get(world, id, c);
 }
 
 nmo_object_id_t nmo_world_ref(const nmo_world_t *world, nmo_object_id_t holder,
                               const nmo_ref_t *ref)
 {
-    return world != NULL && ref != NULL ? world->backend->ref(world->impl, holder, ref) : 0;
-}
-
-static void fill_row(const nmo_world_t *world, const nmo_world_object_t *object,
-                     nmo_world_row_t *out)
-{
-    *out = (nmo_world_row_t){
-        .columns = object->state,
-        .strides = no_strides,
-        .column_of = class_columns(world, *object->state != NULL ? object->class_id : 0u),
-        .row = 0,
-        .class_id = object->class_id,
-    };
+    return world != NULL && ref != NULL ? world->backend->ref(world, holder, ref) : 0;
 }
 
 bool nmo_world_resolve(const nmo_world_t *world, nmo_object_id_t id, nmo_world_row_t *out)
 {
     if (out == NULL) return false;
-    nmo_world_object_t object;
-    if (world == NULL || !world->backend->object(world->impl, id, &object)) {
-        /* A row with no components, so reading one gives NULL */
-        static void *const no_state = NULL;
-        *out = (nmo_world_row_t){
-            .columns = &no_state, .strides = no_strides, .column_of = no_columns,
-        };
-        return false;
-    }
-    fill_row(world, &object, out);
-    return true;
+    if (world != NULL && id != 0 && world->backend->resolve(world, id, out)) return true;
+    /* A row with no components, so reading one gives NULL */
+    static void *const no_state = NULL;
+    *out = (nmo_world_row_t){
+        .columns = &no_state, .strides = nmo_world_one_column_strides,
+        .column_of = nmo_world_no_columns,
+    };
+    return false;
 }
+
+/* ---- writes ---- */
+
+nmo_status_t nmo_world_set_flags(nmo_world_t *world, nmo_object_id_t id, uint32_t flags)
+{
+    if (world == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    if (id == 0) return NMO_ERR_NOT_FOUND;
+    return world->backend->set_flags(world, id, flags);
+}
+
+nmo_status_t nmo_world_set_name(nmo_world_t *world, nmo_object_id_t id, const char *name)
+{
+    if (world == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    if (id == 0) return NMO_ERR_NOT_FOUND;
+    return world->backend->set_name(world, id, name);
+}
+
+/* ---- structure ---- */
+
+nmo_status_t nmo_world_register_component(nmo_world_t *world, const nmo_component_desc_t *desc,
+                                          nmo_component_id_t *out)
+{
+    if (world == NULL || desc == NULL || out == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    if (world->backend->register_component == NULL) return NMO_ERR_NOT_SUPPORTED;
+    return world->backend->register_component(world, desc, out);
+}
+
+nmo_status_t nmo_world_reserve(nmo_world_t *world, nmo_object_id_t count,
+                               nmo_object_id_t *out_first)
+{
+    if (world == NULL || count == 0 || out_first == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    if (world->backend->reserve == NULL) return NMO_ERR_NOT_SUPPORTED;
+    return world->backend->reserve(world, count, out_first);
+}
+
+nmo_status_t nmo_world_add(nmo_world_t *world, nmo_object_id_t id, nmo_class_id_t class_id,
+                           const char *name)
+{
+    if (world == NULL || id == 0 || class_id == 0) return NMO_ERR_INVALID_ARGUMENT;
+    if (world->backend->add == NULL) return NMO_ERR_NOT_SUPPORTED;
+    return world->backend->add(world, id, class_id, name);
+}
+
+nmo_status_t nmo_world_remove(nmo_world_t *world, nmo_object_id_t id)
+{
+    if (world == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    if (world->backend->remove == NULL) return NMO_ERR_NOT_SUPPORTED;
+    return id != 0 ? world->backend->remove(world, id) : NMO_ERR_NOT_FOUND;
+}
+
+void *nmo_world_sparse_ensure(nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c)
+{
+    if (world == NULL || id == 0 || world->backend->sparse_ensure == NULL) return NULL;
+    return world->backend->sparse_ensure(world, id, c);
+}
+
+nmo_status_t nmo_world_sparse_remove(nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c)
+{
+    if (world == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    if (world->backend->sparse_remove == NULL) return NMO_ERR_NOT_SUPPORTED;
+    return id != 0 ? world->backend->sparse_remove(world, id, c) : NMO_ERR_NOT_FOUND;
+}
+
+/* ---- queries ---- */
 
 static int compare_ids(const void *a, const void *b)
 {
@@ -238,58 +288,10 @@ void nmo_world_query_begin(const nmo_world_t *world, const nmo_world_query_desc_
     it->world = world;
     if (desc != NULL) it->desc = *desc;
     it->ids = &it->id;
-    /* cursor[2]: the class being walked, for a derived query in class order */
-    bool by_class = it->desc.derived && it->desc.order == NMO_WORLD_ORDER_CLASS;
-    it->cursor[2] = by_class ? 0u : it->desc.class_id;
-}
-
-/* For a derived query in class order: the next class at or after `from` that derives from the
-   query's class, or NMO_WORLD_COMPONENT_MAX for none */
-static nmo_class_id_t next_derived_class(const nmo_world_t *world, nmo_class_id_t base, size_t from)
-{
-    for (size_t cid = from; cid < NMO_WORLD_COMPONENT_MAX; cid++) {
-        if (base < NMO_WORLD_COMPONENT_MAX &&
-            class_has(world, (nmo_class_id_t)cid, (nmo_component_id_t)base)) {
-            return (nmo_class_id_t)cid;
-        }
-    }
-    return NMO_WORLD_COMPONENT_MAX;
 }
 
 bool nmo_world_query_next(nmo_world_iter_t *it)
 {
-    const nmo_world_t *world = it->world;
-    if (world == NULL) return false;
-    const nmo_world_query_desc_t *desc = &it->desc;
-    nmo_world_object_t object;
-    nmo_object_id_t id = 0;
     it->count = 0;
-    if (desc->derived && desc->order == NMO_WORLD_ORDER_CLASS) {
-        for (;;) {
-            nmo_class_id_t cid = next_derived_class(world, desc->class_id, it->cursor[2]);
-            if (cid >= NMO_WORLD_COMPONENT_MAX) return false;
-            it->cursor[2] = cid;
-            if (world->backend->next(world->impl, cid, desc->first_id, desc->last_id, it->cursor,
-                                     &id, &object)) {
-                break;
-            }
-            it->cursor[0] = it->cursor[1] = 0;
-            it->cursor[2] = (size_t)cid + 1u;
-        }
-    } else if (desc->derived) {
-        do {
-            if (!world->backend->next(world->impl, 0, desc->first_id, desc->last_id, it->cursor,
-                                      &id, &object)) {
-                return false;
-            }
-        } while (desc->class_id >= NMO_WORLD_COMPONENT_MAX ||
-                 !class_has(world, object.class_id, (nmo_component_id_t)desc->class_id));
-    } else if (!world->backend->next(world->impl, desc->class_id, desc->first_id, desc->last_id,
-                                     it->cursor, &id, &object)) {
-        return false;
-    }
-    it->id = id;
-    it->count = 1;
-    fill_row(world, &object, &it->row);
-    return true;
+    return it->world != NULL && it->world->backend->query_next(it);
 }
