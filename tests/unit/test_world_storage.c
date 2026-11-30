@@ -12,6 +12,8 @@
 #include "object/nmo_object_repository.h"
 #include "object/nmo_ref_enumerate.h"
 #include "format/nmo_object.h"
+#include "document/nmo_object_state_copy.h"
+#include "core/nmo_arena.h"
 #include "behavior/nmo_script_model.h"
 #include "object/nmo_context.h"
 #include "type/nmo_type_query.h"
@@ -1251,9 +1253,9 @@ static nmo_object_id_t same_id(void *user, nmo_object_id_t id)
     return id;
 }
 
-/* The class leaving states leaves them for loaded rows only: rows loaded with their states and
-   added rows keep one, a window holds the class's rows one way, and a copy from a row with no
-   state leaves the copy's own */
+/* The class leaving states leaves them for loaded rows only: an added row keeps one (a new
+   object's, or a document object's copied onto it), a window holds the class's rows one way, and
+   a copy from a row with no state leaves the copy's own */
 TEST(world_storage, only_loaded_rows_leave_their_states)
 {
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
@@ -1261,62 +1263,71 @@ TEST(world_storage, only_loaded_rows_leave_their_states)
     ASSERT_TRUE(open_doc(&d, NMO_TEST_DATA_FILE("Ballance/base.cmo")));
     nmo_world_t *world = world_for(&d, &g_heap);
     ASSERT_NOT_NULL(world);
+    const nmo_type_registry_t *types = nmo_context_get_type_registry(d.ctx);
     const nmo_class_id_t behavior = NMO_CID_BEHAVIOR;
     ASSERT_EQ(NMO_OK, nmo_world_storage_leave_states(world, &behavior, 1));
     nmo_world_load_desc_t desc = {.repository = d.repo, .first = 1, .last = d.highest};
-    nmo_object_id_t plain = 0, kept = 0;
+    nmo_object_id_t plain = 0;
     ASSERT_EQ(NMO_OK, nmo_world_load(world, &desc, &plain));
-    ASSERT_EQ(NMO_OK, nmo_world_storage_load_states(world, &desc, &kept));
-    nmo_object_id_t loaded = 0, with_state = 0;
+    const nmo_object_t *first = NULL;
+    nmo_object_id_t loaded = 0;
     size_t behaviors = 0;
     for (size_t i = 0; i < nmo_object_repository_get_count(d.repo); i++) {
         const nmo_object_t *object = nmo_object_repository_get_by_index(d.repo, i);
         if (nmo_object_get_class_id(object) != NMO_CID_BEHAVIOR) continue;
         nmo_object_id_t a = plain + (nmo_object_get_id(object) - 1u);
-        nmo_object_id_t b = kept + (nmo_object_get_id(object) - 1u);
         ASSERT_NULL(nmo_world_get(world, a, NMO_CID_BEHAVIOR));
-        const nmo_behavior_state_t *state = nmo_world_get(world, b, NMO_CID_BEHAVIOR);
-        const nmo_behavior_state_t *saved = nmo_object_get_state(object);
-        ASSERT_NOT_NULL(state);
-        ASSERT_NOT_NULL(nmo_world_get(world, b, NMO_CID_OBJECT));
-        ASSERT_EQ(saved->flags, state->flags);
-        ASSERT_EQ(saved->sub_behaviors.count, state->sub_behaviors.count);
+        ASSERT_NULL(nmo_world_get(world, a, NMO_CID_OBJECT));
+        if (first == NULL || nmo_object_get_id(object) < nmo_object_get_id(first)) first = object;
         loaded = a;
-        with_state = b;
         behaviors++;
     }
     ASSERT_GT(behaviors, (size_t)0);
 
-    /* An added behavior keeps a state, zeroed */
+    /* An added behavior keeps a state: zeroed, then a new behavior's, then the document's */
     nmo_object_id_t window = 0;
     ASSERT_EQ(NMO_OK, nmo_world_reserve(world, 2, &window));
     ASSERT_EQ(NMO_OK, nmo_world_add(world, window, NMO_CID_BEHAVIOR, "added"));
     const nmo_behavior_state_t *added = nmo_world_get(world, window, NMO_CID_BEHAVIOR);
     ASSERT_NOT_NULL(added);
     ASSERT_EQ(0u, added->flags);
+    ASSERT_EQ(NMO_OK, nmo_world_storage_create_state(world, window));
+    const nmo_type_descriptor_t *type = nmo_type_registry_find_by_class_id_inherited(types, NMO_CID_BEHAVIOR);
+    size_t size = type->ext != NULL && type->ext->total_state_size > 0 ? type->ext->total_state_size : type->size;
+    nmo_arena_t *arena = nmo_object_state_arena_create(NULL, 0);
+    void *made = calloc(1, size);
+    ASSERT_NOT_NULL(made);
+    ASSERT_EQ(NMO_OK, nmo_object_state_create(types, NMO_CID_BEHAVIOR, arena, made, size));
+    ASSERT_TRUE(type->vtable->equals(made, nmo_world_get(world, window, NMO_CID_BEHAVIOR)));
+    nmo_object_t view = {.class_id = NMO_CID_BEHAVIOR, .state = made, .state_size = size};
+    nmo_object_state_release(types, &view);
+    free(made);
+    nmo_arena_destroy(arena);
+    ASSERT_EQ(NMO_OK, nmo_world_storage_copy_state(world, window, first, same_id, NULL));
+    const nmo_behavior_state_t *saved = nmo_object_get_state(first);
+    added = nmo_world_get(world, window, NMO_CID_BEHAVIOR);
+    ASSERT_EQ(saved->flags, added->flags);
+    ASSERT_EQ(saved->sub_behaviors.count, added->sub_behaviors.count);
     /* Copied from a loaded row, it keeps its own; from a row with a state, it takes that one */
-    ASSERT_EQ(NMO_OK, nmo_world_copy_state(world, window, loaded, same_id, NULL));
-    ASSERT_EQ(0u, ((const nmo_behavior_state_t *)nmo_world_get(world, window, NMO_CID_BEHAVIOR))->flags);
-    ASSERT_EQ(NMO_OK, nmo_world_copy_state(world, window, with_state, same_id, NULL));
-    ASSERT_EQ(((const nmo_behavior_state_t *)nmo_world_get(world, with_state, NMO_CID_BEHAVIOR))->flags,
-              ((const nmo_behavior_state_t *)nmo_world_get(world, window, NMO_CID_BEHAVIOR))->flags);
+    ASSERT_EQ(NMO_OK, nmo_world_add(world, window + 1u, NMO_CID_BEHAVIOR, "second"));
+    ASSERT_EQ(NMO_OK, nmo_world_copy_state(world, window + 1u, loaded, same_id, NULL));
+    ASSERT_EQ(0u, ((const nmo_behavior_state_t *)nmo_world_get(world, window + 1u, NMO_CID_BEHAVIOR))->flags);
+    ASSERT_EQ(NMO_OK, nmo_world_copy_state(world, window + 1u, window, same_id, NULL));
+    ASSERT_EQ(saved->flags,
+              ((const nmo_behavior_state_t *)nmo_world_get(world, window + 1u, NMO_CID_BEHAVIOR))->flags);
 
-    /* A window's behaviors go one way: a load the other way into it adds nothing */
-    nmo_object_id_t split = 0, first_behavior = 0, at = 0;
-    for (size_t i = 0; i < nmo_object_repository_get_count(d.repo) && first_behavior == 0; i++) {
-        const nmo_object_t *object = nmo_object_repository_get_by_index(d.repo, i);
-        if (nmo_object_get_class_id(object) == NMO_CID_BEHAVIOR) first_behavior = nmo_object_get_id(object);
-    }
+    /* A window's behaviors go one way: a load into a window whose behaviors were added adds
+       nothing */
+    nmo_object_id_t split = 0, at = 0;
+    nmo_object_id_t first_behavior = nmo_object_get_id(first);
     ASSERT_TRUE(first_behavior > 0 && first_behavior < d.highest);
     ASSERT_EQ(NMO_OK, nmo_world_reserve(world, d.highest, &split));
-    nmo_world_load_desc_t head = {.repository = d.repo, .first = 1, .last = first_behavior, .at = split};
-    ASSERT_EQ(NMO_OK, nmo_world_load(world, &head, &at));
+    ASSERT_EQ(NMO_OK, nmo_world_add(world, split + d.highest - 1u, NMO_CID_BEHAVIOR, "in the way"));
     size_t before = live_objects(world);
-    nmo_world_load_desc_t tail = {.repository = d.repo, .first = first_behavior + 1u, .last = d.highest,
-                                  .at = split + first_behavior};
-    ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_world_storage_load_states(world, &tail, &at));
+    nmo_world_load_desc_t head = {.repository = d.repo, .first = 1, .last = first_behavior, .at = split};
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_world_load(world, &head, &at));
     ASSERT_EQ(before, live_objects(world));
-    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_world_storage_load_states(NULL, &tail, &at));
+    ASSERT_EQ(NMO_ERR_NOT_FOUND, nmo_world_storage_create_state(world, split));
     nmo_world_destroy(world);
     close_doc(&d);
 }

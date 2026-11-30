@@ -917,7 +917,7 @@ TEST(physics_ivp, dynamic_schema_arrays_follow_their_world_across_siblings) {
 
         nmo_object_id_t created = eng_create_runtime_object(f.engine, NMO_CID_GROUP, "New group");
         ASSERT_TRUE(created != 0);
-        nmo_group_state_t *live = nmo_object_get_state(eng_find_object(f.engine, created));
+        nmo_group_state_t *live = nmo_world_get_mut(f.engine->world, created, NMO_CID_GROUP);
         ASSERT_NOT_NULL(live);
         check_world_array(f.engine, &live->object_ids, 0);
         ASSERT_EQ(NMO_OK, nmo_array_append(&live->object_ids, &member));
@@ -932,7 +932,7 @@ TEST(physics_ivp, dynamic_schema_arrays_follow_their_world_across_siblings) {
         ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, loaded));
         repo = f.engine->modules.data[file].repo;
         group = nmo_object_get_state(nmo_object_repository_find_by_name(repo, "File group"));
-        live = nmo_object_get_state(eng_find_object(f.engine, created));
+        live = nmo_world_get_mut(f.engine->world, created, NMO_CID_GROUP);
         value = nmo_parameter_get_mutable_state(
             nmo_object_repository_find_by_name(repo, "File value"));
         ASSERT_NOT_NULL(group);

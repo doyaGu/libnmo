@@ -943,14 +943,32 @@ nmo_status_t nmo_world_storage_copy_state(nmo_world_t *world, nmo_object_id_t id
     return copy_state(world, storage_of(world), id, object, map, user);
 }
 
+nmo_status_t nmo_world_storage_create_state(nmo_world_t *world, nmo_object_id_t id)
+{
+    ws_storage_t *st = storage_of(world);
+    if (st->hook_depth != 0) return NMO_ERR_INVALID_STATE;
+    const ws_slot_t *slot = slot_of(st, id);
+    if (slot == NULL) return NMO_ERR_NOT_FOUND;
+    const ws_segment_t *segment = segment_of(st, slot);
+    const ws_table_t *table = segment->table;
+    if (table->column_count == 0 || table->column_component[0] != WS_NO_COMPONENT ||
+        segment->stateless) {
+        return NMO_OK;
+    }
+    nmo_status_t status = ensure_arena(world, st);
+    if (status != NMO_OK) return status;
+    release_state(world, segment, slot->row);
+    status = nmo_object_state_create(world->types, table->class_id, st->arena,
+                                     cell(segment, 0, slot->row), table->strides[0]);
+    return status == NMO_ERR_NOT_FOUND ? NMO_OK : status;
+}
+
 /* Add one document object as `id`: its record, then its state copied into its row. A failure
    leaves no object behind. */
 static nmo_status_t load_object(nmo_world_t *world, ws_storage_t *st, const nmo_object_t *object,
-                                nmo_object_id_t id, nmo_object_id_map_fn map, void *user,
-                                bool leave_states)
+                                nmo_object_id_t id, nmo_object_id_map_fn map, void *user)
 {
-    nmo_status_t status =
-        add_row(world, id, object->class_id, nmo_object_get_name(object), true, leave_states);
+    nmo_status_t status = add_row(world, id, object->class_id, nmo_object_get_name(object), true, true);
     if (status != NMO_OK) return status;
     record_of(st, id)->flags = object->flags;
     status = copy_state(world, st, id, object, map, user);
@@ -962,8 +980,7 @@ static nmo_status_t load_object(nmo_world_t *world, ws_storage_t *st, const nmo_
    grown one doubling at a time leave every smaller copy behind in the world's allocator, and a
    region image keeps those holes. Classes from NMO_WORLD_CLASS_LIMIT on grow as they go. */
 static nmo_status_t presize_load(nmo_world_t *world, ws_storage_t *st, nmo_object_id_t first,
-                                 const nmo_object_t *const *objects, size_t count,
-                                 bool leave_states)
+                                 const nmo_object_t *const *objects, size_t count)
 {
     const ws_window_t *window = window_of(st, first);
     if (window == NULL) return NMO_ERR_OUT_OF_BOUNDS;
@@ -977,7 +994,7 @@ static nmo_status_t presize_load(nmo_world_t *world, ws_storage_t *st, nmo_objec
         ws_table_t *table = table_of_class(st, class_id);
         if (table == NULL && (table = make_table(world, st, class_id)) == NULL) return NMO_ERR_NOMEM;
         bool made = false;
-        uint32_t at = segment_index_for(world, st, table, window, leave_states, &made);
+        uint32_t at = segment_index_for(world, st, table, window, true, &made);
         if (at == WS_MIXED) return NMO_ERR_INVALID_STATE;
         if (at == UINT32_MAX) return NMO_ERR_NOMEM;
         ws_segment_t *segment = st->segments[at];
@@ -994,8 +1011,8 @@ static int by_object_id(const void *a, const void *b)
     return x < y ? -1 : x > y;
 }
 
-static nmo_status_t load_range(nmo_world_t *world, const nmo_world_load_desc_t *desc,
-                               bool leave_states, nmo_object_id_t *out_first)
+static nmo_status_t storage_load(nmo_world_t *world, const nmo_world_load_desc_t *desc,
+                                 nmo_object_id_t *out_first)
 {
     ws_storage_t *st = storage_of(world);
     if (st->hook_depth != 0) return NMO_ERR_INVALID_STATE;
@@ -1017,7 +1034,7 @@ static nmo_status_t load_range(nmo_world_t *world, const nmo_world_load_desc_t *
     if (found > 1) qsort(objects, found, sizeof(*objects), by_object_id);
     nmo_status_t status = first == 0 ? storage_reserve(world, count, &first) : NMO_OK;
     if (status == NMO_OK && found != 0) {
-        status = presize_load(world, st, first, objects, found, leave_states);
+        status = presize_load(world, st, first, objects, found);
     }
     ws_window_map_t window = {desc->first, desc->last, first};
     nmo_object_id_map_fn map = desc->map != NULL ? desc->map : map_onto_window;
@@ -1026,7 +1043,7 @@ static nmo_status_t load_range(nmo_world_t *world, const nmo_world_load_desc_t *
     while (status == NMO_OK && added < found) {
         const nmo_object_t *object = objects[added];
         nmo_object_id_t id = first + (nmo_object_get_id(object) - desc->first);
-        status = load_object(world, st, object, id, map, user, leave_states);
+        status = load_object(world, st, object, id, map, user);
         if (status == NMO_OK) added++;
     }
     /* Take back what this load added, and only that */
@@ -1038,21 +1055,7 @@ static nmo_status_t load_range(nmo_world_t *world, const nmo_world_load_desc_t *
     return status;
 }
 
-static nmo_status_t storage_load(nmo_world_t *world, const nmo_world_load_desc_t *desc,
-                                 nmo_object_id_t *out_first)
-{
-    return load_range(world, desc, true, out_first);
-}
 
-nmo_status_t nmo_world_storage_load_states(nmo_world_t *world, const nmo_world_load_desc_t *desc,
-                                           nmo_object_id_t *out_first)
-{
-    if (world == NULL || world->backend != &nmo_world_storage_backend || desc == NULL ||
-        out_first == NULL || desc->repository == NULL || desc->first == 0 || desc->last < desc->first) {
-        return NMO_ERR_INVALID_ARGUMENT;
-    }
-    return load_range(world, desc, false, out_first);
-}
 
 /* A buffer a load left in its document is copied into the arena before its first write; one it
    cannot size is not handed out */

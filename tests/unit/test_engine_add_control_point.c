@@ -128,10 +128,11 @@ TEST(engine_add_control_point, empty_curves_accept_points_and_live_initial_condi
     nmo_engine_destroy_object(g.f.engine,a); eng_restore_ic(g.f.engine,g.curve); points(g.f.engine,g.curve,&b,1); fixture_end(&g.f);
 }
 
-TEST(engine_add_control_point, created_points_share_the_curve_document_and_remap_with_its_copy)
+TEST(engine_add_control_point, created_points_name_the_curve_document_and_remap_with_its_copy)
 {
     curve_fixture_t g; begin(&g); commit(&g); nmo_object_id_t added = new_point(&g,(eng_vector_t){12,3,0},true); ASSERT_TRUE(added != 0); ASSERT_TRUE(eng_curve_insert_point(g.f.engine,g.curve,0,added));
-    const eng_module_t *origin = eng_module_of(g.f.engine,g.curve,NULL), *created = eng_module_of(g.f.engine,added,NULL); ASSERT_TRUE(origin->repo == created->repo); ASSERT_TRUE(dynamic(g.f.engine,added));
+    const eng_module_t *origin = eng_module_of(g.f.engine,g.curve,NULL), *created = eng_module_of(g.f.engine,added,NULL);
+    ASSERT_TRUE((created->flags & ENG_MODULE_WORLD) != 0); ASSERT_TRUE(eng_module_document(created) == origin); ASSERT_TRUE(dynamic(g.f.engine,added));
     const nmo_object_id_t originals[] = {g.curve,g.points[0],g.points[1],g.points[2],added}; nmo_object_id_t copies[5] = {0};
     ASSERT_EQ(NMO_OK,nmo_engine_copy_objects(g.f.engine,originals,COUNT(originals),false,copies)); points(g.f.engine,copies[0],&copies[1],4); same_curve(g.f.engine,copies[0],g.curve); ASSERT_EQ(copies[0],nmo_engine_entity_parent(g.f.engine,copies[4]));
     for (size_t i = 0; i < COUNT(originals); i++) nmo_engine_destroy_object(g.f.engine,originals[i]);
@@ -408,7 +409,7 @@ TEST_MAIN_BEGIN()
 REGISTER_TEST(engine_add_control_point, insertion_uses_native_order_rejects_duplicates_and_keeps_world_transform);
 REGISTER_TEST(engine_add_control_point, inserted_default_points_recompute_open_closed_tcb_and_fitted_curves);
 REGISTER_TEST(engine_add_control_point, empty_curves_accept_points_and_live_initial_conditions_restore_their_membership);
-REGISTER_TEST(engine_add_control_point, created_points_share_the_curve_document_and_remap_with_its_copy);
+REGISTER_TEST(engine_add_control_point, created_points_name_the_curve_document_and_remap_with_its_copy);
 REGISTER_TEST(engine_add_control_point, explicit_dynamic_flags_duplicate_names_and_invalid_insertions_preserve_other_state);
 REGISTER_TEST(engine_add_control_point, block_defaults_append_unique_dynamic_points_and_preserve_percentage_without_scheduling);
 REGISTER_TEST(engine_add_control_point, block_accepts_negative_and_end_indices_but_rejects_indices_beyond_live_count);

@@ -10,12 +10,14 @@
 #include "engine/nmo_world.h"
 #include "engine/nmo_engine_object.h"
 #include "type/nmo_type_query.h"
+#include "behavior/nmo_script_model.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/builtin/nmo_parameterlocal_schemas.h"
 #include "../../src/engine/engine_internal.h"
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 typedef struct world_fixture {
     nmo_context_t *ctx;
@@ -391,9 +393,10 @@ TEST(engine_world, a_second_load_reads_its_locals_with_its_ids)
     world_fixture_close(&f);
 }
 
-/* A copy's behavior graph keeps its states in the world, with engine IDs: a copied local that
-   is "myself" names the copied behavior, an object local names what the copy's document names
-   (the copy of an object copied with it), and the originals' rows keep none */
+/* A copy's behavior graph keeps its states in the world, with engine IDs, in a world module with
+   no document: a copied local that is "myself" names the copied behavior, an object local names
+   an object of the world (the copy of an object copied with it), and the originals' rows keep
+   none */
 TEST(engine_world, a_copy_keeps_its_graph_states_in_the_world)
 {
     TEST_REQUIRE_FIXTURE("Ballance/P_Extra_Point.nmo");
@@ -443,17 +446,16 @@ TEST(engine_world, a_copy_keeps_its_graph_states_in_the_world)
         int32_t index = eng_map_get(&f.engine->param_map, id);
         ASSERT_TRUE(index >= 0);
         const eng_param_t *param = &f.engine->params.data[index];
-        /* The copy's document says the same, through its module */
+        /* A copy is in a world module: no document, its IDs the world's */
         nmo_object_id_t at = 0;
         const eng_module_t *copies = eng_module_of(f.engine, id, &at);
         ASSERT_NOT_NULL(copies);
-        const nmo_parameterlocal_state_t *saved =
-            nmo_object_get_state(nmo_object_repository_find_by_id(copies->repo, at));
-        ASSERT_NOT_NULL(saved);
+        ASSERT_TRUE((copies->flags & ENG_MODULE_WORLD) != 0);
+        ASSERT_NULL(copies->repo);
+        ASSERT_EQ(id, at);
         if (local->is_myself) {
             /* A saved owner of 0 is the behavior whose locals hold it (the build fills it in) */
             nmo_object_id_t owner = nmo_parameterlocal_owner_id(local);
-            ASSERT_EQ(eng_module_id(copies, nmo_parameterlocal_owner_id(saved)), owner);
             ASSERT_TRUE(owner == 0 || owner == param->myself_of);
             ASSERT_TRUE(param->myself_of > loaded);
             ASSERT_EQ(NMO_CID_BEHAVIOR, nmo_world_class(f.world, param->myself_of));
@@ -464,8 +466,7 @@ TEST(engine_world, a_copy_keeps_its_graph_states_in_the_world)
             ASSERT_TRUE(param->size >= sizeof(value));
             memcpy(&value, param->data, sizeof(value));
             ASSERT_EQ(nmo_parameter_object_id(base), value);
-            ASSERT_EQ(eng_module_id(copies, nmo_parameter_object_id((const nmo_parameter_state_t *)saved)),
-                      value);
+            ASSERT_TRUE(nmo_world_has(f.world, value));
             copied_objects += value > loaded;
             objects++;
         }
@@ -520,6 +521,82 @@ static void shared_fixture_close(shared_fixture_t *f)
     nmo_document_release(f->document);
     nmo_context_release(f->loader);
     nmo_context_release(f->ctx);
+}
+
+/* Copies, created objects and related objects are the world's alone: a shared document stays
+   shared (no clone to copy in), copies of its objects take a window of world IDs after every
+   module's, whose script model the world gives, copies of created objects stay in the created
+   objects' window, and a related object of a copy takes a window of its own */
+TEST(engine_world, objects_made_at_run_time_take_world_ids)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    shared_fixture_t f = {0};
+    ASSERT_TRUE(shared_fixture_open(&f));
+    nmo_object_id_t originals[3] = {0};
+    int32_t arrays = 0;
+    for (int32_t i = 0; i < nmo_engine_loaded_object_count(f.engine, f.file); i++) {
+        nmo_object_id_t id = nmo_engine_loaded_object(f.engine, f.file, i);
+        if (originals[0] == 0 && nmo_engine_object_script(f.engine, id, 0) != 0) originals[0] = id;
+        if (arrays < 2 && nmo_world_class(f.world, id) == NMO_CID_DATAARRAY) originals[1 + arrays++] = id;
+    }
+    ASSERT_TRUE(originals[0] != 0);
+    ASSERT_EQ(2, arrays);
+
+    nmo_object_id_t next = eng_next_engine_id(f.engine), copies[3] = {0};
+    ASSERT_EQ(NMO_OK, nmo_engine_copy_objects(f.engine, originals, 3, false, copies));
+    const eng_module_t *cached = &f.engine->modules.data[f.file];
+    ASSERT_NOT_NULL(cached->shared);
+    ASSERT_NULL(f.engine->modules.data[f.owner].live);
+    const eng_module_t *batch = eng_module_of(f.engine, copies[0], NULL);
+    ASSERT_NOT_NULL(batch);
+    ASSERT_TRUE((batch->flags & ENG_MODULE_WORLD) != 0);
+    ASSERT_NULL(batch->document);
+    ASSERT_NULL(batch->repo);
+    ASSERT_TRUE(eng_module_document(batch) == cached);
+    ASSERT_EQ(next, batch->first_local);
+    ASSERT_EQ(eng_next_engine_id(f.engine) - 1u, batch->limit);
+    for (int i = 0; i < 3; i++) {
+        ASSERT_TRUE(eng_module_of(f.engine, copies[i], NULL) == batch);
+        ASSERT_EQ(copies[i], eng_module_id(batch, copies[i]));
+        ASSERT_EQ(nmo_world_class(f.world, originals[i]), nmo_world_class(f.world, copies[i]));
+        ASSERT_NULL(eng_find_object(f.engine, copies[i]));
+    }
+    nmo_object_id_t script = nmo_engine_object_script(f.engine, copies[0], 0);
+    ASSERT_TRUE(script >= batch->first_local && script <= batch->last_local);
+    const nmo_script_node_t *node = nmo_engine_script_node(f.engine, script);
+    ASSERT_NOT_NULL(node);
+    ASSERT_EQ(script, node->id);
+    ASSERT_EQ(copies[0], node->owner_object_id);
+    char label[256], ending[32];
+    ASSERT_TRUE(nmo_engine_label(f.engine, script, label, sizeof(label)) > 0);
+    snprintf(ending, sizeof(ending), "#%u", (unsigned)script);
+    ASSERT_NOT_NULL(strstr(label, ending));
+
+    nmo_object_id_t made[2] = {eng_create_object(f.engine, NMO_CID_GROUP, "Made"),
+                               eng_create_object(f.engine, NMO_CID_GROUP, "Made")};
+    ASSERT_EQ(eng_next_engine_id(f.engine) - 0x100000u, made[0]);
+    ASSERT_EQ(made[0] + 1u, made[1]);
+    const eng_module_t *created = eng_module_of(f.engine, made[0], NULL);
+    ASSERT_TRUE(created->created && (created->flags & ENG_MODULE_WORLD) != 0);
+    ASSERT_NULL(eng_module_document(created));
+    nmo_object_id_t made_copies[2] = {0};
+    ASSERT_EQ(NMO_OK, nmo_engine_copy_objects(f.engine, made, 2, false, made_copies));
+    ASSERT_EQ(made[1] + 1u, made_copies[0]);
+    ASSERT_EQ(made[1] + 2u, made_copies[1]);
+    ASSERT_TRUE(eng_module_of(f.engine, made_copies[1], NULL) == eng_module_of(f.engine, made[0], NULL));
+
+    next = eng_next_engine_id(f.engine);
+    nmo_object_id_t related = eng_create_related_object(f.engine, copies[0], NMO_CID_CURVEPOINT);
+    ASSERT_EQ(next, related);
+    const eng_module_t *own = eng_module_of(f.engine, related, NULL);
+    ASSERT_TRUE((own->flags & ENG_MODULE_WORLD) != 0 && own->first_local == related && own->limit == related);
+    ASSERT_TRUE(eng_module_document(own) == &f.engine->modules.data[f.file]);
+    ASSERT_EQ(NMO_CID_CURVEPOINT, nmo_world_class(f.world, related));
+
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
+    for (int frame = 0; frame < 10; frame++) ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_NULL(f.engine->modules.data[f.owner].live);
+    shared_fixture_close(&f);
 }
 
 /* The objects of a document the module cache shares are written in the world, in place and
@@ -777,6 +854,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_world, writes_leave_a_shared_document_shared);
     REGISTER_TEST(engine_world, a_rename_leaves_a_shared_document_alone);
     REGISTER_TEST(engine_world, a_run_leaves_the_cached_document_as_it_was);
+    REGISTER_TEST(engine_world, objects_made_at_run_time_take_world_ids);
 #endif
     REGISTER_TEST(engine_world, writes_reach_the_same_object);
     REGISTER_TEST(engine_world, ranged_walk_keeps_only_its_ids);

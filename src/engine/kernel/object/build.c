@@ -43,7 +43,7 @@
 
 /* A build reads the script model of a module's document, in its IDs, the behavior graph's states
    from that document (the world keeps none, eng_graph_state) and the other objects' states from
-   the world */
+   the world; a world module's model and states are the world's, in world IDs */
 typedef struct eng_builder {
     nmo_engine_t *engine;
     const eng_module_t *module;
@@ -53,9 +53,10 @@ typedef struct eng_builder {
     size_t node_base, io_base, link_base, op_base, param_base;
 } eng_builder_t;
 
-/* The engine ID of an ID of the script model (the document being built); an ID a world state
-   holds is the engine's already */
-#define B_ID(b, id) eng_module_id((b)->module, (id))
+/* The engine ID of an ID of the script model (the document being built); a world module's model
+   and an ID a world state holds are the engine's already */
+#define B_ID(b, id) \
+    (((b)->module->flags & ENG_MODULE_WORLD) != 0 ? (id) : eng_module_id((b)->module, (id)))
 /* Whether an ID of the document is one the build takes */
 #define B_IN(b, id) ((id) >= (b)->first && (id) <= (b)->last)
 
@@ -344,9 +345,15 @@ static bool eng_load_param_array(eng_builder_t *b, const nmo_array_t *array, uin
  * Behaviors
  * ============================================================================ */
 
-/* A behavior of the built document as it saved it; the IDs it holds are the document's (B_ID) */
+/* A behavior of the built document as it saved it, or of a world module as the world keeps it;
+   the IDs it holds are the model's (B_ID) */
 static const nmo_behavior_state_t *eng_behavior_state(eng_builder_t *b, nmo_object_id_t id)
 {
+    if ((b->module->flags & ENG_MODULE_WORLD) != 0) {
+        nmo_world_t *world = b->engine->world;
+        return nmo_world_class(world, id) == NMO_CID_BEHAVIOR ? nmo_world_get(world, id, NMO_CID_BEHAVIOR)
+                                                              : NULL;
+    }
     nmo_object_t *object = nmo_object_repository_find_by_id(b->module->repo, id);
     return object != NULL && nmo_object_get_class_id(object) == NMO_CID_BEHAVIOR
                ? nmo_type_query_object_get_ancestor_state_by_guid(b->engine->types, object,
@@ -644,6 +651,34 @@ static void eng_resolve_myself(nmo_engine_t *engine, size_t first_param)
  * Script owners: the objects the behavior manager executes
  * ============================================================================ */
 
+/* A world module's script owners as nmo_behavior_query_collect_scripts lists a document's: each
+   BeObject of the window in ID order, with each script it lists */
+static nmo_status_t world_scripts(const eng_builder_t *b, nmo_array_t *views)
+{
+    nmo_world_t *world = b->engine->world;
+    nmo_world_query_desc_t window = {
+        .class_id = NMO_CID_BEOBJECT, .derived = true, .order = NMO_WORLD_ORDER_ENGINE,
+        .first_id = b->module->first_local, .last_id = b->module->last_local,
+    };
+    nmo_world_iter_t it;
+    nmo_world_query_begin(world, &window, &it);
+    while (nmo_world_query_next(&it)) {
+        for (uint32_t i = 0; i < it.count; i++) {
+            const nmo_beobject_state_t *be = nmo_world_get(world, it.ids[i], NMO_CID_BEOBJECT);
+            for (size_t s = 0; be != NULL && s < be->scripts.count; s++) {
+                nmo_behavior_script_view_t view = {
+                    .script_id = nmo_beobject_script_array_get_id(&be->scripts, s),
+                    .owner_id = it.ids[i],
+                };
+                if (view.script_id == 0) continue;
+                nmo_status_t status = nmo_array_append(views, &view);
+                if (status != NMO_OK) return status;
+            }
+        }
+    }
+    return NMO_OK;
+}
+
 static nmo_status_t eng_build_objects(eng_builder_t *b)
 {
     nmo_engine_t *engine = b->engine;
@@ -652,8 +687,10 @@ static nmo_status_t eng_build_objects(eng_builder_t *b)
     if (status != NMO_OK) {
         return status;
     }
-    if (nmo_behavior_query_collect_scripts(b->module->document,
-                                           &views) != NMO_OK) {
+    status = (b->module->flags & ENG_MODULE_WORLD) != 0
+                 ? world_scripts(b, &views)
+                 : nmo_behavior_query_collect_scripts(b->module->document, &views);
+    if (status != NMO_OK) {
         nmo_array_dispose(&views);
         return NMO_OK; /* no script owners: nothing runs, the model is still queryable */
     }
@@ -730,7 +767,7 @@ nmo_status_t eng_build_module(nmo_engine_t *engine, const eng_range_t *range)
     };
     const nmo_type_descriptor_t *behavior =
         engine->types != NULL ? nmo_type_query_find_by_class_id(engine->types, NMO_CID_BEHAVIOR) : NULL;
-    if (b.module->repo == NULL || behavior == NULL) {
+    if ((b.module->repo == NULL && (b.module->flags & ENG_MODULE_WORLD) == 0) || behavior == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
     b.behavior_type = behavior->guid;

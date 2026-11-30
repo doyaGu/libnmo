@@ -33,27 +33,46 @@ typedef struct eng_shared_module {
     struct eng_shared_module *next;
 } eng_shared_module_t;
 
+/* A module of objects only the world holds: no document, its IDs are world IDs */
+#define ENG_MODULE_WORLD 1u
+
+/* The script model of a world module and what it reads: the world over the module's window */
+typedef struct eng_world_model eng_world_model_t;
+
 /*
  * A document the engine runs, or part of one: the objects of its document
  * whose IDs are in [first_local, last_local]. An engine ID is the document
  * ID plus `offset` (wrapping, so a window far into a document can start right
  * after the engine's last ID); `limit` is the engine ID of last_local. The
  * first module is the document the engine was made for, then each file
- * loaded since; the copies Object Copy makes in a loaded file's document are
- * a module of their own that shares that document. Its message and attribute
- * types map to the engine's.
+ * loaded since. Its message and attribute types map to the engine's.
+ *
+ * A world module (ENG_MODULE_WORLD) is a window of objects made at run time,
+ * which only the world holds: the objects blocks create, and each batch of
+ * copies or related objects of a loaded file's objects. It has no document,
+ * its offset is 0 and its IDs are world IDs; its model is built from the
+ * world. A document ID outside its window (from a chunk or a value its
+ * objects copied) is its origin's, the document its copies came from.
  */
 typedef struct eng_module {
     const struct nmo_engine *engine;
-    /* Index of the module owning this document instance (itself unless a copy range). */
+    /* The module whose objects a copy groups with: the file a world module's copies came from,
+       or the module of created objects that took them; itself otherwise */
     int32_t owner;
+    uint32_t flags;          /* ENG_MODULE_WORLD */
+    /* A world module's: the module whose document names the IDs its chunks and copied values
+       hold (-1: none, the IDs are world IDs), the IDs its window has given (created objects),
+       and its model's source */
+    int32_t origin;
+    nmo_object_id_t taken;
+    eng_world_model_t *world_model;
     /* Non-NULL while this module borrows an immutable entry from engine->module_cache. */
     eng_shared_module_t *shared;
     /* The document the module reads: the host's, borrowed, or one the engine
-       made, loaded or cloned (and frees with `live`) */
+       loaded or cloned (and frees with `live`); NULL for a world module */
     nmo_document_t *document;
     /* The engine's own document, held live for in-place writes; NULL for a
-       borrowed one and for a range over another module's document */
+       borrowed one and for a world module */
     nmo_document_live_t *live;
     nmo_object_repository_t *repo;
     nmo_script_model_t *model;
@@ -124,8 +143,9 @@ const eng_module_t *eng_module_of(const nmo_engine_t *engine, nmo_object_id_t id
 /* The objects of class `class_id` (exactly), not deleted, by engine ID (their creation order) */
 size_t eng_objects_of_class(nmo_engine_t *engine, uint32_t class_id, nmo_object_id_t **out_ids);
 nmo_object_t *eng_find_object(const nmo_engine_t *engine, nmo_object_id_t id);
-/* The engine's world: its own storage, which keeps no state for the behavior graph's classes
-   (behaviors, behavior IOs and links, parameter inputs, parameter operations, parameter locals) */
+/* The engine's world: its own storage, which keeps no state for the rows of the behavior graph's
+   classes (behaviors, behavior IOs and links, parameter inputs, parameter operations, parameter
+   locals) a file loads */
 nmo_status_t eng_world_open(nmo_engine_t *engine);
 /* The state as `layer` of object `id` of a behavior graph class: the world's for one made or
    copied at run time (*out_module NULL: it holds engine IDs), else its document's, and in
@@ -149,12 +169,9 @@ typedef struct eng_module_map {
     int32_t module;
 } eng_module_map_t;
 nmo_object_id_t eng_module_map_id(void *user, nmo_object_id_t local);
-/* Make the objects [first, last] of a module's document the world's (nmo_world_load): the whole
-   window once the module is set up (`window`), else objects made or copied into it since. With
-   `states` every row keeps its state, the behavior graph's too: objects made or copied at run
-   time; a file's window leaves those in its document */
-nmo_status_t eng_world_load_range(nmo_engine_t *engine, int32_t module, nmo_object_id_t first,
-                                  nmo_object_id_t last, bool window, bool states);
+/* Make a module's window of its document the world's (nmo_world_load), leaving the behavior
+   graph's states in the document */
+nmo_status_t eng_world_load_window(nmo_engine_t *engine, int32_t module);
 /* A world query over the objects of a loaded range, in engine order */
 nmo_world_query_desc_t eng_range_query(const nmo_engine_t *engine, const eng_range_t *range,
                                        nmo_class_id_t class_id, bool derived);
@@ -175,6 +192,22 @@ nmo_object_id_t eng_create_related_object_with_options(nmo_engine_t *engine, nmo
 nmo_object_id_t eng_module_file_object(const eng_module_t *module, nmo_object_id_t file_id);
 /* The engine ID of an object of a module's document outside its window */
 nmo_object_id_t eng_module_id_outside(const eng_module_t *module, nmo_object_id_t local);
+/* The module whose document a chunk or copied value of `module`'s objects names IDs in: itself, or
+   a world module's origin (NULL for none) */
+const eng_module_t *eng_module_document(const eng_module_t *module);
+/* A new world module of `count` IDs at the end of the engine's (world reserved), grouping with
+   `owner`'s copies; its index, -1 on failure */
+int32_t eng_world_module_open(nmo_engine_t *engine, int32_t owner, nmo_object_id_t count);
+/* The IDs [*out_first, *out_first + count - 1] for `count` objects made with `owner`'s: the
+   created objects' window while it has room, else a new world module's. The module; -1 on
+   failure */
+int32_t eng_world_module_take(nmo_engine_t *engine, int32_t owner, nmo_object_id_t count,
+                              nmo_object_id_t *out_first);
+/* A new object `id` (a world module's) of the class and name, with the state a new object of the
+   class has; false, nothing left behind, when it cannot be made */
+bool eng_add_new_object(nmo_engine_t *engine, nmo_object_id_t id, uint32_t class_id, const char *name);
+/* Build world module `index`'s script model again over the IDs its window has given */
+nmo_status_t eng_world_module_model(nmo_engine_t *engine, int32_t index);
 /* The engine ID of a document's object ID; 0 stays 0. */
 static inline nmo_object_id_t eng_module_id(const eng_module_t *module, nmo_object_id_t local)
 {

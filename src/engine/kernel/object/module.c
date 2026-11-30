@@ -8,8 +8,9 @@
  * document's offset, and the first document keeps its IDs. Message and
  * attribute types are indexes into a document's own tables; the engine keeps
  * one table of each and maps every document's types into it by name, as
- * the message and attribute managers do when CK loads a file. Objects that
- * blocks create are in a document of their own, made with the first one.
+ * the message and attribute managers do when CK loads a file. Objects made
+ * at run time (created by blocks, copied, or related to a model) are only
+ * the world's, in windows of world IDs (world modules).
  */
 
 #include "../../engine_internal.h"
@@ -17,6 +18,7 @@
 
 #include "core/nmo_arena.h"
 #include "document/nmo_document_load.h"
+#include "document/nmo_object_source.h"
 #include "format/nmo_file_state.h"
 #include "../../../document/nmo_deserializer.h"
 #include "format/nmo_object.h"
@@ -28,6 +30,7 @@
 #include "object/builtin/nmo_beobject_schemas.h"
 #include "object/builtin/nmo_attributemanager_schemas.h"
 #include "object/nmo_class_ids.h"
+#include "object/nmo_context.h"
 #include "object/nmo_object_enum_defs.h"
 #include "type/nmo_object_guids.h"
 #include "type/nmo_type_query.h"
@@ -76,6 +79,8 @@ nmo_object_id_t eng_next_engine_id(const nmo_engine_t *engine)
     return last + 1u;
 }
 
+static void free_world_model(nmo_engine_t *engine, eng_module_t *module);
+
 void eng_free_modules(nmo_engine_t *engine)
 {
     for (size_t i = 0; i < engine->modules.count; i++) {
@@ -83,6 +88,7 @@ void eng_free_modules(nmo_engine_t *engine)
         if (module->shared == NULL) {
             nmo_script_model_destroy(module->model);
         }
+        free_world_model(engine, module);
         eng_storage_free(engine->region_storage, module->message_types);
         eng_storage_free(engine->region_storage, module->attribute_types);
         eng_storage_free(engine->region_storage, module->name);
@@ -98,12 +104,13 @@ int32_t eng_module_owner_index(const nmo_engine_t *engine, const eng_module_t *m
     return module->owner;
 }
 
-/* Preserve the primary document's IDs in a private live clone. Copies can then
- * share its dependencies without mutating the document the host owns. */
+/* A private live clone of a module's document, which keeps its IDs, before writing to it; a
+ * world module has none */
 nmo_status_t eng_own_module(nmo_engine_t *engine, int32_t index)
 {
     eng_module_t *module = &engine->modules.data[index];
     if (module->live != NULL) return NMO_OK;
+    if ((module->flags & ENG_MODULE_WORLD) != 0) return NMO_ERR_NOT_SUPPORTED; /* no document */
     const nmo_document_desc_t desc = eng_module_document_desc(engine);
     nmo_document_t *document = NULL;
     nmo_status_t status = nmo_document_clone(engine->context, module->document, &desc, &document);
@@ -151,9 +158,16 @@ const eng_module_t *eng_module_of(const nmo_engine_t *engine, nmo_object_id_t id
     return NULL;
 }
 
+const eng_module_t *eng_module_document(const eng_module_t *module)
+{
+    if (module == NULL || (module->flags & ENG_MODULE_WORLD) == 0) return module;
+    return module->origin >= 0 ? &module->engine->modules.data[module->origin] : NULL;
+}
+
 /* An ID of the document outside the module's window: the module of that document owning it. */
 nmo_object_id_t eng_module_file_object(const eng_module_t *module, nmo_object_id_t file_id)
 {
+    module = eng_module_document(module);
     if (module == NULL || file_id == 0) {
         return file_id;
     }
@@ -191,10 +205,15 @@ nmo_object_id_t eng_object_ref(const nmo_engine_t *engine, nmo_object_id_t owner
 
 nmo_object_id_t eng_module_id_outside(const eng_module_t *module, nmo_object_id_t local)
 {
+    if ((module->flags & ENG_MODULE_WORLD) != 0) {
+        const eng_module_t *document = eng_module_document(module);
+        return document != NULL ? eng_module_id(document, local) : local;
+    }
     const nmo_engine_t *engine = module->engine;
     for (size_t i = 0; engine != NULL && i < engine->modules.count; i++) {
         const eng_module_t *other = &engine->modules.data[i];
-        if (other->owner == module->owner && eng_module_has(other, local)) {
+        if (other->owner == module->owner && (other->flags & ENG_MODULE_WORLD) == 0 &&
+            eng_module_has(other, local)) {
             return local + other->offset;
         }
     }
@@ -207,21 +226,80 @@ nmo_object_id_t eng_module_map_id(void *user, nmo_object_id_t local)
     return eng_module_id(&map->engine->modules.data[map->module], local);
 }
 
-nmo_status_t eng_world_load_range(nmo_engine_t *engine, int32_t module, nmo_object_id_t first,
-                                  nmo_object_id_t last, bool window, bool states)
+nmo_status_t eng_world_load_window(nmo_engine_t *engine, int32_t module)
 {
     const eng_module_t *m = &engine->modules.data[module];
     /* An empty document's module takes no IDs */
-    if (m->repo == NULL || first == 0 || last < first) return NMO_OK;
+    if (m->repo == NULL || m->first_local == 0 || m->last_local < m->first_local) return NMO_OK;
     eng_module_map_t map = {engine, module};
     nmo_world_load_desc_t desc = {
-        .repository = m->repo, .first = first, .last = last,
-        .at = window ? 0u : eng_module_id(m, first), .map = eng_module_map_id, .user = &map,
+        .repository = m->repo, .first = m->first_local, .last = m->last_local,
+        .map = eng_module_map_id, .user = &map,
     };
     nmo_object_id_t at = 0;
-    nmo_status_t status = states ? nmo_world_storage_load_states(engine->world, &desc, &at)
-                                 : nmo_world_load(engine->world, &desc, &at);
-    return status == NMO_OK && at != eng_module_id(m, first) ? NMO_ERR_INVALID_STATE : status;
+    nmo_status_t status = nmo_world_load(engine->world, &desc, &at);
+    return status == NMO_OK && at != eng_module_id(m, m->first_local) ? NMO_ERR_INVALID_STATE : status;
+}
+
+static int32_t *duplicate_types(nmo_allocator_t *storage, const int32_t *types, uint32_t count)
+{
+    int32_t *copy = count > 0 ? eng_storage_calloc(storage, count, sizeof(int32_t)) : NULL;
+    if (copy != NULL) {
+        memcpy(copy, types, count * sizeof(int32_t));
+    }
+    return copy;
+}
+
+int32_t eng_world_module_open(nmo_engine_t *engine, int32_t owner, nmo_object_id_t count)
+{
+    const eng_module_t *origin = &engine->modules.data[owner];
+    eng_module_t module = {
+        .engine = engine, .owner = origin->owner, .flags = ENG_MODULE_WORLD,
+        /* a copy of created objects names no document */
+        .origin = (origin->flags & ENG_MODULE_WORLD) != 0 ? -1 : owner,
+    };
+    module.message_types = duplicate_types(engine->region_storage, origin->message_types, origin->message_type_count);
+    module.message_type_count = module.message_types != NULL ? origin->message_type_count : 0u;
+    module.attribute_types = duplicate_types(engine->region_storage, origin->attribute_types, origin->attribute_type_count);
+    module.attribute_type_count = module.attribute_types != NULL ? origin->attribute_type_count : 0u;
+    /* The slot first, so that nothing fails once the world gave the IDs */
+    nmo_object_id_t first = 0, expected = eng_next_engine_id(engine);
+    eng_module_t *slot = NULL;
+    if (module.message_type_count != origin->message_type_count ||
+        module.attribute_type_count != origin->attribute_type_count ||
+        !ENG_RUNTIME_RESERVE(engine, engine->modules, engine->modules.count + 1u) ||
+        nmo_world_reserve(engine->world, count, &first) != NMO_OK || first != expected ||
+        !ENG_RUNTIME_PUSH(engine, engine->modules, slot)) {
+        eng_storage_free(engine->region_storage, module.message_types);
+        eng_storage_free(engine->region_storage, module.attribute_types);
+        return -1;
+    }
+    module.first_local = first;
+    module.last_local = module.limit = first + count - 1u;
+    module.taken = count;
+    *slot = module;
+    return (int32_t)engine->modules.count - 1;
+}
+
+int32_t eng_world_module_take(nmo_engine_t *engine, int32_t owner, nmo_object_id_t count,
+                              nmo_object_id_t *out_first)
+{
+    eng_module_t *origin = &engine->modules.data[owner];
+    /* The created objects' window gives its next IDs while they fit; IDs it cannot give are
+       taken all the same, as the counter of a document's IDs runs on */
+    if (origin->created) {
+        nmo_object_id_t room = origin->last_local - origin->first_local + 1u;
+        bool fits = origin->taken <= room && count <= room - origin->taken;
+        nmo_object_id_t first = origin->first_local + origin->taken;
+        origin->taken = count <= UINT32_MAX - origin->taken ? origin->taken + count : UINT32_MAX;
+        if (fits) {
+            *out_first = first;
+            return owner;
+        }
+    }
+    int32_t index = eng_world_module_open(engine, owner, count);
+    if (index >= 0) *out_first = engine->modules.data[index].first_local;
+    return index;
 }
 
 eng_range_t eng_module_range(const nmo_engine_t *engine, int32_t module)
@@ -237,6 +315,18 @@ static int compare_engine_ids(const void *a, const void *b)
     return x < y ? -1 : x > y;
 }
 
+/* The objects of a world module's window, of class `class_id` exactly (0: any), in ID order;
+   malloc'd, the count or 0 */
+static size_t world_module_objects(const nmo_engine_t *engine, const eng_module_t *module,
+                                   uint32_t class_id, nmo_object_id_t **out_ids)
+{
+    nmo_world_query_desc_t window = {
+        .class_id = (nmo_class_id_t)class_id, .order = NMO_WORLD_ORDER_ENGINE,
+        .first_id = module->first_local, .last_id = module->last_local,
+    };
+    return nmo_world_collect(engine->world, &window, out_ids);
+}
+
 size_t eng_objects_of_class(nmo_engine_t *engine, uint32_t class_id, nmo_object_id_t **out_ids)
 {
     *out_ids = NULL;
@@ -244,6 +334,21 @@ size_t eng_objects_of_class(nmo_engine_t *engine, uint32_t class_id, nmo_object_
     nmo_object_id_t *ids = NULL;
     for (size_t m = 0; m < engine->modules.count; m++) {
         const eng_module_t *module = &engine->modules.data[m];
+        if ((module->flags & ENG_MODULE_WORLD) != 0) {
+            nmo_object_id_t *made = NULL;
+            size_t n = world_module_objects(engine, module, class_id, &made);
+            for (size_t i = 0; i < n; i++) {
+                if (eng_map_get(&engine->destroyed, made[i]) >= 0) continue;
+                if (!eng_vec_reserve((void **)&ids, &capacity, count + 1u, sizeof(*ids))) {
+                    free(made);
+                    free(ids);
+                    return 0;
+                }
+                ids[count++] = made[i];
+            }
+            free(made);
+            continue;
+        }
         size_t total = module->repo != NULL ? nmo_object_repository_get_count(module->repo) : 0u;
         for (size_t i = 0; i < total; i++) {
             nmo_object_t *object = nmo_object_repository_get_by_index(module->repo, i);
@@ -275,12 +380,13 @@ nmo_object_t *eng_find_object(const nmo_engine_t *engine, nmo_object_id_t id)
     if (engine->ending || eng_map_get(&engine->destroyed, id) >= 0) return NULL;
     nmo_object_id_t local = 0;
     const eng_module_t *module = eng_module_of(engine, id, &local);
-    return module != NULL ? nmo_object_repository_find_by_id(module->repo, local) : NULL;
+    return module != NULL && module->repo != NULL ? nmo_object_repository_find_by_id(module->repo, local)
+                                                  : NULL;
 }
 
 /* The behavior graph's classes: the engine runs it from the nodes, IOs, links, operations and
-   parameters it builds at load (a behavior's locals among them), so the world keeps their records
-   and not their states */
+   parameters it builds at load (a behavior's locals among them), so for the rows a file loads the
+   world keeps their records and not their states */
 static const nmo_class_id_t graph_classes[] = {
     NMO_CID_BEHAVIOR, NMO_CID_BEHAVIORIO, NMO_CID_BEHAVIORLINK, NMO_CID_PARAMETERIN,
     NMO_CID_PARAMETEROPERATION, NMO_CID_PARAMETERLOCAL,
@@ -312,8 +418,8 @@ const void *eng_graph_state(const nmo_engine_t *engine, nmo_object_id_t id, nmo_
     if (kept != NULL) return kept;
     nmo_object_id_t local = 0;
     const eng_module_t *module = eng_module_of(engine, id, &local);
-    nmo_object_t *object =
-        module != NULL ? nmo_object_repository_find_by_id(module->repo, local) : NULL;
+    nmo_object_t *object = module != NULL && module->repo != NULL
+                               ? nmo_object_repository_find_by_id(module->repo, local) : NULL;
     const nmo_type_descriptor_t *type = nmo_type_query_find_by_class_id(engine->types, layer);
     const void *state = object != NULL && type != NULL
         ? nmo_type_query_object_get_ancestor_state_by_guid(engine->types, object, type->guid)
@@ -393,6 +499,146 @@ nmo_object_id_t eng_object_named(const nmo_engine_t *engine, const char *name, u
 /* The IDs the module of created objects keeps, after the files loaded before its first object */
 #define ENG_CREATED_CAPACITY 0x100000u
 
+/* What a world module's script model reads: the world over the module's window, with the names
+   copied (the world's can be renamed or go) and the origin document's message names */
+struct eng_world_model {
+    nmo_object_source_t source;
+    nmo_world_source_t window;
+    nmo_object_source_t origin; /* message names; `origin.message_name` NULL for none */
+    nmo_arena_t *names;
+};
+
+static void free_world_model(nmo_engine_t *engine, eng_module_t *module)
+{
+    if (module->world_model == NULL) return;
+    nmo_arena_destroy(module->world_model->names);
+    eng_storage_free(engine->region_storage, module->world_model);
+    module->world_model = NULL;
+}
+
+static nmo_class_id_t world_model_class(void *user, nmo_object_id_t id)
+{
+    const eng_world_model_t *model = user;
+    return model->window.source.class_of(model->window.source.user, id);
+}
+
+static const void *world_model_state(void *user, nmo_object_id_t id)
+{
+    const eng_world_model_t *model = user;
+    return model->window.source.state(model->window.source.user, id);
+}
+
+static const void *world_model_layer(void *user, nmo_object_id_t id, const nmo_type_descriptor_t *layer)
+{
+    const eng_world_model_t *model = user;
+    return model->window.source.layer(model->window.source.user, id, layer);
+}
+
+static const char *world_model_name(void *user, nmo_object_id_t id)
+{
+    eng_world_model_t *model = user;
+    const char *name = model->window.source.name(model->window.source.user, id);
+    if (name == NULL) return NULL;
+    size_t size = strlen(name) + 1u;
+    char *kept = nmo_arena_alloc(model->names, size, 1u);
+    if (kept != NULL) memcpy(kept, name, size);
+    return kept;
+}
+
+static bool world_model_next(void *user, size_t *cursor, nmo_object_id_t *out_id)
+{
+    const eng_world_model_t *model = user;
+    return model->window.source.next(model->window.source.user, cursor, out_id);
+}
+
+static nmo_status_t world_model_message_name(void *user, uint32_t index, char *buffer, size_t size)
+{
+    const eng_world_model_t *model = user;
+    return model->origin.message_name != NULL
+        ? model->origin.message_name(model->origin.user, index, buffer, size) : NMO_ERR_NOT_FOUND;
+}
+
+nmo_status_t eng_world_module_model(nmo_engine_t *engine, int32_t index)
+{
+    eng_module_t *module = &engine->modules.data[index];
+    nmo_object_id_t given = module->taken < module->last_local - module->first_local + 1u
+                                ? module->taken : module->last_local - module->first_local + 1u;
+    nmo_script_model_destroy(module->model);
+    module->model = NULL;
+    free_world_model(engine, module);
+    if (given == 0) return NMO_OK;
+    eng_world_model_t *model = eng_storage_calloc(engine->region_storage, 1, sizeof(*model));
+    if (model == NULL) return NMO_ERR_NOMEM;
+    module->world_model = model;
+    model->names = nmo_arena_create(engine->region_storage, 4096u);
+    nmo_status_t status = model->names != NULL ? NMO_OK : NMO_ERR_NOMEM;
+    if (status == NMO_OK) {
+        status = nmo_world_object_source(engine->world, module->first_local,
+                                         module->first_local + given - 1u, &model->window);
+    }
+    const eng_module_t *document = eng_module_document(module);
+    if (status == NMO_OK && document != NULL && document->document != NULL &&
+        nmo_document_object_source(document->document, &model->origin) != NMO_OK) {
+        model->origin.message_name = NULL;
+    }
+    if (status != NMO_OK) {
+        free_world_model(engine, module);
+        return status;
+    }
+    model->source = (nmo_object_source_t){
+        .user = model,
+        .types = engine->types,
+        .behaviors = nmo_context_get_bb_registry(engine->context),
+        .class_of = world_model_class,
+        .state = world_model_state,
+        .layer = world_model_layer,
+        .name = world_model_name,
+        .next = world_model_next,
+        .message_name = world_model_message_name,
+    };
+    status = nmo_script_model_build_from(&model->source, engine->region_storage, &module->model);
+    if (status != NMO_OK) free_world_model(engine, module);
+    return status;
+}
+
+/* The module of created objects, a world module: the last module when it is one, else a new
+   one after every module's IDs; -1 on failure */
+static int32_t created_module(nmo_engine_t *engine)
+{
+    if (engine->modules.count > 0 && engine->modules.data[engine->modules.count - 1u].created) {
+        return (int32_t)engine->modules.count - 1;
+    }
+    nmo_object_id_t first = 0, expected = eng_next_engine_id(engine);
+    eng_module_t *module = NULL;
+    if (!ENG_RUNTIME_RESERVE(engine, engine->modules, engine->modules.count + 1u) ||
+        nmo_world_reserve(engine->world, ENG_CREATED_CAPACITY, &first) != NMO_OK ||
+        first != expected || !ENG_RUNTIME_PUSH(engine, engine->modules, module)) {
+        return -1;
+    }
+    int32_t index = (int32_t)engine->modules.count - 1;
+    module->engine = engine;
+    module->owner = index;
+    module->flags = ENG_MODULE_WORLD;
+    module->origin = -1;
+    module->first_local = first;
+    module->last_local = module->limit = first + ENG_CREATED_CAPACITY - 1u;
+    module->created = true;
+    return index;
+}
+
+bool eng_add_new_object(nmo_engine_t *engine, nmo_object_id_t id, uint32_t class_id,
+                        const char *name)
+{
+    if (nmo_world_add(engine->world, id, (nmo_class_id_t)class_id, name != NULL ? name : "") != NMO_OK) {
+        return false;
+    }
+    if (nmo_world_storage_create_state(engine->world, id) != NMO_OK) {
+        (void)nmo_world_remove(engine->world, id);
+        return false;
+    }
+    return true;
+}
+
 /*
  * CKContext::CreateObject and CKLevel::AddObject: a new object of the class
  * and name in the module of created objects; 0 when it cannot be made. A new
@@ -406,49 +652,14 @@ nmo_object_id_t eng_create_runtime_object(nmo_engine_t *engine, uint32_t class_i
     if (!eng_object_kinds_prepare_create(engine, class_id)) { /* a wave sound's slot */
         return 0;
     }
-    int32_t index = -1;
-    if (engine->modules.count > 0 && engine->modules.data[engine->modules.count - 1u].created) {
-        index = (int32_t)engine->modules.count - 1;
-    }
-    if (index < 0) {
-        const nmo_document_desc_t desc = eng_module_document_desc(engine);
-        nmo_document_t *document = nmo_document_create(engine->context, &desc);
-        nmo_document_live_t *live = eng_module_go_live(document);
-        if (live == NULL) return 0;
-        eng_module_t *module = NULL;
-        if (!ENG_RUNTIME_PUSH(engine, engine->modules, module)) {
-            eng_module_release_document(document, live);
-            return 0;
-        }
-        index = (int32_t)engine->modules.count - 1;
-        module->engine = engine;
-        module->owner = index;
-        module->shared = NULL;
-        module->offset = eng_next_engine_id(engine) - 1u;
-        module->limit = module->offset + ENG_CREATED_CAPACITY;
-        module->first_local = 1;
-        module->last_local = ENG_CREATED_CAPACITY;
-        module->repo = nmo_document_live_repository(live);
-        module->created = true;
-        module->document = document;
-        module->live = live;
-        if (eng_world_load_range(engine, index, module->first_local, module->last_local, true,
-                                 true) != NMO_OK) {
-            return 0;
-        }
-    }
+    int32_t index = created_module(engine);
+    if (index < 0) return 0;
     eng_module_t *module = &engine->modules.data[index];
-    nmo_object_id_t local = 0;
-    if (nmo_document_live_create_object(module->live, (nmo_class_id_t)class_id,
-                                        name != NULL ? name : "", NMO_GUID(0u, 0u), &local) != NMO_OK ||
-        local == 0 || local > ENG_CREATED_CAPACITY) {
-        return 0;
-    }
-    nmo_object_id_t id = module->offset + local;
-    if (eng_world_load_range(engine, index, local, local, false, true) != NMO_OK) {
-        (void)nmo_document_live_discard_object(module->live, local); /* none half made */
-        return 0;
-    }
+    /* An ID past the window is taken all the same */
+    nmo_object_id_t taken = module->taken++;
+    if (taken >= ENG_CREATED_CAPACITY) return 0;
+    nmo_object_id_t id = module->first_local + taken;
+    if (!eng_add_new_object(engine, id, class_id, name)) return 0;
     eng_object_kinds_created(engine, class_id, id);
     return id;
 }
@@ -467,7 +678,8 @@ nmo_status_t eng_document_discard(nmo_engine_t *engine, nmo_object_id_t id)
 {
     nmo_object_id_t local = 0;
     const eng_module_t *module = eng_module_of(engine, id, &local);
-    if (module == NULL) return NMO_ERR_NOT_FOUND;
+    /* A world module's objects are in no document */
+    if (module == NULL || (module->flags & ENG_MODULE_WORLD) != 0) return NMO_ERR_NOT_FOUND;
     nmo_document_live_t *live = engine->modules.data[eng_module_owner_index(engine, module)].live;
     if (live != NULL) return nmo_document_live_discard_object(live, local);
     if (module->shared != NULL) return NMO_ERR_NOT_SUPPORTED;
@@ -582,6 +794,18 @@ static const eng_module_t *module_loaded(const nmo_engine_t *engine, int32_t fil
         return NULL;
     }
     eng_module_t *module = (eng_module_t *)&engine->modules.data[file]; /* only the cache changes */
+    if ((module->flags & ENG_MODULE_WORLD) != 0) {
+        /* Its objects now, in ID order (made again each time: no file asks for one) */
+        nmo_object_id_t *ids = NULL;
+        size_t count = world_module_objects(engine, module, 0, &ids);
+        bool kept = eng_storage_reserve(engine->region_storage, (void **)&module->loaded,
+                                        &module->loaded_capacity, count > 0 ? count : 1u,
+                                        sizeof(*module->loaded));
+        if (kept && count != 0) memcpy(module->loaded, ids, count * sizeof(*ids));
+        module->loaded_count = kept ? (int32_t)count : 0;
+        free(ids);
+        return kept ? module : NULL;
+    }
     size_t total = nmo_object_repository_get_count(module->repo);
     if (module->loaded != NULL && module->loaded_repo_count == total &&
         module->loaded_first == module->first_local && module->loaded_last == module->last_local) {

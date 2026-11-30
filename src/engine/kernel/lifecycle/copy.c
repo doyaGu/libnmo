@@ -12,11 +12,13 @@
  * flags. Copies join the level scene their originals are in, active as the
  * copy asks or as their originals are.
  *
- * The copies are made in their originals' session (libnmo's runtime copy,
- * which clones the states and remaps the references between the copies).
- * Copies of a loaded file's objects become a module of their own over that
- * session; copies of created objects stay in the created objects' module.
- * A borrowed document gets a private session before its objects are copied.
+ * The copies are made in the world: a row for each, its original's class,
+ * name and flags, and its original's state as the world keeps it (as its
+ * document saved it for a behavior graph object a file loaded), with the
+ * references between the copies remapped. Copies of a loaded file's objects
+ * are a world module of their own; copies of created objects stay in the
+ * created objects' window while it has room. Each batch's script model is
+ * built from the world.
  */
 
 #include "../../engine_internal.h"
@@ -492,69 +494,35 @@ static nmo_object_id_t to_copy(void *user, nmo_object_id_t id)
     return copy != 0 ? copy : id;
 }
 
-/* The model of a module, built again after its document changed. */
-static nmo_status_t rebuild_model(eng_module_t *module)
+/* The document IDs of a copy's original made the engine's, then the set's copies' */
+typedef struct document_map {
+    const eng_module_t *module;
+    copy_map_t copies;
+} document_map_t;
+
+static nmo_object_id_t document_to_copy(void *user, nmo_object_id_t local)
 {
-    nmo_script_model_t *model = NULL;
-    nmo_status_t status = nmo_script_model_build(module->document, module->engine->region_storage, &model);
-    if (status != NMO_OK) {
-        return status;
-    }
-    nmo_script_model_destroy(module->model);
-    module->model = model;
-    return NMO_OK;
+    document_map_t *map = user;
+    return to_copy(&map->copies, eng_module_id(map->module, local));
 }
 
-static int32_t *duplicate_types(nmo_allocator_t *storage, const int32_t *types, uint32_t count)
+/* Copy `i`'s state: its original's as the world keeps it now, or as its document saved it for a
+   behavior graph object a file loaded (the world keeps none), every reference to an original of
+   the set made its copy's */
+static nmo_status_t copy_state(nmo_engine_t *engine, const copy_set_t *set,
+                               const nmo_object_id_t *copies, size_t i)
 {
-    int32_t *copy = count > 0 ? eng_storage_calloc(storage, count, sizeof(int32_t)) : NULL;
-    if (copy != NULL) {
-        memcpy(copy, types, count * sizeof(int32_t));
+    nmo_object_id_t original = set->ids.data[i], copy = copies[i];
+    nmo_class_id_t class_id = nmo_world_class(engine->world, original);
+    const eng_module_t *module = NULL;
+    if (eng_graph_state(engine, original, class_id, &module) != NULL && module != NULL) {
+        const nmo_object_t *object = eng_find_object(engine, original);
+        if (object == NULL) return NMO_ERR_NOT_FOUND;
+        document_map_t map = {module, {set, copies}};
+        return nmo_world_storage_copy_state(engine->world, copy, object, document_to_copy, &map);
     }
-    return copy;
-}
-
-/*
- * The module the copies are in: the created objects' own (their IDs are in
- * its window), or a new one over the originals' document, for the IDs
- * [first, last]. Its index; -1 on failure.
- */
-static int32_t copies_module(nmo_engine_t *engine, int32_t source, nmo_object_id_t first,
-                             nmo_object_id_t last)
-{
-    eng_module_t *origin = &engine->modules.data[source];
-    if (eng_module_has(origin, first) && eng_module_has(origin, last)) {
-        if (rebuild_model(origin) != NMO_OK) return -1;
-        return eng_world_load_range(engine, source, first, last, false, true) == NMO_OK ? source : -1;
-    }
-    eng_module_t module;
-    memset(&module, 0, sizeof(module));
-    module.engine = engine;
-    module.owner = origin->owner;
-    module.document = origin->document;
-    module.repo = origin->repo;
-    module.offset = eng_next_engine_id(engine) - first;
-    module.limit = module.offset + last;
-    module.first_local = first;
-    module.last_local = last;
-    module.message_types = duplicate_types(engine->region_storage, origin->message_types, origin->message_type_count);
-    module.message_type_count = module.message_types != NULL ? origin->message_type_count : 0u;
-    module.attribute_types = duplicate_types(engine->region_storage, origin->attribute_types, origin->attribute_type_count);
-    module.attribute_type_count =
-        module.attribute_types != NULL ? origin->attribute_type_count : 0u;
-    eng_module_t *slot = NULL;
-    if (module.message_type_count != origin->message_type_count ||
-        module.attribute_type_count != origin->attribute_type_count ||
-        nmo_script_model_build(module.document, engine->region_storage, &module.model) != NMO_OK ||
-        !ENG_RUNTIME_PUSH(engine, engine->modules, slot)) {
-        nmo_script_model_destroy(module.model);
-        eng_storage_free(engine->region_storage, module.message_types);
-        eng_storage_free(engine->region_storage, module.attribute_types);
-        return -1;
-    }
-    *slot = module;
-    int32_t index = (int32_t)engine->modules.count - 1;
-    return eng_world_load_range(engine, index, first, last, true, true) == NMO_OK ? index : -1;
+    copy_map_t map = {set, copies};
+    return nmo_world_copy_state(engine->world, copy, original, to_copy, &map);
 }
 
 nmo_object_id_t eng_create_related_object_with_options(nmo_engine_t *engine, nmo_object_id_t model,
@@ -562,18 +530,12 @@ nmo_object_id_t eng_create_related_object_with_options(nmo_engine_t *engine, nmo
 {
     const eng_module_t *module = eng_module_of(engine, model, NULL);
     if (module == NULL) return 0;
-    int32_t source = eng_module_owner_index(engine, module);
-    if (eng_own_module(engine, source) != NMO_OK) return 0;
-    nmo_object_id_t local = 0;
-    if (nmo_document_live_create_object(engine->modules.data[source].live, (nmo_class_id_t)class_id,
-                                        name != NULL ? name : "", NMO_GUID(0u, 0u), &local) != NMO_OK) return 0;
-    int32_t range = copies_module(engine, source, local, local);
-    if (range < 0) {
-        (void)nmo_document_live_discard_object(engine->modules.data[source].live, local);
+    nmo_object_id_t id = 0;
+    int32_t range = eng_world_module_take(engine, module->owner, 1, &id);
+    if (range < 0 || !eng_add_new_object(engine, id, class_id, name) ||
+        eng_world_module_model(engine, range) != NMO_OK || eng_load_range(engine, range, id, id) != NMO_OK) {
         return 0;
     }
-    if (eng_load_range(engine, range, local, local) != NMO_OK) return 0;
-    nmo_object_id_t id = eng_module_id(&engine->modules.data[range], local);
     if (dynamic) eng_mark_dynamic(engine,id);
     return id;
 }
@@ -746,28 +708,6 @@ static bool script_active(const nmo_engine_t *engine, nmo_object_id_t id)
            (flags & (CKBEHAVIOR_ACTIVE | CKBEHAVIOR_ACTIVATENEXTFRAME)) != 0;
 }
 
-static int compare_ids(const void *a, const void *b)
-{
-    nmo_object_id_t x = *(const nmo_object_id_t *)a, y = *(const nmo_object_id_t *)b;
-    return x < y ? -1 : x > y;
-}
-
-/* The repository's object IDs, ascending, as a heap array of `*out_count` */
-static nmo_object_id_t *repository_ids(nmo_object_repository_t *repo, size_t *out_count)
-{
-    size_t count = nmo_object_repository_get_count(repo);
-    *out_count = count;
-    nmo_object_id_t *ids = count > 0 ? (nmo_object_id_t *)malloc(count * sizeof(*ids)) : NULL;
-    if (ids == NULL) {
-        return NULL;
-    }
-    for (size_t i = 0; i < count; i++) {
-        ids[i] = nmo_object_get_id(nmo_object_repository_get_by_index(repo, i));
-    }
-    qsort(ids, count, sizeof(*ids), compare_ids);
-    return ids;
-}
-
 /* Whether a class's own default options (CKClassRegisterDefaultOptions) have
    CK_GENERALOPTIONS_NODUPLICATENAMECHECK or _AUTOMATICUSECURRENT: its copies keep their names */
 static bool class_keeps_copy_names(uint32_t class_id)
@@ -857,72 +797,55 @@ static nmo_status_t name_copy(nmo_engine_t *engine, nmo_object_id_t copy, const 
     return status;
 }
 
-static nmo_status_t copy_session(nmo_engine_t *engine, int32_t source,
-                                 const copy_set_t *set, nmo_object_id_t *copies, bool dynamic)
+/* The copies of a set's objects that group with `owner`'s copies */
+static bool in_group(const nmo_engine_t *engine, int32_t owner, nmo_object_id_t original)
 {
-    const eng_module_t *module = &engine->modules.data[source];
-    nmo_object_repository_t *repo = module->repo;
-    int32_t owner = module->owner;
-    size_t count = 0;
-    for (size_t i = 0; i < set->ids.count; i++) {
-        const eng_module_t *origin = eng_module_of(engine, set->ids.data[i], NULL);
-        if (origin != NULL && origin->owner == owner) count++;
-    }
-    if (count == 0) return NMO_OK;
-    nmo_allocator_t *allocator = engine->runtime_allocator;
-    nmo_object_id_t *locals = nmo_alloc(allocator, count * sizeof(*locals), _Alignof(nmo_object_id_t));
-    size_t *indices = nmo_alloc(allocator, count * sizeof(*indices), _Alignof(size_t));
-    nmo_status_t status = NMO_ERR_NOMEM;
-    if (locals == NULL || indices == NULL) goto done;
-    size_t selected = 0;
-    for (size_t i = 0; i < set->ids.count; i++) {
-        nmo_object_id_t local;
-        const eng_module_t *origin = eng_module_of(engine, set->ids.data[i], &local);
-        if (origin != NULL && origin->owner == owner) {
-            indices[selected] = i;
-            locals[selected++] = local;
-        }
-    }
+    const eng_module_t *module = eng_module_of(engine, original, NULL);
+    return module != NULL && module->owner == owner;
+}
 
-    /* The session assigns copy IDs in request order. Discover them before a
-     * copied object's live state or callbacks can observe the results. */
-    size_t before = 0, after = 0;
-    nmo_object_id_t *existing = repository_ids(repo, &before);
-    if (existing == NULL && before != 0) goto done;
-    status = nmo_document_live_copy_objects(module->live, locals, count, 0u, NULL);
-    nmo_object_id_t *now = status == NMO_OK ? repository_ids(repo, &after) : NULL;
-    if (status == NMO_OK && (now == NULL || after != before + count)) {
-        status = now == NULL ? NMO_ERR_NOMEM : NMO_ERR_INVALID_STATE;
+/* A batch of copies: one window's, taken together */
+typedef struct copy_batch {
+    int32_t module;
+    nmo_object_id_t first, last;
+} copy_batch_t;
+
+/* The copies of the set's objects that group with `owner`'s, in request order: their IDs (the
+   created objects' window, or a new world module's) and their rows, of their originals' classes,
+   names and flags */
+static nmo_status_t add_copies(nmo_engine_t *engine, int32_t owner, const copy_set_t *set,
+                               nmo_object_id_t *copies, copy_batch_t *out_batch)
+{
+    nmo_world_t *world = engine->world;
+    nmo_object_id_t count = 0;
+    for (size_t i = 0; i < set->ids.count; i++) count += in_group(engine, owner, set->ids.data[i]);
+    nmo_object_id_t next = 0;
+    int32_t module = eng_world_module_take(engine, owner, count, &next);
+    if (module < 0) return NMO_ERR_NOMEM;
+    *out_batch = (copy_batch_t){module, next, next + count - 1u};
+    for (size_t i = 0; i < set->ids.count; i++) {
+        nmo_object_id_t original = set->ids.data[i];
+        if (!in_group(engine, owner, original)) continue;
+        nmo_status_t status = nmo_world_add(world, next, nmo_world_class(world, original),
+                                            nmo_world_name(world, original));
+        if (status == NMO_OK) status = nmo_world_set_flags(world, next, nmo_world_flags(world, original));
+        if (status != NMO_OK) return status;
+        copies[i] = next++;
     }
-    size_t added = 0;
-    for (size_t i = 0; status == NMO_OK && i < after; i++) {
-        if (bsearch(&now[i], existing, before, sizeof(*existing), compare_ids) == NULL && added < count) {
-            locals[added++] = now[i];
-        }
+    return NMO_OK;
+}
+
+/* A batch's script model and the engine's state of its copies, then their names */
+static nmo_status_t load_batch(nmo_engine_t *engine, const copy_set_t *set,
+                               const nmo_object_id_t *copies, const copy_batch_t *batch, bool dynamic)
+{
+    nmo_status_t status = eng_world_module_model(engine, batch->module);
+    if (status == NMO_OK) status = eng_load_range(engine, batch->module, batch->first, batch->last);
+    for (size_t i = 0; status == NMO_OK && i < set->ids.count; i++) {
+        if (copies[i] < batch->first || copies[i] > batch->last) continue;
+        status = name_copy(engine, copies[i], set->deps);
+        if (status == NMO_OK && dynamic) eng_mark_dynamic(engine, copies[i]);
     }
-    free(existing);
-    free(now);
-    if (status != NMO_OK) goto done;
-    if (added != count) {
-        status = NMO_ERR_INVALID_STATE;
-        goto done;
-    }
-    int32_t copied_module = copies_module(engine, source, locals[0], locals[count - 1u]);
-    if (copied_module < 0) {
-        status = NMO_ERR_NOMEM;
-        goto done;
-    }
-    status = eng_load_range(engine, copied_module, locals[0], locals[count - 1u]);
-    if (status != NMO_OK) goto done;
-    for (size_t i = 0; i < count; i++) {
-        copies[indices[i]] = eng_module_id(&engine->modules.data[copied_module], locals[i]);
-        status = name_copy(engine, copies[indices[i]], set->deps);
-        if (status != NMO_OK) goto done;
-        if (dynamic) eng_mark_dynamic(engine, copies[indices[i]]);
-    }
-done:
-    nmo_free(allocator, indices);
-    nmo_free(allocator, locals);
     return status;
 }
 
@@ -1050,6 +973,7 @@ nmo_status_t eng_copy_objects(nmo_engine_t *engine, const nmo_object_id_t *ids, 
     nmo_allocator_t *allocator = engine->runtime_allocator;
     eng_array_t *arrays = NULL;
     nmo_object_id_t *copies = NULL;
+    copy_batch_t *batches = NULL;
     nmo_status_t status = set.status;
     size_t n = set.ids.count;
     if (status != NMO_OK || n == 0) goto done;
@@ -1072,8 +996,14 @@ nmo_status_t eng_copy_objects(nmo_engine_t *engine, const nmo_object_id_t *ids, 
     }
     size_t first_node = engine->nodes.count, first_object = engine->objects.count;
     size_t first_link = engine->links.count;
-    /* Libraries allocate copies in their own sessions, but all runtime
-     * references resolve against the same map before any ATTACH callback. */
+    batches = nmo_alloc_zeroed_array(allocator, n, sizeof(*batches), _Alignof(copy_batch_t));
+    if (batches == NULL) {
+        status = NMO_ERR_NOMEM;
+        goto done;
+    }
+    /* The copies' IDs and rows: a batch for each module the originals' copies group with, in the
+       order of its first original */
+    size_t batch_count = 0;
     for (size_t i = 0; i < n; i++) {
         if (copies[i] != 0) continue;
         const eng_module_t *module = eng_module_of(engine, set.ids.data[i], NULL);
@@ -1081,18 +1011,16 @@ nmo_status_t eng_copy_objects(nmo_engine_t *engine, const nmo_object_id_t *ids, 
             status = NMO_ERR_INVALID_STATE;
             goto done;
         }
-        int32_t source = eng_module_owner_index(engine, module);
-        if (engine->modules.data[source].live == NULL) {
-            status = eng_own_module(engine, source);
-            if (status != NMO_OK) goto done;
-        }
-        status = copy_session(engine, source, &set, copies, dynamic);
+        status = add_copies(engine, module->owner, &set, copies, &batches[batch_count++]);
         if (status != NMO_OK) goto done;
     }
-    /* The copies take their originals' states as the world keeps them now */
-    copy_map_t map = {&set, copies};
+    /* Their states, once every copy has its ID, so every reference reaches its copy */
     for (size_t i = 0; i < n; i++) {
-        status = nmo_world_copy_state(engine->world, copies[i], set.ids.data[i], to_copy, &map);
+        status = copy_state(engine, &set, copies, i);
+        if (status != NMO_OK) goto done;
+    }
+    for (size_t b = 0; b < batch_count; b++) {
+        status = load_batch(engine, &set, copies, &batches[b], dynamic);
         if (status != NMO_OK) goto done;
     }
     status = finish_copy(engine, &set, copies, arrays, first_node, first_object, first_link, activate);
@@ -1104,6 +1032,7 @@ done:
         for (size_t i = 0; i < n; i++) eng_array_release(&arrays[i]);
         nmo_free(allocator, arrays);
     }
+    nmo_free(allocator, batches);
     nmo_free(allocator, copies);
     release_copy_set(&set);
     return status;
