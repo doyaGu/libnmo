@@ -161,13 +161,12 @@ static nmo_status_t module_load_behavior_budget(nmo_engine_t *engine, const nmo_
     nmo_arena_destroy(scratch);
     return status;
 }
-/* `file` holds the manager data to read: the document itself, or the source of
- * a clone, which keeps objects but no file state. */
-static nmo_status_t module_open(nmo_engine_t *engine, nmo_document_t *document,
-                                nmo_document_live_t *live, const nmo_document_t *file,
+/* A document the engine reads, its own (`owned`: freed with the module) or borrowed; nothing
+ * writes it */
+static nmo_status_t module_open(nmo_engine_t *engine, nmo_document_t *document, bool owned,
                                 int32_t *out_module)
 {
-    nmo_object_repository_t *repo = nmo_document_live_repository(live);
+    nmo_object_repository_t *repo = (nmo_object_repository_t *)nmo_document_get_repository(document);
     if (repo == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -192,7 +191,7 @@ static nmo_status_t module_open(nmo_engine_t *engine, nmo_document_t *document,
     module->owner = index;
     module->shared = NULL;
     module->document = document;
-    module->live = live;
+    module->owns_document = owned;
     module->repo = repo;
     module->offset = offset;
     module->limit = offset + highest;
@@ -203,34 +202,27 @@ static nmo_status_t module_open(nmo_engine_t *engine, nmo_document_t *document,
         status = nmo_script_model_build(document, engine->region_storage, &engine->modules.data[index].model);
     }
     if (status == NMO_OK) {
-        status = module_map_messages(engine, &engine->modules.data[index], file, first);
+        status = module_map_messages(engine, &engine->modules.data[index], document, first);
     }
     if (status == NMO_OK) {
-        status = module_map_attributes(engine, &engine->modules.data[index], file, first);
+        status = module_map_attributes(engine, &engine->modules.data[index], document, first);
     }
-    if (status == NMO_OK) status = module_load_behavior_budget(engine, file);
+    if (status == NMO_OK) status = module_load_behavior_budget(engine, document);
+#ifdef NMO_ENGINE_GUARD_DOCUMENTS
+    eng_module_guard_open(engine, &engine->modules.data[index]);
+#endif
     if (out_module != NULL) {
         *out_module = index;
     }
     return status;
 }
-nmo_status_t eng_module_open(nmo_engine_t *engine, nmo_document_t *document,
-                             nmo_document_live_t *live, int32_t *out_module)
+nmo_status_t eng_module_open(nmo_engine_t *engine, nmo_document_t *document, int32_t *out_module)
 {
-    return module_open(engine, document, live, document, out_module);
+    return module_open(engine, document, true, out_module);
 }
-nmo_status_t eng_module_open_copy(nmo_engine_t *engine, const nmo_document_t *source)
+nmo_status_t eng_module_open_host(nmo_engine_t *engine, nmo_document_t *document)
 {
-    const nmo_document_desc_t desc = eng_module_document_desc(engine);
-    nmo_document_t *document = NULL;
-    nmo_status_t status = nmo_document_clone(engine->context, source, &desc, &document);
-    if (status != NMO_OK) return status;
-    nmo_document_live_t *live = eng_module_go_live(document);
-    if (live == NULL) return NMO_ERR_INVALID_STATE;
-    size_t before = engine->modules.count;
-    status = module_open(engine, document, live, source, NULL);
-    if (engine->modules.count == before) eng_module_release_document(document, live);
-    return status;
+    return module_open(engine, document, false, NULL);
 }
 /*
  * The engine state of a module's objects with IDs in [first, last] (all of
@@ -310,7 +302,6 @@ static nmo_status_t module_load(nmo_engine_t *engine, const char *path, int32_t 
         module->owner = index;
         module->shared = shared;
         module->document = shared->document;
-        module->live = NULL;
         module->repo = shared->repo;
         module->model = shared->model;
         module->offset = offset;
@@ -329,6 +320,9 @@ static nmo_status_t module_load(nmo_engine_t *engine, const char *path, int32_t 
         if (status == NMO_OK && shared->has_behavior_budget && !engine->iteration_budget_override) {
             engine->options.max_iterations = shared->behavior_budget;
         }
+#ifdef NMO_ENGINE_GUARD_DOCUMENTS
+        eng_module_guard_open(engine, &engine->modules.data[index]);
+#endif
         if (out_module != NULL) {
             *out_module = index;
         }
@@ -342,13 +336,11 @@ static nmo_status_t module_load(nmo_engine_t *engine, const char *path, int32_t 
     if (ctx == NULL || nmo_document_load_file(ctx, path, &options, &desc, &document) != NMO_OK) {
         return NMO_ERR_CANT_READ_FILE;
     }
-    nmo_document_live_t *live = eng_module_go_live(document);
-    if (live == NULL) return NMO_ERR_INVALID_STATE;
     /* Once published, the module owns the document, including on a later parse
      * failure. An allocation failure before publication still belongs here. */
     size_t before = engine->modules.count;
-    nmo_status_t status = eng_module_open(engine, document, live, out_module);
-    if (engine->modules.count == before) eng_module_release_document(document, live);
+    nmo_status_t status = eng_module_open(engine, document, out_module);
+    if (engine->modules.count == before) nmo_document_release(document);
     return status;
 }
 static nmo_status_t load_file(nmo_engine_t *engine, const char *name, file_placement_t placement,

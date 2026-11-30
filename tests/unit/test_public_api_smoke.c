@@ -11,7 +11,6 @@
 #include "nmo_project.h"
 #include "object/nmo_context.h"
 #include "document/nmo_document.h"
-#include "document/nmo_document_live.h"
 #include "document/nmo_object_source.h"
 #include "document/nmo_object_state_copy.h"
 #include "document/nmo_document_load.h"
@@ -207,6 +206,9 @@ TEST(public_api_smoke, dsl_headers_are_not_part_of_public_api_surface) {
 
     char *dsl_json = read_source_text("include/app/nmo_dsl_json.h");
     ASSERT_NULL(dsl_json);
+
+    char *document_live = read_source_text("include/document/nmo_document_live.h");
+    ASSERT_NULL(document_live);
 }
 
 TEST(public_api_smoke, canonical_umbrella_and_headers_exclude_legacy_worldview) {
@@ -252,8 +254,6 @@ TEST(public_api_smoke, public_api_tier_signals_are_declared) {
     ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_CONTEXT_REGISTRY_ACCESS_API_TIER);
     ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_CONTEXT_RUNTIME_VIEW_API_TIER);
 
-    ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_SINGLE_TIER, NMO_DOCUMENT_LIVE_PUBLIC_HEADER_KIND);
-    ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_DOCUMENT_LIVE_API_TIER);
     ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_SINGLE_TIER, NMO_OBJECT_SOURCE_PUBLIC_HEADER_KIND);
     ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_OBJECT_SOURCE_API_TIER);
     ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_SINGLE_TIER, NMO_OBJECT_STATE_COPY_PUBLIC_HEADER_KIND);

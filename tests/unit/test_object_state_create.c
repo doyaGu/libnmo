@@ -7,7 +7,8 @@
 #include "../test_framework.h"
 #include "core/nmo_arena.h"
 #include "document/nmo_document.h"
-#include "document/nmo_document_live.h"
+#include "document/nmo_document_edit.h"
+#include "object/nmo_object_edit.h"
 #include "document/nmo_object_state_copy.h"
 #include "format/nmo_chunk.h"
 #include "format/nmo_chunk_api.h"
@@ -46,13 +47,14 @@ TEST(object_state_create, makes_the_state_a_document_makes)
     ASSERT_NOT_NULL(ctx);
     const nmo_type_registry_t *types = nmo_context_get_type_registry(ctx);
     nmo_document_t *document = nmo_document_create(ctx, NULL);
-    nmo_document_live_t *live = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_live_begin(document, &live));
-    nmo_object_repository_t *repo = nmo_document_live_repository(live);
+    nmo_document_edit_t *edit = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(document, "create every class", &edit));
+    nmo_object_repository_t *repo = (nmo_object_repository_t *)nmo_document_get_repository(document);
     size_t classes = 0, written = 0;
     for (nmo_class_id_t cid = 1; cid <= NMO_CID_MAXCLASSID; cid++) {
         nmo_object_id_t id = 0;
-        if (nmo_document_live_create_object(live, cid, "", NMO_GUID(0u, 0u), &id) != NMO_OK) {
+        nmo_object_create_desc_t desc = {.class_id = cid, .name = "", .type_guid = NMO_GUID_NULL};
+        if (nmo_object_edit_create(edit, &desc, &id) != NMO_OK || id == 0) {
             continue;
         }
         const nmo_object_t *made = nmo_object_repository_find_by_id(repo, id);
@@ -93,7 +95,7 @@ TEST(object_state_create, makes_the_state_a_document_makes)
     printf("  classes=%zu written=%zu\n", classes, written);
     ASSERT_GT(classes, (size_t)40);
     ASSERT_GT(written, (size_t)30);
-    nmo_document_live_end(live);
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
     nmo_document_release(document);
     nmo_context_release(ctx);
 }

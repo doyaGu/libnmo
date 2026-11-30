@@ -14,7 +14,6 @@
 #include "object/builtin/nmo_attributemanager_schemas.h"
 #include "object/nmo_object_repository.h"
 #include "document/nmo_document.h"
-#include "document/nmo_document_live.h"
 
 /* Immutable parsed file shared across worker engines via nmo_engine_module_cache_t. */
 typedef struct eng_shared_module {
@@ -68,12 +67,14 @@ typedef struct eng_module {
     eng_world_model_t *world_model;
     /* Non-NULL while this module borrows an immutable entry from engine->module_cache. */
     eng_shared_module_t *shared;
-    /* The document the module reads: the host's, borrowed, or one the engine
-       loaded or cloned (and frees with `live`); NULL for a world module */
+    /* The document the module reads, which nothing writes: the host's or the module cache's,
+       borrowed, or one the engine loaded (`owns_document`: freed with the module); NULL for a
+       world module */
     nmo_document_t *document;
-    /* The engine's own document, held live for in-place writes; NULL for a
-       borrowed one and for a world module */
-    nmo_document_live_t *live;
+    bool owns_document;
+#ifdef NMO_ENGINE_GUARD_DOCUMENTS
+    uint64_t guard;          /* the document's fingerprint when the module was opened */
+#endif
     nmo_object_repository_t *repo;
     nmo_script_model_t *model;
     nmo_object_id_t offset;
@@ -102,21 +103,21 @@ struct eng_range {
 
 /* kernel/object/module.c */
 /*
- * Add a document the engine holds live: its ID range, script model, and
- * message and attribute types. Once added, the engine frees the document with
- * the module.
+ * Add a document the engine loaded: its ID range, script model, and message
+ * and attribute types. Once added, the engine frees the document with the
+ * module.
  */
-nmo_status_t eng_module_open(nmo_engine_t *engine, nmo_document_t *document,
-                             nmo_document_live_t *live, int32_t *out_module);
-/* Add a live clone of `source`, which keeps its IDs; `source` is only read. */
-nmo_status_t eng_module_open_copy(nmo_engine_t *engine, const nmo_document_t *source);
+nmo_status_t eng_module_open(nmo_engine_t *engine, nmo_document_t *document, int32_t *out_module);
+/* Add the host's document, borrowed as it is (it outlives the engine and nothing writes it) */
+nmo_status_t eng_module_open_host(nmo_engine_t *engine, nmo_document_t *document);
+#ifdef NMO_ENGINE_GUARD_DOCUMENTS
+/* NMO_ENGINE_GUARD_DOCUMENTS: take a module's document fingerprint when it opens; at
+   nmo_engine_destroy a changed document aborts */
+void eng_module_guard_open(nmo_engine_t *engine, eng_module_t *module);
+#endif
 void eng_free_modules(nmo_engine_t *engine);
 /* A range of runtime IDs can borrow another module's repository and document. */
 int32_t eng_module_owner_index(const nmo_engine_t *engine, const eng_module_t *module);
-/* Give a borrowed module a live copy of its document before writing to it. */
-nmo_status_t eng_own_module(nmo_engine_t *engine, int32_t module);
-/* eng_own_module for the module that holds `id`; false for none or when it cannot */
-bool eng_own_object_module(nmo_engine_t *engine, nmo_object_id_t id);
 /* Take object `id` out of the world (its ID stays taken); its document, if it has one, keeps it,
    and nothing reads presence there. False when the world has no such object */
 bool eng_discard_object(nmo_engine_t *engine, nmo_object_id_t id);
@@ -285,11 +286,9 @@ nmo_class_id_t eng_object_class(nmo_engine_t *engine, nmo_object_id_t id);
 /* CKIsChildClassOf for class ids. */
 bool eng_is_child_class(nmo_engine_t *engine, nmo_class_id_t class_id, nmo_class_id_t base);
 
-/* The description a module's document is made with (in the world region), holding it live (NULL,
-   the document released, on failure) and letting it go (kernel/object/module.c) */
+/* The description a document the engine loads is made with (in the world region, so that a
+   restore to before the load takes it back) (kernel/object/module.c) */
 nmo_document_desc_t eng_module_document_desc(const nmo_engine_t *engine);
-nmo_document_live_t *eng_module_go_live(nmo_document_t *document);
-void eng_module_release_document(nmo_document_t *document, nmo_document_live_t *live);
 /* A message type appended under `name`, even if one has it; -1 out of memory */
 int32_t eng_message_type_append(nmo_engine_t *engine, const char *name);
 

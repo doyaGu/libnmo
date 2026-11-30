@@ -17,6 +17,11 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#if defined(NMO_ENGINE_GUARD_DOCUMENTS) && !defined(_WIN32)
+#include <signal.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 #include <string.h>
 
 typedef struct world_fixture {
@@ -481,6 +486,36 @@ TEST(engine_world, a_copy_keeps_its_graph_states_in_the_world)
     world_fixture_close(&f);
 }
 
+static uint64_t mix(uint64_t hash, uint64_t value)
+{
+    for (int i = 0; i < 8; i++, value >>= 8) hash = (hash ^ (value & 0xffu)) * 1099511628211ull;
+    return hash;
+}
+
+/* Every object of `document`: its ID, class, flags, name and its type's hash of its state */
+static uint64_t document_fingerprint(const nmo_document_t *document, const nmo_type_registry_t *types)
+{
+    const nmo_object_repository_t *repo = nmo_document_get_repository(document);
+    size_t count = nmo_object_repository_get_count(repo);
+    uint64_t hash = mix(14695981039346656037ull, count);
+    for (size_t i = 0; i < count; i++) {
+        const nmo_object_t *object = nmo_object_repository_get_by_index(repo, i);
+        hash = mix(hash, nmo_object_get_id(object));
+        hash = mix(hash, nmo_object_get_class_id(object));
+        hash = mix(hash, nmo_object_get_flags(object));
+        for (const char *name = nmo_object_get_name(object); name != NULL && *name != 0; name++) {
+            hash = mix(hash, (unsigned char)*name);
+        }
+        const nmo_type_descriptor_t *type =
+            nmo_type_registry_find_by_class_id_inherited(types, nmo_object_get_class_id(object));
+        const void *state = nmo_object_get_state(object);
+        if (state != NULL && type != NULL && type->vtable != NULL && type->vtable->hash != NULL) {
+            hash = mix(hash, type->vtable->hash(state));
+        }
+    }
+    return hash;
+}
+
 #ifdef NMO_HAS_CHECKPOINTS
 /* An engine whose second load of base.cmo comes from a module cache, which shares its document */
 typedef struct shared_fixture {
@@ -511,7 +546,7 @@ static bool shared_fixture_open(shared_fixture_t *f)
     f->owner = eng_module_owner_index(f->engine, &f->engine->modules.data[f->file]);
     f->world = nmo_engine_world(f->engine);
     return f->engine->modules.data[f->file].shared != NULL &&
-           f->engine->modules.data[f->owner].live == NULL;
+           !f->engine->modules.data[f->owner].owns_document;
 }
 
 static void shared_fixture_close(shared_fixture_t *f)
@@ -546,7 +581,7 @@ TEST(engine_world, objects_made_at_run_time_take_world_ids)
     ASSERT_EQ(NMO_OK, nmo_engine_copy_objects(f.engine, originals, 3, false, copies));
     const eng_module_t *cached = &f.engine->modules.data[f.file];
     ASSERT_NOT_NULL(cached->shared);
-    ASSERT_NULL(f.engine->modules.data[f.owner].live);
+    ASSERT_FALSE(f.engine->modules.data[f.owner].owns_document);
     const eng_module_t *batch = eng_module_of(f.engine, copies[0], NULL);
     ASSERT_NOT_NULL(batch);
     ASSERT_TRUE((batch->flags & ENG_MODULE_WORLD) != 0);
@@ -595,7 +630,7 @@ TEST(engine_world, objects_made_at_run_time_take_world_ids)
 
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
     for (int frame = 0; frame < 10; frame++) ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
-    ASSERT_NULL(f.engine->modules.data[f.owner].live);
+    ASSERT_FALSE(f.engine->modules.data[f.owner].owns_document);
     shared_fixture_close(&f);
 }
 
@@ -619,7 +654,7 @@ TEST(engine_world, writes_leave_a_shared_document_shared)
     nmo_arena_t *arena = nmo_world_arena(f.world, with_state[0]);
     ASSERT_NOT_NULL(arena);
     ASSERT_TRUE(arena == nmo_world_arena(f.world, with_state[1]));
-    ASSERT_NULL(f.engine->modules.data[f.owner].live);
+    ASSERT_FALSE(f.engine->modules.data[f.owner].owns_document);
     ASSERT_NULL(nmo_world_arena(f.world, 0));
     ASSERT_NULL(nmo_world_get_mut(f.world, 0, NMO_CID_OBJECT));
     shared_fixture_close(&f);
@@ -636,7 +671,7 @@ TEST(engine_world, a_rename_leaves_a_shared_document_alone)
     char saved[256];
     snprintf(saved, sizeof(saved), "%s", nmo_world_name(f.world, id));
     ASSERT_EQ(NMO_OK, eng_set_object_name(f.engine, id, "Shared rename"));
-    ASSERT_NULL(f.engine->modules.data[f.owner].live);
+    ASSERT_FALSE(f.engine->modules.data[f.owner].owns_document);
     ASSERT_STR_EQ("Shared rename", nmo_world_name(f.world, id));
     ASSERT_STR_EQ("Shared rename", nmo_engine_object_name(f.engine, id));
     ASSERT_EQ(id, nmo_engine_object_named(f.engine, "Shared rename", 0));
@@ -645,36 +680,6 @@ TEST(engine_world, a_rename_leaves_a_shared_document_alone)
     const eng_module_t *module = eng_module_of(f.engine, id, &local);
     ASSERT_STR_EQ(saved, nmo_object_get_name(nmo_object_repository_find_by_id(module->repo, local)));
     shared_fixture_close(&f);
-}
-
-static uint64_t mix(uint64_t hash, uint64_t value)
-{
-    for (int i = 0; i < 8; i++, value >>= 8) hash = (hash ^ (value & 0xffu)) * 1099511628211ull;
-    return hash;
-}
-
-/* Every object of `document`: its ID, class, flags, name and its type's hash of its state */
-static uint64_t document_fingerprint(const nmo_document_t *document, const nmo_type_registry_t *types)
-{
-    const nmo_object_repository_t *repo = nmo_document_get_repository(document);
-    size_t count = nmo_object_repository_get_count(repo);
-    uint64_t hash = mix(14695981039346656037ull, count);
-    for (size_t i = 0; i < count; i++) {
-        const nmo_object_t *object = nmo_object_repository_get_by_index(repo, i);
-        hash = mix(hash, nmo_object_get_id(object));
-        hash = mix(hash, nmo_object_get_class_id(object));
-        hash = mix(hash, nmo_object_get_flags(object));
-        for (const char *name = nmo_object_get_name(object); name != NULL && *name != 0; name++) {
-            hash = mix(hash, (unsigned char)*name);
-        }
-        const nmo_type_descriptor_t *type =
-            nmo_type_registry_find_by_class_id_inherited(types, nmo_object_get_class_id(object));
-        const void *state = nmo_object_get_state(object);
-        if (state != NULL && type != NULL && type->vtable != NULL && type->vtable->hash != NULL) {
-            hash = mix(hash, type->vtable->hash(state));
-        }
-    }
-    return hash;
 }
 
 /* The module cache's document is read only: the frames, renames, writes, copies, creations and
@@ -831,6 +836,57 @@ TEST(engine_world, a_discard_leaves_the_world_only)
     world_fixture_close(&f);
 }
 
+#if defined(NMO_ENGINE_GUARD_DOCUMENTS) && !defined(_WIN32)
+/* NMO_ENGINE_GUARD_DOCUMENTS: a document that changed while an engine borrowed it stops the
+   process at nmo_engine_destroy */
+TEST(engine_world, the_guard_stops_at_a_changed_document)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    fflush(NULL);
+    pid_t child = fork();
+    ASSERT_TRUE(child >= 0);
+    if (child == 0) {
+        world_fixture_t f = {0};
+        if (!world_fixture_open(&f)) _exit(2);
+        nmo_object_id_t id = named_object(f.engine, 0), local = 0;
+        const eng_module_t *host = eng_module_of(f.engine, id, &local);
+        nmo_object_t *object = host != NULL ? nmo_object_repository_find_by_id(host->repo, local) : NULL;
+        if (object == NULL || nmo_object_set_name(object, "Changed under the engine") != NMO_OK) _exit(3);
+        nmo_engine_destroy(f.engine); /* aborts */
+        _exit(0);
+    }
+    int status = 0;
+    ASSERT_EQ(child, waitpid(child, &status, 0));
+    ASSERT_TRUE(WIFSIGNALED(status));
+    ASSERT_EQ(SIGABRT, WTERMSIG(status));
+}
+#endif
+
+/* The engine borrows the host's document as it is: no clone, the world's names are the
+   document's, and a run leaves it as it was */
+TEST(engine_world, the_host_document_is_borrowed)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    world_fixture_t f = {0};
+    ASSERT_TRUE(world_fixture_open(&f));
+    const nmo_type_registry_t *types = nmo_context_get_type_registry(f.ctx);
+    uint64_t before = document_fingerprint(f.document, types);
+    const eng_module_t *host = &f.engine->modules.data[0];
+    ASSERT_TRUE(host->document == f.document);
+    ASSERT_FALSE(host->owns_document);
+    ASSERT_TRUE(host->repo == nmo_document_get_repository(f.document));
+    nmo_object_id_t id = named_object(f.engine, 0), local = 0;
+    ASSERT_TRUE(id != 0 && eng_module_of(f.engine, id, &local) == host);
+    const nmo_object_t *object = nmo_object_repository_find_by_id(host->repo, local);
+    ASSERT_NOT_NULL(object);
+    ASSERT_TRUE(nmo_world_name(f.world, id) == nmo_object_get_name(object));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
+    for (int frame = 0; frame < 30; frame++) ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_EQ(NMO_OK, eng_set_object_name(f.engine, id, "Renamed in the world"));
+    ASSERT_TRUE(before == document_fingerprint(f.document, types));
+    world_fixture_close(&f);
+}
+
 TEST(engine_world, no_world_answers_nothing)
 {
     nmo_world_row_t row;
@@ -871,5 +927,9 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_world, every_class_walks_in_engine_order);
     REGISTER_TEST(engine_world, an_empty_document_takes_no_window);
     REGISTER_TEST(engine_world, a_discard_leaves_the_world_only);
+    REGISTER_TEST(engine_world, the_host_document_is_borrowed);
+#if defined(NMO_ENGINE_GUARD_DOCUMENTS) && !defined(_WIN32)
+    REGISTER_TEST(engine_world, the_guard_stops_at_a_changed_document);
+#endif
     REGISTER_TEST(engine_world, no_world_answers_nothing);
 TEST_MAIN_END()

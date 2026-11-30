@@ -56,6 +56,9 @@ typedef struct engine_fixture {
     nmo_object_id_t script_in;
     nmo_script_edit_tx_t *tx;
     nmo_document_t *document;
+    /* The engine borrows a copy of the document, made at fixture_commit(): the engine never
+       changes it, and a test may go on changing `document` (to save a file, say) */
+    nmo_document_t *engine_document;
     nmo_engine_t *engine;
     /* Values the engine gets once it exists (any parameter mode) */
     engine_fixture_value_t values[ENGINE_FIXTURE_MAX_VALUES];
@@ -92,13 +95,11 @@ static inline const void *engine_state(const nmo_engine_t *engine, nmo_object_id
     return state != NULL ? state : eng_graph_state(engine, id, class_id, &module);
 }
 
-/* The same, to change */
+/* The world's state of `id`, to change; NULL for a behavior graph object a file loaded, whose
+   state stays in the document the engine borrows and never changes */
 static inline void *engine_state_mut(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    nmo_class_id_t class_id = nmo_world_class(engine->world, id);
-    void *state = nmo_world_get_mut(engine->world, id, class_id);
-    const eng_module_t *module = NULL;
-    return state != NULL ? state : (void *)eng_graph_state(engine, id, class_id, &module);
+    return nmo_world_get_mut(engine->world, id, nmo_world_class(engine->world, id));
 }
 
 /* The engine ID an object ID held in `holder`'s state names (a reference's runtime ID, an ID
@@ -313,13 +314,20 @@ static inline void fixture_make_engine(engine_fixture_t *f, const nmo_engine_opt
 {
     ASSERT_EQ(NMO_OK, nmo_script_edit_commit(f->tx));
     f->tx = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_clone(f->ctx, f->document, NULL, &f->engine_document));
+    /* A clone keeps no file state; the engine reads the manager data (message names, attribute
+       types, the behavior budget) of the document it runs, so the copy shares the original's
+       (arena memory of `document`, which outlives the copy) */
+    nmo_document_internal_set_manager_data(f->engine_document, f->document->file_state.manager_data,
+                                           f->document->file_state.manager_data_count);
 #ifdef NMO_HAS_CHECKPOINTS
     if (f->region_capacity) {
-        ASSERT_EQ(NMO_OK, nmo_engine_create_with_region(f->document, options, f->region_capacity, &f->engine));
+        ASSERT_EQ(NMO_OK, nmo_engine_create_with_region(f->engine_document, options, f->region_capacity,
+                                                        &f->engine));
     } else
 #endif
     {
-        ASSERT_EQ(NMO_OK, nmo_engine_create(f->document, options, &f->engine));
+        ASSERT_EQ(NMO_OK, nmo_engine_create(f->engine_document, options, &f->engine));
     }
     if (packs) {
         ASSERT_EQ(NMO_OK, nmo_bb_virtools_register(f->engine));
@@ -348,6 +356,7 @@ static inline void fixture_end(engine_fixture_t *f)
         nmo_script_edit_rollback(f->tx);
     }
     nmo_engine_destroy(f->engine);
+    nmo_document_release(f->engine_document);
     nmo_document_release(f->document);
     nmo_context_release(f->ctx);
 }

@@ -209,6 +209,10 @@ else()
     add_library(nmo_engine STATIC ${NMO_ENGINE_SOURCES})
     target_link_libraries(nmo_engine PUBLIC nmo)
     set(NMO_ENGINE_PC_LIBS "-lnmo_engine")
+    # Public: the engine's module records, which tests read, carry the fingerprint
+    if(NMO_ENGINE_GUARD_DOCUMENTS)
+        target_compile_definitions(nmo_engine PUBLIC NMO_ENGINE_GUARD_DOCUMENTS=1)
+    endif()
 endif()
 # Curve and pose results are exposed directly to scripts. Keep the same
 # rounding boundaries as NeMo2's Hermite and quaternion calculations.

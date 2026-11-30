@@ -1298,14 +1298,9 @@ TEST(physics_ivp, shared_module_cache_dedups_renames_and_rolls_back)
     ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(a.engine, snap));
     ASSERT_STR_EQ("Owner", nmo_engine_object_name(a.engine, id1));
 
-    /* Explicit COW materializes a private module on engine A only and rolls back cleanly. */
-    ASSERT_TRUE(eng_own_object_module(a.engine, id1));
-    ASSERT_NULL(a.engine->modules.data[file1].shared);
-    ASSERT_NOT_NULL(a.engine->modules.data[file2].shared);
-    ASSERT_NOT_NULL(b.engine->modules.data[file_b].shared);
-
-    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(a.engine, snap));
+    /* The engines only read the shared module: it stays shared through the restore */
     ASSERT_NOT_NULL(a.engine->modules.data[file1].shared);
+    ASSERT_FALSE(a.engine->modules.data[file1].owns_document);
     ASSERT_TRUE(a.engine->modules.data[file1].shared == b.engine->modules.data[file_b].shared);
 
     nmo_physics_ivp_detach(phys_a);

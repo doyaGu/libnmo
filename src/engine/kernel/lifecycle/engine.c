@@ -142,10 +142,9 @@ static nmo_status_t create_engine(nmo_document_t *document, nmo_context_t *ctx,
     nmo_status_t status = eng_world_open(engine);
     if (status == NMO_OK) status = eng_modules_register(engine);
     if (status == NMO_OK) {
-        /* Blocks edit document-backed object state in place. Every engine runs
-         * on a private live clone of the host document, so the host document is
-         * only ever read. */
-        status = eng_module_open_copy(engine, document);
+        /* The host's document, borrowed as it is: the engine keeps what it changes in its
+         * world, so the document is only ever read */
+        status = eng_module_open_host(engine, document);
     }
     if (status == NMO_OK) {
         status = eng_load_range(engine, 0, 0u, 0u);

@@ -39,9 +39,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* How the engine makes its own documents. Runtime modules share a bounded
- * world region: their arena grows with their content, so a small module does
- * not take a full MiB, and they borrow the context the world already pins. */
+/* How the engine makes the documents it loads. They share a bounded world
+ * region: their arena grows with their content, so a small module does not
+ * take a full MiB, and they borrow the context the world already pins. */
 nmo_document_desc_t eng_module_document_desc(const nmo_engine_t *engine)
 {
     return engine->region_storage
@@ -50,22 +50,53 @@ nmo_document_desc_t eng_module_document_desc(const nmo_engine_t *engine)
         : (nmo_document_desc_t){0};
 }
 
-/* Hold a document the engine made live; NULL, the document released, on failure */
-nmo_document_live_t *eng_module_go_live(nmo_document_t *document)
+#ifdef NMO_ENGINE_GUARD_DOCUMENTS
+static uint64_t guard_mix(uint64_t hash, uint64_t value)
 {
-    nmo_document_live_t *live = NULL;
-    if (document != NULL && nmo_document_live_begin(document, &live) != NMO_OK) {
-        nmo_document_release(document);
-        return NULL;
-    }
-    return live;
+    return (hash ^ value) * 1099511628211ull;
 }
 
-void eng_module_release_document(nmo_document_t *document, nmo_document_live_t *live)
+/* Every object of the document: its ID, class, flags, name and its type's hash of its state */
+static uint64_t document_fingerprint(const nmo_type_registry_t *types, const nmo_document_t *document)
 {
-    nmo_document_live_end(live);
-    nmo_document_release(document);
+    const nmo_object_repository_t *repo = nmo_document_get_repository(document);
+    size_t count = repo != NULL ? nmo_object_repository_get_count(repo) : 0u;
+    uint64_t hash = guard_mix(14695981039346656037ull, count);
+    for (size_t i = 0; i < count; i++) {
+        const nmo_object_t *object = nmo_object_repository_get_by_index(repo, i);
+        if (object == NULL) continue;
+        hash = guard_mix(hash, nmo_object_get_id(object));
+        hash = guard_mix(hash, (uint64_t)nmo_object_get_class_id(object));
+        hash = guard_mix(hash, nmo_object_get_flags(object));
+        for (const char *name = nmo_object_get_name(object); name != NULL && *name != 0; name++) {
+            hash = guard_mix(hash, (unsigned char)*name);
+        }
+        const nmo_type_descriptor_t *type =
+            nmo_type_registry_find_by_class_id_inherited(types, nmo_object_get_class_id(object));
+        const void *state = nmo_object_get_state(object);
+        if (state != NULL && type != NULL && type->vtable != NULL && type->vtable->hash != NULL) {
+            hash = guard_mix(hash, type->vtable->hash(state));
+        }
+    }
+    return hash;
 }
+
+void eng_module_guard_open(nmo_engine_t *engine, eng_module_t *module)
+{
+    module->guard = module->document != NULL ? document_fingerprint(engine->types, module->document) : 0u;
+}
+
+/* The engine never writes a document it reads: one that changed while it ran aborts */
+static void guard_check(const nmo_engine_t *engine, const eng_module_t *module, size_t index)
+{
+    if (module->document == NULL || document_fingerprint(engine->types, module->document) == module->guard) {
+        return;
+    }
+    fprintf(stderr, "NMO_ENGINE_GUARD_DOCUMENTS: the document of module %zu changed while the engine ran\n",
+            index);
+    abort();
+}
+#endif
 
 /* The engine ID after every module's: where a new module's IDs start. */
 nmo_object_id_t eng_next_engine_id(const nmo_engine_t *engine)
@@ -88,12 +119,15 @@ void eng_free_modules(nmo_engine_t *engine)
         if (module->shared == NULL) {
             nmo_script_model_destroy(module->model);
         }
+#ifdef NMO_ENGINE_GUARD_DOCUMENTS
+        guard_check(engine, module, i);
+#endif
         free_world_model(engine, module);
         eng_storage_free(engine->region_storage, module->message_types);
         eng_storage_free(engine->region_storage, module->attribute_types);
         eng_storage_free(engine->region_storage, module->name);
         eng_storage_free(engine->region_storage, module->loaded);
-        if (module->live != NULL) eng_module_release_document(module->document, module->live);
+        if (module->owns_document) nmo_document_release(module->document);
     }
     eng_storage_free(engine->region_storage, engine->modules.data);
 }
@@ -102,44 +136,6 @@ int32_t eng_module_owner_index(const nmo_engine_t *engine, const eng_module_t *m
 {
     (void)engine;
     return module->owner;
-}
-
-/* A private live clone of a module's document, which keeps its IDs, before writing to it; a
- * world module has none */
-nmo_status_t eng_own_module(nmo_engine_t *engine, int32_t index)
-{
-    eng_module_t *module = &engine->modules.data[index];
-    if (module->live != NULL) return NMO_OK;
-    if ((module->flags & ENG_MODULE_WORLD) != 0) return NMO_ERR_NOT_SUPPORTED; /* no document */
-    const nmo_document_desc_t desc = eng_module_document_desc(engine);
-    nmo_document_t *document = NULL;
-    nmo_status_t status = nmo_document_clone(engine->context, module->document, &desc, &document);
-    if (status != NMO_OK) return status;
-    nmo_document_live_t *live = eng_module_go_live(document);
-    if (live == NULL) return NMO_ERR_INVALID_STATE;
-    nmo_script_model_t *model = NULL;
-    status = nmo_script_model_build(document, engine->region_storage, &model);
-    if (status != NMO_OK) {
-        eng_module_release_document(document, live);
-        return status;
-    }
-    if (module->shared == NULL) {
-        nmo_script_model_destroy(module->model);
-    }
-    module->shared = NULL;
-    module->model = model;
-    module->repo = nmo_document_live_repository(live);
-    module->document = document;
-    module->live = live;
-    return NMO_OK;
-}
-
-bool eng_own_object_module(nmo_engine_t *engine, nmo_object_id_t id)
-{
-    if (engine == NULL || id == 0) return false;
-    const eng_module_t *module = eng_module_of(engine, id, NULL);
-    if (module == NULL) return false;
-    return eng_own_module(engine, eng_module_owner_index(engine, module)) == NMO_OK;
 }
 
 const eng_module_t *eng_module_of(const nmo_engine_t *engine, nmo_object_id_t id,

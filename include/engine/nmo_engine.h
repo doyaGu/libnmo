@@ -160,8 +160,9 @@ typedef void (*nmo_engine_trace_fn)(const nmo_engine_event_t *event, void *user_
 
 /**
  * Create an engine for the document. The engine borrows the document, which
- * must outlive it, and never changes it: it runs on a copy of its objects
- * made here. Register the block packs before the engine starts.
+ * must outlive it and its checkpoints and must not change while it runs; the
+ * engine never changes it (what a run changes is in the engine's world).
+ * Register the block packs before the engine starts.
  */
 NMO_API nmo_status_t nmo_engine_create(nmo_document_t *document,
                                        const nmo_engine_options_t *options,
@@ -169,7 +170,7 @@ NMO_API nmo_status_t nmo_engine_create(nmo_document_t *document,
 #ifdef NMO_HAS_CHECKPOINTS
 /**
  * @brief Create an engine with fixed-address storage for its mutable state.
- * @param document Borrowed document that must outlive the engine.
+ * @param document Borrowed document that must outlive the engine and its checkpoints, unchanged.
  * @param options Engine options, or NULL for the defaults.
  * @param capacity Maximum number of bytes in the engine region, including allocator metadata.
  * @param out_engine Receives the owned engine on success.
@@ -181,8 +182,10 @@ NMO_API nmo_status_t nmo_engine_create_with_region(nmo_document_t *document,
                                                    const nmo_engine_options_t *options,
                                                    size_t capacity, nmo_engine_t **out_engine);
 /**
- * @brief Copy a parsed primary module into a worker's private runtime region.
- * @param source Parsed document, borrowed exclusively during construction.
+ * @brief Create a worker engine over a parsed primary module, with a private runtime region.
+ * @param source Parsed document, borrowed: it must outlive the engine and its outstanding
+ *        checkpoints, unchanged. Workers may share it; construction reads it alone (hold a lock
+ *        around concurrent constructions), runs only read it.
  * @param context Worker-owned context with the same type and operation definitions
  *        as the source. It must outlive the engine and its outstanding checkpoints.
  * @param options Engine options, or NULL for the defaults.

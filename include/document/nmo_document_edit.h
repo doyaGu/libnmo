@@ -1,8 +1,8 @@
 /**
  * @file nmo_document_edit.h
  * @brief Journaled edit transactions on a document: the write path for tools
- *        and editors, which can roll back. An executor writes a document
- *        through nmo_document_live.h instead; the two exclude each other.
+ *        and editors, which can roll back. An executor such as nmo_engine only
+ *        reads the documents it runs and keeps what it changes itself.
  */
 
 #ifndef NMO_DOCUMENT_EDIT_H

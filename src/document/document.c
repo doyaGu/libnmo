@@ -1,13 +1,12 @@
 /**
  * @file document.c
- * @brief The document: lifecycle, live access and runtime requests
+ * @brief The document: lifecycle and runtime requests
  */
 
 #include "document_internal.h"
 #include "nmo_document_pipeline.h"
 #include "object/nmo_context.h"
 #include "document/nmo_document.h"
-#include "document/nmo_document_live.h"
 #include "document/nmo_document_edit.h"
 #include "nmo_runtime_kernel.h"
 #include "extension/nmo_extension_registry.h"
@@ -136,89 +135,6 @@ nmo_status_t nmo_document_clone(nmo_context_t *ctx, const nmo_document_t *source
     return NMO_OK;
 }
 
-/* ── Executor live access (nmo_document_live.h) ────────────────── */
-
-struct nmo_document_live {
-    nmo_document_t *document;
-};
-
-static void drop_derived_caches(nmo_document_t *document)
-{
-    (void)nmo_document_internal_apply_edit_flags(
-        document, NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH | NMO_DOCUMENT_EDIT_REFERENCES);
-}
-
-nmo_status_t nmo_document_live_begin(nmo_document_t *document, nmo_document_live_t **out_live)
-{
-    if (out_live == NULL) return NMO_ERR_INVALID_ARGUMENT;
-    *out_live = NULL;
-    if (document == NULL) return NMO_ERR_INVALID_ARGUMENT;
-    if (document->live || document->edit_active || document->partial_load) return NMO_ERR_INVALID_STATE;
-
-    nmo_document_live_t *live = (nmo_document_live_t *)nmo_alloc(
-        &document->allocator, sizeof(*live), _Alignof(nmo_document_live_t));
-    if (live == NULL) return NMO_ERR_NOMEM;
-    live->document = document;
-    drop_derived_caches(document);
-    document->live = true;
-    *out_live = live;
-    return NMO_OK;
-}
-
-void nmo_document_live_end(nmo_document_live_t *live)
-{
-    if (live == NULL) return;
-    nmo_document_t *document = live->document;
-    document->live = false;
-    drop_derived_caches(document);
-    nmo_free(&document->allocator, live);
-}
-
-nmo_object_repository_t *nmo_document_live_repository(nmo_document_live_t *live)
-{
-    return live != NULL ? live->document->repository : NULL;
-}
-
-nmo_arena_t *nmo_document_live_arena(nmo_document_live_t *live)
-{
-    return live != NULL ? live->document->arena : NULL;
-}
-
-nmo_status_t nmo_document_live_create_object(nmo_document_live_t *live, nmo_class_id_t class_id,
-                                             const char *name, nmo_guid_t type_guid,
-                                             nmo_object_id_t *out_id)
-{
-    if (live == NULL) return NMO_ERR_INVALID_ARGUMENT;
-    return nmo_document_internal_create_object(live->document, class_id, name, type_guid, out_id, NULL);
-}
-
-nmo_status_t nmo_document_live_copy_objects(nmo_document_live_t *live, const nmo_object_id_t *ids,
-                                            size_t count, uint32_t flags, nmo_object_id_t *out_ids)
-{
-    if (live == NULL || ids == NULL || count == 0) return NMO_ERR_INVALID_ARGUMENT;
-    nmo_runtime_request_t request;
-    memset(&request, 0, sizeof(request));
-    request.kind = NMO_RUNTIME_OP_COPY;
-    request.flags = flags;
-    request.payload.copy.ids = ids;
-    request.payload.copy.count = count;
-    request.payload.copy.out_ids = out_ids;
-    return nmo_document_internal_execute_runtime_request(live->document, &request, NULL);
-}
-
-nmo_status_t nmo_document_live_discard_object(nmo_document_live_t *live, nmo_object_id_t id)
-{
-    if (live == NULL) return NMO_ERR_INVALID_ARGUMENT;
-    nmo_document_t *document = live->document;
-    if (nmo_object_repository_find_by_id(document->repository, id) == NULL) return NMO_ERR_NOT_FOUND;
-    nmo_object_t *object = NULL;
-    nmo_status_t status = nmo_object_repository_take(document->repository, id, &object);
-    if (status != NMO_OK) return status;
-    nmo_runtime_destroy_object_state(document, object);
-    nmo_object_destroy(object);
-    return NMO_OK;
-}
-
 nmo_document_t *nmo_document_retain(nmo_document_t *document)
 {
     if (document != NULL) document->refs++;
@@ -282,7 +198,7 @@ nmo_status_t nmo_document_internal_acquire_edit(nmo_document_t *document)
         return NMO_ERR_INVALID_STATE;
     }
 
-    if (document->edit_active || document->live) {
+    if (document->edit_active) {
         return NMO_ERR_INVALID_STATE;
     }
     document->edit_active = true;

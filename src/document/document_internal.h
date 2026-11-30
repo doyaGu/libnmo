@@ -88,9 +88,6 @@ struct nmo_document {
     nmo_object_index_t *object_index;
     nmo_object_query_index_t *object_query_index;
     bool edit_active;
-    /* An executor holds the document live (nmo_document_live_begin): its
-       states change in place, so the derived caches are not built. */
-    bool live;
 
     /* Reference resolver (initialised on demand) */
     nmo_reference_resolver_t *reference_resolver;

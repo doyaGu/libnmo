@@ -54,9 +54,6 @@ static int nmo_document_internal_ensure_behavior_index(nmo_document_t *document)
     if (document == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    if (document->live) {
-        return NMO_ERR_INVALID_STATE;
-    }
 
     if (document->behavior_accel_dirty && document->behavior_index != NULL) {
         nmo_behavior_index_destroy(document->behavior_index);

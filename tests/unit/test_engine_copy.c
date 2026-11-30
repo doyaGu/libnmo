@@ -355,9 +355,9 @@ TEST(engine_copy, copy_remaps_live_mesh_material_channels_when_requested)
 static void save_dependencies(engine_fixture_t *f, nmo_object_id_t param, const uint32_t *pairs,
                               size_t count)
 {
-    /* Once the engine exists it runs on its own copy: that is what it reads. */
-    nmo_parameter_state_t *state = (nmo_parameter_state_t *)(f->engine != NULL ? fixture_engine_state(f, param)
-                                                                                : fixture_state(f, param));
+    /* A saved state, in the document: before the engine borrows it */
+    ASSERT_NULL(f->engine);
+    nmo_parameter_state_t *state = (nmo_parameter_state_t *)fixture_state(f, param);
     ASSERT_NOT_NULL(state);
     nmo_chunk_t *chunk = nmo_chunk_create(nmo_document_internal_arena(f->document));
     ASSERT_NOT_NULL(chunk);
@@ -387,10 +387,10 @@ TEST(engine_copy, object_copy_joins_groups_and_delete_leaves_them)
                           f.tx, BLOCK_PIN(&f, copier, 1), &original_pin));
     ASSERT_EQ(NMO_OK, nmo_script_edit_ensure_input_parameter_source(
                           f.tx, BLOCK_PIN(&f, deleter, 0), &deleted_pin));
-    fixture_commit(&f, NULL);
     /* Ballance's options: a behavioral object copies its groups too */
     const uint32_t pairs[] = {NMO_CID_BEOBJECT, 7u};
     save_dependencies(&f, options, pairs, 1u);
+    fixture_commit(&f, NULL);
     nmo_engine_set_file_resolver(f.engine, resolve_scratch, NULL);
     int32_t file = -1;
     ASSERT_EQ(NMO_OK, nmo_engine_load(f.engine, "template.nmo", true, &file));
@@ -466,11 +466,11 @@ TEST(engine_copy, unique_name_copies_take_the_next_number)
         ASSERT_EQ(NMO_OK, nmo_script_edit_ensure_input_parameter_source(
                               f.tx, BLOCK_PIN(&f, copiers[i], 1), &original_pins[i]));
     }
-    fixture_commit(&f, NULL);
     /* CKObject's name with CK_DEPENDENCIES_COPY_OBJECT_UNIQUENAME, the children copied too */
     const uint32_t pairs[] = {NMO_CID_OBJECT, 3u, NMO_CID_3DENTITY, 7u};
     save_dependencies(&f, options[0], pairs, 2u);
     save_dependencies(&f, options[1], pairs, 2u);
+    fixture_commit(&f, NULL);
     nmo_engine_set_file_resolver(f.engine, resolve_scratch, NULL);
     int32_t file = -1;
     ASSERT_EQ(NMO_OK, nmo_engine_load(f.engine, "template.nmo", true, &file));
@@ -521,10 +521,10 @@ TEST(engine_copy, object_delete_takes_what_its_options_delete)
                           f.tx, BLOCK_PIN(&f, deleter, 0), &deleted_pin));
     ASSERT_EQ(NMO_OK, nmo_script_edit_ensure_input_parameter_source(f.tx, BLOCK_PIN(&f, deleter, 1),
                                                                    &options));
-    fixture_commit(&f, NULL);
     /* Ballance's level unloading: a group takes its objects along */
     const uint32_t pairs[] = {NMO_CID_GROUP, 1u};
     save_dependencies(&f, options, pairs, 1u);
+    fixture_commit(&f, NULL);
     nmo_engine_set_file_resolver(f.engine, resolve_scratch, NULL);
     int32_t file = -1;
     ASSERT_EQ(NMO_OK, nmo_engine_load(f.engine, "template.nmo", true, &file));

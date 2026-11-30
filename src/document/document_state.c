@@ -64,7 +64,7 @@ nmo_object_repository_t *nmo_document_internal_repository(const nmo_document_t *
 }
 
 nmo_ref_graph_t *nmo_document_internal_ref_graph(nmo_document_t *document) {
-    if (document == NULL || document->live) return NULL;
+    if (document == NULL) return NULL;
     if (document->cached_ref_graph != NULL) {
         return document->cached_ref_graph;
     }

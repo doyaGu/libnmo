@@ -50,6 +50,7 @@ jobs:
         run: >-
           cmake -S . -B "$RUNNER_TEMP/checkpoints" -G Ninja -DCMAKE_BUILD_TYPE=Release
           -DNMO_ENABLE_CHECKPOINTS=ON -DNMO_IVP_SOURCE_DIR="$GITHUB_WORKSPACE/libivp"
+          -DNMO_ENGINE_GUARD_DOCUMENTS=ON
           -DNMO_USE_ISOCLINE=OFF
       - name: Build and run region, short rollback and pool lifecycle tests
         run: |
@@ -126,7 +127,7 @@ jobs:
         env:
           CC: clang
           CXX: clang++
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DNMO_BUILD_EXAMPLES=ON
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DNMO_BUILD_EXAMPLES=ON -DNMO_ENGINE_GUARD_DOCUMENTS=ON
 
       - name: Build
         run: cmake --build build --parallel -- -k 0
