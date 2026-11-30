@@ -234,24 +234,21 @@ nmo_status_t eng_load_object_attributes(nmo_engine_t *engine, const eng_module_t
 
 nmo_status_t eng_load_attributes(nmo_engine_t *engine, const eng_range_t *range)
 {
-    const eng_module_t *owner = &engine->modules.data[range->module];
-    nmo_object_repository_t *repo = owner->repo;
-    size_t count = repo != NULL ? nmo_object_repository_get_count(repo) : 0u;
-    for (size_t i = 0; i < count; i++) {
-        nmo_object_t *object = nmo_object_repository_get_by_index(repo, i);
-        if (object == NULL || nmo_object_get_id(object) < range->first ||
-            nmo_object_get_id(object) > range->last) {
-            continue;
+    /* Every object of the range in its document's order, not class by class */
+    nmo_world_query_desc_t desc = eng_range_query(engine, range, 0, false);
+    nmo_world_iter_t it;
+    nmo_world_query_begin(engine->world, &desc, &it);
+    while (nmo_world_query_next(&it)) {
+        for (uint32_t i = 0; i < it.count; i++) {
+            nmo_world_row_t row = nmo_world_iter_row(&it, i);
+            const nmo_beobject_state_t *be = nmo_world_row_get(&row, NMO_CID_BEOBJECT);
+            if (be == NULL) {
+                continue;
+            }
+            nmo_status_t status = eng_load_object_attributes(engine, &engine->modules.data[range->module],
+                                                             it.ids[i], be, ENG_SAVED_REFS_LIVE);
+            if (status != NMO_OK) return status;
         }
-        const nmo_beobject_state_t *be =
-            (const nmo_beobject_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(
-                engine->types, object, CKPGUID_BEOBJECT);
-        if (be == NULL) {
-            continue;
-        }
-        nmo_object_id_t id = eng_module_id(owner, nmo_object_get_id(object));
-        nmo_status_t status = eng_load_object_attributes(engine, owner, id, be, ENG_SAVED_REFS_LIVE);
-        if (status != NMO_OK) return status;
     }
     return NMO_OK;
 }
@@ -470,13 +467,12 @@ bool nmo_engine_object_set_attribute(nmo_engine_t *engine, nmo_object_id_t objec
         return false;
     }
     const eng_attribute_type_t *desc = &engine->attributes.types.data[type];
-    nmo_object_t *target = eng_find_object(engine, object);
-    if (target == NULL) {
+    nmo_class_id_t class_id = nmo_world_class(engine->world, object);
+    if (class_id == 0) {
         return false;
     }
     if (desc->compatible_class_id > 0 &&
-        !nmo_type_registry_is_class_derived_from(engine->types,
-                                                 (uint32_t)nmo_object_get_class_id(target),
+        !nmo_type_registry_is_class_derived_from(engine->types, class_id,
                                                  (uint32_t)desc->compatible_class_id)) {
         return false;
     }

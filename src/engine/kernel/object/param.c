@@ -102,7 +102,7 @@ static void clear_dead_object_values(nmo_engine_t *engine, const nmo_type_descri
         uint8_t *bytes = data + i * sizeof(nmo_object_id_t);
         nmo_object_id_t id;
         memcpy(&id, bytes, sizeof(id));
-        if (id != 0 && eng_find_object(engine, id) == NULL) memset(bytes, 0, sizeof(id));
+        if (id != 0 && !nmo_world_has(engine->world, id)) memset(bytes, 0, sizeof(id));
     }
 }
 

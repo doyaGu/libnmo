@@ -204,26 +204,22 @@ static nmo_status_t eng_load_array(nmo_engine_t *engine, const eng_module_t *mod
 
 nmo_status_t eng_load_arrays(nmo_engine_t *engine, const eng_range_t *range)
 {
-    int32_t module = range->module;
-    nmo_object_repository_t *repo = engine->modules.data[module].repo;
-    size_t count = repo != NULL ? nmo_object_repository_get_count(repo) : 0u;
-    for (size_t i = 0; i < count; i++) {
-        nmo_object_t *object = nmo_object_repository_get_by_index(repo, i);
-        if (object == NULL || nmo_object_get_class_id(object) != NMO_CID_DATAARRAY ||
-            nmo_object_get_id(object) < range->first || nmo_object_get_id(object) > range->last) {
-            continue;
-        }
-        const nmo_dataarray_state_t *state =
-            (const nmo_dataarray_state_t *)nmo_object_get_state(object);
-        if (state == NULL) {
-            continue;
-        }
-        /* The arrays vector may move: pass the module by index, read it here */
-        const eng_module_t *owner = &engine->modules.data[module];
-        nmo_status_t status =
-            eng_load_array(engine, owner, eng_module_id(owner, nmo_object_get_id(object)), state);
-        if (status != NMO_OK) {
-            return status;
+    nmo_world_query_desc_t desc = eng_range_query(engine, range, NMO_CID_DATAARRAY, false);
+    nmo_world_iter_t it;
+    nmo_world_query_begin(engine->world, &desc, &it);
+    while (nmo_world_query_next(&it)) {
+        for (uint32_t i = 0; i < it.count; i++) {
+            nmo_world_row_t row = nmo_world_iter_row(&it, i);
+            const nmo_dataarray_state_t *state = nmo_world_row_get(&row, NMO_CID_DATAARRAY);
+            if (state == NULL) {
+                continue;
+            }
+            /* The modules vector may move: read the module here */
+            nmo_status_t status =
+                eng_load_array(engine, &engine->modules.data[range->module], it.ids[i], state);
+            if (status != NMO_OK) {
+                return status;
+            }
         }
     }
     return NMO_OK;
@@ -1765,7 +1761,7 @@ nmo_status_t nmo_engine_array_set_column_type(nmo_engine_t *engine, nmo_object_i
     int32_t column, int32_t type, nmo_guid_t parameter_type)
 {
     eng_array_t *array = eng_find_array(engine, id);
-    if (array == NULL || eng_find_object(engine, id) == NULL) return NMO_ERR_NOT_FOUND;
+    if (array == NULL || !nmo_world_has(engine->world, id)) return NMO_ERR_NOT_FOUND;
     if (column < 0 || (uint32_t)column >= array->column_count) return NMO_ERR_OUT_OF_BOUNDS;
     if (type < CKARRAYTYPE_INT || type > CKARRAYTYPE_PARAMETER) return NMO_ERR_INVALID_ARGUMENT;
 
@@ -1940,21 +1936,16 @@ static nmo_status_t eng_load_group(nmo_engine_t *engine, nmo_object_id_t id,
 
 nmo_status_t eng_load_groups(nmo_engine_t *engine, const eng_range_t *range)
 {
-    int32_t module = range->module;
-    nmo_object_repository_t *repo = engine->modules.data[module].repo;
-    size_t count = repo != NULL ? nmo_object_repository_get_count(repo) : 0u;
-    for (size_t i = 0; i < count; i++) {
-        nmo_object_t *object = nmo_object_repository_get_by_index(repo, i);
-        if (object == NULL || nmo_object_get_class_id(object) != NMO_CID_GROUP ||
-            nmo_object_get_id(object) < range->first || nmo_object_get_id(object) > range->last) {
-            continue;
-        }
-        const eng_module_t *owner = &engine->modules.data[module];
-        nmo_status_t status =
-            eng_load_group(engine, eng_module_id(owner, nmo_object_get_id(object)),
-                           (const nmo_group_state_t *)nmo_object_get_state(object));
-        if (status != NMO_OK) {
-            return status;
+    nmo_world_query_desc_t desc = eng_range_query(engine, range, NMO_CID_GROUP, false);
+    nmo_world_iter_t it;
+    nmo_world_query_begin(engine->world, &desc, &it);
+    while (nmo_world_query_next(&it)) {
+        for (uint32_t i = 0; i < it.count; i++) {
+            nmo_world_row_t row = nmo_world_iter_row(&it, i);
+            nmo_status_t status = eng_load_group(engine, it.ids[i], nmo_world_row_get(&row, NMO_CID_GROUP));
+            if (status != NMO_OK) {
+                return status;
+            }
         }
     }
     return NMO_OK;
@@ -1988,11 +1979,8 @@ bool eng_group_add(nmo_engine_t *engine, nmo_object_id_t group_id, nmo_object_id
     if (group == NULL || object_id == 0 || object_id == group_id) {
         return false;
     }
-    nmo_object_t *object = eng_find_object(engine, object_id);
-    if (object == NULL ||
-        !nmo_type_registry_is_class_derived_from(engine->types,
-                                                 (uint32_t)nmo_object_get_class_id(object),
-                                                 NMO_CID_BEOBJECT)) {
+    nmo_class_id_t class_id = nmo_world_class(engine->world, object_id);
+    if (class_id == 0 || !nmo_type_registry_is_class_derived_from(engine->types, class_id, NMO_CID_BEOBJECT)) {
         return false;
     }
     return eng_group_push(engine, group, object_id);

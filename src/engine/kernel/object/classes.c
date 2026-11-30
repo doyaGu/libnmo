@@ -4,9 +4,7 @@
 
 nmo_class_id_t eng_object_class(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    nmo_object_t *object = id != 0 ? eng_find_object(engine, id)
-                                                   : NULL;
-    return object != NULL ? nmo_object_get_class_id(object) : 0;
+    return nmo_world_class(engine->world, id);
 }
 
 bool eng_is_child_class(nmo_engine_t *engine, nmo_class_id_t class_id, nmo_class_id_t base)

@@ -418,9 +418,9 @@ nmo_status_t nmo_engine_object_rename(nmo_engine_t *engine, nmo_object_id_t id, 
 bool nmo_engine_object_has_root_placement(const nmo_engine_t *engine, nmo_object_id_t id)
 {
     if (engine == NULL) return false;
-    const nmo_3dentity_state_t *entity = eng_object_typed_state(engine, id, CKPGUID_3DENTITY);
+    const nmo_3dentity_state_t *entity = nmo_world_get(engine->world, id, NMO_CID_3DENTITY);
     if (entity != NULL) return nmo_ref_runtime_id(&entity->parent) == 0;
-    const nmo_2dentity_state_t *overlay = eng_object_typed_state(engine, id, CKPGUID_2DENTITY);
+    const nmo_2dentity_state_t *overlay = nmo_world_get(engine->world, id, NMO_CID_2DENTITY);
     return overlay != NULL && (!overlay->has_parent || nmo_ref_runtime_id(&overlay->parent) == 0);
 }
 
@@ -557,18 +557,13 @@ nmo_world_query_desc_t eng_range_query(const nmo_engine_t *engine, const eng_ran
 
 int32_t nmo_engine_object_class(const nmo_engine_t *engine, nmo_object_id_t id)
 {
-    nmo_object_t *object = eng_find_object(engine, id);
-    return object != NULL ? (int32_t)nmo_object_get_class_id(object) : 0;
+    return engine != NULL ? (int32_t)nmo_world_class(engine->world, id) : 0;
 }
 
 int32_t nmo_engine_object_priority(const nmo_engine_t *engine, nmo_object_id_t target)
 {
     if (engine == NULL) return 0;
-    nmo_object_t *object = eng_find_object(engine, target);
-    const nmo_beobject_state_t *state = object != NULL
-        ? (const nmo_beobject_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(engine->types, object,
-                                                                                          CKPGUID_BEOBJECT)
-        : NULL;
+    const nmo_beobject_state_t *state = nmo_world_get(engine->world, target, NMO_CID_BEOBJECT);
     int32_t at = eng_map_get(&engine->object_map, target);
     return at >= 0 ? engine->objects.data[at].priority : state != NULL ? state->priority : 0;
 }

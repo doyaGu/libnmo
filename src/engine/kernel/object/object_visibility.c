@@ -13,9 +13,7 @@ int32_t eng_object_flags(const nmo_engine_t *engine, nmo_object_id_t id)
     if (shown >= 0) {
         return shown;
     }
-    nmo_object_t *object = eng_find_object(engine, id);
-    const nmo_object_state_t *state =
-        object != NULL ? (const nmo_object_state_t *)nmo_object_get_state(object) : NULL;
+    const nmo_object_state_t *state = nmo_world_get(engine->world, id, NMO_CID_OBJECT);
     if (state == NULL) {
         return OBJECT_VISIBLE;
     }
@@ -34,8 +32,7 @@ void eng_show(nmo_engine_t *engine, nmo_object_id_t id, int32_t show)
                     : show == SHOW_HIERARCHICAL_HIDE ? OBJECT_HIERARCHICAL_HIDE
                                                      : 0;
     eng_map_put(&engine->shown, id, flags);
-    nmo_object_t *object = eng_find_object(engine, id);
-    if (object != NULL && nmo_object_get_class_id(object) == NMO_CID_GROUP) {
+    if (nmo_world_class(engine->world, id) == NMO_CID_GROUP) {
         int32_t count = nmo_engine_group_count(engine, id);
         for (int32_t i = 0; i < count; i++) {
             nmo_object_id_t member = nmo_engine_group_object(engine, id, i);

@@ -41,16 +41,18 @@
      CKBEHAVIOR_EXECUTEDLASTFRAME | CKBEHAVIOR_DEACTIVATENEXTFRAME |                        \
      CKBEHAVIOR_RESETNEXTFRAME | CKBEHAVIOR_ACTIVATENEXTFRAME)
 
+/* A build reads the script model of a module's document, in its IDs, and the objects' states
+   from the world */
 typedef struct eng_builder {
     nmo_engine_t *engine;
     const eng_module_t *module;
-    nmo_object_repository_t *repo;
     nmo_object_id_t first, last; /* the document IDs built */
     /* The engine's counts before the document: its first node, IO, link, operation, param */
     size_t node_base, io_base, link_base, op_base, param_base;
 } eng_builder_t;
 
-/* The engine ID of an ID in the document being built */
+/* The engine ID of an ID of the script model (the document being built); an ID a state holds is
+   read through the world (nmo_world_ref_id) */
 #define B_ID(b, id) eng_module_id((b)->module, (id))
 /* Whether an ID of the document is one the build takes */
 #define B_IN(b, id) ((id) >= (b)->first && (id) <= (b)->last)
@@ -196,23 +198,22 @@ static bool eng_param_load_value(const eng_module_t *module, eng_param_t *param,
     return true;
 }
 
-/* The engine index of parameter `id` of the document, loading it (and what it reads or writes) once. */
+/* The engine index of parameter `id` (an engine ID), loading it (and what it reads or writes) once. */
 static int32_t eng_load_param(eng_builder_t *b, nmo_object_id_t id)
 {
     nmo_engine_t *engine = b->engine;
     if (id == 0) {
         return -1;
     }
-    int32_t existing = eng_map_get(&engine->param_map, B_ID(b, id));
+    int32_t existing = eng_map_get(&engine->param_map, id);
     if (existing >= 0) {
         return existing;
     }
-    nmo_object_t *object = nmo_object_repository_find_by_id(b->repo, id);
-    const void *state = object != NULL ? nmo_object_get_state(object) : NULL;
+    nmo_class_id_t class_id = nmo_world_class(engine->world, id);
+    const void *state = nmo_world_get(engine->world, id, class_id);
     if (state == NULL) {
         return -1;
     }
-    nmo_class_id_t class_id = nmo_object_get_class_id(object);
     if (class_id != NMO_CID_PARAMETERIN && class_id != NMO_CID_PARAMETEROUT &&
         class_id != NMO_CID_PARAMETERLOCAL && class_id != NMO_CID_PARAMETER) {
         return -1;
@@ -223,12 +224,12 @@ static int32_t eng_load_param(eng_builder_t *b, nmo_object_id_t id)
         return -2;
     }
     int32_t index = (int32_t)(engine->params.count - 1u);
-    param->id = B_ID(b, id);
+    param->id = id;
     param->data_allocator = engine->region_storage;
     param->source = -1;
     param->owner_node = -1;
     param->operation = -1;
-    if (!eng_map_put(&engine->param_map, B_ID(b, id), index)) {
+    if (!eng_map_put(&engine->param_map, id, index)) {
         return -2;
     }
 
@@ -239,7 +240,7 @@ static int32_t eng_load_param(eng_builder_t *b, nmo_object_id_t id)
         param->type_desc = nmo_type_registry_find_by_guid(engine->types, param->type);
         param->shared = pin->is_shared != 0;
         param->disabled = pin->is_disabled != 0;
-        int32_t source = eng_load_param(b, nmo_parameterin_source_id(pin));
+        int32_t source = eng_load_param(b, nmo_world_ref_id(engine->world, id, nmo_parameterin_source_id(pin)));
         if (source == -2) {
             return -2;
         }
@@ -253,17 +254,17 @@ static int32_t eng_load_param(eng_builder_t *b, nmo_object_id_t id)
                                                        : ENG_PARAM_PLAIN;
     param->type = base->type_guid;
     param->type_desc = nmo_type_registry_find_by_guid(engine->types, param->type);
-    param->disabled = (object->flags & CK_PARAMETERIN_DISABLED) != 0;
+    uint32_t flags = nmo_world_flags(engine->world, id);
+    param->disabled = (flags & CK_PARAMETERIN_DISABLED) != 0;
     if (!eng_param_load_value(b->module, param, base)) {
         return -2;
     }
     if (class_id == NMO_CID_PARAMETERLOCAL) {
         const nmo_parameterlocal_state_t *local = (const nmo_parameterlocal_state_t *)state;
-        param->setting = local->is_setting || (object->flags & CK_PARAMETEROUT_SETTINGS) != 0;
+        param->setting = local->is_setting || (flags & CK_PARAMETEROUT_SETTINGS) != 0;
         if (local->is_myself) {
-            nmo_object_id_t owner = nmo_parameterlocal_owner_id(local);
             param->myself = true;
-            param->myself_of = owner != 0 ? B_ID(b, owner) : 0;
+            param->myself_of = nmo_world_ref_id(engine->world, id, nmo_parameterlocal_owner_id(local));
         }
     }
     if (class_id != NMO_CID_PARAMETEROUT) {
@@ -273,7 +274,7 @@ static int32_t eng_load_param(eng_builder_t *b, nmo_object_id_t id)
     /* An output writes its destinations: load them, then record their indexes */
     const nmo_parameterout_state_t *pout = (const nmo_parameterout_state_t *)state;
     for (uint32_t i = 0; i < pout->destination_count; i++) {
-        if (eng_load_param(b, nmo_parameterout_destination_id(pout, i)) == -2) {
+        if (eng_load_param(b, nmo_world_ref_id(engine->world, id, nmo_parameterout_destination_id(pout, i))) == -2) {
             return -2;
         }
     }
@@ -283,8 +284,8 @@ static int32_t eng_load_param(eng_builder_t *b, nmo_object_id_t id)
     }
     uint32_t count = 0;
     for (uint32_t i = 0; i < pout->destination_count; i++) {
-        int32_t dest =
-            eng_map_get(&engine->param_map, B_ID(b, nmo_parameterout_destination_id(pout, i)));
+        nmo_object_id_t destination = nmo_world_ref_id(engine->world, id, nmo_parameterout_destination_id(pout, i));
+        int32_t dest = eng_map_get(&engine->param_map, destination);
         if (dest >= 0 && dest != index) {
             engine->indexes.data[first + count++] = dest;
         }
@@ -297,23 +298,23 @@ static int32_t eng_load_param(eng_builder_t *b, nmo_object_id_t id)
 
 nmo_status_t eng_load_parameter_object(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    nmo_object_id_t local;
-    const eng_module_t *module = eng_module_of(engine, id, &local);
+    const eng_module_t *module = eng_module_of(engine, id, NULL);
     if (module == NULL) return NMO_ERR_NOT_FOUND;
-    eng_builder_t builder = {.engine = engine, .module = module, .repo = module->repo};
-    int32_t index = eng_load_param(&builder, local);
+    eng_builder_t builder = {.engine = engine, .module = module};
+    int32_t index = eng_load_param(&builder, id);
     if (index == -2) return NMO_ERR_NOMEM;
     return index >= 0 && eng_live_value_parameter(engine, id) != NULL ? NMO_OK : NMO_ERR_NOT_FOUND;
 }
 
-/* Load the parameters of a reference array into index slots; false on OOM. */
-static bool eng_load_param_array(eng_builder_t *b, const nmo_array_t *array, uint32_t *out_first,
-                                 uint32_t *out_count)
+/* Load the parameters of a reference array of `holder`'s state into index slots; false on OOM. */
+static bool eng_load_param_array(eng_builder_t *b, nmo_object_id_t holder, const nmo_array_t *array,
+                                 uint32_t *out_first, uint32_t *out_count)
 {
     nmo_engine_t *engine = b->engine;
     size_t count = array != NULL ? array->count : 0u;
     for (size_t i = 0; i < count; i++) {
-        if (eng_load_param(b, nmo_behavior_ref_array_get_id(array, i)) == -2) {
+        nmo_object_id_t id = nmo_world_ref_id(engine->world, holder, nmo_behavior_ref_array_get_id(array, i));
+        if (eng_load_param(b, id) == -2) {
             return false;
         }
     }
@@ -322,8 +323,8 @@ static bool eng_load_param_array(eng_builder_t *b, const nmo_array_t *array, uin
         return false;
     }
     for (size_t i = 0; i < count; i++) {
-        engine->indexes.data[first + i] =
-            eng_map_get(&engine->param_map, B_ID(b, nmo_behavior_ref_array_get_id(array, i)));
+        nmo_object_id_t id = nmo_world_ref_id(engine->world, holder, nmo_behavior_ref_array_get_id(array, i));
+        engine->indexes.data[first + i] = eng_map_get(&engine->param_map, id);
     }
     *out_first = first;
     *out_count = (uint32_t)count;
@@ -336,11 +337,9 @@ static bool eng_load_param_array(eng_builder_t *b, const nmo_array_t *array, uin
 
 static const nmo_behavior_state_t *eng_behavior_state(eng_builder_t *b, nmo_object_id_t id)
 {
-    nmo_object_t *object = nmo_object_repository_find_by_id(b->repo, id);
-    if (object == NULL || nmo_object_get_class_id(object) != NMO_CID_BEHAVIOR) {
-        return NULL;
-    }
-    return (const nmo_behavior_state_t *)nmo_object_get_state(object);
+    nmo_object_id_t behavior = B_ID(b, id);
+    return nmo_world_class(b->engine->world, behavior) == NMO_CID_BEHAVIOR
+               ? nmo_world_get(b->engine->world, behavior, NMO_CID_BEHAVIOR) : NULL;
 }
 
 static nmo_status_t eng_build_nodes(eng_builder_t *b)
@@ -385,9 +384,9 @@ static nmo_status_t eng_build_nodes(eng_builder_t *b)
         io->id = B_ID(b, ios[i].id);
         io->node = eng_map_get(&engine->node_map, B_ID(b, ios[i].node_id));
         io->is_output = ios[i].is_output;
-        nmo_object_t *object = nmo_object_repository_find_by_id(b->repo, ios[i].id);
-        const nmo_behaviorio_state_t *state = nmo_object_get_class_id(object) == NMO_CID_BEHAVIORIO
-                                                  ? nmo_object_get_state(object) : NULL;
+        const nmo_behaviorio_state_t *state =
+            nmo_world_class(engine->world, io->id) == NMO_CID_BEHAVIORIO
+                ? nmo_world_get(engine->world, io->id, NMO_CID_BEHAVIORIO) : NULL;
         io->active = state != NULL && (state->old_flags & NMO_BEHAVIORIO_OLD_ACTIVE) != 0;
     }
     /* The engine index of each model link (a graph's links are built together) */
@@ -428,8 +427,8 @@ static nmo_status_t eng_build_nodes(eng_builder_t *b)
         op->id = B_ID(b, ops[i].id);
         op->guid = ops[i].operation_guid;
         nmo_object_id_t in1 = ops[i].input1_id, in2 = ops[i].input2_id, out = ops[i].output_id;
-        int32_t p1 = eng_load_param(b, in1), p2 = eng_load_param(b, in2);
-        int32_t po = eng_load_param(b, out);
+        int32_t p1 = eng_load_param(b, B_ID(b, in1)), p2 = eng_load_param(b, B_ID(b, in2));
+        int32_t po = eng_load_param(b, B_ID(b, out));
         if (p1 == -2 || p2 == -2 || po == -2) {
             status = NMO_ERR_NOMEM;
             break;
@@ -476,10 +475,13 @@ static nmo_status_t eng_build_nodes(eng_builder_t *b)
         }
         uint32_t first_pin = 0, pin_count = 0, first_pout = 0, pout_count = 0;
         uint32_t first_local = 0, local_count = 0;
-        if (!eng_load_param_array(b, &state->in_parameters, &first_pin, &pin_count) ||
-            !eng_load_param_array(b, &state->out_parameters, &first_pout, &pout_count) ||
-            !eng_load_param_array(b, &state->local_parameters, &first_local, &local_count) ||
-            eng_load_param(b, nmo_behavior_target_parameter_id(state)) == -2) {
+        nmo_object_id_t behavior = B_ID(b, mnode->id);
+        nmo_object_id_t target_id =
+            nmo_world_ref_id(engine->world, behavior, nmo_behavior_target_parameter_id(state));
+        if (!eng_load_param_array(b, behavior, &state->in_parameters, &first_pin, &pin_count) ||
+            !eng_load_param_array(b, behavior, &state->out_parameters, &first_pout, &pout_count) ||
+            !eng_load_param_array(b, behavior, &state->local_parameters, &first_local, &local_count) ||
+            eng_load_param(b, target_id) == -2) {
             status = NMO_ERR_NOMEM;
             break;
         }
@@ -519,8 +521,7 @@ static nmo_status_t eng_build_nodes(eng_builder_t *b)
                 }
             }
         }
-        nmo_object_id_t target_id = nmo_behavior_target_parameter_id(state);
-        node->target = target_id != 0 ? eng_map_get(&engine->param_map, B_ID(b, target_id)) : -1;
+        node->target = target_id != 0 ? eng_map_get(&engine->param_map, target_id) : -1;
         if (node->target >= 0) engine->params.data[node->target].owner_node = index;
         node->first_child = first_child;
         node->child_count = (uint32_t)mnode->child_count;
@@ -593,14 +594,18 @@ static nmo_status_t eng_build_io_links(const eng_builder_t *b)
     }
     /* CKBehaviorLink::PostLoad registers each link in file object order.
        A graph's own link array is still used for its entry scan. */
-    for (size_t i = 0, count = nmo_object_repository_get_count(b->repo); i < count; i++) {
-        nmo_object_t *object = nmo_object_repository_get_by_index(b->repo, i);
-        nmo_object_id_t id = nmo_object_get_id(object);
-        if (!B_IN(b, id)) continue;
-        int32_t link = eng_map_get(&links, B_ID(b, id));
-        if (link < 0) continue;
-        eng_io_t *io = &engine->ios.data[engine->links.data[link].source];
-        engine->indexes.data[io->first_link + io->link_count++] = link;
+    nmo_world_query_desc_t built = {
+        .order = NMO_WORLD_ORDER_ENGINE, .first_id = B_ID(b, b->first), .last_id = B_ID(b, b->last),
+    };
+    nmo_world_iter_t it;
+    nmo_world_query_begin(engine->world, &built, &it);
+    while (nmo_world_query_next(&it)) {
+        for (uint32_t i = 0; i < it.count; i++) {
+            int32_t link = eng_map_get(&links, it.ids[i]);
+            if (link < 0) continue;
+            eng_io_t *io = &engine->ios.data[engine->links.data[link].source];
+            engine->indexes.data[io->first_link + io->link_count++] = link;
+        }
     }
 done:
     free(links.slots);
@@ -660,12 +665,7 @@ static nmo_status_t eng_build_objects(eng_builder_t *b)
         object->id = B_ID(b, list[i].owner_id);
         object->order = (uint32_t)(engine->objects.count - 1u);
         object->active = true;
-        nmo_object_t *owner = nmo_object_repository_find_by_id(b->repo, list[i].owner_id);
-        const nmo_beobject_state_t *be =
-            owner != NULL ? (const nmo_beobject_state_t *)
-                                nmo_type_query_object_get_ancestor_state_by_guid(
-                                    engine->types, owner, CKPGUID_BEOBJECT)
-                          : NULL;
+        const nmo_beobject_state_t *be = nmo_world_get(engine->world, object->id, NMO_CID_BEOBJECT);
         object->priority = be != NULL ? be->priority : 0;
     }
     for (size_t o = first_object; o < engine->objects.count; o++) {
@@ -709,7 +709,6 @@ nmo_status_t eng_build_module(nmo_engine_t *engine, const eng_range_t *range)
     eng_builder_t b = {
         .engine = engine,
         .module = &engine->modules.data[range->module],
-        .repo = engine->modules.data[range->module].repo,
         .first = range->first,
         .last = range->last,
         .node_base = engine->nodes.count,
@@ -718,7 +717,7 @@ nmo_status_t eng_build_module(nmo_engine_t *engine, const eng_range_t *range)
         .op_base = engine->operations.count,
         .param_base = engine->params.count,
     };
-    if (b.repo == NULL || engine->types == NULL) {
+    if (b.module->repo == NULL || engine->types == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
     nmo_status_t status = eng_build_nodes(&b);
