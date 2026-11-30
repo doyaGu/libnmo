@@ -924,6 +924,7 @@ static nmo_status_t copy_session(nmo_engine_t *engine, int32_t source,
         copies[indices[i]] = eng_module_id(&engine->modules.data[copied_module], locals[i]);
         if (dynamic) eng_mark_dynamic(engine, copies[indices[i]]);
     }
+    eng_world_check_names(engine, copied_module, locals[0], locals[count - 1u]);
 done:
     nmo_free(allocator, indices);
     nmo_free(allocator, locals);

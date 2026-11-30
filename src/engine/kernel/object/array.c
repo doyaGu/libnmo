@@ -1733,8 +1733,8 @@ static void publish_column_parameter(nmo_engine_t *engine, column_cell_change_t 
     eng_cell_t *cell = &change->next;
     eng_param_t *param = eng_live_value_parameter(engine, cell->parameter);
     if (create) {
-        nmo_object_t *object = eng_find_object(engine, cell->parameter);
-        nmo_parameterout_state_t *state = nmo_object_get_state(object);
+        nmo_parameterout_state_t *state =
+            nmo_world_get_mut(engine->world, cell->parameter, NMO_CID_PARAMETEROUT);
         state->base.type_guid = cell->param_type;
         eng_map_put(&engine->param_map, cell->parameter, (int32_t)engine->params.count);
         param = &engine->params.data[engine->params.count++];
@@ -2110,7 +2110,9 @@ static void discard_shortcut_object(nmo_engine_t *engine, nmo_object_id_t id)
 {
     nmo_object_id_t local;
     const eng_module_t *module = eng_module_of(engine, id, &local);
-    if (module != NULL) nmo_object_repository_remove(module->repo, local);
+    if (module != NULL && nmo_object_repository_remove(module->repo, local) == NMO_OK) {
+        eng_world_check_discard(engine, id);
+    }
 }
 
 static void release_shortcut_copies(nmo_engine_t *engine, eng_array_shortcut_copy_t *copies)
@@ -2212,8 +2214,8 @@ void eng_apply_array_shortcuts(nmo_engine_t *engine, eng_array_shortcut_copy_t *
                              source->id, source->data, source->size, source->type);
         copy->data = NULL;
         eng_map_put(&engine->destroyed, copy->replacement, -1);
-        nmo_object_t *object = eng_find_object(engine, copy->replacement);
-        nmo_parameterout_state_t *state = nmo_object_get_state(object);
+        nmo_parameterout_state_t *state =
+            nmo_world_get_mut(engine->world, copy->replacement, NMO_CID_PARAMETEROUT);
         if (state != NULL) state->base.type_guid = replacement->type;
         *cell = (eng_cell_t){.parameter = copy->replacement, .owns_parameter = true};
         copy->replacement = 0;

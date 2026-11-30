@@ -360,6 +360,61 @@ TEST(engine_world, the_check_sees_a_write_past_the_world)
     world_fixture_close(&f);
 }
 
+/* A pointer get_mut gave is written after another read of its object: the state is not
+   compared until the frame ends and copies it again */
+TEST(engine_world, a_state_written_after_a_read_waits_for_the_frame_end)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    world_fixture_t f = {0};
+    ASSERT_TRUE(checked_fixture_open(&f));
+    nmo_object_id_t *ids = NULL;
+    ASSERT_GT(walk(f.world, (nmo_world_query_desc_t){.class_id = NMO_CID_3DENTITY,
+                                                     .derived = true}, &ids), (size_t)0);
+    nmo_object_id_t id = ids[0];
+    free(ids);
+    ASSERT_GT(walk(f.world, (nmo_world_query_desc_t){0}, &ids), (size_t)1);
+    nmo_object_id_t other = ids[0] != id ? ids[0] : ids[1];
+    free(ids);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
+    nmo_3dentity_state_t *state = nmo_world_get_mut(f.world, id, NMO_CID_3DENTITY);
+    ASSERT_NOT_NULL(state);
+    (void)nmo_world_get(f.world, id, NMO_CID_3DENTITY);
+    state->parent = nmo_ref_from_id(other); /* module 0: its IDs are the engine's */
+    ASSERT_EQ(other, nmo_world_ref(f.world, id, &state->parent));
+    ASSERT_EQ((uint64_t)0, nmo_engine_world_check_differences(f.engine, NULL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.667f));
+    state = nmo_world_get_mut(f.world, id, NMO_CID_3DENTITY);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.667f));
+    uint64_t before = 0, after = 0;
+    (void)nmo_engine_world_check_differences(f.engine, &before);
+    ASSERT_EQ(other, nmo_world_ref(f.world, id, &state->parent));
+    ASSERT_EQ((uint64_t)0, nmo_engine_world_check_differences(f.engine, &after));
+    ASSERT_EQ(before + 1, after); /* compared, now that the copy is fresh */
+    world_fixture_close(&f);
+}
+
+/* An engine over an empty document opens no window; the check goes on */
+TEST(engine_world, an_empty_document_takes_no_window)
+{
+    nmo_context_t *ctx = nmo_context_create(NULL);
+    ASSERT_NOT_NULL(ctx);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
+    nmo_engine_options_t options = nmo_engine_options_default();
+    options.checks = NMO_ENGINE_CHECK_WORLD;
+    nmo_engine_t *engine = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_create(document, &options, &engine));
+    nmo_world_t *world = nmo_engine_world(engine);
+    uint64_t before = 0, after = 0;
+    ASSERT_EQ((uint64_t)0, nmo_engine_world_check_differences(engine, &before));
+    ASSERT_FALSE(nmo_world_has(world, 1));
+    ASSERT_EQ((uint64_t)0, nmo_engine_world_check_differences(engine, &after));
+    ASSERT_EQ(before + 1, after); /* still compared */
+    nmo_engine_destroy(engine);
+    nmo_document_release(document);
+    nmo_context_release(ctx);
+}
+
 TEST(engine_world, nothing_is_checked_without_the_option)
 {
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
@@ -418,6 +473,8 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_world, every_class_walks_in_engine_order);
     REGISTER_TEST(engine_world, the_storage_world_answers_alike_under_the_check);
     REGISTER_TEST(engine_world, the_check_sees_a_write_past_the_world);
+    REGISTER_TEST(engine_world, a_state_written_after_a_read_waits_for_the_frame_end);
+    REGISTER_TEST(engine_world, an_empty_document_takes_no_window);
     REGISTER_TEST(engine_world, nothing_is_checked_without_the_option);
     REGISTER_TEST(engine_world, structure_calls_are_refused);
     REGISTER_TEST(engine_world, no_world_answers_nothing);

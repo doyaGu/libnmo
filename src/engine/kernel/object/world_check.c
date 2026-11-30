@@ -8,18 +8,24 @@
  * The storage world gets every window the engine opens, in the same order, so
  * the IDs agree, and the objects in it: a module's document range when the
  * module opens, then each object made or copied into a window, each object
- * taken out of a document. Records written through the world are written to
- * both; a state written through nmo_world_get_mut is copied again before its
- * object is next compared. Objects the engine destroys or hides stay in the
- * storage world and are filtered by the engine's destroyed map, as the
+ * taken out of a document, each rename. Records written through the world are
+ * written to both. An object whose state is written through nmo_world_get_mut
+ * stays marked until the frame ends, when its state is copied again; until
+ * then its state is not compared. Objects the engine destroys or hides stay in
+ * the storage world and are filtered by the engine's destroyed map, as the
  * documents' answers are.
+ *
+ * What the check keeps beside the storage world (the marks, whether the IDs
+ * went apart) lives where the storage world does, the engine's runtime storage,
+ * so a region restore brings them back together; only the counts of what was
+ * compared and found live in host memory and survive restores.
  *
  * Compared: presence, class, flags, name, layers, rows, references held in a
  * state's own bytes (the document's translated ID against the storage's), and
  * every walk's objects in order, at the walk's start. A state's values are the
  * load's copies by construction and are not compared. A difference is written
- * to stderr (the first CHECK_REPORT_LIMIT) and counted; when the windows go
- * apart, nothing more is compared.
+ * to stderr (the first CHECK_REPORT_LIMIT) and counted, and the run goes on;
+ * when the windows go apart, nothing more is compared.
  */
 
 #include "../../engine_internal.h"
@@ -32,13 +38,19 @@
 
 #define CHECK_REPORT_LIMIT 40u
 
+/* Host memory: kept across region restores */
+typedef struct check_counts {
+    uint64_t compared, differences;
+} check_counts_t;
+
+/* The engine's runtime storage, beside the storage world it describes */
 struct eng_world_check {
     nmo_world_t *storage;
-    nmo_object_id_t writing;           /* get_mut's object between its writable and get */
-    nmo_object_id_t *dirty;            /* written through get_mut since last copied */
+    nmo_allocator_t *allocator;        /* the engine's runtime allocator */
+    nmo_object_id_t *dirty;            /* written through get_mut this frame */
     size_t dirty_count, dirty_capacity;
-    uint64_t compared, differences;
     bool broken;                       /* the IDs went apart */
+    check_counts_t *counts;
 };
 
 static const nmo_world_backend_t *const documents = &eng_document_world_backend;
@@ -51,8 +63,8 @@ static nmo_engine_t *engine_of(const nmo_world_t *world)
 static void differ(eng_world_check_t *check, const char *what, nmo_object_id_t id,
                    const char *format, ...)
 {
-    check->differences++;
-    if (check->differences > CHECK_REPORT_LIMIT) return;
+    check->counts->differences++;
+    if (check->counts->differences > CHECK_REPORT_LIMIT) return;
     fprintf(stderr, "world check: %s, object %u: ", what, id);
     va_list args;
     va_start(args, format);
@@ -67,6 +79,13 @@ static eng_world_check_t *checking(const nmo_world_t *world)
     const nmo_engine_t *engine = engine_of(world);
     eng_world_check_t *check = engine->world_check;
     return check != NULL && !check->broken && !engine->ending ? check : NULL;
+}
+
+/* The check, when the storage world is kept in step now */
+static eng_world_check_t *mirroring(const nmo_engine_t *engine)
+{
+    eng_world_check_t *check = engine->world_check;
+    return check != NULL && !check->broken ? check : NULL;
 }
 
 static bool hidden(const nmo_engine_t *engine, nmo_object_id_t id)
@@ -94,49 +113,55 @@ static nmo_object_id_t map_local(void *user, nmo_object_id_t local)
     return eng_module_id(&map->engine->modules.data[map->module], local);
 }
 
-static bool find_dirty(const eng_world_check_t *check, nmo_object_id_t id, size_t *out_at)
+static bool is_dirty(const eng_world_check_t *check, nmo_object_id_t id)
 {
     for (size_t i = 0; i < check->dirty_count; i++) {
-        if (check->dirty[i] == id) {
-            *out_at = i;
-            return true;
-        }
+        if (check->dirty[i] == id) return true;
     }
     return false;
 }
 
 static void mark_dirty(eng_world_check_t *check, nmo_object_id_t id)
 {
-    size_t at = 0;
-    if (find_dirty(check, id, &at)) return;
+    if (is_dirty(check, id)) return;
     if (check->dirty_count == check->dirty_capacity) {
         size_t capacity = check->dirty_capacity ? check->dirty_capacity * 2 : 16;
-        nmo_object_id_t *grown = realloc(check->dirty, capacity * sizeof(*grown));
+        nmo_object_id_t *grown = nmo_alloc(check->allocator, capacity * sizeof(*grown),
+                                           _Alignof(nmo_object_id_t));
         if (grown == NULL) {
             check->broken = true;
             return;
         }
+        if (check->dirty_count != 0) {
+            memcpy(grown, check->dirty, check->dirty_count * sizeof(*grown));
+        }
+        if (check->dirty != NULL) nmo_free(check->allocator, check->dirty);
         check->dirty = grown;
         check->dirty_capacity = capacity;
     }
     check->dirty[check->dirty_count++] = id;
 }
 
-/* Copy the document's state of an object written since it was last copied */
-static void sync(eng_world_check_t *check, const nmo_engine_t *engine, nmo_object_id_t id)
+/* Copy the document's state of a written object again */
+static void copy_again(eng_world_check_t *check, const nmo_engine_t *engine, nmo_object_id_t id)
 {
-    size_t at = 0;
-    if (check->writing == id || !find_dirty(check, id, &at)) return;
-    check->dirty[at] = check->dirty[--check->dirty_count];
     nmo_object_id_t local = 0;
     const eng_module_t *module = eng_module_of(engine, id, &local);
     const nmo_object_t *object =
         module != NULL ? nmo_object_repository_find_by_id(module->repo, local) : NULL;
-    if (object == NULL) return;
+    if (object == NULL || !nmo_world_has(check->storage, id)) return;
     module_map_t map = {engine, (int32_t)(module - engine->modules.data)};
     nmo_status_t status =
         nmo_world_storage_copy_state(check->storage, id, object, map_local, &map);
     if (status != NMO_OK) differ(check, "state copy", id, "status %d", (int)status);
+}
+
+void eng_world_check_frame_end(nmo_engine_t *engine)
+{
+    eng_world_check_t *check = mirroring(engine);
+    if (check == NULL) return;
+    for (size_t i = 0; i < check->dirty_count; i++) copy_again(check, engine, check->dirty[i]);
+    check->dirty_count = 0;
 }
 
 /* Load the module's objects [first, last] into the storage world, `at` as for a load */
@@ -159,9 +184,10 @@ static nmo_status_t load_range(eng_world_check_t *check, const nmo_engine_t *eng
 
 void eng_world_check_module(nmo_engine_t *engine, int32_t index)
 {
-    eng_world_check_t *check = engine->world_check;
-    if (check == NULL || check->broken) return;
+    eng_world_check_t *check = mirroring(engine);
     const eng_module_t *module = &engine->modules.data[index];
+    /* An empty document's module takes no IDs */
+    if (check == NULL || module->last_local < module->first_local) return;
     nmo_object_id_t expected = module->offset + module->first_local, first = 0;
     nmo_status_t status = load_range(check, engine, index, module->first_local,
                                      module->last_local, 0, &first);
@@ -175,19 +201,42 @@ void eng_world_check_module(nmo_engine_t *engine, int32_t index)
 void eng_world_check_objects(nmo_engine_t *engine, int32_t index, nmo_object_id_t first,
                              nmo_object_id_t last)
 {
-    eng_world_check_t *check = engine->world_check;
-    if (check == NULL || check->broken) return;
+    eng_world_check_t *check = mirroring(engine);
+    if (check == NULL) return;
     nmo_object_id_t at = eng_module_id(&engine->modules.data[index], first), out = 0;
     nmo_status_t status = load_range(check, engine, index, first, last, at, &out);
     if (status != NMO_OK) differ(check, "new objects", at, "status %d", (int)status);
 }
 
+void eng_world_check_names(nmo_engine_t *engine, int32_t index, nmo_object_id_t first,
+                           nmo_object_id_t last)
+{
+    const eng_module_t *module = &engine->modules.data[index];
+    if (mirroring(engine) == NULL || module->repo == NULL || first == 0) return;
+    for (nmo_object_id_t local = first; local <= last; local++) {
+        const nmo_object_t *object = nmo_object_repository_find_by_id(module->repo, local);
+        if (object != NULL) {
+            eng_world_check_rename(engine, eng_module_id(module, local),
+                                   nmo_object_get_name(object));
+        }
+        if (local == last) break;
+    }
+}
+
 void eng_world_check_discard(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    eng_world_check_t *check = engine->world_check;
-    if (check == NULL || check->broken) return;
+    eng_world_check_t *check = mirroring(engine);
+    if (check == NULL) return;
     nmo_status_t status = nmo_world_remove(check->storage, id);
     if (status != NMO_OK) differ(check, "discard", id, "status %d", (int)status);
+}
+
+void eng_world_check_rename(nmo_engine_t *engine, nmo_object_id_t id, const char *name)
+{
+    eng_world_check_t *check = mirroring(engine);
+    if (check == NULL) return;
+    nmo_status_t status = nmo_world_set_name(check->storage, id, name);
+    if (status != NMO_OK) differ(check, "rename", id, "status %d", (int)status);
 }
 
 /* ---- comparing answers ---- */
@@ -208,10 +257,9 @@ static bool check_resolve(const nmo_world_t *world, nmo_object_id_t id, nmo_worl
     eng_world_check_t *check = checking(world);
     if (check == NULL) return found;
     const nmo_engine_t *engine = engine_of(world);
-    sync(check, engine, id);
     nmo_world_row_t row;
     bool stored = storage_has(check, engine, id) && nmo_world_resolve(check->storage, id, &row);
-    check->compared++;
+    check->counts->compared++;
     if (found != stored) {
         differ(check, "resolve", id, "documents %d, storage %d", found, stored);
     } else if (found && (out->class_id != row.class_id ||
@@ -230,7 +278,7 @@ static nmo_class_id_t check_class_of(const nmo_world_t *world, nmo_object_id_t i
     const nmo_engine_t *engine = engine_of(world);
     nmo_class_id_t stored = storage_has(check, engine, id) ? nmo_world_class(check->storage, id)
                                                            : 0u;
-    check->compared++;
+    check->counts->compared++;
     if (class_id != stored) {
         differ(check, "class", id, "documents %u, storage %u", class_id, stored);
     }
@@ -244,7 +292,7 @@ static uint32_t check_flags(const nmo_world_t *world, nmo_object_id_t id)
     if (check == NULL) return flags;
     const nmo_engine_t *engine = engine_of(world);
     uint32_t stored = storage_has(check, engine, id) ? nmo_world_flags(check->storage, id) : 0u;
-    check->compared++;
+    check->counts->compared++;
     if (flags != stored) differ(check, "flags", id, "documents %#x, storage %#x", flags, stored);
     return flags;
 }
@@ -262,7 +310,7 @@ static const char *check_name(const nmo_world_t *world, nmo_object_id_t id)
     if (check == NULL) return name;
     const nmo_engine_t *engine = engine_of(world);
     const char *stored = storage_has(check, engine, id) ? nmo_world_name(check->storage, id) : NULL;
-    check->compared++;
+    check->counts->compared++;
     if (!same_name(name, stored)) {
         differ(check, "name", id, "documents \"%s\", storage \"%s\"", name ? name : "",
                stored ? stored : "");
@@ -276,19 +324,18 @@ static void *check_get(const nmo_world_t *world, nmo_object_id_t id, nmo_compone
     eng_world_check_t *check = checking(world);
     if (check == NULL) return data;
     const nmo_engine_t *engine = engine_of(world);
-    sync(check, engine, id);
     bool stored = storage_has(check, engine, id) && nmo_world_get(check->storage, id, c) != NULL;
-    check->compared++;
+    check->counts->compared++;
     if ((data != NULL) != stored) {
         differ(check, "component", id, "component %u: documents %d, storage %d", (unsigned)c,
                data != NULL, stored);
     }
-    if (check->writing == id) check->writing = 0;
     return data;
 }
 
 /* A reference in the holder's own state bytes is compared with the same bytes of the
-   storage's copy; one in an array the state points to is not */
+   storage's copy; one in an array the state points to is not, nor one of a state written
+   this frame */
 static nmo_object_id_t check_ref(const nmo_world_t *world, nmo_object_id_t holder,
                                  const nmo_ref_t *ref)
 {
@@ -299,8 +346,10 @@ static nmo_object_id_t check_ref(const nmo_world_t *world, nmo_object_id_t holde
     const nmo_object_t *object = eng_find_object(engine, holder);
     const uint8_t *state = object != NULL ? object->state : NULL;
     const uint8_t *at = (const uint8_t *)ref;
-    if (state == NULL || at < state || at + sizeof(*ref) > state + object->state_size) return id;
-    sync(check, engine, holder);
+    if (state == NULL || at < state || at + sizeof(*ref) > state + object->state_size ||
+        is_dirty(check, holder)) {
+        return id;
+    }
     nmo_world_row_t row;
     const uint8_t *copy = nmo_world_resolve(check->storage, holder, &row) ? row_state(&row) : NULL;
     if (copy == NULL) return id;
@@ -308,7 +357,7 @@ static nmo_object_id_t check_ref(const nmo_world_t *world, nmo_object_id_t holde
     memcpy(&mirror, copy + (at - state), sizeof(mirror));
     nmo_object_id_t stored = nmo_ref_runtime_id(&mirror);
     if (stored != 0 && !storage_has(check, engine, stored)) stored = 0;
-    check->compared++;
+    check->counts->compared++;
     if (id != stored) {
         differ(check, "reference", holder, "at byte %zu: documents %u, storage %u",
                (size_t)(at - state), id, stored);
@@ -368,7 +417,7 @@ static void compare_walk(eng_world_check_t *check, const nmo_world_t *world,
             }
         }
     }
-    check->compared++;
+    check->counts->compared++;
     if (ok) {
         size_t n = from_documents.count < from_storage.count ? from_documents.count
                                                              : from_storage.count;
@@ -412,27 +461,24 @@ static bool check_writable(nmo_world_t *world, nmo_object_id_t id)
 {
     bool writable = documents->writable(world, id);
     eng_world_check_t *check = checking(world);
-    if (check != NULL && writable) {
-        sync(check, engine_of(world), id);
-        mark_dirty(check, id);
-        check->writing = id;
-    }
+    if (check != NULL && writable) mark_dirty(check, id);
     return writable;
 }
 
 static nmo_status_t check_set_name(nmo_world_t *world, nmo_object_id_t id, const char *name)
 {
     nmo_status_t status = documents->set_name(world, id, name);
-    eng_world_check_t *check = engine_of(world)->world_check;
-    if (check != NULL && status == NMO_OK) (void)nmo_world_set_name(check->storage, id, name);
+    if (status == NMO_OK) eng_world_check_rename(engine_of(world), id, name);
     return status;
 }
 
 static nmo_status_t check_set_flags(nmo_world_t *world, nmo_object_id_t id, uint32_t flags)
 {
     nmo_status_t status = documents->set_flags(world, id, flags);
-    eng_world_check_t *check = engine_of(world)->world_check;
-    if (check != NULL && status == NMO_OK) (void)nmo_world_set_flags(check->storage, id, flags);
+    eng_world_check_t *check = mirroring(engine_of(world));
+    nmo_status_t mirrored = check != NULL && status == NMO_OK
+                                ? nmo_world_set_flags(check->storage, id, flags) : NMO_OK;
+    if (mirrored != NMO_OK) differ(check, "flags", id, "storage write status %d", (int)mirrored);
     return status;
 }
 
@@ -442,8 +488,9 @@ static void check_destroy(nmo_world_t *world)
     eng_world_check_t *check = engine->world_check;
     if (check == NULL) return;
     nmo_world_destroy(check->storage);
-    free(check->dirty);
-    free(check);
+    if (check->dirty != NULL) nmo_free(check->allocator, check->dirty);
+    free(check->counts);
+    nmo_free(check->allocator, check);
     engine->world_check = NULL;
 }
 
@@ -467,8 +514,15 @@ nmo_status_t eng_world_open(nmo_engine_t *engine)
         return nmo_world_create_backed(engine->types, engine->runtime_allocator,
                                        &eng_document_world_backend, engine, &engine->world);
     }
-    eng_world_check_t *check = calloc(1, sizeof(*check));
-    if (check == NULL) return NMO_ERR_NOMEM;
+    eng_world_check_t *check = nmo_alloc(engine->runtime_allocator, sizeof(*check),
+                                         _Alignof(eng_world_check_t));
+    check_counts_t *counts = calloc(1, sizeof(*counts));
+    if (check == NULL || counts == NULL) {
+        if (check != NULL) nmo_free(engine->runtime_allocator, check);
+        free(counts);
+        return NMO_ERR_NOMEM;
+    }
+    *check = (eng_world_check_t){.allocator = engine->runtime_allocator, .counts = counts};
     nmo_world_desc_t desc = {.allocator = engine->runtime_allocator, .types = engine->types};
     nmo_status_t status = nmo_world_create(&desc, &check->storage);
     if (status == NMO_OK) {
@@ -478,7 +532,8 @@ nmo_status_t eng_world_open(nmo_engine_t *engine)
     }
     if (status != NMO_OK) {
         nmo_world_destroy(check->storage);
-        free(check);
+        free(counts);
+        nmo_free(engine->runtime_allocator, check);
         engine->world_check = NULL;
     }
     return status;
@@ -487,12 +542,6 @@ nmo_status_t eng_world_open(nmo_engine_t *engine)
 uint64_t nmo_engine_world_check_differences(const nmo_engine_t *engine, uint64_t *out_compared)
 {
     const eng_world_check_t *check = engine != NULL ? engine->world_check : NULL;
-    if (out_compared != NULL) *out_compared = check != NULL ? check->compared : 0u;
-    return check != NULL ? check->differences : 0u;
-}
-
-void eng_world_check_rename(nmo_engine_t *engine, nmo_object_id_t id, const char *name)
-{
-    eng_world_check_t *check = engine->world_check;
-    if (check != NULL && !check->broken) (void)nmo_world_set_name(check->storage, id, name);
+    if (out_compared != NULL) *out_compared = check != NULL ? check->counts->compared : 0u;
+    return check != NULL ? check->counts->differences : 0u;
 }
