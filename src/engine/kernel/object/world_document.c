@@ -55,7 +55,8 @@ static const char *document_name(const nmo_world_t *world, nmo_object_id_t id)
 static void *document_get(const nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c)
 {
     nmo_object_t *object = eng_find_object(engine_of(world), id);
-    if (object == NULL || object->state == NULL || !nmo_world_class_has(world, object->class_id, c)) {
+    if (object == NULL || object->state == NULL ||
+        !nmo_world_class_has(world, object->class_id, c)) {
         return NULL;
     }
     return object->state;
@@ -98,42 +99,58 @@ static nmo_object_t *document_next(const nmo_engine_t *engine, nmo_class_id_t cl
     return NULL;
 }
 
-/* For a derived walk in class order: the next class at or after `from` that derives from
-   `base`, or NMO_WORLD_CLASS_LIMIT for none */
-static nmo_class_id_t next_derived_class(const nmo_world_t *world, nmo_class_id_t base, size_t from)
+/* For a derived walk in class order: the first class at or after `from` that derives from
+   the walk's class, 0 for none. Classes below NMO_WORLD_CLASS_LIMIT are tried in turn; the
+   ones above it, which the class table does not list, are found among the live objects. */
+static nmo_class_id_t next_derived_class(const nmo_world_t *world,
+                                         const nmo_world_query_desc_t *desc, size_t from)
 {
-    for (size_t cid = from; base < NMO_WORLD_CLASS_LIMIT && cid < NMO_WORLD_CLASS_LIMIT; cid++) {
-        if (nmo_world_class_has(world, (nmo_class_id_t)cid, (nmo_component_id_t)base)) {
+    for (size_t cid = from; cid < NMO_WORLD_CLASS_LIMIT; cid++) {
+        if (nmo_world_class_is_a(world, (nmo_class_id_t)cid, desc->class_id)) {
             return (nmo_class_id_t)cid;
         }
     }
-    return NMO_WORLD_CLASS_LIMIT;
+    nmo_class_id_t best = 0;
+    size_t cursor[2] = {0, 0};
+    nmo_object_id_t id = 0;
+    const nmo_object_t *object;
+    while ((object = document_next(engine_of(world), 0, desc->first_id, desc->last_id, cursor,
+                                   &id)) != NULL) {
+        nmo_class_id_t cid = object->class_id;
+        if (cid >= NMO_WORLD_CLASS_LIMIT && cid >= from && (best == 0 || cid < best) &&
+            nmo_world_class_is_a(world, cid, desc->class_id)) {
+            best = cid;
+        }
+    }
+    return best;
 }
 
-/* One object per range. cursor[2]: the class a derived walk in class order is at */
+/* One object per range. A derived walk takes the classes nmo_world_class_is_a puts under its
+   class; every class (class 0) has nothing to derive and goes in engine order. cursor[2]: the
+   class a derived walk in class order is at. */
 static bool document_query_next(nmo_world_iter_t *it)
 {
     const nmo_world_t *world = it->world;
     const nmo_engine_t *engine = engine_of(world);
     const nmo_world_query_desc_t *desc = &it->desc;
+    bool derived = desc->derived && desc->class_id != 0;
     nmo_object_t *object = NULL;
     nmo_object_id_t id = 0;
-    if (desc->derived && desc->order == NMO_WORLD_ORDER_CLASS) {
+    if (derived && desc->order == NMO_WORLD_ORDER_CLASS) {
         for (;;) {
-            nmo_class_id_t cid = next_derived_class(world, desc->class_id, it->cursor[2]);
-            if (cid >= NMO_WORLD_CLASS_LIMIT) return false;
+            nmo_class_id_t cid = next_derived_class(world, desc, it->cursor[2]);
+            if (cid == 0) return false;
             it->cursor[2] = cid;
             object = document_next(engine, cid, desc->first_id, desc->last_id, it->cursor, &id);
             if (object != NULL) break;
             it->cursor[0] = it->cursor[1] = 0;
             it->cursor[2] = (size_t)cid + 1u;
         }
-    } else if (desc->derived) {
+    } else if (derived) {
         do {
             object = document_next(engine, 0, desc->first_id, desc->last_id, it->cursor, &id);
             if (object == NULL) return false;
-        } while (desc->class_id >= NMO_WORLD_CLASS_LIMIT ||
-                 !nmo_world_class_has(world, object->class_id, (nmo_component_id_t)desc->class_id));
+        } while (!nmo_world_class_is_a(world, object->class_id, desc->class_id));
     } else {
         object = document_next(engine, desc->class_id, desc->first_id, desc->last_id, it->cursor,
                                &id);

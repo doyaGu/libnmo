@@ -102,17 +102,6 @@ void nmo_world_destroy(nmo_world_t *world)
     nmo_free(allocator, world);
 }
 
-const uint8_t *nmo_world_class_columns(const nmo_world_t *world, nmo_class_id_t class_id)
-{
-    size_t row = class_id < NMO_WORLD_CLASS_LIMIT ? world->row_of[class_id] : 0u;
-    return world->rows + row * NMO_WORLD_COMPONENT_MAX;
-}
-
-bool nmo_world_class_has(const nmo_world_t *world, nmo_class_id_t class_id, nmo_component_id_t c)
-{
-    return c < NMO_WORLD_CLASS_LIMIT && nmo_world_class_columns(world, class_id)[c] == 0;
-}
-
 bool nmo_world_class_is_a(const nmo_world_t *world, nmo_class_id_t class_id, nmo_class_id_t base)
 {
     if (class_id == 0 || base == 0) return false;

@@ -205,8 +205,8 @@ TEST(engine_world, references_match_eng_object_ref)
     world_fixture_t f = {0};
     ASSERT_TRUE(world_fixture_open(&f));
     nmo_object_id_t *ids = NULL;
-    size_t n = walk(f.world, (nmo_world_query_desc_t){.class_id = NMO_CID_3DENTITY, .derived = true},
-                    &ids);
+    nmo_world_query_desc_t entities = {.class_id = NMO_CID_3DENTITY, .derived = true};
+    size_t n = walk(f.world, entities, &ids);
     size_t resolved = 0;
     for (size_t i = 0; i < n; i++) {
         const nmo_3dentity_state_t *state = nmo_world_get(f.world, ids[i], NMO_CID_3DENTITY);
@@ -266,6 +266,28 @@ TEST(engine_world, ranged_walk_keeps_only_its_ids)
     world_fixture_close(&f);
 }
 
+/* Every class goes in engine order, `derived` or not, as the world's own storage walks it */
+TEST(engine_world, every_class_walks_in_engine_order)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    world_fixture_t f = {0};
+    ASSERT_TRUE(world_fixture_open(&f));
+    nmo_object_id_t *plain = NULL, *derived = NULL, *engine_order = NULL;
+    size_t n = walk(f.world, (nmo_world_query_desc_t){0}, &plain);
+    size_t d = walk(f.world, (nmo_world_query_desc_t){.derived = true}, &derived);
+    size_t e = walk(f.world, (nmo_world_query_desc_t){.order = NMO_WORLD_ORDER_ENGINE},
+                    &engine_order);
+    ASSERT_GT(n, (size_t)1000);
+    ASSERT_EQ(n, d);
+    ASSERT_EQ(n, e);
+    ASSERT_MEM_EQ(plain, derived, n * sizeof(*plain));
+    ASSERT_MEM_EQ(plain, engine_order, n * sizeof(*plain));
+    free(plain);
+    free(derived);
+    free(engine_order);
+    world_fixture_close(&f);
+}
+
 TEST(engine_world, structure_calls_are_refused)
 {
     world_fixture_t f = {0};
@@ -309,6 +331,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_world, references_match_eng_object_ref);
     REGISTER_TEST(engine_world, writes_reach_the_same_object);
     REGISTER_TEST(engine_world, ranged_walk_keeps_only_its_ids);
+    REGISTER_TEST(engine_world, every_class_walks_in_engine_order);
     REGISTER_TEST(engine_world, structure_calls_are_refused);
     REGISTER_TEST(engine_world, no_world_answers_nothing);
 TEST_MAIN_END()

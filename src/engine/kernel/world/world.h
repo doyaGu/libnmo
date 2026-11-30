@@ -71,10 +71,22 @@ nmo_status_t nmo_world_create_backed(const nmo_type_registry_t *types, nmo_alloc
                                      const nmo_world_backend_t *backend, void *impl,
                                      nmo_world_t **out);
 
-/* The layer column map of `class_id` (one column, 0, for each layer it has) */
-const uint8_t *nmo_world_class_columns(const nmo_world_t *world, nmo_class_id_t class_id);
+/* The layer column map of `class_id` (one column, 0, for each layer it has); inline, as every
+   document-backed lookup reads it */
+static inline const uint8_t *nmo_world_class_columns(const nmo_world_t *world,
+                                                     nmo_class_id_t class_id)
+{
+    size_t row = class_id < NMO_WORLD_CLASS_LIMIT ? world->row_of[class_id] : 0u;
+    return world->rows + row * NMO_WORLD_COMPONENT_MAX;
+}
+
 /* Whether objects of `class_id` have layer component `c` */
-bool nmo_world_class_has(const nmo_world_t *world, nmo_class_id_t class_id, nmo_component_id_t c);
+static inline bool nmo_world_class_has(const nmo_world_t *world, nmo_class_id_t class_id,
+                                       nmo_component_id_t c)
+{
+    return c < NMO_WORLD_CLASS_LIMIT && nmo_world_class_columns(world, class_id)[c] == 0;
+}
+
 /* Whether `class_id` is `base` or derives from it: the tables, else the registry */
 bool nmo_world_class_is_a(const nmo_world_t *world, nmo_class_id_t class_id, nmo_class_id_t base);
 
