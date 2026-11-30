@@ -6,7 +6,7 @@
 #include "object/builtin/nmo_character_schemas.h"
 #include "object/builtin/nmo_mesh_schemas.h"
 #include "engine/nmo_engine_render.h"
-#include "../../src/engine/kernel/world/scene.h"
+#include "../../src/engine/kernel/lifecycle/scene.h"
 
 #include <math.h>
 #include <float.h>

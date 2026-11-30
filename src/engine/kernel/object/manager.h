@@ -196,7 +196,7 @@ void eng_managers_reset_level(nmo_engine_t *engine);
 void eng_managers_apply_scene_environment(nmo_engine_t *engine, const eng_scene_t *scene);
 void eng_managers_diagnose(const nmo_engine_t *engine, nmo_engine_diagnostic_summary_t *out);
 
-/* kernel/world/lifecycle.c: engine-owned lifecycle hooks. */
+/* kernel/lifecycle/lifecycle.c: engine-owned lifecycle hooks. */
 nmo_status_t eng_register_lifecycle_managers(nmo_engine_t *engine);
 
 #endif /* ENG_KERNEL_OBJECT_MANAGER_H */

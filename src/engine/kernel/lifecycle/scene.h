@@ -1,11 +1,11 @@
 /**
- * @file kernel/world/scene.h
+ * @file kernel/lifecycle/scene.h
  * @brief Objects in the level: scene membership, initial conditions, dynamic
  *        objects, and copying and deleting objects with their dependencies.
  */
 
-#ifndef ENG_KERNEL_WORLD_SCENE_H
-#define ENG_KERNEL_WORLD_SCENE_H
+#ifndef ENG_KERNEL_LIFECYCLE_SCENE_H
+#define ENG_KERNEL_LIFECYCLE_SCENE_H
 
 #include "../object/array.h"
 #include "../entity3d/curve.h"
@@ -73,7 +73,7 @@ struct eng_dependencies {
     uint32_t classes[ENG_DEPENDENCY_CLASSES];
 };
 
-/* An object copy as the managers see it (kernel/world/copy.c): the originals and
+/* An object copy as the managers see it (kernel/lifecycle/copy.c): the originals and
    their copies in the same order, and the dependency options of the copy */
 struct eng_copy {
     const nmo_object_id_t *originals;
@@ -129,7 +129,7 @@ typedef struct eng_dynamic {
     ENG_VEC(eng_retired_parameter_value_t) retired_values;
 } eng_dynamic_t;
 
-/* kernel/world/run.c */
+/* kernel/lifecycle/run.c */
 /* CKLevel::AddObject for every object of document `module` (Object Load) */
 void eng_add_module_to_level(nmo_engine_t *engine, int32_t module);
 /* Object Loader's scene placement after the file has been read. */
@@ -151,7 +151,7 @@ nmo_status_t eng_activate_level_scripts(nmo_engine_t *engine);
 void eng_remove_from_level_scene(nmo_engine_t *engine, nmo_object_id_t id);
 bool eng_saved_activity(nmo_engine_t *engine, nmo_object_id_t id, uint32_t *out_flags);
 
-/* kernel/world/scene_membership.c */
+/* kernel/lifecycle/scene_membership.c */
 nmo_status_t eng_load_scene_memberships(nmo_engine_t *engine, const eng_range_t *range);
 eng_scene_t *eng_scene_by_id(nmo_engine_t *engine, nmo_object_id_t id);
 eng_scene_t *eng_current_scene(nmo_engine_t *engine);
@@ -182,7 +182,7 @@ void eng_attach_copied_script(nmo_engine_t *engine, nmo_object_id_t script, nmo_
 void eng_retire_behavior(nmo_engine_t *engine, int32_t node);
 int eng_set_behavior_owner(nmo_engine_t *engine, int32_t node, nmo_object_id_t owner);
 
-/* kernel/world/scene.c */
+/* kernel/lifecycle/scene.c */
 /* CKScene::SetObjectInitialValue: what the engine models of the object */
 void eng_save_ic(nmo_engine_t *engine, nmo_object_id_t id);
 bool eng_capture_scene_ic(nmo_engine_t *engine, eng_scene_t *scene, nmo_object_id_t id);
@@ -214,7 +214,7 @@ void eng_free_saved_states(nmo_engine_t *engine);
 void eng_mark_dynamic(nmo_engine_t *engine, nmo_object_id_t id);
 bool eng_is_dynamic(const nmo_engine_t *engine, nmo_object_id_t id);
 
-/* kernel/world/copy.c */
+/* kernel/lifecycle/copy.c */
 void eng_default_copy_dependencies(eng_dependencies_t *deps);
 void eng_dependencies_from_param(nmo_engine_t *engine, nmo_object_id_t param_id, bool deleting,
                                  eng_dependencies_t *deps);
@@ -243,4 +243,4 @@ int eng_compare_scene_members(const void *a, const void *b);
 /* The scene `id` names (0: the level scene); NULL for none (kernel/object/scenes.c) */
 const eng_scene_t *eng_find_scene(const nmo_engine_t *engine, nmo_object_id_t id);
 
-#endif /* ENG_KERNEL_WORLD_SCENE_H */
+#endif /* ENG_KERNEL_LIFECYCLE_SCENE_H */

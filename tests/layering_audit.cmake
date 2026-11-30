@@ -289,10 +289,11 @@ endforeach()
 # kinds, visibility, attributes, arrays, parameters and 2D curve values,
 # managers, host), entity3d (3D entities: matrices, hierarchy, curves,
 # geometry and frustum queries), graph (the behavior graph machine: blocks,
-# messages, scheduling, time) and world (the engine, its frames, scenes,
+# messages, scheduling, time) and lifecycle (the engine, its frames, scenes,
 # copies and checkpoints). layering_calls_audit.py keeps a layer from calling
-# a later one; the world hands the layers below it eng_world_services_t.
-set(kernel_layers base object entity3d graph world)
+# a later one; the lifecycle layer hands the layers below it
+# eng_lifecycle_services_t.
+set(kernel_layers base object entity3d graph lifecycle)
 set(engine_modules texture material mesh context sprite3d entity2d audio animation floor view lighting mesh_edit visibility media kinematic collision physics grid input database interface particles environment frame effects operations)
 set(unlisted_engine_parts "")
 foreach(part IN LISTS engine_parts)

@@ -20,15 +20,15 @@
 /* Every index the engine keeps is a position in the engine array of that kind; -1 is none. */
 
 /* Types several engine headers name: a module's object ID window (kernel/object/module.h), an
-   object copy as the managers see it (kernel/world/scene.h), a manager (kernel/object/manager.h), an
-   object kind (kernel/object/object_kind.h) and a scene (kernel/world/scene.h) */
+   object copy as the managers see it (kernel/lifecycle/scene.h), a manager (kernel/object/manager.h), an
+   object kind (kernel/object/object_kind.h) and a scene (kernel/lifecycle/scene.h) */
 typedef struct eng_range eng_range_t;
 typedef struct eng_copy eng_copy_t;
 typedef struct eng_manager_desc eng_manager_desc_t;
 typedef struct eng_object_kind eng_object_kind_t;
 typedef struct eng_scene eng_scene_t;
 typedef struct eng_dependencies eng_dependencies_t;
-typedef struct eng_world_services eng_world_services_t;
+typedef struct eng_lifecycle_services eng_lifecycle_services_t;
 
 #define ENG_VEC(type) struct { type *data; size_t count; size_t capacity; }
 

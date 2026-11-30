@@ -134,7 +134,7 @@ void nmo_engine_message_release(nmo_engine_message_t *message)
                recipient's destruction can retire its payload without a
                second sequence of deletion notifications. */
             if (!engine->dynamic.defer) {
-                engine->world->destroy_object_now(engine, id);
+                engine->lifecycle->destroy_object_now(engine, id);
             } else if (eng_reserve_parameter_retirements(engine, 1)) {
                 size_t index = engine->dynamic.retired_values.count++;
                 engine->dynamic.retired_values.data[index] =
@@ -146,7 +146,7 @@ void nmo_engine_message_release(nmo_engine_message_t *message)
     nmo_free(allocator, message->parameters);
     nmo_free(allocator, message);
     --engine->callback_depth;
-    engine->world->finish_shutdown(engine);
+    engine->lifecycle->finish_shutdown(engine);
 }
 
 nmo_status_t nmo_engine_message_send(nmo_engine_message_t *message)
@@ -163,7 +163,7 @@ nmo_status_t nmo_engine_message_send(nmo_engine_message_t *message)
     eng_emit(engine, NMO_ENGINE_EVENT_MESSAGE_SENT, header->sent_by,
              header->sending == ENG_MESSAGE_BROADCAST ? 0 : header->recipient, header->type);
     --engine->callback_depth;
-    engine->world->finish_shutdown(engine);
+    engine->lifecycle->finish_shutdown(engine);
     return NMO_OK;
 }
 

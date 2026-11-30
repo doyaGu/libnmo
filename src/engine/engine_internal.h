@@ -38,7 +38,7 @@
 #include "objects/mesh/mesh.h"
 #include "objects/sprite3d/sprite3d.h"
 #include "objects/texture/texture.h"
-#include "kernel/world/scene.h"
+#include "kernel/lifecycle/scene.h"
 #include "render/environment/environment.h"
 #include "kernel/graph/synchro.h"
 #include "kernel/entity3d/transform.h"
@@ -176,8 +176,8 @@ struct nmo_engine {
     eng_map_t object_kind_masks; /* class -> the bits of its kinds (kernel/object/object_kind.c) */
     /* The Parameter Operations the engine runs itself (services/operations/operations.h) */
     const struct eng_builtin_operations *builtin_operations;
-    /* What the kernel's lower layers ask of its world layer (kernel/object/module.h) */
-    const eng_world_services_t *world;
+    /* What the kernel's lower layers ask of its lifecycle layer (kernel/object/module.h) */
+    const eng_lifecycle_services_t *lifecycle;
     size_t *manager_buckets;
     size_t manager_bucket_count, native_manager_count;
     size_t manager_inactive_sequence;

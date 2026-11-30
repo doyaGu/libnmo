@@ -206,11 +206,11 @@ void eng_module_release_document(nmo_document_t *document, nmo_document_live_t *
 /* A message type appended under `name`, even if one has it; -1 out of memory */
 int32_t eng_message_type_append(nmo_engine_t *engine, const char *name);
 
-/* What the layers below the world ask of it (kernel/world/), which world/engine.c hands the
-   engine when it is made (engine->world): destroying an object now, or objects with their
+/* What the layers below the lifecycle layer ask of it (kernel/lifecycle/), which lifecycle/engine.c
+   hands the engine when it is made (engine->lifecycle): destroying an object now, or objects with their
    dependencies; whether a destruction waits for the end of the frame; the check after an
    attribute's parameter went; finishing a shutdown asked for during a callback */
-struct eng_world_services {
+struct eng_lifecycle_services {
     void (*destroy_object_now)(nmo_engine_t *engine, nmo_object_id_t id);
     nmo_status_t (*destroy_objects)(nmo_engine_t *engine, const nmo_object_id_t *ids, int32_t count,
                                     const eng_dependencies_t *deps);

@@ -208,7 +208,7 @@ bool eng_curve_point_tangents(nmo_engine_t *engine, nmo_object_id_t point, eng_v
 bool eng_curve_point_length(nmo_engine_t *engine, nmo_object_id_t point, float *out);
 
 /* A destroyed 3D entity leaves the hierarchy (its children keep where they are); the kernel
-   lets go of it last, after the modules' pre-delete (kernel/world/run.c) */
+   lets go of it last, after the modules' pre-delete (kernel/lifecycle/run.c) */
 void eng_entity_pre_delete(nmo_engine_t *engine, nmo_object_id_t id);
 
 bool eng_entity_set_current_mesh(nmo_engine_t *engine, nmo_object_id_t entity, nmo_object_id_t mesh);

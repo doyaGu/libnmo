@@ -194,7 +194,7 @@ static nmo_status_t load_legacy_attributes(nmo_engine_t *engine, const eng_modul
                 existing->parameter = parameter;
                 existing->has_value = true;
                 if (previous != 0) {
-                    engine->world->destroy_objects(engine, &previous, 1, NULL);
+                    engine->lifecycle->destroy_objects(engine, &previous, 1, NULL);
                     existing = eng_attribute_find(engine, object, type);
                 }
             }
@@ -485,8 +485,8 @@ static bool remove_attribute(nmo_engine_t *engine, eng_attribute_t *attribute, b
     if (removed.has_value && removed.parameter == 0 &&
         eng_defer_parameter_retirement(engine, removed.value.type, false) &&
         !eng_reserve_parameter_retirements(engine, 1)) return false;
-    bool queued = check_survivors && removed.parameter != 0 && engine->world->should_defer_deletion(engine);
-    if (queued && engine->world->destroy_objects(engine, &removed.parameter, 1, NULL) != NMO_OK) return false;
+    bool queued = check_survivors && removed.parameter != 0 && engine->lifecycle->should_defer_deletion(engine);
+    if (queued && engine->lifecycle->destroy_objects(engine, &removed.parameter, 1, NULL) != NMO_OK) return false;
     size_t index = (size_t)(attribute - engine->attributes.values.data);
     memmove(attribute, attribute + 1,
             (engine->attributes.values.count - index - 1u) * sizeof(eng_attribute_t));
@@ -496,7 +496,7 @@ static bool remove_attribute(nmo_engine_t *engine, eng_attribute_t *attribute, b
                                      false);
     }
     if (check_survivors && removed.parameter != 0 && !queued) {
-        if (engine->world->destroy_objects(engine, &removed.parameter, 1, NULL) != NMO_OK) {
+        if (engine->lifecycle->destroy_objects(engine, &removed.parameter, 1, NULL) != NMO_OK) {
             memmove(attribute + 1, attribute,
                     (engine->attributes.values.count - index) * sizeof(eng_attribute_t));
             *attribute = removed;
@@ -504,7 +504,7 @@ static bool remove_attribute(nmo_engine_t *engine, eng_attribute_t *attribute, b
             return false;
         }
     } else if (check_survivors && removed.has_value && removed.parameter == 0) {
-        engine->world->check_after_attribute_deletion(engine);
+        engine->lifecycle->check_after_attribute_deletion(engine);
     }
     eng_storage_free(engine->region_storage, removed.fields);
     return true;

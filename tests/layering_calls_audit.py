@@ -18,8 +18,8 @@ of the kernel; engine_internal.h is the composition's (src/engine/modules.c).
 Each one's include guard is ENG_<NAME>_H.
 
 The kernel's layers (kernel_layers in layering_audit.cmake) call no later
-layer; what the lower layers ask of the world goes through the services it
-hands them (eng_world_services_t).
+layer; what the lower layers ask of the lifecycle layer goes through the
+services it hands them (eng_lifecycle_services_t).
 
 The kernel names no module: it reaches them through the managers and object
 kinds that src/engine/modules.c, the engine's composition, adds.

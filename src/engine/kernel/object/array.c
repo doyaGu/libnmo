@@ -48,7 +48,7 @@ static void eng_cell_retire(nmo_engine_t *engine, const eng_column_t *column, en
             engine->dynamic.retired_values.data[index] = (eng_retired_parameter_value_t){
                 .temporary = true, .parameter = cell->parameter};
         } else {
-            engine->world->destroy_object_now(engine, cell->parameter);
+            engine->lifecycle->destroy_object_now(engine, cell->parameter);
         }
     } else if (column->type == CKARRAYTYPE_PARAMETER && cell->parameter == 0) {
         eng_retire_parameter_storage(engine, cell->param_type, cell->data, cell->size, true);
@@ -1852,7 +1852,7 @@ done:
     }
     nmo_free(allocator, changes);
     --engine->callback_depth;
-    engine->world->finish_shutdown(engine);
+    engine->lifecycle->finish_shutdown(engine);
     return status;
 }
 

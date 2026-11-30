@@ -19,8 +19,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* The world's services to the layers below it (eng_world_services_t) */
-static const eng_world_services_t world_services = {
+/* The lifecycle layer's services to the layers below it (eng_lifecycle_services_t) */
+static const eng_lifecycle_services_t lifecycle_services = {
     .destroy_object_now = eng_destroy_object_now,
     .destroy_objects = eng_destroy_objects,
     .should_defer_deletion = eng_should_defer_deletion,
@@ -90,7 +90,7 @@ static nmo_status_t create_engine(nmo_document_t *document, nmo_context_t *ctx,
     }
     engine->context = ctx;
     eng_engine_take_thread(engine);
-    engine->world = &world_services;
+    engine->lifecycle = &lifecycle_services;
     engine->reset_pending = true; /* a fresh CKContext starts reset */
     engine->types = nmo_context_get_type_registry(ctx);
     engine->host_allocator = nmo_context_get_allocator(ctx);

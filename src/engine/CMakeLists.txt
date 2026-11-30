@@ -53,7 +53,7 @@ set(NMO_ENGINE_SOURCES
     kernel/graph/block.c
     kernel/graph/expression.c
     kernel/graph/block_ports.c
-    kernel/world/behavior_lifetime.c
+    kernel/lifecycle/behavior_lifetime.c
     render/view/billboard.c
     render/view/camera.c
     render/lighting/light.c
@@ -65,15 +65,15 @@ set(NMO_ENGINE_SOURCES
     render/environment/floor_projection.c
     render/environment/toolbox_scene.c
     kernel/object/build.c
-    kernel/world/copy.c
+    kernel/lifecycle/copy.c
     kernel/object/curve2d.c
     kernel/entity3d/curve_properties.c
     kernel/entity3d/curve_points.c
     kernel/entity3d/curvepoint_properties.c
     services/database/manager.c
     services/database/tables.c
-    kernel/world/engine.c
-    kernel/world/load.c
+    kernel/lifecycle/engine.c
+    kernel/lifecycle/load.c
     kernel/entity3d/entity_queries.c
     kernel/object/files.c
     kernel/object/host.c
@@ -93,7 +93,7 @@ set(NMO_ENGINE_SOURCES
     motion/animation/control.c
     motion/animation/blend.c
     motion/animation/merge.c
-    kernel/world/checkpoint.c
+    kernel/lifecycle/checkpoint.c
     motion/animation/character.c
     motion/floor/character_floor.c
     motion/floor/floor.c
@@ -110,7 +110,7 @@ set(NMO_ENGINE_SOURCES
     motion/grid/storage.c
     motion/kinematic/kinematic.c
     motion/animation/keyed_animation.c
-    kernel/world/lifecycle.c
+    kernel/lifecycle/lifecycle.c
     motion/animation/morph.c
     services/mesh_edit/edit.c
     services/mesh_edit/deform.c
@@ -142,7 +142,7 @@ set(NMO_ENGINE_SOURCES
     kernel/object/message_types.c
     kernel/object/scenes.c
     kernel/base/color.c
-    kernel/world/owner.c
+    kernel/lifecycle/owner.c
     kernel/object/param.c
     kernel/object/param_text.c
     kernel/object/parameter_sources.c
@@ -174,9 +174,9 @@ set(NMO_ENGINE_SOURCES
     render/effects/scene_draw_queue.c
     render/effects/stencil_shadows.c
     io/media/font.c
-    kernel/world/run.c
-    kernel/world/scene.c
-    kernel/world/scene_membership.c
+    kernel/lifecycle/run.c
+    kernel/lifecycle/scene.c
+    kernel/lifecycle/scene_membership.c
     kernel/graph/schedule.c
     kernel/graph/synchro.c
     kernel/graph/time.c

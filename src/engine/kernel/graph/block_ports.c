@@ -112,7 +112,7 @@ void eng_block_remove_io(nmo_engine_block_t *block, bool output, uint32_t pos, b
     int32_t index = output ? remove_position(engine, node->first_output, &node->output_count, pos)
                            : remove_position(engine, node->first_input, &node->input_count, pos);
     if (index < 0 || !destroy) return; /* CKBehavior::RemoveInput leaves the IO object alive. */
-    engine->world->destroy_object_now(engine, engine->ios.data[index].id);
+    engine->lifecycle->destroy_object_now(engine, engine->ios.data[index].id);
 }
 
 bool nmo_engine_block_append_input(nmo_engine_block_t *block, const char *name)
@@ -281,14 +281,14 @@ bool eng_block_insert_parameter(nmo_engine_block_t *block, eng_param_kind_t kind
     eng_param_t *slot = NULL;
     if (val.id == 0 || !ENG_RUNTIME_PUSH(engine, engine->params, slot)) {
         eng_param_release_data(&val);
-        if (val.id != 0) engine->world->destroy_object_now(engine, val.id);
+        if (val.id != 0) engine->lifecycle->destroy_object_now(engine, val.id);
         return false;
     }
     int32_t index = (int32_t)(engine->params.count - 1u);
     if (!eng_map_put(&engine->param_map, val.id, index)) {
         engine->params.count--;
         eng_param_release_data(&val);
-        engine->world->destroy_object_now(engine, val.id);
+        engine->lifecycle->destroy_object_now(engine, val.id);
         return false;
     }
     *slot = val;
@@ -330,7 +330,7 @@ void eng_block_remove_parameter(nmo_engine_block_t *block, eng_param_kind_t kind
         if (op->out == index) op->out = -1;
     }
     eng_param_t *param = &engine->params.data[index];
-    engine->world->destroy_object_now(engine, param->id);
+    engine->lifecycle->destroy_object_now(engine, param->id);
     eng_map_put(&engine->param_map, param->id, -1);
     eng_storage_free(engine->region_storage, param->runtime_name);
     eng_param_release_data(param);
