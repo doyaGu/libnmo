@@ -569,7 +569,7 @@ bool eng_collision_box_face_intersection(nmo_engine_t *engine, int32_t first, bo
     eng_matrix_identity(&inverse);
     eng_vector_t min, max;
     nmo_object_id_t id = engine->entities.data[first].id;
-    if (nmo_engine_object_class(engine, id) == NMO_CID_CHARACTER) {
+    if (nmo_world_class(engine->world, id) == NMO_CID_CHARACTER) {
         int32_t root = eng_entity_index(engine, nmo_engine_character_root(engine, id));
         if (root < 0) {
             return false;
@@ -911,7 +911,7 @@ static void entity_sphere(nmo_engine_t *engine, int32_t index, bool hierarchy, e
 
 void eng_collision_bounding_box(nmo_engine_t *engine, int32_t index, eng_vector_t *min, eng_vector_t *max)
 {
-    bool valid = nmo_engine_object_class(engine, engine->entities.data[index].id) == NMO_CID_CHARACTER
+    bool valid = nmo_world_class(engine->world, engine->entities.data[index].id) == NMO_CID_CHARACTER
                      ? eng_entity_hierarchical_box(engine, index, min, max)
                      : eng_entity_world_box(engine, index, min, max);
     if (!valid) {
@@ -922,7 +922,7 @@ void eng_collision_bounding_box(nmo_engine_t *engine, int32_t index, eng_vector_
 void eng_collision_local_bounding_box(nmo_engine_t *engine, int32_t index, eng_vector_t *min,
                                       eng_vector_t *max)
 {
-    bool valid = nmo_engine_object_class(engine, engine->entities.data[index].id) == NMO_CID_CHARACTER
+    bool valid = nmo_world_class(engine->world, engine->entities.data[index].id) == NMO_CID_CHARACTER
                      ? eng_collision_local_hierarchical_box(engine, index, min, max)
                      : eng_entity_local_box(engine, index, min, max);
     if (!valid) {
@@ -940,7 +940,7 @@ static bool manager_box(nmo_engine_t *engine, int32_t *index, bool hierarchy, bo
                         eng_vector_t *max)
 {
     nmo_object_id_t id = engine->entities.data[*index].id;
-    if (nmo_engine_object_class(engine, id) == NMO_CID_CHARACTER) {
+    if (nmo_world_class(engine->world, id) == NMO_CID_CHARACTER) {
         *index = eng_entity_index(engine, nmo_engine_character_root(engine, id));
         if (*index < 0) {
             return false;

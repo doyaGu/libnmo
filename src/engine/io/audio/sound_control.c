@@ -161,16 +161,15 @@ bool nmo_engine_block_set_sound_listener(nmo_engine_block_t *block, int input)
 static void set_source_tone(nmo_engine_t *engine, eng_sound_manager_ref_t manager, float tone)
 {
     if (manager.service->set_source_tone == NULL) return;
-    nmo_object_id_t *ids = NULL;
-    size_t count = eng_objects_of_class(engine, NMO_CID_WAVESOUND, &ids);
-    for (size_t i = 0; i < count; ++i) {
-        const eng_sound_t *sound = eng_sound(engine, ids[i]);
+    nmo_world_iter_t it;
+    nmo_world_query_begin(engine->world, &(nmo_world_query_desc_t){.class_id = NMO_CID_WAVESOUND}, &it);
+    while (nmo_world_query_next(&it)) {
+        const eng_sound_t *sound = eng_sound(engine, it.ids[0]);
         if (sound != NULL && sound->file != NULL && sound->length > 0.0f &&
             sound->manager.service != NULL) {
-            manager.service->set_source_tone(engine, manager.state, ids[i], tone);
+            manager.service->set_source_tone(engine, manager.state, it.ids[0], tone);
         }
     }
-    free(ids);
 }
 
 static bool read_factor(nmo_engine_block_t *block, int input, float *value)

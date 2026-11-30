@@ -123,7 +123,7 @@ static bool near(eng_vector_t a, eng_vector_t b, float radius)
 bool eng_place_best_fit(nmo_engine_t *engine, nmo_object_id_t first, nmo_object_id_t second, eng_matrix_t *out)
 {
     int32_t a = eng_entity_index(engine,first), b = eng_entity_index(engine,second);
-    if (a < 0 || b < 0 || out == NULL || !nmo_type_registry_is_class_derived_from(engine->types,nmo_engine_object_class(engine,first),NMO_CID_PLACE) || !nmo_type_registry_is_class_derived_from(engine->types,nmo_engine_object_class(engine,second),NMO_CID_PLACE)) return false;
+    if (a < 0 || b < 0 || out == NULL || !nmo_type_registry_is_class_derived_from(engine->types,nmo_world_class(engine->world, first),NMO_CID_PLACE) || !nmo_type_registry_is_class_derived_from(engine->types,nmo_world_class(engine->world, second),NMO_CID_PLACE)) return false;
     fit_points_t one = {0}, two = {0}, common = {0}; fit_bounds_t bounds = {0}; fit_key_t *keys = NULL; bool result = false;
     if (!collect(engine,a,&one,&bounds) || !collect(engine,b,&two,&bounds) || one.count == 0 || two.count == 0) goto done;
     float spans[3]; int axis = 0;

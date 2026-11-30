@@ -286,7 +286,7 @@ void nmo_engine_entity2d_fill_rect(nmo_engine_t *engine, nmo_object_id_t target,
 bool nmo_engine_sprite_load_image(nmo_engine_t *engine, nmo_object_id_t sprite,
     const char *name, int32_t slot)
 {
-    if (engine == NULL || nmo_engine_object_class(engine, sprite) != NMO_CID_SPRITE ||
+    if (engine == NULL || nmo_world_class(engine->world, sprite) != NMO_CID_SPRITE ||
         !nmo_engine_bitmap_load(engine, sprite, name, slot)) return false;
     eng_texture_t *bitmap = eng_texture(engine, sprite);
     if (bitmap == NULL) return false;

@@ -405,7 +405,7 @@ static bool cm_in_collision(nmo_engine_t *engine, collision_manager_t *cm, int32
 static int32_t collision_root(nmo_engine_t *engine, int32_t index)
 {
     nmo_object_id_t id = engine->entities.data[index].id;
-    return nmo_engine_object_class(engine, id) == NMO_CID_CHARACTER
+    return nmo_world_class(engine->world, id) == NMO_CID_CHARACTER
                ? eng_entity_index(engine, nmo_engine_character_root(engine, id))
                : index;
 }
@@ -552,7 +552,7 @@ static void interpolate(float step, const eng_matrix_t *a, const eng_matrix_t *c
 /* A character's active animation set back one frame, as when it touched an obstacle */
 static void rewind_character(nmo_engine_t *engine, nmo_object_id_t character)
 {
-    if (nmo_engine_object_class(engine, character) != NMO_CID_CHARACTER ||
+    if (nmo_world_class(engine->world, character) != NMO_CID_CHARACTER ||
         !eng_character_automatic(engine, character)) {
         return;
     }
@@ -726,7 +726,7 @@ static void cm_set_moving(nmo_engine_t *engine, nmo_object_id_t id)
 static eng_vector_t estimated_velocity(nmo_engine_t *engine, nmo_object_id_t character, float delta)
 {
     nmo_object_id_t active = eng_character_active_animation(engine, character);
-    if (active == 0 || nmo_engine_object_class(engine, active) != NMO_CID_KEYEDANIMATION) {
+    if (active == 0 || nmo_world_class(engine->world, active) != NMO_CID_KEYEDANIMATION) {
         return v3(0.0f, 0.0f, 0.0f);
     }
     nmo_object_id_t root =

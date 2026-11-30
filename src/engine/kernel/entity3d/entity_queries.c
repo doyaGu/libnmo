@@ -309,7 +309,7 @@ static eng_vector_t proximity_point(nmo_engine_t *engine, int32_t entity, nmo_ob
     if (!barycenter) {
         return eng_entity_position(engine, entity, -1);
     }
-    if (nmo_engine_object_class(engine, id) == NMO_CID_CHARACTER) {
+    if (nmo_world_class(engine->world, id) == NMO_CID_CHARACTER) {
         eng_vector_t min = {0, 0, 0}, max = {0, 0, 0};
         eng_entity_world_box(engine, entity, &min, &max);
         return (eng_vector_t){(min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f, (min.z + max.z) * 0.5f};

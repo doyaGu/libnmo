@@ -502,11 +502,11 @@ bool nmo_engine_group_is_derived_from(nmo_engine_t *engine, nmo_object_id_t grou
     if (engine == NULL) return false;
     int32_t count = nmo_engine_group_count(engine, group);
     nmo_object_id_t first = count > 0 ? nmo_engine_group_object(engine, group, 0) : 0;
-    uint32_t common = first != 0 ? (uint32_t)nmo_engine_object_class(engine, first) : NMO_CID_BEOBJECT;
+    uint32_t common = first != 0 ? nmo_world_class(engine->world, first) : NMO_CID_BEOBJECT;
     for (int32_t i = 1; i < count; i++) {
         nmo_object_id_t object = nmo_engine_group_object(engine, group, i);
         if (object == 0) continue;
-        uint32_t member_class = (uint32_t)nmo_engine_object_class(engine, object);
+        uint32_t member_class = nmo_world_class(engine->world, object);
         common = nmo_type_registry_get_common_class_ancestor(engine->types, common, member_class);
         if (common == 0) common = NMO_CID_OBJECT;
     }

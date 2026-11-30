@@ -8,6 +8,7 @@
 
 #include "type/nmo_type_query.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 /* The row of a class with no layer component the tables know: every byte 0xFF */
@@ -151,6 +152,32 @@ bool nmo_world_resolve(const nmo_world_t *world, nmo_object_id_t id, nmo_world_r
     if (out == NULL || world == NULL || !world->backend->object(world->impl, id, &object)) return false;
     fill_row(world, &object, out);
     return true;
+}
+
+size_t nmo_world_collect(const nmo_world_t *world, const nmo_world_query_desc_t *desc, nmo_object_id_t **out_ids)
+{
+    *out_ids = NULL;
+    size_t count = 0, capacity = 0;
+    nmo_object_id_t *ids = NULL;
+    nmo_world_iter_t it;
+    nmo_world_query_begin(world, desc, &it);
+    while (nmo_world_query_next(&it)) {
+        if (count + it.count > capacity) {
+            size_t grown = capacity ? capacity * 2 : 16;
+            while (grown < count + it.count) grown *= 2;
+            nmo_object_id_t *bigger = realloc(ids, grown * sizeof(*ids));
+            if (bigger == NULL) {
+                free(ids);
+                return 0;
+            }
+            ids = bigger;
+            capacity = grown;
+        }
+        memcpy(ids + count, it.ids, it.count * sizeof(*ids));
+        count += it.count;
+    }
+    *out_ids = ids;
+    return count;
 }
 
 void nmo_world_query_begin(const nmo_world_t *world, const nmo_world_query_desc_t *desc, nmo_world_iter_t *it)

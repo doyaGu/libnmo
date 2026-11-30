@@ -415,7 +415,7 @@ void nmo_engine_block_resize_marks(nmo_engine_block_t *block, int32_t capacity)
 void nmo_engine_block_draw_marks_after_entity(nmo_engine_block_t *block, nmo_object_id_t entity)
 {
     nmo_engine_t *engine = block->engine;
-    if (nmo_engine_object_class(engine, entity) == NMO_CID_3DENTITY) {
+    if (nmo_world_class(engine->world, entity) == NMO_CID_3DENTITY) {
         const eng_vector_t low = {-10000.0f, -10000.0f, -10000.0f};
         const eng_vector_t high = {10000.0f, 10000.0f, 10000.0f};
         eng_entity_set_user_box(engine, eng_entity_index(engine, entity), &low, &high, true);

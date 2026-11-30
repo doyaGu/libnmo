@@ -1162,7 +1162,7 @@ static nmo_status_t meshes_copy_values(nmo_engine_t *engine, nmo_object_id_t ori
                                       const eng_copy_t *set)
 {
     (void)set;
-    return (nmo_engine_object_class(engine, original) != NMO_CID_MESH || eng_copy_mesh_values(engine, original, copy)) ? NMO_OK : NMO_ERR_NOMEM;
+    return (nmo_world_class(engine->world, original) != NMO_CID_MESH || eng_copy_mesh_values(engine, original, copy)) ? NMO_OK : NMO_ERR_NOMEM;
 }
 
 eng_mesh_t *eng_render_mesh(nmo_engine_t *engine, nmo_object_id_t id)

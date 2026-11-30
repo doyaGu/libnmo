@@ -37,7 +37,7 @@ static bool blend_factor(nmo_engine_t *engine, nmo_object_id_t animation, float 
 bool eng_animation_set_merge_factor(nmo_engine_t *engine, nmo_object_id_t animation, float factor)
 {
     if (eng_map_get(&engine->destroyed,animation) >= 0) return false;
-    uint32_t type = nmo_engine_object_class(engine,animation);
+    uint32_t type = nmo_world_class(engine->world, animation);
     if (type == NMO_CID_ANIMATION) return true; /* Base virtual method is empty. */
     if (type != NMO_CID_OBJECTANIMATION && type != NMO_CID_KEYEDANIMATION) return false;
     if (!blend_factor(engine,animation,factor)) return false;
@@ -45,7 +45,7 @@ bool eng_animation_set_merge_factor(nmo_engine_t *engine, nmo_object_id_t animat
         const nmo_keyedanimation_state_t *state = nmo_object_get_state(eng_find_object(engine,animation));
         for (uint32_t i = 0; state->animation_ids != NULL && i < state->animation_count; i++) {
             nmo_object_id_t part = eng_object_ref(engine,animation,&state->animation_ids[i]);
-            if (nmo_engine_object_class(engine,part) == NMO_CID_OBJECTANIMATION && !blend_factor(engine,part,factor)) return false;
+            if (nmo_world_class(engine->world, part) == NMO_CID_OBJECTANIMATION && !blend_factor(engine,part,factor)) return false;
         }
     }
     return true;

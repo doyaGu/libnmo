@@ -1269,7 +1269,7 @@ int eng_entity_ray_intersection(nmo_engine_t *engine, int32_t index, const eng_v
 
 static bool eng_is_place(const nmo_engine_t *engine, nmo_object_id_t id)
 {
-    int32_t class_id = nmo_engine_object_class(engine, id);
+    int32_t class_id = nmo_world_class(engine->world, id);
     return class_id != 0 &&
            nmo_type_registry_is_class_derived_from(engine->types, (uint32_t)class_id, NMO_CID_PLACE);
 }

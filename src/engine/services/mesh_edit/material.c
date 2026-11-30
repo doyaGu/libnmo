@@ -15,7 +15,7 @@ bool nmo_engine_entity_set_prelit_colors(nmo_engine_t *engine, nmo_object_id_t e
 {
     if (engine == NULL || entity == 0) return false;
     eng_sprite3d_t *sprite =
-        nmo_engine_object_class(engine, entity) == NMO_CID_SPRITE3D ? eng_sprite3d(engine, entity) : NULL;
+        nmo_world_class(engine->world, entity) == NMO_CID_SPRITE3D ? eng_sprite3d(engine, entity) : NULL;
     if (sprite != NULL) {
         nmo_color_t color, highlight;
         nmo_color_from_argb32_vx(diffuse, &color);

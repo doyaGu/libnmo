@@ -44,7 +44,7 @@ static void collect_places(nmo_engine_t *engine, portal_ids_t *ids)
     ids->count = 0;
     for (size_t i = 0; i < engine->entities.count; i++) {
         nmo_object_id_t id = engine->entities.data[i].id;
-        if (!engine->entities.data[i].destroyed && nmo_engine_object_class(engine,id) == NMO_CID_PLACE) append(engine, ids,id,false);
+        if (!engine->entities.data[i].destroyed && nmo_world_class(engine->world, id) == NMO_CID_PLACE) append(engine, ids,id,false);
     }
 }
 
@@ -55,7 +55,7 @@ static bool connected(nmo_engine_t *engine, nmo_object_id_t place)
 
 static nmo_object_id_t group(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    return eng_map_get(&engine->destroyed,id) < 0 && nmo_engine_object_class(engine,id) == NMO_CID_GROUP ? id : 0;
+    return eng_map_get(&engine->destroyed,id) < 0 && nmo_world_class(engine->world, id) == NMO_CID_GROUP ? id : 0;
 }
 
 static void show_group(nmo_engine_t *engine, nmo_object_id_t id, int show)

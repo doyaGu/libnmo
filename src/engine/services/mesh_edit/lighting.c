@@ -116,7 +116,7 @@ bool nmo_engine_mesh_bake_lighting(nmo_engine_t *engine, nmo_object_id_t entity,
     float radius = 0.0f;
     eng_mesh_sphere(engine, mesh, &center, &radius);
     nmo_object_id_t *ids = NULL;
-    size_t total = eng_objects_of_class(engine, NMO_CID_TARGETLIGHT, &ids);
+    size_t total = nmo_world_collect(engine->world, &(nmo_world_query_desc_t){.class_id = NMO_CID_TARGETLIGHT}, &ids);
     mm_light_t *lights = total > 0 ? (mm_light_t *)calloc(total, sizeof(mm_light_t)) : NULL;
     size_t count = 0;
     eng_vector_t entity_position = eng_entity_position(engine, index, -1);

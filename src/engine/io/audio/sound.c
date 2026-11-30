@@ -820,7 +820,7 @@ static nmo_status_t sounds_copy_values(nmo_engine_t *engine, nmo_object_id_t ori
                                       const eng_copy_t *set)
 {
     (void)set;
-    return (nmo_engine_object_class(engine, original) != NMO_CID_WAVESOUND ||
+    return (nmo_world_class(engine->world, original) != NMO_CID_WAVESOUND ||
            eng_copy_sound_manager(engine, original, copy)) ? NMO_OK : NMO_ERR_NOMEM;
 }
 

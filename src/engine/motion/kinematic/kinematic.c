@@ -36,7 +36,7 @@ static const nmo_kinematicchain_state_t *ik_chain(const nmo_engine_t *engine, nm
 
 static nmo_object_id_t ik_live_body(const nmo_engine_t *engine, nmo_object_id_t id)
 {
-    return eng_entity_index(engine,id) >= 0 && nmo_engine_object_class(engine,id) == NMO_CID_BODYPART ? id : 0;
+    return eng_entity_index(engine,id) >= 0 && nmo_world_class(engine->world, id) == NMO_CID_BODYPART ? id : 0;
 }
 
 bool eng_kinematic_set_effectors(nmo_engine_t *engine, nmo_object_id_t chain,
@@ -240,7 +240,7 @@ bool eng_kinematic_set_position(nmo_engine_t *engine, nmo_object_id_t start,
     int32_t current = last;
     while (current >= 0 && count < engine->entities.count) {
         if (engine->entities.data[current].destroyed ||
-            nmo_engine_object_class(engine,engine->entities.data[current].id) != NMO_CID_BODYPART) return false;
+            nmo_world_class(engine->world, engine->entities.data[current].id) != NMO_CID_BODYPART) return false;
         count++;
         if (current == first) break;
         current = engine->entities.data[current].parent;

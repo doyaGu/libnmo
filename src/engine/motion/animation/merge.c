@@ -112,8 +112,8 @@ nmo_object_id_t eng_keyed_animation_merge(nmo_engine_t *engine, nmo_object_id_t 
     nmo_object_id_t second, bool intersection)
 {
     if (eng_animation_state(engine,first) == NULL || eng_animation_state(engine,second) == NULL ||
-        nmo_engine_object_class(engine,first) != NMO_CID_KEYEDANIMATION ||
-        nmo_engine_object_class(engine,second) != NMO_CID_KEYEDANIMATION) return 0;
+        nmo_world_class(engine->world, first) != NMO_CID_KEYEDANIMATION ||
+        nmo_world_class(engine->world, second) != NMO_CID_KEYEDANIMATION) return 0;
     nmo_object_id_t character = eng_animation_character(engine,first);
     if (character == 0) return 0;
     const nmo_keyedanimation_state_t *left = nmo_object_get_state(eng_find_object(engine,first));

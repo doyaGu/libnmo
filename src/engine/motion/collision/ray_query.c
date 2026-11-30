@@ -26,7 +26,7 @@ typedef struct ray_best {
 
 static void ray_test(nmo_engine_t *engine, nmo_object_id_t id, ray_best_t *ray)
 {
-    uint32_t class_id = (uint32_t)nmo_engine_object_class(engine, id);
+    uint32_t class_id = nmo_world_class(engine->world, id);
     int32_t index = eng_entity_index(engine, id);
     if (index < 0 || !nmo_type_registry_is_class_derived_from(engine->types, class_id, NMO_CID_3DENTITY) ||
         !eng_in_scene(engine, id) ||
@@ -89,7 +89,7 @@ bool nmo_engine_mesh_raycast(nmo_engine_t *engine, nmo_vector_t origin, nmo_vect
             for (size_t i = 0; i < engine->entities.count; i++) {
                 nmo_object_id_t id = engine->entities.data[i].id;
                 if (!engine->entities.data[i].destroyed && id != owner &&
-                    (uint32_t)nmo_engine_object_class(engine, id) == classes[c]) {
+                    nmo_world_class(engine->world, id) == classes[c]) {
                     ray_test(engine, id, &ray);
                 }
             }

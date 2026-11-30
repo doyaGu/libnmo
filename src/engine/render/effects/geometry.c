@@ -240,7 +240,7 @@ void eng_visuals_draw_curve(nmo_engine_t *engine, const visuals_callback_t *call
     blk_t *b = &handle;
     const nmo_engine_curve_ports_t *ports = &eng_visuals_state(engine)->ports.curve;
     int32_t index = eng_entity_index(engine, callback->target);
-    if (index < 0 || nmo_engine_object_class(engine, callback->target) != NMO_CID_CURVE ||
+    if (index < 0 || nmo_world_class(engine->world, callback->target) != NMO_CID_CURVE ||
         !eng_render_entity_drawn(engine, callback->target)) {
         return;
     }

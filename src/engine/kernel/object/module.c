@@ -554,7 +554,7 @@ bool nmo_engine_class_is_derived_from(const nmo_engine_t *engine, nmo_class_id_t
 bool nmo_engine_object_is_derived_from(const nmo_engine_t *engine, nmo_object_id_t id,
                                        nmo_class_id_t base)
 {
-    int32_t class_id = nmo_engine_object_class(engine, id);
+    int32_t class_id = nmo_world_class(engine->world, id);
     return class_id > 0 && base > 0 &&
            ((nmo_class_id_t)class_id == base ||
             nmo_type_registry_is_class_derived_from(engine->types,

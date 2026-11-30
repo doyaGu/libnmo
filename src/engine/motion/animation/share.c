@@ -119,12 +119,12 @@ nmo_status_t nmo_engine_character_share_animation_keys(nmo_engine_t *engine, nmo
     for (int32_t i = 0; i < count; i++) {
         nmo_object_id_t character = nmo_engine_group_object(engine, group, i);
         if (character == source ||
-            !eng_is_child_class(engine, nmo_engine_object_class(engine, character), NMO_CID_CHARACTER) ||
+            !eng_is_child_class(engine, nmo_world_class(engine->world, character), NMO_CID_CHARACTER) ||
             !same_hierarchy(engine, character, source))
             continue;
         for (size_t j = 0; j < eng_character_animation_count(engine, source); j++) {
             nmo_object_id_t animation = eng_character_animation(engine, source, j);
-            if (nmo_engine_object_class(engine, animation) != NMO_CID_KEYEDANIMATION) continue;
+            if (nmo_world_class(engine->world, animation) != NMO_CID_KEYEDANIMATION) continue;
             const nmo_keyedanimation_state_t *keyed = nmo_object_get_state(eng_find_object(engine, animation));
             for (uint32_t k = 0; keyed->animation_ids != NULL && k < keyed->animation_count; k++) {
                 nmo_object_id_t part = eng_object_ref(engine, animation, &keyed->animation_ids[k]);

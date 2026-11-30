@@ -133,7 +133,7 @@ static nmo_object_id_t keyed_hierarchy_root(nmo_engine_t *engine, nmo_object_id_
         const eng_entity_t *current = &engine->entities.data[entity];
         int32_t parent = current->parent;
         nmo_object_id_t parent_id = parent >= 0 ? engine->entities.data[parent].id : 0;
-        if (parent_id == character || (parent_id != 0 && nmo_engine_object_class(engine, parent_id) == NMO_CID_CHARACTER)) return current->id;
+        if (parent_id == character || (parent_id != 0 && nmo_world_class(engine->world, parent_id) == NMO_CID_CHARACTER)) return current->id;
         entity = parent;
     }
     return 0;
@@ -255,14 +255,14 @@ nmo_object_id_t eng_keyed_animation_part(nmo_engine_t *engine, nmo_object_id_t a
 float eng_character_animation_lod(const nmo_engine_t *engine, nmo_object_id_t character)
 {
     int32_t index = eng_entity_index(engine, character);
-    return index >= 0 && nmo_engine_object_class(engine, character) == NMO_CID_CHARACTER
+    return index >= 0 && nmo_world_class(engine->world, character) == NMO_CID_CHARACTER
         ? engine->entities.data[index].animation_lod : 0;
 }
 
 bool eng_character_set_animation_lod(nmo_engine_t *engine, nmo_object_id_t character, float lod)
 {
     int32_t index = eng_entity_index(engine, character);
-    if (index < 0 || nmo_engine_object_class(engine, character) != NMO_CID_CHARACTER || !isfinite(lod)) return false;
+    if (index < 0 || nmo_world_class(engine->world, character) != NMO_CID_CHARACTER || !isfinite(lod)) return false;
     engine->entities.data[index].animation_lod = lod;
     return true;
 }
@@ -271,7 +271,7 @@ void eng_animations_end_frame(nmo_engine_t *engine)
 {
     for (size_t i = 0; i < engine->entities.count; i++) {
         eng_entity_t *entity = &engine->entities.data[i];
-        if (!entity->destroyed && nmo_engine_object_class(engine, entity->id) == NMO_CID_CHARACTER) {
+        if (!entity->destroyed && nmo_world_class(engine->world, entity->id) == NMO_CID_CHARACTER) {
             entity->moveable_flags &= ~VX_MOVEABLE_CHARACTERRENDERED;
         }
     }

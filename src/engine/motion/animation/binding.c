@@ -40,13 +40,13 @@ nmo_object_id_t eng_animation_character(const nmo_engine_t *engine, nmo_object_i
     int32_t index = eng_map_get(&engine->animations.binding_map,animation);
     const eng_animation_binding_t *binding = index >= 0 ? &engine->animations.bindings.data[index] : NULL;
     nmo_object_id_t character = binding != NULL && binding->has_character ? binding->character : eng_object_ref(engine,animation,&state->character);
-    return eng_entity_index(engine,character) >= 0 && nmo_engine_object_class(engine,character) == NMO_CID_CHARACTER ? character : 0;
+    return eng_entity_index(engine,character) >= 0 && nmo_world_class(engine->world, character) == NMO_CID_CHARACTER ? character : 0;
 }
 
 bool eng_animation_set_character(nmo_engine_t *engine, nmo_object_id_t animation, nmo_object_id_t character)
 {
     if (eng_animation_state(engine,animation) == NULL || (character != 0 &&
-        (eng_entity_index(engine,character) < 0 || nmo_engine_object_class(engine,character) != NMO_CID_CHARACTER))) return false;
+        (eng_entity_index(engine,character) < 0 || nmo_world_class(engine->world, character) != NMO_CID_CHARACTER))) return false;
     eng_animation_binding_t *binding = binding_runtime(engine,animation);
     if (binding == NULL) return false;
     binding->character = character; binding->has_character = true;
@@ -97,7 +97,7 @@ nmo_status_t nmo_engine_character_bind_animation(nmo_engine_t *engine, nmo_objec
     if (engine == NULL) return NMO_ERR_INVALID_ARGUMENT;
     nmo_status_t status = eng_character_add_animation(engine, character, animation);
     if (status != NMO_OK) return status;
-    if (nmo_engine_object_class(engine, animation) != NMO_CID_KEYEDANIMATION) return NMO_OK;
+    if (nmo_world_class(engine->world, animation) != NMO_CID_KEYEDANIMATION) return NMO_OK;
     const nmo_keyedanimation_state_t *state = nmo_object_get_state(eng_find_object(engine, animation));
     if (state->animation_ids == NULL) return NMO_OK;
     const size_t parts = eng_character_bodypart_count(engine, character);
@@ -109,7 +109,7 @@ nmo_status_t nmo_engine_character_bind_animation(nmo_engine_t *engine, nmo_objec
         if (match_suffix && attributed == state->animation_count) break;
         for (uint32_t i = 0; i < state->animation_count; ++i) {
             nmo_object_id_t channel = eng_object_ref(engine, animation, &state->animation_ids[i]);
-            if (nmo_engine_object_class(engine, channel) != NMO_CID_OBJECTANIMATION ||
+            if (nmo_world_class(engine->world, channel) != NMO_CID_OBJECTANIMATION ||
                 (match_suffix && eng_map_get(&exact, channel) >= 0)) continue;
             const char *name = nmo_engine_object_name(engine, channel);
             if (name == NULL) continue;

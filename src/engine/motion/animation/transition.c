@@ -54,9 +54,9 @@ nmo_status_t eng_keyed_animation_transition(nmo_engine_t *engine, nmo_object_id_
     nmo_object_id_t from, nmo_object_id_t to, uint32_t mode, float length, float frame_to, float *entry)
 {
     if (from == to || entry == NULL || !isfinite(length) || !isfinite(frame_to) ||
-        nmo_engine_object_class(engine,result) != NMO_CID_KEYEDANIMATION ||
-        nmo_engine_object_class(engine,from) != NMO_CID_KEYEDANIMATION ||
-        nmo_engine_object_class(engine,to) != NMO_CID_KEYEDANIMATION) return NMO_ERR_INVALID_ARGUMENT;
+        nmo_world_class(engine->world, result) != NMO_CID_KEYEDANIMATION ||
+        nmo_world_class(engine->world, from) != NMO_CID_KEYEDANIMATION ||
+        nmo_world_class(engine->world, to) != NMO_CID_KEYEDANIMATION) return NMO_ERR_INVALID_ARGUMENT;
     const nmo_animation_state_t *a = eng_animation_playback_state(engine,from), *b = eng_animation_playback_state(engine,to);
     if (a == NULL || b == NULL || eng_animation_playback_state(engine,result) == NULL) return NMO_ERR_INVALID_ARGUMENT;
     nmo_object_id_t character = eng_animation_character(engine,to);
@@ -116,7 +116,7 @@ nmo_status_t eng_keyed_animation_transition(nmo_engine_t *engine, nmo_object_id_
     size_t count = 0, previous_count = 0;
     for (uint32_t i = 0; old->animation_ids != NULL && i < old->animation_count; i++) {
         nmo_object_id_t id = eng_object_ref(engine,result,&old->animation_ids[i]);
-        if (nmo_engine_object_class(engine,id) == NMO_CID_OBJECTANIMATION) ids[count++] = id;
+        if (nmo_world_class(engine->world, id) == NMO_CID_OBJECTANIMATION) ids[count++] = id;
     }
     previous_count = count;
     while (status == NMO_OK && count < out_count) {

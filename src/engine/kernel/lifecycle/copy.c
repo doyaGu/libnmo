@@ -350,7 +350,7 @@ static void prepare_group(copy_set_t *set, nmo_object_id_t id)
     int32_t count = nmo_engine_group_count(set->engine, id);
     for (int32_t i = 0; i < count; i++) {
         nmo_object_id_t member = nmo_engine_group_object(set->engine, id, i);
-        uint32_t class_id = member != 0 ? (uint32_t)nmo_engine_object_class(set->engine, member) : 0u;
+        uint32_t class_id = member != 0 ? nmo_world_class(set->engine->world, member) : 0u;
         if (set->deleting && (derives(set->engine, class_id, NMO_CID_LEVEL) ||
                               derives(set->engine, class_id, NMO_CID_SCENE))) {
             continue;
@@ -385,7 +385,7 @@ static void prepare_array(copy_set_t *set, nmo_object_id_t id)
             if (nmo_engine_array_get_cell(engine, id, r, c, &cell) != NMO_OK || cell.value == 0) {
                 continue;
             }
-            uint32_t class_id = (uint32_t)nmo_engine_object_class(engine, cell.value);
+            uint32_t class_id = nmo_world_class(engine->world, cell.value);
             if (class_id != 0 && !derives(engine, class_id, NMO_CID_LEVEL) &&
                 !derives(engine, class_id, NMO_CID_SCENE)) {
                 prepare(set, cell.value);
@@ -682,7 +682,7 @@ nmo_object_id_t eng_copy_remap(const eng_copy_t *copy, nmo_object_id_t reference
 static void remap_copy(nmo_engine_t *engine, const eng_copy_t *set, nmo_object_id_t original,
                        nmo_object_id_t copy)
 {
-    eng_object_kinds_remap(engine, nmo_engine_object_class(engine, original), original, copy, set);
+    eng_object_kinds_remap(engine, nmo_world_class(engine->world, original), original, copy, set);
     int32_t visibility = eng_object_visibility(engine, original);
     if (visibility != eng_object_visibility(engine, copy)) {
         eng_set_object_visibility(engine, copy, visibility);
@@ -976,13 +976,13 @@ static nmo_status_t finish_copy(nmo_engine_t *engine, const copy_set_t *set,
         eng_copy_group(engine, original, copy, set->ids.data, copies, n);
         /* the modules' classes: a texture's, mesh's, wave sound's or grid's values; a 3D sprite's,
            camera's, place's, animation's, kinematic chain's or character's state */
-        status = eng_object_kinds_copy(engine, nmo_engine_object_class(engine, original), original, copy,
+        status = eng_object_kinds_copy(engine, nmo_world_class(engine->world, original), original, copy,
                                        &manager_copy);
         if (status != NMO_OK) goto done;
     }
     if ((class_dependencies(deps, NMO_CID_BEOBJECT) & 4u) != 0) {
         for (size_t i = 0; i < n; i++) {
-            if (derives(engine, (uint32_t)nmo_engine_object_class(engine, copies[i]), NMO_CID_BEOBJECT)) {
+            if (derives(engine, nmo_world_class(engine->world, copies[i]), NMO_CID_BEOBJECT)) {
                 eng_group_join(engine, set->ids.data[i], copies[i]);
             }
         }
@@ -1011,7 +1011,7 @@ static nmo_status_t finish_copy(nmo_engine_t *engine, const copy_set_t *set,
     /* The copies join the level scene with their originals, active as asked or as they were */
     for (size_t i = 0; i < n; i++) {
         nmo_object_id_t original = set->ids.data[i], copy = copies[i];
-        uint32_t class_id = (uint32_t)nmo_engine_object_class(engine, copy);
+        uint32_t class_id = nmo_world_class(engine->world, copy);
         if (class_id == NMO_CID_BEHAVIOR && engine->has_level_scene) {
             bool include_additional = (deps->classes[NMO_CID_SCENEOBJECT] & COPY_SCENEOBJECT_SCENES) != 0;
             if (!eng_copy_related_script_scenes(engine, original, copy, include_additional)) {

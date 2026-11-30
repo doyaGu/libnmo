@@ -81,14 +81,14 @@ nmo_object_id_t eng_character_bodypart(const nmo_engine_t *engine, nmo_object_id
     if (state == NULL || index >= state->body_parts.count) return 0;
     nmo_object_id_t id = eng_object_ref(engine,character,&((const nmo_character_part_t *)state->body_parts.data)[index].ref);
     return eng_entity_index(engine,id) >= 0 && nmo_type_registry_is_class_derived_from(engine->types,
-        nmo_engine_object_class(engine,id),NMO_CID_BODYPART) ? id : 0;
+        nmo_world_class(engine->world, id),NMO_CID_BODYPART) ? id : 0;
 }
 
 nmo_status_t eng_character_add_animation(nmo_engine_t *engine, nmo_object_id_t character, nmo_object_id_t animation)
 {
     eng_character_t *runtime = character_runtime(engine,character);
     if (runtime == NULL || eng_animation_state(engine,animation) == NULL) return NMO_ERR_INVALID_ARGUMENT;
-    bool keyed = nmo_engine_object_class(engine,animation) == NMO_CID_KEYEDANIMATION;
+    bool keyed = nmo_world_class(engine->world, animation) == NMO_CID_KEYEDANIMATION;
     nmo_object_id_t root = 0;
     if (keyed && !eng_keyed_animation_update_root(engine,animation,runtime->root,&root)) return NMO_ERR_NOMEM;
     bool present = false;
@@ -251,7 +251,7 @@ nmo_object_id_t eng_character_next_animation(nmo_engine_t *engine, nmo_object_id
 
 static bool character_keyed(const nmo_engine_t *engine, nmo_object_id_t animation)
 {
-    return nmo_engine_object_class(engine, animation) == NMO_CID_KEYEDANIMATION;
+    return nmo_world_class(engine->world, animation) == NMO_CID_KEYEDANIMATION;
 }
 
 static void character_root_position(nmo_engine_t *engine, const eng_character_t *runtime)
@@ -482,7 +482,7 @@ static bool character_secondary_bodies(nmo_engine_t *engine, eng_secondary_gate_
         nmo_object_t *object = eng_find_object(engine, channel);
         if (object == NULL || nmo_object_get_class_id(object) != NMO_CID_OBJECTANIMATION) continue;
         nmo_object_id_t body = eng_object_animation_entity(engine,channel);
-        if (!nmo_type_registry_is_class_derived_from(engine->types, nmo_engine_object_class(engine, body), NMO_CID_BODYPART)) continue;
+        if (!nmo_type_registry_is_class_derived_from(engine->types, nmo_world_class(engine->world, body), NMO_CID_BODYPART)) continue;
         nmo_object_id_t *slot = NULL;
         if (!ENG_RUNTIME_PUSH(engine, gate->bodies, slot)) return false;
         *slot = body;

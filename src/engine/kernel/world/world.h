@@ -54,4 +54,9 @@ nmo_status_t nmo_world_create(const nmo_type_registry_t *types, nmo_allocator_t 
                               const nmo_world_backend_t *backend, const void *impl, nmo_world_t **out);
 void nmo_world_destroy(nmo_world_t *world, nmo_allocator_t *allocator);
 
+/* The IDs a query matches, copied before the caller changes anything: for walks whose body
+   creates or destroys objects. *out_ids is malloc'd (NULL for none); the count, or 0 out of
+   memory */
+size_t nmo_world_collect(const nmo_world_t *world, const nmo_world_query_desc_t *desc, nmo_object_id_t **out_ids);
+
 #endif /* ENG_KERNEL_WORLD_WORLD_H */

@@ -262,7 +262,7 @@ bool nmo_engine_collision_slide(nmo_engine_t *engine, nmo_object_id_t id,
         if (places) {
             for (size_t i = 0; i < engine->entities.count; i++) {
                 if (!engine->entities.data[i].destroyed &&
-                    nmo_engine_object_class(engine, engine->entities.data[i].id) == NMO_CID_PLACE) {
+                    nmo_world_class(engine->world, engine->entities.data[i].id) == NMO_CID_PLACE) {
                     slide_on_children(engine, (int32_t)i, ball, ball_pos, radius, &steps, touched_group,
                                       &touched, group);
                 }

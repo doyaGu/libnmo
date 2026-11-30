@@ -230,7 +230,7 @@ static int32_t param_entity(nmo_engine_t *engine, const eng_param_t *param)
 
 static bool object_is_of_class(nmo_engine_t *engine, nmo_object_id_t id, int32_t class_id)
 {
-    const int32_t class_of = id != 0 ? nmo_engine_object_class(engine, id) : 0;
+    const int32_t class_of = id != 0 ? nmo_world_class(engine->world, id) : 0;
     return class_of > 0 && nmo_type_query_class_is_derived_from(engine->types,
                                                                  (nmo_class_id_t)class_of,
                                                                  (nmo_class_id_t)class_id);
@@ -1041,7 +1041,7 @@ static nmo_status_t op_is_derived_from(nmo_engine_t *engine, eng_param_t *src1, 
     if (a == 0 || b == 0 || eng_find_object(engine, a) == NULL || eng_find_object(engine, b) == NULL) {
         return NMO_OK;
     }
-    return write_u32(engine, out, object_is_of_class(engine, a, nmo_engine_object_class(engine, b)) ? 1u : 0u);
+    return write_u32(engine, out, object_is_of_class(engine, a, nmo_world_class(engine->world, b)) ? 1u : 0u);
 }
 
 /* CKBeObjectCastCKBeObject: the object when it is of the result's class, else 0 */
@@ -1067,7 +1067,7 @@ static nmo_status_t op_get_group_type(nmo_engine_t *engine, eng_param_t *src1, e
         return write_u32(engine, out, 0u);
     }
     nmo_object_id_t first = count > 0 ? nmo_engine_group_object(engine, group, 0) : 0;
-    int32_t common = first != 0 ? nmo_engine_object_class(engine, first) : NMO_CID_BEOBJECT;
+    int32_t common = first != 0 ? nmo_world_class(engine->world, first) : NMO_CID_BEOBJECT;
     for (int32_t i = 1; i < count; i++) {
         nmo_object_id_t object = nmo_engine_group_object(engine, group, i);
         if (object == 0 || object_is_of_class(engine, object, common)) {
@@ -1770,7 +1770,7 @@ static nmo_status_t op_get_type_beobject(nmo_engine_t *engine, eng_param_t *src1
                                          eng_param_t *src2, eng_param_t *out)
 {
     (void)src2;
-    return write_u32(engine, out, (uint32_t)nmo_engine_object_class(engine, param_id(src1)));
+    return write_u32(engine, out, nmo_world_class(engine->world, param_id(src1)));
 }
 
 /* CKMaterialGetMaterialSprite3D: 0 for none */
@@ -1812,10 +1812,9 @@ static nmo_status_t op_get_current_level(nmo_engine_t *engine, eng_param_t *src1
 {
     (void)src1;
     (void)src2;
-    nmo_object_id_t *ids = NULL;
-    size_t count = eng_objects_of_class(engine, NMO_CID_LEVEL, &ids);
-    nmo_object_id_t level = count > 0 ? ids[0] : 0;
-    free(ids);
+    nmo_world_iter_t it;
+    nmo_world_query_begin(engine->world, &(nmo_world_query_desc_t){.class_id = NMO_CID_LEVEL}, &it);
+    nmo_object_id_t level = nmo_world_query_next(&it) ? it.ids[0] : 0;
     return level != 0 ? write_u32(engine, out, level) : NMO_OK;
 }
 

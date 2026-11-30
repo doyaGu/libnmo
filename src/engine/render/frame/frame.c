@@ -760,7 +760,7 @@ static nmo_status_t eng_draw_scene(nmo_engine_t *engine, const nmo_engine_frame_
         const eng_entity_t *entity = &engine->entities.data[i];
         if (!entity->destroyed && eng_in_scene(engine, entity->id) && !eng_hidden_by_parent(engine, entity) &&
             !(eng_object_flags(engine, entity->id) & OBJECT_HIERARCHICAL_HIDE) &&
-            nmo_engine_object_class(engine, entity->id) == NMO_CID_CHARACTER) {
+            nmo_world_class(engine->world, entity->id) == NMO_CID_CHARACTER) {
             engine->entities.data[i].moveable_flags |= VX_MOVEABLE_CHARACTERRENDERED;
         }
     }

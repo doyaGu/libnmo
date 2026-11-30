@@ -319,7 +319,7 @@ static nmo_status_t textures_copy_values(nmo_engine_t *engine, nmo_object_id_t o
                                         const eng_copy_t *set)
 {
     (void)set;
-    const uint32_t class_id = (uint32_t)nmo_engine_object_class(engine, original);
+    const uint32_t class_id = nmo_world_class(engine->world, original);
     return (!nmo_type_registry_is_class_derived_from(engine->types, class_id, NMO_CID_TEXTURE) ||
            eng_copy_texture(engine, original, copy)) ? NMO_OK : NMO_ERR_NOMEM;
 }

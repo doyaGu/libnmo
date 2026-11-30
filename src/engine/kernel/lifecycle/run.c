@@ -665,7 +665,7 @@ void eng_destroy_object_now(nmo_engine_t *engine, nmo_object_id_t id)
     /* The references to it go, then its own state: the modules' (CKObject::PreDelete), then
        the kernel's curve and 3D entity */
     eng_managers_forget_object(engine, id);
-    nmo_class_id_t class_id = nmo_engine_object_class(engine, id);
+    nmo_class_id_t class_id = nmo_world_class(engine->world, id);
     eng_object_kinds_pre_delete(engine, class_id, id);
     eng_curve_pre_delete(engine, id);
     eng_entity_pre_delete(engine, id);

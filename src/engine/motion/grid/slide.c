@@ -45,7 +45,7 @@ bool nmo_engine_grid_slide(nmo_engine_t *engine, nmo_engine_entity_handle_t hand
     float influence = settings->influence;
     nmo_object_id_t target = settings->scale_reference;
     nmo_vector_t init_position = settings->initial, old_position = settings->previous;
-    int32_t class_id = nmo_engine_object_class(engine, target);
+    int32_t class_id = nmo_world_class(engine->world, target);
     if (class_id == NMO_CID_CAMERA || class_id == NMO_CID_TARGETCAMERA) {
         float fov = 0.0f, front = 0.0f, back = 0.0f;
         eng_camera_fov(engine, target, &fov);

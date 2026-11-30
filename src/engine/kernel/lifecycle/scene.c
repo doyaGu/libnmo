@@ -874,7 +874,7 @@ static bool restore_dynamic(nmo_engine_t *engine, nmo_object_id_t id, bool keep_
 
 bool nmo_engine_restore_dynamic_condition(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    bool restore_children = restore_hierarchy_class(nmo_engine_object_class(engine, id));
+    bool restore_children = restore_hierarchy_class(nmo_world_class(engine->world, id));
     restore_dynamic(engine, id, restore_children);
     return restore_children && eng_entity_index(engine, id) >= 0;
 }

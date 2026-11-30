@@ -195,7 +195,7 @@ static nmo_status_t op_get_type(nmo_engine_t *engine, eng_param_t *src1, eng_par
                                 eng_param_t *out)
 {
     (void)src2;
-    int32_t class_id = nmo_engine_object_class(engine, (nmo_object_id_t)param_u32(src1));
+    int32_t class_id = nmo_world_class(engine->world, (nmo_object_id_t)param_u32(src1));
     return class_id != 0 ? write_u32(engine, out, (uint32_t)class_id) : NMO_OK;
 }
 

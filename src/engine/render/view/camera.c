@@ -345,7 +345,7 @@ static nmo_status_t camera_capture(nmo_engine_t *engine, nmo_object_id_t id, voi
     camera_saved_t *saved = data;
     float world[16];
     saved->has_target = nmo_engine_entity_world_matrix(engine, id, world) &&
-                        eng_is_child_class(engine, nmo_engine_object_class(engine, id), NMO_CID_TARGETCAMERA);
+                        eng_is_child_class(engine, nmo_world_class(engine->world, id), NMO_CID_TARGETCAMERA);
     if (saved->has_target) saved->target = eng_camera_target(engine, id);
     saved->has_projection_type = eng_camera_projection_type(engine, id, &saved->projection_type);
     saved->has_orthographic_zoom = eng_camera_orthographic_zoom(engine, id, &saved->orthographic_zoom);
