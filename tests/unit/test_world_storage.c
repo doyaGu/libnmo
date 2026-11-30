@@ -814,7 +814,7 @@ TEST(world_storage, a_load_copies_records_states_and_references)
     ASSERT_EQ(NMO_OK, nmo_world_load(world, &desc, &first));
     ASSERT_EQ(1001u, first);
     assert_loaded(&d, world, 1000, before);
-    /* Arrays the state owns are the world's own */
+    /* Arrays without references stay the document's (borrowed) */
     size_t meshes = 0;
     for (size_t i = 0; i < n; i++) {
         const nmo_object_t *object = nmo_object_repository_get_by_index(d.repo, i);
@@ -824,9 +824,7 @@ TEST(world_storage, a_load_copies_records_states_and_references)
         ASSERT_NOT_NULL(copy);
         ASSERT_EQ(source->vertex_count, copy->vertex_count);
         if (source->vertex_count == 0) continue;
-        ASSERT_TRUE(copy->vertices != source->vertices);
-        ASSERT_MEM_EQ(source->vertices, copy->vertices,
-                      source->vertex_count * sizeof(*source->vertices));
+        ASSERT_TRUE(copy->vertices == source->vertices);
         meshes++;
     }
     ASSERT_GT(meshes, (size_t)0);
@@ -894,6 +892,70 @@ TEST(world_storage, a_failed_load_takes_its_objects_back)
     ASSERT_EQ(NMO_OK, nmo_world_load(world, &desc, &first));
     ASSERT_TRUE(nmo_world_has(world, first));
     ASSERT_EQ(nmo_object_repository_get_count(d.repo), live_objects(world));
+    nmo_world_destroy(world);
+    close_doc(&d);
+}
+
+/* The index of a layer type's reflected field */
+static uint16_t field_index(const nmo_type_registry_t *types, nmo_class_id_t cid, const char *name)
+{
+    const nmo_type_descriptor_t *type = nmo_type_query_find_by_class_id(types, cid);
+    for (size_t i = 0; type != NULL && i < type->field_count; i++) {
+        if (strcmp(type->fields[i].name, name) == 0) return (uint16_t)i;
+    }
+    return UINT16_MAX;
+}
+
+/* The first mesh of the document with vertices, and its world copy */
+static const nmo_object_t *first_mesh(const loaded_doc_t *d)
+{
+    size_t n = nmo_object_repository_get_count(d->repo);
+    for (size_t i = 0; i < n; i++) {
+        const nmo_object_t *object = nmo_object_repository_get_by_index(d->repo, i);
+        if (object->class_id == NMO_CID_MESH && object->state != NULL &&
+            ((const nmo_mesh_state_t *)object->state)->vertex_count != 0) {
+            return object;
+        }
+    }
+    return NULL;
+}
+
+TEST(world_storage, a_borrowed_array_is_copied_before_its_first_write)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    loaded_doc_t d = {0};
+    ASSERT_TRUE(open_doc(&d, NMO_TEST_DATA_FILE("Ballance/base.cmo")));
+    const nmo_type_registry_t *types = nmo_context_get_type_registry(d.ctx);
+    nmo_world_t *world = world_for(&d, &g_heap);
+    ASSERT_NOT_NULL(world);
+    nmo_world_load_desc_t desc = {.repository = d.repo, .first = 1, .last = d.highest};
+    nmo_object_id_t first = 0;
+    ASSERT_EQ(NMO_OK, nmo_world_load(world, &desc, &first));
+    const nmo_object_t *mesh = first_mesh(&d);
+    ASSERT_NOT_NULL(mesh);
+    const nmo_mesh_state_t *source = mesh->state;
+    size_t bytes = source->vertex_count * sizeof(*source->vertices);
+    uint8_t *before = malloc(bytes);
+    ASSERT_NOT_NULL(before);
+    memcpy(before, source->vertices, bytes);
+    uint16_t vertices = field_index(types, NMO_CID_MESH, "vertices");
+    ASSERT_NE(UINT16_MAX, vertices);
+    const nmo_mesh_state_t *copy = nmo_world_get(world, mesh->id, NMO_CID_MESH);
+    ASSERT_TRUE(copy->vertices == source->vertices);
+    uint8_t *written = nmo_world_buffer_mut(world, mesh->id, NMO_CID_MESH, vertices);
+    ASSERT_NOT_NULL(written);
+    ASSERT_TRUE((void *)written != (void *)source->vertices);
+    ASSERT_TRUE((void *)written == (void *)copy->vertices);
+    ASSERT_MEM_EQ(before, written, bytes);
+    written[0] ^= 0xFFu;
+    ASSERT_MEM_EQ(before, source->vertices, bytes); /* the document is untouched */
+    ASSERT_TRUE(nmo_world_buffer_mut(world, mesh->id, NMO_CID_MESH, vertices) == written);
+    /* Not an array field; no such field; no object */
+    ASSERT_NULL(nmo_world_buffer_mut(world, mesh->id, NMO_CID_MESH,
+                                     field_index(types, NMO_CID_MESH, "vertex_count")));
+    ASSERT_NULL(nmo_world_buffer_mut(world, mesh->id, NMO_CID_MESH, UINT16_MAX));
+    ASSERT_NULL(nmo_world_buffer_mut(world, d.highest + 50, NMO_CID_MESH, vertices));
+    free(before);
     nmo_world_destroy(world);
     close_doc(&d);
 }
@@ -1061,6 +1123,44 @@ TEST(world_storage, a_loaded_world_restores_with_its_region)
     nmo_memory_region_destroy(region);
     close_doc(&d);
 }
+
+TEST(world_storage, a_borrowed_array_written_after_a_checkpoint_comes_back)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    loaded_doc_t d = {0};
+    ASSERT_TRUE(open_doc(&d, NMO_TEST_DATA_FILE("Ballance/base.cmo")));
+    const nmo_type_registry_t *types = nmo_context_get_type_registry(d.ctx);
+    nmo_memory_region_t *region = nmo_memory_region_create(256u * 1024u * 1024u);
+    ASSERT_NOT_NULL(region);
+    nmo_world_t *world = world_for(&d, nmo_memory_region_get_allocator(region));
+    ASSERT_NOT_NULL(world);
+    nmo_world_load_desc_t desc = {.repository = d.repo, .first = 1, .last = d.highest};
+    nmo_object_id_t first = 0;
+    ASSERT_EQ(NMO_OK, nmo_world_load(world, &desc, &first));
+    const nmo_object_t *mesh = first_mesh(&d);
+    ASSERT_NOT_NULL(mesh);
+    const nmo_mesh_state_t *source = mesh->state;
+    uint16_t vertices = field_index(types, NMO_CID_MESH, "vertices");
+    uint8_t first_byte = *(const uint8_t *)source->vertices;
+    nmo_region_image_t *image = nmo_region_image_create(region);
+    ASSERT_NOT_NULL(image);
+    uint8_t *written = nmo_world_buffer_mut(world, mesh->id, NMO_CID_MESH, vertices);
+    ASSERT_TRUE((void *)written != (void *)source->vertices);
+    written[0] = (uint8_t)(first_byte ^ 0xFFu);
+    ASSERT_EQ(NMO_OK, nmo_memory_region_restore(region, image));
+    ASSERT_TRUE(nmo_region_image_matches(region, image));
+    /* Borrowed again, the document's bytes; and the next write copies again */
+    const nmo_mesh_state_t *copy = nmo_world_get(world, mesh->id, NMO_CID_MESH);
+    ASSERT_TRUE(copy->vertices == source->vertices);
+    ASSERT_EQ(first_byte, *(const uint8_t *)copy->vertices);
+    written = nmo_world_buffer_mut(world, mesh->id, NMO_CID_MESH, vertices);
+    ASSERT_TRUE((void *)written != (void *)source->vertices);
+    ASSERT_EQ(first_byte, written[0]);
+    nmo_region_image_destroy(image);
+    nmo_world_destroy(world);
+    nmo_memory_region_destroy(region);
+    close_doc(&d);
+}
 #endif
 
 TEST_MAIN_BEGIN()
@@ -1080,8 +1180,10 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(world_storage, a_load_copies_records_states_and_references);
     REGISTER_TEST(world_storage, a_load_fills_a_window_reserved_before);
     REGISTER_TEST(world_storage, a_failed_load_takes_its_objects_back);
+    REGISTER_TEST(world_storage, a_borrowed_array_is_copied_before_its_first_write);
 #ifdef NMO_HAS_CHECKPOINTS
     REGISTER_TEST(world_storage, region_restore_brings_back_the_world_and_its_future);
     REGISTER_TEST(world_storage, a_loaded_world_restores_with_its_region);
+    REGISTER_TEST(world_storage, a_borrowed_array_written_after_a_checkpoint_comes_back);
 #endif
 TEST_MAIN_END()

@@ -801,8 +801,8 @@ static nmo_status_t copy_state(nmo_world_t *world, ws_storage_t *st, nmo_object_
     if (status != NMO_OK) return status;
     void *state = cell(segment, 0, slot->row);
     memset(state, 0, table->strides[0]);
-    return nmo_object_state_copy(world->types, object, st->arena, map, user, 0u, state,
-                                 table->strides[0]);
+    return nmo_object_state_copy(world->types, object, st->arena, map, user,
+                                 NMO_OBJECT_STATE_COPY_SHARE, state, table->strides[0]);
 }
 
 nmo_status_t nmo_world_storage_copy_state(nmo_world_t *world, nmo_object_id_t id,
@@ -871,6 +871,21 @@ static nmo_status_t storage_load(nmo_world_t *world, const nmo_world_load_desc_t
     free(objects);
     if (status == NMO_OK) *out_first = first;
     return status;
+}
+
+/* A buffer a load left in its document is copied into the arena before its first write */
+static void *storage_buffer_mut(nmo_world_t *world, void *field, size_t bytes)
+{
+    ws_storage_t *st = storage_of(world);
+    void *data = NULL;
+    memcpy(&data, field, sizeof(data));
+    if (nmo_arena_owns(st->arena, data)) return data;
+    if (ensure_arena(world, st) != NMO_OK) return NULL;
+    void *copy = nmo_arena_alloc(st->arena, bytes, _Alignof(max_align_t));
+    if (copy == NULL) return NULL;
+    memcpy(copy, data, bytes);
+    memcpy(field, &copy, sizeof(copy));
+    return copy;
 }
 
 /* ---- reads ---- */
@@ -1121,6 +1136,7 @@ const nmo_world_backend_t nmo_world_storage_backend = {
     .add = storage_add,
     .remove = storage_remove,
     .load = storage_load,
+    .buffer_mut = storage_buffer_mut,
     .sparse_ensure = storage_sparse_ensure,
     .sparse_remove = storage_sparse_remove,
     .destroy = storage_destroy,

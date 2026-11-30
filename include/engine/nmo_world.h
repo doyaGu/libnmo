@@ -189,6 +189,17 @@ NMO_API const void *nmo_world_get(const nmo_world_t *world, nmo_object_id_t id,
     engine shares copies that document (see the pointer note above). */
 NMO_API void *nmo_world_get_mut(nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c);
 
+/**
+ * The array or string that reflected field `field` (an index into the fields of
+ * layer `c`'s type) of the object points to, to write. A load leaves buffers
+ * that hold no reference in their document (NMO_OBJECT_STATE_COPY_SHARE); the
+ * first call copies such a buffer into the world and repoints the field, so
+ * write a loaded array only through this. NULL for no object, layer, array
+ * field or data.
+ */
+NMO_API void *nmo_world_buffer_mut(nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c,
+                                   uint16_t field);
+
 /** Give the object sparse component `c` (zeroed the first time); NULL for no object, no such
     sparse component, or a new one asked for in a hook. */
 NMO_API void *nmo_world_sparse_ensure(nmo_world_t *world, nmo_object_id_t id,

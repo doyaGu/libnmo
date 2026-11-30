@@ -6,6 +6,7 @@
 
 #include "world.h"
 
+#include "type/nmo_reflection.h"
 #include "type/nmo_type_query.h"
 
 #include <stdlib.h>
@@ -230,6 +231,47 @@ nmo_status_t nmo_world_load(nmo_world_t *world, const nmo_world_load_desc_t *des
     }
     if (world->backend->load == NULL) return NMO_ERR_NOT_SUPPORTED;
     return world->backend->load(world, desc, out_first);
+}
+
+/* The byte length of the buffer a reflected pointer field of `state` points to */
+static bool buffer_bytes(const nmo_world_t *world, const nmo_type_descriptor_t *layer,
+                         const nmo_type_field_t *field, const void *state, const void *data,
+                         size_t *out_bytes)
+{
+    const char *name = nmo_field_type_name(world->types, field->type_guid);
+    if (name != NULL && strstr(name, "string") != NULL) {
+        *out_bytes = strlen(data) + 1u;
+        return true;
+    }
+    uint32_t count = 0;
+    if (nmo_field_resolve_count(layer, field, state, &count) != NMO_OK) return false;
+    const nmo_type_descriptor_t *element = nmo_type_query_find_by_guid(world->types,
+                                                                      field->type_guid);
+    *out_bytes = (size_t)count * nmo_field_resolve_element_size(field, element);
+    return true;
+}
+
+void *nmo_world_buffer_mut(nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c,
+                           uint16_t field)
+{
+    if (world == NULL || id == 0 || c == 0 || c >= NMO_WORLD_CLASS_LIMIT) return NULL;
+    const nmo_type_descriptor_t *layer = nmo_type_query_find_by_class_id(world->types, c);
+    if (layer == NULL || layer->class_id != c || field >= layer->field_count) return NULL;
+    const nmo_type_field_t *f = &layer->fields[field];
+    if (!(f->flags & (NMO_FIELD_POINTER | NMO_FIELD_REPEATED)) || f->size != sizeof(void *) ||
+        nmo_field_is_base_embedding(layer, f)) {
+        return NULL;
+    }
+    uint8_t *state = nmo_world_get_mut(world, id, c);
+    if (state == NULL) return NULL;
+    void *data = NULL; /* the field holds a typed pointer: read and write it as bytes */
+    memcpy(&data, state + f->offset, sizeof(data));
+    size_t bytes = 0;
+    if (data == NULL || world->backend->buffer_mut == NULL ||
+        !buffer_bytes(world, layer, f, state, data, &bytes) || bytes == 0) {
+        return data;
+    }
+    return world->backend->buffer_mut(world, state + f->offset, bytes);
 }
 
 void *nmo_world_sparse_ensure(nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c)
