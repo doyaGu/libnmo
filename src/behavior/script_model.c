@@ -13,6 +13,7 @@
 #include "extension/nmo_behavior_registry.h"
 #include "format/nmo_object.h"
 #include "object/builtin/nmo_behavior_schemas.h"
+#include "object/builtin/nmo_beobject_schemas.h"
 #include "object/builtin/nmo_behaviorlink_schemas.h"
 #include "object/builtin/nmo_parameter_schemas.h"
 #include "object/builtin/nmo_parameterin_schemas.h"
@@ -159,8 +160,7 @@ static bool model_map_get(const model_map_t *map, nmo_object_id_t key, uint32_t 
 
 struct nmo_script_model {
     nmo_allocator_t allocator;
-    nmo_document_t *document;
-    nmo_object_repository_t *repo;
+    nmo_object_source_t source;   /* the objects, read by ID */
     const nmo_type_registry_t *registry;
     const nmo_behavior_registry_t *bb_registry;
     nmo_status_t failure;
@@ -185,29 +185,38 @@ struct nmo_script_model {
     size_t write_count;
 };
 
-static const char *model_object_name(nmo_object_t *object)
+/* The source's answers for object `id` (0: none) */
+static nmo_class_id_t model_class(const nmo_script_model_t *model, nmo_object_id_t id)
 {
-    const char *name = object != NULL ? nmo_object_get_name(object) : NULL;
+    return id != 0 ? model->source.class_of(model->source.user, id) : 0u;
+}
+
+static const void *model_state(const nmo_script_model_t *model, nmo_object_id_t id)
+{
+    return id != 0 ? model->source.state(model->source.user, id) : NULL;
+}
+
+static const char *model_object_name(const nmo_script_model_t *model, nmo_object_id_t id)
+{
+    const char *name = id != 0 ? model->source.name(model->source.user, id) : NULL;
     return name != NULL ? name : "";
 }
 
 static const nmo_behavior_state_t *model_behavior_state(const nmo_script_model_t *model,
                                                         nmo_object_id_t id)
 {
-    nmo_object_t *object = id != 0 ? nmo_object_repository_find_by_id(model->repo, id) : NULL;
-    if (object == NULL || nmo_object_get_class_id(object) != NMO_CID_BEHAVIOR) {
+    if (model_class(model, id) != NMO_CID_BEHAVIOR) {
         return NULL;
     }
-    return (const nmo_behavior_state_t *)nmo_object_get_state(object);
+    return (const nmo_behavior_state_t *)model_state(model, id);
 }
 
-static nmo_guid_t model_param_type_guid(nmo_object_t *object)
+static nmo_guid_t model_param_type_guid(nmo_class_id_t class_id, const void *state)
 {
-    const void *state = object != NULL ? nmo_object_get_state(object) : NULL;
     if (state == NULL) {
         return NMO_GUID(0u, 0u);
     }
-    switch (nmo_object_get_class_id(object)) {
+    switch (class_id) {
     case NMO_CID_PARAMETERIN:
         return ((const nmo_parameterin_state_t *)state)->type_guid;
     case NMO_CID_PARAMETEROUT:
@@ -234,7 +243,8 @@ static bool model_add_param(nmo_script_model_t *model,
     if (id == 0) {
         return true;
     }
-    nmo_object_t *object = nmo_object_repository_find_by_id(model->repo, id);
+    nmo_class_id_t class_id = model_class(model, id);
+    const void *state = model_state(model, id);
     nmo_script_param_t *param =
         (nmo_script_param_t *)model_vec_push(&model->allocator, &model->params, sizeof(*param));
     if (param == NULL) {
@@ -244,11 +254,10 @@ static bool model_add_param(nmo_script_model_t *model,
     param->owner_id = owner_id;
     param->role = role;
     param->index = index;
-    param->name = model_object_name(object);
-    param->class_id = object != NULL ? nmo_object_get_class_id(object) : 0;
-    param->type_guid = model_param_type_guid(object);
+    param->name = model_object_name(model, id);
+    param->class_id = class_id;
+    param->type_guid = model_param_type_guid(class_id, state);
     param->type_name = model_type_name(model, param->type_guid);
-    const void *state = object != NULL ? nmo_object_get_state(object) : NULL;
     nmo_object_id_t named_owner = 0;
     if (state != NULL && param->class_id == NMO_CID_PARAMETERIN) {
         const nmo_parameterin_state_t *pin = (const nmo_parameterin_state_t *)state;
@@ -308,7 +317,7 @@ static bool model_add_ios(nmo_script_model_t *model,
         io->node_id = node_id;
         io->is_output = is_output;
         io->index = (uint32_t)i;
-        io->name = model_object_name(nmo_object_repository_find_by_id(model->repo, id));
+        io->name = model_object_name(model, id);
         if (!model_map_put(&model->allocator, &model->io_map, id, (uint32_t)(model->ios.count - 1u))) {
             return false;
         }
@@ -322,11 +331,9 @@ static bool model_add_operations(nmo_script_model_t *model,
 {
     for (size_t i = 0; i < array->count; i++) {
         nmo_object_id_t id = nmo_behavior_ref_array_get_id(array, i);
-        nmo_object_t *object = id != 0 ? nmo_object_repository_find_by_id(model->repo, id) : NULL;
         const nmo_parameteroperation_state_t *state =
-            object != NULL ? (const nmo_parameteroperation_state_t *)nmo_object_get_state(object)
-                           : NULL;
-        if (state == NULL || nmo_object_get_class_id(object) != NMO_CID_PARAMETEROPERATION) {
+            (const nmo_parameteroperation_state_t *)model_state(model, id);
+        if (state == NULL || model_class(model, id) != NMO_CID_PARAMETEROPERATION) {
             continue;
         }
         nmo_script_operation_t *op =
@@ -363,10 +370,9 @@ static bool model_add_links(nmo_script_model_t *model,
 {
     for (size_t i = 0; i < array->count; i++) {
         nmo_object_id_t id = nmo_behavior_ref_array_get_id(array, i);
-        nmo_object_t *object = id != 0 ? nmo_object_repository_find_by_id(model->repo, id) : NULL;
         const nmo_behaviorlink_state_t *state =
-            object != NULL ? (const nmo_behaviorlink_state_t *)nmo_object_get_state(object) : NULL;
-        if (state == NULL || nmo_object_get_class_id(object) != NMO_CID_BEHAVIORLINK) {
+            (const nmo_behaviorlink_state_t *)model_state(model, id);
+        if (state == NULL || model_class(model, id) != NMO_CID_BEHAVIORLINK) {
             continue;
         }
         nmo_script_link_t *link = (nmo_script_link_t *)model_vec_push(&model->allocator, &model->links,
@@ -424,7 +430,7 @@ static bool model_add_node_data(nmo_script_model_t *model,
     }
     node->id = id;
     node->kind = model_node_kind(state);
-    node->name = model_object_name(nmo_object_repository_find_by_id(model->repo, id));
+    node->name = model_object_name(model, id);
     node->parent_id = parent_id;
     node->owner_object_id = owner_object_id;
     node->depth = depth;
@@ -438,7 +444,7 @@ static bool model_add_node_data(nmo_script_model_t *model,
             ? NULL
             : nmo_behavior_registry_get_name(model->bb_registry, state->block_guid);
         nmo_guid_t op_guid;
-        if (nmo_behavior_op_block_operation_guid(model->document, id, &op_guid) == NMO_OK) {
+        if (nmo_behavior_op_block_operation_guid_from(&model->source, id, &op_guid) == NMO_OK) {
             const char *op_name = nmo_type_registry_guid_to_name(model->registry, op_guid);
             node->operation_guid = op_guid;
             node->operation_name = (op_name != NULL && op_name[0] != '\0') ? op_name : "?";
@@ -655,18 +661,16 @@ static bool model_add_writes(nmo_script_model_t *model,
                              nmo_object_id_t graph_id,
                              const nmo_script_param_t *param)
 {
-    nmo_object_t *object = nmo_object_repository_find_by_id(model->repo, param->id);
-    if (object == NULL || nmo_object_get_class_id(object) != NMO_CID_PARAMETEROUT) {
+    if (model_class(model, param->id) != NMO_CID_PARAMETEROUT) {
         return true;
     }
     const nmo_parameterout_state_t *pout =
-        (const nmo_parameterout_state_t *)nmo_object_get_state(object);
+        (const nmo_parameterout_state_t *)model_state(model, param->id);
     nmo_script_param_t copy = *param; /* pushing may move the params */
     for (uint32_t i = 0; pout != NULL && i < pout->destination_count; i++) {
         nmo_object_id_t dest_id = nmo_parameterout_destination_id(pout, i);
-        nmo_object_t *dest = dest_id != 0 ? nmo_object_repository_find_by_id(model->repo, dest_id)
-                                          : NULL;
-        if (dest == NULL || nmo_object_get_class_id(dest) == NMO_CID_PARAMETERIN) {
+        nmo_class_id_t dest_class = model_class(model, dest_id);
+        if (dest_class == 0 || dest_class == NMO_CID_PARAMETERIN) {
             continue; /* an input reading this output is listed as its read */
         }
         nmo_script_data_edge_t *edge =
@@ -823,24 +827,28 @@ static bool model_build_lookups(nmo_script_model_t *model)
  * Build
  * ============================================================================ */
 
-/* The owners of the document's scripts, keyed by script id. */
+/* The owners of the source's scripts, keyed by script id: each BeObject's scripts, in the
+   source's order */
 static bool model_collect_script_owners(nmo_script_model_t *model, model_map_t *owners)
 {
-    nmo_array_t scripts;
-    if (nmo_array_init(&scripts, sizeof(nmo_behavior_script_view_t), 32, NULL) != NMO_OK) {
-        return false;
-    }
+    size_t cursor = 0;
+    nmo_object_id_t owner = 0;
     bool ok = true;
-    /* Without script owners the roots still come from the behaviors */
-    if (nmo_behavior_query_collect_scripts(model->document, &scripts) ==
-        NMO_OK) {
-        const nmo_behavior_script_view_t *views =
-            (const nmo_behavior_script_view_t *)scripts.data;
-        for (size_t i = 0; ok && i < scripts.count; i++) {
-            ok = model_map_put(&model->allocator, owners, views[i].script_id, (uint32_t)views[i].owner_id);
+    while (ok && model->source.next(model->source.user, &cursor, &owner)) {
+        nmo_class_id_t class_id = model_class(model, owner);
+        if (class_id == 0 ||
+            !nmo_type_registry_is_class_derived_from(model->registry, class_id, NMO_CID_BEOBJECT)) {
+            continue;
+        }
+        /* A derived state starts with its BeObject layer */
+        const nmo_beobject_state_t *be_state = model_state(model, owner);
+        for (size_t s = 0; ok && be_state != NULL && s < be_state->scripts.count; s++) {
+            nmo_object_id_t script_id = nmo_beobject_script_array_get_id(&be_state->scripts, s);
+            if (script_id != 0) {
+                ok = model_map_put(&model->allocator, owners, script_id, (uint32_t)owner);
+            }
         }
     }
-    nmo_array_dispose(&scripts);
     return ok;
 }
 
@@ -849,20 +857,18 @@ static bool model_build(nmo_script_model_t *model)
     /* Every sub-behavior, to tell the roots from the rest */
     model_map_t held = {0};
     model_map_t owners = {0};
-    size_t object_count = nmo_object_repository_get_count(model->repo);
     bool ok = model_collect_script_owners(model, &owners);
-    for (size_t i = 0; ok && i < object_count; i++) {
-        nmo_object_t *object = nmo_object_repository_get_by_index(model->repo, i);
-        const nmo_behavior_state_t *state =
-            object != NULL ? model_behavior_state(model, nmo_object_get_id(object)) : NULL;
+    size_t cursor = 0;
+    nmo_object_id_t id = 0;
+    while (ok && model->source.next(model->source.user, &cursor, &id)) {
+        const nmo_behavior_state_t *state = model_behavior_state(model, id);
         for (size_t c = 0; ok && state != NULL && c < state->sub_behaviors.count; c++) {
             ok = model_map_put(&model->allocator, &held, nmo_behavior_ref_array_get_id(&state->sub_behaviors, c), 1u);
         }
     }
 
-    for (size_t i = 0; ok && i < object_count; i++) {
-        nmo_object_t *object = nmo_object_repository_get_by_index(model->repo, i);
-        nmo_object_id_t id = object != NULL ? nmo_object_get_id(object) : 0;
+    cursor = 0;
+    while (ok && model->source.next(model->source.user, &cursor, &id)) {
         uint32_t value;
         if (model_behavior_state(model, id) == NULL || model_map_get(&held, id, &value)) {
             continue;
@@ -877,9 +883,8 @@ static bool model_build(nmo_script_model_t *model)
         }
     }
     /* A rootless hierarchy cycle must not disappear as an apparently empty model. */
-    for (size_t i = 0; ok && i < object_count; i++) {
-        nmo_object_t *object = nmo_object_repository_get_by_index(model->repo, i);
-        nmo_object_id_t id = object != NULL ? nmo_object_get_id(object) : 0;
+    cursor = 0;
+    while (ok && model->source.next(model->source.user, &cursor, &id)) {
         uint32_t index;
         if (model_behavior_state(model, id) != NULL && !model_map_get(&model->node_map, id, &index)) {
             model->failure = NMO_ERR_VALIDATION_FAILED;
@@ -891,28 +896,27 @@ static bool model_build(nmo_script_model_t *model)
     return ok && model_add_data_edges(model) && model_build_lookups(model);
 }
 
-nmo_status_t nmo_script_model_build(nmo_document_t *document, nmo_allocator_t *allocator,
-                                    nmo_script_model_t **out_model)
+nmo_status_t nmo_script_model_build_from(const nmo_object_source_t *source,
+                                         nmo_allocator_t *allocator,
+                                         nmo_script_model_t **out_model)
 {
-    if (document == NULL || out_model == NULL) {
+    if (source == NULL || out_model == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     *out_model = NULL;
+    if (source->types == NULL || source->class_of == NULL || source->state == NULL ||
+        source->name == NULL || source->next == NULL) {
+        return NMO_ERR_INVALID_STATE;
+    }
     nmo_allocator_t storage = allocator != NULL ? *allocator : nmo_allocator_default();
     nmo_script_model_t *model = nmo_alloc_zeroed_array(&storage, 1, sizeof(*model), 0);
     if (model == NULL) {
         return NMO_ERR_NOMEM;
     }
     model->allocator = storage;
-    nmo_context_t *ctx = nmo_document_get_context(document);
-    model->document = document;
-    model->repo = nmo_document_internal_repository(document);
-    model->registry = ctx != NULL ? nmo_context_get_type_registry(ctx) : NULL;
-    model->bb_registry = ctx != NULL ? nmo_context_get_bb_registry(ctx) : NULL;
-    if (model->repo == NULL || model->registry == NULL) {
-        nmo_script_model_destroy(model);
-        return NMO_ERR_INVALID_STATE;
-    }
+    model->source = *source;
+    model->registry = source->types;
+    model->bb_registry = source->behaviors;
     if (!model_build(model)) {
         nmo_status_t failure = model->failure != NMO_OK ? model->failure : NMO_ERR_NOMEM;
         nmo_script_model_destroy(model);
@@ -920,6 +924,19 @@ nmo_status_t nmo_script_model_build(nmo_document_t *document, nmo_allocator_t *a
     }
     *out_model = model;
     return NMO_OK;
+}
+
+nmo_status_t nmo_script_model_build(nmo_document_t *document, nmo_allocator_t *allocator,
+                                    nmo_script_model_t **out_model)
+{
+    if (document == NULL || out_model == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    *out_model = NULL;
+    if (nmo_document_internal_repository(document) == NULL) return NMO_ERR_INVALID_STATE;
+    nmo_object_source_t source;
+    nmo_document_object_source(document, &source);
+    return nmo_script_model_build_from(&source, allocator, out_model);
 }
 
 void nmo_script_model_destroy(nmo_script_model_t *model)
@@ -1086,12 +1103,11 @@ nmo_script_value_kind_t nmo_script_model_value_source(const nmo_script_model_t *
         if (out_holder_id != NULL) {
             *out_holder_id = cur;
         }
-        nmo_object_t *object = nmo_object_repository_find_by_id(model->repo, cur);
-        nmo_class_id_t cid = object != NULL ? nmo_object_get_class_id(object) : 0;
+        nmo_class_id_t cid = model_class(model, cur);
         switch (cid) {
         case NMO_CID_PARAMETERIN: {
             const nmo_parameterin_state_t *pin =
-                (const nmo_parameterin_state_t *)nmo_object_get_state(object);
+                (const nmo_parameterin_state_t *)model_state(model, cur);
             nmo_object_id_t source = pin != NULL ? nmo_parameterin_source_id(pin) : 0;
             if (source == 0) {
                 return NMO_SCRIPT_VALUE_NONE;
@@ -1123,20 +1139,18 @@ nmo_status_t nmo_script_model_param_value(const nmo_script_model_t *model,
         return NMO_ERR_INVALID_ARGUMENT;
     }
     buffer[0] = '\0';
-    nmo_object_t *object = nmo_object_repository_find_by_id(model->repo, param_id);
-    nmo_class_id_t cid = object != NULL ? nmo_object_get_class_id(object) : 0;
+    nmo_class_id_t cid = model_class(model, param_id);
     if (cid != NMO_CID_PARAMETERLOCAL && cid != NMO_CID_PARAMETEROUT &&
         cid != NMO_CID_PARAMETER) {
         return NMO_ERR_NOT_FOUND;
     }
     const nmo_parameter_state_t *state =
-        (const nmo_parameter_state_t *)nmo_object_get_state(object);
+        (const nmo_parameter_state_t *)model_state(model, param_id);
     if (state == NULL || !state->has_state) {
         return NMO_ERR_NOT_FOUND;
     }
-    nmo_status_t status = nmo_behavior_param_value_to_string(state, model->registry,
-                                                             model->document, buffer,
-                                                             buffer_size);
+    nmo_status_t status = nmo_behavior_param_value_text(state, model->registry, &model->source,
+                                                        buffer, buffer_size);
     if (status == NMO_OK && buffer[0] == '\0') {
         return NMO_ERR_NOT_FOUND;
     }
@@ -1232,14 +1246,13 @@ nmo_status_t nmo_script_model_param_datum(const nmo_script_model_t *model,
     }
     memset(out_datum, 0, sizeof(*out_datum));
     text_buffer[0] = '\0';
-    nmo_object_t *object = nmo_object_repository_find_by_id(model->repo, param_id);
-    nmo_class_id_t cid = object != NULL ? nmo_object_get_class_id(object) : 0;
+    nmo_class_id_t cid = model_class(model, param_id);
     if (cid != NMO_CID_PARAMETERLOCAL && cid != NMO_CID_PARAMETEROUT &&
         cid != NMO_CID_PARAMETER) {
         return NMO_ERR_NOT_FOUND;
     }
     const nmo_parameter_state_t *state =
-        (const nmo_parameter_state_t *)nmo_object_get_state(object);
+        (const nmo_parameter_state_t *)model_state(model, param_id);
     if (state == NULL || !state->has_state) {
         return NMO_ERR_NOT_FOUND;
     }
@@ -1253,8 +1266,9 @@ nmo_status_t nmo_script_model_param_datum(const nmo_script_model_t *model,
     case CKPARAM_MODE_MANAGER:
         datum->integer = state->manager_value;
         if (nmo_guid_equals(state->manager_guid, NMO_MANAGER_GUID_MESSAGE) &&
-            nmo_document_internal_message_name(model->document, state->manager_value,
-                                                text_buffer, text_buffer_size) == NMO_OK) {
+            model->source.message_name != NULL &&
+            model->source.message_name(model->source.user, state->manager_value,
+                                       text_buffer, text_buffer_size) == NMO_OK) {
             datum->kind = NMO_SCRIPT_DATUM_MESSAGE;
             datum->text = text_buffer;
         } else {
@@ -1359,9 +1373,7 @@ size_t nmo_script_model_label(const nmo_script_model_t *model,
     } else if (op != NULL) {
         length = snprintf(buffer, buffer_size, "%s#%u", op->operation_name, (unsigned)id);
     } else {
-        nmo_object_t *object = model != NULL
-            ? nmo_object_repository_find_by_id(model->repo, id) : NULL;
-        const char *name = model_object_name(object);
+        const char *name = model != NULL ? model_object_name(model, id) : "";
         length = snprintf(buffer, buffer_size, "%s#%u", name[0] != '\0' ? name : "(unnamed)",
                           (unsigned)id);
     }

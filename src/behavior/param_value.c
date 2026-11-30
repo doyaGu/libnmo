@@ -19,7 +19,7 @@
 #include "core/nmo_error.h"
 #include "object/nmo_object_repository.h"
 #include "format/nmo_object.h"
-#include "../document/document_internal.h"
+#include "behavior_internal.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -165,26 +165,18 @@ static nmo_status_t format_raw_string_buffer(
 
 static nmo_status_t format_object_ref(
     nmo_object_id_t id,
-    const nmo_document_t *document,
+    const nmo_object_source_t *source,
     char *buffer, size_t buffer_size)
 {
-    nmo_object_repository_t *repo =
-        document ? nmo_document_internal_repository(document) : NULL;
-
     if (id == 0) {
         snprintf(buffer, buffer_size, "(null)");
         return NMO_OK;
     }
 
-    if (repo) {
-        nmo_object_t *obj = nmo_object_repository_find_by_id(repo, id);
-        if (obj) {
-            const char *name = nmo_object_get_name(obj);
-            if (name && name[0] != '\0') {
-                snprintf(buffer, buffer_size, "#%u (%s)", (unsigned)id, name);
-                return NMO_OK;
-            }
-        }
+    const char *name = source != NULL ? source->name(source->user, id) : NULL;
+    if (name && name[0] != '\0') {
+        snprintf(buffer, buffer_size, "#%u (%s)", (unsigned)id, name);
+        return NMO_OK;
     }
 
     snprintf(buffer, buffer_size, "#%u", (unsigned)id);
@@ -197,13 +189,12 @@ static nmo_status_t format_object_ref(
 
 /* A Message value is an index into the Message Manager's name table. */
 static bool format_message_name(uint32_t index,
-                                const nmo_document_t *document,
+                                const nmo_object_source_t *source,
                                 char *buffer, size_t buffer_size)
 {
     char name[256];
-    if (document == NULL ||
-        nmo_document_internal_message_name((nmo_document_t *)document, index,
-                                            name, sizeof(name)) != NMO_OK) {
+    if (source == NULL || source->message_name == NULL ||
+        source->message_name(source->user, index, name, sizeof(name)) != NMO_OK) {
         return false;
     }
     snprintf(buffer, buffer_size, "\"%s\"", name);
@@ -244,6 +235,19 @@ nmo_status_t nmo_behavior_param_value_to_string(
     char *buffer,
     size_t buffer_size)
 {
+    nmo_object_source_t source;
+    if (document != NULL) nmo_document_object_source((nmo_document_t *)document, &source);
+    return nmo_behavior_param_value_text(param, registry, document != NULL ? &source : NULL,
+                                         buffer, buffer_size);
+}
+
+nmo_status_t nmo_behavior_param_value_text(
+    const nmo_parameter_state_t *param,
+    const nmo_type_registry_t *registry,
+    const nmo_object_source_t *source,
+    char *buffer,
+    size_t buffer_size)
+{
     if (!param || !registry || !buffer || buffer_size == 0) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
                          "NULL argument to nmo_behavior_param_value_to_string");
@@ -262,12 +266,12 @@ nmo_status_t nmo_behavior_param_value_to_string(
         return NMO_OK;
 
     case CKPARAM_MODE_OBJECT:
-        return format_object_ref(nmo_parameter_object_id(param), document,
+        return format_object_ref(nmo_parameter_object_id(param), source,
                                  buffer, buffer_size);
 
     case CKPARAM_MODE_MANAGER: {
         if (nmo_guid_equals(param->manager_guid, NMO_MANAGER_GUID_MESSAGE) &&
-            format_message_name(param->manager_value, document,
+            format_message_name(param->manager_value, source,
                                 buffer, buffer_size)) {
             return NMO_OK;
         }

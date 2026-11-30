@@ -21,4 +21,20 @@ nmo_behavior_index_t *nmo_document_internal_behavior_index(
 nmo_status_t nmo_document_internal_ensure_behavior_acceleration(
     nmo_document_t *document);
 
+/* The analyses below read objects through a source (document/nmo_object_source.h); the
+   document versions of the public API build the document's source and call them. */
+#include "document/nmo_object_source.h"
+#include "object/builtin/nmo_parameter_schemas.h"
+
+/* nmo_behavior_op_block_operation_guid over a source */
+nmo_status_t nmo_behavior_op_block_operation_guid_from(const nmo_object_source_t *source,
+                                                       nmo_object_id_t behavior_id,
+                                                       nmo_guid_t *out_guid);
+/* nmo_behavior_param_value_to_string with object and message names from a source (NULL for
+   none) */
+nmo_status_t nmo_behavior_param_value_text(const nmo_parameter_state_t *param,
+                                           const nmo_type_registry_t *registry,
+                                           const nmo_object_source_t *source,
+                                           char *buffer, size_t buffer_size);
+
 #endif /* NMO_BEHAVIOR_INTERNAL_H */

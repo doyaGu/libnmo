@@ -12,6 +12,7 @@
 #include "object/nmo_object_enum_defs.h"
 #include "object/nmo_object_repository.h"
 #include "document/nmo_document.h"
+#include "document/nmo_object_source.h"
 #include "../../src/document/document_internal.h"
 #include "type/nmo_param_guids.h"
 
@@ -515,6 +516,107 @@ TEST(script_model, decodes_saved_values_as_data) {
     test_close_document(ctx, document);
 }
 
+/* A source over the document that counts its calls, to see the model read through it */
+typedef struct counting_source {
+    nmo_object_source_t inner;
+    size_t calls;
+} counting_source_t;
+
+static nmo_class_id_t counted_class(void *user, nmo_object_id_t id)
+{
+    counting_source_t *c = user;
+    c->calls++;
+    return c->inner.class_of(c->inner.user, id);
+}
+
+static const void *counted_state(void *user, nmo_object_id_t id)
+{
+    counting_source_t *c = user;
+    c->calls++;
+    return c->inner.state(c->inner.user, id);
+}
+
+static const char *counted_name(void *user, nmo_object_id_t id)
+{
+    counting_source_t *c = user;
+    c->calls++;
+    return c->inner.name(c->inner.user, id);
+}
+
+static bool counted_next(void *user, size_t *cursor, nmo_object_id_t *out_id)
+{
+    counting_source_t *c = user;
+    c->calls++;
+    return c->inner.next(c->inner.user, cursor, out_id);
+}
+
+#define SAME_ARRAY(accessor, a, b)                                                     \
+    do {                                                                               \
+        size_t na = 0, nb = 0;                                                         \
+        const void *pa = accessor(a, &na), *pb = accessor(b, &nb);                     \
+        ASSERT_EQ(na, nb);                                                             \
+        if (na != 0) ASSERT_MEM_EQ(pa, pb, na * sizeof(*accessor(a, NULL)));            \
+    } while (0)
+
+/* A model built from the document's source, through a source that only forwards, is the
+   document's model: the same arrays (names are the same document strings) and the same
+   values read back */
+TEST(script_model, a_model_from_the_documents_source_is_the_documents)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    nmo_context_t *ctx = nmo_context_create(NULL);
+    ASSERT_NOT_NULL(ctx);
+    nmo_document_t *document = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"), NULL,
+                                             NULL, &document));
+    nmo_script_model_t *built = NULL, *from = NULL;
+    ASSERT_EQ(NMO_OK, nmo_script_model_build(document, NULL, &built));
+    counting_source_t counting = {0};
+    nmo_document_object_source(document, &counting.inner);
+    nmo_object_source_t source = counting.inner;
+    source.user = &counting;
+    source.class_of = counted_class;
+    source.state = counted_state;
+    source.name = counted_name;
+    source.next = counted_next;
+    source.message_name = NULL; /* the values are compared through the document's source below */
+    ASSERT_EQ(NMO_OK, nmo_script_model_build_from(&source, NULL, &from));
+    ASSERT_GT(counting.calls, (size_t)1000);
+    SAME_ARRAY(nmo_script_model_nodes, built, from);
+    SAME_ARRAY(nmo_script_model_roots, built, from);
+    SAME_ARRAY(nmo_script_model_children, built, from);
+    SAME_ARRAY(nmo_script_model_ios, built, from);
+    SAME_ARRAY(nmo_script_model_params, built, from);
+    SAME_ARRAY(nmo_script_model_operations, built, from);
+    SAME_ARRAY(nmo_script_model_links, built, from);
+    SAME_ARRAY(nmo_script_model_data_edges, built, from);
+    size_t nodes = 0;
+    (void)nmo_script_model_nodes(built, &nodes);
+    ASSERT_GT(nodes, (size_t)100);
+    nmo_script_model_destroy(from);
+    /* The document's own source: every parameter's value text is the same */
+    nmo_document_object_source(document, &source);
+    ASSERT_EQ(NMO_OK, nmo_script_model_build_from(&source, NULL, &from));
+    size_t params = 0;
+    const nmo_script_param_t *list = nmo_script_model_params(built, &params);
+    size_t texts = 0;
+    for (size_t i = 0; i < params; i++) {
+        char a[256], b[256];
+        nmo_status_t sa = nmo_script_model_param_value(built, list[i].id, a, sizeof(a));
+        nmo_status_t sb = nmo_script_model_param_value(from, list[i].id, b, sizeof(b));
+        ASSERT_EQ(sa, sb);
+        if (sa == NMO_OK) {
+            ASSERT_STR_EQ(a, b);
+            texts++;
+        }
+    }
+    ASSERT_GT(texts, (size_t)100);
+    nmo_script_model_destroy(from);
+    nmo_script_model_destroy(built);
+    nmo_document_release(document);
+    nmo_context_release(ctx);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(script_model, separates_role_from_function_metadata);
     REGISTER_TEST(script_model, rejects_cyclic_and_multiple_parent_hierarchies);
@@ -522,6 +624,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(script_model, models_ballance_base_scripts);
     REGISTER_TEST(script_model, names_the_holder_of_an_exported_input);
     REGISTER_TEST(script_model, decodes_saved_values_as_data);
+    REGISTER_TEST(script_model, a_model_from_the_documents_source_is_the_documents);
     REGISTER_TEST(script_index, indexes_messages_arrays_and_scripts);
     REGISTER_TEST(script_index, indexes_function_scripts_without_changing_their_role);
 TEST_MAIN_END()

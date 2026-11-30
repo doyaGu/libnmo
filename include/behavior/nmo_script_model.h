@@ -9,6 +9,7 @@
 #include "nmo_types.h"
 #include "core/nmo_error.h"
 #include "core/nmo_guid.h"
+#include "document/nmo_object_source.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -181,6 +182,24 @@ typedef struct nmo_script_data_edge {
  */
 NMO_API nmo_status_t nmo_script_model_build(nmo_document_t *document, nmo_allocator_t *allocator,
                                             nmo_script_model_t **out_model);
+
+/**
+ * @brief Build the model of the behavior graphs of a source's objects.
+ *
+ * As nmo_script_model_build(), from any object source (a document's, a world's):
+ * the model's IDs are the source's, and its accessors read the source, which
+ * must outlive the model. nmo_script_model_build() is this over the document's
+ * source.
+ *
+ * @param source The objects; copied, so only what it reads must outlive the model
+ * @param allocator The model's memory (NULL: the default allocator)
+ * @param out_model Receives the model; destroy it with nmo_script_model_destroy()
+ * @return NMO_OK; NMO_ERR_INVALID_STATE for a source without types or a
+ *         function; NMO_ERR_VALIDATION_FAILED for a graph a root cannot reach
+ */
+NMO_API nmo_status_t nmo_script_model_build_from(const nmo_object_source_t *source,
+                                                 nmo_allocator_t *allocator,
+                                                 nmo_script_model_t **out_model);
 NMO_API void nmo_script_model_destroy(nmo_script_model_t *model);
 
 NMO_API const nmo_script_node_t *nmo_script_model_nodes(const nmo_script_model_t *model,

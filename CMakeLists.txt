@@ -377,6 +377,7 @@ set(NMO_RUNTIME_SOURCES
     src/document/runtime_kernel.c
     src/document/runtime_ref_remap.c
     src/document/object_state_copy.c
+    src/document/object_source.c
     src/document/runtime_delete.c
 )
 
