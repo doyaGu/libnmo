@@ -288,9 +288,9 @@ static bool same_name(const char *a, const char *b)
     return a_empty || b_empty ? a_empty == b_empty : strcmp(a, b) == 0;
 }
 
-static const char *check_name(const nmo_world_t *world, nmo_object_id_t id)
+/* A name read, compared with the storage world's */
+static const char *compare_name(const nmo_world_t *world, nmo_object_id_t id, const char *name)
 {
-    const char *name = documents->name(world, id);
     eng_world_check_t *check = checking(world);
     if (check == NULL) return name;
     const nmo_engine_t *engine = engine_of(world);
@@ -301,6 +301,45 @@ static const char *check_name(const nmo_world_t *world, nmo_object_id_t id)
                stored ? stored : "");
     }
     return name;
+}
+
+static const char *check_name(const nmo_world_t *world, nmo_object_id_t id)
+{
+    return compare_name(world, id, documents->name(world, id));
+}
+
+/* The storage world keeps what the engine hid: a lookup there passes over it */
+typedef struct visible_names {
+    const nmo_engine_t *engine;
+    nmo_world_keep_fn keep;
+    void *user;
+} visible_names_t;
+
+static bool keep_visible(void *user, nmo_object_id_t id)
+{
+    const visible_names_t *names = user;
+    return !hidden(names->engine, id) && (names->keep == NULL || names->keep(names->user, id));
+}
+
+static nmo_object_id_t check_named(const nmo_world_t *world, const char *name,
+                                   nmo_class_id_t class_id, nmo_world_keep_fn keep, void *user)
+{
+    nmo_object_id_t id = documents->named(world, name, class_id, keep, user);
+    eng_world_check_t *check = checking(world);
+    if (check == NULL) return id;
+    visible_names_t names = {engine_of(world), keep, user};
+    nmo_object_id_t stored = nmo_world_named(check->storage, name, class_id, keep_visible, &names);
+    check->counts->compared++;
+    if (id != stored) {
+        differ(check, "named", id, "\"%s\": documents %u, storage %u", name, id, stored);
+    }
+    return id;
+}
+
+/* The walk is the documents' */
+static const char *check_iter_name(const nmo_world_iter_t *it, uint32_t i)
+{
+    return compare_name(it->world, it->ids[i], documents->iter_name(it, i));
 }
 
 static void *check_get(const nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c)
@@ -520,6 +559,8 @@ static const nmo_world_backend_t check_backend = {
     .ref_id = check_ref_id,
     .ref_to = check_ref_to,
     .query_next = check_query_next,
+    .iter_name = check_iter_name,
+    .named = check_named,
     .writable = check_writable,
     .writable_in_place = check_writable_in_place,
     .arena = check_arena,

@@ -326,6 +326,10 @@ static inline nmo_world_row_t nmo_world_iter_row(const nmo_world_iter_t *it, uin
     return row;
 }
 
+/** The name of object `i` of the iterator's current range (i < it->count), as
+    nmo_world_name() gives it but read where the walk is; NULL for none. */
+NMO_API const char *nmo_world_iter_name(const nmo_world_iter_t *it, uint32_t i);
+
 /** Start a walk; call nmo_world_query_next() before reading a range. The world must not
     gain or lose objects during the walk. */
 NMO_API void nmo_world_query_begin(const nmo_world_t *world, const nmo_world_query_desc_t *desc,

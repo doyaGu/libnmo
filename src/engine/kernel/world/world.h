@@ -21,6 +21,9 @@
 
 typedef struct nmo_arena nmo_arena_t;
 
+/* Whether a lookup by name keeps object `id` */
+typedef bool (*nmo_world_keep_fn)(void *user, nmo_object_id_t id);
+
 typedef struct nmo_world_backend {
     /* Reads */
     bool (*resolve)(const nmo_world_t *world, nmo_object_id_t id, nmo_world_row_t *out);
@@ -36,6 +39,10 @@ typedef struct nmo_world_backend {
                    nmo_ref_t *out);
     /* The walk's next range; it->world, it->desc and zeroed cursors on the first call */
     bool (*query_next)(nmo_world_iter_t *it);
+    /* The name of object `i` of the walk's current range */
+    const char *(*iter_name)(const nmo_world_iter_t *it, uint32_t i);
+    nmo_object_id_t (*named)(const nmo_world_t *world, const char *name, nmo_class_id_t class_id,
+                             nmo_world_keep_fn keep, void *user);
     /* Writes. writable: make the object's state safe to change in place (the document
        backend copies a document it shares); false for no object. writable_in_place: the same
        when that copies nothing, else false. arena: writable, then where the arrays its state
@@ -123,6 +130,11 @@ nmo_object_id_t nmo_world_ref_id(const nmo_world_t *world, nmo_object_id_t holde
 bool nmo_world_ref_to(const nmo_world_t *world, nmo_object_id_t holder, nmo_object_id_t target,
                       nmo_ref_t *out);
 
+/* The first object in engine order whose name (nmo_world_name) is `name`, whose class is
+   `class_id` or derives from it (0: any class) and that `keep` keeps (NULL: all; asked only of
+   objects so named); 0 for none. A walk, no index: as costly as one over every object */
+nmo_object_id_t nmo_world_named(const nmo_world_t *world, const char *name, nmo_class_id_t class_id,
+                                nmo_world_keep_fn keep, void *user);
 /* The arena for the arrays object `id`'s state points to, its state made writable first as
    nmo_world_get_mut makes it (read the state after this call): over the documents the live
    arena of the document that holds it, over storage the world's own. NULL for no object or out

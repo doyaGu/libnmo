@@ -160,6 +160,18 @@ nmo_object_id_t nmo_world_ref(const nmo_world_t *world, nmo_object_id_t holder,
     return world != NULL && ref != NULL ? world->backend->ref(world, holder, ref) : 0;
 }
 
+nmo_object_id_t nmo_world_named(const nmo_world_t *world, const char *name, nmo_class_id_t class_id,
+                                nmo_world_keep_fn keep, void *user)
+{
+    return world != NULL && name != NULL ? world->backend->named(world, name, class_id, keep, user) : 0;
+}
+
+const char *nmo_world_iter_name(const nmo_world_iter_t *it, uint32_t i)
+{
+    return it != NULL && it->world != NULL && i < it->count ? it->world->backend->iter_name(it, i)
+                                                             : NULL;
+}
+
 nmo_arena_t *nmo_world_arena(nmo_world_t *world, nmo_object_id_t id)
 {
     return world != NULL && id != 0 ? world->backend->arena(world, id) : NULL;

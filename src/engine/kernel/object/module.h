@@ -141,6 +141,8 @@ void eng_world_check_frame_end(nmo_engine_t *engine);
 /* A world query over the objects of a loaded range, in engine order */
 nmo_world_query_desc_t eng_range_query(const nmo_engine_t *engine, const eng_range_t *range,
                                        nmo_class_id_t class_id, bool derived);
+/* The name of object `i` of a walk's current range as nmo_engine_object_name gives it */
+const char *eng_walk_object_name(const nmo_engine_t *engine, const nmo_world_iter_t *it, uint32_t i);
 /* The first object named `name` (of class `class_id` or one derived, unless 0), in document order */
 nmo_object_id_t eng_object_named(const nmo_engine_t *engine, const char *name, uint32_t class_id);
 nmo_object_id_t eng_create_object(nmo_engine_t *engine, uint32_t class_id, const char *name);

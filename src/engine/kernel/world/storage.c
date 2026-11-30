@@ -920,6 +920,31 @@ static const char *storage_name(const nmo_world_t *world, nmo_object_id_t id)
     return record != NULL ? record->name : NULL;
 }
 
+static const char *storage_iter_name(const nmo_world_iter_t *it, uint32_t i)
+{
+    return storage_name(it->world, it->ids[i]);
+}
+
+static bool storage_query_next(nmo_world_iter_t *it);
+
+/* Every object in ID order */
+static nmo_object_id_t storage_named(const nmo_world_t *world, const char *name,
+                                     nmo_class_id_t class_id, nmo_world_keep_fn keep, void *user)
+{
+    nmo_world_iter_t it = {.world = world, .desc = {.order = NMO_WORLD_ORDER_ENGINE}};
+    while (storage_query_next(&it)) {
+        for (uint32_t i = 0; i < it.count; i++) {
+            const char *stored = storage_name(world, it.ids[i]);
+            if (stored == NULL || strcmp(stored, name) != 0) continue;
+            if ((class_id == 0 || nmo_world_class_is_a(world, it.row.class_id, class_id)) &&
+                (keep == NULL || keep(user, it.ids[i]))) {
+                return it.ids[i];
+            }
+        }
+    }
+    return 0;
+}
+
 static void *storage_get(const nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c)
 {
     const ws_storage_t *st = storage_of(world);
@@ -1158,6 +1183,8 @@ const nmo_world_backend_t nmo_world_storage_backend = {
     .ref_id = storage_ref_id,
     .ref_to = storage_ref_to,
     .query_next = storage_query_next,
+    .iter_name = storage_iter_name,
+    .named = storage_named,
     .writable = storage_writable,
     .writable_in_place = storage_writable,
     .arena = storage_arena,

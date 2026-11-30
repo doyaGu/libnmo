@@ -694,6 +694,50 @@ TEST(world_storage, arrays_go_in_the_worlds_arena)
     nmo_context_release(ctx);
 }
 
+static bool keep_odd(void *user, nmo_object_id_t id)
+{
+    (void)user;
+    return (id & 1u) != 0;
+}
+
+/* A lookup by name takes the first object in ID order, of the class asked (or one derived) and
+   that the filter keeps; a walk reads each object's name where it is */
+TEST(world_storage, names_are_found_in_id_order)
+{
+    nmo_context_t *ctx = NULL;
+    nmo_world_t *world = open_world(&ctx, &g_heap);
+    ASSERT_NOT_NULL(world);
+    nmo_object_id_t first = 0;
+    ASSERT_EQ(NMO_OK, nmo_world_reserve(world, 8, &first));
+    ASSERT_EQ(NMO_OK, nmo_world_add(world, 5, NMO_CID_3DENTITY, "twin"));
+    ASSERT_EQ(NMO_OK, nmo_world_add(world, 2, NMO_CID_MESH, "twin"));
+    ASSERT_EQ(NMO_OK, nmo_world_add(world, 3, NMO_CID_GROUP, "single"));
+    ASSERT_EQ(NMO_OK, nmo_world_add(world, 4, NMO_CID_GROUP, NULL));
+    ASSERT_EQ(2u, nmo_world_named(world, "twin", 0, NULL, NULL));
+    ASSERT_EQ(5u, nmo_world_named(world, "twin", NMO_CID_3DENTITY, NULL, NULL));
+    ASSERT_EQ(2u, nmo_world_named(world, "twin", NMO_CID_BEOBJECT, NULL, NULL));
+    ASSERT_EQ(5u, nmo_world_named(world, "twin", NMO_CID_RENDEROBJECT, NULL, NULL));
+    ASSERT_EQ(5u, nmo_world_named(world, "twin", 0, keep_odd, NULL));
+    ASSERT_EQ(0u, nmo_world_named(world, "twin", NMO_CID_GROUP, NULL, NULL));
+    ASSERT_EQ(0u, nmo_world_named(world, "none", 0, NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_world_set_name(world, 2, "renamed"));
+    ASSERT_EQ(5u, nmo_world_named(world, "twin", 0, NULL, NULL));
+    ASSERT_EQ(2u, nmo_world_named(world, "renamed", 0, NULL, NULL));
+    size_t walked = 0;
+    nmo_world_iter_t it;
+    nmo_world_query_begin(world, &(nmo_world_query_desc_t){.order = NMO_WORLD_ORDER_ENGINE}, &it);
+    while (nmo_world_query_next(&it)) {
+        for (uint32_t i = 0; i < it.count; i++, walked++) {
+            const char *name = nmo_world_iter_name(&it, i), *expected = nmo_world_name(world, it.ids[i]);
+            ASSERT_TRUE(name == expected || (name != NULL && expected != NULL && strcmp(name, expected) == 0));
+        }
+    }
+    ASSERT_EQ((size_t)4, walked);
+    ASSERT_NULL(nmo_world_iter_name(&it, 0));
+    nmo_world_destroy(world);
+    nmo_context_release(ctx);
+}
+
 TEST(world_storage, refused_calls_change_nothing)
 {
     nmo_context_t *ctx = NULL;
@@ -1362,6 +1406,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(world_storage, records_and_references);
     REGISTER_TEST(world_storage, stored_ids_are_world_ids);
     REGISTER_TEST(world_storage, arrays_go_in_the_worlds_arena);
+    REGISTER_TEST(world_storage, names_are_found_in_id_order);
     REGISTER_TEST(world_storage, refused_calls_change_nothing);
     REGISTER_TEST(world_storage, create_needs_an_allocator_and_types);
     REGISTER_TEST(world_storage, a_load_copies_records_states_and_references);

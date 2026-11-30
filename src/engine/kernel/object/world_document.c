@@ -47,13 +47,18 @@ static uint32_t document_flags(const nmo_world_t *world, nmo_object_id_t id)
 }
 
 /* The engine's name for an object of a document it shares, else its document's */
+static const char *object_name(const nmo_engine_t *engine, nmo_object_id_t id,
+                               const nmo_object_t *object)
+{
+    const char *override = NULL;
+    return eng_name_override(engine, id, &override) ? override : nmo_object_get_name(object);
+}
+
 static const char *document_name(const nmo_world_t *world, nmo_object_id_t id)
 {
     const nmo_engine_t *engine = engine_of(world);
     const nmo_object_t *object = eng_find_object(engine, id);
-    const char *override = NULL;
-    if (object == NULL) return NULL;
-    return eng_name_override(engine, id, &override) ? override : nmo_object_get_name(object);
+    return object != NULL ? object_name(engine, id, object) : NULL;
 }
 
 /* Documents hold layers only */
@@ -194,6 +199,52 @@ static bool document_query_next(nmo_world_iter_t *it)
     return true;
 }
 
+/* The repositories in engine order, as the walks go, with each object in hand. Only an object whose
+   document name matches is asked for the engine's own name; when one of those goes by `name`
+   (rare), every object is */
+static nmo_object_id_t document_named(const nmo_world_t *world, const char *name,
+                                      nmo_class_id_t class_id, nmo_world_keep_fn keep, void *user)
+{
+    const nmo_engine_t *engine = engine_of(world);
+    bool renamed = false;
+    for (size_t i = 0; i < engine->object_names.count && !renamed; i++) {
+        const char *given = engine->object_names.data[i];
+        renamed = given != NULL && strcmp(given, name) == 0;
+    }
+    for (size_t m = 0; m < engine->modules.count; m++) {
+        const eng_module_t *module = &engine->modules.data[m];
+        size_t count = module->repo != NULL ? nmo_object_repository_get_count(module->repo) : 0u;
+        for (size_t i = 0; i < count; i++) {
+            const nmo_object_t *object = nmo_object_repository_get_by_index(module->repo, i);
+            nmo_object_id_t local = object != NULL ? nmo_object_get_id(object) : 0u;
+            if (local == 0) continue;
+            const char *own = renamed ? NULL : nmo_object_get_name(object);
+            if (!renamed && (own == NULL || strcmp(own, name) != 0)) continue;
+            if (!eng_module_has(module, local)) continue;
+            nmo_object_id_t id = eng_module_id(module, local);
+            own = object_name(engine, id, object);
+            if (own == NULL || strcmp(own, name) != 0 || eng_map_get(&engine->destroyed, id) >= 0) {
+                continue;
+            }
+            if ((class_id == 0 || nmo_world_class_is_a(world, object->class_id, class_id)) &&
+                (keep == NULL || keep(user, id))) {
+                return id;
+            }
+        }
+    }
+    return 0;
+}
+
+/* The walk's one object is the one before the cursor in its module's repository */
+static const char *document_iter_name(const nmo_world_iter_t *it, uint32_t i)
+{
+    (void)i;
+    const nmo_engine_t *engine = engine_of(it->world);
+    const eng_module_t *module = &engine->modules.data[it->cursor[0]];
+    const nmo_object_t *object = nmo_object_repository_get_by_index(module->repo, it->cursor[1] - 1u);
+    return object_name(engine, it->id, object);
+}
+
 static bool document_writable(nmo_world_t *world, nmo_object_id_t id)
 {
     return eng_own_object_module((nmo_engine_t *)world->impl, id);
@@ -255,6 +306,8 @@ const nmo_world_backend_t eng_document_world_backend = {
     .ref_id = document_ref_id,
     .ref_to = document_ref_to,
     .query_next = document_query_next,
+    .iter_name = document_iter_name,
+    .named = document_named,
     .writable = document_writable,
     .writable_in_place = document_writable_in_place,
     .arena = document_arena,

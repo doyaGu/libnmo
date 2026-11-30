@@ -256,6 +256,68 @@ TEST(engine_world, a_rename_reaches_the_repository_index)
     world_fixture_close(&f);
 }
 
+/* The first object of the walk going by `name` and of `class_id` (0: any), the slow way */
+static nmo_object_id_t walked_named(nmo_engine_t *engine, const char *name, nmo_class_id_t class_id)
+{
+    nmo_world_t *world = nmo_engine_world(engine);
+    nmo_world_iter_t it;
+    nmo_world_query_begin(world, &(nmo_world_query_desc_t){.order = NMO_WORLD_ORDER_ENGINE}, &it);
+    while (nmo_world_query_next(&it)) {
+        for (uint32_t i = 0; i < it.count; i++) {
+            const char *own = nmo_engine_object_name(engine, it.ids[i]);
+            if (own != NULL && strcmp(own, name) == 0 &&
+                (class_id == 0 || nmo_world_is_a(world, it.ids[i], class_id))) {
+                return it.ids[i];
+            }
+        }
+    }
+    return 0;
+}
+
+/* A lookup by name gives what a walk over every object's name gives, the names behaviors give
+   parameters included, and a walk reads each name where it is */
+TEST(engine_world, a_lookup_by_name_matches_a_walk)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    world_fixture_t f = {0};
+    ASSERT_TRUE(world_fixture_open(&f));
+    nmo_world_iter_t it;
+    size_t checked = 0;
+    nmo_world_query_begin(f.world, &(nmo_world_query_desc_t){.order = NMO_WORLD_ORDER_ENGINE}, &it);
+    while (nmo_world_query_next(&it) && checked < 200) {
+        for (uint32_t i = 0; i < it.count; i++) {
+            const char *name = nmo_world_iter_name(&it, i);
+            const char *expected = nmo_world_name(f.world, it.ids[i]);
+            ASSERT_TRUE(name == expected || (name != NULL && expected != NULL && strcmp(name, expected) == 0));
+            if (name == NULL) continue;
+            nmo_class_id_t classes[] = {0, nmo_world_class(f.world, it.ids[i]), NMO_CID_BEOBJECT};
+            for (size_t c = 0; c < 3; c++) {
+                ASSERT_EQ(walked_named(f.engine, name, classes[c]),
+                          nmo_engine_object_named(f.engine, name, classes[c]));
+            }
+            checked++;
+        }
+    }
+    ASSERT_GT(checked, (size_t)50);
+    /* A parameter a behavior renamed goes by its new name only */
+    eng_param_t *param = NULL;
+    for (size_t i = 0; i < f.engine->params.count && param == NULL; i++) {
+        const char *name = nmo_world_name(f.world, f.engine->params.data[i].id);
+        if (name != NULL && name[0] != '\0' &&
+            nmo_engine_object_named(f.engine, name, 0) == f.engine->params.data[i].id) {
+            param = &f.engine->params.data[i];
+        }
+    }
+    ASSERT_NOT_NULL(param);
+    char saved[256];
+    snprintf(saved, sizeof(saved), "%s", nmo_world_name(f.world, param->id));
+    param->runtime_name = eng_storage_strdup(f.engine->region_storage, "Renamed by a behavior");
+    ASSERT_EQ(param->id, nmo_engine_object_named(f.engine, "Renamed by a behavior", 0));
+    ASSERT_EQ(walked_named(f.engine, saved, 0), nmo_engine_object_named(f.engine, saved, 0));
+    ASSERT_NE(param->id, nmo_engine_object_named(f.engine, saved, 0));
+    world_fixture_close(&f);
+}
+
 static const char *resolve_base(void *data, const char *name)
 {
     (void)data;
@@ -385,6 +447,7 @@ TEST(engine_world, a_rename_leaves_a_shared_document_alone)
     ASSERT_STR_EQ("Shared rename", nmo_world_name(world, id));
     ASSERT_STR_EQ("Shared rename", nmo_engine_object_name(engine, id));
     ASSERT_EQ(id, nmo_engine_object_named(engine, "Shared rename", 0));
+    ASSERT_EQ(walked_named(engine, saved, 0), nmo_engine_object_named(engine, saved, 0));
     nmo_object_id_t local = 0;
     const eng_module_t *module = eng_module_of(engine, id, &local);
     ASSERT_STR_EQ(saved, nmo_object_get_name(nmo_object_repository_find_by_id(module->repo, local)));
@@ -655,6 +718,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_world, references_match_eng_object_ref);
     REGISTER_TEST(engine_world, stored_ids_go_through_the_holders_window);
     REGISTER_TEST(engine_world, a_rename_reaches_the_repository_index);
+    REGISTER_TEST(engine_world, a_lookup_by_name_matches_a_walk);
 #ifdef NMO_HAS_CHECKPOINTS
     REGISTER_TEST(engine_world, an_arena_makes_a_shared_document_the_engines_own);
     REGISTER_TEST(engine_world, a_rename_leaves_a_shared_document_alone);

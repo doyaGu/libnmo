@@ -795,7 +795,7 @@ static char *secure_name(const nmo_engine_t *engine, const char *name, uint32_t 
     nmo_world_query_begin(engine->world, &same, &it);
     while (nmo_world_query_next(&it)) {
         for (uint32_t i = 0; i < it.count; i++) {
-            const char *other = nmo_engine_object_name(engine, it.ids[i]);
+            const char *other = eng_walk_object_name(engine, &it, i);
             if (other == NULL || strncmp(other, name, length) != 0) {
                 continue;
             }
