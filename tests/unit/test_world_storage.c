@@ -193,6 +193,9 @@ TEST(world_storage, segments_grow_and_keep_rows_in_order)
     ASSERT_EQ((size_t)200, w.count);
     ASSERT_EQ((size_t)1, w.ranges);
     for (size_t i = 0; i < 200; i++) ASSERT_EQ((nmo_object_id_t)(i + 1), w.ids[i]);
+    w = walk(world, (nmo_world_query_desc_t){.order = NMO_WORLD_ORDER_ENGINE});
+    ASSERT_EQ((size_t)200, w.count);
+    ASSERT_EQ((size_t)1, w.ranges); /* consecutive IDs in consecutive rows */
     /* Removed objects split the run; their IDs stay reserved */
     ASSERT_EQ(NMO_OK, nmo_world_remove(world, 50));
     ASSERT_EQ(NMO_OK, nmo_world_remove(world, 51));
@@ -201,6 +204,14 @@ TEST(world_storage, segments_grow_and_keep_rows_in_order)
     ASSERT_NULL(nmo_world_get(world, 50, NMO_CID_3DENTITY));
     w = walk(world, (nmo_world_query_desc_t){.class_id = NMO_CID_3DENTITY});
     ASSERT_EQ((size_t)197, w.count);
+    ASSERT_EQ((size_t)3, w.ranges);
+    w = walk(world, (nmo_world_query_desc_t){.class_id = NMO_CID_3DENTITY, .first_id = 45, .last_id = 130});
+    ASSERT_EQ((size_t)83, w.count);
+    ASSERT_EQ((size_t)3, w.ranges);
+    ASSERT_EQ(45u, w.ids[0]);
+    ASSERT_EQ(130u, w.ids[82]);
+    w = walk(world, (nmo_world_query_desc_t){.order = NMO_WORLD_ORDER_ENGINE, .first_id = 45, .last_id = 130});
+    ASSERT_EQ((size_t)83, w.count);
     ASSERT_EQ((size_t)3, w.ranges);
     /* Back again, in its old row and zeroed; a removed ID may change class */
     ASSERT_EQ(NMO_OK, nmo_world_add(world, 50, NMO_CID_3DENTITY, NULL));
@@ -419,7 +430,7 @@ TEST(world_storage, refused_calls_change_nothing)
 TEST(world_storage, create_needs_an_allocator_and_types)
 {
     nmo_world_desc_t desc = {0};
-    nmo_world_t *world = (nmo_world_t *)&desc;
+    nmo_world_t *world = (nmo_world_t *)(uintptr_t)1; /* not NULL: create must clear it */
     ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_world_create(&desc, &world));
     ASSERT_NULL(world);
     ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_world_create(NULL, &world));

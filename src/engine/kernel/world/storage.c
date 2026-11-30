@@ -106,15 +106,19 @@ static void ws_free(const nmo_world_t *world, void *p)
     if (p != NULL) nmo_free(world->allocator, p);
 }
 
-/* Grow an array from `old_count` to `new_count` items, zeroing the new part */
-static bool ws_grow(const nmo_world_t *world, void **items, size_t item_size, size_t align,
+/* Grow the array whose pointer is at `slot` (any object pointer) from `old_count` to
+   `new_count` items, zeroing the new part; false, with the array kept, out of memory. The
+   pointer is read and written by memcpy, so `slot` needs no cast. */
+static bool ws_grow(const nmo_world_t *world, void *slot, size_t item_size, size_t align,
                     size_t old_count, size_t new_count)
 {
+    void *items;
+    memcpy(&items, slot, sizeof(items));
     void *grown = ws_alloc(world, item_size * new_count, align);
     if (grown == NULL) return false;
-    if (*items != NULL && old_count != 0) memcpy(grown, *items, item_size * old_count);
-    ws_free(world, *items);
-    *items = grown;
+    if (items != NULL && old_count != 0) memcpy(grown, items, item_size * old_count);
+    ws_free(world, items);
+    memcpy(slot, &grown, sizeof(grown));
     return true;
 }
 
@@ -152,7 +156,7 @@ static ws_slot_t *ensure_slot(const nmo_world_t *world, ws_storage_t *st, nmo_ob
 {
     uint32_t page = id >> WS_PAGE_BITS;
     if (page >= st->page_count) {
-        if (!ws_grow(world, (void **)&st->pages, sizeof(*st->pages), _Alignof(ws_slot_t *),
+        if (!ws_grow(world, &st->pages, sizeof(*st->pages), _Alignof(ws_slot_t *),
                      st->page_count, (size_t)page + 1u)) {
             return NULL;
         }
@@ -241,9 +245,9 @@ static ws_table_t *make_table(const nmo_world_t *world, ws_storage_t *st, nmo_cl
     uint32_t index = st->table_count;
     if (index == st->table_capacity) {
         uint32_t capacity = st->table_capacity ? st->table_capacity * 2u : 16u;
-        if (!ws_grow(world, (void **)&st->tables, sizeof(*st->tables), _Alignof(ws_table_t *),
+        if (!ws_grow(world, &st->tables, sizeof(*st->tables), _Alignof(ws_table_t *),
                      st->table_count, capacity) ||
-            !ws_grow(world, (void **)&st->table_order, sizeof(*st->table_order),
+            !ws_grow(world, &st->table_order, sizeof(*st->table_order),
                      _Alignof(uint32_t), st->table_count, capacity)) {
             ws_free(world, table);
             return NULL;
@@ -288,7 +292,7 @@ static uint32_t segment_for(const nmo_world_t *world, ws_storage_t *st, ws_table
     };
     if (table->segment_count == table->segment_capacity) {
         uint32_t capacity = table->segment_capacity ? table->segment_capacity * 2u : 4u;
-        if (!ws_grow(world, (void **)&table->segments, sizeof(*table->segments),
+        if (!ws_grow(world, &table->segments, sizeof(*table->segments),
                      _Alignof(uint32_t), table->segment_count, capacity)) {
             ws_free(world, segment);
             return UINT32_MAX;
@@ -297,7 +301,7 @@ static uint32_t segment_for(const nmo_world_t *world, ws_storage_t *st, ws_table
     }
     if (st->segment_count == st->segment_capacity) {
         uint32_t capacity = st->segment_capacity ? st->segment_capacity * 2u : 16u;
-        if (!ws_grow(world, (void **)&st->segments, sizeof(*st->segments),
+        if (!ws_grow(world, &st->segments, sizeof(*st->segments),
                      _Alignof(ws_segment_t *), st->segment_count, capacity)) {
             ws_free(world, segment);
             return UINT32_MAX;
@@ -436,7 +440,7 @@ static nmo_status_t storage_register(nmo_world_t *world, const nmo_component_des
         if (classes == NULL) return NMO_ERR_NOMEM;
         memcpy(classes, desc->classes, sizeof(*classes) * desc->class_count);
     }
-    if (!ws_grow(world, (void **)&st->components, sizeof(*st->components),
+    if (!ws_grow(world, &st->components, sizeof(*st->components),
                  _Alignof(ws_component_t), st->component_count, st->component_count + 1u)) {
         ws_free(world, classes);
         return NMO_ERR_NOMEM;
@@ -460,7 +464,7 @@ static void *storage_sparse_ensure(nmo_world_t *world, nmo_object_id_t id, nmo_c
     if (existing != NULL) return sparse_data(component, *existing);
     uint32_t page = id >> WS_PAGE_BITS;
     if (page >= component->page_count) {
-        if (!ws_grow(world, (void **)&component->pages, sizeof(*component->pages),
+        if (!ws_grow(world, &component->pages, sizeof(*component->pages),
                      _Alignof(uint32_t *), component->page_count, (size_t)page + 1u)) {
             return NULL;
         }
@@ -472,9 +476,9 @@ static void *storage_sparse_ensure(nmo_world_t *world, nmo_object_id_t id, nmo_c
     }
     if (component->count == component->capacity) {
         uint32_t capacity = component->capacity ? component->capacity * 2u : 8u;
-        if (!ws_grow(world, (void **)&component->data, component->size, component->align,
+        if (!ws_grow(world, &component->data, component->size, component->align,
                      component->count, capacity) ||
-            !ws_grow(world, (void **)&component->owners, sizeof(*component->owners),
+            !ws_grow(world, &component->owners, sizeof(*component->owners),
                      _Alignof(nmo_object_id_t), component->count, capacity)) {
             return NULL;
         }
@@ -526,7 +530,7 @@ static nmo_status_t storage_reserve(nmo_world_t *world, nmo_object_id_t count, n
     if (count > UINT32_MAX - st->next_id) return NMO_ERR_LIMIT_EXCEEDED;
     if (st->window_count == st->window_capacity) {
         uint32_t capacity = st->window_capacity ? st->window_capacity * 2u : 8u;
-        if (!ws_grow(world, (void **)&st->windows, sizeof(*st->windows), _Alignof(ws_window_t),
+        if (!ws_grow(world, &st->windows, sizeof(*st->windows), _Alignof(ws_window_t),
                      st->window_count, capacity)) {
             return NMO_ERR_NOMEM;
         }
@@ -717,9 +721,39 @@ static bool table_matches(const nmo_world_t *world, const ws_table_t *table,
     return nmo_world_class_is_a(world, table->class_id, desc->class_id);
 }
 
-static bool in_range(const nmo_world_query_desc_t *desc, nmo_object_id_t id)
+static uint32_t lowest_bit(uint64_t word)
 {
-    return (desc->first_id == 0 && desc->last_id == 0) || (id >= desc->first_id && id <= desc->last_id);
+#if defined(__GNUC__) || defined(__clang__)
+    return (uint32_t)__builtin_ctzll(word);
+#else
+    uint32_t i = 0;
+    while (!(word & 1u)) {
+        i++;
+        word >>= 1;
+    }
+    return i;
+#endif
+}
+
+/* The first row in [from, limit) whose live bit is `live`, a word at a time; else `limit` */
+static uint32_t find_row(const uint64_t *bits, uint32_t from, uint32_t limit, bool live)
+{
+    while (from < limit) {
+        uint64_t word = live ? bits[from >> 6] : ~bits[from >> 6];
+        word >>= from & 63u;
+        if (word != 0) {
+            uint32_t at = from + lowest_bit(word);
+            return at < limit ? at : limit;
+        }
+        from = (from | 63u) + 1u;
+    }
+    return limit;
+}
+
+/* The first row whose ID is above `id` */
+static uint32_t upper_bound(const ws_segment_t *segment, nmo_object_id_t id)
+{
+    return id == UINT32_MAX ? segment->count : lower_bound(segment, id + 1u);
 }
 
 /* In class order: cursor[0] the table (by class), cursor[1] its segment, cursor[2] the row. A
@@ -736,19 +770,18 @@ static bool next_by_class(nmo_world_iter_t *it)
         if (!table_matches(world, table, desc)) continue;
         for (; it->cursor[1] < table->segment_count; it->cursor[1]++, it->cursor[2] = 0) {
             const ws_segment_t *segment = st->segments[table->segments[it->cursor[1]]];
-            if (ranged && (segment->window_first > desc->last_id || segment->window_last < desc->first_id)) {
-                continue;
+            uint32_t from = (uint32_t)it->cursor[2], limit = segment->count;
+            if (ranged) {
+                if (segment->window_first > desc->last_id || segment->window_last < desc->first_id) {
+                    continue;
+                }
+                uint32_t first_row = lower_bound(segment, desc->first_id);
+                if (from < first_row) from = first_row;
+                limit = upper_bound(segment, desc->last_id);
             }
-            uint32_t row = (uint32_t)it->cursor[2];
-            while (row < segment->count &&
-                   (!bit_get(segment->live, row) || !in_range(desc, segment->ids[row]))) {
-                row++;
-            }
-            if (row == segment->count) continue;
-            uint32_t end = row + 1u;
-            while (end < segment->count && bit_get(segment->live, end) && in_range(desc, segment->ids[end])) {
-                end++;
-            }
+            uint32_t row = find_row(segment->live, from, limit, true);
+            if (row == limit) continue;
+            uint32_t end = find_row(segment->live, row + 1u, limit, false);
             it->cursor[2] = end;
             it->ids = segment->ids + row;
             it->count = end - row;
@@ -762,8 +795,9 @@ static bool next_by_class(nmo_world_iter_t *it)
     return false;
 }
 
-/* In engine (ID) order across classes: one object at a time from the index. cursor[0]: the
-   next ID to look at (0 before the first call), cursor[1]: 1 once the walk is over. */
+/* In engine (ID) order across classes, from the index: a range is a run of consecutive IDs in
+   consecutive rows of one segment. cursor[0]: the next ID to look at (0 before the first
+   call), cursor[1]: 1 once the walk is over. */
 static bool next_by_id(nmo_world_iter_t *it)
 {
     const nmo_world_t *world = it->world;
@@ -781,16 +815,22 @@ static bool next_by_id(nmo_world_iter_t *it)
             continue;
         }
         const ws_slot_t *slot = slot_of(st, id);
-        nmo_object_id_t at = id++;
+        id++;
         if (slot == NULL) continue;
         const ws_segment_t *segment = st->segments[slot->segment - 1u];
         const ws_table_t *table = st->tables[segment->table];
         if (!table_matches(world, table, desc)) continue;
+        uint32_t n = 1;
+        while (id != 0 && id <= last) {
+            const ws_slot_t *next = slot_of(st, id);
+            if (next == NULL || next->segment != slot->segment || next->row != slot->row + n) break;
+            id++;
+            n++;
+        }
         it->cursor[0] = id;
-        it->cursor[1] = id == 0;   /* the last ID there is */
-        it->id = at;
-        it->ids = &it->id;
-        it->count = 1;
+        it->cursor[1] = id == 0;   /* past the last ID there is */
+        it->ids = segment->ids + slot->row;
+        it->count = n;
         fill_row(st, slot, &it->row);
         return true;
     }
