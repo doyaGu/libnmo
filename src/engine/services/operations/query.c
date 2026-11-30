@@ -209,7 +209,8 @@ static nmo_status_t write_ids(nmo_engine_t *engine, eng_param_t *out, const uint
 static const void *param_state(nmo_engine_t *engine, const eng_param_t *param, nmo_class_id_t class_id)
 {
     nmo_object_id_t id = (nmo_object_id_t)param_u32(param);
-    return id != 0 ? nmo_world_get(engine->world, id, (nmo_component_id_t)class_id) : NULL;
+    return id != 0 && class_id < NMO_WORLD_COMPONENT_MAX
+        ? nmo_world_get(engine->world, id, (nmo_component_id_t)class_id) : NULL;
 }
 
 /* The entity the operand names; -1 for none */

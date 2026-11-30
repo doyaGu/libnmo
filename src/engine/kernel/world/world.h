@@ -53,10 +53,11 @@ struct nmo_world {
     const nmo_world_backend_t *backend;
     void *impl;
     const nmo_type_registry_t *types;
-    /* Classes below class_limit have a row of NMO_WORLD_COMPONENT_MAX bytes in column_of:
-       0 where the class has that layer component (it derives from that class), else 0xFF */
-    nmo_class_id_t class_limit;
-    uint8_t *column_of;
+    /* The column map of every class below NMO_WORLD_COMPONENT_MAX: rows[row_of[class]] holds,
+       per component, 0 where the class has that layer (it derives from that class, its own
+       type or its nearest registered ancestor's) or NMO_WORLD_NO_COLUMN. Row 0 has no layers. */
+    uint8_t row_of[NMO_WORLD_COMPONENT_MAX];
+    uint8_t *rows;
 };
 
 /* A world over `backend`, its class tables built from `types` */

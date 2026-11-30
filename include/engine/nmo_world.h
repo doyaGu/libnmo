@@ -39,6 +39,8 @@ typedef uint16_t nmo_component_id_t;
 
 /** Component IDs are below this; so are the classes that have layer components. */
 #define NMO_WORLD_COMPONENT_MAX 256u
+/** In a row's column map: the object has no such component. */
+#define NMO_WORLD_NO_COLUMN 0xFFu
 
 /** The engine's world. */
 NMO_API nmo_world_t *nmo_engine_world(nmo_engine_t *engine);
@@ -81,7 +83,7 @@ NMO_API nmo_object_id_t nmo_world_ref(const nmo_world_t *world, nmo_object_id_t 
 typedef struct nmo_world_row {
     void *const *columns;      /**< column bases */
     const uint32_t *strides;   /**< bytes per row of each column */
-    const uint8_t *column_of;  /**< component -> column, 0xFF for none */
+    const uint8_t *column_of;  /**< component -> column, NMO_WORLD_NO_COLUMN for none */
     uint32_t row;
     nmo_class_id_t class_id;   /**< the object's class */
 } nmo_world_row_t;
@@ -94,7 +96,7 @@ static inline void *nmo_world_row_get(const nmo_world_row_t *row, nmo_component_
 {
     if (c >= NMO_WORLD_COMPONENT_MAX) return NULL;
     const uint8_t column = row->column_of[c];
-    return column == 0xFFu ? NULL
+    return column == NMO_WORLD_NO_COLUMN ? NULL
                            : (uint8_t *)row->columns[column] + (size_t)row->row * row->strides[column];
 }
 
