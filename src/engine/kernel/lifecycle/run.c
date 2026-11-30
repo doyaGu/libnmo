@@ -785,7 +785,6 @@ static nmo_status_t step_frame(nmo_engine_t *engine, float raw_ms, float delta_m
         status = NMO_ERR_VALIDATION_FAILED;
     }
     if (engine->shutdown_requested) status = NMO_ERR_INVALID_STATE;
-    eng_world_check_frame_end(engine);
     eng_emit(engine, NMO_ENGINE_EVENT_FRAME_END, -1, 0, (int32_t)status);
     engine->frame++;
     engine->frame_start_time = engine->time;

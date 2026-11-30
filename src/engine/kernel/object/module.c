@@ -329,40 +329,6 @@ nmo_object_id_t eng_object_named(const nmo_engine_t *engine, const char *name, u
     return 0;
 }
 
-bool eng_name_override(const nmo_engine_t *engine, nmo_object_id_t id, const char **out)
-{
-    int32_t at = eng_map_get(&engine->object_name_map, id);
-    if (at < 0) return false;
-    *out = engine->object_names.data[at];
-    return true;
-}
-
-nmo_status_t eng_override_name(nmo_engine_t *engine, nmo_object_id_t id, const char *name, bool create)
-{
-    int32_t existing = eng_map_get(&engine->object_name_map, id);
-    if (existing < 0 && !create) return NMO_OK;
-    char *copy = name != NULL ? eng_storage_strdup(engine->region_storage, name) : NULL;
-    if (name != NULL && copy == NULL) return NMO_ERR_NOMEM;
-    if (existing >= 0) {
-        eng_storage_free(engine->region_storage, engine->object_names.data[existing]);
-        engine->object_names.data[existing] = copy;
-        return NMO_OK;
-    }
-    char **slot = NULL;
-    if (!ENG_RUNTIME_PUSH(engine, engine->object_names, slot)) {
-        eng_storage_free(engine->region_storage, copy);
-        return NMO_ERR_NOMEM;
-    }
-    int32_t slot_index = (int32_t)(engine->object_names.count - 1u);
-    if (!eng_map_put(&engine->object_name_map, id, slot_index)) {
-        engine->object_names.count--;
-        eng_storage_free(engine->region_storage, copy);
-        return NMO_ERR_NOMEM;
-    }
-    *slot = copy;
-    return NMO_OK;
-}
-
 /* The IDs the module of created objects keeps, after the files loaded before its first object */
 #define ENG_CREATED_CAPACITY 0x100000u
 
@@ -449,11 +415,9 @@ nmo_status_t eng_document_discard(nmo_engine_t *engine, nmo_object_id_t id)
     return status;
 }
 
-/* Over its own storage the world drops the object whatever its document does: a shared document
-   keeps the one it loaded, which nothing reads any more */
 bool eng_discard_object(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    if (!engine->world_on_documents) (void)eng_document_discard(engine, id);
+    (void)eng_document_discard(engine, id);
     return nmo_world_remove(engine->world, id) == NMO_OK;
 }
 

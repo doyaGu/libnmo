@@ -3,9 +3,8 @@
  * @brief The world's internals: the backend that keeps the objects and the
  *        class tables that say which layer components a class has.
  *
- * Two backends: the world's own storage (kernel/world/storage.c, made by
- * nmo_world_create) and, until the engine moves onto that, one over the
- * engine's documents (kernel/object/world_document.c).
+ * The backend is the world's own storage (kernel/world/storage.c, made by
+ * nmo_world_create).
  */
 
 #ifndef ENG_KERNEL_WORLD_WORLD_H

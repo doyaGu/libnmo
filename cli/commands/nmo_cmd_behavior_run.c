@@ -68,7 +68,6 @@ typedef struct run_args {
     uint32_t seed;
     bool trace;
     bool strict;
-    bool check_world; /* --check-world: the world's own storage beside the documents */
     const char *path; /* --path: where loaded files are found, besides the file's folder */
     const char *write; /* --write: where saved files go, and where loading looks first */
     const char *keys; /* "Space@30-35,Enter@60": keys and the frames they are down */
@@ -2456,7 +2455,6 @@ static int run_world(nmo_cmd_ctx_t *ctx, const run_args_t *args,
     options.max_iterations = (int32_t)args->max_iterations;
     options.random_seed = args->seed;
     options.fail_on = args->strict ? NMO_ENGINE_FAIL_ALL : 0;
-    options.checks = args->check_world ? NMO_ENGINE_CHECK_WORLD : 0u;
 
     nmo_engine_t *engine = NULL;
     nmo_status_t status;
@@ -2780,15 +2778,6 @@ static int run_world(nmo_cmd_ctx_t *ctx, const run_args_t *args,
 #ifdef NMO_HAS_PHYSICS_IVP
     nmo_physics_ivp_detach(physics);
 #endif
-    if (args->check_world) {
-        uint64_t compared = 0;
-        uint64_t differences = nmo_engine_world_check_differences(engine, &compared);
-        fprintf(stderr, "world check: %llu differences in %llu answers\n",
-                (unsigned long long)differences, (unsigned long long)compared);
-        if (differences != 0 && exit_code == NMO_CLI_EXIT_SUCCESS) {
-            exit_code = NMO_CLI_EXIT_STRICT_FAILURE;
-        }
-    }
     nmo_engine_destroy(engine);
     if (!nmo_run_files_release(&files)) exit_code = NMO_CLI_EXIT_INTERNAL_ERROR;
 #ifdef NMO_HAS_CHECKPOINT_PROBE
@@ -2868,9 +2857,6 @@ static bool run_parse_args(nmo_cmd_ctx_t *c, int argc, char **argv, bool expect_
          "Exit with code 3 on an unknown block, execution error or iteration limit"},
         {"--max-iterations", NULL, NMO_OPT_UINT, "Override iterations per graph (default: file budget, otherwise 8000)"},
         {"--seed", NULL, NMO_OPT_UINT, "Random seed (default: 1)"},
-        {"--check-world", NULL, NMO_OPT_FLAG,
-         "Run the world's own storage beside the documents and compare every answer; write "
-         "differences to stderr and exit with code 3 on any"},
         {"--trace", "-t", NMO_OPT_FLAG, "Show links, operations and graphs too"},
         {"--keys", "-k", NMO_OPT_STRING,
          "Keys held down: KEY@FRAME[-FRAME],... (names like Space, or scan codes)"},
@@ -2933,7 +2919,7 @@ static bool run_parse_args(nmo_cmd_ctx_t *c, int argc, char **argv, bool expect_
          "List no events, only the summary (the default for a window played until it closes)"},
     };
     enum { OPT_FRAMES, OPT_DELTA, OPT_START, OPT_SCRIPT, OPT_UNKNOWN, OPT_STRICT, OPT_MAX_ITER, OPT_SEED,
-           OPT_CHECK_WORLD, OPT_TRACE, OPT_KEYS, OPT_STEER, OPT_STEER_OBJECT, OPT_STEER_LOG,
+           OPT_TRACE, OPT_KEYS, OPT_STEER, OPT_STEER_OBJECT, OPT_STEER_LOG,
            OPT_PHYSICS_LOG, OPT_CONTROL, OPT_POOL, OPT_POOL_CACHE, OPT_OBSERVE, OPT_OBSERVE_ARRAY,
            OPT_RECORD_USES, OPT_LUA, OPT_PATH, OPT_WRITE, OPT_MESSAGE, OPT_REGISTRY, OPT_PHYSICS,
            OPT_WINDOW, OPT_SHOT, OPT_HEADLESS, OPT_RENDERER, OPT_MUTE, OPT_MIPMAPS, OPT_QUIET, OPT_COUNT };
@@ -3013,7 +2999,6 @@ static bool run_parse_args(nmo_cmd_ctx_t *c, int argc, char **argv, bool expect_
     out->script_id = nmo_opt_uint_or(&vals[OPT_SCRIPT], 0u);
     out->max_iterations = nmo_opt_uint_or(&vals[OPT_MAX_ITER], 0u);
     out->seed = nmo_opt_uint_or(&vals[OPT_SEED], 1u);
-    out->check_world = nmo_opt_flag(&vals[OPT_CHECK_WORLD]);
     out->trace = nmo_opt_flag(&vals[OPT_TRACE]);
     out->strict = nmo_opt_flag(&vals[OPT_STRICT]) || (c->global != NULL && c->global->strict_mode);
     out->keys = nmo_opt_str(&vals[OPT_KEYS]);

@@ -98,9 +98,6 @@ struct nmo_engine {
     eng_map_t destroyed; /* the objects nmo_engine_destroy_object() deleted */
     /* CKObject::Show at run time: object -> its CK_OBJECT_VISIBLE and HIERACHICALHIDE flags */
     eng_map_t shown;
-    /* Runtime name overrides for objects in read-only shared modules. */
-    eng_map_t object_name_map;
-    ENG_VEC(char *) object_names;
     bool has_level_scene;
     eng_scene_t level_scene;
     ENG_VEC(eng_scene_t) additional_scenes;
@@ -177,11 +174,6 @@ struct nmo_engine {
     const eng_lifecycle_services_t *lifecycle;
     /* The objects the engine runs, their records and state (kernel/world/world.h) */
     nmo_world_t *world;
-    /* NMO_ENGINE_CHECK_WORLD: the storage world beside the documents
-       (kernel/object/world_check.c) */
-    struct eng_world_check *world_check;
-    /* The world is the documents (the check runs on them): they take objects out themselves */
-    bool world_on_documents;
     size_t *manager_buckets;
     size_t manager_bucket_count, native_manager_count;
     size_t manager_inactive_sequence;

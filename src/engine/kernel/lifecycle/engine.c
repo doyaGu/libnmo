@@ -101,7 +101,6 @@ static nmo_status_t create_engine(nmo_document_t *document, nmo_context_t *ctx,
     engine->host_allocator = nmo_context_get_allocator(ctx);
     engine->runtime_allocator = engine->region_storage ? engine->region_storage : engine->host_allocator;
     engine->destroyed.allocator = engine->runtime_allocator;
-    engine->object_name_map.allocator = engine->region_storage;
     engine->node_map.allocator = engine->region_storage;
     engine->io_map.allocator = engine->region_storage;
     engine->param_map.allocator = engine->region_storage;
@@ -140,7 +139,8 @@ static nmo_status_t create_engine(nmo_document_t *document, nmo_context_t *ctx,
     /* CKTimeManager's constructor */
     engine->time_settings = (nmo_engine_time_settings_t){0x10u | 0x1u, 60.0f, 60.0f, 1.0f, 1.0f,
                                                          200.0f};
-    nmo_status_t status = eng_world_open(engine);
+    nmo_world_desc_t world = {.allocator = engine->runtime_allocator, .types = engine->types};
+    nmo_status_t status = nmo_world_create(&world, &engine->world);
     if (status == NMO_OK) status = eng_modules_register(engine);
     if (status == NMO_OK) {
         /* Blocks edit document-backed object state in place. Every engine runs
@@ -279,11 +279,6 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     eng_map_release(&engine->object_map);
     eng_free_scene_memberships(engine);
     eng_map_release(&engine->destroyed);
-    for (size_t i = 0; i < engine->object_names.count; i++) {
-        eng_storage_free(engine->region_storage, engine->object_names.data[i]);
-    }
-    eng_storage_free(engine->region_storage, engine->object_names.data);
-    eng_map_release(&engine->object_name_map);
     eng_storage_free(engine->region_storage, engine->dynamic.objects.data);
     eng_free_deferred_deletions(engine);
     eng_free_modules(engine);
