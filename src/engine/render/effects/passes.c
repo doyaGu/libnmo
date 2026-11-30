@@ -106,7 +106,7 @@ static visuals_caster_t *shadow_caster(nmo_engine_t *engine, blk_t *b)
     caster->camera = camera;
     caster->texture = texture;
     caster->material = material;
-    nmo_camera_state_t *view = eng_own_object_module(engine, camera) ? nmo_world_get_mut(engine->world, camera, NMO_CID_CAMERA) : NULL;
+    nmo_camera_state_t *view = nmo_world_get_mut(engine->world, camera, NMO_CID_CAMERA);
     if (view != NULL) {
         view->aspect_width = view->aspect_height = 1;
     }

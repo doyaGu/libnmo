@@ -688,8 +688,8 @@ nmo_object_id_t eng_mesh_duplicate(nmo_engine_t *engine, nmo_object_id_t model, 
                                                                                  name, false) : 0;
     const eng_module_t *module = id != 0 ? eng_module_of(engine, id, NULL) : NULL;
     nmo_world_row_t object_row;
-    bool object_found = nmo_world_resolve((id != 0) ? engine->world : NULL, id, &object_row);
-    nmo_mesh_state_t *state = object_found ? (nmo_mesh_state_t *)nmo_world_row_get(&object_row, NMO_CID_MESH) : NULL;
+    nmo_world_resolve(engine->world, id, &object_row);
+    nmo_mesh_state_t *state = nmo_world_row_get(&object_row, NMO_CID_MESH);
     nmo_arena_t *arena = module != NULL ? eng_module_arena(engine, module) : NULL;
     if (arena == NULL || state == NULL) {
         return 0;
@@ -982,8 +982,8 @@ nmo_object_id_t eng_create_mesh(nmo_engine_t *engine, const char *name, int32_t 
     nmo_object_id_t id = vertex_count >= 0 && face_count >= 0 ? eng_create_object(engine, NMO_CID_MESH, name) : 0;
     const eng_module_t *module = id != 0 ? eng_module_of(engine, id, NULL) : NULL;
     nmo_world_row_t object_row;
-    bool object_found = nmo_world_resolve((id != 0) ? engine->world : NULL, id, &object_row);
-    nmo_mesh_state_t *state = object_found ? (nmo_mesh_state_t *)nmo_world_row_get(&object_row, NMO_CID_MESH) : NULL;
+    nmo_world_resolve(engine->world, id, &object_row);
+    nmo_mesh_state_t *state = nmo_world_row_get(&object_row, NMO_CID_MESH);
     if (module == NULL || module->live == NULL || state == NULL) {
         return 0;
     }

@@ -115,7 +115,7 @@ nmo_status_t eng_keyed_animation_transition(nmo_engine_t *engine, nmo_object_id_
     if (ids == NULL || states == NULL || entities == NULL) { free(ids); free(states); free(entities); free(pairs); return NMO_ERR_NOMEM; }
     size_t count = 0, previous_count = 0;
     for (uint32_t i = 0; old->animation_ids != NULL && i < old->animation_count; i++) {
-        nmo_object_id_t id = nmo_world_ref(engine->world, result,&old->animation_ids[i]);
+        nmo_object_id_t id = nmo_world_ref(engine->world,result,&old->animation_ids[i]);
         if (nmo_world_class(engine->world, id) == NMO_CID_OBJECTANIMATION) ids[count++] = id;
     }
     previous_count = count;

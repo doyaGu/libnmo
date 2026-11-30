@@ -412,7 +412,7 @@ bool eng_struct_field_bytes(nmo_engine_t *engine, nmo_object_id_t holder, const 
         memcpy(out, p->data, out_size);
         return true;
     }
-    const nmo_parameter_state_t *state = (const nmo_parameter_state_t *)nmo_world_get(engine->world, id, NMO_CID_PARAMETER);
+    const nmo_parameter_state_t *state = nmo_world_get(engine->world, id, NMO_CID_PARAMETER);
     uint8_t *bytes = NULL;
     uint32_t count = 0;
     bool found = state != NULL && eng_parameter_state_bytes(NULL, module, state, out_size, &bytes, &count) && count >= out_size;

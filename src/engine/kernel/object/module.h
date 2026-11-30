@@ -121,8 +121,8 @@ const void *eng_object_typed_state(const nmo_engine_t *engine, nmo_object_id_t i
    and walked as eng_find_object and eng_objects_of_class find and walk them */
 extern const nmo_world_backend_t eng_document_world_backend;
 /* A world query over the objects of a loaded range, in engine order */
-nmo_world_query_desc_t eng_range_query(const nmo_engine_t *engine, const eng_range_t *range, nmo_class_id_t class_id,
-                                       bool derived);
+nmo_world_query_desc_t eng_range_query(const nmo_engine_t *engine, const eng_range_t *range,
+                                       nmo_class_id_t class_id, bool derived);
 /* The first object named `name` (of class `class_id` or one derived, unless 0), in document order */
 nmo_object_id_t eng_object_named(const nmo_engine_t *engine, const char *name, uint32_t class_id);
 nmo_object_id_t eng_create_object(nmo_engine_t *engine, uint32_t class_id, const char *name);

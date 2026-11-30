@@ -65,7 +65,8 @@ NMO_API bool nmo_world_is_a(const nmo_world_t *world, nmo_object_id_t id, nmo_cl
 /* ---- components of one object ---- */
 
 /** The object's component `c`, NULL when it has none. */
-NMO_API const void *nmo_world_get(const nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c);
+NMO_API const void *nmo_world_get(const nmo_world_t *world, nmo_object_id_t id,
+                                  nmo_component_id_t c);
 /** The same component, to change in place. The first write to an object of a document the
     engine shares copies that document (see the pointer note above). */
 NMO_API void *nmo_world_get_mut(nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c);
@@ -96,8 +97,8 @@ static inline void *nmo_world_row_get(const nmo_world_row_t *row, nmo_component_
 {
     if (c >= NMO_WORLD_COMPONENT_MAX) return NULL;
     const uint8_t column = row->column_of[c];
-    return column == NMO_WORLD_NO_COLUMN ? NULL
-                           : (uint8_t *)row->columns[column] + (size_t)row->row * row->strides[column];
+    if (column == NMO_WORLD_NO_COLUMN) return NULL;
+    return (uint8_t *)row->columns[column] + (size_t)row->row * row->strides[column];
 }
 
 /* ---- queries ---- */

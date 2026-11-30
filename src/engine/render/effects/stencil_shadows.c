@@ -204,7 +204,7 @@ static void stencil_edge_of_face(stencil_caster_t *caster, const nmo_mesh_state_
 /* CK3dEntity::GetMesh(index) */
 static nmo_object_id_t entity_mesh_at(nmo_engine_t *engine, nmo_object_id_t entity, int32_t index)
 {
-    const nmo_3dentity_state_t *state = (const nmo_3dentity_state_t *)nmo_world_get(engine->world, entity, NMO_CID_3DENTITY);
+    const nmo_3dentity_state_t *state = nmo_world_get(engine->world, entity, NMO_CID_3DENTITY);
     if (state == NULL || index < 0) {
         return 0;
     }

@@ -248,7 +248,7 @@ nmo_object_id_t eng_keyed_animation_part(nmo_engine_t *engine, nmo_object_id_t a
     if (entity == runtime->root_entity) return eng_keyed_animation_root(engine,animation);
     size_t count = runtime->sorted ? runtime->order.count : state->animation_count;
     for (size_t i = 0; i < count; i++) {
-        nmo_object_id_t id = runtime->sorted ? runtime->order.data[i].id : nmo_world_ref(engine->world, animation,&state->animation_ids[i]);
+        nmo_object_id_t id = runtime->sorted ? runtime->order.data[i].id : nmo_world_ref(engine->world,animation,&state->animation_ids[i]);
         if (eng_map_get(&engine->destroyed,id) < 0 && keyed_entity(engine,id) == entity) return id;
     }
     return 0;
@@ -336,7 +336,7 @@ void eng_keyed_animation_refresh(nmo_engine_t *engine, nmo_object_id_t animation
     const nmo_keyedanimation_state_t *state = keyed_state(engine,animation,NMO_CID_KEYEDANIMATION);
     if (index < 0 || state == NULL) return;
     eng_keyed_animation_t *runtime = &engine->animations.keyed.data[index];
-    runtime->root_entity = nmo_world_ref(engine->world, animation,&state->base.root_entity);
+    runtime->root_entity = nmo_world_ref(engine->world,animation,&state->base.root_entity);
     runtime->root_animation = 0;
     runtime->sorted = runtime->ready = false;
 }

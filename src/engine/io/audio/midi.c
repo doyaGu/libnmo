@@ -236,11 +236,11 @@ eng_midi_sound_t *eng_midi_sound(nmo_engine_t *engine, nmo_object_id_t id)
         }
     }
     nmo_world_row_t object_row;
-    bool object_found = nmo_world_resolve((id != 0) ? engine->world : NULL, id, &object_row);
-    if (!object_found || object_row.class_id != NMO_CID_MIDISOUND) {
+    nmo_world_resolve(engine->world, id, &object_row);
+    if (object_row.class_id != NMO_CID_MIDISOUND) {
         return NULL;
     }
-    const nmo_midisound_state_t *state = (const nmo_midisound_state_t *)nmo_world_row_get(&object_row, NMO_CID_MIDISOUND);
+    const nmo_midisound_state_t *state = nmo_world_row_get(&object_row, NMO_CID_MIDISOUND);
     /* CKMidiSound::Load: the file the chunk names, else the sound's own */
     const char *name = state == NULL ? NULL
                        : state->has_midi_file_name && state->midi_file_name != NULL ? state->midi_file_name

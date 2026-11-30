@@ -1078,11 +1078,11 @@ static bool eng_group_two_sided(nmo_engine_t *engine, const eng_module_t *module
     }
     nmo_object_id_t local = nmo_ref_runtime_id(&mesh->material_groups[group].material);
     nmo_world_row_t material_row;
-    bool material_found = nmo_world_resolve((local != 0) ? engine->world : NULL, eng_module_id(module, local), &material_row);
-    if (!material_found || material_row.class_id != NMO_CID_MATERIAL) {
+    nmo_world_resolve((local != 0) ? engine->world : NULL, eng_module_id(module, local), &material_row);
+    if (material_row.class_id != NMO_CID_MATERIAL) {
         return false;
     }
-    const nmo_material_state_t *state = (const nmo_material_state_t *)nmo_world_row_get(&material_row, NMO_CID_MATERIAL);
+    const nmo_material_state_t *state = nmo_world_row_get(&material_row, NMO_CID_MATERIAL);
     return state != NULL && (state->packed_flags & 1u) != 0;
 }
 
@@ -1258,7 +1258,7 @@ int eng_entity_ray_intersection(nmo_engine_t *engine, int32_t index, const eng_v
 
 static bool eng_is_place(const nmo_engine_t *engine, nmo_object_id_t id)
 {
-    int32_t class_id = nmo_world_class(engine->world, id);
+    nmo_class_id_t class_id = nmo_world_class(engine->world, id);
     return class_id != 0 &&
            nmo_type_registry_is_class_derived_from(engine->types, (uint32_t)class_id, NMO_CID_PLACE);
 }

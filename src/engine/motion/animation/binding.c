@@ -39,7 +39,7 @@ nmo_object_id_t eng_animation_character(const nmo_engine_t *engine, nmo_object_i
     if (state == NULL) return 0;
     int32_t index = eng_map_get(&engine->animations.binding_map,animation);
     const eng_animation_binding_t *binding = index >= 0 ? &engine->animations.bindings.data[index] : NULL;
-    nmo_object_id_t character = binding != NULL && binding->has_character ? binding->character : nmo_world_ref(engine->world, animation,&state->character);
+    nmo_object_id_t character = binding != NULL && binding->has_character ? binding->character : nmo_world_ref(engine->world,animation,&state->character);
     return eng_entity_index(engine,character) >= 0 && nmo_world_class(engine->world, character) == NMO_CID_CHARACTER ? character : 0;
 }
 
@@ -59,7 +59,7 @@ nmo_object_id_t eng_object_animation_entity(const nmo_engine_t *engine, nmo_obje
     if (state == NULL) return 0;
     int32_t index = eng_map_get(&engine->animations.binding_map,animation);
     const eng_animation_binding_t *binding = index >= 0 ? &engine->animations.bindings.data[index] : NULL;
-    nmo_object_id_t entity = binding != NULL && binding->has_entity ? binding->entity : nmo_world_ref(engine->world, animation,&state->entity);
+    nmo_object_id_t entity = binding != NULL && binding->has_entity ? binding->entity : nmo_world_ref(engine->world,animation,&state->entity);
     return eng_entity_index(engine,entity) >= 0 ? entity : 0;
 }
 

@@ -41,8 +41,9 @@ typedef struct nmo_world_backend {
     nmo_object_id_t (*ref)(const void *impl, nmo_object_id_t holder, const nmo_ref_t *ref);
     /* The next live object after `cursor` in engine order, of exactly `class_id` (0: any) and
        with an ID in [first, last] (0, 0: any); cursor[0] and cursor[1] start at 0 */
-    bool (*next)(const void *impl, nmo_class_id_t class_id, nmo_object_id_t first, nmo_object_id_t last,
-                 size_t cursor[2], nmo_object_id_t *out_id, nmo_world_object_t *out);
+    bool (*next)(const void *impl, nmo_class_id_t class_id, nmo_object_id_t first,
+                 nmo_object_id_t last, size_t cursor[2], nmo_object_id_t *out_id,
+                 nmo_world_object_t *out);
     /* Rename the object */
     nmo_status_t (*set_name)(void *impl, nmo_object_id_t id, const char *name);
     /* Set the object's CK_OBJECT flags; NMO_ERR_NOT_FOUND for no object */
@@ -68,6 +69,7 @@ void nmo_world_destroy(nmo_world_t *world, nmo_allocator_t *allocator);
 /* The IDs a query matches in ascending order, copied before the caller changes anything: what
    eng_objects_of_class gave, for walks that keep CK's list order or whose body creates or
    destroys objects. *out_ids is malloc'd (NULL for none); the count, or 0 out of memory */
-size_t nmo_world_collect(const nmo_world_t *world, const nmo_world_query_desc_t *desc, nmo_object_id_t **out_ids);
+size_t nmo_world_collect(const nmo_world_t *world, const nmo_world_query_desc_t *desc,
+                         nmo_object_id_t **out_ids);
 
 #endif /* ENG_KERNEL_WORLD_WORLD_H */

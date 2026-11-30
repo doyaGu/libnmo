@@ -350,7 +350,7 @@ nmo_status_t eng_animation_transition_morph(nmo_engine_t *engine, nmo_object_id_
     } else {
         nmo_object_id_t entity = eng_object_animation_entity(engine,to);
         const nmo_3dentity_state_t *target = morph_state(engine, entity, NMO_CID_3DENTITY);
-        nmo_object_id_t mesh = target != NULL ? nmo_world_ref(engine->world, entity,&target->current_mesh) : 0;
+        nmo_object_id_t mesh = target != NULL ? nmo_world_ref(engine->world,entity,&target->current_mesh) : 0;
         const nmo_mesh_state_t *original = morph_state(engine, mesh, NMO_CID_MESH);
         if (original == NULL || original->vertices == NULL || original->vertex_count > count) {
             free(samples); morph_retain(previous,result); return NMO_OK;

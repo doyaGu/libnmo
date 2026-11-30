@@ -30,7 +30,7 @@ static int32_t attribute_field(nmo_engine_t *engine, const eng_attribute_t *attr
     if (param >= 0) {
         return eng_param_read_int(&engine->params.data[param]);
     }
-    const nmo_parameter_state_t *state = (const nmo_parameter_state_t *)nmo_world_get(engine->world, id, NMO_CID_PARAMETER);
+    const nmo_parameter_state_t *state = nmo_world_get(engine->world, id, NMO_CID_PARAMETER);
     uint8_t *bytes = NULL;
     uint32_t size = 0;
     if (state != NULL && eng_parameter_state_bytes(NULL, module, state, 4, &bytes, &size) && size >= 4) {

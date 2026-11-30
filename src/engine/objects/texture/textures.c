@@ -652,9 +652,9 @@ static const nmo_texture_state_t *eng_texture_state(const nmo_engine_t *engine,
                                                    nmo_object_id_t texture)
 {
     nmo_world_row_t object_row;
-    bool object_found = nmo_world_resolve((engine != NULL && texture != 0) ? engine->world : NULL, texture, &object_row);
-    return object_found && object_row.class_id == NMO_CID_TEXTURE
-               ? (const nmo_texture_state_t *)nmo_world_row_get(&object_row, NMO_CID_TEXTURE)
+    nmo_world_resolve((engine != NULL && texture != 0) ? engine->world : NULL, texture, &object_row);
+    return object_row.class_id == NMO_CID_TEXTURE
+               ? nmo_world_row_get(&object_row, NMO_CID_TEXTURE)
                : NULL;
 }
 

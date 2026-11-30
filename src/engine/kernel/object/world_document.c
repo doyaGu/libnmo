@@ -36,14 +36,16 @@ static nmo_object_id_t document_ref(const void *impl, nmo_object_id_t holder, co
 
 /* cursor[0]: the module, cursor[1]: the next index in its repository. A walk over an ID range
    reads only the modules whose windows meet it, as a walk over one loaded range did. */
-static bool document_next(const void *impl, nmo_class_id_t class_id, nmo_object_id_t first, nmo_object_id_t last,
-                          size_t cursor[2], nmo_object_id_t *out_id, nmo_world_object_t *out)
+static bool document_next(const void *impl, nmo_class_id_t class_id, nmo_object_id_t first,
+                          nmo_object_id_t last, size_t cursor[2], nmo_object_id_t *out_id,
+                          nmo_world_object_t *out)
 {
     const nmo_engine_t *engine = impl;
     bool ranged = first != 0 || last != 0;
     for (; cursor[0] < engine->modules.count; cursor[0]++, cursor[1] = 0) {
         const eng_module_t *module = &engine->modules.data[cursor[0]];
-        if (ranged && (eng_module_id(module, module->first_local) > last || module->limit < first)) continue;
+        nmo_object_id_t window_first = eng_module_id(module, module->first_local);
+        if (ranged && (window_first > last || module->limit < first)) continue;
         size_t total = module->repo != NULL ? nmo_object_repository_get_count(module->repo) : 0u;
         while (cursor[1] < total) {
             nmo_object_t *object = nmo_object_repository_get_by_index(module->repo, cursor[1]++);
@@ -53,7 +55,8 @@ static bool document_next(const void *impl, nmo_class_id_t class_id, nmo_object_
                 continue;
             }
             nmo_object_id_t id = eng_module_id(module, local);
-            if ((ranged && (id < first || id > last)) || eng_map_get(&engine->destroyed, id) >= 0) continue;
+            if (ranged && (id < first || id > last)) continue;
+            if (eng_map_get(&engine->destroyed, id) >= 0) continue;
             *out_id = id;
             describe(object, out);
             return true;
@@ -81,7 +84,9 @@ static nmo_status_t document_set_name(void *impl, nmo_object_id_t id, const char
     nmo_object_id_t local = 0;
     const eng_module_t *module = id != 0 ? eng_module_of(engine, id, &local) : NULL;
     if (module == NULL) return NMO_ERR_NOT_FOUND;
-    if (engine->modules.data[module->owner].live == NULL) return eng_set_object_name(engine, id, name);
+    if (engine->modules.data[module->owner].live == NULL) {
+        return eng_set_object_name(engine, id, name);
+    }
     return nmo_object_repository_rename(module->repo, local, name);
 }
 

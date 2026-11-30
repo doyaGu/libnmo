@@ -215,9 +215,9 @@ static void font_create_from_texture(nmo_engine_t *engine, eng_font_t *font, boo
     }
     /* The font texture's own transparency: its transparent color, else its alpha */
     nmo_world_row_t object_row;
-    bool object_found = nmo_world_resolve(engine->world, font->texture, &object_row);
+    nmo_world_resolve(engine->world, font->texture, &object_row);
     const nmo_texture_state_t *state =
-        object_found ? (const nmo_texture_state_t *)nmo_world_row_get(&object_row, NMO_CID_TEXTURE) : NULL;
+        nmo_world_row_get(&object_row, NMO_CID_TEXTURE);
     bool alpha = state == NULL || !state->is_transparent;
     uint32_t transparent = state != NULL && state->has_transparent_color ? state->transparent_color : 0;
     float upixel = 1.0f / tw;

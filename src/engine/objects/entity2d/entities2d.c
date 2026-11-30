@@ -129,7 +129,8 @@ static void entity_2d_pre_delete(nmo_engine_t *engine, nmo_object_id_t id)
 static void eng_load_2d_class(nmo_engine_t *engine, uint32_t class_id)
 {
     nmo_object_id_t *ids = NULL;
-    size_t count = nmo_world_collect(engine->world, &(nmo_world_query_desc_t){.class_id = class_id}, &ids);
+    nmo_world_query_desc_t of_class = {.class_id = class_id};
+    size_t count = nmo_world_collect(engine->world, &of_class, &ids);
     for (size_t i = 0; i < count; i++) {
         eng_2d_entity(engine, ids[i]);
     }

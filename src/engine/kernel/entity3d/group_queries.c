@@ -33,7 +33,8 @@ void nmo_engine_group_fill_by_class(nmo_engine_t *engine, nmo_object_id_t group,
             continue;
         }
         nmo_object_id_t *ids = NULL;
-        size_t count = nmo_world_collect(engine->world, &(nmo_world_query_desc_t){.class_id = (nmo_class_id_t)c}, &ids);
+        nmo_world_query_desc_t of_class = {.class_id = (nmo_class_id_t)c};
+        size_t count = nmo_world_collect(engine->world, &of_class, &ids);
         for (size_t i = 0; i < count; i++) {
             nmo_object_id_t id = ids[i];
             if (nmo_world_has(engine->world, id) && !(nmo_world_flags(engine->world, id) & CK_OBJECT_PRIVATE) &&

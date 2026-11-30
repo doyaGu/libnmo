@@ -16,7 +16,8 @@ void nmo_engine_texture_residency(nmo_engine_t *engine, int32_t *total, int32_t 
         return;
     }
     nmo_object_id_t *ids = NULL;
-    size_t count = nmo_world_collect(engine->world, &(nmo_world_query_desc_t){.class_id = NMO_CID_TEXTURE}, &ids);
+    nmo_world_query_desc_t of_class = {.class_id = NMO_CID_TEXTURE};
+    size_t count = nmo_world_collect(engine->world, &of_class, &ids);
     int32_t in_video = 0;
     for (size_t i = 0; i < count; i++) {
         if (eng_map_get(&eng_toolbox_state(engine)->video_textures, ids[i]) >= 0) {
@@ -32,7 +33,8 @@ int32_t nmo_engine_preload_textures(nmo_engine_t *engine)
 {
     if (eng_toolbox_state(engine) == NULL) return 0;
     nmo_object_id_t *ids = NULL;
-    size_t count = nmo_world_collect(engine->world, &(nmo_world_query_desc_t){.class_id = NMO_CID_TEXTURE}, &ids);
+    nmo_world_query_desc_t of_class = {.class_id = NMO_CID_TEXTURE};
+    size_t count = nmo_world_collect(engine->world, &of_class, &ids);
     int32_t moved = 0;
     for (size_t i = 0; i < count; i++) {
         if (eng_map_get(&eng_toolbox_state(engine)->video_textures, ids[i]) < 0 &&
@@ -55,7 +57,8 @@ void nmo_engine_flush_textures(nmo_engine_t *engine)
 void nmo_engine_list_texture_files(nmo_engine_t *engine, nmo_object_id_t array)
 {
     nmo_object_id_t *ids = NULL;
-    size_t count = nmo_world_collect(engine->world, &(nmo_world_query_desc_t){.class_id = NMO_CID_TEXTURE}, &ids);
+    nmo_world_query_desc_t of_class = {.class_id = NMO_CID_TEXTURE};
+    size_t count = nmo_world_collect(engine->world, &of_class, &ids);
     for (size_t i = 0; i < count; i++) {
         eng_texture_t *texture = eng_texture(engine, ids[i]);
         nmo_bitmap_slots_t view;

@@ -24,11 +24,11 @@ eng_sound_t *eng_sound(nmo_engine_t *engine, nmo_object_id_t id)
         }
     }
     nmo_world_row_t object_row;
-    bool object_found = nmo_world_resolve(engine->world, id, &object_row);
-    if (!object_found || object_row.class_id != NMO_CID_WAVESOUND) {
+    nmo_world_resolve(engine->world, id, &object_row);
+    if (object_row.class_id != NMO_CID_WAVESOUND) {
         return NULL;
     }
-    const nmo_wavesound_state_t *state = (const nmo_wavesound_state_t *)nmo_world_row_get(&object_row, NMO_CID_WAVESOUND);
+    const nmo_wavesound_state_t *state = nmo_world_row_get(&object_row, NMO_CID_WAVESOUND);
     eng_sound_t *sound = NULL;
     if (!ENG_RUNTIME_PUSH(engine, engine->audio.sounds, sound)) {
         return NULL;

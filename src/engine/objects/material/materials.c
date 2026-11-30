@@ -121,9 +121,9 @@ static void eng_material_texgen(const nmo_engine_t *engine, nmo_object_id_t id,
     }
     nmo_object_id_t param = nmo_world_ref(engine->world, id, &state->effect_parameter);
     nmo_world_row_t object_row;
-    bool object_found = nmo_world_resolve((param != 0) ? engine->world : NULL, param, &object_row);
+    nmo_world_resolve(engine->world, param, &object_row);
     const nmo_parameter_state_t *value =
-        object_found ? (const nmo_parameter_state_t *)nmo_world_row_get(&object_row, NMO_CID_PARAMETER) : NULL;
+        nmo_world_row_get(&object_row, NMO_CID_PARAMETER);
     if (value == NULL) {
         return;
     }
@@ -204,11 +204,11 @@ eng_material_t *eng_material(nmo_engine_t *engine, nmo_object_id_t id)
         return &engine->materials.materials.data[at];
     }
     nmo_world_row_t object_row;
-    bool object_found = nmo_world_resolve((id != 0) ? engine->world : NULL, id, &object_row);
-    if (!object_found || object_row.class_id != NMO_CID_MATERIAL) {
+    nmo_world_resolve(engine->world, id, &object_row);
+    if (object_row.class_id != NMO_CID_MATERIAL) {
         return NULL;
     }
-    const nmo_material_state_t *state = (const nmo_material_state_t *)nmo_world_row_get(&object_row, NMO_CID_MATERIAL);
+    const nmo_material_state_t *state = nmo_world_row_get(&object_row, NMO_CID_MATERIAL);
     if (state == NULL) {
         return NULL;
     }
@@ -261,10 +261,10 @@ bool eng_texture_keyed(const nmo_engine_t *engine, nmo_object_id_t texture)
 {
     if (texture != 0 && eng_texture_transparent(engine, texture)) return true;
     nmo_world_row_t object_row;
-    bool object_found = nmo_world_resolve((texture != 0) ? engine->world : NULL, texture, &object_row);
+    nmo_world_resolve(engine->world, texture, &object_row);
     const nmo_texture_state_t *state =
-        object_found && object_row.class_id == NMO_CID_TEXTURE
-            ? (const nmo_texture_state_t *)nmo_world_row_get(&object_row, NMO_CID_TEXTURE)
+        object_row.class_id == NMO_CID_TEXTURE
+            ? nmo_world_row_get(&object_row, NMO_CID_TEXTURE)
             : NULL;
     return state != NULL && state->is_transparent;
 }
@@ -292,10 +292,10 @@ bool nmo_engine_material(const nmo_engine_t *engine, nmo_object_id_t material,
         return true;
     }
     nmo_world_row_t object_row;
-    bool object_found = nmo_world_resolve((material != 0) ? engine->world : NULL, material, &object_row);
+    nmo_world_resolve(engine->world, material, &object_row);
     const nmo_material_state_t *state =
-        object_found && object_row.class_id == NMO_CID_MATERIAL
-            ? (const nmo_material_state_t *)nmo_world_row_get(&object_row, NMO_CID_MATERIAL)
+        object_row.class_id == NMO_CID_MATERIAL
+            ? nmo_world_row_get(&object_row, NMO_CID_MATERIAL)
             : NULL;
     if (state == NULL) {
         return false;

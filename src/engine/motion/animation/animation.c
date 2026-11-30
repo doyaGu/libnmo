@@ -42,9 +42,9 @@ typedef struct anim_quat {
 static const nmo_objectanimation_state_t *anim_state(const nmo_engine_t *engine, nmo_object_id_t id)
 {
     nmo_world_row_t object_row;
-    bool object_found = nmo_world_resolve(engine->world, id, &object_row);
-    return eng_map_get(&engine->destroyed,id) < 0 && object_found && object_row.class_id == NMO_CID_OBJECTANIMATION
-        ? (const nmo_objectanimation_state_t *)nmo_world_row_get(&object_row, NMO_CID_OBJECTANIMATION) : NULL;
+    nmo_world_resolve(engine->world, id, &object_row);
+    return eng_map_get(&engine->destroyed,id) < 0 && object_row.class_id == NMO_CID_OBJECTANIMATION
+        ? nmo_world_row_get(&object_row, NMO_CID_OBJECTANIMATION) : NULL;
 }
 
 static nmo_object_id_t anim_shared_next(const nmo_engine_t *engine, nmo_object_id_t id)
@@ -1169,11 +1169,11 @@ bool eng_object_animation_set_frame(nmo_engine_t *engine, nmo_object_id_t animat
 bool eng_animation_set_step(nmo_engine_t *engine, nmo_object_id_t animation, float step)
 {
     nmo_world_row_t object_row;
-    bool object_found = nmo_world_resolve(engine->world, animation, &object_row);
-    if (object_found && object_row.class_id == NMO_CID_ANIMATION) {
+    nmo_world_resolve(engine->world, animation, &object_row);
+    if (object_row.class_id == NMO_CID_ANIMATION) {
         return eng_animation_set_current_step(engine, animation, step);
     }
-    if (!object_found || object_row.class_id != NMO_CID_KEYEDANIMATION) {
+    if (object_row.class_id != NMO_CID_KEYEDANIMATION) {
         return eng_object_animation_set_step(engine, animation, step);
     }
     return eng_keyed_animation_set_step(engine, animation, step);

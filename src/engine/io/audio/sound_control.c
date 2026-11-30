@@ -162,7 +162,8 @@ static void set_source_tone(nmo_engine_t *engine, eng_sound_manager_ref_t manage
 {
     if (manager.service->set_source_tone == NULL) return;
     nmo_object_id_t *ids = NULL;
-    size_t count = nmo_world_collect(engine->world, &(nmo_world_query_desc_t){.class_id = NMO_CID_WAVESOUND}, &ids);
+    nmo_world_query_desc_t of_class = {.class_id = NMO_CID_WAVESOUND};
+    size_t count = nmo_world_collect(engine->world, &of_class, &ids);
     for (size_t i = 0; i < count; ++i) {
         const eng_sound_t *sound = eng_sound(engine, ids[i]);
         if (sound != NULL && sound->file != NULL && sound->length > 0.0f &&

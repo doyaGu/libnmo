@@ -79,7 +79,7 @@ nmo_object_id_t eng_character_bodypart(const nmo_engine_t *engine, nmo_object_id
 {
     const nmo_character_state_t *state = character_state(engine,character);
     if (state == NULL || index >= state->body_parts.count) return 0;
-    nmo_object_id_t id = nmo_world_ref(engine->world, character,&((const nmo_character_part_t *)state->body_parts.data)[index].ref);
+    nmo_object_id_t id = nmo_world_ref(engine->world,character,&((const nmo_character_part_t *)state->body_parts.data)[index].ref);
     return eng_entity_index(engine,id) >= 0 && nmo_type_registry_is_class_derived_from(engine->types,
         nmo_world_class(engine->world, id),NMO_CID_BODYPART) ? id : 0;
 }
@@ -479,8 +479,8 @@ static bool character_secondary_bodies(nmo_engine_t *engine, eng_secondary_gate_
     for (uint32_t i = 0; state->animation_ids != NULL && i < state->animation_count; i++) {
         nmo_object_id_t channel = nmo_world_ref(engine->world, gate->animation, &state->animation_ids[i]);
         nmo_world_row_t object_row;
-        bool object_found = nmo_world_resolve(engine->world, channel, &object_row);
-        if (!object_found || object_row.class_id != NMO_CID_OBJECTANIMATION) continue;
+        nmo_world_resolve(engine->world, channel, &object_row);
+        if (object_row.class_id != NMO_CID_OBJECTANIMATION) continue;
         nmo_object_id_t body = eng_object_animation_entity(engine,channel);
         if (!nmo_type_registry_is_class_derived_from(engine->types, nmo_world_class(engine->world, body), NMO_CID_BODYPART)) continue;
         nmo_object_id_t *slot = NULL;

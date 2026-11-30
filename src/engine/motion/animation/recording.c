@@ -53,9 +53,7 @@ static nmo_object_id_t rec_animation(nmo_engine_t *engine, const char *name, nmo
     if (id == 0) {
         id = eng_create_object(engine, NMO_CID_OBJECTANIMATION, name);
     }
-    nmo_world_row_t object_row;
-    bool object_found = nmo_world_resolve((id != 0 && eng_own_object_module(engine, id)) ? engine->world : NULL, id, &object_row);
-    nmo_objectanimation_state_t *state = object_found ? (nmo_objectanimation_state_t *)nmo_world_row_get(&object_row, NMO_CID_OBJECTANIMATION) : NULL;
+    nmo_objectanimation_state_t *state = nmo_world_get_mut(engine->world, id, NMO_CID_OBJECTANIMATION);
     if (state == NULL) {
         return 0;
     }
@@ -75,8 +73,8 @@ static void rec_add_keys(nmo_engine_t *engine, rec_entry_t *entry, float time, c
                          const nmo_quaternion_t *rotation, const nmo_vector_t *scale)
 {
     nmo_world_row_t object_row;
-    bool object_found = nmo_world_resolve(engine->world, entry->animation, &object_row);
-    nmo_objectanimation_state_t *state = object_found ? (nmo_objectanimation_state_t *)nmo_world_row_get(&object_row, NMO_CID_OBJECTANIMATION) : NULL;
+    nmo_world_resolve(engine->world, entry->animation, &object_row);
+    nmo_objectanimation_state_t *state = nmo_world_row_get(&object_row, NMO_CID_OBJECTANIMATION);
     nmo_arena_t *arena = state != NULL ? eng_animation_edit_arena(engine, entry->animation) : NULL;
     if (arena == NULL) {
         return;
@@ -119,18 +117,18 @@ static void rec_add_keys(nmo_engine_t *engine, rec_entry_t *entry, float time, c
 
 static void rec_set_length(nmo_engine_t *engine, nmo_object_id_t animation, float length)
 {
+    if (animation == 0 || !eng_own_object_module(engine, animation)) return;
     nmo_world_row_t object_row;
-    bool object_found = nmo_world_resolve((animation != 0 && eng_own_object_module(engine, animation)) ? engine->world : NULL, animation, &object_row);
-    if (!object_found) {
+    if (!nmo_world_resolve(engine->world, animation, &object_row)) {
         return;
     }
     if (object_row.class_id == NMO_CID_KEYEDANIMATION) {
-        nmo_keyedanimation_state_t *keyed = (nmo_keyedanimation_state_t *)nmo_world_row_get(&object_row, NMO_CID_KEYEDANIMATION);
+        nmo_keyedanimation_state_t *keyed = nmo_world_row_get(&object_row, NMO_CID_KEYEDANIMATION);
         keyed->base.has_length = 1;
         keyed->base.length = length;
         eng_keyed_animation_refresh(engine, animation);
     } else {
-        nmo_objectanimation_state_t *state = (nmo_objectanimation_state_t *)nmo_world_row_get(&object_row, NMO_CID_OBJECTANIMATION);
+        nmo_objectanimation_state_t *state = nmo_world_row_get(&object_row, NMO_CID_OBJECTANIMATION);
         state->has_length = 1;
         state->length = length;
         eng_animation_keys_changed(engine, animation, state);
@@ -159,8 +157,8 @@ bool nmo_engine_block_begin_animation_recording(nmo_engine_block_t *b, nmo_objec
             h->keyed = eng_create_object(engine, NMO_CID_KEYEDANIMATION, name);
         }
         nmo_world_row_t keyed_object_row;
-        bool keyed_object_found = nmo_world_resolve((h->keyed != 0) ? engine->world : NULL, h->keyed, &keyed_object_row);
-        nmo_keyedanimation_state_t *keyed = keyed_object_found ? (nmo_keyedanimation_state_t *)nmo_world_row_get(&keyed_object_row, NMO_CID_KEYEDANIMATION) : NULL;
+        nmo_world_resolve((h->keyed != 0) ? engine->world : NULL, h->keyed, &keyed_object_row);
+        nmo_keyedanimation_state_t *keyed = nmo_world_row_get(&keyed_object_row, NMO_CID_KEYEDANIMATION);
         nmo_arena_t *arena = keyed != NULL ? eng_animation_edit_arena(engine, h->keyed) : NULL;
         nmo_ref_t *refs = arena != NULL && count > 0
             ? (nmo_ref_t *)nmo_arena_alloc(arena, (size_t)count * sizeof(nmo_ref_t), _Alignof(nmo_ref_t)) : NULL;
