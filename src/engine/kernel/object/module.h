@@ -127,9 +127,10 @@ nmo_object_t *eng_find_object(const nmo_engine_t *engine, nmo_object_id_t id);
 /* The engine's world: its own storage, which keeps no state for the behavior graph's classes
    (behaviors, behavior IOs and links, parameter inputs, parameter operations, parameter locals) */
 nmo_status_t eng_world_open(nmo_engine_t *engine);
-/* The state as `layer` of object `id` of a behavior graph class, which stays in its document,
-   and in *out_module the module whose document IDs it holds (eng_module_id makes them engine
-   IDs); NULL (and *out_module NULL) for none, or an object the world does not show */
+/* The state as `layer` of object `id` of a behavior graph class: the world's for one made or
+   copied at run time (*out_module NULL: it holds engine IDs), else its document's, and in
+   *out_module the module whose document IDs it holds (eng_module_id makes them engine IDs);
+   NULL (and *out_module NULL) for none, or an object the world does not show */
 const void *eng_graph_state(const nmo_engine_t *engine, nmo_object_id_t id, nmo_class_id_t layer,
                             const eng_module_t **out_module);
 /* The saved state of parameter `id` as a CKParameter: the world's, or its document's for a class
@@ -149,9 +150,11 @@ typedef struct eng_module_map {
 } eng_module_map_t;
 nmo_object_id_t eng_module_map_id(void *user, nmo_object_id_t local);
 /* Make the objects [first, last] of a module's document the world's (nmo_world_load): the whole
-   window once the module is set up (`window`), else objects made or copied into it since */
+   window once the module is set up (`window`), else objects made or copied into it since. With
+   `states` every row keeps its state, the behavior graph's too: objects made or copied at run
+   time; a file's window leaves those in its document */
 nmo_status_t eng_world_load_range(nmo_engine_t *engine, int32_t module, nmo_object_id_t first,
-                                  nmo_object_id_t last, bool window);
+                                  nmo_object_id_t last, bool window, bool states);
 /* A world query over the objects of a loaded range, in engine order */
 nmo_world_query_desc_t eng_range_query(const nmo_engine_t *engine, const eng_range_t *range,
                                        nmo_class_id_t class_id, bool derived);

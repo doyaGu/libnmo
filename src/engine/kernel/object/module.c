@@ -208,7 +208,7 @@ nmo_object_id_t eng_module_map_id(void *user, nmo_object_id_t local)
 }
 
 nmo_status_t eng_world_load_range(nmo_engine_t *engine, int32_t module, nmo_object_id_t first,
-                                  nmo_object_id_t last, bool window)
+                                  nmo_object_id_t last, bool window, bool states)
 {
     const eng_module_t *m = &engine->modules.data[module];
     /* An empty document's module takes no IDs */
@@ -219,7 +219,8 @@ nmo_status_t eng_world_load_range(nmo_engine_t *engine, int32_t module, nmo_obje
         .at = window ? 0u : eng_module_id(m, first), .map = eng_module_map_id, .user = &map,
     };
     nmo_object_id_t at = 0;
-    nmo_status_t status = nmo_world_load(engine->world, &desc, &at);
+    nmo_status_t status = states ? nmo_world_storage_load_states(engine->world, &desc, &at)
+                                 : nmo_world_load(engine->world, &desc, &at);
     return status == NMO_OK && at != eng_module_id(m, first) ? NMO_ERR_INVALID_STATE : status;
 }
 
@@ -306,6 +307,9 @@ const void *eng_graph_state(const nmo_engine_t *engine, nmo_object_id_t id, nmo_
         graph = graph || graph_classes[i] == class_id;
     }
     if (!graph) return NULL;
+    /* An object made or copied at run time keeps its state in the world, with world IDs */
+    const void *kept = nmo_world_get(engine->world, id, layer);
+    if (kept != NULL) return kept;
     nmo_object_id_t local = 0;
     const eng_module_t *module = eng_module_of(engine, id, &local);
     nmo_object_t *object =
@@ -428,7 +432,8 @@ nmo_object_id_t eng_create_runtime_object(nmo_engine_t *engine, uint32_t class_i
         module->created = true;
         module->document = document;
         module->live = live;
-        if (eng_world_load_range(engine, index, module->first_local, module->last_local, true) != NMO_OK) {
+        if (eng_world_load_range(engine, index, module->first_local, module->last_local, true,
+                                 true) != NMO_OK) {
             return 0;
         }
     }
@@ -440,7 +445,7 @@ nmo_object_id_t eng_create_runtime_object(nmo_engine_t *engine, uint32_t class_i
         return 0;
     }
     nmo_object_id_t id = module->offset + local;
-    if (eng_world_load_range(engine, index, local, local, false) != NMO_OK) {
+    if (eng_world_load_range(engine, index, local, local, false, true) != NMO_OK) {
         (void)nmo_document_live_discard_object(module->live, local); /* none half made */
         return 0;
     }

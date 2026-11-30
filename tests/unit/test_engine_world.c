@@ -8,6 +8,7 @@
 #include "nmo.h"
 #include "engine/nmo_engine.h"
 #include "engine/nmo_world.h"
+#include "engine/nmo_engine_object.h"
 #include "type/nmo_type_query.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/builtin/nmo_parameterlocal_schemas.h"
@@ -390,6 +391,95 @@ TEST(engine_world, a_second_load_reads_its_locals_with_its_ids)
     world_fixture_close(&f);
 }
 
+/* A copy's behavior graph keeps its states in the world, with engine IDs: a copied local that
+   is "myself" names the copied behavior, an object local names what the copy's document names
+   (the copy of an object copied with it), and the originals' rows keep none */
+TEST(engine_world, a_copy_keeps_its_graph_states_in_the_world)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/P_Extra_Point.nmo");
+    world_fixture_t f = {0};
+    f.ctx = nmo_context_create(&(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
+    ASSERT_NOT_NULL(f.ctx);
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(f.ctx, NMO_TEST_DATA_FILE("Ballance/P_Extra_Point.nmo"),
+                                             NULL, NULL, &f.document));
+    ASSERT_EQ(NMO_OK, nmo_engine_create(f.document, NULL, &f.engine));
+    f.world = nmo_engine_world(f.engine);
+    nmo_object_id_t loaded = eng_next_engine_id(f.engine) - 1u;
+    nmo_object_id_t *owners = NULL;
+    size_t n = walk(f.world, (nmo_world_query_desc_t){.class_id = NMO_CID_BEOBJECT, .derived = true,
+                                                      .order = NMO_WORLD_ORDER_ENGINE},
+                    &owners);
+    for (size_t i = 0; i < n; i++) {
+        if (owners[i] > loaded || nmo_engine_object_script(f.engine, owners[i], 0) == 0) continue;
+        nmo_object_id_t copy = 0;
+        ASSERT_EQ(NMO_OK, nmo_engine_copy_objects(f.engine, &owners[i], 1, false, &copy));
+        ASSERT_TRUE(copy > loaded);
+    }
+    free(owners);
+    nmo_object_id_t *ids = NULL;
+    size_t count = walk(f.world, (nmo_world_query_desc_t){.order = NMO_WORLD_ORDER_ENGINE}, &ids);
+    size_t graph = 0, myself = 0, objects = 0, copied_objects = 0;
+    for (size_t i = 0; i < count; i++) {
+        nmo_object_id_t id = ids[i];
+        nmo_class_id_t cid = nmo_world_class(f.world, id);
+        bool graph_class = cid == NMO_CID_BEHAVIOR || cid == NMO_CID_BEHAVIORIO ||
+                           cid == NMO_CID_BEHAVIORLINK || cid == NMO_CID_PARAMETERIN ||
+                           cid == NMO_CID_PARAMETEROPERATION || cid == NMO_CID_PARAMETERLOCAL;
+        if (!graph_class) continue;
+        const eng_module_t *module = NULL;
+        const void *state = eng_graph_state(f.engine, id, cid, &module);
+        ASSERT_NOT_NULL(state);
+        if (id <= loaded) {
+            ASSERT_NULL(nmo_world_get(f.world, id, cid));
+            ASSERT_NOT_NULL(module);
+            continue;
+        }
+        ASSERT_TRUE(state == nmo_world_get(f.world, id, cid));
+        ASSERT_NULL(module);
+        graph++;
+        if (cid != NMO_CID_PARAMETERLOCAL) continue;
+        const nmo_parameterlocal_state_t *local = state;
+        const nmo_parameter_state_t *base = state;
+        int32_t index = eng_map_get(&f.engine->param_map, id);
+        ASSERT_TRUE(index >= 0);
+        const eng_param_t *param = &f.engine->params.data[index];
+        /* The copy's document says the same, through its module */
+        nmo_object_id_t at = 0;
+        const eng_module_t *copies = eng_module_of(f.engine, id, &at);
+        ASSERT_NOT_NULL(copies);
+        const nmo_parameterlocal_state_t *saved =
+            nmo_object_get_state(nmo_object_repository_find_by_id(copies->repo, at));
+        ASSERT_NOT_NULL(saved);
+        if (local->is_myself) {
+            /* A saved owner of 0 is the behavior whose locals hold it (the build fills it in) */
+            nmo_object_id_t owner = nmo_parameterlocal_owner_id(local);
+            ASSERT_EQ(eng_module_id(copies, nmo_parameterlocal_owner_id(saved)), owner);
+            ASSERT_TRUE(owner == 0 || owner == param->myself_of);
+            ASSERT_TRUE(param->myself_of > loaded);
+            ASSERT_EQ(NMO_CID_BEHAVIOR, nmo_world_class(f.world, param->myself_of));
+            myself++;
+        }
+        if (base->mode == CKPARAM_MODE_OBJECT && nmo_parameter_object_id(base) != 0) {
+            uint32_t value = 0;
+            ASSERT_TRUE(param->size >= sizeof(value));
+            memcpy(&value, param->data, sizeof(value));
+            ASSERT_EQ(nmo_parameter_object_id(base), value);
+            ASSERT_EQ(eng_module_id(copies, nmo_parameter_object_id((const nmo_parameter_state_t *)saved)),
+                      value);
+            copied_objects += value > loaded;
+            objects++;
+        }
+    }
+    printf("  graph=%zu myself=%zu objects=%zu copied_objects=%zu\n", graph, myself, objects,
+           copied_objects);
+    ASSERT_GT(graph, (size_t)100);
+    ASSERT_GT(myself, (size_t)0);
+    ASSERT_GT(objects, (size_t)0);
+    ASSERT_GT(copied_objects, (size_t)0);
+    free(ids);
+    world_fixture_close(&f);
+}
+
 #ifdef NMO_HAS_CHECKPOINTS
 /* An engine whose second load of base.cmo comes from a module cache, which shares its document */
 typedef struct shared_fixture {
@@ -680,6 +770,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_world, references_match_eng_object_ref);
     REGISTER_TEST(engine_world, a_second_load_references_its_own_window);
     REGISTER_TEST(engine_world, a_second_load_reads_its_locals_with_its_ids);
+    REGISTER_TEST(engine_world, a_copy_keeps_its_graph_states_in_the_world);
     REGISTER_TEST(engine_world, a_rename_leaves_the_document_alone);
     REGISTER_TEST(engine_world, a_lookup_by_name_matches_a_walk);
 #ifdef NMO_HAS_CHECKPOINTS

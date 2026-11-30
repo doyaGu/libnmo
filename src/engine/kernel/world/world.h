@@ -140,10 +140,15 @@ nmo_arena_t *nmo_world_arena(nmo_world_t *world, nmo_object_id_t id);
 /* The world's own storage (kernel/world/storage.c) */
 extern const nmo_world_backend_t nmo_world_storage_backend;
 nmo_status_t nmo_world_storage_open(nmo_world_t *world);
-/* Rows of these classes keep no state: a read of any of their layers answers NULL, and loads
-   and copies copy none. NMO_ERR_INVALID_STATE once the world holds a table of one of them. */
+/* Loaded rows of these classes keep no state: a read of any of their layers answers NULL, and a
+   load or a copy from one copies none. Rows added, or loaded with nmo_world_storage_load_states(),
+   keep theirs. NMO_ERR_INVALID_STATE once the world holds a table of one of them. */
 nmo_status_t nmo_world_storage_leave_states(nmo_world_t *world, const nmo_class_id_t *classes,
                                             size_t count);
+/* nmo_world_load() keeping every row's state, those of the classes leaving states too. A window
+   holds rows of a class one way: NMO_ERR_INVALID_STATE for a load the other way into it. */
+nmo_status_t nmo_world_storage_load_states(nmo_world_t *world, const nmo_world_load_desc_t *desc,
+                                           nmo_object_id_t *out_first);
 /* Replace object `id`'s state with a copy of the document object's, as a load copies it */
 nmo_status_t nmo_world_storage_copy_state(nmo_world_t *world, nmo_object_id_t id,
                                           const nmo_object_t *object, nmo_object_id_map_fn map,
