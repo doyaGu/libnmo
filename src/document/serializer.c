@@ -225,7 +225,7 @@ static nmo_chunk_t *serialize_object_with_schema(
 static int should_save_as_reference(const nmo_object_t *obj, uint32_t flags);
 static void save_clear_chunk_file_context(nmo_chunk_t *chunk);
 static nmo_status_t save_report_progress(nmo_serializer_t *ctx,
-                                         nmo_serialize_phase_t phase,
+                                         nmo_save_phase_t phase,
                                          float progress,
                                          const char *status);
 static void save_log_require_schema_failure(nmo_logger_t *logger,
@@ -269,7 +269,7 @@ static void save_log_require_schema_failure(nmo_logger_t *logger,
 }
 
 static nmo_status_t save_report_progress(nmo_serializer_t *ctx,
-                                         nmo_serialize_phase_t phase,
+                                         nmo_save_phase_t phase,
                                          float progress,
                                          const char *status) {
     if (ctx == NULL || ctx->options.progress_fn == NULL) {
@@ -484,7 +484,7 @@ nmo_status_t nmo_serializer_layout(nmo_serializer_t *ctx) {
 
     nmo_status_t result;
 
-    result = save_report_progress(ctx, NMO_SERIALIZE_PHASE_SERIALIZE, 0.0f,
+    result = save_report_progress(ctx, NMO_SAVE_PHASE_SERIALIZE, 0.0f,
                                   "Validating document");
     if (result != NMO_OK) return result;
 
@@ -492,7 +492,7 @@ nmo_status_t nmo_serializer_layout(nmo_serializer_t *ctx) {
     result = save_validate_session(ctx);
     if (result != NMO_OK) return result;
 
-    result = save_report_progress(ctx, NMO_SERIALIZE_PHASE_SERIALIZE, 0.1f,
+    result = save_report_progress(ctx, NMO_SAVE_PHASE_SERIALIZE, 0.1f,
                                   "Executing pre-save hooks");
     if (result != NMO_OK) return result;
 
@@ -502,7 +502,7 @@ nmo_status_t nmo_serializer_layout(nmo_serializer_t *ctx) {
     save_perf_end(ctx, NMO_SAVE_PERF_PRE_HOOKS, pre_hooks_start);
     if (result != NMO_OK) return result;
 
-    result = save_report_progress(ctx, NMO_SERIALIZE_PHASE_SERIALIZE, 0.2f,
+    result = save_report_progress(ctx, NMO_SAVE_PHASE_SERIALIZE, 0.2f,
                                   "Building ID remap plan");
     if (result != NMO_OK) return result;
 
@@ -512,7 +512,7 @@ nmo_status_t nmo_serializer_layout(nmo_serializer_t *ctx) {
     save_perf_end(ctx, NMO_SAVE_PERF_REMAP_PLAN, remap_start);
     if (result != NMO_OK) return result;
 
-    result = save_report_progress(ctx, NMO_SERIALIZE_PHASE_SERIALIZE, 0.35f,
+    result = save_report_progress(ctx, NMO_SAVE_PHASE_SERIALIZE, 0.35f,
                                   "Serializing managers");
     if (result != NMO_OK) return result;
 
@@ -522,7 +522,7 @@ nmo_status_t nmo_serializer_layout(nmo_serializer_t *ctx) {
     save_perf_end(ctx, NMO_SAVE_PERF_MANAGER_SERIALIZE, managers_start);
     if (result != NMO_OK) return result;
 
-    result = save_report_progress(ctx, NMO_SERIALIZE_PHASE_SERIALIZE, 0.55f,
+    result = save_report_progress(ctx, NMO_SAVE_PHASE_SERIALIZE, 0.55f,
                                   "Serializing objects");
     if (result != NMO_OK) return result;
 
@@ -532,7 +532,7 @@ nmo_status_t nmo_serializer_layout(nmo_serializer_t *ctx) {
     save_perf_end(ctx, NMO_SAVE_PERF_OBJECT_SERIALIZE, objects_start);
     if (result != NMO_OK) return result;
 
-    result = save_report_progress(ctx, NMO_SERIALIZE_PHASE_SERIALIZE, 0.75f,
+    result = save_report_progress(ctx, NMO_SAVE_PHASE_SERIALIZE, 0.75f,
                                   "Building data section");
     if (result != NMO_OK) return result;
 
@@ -540,7 +540,7 @@ nmo_status_t nmo_serializer_layout(nmo_serializer_t *ctx) {
     result = save_build_data_section(ctx);
     if (result != NMO_OK) return result;
 
-    result = save_report_progress(ctx, NMO_SERIALIZE_PHASE_SERIALIZE, 0.9f,
+    result = save_report_progress(ctx, NMO_SAVE_PHASE_SERIALIZE, 0.9f,
                                   "Building header1 section");
     if (result != NMO_OK) return result;
 
@@ -548,7 +548,7 @@ nmo_status_t nmo_serializer_layout(nmo_serializer_t *ctx) {
     result = save_build_header1(ctx);
     if (result != NMO_OK) return result;
 
-    result = save_report_progress(ctx, NMO_SERIALIZE_PHASE_SERIALIZE, 1.0f,
+    result = save_report_progress(ctx, NMO_SAVE_PHASE_SERIALIZE, 1.0f,
                                   "Phase 1 complete");
     if (result != NMO_OK) return result;
 
@@ -581,7 +581,7 @@ nmo_status_t nmo_serializer_commit(nmo_serializer_t *ctx, const char *path) {
 
     nmo_status_t result;
 
-    result = save_report_progress(ctx, NMO_SERIALIZE_PHASE_COMPRESS, 0.0f,
+    result = save_report_progress(ctx, NMO_SAVE_PHASE_COMPRESS, 0.0f,
                                   "Compressing sections");
     if (result != NMO_OK) return result;
 
@@ -589,11 +589,11 @@ nmo_status_t nmo_serializer_commit(nmo_serializer_t *ctx, const char *path) {
     result = save_compress_sections(ctx);
     if (result != NMO_OK) return result;
 
-    result = save_report_progress(ctx, NMO_SERIALIZE_PHASE_COMPRESS, 1.0f,
+    result = save_report_progress(ctx, NMO_SAVE_PHASE_COMPRESS, 1.0f,
                                   "Compression complete");
     if (result != NMO_OK) return result;
 
-    result = save_report_progress(ctx, NMO_SERIALIZE_PHASE_CRC, 0.0f,
+    result = save_report_progress(ctx, NMO_SAVE_PHASE_CRC, 0.0f,
                                   "Computing CRC");
     if (result != NMO_OK) return result;
 
@@ -601,15 +601,15 @@ nmo_status_t nmo_serializer_commit(nmo_serializer_t *ctx, const char *path) {
     result = save_write_file(ctx, path);
     if (result != NMO_OK) return result;
 
-    result = save_report_progress(ctx, NMO_SERIALIZE_PHASE_CRC, 1.0f,
+    result = save_report_progress(ctx, NMO_SAVE_PHASE_CRC, 1.0f,
                                   "CRC complete");
     if (result != NMO_OK) return result;
 
-    result = save_report_progress(ctx, NMO_SERIALIZE_PHASE_WRITE, 1.0f,
+    result = save_report_progress(ctx, NMO_SAVE_PHASE_WRITE, 1.0f,
                                   "Write complete");
     if (result != NMO_OK) return result;
 
-    result = save_report_progress(ctx, NMO_SERIALIZE_PHASE_POST_HOOKS, 0.0f,
+    result = save_report_progress(ctx, NMO_SAVE_PHASE_POST_HOOKS, 0.0f,
                                   "Executing post-save hooks");
     if (result != NMO_OK) return result;
 
@@ -619,7 +619,7 @@ nmo_status_t nmo_serializer_commit(nmo_serializer_t *ctx, const char *path) {
     save_perf_end(ctx, NMO_SAVE_PERF_POST_HOOKS, post_hooks_start);
     if (result != NMO_OK) return result;
 
-    result = save_report_progress(ctx, NMO_SERIALIZE_PHASE_POST_HOOKS, 1.0f,
+    result = save_report_progress(ctx, NMO_SAVE_PHASE_POST_HOOKS, 1.0f,
                                   "Post-save hooks complete");
     if (result != NMO_OK) return result;
 

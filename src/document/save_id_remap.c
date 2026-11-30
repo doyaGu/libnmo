@@ -18,7 +18,7 @@ typedef struct nmo_save_id_remap_plan {
     int owns_arena;
 } nmo_save_id_remap_plan_t;
 
-nmo_save_id_remap_plan_t *nmo_save_id_remap_plan_create_fixed(nmo_object_repository_t *repo,
+nmo_save_id_remap_plan_t *nmo_save_id_remap_plan_create_fixed(const nmo_object_repository_t *repo,
                                                               nmo_object_t **objects_to_save,
                                                               size_t object_count,
                                                               const nmo_id_remap_t *fixed)
@@ -127,7 +127,7 @@ nmo_save_id_remap_plan_t *nmo_save_id_remap_plan_create_fixed(nmo_object_reposit
     return plan;
 }
 
-nmo_save_id_remap_plan_t *nmo_save_id_remap_plan_create(nmo_object_repository_t *repo,
+nmo_save_id_remap_plan_t *nmo_save_id_remap_plan_create(const nmo_object_repository_t *repo,
                                                         nmo_object_t **objects, size_t count)
 {
     return nmo_save_id_remap_plan_create_fixed(repo, objects, count, NULL);
