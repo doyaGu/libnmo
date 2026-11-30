@@ -266,6 +266,22 @@ TEST(engine_world, ranged_walk_keeps_only_its_ids)
     world_fixture_close(&f);
 }
 
+TEST(engine_world, structure_calls_are_refused)
+{
+    world_fixture_t f = {0};
+    ASSERT_TRUE(world_fixture_open(&f));
+    nmo_object_id_t first = 0;
+    nmo_component_id_t c = 0;
+    ASSERT_EQ(NMO_ERR_NOT_SUPPORTED, nmo_world_reserve(f.world, 4, &first));
+    ASSERT_EQ(NMO_ERR_NOT_SUPPORTED, nmo_world_add(f.world, 1, NMO_CID_GROUP, NULL));
+    ASSERT_EQ(NMO_ERR_NOT_SUPPORTED, nmo_world_remove(f.world, 1));
+    ASSERT_EQ(NMO_ERR_NOT_SUPPORTED, nmo_world_register_component(f.world, &(nmo_component_desc_t){
+        .kind = NMO_COMPONENT_SPARSE, .size = 4}, &c));
+    ASSERT_NULL(nmo_world_sparse_ensure(f.world, 1, NMO_WORLD_CLASS_LIMIT));
+    ASSERT_EQ(NMO_ERR_NOT_SUPPORTED, nmo_world_sparse_remove(f.world, 1, NMO_WORLD_CLASS_LIMIT));
+    world_fixture_close(&f);
+}
+
 TEST(engine_world, no_world_answers_nothing)
 {
     nmo_world_row_t row;
@@ -293,5 +309,6 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_world, references_match_eng_object_ref);
     REGISTER_TEST(engine_world, writes_reach_the_same_object);
     REGISTER_TEST(engine_world, ranged_walk_keeps_only_its_ids);
+    REGISTER_TEST(engine_world, structure_calls_are_refused);
     REGISTER_TEST(engine_world, no_world_answers_nothing);
 TEST_MAIN_END()
