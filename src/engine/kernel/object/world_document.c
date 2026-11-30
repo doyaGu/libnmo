@@ -325,6 +325,18 @@ static nmo_status_t document_remove(nmo_world_t *world, nmo_object_id_t id)
     return status;
 }
 
+/* Object Copy's session copied the documents' states, which are current there */
+static nmo_status_t document_copy_state(nmo_world_t *world, nmo_object_id_t copy,
+                                        nmo_object_id_t original, nmo_object_id_map_fn map,
+                                        void *user)
+{
+    (void)map;
+    (void)user;
+    const nmo_engine_t *engine = engine_of(world);
+    return eng_find_object(engine, copy) != NULL && eng_find_object(engine, original) != NULL
+               ? NMO_OK : NMO_ERR_NOT_FOUND;
+}
+
 static nmo_status_t document_set_flags(nmo_world_t *world, nmo_object_id_t id, uint32_t flags)
 {
     nmo_engine_t *engine = world->impl;
@@ -352,5 +364,6 @@ const nmo_world_backend_t eng_document_world_backend = {
     .set_name = document_set_name,
     .set_flags = document_set_flags,
     .load = document_load,
+    .copy_state = document_copy_state,
     .remove = document_remove,
 };

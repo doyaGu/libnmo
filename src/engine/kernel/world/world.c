@@ -160,6 +160,14 @@ nmo_object_id_t nmo_world_ref(const nmo_world_t *world, nmo_object_id_t holder,
     return world != NULL && ref != NULL ? world->backend->ref(world, holder, ref) : 0;
 }
 
+nmo_status_t nmo_world_copy_state(nmo_world_t *world, nmo_object_id_t copy, nmo_object_id_t original,
+                                  nmo_object_id_map_fn map, void *user)
+{
+    if (world == NULL || copy == 0 || original == 0 || map == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    if (world->backend->copy_state == NULL) return NMO_ERR_NOT_SUPPORTED;
+    return world->backend->copy_state(world, copy, original, map, user);
+}
+
 nmo_object_id_t nmo_world_named(const nmo_world_t *world, const char *name, nmo_class_id_t class_id,
                                 nmo_world_keep_fn keep, void *user)
 {

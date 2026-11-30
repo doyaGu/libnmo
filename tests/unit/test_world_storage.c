@@ -943,6 +943,67 @@ TEST(world_storage, a_load_copies_records_states_and_references)
     close_doc(&d);
 }
 
+static nmo_object_id_t shifted(void *user, nmo_object_id_t id)
+{
+    return id + *(const nmo_object_id_t *)user;
+}
+
+/* A state copied from another row of its class: the same values, every reference mapped, and no
+   buffer of the original's, so writing the copy never reaches the original */
+TEST(world_storage, a_state_copies_from_another_row_with_its_references_mapped)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    loaded_doc_t d = {0};
+    ASSERT_TRUE(open_doc(&d, NMO_TEST_DATA_FILE("Ballance/base.cmo")));
+    nmo_world_t *world = world_for(&d, &g_heap);
+    ASSERT_NOT_NULL(world);
+    nmo_object_id_t first = 0;
+    nmo_world_load_desc_t desc = {.repository = d.repo, .first = 1, .last = d.highest};
+    ASSERT_EQ(NMO_OK, nmo_world_load(world, &desc, &first));
+    const nmo_object_t *behaviors[2] = {NULL, NULL}, *other_class = NULL;
+    size_t n = nmo_object_repository_get_count(d.repo);
+    for (size_t i = 0; i < n; i++) {
+        const nmo_object_t *object = nmo_object_repository_get_by_index(d.repo, i);
+        const nmo_behavior_state_t *behavior =
+            object->class_id == NMO_CID_BEHAVIOR ? object->state : NULL;
+        if (behavior != NULL && behavior->in_parameters.count != 0 && behavior->inputs.count != 0) {
+            if (behaviors[0] == NULL) behaviors[0] = object;
+            else if (behaviors[1] == NULL) behaviors[1] = object;
+        }
+        if (object->class_id == NMO_CID_PARAMETERIN && other_class == NULL) other_class = object;
+    }
+    ASSERT_TRUE(behaviors[1] != NULL && other_class != NULL);
+    nmo_object_id_t from = behaviors[0]->id + first - 1u, to = behaviors[1]->id + first - 1u, shift = 7;
+    const nmo_type_registry_t *types = nmo_context_get_type_registry(d.ctx);
+    const nmo_behavior_state_t *original = nmo_world_get(world, from, NMO_CID_BEHAVIOR);
+    ref_list_t before = refs_of(types, behaviors[0], (void *)original);
+    ASSERT_GT(before.count, (size_t)0);
+    ASSERT_EQ(NMO_OK, nmo_world_copy_state(world, to, from, shifted, &shift));
+    const nmo_behavior_state_t *copy = nmo_world_get(world, to, NMO_CID_BEHAVIOR);
+    ASSERT_EQ(original->flags, copy->flags);
+    ASSERT_EQ(original->in_parameters.count, copy->in_parameters.count);
+    ASSERT_EQ(original->inputs.count, copy->inputs.count);
+    ASSERT_TRUE(copy->in_parameters.data != original->in_parameters.data);
+    ASSERT_TRUE(copy->inputs.data != original->inputs.data);
+    ref_list_t mapped = refs_of(types, behaviors[0], (void *)copy);
+    ref_list_t after = refs_of(types, behaviors[0], (void *)original);
+    ASSERT_EQ(before.count, mapped.count);
+    ASSERT_EQ(before.count, after.count);
+    for (size_t r = 0; r < before.count; r++) {
+        ASSERT_EQ(before.targets[r] + shift, mapped.targets[r]);
+        ASSERT_EQ(before.targets[r], after.targets[r]);
+    }
+    free(before.targets);
+    free(mapped.targets);
+    free(after.targets);
+    nmo_object_id_t other = other_class->id + first - 1u;
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_world_copy_state(world, other, from, shifted, &shift));
+    ASSERT_EQ(NMO_ERR_NOT_FOUND, nmo_world_copy_state(world, d.highest + first, from, shifted, &shift));
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_world_copy_state(world, to, from, NULL, NULL));
+    nmo_world_destroy(world);
+    close_doc(&d);
+}
+
 TEST(world_storage, a_load_fills_a_window_reserved_before)
 {
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
@@ -1410,6 +1471,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(world_storage, refused_calls_change_nothing);
     REGISTER_TEST(world_storage, create_needs_an_allocator_and_types);
     REGISTER_TEST(world_storage, a_load_copies_records_states_and_references);
+    REGISTER_TEST(world_storage, a_state_copies_from_another_row_with_its_references_mapped);
     REGISTER_TEST(world_storage, a_load_fills_a_window_reserved_before);
     REGISTER_TEST(world_storage, a_failed_load_takes_its_objects_back);
     REGISTER_TEST(world_storage, a_borrowed_array_is_copied_before_its_first_write);

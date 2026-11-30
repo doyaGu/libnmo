@@ -486,6 +486,19 @@ static nmo_object_id_t copy_of(const copy_set_t *set, const nmo_object_id_t *cop
     return i >= 0 ? copies[i] : 0;
 }
 
+/* An original of the set to its copy, any other object to itself */
+typedef struct copy_map {
+    const copy_set_t *set;
+    const nmo_object_id_t *copies;
+} copy_map_t;
+
+static nmo_object_id_t to_copy(void *user, nmo_object_id_t id)
+{
+    const copy_map_t *map = user;
+    nmo_object_id_t copy = copy_of(map->set, map->copies, id);
+    return copy != 0 ? copy : id;
+}
+
 /* The model of a module, built again after its document changed. */
 static nmo_status_t rebuild_model(eng_module_t *module)
 {
@@ -1077,6 +1090,12 @@ nmo_status_t eng_copy_objects(nmo_engine_t *engine, const nmo_object_id_t *ids, 
             if (status != NMO_OK) goto done;
         }
         status = copy_session(engine, source, &set, copies, dynamic);
+        if (status != NMO_OK) goto done;
+    }
+    /* The copies take their originals' states as the world keeps them now */
+    copy_map_t map = {&set, copies};
+    for (size_t i = 0; i < n; i++) {
+        status = nmo_world_copy_state(engine->world, copies[i], set.ids.data[i], to_copy, &map);
         if (status != NMO_OK) goto done;
     }
     status = finish_copy(engine, &set, copies, arrays, first_node, first_object, first_link, activate);

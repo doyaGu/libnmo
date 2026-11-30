@@ -458,6 +458,21 @@ static nmo_status_t check_load(nmo_world_t *world, const nmo_world_load_desc_t *
     return status;
 }
 
+/* The storage world copies its own row, the original first brought up to date if it was written
+   this frame, so what is read of the copy afterwards checks that copy against the session's */
+static nmo_status_t check_copy_state(nmo_world_t *world, nmo_object_id_t copy,
+                                     nmo_object_id_t original, nmo_object_id_map_fn map, void *user)
+{
+    nmo_status_t status = documents->copy_state(world, copy, original, map, user);
+    nmo_engine_t *engine = engine_of(world);
+    eng_world_check_t *check = mirroring(engine);
+    if (status != NMO_OK || check == NULL) return status;
+    if (is_dirty(check, original)) copy_again(check, engine, original);
+    nmo_status_t mirrored = nmo_world_copy_state(check->storage, copy, original, map, user);
+    if (mirrored != NMO_OK) differ(check, "copied state", copy, "status %d", (int)mirrored);
+    return status;
+}
+
 /* An object taken out of its document leaves the storage world too */
 static nmo_status_t check_remove(nmo_world_t *world, nmo_object_id_t id)
 {
@@ -532,6 +547,7 @@ static const nmo_world_backend_t check_backend = {
     .set_name = check_set_name,
     .set_flags = check_set_flags,
     .load = check_load,
+    .copy_state = check_copy_state,
     .remove = check_remove,
     .destroy = check_destroy,
 };

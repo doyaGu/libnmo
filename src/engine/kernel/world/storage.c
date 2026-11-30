@@ -806,6 +806,35 @@ static nmo_status_t copy_state(nmo_world_t *world, ws_storage_t *st, nmo_object_
                                  NMO_OBJECT_STATE_COPY_SHARE, state, table->strides[0]);
 }
 
+/* A row's state copied into another row of its table. The storage keeps no type of its own for
+   an object: a state copies as its class's type, as every object the engine loads or makes has
+   one. A deep copy: sharing an array the original already copied into the arena would let a
+   write to the copy reach the original. */
+static nmo_status_t storage_copy_state(nmo_world_t *world, nmo_object_id_t copy,
+                                       nmo_object_id_t original, nmo_object_id_map_fn map,
+                                       void *user)
+{
+    ws_storage_t *st = storage_of(world);
+    if (st->hook_depth != 0) return NMO_ERR_INVALID_STATE;
+    const ws_slot_t *from = slot_of(st, original), *to = slot_of(st, copy);
+    if (from == NULL || to == NULL) return NMO_ERR_NOT_FOUND;
+    const ws_segment_t *source = segment_of(st, from), *target = segment_of(st, to);
+    const ws_table_t *table = source->table;
+    if (target->table != table) return NMO_ERR_INVALID_ARGUMENT;
+    bool has_state = table->column_count != 0 && table->column_component[0] == WS_NO_COMPONENT;
+    if (!has_state || copy == original) return NMO_OK;
+    nmo_status_t status = ensure_arena(world, st);
+    if (status != NMO_OK) return status;
+    nmo_object_t view = {
+        .id = original, .class_id = table->class_id,
+        .state = cell(source, 0, from->row), .state_size = table->strides[0],
+    };
+    void *state = cell(target, 0, to->row);
+    memset(state, 0, table->strides[0]);
+    return nmo_object_state_copy(world->types, &view, st->arena, map, user, 0, state,
+                                 table->strides[0]);
+}
+
 nmo_status_t nmo_world_storage_copy_state(nmo_world_t *world, nmo_object_id_t id,
                                           const nmo_object_t *object, nmo_object_id_map_fn map,
                                           void *user)
@@ -1195,6 +1224,7 @@ const nmo_world_backend_t nmo_world_storage_backend = {
     .add = storage_add,
     .remove = storage_remove,
     .load = storage_load,
+    .copy_state = storage_copy_state,
     .buffer_mut = storage_buffer_mut,
     .sparse_ensure = storage_sparse_ensure,
     .sparse_remove = storage_sparse_remove,

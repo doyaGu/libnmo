@@ -62,6 +62,8 @@ typedef struct nmo_world_backend {
     nmo_status_t (*remove)(nmo_world_t *world, nmo_object_id_t id);
     nmo_status_t (*load)(nmo_world_t *world, const nmo_world_load_desc_t *desc,
                          nmo_object_id_t *out_first);
+    nmo_status_t (*copy_state)(nmo_world_t *world, nmo_object_id_t copy, nmo_object_id_t original,
+                               nmo_object_id_map_fn map, void *user);
     /* The writable buffer of the pointer field whose bytes are at `slot` in an object's state,
        `bytes` long (0: unknown), repointing the field if it must copy; NULL when it cannot hand
        one out. A NULL op: a backend whose buffers are all its own */
@@ -135,6 +137,11 @@ bool nmo_world_ref_to(const nmo_world_t *world, nmo_object_id_t holder, nmo_obje
    objects so named); 0 for none. A walk, no index: as costly as one over every object */
 nmo_object_id_t nmo_world_named(const nmo_world_t *world, const char *name, nmo_class_id_t class_id,
                                 nmo_world_keep_fn keep, void *user);
+/* Object `copy`'s state replaced with a copy of object `original`'s as it is now (both of one class),
+   every stored object ID mapped through `map`; the copy shares no buffer with the original. Over
+   the documents a no-op: Object Copy's session copied their states, which are current there. */
+nmo_status_t nmo_world_copy_state(nmo_world_t *world, nmo_object_id_t copy, nmo_object_id_t original,
+                                  nmo_object_id_map_fn map, void *user);
 /* The arena for the arrays object `id`'s state points to, its state made writable first as
    nmo_world_get_mut makes it (read the state after this call): over the documents the live
    arena of the document that holds it, over storage the world's own. NULL for no object or out
