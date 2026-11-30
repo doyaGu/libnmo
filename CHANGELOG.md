@@ -307,6 +307,10 @@ The objects an engine runs live in a world, an entity-component store whose publ
 
 ### Fixed
 
+- The parameter operations CKFloatGetRangeLight and CK3dEntityGetTargetTargetLight return a
+  light's range and target as they are now, as CK's do; they returned what the file saved,
+  missing what blocks had set since. A light's state is the world's alone (the engine kept a
+  copy of its own), so a destroyed light has no settings (`nmo_engine_light_get()` is false).
 - A strict delete checks the objects that stay before it destroys anything; a check that fails
   after the destroy only warns. Before, an edit transaction rolled back after a failed delete
   wrote into the freed objects.
