@@ -1173,22 +1173,69 @@ TEST(world_storage, a_failed_load_takes_its_objects_back)
     ASSERT_TRUE(open_doc(&d, NMO_TEST_DATA_FILE("Ballance/base.cmo")));
     budget_t budget = {.heap = nmo_allocator_default(), .left = -1};
     nmo_allocator_t allocator = nmo_allocator_custom(budget_alloc, budget_free, &budget);
+    nmo_world_load_desc_t desc = {.repository = d.repo, .first = 1, .last = d.highest};
+    /* How many allocations a whole load takes; then a load into a new world fails at points
+       through it, the last allocation included, and leaves no object behind */
     nmo_world_t *world = world_for(&d, &allocator);
     ASSERT_NOT_NULL(world);
-    nmo_world_load_desc_t desc = {.repository = d.repo, .first = 1, .last = d.highest};
-    static const long budgets[] = {0, 1, 5, 50, 500, 5000};
+    budget.left = 1L << 30;
+    long before = budget.left;
     nmo_object_id_t first = 0;
+    ASSERT_EQ(NMO_OK, nmo_world_load(world, &desc, &first));
+    long needed = before - budget.left;
+    budget.left = -1;
+    ASSERT_TRUE(nmo_world_has(world, first));
+    ASSERT_EQ(nmo_object_repository_get_count(d.repo), live_objects(world));
+    nmo_world_destroy(world);
+    ASSERT_GT(needed, 10L);
+    const long budgets[] = {0, 1, 5, needed / 10, needed / 2, needed - 1};
     for (size_t b = 0; b < sizeof(budgets) / sizeof(budgets[0]); b++) {
+        world = world_for(&d, &allocator);
+        ASSERT_NOT_NULL(world);
         budget.left = budgets[b];
         nmo_status_t status = nmo_world_load(world, &desc, &first);
         budget.left = -1;
         ASSERT_EQ(NMO_ERR_NOMEM, status);
         ASSERT_EQ((size_t)0, live_objects(world));
+        nmo_world_destroy(world);
     }
+    close_doc(&d);
+}
+
+/* A loaded object's name is its document's until a rename gives the world a copy of its own;
+   a removal leaves the document's name as it was */
+TEST(world_storage, a_loaded_name_is_borrowed_until_a_rename)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    loaded_doc_t d = {0};
+    ASSERT_TRUE(open_doc(&d, NMO_TEST_DATA_FILE("Ballance/base.cmo")));
+    nmo_world_t *world = world_for(&d, &g_heap);
+    ASSERT_NOT_NULL(world);
+    nmo_world_load_desc_t desc = {.repository = d.repo, .first = 1, .last = d.highest};
+    nmo_object_id_t first = 0;
     ASSERT_EQ(NMO_OK, nmo_world_load(world, &desc, &first));
-    ASSERT_TRUE(nmo_world_has(world, first));
-    ASSERT_EQ(nmo_object_repository_get_count(d.repo), live_objects(world));
+    const nmo_object_t *named[2] = {NULL, NULL};
+    for (size_t i = 0, found = 0; found < 2 && i < nmo_object_repository_get_count(d.repo); i++) {
+        const nmo_object_t *object = nmo_object_repository_get_by_index(d.repo, i);
+        if (nmo_object_get_name(object) != NULL) named[found++] = object;
+    }
+    ASSERT_NOT_NULL(named[1]);
+    nmo_object_id_t ids[2];
+    char saved[2][256];
+    for (int k = 0; k < 2; k++) {
+        ids[k] = first + (nmo_object_get_id(named[k]) - 1u);
+        ASSERT_TRUE(nmo_world_name(world, ids[k]) == nmo_object_get_name(named[k]));
+        snprintf(saved[k], sizeof(saved[k]), "%s", nmo_object_get_name(named[k]));
+    }
+    ASSERT_EQ(NMO_OK, nmo_world_set_name(world, ids[0], "Renamed"));
+    ASSERT_STR_EQ("Renamed", nmo_world_name(world, ids[0]));
+    ASSERT_STR_EQ(saved[0], nmo_object_get_name(named[0]));
+    ASSERT_EQ(NMO_OK, nmo_world_set_name(world, ids[0], NULL));
+    ASSERT_NULL(nmo_world_name(world, ids[0]));
+    ASSERT_EQ(NMO_OK, nmo_world_remove(world, ids[1]));
+    ASSERT_STR_EQ(saved[1], nmo_object_get_name(named[1]));
     nmo_world_destroy(world);
+    ASSERT_STR_EQ(saved[1], nmo_object_get_name(named[1]));
     close_doc(&d);
 }
 
@@ -1604,6 +1651,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(world_storage, copied_states_allocate_from_the_world_and_free_it);
     REGISTER_TEST(world_storage, a_load_fills_a_window_reserved_before);
     REGISTER_TEST(world_storage, a_failed_load_takes_its_objects_back);
+    REGISTER_TEST(world_storage, a_loaded_name_is_borrowed_until_a_rename);
     REGISTER_TEST(world_storage, a_borrowed_array_is_copied_before_its_first_write);
     REGISTER_TEST(world_storage, a_script_model_from_the_world_is_the_documents);
 #ifdef NMO_HAS_CHECKPOINTS
