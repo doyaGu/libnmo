@@ -221,6 +221,17 @@ nmo_status_t nmo_world_remove(nmo_world_t *world, nmo_object_id_t id)
     return id != 0 ? world->backend->remove(world, id) : NMO_ERR_NOT_FOUND;
 }
 
+nmo_status_t nmo_world_load(nmo_world_t *world, const nmo_world_load_desc_t *desc,
+                            nmo_object_id_t *out_first)
+{
+    if (world == NULL || desc == NULL || desc->repository == NULL || out_first == NULL ||
+        desc->first == 0 || desc->last < desc->first) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    if (world->backend->load == NULL) return NMO_ERR_NOT_SUPPORTED;
+    return world->backend->load(world, desc, out_first);
+}
+
 void *nmo_world_sparse_ensure(nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c)
 {
     if (world == NULL || id == 0 || world->backend->sparse_ensure == NULL) return NULL;

@@ -29,6 +29,7 @@
 #define NMO_WORLD_H
 
 #include "core/nmo_allocator.h"
+#include "document/nmo_object_state_copy.h"
 #include "engine/nmo_engine.h"
 #include "object/nmo_class_ids.h"
 #include "type/nmo_type_system.h"
@@ -133,6 +134,32 @@ NMO_API nmo_status_t nmo_world_add(nmo_world_t *world, nmo_object_id_t id,
     and cannot be added again, so a reference to it resolves to nothing from then on.
     NMO_ERR_INVALID_STATE in a hook. */
 NMO_API nmo_status_t nmo_world_remove(nmo_world_t *world, nmo_object_id_t id);
+
+/* ---- loading a document ---- */
+
+typedef struct nmo_object_repository nmo_object_repository_t;
+
+/** The objects nmo_world_load() takes from a document. */
+typedef struct nmo_world_load_desc {
+    /** The document's objects; read, never written, and only while loading */
+    const nmo_object_repository_t *repository;
+    /** The IDs to load: a window of `last - first + 1` world IDs, `first` at its start */
+    nmo_object_id_t first, last;
+    /** The world ID of the document's object `id`, for references; NULL maps the range onto
+        its window and every other ID to 0 */
+    nmo_object_id_map_fn map;
+    void *user;
+} nmo_world_load_desc_t;
+
+/**
+ * Reserve a window for the range and add each of its objects in ID order with
+ * its class, name and flags, and its state copied with every reference mapped
+ * (nmo_object_state_copy()); the copies' allocations are the world's. *out_first
+ * receives the window's first ID. On failure the objects the load added are
+ * removed again and the window stays reserved. NMO_ERR_INVALID_STATE in a hook.
+ */
+NMO_API nmo_status_t nmo_world_load(nmo_world_t *world, const nmo_world_load_desc_t *desc,
+                                    nmo_object_id_t *out_first);
 
 /** Whether the object exists (and is not destroyed). */
 NMO_API bool nmo_world_has(const nmo_world_t *world, nmo_object_id_t id);

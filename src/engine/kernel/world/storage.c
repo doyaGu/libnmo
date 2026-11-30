@@ -12,10 +12,19 @@
  *
  * While a component hook runs, the world refuses to add or remove objects or
  * sparse components, so the rows a hook's caller holds stay where they are.
+ *
+ * A loaded object's state is a copy of its document's (nmo_object_state_copy)
+ * whose allocations are in the storage's arena: they go with the world, not
+ * with the object.
  */
 
 #include "world.h"
 
+#include "core/nmo_arena.h"
+#include "format/nmo_object.h"
+#include "object/nmo_object_repository.h"
+
+#include <stdlib.h>
 #include <string.h>
 
 #define WS_PAGE_BITS 12u
@@ -106,6 +115,7 @@ typedef struct ws_storage {
     uint32_t component_count, column_component_count;
     uint32_t object_count;
     uint32_t hook_depth;          /* hooks running: structure is refused */
+    nmo_arena_t *arena;           /* loaded states' allocations; made by the first load */
 } ws_storage_t;
 
 typedef enum ws_hook {
@@ -750,6 +760,74 @@ static nmo_status_t storage_remove(nmo_world_t *world, nmo_object_id_t id)
     return NMO_OK;
 }
 
+/* ---- loads ---- */
+
+/* The map a load without one uses: its range onto its window, any other ID to none */
+typedef struct ws_window_map {
+    nmo_object_id_t first, last, world_first;
+} ws_window_map_t;
+
+static nmo_object_id_t map_onto_window(void *user, nmo_object_id_t id)
+{
+    const ws_window_map_t *window = user;
+    return id >= window->first && id <= window->last ? window->world_first + (id - window->first)
+                                                     : 0u;
+}
+
+/* Add one document object as `id`: its record, then its state copied into its row */
+static nmo_status_t load_object(nmo_world_t *world, ws_storage_t *st, const nmo_object_t *object,
+                                nmo_object_id_t id, nmo_object_id_map_fn map, void *user)
+{
+    nmo_status_t status = storage_add(world, id, object->class_id, nmo_object_get_name(object));
+    if (status != NMO_OK) return status;
+    const ws_slot_t *slot = slot_of(st, id);
+    ws_segment_t *segment = segment_of(st, slot);
+    segment->records[slot->row].flags = object->flags;
+    const ws_table_t *table = segment->table;
+    bool has_state = table->column_count != 0 && table->column_component[0] == WS_NO_COMPONENT;
+    if (!has_state || object->state == NULL) return NMO_OK;
+    return nmo_object_state_copy(world->types, object, st->arena, map, user,
+                                 cell(segment, 0, slot->row), table->strides[0]);
+}
+
+static nmo_status_t storage_load(nmo_world_t *world, const nmo_world_load_desc_t *desc,
+                                 nmo_object_id_t *out_first)
+{
+    ws_storage_t *st = storage_of(world);
+    if (st->hook_depth != 0) return NMO_ERR_INVALID_STATE;
+    nmo_object_id_t count = desc->last - desc->first + 1u;
+    /* The range's objects by ID, so their rows are appended in order */
+    const nmo_object_t **by_id = calloc(count, sizeof(*by_id));
+    if (by_id == NULL) return NMO_ERR_NOMEM;
+    size_t total = nmo_object_repository_get_count(desc->repository);
+    for (size_t i = 0; i < total; i++) {
+        const nmo_object_t *object = nmo_object_repository_get_by_index(desc->repository, i);
+        nmo_object_id_t id = object != NULL ? nmo_object_get_id(object) : 0u;
+        if (id >= desc->first && id <= desc->last) by_id[id - desc->first] = object;
+    }
+    nmo_object_id_t first = 0;
+    nmo_status_t status = storage_reserve(world, count, &first);
+    if (status == NMO_OK && st->arena == NULL) {
+        st->arena = nmo_arena_create(world->allocator, 64u * 1024u);
+        if (st->arena == NULL) status = NMO_ERR_NOMEM;
+    }
+    ws_window_map_t window = {desc->first, desc->last, first};
+    nmo_object_id_map_fn map = desc->map != NULL ? desc->map : map_onto_window;
+    void *user = desc->map != NULL ? desc->user : &window;
+    nmo_object_id_t done = 0;
+    for (; status == NMO_OK && done < count; done++) {
+        const nmo_object_t *object = by_id[done];
+        if (object != NULL) status = load_object(world, st, object, first + done, map, user);
+    }
+    free(by_id);
+    if (status != NMO_OK) {
+        for (nmo_object_id_t k = 0; k < done; k++) (void)storage_remove(world, first + k);
+        return status;
+    }
+    *out_first = first;
+    return NMO_OK;
+}
+
 /* ---- reads ---- */
 
 static bool storage_resolve(const nmo_world_t *world, nmo_object_id_t id, nmo_world_row_t *out)
@@ -970,6 +1048,7 @@ static void storage_destroy(nmo_world_t *world)
         ws_free(world, component->owners);
         ws_free(world, component->classes);
     }
+    if (st->arena != NULL) nmo_arena_destroy(st->arena);
     ws_free(world, st->components);
     ws_free(world, st->segments);
     ws_free(world, st->tables);
@@ -1002,6 +1081,7 @@ const nmo_world_backend_t nmo_world_storage_backend = {
     .reserve = storage_reserve,
     .add = storage_add,
     .remove = storage_remove,
+    .load = storage_load,
     .sparse_ensure = storage_sparse_ensure,
     .sparse_remove = storage_sparse_remove,
     .destroy = storage_destroy,

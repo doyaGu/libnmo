@@ -43,6 +43,8 @@ typedef struct nmo_world_backend {
     nmo_status_t (*add)(nmo_world_t *world, nmo_object_id_t id, nmo_class_id_t class_id,
                         const char *name);
     nmo_status_t (*remove)(nmo_world_t *world, nmo_object_id_t id);
+    nmo_status_t (*load)(nmo_world_t *world, const nmo_world_load_desc_t *desc,
+                         nmo_object_id_t *out_first);
     void *(*sparse_ensure)(nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c);
     nmo_status_t (*sparse_remove)(nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c);
     /* Free the backend's own data (not the world) */

@@ -8,6 +8,10 @@
 #include "nmo.h"
 #include "engine/nmo_world.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
+#include "object/builtin/nmo_mesh_schemas.h"
+#include "object/nmo_object_repository.h"
+#include "object/nmo_ref_enumerate.h"
+#include "format/nmo_object.h"
 #include "type/nmo_type_query.h"
 #ifdef NMO_HAS_CHECKPOINTS
 #include "region/nmo_memory_region.h"
@@ -58,6 +62,16 @@ static walk_t walk(const nmo_world_t *world, nmo_world_query_desc_t desc)
         }
     }
     return out;
+}
+
+/* How many objects a walk of every class finds */
+static size_t live_objects(const nmo_world_t *world)
+{
+    size_t count = 0;
+    nmo_world_iter_t it;
+    nmo_world_query_begin(world, &(nmo_world_query_desc_t){0}, &it);
+    while (nmo_world_query_next(&it)) count += it.count;
+    return count;
 }
 
 static bool walked(const walk_t *w, const nmo_object_id_t *ids, size_t n)
@@ -658,6 +672,198 @@ TEST(world_storage, create_needs_an_allocator_and_types)
     nmo_world_destroy(NULL);
 }
 
+/* ---- loads ---- */
+
+/* The references an object's state holds, as libnmo enumerates them */
+typedef struct ref_list {
+    uint32_t *targets;
+    size_t count, capacity;
+} ref_list_t;
+
+static bool collect_ref(void *user, uint32_t target, nmo_ref_kind_t kind, const char *field,
+                        uint32_t index)
+{
+    (void)kind;
+    (void)field;
+    (void)index;
+    ref_list_t *list = user;
+    if (list->count == list->capacity) {
+        size_t capacity = list->capacity ? list->capacity * 2 : 64;
+        uint32_t *grown = realloc(list->targets, capacity * sizeof(*grown));
+        if (grown == NULL) return false;
+        list->targets = grown;
+        list->capacity = capacity;
+    }
+    list->targets[list->count++] = target;
+    return true;
+}
+
+/* The references of `object`'s class and type over `state` (the document's or a copy) */
+static ref_list_t refs_of(const nmo_type_registry_t *types, const nmo_object_t *object,
+                          void *state)
+{
+    nmo_object_t view = {
+        .id = object->id, .class_id = object->class_id, .type_guid = object->type_guid,
+        .state = state, .state_size = object->state_size,
+    };
+    ref_list_t list = {0};
+    (void)nmo_ref_enumerate_object(types, &view, collect_ref, &list);
+    return list;
+}
+
+typedef struct loaded_doc {
+    nmo_context_t *ctx;
+    nmo_document_t *document;
+    const nmo_object_repository_t *repo;
+    nmo_object_id_t highest;
+} loaded_doc_t;
+
+static bool open_doc(loaded_doc_t *d, const char *path)
+{
+    d->ctx = nmo_context_create(NULL);
+    if (d->ctx == NULL ||
+        nmo_document_load_file(d->ctx, path, NULL, NULL, &d->document) != NMO_OK) {
+        return false;
+    }
+    d->repo = nmo_document_get_repository(d->document);
+    size_t n = nmo_object_repository_get_count(d->repo);
+    for (size_t i = 0; i < n; i++) {
+        nmo_object_id_t id = nmo_object_get_id(nmo_object_repository_get_by_index(d->repo, i));
+        if (id > d->highest) d->highest = id;
+    }
+    return true;
+}
+
+static void close_doc(loaded_doc_t *d)
+{
+    nmo_document_release(d->document);
+    nmo_context_release(d->ctx);
+}
+
+static nmo_world_t *world_for(const loaded_doc_t *d, nmo_allocator_t *allocator)
+{
+    nmo_world_t *world = NULL;
+    nmo_world_desc_t desc = {.allocator = allocator,
+                             .types = nmo_context_get_type_registry(d->ctx)};
+    return nmo_world_create(&desc, &world) == NMO_OK ? world : NULL;
+}
+
+static bool same_name(const char *a, const char *b)
+{
+    return (a == NULL || a[0] == '\0') ? (b == NULL || b[0] == '\0')
+                                        : (b != NULL && strcmp(a, b) == 0);
+}
+
+/* Every object of the document is in the world `offset` IDs later with its record, and every
+   reference its state holds points `offset` later too; the document is untouched */
+static void assert_loaded(const loaded_doc_t *d, const nmo_world_t *world, nmo_object_id_t offset,
+                          const ref_list_t *before)
+{
+    const nmo_type_registry_t *types = nmo_context_get_type_registry(d->ctx);
+    size_t n = nmo_object_repository_get_count(d->repo);
+    size_t with_refs = 0;
+    for (size_t i = 0; i < n; i++) {
+        nmo_object_t *object = nmo_object_repository_get_by_index(d->repo, i);
+        nmo_object_id_t id = object->id + offset;
+        ASSERT_TRUE(nmo_world_has(world, id));
+        ASSERT_EQ(object->class_id, nmo_world_class(world, id));
+        ASSERT_EQ(object->flags, nmo_world_flags(world, id));
+        ASSERT_TRUE(same_name(object->name, nmo_world_name(world, id)));
+        if (object->state == NULL) continue;
+        void *copy = (void *)nmo_world_get(world, id, NMO_CID_OBJECT);
+        ASSERT_NOT_NULL(copy);
+        ref_list_t source = refs_of(types, object, object->state);
+        ref_list_t copied = refs_of(types, object, copy);
+        size_t at = 0;
+        for (size_t r = 0; r < source.count; r++) {
+            if (source.targets[r] > d->highest) continue; /* mapped to none */
+            ASSERT_LT(at, copied.count);
+            ASSERT_EQ(source.targets[r] + offset, copied.targets[at++]);
+        }
+        ASSERT_EQ(at, copied.count);
+        ASSERT_EQ(before[i].count, source.count);
+        if (source.count != 0) {
+            ASSERT_MEM_EQ(before[i].targets, source.targets, source.count * sizeof(uint32_t));
+        }
+        with_refs += source.count != 0;
+        free(source.targets);
+        free(copied.targets);
+    }
+    ASSERT_GT(with_refs, (size_t)100);
+}
+
+TEST(world_storage, a_load_copies_records_states_and_references)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    loaded_doc_t d = {0};
+    ASSERT_TRUE(open_doc(&d, NMO_TEST_DATA_FILE("Ballance/base.cmo")));
+    nmo_world_t *world = world_for(&d, &g_heap);
+    ASSERT_NOT_NULL(world);
+    const nmo_type_registry_t *types = nmo_context_get_type_registry(d.ctx);
+    size_t n = nmo_object_repository_get_count(d.repo);
+    ref_list_t *before = calloc(n, sizeof(*before));
+    ASSERT_NOT_NULL(before);
+    for (size_t i = 0; i < n; i++) {
+        nmo_object_t *object = nmo_object_repository_get_by_index(d.repo, i);
+        if (object->state != NULL) before[i] = refs_of(types, object, object->state);
+    }
+    /* A window first, so world IDs are the document's plus 1000 */
+    nmo_object_id_t first = 0;
+    ASSERT_EQ(NMO_OK, nmo_world_reserve(world, 1000, &first));
+    nmo_world_load_desc_t desc = {.repository = d.repo, .first = 1, .last = d.highest};
+    ASSERT_EQ(NMO_OK, nmo_world_load(world, &desc, &first));
+    ASSERT_EQ(1001u, first);
+    assert_loaded(&d, world, 1000, before);
+    /* Arrays the state owns are the world's own */
+    size_t meshes = 0;
+    for (size_t i = 0; i < n; i++) {
+        const nmo_object_t *object = nmo_object_repository_get_by_index(d.repo, i);
+        if (object->class_id != NMO_CID_MESH || object->state == NULL) continue;
+        const nmo_mesh_state_t *source = object->state;
+        const nmo_mesh_state_t *copy = nmo_world_get(world, object->id + 1000, NMO_CID_MESH);
+        ASSERT_NOT_NULL(copy);
+        ASSERT_EQ(source->vertex_count, copy->vertex_count);
+        if (source->vertex_count == 0) continue;
+        ASSERT_TRUE(copy->vertices != source->vertices);
+        ASSERT_MEM_EQ(source->vertices, copy->vertices,
+                      source->vertex_count * sizeof(*source->vertices));
+        meshes++;
+    }
+    ASSERT_GT(meshes, (size_t)0);
+    walk_t w = walk(world, (nmo_world_query_desc_t){.class_id = NMO_CID_MESH});
+    ASSERT_GT(w.count, (size_t)0);
+    for (size_t i = 0; i < n; i++) free(before[i].targets);
+    free(before);
+    nmo_world_destroy(world);
+    close_doc(&d);
+}
+
+TEST(world_storage, a_failed_load_takes_its_objects_back)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    loaded_doc_t d = {0};
+    ASSERT_TRUE(open_doc(&d, NMO_TEST_DATA_FILE("Ballance/base.cmo")));
+    budget_t budget = {.heap = nmo_allocator_default(), .left = -1};
+    nmo_allocator_t allocator = nmo_allocator_custom(budget_alloc, budget_free, &budget);
+    nmo_world_t *world = world_for(&d, &allocator);
+    ASSERT_NOT_NULL(world);
+    nmo_world_load_desc_t desc = {.repository = d.repo, .first = 1, .last = d.highest};
+    static const long budgets[] = {0, 1, 5, 50, 500, 5000};
+    nmo_object_id_t first = 0;
+    for (size_t b = 0; b < sizeof(budgets) / sizeof(budgets[0]); b++) {
+        budget.left = budgets[b];
+        nmo_status_t status = nmo_world_load(world, &desc, &first);
+        budget.left = -1;
+        ASSERT_EQ(NMO_ERR_NOMEM, status);
+        ASSERT_EQ((size_t)0, live_objects(world));
+    }
+    ASSERT_EQ(NMO_OK, nmo_world_load(world, &desc, &first));
+    ASSERT_TRUE(nmo_world_has(world, first));
+    ASSERT_EQ(nmo_object_repository_get_count(d.repo), live_objects(world));
+    nmo_world_destroy(world);
+    close_doc(&d);
+}
+
 #ifdef NMO_HAS_CHECKPOINTS
 /* Everything a walk can see, as bytes */
 typedef struct dump {
@@ -778,6 +984,49 @@ TEST(world_storage, region_restore_brings_back_the_world_and_its_future)
     nmo_context_release(ctx);
     nmo_memory_region_destroy(region);
 }
+
+TEST(world_storage, a_loaded_world_restores_with_its_region)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    loaded_doc_t d = {0};
+    ASSERT_TRUE(open_doc(&d, NMO_TEST_DATA_FILE("Ballance/base.cmo")));
+    nmo_memory_region_t *region = nmo_memory_region_create(256u * 1024u * 1024u);
+    ASSERT_NOT_NULL(region);
+    nmo_world_t *world = world_for(&d, nmo_memory_region_get_allocator(region));
+    ASSERT_NOT_NULL(world);
+    nmo_world_load_desc_t desc = {.repository = d.repo, .first = 1, .last = d.highest};
+    nmo_object_id_t first = 0;
+    ASSERT_EQ(NMO_OK, nmo_world_load(world, &desc, &first));
+    size_t live = live_objects(world);
+    nmo_region_image_t *image = nmo_region_image_create(region);
+    ASSERT_NOT_NULL(image);
+    /* A branch: a second load, removals, writes into copied states */
+    ASSERT_EQ(NMO_OK, nmo_world_load(world, &desc, &first));
+    nmo_world_iter_t it;
+    nmo_world_query_begin(world, &(nmo_world_query_desc_t){.class_id = NMO_CID_MESH}, &it);
+    ASSERT_TRUE(nmo_world_query_next(&it));
+    nmo_object_id_t mesh = it.ids[0];
+    nmo_mesh_state_t *state = nmo_world_get_mut(world, mesh, NMO_CID_MESH);
+    ASSERT_NOT_NULL(state);
+    uint32_t vertex_count = state->vertex_count;
+    state->vertex_count = 0;
+    ASSERT_EQ(NMO_OK, nmo_world_remove(world, 1));
+    ASSERT_FALSE(nmo_region_image_matches(region, image));
+    ASSERT_EQ(NMO_OK, nmo_memory_region_restore(region, image));
+    ASSERT_TRUE(nmo_region_image_matches(region, image));
+    ASSERT_EQ(live, live_objects(world));
+    ASSERT_TRUE(nmo_world_has(world, 1));
+    state = nmo_world_get_mut(world, mesh, NMO_CID_MESH);
+    ASSERT_EQ(vertex_count, state->vertex_count);
+    /* And the restored world goes on: the next load takes the same window again */
+    nmo_object_id_t again = 0;
+    ASSERT_EQ(NMO_OK, nmo_world_load(world, &desc, &again));
+    ASSERT_EQ(first, again);
+    nmo_region_image_destroy(image);
+    nmo_world_destroy(world);
+    nmo_memory_region_destroy(region);
+    close_doc(&d);
+}
 #endif
 
 TEST_MAIN_BEGIN()
@@ -794,7 +1043,10 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(world_storage, records_and_references);
     REGISTER_TEST(world_storage, refused_calls_change_nothing);
     REGISTER_TEST(world_storage, create_needs_an_allocator_and_types);
+    REGISTER_TEST(world_storage, a_load_copies_records_states_and_references);
+    REGISTER_TEST(world_storage, a_failed_load_takes_its_objects_back);
 #ifdef NMO_HAS_CHECKPOINTS
     REGISTER_TEST(world_storage, region_restore_brings_back_the_world_and_its_future);
+    REGISTER_TEST(world_storage, a_loaded_world_restores_with_its_region);
 #endif
 TEST_MAIN_END()
