@@ -1,5 +1,6 @@
 #include "engine_fixture.h"
 #include "core/nmo_arena.h"
+#include "engine/nmo_engine_mesh_edit.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/builtin/nmo_material_schemas.h"
 #include "object/builtin/nmo_mesh_schemas.h"
@@ -428,6 +429,30 @@ TEST(engine_mesh_modifiers, mesh_morpher_shows_a_blended_copy_of_the_start_mesh)
     fixture_end(&source);
 }
 
+/* A duplicate is made in a range of its own; its material groups still name the source's
+   materials, which are in the same document */
+TEST(engine_mesh_modifiers, a_duplicated_mesh_keeps_its_materials)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t mesh = grid_mesh(&f, "Painted", 2, 0.0f);
+    nmo_object_id_t material = fixture_create(&f, NMO_CID_MATERIAL, "Paint");
+    nmo_object_id_t object = object_with(&f, "Holder", mesh, 0.0f, 0.0f, 0.0f);
+    ASSERT_TRUE(mesh != 0 && material != 0 && object != 0);
+    nmo_mesh_state_t *state = (nmo_mesh_state_t *)fixture_state(&f, mesh);
+    state->material_groups[0].material = nmo_ref_from_id(material);
+    fixture_begin_edit(&f);
+    fixture_commit(&f, NULL);
+    nmo_object_id_t copy = nmo_engine_mesh_duplicate(f.engine, object, mesh, "Painted copy");
+    ASSERT_TRUE(copy != 0 && copy != mesh);
+    ASSERT_TRUE(eng_module_of(f.engine, copy, NULL) != eng_module_of(f.engine, mesh, NULL));
+    const nmo_mesh_state_t *copied = nmo_world_get(f.engine->world, copy, NMO_CID_MESH);
+    ASSERT_NOT_NULL(copied);
+    ASSERT_EQ(1u, copied->material_group_count);
+    ASSERT_EQ(material, nmo_world_ref(f.engine->world, copy, &copied->material_groups[0].material));
+    fixture_end(&f);
+}
+
 TEST(engine_mesh_modifiers, count_blocks_resize_the_target_mesh)
 {
     engine_fixture_t f;
@@ -636,6 +661,7 @@ REGISTER_TEST(engine_mesh_modifiers, face_and_vertex_blocks_edit_the_target_mesh
 REGISTER_TEST(engine_mesh_modifiers, deformers_move_the_current_mesh_vertices);
 REGISTER_TEST(engine_mesh_modifiers, multi_mesh_morpher_blends_meshes_into_the_current_one);
 REGISTER_TEST(engine_mesh_modifiers, mesh_morpher_shows_a_blended_copy_of_the_start_mesh);
+REGISTER_TEST(engine_mesh_modifiers, a_duplicated_mesh_keeps_its_materials);
 REGISTER_TEST(engine_mesh_modifiers, count_blocks_resize_the_target_mesh);
 REGISTER_TEST(engine_mesh_modifiers, dissociating_faces_gives_each_corner_a_vertex);
 REGISTER_TEST(engine_mesh_modifiers, skin_join_makes_the_owner_follow_the_joined_vertices);

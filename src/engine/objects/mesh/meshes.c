@@ -735,10 +735,10 @@ nmo_object_id_t eng_mesh_duplicate(nmo_engine_t *engine, nmo_object_id_t model, 
     for (size_t g = 0; g < groups; g++) {
         nmo_object_id_t material = moved != NULL && moved->groups != NULL && g < (size_t)moved->group_count
                                        ? moved->groups[g] : nmo_world_ref(engine->world, source, &from->material_groups[g].material);
-        nmo_object_id_t local = 0;
+        nmo_ref_t ref;
         state->material_groups[g] = (nmo_material_group_t){0};
-        if (material != 0 && eng_module_of(engine, material, &local) == module) {
-            state->material_groups[g].material = nmo_ref_from_id(local);
+        if (material != 0 && nmo_world_ref_to(engine->world, id, material, &ref)) {
+            state->material_groups[g].material = ref;
         }
     }
     state->vertex_count = (uint32_t)vertices;
