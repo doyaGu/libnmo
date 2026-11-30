@@ -1,0 +1,57 @@
+/**
+ * @file kernel/world/world.h
+ * @brief The world's internals: the backend that holds the objects and the
+ *        class tables that answer which layer components a class has.
+ *
+ * Until the world keeps its own storage, a backend over the engine's
+ * documents (kernel/object/world_document.c) answers for it.
+ */
+
+#ifndef ENG_KERNEL_WORLD_WORLD_H
+#define ENG_KERNEL_WORLD_WORLD_H
+
+#include "core/nmo_allocator.h"
+#include "engine/nmo_world.h"
+#include "type/nmo_type_system.h"
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+/* One object as a backend reports it */
+typedef struct nmo_world_object {
+    nmo_class_id_t class_id;
+    uint32_t flags;
+    const char *name;
+    /* Where the backend keeps the object's state pointer (NULL inside for no state); a row
+       handle's column, so it stays put while the object exists */
+    void *const *state;
+} nmo_world_object_t;
+
+typedef struct nmo_world_backend {
+    /* The object `id`; false for none or a destroyed one */
+    bool (*object)(const void *impl, nmo_object_id_t id, nmo_world_object_t *out);
+    /* The world ID `ref` in `holder`'s state points to, 0 for none */
+    nmo_object_id_t (*ref)(const void *impl, nmo_object_id_t holder, const nmo_ref_t *ref);
+    /* The next live object after `cursor` in engine order, of exactly `class_id` (0: any);
+       cursor[0] and cursor[1] start at 0 */
+    bool (*next)(const void *impl, nmo_class_id_t class_id, size_t cursor[2], nmo_object_id_t *out_id,
+                 nmo_world_object_t *out);
+} nmo_world_backend_t;
+
+struct nmo_world {
+    const nmo_world_backend_t *backend;
+    const void *impl;
+    const nmo_type_registry_t *types;
+    /* Classes below class_limit have a row of NMO_WORLD_COMPONENT_MAX bytes in column_of:
+       0 where the class has that layer component (it derives from that class), else 0xFF */
+    nmo_class_id_t class_limit;
+    uint8_t *column_of;
+};
+
+/* A world over `backend`, its class tables built from `types` */
+nmo_status_t nmo_world_create(const nmo_type_registry_t *types, nmo_allocator_t *allocator,
+                              const nmo_world_backend_t *backend, const void *impl, nmo_world_t **out);
+void nmo_world_destroy(nmo_world_t *world, nmo_allocator_t *allocator);
+
+#endif /* ENG_KERNEL_WORLD_WORLD_H */

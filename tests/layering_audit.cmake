@@ -285,15 +285,16 @@ endforeach()
 # before it, never of those after it (layering_calls_audit.py checks the
 # calls). The kernel is outside the order: it and the modules call each other.
 # The kernel's own layers, lowest first (src/engine/kernel/<layer>/): base
-# (containers, trace, text, colors), object (modules, objects and their classes,
-# kinds, visibility, attributes, arrays, parameters and 2D curve values,
-# managers, host), entity3d (3D entities: matrices, hierarchy, curves,
+# (containers, trace, text, colors), world (nmo_world: the objects' records and
+# state components, answered by a backend; for now object's, over the
+# documents), object (modules, objects and their classes, kinds, visibility,
+# attributes, arrays, parameters and 2D curve values, managers, host), entity3d (3D entities: matrices, hierarchy, curves,
 # geometry and frustum queries), graph (the behavior graph machine: blocks,
 # messages, scheduling, time) and lifecycle (the engine, its frames, scenes,
 # copies and checkpoints). layering_calls_audit.py keeps a layer from calling
 # a later one; the lifecycle layer hands the layers below it
 # eng_lifecycle_services_t.
-set(kernel_layers base object entity3d graph lifecycle)
+set(kernel_layers base world object entity3d graph lifecycle)
 set(engine_modules texture material mesh context sprite3d entity2d audio animation floor view lighting mesh_edit visibility media kinematic collision physics grid input database interface particles environment frame effects operations)
 set(unlisted_engine_parts "")
 foreach(part IN LISTS engine_parts)

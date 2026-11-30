@@ -131,6 +131,8 @@ set(NMO_ENGINE_SOURCES
     kernel/graph/message.c
     kernel/object/module.c
     kernel/object/module_cache.c
+    kernel/object/world_document.c
+    kernel/world/world.c
     kernel/entity3d/object_hierarchy.c
     kernel/object/object_visibility.c
     kernel/object/object_kind.c

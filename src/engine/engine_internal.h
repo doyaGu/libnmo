@@ -178,6 +178,8 @@ struct nmo_engine {
     const struct eng_builtin_operations *builtin_operations;
     /* What the kernel's lower layers ask of its lifecycle layer (kernel/object/module.h) */
     const eng_lifecycle_services_t *lifecycle;
+    /* The objects the engine runs, their records and state (kernel/world/world.h) */
+    nmo_world_t *world;
     size_t *manager_buckets;
     size_t manager_bucket_count, native_manager_count;
     size_t manager_inactive_sequence;
