@@ -8,8 +8,7 @@
 
 static const nmo_place_state_t *place_state(const nmo_engine_t *engine, nmo_object_id_t id)
 {
-    nmo_object_t *object = eng_entity_index(engine,id) >= 0 ? eng_find_object(engine,id) : NULL;
-    return object != NULL ? nmo_type_query_object_get_ancestor_state_by_guid(engine->types,object,CKPGUID_PLACE) : NULL;
+    return eng_entity_index(engine,id) >= 0 ? nmo_world_get(engine->world, id, NMO_CID_PLACE) : NULL;
 }
 
 bool nmo_engine_portal_mark(nmo_engine_t *engine, nmo_object_id_t entity)

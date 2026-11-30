@@ -80,8 +80,7 @@ static const nmo_parameter_state_t *attribute_parameter_state(
     const nmo_engine_t *engine, const eng_module_t *module, eng_saved_refs_t refs, const nmo_ref_t *ref)
 {
     nmo_object_id_t parameter = eng_resolve_saved_ref(module, refs, ref);
-    return nmo_type_query_object_get_ancestor_state_by_guid(
-        engine->types, eng_find_object(engine, parameter), CKPGUID_PARAMETER);
+    return nmo_world_get(engine->world, parameter, NMO_CID_PARAMETER);
 }
 
 /* Older files declare the type on the object itself. RegisterNewAttributeType
@@ -413,8 +412,7 @@ bool eng_struct_field_bytes(nmo_engine_t *engine, nmo_object_id_t holder, const 
         memcpy(out, p->data, out_size);
         return true;
     }
-    const nmo_parameter_state_t *state = (const nmo_parameter_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(
-        engine->types, eng_find_object(engine, id), CKPGUID_PARAMETER);
+    const nmo_parameter_state_t *state = (const nmo_parameter_state_t *)nmo_world_get(engine->world, id, NMO_CID_PARAMETER);
     uint8_t *bytes = NULL;
     uint32_t count = 0;
     bool found = state != NULL && eng_parameter_state_bytes(NULL, module, state, out_size, &bytes, &count) && count >= out_size;

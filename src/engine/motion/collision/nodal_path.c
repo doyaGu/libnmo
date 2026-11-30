@@ -120,11 +120,7 @@ static void graph_update_distance(nmo_engine_t *engine, nodal_graph_t *graph)
  */
 static void graph_load(nmo_engine_t *engine, nodal_graph_t *graph, nmo_object_id_t chunk_param)
 {
-    nmo_object_t *object = chunk_param != 0 ? eng_find_object(engine, chunk_param) : NULL;
-    const nmo_parameter_state_t *value =
-        object != NULL ? (const nmo_parameter_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(
-                             engine->types, object, CKPGUID_PARAMETER)
-                       : NULL;
+    const nmo_parameter_state_t *value = chunk_param != 0 ? nmo_world_get(engine->world, chunk_param, NMO_CID_PARAMETER) : NULL;
     if (value == NULL || value->mode != CKPARAM_MODE_SUBCHUNK || value->subchunk == NULL) {
         return;
     }

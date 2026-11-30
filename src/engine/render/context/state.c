@@ -339,7 +339,7 @@ static void eng_render_camera_ratio(nmo_engine_t *engine)
     eng_render_t *render = &engine->render;
     const eng_render_size_t size = eng_render_frame_size(engine);
     const nmo_camera_state_t *camera = render->camera != 0
-        ? (const nmo_camera_state_t *)eng_object_typed_state(engine, render->camera, CKPGUID_CAMERA) : NULL;
+        ? (const nmo_camera_state_t *)nmo_world_get(engine->world, render->camera, NMO_CID_CAMERA) : NULL;
     /* a camera without its ratio (made, not loaded) has CKCamera's 4:3 */
     int32_t aw = camera != NULL && camera->aspect_width > 0 ? camera->aspect_width : 4;
     int32_t ah = camera != NULL && camera->aspect_height > 0 ? camera->aspect_height : 3;

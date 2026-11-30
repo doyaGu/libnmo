@@ -143,6 +143,7 @@ static void fill_row(const nmo_world_t *world, const nmo_world_object_t *object,
         .strides = no_strides,
         .column_of = *object->state != NULL ? class_columns(world, object->class_id) : no_columns,
         .row = 0,
+        .class_id = object->class_id,
     };
 }
 

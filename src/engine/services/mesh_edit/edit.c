@@ -13,7 +13,7 @@
 
 nmo_mesh_state_t *eng_mesh_edit_state(const nmo_engine_t *engine, nmo_object_id_t mesh)
 {
-    return engine != NULL ? (nmo_mesh_state_t *)eng_object_typed_state(engine, mesh, CKPGUID_MESH) : NULL;
+    return engine != NULL ? (nmo_mesh_state_t *)nmo_world_get_mut(engine->world, mesh, NMO_CID_MESH) : NULL;
 }
 
 const nmo_vertex_t *eng_mesh_edit_vertices(const nmo_engine_t *engine, nmo_object_id_t mesh, uint32_t *count)

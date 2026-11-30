@@ -23,8 +23,7 @@
 static eng_mesh_copy_t *shadow_floor_mesh(nmo_engine_t *engine, nmo_object_id_t floor)
 {
     const nmo_3dentity_state_t *state =
-        (const nmo_3dentity_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(
-            engine->types, eng_find_object(engine, floor), CKPGUID_3DENTITY);
+        (const nmo_3dentity_state_t *)nmo_world_get(engine->world, floor, NMO_CID_3DENTITY);
     return state != NULL ? eng_mesh_copy(engine, eng_object_ref(engine, floor, &state->current_mesh))
                          : NULL;
 }

@@ -513,11 +513,7 @@ bool eng_collision_entity_faces(nmo_engine_t *engine, nmo_object_id_t id, entity
     out->vertices = mesh.vertices;
     out->indices = mesh.indices;
     out->faces = mesh.faces;
-    nmo_object_t *object = eng_find_object(engine, mesh_id);
-    const nmo_mesh_state_t *state =
-        object != NULL ? (const nmo_mesh_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(
-                             engine->types, object, CKPGUID_MESH)
-                       : NULL;
+    const nmo_mesh_state_t *state = nmo_world_get(engine->world, mesh_id, NMO_CID_MESH);
     if (state != NULL && state->line_indices != NULL) {
         out->line_count = (int32_t)state->line_count;
         out->lines = state->line_indices;
@@ -1120,11 +1116,7 @@ bool nmo_engine_collision_frustum(nmo_engine_t *engine, nmo_object_id_t camera, 
     float fov = 0.5f, near_plane = 1.0f, far_plane = 4000.0f;
     eng_camera_fov(engine, camera, &fov);
     eng_camera_planes(engine, camera, &near_plane, &far_plane);
-    nmo_object_t *object = eng_find_object(engine, camera);
-    const nmo_camera_state_t *state =
-        object != NULL ? (const nmo_camera_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(
-                             engine->types, object, CKPGUID_CAMERA)
-                       : NULL;
+    const nmo_camera_state_t *state = nmo_world_get(engine->world, camera, NMO_CID_CAMERA);
     int32_t width = state != NULL ? state->aspect_width : 4,
             height = state != NULL ? state->aspect_height : 3;
     frustum_t frustum;

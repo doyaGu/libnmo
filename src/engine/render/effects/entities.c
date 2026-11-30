@@ -98,7 +98,7 @@ static void make_transparent(nmo_engine_t *engine, nmo_object_id_t id, int32_t s
     } else if (eng_sprite3d(engine, id) != NULL) {
         transparent_material(engine, eng_sprite3d(engine, id)->material, source, dest, alpha);
     } else {
-        const nmo_3dentity_state_t *state = eng_object_typed_state(engine, id, CKPGUID_3DENTITY);
+        const nmo_3dentity_state_t *state = nmo_world_get(engine->world, id, NMO_CID_3DENTITY);
         for (uint32_t m = 0; state != NULL && m < state->mesh_count; m++) {
             transparent_mesh(engine, eng_object_ref(engine, id, &state->mesh_ids[m]), source, dest, alpha);
         }

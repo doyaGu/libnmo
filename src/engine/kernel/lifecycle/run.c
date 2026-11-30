@@ -45,12 +45,11 @@ static uint32_t eng_script_scene_flags(nmo_engine_t *engine, const eng_node_t *n
  */
 static bool eng_object_starts_active(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    nmo_object_t *object = eng_find_object(engine, id);
-    if (object == NULL || nmo_object_get_class_id(object) == NMO_CID_LEVEL) {
+    nmo_world_row_t row;
+    if (!nmo_world_resolve(engine->world, id, &row) || row.class_id == NMO_CID_LEVEL) {
         return true;
     }
-    const nmo_beobject_state_t *be = (const nmo_beobject_state_t *)
-        nmo_type_query_object_get_ancestor_state_by_guid(engine->types, object, CKPGUID_BEOBJECT);
+    const nmo_beobject_state_t *be = nmo_world_row_get(&row, NMO_CID_BEOBJECT);
     uint32_t flags = be != NULL && be->has_single_activity ? be->single_activity_flags
                                                            : ENG_DEFAULT_SCENE_FLAGS;
     return (flags & CK_SCENEOBJECT_START_ACTIVATE) != 0;
@@ -534,17 +533,16 @@ bool nmo_engine_object_is_active(const nmo_engine_t *engine, nmo_object_id_t obj
 /* The activity flags an object or script was saved with; false when it has none. */
 bool eng_saved_activity(nmo_engine_t *engine, nmo_object_id_t id, uint32_t *out_flags)
 {
-    nmo_object_t *object = eng_find_object(engine, id);
-    if (object == NULL) {
+    nmo_world_row_t row;
+    if (!nmo_world_resolve(engine->world, id, &row)) {
         return false;
     }
-    if (nmo_object_get_class_id(object) == NMO_CID_BEHAVIOR) {
-        const nmo_behavior_state_t *state = (const nmo_behavior_state_t *)nmo_object_get_state(object);
+    if (row.class_id == NMO_CID_BEHAVIOR) {
+        const nmo_behavior_state_t *state = nmo_world_row_get(&row, NMO_CID_BEHAVIOR);
         *out_flags = state != NULL ? state->single_activity_flags : 0u;
         return state != NULL && state->has_single_activity;
     }
-    const nmo_beobject_state_t *be = (const nmo_beobject_state_t *)
-        nmo_type_query_object_get_ancestor_state_by_guid(engine->types, object, CKPGUID_BEOBJECT);
+    const nmo_beobject_state_t *be = nmo_world_row_get(&row, NMO_CID_BEOBJECT);
     *out_flags = be != NULL ? be->single_activity_flags : 0u;
     return be != NULL && be->has_single_activity;
 }

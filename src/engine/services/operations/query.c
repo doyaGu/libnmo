@@ -205,20 +205,11 @@ static nmo_status_t write_ids(nmo_engine_t *engine, eng_param_t *out, const uint
     return eng_param_write(engine, out, ids, count * sizeof(uint32_t));
 }
 
-/* The object the operand names, when it is there */
-static nmo_object_t *param_object(nmo_engine_t *engine, const eng_param_t *param)
+/* The state of class `class_id` of the object the operand names; NULL when it is not of it */
+static const void *param_state(nmo_engine_t *engine, const eng_param_t *param, nmo_class_id_t class_id)
 {
     nmo_object_id_t id = (nmo_object_id_t)param_u32(param);
-    return id != 0 ? eng_find_object(engine, id) : NULL;
-}
-
-/* The state of the class `guid` of the object the operand names; NULL when it is not of it */
-static const void *param_state(nmo_engine_t *engine, const eng_param_t *param, nmo_guid_t guid)
-{
-    nmo_object_t *object = param_object(engine, param);
-    return object != NULL
-               ? nmo_type_query_object_get_ancestor_state_by_guid(engine->types, object, guid)
-               : NULL;
+    return id != 0 ? nmo_world_get(engine->world, id, (nmo_component_id_t)class_id) : NULL;
 }
 
 /* The entity the operand names; -1 for none */
@@ -414,11 +405,7 @@ static nmo_status_t op_collision_box_box(nmo_engine_t *engine, eng_param_t *src1
 static nmo_status_t op_collision_box_entity(nmo_engine_t *engine, eng_param_t *src1,
                                             eng_param_t *src2, eng_param_t *out)
 {
-    nmo_object_t *object = param_object(engine, src2);
-    const nmo_3dentity_state_t *entity =
-        object != NULL ? (const nmo_3dentity_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(
-                             engine->types, object, CKPGUID_3DENTITY)
-                       : NULL;
+    const nmo_3dentity_state_t *entity = param_state(engine, src2, NMO_CID_3DENTITY);
     nmo_object_id_t mesh_id =
         entity != NULL ? eng_object_ref(engine, (nmo_object_id_t)param_u32(src2), &entity->current_mesh) : 0;
     nmo_engine_mesh_t mesh;
@@ -458,7 +445,7 @@ static nmo_status_t op_get_mesh_list(nmo_engine_t *engine, eng_param_t *src1, en
 {
     (void)src2;
     const nmo_3dentity_state_t *entity =
-        (const nmo_3dentity_state_t *)param_state(engine, src1, CKPGUID_3DENTITY);
+        (const nmo_3dentity_state_t *)param_state(engine, src1, NMO_CID_3DENTITY);
     if (entity == NULL) {
         return NMO_OK;
     }
@@ -481,7 +468,7 @@ static nmo_status_t op_get_reference_place(nmo_engine_t *engine, eng_param_t *sr
 {
     (void)src2;
     const nmo_3dentity_state_t *entity =
-        (const nmo_3dentity_state_t *)param_state(engine, src1, CKPGUID_3DENTITY);
+        (const nmo_3dentity_state_t *)param_state(engine, src1, NMO_CID_3DENTITY);
     nmo_object_id_t place =
         entity != NULL ? eng_object_ref(engine, (nmo_object_id_t)param_u32(src1), &entity->place) : 0;
     return write_u32(engine, out, place != 0 && eng_find_object(engine, place) != NULL ? (uint32_t)place : 0u);
@@ -493,7 +480,7 @@ static nmo_status_t op_get_animation_count(nmo_engine_t *engine, eng_param_t *sr
 {
     (void)src2;
     const nmo_3dentity_state_t *entity =
-        (const nmo_3dentity_state_t *)param_state(engine, src1, CKPGUID_3DENTITY);
+        (const nmo_3dentity_state_t *)param_state(engine, src1, NMO_CID_3DENTITY);
     return entity != NULL ? write_u32(engine, out, entity->animation_count) : NMO_OK;
 }
 
@@ -502,7 +489,7 @@ static nmo_status_t op_get_object_animation_at(nmo_engine_t *engine, eng_param_t
                                                eng_param_t *src2, eng_param_t *out)
 {
     const nmo_3dentity_state_t *entity =
-        (const nmo_3dentity_state_t *)param_state(engine, src1, CKPGUID_3DENTITY);
+        (const nmo_3dentity_state_t *)param_state(engine, src1, NMO_CID_3DENTITY);
     if (entity == NULL) {
         return write_u32(engine, out, 0u);
     }
@@ -519,7 +506,7 @@ static nmo_status_t op_get_object_animation_named(nmo_engine_t *engine, eng_para
                                                   eng_param_t *src2, eng_param_t *out)
 {
     const nmo_3dentity_state_t *entity =
-        (const nmo_3dentity_state_t *)param_state(engine, src1, CKPGUID_3DENTITY);
+        (const nmo_3dentity_state_t *)param_state(engine, src1, NMO_CID_3DENTITY);
     const char *wanted = param_string(src2);
     if (entity == NULL || wanted == NULL) {
         return NMO_OK;
@@ -570,7 +557,7 @@ static nmo_status_t op_get_pm_vertices(nmo_engine_t *engine, eng_param_t *src1, 
                                        eng_param_t *out)
 {
     (void)src2;
-    const nmo_mesh_state_t *state = (const nmo_mesh_state_t *)param_state(engine, src1, CKPGUID_MESH);
+    const nmo_mesh_state_t *state = (const nmo_mesh_state_t *)param_state(engine, src1, NMO_CID_MESH);
     return state != NULL && state->has_progressive_mesh ? write_u32(engine, out, state->vertex_count)
                                                         : NMO_OK;
 }
@@ -691,7 +678,7 @@ static nmo_status_t op_get_vertex_specular(nmo_engine_t *engine, eng_param_t *sr
 static nmo_status_t op_get_vertex_weight(nmo_engine_t *engine, eng_param_t *src1,
                                          eng_param_t *src2, eng_param_t *out)
 {
-    const nmo_mesh_state_t *state = (const nmo_mesh_state_t *)param_state(engine, src1, CKPGUID_MESH);
+    const nmo_mesh_state_t *state = (const nmo_mesh_state_t *)param_state(engine, src1, NMO_CID_MESH);
     int32_t index = (int32_t)param_u32(src2);
     if (state == NULL || index < 0 || (uint32_t)index >= state->vertex_count) {
         return NMO_OK;
@@ -753,9 +740,9 @@ static nmo_status_t op_get_face_material(nmo_engine_t *engine, eng_param_t *src1
  * ============================================================================ */
 
 static nmo_object_id_t param_object_of_class(nmo_engine_t *engine, const eng_param_t *param,
-                                             nmo_guid_t guid)
+                                             nmo_class_id_t class_id)
 {
-    return param_state(engine, param, guid) != NULL ? (nmo_object_id_t)param_u32(param) : 0;
+    return param_state(engine, param, class_id) != NULL ? (nmo_object_id_t)param_u32(param) : 0;
 }
 
 /* CKFloatGetFovCamera */
@@ -764,7 +751,7 @@ static nmo_status_t op_get_fov(nmo_engine_t *engine, eng_param_t *src1, eng_para
 {
     (void)src2;
     float fov;
-    nmo_object_id_t camera = param_object_of_class(engine, src1, CKPGUID_CAMERA);
+    nmo_object_id_t camera = param_object_of_class(engine, src1, NMO_CID_CAMERA);
     return camera != 0 && eng_camera_fov(engine, camera, &fov) ? write_float(engine, out, fov) : NMO_OK;
 }
 
@@ -774,7 +761,7 @@ static nmo_status_t op_get_orthographic_zoom(nmo_engine_t *engine, eng_param_t *
 {
     (void)src2;
     float zoom;
-    nmo_object_id_t camera = param_object_of_class(engine, src1, CKPGUID_CAMERA);
+    nmo_object_id_t camera = param_object_of_class(engine, src1, NMO_CID_CAMERA);
     return camera != 0 && eng_camera_orthographic_zoom(engine, camera, &zoom)
                ? write_float(engine, out, zoom)
                : NMO_OK;
@@ -786,7 +773,7 @@ static nmo_status_t op_get_near_clip(nmo_engine_t *engine, eng_param_t *src1, en
 {
     (void)src2;
     float near_plane, far_plane;
-    nmo_object_id_t camera = param_object_of_class(engine, src1, CKPGUID_CAMERA);
+    nmo_object_id_t camera = param_object_of_class(engine, src1, NMO_CID_CAMERA);
     return camera != 0 && eng_camera_planes(engine, camera, &near_plane, &far_plane)
                ? write_float(engine, out, near_plane)
                : NMO_OK;
@@ -798,7 +785,7 @@ static nmo_status_t op_get_far_clip(nmo_engine_t *engine, eng_param_t *src1, eng
 {
     (void)src2;
     float near_plane, far_plane;
-    nmo_object_id_t camera = param_object_of_class(engine, src1, CKPGUID_CAMERA);
+    nmo_object_id_t camera = param_object_of_class(engine, src1, NMO_CID_CAMERA);
     return camera != 0 && eng_camera_planes(engine, camera, &near_plane, &far_plane)
                ? write_float(engine, out, far_plane)
                : NMO_OK;
@@ -810,7 +797,7 @@ static nmo_status_t op_get_aspect_ratio(nmo_engine_t *engine, eng_param_t *src1,
 {
     (void)src2;
     const nmo_camera_state_t *camera =
-        (const nmo_camera_state_t *)param_state(engine, src1, CKPGUID_CAMERA);
+        (const nmo_camera_state_t *)param_state(engine, src1, NMO_CID_CAMERA);
     if (camera == NULL) {
         return NMO_OK;
     }
@@ -823,7 +810,7 @@ static nmo_status_t op_get_camera_target(nmo_engine_t *engine, eng_param_t *src1
                                          eng_param_t *src2, eng_param_t *out)
 {
     (void)src2;
-    nmo_object_id_t camera = param_object_of_class(engine, src1, CKPGUID_TARGETCAMERA);
+    nmo_object_id_t camera = param_object_of_class(engine, src1, NMO_CID_TARGETCAMERA);
     return camera != 0 ? write_u32(engine, out, (uint32_t)eng_camera_target(engine, camera)) : NMO_OK;
 }
 
@@ -833,7 +820,7 @@ static nmo_status_t op_get_light_target(nmo_engine_t *engine, eng_param_t *src1,
 {
     (void)src2;
     const nmo_targetlight_state_t *light =
-        (const nmo_targetlight_state_t *)param_state(engine, src1, CKPGUID_TARGETLIGHT);
+        (const nmo_targetlight_state_t *)param_state(engine, src1, NMO_CID_TARGETLIGHT);
     if (light == NULL) {
         return NMO_OK;
     }
@@ -847,7 +834,7 @@ static nmo_status_t op_get_light_range(nmo_engine_t *engine, eng_param_t *src1, 
                                        eng_param_t *out)
 {
     (void)src2;
-    const nmo_light_state_t *light = (const nmo_light_state_t *)param_state(engine, src1, CKPGUID_LIGHT);
+    const nmo_light_state_t *light = (const nmo_light_state_t *)param_state(engine, src1, NMO_CID_LIGHT);
     return light != NULL ? write_float(engine, out, light->light_data.range) : NMO_OK;
 }
 
@@ -856,7 +843,7 @@ static nmo_status_t op_get_light_color(nmo_engine_t *engine, eng_param_t *src1, 
                                        eng_param_t *out)
 {
     (void)src2;
-    nmo_object_id_t id = param_object_of_class(engine, src1, CKPGUID_LIGHT);
+    nmo_object_id_t id = param_object_of_class(engine, src1, NMO_CID_LIGHT);
     const eng_light_t *light = id != 0 ? eng_light(engine, id) : NULL;
     return light != NULL ? write_floats(engine, out, light->color, 4u) : NMO_OK;
 }
@@ -866,7 +853,7 @@ static nmo_status_t op_get_texture(nmo_engine_t *engine, eng_param_t *src1, eng_
                                    eng_param_t *out)
 {
     (void)src2;
-    nmo_object_id_t id = param_object_of_class(engine, src1, CKPGUID_MATERIAL);
+    nmo_object_id_t id = param_object_of_class(engine, src1, NMO_CID_MATERIAL);
     const eng_material_t *material = id != 0 ? eng_material(engine, id) : NULL;
     return material != NULL ? write_u32(engine, out, (uint32_t)material->desc.texture) : NMO_OK;
 }
@@ -875,7 +862,7 @@ static nmo_status_t op_get_texture(nmo_engine_t *engine, eng_param_t *src1, eng_
 static nmo_status_t op_texture_size(nmo_engine_t *engine, eng_param_t *src1, eng_param_t *out,
                                     bool height)
 {
-    nmo_object_id_t id = param_object_of_class(engine, src1, CKPGUID_TEXTURE);
+    nmo_object_id_t id = param_object_of_class(engine, src1, NMO_CID_TEXTURE);
     nmo_engine_image_t image;
     if (id == 0 || !nmo_engine_texture_image(engine, id, &image)) {
         return NMO_OK;
@@ -902,7 +889,7 @@ static nmo_status_t op_get_texture_slot_count(nmo_engine_t *engine, eng_param_t 
                                               eng_param_t *src2, eng_param_t *out)
 {
     (void)src2;
-    nmo_object_id_t id = param_object_of_class(engine, src1, CKPGUID_TEXTURE);
+    nmo_object_id_t id = param_object_of_class(engine, src1, NMO_CID_TEXTURE);
     const eng_texture_t *texture = id != 0 ? eng_texture(engine, id) : NULL;
     return texture != NULL ? write_u32(engine, out, (uint32_t)texture->slot_count) : NMO_OK;
 }
@@ -912,7 +899,7 @@ static nmo_status_t op_get_sprite_slot_count(nmo_engine_t *engine, eng_param_t *
                                              eng_param_t *src2, eng_param_t *out)
 {
     (void)src2;
-    const nmo_sprite_state_t *sprite = (const nmo_sprite_state_t *)param_state(engine, src1, CKPGUID_SPRITE);
+    const nmo_sprite_state_t *sprite = (const nmo_sprite_state_t *)param_state(engine, src1, NMO_CID_SPRITE);
     return sprite != NULL ? write_u32(engine, out, sprite->bitmap.slot_count) : NMO_OK;
 }
 
@@ -1190,7 +1177,7 @@ static nmo_status_t op_get_curve_tangent(nmo_engine_t *engine, eng_param_t *src1
 static nmo_status_t op_get_point_tangent(nmo_engine_t *engine, eng_param_t *src1,
                                          eng_param_t *out, bool outgoing)
 {
-    nmo_object_id_t point = param_object_of_class(engine, src1, CKPGUID_CURVEPOINT);
+    nmo_object_id_t point = param_object_of_class(engine, src1, NMO_CID_CURVEPOINT);
     eng_vector_t in, outward;
     if (point == 0 || !eng_curve_point_tangents(engine, point, &in, &outward)) {
         return NMO_OK;
@@ -1216,7 +1203,7 @@ static nmo_status_t op_get_out_tangent(nmo_engine_t *engine, eng_param_t *src1, 
 static nmo_status_t op_get_curve_point(nmo_engine_t *engine, eng_param_t *src1, eng_param_t *src2,
                                        eng_param_t *out)
 {
-    nmo_object_id_t curve = param_object_of_class(engine, src1, CKPGUID_CURVE);
+    nmo_object_id_t curve = param_object_of_class(engine, src1, NMO_CID_CURVE);
     const eng_curve_points_t *points = curve != 0 ? eng_curve_points(engine, curve) : NULL;
     int32_t index = (int32_t)param_u32(src2);
     nmo_object_id_t point = points != NULL && index >= 0 && (size_t)index < points->count ? points->ids[index] : 0;
@@ -1248,7 +1235,7 @@ static nmo_status_t op_get_root(nmo_engine_t *engine, eng_param_t *src1, eng_par
                                 eng_param_t *out)
 {
     (void)src2;
-    nmo_object_id_t character = param_object_of_class(engine, src1, CKPGUID_CHARACTER);
+    nmo_object_id_t character = param_object_of_class(engine, src1, NMO_CID_CHARACTER);
     return character != 0 ? write_u32(engine, out, (uint32_t)nmo_engine_character_root(engine, character))
                           : NMO_OK;
 }
@@ -1258,7 +1245,7 @@ static nmo_status_t op_get_bodyparts(nmo_engine_t *engine, eng_param_t *src1, en
                                      eng_param_t *out)
 {
     (void)src2;
-    nmo_object_id_t character = param_object_of_class(engine, src1, CKPGUID_CHARACTER);
+    nmo_object_id_t character = param_object_of_class(engine, src1, NMO_CID_CHARACTER);
     if (character == 0) {
         return NMO_OK;
     }
@@ -1279,7 +1266,7 @@ static nmo_status_t op_get_bodyparts(nmo_engine_t *engine, eng_param_t *src1, en
 static nmo_status_t op_get_bodypart_named(nmo_engine_t *engine, eng_param_t *src1,
                                           eng_param_t *src2, eng_param_t *out)
 {
-    nmo_object_id_t character = param_object_of_class(engine, src1, CKPGUID_CHARACTER);
+    nmo_object_id_t character = param_object_of_class(engine, src1, NMO_CID_CHARACTER);
     const char *wanted = param_string(src2);
     if (character == 0 || wanted == NULL) {
         return NMO_OK;
@@ -1300,7 +1287,7 @@ static nmo_status_t op_is_bodypart_of(nmo_engine_t *engine, eng_param_t *src1, e
                                       eng_param_t *out)
 {
     nmo_object_id_t bodypart = (nmo_object_id_t)param_u32(src1);
-    nmo_object_id_t character = param_object_of_class(engine, src2, CKPGUID_CHARACTER);
+    nmo_object_id_t character = param_object_of_class(engine, src2, NMO_CID_CHARACTER);
     if (bodypart == 0 || character == 0) {
         return NMO_OK;
     }
@@ -1312,7 +1299,7 @@ static nmo_status_t op_get_character_animations(nmo_engine_t *engine, eng_param_
                                                 eng_param_t *src2, eng_param_t *out)
 {
     (void)src2;
-    nmo_object_id_t character = param_object_of_class(engine, src1, CKPGUID_CHARACTER);
+    nmo_object_id_t character = param_object_of_class(engine, src1, NMO_CID_CHARACTER);
     if (character == 0) {
         return NMO_OK;
     }
@@ -1333,7 +1320,7 @@ static nmo_status_t op_get_character_animations(nmo_engine_t *engine, eng_param_
 static nmo_status_t op_get_character_animation_named(nmo_engine_t *engine, eng_param_t *src1,
                                                      eng_param_t *src2, eng_param_t *out)
 {
-    nmo_object_id_t character = param_object_of_class(engine, src1, CKPGUID_CHARACTER);
+    nmo_object_id_t character = param_object_of_class(engine, src1, NMO_CID_CHARACTER);
     const char *wanted = param_string(src2);
     if (character == 0 || wanted == NULL) {
         return NMO_OK;
@@ -1354,7 +1341,7 @@ static nmo_status_t op_get_portals(nmo_engine_t *engine, eng_param_t *src1, eng_
                                    eng_param_t *out)
 {
     (void)src2;
-    nmo_object_id_t place = param_object_of_class(engine, src1, CKPGUID_PLACE);
+    nmo_object_id_t place = param_object_of_class(engine, src1, NMO_CID_PLACE);
     const eng_portal_list_t *links = place != 0 ? eng_place_portals(engine, place) : NULL;
     if (links == NULL) {
         return write_ids(engine, out, NULL, 0u);
@@ -1375,7 +1362,7 @@ static nmo_status_t op_get_portals(nmo_engine_t *engine, eng_param_t *src1, eng_
 static nmo_status_t op_get_portals_between(nmo_engine_t *engine, eng_param_t *src1,
                                            eng_param_t *src2, eng_param_t *out)
 {
-    nmo_object_id_t place = param_object_of_class(engine, src1, CKPGUID_PLACE);
+    nmo_object_id_t place = param_object_of_class(engine, src1, NMO_CID_PLACE);
     nmo_object_id_t other = (nmo_object_id_t)param_u32(src2);
     const eng_portal_list_t *links = place != 0 ? eng_place_portals(engine, place) : NULL;
     if (links == NULL) {
@@ -1412,11 +1399,7 @@ static nmo_status_t op_pick_at(nmo_engine_t *engine, int32_t x, int32_t y, eng_p
     if (picked != 0 && (wanted == 0 || object_is_of_class(engine, picked, wanted))) {
         result = picked;
     } else if (picked != 0 && wanted == NMO_CID_MESH) {
-        nmo_object_t *object = eng_find_object(engine, picked);
-        const nmo_3dentity_state_t *entity =
-            object != NULL ? (const nmo_3dentity_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(
-                                 engine->types, object, CKPGUID_3DENTITY)
-                           : NULL;
+        const nmo_3dentity_state_t *entity = nmo_world_get(engine->world, picked, NMO_CID_3DENTITY);
         result = entity != NULL ? eng_object_ref(engine, picked, &entity->current_mesh) : 0;
     }
     return write_u32(engine, out, (uint32_t)result);
@@ -1565,7 +1548,7 @@ static nmo_status_t op_get_sampling_rate(nmo_engine_t *engine, eng_param_t *src1
 
 static const nmo_wavesound_state_t *param_wavesound(nmo_engine_t *engine, const eng_param_t *param)
 {
-    return (const nmo_wavesound_state_t *)param_state(engine, param, CKPGUID_WAVESOUND);
+    return (const nmo_wavesound_state_t *)param_state(engine, param, NMO_CID_WAVESOUND);
 }
 
 /* CKBoolGetFileStreamingWaveSound: the saved state's flag */
@@ -1675,7 +1658,7 @@ static nmo_status_t op_get_curve_length(nmo_engine_t *engine, eng_param_t *src1,
 {
     (void)src2;
     float length;
-    nmo_object_id_t curve = param_object_of_class(engine, src1, CKPGUID_CURVE);
+    nmo_object_id_t curve = param_object_of_class(engine, src1, NMO_CID_CURVE);
     return curve != 0 && eng_curve_length(engine, curve, &length) ? write_float(engine, out, length)
                                                                   : NMO_OK;
 }
@@ -1684,7 +1667,7 @@ static nmo_status_t op_get_curve_count(nmo_engine_t *engine, eng_param_t *src1, 
                                        eng_param_t *out)
 {
     (void)src2;
-    nmo_object_id_t curve = param_object_of_class(engine, src1, CKPGUID_CURVE);
+    nmo_object_id_t curve = param_object_of_class(engine, src1, NMO_CID_CURVE);
     if (curve == 0) {
         return NMO_OK;
     }
@@ -1700,7 +1683,7 @@ static nmo_status_t op_get_curve_point_length(nmo_engine_t *engine, eng_param_t 
     if (param_id(src1) == 0 || eng_find_object(engine, param_id(src1)) == NULL) {
         return NMO_OK;
     }
-    nmo_object_id_t point = param_object_of_class(engine, src2, CKPGUID_CURVEPOINT);
+    nmo_object_id_t point = param_object_of_class(engine, src2, NMO_CID_CURVEPOINT);
     return point != 0 && eng_curve_point_length(engine, point, &length)
                ? write_float(engine, out, length)
                : NMO_OK;
@@ -1751,7 +1734,7 @@ static nmo_status_t op_get_current_texture(nmo_engine_t *engine, eng_param_t *sr
                                            eng_param_t *src2, eng_param_t *out)
 {
     (void)src2;
-    nmo_object_id_t id = param_object_of_class(engine, src1, CKPGUID_TEXTURE);
+    nmo_object_id_t id = param_object_of_class(engine, src1, NMO_CID_TEXTURE);
     return id != 0 ? write_u32(engine, out, (uint32_t)nmo_engine_texture_current_slot(engine, id))
                    : NMO_OK;
 }
@@ -1760,7 +1743,7 @@ static nmo_status_t op_get_current_sprite(nmo_engine_t *engine, eng_param_t *src
                                           eng_param_t *src2, eng_param_t *out)
 {
     (void)src2;
-    nmo_object_id_t id = param_object_of_class(engine, src1, CKPGUID_SPRITE);
+    nmo_object_id_t id = param_object_of_class(engine, src1, NMO_CID_SPRITE);
     const eng_texture_t *sprite = id != 0 ? eng_texture(engine, id) : NULL;
     return sprite != NULL ? write_u32(engine, out, (uint32_t)sprite->current_slot) : NMO_OK;
 }

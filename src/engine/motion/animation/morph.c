@@ -27,10 +27,9 @@ typedef struct morph_key {
     bool old_normals;
 } morph_key_t;
 
-static const void *morph_state(const nmo_engine_t *engine, nmo_object_id_t id, nmo_guid_t type)
+static const void *morph_state(const nmo_engine_t *engine, nmo_object_id_t id, nmo_component_id_t type)
 {
-    nmo_object_t *object = eng_find_object(engine, id);
-    return object != NULL ? nmo_type_query_object_get_ancestor_state_by_guid(engine->types, object, type) : NULL;
+    return nmo_world_get(engine->world, id, type);
 }
 
 static bool morph_payload(const void *data, uint32_t bytes, uint32_t count, uint32_t stride)
@@ -350,9 +349,9 @@ nmo_status_t eng_animation_transition_morph(nmo_engine_t *engine, nmo_object_id_
         ra = morph_evaluate(engine,&a,from_frame,count,first,NULL,&work);
     } else {
         nmo_object_id_t entity = eng_object_animation_entity(engine,to);
-        const nmo_3dentity_state_t *target = morph_state(engine,entity,CKPGUID_3DENTITY);
+        const nmo_3dentity_state_t *target = morph_state(engine, entity, NMO_CID_3DENTITY);
         nmo_object_id_t mesh = target != NULL ? eng_object_ref(engine,entity,&target->current_mesh) : 0;
-        const nmo_mesh_state_t *original = morph_state(engine,mesh,CKPGUID_MESH);
+        const nmo_mesh_state_t *original = morph_state(engine, mesh, NMO_CID_MESH);
         if (original == NULL || original->vertices == NULL || original->vertex_count > count) {
             free(samples); morph_retain(previous,result); return NMO_OK;
         }
@@ -409,13 +408,13 @@ void eng_animation_morph(nmo_engine_t *engine, nmo_object_id_t animation,
     eng_animation_source_t animation_source;
     if (!eng_animation_source(engine, animation, &animation_source) || !isfinite(frame) ||
         (animation_source.state->flags & CK_OBJECTANIMATION_IGNOREMORPH)) return;
-    const nmo_3dentity_state_t *target = (const nmo_3dentity_state_t *)morph_state(engine, entity, CKPGUID_3DENTITY);
+    const nmo_3dentity_state_t *target = (const nmo_3dentity_state_t *)morph_state(engine, entity, NMO_CID_3DENTITY);
     if (target == NULL || target->skin != NULL) return;
     uint32_t work = ENG_ANIMATION_WORK_LIMIT;
     uint32_t count = morph_count(engine, &animation_source, NULL, &work);
     if (count == 0) return;
     nmo_object_id_t mesh = eng_object_ref(engine, entity, &target->current_mesh);
-    const nmo_mesh_state_t *original = (const nmo_mesh_state_t *)morph_state(engine, mesh, CKPGUID_MESH);
+    const nmo_mesh_state_t *original = (const nmo_mesh_state_t *)morph_state(engine, mesh, NMO_CID_MESH);
     if (original == NULL || original->vertices == NULL || original->vertex_count == 0 ||
         original->vertex_count > count) return;
     morph_vertex_t *sample = malloc((size_t)original->vertex_count * sizeof(*sample));

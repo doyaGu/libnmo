@@ -29,7 +29,7 @@ bool nmo_engine_texture_dimensions(nmo_engine_t *engine, nmo_object_id_t id,
         if (out_height != NULL) *out_height = image.height;
         return true;
     }
-    const nmo_texture_state_t *texture = eng_object_typed_state(engine, id, CKPGUID_TEXTURE);
+    const nmo_texture_state_t *texture = nmo_world_get(engine->world, id, NMO_CID_TEXTURE);
     eng_texture_t *runtime = eng_texture(engine, id);
     if (texture == NULL) return false;
     int32_t width = texture->reader_width, height = texture->reader_height;

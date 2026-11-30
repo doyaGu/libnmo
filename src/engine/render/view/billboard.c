@@ -12,8 +12,7 @@ static eng_vector_t row(const eng_matrix_t *matrix, int index)
 
 static const nmo_camera_state_t *camera_state(nmo_engine_t *engine)
 {
-    nmo_object_t *object = eng_entity_index(engine,eng_render_camera(engine)) >= 0 ? eng_find_object(engine,eng_render_camera(engine)) : NULL;
-    return object != NULL ? nmo_type_query_object_get_ancestor_state_by_guid(engine->types,object,CKPGUID_CAMERA) : NULL;
+    return eng_entity_index(engine,eng_render_camera(engine)) >= 0 ? nmo_world_get(engine->world, eng_render_camera(engine), NMO_CID_CAMERA) : NULL;
 }
 
 void eng_render_viewpoint(nmo_engine_t *engine, eng_matrix_t *out)

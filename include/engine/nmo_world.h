@@ -17,6 +17,7 @@
 #define NMO_WORLD_H
 
 #include "engine/nmo_engine.h"
+#include "object/nmo_class_ids.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -74,6 +75,7 @@ typedef struct nmo_world_row {
     const uint32_t *strides;   /**< bytes per row of each column */
     const uint8_t *column_of;  /**< component -> column, 0xFF for none */
     uint32_t row;
+    nmo_class_id_t class_id;   /**< the object's class */
 } nmo_world_row_t;
 
 /** Fill `out` for the object; false for no object. */

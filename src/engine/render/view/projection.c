@@ -10,7 +10,7 @@ bool eng_camera_view_projection(nmo_engine_t *engine, nmo_object_id_t camera,
     eng_matrix_t *out, eng_vector_t *near_origin)
 {
     int32_t entity = eng_entity_index(engine,camera);
-    const nmo_camera_state_t *state = entity >= 0 ? nmo_type_query_object_get_ancestor_state_by_guid(engine->types,eng_find_object(engine,camera),CKPGUID_CAMERA) : NULL;
+    const nmo_camera_state_t *state = entity >= 0 ? nmo_world_get(engine->world, camera, NMO_CID_CAMERA) : NULL;
     if (state == NULL) return false;
     float front, back, fov = state->fov, zoom = state->orthographic_zoom;
     eng_camera_planes(engine,camera,&front,&back); eng_camera_fov(engine,camera,&fov);

@@ -128,9 +128,7 @@ static stencil_block_t *stencil_block(nmo_engine_t *engine, int32_t node, bool m
 static const nmo_mesh_state_t *caster_mesh(nmo_engine_t *engine, nmo_object_id_t mesh, const nmo_vertex_t **vertices,
                                            const nmo_face_t **faces)
 {
-    nmo_object_t *object = mesh != 0 ? eng_find_object(engine, mesh) : NULL;
-    const nmo_mesh_state_t *state = object != NULL ? (const nmo_mesh_state_t *)
-        nmo_type_query_object_get_ancestor_state_by_guid(engine->types, object, CKPGUID_MESH) : NULL;
+    const nmo_mesh_state_t *state = mesh != 0 ? nmo_world_get(engine->world, mesh, NMO_CID_MESH) : NULL;
     if (state == NULL) {
         return NULL;
     }
@@ -206,8 +204,7 @@ static void stencil_edge_of_face(stencil_caster_t *caster, const nmo_mesh_state_
 /* CK3dEntity::GetMesh(index) */
 static nmo_object_id_t entity_mesh_at(nmo_engine_t *engine, nmo_object_id_t entity, int32_t index)
 {
-    const nmo_3dentity_state_t *state = (const nmo_3dentity_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(
-        engine->types, eng_find_object(engine, entity), CKPGUID_3DENTITY);
+    const nmo_3dentity_state_t *state = (const nmo_3dentity_state_t *)nmo_world_get(engine->world, entity, NMO_CID_3DENTITY);
     if (state == NULL || index < 0) {
         return 0;
     }

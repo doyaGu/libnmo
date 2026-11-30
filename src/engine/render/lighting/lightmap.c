@@ -746,11 +746,7 @@ static bool builder_simplify(lm_builder_t *b, float threshold)
 
 static nmo_object_id_t lm_entity_mesh(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    nmo_object_t *object = eng_entity_index(engine, id) >= 0 ? eng_find_object(engine, id) : NULL;
-    const nmo_3dentity_state_t *state = object != NULL
-        ? (const nmo_3dentity_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(engine->types, object,
-                                                                                          CKPGUID_3DENTITY)
-        : NULL;
+    const nmo_3dentity_state_t *state = eng_entity_index(engine, id) >= 0 ? nmo_world_get(engine->world, id, NMO_CID_3DENTITY) : NULL;
     return state != NULL ? eng_object_ref(engine, id, &state->current_mesh) : 0;
 }
 
@@ -1697,11 +1693,7 @@ static void lm_generate(nmo_engine_t *engine, lightmap_t *lm, float density, flo
 static void lm_load(nmo_engine_t *engine, lightmap_t *lm, nmo_object_id_t chunk_param)
 {
     lm_clean(engine, lm, false); /* a new generator: the old one's textures left alone */
-    nmo_object_t *param = chunk_param != 0 ? eng_find_object(engine, chunk_param) : NULL;
-    const nmo_parameter_state_t *value =
-        param != NULL ? (const nmo_parameter_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(
-                            engine->types, param, CKPGUID_PARAMETER)
-                      : NULL;
+    const nmo_parameter_state_t *value = chunk_param != 0 ? nmo_world_get(engine->world, chunk_param, NMO_CID_PARAMETER) : NULL;
     if (value == NULL || value->mode != CKPARAM_MODE_SUBCHUNK || value->subchunk == NULL) {
         return;
     }
@@ -1920,10 +1912,7 @@ static void lm_generate_objects(nmo_engine_t *engine, lightmap_t *lm)
             material->desc.texture = object->maps.data[0]->texture;
         }
         bool prelit = shape.prelit;
-        nmo_object_t *source = eng_find_object(engine, mesh);
-        const nmo_mesh_state_t *state = source != NULL
-            ? (const nmo_mesh_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(engine->types, source, CKPGUID_MESH)
-            : NULL;
+        const nmo_mesh_state_t *state = nmo_world_get(engine->world, mesh, NMO_CID_MESH);
         int32_t v = 0, f = 0, offset = 0;
         for (size_t t = 0; t < object->maps.count; t++) {
             const lm_map_t *map = object->maps.data[t];

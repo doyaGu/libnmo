@@ -107,11 +107,7 @@ void eng_dependencies_from_param(nmo_engine_t *engine, nmo_object_id_t param_id,
     } else {
         eng_default_copy_dependencies(deps);
     }
-    nmo_object_t *object = eng_find_object(engine, param_id);
-    const nmo_parameter_state_t *state =
-        object != NULL ? (const nmo_parameter_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(
-                             engine->types, object, CKPGUID_PARAMETER)
-                       : NULL;
+    const nmo_parameter_state_t *state = nmo_world_get(engine->world, param_id, NMO_CID_PARAMETER);
     nmo_chunk_t *source_chunk = state != NULL ? state->subchunk : NULL;
     if (source_chunk == NULL) {
         return;

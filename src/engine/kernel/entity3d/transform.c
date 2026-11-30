@@ -732,21 +732,14 @@ static const nmo_mesh_state_t *eng_entity_mesh(nmo_engine_t *engine, int32_t ind
                                                nmo_mesh_state_t *runtime)
 {
     nmo_object_id_t id = eng_entity_at(engine, index)->id;
-    nmo_object_t *object = eng_find_object(engine, id);
-    const nmo_3dentity_state_t *state =
-        object != NULL ? (const nmo_3dentity_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(
-                             engine->types, object, CKPGUID_3DENTITY)
-                       : NULL;
+    const nmo_3dentity_state_t *state = nmo_world_get(engine->world, id, NMO_CID_3DENTITY);
     nmo_object_id_t mesh_local = state != NULL ? nmo_ref_runtime_id(&state->current_mesh) : 0u;
     const eng_module_t *module = eng_module_of(engine, id, NULL);
     nmo_object_id_t mesh_id = mesh_local != 0 ? eng_module_id(module, mesh_local) : 0;
-    nmo_object_t *mesh = mesh_id != 0 ? eng_find_object(engine, mesh_id) : NULL;
     if (out_module != NULL) {
         *out_module = module;
     }
-    const nmo_mesh_state_t *file = mesh != NULL
-        ? (const nmo_mesh_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(engine->types, mesh, CKPGUID_MESH)
-        : NULL;
+    const nmo_mesh_state_t *file = mesh_id != 0 ? nmo_world_get(engine->world, mesh_id, NMO_CID_MESH) : NULL;
     if (file == NULL || runtime == NULL) return file;
     *runtime = *file;
     eng_object_kinds_live_state(engine, mesh_id, runtime); /* vertices blocks moved */
@@ -1508,8 +1501,7 @@ static bool eng_curve_sample(nmo_engine_t *engine, nmo_object_id_t curve_id, flo
         nmo_object_id_t id = control_points->ids[i];
         int32_t point = id != 0 ? eng_entity_index(engine, id) : -1;
         descs[i] = point >= 0 ? (const nmo_curvepoint_state_t *)
-                                    nmo_type_query_object_get_ancestor_state_by_guid(
-                                        engine->types, eng_find_object(engine, id), CKPGUID_CURVEPOINT)
+                                    nmo_world_get(engine->world, id, NMO_CID_CURVEPOINT)
                               : NULL;
         if (point >= 0) {
             eng_vector_t world = eng_matrix_row(&engine->entities.data[point].world, 3);
@@ -1799,11 +1791,7 @@ static nmo_object_id_t eng_curve_of_point(nmo_engine_t *engine, nmo_object_id_t 
         }
     }
     if (curve == 0) {
-        nmo_object_t *object = eng_find_object(engine, point);
-        const nmo_curvepoint_state_t *state =
-            object != NULL ? (const nmo_curvepoint_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(
-                                 engine->types, object, CKPGUID_CURVEPOINT)
-                           : NULL;
+        const nmo_curvepoint_state_t *state = nmo_world_get(engine->world, point, NMO_CID_CURVEPOINT);
         curve = state != NULL ? eng_object_ref(engine, point, &state->curve) : 0;
     }
     return curve;
@@ -1849,11 +1837,7 @@ bool eng_entity_set_current_mesh(nmo_engine_t *engine, nmo_object_id_t entity, n
     nmo_object_id_t local = 0;
     const eng_module_t *module = eng_module_of(engine, entity, NULL);
     if (module == NULL || eng_own_module(engine, eng_module_owner_index(engine, module)) != NMO_OK) return false;
-    nmo_object_t *object = entity != 0 ? eng_find_object(engine, entity) : NULL;
-    nmo_3dentity_state_t *state = object != NULL
-        ? (nmo_3dentity_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(engine->types, object,
-                                                                                   CKPGUID_3DENTITY)
-        : NULL;
+    nmo_3dentity_state_t *state = nmo_world_get_mut(engine->world, entity, NMO_CID_3DENTITY);
     /* a module over the same session (a range of objects made at run time) shares its IDs */
     const eng_module_t *mesh_module = mesh != 0 ? eng_module_of(engine, mesh, &local) : NULL;
     if (state == NULL || module == NULL ||

@@ -79,11 +79,7 @@ static bool same_hierarchy(nmo_engine_t *engine, nmo_object_id_t first, nmo_obje
 
 static nmo_object_id_t body_character(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    nmo_object_t *object = eng_entity_index(engine, id) >= 0 ? eng_find_object(engine, id) : NULL;
-    const nmo_bodypart_state_t *body =
-        object != NULL
-            ? nmo_type_query_object_get_ancestor_state_by_guid(engine->types, object, CKPGUID_BODYPART)
-            : NULL;
+    const nmo_bodypart_state_t *body = eng_entity_index(engine, id) >= 0 ? nmo_world_get(engine->world, id, NMO_CID_BODYPART) : NULL;
     return body != NULL ? eng_object_ref(engine, id, &body->character) : 0;
 }
 

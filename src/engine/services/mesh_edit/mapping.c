@@ -106,7 +106,7 @@ void nmo_engine_mesh_sway_uv(nmo_engine_t *engine, nmo_object_id_t mesh, int32_t
 
 int32_t nmo_engine_mesh_authored_channel_count(const nmo_engine_t *engine, nmo_object_id_t mesh)
 {
-    const nmo_mesh_state_t *state = engine != NULL ? eng_object_typed_state(engine, mesh, CKPGUID_MESH) : NULL;
+    const nmo_mesh_state_t *state = engine != NULL ? nmo_world_get(engine->world, mesh, NMO_CID_MESH) : NULL;
     return state != NULL ? (int32_t)state->material_channel_count : -1;
 }
 

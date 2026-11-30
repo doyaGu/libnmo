@@ -160,11 +160,7 @@ void nmo_engine_block_create_projected_decal(nmo_engine_block_t *b)
     nmo_engine_t *engine = b->engine;
     nmo_object_id_t target = nmo_engine_block_target(b);
     int32_t index = eng_entity_index(engine, target);
-    nmo_object_t *object = index >= 0 ? eng_find_object(engine, target) : NULL;
-    const nmo_3dentity_state_t *state = object != NULL
-        ? (const nmo_3dentity_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(engine->types, object,
-                                                                                          CKPGUID_3DENTITY)
-        : NULL;
+    const nmo_3dentity_state_t *state = index >= 0 ? nmo_world_get(engine->world, target, NMO_CID_3DENTITY) : NULL;
     nmo_object_id_t mesh = state != NULL ? eng_object_ref(engine, target, &state->current_mesh) : 0;
     nmo_engine_mesh_t shape;
     if (mesh == 0 || !nmo_engine_mesh(engine, mesh, &shape)) {
@@ -180,11 +176,7 @@ void nmo_engine_block_create_projected_decal(nmo_engine_block_t *b)
     nmo_object_id_t material = nmo_engine_block_get_input_object(b, 1);
     bool cull = get_in_int(b, 3, 0) != 0, prelit = get_in_int(b, 4, 1) != 0;
     bool whole = get_in_int(b, 5, 0) != 0, make_uvs = get_in_int(b, 6, 0) != 0;
-    nmo_object_t *camera_object = eng_find_object(engine, camera_id);
-    const nmo_camera_state_t *lens = camera_object != NULL
-        ? (const nmo_camera_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(engine->types, camera_object,
-                                                                                        CKPGUID_CAMERA)
-        : NULL;
+    const nmo_camera_state_t *lens = nmo_world_get(engine->world, camera_id, NMO_CID_CAMERA);
     int32_t aw = lens != NULL && lens->aspect_width > 0 ? lens->aspect_width : 4;
     int32_t ah = lens != NULL && lens->aspect_height > 0 ? lens->aspect_height : 3;
     const eng_matrix_t *cm = &engine->entities.data[camera].world;

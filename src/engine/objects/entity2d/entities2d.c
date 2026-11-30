@@ -32,7 +32,7 @@ eng_2d_t *eng_2d_entity(nmo_engine_t *engine, nmo_object_id_t id)
         return &engine->entities2d.entities_2d.data[at];
     }
     const nmo_2dentity_state_t *state =
-        (const nmo_2dentity_state_t *)eng_object_typed_state(engine, id, CKPGUID_2DENTITY);
+        (const nmo_2dentity_state_t *)nmo_world_get(engine->world, id, NMO_CID_2DENTITY);
     if (state == NULL) {
         return NULL;
     }
@@ -72,18 +72,14 @@ const char *eng_sprite_text_get(const nmo_engine_t *engine, nmo_object_id_t id)
         }
     }
     const nmo_spritetext_state_t *state =
-        (const nmo_spritetext_state_t *)eng_object_typed_state(engine, id, CKPGUID_SPRITETEXT);
+        (const nmo_spritetext_state_t *)nmo_world_get(engine->world, id, NMO_CID_SPRITETEXT);
     return state != NULL ? state->text_content : NULL;
 }
 
 bool eng_sprite_text_set(nmo_engine_t *engine, nmo_object_id_t id, const char *text)
 {
     const eng_module_t *module = id != 0 ? eng_module_of(engine, id, NULL) : NULL;
-    nmo_object_t *object = id != 0 ? eng_find_object(engine, id) : NULL;
-    const nmo_spritetext_state_t *state =
-        object != NULL ? (const nmo_spritetext_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(
-                             engine->types, object, CKPGUID_SPRITETEXT)
-                       : NULL;
+    const nmo_spritetext_state_t *state = id != 0 ? nmo_world_get(engine->world, id, NMO_CID_SPRITETEXT) : NULL;
     if (state == NULL) {
         return false;
     }

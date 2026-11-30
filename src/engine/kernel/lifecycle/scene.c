@@ -853,8 +853,7 @@ static bool is_dynamic(const nmo_engine_t *engine, nmo_object_id_t id)
 
 static nmo_object_id_t current_mesh_of(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    const nmo_3dentity_state_t *state = (const nmo_3dentity_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(
-        engine->types, eng_find_object(engine, id), CKPGUID_3DENTITY);
+    const nmo_3dentity_state_t *state = (const nmo_3dentity_state_t *)nmo_world_get(engine->world, id, NMO_CID_3DENTITY);
     return state != NULL ? eng_object_ref(engine, id, &state->current_mesh) : 0;
 }
 

@@ -305,11 +305,7 @@ static nmo_status_t op_get_current_mesh(nmo_engine_t *engine, eng_param_t *src1,
 {
     (void)src2;
     nmo_object_id_t id = (nmo_object_id_t)param_u32(src1);
-    nmo_object_t *object = eng_find_object(engine, id);
-    const nmo_3dentity_state_t *entity =
-        object != NULL ? (const nmo_3dentity_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(
-                             engine->types, object, CKPGUID_3DENTITY)
-                       : NULL;
+    const nmo_3dentity_state_t *entity = nmo_world_get(engine->world, id, NMO_CID_3DENTITY);
     nmo_object_id_t mesh = entity != NULL ? nmo_ref_runtime_id(&entity->current_mesh) : 0u;
     return write_u32(engine, out,
                      mesh != 0 ? (uint32_t)eng_module_id(eng_module_of(engine, id, NULL), mesh) : 0u);
@@ -468,11 +464,7 @@ static nmo_status_t op_get_position_2d(nmo_engine_t *engine, eng_param_t *src1, 
                                        eng_param_t *out)
 {
     (void)src2;
-    nmo_object_t *object = eng_find_object(engine, (nmo_object_id_t)param_u32(src1));
-    const nmo_2dentity_state_t *entity =
-        object != NULL ? (const nmo_2dentity_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(
-                             engine->types, object, CKPGUID_2DENTITY)
-                       : NULL;
+    const nmo_2dentity_state_t *entity = nmo_world_get(engine->world, (nmo_object_id_t)param_u32(src1), NMO_CID_2DENTITY);
     if (entity == NULL) {
         return NMO_OK;
     }

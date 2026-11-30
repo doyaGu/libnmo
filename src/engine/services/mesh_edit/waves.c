@@ -21,9 +21,7 @@ static float sine_degrees(int32_t degree)
 eng_mesh_copy_t *eng_deformation_mesh(nmo_engine_t *engine, nmo_object_id_t entity, uint32_t *count)
 {
     nmo_object_id_t mesh = entity != 0 ? nmo_engine_entity_mesh_id(engine, entity) : 0;
-    nmo_object_t *object = mesh != 0 ? eng_find_object(engine, mesh) : NULL;
-    const nmo_mesh_state_t *state = object != NULL ? (const nmo_mesh_state_t *)
-        nmo_type_query_object_get_ancestor_state_by_guid(engine->types, object, CKPGUID_MESH) : NULL;
+    const nmo_mesh_state_t *state = mesh != 0 ? nmo_world_get(engine->world, mesh, NMO_CID_MESH) : NULL;
     if (state == NULL) {
         return NULL;
     }

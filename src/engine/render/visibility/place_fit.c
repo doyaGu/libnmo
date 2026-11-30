@@ -28,7 +28,7 @@ static bool collect(nmo_engine_t *engine, int32_t root, fit_points_t *points, fi
 {
     for (int32_t index = root; ; ) {
         nmo_object_id_t id = engine->entities.data[index].id;
-        const nmo_3dentity_state_t *entity = nmo_type_query_object_get_ancestor_state_by_guid(engine->types,eng_find_object(engine,id),CKPGUID_3DENTITY);
+        const nmo_3dentity_state_t *entity = nmo_world_get(engine->world, id, NMO_CID_3DENTITY);
         nmo_object_id_t mesh_id = entity != NULL ? eng_object_ref(engine,id,&entity->current_mesh) : 0;
         nmo_engine_mesh_t mesh;
         if (eng_map_get(&engine->destroyed,mesh_id) < 0 && nmo_engine_mesh(engine,mesh_id,&mesh)) {

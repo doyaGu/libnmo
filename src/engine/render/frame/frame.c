@@ -183,7 +183,7 @@ static void eng_frame_camera(nmo_engine_t *engine, nmo_object_id_t id, nmo_engin
     out->orthographic = false;
     int32_t camera = id != 0 ? eng_entity_index(engine, id) : -1;
     const nmo_camera_state_t *camera_state =
-        camera >= 0 ? (const nmo_camera_state_t *)eng_object_typed_state(engine, id, CKPGUID_CAMERA) : NULL;
+        camera >= 0 ? (const nmo_camera_state_t *)nmo_world_get(engine->world, id, NMO_CID_CAMERA) : NULL;
     if (camera_state != NULL) {
         memcpy(out->view, engine->entities.data[camera].world.m, sizeof(out->view));
         uint32_t projection = camera_state->projection_type;
@@ -346,7 +346,7 @@ static nmo_status_t eng_render_entity(nmo_engine_t *engine, int32_t index, const
 {
     eng_render_t *render = &engine->render;
     nmo_object_id_t id = engine->entities.data[index].id;
-    if (eng_object_typed_state(engine, id, CKPGUID_SPRITE3D) != NULL) {
+    if (nmo_world_get(engine->world, id, NMO_CID_SPRITE3D) != NULL) {
         return eng_draw_sprite3d(engine, &engine->entities.data[index], frame->camera != 0 ? frame->view : NULL)
                    ? NMO_OK
                    : NMO_ERR_NOMEM;
@@ -868,7 +868,7 @@ nmo_status_t eng_render_scene_pass(nmo_engine_t *engine, nmo_object_id_t texture
     /* CKRenderedScene::UpdateViewportSize: the camera's ratio, centered */
     if (view->render_options & CK_RENDER_USECAMERARATIO) {
         const nmo_camera_state_t *camera = view->camera != 0
-            ? (const nmo_camera_state_t *)eng_object_typed_state(engine, view->camera, CKPGUID_CAMERA) : NULL;
+            ? (const nmo_camera_state_t *)nmo_world_get(engine->world, view->camera, NMO_CID_CAMERA) : NULL;
         int32_t aw = camera != NULL && camera->aspect_width > 0 ? camera->aspect_width : 4;
         int32_t ah = camera != NULL && camera->aspect_height > 0 ? camera->aspect_height : 3;
         if (view->has_fov) {

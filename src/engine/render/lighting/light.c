@@ -21,7 +21,7 @@ eng_light_t *eng_light(nmo_engine_t *engine, nmo_object_id_t id)
         return &engine->lights.lights.data[at];
     }
     const nmo_light_state_t *state =
-        (const nmo_light_state_t *)eng_object_typed_state(engine, id, CKPGUID_LIGHT);
+        (const nmo_light_state_t *)nmo_world_get(engine->world, id, NMO_CID_LIGHT);
     if (state == NULL) {
         return NULL;
     }
@@ -46,7 +46,7 @@ eng_light_t *eng_light(nmo_engine_t *engine, nmo_object_id_t id)
     light->fall_off_shape = state->light_data.falloff;
     light->specular = (state->flags & NMO_LIGHT_FLAG_SPECULAR) != 0;
     const nmo_targetlight_state_t *target =
-        (const nmo_targetlight_state_t *)eng_object_typed_state(engine, id, CKPGUID_TARGETLIGHT);
+        (const nmo_targetlight_state_t *)nmo_world_get(engine->world, id, NMO_CID_TARGETLIGHT);
     if (target != NULL && target->has_target) {
         light->target = eng_object_ref(engine, id, &target->target);
     }
@@ -59,7 +59,7 @@ eng_light_t *eng_light(nmo_engine_t *engine, nmo_object_id_t id)
 
 bool eng_set_light_target(nmo_engine_t *engine, nmo_object_id_t id, nmo_object_id_t target)
 {
-    if (eng_object_typed_state(engine, id, CKPGUID_TARGETLIGHT) == NULL) {
+    if (nmo_world_get(engine->world, id, NMO_CID_TARGETLIGHT) == NULL) {
         return false;
     }
     eng_light_t *light = eng_light(engine, id);
@@ -153,7 +153,7 @@ void eng_frame_lights(nmo_engine_t *engine)
             continue;
         }
         const nmo_light_state_t *state =
-            (const nmo_light_state_t *)eng_object_typed_state(engine, entity->id, CKPGUID_LIGHT);
+            (const nmo_light_state_t *)nmo_world_get(engine->world, entity->id, NMO_CID_LIGHT);
         eng_light_t *light = state != NULL ? eng_light(engine, entity->id) : NULL;
         nmo_engine_light_t *out = NULL;
         if (light == NULL || !light->active || !ENG_RUNTIME_PUSH(engine, engine->lights.frame_lights, out)) {

@@ -264,11 +264,7 @@ static void vertex_render_draw(nmo_engine_t *engine, nmo_object_id_t entity, int
     const float uvs[4][2] = {{0.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 1.0f}, {0.0f, 1.0f}};
     const float *weights = NULL;
     if (use_weight) {
-        nmo_object_t *object = eng_find_object(engine, mesh_id);
-        const nmo_mesh_state_t *state =
-            object != NULL ? (const nmo_mesh_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(
-                                 engine->types, object, CKPGUID_MESH)
-                           : NULL;
+        const nmo_mesh_state_t *state = nmo_world_get(engine->world, mesh_id, NMO_CID_MESH);
         if (state != NULL && state->vertex_weights != NULL && state->vertex_weight_count >= (uint32_t)mesh.vertex_count) {
             weights = state->vertex_weights;
         }
@@ -455,11 +451,7 @@ int nmo_engine_block_apply_volumetric_fog(nmo_engine_block_t *b, nmo_object_id_t
     for (int32_t g = 0; g < count; g++) {
         nmo_object_id_t id = nmo_engine_group_object(engine, group, g);
         int32_t index = eng_entity_index(engine, id);
-        nmo_object_t *object = index >= 0 ? eng_find_object(engine, id) : NULL;
-        const nmo_3dentity_state_t *state = object != NULL
-            ? (const nmo_3dentity_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(engine->types, object,
-                                                                                              CKPGUID_3DENTITY)
-            : NULL;
+        const nmo_3dentity_state_t *state = index >= 0 ? nmo_world_get(engine->world, id, NMO_CID_3DENTITY) : NULL;
         nmo_object_id_t mesh = state != NULL ? eng_object_ref(engine, id, &state->current_mesh) : 0;
         eng_mesh_copy_t *copy = mesh != 0 ? eng_mesh_copy(engine, mesh) : NULL;
         if (copy == NULL || camera < 0 || !(eng_object_visibility(engine, id) & CK_OBJECT_VISIBLE) ||

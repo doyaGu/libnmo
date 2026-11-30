@@ -30,7 +30,7 @@ void eng_sprite3d_from_state(const nmo_engine_t *engine, nmo_object_id_t id,
 eng_sprite3d_t *eng_sprite3d(nmo_engine_t *engine, nmo_object_id_t id)
 {
     if (eng_map_get(&engine->destroyed,id) >= 0) return NULL;
-    const nmo_sprite3d_state_t *state = eng_object_typed_state(engine,id,CKPGUID_SPRITE3D);
+    const nmo_sprite3d_state_t *state = nmo_world_get(engine->world, id, NMO_CID_SPRITE3D);
     if (state == NULL) return NULL;
     int32_t index = eng_map_get(&engine->sprites3d.sprite_3d_map,id);
     if (index >= 0) return &engine->sprites3d.sprites_3d.data[index];

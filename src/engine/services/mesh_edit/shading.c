@@ -131,9 +131,7 @@ static void cel_outline(nmo_engine_t *engine, nmo_object_id_t entity, int32_t no
 
 static const nmo_mesh_state_t *mapped_mesh(nmo_engine_t *engine, nmo_object_id_t mesh)
 {
-    nmo_object_t *object = mesh != 0 ? eng_find_object(engine, mesh) : NULL;
-    return object == NULL ? NULL : nmo_type_query_object_get_ancestor_state_by_guid(
-        engine->types, object, CKPGUID_MESH);
+    return mesh != 0 ? nmo_world_get(engine->world, mesh, NMO_CID_MESH) : NULL;
 }
 
 bool nmo_engine_block_reflect_mesh_uvs(nmo_engine_block_t *b, nmo_object_id_t target, int camera_input)
@@ -142,8 +140,7 @@ bool nmo_engine_block_reflect_mesh_uvs(nmo_engine_block_t *b, nmo_object_id_t ta
     int32_t entity = eng_entity_index(engine, target);
     if (entity < 0) return false;
     const nmo_3dentity_state_t *state =
-        (const nmo_3dentity_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(
-            engine->types, eng_find_object(engine, target), CKPGUID_3DENTITY);
+        (const nmo_3dentity_state_t *)nmo_world_get(engine->world, target, NMO_CID_3DENTITY);
     eng_mesh_copy_t *mesh =
         state != NULL ? eng_mesh_copy(engine, eng_object_ref(engine, target, &state->current_mesh)) : NULL;
     nmo_engine_mesh_t desc;
@@ -270,9 +267,7 @@ void nmo_engine_block_bump_mesh_uvs(nmo_engine_block_t *b, int32_t channel, nmo_
 {
     nmo_engine_t *engine = b->engine;
     nmo_object_id_t mesh = nmo_engine_entity_mesh_id(engine, nmo_engine_block_target(b));
-    nmo_object_t *object = mesh != 0 ? eng_find_object(engine, mesh) : NULL;
-    const nmo_mesh_state_t *state = object != NULL ? (const nmo_mesh_state_t *)
-        nmo_type_query_object_get_ancestor_state_by_guid(engine->types, object, CKPGUID_MESH) : NULL;
+    const nmo_mesh_state_t *state = mesh != 0 ? nmo_world_get(engine->world, mesh, NMO_CID_MESH) : NULL;
     eng_mesh_copy_t *copy = state != NULL ? eng_mesh_copy(engine, mesh) : NULL;
     if (copy == NULL) {
         return;

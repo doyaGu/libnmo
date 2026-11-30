@@ -57,17 +57,13 @@ eng_synchro_t *eng_synchro(nmo_engine_t *engine, nmo_object_id_t id)
     if (index >= 0) {
         return &engine->synchros.entries.data[index];
     }
-    nmo_object_t *object = id != 0 ? eng_find_object(engine, id) : NULL;
-    if (object == NULL) {
+    nmo_world_row_t row;
+    if (id == 0 || !nmo_world_resolve(engine->world, id, &row)) {
         return NULL;
     }
-    const nmo_synchro_state_t *rendezvous = (const nmo_synchro_state_t *)
-        nmo_type_query_object_get_ancestor_state_by_guid(engine->types, object, CKPGUID_SYNCHRO);
-    const nmo_criticalsection_state_t *section = (const nmo_criticalsection_state_t *)
-        nmo_type_query_object_get_ancestor_state_by_guid(engine->types, object,
-                                                         CKPGUID_CRITICALSECTION);
-    const nmo_state_state_t *state = (const nmo_state_state_t *)
-        nmo_type_query_object_get_ancestor_state_by_guid(engine->types, object, CKPGUID_STATE);
+    const nmo_synchro_state_t *rendezvous = nmo_world_row_get(&row, NMO_CID_SYNCHRO);
+    const nmo_criticalsection_state_t *section = nmo_world_row_get(&row, NMO_CID_CRITICALSECTION);
+    const nmo_state_state_t *state = nmo_world_row_get(&row, NMO_CID_STATE);
     if (rendezvous == NULL && section == NULL && state == NULL) {
         return NULL;
     }

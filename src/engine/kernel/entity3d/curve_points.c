@@ -7,8 +7,7 @@
 
 static const nmo_curve_state_t *curve_state(const nmo_engine_t *engine, nmo_object_id_t curve)
 {
-    nmo_object_t *object = eng_entity_index(engine,curve) >= 0 ? eng_find_object(engine,curve) : NULL;
-    return object != NULL ? nmo_type_query_object_get_ancestor_state_by_guid(engine->types,object,CKPGUID_CURVE) : NULL;
+    return eng_entity_index(engine,curve) >= 0 ? nmo_world_get(engine->world, curve, NMO_CID_CURVE) : NULL;
 }
 
 static bool live_point(const nmo_engine_t *engine, nmo_object_id_t id)

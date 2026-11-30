@@ -28,8 +28,7 @@ static int32_t floor_setting(nmo_engine_t *engine, const eng_attribute_t *attrib
     nmo_object_id_t id = module != NULL ? eng_module_id(module, local) : 0;
     int32_t param = eng_map_get(&engine->param_map, id);
     if (param >= 0) return eng_param_read_int(&engine->params.data[param]);
-    const nmo_parameter_state_t *state = nmo_type_query_object_get_ancestor_state_by_guid(
-        engine->types, eng_find_object(engine, id), CKPGUID_PARAMETER);
+    const nmo_parameter_state_t *state = nmo_world_get(engine->world, id, NMO_CID_PARAMETER);
     uint8_t *bytes = NULL;
     uint32_t size = 0;
     if (state != NULL && eng_parameter_state_bytes(NULL, module, state, 4, &bytes, &size) && size >= 4)

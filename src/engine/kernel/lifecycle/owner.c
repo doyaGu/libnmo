@@ -132,9 +132,7 @@ static bool prepare_destination(nmo_engine_t *engine, nmo_object_id_t owner_id, 
     if (first == UINT32_MAX) return false;
     if (index < 0) {
         bool active = nmo_engine_object_is_active(engine, owner_id);
-        nmo_object_t *owner = eng_find_object(engine, owner_id);
-        const nmo_beobject_state_t *be = (const nmo_beobject_state_t *)
-            nmo_type_query_object_get_ancestor_state_by_guid(engine->types, owner, CKPGUID_BEOBJECT);
+        const nmo_beobject_state_t *be = nmo_world_get(engine->world, owner_id, NMO_CID_BEOBJECT);
         index = (int32_t)engine->objects.count++;
         engine->objects.data[index] = (eng_object_t){.id = owner_id, .order = (uint32_t)index,
                                                     .active = active, .priority = be != NULL ? be->priority : 0};

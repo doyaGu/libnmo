@@ -103,7 +103,7 @@ static bool object_shape(nmo_engine_t *engine, nmo_object_id_t id, const nmo_ver
                          const uint16_t **indices, const nmo_face_t **faces, uint32_t *face_count)
 {
     nmo_object_id_t mesh = nmo_engine_entity_mesh_id(engine, id);
-    const nmo_mesh_state_t *mesh_state = eng_object_typed_state(engine, mesh, CKPGUID_MESH);
+    const nmo_mesh_state_t *mesh_state = nmo_world_get(engine->world, mesh, NMO_CID_MESH);
     if (mesh_state == NULL || mesh_state->face_count == 0 || mesh_state->face_vertex_indices == NULL) {
         return false;
     }

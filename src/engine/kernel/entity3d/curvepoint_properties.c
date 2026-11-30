@@ -6,8 +6,7 @@
 
 static const nmo_curvepoint_state_t *point_state(const nmo_engine_t *engine, nmo_object_id_t point)
 {
-    nmo_object_t *object = eng_entity_index(engine,point) >= 0 ? eng_find_object(engine,point) : NULL;
-    return object != NULL ? nmo_type_query_object_get_ancestor_state_by_guid(engine->types,object,CKPGUID_CURVEPOINT) : NULL;
+    return eng_entity_index(engine,point) >= 0 ? nmo_world_get(engine->world, point, NMO_CID_CURVEPOINT) : NULL;
 }
 
 bool eng_curvepoint_get_properties(const nmo_engine_t *engine, nmo_object_id_t point, eng_curvepoint_properties_t *out)

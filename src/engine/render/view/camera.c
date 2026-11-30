@@ -17,7 +17,7 @@
 static const nmo_targetcamera_state_t *eng_target_camera(const nmo_engine_t *engine, nmo_object_id_t id)
 {
     return eng_entity_index(engine, id) >= 0
-        ? eng_object_typed_state(engine, id, CKPGUID_TARGETCAMERA) : NULL;
+        ? nmo_world_get(engine->world, id, NMO_CID_TARGETCAMERA) : NULL;
 }
 
 static eng_camera_target_t *eng_camera_target_override(nmo_engine_t *engine, nmo_object_id_t id, bool create)
@@ -112,7 +112,7 @@ static void camera_forget_object(nmo_engine_t *engine, void *manager_state, nmo_
 static const nmo_camera_state_t *camera_source(const nmo_engine_t *engine, nmo_object_id_t id)
 {
     return eng_entity_index(engine, id) >= 0
-        ? eng_object_typed_state(engine, id, CKPGUID_CAMERA) : NULL;
+        ? nmo_world_get(engine->world, id, NMO_CID_CAMERA) : NULL;
 }
 
 static eng_camera_state_t *eng_camera_override(nmo_engine_t *engine, nmo_object_id_t id, bool create)
@@ -221,7 +221,7 @@ void eng_set_camera_planes(nmo_engine_t *engine, nmo_object_id_t id, float near_
 
 bool nmo_engine_is_camera(const nmo_engine_t *engine, nmo_object_id_t camera)
 {
-    return engine != NULL && eng_object_typed_state(engine, camera, CKPGUID_CAMERA) != NULL;
+    return engine != NULL && nmo_world_get(engine->world, camera, NMO_CID_CAMERA) != NULL;
 }
 
 bool nmo_engine_is_target_camera(const nmo_engine_t *engine, nmo_object_id_t camera)

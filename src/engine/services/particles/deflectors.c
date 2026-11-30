@@ -374,7 +374,7 @@ static bool hit_object(nmo_engine_t *engine, int32_t at, const float prev[3], co
         nmo_object_id_t mesh = nmo_engine_entity_mesh_id(engine, id);
         eng_mesh_copy_t *copy = mesh != 0 ? eng_mesh_copy_find(engine, mesh) : NULL;
         const nmo_mesh_state_t *mesh_state =
-            copy == NULL ? eng_object_typed_state(engine, mesh, CKPGUID_MESH) : NULL;
+            copy == NULL ? nmo_world_get(engine->world, mesh, NMO_CID_MESH) : NULL;
         const nmo_face_t *faces = copy != NULL ? eng_mesh_copy_faces(engine, copy)
                                                : mesh_state != NULL ? mesh_state->faces : NULL;
         if (faces != NULL) {

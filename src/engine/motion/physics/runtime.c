@@ -1580,10 +1580,7 @@ static void physics_step(nmo_engine_t *engine)
 
 static const nmo_mesh_state_t *mesh_state(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    nmo_object_t *object = id != 0 ? eng_find_object(engine, id) : NULL;
-    return object != NULL ? (const nmo_mesh_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(
-                                engine->types, object, CKPGUID_MESH)
-                          : NULL;
+    return id != 0 ? nmo_world_get(engine->world, id, NMO_CID_MESH) : NULL;
 }
 
 #define PHYSICS_COLLISION_GROUP_CAPACITY 8 /* Including the string terminator in IVP. */

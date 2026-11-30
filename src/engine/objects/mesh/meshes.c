@@ -40,7 +40,7 @@ void eng_release_mesh_copy(eng_mesh_copy_t *copy)
 nmo_object_id_t nmo_engine_entity_mesh_id(const nmo_engine_t *engine, nmo_object_id_t entity)
 {
     const nmo_3dentity_state_t *state =
-        engine != NULL ? eng_object_typed_state(engine, entity, CKPGUID_3DENTITY) : NULL;
+        engine != NULL ? nmo_world_get(engine->world, entity, NMO_CID_3DENTITY) : NULL;
     return state != NULL ? eng_object_ref(engine, entity, &state->current_mesh) : 0;
 }
 
@@ -50,7 +50,7 @@ nmo_object_id_t nmo_engine_entity_mesh_id(const nmo_engine_t *engine, nmo_object
 
 const nmo_mesh_state_t *eng_mesh_state(const nmo_engine_t *engine, nmo_object_id_t mesh)
 {
-    return (const nmo_mesh_state_t *)eng_object_typed_state(engine, mesh, CKPGUID_MESH);
+    return (const nmo_mesh_state_t *)nmo_world_get(engine->world, mesh, NMO_CID_MESH);
 }
 
 eng_mesh_copy_t *eng_mesh_copy_find(const nmo_engine_t *engine, nmo_object_id_t mesh)
@@ -1015,12 +1015,9 @@ nmo_object_id_t eng_create_mesh(nmo_engine_t *engine, const char *name, int32_t 
 static nmo_3dentity_state_t *eng_entity_state_of(nmo_engine_t *engine, nmo_object_id_t entity,
                                                  const eng_module_t **module)
 {
-    nmo_object_t *object = entity != 0 ? eng_find_object(engine, entity) : NULL;
-    *module = object != NULL ? eng_module_of(engine, entity, NULL) : NULL;
-    return object != NULL && *module != NULL
-        ? (nmo_3dentity_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(engine->types, object,
-                                                                                    CKPGUID_3DENTITY)
-        : NULL;
+    bool exists = nmo_world_has(engine->world, entity);
+    *module = exists ? eng_module_of(engine, entity, NULL) : NULL;
+    return exists && *module != NULL ? nmo_world_get_mut(engine->world, entity, NMO_CID_3DENTITY) : NULL;
 }
 
 int32_t eng_entity_mesh_count(nmo_engine_t *engine, nmo_object_id_t entity)
@@ -1111,10 +1108,7 @@ bool eng_mesh_sphere(nmo_engine_t *engine, nmo_object_id_t mesh_id, eng_vector_t
 
 static const nmo_mesh_state_t *public_mesh(const nmo_engine_t *engine, nmo_object_id_t id)
 {
-    nmo_object_t *object = engine != NULL && id != 0 ? eng_find_object(engine, id) : NULL;
-    return object != NULL ? (const nmo_mesh_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(
-                                engine->types, object, CKPGUID_MESH)
-                          : NULL;
+    return engine != NULL && id != 0 ? nmo_world_get(engine->world, id, NMO_CID_MESH) : NULL;
 }
 
 int32_t nmo_engine_mesh_vertex_count(const nmo_engine_t *engine, nmo_object_id_t mesh)
