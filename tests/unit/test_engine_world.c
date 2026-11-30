@@ -681,13 +681,39 @@ TEST(engine_world, structure_calls_are_refused)
     nmo_component_id_t c = 0;
     ASSERT_EQ(NMO_ERR_NOT_SUPPORTED, nmo_world_reserve(f.world, 4, &first));
     ASSERT_EQ(NMO_ERR_NOT_SUPPORTED, nmo_world_add(f.world, 1, NMO_CID_GROUP, NULL));
-    ASSERT_EQ(NMO_ERR_NOT_SUPPORTED, nmo_world_remove(f.world, 1));
     ASSERT_EQ(NMO_ERR_NOT_SUPPORTED, nmo_world_register_component(f.world, &(nmo_component_desc_t){
         .kind = NMO_COMPONENT_SPARSE, .size = 4}, &c));
     ASSERT_NULL(nmo_world_sparse_ensure(f.world, 1, NMO_WORLD_CLASS_LIMIT));
     nmo_world_source_t source; /* its references hold document IDs: no source */
     ASSERT_EQ(NMO_ERR_NOT_SUPPORTED, nmo_world_object_source(f.world, 0, 0, &source));
     ASSERT_EQ(NMO_ERR_NOT_SUPPORTED, nmo_world_sparse_remove(f.world, 1, NMO_WORLD_CLASS_LIMIT));
+    world_fixture_close(&f);
+}
+
+/* Over the documents a load finds the objects where the engine put them, and a removal takes an
+   object out of its document */
+TEST(engine_world, loads_and_removals_reach_the_documents)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    world_fixture_t f = {0};
+    ASSERT_TRUE(world_fixture_open(&f));
+    const eng_module_t *module = &f.engine->modules.data[0];
+    nmo_object_id_t first = 0;
+    nmo_world_load_desc_t window = {.repository = module->repo, .first = module->first_local,
+                                    .last = module->last_local};
+    ASSERT_EQ(NMO_OK, nmo_world_load(f.world, &window, &first));
+    ASSERT_EQ(eng_module_id(module, module->first_local), first);
+    window.at = 77;
+    ASSERT_EQ(NMO_OK, nmo_world_load(f.world, &window, &first));
+    ASSERT_EQ(77u, first);
+    nmo_object_id_t id = named_object(f.engine, 0), local = 0;
+    ASSERT_TRUE(id != 0);
+    ASSERT_TRUE(eng_module_of(f.engine, id, &local) == module);
+    ASSERT_EQ(NMO_OK, nmo_world_remove(f.world, id));
+    ASSERT_FALSE(nmo_world_has(f.world, id));
+    ASSERT_NULL(nmo_object_repository_find_by_id(module->repo, local));
+    ASSERT_EQ(NMO_ERR_NOT_FOUND, nmo_world_remove(f.world, id));
+    ASSERT_EQ(NMO_ERR_NOT_FOUND, nmo_world_remove(f.world, 0));
     world_fixture_close(&f);
 }
 
@@ -732,5 +758,6 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_world, an_empty_document_takes_no_window);
     REGISTER_TEST(engine_world, nothing_is_checked_without_the_option);
     REGISTER_TEST(engine_world, structure_calls_are_refused);
+    REGISTER_TEST(engine_world, loads_and_removals_reach_the_documents);
     REGISTER_TEST(engine_world, no_world_answers_nothing);
 TEST_MAIN_END()

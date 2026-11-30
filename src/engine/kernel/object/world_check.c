@@ -101,18 +101,6 @@ static bool storage_has(const eng_world_check_t *check, const nmo_engine_t *engi
 
 /* ---- keeping the storage world in step ---- */
 
-/* A module's references: its document's IDs as the engine maps them */
-typedef struct module_map {
-    const nmo_engine_t *engine;
-    int32_t module;
-} module_map_t;
-
-static nmo_object_id_t map_local(void *user, nmo_object_id_t local)
-{
-    const module_map_t *map = user;
-    return eng_module_id(&map->engine->modules.data[map->module], local);
-}
-
 static bool is_dirty(const eng_world_check_t *check, nmo_object_id_t id)
 {
     for (size_t i = 0; i < check->dirty_count; i++) {
@@ -150,9 +138,9 @@ static void copy_again(eng_world_check_t *check, const nmo_engine_t *engine, nmo
     const nmo_object_t *object =
         module != NULL ? nmo_object_repository_find_by_id(module->repo, local) : NULL;
     if (object == NULL || !nmo_world_has(check->storage, id)) return;
-    module_map_t map = {engine, (int32_t)(module - engine->modules.data)};
+    eng_module_map_t map = {engine, (int32_t)(module - engine->modules.data)};
     nmo_status_t status =
-        nmo_world_storage_copy_state(check->storage, id, object, map_local, &map);
+        nmo_world_storage_copy_state(check->storage, id, object, eng_module_map_id, &map);
     if (status != NMO_OK) differ(check, "state copy", id, "status %d", (int)status);
 }
 
@@ -164,59 +152,7 @@ void eng_world_check_frame_end(nmo_engine_t *engine)
     check->dirty_count = 0;
 }
 
-/* Load the module's objects [first, last] into the storage world, `at` as for a load */
-static nmo_status_t load_range(eng_world_check_t *check, const nmo_engine_t *engine,
-                               int32_t index, nmo_object_id_t first, nmo_object_id_t last,
-                               nmo_object_id_t at, nmo_object_id_t *out_first)
-{
-    const eng_module_t *module = &engine->modules.data[index];
-    if (module->repo == NULL) {
-        return at == 0 ? nmo_world_reserve(check->storage, last - first + 1u, out_first)
-                       : NMO_OK;
-    }
-    module_map_t map = {engine, index};
-    nmo_world_load_desc_t desc = {
-        .repository = module->repo, .first = first, .last = last, .at = at,
-        .map = map_local, .user = &map,
-    };
-    return nmo_world_load(check->storage, &desc, out_first);
-}
-
-void eng_world_check_module(nmo_engine_t *engine, int32_t index)
-{
-    eng_world_check_t *check = mirroring(engine);
-    const eng_module_t *module = &engine->modules.data[index];
-    /* An empty document's module takes no IDs */
-    if (check == NULL || module->last_local < module->first_local) return;
-    nmo_object_id_t expected = module->offset + module->first_local, first = 0;
-    nmo_status_t status = load_range(check, engine, index, module->first_local,
-                                     module->last_local, 0, &first);
-    if (status != NMO_OK || first != expected) {
-        differ(check, "module window", expected, "storage window %u, status %d", first,
-               (int)status);
-        check->broken = true;
-    }
-}
-
-void eng_world_check_objects(nmo_engine_t *engine, int32_t index, nmo_object_id_t first,
-                             nmo_object_id_t last)
-{
-    eng_world_check_t *check = mirroring(engine);
-    if (check == NULL) return;
-    nmo_object_id_t at = eng_module_id(&engine->modules.data[index], first), out = 0;
-    nmo_status_t status = load_range(check, engine, index, first, last, at, &out);
-    if (status != NMO_OK) differ(check, "new objects", at, "status %d", (int)status);
-}
-
-void eng_world_check_discard(nmo_engine_t *engine, nmo_object_id_t id)
-{
-    eng_world_check_t *check = mirroring(engine);
-    if (check == NULL) return;
-    nmo_status_t status = nmo_world_remove(check->storage, id);
-    if (status != NMO_OK) differ(check, "discard", id, "status %d", (int)status);
-}
-
-void eng_world_check_rename(nmo_engine_t *engine, nmo_object_id_t id, const char *name)
+static void check_rename(nmo_engine_t *engine, nmo_object_id_t id, const char *name)
 {
     eng_world_check_t *check = mirroring(engine);
     if (check == NULL) return;
@@ -504,6 +440,35 @@ static bool check_writable(nmo_world_t *world, nmo_object_id_t id)
     return writable;
 }
 
+/* A module's window or the objects made or copied into one: the storage world loads them too, at
+   the same IDs (a window it reserves must start where the documents' does) */
+static nmo_status_t check_load(nmo_world_t *world, const nmo_world_load_desc_t *desc,
+                               nmo_object_id_t *out_first)
+{
+    nmo_status_t status = documents->load(world, desc, out_first);
+    eng_world_check_t *check = mirroring(engine_of(world));
+    if (status != NMO_OK || check == NULL) return status;
+    nmo_object_id_t first = 0;
+    nmo_status_t mirrored = nmo_world_load(check->storage, desc, &first);
+    if (mirrored != NMO_OK || first != *out_first) {
+        differ(check, desc->at == 0 ? "module window" : "new objects", *out_first,
+               "storage %u, status %d", first, (int)mirrored);
+        if (desc->at == 0) check->broken = true;
+    }
+    return status;
+}
+
+/* An object taken out of its document leaves the storage world too */
+static nmo_status_t check_remove(nmo_world_t *world, nmo_object_id_t id)
+{
+    nmo_status_t status = documents->remove(world, id);
+    eng_world_check_t *check = mirroring(engine_of(world));
+    if (status != NMO_OK || check == NULL) return status;
+    nmo_status_t mirrored = nmo_world_remove(check->storage, id);
+    if (mirrored != NMO_OK) differ(check, "discard", id, "status %d", (int)mirrored);
+    return status;
+}
+
 static bool check_writable_in_place(nmo_world_t *world, nmo_object_id_t id)
 {
     bool writable = documents->writable_in_place(world, id);
@@ -523,7 +488,7 @@ static nmo_arena_t *check_arena(nmo_world_t *world, nmo_object_id_t id)
 static nmo_status_t check_set_name(nmo_world_t *world, nmo_object_id_t id, const char *name)
 {
     nmo_status_t status = documents->set_name(world, id, name);
-    if (status == NMO_OK) eng_world_check_rename(engine_of(world), id, name);
+    if (status == NMO_OK) check_rename(engine_of(world), id, name);
     return status;
 }
 
@@ -566,6 +531,8 @@ static const nmo_world_backend_t check_backend = {
     .arena = check_arena,
     .set_name = check_set_name,
     .set_flags = check_set_flags,
+    .load = check_load,
+    .remove = check_remove,
     .destroy = check_destroy,
 };
 

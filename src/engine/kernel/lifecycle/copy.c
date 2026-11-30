@@ -519,8 +519,7 @@ static int32_t copies_module(nmo_engine_t *engine, int32_t source, nmo_object_id
     eng_module_t *origin = &engine->modules.data[source];
     if (eng_module_has(origin, first) && eng_module_has(origin, last)) {
         if (rebuild_model(origin) != NMO_OK) return -1;
-        eng_world_check_objects(engine, source, first, last);
-        return source;
+        return eng_world_load_range(engine, source, first, last, false) == NMO_OK ? source : -1;
     }
     eng_module_t module;
     memset(&module, 0, sizeof(module));
@@ -548,8 +547,8 @@ static int32_t copies_module(nmo_engine_t *engine, int32_t source, nmo_object_id
         return -1;
     }
     *slot = module;
-    eng_world_check_module(engine, (int32_t)engine->modules.count - 1);
-    return (int32_t)engine->modules.count - 1;
+    int32_t index = (int32_t)engine->modules.count - 1;
+    return eng_world_load_range(engine, index, first, last, true) == NMO_OK ? index : -1;
 }
 
 nmo_object_id_t eng_create_related_object_with_options(nmo_engine_t *engine, nmo_object_id_t model,

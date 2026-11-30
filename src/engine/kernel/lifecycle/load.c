@@ -198,8 +198,10 @@ static nmo_status_t module_open(nmo_engine_t *engine, nmo_document_t *document,
     module->limit = offset + highest;
     module->first_local = 1;
     module->last_local = highest;
-    eng_world_check_module(engine, index);
-    nmo_status_t status = nmo_script_model_build(document, engine->region_storage, &module->model);
+    nmo_status_t status = eng_world_load_range(engine, index, 1, highest, true);
+    if (status == NMO_OK) {
+        status = nmo_script_model_build(document, engine->region_storage, &engine->modules.data[index].model);
+    }
     if (status == NMO_OK) {
         status = module_map_messages(engine, &engine->modules.data[index], file, first);
     }
@@ -315,9 +317,11 @@ static nmo_status_t module_load(nmo_engine_t *engine, const char *path, int32_t 
         module->limit = offset + shared->highest_id;
         module->first_local = 1;
         module->last_local = shared->highest_id;
-        eng_world_check_module(engine, index);
-        status = module_map_message_list(engine, &engine->modules.data[index],
-                                         shared->message_names, shared->message_name_count, first);
+        status = eng_world_load_range(engine, index, 1, shared->highest_id, true);
+        if (status == NMO_OK) {
+            status = module_map_message_list(engine, &engine->modules.data[index],
+                                             shared->message_names, shared->message_name_count, first);
+        }
         if (status == NMO_OK) {
             status = module_map_attribute_state(engine, &engine->modules.data[index],
                                                 &shared->attributes, first);

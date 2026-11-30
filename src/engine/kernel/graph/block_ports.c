@@ -50,22 +50,10 @@ bool eng_block_append_io(nmo_engine_block_t *block, bool output, const char *nam
     return true;
 }
 
+/* Out of the world; hidden when its document is shared and keeps it */
 static void discard_staged_object(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    nmo_object_id_t local = 0;
-    const eng_module_t *module = eng_module_of(engine, id, &local);
-    nmo_document_live_t *live =
-        module != NULL ? engine->modules.data[eng_module_owner_index(engine, module)].live : NULL;
-    nmo_object_t *object = NULL;
-    if (live != NULL && nmo_document_live_discard_object(live, local) == NMO_OK) {
-        eng_world_check_discard(engine, id);
-        return;
-    }
-    if (live == NULL && module != NULL && module->shared == NULL &&
-        nmo_object_repository_take(module->repo, local, &object) == NMO_OK) {
-        nmo_object_destroy(object);
-        eng_world_check_discard(engine, id);
-    } else {
+    if (nmo_world_remove(engine->world, id) != NMO_OK) {
         (void)eng_map_put(&engine->destroyed, id, 1);
     }
 }

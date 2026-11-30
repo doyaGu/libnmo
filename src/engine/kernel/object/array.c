@@ -2097,11 +2097,7 @@ bool eng_reserve_array_shortcut_values(eng_array_shortcut_copy_t *copies, size_t
 
 static void discard_shortcut_object(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    nmo_object_id_t local;
-    const eng_module_t *module = eng_module_of(engine, id, &local);
-    if (module != NULL && nmo_object_repository_remove(module->repo, local) == NMO_OK) {
-        eng_world_check_discard(engine, id);
-    }
+    (void)nmo_world_remove(engine->world, id);
 }
 
 static void release_shortcut_copies(nmo_engine_t *engine, eng_array_shortcut_copy_t *copies)

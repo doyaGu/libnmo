@@ -201,6 +201,28 @@ nmo_object_id_t eng_module_id_outside(const eng_module_t *module, nmo_object_id_
     return local + module->offset;
 }
 
+nmo_object_id_t eng_module_map_id(void *user, nmo_object_id_t local)
+{
+    const eng_module_map_t *map = user;
+    return eng_module_id(&map->engine->modules.data[map->module], local);
+}
+
+nmo_status_t eng_world_load_range(nmo_engine_t *engine, int32_t module, nmo_object_id_t first,
+                                  nmo_object_id_t last, bool window)
+{
+    const eng_module_t *m = &engine->modules.data[module];
+    /* An empty document's module takes no IDs */
+    if (m->repo == NULL || first == 0 || last < first) return NMO_OK;
+    eng_module_map_t map = {engine, module};
+    nmo_world_load_desc_t desc = {
+        .repository = m->repo, .first = first, .last = last,
+        .at = window ? 0u : eng_module_id(m, first), .map = eng_module_map_id, .user = &map,
+    };
+    nmo_object_id_t at = 0;
+    nmo_status_t status = nmo_world_load(engine->world, &desc, &at);
+    return status == NMO_OK && at != eng_module_id(m, first) ? NMO_ERR_INVALID_STATE : status;
+}
+
 eng_range_t eng_module_range(const nmo_engine_t *engine, int32_t module)
 {
     const eng_module_t *m = &engine->modules.data[module];
@@ -383,7 +405,9 @@ nmo_object_id_t eng_create_runtime_object(nmo_engine_t *engine, uint32_t class_i
         module->created = true;
         module->document = document;
         module->live = live;
-        eng_world_check_module(engine, index);
+        if (eng_world_load_range(engine, index, module->first_local, module->last_local, true) != NMO_OK) {
+            return 0;
+        }
     }
     eng_module_t *module = &engine->modules.data[index];
     nmo_object_id_t local = 0;
@@ -393,7 +417,7 @@ nmo_object_id_t eng_create_runtime_object(nmo_engine_t *engine, uint32_t class_i
         return 0;
     }
     nmo_object_id_t id = module->offset + local;
-    eng_world_check_objects(engine, index, local, local);
+    if (eng_world_load_range(engine, index, local, local, false) != NMO_OK) return 0;
     eng_object_kinds_created(engine, class_id, id);
     return id;
 }

@@ -287,6 +287,44 @@ static nmo_status_t document_set_name(nmo_world_t *world, nmo_object_id_t id, co
     return status == NMO_OK ? nmo_object_repository_rename(repo, local, name) : status;
 }
 
+/* The documents hold the objects already, in the windows the engine gave their modules: a load
+   answers where the first one is. A new window (`at` 0) is the one the engine opened last over
+   the repository: a document loaded twice has two */
+static nmo_status_t document_load(nmo_world_t *world, const nmo_world_load_desc_t *desc,
+                                  nmo_object_id_t *out_first)
+{
+    const nmo_engine_t *engine = engine_of(world);
+    if (desc->at != 0) {
+        *out_first = desc->at;
+        return NMO_OK;
+    }
+    for (size_t i = engine->modules.count; i-- > 0;) {
+        const eng_module_t *module = &engine->modules.data[i];
+        if (module->repo == desc->repository && eng_module_has(module, desc->first)) {
+            *out_first = eng_module_id(module, desc->first);
+            return NMO_OK;
+        }
+    }
+    return NMO_ERR_NOT_FOUND;
+}
+
+/* Out of its document: one the engine owns discards it, one the engine alone holds gives it up; a
+   shared document keeps it (NMO_ERR_NOT_SUPPORTED: the engine hides it instead) */
+static nmo_status_t document_remove(nmo_world_t *world, nmo_object_id_t id)
+{
+    nmo_engine_t *engine = world->impl;
+    nmo_object_id_t local = 0;
+    const eng_module_t *module = eng_module_of(engine, id, &local);
+    if (module == NULL) return NMO_ERR_NOT_FOUND;
+    nmo_document_live_t *live = engine->modules.data[eng_module_owner_index(engine, module)].live;
+    if (live != NULL) return nmo_document_live_discard_object(live, local);
+    if (module->shared != NULL) return NMO_ERR_NOT_SUPPORTED;
+    nmo_object_t *object = NULL;
+    nmo_status_t status = nmo_object_repository_take(module->repo, local, &object);
+    if (status == NMO_OK) nmo_object_destroy(object);
+    return status;
+}
+
 static nmo_status_t document_set_flags(nmo_world_t *world, nmo_object_id_t id, uint32_t flags)
 {
     nmo_engine_t *engine = world->impl;
@@ -313,4 +351,6 @@ const nmo_world_backend_t eng_document_world_backend = {
     .arena = document_arena,
     .set_name = document_set_name,
     .set_flags = document_set_flags,
+    .load = document_load,
+    .remove = document_remove,
 };

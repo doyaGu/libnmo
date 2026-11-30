@@ -126,18 +126,22 @@ const void *eng_object_typed_state(const nmo_engine_t *engine, nmo_object_id_t i
    and walked as eng_find_object and eng_objects_of_class find and walk them */
 extern const nmo_world_backend_t eng_document_world_backend;
 /* The engine's world (kernel/object/world_check.c): over the documents, with the storage world
-   beside it under NMO_ENGINE_CHECK_WORLD. The calls below keep that storage world in step and
-   do nothing without the check: a module's window and objects once it is set up, objects made
-   or copied into a module's window, an object taken out of its document, a rename, and the end
-   of a frame (written states are copied). */
+   beside it under NMO_ENGINE_CHECK_WORLD, which every load, removal and rename through the world
+   keeps in step. At the end of a frame the states written through it are copied again (nothing
+   without the check). */
 typedef struct eng_world_check eng_world_check_t;
 nmo_status_t eng_world_open(nmo_engine_t *engine);
-void eng_world_check_module(nmo_engine_t *engine, int32_t module);
-void eng_world_check_objects(nmo_engine_t *engine, int32_t module, nmo_object_id_t first,
-                             nmo_object_id_t last);
-void eng_world_check_discard(nmo_engine_t *engine, nmo_object_id_t id);
-void eng_world_check_rename(nmo_engine_t *engine, nmo_object_id_t id, const char *name);
 void eng_world_check_frame_end(nmo_engine_t *engine);
+/* A module's document IDs as the engine maps them, as an nmo_object_id_map_fn's user */
+typedef struct eng_module_map {
+    const nmo_engine_t *engine;
+    int32_t module;
+} eng_module_map_t;
+nmo_object_id_t eng_module_map_id(void *user, nmo_object_id_t local);
+/* Make the objects [first, last] of a module's document the world's (nmo_world_load): the whole
+   window once the module is set up (`window`), else objects made or copied into it since */
+nmo_status_t eng_world_load_range(nmo_engine_t *engine, int32_t module, nmo_object_id_t first,
+                                  nmo_object_id_t last, bool window);
 /* A world query over the objects of a loaded range, in engine order */
 nmo_world_query_desc_t eng_range_query(const nmo_engine_t *engine, const eng_range_t *range,
                                        nmo_class_id_t class_id, bool derived);
