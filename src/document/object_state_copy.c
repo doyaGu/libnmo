@@ -30,9 +30,27 @@ static bool holds_refs(const nmo_type_registry_t *types, const nmo_type_descript
         if (field->flags & (NMO_FIELD_REFERENCE | NMO_FIELD_REF_RECORD | NMO_FIELD_ID)) return true;
         if (field->flags & (NMO_FIELD_POINTER | NMO_FIELD_REPEATED)) return true;
         const nmo_type_descriptor_t *inner = nmo_type_query_find_by_guid(types, field->type_guid);
-        if (inner != NULL && inner != type && inner->field_count != 0 &&
-            holds_refs(types, inner, depth + 1)) {
-            return true;
+        if (inner == NULL || inner == type) continue;
+        if (inner->category & NMO_TYPE_CATEGORY_OBJECT_REF) return true;
+        if (inner->field_count != 0 && holds_refs(types, inner, depth + 1)) return true;
+    }
+    return false;
+}
+
+/* Whether a state of `type` points to anything: a pointer or repeated field at any level */
+static bool points_out(const nmo_type_descriptor_t *type)
+{
+    const nmo_type_descriptor_ext_t *ext = type->ext;
+    bool layered = ext != NULL && ext->hierarchy != NULL && ext->hierarchy_depth > 0;
+    size_t levels = layered ? ext->hierarchy_depth : 1u;
+    for (size_t level = 0; level < levels; level++) {
+        const nmo_type_descriptor_t *layer = layered ? ext->hierarchy[level] : type;
+        for (size_t i = 0; layer != NULL && i < layer->field_count; i++) {
+            const nmo_type_field_t *field = &layer->fields[i];
+            if ((field->flags & (NMO_FIELD_POINTER | NMO_FIELD_REPEATED)) &&
+                !nmo_field_is_base_embedding(layer, field)) {
+                return true;
+            }
         }
     }
     return false;
@@ -102,8 +120,10 @@ nmo_status_t nmo_object_state_copy(const nmo_type_registry_t *types,
     if (source->state_size > capacity) return NMO_ERR_INVALID_ARGUMENT;
     const nmo_type_descriptor_t *type = nmo_type_query_find_for_object(types, source);
     if (type == NULL) return NMO_ERR_NOT_FOUND;
-    /* A type without a copy of its own owns no allocation: its bytes are the whole state */
+    /* A type without a copy of its own is copied byte for byte, which is only a copy when the
+       state points to nothing: else mapping its references would write the source's arrays */
     if (type->vtable == NULL || type->vtable->copy == NULL) {
+        if (points_out(type)) return NMO_ERR_NOT_SUPPORTED;
         memcpy(out_state, source->state, source->state_size);
         return nmo_runtime_map_refs(type, out_state, map, user);
     }

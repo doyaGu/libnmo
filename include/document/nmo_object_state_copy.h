@@ -43,13 +43,24 @@ typedef nmo_object_id_t (*nmo_object_id_map_fn)(void *user, nmo_object_id_t id);
 #define NMO_OBJECT_STATE_COPY_SHARE (1u << 0)
 
 /**
- * Copy `source`'s state into `out_state`, which holds `capacity` zeroed bytes.
+ * @brief Copy an object's state with its references mapped.
+ *
  * Everything the copy owns is allocated in `arena`, and every resolved
  * reference in it (`id`, not `raw_id`) and every stored object ID is mapped
- * through `map`. `flags`: NMO_OBJECT_STATE_COPY_* (0 copies everything).
- * NMO_ERR_NOT_FOUND for an object without state or type,
- * NMO_ERR_INVALID_ARGUMENT when the state does not fit; on failure `out_state`
- * may hold part of a copy, whose allocations stay in `arena`.
+ * through `map`. On failure `out_state` may hold part of a copy, whose
+ * allocations stay in `arena`.
+ *
+ * @param types The registry the object's type is in
+ * @param source The object to copy (its state is only read)
+ * @param arena Where the copy's allocations go
+ * @param map The ID each referenced object takes; called for every stored ID
+ * @param user Passed to `map`
+ * @param flags NMO_OBJECT_STATE_COPY_* (0 copies everything)
+ * @param out_state `capacity` zeroed bytes that receive the copy
+ * @param capacity Bytes at `out_state`
+ * @return NMO_OK; NMO_ERR_NOT_FOUND for an object without state or type;
+ *         NMO_ERR_INVALID_ARGUMENT when the state does not fit;
+ *         NMO_ERR_NOT_SUPPORTED for a type with pointers but no copy of its own
  */
 NMO_API nmo_status_t nmo_object_state_copy(const nmo_type_registry_t *types,
                                            const nmo_object_t *source, nmo_arena_t *arena,
