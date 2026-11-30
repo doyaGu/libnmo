@@ -48,6 +48,7 @@ endif()
 option(NMO_ENABLE_X87_EMULATION "Match historical CK2 parameter floating-point results" OFF)
 option(NMO_ENABLE_SIMD "Enable SIMD optimizations" OFF)
 option(NMO_BUILD_SHARED "Build shared library" OFF)
+option(NMO_USE_CCACHE "Use ccache as compiler launcher when available" ON)
 option(NMO_MINGW_STATIC_RUNTIME "Link MinGW CLI executables with the static runtime" OFF)
 
 # Sanitizers are great for catching memory issues, but aren't available on all
@@ -70,6 +71,8 @@ endif()
 if(EMSCRIPTEN)
     add_link_options(-sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=8MB)
 endif()
+
+set(NMO_SANITIZERS_ACTIVE OFF)
 
 # Compiler flags
 if(MSVC)
@@ -96,6 +99,7 @@ else()
             unset(CMAKE_REQUIRED_LINK_OPTIONS)
 
             if(NMO_SANITIZERS_AVAILABLE)
+                set(NMO_SANITIZERS_ACTIVE ON)
                 add_compile_options(-fsanitize=address -fsanitize=undefined)
                 add_link_options(-fsanitize=address -fsanitize=undefined)
             else()
@@ -137,8 +141,80 @@ if(NMO_BUILD_FUZZERS)
     if(NOT NMO_LIBFUZZER_AVAILABLE)
         message(FATAL_ERROR "NMO_BUILD_FUZZERS is ON, but ${CMAKE_C_COMPILER} cannot link with -fsanitize=fuzzer")
     endif()
+    set(NMO_SANITIZERS_ACTIVE ON)
     add_compile_options(-fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=undefined -g)
     add_link_options(-fsanitize=address,undefined)
+endif()
+
+# Automatically enable ccache when installed, unless the caller already set a
+# compiler launcher or opted out with -DNMO_USE_CCACHE=OFF. In sandboxes where
+# ccache's default cache directory is not writable, fall back to a shared temp
+# cache directory so builds stay cached without failing on permissions.
+if(NMO_USE_CCACHE AND NOT EMSCRIPTEN
+        AND NOT CMAKE_C_COMPILER_LAUNCHER AND NOT CMAKE_CXX_COMPILER_LAUNCHER)
+    find_program(NMO_CCACHE_PROGRAM ccache)
+    if(NMO_CCACHE_PROGRAM)
+        set(_nmo_ccache_launcher "")
+        string(MD5 _nmo_ccache_probe_id "${CMAKE_BINARY_DIR}")
+        execute_process(
+            COMMAND "${NMO_CCACHE_PROGRAM}" --get-config cache_dir
+            OUTPUT_VARIABLE _nmo_ccache_dir
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+            ERROR_QUIET
+            RESULT_VARIABLE _nmo_ccache_cfg_rc
+        )
+        if(_nmo_ccache_cfg_rc EQUAL 0 AND _nmo_ccache_dir)
+            execute_process(
+                COMMAND "${CMAKE_COMMAND}" -E make_directory "${_nmo_ccache_dir}"
+                RESULT_VARIABLE _nmo_ccache_mkdir_rc
+                ERROR_QUIET
+            )
+            if(_nmo_ccache_mkdir_rc EQUAL 0)
+                set(_nmo_ccache_probe "${_nmo_ccache_dir}/.nmo_ccache_probe_${_nmo_ccache_probe_id}")
+                execute_process(
+                    COMMAND "${CMAKE_COMMAND}" -E touch "${_nmo_ccache_probe}"
+                    RESULT_VARIABLE _nmo_ccache_touch_rc
+                    ERROR_QUIET
+                )
+                if(_nmo_ccache_touch_rc EQUAL 0)
+                    file(REMOVE "${_nmo_ccache_probe}")
+                    set(_nmo_ccache_launcher "${NMO_CCACHE_PROGRAM}")
+                endif()
+            endif()
+        endif()
+        if(NOT _nmo_ccache_launcher AND UNIX)
+            set(_nmo_ccache_fallback "/tmp/libnmo-ccache")
+            execute_process(
+                COMMAND "${CMAKE_COMMAND}" -E make_directory "${_nmo_ccache_fallback}"
+                RESULT_VARIABLE _nmo_ccache_fb_mkdir_rc
+                ERROR_QUIET
+            )
+            if(_nmo_ccache_fb_mkdir_rc EQUAL 0)
+                set(_nmo_ccache_fb_probe "${_nmo_ccache_fallback}/.nmo_ccache_probe_${_nmo_ccache_probe_id}")
+                execute_process(
+                    COMMAND "${CMAKE_COMMAND}" -E touch "${_nmo_ccache_fb_probe}"
+                    RESULT_VARIABLE _nmo_ccache_fb_touch_rc
+                    ERROR_QUIET
+                )
+                if(_nmo_ccache_fb_touch_rc EQUAL 0)
+                    file(REMOVE "${_nmo_ccache_fb_probe}")
+                    find_program(_nmo_env_program env)
+                    if(_nmo_env_program)
+                        set(_nmo_ccache_launcher "${_nmo_env_program};CCACHE_DIR=${_nmo_ccache_fallback};${NMO_CCACHE_PROGRAM}")
+                    else()
+                        set(_nmo_ccache_launcher "${CMAKE_COMMAND};-E;env;CCACHE_DIR=${_nmo_ccache_fallback};${NMO_CCACHE_PROGRAM}")
+                    endif()
+                endif()
+            endif()
+        endif()
+        if(_nmo_ccache_launcher)
+            set(CMAKE_C_COMPILER_LAUNCHER "${_nmo_ccache_launcher}")
+            set(CMAKE_CXX_COMPILER_LAUNCHER "${_nmo_ccache_launcher}")
+            message(STATUS "Using ccache compiler launcher: ${_nmo_ccache_launcher}")
+        else()
+            message(STATUS "ccache found at ${NMO_CCACHE_PROGRAM}, but cache directory is not writable; skipping")
+        endif()
+    endif()
 endif()
 
 # Find bundled third-party dependencies through one shared entrypoint.
@@ -735,6 +811,9 @@ message(STATUS "  Build examples: ${NMO_BUILD_EXAMPLES}")
 message(STATUS "  Build engine:  ${NMO_BUILD_ENGINE}")
 message(STATUS "  Enable SIMD:   ${NMO_ENABLE_SIMD}")
 message(STATUS "  Build shared:  ${NMO_BUILD_SHARED}")
+if(CMAKE_C_COMPILER_LAUNCHER)
+    message(STATUS "  C launcher:    ${CMAKE_C_COMPILER_LAUNCHER}")
+endif()
 if(NMO_NEMOFLOW_SOURCE_DIR)
     message(STATUS "  NeMoFlow:      ${NMO_NEMOFLOW_SOURCE_DIR}")
 endif()

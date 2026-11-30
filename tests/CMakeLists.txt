@@ -4,6 +4,12 @@ if(EMSCRIPTEN)
     add_link_options(-sNODERAWFS=1)
 endif()
 
+# In shared builds, relinking ~300 test executables whenever a .c file inside
+# libnmo changes is unnecessary when headers did not change.
+if(NMO_BUILD_SHARED)
+    set(CMAKE_LINK_DEPENDS_NO_SHARED ON)
+endif()
+
 # Test framework
 add_library(test_framework STATIC test_framework.c)
 target_include_directories(test_framework PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
@@ -84,8 +90,10 @@ if(Python3_Interpreter_FOUND)
                 ${PROJECT_SOURCE_DIR}/tools/scripts/gen_lua_edit_bindings.py
                 --check
     )
-    # The Python binding loads the shared library (bindings/python)
-    if(NMO_BUILD_SHARED)
+    # The Python binding loads the shared library (bindings/python). Skip under
+    # AddressSanitizer because a non-sanitized Python interpreter aborts when
+    # dlopen()ing an ASan-instrumented libnmo.
+    if(NMO_BUILD_SHARED AND NOT NMO_SANITIZERS_ACTIVE)
         add_test(
             NAME test_python_binding
             COMMAND ${CMAKE_COMMAND} -E env
