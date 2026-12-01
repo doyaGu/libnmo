@@ -1539,10 +1539,11 @@ static nmo_status_t op_get_sound_file_name(nmo_engine_t *engine, eng_param_t *sr
 {
     (void)src2;
     const eng_sound_t *sound = param_sound(engine, src1);
-    if (sound == NULL || sound->file == NULL) {
+    const char *file = sound != NULL ? eng_sound_file(engine, sound->id) : NULL;
+    if (file == NULL) {
         return NMO_OK;
     }
-    return eng_param_write(engine, out, sound->file, strlen(sound->file) + 1u);
+    return eng_param_write(engine, out, file, strlen(file) + 1u);
 }
 
 /* CKIntGetFrequencyWaveSound: the samples a second of the file it plays */
@@ -1551,7 +1552,7 @@ static nmo_status_t op_get_sampling_rate(nmo_engine_t *engine, eng_param_t *src1
 {
     (void)src2;
     const eng_sound_t *sound = param_sound(engine, src1);
-    return sound != NULL ? write_u32(engine, out, eng_wave_sample_rate(engine, sound->file)) : NMO_OK;
+    return sound != NULL ? write_u32(engine, out, eng_wave_sample_rate(engine, eng_sound_file(engine, sound->id))) : NMO_OK;
 }
 
 static const nmo_wavesound_state_t *param_wavesound(nmo_engine_t *engine, const eng_param_t *param)
@@ -1712,7 +1713,8 @@ static nmo_status_t op_get_sound_length(nmo_engine_t *engine, eng_param_t *src1,
 {
     (void)src2;
     const eng_sound_t *sound = param_sound(engine, src1);
-    return sound != NULL ? write_float(engine, out, (float)(int64_t)sound->length) : NMO_OK;
+    const nmo_wavesound_state_t *state = sound != NULL ? eng_sound_state(engine, sound->id) : NULL;
+    return state != NULL ? write_float(engine, out, state->has_duration ? (float)state->duration : 0.0f) : NMO_OK;
 }
 
 /* CKWaveSound::GetSound3DInformation uses its own manager's listener and

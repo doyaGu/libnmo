@@ -176,7 +176,7 @@ static void set_source_tone(nmo_engine_t *engine, eng_sound_manager_ref_t manage
     size_t count = nmo_world_collect(engine->world, &of_class, &ids);
     for (size_t i = 0; i < count; ++i) {
         const eng_sound_t *sound = eng_sound(engine, ids[i]);
-        if (sound != NULL && sound->file != NULL && sound->length > 0.0f &&
+        if (sound != NULL && eng_sound_file(engine, ids[i]) != NULL && sound->length > 0.0f &&
             sound->manager.service != NULL) {
             manager.service->set_source_tone(engine, manager.state, ids[i], tone);
         }

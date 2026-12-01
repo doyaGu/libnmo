@@ -2452,7 +2452,7 @@ TEST(engine_media, rollback_restores_expired_sound_instances_and_their_source)
         ASSERT_EQ(1u, count);
         ASSERT_EQ(UINT32_MAX - key, voices[0].key);
         ASSERT_STR_EQ("parent.wav", voices[0].file);
-        ASSERT_STR_EQ("parent.wav", sound->file);
+        ASSERT_STR_EQ("parent.wav", eng_sound_file(f.engine, id));
     }
     nmo_region_image_destroy(root);
     fixture_end(&f);

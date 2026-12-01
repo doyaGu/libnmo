@@ -88,13 +88,6 @@ eng_sound_t *eng_sound(nmo_engine_t *engine, nmo_object_id_t id)
     sound->manager = eng_sound_manager(engine);
     sound->length = state != NULL && state->has_duration ? (float)state->duration : 0.0f;
     sound->equalization = 1.0f;
-    /* CKSound's file name, else the one older wave sounds kept */
-    if (state != NULL && state->base.file_name != NULL && state->base.file_name[0] != '\0') {
-        eng_sound_set_file(engine, sound, state->base.file_name);
-    } else if (state != NULL && state->has_wave_file_name && state->wave_file_name != NULL &&
-               state->wave_file_name[0] != '\0') {
-        eng_sound_set_file(engine, sound, state->wave_file_name);
-    }
     return sound;
 }
 
@@ -124,12 +117,25 @@ bool eng_copy_sound_manager(nmo_engine_t *engine, nmo_object_id_t original, nmo_
     return true;
 }
 
+const char *eng_sound_file(const nmo_engine_t *engine, nmo_object_id_t id)
+{
+    /* CKSound's file name, else the one older wave sounds kept */
+    const nmo_wavesound_state_t *state = eng_sound_state(engine, id);
+    if (state == NULL) return NULL;
+    if (state->base.file_name != NULL && state->base.file_name[0] != '\0') return state->base.file_name;
+    return state->has_wave_file_name && state->wave_file_name != NULL && state->wave_file_name[0] != '\0'
+        ? state->wave_file_name : NULL;
+}
+
 void eng_sound_set_file(nmo_engine_t *engine, eng_sound_t *sound, const char *name)
 {
-    char *copy = eng_storage_strdup(engine->region_storage, name);
-    if (copy != NULL) {
-        eng_storage_free(engine->region_storage, sound->file);
-        sound->file = copy;
+    /* CKSound::SetSoundFileName: the world's CKSound names it (the world's arena keeps the name) */
+    nmo_object_id_t id = sound->id;
+    nmo_arena_t *arena = eng_sound_state(engine, id) != NULL ? nmo_world_arena(engine->world, id) : NULL;
+    const char *copy = arena != NULL ? nmo_arena_strdup(arena, name) : NULL;
+    nmo_wavesound_state_t *state = copy != NULL ? nmo_world_get_mut(engine->world, id, NMO_CID_WAVESOUND) : NULL;
+    if (state != NULL) {
+        state->base.file_name = (char *)copy;
         ++sound->source_generation;
     }
 }
@@ -144,6 +150,12 @@ bool nmo_engine_sound_load(nmo_engine_t *engine, nmo_object_id_t id, const char 
     if (!(length >= 0.0f)) return false;
     sound->length = length;
     eng_sound_set_file(engine, sound, name);
+    /* CKWaveSound's duration, in whole milliseconds as it saves it */
+    nmo_wavesound_state_t *state = nmo_world_get_mut(engine->world, id, NMO_CID_WAVESOUND);
+    if (state != NULL) {
+        state->duration = (int32_t)length;
+        state->has_duration = 1;
+    }
     return true;
 }
 
@@ -158,9 +170,6 @@ static void free_sound_instances(nmo_engine_t *engine)
 static void free_sounds(nmo_engine_t *engine, void *manager_state)
 {
     (void)manager_state;
-    for (size_t i = 0; i < engine->audio.sounds.count; i++) {
-        eng_storage_free(engine->region_storage, engine->audio.sounds.data[i].file);
-    }
     eng_storage_free(engine->region_storage, engine->audio.sounds.data);
     free_sound_instances(engine);
     eng_storage_free(engine->region_storage, engine->audio.instances.data);
@@ -405,8 +414,9 @@ uint32_t eng_sound_play_instance(nmo_engine_t *engine, const eng_sound_t *sound,
             }
         }
     }
-    char *file = eng_storage_strdup(engine->region_storage, sound->file);
-    if (sound->file != NULL && file == NULL) {
+    const char *name = eng_sound_file(engine, sound->id);
+    char *file = eng_storage_strdup(engine->region_storage, name);
+    if (name != NULL && file == NULL) {
         return 0;
     }
     eng_sound_instance_t *instance = NULL;
@@ -589,10 +599,11 @@ const nmo_engine_voice_t *nmo_engine_voices_with_tones(nmo_engine_t *engine, siz
     for (size_t i = 0; i < engine->audio.sounds.count; i++) {
         const eng_sound_t *sound = &engine->audio.sounds.data[i];
         const nmo_wavesound_state_t *state = eng_sound_state(engine, sound->id);
-        if (!sound->playing || sound->file == NULL || state == NULL) continue;
+        const char *file = eng_sound_file(engine, sound->id);
+        if (!sound->playing || file == NULL || state == NULL) continue;
         nmo_engine_voice_t *voice = append_voice(engine, out_tones != NULL, sound->equalization);
         if (voice == NULL) continue;
-        *voice = (nmo_engine_voice_t){.key = sound->id, .sound = sound->id, .file = sound->file,
+        *voice = (nmo_engine_voice_t){.key = sound->id, .sound = sound->id, .file = file,
                                       .start = sound->starts, .position = sound->position,
                                       .gain = eng_sound_gain(engine, sound), .pitch = eng_sound_pitch(state),
                                       .pan = state->pan,
@@ -654,7 +665,7 @@ bool nmo_engine_sound_pcm(nmo_engine_t *engine, nmo_object_id_t sound_id,
         return false;
     }
     nmo_engine_sound_pcm_view_t view = {.position_ms = sound->position};
-    const eng_wave_t *wave = eng_wave(engine, sound->file);
+    const eng_wave_t *wave = eng_wave(engine, eng_sound_file(engine, sound_id));
     if (wave != NULL) {
         view.data = wave->data;
         view.size = wave->size;

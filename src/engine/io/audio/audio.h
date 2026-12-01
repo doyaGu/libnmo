@@ -41,8 +41,7 @@ typedef struct eng_sound_manager_ref {
 typedef struct eng_sound {
     nmo_object_id_t id;
     eng_sound_manager_ref_t manager; /* CKWaveSound caches its manager when created. */
-    char *file;       /* the wave file it names (Sound Load's, else the file's); NULL for none */
-    float length;     /* ms, as the file records it; 0 when it does not */
+    float length;     /* ms its wave plays: the file's duration, or what Sound Load's wave gives */
     float position;   /* ms since it started */
     float fade_left;  /* ms of fade out before it stops; 0 when not stopping */
     float fade_out;   /* the fade out's whole length */
@@ -125,6 +124,9 @@ nmo_wavesound_state_t *eng_sound_state_mut(nmo_engine_t *engine, nmo_object_id_t
 float eng_sound_pitch(const nmo_wavesound_state_t *state);
 /* CKWaveSound::GetType: its type bits, a background sound for none */
 uint32_t eng_sound_type(const nmo_wavesound_state_t *state);
+/* The wave file the sound plays (CKSound's file name, else an older wave sound's); NULL for none.
+   The world's, until the name changes. */
+const char *eng_sound_file(const nmo_engine_t *engine, nmo_object_id_t id);
 /* The object PositionSound attached the sound to; 0 for the world */
 nmo_object_id_t eng_sound_attached(const nmo_engine_t *engine, nmo_object_id_t id);
 bool eng_sound_set_attached(nmo_engine_t *engine, nmo_object_id_t id, nmo_object_id_t entity);
