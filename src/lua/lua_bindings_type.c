@@ -454,6 +454,7 @@ static int nmo_lua_type_value_roundtrip(lua_State *state)
                                         "Type is not available for value roundtrip");
     }
 
+    const char *source_text = luaL_checkstring(state, 3);
     if (type->size <= sizeof(stack_buffer)) {
         value = stack_buffer;
         memset(value, 0, type->size);
@@ -466,7 +467,6 @@ static int nmo_lua_type_value_roundtrip(lua_State *state)
         }
     }
 
-    const char *source_text = luaL_checkstring(state, 3);
     status = nmo_type_value_from_string(value, type, registry, source_text);
     if (status == NMO_OK) {
         status = nmo_type_value_dup(value, type, registry, &value_text);

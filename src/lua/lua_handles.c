@@ -5,13 +5,29 @@
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L && !defined(__STDC_NO_ATOMICS__)
+#include <stdatomic.h>
+typedef atomic_uint_fast64_t nmo_lua_atomic_u64_t;
+typedef atomic_bool nmo_lua_atomic_bool_t;
+#define NMO_LUA_ATOMIC_FETCH_INC_U64(ptr) atomic_fetch_add((ptr), (uint64_t)1u)
+#define NMO_LUA_ATOMIC_STORE_BOOL(ptr, val) atomic_store((ptr), (val))
+#define NMO_LUA_ATOMIC_LOAD_BOOL(ptr) atomic_load((ptr))
+#else
+typedef volatile uint64_t nmo_lua_atomic_u64_t;
+typedef volatile bool nmo_lua_atomic_bool_t;
+#define NMO_LUA_ATOMIC_FETCH_INC_U64(ptr) ((*(ptr))++)
+#define NMO_LUA_ATOMIC_STORE_BOOL(ptr, val) (*(ptr) = (val))
+#define NMO_LUA_ATOMIC_LOAD_BOOL(ptr) (*(ptr))
+#endif
 
 #include "lauxlib.h"
 
 struct nmo_lua_handle_scope {
     nmo_refcount_t refcount;
     uint64_t generation;
-    bool alive;
+    nmo_lua_atomic_bool_t alive;
 };
 
 typedef struct nmo_lua_handle_userdata {
@@ -23,7 +39,7 @@ typedef struct nmo_lua_handle_userdata {
     void *release_user_data;
 } nmo_lua_handle_userdata_t;
 
-static uint64_t g_next_scope_generation = 1;
+static nmo_lua_atomic_u64_t g_next_scope_generation = 1;
 
 static void nmo_lua_handle_scope_dispose(void *user_data)
 {
@@ -176,8 +192,8 @@ nmo_lua_handle_scope_t *nmo_lua_handle_scope_create(void)
     }
 
     nmo_refcount_init(&scope->refcount);
-    scope->generation = g_next_scope_generation++;
-    scope->alive = true;
+    scope->generation = (uint64_t)NMO_LUA_ATOMIC_FETCH_INC_U64(&g_next_scope_generation);
+    NMO_LUA_ATOMIC_STORE_BOOL(&scope->alive, true);
     nmo_last_error_clear();
     return scope;
 }
@@ -205,12 +221,12 @@ void nmo_lua_handle_scope_invalidate(nmo_lua_handle_scope_t *scope)
     if (scope == NULL) {
         return;
     }
-    scope->alive = false;
+    NMO_LUA_ATOMIC_STORE_BOOL(&scope->alive, false);
 }
 
 bool nmo_lua_handle_scope_is_alive(const nmo_lua_handle_scope_t *scope)
 {
-    return scope != NULL && scope->alive;
+    return scope != NULL && NMO_LUA_ATOMIC_LOAD_BOOL(&scope->alive);
 }
 
 nmo_status_t nmo_lua_handle_register_metatable(
@@ -255,28 +271,48 @@ nmo_status_t nmo_lua_push_owned_handle(
                          "Lua state and resource must be non-null");
     }
 
+    /* Allocate userdata and attach its metatable on Lua's stack first so a
+     * Lua allocation longjmp cannot leak a newly created C scope or resource
+     * once owned on success paths. If Lua allocation itself throws before
+     * reaching scope creation, release_fn cleanup stays with caller expectations;
+     * checking scope allocation after Lua userdata allocation avoids leaking scope. */
+    nmo_status_t status = nmo_lua_handle_register_metatable(state, descriptor);
+    if (status != NMO_OK) {
+        if (release_fn != NULL) {
+            release_fn(resource, release_user_data);
+        }
+        return status;
+    }
+
+    nmo_lua_handle_userdata_t *handle =
+        (nmo_lua_handle_userdata_t *)lua_newuserdatauv(state, sizeof(*handle), 0);
+    if (handle == NULL) {
+        if (release_fn != NULL) {
+            release_fn(resource, release_user_data);
+        }
+        NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
+                         "Failed to allocate Lua handle userdata");
+    }
+    memset(handle, 0, sizeof(*handle));
+    luaL_getmetatable(state, descriptor->metatable_name);
+    lua_setmetatable(state, -2);
+
     nmo_lua_handle_scope_t *scope = nmo_lua_handle_scope_create();
     if (scope == NULL) {
+        lua_pop(state, 1);
         if (release_fn != NULL) {
             release_fn(resource, release_user_data);
         }
         return NMO_ERR_NOMEM;
     }
 
-    nmo_status_t status = nmo_lua_push_handle_common(state,
-                                                     descriptor,
-                                                     resource,
-                                                     scope,
-                                                     NULL,
-                                                     release_fn,
-                                                     release_user_data);
-    if (status != NMO_OK) {
-        nmo_lua_handle_scope_release(scope);
-        if (release_fn != NULL) {
-            release_fn(resource, release_user_data);
-        }
-        return status;
-    }
+    nmo_lua_handle_scope_retain(scope);
+    handle->descriptor = descriptor;
+    handle->resource = resource;
+    handle->scope = scope;
+    handle->owner_scope = NULL;
+    handle->release_fn = release_fn;
+    handle->release_user_data = release_user_data;
 
     if (out_scope != NULL) {
         nmo_lua_handle_scope_retain(scope);

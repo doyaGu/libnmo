@@ -27,12 +27,17 @@ static char *nmo_lua_runtime_read_file(FILE *file, size_t *out_size)
         if (size < capacity) {
             break;
         }
-        char *grown = (char *)realloc(data, capacity * 2);
+        if (capacity > SIZE_MAX / 2u) {
+            free(data);
+            data = NULL;
+            break;
+        }
+        char *grown = (char *)realloc(data, capacity * 2u);
         if (grown == NULL) {
             free(data);
         }
         data = grown;
-        capacity *= 2;
+        capacity *= 2u;
     }
     if (data != NULL && ferror(file)) {
         free(data);
@@ -49,8 +54,10 @@ static char *nmo_lua_runtime_read_file(FILE *file, size_t *out_size)
  */
 static int nmo_lua_runtime_load_file(lua_State *state, const char *path)
 {
+    lua_pushfstring(state, "@%s", path);
     FILE *file = nmo_platform_fopen(path, "rb");
     if (file == NULL) {
+        lua_pop(state, 1);
         lua_pushfstring(state, "cannot open %s", path);
         return LUA_ERRFILE;
     }
@@ -58,6 +65,7 @@ static int nmo_lua_runtime_load_file(lua_State *state, const char *path)
     char *data = nmo_lua_runtime_read_file(file, &size);
     fclose(file);
     if (data == NULL) {
+        lua_pop(state, 1);
         lua_pushfstring(state, "cannot read %s", path);
         return LUA_ERRFILE;
     }
@@ -69,7 +77,6 @@ static int nmo_lua_runtime_load_file(lua_State *state, const char *path)
         const char *line_end = (const char *)memchr(data + start, '\n', size - start);
         start = line_end != NULL ? (size_t)(line_end - data) : size;
     }
-    lua_pushfstring(state, "@%s", path);
     int status = luaL_loadbufferx(state, data + start, size - start, lua_tostring(state, -1), "t");
     lua_remove(state, -2);
     free(data);

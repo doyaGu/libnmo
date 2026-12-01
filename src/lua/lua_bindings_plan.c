@@ -725,7 +725,11 @@ static int nmo_lua_plan_fold(lua_State *state)
         lua_pop(state, 1);
         lua_getfield(state, 6, "interface");
         if (!lua_isnil(state, -1)) {
-            const char *mode = luaL_checkstring(state, -1);
+            if (!lua_isstring(state, -1)) {
+                free(node_ids);
+                return luaL_error(state, "fold interface mode must be a string");
+            }
+            const char *mode = lua_tostring(state, -1);
             if (strcmp(mode, "preserve") == 0) {
                 desc.interface_mode = NMO_BEHAVIOR_FOLD_INTERFACE_PRESERVE;
             } else if (strcmp(mode, "canonicalize") == 0) {

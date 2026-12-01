@@ -102,6 +102,28 @@ TEST(lua_bindings_document, document_module_exposes_load_state_and_diagnostics)
     nmo_lua_runtime_destroy(runtime);
 }
 
+TEST(lua_bindings_document, document_compare_frees_comparison_diffs)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/Camera.nmo");
+    TEST_REQUIRE_FIXTURE("Nop.cmo");
+    nmo_lua_runtime_t *runtime = nmo_lua_runtime_create();
+    ASSERT_NOT_NULL(runtime);
+
+    ASSERT_EQ(NMO_OK, nmo_lua_register_platform_bindings(runtime));
+    assert_lua_ok(
+        runtime,
+        "local context = require('nmo.context')\n"
+        "local document = require('nmo.document')\n"
+        "local ctx = context.create()\n"
+        "local left = document.load_file(ctx, '" NMO_TEST_DATA_FILE("Ballance/Camera.nmo") "')\n"
+        "local right = document.load_file(ctx, '" NMO_TEST_DATA_FILE("Nop.cmo") "')\n"
+        "local cmp = document.compare(left, right, document.compare_flags.default)\n"
+        "assert(cmp.match == false)\n"
+        "assert(cmp.diff_count > 0)\n");
+
+    nmo_lua_runtime_destroy(runtime);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(lua_bindings_document,
                   context_and_document_modules_expose_canonical_file_workflow);
@@ -109,4 +131,6 @@ TEST_MAIN_BEGIN()
                   document_module_exposes_compare_and_no_app_module);
     REGISTER_TEST(lua_bindings_document,
                   document_module_exposes_load_state_and_diagnostics);
+    REGISTER_TEST(lua_bindings_document,
+                  document_compare_frees_comparison_diffs);
 TEST_MAIN_END()
