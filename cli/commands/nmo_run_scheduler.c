@@ -987,15 +987,34 @@ static bool root_needed(const logical_t *root, const logical_t *next) {
     return root->refs != 2; /* the root list and the path toward next */
 }
 
+/* Once next is installed as a root on every live lane and root_needed(root, next)
+ * is false, nothing can traverse or replay the segment [root, next). Detach
+ * next from those dead ancestors while keeping any older root's ancestor chain. */
+static void splice_out_root(scheduler_t *p, logical_t *root, logical_t *next) {
+    free((void *)next->view.commands);
+    next->view.commands = NULL;
+    next->view.count = 0;
+    next->command_bytes = 0;
+    logical_t *new_parent = root->parent;
+    logical_t *old_parent = next->parent;
+    root->parent = NULL;
+    root->view.parent = NULL;
+    next->parent = new_parent;
+    next->view.parent = new_parent ? &new_parent->view : NULL;
+    drop(p, old_parent);
+}
+
 static void retire_roots(scheduler_t *p) {
     for (size_t k = 0; k + 1 < p->root_count;) {
         logical_t *root = p->roots[k];
-        if (root_needed(root, p->roots[k + 1])) {
+        logical_t *next = p->roots[k + 1];
+        if (root_needed(root, next)) {
             ++k;
             continue;
         }
         if (!unroot_lanes(p, root))
             return; /* Retry after the next request. */
+        splice_out_root(p, root, next);
         root->root = false;
         root->present = 0;
         memmove(&p->roots[k], &p->roots[k + 1], (p->root_count - k - 1) * sizeof(*p->roots));
@@ -1067,7 +1086,12 @@ static const char *rebase(scheduler_t *p, logical_t *node, yyjson_mut_doc **out)
             return failure;
         if (!retain(node))
             return "allocation_failed";
+        free((void *)node->view.commands);
+        node->view.commands = NULL;
+        node->view.count = 0;
+        node->command_bytes = 0;
         if (!keep) {
+            splice_out_root(p, newest, node);
             newest->root = false;
             newest->present = 0;
             --p->root_count;
@@ -1232,8 +1256,11 @@ static const char *dispatch(scheduler_t *p, yyjson_val *req, yyjson_mut_doc **re
         *close = true;
         return NULL;
     }
-    if (status)
+    if (status) {
+        if (!p->broken && p->root_count > 1)
+            retire_roots(p);
         return stats(p, *reply) ? NULL : "allocation_failed";
+    }
     if (p->broken)
         return "pool_unavailable";
     if (manage)
