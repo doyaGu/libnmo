@@ -29,7 +29,6 @@ static void eng_prepare_camera(nmo_engine_t *engine, size_t i)
 {
     const eng_entity_t *entity = &engine->entities.data[i];
     uint32_t class_id = entity->destroyed ? 0 : nmo_world_class(engine->world, entity->id);
-    const nmo_ref_t *target_ref = NULL;
     nmo_object_id_t target = 0;
     if (nmo_type_registry_is_class_derived_from(engine->types,class_id,NMO_CID_TARGETCAMERA)) {
         target = eng_camera_target(engine,entity->id);
@@ -38,7 +37,6 @@ static void eng_prepare_camera(nmo_engine_t *engine, size_t i)
         target = light != NULL && light->light_data.type != VX_LIGHTPOINT
                      ? eng_light_target(engine, entity->id) : 0;
     }
-    if (target_ref != NULL) target = nmo_world_ref(engine->world, entity->id,target_ref);
     int32_t target_index = target != 0 ? eng_entity_index(engine, target) : -1;
     if (target_index >= 0) {
         eng_vector_t origin = {0.0f, 0.0f, 0.0f};

@@ -735,7 +735,120 @@ TEST(engine_mesh_modifiers, derived_mesh_view_sees_in_place_world_buffer_mut_and
     fixture_end(&f);
 }
 
+static int32_t ref_mm_rand(uint32_t *seed)
+{
+    *seed = *seed * 214013u + 2531011u;
+    return (int32_t)((*seed >> 16) & 0x7fffu);
+}
+
+static float ref_perlin_noise3(const int32_t p[514], const float g3[514][3], const float vec[3])
+{
+    int32_t b0[3], b1[3];
+    float r0[3], r1[3];
+    for (int i = 0; i < 3; i++) {
+        float t = vec[i] + 0x1000;
+        b0[i] = ((int32_t)t) & 0xff;
+        b1[i] = (b0[i] + 1) & 0xff;
+        r0[i] = t - (float)(int32_t)t;
+        r1[i] = r0[i] - 1.0f;
+    }
+    int32_t i = p[b0[0]], j = p[b1[0]];
+    int32_t b00 = p[i + b0[1]], b10 = p[j + b0[1]], b01 = p[i + b1[1]], b11 = p[j + b1[1]];
+    float t = r0[0] * r0[0] * (3.0f - 2.0f * r0[0]);
+    float sy = r0[1] * r0[1] * (3.0f - 2.0f * r0[1]);
+    float sz = r0[2] * r0[2] * (3.0f - 2.0f * r0[2]);
+    #define REF_AT3(q, rx, ry, rz) ((rx) * (q)[0] + (ry) * (q)[1] + (rz) * (q)[2])
+    float u = REF_AT3(g3[b00 + b0[2]], r0[0], r0[1], r0[2]);
+    float v = REF_AT3(g3[b10 + b0[2]], r1[0], r0[1], r0[2]);
+    float a = u + t * (v - u);
+    u = REF_AT3(g3[b01 + b0[2]], r0[0], r1[1], r0[2]);
+    v = REF_AT3(g3[b11 + b0[2]], r1[0], r1[1], r0[2]);
+    float b = u + t * (v - u);
+    float c = a + sy * (b - a);
+    u = REF_AT3(g3[b00 + b1[2]], r0[0], r0[1], r1[2]);
+    v = REF_AT3(g3[b10 + b1[2]], r1[0], r0[1], r1[2]);
+    a = u + t * (v - u);
+    u = REF_AT3(g3[b01 + b1[2]], r0[0], r1[1], r1[2]);
+    v = REF_AT3(g3[b11 + b1[2]], r1[0], r1[1], r1[2]);
+    b = u + t * (v - u);
+    float d = a + sy * (b - a);
+    #undef REF_AT3
+    return c + sz * (d - c);
+}
+
+TEST(engine_mesh_modifiers, mesh_noise_matches_fixed_seed_perlin_table)
+{
+    int32_t ref_p[514] = {0};
+    float ref_g3[514][3] = {{0}};
+    uint32_t seed = 1u;
+    int i;
+    for (i = 0; i < 256; i++) {
+        ref_p[i] = i;
+        (void)ref_mm_rand(&seed);
+        (void)ref_mm_rand(&seed);
+        (void)ref_mm_rand(&seed);
+        for (int j = 0; j < 3; j++) {
+            ref_g3[i][j] = (float)((ref_mm_rand(&seed) % 512) - 256) / 256.0f;
+        }
+        float s = sqrtf(ref_g3[i][0] * ref_g3[i][0] + ref_g3[i][1] * ref_g3[i][1] +
+                        ref_g3[i][2] * ref_g3[i][2]);
+        ref_g3[i][0] /= s;
+        ref_g3[i][1] /= s;
+        ref_g3[i][2] /= s;
+    }
+    while (--i) {
+        int32_t k = ref_p[i], j = ref_mm_rand(&seed) % 256;
+        ref_p[i] = ref_p[j];
+        ref_p[j] = k;
+    }
+    for (i = 0; i < 258; i++) {
+        ref_p[256 + i] = ref_p[i];
+        memcpy(ref_g3[256 + i], ref_g3[i], sizeof(ref_g3[i]));
+    }
+
+    engine_fixture_t f = {0};
+    fixture_begin_document(&f);
+    nmo_object_id_t mesh = grid_mesh(&f, "NoiseMesh", 3, 0.25f);
+    ASSERT_TRUE(mesh != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+
+    nmo_engine_mesh_t before;
+    ASSERT_TRUE(nmo_engine_mesh(f.engine, mesh, &before));
+    ASSERT_EQ(9u, before.vertex_count);
+    nmo_vector_t expected[9];
+    const nmo_vector_t axis = {0.4f, 0.7f, 0.2f};
+    const float scale = 1.5f;
+    const float noise_seed = 0.75f;
+    for (uint32_t v = 0; v < 9u; v++) {
+        nmo_vector_t p = before.vertices[v].position;
+        float sp[3] = {p.x * scale + 0.5f, p.y * scale + 0.5f, p.z * scale + 0.5f};
+        float n[3] = {sp[1], sp[2], noise_seed};
+        float dx = ref_perlin_noise3(ref_p, ref_g3, n);
+        n[0] = sp[0];
+        float dy = ref_perlin_noise3(ref_p, ref_g3, n);
+        n[1] = sp[1];
+        float dz = ref_perlin_noise3(ref_p, ref_g3, n);
+        expected[v] = (nmo_vector_t){
+            p.x + dx * axis.x,
+            p.y + dy * axis.y,
+            p.z + dz * axis.z,
+        };
+    }
+
+    nmo_engine_mesh_noise(f.engine, mesh, &axis, scale, noise_seed);
+    nmo_engine_mesh_t after;
+    ASSERT_TRUE(nmo_engine_mesh(f.engine, mesh, &after));
+    for (uint32_t v = 0; v < 9u; v++) {
+        ASSERT_MEM_EQ(&expected[v], &after.vertices[v].position, sizeof(nmo_vector_t));
+    }
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
+REGISTER_TEST(engine_mesh_modifiers, mesh_noise_matches_fixed_seed_perlin_table);
 REGISTER_TEST(engine_mesh_modifiers, entity_mesh_blocks_keep_its_meshes);
 REGISTER_TEST(engine_mesh_modifiers, change_referential_moves_the_vertices_into_the_referential);
 REGISTER_TEST(engine_mesh_modifiers, face_and_vertex_blocks_edit_the_target_mesh);
