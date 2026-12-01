@@ -205,7 +205,7 @@ foreach(source IN LISTS engine_sources)
         continue()
     endif()
     file(STRINGS "${SOURCE_DIR}/${source}" internal_header_lines
-        REGEX "^[ \t]*#[ \t]*include[ \t]*\"([.][.]/)+(document|behavior)/[A-Za-z0-9_]*_internal[.]h\"")
+        REGEX "^[ \t]*#[ \t]*include[ \t]*\"([.][.]/)+(document|behavior)/[A-Za-z0-9_]*[.]h\"")
     foreach(line IN LISTS internal_header_lines)
         string(APPEND internal_header_violations "  ${source}: ${line}\n")
     endforeach()

@@ -10,7 +10,7 @@
 #include "../../../platform/platform.h"
 #include "../../../platform/threads.h"
 #include "document/nmo_document_load.h"
-#include "../../../document/nmo_deserializer.h"
+#include "document/nmo_load_options.h"
 #include "format/nmo_chunk_api.h"
 #include "format/nmo_data.h"
 #include "format/nmo_file_state.h"
