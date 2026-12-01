@@ -12,6 +12,19 @@
 
 typedef struct callback_observation { unsigned edits, loads, resets; int result; } callback_observation_t;
 
+
+/* The animation's keyframe data, by its controllers, which move with it from row to row */
+static const nmo_objanim_controller_t *keys_of(nmo_engine_t *engine, nmo_object_id_t animation)
+{
+    const nmo_objectanimation_state_t *keys = eng_animation_shared_keys(engine, animation);
+    return keys != NULL ? keys->controllers : NULL;
+}
+
+/* Whether the animation holds keys of its own, sharing nobody's (its row is its keys') */
+static bool owns_keys(nmo_engine_t *engine, nmo_object_id_t animation)
+{
+    return eng_animation_shared_keys(engine, animation) == nmo_world_get(engine->world, animation, NMO_CID_OBJECTANIMATION);
+}
 static int editor_callback(nmo_engine_block_t *block, uint32_t message)
 {
     callback_observation_t *seen = nmo_engine_block_user_data(block);
@@ -101,8 +114,43 @@ TEST(engine_share_animation, bezier_and_legacy_scale_axis_keys_compare_their_nat
 TEST(engine_share_animation, sharing_keeps_old_aliases_alive_when_the_owner_switches_data_or_is_deleted)
 {
     engine_fixture_t f; fixture_begin_document(&f); nmo_object_id_t a = position(&f,"Owner",f.owner_id,10), b = position(&f,"Receiver",f.owner_id,20), c = position(&f,"Replacement",f.owner_id,100), saved = channel(&f,"Saved Alias",f.owner_id,0,NULL,0,0,10); nmo_objectanimation_state_t *alias = fixture_state(&f,saved); alias->format = CKOBJANIM_FORMAT_SHARED; alias->has_shared_anim = 1; alias->shared_anim = nmo_ref_from_id(a); commit(&f);
-    ASSERT_TRUE(eng_object_animation_share(f.engine,b,a)); const nmo_objectanimation_state_t *old = eng_animation_shared_keys(f.engine,a); ASSERT_TRUE(old == eng_animation_shared_keys(f.engine,b)); ASSERT_TRUE(old == eng_animation_shared_keys(f.engine,saved)); ASSERT_TRUE(eng_object_animation_share(f.engine,a,c)); ASSERT_TRUE(old == eng_animation_shared_keys(f.engine,b)); ASSERT_TRUE(old != eng_animation_shared_keys(f.engine,a)); nmo_engine_destroy_object(f.engine,a); nmo_engine_destroy_object(f.engine,c);
-    ASSERT_TRUE(eng_object_animation_set_step(f.engine,b,.5f)); ASSERT_FLOAT_EQ(5,x(f.engine,f.owner_id),1e-6f); ASSERT_TRUE(eng_object_animation_set_step(f.engine,saved,.8f)); ASSERT_FLOAT_EQ(8,x(f.engine,f.owner_id),1e-6f); ASSERT_FALSE(eng_object_animation_share(f.engine,b,b)); ASSERT_TRUE(eng_object_animation_share(f.engine,b,0)); eng_animation_source_t source; ASSERT_TRUE(eng_animation_source(f.engine,b,&source)); ASSERT_FLOAT_EQ(100,source.length,0); ASSERT_TRUE(old == eng_animation_shared_keys(f.engine,saved)); ASSERT_EQ(CKOBJANIM_FORMAT_CONTROLLERS,((nmo_objectanimation_state_t *)fixture_state(&f,b))->format); fixture_end(&f);
+    ASSERT_TRUE(eng_object_animation_share(f.engine,b,a)); const nmo_objanim_controller_t *old = keys_of(f.engine,a); ASSERT_TRUE(old == keys_of(f.engine,b)); ASSERT_TRUE(old == keys_of(f.engine,saved)); ASSERT_TRUE(eng_object_animation_share(f.engine,a,c)); ASSERT_TRUE(old == keys_of(f.engine,b)); ASSERT_TRUE(old != keys_of(f.engine,a)); nmo_engine_destroy_object(f.engine,a); nmo_engine_destroy_object(f.engine,c);
+    ASSERT_TRUE(eng_object_animation_set_step(f.engine,b,.5f)); ASSERT_FLOAT_EQ(5,x(f.engine,f.owner_id),1e-6f); ASSERT_TRUE(eng_object_animation_set_step(f.engine,saved,.8f)); ASSERT_FLOAT_EQ(8,x(f.engine,f.owner_id),1e-6f); ASSERT_FALSE(eng_object_animation_share(f.engine,b,b)); ASSERT_TRUE(eng_object_animation_share(f.engine,b,0)); eng_animation_source_t source; ASSERT_TRUE(eng_animation_source(f.engine,b,&source)); ASSERT_FLOAT_EQ(100,source.length,0); ASSERT_TRUE(old == keys_of(f.engine,saved)); ASSERT_EQ(CKOBJANIM_FORMAT_CONTROLLERS,((nmo_objectanimation_state_t *)fixture_state(&f,b))->format); fixture_end(&f);
+}
+
+/* Whether `holder` is SHARED, pointing at `owner`'s row for its keys */
+static bool shares_from(nmo_engine_t *engine, nmo_object_id_t holder, nmo_object_id_t owner)
+{
+    const nmo_objectanimation_state_t *state = nmo_world_get(engine->world, holder, NMO_CID_OBJECTANIMATION);
+    return state != NULL && state->format == CKOBJANIM_FORMAT_SHARED &&
+           nmo_world_ref(engine->world, holder, &state->shared_anim) == owner;
+}
+
+TEST(engine_share_animation, a_shared_group_lives_in_the_world_rows_as_files_store_it)
+{
+    engine_fixture_t f; fixture_begin_document(&f);
+    nmo_object_id_t a = position(&f,"Owner",f.owner_id,10), b = position(&f,"Receiver",f.owner_id,20), c = position(&f,"Other",f.owner_id,100);
+    commit(&f); nmo_engine_t *engine = f.engine;
+    const nmo_objanim_controller_t *keys = keys_of(engine,a);
+    ASSERT_TRUE(keys != NULL);
+    /* ShareDataFrom: the receiver is SHARED, pointing at the owner, which keeps its keys */
+    ASSERT_TRUE(eng_object_animation_share(engine,b,a));
+    ASSERT_TRUE(shares_from(engine,b,a)); ASSERT_TRUE(owns_keys(engine,a)); ASSERT_TRUE(keys_of(engine,b) == keys);
+    /* A block writing the receiver's keys makes them its own; the owner then shares from it */
+    ASSERT_TRUE(eng_animation_take_keys(engine,b));
+    ASSERT_TRUE(owns_keys(engine,b)); ASSERT_TRUE(shares_from(engine,a,b)); ASSERT_TRUE(keys_of(engine,a) == keys);
+    /* Sharing other keys hands its own to the animation still sharing them */
+    ASSERT_TRUE(eng_object_animation_share(engine,b,c));
+    ASSERT_TRUE(shares_from(engine,b,c)); ASSERT_TRUE(owns_keys(engine,a)); ASSERT_TRUE(keys_of(engine,a) == keys);
+    /* A destroyed owner's keys stay with the animations sharing them */
+    ASSERT_TRUE(eng_object_animation_share(engine,b,a)); ASSERT_TRUE(shares_from(engine,b,a));
+    nmo_engine_destroy_object(engine,a);
+    ASSERT_TRUE(owns_keys(engine,b)); ASSERT_TRUE(keys_of(engine,b) == keys);
+    ASSERT_TRUE(eng_object_animation_set_step(engine,b,.5f)); ASSERT_FLOAT_EQ(5,x(engine,f.owner_id),1e-6f);
+    /* The document keeps the file's rows */
+    const nmo_objectanimation_state_t *file = fixture_state(&f,b);
+    ASSERT_TRUE(file->format != CKOBJANIM_FORMAT_SHARED);
+    fixture_end(&f);
 }
 
 TEST(engine_share_animation, copied_keys_obey_character_sharing_dependencies_and_keep_payloads_independent_when_cloned)
@@ -174,7 +222,7 @@ static void edit(share_fixture_t *g)
 
 TEST(engine_share_animation, sharing_block_is_editor_only_and_counts_object_channels_outside_target_animation_lists)
 {
-    share_fixture_t g; begin(&g); nmo_object_id_t orphan = position(&g.f,"Unlisted Keys",g.target_body,10); ASSERT_TRUE(orphan != 0); ready(&g); const nmo_behavior_state_t *state = fixture_state(&g.f,g.block); ASSERT_EQ(0u,state->inputs.count); ASSERT_EQ(0u,state->outputs.count); int32_t sentinel = 99; ASSERT_EQ(NMO_OK,nmo_engine_set_param_value(g.f.engine,BLOCK_POUT(&g.f,g.block,0),&sentinel,sizeof(sentinel))); ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,16)); ASSERT_EQ(99,shared_count(&g)); ASSERT_TRUE(eng_animation_shared_keys(g.f.engine,g.target_part) == NULL);
+    share_fixture_t g; begin(&g); nmo_object_id_t orphan = position(&g.f,"Unlisted Keys",g.target_body,10); ASSERT_TRUE(orphan != 0); ready(&g); const nmo_behavior_state_t *state = fixture_state(&g.f,g.block); ASSERT_EQ(0u,state->inputs.count); ASSERT_EQ(0u,state->outputs.count); int32_t sentinel = 99; ASSERT_EQ(NMO_OK,nmo_engine_set_param_value(g.f.engine,BLOCK_POUT(&g.f,g.block,0),&sentinel,sizeof(sentinel))); ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,16)); ASSERT_EQ(99,shared_count(&g)); ASSERT_TRUE(owns_keys(g.f.engine,g.target_part));
     edit(&g); ASSERT_EQ(2,shared_count(&g)); ASSERT_TRUE(eng_animation_shared_keys(g.f.engine,g.target_part) == eng_animation_shared_keys(g.f.engine,g.source_part)); ASSERT_TRUE(eng_animation_shared_keys(g.f.engine,orphan) == eng_animation_shared_keys(g.f.engine,g.source_part)); edit(&g); ASSERT_EQ(2,shared_count(&g)); ASSERT_EQ(0u,runs(&g.f,g.block)); ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,16)); ASSERT_EQ(2,shared_count(&g)); fixture_end(&g.f);
 }
 
@@ -188,7 +236,7 @@ TEST(engine_share_animation, invalid_targets_and_groups_preserve_output_while_va
 {
     for (int kind = 0; kind < 7; kind++) {
         share_fixture_t g; begin(&g); nmo_object_id_t empty = fixture_create(&g.f,NMO_CID_GROUP,"Empty Group"); ASSERT_TRUE(empty != 0); ready(&g); int32_t sentinel = 99; ASSERT_EQ(NMO_OK,nmo_engine_set_param_value(g.f.engine,BLOCK_POUT(&g.f,g.block,0),&sentinel,sizeof(sentinel))); nmo_object_id_t value = kind == 0 || kind == 3 ? 0 : kind == 1 || kind == 4 ? g.f.owner_id : kind == 2 ? g.source : kind == 5 ? g.group : empty;
-        ASSERT_EQ(NMO_OK,nmo_engine_set_param_value(g.f.engine,kind < 3 ? g.target_value : g.group_value,&value,sizeof(value))); if (kind == 2) nmo_engine_destroy_object(g.f.engine,g.source); if (kind == 5) nmo_engine_destroy_object(g.f.engine,g.group); edit(&g); ASSERT_EQ(kind == 6 ? 0 : 99,shared_count(&g)); ASSERT_TRUE(eng_animation_shared_keys(g.f.engine,g.target_part) == NULL); fixture_end(&g.f);
+        ASSERT_EQ(NMO_OK,nmo_engine_set_param_value(g.f.engine,kind < 3 ? g.target_value : g.group_value,&value,sizeof(value))); if (kind == 2) nmo_engine_destroy_object(g.f.engine,g.source); if (kind == 5) nmo_engine_destroy_object(g.f.engine,g.group); edit(&g); ASSERT_EQ(kind == 6 ? 0 : 99,shared_count(&g)); ASSERT_TRUE(owns_keys(g.f.engine,g.target_part)); fixture_end(&g.f);
     }
 }
 
@@ -205,7 +253,7 @@ TEST(engine_share_animation, hierarchy_matching_preserves_native_reuse_of_a_sour
 
 TEST(engine_share_animation, candidate_selection_uses_body_ownership_live_bindings_and_key_values)
 {
-    share_fixture_t g; begin(&g); nmo_object_id_t mismatch = position(&g.f,"Source Keys",g.target_body,20), generic = position(&g.f,"Generic Entity Keys",g.f.owner_id,10); ASSERT_TRUE(mismatch != 0 && generic != 0); ready(&g); ASSERT_TRUE(eng_group_add(g.f.engine,g.group,g.source)); ASSERT_TRUE(eng_group_add(g.f.engine,g.group,g.f.owner_id)); ASSERT_TRUE(eng_object_animation_set_entity(g.f.engine,g.target_part,g.source_body)); edit(&g); ASSERT_EQ(0,shared_count(&g)); ASSERT_TRUE(eng_animation_shared_keys(g.f.engine,mismatch) == NULL);
+    share_fixture_t g; begin(&g); nmo_object_id_t mismatch = position(&g.f,"Source Keys",g.target_body,20), generic = position(&g.f,"Generic Entity Keys",g.f.owner_id,10); ASSERT_TRUE(mismatch != 0 && generic != 0); ready(&g); ASSERT_TRUE(eng_group_add(g.f.engine,g.group,g.source)); ASSERT_TRUE(eng_group_add(g.f.engine,g.group,g.f.owner_id)); ASSERT_TRUE(eng_object_animation_set_entity(g.f.engine,g.target_part,g.source_body)); edit(&g); ASSERT_EQ(0,shared_count(&g)); ASSERT_TRUE(owns_keys(g.f.engine,mismatch));
     ASSERT_TRUE(eng_object_animation_set_entity(g.f.engine,g.target_part,g.target_body)); edit(&g); ASSERT_EQ(1,shared_count(&g)); ASSERT_TRUE(eng_animation_shared_keys(g.f.engine,g.target_part) == eng_animation_shared_keys(g.f.engine,g.source_part)); ASSERT_TRUE(eng_animation_shared_keys(g.f.engine,mismatch) != eng_animation_shared_keys(g.f.engine,g.source_part)); fixture_end(&g.f);
 }
 
@@ -217,7 +265,7 @@ TEST(engine_share_animation, repeated_source_channels_count_every_matching_candi
 TEST(engine_share_animation, sharing_before_start_and_owner_deletion_are_isolated_between_engines_and_from_the_document)
 {
     share_fixture_t g; begin(&g); ready(&g); edit(&g); const nmo_objectanimation_state_t *original = fixture_state(&g.f,g.target_part); ASSERT_EQ(CKOBJANIM_FORMAT_CONTROLLERS,original->format); ASSERT_FALSE(original->has_shared_anim); ASSERT_EQ(0u,nmo_ref_runtime_id(&original->shared_anim));
-    nmo_engine_t *second = NULL; ASSERT_EQ(NMO_OK,nmo_engine_create(g.f.document,NULL,&second)); ASSERT_EQ(NMO_OK,nmo_bb_virtools_register(second)); ASSERT_TRUE(eng_animation_shared_keys(second,g.target_part) == NULL); ASSERT_TRUE(eng_group_add(second,g.group,g.target)); ASSERT_EQ(NMO_OK,nmo_engine_set_param_value(second,g.target_value,&g.source,sizeof(g.source))); ASSERT_EQ(NMO_OK,nmo_engine_set_param_value(second,g.group_value,&g.group,sizeof(g.group))); int32_t result = -1; ASSERT_EQ(NMO_OK,nmo_engine_notify_behavior_edited(second,g.block,&result)); ASSERT_EQ(NMO_ENGINE_BR_OK,result); ASSERT_TRUE(eng_animation_shared_keys(second,g.target_part) != eng_animation_shared_keys(g.f.engine,g.target_part));
+    nmo_engine_t *second = NULL; ASSERT_EQ(NMO_OK,nmo_engine_create(g.f.document,NULL,&second)); ASSERT_EQ(NMO_OK,nmo_bb_virtools_register(second)); ASSERT_TRUE(owns_keys(second,g.target_part)); ASSERT_TRUE(eng_group_add(second,g.group,g.target)); ASSERT_EQ(NMO_OK,nmo_engine_set_param_value(second,g.target_value,&g.source,sizeof(g.source))); ASSERT_EQ(NMO_OK,nmo_engine_set_param_value(second,g.group_value,&g.group,sizeof(g.group))); int32_t result = -1; ASSERT_EQ(NMO_OK,nmo_engine_notify_behavior_edited(second,g.block,&result)); ASSERT_EQ(NMO_ENGINE_BR_OK,result); ASSERT_TRUE(eng_animation_shared_keys(second,g.target_part) != eng_animation_shared_keys(g.f.engine,g.target_part));
     nmo_engine_destroy_object(g.f.engine,g.source_part); nmo_engine_destroy_object(g.f.engine,g.source); ASSERT_TRUE(eng_object_animation_set_step(g.f.engine,g.target_part,.6f)); ASSERT_FLOAT_EQ(6,x(g.f.engine,g.target_body),1e-6f); ASSERT_TRUE(eng_object_animation_set_step(second,g.source_part,.3f)); ASSERT_FLOAT_EQ(3,x(second,g.source_body),1e-6f); ASSERT_FLOAT_EQ(0,x(second,g.target_body),0); ASSERT_FALSE(original->has_shared_anim); nmo_engine_destroy(second); fixture_end(&g.f);
 }
 
@@ -250,7 +298,7 @@ TEST(engine_share_animation, loaded_and_copied_edit_callbacks_remap_inputs_and_p
         engine_fixture_t host; fixture_begin_document(&host); fixture_begin_edit(&host); nmo_engine_options_t options = nmo_engine_options_default(); options.fail_on = NMO_ENGINE_FAIL_ALL; fixture_commit(&host,&options); if (started) ASSERT_EQ(NMO_OK,nmo_engine_start(host.engine,NMO_ENGINE_START_ALL)); nmo_engine_set_file_resolver(host.engine,resolve_file,(void *)path); int32_t file = -1; ASSERT_EQ(NMO_OK,nmo_engine_load(host.engine,"share-keys.cmo",true,&file));
         nmo_object_id_t block = nmo_engine_object_named(host.engine,"Share Character Animation Keys",NMO_CID_BEHAVIOR); ASSERT_TRUE(block != 0); const eng_module_t *module = eng_module_of(host.engine,block,NULL); const char *names[] = {"Source Character","Target Character","Source Bone","Different Bone","Source Keys","Different Keys","Source Clip","Different Clip","Receiver Characters","Share Character Animation Keys","Share Script","Owner"}; nmo_object_id_t ids[14] = {0}, copies[14] = {0};
         for (size_t i = 0; i < sizeof(names)/sizeof(names[0]); i++) { nmo_object_t *object = nmo_object_repository_find_by_name(module->repo,names[i]); ASSERT_NOT_NULL(object); ids[i] = eng_module_id(module,nmo_object_get_id(object)); ASSERT_TRUE(ids[i] != 0); }
-        ids[12] = runtime_source(host.engine,block,-1); ids[13] = runtime_source(host.engine,block,0); ASSERT_TRUE(ids[12] != 0 && ids[13] != 0); ASSERT_TRUE(eng_animation_shared_keys(host.engine,ids[5]) == NULL); int32_t result = -1; ASSERT_EQ(NMO_OK,nmo_engine_notify_behavior_edited(host.engine,block,&result)); ASSERT_EQ(NMO_ENGINE_BR_OK,result); ASSERT_NOT_NULL(eng_animation_shared_keys(host.engine,ids[5])); ASSERT_TRUE(eng_animation_shared_keys(host.engine,ids[5]) == eng_animation_shared_keys(host.engine,ids[4])); if (!started) ASSERT_EQ(NMO_OK,nmo_engine_start(host.engine,NMO_ENGINE_START_ALL));
+        ids[12] = runtime_source(host.engine,block,-1); ids[13] = runtime_source(host.engine,block,0); ASSERT_TRUE(ids[12] != 0 && ids[13] != 0); ASSERT_TRUE(owns_keys(host.engine,ids[5])); int32_t result = -1; ASSERT_EQ(NMO_OK,nmo_engine_notify_behavior_edited(host.engine,block,&result)); ASSERT_EQ(NMO_ENGINE_BR_OK,result); ASSERT_NOT_NULL(eng_animation_shared_keys(host.engine,ids[5])); ASSERT_TRUE(eng_animation_shared_keys(host.engine,ids[5]) == eng_animation_shared_keys(host.engine,ids[4])); if (!started) ASSERT_EQ(NMO_OK,nmo_engine_start(host.engine,NMO_ENGINE_START_ALL));
         eng_dependencies_t deps; eng_default_copy_dependencies(&deps); deps.classes[NMO_CID_CHARACTER] |= 1u; ASSERT_EQ(NMO_OK,eng_copy_objects(host.engine,ids,14,&deps,false,false,copies)); for (size_t i = 0; i < 14; i++) ASSERT_TRUE(copies[i] != 0); nmo_object_id_t target = 0, input = 0; read_value(&host,copies[12],&target,sizeof(target)); read_value(&host,copies[13],&input,sizeof(input)); ASSERT_EQ(copies[0],target); ASSERT_EQ(copies[8],input); ASSERT_EQ(NMO_OK,nmo_engine_notify_behavior_edited(host.engine,copies[9],&result)); ASSERT_EQ(NMO_ENGINE_BR_OK,result);
         nmo_engine_block_t handle = {host.engine,eng_map_get(&host.engine->node_map,copies[9])}; int32_t count = 0; ASSERT_EQ(NMO_OK,nmo_engine_block_get_output_value(&handle,0,&count,sizeof(count))); ASSERT_EQ(1,count); ASSERT_TRUE(eng_animation_shared_keys(host.engine,copies[5]) == eng_animation_shared_keys(host.engine,copies[4]));
         for (size_t i = 0; i < 14; i++) { nmo_engine_destroy_object(host.engine,ids[i]); } ASSERT_TRUE(eng_object_animation_set_step(host.engine,copies[5],.7f)); ASSERT_FLOAT_EQ(7,x(host.engine,copies[3]),1e-6f); ASSERT_TRUE(eng_object_animation_set_step(host.engine,copies[4],.2f)); ASSERT_FLOAT_EQ(2,x(host.engine,copies[2]),1e-6f); ASSERT_FLOAT_EQ(7,x(host.engine,copies[3]),1e-6f); ASSERT_EQ(NMO_OK,nmo_engine_notify_behavior_edited(host.engine,copies[9],&result)); ASSERT_EQ(NMO_ENGINE_BR_OK,result);
@@ -267,6 +315,7 @@ REGISTER_TEST(engine_share_animation, key_comparison_is_directional_and_ignores_
 REGISTER_TEST(engine_share_animation, fixed_controller_comparisons_use_values_types_counts_and_tcb_metadata);
 REGISTER_TEST(engine_share_animation, bezier_and_legacy_scale_axis_keys_compare_their_native_semantic_fields);
 REGISTER_TEST(engine_share_animation, sharing_keeps_old_aliases_alive_when_the_owner_switches_data_or_is_deleted);
+REGISTER_TEST(engine_share_animation, a_shared_group_lives_in_the_world_rows_as_files_store_it);
 REGISTER_TEST(engine_share_animation, copied_keys_obey_character_sharing_dependencies_and_keep_payloads_independent_when_cloned);
 REGISTER_TEST(engine_share_animation, generated_transitions_update_shared_payloads_without_rebinding_other_animation_targets);
 REGISTER_TEST(engine_share_animation, morph_comparison_preserves_native_directional_optional_payloads);

@@ -47,31 +47,14 @@ static const nmo_objectanimation_state_t *anim_state(const nmo_engine_t *engine,
         ? nmo_world_row_get(&object_row, NMO_CID_OBJECTANIMATION) : NULL;
 }
 
-static nmo_object_id_t anim_shared_next(const nmo_engine_t *engine, nmo_object_id_t id)
-{
-    const nmo_objectanimation_state_t *state = anim_state(engine, id);
-    return state != NULL && state->format == CKOBJANIM_FORMAT_SHARED
-        ? nmo_world_ref(engine->world, id, &state->shared_anim) : 0;
-}
-
 bool eng_animation_source(const nmo_engine_t *engine, nmo_object_id_t animation,
                             eng_animation_source_t *out)
 {
     const nmo_objectanimation_state_t *state = anim_state(engine, animation);
     if (state == NULL) return false;
-    *out = (eng_animation_source_t){animation, state, state, 0};
-    const nmo_objectanimation_state_t *shared = eng_animation_shared_keys(engine,animation);
-    if (shared != NULL) { out->keys = shared; out->length = shared->has_length ? shared->length : 0; return true; }
-    nmo_object_id_t current = animation, slow = animation, fast = animation;
-    while (out->keys != NULL && out->keys->format == CKOBJANIM_FORMAT_SHARED) {
-        current = anim_shared_next(engine, current);
-        shared = eng_animation_shared_keys(engine,current);
-        if (shared != NULL) { out->keys = shared; break; }
-        out->keys = anim_state(engine, current);
-        slow = anim_shared_next(engine, slow);
-        fast = anim_shared_next(engine, anim_shared_next(engine, fast));
-        if (slow != 0 && slow == fast) { out->keys = NULL; break; }
-    }
+    /* the keys: its own, or those of the animation its SHARED chain ends at (none for a broken or
+       cyclic chain) */
+    *out = (eng_animation_source_t){animation, state, eng_animation_shared_keys(engine,animation), 0};
     /* ShareDataFrom(NULL) allocates empty native keyframe data of length 100. */
     out->length = out->keys != NULL ? (out->keys->has_length ? out->keys->length : 0) : 100;
     return true;
@@ -1050,9 +1033,10 @@ nmo_status_t eng_object_animation_transition(nmo_engine_t *engine, nmo_object_id
     nmo_objectanimation_state_t generated;
     nmo_status_t status = eng_object_animation_capture_transition(engine,result,from,from_step,to,to_step,length,velocity,dont_turn,starting,&generated);
     if (status == NMO_OK && !eng_object_animation_set_entity(engine,result,eng_object_animation_entity(engine,to))) return NMO_ERR_NOMEM;
+    if (status == NMO_OK && !eng_animation_take_keys(engine,result)) status = NMO_ERR_NOMEM;
     if (status == NMO_OK) {
+        /* the keys it shares are its own now, which every animation sharing them sees */
         *(nmo_objectanimation_state_t *)nmo_world_get_mut(engine->world, result, NMO_CID_OBJECTANIMATION) = generated;
-        eng_animation_keys_changed(engine,result,&generated);
     }
     return status;
 }

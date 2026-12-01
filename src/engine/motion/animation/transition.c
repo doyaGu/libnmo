@@ -142,8 +142,8 @@ nmo_status_t eng_keyed_animation_transition(nmo_engine_t *engine, nmo_object_id_
     if (status == NMO_OK) {
         for (size_t i = 0; i < count; i++) {
             eng_object_animation_set_entity(engine,ids[i],entities[i]);
+            eng_animation_take_keys(engine,ids[i]); /* every animation sharing its keys sees the new ones */
             *(nmo_objectanimation_state_t *)nmo_world_get_mut(engine->world, ids[i], NMO_CID_OBJECTANIMATION) = states[i];
-            eng_animation_keys_changed(engine,ids[i],&states[i]);
         }
         *(nmo_keyedanimation_state_t *)nmo_world_get_mut(engine->world, result, NMO_CID_KEYEDANIMATION) = generated;
         eng_keyed_animation_refresh(engine,result);

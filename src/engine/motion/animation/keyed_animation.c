@@ -87,7 +87,6 @@ static nmo_status_t load_animations(nmo_engine_t *engine, void *manager_state, c
 static void free_animations(nmo_engine_t *engine, void *manager_state)
 {
     (void)manager_state;
-    eng_free_animation_keys(engine);
     for (size_t i = 0; i < engine->animations.keyed.count; i++) {
         eng_storage_free(engine->region_storage, engine->animations.keyed.data[i].members.data);
         eng_storage_free(engine->region_storage, engine->animations.keyed.data[i].order.data);
@@ -414,7 +413,6 @@ static void animations_init(nmo_engine_t *engine, void *manager_state)
     engine->animations.keyed_map.allocator = engine->region_storage;
     engine->animations.parents.allocator = engine->region_storage;
     engine->animations.consumed.allocator = engine->region_storage;
-    engine->animations.key_map.allocator = engine->region_storage;
 }
 
 const eng_manager_desc_t eng_animations_desc = {

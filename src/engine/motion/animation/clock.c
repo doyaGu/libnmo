@@ -121,4 +121,5 @@ const eng_object_kind_t eng_object_animation_kind = {
     .name = "object animation",
     .class_id = NMO_CID_OBJECTANIMATION,
     .copy = eng_animations_copy,
+    .pre_delete = eng_animation_keys_pre_delete,
 };

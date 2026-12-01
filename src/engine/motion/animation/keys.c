@@ -1,97 +1,214 @@
-/* CKKeyframeData has an identity separate from the animation owning or sharing it. */
+/* CKKeyframeData, shared between object animations, as the world keeps it: the animation that owns
+   the keys holds them in its row, and every animation that shares them is SHARED, pointing at
+   it (shared_anim), as files store it. */
 #include "../../engine_internal.h"
 #include "object/nmo_class_ids.h"
+#include "type/nmo_type_query.h"
 
 #include <math.h>
+#include <stdlib.h>
+
+static const nmo_objectanimation_state_t *key_state(const nmo_engine_t *engine, nmo_object_id_t id)
+{
+    if (eng_destroyed(engine, id)) return NULL;
+    nmo_world_row_t row;
+    return nmo_world_resolve(engine->world, id, &row) && row.class_id == NMO_CID_OBJECTANIMATION
+        ? nmo_world_row_get(&row, NMO_CID_OBJECTANIMATION) : NULL;
+}
+
+static nmo_objectanimation_state_t *key_state_mut(nmo_engine_t *engine, nmo_object_id_t id)
+{
+    return key_state(engine, id) != NULL ? nmo_world_get_mut(engine->world, id, NMO_CID_OBJECTANIMATION) : NULL;
+}
+
+/* The animation whose row holds `id`'s keys: `id` itself unless it is SHARED, else the end of its
+   chain of shared_anim references; 0 for a broken or cyclic chain */
+static nmo_object_id_t keys_owner(const nmo_engine_t *engine, nmo_object_id_t id)
+{
+    nmo_object_id_t current = id, fast = id;
+    for (size_t steps = 0; current != 0; steps++) {
+        const nmo_objectanimation_state_t *state = key_state(engine, current);
+        if (state == NULL) return 0;
+        if (state->format != CKOBJANIM_FORMAT_SHARED) return current;
+        current = nmo_world_ref(engine->world, current, &state->shared_anim);
+        for (int k = 0; k < 2 && fast != 0; k++) {
+            const nmo_objectanimation_state_t *ahead = key_state(engine, fast);
+            fast = ahead != NULL && ahead->format == CKOBJANIM_FORMAT_SHARED
+                ? nmo_world_ref(engine->world, fast, &ahead->shared_anim) : 0;
+        }
+        if (fast != 0 && fast == current && steps > 0) return 0;
+    }
+    return 0;
+}
 
 const nmo_objectanimation_state_t *eng_animation_shared_keys(const nmo_engine_t *engine, nmo_object_id_t animation)
 {
-    int32_t index = eng_map_get(&engine->animations.key_map,animation);
-    return index >= 0 ? &engine->animations.keys.data[index].data->state : NULL;
+    nmo_object_id_t owner = keys_owner(engine, animation);
+    return owner != 0 ? key_state(engine, owner) : NULL;
 }
 
-static eng_animation_key_data_t *new_data(nmo_engine_t *engine, const nmo_objectanimation_state_t *state)
+/* The keyframe data's fields (CKKeyframeData: its controllers, morph keys and length) moved from
+   `from` to `to`; `from` keeps none */
+static void move_keys(nmo_objectanimation_state_t *to, nmo_objectanimation_state_t *from)
 {
-    eng_animation_key_data_t *data = eng_storage_calloc(engine->region_storage, 1, sizeof(*data));
-    eng_animation_key_data_t **slot = NULL;
-    if (data == NULL) return NULL;
-    data->origin = state;
-    data->state = state != NULL ? *state : (nmo_objectanimation_state_t){.format = CKOBJANIM_FORMAT_CONTROLLERS,.has_length = 1,.length = 100};
-    if (!data->state.has_length) { data->state.has_length = 1; data->state.length = 100; }
-    if (!ENG_RUNTIME_PUSH(engine, engine->animations.key_data, slot)) { eng_storage_free(engine->region_storage, data); return NULL; }
-    *slot = data; return data;
+    to->format = from->format;
+    to->has_length = from->has_length; to->length = from->length;
+    to->has_morph_counts = from->has_morph_counts;
+    to->morph_vertex_count = from->morph_vertex_count; to->morph_key_count = from->morph_key_count;
+    to->controller_count = from->controller_count; to->controllers = from->controllers;
+    to->has_legacy_position_section = from->has_legacy_position_section;
+    to->has_legacy_rotation_section = from->has_legacy_rotation_section;
+    to->has_legacy_scale_section = from->has_legacy_scale_section;
+    to->morph_key_parsed_count = from->morph_key_parsed_count; to->morph_keys = from->morph_keys;
+    to->morph_comp_count = from->morph_comp_count;
+    to->morph_comp_sizes = from->morph_comp_sizes; to->morph_comp_data = from->morph_comp_data;
+    to->morph_normals_count = from->morph_normals_count;
+    to->morph_normals_sizes = from->morph_normals_sizes; to->morph_normals_data = from->morph_normals_data;
+    to->has_shared_anim = 0;
+    to->shared_anim = nmo_ref_from_id(0);
+    from->has_morph_counts = 0; from->morph_vertex_count = from->morph_key_count = 0;
+    from->controller_count = 0; from->controllers = NULL;
+    from->has_legacy_position_section = from->has_legacy_rotation_section = from->has_legacy_scale_section = 0;
+    from->morph_key_parsed_count = 0; from->morph_keys = NULL;
+    from->morph_comp_count = 0; from->morph_comp_sizes = NULL; from->morph_comp_data = NULL;
+    from->morph_normals_count = 0; from->morph_normals_sizes = NULL; from->morph_normals_data = NULL;
 }
 
-static bool bind_data(nmo_engine_t *engine, nmo_object_id_t animation, eng_animation_key_data_t *data)
+/* `holder` shares `owner`'s keys, letting go of any it held */
+static void point_at(nmo_engine_t *engine, nmo_object_id_t holder, nmo_object_id_t owner)
 {
-    int32_t index = eng_map_get(&engine->animations.key_map,animation);
-    if (index < 0) {
-        eng_animation_key_binding_t *slot = NULL; index = (int32_t)engine->animations.keys.count;
-        if (!ENG_RUNTIME_PUSH(engine, engine->animations.keys, slot)) return false;
-        if (!eng_map_put(&engine->animations.key_map,animation,index)) { engine->animations.keys.count--; return false; }
-        slot->id = animation;
-    }
-    engine->animations.keys.data[index].data = data; return true;
+    nmo_objectanimation_state_t *state = key_state_mut(engine, holder);
+    if (state == NULL) return;
+    nmo_objectanimation_state_t dropped = {0};
+    float length = state->length;
+    uint8_t has_length = state->has_length;
+    move_keys(&dropped, state);
+    state->has_length = has_length; /* a shared animation's length is its keys' */
+    state->length = length;
+    nmo_ref_t ref = nmo_ref_from_id(0);
+    state->format = CKOBJANIM_FORMAT_SHARED;
+    state->shared_anim = owner != 0 && nmo_world_ref_to(engine->world, holder, owner, &ref) ? ref : nmo_ref_from_id(0);
+    state->has_shared_anim = 1;
 }
 
-/* Freeze existing serialized shares before replacing any owner's data. The
- * payloads stay in their module arenas, which outlive logical object deletion. */
-static bool capture_data(nmo_engine_t *engine)
+/* Every animation but `except` whose keys `owner` holds (engine order) */
+static size_t key_sharers(nmo_engine_t *engine, nmo_object_id_t owner, nmo_object_id_t except,
+                          nmo_object_id_t **out)
 {
-    /* A destroyed animation has no source, so the walk's skipping it changes nothing */
+    *out = NULL;
+    size_t count = 0, capacity = 0;
     nmo_world_iter_t it;
     nmo_world_query_begin(engine->world, &(nmo_world_query_desc_t){.class_id = NMO_CID_OBJECTANIMATION}, &it);
     while (nmo_world_query_next(&it)) {
         for (uint32_t i = 0; i < it.count; i++) {
-            nmo_object_id_t id = it.ids[i]; eng_animation_source_t source;
-            if (eng_map_get(&engine->animations.key_map,id) >= 0 || !eng_animation_source(engine,id,&source)) continue;
-            eng_animation_key_data_t *data = NULL;
-            for (size_t k = 0; source.keys != NULL && k < engine->animations.key_data.count; k++) {
-                eng_animation_key_data_t *candidate = engine->animations.key_data.data[k];
-                if (candidate->origin == source.keys || &candidate->state == source.keys) { data = candidate; break; }
+            nmo_object_id_t id = it.ids[i];
+            if (id == owner || id == except || keys_owner(engine, id) != owner) continue;
+            if (count == capacity) {
+                size_t grown = capacity != 0 ? capacity * 2 : 8;
+                nmo_object_id_t *ids = realloc(*out, grown * sizeof(*ids));
+                if (ids == NULL) { free(*out); *out = NULL; return SIZE_MAX; }
+                *out = ids; capacity = grown;
             }
-            if (data == NULL) data = new_data(engine,source.keys);
-            if (data == NULL || !bind_data(engine,id,data)) return false;
+            (*out)[count++] = id;
         }
     }
+    return count;
+}
+
+/* `owner`'s keys go to `heir`, and the animations sharing them (`owner` too) point at `heir` */
+static bool hand_keys(nmo_engine_t *engine, nmo_object_id_t owner, nmo_object_id_t heir)
+{
+    nmo_object_id_t *sharers = NULL;
+    size_t count = key_sharers(engine, owner, heir, &sharers);
+    if (count == SIZE_MAX) return false;
+    nmo_objectanimation_state_t *from = key_state_mut(engine, owner);
+    nmo_objectanimation_state_t *to = key_state_mut(engine, heir);
+    if (from != NULL && to != NULL) {
+        from = key_state_mut(engine, owner); /* making the heir writable may move rows */
+        move_keys(to, from);
+    }
+    for (size_t i = 0; i < count; i++) point_at(engine, sharers[i], heir);
+    point_at(engine, owner, heir);
+    free(sharers);
     return true;
+}
+
+bool eng_animation_take_keys(nmo_engine_t *engine, nmo_object_id_t animation)
+{
+    const nmo_objectanimation_state_t *state = key_state(engine, animation);
+    if (state == NULL) return false;
+    if (state->format != CKOBJANIM_FORMAT_SHARED) return true;
+    nmo_object_id_t owner = keys_owner(engine, animation);
+    if (owner == 0) {
+        /* a broken chain: keys of its own, none yet */
+        nmo_objectanimation_state_t *own = key_state_mut(engine, animation);
+        if (own == NULL) return false;
+        own->format = CKOBJANIM_FORMAT_CONTROLLERS;
+        own->has_shared_anim = 0;
+        own->shared_anim = nmo_ref_from_id(0);
+        return true;
+    }
+    return hand_keys(engine, owner, animation);
+}
+
+void eng_animation_keys_pre_delete(nmo_engine_t *engine, nmo_object_id_t animation)
+{
+    /* CKKeyframeData outlives its owner while an animation shares it */
+    if (keys_owner(engine, animation) != animation) return;
+    nmo_object_id_t *sharers = NULL;
+    size_t count = key_sharers(engine, animation, 0, &sharers);
+    if (count != SIZE_MAX && count > 0) hand_keys(engine, animation, sharers[0]);
+    free(sharers);
 }
 
 bool eng_object_animation_share(nmo_engine_t *engine, nmo_object_id_t target, nmo_object_id_t source)
 {
     eng_animation_source_t a, b;
-    if (target == source || !eng_animation_source(engine,target,&a) || (source != 0 && !eng_animation_source(engine,source,&b)) || !capture_data(engine)) return false;
-    eng_animation_key_data_t *data = source != 0 ? engine->animations.keys.data[eng_map_get(&engine->animations.key_map,source)].data : new_data(engine,NULL);
-    return data != NULL && bind_data(engine,target,data);
-}
-
-void eng_animation_keys_changed(nmo_engine_t *engine, nmo_object_id_t animation, const nmo_objectanimation_state_t *state)
-{
-    int32_t index = eng_map_get(&engine->animations.key_map,animation);
-    if (index >= 0) engine->animations.keys.data[index].data->state = *state;
+    if (target == source || !eng_animation_source(engine,target,&a) || (source != 0 && !eng_animation_source(engine,source,&b))) return false;
+    nmo_object_id_t owner = source != 0 ? keys_owner(engine, source) : 0;
+    if (source != 0 && owner == 0) return false;
+    if (owner == target) return true; /* the source already shares the target's keys */
+    /* RCKObjectAnimation::ShareDataFrom: the target lets go of its keys, which stay with the
+       animations still sharing them */
+    if (keys_owner(engine, target) == target) {
+        nmo_object_id_t *sharers = NULL;
+        size_t count = key_sharers(engine, target, 0, &sharers);
+        if (count == SIZE_MAX) return false;
+        bool handed = count == 0 || hand_keys(engine, target, sharers[0]);
+        free(sharers);
+        if (!handed) return false;
+    }
+    if (source != 0) {
+        point_at(engine, target, owner);
+        return true;
+    }
+    /* ShareDataFrom(NULL): empty keyframe data of length 100 of its own */
+    nmo_objectanimation_state_t *state = key_state_mut(engine, target);
+    if (state == NULL) return false;
+    nmo_objectanimation_state_t empty = {.format = CKOBJANIM_FORMAT_CONTROLLERS};
+    move_keys(state, &empty);
+    state->has_length = 1;
+    state->length = 100;
+    return true;
 }
 
 void eng_copy_animation_keys(nmo_engine_t *engine, nmo_object_id_t source, nmo_object_id_t target, bool share)
 {
-    int32_t index = eng_map_get(&engine->animations.key_map,source);
-    if (index < 0) return;
-    eng_animation_key_data_t *data = engine->animations.keys.data[index].data;
-    if (!share) {
-        nmo_arena_t *arena = nmo_world_arena(engine->world,target);
-        const nmo_type_descriptor_t *type = nmo_type_registry_find_by_class_id(engine->types,NMO_CID_OBJECTANIMATION);
-        nmo_objectanimation_state_t copy = {0};
-        if (arena == NULL || nmo_objectanimation_vtable.copy(&data->state,&copy,type,arena) != NMO_OK) return;
-        data = new_data(engine,NULL); if (data == NULL) return; data->state = copy;
+    nmo_object_id_t owner = keys_owner(engine, source);
+    if (owner == 0 || key_state(engine, target) == NULL) return;
+    if (share) {
+        point_at(engine, target, owner);
+        return;
     }
-    bind_data(engine,target,data);
-}
-
-void eng_free_animation_keys(nmo_engine_t *engine)
-{
-    for (size_t i = 0; i < engine->animations.key_data.count; i++) eng_storage_free(engine->region_storage, engine->animations.key_data.data[i]);
-    eng_storage_free(engine->region_storage, engine->animations.key_data.data);
-    eng_storage_free(engine->region_storage, engine->animations.keys.data);
-    eng_map_release(&engine->animations.key_map);
+    /* keys of its own: the world's copy of the row when the source owns them, else a copy of its
+       owner's */
+    if (owner == source) return;
+    nmo_arena_t *arena = nmo_world_arena(engine->world, target);
+    const nmo_type_descriptor_t *type = nmo_type_registry_find_by_class_id(engine->types, NMO_CID_OBJECTANIMATION);
+    nmo_objectanimation_state_t copy = {0};
+    if (arena == NULL || nmo_objectanimation_vtable.copy(key_state(engine, owner), &copy, type, arena) != NMO_OK) return;
+    nmo_objectanimation_state_t *state = key_state_mut(engine, target);
+    if (state != NULL) move_keys(state, &copy);
 }
 
 static const nmo_objanim_controller_t *controller(const nmo_objectanimation_state_t *state, unsigned channel)

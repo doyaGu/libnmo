@@ -53,6 +53,7 @@ static nmo_object_id_t rec_animation(nmo_engine_t *engine, const char *name, nmo
     if (id == 0) {
         id = eng_create_object(engine, NMO_CID_OBJECTANIMATION, name);
     }
+    eng_animation_take_keys(engine, id); /* every animation sharing its keys sees them reset */
     nmo_objectanimation_state_t *state = nmo_world_get_mut(engine->world, id, NMO_CID_OBJECTANIMATION);
     if (state == NULL) {
         return 0;
@@ -62,7 +63,6 @@ static nmo_object_id_t rec_animation(nmo_engine_t *engine, const char *name, nmo
     state->controllers = NULL;
     state->has_length = 1;
     state->length = 0.0f;
-    eng_animation_keys_changed(engine, id, state);
     eng_object_animation_set_entity(engine, id, entity);
     return id;
 }
@@ -72,6 +72,7 @@ static nmo_object_id_t rec_animation(nmo_engine_t *engine, const char *name, nmo
 static void rec_add_keys(nmo_engine_t *engine, rec_entry_t *entry, float time, const nmo_vector_t *position,
                          const nmo_quaternion_t *rotation, const nmo_vector_t *scale)
 {
+    eng_animation_take_keys(engine, entry->animation);
     /* The arena first: it makes the state writable, which may move it */
     nmo_arena_t *arena = nmo_world_arena(engine->world, entry->animation);
     nmo_objectanimation_state_t *state =
@@ -112,7 +113,6 @@ static void rec_add_keys(nmo_engine_t *engine, rec_entry_t *entry, float time, c
         controller->key_count = count + 1;
         controller->data_size = (count + 1) * strides[c] * (uint32_t)sizeof(float);
     }
-    eng_animation_keys_changed(engine, entry->animation, state);
 }
 
 static void rec_set_length(nmo_engine_t *engine, nmo_object_id_t animation, float length)
@@ -124,11 +124,11 @@ static void rec_set_length(nmo_engine_t *engine, nmo_object_id_t animation, floa
         keyed->base.length = length;
         eng_keyed_animation_refresh(engine, animation);
     } else {
+        eng_animation_take_keys(engine, animation);
         nmo_objectanimation_state_t *state = nmo_world_get_mut(engine->world, animation, NMO_CID_OBJECTANIMATION);
         if (state == NULL) return;
         state->has_length = 1;
         state->length = length;
-        eng_animation_keys_changed(engine, animation, state);
     }
 }
 

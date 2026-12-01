@@ -34,14 +34,6 @@ nmo_status_t eng_animation_transition_morph(nmo_engine_t *engine, nmo_object_id_
     const nmo_objectanimation_state_t *previous, nmo_objectanimation_state_t *result);
 
 typedef struct eng_animation_member { nmo_object_id_t id, entity; } eng_animation_member_t;
-typedef struct eng_animation_key_data {
-    const nmo_objectanimation_state_t *origin;
-    nmo_objectanimation_state_t state;
-} eng_animation_key_data_t;
-typedef struct eng_animation_key_binding {
-    nmo_object_id_t id;
-    eng_animation_key_data_t *data;
-} eng_animation_key_binding_t;
 
 typedef struct eng_keyed_animation {
     nmo_object_id_t id, root_animation; /* the root entity is the world's */
@@ -58,17 +50,19 @@ typedef struct eng_animations {
     eng_map_t keyed_map;
     eng_map_t parents;   /* ObjectAnimation ID -> parent keyed index */
     eng_map_t consumed;  /* Saved root vectors transferred from these objects */
-    ENG_VEC(eng_animation_key_binding_t) keys;
-    eng_map_t key_map;
-    ENG_VEC(eng_animation_key_data_t *) key_data;
 } eng_animations_t;
 
+/* The state whose row holds the animation's keys (CKKeyframeData): its own, or the one its SHARED
+   chain ends at; NULL for a broken or cyclic chain */
 const nmo_objectanimation_state_t *eng_animation_shared_keys(const nmo_engine_t *engine, nmo_object_id_t animation);
+/* Before a block writes an object animation's keys: the keys it shares become its own, and every
+   animation sharing them (their owner too) shares them from it, so they all see the write */
+bool eng_animation_take_keys(nmo_engine_t *engine, nmo_object_id_t animation);
+/* A destroyed object animation's keys go to an animation sharing them, if one does */
+void eng_animation_keys_pre_delete(nmo_engine_t *engine, nmo_object_id_t animation);
 bool eng_object_animation_compare(const nmo_engine_t *engine, nmo_object_id_t target, nmo_object_id_t source);
 bool eng_object_animation_share(nmo_engine_t *engine, nmo_object_id_t target, nmo_object_id_t source);
-void eng_animation_keys_changed(nmo_engine_t *engine, nmo_object_id_t animation, const nmo_objectanimation_state_t *state);
 void eng_copy_animation_keys(nmo_engine_t *engine, nmo_object_id_t source, nmo_object_id_t target, bool share);
-void eng_free_animation_keys(nmo_engine_t *engine);
 bool eng_animation_morph_compare(const nmo_objectanimation_state_t *target, const nmo_objectanimation_state_t *source);
 
 float eng_animation_merge_factor(const nmo_engine_t *engine, nmo_object_id_t animation);
