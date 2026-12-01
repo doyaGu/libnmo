@@ -32,14 +32,10 @@
  */
 typedef struct eng_mesh_view_entry {
     nmo_object_id_t mesh;
-    const nmo_vertex_t *src_vertices;
-    uint32_t src_vertex_count;
-    const nmo_face_t *src_faces;
-    uint32_t src_face_count;
-    const uint16_t *src_indices;
     nmo_vertex_t *vertices;
     uint32_t vertex_capacity;
-    bool normals_ready;
+    nmo_vector_t *normals;
+    uint32_t normal_capacity;
     nmo_engine_channel_t *channels;
     uint32_t channel_capacity;
 } eng_mesh_view_entry_t;
@@ -86,41 +82,36 @@ static const nmo_vertex_t *mesh_view_derived_vertices(eng_mesh_view_entry_t *ent
     if (entry == NULL || state->vertex_count == 0 || state->vertices == NULL) {
         return state->vertices;
     }
-    bool match = entry->normals_ready &&
-                 entry->vertices != NULL &&
-                 entry->src_vertices == state->vertices &&
-                 entry->src_vertex_count == state->vertex_count &&
-                 entry->src_faces == state->faces &&
-                 entry->src_face_count == state->face_count &&
-                 entry->src_indices == state->face_vertex_indices;
-    if (!match) {
-        if (entry->vertex_capacity < state->vertex_count) {
-            if ((size_t)state->vertex_count > SIZE_MAX / sizeof(nmo_vertex_t)) {
-                return state->vertices;
-            }
-            nmo_vertex_t *buf = (nmo_vertex_t *)realloc(
-                entry->vertices, (size_t)state->vertex_count * sizeof(nmo_vertex_t));
-            if (buf == NULL) {
-                return state->vertices;
-            }
-            entry->vertices = buf;
-            entry->vertex_capacity = state->vertex_count;
+    if (entry->vertex_capacity < state->vertex_count) {
+        if ((size_t)state->vertex_count > SIZE_MAX / sizeof(nmo_vertex_t)) {
+            return state->vertices;
         }
-        memcpy(entry->vertices, state->vertices, (size_t)state->vertex_count * sizeof(nmo_vertex_t));
-        nmo_vector_t *normals = (nmo_vector_t *)malloc(
-            (size_t)state->vertex_count * sizeof(nmo_vector_t));
-        if (normals != NULL && nmo_mesh_build_vertex_normals(state, normals) == NMO_OK) {
-            for (uint32_t v = 0; v < state->vertex_count; v++) {
-                entry->vertices[v].normal = normals[v];
+        nmo_vertex_t *buf = (nmo_vertex_t *)realloc(
+            entry->vertices, (size_t)state->vertex_count * sizeof(nmo_vertex_t));
+        if (buf == NULL) {
+            return state->vertices;
+        }
+        entry->vertices = buf;
+        entry->vertex_capacity = state->vertex_count;
+    }
+    if (entry->normal_capacity < state->vertex_count) {
+        if ((size_t)state->vertex_count <= SIZE_MAX / sizeof(nmo_vector_t)) {
+            nmo_vector_t *nbuf = (nmo_vector_t *)realloc(
+                entry->normals, (size_t)state->vertex_count * sizeof(nmo_vector_t));
+            if (nbuf != NULL) {
+                entry->normals = nbuf;
+                entry->normal_capacity = state->vertex_count;
             }
         }
-        free(normals);
-        entry->src_vertices = state->vertices;
-        entry->src_vertex_count = state->vertex_count;
-        entry->src_faces = state->faces;
-        entry->src_face_count = state->face_count;
-        entry->src_indices = state->face_vertex_indices;
-        entry->normals_ready = true;
+    }
+    /* Always rebuild from live state->vertices so in-place nmo_world_buffer_mut edits
+       and checkpoint restores at the same address are immediately visible to queries. */
+    memcpy(entry->vertices, state->vertices, (size_t)state->vertex_count * sizeof(nmo_vertex_t));
+    if (entry->normals != NULL && entry->normal_capacity >= state->vertex_count &&
+        nmo_mesh_build_vertex_normals(state, entry->normals) == NMO_OK) {
+        for (uint32_t v = 0; v < state->vertex_count; v++) {
+            entry->vertices[v].normal = entry->normals[v];
+        }
     }
     return entry->vertices;
 }
@@ -1286,6 +1277,7 @@ static void free_meshes(nmo_engine_t *engine, void *manager_state)
     if (meshes->views != NULL) {
         for (size_t i = 0; i < meshes->views->count; i++) {
             free(meshes->views->entries[i].vertices);
+            free(meshes->views->entries[i].normals);
             free(meshes->views->entries[i].channels);
         }
         free(meshes->views->entries);

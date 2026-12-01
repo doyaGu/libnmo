@@ -650,6 +650,91 @@ TEST(engine_mesh_modifiers, get_lod_attribute_without_the_attribute_is_not_found
     fixture_end(&f);
 }
 
+TEST(engine_mesh_modifiers, derived_mesh_view_sees_in_place_world_buffer_mut_and_restore)
+{
+    engine_fixture_t f = {0};
+    fixture_begin_document(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+    f.region_capacity = 4u * 1024u * 1024u;
+#endif
+    nmo_object_id_t mesh = grid_mesh(&f, "DerivedMesh", 2, 0.0f);
+    ASSERT_TRUE(mesh != 0);
+    nmo_mesh_state_t *doc_mesh = (nmo_mesh_state_t *)fixture_state(&f, mesh);
+    ASSERT_NOT_NULL(doc_mesh);
+    /* Stored zero normals cause nmo_engine_mesh() to build derived normals in view cache. */
+    for (uint32_t v = 0; v < doc_mesh->vertex_count; ++v) {
+        doc_mesh->vertices[v].normal = (nmo_vector_t){0.0f, 0.0f, 0.0f};
+    }
+    doc_mesh->zero_normals_stored = 0;
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+
+    nmo_world_t *world = nmo_engine_world(f.engine);
+    const nmo_type_descriptor_t *mesh_type =
+        nmo_type_query_find_by_class_id(f.engine->types, NMO_CID_MESH);
+    ASSERT_NOT_NULL(mesh_type);
+    uint16_t vertices_field = UINT16_MAX;
+    for (uint16_t i = 0; i < mesh_type->field_count; ++i) {
+        if (mesh_type->fields[i].name != NULL &&
+            strcmp(mesh_type->fields[i].name, "vertices") == 0) {
+            vertices_field = i;
+            break;
+        }
+    }
+    ASSERT_TRUE(vertices_field != UINT16_MAX);
+
+    nmo_vertex_t *mutable_verts =
+        (nmo_vertex_t *)nmo_world_buffer_mut(world, mesh, NMO_CID_MESH, vertices_field);
+    ASSERT_NOT_NULL(mutable_verts);
+
+    nmo_engine_mesh_t view;
+    ASSERT_TRUE(nmo_engine_mesh(f.engine, mesh, &view));
+    ASSERT_FLOAT_EQ(0.0f, view.vertices[0].position.x, 1e-6f);
+    ASSERT_FLOAT_EQ(1.0f, view.vertices[0].normal.y, 1e-5f);
+
+#ifdef NMO_HAS_CHECKPOINTS
+    fixture_attach_stub_checkpoint_provider(&f);
+    nmo_engine_checkpoint_t *ckpt = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(f.engine, 0u, &ckpt));
+    ASSERT_NOT_NULL(ckpt);
+    nmo_engine_checkpoint_stats_t with_shares = nmo_engine_checkpoint_stats(ckpt);
+#endif
+
+    mutable_verts[0].position.x = 7.0f;
+    mutable_verts[0].position.y = 3.0f;
+    ASSERT_TRUE(nmo_engine_mesh(f.engine, mesh, &view));
+    ASSERT_FLOAT_EQ(7.0f, view.vertices[0].position.x, 1e-6f);
+    ASSERT_FLOAT_EQ(3.0f, view.vertices[0].position.y, 1e-6f);
+    /* Derived normal should reflect the tilted surface, not stay straight up. */
+    ASSERT_TRUE(view.vertices[0].normal.y < 0.99f);
+
+#ifdef NMO_HAS_CHECKPOINTS
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, ckpt));
+    ASSERT_TRUE(nmo_engine_mesh(f.engine, mesh, &view));
+    ASSERT_FLOAT_EQ(0.0f, view.vertices[0].position.x, 1e-6f);
+    ASSERT_FLOAT_EQ(0.0f, view.vertices[0].position.y, 1e-6f);
+    ASSERT_FLOAT_EQ(1.0f, view.vertices[0].normal.y, 1e-5f);
+
+    /* Deactivating checkpoint_shared managers omits image->shares from handle_bytes. */
+    for (size_t i = 0; i < f.engine->managers.count; ++i) {
+        if (f.engine->managers.data[i].desc->checkpoint_shared != NULL) {
+            f.engine->managers.data[i].active = false;
+        }
+    }
+    nmo_engine_checkpoint_t *without_shares_ckpt = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(f.engine, 0u, &without_shares_ckpt));
+    ASSERT_NOT_NULL(without_shares_ckpt);
+    nmo_engine_checkpoint_stats_t without_shares = nmo_engine_checkpoint_stats(without_shares_ckpt);
+    ASSERT_TRUE(with_shares.handle_bytes > without_shares.handle_bytes);
+
+    nmo_engine_checkpoint_destroy(without_shares_ckpt);
+    nmo_engine_checkpoint_destroy(ckpt);
+#endif
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
 REGISTER_TEST(engine_mesh_modifiers, entity_mesh_blocks_keep_its_meshes);
 REGISTER_TEST(engine_mesh_modifiers, change_referential_moves_the_vertices_into_the_referential);
@@ -663,4 +748,5 @@ REGISTER_TEST(engine_mesh_modifiers, dissociating_faces_gives_each_corner_a_vert
 REGISTER_TEST(engine_mesh_modifiers, skin_join_makes_the_owner_follow_the_joined_vertices);
 REGISTER_TEST(engine_mesh_modifiers, precompute_lighting_makes_the_mesh_prelit);
 REGISTER_TEST(engine_mesh_modifiers, get_lod_attribute_without_the_attribute_is_not_found);
+REGISTER_TEST(engine_mesh_modifiers, derived_mesh_view_sees_in_place_world_buffer_mut_and_restore);
 TEST_MAIN_END()

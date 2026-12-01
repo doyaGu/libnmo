@@ -195,7 +195,11 @@ nmo_engine_checkpoint_stats_t nmo_engine_checkpoint_stats(const nmo_engine_check
             if (image->shares[i].desc->shared_stats)
                 image->shares[i].desc->shared_stats(image->shares[i].data,
                                                     share_of(image->root, image->shares[i].desc), &stats);
-        stats.handle_bytes = nmo_platform_heap_bytes(image, sizeof(*image));
+        stats.handle_bytes = nmo_platform_heap_bytes(image, sizeof(*image)) +
+                             (image->shares != NULL
+                                  ? nmo_platform_heap_bytes(image->shares,
+                                                            image->share_count * sizeof(*image->shares))
+                                  : 0u);
     }
     return stats;
 }
