@@ -1,0 +1,45 @@
+/** @file animation_internal.h Internal state shared within motion/animation/. */
+#ifndef ENG_MOTION_ANIMATION_ANIMATION_INTERNAL_H
+#define ENG_MOTION_ANIMATION_ANIMATION_INTERNAL_H
+
+#include "../../engine_internal.h"
+#include "animation.h"
+#include "animation_character.h"
+
+typedef struct eng_animation_member {
+    nmo_object_id_t id, entity;
+} eng_animation_member_t;
+
+typedef struct eng_keyed_animation {
+    nmo_object_id_t id, root_animation; /* the root entity is the world's */
+    nmo_vector_t offset;
+    bool ready;
+    bool sorted;
+    nmo_object_id_t sort_character, sort_root, sort_floor;
+    ENG_VEC(eng_animation_member_t) members;
+    ENG_VEC(eng_animation_channel_t) order;
+} eng_keyed_animation_t;
+
+typedef struct eng_animations {
+    ENG_VEC(eng_keyed_animation_t) keyed;
+    eng_map_t keyed_map;
+    eng_map_t parents;  /* ObjectAnimation ID -> parent keyed index */
+    eng_map_t consumed; /* Saved root vectors transferred from these objects */
+} eng_animations_t;
+
+typedef struct eng_characters {
+    ENG_VEC(eng_character_t) entries;
+    eng_map_t map;
+} eng_characters_t;
+
+static inline eng_animations_t *eng_animations_state(const nmo_engine_t *engine)
+{
+    return (eng_animations_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_ANIMATIONS);
+}
+
+static inline eng_characters_t *eng_characters_state(const nmo_engine_t *engine)
+{
+    return (eng_characters_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_CHARACTERS);
+}
+
+#endif /* ENG_MOTION_ANIMATION_ANIMATION_INTERNAL_H */

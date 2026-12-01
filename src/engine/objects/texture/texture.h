@@ -48,16 +48,7 @@ typedef struct eng_texture {
     bool sprite; /* a CKSprite's bitmap, not a CKTexture's */
 } eng_texture_t;
 
-/* The texture module's state (the engine's textures): the textures' and sprites' bitmaps, the images
-   decoded from them, saved mipmap levels and cube faces */
-typedef struct eng_textures {
-    ENG_VEC(eng_texture_t) textures;
-    ENG_VEC(eng_image_t) images;
-    ENG_VEC(eng_image_t) user_mipmaps; /* a texture's saved mipmap levels, `slot` their level */
-    ENG_VEC(eng_image_t) cube_faces;   /* a cube map's faces, `slot` the face */
-    uint32_t image_version;
-    uint32_t flush_generation;         /* bumped when the host has to upload every texture again */
-} eng_textures_t;
+/* The texture module's state is managed via ENG_MANAGER_SLOT_TEXTURES in texture_internal.h. */
 /* The bitmap settings of texture or sprite `id` as the world keeps them (0 or false for neither):
    CKBitmapData::GetCurrentSlot, IsTransparent (drawn keyed), GetTransparentColor (ARGB) and
    CKTexture's mipmap level (0 none, -1 as many as the size gives, else that many) */

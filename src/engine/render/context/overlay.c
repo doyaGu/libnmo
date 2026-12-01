@@ -94,16 +94,21 @@ static void render_view_tints(nmo_engine_t *engine, void *state, eng_render_stag
                              const eng_render_args_t *args)
 {
     if (stage != ENG_RENDER_OVERLAY) return;
+    eng_render_t *render = eng_render_state(engine);
     view_tints_t *tints = state;
+    if (render == NULL) {
+        tints->requests.count = 0;
+        return;
+    }
     for (size_t i = 0; i < tints->requests.count; ++i) {
         const view_tint_request_t request = tints->requests.data[i];
         nmo_engine_block_t block = {engine, request.node};
-        if (engine->render.camera == 0 || nmo_engine_block_target(&block) != engine->render.camera) {
+        if (render->camera == 0 || nmo_engine_block_target(&block) != render->camera) {
             continue;
         }
         const nmo_engine_view_tint_t tint = request.tint(&block);
         nmo_engine_draw_t *draw;
-        if (!ENG_RUNTIME_PUSH(engine, engine->render.draws, draw)) break;
+        if (!ENG_RUNTIME_PUSH(engine, render->draws, draw)) break;
 
         /* The tint covers the whole pass and bypasses depth and stencil tests. */
         *draw = (nmo_engine_draw_t){

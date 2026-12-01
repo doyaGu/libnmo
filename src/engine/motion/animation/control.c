@@ -4,6 +4,8 @@
  */
 
 #include "../../engine_internal.h"
+#include "animation.h"
+#include "animation_character.h"
 #include "engine/nmo_engine_animation.h"
 #include "engine/nmo_engine_character.h"
 

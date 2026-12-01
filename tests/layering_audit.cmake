@@ -223,12 +223,7 @@ endif()
 # frame from it (frame/ was split from render/ for the module order only):
 # owners are separated by "|".
 set(engine_state_owners
-    audio:io/audio midi:io/audio input:io/input textures:objects/texture materials:objects/material
-    meshes:objects/mesh entities2d:objects/entity2d lights:render/lighting
-    portals:render/visibility render:render/context|render/frame
-    animations:motion/animation characters:motion/animation
-    floors:motion/floor grids:motion/grid
-    curves:kernel/entity3d synchros:kernel/graph saved_states:kernel/lifecycle
+    saved_states:kernel/lifecycle
     host:kernel dynamic:kernel messages:kernel)
 set(state_boundary_violations "")
 foreach(entry IN LISTS engine_state_owners)
@@ -244,6 +239,40 @@ foreach(entry IN LISTS engine_state_owners)
             string(APPEND state_boundary_violations "  ${source}: ${line} (engine->${member} is src/engine/${owner}/'s)\n")
         endforeach()
     endforeach()
+endforeach()
+set(engine_slot_owners
+    CAMERAS:render/view CURVES:kernel/entity3d PORTALS:render/visibility
+    ENTITIES:kernel/entity3d MATERIALS:objects/material ENTITIES2D:objects/entity2d
+    LIGHTS:render/lighting SYNCHROS:kernel/graph INPUT:io/input
+    SOUNDS:io/audio MIDI:io/audio STOCK_SOUND:io/audio
+    TEXTURES:objects/texture MESHES:objects/mesh
+    ANIMATIONS:motion/animation CHARACTERS:motion/animation
+    FLOORS:motion/floor GRIDS:motion/grid GRID_PATH:motion/grid
+    HOST:kernel/object RENDER:render/context|render/frame VIEW_TINT:render/context
+    ENVIRONMENT:render/environment SCENE_EFFECTS:render/environment SKY:render/environment
+    FONT:io/media COLLISION:motion/collision PHYSICS:motion/physics
+    TT_TIME:kernel/graph TT_TOOLBOX:kernel/graph TT_RENDER:render/effects
+    TT_DATABASE:services/database TT_INTERFACE:services/interface
+    PARTICLES:services/particles VISUALS:render/effects SCENE_DRAW_QUEUE:render/effects
+    LIGHTMAP:render/lighting PORTAL_VISIBILITY:render/visibility LOD:render/visibility)
+foreach(entry IN LISTS engine_slot_owners)
+    string(REPLACE ":" ";" pair "${entry}")
+    list(GET pair 0 slot_name)
+    list(GET pair 1 owner)
+    foreach(source IN LISTS engine_sources)
+        if(source STREQUAL "src/engine/kernel/object/manager.h" OR source MATCHES "^src/engine/(${owner})/")
+            continue()
+        endif()
+        file(STRINGS "${SOURCE_DIR}/${source}" slot_lines REGEX "ENG_MANAGER_SLOT_${slot_name}([^A-Za-z0-9_]|$)")
+        foreach(line IN LISTS slot_lines)
+            string(APPEND state_boundary_violations "  ${source}: ${line} (ENG_MANAGER_SLOT_${slot_name} is src/engine/${owner}/'s)\n")
+        endforeach()
+    endforeach()
+endforeach()
+file(STRINGS "${SOURCE_DIR}/src/engine/engine_internal.h" engine_internal_domain_includes
+    REGEX "^[ \t]*#[ \t]*include[ \t]*\"[^\"]*(objects|render|motion|io|services)/|^[ \t]*#[ \t]*include[ \t]*\"[^\"]*kernel/(entity3d/curve|graph/synchro)[.]h\"")
+foreach(line IN LISTS engine_internal_domain_includes)
+    string(APPEND state_boundary_violations "  src/engine/engine_internal.h: ${line} (domain module header belongs in consumers, not engine_internal.h)\n")
 endforeach()
 foreach(source IN LISTS engine_sources)
     if(NOT source MATCHES "^src/engine/io/audio/")

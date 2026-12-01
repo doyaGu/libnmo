@@ -1,6 +1,12 @@
 /** @file render/effects/projected_shadows.c Floor projection and lens flare draw passes. */
 
 #include "../../kernel/graph/block_util.h"
+#include "effects.h"
+#include "../context/context.h"
+#include "../view/view.h"
+#include "../../motion/floor/floor.h"
+#include "../../objects/material/material.h"
+#include "../../objects/texture/texture.h"
 #include "engine/nmo_engine_scene_effects.h"
 #include "../../services/mesh_edit/mesh_edit.h"
 #include "object/builtin/nmo_3dentity_schemas.h"

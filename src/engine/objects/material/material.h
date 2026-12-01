@@ -25,12 +25,7 @@ typedef struct eng_material_texgen {
     nmo_object_id_t referential;
 } eng_material_texgen_t;
 
-/* The material module's state: the effect parameter values blocks set and the effect ports */
-typedef struct eng_materials {
-    ENG_VEC(eng_material_texgen_t) texgens;
-    eng_map_t texgen_map;
-    ENG_VEC(eng_effect_port_t) custom_effect_ports;
-} eng_materials_t;
+/* The material module's state is managed via ENG_MANAGER_SLOT_MATERIALS in materials.c. */
 
 const eng_effect_port_t *eng_material_effect_port(const nmo_engine_t *engine, int32_t index);
 /* The world's CKMaterial, to read; NULL for no material (or a destroyed one) */

@@ -1,6 +1,10 @@
 /** @file screen_mapping.c Draw meshes with screen-space texture coordinates. */
 
 #include "../../engine_internal.h"
+#include "view.h"
+#include "../context/context.h"
+#include "../../objects/mesh/mesh.h"
+#include "../../objects/material/material.h"
 
 #include "engine/nmo_engine_mesh.h"
 

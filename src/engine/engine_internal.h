@@ -11,39 +11,17 @@
 #ifndef ENG_ENGINE_INTERNAL_H
 #define ENG_ENGINE_INTERNAL_H
 
-#include "motion/animation/animation.h"
-#include "motion/animation/animation_character.h"
 #include "kernel/object/array.h"
 #include "kernel/object/attributes.h"
-#include "io/audio/audio.h"
-#include "io/audio/audio_midi.h"
 #include "kernel/base/base.h"
-#include "kernel/entity3d/curve.h"
-#include "motion/floor/floor.h"
-#include "render/frame/frame.h"
 #include "kernel/graph/graph.h"
-#include "motion/grid/grid.h"
 #include "kernel/object/host.h"
-#include "io/input/input.h"
-#include "motion/kinematic/kinematic.h"
-#include "render/lighting/lighting.h"
 #include "kernel/object/manager.h"
 #include "kernel/graph/message.h"
 #include "kernel/object/module.h"
 #include "kernel/object/object_kind.h"
-#include "render/context/context.h"
-#include "objects/entity2d/entity2d.h"
-#include "render/effects/effects.h"
-#include "objects/material/material.h"
-#include "objects/mesh/mesh.h"
-#include "objects/sprite3d/sprite3d.h"
-#include "objects/texture/texture.h"
 #include "kernel/lifecycle/scene.h"
-#include "render/environment/environment.h"
-#include "kernel/graph/synchro.h"
 #include "kernel/entity3d/transform.h"
-#include "render/view/view.h"
-#include "render/visibility/visibility.h"
 
 #include "region/nmo_memory_region.h"
 #include "engine/nmo_engine_checkpoint_provider.h"
@@ -89,11 +67,6 @@ struct nmo_engine {
     ENG_VEC(eng_group_t) groups;
     ENG_VEC(eng_entity_t) entities;
     eng_host_world_write_observer_t host_world_write_observer;
-    eng_curves_t curves;
-    eng_portals_t portals;
-    eng_synchros_t synchros;
-    eng_animations_t animations;
-    eng_characters_t characters;
     eng_map_t array_map, group_map, entity_map;
     /* CKObject::Show at run time: object -> its CK_OBJECT_VISIBLE and HIERACHICALHIDE flags */
     eng_map_t shown;
@@ -146,18 +119,7 @@ struct nmo_engine {
     /* The managers */
     eng_messages_t messages;
     eng_attributes_t attributes;
-    eng_floors_t floors;
-    eng_grids_t grids;
-    eng_input_t input;
-    eng_audio_t audio;
-    eng_textures_t textures;
-    eng_materials_t materials;
-    eng_meshes_t meshes;
-    eng_entities2d_t entities2d;
-    eng_lights_t lights;
-    eng_midi_t midi;
     ENG_VEC(nmo_engine_missing_operation_t) missing_operations;
-    eng_render_t render;
     eng_host_t host;
     /* The managers, in the order they were added: the engine's modules' (src/engine/modules.c),
        the kernel's and the block packs' */

@@ -4,6 +4,11 @@
 #define ENG_MOTION_COLLISION_COLLISION_INTERNAL_H
 
 #include "../../engine_internal.h"
+#include "../animation/animation_character.h"
+#include "../floor/floor.h"
+#include "../../render/view/view.h"
+#include "../../objects/mesh/mesh.h"
+#include "../../objects/sprite3d/sprite3d.h"
 #include "engine/nmo_engine_collision.h"
 #include "engine/nmo_engine_floor.h"
 #include "object/nmo_class_ids.h"

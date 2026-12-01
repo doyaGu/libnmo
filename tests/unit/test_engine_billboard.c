@@ -35,7 +35,7 @@ static void begin(billboard_fixture_t *g, uint32_t class_id)
 
 static void commit(billboard_fixture_t *g)
 {
-    fixture_begin_edit(&g->f); fixture_commit(&g->f,NULL); ASSERT_EQ(NMO_OK,nmo_engine_start(g->f.engine,NMO_ENGINE_START_ALL)); g->f.engine->render.camera = g->camera;
+    fixture_begin_edit(&g->f); fixture_commit(&g->f,NULL); ASSERT_EQ(NMO_OK,nmo_engine_start(g->f.engine,NMO_ENGINE_START_ALL)); eng_render_attach_camera(g->f.engine, g->camera);
 }
 
 static void vector(eng_vector_t actual, eng_vector_t expected)
@@ -82,7 +82,7 @@ TEST(engine_billboard, orthographic_projection_uses_zoom_screen_mode_and_live_ca
     eng_vector_t screen; eng_render_project(g.f.engine,&(eng_vector_t){2,1,10},&screen); vector(screen,(eng_vector_t){640,80,.09f});
     const eng_matrix_t eye = {{{0,0,-2,0},{0,3,0,0},{4,0,0,0},{10,20,30,1}}}; ASSERT_EQ(NMO_OK,nmo_engine_set_entity_world_matrix(g.f.engine,g.camera,(const float *)eye.m,false));
     eng_vector_t world; eng_vector_transform(&world,&eye,&(eng_vector_t){2,1,10}); eng_render_project(g.f.engine,&world,&screen); vector(screen,(eng_vector_t){640,80,.09f});
-    g.f.engine->render.screen_mode = 2; const eng_screen_mode_t *mode = &eng_screen_modes[2]; eng_render_project(g.f.engine,&world,&screen); vector(screen,(eng_vector_t){(float)mode->width,(float)mode->height*.5f-(float)mode->width*.25f,.09f}); fixture_end(&g.f);
+    ASSERT_EQ(NMO_OK, nmo_engine_set_screen_mode(g.f.engine, 2)); const eng_screen_mode_t *mode = &eng_screen_modes[2]; eng_render_project(g.f.engine,&world,&screen); vector(screen,(eng_vector_t){(float)mode->width,(float)mode->height*.5f-(float)mode->width*.25f,.09f}); fixture_end(&g.f);
 }
 
 static void texture(billboard_fixture_t *g)
@@ -128,7 +128,7 @@ static void graph_begin(billboard_fixture_t *g, uint32_t class_id)
 static void graph_commit(billboard_fixture_t *g)
 {
     nmo_engine_options_t options = nmo_engine_options_default(); options.fail_on = NMO_ENGINE_FAIL_ALL; fixture_commit(&g->f,&options); ASSERT_TRUE(nmo_engine_has_block(g->f.engine,GUID_BILLBOARD));
-    ASSERT_EQ(NMO_OK,nmo_engine_start(g->f.engine,NMO_ENGINE_START_ALL)); g->f.engine->render.camera = g->camera;
+    ASSERT_EQ(NMO_OK,nmo_engine_start(g->f.engine,NMO_ENGINE_START_ALL)); eng_render_attach_camera(g->f.engine, g->camera);
 }
 
 static void trigger(billboard_fixture_t *g)
@@ -271,9 +271,9 @@ TEST(engine_billboard, camera_switches_viewport_changes_and_live_materials_updat
     nmo_object_id_t second = fixture_create(&g.f,NMO_CID_CAMERA,"Second Camera"); ASSERT_TRUE(second != 0); nmo_camera_state_t *camera = fixture_state(&g.f,second); camera->has_cameraonly_chunk = camera->entity.has_entityndata_chunk = 1; camera->projection_type = CK_ORTHOGRAPHICPROJECTION; camera->orthographic_zoom = .5f; camera->near_plane = 1; camera->far_plane = 100;
     const eng_matrix_t eye = {{{0,0,-1,0},{0,1,0,0},{1,0,0,0},{-7,4,10,1}}}; /* in front of the sprite, which is culled otherwise */ memcpy(camera->entity.world_matrix,eye.m,sizeof(eye.m));
     nmo_object_id_t activate = fixture_block(&g.f,NMO_GUID(0x368f0ab1,0x2d8957e4),"Use Second Camera"); ASSERT_TRUE(activate != 0); fixture_input_int(&g.f,fixture_target(&g.f,activate),(int32_t)second); fixture_link(&g.f,BLOCK_OUT(&g.f,g.out,0),BLOCK_IN(&g.f,activate,0),0); graph_commit(&g);
-    ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,0)); const nmo_sprite3d_state_t *s = eng_sprite3d(g.f.engine,g.target); ASSERT_FLOAT_EQ(2,s->box_max.y-s->box_min.y,2e-4f); ASSERT_EQ(second,g.f.engine->render.camera);
+    ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,0)); const nmo_sprite3d_state_t *s = eng_sprite3d(g.f.engine,g.target); ASSERT_FLOAT_EQ(2,s->box_max.y-s->box_min.y,2e-4f); ASSERT_EQ(second,eng_render_camera(g.f.engine));
     trigger(&g); s = eng_sprite3d(g.f.engine,g.target); ASSERT_FLOAT_EQ(.4f,s->box_max.y-s->box_min.y,2e-4f); const eng_matrix_t expected = {{{0,0,1,0},{0,1,0,0},{-1,0,0,0},{3,4,10,1}}}; rendered_matrix(g.f.engine,g.target,&expected);
-    g.f.engine->render.screen_mode = 2; const float two = 2; ASSERT_EQ(NMO_OK,nmo_engine_set_param_value(g.f.engine,factor,&two,sizeof(two))); trigger(&g); s = eng_sprite3d(g.f.engine,g.target); ASSERT_FLOAT_EQ(.64f,s->box_max.y-s->box_min.y,2e-4f);
+    ASSERT_EQ(NMO_OK, nmo_engine_set_screen_mode(g.f.engine, 2)); const float two = 2; ASSERT_EQ(NMO_OK,nmo_engine_set_param_value(g.f.engine,factor,&two,sizeof(two))); trigger(&g); s = eng_sprite3d(g.f.engine,g.target); ASSERT_FLOAT_EQ(.64f,s->box_max.y-s->box_min.y,2e-4f);
     ASSERT_TRUE(eng_material_set_texture(g.f.engine,g.material,0)); const float four = 4; ASSERT_EQ(NMO_OK,nmo_engine_set_param_value(g.f.engine,factor,&four,sizeof(four))); trigger(&g); s = eng_sprite3d(g.f.engine,g.target); ASSERT_FLOAT_EQ(.64f,s->box_max.y-s->box_min.y,2e-4f);
     ASSERT_EQ(4u,runs(&g.f,g.out)); ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,100)); ASSERT_EQ(4u,runs(&g.f,g.block)); fixture_end(&g.f);
 }
@@ -305,7 +305,7 @@ TEST(engine_billboard, loaded_and_copied_graphs_remap_cameras_sprites_and_textur
         const char *names[] = {"Owner","Billboard Target","Child","Camera","Material","Texture","Billboard Script","Billboard","After Billboard","Use Billboard Camera"}; nmo_object_id_t ids[14] = {0}, copies[14] = {0};
         for (size_t i = 0; i < COUNT(names); i++) { nmo_object_t *object = nmo_object_repository_find_by_name(module->repo,names[i]); ASSERT_NOT_NULL(object); ids[i] = eng_module_id(module,nmo_object_get_id(object)); ASSERT_TRUE(ids[i] != 0); }
         ids[10] = runtime_source(host.engine,ids[7],-1); ids[11] = runtime_source(host.engine,ids[7],4); ids[12] = runtime_source(host.engine,ids[7],3); ids[13] = runtime_source(host.engine,ids[9],-1); for (size_t i = 10; i < COUNT(ids); i++) ASSERT_TRUE(ids[i] != 0);
-        ASSERT_EQ(NMO_OK,nmo_engine_step(host.engine,0)); const nmo_sprite3d_state_t *s = eng_sprite3d(host.engine,ids[1]); ASSERT_NOT_NULL(s); ASSERT_FLOAT_EQ(2,s->box_max.y-s->box_min.y,2e-4f); ASSERT_EQ(ids[3],host.engine->render.camera);
+        ASSERT_EQ(NMO_OK,nmo_engine_step(host.engine,0)); const nmo_sprite3d_state_t *s = eng_sprite3d(host.engine,ids[1]); ASSERT_NOT_NULL(s); ASSERT_FLOAT_EQ(2,s->box_max.y-s->box_min.y,2e-4f); ASSERT_EQ(ids[3],eng_render_camera(host.engine));
         eng_dependencies_t dependencies;
         eng_default_copy_dependencies(&dependencies);
         dependencies.classes[NMO_CID_MATERIAL] = 1; /* Remap the material's texture slot. */
@@ -314,7 +314,7 @@ TEST(engine_billboard, loaded_and_copied_graphs_remap_cameras_sprites_and_textur
         s = eng_sprite3d(host.engine,copies[1]); ASSERT_NOT_NULL(s); ASSERT_EQ(copies[4],eng_sprite3d_material(host.engine,copies[1])); ASSERT_EQ(copies[5],eng_material_texture(host.engine,copies[4])); ASSERT_FLOAT_EQ(2,s->box_max.y-s->box_min.y,2e-4f);
         nmo_object_id_t reference = 0; read_value(&host,copies[10],&reference,sizeof(reference)); ASSERT_EQ(copies[1],reference); read_value(&host,copies[13],&reference,sizeof(reference)); ASSERT_EQ(copies[3],reference);
         const float factor = 2; ASSERT_EQ(NMO_OK,nmo_engine_set_param_value(host.engine,copies[12],&factor,sizeof(factor))); ASSERT_EQ(NMO_OK,nmo_engine_activate_script(host.engine,copies[6],true,true)); ASSERT_EQ(NMO_OK,nmo_engine_step(host.engine,0));
-        s = eng_sprite3d(host.engine,copies[1]); ASSERT_FLOAT_EQ(4,s->box_max.y-s->box_min.y,2e-4f); s = eng_sprite3d(host.engine,ids[1]); ASSERT_FLOAT_EQ(2,s->box_max.y-s->box_min.y,2e-4f); ASSERT_EQ(copies[3],host.engine->render.camera);
+        s = eng_sprite3d(host.engine,copies[1]); ASSERT_FLOAT_EQ(4,s->box_max.y-s->box_min.y,2e-4f); s = eng_sprite3d(host.engine,ids[1]); ASSERT_FLOAT_EQ(2,s->box_max.y-s->box_min.y,2e-4f); ASSERT_EQ(copies[3],eng_render_camera(host.engine));
         nmo_engine_destroy_object(host.engine,ids[1]); for (size_t i = 2; i < 6; i++) nmo_engine_destroy_object(host.engine,ids[i]); nmo_engine_destroy_object(host.engine,ids[0]);
         eng_entity_set_position(host.engine,eng_entity_index(host.engine,copies[3]),&(eng_vector_t){0,0,-10},-1,false); ASSERT_EQ(NMO_OK,nmo_engine_activate_script(host.engine,copies[6],true,true)); ASSERT_EQ(NMO_OK,nmo_engine_step(host.engine,0)); s = eng_sprite3d(host.engine,copies[1]); ASSERT_FLOAT_EQ(8,s->box_max.y-s->box_min.y,2e-4f);
         const eng_matrix_t expected = {{{-1,0,0,0},{0,1,0,0},{0,0,-1,0},{3,4,10,1}}}; rendered_matrix(host.engine,copies[1],&expected); ASSERT_EQ(copies[1],nmo_engine_entity_parent(host.engine,copies[2])); ASSERT_EQ(2u,runs(&host,copies[8])); ASSERT_EQ(NMO_OK,nmo_engine_step(host.engine,100)); ASSERT_EQ(2u,runs(&host,copies[7])); fixture_end(&host);

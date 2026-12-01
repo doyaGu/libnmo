@@ -25,8 +25,8 @@
 
 static void free_render(nmo_engine_t *engine, void *manager_state)
 {
-    (void)manager_state;
-    eng_render_t *render = &engine->render;
+    eng_render_t *render = (eng_render_t *)manager_state;
+    if (render == NULL) return;
     eng_storage_free(engine->world_allocator, render->vertices.data);
     eng_storage_free(engine->world_allocator, render->draws.data);
     eng_storage_free(engine->world_allocator, render->env_maps.data);
@@ -43,18 +43,19 @@ static void free_render(nmo_engine_t *engine, void *manager_state)
 
 nmo_engine_draw_t *eng_render_push(nmo_engine_t *engine)
 {
+    eng_render_t *render = eng_render_state(engine);
     nmo_engine_draw_t *draw = NULL;
-    if (!ENG_RUNTIME_PUSH(engine, engine->render.draws, draw)) {
+    if (render == NULL || !ENG_RUNTIME_PUSH(engine, render->draws, draw)) {
         return NULL;
     }
-    draw->stencil = engine->render.stencil;
+    draw->stencil = render->stencil;
     return draw;
 }
 
 eng_render_t *eng_render_settings(nmo_engine_t *engine)
 {
-    eng_render_t *render = &engine->render;
-    if (!render->settings_set) {
+    eng_render_t *render = eng_render_state(engine);
+    if (render != NULL && !render->settings_set) {
         render->settings_set = true;
         render->render_options = CK_RENDER_DEFAULTSETTINGS;
         render->shading = 2; /* GouraudShading */
@@ -94,56 +95,66 @@ bool nmo_engine_screen_mode_info(int32_t mode, int32_t *out_width, int32_t *out_
 
 nmo_status_t nmo_engine_set_player_render_size(nmo_engine_t *engine, int32_t width, int32_t height)
 {
-    if (!engine || width < 0 || height < 0 || (width == 0) != (height == 0)) {
+    eng_render_t *render = eng_render_state(engine);
+    if (!render || width < 0 || height < 0 || (width == 0) != (height == 0)) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    engine->render.player_size = (eng_render_size_t){width, height};
+    render->player_size = (eng_render_size_t){width, height};
     return NMO_OK;
 }
 
 void nmo_engine_retain_player_view(nmo_engine_t *engine)
 {
-    if (engine) ++engine->render.player_views;
+    eng_render_t *render = eng_render_state(engine);
+    if (render) ++render->player_views;
 }
 
 void nmo_engine_release_player_view(nmo_engine_t *engine)
 {
-    if (engine && engine->render.player_views) --engine->render.player_views;
+    eng_render_t *render = eng_render_state(engine);
+    if (render && render->player_views) --render->player_views;
 }
 
 eng_render_size_t eng_render_frame_size(const nmo_engine_t *engine)
 {
-    if (engine->render.player_size.width) return engine->render.player_size;
-    const eng_screen_mode_t *mode = &eng_screen_modes[engine->render.screen_mode];
+    const eng_render_t *render = eng_render_state(engine);
+    if (render == NULL) return (eng_render_size_t){0, 0};
+    if (render->player_size.width) return render->player_size;
+    const eng_screen_mode_t *mode = &eng_screen_modes[render->screen_mode];
     return (eng_render_size_t){mode->width, mode->height};
 }
 
 eng_render_size_t eng_render_player_size(const nmo_engine_t *engine)
 {
-    if (engine->render.player_views) return eng_render_frame_size(engine);
-    return engine->render.player_size;
+    const eng_render_t *render = eng_render_state(engine);
+    if (render == NULL) return (eng_render_size_t){0, 0};
+    if (render->player_views) return eng_render_frame_size(engine);
+    return render->player_size;
 }
 
 int32_t nmo_engine_screen_mode(const nmo_engine_t *engine)
 {
-    return engine != NULL ? engine->render.screen_mode : 0;
+    const eng_render_t *render = eng_render_state(engine);
+    return render != NULL ? render->screen_mode : 0;
 }
 
 nmo_status_t nmo_engine_set_screen_mode(nmo_engine_t *engine, int32_t mode)
 {
-    if (engine == NULL || mode < 0 || mode >= ENG_SCREEN_MODE_COUNT) {
+    eng_render_t *render = eng_render_state(engine);
+    if (render == NULL || mode < 0 || mode >= ENG_SCREEN_MODE_COUNT) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    engine->render.screen_mode = mode;
+    render->screen_mode = mode;
     return NMO_OK;
 }
 
 bool eng_push_draw(nmo_engine_t *engine, nmo_engine_draw_t **out)
 {
-    if (!ENG_RUNTIME_PUSH(engine, engine->render.draws, *out)) {
+    eng_render_t *render = eng_render_state(engine);
+    if (render == NULL || !ENG_RUNTIME_PUSH(engine, render->draws, *out)) {
         return false;
     }
-    (*out)->stencil = engine->render.stencil;
+    (*out)->stencil = render->stencil;
     return true;
 }
 
@@ -159,8 +170,10 @@ int32_t eng_render_priority(const eng_entity_t *entity)
 
 bool eng_add_entity_callback(nmo_engine_t *engine, const eng_entity_callback_t *callback)
 {
-    for (size_t i = 0; i < engine->render.entity_callbacks.count; i++) {
-        eng_entity_callback_t *known = &engine->render.entity_callbacks.data[i];
+    eng_render_t *render = eng_render_state(engine);
+    if (render == NULL) return false;
+    for (size_t i = 0; i < render->entity_callbacks.count; i++) {
+        eng_entity_callback_t *known = &render->entity_callbacks.data[i];
         if (known->entity == callback->entity && known->kind == callback->kind &&
             (callback->kind == ENG_ENTITY_RENDER || (known->fn == callback->fn && known->node == callback->node))) {
             *known = *callback;
@@ -168,7 +181,7 @@ bool eng_add_entity_callback(nmo_engine_t *engine, const eng_entity_callback_t *
         }
     }
     eng_entity_callback_t *added = NULL;
-    if (!ENG_RUNTIME_PUSH(engine, engine->render.entity_callbacks, added)) {
+    if (!ENG_RUNTIME_PUSH(engine, render->entity_callbacks, added)) {
         return false;
     }
     *added = *callback;
@@ -178,14 +191,16 @@ bool eng_add_entity_callback(nmo_engine_t *engine, const eng_entity_callback_t *
 void eng_remove_entity_callback(nmo_engine_t *engine, nmo_object_id_t entity, eng_entity_callback_kind_t kind,
                                 eng_entity_callback_fn fn, int32_t node)
 {
+    eng_render_t *render = eng_render_state(engine);
+    if (render == NULL) return;
     size_t kept = 0;
-    for (size_t i = 0; i < engine->render.entity_callbacks.count; i++) {
-        const eng_entity_callback_t *callback = &engine->render.entity_callbacks.data[i];
+    for (size_t i = 0; i < render->entity_callbacks.count; i++) {
+        const eng_entity_callback_t *callback = &render->entity_callbacks.data[i];
         if (!(callback->entity == entity && callback->kind == kind && callback->fn == fn && callback->node == node)) {
-            engine->render.entity_callbacks.data[kept++] = *callback;
+            render->entity_callbacks.data[kept++] = *callback;
         }
     }
-    engine->render.entity_callbacks.count = kept;
+    render->entity_callbacks.count = kept;
 }
 
 static bool set_block_entity_draw(nmo_engine_block_t *block, nmo_object_id_t entity,
@@ -244,9 +259,11 @@ nmo_engine_draw_t *eng_render_entity_mesh(nmo_engine_t *engine, nmo_object_id_t 
 bool eng_run_entity_callbacks(nmo_engine_t *engine, nmo_object_id_t entity,
                               eng_entity_callback_kind_t kind, bool transparent, bool run)
 {
+    eng_render_t *render = eng_render_state(engine);
+    if (render == NULL) return false;
     bool found = false;
-    for (size_t i = 0; i < engine->render.entity_callbacks.count; i++) {
-        eng_entity_callback_t callback = engine->render.entity_callbacks.data[i];
+    for (size_t i = 0; i < render->entity_callbacks.count; i++) {
+        eng_entity_callback_t callback = render->entity_callbacks.data[i];
         if (callback.entity == entity && (callback.kind == kind || (int)kind < 0)) {
             found = true;
             if (run && callback.draw != NULL) {
@@ -263,13 +280,15 @@ bool eng_run_entity_callbacks(nmo_engine_t *engine, nmo_object_id_t entity,
 /* The temporary callbacks removed after the frame */
 void eng_drop_temporary_callbacks(nmo_engine_t *engine)
 {
+    eng_render_t *render = eng_render_state(engine);
+    if (render == NULL) return;
     size_t kept = 0;
-    for (size_t i = 0; i < engine->render.entity_callbacks.count; i++) {
-        if (!engine->render.entity_callbacks.data[i].temporary) {
-            engine->render.entity_callbacks.data[kept++] = engine->render.entity_callbacks.data[i];
+    for (size_t i = 0; i < render->entity_callbacks.count; i++) {
+        if (!render->entity_callbacks.data[i].temporary) {
+            render->entity_callbacks.data[kept++] = render->entity_callbacks.data[i];
         }
     }
-    engine->render.entity_callbacks.count = kept;
+    render->entity_callbacks.count = kept;
 }
 
 /* Whether a 3D entity or one of its parents is hidden with its children */
@@ -317,15 +336,17 @@ bool nmo_engine_block_queue_environment_mapping(nmo_engine_block_t *block, nmo_o
 
 bool eng_add_env_map(nmo_engine_t *engine, const eng_env_map_t *map)
 {
-    for (size_t m = 0; m < engine->render.env_maps.count; m++) {
-        eng_env_map_t *known = &engine->render.env_maps.data[m];
+    eng_render_t *render = eng_render_state(engine);
+    if (render == NULL) return false;
+    for (size_t m = 0; m < render->env_maps.count; m++) {
+        eng_env_map_t *known = &render->env_maps.data[m];
         if (known->entity == map->entity && known->behavior == map->behavior) {
             *known = *map;
             return true;
         }
     }
     eng_env_map_t *added = NULL;
-    if (!ENG_RUNTIME_PUSH(engine, engine->render.env_maps, added)) {
+    if (!ENG_RUNTIME_PUSH(engine, render->env_maps, added)) {
         return false;
     }
     *added = *map;
@@ -336,7 +357,7 @@ bool eng_add_env_map(nmo_engine_t *engine, const eng_env_map_t *map)
    in the render context */
 static void eng_render_camera_ratio(nmo_engine_t *engine)
 {
-    eng_render_t *render = &engine->render;
+    eng_render_t *render = eng_render_state(engine);
     const eng_render_size_t size = eng_render_frame_size(engine);
     const nmo_camera_state_t *camera = render->camera != 0
         ? (const nmo_camera_state_t *)nmo_world_get(engine->world, render->camera, NMO_CID_CAMERA) : NULL;
@@ -359,7 +380,8 @@ static void eng_render_camera_ratio(nmo_engine_t *engine)
 
 void eng_render_viewport(nmo_engine_t *engine, int32_t out[4])
 {
-    eng_render_t *render = &engine->render;
+    eng_render_t *render = eng_render_state(engine);
+    if (render == NULL) { memset(out, 0, 4 * sizeof(*out)); return; }
     /* the ratio holds while the option does, of the camera attached now */
     if (!render->making_views && (eng_render_settings(engine)->render_options & CK_RENDER_USECAMERARATIO)) {
         eng_render_camera_ratio(engine);
@@ -376,7 +398,8 @@ void eng_render_viewport(nmo_engine_t *engine, int32_t out[4])
 
 void eng_render_set_view_rect(nmo_engine_t *engine, const nmo_rect_t *rect)
 {
-    eng_render_t *render = &engine->render;
+    eng_render_t *render = eng_render_state(engine);
+    if (render == NULL) return;
     render->viewport[0] = (int32_t)rect->left;
     render->viewport[1] = (int32_t)rect->top;
     render->viewport[2] = (int32_t)(rect->right - rect->left);
@@ -386,17 +409,18 @@ void eng_render_set_view_rect(nmo_engine_t *engine, const nmo_rect_t *rect)
 
 void eng_render_request_view(nmo_engine_t *engine, const eng_view_request_t *request)
 {
-    if (engine->render.making_views) {
+    eng_render_t *render = eng_render_state(engine);
+    if (render == NULL || render->making_views) {
         return;
     }
-    for (size_t i = 0; i < engine->render.view_requests.count; i++) {
-        if (engine->render.view_requests.data[i].node == request->node) {
-            engine->render.view_requests.data[i] = *request;
+    for (size_t i = 0; i < render->view_requests.count; i++) {
+        if (render->view_requests.data[i].node == request->node) {
+            render->view_requests.data[i] = *request;
             return;
         }
     }
     eng_view_request_t *slot = NULL;
-    if (ENG_RUNTIME_PUSH(engine, engine->render.view_requests, slot)) {
+    if (ENG_RUNTIME_PUSH(engine, render->view_requests, slot)) {
         *slot = *request;
     }
 }
@@ -404,8 +428,10 @@ void eng_render_request_view(nmo_engine_t *engine, const eng_view_request_t *req
 void eng_render_copy_buffer(nmo_engine_t *engine, nmo_object_id_t texture, int32_t face, const float src[4],
                             const float dest[4])
 {
+    eng_render_t *render = eng_render_state(engine);
+    if (render == NULL) return;
     nmo_engine_buffer_copy_t *copy = NULL;
-    if (ENG_RUNTIME_PUSH(engine, engine->render.copy_requests, copy)) {
+    if (ENG_RUNTIME_PUSH(engine, render->copy_requests, copy)) {
         copy->texture = texture;
         copy->face = face;
         memcpy(copy->src, src, sizeof(copy->src));
@@ -510,6 +536,7 @@ void nmo_engine_render_set_depth_only(nmo_engine_t *engine, const char *attribut
 
 const eng_manager_desc_t eng_render_desc = {
     .name = "render",
+    .state_size = sizeof(eng_render_t),
     .slot = ENG_MANAGER_SLOT_RENDER,
     .destroy = free_render,
 };
@@ -517,91 +544,111 @@ const eng_manager_desc_t eng_render_desc = {
 /* The render context's state as the other modules read and change it */
 nmo_object_id_t eng_render_camera(const nmo_engine_t *engine)
 {
-    return engine->render.camera;
+    const eng_render_t *render = eng_render_state(engine);
+    return render != NULL ? render->camera : 0;
 }
 
 void eng_render_attach_camera(nmo_engine_t *engine, nmo_object_id_t camera)
 {
-    engine->render.camera = camera;
+    eng_render_t *render = eng_render_state(engine);
+    if (render != NULL) render->camera = camera;
 }
 
 size_t eng_render_vertex_count(const nmo_engine_t *engine)
 {
-    return engine->render.vertices.count;
+    const eng_render_t *render = eng_render_state(engine);
+    return render != NULL ? render->vertices.count : 0u;
 }
 
 nmo_engine_vertex_t *eng_render_push_vertex(nmo_engine_t *engine)
 {
+    eng_render_t *render = eng_render_state(engine);
     nmo_engine_vertex_t *vertex = NULL;
-    return ENG_RUNTIME_PUSH(engine, engine->render.vertices, vertex) ? vertex : NULL;
+    return render != NULL && ENG_RUNTIME_PUSH(engine, render->vertices, vertex) ? vertex : NULL;
 }
 
 nmo_engine_draw_t *eng_render_draws(nmo_engine_t *engine, size_t *count)
 {
-    *count = engine->render.draws.count;
-    return engine->render.draws.data;
+    const eng_render_t *render = eng_render_state(engine);
+    if (render == NULL) {
+        *count = 0;
+        return NULL;
+    }
+    *count = render->draws.count;
+    return render->draws.data;
 }
 
 nmo_engine_draw_t *eng_render_add_draw(nmo_engine_t *engine)
 {
+    eng_render_t *render = eng_render_state(engine);
     nmo_engine_draw_t *draw = NULL;
-    return ENG_RUNTIME_PUSH(engine, engine->render.draws, draw) ? draw : NULL;
+    return render != NULL && ENG_RUNTIME_PUSH(engine, render->draws, draw) ? draw : NULL;
 }
 
 nmo_engine_stencil_t *eng_render_stencil(nmo_engine_t *engine)
 {
-    return &engine->render.stencil;
+    eng_render_t *render = eng_render_state(engine);
+    return render != NULL ? &render->stencil : NULL;
 }
 
 int32_t eng_render_screen_mode(const nmo_engine_t *engine)
 {
-    return engine->render.screen_mode;
+    const eng_render_t *render = eng_render_state(engine);
+    return render != NULL ? render->screen_mode : 0;
 }
 
 const float *eng_render_scene_view(const nmo_engine_t *engine)
 {
-    return engine->render.scene_view;
+    const eng_render_t *render = eng_render_state(engine);
+    return render != NULL ? render->scene_view : NULL;
 }
 
 bool eng_render_pass_eye(const nmo_engine_t *engine, float out[16])
 {
-    if (!engine->render.pass_eye_set) return false;
-    memcpy(out, engine->render.pass_eye, sizeof(engine->render.pass_eye));
+    const eng_render_t *render = eng_render_state(engine);
+    if (render == NULL || !render->pass_eye_set) return false;
+    memcpy(out, render->pass_eye, sizeof(render->pass_eye));
     return true;
 }
 
 uint32_t eng_render_ambient_light(const nmo_engine_t *engine)
 {
-    return engine->render.ambient_light;
+    const eng_render_t *render = eng_render_state(engine);
+    return render != NULL ? render->ambient_light : 0;
 }
 
 void eng_render_background(const nmo_engine_t *engine, uint32_t *argb, nmo_object_id_t *texture)
 {
-    if (argb != NULL) *argb = engine->render.background_color;
-    if (texture != NULL) *texture = engine->render.background_texture;
+    const eng_render_t *render = eng_render_state(engine);
+    if (argb != NULL) *argb = render != NULL ? render->background_color : 0;
+    if (texture != NULL) *texture = render != NULL ? render->background_texture : 0;
 }
 
 int32_t eng_render_first_free_stencil_bit(nmo_engine_t *engine)
 {
+    eng_render_t *render = eng_render_state(engine);
+    if (render == NULL) return 0;
     for (int32_t bit = 0; bit < 8; bit++) {
-        if (!(engine->render.stencil_used & (1u << bit))) {
+        if (!(render->stencil_used & (1u << bit))) {
             return bit;
         }
     }
-    engine->render.stencil_used = 0;
+    render->stencil_used = 0;
     return 0;
 }
 
 void eng_render_use_stencil_bits(nmo_engine_t *engine, uint32_t bits)
 {
-    engine->render.stencil_used |= bits;
+    eng_render_t *render = eng_render_state(engine);
+    if (render != NULL) render->stencil_used |= bits;
 }
 
 void eng_render_push_quads(nmo_engine_t *engine, nmo_object_id_t object, const eng_vector_t *corners,
                            const float (*uvs)[2], const uint32_t *colors, int32_t quads,
                            nmo_object_id_t texture, int32_t source_blend, int32_t dest_blend)
 {
-    eng_render_t *render = &engine->render;
+    eng_render_t *render = eng_render_state(engine);
+    if (render == NULL) return;
     int32_t first = (int32_t)render->vertices.count;
     eng_vector_t centre = {0.0f, 0.0f, 0.0f};
     for (int32_t q = 0; q < quads; q++) {
@@ -639,12 +686,14 @@ void eng_render_push_quads(nmo_engine_t *engine, nmo_object_id_t object, const e
 
 void nmo_engine_render_set_background_color(nmo_engine_t *engine, uint32_t argb)
 {
-    if (engine != NULL) engine->render.background_color = argb;
+    eng_render_t *render = eng_render_state(engine);
+    if (render != NULL) render->background_color = argb;
 }
 
 void nmo_engine_render_set_background_texture(nmo_engine_t *engine, nmo_object_id_t texture)
 {
-    if (engine != NULL) engine->render.background_texture = texture;
+    eng_render_t *render = eng_render_state(engine);
+    if (render != NULL) render->background_texture = texture;
 }
 
 bool nmo_engine_render_set_background_material(nmo_engine_t *engine, nmo_object_id_t material)
@@ -660,25 +709,29 @@ bool nmo_engine_render_set_background_material(nmo_engine_t *engine, nmo_object_
 
 void nmo_engine_render_set_ambient_light(nmo_engine_t *engine, uint32_t argb)
 {
-    if (engine != NULL) engine->render.ambient_light = argb;
+    eng_render_t *render = eng_render_state(engine);
+    if (render != NULL) render->ambient_light = argb;
 }
 
 void nmo_engine_render_set_fog_range(nmo_engine_t *engine, int32_t mode, float start, float end)
 {
-    if (engine == NULL) return;
-    engine->render.fog_mode = mode;
-    engine->render.fog_start = start;
-    engine->render.fog_end = end;
+    eng_render_t *render = eng_render_state(engine);
+    if (render == NULL) return;
+    render->fog_mode = mode;
+    render->fog_start = start;
+    render->fog_end = end;
 }
 
 void nmo_engine_render_set_fog_appearance(nmo_engine_t *engine, float density, uint32_t argb)
 {
-    if (engine == NULL) return;
-    engine->render.fog_density = density;
-    engine->render.fog_color = argb;
+    eng_render_t *render = eng_render_state(engine);
+    if (render == NULL) return;
+    render->fog_density = density;
+    render->fog_color = argb;
 }
 
 uint32_t eng_render_options(const nmo_engine_t *engine)
 {
-    return engine->render.render_options;
+    const eng_render_t *render = eng_render_state(engine);
+    return render != NULL ? render->render_options : 0;
 }

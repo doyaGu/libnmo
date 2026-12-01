@@ -7,6 +7,9 @@
  */
 
 #include "../../engine_internal.h"
+#include "grid.h"
+#include "../animation/animation_character.h"
+#include "../floor/floor.h"
 #include "../../../core/allocator_util.h"
 #include "engine/nmo_engine_grid_path.h"
 

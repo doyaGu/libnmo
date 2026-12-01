@@ -233,7 +233,7 @@ TEST(engine_visuals, the_camera_culls_what_is_out_of_view_as_the_scene_graph_is_
         ASSERT_TRUE(mesh_draw(&frame, objects[i]) >= 0);
     }
 
-    f.engine->render.camera = camera;
+    eng_render_attach_camera(f.engine, camera);
     ASSERT_EQ(NMO_OK, nmo_engine_render_frame(f.engine, &frame));
     ASSERT_TRUE(mesh_draw(&frame, objects[0]) >= 0);
     ASSERT_TRUE(mesh_draw(&frame, objects[1]) < 0);
@@ -862,7 +862,7 @@ TEST(engine_visuals, simple_shadow_skips_floors_outside_the_last_render)
     fixture_input_int(&f, BLOCK_PIN(&f, shadow, 0), (int32_t)texture);
     fixture_commit(&f, NULL);
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
-    f.engine->render.camera = camera;
+    eng_render_attach_camera(f.engine, camera);
     int32_t floor_index = eng_entity_index(f.engine, floor);
 
     /* Nothing rendered yet: no floor is outside */
@@ -1213,7 +1213,7 @@ TEST(engine_visuals, a_box_set_keeps_a_plain_supporting_entity_drawing_marks_out
     }
     fixture_commit(&f, NULL);
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
-    f.engine->render.camera = camera;
+    eng_render_attach_camera(f.engine, camera);
     eng_show(f.engine, plain, 1);
     eng_show(f.engine, object, 1);
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 10.0f));

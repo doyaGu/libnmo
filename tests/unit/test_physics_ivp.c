@@ -638,7 +638,8 @@ TEST(physics_ivp, checkpoint_rejection_preserves_the_live_frame_and_its_resource
     nmo_engine_checkpoint_destroy(host_image);
     /* Exhaust the last resource reservation after both regions were captured.
      * Restore also needs a pin before it can commit either region. */
-    eng_wave_cache_t *cache = f.engine->audio.waves;
+    eng_wave_cache_t *cache =
+        eng_sounds_desc.checkpoint_shared(f.engine, eng_manager_slot_state(f.engine, ENG_MANAGER_SLOT_SOUNDS));
     size_t refs = cache->references;
     cache->references = SIZE_MAX;
     nmo_engine_checkpoint_t *failed = root;

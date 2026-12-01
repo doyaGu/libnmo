@@ -6,8 +6,29 @@
  */
 
 #include "engine_internal.h"
-#include "services/operations/operations.h"
+#include "io/audio/audio.h"
+#include "io/audio/audio_midi.h"
+#include "io/input/input.h"
+#include "kernel/entity3d/curve.h"
+#include "kernel/graph/synchro.h"
 #include "kernel/graph/toolbox.h"
+#include "motion/animation/animation.h"
+#include "motion/animation/animation_character.h"
+#include "motion/floor/floor.h"
+#include "motion/grid/grid.h"
+#include "motion/kinematic/kinematic.h"
+#include "objects/entity2d/entity2d.h"
+#include "objects/material/material.h"
+#include "objects/mesh/mesh.h"
+#include "objects/sprite3d/sprite3d.h"
+#include "objects/texture/texture.h"
+#include "render/context/context.h"
+#include "render/effects/effects.h"
+#include "render/environment/environment.h"
+#include "render/lighting/lighting.h"
+#include "render/view/view.h"
+#include "render/visibility/visibility.h"
+#include "services/operations/operations.h"
 #include "engine/nmo_engine_toolbox.h"
 
 /* Engine hooks run by their explicit eng_engine_hooks_t::order (input, sound, then MIDI;
@@ -65,13 +86,12 @@ static const eng_object_kind_t *const builtin_kinds[] = {
 nmo_status_t eng_modules_register(nmo_engine_t *engine)
 {
     engine->builtin_operations = &eng_builtin_operations;
-    eng_floors_init(engine);
-    if (!eng_grids_init(engine)) return NMO_ERR_NOMEM;
     /* Added before the CK managers, so they are destroyed after them */
     for (size_t i = 0; i < sizeof(builtin_managers) / sizeof(*builtin_managers); i++) {
         nmo_status_t status = eng_add_manager(engine, builtin_managers[i], NULL);
         if (status != NMO_OK) return status;
     }
+    if (!eng_grids_init(engine)) return NMO_ERR_NOMEM;
     for (size_t i = 0; i < sizeof(builtin_kinds) / sizeof(*builtin_kinds); i++) {
         nmo_status_t status = eng_add_object_kind(engine, builtin_kinds[i]);
         if (status != NMO_OK) return status;

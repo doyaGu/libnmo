@@ -14,6 +14,22 @@
  */
 
 #include "operations_internal.h"
+#include "../../objects/entity2d/entity2d.h"
+#include "../../objects/material/material.h"
+#include "../../objects/mesh/mesh.h"
+#include "../../objects/sprite3d/sprite3d.h"
+#include "../../objects/texture/texture.h"
+#include "../../render/context/context.h"
+#include "../../render/view/view.h"
+#include "../../render/lighting/lighting.h"
+#include "../../render/visibility/visibility.h"
+#include "../../motion/animation/animation.h"
+#include "../../motion/animation/animation_character.h"
+#include "../../motion/grid/grid.h"
+#include "../../io/audio/audio.h"
+#include "../../io/audio/audio_midi.h"
+#include "../../io/input/input.h"
+#include "../../kernel/entity3d/curve.h"
 
 #include "engine/nmo_engine_render.h"
 #include "format/nmo_object.h"

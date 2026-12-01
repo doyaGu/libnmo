@@ -208,7 +208,7 @@ TEST(engine_world_environments, sky_around_draws_a_cube_first_at_the_camera_unti
     ASSERT_TRUE(filtering != 0);
     fixture_commit(&f, NULL);
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
-    f.engine->render.camera = camera;
+    eng_render_attach_camera(f.engine, camera);
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 10.0f));
 
     nmo_engine_frame_t frame;
@@ -287,7 +287,7 @@ TEST(engine_world_environments, clouds_around_draws_last_blended)
     fixture_input_int(&f, BLOCK_PIN(&f, clouds, 10), VXBLEND_ONE); /* Dest Blend */
     fixture_commit(&f, NULL);
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
-    f.engine->render.camera = camera;
+    eng_render_attach_camera(f.engine, camera);
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 10.0f));
 
     nmo_engine_frame_t frame;
@@ -358,7 +358,7 @@ TEST(engine_world_environments, sky_around_cubemap_draws_its_material_as_a_sky_m
     fixture_input_value(&f, BLOCK_PIN(&f, sky, 4), additional, sizeof(additional));
     fixture_commit(&f, NULL);
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
-    f.engine->render.camera = camera;
+    eng_render_attach_camera(f.engine, camera);
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 10.0f));
 
     nmo_engine_frame_t frame;

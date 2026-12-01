@@ -613,7 +613,7 @@ TEST(engine_materials, screen_mapping_projects_through_the_camera)
     nmo_object_id_t screen = block_on(&f, GUID_SCREEN_MAPPING, "Screen Mapping", quad, 0, 0);
     ASSERT_TRUE(screen != 0);
     start(&f);
-    f.engine->render.camera = camera;
+    eng_render_attach_camera(f.engine, camera);
 
     step(&f, 1);
     /* U = x / 2 - 0.5, V = -y / 2 - 0.5 in the default Screen UVs */
@@ -658,7 +658,7 @@ TEST(engine_materials, screen_mapping_without_perspective_draws_at_the_screen)
     memcpy(setting->bytes, &on, sizeof(on));
     setting->size = sizeof(on);
     start(&f);
-    f.engine->render.camera = camera;
+    eng_render_attach_camera(f.engine, camera);
     eng_show(f.engine, quad, 1);
     eng_show(f.engine, mesh, 1);
 

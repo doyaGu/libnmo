@@ -4,6 +4,14 @@
 #define ENG_RENDER_ENVIRONMENT_ENVIRONMENT_INTERNAL_H
 
 #include "../../engine_internal.h"
+#include "environment.h"
+#include "../lighting/lighting.h"
+#include "../context/context.h"
+#include "../view/view.h"
+#include "../../objects/mesh/mesh.h"
+#include "../../objects/material/material.h"
+#include "../../objects/texture/texture.h"
+#include "../../motion/floor/floor.h"
 #include "engine/nmo_engine_scene_effects.h"
 
 typedef struct scene_prism {

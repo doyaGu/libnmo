@@ -1,5 +1,7 @@
 /* CKAnimation's clock and playback settings, the world's; SetCurrentStep does not apply a pose. */
 #include "../../engine_internal.h"
+#include "animation.h"
+#include "animation_character.h"
 #include "object/nmo_class_ids.h"
 
 #include <math.h>

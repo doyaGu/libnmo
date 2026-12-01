@@ -2,6 +2,8 @@
 
 #include "../../kernel/graph/block_util.h"
 #include "../../kernel/graph/toolbox.h"
+#include "../../objects/material/material.h"
+#include "../../objects/texture/texture.h"
 #include "engine/nmo_engine_bitmap.h"
 #include "engine/nmo_engine_material.h"
 #include "object/builtin/nmo_bitmap_slots.h"

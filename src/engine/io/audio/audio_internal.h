@@ -4,6 +4,25 @@
 #define ENG_IO_AUDIO_AUDIO_INTERNAL_H
 
 #include "../../engine_internal.h"
+#include "audio.h"
+#include "audio_midi.h"
+
+typedef struct eng_audio {
+    eng_wave_cache_t *waves;
+    ENG_VEC(eng_sound_t) sounds;
+    ENG_VEC(eng_sound_instance_t) instances;
+    bool instances_paused;
+    bool sound_provider_active;
+    uint32_t instance_keys;
+    ENG_VEC(nmo_engine_voice_t) voices;
+    float *voice_tones;  /* indexed by voices, allocated when requested */
+    size_t voice_tones_capacity;
+} eng_audio_t;
+
+static inline eng_audio_t *eng_audio_state(const nmo_engine_t *engine)
+{
+    return (eng_audio_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_SOUNDS);
+}
 
 /* The PCM data and format of the WAV file `name` names (through the file resolver), read the
    first time it is asked for; NULL when it is no readable WAV file */

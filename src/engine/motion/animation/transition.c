@@ -1,5 +1,7 @@
 /* Engine-owned transition objects use the source model's local reference space. */
 #include "../../engine_internal.h"
+#include "animation.h"
+#include "animation_character.h"
 #include "object/nmo_class_ids.h"
 #include "core/nmo_arena.h"
 

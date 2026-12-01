@@ -1,6 +1,11 @@
 /** @file render/environment/toolbox_scene.c Scene visibility, bitmap text and sky geometry. */
 
 #include "../../kernel/graph/block_util.h"
+#include "../context/context.h"
+#include "../view/view.h"
+#include "../../objects/material/material.h"
+#include "../../objects/mesh/mesh.h"
+#include "../../objects/texture/texture.h"
 #include "../../io/media/media.h"
 #include "engine/nmo_engine_scene_effects.h"
 #include "object/builtin/nmo_mesh_schemas.h"

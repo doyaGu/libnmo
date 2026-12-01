@@ -1,6 +1,7 @@
 /** @file bitmap_edit.c Painting, sizing and mipmap edits for runtime bitmaps. */
 
 #include "../../engine_internal.h"
+#include "../../objects/texture/texture.h"
 
 #include "engine/nmo_engine_bitmap.h"
 

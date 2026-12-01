@@ -1,5 +1,5 @@
 /* CKKeyedAnimation blends pair channels by their live entity bindings. */
-#include "../../engine_internal.h"
+#include "animation_internal.h"
 #include "object/nmo_class_ids.h"
 #include "core/nmo_arena.h"
 
@@ -98,9 +98,10 @@ failed:
 static nmo_object_id_t merge_part(const nmo_engine_t *engine, nmo_object_id_t id,
     const nmo_keyedanimation_state_t *state, uint32_t index)
 {
-    int32_t runtime = eng_map_get(&engine->animations.keyed_map,id);
-    if (runtime >= 0 && engine->animations.keyed.data[runtime].sorted) {
-        const eng_keyed_animation_t *keyed = &engine->animations.keyed.data[runtime];
+    const eng_animations_t *animations = eng_animations_state(engine);
+    int32_t runtime = animations != NULL ? eng_map_get(&animations->keyed_map, id) : -1;
+    if (runtime >= 0 && animations->keyed.data[runtime].sorted) {
+        const eng_keyed_animation_t *keyed = &animations->keyed.data[runtime];
         return index < keyed->order.count ? keyed->order.data[index].id : 0;
     }
     return state->animation_ids != NULL ? nmo_world_ref(engine->world,id,&state->animation_ids[index]) : 0;

@@ -1,6 +1,7 @@
 #include "engine_fixture.h"
 #include "../../src/engine/engine_internal.h"
 #include "../../src/engine/io/audio/audio_internal.h"
+#include "../../src/engine/render/context/context.h"
 #include "object/builtin/nmo_parameterlocal_schemas.h"
 
 #include "engine/nmo_engine_object.h"
@@ -495,9 +496,10 @@ TEST(engine_scene, reset_without_a_level_runs_managers_before_reporting_the_miss
 
 static size_t render_callbacks(const nmo_engine_t *engine, nmo_object_id_t entity)
 {
+    const eng_render_t *render = eng_render_state(engine);
     size_t count = 0;
-    for (size_t i = 0; i < engine->render.entity_callbacks.count; i++) {
-        if (engine->render.entity_callbacks.data[i].entity == entity) count++;
+    for (size_t i = 0; render != NULL && i < render->entity_callbacks.count; i++) {
+        if (render->entity_callbacks.data[i].entity == entity) count++;
     }
     return count;
 }
@@ -614,7 +616,7 @@ TEST(engine_scene, input_lifecycle_discards_old_events_and_restores_reset_cursor
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
     ASSERT_EQ(1, nmo_engine_key_buffer_count(f.engine));
     ASSERT_TRUE(nmo_engine_is_key_down(f.engine, key));
-    f.engine->input.cursor_hidden = true;
+    nmo_engine_set_cursor_hidden(f.engine, true);
     ASSERT_EQ(NMO_OK, nmo_engine_pause(f.engine));
     nmo_engine_set_key(f.engine, key + 1, true);
     nmo_engine_set_mouse_button(f.engine, 0, true);
@@ -2524,7 +2526,7 @@ TEST(engine_scene, start_clears_saved_synchro_state_without_eager_materializatio
 
         ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, with_scene ? NMO_ENGINE_START_SCENE_DEFAULT
                                                                 : NMO_ENGINE_START_ALL));
-        ASSERT_EQ(0u, f.engine->synchros.entries.count);
+        ASSERT_EQ(0u, eng_synchro_count(f.engine));
 
         const nmo_synchro_state_t *doc_synchro = fixture_file_state(f.engine, synchro_id);
         const nmo_criticalsection_state_t *doc_section = fixture_file_state(f.engine, section_id);
@@ -2538,7 +2540,7 @@ TEST(engine_scene, start_clears_saved_synchro_state_without_eager_materializatio
         const nmo_object_id_t src_ids[] = {synchro_id, section_id, state_id};
         nmo_object_id_t copies[3] = {0};
         ASSERT_EQ(NMO_OK, eng_copy_objects(f.engine, src_ids, 3, NULL, false, false, copies));
-        ASSERT_EQ(0u, f.engine->synchros.entries.count);
+        ASSERT_EQ(0u, eng_synchro_count(f.engine));
 
         for (int set = 0; set < 2; set++) {
             nmo_object_id_t s_id = set == 0 ? synchro_id : copies[0];
@@ -2737,7 +2739,7 @@ TEST(engine_scene, reset_clears_lazy_loaded_and_cached_synchros_and_respects_che
     ASSERT_FALSE(eng_rendezvous_pass(f.engine, cached_synchro, f.owner_id));
     ASSERT_TRUE(eng_critical_enter(cached_section, f.owner_id));
     ASSERT_TRUE(nmo_engine_set_global_state(f.engine, host_state, true));
-    ASSERT_EQ(3u, f.engine->synchros.entries.count);
+    ASSERT_EQ(3u, eng_synchro_count(f.engine));
 
     nmo_engine_set_file_resolver(f.engine, resolve_scene_test_asset, (void *)path);
     int32_t file = -1;
@@ -2748,7 +2750,7 @@ TEST(engine_scene, reset_clears_lazy_loaded_and_cached_synchros_and_respects_che
     nmo_object_id_t loaded_state = nmo_engine_object_named(f.engine, "State", NMO_CID_STATE);
     ASSERT_TRUE(loaded_actor_a != 0 && loaded_synchro != 0 &&
                 loaded_section != 0 && loaded_state != 0);
-    ASSERT_EQ(3u, f.engine->synchros.entries.count);
+    ASSERT_EQ(3u, eng_synchro_count(f.engine));
 
 #ifdef NMO_HAS_CHECKPOINTS
     nmo_region_image_t *before_reset = nmo_region_image_create(f.engine->runtime_region);
@@ -2756,7 +2758,7 @@ TEST(engine_scene, reset_clears_lazy_loaded_and_cached_synchros_and_respects_che
 #endif
 
     ASSERT_EQ(NMO_OK, nmo_engine_reset(f.engine));
-    ASSERT_EQ(3u, f.engine->synchros.entries.count);
+    ASSERT_EQ(3u, eng_synchro_count(f.engine));
 
     cached_synchro = eng_synchro(f.engine, host_synchro);
     cached_section = eng_synchro(f.engine, host_section);
@@ -2781,7 +2783,7 @@ TEST(engine_scene, reset_clears_lazy_loaded_and_cached_synchros_and_respects_che
 
 #ifdef NMO_HAS_CHECKPOINTS
     ASSERT_EQ(NMO_OK, nmo_memory_region_restore(f.engine->runtime_region, before_reset));
-    ASSERT_EQ(3u, f.engine->synchros.entries.count);
+    ASSERT_EQ(3u, eng_synchro_count(f.engine));
 
     cached_synchro = eng_synchro(f.engine, host_synchro);
     cached_section = eng_synchro(f.engine, host_section);

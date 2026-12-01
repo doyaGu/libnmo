@@ -5,6 +5,7 @@
  */
 
 #include "../../engine_internal.h"
+#include "synchro.h"
 #include "engine/nmo_engine_object.h"
 
 #include "object/builtin/nmo_synchro_schemas.h"
@@ -14,6 +15,22 @@
 
 #include <stdlib.h>
 #include <string.h>
+
+typedef struct eng_synchros {
+    ENG_VEC(eng_synchro_t) entries;
+    eng_map_t map;
+} eng_synchros_t;
+
+static inline eng_synchros_t *synchros_state(const nmo_engine_t *engine)
+{
+    return (eng_synchros_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_SYNCHROS);
+}
+
+size_t eng_synchro_count(const nmo_engine_t *engine)
+{
+    const eng_synchros_t *synchros = synchros_state(engine);
+    return synchros != NULL ? synchros->entries.count : 0u;
+}
 
 /* The saved references of `refs` (nmo_ref_t) as engine IDs, in the owner's module */
 bool nmo_engine_global_state(nmo_engine_t *engine, nmo_object_id_t id, bool *active)
@@ -53,12 +70,13 @@ static bool synchro_load_refs(const nmo_engine_t *engine, nmo_object_id_t owner,
 
 eng_synchro_t *eng_synchro(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    if (id == 0 || eng_destroyed(engine, id)) {
+    eng_synchros_t *synchros = synchros_state(engine);
+    if (synchros == NULL || id == 0 || eng_destroyed(engine, id)) {
         return NULL;
     }
-    int32_t index = eng_map_get(&engine->synchros.map, id);
+    int32_t index = eng_map_get(&synchros->map, id);
     if (index >= 0) {
-        return &engine->synchros.entries.data[index];
+        return &synchros->entries.data[index];
     }
     nmo_world_row_t row;
     if (!nmo_world_resolve(engine->world, id, &row)) {
@@ -88,14 +106,14 @@ eng_synchro_t *eng_synchro(nmo_engine_t *engine, nmo_object_id_t id)
         synchro.in_section = nmo_world_ref(engine->world, id, &section->object_in_section);
     }
     eng_synchro_t *slot = NULL;
-    index = (int32_t)engine->synchros.entries.count;
-    if (!ENG_RUNTIME_PUSH(engine, engine->synchros.entries, slot)) {
+    index = (int32_t)synchros->entries.count;
+    if (!ENG_RUNTIME_PUSH(engine, synchros->entries, slot)) {
         eng_storage_free(engine->world_allocator, synchro.arrived.data);
         eng_storage_free(engine->world_allocator, synchro.passed.data);
         return NULL;
     }
-    if (!eng_map_put(&engine->synchros.map, id, index)) {
-        engine->synchros.entries.count--;
+    if (!eng_map_put(&synchros->map, id, index)) {
+        synchros->entries.count--;
         eng_storage_free(engine->world_allocator, synchro.arrived.data);
         eng_storage_free(engine->world_allocator, synchro.passed.data);
         return NULL;
@@ -180,9 +198,10 @@ static size_t remove_participant(nmo_object_id_t *ids, size_t count, nmo_object_
 
 static void synchros_forget_object(nmo_engine_t *engine, void *manager_state, nmo_object_id_t id)
 {
-    (void)manager_state;
-    for (size_t i = 0; i < engine->synchros.entries.count; i++) {
-        eng_synchro_t *state = &engine->synchros.entries.data[i];
+    (void)engine;
+    eng_synchros_t *synchros = (eng_synchros_t *)manager_state;
+    for (size_t i = 0; i < synchros->entries.count; i++) {
+        eng_synchro_t *state = &synchros->entries.data[i];
         if (state->in_section == id) state->in_section = 0;
         state->arrived.count = remove_participant(state->arrived.data, state->arrived.count, id);
         state->passed.count = remove_participant(state->passed.data, state->passed.count, id);
@@ -191,13 +210,14 @@ static void synchros_forget_object(nmo_engine_t *engine, void *manager_state, nm
 
 static void free_synchros(nmo_engine_t *engine, void *manager_state)
 {
-    (void)manager_state;
-    for (size_t i = 0; i < engine->synchros.entries.count; i++) {
-        eng_storage_free(engine->world_allocator, engine->synchros.entries.data[i].arrived.data);
-        eng_storage_free(engine->world_allocator, engine->synchros.entries.data[i].passed.data);
+    eng_synchros_t *synchros = (eng_synchros_t *)manager_state;
+    if (synchros == NULL) return;
+    for (size_t i = 0; i < synchros->entries.count; i++) {
+        eng_storage_free(engine->world_allocator, synchros->entries.data[i].arrived.data);
+        eng_storage_free(engine->world_allocator, synchros->entries.data[i].passed.data);
     }
-    eng_storage_free(engine->world_allocator, engine->synchros.entries.data);
-    eng_map_release(&engine->synchros.map);
+    eng_storage_free(engine->world_allocator, synchros->entries.data);
+    eng_map_release(&synchros->map);
 }
 
 nmo_status_t nmo_engine_block_rendezvous(nmo_engine_block_t *block, nmo_object_id_t id,
@@ -225,7 +245,7 @@ nmo_status_t nmo_engine_critical_section(nmo_engine_t *engine, nmo_object_id_t i
 
 static void synchros_reset_level(nmo_engine_t *engine, void *manager_state)
 {
-    (void)manager_state;
+    eng_synchros_t *synchros = (eng_synchros_t *)manager_state;
     static const nmo_class_id_t classes[] = {
         NMO_CID_SYNCHRO,
         NMO_CID_CRITICALSECTION,
@@ -254,9 +274,9 @@ static void synchros_reset_level(nmo_engine_t *engine, void *manager_state)
                     nmo_state_state_t *saved = nmo_world_row_get(&row, NMO_CID_STATE);
                     if (saved != NULL) saved->event_flag = 0;
                 }
-                int32_t index = eng_map_get(&engine->synchros.map, id);
+                int32_t index = eng_map_get(&synchros->map, id);
                 if (index >= 0) {
-                    eng_synchro_t *cached = &engine->synchros.entries.data[index];
+                    eng_synchro_t *cached = &synchros->entries.data[index];
                     cached->arrived.count = 0;
                     cached->passed.count = 0;
                     cached->in_section = 0;
@@ -269,8 +289,8 @@ static void synchros_reset_level(nmo_engine_t *engine, void *manager_state)
 
 static void synchros_init(nmo_engine_t *engine, void *manager_state)
 {
-    (void)manager_state;
-    engine->synchros.map.allocator = engine->world_allocator;
+    eng_synchros_t *synchros = (eng_synchros_t *)manager_state;
+    synchros->map.allocator = engine->world_allocator;
 }
 
 static const eng_engine_hooks_t synchros_engine_hooks = {
@@ -281,6 +301,7 @@ static const eng_engine_hooks_t synchros_engine_hooks = {
 
 const eng_manager_desc_t eng_synchros_desc = {
     .name = "synchros",
+    .state_size = sizeof(eng_synchros_t),
     .slot = ENG_MANAGER_SLOT_SYNCHROS,
     .init = synchros_init,
     .engine_hooks = &synchros_engine_hooks,

@@ -4,6 +4,8 @@
  */
 
 #include "../../engine_internal.h"
+#include "entity2d.h"
+#include "../texture/texture.h"
 #include "engine/nmo_engine_overlay.h"
 #include "engine/nmo_engine_bitmap.h"
 #include "object/nmo_class_ids.h"

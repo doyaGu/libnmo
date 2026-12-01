@@ -27,13 +27,7 @@ typedef struct eng_grid {
     ENG_VEC(nmo_object_id_t) layers;
 } eng_grid_t;
 
-typedef struct eng_grids {
-    ENG_VEC(char *) type_names; /* the layer types by number: 0 none, 1 "- default -" */
-    ENG_VEC(nmo_guid_t) type_params; /* each type's associated parameter (GetAssociatedParam) */
-    ENG_VEC(eng_grid_t) grids;  /* in the order they were loaded */
-    ENG_VEC(eng_layer_t) layers;
-    nmo_object_id_t synced;     /* the next engine ID when the objects were last read */
-} eng_grids_t;
+/* The grid module's state is managed via ENG_MANAGER_SLOT_GRIDS in storage.c. */
 
 typedef struct eng_grid_snapshot eng_grid_snapshot_t;
 

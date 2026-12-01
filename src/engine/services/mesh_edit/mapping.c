@@ -1,6 +1,10 @@
 /** @file mesh_mapping.c UV edits and camera-projected mesh coordinates. */
 
 #include "../../engine_internal.h"
+#include "../../objects/mesh/mesh.h"
+#include "../../objects/material/material.h"
+#include "../../render/context/context.h"
+#include "../../render/view/view.h"
 
 #include "engine/nmo_engine_mesh.h"
 #include "engine/nmo_engine_block.h"

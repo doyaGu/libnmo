@@ -26,19 +26,11 @@ typedef struct eng_floor_edges {
     int32_t count;
 } eng_floor_edges_t;
 
-typedef struct eng_floors {
-    float limit_angle, cos_angle; /* faces steeper than the angle are not floors */
-    /* Floor Manager Setup's cache settings; the DLL fills its cache but never reads it */
-    int32_t cache_size;
-    float cache_threshold;
-    ENG_VEC(eng_floor_edges_t) edges;
-} eng_floors_t;
+/* The floor module's state is managed via ENG_MANAGER_SLOT_FLOORS in floor.c. */
 
 /* CKFloorPoint: the nearest floors above and below a point */
 typedef nmo_engine_floor_contact_t eng_floor_point_t;
 typedef nmo_engine_floor_settings_t eng_floor_settings_t;
-
-void eng_floors_init(nmo_engine_t *engine);
 
 /* The Floor attribute's type; -1 when the engine has none */
 int32_t eng_floor_attribute(const nmo_engine_t *engine);

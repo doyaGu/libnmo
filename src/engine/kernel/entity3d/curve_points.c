@@ -7,6 +7,17 @@
 
 #include <stddef.h>
 
+typedef struct eng_curves {
+    nmo_object_id_t *view;
+    size_t view_capacity;
+    eng_curve_points_t points;
+} eng_curves_t;
+
+static inline eng_curves_t *curves_state(const nmo_engine_t *engine)
+{
+    return (eng_curves_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_CURVES);
+}
+
 static const nmo_curve_state_t *curve_state(const nmo_engine_t *engine, nmo_object_id_t curve)
 {
     return eng_entity_index(engine,curve) >= 0 ? nmo_world_get(engine->world, curve, NMO_CID_CURVE) : NULL;
@@ -33,7 +44,8 @@ const eng_curve_points_t *eng_curve_points(nmo_engine_t *engine, nmo_object_id_t
     const nmo_curve_state_t *state = curve_state(engine,curve);
     if (state == NULL) return NULL;
     if (state->control_point_count > INT32_MAX || (state->control_point_count != 0 && state->control_point_ids == NULL)) return NULL;
-    eng_curves_t *curves = &engine->curves;
+    eng_curves_t *curves = curves_state(engine);
+    if (curves == NULL) return NULL;
     if (state->control_point_count > curves->view_capacity) {
         nmo_object_id_t *view = eng_storage_calloc(engine->world_allocator, state->control_point_count, sizeof(*view));
         if (view == NULL) return NULL;
@@ -160,12 +172,15 @@ nmo_object_id_t eng_curve_of_point(nmo_engine_t *engine, nmo_object_id_t point)
 
 static void free_curves(nmo_engine_t *engine, void *manager_state)
 {
-    (void)manager_state;
-    eng_storage_free(engine->world_allocator, engine->curves.view);
+    eng_curves_t *curves = (eng_curves_t *)manager_state;
+    if (curves != NULL) {
+        eng_storage_free(engine->world_allocator, curves->view);
+    }
 }
 
 const eng_manager_desc_t eng_curves_desc = {
     .name = "curves",
+    .state_size = sizeof(eng_curves_t),
     .slot = ENG_MANAGER_SLOT_CURVES,
     .destroy = free_curves,
 };

@@ -19,10 +19,7 @@ typedef struct eng_place_portals {
     nmo_rect_t viewport;
 } eng_place_portals_t;
 
-typedef struct eng_portals {
-    ENG_VEC(eng_place_portals_t) places;
-    eng_map_t map;
-} eng_portals_t;
+/* Portal module state is managed via ENG_MANAGER_SLOT_PORTALS in portal.c. */
 
 /* The view lasts until another place's list is first read or changed. */
 const eng_portal_list_t *eng_place_portals(nmo_engine_t *engine, nmo_object_id_t place);

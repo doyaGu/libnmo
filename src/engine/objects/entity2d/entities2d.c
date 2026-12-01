@@ -5,6 +5,10 @@
  */
 
 #include "../../engine_internal.h"
+#include "entity2d.h"
+#include "../material/material.h"
+#include "../texture/texture.h"
+#include "../../render/context/context.h"
 #include "../../kernel/graph/block_util.h"
 #include "object/builtin/nmo_mesh_schemas.h"
 
@@ -17,6 +21,25 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+
+typedef struct eng_sprite_text_owned {
+    nmo_object_id_t id;
+    char *text;
+} eng_sprite_text_owned_t;
+
+typedef struct eng_entities2d {
+    ENG_VEC(eng_2d_extents_t) extents;
+    eng_map_t extents_map;
+    /* The texts CKSpriteText::SetText gave sprite texts at run time, which their world states
+       point at: the module owns them so that each new text frees the one before (the world's
+       arena frees nothing before the world goes) */
+    ENG_VEC(eng_sprite_text_owned_t) sprite_texts;
+} eng_entities2d_t;
+
+static inline eng_entities2d_t *entities2d_state(const nmo_engine_t *engine)
+{
+    return (eng_entities2d_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_ENTITIES2D);
+}
 
 /* ============================================================================
  * 2D entities
@@ -108,13 +131,15 @@ size_t eng_2d_children(const nmo_engine_t *engine, nmo_object_id_t parent, nmo_o
    the frame's readers; a CK run time member no file holds */
 static eng_2d_extents_t *extents_slot(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    int32_t at = eng_map_get(&engine->entities2d.extents_map, id);
-    if (at >= 0) return &engine->entities2d.extents.data[at];
+    eng_entities2d_t *entities = entities2d_state(engine);
+    if (entities == NULL) return NULL;
+    int32_t at = eng_map_get(&entities->extents_map, id);
+    if (at >= 0) return &entities->extents.data[at];
     eng_2d_extents_t *slot = NULL;
-    if (!ENG_RUNTIME_PUSH(engine, engine->entities2d.extents, slot)) return NULL;
+    if (!ENG_RUNTIME_PUSH(engine, entities->extents, slot)) return NULL;
     *slot = (eng_2d_extents_t){.id = id};
-    if (!eng_map_put(&engine->entities2d.extents_map, id, (int32_t)engine->entities2d.extents.count - 1)) {
-        engine->entities2d.extents.count--;
+    if (!eng_map_put(&entities->extents_map, id, (int32_t)entities->extents.count - 1)) {
+        entities->extents.count--;
         return NULL;
     }
     return slot;
@@ -122,8 +147,10 @@ static eng_2d_extents_t *extents_slot(nmo_engine_t *engine, nmo_object_id_t id)
 
 nmo_rect_t eng_2d_extents(const nmo_engine_t *engine, nmo_object_id_t id)
 {
-    int32_t at = eng_map_get(&engine->entities2d.extents_map, id);
-    return at >= 0 ? engine->entities2d.extents.data[at].extents : (nmo_rect_t){0};
+    const eng_entities2d_t *entities = entities2d_state(engine);
+    if (entities == NULL) return (nmo_rect_t){0};
+    int32_t at = eng_map_get(&entities->extents_map, id);
+    return at >= 0 ? entities->extents.data[at].extents : (nmo_rect_t){0};
 }
 
 const char *eng_sprite_text_get(const nmo_engine_t *engine, nmo_object_id_t id)
@@ -138,18 +165,19 @@ const char *eng_sprite_text_get(const nmo_engine_t *engine, nmo_object_id_t id)
 
 bool eng_sprite_text_set(nmo_engine_t *engine, nmo_object_id_t id, const char *text)
 {
+    eng_entities2d_t *entities = entities2d_state(engine);
     const nmo_spritetext_state_t *state = id != 0 ? nmo_world_get(engine->world, id, NMO_CID_SPRITETEXT) : NULL;
-    if (state == NULL) {
+    if (entities == NULL || state == NULL) {
         return false;
     }
     eng_sprite_text_owned_t *owned = NULL;
-    for (size_t i = 0; i < engine->entities2d.sprite_texts.count && owned == NULL; i++) {
-        if (engine->entities2d.sprite_texts.data[i].id == id) {
-            owned = &engine->entities2d.sprite_texts.data[i];
+    for (size_t i = 0; i < entities->sprite_texts.count && owned == NULL; i++) {
+        if (entities->sprite_texts.data[i].id == id) {
+            owned = &entities->sprite_texts.data[i];
         }
     }
     if (owned == NULL) {
-        if (!ENG_RUNTIME_PUSH(engine, engine->entities2d.sprite_texts, owned)) {
+        if (!ENG_RUNTIME_PUSH(engine, entities->sprite_texts, owned)) {
             return false;
         }
         owned->id = id;
@@ -587,8 +615,9 @@ static void eng_render_2d(nmo_engine_t *engine, const render_nodes_t *nodes, siz
     bool clipped = !eng_2d_update_extents(engine, id, width, height, sprite != NULL ? sprite_size : NULL);
     const nmo_2dentity_state_t *entity = eng_2d(engine, id);
     const nmo_rect_t extents = eng_2d_extents(engine, id);
-    int32_t at = eng_map_get(&engine->entities2d.extents_map, id);
-    const nmo_rect_t source = at >= 0 ? engine->entities2d.extents.data[at].source_extents : (nmo_rect_t){0};
+    const eng_entities2d_t *entities = entities2d_state(engine);
+    int32_t at = entities != NULL ? eng_map_get(&entities->extents_map, id) : -1;
+    const nmo_rect_t source = at >= 0 ? entities->extents.data[at].source_extents : (nmo_rect_t){0};
     nmo_object_id_t material = eng_2d_material(engine, id);
     nmo_engine_draw_t *draw = NULL;
     if (sprite != NULL) {
@@ -758,14 +787,14 @@ const eng_object_kind_t eng_entity_2d_kind = {
 
 static void entities2d_init(nmo_engine_t *engine, void *manager_state)
 {
-    (void)manager_state;
-    engine->entities2d.extents_map.allocator = engine->world_allocator;
+    eng_entities2d_t *entities = (eng_entities2d_t *)manager_state;
+    entities->extents_map.allocator = engine->world_allocator;
 }
 
 static void free_entities2d(nmo_engine_t *engine, void *manager_state)
 {
-    (void)manager_state;
-    eng_entities2d_t *entities = &engine->entities2d;
+    eng_entities2d_t *entities = (eng_entities2d_t *)manager_state;
+    if (entities == NULL) return;
     eng_storage_free(engine->world_allocator, entities->extents.data);
     eng_map_release(&entities->extents_map);
     for (size_t i = 0; i < entities->sprite_texts.count; i++) {
@@ -776,6 +805,7 @@ static void free_entities2d(nmo_engine_t *engine, void *manager_state)
 
 const eng_manager_desc_t eng_entities2d_desc = {
     .name = "2d entities",
+    .state_size = sizeof(eng_entities2d_t),
     .slot = ENG_MANAGER_SLOT_ENTITIES2D,
     .init = entities2d_init,
     .destroy = free_entities2d,

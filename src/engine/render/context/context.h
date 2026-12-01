@@ -16,6 +16,7 @@
 
 #include "../../kernel/base/base.h"
 #include "../../kernel/entity3d/transform.h"
+#include "../../kernel/object/manager.h"
 
 #include "core/nmo_math.h"
 #include "engine/nmo_engine_render.h"
@@ -150,6 +151,11 @@ typedef struct eng_render {
     /* What nmo_engine_render_frame() handed out last */
     ENG_VEC(nmo_engine_draw_t) draws;
 } eng_render_t;
+
+static inline eng_render_t *eng_render_state(const nmo_engine_t *engine)
+{
+    return (eng_render_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_RENDER);
+}
 
 /* The render context's render options and global render mode, CK's defaults the first time
    (CK_RENDER_DEFAULTSETTINGS, Gouraud shading, textures, no wireframe) */

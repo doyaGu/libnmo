@@ -20,12 +20,11 @@ typedef struct eng_synchro {
     bool state_active;                    /* CKStateObject::IsStateActive */
 } eng_synchro_t;
 
-typedef struct eng_synchros {
-    ENG_VEC(eng_synchro_t) entries;
-    eng_map_t map;
-} eng_synchros_t;
+/* The synchro module's state is managed via ENG_MANAGER_SLOT_SYNCHROS in synchro.c. */
 
 /* kernel/graph/synchro.c */
+/* Number of instantiated runtime synchro/section/state entries. */
+size_t eng_synchro_count(const nmo_engine_t *engine);
 /* The synchro, critical section or state object `id` now; NULL when it is none of them. */
 eng_synchro_t *eng_synchro(nmo_engine_t *engine, nmo_object_id_t id);
 /* CKSynchroObject::CanIPassRendezVous: `asker` arrives; true once all the waiters have. */

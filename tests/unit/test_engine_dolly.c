@@ -82,7 +82,7 @@ TEST(engine_dolly, live_translation_values_are_per_activation_and_keep_camera_pr
         ASSERT_EQ(NMO_OK,nmo_engine_set_param_value(g.f.engine,g.distance_value,&values[i],sizeof(values[i]))); fire(&g,(float)i*100); z += values[i]*4;
         position(g.f.engine,g.camera,(eng_vector_t){3,4,z}); ASSERT_EQ(i+1,runs(&g.f,g.after));
     }
-    g.f.engine->render.camera = g.camera; nmo_engine_frame_t view; ASSERT_EQ(NMO_OK,nmo_engine_render_frame(g.f.engine,&view));
+    eng_render_attach_camera(g.f.engine, g.camera); nmo_engine_frame_t view; ASSERT_EQ(NMO_OK,nmo_engine_render_frame(g.f.engine,&view));
     ASSERT_FALSE(view.orthographic); ASSERT_FLOAT_EQ(.75f,view.fov,0); ASSERT_FLOAT_EQ(1.5f,view.zoom,0); ASSERT_FLOAT_EQ(2,view.near_plane,0); ASSERT_FLOAT_EQ(100,view.far_plane,0);
     fixture_end(&g.f);
 }
@@ -183,7 +183,7 @@ TEST(engine_dolly, nonfinite_distances_follow_native_float_vector_arithmetic)
 TEST(engine_dolly, render_preparation_aims_the_camera_and_dolly_uses_its_current_scaled_direction)
 {
     dolly_fixture_t g; begin(&g); nmo_targetcamera_state_t *camera = fixture_state(&g.f,g.camera);
-    camera->has_target = 1; camera->target = nmo_ref_from_id(g.point); ready(&g); g.f.engine->render.camera = g.camera;
+    camera->has_target = 1; camera->target = nmo_ref_from_id(g.point); ready(&g); eng_render_attach_camera(g.f.engine, g.camera);
     nmo_engine_frame_t view; ASSERT_EQ(NMO_OK,nmo_engine_render_frame(g.f.engine,&view)); float h = sqrtf(.5f);
     ASSERT_FLOAT_EQ(4*h,view.view[8],1e-5f); ASSERT_FLOAT_EQ(4*h,view.view[10],1e-5f);
     ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,0)); position(g.f.engine,g.camera,(eng_vector_t){3+4*h,4,5+4*h}); position(g.f.engine,g.point,(eng_vector_t){13,4,15});

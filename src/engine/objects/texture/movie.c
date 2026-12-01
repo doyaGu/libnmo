@@ -7,6 +7,7 @@
  */
 
 #include "../../engine_internal.h"
+#include "texture.h"
 
 #include <stdlib.h>
 #include <string.h>

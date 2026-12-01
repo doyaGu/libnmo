@@ -348,7 +348,7 @@ TEST(engine_sprites, sprite_multi_angle_stands_a_keyed_3d_sprite_in_for_its_owne
     fixture_commit(&f, NULL);
     nmo_object_id_t owner = f.owner_id;
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
-    f.engine->render.camera = camera;
+    eng_render_attach_camera(f.engine, camera);
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 10.0f));
     ASSERT_EQ(1u, runs(&f, multi));
 

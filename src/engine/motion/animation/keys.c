@@ -2,6 +2,8 @@
    the keys holds them in its row, and every animation that shares them is SHARED, pointing at
    it (shared_anim), as files store it. */
 #include "../../engine_internal.h"
+#include "animation.h"
+#include "animation_character.h"
 #include "object/nmo_class_ids.h"
 #include "type/nmo_type_query.h"
 

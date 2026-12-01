@@ -7,11 +7,8 @@
 
 #include "object/builtin/nmo_light_schemas.h"
 
-/* The lighting module's state: the lights eng_frame_lights() gathered for the last frame. A
-   light's own state is the world's CKLight layer (nmo_light_state_t), which blocks change. */
-typedef struct eng_lights {
-    ENG_VEC(nmo_engine_light_t) frame_lights;
-} eng_lights_t;
+/* The lighting module's state is managed via ENG_MANAGER_SLOT_LIGHTS in light.c.
+   A light's own state is the world's CKLight layer (nmo_light_state_t), which blocks change. */
 /* The lights eng_frame_lights() gathered, `*count` of them */
 const nmo_engine_light_t *eng_frame_lights_list(const nmo_engine_t *engine, size_t *count);
 

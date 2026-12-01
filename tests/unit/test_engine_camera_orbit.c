@@ -254,7 +254,7 @@ TEST(engine_camera_orbit, camera_color_filter_colors_the_view_of_its_camera)
     fixture_input_value(&f, BLOCK_PIN(&f, filter, 0), color, sizeof(color));
     input_float(&f, BLOCK_PIN(&f, filter, 1), 0.5f);
     start(&f);
-    f.engine->render.camera = camera;
+    eng_render_attach_camera(f.engine, camera);
 
     step(&f, 1);
     nmo_engine_draw_t quad = {0}; /* filter_quads fills it only when it finds one */

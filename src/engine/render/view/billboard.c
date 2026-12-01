@@ -1,4 +1,6 @@
 #include "../../engine_internal.h"
+#include "view.h"
+#include "../context/context.h"
 #include "object/builtin/nmo_camera_schemas.h"
 #include "type/nmo_object_guids.h"
 #include "type/nmo_type_query.h"

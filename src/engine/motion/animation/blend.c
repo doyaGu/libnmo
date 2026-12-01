@@ -1,5 +1,7 @@
 /* An animation's merge factor and sources, the world's. */
 #include "../../engine_internal.h"
+#include "animation.h"
+#include "animation_character.h"
 #include "object/nmo_class_ids.h"
 
 float eng_animation_merge_factor(const nmo_engine_t *engine, nmo_object_id_t animation)

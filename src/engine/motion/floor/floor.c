@@ -11,6 +11,8 @@
  */
 
 #include "../../engine_internal.h"
+#include "floor.h"
+#include "../../objects/mesh/mesh.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/nmo_object_enum_defs.h"
 #include "type/nmo_object_guids.h"
@@ -24,22 +26,38 @@
 #define FLOOR_EPSILON 1.1920929e-7f
 #define FLOOR_FAR 100000000.0f
 
-void eng_floors_init(nmo_engine_t *engine)
+typedef struct eng_floors {
+    float limit_angle, cos_angle; /* faces steeper than the angle are not floors */
+    /* Floor Manager Setup's cache settings; the DLL fills its cache but never reads it */
+    int32_t cache_size;
+    float cache_threshold;
+    ENG_VEC(eng_floor_edges_t) edges;
+} eng_floors_t;
+
+static inline eng_floors_t *floors_state(const nmo_engine_t *engine)
 {
+    return (eng_floors_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_FLOORS);
+}
+
+static void floors_init(nmo_engine_t *engine, void *manager_state)
+{
+    (void)engine;
+    eng_floors_t *floors = (eng_floors_t *)manager_state;
     /* FloorManager's constructor: 80 degrees */
-    engine->floors.limit_angle = 1.3962635f;
-    engine->floors.cos_angle = (float)cos(1.396263480186462);
-    engine->floors.cache_size = 8;
-    engine->floors.cache_threshold = 0.1f;
+    floors->limit_angle = 1.3962635f;
+    floors->cos_angle = (float)cos(1.396263480186462);
+    floors->cache_size = 8;
+    floors->cache_threshold = 0.1f;
 }
 
 static void free_floors(nmo_engine_t *engine, void *manager_state)
 {
-    (void)manager_state;
-    for (size_t i = 0; i < engine->floors.edges.count; i++) {
-        eng_storage_free(engine->world_allocator, engine->floors.edges.data[i].edges);
+    eng_floors_t *floors = (eng_floors_t *)manager_state;
+    if (floors == NULL) return;
+    for (size_t i = 0; i < floors->edges.count; i++) {
+        eng_storage_free(engine->world_allocator, floors->edges.data[i].edges);
     }
-    eng_storage_free(engine->world_allocator, engine->floors.edges.data);
+    eng_storage_free(engine->world_allocator, floors->edges.data);
 }
 
 int32_t eng_floor_attribute(const nmo_engine_t *engine)
@@ -55,13 +73,15 @@ int32_t eng_floor_attribute(const nmo_engine_t *engine)
 
 void eng_floor_set_limit_angle(nmo_engine_t *engine, float angle)
 {
+    eng_floors_t *floors = floors_state(engine);
+    if (floors == NULL) return;
     if (angle > 1.5707964f) {
         angle = 1.5707964f;
     } else if (angle < 0.0f) {
         angle = 0.0f;
     }
-    engine->floors.limit_angle = angle;
-    engine->floors.cos_angle = (float)cos(angle);
+    floors->limit_angle = angle;
+    floors->cos_angle = (float)cos(angle);
 }
 
 void eng_floor_point_clear(eng_floor_point_t *point)
@@ -290,7 +310,8 @@ static bool floor_ray_intersect(const nmo_engine_t *engine, const nmo_engine_mes
             continue;
         }
         eng_vector_t n = mesh_face_normal(mesh, i);
-        if (dir.x * n.x + dir.y * n.y + dir.z * n.z < engine->floors.cos_angle) {
+        const eng_floors_t *floors = floors_state(engine);
+        if (floors == NULL || dir.x * n.x + dir.y * n.y + dir.z * n.z < floors->cos_angle) {
             continue;
         }
         eng_vector_t hit;
@@ -547,13 +568,15 @@ static void compute_edges(nmo_engine_t *engine, int32_t floor, const nmo_engine_
 static const eng_floor_edges_t *floor_edges(nmo_engine_t *engine, int32_t floor, nmo_object_id_t mesh_id,
                                             const nmo_engine_mesh_t *mesh)
 {
-    for (size_t i = 0; i < engine->floors.edges.count; i++) {
-        if (engine->floors.edges.data[i].mesh == mesh_id) {
-            return &engine->floors.edges.data[i];
+    eng_floors_t *floors = floors_state(engine);
+    if (floors == NULL) return NULL;
+    for (size_t i = 0; i < floors->edges.count; i++) {
+        if (floors->edges.data[i].mesh == mesh_id) {
+            return &floors->edges.data[i];
         }
     }
     eng_floor_edges_t *edges = NULL;
-    if (!ENG_RUNTIME_PUSH(engine, engine->floors.edges, edges)) {
+    if (!ENG_RUNTIME_PUSH(engine, floors->edges, edges)) {
         return NULL;
     }
     memset(edges, 0, sizeof(*edges));
@@ -698,20 +721,24 @@ bool eng_floor_constrain(nmo_engine_t *engine, const eng_vector_t *old, const en
 
 void nmo_engine_floor_set_cache_size(nmo_engine_t *engine, int32_t size)
 {
-    if (engine != NULL) {
-        engine->floors.cache_size = size;
+    eng_floors_t *floors = floors_state(engine);
+    if (floors != NULL) {
+        floors->cache_size = size;
     }
 }
 
 void nmo_engine_floor_set_cache_threshold(nmo_engine_t *engine, float threshold)
 {
-    if (engine != NULL) {
-        engine->floors.cache_threshold = threshold;
+    eng_floors_t *floors = floors_state(engine);
+    if (floors != NULL) {
+        floors->cache_threshold = threshold;
     }
 }
 
 const eng_manager_desc_t eng_floors_desc = {
     .name = "floors",
+    .state_size = sizeof(eng_floors_t),
     .slot = ENG_MANAGER_SLOT_FLOORS,
+    .init = floors_init,
     .destroy = free_floors,
 };

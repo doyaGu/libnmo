@@ -35,15 +35,7 @@ typedef struct eng_midi_sound {
     uint32_t starts;
 } eng_midi_sound_t;
 
-typedef struct eng_midi {
-    uint8_t notes[256]; /* a bit a note: 16 channels of 128 */
-    ENG_VEC(eng_midi_message_t) incoming; /* listFromCallBack */
-    ENG_VEC(eng_midi_message_t) current;  /* listForBehaviors: this frame's */
-    int32_t desired_port, current_port, device_count, block_refs;
-    bool open;
-    ENG_VEC(eng_midi_sound_t) sounds;
-    ENG_VEC(nmo_engine_midi_voice_t) voices;
-} eng_midi_t;
+/* The MIDI module's state is managed via ENG_MANAGER_SLOT_MIDI in midi.c. */
 
 /* kernel/midi.c */
 /* MidiManager::IsNoteActive: the note (clamped to 0-127) held on the channel (0-15) */

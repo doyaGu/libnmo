@@ -22,14 +22,7 @@ typedef struct eng_curve_points {
     size_t count;
 } eng_curve_points_t;
 
-/* The curve module's state (the engine's curves): the view eng_curve_points() hands out. A
-   curve's properties and control points are the world's CKCurve layer, a point's the world's
-   CKCurvePoint layer. */
-typedef struct eng_curves {
-    nmo_object_id_t *view;
-    size_t view_capacity;
-    eng_curve_points_t points;
-} eng_curves_t;
+/* The curve module's state is managed via ENG_MANAGER_SLOT_CURVES in curve_points.c. */
 
 bool eng_curve_get_properties(const nmo_engine_t *engine, nmo_object_id_t curve, eng_curve_properties_t *out);
 bool eng_curve_set_properties(nmo_engine_t *engine, nmo_object_id_t curve, const eng_curve_properties_t *properties);

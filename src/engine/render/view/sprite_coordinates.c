@@ -1,6 +1,10 @@
 /** @file sprite_coordinates.c Sprite coordinates and source rectangles. */
 
 #include "../../kernel/graph/block_util.h"
+#include "../context/context.h"
+#include "../../objects/entity2d/entity2d.h"
+#include "../../objects/sprite3d/sprite3d.h"
+#include "../../objects/texture/texture.h"
 #include "engine/nmo_engine_overlay.h"
 #include "object/nmo_object_enum_defs.h"
 

@@ -6,6 +6,8 @@
  */
 
 #include "../../engine_internal.h"
+#include "mesh.h"
+#include "../material/material.h"
 #include "../../kernel/graph/block_util.h"
 #include "object/builtin/nmo_mesh_schemas.h"
 
@@ -40,11 +42,22 @@ typedef struct eng_mesh_view_entry {
     uint32_t channel_capacity;
 } eng_mesh_view_entry_t;
 
-struct eng_mesh_view_cache {
+typedef struct eng_mesh_view_cache {
     eng_mesh_view_entry_t *entries;
     size_t count;
     size_t capacity;
-};
+} eng_mesh_view_cache_t;
+
+typedef struct eng_meshes {
+    ENG_VEC(eng_mesh_handle_t) handles;
+    uint32_t version; /* the last version a changed mesh took */
+    eng_mesh_view_cache_t *views; /* C-heap read-only view cache, outside runtime_region */
+} eng_meshes_t;
+
+static inline eng_meshes_t *meshes_state(const nmo_engine_t *engine)
+{
+    return (eng_meshes_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_MESHES);
+}
 
 static eng_mesh_view_entry_t *mesh_view_find_or_add(eng_mesh_view_cache_t *cache,
                                                     nmo_object_id_t mesh)
@@ -182,9 +195,11 @@ const nmo_mesh_state_t *eng_mesh_state(const nmo_engine_t *engine, nmo_object_id
 
 eng_mesh_handle_t *eng_mesh_handle_find(const nmo_engine_t *engine, nmo_object_id_t mesh)
 {
-    for (size_t i = 0; i < engine->meshes.handles.count; i++) {
-        if (engine->meshes.handles.data[i].mesh == mesh) {
-            return &engine->meshes.handles.data[i];
+    const eng_meshes_t *meshes = meshes_state(engine);
+    if (meshes == NULL) return NULL;
+    for (size_t i = 0; i < meshes->handles.count; i++) {
+        if (meshes->handles.data[i].mesh == mesh) {
+            return &meshes->handles.data[i];
         }
     }
     return NULL;
@@ -214,9 +229,11 @@ static nmo_vertex_t *mesh_vertices_mut(nmo_engine_t *engine, nmo_object_id_t mes
 static eng_mesh_handle_t *eng_make_mesh_handle(nmo_engine_t *engine, nmo_object_id_t mesh,
                                            const nmo_mesh_state_t *state)
 {
+    eng_meshes_t *meshes = meshes_state(engine);
     nmo_vertex_t *vertices = state->vertex_count > 0 ? mesh_vertices_mut(engine, mesh) : NULL;
     eng_mesh_handle_t *copy = NULL;
-    if ((state->vertex_count > 0 && vertices == NULL) || !ENG_RUNTIME_PUSH(engine, engine->meshes.handles, copy)) {
+    if (meshes == NULL || (state->vertex_count > 0 && vertices == NULL) ||
+        !ENG_RUNTIME_PUSH(engine, meshes->handles, copy)) {
         return NULL;
     }
     state = eng_mesh_state(engine, mesh);
@@ -435,8 +452,9 @@ bool nmo_engine_mesh(const nmo_engine_t *engine, nmo_object_id_t mesh, nmo_engin
     bool need_normals = copy == NULL && nmo_mesh_normals_are_derived(state) &&
                         state->vertex_count > 0 && state->vertices != NULL;
     bool need_channels = state->material_channel_count > 0 && state->material_channels != NULL;
-    eng_mesh_view_entry_t *view = (need_normals || need_channels)
-        ? mesh_view_find_or_add(engine->meshes.views, mesh)
+    const eng_meshes_t *meshes = meshes_state(engine);
+    eng_mesh_view_entry_t *view = (need_normals || need_channels) && meshes != NULL
+        ? mesh_view_find_or_add(meshes->views, mesh)
         : NULL;
 
     memset(out, 0, sizeof(*out));
@@ -1264,14 +1282,15 @@ static nmo_status_t meshes_copy_values(nmo_engine_t *engine, nmo_object_id_t ori
 
 static void meshes_init(nmo_engine_t *engine, void *manager_state)
 {
-    (void)manager_state;
-    engine->meshes.views = (eng_mesh_view_cache_t *)calloc(1, sizeof(eng_mesh_view_cache_t));
+    (void)engine;
+    eng_meshes_t *meshes = (eng_meshes_t *)manager_state;
+    meshes->views = (eng_mesh_view_cache_t *)calloc(1, sizeof(eng_mesh_view_cache_t));
 }
 
 static void free_meshes(nmo_engine_t *engine, void *manager_state)
 {
-    (void)manager_state;
-    eng_meshes_t *meshes = &engine->meshes;
+    eng_meshes_t *meshes = (eng_meshes_t *)manager_state;
+    if (meshes == NULL) return;
     for (size_t i = 0; i < meshes->handles.count; i++) eng_release_mesh_handle(&meshes->handles.data[i]);
     eng_storage_free(engine->world_allocator, meshes->handles.data);
     if (meshes->views != NULL) {
@@ -1288,7 +1307,8 @@ static void free_meshes(nmo_engine_t *engine, void *manager_state)
 
 uint32_t eng_mesh_next_version(nmo_engine_t *engine)
 {
-    return ++engine->meshes.version;
+    eng_meshes_t *meshes = meshes_state(engine);
+    return meshes != NULL ? ++meshes->version : 0u;
 }
 
 bool eng_mesh_set_group_material(nmo_engine_t *engine, nmo_object_id_t mesh, int32_t group,
@@ -1322,6 +1342,7 @@ bool eng_mesh_fill_colors(nmo_engine_t *engine, nmo_object_id_t mesh, uint32_t a
 
 const eng_manager_desc_t eng_meshes_desc = {
     .name = "meshes",
+    .state_size = sizeof(eng_meshes_t),
     .slot = ENG_MANAGER_SLOT_MESHES,
     .init = meshes_init,
     .destroy = free_meshes,

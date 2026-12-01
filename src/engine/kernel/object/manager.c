@@ -7,6 +7,7 @@
 #include "../../engine_internal.h"
 #include "../../../core/allocator_util.h"
 
+#include <stddef.h>
 #include <stdlib.h>
 
 /* NeMo2 XHashTable<CKBaseManager *, CKGUID>: d1 hashing, 16 initial buckets,
@@ -246,7 +247,9 @@ nmo_status_t eng_add_manager_ex(nmo_engine_t *engine, const eng_manager_desc_t *
     bool native = !nmo_guid_is_null(desc->guid);
     bool active = active_guid(engine, desc->guid) == SIZE_MAX;
     nmo_allocator_t *allocator = engine->world_allocator;
-    void *state = desc->state_size != 0 ? nmo_alloc_zeroed_array(allocator, 1, desc->state_size, 0) : NULL;
+    void *state = desc->state_size != 0
+        ? nmo_alloc_zeroed_array(allocator, 1, desc->state_size, _Alignof(max_align_t))
+        : NULL;
     if (desc->state_size != 0 && state == NULL) return NMO_ERR_NOMEM;
     if (!ENG_RUNTIME_RESERVE(engine, engine->managers, engine->managers.count + 1) ||
         !reserve_manager_schedules(engine, desc) ||

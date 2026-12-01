@@ -1,6 +1,7 @@
 /* CKObjectAnimation's morph channel, applied to an engine-owned mesh copy. */
 #include "../../engine_internal.h"
 #include "animation.h"
+#include "../../objects/mesh/mesh.h"
 
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/builtin/nmo_animation_schemas.h"

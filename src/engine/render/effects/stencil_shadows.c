@@ -1,6 +1,14 @@
 /** @file render/effects/stencil_shadows.c Stencil shadow volumes and the frame render queue. */
 
 #include "../../kernel/graph/block_util.h"
+#include "effects.h"
+#include "../context/context.h"
+#include "../lighting/lighting.h"
+#include "../view/view.h"
+#include "../../objects/entity2d/entity2d.h"
+#include "../../objects/material/material.h"
+#include "../../objects/mesh/mesh.h"
+#include "../../objects/sprite3d/sprite3d.h"
 #include "engine/nmo_engine_scene_effects.h"
 #include "../../services/mesh_edit/mesh_edit.h"
 #include "object/builtin/nmo_3dentity_schemas.h"

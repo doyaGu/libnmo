@@ -6,6 +6,9 @@
 #ifndef ENG_SERVICES_MESH_EDIT_MESH_EDIT_H
 #define ENG_SERVICES_MESH_EDIT_MESH_EDIT_H
 #include "../../engine_internal.h"
+#include "../../objects/material/material.h"
+#include "../../objects/mesh/mesh.h"
+#include "../../objects/texture/texture.h"
 #include "object/builtin/nmo_mesh_schemas.h"
 
 /* services/mesh_edit/waves.c */

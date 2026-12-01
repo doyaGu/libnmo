@@ -5,6 +5,10 @@
 
 #include "../../kernel/graph/block_util.h"
 #include "media.h"
+#include "../../objects/texture/texture.h"
+#include "../../objects/material/material.h"
+#include "../../objects/entity2d/entity2d.h"
+#include "../../render/context/context.h"
 #include "engine/nmo_engine_font.h"
 #include "engine/nmo_engine_overlay.h"
 #include "object/builtin/nmo_texture_schemas.h"

@@ -33,24 +33,7 @@ nmo_status_t eng_animation_transition_morph(nmo_engine_t *engine, nmo_object_id_
     nmo_object_id_t to, float to_frame, nmo_arena_t *arena,
     const nmo_objectanimation_state_t *previous, nmo_objectanimation_state_t *result);
 
-typedef struct eng_animation_member { nmo_object_id_t id, entity; } eng_animation_member_t;
-
-typedef struct eng_keyed_animation {
-    nmo_object_id_t id, root_animation; /* the root entity is the world's */
-    nmo_vector_t offset;
-    bool ready;
-    bool sorted;
-    nmo_object_id_t sort_character, sort_root, sort_floor;
-    ENG_VEC(eng_animation_member_t) members;
-    ENG_VEC(eng_animation_channel_t) order;
-} eng_keyed_animation_t;
-
-typedef struct eng_animations {
-    ENG_VEC(eng_keyed_animation_t) keyed;
-    eng_map_t keyed_map;
-    eng_map_t parents;   /* ObjectAnimation ID -> parent keyed index */
-    eng_map_t consumed;  /* Saved root vectors transferred from these objects */
-} eng_animations_t;
+/* The animation module's state is managed via ENG_MANAGER_SLOT_ANIMATIONS in animation_internal.h. */
 
 /* The state whose row holds the animation's keys (CKKeyframeData): its own, or the one its SHARED
    chain ends at; NULL for a broken or cyclic chain */

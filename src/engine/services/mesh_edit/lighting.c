@@ -1,6 +1,8 @@
 /** @file mesh_lighting.c Baking scene lights into runtime mesh colors. */
 
 #include "mesh_edit.h"
+#include "../../objects/material/material.h"
+#include "../../render/lighting/lighting.h"
 #include "engine/nmo_engine_mesh_edit.h"
 #include "object/nmo_class_ids.h"
 #include "object/nmo_object_enum_defs.h"

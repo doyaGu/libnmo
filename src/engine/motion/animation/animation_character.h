@@ -32,10 +32,7 @@ typedef struct eng_character {
     ENG_VEC(nmo_object_id_t) secondary_warpers;
 } eng_character_t;
 
-typedef struct eng_characters {
-    ENG_VEC(eng_character_t) entries;
-    eng_map_t map;
-} eng_characters_t;
+/* The character module's state is managed via ENG_MANAGER_SLOT_CHARACTERS in animation_internal.h. */
 
 bool eng_character_align_root(nmo_engine_t *engine, nmo_object_id_t character);
 size_t eng_character_animation_count(nmo_engine_t *engine, nmo_object_id_t character);

@@ -1,10 +1,21 @@
 #include "../../engine_internal.h"
+#include "visibility.h"
 #include "object/nmo_class_ids.h"
 #include "engine/nmo_engine_portal.h"
 #include "object/builtin/nmo_place_schemas.h"
 #include "object/nmo_object_enum_defs.h"
 #include "type/nmo_object_guids.h"
 #include "type/nmo_type_query.h"
+
+typedef struct eng_portals {
+    ENG_VEC(eng_place_portals_t) places;
+    eng_map_t map;
+} eng_portals_t;
+
+static inline eng_portals_t *portals_state(const nmo_engine_t *engine)
+{
+    return (eng_portals_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_PORTALS);
+}
 
 static const nmo_place_state_t *place_state(const nmo_engine_t *engine, nmo_object_id_t id)
 {
@@ -37,10 +48,11 @@ bool nmo_engine_portal_fit(nmo_engine_t *engine, nmo_object_id_t portal,
 
 const eng_portal_list_t *eng_place_portals(nmo_engine_t *engine, nmo_object_id_t place)
 {
+    eng_portals_t *portals = portals_state(engine);
     const nmo_place_state_t *state = place_state(engine,place);
-    if (state == NULL) return NULL;
-    int32_t index = eng_map_get(&engine->portals.map,place);
-    if (index >= 0) return &engine->portals.places.data[index].links;
+    if (portals == NULL || state == NULL) return NULL;
+    int32_t index = eng_map_get(&portals->map,place);
+    if (index >= 0) return &portals->places.data[index].links;
     eng_portal_list_t links = {0};
     if (!ENG_RUNTIME_RESERVE(engine, links, state->portals.count)) return NULL;
     const nmo_place_portal_entry_t *saved = state->portals.data;
@@ -48,28 +60,32 @@ const eng_portal_list_t *eng_place_portals(nmo_engine_t *engine, nmo_object_id_t
         eng_portal_link_t link = {nmo_ref_runtime_id(&saved[i].place),nmo_ref_runtime_id(&saved[i].portal)};
         if (place_state(engine,link.place) != NULL && (link.portal == 0 || eng_entity_index(engine,link.portal) >= 0)) links.data[links.count++] = link;
     }
-    eng_place_portals_t *entry = NULL; index = (int32_t)engine->portals.places.count;
-    if (!ENG_RUNTIME_PUSH(engine, engine->portals.places,entry)) { eng_storage_free(engine->world_allocator, links.data); return NULL; }
-    if (!eng_map_put(&engine->portals.map,place,index)) { engine->portals.places.count--; eng_storage_free(engine->world_allocator, links.data); return NULL; }
+    eng_place_portals_t *entry = NULL; index = (int32_t)portals->places.count;
+    if (!ENG_RUNTIME_PUSH(engine, portals->places,entry)) { eng_storage_free(engine->world_allocator, links.data); return NULL; }
+    if (!eng_map_put(&portals->map,place,index)) { portals->places.count--; eng_storage_free(engine->world_allocator, links.data); return NULL; }
     *entry = (eng_place_portals_t){.id = place,.links = links}; return &entry->links;
 }
 
 nmo_rect_t eng_place_viewport_clip(const nmo_engine_t *engine, nmo_object_id_t place)
 {
-    int32_t index = eng_map_get(&engine->portals.map,place);
-    return index >= 0 ? engine->portals.places.data[index].viewport : (nmo_rect_t){0};
+    const eng_portals_t *portals = portals_state(engine);
+    if (portals == NULL) return (nmo_rect_t){0};
+    int32_t index = eng_map_get(&portals->map,place);
+    return index >= 0 ? portals->places.data[index].viewport : (nmo_rect_t){0};
 }
 
 void eng_place_set_viewport_clip(nmo_engine_t *engine, nmo_object_id_t place, nmo_rect_t rect)
 {
-    if (eng_place_portals(engine,place) != NULL) engine->portals.places.data[eng_map_get(&engine->portals.map,place)].viewport = rect;
+    eng_portals_t *portals = portals_state(engine);
+    if (portals != NULL && eng_place_portals(engine,place) != NULL) portals->places.data[eng_map_get(&portals->map,place)].viewport = rect;
 }
 
 bool eng_place_add_portal(nmo_engine_t *engine, nmo_object_id_t from, nmo_object_id_t to, nmo_object_id_t portal)
 {
-    if (from == to || (portal != 0 && (eng_entity_index(engine,portal) < 0 || (engine->entities.data[eng_entity_index(engine,portal)].entity_flags & CK_3DENTITY_PORTAL) == 0))) return false;
+    eng_portals_t *portals = portals_state(engine);
+    if (portals == NULL || from == to || (portal != 0 && (eng_entity_index(engine,portal) < 0 || (engine->entities.data[eng_entity_index(engine,portal)].entity_flags & CK_3DENTITY_PORTAL) == 0))) return false;
     if (eng_place_portals(engine,from) == NULL || eng_place_portals(engine,to) == NULL) return false;
-    eng_portal_list_t *a = &engine->portals.places.data[eng_map_get(&engine->portals.map,from)].links, *b = &engine->portals.places.data[eng_map_get(&engine->portals.map,to)].links;
+    eng_portal_list_t *a = &portals->places.data[eng_map_get(&portals->map,from)].links, *b = &portals->places.data[eng_map_get(&portals->map,to)].links;
     for (size_t i = 0; i < a->count; i++) if (a->data[i].place == to && (a->data[i].portal == 0 || a->data[i].portal == portal)) return true;
     if (!ENG_RUNTIME_RESERVE(engine, *a, a->count+1) || !ENG_RUNTIME_RESERVE(engine, *b, b->count+1)) return false;
     a->data[a->count++] = (eng_portal_link_t){to,portal};
@@ -80,8 +96,9 @@ bool eng_place_add_portal(nmo_engine_t *engine, nmo_object_id_t from, nmo_object
 void eng_copy_place_portals(nmo_engine_t *engine, nmo_object_id_t source, nmo_object_id_t target,
     const nmo_object_id_t *originals, const nmo_object_id_t *copies, size_t count, bool include)
 {
+    eng_portals_t *portals = portals_state(engine);
     const eng_portal_list_t *links = eng_place_portals(engine,source);
-    if (links == NULL) return;
+    if (portals == NULL || links == NULL) return;
     eng_portal_list_t saved = {0};
     if (include) {
         if (!ENG_RUNTIME_RESERVE(engine, saved, links->count)) return;
@@ -92,16 +109,17 @@ void eng_copy_place_portals(nmo_engine_t *engine, nmo_object_id_t source, nmo_ob
         }
     }
     if (eng_place_portals(engine,target) == NULL) { eng_storage_free(engine->world_allocator, saved.data); return; }
-    eng_portal_list_t *copy = &engine->portals.places.data[eng_map_get(&engine->portals.map,target)].links;
+    eng_portal_list_t *copy = &portals->places.data[eng_map_get(&portals->map,target)].links;
     eng_storage_free(engine->world_allocator, copy->data); *copy = saved;
 }
 
 static void portals_forget_object(nmo_engine_t *engine, void *manager_state, nmo_object_id_t id)
 {
-    (void)manager_state;
-    if (id == 0) return;
-    for (size_t i = 0; i < engine->portals.places.count; i++) {
-        eng_place_portals_t *place = &engine->portals.places.data[i];
+    (void)engine;
+    eng_portals_t *portals = (eng_portals_t *)manager_state;
+    if (portals == NULL || id == 0) return;
+    for (size_t i = 0; i < portals->places.count; i++) {
+        eng_place_portals_t *place = &portals->places.data[i];
         if (place->id == id) continue;
         size_t kept = 0;
         for (size_t j = 0; j < place->links.count; j++) if (place->links.data[j].place != id && place->links.data[j].portal != id) place->links.data[kept++] = place->links.data[j];
@@ -111,9 +129,10 @@ static void portals_forget_object(nmo_engine_t *engine, void *manager_state, nmo
 
 static void free_portals(nmo_engine_t *engine, void *manager_state)
 {
-    (void)manager_state;
-    for (size_t i = 0; i < engine->portals.places.count; i++) eng_storage_free(engine->world_allocator, engine->portals.places.data[i].links.data);
-    eng_storage_free(engine->world_allocator, engine->portals.places.data); eng_map_release(&engine->portals.map);
+    eng_portals_t *portals = (eng_portals_t *)manager_state;
+    if (portals == NULL) return;
+    for (size_t i = 0; i < portals->places.count; i++) eng_storage_free(engine->world_allocator, portals->places.data[i].links.data);
+    eng_storage_free(engine->world_allocator, portals->places.data); eng_map_release(&portals->map);
 }
 
 /* The copy state of a place's portals (its kind's copy) */
@@ -127,8 +146,8 @@ static nmo_status_t portals_copy_state(nmo_engine_t *engine, nmo_object_id_t ori
 
 static void portals_init(nmo_engine_t *engine, void *manager_state)
 {
-    (void)manager_state;
-    engine->portals.map.allocator = engine->world_allocator;
+    eng_portals_t *portals = (eng_portals_t *)manager_state;
+    portals->map.allocator = engine->world_allocator;
 }
 
 static const eng_engine_hooks_t portals_engine_hooks = {
@@ -138,6 +157,7 @@ static const eng_engine_hooks_t portals_engine_hooks = {
 
 const eng_manager_desc_t eng_portals_desc = {
     .name = "portals",
+    .state_size = sizeof(eng_portals_t),
     .slot = ENG_MANAGER_SLOT_PORTALS,
     .engine_hooks = &portals_engine_hooks,
     .destroy = free_portals,
@@ -160,8 +180,10 @@ static void place_prepare_dependencies(nmo_engine_t *engine, eng_copy_prepare_t 
 /* A destroyed place's portals and viewport clip go */
 static void place_pre_delete(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    for (size_t i = 0; i < engine->portals.places.count; i++) {
-        eng_place_portals_t *place = &engine->portals.places.data[i];
+    eng_portals_t *portals = portals_state(engine);
+    if (portals == NULL) return;
+    for (size_t i = 0; i < portals->places.count; i++) {
+        eng_place_portals_t *place = &portals->places.data[i];
         if (place->id != id) continue;
         eng_storage_free(engine->world_allocator, place->links.data);
         place->links = (eng_portal_list_t){0};

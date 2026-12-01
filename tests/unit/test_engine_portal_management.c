@@ -55,7 +55,7 @@ static void begin(portal_fixture_t *g)
 
 static void commit(portal_fixture_t *g)
 {
-    fixture_begin_edit(&g->f); fixture_commit(&g->f,NULL); ASSERT_EQ(NMO_OK,nmo_engine_start(g->f.engine,NMO_ENGINE_START_ALL)); g->f.engine->render.camera = g->camera;
+    fixture_begin_edit(&g->f); fixture_commit(&g->f,NULL); ASSERT_EQ(NMO_OK,nmo_engine_start(g->f.engine,NMO_ENGINE_START_ALL)); eng_render_attach_camera(g->f.engine, g->camera);
 }
 
 static void vector(eng_vector_t actual, eng_vector_t expected)
@@ -120,7 +120,7 @@ static void graph_begin(portal_fixture_t *g)
 
 static void graph_commit(portal_fixture_t *g)
 {
-    nmo_engine_options_t options = nmo_engine_options_default(); options.fail_on = NMO_ENGINE_FAIL_ALL; fixture_commit(&g->f,&options); ASSERT_TRUE(nmo_engine_has_block(g->f.engine,GUID_PORTAL_MANAGEMENT)); ASSERT_EQ(NMO_OK,nmo_engine_start(g->f.engine,NMO_ENGINE_START_ALL)); g->f.engine->render.camera = g->camera;
+    nmo_engine_options_t options = nmo_engine_options_default(); options.fail_on = NMO_ENGINE_FAIL_ALL; fixture_commit(&g->f,&options); ASSERT_TRUE(nmo_engine_has_block(g->f.engine,GUID_PORTAL_MANAGEMENT)); ASSERT_EQ(NMO_OK,nmo_engine_start(g->f.engine,NMO_ENGINE_START_ALL)); eng_render_attach_camera(g->f.engine, g->camera);
 }
 
 static void connect_portals(portal_fixture_t *g, bool wildcard)
@@ -188,7 +188,7 @@ TEST(engine_portal_management, restored_port_bindings_publish_on_the_next_render
     ASSERT_EQ(NMO_OK, nmo_engine_register_block_ex(engine, &desc,
                                                    NMO_ENGINE_BLOCK_CHECKPOINT_SAFE));
     ASSERT_EQ(NMO_OK, nmo_engine_start(engine, NMO_ENGINE_START_ALL));
-    engine->render.camera = g.camera;
+    eng_render_attach_camera(engine, g.camera);
     connect_portals(&g, true);
 
     ASSERT_EQ(NMO_OK, nmo_engine_step(engine, 0));
@@ -245,7 +245,7 @@ TEST(engine_portal_management, missing_cameras_empty_debug_groups_and_outside_ca
     for (int kind = 0; kind < 3; kind++) {
         portal_fixture_t g; graph_begin(&g);
         if (kind == 1) { nmo_object_id_t cameras = fixture_create(&g.f,NMO_CID_GROUP,"Empty Debug Cameras"); ASSERT_TRUE(cameras != 0); fixture_input_int(&g.f,BLOCK_PIN(&g.f,g.block,0),(int32_t)cameras); }
-        graph_commit(&g); connect_portals(&g,true); if (kind == 0) g.f.engine->render.camera = 0; if (kind == 2) move(&g,g.camera,(eng_vector_t){100,0,0}); ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,0)); frame(&g);
+        graph_commit(&g); connect_portals(&g,true); if (kind == 0) eng_render_attach_camera(g.f.engine, 0); if (kind == 2) move(&g,g.camera,(eng_vector_t){100,0,0}); ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,0)); frame(&g);
         outputs(&g,0,NULL,0); outputs(&g,1,g.places,kind == 2 ? 3 : 0); for (int i = 0; i < 3; i++) ASSERT_EQ(kind == 2,nmo_engine_object_is_visible(g.f.engine,g.places[i])); fixture_end(&g.f);
     }
 }
@@ -346,7 +346,7 @@ TEST(engine_portal_management, only_current_and_rendered_places_notify_connected
     }
     graph_commit(&g); connect_portals(&g,false); ASSERT_TRUE(eng_group_add(g.f.engine,trans,object)); for (int i = 0; i < 3; i++) ASSERT_EQ(NMO_OK,nmo_engine_set_param_value(g.f.engine,destinations[i],&g.places[3],sizeof(g.places[3]))); ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,0)); frame(&g);
     collection(g.f.engine,destinations[0],g.places,1); collection(g.f.engine,destinations[1],g.places,3); collection(g.f.engine,destinations[2],g.places+3,1); outputs(&g,2,&object,1);
-    g.f.engine->render.camera = 0; frame(&g); outputs(&g,0,NULL,0); outputs(&g,1,NULL,0); outputs(&g,2,NULL,0); collection(g.f.engine,destinations[0],g.places,1); collection(g.f.engine,destinations[1],g.places,3); fixture_end(&g.f);
+    eng_render_attach_camera(g.f.engine, 0); frame(&g); outputs(&g,0,NULL,0); outputs(&g,1,NULL,0); outputs(&g,2,NULL,0); collection(g.f.engine,destinations[0],g.places,1); collection(g.f.engine,destinations[1],g.places,3); fixture_end(&g.f);
 }
 
 TEST(engine_portal_management, simultaneous_on_and_off_generate_portals_then_stop_without_rendering_collections)
@@ -376,10 +376,10 @@ TEST(engine_portal_management, loaded_and_copied_managers_remap_portals_cameras_
         engine_fixture_t host; fixture_begin_document(&host); fixture_begin_edit(&host); nmo_engine_options_t options = nmo_engine_options_default(); options.fail_on = NMO_ENGINE_FAIL_ALL; fixture_commit(&host,&options); if (started) ASSERT_EQ(NMO_OK,nmo_engine_start(host.engine,NMO_ENGINE_START_ALL)); nmo_engine_set_file_resolver(host.engine,resolve_file,(void *)path); int32_t file = -1; ASSERT_EQ(NMO_OK,nmo_engine_load(host.engine,"portal-management.cmo",true,&file)); if (!started) ASSERT_EQ(NMO_OK,nmo_engine_start(host.engine,NMO_ENGINE_START_SCENE_DEFAULT));
         nmo_object_id_t block = nmo_engine_object_named(host.engine,"Portal Management",NMO_CID_BEHAVIOR); ASSERT_TRUE(block != 0); const eng_module_t *module = eng_module_of(host.engine,block,NULL); const char *names[] = {"Place A","Place B","Place C","Unconnected Place","Portal Camera","Portal AB","Portal BC","Portal Management Script","Portal Management","After Portal Management","Geometry A","Geometry B","Geometry C","Geometry D","Owner"}; nmo_object_id_t ids[COUNT(names)] = {0}, copies[COUNT(names)] = {0};
         for (size_t i = 0; i < COUNT(names); i++) { nmo_object_t *object = nmo_object_repository_find_by_name(module->repo,names[i]); ASSERT_NOT_NULL(object); ids[i] = eng_module_id(module,nmo_object_get_id(object)); ASSERT_TRUE(ids[i] != 0); }
-        host.engine->render.camera = ids[4]; ASSERT_EQ(NMO_OK,nmo_engine_step(host.engine,0)); nmo_engine_frame_t result; ASSERT_EQ(NMO_OK,nmo_engine_render_frame(host.engine,&result)); const eng_node_t *node = &host.engine->nodes.data[eng_map_get(&host.engine->node_map,ids[8])]; nmo_object_id_t out = eng_node_param(host.engine,node->first_pout,node->pout_count,1)->id; collection(host.engine,out,ids,3);
+        eng_render_attach_camera(host.engine, ids[4]); ASSERT_EQ(NMO_OK,nmo_engine_step(host.engine,0)); nmo_engine_frame_t result; ASSERT_EQ(NMO_OK,nmo_engine_render_frame(host.engine,&result)); const eng_node_t *node = &host.engine->nodes.data[eng_map_get(&host.engine->node_map,ids[8])]; nmo_object_id_t out = eng_node_param(host.engine,node->first_pout,node->pout_count,1)->id; collection(host.engine,out,ids,3);
         eng_dependencies_t deps; eng_default_copy_dependencies(&deps); deps.classes[NMO_CID_PLACE] = 1; ASSERT_EQ(NMO_OK,eng_copy_objects(host.engine,ids,COUNT(ids),&deps,false,false,copies)); for (size_t i = 0; i < COUNT(copies); i++) ASSERT_TRUE(copies[i] != 0); rect(eng_place_viewport_clip(host.engine,copies[1]),(nmo_rect_t){0});
         for (int i = 0; i < 4; i++) { eng_entity_set_position(host.engine,eng_entity_index(host.engine,copies[i]),&(eng_vector_t){1000,0,0},-1,false); } eng_entity_set_position(host.engine,eng_entity_index(host.engine,copies[4]),&(eng_vector_t){1000,0,0},-1,false); for (int i = 5; i < 7; i++) eng_entity_set_position(host.engine,eng_entity_index(host.engine,copies[i]),&(eng_vector_t){1000,0,(float)(i-5)*10+5},-1,false);
-        ASSERT_EQ(NMO_OK,nmo_engine_activate_script(host.engine,ids[7],false,false)); ASSERT_EQ(NMO_OK,nmo_engine_activate_script(host.engine,copies[7],true,true)); host.engine->render.camera = copies[4]; ASSERT_EQ(NMO_OK,nmo_engine_step(host.engine,0)); ASSERT_EQ(NMO_OK,nmo_engine_render_frame(host.engine,&result)); node = &host.engine->nodes.data[eng_map_get(&host.engine->node_map,copies[8])]; nmo_object_id_t copied_out = eng_node_param(host.engine,node->first_pout,node->pout_count,1)->id; collection(host.engine,copied_out,copies,3); draw_clip(&result,copies[11],eng_place_viewport_clip(host.engine,copies[1]));
+        ASSERT_EQ(NMO_OK,nmo_engine_activate_script(host.engine,ids[7],false,false)); ASSERT_EQ(NMO_OK,nmo_engine_activate_script(host.engine,copies[7],true,true)); eng_render_attach_camera(host.engine, copies[4]); ASSERT_EQ(NMO_OK,nmo_engine_step(host.engine,0)); ASSERT_EQ(NMO_OK,nmo_engine_render_frame(host.engine,&result)); node = &host.engine->nodes.data[eng_map_get(&host.engine->node_map,copies[8])]; nmo_object_id_t copied_out = eng_node_param(host.engine,node->first_pout,node->pout_count,1)->id; collection(host.engine,copied_out,copies,3); draw_clip(&result,copies[11],eng_place_viewport_clip(host.engine,copies[1]));
         for (size_t i = 0; i < COUNT(ids); i++) { nmo_engine_destroy_object(host.engine,ids[i]); } ASSERT_EQ(NMO_OK,nmo_engine_render_frame(host.engine,&result)); collection(host.engine,copied_out,copies,3); const eng_portal_list_t *links = eng_place_portals(host.engine,copies[0]); ASSERT_NOT_NULL(links); ASSERT_EQ(1u,links->count); ASSERT_EQ(copies[1],links->data[0].place); ASSERT_EQ(copies[5],links->data[0].portal);
         nmo_engine_destroy_object(host.engine,copies[5]); ASSERT_EQ(NMO_OK,nmo_engine_render_frame(host.engine,&result)); collection(host.engine,copied_out,copies+1,2); ASSERT_TRUE(nmo_engine_object_is_visible(host.engine,copies[0])); fixture_end(&host);
     }

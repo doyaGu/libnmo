@@ -4,6 +4,18 @@
 #define ENG_RENDER_EFFECTS_EFFECTS_INTERNAL_H
 
 #include "../../kernel/graph/block_util.h"
+#include "effects.h"
+#include "../context/context.h"
+#include "../view/view.h"
+#include "../lighting/lighting.h"
+#include "../visibility/visibility.h"
+#include "../frame/frame.h"
+#include "../../objects/mesh/mesh.h"
+#include "../../objects/material/material.h"
+#include "../../objects/sprite3d/sprite3d.h"
+#include "../../objects/texture/texture.h"
+#include "../../objects/entity2d/entity2d.h"
+#include "../../motion/floor/floor.h"
 #include "engine/nmo_engine_overlay.h"
 #include "engine/nmo_engine_render_effects.h"
 #include "object/builtin/nmo_3dentity_schemas.h"

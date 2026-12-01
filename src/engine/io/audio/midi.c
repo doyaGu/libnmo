@@ -15,10 +15,25 @@
 #include <stdlib.h>
 #include <string.h>
 
+typedef struct eng_midi {
+    uint8_t notes[256]; /* a bit a note: 16 channels of 128 */
+    ENG_VEC(eng_midi_message_t) incoming; /* listFromCallBack */
+    ENG_VEC(eng_midi_message_t) current;  /* listForBehaviors: this frame's */
+    int32_t desired_port, current_port, device_count, block_refs;
+    bool open;
+    ENG_VEC(eng_midi_sound_t) sounds;
+    ENG_VEC(nmo_engine_midi_voice_t) voices;
+} eng_midi_t;
+
+static inline eng_midi_t *midi_state(const nmo_engine_t *engine)
+{
+    return (eng_midi_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_MIDI);
+}
+
 static void free_midi(nmo_engine_t *engine, void *manager_state)
 {
-    (void)manager_state;
-    eng_midi_t *midi = &engine->midi;
+    eng_midi_t *midi = (eng_midi_t *)manager_state;
+    if (midi == NULL) return;
     eng_storage_free(engine->world_allocator, midi->incoming.data);
     eng_storage_free(engine->world_allocator, midi->current.data);
     for (size_t i = 0; i < midi->sounds.count; i++) {
@@ -91,9 +106,11 @@ static void midi_set_note(eng_midi_t *midi, int32_t note, int32_t channel, bool 
 
 bool eng_midi_note_active(const nmo_engine_t *engine, int32_t note, int32_t channel)
 {
+    const eng_midi_t *midi = midi_state(engine);
+    if (midi == NULL) return false;
     note = note < 0 ? 0 : note > 127 ? 127 : note;
     channel = channel < 0 ? 0 : channel > 15 ? 15 : channel;
-    return (engine->midi.notes[(channel << 4) + (note >> 3)] & (1u << (note & 7))) != 0;
+    return (midi->notes[(channel << 4) + (note >> 3)] & (1u << (note & 7))) != 0;
 }
 
 bool nmo_engine_midi_note_active(const nmo_engine_t *engine, int32_t note, int32_t channel)
@@ -103,11 +120,11 @@ bool nmo_engine_midi_note_active(const nmo_engine_t *engine, int32_t note, int32
 
 nmo_status_t nmo_engine_midi_input(nmo_engine_t *engine, uint32_t message, uint32_t time)
 {
+    eng_midi_t *midi = midi_state(engine);
     if (engine == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    eng_midi_t *midi = &engine->midi;
-    if (!midi->open) {
+    if (midi == NULL || !midi->open) {
         return NMO_ERR_INVALID_STATE;
     }
     eng_midi_message_t *slot = NULL;
@@ -127,24 +144,28 @@ nmo_status_t nmo_engine_midi_input(nmo_engine_t *engine, uint32_t message, uint3
 
 void nmo_engine_set_midi_input_devices(nmo_engine_t *engine, int32_t count)
 {
-    if (engine != NULL) {
-        engine->midi.device_count = count > 0 ? count : 0;
+    eng_midi_t *midi = midi_state(engine);
+    if (midi != NULL) {
+        midi->device_count = count > 0 ? count : 0;
     }
 }
 
 int32_t nmo_engine_midi_input_port(const nmo_engine_t *engine)
 {
-    return engine != NULL && engine->midi.open ? engine->midi.current_port : -1;
+    const eng_midi_t *midi = midi_state(engine);
+    return midi != NULL && midi->open ? midi->current_port : -1;
 }
 
 void eng_midi_add_block_ref(nmo_engine_t *engine)
 {
-    engine->midi.block_refs++;
+    eng_midi_t *midi = midi_state(engine);
+    if (midi != NULL) midi->block_refs++;
 }
 
 void eng_midi_set_desired_port(nmo_engine_t *engine, int32_t port)
 {
-    engine->midi.desired_port = port;
+    eng_midi_t *midi = midi_state(engine);
+    if (midi != NULL) midi->desired_port = port;
 }
 
 void nmo_engine_midi_add_input_user(nmo_engine_t *engine)
@@ -159,15 +180,21 @@ void nmo_engine_midi_request_input_port(nmo_engine_t *engine, int32_t port)
 
 const eng_midi_message_t *eng_midi_messages(const nmo_engine_t *engine, size_t *out_count)
 {
-    *out_count = engine->midi.current.count;
-    return engine->midi.current.data;
+    const eng_midi_t *midi = midi_state(engine);
+    if (midi == NULL) {
+        *out_count = 0;
+        return NULL;
+    }
+    *out_count = midi->current.count;
+    return midi->current.data;
 }
 
 bool nmo_engine_midi_frame_message(const nmo_engine_t *engine, size_t index,
     nmo_engine_midi_message_t *message)
 {
-    if (engine == NULL || message == NULL || index >= engine->midi.current.count) return false;
-    const eng_midi_message_t *entry = &engine->midi.current.data[index];
+    const eng_midi_t *midi = midi_state(engine);
+    if (midi == NULL || message == NULL || index >= midi->current.count) return false;
+    const eng_midi_message_t *entry = &midi->current.data[index];
     *message = (nmo_engine_midi_message_t){entry->channel, entry->command, entry->note, entry->attack,
                                           entry->time};
     return true;
@@ -176,8 +203,8 @@ bool nmo_engine_midi_frame_message(const nmo_engine_t *engine, size_t index,
 /* MidiManager::PreProcess: this frame's messages are those received since the last */
 static void midi_pre_process(nmo_engine_t *engine, void *manager_state)
 {
-    (void)manager_state;
-    eng_midi_t *midi = &engine->midi;
+    (void)engine;
+    eng_midi_t *midi = (eng_midi_t *)manager_state;
     /* listFromCallBack.Swap(listForBehaviors): the behaviors' list was emptied after the last frame */
     eng_midi_message_t *data = midi->current.data;
     size_t capacity = midi->current.capacity;
@@ -192,8 +219,8 @@ static void midi_pre_process(nmo_engine_t *engine, void *manager_state)
 /* MidiManager::PostProcess: the messages dropped; a port asked for opened in place of the open one */
 static void midi_post_process(nmo_engine_t *engine, void *manager_state)
 {
-    (void)manager_state;
-    eng_midi_t *midi = &engine->midi;
+    (void)engine;
+    eng_midi_t *midi = (eng_midi_t *)manager_state;
     midi->current.count = 0;
     if (midi->open && midi->current_port != midi->desired_port) {
         midi_close(midi);
@@ -203,13 +230,15 @@ static void midi_post_process(nmo_engine_t *engine, void *manager_state)
 
 void eng_midi_reset(nmo_engine_t *engine)
 {
-    midi_close(&engine->midi);
+    eng_midi_t *midi = midi_state(engine);
+    if (midi != NULL) midi_close(midi);
 }
 
 void eng_midi_play(nmo_engine_t *engine)
 {
-    eng_midi_t *midi = &engine->midi;
-    if (midi->block_refs > 0 && !midi_open(midi, midi->desired_port) && midi->desired_port != 0) {
+    eng_midi_t *midi = midi_state(engine);
+    if (midi != NULL && midi->block_refs > 0 && !midi_open(midi, midi->desired_port) &&
+        midi->desired_port != 0) {
         midi_open(midi, 0);
     }
 }
@@ -229,7 +258,8 @@ static bool midi_file_opens(nmo_engine_t *engine, const char *name)
 
 eng_midi_sound_t *eng_midi_sound(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    eng_midi_t *midi = &engine->midi;
+    eng_midi_t *midi = midi_state(engine);
+    if (midi == NULL) return NULL;
     for (size_t i = 0; i < midi->sounds.count; i++) {
         if (midi->sounds.data[i].id == id) {
             return &midi->sounds.data[i];
@@ -328,9 +358,9 @@ bool nmo_engine_midi_sound_control(nmo_engine_t *engine, nmo_object_id_t id,
 /* The midi sounds move on by the frame time */
 static void midi_sounds_begin_frame(nmo_engine_t *engine, void *manager_state)
 {
-    (void)manager_state;
-    for (size_t i = 0; i < engine->midi.sounds.count; i++) {
-        eng_midi_sound_t *sound = &engine->midi.sounds.data[i];
+    eng_midi_t *midi = (eng_midi_t *)manager_state;
+    for (size_t i = 0; i < midi->sounds.count; i++) {
+        eng_midi_sound_t *sound = &midi->sounds.data[i];
         if (sound->state == ENG_MIDI_PLAYING) {
             sound->position += engine->delta;
         }
@@ -339,7 +369,11 @@ static void midi_sounds_begin_frame(nmo_engine_t *engine, void *manager_state)
 
 const nmo_engine_midi_voice_t *nmo_engine_midi_voices(nmo_engine_t *engine, size_t *out_count)
 {
-    eng_midi_t *midi = &engine->midi;
+    eng_midi_t *midi = midi_state(engine);
+    if (midi == NULL) {
+        if (out_count != NULL) *out_count = 0;
+        return NULL;
+    }
     midi->voices.count = 0;
     for (size_t i = 0; i < midi->sounds.count; i++) {
         const eng_midi_sound_t *sound = &midi->sounds.data[i];
@@ -366,6 +400,7 @@ static const eng_engine_hooks_t midi_engine_hooks = {
 
 const eng_manager_desc_t eng_midi_desc = {
     .name = "midi",
+    .state_size = sizeof(eng_midi_t),
     .slot = ENG_MANAGER_SLOT_MIDI,
     .destroy = free_midi,
     .engine_hooks = &midi_engine_hooks,

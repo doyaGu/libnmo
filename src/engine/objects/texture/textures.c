@@ -4,7 +4,7 @@
  *        blocks draw into, and VxMath's 32-bit image resize.
  */
 
-#include "../../engine_internal.h"
+#include "texture_internal.h"
 #include "../../kernel/graph/block_util.h"
 #include "object/builtin/nmo_mesh_schemas.h"
 
@@ -160,11 +160,11 @@ static void eng_key_image(const nmo_engine_t *engine, const eng_texture_t *textu
     }
 }
 
-static eng_image_t *eng_find_image(nmo_engine_t *engine, nmo_object_id_t texture)
+static eng_image_t *eng_find_image(eng_textures_t *textures, nmo_object_id_t texture)
 {
-    for (size_t i = 0; i < engine->textures.images.count; i++) {
-        if (engine->textures.images.data[i].texture == texture) {
-            return &engine->textures.images.data[i];
+    for (size_t i = 0; i < textures->images.count; i++) {
+        if (textures->images.data[i].texture == texture) {
+            return &textures->images.data[i];
         }
     }
     return NULL;
@@ -172,21 +172,23 @@ static eng_image_t *eng_find_image(nmo_engine_t *engine, nmo_object_id_t texture
 
 void eng_texture_changed(nmo_engine_t *engine, nmo_object_id_t texture)
 {
-    eng_image_t *image = eng_find_image(engine, texture);
+    eng_textures_t *textures = eng_textures_state(engine);
+    if (textures == NULL) return;
+    eng_image_t *image = eng_find_image(textures, texture);
     if (image != NULL) {
         image->slot = -1;
     }
     /* Its cube faces and user mipmap levels are read again, keyed as the image now is */
-    for (size_t i = 0; i < engine->textures.cube_faces.count; i++) {
-        eng_image_t *face = &engine->textures.cube_faces.data[i];
+    for (size_t i = 0; i < textures->cube_faces.count; i++) {
+        eng_image_t *face = &textures->cube_faces.data[i];
         if (face->texture == texture) {
             eng_storage_free(engine->world_allocator, face->rgba);
             face->rgba = NULL;
             face->width = -1; /* read again where it is */
         }
     }
-    for (size_t i = 0; i < engine->textures.user_mipmaps.count; i++) {
-        eng_image_t *level = &engine->textures.user_mipmaps.data[i];
+    for (size_t i = 0; i < textures->user_mipmaps.count; i++) {
+        eng_image_t *level = &textures->user_mipmaps.data[i];
         if (level->texture == texture) {
             eng_storage_free(engine->world_allocator, level->rgba);
             level->rgba = NULL;
@@ -237,7 +239,8 @@ static void eng_slot_image(nmo_engine_t *engine, const nmo_bitmap_slots_t *state
 bool nmo_engine_texture_image(nmo_engine_t *engine, nmo_object_id_t texture,
                               nmo_engine_image_t *out)
 {
-    if (engine == NULL || out == NULL) {
+    eng_textures_t *textures = eng_textures_state(engine);
+    if (textures == NULL || out == NULL) {
         return false;
     }
     eng_texture_t *slots = eng_texture(engine, texture);
@@ -247,9 +250,9 @@ bool nmo_engine_texture_image(nmo_engine_t *engine, nmo_object_id_t texture,
     }
     const nmo_bitmap_slots_t *state = &bitmap;
     int32_t slot = eng_texture_current_slot(engine, texture);
-    eng_image_t *image = eng_find_image(engine, texture);
+    eng_image_t *image = eng_find_image(textures, texture);
     if (image == NULL) {
-        if (!ENG_RUNTIME_PUSH(engine, engine->textures.images, image)) {
+        if (!ENG_RUNTIME_PUSH(engine, textures->images, image)) {
             return false;
         }
         image->texture = texture;
@@ -260,7 +263,7 @@ bool nmo_engine_texture_image(nmo_engine_t *engine, nmo_object_id_t texture,
         image->rgba = NULL;
         image->width = image->height = 0;
         image->slot = slot;
-        image->version = ++engine->textures.image_version;
+        image->version = ++textures->image_version;
         eng_slot_image(engine, state, slots, slot, image);
     }
     out->width = image->width;
@@ -285,7 +288,9 @@ bool nmo_engine_texture_cube_map(const nmo_engine_t *engine, nmo_object_id_t tex
 bool nmo_engine_texture_face_image(nmo_engine_t *engine, nmo_object_id_t texture, int32_t face,
                                    nmo_engine_image_t *out)
 {
-    if (out == NULL || face < 0 || face >= 6 || !nmo_engine_texture_cube_map(engine, texture)) {
+    eng_textures_t *textures = eng_textures_state(engine);
+    if (textures == NULL || out == NULL || face < 0 || face >= 6 ||
+        !nmo_engine_texture_cube_map(engine, texture)) {
         return false;
     }
     eng_texture_t *slots = eng_texture(engine, texture);
@@ -294,14 +299,14 @@ bool nmo_engine_texture_face_image(nmo_engine_t *engine, nmo_object_id_t texture
         return false;
     }
     eng_image_t *image = NULL;
-    for (size_t i = 0; i < engine->textures.cube_faces.count && image == NULL; i++) {
-        eng_image_t *cached = &engine->textures.cube_faces.data[i];
+    for (size_t i = 0; i < textures->cube_faces.count && image == NULL; i++) {
+        eng_image_t *cached = &textures->cube_faces.data[i];
         if (cached->texture == texture && cached->slot == face) {
             image = cached;
         }
     }
     if (image == NULL) {
-        if (!ENG_RUNTIME_PUSH(engine, engine->textures.cube_faces, image)) {
+        if (!ENG_RUNTIME_PUSH(engine, textures->cube_faces, image)) {
             return false;
         }
         image->texture = texture;
@@ -310,7 +315,7 @@ bool nmo_engine_texture_face_image(nmo_engine_t *engine, nmo_object_id_t texture
     }
     if (image->width < 0) {
         image->width = image->height = 0;
-        image->version = ++engine->textures.image_version;
+        image->version = ++textures->image_version;
         eng_slot_image(engine, &bitmap, slots, face, image);
     }
     out->width = image->width;
@@ -662,9 +667,10 @@ static const nmo_texture_state_t *eng_texture_state(const nmo_engine_t *engine,
 /* The engine's state of a texture when it made one */
 static const eng_texture_t *eng_texture_known(const nmo_engine_t *engine, nmo_object_id_t texture)
 {
-    for (size_t i = 0; engine != NULL && i < engine->textures.textures.count; i++) {
-        if (engine->textures.textures.data[i].id == texture) {
-            return &engine->textures.textures.data[i];
+    const eng_textures_t *textures = eng_textures_state(engine);
+    for (size_t i = 0; textures != NULL && i < textures->textures.count; i++) {
+        if (textures->textures.data[i].id == texture) {
+            return &textures->textures.data[i];
         }
     }
     return NULL;
@@ -707,12 +713,14 @@ int32_t nmo_engine_texture_user_mipmap_count(const nmo_engine_t *engine, nmo_obj
 bool nmo_engine_texture_user_mipmap(nmo_engine_t *engine, nmo_object_id_t texture, int32_t level,
                                     nmo_engine_image_t *out)
 {
-    if (out == NULL || level < 1 || level > nmo_engine_texture_user_mipmap_count(engine, texture)) {
+    eng_textures_t *textures = eng_textures_state(engine);
+    if (textures == NULL || out == NULL || level < 1 ||
+        level > nmo_engine_texture_user_mipmap_count(engine, texture)) {
         return false;
     }
     eng_image_t *image = NULL;
-    for (size_t i = 0; i < engine->textures.user_mipmaps.count && image == NULL; i++) {
-        eng_image_t *cached = &engine->textures.user_mipmaps.data[i];
+    for (size_t i = 0; i < textures->user_mipmaps.count && image == NULL; i++) {
+        eng_image_t *cached = &textures->user_mipmaps.data[i];
         if (cached->texture == texture && cached->slot == level) {
             image = cached;
         }
@@ -733,7 +741,7 @@ bool nmo_engine_texture_user_mipmap(nmo_engine_t *engine, nmo_object_id_t textur
         } else {
             rgba = eng_decode_user_level(engine, eng_texture_state(engine, texture), level, &w, &h);
         }
-        if (rgba == NULL || !ENG_RUNTIME_PUSH(engine, engine->textures.user_mipmaps, image)) {
+        if (rgba == NULL || !ENG_RUNTIME_PUSH(engine, textures->user_mipmaps, image)) {
             eng_storage_free(engine->world_allocator, rgba);
             return false;
         }
@@ -742,7 +750,7 @@ bool nmo_engine_texture_user_mipmap(nmo_engine_t *engine, nmo_object_id_t textur
         image->width = w;
         image->height = h;
         image->rgba = rgba;
-        image->version = ++engine->textures.image_version;
+        image->version = ++textures->image_version;
         /* RCKTexture::Restore keys the levels as it keys the image */
         const eng_texture_t *keys = eng_texture(engine, texture);
         if (keys != NULL) {

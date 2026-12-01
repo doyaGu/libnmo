@@ -1,4 +1,6 @@
 #include "../../engine_internal.h"
+#include "view.h"
+#include "../context/context.h"
 #include "engine/nmo_engine_overlay.h"
 #include "object/builtin/nmo_camera_schemas.h"
 #include "type/nmo_object_guids.h"

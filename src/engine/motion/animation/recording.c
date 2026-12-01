@@ -1,6 +1,8 @@
 /** @file animation_recording.c Capture local transforms as linear animation keys. */
 
 #include "../../kernel/graph/block_util.h"
+#include "animation.h"
+#include "animation_character.h"
 #include "engine/nmo_engine_animation.h"
 
 #include "core/nmo_arena.h"

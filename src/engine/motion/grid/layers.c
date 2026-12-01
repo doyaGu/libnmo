@@ -1,6 +1,7 @@
 /** @file layers.c Runtime grid cell lookup, search and shape filling. */
 
 #include "../../engine_internal.h"
+#include "grid.h"
 #include "engine/nmo_engine_grid.h"
 #include "object/nmo_object_enum_defs.h"
 

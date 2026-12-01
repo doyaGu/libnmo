@@ -1,6 +1,13 @@
 /** @file entities.c View-relative sprite selection and object transparency. */
 
 #include "../../engine_internal.h"
+#include "effects.h"
+#include "../context/context.h"
+#include "../view/view.h"
+#include "../../objects/entity2d/entity2d.h"
+#include "../../objects/material/material.h"
+#include "../../objects/mesh/mesh.h"
+#include "../../objects/sprite3d/sprite3d.h"
 
 #include "engine/nmo_engine_render_effects.h"
 

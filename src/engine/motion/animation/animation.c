@@ -11,6 +11,8 @@
 
 #include "../../engine_internal.h"
 #include "animation.h"
+#include "animation_character.h"
+#include "../../objects/mesh/mesh.h"
 #include "engine/nmo_engine_animation.h"
 
 #include "object/builtin/nmo_animation_schemas.h"

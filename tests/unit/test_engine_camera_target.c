@@ -44,7 +44,7 @@ static void begin(target_fixture_t *g, bool attached)
 static void ready(target_fixture_t *g)
 {
     nmo_engine_options_t options = nmo_engine_options_default(); options.fail_on = NMO_ENGINE_FAIL_ALL;
-    fixture_commit(&g->f,&options); ASSERT_EQ(NMO_OK,nmo_engine_start(g->f.engine,NMO_ENGINE_START_ALL)); g->f.engine->render.camera = g->camera;
+    fixture_commit(&g->f,&options); ASSERT_EQ(NMO_OK,nmo_engine_start(g->f.engine,NMO_ENGINE_START_ALL)); eng_render_attach_camera(g->f.engine, g->camera);
 }
 
 static uint32_t flags(nmo_engine_t *engine, nmo_object_id_t id)
@@ -338,16 +338,16 @@ TEST(engine_camera_target, loaded_and_copied_target_graphs_keep_versions_externa
             ASSERT_EQ(NMO_OK,nmo_engine_set_param_value(host.f.engine,copies[9],&copies[3],sizeof(copies[3])));
             ASSERT_EQ(NMO_OK,nmo_engine_activate_script(host.f.engine,copies[5],true,true)); ASSERT_EQ(NMO_OK,nmo_engine_step(host.f.engine,0));
             ASSERT_EQ(legacy ? copies[2] : copies[3],eng_camera_target(host.f.engine,copies[1])); ASSERT_EQ(legacy ? ids[2] : host.first,eng_camera_target(host.f.engine,ids[1]));
-            target_fixture_t view = {.f.engine=host.f.engine,.camera=copies[1]}; host.f.engine->render.camera = view.camera; float h = sqrtf(.5f); direction(&view,(eng_vector_t){-h,0,h});
+            target_fixture_t view = {.f.engine=host.f.engine,.camera=copies[1]}; eng_render_attach_camera(host.f.engine, view.camera); float h = sqrtf(.5f); direction(&view,(eng_vector_t){-h,0,h});
             moved = (eng_vector_t){0,10,10}; eng_entity_set_position(host.f.engine,eng_entity_index(host.f.engine,host.first),&moved,-1,false);
-            view.camera = ids[1]; host.f.engine->render.camera = view.camera; float inv = 1/sqrtf(10);
+            view.camera = ids[1]; eng_render_attach_camera(host.f.engine, view.camera); float inv = 1/sqrtf(10);
             direction(&view,legacy ? (eng_vector_t){3*inv,0,inv} : (eng_vector_t){0,h,h});
             ASSERT_EQ(2u,runs(&host.f,ids[6])); ASSERT_EQ(1u,runs(&host.f,copies[6]));
             nmo_engine_destroy_object(host.f.engine,ids[1]); nmo_engine_destroy_object(host.f.engine,ids[2]); nmo_engine_destroy_object(host.f.engine,ids[3]); nmo_engine_destroy_object(host.f.engine,ids[5]);
             moved = (eng_vector_t){0,0,20}; eng_entity_set_position(host.f.engine,eng_entity_index(host.f.engine,host.second),&moved,-1,false);
             ASSERT_EQ(NMO_OK,nmo_engine_set_param_value(host.f.engine,copies[9],&host.second,sizeof(host.second))); ASSERT_EQ(NMO_OK,nmo_engine_activate_script(host.f.engine,copies[5],true,true)); ASSERT_EQ(NMO_OK,nmo_engine_step(host.f.engine,0));
             ASSERT_EQ(legacy ? copies[2] : host.second,eng_camera_target(host.f.engine,copies[1]));
-            view.camera = copies[1]; host.f.engine->render.camera = view.camera; direction(&view,(eng_vector_t){0,0,1}); ASSERT_EQ(2u,runs(&host.f,copies[7])); fixture_end(&host.f);
+            view.camera = copies[1]; eng_render_attach_camera(host.f.engine, view.camera); direction(&view,(eng_vector_t){0,0,1}); ASSERT_EQ(2u,runs(&host.f,copies[7])); fixture_end(&host.f);
         }
         const nmo_targetcamera_state_t *document = fixture_state(&source.f,source.camera); ASSERT_EQ(source.first,nmo_ref_runtime_id(&document->target)); fixture_end(&source.f); remove(path);
     }

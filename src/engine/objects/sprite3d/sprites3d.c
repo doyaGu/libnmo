@@ -5,6 +5,9 @@
  */
 
 #include "../../engine_internal.h"
+#include "sprite3d.h"
+#include "../material/material.h"
+#include "../../render/context/context.h"
 #include "../../kernel/graph/block_util.h"
 #include "object/builtin/nmo_mesh_schemas.h"
 #include "type/nmo_type_query.h"

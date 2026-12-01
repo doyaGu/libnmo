@@ -2643,7 +2643,7 @@ TEST(engine_tt, lens_flare_draws_its_flares_in_front_of_the_eye)
     fixture_link(&f, f.script_in, BLOCK_IN(&f, flare, 1), 2); /* Off two frames on */
     fixture_commit(&f, NULL);
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
-    f.engine->render.camera = camera;
+    eng_render_attach_camera(f.engine, camera);
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
 
     /* The default flare (at the light, 1 by 1) straight ahead: a quad round the axis at twice the

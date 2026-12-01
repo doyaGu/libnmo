@@ -5,6 +5,8 @@
  */
 
 #include "../../engine_internal.h"
+#include "material.h"
+#include "../texture/texture.h"
 #include "../../kernel/graph/block_util.h"
 #include "engine/nmo_engine_material.h"
 #include "object/builtin/nmo_mesh_schemas.h"
@@ -22,6 +24,17 @@
 
 #include <string.h>
 
+typedef struct eng_materials {
+    ENG_VEC(eng_material_texgen_t) texgens;
+    eng_map_t texgen_map;
+    ENG_VEC(eng_effect_port_t) custom_effect_ports;
+} eng_materials_t;
+
+static inline eng_materials_t *materials_state(const nmo_engine_t *engine)
+{
+    return (eng_materials_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_MATERIALS);
+}
+
 /* RCKRenderManager::RegisterDefaultEffects assigns these indices in order. */
 static const eng_effect_port_t builtin_effect_ports[] = {
     {NMO_GUID_INIT(0, 0), NULL},
@@ -38,23 +51,26 @@ const eng_effect_port_t *eng_material_effect_port(const nmo_engine_t *engine, in
     const size_t builtin_count = sizeof(builtin_effect_ports) / sizeof(*builtin_effect_ports);
     if (index < 0) return NULL;
     if ((size_t)index < builtin_count) return &builtin_effect_ports[index];
+    const eng_materials_t *materials = materials_state(engine);
+    if (materials == NULL) return NULL;
     size_t custom = (size_t)index - builtin_count;
-    return custom < engine->materials.custom_effect_ports.count ? &engine->materials.custom_effect_ports.data[custom] : NULL;
+    return custom < materials->custom_effect_ports.count ? &materials->custom_effect_ports.data[custom] : NULL;
 }
 
 nmo_status_t nmo_engine_register_material_effect_port(nmo_engine_t *engine, nmo_guid_t type,
                                                       const char *name, int32_t *index)
 {
+    eng_materials_t *materials = materials_state(engine);
     if (engine == NULL || index == NULL || (!nmo_guid_is_null(type) && name == NULL)) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    if (engine->ending) return NMO_ERR_INVALID_STATE;
-    size_t next = engine->materials.custom_effect_ports.count + sizeof(builtin_effect_ports) / sizeof(*builtin_effect_ports);
+    if (materials == NULL || engine->ending) return NMO_ERR_INVALID_STATE;
+    size_t next = materials->custom_effect_ports.count + sizeof(builtin_effect_ports) / sizeof(*builtin_effect_ports);
     if (next > INT32_MAX) return NMO_ERR_NOMEM;
     char *copy = !nmo_guid_is_null(type) ? eng_storage_strdup(engine->world_allocator, name) : NULL;
     if (!nmo_guid_is_null(type) && copy == NULL) return NMO_ERR_NOMEM;
     eng_effect_port_t *slot = NULL;
-    if (!ENG_RUNTIME_PUSH(engine, engine->materials.custom_effect_ports, slot)) {
+    if (!ENG_RUNTIME_PUSH(engine, materials->custom_effect_ports, slot)) {
         eng_storage_free(engine->world_allocator, copy);
         return NMO_ERR_NOMEM;
     }
@@ -225,25 +241,28 @@ bool eng_material_set_texture(nmo_engine_t *engine, nmo_object_id_t id, nmo_obje
 /* The texture generation a block set for the material; NULL while no block did */
 static const eng_material_texgen_t *material_texgen(const nmo_engine_t *engine, nmo_object_id_t id)
 {
-    int32_t at = eng_map_get(&engine->materials.texgen_map, id);
-    return at >= 0 ? &engine->materials.texgens.data[at] : NULL;
+    const eng_materials_t *materials = materials_state(engine);
+    if (materials == NULL) return NULL;
+    int32_t at = eng_map_get(&materials->texgen_map, id);
+    return at >= 0 ? &materials->texgens.data[at] : NULL;
 }
 
 bool eng_material_set_texgen(nmo_engine_t *engine, nmo_object_id_t id, int32_t texgen,
                              nmo_object_id_t referential)
 {
-    if (eng_material(engine, id) == NULL) return false;
-    int32_t at = eng_map_get(&engine->materials.texgen_map, id);
+    eng_materials_t *materials = materials_state(engine);
+    if (materials == NULL || eng_material(engine, id) == NULL) return false;
+    int32_t at = eng_map_get(&materials->texgen_map, id);
     if (at < 0) {
         eng_material_texgen_t *slot = NULL;
-        if (!ENG_RUNTIME_PUSH(engine, engine->materials.texgens, slot)) return false;
-        at = (int32_t)engine->materials.texgens.count - 1;
-        if (!eng_map_put(&engine->materials.texgen_map, id, at)) {
-            engine->materials.texgens.count--;
+        if (!ENG_RUNTIME_PUSH(engine, materials->texgens, slot)) return false;
+        at = (int32_t)materials->texgens.count - 1;
+        if (!eng_map_put(&materials->texgen_map, id, at)) {
+            materials->texgens.count--;
             return false;
         }
     }
-    engine->materials.texgens.data[at] = (eng_material_texgen_t){id, texgen, referential};
+    materials->texgens.data[at] = (eng_material_texgen_t){id, texgen, referential};
     return true;
 }
 
@@ -370,14 +389,14 @@ bool nmo_engine_material_copy_values(nmo_engine_t *engine, nmo_object_id_t targe
 
 static void materials_init(nmo_engine_t *engine, void *manager_state)
 {
-    (void)manager_state;
-    engine->materials.texgen_map.allocator = engine->world_allocator;
+    eng_materials_t *materials = (eng_materials_t *)manager_state;
+    materials->texgen_map.allocator = engine->world_allocator;
 }
 
 static void free_materials(nmo_engine_t *engine, void *manager_state)
 {
-    (void)manager_state;
-    eng_materials_t *materials = &engine->materials;
+    eng_materials_t *materials = (eng_materials_t *)manager_state;
+    if (materials == NULL) return;
     for (size_t i = 0; i < materials->custom_effect_ports.count; i++) {
         eng_storage_free(engine->world_allocator, (char *)materials->custom_effect_ports.data[i].name);
     }
@@ -388,6 +407,7 @@ static void free_materials(nmo_engine_t *engine, void *manager_state)
 
 const eng_manager_desc_t eng_materials_desc = {
     .name = "materials",
+    .state_size = sizeof(eng_materials_t),
     .slot = ENG_MANAGER_SLOT_MATERIALS,
     .init = materials_init,
     .destroy = free_materials,

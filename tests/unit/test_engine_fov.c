@@ -52,12 +52,12 @@ static void ready(fov_fixture_t *g)
     options.fail_on = NMO_ENGINE_FAIL_ALL;
     fixture_commit(&g->f,&options);
     ASSERT_EQ(NMO_OK,nmo_engine_start(g->f.engine,NMO_ENGINE_START_ALL));
-    g->f.engine->render.camera = g->camera;
+    eng_render_attach_camera(g->f.engine, g->camera);
 }
 
 static void frame(fov_fixture_t *g, nmo_object_id_t camera, float fov, float front, float back)
 {
-    g->f.engine->render.camera = camera;
+    eng_render_attach_camera(g->f.engine, camera);
     nmo_engine_frame_t view;
     ASSERT_EQ(NMO_OK,nmo_engine_render_frame(g->f.engine,&view));
     ASSERT_EQ(camera,view.camera);
@@ -89,7 +89,7 @@ TEST(engine_fov, runtime_fov_updates_render_projection_and_screen_coordinates_wi
     nmo_engine_t *other = NULL;
     ASSERT_EQ(NMO_OK,nmo_engine_create(g.f.document,NULL,&other));
     ASSERT_EQ(NMO_OK,nmo_engine_start(other,NMO_ENGINE_START_ALL));
-    other->render.camera = g.camera;
+    eng_render_attach_camera(other, g.camera);
     ASSERT_EQ(NMO_OK,nmo_engine_render_frame(other,&view));
     ASSERT_FLOAT_EQ(PI_F/2,view.fov,0);
     nmo_engine_destroy(other);
@@ -601,7 +601,7 @@ static void orthographic_cameras(fov_fixture_t *g)
 
 static void orthographic_frame(fov_fixture_t *g, nmo_object_id_t id, float zoom)
 {
-    g->f.engine->render.camera = id;
+    eng_render_attach_camera(g->f.engine, id);
     nmo_engine_frame_t view; ASSERT_EQ(NMO_OK,nmo_engine_render_frame(g->f.engine,&view));
     ASSERT_EQ(id,view.camera); ASSERT_TRUE(view.orthographic);
     ASSERT_TRUE((isnan(zoom) && isnan(view.zoom)) || view.zoom == zoom);
@@ -622,7 +622,7 @@ TEST(engine_fov, runtime_orthographic_zoom_updates_render_projection_and_screen_
     ASSERT_FLOAT_EQ((float)view.viewport[0]+.75f*(float)view.viewport[2],screen.x,2e-4f); ASSERT_FLOAT_EQ((float)view.viewport[1]+.5f*(float)view.viewport[3],screen.y,2e-4f);
     ASSERT_FLOAT_EQ(1,((nmo_camera_state_t *)fixture_state(&g.f,g.camera))->orthographic_zoom,0);
     nmo_engine_t *other = NULL; ASSERT_EQ(NMO_OK,nmo_engine_create(g.f.document,NULL,&other));
-    ASSERT_EQ(NMO_OK,nmo_engine_start(other,NMO_ENGINE_START_ALL)); other->render.camera = g.camera;
+    ASSERT_EQ(NMO_OK,nmo_engine_start(other,NMO_ENGINE_START_ALL)); eng_render_attach_camera(other, g.camera);
     ASSERT_EQ(NMO_OK,nmo_engine_render_frame(other,&view)); ASSERT_FLOAT_EQ(1,view.zoom,0);
     nmo_engine_destroy(other); fixture_end(&g.f);
 }
@@ -912,7 +912,7 @@ TEST(engine_fov, loaded_and_copied_orthographic_zoom_graphs_keep_versions_target
 static void projection_frame(fov_fixture_t *g, nmo_object_id_t id, uint32_t expected)
 {
     uint32_t actual = 0; ASSERT_TRUE(eng_camera_projection_type(g->f.engine,id,&actual)); ASSERT_EQ(expected,actual);
-    g->f.engine->render.camera = id;
+    eng_render_attach_camera(g->f.engine, id);
     nmo_engine_frame_t view; ASSERT_EQ(NMO_OK,nmo_engine_render_frame(g->f.engine,&view));
     ASSERT_EQ(id,view.camera); ASSERT_EQ((expected & 1u) == 0,view.orthographic);
 }
@@ -1195,13 +1195,13 @@ TEST(engine_fov, get_current_camera_returns_the_attached_camera_and_runs_once)
     ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,0)); current_camera_value(&g,g.camera);
     ASSERT_EQ(1u,runs(&g.f,g.block)); ASSERT_EQ(1u,runs(&g.f,g.after));
     ASSERT_FALSE(nmo_engine_io_is_active(g.f.engine,BLOCK_IN(&g.f,g.block,0))); ASSERT_FALSE(nmo_engine_behavior_is_active(g.f.engine,g.block));
-    g.f.engine->render.camera = g.second; ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,10)); current_camera_value(&g,g.camera);
+    eng_render_attach_camera(g.f.engine, g.second); ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,10)); current_camera_value(&g,g.camera);
     ASSERT_EQ(1u,runs(&g.f,g.block)); ASSERT_EQ(1u,runs(&g.f,g.after)); fixture_end(&g.f);
 }
 
 TEST(engine_fov, get_current_camera_clears_stale_output_when_no_camera_is_attached)
 {
-    fov_fixture_t g; current_camera_begin(&g); ready(&g); g.f.engine->render.camera = 0;
+    fov_fixture_t g; current_camera_begin(&g); ready(&g); eng_render_attach_camera(g.f.engine, 0);
     ASSERT_EQ(NMO_OK,nmo_engine_set_param_value(g.f.engine,BLOCK_POUT(&g.f,g.block,0),&g.second,sizeof(g.second)));
     ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,0)); current_camera_value(&g,0); ASSERT_EQ(1u,runs(&g.f,g.after));
     nmo_engine_frame_t view; ASSERT_EQ(NMO_OK,nmo_engine_render_frame(g.f.engine,&view)); ASSERT_EQ(0u,view.camera);
@@ -1210,11 +1210,11 @@ TEST(engine_fov, get_current_camera_clears_stale_output_when_no_camera_is_attach
 
 TEST(engine_fov, get_current_camera_reads_target_cameras_and_each_new_activation)
 {
-    fov_fixture_t g; current_camera_begin(&g); ready(&g); g.f.engine->render.camera = g.second;
+    fov_fixture_t g; current_camera_begin(&g); ready(&g); eng_render_attach_camera(g.f.engine, g.second);
     ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,0)); current_camera_value(&g,g.second);
-    g.f.engine->render.camera = g.camera; trigger(&g); current_camera_value(&g,g.camera);
-    g.f.engine->render.camera = 0; trigger(&g); current_camera_value(&g,0);
-    g.f.engine->render.camera = g.second; trigger(&g); current_camera_value(&g,g.second);
+    eng_render_attach_camera(g.f.engine, g.camera); trigger(&g); current_camera_value(&g,g.camera);
+    eng_render_attach_camera(g.f.engine, 0); trigger(&g); current_camera_value(&g,0);
+    eng_render_attach_camera(g.f.engine, g.second); trigger(&g); current_camera_value(&g,g.second);
     ASSERT_EQ(4u,runs(&g.f,g.after)); fixture_end(&g.f);
 }
 
@@ -1225,10 +1225,10 @@ TEST(engine_fov, get_current_camera_clears_output_after_deletion_and_ignores_inv
     nmo_engine_destroy_object(g.f.engine,g.camera); trigger(&g); current_camera_value(&g,0);
     const nmo_object_id_t invalid[] = {g.camera,g.f.owner_id,g.f.script_id,0x7fffffffu};
     for (size_t i = 0; i < sizeof(invalid)/sizeof(*invalid); i++) {
-        g.f.engine->render.camera = invalid[i]; trigger(&g); current_camera_value(&g,0);
+        eng_render_attach_camera(g.f.engine, invalid[i]); trigger(&g); current_camera_value(&g,0);
         nmo_engine_frame_t view; ASSERT_EQ(NMO_OK,nmo_engine_render_frame(g.f.engine,&view)); ASSERT_EQ(0u,view.camera);
     }
-    g.f.engine->render.camera = g.second; trigger(&g); current_camera_value(&g,g.second); fixture_end(&g.f);
+    eng_render_attach_camera(g.f.engine, g.second); trigger(&g); current_camera_value(&g,g.second); fixture_end(&g.f);
 }
 
 TEST(engine_fov, current_camera_outputs_are_private_to_engines_sharing_the_same_document)
@@ -1236,11 +1236,11 @@ TEST(engine_fov, current_camera_outputs_are_private_to_engines_sharing_the_same_
     fov_fixture_t g; current_camera_begin(&g); ready(&g);
     nmo_engine_options_t options = nmo_engine_options_default(); options.fail_on = NMO_ENGINE_FAIL_ALL;
     nmo_engine_t *other = NULL; ASSERT_EQ(NMO_OK,nmo_engine_create(g.f.document,&options,&other));
-    ASSERT_EQ(NMO_OK,nmo_bb_virtools_register(other)); ASSERT_EQ(NMO_OK,nmo_engine_start(other,NMO_ENGINE_START_ALL)); other->render.camera = g.second;
+    ASSERT_EQ(NMO_OK,nmo_bb_virtools_register(other)); ASSERT_EQ(NMO_OK,nmo_engine_start(other,NMO_ENGINE_START_ALL)); eng_render_attach_camera(other, g.second);
     ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,0)); ASSERT_EQ(NMO_OK,nmo_engine_step(other,0)); current_camera_value(&g,g.camera);
     const void *data = NULL; size_t size = 0; ASSERT_EQ(NMO_OK,nmo_engine_param_value(other,BLOCK_POUT(&g.f,g.block,0),&data,&size,NULL));
     ASSERT_EQ(sizeof(nmo_object_id_t),size); nmo_object_id_t value = 0; memcpy(&value,data,sizeof(value)); ASSERT_EQ(g.second,value);
-    other->render.camera = 0; ASSERT_EQ(NMO_OK,nmo_engine_activate_script(other,g.f.script_id,true,true)); ASSERT_EQ(NMO_OK,nmo_engine_step(other,0));
+    eng_render_attach_camera(other, 0); ASSERT_EQ(NMO_OK,nmo_engine_activate_script(other,g.f.script_id,true,true)); ASSERT_EQ(NMO_OK,nmo_engine_step(other,0));
     ASSERT_EQ(NMO_OK,nmo_engine_param_value(other,BLOCK_POUT(&g.f,g.block,0),&data,&size,NULL)); memcpy(&value,data,sizeof(value)); ASSERT_EQ(0u,value);
     current_camera_value(&g,g.camera); nmo_engine_destroy(other); fixture_end(&g.f);
 }
@@ -1277,10 +1277,10 @@ TEST(engine_fov, copied_camera_getter_outputs_remap_history_then_read_the_curren
     nmo_object_id_t copies[6]; ASSERT_EQ(NMO_OK,nmo_engine_copy_objects(g.f.engine,ids,6,false,copies));
     nmo_object_id_t value = 0; read_value(&g.f,copies[5],&value,sizeof(value)); ASSERT_EQ(copies[1],value);
     /* Copying a stored camera reference does not attach the copied camera to the viewport. */
-    ASSERT_EQ(g.camera,g.f.engine->render.camera);
+    ASSERT_EQ(g.camera,eng_render_camera(g.f.engine));
     ASSERT_EQ(NMO_OK,nmo_engine_activate_script(g.f.engine,copies[2],true,true)); ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,0));
     read_value(&g.f,copies[5],&value,sizeof(value)); ASSERT_EQ(g.camera,value);
-    g.f.engine->render.camera = copies[1]; trigger(&g); current_camera_value(&g,copies[1]);
+    eng_render_attach_camera(g.f.engine, copies[1]); trigger(&g); current_camera_value(&g,copies[1]);
     nmo_engine_destroy_object(g.f.engine,g.camera); trigger(&g); current_camera_value(&g,copies[1]);
     nmo_engine_destroy_object(g.f.engine,copies[1]);
     ASSERT_EQ(NMO_OK,nmo_engine_activate_script(g.f.engine,copies[2],true,true)); ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,0));
@@ -1301,7 +1301,7 @@ TEST(engine_fov, loaded_and_copied_current_camera_outputs_drive_camera_targets_a
     const char *path = NMO_TEST_SCRATCH_FILE("engine_get_current_camera.cmo"); ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(source.f.document,path,NULL,NULL));
     for (int derived = 0; derived < 2; derived++) for (int started = 0; started < 2; started++) {
         fov_fixture_t host; begin(&host); nmo_engine_options_t options = nmo_engine_options_default(); options.fail_on = NMO_ENGINE_FAIL_ALL;
-        fixture_commit(&host.f,&options); nmo_object_id_t host_camera = derived ? host.second : host.camera; host.f.engine->render.camera = host_camera;
+        fixture_commit(&host.f,&options); nmo_object_id_t host_camera = derived ? host.second : host.camera; eng_render_attach_camera(host.f.engine, host_camera);
         if (started) ASSERT_EQ(NMO_OK,nmo_engine_start(host.f.engine,NMO_ENGINE_START_ALL));
         nmo_engine_set_file_resolver(host.f.engine,resolve_file,(void *)path);
         int32_t file = -1; ASSERT_EQ(NMO_OK,nmo_engine_load(host.f.engine,"get_current_camera.cmo",true,&file));
@@ -1311,20 +1311,20 @@ TEST(engine_fov, loaded_and_copied_current_camera_outputs_drive_camera_targets_a
         const nmo_object_id_t local[] = {source.f.owner_id,source.camera,source.second,source.f.script_id,source.block,source.after,setter,BLOCK_POUT(&source.f,source.block,0),mode_value};
         nmo_object_id_t ids[9], copies[9];
         for (size_t i = 0; i < 9; i++) { ids[i] = eng_module_id(module,local[i]); ASSERT_TRUE(ids[i] != 0); }
-        ASSERT_TRUE(ids[1] != source.camera && ids[1] != host_camera); ASSERT_EQ(host_camera,host.f.engine->render.camera);
+        ASSERT_TRUE(ids[1] != source.camera && ids[1] != host_camera); ASSERT_EQ(host_camera,eng_render_camera(host.f.engine));
         ASSERT_EQ(NMO_OK,nmo_engine_step(host.f.engine,0)); nmo_object_id_t value = 0; read_value(&host.f,ids[7],&value,sizeof(value)); ASSERT_EQ(host_camera,value);
         projection_frame(&host,host_camera,CK_ORTHOGRAPHICPROJECTION); projection_frame(&host,ids[1],CK_PERSPECTIVEPROJECTION); projection_frame(&host,ids[2],CK_PERSPECTIVEPROJECTION);
-        host.f.engine->render.camera = host_camera;
+        eng_render_attach_camera(host.f.engine, host_camera);
         ASSERT_EQ(NMO_OK,nmo_engine_copy_objects(host.f.engine,ids,9,false,copies));
         read_value(&host.f,copies[7],&value,sizeof(value)); ASSERT_EQ(host_camera,value);
         uint32_t mode = 0; read_value(&host.f,copies[8],&mode,sizeof(mode)); ASSERT_EQ(CK_ORTHOGRAPHICPROJECTION,mode);
-        host.f.engine->render.camera = copies[2];
+        eng_render_attach_camera(host.f.engine, copies[2]);
         ASSERT_EQ(NMO_OK,nmo_engine_activate_script(host.f.engine,copies[3],true,true)); ASSERT_EQ(NMO_OK,nmo_engine_step(host.f.engine,0));
         read_value(&host.f,copies[7],&value,sizeof(value)); ASSERT_EQ(copies[2],value); projection_frame(&host,copies[2],CK_ORTHOGRAPHICPROJECTION);
         read_value(&host.f,ids[7],&value,sizeof(value)); ASSERT_EQ(host_camera,value); projection_frame(&host,ids[2],CK_PERSPECTIVEPROJECTION);
         ASSERT_EQ(1u,runs(&host.f,ids[6])); ASSERT_EQ(1u,runs(&host.f,copies[6]));
         nmo_engine_destroy_object(host.f.engine,ids[1]); nmo_engine_destroy_object(host.f.engine,ids[2]); nmo_engine_destroy_object(host.f.engine,ids[3]);
-        host.f.engine->render.camera = host.second;
+        eng_render_attach_camera(host.f.engine, host.second);
         ASSERT_EQ(NMO_OK,nmo_engine_activate_script(host.f.engine,copies[3],true,true)); ASSERT_EQ(NMO_OK,nmo_engine_step(host.f.engine,0));
         read_value(&host.f,copies[7],&value,sizeof(value)); ASSERT_EQ(host.second,value); projection_frame(&host,host.second,CK_ORTHOGRAPHICPROJECTION);
         ASSERT_EQ(2u,runs(&host.f,copies[6]));

@@ -1,6 +1,9 @@
 /** @file mesh_material.c Runtime mesh colors and material channels. */
 
 #include "../../engine_internal.h"
+#include "../../objects/mesh/mesh.h"
+#include "../../objects/material/material.h"
+#include "../../objects/sprite3d/sprite3d.h"
 
 #include "engine/nmo_engine_mesh.h"
 #include "object/nmo_class_ids.h"

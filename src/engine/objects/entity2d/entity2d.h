@@ -19,20 +19,7 @@ typedef struct eng_2d_extents {
     nmo_rect_t extents;        /* m_VtxPos, as UpdateExtents left it */
     nmo_rect_t source_extents; /* m_SrcRect */
 } eng_2d_extents_t;
-typedef struct eng_sprite_text_owned {
-    nmo_object_id_t id;
-    char *text;
-} eng_sprite_text_owned_t;
-
-/* The 2D entity module's state: the extents renders left, and the sprite texts' run time texts */
-typedef struct eng_entities2d {
-    ENG_VEC(eng_2d_extents_t) extents;
-    eng_map_t extents_map;
-    /* The texts CKSpriteText::SetText gave sprite texts at run time, which their world states
-       point at: the module owns them so that each new text frees the one before (the world's
-       arena frees nothing before the world goes) */
-    ENG_VEC(eng_sprite_text_owned_t) sprite_texts;
-} eng_entities2d_t;
+/* The 2D entity module's state is managed via ENG_MANAGER_SLOT_ENTITIES2D in entities2d.c. */
 
 /* The world's CK2dEntity, to read; NULL for no 2D entity (or a destroyed one) */
 const nmo_2dentity_state_t *eng_2d(const nmo_engine_t *engine, nmo_object_id_t id);

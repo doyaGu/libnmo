@@ -558,7 +558,7 @@ TEST(engine_addons, volumetric_fog_writes_the_fog_channel_v)
     fixture_input_int(&f, BLOCK_PIN(&f, block, 2), (int32_t)group);
     fixture_commit(&f, NULL);
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
-    f.engine->render.camera = camera;
+    eng_render_attach_camera(f.engine, camera);
     eng_show(f.engine, floor, 1);
 
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
@@ -608,7 +608,7 @@ TEST(engine_addons, lens_flare_fades_its_flares_in)
     ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(f.engine, &physics));
 #endif
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
-    f.engine->render.camera = camera;
+    eng_render_attach_camera(f.engine, camera);
 
     /* Seen ahead (no picker): it fades in over its 100 ms, 20 ms a frame */
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
@@ -675,7 +675,7 @@ TEST(engine_addons, shadow_stencil_draws_volumes_and_the_shadow)
     fixture_input_int(&f, BLOCK_PIN(&f, shadow, 1), (int32_t)material);
     fixture_commit(&f, NULL);
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
-    f.engine->render.camera = camera;
+    eng_render_attach_camera(f.engine, camera);
     eng_show(f.engine, caster, 1);
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
     nmo_engine_frame_t frame;
@@ -898,7 +898,7 @@ TEST(engine_addons, lightmap_lights_the_ground_and_draws_over_it)
     ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(f.engine, &physics));
 #endif
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
-    f.engine->render.camera = s.camera;
+    eng_render_attach_camera(f.engine, s.camera);
     eng_show(f.engine, s.ground, 1);
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
     assert_ground_lightmap(&f);
@@ -1044,7 +1044,7 @@ TEST(engine_addons, lightmap_load_draws_the_saved_lightmaps)
     local->has_state = true;
     fixture_commit(&f, NULL);
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
-    f.engine->render.camera = camera;
+    eng_render_attach_camera(f.engine, camera);
     eng_show(f.engine, ground, 1);
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
     nmo_engine_frame_t frame;

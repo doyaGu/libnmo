@@ -10,6 +10,11 @@
  */
 
 #include "../../engine_internal.h"
+#include "lighting.h"
+#include "../../motion/floor/floor.h"
+#include "../../objects/mesh/mesh.h"
+#include "../../objects/material/material.h"
+#include "../../objects/texture/texture.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/nmo_class_ids.h"
 #include "object/nmo_object_enum_defs.h"

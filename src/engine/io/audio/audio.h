@@ -100,18 +100,7 @@ typedef struct eng_wave_cache {
 bool eng_wave_cache_retain(eng_wave_cache_t *cache);
 void eng_wave_cache_release(eng_wave_cache_t *cache);
 
-/* The sound manager's state: the sounds, their instances, the voices a host plays */
-typedef struct eng_audio {
-    eng_wave_cache_t *waves;
-    ENG_VEC(eng_sound_t) sounds;
-    ENG_VEC(eng_sound_instance_t) instances;
-    bool instances_paused;
-    bool sound_provider_active;
-    uint32_t instance_keys;
-    ENG_VEC(nmo_engine_voice_t) voices;
-    float *voice_tones;  /* indexed by voices, allocated when requested */
-    size_t voice_tones_capacity;
-} eng_audio_t;
+/* The sound manager's state is managed via ENG_MANAGER_SLOT_SOUNDS in sound.c. */
 
 nmo_status_t eng_register_sound_lifecycle(nmo_engine_t *engine);
 /* The engine's state of sound `id`; NULL when `id` is no CKWaveSound. */
@@ -147,6 +136,9 @@ void eng_sound_stop(eng_sound_t *sound, float fade_out);
 eng_wave_cache_t *eng_audio_wave_cache(const nmo_engine_t *engine);
 /* Room for one more sound, so that creating a CKWaveSound cannot fail after the object exists */
 bool eng_audio_reserve_sound(nmo_engine_t *engine);
+/* Whether the built-in stock sound provider is currently active, and active instance count. */
+bool eng_audio_has_active_provider(const nmo_engine_t *engine);
+size_t eng_audio_instance_count(const nmo_engine_t *engine);
 
 /* The module's manager, which src/engine/modules.c adds to every engine */
 extern const eng_manager_desc_t eng_sounds_desc;

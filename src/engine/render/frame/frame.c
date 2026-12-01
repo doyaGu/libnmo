@@ -11,7 +11,16 @@
  */
 
 #include "../../engine_internal.h"
+#include "frame.h"
 #include "../context/context.h"
+#include "../view/view.h"
+#include "../lighting/lighting.h"
+#include "../visibility/visibility.h"
+#include "../../objects/entity2d/entity2d.h"
+#include "../../objects/sprite3d/sprite3d.h"
+#include "../../objects/mesh/mesh.h"
+#include "../../objects/material/material.h"
+#include "../../objects/texture/texture.h"
 
 #include "object/builtin/nmo_camera_schemas.h"
 #include "object/builtin/nmo_mesh_schemas.h"
@@ -75,7 +84,7 @@ static void eng_run_env_map(nmo_engine_t *engine, const eng_env_map_t *map, int3
     nmo_object_id_t referential_id = map->referential;
     eng_vector_t up = {0.0f, 1.0f, 0.0f}, right;
     if (referential_id == 0) {
-        referential_id = engine->render.camera;
+        referential_id = eng_render_camera(engine);
         int32_t camera = referential_id != 0 ? eng_entity_index(engine, referential_id) : -1;
         if (camera >= 0) {
             const float *y = engine->entities.data[camera].world.m[1];
@@ -153,8 +162,10 @@ static nmo_object_id_t eng_entity_current_mesh(const nmo_engine_t *engine, nmo_o
  * CKSceneGraphNode's traversal. A full inner Place keeps an outer clip. */
 static void eng_draw_portal_clips(nmo_engine_t *engine)
 {
-    for (size_t i = 0; i < engine->render.draws.count; i++) {
-        nmo_engine_draw_t *draw = &engine->render.draws.data[i];
+    eng_render_t *render = eng_render_state(engine);
+    if (render == NULL) return;
+    for (size_t i = 0; i < render->draws.count; i++) {
+        nmo_engine_draw_t *draw = &render->draws.data[i];
         int32_t entity = eng_entity_index(engine,draw->object);
         for (size_t depth = 0; entity >= 0 && depth < engine->entities.count; depth++) {
             nmo_rect_t clip = eng_place_viewport_clip(engine,engine->entities.data[entity].id);
@@ -339,7 +350,7 @@ static bool eng_node_last(nmo_engine_t *engine, int32_t index)
 static nmo_status_t eng_render_entity(nmo_engine_t *engine, int32_t index, const nmo_engine_frame_t *frame,
                                       bool last)
 {
-    eng_render_t *render = &engine->render;
+    eng_render_t *render = eng_render_state(engine);
     nmo_object_id_t id = engine->entities.data[index].id;
     if (nmo_world_get(engine->world, id, NMO_CID_SPRITE3D) != NULL) {
         return eng_draw_sprite3d(engine, &engine->entities.data[index], frame->camera != 0 ? frame->view : NULL)
@@ -671,7 +682,7 @@ static void eng_sort_transparents(nmo_engine_t *engine, eng_transparent_t *objec
 static nmo_status_t eng_render_transparents(nmo_engine_t *engine, const nmo_engine_frame_t *frame, bool pass,
                                             const int32_t *reached, size_t reached_count)
 {
-    eng_render_t *render = &engine->render;
+    eng_render_t *render = eng_render_state(engine);
     eng_transparent_t *objects = NULL, *local = NULL;
     size_t count = 0;
     if (!pass) {
@@ -739,7 +750,7 @@ static nmo_status_t eng_render_transparents(nmo_engine_t *engine, const nmo_engi
    other post render callbacks; a pass leaves the temporary callbacks */
 static nmo_status_t eng_draw_scene(nmo_engine_t *engine, const nmo_engine_frame_t *frame, bool pass)
 {
-    eng_render_t *render = &engine->render;
+    eng_render_t *render = eng_render_state(engine);
     float width = (float)frame->width, height = (float)frame->height;
     eng_render_args_t args = {frame->view, width, height, 0, pass};
     const float *outer_view = render->scene_view;
@@ -793,7 +804,7 @@ static nmo_status_t eng_draw_scene(nmo_engine_t *engine, const nmo_engine_frame_
 
 nmo_engine_frame_t *eng_render_begin_pass(nmo_engine_t *engine, nmo_object_id_t texture, int32_t slot)
 {
-    eng_render_t *render = &engine->render;
+    eng_render_t *render = eng_render_state(engine);
     eng_texture_t *target = eng_texture(engine, texture);
     int32_t width = 0, height = 0;
     if (render->open_pass >= 0 || target == NULL || slot < 0 || slot > 5 ||
@@ -840,13 +851,14 @@ nmo_engine_frame_t *eng_render_begin_pass(nmo_engine_t *engine, nmo_object_id_t 
 
 void eng_render_end_pass(nmo_engine_t *engine)
 {
-    engine->render.open_pass = -1;
+    eng_render_t *render = eng_render_state(engine);
+    if (render != NULL) render->open_pass = -1;
 }
 
 nmo_status_t eng_render_scene_pass(nmo_engine_t *engine, nmo_object_id_t texture, int32_t slot,
                                    const eng_scene_view_t *view)
 {
-    eng_render_t *render = &engine->render;
+    eng_render_t *render = eng_render_state(engine);
     nmo_engine_frame_t *frame = eng_render_begin_pass(engine, texture, slot);
     if (frame == NULL) {
         return NMO_OK;
@@ -903,7 +915,7 @@ nmo_status_t eng_render_scene_pass(nmo_engine_t *engine, nmo_object_id_t texture
    from the end; the requests are gone after */
 static nmo_status_t eng_make_views(nmo_engine_t *engine, const nmo_engine_frame_t *main)
 {
-    eng_render_t *render = &engine->render;
+    eng_render_t *render = eng_render_state(engine);
     render->views.count = 0;
     render->view_firsts.count = 0;
     render->making_views = true;
@@ -952,18 +964,19 @@ nmo_status_t nmo_engine_camera_view(nmo_engine_t *engine, float out_view[16])
         return NMO_ERR_INVALID_ARGUMENT;
     }
     nmo_engine_frame_t frame;
-    int32_t camera = engine->render.camera != 0 ? eng_entity_index(engine, engine->render.camera) : -1;
+    nmo_object_id_t cam = eng_render_camera(engine);
+    int32_t camera = cam != 0 ? eng_entity_index(engine, cam) : -1;
     if (camera >= 0) {
         eng_prepare_camera(engine, (size_t)camera);
     }
-    eng_frame_camera(engine, engine->render.camera, &frame);
+    eng_frame_camera(engine, cam, &frame);
     memcpy(out_view, frame.view, sizeof(frame.view));
     return NMO_OK;
 }
 
 static nmo_status_t render_frame(nmo_engine_t *engine, nmo_engine_frame_t *out)
 {
-    eng_render_t *render = &engine->render;
+    eng_render_t *render = eng_render_state(engine);
     memset(out, 0, sizeof(*out));
     const eng_render_size_t size = eng_render_frame_size(engine);
     out->width = size.width;
@@ -1069,9 +1082,11 @@ bool nmo_engine_render_test_view(nmo_engine_t *engine, nmo_object_id_t object, b
     bool *inside, bool *all_inside, nmo_rect_t *out)
 {
     if (engine == NULL || inside == NULL || all_inside == NULL || out == NULL) return false;
+    const eng_render_t *render = eng_render_state(engine);
     const eng_screen_mode_t *mode =
-        &eng_screen_modes[engine->render.screen_mode >= 0 && engine->render.screen_mode < ENG_SCREEN_MODE_COUNT
-                              ? engine->render.screen_mode
+        &eng_screen_modes[render != NULL && render->screen_mode >= 0 &&
+                                  render->screen_mode < ENG_SCREEN_MODE_COUNT
+                              ? render->screen_mode
                               : 0];
     *inside = false;
     *all_inside = false;
@@ -1080,7 +1095,7 @@ bool nmo_engine_render_test_view(nmo_engine_t *engine, nmo_object_id_t object, b
     nmo_class_id_t class_id = object != 0 ? eng_object_class(engine, object) : 0;
     if (entity >= 0 && eng_is_child_class(engine, class_id, NMO_CID_3DENTITY)) {
         eng_matrix_t view;
-        if (eng_camera_view_projection(engine, engine->render.camera, &view, NULL)) {
+        if (render != NULL && eng_camera_view_projection(engine, render->camera, &view, NULL)) {
             int32_t viewport[4];
             eng_render_viewport(engine, viewport);
             *inside = hierarchy ? eng_entity_in_view_frustum_hierarchic(engine, entity, &view)

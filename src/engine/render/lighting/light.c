@@ -5,6 +5,7 @@
  */
 
 #include "../../engine_internal.h"
+#include "lighting.h"
 #include "object/nmo_class_ids.h"
 #include "engine/nmo_engine_light.h"
 
@@ -16,6 +17,15 @@
 #include <string.h>
 
 _Static_assert(sizeof(VXLIGHT_TYPE) == sizeof(int32_t), "a light's type is written as an int32");
+
+typedef struct eng_lights {
+    ENG_VEC(nmo_engine_light_t) frame_lights;
+} eng_lights_t;
+
+static inline eng_lights_t *lights_state(const nmo_engine_t *engine)
+{
+    return (eng_lights_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_LIGHTS);
+}
 
 const nmo_light_state_t *eng_light(const nmo_engine_t *engine, nmo_object_id_t id)
 {
@@ -128,7 +138,9 @@ bool nmo_engine_light_set_target(nmo_engine_t *engine, nmo_object_id_t id, nmo_o
 
 void eng_frame_lights(nmo_engine_t *engine)
 {
-    engine->lights.frame_lights.count = 0;
+    eng_lights_t *lights = lights_state(engine);
+    if (lights == NULL) return;
+    lights->frame_lights.count = 0;
     for (size_t i = 0; i < engine->entities.count; i++) {
         const eng_entity_t *entity = &engine->entities.data[i];
         if (entity->destroyed || !eng_in_scene(engine, entity->id) ||
@@ -139,7 +151,7 @@ void eng_frame_lights(nmo_engine_t *engine)
         const nmo_light_state_t *light = eng_light(engine, entity->id);
         nmo_engine_light_t *out = NULL;
         if (light == NULL || !eng_light_active(light) ||
-            !ENG_RUNTIME_PUSH(engine, engine->lights.frame_lights, out)) {
+            !ENG_RUNTIME_PUSH(engine, lights->frame_lights, out)) {
             continue;
         }
         entity = &engine->entities.data[i];
@@ -269,18 +281,26 @@ const eng_object_kind_t eng_light_kind = {
 
 static void free_lights(nmo_engine_t *engine, void *manager_state)
 {
-    (void)manager_state;
-    eng_storage_free(engine->world_allocator, engine->lights.frame_lights.data);
+    eng_lights_t *lights = (eng_lights_t *)manager_state;
+    if (lights != NULL) {
+        eng_storage_free(engine->world_allocator, lights->frame_lights.data);
+    }
 }
 
 const eng_manager_desc_t eng_lights_desc = {
     .name = "lights",
+    .state_size = sizeof(eng_lights_t),
     .slot = ENG_MANAGER_SLOT_LIGHTS,
     .destroy = free_lights,
 };
 
 const nmo_engine_light_t *eng_frame_lights_list(const nmo_engine_t *engine, size_t *count)
 {
-    *count = engine->lights.frame_lights.count;
-    return engine->lights.frame_lights.data;
+    const eng_lights_t *lights = lights_state(engine);
+    if (lights == NULL) {
+        *count = 0;
+        return NULL;
+    }
+    *count = lights->frame_lights.count;
+    return lights->frame_lights.data;
 }

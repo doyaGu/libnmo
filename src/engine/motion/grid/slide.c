@@ -1,6 +1,8 @@
 /** @file slide.c Collision response against occupied grid cells. */
 
 #include "../../engine_internal.h"
+#include "grid.h"
+#include "../../render/view/view.h"
 #include "engine/nmo_engine_grid.h"
 #include "object/nmo_class_ids.h"
 

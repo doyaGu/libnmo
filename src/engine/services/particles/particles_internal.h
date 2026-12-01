@@ -4,7 +4,15 @@
 #define ENG_SERVICES_PARTICLES_PARTICLES_INTERNAL_H
 
 #include "../../engine_internal.h"
+#include "../../render/context/context.h"
+#include "../../render/view/view.h"
+#include "../../objects/mesh/mesh.h"
+#include "../../objects/material/material.h"
+#include "../../objects/sprite3d/sprite3d.h"
+#include "../../objects/texture/texture.h"
+#include "../../motion/floor/floor.h"
 #include "engine/nmo_engine_particles.h"
+#include "object/builtin/nmo_sprite3d_schemas.h"
 
 #include <string.h>
 

@@ -905,7 +905,7 @@ TEST(engine_logics, ray_boxes_obstacles_and_the_view_frustum)
     nmo_object_id_t inside = nop_after(&f, BLOCK_OUT(&f, seen, 0), 0);
     nmo_object_id_t outside = nop_after(&f, BLOCK_OUT(&f, unseen, 1), 0);
     start(&f);
-    f.engine->render.camera = camera;
+    eng_render_attach_camera(f.engine, camera);
     /* the extents are the last render's (GetRenderExtents): render once before the blocks run */
     nmo_engine_frame_t frame;
     ASSERT_EQ(NMO_OK, nmo_engine_render_frame(f.engine, &frame));
