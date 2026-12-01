@@ -80,9 +80,6 @@ static void free_animations(nmo_engine_t *engine, void *manager_state)
     eng_map_release(&engine->animations.keyed_map);
     eng_map_release(&engine->animations.parents);
     eng_map_release(&engine->animations.consumed);
-    for (size_t i = 0; i < engine->animations.clocks.count; i++) eng_storage_free(engine->region_storage, engine->animations.clocks.data[i].playback);
-    eng_storage_free(engine->region_storage, engine->animations.clocks.data);
-    eng_map_release(&engine->animations.clock_map);
     eng_storage_free(engine->region_storage, engine->animations.bindings.data);
     eng_map_release(&engine->animations.binding_map);
     eng_storage_free(engine->region_storage, engine->animations.blends.data);
@@ -94,12 +91,7 @@ void eng_copy_animation(nmo_engine_t *engine, nmo_object_id_t source, nmo_object
 {
     eng_copy_animation_bindings(engine,source,target,originals,copies,count);
     eng_copy_animation_blend(engine,source,target,originals,copies,count);
-    int32_t clock = eng_map_get(&engine->animations.clock_map, source);
-    if (clock >= 0) {
-        const nmo_animation_state_t *settings = engine->animations.clocks.data[clock].playback;
-        eng_animation_set_current_step(engine,target,engine->animations.clocks.data[clock].step);
-        if (settings != NULL) eng_animation_set_playback(engine,target,UINT32_MAX,settings->flags,settings->frame_rate);
-    }
+    /* its step and playback settings are the world's copy of the row */
     int32_t from = eng_map_get(&engine->animations.keyed_map, source);
     int32_t to = eng_map_get(&engine->animations.keyed_map, target);
     if (from < 0 || to < 0) return;
@@ -411,7 +403,6 @@ static void animations_init(nmo_engine_t *engine, void *manager_state)
     engine->animations.keyed_map.allocator = engine->region_storage;
     engine->animations.parents.allocator = engine->region_storage;
     engine->animations.consumed.allocator = engine->region_storage;
-    engine->animations.clock_map.allocator = engine->region_storage;
     engine->animations.binding_map.allocator = engine->region_storage;
     engine->animations.blend_map.allocator = engine->region_storage;
     engine->animations.key_map.allocator = engine->region_storage;

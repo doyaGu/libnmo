@@ -1362,7 +1362,7 @@ TEST(engine_transition, loaded_secondary_warps_preserve_file_state_and_copied_bo
         ASSERT_TRUE(eng_keyed_animation_channels(host.engine,secondary,&parts,&count)); ASSERT_EQ(1,count);
         eng_animation_source_t loaded;
         ASSERT_TRUE(eng_animation_source(host.engine,parts[0].id,&loaded)); ASSERT_EQ(formats[c],loaded.state->format);
-        ASSERT_FLOAT_EQ(0,eng_animation_state(host.engine,secondary)->current_step,0);
+        ASSERT_FLOAT_EQ(0,((const nmo_animation_state_t *)fixture_file_state(host.engine,secondary))->current_step,0); /* the file's */
         ASSERT_FLOAT_EQ(102,character->base.world_matrix[12],0); ASSERT_FLOAT_EQ(.02f,main->base.current_step,0);
         ASSERT_FLOAT_EQ(-7,root->root_pos.x,0); ASSERT_FLOAT_EQ(0,overlay->base.current_step,0);
         fixture_end(&host); fixture_end(f); remove(path);

@@ -38,11 +38,6 @@ typedef struct eng_animation_binding {
     nmo_object_id_t id, character, entity;
     bool has_character, has_entity;
 } eng_animation_binding_t;
-typedef struct eng_animation_clock {
-    nmo_object_id_t id;
-    float step;
-    nmo_animation_state_t *playback;
-} eng_animation_clock_t;
 typedef struct eng_animation_blend {
     nmo_object_id_t id;
     float factor;
@@ -73,8 +68,6 @@ typedef struct eng_animations {
     eng_map_t keyed_map;
     eng_map_t parents;   /* ObjectAnimation ID -> parent keyed index */
     eng_map_t consumed;  /* Saved root vectors transferred from these objects */
-    ENG_VEC(eng_animation_clock_t) clocks;
-    eng_map_t clock_map;
     ENG_VEC(eng_animation_binding_t) bindings;
     eng_map_t binding_map;
     ENG_VEC(eng_animation_blend_t) blends;
@@ -109,7 +102,7 @@ nmo_object_id_t eng_object_animation_entity(const nmo_engine_t *engine, nmo_obje
 bool eng_object_animation_set_entity(nmo_engine_t *engine, nmo_object_id_t animation, nmo_object_id_t entity);
 void eng_copy_animation_bindings(nmo_engine_t *engine, nmo_object_id_t source, nmo_object_id_t target,
     const nmo_object_id_t *originals, const nmo_object_id_t *copies, size_t count);
-/* Mutable playback settings stay separate from the loaded object state. */
+/* An animation's playback settings and step, the world's CKAnimation layer */
 const nmo_animation_state_t *eng_animation_playback_state(const nmo_engine_t *engine, nmo_object_id_t animation);
 bool eng_animation_set_playback(nmo_engine_t *engine, nmo_object_id_t animation,
     uint32_t mask, uint32_t flags, float frame_rate);

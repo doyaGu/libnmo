@@ -814,7 +814,7 @@ TEST(engine_character, loaded_scriptless_characters_restore_primary_queues_and_k
             ASSERT_FLOAT_EQ(22,x(host.engine,loaded_actor),1e-6f);
             ASSERT_FLOAT_EQ(22,x(host.engine,loaded_body),1e-6f);
             ASSERT_FLOAT_EQ(0,x(host.engine,host.owner_id),0);
-            const nmo_animation_state_t *saved = eng_animation_state(host.engine,loaded_a);
+            const nmo_animation_state_t *saved = (const nmo_animation_state_t *)fixture_file_state(host.engine,loaded_a); /* the file's */
             ASSERT_FLOAT_EQ(0.2f,saved->current_step,0);
             nmo_object_id_t loaded_channel = eng_keyed_animation_root(host.engine,loaded_a);
             eng_animation_source_t loaded;
@@ -1254,7 +1254,7 @@ TEST(engine_character, loaded_character_controls_remap_parameters_and_execute_al
         ASSERT_FLOAT_EQ(4,x(host.engine,loaded_body),1e-6f);
         ASSERT_TRUE(eng_animation_set_frame(host.engine,loaded_pose,6));
         ASSERT_FLOAT_EQ(4,x(host.engine,loaded_body),1e-6f);
-        ASSERT_FLOAT_EQ(0,eng_animation_state(host.engine,loaded_pose)->current_step,0);
+        ASSERT_FLOAT_EQ(0,((const nmo_animation_state_t *)fixture_file_state(host.engine,loaded_pose))->current_step,0); /* the file's */
         eng_animation_source_t source;
         ASSERT_TRUE(eng_animation_source(host.engine,eng_keyed_animation_root(host.engine,loaded_pose),&source));
         ASSERT_EQ(formats[c],source.state->format);
@@ -1283,7 +1283,7 @@ TEST(engine_character, runtime_playback_settings_drive_clocks_interrupts_and_cop
     ASSERT_TRUE(eng_animation_set_playback(f.engine,a,CKANIMATION_CANBEBREAK,CKANIMATION_CANBEBREAK,500));
     ASSERT_EQ(NMO_OK,eng_character_set_next_animation(f.engine,actor,b,CK_TRANSITION_FROMNOW));
     ASSERT_EQ(b,eng_character_active_animation(f.engine,actor));
-    const nmo_animation_state_t *saved = eng_animation_state(f.engine,a);
+    const nmo_animation_state_t *saved = (const nmo_animation_state_t *)fixture_file_state(f.engine,a); /* the file's */
     ASSERT_FLOAT_EQ(1000,saved->frame_rate,0);
     ASSERT_EQ(0u,saved->flags & CKANIMATION_CANBEBREAK);
     nmo_object_id_t copy = 0;
@@ -1421,8 +1421,8 @@ TEST(engine_character, unlimited_primary_uses_message_order_fallback_and_runtime
     int32_t message = -1;
     read_value(&f,BLOCK_POUT(&f,block,1),&message,4); ASSERT_EQ(run,message);
     ASSERT_FLOAT_EQ(500,eng_animation_playback_state(f.engine,animations[0])->frame_rate,0);
-    ASSERT_FLOAT_EQ(1000,eng_animation_state(f.engine,animations[0])->frame_rate,0);
-    ASSERT_EQ(0u,eng_animation_state(f.engine,animations[0])->flags & CKANIMATION_CANBEBREAK);
+    ASSERT_FLOAT_EQ(1000,((const nmo_animation_state_t *)fixture_file_state(f.engine,animations[0]))->frame_rate,0); /* the file's */
+    ASSERT_EQ(0u,((const nmo_animation_state_t *)fixture_file_state(f.engine,animations[0]))->flags & CKANIMATION_CANBEBREAK);
     ASSERT_EQ(0u,((const nmo_character_state_t *)fixture_state(&f,actor))->base.entity_flags & CK_3DENTITY_CHARACTERDOPROCESS);
     ASSERT_EQ(0xdeadbeefu,nmo_read_u32_le(records[0]+48));
     fixture_end(&f);
@@ -1523,7 +1523,7 @@ TEST(engine_character, unlimited_secondary_messages_process_every_matching_recor
     ASSERT_TRUE(eng_character_secondary_warper(f.engine,actor,0) != 0);
     ASSERT_EQ(NMO_OK,nmo_engine_step(f.engine,3));
     ASSERT_EQ(0u,eng_character_secondary_count(f.engine,actor));
-    ASSERT_FLOAT_EQ(1000,eng_animation_state(f.engine,animations[1])->frame_rate,0);
+    ASSERT_FLOAT_EQ(1000,((const nmo_animation_state_t *)fixture_file_state(f.engine,animations[1]))->frame_rate,0); /* the file's */
     fixture_end(&f);
 }
 
@@ -1556,7 +1556,7 @@ TEST(engine_character, unlimited_dynamic_inputs_override_current_records_and_old
         ASSERT_FLOAT_EQ(legacy ? 30 : 250,settings->frame_rate,0);
         uint32_t mask = CKANIMATION_CANBEBREAK | CKANIMATION_LINKTOFRAMERATE | CKANIMATION_ALLOWTURN | CKANIMATION_ALIGNORIENTATION;
         ASSERT_EQ(legacy ? 0u : mask,settings->flags & mask);
-        ASSERT_FLOAT_EQ(1000,eng_animation_state(f.engine,selected)->frame_rate,0);
+        ASSERT_FLOAT_EQ(1000,((const nmo_animation_state_t *)fixture_file_state(f.engine,selected))->frame_rate,0); /* the file's */
         fixture_end(&f);
     }
 }
@@ -1879,7 +1879,7 @@ TEST(engine_character, loaded_unlimited_controllers_read_native_collections_and_
         eng_animation_source_t source;
         ASSERT_TRUE(eng_animation_source(host.engine,eng_keyed_animation_root(host.engine,run),&source));
         ASSERT_EQ(formats[i],source.state->format);
-        ASSERT_FLOAT_EQ(1000,eng_animation_state(host.engine,run)->frame_rate,0);
+        ASSERT_FLOAT_EQ(1000,((const nmo_animation_state_t *)fixture_file_state(host.engine,run))->frame_rate,0); /* the file's */
         nmo_object_id_t originals[] = {loaded_actor,nmo_engine_object_named(host.engine,"Body",NMO_CID_BODYPART),
             nmo_engine_object_named(host.engine,"Limb",NMO_CID_BODYPART),idle,run,action,
             nmo_engine_object_named(host.engine,"Character Controls",NMO_CID_BEHAVIOR),
@@ -1939,7 +1939,7 @@ TEST(engine_character, unlimited_secondary_input_overrides_control_warp_entry_lo
     ASSERT_EQ(1u,eng_character_secondary_count(f.engine,actor));
     ASSERT_FLOAT_EQ(10,frame(f.engine,animations[2]),0);
     ASSERT_FLOAT_EQ(0,frame(f.engine,animations[1]),0);
-    ASSERT_FLOAT_EQ(1000,eng_animation_state(f.engine,animations[2])->frame_rate,0);
+    ASSERT_FLOAT_EQ(1000,((const nmo_animation_state_t *)fixture_file_state(f.engine,animations[2]))->frame_rate,0); /* the file's */
     fixture_end(&f);
 }
 

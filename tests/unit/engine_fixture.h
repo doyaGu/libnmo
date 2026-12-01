@@ -83,6 +83,14 @@ static inline void *fixture_state(engine_fixture_t *f, nmo_object_id_t id)
     return nmo_object_get_state(nmo_object_repository_find_by_id(f->repo, id));
 }
 
+/* Object `id`'s state in the document the engine loaded it from, which the engine never writes;
+   NULL for an object it made at run time */
+static inline const void *fixture_file_state(nmo_engine_t *engine, nmo_object_id_t id)
+{
+    const nmo_object_t *object = engine != NULL ? eng_find_object(engine, id) : NULL;
+    return object != NULL ? nmo_object_get_state(object) : NULL;
+}
+
 /* The engine's state of object `id` as its world keeps it (the state of its class), to read;
    NULL for a missing object. The engine runs on its own objects: what it does shows here, not in
    the document a fixture built. The behavior graph's states stay in their documents

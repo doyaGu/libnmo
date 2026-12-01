@@ -124,7 +124,7 @@ TEST(engine_character_controller, message_presence_selects_animations_in_native_
         ASSERT_FALSE(nmo_engine_io_is_active(g.f.engine,BLOCK_IN(&g.f,g.block,0)));
         for (int j = 0; j < 4; j++) {
             ASSERT_EQ(j != 3,!!(eng_animation_playback_state(g.f.engine,g.animations[j])->flags & CKANIMATION_CANBEBREAK));
-            ASSERT_TRUE(eng_animation_state(g.f.engine,g.animations[j])->flags & CKANIMATION_CANBEBREAK);
+            ASSERT_TRUE(((const nmo_animation_state_t *)fixture_file_state(g.f.engine,g.animations[j]))->flags & CKANIMATION_CANBEBREAK); /* the file's */
         }
         fixture_end(&g.f);
     }
@@ -144,7 +144,7 @@ TEST(engine_character_controller, enhanced_message_priority_uses_button_presence
         for (size_t j = 0; j < COUNT(expected); j++) { ASSERT_EQ(nmo_engine_message_type(g.f.engine,expected[j]),messages[j]); } ASSERT_EQ(0,messages[10]);
         const char *names[] = {cases[i].first,cases[i].second}; for (int j = 0; j < 2; j++) if (names[reverse ? 1-j : j] != NULL) send_message(&g,names[reverse ? 1-j : j]);
         ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,0)); ASSERT_EQ(g.animations[0],eng_character_next_animation(g.f.engine,g.f.owner_id)); ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,0)); ASSERT_EQ(g.animations[cases[i].selected],eng_character_active_animation(g.f.engine,g.f.owner_id)); ASSERT_TRUE(eng_character_automatic(g.f.engine,g.f.owner_id)); ASSERT_EQ(2u,runs(&g.f,g.block));
-        for (size_t j = 0; j < g.animation_count; j++) { ASSERT_EQ(j < 5,!!(eng_animation_playback_state(g.f.engine,g.animations[j])->flags & CKANIMATION_CANBEBREAK)); ASSERT_TRUE(eng_animation_state(g.f.engine,g.animations[j])->flags & CKANIMATION_CANBEBREAK); }
+        for (size_t j = 0; j < g.animation_count; j++) { ASSERT_EQ(j < 5,!!(eng_animation_playback_state(g.f.engine,g.animations[j])->flags & CKANIMATION_CANBEBREAK)); ASSERT_TRUE(((const nmo_animation_state_t *)fixture_file_state(g.f.engine,g.animations[j]))->flags & CKANIMATION_CANBEBREAK); }
         fixture_end(&g.f);
     }
 }
@@ -390,7 +390,7 @@ TEST(engine_character_controller, loaded_and_copied_controllers_rebind_messages_
             ASSERT_EQ(ids[5],eng_character_active_animation(host.engine,ids[0]));
             ASSERT_EQ(copies[6],eng_character_active_animation(host.engine,copies[0]));
             for (size_t i = 0; i < g.animation_count; i++) {
-                bool protected = g.enhanced ? i >= 5 : i == 3; ASSERT_EQ(!protected,!!(eng_animation_playback_state(host.engine,copies[4+i])->flags & CKANIMATION_CANBEBREAK)); ASSERT_TRUE(eng_animation_state(host.engine,copies[4+i])->flags & CKANIMATION_CANBEBREAK);
+                bool protected = g.enhanced ? i >= 5 : i == 3; ASSERT_EQ(!protected,!!(eng_animation_playback_state(host.engine,copies[4+i])->flags & CKANIMATION_CANBEBREAK));
             }
             if (g.enhanced) {
                 for (size_t i = 0; i < object_count; i++) nmo_engine_destroy_object(host.engine,ids[i]);

@@ -192,7 +192,7 @@ TEST(engine_enhanced_character_curve, animation_is_interruptible_and_loop_only_c
         ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,0));
         ASSERT_EQ(animation,eng_character_next_animation(g.f.engine,g.f.owner_id));
         ASSERT_TRUE(eng_animation_playback_state(g.f.engine,animation)->flags & CKANIMATION_CANBEBREAK);
-        ASSERT_EQ(0u,eng_animation_state(g.f.engine,animation)->flags & CKANIMATION_CANBEBREAK);
+        ASSERT_EQ(0u,((const nmo_animation_state_t *)fixture_file_state(g.f.engine,animation))->flags & CKANIMATION_CANBEBREAK); /* the file's */
         ASSERT_FLOAT_EQ(1000,eng_animation_playback_state(g.f.engine,animation)->frame_rate,0);
         ASSERT_EQ(NMO_OK,eng_character_set_active_animation(g.f.engine,g.f.owner_id,animation));
         move(&g,18,1,0); ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,0));
@@ -316,7 +316,7 @@ TEST(engine_enhanced_character_curve, loaded_and_copied_followers_bind_their_own
         host.f.owner_id = actor; host.block = block; nmo_engine_set_trace(host.f.engine,log_messages,&host);
         ASSERT_EQ(NMO_OK,nmo_engine_step(host.f.engine,0)); position(&host,5,1,0);
         ASSERT_EQ(walk,eng_character_next_animation(host.f.engine,actor)); ASSERT_FALSE(eng_character_automatic(host.f.engine,actor));
-        ASSERT_EQ(0u,eng_animation_state(host.f.engine,walk)->flags & CKANIMATION_CANBEBREAK);
+        ASSERT_EQ(0u,((const nmo_animation_state_t *)fixture_file_state(host.f.engine,walk))->flags & CKANIMATION_CANBEBREAK); /* the file's */
         ASSERT_TRUE(eng_animation_playback_state(host.f.engine,walk)->flags & CKANIMATION_CANBEBREAK);
         ASSERT_EQ(NMO_OK,nmo_engine_activate_script(host.f.engine,loaded_script,false,false)); ASSERT_EQ(NMO_OK,nmo_engine_step(host.f.engine,0));
         const eng_module_t *module = eng_module_of(host.f.engine,block,NULL);

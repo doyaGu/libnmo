@@ -235,7 +235,7 @@ TEST(engine_animation_sync, frame_windows_preserve_endpoint_pause_loop_reverse_a
             cases[c].linked ? CKANIMATION_LINKTOFRAMERATE : 0,cases[c].fps));
         ASSERT_EQ(NMO_OK,nmo_engine_step(f.engine,cases[c].delta));
         ASSERT_EQ(cases[c].messages,log.count);
-        ASSERT_FLOAT_EQ(1000,eng_animation_state(f.engine,clip)->frame_rate,0);
+        ASSERT_FLOAT_EQ(1000,((const nmo_animation_state_t *)fixture_file_state(f.engine,clip))->frame_rate,0); /* the file's */
         fixture_end(&f);
     }
 }
