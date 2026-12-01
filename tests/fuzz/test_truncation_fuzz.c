@@ -92,13 +92,19 @@ static void try_load_truncated(const char *path, size_t trunc_size) {
         return;
     }
 
-    /* Write truncated copy to temp file */
-    char temp_path[512];
-    snprintf(temp_path, sizeof(temp_path), "fuzz_trunc_%zu.tmp", actual_trunc);
+    /* Write truncated copy to scratch file */
+    char temp_name[64];
+    snprintf(temp_name, sizeof(temp_name), "fuzz_trunc_%zu.tmp", actual_trunc);
+    char *temp_path = test_join_path(NMO_TEST_SCRATCH_DIR, temp_name);
+    if (!temp_path) {
+        free(buf);
+        return;
+    }
 
     f = fopen(temp_path, "wb");
     if (!f) {
         free(buf);
+        free(temp_path);
         return;
     }
     fwrite(buf, 1, actual_trunc, f);
@@ -109,6 +115,7 @@ static void try_load_truncated(const char *path, size_t trunc_size) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     if (!ctx) {
         remove(temp_path);
+        free(temp_path);
         return;
     }
 
@@ -116,13 +123,15 @@ static void try_load_truncated(const char *path, size_t trunc_size) {
     if (!document) {
         nmo_context_release(ctx);
         remove(temp_path);
+        free(temp_path);
         return;
     }
 
     /* Suppress logging for expected errors */
     int load_result = nmo_load_file(document, temp_path, NULL);
     if (load_result == NMO_OK) {
-        const char *saved_path = "fuzz_trunc_roundtrip.tmp";
+        char *saved_path = test_join_path(NMO_TEST_SCRATCH_DIR, "fuzz_trunc_roundtrip.tmp");
+        ASSERT_NOT_NULL(saved_path);
         remove(saved_path);
         ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(document, saved_path, NULL, NULL));
 
@@ -131,11 +140,13 @@ static void try_load_truncated(const char *path, size_t trunc_size) {
         ASSERT_EQ(NMO_OK, nmo_load_file(reload, saved_path, NULL));
         nmo_document_release(reload);
         remove(saved_path);
+        free(saved_path);
     }
 
     nmo_document_release(document);
     nmo_context_release(ctx);
     remove(temp_path);
+    free(temp_path);
 
     g_truncations_tested++;
 }

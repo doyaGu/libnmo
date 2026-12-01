@@ -138,6 +138,25 @@ jobs:
           UBSAN_OPTIONS: print_stacktrace=1
         run: ctest --test-dir build --output-on-failure --parallel 4 --label-exclude performance
 
+      - name: Configure checkpoints without libivp
+        env:
+          CC: clang
+          CXX: clang++
+        run: >-
+          cmake -S . -B build-checkpoints-no-ivp -G Ninja -DCMAKE_BUILD_TYPE=Debug
+          -DNMO_ENABLE_CHECKPOINTS=ON -DNMO_ENGINE_GUARD_DOCUMENTS=ON -DNMO_ENABLE_X87_EMULATION=ON
+
+      - name: Build checkpoints without libivp
+        run: cmake --build build-checkpoints-no-ivp --parallel -- -k 0
+
+      - name: Test checkpoints without libivp
+        env:
+          ASAN_OPTIONS: allocator_may_return_null=1:detect_leaks=1
+          UBSAN_OPTIONS: print_stacktrace=1
+        run: >-
+          ctest --test-dir build-checkpoints-no-ivp --output-on-failure --parallel 4
+          -R "region|checkpoint|morph|engine|x87|layering|public_api"
+
   # Every automatic variable starts as 0xAA bytes, so a struct that is used
   # without being cleared fails the same way on every platform instead of
   # depending on what the stack held (macOS happened to hand out zeros).
@@ -319,6 +338,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: doyaGu/libivp
+          ref: dac18b3e43774c67eba4b52b1386f8a779a338df
           path: libivp
           submodules: recursive
 

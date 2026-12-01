@@ -9,6 +9,8 @@ set(libnmo_DATA_DIR "@PACKAGE_CMAKE_INSTALL_DATADIR@/libnmo/data")
 
 if(TARGET nmo::edit)
     set(libnmo_edit_FOUND TRUE)
+else()
+    set(libnmo_edit_FOUND FALSE)
 endif()
 
 if(TARGET nmo::engine)
@@ -16,5 +18,14 @@ if(TARGET nmo::engine)
 else()
     set(libnmo_engine_FOUND FALSE)
 endif()
+
+foreach(_nmo_comp IN LISTS libnmo_FIND_COMPONENTS)
+    if(TARGET nmo::${_nmo_comp})
+        set(libnmo_${_nmo_comp}_FOUND TRUE)
+    else()
+        set(libnmo_${_nmo_comp}_FOUND FALSE)
+    endif()
+endforeach()
+unset(_nmo_comp)
 
 check_required_components(libnmo)
