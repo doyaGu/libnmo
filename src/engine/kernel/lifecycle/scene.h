@@ -211,6 +211,9 @@ bool eng_read_state(nmo_engine_t *engine, nmo_object_id_t id, uint32_t handle);
 void eng_free_ics(eng_ics_t *ics);
 void eng_free_saved_states(nmo_engine_t *engine);
 
+/* kernel/lifecycle/lifecycle.c */
+void eng_finish_context_reset(nmo_engine_t *engine);
+
 /* kernel/object/module.c */
 /* Count `id` among the dynamic objects (CK_OBJECTCREATION_DYNAMIC) */
 void eng_mark_dynamic(nmo_engine_t *engine, nmo_object_id_t id);

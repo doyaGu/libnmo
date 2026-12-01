@@ -1,8 +1,5 @@
 /** Host run state; graph activation and document construction stay independent. */
 #include "../../engine_internal.h"
-#include "format/nmo_object.h"
-#include "object/nmo_class_ids.h"
-#include "object/nmo_object_repository.h"
 
 void eng_lifecycle_notify(nmo_engine_t *engine, uint32_t message)
 {
@@ -148,23 +145,14 @@ nmo_status_t nmo_engine_play(nmo_engine_t *engine)
     return engine->shutdown_requested ? NMO_ERR_INVALID_STATE : NMO_OK;
 }
 
-static void eng_reset_level_objects(nmo_engine_t *engine)
+void eng_finish_context_reset(nmo_engine_t *engine)
 {
+    if (engine->shutdown_requested) return;
+    eng_lifecycle_notify(engine, NMO_ENGINE_MSG_RESET);
+    if (engine->shutdown_requested) return;
     eng_managers_reset_level(engine);
-    nmo_world_iter_t it;
-    nmo_world_query_begin(engine->world, &(nmo_world_query_desc_t){0}, &it);
-    while (nmo_world_query_next(&it)) {
-        for (uint32_t j = 0; j < it.count; ++j) {
-            nmo_class_id_t cls = it.row.class_id;
-            if (cls != NMO_CID_SYNCHRO && cls != NMO_CID_CRITICALSECTION && cls != NMO_CID_STATE) continue;
-            nmo_object_id_t id = it.ids[j];
-            eng_synchro_t *state = eng_synchro(engine, id);
-            if (state == NULL) continue;
-            state->arrived.count = state->passed.count = 0;
-            state->in_section = 0;
-            state->state_active = false;
-        }
-    }
+    eng_reset_current_scene(engine);
+    eng_managers_lifecycle(engine, ENG_MANAGER_POST_RESET);
 }
 
 nmo_status_t nmo_engine_reset(nmo_engine_t *engine)
@@ -185,12 +173,7 @@ nmo_status_t nmo_engine_reset(nmo_engine_t *engine)
         eng_engine_finish_shutdown(engine);
         return engine->shutdown_requested ? NMO_ERR_INVALID_STATE : NMO_ERR_NOT_SUPPORTED;
     }
-    eng_lifecycle_notify(engine, NMO_ENGINE_MSG_RESET);
-    if (!engine->shutdown_requested) {
-        eng_reset_level_objects(engine);
-        eng_reset_current_scene(engine);
-        eng_managers_lifecycle(engine, ENG_MANAGER_POST_RESET);
-    }
+    eng_finish_context_reset(engine);
     engine->resetting = false;
     eng_engine_finish_shutdown(engine);
     return engine->shutdown_requested ? NMO_ERR_INVALID_STATE : NMO_OK;

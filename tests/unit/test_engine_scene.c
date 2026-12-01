@@ -3,8 +3,10 @@
 #include "../../src/engine/io/audio/audio_internal.h"
 #include "object/builtin/nmo_parameterlocal_schemas.h"
 
+#include "engine/nmo_engine_object.h"
 #include "engine/nmo_engine_render.h"
 #include "document/nmo_document_load.h"
+#include "document/nmo_document_save.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/builtin/nmo_camera_schemas.h"
 #include "object/builtin/nmo_dataarray_schemas.h"
@@ -13,6 +15,7 @@
 #include "object/builtin/nmo_material_schemas.h"
 #include "object/builtin/nmo_object_schemas.h"
 #include "object/builtin/nmo_scene_schemas.h"
+#include "object/builtin/nmo_synchro_schemas.h"
 
 #define GUID_RESTORE_IC NMO_GUID(0x766e4e44, 0x4fac6d52)
 
@@ -2007,9 +2010,9 @@ TEST(engine_scene, saved_file_initial_values_restore_references_arrays_and_rende
     saved_camera.far_plane = 333;
     save_ic(&f, NMO_CID_CAMERA, &saved_camera, &nmo_camera_vtable, &ics[3]);
     nmo_material_state_t *loaded_material = fixture_state(&f, material);
-    loaded_material->diffuse_color = 0xff0000ffu;
+    nmo_color_from_argb32(0xff0000ffu, &loaded_material->diffuse);
     nmo_material_state_t saved_material = *loaded_material;
-    saved_material.diffuse_color = 0xffff0000u;
+    nmo_color_from_argb32(0xffff0000u, &saved_material.diffuse);
     save_ic(&f, NMO_CID_MATERIAL, &saved_material, &nmo_material_vtable, &ics[4]);
     nmo_light_state_t *loaded_light = fixture_state(&f, light);
     loaded_light->flags &= ~NMO_LIGHT_FLAG_ACTIVE;
@@ -2062,7 +2065,7 @@ TEST(engine_scene, saved_file_initial_values_restore_references_arrays_and_rende
     ASSERT_EQ(0u, ((const nmo_dataarray_state_t *)nmo_object_get_state(source))->row_count);
     source = nmo_object_repository_find_by_id(nmo_document_get_repository(f.document), material_id);
     ASSERT_NOT_NULL(source);
-    ASSERT_EQ(0xff0000ffu, ((const nmo_material_state_t *)nmo_object_get_state(source))->diffuse_color);
+    ASSERT_EQ(0xff0000ffu, nmo_material_color_argb(&((const nmo_material_state_t *)nmo_object_get_state(source))->diffuse));
     source = nmo_object_repository_find_by_id(nmo_document_get_repository(f.document), frame.camera);
     ASSERT_NOT_NULL(source);
     ASSERT_FLOAT_EQ(1, ((const nmo_camera_state_t *)nmo_object_get_state(source))->orthographic_zoom, 0);
@@ -2475,10 +2478,412 @@ TEST(engine_scene, checkpoints_restore_nested_behavior_saves_and_scene_initial_c
 }
 #endif
 
+static void populate_saved_synchros(engine_fixture_t *f, nmo_object_id_t waiter_a,
+                                    nmo_object_id_t waiter_b, nmo_object_id_t *out_synchro,
+                                    nmo_object_id_t *out_section, nmo_object_id_t *out_state)
+{
+    nmo_object_id_t synchro_id = fixture_create(f, NMO_CID_SYNCHRO, "Synchro");
+    nmo_object_id_t section_id = fixture_create(f, NMO_CID_CRITICALSECTION, "Section");
+    nmo_object_id_t state_id = fixture_create(f, NMO_CID_STATE, "State");
+    ASSERT_TRUE(synchro_id != 0 && section_id != 0 && state_id != 0);
+
+    nmo_synchro_state_t *synchro = fixture_state(f, synchro_id);
+    nmo_criticalsection_state_t *section = fixture_state(f, section_id);
+    nmo_state_state_t *state = fixture_state(f, state_id);
+    ASSERT_TRUE(synchro != NULL && section != NULL && state != NULL);
+
+    synchro->max_waiters = 2;
+    nmo_ref_t ref_a = nmo_ref_from_id(waiter_a);
+    nmo_ref_t ref_b = nmo_ref_from_id(waiter_b);
+    ASSERT_EQ(NMO_OK, nmo_array_append(&synchro->arrived_ids, &ref_a));
+    ASSERT_EQ(NMO_OK, nmo_array_append(&synchro->passed_ids, &ref_b));
+    section->object_in_section = ref_a;
+    state->event_flag = 1;
+
+    *out_synchro = synchro_id;
+    *out_section = section_id;
+    *out_state = state_id;
+}
+
+TEST(engine_scene, start_clears_saved_synchro_state_without_eager_materialization)
+{
+    for (int mode = 0; mode < 2; mode++) {
+        bool with_scene = mode == 0;
+        engine_fixture_t f;
+        fixture_begin(&f);
+        nmo_object_id_t other = fixture_create(&f, NMO_CID_3DENTITY, "Other");
+        ASSERT_TRUE(other != 0);
+        nmo_object_id_t synchro_id = 0, section_id = 0, state_id = 0;
+        populate_saved_synchros(&f, f.owner_id, other, &synchro_id, &section_id, &state_id);
+        if (with_scene) {
+            const nmo_object_id_t ids[] = {f.owner_id, other, f.script_id};
+            nmo_chunk_t *ics[] = {NULL, NULL, NULL};
+            install_scene(&f, ids, ics, 3, NULL);
+        }
+        fixture_commit(&f, NULL);
+
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, with_scene ? NMO_ENGINE_START_SCENE_DEFAULT
+                                                                : NMO_ENGINE_START_ALL));
+        ASSERT_EQ(0u, f.engine->synchros.entries.count);
+
+        const nmo_synchro_state_t *doc_synchro = fixture_file_state(f.engine, synchro_id);
+        const nmo_criticalsection_state_t *doc_section = fixture_file_state(f.engine, section_id);
+        const nmo_state_state_t *doc_state = fixture_file_state(f.engine, state_id);
+        ASSERT_TRUE(doc_synchro != NULL && doc_section != NULL && doc_state != NULL);
+        ASSERT_EQ(1u, doc_synchro->arrived_ids.count);
+        ASSERT_EQ(1u, doc_synchro->passed_ids.count);
+        ASSERT_EQ(f.owner_id, nmo_ref_runtime_id(&doc_section->object_in_section));
+        ASSERT_EQ(1, doc_state->event_flag);
+
+        const nmo_object_id_t src_ids[] = {synchro_id, section_id, state_id};
+        nmo_object_id_t copies[3] = {0};
+        ASSERT_EQ(NMO_OK, eng_copy_objects(f.engine, src_ids, 3, NULL, false, false, copies));
+        ASSERT_EQ(0u, f.engine->synchros.entries.count);
+
+        for (int set = 0; set < 2; set++) {
+            nmo_object_id_t s_id = set == 0 ? synchro_id : copies[0];
+            nmo_object_id_t c_id = set == 0 ? section_id : copies[1];
+            nmo_object_id_t g_id = set == 0 ? state_id : copies[2];
+            eng_synchro_t *s = eng_synchro(f.engine, s_id);
+            eng_synchro_t *c = eng_synchro(f.engine, c_id);
+            bool active = true;
+            ASSERT_TRUE(s != NULL && c != NULL);
+            ASSERT_EQ(2, s->max_waiters);
+            ASSERT_EQ(0u, s->arrived.count);
+            ASSERT_EQ(0u, s->passed.count);
+            ASSERT_EQ(0u, c->in_section);
+            ASSERT_TRUE(nmo_engine_global_state(f.engine, g_id, &active));
+            ASSERT_FALSE(active);
+        }
+
+        eng_synchro_t *s = eng_synchro(f.engine, synchro_id);
+        eng_synchro_t *c = eng_synchro(f.engine, section_id);
+        ASSERT_FALSE(eng_rendezvous_pass(f.engine, s, f.owner_id));
+        ASSERT_EQ(1u, s->arrived.count);
+        ASSERT_TRUE(eng_rendezvous_pass(f.engine, s, other));
+        ASSERT_EQ(1u, s->passed.count);
+        ASSERT_TRUE(eng_rendezvous_pass(f.engine, s, f.owner_id));
+        ASSERT_EQ(0u, s->arrived.count);
+        ASSERT_EQ(0u, s->passed.count);
+        ASSERT_TRUE(eng_critical_enter(c, f.owner_id));
+        ASSERT_EQ(f.owner_id, c->in_section);
+        fixture_end(&f);
+    }
+}
+
+typedef struct synchro_reset_observer {
+    nmo_object_id_t synchro_id;
+    nmo_object_id_t section_id;
+    nmo_object_id_t state_id;
+    nmo_object_id_t actor;
+    unsigned behavior_resets;
+    unsigned post_resets;
+    bool mutate_failed;
+    int32_t observed_waiters;
+    size_t observed_arrived;
+    size_t observed_passed;
+    nmo_object_id_t observed_in_section;
+    bool observed_state_active;
+} synchro_reset_observer_t;
+
+static int synchro_reset_mutator_cb(nmo_engine_block_t *block, uint32_t message)
+{
+    if (message == NMO_ENGINE_MSG_RESET) {
+        synchro_reset_observer_t *obs = nmo_engine_block_user_data(block);
+        obs->behavior_resets++;
+        eng_synchro_t *s = eng_synchro(block->engine, obs->synchro_id);
+        eng_synchro_t *c = eng_synchro(block->engine, obs->section_id);
+        if (s == NULL || c == NULL ||
+            eng_rendezvous_pass(block->engine, s, obs->actor) ||
+            !eng_critical_enter(c, obs->actor) ||
+            !nmo_engine_set_global_state(block->engine, obs->state_id, true)) {
+            obs->mutate_failed = true;
+        }
+    }
+    return NMO_ENGINE_BR_OK;
+}
+
+static void synchro_reset_post_reset_hook(nmo_engine_t *engine, void *state)
+{
+    synchro_reset_observer_t *obs = *(synchro_reset_observer_t **)state;
+    obs->post_resets++;
+    const eng_synchro_t *s = eng_synchro(engine, obs->synchro_id);
+    const eng_synchro_t *c = eng_synchro(engine, obs->section_id);
+    bool active = true;
+    ASSERT_TRUE(s != NULL && c != NULL);
+    ASSERT_TRUE(nmo_engine_global_state(engine, obs->state_id, &active));
+    obs->observed_waiters = s->max_waiters;
+    obs->observed_arrived = s->arrived.count;
+    obs->observed_passed = s->passed.count;
+    obs->observed_in_section = c->in_section;
+    obs->observed_state_active = active;
+}
+
+TEST(engine_scene, start_and_reset_clear_synchro_objects_after_behavior_reset_and_before_post_reset)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t synchro_id = fixture_create(&f, NMO_CID_SYNCHRO, "Synchro");
+    nmo_object_id_t section_id = fixture_create(&f, NMO_CID_CRITICALSECTION, "Section");
+    nmo_object_id_t state_id = fixture_create(&f, NMO_CID_STATE, "State");
+    ASSERT_TRUE(synchro_id != 0 && section_id != 0 && state_id != 0);
+    nmo_synchro_state_t *synchro = fixture_state(&f, synchro_id);
+    ASSERT_NOT_NULL(synchro);
+    synchro->max_waiters = 2;
+
+    const nmo_guid_t guid = NMO_GUID(0x302561c4, 0x0d282980);
+    nmo_object_id_t child = fixture_block(&f, guid, "Synchro Mutator");
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, child, 0), 0);
+    const nmo_object_id_t ids[] = {f.owner_id, f.script_id};
+    nmo_chunk_t *ics[] = {NULL, NULL};
+    install_scene(&f, ids, ics, 2, NULL);
+    fixture_commit(&f, NULL);
+
+    synchro_reset_observer_t obs = {
+        .synchro_id = synchro_id,
+        .section_id = section_id,
+        .state_id = state_id,
+        .actor = f.owner_id,
+    };
+    const nmo_engine_block_desc_t block = {
+        .guid = guid,
+        .name = "Synchro Mutator",
+        .function = finish_function,
+        .callback = synchro_reset_mutator_cb,
+        .user_data = &obs,
+    };
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &block));
+    const eng_manager_desc_t observer_mgr = {
+        .name = "Synchro Reset Observer",
+        .state_size = sizeof(synchro_reset_observer_t *),
+        .post_reset = synchro_reset_post_reset_hook,
+    };
+    void *mgr_state = NULL;
+    ASSERT_EQ(NMO_OK, eng_add_manager(f.engine, &observer_mgr, &mgr_state));
+    *(synchro_reset_observer_t **)mgr_state = &obs;
+
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
+    ASSERT_FALSE(obs.mutate_failed);
+    ASSERT_EQ(1u, obs.behavior_resets);
+    ASSERT_EQ(1u, obs.post_resets);
+    ASSERT_EQ(2, obs.observed_waiters);
+    ASSERT_EQ(0u, obs.observed_arrived);
+    ASSERT_EQ(0u, obs.observed_passed);
+    ASSERT_EQ(0u, obs.observed_in_section);
+    ASSERT_FALSE(obs.observed_state_active);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_reset(f.engine));
+    ASSERT_FALSE(obs.mutate_failed);
+    ASSERT_EQ(2u, obs.behavior_resets);
+    ASSERT_EQ(2u, obs.post_resets);
+    ASSERT_EQ(2, obs.observed_waiters);
+    ASSERT_EQ(0u, obs.observed_arrived);
+    ASSERT_EQ(0u, obs.observed_passed);
+    ASSERT_EQ(0u, obs.observed_in_section);
+    ASSERT_FALSE(obs.observed_state_active);
+
+    nmo_engine_destroy_object(f.engine, synchro_id);
+    nmo_engine_destroy_object(f.engine, section_id);
+    nmo_engine_destroy_object(f.engine, state_id);
+    ASSERT_NULL(eng_synchro(f.engine, synchro_id));
+    ASSERT_NULL(eng_synchro(f.engine, section_id));
+    ASSERT_NULL(eng_synchro(f.engine, state_id));
+    bool active = true;
+    ASSERT_FALSE(nmo_engine_global_state(f.engine, state_id, &active));
+    fixture_end(&f);
+}
+
+static const char *resolve_scene_test_asset(void *user_data, const char *name)
+{
+    (void)name;
+    return (const char *)user_data;
+}
+
+TEST(engine_scene, reset_clears_lazy_loaded_and_cached_synchros_and_respects_checkpoints)
+{
+    const char *path = NMO_TEST_SCRATCH_FILE("engine_scene_loaded_synchros.cmo");
+    engine_fixture_t ext;
+    fixture_begin_document(&ext);
+    nmo_object_id_t ext_actor_a = fixture_create(&ext, NMO_CID_3DENTITY, "ExtActorA");
+    nmo_object_id_t ext_actor_b = fixture_create(&ext, NMO_CID_3DENTITY, "ExtActorB");
+    ASSERT_TRUE(ext_actor_a != 0 && ext_actor_b != 0);
+    nmo_object_id_t ext_synchro_src = 0, ext_section_src = 0, ext_state_src = 0;
+    populate_saved_synchros(&ext, ext_actor_a, ext_actor_b, &ext_synchro_src,
+                            &ext_section_src, &ext_state_src);
+    ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(ext.document, path, NULL, NULL));
+    fixture_end(&ext);
+
+    engine_fixture_t f;
+    fixture_begin(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+    f.region_capacity = 4u * 1024u * 1024u;
+#endif
+    nmo_object_id_t host_synchro = fixture_create(&f, NMO_CID_SYNCHRO, "HostSynchro");
+    nmo_object_id_t host_section = fixture_create(&f, NMO_CID_CRITICALSECTION, "HostSection");
+    nmo_object_id_t host_state = fixture_create(&f, NMO_CID_STATE, "HostState");
+    ASSERT_TRUE(host_synchro != 0 && host_section != 0 && host_state != 0);
+    nmo_synchro_state_t *hs = fixture_state(&f, host_synchro);
+    ASSERT_NOT_NULL(hs);
+    hs->max_waiters = 2;
+    const nmo_object_id_t ids[] = {f.owner_id, f.script_id};
+    nmo_chunk_t *ics[] = {NULL, NULL};
+    install_scene(&f, ids, ics, 2, NULL);
+    fixture_commit(&f, NULL);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
+    eng_synchro_t *cached_synchro = eng_synchro(f.engine, host_synchro);
+    eng_synchro_t *cached_section = eng_synchro(f.engine, host_section);
+    ASSERT_TRUE(cached_synchro != NULL && cached_section != NULL);
+    ASSERT_FALSE(eng_rendezvous_pass(f.engine, cached_synchro, f.owner_id));
+    ASSERT_TRUE(eng_critical_enter(cached_section, f.owner_id));
+    ASSERT_TRUE(nmo_engine_set_global_state(f.engine, host_state, true));
+    ASSERT_EQ(3u, f.engine->synchros.entries.count);
+
+    nmo_engine_set_file_resolver(f.engine, resolve_scene_test_asset, (void *)path);
+    int32_t file = -1;
+    ASSERT_EQ(NMO_OK, nmo_engine_load(f.engine, "engine_scene_loaded_synchros.cmo", false, &file));
+    nmo_object_id_t loaded_actor_a = nmo_engine_object_named(f.engine, "ExtActorA", NMO_CID_3DENTITY);
+    nmo_object_id_t loaded_synchro = nmo_engine_object_named(f.engine, "Synchro", NMO_CID_SYNCHRO);
+    nmo_object_id_t loaded_section = nmo_engine_object_named(f.engine, "Section", NMO_CID_CRITICALSECTION);
+    nmo_object_id_t loaded_state = nmo_engine_object_named(f.engine, "State", NMO_CID_STATE);
+    ASSERT_TRUE(loaded_actor_a != 0 && loaded_synchro != 0 &&
+                loaded_section != 0 && loaded_state != 0);
+    ASSERT_EQ(3u, f.engine->synchros.entries.count);
+
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_region_image_t *before_reset = nmo_region_image_create(f.engine->runtime_region);
+    ASSERT_NOT_NULL(before_reset);
+#endif
+
+    ASSERT_EQ(NMO_OK, nmo_engine_reset(f.engine));
+    ASSERT_EQ(3u, f.engine->synchros.entries.count);
+
+    cached_synchro = eng_synchro(f.engine, host_synchro);
+    cached_section = eng_synchro(f.engine, host_section);
+    bool active = true;
+    ASSERT_EQ(2, cached_synchro->max_waiters);
+    ASSERT_EQ(0u, cached_synchro->arrived.count);
+    ASSERT_EQ(0u, cached_synchro->passed.count);
+    ASSERT_EQ(0u, cached_section->in_section);
+    ASSERT_TRUE(nmo_engine_global_state(f.engine, host_state, &active));
+    ASSERT_FALSE(active);
+
+    eng_synchro_t *ls = eng_synchro(f.engine, loaded_synchro);
+    eng_synchro_t *lc = eng_synchro(f.engine, loaded_section);
+    ASSERT_TRUE(ls != NULL && lc != NULL);
+    ASSERT_EQ(2, ls->max_waiters);
+    ASSERT_EQ(0u, ls->arrived.count);
+    ASSERT_EQ(0u, ls->passed.count);
+    ASSERT_EQ(0u, lc->in_section);
+    active = true;
+    ASSERT_TRUE(nmo_engine_global_state(f.engine, loaded_state, &active));
+    ASSERT_FALSE(active);
+
+#ifdef NMO_HAS_CHECKPOINTS
+    ASSERT_EQ(NMO_OK, nmo_memory_region_restore(f.engine->runtime_region, before_reset));
+    ASSERT_EQ(3u, f.engine->synchros.entries.count);
+
+    cached_synchro = eng_synchro(f.engine, host_synchro);
+    cached_section = eng_synchro(f.engine, host_section);
+    ASSERT_EQ(1u, cached_synchro->arrived.count);
+    ASSERT_EQ(f.owner_id, cached_synchro->arrived.data[0]);
+    ASSERT_EQ(f.owner_id, cached_section->in_section);
+    active = false;
+    ASSERT_TRUE(nmo_engine_global_state(f.engine, host_state, &active));
+    ASSERT_TRUE(active);
+
+    ls = eng_synchro(f.engine, loaded_synchro);
+    lc = eng_synchro(f.engine, loaded_section);
+    ASSERT_TRUE(ls != NULL && lc != NULL);
+    ASSERT_EQ(2, ls->max_waiters);
+    ASSERT_EQ(1u, ls->arrived.count);
+    ASSERT_EQ(loaded_actor_a, ls->arrived.data[0]);
+    ASSERT_EQ(1u, ls->passed.count);
+    ASSERT_EQ(loaded_actor_a, lc->in_section);
+    active = false;
+    ASSERT_TRUE(nmo_engine_global_state(f.engine, loaded_state, &active));
+    ASSERT_TRUE(active);
+    nmo_region_image_destroy(before_reset);
+#endif
+    fixture_end(&f);
+    remove(path);
+}
+
+typedef struct shutdown_on_reset_log {
+    unsigned resets;
+    unsigned behavior_resets;
+    unsigned post_resets;
+} shutdown_on_reset_log_t;
+
+static void shutdown_in_reset_hook(nmo_engine_t *engine, void *state)
+{
+    shutdown_on_reset_log_t *log = *(shutdown_on_reset_log_t **)state;
+    log->resets++;
+    nmo_engine_destroy(engine);
+}
+
+static void record_unexpected_post_reset_hook(nmo_engine_t *engine, void *state)
+{
+    (void)engine;
+    shutdown_on_reset_log_t *log = *(shutdown_on_reset_log_t **)state;
+    log->post_resets++;
+}
+
+static int record_unexpected_behavior_reset(nmo_engine_block_t *block, uint32_t message)
+{
+    if (message == NMO_ENGINE_MSG_RESET) {
+        shutdown_on_reset_log_t *log = nmo_engine_block_user_data(block);
+        log->behavior_resets++;
+    }
+    return NMO_ENGINE_BR_OK;
+}
+
+TEST(engine_scene, start_aborts_reset_sequence_when_callback_requests_shutdown)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    const nmo_guid_t guid = NMO_GUID(0x302561c4, 0x0d282980);
+    nmo_object_id_t child = fixture_block(&f, guid, "Observer");
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, child, 0), 0);
+    const nmo_object_id_t ids[] = {f.owner_id, f.script_id};
+    nmo_chunk_t *ics[] = {NULL, NULL};
+    install_scene(&f, ids, ics, 2, NULL);
+    fixture_commit(&f, NULL);
+
+    shutdown_on_reset_log_t log = {0};
+    const nmo_engine_block_desc_t block = {
+        .guid = guid,
+        .name = "Observer",
+        .function = finish_function,
+        .callback = record_unexpected_behavior_reset,
+        .user_data = &log,
+    };
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &block));
+    const eng_manager_desc_t shutdown_mgr = {
+        .name = "Shutdown On Reset",
+        .state_size = sizeof(shutdown_on_reset_log_t *),
+        .reset = shutdown_in_reset_hook,
+        .post_reset = record_unexpected_post_reset_hook,
+    };
+    void *mgr_state = NULL;
+    ASSERT_EQ(NMO_OK, eng_add_manager(f.engine, &shutdown_mgr, &mgr_state));
+    *(shutdown_on_reset_log_t **)mgr_state = &log;
+
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
+    ASSERT_EQ(1u, log.resets);
+    ASSERT_EQ(0u, log.behavior_resets);
+    ASSERT_EQ(0u, log.post_resets);
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
 #ifdef NMO_HAS_CHECKPOINTS
     REGISTER_TEST(engine_scene, checkpoints_restore_nested_behavior_saves_and_scene_initial_conditions);
 #endif
+    REGISTER_TEST(engine_scene, start_clears_saved_synchro_state_without_eager_materialization);
+    REGISTER_TEST(engine_scene, start_and_reset_clear_synchro_objects_after_behavior_reset_and_before_post_reset);
+    REGISTER_TEST(engine_scene, reset_clears_lazy_loaded_and_cached_synchros_and_respects_checkpoints);
+    REGISTER_TEST(engine_scene, start_aborts_reset_sequence_when_callback_requests_shutdown);
     REGISTER_TEST(engine_scene, runtime_save_brackets_capture_with_behavior_callbacks_and_manager_phases);
     REGISTER_TEST(engine_scene, runtime_behavior_snapshot_restores_local_flags_and_leaves_block_storage);
     REGISTER_TEST(engine_scene, legacy_attribute_initial_values_apply_inline_payloads_on_each_reset);

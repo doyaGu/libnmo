@@ -146,17 +146,16 @@ nmo_status_t nmo_engine_start(nmo_engine_t *engine, nmo_engine_start_mode_t mode
         eng_leave_callback_scope(engine);
         return scene_status;
     }
+    engine->resetting = true;
     eng_managers_reset(engine);
     engine->reset_pending = true;
-    eng_lifecycle_notify(engine, NMO_ENGINE_MSG_RESET);
-
-    eng_scene_t *scene = eng_current_scene(engine);
-    eng_reset_current_scene(engine);
-    eng_managers_lifecycle(engine, ENG_MANAGER_POST_RESET);
+    eng_finish_context_reset(engine);
+    engine->resetting = false;
     if (engine->shutdown_requested) {
         eng_leave_callback_scope(engine);
         return NMO_ERR_INVALID_STATE;
     }
+    eng_scene_t *scene = eng_current_scene(engine);
     if (engine->has_level_scene) {
         engine->scene_transition.previous = scene->id;
         engine->scene_transition.next = scene->id;

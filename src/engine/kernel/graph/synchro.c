@@ -53,12 +53,15 @@ static bool synchro_load_refs(const nmo_engine_t *engine, nmo_object_id_t owner,
 
 eng_synchro_t *eng_synchro(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    int32_t index = id != 0 ? eng_map_get(&engine->synchros.map, id) : -1;
+    if (id == 0 || eng_destroyed(engine, id)) {
+        return NULL;
+    }
+    int32_t index = eng_map_get(&engine->synchros.map, id);
     if (index >= 0) {
         return &engine->synchros.entries.data[index];
     }
     nmo_world_row_t row;
-    if (id == 0 || !nmo_world_resolve(engine->world, id, &row)) {
+    if (!nmo_world_resolve(engine->world, id, &row)) {
         return NULL;
     }
     const nmo_synchro_state_t *rendezvous = nmo_world_row_get(&row, NMO_CID_SYNCHRO);
@@ -220,8 +223,53 @@ nmo_status_t nmo_engine_critical_section(nmo_engine_t *engine, nmo_object_id_t i
     return NMO_OK;
 }
 
+static void synchros_reset_level(nmo_engine_t *engine, void *manager_state)
+{
+    (void)manager_state;
+    static const nmo_class_id_t classes[] = {
+        NMO_CID_SYNCHRO,
+        NMO_CID_CRITICALSECTION,
+        NMO_CID_STATE,
+    };
+    for (size_t i = 0; i < sizeof(classes) / sizeof(classes[0]); i++) {
+        nmo_class_id_t cls = classes[i];
+        nmo_world_iter_t it;
+        nmo_world_query_begin(engine->world,
+                              &(nmo_world_query_desc_t){.class_id = cls, .derived = false}, &it);
+        while (nmo_world_query_next(&it)) {
+            for (uint32_t j = 0; j < it.count; j++) {
+                nmo_object_id_t id = it.ids[j];
+                nmo_world_row_t row = nmo_world_iter_row(&it, j);
+                if (cls == NMO_CID_SYNCHRO) {
+                    nmo_synchro_state_t *saved = nmo_world_row_get(&row, NMO_CID_SYNCHRO);
+                    if (saved != NULL) {
+                        saved->arrived_ids.count = 0;
+                        saved->passed_ids.count = 0;
+                    }
+                } else if (cls == NMO_CID_CRITICALSECTION) {
+                    nmo_criticalsection_state_t *saved =
+                        nmo_world_row_get(&row, NMO_CID_CRITICALSECTION);
+                    if (saved != NULL) saved->object_in_section = nmo_ref_from_id(0);
+                } else {
+                    nmo_state_state_t *saved = nmo_world_row_get(&row, NMO_CID_STATE);
+                    if (saved != NULL) saved->event_flag = 0;
+                }
+                int32_t index = eng_map_get(&engine->synchros.map, id);
+                if (index >= 0) {
+                    eng_synchro_t *cached = &engine->synchros.entries.data[index];
+                    cached->arrived.count = 0;
+                    cached->passed.count = 0;
+                    cached->in_section = 0;
+                    cached->state_active = false;
+                }
+            }
+        }
+    }
+}
+
 const eng_manager_desc_t eng_synchros_desc = {
     .name = "synchros",
     .forget_object = synchros_forget_object,
+    .reset_level = synchros_reset_level,
     .destroy = free_synchros,
 };
