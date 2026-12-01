@@ -1487,6 +1487,18 @@ nmo_status_t nmo_project_executor_execute_to_file(
     return status;
 }
 
+static void project_report_clear_rolled_back_results(nmo_project_report_t *report)
+{
+    if (!report) {
+        return;
+    }
+    report->ok = false;
+    project_report_dispose_diffs(report);
+    for (size_t i = 0u; i < report->evidence.object_count; ++i) {
+        report->evidence.objects[i].object_id = 0u;
+    }
+}
+
 nmo_status_t nmo_project_executor_execute_to_file_in(
     nmo_context_t *ctx,
     const nmo_project_plan_t *plan,
@@ -1516,6 +1528,7 @@ nmo_status_t nmo_project_executor_execute_to_file_in(
     nmo_document_t *document = nmo_document_create(
         ctx, &(nmo_document_desc_t){.file_info = &generated_info});
     if (!document) {
+        project_report_clear_rolled_back_results(report);
         nmo_context_release(ctx);
         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                          "failed to create generated document");
@@ -1524,8 +1537,11 @@ nmo_status_t nmo_project_executor_execute_to_file_in(
     nmo_document_edit_t *edit = NULL;
     status = nmo_document_edit_begin(document, "project generation", &edit);
     if (status != NMO_OK) {
+        nmo_last_error_saved_t *error = nmo_last_error_save();
+        project_report_clear_rolled_back_results(report);
         nmo_document_release(document);
         nmo_context_release(ctx);
+        nmo_last_error_restore(error);
         return status;
     }
 
@@ -1546,6 +1562,7 @@ nmo_status_t nmo_project_executor_execute_to_file_in(
         if (status != NMO_OK) {
             nmo_last_error_saved_t *error = nmo_last_error_save();
             nmo_document_edit_rollback(edit);
+            project_report_clear_rolled_back_results(report);
             nmo_document_release(document);
             nmo_context_release(ctx);
             nmo_last_error_restore(error);
@@ -1571,6 +1588,7 @@ nmo_status_t nmo_project_executor_execute_to_file_in(
     if (status != NMO_OK) {
         nmo_last_error_saved_t *error = nmo_last_error_save();
         nmo_document_edit_rollback(edit);
+        project_report_clear_rolled_back_results(report);
         nmo_document_release(document);
         nmo_context_release(ctx);
         nmo_last_error_restore(error);
@@ -1586,6 +1604,7 @@ nmo_status_t nmo_project_executor_execute_to_file_in(
         nmo_last_error_saved_t *error = nmo_last_error_save();
         nmo_document_edit_rollback(edit);
         free(objects);
+        project_report_clear_rolled_back_results(report);
         nmo_document_release(document);
         nmo_context_release(ctx);
         nmo_last_error_restore(error);
@@ -1594,9 +1613,12 @@ nmo_status_t nmo_project_executor_execute_to_file_in(
 
     status = nmo_document_edit_commit(edit);
     if (status != NMO_OK) {
+        nmo_last_error_saved_t *error = nmo_last_error_save();
         free(objects);
+        project_report_clear_rolled_back_results(report);
         nmo_document_release(document);
         nmo_context_release(ctx);
+        nmo_last_error_restore(error);
         return status;
     }
 
@@ -1604,14 +1626,18 @@ nmo_status_t nmo_project_executor_execute_to_file_in(
     free(objects);
     objects = NULL;
     if (status != NMO_OK) {
+        nmo_last_error_saved_t *error = nmo_last_error_save();
+        project_report_clear_rolled_back_results(report);
         nmo_document_release(document);
         nmo_context_release(ctx);
+        nmo_last_error_restore(error);
         return status;
     }
 
     size_t output_len = strlen(output_path);
     char *temp_path = (char *)malloc(output_len + 5u);
     if (!temp_path) {
+        project_report_clear_rolled_back_results(report);
         nmo_document_release(document);
         nmo_context_release(ctx);
         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
@@ -1640,14 +1666,18 @@ nmo_status_t nmo_project_executor_execute_to_file_in(
         }
     }
     if (status != NMO_OK) {
+        nmo_last_error_saved_t *error = nmo_last_error_save();
         (void)nmo_platform_remove(temp_path);
+        project_report_clear_rolled_back_results(report);
+        free(temp_path);
+        nmo_document_release(document);
+        nmo_context_release(ctx);
+        nmo_last_error_restore(error);
+        return status;
     }
     free(temp_path);
     nmo_document_release(document);
     nmo_context_release(ctx);
-    if (status != NMO_OK) {
-        return status;
-    }
 
     report->ok = true;
     NMO_RETURN_OK();

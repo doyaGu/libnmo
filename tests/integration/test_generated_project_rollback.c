@@ -47,6 +47,10 @@ TEST(generated_project_rollback, failed_asset_creation_leaves_no_output)
     nmo_project_report_init(&report);
     ASSERT_NE(NMO_OK,
               nmo_project_executor_execute_to_file(plan, output_path, &report));
+    ASSERT_FALSE(report.ok);
+    ASSERT_FALSE(nmo_project_report_diff_has_created_scene(&report, "Level"));
+    ASSERT_FALSE(nmo_project_report_diff_has_created_object(&report, "Broken"));
+    ASSERT_FALSE(nmo_project_report_diff_has_created_asset(&report, "Broken_Mesh"));
     ASSERT_FALSE(file_exists(output_path));
     ASSERT_FALSE(file_exists("failed_generated_project.cmo.tmp"));
 

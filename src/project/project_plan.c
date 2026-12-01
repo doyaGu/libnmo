@@ -571,22 +571,23 @@ nmo_status_t nmo_project_plan_clone(
             clone->scenes[i].fog_start = plan->scenes[i].fog_start;
             clone->scenes[i].fog_end = plan->scenes[i].fog_end;
             clone->scenes[i].fog_density = plan->scenes[i].fog_density;
+            clone->scene_count++;
             clone->scenes[i].name = project_plan_strdup(plan->scenes[i].name);
-            clone->scenes[i].source_path =
-                project_plan_strdup(plan->scenes[i].source_path);
-            clone->scenes[i].active_camera_source_path =
-                project_plan_strdup(plan->scenes[i].active_camera_source_path);
             if (plan->scenes[i].name && !clone->scenes[i].name) {
                 nmo_project_plan_destroy(clone);
                 NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                                  "failed to clone project scene name");
             }
+            clone->scenes[i].source_path =
+                project_plan_strdup(plan->scenes[i].source_path);
             if (plan->scenes[i].source_path &&
                 !clone->scenes[i].source_path) {
                 nmo_project_plan_destroy(clone);
                 NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                                  "failed to clone project scene source path");
             }
+            clone->scenes[i].active_camera_source_path =
+                project_plan_strdup(plan->scenes[i].active_camera_source_path);
             if (plan->scenes[i].active_camera_source_path &&
                 !clone->scenes[i].active_camera_source_path) {
                 nmo_project_plan_destroy(clone);
@@ -595,7 +596,6 @@ nmo_status_t nmo_project_plan_clone(
                     NMO_SEVERITY_ERROR,
                     "failed to clone project scene active camera source path");
             }
-            clone->scene_count++;
         }
     }
     if (plan->object_count > 0u) {
@@ -611,36 +611,41 @@ nmo_status_t nmo_project_plan_clone(
         clone->object_capacity = plan->object_count;
         for (size_t i = 0; i < plan->object_count; ++i) {
             clone->objects[i] = plan->objects[i];
+            clone->objects[i].name = NULL;
+            clone->objects[i].source_path = NULL;
+            clone->objects[i].sound_file_path = NULL;
+            clone->objects[i].sound_file_source_path = NULL;
             clone->objects[i].fields = NULL;
             clone->objects[i].field_count = 0u;
-            clone->objects[i].name = project_plan_strdup(plan->objects[i].name);
-            clone->objects[i].source_path =
-                project_plan_strdup(plan->objects[i].source_path);
-            clone->objects[i].sound_file_path =
-                project_plan_strdup(plan->objects[i].sound_file_path);
-            clone->objects[i].sound_file_source_path =
-                project_plan_strdup(plan->objects[i].sound_file_source_path);
             clone->objects[i].animation_controllers = NULL;
             clone->objects[i].animation_controller_count = 0u;
             clone->objects[i].animation_morph_keys = NULL;
             clone->objects[i].animation_morph_key_count = 0u;
+            clone->object_count++;
+            clone->objects[i].name = project_plan_strdup(plan->objects[i].name);
             if (plan->objects[i].name && !clone->objects[i].name) {
                 nmo_project_plan_destroy(clone);
                 NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                                  "failed to clone project object name");
             }
+            clone->objects[i].source_path =
+                project_plan_strdup(plan->objects[i].source_path);
             if (plan->objects[i].source_path &&
                 !clone->objects[i].source_path) {
                 nmo_project_plan_destroy(clone);
                 NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                                  "failed to clone project object source path");
             }
+            clone->objects[i].sound_file_path =
+                project_plan_strdup(plan->objects[i].sound_file_path);
             if (plan->objects[i].sound_file_path &&
                 !clone->objects[i].sound_file_path) {
                 nmo_project_plan_destroy(clone);
                 NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                                  "failed to clone project sound file path");
             }
+            clone->objects[i].sound_file_source_path =
+                project_plan_strdup(plan->objects[i].sound_file_source_path);
             if (plan->objects[i].sound_file_source_path &&
                 !clone->objects[i].sound_file_source_path) {
                 nmo_project_plan_destroy(clone);
@@ -676,7 +681,6 @@ nmo_status_t nmo_project_plan_clone(
             }
             clone->objects[i].animation_morph_key_count =
                 plan->objects[i].animation_morph_key_count;
-            clone->object_count++;
         }
     }
     if (plan->asset_count > 0u) {
@@ -691,9 +695,19 @@ nmo_status_t nmo_project_plan_clone(
         clone->asset_capacity = plan->asset_count;
         for (size_t i = 0u; i < plan->asset_count; ++i) {
             clone->assets[i] = plan->assets[i];
+            clone->assets[i].shared_material_name = NULL;
+            clone->assets[i].external_mesh_path = NULL;
+            clone->assets[i].external_mesh_source_path = NULL;
+            clone->assets[i].material_texture_path = NULL;
+            clone->assets[i].material_texture_source_path = NULL;
+            for (size_t slot = 0u; slot < 4u; ++slot) {
+                clone->assets[i].material_texture_paths[slot] = NULL;
+                clone->assets[i].material_texture_source_paths[slot] = NULL;
+            }
             clone->assets[i].obj_materials = NULL;
             clone->assets[i].obj_material_count = 0u;
             clone->assets[i].obj_material_capacity = 0u;
+            clone->asset_count++;
             clone->assets[i].shared_material_name =
                 project_plan_strdup(plan->assets[i].shared_material_name);
             if (plan->assets[i].shared_material_name &&
@@ -704,14 +718,14 @@ nmo_status_t nmo_project_plan_clone(
             }
             clone->assets[i].external_mesh_path =
                 project_plan_strdup(plan->assets[i].external_mesh_path);
-            clone->assets[i].external_mesh_source_path =
-                project_plan_strdup(plan->assets[i].external_mesh_source_path);
             if (plan->assets[i].external_mesh_path &&
                 !clone->assets[i].external_mesh_path) {
                 nmo_project_plan_destroy(clone);
                 NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                                  "failed to clone project external mesh path");
             }
+            clone->assets[i].external_mesh_source_path =
+                project_plan_strdup(plan->assets[i].external_mesh_source_path);
             if (plan->assets[i].external_mesh_source_path &&
                 !clone->assets[i].external_mesh_source_path) {
                 nmo_project_plan_destroy(clone);
@@ -720,14 +734,14 @@ nmo_status_t nmo_project_plan_clone(
             }
             clone->assets[i].material_texture_path =
                 project_plan_strdup(plan->assets[i].material_texture_path);
-            clone->assets[i].material_texture_source_path =
-                project_plan_strdup(plan->assets[i].material_texture_source_path);
             if (plan->assets[i].material_texture_path &&
                 !clone->assets[i].material_texture_path) {
                 nmo_project_plan_destroy(clone);
                 NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                                  "failed to clone project material texture path");
             }
+            clone->assets[i].material_texture_source_path =
+                project_plan_strdup(plan->assets[i].material_texture_source_path);
             if (plan->assets[i].material_texture_source_path &&
                 !clone->assets[i].material_texture_source_path) {
                 nmo_project_plan_destroy(clone);
@@ -737,9 +751,6 @@ nmo_status_t nmo_project_plan_clone(
             for (size_t slot = 0u; slot < 4u; ++slot) {
                 clone->assets[i].material_texture_paths[slot] =
                     project_plan_strdup(plan->assets[i].material_texture_paths[slot]);
-                clone->assets[i].material_texture_source_paths[slot] =
-                    project_plan_strdup(
-                        plan->assets[i].material_texture_source_paths[slot]);
                 if (plan->assets[i].material_texture_paths[slot] &&
                     !clone->assets[i].material_texture_paths[slot]) {
                     nmo_project_plan_destroy(clone);
@@ -748,6 +759,9 @@ nmo_status_t nmo_project_plan_clone(
                         NMO_SEVERITY_ERROR,
                         "failed to clone project material texture slot path");
                 }
+                clone->assets[i].material_texture_source_paths[slot] =
+                    project_plan_strdup(
+                        plan->assets[i].material_texture_source_paths[slot]);
                 if (plan->assets[i].material_texture_source_paths[slot] &&
                     !clone->assets[i].material_texture_source_paths[slot]) {
                     nmo_project_plan_destroy(clone);
@@ -775,6 +789,15 @@ nmo_status_t nmo_project_plan_clone(
                     nmo_project_material_spec_t *dst =
                         &clone->assets[i].obj_materials[j];
                     *dst = *src;
+                    dst->obj_material_name = NULL;
+                    dst->texture_path = NULL;
+                    dst->source_path = NULL;
+                    dst->texture_source_path = NULL;
+                    for (size_t slot = 0u; slot < 4u; ++slot) {
+                        dst->texture_paths[slot] = NULL;
+                        dst->texture_source_paths[slot] = NULL;
+                    }
+                    clone->assets[i].obj_material_count++;
                     dst->obj_material_name =
                         project_plan_strdup(src->obj_material_name);
                     if (src->obj_material_name && !dst->obj_material_name) {
@@ -783,19 +806,19 @@ nmo_status_t nmo_project_plan_clone(
                                          "failed to clone project OBJ material name");
                     }
                     dst->texture_path = project_plan_strdup(src->texture_path);
-                    dst->source_path = project_plan_strdup(src->source_path);
-                    dst->texture_source_path =
-                        project_plan_strdup(src->texture_source_path);
                     if (src->texture_path && !dst->texture_path) {
                         nmo_project_plan_destroy(clone);
                         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                                          "failed to clone project OBJ material texture path");
                     }
+                    dst->source_path = project_plan_strdup(src->source_path);
                     if (src->source_path && !dst->source_path) {
                         nmo_project_plan_destroy(clone);
                         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                                          "failed to clone project OBJ material source path");
                     }
+                    dst->texture_source_path =
+                        project_plan_strdup(src->texture_source_path);
                     if (src->texture_source_path && !dst->texture_source_path) {
                         nmo_project_plan_destroy(clone);
                         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
@@ -804,8 +827,6 @@ nmo_status_t nmo_project_plan_clone(
                     for (size_t slot = 0u; slot < 4u; ++slot) {
                         dst->texture_paths[slot] =
                             project_plan_strdup(src->texture_paths[slot]);
-                        dst->texture_source_paths[slot] =
-                            project_plan_strdup(src->texture_source_paths[slot]);
                         if (src->texture_paths[slot] &&
                             !dst->texture_paths[slot]) {
                             nmo_project_plan_destroy(clone);
@@ -814,6 +835,8 @@ nmo_status_t nmo_project_plan_clone(
                                 NMO_SEVERITY_ERROR,
                                 "failed to clone project OBJ material texture slot path");
                         }
+                        dst->texture_source_paths[slot] =
+                            project_plan_strdup(src->texture_source_paths[slot]);
                         if (src->texture_source_paths[slot] &&
                             !dst->texture_source_paths[slot]) {
                             nmo_project_plan_destroy(clone);
@@ -823,10 +846,8 @@ nmo_status_t nmo_project_plan_clone(
                                 "failed to clone project OBJ material texture slot source path");
                         }
                     }
-                    clone->assets[i].obj_material_count++;
                 }
             }
-            clone->asset_count++;
         }
     }
     if (plan->script_count > 0u) {
@@ -842,10 +863,11 @@ nmo_status_t nmo_project_plan_clone(
         for (size_t i = 0u; i < plan->script_count; ++i) {
             const project_script_record_t *src = &plan->scripts[i];
             project_script_record_t *dst = &clone->scripts[i];
+            clone->script_count++;
             dst->handle = src->handle;
             dst->object_handle = src->object_handle;
-            dst->name = project_plan_strdup(src->name);
             dst->active = src->active;
+            dst->name = project_plan_strdup(src->name);
             if (src->name && !dst->name) {
                 nmo_project_plan_destroy(clone);
                 NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
@@ -862,6 +884,7 @@ nmo_status_t nmo_project_plan_clone(
                 }
                 dst->step_capacity = src->step_count;
                 for (size_t j = 0u; j < src->step_count; ++j) {
+                    dst->step_count++;
                     dst->steps[j].kind = src->steps[j].kind;
                     dst->steps[j].message =
                         project_plan_strdup(src->steps[j].message);
@@ -870,10 +893,8 @@ nmo_status_t nmo_project_plan_clone(
                         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                                          "failed to clone project script step");
                     }
-                    dst->step_count++;
                 }
             }
-            clone->script_count++;
         }
     }
     for (size_t i = 0u; i < plan->shared_material_count; ++i) {
@@ -904,14 +925,23 @@ nmo_status_t nmo_project_plan_clone(
             clone->group_count++;
             dst->handle = src->handle;
             dst->name = project_plan_strdup(src->name);
+            if (src->name && !dst->name) {
+                nmo_project_plan_destroy(clone);
+                NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
+                                 "failed to clone project group name");
+            }
             dst->source_path = project_plan_strdup(src->source_path);
-            if ((src->name && !dst->name) ||
-                (src->source_path && !dst->source_path)) {
+            if (src->source_path && !dst->source_path) {
                 nmo_project_plan_destroy(clone);
                 NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                                  "failed to clone project group name");
             }
             if (src->member_count > 0u) {
+                if (src->member_count > SIZE_MAX / sizeof(*dst->members)) {
+                    nmo_project_plan_destroy(clone);
+                    NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
+                                     "project group member count overflow");
+                }
                 dst->members = (uint32_t *)malloc(
                     src->member_count * sizeof(*dst->members));
                 if (!dst->members) {
@@ -2043,13 +2073,17 @@ nmo_status_t nmo_project_plan_set_external_mesh(
                          "external mesh path is required");
     }
 
-    project_asset_record_t *asset = NULL;
-    NMO_RETURN_IF_ERROR(project_plan_find_or_add_asset(plan, object_handle, &asset));
-
     char *path_copy = project_plan_strdup(path);
     if (!path_copy) {
         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                          "failed to allocate external mesh path");
+    }
+
+    project_asset_record_t *asset = NULL;
+    nmo_status_t status = project_plan_find_or_add_asset(plan, object_handle, &asset);
+    if (status != NMO_OK) {
+        free(path_copy);
+        return status;
     }
 
     free(asset->external_mesh_path);
@@ -2063,9 +2097,6 @@ nmo_status_t nmo_project_plan_set_external_mesh_source_path(
     uint32_t object_handle,
     const char *source_path)
 {
-    project_asset_record_t *asset = NULL;
-    NMO_RETURN_IF_ERROR(project_plan_find_or_add_asset(plan, object_handle, &asset));
-
     char *source_copy = NULL;
     if (source_path) {
         source_copy = project_plan_strdup(source_path);
@@ -2074,6 +2105,14 @@ nmo_status_t nmo_project_plan_set_external_mesh_source_path(
                              "failed to allocate external mesh source path");
         }
     }
+
+    project_asset_record_t *asset = NULL;
+    nmo_status_t status = project_plan_find_or_add_asset(plan, object_handle, &asset);
+    if (status != NMO_OK) {
+        free(source_copy);
+        return status;
+    }
+
     free(asset->external_mesh_source_path);
     asset->external_mesh_source_path = source_copy;
     NMO_RETURN_OK();
@@ -2094,24 +2133,27 @@ static nmo_status_t project_plan_set_asset_texture_slot(
                          "material texture path is required");
     }
 
-    project_asset_record_t *asset = NULL;
-    NMO_RETURN_IF_ERROR(project_plan_find_or_add_asset(plan, object_handle, &asset));
-
     char *path_copy = project_plan_strdup(path);
-    if (!path_copy) {
+    char *alias_copy = slot == 0u ? project_plan_strdup(path) : NULL;
+    if (!path_copy || (slot == 0u && !alias_copy)) {
+        free(path_copy);
+        free(alias_copy);
         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                          "failed to allocate material texture path");
+    }
+
+    project_asset_record_t *asset = NULL;
+    nmo_status_t status = project_plan_find_or_add_asset(plan, object_handle, &asset);
+    if (status != NMO_OK) {
+        free(path_copy);
+        free(alias_copy);
+        return status;
     }
 
     free(asset->material_texture_paths[slot]);
     asset->material_texture_paths[slot] = path_copy;
     asset->has_material_texture_slots[slot] = true;
     if (slot == 0u) {
-        char *alias_copy = project_plan_strdup(path);
-        if (!alias_copy) {
-            NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
-                             "failed to allocate material texture alias path");
-        }
         free(asset->material_texture_path);
         asset->material_texture_path = alias_copy;
     }
@@ -2172,12 +2214,16 @@ nmo_status_t nmo_project_plan_set_object_shared_material(
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
                          "shared material name is required");
     }
-    project_asset_record_t *asset = NULL;
-    NMO_RETURN_IF_ERROR(project_plan_find_or_add_asset(plan, object_handle, &asset));
     char *name_copy = project_plan_strdup(material_name);
     if (!name_copy) {
         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                          "failed to allocate shared material name");
+    }
+    project_asset_record_t *asset = NULL;
+    nmo_status_t status = project_plan_find_or_add_asset(plan, object_handle, &asset);
+    if (status != NMO_OK) {
+        free(name_copy);
+        return status;
     }
     free(asset->shared_material_name);
     asset->shared_material_name = name_copy;
@@ -2206,25 +2252,31 @@ nmo_status_t nmo_project_plan_set_material_texture_slot_source_path(
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
                          "material texture slot must be in range 0..3");
     }
-    project_asset_record_t *asset = NULL;
-    NMO_RETURN_IF_ERROR(project_plan_find_or_add_asset(plan, object_handle, &asset));
 
     char *source_copy = NULL;
+    char *alias_copy = NULL;
     if (source_path) {
         source_copy = project_plan_strdup(source_path);
-        if (!source_copy) {
+        alias_copy = slot == 0u ? project_plan_strdup(source_path) : NULL;
+        if (!source_copy || (slot == 0u && !alias_copy)) {
+            free(source_copy);
+            free(alias_copy);
             NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                              "failed to allocate material texture source path");
         }
     }
+
+    project_asset_record_t *asset = NULL;
+    nmo_status_t status = project_plan_find_or_add_asset(plan, object_handle, &asset);
+    if (status != NMO_OK) {
+        free(source_copy);
+        free(alias_copy);
+        return status;
+    }
+
     free(asset->material_texture_source_paths[slot]);
     asset->material_texture_source_paths[slot] = source_copy;
     if (slot == 0u) {
-        char *alias_copy = project_plan_strdup(source_path);
-        if (source_path && !alias_copy) {
-            NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
-                             "failed to allocate material texture alias source path");
-        }
         free(asset->material_texture_source_path);
         asset->material_texture_source_path = alias_copy;
     }
@@ -2552,7 +2604,10 @@ static nmo_status_t project_plan_set_obj_material_texture_slot(
     }
 
     char *path_copy = project_plan_strdup(path);
-    if (!path_copy) {
+    char *alias_copy = slot == 0u ? project_plan_strdup(path) : NULL;
+    if (!path_copy || (slot == 0u && !alias_copy)) {
+        free(path_copy);
+        free(alias_copy);
         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                          "failed to allocate OBJ material texture path");
     }
@@ -2560,11 +2615,6 @@ static nmo_status_t project_plan_set_obj_material_texture_slot(
     asset->obj_materials[index].texture_paths[slot] = path_copy;
     asset->obj_materials[index].has_texture_slots[slot] = true;
     if (slot == 0u) {
-        char *alias_copy = project_plan_strdup(path);
-        if (!alias_copy) {
-            NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
-                             "failed to allocate OBJ material texture alias path");
-        }
         free((void *)asset->obj_materials[index].texture_path);
         asset->obj_materials[index].texture_path = alias_copy;
     }
@@ -2621,8 +2671,11 @@ nmo_status_t nmo_project_plan_set_obj_material_source_paths(
                          "failed to allocate OBJ material source path");
     }
     char *texture_source_copy = project_plan_strdup(texture_source_path);
-    if (texture_source_path && !texture_source_copy) {
+    char *texture_slot_source_copy = project_plan_strdup(texture_source_path);
+    if (texture_source_path && (!texture_source_copy || !texture_slot_source_copy)) {
         free(source_copy);
+        free(texture_source_copy);
+        free(texture_slot_source_copy);
         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                          "failed to allocate OBJ material texture source path");
     }
@@ -2631,13 +2684,7 @@ nmo_status_t nmo_project_plan_set_obj_material_source_paths(
     free((void *)asset->obj_materials[index].texture_source_paths[0]);
     asset->obj_materials[index].source_path = source_copy;
     asset->obj_materials[index].texture_source_path = texture_source_copy;
-    asset->obj_materials[index].texture_source_paths[0] =
-        project_plan_strdup(texture_source_path);
-    if (texture_source_path &&
-        !asset->obj_materials[index].texture_source_paths[0]) {
-        NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
-                         "failed to allocate OBJ material texture slot source path");
-    }
+    asset->obj_materials[index].texture_source_paths[0] = texture_slot_source_copy;
     NMO_RETURN_OK();
 }
 
