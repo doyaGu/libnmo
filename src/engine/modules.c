@@ -35,7 +35,6 @@ static const eng_manager_desc_t *const builtin_managers[] = {
     /* Animations load before characters; a copy takes an animation's state, then a kinematic
        chain's, then a character's */
     &eng_animations_desc,
-    &eng_kinematics_desc,
     &eng_characters_desc,
     &eng_floors_desc,
     &eng_grids_desc,

@@ -93,7 +93,6 @@ struct nmo_engine {
     eng_synchros_t synchros;
     eng_animations_t animations;
     eng_characters_t characters;
-    eng_kinematics_t kinematics;
     eng_map_t array_map, group_map, entity_map;
     /* CKObject::Show at run time: object -> its CK_OBJECT_VISIBLE and HIERACHICALHIDE flags */
     eng_map_t shown;

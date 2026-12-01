@@ -42,18 +42,16 @@ static nmo_object_id_t ik_live_body(const nmo_engine_t *engine, nmo_object_id_t 
 bool eng_kinematic_set_effectors(nmo_engine_t *engine, nmo_object_id_t chain,
     nmo_object_id_t start, nmo_object_id_t end)
 {
-    if (ik_chain(engine,chain) == NULL) return false;
-    int32_t index = eng_map_get(&engine->kinematics.map,chain);
-    if (index < 0) {
-        index = (int32_t)engine->kinematics.chains.count;
-        eng_kinematic_chain_t *entry = NULL;
-        if (!ENG_RUNTIME_PUSH(engine, engine->kinematics.chains, entry)) return false;
-        if (!eng_map_put(&engine->kinematics.map, chain, index)) {
-            engine->kinematics.chains.count--;
-            return false;
-        }
+    nmo_kinematicchain_state_t *state = ik_chain(engine,chain) != NULL
+        ? nmo_world_get_mut(engine->world, chain, NMO_CID_KINEMATICCHAIN) : NULL;
+    if (state == NULL) return false;
+    nmo_object_id_t bodies[2] = {ik_live_body(engine,start), ik_live_body(engine,end)};
+    nmo_ref_t *refs[2] = {&state->start_effector, &state->end_effector};
+    for (int i = 0; i < 2; i++) {
+        nmo_ref_t ref = nmo_ref_from_id(0);
+        *refs[i] = bodies[i] != 0 && nmo_world_ref_to(engine->world, chain, bodies[i], &ref) ? ref : nmo_ref_from_id(0);
     }
-    engine->kinematics.chains.data[index] = (eng_kinematic_chain_t){chain,ik_live_body(engine,start),ik_live_body(engine,end)};
+    state->has_chain_data = 1; /* the section that saves them */
     return true;
 }
 
@@ -62,33 +60,11 @@ bool eng_kinematic_effectors(const nmo_engine_t *engine, nmo_object_id_t chain,
 {
     const nmo_kinematicchain_state_t *state = ik_chain(engine,chain);
     if (state == NULL) return false;
-    int32_t index = eng_map_get(&engine->kinematics.map,chain);
-    const eng_kinematic_chain_t *runtime = index >= 0 ? &engine->kinematics.chains.data[index] : NULL;
-    if (start != NULL) *start = ik_live_body(engine,runtime != NULL ? runtime->start : nmo_world_ref(engine->world,chain,&state->start_effector));
-    if (end != NULL) *end = ik_live_body(engine,runtime != NULL ? runtime->end : nmo_world_ref(engine->world,chain,&state->end_effector));
+    if (start != NULL) *start = ik_live_body(engine,nmo_world_ref(engine->world,chain,&state->start_effector));
+    if (end != NULL) *end = ik_live_body(engine,nmo_world_ref(engine->world,chain,&state->end_effector));
     return true;
 }
 
-void eng_copy_kinematic_chain(nmo_engine_t *engine, nmo_object_id_t source,
-    nmo_object_id_t target, const nmo_object_id_t *originals, const nmo_object_id_t *copies, size_t count)
-{
-    if (eng_map_get(&engine->kinematics.map,source) < 0) return;
-    nmo_object_id_t start = 0, end = 0;
-    if (!eng_kinematic_effectors(engine,source,&start,&end)) return;
-    nmo_object_id_t remapped_start = start, remapped_end = end;
-    for (size_t i = 0; i < count; i++) {
-        if (originals[i] == start) remapped_start = copies[i];
-        if (originals[i] == end) remapped_end = copies[i];
-    }
-    eng_kinematic_set_effectors(engine,target,remapped_start,remapped_end);
-}
-
-static void free_kinematics(nmo_engine_t *engine, void *manager_state)
-{
-    (void)manager_state;
-    eng_storage_free(engine->region_storage, engine->kinematics.chains.data);
-    eng_map_release(&engine->kinematics.map);
-}
 
 static bool ik_finite(eng_vector_t p)
 {
@@ -587,27 +563,8 @@ bool nmo_engine_kinematic_set_position(nmo_engine_t *engine, nmo_object_id_t sta
 }
 
 /* The copy state of a kinematic chain (its kind's copy) */
-static nmo_status_t kinematics_copy_state(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
-                                         const eng_copy_t *set)
-{
-    eng_copy_kinematic_chain(engine, original, copy, set->originals, set->copies, set->count);
-    return NMO_OK;
-}
-
-static void kinematics_init(nmo_engine_t *engine, void *manager_state)
-{
-    (void)manager_state;
-    engine->kinematics.map.allocator = engine->region_storage;
-}
-
-const eng_manager_desc_t eng_kinematics_desc = {
-    .name = "kinematics",
-    .destroy = free_kinematics,
-    .init = kinematics_init,
-};
-
+/* A chain's effectors are the world's; a copy takes them, remapped, with the world's copy of its row */
 const eng_object_kind_t eng_kinematic_chain_kind = {
     .name = "kinematic chain",
     .class_id = NMO_CID_KINEMATICCHAIN,
-    .copy = kinematics_copy_state,
 };
