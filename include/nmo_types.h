@@ -15,7 +15,7 @@
 #include <stddef.h>
 #include <stdbool.h>
 
-#if !defined(__cplusplus) && !defined(alignof)
+#if !defined(__cplusplus) && !defined(__alignof_is_defined) && (!defined(__STDC_VERSION__) || __STDC_VERSION__ < 202311L) && !defined(alignof)
 #define alignof _Alignof
 #endif
 

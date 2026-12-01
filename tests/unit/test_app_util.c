@@ -201,6 +201,12 @@ TEST(app_util, text_escape_bytes) {
     ASSERT_NOT_NULL(escaped);
     ASSERT_STR_EQ("A\\x0AB\\xFF", escaped);
     free(escaped);
+
+    const char ctrl[] = {0x01, 0x7F, '\0'};
+    char *escaped_ctrl = nmo_text_escape_bytes(ctrl);
+    ASSERT_NOT_NULL(escaped_ctrl);
+    ASSERT_STR_EQ("\\x01\\x7F", escaped_ctrl);
+    free(escaped_ctrl);
 }
 
 TEST(app_util, text_copy_and_printf) {

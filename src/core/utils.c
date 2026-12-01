@@ -56,7 +56,10 @@ char *nmo_text_escape_bytes(const char *value) {
     }
 
     size_t len = strlen(value);
-    size_t max_len = len * 4 + 1;
+    if (len > (SIZE_MAX - 1u) / 4u) {
+        return NULL;
+    }
+    size_t max_len = len * 4u + 1u;
     char *out = (char *)malloc(max_len);
     if (!out) {
         return nmo_text_strdup_or_empty("");

@@ -75,7 +75,11 @@ static char *bytes_to_utf8_latin1(const unsigned char *bytes, size_t len) {
 
     size_t out_len = 0;
     for (size_t i = 0; i < len; ++i) {
-        out_len += (bytes[i] < 0x80) ? 1 : 2;
+        size_t add = (bytes[i] < 0x80) ? 1u : 2u;
+        if (out_len > SIZE_MAX - 1u - add) {
+            return NULL;
+        }
+        out_len += add;
     }
 
     char *out = (char *)malloc(out_len + 1);
@@ -176,6 +180,9 @@ yyjson_mut_val *nmo_json_make_str_safe(yyjson_mut_doc *doc, const char *str) {
         return yyjson_mut_strcpy(doc, str);
     }
 
+    if (slen > (SIZE_MAX - 1u) / 3u) {
+        return yyjson_mut_null(doc);
+    }
     const size_t cap = (slen * 3u) + 1u;
     char *buf = (char *)malloc(cap);
     if (!buf) {
