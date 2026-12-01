@@ -20,6 +20,23 @@ static const nmo_objectanimation_state_t *keyed_part(const nmo_engine_t *engine,
     return keyed_state(engine, id, NMO_CID_OBJECTANIMATION);
 }
 
+/* CKKeyedAnimation's root entity, the world's (CKAnimation's root_entity); 0 for none */
+static nmo_object_id_t keyed_root_entity(const nmo_engine_t *engine, nmo_object_id_t id)
+{
+    const nmo_animation_state_t *state = eng_animation_state(engine, id);
+    return state != NULL ? nmo_world_ref(engine->world, id, &state->root_entity) : 0;
+}
+
+static void keyed_set_root_entity(nmo_engine_t *engine, nmo_object_id_t id, nmo_object_id_t root)
+{
+    nmo_animation_state_t *state = eng_animation_state(engine, id) != NULL
+        ? nmo_world_get_mut(engine->world, id, NMO_CID_ANIMATION) : NULL;
+    if (state == NULL) return;
+    nmo_ref_t ref = nmo_ref_from_id(0);
+    state->root_entity = root != 0 && nmo_world_ref_to(engine->world, id, root, &ref) ? ref : nmo_ref_from_id(0);
+    state->has_root_entity = 1;
+}
+
 static eng_keyed_animation_t *keyed_runtime(nmo_engine_t *engine, nmo_object_id_t id)
 {
     const nmo_keyedanimation_state_t *state = keyed_state(engine, id, NMO_CID_KEYEDANIMATION);
@@ -30,7 +47,6 @@ static eng_keyed_animation_t *keyed_runtime(nmo_engine_t *engine, nmo_object_id_
         index = (int32_t)engine->animations.keyed.count;
         if (!ENG_RUNTIME_PUSH(engine, engine->animations.keyed, runtime)) return NULL;
         runtime->id = id;
-        runtime->root_entity = nmo_world_ref(engine->world, id, &state->base.root_entity);
         if (!eng_map_put(&engine->animations.keyed_map, id, index)) {
             engine->animations.keyed.count--;
             return NULL;
@@ -85,19 +101,17 @@ static void free_animations(nmo_engine_t *engine, void *manager_state)
 void eng_copy_animation(nmo_engine_t *engine, nmo_object_id_t source, nmo_object_id_t target,
                           const nmo_object_id_t *originals, const nmo_object_id_t *copies, size_t count)
 {
-    /* its step, playback settings, character, entity, merge factor and sources are the world's
-       copy of the row, which maps the references to the copies */
+    /* its step, playback settings, character, entity, merge factor, sources and root entity are
+       the world's copy of the row, which maps the references to the copies */
+    (void)originals; (void)copies; (void)count;
     int32_t from = eng_map_get(&engine->animations.keyed_map, source);
     int32_t to = eng_map_get(&engine->animations.keyed_map, target);
     if (from < 0 || to < 0) return;
     eng_keyed_animation_t snapshot = engine->animations.keyed.data[from];
     eng_keyed_animation_t *copy = &engine->animations.keyed.data[to];
     copy->offset = snapshot.offset;
-    copy->root_entity = snapshot.root_entity;
-    for (size_t i = 0; i < count; i++) {
-        if (originals[i] == copy->root_entity) { copy->root_entity = copies[i]; break; }
-    }
-    /* RCKKeyedAnimation::Copy invalidates the selected root channel. */
+    /* its root entity is the world's copy of the row; RCKKeyedAnimation::Copy invalidates the
+       selected root channel */
     copy->root_animation = 0;
     copy->sorted = false;
 }
@@ -140,11 +154,11 @@ static bool keyed_contains(const nmo_engine_t *engine, const nmo_keyedanimation_
 static nmo_object_id_t keyed_root(nmo_engine_t *engine, eng_keyed_animation_t *runtime,
                                    const nmo_keyedanimation_state_t *state)
 {
-    if (eng_entity_index(engine, runtime->root_entity) < 0) {
-        runtime->root_entity = keyed_hierarchy_root(engine, runtime->id, state);
+    if (eng_entity_index(engine, keyed_root_entity(engine, runtime->id)) < 0) {
+        keyed_set_root_entity(engine, runtime->id, keyed_hierarchy_root(engine, runtime->id, state));
         runtime->root_animation = 0;
     }
-    nmo_object_id_t root = runtime->root_entity;
+    nmo_object_id_t root = keyed_root_entity(engine, runtime->id);
     if (root == 0) return 0;
     if (runtime->root_animation != 0 &&
         keyed_contains(engine, state, runtime->id, runtime->root_animation) &&
@@ -186,11 +200,12 @@ bool eng_keyed_animation_update_root(nmo_engine_t *engine, nmo_object_id_t anima
     eng_keyed_animation_t *runtime = keyed_runtime(engine,animation);
     const nmo_keyedanimation_state_t *state = keyed_state(engine,animation,NMO_CID_KEYEDANIMATION);
     if (runtime == NULL || state == NULL) return false;
-    runtime->root_entity = keyed_hierarchy_root(engine,animation,state);
-    if (runtime->root_entity == 0 && eng_entity_index(engine,fallback) >= 0) runtime->root_entity = fallback;
+    nmo_object_id_t found = keyed_hierarchy_root(engine,animation,state);
+    if (found == 0 && eng_entity_index(engine,fallback) >= 0) found = fallback;
+    keyed_set_root_entity(engine, animation, found);
     runtime->root_animation = 0;
     runtime->sorted = false;
-    *root = runtime->root_entity;
+    *root = keyed_root_entity(engine, animation);
     return true;
 }
 
@@ -200,14 +215,15 @@ nmo_object_id_t eng_keyed_animation_root_entity(nmo_engine_t *engine, nmo_object
     const nmo_keyedanimation_state_t *state = keyed_state(engine,animation,NMO_CID_KEYEDANIMATION);
     if (runtime == NULL || state == NULL) return 0;
     keyed_root(engine,runtime,state);
-    return runtime->root_entity;
+    return keyed_root_entity(engine, animation);
 }
 
 bool eng_keyed_animation_set_root_entity(nmo_engine_t *engine, nmo_object_id_t animation, nmo_object_id_t root)
 {
     eng_keyed_animation_t *runtime = keyed_runtime(engine,animation);
     if (runtime == NULL || (root != 0 && eng_entity_index(engine,root) < 0)) return false;
-    runtime->root_entity = root; runtime->root_animation = 0; runtime->sorted = false;
+    keyed_set_root_entity(engine, animation, root);
+    runtime->root_animation = 0; runtime->sorted = false;
     return true;
 }
 
@@ -232,7 +248,7 @@ nmo_object_id_t eng_keyed_animation_part(nmo_engine_t *engine, nmo_object_id_t a
     eng_keyed_animation_t *runtime = keyed_runtime(engine,animation);
     const nmo_keyedanimation_state_t *state = keyed_state(engine,animation,NMO_CID_KEYEDANIMATION);
     if (runtime == NULL || state == NULL || entity == 0) return 0;
-    if (entity == runtime->root_entity) return eng_keyed_animation_root(engine,animation);
+    if (entity == keyed_root_entity(engine, animation)) return eng_keyed_animation_root(engine,animation);
     size_t count = runtime->sorted ? runtime->order.count : state->animation_count;
     for (size_t i = 0; i < count; i++) {
         nmo_object_id_t id = runtime->sorted ? runtime->order.data[i].id : nmo_world_ref(engine->world,animation,&state->animation_ids[i]);
@@ -271,8 +287,9 @@ void eng_animations_end_frame(nmo_engine_t *engine)
 static bool keyed_order(nmo_engine_t *engine, eng_keyed_animation_t *runtime,
                          const nmo_keyedanimation_state_t *state, nmo_object_id_t character, nmo_object_id_t floor)
 {
+    const nmo_object_id_t root_entity = keyed_root_entity(engine, runtime->id);
     bool changed = !runtime->sorted || runtime->members.count != state->animation_count ||
-        runtime->sort_character != character || runtime->sort_root != runtime->root_entity || runtime->sort_floor != floor;
+        runtime->sort_character != character || runtime->sort_root != root_entity || runtime->sort_floor != floor;
     for (uint32_t i = 0; !changed && i < state->animation_count; i++) {
         nmo_object_id_t id = nmo_world_ref(engine->world, runtime->id, &state->animation_ids[i]);
         if (runtime->members.data[i].id != id || runtime->members.data[i].entity != keyed_entity(engine, id)) changed = true;
@@ -294,7 +311,7 @@ static bool keyed_order(nmo_engine_t *engine, eng_keyed_animation_t *runtime,
         if (character != 0 && keyed_part(engine, id) != NULL) {
             contribution = -1e10f;
             if (entity != 0 && nmo_world_has(engine->world, entity) && eng_entity_index(engine, entity) >= 0) {
-                contribution = entity == runtime->root_entity || entity == floor ? 1e30f : eng_animation_contribution(engine, id);
+                contribution = entity == root_entity || entity == floor ? 1e30f : eng_animation_contribution(engine, id);
             }
         }
         runtime->order.data[runtime->order.count++] = (eng_animation_channel_t){id,contribution};
@@ -311,7 +328,7 @@ static bool keyed_order(nmo_engine_t *engine, eng_keyed_animation_t *runtime,
         }
     }
     runtime->sort_character = character;
-    runtime->sort_root = runtime->root_entity;
+    runtime->sort_root = root_entity;
     runtime->sort_floor = floor;
     runtime->sorted = true;
     return true;
@@ -323,7 +340,6 @@ void eng_keyed_animation_refresh(nmo_engine_t *engine, nmo_object_id_t animation
     const nmo_keyedanimation_state_t *state = keyed_state(engine,animation,NMO_CID_KEYEDANIMATION);
     if (index < 0 || state == NULL) return;
     eng_keyed_animation_t *runtime = &engine->animations.keyed.data[index];
-    runtime->root_entity = nmo_world_ref(engine->world,animation,&state->base.root_entity);
     runtime->root_animation = 0;
     runtime->sorted = runtime->ready = false;
 }

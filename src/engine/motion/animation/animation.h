@@ -44,7 +44,7 @@ typedef struct eng_animation_key_binding {
 } eng_animation_key_binding_t;
 
 typedef struct eng_keyed_animation {
-    nmo_object_id_t id, root_entity, root_animation;
+    nmo_object_id_t id, root_animation; /* the root entity is the world's */
     nmo_vector_t offset;
     bool ready;
     bool sorted;
