@@ -324,10 +324,10 @@ static bool eng_node_last(nmo_engine_t *engine, int32_t index)
     if (moveable & VX_MOVEABLE_RENDERFIRST) {
         return false;
     }
-    const eng_sprite3d_t *sprite = eng_sprite3d(engine, id);
-    if (sprite != NULL) {
-        eng_material_t *material = sprite->material != 0 && !eng_destroyed(engine, sprite->material)
-                                       ? eng_material(engine, sprite->material)
+    if (eng_sprite3d(engine, id) != NULL) {
+        nmo_object_id_t material_id = eng_sprite3d_material(engine, id);
+        eng_material_t *material = material_id != 0 && !eng_destroyed(engine, material_id)
+                                       ? eng_material(engine, material_id)
                                        : NULL;
         return material != NULL && material->desc.alpha_blend;
     }
@@ -391,7 +391,7 @@ static void eng_walk_nodes(nmo_engine_t *engine, int32_t parent, eng_scene_walk_
    RCKSprite3D's quad turned to the eye first (UpdateOrientation) */
 static bool eng_walk_in_view(nmo_engine_t *engine, int32_t index, const eng_scene_walk_t *walk)
 {
-    const eng_sprite3d_t *sprite = eng_sprite3d(engine, engine->entities.data[index].id);
+    const nmo_sprite3d_state_t *sprite = eng_sprite3d(engine, engine->entities.data[index].id);
     if (sprite == NULL || engine->entities.data[index].user_box) {
         return eng_entity_in_view_frustum(engine, index, walk->view, walk->frame->viewport, true);
     }
@@ -531,7 +531,7 @@ static void eng_box_z_extents(const eng_matrix_t *matrix, const eng_vector_t *mi
 static void eng_transparent_extents(nmo_engine_t *engine, eng_transparent_t *object, int32_t index,
                                     const nmo_engine_frame_t *frame, const eng_matrix_t *view_projection)
 {
-    const eng_sprite3d_t *sprite = eng_sprite3d(engine, object->entity);
+    const nmo_sprite3d_state_t *sprite = eng_sprite3d(engine, object->entity);
     if (sprite != NULL) {
         float corners[4][3];
         eng_sprite3d_corners(sprite, &engine->entities.data[index], frame->camera != 0 ? frame->view : NULL,

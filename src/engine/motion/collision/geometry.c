@@ -486,12 +486,10 @@ bool eng_collision_local_hierarchical_box(nmo_engine_t *engine, int32_t root, en
 bool eng_collision_entity_faces(nmo_engine_t *engine, nmo_object_id_t id, entity_faces_t *out)
 {
     memset(out, 0, sizeof(*out));
-    eng_sprite3d_t *sprite = eng_sprite3d(engine, id);
+    const nmo_sprite3d_state_t *sprite = eng_sprite3d(engine, id);
     if (sprite != NULL) {
-        const float corners[4][2] = {{sprite->min.x, sprite->min.y},
-                                     {sprite->min.x, sprite->max.y},
-                                     {sprite->max.x, sprite->max.y},
-                                     {sprite->max.x, sprite->min.y}};
+        const nmo_vector2_t min = sprite->box_min, max = sprite->box_max;
+        const float corners[4][2] = {{min.x, min.y}, {min.x, max.y}, {max.x, max.y}, {max.x, min.y}};
         for (int k = 0; k < 4; k++) {
             out->sprite[k].position = (nmo_vector_t){corners[k][0], corners[k][1], 0.0f};
         }

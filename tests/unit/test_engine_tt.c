@@ -2765,8 +2765,7 @@ TEST(engine_tt, sprite_blocks_place_the_sprites_and_read_the_uvs)
     ASSERT_TRUE(panel != 0 && sprite != 0);
     nmo_sprite3d_state_t *state = (nmo_sprite3d_state_t *)fixture_state(&f, sprite);
     state->has_data = 1;
-    state->half_width = 2.0f;
-    state->half_height = 3.0f;
+    nmo_sprite3d_state_set_size(state, (nmo_vector2_t){4.0f, 6.0f});
     f.script_id = fixture_add_script(&f, "Script", &f.script_in);
     fixture_begin_edit(&f);
     nmo_object_id_t old = started_block(&f, GUID_SET_2D_SPRITE_OLD, "Old");
@@ -2810,12 +2809,12 @@ TEST(engine_tt, sprite_blocks_place_the_sprites_and_read_the_uvs)
     ASSERT_FLOAT_EQ(0.75f, read.right, 0.0f);
     ASSERT_FLOAT_EQ(0.5f, read.bottom, 0.0f);
     /* The 3D one: sized 4 x 2, then the box moved to the offset with its size kept */
-    const eng_sprite3d_t *placed_sprite = eng_sprite3d(f.engine, sprite);
+    const nmo_sprite3d_state_t *placed_sprite = eng_sprite3d(f.engine, sprite);
     ASSERT_TRUE(placed_sprite != NULL);
-    ASSERT_FLOAT_EQ(-1.0f, placed_sprite->min.x, 1e-6f);
-    ASSERT_FLOAT_EQ(3.0f, placed_sprite->max.x, 1e-6f);
-    ASSERT_FLOAT_EQ(-1.0f, placed_sprite->min.y, 1e-6f);
-    ASSERT_FLOAT_EQ(1.0f, placed_sprite->max.y, 1e-6f);
+    ASSERT_FLOAT_EQ(-1.0f, placed_sprite->box_min.x, 1e-6f);
+    ASSERT_FLOAT_EQ(3.0f, placed_sprite->box_max.x, 1e-6f);
+    ASSERT_FLOAT_EQ(-1.0f, placed_sprite->box_min.y, 1e-6f);
+    ASSERT_FLOAT_EQ(1.0f, placed_sprite->box_max.y, 1e-6f);
     ASSERT_FLOAT_EQ(0.9f, placed_sprite->uv_rect.right, 0.0f);
     ASSERT_FLOAT_EQ(0.2f, placed_sprite->uv_rect.top, 0.0f);
     eng_vector_t at = eng_entity_position(f.engine, eng_entity_index(f.engine, sprite), -1);

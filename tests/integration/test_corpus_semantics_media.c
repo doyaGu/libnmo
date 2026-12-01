@@ -98,7 +98,7 @@
     X(SPR_TRANSPARENCY, "sprite: file mode always stores transparency, slot and save options") \
     X(S3D_DATA, "sprite3d: the data section is always stored") \
     X(S3D_MODE, "sprite3d: mode is VXSPRITE3D_BILLBOARD..ORIENTABLE") \
-    X(S3D_SIZE, "sprite3d: half width and half height are finite and positive") \
+    X(S3D_SIZE, "sprite3d: the box size is finite and positive") \
     X(S3D_MAPPING, "sprite3d: offset and uv mapping are finite") \
     X(S3D_MATERIAL, "sprite3d: the material reference resolves to a CKMaterial") \
     X(SND_SAVE_OPTIONS, "wave sound: save options are CKSOUND_EXTERNAL..USEGLOBAL") \
@@ -769,9 +769,10 @@ static void check_sprite3d(const site_t *site, const nmo_sprite3d_state_t *s)
     CHECK(site, INV_S3D_MODE, s->mode <= VXSPRITE3D_ORIENTABLE, "mode %u", (unsigned)s->mode);
     /* Save writes half the box extent "(Max.x - Min.x) * 0.5", which SetSize
        builds as size * 0.5 for the quad FillBatch lays out. */
+    const nmo_vector2_t size = nmo_sprite3d_state_size(s);
     CHECK(site, INV_S3D_SIZE,
-          isfinite(s->half_width) && isfinite(s->half_height) && s->half_width > 0.0f && s->half_height > 0.0f,
-          "half size %g x %g", (double)s->half_width, (double)s->half_height);
+          isfinite(size.x) && isfinite(size.y) && size.x > 0.0f && size.y > 0.0f,
+          "size %g x %g", (double)size.x, (double)size.y);
     CHECK(site, INV_S3D_MAPPING,
           isfinite(s->offset.x) && isfinite(s->offset.y) && finite_rect(&s->uv_rect),
           "offset %g,%g uv %g,%g,%g,%g", (double)s->offset.x, (double)s->offset.y,

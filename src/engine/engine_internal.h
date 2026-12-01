@@ -153,7 +153,6 @@ struct nmo_engine {
     eng_textures_t textures;
     eng_materials_t materials;
     eng_meshes_t meshes;
-    eng_sprites3d_t sprites3d;
     eng_entities2d_t entities2d;
     eng_lights_t lights;
     eng_cameras_t cameras;

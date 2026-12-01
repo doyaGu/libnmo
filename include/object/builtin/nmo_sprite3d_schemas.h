@@ -30,12 +30,30 @@ typedef struct nmo_sprite3d_state {
 
     uint8_t has_data;
     uint32_t mode;
-    float half_width;
-    float half_height;
+    /* CKSprite3D's local box in x and y (its z is 0). SetSize lays the size
+       around the offset, from (offset - 1) * size / 2 to (offset + 1) * size / 2,
+       so a negative size keeps its sign. The file stores half the box's extent. */
+    nmo_vector2_t box_min;
+    nmo_vector2_t box_max;
     nmo_vector2_t offset;
     nmo_rect_t uv_rect;
     nmo_ref_t material;
+
+    /* The half size the SPRITE3DDATA section held. Half the box's extent can
+       differ from it in the last bit, so it is written back while the box is
+       the one it gives at the current offset. */
+    uint8_t has_raw_half_size;
+    nmo_vector2_t raw_half_size;
 } nmo_sprite3d_state_t;
+
+/** RCKSprite3D::SetSize: the box takes `size` around the current offset. */
+NMO_API void nmo_sprite3d_state_set_size(nmo_sprite3d_state_t *state, nmo_vector2_t size);
+
+/** RCKSprite3D::SetOffset: the box keeps its size around the new offset. */
+NMO_API void nmo_sprite3d_state_set_offset(nmo_sprite3d_state_t *state, nmo_vector2_t offset);
+
+/** RCKSprite3D::GetSize: the box's extent. */
+NMO_API nmo_vector2_t nmo_sprite3d_state_size(const nmo_sprite3d_state_t *state);
 
 NMO_API nmo_status_t nmo_sprite3d_deserialize(
     void *instance,

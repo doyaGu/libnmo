@@ -10125,11 +10125,11 @@ TEST(chunk_id_remap, sprite3d_unresolved_material_round_trips_raw_id) {
         &failed.base.base.base, NULL, NULL));
     ASSERT_EQ(NMO_OK, nmo_beobject_script_array_append(
         &failed.base.base.base.scripts, 899));
-    failed.half_width = 9.0f;
+    failed.box_max.x = 9.0f;
     failed.material = nmo_ref_from_raw(623);
     ASSERT_EQ(NMO_ERR_TRUNCATED_CHUNK, nmo_sprite3d_deserialize(
         &failed, truncated, NULL, &deserialize_context));
-    ASSERT_EQ(9.0f, failed.half_width);
+    ASSERT_EQ(9.0f, failed.box_max.x);
     ASSERT_EQ(623u, failed.material.raw_id);
     ASSERT_EQ(NMO_REF_UNRESOLVED, failed.material.state);
     ASSERT_EQ(899u, nmo_beobject_script_array_get_id(
@@ -10156,7 +10156,7 @@ TEST(chunk_id_remap, sprite3d_unresolved_material_round_trips_raw_id) {
     nmo_chunk_set_file_context(cross_section, &read_context);
     ASSERT_EQ(NMO_ERR_TRUNCATED_CHUNK, nmo_sprite3d_deserialize(
         &failed, cross_section, NULL, &deserialize_context));
-    ASSERT_EQ(9.0f, failed.half_width);
+    ASSERT_EQ(9.0f, failed.box_max.x);
     ASSERT_EQ(623u, failed.material.raw_id);
     ASSERT_EQ(NMO_REF_UNRESOLVED, failed.material.state);
     ASSERT_EQ(899u, nmo_beobject_script_array_get_id(
@@ -10188,7 +10188,7 @@ TEST(chunk_id_remap, sprite3d_unresolved_material_round_trips_raw_id) {
         ASSERT_EQ(NMO_OK, nmo_sprite3d_deserialize(&extra_12, trailing, NULL, &deserialize_context));
         nmo_sprite3d_vtable.destroy(&extra_12, NULL, NULL);
     }
-    ASSERT_EQ(9.0f, failed.half_width);
+    ASSERT_EQ(9.0f, failed.box_max.x);
     ASSERT_EQ(623u, failed.material.raw_id);
     ASSERT_EQ(NMO_REF_UNRESOLVED, failed.material.state);
     ASSERT_EQ(899u, nmo_beobject_script_array_get_id(
@@ -11218,8 +11218,10 @@ TEST(chunk_id_remap, scalar_ref_sections_do_not_publish_truncated_state) {
     ASSERT_NE(NMO_OK, nmo_sprite3d_deserialize(
         &sprite, sprite_chunk, NULL, &deserialize_context));
     ASSERT_TRUE(sprite.has_data);
-    ASSERT_EQ(1.0f, sprite.half_width);
-    ASSERT_EQ(1.0f, sprite.half_height);
+    ASSERT_EQ(-1.0f, sprite.box_min.x);
+    ASSERT_EQ(-1.0f, sprite.box_min.y);
+    ASSERT_EQ(1.0f, sprite.box_max.x);
+    ASSERT_EQ(1.0f, sprite.box_max.y);
     ASSERT_EQ(NMO_REF_NONE, sprite.material.state);
     ASSERT_EQ(NMO_OBJECT_ID_NONE, sprite.material.raw_id);
     nmo_sprite3d_vtable.destroy(&sprite, NULL, NULL);
@@ -12499,8 +12501,7 @@ TEST(chunk_id_remap, sprite3d_copy_preserves_inherited_and_own_state) {
         _Alignof(nmo_ref_t));
     ASSERT_NOT_NULL(source.base.mesh_ids);
     source.base.mesh_ids[0] = nmo_ref_from_raw(201);
-    source.half_width = 2.0f;
-    source.half_height = 3.0f;
+    nmo_sprite3d_state_set_size(&source, (nmo_vector2_t){4.0f, 6.0f});
     source.material = nmo_ref_from_raw(301);
 
     nmo_type_descriptor_t sprite_type = {

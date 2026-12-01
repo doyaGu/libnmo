@@ -18,53 +18,49 @@
 #include <math.h>
 #include <string.h>
 
-void eng_sprite3d_from_state(const nmo_engine_t *engine, nmo_object_id_t id,
-    const nmo_sprite3d_state_t *state, eng_sprite3d_t *out)
+const nmo_sprite3d_state_t *eng_sprite3d(const nmo_engine_t *engine, nmo_object_id_t id)
 {
-    *out = (eng_sprite3d_t){.id=id, .material=state->has_data ? nmo_world_ref(engine->world,id,&state->material) : 0,
-        .mode=state->mode, .offset=state->offset, .uv_rect=state->uv_rect,
-        .min={(state->offset.x-1)*state->half_width, (state->offset.y-1)*state->half_height},
-        .max={(state->offset.x+1)*state->half_width, (state->offset.y+1)*state->half_height}};
+    return nmo_world_get(engine->world, id, NMO_CID_SPRITE3D);
 }
 
-eng_sprite3d_t *eng_sprite3d(nmo_engine_t *engine, nmo_object_id_t id)
+nmo_sprite3d_state_t *eng_sprite3d_mut(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    if (eng_destroyed(engine, id)) return NULL;
-    const nmo_sprite3d_state_t *state = nmo_world_get(engine->world, id, NMO_CID_SPRITE3D);
-    if (state == NULL) return NULL;
-    int32_t index = eng_map_get(&engine->sprites3d.sprite_3d_map,id);
-    if (index >= 0) return &engine->sprites3d.sprites_3d.data[index];
-    eng_sprite3d_t *sprite = NULL;
-    index = (int32_t)engine->sprites3d.sprites_3d.count;
-    if (!ENG_RUNTIME_PUSH(engine, engine->sprites3d.sprites_3d,sprite)) return NULL;
-    if (!eng_map_put(&engine->sprites3d.sprite_3d_map,id,index)) {
-        engine->sprites3d.sprites_3d.count--;
-        return NULL;
-    }
-    eng_sprite3d_from_state(engine,id,state,sprite);
+    nmo_sprite3d_state_t *sprite = nmo_world_get_mut(engine->world, id, NMO_CID_SPRITE3D);
+    if (sprite != NULL) sprite->has_data = 1; /* RCKSprite3D::Save writes it unconditionally */
     return sprite;
+}
+
+nmo_object_id_t eng_sprite3d_material(const nmo_engine_t *engine, nmo_object_id_t id)
+{
+    const nmo_sprite3d_state_t *sprite = eng_sprite3d(engine, id);
+    return sprite != NULL ? nmo_world_ref(engine->world, id, &sprite->material) : 0;
+}
+
+bool eng_sprite3d_set_material(nmo_engine_t *engine, nmo_object_id_t id, nmo_object_id_t material)
+{
+    nmo_sprite3d_state_t *sprite = eng_sprite3d_mut(engine, id);
+    if (sprite == NULL) return false;
+    nmo_ref_t ref = nmo_ref_from_id(0);
+    sprite->material = material != 0 && nmo_world_ref_to(engine->world, id, material, &ref)
+        ? ref : nmo_ref_from_id(0);
+    return true;
 }
 
 bool eng_sprite3d_set_size(nmo_engine_t *engine, nmo_object_id_t id, nmo_vector2_t size)
 {
-    eng_sprite3d_t *sprite = eng_sprite3d(engine,id);
+    nmo_sprite3d_state_t *sprite = eng_sprite3d_mut(engine, id);
     if (sprite == NULL) return false;
-    float half_width = size.x*.5f, half_height = size.y*.5f;
-    sprite->min = (nmo_vector2_t){(sprite->offset.x-1)*half_width, (sprite->offset.y-1)*half_height};
-    sprite->max = (nmo_vector2_t){(sprite->offset.x+1)*half_width, (sprite->offset.y+1)*half_height};
+    nmo_sprite3d_state_set_size(sprite, size);
     return true;
 }
 
 bool nmo_engine_sprite3d_get(nmo_engine_t *engine, nmo_object_id_t id,
                              nmo_vector2_t *out_size, nmo_object_id_t *out_material)
 {
-    const eng_sprite3d_t *sprite = engine != NULL ? eng_sprite3d(engine, id) : NULL;
+    const nmo_sprite3d_state_t *sprite = engine != NULL ? eng_sprite3d(engine, id) : NULL;
     if (sprite == NULL) return false;
-    if (out_size != NULL) {
-        *out_size = (nmo_vector2_t){sprite->max.x - sprite->min.x,
-                                    sprite->max.y - sprite->min.y};
-    }
-    if (out_material != NULL) *out_material = sprite->material;
+    if (out_size != NULL) *out_size = nmo_sprite3d_state_size(sprite);
+    if (out_material != NULL) *out_material = eng_sprite3d_material(engine, id);
     return true;
 }
 
@@ -81,37 +77,16 @@ nmo_object_id_t nmo_engine_sprite3d_create(nmo_engine_t *engine, const char *nam
 bool nmo_engine_sprite3d_set_material(nmo_engine_t *engine, nmo_object_id_t id,
     nmo_object_id_t material)
 {
-    eng_sprite3d_t *sprite = engine != NULL ? eng_sprite3d(engine, id) : NULL;
-    if (sprite == NULL) return false;
-    sprite->material = material;
-    return true;
+    return engine != NULL && eng_sprite3d_set_material(engine, id, material);
 }
 
 /* CKSprite3D::SetOffset: the box keeps its size around the new offset. */
 bool eng_sprite3d_set_offset(nmo_engine_t *engine, nmo_object_id_t id, nmo_vector2_t offset)
 {
-    eng_sprite3d_t *sprite = eng_sprite3d(engine, id);
-    if (sprite == NULL) {
-        return false;
-    }
-    float half_width = (sprite->max.x - sprite->min.x) * 0.5f;
-    float half_height = (sprite->max.y - sprite->min.y) * 0.5f;
-    sprite->offset = offset;
-    sprite->min = (nmo_vector2_t){(offset.x - 1.0f) * half_width, (offset.y - 1.0f) * half_height};
-    sprite->max = (nmo_vector2_t){(offset.x + 1.0f) * half_width, (offset.y + 1.0f) * half_height};
+    nmo_sprite3d_state_t *sprite = eng_sprite3d_mut(engine, id);
+    if (sprite == NULL) return false;
+    nmo_sprite3d_state_set_offset(sprite, offset);
     return true;
-}
-
-static void eng_copy_sprite3d(nmo_engine_t *engine, nmo_object_id_t source, nmo_object_id_t target,
-    const nmo_object_id_t *originals, const nmo_object_id_t *copies, size_t count)
-{
-    const eng_sprite3d_t *sprite = eng_sprite3d(engine,source);
-    if (sprite == NULL) return;
-    eng_sprite3d_t saved = *sprite;
-    eng_sprite3d_t *copy = eng_sprite3d(engine,target);
-    if (copy == NULL) return;
-    *copy = saved; copy->id = target;
-    for (size_t i = 0; i < count; i++) if (copy->material == originals[i]) { copy->material = copies[i]; break; }
 }
 
 /* ============================================================================
@@ -133,7 +108,7 @@ static void eng_normalize3(float v[3])
  * its UV rectangle, with its material's diffuse color (CallSprite3DBatches).
  */
 /* The sprite's quad in the world, oriented as UpdateOrientation turns it toward `camera` */
-void eng_sprite3d_corners(const eng_sprite3d_t *state, const eng_entity_t *entity, const float camera[16],
+void eng_sprite3d_corners(const nmo_sprite3d_state_t *state, const eng_entity_t *entity, const float camera[16],
                           float corners[4][3])
 {
     float x[3] = {entity->world.m[0][0], entity->world.m[0][1], entity->world.m[0][2]};
@@ -152,7 +127,8 @@ void eng_sprite3d_corners(const eng_sprite3d_t *state, const eng_entity_t *entit
         eng_normalize3(x);
         y[0] = 0.0f, y[1] = 1.0f, y[2] = 0.0f;
     }
-    float width = state->max.x-state->min.x, height = state->max.y-state->min.y;
+    const nmo_vector2_t size = nmo_sprite3d_state_size(state);
+    float width = size.x, height = size.y;
     float ox = (state->offset.x - 1.0f) * 0.5f, oy = (state->offset.y - 1.0f) * 0.5f;
     float base[3];
     for (int c = 0; c < 3; c++) {
@@ -168,9 +144,9 @@ void eng_sprite3d_corners(const eng_sprite3d_t *state, const eng_entity_t *entit
 
 bool eng_draw_sprite3d(nmo_engine_t *engine, const eng_entity_t *entity, const float camera[16])
 {
-    const eng_sprite3d_t *state = eng_sprite3d(engine,entity->id);
+    const nmo_sprite3d_state_t *state = eng_sprite3d(engine, entity->id);
     if (state == NULL) return false;
-    nmo_object_id_t material_id = state->material;
+    nmo_object_id_t material_id = eng_sprite3d_material(engine, entity->id);
     eng_material_t *material = material_id != 0 && !eng_destroyed(engine, material_id)
         ? eng_material(engine, material_id) : NULL;
     if (material == NULL) {
@@ -211,23 +187,36 @@ bool eng_draw_sprite3d(nmo_engine_t *engine, const eng_entity_t *entity, const f
 
 void nmo_engine_sprite3d_set_mode(nmo_engine_t *engine, nmo_object_id_t id, uint32_t mode)
 {
-    eng_sprite3d_t *sprite = eng_sprite3d(engine, id);
-    if (sprite != NULL) {
-        sprite->mode = mode;
-    }
+    nmo_sprite3d_state_t *sprite = engine != NULL ? eng_sprite3d_mut(engine, id) : NULL;
+    if (sprite != NULL) sprite->mode = mode;
 }
 
 bool nmo_engine_sprite3d_exists(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    return eng_sprite3d(engine, id) != NULL;
+    return engine != NULL && eng_sprite3d(engine, id) != NULL;
 }
 
-/* A 3D sprite's members in a saved object state */
+/* A 3D sprite's members in a saved object state (RCKSprite3D::Load reads them back) */
+typedef struct sprite3d_saved {
+    uint32_t mode;
+    nmo_vector2_t box_min, box_max, offset;
+    nmo_rect_t uv_rect;
+    nmo_object_id_t material; /* 0 for none */
+} sprite3d_saved_t;
+
+static void save_sprite3d(const nmo_sprite3d_state_t *sprite, nmo_object_id_t material,
+                          sprite3d_saved_t *saved)
+{
+    *saved = (sprite3d_saved_t){.mode = sprite->mode, .box_min = sprite->box_min,
+        .box_max = sprite->box_max, .offset = sprite->offset, .uv_rect = sprite->uv_rect,
+        .material = material};
+}
+
 static nmo_status_t sprite3d_capture(nmo_engine_t *engine, nmo_object_id_t id, void *saved)
 {
-    const eng_sprite3d_t *sprite = eng_sprite3d(engine, id);
+    const nmo_sprite3d_state_t *sprite = eng_sprite3d(engine, id);
     if (sprite == NULL) return NMO_ERR_NOT_FOUND;
-    *(eng_sprite3d_t *)saved = *sprite;
+    save_sprite3d(sprite, eng_sprite3d_material(engine, id), saved);
     return NMO_OK;
 }
 
@@ -237,14 +226,21 @@ static nmo_status_t sprite3d_read(nmo_engine_t *engine, const eng_state_source_t
     if (sprite == NULL || nmo_chunk_seek_identifier(source->chunk, CK_STATESAVE_SPRITE3DDATA) != NMO_OK) {
         return NMO_ERR_NOT_FOUND;
     }
-    eng_sprite3d_from_state(engine, source->id, sprite, saved);
+    save_sprite3d(sprite, eng_state_source_ref(source, &sprite->material), saved);
     return NMO_OK;
 }
 
-static void sprite3d_apply(nmo_engine_t *engine, nmo_object_id_t id, const void *saved)
+static void sprite3d_apply(nmo_engine_t *engine, nmo_object_id_t id, const void *data)
 {
-    eng_sprite3d_t *sprite = eng_sprite3d(engine, id);
-    if (sprite != NULL) *sprite = *(const eng_sprite3d_t *)saved;
+    const sprite3d_saved_t *saved = data;
+    nmo_sprite3d_state_t *sprite = eng_sprite3d_mut(engine, id);
+    if (sprite == NULL) return;
+    sprite->mode = saved->mode;
+    sprite->box_min = saved->box_min;
+    sprite->box_max = saved->box_max;
+    sprite->offset = saved->offset;
+    sprite->uv_rect = saved->uv_rect;
+    eng_sprite3d_set_material(engine, id, saved->material);
 }
 
 /* RCKSprite3D::PrepareDependencies: its material */
@@ -252,56 +248,39 @@ static void sprite3d_prepare_dependencies(nmo_engine_t *engine, eng_copy_prepare
                                           nmo_object_id_t id, nmo_class_id_t class_id)
 {
     (void)class_id;
-    const nmo_sprite3d_state_t *sprite = nmo_world_get(engine->world, id, NMO_CID_SPRITE3D);
+    const nmo_sprite3d_state_t *sprite = eng_sprite3d(engine, id);
     if (sprite != NULL && (eng_copy_prepare_dependencies(prepare, NMO_CID_SPRITE3D) & 1u)) {
         eng_copy_prepare_ref(prepare, &sprite->material);
     }
 }
 
-static nmo_status_t sprite3d_copy(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
-                                 const eng_copy_t *set)
+/* RCKSprite3D::Copy and RemapDependencies: the copy's state is the original's (the world copied
+   it), and its material the original's material's copy when there is one */
+static void sprite3d_remap_dependencies(nmo_engine_t *engine, nmo_object_id_t original,
+                                        nmo_object_id_t copy, const eng_copy_t *set)
 {
-    eng_copy_sprite3d(engine, original, copy, set->originals, set->copies, set->count);
-    return NMO_OK;
+    if (eng_sprite3d(engine, original) == NULL) return;
+    eng_sprite3d_set_material(engine, copy, eng_copy_remap(set, eng_sprite3d_material(engine, original), true));
 }
 
 /* A 3D sprite's quad, flat in its own space */
 static bool sprite3d_local_box(nmo_engine_t *engine, nmo_object_id_t id, nmo_vector_t *min, nmo_vector_t *max)
 {
-    const eng_sprite3d_t *sprite = eng_sprite3d(engine, id);
+    const nmo_sprite3d_state_t *sprite = eng_sprite3d(engine, id);
     if (sprite == NULL) return false;
-    *min = (nmo_vector_t){sprite->min.x, sprite->min.y, 0};
-    *max = (nmo_vector_t){sprite->max.x, sprite->max.y, 0};
+    *min = (nmo_vector_t){sprite->box_min.x, sprite->box_min.y, 0};
+    *max = (nmo_vector_t){sprite->box_max.x, sprite->box_max.y, 0};
     return true;
 }
 
 const eng_object_kind_t eng_sprite3d_kind = {
     .name = "3d sprite",
     .class_id = NMO_CID_SPRITE3D,
-    .saved_size = sizeof(eng_sprite3d_t),
+    .saved_size = sizeof(sprite3d_saved_t),
     .capture = sprite3d_capture,
     .read = sprite3d_read,
     .apply = sprite3d_apply,
     .prepare_dependencies = sprite3d_prepare_dependencies,
-    .copy = sprite3d_copy,
+    .remap_dependencies = sprite3d_remap_dependencies,
     .local_box = sprite3d_local_box,
-};
-
-static void sprites3d_init(nmo_engine_t *engine, void *manager_state)
-{
-    (void)manager_state;
-    engine->sprites3d.sprite_3d_map.allocator = engine->region_storage;
-}
-
-static void free_sprites3d(nmo_engine_t *engine, void *manager_state)
-{
-    (void)manager_state;
-    eng_storage_free(engine->region_storage, engine->sprites3d.sprites_3d.data);
-    eng_map_release(&engine->sprites3d.sprite_3d_map);
-}
-
-const eng_manager_desc_t eng_sprites3d_desc = {
-    .name = "3d sprites",
-    .init = sprites3d_init,
-    .destroy = free_sprites3d,
 };

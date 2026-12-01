@@ -14,13 +14,11 @@ bool nmo_engine_entity_set_prelit_colors(nmo_engine_t *engine, nmo_object_id_t e
                                          uint32_t specular)
 {
     if (engine == NULL || entity == 0) return false;
-    eng_sprite3d_t *sprite =
-        nmo_world_class(engine->world, entity) == NMO_CID_SPRITE3D ? eng_sprite3d(engine, entity) : NULL;
-    if (sprite != NULL) {
+    if (nmo_world_class(engine->world, entity) == NMO_CID_SPRITE3D && eng_sprite3d(engine, entity) != NULL) {
         nmo_color_t color, highlight;
         nmo_color_from_argb32_vx(diffuse, &color);
         nmo_color_from_argb32_vx(specular, &highlight);
-        nmo_engine_material_set_colors(engine, sprite->material, &color, &highlight);
+        nmo_engine_material_set_colors(engine, eng_sprite3d_material(engine, entity), &color, &highlight);
     } else {
         eng_mesh_copy_t *mesh = eng_mesh_copy(engine, nmo_engine_entity_mesh_id(engine, entity));
         if (mesh == NULL) return false;

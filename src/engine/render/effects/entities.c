@@ -14,7 +14,7 @@
 
 int32_t nmo_engine_sprite3d_select_angle(nmo_engine_t *engine, nmo_object_id_t sprite_id, int32_t count, bool mirror)
 {
-    eng_sprite3d_t *sprite = eng_sprite3d(engine, sprite_id);
+    nmo_sprite3d_state_t *sprite = eng_sprite3d_mut(engine, sprite_id);
     int32_t at = eng_entity_index(engine, sprite_id);
     if (sprite == NULL || at < 0) {
         return 0;
@@ -96,7 +96,7 @@ static void make_transparent(nmo_engine_t *engine, nmo_object_id_t id, int32_t s
             make_transparent(engine, eng_character_bodypart(engine, id, i), source, dest, alpha);
         }
     } else if (eng_sprite3d(engine, id) != NULL) {
-        transparent_material(engine, eng_sprite3d(engine, id)->material, source, dest, alpha);
+        transparent_material(engine, eng_sprite3d_material(engine, id), source, dest, alpha);
     } else {
         const nmo_3dentity_state_t *state = nmo_world_get(engine->world, id, NMO_CID_3DENTITY);
         for (uint32_t m = 0; state != NULL && m < state->mesh_count; m++) {

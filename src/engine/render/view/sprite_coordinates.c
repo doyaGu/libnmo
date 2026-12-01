@@ -60,6 +60,6 @@ void nmo_engine_sprite3d_set_offset(nmo_engine_t *engine, nmo_object_id_t id, nm
 
 void nmo_engine_sprite3d_set_uv_rect(nmo_engine_t *engine, nmo_object_id_t id, nmo_rect_t rect)
 {
-    eng_sprite3d_t *sprite = eng_sprite3d(engine, id);
+    nmo_sprite3d_state_t *sprite = eng_sprite3d_mut(engine, id);
     if (sprite != NULL) sprite->uv_rect = rect;
 }

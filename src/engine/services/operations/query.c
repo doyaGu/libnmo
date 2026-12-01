@@ -1765,8 +1765,7 @@ static nmo_status_t op_get_material_sprite3d(nmo_engine_t *engine, eng_param_t *
                                              eng_param_t *src2, eng_param_t *out)
 {
     (void)src2;
-    const eng_sprite3d_t *sprite = param_id(src1) != 0 ? eng_sprite3d(engine, param_id(src1)) : NULL;
-    return write_u32(engine, out, sprite != NULL ? sprite->material : 0u);
+    return write_u32(engine, out, param_id(src1) != 0 ? eng_sprite3d_material(engine, param_id(src1)) : 0u);
 }
 
 /* CKPlaceGetPlace3DEntityPlace: the portal of the place leading to the entity's place, 0 for none */

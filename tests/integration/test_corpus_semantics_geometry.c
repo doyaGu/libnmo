@@ -1177,10 +1177,12 @@ static void check_sprite3d(const file_ctx_t *f, const nmo_object_t *o, const nmo
     check_ref_class(f, INV_SPRITE3D_MATERIAL, o, &s->material, NMO_CID_MATERIAL, "material");
     /* sanity: SetSize/SetOffset/SetUVMapping feed the local bounding box. */
     INV_CHECK(f, INV_SPRITE3D_FINITE, o,
-              isfinite(s->half_width) && isfinite(s->half_height) && isfinite(s->offset.x) &&
+              isfinite(s->box_min.x) && isfinite(s->box_min.y) && isfinite(s->box_max.x) &&
+                  isfinite(s->box_max.y) && isfinite(s->offset.x) &&
                   isfinite(s->offset.y) && isfinite(s->uv_rect.left) && isfinite(s->uv_rect.top) &&
                   isfinite(s->uv_rect.right) && isfinite(s->uv_rect.bottom),
-              "half size (%g, %g)", (double)s->half_width, (double)s->half_height);
+              "box (%g, %g) to (%g, %g)", (double)s->box_min.x, (double)s->box_min.y,
+              (double)s->box_max.x, (double)s->box_max.y);
 }
 
 /* ------------------------------------------------------------------------ */

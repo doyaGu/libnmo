@@ -285,14 +285,16 @@ static void manage_projector(nmo_engine_t *engine, eng_emitter_t *e, float dt)
     (void)dt;
     int32_t type = eng_particle_attribute(engine, "Particle Projector");
     FOR_EACH_INTERACTOR(engine, type, attribute, at) {
-        const eng_sprite3d_t *sprite = eng_sprite3d(engine, attribute->object);
-        eng_material_t *material = sprite != NULL && sprite->material != 0 ? eng_material(engine, sprite->material) : NULL;
+        const nmo_sprite3d_state_t *sprite = eng_sprite3d(engine, attribute->object);
+        nmo_object_id_t material_id = sprite != NULL ? eng_sprite3d_material(engine, attribute->object) : 0;
+        eng_material_t *material = material_id != 0 ? eng_material(engine, material_id) : NULL;
         eng_texture_t *texture = material != NULL ? eng_texture(engine, material->desc.texture) : NULL;
         if (texture == NULL) {
             continue; /* the DLL reads through the missing material or texture */
         }
         eng_surface_t *surface = eng_texture_surface(engine, texture, -1);
-        float size[2] = {sprite->max.x - sprite->min.x, sprite->max.y - sprite->min.y};
+        const nmo_vector2_t box_size = nmo_sprite3d_state_size(sprite);
+        float size[2] = {box_size.x, box_size.y};
         float lens[3];
         attribute_value(engine, attribute, lens, sizeof(lens));
         const float *diffuse = material->desc.diffuse;

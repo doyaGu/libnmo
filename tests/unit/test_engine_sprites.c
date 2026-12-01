@@ -366,10 +366,10 @@ TEST(engine_sprites, sprite_multi_angle_stands_a_keyed_3d_sprite_in_for_its_owne
     ASSERT_TRUE(nmo_engine_material(f.engine, draw->material, &material));
     ASSERT_EQ(front, material.texture);
     ASSERT_FLOAT_EQ(1.0f, material.diffuse[0], 0.0f);
-    const eng_sprite3d_t *sprite = eng_sprite3d(f.engine, draw->object);
+    const nmo_sprite3d_state_t *sprite = eng_sprite3d(f.engine, draw->object);
     ASSERT_NOT_NULL(sprite);
     ASSERT_EQ((uint32_t)VXSPRITE3D_YROTATE, sprite->mode);
-    ASSERT_FLOAT_EQ(2.0f, sprite->max.x - sprite->min.x, 1e-6f);
+    ASSERT_FLOAT_EQ(2.0f, sprite->box_max.x - sprite->box_min.x, 1e-6f);
     ASSERT_TRUE(eng_texture(f.engine, front)->transparent); /* Transparent TRUE, black key */
     fixture_end(&f);
 }

@@ -9,14 +9,17 @@
 #include "core/nmo_hash.h"
 #include "format/nmo_chunk.h"
 #include "format/nmo_chunk_api.h"
+#include "format/nmo_id_remap.h"
 #include "object/builtin/nmo_2dentity_schemas.h"
 #include "object/builtin/nmo_animation_schemas.h"
 #include "object/builtin/nmo_character_schemas.h"
 #include "object/builtin/nmo_layer_schemas.h"
 #include "object/builtin/nmo_light_schemas.h"
 #include "object/builtin/nmo_mesh_schemas.h"
+#include "object/builtin/nmo_sprite3d_schemas.h"
 #include "object/builtin/nmo_spritetext_schemas.h"
 #include "object/builtin/nmo_texture_schemas.h"
+#include "object/nmo_class_ids.h"
 #include "object/nmo_deserialize_context.h"
 #include "object/nmo_serialize_context.h"
 #include "object/nmo_statesave_ids.h"
@@ -494,6 +497,91 @@ TEST(fidelity_small_items, murmur3_32_matches_the_reference_vectors)
     ASSERT_EQ(0x248BFA47u, nmo_murmur3_32(padded + 1, 5, 0));
 }
 
+/* A sprite3d chunk of `state` in file mode, ready to read */
+static nmo_chunk_t *sprite3d_chunk(nmo_arena_t *arena, const nmo_sprite3d_state_t *state,
+                                   nmo_chunk_file_context_t *write_context,
+                                   nmo_chunk_file_context_t *read_context)
+{
+    nmo_serialize_context_t context = nmo_serialize_context_create(
+        arena, NULL, NMO_SERIALIZE_FLAG_FILE_MODE, 0);
+    nmo_chunk_t *chunk = nmo_chunk_create(arena);
+    if (chunk == NULL) return NULL;
+    chunk->class_id = NMO_CID_SPRITE3D;
+    chunk->chunk_version = NMO_CHUNK_VERSION4;
+    chunk->data_version = 7;
+    chunk->chunk_options |= NMO_CHUNK_OPTION_FILE;
+    nmo_chunk_set_file_context(chunk, write_context);
+    if (nmo_sprite3d_serialize(state, chunk, NULL, &context) != NMO_OK) return NULL;
+    nmo_chunk_close(chunk);
+    nmo_chunk_set_file_context(chunk, read_context);
+    return chunk;
+}
+
+/* The half size a sprite3d chunk holds */
+static nmo_vector2_t sprite3d_chunk_half_size(nmo_chunk_t *chunk)
+{
+    nmo_vector2_t half = {0.0f, 0.0f};
+    uint32_t mode = 0;
+    if (nmo_chunk_start_read(chunk) != NMO_OK ||
+        nmo_chunk_seek_identifier(chunk, CK_STATESAVE_SPRITE3DDATA) != NMO_OK ||
+        nmo_chunk_read_dword(chunk, &mode) != NMO_OK ||
+        nmo_chunk_read_float(chunk, &half.x) != NMO_OK ||
+        nmo_chunk_read_float(chunk, &half.y) != NMO_OK) {
+        return (nmo_vector2_t){-1.0f, -1.0f};
+    }
+    return half;
+}
+
+TEST(fidelity_small_items, sprite3d_keeps_the_half_size_the_file_holds)
+{
+    nmo_arena_t *arena = nmo_arena_create(NULL, 65536);
+    ASSERT_NOT_NULL(arena);
+    nmo_chunk_file_context_t write_context = {.runtime_to_file = nmo_id_remap_create(arena)};
+    nmo_chunk_file_context_t read_context = {.file_to_runtime = nmo_id_remap_create(arena)};
+    nmo_deserialize_context_t deserialize_context =
+        nmo_deserialize_context_create(arena, NULL, NULL, NMO_DESER_FLAG_FILE_MODE);
+
+    /* A file with half size 0.75 x 1.5 at offset 0.7, 0.8 */
+    nmo_sprite3d_state_t source;
+    ASSERT_EQ(NMO_OK, nmo_sprite3d_vtable.create(&source, NULL, NULL));
+    nmo_sprite3d_state_set_size(&source, (nmo_vector2_t){1.5f, 3.0f});
+    source.offset = (nmo_vector2_t){0.7f, 0.8f};
+    nmo_chunk_t *file = sprite3d_chunk(arena, &source, &write_context, &read_context);
+    ASSERT_NOT_NULL(file);
+    ASSERT_EQ(0.75f, sprite3d_chunk_half_size(file).x);
+    ASSERT_EQ(1.5f, sprite3d_chunk_half_size(file).y);
+
+    /* RCKSprite3D::Load: SetSize(half size * 2), then SetOffset; half the box's
+     * extent is no longer the file's in the last bit */
+    nmo_sprite3d_state_t loaded;
+    ASSERT_EQ(NMO_OK, nmo_sprite3d_vtable.create(&loaded, NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_read(file));
+    ASSERT_EQ(NMO_OK, nmo_sprite3d_deserialize(&loaded, file, NULL, &deserialize_context));
+    ASSERT_EQ((0.7f - 1.0f) * 0.75f, loaded.box_min.x);
+    ASSERT_EQ((0.7f + 1.0f) * 0.75f, loaded.box_max.x);
+    ASSERT_EQ((0.8f - 1.0f) * 1.5f, loaded.box_min.y);
+    ASSERT_EQ((0.8f + 1.0f) * 1.5f, loaded.box_max.y);
+    ASSERT_TRUE(nmo_sprite3d_state_size(&loaded).x * 0.5f != 0.75f);
+
+    /* Saved unchanged, the file's half size goes back */
+    nmo_chunk_t *again = sprite3d_chunk(arena, &loaded, &write_context, &read_context);
+    ASSERT_NOT_NULL(again);
+    ASSERT_EQ(0.75f, sprite3d_chunk_half_size(again).x);
+    ASSERT_EQ(1.5f, sprite3d_chunk_half_size(again).y);
+
+    /* Once the size is edited, Save's half extent applies again */
+    nmo_sprite3d_state_set_size(&loaded, (nmo_vector2_t){2.0f, 4.0f});
+    const nmo_vector2_t size = nmo_sprite3d_state_size(&loaded);
+    nmo_chunk_t *edited = sprite3d_chunk(arena, &loaded, &write_context, &read_context);
+    ASSERT_NOT_NULL(edited);
+    ASSERT_EQ(size.x * 0.5f, sprite3d_chunk_half_size(edited).x);
+    ASSERT_EQ(size.y * 0.5f, sprite3d_chunk_half_size(edited).y);
+
+    nmo_sprite3d_vtable.destroy(&loaded, NULL, NULL);
+    nmo_sprite3d_vtable.destroy(&source, NULL, NULL);
+    nmo_arena_destroy(arena);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(fidelity_small_items, sprite_text_font_matches_native_save_order);
     REGISTER_TEST(fidelity_small_items, sprite_text_save_uses_only_the_2d_entity_base);
@@ -504,6 +592,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(fidelity_small_items, murmur3_32_matches_the_reference_vectors);
     REGISTER_TEST(fidelity_small_items, chunks_older_than_version_four_use_the_old_object_encodings);
     REGISTER_TEST(fidelity_small_items, light_keeps_the_type_byte_and_alpha_the_file_holds);
+    REGISTER_TEST(fidelity_small_items, sprite3d_keeps_the_half_size_the_file_holds);
     REGISTER_TEST(fidelity_small_items, layer_edit_is_kept_in_a_newer_layout);
     REGISTER_TEST(fidelity_small_items, empty_controller_is_written_with_a_key_count);
     REGISTER_TEST(fidelity_small_items, new_mesh_starts_visible_with_render_channels);

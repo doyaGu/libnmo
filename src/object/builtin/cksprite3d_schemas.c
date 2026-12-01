@@ -29,8 +29,8 @@ static void nmo_sprite3d_set_defaults(void *instance)
     /* Mirrors RCKSprite3D ctor defaults (see CKRenderEngine/src/CKSprite3d.cpp). */
     state->has_data = 1;
     state->mode = VXSPRITE3D_BILLBOARD;
-    state->half_width = 1.0f;
-    state->half_height = 1.0f;
+    state->box_min = (nmo_vector2_t){-1.0f, -1.0f};
+    state->box_max = (nmo_vector2_t){1.0f, 1.0f};
     state->offset.x = 0.0f;
     state->offset.y = 0.0f;
     state->uv_rect.left = 0.0f;
@@ -38,16 +38,73 @@ static void nmo_sprite3d_set_defaults(void *instance)
     state->uv_rect.right = 1.0f;
     state->uv_rect.bottom = 1.0f;
     state->material = nmo_ref_from_raw(NMO_OBJECT_ID_NONE);
+    state->has_raw_half_size = 0;
+    state->raw_half_size = (nmo_vector2_t){0.0f, 0.0f};
+}
+
+void nmo_sprite3d_state_set_size(nmo_sprite3d_state_t *state, nmo_vector2_t size)
+{
+    if (state == NULL) return;
+    const float half_width = size.x * 0.5f;
+    const float half_height = size.y * 0.5f;
+    state->box_min = (nmo_vector2_t){(state->offset.x - 1.0f) * half_width,
+                                     (state->offset.y - 1.0f) * half_height};
+    state->box_max = (nmo_vector2_t){(state->offset.x + 1.0f) * half_width,
+                                     (state->offset.y + 1.0f) * half_height};
+}
+
+void nmo_sprite3d_state_set_offset(nmo_sprite3d_state_t *state, nmo_vector2_t offset)
+{
+    if (state == NULL) return;
+    const float half_width = (state->box_max.x - state->box_min.x) * 0.5f;
+    const float half_height = (state->box_max.y - state->box_min.y) * 0.5f;
+    state->offset = offset;
+    state->box_min = (nmo_vector2_t){(offset.x - 1.0f) * half_width, (offset.y - 1.0f) * half_height};
+    state->box_max = (nmo_vector2_t){(offset.x + 1.0f) * half_width, (offset.y + 1.0f) * half_height};
+}
+
+nmo_vector2_t nmo_sprite3d_state_size(const nmo_sprite3d_state_t *state)
+{
+    if (state == NULL) return (nmo_vector2_t){0.0f, 0.0f};
+    return (nmo_vector2_t){state->box_max.x - state->box_min.x, state->box_max.y - state->box_min.y};
+}
+
+/* RCKSprite3D::Load: SetSize(half size * 2) on a fresh box (offset 0), then
+   SetOffset(offset) */
+static void nmo_sprite3d_load_box(nmo_sprite3d_state_t *state, nmo_vector2_t half_size,
+                                  nmo_vector2_t offset)
+{
+    state->offset = (nmo_vector2_t){0.0f, 0.0f};
+    nmo_sprite3d_state_set_size(state, (nmo_vector2_t){half_size.x * 2.0f, half_size.y * 2.0f});
+    nmo_sprite3d_state_set_offset(state, offset);
+}
+
+/* RCKSprite3D::Save writes half the box's extent; the file's half size while
+   the box is still the one it gives */
+static nmo_vector2_t nmo_sprite3d_saved_half_size(const nmo_sprite3d_state_t *state)
+{
+    if (state->has_raw_half_size) {
+        nmo_sprite3d_state_t loaded = *state;
+        nmo_sprite3d_load_box(&loaded, state->raw_half_size, state->offset);
+        if (memcmp(&loaded.box_min, &state->box_min, sizeof(state->box_min)) == 0 &&
+            memcmp(&loaded.box_max, &state->box_max, sizeof(state->box_max)) == 0) {
+            return state->raw_half_size;
+        }
+    }
+    const nmo_vector2_t size = nmo_sprite3d_state_size(state);
+    return (nmo_vector2_t){size.x * 0.5f, size.y * 0.5f};
 }
 
 static const nmo_object_state_member_t nmo_sprite3d_members[] = {
     NMO_STATE_VALUE(nmo_sprite3d_state_t, has_data),
     NMO_STATE_VALUE(nmo_sprite3d_state_t, mode),
-    NMO_STATE_VALUE(nmo_sprite3d_state_t, half_width),
-    NMO_STATE_VALUE(nmo_sprite3d_state_t, half_height),
+    NMO_STATE_VALUE(nmo_sprite3d_state_t, box_min),
+    NMO_STATE_VALUE(nmo_sprite3d_state_t, box_max),
     NMO_STATE_VALUE(nmo_sprite3d_state_t, offset),
     NMO_STATE_VALUE(nmo_sprite3d_state_t, uv_rect),
-    NMO_STATE_VALUE(nmo_sprite3d_state_t, material)
+    NMO_STATE_VALUE(nmo_sprite3d_state_t, material),
+    NMO_STATE_VALUE(nmo_sprite3d_state_t, has_raw_half_size),
+    NMO_STATE_VALUE(nmo_sprite3d_state_t, raw_half_size)
 };
 
 static const nmo_object_state_layout_t nmo_sprite3d_layout = {
@@ -81,8 +138,8 @@ static const nmo_type_field_t nmo_sprite3d_fields[] = {
                     NMO_FIELD_REQUIRED, 0),
     NMO_FIELD(nmo_sprite3d_state_t, has_data, CKPGUID_BOOL),
     NMO_FIELD(nmo_sprite3d_state_t, mode, NMO_GUID_ENUM_VXSPRITE3D_TYPE),
-    NMO_FIELD(nmo_sprite3d_state_t, half_width, CKPGUID_FLOAT),
-    NMO_FIELD(nmo_sprite3d_state_t, half_height, CKPGUID_FLOAT),
+    NMO_FIELD(nmo_sprite3d_state_t, box_min, CKPGUID_2DVECTOR),
+    NMO_FIELD(nmo_sprite3d_state_t, box_max, CKPGUID_2DVECTOR),
     NMO_FIELD(nmo_sprite3d_state_t, offset, CKPGUID_2DVECTOR),
     NMO_FIELD(nmo_sprite3d_state_t, uv_rect, CKPGUID_RECT),
     NMO_FIELD_REF_VALUE(nmo_sprite3d_state_t, material)
@@ -134,9 +191,9 @@ static nmo_status_t nmo_sprite3d_deserialize_internal(
             NMO_CID_MATERIAL);
         out_state->has_data = 1;
         out_state->mode = mode;
-        out_state->half_width = half_width;
-        out_state->half_height = half_height;
-        out_state->offset = offset;
+        out_state->has_raw_half_size = 1;
+        out_state->raw_half_size = (nmo_vector2_t){half_width, half_height};
+        nmo_sprite3d_load_box(out_state, out_state->raw_half_size, offset);
         out_state->uv_rect = uv_rect;
         out_state->material = material;
     } else if (result != NMO_ERR_NOT_FOUND) return result;
@@ -171,9 +228,10 @@ static nmo_status_t nmo_sprite3d_serialize_internal(
         if (result != NMO_OK) return result;
         result = nmo_chunk_write_dword(out_chunk, in_state->mode);
         if (result != NMO_OK) return result;
-        result = nmo_chunk_write_float(out_chunk, in_state->half_width);
+        const nmo_vector2_t half_size = nmo_sprite3d_saved_half_size(in_state);
+        result = nmo_chunk_write_float(out_chunk, half_size.x);
         if (result != NMO_OK) return result;
-        result = nmo_chunk_write_float(out_chunk, in_state->half_height);
+        result = nmo_chunk_write_float(out_chunk, half_size.y);
         if (result != NMO_OK) return result;
         result = nmo_chunk_write_float(out_chunk, in_state->offset.x);
         if (result != NMO_OK) return result;
