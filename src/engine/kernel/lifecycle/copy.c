@@ -887,9 +887,6 @@ static nmo_status_t finish_copy(nmo_engine_t *engine, const copy_set_t *set,
         copy_behavior_state(engine, set, copies, original, copy);
         copy_param_value(engine, set, copies, original, copy);
         eng_copy_attributes(engine, original, copy, set->ids.data, copies, n);
-        eng_copy_curve_properties(engine, original, copy);
-        eng_copy_curve_points(engine, original, copy, set->ids.data, copies, n);
-        eng_copy_curvepoint_properties(engine, original, copy);
         if (arrays != NULL && arrays[i].id != 0) eng_install_array_copy(engine, copy, &arrays[i]);
         eng_copy_group(engine, original, copy, set->ids.data, copies, n);
         /* the modules' classes: a texture's, mesh's, wave sound's or grid's values; a 3D sprite's,

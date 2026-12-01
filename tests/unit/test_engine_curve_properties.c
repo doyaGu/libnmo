@@ -451,7 +451,38 @@ TEST(engine_curve_properties, bezier_progression_changes_curve_length_and_follow
     ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,100)); ASSERT_EQ(5u,runs(&g.f,g.setter)); fixture_end(&g.f);
 }
 
+TEST(engine_curve_properties, a_curve_and_its_points_are_the_worlds_alone)
+{
+    curve_fixture_t g; begin(&g,3); commit(&g);
+    nmo_engine_t *engine = g.f.engine; nmo_world_t *world = nmo_engine_world(engine);
+    set(engine,g.curve,0,12,.25f);
+    const nmo_engine_curve_point_properties_t tcb = {.bias = .5f, .tension = -.25f, .continuity = .75f, .linear = 0};
+    ASSERT_EQ(NMO_OK,nmo_engine_curve_point_set_properties(engine,g.points[1],&tcb));
+    ASSERT_TRUE(eng_curve_remove_point(engine,g.curve,g.points[0]));
+
+    /* What the engine writes is the world's CKCurve and CKCurvePoint layers, marked for a save */
+    const nmo_curve_state_t *curve = nmo_world_get(world,g.curve,NMO_CID_CURVE); ASSERT_NOT_NULL(curve);
+    ASSERT_EQ(0u,curve->opened); ASSERT_EQ(12u,curve->step_count); ASSERT_FLOAT_EQ(.25f,curve->fitting_coeff,0);
+    ASSERT_TRUE(curve->has_curve_data); ASSERT_EQ(2u,curve->control_point_count);
+    ASSERT_EQ(g.points[1],nmo_world_ref(world,g.curve,&curve->control_point_ids[0]));
+    ASSERT_EQ(g.points[2],nmo_world_ref(world,g.curve,&curve->control_point_ids[1]));
+    const nmo_curvepoint_state_t *point = nmo_world_get(world,g.points[1],NMO_CID_CURVEPOINT); ASSERT_NOT_NULL(point);
+    ASSERT_FLOAT_EQ(.5f,point->bias,0); ASSERT_FLOAT_EQ(-.25f,point->tension,0); ASSERT_FLOAT_EQ(.75f,point->continuity,0);
+    ASSERT_EQ(0,point->linear); ASSERT_TRUE(point->has_default_data);
+    ASSERT_TRUE(eng_curve_insert_point(engine,g.curve,g.points[1],g.points[0]));
+    ASSERT_EQ(3u,curve->control_point_count);
+    ASSERT_EQ(g.points[0],nmo_world_ref(world,g.curve,&curve->control_point_ids[0]));
+
+    /* A destroyed point leaves the list the engine reads; the curve of a point is the one listing it */
+    ASSERT_EQ(g.curve,eng_curve_of_point(engine,g.points[2]));
+    nmo_engine_destroy_object(engine,g.points[2]);
+    const eng_curve_points_t *points = eng_curve_points(engine,g.curve); ASSERT_NOT_NULL(points);
+    ASSERT_EQ(2u,points->count); ASSERT_EQ(g.points[0],points->ids[0]); ASSERT_EQ(g.points[1],points->ids[1]);
+    fixture_end(&g.f);
+}
+
 TEST_MAIN_BEGIN()
+REGISTER_TEST(engine_curve_properties, a_curve_and_its_points_are_the_worlds_alone);
 REGISTER_TEST(engine_curve_properties, runtime_properties_preserve_native_defaults_and_leave_the_document_and_other_engines_unchanged);
 REGISTER_TEST(engine_curve_properties, opening_closing_and_fitting_change_length_and_positions_immediately_without_using_display_steps);
 REGISTER_TEST(engine_curve_properties, reported_length_stays_local_when_the_curve_and_its_points_move_or_scale);

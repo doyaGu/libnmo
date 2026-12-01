@@ -109,9 +109,6 @@ static nmo_status_t create_engine(nmo_document_t *document, nmo_context_t *ctx,
     engine->array_map.allocator = engine->region_storage;
     engine->group_map.allocator = engine->region_storage;
     engine->synchros.map.allocator = engine->region_storage;
-    engine->curves.map.allocator = engine->region_storage;
-    engine->curves.point_map.allocator = engine->region_storage;
-    engine->curves.topology_map.allocator = engine->region_storage;
     engine->level_scene.ics.map.allocator = engine->region_storage;
     engine->level_scene.objects.allocator = engine->region_storage;
     engine->shown.allocator = engine->region_storage;

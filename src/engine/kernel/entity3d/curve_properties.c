@@ -13,29 +13,26 @@ bool eng_curve_get_properties(const nmo_engine_t *engine, nmo_object_id_t curve,
 {
     const nmo_curve_state_t *state = curve_state(engine,curve);
     if (state == NULL || out == NULL) return false;
-    int32_t index = eng_map_get(&engine->curves.map,curve);
-    *out = index >= 0 ? engine->curves.overrides.data[index].properties :
-        (eng_curve_properties_t){(int32_t)state->opened,(int32_t)state->step_count,state->fitting_coeff};
+    *out = (eng_curve_properties_t){(int32_t)state->opened,(int32_t)state->step_count,state->fitting_coeff};
     return true;
 }
 
 bool eng_curve_set_properties(nmo_engine_t *engine, nmo_object_id_t curve, const eng_curve_properties_t *properties)
 {
     if (properties == NULL || curve_state(engine,curve) == NULL) return false;
-    eng_curve_properties_t saved = *properties;
-    int32_t index = eng_map_get(&engine->curves.map,curve);
-    eng_curve_override_t *entry = NULL;
-    if (index >= 0) entry = &engine->curves.overrides.data[index];
-    else {
-        index = (int32_t)engine->curves.overrides.count;
-        if (!ENG_RUNTIME_PUSH(engine, engine->curves.overrides,entry)) return false;
-        if (!eng_map_put(&engine->curves.map,curve,index)) {
-            engine->curves.overrides.count--;
-            return false;
-        }
-        entry->id = curve;
+    nmo_curve_state_t *state = nmo_world_get_mut(engine->world, curve, NMO_CID_CURVE);
+    if (state == NULL) return false;
+    state->opened = (uint32_t)properties->opened;
+    state->step_count = (uint32_t)properties->step_count;
+    state->fitting_coeff = properties->fitting_coeff;
+    /* The sections a save writes them in: CURVEONLY, or in a file's older layout their own */
+    state->has_curve_data = 1;
+    if (state->has_controlpoints_chunk || state->has_fitting_chunk || state->has_steps_chunk ||
+        state->has_open_chunk) {
+        state->has_fitting_chunk = state->has_steps_chunk = state->has_open_chunk = 1;
+    } else {
+        state->has_curveonly_chunk = 1;
     }
-    entry->properties = saved;
     return true;
 }
 
@@ -63,10 +60,3 @@ nmo_status_t nmo_engine_curve_set_properties(
         properties->opened, properties->step_count, properties->fitting_coeff};
     return eng_curve_set_properties(engine,curve_id,&value) ? NMO_OK : NMO_ERR_NOMEM;
 }
-
-void eng_copy_curve_properties(nmo_engine_t *engine, nmo_object_id_t source, nmo_object_id_t target)
-{
-    eng_curve_properties_t properties;
-    if (eng_curve_get_properties(engine,source,&properties)) eng_curve_set_properties(engine,target,&properties);
-}
-

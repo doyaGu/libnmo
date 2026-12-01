@@ -13,29 +13,22 @@ bool eng_curvepoint_get_properties(const nmo_engine_t *engine, nmo_object_id_t p
 {
     const nmo_curvepoint_state_t *state = point_state(engine,point);
     if (state == NULL || out == NULL) return false;
-    int32_t index = eng_map_get(&engine->curves.point_map,point);
-    *out = index >= 0 ? engine->curves.point_overrides.data[index].properties :
-        (eng_curvepoint_properties_t){state->bias,state->tension,state->continuity,state->linear};
+    *out = (eng_curvepoint_properties_t){state->bias,state->tension,state->continuity,state->linear};
     return true;
 }
 
 bool eng_curvepoint_set_properties(nmo_engine_t *engine, nmo_object_id_t point, const eng_curvepoint_properties_t *properties)
 {
     if (properties == NULL || point_state(engine,point) == NULL) return false;
-    eng_curvepoint_properties_t saved = *properties;
-    int32_t index = eng_map_get(&engine->curves.point_map,point);
-    eng_curvepoint_override_t *entry = NULL;
-    if (index >= 0) entry = &engine->curves.point_overrides.data[index];
-    else {
-        index = (int32_t)engine->curves.point_overrides.count;
-        if (!ENG_RUNTIME_PUSH(engine, engine->curves.point_overrides,entry)) return false;
-        if (!eng_map_put(&engine->curves.point_map,point,index)) {
-            engine->curves.point_overrides.count--;
-            return false;
-        }
-        entry->id = point;
-    }
-    entry->properties = saved;
+    nmo_curvepoint_state_t *state = nmo_world_get_mut(engine->world, point, NMO_CID_CURVEPOINT);
+    if (state == NULL) return false;
+    state->bias = properties->bias;
+    state->tension = properties->tension;
+    state->continuity = properties->continuity;
+    state->linear = properties->linear;
+    /* The sections a save writes them in: DEFAULTDATA, and TCB in a file's older layout */
+    state->has_default_data = 1;
+    if (!state->defaultdata_is_modern) state->has_tcb_chunk = 1;
     return true;
 }
 
@@ -63,10 +56,4 @@ nmo_status_t nmo_engine_curve_point_set_properties(
     const eng_curvepoint_properties_t value = {
         properties->bias, properties->tension, properties->continuity, properties->linear};
     return eng_curvepoint_set_properties(engine,point_id,&value) ? NMO_OK : NMO_ERR_NOMEM;
-}
-
-void eng_copy_curvepoint_properties(nmo_engine_t *engine, nmo_object_id_t source, nmo_object_id_t target)
-{
-    eng_curvepoint_properties_t properties;
-    if (eng_curvepoint_get_properties(engine,source,&properties)) eng_curvepoint_set_properties(engine,target,&properties);
 }

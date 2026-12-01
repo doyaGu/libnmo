@@ -1770,26 +1770,6 @@ bool eng_curve_mesh_points(nmo_engine_t *engine, nmo_object_id_t curve, eng_vect
            eng_curve_sample(engine,curve,0,NULL,NULL,0,NULL,NULL,false,out,count,0,NULL, NULL);
 }
 
-/* The curve a point is on: the one whose control points list it, else the one it names */
-static nmo_object_id_t eng_curve_of_point(nmo_engine_t *engine, nmo_object_id_t point)
-{
-    nmo_object_id_t curve = 0;
-    for (size_t i = 0; i < engine->curves.topologies.count && curve == 0; i++) {
-        const eng_curve_topology_t *topology = &engine->curves.topologies.data[i];
-        for (size_t j = 0; j < topology->points.count; j++) {
-            if (topology->points.ids[j] == point) {
-                curve = topology->id;
-                break;
-            }
-        }
-    }
-    if (curve == 0) {
-        const nmo_curvepoint_state_t *state = nmo_world_get(engine->world, point, NMO_CID_CURVEPOINT);
-        curve = state != NULL ? nmo_world_ref(engine->world, point, &state->curve) : 0;
-    }
-    return curve;
-}
-
 bool eng_curve_point_tangents(nmo_engine_t *engine, nmo_object_id_t point, eng_vector_t *in,
                               eng_vector_t *out)
 {

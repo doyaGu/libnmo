@@ -664,11 +664,10 @@ void eng_destroy_object_now(nmo_engine_t *engine, nmo_object_id_t id)
     eng_array_t *array = eng_find_array(engine, id);
     if (array != NULL) eng_retire_array(engine, array);
     /* The references to it go, then its own state: the modules' (CKObject::PreDelete), then
-       the kernel's curve and 3D entity */
+       the kernel's 3D entity */
     eng_managers_forget_object(engine, id);
     nmo_class_id_t class_id = nmo_world_class(engine->world, id);
     eng_object_kinds_pre_delete(engine, class_id, id);
-    eng_curve_pre_delete(engine, id);
     eng_entity_pre_delete(engine, id);
     eng_retire_graph_object(engine, id, class_id);
     eng_forget_object(engine, id);

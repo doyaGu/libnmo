@@ -5,6 +5,8 @@
 #include "type/nmo_object_guids.h"
 #include "type/nmo_type_query.h"
 
+#include <stddef.h>
+
 static const nmo_curve_state_t *curve_state(const nmo_engine_t *engine, nmo_object_id_t curve)
 {
     return eng_entity_index(engine,curve) >= 0 ? nmo_world_get(engine->world, curve, NMO_CID_CURVE) : NULL;
@@ -26,45 +28,57 @@ bool eng_curve_clone_points(nmo_allocator_t *storage, eng_curve_points_t *out, c
     return true;
 }
 
-/* Takes the array only on success. Allocate before touching an aliased view. */
-static eng_curve_points_t *store_points(nmo_engine_t *engine, nmo_object_id_t curve, eng_curve_points_t points)
-{
-    int32_t index = eng_map_get(&engine->curves.topology_map,curve);
-    eng_curve_topology_t *entry = NULL;
-    if (index >= 0) entry = &engine->curves.topologies.data[index];
-    else {
-        index = (int32_t)engine->curves.topologies.count;
-        if (!ENG_RUNTIME_PUSH(engine, engine->curves.topologies,entry)) return NULL;
-        if (!eng_map_put(&engine->curves.topology_map,curve,index)) {
-            engine->curves.topologies.count--;
-            return NULL;
-        }
-        entry->id = curve;
-    }
-    eng_storage_free(engine->region_storage, entry->points.ids);
-    entry->points = points;
-    return &entry->points;
-}
-
 const eng_curve_points_t *eng_curve_points(nmo_engine_t *engine, nmo_object_id_t curve)
 {
     const nmo_curve_state_t *state = curve_state(engine,curve);
     if (state == NULL) return NULL;
-    int32_t index = eng_map_get(&engine->curves.topology_map,curve);
-    if (index >= 0) return &engine->curves.topologies.data[index].points;
-    eng_curve_points_t points = {0};
     if (state->control_point_count > INT32_MAX || (state->control_point_count != 0 && state->control_point_ids == NULL)) return NULL;
-    if (state->control_point_count != 0) {
-        points.ids = eng_storage_calloc(engine->region_storage, state->control_point_count, sizeof(*points.ids));
-        if (points.ids == NULL) return NULL;
+    eng_curves_t *curves = &engine->curves;
+    if (state->control_point_count > curves->view_capacity) {
+        nmo_object_id_t *view = eng_storage_calloc(engine->region_storage, state->control_point_count, sizeof(*view));
+        if (view == NULL) return NULL;
+        eng_storage_free(engine->region_storage, curves->view);
+        curves->view = view;
+        curves->view_capacity = state->control_point_count;
     }
+    size_t count = 0;
     for (uint32_t i = 0; i < state->control_point_count; i++) {
-        nmo_object_id_t id = nmo_ref_runtime_id(&state->control_point_ids[i]);
-        if (live_point(engine,id)) points.ids[points.count++] = id;
+        nmo_object_id_t id = nmo_world_ref(engine->world, curve, &state->control_point_ids[i]);
+        if (live_point(engine,id)) curves->view[count++] = id;
     }
-    eng_curve_points_t *stored = store_points(engine,curve,points);
-    if (stored == NULL) eng_storage_free(engine->region_storage, points.ids);
-    return stored;
+    curves->points = (eng_curve_points_t){curves->view, count};
+    return &curves->points;
+}
+
+/* The curve's control points made `ids` (those the world can reference), in its array when they
+   fit (an array of references is always the world's own, never a document's), else in a new one
+   of the world's; false, the curve unchanged, when it is out of memory */
+static bool store_points(nmo_engine_t *engine, nmo_object_id_t curve, const nmo_object_id_t *ids, size_t count)
+{
+    nmo_curve_state_t *state = curve_state(engine,curve) != NULL
+        ? nmo_world_get_mut(engine->world, curve, NMO_CID_CURVE) : NULL;
+    if (state == NULL || count > INT32_MAX) return false;
+    nmo_ref_t *refs = count <= state->control_point_count ? state->control_point_ids : NULL;
+    if (count != 0 && refs == NULL) {
+        nmo_arena_t *arena = nmo_world_arena(engine->world, curve);
+        refs = arena != NULL ? nmo_arena_alloc(arena, count * sizeof(*refs), _Alignof(nmo_ref_t)) : NULL;
+        if (refs == NULL) return false;
+    }
+    uint32_t stored = 0;
+    for (size_t i = 0; i < count; i++) {
+        if (nmo_world_ref_to(engine->world, curve, ids[i], &refs[stored])) stored++;
+    }
+    state->control_point_ids = stored != 0 ? refs : NULL;
+    state->control_point_count = stored;
+    /* The section a save writes them in: CURVEONLY, or in a file's older layout their own */
+    state->has_curve_data = 1;
+    if (state->has_controlpoints_chunk || state->has_fitting_chunk || state->has_steps_chunk ||
+        state->has_open_chunk) {
+        state->has_controlpoints_chunk = 1;
+    } else {
+        state->has_curveonly_chunk = 1;
+    }
+    return true;
 }
 
 bool eng_curve_set_points(nmo_engine_t *engine, nmo_object_id_t curve, const eng_curve_points_t *points)
@@ -73,19 +87,20 @@ bool eng_curve_set_points(nmo_engine_t *engine, nmo_object_id_t curve, const eng
     if (curve_state(engine,curve) == NULL || points == NULL || !eng_curve_clone_points(engine->region_storage, &saved, points)) return false;
     size_t kept = 0;
     for (size_t i = 0; i < saved.count; i++) if (live_point(engine,saved.ids[i])) saved.ids[kept++] = saved.ids[i];
-    saved.count = kept;
-    if (store_points(engine,curve,saved) != NULL) return true;
+    bool stored = store_points(engine,curve,saved.ids,kept);
     eng_storage_free(engine->region_storage, saved.ids);
-    return false;
+    return stored;
 }
 
 bool eng_curve_remove_point(nmo_engine_t *engine, nmo_object_id_t curve, nmo_object_id_t point)
 {
-    if (!live_point(engine,point) || eng_curve_points(engine,curve) == NULL) return false;
-    eng_curve_points_t *points = &engine->curves.topologies.data[eng_map_get(&engine->curves.topology_map,curve)].points;
+    if (!live_point(engine,point)) return false;
+    const eng_curve_points_t *points = eng_curve_points(engine,curve);
+    if (points == NULL) return false;
     for (size_t i = 0; i < points->count; i++) if (points->ids[i] == point) {
+        /* the view is the engine's scratch, so it can lose the point in place */
         memmove(&points->ids[i],&points->ids[i+1],(points->count-i-1)*sizeof(*points->ids));
-        points->count--;
+        if (!store_points(engine,curve,points->ids,points->count-1)) return false;
         break;
     }
     /* CKCurvePoint::SetCurve(NULL) leaves its 3D parent and world matrix alone. */
@@ -117,62 +132,39 @@ bool eng_curve_insert_point(nmo_engine_t *engine, nmo_object_id_t curve, nmo_obj
     if (at != 0) memcpy(saved.ids,points->ids,at*sizeof(*saved.ids));
     saved.ids[at] = point;
     if (at < points->count) memcpy(&saved.ids[at+1],&points->ids[at],(points->count-at)*sizeof(*saved.ids));
+    bool stored = store_points(engine,curve,saved.ids,saved.count);
+    eng_storage_free(engine->region_storage, saved.ids);
+    if (!stored) return false;
     /* SetCurve assigns the 3D parent with KeepWorld=TRUE. */
     eng_entity_set_parent(engine,eng_entity_index(engine,point),eng_entity_index(engine,curve),true);
-    store_points(engine,curve,saved); /* The topology entry already exists. */
     return true;
 }
 
-void eng_copy_curve_points(nmo_engine_t *engine, nmo_object_id_t source, nmo_object_id_t target,
-                            const nmo_object_id_t *originals, const nmo_object_id_t *copies, size_t count)
+nmo_object_id_t eng_curve_of_point(nmo_engine_t *engine, nmo_object_id_t point)
 {
-    const eng_curve_points_t *points = eng_curve_points(engine,source);
-    eng_curve_points_t saved;
-    if (points == NULL || !eng_curve_clone_points(NULL, &saved, points)) return;
-    for (size_t i = 0; i < saved.count; i++) for (size_t j = 0; j < count; j++) if (saved.ids[i] == originals[j]) {
-        saved.ids[i] = copies[j];
-        break;
+    const nmo_world_query_desc_t desc = {.class_id = NMO_CID_CURVE, .derived = true, .order = NMO_WORLD_ORDER_ENGINE};
+    nmo_world_iter_t it;
+    nmo_world_query_begin(engine->world, &desc, &it);
+    while (nmo_world_query_next(&it)) {
+        for (uint32_t i = 0; i < it.count; i++) {
+            nmo_object_id_t curve = it.ids[i];
+            const nmo_curve_state_t *state = curve_state(engine, curve);
+            for (uint32_t p = 0; state != NULL && p < state->control_point_count; p++) {
+                if (nmo_world_ref(engine->world, curve, &state->control_point_ids[p]) == point) return curve;
+            }
+        }
     }
-    eng_curve_set_points(engine,target,&saved);
-    free(saved.ids);
-}
-
-static void curve_forget_object(nmo_engine_t *engine, void *manager_state, nmo_object_id_t id)
-{
-    (void)manager_state;
-    for (size_t i = 0; i < engine->curves.topologies.count; i++) {
-        eng_curve_topology_t *entry = &engine->curves.topologies.data[i];
-        if (entry->id == id) continue;
-        size_t kept = 0;
-        for (size_t p = 0; p < entry->points.count; p++) if (entry->points.ids[p] != id) entry->points.ids[kept++] = entry->points.ids[p];
-        entry->points.count = kept;
-    }
-}
-
-void eng_curve_pre_delete(nmo_engine_t *engine, nmo_object_id_t id)
-{
-    for (size_t i = 0; i < engine->curves.topologies.count; i++) {
-        eng_curve_topology_t *entry = &engine->curves.topologies.data[i];
-        if (entry->id != id) continue;
-        eng_storage_free(engine->region_storage, entry->points.ids);
-        entry->points = (eng_curve_points_t){0};
-    }
+    const nmo_curvepoint_state_t *state = nmo_world_get(engine->world, point, NMO_CID_CURVEPOINT);
+    return state != NULL ? nmo_world_ref(engine->world, point, &state->curve) : 0;
 }
 
 static void free_curves(nmo_engine_t *engine, void *manager_state)
 {
     (void)manager_state;
-    eng_storage_free(engine->region_storage, engine->curves.overrides.data);
-    eng_map_release(&engine->curves.map);
-    eng_storage_free(engine->region_storage, engine->curves.point_overrides.data);
-    eng_map_release(&engine->curves.point_map);
-    for (size_t i = 0; i < engine->curves.topologies.count; i++) eng_storage_free(engine->region_storage, engine->curves.topologies.data[i].points.ids);
-    eng_storage_free(engine->region_storage, engine->curves.topologies.data);
-    eng_map_release(&engine->curves.topology_map);
+    eng_storage_free(engine->region_storage, engine->curves.view);
 }
 
 const eng_manager_desc_t eng_curves_desc = {
     .name = "curves",
-    .forget_object = curve_forget_object,
     .destroy = free_curves,
 };
