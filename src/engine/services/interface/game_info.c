@@ -33,7 +33,7 @@ nmo_status_t nmo_engine_game_info_create(nmo_engine_t *engine, const char *regis
     if (state->game_info != NULL) {
         return NMO_OK;
     }
-    game_info_t *info = eng_storage_calloc(engine->region_storage, 1, sizeof(*info));
+    game_info_t *info = eng_storage_calloc(engine->world_allocator, 1, sizeof(*info));
     if (info == NULL) {
         return NMO_ERR_NOMEM;
     }
@@ -63,7 +63,7 @@ bool nmo_engine_game_info_delete(nmo_engine_t *engine, int32_t handle)
     if (state == NULL || handle != nmo_engine_game_info_handle(engine)) {
         return false;
     }
-    eng_storage_free(engine->region_storage, state->game_info);
+    eng_storage_free(engine->world_allocator, state->game_info);
     state->game_info = NULL;
     return true;
 }

@@ -130,13 +130,13 @@ void eng_free_modules(nmo_engine_t *engine)
         eng_module_guard_check(engine, module, i);
 #endif
         free_world_model(engine, module);
-        eng_storage_free(engine->region_storage, module->message_types);
-        eng_storage_free(engine->region_storage, module->attribute_types);
-        eng_storage_free(engine->region_storage, module->name);
-        eng_storage_free(engine->region_storage, module->loaded);
+        eng_storage_free(engine->world_allocator, module->message_types);
+        eng_storage_free(engine->world_allocator, module->attribute_types);
+        eng_storage_free(engine->world_allocator, module->name);
+        eng_storage_free(engine->world_allocator, module->loaded);
         if (module->owns_document) nmo_document_release(module->document);
     }
-    eng_storage_free(engine->region_storage, engine->modules.data);
+    eng_storage_free(engine->world_allocator, engine->modules.data);
 }
 
 int32_t eng_module_owner_index(const nmo_engine_t *engine, const eng_module_t *module)
@@ -261,9 +261,9 @@ int32_t eng_world_module_open(nmo_engine_t *engine, int32_t owner, nmo_object_id
         /* a copy of created objects names no document */
         .origin = (origin->flags & ENG_MODULE_WORLD) != 0 ? -1 : owner,
     };
-    module.message_types = duplicate_types(engine->region_storage, origin->message_types, origin->message_type_count);
+    module.message_types = duplicate_types(engine->world_allocator, origin->message_types, origin->message_type_count);
     module.message_type_count = module.message_types != NULL ? origin->message_type_count : 0u;
-    module.attribute_types = duplicate_types(engine->region_storage, origin->attribute_types, origin->attribute_type_count);
+    module.attribute_types = duplicate_types(engine->world_allocator, origin->attribute_types, origin->attribute_type_count);
     module.attribute_type_count = module.attribute_types != NULL ? origin->attribute_type_count : 0u;
     /* The slot first, so that nothing fails once the world gave the IDs */
     nmo_object_id_t first = 0, expected = eng_next_engine_id(engine);
@@ -273,8 +273,8 @@ int32_t eng_world_module_open(nmo_engine_t *engine, int32_t owner, nmo_object_id
         !ENG_RUNTIME_RESERVE(engine, engine->modules, engine->modules.count + 1u) ||
         nmo_world_reserve(engine->world, count, &first) != NMO_OK || first != expected ||
         !ENG_RUNTIME_PUSH(engine, engine->modules, slot)) {
-        eng_storage_free(engine->region_storage, module.message_types);
-        eng_storage_free(engine->region_storage, module.attribute_types);
+        eng_storage_free(engine->world_allocator, module.message_types);
+        eng_storage_free(engine->world_allocator, module.attribute_types);
         return -1;
     }
     module.first_local = first;
@@ -402,7 +402,7 @@ static const nmo_class_id_t graph_classes[] = {
 
 nmo_status_t eng_world_open(nmo_engine_t *engine)
 {
-    nmo_world_desc_t desc = {.allocator = engine->runtime_allocator, .types = engine->types};
+    nmo_world_desc_t desc = {.allocator = engine->world_allocator, .types = engine->types};
     nmo_status_t status = nmo_world_create(&desc, &engine->world);
     if (status == NMO_OK) {
         status = nmo_world_storage_leave_states(engine->world, graph_classes,
@@ -520,7 +520,7 @@ static void free_world_model(nmo_engine_t *engine, eng_module_t *module)
 {
     if (module->world_model == NULL) return;
     nmo_arena_destroy(module->world_model->names);
-    eng_storage_free(engine->region_storage, module->world_model);
+    eng_storage_free(engine->world_allocator, module->world_model);
     module->world_model = NULL;
 }
 
@@ -575,10 +575,10 @@ nmo_status_t eng_world_module_model(nmo_engine_t *engine, int32_t index)
     module->model = NULL;
     free_world_model(engine, module);
     if (given == 0) return NMO_OK;
-    eng_world_model_t *model = eng_storage_calloc(engine->region_storage, 1, sizeof(*model));
+    eng_world_model_t *model = eng_storage_calloc(engine->world_allocator, 1, sizeof(*model));
     if (model == NULL) return NMO_ERR_NOMEM;
     module->world_model = model;
-    model->names = nmo_arena_create(engine->region_storage, 4096u);
+    model->names = nmo_arena_create(engine->world_allocator, 4096u);
     nmo_status_t status = model->names != NULL ? NMO_OK : NMO_ERR_NOMEM;
     if (status == NMO_OK) {
         status = nmo_world_object_source(engine->world, module->first_local,
@@ -604,7 +604,7 @@ nmo_status_t eng_world_module_model(nmo_engine_t *engine, int32_t index)
         .next = world_model_next,
         .message_name = world_model_message_name,
     };
-    status = nmo_script_model_build_from(&model->source, engine->region_storage, &module->model);
+    status = nmo_script_model_build_from(&model->source, engine->world_allocator, &module->model);
     if (status != NMO_OK) free_world_model(engine, module);
     return status;
 }
@@ -794,7 +794,7 @@ static const eng_module_t *module_loaded(const nmo_engine_t *engine, int32_t fil
         /* Its objects now, in ID order (made again each time: no file asks for one) */
         nmo_object_id_t *ids = NULL;
         size_t count = world_module_objects(engine, module, 0, &ids);
-        bool kept = eng_storage_reserve(engine->region_storage, (void **)&module->loaded,
+        bool kept = eng_storage_reserve(engine->world_allocator, (void **)&module->loaded,
                                         &module->loaded_capacity, count > 0 ? count : 1u,
                                         sizeof(*module->loaded));
         if (kept && count != 0) memcpy(module->loaded, ids, count * sizeof(*ids));
@@ -807,7 +807,7 @@ static const eng_module_t *module_loaded(const nmo_engine_t *engine, int32_t fil
         module->loaded_first == module->first_local && module->loaded_last == module->last_local) {
         return module;
     }
-    if (!eng_storage_reserve(engine->region_storage, (void **)&module->loaded, &module->loaded_capacity,
+    if (!eng_storage_reserve(engine->world_allocator, (void **)&module->loaded, &module->loaded_capacity,
                              total > 0 ? total : 1u, sizeof(*module->loaded))) return NULL;
     module->loaded_count = 0;
     for (size_t i = 0; i < total; i++) {

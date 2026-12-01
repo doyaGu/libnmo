@@ -301,7 +301,7 @@ TEST(engine_world, a_lookup_by_name_matches_a_walk)
     ASSERT_NOT_NULL(param);
     char saved[256];
     snprintf(saved, sizeof(saved), "%s", nmo_world_name(f.world, param->id));
-    param->runtime_name = eng_storage_strdup(f.engine->region_storage, "Renamed by a behavior");
+    param->runtime_name = eng_storage_strdup(f.engine->world_allocator, "Renamed by a behavior");
     ASSERT_EQ(param->id, nmo_engine_object_named(f.engine, "Renamed by a behavior", 0));
     ASSERT_EQ(walked_named(f.engine, saved, 0), nmo_engine_object_named(f.engine, saved, 0));
     ASSERT_NE(param->id, nmo_engine_object_named(f.engine, saved, 0));

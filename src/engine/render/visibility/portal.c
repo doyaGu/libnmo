@@ -49,8 +49,8 @@ const eng_portal_list_t *eng_place_portals(nmo_engine_t *engine, nmo_object_id_t
         if (place_state(engine,link.place) != NULL && (link.portal == 0 || eng_entity_index(engine,link.portal) >= 0)) links.data[links.count++] = link;
     }
     eng_place_portals_t *entry = NULL; index = (int32_t)engine->portals.places.count;
-    if (!ENG_RUNTIME_PUSH(engine, engine->portals.places,entry)) { eng_storage_free(engine->region_storage, links.data); return NULL; }
-    if (!eng_map_put(&engine->portals.map,place,index)) { engine->portals.places.count--; eng_storage_free(engine->region_storage, links.data); return NULL; }
+    if (!ENG_RUNTIME_PUSH(engine, engine->portals.places,entry)) { eng_storage_free(engine->world_allocator, links.data); return NULL; }
+    if (!eng_map_put(&engine->portals.map,place,index)) { engine->portals.places.count--; eng_storage_free(engine->world_allocator, links.data); return NULL; }
     *entry = (eng_place_portals_t){.id = place,.links = links}; return &entry->links;
 }
 
@@ -91,9 +91,9 @@ void eng_copy_place_portals(nmo_engine_t *engine, nmo_object_id_t source, nmo_ob
             saved.data[saved.count++] = link;
         }
     }
-    if (eng_place_portals(engine,target) == NULL) { eng_storage_free(engine->region_storage, saved.data); return; }
+    if (eng_place_portals(engine,target) == NULL) { eng_storage_free(engine->world_allocator, saved.data); return; }
     eng_portal_list_t *copy = &engine->portals.places.data[eng_map_get(&engine->portals.map,target)].links;
-    eng_storage_free(engine->region_storage, copy->data); *copy = saved;
+    eng_storage_free(engine->world_allocator, copy->data); *copy = saved;
 }
 
 static void portals_forget_object(nmo_engine_t *engine, void *manager_state, nmo_object_id_t id)
@@ -112,8 +112,8 @@ static void portals_forget_object(nmo_engine_t *engine, void *manager_state, nmo
 static void free_portals(nmo_engine_t *engine, void *manager_state)
 {
     (void)manager_state;
-    for (size_t i = 0; i < engine->portals.places.count; i++) eng_storage_free(engine->region_storage, engine->portals.places.data[i].links.data);
-    eng_storage_free(engine->region_storage, engine->portals.places.data); eng_map_release(&engine->portals.map);
+    for (size_t i = 0; i < engine->portals.places.count; i++) eng_storage_free(engine->world_allocator, engine->portals.places.data[i].links.data);
+    eng_storage_free(engine->world_allocator, engine->portals.places.data); eng_map_release(&engine->portals.map);
 }
 
 /* The copy state of a place's portals (its kind's copy) */
@@ -128,7 +128,7 @@ static nmo_status_t portals_copy_state(nmo_engine_t *engine, nmo_object_id_t ori
 static void portals_init(nmo_engine_t *engine, void *manager_state)
 {
     (void)manager_state;
-    engine->portals.map.allocator = engine->region_storage;
+    engine->portals.map.allocator = engine->world_allocator;
 }
 
 const eng_manager_desc_t eng_portals_desc = {
@@ -157,7 +157,7 @@ static void place_pre_delete(nmo_engine_t *engine, nmo_object_id_t id)
     for (size_t i = 0; i < engine->portals.places.count; i++) {
         eng_place_portals_t *place = &engine->portals.places.data[i];
         if (place->id != id) continue;
-        eng_storage_free(engine->region_storage, place->links.data);
+        eng_storage_free(engine->world_allocator, place->links.data);
         place->links = (eng_portal_list_t){0};
         place->viewport = (nmo_rect_t){0};
     }

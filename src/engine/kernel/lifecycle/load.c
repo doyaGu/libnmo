@@ -34,7 +34,7 @@ static nmo_status_t module_map_message_list(nmo_engine_t *engine, eng_module_t *
                                             const char *const *names, uint32_t count, bool first)
 {
     if (count == 0) return NMO_OK;
-    module->message_types = eng_storage_calloc(engine->region_storage, count, sizeof(int32_t));
+    module->message_types = eng_storage_calloc(engine->world_allocator, count, sizeof(int32_t));
     if (module->message_types == NULL) {
         return NMO_ERR_NOMEM;
     }
@@ -80,7 +80,7 @@ static nmo_status_t module_map_attribute_state(nmo_engine_t *engine, eng_module_
     if (types == NULL || types->attribute_count == 0) {
         return NMO_OK;
     }
-    module->attribute_types = eng_storage_calloc(engine->region_storage, types->attribute_count, sizeof(int32_t));
+    module->attribute_types = eng_storage_calloc(engine->world_allocator, types->attribute_count, sizeof(int32_t));
     if (module->attribute_types == NULL) {
         return NMO_ERR_NOMEM;
     }
@@ -104,7 +104,7 @@ static nmo_status_t module_map_attribute_state(nmo_engine_t *engine, eng_module_
             }
             slot->present = desc->present;
             slot->flags = desc->flags;
-            slot->name = eng_storage_strdup(engine->region_storage, desc->name);
+            slot->name = eng_storage_strdup(engine->world_allocator, desc->name);
             slot->parameter_type = desc->parameter_type_guid;
             slot->compatible_class_id = desc->compatible_class_id;
             type = (int32_t)engine->attributes.types.count - 1;
@@ -205,7 +205,7 @@ static nmo_status_t module_open(nmo_engine_t *engine, nmo_document_t *document, 
     eng_module_guard_check(engine, &engine->modules.data[index], (size_t)index);
 #endif
     if (status == NMO_OK) {
-        status = nmo_script_model_build(document, engine->region_storage, &engine->modules.data[index].model);
+        status = nmo_script_model_build(document, engine->world_allocator, &engine->modules.data[index].model);
     }
     if (status == NMO_OK) {
         status = module_map_messages(engine, &engine->modules.data[index], document, first);
@@ -336,7 +336,7 @@ static nmo_status_t module_load(nmo_engine_t *engine, const char *path, int32_t 
     nmo_context_t *ctx = engine->context;
     nmo_document_desc_t desc;
     nmo_load_options_t options;
-    eng_file_load_setup(&engine->options.files, engine->region_storage, &desc, &options);
+    eng_file_load_setup(&engine->options.files, engine->world_allocator, &desc, &options);
     nmo_document_t *document = NULL;
     if (ctx == NULL || nmo_document_load_file_ex(ctx, path, &options, &desc, &document) != NMO_OK) {
         return NMO_ERR_CANT_READ_FILE;
@@ -374,7 +374,7 @@ static nmo_status_t load_file(nmo_engine_t *engine, const char *name, file_place
     int32_t module = -1;
     nmo_status_t status = module_load(engine, path, &module);
     if (status == NMO_OK) {
-        engine->modules.data[module].name = eng_storage_strdup(engine->region_storage, name);
+        engine->modules.data[module].name = eng_storage_strdup(engine->world_allocator, name);
         status = eng_load_range(engine, module, 0u, 0u);
     }
     if (status != NMO_OK) {

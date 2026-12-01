@@ -27,8 +27,8 @@ typedef struct lod_state {
 static void lod_destroy(nmo_engine_t *engine, void *state)
 {
     lod_state_t *lod = (lod_state_t *)state;
-    eng_storage_free(engine->region_storage, lod->entities.data);
-    eng_storage_free(engine->region_storage, lod->fades.data);
+    eng_storage_free(engine->world_allocator, lod->entities.data);
+    eng_storage_free(engine->world_allocator, lod->fades.data);
 }
 
 static void lod_pre_process(nmo_engine_t *engine, void *state);

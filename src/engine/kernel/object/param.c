@@ -220,13 +220,13 @@ bool eng_reserve_parameter_retirements(nmo_engine_t *engine, size_t additional)
     size_t capacity = needed < 16 ? 16 : needed;
     if (dynamic->retired_values.capacity <= SIZE_MAX / sizeof(*dynamic->retired_values.data) / 2u &&
         capacity < dynamic->retired_values.capacity * 2u) capacity = dynamic->retired_values.capacity * 2u;
-    eng_retired_parameter_value_t *data = nmo_alloc(engine->runtime_allocator,
+    eng_retired_parameter_value_t *data = nmo_alloc(engine->world_allocator,
         capacity * sizeof(*data), _Alignof(eng_retired_parameter_value_t));
     if (data == NULL) return false;
     if (dynamic->retired_values.count != 0) {
         memcpy(data, dynamic->retired_values.data, dynamic->retired_values.count * sizeof(*data));
     }
-    nmo_free(engine->runtime_allocator, dynamic->retired_values.data);
+    nmo_free(engine->world_allocator, dynamic->retired_values.data);
     dynamic->retired_values.data = data;
     dynamic->retired_values.capacity = capacity;
     return true;
@@ -242,7 +242,7 @@ void eng_retire_parameter_storage(nmo_engine_t *engine, nmo_guid_t type, uint8_t
         return;
     }
     eng_notify_value_delete(engine, type, data, size);
-    eng_storage_free(engine->region_storage, data);
+    nmo_free(engine->world_allocator, data);
 }
 
 void eng_notify_parameter_delete(nmo_engine_t *engine, nmo_object_id_t id)
@@ -302,8 +302,7 @@ bool eng_types_compatible(nmo_engine_t *engine, const eng_param_t *a, const eng_
 
 void eng_param_release_data(nmo_engine_t *engine, eng_param_t *param)
 {
-    if (eng_param_value(engine, param)->allocator != NULL) nmo_free(eng_param_value(engine, param)->allocator, eng_param_value(engine, param)->data);
-    else free(eng_param_value(engine, param)->data);
+    nmo_free(engine->world_allocator, eng_param_value(engine, param)->data);
     eng_param_value(engine, param)->data = NULL;
     eng_param_value(engine, param)->size = 0;
 }
@@ -317,26 +316,20 @@ bool eng_param_resize(nmo_engine_t *engine, eng_param_t *param, size_t size)
         return true;
     }
     uint32_t old_size = eng_param_value(engine, param)->size;
-    uint8_t *data;
-    if (eng_param_value(engine, param)->allocator == NULL && param->deletion_shortcuts == NULL) {
-        data = realloc(eng_param_value(engine, param)->data, size);
-        if (data == NULL) return false;
-    } else {
-        nmo_allocator_t *allocator = eng_param_value(engine, param)->allocator;
-        data = allocator != NULL ? nmo_alloc(allocator, size, NMO_MAX_ALIGN) : malloc(size);
-        if (data == NULL) return false;
-        /* A callback can grow a source after its array split was prepared.
-         * Keep the old value until every replacement can hold the new size. */
-        if (size > old_size && param->deletion_shortcuts != NULL &&
-            !eng_reserve_array_shortcut_values(param->deletion_shortcuts, size)) {
-            if (allocator != NULL) nmo_free(allocator, data);
-            else free(data);
-            return false;
-        }
-        size_t retained = size < old_size ? size : old_size;
-        if (retained != 0) memcpy(data, eng_param_value(engine, param)->data, retained);
-        eng_param_release_data(engine, param);
+    uint8_t *data = nmo_alloc(engine->world_allocator, size, NMO_MAX_ALIGN);
+    if (data == NULL) return false;
+    /* A callback can grow a source after its array split was prepared.
+     * Keep the old value until every replacement can hold the new size. */
+    if (size > old_size && param->deletion_shortcuts != NULL &&
+        !eng_reserve_array_shortcut_values(param->deletion_shortcuts, size)) {
+        nmo_free(engine->world_allocator, data);
+        return false;
     }
+    size_t retained = size < old_size ? size : old_size;
+    if (retained != 0 && eng_param_value(engine, param)->data != NULL) {
+        memcpy(data, eng_param_value(engine, param)->data, retained);
+    }
+    eng_param_release_data(engine, param);
     if (size > old_size) memset(data + old_size, 0, size - old_size);
     eng_param_value(engine, param)->data = data;
     eng_param_value(engine, param)->size = (uint32_t)size;
@@ -416,7 +409,7 @@ static nmo_status_t eng_param_data_changed(nmo_engine_t *engine, eng_param_t *pa
         if (eng_param_copy_value(engine, dest, source, false) != NMO_OK || !forward) continue;
         if (depth >= sizeof(local) / sizeof(*local)) {
             bool promote = heap == NULL;
-            if (!eng_vec_reserve((void **)&heap, &capacity, depth + 1, sizeof(*heap))) {
+            if (!nmo_reserve_items(engine->host_allocator, (void **)&heap, capacity, &capacity, depth + 1, sizeof(*heap))) {
                 status = NMO_ERR_NOMEM;
                 break;
             }
@@ -425,7 +418,7 @@ static nmo_status_t eng_param_data_changed(nmo_engine_t *engine, eng_param_t *pa
         }
         frames[depth++] = (eng_publish_frame_t){dest, 0};
     }
-    free(heap);
+    nmo_free(engine->host_allocator, heap);
     return status;
 }
 
@@ -629,7 +622,7 @@ static bool eng_operation_lookup(nmo_engine_t *engine, nmo_guid_t guid,
         }
     }
     eng_type_triple_t *slot = NULL;
-    if (ENG_VEC_PUSH(*failed, slot)) {
+    if (ENG_STORAGE_PUSH(engine->host_allocator, *failed, slot)) {
         *slot = (eng_type_triple_t){tr, t1, t2};
     }
     return false;
@@ -659,7 +652,7 @@ static eng_op_lookup_t eng_operation_find(nmo_engine_t *engine, nmo_guid_t guid,
     if (!eng_operation_lookup(engine, guid, tr, t1, t2, &failed, &found) && t2 != NULL) {
         found.swap = eng_operation_lookup(engine, guid, tr, t2, t1, &failed, &found);
     }
-    free(failed.data);
+    nmo_free(engine->host_allocator, failed.data);
     if (found.builtin == NULL && found.cell == NULL) {
         found.builtin = engine->builtin_operations->find_text(guid, out->type, eng_type_guid(t1), eng_type_guid(t2));
     }
@@ -678,7 +671,7 @@ static const void *eng_operand_data(const nmo_engine_t *engine, const eng_param_
     if (src != NULL || type == NULL) {
         return src != NULL ? eng_param_value(engine, src)->data : NULL;
     }
-    *zeros = calloc(1, type->size > 0 ? type->size : 1);
+    *zeros = nmo_alloc_zeroed_array(engine->host_allocator, 1, type->size > 0 ? type->size : 1, 0);
     return *zeros;
 }
 
@@ -890,8 +883,8 @@ nmo_status_t eng_operation_execute(nmo_engine_t *engine, nmo_guid_t guid, eng_pa
                               ? NMO_ERR_NOMEM
                               : fn(data1, t1, data2, t2, publish_ckbool ? (void *)&bool_result : eng_param_value(engine, out)->data,
                                    out->type_desc, cell->desc.user_data);
-    free(zeros1);
-    free(zeros2);
+    nmo_free(engine->host_allocator, zeros1);
+    nmo_free(engine->host_allocator, zeros2);
     if (status != NMO_OK) return status;
     if (publish_ckbool) return eng_publish_word(engine, out, bool_result);
     return eng_param_data_changed(engine, out);

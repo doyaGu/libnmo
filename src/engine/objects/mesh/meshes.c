@@ -230,7 +230,7 @@ static eng_mesh_handle_t *eng_make_mesh_handle(nmo_engine_t *engine, nmo_object_
         }
     }
     free(normals);
-    copy->storage = engine->region_storage;
+    copy->storage = engine->world_allocator;
     copy->mesh = mesh;
     copy->vertices = vertices;
     copy->version = eng_mesh_next_version(engine);
@@ -1273,7 +1273,7 @@ static void free_meshes(nmo_engine_t *engine, void *manager_state)
     (void)manager_state;
     eng_meshes_t *meshes = &engine->meshes;
     for (size_t i = 0; i < meshes->handles.count; i++) eng_release_mesh_handle(&meshes->handles.data[i]);
-    eng_storage_free(engine->region_storage, meshes->handles.data);
+    eng_storage_free(engine->world_allocator, meshes->handles.data);
     if (meshes->views != NULL) {
         for (size_t i = 0; i < meshes->views->count; i++) {
             free(meshes->views->entries[i].vertices);

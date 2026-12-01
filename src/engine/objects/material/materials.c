@@ -51,11 +51,11 @@ nmo_status_t nmo_engine_register_material_effect_port(nmo_engine_t *engine, nmo_
     if (engine->ending) return NMO_ERR_INVALID_STATE;
     size_t next = engine->materials.custom_effect_ports.count + sizeof(builtin_effect_ports) / sizeof(*builtin_effect_ports);
     if (next > INT32_MAX) return NMO_ERR_NOMEM;
-    char *copy = !nmo_guid_is_null(type) ? eng_storage_strdup(engine->region_storage, name) : NULL;
+    char *copy = !nmo_guid_is_null(type) ? eng_storage_strdup(engine->world_allocator, name) : NULL;
     if (!nmo_guid_is_null(type) && copy == NULL) return NMO_ERR_NOMEM;
     eng_effect_port_t *slot = NULL;
     if (!ENG_RUNTIME_PUSH(engine, engine->materials.custom_effect_ports, slot)) {
-        eng_storage_free(engine->region_storage, copy);
+        eng_storage_free(engine->world_allocator, copy);
         return NMO_ERR_NOMEM;
     }
     *slot = (eng_effect_port_t){type, copy};
@@ -371,7 +371,7 @@ bool nmo_engine_material_copy_values(nmo_engine_t *engine, nmo_object_id_t targe
 static void materials_init(nmo_engine_t *engine, void *manager_state)
 {
     (void)manager_state;
-    engine->materials.texgen_map.allocator = engine->region_storage;
+    engine->materials.texgen_map.allocator = engine->world_allocator;
 }
 
 static void free_materials(nmo_engine_t *engine, void *manager_state)
@@ -379,10 +379,10 @@ static void free_materials(nmo_engine_t *engine, void *manager_state)
     (void)manager_state;
     eng_materials_t *materials = &engine->materials;
     for (size_t i = 0; i < materials->custom_effect_ports.count; i++) {
-        eng_storage_free(engine->region_storage, (char *)materials->custom_effect_ports.data[i].name);
+        eng_storage_free(engine->world_allocator, (char *)materials->custom_effect_ports.data[i].name);
     }
-    eng_storage_free(engine->region_storage, materials->custom_effect_ports.data);
-    eng_storage_free(engine->region_storage, materials->texgens.data);
+    eng_storage_free(engine->world_allocator, materials->custom_effect_ports.data);
+    eng_storage_free(engine->world_allocator, materials->texgens.data);
     eng_map_release(&materials->texgen_map);
 }
 

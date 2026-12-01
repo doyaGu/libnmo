@@ -55,7 +55,7 @@ nmo_allocator_t *nmo_engine_get_allocator(const nmo_engine_t *engine)
     return engine != NULL ? engine->host_allocator : NULL;
 }
 
-static nmo_engine_t *allocate_engine(size_t region_capacity)
+static nmo_engine_t *allocate_engine(size_t region_capacity, nmo_allocator_t *host_allocator)
 {
 #ifdef NMO_HAS_CHECKPOINTS
     if (region_capacity) {
@@ -68,13 +68,12 @@ static nmo_engine_t *allocate_engine(size_t region_capacity)
             return NULL;
         }
         engine->runtime_region = region;
-        engine->region_storage = nmo_memory_region_get_allocator(region);
         return engine;
     }
 #else
     (void)region_capacity;
 #endif
-    return calloc(1, sizeof(nmo_engine_t));
+    return nmo_alloc_zeroed_array(host_allocator, 1, sizeof(nmo_engine_t), _Alignof(nmo_engine_t));
 }
 
 static nmo_status_t create_engine(nmo_document_t *document, nmo_context_t *ctx,
@@ -89,7 +88,8 @@ static nmo_status_t create_engine(nmo_document_t *document, nmo_context_t *ctx,
         return NMO_ERR_INVALID_STATE;
     }
 
-    nmo_engine_t *engine = allocate_engine(region_capacity);
+    nmo_allocator_t *host_allocator = nmo_context_get_allocator(ctx);
+    nmo_engine_t *engine = allocate_engine(region_capacity, host_allocator);
     if (engine == NULL) {
         return NMO_ERR_NOMEM;
     }
@@ -98,20 +98,24 @@ static nmo_status_t create_engine(nmo_document_t *document, nmo_context_t *ctx,
     engine->lifecycle = &lifecycle_services;
     engine->reset_pending = true; /* a fresh CKContext starts reset */
     engine->types = nmo_context_get_type_registry(ctx);
-    engine->host_allocator = nmo_context_get_allocator(ctx);
-    engine->runtime_allocator = engine->region_storage ? engine->region_storage : engine->host_allocator;
-    engine->node_map.allocator = engine->region_storage;
-    engine->io_map.allocator = engine->region_storage;
-    engine->param_map.allocator = engine->region_storage;
-    engine->operation_map.allocator = engine->region_storage;
-    engine->object_map.allocator = engine->region_storage;
-    engine->entity_map.allocator = engine->region_storage;
-    engine->array_map.allocator = engine->region_storage;
-    engine->group_map.allocator = engine->region_storage;
-    engine->level_scene.ics.map.allocator = engine->region_storage;
-    engine->level_scene.objects.allocator = engine->region_storage;
-    engine->shown.allocator = engine->region_storage;
-    engine->object_kind_masks.allocator = engine->region_storage;
+    engine->host_allocator = host_allocator;
+    engine->world_allocator =
+#ifdef NMO_HAS_CHECKPOINTS
+        engine->runtime_region ? nmo_memory_region_get_allocator(engine->runtime_region) :
+#endif
+        engine->host_allocator;
+    engine->node_map.allocator = engine->world_allocator;
+    engine->io_map.allocator = engine->world_allocator;
+    engine->param_map.allocator = engine->world_allocator;
+    engine->operation_map.allocator = engine->world_allocator;
+    engine->object_map.allocator = engine->world_allocator;
+    engine->entity_map.allocator = engine->world_allocator;
+    engine->array_map.allocator = engine->world_allocator;
+    engine->group_map.allocator = engine->world_allocator;
+    engine->level_scene.ics.map.allocator = engine->world_allocator;
+    engine->level_scene.objects.allocator = engine->world_allocator;
+    engine->shown.allocator = engine->world_allocator;
+    engine->object_kind_masks.allocator = engine->world_allocator;
     engine->type_retirement = nmo_alloc_zeroed_array(engine->host_allocator, 1,
                                                      sizeof(*engine->type_retirement),
                                                      _Alignof(nmo_type_retirement_listener_t));
@@ -248,29 +252,29 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     }
     for (size_t i = 0; i < engine->params.count; i++) {
         eng_param_release_data(engine, &engine->params.data[i]);
-        eng_storage_free(engine->region_storage, engine->params.data[i].runtime_name);
+        eng_storage_free(engine->world_allocator, engine->params.data[i].runtime_name);
     }
     for (size_t i = 0; i < engine->blocks.count; i++) {
-        free(engine->blocks.data[i].name);
+        nmo_free(engine->host_allocator, engine->blocks.data[i].name);
     }
     for (size_t i = 0; i < engine->nodes.count; i++) {
-        nmo_free(engine->runtime_allocator, engine->nodes.data[i].state);
+        nmo_free(engine->world_allocator, engine->nodes.data[i].state);
     }
-    eng_storage_free(engine->region_storage, engine->nodes.data);
+    eng_storage_free(engine->world_allocator, engine->nodes.data);
     eng_free_managers(engine);
     eng_free_object_kinds(engine);
-    eng_storage_free(engine->region_storage, engine->missing_operations.data);
-    eng_storage_free(engine->region_storage, engine->op_lookups.data);
-    eng_storage_free(engine->region_storage, engine->ios.data);
-    eng_storage_free(engine->region_storage, engine->links.data);
-    eng_storage_free(engine->region_storage, engine->params.data);
-    eng_storage_free(engine->region_storage, engine->param_delete_hooks.data);
-    eng_storage_free(engine->region_storage, engine->operations.data);
-    eng_storage_free(engine->region_storage, engine->objects.data);
-    eng_storage_free(engine->region_storage, engine->indexes.data);
-    free(engine->blocks.data);
-    eng_storage_free(engine->region_storage, engine->listed.data);
-    eng_storage_free(engine->region_storage, engine->scratch_io.data);
+    eng_storage_free(engine->world_allocator, engine->missing_operations.data);
+    eng_storage_free(engine->world_allocator, engine->op_lookups.data);
+    eng_storage_free(engine->world_allocator, engine->ios.data);
+    eng_storage_free(engine->world_allocator, engine->links.data);
+    eng_storage_free(engine->world_allocator, engine->params.data);
+    eng_storage_free(engine->world_allocator, engine->param_delete_hooks.data);
+    eng_storage_free(engine->world_allocator, engine->operations.data);
+    eng_storage_free(engine->world_allocator, engine->objects.data);
+    eng_storage_free(engine->world_allocator, engine->indexes.data);
+    nmo_free(engine->host_allocator, engine->blocks.data);
+    eng_storage_free(engine->world_allocator, engine->listed.data);
+    eng_storage_free(engine->world_allocator, engine->scratch_io.data);
     eng_free_messages(engine);
     eng_free_saved_states(engine);
     eng_free_arrays(engine);
@@ -282,11 +286,12 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     eng_map_release(&engine->operation_map);
     eng_map_release(&engine->object_map);
     eng_free_scene_memberships(engine);
-    eng_storage_free(engine->region_storage, engine->dynamic.objects.data);
+    eng_storage_free(engine->world_allocator, engine->dynamic.objects.data);
     eng_free_deferred_deletions(engine);
     eng_free_modules(engine);
     nmo_world_destroy(engine->world);
     engine->world = NULL;
+    nmo_allocator_t *host_allocator = engine->host_allocator;
 #ifdef NMO_HAS_CHECKPOINTS
     if (engine->module_cache != NULL) {
         eng_module_cache_release(engine->module_cache);
@@ -297,7 +302,7 @@ void nmo_engine_destroy(nmo_engine_t *engine)
         return;
     }
 #endif
-    free(engine);
+    nmo_free(host_allocator, engine);
 }
 
 const nmo_script_model_t *nmo_engine_script_model(const nmo_engine_t *engine)

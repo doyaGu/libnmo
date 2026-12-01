@@ -1845,6 +1845,52 @@ TEST(engine, dual_provider_checkpoint_aborts_prepared_sibling_when_second_provid
 }
 #endif
 
+TEST(engine, world_and_host_allocators_honor_tracking_context_without_leaks)
+{
+    nmo_allocator_stats_t stats = {0};
+    nmo_allocator_tracking_t tracking = {0};
+    nmo_allocator_t alloc = nmo_allocator_tracking_init(&tracking, nmo_allocator_default(), &stats);
+    nmo_context_desc_t ctx_desc = {.allocator = &alloc};
+    nmo_context_t *ctx = nmo_context_create(&ctx_desc);
+    ASSERT_NOT_NULL(ctx);
+
+    nmo_document_t *doc = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(doc);
+
+    /* Non-region engine routes both world and host allocations through context allocator. */
+    const size_t base_bytes = stats.current_bytes;
+    const size_t base_allocs = stats.total_allocations;
+    nmo_engine_t *engine = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_create(doc, NULL, &engine));
+    ASSERT_NOT_NULL(engine);
+    ASSERT_EQ(NMO_OK, nmo_bb_virtools_register(engine));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(engine, 16.0f));
+    ASSERT_TRUE(stats.total_allocations > base_allocs);
+    ASSERT_TRUE(stats.current_bytes > base_bytes);
+    nmo_engine_destroy(engine);
+    ASSERT_EQ(base_bytes, stats.current_bytes);
+
+#ifdef NMO_HAS_CHECKPOINTS
+    /* Region engine routes host allocations cleanly and leaves zero tracked host bytes on destroy. */
+    const size_t region_base_bytes = stats.current_bytes;
+    const size_t region_base_allocs = stats.total_allocations;
+    nmo_engine_t *region_engine = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_create_with_region(doc, NULL, 4u * 1024u * 1024u, &region_engine));
+    ASSERT_NOT_NULL(region_engine);
+    ASSERT_EQ(NMO_OK, nmo_bb_virtools_register(region_engine));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(region_engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(region_engine, 16.0f));
+    ASSERT_TRUE(stats.total_allocations > region_base_allocs);
+    nmo_engine_destroy(region_engine);
+    ASSERT_EQ(region_base_bytes, stats.current_bytes);
+#endif
+
+    nmo_document_release(doc);
+    nmo_context_release(ctx);
+    ASSERT_EQ(0u, stats.current_bytes);
+}
+
 TEST_MAIN_BEGIN()
 REGISTER_TEST(engine, script_start_runs_first_block_and_finishes);
 REGISTER_TEST(engine, frame_steps_reject_invalid_deltas_and_reentry);
@@ -1888,4 +1934,5 @@ REGISTER_TEST(engine, host_callbacks_defer_destroy_and_guard_checkpoint_boundary
 REGISTER_TEST(engine, checkpoint_tristate_binding_supports_absent_rejects_unsupported_and_includes_capable);
 REGISTER_TEST(engine, dual_provider_checkpoint_aborts_prepared_sibling_when_second_provider_fails);
 #endif
+REGISTER_TEST(engine, world_and_host_allocators_honor_tracking_context_without_leaks);
 TEST_MAIN_END()

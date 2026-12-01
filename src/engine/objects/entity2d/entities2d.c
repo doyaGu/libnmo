@@ -155,11 +155,11 @@ bool eng_sprite_text_set(nmo_engine_t *engine, nmo_object_id_t id, const char *t
         owned->id = id;
         owned->text = NULL;
     }
-    char *copy = eng_storage_strdup(engine->region_storage, text != NULL ? text : "");
+    char *copy = eng_storage_strdup(engine->world_allocator, text != NULL ? text : "");
     if (copy == NULL) {
         return false;
     }
-    eng_storage_free(engine->region_storage, owned->text);
+    eng_storage_free(engine->world_allocator, owned->text);
     owned->text = copy;
     nmo_spritetext_state_t *written = nmo_world_get_mut(engine->world, id, NMO_CID_SPRITETEXT);
     if (written != NULL) {
@@ -759,19 +759,19 @@ const eng_object_kind_t eng_entity_2d_kind = {
 static void entities2d_init(nmo_engine_t *engine, void *manager_state)
 {
     (void)manager_state;
-    engine->entities2d.extents_map.allocator = engine->region_storage;
+    engine->entities2d.extents_map.allocator = engine->world_allocator;
 }
 
 static void free_entities2d(nmo_engine_t *engine, void *manager_state)
 {
     (void)manager_state;
     eng_entities2d_t *entities = &engine->entities2d;
-    eng_storage_free(engine->region_storage, entities->extents.data);
+    eng_storage_free(engine->world_allocator, entities->extents.data);
     eng_map_release(&entities->extents_map);
     for (size_t i = 0; i < entities->sprite_texts.count; i++) {
-        eng_storage_free(engine->region_storage, entities->sprite_texts.data[i].text);
+        eng_storage_free(engine->world_allocator, entities->sprite_texts.data[i].text);
     }
-    eng_storage_free(engine->region_storage, entities->sprite_texts.data);
+    eng_storage_free(engine->world_allocator, entities->sprite_texts.data);
 }
 
 const eng_manager_desc_t eng_entities2d_desc = {

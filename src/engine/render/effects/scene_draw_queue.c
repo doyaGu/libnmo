@@ -21,9 +21,9 @@ static void shadow_stencil_render(nmo_engine_t *engine, int32_t node);
 
 static void scene_draw_queue_destroy(nmo_engine_t *engine, void *state)
 {
-    eng_storage_free(engine->region_storage, ((scene_draw_queue_t *)state)->replaces.data);
-    eng_storage_free(engine->region_storage, ((scene_draw_queue_t *)state)->flares.data);
-    eng_storage_free(engine->region_storage, ((scene_draw_queue_t *)state)->shadows.data);
+    eng_storage_free(engine->world_allocator, ((scene_draw_queue_t *)state)->replaces.data);
+    eng_storage_free(engine->world_allocator, ((scene_draw_queue_t *)state)->flares.data);
+    eng_storage_free(engine->world_allocator, ((scene_draw_queue_t *)state)->shadows.data);
 }
 
 /* The temporary render callbacks of this frame: the draws of the entity (its own render) or of

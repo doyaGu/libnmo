@@ -21,9 +21,9 @@
 void eng_collision_graph_free(nmo_engine_t *engine, nodal_graph_t *graph)
 {
     for (int32_t i = 0; i < graph->count; i++) {
-        eng_storage_free(engine->region_storage, graph->states[i].edges);
+        eng_storage_free(engine->world_allocator, graph->states[i].edges);
     }
-    eng_storage_free(engine->region_storage, graph->states);
+    eng_storage_free(engine->world_allocator, graph->states);
     graph->states = NULL;
     graph->count = 0;
 }
@@ -70,7 +70,7 @@ static nodal_edge_t *graph_edge(nodal_graph_t *graph, nmo_object_id_t s, nmo_obj
 /* DeleteState: the node out, its links and the links to it too */
 static void graph_delete_state(nmo_engine_t *engine, nodal_graph_t *graph, int32_t ni)
 {
-    eng_storage_free(engine->region_storage, graph->states[ni].edges);
+    eng_storage_free(engine->world_allocator, graph->states[ni].edges);
     memmove(&graph->states[ni], &graph->states[ni + 1],
             (size_t)(graph->count - ni - 1) * sizeof(nodal_state_t));
     graph->count--;
@@ -135,7 +135,7 @@ static void graph_load(nmo_engine_t *engine, nodal_graph_t *graph, nmo_object_id
         nmo_chunk_seek_identifier(chunk, N3DGRAPH_IDENTIFIER) == NMO_OK &&
         nmo_chunk_read_int(chunk, &version) == NMO_OK && (version == 1 || version == 2) &&
         nmo_chunk_read_int(chunk, &count) == NMO_OK && count >= 0) {
-        graph->states = eng_storage_calloc(engine->region_storage, (size_t)count + 1, sizeof(nodal_state_t));
+        graph->states = eng_storage_calloc(engine->world_allocator, (size_t)count + 1, sizeof(nodal_state_t));
         for (int32_t i = 0; graph->states != NULL && i < count; i++) {
             nodal_state_t *state = &graph->states[graph->count++];
             nmo_object_id_t id = 0, occupier = 0;
@@ -148,7 +148,7 @@ static void graph_load(nmo_engine_t *engine, nodal_graph_t *graph, nmo_object_id
             state->occupier = occupier != 0 && module != NULL ? eng_module_id(module, occupier) : 0;
             nmo_chunk_read_int(chunk, &edges);
             state->edges =
-                edges > 0 ? eng_storage_calloc(engine->region_storage, (size_t)edges, sizeof(nodal_edge_t))
+                edges > 0 ? eng_storage_calloc(engine->world_allocator, (size_t)edges, sizeof(nodal_edge_t))
                           : NULL;
             for (int32_t k = 0; state->edges != NULL && k < edges; k++) {
                 nodal_edge_t *edge = &state->edges[state->edge_count++];

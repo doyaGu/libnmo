@@ -44,8 +44,8 @@ static void marks_check_size(nmo_engine_t *engine, visuals_marks_t *marks, int32
     if (size == marks->size) {
         return;
     }
-    visuals_mark_t *pool = size > 0 ? eng_storage_calloc(engine->region_storage, (size_t)size, sizeof(visuals_mark_t)) : NULL;
-    eng_storage_free(engine->region_storage, marks->pool);
+    visuals_mark_t *pool = size > 0 ? eng_storage_calloc(engine->world_allocator, (size_t)size, sizeof(visuals_mark_t)) : NULL;
+    eng_storage_free(engine->world_allocator, marks->pool);
     marks->pool = pool;
     marks->size = pool != NULL ? size : 0;
     marks_clear(marks);

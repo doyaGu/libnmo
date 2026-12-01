@@ -275,7 +275,7 @@ nmo_status_t eng_load_entities(nmo_engine_t *engine, const eng_range_t *range)
 static void free_entities(nmo_engine_t *engine, void *manager_state)
 {
     (void)manager_state;
-    eng_storage_free(engine->region_storage, engine->entities.data);
+    eng_storage_free(engine->world_allocator, engine->entities.data);
     eng_map_release(&engine->entity_map);
 }
 

@@ -114,7 +114,7 @@ static void sky_render(nmo_engine_t *engine, void *state, eng_render_stage_t sta
 static void sky_destroy(nmo_engine_t *engine, void *state)
 {
     sky_render_t *skies = state;
-    eng_storage_free(engine->region_storage, skies->cubes.data);
+    eng_storage_free(engine->world_allocator, skies->cubes.data);
 }
 
 static const eng_manager_desc_t sky_manager = {

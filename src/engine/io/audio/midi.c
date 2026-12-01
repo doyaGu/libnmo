@@ -19,13 +19,13 @@ static void free_midi(nmo_engine_t *engine, void *manager_state)
 {
     (void)manager_state;
     eng_midi_t *midi = &engine->midi;
-    eng_storage_free(engine->region_storage, midi->incoming.data);
-    eng_storage_free(engine->region_storage, midi->current.data);
+    eng_storage_free(engine->world_allocator, midi->incoming.data);
+    eng_storage_free(engine->world_allocator, midi->current.data);
     for (size_t i = 0; i < midi->sounds.count; i++) {
-        eng_storage_free(engine->region_storage, midi->sounds.data[i].file);
+        eng_storage_free(engine->world_allocator, midi->sounds.data[i].file);
     }
-    eng_storage_free(engine->region_storage, midi->sounds.data);
-    eng_storage_free(engine->region_storage, midi->voices.data);
+    eng_storage_free(engine->world_allocator, midi->sounds.data);
+    eng_storage_free(engine->world_allocator, midi->voices.data);
 }
 
 /* ---- The input port ---- */
@@ -247,9 +247,9 @@ eng_midi_sound_t *eng_midi_sound(nmo_engine_t *engine, nmo_object_id_t id)
                                                                                     : state->base.file_name;
     const size_t index = midi->sounds.count;
     eng_midi_sound_t *sound = NULL;
-    char *file = name ? eng_storage_strdup(engine->region_storage, name) : NULL;
+    char *file = name ? eng_storage_strdup(engine->world_allocator, name) : NULL;
     if ((name && !file) || !ENG_RUNTIME_PUSH(engine, midi->sounds, sound)) {
-        eng_storage_free(engine->region_storage, file);
+        eng_storage_free(engine->world_allocator, file);
         return NULL;
     }
     memset(sound, 0, sizeof(*sound));

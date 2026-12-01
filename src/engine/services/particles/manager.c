@@ -7,10 +7,10 @@ static void particle_manager_destroy(nmo_engine_t *engine, void *state)
 {
     eng_particles_t *particles = state;
     for (size_t i = 0; i < particles->emitters.count; i++) {
-        eng_storage_free(engine->region_storage, particles->emitters.data[i].particles.data);
-        eng_storage_free(engine->region_storage, particles->emitters.data[i].impacts.data);
+        eng_storage_free(engine->world_allocator, particles->emitters.data[i].particles.data);
+        eng_storage_free(engine->world_allocator, particles->emitters.data[i].impacts.data);
     }
-    eng_storage_free(engine->region_storage, particles->emitters.data);
+    eng_storage_free(engine->world_allocator, particles->emitters.data);
 }
 
 static eng_particles_t *particle_state(const nmo_engine_t *engine);

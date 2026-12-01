@@ -190,9 +190,9 @@ static bool eng_param_load_value(nmo_engine_t *engine, const eng_module_t *modul
     uint32_t size = 0;
     /* A 2D curve holds a CK2dCurve, read from its sub-chunk */
     bool loaded = nmo_guid_equals(param->type, CKPGUID_2DCURVE)
-                      ? eng_curve_value(eng_param_value(engine, param)->allocator, state, &data, &size)
+                      ? eng_curve_value(engine->world_allocator, state, &data, &size)
                       : eng_parameter_state_bytes(
-                            eng_param_value(engine, param)->allocator, module, holder, state,
+                            engine->world_allocator, module, holder, state,
                             param->type_desc != NULL ? param->type_desc->size : 0u, &data, &size);
     if (!loaded) {
         return false;
@@ -233,7 +233,6 @@ static int32_t eng_load_param(eng_builder_t *b, nmo_object_id_t id)
     }
     int32_t index = (int32_t)(engine->params.count - 1u);
     param->id = id;
-    eng_param_value(engine, param)->allocator = engine->region_storage;
     param->source = -1;
     param->owner_node = -1;
     param->operation = -1;

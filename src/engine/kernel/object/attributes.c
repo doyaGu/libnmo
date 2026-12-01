@@ -29,22 +29,21 @@ static bool attribute_value_init(nmo_engine_t *engine, const eng_module_t *modul
                                  const nmo_parameter_state_t *state)
 {
     memset(value, 0, sizeof(*value));
-    eng_param_value(engine, value)->allocator = engine->region_storage;
     value->kind = ENG_PARAM_PLAIN;
     value->type = type;
     value->type_desc = nmo_type_registry_find_by_guid(engine->types, type);
     value->source = -1;
     value->operation = -1;
     if (nmo_guid_equals(type, CKPGUID_2DCURVE)) {
-        return eng_curve_value(eng_param_value(engine, value)->allocator, state, &eng_param_value(engine, value)->data, &eng_param_value(engine, value)->size);
+        return eng_curve_value(engine->world_allocator, state, &eng_param_value(engine, value)->data, &eng_param_value(engine, value)->size);
     }
     if (state != NULL) {
-        return eng_parameter_state_bytes(eng_param_value(engine, value)->allocator, module, 0, state,
+        return eng_parameter_state_bytes(engine->world_allocator, module, 0, state,
                                          value->type_desc != NULL ? value->type_desc->size : 0u,
                                          &eng_param_value(engine, value)->data, &eng_param_value(engine, value)->size);
     }
     size_t size = eng_type_size(engine, type);
-    eng_param_value(engine, value)->data = size > 0 ? eng_storage_calloc(eng_param_value(engine, value)->allocator, 1, size) : NULL;
+    eng_param_value(engine, value)->data = size > 0 ? eng_storage_calloc(engine->world_allocator, 1, size) : NULL;
     eng_param_value(engine, value)->size = eng_param_value(engine, value)->data != NULL ? (uint32_t)size : 0u;
     return size == 0 || eng_param_value(engine, value)->data != NULL;
 }
@@ -98,15 +97,15 @@ static int32_t register_legacy_attribute(nmo_engine_t *engine,
         if (!type->present && slot == engine->attributes.types.count) slot = i;
         if (type->present && type->name != NULL && strcmp(type->name, name) == 0) return (int32_t)i;
     }
-    char *copy = eng_storage_strdup(engine->region_storage, name);
+    char *copy = eng_storage_strdup(engine->world_allocator, name);
     if (copy == NULL) return -1;
     eng_attribute_type_t *type = NULL;
     if (slot == engine->attributes.types.count && !ENG_RUNTIME_PUSH(engine, engine->attributes.types, type)) {
-        eng_storage_free(engine->region_storage, copy);
+        eng_storage_free(engine->world_allocator, copy);
         return -1;
     }
     type = &engine->attributes.types.data[slot];
-    eng_storage_free(engine->region_storage, type->name);
+    eng_storage_free(engine->world_allocator, type->name);
     *type = (eng_attribute_type_t){.present = true, .flags = CK_ATTRIBUT_USER, .name = copy,
         .parameter_type = saved->parameter_guid, .compatible_class_id = compatible};
     return (int32_t)slot;
@@ -267,13 +266,13 @@ void eng_free_attributes(nmo_engine_t *engine)
 {
     for (size_t i = 0; i < engine->attributes.values.count; i++) {
         eng_param_release_data(engine, &engine->attributes.values.data[i].value);
-        eng_storage_free(engine->region_storage, engine->attributes.values.data[i].fields);
+        eng_storage_free(engine->world_allocator, engine->attributes.values.data[i].fields);
     }
-    eng_storage_free(engine->region_storage, engine->attributes.values.data);
+    eng_storage_free(engine->world_allocator, engine->attributes.values.data);
     for (size_t i = 0; i < engine->attributes.types.count; i++) {
-        eng_storage_free(engine->region_storage, engine->attributes.types.data[i].name);
+        eng_storage_free(engine->world_allocator, engine->attributes.types.data[i].name);
     }
-    eng_storage_free(engine->region_storage, engine->attributes.types.data);
+    eng_storage_free(engine->world_allocator, engine->attributes.types.data);
 }
 
 eng_attribute_t *eng_attribute_find(const nmo_engine_t *engine, nmo_object_id_t object,
@@ -308,7 +307,7 @@ static void copy_attribute_value(nmo_engine_t *engine, size_t from)
         eng_param_copy(engine, &copy->value, source, false);
     }
     if (original->fields != NULL) {
-        copy->fields = eng_storage_calloc(engine->region_storage, original->field_count, sizeof(*copy->fields));
+        copy->fields = eng_storage_calloc(engine->world_allocator, original->field_count, sizeof(*copy->fields));
         if (copy->fields != NULL) {
             memcpy(copy->fields, original->fields, original->field_count * sizeof(*copy->fields));
             copy->field_count = original->field_count;
@@ -508,7 +507,7 @@ static bool remove_attribute(nmo_engine_t *engine, eng_attribute_t *attribute, b
     } else if (check_survivors && removed.has_value && removed.parameter == 0) {
         engine->lifecycle->check_after_attribute_deletion(engine);
     }
-    eng_storage_free(engine->region_storage, removed.fields);
+    eng_storage_free(engine->world_allocator, removed.fields);
     return true;
 }
 

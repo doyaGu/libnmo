@@ -207,14 +207,21 @@ static void eng_delay_link(nmo_engine_t *engine, int32_t graph_index, int32_t li
  * sources deactivate, then the active sub-behaviors form the iteration
  * stack with the highest priority on top.
  */
-static void eng_check_ios_activation(nmo_engine_t *engine, int32_t index)
+static bool eng_check_ios_activation(nmo_engine_t *engine, int32_t index)
 {
     eng_node_t *graph = eng_node(engine, index);
     size_t needed = (size_t)graph->link_count * 2u;
-    if (!ENG_RUNTIME_RESERVE(engine, engine->scratch_io, needed)) {
-        needed = 0; /* out of memory: no link fires this frame */
+    int32_t local_io[64];
+    int32_t *deactivate = local_io;
+    bool oom = false;
+    if (needed > sizeof(local_io) / sizeof(local_io[0])) {
+        if (!ENG_RUNTIME_RESERVE(engine, engine->scratch_io, needed)) {
+            needed = 0; /* out of memory: no link fires this frame */
+            oom = true;
+        } else {
+            deactivate = engine->scratch_io.data;
+        }
     }
-    int32_t *deactivate = engine->scratch_io.data;
     int32_t *activate = needed > 0 ? deactivate + graph->link_count : NULL;
     uint32_t deactivate_count = 0, activate_count = 0;
 
@@ -258,6 +265,7 @@ static void eng_check_ios_activation(nmo_engine_t *engine, int32_t index)
             *eng_index(engine, graph->first_stack + graph->stack_count++) = child;
         }
     }
+    return !oom;
 }
 
 /* Insert a sub-behavior into the iteration stack, above those of lower or equal priority. */
@@ -386,7 +394,7 @@ static int eng_execute(nmo_engine_t *engine, int32_t index)
     if (node->uses_function) {
         result = eng_execute_function(engine, index);
     } else {
-        eng_check_ios_activation(engine, index);
+        bool io_checked = eng_check_ios_activation(engine, index);
         int32_t iterations = 0;
         /* Not `node`: a sub-behavior that loads a file (Object Load) moves the nodes */
         while (!engine->failed && !engine->shutdown_requested && eng_node(engine, index)->stack_count > 0) {
@@ -404,9 +412,9 @@ static int eng_execute(nmo_engine_t *engine, int32_t index)
                 eng_find_next(engine, index, sub);
             }
         }
-        if (!engine->failed && !engine->shutdown_requested) {
+        if (!engine->failed && !engine->shutdown_requested && io_checked) {
             eng_check_activity(engine, index);
-        } else if (result == NMO_ENGINE_BR_OK) {
+        } else if ((engine->failed || engine->shutdown_requested) && result == NMO_ENGINE_BR_OK) {
             result = NMO_ENGINE_BR_BEHAVIORERROR;
         }
     }

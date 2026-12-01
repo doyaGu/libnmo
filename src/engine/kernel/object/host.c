@@ -59,31 +59,31 @@ static void free_host(nmo_engine_t *engine, void *manager_state)
     (void)manager_state;
     eng_clear_player_messages(engine);
     eng_clear_console(engine);
-    eng_storage_free(engine->region_storage, engine->host.console.data);
+    eng_storage_free(engine->world_allocator, engine->host.console.data);
     engine->host.console.data = NULL;
     engine->host.console.capacity = 0;
     for (size_t i = 0; i < engine->host.registry.count; i++) {
-        eng_storage_free(engine->region_storage, engine->host.registry.data[i].section);
-        eng_storage_free(engine->region_storage, engine->host.registry.data[i].name);
-        eng_storage_free(engine->region_storage, engine->host.registry.data[i].value);
+        eng_storage_free(engine->world_allocator, engine->host.registry.data[i].section);
+        eng_storage_free(engine->world_allocator, engine->host.registry.data[i].name);
+        eng_storage_free(engine->world_allocator, engine->host.registry.data[i].value);
     }
-    eng_storage_free(engine->region_storage, engine->host.registry.data);
+    eng_storage_free(engine->world_allocator, engine->host.registry.data);
     engine->host.registry.data = NULL;
     engine->host.registry.count = engine->host.registry.capacity = 0;
     for (size_t i = 0; i < engine->host.environment.count; i++) {
-        eng_storage_free(engine->region_storage, engine->host.environment.data[i].name);
-        eng_storage_free(engine->region_storage, engine->host.environment.data[i].value);
+        eng_storage_free(engine->world_allocator, engine->host.environment.data[i].name);
+        eng_storage_free(engine->world_allocator, engine->host.environment.data[i].value);
     }
-    eng_storage_free(engine->region_storage, engine->host.environment.data);
+    eng_storage_free(engine->world_allocator, engine->host.environment.data);
     engine->host.environment.data = NULL;
     engine->host.environment.count = engine->host.environment.capacity = 0;
-    eng_storage_free(engine->region_storage, engine->host.current_directory);
+    eng_storage_free(engine->world_allocator, engine->host.current_directory);
     engine->host.current_directory = NULL;
     for (int c = 0; c < ENG_PATH_CATEGORIES; c++) {
         for (size_t i = 0; i < engine->host.paths[c].count; i++) {
-            eng_storage_free(engine->region_storage, engine->host.paths[c].data[i]);
+            eng_storage_free(engine->world_allocator, engine->host.paths[c].data[i]);
         }
-        eng_storage_free(engine->region_storage, engine->host.paths[c].data);
+        eng_storage_free(engine->world_allocator, engine->host.paths[c].data);
         engine->host.paths[c].data = NULL;
         engine->host.paths[c].count = engine->host.paths[c].capacity = 0;
     }
@@ -214,23 +214,23 @@ nmo_status_t eng_registry_set(nmo_engine_t *engine, nmo_engine_registry_root_t r
     if (engine == NULL || section == NULL || name == NULL || value == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    char *copy = eng_storage_strdup(engine->region_storage, value);
+    char *copy = eng_storage_strdup(engine->world_allocator, value);
     if (copy == NULL) {
         return NMO_ERR_NOMEM;
     }
     eng_registry_value_t *entry = registry_find(engine, root, section, name);
     if (entry != NULL) {
-        eng_storage_free(engine->region_storage, entry->value);
+        eng_storage_free(engine->world_allocator, entry->value);
         entry->value = copy;
         entry->float_entry = float_entry;
         return NMO_OK;
     }
-    char *section_copy = eng_storage_text(engine->region_storage, section, section_length(section));
-    char *name_copy = eng_storage_strdup(engine->region_storage, name);
+    char *section_copy = eng_storage_text(engine->world_allocator, section, section_length(section));
+    char *name_copy = eng_storage_strdup(engine->world_allocator, name);
     if (section_copy == NULL || name_copy == NULL || !ENG_RUNTIME_PUSH(engine, engine->host.registry, entry)) {
-        eng_storage_free(engine->region_storage, copy);
-        eng_storage_free(engine->region_storage, section_copy);
-        eng_storage_free(engine->region_storage, name_copy);
+        eng_storage_free(engine->world_allocator, copy);
+        eng_storage_free(engine->world_allocator, section_copy);
+        eng_storage_free(engine->world_allocator, name_copy);
         return NMO_ERR_NOMEM;
     }
     *entry = (eng_registry_value_t){section_copy, name_copy, copy, float_entry, root};
@@ -356,20 +356,20 @@ nmo_status_t nmo_engine_set_environment_variable(nmo_engine_t *engine, const cha
     if (engine == NULL || name == NULL || value == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    char *copy = eng_storage_strdup(engine->region_storage, value);
+    char *copy = eng_storage_strdup(engine->world_allocator, value);
     if (copy == NULL) {
         return NMO_ERR_NOMEM;
     }
     eng_registry_value_t *entry = eng_environment_find(engine, name);
     if (entry != NULL) {
-        eng_storage_free(engine->region_storage, entry->value);
+        eng_storage_free(engine->world_allocator, entry->value);
         entry->value = copy;
         return NMO_OK;
     }
-    char *name_copy = eng_storage_strdup(engine->region_storage, name);
+    char *name_copy = eng_storage_strdup(engine->world_allocator, name);
     if (name_copy == NULL || !ENG_RUNTIME_PUSH(engine, engine->host.environment, entry)) {
-        eng_storage_free(engine->region_storage, copy);
-        eng_storage_free(engine->region_storage, name_copy);
+        eng_storage_free(engine->world_allocator, copy);
+        eng_storage_free(engine->world_allocator, name_copy);
         return NMO_ERR_NOMEM;
     }
     entry->name = name_copy;
@@ -382,11 +382,11 @@ nmo_status_t nmo_engine_set_current_directory(nmo_engine_t *engine, const char *
     if (engine == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    char *copy = eng_storage_strdup(engine->region_storage, path);
+    char *copy = eng_storage_strdup(engine->world_allocator, path);
     if (path != NULL && copy == NULL) {
         return NMO_ERR_NOMEM;
     }
-    eng_storage_free(engine->region_storage, engine->host.current_directory);
+    eng_storage_free(engine->world_allocator, engine->host.current_directory);
     engine->host.current_directory = copy;
     return NMO_OK;
 }
@@ -396,10 +396,10 @@ nmo_status_t nmo_engine_add_path(nmo_engine_t *engine, int32_t category, const c
     if (engine == NULL || path == NULL || category < 0 || category >= ENG_PATH_CATEGORIES) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    char *copy = eng_storage_strdup(engine->region_storage, path);
+    char *copy = eng_storage_strdup(engine->world_allocator, path);
     char **slot = NULL;
     if (copy == NULL || !ENG_RUNTIME_PUSH(engine, engine->host.paths[category], slot)) {
-        eng_storage_free(engine->region_storage, copy);
+        eng_storage_free(engine->world_allocator, copy);
         return NMO_ERR_NOMEM;
     }
     *slot = copy;
@@ -429,7 +429,7 @@ void nmo_engine_post_player_message(nmo_engine_t *engine, uint32_t message, int3
     if (host->message_count == ENG_PLAYER_QUEUE_CAPACITY) {
         return;
     }
-    char *copy = eng_storage_strdup(engine->region_storage, text);
+    char *copy = eng_storage_strdup(engine->world_allocator, text);
     if (text != NULL && copy == NULL) {
         return;
     }
@@ -443,24 +443,24 @@ void eng_clear_player_messages(nmo_engine_t *engine)
 {
     while (nmo_engine_poll_player_message(engine, NULL)) {
     }
-    eng_storage_free(engine->region_storage, (char *)engine->host.polled_player_text);
+    eng_storage_free(engine->world_allocator, (char *)engine->host.polled_player_text);
     engine->host.polled_player_text = NULL;
 }
 
 void eng_clear_console(nmo_engine_t *engine)
 {
     for (size_t i = 0; i < engine->host.console.count; i++) {
-        eng_storage_free(engine->region_storage, (char *)engine->host.console.data[i].text);
+        eng_storage_free(engine->world_allocator, (char *)engine->host.console.data[i].text);
     }
     engine->host.console.count = 0;
 }
 
 void eng_console(nmo_engine_t *engine, const char *text, bool beep)
 {
-    char *copy = eng_storage_strdup(engine->region_storage, text != NULL ? text : "");
+    char *copy = eng_storage_strdup(engine->world_allocator, text != NULL ? text : "");
     nmo_engine_console_line_t *slot = NULL;
     if (copy == NULL || !ENG_RUNTIME_PUSH(engine, engine->host.console, slot)) {
-        eng_storage_free(engine->region_storage, copy);
+        eng_storage_free(engine->world_allocator, copy);
         return;
     }
     *slot = (nmo_engine_console_line_t){copy, beep};
@@ -514,7 +514,7 @@ bool nmo_engine_poll_player_message(nmo_engine_t *engine, nmo_engine_player_mess
     eng_host_t *host = &engine->host;
     host->message_head = (host->message_head + 1) % ENG_PLAYER_QUEUE_CAPACITY;
     --host->message_count;
-    eng_storage_free(engine->region_storage, (char *)host->polled_player_text);
+    eng_storage_free(engine->world_allocator, (char *)host->polled_player_text);
     host->polled_player_text = message.text;
     if (out != NULL) *out = message;
     return true;

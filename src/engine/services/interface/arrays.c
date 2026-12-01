@@ -9,10 +9,10 @@
 static void free_array(nmo_engine_t *engine, installed_array_t *nemo)
 {
     for (size_t i = 0; i < nemo->elements.count; i++) {
-        eng_storage_free(engine->region_storage, nemo->elements.data[i].text);
-        eng_storage_free(engine->region_storage, nemo->elements.data[i].data);
+        eng_storage_free(engine->world_allocator, nemo->elements.data[i].text);
+        eng_storage_free(engine->world_allocator, nemo->elements.data[i].data);
     }
-    eng_storage_free(engine->region_storage, nemo->elements.data);
+    eng_storage_free(engine->world_allocator, nemo->elements.data);
 }
 
 /* CNemoArrayList::Find: the array kept for that CMO and the array's name; NULL for none */
@@ -39,19 +39,19 @@ static bool store_cell(nmo_engine_t *engine, installed_cell_t *element, const nm
         const char *value = cell->text != NULL ? cell->text : "";
         size_t length = strlen(value);
         if (length >= text_capacity) length = text_capacity - 1;
-        text = eng_storage_text(engine->region_storage, value, length);
+        text = eng_storage_text(engine->world_allocator, value, length);
         if (text == NULL) {
             return false;
         }
     } else if (cell->type == CKARRAYTYPE_PARAMETER && cell->size > 0) {
-        data = eng_storage_calloc(engine->region_storage, 1, cell->size);
+        data = eng_storage_calloc(engine->world_allocator, 1, cell->size);
         if (data == NULL) {
             return false;
         }
         memcpy(data, cell->data, cell->size);
     }
-    eng_storage_free(engine->region_storage, element->text);
-    eng_storage_free(engine->region_storage, element->data);
+    eng_storage_free(engine->world_allocator, element->text);
+    eng_storage_free(engine->world_allocator, element->data);
     *element = (installed_cell_t){cell->type, cell->value, text, data,
                                     data != NULL ? cell->size : 0, cell->parameter_type};
     return true;
@@ -141,7 +141,7 @@ void eng_interface_free_arrays(nmo_engine_t *engine, interface_state_t *state)
     for (size_t i = 0; i < state->arrays.count; i++) {
         free_array(engine, &state->arrays.data[i]);
     }
-    eng_storage_free(engine->region_storage, state->arrays.data);
+    eng_storage_free(engine->world_allocator, state->arrays.data);
 }
 
 nmo_status_t nmo_engine_interface_install_array(nmo_engine_t *engine, nmo_object_id_t array,

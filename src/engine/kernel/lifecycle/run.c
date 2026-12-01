@@ -760,7 +760,7 @@ nmo_status_t eng_destroy_dynamic_objects(nmo_engine_t *engine)
         engine->dynamic.objects.capacity = capacity;
         return status;
     }
-    eng_storage_free(engine->region_storage, ids);
+    eng_storage_free(engine->world_allocator, ids);
     return NMO_OK;
 }
 

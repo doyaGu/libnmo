@@ -58,10 +58,9 @@ struct nmo_engine {
     uintptr_t owner_thread; /* immutable during the engine's lifetime */
     ENG_VEC(eng_module_t) modules; /* the first is the document the engine was made for */
     nmo_type_registry_t *types;
-    /* Runtime data formerly on the C heap uses region_storage when present.
-     * Allocations historically delegated to the context use runtime_allocator. */
-    nmo_allocator_t *region_storage;
-    nmo_allocator_t *runtime_allocator;
+    /* Rollback-owned world data uses world_allocator (runtime_region when present,
+     * host_allocator otherwise). Host/transient/derived caches use host_allocator. */
+    nmo_allocator_t *world_allocator;
     nmo_allocator_t *host_allocator;
     nmo_type_retirement_listener_t *type_retirement;
     nmo_operation_registry_t *operations_registry;
@@ -164,6 +163,7 @@ struct nmo_engine {
     /* The object kinds the modules added, in order; fixed once the engine starts */
     ENG_VEC(const eng_object_kind_t *) object_kinds;
     eng_map_t object_kind_masks; /* class -> the bits of its kinds (kernel/object/object_kind.c) */
+    uint32_t object_kind_inline[64]; /* cached (mask | 0x80000000u) for class_id < 64 */
     /* The Parameter Operations the engine runs itself (services/operations/operations.h) */
     const struct eng_builtin_operations *builtin_operations;
     /* What the kernel's lower layers ask of its lifecycle layer (kernel/object/module.h) */
@@ -176,12 +176,11 @@ struct nmo_engine {
     bool manager_changing;
 };
 
-/* Growing engine-owned arrays carry their ownership at the call site. Temporary
- * vectors use ENG_VEC_PUSH and the C heap even in a checkpointable world. */
+/* Growing engine-owned arrays carry their ownership at the call site. */
 #define ENG_RUNTIME_RESERVE(engine, v, needed) \
-    eng_storage_reserve((engine)->region_storage, (void **)&(v).data, &(v).capacity, \
+    eng_storage_reserve((engine)->world_allocator, (void **)&(v).data, &(v).capacity, \
                         (needed), sizeof(*(v).data))
-#define ENG_RUNTIME_PUSH(engine, v, slot) ENG_STORAGE_PUSH((engine)->region_storage, v, slot)
+#define ENG_RUNTIME_PUSH(engine, v, slot) ENG_STORAGE_PUSH((engine)->world_allocator, v, slot)
 #define ENG_STORAGE_PUSH(storage, v, slot) NMO_STORAGE_PUSH(storage, v, slot)
 
 static inline bool eng_storage_reserve(nmo_allocator_t *storage, void **data, size_t *capacity,

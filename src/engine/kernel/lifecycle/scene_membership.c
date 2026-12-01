@@ -85,8 +85,8 @@ nmo_status_t eng_read_level_scene(nmo_engine_t *engine, nmo_object_id_t level_id
                                   const nmo_level_state_t *level, eng_scene_t *scene)
 {
     const eng_module_t *module = eng_module_of(engine, level_id, NULL);
-    scene->objects.allocator = engine->region_storage;
-    scene->ics.map.allocator = engine->region_storage;
+    scene->objects.allocator = engine->world_allocator;
+    scene->ics.map.allocator = engine->world_allocator;
     scene->id = nmo_ref_runtime_id(&level->level_scene);
     nmo_chunk_t *chunk = level->level_scene_chunk;
     if (chunk == NULL) {
@@ -146,8 +146,8 @@ nmo_status_t eng_load_scene_memberships(nmo_engine_t *engine, const eng_range_t 
             nmo_world_row_t row = nmo_world_iter_row(&it, i);
             const nmo_scene_state_t *state = nmo_world_row_get(&row, NMO_CID_SCENE);
             if (state == NULL) continue;
-            eng_scene_t scene = {.id = it.ids[i], .objects.allocator = engine->region_storage,
-                                 .ics.map.allocator = engine->region_storage};
+            eng_scene_t scene = {.id = it.ids[i], .objects.allocator = engine->world_allocator,
+                                 .ics.map.allocator = engine->world_allocator};
             nmo_status_t status = eng_scene_import(&scene, state, module, ENG_SAVED_REFS_LIVE);
             eng_scene_t *slot = NULL;
             if (status != NMO_OK || !ENG_RUNTIME_PUSH(engine, engine->additional_scenes, slot)) {
@@ -550,7 +550,7 @@ void eng_free_scene_memberships(nmo_engine_t *engine)
     for (size_t i = 0; i < engine->additional_scenes.count; i++) {
         eng_free_scene(&engine->additional_scenes.data[i]);
     }
-    eng_storage_free(engine->region_storage, engine->additional_scenes.data);
+    eng_storage_free(engine->world_allocator, engine->additional_scenes.data);
 }
 
 nmo_object_id_t nmo_engine_current_scene(const nmo_engine_t *engine)

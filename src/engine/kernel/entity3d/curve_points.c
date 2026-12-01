@@ -35,9 +35,9 @@ const eng_curve_points_t *eng_curve_points(nmo_engine_t *engine, nmo_object_id_t
     if (state->control_point_count > INT32_MAX || (state->control_point_count != 0 && state->control_point_ids == NULL)) return NULL;
     eng_curves_t *curves = &engine->curves;
     if (state->control_point_count > curves->view_capacity) {
-        nmo_object_id_t *view = eng_storage_calloc(engine->region_storage, state->control_point_count, sizeof(*view));
+        nmo_object_id_t *view = eng_storage_calloc(engine->world_allocator, state->control_point_count, sizeof(*view));
         if (view == NULL) return NULL;
-        eng_storage_free(engine->region_storage, curves->view);
+        eng_storage_free(engine->world_allocator, curves->view);
         curves->view = view;
         curves->view_capacity = state->control_point_count;
     }
@@ -84,11 +84,11 @@ static bool store_points(nmo_engine_t *engine, nmo_object_id_t curve, const nmo_
 bool eng_curve_set_points(nmo_engine_t *engine, nmo_object_id_t curve, const eng_curve_points_t *points)
 {
     eng_curve_points_t saved;
-    if (curve_state(engine,curve) == NULL || points == NULL || !eng_curve_clone_points(engine->region_storage, &saved, points)) return false;
+    if (curve_state(engine,curve) == NULL || points == NULL || !eng_curve_clone_points(engine->world_allocator, &saved, points)) return false;
     size_t kept = 0;
     for (size_t i = 0; i < saved.count; i++) if (live_point(engine,saved.ids[i])) saved.ids[kept++] = saved.ids[i];
     bool stored = store_points(engine,curve,saved.ids,kept);
-    eng_storage_free(engine->region_storage, saved.ids);
+    eng_storage_free(engine->world_allocator, saved.ids);
     return stored;
 }
 
@@ -127,13 +127,13 @@ bool eng_curve_insert_point(nmo_engine_t *engine, nmo_object_id_t curve, nmo_obj
         if (points->ids[i] == point) return false;
         if (points->ids[i] == precursor && at == points->count) at = i;
     }
-    eng_curve_points_t saved = {eng_storage_calloc(engine->region_storage, points->count + 1, sizeof(*saved.ids)),points->count+1};
+    eng_curve_points_t saved = {eng_storage_calloc(engine->world_allocator, points->count + 1, sizeof(*saved.ids)),points->count+1};
     if (saved.ids == NULL) return false;
     if (at != 0) memcpy(saved.ids,points->ids,at*sizeof(*saved.ids));
     saved.ids[at] = point;
     if (at < points->count) memcpy(&saved.ids[at+1],&points->ids[at],(points->count-at)*sizeof(*saved.ids));
     bool stored = store_points(engine,curve,saved.ids,saved.count);
-    eng_storage_free(engine->region_storage, saved.ids);
+    eng_storage_free(engine->world_allocator, saved.ids);
     if (!stored) return false;
     /* SetCurve assigns the 3D parent with KeepWorld=TRUE. */
     eng_entity_set_parent(engine,eng_entity_index(engine,point),eng_entity_index(engine,curve),true);
@@ -161,7 +161,7 @@ nmo_object_id_t eng_curve_of_point(nmo_engine_t *engine, nmo_object_id_t point)
 static void free_curves(nmo_engine_t *engine, void *manager_state)
 {
     (void)manager_state;
-    eng_storage_free(engine->region_storage, engine->curves.view);
+    eng_storage_free(engine->world_allocator, engine->curves.view);
 }
 
 const eng_manager_desc_t eng_curves_desc = {

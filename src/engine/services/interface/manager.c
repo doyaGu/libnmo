@@ -7,7 +7,7 @@
 static void interface_destroy(nmo_engine_t *engine, void *state)
 {
     interface_state_t *manager = state;
-    eng_storage_free(engine->region_storage, manager->game_info);
+    eng_storage_free(engine->world_allocator, manager->game_info);
     eng_interface_free_arrays(engine, manager);
 }
 

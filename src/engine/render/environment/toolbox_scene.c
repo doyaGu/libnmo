@@ -105,7 +105,7 @@ nmo_object_id_t nmo_engine_block_create_font_table(nmo_engine_block_t *b, const 
             nmo_engine_array_set_column_name(engine, array, c, columns[c]);
         }
         eng_add_to_level_scene(engine, array);
-        float (*glyphs)[6] = (float (*)[6])malloc(256u * sizeof(*glyphs));
+        float (*glyphs)[6] = (float (*)[6])nmo_alloc(engine->host_allocator, 256u * sizeof(*glyphs), _Alignof(float));
         if (glyphs != NULL && eng_font_coordinates(engine, get_in_int(b, font_input, 0), glyphs)) {
             for (int32_t row = 0; row < 255; row++) {
                 nmo_engine_array_insert_row(engine, array, -1, NULL);
@@ -116,7 +116,7 @@ nmo_object_id_t nmo_engine_block_create_font_table(nmo_engine_block_t *b, const 
                 }
             }
         }
-        free(glyphs);
+        nmo_free(engine->host_allocator, glyphs);
     }
     return array;
 }

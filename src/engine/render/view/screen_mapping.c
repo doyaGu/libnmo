@@ -57,7 +57,8 @@ void nmo_engine_draw_screen_mapped_mesh(nmo_engine_t *engine, nmo_object_id_t en
     bool turned = !(fabsf(rotation) <= 1.1920929e-07f);
     float c = cosf(rotation), sn = sinf(rotation);
     const eng_matrix_t *world = &engine->entities.data[index].world;
-    eng_vector_t *screen = (eng_vector_t *)malloc((size_t)mesh.vertex_count * sizeof(*screen));
+    eng_vector_t *screen = (eng_vector_t *)nmo_alloc(
+        engine->host_allocator, (size_t)mesh.vertex_count * sizeof(*screen), _Alignof(eng_vector_t));
     if (screen == NULL) {
         return;
     }
@@ -86,7 +87,7 @@ void nmo_engine_draw_screen_mapped_mesh(nmo_engine_t *engine, nmo_object_id_t en
         }
         *vertex = (nmo_engine_vertex_t){p->x, p->y, p->z, u, w, 0xFFFFFFFFu, 0.0f, 0.0f, 0.0f};
     }
-    free(screen);
+    nmo_free(engine->host_allocator, screen);
     int32_t count = (int32_t)eng_render_vertex_count(engine) - first;
     nmo_engine_draw_t *draw = count > 0 ? eng_render_push(engine) : NULL;
     if (draw == NULL) {

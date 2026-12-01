@@ -37,9 +37,9 @@ static void free_floors(nmo_engine_t *engine, void *manager_state)
 {
     (void)manager_state;
     for (size_t i = 0; i < engine->floors.edges.count; i++) {
-        eng_storage_free(engine->region_storage, engine->floors.edges.data[i].edges);
+        eng_storage_free(engine->world_allocator, engine->floors.edges.data[i].edges);
     }
-    eng_storage_free(engine->region_storage, engine->floors.edges.data);
+    eng_storage_free(engine->world_allocator, engine->floors.edges.data);
 }
 
 int32_t eng_floor_attribute(const nmo_engine_t *engine)
@@ -120,7 +120,7 @@ void eng_floor_add(nmo_engine_t *engine, nmo_object_id_t object, const eng_floor
         return;
     }
     if (attribute->fields == NULL) {
-        attribute->fields = eng_storage_calloc(engine->region_storage, 5, sizeof(*attribute->fields));
+        attribute->fields = eng_storage_calloc(engine->world_allocator, 5, sizeof(*attribute->fields));
         if (attribute->fields == NULL) {
             return;
         }
@@ -504,7 +504,7 @@ static void compute_edges(nmo_engine_t *engine, int32_t floor, const nmo_engine_
             table[index] = used++;
         }
     }
-    out->edges = eng_storage_calloc(engine->region_storage, (size_t)(used > 0 ? used : 1), sizeof(eng_floor_edge_t));
+    out->edges = eng_storage_calloc(engine->world_allocator, (size_t)(used > 0 ? used : 1), sizeof(eng_floor_edge_t));
     out->count = 0;
     for (int32_t bucket = 0; out->edges != NULL && bucket < size; bucket++) {
         for (int32_t e = table[bucket]; e >= 0; e = pool[e].next) {

@@ -656,7 +656,7 @@ enum indoor_scenario { BUILD_BRIDGE, DIRECT_EDGE, FIRST_DOOR_EDGE, GROW_DOOR_EDG
 
 /* East and West have distinct door types. Crossing the middle grid requires
  * its precomputed indoor edge. On one grid the solver adds a direct edge. */
-static void exercise_indoor_route(enum indoor_scenario scenario, size_t fail_at, size_t *build_calls)
+static void exercise_indoor_route(enum indoor_scenario scenario, size_t fail_at, size_t *out_calls)
 {
     bool fail_build = scenario == BUILD_BRIDGE;
     path_test_heap_t heap = {.base = nmo_allocator_default(), .fail_at = fail_at};
@@ -699,7 +699,7 @@ static void exercise_indoor_route(enum indoor_scenario scenario, size_t fail_at,
     heap.armed = fail_build;
     int rc = call_path_solver(&blocks[0], true);
     heap.armed = false;
-    if (build_calls != NULL) *build_calls = heap.attempts;
+    if (fail_build && out_calls != NULL) *out_calls = heap.attempts;
     if (fail_build && fail_at != SIZE_MAX) {
         ASSERT_EQ(NMO_ENGINE_BR_OWNERERROR, rc);
         ASSERT_TRUE(nmo_engine_block_is_output_active(&blocks[0], 1));
@@ -711,7 +711,8 @@ static void exercise_indoor_route(enum indoor_scenario scenario, size_t fail_at,
     heap.armed = !fail_build;
     eng_managers_pre_process(f.engine);
     heap.armed = false;
-    if (!fail_build) {
+    if (!fail_build && out_calls != NULL) *out_calls = heap.attempts;
+    if (!fail_build && fail_at != SIZE_MAX) {
         ASSERT_TRUE(heap.attempts > fail_at);
         ASSERT_EQ(NMO_ENGINE_BR_OK, call_path_solver(&blocks[0], false));
         ASSERT_TRUE(nmo_engine_block_is_output_active(&blocks[0], 1));
@@ -722,7 +723,7 @@ static void exercise_indoor_route(enum indoor_scenario scenario, size_t fail_at,
     float expected = 0;
     read_value(&f, BLOCK_POUT(&f, solvers[1], 1), &expected, sizeof(expected));
     ASSERT_TRUE(expected > 0);
-    if (!fail_build) {
+    if (!fail_build && fail_at != SIZE_MAX) {
         ASSERT_EQ(NMO_ENGINE_BR_ACTIVATENEXTFRAME, call_path_solver(&blocks[0], true));
         eng_managers_pre_process(f.engine);
     }
@@ -746,9 +747,15 @@ TEST(engine_grids, indoor_graph_construction_retries_after_each_allocation_failu
 
 TEST(engine_grids, indoor_search_failure_is_local_and_retryable)
 {
-    exercise_indoor_route(DIRECT_EDGE, 0, NULL);
-    exercise_indoor_route(FIRST_DOOR_EDGE, 0, NULL);
-    exercise_indoor_route(GROW_DOOR_EDGES, 1, NULL); /* eight neighbors already present */
+    const enum indoor_scenario scenarios[] = {DIRECT_EDGE, FIRST_DOOR_EDGE, GROW_DOOR_EDGES};
+    for (size_t s = 0; s < sizeof(scenarios) / sizeof(scenarios[0]); ++s) {
+        size_t calls = 0;
+        exercise_indoor_route(scenarios[s], SIZE_MAX, &calls);
+        ASSERT_TRUE(calls >= 2u && (calls % 2u) == 0u);
+        for (size_t i = 0; i < calls / 2u; ++i) {
+            exercise_indoor_route(scenarios[s], i, NULL);
+        }
+    }
 }
 
 /* The messages sent to one object, by type */
@@ -771,7 +778,7 @@ static void set_path_obstacle(nmo_engine_t *engine, nmo_object_id_t object, int3
     ASSERT_TRUE(nmo_engine_object_set_attribute(engine, object, type));
     eng_attribute_t *attribute = eng_attribute_find(engine, object, type);
     ASSERT_NOT_NULL(attribute);
-    attribute->fields = eng_storage_calloc(engine->region_storage, 3, sizeof(*attribute->fields));
+    attribute->fields = eng_storage_calloc(engine->world_allocator, 3, sizeof(*attribute->fields));
     ASSERT_NOT_NULL(attribute->fields);
     attribute->field_count = 3;
     attribute->fields[0] = 1;

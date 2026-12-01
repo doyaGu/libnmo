@@ -211,7 +211,7 @@ static void cm_add_obstacle(nmo_engine_t *engine, nmo_object_id_t id, bool movin
         return;
     }
     if (attribute->fields == NULL) {
-        attribute->fields = eng_storage_calloc(engine->region_storage, 2, sizeof(*attribute->fields));
+        attribute->fields = eng_storage_calloc(engine->world_allocator, 2, sizeof(*attribute->fields));
         if (attribute->fields == NULL) {
             return;
         }
@@ -224,13 +224,13 @@ static void cm_add_obstacle(nmo_engine_t *engine, nmo_object_id_t id, bool movin
 static void cm_destroy(nmo_engine_t *engine, void *state)
 {
     collision_manager_t *cm = (collision_manager_t *)state;
-    eng_storage_free(engine->region_storage, cm->obstacles.data);
-    eng_storage_free(engine->region_storage, cm->movings.data);
-    eng_storage_free(engine->region_storage, cm->impacts);
+    eng_storage_free(engine->world_allocator, cm->obstacles.data);
+    eng_storage_free(engine->world_allocator, cm->movings.data);
+    eng_storage_free(engine->world_allocator, cm->impacts);
     for (size_t i = 0; i < cm->graphs.count; i++) {
         eng_collision_graph_free(engine, &cm->graphs.data[i]);
     }
-    eng_storage_free(engine->region_storage, cm->graphs.data);
+    eng_storage_free(engine->world_allocator, cm->graphs.data);
 }
 
 static void cm_pre_process(nmo_engine_t *engine, void *state)
@@ -860,7 +860,7 @@ static void cm_detect_pairs(nmo_engine_t *engine, collision_manager_t *cm, int32
     cm_update_end_movings(engine, cm);
     nmo_object_id_t *pairs = NULL;
     size_t count = cm_pairs(engine, cm, &pairs);
-    if (!pairs || !eng_storage_reserve(engine->region_storage, (void **)&cm->impacts, &cm->impact_capacity,
+    if (!pairs || !eng_storage_reserve(engine->world_allocator, (void **)&cm->impacts, &cm->impact_capacity,
                                        count + 1, sizeof(*cm->impacts))) {
         free(pairs);
         return;
@@ -928,7 +928,7 @@ bool nmo_engine_collision_mark_moving(nmo_engine_t *engine, nmo_object_id_t id, 
         int32_t precision = CKCOLLISION_FACE, hierarchy = 1;
         read_obstacle(engine, id, &precision, &hierarchy);
         if (attribute->fields == NULL) {
-            attribute->fields = eng_storage_calloc(engine->region_storage, 2, sizeof(*attribute->fields));
+            attribute->fields = eng_storage_calloc(engine->world_allocator, 2, sizeof(*attribute->fields));
             attribute->field_count = attribute->fields != NULL ? 2 : 0;
         }
         if (attribute->field_count >= 2) {

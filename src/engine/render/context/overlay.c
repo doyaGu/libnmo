@@ -122,7 +122,7 @@ static void render_view_tints(nmo_engine_t *engine, void *state, eng_render_stag
 static void destroy_view_tints(nmo_engine_t *engine, void *state)
 {
     view_tints_t *tints = state;
-    eng_storage_free(engine->region_storage, tints->requests.data);
+    eng_storage_free(engine->world_allocator, tints->requests.data);
 }
 
 static const eng_manager_desc_t view_tint_manager = {

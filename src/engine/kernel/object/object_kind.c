@@ -15,6 +15,9 @@ const void *eng_state_source_ancestor(nmo_engine_t *engine, const eng_state_sour
     return nmo_type_query_object_get_ancestor_state_by_guid(engine->types, source->decoded, guid);
 }
 
+#define ENG_KIND_MASK_CACHED 0x80000000u
+#define ENG_KIND_INLINE_COUNT 64u
+
 nmo_status_t eng_add_object_kind(nmo_engine_t *engine, const eng_object_kind_t *kind)
 {
     if (engine == NULL || kind == NULL) return NMO_ERR_INVALID_ARGUMENT;
@@ -28,8 +31,9 @@ nmo_status_t eng_add_object_kind(nmo_engine_t *engine, const eng_object_kind_t *
     if (!ENG_RUNTIME_PUSH(engine, engine->object_kinds, slot)) return NMO_ERR_NOMEM;
     *slot = kind;
     /* The classes' kinds change */
+    memset(engine->object_kind_inline, 0, sizeof(engine->object_kind_inline));
     eng_map_release(&engine->object_kind_masks);
-    engine->object_kind_masks.allocator = engine->region_storage;
+    engine->object_kind_masks.allocator = engine->world_allocator;
     return NMO_OK;
 }
 
@@ -38,13 +42,22 @@ nmo_status_t eng_add_object_kind(nmo_engine_t *engine, const eng_object_kind_t *
 static uint32_t class_kinds(nmo_engine_t *engine, nmo_class_id_t class_id)
 {
     if (class_id == 0) return 0;
-    int32_t cached = eng_map_get(&engine->object_kind_masks, class_id);
-    if (cached >= 0) return (uint32_t)cached;
+    if ((uint32_t)class_id < ENG_KIND_INLINE_COUNT) {
+        uint32_t entry = engine->object_kind_inline[class_id];
+        if ((entry & ENG_KIND_MASK_CACHED) != 0) return entry & ~ENG_KIND_MASK_CACHED;
+    } else {
+        int32_t cached = eng_map_get(&engine->object_kind_masks, class_id);
+        if (cached >= 0) return (uint32_t)cached;
+    }
     uint32_t mask = 0;
     for (size_t i = 0; i < engine->object_kinds.count; i++) {
         if (eng_is_child_class(engine, class_id, engine->object_kinds.data[i]->class_id)) mask |= 1u << i;
     }
-    (void)eng_map_put(&engine->object_kind_masks, class_id, (int32_t)mask); /* uncached when out of memory */
+    if ((uint32_t)class_id < ENG_KIND_INLINE_COUNT) {
+        engine->object_kind_inline[class_id] = mask | ENG_KIND_MASK_CACHED;
+    } else {
+        (void)eng_map_put(&engine->object_kind_masks, class_id, (int32_t)mask); /* uncached when out of memory */
+    }
     return mask;
 }
 
@@ -75,12 +88,12 @@ static nmo_status_t make_parts(nmo_engine_t *engine, nmo_class_id_t class_id, fi
         if (kind_fills(kind, reading) && kind_applies(engine, kind, class_id)) room++;
     }
     if (room == 0) return NMO_OK;
-    out->data = eng_storage_calloc(engine->region_storage, room, sizeof(*out->data));
+    out->data = eng_storage_calloc(engine->world_allocator, room, sizeof(*out->data));
     if (out->data == NULL) return NMO_ERR_NOMEM;
     for (size_t i = 0; i < engine->object_kinds.count; i++) {
         const eng_object_kind_t *kind = engine->object_kinds.data[i];
         if (!kind_fills(kind, reading) || !kind_applies(engine, kind, class_id)) continue;
-        void *saved = eng_storage_calloc(engine->region_storage, 1, kind->saved_size);
+        void *saved = eng_storage_calloc(engine->world_allocator, 1, kind->saved_size);
         if (saved == NULL) return NMO_ERR_NOMEM;
         nmo_status_t status = fill(engine, kind, from, saved);
         if (status == NMO_OK) {
@@ -88,7 +101,7 @@ static nmo_status_t make_parts(nmo_engine_t *engine, nmo_class_id_t class_id, fi
             continue;
         }
         if (kind->release != NULL) kind->release(saved);
-        eng_storage_free(engine->region_storage, saved);
+        eng_storage_free(engine->world_allocator, saved);
         if (status != NMO_ERR_NOT_FOUND) return status;
     }
     return NMO_OK;
@@ -233,8 +246,9 @@ bool eng_object_kinds_local_box(nmo_engine_t *engine, nmo_object_id_t id, nmo_ve
 
 void eng_free_object_kinds(nmo_engine_t *engine)
 {
+    memset(engine->object_kind_inline, 0, sizeof(engine->object_kind_inline));
     eng_map_release(&engine->object_kind_masks);
-    eng_storage_free(engine->region_storage, engine->object_kinds.data);
+    eng_storage_free(engine->world_allocator, engine->object_kinds.data);
     engine->object_kinds.data = NULL;
     engine->object_kinds.count = 0;
 }

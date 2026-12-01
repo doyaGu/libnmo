@@ -43,7 +43,7 @@ static bool synchro_load_refs(const nmo_engine_t *engine, nmo_object_id_t owner,
         if (id == 0) {
             continue;
         }
-        if (!eng_storage_reserve(engine->region_storage, (void **)out, capacity, *count + 1u, sizeof(**out))) {
+        if (!eng_storage_reserve(engine->world_allocator, (void **)out, capacity, *count + 1u, sizeof(**out))) {
             return false;
         }
         (*out)[(*count)++] = id;
@@ -80,8 +80,8 @@ eng_synchro_t *eng_synchro(nmo_engine_t *engine, nmo_object_id_t id)
                                &synchro.arrived.count, &synchro.arrived.capacity) ||
             !synchro_load_refs(engine, id, &rendezvous->passed_ids, &synchro.passed.data,
                                &synchro.passed.count, &synchro.passed.capacity)) {
-            eng_storage_free(engine->region_storage, synchro.arrived.data);
-            eng_storage_free(engine->region_storage, synchro.passed.data);
+            eng_storage_free(engine->world_allocator, synchro.arrived.data);
+            eng_storage_free(engine->world_allocator, synchro.passed.data);
             return NULL;
         }
     } else {
@@ -90,14 +90,14 @@ eng_synchro_t *eng_synchro(nmo_engine_t *engine, nmo_object_id_t id)
     eng_synchro_t *slot = NULL;
     index = (int32_t)engine->synchros.entries.count;
     if (!ENG_RUNTIME_PUSH(engine, engine->synchros.entries, slot)) {
-        eng_storage_free(engine->region_storage, synchro.arrived.data);
-        eng_storage_free(engine->region_storage, synchro.passed.data);
+        eng_storage_free(engine->world_allocator, synchro.arrived.data);
+        eng_storage_free(engine->world_allocator, synchro.passed.data);
         return NULL;
     }
     if (!eng_map_put(&engine->synchros.map, id, index)) {
         engine->synchros.entries.count--;
-        eng_storage_free(engine->region_storage, synchro.arrived.data);
-        eng_storage_free(engine->region_storage, synchro.passed.data);
+        eng_storage_free(engine->world_allocator, synchro.arrived.data);
+        eng_storage_free(engine->world_allocator, synchro.passed.data);
         return NULL;
     }
     *slot = synchro;
@@ -193,10 +193,10 @@ static void free_synchros(nmo_engine_t *engine, void *manager_state)
 {
     (void)manager_state;
     for (size_t i = 0; i < engine->synchros.entries.count; i++) {
-        eng_storage_free(engine->region_storage, engine->synchros.entries.data[i].arrived.data);
-        eng_storage_free(engine->region_storage, engine->synchros.entries.data[i].passed.data);
+        eng_storage_free(engine->world_allocator, engine->synchros.entries.data[i].arrived.data);
+        eng_storage_free(engine->world_allocator, engine->synchros.entries.data[i].passed.data);
     }
-    eng_storage_free(engine->region_storage, engine->synchros.entries.data);
+    eng_storage_free(engine->world_allocator, engine->synchros.entries.data);
     eng_map_release(&engine->synchros.map);
 }
 
@@ -270,7 +270,7 @@ static void synchros_reset_level(nmo_engine_t *engine, void *manager_state)
 static void synchros_init(nmo_engine_t *engine, void *manager_state)
 {
     (void)manager_state;
-    engine->synchros.map.allocator = engine->region_storage;
+    engine->synchros.map.allocator = engine->world_allocator;
 }
 
 const eng_manager_desc_t eng_synchros_desc = {

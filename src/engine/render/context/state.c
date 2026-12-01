@@ -27,18 +27,18 @@ static void free_render(nmo_engine_t *engine, void *manager_state)
 {
     (void)manager_state;
     eng_render_t *render = &engine->render;
-    eng_storage_free(engine->region_storage, render->vertices.data);
-    eng_storage_free(engine->region_storage, render->draws.data);
-    eng_storage_free(engine->region_storage, render->env_maps.data);
-    eng_storage_free(engine->region_storage, render->passes.data);
-    eng_storage_free(engine->region_storage, render->pass_firsts.data);
-    eng_storage_free(engine->region_storage, render->view_requests.data);
-    eng_storage_free(engine->region_storage, render->copy_requests.data);
-    eng_storage_free(engine->region_storage, render->copies.data);
-    eng_storage_free(engine->region_storage, render->views.data);
-    eng_storage_free(engine->region_storage, render->view_firsts.data);
-    eng_storage_free(engine->region_storage, render->entity_callbacks.data);
-    eng_storage_free(engine->region_storage, render->transparents.data);
+    eng_storage_free(engine->world_allocator, render->vertices.data);
+    eng_storage_free(engine->world_allocator, render->draws.data);
+    eng_storage_free(engine->world_allocator, render->env_maps.data);
+    eng_storage_free(engine->world_allocator, render->passes.data);
+    eng_storage_free(engine->world_allocator, render->pass_firsts.data);
+    eng_storage_free(engine->world_allocator, render->view_requests.data);
+    eng_storage_free(engine->world_allocator, render->copy_requests.data);
+    eng_storage_free(engine->world_allocator, render->copies.data);
+    eng_storage_free(engine->world_allocator, render->views.data);
+    eng_storage_free(engine->world_allocator, render->view_firsts.data);
+    eng_storage_free(engine->world_allocator, render->entity_callbacks.data);
+    eng_storage_free(engine->world_allocator, render->transparents.data);
 }
 
 nmo_engine_draw_t *eng_render_push(nmo_engine_t *engine)

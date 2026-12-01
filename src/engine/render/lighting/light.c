@@ -270,7 +270,7 @@ const eng_object_kind_t eng_light_kind = {
 static void free_lights(nmo_engine_t *engine, void *manager_state)
 {
     (void)manager_state;
-    eng_storage_free(engine->region_storage, engine->lights.frame_lights.data);
+    eng_storage_free(engine->world_allocator, engine->lights.frame_lights.data);
 }
 
 const eng_manager_desc_t eng_lights_desc = {

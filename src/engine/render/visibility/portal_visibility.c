@@ -205,12 +205,12 @@ static void reset(nmo_engine_t *engine, void *data)
 static void destroy(nmo_engine_t *engine, void *data)
 {
     portal_manager_t *manager = data;
-    eng_storage_free(engine->region_storage, manager->places.data);
-    eng_storage_free(engine->region_storage, manager->path.data);
-    eng_storage_free(engine->region_storage, manager->current.data);
-    eng_storage_free(engine->region_storage, manager->rendered.data);
-    eng_storage_free(engine->region_storage, manager->trans.data);
-    eng_storage_free(engine->region_storage, manager->visits.data);
+    eng_storage_free(engine->world_allocator, manager->places.data);
+    eng_storage_free(engine->world_allocator, manager->path.data);
+    eng_storage_free(engine->world_allocator, manager->current.data);
+    eng_storage_free(engine->world_allocator, manager->rendered.data);
+    eng_storage_free(engine->world_allocator, manager->trans.data);
+    eng_storage_free(engine->world_allocator, manager->visits.data);
 }
 
 static void generate(nmo_engine_t *engine)
@@ -232,7 +232,7 @@ static void generate(nmo_engine_t *engine)
             eng_place_add_portal(engine,places.data[i],places.data[j],id); nmo_engine_activate_object(engine,id,true);
         }
     }
-    eng_storage_free(engine->region_storage, places.data);
+    eng_storage_free(engine->world_allocator, places.data);
 }
 
 nmo_status_t nmo_engine_portal_manager_register(nmo_engine_t *engine)

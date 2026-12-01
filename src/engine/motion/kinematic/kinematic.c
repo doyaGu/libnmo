@@ -84,13 +84,17 @@ static float ik_wrap(float angle)
     return angle;
 }
 
-static bool ik_workspace_create(ik_workspace_t *w, size_t count)
+static bool ik_workspace_create(nmo_engine_t *engine, ik_workspace_t *w, size_t count)
 {
     size_t n = 3*(count-1);
     if (n > INT_MAX || n > (SIZE_MAX/sizeof(float))/(n+9)) return false;
-    w->storage = calloc(n*(n+9),sizeof(float));
-    w->rows = malloc((n+3)*sizeof(float *));
-    if (w->storage == NULL || w->rows == NULL) { free(w->storage); free(w->rows); return false; }
+    w->storage = nmo_alloc_zeroed_array(engine->host_allocator, n*(n+9), sizeof(float), _Alignof(float));
+    w->rows = nmo_alloc(engine->host_allocator, (n+3)*sizeof(float *), _Alignof(float *));
+    if (w->storage == NULL || w->rows == NULL) {
+        nmo_free(engine->host_allocator, w->storage);
+        nmo_free(engine->host_allocator, w->rows);
+        return false;
+    }
     w->dofs = (int)n; w->v = w->rows+3;
     for (size_t i = 0; i < 3; i++) w->rows[i] = w->storage+i*n;
     for (size_t i = 0; i < n; i++) w->v[i] = w->storage+3*n+i*n;
@@ -223,7 +227,7 @@ bool eng_kinematic_set_position(nmo_engine_t *engine, nmo_object_id_t start,
         current = engine->entities.data[current].parent;
     }
     if (current != first || count < 2 || count > SIZE_MAX/sizeof(ik_body_t)) return false;
-    ik_body_t *bodies = calloc(count,sizeof(*bodies));
+    ik_body_t *bodies = nmo_alloc_zeroed_array(engine->host_allocator, count, sizeof(*bodies), _Alignof(ik_body_t));
     if (bodies == NULL) return false;
     bool result = false;
     current = last;
@@ -253,7 +257,7 @@ bool eng_kinematic_set_position(nmo_engine_t *engine, nmo_object_id_t start,
     float initial = nmo_vector_magnitude(&error), divisor = 10;
     if (initial <= .05f) { result = true; goto done; }
     ik_workspace_t workspace = {0};
-    if (!ik_workspace_create(&workspace,count)) goto done;
+    if (!ik_workspace_create(engine, &workspace, count)) goto done;
     bool converged = false;
     result = true;
     for (int iteration = 0; iteration < 30 && !converged; iteration++) {
@@ -268,9 +272,9 @@ bool eng_kinematic_set_position(nmo_engine_t *engine, nmo_object_id_t start,
     }
     error = ik_difference(target,eng_entity_position(engine,last,-1));
     if (!converged && nmo_vector_magnitude(&error) > initial) ik_restore(engine,bodies,count);
-    free(workspace.rows); free(workspace.storage);
+    nmo_free(engine->host_allocator, workspace.rows); nmo_free(engine->host_allocator, workspace.storage);
 done:
-    free(bodies);
+    nmo_free(engine->host_allocator, bodies);
     return result;
 }
 

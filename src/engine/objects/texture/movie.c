@@ -89,11 +89,11 @@ static bool movie_format(eng_movie_t *movie)
 
 eng_movie_t *eng_movie_open(nmo_engine_t *engine, const char *name)
 {
-    eng_movie_t *movie = eng_storage_calloc(engine->region_storage, 1, sizeof(*movie));
+    eng_movie_t *movie = eng_storage_calloc(engine->world_allocator, 1, sizeof(*movie));
     if (movie == NULL) {
         return NULL;
     }
-    movie->storage = engine->region_storage;
+    movie->storage = engine->world_allocator;
     movie->decoded = -1;
     movie->file = eng_read_path_file(engine, name, 0, &movie->size);
     if (movie->storage && movie->file) {

@@ -105,7 +105,7 @@ static void physics_free_object(eng_physics_t *physics, eng_physics_object_t *ob
 static void physics_init(nmo_engine_t *engine)
 {
     eng_physics_t *physics = physics_of(engine);
-    physics->allocator = engine->runtime_allocator;
+    physics->allocator = engine->world_allocator;
     physics->gravity[0] = 0.0f;
     physics->gravity[1] = -9.81f;
     physics->gravity[2] = 0.0f;

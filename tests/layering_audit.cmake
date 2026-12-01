@@ -452,6 +452,127 @@ if(path_violations)
         "Use nmo_platform_fopen, nmo_platform_remove or nmo_platform_replace (src/platform/platform.h).\n")
 endif()
 
+# Engine sources must allocate through world_allocator or host_allocator rather than raw
+# C heap functions or ENG_VEC_PUSH/eng_vec_reserve. Remaining unmigrated files are tracked
+# explicitly here so newly cleaned files stay clean and new raw C heap calls are rejected.
+set(engine_raw_heap_allowlist
+    src/engine/io/audio/midi.c
+    src/engine/io/audio/motor_sound.c
+    src/engine/io/audio/sound.c
+    src/engine/io/audio/sound_control.c
+    src/engine/io/media/bitmap_effects.c
+    src/engine/io/media/font.c
+    src/engine/io/media/texture_files.c
+    src/engine/kernel/entity3d/entity_queries.c
+    src/engine/kernel/entity3d/group_queries.c
+    src/engine/kernel/entity3d/transform.c
+    src/engine/kernel/graph/array_ports.c
+    src/engine/kernel/graph/block_ports.c
+    src/engine/kernel/graph/expression.c
+    src/engine/kernel/graph/message.c
+    src/engine/kernel/lifecycle/checkpoint.c
+    src/engine/kernel/lifecycle/scene_membership.c
+    src/engine/kernel/object/array.c
+    src/engine/kernel/object/attributes.c
+    src/engine/kernel/object/build.c
+    src/engine/kernel/object/curve2d.c
+    src/engine/kernel/object/files.c
+    src/engine/kernel/object/host.c
+    src/engine/kernel/object/module.c
+    src/engine/kernel/object/module_cache.c
+    src/engine/kernel/object/object_visibility.c
+    src/engine/kernel/object/param_text.c
+    src/engine/kernel/object/parameter_sources.c
+    src/engine/kernel/object/registry.c
+    src/engine/kernel/world/storage.c
+    src/engine/kernel/world/world.c
+    src/engine/motion/animation/animation.c
+    src/engine/motion/animation/character.c
+    src/engine/motion/animation/keys.c
+    src/engine/motion/animation/morph.c
+    src/engine/motion/animation/recording.c
+    src/engine/motion/animation/share.c
+    src/engine/motion/animation/transition.c
+    src/engine/motion/collision/geometry.c
+    src/engine/motion/collision/manager.c
+    src/engine/motion/collision/motion.c
+    src/engine/motion/collision/nodal_path.c
+    src/engine/motion/floor/character_floor.c
+    src/engine/motion/floor/floor.c
+    src/engine/motion/grid/layers.c
+    src/engine/motion/grid/storage.c
+    src/engine/objects/entity2d/entities2d.c
+    src/engine/objects/entity2d/entity2d_api.c
+    src/engine/objects/mesh/meshes.c
+    src/engine/objects/texture/movie.c
+    src/engine/objects/texture/texture_state.c
+    src/engine/objects/texture/textures.c
+    src/engine/render/effects/entities.c
+    src/engine/render/effects/geometry.c
+    src/engine/render/effects/marks.c
+    src/engine/render/effects/overlays.c
+    src/engine/render/effects/passes.c
+    src/engine/render/effects/planes.c
+    src/engine/render/effects/projected_decal.c
+    src/engine/render/effects/projected_shadows.c
+    src/engine/render/effects/scene_draw_queue.c
+    src/engine/render/frame/frame.c
+    src/engine/render/lighting/lightmap.c
+    src/engine/render/visibility/place_fit.c
+    src/engine/render/visibility/portal_visibility.c
+    src/engine/services/database/tables.c
+    src/engine/services/mesh_edit/join.c
+    src/engine/services/mesh_edit/lighting.c
+    src/engine/services/mesh_edit/mapping.c
+    src/engine/services/mesh_edit/shading.c
+    src/engine/services/mesh_edit/waves.c
+    src/engine/services/operations/operations.c
+    src/engine/services/operations/query.c
+    src/engine/services/operations/values.c
+)
+set(raw_heap_violations "")
+set(seen_raw_heap "")
+foreach(source IN LISTS engine_sources)
+    if(NOT source MATCHES "^src/engine/" OR source STREQUAL "src/engine/kernel/base/base.h")
+        continue()
+    endif()
+    file(STRINGS "${SOURCE_DIR}/${source}" heap_lines
+        REGEX "(^|[^A-Za-z0-9_.>])(malloc|calloc|realloc|free|ENG_VEC_PUSH|eng_vec_reserve)[ \t]*\\(")
+    set(has_raw_heap FALSE)
+    foreach(line IN LISTS heap_lines)
+        if(line MATCHES "^[ \t]*(/[/*]|\\*|#)")
+            continue()
+        endif()
+        set(has_raw_heap TRUE)
+        list(FIND engine_raw_heap_allowlist "${source}" raw_allowed)
+        if(raw_allowed EQUAL -1)
+            string(STRIP "${line}" clean_line)
+            string(APPEND raw_heap_violations "  ${source}: ${clean_line}\n")
+        endif()
+    endforeach()
+    if(has_raw_heap)
+        list(APPEND seen_raw_heap "${source}")
+    endif()
+endforeach()
+if(raw_heap_violations)
+    message(FATAL_ERROR
+        "Engine allocator audit failed: raw C heap or ENG_VEC usage in non-allowlisted engine files\n"
+        "${raw_heap_violations}"
+        "Use engine->world_allocator or engine->host_allocator instead.\n")
+endif()
+set(stale_raw_heap "")
+foreach(entry IN LISTS engine_raw_heap_allowlist)
+    list(FIND seen_raw_heap "${entry}" present)
+    if(present EQUAL -1)
+        string(APPEND stale_raw_heap "  ${entry}\n")
+    endif()
+endforeach()
+if(stale_raw_heap)
+    message(FATAL_ERROR
+        "Engine allocator audit: allowlist entries no longer use raw C heap, remove them from tests/layering_audit.cmake:\n"
+        "${stale_raw_heap}")
+endif()
+
 # Report allowlist entries that no longer exist so the list stays honest.
 set(stale "")
 foreach(entry IN LISTS allowlist)

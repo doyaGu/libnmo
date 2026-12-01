@@ -61,10 +61,10 @@ typedef struct toolbox_render {
 static void stencil_casters_free(nmo_engine_t *engine, stencil_block_t *block)
 {
     for (int32_t i = 0; i < block->caster_count; i++) {
-        eng_storage_free(engine->region_storage, block->casters[i].edges);
-        eng_storage_free(engine->region_storage, block->casters[i].pairs);
+        eng_storage_free(engine->world_allocator, block->casters[i].edges);
+        eng_storage_free(engine->world_allocator, block->casters[i].pairs);
     }
-    eng_storage_free(engine->region_storage, block->casters);
+    eng_storage_free(engine->world_allocator, block->casters);
     block->casters = NULL;
     block->caster_count = 0;
 }
@@ -75,8 +75,8 @@ static void toolbox_render_destroy(nmo_engine_t *engine, void *state)
     for (size_t i = 0; i < tr->stencil_blocks.count; i++) {
         stencil_casters_free(engine, &tr->stencil_blocks.data[i]);
     }
-    eng_storage_free(engine->region_storage, tr->stencil_blocks.data);
-    eng_storage_free(engine->region_storage, tr->stencil_frame.data);
+    eng_storage_free(engine->world_allocator, tr->stencil_blocks.data);
+    eng_storage_free(engine->world_allocator, tr->stencil_frame.data);
 }
 
 static void stencil_shadow_draw(nmo_engine_t *engine, stencil_block_t *block);
@@ -223,7 +223,7 @@ static bool stencil_casters_make(blk_t *b, stencil_block_t *block, int32_t type,
         holders += engine->attributes.values.data[i].type == type ? 1 : 0;
     }
     nmo_engine_block_set_local_value(b, count_local, &holders, sizeof(holders));
-    block->casters = holders > 0 ? eng_storage_calloc(engine->region_storage, (size_t)holders, sizeof(*block->casters)) : NULL;
+    block->casters = holders > 0 ? eng_storage_calloc(engine->world_allocator, (size_t)holders, sizeof(*block->casters)) : NULL;
     for (size_t i = 0; block->casters != NULL && i < engine->attributes.values.count; i++) {
         const eng_attribute_t *attribute = &engine->attributes.values.data[i];
         if (attribute->type != type || !nmo_engine_object_is_visible(engine, attribute->object)) {
@@ -250,7 +250,7 @@ static bool stencil_casters_make(blk_t *b, stencil_block_t *block, int32_t type,
         }
         block->caster_count++;
         int32_t face_count = (int32_t)state->face_count;
-        caster->edges = eng_storage_calloc(engine->region_storage, (size_t)(face_count > 0 ? 3 * face_count : 1), sizeof(*caster->edges));
+        caster->edges = eng_storage_calloc(engine->world_allocator, (size_t)(face_count > 0 ? 3 * face_count : 1), sizeof(*caster->edges));
         for (int32_t face = 0; caster->edges != NULL && state->face_vertex_indices != NULL && face < face_count; face++) {
             const uint16_t *k = &state->face_vertex_indices[3 * face];
             if (k[0] >= state->vertex_count || k[1] >= state->vertex_count || k[2] >= state->vertex_count) {
@@ -260,7 +260,7 @@ static bool stencil_casters_make(blk_t *b, stencil_block_t *block, int32_t type,
             stencil_edge_of_face(caster, state, vertices, face, k[1], k[2]);
             stencil_edge_of_face(caster, state, vertices, face, k[2], k[0]);
         }
-        caster->pairs = (int32_t (*)[2])eng_storage_calloc(engine->region_storage, (size_t)(caster->edge_count > 0 ? caster->edge_count : 1),
+        caster->pairs = (int32_t (*)[2])eng_storage_calloc(engine->world_allocator, (size_t)(caster->edge_count > 0 ? caster->edge_count : 1),
                                                sizeof(*caster->pairs));
         caster->slots = caster->edge_count > 16383 ? 16383 : caster->edge_count;
         nmo_mesh_state_t *shadow = NULL;

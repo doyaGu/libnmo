@@ -165,13 +165,13 @@ nmo_status_t nmo_engine_replace_path(nmo_engine_t *engine, int32_t category, con
             continue;
         }
         size_t new_length = strlen(new_path);
-        char *renamed = eng_storage_calloc(engine->region_storage, 1, directory_length + new_length + 1u);
+        char *renamed = eng_storage_calloc(engine->world_allocator, 1, directory_length + new_length + 1u);
         if (renamed == NULL) {
             return NMO_ERR_NOMEM;
         }
         memcpy(renamed, directory, directory_length);
         memcpy(renamed + directory_length, new_path, new_length + 1u);
-        eng_storage_free(engine->region_storage, engine->host.paths[category].data[i]);
+        eng_storage_free(engine->world_allocator, engine->host.paths[category].data[i]);
         engine->host.paths[category].data[i] = renamed;
         return NMO_OK;
     }

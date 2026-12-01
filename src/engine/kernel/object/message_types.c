@@ -26,10 +26,10 @@ const char *nmo_engine_message_type_name(const nmo_engine_t *engine, int32_t typ
 
 int32_t eng_message_type_append(nmo_engine_t *engine, const char *name)
 {
-    char *copy = eng_storage_strdup(engine->region_storage, name);
+    char *copy = eng_storage_strdup(engine->world_allocator, name);
     char **slot = NULL;
     if (!copy || !ENG_RUNTIME_PUSH(engine, engine->messages.names, slot)) {
-        eng_storage_free(engine->region_storage, copy);
+        eng_storage_free(engine->world_allocator, copy);
         return -1;
     }
     *slot = copy;

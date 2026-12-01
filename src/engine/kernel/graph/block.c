@@ -41,17 +41,17 @@ static nmo_status_t register_block(nmo_engine_t *engine, const nmo_engine_block_
     }
     char *name = NULL;
     if (desc->name != NULL) {
-        name = nmo_text_copy(desc->name, strlen(desc->name));
+        name = nmo_storage_text(engine->host_allocator, desc->name, strlen(desc->name));
         if (name == NULL) {
             return NMO_ERR_NOMEM;
         }
     }
     eng_block_entry_t *entry = eng_find_block(engine, desc->guid);
-    if (entry == NULL && !ENG_VEC_PUSH(engine->blocks, entry)) {
-        free(name);
+    if (entry == NULL && !ENG_STORAGE_PUSH(engine->host_allocator, engine->blocks, entry)) {
+        nmo_free(engine->host_allocator, name);
         return NMO_ERR_NOMEM;
     }
-    free(entry->name);
+    nmo_free(engine->host_allocator, entry->name);
     entry->registration_flags = flags;
     entry->desc = *desc;
     entry->name = name;
@@ -352,7 +352,7 @@ void *nmo_engine_block_state(nmo_engine_block_t *block, size_t size)
 {
     eng_node_t *node = eng_block_node(block);
     if (node->state == NULL && size > 0) {
-        node->state = nmo_alloc_zeroed_array(block->engine->runtime_allocator, 1, size, 0);
+        node->state = nmo_alloc_zeroed_array(block->engine->world_allocator, 1, size, 0);
         node->state_size = node->state != NULL ? size : 0u;
     }
     return size <= node->state_size ? node->state : NULL;

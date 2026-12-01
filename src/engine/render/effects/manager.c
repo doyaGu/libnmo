@@ -173,20 +173,20 @@ static void visuals_render(nmo_engine_t *engine, void *state, eng_render_stage_t
 
 static void visuals_destroy(nmo_engine_t *engine, void *state)
 {
-    eng_storage_free(engine->region_storage, ((visuals_t *)state)->filters.data);
-    eng_storage_free(engine->region_storage, ((visuals_t *)state)->bars.data);
-    eng_storage_free(engine->region_storage, ((visuals_t *)state)->scores.data);
-    eng_storage_free(engine->region_storage, ((visuals_t *)state)->curves.data);
-    eng_storage_free(engine->region_storage, ((visuals_t *)state)->infos.data);
-    eng_storage_free(engine->region_storage, ((visuals_t *)state)->shadows.data);
+    eng_storage_free(engine->world_allocator, ((visuals_t *)state)->filters.data);
+    eng_storage_free(engine->world_allocator, ((visuals_t *)state)->bars.data);
+    eng_storage_free(engine->world_allocator, ((visuals_t *)state)->scores.data);
+    eng_storage_free(engine->world_allocator, ((visuals_t *)state)->curves.data);
+    eng_storage_free(engine->world_allocator, ((visuals_t *)state)->infos.data);
+    eng_storage_free(engine->world_allocator, ((visuals_t *)state)->shadows.data);
     for (size_t i = 0; i < ((visuals_t *)state)->mark_systems.count; i++) {
-        eng_storage_free(engine->region_storage, ((visuals_t *)state)->mark_systems.data[i].pool);
-        eng_storage_free(engine->region_storage, ((visuals_t *)state)->mark_systems.data[i].lists.data);
+        eng_storage_free(engine->world_allocator, ((visuals_t *)state)->mark_systems.data[i].pool);
+        eng_storage_free(engine->world_allocator, ((visuals_t *)state)->mark_systems.data[i].lists.data);
     }
-    eng_storage_free(engine->region_storage, ((visuals_t *)state)->mark_systems.data);
-    eng_storage_free(engine->region_storage, ((visuals_t *)state)->marks.data);
-    eng_storage_free(engine->region_storage, ((visuals_t *)state)->blurs.data);
-    eng_storage_free(engine->region_storage, ((visuals_t *)state)->passes.data);
-    eng_storage_free(engine->region_storage, ((visuals_t *)state)->casters.data);
-    eng_storage_free(engine->region_storage, ((visuals_t *)state)->global_blurs.data);
+    eng_storage_free(engine->world_allocator, ((visuals_t *)state)->mark_systems.data);
+    eng_storage_free(engine->world_allocator, ((visuals_t *)state)->marks.data);
+    eng_storage_free(engine->world_allocator, ((visuals_t *)state)->blurs.data);
+    eng_storage_free(engine->world_allocator, ((visuals_t *)state)->passes.data);
+    eng_storage_free(engine->world_allocator, ((visuals_t *)state)->casters.data);
+    eng_storage_free(engine->world_allocator, ((visuals_t *)state)->global_blurs.data);
 }

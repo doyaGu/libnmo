@@ -16,9 +16,7 @@ static bool reserve_native_manager(nmo_engine_t *engine)
     size_t old_count = engine->manager_bucket_count;
     if (engine->native_manager_count < old_count * 3 / 4) return true;
     size_t count = old_count != 0 ? old_count * 2 : 16;
-    size_t *buckets = engine->region_storage
-        ? nmo_alloc_zeroed_array(engine->region_storage, count, sizeof(*buckets), 0)
-        : calloc(count, sizeof(*buckets));
+    size_t *buckets = nmo_alloc_zeroed_array(engine->world_allocator, count, sizeof(*buckets), 0);
     if (buckets == NULL) return false;
     for (size_t i = 0; i < old_count; i++) {
         size_t entry = engine->manager_buckets[i];
@@ -31,7 +29,7 @@ static bool reserve_native_manager(nmo_engine_t *engine)
             entry = next;
         }
     }
-    eng_storage_free(engine->region_storage, engine->manager_buckets);
+    eng_storage_free(engine->world_allocator, engine->manager_buckets);
     engine->manager_buckets = buckets;
     engine->manager_bucket_count = count;
     return true;
@@ -103,7 +101,7 @@ nmo_status_t eng_add_manager(nmo_engine_t *engine, const eng_manager_desc_t *des
     }
     bool native = !nmo_guid_is_null(desc->guid);
     bool active = active_guid(engine, desc->guid) == SIZE_MAX;
-    nmo_allocator_t *allocator = engine->runtime_allocator;
+    nmo_allocator_t *allocator = engine->world_allocator;
     void *state = desc->state_size != 0 ? nmo_alloc_zeroed_array(allocator, 1, desc->state_size, 0) : NULL;
     if (desc->state_size != 0 && state == NULL) return NMO_ERR_NOMEM;
     if (!ENG_RUNTIME_RESERVE(engine, engine->managers, engine->managers.count + 1) ||
@@ -235,8 +233,10 @@ void eng_managers_lifecycle(nmo_engine_t *engine, eng_manager_phase_t phase)
     eng_enter_callback_scope(engine);
     /* Keep this invocation's tie order even if a hook registers another manager. */
     size_t count = engine->managers.count;
-    size_t ranks[32];
-    size_t *order = count <= sizeof(ranks) / sizeof(*ranks) ? ranks : malloc(count * sizeof(*ranks));
+    size_t ranks[64];
+    size_t *order = count <= sizeof(ranks) / sizeof(*ranks)
+                        ? ranks
+                        : nmo_alloc(engine->host_allocator, count * sizeof(*ranks), _Alignof(size_t));
     for (size_t i = 0; order != NULL && i < count; i++) {
         order[i] = engine->managers.data[i].active ? engine->managers.data[i].tie_order : SIZE_MAX - 1;
     }
@@ -271,7 +271,7 @@ void eng_managers_lifecycle(nmo_engine_t *engine, eng_manager_phase_t phase)
         previous_priority = next_priority;
         hook(engine, engine->managers.data[next].state);
     }
-    if (order != ranks) free(order);
+    if (order != ranks) nmo_free(engine->host_allocator, order);
     eng_leave_callback_scope(engine);
 }
 
@@ -319,10 +319,10 @@ void eng_free_managers(nmo_engine_t *engine)
         if (manager->desc->destroy != NULL) {
             manager->desc->destroy(engine, manager->state);
         }
-        nmo_free(engine->runtime_allocator, manager->state);
+        nmo_free(engine->world_allocator, manager->state);
     }
-    eng_storage_free(engine->region_storage, engine->managers.data);
-    eng_storage_free(engine->region_storage, engine->manager_buckets);
+    eng_storage_free(engine->world_allocator, engine->managers.data);
+    eng_storage_free(engine->world_allocator, engine->manager_buckets);
     engine->managers.data = NULL;
     engine->managers.count = 0;
 }

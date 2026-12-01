@@ -309,21 +309,21 @@ bool eng_texture_load(nmo_engine_t *engine, eng_texture_t *texture, const char *
         return false;
     }
     free(data);
-    char *copy = eng_storage_strdup(engine->region_storage, name);
+    char *copy = eng_storage_strdup(engine->world_allocator, name);
     while (copy != NULL && texture->files.count <= (size_t)slot) {
         char **item = NULL;
         if (!ENG_RUNTIME_PUSH(engine, texture->files, item)) {
-            eng_storage_free(engine->region_storage, copy);
+            eng_storage_free(engine->world_allocator, copy);
             return false;
         }
     }
     if (copy == NULL) {
         return false;
     }
-    eng_storage_free(engine->region_storage, texture->files.data[slot]);
+    eng_storage_free(engine->world_allocator, texture->files.data[slot]);
     texture->files.data[slot] = copy;
     if ((size_t)slot < texture->surfaces.count) {
-        eng_storage_free(engine->region_storage, texture->surfaces.data[slot].rgba); /* the slot is the file's again */
+        eng_storage_free(engine->world_allocator, texture->surfaces.data[slot].rgba); /* the slot is the file's again */
         texture->surfaces.data[slot] = (eng_surface_t){0, 0, NULL};
     }
     if (slot >= texture->slot_count) {
@@ -347,12 +347,12 @@ bool nmo_engine_bitmap_load(nmo_engine_t *engine, nmo_object_id_t id, const char
 
 static void release_texture_data(nmo_engine_t *engine, eng_texture_t *texture)
 {
-    for (size_t f = 0; f < texture->files.count; f++) eng_storage_free(engine->region_storage, texture->files.data[f]);
-    for (size_t s = 0; s < texture->surfaces.count; s++) eng_storage_free(engine->region_storage, texture->surfaces.data[s].rgba);
-    for (size_t l = 0; l < texture->levels.count; l++) eng_storage_free(engine->region_storage, texture->levels.data[l].rgba);
-    eng_storage_free(engine->region_storage, texture->files.data);
-    eng_storage_free(engine->region_storage, texture->surfaces.data);
-    eng_storage_free(engine->region_storage, texture->levels.data);
+    for (size_t f = 0; f < texture->files.count; f++) eng_storage_free(engine->world_allocator, texture->files.data[f]);
+    for (size_t s = 0; s < texture->surfaces.count; s++) eng_storage_free(engine->world_allocator, texture->surfaces.data[s].rgba);
+    for (size_t l = 0; l < texture->levels.count; l++) eng_storage_free(engine->world_allocator, texture->levels.data[l].rgba);
+    eng_storage_free(engine->world_allocator, texture->files.data);
+    eng_storage_free(engine->world_allocator, texture->surfaces.data);
+    eng_storage_free(engine->world_allocator, texture->levels.data);
     eng_movie_close(texture->movie_reader);
 }
 
@@ -363,7 +363,7 @@ static bool copy_texture_surface(nmo_engine_t *engine, eng_surface_t *dest, cons
     if (source->width <= 0 || source->height <= 0 ||
         (size_t)source->width > SIZE_MAX / 4u / (size_t)source->height) return false;
     size_t bytes = (size_t)source->width * (size_t)source->height * 4u;
-    dest->rgba = eng_storage_calloc(engine->region_storage, 1, bytes);
+    dest->rgba = eng_storage_calloc(engine->world_allocator, 1, bytes);
     if (dest->rgba == NULL) return false;
     memcpy(dest->rgba, source->rgba, bytes);
     return true;
@@ -387,7 +387,7 @@ bool eng_copy_texture(nmo_engine_t *engine, nmo_object_id_t original, nmo_object
         char **slot = NULL;
         if (!ENG_RUNTIME_PUSH(engine, staged.files, slot)) goto fail;
         const char *file = source->files.data[i];
-        if (file != NULL && (*slot = eng_storage_strdup(engine->region_storage, file)) == NULL) goto fail;
+        if (file != NULL && (*slot = eng_storage_strdup(engine->world_allocator, file)) == NULL) goto fail;
     }
     for (size_t i = 0; i < source->surfaces.count; i++) {
         eng_surface_t *slot = NULL;
@@ -416,16 +416,16 @@ static void free_textures(nmo_engine_t *engine, void *manager_state)
 {
     (void)manager_state;
     eng_textures_t *textures = &engine->textures;
-    for (size_t i = 0; i < textures->images.count; i++) eng_storage_free(engine->region_storage, textures->images.data[i].rgba);
-    eng_storage_free(engine->region_storage, textures->images.data);
-    for (size_t i = 0; i < textures->user_mipmaps.count; i++) eng_storage_free(engine->region_storage, textures->user_mipmaps.data[i].rgba);
-    eng_storage_free(engine->region_storage, textures->user_mipmaps.data);
-    for (size_t i = 0; i < textures->cube_faces.count; i++) eng_storage_free(engine->region_storage, textures->cube_faces.data[i].rgba);
-    eng_storage_free(engine->region_storage, textures->cube_faces.data);
+    for (size_t i = 0; i < textures->images.count; i++) eng_storage_free(engine->world_allocator, textures->images.data[i].rgba);
+    eng_storage_free(engine->world_allocator, textures->images.data);
+    for (size_t i = 0; i < textures->user_mipmaps.count; i++) eng_storage_free(engine->world_allocator, textures->user_mipmaps.data[i].rgba);
+    eng_storage_free(engine->world_allocator, textures->user_mipmaps.data);
+    for (size_t i = 0; i < textures->cube_faces.count; i++) eng_storage_free(engine->world_allocator, textures->cube_faces.data[i].rgba);
+    eng_storage_free(engine->world_allocator, textures->cube_faces.data);
     for (size_t i = 0; i < engine->textures.textures.count; i++) {
         release_texture_data(engine, &engine->textures.textures.data[i]);
     }
-    eng_storage_free(engine->region_storage, engine->textures.textures.data);
+    eng_storage_free(engine->world_allocator, engine->textures.textures.data);
 }
 
 bool eng_media_file_exists(nmo_engine_t *engine, const char *name)

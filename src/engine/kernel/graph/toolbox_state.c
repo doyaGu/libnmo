@@ -30,7 +30,7 @@ static nmo_status_t register_toolbox_state(nmo_engine_t *engine)
     toolbox_state_t *tt = NULL;
     nmo_status_t status = eng_add_manager(engine, &toolbox_manager, (void **)&tt);
     if (status == NMO_OK) {
-        tt->video_textures.allocator = engine->region_storage;
+        tt->video_textures.allocator = engine->world_allocator;
         /* Initialize the DLL's motor settings. */
         tt->motor_volume = 1.0f;
         tt->motor_global_volume = 1.0f;

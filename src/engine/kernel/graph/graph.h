@@ -24,12 +24,11 @@ typedef enum eng_param_kind {
     ENG_PARAM_PLAIN,     /* CKParameter */
 } eng_param_kind_t;
 
-/* A parameter's value as CK keeps it in memory (CKParameter's m_Buffer): its bytes, in the
-   allocator they were made with */
+/* A parameter's value as CK keeps it in memory (CKParameter's m_Buffer), owned
+   by engine->world_allocator */
 typedef struct eng_value {
     uint8_t *data;
     uint32_t size;
-    nmo_allocator_t *allocator; /* NULL for values stored with malloc */
 } eng_value_t;
 
 typedef struct eng_param {

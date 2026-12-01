@@ -11,7 +11,7 @@ void nmo_engine_database_clear(nmo_engine_database_t *database)
     if (database == NULL) {
         return;
     }
-    nmo_allocator_t *storage = database->engine->region_storage;
+    nmo_allocator_t *storage = database->engine->world_allocator;
     eng_storage_free(storage, database->file);
     database->file = NULL;
     for (size_t i = 0; i < database->arrays.count; i++) {
@@ -65,7 +65,7 @@ nmo_status_t nmo_engine_database_set_file(nmo_engine_database_t *database,
         return NMO_ERR_INVALID_ARGUMENT;
     }
     if (name[0] != '\0') {
-        nmo_allocator_t *storage = database->engine->region_storage;
+        nmo_allocator_t *storage = database->engine->world_allocator;
         char *copy = eng_storage_strdup(storage, name);
         if (copy == NULL) {
             return NMO_ERR_NOMEM;
@@ -88,10 +88,10 @@ nmo_status_t nmo_engine_database_register_array(nmo_engine_database_t *database,
         }
     }
     nmo_engine_t *engine = database->engine;
-    char *copy = eng_storage_strdup(engine->region_storage, name);
+    char *copy = eng_storage_strdup(engine->world_allocator, name);
     char **slot = NULL;
     if (copy == NULL || !ENG_RUNTIME_PUSH(engine, database->arrays, slot)) {
-        eng_storage_free(engine->region_storage, copy);
+        eng_storage_free(engine->world_allocator, copy);
         return NMO_ERR_NOMEM;
     }
     *slot = copy;

@@ -178,14 +178,14 @@ typedef struct copy_set {
 static bool reserve_collected_id(copy_set_t *set)
 {
     if (set->ids.count == SIZE_MAX) return false;
-    return nmo_reserve_items(set->deleting ? set->engine->runtime_allocator : NULL,
+    return nmo_reserve_items(set->deleting ? set->engine->world_allocator : set->engine->host_allocator,
                              (void **)&set->ids.data, set->ids.count, &set->ids.capacity,
                              set->ids.count + 1u, sizeof(*set->ids.data));
 }
 
 static void release_copy_set(copy_set_t *set)
 {
-    eng_storage_free(set->deleting ? set->engine->runtime_allocator : NULL, set->ids.data);
+    nmo_free(set->deleting ? set->engine->world_allocator : set->engine->host_allocator, set->ids.data);
     eng_map_release(&set->index);
 }
 
@@ -744,7 +744,7 @@ static char *secure_name(const nmo_engine_t *engine, const char *name, uint32_t 
         }
     }
     int size = highest < 0 ? (int)length : snprintf(NULL, 0, "%.*s%03d", (int)length, name, highest + 1);
-    char *secure = size >= 0 ? (char *)malloc((size_t)size + 1u) : NULL;
+    char *secure = size >= 0 ? (char *)nmo_alloc(engine->host_allocator, (size_t)size + 1u, 1) : NULL;
     if (secure != NULL && highest < 0) {
         memcpy(secure, name, length);
         secure[length] = '\0';
@@ -784,7 +784,7 @@ static nmo_status_t name_copy(nmo_engine_t *engine, nmo_object_id_t copy, const 
         return NMO_ERR_NOMEM;
     }
     nmo_status_t status = nmo_world_set_name(world, copy, secure);
-    free(secure);
+    nmo_free(engine->host_allocator, secure);
     return status;
 }
 
@@ -961,7 +961,7 @@ nmo_status_t eng_copy_objects(nmo_engine_t *engine, const nmo_object_id_t *ids, 
         out_copies[i] = 0;
         prepare(&set, ids[i]);
     }
-    nmo_allocator_t *allocator = engine->runtime_allocator;
+    nmo_allocator_t *allocator = engine->world_allocator;
     eng_array_t *arrays = NULL;
     nmo_object_id_t *copies = NULL;
     copy_batch_t *batches = NULL;
@@ -1032,7 +1032,7 @@ done:
 static void collect_deletions(copy_set_t *set, const nmo_object_id_t *ids, int32_t count,
                               const eng_dependencies_t *deps)
 {
-    set->index.allocator = set->engine->runtime_allocator;
+    set->index.allocator = set->engine->world_allocator;
     eng_dependencies_t defaults;
     if (deps == NULL) {
         default_delete_dependencies(&defaults);
@@ -1064,7 +1064,7 @@ static void destroy_retired_values(nmo_engine_t *engine, eng_retired_parameter_v
             eng_destroy_object_now(engine, value->parameter);
         } else {
             eng_notify_value_delete(engine, value->type, value->data, value->size);
-            eng_storage_free(engine->region_storage, value->data);
+            eng_storage_free(engine->world_allocator, value->data);
         }
     }
 }
@@ -1075,7 +1075,7 @@ void eng_finish_parameter_storage_deletions(nmo_engine_t *engine)
     eng_retired_parameter_value_t *values = take_retired_values(engine, &count);
     destroy_retired_values(engine, values, count, false);
     destroy_retired_values(engine, values, count, true);
-    nmo_free(engine->runtime_allocator, values);
+    nmo_free(engine->world_allocator, values);
 }
 
 static nmo_status_t prepare_deletions(copy_set_t *set, eng_array_shortcut_copy_t **shortcuts)
@@ -1131,7 +1131,7 @@ static void finish_deletions(copy_set_t *set, eng_array_shortcut_copy_t *shortcu
         }
     }
     destroy_retired_values(engine, values, value_count, true);
-    nmo_free(engine->runtime_allocator, values);
+    nmo_free(engine->world_allocator, values);
     engine->dynamic.preparing_delete = false;
     eng_engine_finish_shutdown(engine);
 }
@@ -1151,14 +1151,14 @@ static nmo_status_t queue_deletion(nmo_engine_t *engine, const nmo_object_id_t *
 {
     if ((size_t)count > (SIZE_MAX - sizeof(eng_delete_request_t)) / sizeof(*ids)) return NMO_ERR_NOMEM;
     size_t bytes = (size_t)count * sizeof(*ids);
-    eng_delete_request_t *request = nmo_alloc(engine->runtime_allocator,
+    eng_delete_request_t *request = nmo_alloc(engine->world_allocator,
         sizeof(*request) + bytes, _Alignof(eng_delete_request_t));
     if (request == NULL) return NMO_ERR_NOMEM;
     eng_dependencies_t *options = NULL;
     if (deps != NULL) {
-        options = nmo_alloc(engine->runtime_allocator, sizeof(*options), _Alignof(eng_dependencies_t));
+        options = nmo_alloc(engine->world_allocator, sizeof(*options), _Alignof(eng_dependencies_t));
         if (options == NULL) {
-            nmo_free(engine->runtime_allocator, request);
+            nmo_free(engine->world_allocator, request);
             return NMO_ERR_NOMEM;
         }
         *options = *deps;
@@ -1204,8 +1204,8 @@ nmo_status_t eng_destroy_objects(nmo_engine_t *engine, const nmo_object_id_t *id
 
 static void free_delete_request(nmo_engine_t *engine, eng_delete_request_t *request)
 {
-    nmo_free(engine->runtime_allocator, request->deps);
-    nmo_free(engine->runtime_allocator, request);
+    nmo_free(engine->world_allocator, request->deps);
+    nmo_free(engine->world_allocator, request);
 }
 
 nmo_status_t eng_finish_deferred_deletions(nmo_engine_t *engine)

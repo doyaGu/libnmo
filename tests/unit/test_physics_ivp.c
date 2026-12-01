@@ -854,9 +854,9 @@ TEST(physics_ivp, a_loaded_document_and_its_object_ids_follow_the_frame)
  * Pin the logical owner before exercising a sibling that grows these arrays. */
 static void check_world_array(const nmo_engine_t *world, const nmo_array_t *array,
                               size_t count) {
-    ASSERT_TRUE(array->allocator.alloc == world->region_storage->alloc);
-    ASSERT_TRUE(array->allocator.free == world->region_storage->free);
-    ASSERT_TRUE(array->allocator.user_data == world->region_storage->user_data);
+    ASSERT_TRUE(array->allocator.alloc == world->world_allocator->alloc);
+    ASSERT_TRUE(array->allocator.free == world->world_allocator->free);
+    ASSERT_TRUE(array->allocator.user_data == world->world_allocator->user_data);
     ASSERT_EQ(count, array->count);
 }
 

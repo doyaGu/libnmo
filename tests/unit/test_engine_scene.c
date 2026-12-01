@@ -2903,20 +2903,20 @@ TEST(engine_scene, start_and_reset_propagate_object_listing_oom)
     fixture_commit(&f, NULL);
 
     nmo_allocator_t fail_allocator = {.alloc = fail_scene_alloc, .free = fail_scene_free};
-    nmo_allocator_t *saved_storage = f.engine->region_storage;
+    nmo_allocator_t *saved_storage = f.engine->world_allocator;
     ASSERT_NULL(f.engine->listed.data);
     ASSERT_TRUE(f.engine->objects.count > 0u);
 
-    f.engine->region_storage = &fail_allocator;
+    f.engine->world_allocator = &fail_allocator;
     ASSERT_EQ(NMO_ERR_NOMEM, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
     ASSERT_FALSE(f.engine->started);
 
-    f.engine->region_storage = saved_storage;
+    f.engine->world_allocator = saved_storage;
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
     ASSERT_TRUE(f.engine->started);
     ASSERT_TRUE(f.engine->listed.count > 0u);
 
-    eng_storage_free(f.engine->region_storage, f.engine->listed.data);
+    eng_storage_free(f.engine->world_allocator, f.engine->listed.data);
     f.engine->listed.data = NULL;
     f.engine->listed.count = 0;
     f.engine->listed.capacity = 0;
@@ -2924,11 +2924,11 @@ TEST(engine_scene, start_and_reset_propagate_object_listing_oom)
         f.engine->objects.data[i].listed = false;
     }
 
-    f.engine->region_storage = &fail_allocator;
+    f.engine->world_allocator = &fail_allocator;
     ASSERT_EQ(NMO_ERR_NOMEM, nmo_engine_reset(f.engine));
     ASSERT_EQ(0u, f.engine->listed.count);
 
-    f.engine->region_storage = saved_storage;
+    f.engine->world_allocator = saved_storage;
     ASSERT_EQ(NMO_OK, nmo_engine_reset(f.engine));
     ASSERT_TRUE(f.engine->listed.count > 0u);
     fixture_end(&f);

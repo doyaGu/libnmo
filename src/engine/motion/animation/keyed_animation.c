@@ -88,10 +88,10 @@ static void free_animations(nmo_engine_t *engine, void *manager_state)
 {
     (void)manager_state;
     for (size_t i = 0; i < engine->animations.keyed.count; i++) {
-        eng_storage_free(engine->region_storage, engine->animations.keyed.data[i].members.data);
-        eng_storage_free(engine->region_storage, engine->animations.keyed.data[i].order.data);
+        eng_storage_free(engine->world_allocator, engine->animations.keyed.data[i].members.data);
+        eng_storage_free(engine->world_allocator, engine->animations.keyed.data[i].order.data);
     }
-    eng_storage_free(engine->region_storage, engine->animations.keyed.data);
+    eng_storage_free(engine->world_allocator, engine->animations.keyed.data);
     eng_map_release(&engine->animations.keyed_map);
     eng_map_release(&engine->animations.parents);
     eng_map_release(&engine->animations.consumed);
@@ -410,9 +410,9 @@ static void animations_end_frame(nmo_engine_t *engine, void *manager_state)
 static void animations_init(nmo_engine_t *engine, void *manager_state)
 {
     (void)manager_state;
-    engine->animations.keyed_map.allocator = engine->region_storage;
-    engine->animations.parents.allocator = engine->region_storage;
-    engine->animations.consumed.allocator = engine->region_storage;
+    engine->animations.keyed_map.allocator = engine->world_allocator;
+    engine->animations.parents.allocator = engine->world_allocator;
+    engine->animations.consumed.allocator = engine->world_allocator;
 }
 
 const eng_manager_desc_t eng_animations_desc = {

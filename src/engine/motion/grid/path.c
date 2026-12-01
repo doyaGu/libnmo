@@ -490,21 +490,25 @@ static void sub_path_free(sub_path_t *sub)
     }
 }
 
-static void sub_push_back(sub_path_t *sub, int32_t value)
+static bool sub_push_back(sub_path_t *sub, int32_t value)
 {
     int32_t *slot = NULL;
-    if (ENG_STORAGE_PUSH(sub->storage, sub->cases, slot)) {
-        *slot = value;
+    if (!ENG_STORAGE_PUSH(sub->storage, sub->cases, slot)) {
+        return false;
     }
+    *slot = value;
+    return true;
 }
 
-static void sub_push_front(sub_path_t *sub, int32_t value)
+static bool sub_push_front(sub_path_t *sub, int32_t value)
 {
     int32_t *slot = NULL;
-    if (ENG_STORAGE_PUSH(sub->storage, sub->cases, slot)) {
-        memmove(&sub->cases.data[1], &sub->cases.data[0], (sub->cases.count - 1u) * sizeof(int32_t));
-        sub->cases.data[0] = value;
+    if (!ENG_STORAGE_PUSH(sub->storage, sub->cases, slot)) {
+        return false;
     }
+    memmove(&sub->cases.data[1], &sub->cases.data[0], (sub->cases.count - 1u) * sizeof(int32_t));
+    sub->cases.data[0] = value;
+    return true;
 }
 
 static int32_t sub_case(const sub_path_t *sub, int32_t index)
@@ -524,23 +528,27 @@ static void path_clear(gp_path_t *path)
     path->inversed = false;
 }
 
-static void path_add_back(gp_path_t *path, sub_path_t *sub)
+static bool path_add_back(gp_path_t *path, sub_path_t *sub)
 {
     sub_path_t **slot = NULL;
-    path->cost += sub->cost + 1.0f;
-    if (ENG_STORAGE_PUSH(path->storage, path->subs, slot)) {
-        *slot = sub;
+    if (!ENG_STORAGE_PUSH(path->storage, path->subs, slot)) {
+        return false;
     }
+    path->cost += sub->cost + 1.0f;
+    *slot = sub;
+    return true;
 }
 
-static void path_add_front(gp_path_t *path, sub_path_t *sub)
+static bool path_add_front(gp_path_t *path, sub_path_t *sub)
 {
     sub_path_t **slot = NULL;
-    path->cost += sub->cost + 1.0f;
-    if (ENG_STORAGE_PUSH(path->storage, path->subs, slot)) {
-        memmove(&path->subs.data[1], &path->subs.data[0], (path->subs.count - 1u) * sizeof(sub_path_t *));
-        path->subs.data[0] = sub;
+    if (!ENG_STORAGE_PUSH(path->storage, path->subs, slot)) {
+        return false;
     }
+    path->cost += sub->cost + 1.0f;
+    memmove(&path->subs.data[1], &path->subs.data[0], (path->subs.count - 1u) * sizeof(sub_path_t *));
+    path->subs.data[0] = sub;
+    return true;
 }
 
 static sub_path_t *path_sub(const gp_path_t *path, int32_t index)
@@ -591,30 +599,34 @@ static float open_f(const open_list_t *list, const void *item)
 }
 
 /* OpenList::Push: kept from the highest F; ties go before the equal ones */
-static void open_push(open_list_t *list, void *item)
+static bool open_push(open_list_t *list, void *item)
 {
     void **slot = NULL;
     if (list->items.count == 0) {
-        if (ENG_STORAGE_PUSH(list->storage, list->items, slot)) {
-            *slot = item;
+        if (!ENG_STORAGE_PUSH(list->storage, list->items, slot)) {
+            return false;
         }
-        return;
+        *slot = item;
+        return true;
     }
     float f = open_f(list, item);
     if (open_f(list, list->items.data[list->items.count - 1u]) > f) {
-        if (ENG_STORAGE_PUSH(list->storage, list->items, slot)) {
-            *slot = item;
+        if (!ENG_STORAGE_PUSH(list->storage, list->items, slot)) {
+            return false;
         }
-        return;
+        *slot = item;
+        return true;
     }
     size_t at = 0;
     while (at < list->items.count && f < open_f(list, list->items.data[at])) {
         ++at;
     }
-    if (ENG_STORAGE_PUSH(list->storage, list->items, slot)) {
-        memmove(&list->items.data[at + 1u], &list->items.data[at], (list->items.count - 1u - at) * sizeof(void *));
-        list->items.data[at] = item;
+    if (!ENG_STORAGE_PUSH(list->storage, list->items, slot)) {
+        return false;
     }
+    memmove(&list->items.data[at + 1u], &list->items.data[at], (list->items.count - 1u - at) * sizeof(void *));
+    list->items.data[at] = item;
+    return true;
 }
 
 /* OpenList::Update: the DLL's one pass that moves the first node out of order */
@@ -705,6 +717,8 @@ static void problem_free(path_problem_t *problem)
     eng_storage_free(problem->gp->storage, problem->open_grid.items.data);
     linker_free(problem->gp, problem->dyn_start);
     linker_free(problem->gp, problem->dyn_end);
+    sub_path_free(problem->sub_start);
+    sub_path_free(problem->sub_end);
     sub_path_free(problem->hyp_start_to_end);
     path_clear(&problem->path);
     eng_storage_free(problem->gp->storage, problem->path.subs.data);
@@ -838,15 +852,20 @@ static void fill_successor_grid(gp_t *gp, nmo_engine_t *engine, nmo_object_id_t 
 
 /* CasesDistance: the A* cost between two squares of a grid, and the highest layer value on the way */
 static grid_ctx_t *cases_distance(gp_t *gp, nmo_engine_t *engine, nmo_object_id_t grid, int32_t layer, int32_t sx,
-                                  int32_t sy, int32_t ex, int32_t ey, int32_t *max_layer_value)
+                                  int32_t sy, int32_t ex, int32_t ey, int32_t *max_layer_value, bool *out_oom)
 {
-    open_list_t list = {0}; /* the distance calculation discards this queue before returning */
+    *out_oom = false;
+    open_list_t list = {.storage = engine->host_allocator}; /* discarded before returning */
     int32_t w = grid_width(engine, grid);
     int32_t goal = ey * w + ex;
     int32_t index = sy * w + sx;
     gp->nodes[index].ctx[0].cost = 0.0f;
     gp->nodes[index].ctx[0].f = sqrtf((float)((sx - ex) * (sx - ex) + (sy - ey) * (sy - ey)));
-    open_push(&list, &gp->nodes[index]);
+    if (!open_push(&list, &gp->nodes[index])) {
+        nmo_free(engine->host_allocator, list.items.data);
+        *out_oom = true;
+        return NULL;
+    }
     while (list.items.count > 0) {
         gp_node_t *node = (gp_node_t *)open_pop(&list);
         node->ctx[0].in_open = false;
@@ -857,7 +876,7 @@ static grid_ctx_t *cases_distance(gp_t *gp, nmo_engine_t *engine, nmo_object_id_
                     *max_layer_value = n->layer_value;
                 }
             }
-            free(list.items.data);
+            nmo_free(engine->host_allocator, list.items.data);
             return &node->ctx[0];
         }
         fill_successor_grid(gp, engine, grid, node->case_index, layer);
@@ -876,15 +895,19 @@ static grid_ctx_t *cases_distance(gp_t *gp, nmo_engine_t *engine, nmo_object_id_
             succ->layer_value = gp->successor_layer_cost[s];
             cs->closed = false;
             if (!cs->in_open) {
+                if (!open_push(&list, succ)) {
+                    nmo_free(engine->host_allocator, list.items.data);
+                    *out_oom = true;
+                    return NULL;
+                }
                 cs->in_open = true;
-                open_push(&list, succ);
             } else {
                 open_update(&list);
             }
         }
         node->ctx[0].closed = true;
     }
-    free(list.items.data);
+    nmo_free(engine->host_allocator, list.items.data);
     return NULL;
 }
 
@@ -1021,9 +1044,10 @@ static bool construct_linkers(gp_t *gp, nmo_engine_t *engine, const int32_t *lay
                 ((linker1->type == TC_TELE1 || linker1->type == TC_TELE3) &&
                  (linker2->type == TC_TELE2 || linker2->type == TC_TELE3))) {
                 gp_linker_t **slot = NULL;
-                if (ENG_STORAGE_PUSH(gp->storage, linker1->connected, slot)) {
-                    *slot = linker2;
+                if (!ENG_STORAGE_PUSH(gp->storage, linker1->connected, slot)) {
+                    return false;
                 }
+                *slot = linker2;
             }
         }
         int32_t num_layer = 0;
@@ -1036,8 +1060,12 @@ static bool construct_linkers(gp_t *gp, nmo_engine_t *engine, const int32_t *lay
                 int32_t w = grid_width(engine, linker1->grid);
                 reset_grid_contexts(gp, 0, w * grid_length(engine, linker1->grid));
                 int32_t max_layer_value = 0;
+                bool oom = false;
                 grid_ctx_t *ctx = cases_distance(gp, engine, linker1->grid, layers[li], linker1->x, linker1->y,
-                                                 linker2->x, linker2->y, &max_layer_value);
+                                                 linker2->x, linker2->y, &max_layer_value, &oom);
+                if (oom) {
+                    return false;
+                }
                 if (ctx != NULL &&
                     (!indoor_push(gp, &linker1->indoor[num_layer], linker2, ctx->cost, (int32_t)ctx->layer_cost,
                                   max_layer_value) ||
@@ -1150,7 +1178,8 @@ static bool construct_graph(gp_t *gp, nmo_engine_t *engine, const int32_t *layer
     gp_reset(gp);
     if (layers == NULL) {
         int32_t type_count = eng_grid_type_count(engine);
-        all = (int32_t *)malloc((size_t)(type_count > 0 ? type_count : 1) * sizeof(int32_t));
+        all = nmo_alloc_zeroed_array(engine->host_allocator, (size_t)(type_count > 0 ? type_count : 1),
+                                     sizeof(int32_t), 0);
         if (all == NULL) {
             return false;
         }
@@ -1173,7 +1202,7 @@ static bool construct_graph(gp_t *gp, nmo_engine_t *engine, const int32_t *layer
     } else {
         gp_reset(gp);
     }
-    free(all);
+    nmo_free(engine->host_allocator, all);
     return ok;
 }
 
@@ -1260,7 +1289,9 @@ static void problem_reset(path_problem_t *p)
         sub_path_free(p->hyp_end.data[i]);
     }
     p->hyp_end.count = 0;
+    sub_path_free(p->sub_start);
     p->sub_start = NULL;
+    sub_path_free(p->sub_end);
     p->sub_end = NULL;
     sub_path_free(p->hyp_start_to_end);
     p->hyp_start_to_end = NULL;
@@ -1483,8 +1514,10 @@ static int case2case(gp_t *gp, path_problem_t *p, int32_t context)
             cs->parent = node;
             cs->closed = false;
             if (!cs->in_open) {
+                if (!open_push(&p->open_grid, succ)) {
+                    return -1;
+                }
                 cs->in_open = true;
-                open_push(&p->open_grid, succ);
             } else {
                 open_update(&p->open_grid);
             }
@@ -1495,7 +1528,7 @@ static int case2case(gp_t *gp, path_problem_t *p, int32_t context)
 
 /* PathProblem::BuildSubPath: the squares from the end node back, a square where the way turns
    (every square when not optimizing) */
-static void build_sub_path(const path_problem_t *p, int32_t context, sub_path_t *sub, bool back)
+static bool build_sub_path(const path_problem_t *p, int32_t context, sub_path_t *sub, bool back)
 {
     int32_t width = grid_width(p->gp->engine, sub->grid);
     gp_node_t *end = p->node_end;
@@ -1504,11 +1537,12 @@ static void build_sub_path(const path_problem_t *p, int32_t context, sub_path_t 
     sub->linker_start = p->linker1;
     sub->linker_end = p->linker2;
     if (end->ctx[context].parent == NULL) {
-        sub_push_back(sub, end->case_index);
-        sub_push_front(sub, end->case_index);
-        return;
+        return sub_push_back(sub, end->case_index) &&
+               sub_push_front(sub, end->case_index);
     }
-    sub_push_back(sub, end->case_index);
+    if (!sub_push_back(sub, end->case_index)) {
+        return false;
+    }
     gp_node_t *node = end->ctx[context].parent;
     int32_t diff = node->case_index - end->case_index;
 #define DIR_OF(d, out)                                                                                   \
@@ -1526,22 +1560,15 @@ static void build_sub_path(const path_problem_t *p, int32_t context, sub_path_t 
     int32_t old_case = node->case_index;
     node = node->ctx[context].parent;
     if (node == NULL) {
-        if (back) {
-            sub_push_back(sub, old_case);
-        } else {
-            sub_push_front(sub, old_case);
-        }
-        return;
+        return back ? sub_push_back(sub, old_case) : sub_push_front(sub, old_case);
     }
     gp_node_t *prev = NULL;
     while (node != NULL) {
         diff = node->case_index - old_case;
         DIR_OF(diff, dir);
         if (dir != old_dir || !p->optimize) {
-            if (back) {
-                sub_push_back(sub, old_case);
-            } else {
-                sub_push_front(sub, old_case);
+            if (!(back ? sub_push_back(sub, old_case) : sub_push_front(sub, old_case))) {
+                return false;
             }
             old_dir = dir;
             last_case = old_case;
@@ -1552,12 +1579,11 @@ static void build_sub_path(const path_problem_t *p, int32_t context, sub_path_t 
     }
 #undef DIR_OF
     if (last_case != prev->case_index) {
-        if (back) {
-            sub_push_back(sub, prev->case_index);
-        } else {
-            sub_push_front(sub, prev->case_index);
+        if (!(back ? sub_push_back(sub, prev->case_index) : sub_push_front(sub, prev->case_index))) {
+            return false;
         }
     }
+    return true;
 }
 
 static int st_direct_path(gp_t *gp, path_problem_t *p, int32_t context);
@@ -1577,16 +1603,16 @@ static float start_heuristic(int32_t x1, int32_t y1, int32_t x2, int32_t y2)
 }
 
 /* Starts a search of a grid from (x1, y1) */
-static void push_start(gp_t *gp, path_problem_t *p, int32_t context, int32_t index, float f)
+static bool push_start(gp_t *gp, path_problem_t *p, int32_t context, int32_t index, float f)
 {
     if (index < 0 || index >= gp->node_count) {
-        return;
+        return true;
     }
     gp_node_t *node = &gp->nodes[index];
     node->ctx[context].cost = 0.0f;
     node->ctx[context].f = f;
     node->ctx[context].parent = NULL;
-    open_push(&p->open_grid, node);
+    return open_push(&p->open_grid, node);
 }
 
 /* GetStartEndGridID */
@@ -1664,8 +1690,11 @@ static int st_before_start_linker(gp_t *gp, path_problem_t *p, int32_t context)
             reset_grid_contexts(gp, context, p->grid_w * p->grid_l);
             p->linker1 = p->linker2 = NULL;
             int32_t w = grid_width(engine, node_end->grid);
-            push_start(gp, p, context, node_end->y * w + node_end->x,
-                       start_heuristic(node_end->x, node_end->y, node_start->x, node_start->y));
+            if (!push_start(gp, p, context, node_end->y * w + node_end->x,
+                            start_heuristic(node_end->x, node_end->y, node_start->x, node_start->y))) {
+                p->function = st_path_not_found;
+                return 0;
+            }
             p->x_end_search = node_start->x;
             p->y_end_search = node_start->y;
             p->end_index = node_start->y * grid_width(engine, node_start->grid) + node_start->x;
@@ -1674,6 +1703,10 @@ static int st_before_start_linker(gp_t *gp, path_problem_t *p, int32_t context)
         }
         if (p->grid_start == p->grid_end) {
             int result = case2case(gp, p, context);
+            if (result < 0) {
+                p->function = st_path_not_found;
+                return 0;
+            }
             if (result == 0) {
                 p->start_part = false;
                 p->function = st_linker_from_start;
@@ -1686,10 +1719,13 @@ static int st_before_start_linker(gp_t *gp, path_problem_t *p, int32_t context)
                     return 0;
                 }
                 p->hyp_start_to_end = sub_path_new(p->gp->storage, p->grid_search, p->node_end->ctx[context].cost);
-                if (p->hyp_start_to_end != NULL) {
-                    build_sub_path(p, context, p->hyp_start_to_end, true);
-                    p->hyp_start_to_end_cost = p->hyp_start_to_end->cost;
+                if (p->hyp_start_to_end == NULL || !build_sub_path(p, context, p->hyp_start_to_end, true)) {
+                    sub_path_free(p->hyp_start_to_end);
+                    p->hyp_start_to_end = NULL;
+                    p->function = st_path_not_found;
+                    return 0;
                 }
+                p->hyp_start_to_end_cost = p->hyp_start_to_end->cost;
                 p->start_part = false;
                 p->function = st_linker_from_start;
                 return 1;
@@ -1730,20 +1766,24 @@ static int linkers_from(gp_t *gp, path_problem_t *p, int32_t context, bool from_
             p->start_part = true;
         }
         if (p->node_end == NULL) {
-            if (case2case(gp, p, context) == 0) {
+            int result = case2case(gp, p, context);
+            if (result < 0) {
+                p->function = st_path_not_found;
+                return 0;
+            }
+            if (result == 0) {
                 p->node_end = NO_NODE;
             } else if (p->node_end != NULL) {
                 sub_path_t *sub = sub_path_new(p->gp->storage, p->grid_search, p->node_end->ctx[context].cost);
                 sub_path_t **slot = NULL;
-                if (sub != NULL) {
-                    build_sub_path(p, context, sub, !from_start);
-                    sub_list_t *list = from_start ? &p->hyp_start : &p->hyp_end;
-                    if (ENG_STORAGE_PUSH(p->gp->storage, *list, slot)) {
-                        *slot = sub;
-                    } else {
-                        sub_path_free(sub);
-                    }
+                sub_list_t *list = from_start ? &p->hyp_start : &p->hyp_end;
+                if (sub == NULL || !build_sub_path(p, context, sub, !from_start) ||
+                    !ENG_STORAGE_PUSH(p->gp->storage, *list, slot)) {
+                    sub_path_free(sub);
+                    p->function = st_path_not_found;
+                    return 0;
                 }
+                *slot = sub;
                 gp_linker_t *linker = p->it_info->linkers.data[p->it_linker - 1];
                 if (from_start) {
                     indoor_link_t *link = &p->dyn_start->indoor[layer_index_of(gp, p->obstacle_layer)];
@@ -1787,7 +1827,10 @@ static int linkers_from(gp_t *gp, path_problem_t *p, int32_t context, bool from_
                 ctx->cost = 0.0f;
                 ctx->f = 0.0f;
                 ctx->parent = NULL;
-                open_push(&p->open_linkers, p->dyn_start);
+                if (!open_push(&p->open_linkers, p->dyn_start)) {
+                    p->function = st_path_not_found;
+                    return 0;
+                }
                 p->node_end = NO_NODE;
                 p->start_part = true;
                 p->function = st_grid2grid;
@@ -1801,8 +1844,11 @@ static int linkers_from(gp_t *gp, path_problem_t *p, int32_t context, bool from_
             p->end_index = p->y_end_search * grid_width(engine, grid) + p->x_end_search;
             p->linker1 = linker;
             p->linker2 = NULL;
-            push_start(gp, p, context, p->y_start_search * grid_width(engine, p->grid_search) + p->x_start_search,
-                       start_heuristic(p->x_start_search, p->y_start_search, p->x_end_search, p->y_end_search));
+            if (!push_start(gp, p, context, p->y_start_search * grid_width(engine, p->grid_search) + p->x_start_search,
+                            start_heuristic(p->x_start_search, p->y_start_search, p->x_end_search, p->y_end_search))) {
+                p->function = st_path_not_found;
+                return 0;
+            }
             p->node_end = NULL;
             p->it_linker++;
         }
@@ -1829,23 +1875,27 @@ static int st_direct_path(gp_t *gp, path_problem_t *p, int32_t context)
             reset_grid_contexts(gp, context, p->grid_w * p->grid_l);
             p->linker1 = p->linker2 = NULL;
             gp_linker_t *node_start = p->dyn_start, *node_end = p->dyn_end;
-            push_start(gp, p, context, node_end->y * grid_width(engine, node_end->grid) + node_end->x,
-                       start_heuristic(node_end->x, node_end->y, node_start->x, node_start->y));
+            if (!push_start(gp, p, context, node_end->y * grid_width(engine, node_end->grid) + node_end->x,
+                            start_heuristic(node_end->x, node_end->y, node_start->x, node_start->y))) {
+                p->function = st_path_not_found;
+                return 0;
+            }
             p->x_end_search = node_start->x;
             p->y_end_search = node_start->y;
             p->end_index = node_start->y * grid_width(engine, node_start->grid) + node_start->x;
             p->start_part = true;
             p->node_end = NULL;
         } else {
-            if (case2case(gp, p, context) == 0) {
+            if (case2case(gp, p, context) <= 0) {
                 p->function = st_path_not_found;
                 return 0;
             }
             if (p->node_end != NULL) {
                 sub_path_t *sub = sub_path_new(p->gp->storage, p->grid_search, p->node_end->ctx[context].cost);
-                if (sub != NULL) {
-                    build_sub_path(p, context, sub, true);
-                    path_add_back(&p->path, sub);
+                if (sub == NULL || !build_sub_path(p, context, sub, true) || !path_add_back(&p->path, sub)) {
+                    sub_path_free(sub);
+                    p->function = st_path_not_found;
+                    return 0;
                 }
                 p->function = st_path_found;
                 return 1;
@@ -1855,15 +1905,15 @@ static int st_direct_path(gp_t *gp, path_problem_t *p, int32_t context)
 }
 
 /* ManageNodeLinkerSuccesor */
-static void linker_successor(path_problem_t *p, int32_t context, gp_linker_t *linker, gp_linker_t *succ, float distance)
+static bool linker_successor(path_problem_t *p, int32_t context, gp_linker_t *linker, gp_linker_t *succ, float distance)
 {
     nmo_engine_t *engine = p->gp->engine;
     if (succ->linker_id >= 0 && !has_attribute(engine, p->target, succ->attribute)) {
-        return;
+        return true;
     }
     int32_t value = 0;
     if (layer_value(engine, succ->grid, p->obstacle_layer, succ->x, succ->y, &value) && value > p->obstacle_threshold) {
-        return;
+        return true;
     }
     if (linker->type == TC_DOOR && succ->type == TC_DOOR && linker->linker_id == succ->linker_id) {
         distance = magnitude(sub3(linker->pos, succ->pos));
@@ -1871,18 +1921,21 @@ static void linker_successor(path_problem_t *p, int32_t context, gp_linker_t *li
     linker_ctx_t *cs = &succ->ctx[context];
     float cost = linker->ctx[context].cost + distance;
     if ((cs->in_open || cs->closed) && cs->cost <= cost) {
-        return;
+        return true;
     }
     cs->cost = cost;
     cs->f = cost;
     cs->parent = linker;
     cs->closed = false;
     if (!cs->in_open) {
+        if (!open_push(&p->open_linkers, succ)) {
+            return false;
+        }
         cs->in_open = true;
-        open_push(&p->open_linkers, succ);
     } else {
         open_update(&p->open_linkers);
     }
+    return true;
 }
 
 /* FindHypPath: the start's way that ends at the first linker, the end's that starts at the last */
@@ -1952,8 +2005,13 @@ static void analyse_grid2grid(path_problem_t *p, int32_t context)
             p->function = st_path_not_found;
             return;
         }
-        path_add_back(&p->path, p->hyp_start_to_end);
+        sub_path_t *direct = p->hyp_start_to_end;
         p->hyp_start_to_end = NULL;
+        if (!path_add_back(&p->path, direct)) {
+            sub_path_free(direct);
+            p->function = st_path_not_found;
+            return;
+        }
         p->function = st_path_found;
         return;
     }
@@ -1965,8 +2023,21 @@ static void analyse_grid2grid(path_problem_t *p, int32_t context)
         return;
     }
     if (num_node == 4) {
-        path_add_back(&p->path, p->sub_end);
-        path_add_back(&p->path, p->sub_start);
+        sub_path_t *end_sub = p->sub_end;
+        sub_path_t *start_sub = p->sub_start;
+        p->sub_end = NULL;
+        p->sub_start = NULL;
+        if (!path_add_back(&p->path, end_sub)) {
+            sub_path_free(end_sub);
+            sub_path_free(start_sub);
+            p->function = st_path_not_found;
+            return;
+        }
+        if (!path_add_back(&p->path, start_sub)) {
+            sub_path_free(start_sub);
+            p->function = st_path_not_found;
+            return;
+        }
         p->function = st_path_found;
         return;
     }
@@ -2005,21 +2076,28 @@ static int st_grid2grid(gp_t *gp, path_problem_t *p, int32_t context)
             }
         }
         for (size_t i = 0; i < linker->connected.count; i++) {
-            linker_successor(p, context, linker, linker->connected.data[i], cost);
+            if (!linker_successor(p, context, linker, linker->connected.data[i], cost)) {
+                p->function = st_path_not_found;
+                return 0;
+            }
         }
         if (linker->indoor != NULL) {
             indoor_link_t *link = &linker->indoor[layer_index_of(gp, p->obstacle_layer)];
             for (size_t i = 0; i < link->count; i++) {
                 const indoor_edge_t *edge = &link->data[i];
-                if (edge->max_layer_cost <= p->obstacle_threshold) {
-                    linker_successor(p, context, linker, edge->neighbor,
-                                     edge->cost + (float)edge->layer_cost * p->slowing_div_threshold);
+                if (edge->max_layer_cost <= p->obstacle_threshold &&
+                    !linker_successor(p, context, linker, edge->neighbor,
+                                      edge->cost + (float)edge->layer_cost * p->slowing_div_threshold)) {
+                    p->function = st_path_not_found;
+                    return 0;
                 }
             }
         }
         linker_ctx_t *ctx = &linker->ctx[context];
-        if (ctx->dynamic_link != NULL) {
-            linker_successor(p, context, linker, ctx->dynamic_link, ctx->dynamic_cost);
+        if (ctx->dynamic_link != NULL &&
+            !linker_successor(p, context, linker, ctx->dynamic_link, ctx->dynamic_cost)) {
+            p->function = st_path_not_found;
+            return 0;
         }
         ctx->closed = true;
     }
@@ -2030,26 +2108,39 @@ static int st_all_case2case(gp_t *gp, path_problem_t *p, int32_t context)
 {
     for (;;) {
         if (!p->start_part) {
-            path_add_front(&p->path, p->sub_end);
+            sub_path_t *end_sub = p->sub_end;
+            p->sub_end = NULL;
+            if (!path_add_front(&p->path, end_sub)) {
+                sub_path_free(end_sub);
+                p->function = st_path_not_found;
+                return 0;
+            }
             p->node_end = NO_NODE;
             p->start_part = true;
         }
         if (p->linker_end == NULL && p->node_end != NULL) {
-            path_add_back(&p->path, p->sub_start);
+            sub_path_t *start_sub = p->sub_start;
+            p->sub_start = NULL;
+            if (!path_add_back(&p->path, start_sub)) {
+                sub_path_free(start_sub);
+                p->function = st_path_not_found;
+                return 0;
+            }
             p->start_part = false;
             p->function = st_path_found;
             return 1;
         }
         if (p->node_end == NULL) {
-            if (case2case(gp, p, context) == 0) {
+            if (case2case(gp, p, context) <= 0) {
                 p->function = st_path_not_found;
                 return 0;
             }
             if (p->node_end != NULL) {
                 sub_path_t *sub = sub_path_new(p->gp->storage, p->grid_search, p->node_end->ctx[context].cost);
-                if (sub != NULL) {
-                    build_sub_path(p, context, sub, true);
-                    path_add_back(&p->path, sub);
+                if (sub == NULL || !build_sub_path(p, context, sub, true) || !path_add_back(&p->path, sub)) {
+                    sub_path_free(sub);
+                    p->function = st_path_not_found;
+                    return 0;
                 }
             }
         } else {
@@ -2067,7 +2158,10 @@ static int st_all_case2case(gp_t *gp, path_problem_t *p, int32_t context)
             int32_t index = p->y_start_search * p->grid_w + p->x_start_search;
             if (index >= 0 && index < gp->node_count) {
                 gp->nodes[index].ctx[context].parent = NULL;
-                open_push(&p->open_grid, &gp->nodes[index]);
+                if (!open_push(&p->open_grid, &gp->nodes[index])) {
+                    p->function = st_path_not_found;
+                    return 0;
+                }
             }
             p->node_end = NULL;
             p->linker_end = parent->ctx[context].parent;
@@ -2263,7 +2357,9 @@ static size_t path_points(nmo_engine_t *engine, const gp_path_t *path, eng_vecto
     for (size_t i = 0; i < path->subs.count; i++) {
         total += path->subs.data[i]->cases.count;
     }
-    eng_vector_t *points = total > 0 ? (eng_vector_t *)malloc(total * sizeof(eng_vector_t)) : NULL;
+    eng_vector_t *points = total > 0
+        ? nmo_alloc_zeroed_array(engine->host_allocator, total, sizeof(eng_vector_t), 0)
+        : NULL;
     size_t n = 0;
     for (int32_t i = (int32_t)path->subs.count - 1; points != NULL && i >= 0; --i) {
         const sub_path_t *sub = path_sub(path, i);
@@ -2290,7 +2386,7 @@ static void path_to_array(nmo_engine_t *engine, const gp_path_t *path, nmo_objec
                                   .parameter_type = CKPGUID_VECTOR};
         nmo_engine_array_set_cell(engine, array, (int32_t)i, 0, &cell);
     }
-    free(points);
+    nmo_free(engine->host_allocator, points);
 }
 
 /* GetPath (curve): a linear control point at each square, points made or removed as needed */
@@ -2301,9 +2397,11 @@ static void path_to_curve(nmo_engine_t *engine, const gp_path_t *path, nmo_objec
     const eng_curve_points_t *old = eng_curve_points(engine, curve);
     eng_curve_points_t had = {NULL, 0};
     if (old != NULL) {
-        eng_curve_clone_points(NULL, &had, old);
+        eng_curve_clone_points(engine->host_allocator, &had, old);
     }
-    nmo_object_id_t *ids = count > 0 ? (nmo_object_id_t *)malloc(count * sizeof(nmo_object_id_t)) : NULL;
+    nmo_object_id_t *ids = count > 0
+        ? nmo_alloc_zeroed_array(engine->host_allocator, count, sizeof(nmo_object_id_t), 0)
+        : NULL;
     size_t made = 0;
     for (size_t i = 0; i < count && ids != NULL; i++) {
         nmo_object_id_t point = i < had.count ? had.ids[i] : eng_create_object(engine, NMO_CID_CURVEPOINT, "");
@@ -2327,9 +2425,9 @@ static void path_to_curve(nmo_engine_t *engine, const gp_path_t *path, nmo_objec
     for (size_t i = made; i < had.count; i++) {
         nmo_engine_destroy_object(engine, had.ids[i]);
     }
-    free(had.ids);
-    free(ids);
-    free(points);
+    nmo_free(engine->host_allocator, had.ids);
+    nmo_free(engine->host_allocator, ids);
+    nmo_free(engine->host_allocator, points);
 }
 
 /* ============================================================================
@@ -3187,8 +3285,8 @@ static gp_t *gp_of(nmo_engine_t *engine)
 {
     gp_t *gp = engine != NULL ? eng_manager_state(engine, &grid_path_manager) : NULL;
     if (gp != NULL) {
-        gp->allocator = engine->runtime_allocator;
-        gp->storage = engine->region_storage;
+        gp->allocator = engine->world_allocator;
+        gp->storage = engine->world_allocator;
         gp->engine = engine;
     }
     return gp;

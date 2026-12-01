@@ -78,12 +78,12 @@ static bool save_local_value(nmo_engine_t *engine, eng_saved_local_t *entry,
     if (entry->myself) return true;
     const nmo_saver_manager_t *manager = nmo_type_registry_get_type_manager(engine->types, entry->type);
     if (entry->size != 0) {
-        entry->data = eng_storage_calloc(engine->region_storage, 1, entry->size);
+        entry->data = eng_storage_calloc(engine->world_allocator, 1, entry->size);
         if (entry->data == NULL) return false;
         memcpy(entry->data, eng_param_value(engine, param)->data, entry->size);
     }
     if (manager != NULL && manager->serialize != NULL) {
-        nmo_arena_t *arena = nmo_arena_create(engine->runtime_allocator, 4096);
+        nmo_arena_t *arena = nmo_arena_create(engine->world_allocator, 4096);
         nmo_chunk_t *chunk = arena != NULL ? nmo_chunk_create(arena) : NULL;
         nmo_status_t status = chunk != NULL ? nmo_chunk_start_write(chunk) : NMO_ERR_NOMEM;
         if (status == NMO_OK) {
@@ -99,7 +99,7 @@ static bool save_local_value(nmo_engine_t *engine, eng_saved_local_t *entry,
         }
         nmo_chunk_close(chunk);
         entry->custom = chunk;
-        eng_storage_free(engine->region_storage, entry->data);
+        eng_storage_free(engine->world_allocator, entry->data);
         entry->data = NULL;
     } else {
         entry->has_value = true;
@@ -110,9 +110,9 @@ static bool save_local_value(nmo_engine_t *engine, eng_saved_local_t *entry,
 eng_behavior_snapshot_t *eng_capture_behavior(nmo_engine_t *engine, int32_t index)
 {
     const eng_node_t node = engine->nodes.data[index];
-    eng_behavior_snapshot_t *saved = eng_storage_calloc(engine->region_storage, 1, sizeof(*saved));
+    eng_behavior_snapshot_t *saved = eng_storage_calloc(engine->world_allocator, 1, sizeof(*saved));
     if (saved == NULL) return NULL;
-    saved->storage = engine->region_storage;
+    saved->storage = engine->world_allocator;
     saved->id = node.id;
     saved->visibility = eng_object_visibility(engine, node.id);
     saved->refs = 1;
@@ -153,13 +153,13 @@ static void apply_custom_local(nmo_engine_t *engine, const eng_saved_local_t *sa
     const nmo_saver_manager_t *manager = nmo_type_registry_get_type_manager(engine->types, saved->type);
     const nmo_type_descriptor_t *type = nmo_type_registry_find_by_guid(engine->types, saved->type);
     if (manager == NULL || manager->deserialize == NULL || type == NULL || type->size == 0) return;
-    uint8_t *bytes = calloc(1, type->size);
+    uint8_t *bytes = nmo_alloc_zeroed_array(engine->host_allocator, 1, type->size, 0);
     if (bytes == NULL) return;
     const eng_param_t *previous = &engine->params.data[index];
     if (eng_param_value(engine, previous)->size == type->size && nmo_guid_equals(previous->type, saved->type)) {
         memcpy(bytes, eng_param_value(engine, previous)->data, type->size);
     }
-    nmo_arena_t *arena = nmo_arena_create(NULL, 4096);
+    nmo_arena_t *arena = nmo_arena_create(engine->host_allocator, 4096);
     nmo_chunk_t *chunk = arena != NULL ? nmo_chunk_clone(saved->custom, arena) : NULL;
     nmo_status_t status = chunk != NULL ? nmo_chunk_start_read(chunk) : NMO_ERR_NOMEM;
     if (status == NMO_OK) {
@@ -180,7 +180,7 @@ static void apply_custom_local(nmo_engine_t *engine, const eng_saved_local_t *sa
         }
     }
     nmo_arena_destroy(arena);
-    free(bytes);
+    nmo_free(engine->host_allocator, bytes);
 }
 
 static void eng_apply_behavior(nmo_engine_t *engine, nmo_object_id_t id,
@@ -339,8 +339,9 @@ static nmo_object_repository_t *chunk_repository(const eng_module_t *module)
 
 /* Non-file parameter payloads name objects by their saved file IDs. Translate
  * the tracked slots (including nested chunks) to the engine's ID namespace. */
-static nmo_status_t capture_custom_local(nmo_allocator_t *storage, const eng_module_t *module, const nmo_chunk_t *payload,
-                                          nmo_chunk_t **out)
+static nmo_status_t capture_custom_local(nmo_allocator_t *storage, nmo_allocator_t *host_allocator,
+                                         const eng_module_t *module, const nmo_chunk_t *payload,
+                                         nmo_chunk_t **out)
 {
     if (payload == NULL || (payload->chunk_options & NMO_CHUNK_OPTION_FILE) != 0) return NMO_OK;
     nmo_arena_t *arena = nmo_arena_create(storage, 4096);
@@ -349,7 +350,8 @@ static nmo_status_t capture_custom_local(nmo_allocator_t *storage, const eng_mod
     nmo_status_t status = copy != NULL ? NMO_OK : NMO_ERR_NOMEM;
     nmo_object_repository_t *repo = chunk_repository(module);
     size_t count = repo != NULL ? nmo_object_repository_get_count(repo) : 0u;
-    nmo_id_remap_entry_t *entries = count != 0 ? malloc(count * sizeof(*entries)) : NULL;
+    nmo_id_remap_entry_t *entries =
+        count != 0 ? nmo_alloc_zeroed_array(host_allocator, count, sizeof(*entries), 0) : NULL;
     if (count != 0 && entries == NULL) status = NMO_ERR_NOMEM;
     if (status == NMO_OK) {
         size_t filled = 0;
@@ -362,7 +364,7 @@ static nmo_status_t capture_custom_local(nmo_allocator_t *storage, const eng_mod
         const nmo_id_remap_t remap = {.entries = entries, .count = filled, .needs_scan = 1};
         status = nmo_chunk_remap_object_ids(copy, &remap);
     }
-    free(entries);
+    nmo_free(host_allocator, entries);
     if (status == NMO_OK) *out = copy;
     else nmo_arena_destroy(arena);
     return status;
@@ -389,19 +391,20 @@ static nmo_status_t eng_decode_ic_local(nmo_engine_t *engine, const eng_module_t
             if (base->mode == CKPARAM_MODE_OBJECT) {
                 uint32_t id = eng_ic_ref(module, own_ids, &base->object_ref);
                 entry->size = sizeof(id);
-                entry->data = eng_storage_calloc(engine->region_storage, 1, entry->size);
+                entry->data = eng_storage_calloc(engine->world_allocator, 1, entry->size);
                 if (entry->data != NULL) memcpy(entry->data, &id, entry->size);
                 else status = NMO_ERR_NOMEM;
                 entry->has_value = status == NMO_OK;
             } else if (nmo_guid_equals(base->type_guid, CKPGUID_OBJECTARRAY) &&
                        (base->mode == CKPARAM_MODE_SUBCHUNK || base->mode == CKPARAM_MODE_BUFFER)) {
-                entry->has_value = eng_collection_state_bytes(engine->region_storage, module, base, own_ids, &entry->data, &entry->size);
+                entry->has_value = eng_collection_state_bytes(engine->world_allocator, module, base, own_ids, &entry->data, &entry->size);
                 if (!entry->has_value) status = NMO_ERR_NOMEM;
             } else if (base->mode == CKPARAM_MODE_SUBCHUNK &&
                        nmo_type_registry_get_type_manager(engine->types, base->type_guid) != NULL) {
-                status = capture_custom_local(engine->region_storage, module, base->subchunk, &entry->custom);
+                status = capture_custom_local(engine->world_allocator, engine->host_allocator, module,
+                                              base->subchunk, &entry->custom);
             } else if (base->mode == CKPARAM_MODE_BUFFER || base->mode == CKPARAM_MODE_MANAGER) {
-                entry->has_value = eng_parameter_state_bytes(engine->region_storage, module, 0, base, type != NULL ? type->size : 0,
+                entry->has_value = eng_parameter_state_bytes(engine->world_allocator, module, 0, base, type != NULL ? type->size : 0,
                                                              &entry->data, &entry->size);
                 if (!entry->has_value) status = NMO_ERR_NOMEM;
             }
@@ -421,10 +424,10 @@ static nmo_status_t eng_decode_behavior_ic(nmo_engine_t *engine, const eng_modul
     if (status != NMO_OK) return status;
     bool own_ids = (chunk->chunk_options & NMO_CHUNK_OPTION_FILE) == 0;
     status = nmo_behavior_deserialize(&decoded, chunk, NULL, context);
-    eng_behavior_snapshot_t *saved = status == NMO_OK ? eng_storage_calloc(engine->region_storage, 1, sizeof(*saved)) : NULL;
+    eng_behavior_snapshot_t *saved = status == NMO_OK ? eng_storage_calloc(engine->world_allocator, 1, sizeof(*saved)) : NULL;
     if (status == NMO_OK && saved == NULL) status = NMO_ERR_NOMEM;
     if (saved != NULL) {
-        saved->storage = engine->region_storage;
+        saved->storage = engine->world_allocator;
         saved->id = id;
         saved->refs = 1;
         uint32_t visibility = decoded.base.base.visibility_flags;
@@ -472,7 +475,7 @@ static nmo_status_t eng_load_behavior_ic(nmo_engine_t *engine, eng_ics_t *ics, n
     nmo_status_t status = saved != NULL
         ? eng_decode_behavior_ic(engine, module, id, saved, &context, &ic.behavior) : NMO_ERR_NOMEM;
     if (status == NMO_OK) status = eng_store_ic(ics, &ic);
-    if (status != NMO_OK) eng_release_ic(engine->region_storage, &ic);
+    if (status != NMO_OK) eng_release_ic(engine->world_allocator, &ic);
     nmo_arena_destroy(arena);
     return status;
 }
@@ -491,7 +494,7 @@ nmo_status_t eng_load_scene_ic(nmo_engine_t *engine, eng_ics_t *ics, nmo_object_
     if (type == NULL || type->vtable == NULL || type->vtable->deserialize == NULL) {
         return NMO_ERR_NOT_SUPPORTED;
     }
-    nmo_arena_t *arena = nmo_arena_create(engine->region_storage, 4096);
+    nmo_arena_t *arena = nmo_arena_create(engine->world_allocator, 4096);
     if (arena == NULL) return NMO_ERR_NOMEM;
     nmo_chunk_t *saved = nmo_chunk_clone(chunk, arena);
     if (attributes_only && saved != NULL && nmo_chunk_start_read(saved) == NMO_OK &&
@@ -535,7 +538,7 @@ nmo_status_t eng_load_scene_ic(nmo_engine_t *engine, eng_ics_t *ics, nmo_object_
                 /* Strings and subchunks already belong to this arena. Transfer the
                  * records to its storage as the decoder may have used the C heap. */
                 status = nmo_array_clone(&be->legacy_attributes, &attributes->state.legacy_attributes,
-                                         engine->region_storage);
+                                         engine->world_allocator);
                 if (status == NMO_OK) {
                     be->legacy_attributes.count = 0;
                     ic.legacy_attributes = attributes;
@@ -562,7 +565,7 @@ nmo_status_t eng_load_scene_ic(nmo_engine_t *engine, eng_ics_t *ics, nmo_object_
             ic.curve_properties = (eng_curve_properties_t){(int32_t)curve->opened,(int32_t)curve->step_count,curve->fitting_coeff};
             ic.has_curve_points = curve->has_curveonly_chunk || curve->has_controlpoints_chunk;
             if (ic.has_curve_points && curve->control_point_count != 0) {
-                ic.curve_points.ids = eng_storage_calloc(engine->region_storage, curve->control_point_count, sizeof(*ic.curve_points.ids));
+                ic.curve_points.ids = eng_storage_calloc(engine->world_allocator, curve->control_point_count, sizeof(*ic.curve_points.ids));
                 if (ic.curve_points.ids == NULL) status = NMO_ERR_NOMEM;
                 else for (uint32_t i = 0; i < curve->control_point_count; i++) {
                     ic.curve_points.ids[ic.curve_points.count++] = eng_ic_ref(module, own_ids, &curve->control_point_ids[i]);
@@ -602,7 +605,7 @@ nmo_status_t eng_load_scene_ic(nmo_engine_t *engine, eng_ics_t *ics, nmo_object_
     if (status == NMO_OK && (!attributes_only || ic.legacy_attributes != NULL)) status = eng_store_ic(ics, &ic);
     if (created && type->vtable->destroy != NULL) type->vtable->destroy(decoded.state, type, &context);
     if (ic.legacy_attributes == NULL) nmo_arena_destroy(arena);
-    if (status != NMO_OK) eng_release_ic(engine->region_storage, &ic);
+    if (status != NMO_OK) eng_release_ic(engine->world_allocator, &ic);
     return status;
 }
 
@@ -647,14 +650,14 @@ static bool eng_capture_state(nmo_engine_t *engine, nmo_object_id_t id, eng_ic_t
     if (eng_curve_get_properties(engine,id,&ic->curve_properties)) ic->curve_mask = ENG_CURVE_PROPERTIES_ALL;
     if (ic->curve_mask != 0) {
         const eng_curve_points_t *points = eng_curve_points(engine,id);
-        if (points == NULL || !eng_curve_clone_points(engine->region_storage, &ic->curve_points, points)) { eng_release_ic(engine->region_storage, ic); return false; }
+        if (points == NULL || !eng_curve_clone_points(engine->world_allocator, &ic->curve_points, points)) { eng_release_ic(engine->world_allocator, ic); return false; }
         ic->has_curve_points = true;
     }
     if (eng_curvepoint_get_properties(engine,id,&ic->curvepoint_properties)) ic->curvepoint_mask = ENG_CURVEPOINT_PROPERTIES_ALL;
     /* The modules' members: cameras, materials, lights, 3D sprites, 2D entities, animations,
        grids (kernel/object/object_kind.h) */
     if (eng_object_kinds_capture(engine, id, class_id, &ic->parts) != NMO_OK) {
-        eng_release_ic(engine->region_storage, ic);
+        eng_release_ic(engine->world_allocator, ic);
         return false;
     }
     return true;
@@ -665,7 +668,7 @@ bool eng_capture_scene_ic(nmo_engine_t *engine, eng_scene_t *scene, nmo_object_i
     eng_ic_t value;
     if (!eng_capture_state(engine, id, &value)) return false;
     if (eng_store_ic(&scene->ics, &value) == NMO_OK) return true;
-    eng_release_ic(engine->region_storage, &value);
+    eng_release_ic(engine->world_allocator, &value);
     return false;
 }
 
@@ -762,11 +765,11 @@ uint32_t eng_save_state(nmo_engine_t *engine, nmo_object_id_t id, uint32_t handl
     if (!eng_capture_state(engine, id, &value)) return 0;
     eng_ic_t *slot = handle != 0 && handle <= engine->saved_states.count ? &engine->saved_states.data[handle - 1] : NULL;
     if (slot != NULL) {
-        eng_release_ic(engine->region_storage, slot);
+        eng_release_ic(engine->world_allocator, slot);
     } else if (ENG_RUNTIME_PUSH(engine, engine->saved_states, slot)) {
         handle = (uint32_t)engine->saved_states.count;
     } else {
-        eng_release_ic(engine->region_storage, &value);
+        eng_release_ic(engine->world_allocator, &value);
         return 0;
     }
     *slot = value;
@@ -795,9 +798,9 @@ void eng_free_ics(eng_ics_t *ics)
 void eng_free_saved_states(nmo_engine_t *engine)
 {
     for (size_t i = 0; i < engine->saved_states.count; i++) {
-        eng_release_ic(engine->region_storage, &engine->saved_states.data[i]);
+        eng_release_ic(engine->world_allocator, &engine->saved_states.data[i]);
     }
-    eng_storage_free(engine->region_storage, engine->saved_states.data);
+    eng_storage_free(engine->world_allocator, engine->saved_states.data);
 }
 
 void nmo_engine_save_initial_condition(nmo_engine_t *engine, nmo_object_id_t object)

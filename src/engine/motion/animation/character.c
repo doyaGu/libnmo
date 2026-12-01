@@ -289,13 +289,13 @@ static void free_characters(nmo_engine_t *engine, void *manager_state)
     for (size_t i = 0; i < engine->characters.entries.count; i++) {
         eng_character_t *runtime = &engine->characters.entries.data[i];
         for (size_t j = 0; j < runtime->secondary.count; j++) {
-            eng_storage_free(engine->region_storage, runtime->secondary.data[j].gate.bodies.data);
-            eng_storage_free(engine->region_storage, runtime->secondary.data[j].warp_gate.bodies.data);
+            eng_storage_free(engine->world_allocator, runtime->secondary.data[j].gate.bodies.data);
+            eng_storage_free(engine->world_allocator, runtime->secondary.data[j].warp_gate.bodies.data);
         }
-        eng_storage_free(engine->region_storage, runtime->secondary.data);
-        eng_storage_free(engine->region_storage, runtime->secondary_warpers.data);
+        eng_storage_free(engine->world_allocator, runtime->secondary.data);
+        eng_storage_free(engine->world_allocator, runtime->secondary_warpers.data);
     }
-    eng_storage_free(engine->region_storage, engine->characters.entries.data);
+    eng_storage_free(engine->world_allocator, engine->characters.entries.data);
     eng_map_release(&engine->characters.map);
 }
 
@@ -581,8 +581,8 @@ static void character_remove_secondary(nmo_engine_t *engine, eng_character_t *ru
 {
     character_secondary_gate(engine, &runtime->secondary.data[index].gate, false);
     character_secondary_gate(engine, &runtime->secondary.data[index].warp_gate, false);
-    eng_storage_free(engine->region_storage, runtime->secondary.data[index].gate.bodies.data);
-    eng_storage_free(engine->region_storage, runtime->secondary.data[index].warp_gate.bodies.data);
+    eng_storage_free(engine->world_allocator, runtime->secondary.data[index].gate.bodies.data);
+    eng_storage_free(engine->world_allocator, runtime->secondary.data[index].warp_gate.bodies.data);
     runtime->secondary.count--;
     memmove(&runtime->secondary.data[index], &runtime->secondary.data[index+1],
             (runtime->secondary.count-index)*sizeof(*runtime->secondary.data));
@@ -635,7 +635,7 @@ nmo_status_t eng_character_play_secondary_warp(nmo_engine_t *engine, nmo_object_
     eng_secondary_animation_t entry = {.id=animation,.flags=flags,.loops=loops,.starting_frame=frame,.gate={.animation=animation}};
     if (!character_secondary_bodies(engine, &entry.gate) ||
         !ENG_RUNTIME_RESERVE(engine, runtime->secondary, runtime->secondary.count+1)) {
-        eng_storage_free(engine->region_storage, entry.gate.bodies.data);
+        eng_storage_free(engine->world_allocator, entry.gate.bodies.data);
         return NMO_ERR_NOMEM;
     }
     nmo_status_t status = NMO_OK;
@@ -659,8 +659,8 @@ nmo_status_t eng_character_play_secondary_warp(nmo_engine_t *engine, nmo_object_
         else character_secondary_gate(engine,&entry.gate,true);
     }
     if (status != NMO_OK) {
-        eng_storage_free(engine->region_storage, entry.gate.bodies.data);
-        eng_storage_free(engine->region_storage, entry.warp_gate.bodies.data);
+        eng_storage_free(engine->world_allocator, entry.gate.bodies.data);
+        eng_storage_free(engine->world_allocator, entry.warp_gate.bodies.data);
         return status;
     }
     runtime->secondary.data[runtime->secondary.count++] = entry;
@@ -670,9 +670,9 @@ nmo_status_t eng_character_play_secondary_warp(nmo_engine_t *engine, nmo_object_
 static nmo_status_t character_secondary_refresh_gate(nmo_engine_t *engine, eng_secondary_animation_t *entry, bool claim)
 {
     eng_secondary_gate_t gate = {.animation=entry->warper};
-    if (!character_secondary_bodies(engine,&gate)) { eng_storage_free(engine->region_storage, gate.bodies.data); return NMO_ERR_NOMEM; }
+    if (!character_secondary_bodies(engine,&gate)) { eng_storage_free(engine->world_allocator, gate.bodies.data); return NMO_ERR_NOMEM; }
     character_secondary_gate(engine,&entry->warp_gate,false);
-    eng_storage_free(engine->region_storage, entry->warp_gate.bodies.data);
+    eng_storage_free(engine->world_allocator, entry->warp_gate.bodies.data);
     entry->warp_gate = gate;
     if (claim) character_secondary_gate(engine,&entry->warp_gate,true);
     return NMO_OK;
@@ -1053,7 +1053,7 @@ nmo_object_id_t eng_character_of_bodypart(nmo_engine_t *engine, nmo_object_id_t 
 static void characters_init(nmo_engine_t *engine, void *manager_state)
 {
     (void)manager_state;
-    engine->characters.map.allocator = engine->region_storage;
+    engine->characters.map.allocator = engine->world_allocator;
 }
 
 const eng_manager_desc_t eng_characters_desc = {

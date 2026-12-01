@@ -51,7 +51,7 @@ bool nmo_engine_texture_dimensions(nmo_engine_t *engine, nmo_object_id_t id,
 static uint8_t *eng_rgba_copy(nmo_engine_t *engine, const uint8_t *pixels, int width, int height, int channels)
 {
     size_t count = (size_t)width * (size_t)height;
-    uint8_t *rgba = pixels != NULL && count > 0 ? eng_storage_calloc(engine->region_storage, count, 4u) : NULL;
+    uint8_t *rgba = pixels != NULL && count > 0 ? eng_storage_calloc(engine->world_allocator, count, 4u) : NULL;
     for (size_t i = 0; rgba != NULL && i < count; i++) {
         for (int c = 0; c < 4; c++) {
             rgba[i * 4 + (size_t)c] = c < channels ? pixels[i * (size_t)channels + (size_t)c] : 0xFF;
@@ -180,7 +180,7 @@ void eng_texture_changed(nmo_engine_t *engine, nmo_object_id_t texture)
     for (size_t i = 0; i < engine->textures.cube_faces.count; i++) {
         eng_image_t *face = &engine->textures.cube_faces.data[i];
         if (face->texture == texture) {
-            eng_storage_free(engine->region_storage, face->rgba);
+            eng_storage_free(engine->world_allocator, face->rgba);
             face->rgba = NULL;
             face->width = -1; /* read again where it is */
         }
@@ -188,7 +188,7 @@ void eng_texture_changed(nmo_engine_t *engine, nmo_object_id_t texture)
     for (size_t i = 0; i < engine->textures.user_mipmaps.count; i++) {
         eng_image_t *level = &engine->textures.user_mipmaps.data[i];
         if (level->texture == texture) {
-            eng_storage_free(engine->region_storage, level->rgba);
+            eng_storage_free(engine->world_allocator, level->rgba);
             level->rgba = NULL;
             level->texture = 0;
         }
@@ -256,7 +256,7 @@ bool nmo_engine_texture_image(nmo_engine_t *engine, nmo_object_id_t texture,
         image->slot = -1;
     }
     if (image->slot != slot) {
-        eng_storage_free(engine->region_storage, image->rgba);
+        eng_storage_free(engine->world_allocator, image->rgba);
         image->rgba = NULL;
         image->width = image->height = 0;
         image->slot = slot;
@@ -353,7 +353,7 @@ eng_surface_t *eng_texture_surface(nmo_engine_t *engine, eng_texture_t *texture,
     }
     surface = eng_surface_entry(engine, texture, slot); /* decoding may have grown the list */
     if (rgba == NULL || surface == NULL) {
-        eng_storage_free(engine->region_storage, rgba);
+        eng_storage_free(engine->world_allocator, rgba);
         return NULL;
     }
     *surface = (eng_surface_t){w, h, rgba};
@@ -384,19 +384,19 @@ bool eng_texture_create(nmo_engine_t *engine, eng_texture_t *texture, int32_t wi
         return false;
     }
     size_t count = (size_t)width * (size_t)height;
-    uint8_t *rgba = eng_storage_calloc(engine->region_storage, count, 4u);
+    uint8_t *rgba = eng_storage_calloc(engine->world_allocator, count, 4u);
     eng_surface_t *surface = rgba != NULL ? eng_surface_entry(engine, texture, slot) : NULL;
     if (surface == NULL) {
-        eng_storage_free(engine->region_storage, rgba);
+        eng_storage_free(engine->world_allocator, rgba);
         return false;
     }
     for (size_t i = 0; i < count; i++) {
         rgba[i * 4 + 3] = 0xFF; /* opaque black */
     }
-    eng_storage_free(engine->region_storage, surface->rgba);
+    eng_storage_free(engine->world_allocator, surface->rgba);
     *surface = (eng_surface_t){width, height, rgba};
     if ((size_t)slot < texture->files.count) {
-        eng_storage_free(engine->region_storage, texture->files.data[slot]); /* no file any more */
+        eng_storage_free(engine->world_allocator, texture->files.data[slot]); /* no file any more */
         texture->files.data[slot] = NULL;
     }
     if (slot >= texture->slot_count) {
@@ -409,7 +409,7 @@ bool eng_texture_create(nmo_engine_t *engine, eng_texture_t *texture, int32_t wi
     /* Another size drops the user mipmap levels (RCKTexture::Create) */
     if (w != width || h != height) {
         for (size_t l = 0; l < texture->levels.count; l++) {
-            eng_storage_free(engine->region_storage, texture->levels.data[l].rgba);
+            eng_storage_free(engine->world_allocator, texture->levels.data[l].rgba);
         }
         texture->levels.count = 0;
         texture->user_levels = false;
@@ -451,7 +451,7 @@ bool eng_texture_use_user_levels(nmo_engine_t *engine, eng_texture_t *texture)
         } else {
             w = w > 1 ? w >> 1 : 1;
             h = h > 1 ? h >> 1 : 1;
-            *level = (eng_surface_t){w, h, eng_storage_calloc(engine->region_storage, (size_t)w * (size_t)h, 4u)};
+            *level = (eng_surface_t){w, h, eng_storage_calloc(engine->world_allocator, (size_t)w * (size_t)h, 4u)};
         }
     }
     texture->user_levels = true;
@@ -624,14 +624,14 @@ bool eng_texture_resize(nmo_engine_t *engine, eng_texture_t *texture, int32_t wi
     size_t count = (size_t)width * (size_t)height;
     for (int32_t slot = 0; slot < texture->slot_count; slot++) {
         eng_surface_t *surface = eng_texture_surface(engine, texture, slot);
-        uint8_t *rgba = eng_storage_calloc(engine->region_storage, count, 4u);
+        uint8_t *rgba = eng_storage_calloc(engine->world_allocator, count, 4u);
         if (rgba == NULL) {
             return false;
         }
         if (surface != NULL) {
             eng_resize_image32((const uint32_t *)surface->rgba, surface->width, surface->height,
                                (uint32_t *)rgba, width, height);
-            eng_storage_free(engine->region_storage, surface->rgba);
+            eng_storage_free(engine->world_allocator, surface->rgba);
         } else {
             for (size_t i = 0; i < count; i++) {
                 rgba[i * 4] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = 0;
@@ -639,7 +639,7 @@ bool eng_texture_resize(nmo_engine_t *engine, eng_texture_t *texture, int32_t wi
             }
             surface = eng_surface_entry(engine, texture, slot);
             if (surface == NULL) {
-                eng_storage_free(engine->region_storage, rgba);
+                eng_storage_free(engine->world_allocator, rgba);
                 return false;
             }
         }
@@ -724,7 +724,7 @@ bool nmo_engine_texture_user_mipmap(nmo_engine_t *engine, nmo_object_id_t textur
         if (known != NULL && known->user_levels) {
             const eng_surface_t *source = &known->levels.data[level - 1];
             size_t size = (size_t)source->width * (size_t)source->height * 4u;
-            rgba = source->rgba != NULL && size > 0 ? eng_storage_calloc(engine->region_storage, 1, size) : NULL;
+            rgba = source->rgba != NULL && size > 0 ? eng_storage_calloc(engine->world_allocator, 1, size) : NULL;
             if (rgba != NULL) {
                 memcpy(rgba, source->rgba, size);
                 w = source->width;
@@ -734,7 +734,7 @@ bool nmo_engine_texture_user_mipmap(nmo_engine_t *engine, nmo_object_id_t textur
             rgba = eng_decode_user_level(engine, eng_texture_state(engine, texture), level, &w, &h);
         }
         if (rgba == NULL || !ENG_RUNTIME_PUSH(engine, engine->textures.user_mipmaps, image)) {
-            eng_storage_free(engine->region_storage, rgba);
+            eng_storage_free(engine->world_allocator, rgba);
             return false;
         }
         image->texture = texture;

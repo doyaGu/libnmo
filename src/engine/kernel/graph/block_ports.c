@@ -263,7 +263,7 @@ bool eng_block_insert_parameter(nmo_engine_block_t *block, eng_param_kind_t kind
     uint32_t next = append_range(engine, *first, *count);
     if (next == UINT32_MAX) return false;
 
-    eng_param_t val = {.value.allocator = engine->region_storage, .kind = kind, .type = type, .type_desc = desc,
+    eng_param_t val = {.kind = kind, .type = type, .type_desc = desc,
                        .source = -1, .owner_node = block->node, .operation = -1};
     if (kind != ENG_PARAM_INPUT && !eng_param_resize(engine, &val, desc->size)) return false;
     val.id = eng_create_runtime_object(engine, class_id, name);
@@ -321,7 +321,7 @@ void eng_block_remove_parameter(nmo_engine_block_t *block, eng_param_kind_t kind
     eng_param_t *param = &engine->params.data[index];
     engine->lifecycle->destroy_object_now(engine, param->id);
     eng_map_put(&engine->param_map, param->id, -1);
-    eng_storage_free(engine->region_storage, param->runtime_name);
+    eng_storage_free(engine->world_allocator, param->runtime_name);
     eng_param_release_data(engine, param);
     *param = (eng_param_t){.source = -1, .owner_node = -1, .operation = -1};
 }
@@ -367,7 +367,7 @@ bool nmo_engine_block_replace_input_tail(nmo_engine_block_t *block, uint32_t pre
             engine->indexes.count = first;
             return false;
         }
-        engine->params.data[base + i] = (eng_param_t){.value.allocator = engine->region_storage, .id = id, .kind = ENG_PARAM_INPUT,
+        engine->params.data[base + i] = (eng_param_t){.id = id, .kind = ENG_PARAM_INPUT,
             .type = type, .type_desc = desc, .source = -1, .owner_node = block->node, .operation = -1};
         engine->indexes.data[first + prefix + i] = (int32_t)(base + i);
     }
@@ -387,7 +387,7 @@ static bool retype_parameter(nmo_engine_t *engine, eng_param_t *param,
                              const nmo_type_descriptor_t *desc, const char *name)
 {
     if (param == NULL || desc == NULL) return false;
-    char *renamed = eng_storage_strdup(engine->region_storage, name);
+    char *renamed = eng_storage_strdup(engine->world_allocator, name);
     if (name != NULL && renamed == NULL) return false;
 
     /* CKParameterIn::SetGUID(..., FALSE) keeps its source. CKParameter::SetType
@@ -398,13 +398,13 @@ static bool retype_parameter(nmo_engine_t *engine, eng_param_t *param,
           (old->object_class_id == 0 || nmo_type_registry_is_class_derived_from(
               engine->types, old->object_class_id, desc->object_class_id)))) {
         if (!eng_param_resize(engine, param, desc->size)) {
-            eng_storage_free(engine->region_storage, renamed);
+            eng_storage_free(engine->world_allocator, renamed);
             return false;
         }
         if (eng_param_value(engine, param)->size != 0) memset(eng_param_value(engine, param)->data, 0, eng_param_value(engine, param)->size);
     }
     if (renamed != NULL) {
-        eng_storage_free(engine->region_storage, param->runtime_name);
+        eng_storage_free(engine->world_allocator, param->runtime_name);
         param->runtime_name = renamed;
     }
     param->type_desc = desc;
@@ -437,25 +437,25 @@ bool nmo_engine_block_rename_input_sources(nmo_engine_block_t *block, uint32_t c
         if (edits[i].source != NULL && !nmo_world_has(engine->world, edits[i].source->id)) {
             edits[i].source = NULL;
         }
-        edits[i].pin_name = eng_storage_strdup(engine->region_storage, names[i]);
+        edits[i].pin_name = eng_storage_strdup(engine->world_allocator, names[i]);
         if (edits[i].pin_name == NULL) break;
         if (edits[i].source != NULL) {
-            edits[i].source_name = eng_storage_strdup(engine->region_storage, names[i]);
+            edits[i].source_name = eng_storage_strdup(engine->world_allocator, names[i]);
             if (edits[i].source_name == NULL) break;
         }
     }
     const bool complete = i == count;
     for (i = 0; i < count; i++) {
         if (complete) {
-            eng_storage_free(engine->region_storage, edits[i].pin->runtime_name);
+            eng_storage_free(engine->world_allocator, edits[i].pin->runtime_name);
             edits[i].pin->runtime_name = edits[i].pin_name;
             if (edits[i].source != NULL) {
-                eng_storage_free(engine->region_storage, edits[i].source->runtime_name);
+                eng_storage_free(engine->world_allocator, edits[i].source->runtime_name);
                 edits[i].source->runtime_name = edits[i].source_name;
             }
         } else {
-            eng_storage_free(engine->region_storage, edits[i].pin_name);
-            eng_storage_free(engine->region_storage, edits[i].source_name);
+            eng_storage_free(engine->world_allocator, edits[i].pin_name);
+            eng_storage_free(engine->world_allocator, edits[i].source_name);
         }
     }
     free(edits);

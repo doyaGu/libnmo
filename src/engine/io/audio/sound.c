@@ -168,7 +168,7 @@ bool nmo_engine_sound_load(nmo_engine_t *engine, nmo_object_id_t id, const char 
 static void free_sound_instances(nmo_engine_t *engine)
 {
     for (size_t i = 0; i < engine->audio.instances.count; ++i) {
-        eng_storage_free(engine->region_storage, engine->audio.instances.data[i].file);
+        eng_storage_free(engine->world_allocator, engine->audio.instances.data[i].file);
     }
     engine->audio.instances.count = 0;
 }
@@ -176,11 +176,11 @@ static void free_sound_instances(nmo_engine_t *engine)
 static void free_sounds(nmo_engine_t *engine, void *manager_state)
 {
     (void)manager_state;
-    eng_storage_free(engine->region_storage, engine->audio.sounds.data);
+    eng_storage_free(engine->world_allocator, engine->audio.sounds.data);
     free_sound_instances(engine);
-    eng_storage_free(engine->region_storage, engine->audio.instances.data);
-    eng_storage_free(engine->region_storage, engine->audio.voices.data);
-    eng_storage_free(engine->region_storage, engine->audio.voice_tones);
+    eng_storage_free(engine->world_allocator, engine->audio.instances.data);
+    eng_storage_free(engine->world_allocator, engine->audio.voices.data);
+    eng_storage_free(engine->world_allocator, engine->audio.voice_tones);
     eng_wave_cache_release(engine->audio.waves);
 }
 
@@ -234,7 +234,7 @@ static void sounds_begin_frame(nmo_engine_t *engine, void *manager_state)
         if (instance->position < instance->length) {
             engine->audio.instances.data[kept++] = *instance;
         } else {
-            eng_storage_free(engine->region_storage, instance->file);
+            eng_storage_free(engine->world_allocator, instance->file);
         }
     }
     engine->audio.instances.count = kept;
@@ -312,7 +312,7 @@ static void sounds_pre_launch(nmo_engine_t *engine, void *state)
         if (eng_scene_contains(next, instance.sound)) {
             engine->audio.instances.data[kept++] = instance;
         } else {
-            eng_storage_free(engine->region_storage, instance.file);
+            eng_storage_free(engine->world_allocator, instance.file);
         }
     }
     engine->audio.instances.count = kept;
@@ -331,7 +331,7 @@ static void sound_pre_delete(nmo_engine_t *engine, nmo_object_id_t id)
         if (instance.sound != id) {
             engine->audio.instances.data[kept++] = instance;
         } else {
-            eng_storage_free(engine->region_storage, instance.file);
+            eng_storage_free(engine->world_allocator, instance.file);
         }
     }
     engine->audio.instances.count = kept;
@@ -421,13 +421,13 @@ uint32_t eng_sound_play_instance(nmo_engine_t *engine, const eng_sound_t *sound,
         }
     }
     const char *name = eng_sound_file(engine, sound->id);
-    char *file = eng_storage_strdup(engine->region_storage, name);
+    char *file = eng_storage_strdup(engine->world_allocator, name);
     if (name != NULL && file == NULL) {
         return 0;
     }
     eng_sound_instance_t *instance = NULL;
     if (!ENG_RUNTIME_PUSH(engine, engine->audio.instances, instance)) {
-        eng_storage_free(engine->region_storage, file);
+        eng_storage_free(engine->world_allocator, file);
         return 0;
     }
     if (engine->audio.instance_keys == UINT32_MAX) engine->audio.instance_keys = 0;
@@ -577,7 +577,7 @@ static nmo_engine_voice_t *append_voice(nmo_engine_t *engine, bool include_tones
 {
     eng_audio_t *media = &engine->audio;
     size_t index = media->voices.count;
-    if (include_tones && !eng_storage_reserve(engine->region_storage, (void **)&media->voice_tones,
+    if (include_tones && !eng_storage_reserve(engine->world_allocator, (void **)&media->voice_tones,
                                               &media->voice_tones_capacity, index + 1u, sizeof(*media->voice_tones))) {
         return NULL;
     }
