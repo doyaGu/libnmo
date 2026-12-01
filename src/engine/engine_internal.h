@@ -160,6 +160,13 @@ struct nmo_engine {
     /* The managers, in the order they were added: the engine's modules' (src/engine/modules.c),
        the kernel's and the block packs' */
     ENG_VEC(eng_manager_t) managers;
+    ENG_VEC(uint32_t) engine_hook_order;
+    ENG_VEC(uint32_t) stage_begin_frame;
+    ENG_VEC(uint32_t) stage_after_pre;
+    ENG_VEC(uint32_t) stage_after_post;
+    ENG_VEC(uint32_t) stage_end_frame;
+    ENG_VEC(uint32_t) ck_pre_process_order;
+    ENG_VEC(uint32_t) ck_post_process_order;
     /* The object kinds the modules added, in order; fixed once the engine starts */
     ENG_VEC(const eng_object_kind_t *) object_kinds;
     eng_map_t object_kind_masks; /* class -> the bits of its kinds (kernel/object/object_kind.c) */

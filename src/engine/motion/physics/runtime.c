@@ -31,6 +31,11 @@ static void reset_world(nmo_engine_t *engine, eng_physics_world_reset_t mode);
 static void physics_manager_diagnose(const nmo_engine_t *engine, const void *state,
                                      nmo_engine_diagnostic_summary_t *out);
 
+static const eng_engine_hooks_t physics_engine_hooks = {
+    .order = ENG_STAGE_PHYSICS,
+    .diagnose = physics_manager_diagnose,
+};
+
 static const eng_manager_desc_t physics_manager = {
     .name = "Ipion Manager",
     .state_size = sizeof(eng_physics_t),
@@ -43,7 +48,7 @@ static const eng_manager_desc_t physics_manager = {
 #ifdef NMO_HAS_CHECKPOINTS
     .checkpoint_binding = physics_checkpoint_binding,
 #endif
-    .diagnose = physics_manager_diagnose,
+    .engine_hooks = &physics_engine_hooks,
 };
 
 static eng_physics_t *physics_of(const nmo_engine_t *engine)

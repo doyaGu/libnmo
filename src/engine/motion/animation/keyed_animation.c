@@ -415,10 +415,15 @@ static void animations_init(nmo_engine_t *engine, void *manager_state)
     engine->animations.consumed.allocator = engine->world_allocator;
 }
 
+static const eng_engine_hooks_t animations_engine_hooks = {
+    .order = ENG_STAGE_ANIMATION,
+    .objects_loaded = load_animations,
+    .end_frame = animations_end_frame,
+};
+
 const eng_manager_desc_t eng_animations_desc = {
     .name = "animations",
     .destroy = free_animations,
-    .objects_loaded = load_animations,
-    .end_frame = animations_end_frame,
+    .engine_hooks = &animations_engine_hooks,
     .init = animations_init,
 };

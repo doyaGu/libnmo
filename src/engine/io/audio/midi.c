@@ -357,10 +357,15 @@ const nmo_engine_midi_voice_t *nmo_engine_midi_voices(nmo_engine_t *engine, size
     return midi->voices.data;
 }
 
-const eng_manager_desc_t eng_midi_desc = {
-    .name = "midi",
-    .destroy = free_midi,
+static const eng_engine_hooks_t midi_engine_hooks = {
+    .order = ENG_STAGE_MIDI,
     .begin_frame = midi_sounds_begin_frame,
     .after_pre_process = midi_pre_process,
     .after_post_process = midi_post_process,
+};
+
+const eng_manager_desc_t eng_midi_desc = {
+    .name = "midi",
+    .destroy = free_midi,
+    .engine_hooks = &midi_engine_hooks,
 };

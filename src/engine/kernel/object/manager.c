@@ -78,6 +78,132 @@ static size_t manager_index(const nmo_engine_t *engine, const eng_manager_desc_t
     return SIZE_MAX;
 }
 
+static bool reserve_manager_schedules(nmo_engine_t *engine, const eng_manager_desc_t *desc)
+{
+    const eng_engine_hooks_t *hooks = desc->engine_hooks;
+    size_t hooks_cap = hooks != NULL ? 1u : 0u;
+    size_t begin_cap = hooks != NULL && hooks->begin_frame != NULL ? 1u : 0u;
+    size_t after_pre_cap = hooks != NULL && hooks->after_pre_process != NULL ? 1u : 0u;
+    size_t after_post_cap = hooks != NULL && hooks->after_post_process != NULL ? 1u : 0u;
+    size_t end_cap = hooks != NULL && hooks->end_frame != NULL ? 1u : 0u;
+    size_t ck_pre_cap = desc->pre_process != NULL ? 1u : 0u;
+    size_t ck_post_cap = desc->post_process != NULL ? 1u : 0u;
+
+    for (size_t i = 0; i < engine->managers.count; i++) {
+        const eng_manager_desc_t *d = engine->managers.data[i].desc;
+        if (d->engine_hooks != NULL) {
+            hooks_cap++;
+            if (d->engine_hooks->begin_frame != NULL) begin_cap++;
+            if (d->engine_hooks->after_pre_process != NULL) after_pre_cap++;
+            if (d->engine_hooks->after_post_process != NULL) after_post_cap++;
+            if (d->engine_hooks->end_frame != NULL) end_cap++;
+        }
+        if (d->pre_process != NULL) ck_pre_cap++;
+        if (d->post_process != NULL) ck_post_cap++;
+    }
+
+    if ((hooks_cap && !ENG_RUNTIME_RESERVE(engine, engine->engine_hook_order, hooks_cap)) ||
+        (begin_cap && !ENG_RUNTIME_RESERVE(engine, engine->stage_begin_frame, begin_cap)) ||
+        (after_pre_cap && !ENG_RUNTIME_RESERVE(engine, engine->stage_after_pre, after_pre_cap)) ||
+        (after_post_cap && !ENG_RUNTIME_RESERVE(engine, engine->stage_after_post, after_post_cap)) ||
+        (end_cap && !ENG_RUNTIME_RESERVE(engine, engine->stage_end_frame, end_cap)) ||
+        (ck_pre_cap && !ENG_RUNTIME_RESERVE(engine, engine->ck_pre_process_order, ck_pre_cap)) ||
+        (ck_post_cap && !ENG_RUNTIME_RESERVE(engine, engine->ck_post_process_order, ck_post_cap))) {
+        return false;
+    }
+    return true;
+}
+
+static int engine_hook_stage_order(const eng_manager_desc_t *desc)
+{
+    int order = desc->engine_hooks->order;
+    return order != 0 ? order : ENG_STAGE_DEFAULT;
+}
+
+static bool ck_phase_before(const nmo_engine_t *engine, eng_manager_phase_t phase,
+                            uint32_t lhs_idx, uint32_t rhs_idx)
+{
+    const eng_manager_t *lhs = &engine->managers.data[lhs_idx];
+    const eng_manager_t *rhs = &engine->managers.data[rhs_idx];
+    int lhs_pri = lhs->desc->lifecycle_priority[phase];
+    int rhs_pri = rhs->desc->lifecycle_priority[phase];
+    if (lhs_pri != rhs_pri) return lhs_pri > rhs_pri;
+    if (lhs->tie_order != rhs->tie_order) return lhs->tie_order < rhs->tie_order;
+    return lhs_idx < rhs_idx;
+}
+
+static void insert_ck_phase_index(nmo_engine_t *engine, eng_manager_phase_t phase,
+                                  uint32_t *out, size_t *count, uint32_t idx)
+{
+    size_t pos = *count;
+    while (pos > 0 && ck_phase_before(engine, phase, idx, out[pos - 1u])) {
+        out[pos] = out[pos - 1u];
+        pos--;
+    }
+    out[pos] = idx;
+    (*count)++;
+}
+
+static void rebuild_manager_schedules(nmo_engine_t *engine)
+{
+    engine->engine_hook_order.count = 0;
+    engine->stage_begin_frame.count = 0;
+    engine->stage_after_pre.count = 0;
+    engine->stage_after_post.count = 0;
+    engine->stage_end_frame.count = 0;
+    engine->ck_pre_process_order.count = 0;
+    engine->ck_post_process_order.count = 0;
+
+    for (size_t i = 0; i < engine->managers.count; i++) {
+        const eng_manager_t *manager = &engine->managers.data[i];
+        if (!manager->active) continue;
+        const eng_manager_desc_t *desc = manager->desc;
+        uint32_t idx = (uint32_t)i;
+
+        if (desc->engine_hooks != NULL) {
+            int order = engine_hook_stage_order(desc);
+            size_t pos = engine->engine_hook_order.count;
+            while (pos > 0) {
+                uint32_t prev_idx = engine->engine_hook_order.data[pos - 1u];
+                int prev_order = engine_hook_stage_order(engine->managers.data[prev_idx].desc);
+                if (prev_order < order || (prev_order == order && prev_idx < idx)) break;
+                engine->engine_hook_order.data[pos] = prev_idx;
+                pos--;
+            }
+            engine->engine_hook_order.data[pos] = idx;
+            engine->engine_hook_order.count++;
+        }
+
+        if (desc->pre_process != NULL) {
+            insert_ck_phase_index(engine, ENG_MANAGER_PRE_PROCESS,
+                                  engine->ck_pre_process_order.data,
+                                  &engine->ck_pre_process_order.count, idx);
+        }
+        if (desc->post_process != NULL) {
+            insert_ck_phase_index(engine, ENG_MANAGER_POST_PROCESS,
+                                  engine->ck_post_process_order.data,
+                                  &engine->ck_post_process_order.count, idx);
+        }
+    }
+
+    for (size_t i = 0; i < engine->engine_hook_order.count; i++) {
+        uint32_t idx = engine->engine_hook_order.data[i];
+        const eng_engine_hooks_t *hooks = engine->managers.data[idx].desc->engine_hooks;
+        if (hooks->begin_frame != NULL) {
+            engine->stage_begin_frame.data[engine->stage_begin_frame.count++] = idx;
+        }
+        if (hooks->after_pre_process != NULL) {
+            engine->stage_after_pre.data[engine->stage_after_pre.count++] = idx;
+        }
+        if (hooks->after_post_process != NULL) {
+            engine->stage_after_post.data[engine->stage_after_post.count++] = idx;
+        }
+        if (hooks->end_frame != NULL) {
+            engine->stage_end_frame.data[engine->stage_end_frame.count++] = idx;
+        }
+    }
+}
+
 static size_t active_guid(const nmo_engine_t *engine, nmo_guid_t guid)
 {
     if (nmo_guid_is_null(guid) || engine->manager_bucket_count == 0) return SIZE_MAX;
@@ -105,6 +231,7 @@ nmo_status_t eng_add_manager(nmo_engine_t *engine, const eng_manager_desc_t *des
     void *state = desc->state_size != 0 ? nmo_alloc_zeroed_array(allocator, 1, desc->state_size, 0) : NULL;
     if (desc->state_size != 0 && state == NULL) return NMO_ERR_NOMEM;
     if (!ENG_RUNTIME_RESERVE(engine, engine->managers, engine->managers.count + 1) ||
+        !reserve_manager_schedules(engine, desc) ||
         (active && native && !reserve_native_manager(engine))) {
         nmo_free(allocator, state);
         return NMO_ERR_NOMEM;
@@ -114,6 +241,7 @@ nmo_status_t eng_add_manager(nmo_engine_t *engine, const eng_manager_desc_t *des
                                                   .tie_order = SIZE_MAX, .active = active,
                                                   .inactive_order = active ? 0 : ++engine->manager_inactive_sequence};
     if (active && native) insert_native_manager(engine, index);
+    rebuild_manager_schedules(engine);
     if (active && desc->init != NULL) desc->init(engine, state);
     if (out_state != NULL) *out_state = state;
     return active ? NMO_OK : NMO_ERR_ALREADY_EXISTS;
@@ -139,7 +267,10 @@ static nmo_status_t set_manager_active(nmo_engine_t *engine, size_t index, bool 
         engine->managers.data[index].active = true;
         engine->managers.data[index].inactive_order = 0;
         if (native) insert_native_manager(engine, index);
+        rebuild_manager_schedules(engine);
         if (desc->init != NULL) desc->init(engine, engine->managers.data[index].state);
+    } else {
+        rebuild_manager_schedules(engine);
     }
     engine->manager_changing = false;
     return NMO_OK;
@@ -198,17 +329,6 @@ const eng_manager_interface_t *eng_active_manager_interface(const nmo_engine_t *
     return service;
 }
 
-bool eng_font_coordinates(nmo_engine_t *engine, int32_t font, float out[256][6])
-{
-    for (size_t i = 0; i < engine->managers.count; i++) {
-        const eng_manager_t *manager = &engine->managers.data[i];
-        if (manager->active && manager->desc->font_coordinates != NULL) {
-            return manager->desc->font_coordinates(engine, manager->state, font, out);
-        }
-    }
-    return false;
-}
-
 static eng_manager_hook_t lifecycle_hook(const eng_manager_desc_t *desc, eng_manager_phase_t phase)
 {
     switch (phase) {
@@ -230,6 +350,33 @@ static eng_manager_hook_t lifecycle_hook(const eng_manager_desc_t *desc, eng_man
 
 void eng_managers_lifecycle(nmo_engine_t *engine, eng_manager_phase_t phase)
 {
+    if (phase == ENG_MANAGER_PRE_PROCESS || phase == ENG_MANAGER_POST_PROCESS) {
+        const uint32_t *scheduled = phase == ENG_MANAGER_PRE_PROCESS
+            ? engine->ck_pre_process_order.data
+            : engine->ck_post_process_order.data;
+        size_t count = phase == ENG_MANAGER_PRE_PROCESS
+            ? engine->ck_pre_process_order.count
+            : engine->ck_post_process_order.count;
+        if (count == 0) return;
+        eng_enter_callback_scope(engine);
+        uint32_t local_order[64];
+        uint32_t *order = count <= sizeof(local_order) / sizeof(*local_order)
+            ? local_order
+            : nmo_alloc(engine->host_allocator, count * sizeof(*local_order), _Alignof(uint32_t));
+        if (order != NULL) {
+            memcpy(order, scheduled, count * sizeof(*order));
+            for (size_t i = 0; i < count && !engine->shutdown_requested; i++) {
+                uint32_t idx = order[i];
+                if (idx >= engine->managers.count || !engine->managers.data[idx].active) continue;
+                eng_manager_hook_t hook = lifecycle_hook(engine->managers.data[idx].desc, phase);
+                if (hook != NULL) hook(engine, engine->managers.data[idx].state);
+            }
+            if (order != local_order) nmo_free(engine->host_allocator, order);
+        }
+        eng_leave_callback_scope(engine);
+        return;
+    }
+
     eng_enter_callback_scope(engine);
     /* Keep this invocation's tie order even if a hook registers another manager. */
     size_t count = engine->managers.count;
@@ -323,84 +470,133 @@ void eng_free_managers(nmo_engine_t *engine)
     }
     eng_storage_free(engine->world_allocator, engine->managers.data);
     eng_storage_free(engine->world_allocator, engine->manager_buckets);
+    eng_storage_free(engine->world_allocator, engine->engine_hook_order.data);
+    eng_storage_free(engine->world_allocator, engine->stage_begin_frame.data);
+    eng_storage_free(engine->world_allocator, engine->stage_after_pre.data);
+    eng_storage_free(engine->world_allocator, engine->stage_after_post.data);
+    eng_storage_free(engine->world_allocator, engine->stage_end_frame.data);
+    eng_storage_free(engine->world_allocator, engine->ck_pre_process_order.data);
+    eng_storage_free(engine->world_allocator, engine->ck_post_process_order.data);
     engine->managers.data = NULL;
     engine->managers.count = 0;
 }
 
-/* The engine hooks walk the managers by index: a hook may add a manager. */
-#define EACH_ACTIVE_MANAGER(hook)                                                           \
-    for (size_t i = 0; i < engine->managers.count; i++)                                     \
-        if (engine->managers.data[i].active && engine->managers.data[i].desc->hook != NULL)
+static const uint32_t *snapshot_stage_indices(const nmo_engine_t *engine,
+                                            const uint32_t *scheduled, size_t count,
+                                            uint32_t local_buf[64])
+{
+    if (count == 0) return NULL;
+    uint32_t *copy = count <= 64u
+        ? local_buf
+        : nmo_alloc(engine->host_allocator, count * sizeof(*local_buf), _Alignof(uint32_t));
+    if (copy != NULL) memcpy(copy, scheduled, count * sizeof(*copy));
+    return copy;
+}
+
+static void release_stage_snapshot(const nmo_engine_t *engine, const uint32_t *snapshot,
+                                   const uint32_t local_buf[64])
+{
+    if (snapshot != NULL && snapshot != local_buf) {
+        nmo_free(engine->host_allocator, (void *)snapshot);
+    }
+}
+
+#define EACH_SCHEDULED_HOOK(eng_ptr, list_member, hook_field)                                      \
+    uint32_t local_stage_ids_[64];                                                                 \
+    size_t stage_count_ = (eng_ptr)->list_member.count;                                            \
+    const uint32_t *stage_ids_ = snapshot_stage_indices(                                           \
+        (eng_ptr), (eng_ptr)->list_member.data, stage_count_, local_stage_ids_);                   \
+    for (size_t stage_k_ = 0;                                                                      \
+         (stage_ids_ != NULL && stage_k_ < stage_count_) ||                                        \
+         (release_stage_snapshot((eng_ptr), stage_ids_, local_stage_ids_), false);                 \
+         stage_k_++)                                                                               \
+        if (stage_ids_[stage_k_] < (eng_ptr)->managers.count &&                                    \
+            (eng_ptr)->managers.data[stage_ids_[stage_k_]].active &&                               \
+            (eng_ptr)->managers.data[stage_ids_[stage_k_]].desc->engine_hooks != NULL &&           \
+            (eng_ptr)->managers.data[stage_ids_[stage_k_]].desc->engine_hooks->hook_field != NULL)
 
 void eng_managers_forget_object(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    EACH_ACTIVE_MANAGER(forget_object) {
-        engine->managers.data[i].desc->forget_object(engine, engine->managers.data[i].state, id);
+    EACH_SCHEDULED_HOOK(engine, engine_hook_order, forget_object) {
+        const eng_manager_t *m = &engine->managers.data[stage_ids_[stage_k_]];
+        m->desc->engine_hooks->forget_object(engine, m->state, id);
     }
 }
 
 void eng_managers_begin_frame(nmo_engine_t *engine)
 {
-    EACH_ACTIVE_MANAGER(begin_frame) {
-        engine->managers.data[i].desc->begin_frame(engine, engine->managers.data[i].state);
+    EACH_SCHEDULED_HOOK(engine, stage_begin_frame, begin_frame) {
+        const eng_manager_t *m = &engine->managers.data[stage_ids_[stage_k_]];
+        m->desc->engine_hooks->begin_frame(engine, m->state);
     }
 }
 
 void eng_managers_after_pre_process(nmo_engine_t *engine)
 {
-    EACH_ACTIVE_MANAGER(after_pre_process) {
-        engine->managers.data[i].desc->after_pre_process(engine, engine->managers.data[i].state);
+    EACH_SCHEDULED_HOOK(engine, stage_after_pre, after_pre_process) {
+        const eng_manager_t *m = &engine->managers.data[stage_ids_[stage_k_]];
+        m->desc->engine_hooks->after_pre_process(engine, m->state);
     }
 }
 
 void eng_managers_after_post_process(nmo_engine_t *engine)
 {
-    EACH_ACTIVE_MANAGER(after_post_process) {
-        engine->managers.data[i].desc->after_post_process(engine, engine->managers.data[i].state);
+    EACH_SCHEDULED_HOOK(engine, stage_after_post, after_post_process) {
+        const eng_manager_t *m = &engine->managers.data[stage_ids_[stage_k_]];
+        m->desc->engine_hooks->after_post_process(engine, m->state);
     }
 }
 
 nmo_status_t eng_managers_objects_loaded(nmo_engine_t *engine, const eng_range_t *range)
 {
-    EACH_ACTIVE_MANAGER(objects_loaded) {
-        nmo_status_t status =
-            engine->managers.data[i].desc->objects_loaded(engine, engine->managers.data[i].state, range);
-        if (status != NMO_OK) return status;
+    nmo_status_t status = NMO_OK;
+    EACH_SCHEDULED_HOOK(engine, engine_hook_order, objects_loaded) {
+        const eng_manager_t *m = &engine->managers.data[stage_ids_[stage_k_]];
+        status = m->desc->engine_hooks->objects_loaded(engine, m->state, range);
+        if (status != NMO_OK) {
+            release_stage_snapshot(engine, stage_ids_, local_stage_ids_);
+            return status;
+        }
     }
-    return NMO_OK;
+    return status;
 }
 
 void eng_managers_post_copy(nmo_engine_t *engine, const eng_copy_t *set)
 {
-    EACH_ACTIVE_MANAGER(post_copy) {
-        engine->managers.data[i].desc->post_copy(engine, engine->managers.data[i].state, set);
+    EACH_SCHEDULED_HOOK(engine, engine_hook_order, post_copy) {
+        const eng_manager_t *m = &engine->managers.data[stage_ids_[stage_k_]];
+        m->desc->engine_hooks->post_copy(engine, m->state, set);
     }
 }
 
 void eng_managers_end_frame(nmo_engine_t *engine)
 {
-    EACH_ACTIVE_MANAGER(end_frame) {
-        engine->managers.data[i].desc->end_frame(engine, engine->managers.data[i].state);
+    EACH_SCHEDULED_HOOK(engine, stage_end_frame, end_frame) {
+        const eng_manager_t *m = &engine->managers.data[stage_ids_[stage_k_]];
+        m->desc->engine_hooks->end_frame(engine, m->state);
     }
 }
 
 void eng_managers_reset_level(nmo_engine_t *engine)
 {
-    EACH_ACTIVE_MANAGER(reset_level) {
-        engine->managers.data[i].desc->reset_level(engine, engine->managers.data[i].state);
+    EACH_SCHEDULED_HOOK(engine, engine_hook_order, reset_level) {
+        const eng_manager_t *m = &engine->managers.data[stage_ids_[stage_k_]];
+        m->desc->engine_hooks->reset_level(engine, m->state);
     }
 }
 
 void eng_managers_apply_scene_environment(nmo_engine_t *engine, const eng_scene_t *scene)
 {
-    EACH_ACTIVE_MANAGER(apply_scene_environment) {
-        engine->managers.data[i].desc->apply_scene_environment(engine, engine->managers.data[i].state, scene);
+    EACH_SCHEDULED_HOOK(engine, engine_hook_order, apply_scene_environment) {
+        const eng_manager_t *m = &engine->managers.data[stage_ids_[stage_k_]];
+        m->desc->engine_hooks->apply_scene_environment(engine, m->state, scene);
     }
 }
 
 void eng_managers_diagnose(const nmo_engine_t *engine, nmo_engine_diagnostic_summary_t *out)
 {
-    EACH_ACTIVE_MANAGER(diagnose) {
-        engine->managers.data[i].desc->diagnose(engine, engine->managers.data[i].state, out);
+    EACH_SCHEDULED_HOOK(engine, engine_hook_order, diagnose) {
+        const eng_manager_t *m = &engine->managers.data[stage_ids_[stage_k_]];
+        m->desc->engine_hooks->diagnose(engine, m->state, out);
     }
 }

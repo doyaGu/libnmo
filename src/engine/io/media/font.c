@@ -4,6 +4,7 @@
  */
 
 #include "../../kernel/graph/block_util.h"
+#include "media.h"
 #include "engine/nmo_engine_font.h"
 #include "engine/nmo_engine_overlay.h"
 #include "object/builtin/nmo_texture_schemas.h"
@@ -106,14 +107,20 @@ static void font_manager_render(nmo_engine_t *engine, void *state, eng_render_st
 static bool font_manager_coordinates(nmo_engine_t *engine, void *state, int32_t font,
                                      float out[256][6]);
 
+static const eng_font_manager_interface_t font_manager_interface = {
+    .base = {ENG_FONT_MANAGER_GUID},
+    .coordinates = font_manager_coordinates,
+};
+
 /* CKFontManager */
 static const eng_manager_desc_t font_manager = {
     .name = "Font Manager",
+    .guid = ENG_FONT_MANAGER_GUID,
     .state_size = sizeof(font_manager_t),
     .destroy = font_manager_destroy,
     .pre_process = font_manager_pre_process,
     .render = font_manager_render,
-    .font_coordinates = font_manager_coordinates,
+    .service = &font_manager_interface.base,
 };
 
 static font_manager_t *fonts_of(const nmo_engine_t *engine)

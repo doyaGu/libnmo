@@ -28,7 +28,12 @@ static void environment_apply_scene(nmo_engine_t *engine, void *manager_state, c
                            scene->fog_start, scene->fog_end, scene->fog_density, scene->starting_camera);
 }
 
+static const eng_engine_hooks_t environment_engine_hooks = {
+    .order = ENG_STAGE_ENVIRONMENT,
+    .apply_scene_environment = environment_apply_scene,
+};
+
 const eng_manager_desc_t eng_environment_desc = {
     .name = "environment",
-    .apply_scene_environment = environment_apply_scene,
+    .engine_hooks = &environment_engine_hooks,
 };

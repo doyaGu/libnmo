@@ -266,10 +266,15 @@ static void cameras_post_copy(nmo_engine_t *engine, void *manager_state, const e
     }
 }
 
-const eng_manager_desc_t eng_cameras_desc = {
-    .name = "cameras",
+static const eng_engine_hooks_t cameras_engine_hooks = {
+    .order = ENG_STAGE_CAMERA,
     .forget_object = camera_forget_object,
     .post_copy = cameras_post_copy,
+};
+
+const eng_manager_desc_t eng_cameras_desc = {
+    .name = "cameras",
+    .engine_hooks = &cameras_engine_hooks,
 };
 
 /* A camera's members in a saved object state, and a target camera's target */

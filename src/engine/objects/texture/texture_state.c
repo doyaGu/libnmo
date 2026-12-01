@@ -448,9 +448,14 @@ static nmo_status_t textures_copy_values(nmo_engine_t *engine, nmo_object_id_t o
            eng_copy_texture(engine, original, copy)) ? NMO_OK : NMO_ERR_NOMEM;
 }
 
+static const eng_engine_hooks_t textures_engine_hooks = {
+    .order = ENG_STAGE_TEXTURE,
+    .objects_loaded = textures_loaded,
+};
+
 const eng_manager_desc_t eng_textures_desc = {
     .name = "textures",
-    .objects_loaded = textures_loaded,
+    .engine_hooks = &textures_engine_hooks,
     .destroy = free_textures,
 };
 

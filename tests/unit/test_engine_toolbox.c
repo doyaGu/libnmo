@@ -10,6 +10,7 @@
 #include "type/nmo_operations.h"
 #include "type/nmo_param_guids.h"
 #include "../../src/engine/engine_internal.h"
+#include "../../src/engine/io/media/media.h"
 
 #include <math.h>
 

@@ -273,10 +273,15 @@ static void synchros_init(nmo_engine_t *engine, void *manager_state)
     engine->synchros.map.allocator = engine->world_allocator;
 }
 
+static const eng_engine_hooks_t synchros_engine_hooks = {
+    .order = ENG_STAGE_SYNCHRO,
+    .forget_object = synchros_forget_object,
+    .reset_level = synchros_reset_level,
+};
+
 const eng_manager_desc_t eng_synchros_desc = {
     .name = "synchros",
     .init = synchros_init,
-    .forget_object = synchros_forget_object,
-    .reset_level = synchros_reset_level,
+    .engine_hooks = &synchros_engine_hooks,
     .destroy = free_synchros,
 };

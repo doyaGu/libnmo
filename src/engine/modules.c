@@ -10,11 +10,10 @@
 #include "kernel/graph/toolbox.h"
 #include "engine/nmo_engine_toolbox.h"
 
-/* The order the engine hooks run in. forget_object drops the references to a destroyed object
-   (camera targets, curve points, portals, material textures, synchro participants) before the
-   object's own state goes in its kind's pre_delete and the entity hierarchy lets go of it. The frame hooks run in the order the CK managers
-   do: input, sound, then MIDI. A module loads sounds, animations, then characters, and a copy
-   takes camera, portal, animation, kinematic and character state in that order. */
+/* Engine hooks run by their explicit eng_engine_hooks_t::order (input, sound, then MIDI;
+   and forget_object, objects_loaded, post_copy in their declared stage order), independent of
+   this table's registration order. Built-in modules are still added before the CK managers so
+   reverse-registration destroy runs CK managers first. */
 static const eng_manager_desc_t *const builtin_managers[] = {
     &eng_cameras_desc,
     &eng_curves_desc,

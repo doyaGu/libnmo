@@ -1056,11 +1056,16 @@ static void characters_init(nmo_engine_t *engine, void *manager_state)
     engine->characters.map.allocator = engine->world_allocator;
 }
 
+static const eng_engine_hooks_t characters_engine_hooks = {
+    .order = ENG_STAGE_CHARACTER,
+    .objects_loaded = load_characters,
+    .reset_level = characters_reset_level,
+};
+
 const eng_manager_desc_t eng_characters_desc = {
     .name = "characters",
     .destroy = free_characters,
-    .objects_loaded = load_characters,
-    .reset_level = characters_reset_level,
+    .engine_hooks = &characters_engine_hooks,
     .init = characters_init,
 };
 

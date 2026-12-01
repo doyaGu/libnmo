@@ -109,10 +109,6 @@ struct eng_manager_desc {
     /* Objects in a committed deletion batch are still live for this hook. */
     void (*sequence_to_be_deleted)(nmo_engine_t *engine, void *state, const nmo_object_id_t *ids,
                                    size_t count);
-    /* The font manager's (CKFontManager::GetFont(font)->m_FontCoordinates): font `font`'s 256
-       characters as ustart, vstart, uwidth, uprewidth, upostwidth, vwidth; false for no font
-       made. Only the font manager has it. */
-    bool (*font_coordinates)(nmo_engine_t *engine, void *state, int32_t font, float out[256][6]);
     const eng_manager_interface_t *service;
 #ifdef NMO_HAS_CHECKPOINTS
     /* Read the active checkpoint provider from this manager's registration. */
@@ -127,7 +123,27 @@ struct eng_manager_desc {
     void (*shared_stats)(const void *data, const void *root, nmo_engine_checkpoint_stats_t *stats);
 #endif
 
-    /* The engine hooks, in the order the managers were added. NULL for none. */
+    /* Engine-internal frame/lifecycle stage hooks, scheduled by explicit order. NULL for none. */
+    const struct eng_engine_hooks *engine_hooks;
+};
+
+typedef enum eng_engine_stage_order {
+    ENG_STAGE_INPUT       = 100,
+    ENG_STAGE_SOUND       = 200,
+    ENG_STAGE_MIDI        = 300,
+    ENG_STAGE_TEXTURE     = 400,
+    ENG_STAGE_ANIMATION   = 500,
+    ENG_STAGE_CHARACTER   = 600,
+    ENG_STAGE_CAMERA      = 700,
+    ENG_STAGE_PORTAL      = 800,
+    ENG_STAGE_SYNCHRO     = 900,
+    ENG_STAGE_ENVIRONMENT = 1000,
+    ENG_STAGE_PHYSICS     = 1100,
+    ENG_STAGE_DEFAULT     = 10000,
+} eng_engine_stage_order_t;
+
+typedef struct eng_engine_hooks {
+    int order; /* explicit stage order, independent of registration order */
     /* `id` is being destroyed: drop what refers to it (the object's own state goes in its
        kind's pre_delete, right after). After the object's attributes and data array go and
        before the graphs and scenes let go of it. */
@@ -155,7 +171,7 @@ struct eng_manager_desc {
     void (*apply_scene_environment)(nmo_engine_t *engine, void *state, const eng_scene_t *scene);
     /* The manager's part of the engine's diagnostic summary (nmo_engine_diagnostics()) */
     void (*diagnose)(const nmo_engine_t *engine, const void *state, nmo_engine_diagnostic_summary_t *out);
-};
+} eng_engine_hooks_t;
 
 typedef struct eng_manager {
     const eng_manager_desc_t *desc;
@@ -185,12 +201,9 @@ void eng_restore_inactive_managers(nmo_engine_t *engine);
 void eng_managers_post_process(nmo_engine_t *engine);
 void eng_managers_sequence_to_be_deleted(nmo_engine_t *engine, const nmo_object_id_t *ids, size_t count);
 void eng_managers_render(nmo_engine_t *engine, eng_render_stage_t stage, const eng_render_args_t *args);
-/* A font's character coordinates from the manager that has them, for the packs that cannot
-   reach the font manager; false when no manager has the font */
-bool eng_font_coordinates(nmo_engine_t *engine, int32_t font, float out[256][6]);
 /* Destroy the managers, the last added first */
 void eng_free_managers(nmo_engine_t *engine);
-/* Every active manager's engine hook, in the order the managers were added. objects_loaded stops
+/* Every active manager's engine hook, in explicit stage order. objects_loaded stops
    at the first failure and returns it. */
 void eng_managers_forget_object(nmo_engine_t *engine, nmo_object_id_t id);
 void eng_managers_begin_frame(nmo_engine_t *engine);

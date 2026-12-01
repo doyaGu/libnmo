@@ -262,7 +262,12 @@ bool nmo_engine_is_mouse_button_down(const nmo_engine_t *engine, int32_t button)
     return engine != NULL && button >= 0 && button < 3 && engine->input.buttons[button];
 }
 
+static const eng_engine_hooks_t input_engine_hooks = {
+    .order = ENG_STAGE_INPUT,
+    .begin_frame = input_begin_frame,
+};
+
 const eng_manager_desc_t eng_input_desc = {
     .name = "input",
-    .begin_frame = input_begin_frame,
+    .engine_hooks = &input_engine_hooks,
 };

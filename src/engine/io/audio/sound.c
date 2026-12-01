@@ -934,12 +934,17 @@ static void sounds_shared_stats(const void *data, const void *root, nmo_engine_c
 }
 #endif
 
-const eng_manager_desc_t eng_sounds_desc = {
-    .name = "sounds",
-    .destroy = free_sounds,
+static const eng_engine_hooks_t sounds_engine_hooks = {
+    .order = ENG_STAGE_SOUND,
     .begin_frame = sounds_begin_frame,
     .after_post_process = sounds_end_frame,
     .objects_loaded = load_sounds,
+};
+
+const eng_manager_desc_t eng_sounds_desc = {
+    .name = "sounds",
+    .destroy = free_sounds,
+    .engine_hooks = &sounds_engine_hooks,
 #ifdef NMO_HAS_CHECKPOINTS
     .checkpoint_shared = sounds_checkpoint_shared,
     .retain_shared = sounds_retain_shared,

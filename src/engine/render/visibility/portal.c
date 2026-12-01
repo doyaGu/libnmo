@@ -131,9 +131,14 @@ static void portals_init(nmo_engine_t *engine, void *manager_state)
     engine->portals.map.allocator = engine->world_allocator;
 }
 
+static const eng_engine_hooks_t portals_engine_hooks = {
+    .order = ENG_STAGE_PORTAL,
+    .forget_object = portals_forget_object,
+};
+
 const eng_manager_desc_t eng_portals_desc = {
     .name = "portals",
-    .forget_object = portals_forget_object,
+    .engine_hooks = &portals_engine_hooks,
     .destroy = free_portals,
     .init = portals_init,
 };

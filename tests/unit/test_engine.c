@@ -1,4 +1,5 @@
 #include "engine_fixture.h"
+#include "../../src/engine/io/media/media.h"
 #include "behavior/nmo_behavior_analyze.h"
 #include "engine/nmo_engine_files.h"
 
@@ -1891,6 +1892,167 @@ TEST(engine, world_and_host_allocators_honor_tracking_context_without_leaks)
     ASSERT_EQ(0u, stats.current_bytes);
 }
 
+typedef struct mock_font_service_state {
+    float scale;
+} mock_font_service_state_t;
+
+static bool mock_font_coordinates(nmo_engine_t *engine, void *state, int32_t font, float out[256][6])
+{
+    (void)engine;
+    const mock_font_service_state_t *s = state;
+    if (font != 1) return false;
+    memset(out, 0, sizeof(float[256][6]));
+    out[0][0] = s->scale;
+    out[0][5] = s->scale * 2.0f;
+    return true;
+}
+
+TEST(engine, font_service_resolves_and_supports_active_provider_replacement)
+{
+    static const eng_font_manager_interface_t iface = {
+        .base = {ENG_FONT_MANAGER_GUID},
+        .coordinates = mock_font_coordinates,
+    };
+    static const eng_manager_desc_t provider_a = {
+        .name = "Font Provider A",
+        .guid = ENG_FONT_MANAGER_GUID,
+        .state_size = sizeof(mock_font_service_state_t),
+        .service = &iface.base,
+    };
+    static const eng_manager_desc_t provider_b = {
+        .name = "Font Provider B",
+        .guid = ENG_FONT_MANAGER_GUID,
+        .state_size = sizeof(mock_font_service_state_t),
+        .service = &iface.base,
+    };
+
+    engine_fixture_t f;
+    fixture_begin(&f);
+    fixture_commit_bare(&f, NULL);
+
+    void *raw_a = NULL, *raw_b = NULL;
+    ASSERT_EQ(NMO_OK, eng_add_manager(f.engine, &provider_a, &raw_a));
+    ((mock_font_service_state_t *)raw_a)->scale = 1.5f;
+    ASSERT_EQ(NMO_ERR_ALREADY_EXISTS, eng_add_manager(f.engine, &provider_b, &raw_b));
+    ((mock_font_service_state_t *)raw_b)->scale = 4.25f;
+
+    float glyphs[256][6];
+    ASSERT_FALSE(eng_font_coordinates(f.engine, 99, glyphs));
+    ASSERT_TRUE(eng_font_coordinates(f.engine, 1, glyphs));
+    ASSERT_FLOAT_EQ(1.5f, glyphs[0][0], 1e-6f);
+    ASSERT_FLOAT_EQ(3.0f, glyphs[0][5], 1e-6f);
+
+    ASSERT_EQ(NMO_OK, eng_set_manager_active(f.engine, &provider_b, true));
+    ASSERT_TRUE(eng_font_coordinates(f.engine, 1, glyphs));
+    ASSERT_FLOAT_EQ(4.25f, glyphs[0][0], 1e-6f);
+    ASSERT_FLOAT_EQ(8.5f, glyphs[0][5], 1e-6f);
+
+    fixture_end(&f);
+}
+
+typedef struct stage_log_state {
+    char id;
+    char *begin_log;
+    size_t *begin_len;
+    char *after_pre_log;
+    size_t *after_pre_len;
+    char *after_post_log;
+    size_t *after_post_len;
+    char *end_log;
+    size_t *end_len;
+} stage_log_state_t;
+
+static void record_stage_begin(nmo_engine_t *engine, void *raw)
+{
+    (void)engine;
+    const stage_log_state_t *s = raw;
+    s->begin_log[(*s->begin_len)++] = s->id;
+    s->begin_log[*s->begin_len] = '\0';
+}
+
+static void record_stage_after_pre(nmo_engine_t *engine, void *raw)
+{
+    (void)engine;
+    const stage_log_state_t *s = raw;
+    s->after_pre_log[(*s->after_pre_len)++] = s->id;
+    s->after_pre_log[*s->after_pre_len] = '\0';
+}
+
+static void record_stage_after_post(nmo_engine_t *engine, void *raw)
+{
+    (void)engine;
+    const stage_log_state_t *s = raw;
+    s->after_post_log[(*s->after_post_len)++] = s->id;
+    s->after_post_log[*s->after_post_len] = '\0';
+}
+
+static void record_stage_end(nmo_engine_t *engine, void *raw)
+{
+    (void)engine;
+    const stage_log_state_t *s = raw;
+    s->end_log[(*s->end_len)++] = s->id;
+    s->end_log[*s->end_len] = '\0';
+}
+
+TEST(engine, engine_stage_hooks_run_in_explicit_stage_order_regardless_of_registration_order)
+{
+    static const eng_engine_hooks_t hooks_c = {
+        .order = ENG_STAGE_PHYSICS + 300,
+        .begin_frame = record_stage_begin,
+        .after_pre_process = record_stage_after_pre,
+        .after_post_process = record_stage_after_post,
+        .end_frame = record_stage_end,
+    };
+    static const eng_engine_hooks_t hooks_a = {
+        .order = ENG_STAGE_PHYSICS + 100,
+        .begin_frame = record_stage_begin,
+        .after_pre_process = record_stage_after_pre,
+        .after_post_process = record_stage_after_post,
+        .end_frame = record_stage_end,
+    };
+    static const eng_engine_hooks_t hooks_b = {
+        .order = ENG_STAGE_PHYSICS + 200,
+        .begin_frame = record_stage_begin,
+        .after_pre_process = record_stage_after_pre,
+        .after_post_process = record_stage_after_post,
+        .end_frame = record_stage_end,
+    };
+    static const eng_manager_desc_t mgr_c = {.name = "Stage C", .state_size = sizeof(stage_log_state_t), .engine_hooks = &hooks_c};
+    static const eng_manager_desc_t mgr_a = {.name = "Stage A", .state_size = sizeof(stage_log_state_t), .engine_hooks = &hooks_a};
+    static const eng_manager_desc_t mgr_b = {.name = "Stage B", .state_size = sizeof(stage_log_state_t), .engine_hooks = &hooks_b};
+
+    engine_fixture_t f;
+    fixture_begin(&f);
+    fixture_commit_bare(&f, NULL);
+
+    char begin_log[16] = {0}, after_pre_log[16] = {0}, after_post_log[16] = {0}, end_log[16] = {0};
+    size_t begin_len = 0, after_pre_len = 0, after_post_len = 0, end_len = 0;
+
+    void *raw_c = NULL, *raw_a = NULL, *raw_b = NULL;
+    ASSERT_EQ(NMO_OK, eng_add_manager(f.engine, &mgr_c, &raw_c));
+    ASSERT_EQ(NMO_OK, eng_add_manager(f.engine, &mgr_a, &raw_a));
+    ASSERT_EQ(NMO_OK, eng_add_manager(f.engine, &mgr_b, &raw_b));
+
+    stage_log_state_t init = {
+        .begin_log = begin_log, .begin_len = &begin_len,
+        .after_pre_log = after_pre_log, .after_pre_len = &after_pre_len,
+        .after_post_log = after_post_log, .after_post_len = &after_post_len,
+        .end_log = end_log, .end_len = &end_len,
+    };
+    *(stage_log_state_t *)raw_c = init; ((stage_log_state_t *)raw_c)->id = 'C';
+    *(stage_log_state_t *)raw_a = init; ((stage_log_state_t *)raw_a)->id = 'A';
+    *(stage_log_state_t *)raw_b = init; ((stage_log_state_t *)raw_b)->id = 'B';
+
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_STR_EQ("ABC", begin_log);
+    ASSERT_STR_EQ("ABC", after_pre_log);
+    ASSERT_STR_EQ("ABC", after_post_log);
+    ASSERT_STR_EQ("ABC", end_log);
+
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
 REGISTER_TEST(engine, script_start_runs_first_block_and_finishes);
 REGISTER_TEST(engine, frame_steps_reject_invalid_deltas_and_reentry);
@@ -1935,4 +2097,6 @@ REGISTER_TEST(engine, checkpoint_tristate_binding_supports_absent_rejects_unsupp
 REGISTER_TEST(engine, dual_provider_checkpoint_aborts_prepared_sibling_when_second_provider_fails);
 #endif
 REGISTER_TEST(engine, world_and_host_allocators_honor_tracking_context_without_leaks);
+REGISTER_TEST(engine, font_service_resolves_and_supports_active_provider_replacement);
+REGISTER_TEST(engine, engine_stage_hooks_run_in_explicit_stage_order_regardless_of_registration_order);
 TEST_MAIN_END()
