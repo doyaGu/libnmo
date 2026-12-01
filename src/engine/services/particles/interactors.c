@@ -287,8 +287,8 @@ static void manage_projector(nmo_engine_t *engine, eng_emitter_t *e, float dt)
     FOR_EACH_INTERACTOR(engine, type, attribute, at) {
         const nmo_sprite3d_state_t *sprite = eng_sprite3d(engine, attribute->object);
         nmo_object_id_t material_id = sprite != NULL ? eng_sprite3d_material(engine, attribute->object) : 0;
-        eng_material_t *material = material_id != 0 ? eng_material(engine, material_id) : NULL;
-        eng_texture_t *texture = material != NULL ? eng_texture(engine, material->desc.texture) : NULL;
+        const nmo_material_state_t *material = eng_material(engine, material_id);
+        eng_texture_t *texture = material != NULL ? eng_texture(engine, eng_material_texture(engine, material_id)) : NULL;
         if (texture == NULL) {
             continue; /* the DLL reads through the missing material or texture */
         }
@@ -297,7 +297,7 @@ static void manage_projector(nmo_engine_t *engine, eng_emitter_t *e, float dt)
         float size[2] = {box_size.x, box_size.y};
         float lens[3];
         attribute_value(engine, attribute, lens, sizeof(lens));
-        const float *diffuse = material->desc.diffuse;
+        const float diffuse[4] = {material->diffuse.r, material->diffuse.g, material->diffuse.b, material->diffuse.a};
         float half = lens[0] * 0.5f;
         float near_plane = 0.5f / tanf(half);
         float far_plane = lens[2] + near_plane;

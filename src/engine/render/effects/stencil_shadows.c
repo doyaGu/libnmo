@@ -470,23 +470,20 @@ bool nmo_engine_block_prepare_stencil_shadow(nmo_engine_block_t *b, int color_in
     if (block == NULL) return false;
     block->sprite = eng_create_object(engine, NMO_CID_2DENTITY, "ShadowSprite");
     block->material = eng_create_object(engine, NMO_CID_MATERIAL, "ShadowMat");
-    eng_material_t *material = block->material != 0 ? eng_material(engine, block->material) : NULL;
-    if (material == NULL && block->material != 0) {
-        material = eng_material_new(engine, block->material);
-    }
+    nmo_material_state_t *material = eng_material_mut(engine, block->material);
     if (block->sprite == 0 || material == NULL) {
         return false; /* "Sprite konnte nicht erstellt werden" */
     }
     float color[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     nmo_engine_block_get_input_value(b, color_input, color, sizeof(color));
     const float black[4] = {0.0f, 0.0f, 0.0f, 1.0f}, white[4] = {1.0f, 1.0f, 1.0f, 1.0f};
-    memcpy(material->desc.ambient, black, sizeof(black));
-    memcpy(material->desc.diffuse, color, sizeof(color));
-    memcpy(material->desc.specular, black, sizeof(black));
-    memcpy(material->desc.emissive, white, sizeof(white));
-    material->desc.alpha_blend = true;
-    material->desc.source_blend = VXBLEND_SRCALPHA;
-    material->desc.dest_blend = VXBLEND_INVSRCALPHA;
+    memcpy(&material->ambient, black, sizeof(black));
+    memcpy(&material->diffuse, color, sizeof(color));
+    memcpy(&material->specular, black, sizeof(black));
+    memcpy(&material->emissive, white, sizeof(white));
+    material->alpha_blend = true;
+    material->source_blend = VXBLEND_SRCALPHA;
+    material->dest_blend = VXBLEND_INVSRCALPHA;
     eng_add_to_level_scene(engine, block->sprite);
     eng_2d_t *sprite = eng_2d_entity(engine, block->sprite);
     if (sprite != NULL) {

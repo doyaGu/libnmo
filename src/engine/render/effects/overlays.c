@@ -127,12 +127,12 @@ void eng_visuals_draw_global_blur(nmo_engine_t *engine, int32_t node, float widt
     blk_t *b = &handle;
     const nmo_engine_background_blur_ports_t *ports = &eng_visuals_state(engine)->ports.background_blur;
     nmo_object_id_t material_id = nmo_engine_block_get_input_object(b, ports->material);
-    eng_material_t *material = material_id != 0 ? eng_material(engine, material_id) : NULL;
+    const nmo_material_state_t *material = eng_material(engine, material_id);
     float color[4];
     nmo_object_id_t texture;
     if (material != NULL) {
-        memcpy(color, material->desc.diffuse, sizeof(color));
-        texture = material->desc.texture;
+        memcpy(color, &material->diffuse, sizeof(color));
+        texture = eng_material_texture(engine, material_id);
     } else { /* the background material */
         uint32_t argb = 0;
         eng_render_background(engine, &argb, &texture);

@@ -326,10 +326,8 @@ static bool eng_node_last(nmo_engine_t *engine, int32_t index)
     }
     if (eng_sprite3d(engine, id) != NULL) {
         nmo_object_id_t material_id = eng_sprite3d_material(engine, id);
-        eng_material_t *material = material_id != 0 && !eng_destroyed(engine, material_id)
-                                       ? eng_material(engine, material_id)
-                                       : NULL;
-        return material != NULL && material->desc.alpha_blend;
+        const nmo_material_state_t *material = eng_material(engine, material_id);
+        return material != NULL && material->alpha_blend;
     }
     if (moveable & VX_MOVEABLE_RENDERLAST) {
         return true;

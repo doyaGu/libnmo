@@ -40,20 +40,17 @@ static void shadow_off_floor(nmo_engine_t *engine, nmo_object_id_t material, nmo
 nmo_object_id_t eng_floor_shadow_material(nmo_engine_t *engine, const char *name)
 {
     nmo_object_id_t id = eng_create_object(engine, NMO_CID_MATERIAL, name);
-    eng_material_t *material = id != 0 ? eng_material(engine, id) : NULL;
-    if (material == NULL && id != 0) {
-        material = eng_material_new(engine, id);
-    }
+    nmo_material_state_t *material = eng_material_mut(engine, id);
     if (material == NULL) {
         return 0;
     }
     const float white[4] = {1.0f, 1.0f, 1.0f, 1.0f}, black[4] = {0.0f, 0.0f, 0.0f, 1.0f};
-    memcpy(material->desc.emissive, white, sizeof(white));
-    memcpy(material->desc.diffuse, white, sizeof(white));
-    memcpy(material->desc.specular, black, sizeof(black));
-    memcpy(material->desc.ambient, black, sizeof(black));
-    material->desc.address_mode = VXTEXTURE_ADDRESSCLAMP;
-    material->desc.texture_blend = VXTEXTUREBLEND_COPY;
+    memcpy(&material->emissive, white, sizeof(white));
+    memcpy(&material->diffuse, white, sizeof(white));
+    memcpy(&material->specular, black, sizeof(black));
+    memcpy(&material->ambient, black, sizeof(black));
+    material->address_mode = VXTEXTURE_ADDRESSCLAMP;
+    material->texture_blend = VXTEXTUREBLEND_COPY;
     return id;
 }
 

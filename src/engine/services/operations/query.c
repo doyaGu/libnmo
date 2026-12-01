@@ -858,8 +858,8 @@ static nmo_status_t op_get_texture(nmo_engine_t *engine, eng_param_t *src1, eng_
 {
     (void)src2;
     nmo_object_id_t id = param_object_of_class(engine, src1, NMO_CID_MATERIAL);
-    const eng_material_t *material = id != 0 ? eng_material(engine, id) : NULL;
-    return material != NULL ? write_u32(engine, out, (uint32_t)material->desc.texture) : NMO_OK;
+    return eng_material(engine, id) != NULL
+        ? write_u32(engine, out, (uint32_t)eng_material_texture(engine, id)) : NMO_OK;
 }
 
 /* CKIntGetWidthTexture, CKIntGetHeightTexture: the image's, decoded the first time */

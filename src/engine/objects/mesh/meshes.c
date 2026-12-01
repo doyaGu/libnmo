@@ -943,8 +943,8 @@ bool eng_mesh_transparent(nmo_engine_t *engine, nmo_object_id_t mesh,
     }
     int32_t count = (int32_t)state->material_group_count;
     for (int32_t g = 0; g < count; g++) {
-        eng_material_t *material = eng_material(engine, nmo_engine_mesh_material(engine, mesh, g));
-        if (material != NULL && material->desc.alpha_blend) {
+        const nmo_material_state_t *material = eng_material(engine, nmo_engine_mesh_material(engine, mesh, g));
+        if (material != NULL && material->alpha_blend) {
             return true;
         }
     }

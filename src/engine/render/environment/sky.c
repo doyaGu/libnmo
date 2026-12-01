@@ -203,11 +203,11 @@ void nmo_engine_block_create_sky_face(nmo_engine_block_t *block, int face,
     nmo_engine_t *engine = block->engine;
     nmo_object_id_t id = nmo_engine_material_create(engine, name);
     if (id == 0 || !nmo_engine_block_set_material_texture(block, id, texture_input)) return;
-    eng_material_t *material = eng_material(engine, id);
+    nmo_material_state_t *material = eng_material_mut(engine, id);
     sky_cube_t *destination = sky_cube(block);
     if (material == NULL || destination == NULL) return;
-    material->desc.address_mode = VXTEXTURE_ADDRESSCLAMP;
-    material->desc.alpha_blend = destination->kind == NMO_ENGINE_SKY_CLOUDS;
+    material->address_mode = VXTEXTURE_ADDRESSCLAMP;
+    material->alpha_blend = destination->kind == NMO_ENGINE_SKY_CLOUDS;
     destination->materials[face] = id;
     eng_mesh_set_group_material(engine, destination->mesh, face, id);
 }
@@ -221,10 +221,10 @@ void nmo_engine_block_update_sky_textures(nmo_engine_block_t *block, int first_i
         if (cube == NULL || cube->kind == NMO_ENGINE_SKY_CUBEMAP) return;
         nmo_object_id_t id = cube->materials[i];
         if (nmo_engine_block_set_material_texture(block, id, first_input + i) && blend != NULL) {
-            eng_material_t *material = eng_material(block->engine, id);
+            nmo_material_state_t *material = eng_material_mut(block->engine, id);
             if (material != NULL) {
-                material->desc.source_blend = blend->source;
-                material->desc.dest_blend = blend->destination;
+                material->source_blend = blend->source;
+                material->dest_blend = blend->destination;
             }
         }
     }

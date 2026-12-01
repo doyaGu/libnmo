@@ -147,8 +147,7 @@ bool eng_draw_sprite3d(nmo_engine_t *engine, const eng_entity_t *entity, const f
     const nmo_sprite3d_state_t *state = eng_sprite3d(engine, entity->id);
     if (state == NULL) return false;
     nmo_object_id_t material_id = eng_sprite3d_material(engine, entity->id);
-    eng_material_t *material = material_id != 0 && !eng_destroyed(engine, material_id)
-        ? eng_material(engine, material_id) : NULL;
+    const nmo_material_state_t *material = eng_material(engine, material_id);
     if (material == NULL) {
         return true; /* only a sprite with a material joins a batch */
     }
@@ -157,7 +156,7 @@ bool eng_draw_sprite3d(nmo_engine_t *engine, const eng_entity_t *entity, const f
     const nmo_rect_t *uv = &state->uv_rect;
     const float uvs[4][2] = {{uv->left, uv->bottom}, {uv->left, uv->top}, {uv->right, uv->top},
                              {uv->right, uv->bottom}};
-    uint32_t color = eng_color_argb(material->desc.diffuse);
+    uint32_t color = nmo_color_to_argb32(&material->diffuse);
     int32_t first = (int32_t)eng_render_vertex_count(engine);
     static const int order[6] = {0, 1, 2, 0, 2, 3};
     for (int k = 0; k < 6; k++) {
@@ -176,10 +175,10 @@ bool eng_draw_sprite3d(nmo_engine_t *engine, const eng_entity_t *entity, const f
     draw->kind = NMO_ENGINE_DRAW_SPRITE3D;
     draw->object = entity->id;
     draw->material = material_id;
-    draw->texture = material->desc.texture;
+    draw->texture = eng_material_texture(engine, material_id);
     draw->first_vertex = first;
     draw->vertex_count = 6;
-    draw->transparent = material->desc.alpha_blend;
+    draw->transparent = material->alpha_blend;
     draw->world[0] = draw->world[5] = draw->world[10] = draw->world[15] = 1.0f;
     memcpy(&draw->world[12], entity->world.m[3], 3u * sizeof(float));
     return true;

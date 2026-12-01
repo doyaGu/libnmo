@@ -126,33 +126,16 @@ bool nmo_engine_texture_write_first_slot(nmo_engine_t *engine, nmo_object_id_t i
     return written;
 }
 
-bool nmo_engine_material_copy_values(nmo_engine_t *engine, nmo_object_id_t target, nmo_object_id_t source)
-{
-    eng_material_t *from = target != 0 && source != 0 ? eng_material(engine, source) : NULL;
-    nmo_engine_material_t copied;
-    if (from == NULL) {
-        return false;
-    }
-    copied = from->desc;
-    eng_material_t *to = eng_material(engine, target);
-    if (to == NULL) {
-        return false;
-    }
-    int32_t texgen = to->desc.texgen;
-    nmo_object_id_t texgen_referential = to->desc.texgen_referential;
-    to->desc = copied;
-    to->desc.texgen = texgen;
-    to->desc.texgen_referential = texgen_referential;
-    return true;
-}
-
 void nmo_engine_block_set_mip_filters(nmo_engine_block_t *b, nmo_object_id_t id,
     int levels, int min_filter, int mag_filter)
 {
-    eng_material_t *material = eng_material(b->engine, id);
-    if (material != NULL && material->desc.texture != 0) {
-        eng_texture_use_mipmap(b->engine, material->desc.texture, get_in_int(b, levels, 1));
-        material->desc.min_filter = get_in_int(b, min_filter, 7); /* VXTEXTUREFILTER_ANISOTROPIC */
-        material->desc.mag_filter = get_in_int(b, mag_filter, 7);
+    nmo_object_id_t texture = eng_material_texture(b->engine, id);
+    if (texture != 0) {
+        eng_texture_use_mipmap(b->engine, texture, get_in_int(b, levels, 1));
+        nmo_material_state_t *material = eng_material_mut(b->engine, id);
+        if (material != NULL) {
+            material->min_filter = get_in_int(b, min_filter, 7); /* VXTEXTUREFILTER_ANISOTROPIC */
+            material->mag_filter = get_in_int(b, mag_filter, 7);
+        }
     }
  }

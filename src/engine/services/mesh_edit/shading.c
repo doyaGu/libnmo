@@ -42,20 +42,17 @@ static float dot3(const eng_vector_t *a, const eng_vector_t *c)
 static nmo_object_id_t shading_material(nmo_engine_t *engine, const char *name)
 {
     nmo_object_id_t id = eng_create_object(engine, NMO_CID_MATERIAL, name);
-    eng_material_t *material = id != 0 ? eng_material(engine, id) : NULL;
-    if (material == NULL && id != 0) {
-        material = eng_material_new(engine, id);
-    }
+    nmo_material_state_t *material = eng_material_mut(engine, id);
     if (material == NULL) {
         return 0;
     }
     const float black[4] = {0.0f, 0.0f, 0.0f, 1.0f}, white[4] = {1.0f, 1.0f, 1.0f, 1.0f};
-    memcpy(material->desc.emissive, black, sizeof(black));
-    memcpy(material->desc.diffuse, white, sizeof(white));
-    memcpy(material->desc.specular, black, sizeof(black));
-    memcpy(material->desc.ambient, white, sizeof(white));
-    material->desc.address_mode = VXTEXTURE_ADDRESSWRAP;
-    material->desc.texture_blend = VXTEXTUREBLEND_MODULATE;
+    memcpy(&material->emissive, black, sizeof(black));
+    memcpy(&material->diffuse, white, sizeof(white));
+    memcpy(&material->specular, black, sizeof(black));
+    memcpy(&material->ambient, white, sizeof(white));
+    material->address_mode = VXTEXTURE_ADDRESSWRAP;
+    material->texture_blend = VXTEXTUREBLEND_MODULATE;
     return id;
 }
 
@@ -337,10 +334,7 @@ int32_t nmo_engine_block_prepare_cel_shading(nmo_engine_block_t *b, const float 
         }
         eng_texture_changed(engine, texture);
     }
-    eng_material_t *desc = material != 0 ? eng_material(engine, material) : NULL;
-    if (desc != NULL) {
-        desc->desc.texture = texture;
-    }
+    eng_material_set_texture(engine, material, texture);
     int32_t before = (int32_t)copy->channels.count;
     channel = eng_add_mesh_uv_channel(engine, copy, material);
     if (channel != before) {
@@ -444,10 +438,7 @@ nmo_status_t nmo_engine_block_prepare_anisotropic_mapping(nmo_engine_block_t *b,
         }
     }
     eng_texture_changed(engine, texture);
-    eng_material_t *desc = material != 0 ? eng_material(engine, material) : NULL;
-    if (desc != NULL) {
-        desc->desc.texture = texture;
-    }
+    eng_material_set_texture(engine, material, texture);
     int32_t before = (int32_t)copy->channels.count;
     int32_t channel = eng_add_mesh_uv_channel(engine, copy, material);
     if (channel != before) {
@@ -523,8 +514,7 @@ void nmo_engine_remove_anisotropic_mapping(nmo_engine_t *engine, nmo_object_id_t
     int32_t last = (int32_t)copy->channels.count - 1;
     if (copy->channels.data[last].active) {
         nmo_object_id_t material = copy->channels.data[last].material;
-        eng_material_t *desc = material != 0 ? eng_material(engine, material) : NULL;
-        nmo_object_id_t doomed[2] = {desc != NULL ? desc->desc.texture : 0, material};
+        nmo_object_id_t doomed[2] = {eng_material_texture(engine, material), material};
         eng_mesh_remove_channel(engine, copy, last);
         copy->version = eng_mesh_next_version(engine);
         eng_destroy_objects(engine, doomed[0] != 0 ? doomed : &doomed[1], doomed[0] != 0 ? 2 : 1, NULL);

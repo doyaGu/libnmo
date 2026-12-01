@@ -41,11 +41,8 @@ void nmo_engine_block_floor_shadow_texture(nmo_engine_block_t *block, nmo_object
 {
     visuals_shadow_t *shadow = simple_shadow(block->engine, block->node);
     if (shadow != NULL && texture != shadow->texture) {
-        eng_material_t *material = eng_material(block->engine, shadow->floor.material);
         shadow->texture = texture;
-        if (material != NULL) {
-            material->desc.texture = texture;
-        }
+        eng_material_set_texture(block->engine, shadow->floor.material, texture);
     }
 }
 
@@ -171,19 +168,15 @@ void nmo_engine_block_trail_create(nmo_engine_block_t *b)
         mesh->faces[f].normal = (nmo_vector_t){n.x, n.y, n.z};
     }
     nmo_object_id_t material_id = eng_create_object(engine, NMO_CID_MATERIAL, "STMaterial");
-    eng_material_t *material = material_id != 0 ? eng_material(engine, material_id) : NULL;
-    if (material == NULL && material_id != 0) {
-        material = eng_material_new(engine, material_id);
-    }
+    nmo_material_state_t *material = eng_material_mut(engine, material_id);
     if (material != NULL) {
-        const float diffuse[4] = {1.0f, 1.0f, 1.0f, 0.1f};
-        memcpy(material->desc.diffuse, diffuse, sizeof(diffuse));
-        material->desc.source_blend = VXBLEND_ONE;
-        material->desc.dest_blend = VXBLEND_ONE;
-        material->desc.alpha_blend = true;
-        material->desc.z_write = false;
-        material->desc.two_sided = true;
-        material->desc.texture = 0;
+        material->diffuse = (nmo_color_t){1.0f, 1.0f, 1.0f, 0.1f};
+        material->source_blend = VXBLEND_ONE;
+        material->dest_blend = VXBLEND_ONE;
+        material->alpha_blend = true;
+        material->z_write = false;
+        material->two_sided = true;
+        eng_material_set_texture(engine, material_id, 0);
         eng_mesh_apply_material(engine, mesh_id, material_id);
     }
     nmo_object_id_t entity = eng_create_object(engine, NMO_CID_3DENTITY, "STEntity");
@@ -208,9 +201,8 @@ void nmo_engine_block_trail_update(nmo_engine_block_t *b, float width, float len
         return;
     }
     nmo_object_id_t material = nmo_engine_mesh_material(engine, copy->mesh, 0);
-    eng_material_t *trail_material = material != 0 ? eng_material(engine, material) : NULL;
-    if (trail_material != NULL) {
-        trail_material->desc.texture = nmo_engine_block_get_input_object(b, ports->texture);
+    if (eng_material(engine, material) != NULL) {
+        eng_material_set_texture(engine, material, nmo_engine_block_get_input_object(b, ports->texture));
     }
     float la = 0.0f;
     for (int i = TRAIL_TRACKS; i > 0; i--) {
@@ -243,12 +235,12 @@ static void vertex_render_draw(nmo_engine_t *engine, nmo_object_id_t entity, int
     nmo_object_id_t mesh_id = nmo_engine_entity_mesh_id(engine, entity);
     nmo_engine_mesh_t mesh;
     nmo_object_id_t material_id = (nmo_object_id_t)get_local_int(b, ports->material, 0);
-    eng_material_t *material = material_id != 0 ? eng_material(engine, material_id) : NULL;
+    nmo_material_state_t *material = eng_material_mut(engine, material_id);
     if (index < 0 || !nmo_engine_mesh(engine, mesh_id, &mesh) || mesh.vertex_count == 0 || material == NULL) {
         return;
     }
     bool use_color = get_local_int(b, ports->vertex_color, 0) != 0, use_weight = get_local_int(b, ports->vertex_weight, 0) != 0;
-    material->desc.texture_blend = use_color ? VXTEXTUREBLEND_MODULATEALPHA : VXTEXTUREBLEND_DECAL;
+    material->texture_blend = use_color ? VXTEXTUREBLEND_MODULATEALPHA : VXTEXTUREBLEND_DECAL;
     /* The camera's up and right in the entity's space */
     eng_matrix_t eye;
     eng_render_viewpoint(engine, &eye);
@@ -322,19 +314,16 @@ void nmo_engine_block_draw_vertex_sprites(nmo_engine_block_t *block, nmo_object_
 nmo_object_id_t nmo_engine_vertex_sprite_material_create(nmo_engine_t *engine)
 {
     nmo_object_id_t id = eng_create_object(engine, NMO_CID_MATERIAL, "MLMaterial");
-    eng_material_t *material = id != 0 ? eng_material(engine, id) : NULL;
-    if (material == NULL && id != 0) {
-        material = eng_material_new(engine, id);
-    }
+    nmo_material_state_t *material = eng_material_mut(engine, id);
     if (material == NULL) {
         return 0;
     }
-    material->desc.alpha_blend = true;
-    material->desc.source_blend = VXBLEND_ONE;
-    material->desc.dest_blend = VXBLEND_ONE;
-    material->desc.z_write = false;
-    material->desc.address_mode = VXTEXTURE_ADDRESSCLAMP;
-    material->desc.texture_blend = VXTEXTUREBLEND_MODULATEALPHA;
+    material->alpha_blend = true;
+    material->source_blend = VXBLEND_ONE;
+    material->dest_blend = VXBLEND_ONE;
+    material->z_write = false;
+    material->address_mode = VXTEXTURE_ADDRESSCLAMP;
+    material->texture_blend = VXTEXTUREBLEND_MODULATEALPHA;
     return id;
 }
 

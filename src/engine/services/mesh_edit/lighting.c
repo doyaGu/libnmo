@@ -184,11 +184,11 @@ bool nmo_engine_mesh_bake_lighting(nmo_engine_t *engine, nmo_object_id_t entity,
                             (float)(eng_render_ambient_light(engine) & 0xFFu) / 255.0f, 1.0f};
         for (int32_t g = 0; g < shape.material_count; g++) {
             nmo_object_id_t material_id = nmo_engine_mesh_material(engine, mesh, g);
-            const eng_material_t *material = material_id != 0 ? eng_material(engine, material_id) : NULL;
-            if (material == NULL) {
+            nmo_engine_material_t desc;
+            if (material_id == 0 || !nmo_engine_material(engine, material_id, &desc)) {
                 continue;
             }
-            const nmo_engine_material_t *m = &material->desc;
+            const nmo_engine_material_t *m = &desc;
             float base[3];
             for (int c = 0; c < 3; c++) {
                 base[c] = m->ambient[c] * ambient[c] + m->emissive[c];

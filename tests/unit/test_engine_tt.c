@@ -2080,11 +2080,11 @@ TEST(engine_tt, set_mapping_tiles_offsets_and_copies_materials)
     fixture_input_int(&f, BLOCK_PIN(&f, values, 0), (int32_t)from);
     fixture_commit(&f, NULL);
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
-    eng_material_t *source = eng_material(f.engine, from);
+    nmo_material_state_t *source = eng_material_mut(f.engine, from);
     ASSERT_TRUE(source != NULL);
-    source->desc.diffuse[1] = 0.25f;
-    source->desc.power = 7.0f;
-    source->desc.two_sided = true;
+    source->diffuse.g = 0.25f;
+    source->power = 7.0f;
+    source->two_sided = true;
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
 
     /* U and V in [0, 1] round their middle: tiled by 2 (V the other way round) then offset */

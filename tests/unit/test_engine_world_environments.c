@@ -60,10 +60,7 @@ TEST(engine_world_environments, background_and_ambient_blocks_set_the_frame)
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
     nmo_engine_material_t desc;
     ASSERT_TRUE(nmo_engine_material(f.engine, material, &desc));
-    eng_material(f.engine, material)->desc.diffuse[0] = 1.0f; /* a red backdrop */
-    eng_material(f.engine, material)->desc.diffuse[1] = 0.0f;
-    eng_material(f.engine, material)->desc.diffuse[2] = 0.0f;
-    eng_material(f.engine, material)->desc.diffuse[3] = 1.0f;
+    eng_material_mut(f.engine, material)->diffuse = (nmo_color_t){1.0f, 0.0f, 0.0f, 1.0f}; /* a red backdrop */
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 10.0f));
 
     nmo_engine_frame_t frame;

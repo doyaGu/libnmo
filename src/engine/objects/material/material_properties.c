@@ -4,7 +4,6 @@
 
 #include "engine/nmo_engine_material.h"
 
-#include <string.h>
 
 bool nmo_engine_material_prepare(nmo_engine_t *engine, nmo_object_id_t id)
 {
@@ -14,9 +13,8 @@ bool nmo_engine_material_prepare(nmo_engine_t *engine, nmo_object_id_t id)
 void nmo_engine_material_set_property(nmo_engine_t *engine, nmo_object_id_t id,
                                       nmo_engine_material_property_t property, int32_t value)
 {
-    eng_material_t *material = engine != NULL ? eng_material(engine, id) : NULL;
-    if (material == NULL) return;
-    nmo_engine_material_t *desc = &material->desc;
+    nmo_material_state_t *desc = engine != NULL ? eng_material_mut(engine, id) : NULL;
+    if (desc == NULL) return;
     switch (property) {
     case NMO_ENGINE_MATERIAL_ALPHA_TEST:
         desc->alpha_test = value != 0;
@@ -70,34 +68,32 @@ void nmo_engine_material_set_color(nmo_engine_t *engine, nmo_object_id_t id,
                                    nmo_engine_material_color_t channel, const nmo_color_t *color,
                                    bool keep_alpha)
 {
-    eng_material_t *material = engine != NULL ? eng_material(engine, id) : NULL;
-    if (material == NULL || color == NULL) return;
-    nmo_engine_material_t *desc = &material->desc;
-    float *dest;
+    nmo_material_state_t *desc = engine != NULL && color != NULL ? eng_material_mut(engine, id) : NULL;
+    if (desc == NULL) return;
+    nmo_color_t *dest;
     switch (channel) {
     case NMO_ENGINE_MATERIAL_DIFFUSE:
-        dest = desc->diffuse;
+        dest = &desc->diffuse;
         break;
     case NMO_ENGINE_MATERIAL_AMBIENT:
-        dest = desc->ambient;
+        dest = &desc->ambient;
         break;
     case NMO_ENGINE_MATERIAL_SPECULAR:
-        dest = desc->specular;
+        dest = &desc->specular;
         break;
     case NMO_ENGINE_MATERIAL_EMISSIVE:
-        dest = desc->emissive;
+        dest = &desc->emissive;
         break;
     default:
         return;
     }
-    const float rgba[] = {color->r, color->g, color->b, keep_alpha ? dest[3] : color->a};
-    memcpy(dest, rgba, sizeof(rgba));
+    *dest = (nmo_color_t){color->r, color->g, color->b, keep_alpha ? dest->a : color->a};
 }
 
 void nmo_engine_material_set_power(nmo_engine_t *engine, nmo_object_id_t id, float power)
 {
-    eng_material_t *material = engine != NULL ? eng_material(engine, id) : NULL;
-    if (material != NULL) material->desc.power = power;
+    nmo_material_state_t *material = engine != NULL ? eng_material_mut(engine, id) : NULL;
+    if (material != NULL) material->power = power;
 }
 
 int nmo_engine_block_edit_material_effect(nmo_engine_block_t *b, int32_t effect, uint32_t position)
@@ -116,17 +112,13 @@ int nmo_engine_block_edit_material_effect(nmo_engine_block_t *b, int32_t effect,
 
 void nmo_engine_block_apply_material_effect(nmo_engine_block_t *b, nmo_object_id_t target, int effect_input, int effect_parameter)
 {
-    eng_material_t *material = eng_material(b->engine, target);
-    if (material == NULL) {
+    if (eng_material(b->engine, target) == NULL) {
         return;
     }
-    int32_t effect = 0;
+    int32_t effect = 0, generation = 0;
     nmo_engine_block_get_input_value(b, effect_input, &effect, sizeof(effect));
-    material->desc.texgen = 0;
-    material->desc.texgen_referential = 0;
     if (effect == 1 /* VXEFFECT_TEXGEN */ && nmo_engine_block_input_parameter_count(b) > effect_parameter) {
-        int32_t generation = 0;
         nmo_engine_block_get_input_value(b, effect_parameter, &generation, sizeof(generation));
-        material->desc.texgen = generation;
     }
+    eng_material_set_texgen(b->engine, target, generation, 0);
 }

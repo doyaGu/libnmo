@@ -126,8 +126,8 @@ bool nmo_engine_block_displace_alpha(nmo_engine_block_t *b, int32_t channel, int
     eng_mesh_handle_t *copy = eng_deformation_mesh(engine, nmo_engine_block_target(b), &count);
     if (copy == NULL) return false;
     nmo_object_id_t material = nmo_engine_mesh_material(engine, copy->mesh, channel + 1);
-    eng_material_t *desc = material != 0 ? eng_material(engine, material) : NULL;
-    eng_texture_t *texture = desc != NULL && desc->desc.texture != 0 ? eng_texture(engine, desc->desc.texture) : NULL;
+    nmo_object_id_t texture_id = eng_material_texture(engine, material);
+    eng_texture_t *texture = texture_id != 0 ? eng_texture(engine, texture_id) : NULL;
     eng_surface_t *surface = texture != NULL ? eng_texture_surface(engine, texture, -1) : NULL;
     if (surface == NULL || surface->rgba == NULL) {
         return false; /* the DLL calls through a missing material or texture */

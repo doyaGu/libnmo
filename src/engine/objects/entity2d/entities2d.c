@@ -558,7 +558,7 @@ static void eng_render_2d(nmo_engine_t *engine, int32_t index, float width, floa
             draw->alpha_test = sprite->transparent;
         }
     } else if (!clipped && visible && entity->material != 0 && eng_push_draw(engine, &draw)) {
-        eng_material_t *material = eng_material(engine, entity->material);
+        const nmo_material_state_t *material = eng_material(engine, entity->material);
         draw->kind = NMO_ENGINE_DRAW_QUAD;
         draw->object = entity->id;
         draw->rect[0] = floorf(entity->extents.left + 0.5f);
@@ -570,8 +570,8 @@ static void eng_render_2d(nmo_engine_t *engine, int32_t index, float width, floa
         draw->uv[2] = entity->source_extents.right;
         draw->uv[3] = entity->source_extents.bottom;
         draw->material = entity->material;
-        draw->texture = material != NULL ? material->desc.texture : 0;
-        draw->color = material != NULL ? eng_color_argb(material->desc.diffuse) : 0xFFFFFFFFu;
+        draw->texture = eng_material_texture(engine, entity->material);
+        draw->color = material != NULL ? nmo_color_to_argb32(&material->diffuse) : 0xFFFFFFFFu;
         draw->color2 = draw->color;
         draw->background = (entity->flags & CK_2DENTITY_BACKGROUND) != 0;
     }

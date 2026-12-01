@@ -35,12 +35,12 @@ static void begin(subsystem_fixture_t *g)
     options.fail_on = NMO_ENGINE_FAIL_ALL;
     fixture_commit(&g->f, &options);
     ASSERT_EQ(NMO_OK, nmo_engine_start(g->f.engine, NMO_ENGINE_START_ALL));
-    /* A block's change gives each material its live state, which keeps the texture reference */
+    /* A block's change writes each material's world state, which keeps the texture reference */
     const nmo_color_t diffuse = {0.5f, 0.5f, 0.5f, 1.0f};
     ASSERT_TRUE(nmo_engine_material_set_colors(g->f.engine, g->first_material, &diffuse, NULL));
     ASSERT_TRUE(nmo_engine_material_set_colors(g->f.engine, g->second_material, &diffuse, NULL));
-    ASSERT_TRUE(eng_map_get(&g->f.engine->materials.material_map, g->first_material) >= 0);
-    ASSERT_TRUE(eng_map_get(&g->f.engine->materials.material_map, g->second_material) >= 0);
+    ASSERT_FLOAT_EQ(0.5f, eng_material(g->f.engine, g->first_material)->diffuse.r, 0);
+    ASSERT_FLOAT_EQ(0.5f, eng_material(g->f.engine, g->second_material)->diffuse.r, 0);
 }
 
 /* The material's live texture; 0 also when the engine has no such material */

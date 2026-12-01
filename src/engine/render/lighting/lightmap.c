@@ -1919,10 +1919,7 @@ static void lm_generate_objects(nmo_engine_t *engine, lightmap_t *lm)
         if (parent >= 0) {
             eng_entity_set_parent(engine, nindex, parent, true);
         }
-        eng_material_t *material = eng_material(engine, nmat);
-        if (material != NULL) {
-            material->desc.texture = object->maps.data[0]->texture;
-        }
+        eng_material_set_texture(engine, nmat, object->maps.data[0]->texture);
         bool prelit = shape.prelit;
         const nmo_mesh_state_t *state = nmo_world_get(engine->world, mesh, NMO_CID_MESH);
         int32_t v = 0, f = 0, offset = 0;

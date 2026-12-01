@@ -883,39 +883,39 @@ static nmo_status_t op_get_element_group(nmo_engine_t *engine, eng_param_t *src1
 static nmo_status_t op_material_color(nmo_engine_t *engine, eng_param_t *src1, eng_param_t *out,
                                       size_t offset)
 {
-    const eng_material_t *material = eng_material(engine, (nmo_object_id_t)param_u32(src1));
+    const nmo_material_state_t *material = eng_material(engine, (nmo_object_id_t)param_u32(src1));
     if (material == NULL) {
         return NMO_OK;
     }
-    return write_floats(engine, out, (const float *)((const char *)&material->desc + offset), 4);
+    return write_floats(engine, out, (const float *)((const char *)material + offset), 4);
 }
 
 static nmo_status_t op_get_diffuse(nmo_engine_t *engine, eng_param_t *src1, eng_param_t *src2,
                                    eng_param_t *out)
 {
     (void)src2;
-    return op_material_color(engine, src1, out, offsetof(nmo_engine_material_t, diffuse));
+    return op_material_color(engine, src1, out, offsetof(nmo_material_state_t, diffuse));
 }
 
 static nmo_status_t op_get_ambient(nmo_engine_t *engine, eng_param_t *src1, eng_param_t *src2,
                                    eng_param_t *out)
 {
     (void)src2;
-    return op_material_color(engine, src1, out, offsetof(nmo_engine_material_t, ambient));
+    return op_material_color(engine, src1, out, offsetof(nmo_material_state_t, ambient));
 }
 
 static nmo_status_t op_get_specular(nmo_engine_t *engine, eng_param_t *src1, eng_param_t *src2,
                                     eng_param_t *out)
 {
     (void)src2;
-    return op_material_color(engine, src1, out, offsetof(nmo_engine_material_t, specular));
+    return op_material_color(engine, src1, out, offsetof(nmo_material_state_t, specular));
 }
 
 static nmo_status_t op_get_emissive(nmo_engine_t *engine, eng_param_t *src1, eng_param_t *src2,
                                     eng_param_t *out)
 {
     (void)src2;
-    return op_material_color(engine, src1, out, offsetof(nmo_engine_material_t, emissive));
+    return op_material_color(engine, src1, out, offsetof(nmo_material_state_t, emissive));
 }
 
 /* CKColorGetSpecularPowerMaterial */
@@ -923,8 +923,8 @@ static nmo_status_t op_get_specular_power(nmo_engine_t *engine, eng_param_t *src
                                           eng_param_t *src2, eng_param_t *out)
 {
     (void)src2;
-    const eng_material_t *material = eng_material(engine, (nmo_object_id_t)param_u32(src1));
-    return material != NULL ? write_floats(engine, out, &material->desc.power, 1) : NMO_OK;
+    const nmo_material_state_t *material = eng_material(engine, (nmo_object_id_t)param_u32(src1));
+    return material != NULL ? write_floats(engine, out, &material->power, 1) : NMO_OK;
 }
 
 /* The timer scale is stored as FLOAT before the active input getter runs.

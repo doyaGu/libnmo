@@ -61,11 +61,11 @@ static void update_floor_shadow(nmo_engine_t *engine, scene_floor_shadow_t *shad
 {
     nmo_engine_block_t handle = {engine, shadow->node};
     int32_t entity = eng_entity_index(engine, shadow->entity);
-    eng_material_t *material = eng_material(engine, shadow->floor.material);
-    if (entity < 0 || material == NULL) {
+    if (entity < 0 || eng_material(engine, shadow->floor.material) == NULL) {
         return;
     }
-    material->desc.texture = nmo_engine_block_get_input_object(&handle, shadow->inputs.texture);
+    eng_material_set_texture(engine, shadow->floor.material,
+        nmo_engine_block_get_input_object(&handle, shadow->inputs.texture));
     eng_floor_shadow_place(engine, &shadow->floor, shadow->entity,
         get_in_float(&handle, shadow->inputs.zoom, 2.0f),
         get_in_float(&handle, shadow->inputs.max_height, 100.0f));

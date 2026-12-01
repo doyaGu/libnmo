@@ -709,7 +709,7 @@ static void text_draw(nmo_engine_t *engine, eng_font_t *font, const char *string
     }
     if ((options & TEXT_BACKGROUND) && material != 0) {
         nmo_engine_draw_t *draw = eng_render_push(engine);
-        eng_material_t *m = eng_material(engine, material);
+        const nmo_material_state_t *m = eng_material(engine, material);
         if (draw != NULL && m != NULL) {
             draw->kind = NMO_ENGINE_DRAW_QUAD;
             draw->rect[0] = (options & TEXT_JUSTIFIED) ? zone.left : extents.left;
@@ -718,8 +718,8 @@ static void text_draw(nmo_engine_t *engine, eng_font_t *font, const char *string
             draw->rect[3] = extents.bottom;
             draw->uv[2] = draw->uv[3] = 1.0f;
             draw->material = material;
-            draw->texture = m->desc.texture;
-            draw->color = draw->color2 = font_color(m->desc.diffuse);
+            draw->texture = eng_material_texture(engine, material);
+            draw->color = draw->color2 = nmo_color_to_argb32(&m->diffuse);
         }
     }
     for (size_t i = 0; i < lines.count; i++) {

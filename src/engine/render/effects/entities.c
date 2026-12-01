@@ -43,17 +43,17 @@ int32_t nmo_engine_sprite3d_select_angle(nmo_engine_t *engine, nmo_object_id_t s
 static void transparent_material(nmo_engine_t *engine, nmo_object_id_t id, int32_t source, int32_t dest,
                                  float alpha)
 {
-    eng_material_t *material = id != 0 ? eng_material(engine, id) : NULL;
+    nmo_material_state_t *material = eng_material_mut(engine, id);
     if (material == NULL) {
         return;
     }
-    material->desc.source_blend = source;
-    material->desc.dest_blend = dest;
+    material->source_blend = source;
+    material->dest_blend = dest;
     bool opaque = dest == VXBLEND_ZERO ||
                   (alpha == 1.0f && dest == VXBLEND_INVSRCALPHA && source == VXBLEND_SRCALPHA);
-    material->desc.alpha_blend = !opaque;
-    material->desc.z_write = opaque;
-    material->desc.diffuse[3] = alpha;
+    material->alpha_blend = !opaque;
+    material->z_write = opaque;
+    material->diffuse.a = alpha;
 }
 
 /* The materials of a mesh's groups, each once per group */

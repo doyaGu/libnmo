@@ -1774,10 +1774,10 @@ TEST(engine_visuals, global_blur_stops_the_clear_and_lays_a_faint_quad_before_th
     fixture_link(&f, f.script_in, BLOCK_IN(&f, blur, 1), 2); /* Off two frames on */
     fixture_commit(&f, NULL);
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
-    eng_material_t *shade = eng_material(f.engine, material);
+    nmo_material_state_t *shade = eng_material_mut(f.engine, material);
     ASSERT_NOT_NULL(shade);
     const float green[4] = {0.0f, 1.0f, 0.0f, 1.0f};
-    memcpy(shade->desc.diffuse, green, sizeof(green));
+    memcpy(&shade->diffuse, green, sizeof(green));
     nmo_engine_frame_t frame;
     ASSERT_EQ(NMO_OK, nmo_engine_render_frame(f.engine, &frame));
     ASSERT_TRUE(frame.render_options & CK_RENDER_CLEARBACK);

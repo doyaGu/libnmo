@@ -200,18 +200,15 @@ void nmo_engine_block_prepare_shadow_mapping(nmo_engine_block_t *b, int local)
     nmo_engine_t *engine = b->engine;
     uint32_t words[SHADOW_MAP_WORDS] = {0};
     nmo_object_id_t id = eng_create_object(engine, NMO_CID_MATERIAL, "SimpleShadow Material");
-    eng_material_t *material = id != 0 ? eng_material(engine, id) : NULL;
-    if (material == NULL && id != 0) {
-        material = eng_material_new(engine, id);
-    }
+    nmo_material_state_t *material = eng_material_mut(engine, id);
     if (material != NULL) {
         const float white[4] = {1.0f, 1.0f, 1.0f, 1.0f}, black[4] = {0.0f, 0.0f, 0.0f, 1.0f};
-        memcpy(material->desc.emissive, white, sizeof(white));
-        memcpy(material->desc.diffuse, white, sizeof(white));
-        memcpy(material->desc.specular, black, sizeof(black));
-        memcpy(material->desc.ambient, black, sizeof(black));
-        material->desc.address_mode = VXTEXTURE_ADDRESSCLAMP;
-        material->desc.texture_blend = VXTEXTUREBLEND_COPY;
+        memcpy(&material->emissive, white, sizeof(white));
+        memcpy(&material->diffuse, white, sizeof(white));
+        memcpy(&material->specular, black, sizeof(black));
+        memcpy(&material->ambient, black, sizeof(black));
+        material->address_mode = VXTEXTURE_ADDRESSCLAMP;
+        material->texture_blend = VXTEXTUREBLEND_COPY;
     }
     words[0] = (uint32_t)id;
     words[1] = 0xFFFFFFFFu;
@@ -244,10 +241,7 @@ void nmo_engine_block_update_shadow_mapping(nmo_engine_block_t *b, nmo_object_id
     nmo_object_id_t texture = nmo_engine_block_get_input_object(b, ports->texture);
     if ((uint32_t)texture != words[1]) {
         words[1] = (uint32_t)texture;
-        eng_material_t *desc = material != 0 ? eng_material(engine, material) : NULL;
-        if (desc != NULL) {
-            desc->desc.texture = texture;
-        }
+        eng_material_set_texture(engine, material, texture);
     }
     int32_t source_blend = get_in_int(b, ports->source_blend, VXBLEND_ZERO), dest_blend = get_in_int(b, ports->dest_blend, VXBLEND_SRCCOLOR);
     int32_t count = shadow_map_floors(b, target, words, ports);

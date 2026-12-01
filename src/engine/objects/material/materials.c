@@ -6,6 +6,7 @@
 
 #include "../../engine_internal.h"
 #include "../../kernel/graph/block_util.h"
+#include "engine/nmo_engine_material.h"
 #include "object/builtin/nmo_mesh_schemas.h"
 #include "type/nmo_type_query.h"
 
@@ -65,8 +66,7 @@ nmo_status_t nmo_engine_register_material_effect_port(nmo_engine_t *engine, nmo_
 nmo_object_id_t nmo_engine_material_texture(nmo_engine_t *engine, nmo_object_id_t material)
 {
     if (engine == NULL || eng_destroyed(engine, material)) return 0;
-    const eng_material_t *state = eng_material(engine, material);
-    nmo_object_id_t texture = state != NULL ? state->desc.texture : 0;
+    nmo_object_id_t texture = eng_material_texture(engine, material);
     return nmo_world_get(engine->world, texture, NMO_CID_TEXTURE) != NULL ? texture : 0;
 }
 
@@ -193,64 +193,104 @@ void eng_material_from_state(const nmo_engine_t *engine, nmo_object_id_t id,
     eng_material_texgen(engine, id, state, out);
 }
 
-eng_material_t *eng_material(nmo_engine_t *engine, nmo_object_id_t id)
+const nmo_material_state_t *eng_material(const nmo_engine_t *engine, nmo_object_id_t id)
 {
-    int32_t at = eng_map_get(&engine->materials.material_map, id);
-    if (at >= 0) {
-        return &engine->materials.materials.data[at];
-    }
-    nmo_world_row_t object_row;
-    nmo_world_resolve(engine->world, id, &object_row);
-    if (object_row.class_id != NMO_CID_MATERIAL) {
-        return NULL;
-    }
-    const nmo_material_state_t *state = nmo_world_row_get(&object_row, NMO_CID_MATERIAL);
-    if (state == NULL) {
-        return NULL;
-    }
-    eng_material_t *material = NULL;
-    if (!ENG_RUNTIME_PUSH(engine, engine->materials.materials, material)) {
-        return NULL;
-    }
-    material->id = id;
-    eng_material_from_state(engine, id, state, &material->desc);
-    if (!eng_map_put(&engine->materials.material_map, id,
-                     (int32_t)engine->materials.materials.count - 1)) {
-        engine->materials.materials.count--;
-        return NULL;
-    }
-    return material;
+    return id != 0 ? nmo_world_get(engine->world, id, NMO_CID_MATERIAL) : NULL;
 }
 
-eng_material_t *eng_material_new(nmo_engine_t *engine, nmo_object_id_t id)
+nmo_material_state_t *eng_material_mut(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    eng_material_t *material = NULL;
-    if (id == 0 || !ENG_RUNTIME_PUSH(engine, engine->materials.materials, material)) {
-        return NULL;
+    nmo_material_state_t *state = id != 0 ? nmo_world_get_mut(engine->world, id, NMO_CID_MATERIAL) : NULL;
+    if (state != NULL) state->has_material_data = 1;
+    return state;
+}
+
+nmo_object_id_t eng_material_texture(const nmo_engine_t *engine, nmo_object_id_t id)
+{
+    const nmo_material_state_t *state = eng_material(engine, id);
+    nmo_object_id_t texture = state != NULL ? nmo_world_ref(engine->world, id, &state->textures[0]) : 0;
+    return texture != 0 && !eng_destroyed(engine, texture) ? texture : 0;
+}
+
+bool eng_material_set_texture(nmo_engine_t *engine, nmo_object_id_t id, nmo_object_id_t texture)
+{
+    nmo_material_state_t *state = eng_material_mut(engine, id);
+    if (state == NULL) return false;
+    nmo_ref_t ref = nmo_ref_from_id(0);
+    if (texture != 0 && !nmo_world_ref_to(engine->world, id, texture, &ref)) return false;
+    state->textures[0] = ref;
+    return true;
+}
+
+/* The texture generation a block set for the material; NULL while no block did */
+static const eng_material_texgen_t *material_texgen(const nmo_engine_t *engine, nmo_object_id_t id)
+{
+    int32_t at = eng_map_get(&engine->materials.texgen_map, id);
+    return at >= 0 ? &engine->materials.texgens.data[at] : NULL;
+}
+
+bool eng_material_set_texgen(nmo_engine_t *engine, nmo_object_id_t id, int32_t texgen,
+                             nmo_object_id_t referential)
+{
+    if (eng_material(engine, id) == NULL) return false;
+    int32_t at = eng_map_get(&engine->materials.texgen_map, id);
+    if (at < 0) {
+        eng_material_texgen_t *slot = NULL;
+        if (!ENG_RUNTIME_PUSH(engine, engine->materials.texgens, slot)) return false;
+        at = (int32_t)engine->materials.texgens.count - 1;
+        if (!eng_map_put(&engine->materials.texgen_map, id, at)) {
+            engine->materials.texgens.count--;
+            return false;
+        }
     }
-    material->id = id;
-    nmo_engine_material_t *d = &material->desc;
-    const float diffuse[4] = {0.7f, 0.7f, 0.7f, 1.0f}, ambient[4] = {0.3f, 0.3f, 0.3f, 1.0f};
-    const float specular[4] = {0.5f, 0.5f, 0.5f, 1.0f}, emissive[4] = {0.0f, 0.0f, 0.0f, 1.0f};
-    memcpy(d->diffuse, diffuse, sizeof(diffuse));
-    memcpy(d->ambient, ambient, sizeof(ambient));
-    memcpy(d->specular, specular, sizeof(specular));
-    memcpy(d->emissive, emissive, sizeof(emissive));
-    d->texture_blend = VXTEXTUREBLEND_MODULATEALPHA;
-    d->min_filter = d->mag_filter = VXTEXTUREFILTER_LINEAR;
-    d->address_mode = VXTEXTURE_ADDRESSWRAP;
-    d->source_blend = VXBLEND_ONE;
-    d->dest_blend = VXBLEND_ZERO;
-    d->shade_mode = VXSHADE_GOURAUD;
-    d->fill_mode = VXFILL_SOLID;
-    d->z_write = true;
-    d->z_func = VXCMP_LESSEQUAL;
-    d->alpha_func = VXCMP_ALWAYS;
-    if (!eng_map_put(&engine->materials.material_map, id, (int32_t)engine->materials.materials.count - 1)) {
-        engine->materials.materials.count--;
-        return NULL;
+    engine->materials.texgens.data[at] = (eng_material_texgen_t){id, texgen, referential};
+    return true;
+}
+
+/* The material as the world has it, with the texture generation a block set */
+static bool material_desc(const nmo_engine_t *engine, nmo_object_id_t id, nmo_engine_material_t *out)
+{
+    const nmo_material_state_t *state = eng_material(engine, id);
+    if (state == NULL) return false;
+    eng_material_from_state(engine, id, state, out);
+    out->texture = eng_material_texture(engine, id);
+    const eng_material_texgen_t *texgen = material_texgen(engine, id);
+    if (texgen != NULL) {
+        out->texgen = texgen->texgen;
+        out->texgen_referential = texgen->referential;
     }
-    return material;
+    return true;
+}
+
+/* A material's members back into the world, as nmo_engine_material_t has them */
+static void material_store(nmo_engine_t *engine, nmo_object_id_t id, const nmo_engine_material_t *desc,
+                           bool texgen)
+{
+    nmo_material_state_t *state = eng_material_mut(engine, id);
+    if (state == NULL) return;
+    memcpy(&state->diffuse, desc->diffuse, sizeof(desc->diffuse));
+    memcpy(&state->ambient, desc->ambient, sizeof(desc->ambient));
+    memcpy(&state->specular, desc->specular, sizeof(desc->specular));
+    memcpy(&state->emissive, desc->emissive, sizeof(desc->emissive));
+    state->power = desc->power;
+    state->texture_blend = desc->texture_blend;
+    state->min_filter = desc->min_filter;
+    state->mag_filter = desc->mag_filter;
+    state->source_blend = desc->source_blend;
+    state->dest_blend = desc->dest_blend;
+    state->shade_mode = desc->shade_mode;
+    state->fill_mode = desc->fill_mode;
+    state->address_mode = desc->address_mode;
+    state->border_color = desc->border_color;
+    state->two_sided = desc->two_sided;
+    state->z_write = desc->z_write;
+    state->alpha_blend = desc->alpha_blend;
+    state->alpha_test = desc->alpha_test;
+    state->z_func = desc->z_func;
+    state->alpha_func = desc->alpha_func;
+    state->alpha_ref = desc->alpha_ref;
+    eng_material_set_texture(engine, id, desc->texture);
+    if (texgen) eng_material_set_texgen(engine, id, desc->texgen, desc->texgen_referential);
 }
 
 bool eng_texture_keyed(const nmo_engine_t *engine, nmo_object_id_t texture)
@@ -278,25 +318,7 @@ static void eng_texture_alpha_test(const nmo_engine_t *engine, nmo_engine_materi
 bool nmo_engine_material(const nmo_engine_t *engine, nmo_object_id_t material,
                          nmo_engine_material_t *out)
 {
-    if (engine == NULL || out == NULL) {
-        return false;
-    }
-    int32_t at = eng_map_get(&engine->materials.material_map, material);
-    if (at >= 0) {
-        *out = engine->materials.materials.data[at].desc;
-        eng_texture_alpha_test(engine, out);
-        return true;
-    }
-    nmo_world_row_t object_row;
-    nmo_world_resolve(engine->world, material, &object_row);
-    const nmo_material_state_t *state =
-        object_row.class_id == NMO_CID_MATERIAL
-            ? nmo_world_row_get(&object_row, NMO_CID_MATERIAL)
-            : NULL;
-    if (state == NULL) {
-        return false;
-    }
-    eng_material_from_state(engine, material, state, out);
+    if (engine == NULL || out == NULL || !material_desc(engine, material, out)) return false;
     eng_texture_alpha_test(engine, out);
     return true;
 }
@@ -309,28 +331,22 @@ nmo_object_id_t nmo_engine_material_create(nmo_engine_t *engine, const char *nam
 bool nmo_engine_material_set_colors(nmo_engine_t *engine, nmo_object_id_t id,
     const nmo_color_t *diffuse, const nmo_color_t *specular)
 {
-    eng_material_t *material = engine != NULL ? eng_material(engine, id) : NULL;
+    nmo_material_state_t *material = engine != NULL ? eng_material_mut(engine, id) : NULL;
     if (material == NULL) return false;
-    if (diffuse != NULL) {
-        const float rgba[] = {diffuse->r, diffuse->g, diffuse->b, diffuse->a};
-        memcpy(material->desc.diffuse, rgba, sizeof(rgba));
-    }
-    if (specular != NULL) {
-        const float rgba[] = {specular->r, specular->g, specular->b, specular->a};
-        memcpy(material->desc.specular, rgba, sizeof(rgba));
-    }
+    if (diffuse != NULL) material->diffuse = *diffuse;
+    if (specular != NULL) material->specular = *specular;
     return true;
 }
 
 bool nmo_engine_material_set_blending(nmo_engine_t *engine, nmo_object_id_t id,
     bool enabled, int32_t source, int32_t destination, bool depth_write)
 {
-    eng_material_t *material = engine != NULL ? eng_material(engine, id) : NULL;
+    nmo_material_state_t *material = engine != NULL ? eng_material_mut(engine, id) : NULL;
     if (material == NULL) return false;
-    material->desc.alpha_blend = enabled;
-    material->desc.source_blend = source;
-    material->desc.dest_blend = destination;
-    material->desc.z_write = depth_write;
+    material->alpha_blend = enabled;
+    material->source_blend = source;
+    material->dest_blend = destination;
+    material->z_write = depth_write;
     return true;
 }
 
@@ -339,36 +355,30 @@ bool nmo_engine_block_set_material_texture(nmo_engine_block_t *block, nmo_object
     if (block == NULL) return false;
     nmo_engine_t *engine = nmo_engine_block_engine(block);
     if (eng_material(engine, id) == NULL) return false;
-    nmo_object_id_t texture = nmo_engine_block_get_input_object(block, input);
-    /* Active evaluation may grow the material table. Resolve the destination again. */
-    eng_material_t *material = eng_material(engine, id);
-    if (material == NULL) return false;
-    material->desc.texture = texture;
-    return true;
+    return eng_material_set_texture(engine, id, nmo_engine_block_get_input_object(block, input));
 }
 
 void nmo_engine_material_assign_texture(nmo_engine_t *engine, nmo_object_id_t id, nmo_object_id_t texture)
 {
-    eng_material_t *material = eng_material(engine, id);
-    if (material != NULL) {
-        material->desc.texture = texture;
-    }
+    eng_material_set_texture(engine, id, texture);
 }
 
-/* The texture was destroyed: the materials that use it use none */
-static void material_forget_texture(nmo_engine_t *engine, void *manager_state, nmo_object_id_t texture)
+/* CKMaterial::operator=: the source's members, the target keeping its effect */
+bool nmo_engine_material_copy_values(nmo_engine_t *engine, nmo_object_id_t target, nmo_object_id_t source)
 {
-    (void)manager_state;
-    for (size_t i = 0; i < engine->materials.materials.count; i++) {
-        nmo_engine_material_t *material = &engine->materials.materials.data[i].desc;
-        if (material->texture == texture) material->texture = 0;
+    nmo_engine_material_t copied;
+    if (engine == NULL || target == 0 || source == 0 || !material_desc(engine, source, &copied) ||
+        eng_material(engine, target) == NULL) {
+        return false;
     }
+    material_store(engine, target, &copied, false);
+    return true;
 }
 
 static void materials_init(nmo_engine_t *engine, void *manager_state)
 {
     (void)manager_state;
-    engine->materials.material_map.allocator = engine->region_storage;
+    engine->materials.texgen_map.allocator = engine->region_storage;
 }
 
 static void free_materials(nmo_engine_t *engine, void *manager_state)
@@ -379,13 +389,12 @@ static void free_materials(nmo_engine_t *engine, void *manager_state)
         eng_storage_free(engine->region_storage, (char *)materials->custom_effect_ports.data[i].name);
     }
     eng_storage_free(engine->region_storage, materials->custom_effect_ports.data);
-    eng_storage_free(engine->region_storage, materials->materials.data);
-    eng_map_release(&materials->material_map);
+    eng_storage_free(engine->region_storage, materials->texgens.data);
+    eng_map_release(&materials->texgen_map);
 }
 
 const eng_manager_desc_t eng_materials_desc = {
     .name = "materials",
-    .forget_object = material_forget_texture,
     .init = materials_init,
     .destroy = free_materials,
 };
@@ -393,10 +402,7 @@ const eng_manager_desc_t eng_materials_desc = {
 /* A material's members in a saved object state */
 static nmo_status_t material_capture(nmo_engine_t *engine, nmo_object_id_t id, void *saved)
 {
-    const eng_material_t *material = eng_material(engine, id);
-    if (material == NULL) return NMO_ERR_NOT_FOUND;
-    *(nmo_engine_material_t *)saved = material->desc;
-    return NMO_OK;
+    return material_desc(engine, id, saved) ? NMO_OK : NMO_ERR_NOT_FOUND;
 }
 
 static nmo_status_t material_read(nmo_engine_t *engine, const eng_state_source_t *source, void *saved)
@@ -409,8 +415,7 @@ static nmo_status_t material_read(nmo_engine_t *engine, const eng_state_source_t
 
 static void material_apply(nmo_engine_t *engine, nmo_object_id_t id, const void *saved)
 {
-    eng_material_t *material = eng_material(engine, id);
-    if (material != NULL) material->desc = *(const nmo_engine_material_t *)saved;
+    material_store(engine, id, saved, true);
 }
 
 /* RCKMaterial::PrepareDependencies: its textures, and its effect parameter always */
@@ -422,23 +427,20 @@ static void material_prepare_dependencies(nmo_engine_t *engine, eng_copy_prepare
     if (state == NULL) return;
     if (eng_copy_prepare_dependencies(prepare, NMO_CID_MATERIAL) & 1u) {
         for (int i = 0; i < 4; i++) eng_copy_prepare_ref(prepare, &state->textures[i]);
-        nmo_engine_material_t runtime;
-        if (nmo_engine_material(engine, id, &runtime)) eng_copy_prepare_object(prepare, runtime.texture);
     }
     eng_copy_prepare_ref(prepare, &state->effect_parameter);
 }
 
+/* The world's copy of the row brings the material's members, its textures mapped to their
+   copies; the texture generation a block set goes with it, its referential mapped too */
 static void material_remap_dependencies(nmo_engine_t *engine, nmo_object_id_t original,
                                         nmo_object_id_t copy, const eng_copy_t *set)
 {
-    nmo_engine_material_t material;
-    if (!nmo_engine_material(engine, original, &material)) return;
-    eng_material_t *dest = eng_material(engine, copy);
-    if (dest == NULL) return;
-    material.texture = eng_copy_remap(set, material.texture,
-                                      (eng_copy_class_dependencies(set, NMO_CID_MATERIAL) & 1u) != 0);
-    material.texgen_referential = eng_copy_remap(set, material.texgen_referential, true);
-    dest->desc = material;
+    const eng_material_texgen_t *texgen = material_texgen(engine, original);
+    if (texgen == NULL) return;
+    int32_t generation = texgen->texgen;
+    nmo_object_id_t referential = eng_copy_remap(set, texgen->referential, true);
+    eng_material_set_texgen(engine, copy, generation, referential);
 }
 
 const eng_object_kind_t eng_material_kind = {

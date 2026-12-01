@@ -1,4 +1,5 @@
 #include "engine_fixture.h"
+#include "engine/nmo_engine_material.h"
 #include "engine/nmo_engine_mesh_edit.h"
 #include "../../src/engine/engine_internal.h"
 
@@ -277,6 +278,48 @@ TEST(engine_copy, copies_of_primary_copies_keep_shared_dependencies)
     fixture_end(&f);
 }
 
+
+TEST(engine_copy, material_writes_live_in_the_world_and_copies_keep_a_blocks_texgen)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t material = fixture_create(&f, NMO_CID_MATERIAL, "Material");
+    ASSERT_TRUE(material != 0);
+    nmo_material_state_t *state = fixture_state(&f, material);
+    ASSERT_NOT_NULL(state);
+    state->has_material_data = 0; /* CK's defaults: a file leaves the data out */
+    fixture_begin_edit(&f);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+
+    /* The writes are the world's CKMaterial, which saves its data now; the file keeps its own */
+    const nmo_color_t red = {1.0f, 0.0f, 0.0f, 0.5f};
+    nmo_engine_material_set_color(f.engine, material, NMO_ENGINE_MATERIAL_DIFFUSE, &red, true);
+    nmo_engine_material_set_power(f.engine, material, 12.0f);
+    const nmo_material_state_t *live = nmo_world_get(f.engine->world, material, NMO_CID_MATERIAL);
+    ASSERT_NOT_NULL(live);
+    ASSERT_FLOAT_EQ(1.0f, live->diffuse.r, 0);
+    ASSERT_FLOAT_EQ(1.0f, live->diffuse.a, 0);
+    ASSERT_FLOAT_EQ(12.0f, live->power, 0);
+    ASSERT_EQ(1, live->has_material_data);
+    const nmo_material_state_t *file = fixture_file_state(f.engine, material);
+    ASSERT_NOT_NULL(file);
+    ASSERT_FLOAT_EQ(0.7f, file->diffuse.r, 0);
+    ASSERT_EQ(0, file->has_material_data);
+
+    /* A copy takes the world's members and the texture generation a block set */
+    ASSERT_TRUE(eng_material_set_texgen(f.engine, material, 2, 0));
+    nmo_object_id_t copy = 0;
+    ASSERT_EQ(NMO_OK, nmo_engine_copy_objects(f.engine, &material, 1, false, &copy));
+    ASSERT_TRUE(copy != 0 && copy != material);
+    nmo_engine_material_t desc;
+    ASSERT_TRUE(nmo_engine_material(f.engine, copy, &desc));
+    ASSERT_FLOAT_EQ(1.0f, desc.diffuse[0], 0);
+    ASSERT_FLOAT_EQ(12.0f, desc.power, 0);
+    ASSERT_EQ(2, desc.texgen);
+    fixture_end(&f);
+}
+
 #ifdef NMO_HAS_CHECKPOINTS
 TEST(engine_copy, rollback_restores_mesh_channels_materials_and_topology)
 {
@@ -293,15 +336,15 @@ TEST(engine_copy, rollback_restores_mesh_channels_materials_and_topology)
     float *uvs = eng_mesh_channel_uvs_mut(f.engine, copy, 0);
     ASSERT_NOT_NULL(uvs);
     uvs[0] = 0.25f;
-    eng_material_t *surface = eng_material(f.engine, material);
+    nmo_material_state_t *surface = eng_material_mut(f.engine, material);
     ASSERT_NOT_NULL(surface);
-    surface->desc.emissive[0] = 0.5f;
+    surface->emissive.r = 0.5f;
     nmo_region_image_t *root = nmo_region_image_create(f.engine->runtime_region);
     ASSERT_NOT_NULL(root);
     for (int pass = 0; pass < 3; ++pass) {
         eng_mesh_remove_channel(f.engine, copy, 0);
         ASSERT_TRUE(eng_mesh_set_vertex_count(f.engine, mesh, 12));
-        surface->desc.emissive[0] = 1.0f;
+        eng_material_mut(f.engine, material)->emissive.r = 1.0f;
         for (int i = 0; i < 20; ++i) {
             nmo_object_id_t other = eng_create_mesh(f.engine, "Branch", 1, 0, &state);
             ASSERT_NOT_NULL(eng_mesh_handle(f.engine, other));
@@ -315,7 +358,7 @@ TEST(engine_copy, rollback_restores_mesh_channels_materials_and_topology)
         ASSERT_EQ(1u, copy->channels.count);
         ASSERT_EQ(material, copy->channels.data[0].material);
         ASSERT_FLOAT_EQ(0.25f, copy->channels.data[0].uvs[0], 0);
-        ASSERT_FLOAT_EQ(0.5f, eng_material(f.engine, material)->desc.emissive[0], 0);
+        ASSERT_FLOAT_EQ(0.5f, eng_material(f.engine, material)->emissive.r, 0);
     }
     nmo_region_image_destroy(root);
     fixture_end(&f);
@@ -2181,6 +2224,7 @@ REGISTER_TEST(engine_copy, copied_block_preserves_its_selected_function_and_noti
 REGISTER_TEST(engine_copy, primary_document_copies_keep_runtime_state_and_leave_the_document_unchanged);
 REGISTER_TEST(engine_copy, mesh_edits_leave_the_host_document_unchanged);
 REGISTER_TEST(engine_copy, copies_of_primary_copies_keep_shared_dependencies);
+REGISTER_TEST(engine_copy, material_writes_live_in_the_world_and_copies_keep_a_blocks_texgen);
 #ifdef NMO_HAS_CHECKPOINTS
 REGISTER_TEST(engine_copy, rollback_restores_mesh_channels_materials_and_topology);
 #endif

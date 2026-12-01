@@ -503,10 +503,10 @@ static void shadow_stencil_render(nmo_engine_t *engine, int32_t node)
             clear->stencil_clear = (uint32_t)occluders;
         }
     }
-    eng_material_t *shadow = eng_material(engine, material);
+    const nmo_material_state_t *shadow = eng_material(engine, material);
     float diffuse[4] = {1.0f, 1.0f, 1.0f, 1.0f};
     if (shadow != NULL) {
-        memcpy(diffuse, shadow->desc.diffuse, sizeof(diffuse));
+        memcpy(diffuse, &shadow->diffuse, sizeof(diffuse));
     }
     uint32_t color = rgbaf_to_color(diffuse);
     for (size_t c = 0; c < casters.count; c++) {

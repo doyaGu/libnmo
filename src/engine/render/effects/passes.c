@@ -92,10 +92,7 @@ static visuals_caster_t *shadow_caster(nmo_engine_t *engine, blk_t *b)
     nmo_object_id_t camera = eng_create_object(engine, NMO_CID_TARGETCAMERA, "ShadowCaster Camera");
     nmo_object_id_t texture = eng_create_object(engine, NMO_CID_TEXTURE, "ShadowCaster Texture");
     nmo_object_id_t material = eng_create_object(engine, NMO_CID_MATERIAL, "SC Material");
-    eng_material_t *shade = material != 0 ? eng_material(engine, material) : NULL;
-    if (shade == NULL && material != 0) {
-        shade = eng_material_new(engine, material);
-    }
+    nmo_material_state_t *shade = eng_material_mut(engine, material);
     eng_texture_t *image = texture != 0 ? eng_texture(engine, texture) : NULL;
     visuals_caster_t *caster = NULL;
     if (camera == 0 || shade == NULL || image == NULL || !ENG_RUNTIME_PUSH(engine, visuals->casters, caster)) {
@@ -110,15 +107,13 @@ static visuals_caster_t *shadow_caster(nmo_engine_t *engine, blk_t *b)
     if (view != NULL) {
         view->aspect_width = view->aspect_height = 1;
     }
-    const float white[4] = {1.0f, 1.0f, 1.0f, 1.0f};
-    memcpy(shade->desc.diffuse, white, sizeof(white));
-    memcpy(shade->desc.specular, white, sizeof(white));
-    shade->desc.power = 0.0f;
-    shade->desc.texture = texture;
-    shade->desc.texture_blend = VXTEXTUREBLEND_DECAL;
-    shade->desc.address_mode = VXTEXTURE_ADDRESSCLAMP;
-    shade->desc.min_filter = shade->desc.mag_filter = VXTEXTUREFILTER_LINEAR;
-    shade->desc.border_color = 0xFFFFFFFFu;
+    shade->diffuse = shade->specular = (nmo_color_t){1.0f, 1.0f, 1.0f, 1.0f};
+    shade->power = 0.0f;
+    shade->texture_blend = VXTEXTUREBLEND_DECAL;
+    shade->address_mode = VXTEXTURE_ADDRESSCLAMP;
+    shade->min_filter = shade->mag_filter = VXTEXTUREFILTER_LINEAR;
+    shade->border_color = 0xFFFFFFFFu;
+    eng_material_set_texture(engine, material, texture);
     int32_t size = get_local_int(b, ports->resolution, 64), power = size & -size;
     while (power < size) {
         power <<= 1;
