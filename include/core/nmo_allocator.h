@@ -134,6 +134,14 @@ NMO_API nmo_allocator_t nmo_allocator_debug_init(nmo_allocator_debug_t *debug,
 NMO_API void nmo_allocator_stats_reset(nmo_allocator_stats_t *stats);
 
 /**
+ * @brief Create a C-heap allocator that counts resident platform heap bytes into @p bytes.
+ *
+ * The caller synchronizes accesses to @p bytes (which may be NULL to skip counting) and keeps
+ * @p bytes alive while allocations from this allocator remain outstanding.
+ */
+NMO_API nmo_allocator_t nmo_allocator_heap_counting(size_t *bytes);
+
+/**
  * @brief Allocate memory
  *
  * @param allocator Allocator to use

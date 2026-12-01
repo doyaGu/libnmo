@@ -236,6 +236,66 @@ void nmo_allocator_stats_reset(nmo_allocator_stats_t *stats) {
     memset(stats, 0, sizeof(*stats));
 }
 
+typedef struct nmo_heap_counting_header {
+    void *raw;
+    size_t bytes;
+} nmo_heap_counting_header_t;
+
+static void *heap_counting_alloc(void *user_data, size_t size, size_t alignment) {
+    size_t *bytes = (size_t *)user_data;
+    if (size == 0) {
+        return NULL;
+    }
+    if (alignment == 0) {
+        alignment = NMO_MAX_ALIGN;
+    }
+    if (!NMO_IS_POWER_OF_TWO(alignment)) {
+        return NULL;
+    }
+    if (alignment < _Alignof(nmo_heap_counting_header_t)) {
+        alignment = _Alignof(nmo_heap_counting_header_t);
+    }
+    size_t extra = sizeof(nmo_heap_counting_header_t) + alignment - 1u;
+    if (size > SIZE_MAX - extra) {
+        return NULL;
+    }
+    size_t total = size + extra;
+    void *raw = malloc(total);
+    if (raw == NULL) {
+        return NULL;
+    }
+    uintptr_t start = (uintptr_t)raw + sizeof(nmo_heap_counting_header_t);
+    uintptr_t aligned = (start + (alignment - 1u)) & ~(uintptr_t)(alignment - 1u);
+    nmo_heap_counting_header_t *hdr =
+        (nmo_heap_counting_header_t *)(aligned - sizeof(nmo_heap_counting_header_t));
+    size_t accounted = nmo_platform_heap_bytes(raw, total);
+    hdr->raw = raw;
+    hdr->bytes = accounted;
+    if (bytes != NULL) {
+        *bytes += accounted;
+    }
+    return (void *)aligned;
+}
+
+static void heap_counting_free(void *user_data, void *ptr) {
+    if (ptr == NULL) {
+        return;
+    }
+    size_t *bytes = (size_t *)user_data;
+    nmo_heap_counting_header_t *hdr =
+        (nmo_heap_counting_header_t *)((unsigned char *)ptr - sizeof(nmo_heap_counting_header_t));
+    void *raw = hdr->raw;
+    size_t accounted = hdr->bytes;
+    if (bytes != NULL) {
+        *bytes -= accounted;
+    }
+    free(raw);
+}
+
+nmo_allocator_t nmo_allocator_heap_counting(size_t *bytes) {
+    return nmo_allocator_custom(heap_counting_alloc, heap_counting_free, bytes);
+}
+
 char *nmo_strdup(nmo_allocator_t *alloc, const char *src) {
     if (!alloc || !src) return NULL;
     const size_t len = strlen(src) + 1u;

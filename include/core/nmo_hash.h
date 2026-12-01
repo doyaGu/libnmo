@@ -8,6 +8,7 @@
 #ifndef NMO_HASH_H
 #define NMO_HASH_H
 
+#include "nmo_types.h"
 #include <stdint.h>
 #include <stddef.h>
 
@@ -129,6 +130,26 @@ size_t nmo_hash_string(const void *key, size_t key_size);
  * @return 0 if equal, non-zero otherwise
  */
 int nmo_compare_string(const void *key1, const void *key2, size_t key_size);
+
+/** @brief Incremental FIPS 180-4 SHA-256 context. */
+typedef struct nmo_sha256_ctx {
+    uint32_t state[8];
+    uint64_t total_bytes;
+    uint8_t buffer[64];
+    size_t buffered;
+} nmo_sha256_ctx_t;
+
+/** @brief Initialize an incremental SHA-256 context. */
+NMO_API void nmo_sha256_init(nmo_sha256_ctx_t *ctx);
+
+/** @brief Feed @p len bytes from @p data into a running SHA-256 context. */
+NMO_API void nmo_sha256_update(nmo_sha256_ctx_t *ctx, const void *data, size_t len);
+
+/** @brief Finalize SHA-256 calculation and write the 32-byte digest. */
+NMO_API void nmo_sha256_final(nmo_sha256_ctx_t *ctx, uint8_t digest[32]);
+
+/** @brief Compute a one-shot SHA-256 digest of @p data[0..len). */
+NMO_API void nmo_sha256(const void *data, size_t len, uint8_t digest[32]);
 
 #ifdef __cplusplus
 }

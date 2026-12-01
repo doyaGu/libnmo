@@ -186,6 +186,39 @@ TEST(allocator, storage_helpers_heap_and_allocator) {
     }
 }
 
+TEST(allocator, heap_counting_tracks_bytes_and_alignment) {
+    size_t bytes = 128u;
+    nmo_allocator_t alloc = nmo_allocator_heap_counting(&bytes);
+
+    ASSERT_NULL(nmo_alloc(&alloc, 0u, 16u));
+    ASSERT_NULL(nmo_alloc(&alloc, 32u, 3u));
+    ASSERT_EQ(128u, bytes);
+
+    void *p1 = nmo_alloc(&alloc, 37u, 1u);
+    void *p16 = nmo_alloc(&alloc, 64u, 16u);
+    void *p64 = nmo_alloc(&alloc, 128u, 64u);
+    ASSERT_NOT_NULL(p1);
+    ASSERT_NOT_NULL(p16);
+    ASSERT_NOT_NULL(p64);
+    ASSERT_EQ(0u, (uintptr_t)p16 % 16u);
+    ASSERT_EQ(0u, (uintptr_t)p64 % 64u);
+    ASSERT_TRUE(bytes >= 128u + 37u + 64u + 128u);
+
+    memset(p64, 0xA5, 128u);
+    nmo_free(&alloc, p16);
+    nmo_free(&alloc, p64);
+    nmo_free(&alloc, p1);
+    nmo_free(&alloc, NULL);
+    ASSERT_EQ(128u, bytes);
+
+    /* NULL byte counter still allocates aligned memory cleanly. */
+    nmo_allocator_t uncounted = nmo_allocator_heap_counting(NULL);
+    void *p = nmo_alloc(&uncounted, 48u, 32u);
+    ASSERT_NOT_NULL(p);
+    ASSERT_EQ(0u, (uintptr_t)p % 32u);
+    nmo_free(&uncounted, p);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(allocator, create_and_release);
     REGISTER_TEST(allocator, allocate_and_free);
@@ -197,4 +230,5 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(allocator, custom_allocator_null_functions);
     REGISTER_TEST(allocator, large_allocation_failure);
     REGISTER_TEST(allocator, storage_helpers_heap_and_allocator);
+    REGISTER_TEST(allocator, heap_counting_tracks_bytes_and_alignment);
 TEST_MAIN_END()

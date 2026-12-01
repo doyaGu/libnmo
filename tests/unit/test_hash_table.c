@@ -494,6 +494,41 @@ TEST(hash_table, tombstone_churn_compacts_in_place) {
     nmo_hash_table_destroy(table);
 }
 
+TEST(hash_table, sha256_matches_fips_180_4_vectors) {
+    static const uint8_t expected_empty[32] = {
+        0xe3, 0xb0, 0xc4, 0x42, 0x98, 0xfc, 0x1c, 0x14, 0x9a, 0xfb, 0xf4, 0xc8, 0x99, 0x6f, 0xb9, 0x24,
+        0x27, 0xae, 0x41, 0xe4, 0x64, 0x9b, 0x93, 0x4c, 0xa4, 0x95, 0x99, 0x1b, 0x78, 0x52, 0xb8, 0x55,
+    };
+    static const uint8_t expected_abc[32] = {
+        0xba, 0x78, 0x16, 0xbf, 0x8f, 0x01, 0xcf, 0xea, 0x41, 0x41, 0x40, 0xde, 0x5d, 0xae, 0x22, 0x23,
+        0xb0, 0x03, 0x61, 0xa3, 0x96, 0x17, 0x7a, 0x9c, 0xb4, 0x10, 0xff, 0x61, 0xf2, 0x00, 0x15, 0xad,
+    };
+    static const uint8_t expected_56[32] = {
+        0x24, 0x8d, 0x6a, 0x61, 0xd2, 0x06, 0x38, 0xb8, 0xe5, 0xc0, 0x26, 0x93, 0x0c, 0x3e, 0x60, 0x39,
+        0xa3, 0x3c, 0xe4, 0x59, 0x64, 0xff, 0x21, 0x67, 0xf6, 0xec, 0xed, 0xd4, 0x19, 0xdb, 0x06, 0xc1,
+    };
+    uint8_t digest[32];
+
+    nmo_sha256("", 0u, digest);
+    ASSERT_MEM_EQ(expected_empty, digest, sizeof(digest));
+
+    nmo_sha256("abc", 3u, digest);
+    ASSERT_MEM_EQ(expected_abc, digest, sizeof(digest));
+
+    const char *msg56 = "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq";
+    nmo_sha256(msg56, strlen(msg56), digest);
+    ASSERT_MEM_EQ(expected_56, digest, sizeof(digest));
+
+    /* Incremental updates across chunk boundaries match one-shot digest. */
+    nmo_sha256_ctx_t ctx;
+    nmo_sha256_init(&ctx);
+    for (size_t i = 0; i < strlen(msg56); ++i) {
+        nmo_sha256_update(&ctx, msg56 + i, 1u);
+    }
+    nmo_sha256_final(&ctx, digest);
+    ASSERT_MEM_EQ(expected_56, digest, sizeof(digest));
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(hash_table, basic);
     REGISTER_TEST(hash_table, multiple);
@@ -510,5 +545,6 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(hash_table, finds_keys_among_many_and_after_removals);
     REGISTER_TEST(hash_table, lookup_preserves_last_error);
     REGISTER_TEST(hash_table, tombstone_churn_compacts_in_place);
+    REGISTER_TEST(hash_table, sha256_matches_fips_180_4_vectors);
 TEST_MAIN_END()
 
