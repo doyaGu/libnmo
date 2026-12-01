@@ -593,18 +593,6 @@ static void deserializer_discard_chunks(nmo_deserializer_t *ds)
     nmo_document_internal_set_chunks_discarded(ds->document);
 }
 
-static void deserializer_clear_chunk_file_context(nmo_chunk_t *chunk)
-{
-    if (chunk == NULL) return;
-    chunk->file_context = NULL;
-    nmo_chunk_t **subs = chunk->chunks.count > 0
-        ? NMO_ARENA_ARRAY_DATA(nmo_chunk_t *, &chunk->chunks)
-        : NULL;
-    for (size_t i = 0; i < chunk->chunks.count; ++i) {
-        deserializer_clear_chunk_file_context(subs[i]);
-    }
-}
-
 nmo_status_t nmo_deserializer_parse_header(nmo_deserializer_t *ds)
 {
     if (ds == NULL) {
@@ -1673,18 +1661,6 @@ nmo_status_t nmo_deserializer_finalize(nmo_deserializer_t *ds)
                         "Fidelity: %zu objects captured, %zu hold more than their schema writes, %zu skipped",
                         fidelity.captured, fidelity.with_residue, fidelity.skipped);
             }
-        }
-        if (repo != NULL) {
-            const size_t obj_count = nmo_object_repository_get_count(repo);
-            for (size_t i = 0; i < obj_count; ++i) {
-                nmo_object_t *object = nmo_object_repository_get_by_index(repo, i);
-                if (object != NULL) {
-                    deserializer_clear_chunk_file_context(object->chunk);
-                }
-            }
-        }
-        for (uint32_t i = 0; ds->data_sect.managers != NULL && i < ds->data_sect.manager_count; ++i) {
-            deserializer_clear_chunk_file_context(ds->data_sect.managers[i].chunk);
         }
     }
 

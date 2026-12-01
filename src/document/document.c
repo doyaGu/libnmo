@@ -74,24 +74,6 @@ nmo_document_t *nmo_document_create(nmo_context_t *ctx, const nmo_document_desc_
     return document;
 }
 
-static void clone_bind_chunk_file_context_recursive(
-    nmo_chunk_t *chunk,
-    const nmo_chunk_file_context_t *file_ctx)
-{
-    if (chunk == NULL) {
-        return;
-    }
-    if ((chunk->chunk_options & NMO_CHUNK_OPTION_FILE) != 0) {
-        chunk->file_context = file_ctx;
-    }
-    nmo_chunk_t **subs = chunk->chunks.count > 0
-        ? NMO_ARENA_ARRAY_DATA(nmo_chunk_t *, &chunk->chunks)
-        : NULL;
-    for (size_t i = 0; i < chunk->chunks.count; ++i) {
-        clone_bind_chunk_file_context_recursive(subs[i], file_ctx);
-    }
-}
-
 /* One object of a clone: the same identity, name, flags, chunk and state. */
 static nmo_status_t clone_object(nmo_document_t *document, const nmo_type_registry_t *types,
                                  const nmo_object_t *source)
@@ -148,11 +130,7 @@ nmo_status_t nmo_document_clone(nmo_context_t *ctx, const nmo_document_t *source
     const nmo_type_registry_t *types = nmo_context_get_type_registry(ctx);
     nmo_status_t status = NMO_OK;
     const size_t count = nmo_object_repository_get_count(from);
-    for (size_t i = 0; i < count && status == NMO_OK; i++) {
-        const nmo_object_t *object = nmo_object_repository_get_by_index(from, i);
-        if (object != NULL) status = clone_object(document, types, object);
-    }
-    if (status == NMO_OK && source->deferred_object_states && count > 0) {
+    if (count > 0) {
         nmo_id_remap_t *remap = nmo_id_remap_create(document->arena);
         nmo_chunk_file_context_t *file_ctx = (nmo_chunk_file_context_t *)nmo_arena_alloc(
             document->arena, sizeof(nmo_chunk_file_context_t), _Alignof(nmo_chunk_file_context_t));
@@ -163,16 +141,21 @@ nmo_status_t nmo_document_clone(nmo_context_t *ctx, const nmo_document_t *source
             file_ctx->runtime_to_file = NULL;
             file_ctx->ref_tokens = nmo_object_repository_ref_tokens(document->repository);
             for (size_t i = 0; i < count && status == NMO_OK; ++i) {
-                nmo_object_t *cloned = nmo_object_repository_get_by_index(document->repository, i);
-                if (cloned != NULL) {
-                    status = nmo_id_remap_add(remap, (nmo_object_id_t)i, cloned->id);
-                    if (status == NMO_OK) {
-                        clone_bind_chunk_file_context_recursive(cloned->chunk, file_ctx);
-                    }
+                const nmo_object_t *object = nmo_object_repository_get_by_index(from, i);
+                if (object != NULL) {
+                    status = nmo_id_remap_add(remap, (nmo_object_id_t)i, object->id);
                 }
+            }
+            if (status == NMO_OK) {
+                nmo_arena_set_clone_file_context(document->arena, file_ctx);
             }
         }
     }
+    for (size_t i = 0; i < count && status == NMO_OK; i++) {
+        const nmo_object_t *object = nmo_object_repository_get_by_index(from, i);
+        if (object != NULL) status = clone_object(document, types, object);
+    }
+    nmo_arena_set_clone_file_context(document->arena, NULL);
     if (status != NMO_OK) {
         nmo_document_release(document);
         return status;

@@ -8,6 +8,7 @@
 #include "format/nmo_chunk_context.h"
 #include "chunk_serialization_internal.h"
 #include "format/nmo_id_remap.h"
+#include "../core/arena_internal.h"
 #include "core/nmo_utils.h"
 #include <stdint.h>
 #include <stdlib.h>
@@ -1210,7 +1211,13 @@ static nmo_chunk_t *chunk_clone_recursive(const nmo_chunk_t *src,
     clone->chunk_version = src->chunk_version;
     clone->chunk_class_id = src->chunk_class_id;
     clone->chunk_options = src->chunk_options;
-    clone->file_context = NULL;
+    const nmo_chunk_file_context_t *override_ctx =
+        (const nmo_chunk_file_context_t *)nmo_arena_clone_file_context(arena);
+    clone->file_context =
+        (override_ctx != NULL &&
+         (src->file_context != NULL || (src->chunk_options & NMO_CHUNK_OPTION_FILE) != 0))
+            ? override_ctx
+            : src->file_context;
     clone->uncompressed_size = src->uncompressed_size;
     clone->compressed_size = src->compressed_size;
     clone->is_compressed = src->is_compressed;

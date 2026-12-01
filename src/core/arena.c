@@ -48,6 +48,7 @@ typedef struct nmo_arena_chunk {
 typedef struct nmo_arena {
     nmo_allocator_t allocator;
     bool copies_use_destination_allocator;
+    const void *clone_file_context;
     nmo_arena_chunk_t *first;
     nmo_arena_chunk_t *current;
     
@@ -138,6 +139,7 @@ nmo_arena_t *nmo_arena_create_ex(nmo_allocator_t *allocator, const nmo_arena_con
     // Initialize arena with config
     arena->allocator = alloc;
     arena->copies_use_destination_allocator = false;
+    arena->clone_file_context = NULL;
     arena->initial_chunk_size = cfg.initial_block_size;
     arena->next_chunk_size = cfg.initial_block_size;
     arena->max_chunk_size = cfg.max_block_size;
@@ -325,6 +327,16 @@ void nmo_arena_use_destination_allocator_for_copies(nmo_arena_t *arena) {
 const nmo_allocator_t *nmo_arena_copy_allocator(const nmo_arena_t *arena,
                                                 const nmo_allocator_t *source) {
     return arena != NULL && arena->copies_use_destination_allocator ? &arena->allocator : source;
+}
+
+void nmo_arena_set_clone_file_context(nmo_arena_t *arena, const void *file_context) {
+    if (arena != NULL) {
+        arena->clone_file_context = file_context;
+    }
+}
+
+const void *nmo_arena_clone_file_context(const nmo_arena_t *arena) {
+    return arena != NULL ? arena->clone_file_context : NULL;
 }
 
 nmo_status_t nmo_arena_get_allocator(
