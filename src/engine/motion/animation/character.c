@@ -5,6 +5,7 @@
 #include "format/nmo_object.h"
 
 #include <math.h>
+#include <stdlib.h>
 
 static const nmo_character_state_t *character_state(const nmo_engine_t *engine, nmo_object_id_t id)
 {
@@ -23,16 +24,6 @@ static eng_character_t *character_runtime(nmo_engine_t *engine, nmo_object_id_t 
     eng_character_t *runtime = NULL;
     if (!ENG_RUNTIME_PUSH(engine, engine->characters.entries, runtime)) return NULL;
     runtime->id = id;
-    runtime->root = nmo_world_ref(engine->world, id, &state->root_body_part);
-    int32_t entity = eng_entity_index(engine, id);
-    if (runtime->root == 0 && entity >= 0) {
-        int32_t child = engine->entities.data[entity].first_child;
-        if (child >= 0) runtime->root = engine->entities.data[child].id;
-    }
-    runtime->active = nmo_world_ref(engine->world, id, &state->active_animation);
-    runtime->next = nmo_world_ref(engine->world, id, &state->anim_dest);
-    runtime->floor = nmo_world_ref(engine->world, id, &state->floor_ref);
-    runtime->automatic = (state->base.entity_flags & CK_3DENTITY_CHARACTERDOPROCESS) != 0;
     if (!ENG_RUNTIME_RESERVE(engine, runtime->animations, state->animations.count) ||
         !eng_map_put(&engine->characters.map, id, index)) {
         eng_storage_free(engine->region_storage, runtime->animations.data);
@@ -45,10 +36,61 @@ static eng_character_t *character_runtime(nmo_engine_t *engine, nmo_object_id_t 
     return runtime;
 }
 
+/* The character's references as the world keeps them: its root body part, floor reference,
+   active animation and next one (m_RootBodyPart, m_FloorRef, m_ActiveAnimation, m_AnimDest) */
+typedef enum character_ref { CH_ROOT, CH_FLOOR, CH_ACTIVE, CH_NEXT } character_ref_t;
+
+static const nmo_ref_t *character_ref_field(const nmo_character_state_t *state, character_ref_t which)
+{
+    switch (which) {
+    case CH_ROOT: return &state->root_body_part;
+    case CH_FLOOR: return &state->floor_ref;
+    case CH_ACTIVE: return &state->active_animation;
+    default: return &state->anim_dest;
+    }
+}
+
+static nmo_object_id_t ch_get(const nmo_engine_t *engine, const eng_character_t *runtime, character_ref_t which)
+{
+    const nmo_character_state_t *state = character_state(engine, runtime->id);
+    return state != NULL ? nmo_world_ref(engine->world, runtime->id, character_ref_field(state, which)) : 0;
+}
+
+static void ch_set(nmo_engine_t *engine, const eng_character_t *runtime, character_ref_t which, nmo_object_id_t target)
+{
+    nmo_object_id_t id = runtime->id;
+    nmo_character_state_t *state = character_state(engine, id) != NULL
+        ? nmo_world_get_mut(engine->world, id, NMO_CID_CHARACTER) : NULL;
+    if (state == NULL) return;
+    nmo_ref_t ref = nmo_ref_from_id(0);
+    if (target != 0 && !nmo_world_ref_to(engine->world, id, target, &ref)) ref = nmo_ref_from_id(0);
+    *(nmo_ref_t *)character_ref_field(state, which) = ref;
+}
+
+#define ch_root(e, r) ch_get((e), (r), CH_ROOT)
+#define ch_floor(e, r) ch_get((e), (r), CH_FLOOR)
+#define ch_active(e, r) ch_get((e), (r), CH_ACTIVE)
+#define ch_next(e, r) ch_get((e), (r), CH_NEXT)
+
+/* CK_3DENTITY_CHARACTERDOPROCESS: the character processes itself each frame (its entity's flag) */
+static bool ch_automatic(const nmo_engine_t *engine, nmo_object_id_t id)
+{
+    int32_t entity = eng_entity_index(engine, id);
+    return entity >= 0 && (engine->entities.data[entity].entity_flags & CK_3DENTITY_CHARACTERDOPROCESS) != 0;
+}
+
+static void ch_set_automatic(nmo_engine_t *engine, nmo_object_id_t id, bool automatic)
+{
+    int32_t entity = eng_entity_index(engine, id);
+    if (entity < 0) return;
+    uint32_t *flags = &engine->entities.data[entity].entity_flags;
+    *flags = automatic ? (*flags | CK_3DENTITY_CHARACTERDOPROCESS) : (*flags & ~(uint32_t)CK_3DENTITY_CHARACTERDOPROCESS);
+}
+
 nmo_object_id_t nmo_engine_character_root(nmo_engine_t *engine, nmo_object_id_t character)
 {
     eng_character_t *runtime = character_runtime(engine,character);
-    return runtime != NULL && eng_entity_index(engine,runtime->root) >= 0 ? runtime->root : 0;
+    return runtime != NULL && eng_entity_index(engine,ch_root(engine, runtime)) >= 0 ? ch_root(engine, runtime) : 0;
 }
 
 size_t eng_character_animation_count(nmo_engine_t *engine, nmo_object_id_t character)
@@ -90,7 +132,7 @@ nmo_status_t eng_character_add_animation(nmo_engine_t *engine, nmo_object_id_t c
     if (runtime == NULL || eng_animation_state(engine,animation) == NULL) return NMO_ERR_INVALID_ARGUMENT;
     bool keyed = nmo_world_class(engine->world, animation) == NMO_CID_KEYEDANIMATION;
     nmo_object_id_t root = 0;
-    if (keyed && !eng_keyed_animation_update_root(engine,animation,runtime->root,&root)) return NMO_ERR_NOMEM;
+    if (keyed && !eng_keyed_animation_update_root(engine,animation,ch_root(engine, runtime),&root)) return NMO_ERR_NOMEM;
     bool present = false;
     for (size_t i = 0; i < runtime->animations.count; i++) if (runtime->animations.data[i] == animation) present = true;
     if (!present) {
@@ -111,7 +153,7 @@ nmo_status_t eng_character_add_animation(nmo_engine_t *engine, nmo_object_id_t c
         runtime->animations.data[runtime->animations.count++] = animation;
     }
     if (keyed) {
-        if (eng_entity_index(engine,runtime->root) < 0) runtime->root = root;
+        if (eng_entity_index(engine,ch_root(engine, runtime)) < 0) ch_set(engine, runtime, CH_ROOT, root);
         float frame = 0;
         if (eng_animation_frame(engine,animation,&frame)) eng_keyed_animation_center(engine,animation,frame);
     }
@@ -121,13 +163,13 @@ nmo_status_t eng_character_add_animation(nmo_engine_t *engine, nmo_object_id_t c
 bool eng_character_automatic(nmo_engine_t *engine, nmo_object_id_t character)
 {
     eng_character_t *runtime = character_runtime(engine, character);
-    return runtime != NULL && runtime->automatic;
+    return runtime != NULL && ch_automatic(engine, character);
 }
 
 void eng_character_stop_automatic(nmo_engine_t *engine, nmo_object_id_t character)
 {
     eng_character_t *runtime = character_runtime(engine,character);
-    if (runtime != NULL) runtime->automatic = false;
+    if (runtime != NULL) ch_set_automatic(engine, character, false);
 }
 
 bool eng_character_set_automatic(nmo_engine_t *engine, nmo_object_id_t character, bool automatic)
@@ -144,7 +186,7 @@ bool eng_character_set_automatic(nmo_engine_t *engine, nmo_object_id_t character
         entry->order = (uint32_t)index;
         entry->active = engine->started && eng_in_scene(engine,character);
     }
-    runtime->automatic = automatic;
+    ch_set_automatic(engine, character, automatic);
     if (automatic && engine->started && index >= 0 && engine->objects.data[index].active &&
         !engine->objects.data[index].listed && !engine->objects.data[index].next_frame_asked)
         eng_object_next_frame(engine,index,1);
@@ -154,14 +196,14 @@ bool eng_character_set_automatic(nmo_engine_t *engine, nmo_object_id_t character
 nmo_object_id_t eng_character_floor_reference(nmo_engine_t *engine, nmo_object_id_t character)
 {
     eng_character_t *runtime = character_runtime(engine,character);
-    return runtime != NULL && eng_entity_index(engine,runtime->floor) >= 0 ? runtime->floor : 0;
+    return runtime != NULL && eng_entity_index(engine,ch_floor(engine, runtime)) >= 0 ? ch_floor(engine, runtime) : 0;
 }
 
 bool eng_character_set_floor_reference(nmo_engine_t *engine, nmo_object_id_t character, nmo_object_id_t floor)
 {
     eng_character_t *runtime = character_runtime(engine,character);
     if (runtime == NULL || (floor != 0 && eng_entity_index(engine,floor) < 0)) return false;
-    runtime->floor = floor;
+    ch_set(engine, runtime, CH_FLOOR, floor);
     return true;
 }
 
@@ -169,28 +211,39 @@ static nmo_status_t load_characters(nmo_engine_t *engine, void *manager_state, c
 {
     (void)manager_state;
     nmo_world_query_desc_t desc = eng_range_query(engine, range, NMO_CID_CHARACTER, false);
-    nmo_world_iter_t it;
-    nmo_world_query_begin(engine->world, &desc, &it);
-    while (nmo_world_query_next(&it)) {
-        for (uint32_t i = 0; i < it.count; i++) {
-            nmo_world_row_t row = nmo_world_iter_row(&it, i);
-            nmo_object_id_t runtime_id = it.ids[i];
-            eng_character_t *runtime = character_runtime(engine, runtime_id);
-            if (runtime == NULL) return NMO_ERR_NOMEM;
-            /* Automatic characters remain behavior-manager objects even without
-             * scripts. Existing script owners retain their place and priority. */
-            if (runtime->automatic && eng_map_get(&engine->object_map, runtime_id) < 0) {
-                const nmo_beobject_state_t *state = nmo_world_row_get(&row, NMO_CID_BEOBJECT);
-                eng_object_t *entry = NULL;
-                int32_t index = (int32_t)engine->objects.count;
-                if (!ENG_RUNTIME_PUSH(engine, engine->objects, entry) || !eng_map_put(&engine->object_map, runtime_id, index)) return NMO_ERR_NOMEM;
-                entry->id = runtime_id;
-                entry->priority = state->priority;
-                entry->order = (uint32_t)index;
+    nmo_object_id_t *ids = NULL; /* collected: a root written below may move the world's rows */
+    size_t count = nmo_world_collect(engine->world, &desc, &ids);
+    nmo_status_t status = NMO_OK;
+    for (size_t i = 0; i < count && status == NMO_OK; i++) {
+        nmo_object_id_t runtime_id = ids[i];
+        eng_character_t *runtime = character_runtime(engine, runtime_id);
+        if (runtime == NULL) {
+            status = NMO_ERR_NOMEM;
+            break;
+        }
+        /* RCKCharacter::Load: a character that stores no root body part takes its first child */
+        int32_t entity = eng_entity_index(engine, runtime_id);
+        if (ch_root(engine, runtime) == 0 && entity >= 0 && engine->entities.data[entity].first_child >= 0) {
+            ch_set(engine, runtime, CH_ROOT, engine->entities.data[engine->entities.data[entity].first_child].id);
+        }
+        /* Automatic characters remain behavior-manager objects even without
+         * scripts. Existing script owners retain their place and priority. */
+        if (ch_automatic(engine, runtime_id) && eng_map_get(&engine->object_map, runtime_id) < 0) {
+            const nmo_beobject_state_t *state = nmo_world_get(engine->world, runtime_id, NMO_CID_BEOBJECT);
+            eng_object_t *entry = NULL;
+            int32_t index = (int32_t)engine->objects.count;
+            if (state == NULL || !ENG_RUNTIME_PUSH(engine, engine->objects, entry) ||
+                !eng_map_put(&engine->object_map, runtime_id, index)) {
+                status = NMO_ERR_NOMEM;
+                break;
             }
+            entry->id = runtime_id;
+            entry->priority = state->priority;
+            entry->order = (uint32_t)index;
         }
     }
-    return NMO_OK;
+    free(ids);
+    return status;
 }
 
 static void free_characters(nmo_engine_t *engine, void *manager_state)
@@ -224,12 +277,10 @@ void eng_copy_character(nmo_engine_t *engine, nmo_object_id_t source, nmo_object
     if (from < 0 || to < 0) return;
     eng_character_t snapshot = engine->characters.entries.data[from];
     eng_character_t *copy = &engine->characters.entries.data[to];
-    copy->root = character_copy_ref(snapshot.root, originals, copies, count);
-    copy->floor = character_copy_ref(snapshot.floor, originals, copies, count);
-    copy->active = character_copy_ref(snapshot.active, originals, copies, count);
-    copy->next = copy_next ? character_copy_ref(snapshot.next, originals, copies, count) : 0;
+    /* the world's copy of the row brings its references, mapped to the copies; a copy that does
+       not take the next animation has none */
+    if (!copy_next) ch_set(engine, copy, CH_NEXT, 0);
     copy->frame_dest = snapshot.frame_dest;
-    copy->automatic = snapshot.automatic;
     if (ENG_RUNTIME_RESERVE(engine, copy->animations, snapshot.animations.count)) {
         copy->animations.count = snapshot.animations.count;
         for (size_t i = 0; i < snapshot.animations.count; i++)
@@ -240,13 +291,13 @@ void eng_copy_character(nmo_engine_t *engine, nmo_object_id_t source, nmo_object
 nmo_object_id_t eng_character_active_animation(nmo_engine_t *engine, nmo_object_id_t character)
 {
     eng_character_t *runtime = character_runtime(engine, character);
-    return runtime != NULL && eng_animation_playback_state(engine, runtime->active) != NULL ? runtime->active : 0;
+    return runtime != NULL && eng_animation_playback_state(engine, ch_active(engine, runtime)) != NULL ? ch_active(engine, runtime) : 0;
 }
 
 nmo_object_id_t eng_character_next_animation(nmo_engine_t *engine, nmo_object_id_t character)
 {
     eng_character_t *runtime = character_runtime(engine, character);
-    return runtime != NULL && eng_animation_playback_state(engine, runtime->next) != NULL ? runtime->next : 0;
+    return runtime != NULL && eng_animation_playback_state(engine, ch_next(engine, runtime)) != NULL ? ch_next(engine, runtime) : 0;
 }
 
 static bool character_keyed(const nmo_engine_t *engine, nmo_object_id_t animation)
@@ -256,7 +307,7 @@ static bool character_keyed(const nmo_engine_t *engine, nmo_object_id_t animatio
 
 static void character_root_position(nmo_engine_t *engine, const eng_character_t *runtime)
 {
-    int32_t root = eng_entity_index(engine, runtime->root), actor = eng_entity_index(engine, runtime->id);
+    int32_t root = eng_entity_index(engine, ch_root(engine, runtime)), actor = eng_entity_index(engine, runtime->id);
     if (root < 0 || actor < 0) return;
     const eng_matrix_t *world = &engine->entities.data[root].world;
     eng_vector_t position = {world->m[3][0],world->m[3][1],world->m[3][2]};
@@ -265,20 +316,20 @@ static void character_root_position(nmo_engine_t *engine, const eng_character_t 
 
 static void character_align(nmo_engine_t *engine, eng_character_t *runtime)
 {
-    if (runtime->active == 0) { character_root_position(engine, runtime); return; }
-    if (!character_keyed(engine, runtime->active)) return;
+    if (ch_active(engine, runtime) == 0) { character_root_position(engine, runtime); return; }
+    if (!character_keyed(engine, ch_active(engine, runtime))) return;
     float frame = 0;
-    eng_animation_frame(engine, runtime->active, &frame);
-    int32_t actor = eng_entity_index(engine, runtime->id), root = eng_entity_index(engine, runtime->root);
-    const nmo_animation_state_t *state = eng_animation_playback_state(engine, runtime->active);
+    eng_animation_frame(engine, ch_active(engine, runtime), &frame);
+    int32_t actor = eng_entity_index(engine, runtime->id), root = eng_entity_index(engine, ch_root(engine, runtime));
+    const nmo_animation_state_t *state = eng_animation_playback_state(engine, ch_active(engine, runtime));
     if (actor >= 0 && root >= 0 && state != NULL && (state->flags & CKANIMATION_ALIGNORIENTATION)) {
         eng_matrix_t turn, world;
-        eng_animation_yaw(engine, eng_keyed_animation_root(engine, runtime->active), frame, &turn);
+        eng_animation_yaw(engine, eng_keyed_animation_root(engine, ch_active(engine, runtime)), frame, &turn);
         eng_matrix_multiply(&world, &turn, &engine->entities.data[actor].world);
         for (int c = 0; c < 3; c++) world.m[3][c] = engine->entities.data[root].world.m[3][c];
         eng_entity_set_world_matrix(engine, actor, &world, true);
     } else character_root_position(engine, runtime);
-    eng_keyed_animation_center(engine, runtime->active, frame);
+    eng_keyed_animation_center(engine, ch_active(engine, runtime), frame);
 }
 
 bool eng_character_align_root(nmo_engine_t *engine, nmo_object_id_t character)
@@ -293,7 +344,7 @@ nmo_status_t eng_character_set_active_animation(nmo_engine_t *engine, nmo_object
 {
     eng_character_t *runtime = character_runtime(engine, character);
     if (runtime == NULL || (animation != 0 && eng_animation_playback_state(engine, animation) == NULL)) return NMO_ERR_INVALID_ARGUMENT;
-    runtime->active = animation;
+    ch_set(engine, runtime, CH_ACTIVE, animation);
     return NMO_OK;
 }
 
@@ -311,10 +362,10 @@ nmo_object_id_t eng_character_warper(nmo_engine_t *engine, nmo_object_id_t chara
         nmo_engine_destroy_object(engine,id);
         return 0;
     }
-    if (!nmo_world_ref_to(engine->world,id,runtime->root,&state->base.root_entity)) state->base.root_entity = nmo_ref_from_id(0);
+    if (!nmo_world_ref_to(engine->world,id,ch_root(engine, runtime),&state->base.root_entity)) state->base.root_entity = nmo_ref_from_id(0);
     nmo_world_set_flags(engine->world, id, nmo_world_flags(engine->world, id) | CK_OBJECT_NOTTOBELISTEDANDSAVED);
     eng_keyed_animation_refresh(engine,id);
-    eng_keyed_animation_set_root_entity(engine,id,runtime->root);
+    eng_keyed_animation_set_root_entity(engine,id,ch_root(engine, runtime));
     runtime->warper = id;
     return id;
 }
@@ -335,42 +386,42 @@ bool eng_character_warper_parameters(nmo_engine_t *engine, nmo_object_id_t chara
 static nmo_status_t character_start_warp(nmo_engine_t *engine, eng_character_t *runtime,
     nmo_object_id_t animation, uint32_t mode, float length)
 {
-    if (runtime->next == animation) return NMO_OK;
+    if (ch_next(engine, runtime) == animation) return NMO_OK;
     bool keyed = character_keyed(engine,animation);
-    if (keyed && runtime->active == animation) return NMO_ERR_INVALID_ARGUMENT;
-    const nmo_animation_state_t *pending = eng_animation_playback_state(engine,runtime->next);
-    if (runtime->active == runtime->warper && pending != NULL && !(pending->flags & CKANIMATION_CANBEBREAK)) return NMO_OK;
-    const nmo_animation_state_t *source = eng_animation_playback_state(engine,runtime->active);
+    if (keyed && ch_active(engine, runtime) == animation) return NMO_ERR_INVALID_ARGUMENT;
+    const nmo_animation_state_t *pending = eng_animation_playback_state(engine,ch_next(engine, runtime));
+    if (ch_active(engine, runtime) == runtime->warper && pending != NULL && !(pending->flags & CKANIMATION_CANBEBREAK)) return NMO_OK;
+    const nmo_animation_state_t *source = eng_animation_playback_state(engine,ch_active(engine, runtime));
     float frame, duration = eng_animation_length(source);
-    if (!eng_animation_frame(engine,runtime->active,&frame) || !isfinite(frame) || !isfinite(duration) || duration < 0 || !isfinite(source->frame_rate)) return NMO_ERR_VALIDATION_FAILED;
+    if (!eng_animation_frame(engine,ch_active(engine, runtime),&frame) || !isfinite(frame) || !isfinite(duration) || duration < 0 || !isfinite(source->frame_rate)) return NMO_ERR_VALIDATION_FAILED;
     bool ready = (source->flags & CKANIMATION_CANBEBREAK) != 0;
     if (!ready) {
         if (source->flags & CKANIMATION_LINKTOFRAMERATE) ready = source->frame_rate < 0 ? frame == 0 : frame >= duration-.3f;
         else ready = frame == duration;
     }
     if (!ready) return NMO_OK;
-    if (!keyed || !character_keyed(engine,runtime->active)) {
-        runtime->active = animation;
+    if (!keyed || !character_keyed(engine,ch_active(engine, runtime))) {
+        ch_set(engine, runtime, CH_ACTIVE, animation);
         if (keyed) {
             eng_keyed_animation_center(engine,animation,0);
             eng_animation_set_step(engine,animation,0);
         }
-        runtime->next = 0; runtime->frame_dest = 0;
+        ch_set(engine, runtime, CH_NEXT, 0); runtime->frame_dest = 0;
         return NMO_OK;
     }
-    if (eng_animation_character(engine,runtime->active) != runtime->id) return NMO_ERR_INVALID_ARGUMENT;
+    if (eng_animation_character(engine,ch_active(engine, runtime)) != runtime->id) return NMO_ERR_INVALID_ARGUMENT;
     nmo_object_id_t warper = eng_character_warper(engine,runtime->id);
     if (warper == 0) return runtime->warper != 0 ? NMO_ERR_INVALID_ARGUMENT : NMO_ERR_NOMEM;
     /* Capture the old alignment so a failed builder leaves playback intact. */
-    eng_keyed_animation_root(engine,runtime->active);
-    int32_t index = eng_map_get(&engine->animations.keyed_map,runtime->active);
+    eng_keyed_animation_root(engine,ch_active(engine, runtime));
+    int32_t index = eng_map_get(&engine->animations.keyed_map,ch_active(engine, runtime));
     nmo_vector_t offset = index >= 0 ? engine->animations.keyed.data[index].offset : (nmo_vector_t){0};
     int32_t actor = eng_entity_index(engine,runtime->id);
     eng_matrix_t world;
     if (actor >= 0) world = engine->entities.data[actor].world;
     character_align(engine,runtime);
     float entry = 0;
-    nmo_status_t status = eng_keyed_animation_transition(engine,warper,runtime->active,animation,mode,length,0,&entry);
+    nmo_status_t status = eng_keyed_animation_transition(engine,warper,ch_active(engine, runtime),animation,mode,length,0,&entry);
     if (status != NMO_OK) {
         if (actor >= 0) eng_entity_set_world_matrix(engine,actor,&world,true);
         if (index >= 0) engine->animations.keyed.data[index].offset = offset;
@@ -378,8 +429,8 @@ static nmo_status_t character_start_warp(nmo_engine_t *engine, eng_character_t *
     }
     eng_keyed_animation_center(engine,warper,0);
     eng_animation_set_step(engine,warper,0);
-    runtime->source = runtime->active; runtime->frame_src = frame; runtime->transition_mode = mode;
-    runtime->active = warper; runtime->next = animation; runtime->frame_dest = entry;
+    runtime->source = ch_active(engine, runtime); runtime->frame_src = frame; runtime->transition_mode = mode;
+    ch_set(engine, runtime, CH_ACTIVE, warper); ch_set(engine, runtime, CH_NEXT, animation); runtime->frame_dest = entry;
     return NMO_OK;
 }
 
@@ -392,11 +443,11 @@ nmo_status_t eng_character_set_next_animation_warp(nmo_engine_t *engine, nmo_obj
 {
     eng_character_t *runtime = character_runtime(engine, character);
     if (runtime == NULL || !isfinite(length)) return NMO_ERR_INVALID_ARGUMENT;
-    const nmo_animation_state_t *source = eng_animation_playback_state(engine, runtime->active);
-    if (source == NULL) runtime->active = 0;
+    const nmo_animation_state_t *source = eng_animation_playback_state(engine, ch_active(engine, runtime));
+    if (source == NULL) ch_set(engine, runtime, CH_ACTIVE, 0);
     if (animation == 0) {
-        runtime->next = 0;
-        if (source != NULL && (source->flags & CKANIMATION_CANBEBREAK)) runtime->active = 0;
+        ch_set(engine, runtime, CH_NEXT, 0);
+        if (source != NULL && (source->flags & CKANIMATION_CANBEBREAK)) ch_set(engine, runtime, CH_ACTIVE, 0);
         return NMO_ERR_INVALID_ARGUMENT;
     }
     const nmo_animation_state_t *target = eng_animation_playback_state(engine, animation);
@@ -405,30 +456,30 @@ nmo_status_t eng_character_set_next_animation_warp(nmo_engine_t *engine, nmo_obj
         uint32_t preset = (target->flags & CKANIMATION_TRANSITION_ALL) >> 8;
         if (preset != 0) mode = preset;
     }
-    if (runtime->active == 0) {
+    if (ch_active(engine, runtime) == 0) {
         eng_animation_set_step(engine, animation, 0);
         if (character_keyed(engine, animation)) eng_keyed_animation_center(engine, animation, 0);
         eng_animation_set_step(engine, animation, 0);
-        runtime->next = animation;
+        ch_set(engine, runtime, CH_NEXT, animation);
     } else {
         float step = 0;
-        eng_animation_current_step(engine, runtime->active, &step);
-        if ((mode & CK_TRANSITION_LOOPIFEQUAL) && animation == runtime->active) {
-            if (step > 0.3f) { runtime->next = animation; runtime->frame_dest = 0; }
+        eng_animation_current_step(engine, ch_active(engine, runtime), &step);
+        if ((mode & CK_TRANSITION_LOOPIFEQUAL) && animation == ch_active(engine, runtime)) {
+            if (step > 0.3f) { ch_set(engine, runtime, CH_NEXT, animation); runtime->frame_dest = 0; }
             return NMO_OK;
         }
         if (((mode & CK_TRANSITION_FROMNOW) && (source->flags & CKANIMATION_CANBEBREAK)) || step == 0) {
-            if (animation == runtime->active) runtime->next = animation;
+            if (animation == ch_active(engine, runtime)) ch_set(engine, runtime, CH_NEXT, animation);
             else {
                 character_align(engine, runtime);
-                runtime->active = animation;
+                ch_set(engine, runtime, CH_ACTIVE, animation);
                 if (character_keyed(engine, animation)) eng_keyed_animation_center(engine, animation, 0);
                 eng_animation_set_step(engine, animation, 0);
-                runtime->next = 0;
+                ch_set(engine, runtime, CH_NEXT, 0);
             }
-        } else if (mode & CK_TRANSITION_TOSTART) runtime->next = animation;
+        } else if (mode & CK_TRANSITION_TOSTART) ch_set(engine, runtime, CH_NEXT, animation);
         else if (mode & CK_TRANSITION_WARPMASK) return character_start_warp(engine,runtime,animation,mode,length);
-        else runtime->next = animation;
+        else ch_set(engine, runtime, CH_NEXT, animation);
     }
     runtime->frame_dest = 0;
     return NMO_OK;
@@ -438,26 +489,26 @@ nmo_status_t eng_character_set_next_animation_warp(nmo_engine_t *engine, nmo_obj
  * The source cursor remains logical state even after displaying its endpoint. */
 static void character_terminal(nmo_engine_t *engine, eng_character_t *runtime, float current, float endpoint)
 {
-    if (!character_keyed(engine, runtime->active)) { character_align(engine, runtime); return; }
+    if (!character_keyed(engine, ch_active(engine, runtime))) { character_align(engine, runtime); return; }
     float step = 0;
-    eng_animation_current_step(engine, runtime->active, &step);
-    nmo_object_id_t channel = eng_keyed_animation_root(engine, runtime->active);
-    int32_t root = eng_entity_index(engine, runtime->root), actor = eng_entity_index(engine, runtime->id);
+    eng_animation_current_step(engine, ch_active(engine, runtime), &step);
+    nmo_object_id_t channel = eng_keyed_animation_root(engine, ch_active(engine, runtime));
+    int32_t root = eng_entity_index(engine, ch_root(engine, runtime)), actor = eng_entity_index(engine, runtime->id);
     if (channel != 0 && root >= 0 && actor >= 0) {
         eng_vector_t position = {engine->entities.data[root].world.m[3][0],engine->entities.data[root].world.m[3][1],engine->entities.data[root].world.m[3][2]};
         nmo_vector_t from = {0}, to = {0};
         eng_animation_position(engine, channel, current, &from);
         eng_animation_position(engine, channel, endpoint, &to);
-        float length = eng_animation_length(eng_animation_playback_state(engine, runtime->active));
-        eng_object_animation_apply_step(engine, channel, endpoint == 0 || length <= 0 ? 0.0f : 1.0f, runtime->active);
+        float length = eng_animation_length(eng_animation_playback_state(engine, ch_active(engine, runtime)));
+        eng_object_animation_apply_step(engine, channel, endpoint == 0 || length <= 0 ? 0.0f : 1.0f, ch_active(engine, runtime));
         eng_entity_set_position(engine, root, &position, -1, false);
         eng_vector_t delta = {to.x-from.x,to.y-from.y,to.z-from.z};
         eng_entity_translate(engine, root, &delta, actor, false);
         character_root_position(engine, runtime);
     }
-    eng_animation_set_current_step(engine, runtime->active, endpoint == 0 ? 0.0f : 1.0f);
+    eng_animation_set_current_step(engine, ch_active(engine, runtime), endpoint == 0 ? 0.0f : 1.0f);
     character_align(engine, runtime);
-    eng_animation_set_current_step(engine, runtime->active, step);
+    eng_animation_set_current_step(engine, ch_active(engine, runtime), step);
 }
 
 static float character_remainder(const nmo_animation_state_t *source, const nmo_animation_state_t *target,
@@ -566,11 +617,11 @@ nmo_status_t eng_character_play_secondary_warp(nmo_engine_t *engine, nmo_object_
     }
     nmo_status_t status = NMO_OK;
     bool warp = (flags & CKSECONDARYANIMATION_DOWARP) && character_keyed(engine,animation) &&
-        runtime->active != animation && character_owned_keyed(engine,runtime,runtime->active);
+        ch_active(engine, runtime) != animation && character_owned_keyed(engine,runtime,ch_active(engine, runtime));
     if (warp) {
         entry.warper = character_secondary_warper(engine,runtime);
         float target_frame = 0.0f;
-        status = entry.warper != 0 ? eng_keyed_animation_transition(engine,entry.warper,runtime->active,animation,0,warp_length,frame,&target_frame) : NMO_ERR_NOMEM;
+        status = entry.warper != 0 ? eng_keyed_animation_transition(engine,entry.warper,ch_active(engine, runtime),animation,0,warp_length,frame,&target_frame) : NMO_ERR_NOMEM;
         entry.warp_gate.animation = entry.warper;
         if (status == NMO_OK && !character_secondary_bodies(engine,&entry.warp_gate)) status = NMO_ERR_NOMEM;
         if (status == NMO_OK && !eng_animation_set_frame(engine,entry.warper,0)) status = NMO_ERR_VALIDATION_FAILED;
@@ -622,11 +673,11 @@ typedef struct character_return_target {
 static nmo_status_t character_secondary_target(nmo_engine_t *engine, eng_character_t *runtime,
     float warp_length, character_return_target_t *target)
 {
-    const nmo_animation_state_t *active = eng_animation_playback_state(engine,runtime->active);
+    const nmo_animation_state_t *active = eng_animation_playback_state(engine,ch_active(engine, runtime));
     float frame, length = eng_animation_length(active), duration = fmaxf(warp_length,1);
-    if (!eng_animation_frame(engine,runtime->active,&frame) || !isfinite(frame) ||
+    if (!eng_animation_frame(engine,ch_active(engine, runtime),&frame) || !isfinite(frame) ||
         !isfinite(length) || length < 0 || !isfinite(active->frame_rate)) return NMO_ERR_VALIDATION_FAILED;
-    *target = (character_return_target_t){.id=runtime->active,.frame=frame+warp_length,
+    *target = (character_return_target_t){.id=ch_active(engine, runtime),.frame=frame+warp_length,
         .linked=(active->flags & CKANIMATION_LINKTOFRAMERATE) != 0,.rate=active->frame_rate};
     if (!isfinite(target->frame)) return NMO_ERR_VALIDATION_FAILED;
     if (length > 0) {
@@ -634,7 +685,7 @@ static nmo_status_t character_secondary_target(nmo_engine_t *engine, eng_charact
         else if (target->linked && target->rate < 0) {
             target->frame = frame-duration;
             if (target->frame < 0) {
-                if (runtime->next == runtime->active) target->frame += length;
+                if (ch_next(engine, runtime) == ch_active(engine, runtime)) target->frame += length;
                 if (target->frame < 0) target->frame = 0;
             }
         } else if (target->frame > length) {
@@ -642,8 +693,8 @@ static nmo_status_t character_secondary_target(nmo_engine_t *engine, eng_charact
             if (target->frame == 0) target->frame = length;
         }
     } else target->frame = 0;
-    const nmo_animation_state_t *queued = eng_animation_playback_state(engine,runtime->next);
-    bool distinct = runtime->next != runtime->active && character_owned_keyed(engine,runtime,runtime->next);
+    const nmo_animation_state_t *queued = eng_animation_playback_state(engine,ch_next(engine, runtime));
+    bool distinct = ch_next(engine, runtime) != ch_active(engine, runtime) && character_owned_keyed(engine,runtime,ch_next(engine, runtime));
     bool queued_linked = distinct && (queued->flags & CKANIMATION_LINKTOFRAMERATE);
     if (length > 0 && target->linked && target->rate != 0 && queued_linked) {
         float future = frame+(target->rate < 0 ? -duration : duration);
@@ -655,13 +706,13 @@ static nmo_status_t character_secondary_target(nmo_engine_t *engine, eng_charact
             float remaining = target->rate < 0 ? future : future-length;
             float entry = runtime->frame_dest+remaining*(queued->frame_rate/target->rate);
             if (!isfinite(entry)) return NMO_ERR_VALIDATION_FAILED;
-            target->id = runtime->next;
+            target->id = ch_next(engine, runtime);
             target->frame = fminf(fmaxf(entry,0),queued_length);
         }
     }
     bool held = frame == length && !(active->flags & CKANIMATION_CANBEBREAK) && !(target->linked && target->rate < 0);
     if (held || (distinct && target->linked != queued_linked)) {
-        target->track = runtime->active;
+        target->track = ch_active(engine, runtime);
         target->frame = frame;
     }
     return NMO_OK;
@@ -671,9 +722,9 @@ static nmo_status_t character_secondary_return(nmo_engine_t *engine, eng_charact
     eng_secondary_animation_t *entry, float length, bool *warped)
 {
     *warped = entry->phase == ENG_SECONDARY_LEAVING;
-    if (*warped || !character_owned_keyed(engine,runtime,runtime->active)) return NMO_OK;
+    if (*warped || !character_owned_keyed(engine,runtime,ch_active(engine, runtime))) return NMO_OK;
     nmo_object_id_t from = entry->phase == ENG_SECONDARY_PLAYING ? entry->id : entry->warper;
-    if (from == runtime->active || !character_owned_keyed(engine,runtime,from)) return NMO_OK;
+    if (from == ch_active(engine, runtime) || !character_owned_keyed(engine,runtime,from)) return NMO_OK;
     character_return_target_t target;
     nmo_status_t status = character_secondary_target(engine,runtime,length,&target);
     if (status != NMO_OK) return status;
@@ -682,8 +733,8 @@ static nmo_status_t character_secondary_return(nmo_engine_t *engine, eng_charact
     float ignored;
     if (from == target.id) {
         float frame = 0;
-        eng_animation_frame(engine,runtime->active,&frame);
-        status = eng_keyed_animation_transition(engine,entry->warper,from,runtime->active,0,length,frame,&ignored);
+        eng_animation_frame(engine,ch_active(engine, runtime),&frame);
+        status = eng_keyed_animation_transition(engine,entry->warper,from,ch_active(engine, runtime),0,length,frame,&ignored);
         if (status == NMO_OK) {
             eng_animation_set_current_step(engine,entry->warper,0);
             from = entry->warper;
@@ -692,7 +743,7 @@ static nmo_status_t character_secondary_return(nmo_engine_t *engine, eng_charact
     if (status == NMO_OK) status = eng_keyed_animation_transition(engine,entry->warper,from,target.id,0,length,target.frame,&ignored);
     if (status == NMO_OK) status = character_secondary_refresh_gate(engine,entry,false);
     if (status != NMO_OK) return status;
-    if (target.id != runtime->active) character_secondary_clock(engine,entry->warper,target.linked,fabsf(target.rate));
+    if (target.id != ch_active(engine, runtime)) character_secondary_clock(engine,entry->warper,target.linked,fabsf(target.rate));
     if (!eng_animation_set_frame(engine,entry->warper,0)) return NMO_ERR_VALIDATION_FAILED;
     character_secondary_gate(engine,&entry->warp_gate,true);
     entry->flags |= CKSECONDARYANIMATION_DOWARP;
@@ -775,8 +826,8 @@ static nmo_status_t character_process_secondary(nmo_engine_t *engine, eng_charac
             if (!eng_animation_next_frame(engine,entry->warper,delta,&next)) return NMO_ERR_VALIDATION_FAILED;
             bool live = false;
             if (entry->track != 0) {
-                bool stopped = eng_animation_playback_state(engine,runtime->active) == NULL;
-                nmo_object_id_t target = stopped ? entry->track : runtime->active;
+                bool stopped = eng_animation_playback_state(engine,ch_active(engine, runtime)) == NULL;
+                nmo_object_id_t target = stopped ? entry->track : ch_active(engine, runtime);
                 if (character_owned_keyed(engine,runtime,target) && target != entry->warper) {
                     const nmo_animation_state_t *state = eng_animation_playback_state(engine,target);
                     bool linked = (warp->flags & CKANIMATION_LINKTOFRAMERATE) != 0;
@@ -875,61 +926,61 @@ nmo_status_t eng_character_process(nmo_engine_t *engine, nmo_object_id_t charact
     if (!isfinite(delta) || delta < 0) return NMO_ERR_INVALID_ARGUMENT;
     eng_character_t *runtime = character_runtime(engine, character);
     if (runtime == NULL) return NMO_ERR_INVALID_ARGUMENT;
-    runtime->active = eng_character_active_animation(engine, character);
-    runtime->next = eng_character_next_animation(engine, character);
-    const nmo_animation_state_t *source = eng_animation_playback_state(engine, runtime->active);
+    ch_set(engine, runtime, CH_ACTIVE, eng_character_active_animation(engine, character));
+    ch_set(engine, runtime, CH_NEXT, eng_character_next_animation(engine, character));
+    const nmo_animation_state_t *source = eng_animation_playback_state(engine, ch_active(engine, runtime));
     if (source == NULL) {
-        runtime->active = runtime->next;
+        ch_set(engine, runtime, CH_ACTIVE, ch_next(engine, runtime));
         character_align(engine, runtime);
-        runtime->next = 0;
+        ch_set(engine, runtime, CH_NEXT, 0);
     } else {
         float current, next;
         float length = eng_animation_length(source);
         bool reverse = (source->flags & CKANIMATION_LINKTOFRAMERATE) && source->frame_rate < 0;
         bool interruptible = (source->flags & CKANIMATION_CANBEBREAK) != 0;
-        if (!isfinite(length) || length < 0 || !eng_animation_frame(engine, runtime->active, &current) || !isfinite(current)) return NMO_ERR_VALIDATION_FAILED;
+        if (!isfinite(length) || length < 0 || !eng_animation_frame(engine, ch_active(engine, runtime), &current) || !isfinite(current)) return NMO_ERR_VALIDATION_FAILED;
         if (current == length && !interruptible && !reverse) {
             character_align(engine, runtime);
-            runtime->active = runtime->next;
-            runtime->next = 0;
-            if (runtime->active != 0) {
-                if (character_keyed(engine, runtime->active)) eng_keyed_animation_center(engine, runtime->active, runtime->frame_dest);
-                eng_animation_set_frame(engine, runtime->active, (length != 0 ? fmodf(current,length) : current)+runtime->frame_dest);
+            ch_set(engine, runtime, CH_ACTIVE, ch_next(engine, runtime));
+            ch_set(engine, runtime, CH_NEXT, 0);
+            if (ch_active(engine, runtime) != 0) {
+                if (character_keyed(engine, ch_active(engine, runtime))) eng_keyed_animation_center(engine, ch_active(engine, runtime), runtime->frame_dest);
+                eng_animation_set_frame(engine, ch_active(engine, runtime), (length != 0 ? fmodf(current,length) : current)+runtime->frame_dest);
             }
         } else {
-            if (!eng_animation_next_frame(engine, runtime->active, delta, &next)) return NMO_ERR_VALIDATION_FAILED;
+            if (!eng_animation_next_frame(engine, ch_active(engine, runtime), delta, &next)) return NMO_ERR_VALIDATION_FAILED;
             bool ended = reverse ? next < 0 : next >= length;
-            if (ended && (reverse || interruptible || runtime->next != 0)) {
-                nmo_object_id_t previous = runtime->active;
+            if (ended && (reverse || interruptible || ch_next(engine, runtime) != 0)) {
+                nmo_object_id_t previous = ch_active(engine, runtime);
                 character_terminal(engine, runtime, current, reverse ? 0 : length);
-                runtime->active = runtime->next;
-                runtime->next = 0;
-                const nmo_animation_state_t *target = eng_animation_playback_state(engine, runtime->active);
+                ch_set(engine, runtime, CH_ACTIVE, ch_next(engine, runtime));
+                ch_set(engine, runtime, CH_NEXT, 0);
+                const nmo_animation_state_t *target = eng_animation_playback_state(engine, ch_active(engine, runtime));
                 if (target != NULL) {
                     float remaining = !reverse && length > 0 ? next-length : next;
                     remaining = character_remainder(source, target, remaining, next-current, delta);
                     float entry = runtime->frame_dest;
-                    if (reverse && runtime->active == previous && entry == 0 &&
+                    if (reverse && ch_active(engine, runtime) == previous && entry == 0 &&
                         (target->flags & CKANIMATION_LINKTOFRAMERATE) && target->frame_rate < 0) entry = eng_animation_length(target);
                     if (reverse) {
                         float target_length = eng_animation_length(target);
-                        eng_animation_set_current_step(engine, runtime->active, target_length != 0 ? entry/target_length : 0);
+                        eng_animation_set_current_step(engine, ch_active(engine, runtime), target_length != 0 ? entry/target_length : 0);
                     }
-                    if (character_keyed(engine, runtime->active)) eng_keyed_animation_center(engine, runtime->active, entry);
-                    eng_animation_set_frame(engine, runtime->active, entry+remaining);
-                    if (character_keyed(engine, runtime->active)) {
+                    if (character_keyed(engine, ch_active(engine, runtime))) eng_keyed_animation_center(engine, ch_active(engine, runtime), entry);
+                    eng_animation_set_frame(engine, ch_active(engine, runtime), entry+remaining);
+                    if (character_keyed(engine, ch_active(engine, runtime))) {
                         character_root_position(engine, runtime);
                         float center = reverse ? 0 : entry+remaining;
-                        if (reverse) eng_animation_frame(engine, runtime->active, &center);
-                        eng_keyed_animation_center(engine, runtime->active, center);
+                        if (reverse) eng_animation_frame(engine, ch_active(engine, runtime), &center);
+                        eng_keyed_animation_center(engine, ch_active(engine, runtime), center);
                     }
                 }
             } else {
                 if (ended) next = length;
-                eng_animation_set_frame(engine, runtime->active, next);
-                if (character_keyed(engine, runtime->active)) {
+                eng_animation_set_frame(engine, ch_active(engine, runtime), next);
+                if (character_keyed(engine, ch_active(engine, runtime))) {
                     character_root_position(engine, runtime);
-                    eng_keyed_animation_center(engine, runtime->active, next);
+                    eng_keyed_animation_center(engine, ch_active(engine, runtime), next);
                 }
             }
         }

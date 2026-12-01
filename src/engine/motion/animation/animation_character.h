@@ -18,13 +18,16 @@ typedef struct eng_secondary_animation {
     eng_secondary_gate_t gate, warp_gate;
 } eng_secondary_animation_t;
 
+/* A CKCharacter's playback as the module keeps it: the transition it is in, its animations and
+   its secondary animations. Its root body part, floor reference, active and next animation are
+   the world's CKCharacter references, and its automatic processing its entity's
+   CK_3DENTITY_CHARACTERDOPROCESS flag. */
 typedef struct eng_character {
-    nmo_object_id_t id, root, floor, active, next;
+    nmo_object_id_t id;
     nmo_object_id_t warper, source;
     float frame_dest;
     float frame_src;
     uint32_t transition_mode;
-    bool automatic;
     ENG_VEC(nmo_object_id_t) animations;
     ENG_VEC(eng_secondary_animation_t) secondary;
     ENG_VEC(nmo_object_id_t) secondary_warpers;
