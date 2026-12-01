@@ -1210,7 +1210,7 @@ static nmo_chunk_t *chunk_clone_recursive(const nmo_chunk_t *src,
     clone->chunk_version = src->chunk_version;
     clone->chunk_class_id = src->chunk_class_id;
     clone->chunk_options = src->chunk_options;
-    clone->file_context = src->file_context;
+    clone->file_context = NULL;
     clone->uncompressed_size = src->uncompressed_size;
     clone->compressed_size = src->compressed_size;
     clone->is_compressed = src->is_compressed;

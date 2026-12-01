@@ -7,6 +7,7 @@
 #include "core/nmo_guid.h"
 #include "core/nmo_hash.h"
 #include "document/nmo_document.h"
+#include "document/nmo_document_load.h"
 #include "format/nmo_chunk_api.h"
 #include "format/nmo_chunk_residue.h"
 #include "format/nmo_object.h"
@@ -2105,6 +2106,29 @@ static bool build_lookup(const graph_side_t *g1,
     return true;
 }
 
+static bool document_lacks_needed_chunks_for_diff(
+    const nmo_document_t *document,
+    const nmo_object_repository_t *repo,
+    const nmo_type_registry_t *registry)
+{
+    if (!document || nmo_document_has_source_chunks(document)) {
+        return false;
+    }
+    if (!repo) {
+        return true;
+    }
+    const size_t count = nmo_object_repository_get_count(repo);
+    for (size_t i = 0; i < count; ++i) {
+        const nmo_object_t *obj = nmo_object_repository_get_by_index(repo, i);
+        if (obj == NULL) continue;
+        const nmo_type_descriptor_t *type = resolve_object_type(registry, obj);
+        if (nmo_object_get_state(obj) == NULL || type == NULL || !nmo_type_has_reflection(type)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 nmo_status_t nmo_diff_objects(
     const nmo_document_t *document1,
     const nmo_document_t *document2,
@@ -2118,17 +2142,25 @@ nmo_status_t nmo_diff_objects(
     }
     memset(result, 0, sizeof(*result));
 
-    nmo_diff_config_t cfg = config ? *config : nmo_diff_config_default();
-    if (cfg.min_similarity < 0.0f) cfg.min_similarity = 0.0f;
-    if (cfg.min_similarity > 1.0f) cfg.min_similarity = 1.0f;
-    if (cfg.rename_similarity < 0.0f) cfg.rename_similarity = 0.0f;
-    if (cfg.rename_similarity > 1.0f) cfg.rename_similarity = 1.0f;
-
     ctx1 = nmo_document_get_context(document1);
     ctx2 = nmo_document_get_context(document2);
     if (!ctx1 || !ctx2) {
         return NMO_ERR_INVALID_STATE;
     }
+    if (document_lacks_needed_chunks_for_diff(
+            document1, nmo_document_internal_repository(document1),
+            nmo_context_get_type_registry(ctx1)) ||
+        document_lacks_needed_chunks_for_diff(
+            document2, nmo_document_internal_repository(document2),
+            nmo_context_get_type_registry(ctx2))) {
+        return NMO_ERR_INVALID_STATE;
+    }
+
+    nmo_diff_config_t cfg = config ? *config : nmo_diff_config_default();
+    if (cfg.min_similarity < 0.0f) cfg.min_similarity = 0.0f;
+    if (cfg.min_similarity > 1.0f) cfg.min_similarity = 1.0f;
+    if (cfg.rename_similarity < 0.0f) cfg.rename_similarity = 0.0f;
+    if (cfg.rename_similarity > 1.0f) cfg.rename_similarity = 1.0f;
 
     nmo_allocator_t default_allocator = nmo_allocator_default();
     nmo_allocator_t *allocator = nmo_context_get_allocator(ctx1);

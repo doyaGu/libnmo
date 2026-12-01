@@ -20,8 +20,10 @@
 #include "nmo_reference_resolver.h"
 #include "object/nmo_shadow_storage.h"
 #include "format/nmo_data.h"
+#include "format/nmo_chunk_context.h"
 #include "format/nmo_chunk_pool.h"
 #include "format/nmo_header1.h"
+#include "format/nmo_id_remap.h"
 #include "extension/nmo_behavior_registry.h"
 #include "object/nmo_ref_graph.h"
 #include "object/nmo_manager_guids.h"
@@ -72,6 +74,24 @@ nmo_document_t *nmo_document_create(nmo_context_t *ctx, const nmo_document_desc_
     return document;
 }
 
+static void clone_bind_chunk_file_context_recursive(
+    nmo_chunk_t *chunk,
+    const nmo_chunk_file_context_t *file_ctx)
+{
+    if (chunk == NULL) {
+        return;
+    }
+    if ((chunk->chunk_options & NMO_CHUNK_OPTION_FILE) != 0) {
+        chunk->file_context = file_ctx;
+    }
+    nmo_chunk_t **subs = chunk->chunks.count > 0
+        ? NMO_ARENA_ARRAY_DATA(nmo_chunk_t *, &chunk->chunks)
+        : NULL;
+    for (size_t i = 0; i < chunk->chunks.count; ++i) {
+        clone_bind_chunk_file_context_recursive(subs[i], file_ctx);
+    }
+}
+
 /* One object of a clone: the same identity, name, flags, chunk and state. */
 static nmo_status_t clone_object(nmo_document_t *document, const nmo_type_registry_t *types,
                                  const nmo_object_t *source)
@@ -92,13 +112,18 @@ static nmo_status_t clone_object(nmo_document_t *document, const nmo_type_regist
     const nmo_type_descriptor_t *type = nmo_type_query_find_for_object(types, source);
     bool copied = false;
     if (status == NMO_OK && source->state != NULL && source->state_size > 0) {
-        status = nmo_object_alloc_state(copy, source->state_size);
-        if (status == NMO_OK) {
-            if (type != NULL && type->vtable != NULL && type->vtable->copy != NULL) {
-                status = type->vtable->copy(source->state, copy->state, type, document->arena);
-                copied = status == NMO_OK;
-            } else {
-                memcpy(copy->state, source->state, source->state_size);
+        if (type != NULL && type->vtable != NULL && type->vtable->copy == NULL &&
+            type->vtable->destroy != NULL) {
+            status = NMO_ERR_NOT_SUPPORTED;
+        } else {
+            status = nmo_object_alloc_state(copy, source->state_size);
+            if (status == NMO_OK) {
+                if (type != NULL && type->vtable != NULL && type->vtable->copy != NULL) {
+                    status = type->vtable->copy(source->state, copy->state, type, document->arena);
+                    copied = status == NMO_OK;
+                } else {
+                    memcpy(copy->state, source->state, source->state_size);
+                }
             }
         }
     }
@@ -127,10 +152,33 @@ nmo_status_t nmo_document_clone(nmo_context_t *ctx, const nmo_document_t *source
         const nmo_object_t *object = nmo_object_repository_get_by_index(from, i);
         if (object != NULL) status = clone_object(document, types, object);
     }
+    if (status == NMO_OK && source->deferred_object_states && count > 0) {
+        nmo_id_remap_t *remap = nmo_id_remap_create(document->arena);
+        nmo_chunk_file_context_t *file_ctx = (nmo_chunk_file_context_t *)nmo_arena_alloc(
+            document->arena, sizeof(nmo_chunk_file_context_t), _Alignof(nmo_chunk_file_context_t));
+        if (remap == NULL || file_ctx == NULL) {
+            status = NMO_ERR_NOMEM;
+        } else {
+            file_ctx->file_to_runtime = remap;
+            file_ctx->runtime_to_file = NULL;
+            file_ctx->ref_tokens = nmo_object_repository_ref_tokens(document->repository);
+            for (size_t i = 0; i < count && status == NMO_OK; ++i) {
+                nmo_object_t *cloned = nmo_object_repository_get_by_index(document->repository, i);
+                if (cloned != NULL) {
+                    status = nmo_id_remap_add(remap, (nmo_object_id_t)i, cloned->id);
+                    if (status == NMO_OK) {
+                        clone_bind_chunk_file_context_recursive(cloned->chunk, file_ctx);
+                    }
+                }
+            }
+        }
+    }
     if (status != NMO_OK) {
         nmo_document_release(document);
         return status;
     }
+    document->partial_load = source->partial_load;
+    document->deferred_object_states = source->deferred_object_states;
     /* Its objects have no chunks either */
     document->chunks_discarded = source->chunks_discarded;
     *out_document = document;

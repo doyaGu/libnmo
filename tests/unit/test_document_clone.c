@@ -13,6 +13,7 @@
 
 #include <string.h>
 #include "../../src/document/document_internal.h"
+#include "../../src/document/nmo_deserializer.h"
 
 #define CLONE_FIXTURE "data/Ballance/Camera.nmo"
 
@@ -137,9 +138,38 @@ TEST(document_clone, rejects_missing_arguments)
     nmo_context_release(ctx);
 }
 
+TEST(document_clone, isolates_deferred_object_states_from_released_source)
+{
+    TEST_REQUIRE_FILE(CLONE_FIXTURE);
+    nmo_context_t *ctx = nmo_context_create(NULL);
+    ASSERT_NOT_NULL(ctx);
+
+    nmo_load_options_t options = nmo_load_options_default();
+    options.profile = NMO_LOAD_PROFILE_OBJECTS;
+    nmo_document_t *source = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, CLONE_FIXTURE, &options, NULL, &source));
+    ASSERT_TRUE(nmo_document_is_partial_load(source));
+
+    nmo_document_t *clone = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_clone(ctx, source, NULL, &clone));
+    nmo_document_release(source);
+    ASSERT_TRUE(nmo_document_is_partial_load(clone));
+
+    const size_t count = nmo_document_object_count(clone);
+    ASSERT_TRUE(count > 0u);
+    for (size_t i = 0; i < count; ++i) {
+        nmo_object_id_t id = nmo_document_object_at(clone, i);
+        ASSERT_EQ(NMO_OK, nmo_document_load_object_state(clone, id));
+    }
+
+    nmo_document_release(clone);
+    nmo_context_release(ctx);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(document_clone, copies_every_object_in_order);
     REGISTER_TEST(document_clone, is_independent_of_its_source);
     REGISTER_TEST(document_clone, uses_its_context_and_allocator_without_file_state);
     REGISTER_TEST(document_clone, rejects_missing_arguments);
+    REGISTER_TEST(document_clone, isolates_deferred_object_states_from_released_source);
 TEST_MAIN_END()
