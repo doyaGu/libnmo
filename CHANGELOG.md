@@ -139,6 +139,13 @@ The objects an engine runs live in a world, an entity-component store whose publ
   `nmo_engine_options_t.files` for an engine's loads and **a new second parameter of
   `nmo_engine_module_cache_create()`** for a cache's (NULL: the defaults). `nmo behavior
   run --keep-chunks` keeps them.
+- **CKSprite3D's state has CK's runtime form:** `nmo_sprite3d_state_t`'s `box_min` and
+  `box_max` (the sprite's local box in x and y, which keeps a negative size's sign) replace
+  `half_width` and `half_height`, in JSON and Lua too. Loading builds the box as
+  `RCKSprite3D::Load` does and saving writes half its extent; the half size a file held is
+  written back while the box is unchanged, so unchanged files keep their bytes.
+  `nmo_sprite3d_state_set_size()`, `nmo_sprite3d_state_set_offset()` and
+  `nmo_sprite3d_state_size()` are CK's SetSize, SetOffset and GetSize on the state.
 
 ### Added - Games from a manifest
 
@@ -311,6 +318,9 @@ The objects an engine runs live in a world, an entity-component store whose publ
   light's range and target as they are now, as CK's do; they returned what the file saved,
   missing what blocks had set since. A light's state is the world's alone (the engine kept a
   copy of its own), so a destroyed light has no settings (`nmo_engine_light_get()` is false).
+- A 3D sprite whose material was destroyed has no material, as CK clears the reference;
+  CKMaterialGetMaterialSprite3D and `nmo_engine_sprite3d_get()` returned the destroyed
+  material's ID. A sprite's state is the world's alone (the engine kept a copy of its own).
 - A strict delete checks the objects that stay before it destroys anything; a check that fails
   after the destroy only warns. Before, an edit transaction rolled back after a failed delete
   wrote into the freed objects.
