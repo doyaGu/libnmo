@@ -131,11 +131,6 @@ const char *eng_sprite_text_get(const nmo_engine_t *engine, nmo_object_id_t id)
     if (engine == NULL || id == 0) {
         return NULL;
     }
-    for (size_t i = 0; i < engine->entities2d.sprite_texts.count; i++) {
-        if (engine->entities2d.sprite_texts.data[i].id == id) {
-            return engine->entities2d.sprite_texts.data[i].text;
-        }
-    }
     const nmo_spritetext_state_t *state =
         (const nmo_spritetext_state_t *)nmo_world_get(engine->world, id, NMO_CID_SPRITETEXT);
     return state != NULL ? state->text_content : NULL;

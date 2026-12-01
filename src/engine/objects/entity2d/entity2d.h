@@ -28,7 +28,9 @@ typedef struct eng_sprite_text_owned {
 typedef struct eng_entities2d {
     ENG_VEC(eng_2d_extents_t) extents;
     eng_map_t extents_map;
-    /* The texts CKSpriteText::SetText gave sprite texts at run time, which their states point at */
+    /* The texts CKSpriteText::SetText gave sprite texts at run time, which their world states
+       point at: the module owns them so that each new text frees the one before (the world's
+       arena frees nothing before the world goes) */
     ENG_VEC(eng_sprite_text_owned_t) sprite_texts;
 } eng_entities2d_t;
 
@@ -52,7 +54,7 @@ size_t eng_2d_children(const nmo_engine_t *engine, nmo_object_id_t parent, nmo_o
 /* The extents the entity's last render left (zero before it rendered) */
 nmo_rect_t eng_2d_extents(const nmo_engine_t *engine, nmo_object_id_t id);
 
-/* CKSpriteText::GetText: the runtime text override or the file's text */
+/* CKSpriteText::GetText: the world's text (the file's, or the one SetText gave) */
 const char *eng_sprite_text_get(const nmo_engine_t *engine, nmo_object_id_t id);
 /* CKSpriteText::SetText: the text its state holds from now on (copied); false for no sprite text */
 bool eng_sprite_text_set(nmo_engine_t *engine, nmo_object_id_t id, const char *text);
