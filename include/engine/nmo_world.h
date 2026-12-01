@@ -15,10 +15,10 @@
  * engine's world (nmo_engine_world) does: there the engine adds, loads and
  * removes the objects (load, create, copy and destroy them through the engine,
  * not on its world), and the objects' components are read and written here.
- * A behavior graph object (behavior, IO, link, parameter input, operation,
- * parameter local) that a file loaded keeps its state in the document the
- * engine reads: its layers answer NULL. One made or copied at run time has
- * its state here.
+ * A loaded behavior graph or parameter object (behavior, IO, link, parameter
+ * input, operation, parameter local, parameter output, parameter) keeps its
+ * state in the document the engine reads: its layers answer NULL. One made or
+ * copied at run time has its state here.
  *
  * A world belongs to one thread. Pointers and rows it hands out stay valid
  * until the object is removed, or until an object is added to the same class

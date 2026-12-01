@@ -209,7 +209,11 @@ bool eng_character_set_automatic(nmo_engine_t *engine, nmo_object_id_t character
     if (automatic && index < 0) {
         eng_object_t *entry = NULL;
         index = (int32_t)engine->objects.count;
-        if (!ENG_RUNTIME_PUSH(engine, engine->objects, entry) || !eng_map_put(&engine->object_map,character,index)) return false;
+        if (!ENG_RUNTIME_PUSH(engine, engine->objects, entry)) return false;
+        if (!eng_map_put(&engine->object_map, character, index)) {
+            engine->objects.count--;
+            return false;
+        }
         entry->id = character;
         entry->priority = ((const nmo_beobject_state_t *)character_state(engine,character))->priority;
         entry->order = (uint32_t)index;
@@ -261,8 +265,12 @@ static nmo_status_t load_characters(nmo_engine_t *engine, void *manager_state, c
             const nmo_beobject_state_t *state = nmo_world_get(engine->world, runtime_id, NMO_CID_BEOBJECT);
             eng_object_t *entry = NULL;
             int32_t index = (int32_t)engine->objects.count;
-            if (state == NULL || !ENG_RUNTIME_PUSH(engine, engine->objects, entry) ||
-                !eng_map_put(&engine->object_map, runtime_id, index)) {
+            if (state == NULL || !ENG_RUNTIME_PUSH(engine, engine->objects, entry)) {
+                status = NMO_ERR_NOMEM;
+                break;
+            }
+            if (!eng_map_put(&engine->object_map, runtime_id, index)) {
+                engine->objects.count--;
                 status = NMO_ERR_NOMEM;
                 break;
             }

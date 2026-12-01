@@ -113,8 +113,9 @@ nmo_status_t eng_module_open(nmo_engine_t *engine, nmo_document_t *document, int
 nmo_status_t eng_module_open_host(nmo_engine_t *engine, nmo_document_t *document);
 #ifdef NMO_ENGINE_GUARD_DOCUMENTS
 /* NMO_ENGINE_GUARD_DOCUMENTS: take a module's document fingerprint when it opens; at
-   nmo_engine_destroy a changed document aborts */
+   window load and nmo_engine_destroy a changed document aborts */
 void eng_module_guard_open(nmo_engine_t *engine, eng_module_t *module);
+void eng_module_guard_check(const nmo_engine_t *engine, const eng_module_t *module, size_t index);
 #endif
 void eng_free_modules(nmo_engine_t *engine);
 /* A range of runtime IDs can borrow another module's repository and document. */
@@ -148,9 +149,9 @@ size_t eng_objects_of_class(nmo_engine_t *engine, uint32_t class_id, nmo_object_
 /* The document object of engine ID `id`, as it was loaded; NULL for an object the world does not
    have (destroyed or discarded: its document keeps it) or one in no document */
 nmo_object_t *eng_find_object(const nmo_engine_t *engine, nmo_object_id_t id);
-/* The engine's world: its own storage, which keeps no state for the rows of the behavior graph's
-   classes (behaviors, behavior IOs and links, parameter inputs, parameter operations, parameter
-   locals) a file loads */
+/* The engine's world: its own storage, which keeps no state for loaded rows of the 8 behavior
+   graph and parameter classes (behaviors, behavior IOs and links, parameter inputs, parameter
+   operations, parameter locals, parameter outputs, and parameters) */
 nmo_status_t eng_world_open(nmo_engine_t *engine);
 /* The state as `layer` of object `id` of a behavior graph class: the world's for one made or
    copied at run time (*out_module NULL: it holds engine IDs), else its document's, and in

@@ -94,7 +94,7 @@ void eng_module_guard_open(nmo_engine_t *engine, eng_module_t *module)
 }
 
 /* The engine never writes a document it reads: one that changed while it ran aborts */
-static void guard_check(const nmo_engine_t *engine, const eng_module_t *module, size_t index)
+void eng_module_guard_check(const nmo_engine_t *engine, const eng_module_t *module, size_t index)
 {
     if (module->document == NULL || document_fingerprint(engine->types, module->document) == module->guard) {
         return;
@@ -127,7 +127,7 @@ void eng_free_modules(nmo_engine_t *engine)
             nmo_script_model_destroy(module->model);
         }
 #ifdef NMO_ENGINE_GUARD_DOCUMENTS
-        guard_check(engine, module, i);
+        eng_module_guard_check(engine, module, i);
 #endif
         free_world_model(engine, module);
         eng_storage_free(engine->region_storage, module->message_types);

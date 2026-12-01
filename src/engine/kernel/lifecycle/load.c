@@ -197,7 +197,13 @@ static nmo_status_t module_open(nmo_engine_t *engine, nmo_document_t *document, 
     module->limit = offset + highest;
     module->first_local = 1;
     module->last_local = highest;
+#ifdef NMO_ENGINE_GUARD_DOCUMENTS
+    eng_module_guard_open(engine, &engine->modules.data[index]);
+#endif
     nmo_status_t status = eng_world_load_window(engine, index);
+#ifdef NMO_ENGINE_GUARD_DOCUMENTS
+    eng_module_guard_check(engine, &engine->modules.data[index], (size_t)index);
+#endif
     if (status == NMO_OK) {
         status = nmo_script_model_build(document, engine->region_storage, &engine->modules.data[index].model);
     }
@@ -208,9 +214,6 @@ static nmo_status_t module_open(nmo_engine_t *engine, nmo_document_t *document, 
         status = module_map_attributes(engine, &engine->modules.data[index], document, first);
     }
     if (status == NMO_OK) status = module_load_behavior_budget(engine, document);
-#ifdef NMO_ENGINE_GUARD_DOCUMENTS
-    eng_module_guard_open(engine, &engine->modules.data[index]);
-#endif
     if (out_module != NULL) {
         *out_module = index;
     }
@@ -261,14 +264,12 @@ nmo_object_id_t eng_create_object(nmo_engine_t *engine, uint32_t class_id, const
 {
     nmo_object_id_t id = eng_create_runtime_object(engine, class_id, name);
     if (id == 0) return 0;
-    if (class_id == NMO_CID_DATAARRAY && eng_add_array(engine, id) != NMO_OK) {
-        return 0;
-    }
-    if (class_id == NMO_CID_GROUP && eng_add_group(engine, id) != NMO_OK) {
-        return 0;
-    }
-    if (nmo_type_registry_is_class_derived_from(engine->types, class_id, NMO_CID_3DENTITY) &&
-        eng_add_entity(engine, id) != NMO_OK) {
+    if ((class_id == NMO_CID_DATAARRAY && eng_add_array(engine, id) != NMO_OK) ||
+        (class_id == NMO_CID_GROUP && eng_add_group(engine, id) != NMO_OK) ||
+        (nmo_type_registry_is_class_derived_from(engine->types, class_id, NMO_CID_3DENTITY) &&
+         eng_add_entity(engine, id) != NMO_OK)) {
+        eng_destroy_object_now(engine, id);
+        (void)eng_discard_object(engine, id);
         return 0;
     }
     eng_add_to_level_scene(engine, id);
@@ -308,7 +309,13 @@ static nmo_status_t module_load(nmo_engine_t *engine, const char *path, int32_t 
         module->limit = offset + shared->highest_id;
         module->first_local = 1;
         module->last_local = shared->highest_id;
+#ifdef NMO_ENGINE_GUARD_DOCUMENTS
+        eng_module_guard_open(engine, &engine->modules.data[index]);
+#endif
         status = eng_world_load_window(engine, index);
+#ifdef NMO_ENGINE_GUARD_DOCUMENTS
+        eng_module_guard_check(engine, &engine->modules.data[index], (size_t)index);
+#endif
         if (status == NMO_OK) {
             status = module_map_message_list(engine, &engine->modules.data[index],
                                              shared->message_names, shared->message_name_count, first);
@@ -320,9 +327,6 @@ static nmo_status_t module_load(nmo_engine_t *engine, const char *path, int32_t 
         if (status == NMO_OK && shared->has_behavior_budget && !engine->iteration_budget_override) {
             engine->options.max_iterations = shared->behavior_budget;
         }
-#ifdef NMO_ENGINE_GUARD_DOCUMENTS
-        eng_module_guard_open(engine, &engine->modules.data[index]);
-#endif
         if (out_module != NULL) {
             *out_module = index;
         }

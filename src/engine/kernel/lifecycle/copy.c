@@ -517,8 +517,13 @@ nmo_object_id_t eng_create_related_object_with_options(nmo_engine_t *engine, nmo
     if (module == NULL) return 0;
     nmo_object_id_t id = 0;
     int32_t range = eng_world_module_take(engine, module->owner, 1, &id);
-    if (range < 0 || !eng_add_new_object(engine, id, class_id, name) ||
-        eng_world_module_model(engine, range) != NMO_OK || eng_load_range(engine, range, id, id) != NMO_OK) {
+    if (range < 0 || !eng_add_new_object(engine, id, class_id, name)) {
+        return 0;
+    }
+    if (eng_world_module_model(engine, range) != NMO_OK ||
+        eng_load_range(engine, range, id, id) != NMO_OK) {
+        eng_destroy_object_now(engine, id);
+        (void)eng_discard_object(engine, id);
         return 0;
     }
     if (dynamic) eng_mark_dynamic(engine,id);
