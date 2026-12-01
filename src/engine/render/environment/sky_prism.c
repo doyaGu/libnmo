@@ -6,7 +6,7 @@
 #include <math.h>
 #include <string.h>
 
-static eng_mesh_t *sky_prism_make(nmo_engine_t *engine, const char *name,
+static nmo_object_id_t sky_prism_make(nmo_engine_t *engine, const char *name,
                                  const nmo_engine_sky_prism_geometry_t *geometry)
 {
     int32_t sides = geometry->sides;
@@ -20,14 +20,11 @@ static eng_mesh_t *sky_prism_make(nmo_engine_t *engine, const char *name,
     }
     int32_t side_vertices = 4 + (top ? 3 : 0) + (bottom ? 3 : 0);
     int32_t side_faces = 2 + (top ? 1 : 0) + (bottom ? 1 : 0);
-    eng_mesh_t *mesh = eng_sky_mesh_create(engine, name, sides * side_vertices,
-        sides * side_faces, sides + (top ? 1 : 0) + (bottom ? 1 : 0));
-    if (mesh == NULL) {
-        return NULL;
-    }
-    if (mesh->vertices == NULL || mesh->colors == NULL || mesh->indices == NULL ||
-        mesh->faces == NULL || mesh->materials == NULL) {
-        return mesh;
+    nmo_mesh_state_t *mesh = NULL;
+    nmo_object_id_t id = eng_sky_mesh_create(engine, name, sides * side_vertices,
+        sides * side_faces, sides + (top ? 1 : 0) + (bottom ? 1 : 0), &mesh);
+    if (id == 0) {
+        return 0;
     }
     const float r = sinf(pi / 4.0f);
     nmo_vertex_t *vx = mesh->vertices;
@@ -73,7 +70,7 @@ static eng_mesh_t *sky_prism_make(nmo_engine_t *engine, const char *name,
     for (int32_t side = 0; side < sides; side++) {
         const int32_t faces[2][3] = {{c, a, bb}, {c, d, a}};
         for (int k = 0; k < 2; k++, f++) {
-            memcpy(&mesh->indices[f * 3], (uint16_t[3]){(uint16_t)faces[k][0], (uint16_t)faces[k][1],
+            memcpy(&mesh->face_vertex_indices[f * 3], (uint16_t[3]){(uint16_t)faces[k][0], (uint16_t)faces[k][1],
                                                          (uint16_t)faces[k][2]},
                    3 * sizeof(uint16_t));
             mesh->faces[f].material_group_idx = (uint32_t)side;
@@ -83,15 +80,16 @@ static eng_mesh_t *sky_prism_make(nmo_engine_t *engine, const char *name,
             if (cap == 0 ? !top : !bottom) {
                 continue;
             }
-            mesh->indices[f * 3] = (uint16_t)a;
-            mesh->indices[f * 3 + 1] = (uint16_t)bb;
-            mesh->indices[f * 3 + 2] = (uint16_t)c;
+            mesh->face_vertex_indices[f * 3] = (uint16_t)a;
+            mesh->face_vertex_indices[f * 3 + 1] = (uint16_t)bb;
+            mesh->face_vertex_indices[f * 3 + 2] = (uint16_t)c;
             mesh->faces[f].material_group_idx = (uint32_t)(sides + (cap == 1 && top ? 1 : 0));
             f++;
             a += 3, bb += 3, c += 3, d += 3;
         }
     }
-    return mesh;
+    nmo_mesh_update_bounding_volumes(mesh);
+    return id;
 }
 
 static scene_prism_t *sky_prism(nmo_engine_block_t *block)
@@ -136,46 +134,38 @@ void nmo_engine_block_set_sky_prism_orientation(nmo_engine_block_t *block, nmo_o
 void nmo_engine_block_build_sky_prism(nmo_engine_block_t *block, const char *name,
     const nmo_engine_sky_prism_geometry_t *geometry)
 {
-    const eng_mesh_t *mesh = geometry->sides > 0 ? sky_prism_make(block->engine, name, geometry) : NULL;
+    nmo_object_id_t mesh = geometry->sides > 0 ? sky_prism_make(block->engine, name, geometry) : 0;
     scene_prism_t *prism = sky_prism(block);
     if (prism != NULL) {
-        prism->mesh = mesh != NULL ? mesh->id : 0;
+        prism->mesh = mesh;
     }
 }
 
-static eng_mesh_t *sky_prism_mesh(nmo_engine_block_t *block)
+/* The prism's mesh, 0 for none */
+static nmo_object_id_t sky_prism_mesh(nmo_engine_block_t *block)
 {
     const scene_prism_t *prism = sky_prism(block);
-    return prism != NULL ? eng_render_mesh(block->engine, prism->mesh) : NULL;
+    return prism != NULL && eng_mesh_state(block->engine, prism->mesh) != NULL ? prism->mesh : 0;
 }
 
 bool nmo_engine_block_update_sky_prism_materials(nmo_engine_block_t *block, int first_input)
 {
-    eng_mesh_t *mesh = sky_prism_mesh(block);
-    if (mesh == NULL || mesh->materials == NULL || mesh->colors == NULL) {
+    nmo_object_id_t mesh = sky_prism_mesh(block);
+    if (mesh == 0) {
         return false;
     }
-    const int32_t count = mesh->material_count;
-    nmo_object_id_t *materials = mesh->materials;
+    const int32_t count = (int32_t)eng_mesh_state(block->engine, mesh)->material_group_count;
     for (int32_t m = 0; m < count; m++) {
-        materials[m] = nmo_engine_block_get_input_object(block, first_input + m);
+        eng_mesh_set_group_material(block->engine, mesh, m, nmo_engine_block_get_input_object(block, first_input + m));
     }
     return true;
 }
 
 void nmo_engine_block_color_sky_prism(nmo_engine_block_t *block, uint32_t color)
 {
-    eng_mesh_t *mesh = sky_prism_mesh(block);
-    if (mesh == NULL || mesh->colors == NULL) {
-        return;
-    }
-    bool changed = false;
-    for (int32_t v = 0; v < mesh->vertex_count; v++) {
-        changed = changed || mesh->colors[v] != color;
-        mesh->colors[v] = color;
-    }
-    if (changed) {
-        mesh->version = eng_mesh_next_version(block->engine);
+    nmo_object_id_t mesh = sky_prism_mesh(block);
+    if (mesh != 0) {
+        eng_mesh_fill_colors(block->engine, mesh, color, NULL);
     }
 }
 

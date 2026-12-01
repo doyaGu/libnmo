@@ -219,21 +219,6 @@ fail:
 
 bool nmo_engine_mesh(const nmo_engine_t *engine, nmo_object_id_t mesh, nmo_engine_mesh_t *out)
 {
-    const eng_mesh_t *made = engine != NULL ? eng_render_mesh((nmo_engine_t *)engine, mesh) : NULL;
-    if (made != NULL && out != NULL) {
-        memset(out, 0, sizeof(*out));
-        out->vertex_count = made->vertex_count;
-        out->vertices = made->vertices;
-        out->colors = made->colors;
-        out->speculars = made->speculars;
-        out->version = made->version;
-        out->face_count = made->face_count;
-        out->indices = made->indices;
-        out->faces = made->faces;
-        out->material_count = made->material_count;
-        out->prelit = made->prelit;
-        return true;
-    }
     const nmo_mesh_state_t *state = engine != NULL ? eng_mesh_state(engine, mesh) : NULL;
     if (state == NULL || out == NULL) {
         return false;
@@ -265,10 +250,6 @@ bool nmo_engine_mesh(const nmo_engine_t *engine, nmo_object_id_t mesh, nmo_engin
 nmo_object_id_t nmo_engine_mesh_material(const nmo_engine_t *engine, nmo_object_id_t mesh,
                                          int32_t group)
 {
-    const eng_mesh_t *made = engine != NULL ? eng_render_mesh((nmo_engine_t *)engine, mesh) : NULL;
-    if (made != NULL) {
-        return group >= 0 && group < made->material_count ? made->materials[group] : 0;
-    }
     const eng_mesh_copy_t *copy = engine != NULL ? eng_mesh_copy_find(engine, mesh) : NULL;
     if (copy != NULL && copy->groups != NULL) {
         return group >= 0 && group < copy->group_count ? copy->groups[group] : 0;
@@ -774,7 +755,7 @@ float *eng_mesh_uvs(nmo_engine_t *engine, eng_mesh_copy_t *copy, int32_t channel
 }
 
 /*
- * A mesh's faces and group materials as blocks change them: a made mesh's
+ * A mesh's faces and group materials as blocks change them: 
  * own, or a file mesh copy's, copied from the file the first time.
  */
 typedef struct eng_mesh_groups {
@@ -782,18 +763,12 @@ typedef struct eng_mesh_groups {
     int32_t face_count;
     nmo_object_id_t **materials;
     int32_t *count;
-    uint32_t *version; /* NULL for a made mesh */
+    uint32_t *version;
     nmo_allocator_t *storage;
 } eng_mesh_groups_t;
 
 static bool eng_mesh_groups(nmo_engine_t *engine, nmo_object_id_t mesh, eng_mesh_groups_t *out)
 {
-    eng_mesh_t *made = eng_render_mesh(engine, mesh);
-    if (made != NULL) {
-        *out = (eng_mesh_groups_t){made->faces, made->face_count, &made->materials, &made->material_count,
-                                   NULL, engine->region_storage};
-        return true;
-    }
     const nmo_mesh_state_t *state = eng_mesh_state(engine, mesh);
     eng_mesh_copy_t *copy = state != NULL ? eng_mesh_copy(engine, mesh) : NULL;
     if (copy == NULL) {
@@ -916,11 +891,6 @@ bool eng_mesh_replace_material(nmo_engine_t *engine, nmo_object_id_t mesh, nmo_o
 
 bool eng_mesh_set_lit_mode(nmo_engine_t *engine, nmo_object_id_t mesh, int32_t mode)
 {
-    eng_mesh_t *made = eng_render_mesh(engine, mesh);
-    if (made != NULL) {
-        made->prelit = mode == 0;
-        return true;
-    }
     eng_mesh_copy_t *copy = eng_mesh_copy(engine, mesh);
     if (copy == NULL) {
         return false;
@@ -1115,30 +1085,10 @@ static nmo_status_t meshes_copy_values(nmo_engine_t *engine, nmo_object_id_t ori
     return (nmo_world_class(engine->world, original) != NMO_CID_MESH || eng_copy_mesh_values(engine, original, copy)) ? NMO_OK : NMO_ERR_NOMEM;
 }
 
-eng_mesh_t *eng_render_mesh(nmo_engine_t *engine, nmo_object_id_t id)
-{
-    for (size_t i = 0; id != 0 && i < engine->meshes.meshes.count; i++) {
-        if (engine->meshes.meshes.data[i].id == id) {
-            return &engine->meshes.meshes.data[i];
-        }
-    }
-    return NULL;
-}
-
 static void free_meshes(nmo_engine_t *engine, void *manager_state)
 {
     (void)manager_state;
     eng_meshes_t *meshes = &engine->meshes;
-    for (size_t i = 0; i < meshes->meshes.count; i++) {
-        eng_mesh_t *mesh = &meshes->meshes.data[i];
-        eng_storage_free(engine->region_storage, mesh->vertices);
-        eng_storage_free(engine->region_storage, mesh->colors);
-        eng_storage_free(engine->region_storage, mesh->speculars);
-        eng_storage_free(engine->region_storage, mesh->indices);
-        eng_storage_free(engine->region_storage, mesh->faces);
-        eng_storage_free(engine->region_storage, mesh->materials);
-    }
-    eng_storage_free(engine->region_storage, meshes->meshes.data);
     for (size_t i = 0; i < meshes->mesh_copies.count; i++) eng_release_mesh_copy(&meshes->mesh_copies.data[i]);
     eng_storage_free(engine->region_storage, meshes->mesh_copies.data);
 }
@@ -1148,12 +1098,35 @@ uint32_t eng_mesh_next_version(nmo_engine_t *engine)
     return ++engine->meshes.version;
 }
 
-eng_mesh_t *eng_engine_mesh_add(nmo_engine_t *engine, nmo_object_id_t id)
+bool eng_mesh_set_group_material(nmo_engine_t *engine, nmo_object_id_t mesh, int32_t group,
+                                 nmo_object_id_t material)
 {
-    eng_mesh_t *mesh = NULL;
-    if (id == 0 || !ENG_RUNTIME_PUSH(engine, engine->meshes.meshes, mesh)) return NULL;
-    mesh->id = id;
-    return mesh;
+    nmo_mesh_state_t *state = eng_mesh_state(engine, mesh) != NULL
+        ? nmo_world_get_mut(engine->world, mesh, NMO_CID_MESH) : NULL;
+    if (state == NULL || group < 0 || (uint32_t)group >= state->material_group_count) return false;
+    nmo_ref_t ref = nmo_ref_from_id(0);
+    state->material_groups[group].material =
+        material != 0 && nmo_world_ref_to(engine->world, mesh, material, &ref) ? ref : nmo_ref_from_id(0);
+    eng_mesh_copy_t *copy = eng_mesh_copy_find(engine, mesh);
+    if (copy != NULL && copy->groups != NULL && group < copy->group_count) copy->groups[group] = material;
+    return true;
+}
+
+bool eng_mesh_fill_colors(nmo_engine_t *engine, nmo_object_id_t mesh, uint32_t argb, const uint32_t *specular)
+{
+    const nmo_mesh_state_t *state = eng_mesh_state(engine, mesh);
+    eng_mesh_copy_t *copy = state != NULL && state->vertex_count > 0 ? eng_mesh_copy(engine, mesh) : NULL;
+    uint32_t *colors = copy != NULL ? eng_mesh_copy_colors(engine, copy) : NULL;
+    uint32_t *speculars = colors != NULL && specular != NULL ? eng_mesh_copy_speculars(engine, copy) : NULL;
+    if (colors == NULL || (specular != NULL && speculars == NULL)) return state != NULL && state->vertex_count == 0;
+    bool changed = false;
+    for (uint32_t v = 0; v < state->vertex_count; v++) {
+        changed = changed || colors[v] != argb || (speculars != NULL && speculars[v] != *specular);
+        colors[v] = argb;
+        if (speculars != NULL) speculars[v] = *specular;
+    }
+    if (changed) copy->version = eng_mesh_next_version(engine);
+    return true;
 }
 
 const eng_manager_desc_t eng_meshes_desc = {

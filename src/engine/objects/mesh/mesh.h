@@ -1,8 +1,8 @@
 /**
  * @file objects/mesh/mesh.h
  * @brief Meshes as blocks change them: the run time copies of file meshes,
- *        their channels, material groups and normals, meshes made at run
- *        time, and the meshes of a 3D entity (objects/mesh/meshes.c).
+ *        their channels, material groups and normals, and the meshes of a 3D
+ *        entity (objects/mesh/meshes.c).
  */
 
 #ifndef ENG_OBJECTS_MESH_MESH_H
@@ -13,21 +13,6 @@
 #include "engine/nmo_engine_render.h"
 #include "object/builtin/nmo_mesh_schemas.h"
 
-/* A mesh made at run time (TT Sky's), with what CKMesh would hold */
-typedef struct eng_mesh {
-    nmo_object_id_t id;
-    int32_t vertex_count;
-    nmo_vertex_t *vertices;
-    uint32_t *colors;
-    uint32_t *speculars; /* the prelit vertices' specular colors; NULL for black */
-    uint32_t version;    /* eng_mesh_next_version() when a block changes its colors */
-    int32_t face_count;
-    uint16_t *indices;
-    nmo_face_t *faces;
-    int32_t material_count;
-    nmo_object_id_t *materials;
-    bool prelit;
-} eng_mesh_t;
 /*
  * A file mesh as it is at run time: its vertices (with the normals CK
  * rebuilds on load when the file stored none) and colors, once a block
@@ -55,17 +40,20 @@ typedef struct eng_mesh_copy {
     uint32_t flags; /* VXMESH_FLAGS as blocks set them (wrap, forced transparency) */
 } eng_mesh_copy_t;
 
-/* The mesh module's state (the engine's meshes): the meshes the engine made, and the file meshes
-   blocks changed */
+/* The mesh module's state (the engine's meshes): the file meshes blocks changed */
 typedef struct eng_meshes {
-    ENG_VEC(eng_mesh_t) meshes;
     ENG_VEC(eng_mesh_copy_t) mesh_copies;
     uint32_t version; /* the last version a changed mesh took */
 } eng_meshes_t;
 /* The version a mesh a block just changed takes, so the frame redraws it from its data */
 uint32_t eng_mesh_next_version(nmo_engine_t *engine);
-/* A new mesh the engine makes, zeroed, for object `id`; NULL out of memory */
-eng_mesh_t *eng_engine_mesh_add(nmo_engine_t *engine, nmo_object_id_t id);
+/* Material group `group` takes `material` (0 for none), as a mesh made at run time sets it (the
+   sky's); false for no mesh or no such group */
+bool eng_mesh_set_group_material(nmo_engine_t *engine, nmo_object_id_t mesh, int32_t group,
+                                 nmo_object_id_t material);
+/* Every vertex takes color `argb`, and specular color `*specular` when given; a new version when
+   that changed something. False for no mesh or out of memory */
+bool eng_mesh_fill_colors(nmo_engine_t *engine, nmo_object_id_t mesh, uint32_t argb, const uint32_t *specular);
 
 
 /* A file mesh's run time copy, made the first time a block changes it; NULL for no CKMesh */
@@ -161,8 +149,6 @@ const nmo_mesh_state_t *eng_mesh_state(const nmo_engine_t *engine, nmo_object_id
 bool eng_mesh_transparent(nmo_engine_t *engine, nmo_object_id_t mesh,
                           const nmo_mesh_state_t *state);
 
-/* A mesh the engine made (a sky's), as it renders it; NULL for none */
-eng_mesh_t *eng_render_mesh(nmo_engine_t *engine, nmo_object_id_t id);
 
 /* The module's object kind, which src/engine/modules.c adds to every engine */
 extern const eng_object_kind_t eng_mesh_kind;

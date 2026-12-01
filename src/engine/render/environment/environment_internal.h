@@ -37,9 +37,10 @@ void eng_scene_draw_prisms(nmo_engine_t *engine, const scene_effects_t *effects,
 void eng_scene_update_floor_shadows(nmo_engine_t *engine, scene_effects_t *effects);
 void eng_scene_update_floor_projections(nmo_engine_t *engine, scene_effects_t *effects);
 
-/* Shared mesh allocation and drawing for camera-centered skies (sky.c) */
-eng_mesh_t *eng_sky_mesh_create(nmo_engine_t *engine, const char *name, int32_t vertices,
-                               int32_t faces, int32_t materials);
+/* Shared mesh allocation and drawing for camera-centered skies (sky.c). A sky's mesh: prelit,
+   black vertices, `materials` groups of no material; 0 out of memory */
+nmo_object_id_t eng_sky_mesh_create(nmo_engine_t *engine, const char *name, int32_t vertices,
+                                    int32_t faces, int32_t materials, nmo_mesh_state_t **out_state);
 nmo_engine_draw_t *eng_sky_push(nmo_engine_t *engine, nmo_object_id_t mesh, float fov);
 
 #endif /* ENG_RENDER_ENVIRONMENT_ENVIRONMENT_INTERNAL_H */
