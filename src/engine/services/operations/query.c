@@ -911,7 +911,7 @@ static nmo_status_t op_get_sprite_slot_count(nmo_engine_t *engine, eng_param_t *
 static bool param_2d_size(nmo_engine_t *engine, const eng_param_t *param, float *width, float *height)
 {
     nmo_object_id_t id = (nmo_object_id_t)param_u32(param);
-    const eng_2d_t *entity = id != 0 ? eng_2d_entity(engine, id) : NULL;
+    const nmo_2dentity_state_t *entity = eng_2d(engine, id);
     if (entity == NULL) {
         return false;
     }
@@ -1639,16 +1639,15 @@ static nmo_status_t op_get_parent_2d(nmo_engine_t *engine, eng_param_t *src1, en
                                      eng_param_t *out)
 {
     (void)src2;
-    const eng_2d_t *entity = param_id(src1) != 0 ? eng_2d_entity(engine, param_id(src1)) : NULL;
-    return write_u32(engine, out, entity != NULL ? entity->parent : 0u);
+    return write_u32(engine, out, eng_2d_parent(engine, param_id(src1)));
 }
 
 /* CKFloatGetDistance2dEntity: between the top left corners, in render context pixels */
 static nmo_status_t op_get_distance_2d(nmo_engine_t *engine, eng_param_t *src1, eng_param_t *src2,
                                        eng_param_t *out)
 {
-    const eng_2d_t *a = param_id(src1) != 0 ? eng_2d_entity(engine, param_id(src1)) : NULL;
-    const eng_2d_t *b = param_id(src2) != 0 ? eng_2d_entity(engine, param_id(src2)) : NULL;
+    const nmo_2dentity_state_t *a = eng_2d(engine, param_id(src1));
+    const nmo_2dentity_state_t *b = eng_2d(engine, param_id(src2));
     if (a == NULL || b == NULL) {
         return NMO_OK;
     }

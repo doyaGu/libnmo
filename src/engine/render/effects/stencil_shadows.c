@@ -485,10 +485,11 @@ bool nmo_engine_block_prepare_stencil_shadow(nmo_engine_block_t *b, int color_in
     material->source_blend = VXBLEND_SRCALPHA;
     material->dest_blend = VXBLEND_INVSRCALPHA;
     eng_add_to_level_scene(engine, block->sprite);
-    eng_2d_t *sprite = eng_2d_entity(engine, block->sprite);
+    const nmo_2dentity_state_t *sprite = eng_2d(engine, block->sprite);
     if (sprite != NULL) {
-        sprite->flags |= CK_2DENTITY_USEHOMOGENEOUSCOORD; /* SetHomogeneousCoordinates */
-        sprite->material = block->material;
+        /* SetHomogeneousCoordinates */
+        eng_2d_set_flags(engine, block->sprite, sprite->flags | CK_2DENTITY_USEHOMOGENEOUSCOORD);
+        eng_2d_set_material(engine, block->sprite, block->material);
     }
     eng_2d_set_position(engine, block->sprite, 0.0f, 0.0f, true, false, 0);
     eng_2d_set_size(engine, block->sprite, 1.0f, 1.0f, true, false);

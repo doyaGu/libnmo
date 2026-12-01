@@ -315,7 +315,7 @@ TEST(engine_addons, gauge_cuts_the_rect_to_the_progression)
     eng_show(f.engine, bar, 1);
 
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
-    const eng_2d_t *entity = eng_2d_entity(f.engine, bar);
+    const nmo_2dentity_state_t *entity = eng_2d(f.engine, bar);
     ASSERT_NOT_NULL(entity);
     ASSERT_FLOAT_EQ(10.0f, entity->rect.left, 0.0f);
     ASSERT_FLOAT_EQ(60.0f, entity->rect.right, 0.0f);

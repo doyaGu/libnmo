@@ -39,10 +39,10 @@ void eng_visuals_draw_filters(nmo_engine_t *engine, const visuals_t *visuals, fl
 static void restore_initial_size(nmo_engine_t *engine, nmo_object_id_t sprite)
 {
     eng_texture_t *bitmap = eng_texture(engine, sprite);
-    eng_2d_t *entity = eng_2d_entity(engine, sprite);
     int32_t w = 0, h = 0;
-    if (bitmap != NULL && entity != NULL) {
+    if (bitmap != NULL && eng_2d(engine, sprite) != NULL) {
         eng_bitmap_size(engine, bitmap, &w, &h);
+        nmo_2dentity_state_t *entity = eng_2d_mut(engine, sprite);
         entity->rect.right = entity->rect.left + (float)w;
         entity->rect.bottom = entity->rect.top + (float)h;
     }
@@ -50,10 +50,10 @@ static void restore_initial_size(nmo_engine_t *engine, nmo_object_id_t sprite)
 
 static void use_source_rect(nmo_engine_t *engine, nmo_object_id_t id, bool use)
 {
-    eng_2d_t *entity = eng_2d_entity(engine, id);
+    const nmo_2dentity_state_t *entity = eng_2d(engine, id);
     if (entity != NULL) {
-        entity->flags = use ? entity->flags | CK_2DENTITY_USESRCRECT
-                            : entity->flags & ~(uint32_t)CK_2DENTITY_USESRCRECT;
+        eng_2d_set_flags(engine, id, use ? entity->flags | CK_2DENTITY_USESRCRECT
+                                         : entity->flags & ~(uint32_t)CK_2DENTITY_USESRCRECT);
     }
 }
 
@@ -78,14 +78,11 @@ void eng_visuals_draw_bar(nmo_engine_t *engine, int32_t node, float width, float
         int32_t sw = 0, sh = 0;
         eng_bitmap_size(engine, bitmap, &sw, &sh);
         float shown = (float)(int)(int64_t)((double)sw * (double)p);
-        eng_2d_t *entity = eng_2d_entity(engine, full);
-        if (entity != NULL) {
-            entity->source = (nmo_rect_t){0.0f, 0.0f, shown, (float)sh};
-        }
+        eng_2d_set_source(engine, full, (nmo_rect_t){0.0f, 0.0f, shown, (float)sh});
         use_source_rect(engine, full, true);
         eng_2d_set_rect(engine, full, (nmo_rect_t){(float)x, (float)y, (float)x + shown, (float)(y + sh)}, false);
     }
-    if (empty != 0 && eng_2d_entity(engine, empty) != NULL) {
+    if (eng_2d(engine, empty) != NULL) {
         eng_show(engine, empty, 1);
         restore_initial_size(engine, empty);
         use_source_rect(engine, empty, false);
@@ -109,13 +106,15 @@ void eng_visuals_draw_score(nmo_engine_t *engine, int32_t node, float width, flo
     char *digits = eng_text_printf("%d", score);
     for (size_t i = 0; digits != NULL && digits[i] != '\0'; i++) {
         nmo_object_id_t sprite = local_object(b, ports->first_digit + digits[i] - '0');
-        eng_2d_t *entity = sprite != 0 ? eng_2d_entity(engine, sprite) : NULL;
-        if (entity == NULL) {
+        if (eng_2d(engine, sprite) == NULL) {
             break;
         }
         eng_2d_set_position(engine, sprite, (float)x, (float)y, false, false, 0);
         eng_render_2d_entity(engine, sprite, width, height);
-        entity = eng_2d_entity(engine, sprite);
+        const nmo_2dentity_state_t *entity = eng_2d(engine, sprite);
+        if (entity == NULL) {
+            break;
+        }
         x += (int32_t)(int64_t)(entity->rect.right - entity->rect.left);
     }
     free(digits);

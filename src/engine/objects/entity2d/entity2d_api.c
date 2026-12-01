@@ -9,10 +9,11 @@
 #include "object/nmo_class_ids.h"
 #include "object/nmo_object_enum_defs.h"
 #include <math.h>
+#include <stdlib.h>
 
 bool nmo_engine_entity2d_rect(nmo_engine_t *engine, nmo_object_id_t id, nmo_rect_t *out)
 {
-    const eng_2d_t *entity = engine != NULL ? eng_2d_entity(engine, id) : NULL;
+    const nmo_2dentity_state_t *entity = engine != NULL ? eng_2d(engine, id) : NULL;
     if (entity == NULL) return false;
     if (out != NULL) *out = entity->rect;
     return true;
@@ -40,7 +41,7 @@ bool nmo_engine_entity2d_set_parent(nmo_engine_t *engine, nmo_object_id_t id, nm
 
 bool nmo_engine_entity2d_set_z_order(nmo_engine_t *engine, nmo_object_id_t id, int32_t order)
 {
-    eng_2d_t *entity = engine != NULL ? eng_2d_entity(engine, id) : NULL;
+    nmo_2dentity_state_t *entity = engine != NULL ? eng_2d_mut(engine, id) : NULL;
     if (entity == NULL) return false;
     entity->z_order = order;
     return true;
@@ -54,10 +55,10 @@ void nmo_engine_entity_set_pickable(nmo_engine_t *engine, nmo_object_id_t id, bo
         uint32_t *flags = &engine->entities.data[entity].moveable_flags;
         *flags = pickable ? (*flags | VX_MOVEABLE_PICKABLE) : (*flags & ~(uint32_t)VX_MOVEABLE_PICKABLE);
     } else {
-        eng_2d_t *entity2d = eng_2d_entity(engine, id);
+        const nmo_2dentity_state_t *entity2d = eng_2d(engine, id);
         if (entity2d != NULL) {
-            entity2d->flags = pickable ? (entity2d->flags & ~(uint32_t)CK_2DENTITY_NOTPICKABLE)
-                                       : (entity2d->flags | CK_2DENTITY_NOTPICKABLE);
+            eng_2d_set_flags(engine, id, pickable ? (entity2d->flags & ~(uint32_t)CK_2DENTITY_NOTPICKABLE)
+                                                  : (entity2d->flags | CK_2DENTITY_NOTPICKABLE));
         }
     }
 }
@@ -100,19 +101,19 @@ void nmo_engine_sprite_paint_columns(nmo_engine_t *engine, nmo_object_id_t sprit
 void nmo_engine_render_sprite_region(nmo_engine_t *engine, nmo_object_id_t sprite,
     nmo_rect_t source, nmo_rect_t destination, float width, float height)
 {
-    eng_2d_t *entity = engine != NULL ? eng_2d_entity(engine, sprite) : NULL;
+    const nmo_2dentity_state_t *entity = engine != NULL ? eng_2d(engine, sprite) : NULL;
     if (entity == NULL) return;
-    entity->flags |= CK_2DENTITY_USESRCRECT;
-    entity->source = source;
+    eng_2d_set_flags(engine, sprite, entity->flags | CK_2DENTITY_USESRCRECT);
+    eng_2d_set_source(engine, sprite, source);
     eng_2d_set_rect(engine, sprite, destination, false);
     eng_render_2d_entity(engine, sprite, width, height);
 }
 
 void nmo_engine_sprite_reset_region(nmo_engine_t *engine, nmo_object_id_t sprite)
 {
-    eng_2d_t *entity = engine != NULL ? eng_2d_entity(engine, sprite) : NULL;
+    const nmo_2dentity_state_t *entity = engine != NULL ? eng_2d(engine, sprite) : NULL;
     if (entity == NULL) return;
-    entity->flags &= ~(uint32_t)CK_2DENTITY_USESRCRECT;
+    eng_2d_set_flags(engine, sprite, entity->flags & ~(uint32_t)CK_2DENTITY_USESRCRECT);
     eng_show(engine, sprite, 0);
     eng_surface_t *surface = sprite_surface(engine, sprite);
     const nmo_rect_t full = {0.0f, 0.0f, surface != NULL ? (float)surface->width : 0.0f,
@@ -131,15 +132,15 @@ static void show_hierarchy(nmo_engine_t *engine, nmo_object_id_t id, int32_t sho
         }
         return;
     }
-    if (eng_2d_entity(engine, id) == NULL) {
+    if (eng_2d(engine, id) == NULL) {
         return;
     }
-    for (size_t i = 0; i < engine->entities2d.entities_2d.count; i++) {
-        const eng_2d_t *child = &engine->entities2d.entities_2d.data[i];
-        if (child->parent == id && !child->destroyed) {
-            show_hierarchy(engine, child->id, show);
-        }
+    nmo_object_id_t *children = NULL;
+    size_t count = eng_2d_children(engine, id, &children);
+    for (size_t i = 0; i < count; i++) {
+        show_hierarchy(engine, children[i], show);
     }
+    free(children);
 }
 
 void nmo_engine_object_show_hierarchy(nmo_engine_t *engine, nmo_object_id_t object, bool visible)
@@ -149,7 +150,7 @@ void nmo_engine_object_show_hierarchy(nmo_engine_t *engine, nmo_object_id_t obje
 
 bool nmo_engine_entity2d_flags(nmo_engine_t *engine, nmo_object_id_t id, uint32_t *flags)
 {
-    const eng_2d_t *entity = eng_2d_entity(engine, id);
+    const nmo_2dentity_state_t *entity = eng_2d(engine, id);
     if (entity == NULL) {
         return false;
     }
@@ -161,10 +162,7 @@ bool nmo_engine_entity2d_flags(nmo_engine_t *engine, nmo_object_id_t id, uint32_
 
 void nmo_engine_entity2d_set_material(nmo_engine_t *engine, nmo_object_id_t id, nmo_object_id_t material)
 {
-    eng_2d_t *entity = eng_2d_entity(engine, id);
-    if (entity != NULL) {
-        entity->material = material;
-    }
+    eng_2d_set_material(engine, id, material);
 }
 
 void nmo_engine_entity2d_place(nmo_engine_t *engine, nmo_object_id_t id, float x, float y,
@@ -180,10 +178,7 @@ void nmo_engine_entity2d_resize(nmo_engine_t *engine, nmo_object_id_t id, float 
 
 void nmo_engine_entity2d_set_source_rect(nmo_engine_t *engine, nmo_object_id_t id, nmo_rect_t rect)
 {
-    eng_2d_t *entity = eng_2d_entity(engine, id);
-    if (entity != NULL) {
-        entity->source = rect;
-    }
+    eng_2d_set_source(engine, id, rect);
 }
 
 void nmo_engine_entity2d_set_background(nmo_engine_t *engine, nmo_object_id_t id, bool background)
@@ -193,25 +188,24 @@ void nmo_engine_entity2d_set_background(nmo_engine_t *engine, nmo_object_id_t id
 
 void nmo_engine_entity2d_set_flag(nmo_engine_t *engine, nmo_object_id_t id, uint32_t flag, bool on)
 {
-    eng_2d_t *entity = eng_2d_entity(engine, id);
+    const nmo_2dentity_state_t *entity = eng_2d(engine, id);
     if (entity != NULL) {
-        entity->flags = on ? entity->flags | flag : entity->flags & ~flag;
+        eng_2d_set_flags(engine, id, on ? entity->flags | flag : entity->flags & ~flag);
     }
 }
 
 bool nmo_engine_entity2d_layout_rect(nmo_engine_t *engine, nmo_object_id_t target, nmo_rect_t *out)
 {
-    const eng_2d_t *entity = engine != NULL && target != 0 ? eng_2d_entity(engine, target) : NULL;
+    const nmo_2dentity_state_t *entity = engine != NULL ? eng_2d(engine, target) : NULL;
     if (entity == NULL) return false;
-    if (out != NULL) *out = (entity->flags & CK_2DENTITY_USEHOMOGENEOUSCOORD) ? entity->homogeneous : entity->rect;
+    if (out != NULL) *out = (entity->flags & CK_2DENTITY_USEHOMOGENEOUSCOORD) ? eng_2d_homogeneous(entity) : entity->rect;
     return true;
 }
 
 void nmo_engine_entity2d_fill_rect(nmo_engine_t *engine, nmo_object_id_t target, nmo_rect_t rect,
     float p, int32_t orientation, bool stretch)
 {
-    eng_2d_t *entity = engine != NULL && target != 0 ? eng_2d_entity(engine, target) : NULL;
-    if (entity == NULL) return;
+    if (engine == NULL || eng_2d(engine, target) == NULL) return;
     float w = rect.right - rect.left, h = rect.bottom - rect.top, x = 1.0f, y = 1.0f;
     nmo_rect_t dest = rect;
     switch (orientation) {
@@ -248,7 +242,7 @@ void nmo_engine_entity2d_fill_rect(nmo_engine_t *engine, nmo_object_id_t target,
         dest.bottom = t;
     }
     if (stretch) {
-        entity->flags &= ~(uint32_t)CK_2DENTITY_USESRCRECT;
+        eng_2d_set_flags(engine, target, eng_2d(engine, target)->flags & ~(uint32_t)CK_2DENTITY_USESRCRECT);
     } else {
         float image_w = 1.0f, image_h = 1.0f;
         nmo_world_row_t object_row;
@@ -273,10 +267,10 @@ void nmo_engine_entity2d_fill_rect(nmo_engine_t *engine, nmo_object_id_t target,
         }
         source.right = fabsf(x) * image_w + source.left;
         source.bottom = fabsf(y) * image_h + source.top;
-        entity->flags |= CK_2DENTITY_USESRCRECT;
-        entity->source = source;
+        eng_2d_set_flags(engine, target, eng_2d(engine, target)->flags | CK_2DENTITY_USESRCRECT);
+        eng_2d_set_source(engine, target, source);
     }
-    if (entity->flags & CK_2DENTITY_USEHOMOGENEOUSCOORD) {
+    if (eng_2d(engine, target)->flags & CK_2DENTITY_USEHOMOGENEOUSCOORD) {
         eng_2d_set_homogeneous_rect(engine, target, dest, false);
     } else {
         eng_2d_set_rect(engine, target, dest, false);
@@ -295,7 +289,6 @@ bool nmo_engine_sprite_load_image(nmo_engine_t *engine, nmo_object_id_t sprite,
     if (image == NULL) return false;
     float width = (float)image->width, height = (float)image->height;
     eng_2d_set_size(engine, sprite, width, height, false, false);
-    eng_2d_t *entity = eng_2d_entity(engine, sprite);
-    if (slot == 0 && entity != NULL) entity->source = (nmo_rect_t){0.0f, 0.0f, width, height};
+    if (slot == 0) eng_2d_set_source(engine, sprite, (nmo_rect_t){0.0f, 0.0f, width, height});
     return true;
 }

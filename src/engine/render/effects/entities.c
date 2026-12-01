@@ -88,8 +88,8 @@ static void make_transparent(nmo_engine_t *engine, nmo_object_id_t id, int32_t s
     if (id == 0) {
         return;
     }
-    if (eng_2d_entity(engine, id) != NULL) {
-        transparent_material(engine, eng_2d_entity(engine, id)->material, source, dest, alpha);
+    if (eng_2d(engine, id) != NULL) {
+        transparent_material(engine, eng_2d_material(engine, id), source, dest, alpha);
     } else if (cls == NMO_CID_CHARACTER) {
         size_t count = eng_character_bodypart_count(engine, id);
         for (size_t i = 0; i < count; i++) {
@@ -115,15 +115,13 @@ static void make_transparent_hierarchy(nmo_engine_t *engine, nmo_object_id_t id,
              c = engine->entities.data[c].next_sibling) {
             make_transparent_hierarchy(engine, engine->entities.data[c].id, source, dest, alpha, depth + 1);
         }
-    } else if (depth < 256 && eng_2d_entity(engine, id) != NULL) {
-        size_t count = 0;
-        const eng_2d_t *entities = eng_2d_list(engine, &count);
+    } else if (depth < 256 && eng_2d(engine, id) != NULL) {
+        nmo_object_id_t *children = NULL;
+        size_t count = eng_2d_children(engine, id, &children);
         for (size_t i = 0; i < count; i++) {
-            const eng_2d_t *child = &entities[i];
-            if (child->parent == id && !child->destroyed) {
-                make_transparent_hierarchy(engine, child->id, source, dest, alpha, depth + 1);
-            }
+            make_transparent_hierarchy(engine, children[i], source, dest, alpha, depth + 1);
         }
+        free(children);
     }
     make_transparent(engine, id, source, dest, alpha);
 }

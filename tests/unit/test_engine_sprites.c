@@ -262,12 +262,12 @@ TEST(engine_sprites, set_2d_parent_and_position_move_children_and_edit_2d_entity
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 10.0f));
     ASSERT_EQ(1u, runs(&f, move));
 
-    const eng_2d_t *moved = eng_2d_entity(f.engine, parent);
+    const nmo_2dentity_state_t *moved = eng_2d(f.engine, parent);
     ASSERT_FLOAT_EQ(50.0f, moved->rect.left, 0.0f);
     ASSERT_FLOAT_EQ(150.0f, moved->rect.right, 0.0f);
     /* the child kept its centre's place in the parent (15%), then Edit 2D Entity moved it */
-    const eng_2d_t *edited = eng_2d_entity(f.engine, child);
-    ASSERT_EQ(parent, edited->parent);
+    const nmo_2dentity_state_t *edited = eng_2d(f.engine, child);
+    ASSERT_EQ(parent, eng_2d_parent(f.engine, child));
     ASSERT_FLOAT_EQ(1.0f, edited->rect.left, 0.0f);
     ASSERT_FLOAT_EQ(2.0f, edited->rect.top, 0.0f);
     ASSERT_FLOAT_EQ(11.0f, edited->rect.right, 0.0f);
@@ -303,7 +303,7 @@ TEST(engine_sprites, set_2d_position_keeps_a_stuck_child_at_its_offset)
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 10.0f));
     ASSERT_EQ(1u, runs(&f, hide));
 
-    const eng_2d_t *stuck = eng_2d_entity(f.engine, child);
+    const nmo_2dentity_state_t *stuck = eng_2d(f.engine, child);
     ASSERT_FLOAT_EQ(60.0f, stuck->rect.left, 0.0f);
     ASSERT_FLOAT_EQ(50.0f, stuck->rect.top, 0.0f);
     ASSERT_FLOAT_EQ(70.0f, stuck->rect.right, 0.0f);

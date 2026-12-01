@@ -966,8 +966,6 @@ nmo_status_t nmo_engine_camera_view(nmo_engine_t *engine, float out_view[16])
 static nmo_status_t render_frame(nmo_engine_t *engine, nmo_engine_frame_t *out)
 {
     eng_render_t *render = &engine->render;
-    /* The 2D entities of every file loaded so far */
-    eng_load_2d_entities(engine);
     memset(out, 0, sizeof(*out));
     const eng_render_size_t size = eng_render_frame_size(engine);
     out->width = size.width;
@@ -1093,7 +1091,7 @@ bool nmo_engine_render_test_view(nmo_engine_t *engine, nmo_object_id_t object, b
         }
         extents = engine->entities.data[entity].render_extents; /* GetRenderExtents */
     } else if (object != 0 && eng_is_child_class(engine, class_id, NMO_CID_2DENTITY)) {
-        const eng_2d_t *flat = eng_2d_entity(engine, object);
+        const nmo_2dentity_state_t *flat = eng_2d(engine, object);
         if (flat == NULL) {
             return false;
         }

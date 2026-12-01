@@ -780,7 +780,7 @@ static nmo_status_t op_get_box_2d(nmo_engine_t *engine, eng_param_t *src1, eng_p
                                   eng_param_t *out)
 {
     (void)src2;
-    eng_2d_t *entity = eng_2d_entity(engine, (nmo_object_id_t)param_u32(src1));
+    const nmo_2dentity_state_t *entity = eng_2d(engine, (nmo_object_id_t)param_u32(src1));
     nmo_rect_t rect = {0.0f, 0.0f, 0.0f, 0.0f};
     if (entity != NULL) {
         rect = entity->rect;
@@ -819,8 +819,7 @@ static nmo_status_t op_get_material_2d(nmo_engine_t *engine, eng_param_t *src1,
                                        eng_param_t *src2, eng_param_t *out)
 {
     (void)src2;
-    eng_2d_t *entity = eng_2d_entity(engine, (nmo_object_id_t)param_u32(src1));
-    return write_u32(engine, out, entity != NULL ? (uint32_t)entity->material : 0u);
+    return write_u32(engine, out, (uint32_t)eng_2d_material(engine, (nmo_object_id_t)param_u32(src1)));
 }
 
 /* CKMaterialGetMaterialMeshInt: CKMesh::GetMaterial, past the mesh's no-material group 0 */

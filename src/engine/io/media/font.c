@@ -765,8 +765,7 @@ static void text_draw_block(nmo_engine_t *engine, const eng_text_t *text, float 
 {
     nmo_engine_block_t handle = {engine, text->node};
     blk_t *b = &handle;
-    eng_2d_t *entity = eng_2d_entity(engine, text->entity);
-    if (entity == NULL) {
+    if (eng_2d(engine, text->entity) == NULL) {
         return;
     }
     eng_font_t *font = font_get(engine, text->multiple ? text->font : get_in_int(b, text->ports.font, 0));
@@ -781,6 +780,12 @@ static void text_draw_block(nmo_engine_t *engine, const eng_text_t *text, float 
     nmo_engine_block_get_input_value(b, text->ports.offset, offset, sizeof(offset));
     nmo_engine_block_get_input_value(b, text->ports.indent, indent, sizeof(indent));
     int32_t flags = get_local_int(b, text->ports.flags_local, 0);
+    /* the block's inputs may have moved the entity: read it now */
+    const nmo_2dentity_state_t *entity = eng_2d(engine, text->entity);
+    if (entity == NULL) {
+        return;
+    }
+    nmo_object_id_t parent = eng_2d_parent(engine, text->entity);
     nmo_rect_t zone = text->multiple ? text->zone : entity->rect;
     nmo_rect_t clip = {0.0f, 0.0f, width, height};
     bool clipped = false;
@@ -788,10 +793,9 @@ static void text_draw_block(nmo_engine_t *engine, const eng_text_t *text, float 
         flags |= TEXT_SCREENCLIP;
         clipped = true;
     }
-    if ((entity->flags & CK_2DENTITY_CLIPTOPARENT) && entity->parent != 0) {
-        eng_2d_t *parent = eng_2d_entity(engine, entity->parent);
-        if (parent != NULL) {
-            nmo_rect_t rect = parent->extents;
+    if ((entity->flags & CK_2DENTITY_CLIPTOPARENT) && parent != 0) {
+        {
+            nmo_rect_t rect = eng_2d_extents(engine, parent);
             if (clipped) {
                 rect.left = fmaxf(rect.left, clip.left);
                 rect.top = fmaxf(rect.top, clip.top);
@@ -833,8 +837,7 @@ void nmo_engine_block_queue_text(nmo_engine_block_t *b, nmo_object_id_t target,
     nmo_engine_t *engine = b->engine;
     font_manager_t *fm = fonts_of(engine);
     if (fm == NULL) return;
-    eng_2d_t *entity = eng_2d_entity(engine, target);
-    if (entity == NULL) {
+    if (eng_2d(engine, target) == NULL) {
         return;
     }
     if (multiple && !nmo_engine_object_is_visible(engine, target)) {
@@ -865,7 +868,8 @@ void nmo_engine_block_queue_text(nmo_engine_block_t *b, nmo_object_id_t target,
         }
         text->font = get_in_int(b, ports->font, 0);
         text->align = get_in_int(b, ports->alignment, 0);
-        text->zone = entity->rect;
+        const nmo_2dentity_state_t *entity = eng_2d(engine, target);
+        text->zone = entity != NULL ? entity->rect : (nmo_rect_t){0};
     }
 }
 

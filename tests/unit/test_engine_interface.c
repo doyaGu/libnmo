@@ -363,7 +363,7 @@ static void set_rect_of(engine_fixture_t *f, nmo_object_id_t entity, float l, fl
 
 static nmo_rect_t rect_of(engine_fixture_t *f, nmo_object_id_t entity)
 {
-    const eng_2d_t *e = eng_2d_entity(f->engine, entity);
+    const nmo_2dentity_state_t *e = eng_2d(f->engine, entity);
     return e != NULL ? e->rect : (nmo_rect_t){-1.0f, -1.0f, -1.0f, -1.0f};
 }
 

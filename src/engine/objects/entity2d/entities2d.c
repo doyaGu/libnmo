@@ -22,43 +22,108 @@
  * 2D entities
  * ============================================================================ */
 
-static void eng_load_2d_class(nmo_engine_t *engine, uint32_t class_id);
-
-/* CK2dEntity::Load: the rects, Z order, parent, material and flags */
-eng_2d_t *eng_2d_entity(nmo_engine_t *engine, nmo_object_id_t id)
+/* The world's CK2dEntity (a 2D entity's own part of it), to read; NULL for none or a destroyed one */
+const nmo_2dentity_state_t *eng_2d(const nmo_engine_t *engine, nmo_object_id_t id)
 {
-    int32_t at = eng_map_get(&engine->entities2d.entity_2d_map, id);
-    if (at >= 0) {
-        return &engine->entities2d.entities_2d.data[at];
+    return id != 0 && !eng_destroyed(engine, id) ? nmo_world_get(engine->world, id, NMO_CID_2DENTITY) : NULL;
+}
+
+nmo_2dentity_state_t *eng_2d_mut(nmo_engine_t *engine, nmo_object_id_t id)
+{
+    return eng_2d(engine, id) != NULL ? nmo_world_get_mut(engine->world, id, NMO_CID_2DENTITY) : NULL;
+}
+
+nmo_object_id_t eng_2d_parent(const nmo_engine_t *engine, nmo_object_id_t id)
+{
+    const nmo_2dentity_state_t *state = eng_2d(engine, id);
+    nmo_object_id_t parent = state != NULL ? nmo_world_ref(engine->world, id, &state->parent) : 0;
+    return eng_2d(engine, parent) != NULL ? parent : 0;
+}
+
+nmo_object_id_t eng_2d_material(const nmo_engine_t *engine, nmo_object_id_t id)
+{
+    const nmo_2dentity_state_t *state = eng_2d(engine, id);
+    nmo_object_id_t material = state != NULL ? nmo_world_ref(engine->world, id, &state->material) : 0;
+    return material != 0 && !eng_destroyed(engine, material) ? material : 0;
+}
+
+/* `id`'s reference to `target` (none for 0) into *ref, and whether the file section holds one */
+static bool store_ref(nmo_engine_t *engine, nmo_object_id_t id, nmo_object_id_t target, nmo_ref_t *ref,
+                      bool *present)
+{
+    nmo_ref_t stored = nmo_ref_from_id(0);
+    if (target != 0 && !nmo_world_ref_to(engine->world, id, target, &stored)) return false;
+    *ref = stored;
+    *present = target != 0;
+    return true;
+}
+
+bool eng_2d_set_material(nmo_engine_t *engine, nmo_object_id_t id, nmo_object_id_t material)
+{
+    nmo_2dentity_state_t *state = eng_2d_mut(engine, id);
+    return state != NULL && store_ref(engine, id, material, &state->material, &state->has_material);
+}
+
+nmo_rect_t eng_2d_homogeneous(const nmo_2dentity_state_t *state)
+{
+    return state->has_homogeneous_rect ? state->homogeneous_rect : state->rect;
+}
+
+bool eng_2d_set_source(nmo_engine_t *engine, nmo_object_id_t id, nmo_rect_t source)
+{
+    nmo_2dentity_state_t *state = eng_2d_mut(engine, id);
+    if (state == NULL) return false;
+    state->source_rect = source;
+    state->has_source_rect = true;
+    return true;
+}
+
+bool eng_2d_set_flags(nmo_engine_t *engine, nmo_object_id_t id, uint32_t flags)
+{
+    nmo_2dentity_state_t *state = eng_2d_mut(engine, id);
+    if (state == NULL) return false;
+    state->flags = flags;
+    return true;
+}
+
+size_t eng_2d_children(const nmo_engine_t *engine, nmo_object_id_t parent, nmo_object_id_t **out)
+{
+    *out = NULL;
+    nmo_object_id_t *ids = NULL;
+    size_t count = nmo_world_collect(engine->world,
+        &(nmo_world_query_desc_t){.class_id = NMO_CID_2DENTITY, .derived = true}, &ids);
+    size_t kept = 0;
+    for (size_t i = 0; i < count; i++) {
+        if (eng_2d(engine, ids[i]) != NULL && eng_2d_parent(engine, ids[i]) == parent) ids[kept++] = ids[i];
     }
-    const nmo_2dentity_state_t *state =
-        (const nmo_2dentity_state_t *)nmo_world_get(engine->world, id, NMO_CID_2DENTITY);
-    if (state == NULL) {
+    if (kept == 0) {
+        free(ids);
+        return 0;
+    }
+    *out = ids;
+    return kept;
+}
+
+/* The extents the entity's last render left (RCK2dEntity's m_VtxPos and m_SrcRect), kept for
+   the frame's readers; a CK run time member no file holds */
+static eng_2d_extents_t *extents_slot(nmo_engine_t *engine, nmo_object_id_t id)
+{
+    int32_t at = eng_map_get(&engine->entities2d.extents_map, id);
+    if (at >= 0) return &engine->entities2d.extents.data[at];
+    eng_2d_extents_t *slot = NULL;
+    if (!ENG_RUNTIME_PUSH(engine, engine->entities2d.extents, slot)) return NULL;
+    *slot = (eng_2d_extents_t){.id = id};
+    if (!eng_map_put(&engine->entities2d.extents_map, id, (int32_t)engine->entities2d.extents.count - 1)) {
+        engine->entities2d.extents.count--;
         return NULL;
     }
-    eng_2d_t *entity = NULL;
-    if (!ENG_RUNTIME_PUSH(engine, engine->entities2d.entities_2d, entity)) {
-        return NULL;
-    }
-    entity->id = id;
-    entity->flags = state->flags;
-    entity->rect = state->rect;
-    entity->homogeneous = state->has_homogeneous_rect ? state->homogeneous_rect : state->rect;
-    if (state->has_source_rect) {
-        entity->source = state->source_rect;
-    } else {
-        entity->source.right = entity->source.bottom = 1.0f;
-    }
-    entity->z_order = state->has_z_order ? state->z_order : 0;
-    entity->material = state->has_material ? nmo_world_ref(engine->world, id, &state->material) : 0;
-    entity->parent = state->has_parent ? nmo_world_ref(engine->world, id, &state->parent) : 0;
-    entity->destroyed = eng_destroyed(engine, id);
-    if (!eng_map_put(&engine->entities2d.entity_2d_map, id,
-                     (int32_t)engine->entities2d.entities_2d.count - 1)) {
-        engine->entities2d.entities_2d.count--;
-        return NULL;
-    }
-    return entity;
+    return slot;
+}
+
+nmo_rect_t eng_2d_extents(const nmo_engine_t *engine, nmo_object_id_t id)
+{
+    int32_t at = eng_map_get(&engine->entities2d.extents_map, id);
+    return at >= 0 ? engine->entities2d.extents.data[at].extents : (nmo_rect_t){0};
 }
 
 const char *eng_sprite_text_get(const nmo_engine_t *engine, nmo_object_id_t id)
@@ -108,50 +173,23 @@ bool eng_sprite_text_set(nmo_engine_t *engine, nmo_object_id_t id, const char *t
     return true;
 }
 
-/* The 2D entity drawn no more: the object was destroyed */
-/* A destroyed 2D entity is drawn no more; its children go to its parent */
+/* A destroyed 2D entity's children go to its parent (RCK2dEntity::PreDelete) */
 static void entity_2d_pre_delete(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    int32_t at = eng_map_get(&engine->entities2d.entity_2d_map, id);
-    if (at >= 0) {
-        eng_2d_t *removed = &engine->entities2d.entities_2d.data[at];
-        nmo_object_id_t parent = removed->parent;
-        removed->destroyed = true;
-        for (size_t i = 0; i < engine->entities2d.entities_2d.count; i++) {
-            eng_2d_t *child = &engine->entities2d.entities_2d.data[i];
-            if (!child->destroyed && child->parent == id) {
-                eng_2d_set_parent(engine, child->id, parent);
-            }
-        }
-    }
-}
-
-static void eng_load_2d_class(nmo_engine_t *engine, uint32_t class_id)
-{
-    nmo_object_id_t *ids = NULL;
-    nmo_world_query_desc_t of_class = {.class_id = class_id};
-    size_t count = nmo_world_collect(engine->world, &of_class, &ids);
-    for (size_t i = 0; i < count; i++) {
-        eng_2d_entity(engine, ids[i]);
-    }
-    free(ids);
-}
-
-/* The 2D entities of every file loaded so far */
-void eng_load_2d_entities(nmo_engine_t *engine)
-{
-    if (engine->entities2d.entities_2d_modules != engine->modules.count) {
-        engine->entities2d.entities_2d_modules = engine->modules.count;
-        eng_load_2d_class(engine, NMO_CID_2DENTITY);
-    }
+    if (eng_2d(engine, id) == NULL) return;
+    nmo_object_id_t parent = eng_2d_parent(engine, id);
+    nmo_object_id_t *children = NULL;
+    size_t count = eng_2d_children(engine, id, &children);
+    for (size_t i = 0; i < count; i++) eng_2d_set_parent(engine, children[i], parent);
+    free(children);
 }
 
 /* RCK2dEntity::GetHomogeneousRelativeRect: the parent's rect, or the render context's */
 static nmo_rect_t eng_2d_homogeneous_relative(nmo_engine_t *engine, nmo_object_id_t parent)
 {
-    int32_t at = parent != 0 ? eng_map_get(&engine->entities2d.entity_2d_map, parent) : -1;
-    if (at >= 0) {
-        return engine->entities2d.entities_2d.data[at].rect;
+    const nmo_2dentity_state_t *state = eng_2d(engine, parent);
+    if (state != NULL) {
+        return state->rect;
     }
     const eng_render_size_t size = eng_render_frame_size(engine);
     nmo_rect_t rect = {0.0f, 0.0f, (float)size.width, (float)size.height};
@@ -178,12 +216,15 @@ static void eng_2d_stick(float child_lo, float child_hi, float old_lo, float old
     }
 }
 
-static void eng_2d_set_rect_at(nmo_engine_t *engine, int32_t index, nmo_rect_t rect, bool keep_children)
+/* RCK2dEntity::SetRect on a 2D entity of the world (its state writable) */
+static void eng_2d_set_rect_at(nmo_engine_t *engine, nmo_object_id_t id, nmo_rect_t rect, bool keep_children)
 {
-    eng_2d_t *entity = &engine->entities2d.entities_2d.data[index];
+    nmo_object_id_t parent = eng_2d_parent(engine, id);
+    nmo_rect_t relative = eng_2d_homogeneous_relative(engine, parent);
+    nmo_2dentity_state_t *entity = eng_2d_mut(engine, id);
+    if (entity == NULL) return;
     nmo_rect_t old = entity->rect;
     if (entity->flags & CK_2DENTITY_USEHOMOGENEOUSCOORD) {
-        nmo_rect_t relative = eng_2d_homogeneous_relative(engine, entity->parent);
         float inv_w = 1.0f / (relative.right - relative.left);
         float inv_h = 1.0f / (relative.bottom - relative.top);
         nmo_rect_t h;
@@ -191,25 +232,25 @@ static void eng_2d_set_rect_at(nmo_engine_t *engine, int32_t index, nmo_rect_t r
         h.top = (rect.top - relative.top) * inv_h;
         h.right = h.left + (rect.right - rect.left) * inv_w;
         h.bottom = h.top + (rect.bottom - rect.top) * inv_h;
-        entity->homogeneous = h;
+        entity->homogeneous_rect = h;
+        entity->has_homogeneous_rect = true;
     }
     entity->rect = rect;
     if (keep_children) {
         return;
     }
-    nmo_object_id_t id = entity->id;
-    for (size_t i = 0; i < engine->entities2d.entities_2d.count; i++) {
-        const eng_2d_t *child = &engine->entities2d.entities_2d.data[i];
-        if (child->parent != id || child->destroyed) {
-            continue;
-        }
+    nmo_object_id_t *children = NULL;
+    size_t count = eng_2d_children(engine, id, &children);
+    for (size_t i = 0; i < count; i++) {
+        const nmo_2dentity_state_t *child = eng_2d(engine, children[i]);
         nmo_rect_t next;
         if (child->flags & CK_2DENTITY_USEHOMOGENEOUSCOORD) {
+            const nmo_rect_t ch = eng_2d_homogeneous(child);
             float w = rect.right - rect.left, h = rect.bottom - rect.top;
-            next.left = rect.left + child->homogeneous.left * w;
-            next.top = rect.top + child->homogeneous.top * h;
-            next.right = rect.left + child->homogeneous.right * w;
-            next.bottom = rect.top + child->homogeneous.bottom * h;
+            next.left = rect.left + ch.left * w;
+            next.top = rect.top + ch.top * h;
+            next.right = rect.left + ch.right * w;
+            next.bottom = rect.top + ch.bottom * h;
         } else {
             eng_2d_stick(child->rect.left, child->rect.right, old.left, old.right, rect.left,
                          rect.right, (child->flags & CK_2DENTITY_STICKLEFT) != 0,
@@ -218,163 +259,153 @@ static void eng_2d_set_rect_at(nmo_engine_t *engine, int32_t index, nmo_rect_t r
                          rect.bottom, (child->flags & CK_2DENTITY_STICKTOP) != 0,
                          (child->flags & CK_2DENTITY_STICKBOTTOM) != 0, &next.top, &next.bottom);
         }
-        eng_2d_set_rect_at(engine, (int32_t)i, next, false);
+        eng_2d_set_rect_at(engine, children[i], next, false);
     }
-}
-
-static int32_t eng_2d_index(nmo_engine_t *engine, nmo_object_id_t id)
-{
-    eng_load_2d_entities(engine);
-    return eng_2d_entity(engine, id) != NULL ? eng_map_get(&engine->entities2d.entity_2d_map, id) : -1;
+    free(children);
 }
 
 bool eng_2d_set_rect(nmo_engine_t *engine, nmo_object_id_t id, nmo_rect_t rect, bool keep_children)
 {
-    int32_t at = eng_2d_index(engine, id);
-    if (at < 0) {
+    if (eng_2d(engine, id) == NULL) {
         return false;
     }
-    eng_2d_set_rect_at(engine, at, rect, keep_children);
+    eng_2d_set_rect_at(engine, id, rect, keep_children);
     return true;
 }
 
 /* RCK2dEntity::SetHomogeneousRect, through SetRect */
-static void eng_2d_set_homogeneous_at(nmo_engine_t *engine, int32_t index, nmo_rect_t h, bool keep_children)
+static void eng_2d_set_homogeneous_at(nmo_engine_t *engine, nmo_object_id_t id, nmo_rect_t h, bool keep_children)
 {
-    eng_2d_t *entity = &engine->entities2d.entities_2d.data[index];
-    entity->homogeneous = h;
-    nmo_rect_t relative = eng_2d_homogeneous_relative(engine, entity->parent);
+    nmo_rect_t relative = eng_2d_homogeneous_relative(engine, eng_2d_parent(engine, id));
+    nmo_2dentity_state_t *entity = eng_2d_mut(engine, id);
+    if (entity == NULL) return;
+    entity->homogeneous_rect = h;
+    entity->has_homogeneous_rect = true;
     float w = relative.right - relative.left, ht = relative.bottom - relative.top;
     nmo_rect_t rect = {relative.left + h.left * w, relative.top + h.top * ht,
                        relative.left + h.right * w, relative.top + h.bottom * ht};
-    eng_2d_set_rect_at(engine, index, rect, keep_children);
+    eng_2d_set_rect_at(engine, id, rect, keep_children);
 }
 
 bool eng_2d_set_homogeneous_rect(nmo_engine_t *engine, nmo_object_id_t id, nmo_rect_t rect, bool keep_children)
 {
-    int32_t at = eng_2d_index(engine, id);
-    if (at < 0) {
+    if (eng_2d(engine, id) == NULL) {
         return false;
     }
-    eng_2d_set_homogeneous_at(engine, at, rect, keep_children);
+    eng_2d_set_homogeneous_at(engine, id, rect, keep_children);
     return true;
 }
 
 bool eng_2d_set_position(nmo_engine_t *engine, nmo_object_id_t id, float x, float y, bool homogeneous,
                          bool keep_children, nmo_object_id_t ref)
 {
-    int32_t at = eng_2d_index(engine, id);
-    if (at < 0) {
+    const nmo_2dentity_state_t *entity = eng_2d(engine, id);
+    if (entity == NULL) {
         return false;
     }
-    eng_2d_t *entity = &engine->entities2d.entities_2d.data[at];
     if (homogeneous) {
         if (entity->flags & CK_2DENTITY_USEHOMOGENEOUSCOORD) {
-            nmo_rect_t h = entity->homogeneous;
+            nmo_rect_t h = eng_2d_homogeneous(entity);
             h.right += x - h.left;
             h.bottom += y - h.top;
             h.left = x;
             h.top = y;
-            eng_2d_set_homogeneous_at(engine, at, h, keep_children);
+            eng_2d_set_homogeneous_at(engine, id, h, keep_children);
         }
         return true;
     }
     if (entity->flags & CK_2DENTITY_USEHOMOGENEOUSCOORD) {
-        entity->flags |= CK_2DENTITY_UPDATEHOMOGENEOUSCOORD;
+        eng_2d_set_flags(engine, id, entity->flags | CK_2DENTITY_UPDATEHOMOGENEOUSCOORD);
     }
-    int32_t ref_at = ref != 0 ? eng_2d_index(engine, ref) : -1;
-    if (ref_at >= 0) {
-        x += engine->entities2d.entities_2d.data[ref_at].rect.left;
-        y += engine->entities2d.entities_2d.data[ref_at].rect.top;
+    const nmo_2dentity_state_t *reference = ref != 0 ? eng_2d(engine, ref) : NULL;
+    if (reference != NULL) {
+        x += reference->rect.left;
+        y += reference->rect.top;
     }
-    nmo_rect_t rect = engine->entities2d.entities_2d.data[at].rect;
+    nmo_rect_t rect = eng_2d(engine, id)->rect;
     rect.right += x - rect.left;
     rect.bottom += y - rect.top;
     rect.left = x;
     rect.top = y;
-    eng_2d_set_rect_at(engine, at, rect, keep_children);
+    eng_2d_set_rect_at(engine, id, rect, keep_children);
     return true;
 }
 
 bool eng_2d_set_size(nmo_engine_t *engine, nmo_object_id_t id, float width, float height, bool homogeneous,
                      bool keep_children)
 {
-    int32_t at = eng_2d_index(engine, id);
-    if (at < 0) {
+    const nmo_2dentity_state_t *entity = eng_2d(engine, id);
+    if (entity == NULL) {
         return false;
     }
-    eng_2d_t *entity = &engine->entities2d.entities_2d.data[at];
     if (homogeneous) {
         if (entity->flags & CK_2DENTITY_USEHOMOGENEOUSCOORD) {
-            nmo_rect_t h = entity->homogeneous;
+            nmo_rect_t h = eng_2d_homogeneous(entity);
             h.right = h.left + width;
             h.bottom = h.top + height;
-            eng_2d_set_homogeneous_at(engine, at, h, keep_children);
+            eng_2d_set_homogeneous_at(engine, id, h, keep_children);
         }
         return true;
     }
     if (entity->flags & CK_2DENTITY_USEHOMOGENEOUSCOORD) {
-        entity->flags |= CK_2DENTITY_UPDATEHOMOGENEOUSCOORD;
+        eng_2d_set_flags(engine, id, entity->flags | CK_2DENTITY_UPDATEHOMOGENEOUSCOORD);
     }
-    nmo_rect_t rect = entity->rect;
+    nmo_rect_t rect = eng_2d(engine, id)->rect;
     rect.right = rect.left + width;
     rect.bottom = rect.top + height;
-    eng_2d_set_rect_at(engine, at, rect, keep_children);
+    eng_2d_set_rect_at(engine, id, rect, keep_children);
     return true;
 }
 
 /* RCK2dEntity::HierarchySetBackground: the entity and every child under it */
-static void eng_2d_hierarchy_background(nmo_engine_t *engine, int32_t index, bool back, int depth)
+static void eng_2d_hierarchy_background(nmo_engine_t *engine, nmo_object_id_t id, bool back, int depth)
 {
-    eng_2d_t *entity = &engine->entities2d.entities_2d.data[index];
-    if (back) {
-        entity->flags |= CK_2DENTITY_BACKGROUND;
-    } else {
-        entity->flags &= ~(uint32_t)CK_2DENTITY_BACKGROUND;
-    }
-    nmo_object_id_t id = entity->id;
-    for (size_t i = 0; depth < 1024 && i < engine->entities2d.entities_2d.count; i++) {
-        if (engine->entities2d.entities_2d.data[i].parent == id) {
-            eng_2d_hierarchy_background(engine, (int32_t)i, back, depth + 1);
-        }
-    }
+    const nmo_2dentity_state_t *entity = eng_2d(engine, id);
+    if (entity == NULL) return;
+    eng_2d_set_flags(engine, id, back ? entity->flags | CK_2DENTITY_BACKGROUND
+                                      : entity->flags & ~(uint32_t)CK_2DENTITY_BACKGROUND);
+    if (depth >= 1024) return;
+    nmo_object_id_t *children = NULL;
+    size_t count = eng_2d_children(engine, id, &children);
+    for (size_t i = 0; i < count; i++) eng_2d_hierarchy_background(engine, children[i], back, depth + 1);
+    free(children);
 }
 
 bool eng_2d_set_background(nmo_engine_t *engine, nmo_object_id_t id, bool back)
 {
-    int32_t at = eng_2d_index(engine, id);
-    if (at < 0) {
+    const nmo_2dentity_state_t *entity = eng_2d(engine, id);
+    if (entity == NULL) {
         return false;
     }
-    const eng_2d_t *entity = &engine->entities2d.entities_2d.data[at];
-    if (entity->parent == 0 && ((entity->flags & CK_2DENTITY_BACKGROUND) != 0) != back) {
-        eng_2d_hierarchy_background(engine, at, back, 0);
+    if (eng_2d_parent(engine, id) == 0 && ((entity->flags & CK_2DENTITY_BACKGROUND) != 0) != back) {
+        eng_2d_hierarchy_background(engine, id, back, 0);
     }
     return true;
 }
 
 bool eng_2d_set_parent(nmo_engine_t *engine, nmo_object_id_t id, nmo_object_id_t parent)
 {
-    int32_t at = eng_2d_index(engine, id);
-    int32_t parent_at = parent != 0 ? eng_2d_index(engine, parent) : -1;
-    if (at < 0) {
+    if (eng_2d(engine, id) == NULL) {
         return false;
     }
+    const nmo_2dentity_state_t *parent_state = eng_2d(engine, parent);
     /* No cycle: the entity is none of the new parent's ancestors */
-    for (int32_t p = parent_at, depth = 0; p >= 0 && depth < 1024; depth++) {
-        const eng_2d_t *ancestor = &engine->entities2d.entities_2d.data[p];
-        if (ancestor->id == id) {
+    nmo_object_id_t ancestor = parent_state != NULL ? parent : 0;
+    for (int depth = 0; ancestor != 0 && depth < 1024; depth++) {
+        if (ancestor == id) {
             return false;
         }
-        p = ancestor->parent != 0 ? eng_map_get(&engine->entities2d.entity_2d_map, ancestor->parent) : -1;
+        ancestor = eng_2d_parent(engine, ancestor);
     }
-    eng_2d_t *entity = &engine->entities2d.entities_2d.data[at];
-    if (parent_at < 0) {
-        entity->parent = 0; /* a child of the background or foreground root, as it is */
-        return true;
+    if (parent_state == NULL) {
+        /* a child of the background or foreground root, as it is */
+        nmo_2dentity_state_t *entity = eng_2d_mut(engine, id);
+        return store_ref(engine, id, 0, &entity->parent, &entity->has_parent);
     }
-    entity->parent = parent;
-    if (engine->entities2d.entities_2d.data[parent_at].flags & CK_2DENTITY_BACKGROUND) {
+    bool background = (parent_state->flags & CK_2DENTITY_BACKGROUND) != 0;
+    nmo_2dentity_state_t *entity = eng_2d_mut(engine, id);
+    if (entity == NULL || !store_ref(engine, id, parent, &entity->parent, &entity->has_parent)) return false;
+    if (background) {
         entity->flags |= CK_2DENTITY_BACKGROUND;
     } else {
         entity->flags &= ~(uint32_t)CK_2DENTITY_BACKGROUND;
@@ -382,55 +413,119 @@ bool eng_2d_set_parent(nmo_engine_t *engine, nmo_object_id_t id, nmo_object_id_t
     return true;
 }
 
-/* The rect homogeneous coordinates are relative to: the parent's, or the render context's */
-static nmo_rect_t eng_2d_relative_rect(nmo_engine_t *engine, const eng_2d_t *entity,
-                                       float width, float height)
+/* One 2D entity of a render: what the traversal reads, collected once */
+typedef struct render_node {
+    nmo_object_id_t id, parent;
+    int32_t z_order;
+    uint32_t flags;
+} render_node_t;
+
+typedef struct render_nodes {
+    render_node_t *data;
+    size_t count;
+} render_nodes_t;
+
+/* Every live 2D entity, with its parent, Z order and flags; false out of memory */
+static bool collect_nodes(const nmo_engine_t *engine, render_nodes_t *out)
 {
-    if (entity->parent != 0) {
-        eng_2d_t *parent = eng_2d_entity(engine, entity->parent);
-        if (parent != NULL) {
-            return parent->rect;
-        }
+    out->data = NULL;
+    out->count = 0;
+    nmo_object_id_t *ids = NULL;
+    size_t count = nmo_world_collect(engine->world,
+        &(nmo_world_query_desc_t){.class_id = NMO_CID_2DENTITY, .derived = true}, &ids);
+    if (count == 0) return true;
+    out->data = malloc(count * sizeof(*out->data));
+    if (out->data == NULL) {
+        free(ids);
+        return false;
     }
-    nmo_rect_t rect = {0.0f, 0.0f, width, height};
-    return rect;
+    for (size_t i = 0; i < count; i++) {
+        const nmo_2dentity_state_t *state = eng_2d(engine, ids[i]);
+        if (state == NULL) continue;
+        out->data[out->count++] = (render_node_t){ids[i], eng_2d_parent(engine, ids[i]), state->z_order,
+                                                  state->flags};
+    }
+    free(ids);
+    return true;
+}
+
+static int node_compare(const render_node_t *a, const render_node_t *b)
+{
+    if (a->z_order != b->z_order) {
+        return a->z_order < b->z_order ? -1 : 1;
+    }
+    return a->id < b->id ? -1 : a->id > b->id;
+}
+
+/* The children of a 2D entity (or of a root, for 0), by Z order, as indices into the nodes, in a
+   list the caller frees */
+static size_t *node_children(const render_nodes_t *nodes, nmo_object_id_t parent, bool background,
+                             size_t *out_count)
+{
+    *out_count = 0;
+    size_t *children = nodes->count > 0 ? malloc(nodes->count * sizeof(*children)) : NULL;
+    for (size_t i = 0; children != NULL && i < nodes->count; i++) {
+        const render_node_t *node = &nodes->data[i];
+        if (node->parent != parent ||
+            (parent == 0 && ((node->flags & CK_2DENTITY_BACKGROUND) != 0) != background)) {
+            continue;
+        }
+        children[(*out_count)++] = i;
+    }
+    /* insertion sort: stable, and the lists are short */
+    for (size_t i = 1; i < *out_count; i++) {
+        size_t item = children[i];
+        size_t j = i;
+        while (j > 0 && node_compare(&nodes->data[children[j - 1]], &nodes->data[item]) > 0) {
+            children[j] = children[j - 1];
+            j--;
+        }
+        children[j] = item;
+    }
+    return children;
 }
 
 /* RCK2dEntity::UpdateExtents with the viewport the whole render context; false when clipped away */
-static bool eng_2d_update_extents(nmo_engine_t *engine, eng_2d_t *entity, float width,
+static bool eng_2d_update_extents(nmo_engine_t *engine, nmo_object_id_t id, float width,
                                   float height, const int32_t *sprite_size)
 {
-    nmo_rect_t src = entity->source;
+    eng_2d_extents_t *slot = extents_slot(engine, id);
+    if (slot == NULL) return false;
+    slot->extents = slot->source_extents = (nmo_rect_t){0};
+    const nmo_2dentity_state_t *entity = eng_2d(engine, id);
+    nmo_object_id_t parent = eng_2d_parent(engine, id);
+    nmo_rect_t src = entity->source_rect;
     if (!(entity->flags & CK_2DENTITY_USESRCRECT)) {
         /* a sprite's whole bitmap in pixels, another entity's in [0, 1] */
         src.left = src.top = 0.0f;
         src.right = sprite_size != NULL ? (float)sprite_size[0] : 1.0f;
         src.bottom = sprite_size != NULL ? (float)sprite_size[1] : 1.0f;
     }
-    memset(&entity->extents, 0, sizeof(entity->extents));
-    memset(&entity->source_extents, 0, sizeof(entity->source_extents));
     nmo_rect_t clip = {0.0f, 0.0f, width, height};
-    if ((entity->flags & CK_2DENTITY_CLIPTOPARENT) && entity->parent != 0) {
-        eng_2d_t *parent = eng_2d_entity(engine, entity->parent);
-        if (parent != NULL) {
-            clip.left = fmaxf(clip.left, parent->extents.left);
-            clip.top = fmaxf(clip.top, parent->extents.top);
-            clip.right = fminf(clip.right, parent->extents.right);
-            clip.bottom = fminf(clip.bottom, parent->extents.bottom);
-        }
+    if ((entity->flags & CK_2DENTITY_CLIPTOPARENT) && parent != 0) {
+        const nmo_rect_t parent_extents = eng_2d_extents(engine, parent);
+        clip.left = fmaxf(clip.left, parent_extents.left);
+        clip.top = fmaxf(clip.top, parent_extents.top);
+        clip.right = fminf(clip.right, parent_extents.right);
+        clip.bottom = fminf(clip.bottom, parent_extents.bottom);
     }
     float src_width = src.right - src.left;
     float src_height = src.bottom - src.top;
     nmo_rect_t rect = entity->rect;
     if (entity->flags & CK_2DENTITY_USEHOMOGENEOUSCOORD) {
-        nmo_rect_t relative = eng_2d_relative_rect(engine, entity, width, height);
+        const nmo_2dentity_state_t *parent_state = eng_2d(engine, parent);
+        nmo_rect_t relative = parent_state != NULL ? parent_state->rect : (nmo_rect_t){0.0f, 0.0f, width, height};
+        const nmo_rect_t h = eng_2d_homogeneous(entity);
         float rw = relative.right - relative.left;
         float rh = relative.bottom - relative.top;
-        rect.left = relative.left + entity->homogeneous.left * rw;
-        rect.right = relative.left + entity->homogeneous.right * rw;
-        rect.top = relative.top + entity->homogeneous.top * rh;
-        rect.bottom = relative.top + entity->homogeneous.bottom * rh;
-        entity->rect = rect;
+        rect.left = relative.left + h.left * rw;
+        rect.right = relative.left + h.right * rw;
+        rect.top = relative.top + h.top * rh;
+        rect.bottom = relative.top + h.bottom * rh;
+        if (memcmp(&rect, &entity->rect, sizeof(rect)) != 0) {
+            nmo_2dentity_state_t *written = eng_2d_mut(engine, id);
+            if (written != NULL) written->rect = rect;
+        }
     }
     float rect_width = rect.right - rect.left;
     float rect_height = rect.bottom - rect.top;
@@ -464,64 +559,28 @@ static bool eng_2d_update_extents(nmo_engine_t *engine, eng_2d_t *entity, float 
         src.bottom = src.top + (rect_height - (rect.bottom - clip.bottom)) * src_height * inv_height;
         rect.bottom = clip.bottom;
     }
-    entity->extents = rect;
-    entity->source_extents.left = src_left;
-    entity->source_extents.top = src_top;
-    entity->source_extents.right = src.right;
-    entity->source_extents.bottom = src.bottom;
+    slot = extents_slot(engine, id);
+    if (slot == NULL) return false;
+    slot->extents = rect;
+    slot->source_extents = (nmo_rect_t){src_left, src_top, src.right, src.bottom};
     return true;
 }
 
-static int eng_2d_compare(const nmo_engine_t *engine, const int32_t *a, const int32_t *b)
-{
-    const eng_2d_t *ea = &engine->entities2d.entities_2d.data[*a];
-    const eng_2d_t *eb = &engine->entities2d.entities_2d.data[*b];
-    if (ea->z_order != eb->z_order) {
-        return ea->z_order < eb->z_order ? -1 : 1;
-    }
-    return ea->id < eb->id ? -1 : ea->id > eb->id;
-}
-
-/* The children of a 2D entity (or of a root, for 0), by Z order, in a list the caller frees */
-static int32_t *eng_2d_children(nmo_engine_t *engine, nmo_object_id_t parent, bool background,
-                                size_t *out_count)
-{
-    *out_count = 0;
-    size_t count = engine->entities2d.entities_2d.count;
-    int32_t *children = count > 0 ? (int32_t *)malloc(count * sizeof(int32_t)) : NULL;
-    for (size_t i = 0; children != NULL && i < count; i++) {
-        const eng_2d_t *entity = &engine->entities2d.entities_2d.data[i];
-        if (entity->destroyed || entity->parent != parent ||
-            (parent == 0 && ((entity->flags & CK_2DENTITY_BACKGROUND) != 0) != background)) {
-            continue;
-        }
-        children[(*out_count)++] = (int32_t)i;
-    }
-    /* insertion sort: stable, and the lists are short */
-    for (size_t i = 1; i < *out_count; i++) {
-        int32_t item = children[i];
-        size_t j = i;
-        while (j > 0 && eng_2d_compare(engine, &children[j - 1], &item) > 0) {
-            children[j] = children[j - 1];
-            j--;
-        }
-        children[j] = item;
-    }
-    return children;
-}
-
 /* RCK2dEntity::Render: itself if shown and in the scene, then its children */
-static void eng_render_2d(nmo_engine_t *engine, int32_t index, float width, float height)
+static void eng_render_2d(nmo_engine_t *engine, const render_nodes_t *nodes, size_t index, float width,
+                          float height)
 {
-    eng_2d_t *entity = &engine->entities2d.entities_2d.data[index];
-    nmo_object_id_t id = entity->id;
-    int32_t flags = eng_object_flags(engine, entity->id);
+    nmo_object_id_t id = nodes->data[index].id;
+    if (eng_2d(engine, id) == NULL) {
+        return; /* destroyed by a render callback */
+    }
+    int32_t flags = eng_object_flags(engine, id);
     if (flags & OBJECT_HIERARCHICAL_HIDE) {
         return;
     }
-    bool visible = (flags & OBJECT_VISIBLE) != 0 && eng_in_scene(engine, entity->id);
+    bool visible = (flags & OBJECT_VISIBLE) != 0 && eng_in_scene(engine, id);
     size_t child_count = 0;
-    int32_t *children = eng_2d_children(engine, entity->id, false, &child_count);
+    size_t *children = node_children(nodes, id, false, &child_count);
     if (!visible && child_count == 0) {
         free(children);
         return;
@@ -530,23 +589,26 @@ static void eng_render_2d(nmo_engine_t *engine, int32_t index, float width, floa
     eng_texture_t *sprite = eng_object_class(engine, id) == NMO_CID_SPRITE ? eng_texture(engine, id) : NULL;
     int32_t sprite_size[2] = {0, 0};
     bool has_bitmap = sprite != NULL && eng_bitmap_size(engine, sprite, &sprite_size[0], &sprite_size[1]);
-    entity = &engine->entities2d.entities_2d.data[index];
-    bool clipped = !eng_2d_update_extents(engine, entity, width, height, sprite != NULL ? sprite_size : NULL);
-    entity = &engine->entities2d.entities_2d.data[index];
+    bool clipped = !eng_2d_update_extents(engine, id, width, height, sprite != NULL ? sprite_size : NULL);
+    const nmo_2dentity_state_t *entity = eng_2d(engine, id);
+    const nmo_rect_t extents = eng_2d_extents(engine, id);
+    int32_t at = eng_map_get(&engine->entities2d.extents_map, id);
+    const nmo_rect_t source = at >= 0 ? engine->entities2d.extents.data[at].source_extents : (nmo_rect_t){0};
+    nmo_object_id_t material = eng_2d_material(engine, id);
     nmo_engine_draw_t *draw = NULL;
     if (sprite != NULL) {
         if (!clipped && visible && has_bitmap && eng_push_draw(engine, &draw)) {
             draw->kind = NMO_ENGINE_DRAW_QUAD;
             draw->object = id;
-            draw->rect[0] = floorf(entity->extents.left + 0.5f);
-            draw->rect[1] = floorf(entity->extents.top + 0.5f);
-            draw->rect[2] = floorf(entity->extents.right + 0.5f);
-            draw->rect[3] = floorf(entity->extents.bottom + 0.5f);
+            draw->rect[0] = floorf(extents.left + 0.5f);
+            draw->rect[1] = floorf(extents.top + 0.5f);
+            draw->rect[2] = floorf(extents.right + 0.5f);
+            draw->rect[3] = floorf(extents.bottom + 0.5f);
             /* the source rect is in bitmap pixels */
-            draw->uv[0] = entity->source_extents.left / (float)sprite_size[0];
-            draw->uv[1] = entity->source_extents.top / (float)sprite_size[1];
-            draw->uv[2] = entity->source_extents.right / (float)sprite_size[0];
-            draw->uv[3] = entity->source_extents.bottom / (float)sprite_size[1];
+            draw->uv[0] = source.left / (float)sprite_size[0];
+            draw->uv[1] = source.top / (float)sprite_size[1];
+            draw->uv[2] = source.right / (float)sprite_size[0];
+            draw->uv[3] = source.bottom / (float)sprite_size[1];
             draw->texture = id;
             draw->color = draw->color2 = 0xFFFFFFFFu;
             draw->nearest = true;
@@ -557,28 +619,27 @@ static void eng_render_2d(nmo_engine_t *engine, int32_t index, float width, floa
             draw->dest_blend = sprite->transparent ? VXBLEND_INVSRCALPHA : VXBLEND_ZERO;
             draw->alpha_test = sprite->transparent;
         }
-    } else if (!clipped && visible && entity->material != 0 && eng_push_draw(engine, &draw)) {
-        const nmo_material_state_t *material = eng_material(engine, entity->material);
+    } else if (!clipped && visible && material != 0 && eng_push_draw(engine, &draw)) {
+        const nmo_material_state_t *shade = eng_material(engine, material);
         draw->kind = NMO_ENGINE_DRAW_QUAD;
-        draw->object = entity->id;
-        draw->rect[0] = floorf(entity->extents.left + 0.5f);
-        draw->rect[1] = floorf(entity->extents.top + 0.5f);
-        draw->rect[2] = floorf(entity->extents.right + 0.5f);
-        draw->rect[3] = floorf(entity->extents.bottom + 0.5f);
-        draw->uv[0] = entity->source_extents.left;
-        draw->uv[1] = entity->source_extents.top;
-        draw->uv[2] = entity->source_extents.right;
-        draw->uv[3] = entity->source_extents.bottom;
-        draw->material = entity->material;
-        draw->texture = eng_material_texture(engine, entity->material);
-        draw->color = material != NULL ? nmo_color_to_argb32(&material->diffuse) : 0xFFFFFFFFu;
+        draw->object = id;
+        draw->rect[0] = floorf(extents.left + 0.5f);
+        draw->rect[1] = floorf(extents.top + 0.5f);
+        draw->rect[2] = floorf(extents.right + 0.5f);
+        draw->rect[3] = floorf(extents.bottom + 0.5f);
+        draw->uv[0] = source.left;
+        draw->uv[1] = source.top;
+        draw->uv[2] = source.right;
+        draw->uv[3] = source.bottom;
+        draw->material = material;
+        draw->texture = eng_material_texture(engine, material);
+        draw->color = shade != NULL ? nmo_color_to_argb32(&shade->diffuse) : 0xFFFFFFFFu;
         draw->color2 = draw->color;
         draw->background = (entity->flags & CK_2DENTITY_BACKGROUND) != 0;
     }
     for (size_t i = 0; i < child_count; i++) {
-        const eng_2d_t *child = &engine->entities2d.entities_2d.data[children[i]];
-        if (!clipped || !(child->flags & CK_2DENTITY_CLIPTOPARENT)) {
-            eng_render_2d(engine, children[i], width, height);
+        if (!clipped || !(nodes->data[children[i]].flags & CK_2DENTITY_CLIPTOPARENT)) {
+            eng_render_2d(engine, nodes, children[i], width, height);
         }
     }
     free(children);
@@ -591,42 +652,69 @@ static void eng_render_2d(nmo_engine_t *engine, int32_t index, float width, floa
 
 void eng_render_2d_entity(nmo_engine_t *engine, nmo_object_id_t id, float width, float height)
 {
-    int32_t at = eng_2d_index(engine, id);
-    if (at >= 0 && !engine->entities2d.entities_2d.data[at].destroyed) {
-        eng_render_2d(engine, at, width, height);
+    if (eng_2d(engine, id) == NULL) return;
+    render_nodes_t nodes;
+    if (!collect_nodes(engine, &nodes)) return;
+    for (size_t i = 0; i < nodes.count; i++) {
+        if (nodes.data[i].id == id) {
+            eng_render_2d(engine, &nodes, i, width, height);
+            break;
+        }
     }
+    free(nodes.data);
 }
 
 void eng_render_2d_root(nmo_engine_t *engine, bool background, float width, float height)
 {
+    render_nodes_t nodes;
+    if (!collect_nodes(engine, &nodes)) return;
     size_t count = 0;
-    int32_t *roots = eng_2d_children(engine, 0, background, &count);
+    size_t *roots = node_children(&nodes, 0, background, &count);
     for (size_t i = 0; i < count; i++) {
-        eng_render_2d(engine, roots[i], width, height);
+        eng_render_2d(engine, &nodes, roots[i], width, height);
     }
     free(roots);
+    free(nodes.data);
 }
 
-/* A 2D entity's run time state in a saved object state */
+/* A 2D entity's run time members in a saved object state */
+typedef struct entity_2d_saved {
+    uint32_t flags;
+    nmo_rect_t rect, homogeneous, source;
+    int32_t z_order;
+    nmo_object_id_t material, parent;
+} entity_2d_saved_t;
+
 static nmo_status_t entity_2d_capture(nmo_engine_t *engine, nmo_object_id_t id, void *saved)
 {
-    const eng_2d_t *entity = eng_2d_entity(engine, id);
+    const nmo_2dentity_state_t *entity = eng_2d(engine, id);
     if (entity == NULL) return NMO_ERR_NOT_FOUND;
-    *(eng_2d_t *)saved = *entity;
+    *(entity_2d_saved_t *)saved = (entity_2d_saved_t){
+        entity->flags, entity->rect, eng_2d_homogeneous(entity), entity->source_rect, entity->z_order,
+        eng_2d_material(engine, id), eng_2d_parent(engine, id)};
     return NMO_OK;
 }
 
-static void entity_2d_apply(nmo_engine_t *engine, nmo_object_id_t id, const void *saved)
+static void entity_2d_apply(nmo_engine_t *engine, nmo_object_id_t id, const void *data)
 {
-    eng_2d_t *entity = eng_2d_entity(engine, id);
+    const entity_2d_saved_t *saved = data;
+    nmo_2dentity_state_t *entity = eng_2d_mut(engine, id);
     if (entity == NULL) return;
-    nmo_object_id_t old_parent = entity->parent;
-    *entity = *(const eng_2d_t *)saved;
-    entity->id = id;
-    nmo_object_id_t parent = nmo_world_has(engine->world, entity->parent) ? entity->parent : 0;
-    entity->parent = old_parent;
-    if (!nmo_world_has(engine->world, entity->material)) entity->material = 0;
-    eng_2d_set_parent(engine, id, parent);
+    entity->flags = saved->flags;
+    entity->rect = saved->rect;
+    const nmo_rect_t homogeneous = eng_2d_homogeneous(entity);
+    if (memcmp(&homogeneous, &saved->homogeneous, sizeof(homogeneous)) != 0) {
+        entity->homogeneous_rect = saved->homogeneous;
+        entity->has_homogeneous_rect = true;
+    }
+    if (memcmp(&entity->source_rect, &saved->source, sizeof(saved->source)) != 0) {
+        entity->source_rect = saved->source;
+        entity->has_source_rect = true;
+    }
+    entity->z_order = saved->z_order;
+    eng_2d_set_material(engine, id, eng_material(engine, saved->material) != NULL ? saved->material : 0);
+    /* the parent's background or foreground, as SetParent gives it */
+    eng_2d_set_parent(engine, id, eng_2d(engine, saved->parent) != NULL ? saved->parent : 0);
 }
 
 /* RCK2dEntity::PrepareDependencies: its material, and its children */
@@ -635,36 +723,36 @@ static void entity_2d_prepare_dependencies(nmo_engine_t *engine, eng_copy_prepar
 {
     (void)class_id;
     uint32_t mask = eng_copy_prepare_dependencies(prepare, NMO_CID_2DENTITY);
-    const eng_2d_t *entity = eng_2d_entity(engine, id);
-    if (entity != NULL && (mask & 1u)) eng_copy_prepare_object(prepare, entity->material);
+    if (eng_2d(engine, id) == NULL) return;
+    if (mask & 1u) eng_copy_prepare_object(prepare, eng_2d_material(engine, id));
     if (mask & 2u) {
-        eng_load_2d_entities(engine);
-        for (size_t i = 0; i < engine->entities2d.entities_2d.count; i++) {
-            const eng_2d_t *child = &engine->entities2d.entities_2d.data[i];
-            if (!child->destroyed && child->parent == id) eng_copy_prepare_object(prepare, child->id);
-        }
+        nmo_object_id_t *children = NULL;
+        size_t count = eng_2d_children(engine, id, &children);
+        for (size_t i = 0; i < count; i++) eng_copy_prepare_object(prepare, children[i]);
+        free(children);
     }
 }
 
+/* The world's copy of the row brings the members, the references to copied objects mapped; a
+   reference to an object the copy's options leave uncopied keeps the original's */
 static void entity_2d_remap_dependencies(nmo_engine_t *engine, nmo_object_id_t original,
                                          nmo_object_id_t copy, const eng_copy_t *set)
 {
-    const eng_2d_t *entity = eng_2d_entity(engine, original);
-    if (entity == NULL) return;
-    eng_2d_t state = *entity;
-    eng_2d_t *dest = eng_2d_entity(engine, copy);
-    if (dest == NULL) return;
+    if (eng_2d(engine, copy) == NULL) return;
     uint32_t mask = eng_copy_class_dependencies(set, NMO_CID_2DENTITY);
-    state.id = copy;
-    state.parent = eng_copy_remap(set, state.parent, (mask & 2u) != 0);
-    state.material = eng_copy_remap(set, state.material, (mask & 1u) != 0);
-    *dest = state;
+    nmo_object_id_t parent = eng_copy_remap(set, eng_2d_parent(engine, original), (mask & 2u) != 0);
+    nmo_object_id_t material = eng_copy_remap(set, eng_2d_material(engine, original), (mask & 1u) != 0);
+    nmo_2dentity_state_t *entity = eng_2d_mut(engine, copy);
+    if (entity == NULL) return;
+    store_ref(engine, copy, parent, &entity->parent, &entity->has_parent);
+    entity = eng_2d_mut(engine, copy);
+    store_ref(engine, copy, material, &entity->material, &entity->has_material);
 }
 
 const eng_object_kind_t eng_entity_2d_kind = {
     .name = "2d entity",
     .class_id = NMO_CID_2DENTITY,
-    .saved_size = sizeof(eng_2d_t),
+    .saved_size = sizeof(entity_2d_saved_t),
     .capture = entity_2d_capture,
     .apply = entity_2d_apply,
     .prepare_dependencies = entity_2d_prepare_dependencies,
@@ -672,25 +760,18 @@ const eng_object_kind_t eng_entity_2d_kind = {
     .pre_delete = entity_2d_pre_delete,
 };
 
-const eng_2d_t *eng_2d_list(nmo_engine_t *engine, size_t *count)
-{
-    eng_load_2d_entities(engine);
-    *count = engine->entities2d.entities_2d.count;
-    return engine->entities2d.entities_2d.data;
-}
-
 static void entities2d_init(nmo_engine_t *engine, void *manager_state)
 {
     (void)manager_state;
-    engine->entities2d.entity_2d_map.allocator = engine->region_storage;
+    engine->entities2d.extents_map.allocator = engine->region_storage;
 }
 
 static void free_entities2d(nmo_engine_t *engine, void *manager_state)
 {
     (void)manager_state;
     eng_entities2d_t *entities = &engine->entities2d;
-    eng_storage_free(engine->region_storage, entities->entities_2d.data);
-    eng_map_release(&entities->entity_2d_map);
+    eng_storage_free(engine->region_storage, entities->extents.data);
+    eng_map_release(&entities->extents_map);
     for (size_t i = 0; i < entities->sprite_texts.count; i++) {
         eng_storage_free(engine->region_storage, entities->sprite_texts.data[i].text);
     }
