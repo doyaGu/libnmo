@@ -1004,8 +1004,9 @@ TEST(engine_character, forced_bodypart_frames_keep_secondary_exclusivity_and_zer
     fixture_link(&f,f.script_in,BLOCK_IN(&f,exclude,0),0);
     fixture_link(&f,BLOCK_OUT(&f,exclude,0),BLOCK_IN(&f,set,0),0);
     fixture_commit(&f,NULL);
-    ASSERT_EQ(NMO_OK,eng_character_play_secondary(f.engine,actor,secondary,2,CKSECONDARYANIMATION_LOOP,0));
+    /* After the start, whose reset flushes the characters' secondary animations (CKContext::Reset) */
     ASSERT_EQ(NMO_OK,nmo_engine_start(f.engine,NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK,eng_character_play_secondary(f.engine,actor,secondary,2,CKSECONDARYANIMATION_LOOP,0));
     ASSERT_EQ(NMO_OK,nmo_engine_step(f.engine,1));
     ASSERT_FLOAT_EQ(102,x(f.engine,bone),0);
     ASSERT_EQ(NMO_OK,eng_character_stop_secondary(f.engine,actor,secondary));
