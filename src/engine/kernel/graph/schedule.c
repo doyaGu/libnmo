@@ -186,16 +186,17 @@ bool eng_append_delayed_link(nmo_engine_t *engine, eng_node_t *graph, int32_t li
 }
 
 /* Put a link into its graph's delayed list, starting its countdown. */
-static void eng_delay_link(nmo_engine_t *engine, eng_node_t *graph, int32_t link_index)
+static void eng_delay_link(nmo_engine_t *engine, int32_t graph_index, int32_t link_index)
 {
     eng_link_t *link = &engine->links.data[link_index];
     if (link->delay == 0) {
         link->delay = link->initial_delay;
     }
-    if (!link->in_delayed_list && eng_append_delayed_link(engine, graph, link_index)) {
+    if (!link->in_delayed_list && eng_append_delayed_link(engine, eng_node(engine, graph_index), link_index)) {
+        link = &engine->links.data[link_index];
         link->in_delayed_list = true;
         engine->profile.frame.links_delayed++;
-        eng_emit(engine, NMO_ENGINE_EVENT_LINK_DELAYED, (int32_t)(graph - engine->nodes.data),
+        eng_emit(engine, NMO_ENGINE_EVENT_LINK_DELAYED, graph_index,
                  link->id, link->initial_delay);
     }
 }
@@ -217,19 +218,20 @@ static void eng_check_ios_activation(nmo_engine_t *engine, int32_t index)
     int32_t *activate = needed > 0 ? deactivate + graph->link_count : NULL;
     uint32_t deactivate_count = 0, activate_count = 0;
 
-    for (uint32_t i = 0; needed > 0 && i < graph->link_count; i++) {
-        int32_t link_index = (int32_t)(graph->first_link + i);
-        eng_link_t *link = &engine->links.data[link_index];
+    for (uint32_t i = 0; needed > 0 && i < eng_node(engine, index)->link_count; i++) {
+        int32_t link_index = (int32_t)(eng_node(engine, index)->first_link + i);
+        const eng_link_t *link = &engine->links.data[link_index];
         engine->profile.frame.links_parsed++;
         if (link->source < 0 || !engine->ios.data[link->source].active) {
             continue;
         }
         deactivate[deactivate_count++] = link->source;
         if (link->initial_delay != 0) {
-            eng_delay_link(engine, graph, link_index);
+            eng_delay_link(engine, index, link_index);
         } else {
+            nmo_object_id_t link_id = link->id;
             activate[activate_count++] = link->target;
-            eng_emit(engine, NMO_ENGINE_EVENT_LINK, index, link->id, 0);
+            eng_emit(engine, NMO_ENGINE_EVENT_LINK, index, link_id, 0);
         }
     }
     for (uint32_t i = 0; i < deactivate_count; i++) {
@@ -246,6 +248,7 @@ static void eng_check_ios_activation(nmo_engine_t *engine, int32_t index)
         }
     }
 
+    graph = eng_node(engine, index);
     graph->stack_count = 0;
     for (uint32_t k = graph->child_count; k-- > 0;) {
         int32_t child = *eng_index(engine, graph->first_child + k);
@@ -281,35 +284,38 @@ static void eng_stack_insert(nmo_engine_t *engine, eng_node_t *graph, int32_t ch
  */
 static void eng_find_next(nmo_engine_t *engine, int32_t index, int32_t sub_index)
 {
-    eng_node_t *graph = eng_node(engine, index);
-    eng_node_t *sub = eng_node(engine, sub_index);
-    for (uint32_t o = 0; o < sub->output_count; o++) {
-        int32_t out = *eng_index(engine, sub->first_output + o);
+    for (uint32_t o = 0; o < eng_node(engine, sub_index)->output_count; o++) {
+        int32_t out = *eng_index(engine, eng_node(engine, sub_index)->first_output + o);
         if (out < 0 || !engine->ios.data[out].active) {
             continue;
         }
-        eng_io_t *io = &engine->ios.data[out];
-        io->active = false;
-        for (uint32_t l = 0; l < io->link_count; l++) {
-            int32_t link_index = *eng_index(engine, io->first_link + l);
-            eng_link_t *link = &engine->links.data[link_index];
+        engine->ios.data[out].active = false;
+        uint32_t io_link_count = engine->ios.data[out].link_count;
+        for (uint32_t l = 0; l < io_link_count; l++) {
+            uint32_t first_link = engine->ios.data[out].first_link;
+            int32_t link_index = *eng_index(engine, first_link + l);
+            const eng_link_t *link = &engine->links.data[link_index];
             if (link->source < 0 || link->target < 0) continue;
             if (link->initial_delay != 0) {
-                eng_delay_link(engine, graph, link_index);
+                eng_delay_link(engine, index, link_index);
                 continue;
             }
-            eng_io_t *target = &engine->ios.data[link->target];
-            target->active = true;
-            eng_emit(engine, NMO_ENGINE_EVENT_LINK, index, link->id, 0);
+            int32_t target_idx = link->target;
+            nmo_object_id_t link_id = link->id;
+            engine->ios.data[target_idx].active = true;
+            eng_emit(engine, NMO_ENGINE_EVENT_LINK, index, link_id, 0);
+            const eng_io_t *target = &engine->ios.data[target_idx];
             if (target->is_output || target->node < 0 || target->node == index) {
                 continue;
             }
-            eng_node_t *next = eng_node(engine, target->node);
+            int32_t next_idx = target->node;
+            eng_node_t *next = eng_node(engine, next_idx);
+            eng_node_t *graph = eng_node(engine, index);
             next->flags |= CKBEHAVIOR_ACTIVE;
             if (!next->in_stack && next->parent == index &&
                 graph->stack_count < graph->child_count) {
                 next->in_stack = true;
-                eng_stack_insert(engine, graph, target->node);
+                eng_stack_insert(engine, graph, next_idx);
             }
         }
     }
@@ -322,26 +328,30 @@ static void eng_find_next(nmo_engine_t *engine, int32_t index, int32_t sub_index
  */
 static void eng_check_activity(nmo_engine_t *engine, int32_t index)
 {
-    eng_node_t *graph = eng_node(engine, index);
     uint32_t kept = 0;
-    for (uint32_t i = 0; i < graph->delayed_count; i++) {
-        int32_t link_index = *eng_index(engine, graph->first_delayed + i);
+    uint32_t delayed_count = eng_node(engine, index)->delayed_count;
+    for (uint32_t i = 0; i < delayed_count; i++) {
+        uint32_t first_delayed = eng_node(engine, index)->first_delayed;
+        int32_t link_index = *eng_index(engine, first_delayed + i);
         eng_link_t *link = &engine->links.data[link_index];
         if (--link->delay > 0) {
-            *eng_index(engine, graph->first_delayed + kept++) = link_index;
+            *eng_index(engine, eng_node(engine, index)->first_delayed + kept++) = link_index;
             continue;
         }
         link->delay = 0;
         link->in_delayed_list = false;
-        if (link->target >= 0) {
-            eng_io_t *target = &engine->ios.data[link->target];
+        nmo_object_id_t link_id = link->id;
+        int32_t target_idx = link->target;
+        if (target_idx >= 0) {
+            eng_io_t *target = &engine->ios.data[target_idx];
             if (target->node >= 0) {
                 eng_node(engine, target->node)->flags |= CKBEHAVIOR_ACTIVE;
             }
             target->active = true;
         }
-        eng_emit(engine, NMO_ENGINE_EVENT_LINK_ARRIVED, index, link->id, 0);
+        eng_emit(engine, NMO_ENGINE_EVENT_LINK_ARRIVED, index, link_id, 0);
     }
+    eng_node_t *graph = eng_node(engine, index);
     graph->delayed_count = kept;
 
     graph->flags &= ~(uint32_t)CKBEHAVIOR_ACTIVE;
@@ -514,8 +524,9 @@ nmo_status_t eng_manager_execute(nmo_engine_t *engine)
 
     /* Scripts asked to (de)activate take the change before anything executes */
     for (size_t k = 0; k < engine->listed.count; k++) {
-        const eng_object_t *object = &engine->objects.data[engine->listed.data[k]];
-        for (uint32_t s = 0; s < object->script_count; s++) {
+        int32_t object_index = engine->listed.data[k];
+        for (uint32_t s = 0; s < engine->objects.data[object_index].script_count; s++) {
+            const eng_object_t *object = &engine->objects.data[object_index];
             int32_t script = *eng_index(engine, object->first_script + s);
             eng_node_t *node = eng_node(engine, script);
             if ((node->flags & (CKBEHAVIOR_ACTIVATENEXTFRAME | CKBEHAVIOR_DEACTIVATENEXTFRAME)) ==

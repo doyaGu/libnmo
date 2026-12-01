@@ -31,8 +31,13 @@ bool nmo_engine_block_copy_file(nmo_engine_block_t *block, int source, int desti
 {
     if (block == NULL) return false;
     const nmo_engine_file_system_t fs = block->engine->host.files;
-    return fs.copy != NULL &&
-           fs.copy(fs.user_data, file_name_input(block, source), file_name_input(block, destination), overwrite);
+    if (fs.copy == NULL) return false;
+    const char *src_name = file_name_input(block, source);
+    const char *dst_name = file_name_input(block, destination);
+    eng_enter_callback_scope(block->engine);
+    bool copied = fs.copy(fs.user_data, src_name, dst_name, overwrite);
+    eng_leave_callback_scope(block->engine);
+    return copied;
 }
 
 bool nmo_engine_block_apply_file_operation(nmo_engine_block_t *block,
@@ -41,7 +46,12 @@ bool nmo_engine_block_apply_file_operation(nmo_engine_block_t *block,
     if (block == NULL) return false;
     const nmo_engine_file_system_t fs = block->engine->host.files;
     file_operation_fn fn = file_operation(&fs, operation);
-    return fn != NULL && fn(fs.user_data, file_name_input(block, input));
+    if (fn == NULL) return false;
+    const char *name = file_name_input(block, input);
+    eng_enter_callback_scope(block->engine);
+    bool applied = fn(fs.user_data, name);
+    eng_leave_callback_scope(block->engine);
+    return applied;
 }
 
 bool nmo_engine_file_exists(nmo_engine_t *engine, const char *name)
@@ -49,7 +59,9 @@ bool nmo_engine_file_exists(nmo_engine_t *engine, const char *name)
     if (engine == NULL) return false;
     bool exists;
     if (engine->host.files.exists != NULL) {
+        eng_enter_callback_scope(engine);
         exists = engine->host.files.exists(engine->host.files.user_data, name);
+        eng_leave_callback_scope(engine);
     } else {
         const char *path = eng_resolve_file(engine, name);
         FILE *file = path != NULL ? nmo_platform_fopen(path, "rb") : NULL;
@@ -115,8 +127,13 @@ bool nmo_engine_block_list_directory(nmo_engine_block_t *block, int search, nmo_
 {
     if (block == NULL) return false;
     const nmo_engine_file_system_t fs = block->engine->host.files;
+    if (fs.list == NULL) return false;
+    const char *pattern = file_name_input(block, search);
     list_dir_t list = {block->engine, array};
-    return fs.list != NULL && fs.list(fs.user_data, file_name_input(block, search), list_dir_found, &list);
+    eng_enter_callback_scope(block->engine);
+    bool listed = fs.list(fs.user_data, pattern, list_dir_found, &list);
+    eng_leave_callback_scope(block->engine);
+    return listed;
 }
 
 const char *nmo_engine_environment_variable(nmo_engine_t *engine, const char *name)

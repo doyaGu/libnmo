@@ -38,8 +38,14 @@ bool nmo_engine_block_monotonic_ns(const nmo_engine_block_t *block, uint64_t *ou
         return false;
     nmo_engine_t *engine = block->engine;
     uint64_t now;
-    bool ok = engine->monotonic.read ? engine->monotonic.read(engine->monotonic.user, &now)
-                                    : nmo_platform_monotonic_ns(&now);
+    bool ok;
+    if (engine->monotonic.read) {
+        eng_enter_callback_scope(engine);
+        ok = engine->monotonic.read(engine->monotonic.user, &now);
+        eng_leave_callback_scope(engine);
+    } else {
+        ok = nmo_platform_monotonic_ns(&now);
+    }
     if (!ok || (engine->monotonic.seen && now < engine->monotonic.last))
         return false;
     engine->monotonic.last = now;

@@ -825,9 +825,37 @@ const eng_wave_t *eng_wave(nmo_engine_t *engine, const char *name)
             if (strcmp(wave->name, name) == 0) return wave->valid ? wave : NULL;
         }
     }
+
+    /* Read and parse before pushing into cache->entries so host read callbacks
+     * cannot invalidate wave or mutate the COW cache mid-populate. */
+    eng_wave_t parsed = {0};
+    size_t size = 0;
+    unsigned char *bytes = nmo_engine_read_sound_file(engine, name, &size);
+    parsed.valid = bytes != NULL && eng_wave_parse(bytes, size, &parsed);
+    free(bytes);
+    if (!parsed.valid) {
+        free(parsed.data);
+        parsed.data = NULL;
+        parsed.size = 0;
+    }
+
+    cache = engine->audio.waves;
+    for (eng_wave_cache_t *layer = cache; layer; layer = layer->parent) {
+        for (size_t i = 0; i < layer->entries.count; ++i) {
+            const eng_wave_t *existing = &layer->entries.data[i];
+            if (strcmp(existing->name, name) == 0) {
+                free(parsed.data);
+                return existing->valid ? existing : NULL;
+            }
+        }
+    }
+
     if (cache->references > 1) {
         eng_wave_cache_t *child = calloc(1, sizeof(*child));
-        if (!child) return NULL;
+        if (!child) {
+            free(parsed.data);
+            return NULL;
+        }
         child->references = 1;
         child->parent = cache; /* transfer the world's reference */
         engine->audio.waves = cache = child;
@@ -836,19 +864,11 @@ const eng_wave_t *eng_wave(nmo_engine_t *engine, const char *name)
     char *copy = nmo_text_copy(name, strlen(name));
     if (copy == NULL || !ENG_VEC_PUSH(cache->entries, wave)) {
         free(copy);
+        free(parsed.data);
         return NULL;
     }
-    memset(wave, 0, sizeof(*wave));
+    *wave = parsed;
     wave->name = copy;
-    size_t size = 0;
-    unsigned char *bytes = nmo_engine_read_sound_file(engine, name, &size);
-    wave->valid = bytes != NULL && eng_wave_parse(bytes, size, wave);
-    free(bytes);
-    if (!wave->valid) {
-        free(wave->data);
-        wave->data = NULL;
-        wave->size = 0;
-    }
     return wave->valid ? wave : NULL;
 }
 

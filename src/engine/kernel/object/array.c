@@ -2331,7 +2331,9 @@ bool nmo_engine_array_save_file(nmo_engine_t *engine, nmo_object_id_t array, con
             }
             file[at++] = rows[i];
         }
+        eng_enter_callback_scope(engine);
         written = engine->host.write_file(engine->host.write_file_user_data, name, file, at) == NMO_OK;
+        eng_leave_callback_scope(engine);
     }
     free(file);
     free(old);

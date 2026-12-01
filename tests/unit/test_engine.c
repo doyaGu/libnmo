@@ -1,5 +1,6 @@
 #include "engine_fixture.h"
 #include "behavior/nmo_behavior_analyze.h"
+#include "engine/nmo_engine_files.h"
 
 #include "object/builtin/nmo_parameterin_schemas.h"
 #include "object/builtin/nmo_parameteroperation_schemas.h"
@@ -1309,6 +1310,113 @@ TEST(engine, failure_policies_are_opt_in_and_preserve_old_option_sizes)
     }
 }
 
+typedef struct callback_reentry_probe {
+    nmo_engine_t *engine;
+    bool called;
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_status_t checkpoint_status;
+#endif
+} callback_reentry_probe_t;
+
+static bool probe_file_exists(void *user_data, const char *name)
+{
+    (void)name;
+    callback_reentry_probe_t *probe = (callback_reentry_probe_t *)user_data;
+    probe->called = true;
+#ifdef NMO_HAS_CHECKPOINTS
+    probe->checkpoint_status = nmo_engine_checkpoint_status(
+        probe->engine, NMO_ENGINE_CHECKPOINT_HOST_MANAGED);
+#endif
+    /* Destroying during a host callback must defer instead of freeing engine live. */
+    nmo_engine_destroy(probe->engine);
+    return true;
+}
+
+static bool probe_monotonic_clock(void *user_data, uint64_t *out_ns)
+{
+    callback_reentry_probe_t *probe = (callback_reentry_probe_t *)user_data;
+    probe->called = true;
+#ifdef NMO_HAS_CHECKPOINTS
+    probe->checkpoint_status = nmo_engine_checkpoint_status(
+        probe->engine, NMO_ENGINE_CHECKPOINT_HOST_MANAGED);
+#endif
+    *out_ns = 1000000ull;
+    nmo_engine_destroy(probe->engine);
+    return true;
+}
+
+static int call_monotonic_clock_block(nmo_engine_block_t *block)
+{
+    uint64_t now = 0;
+    nmo_engine_block_monotonic_ns(block, &now);
+    return NMO_ENGINE_BR_OK;
+}
+
+TEST(engine, host_callbacks_defer_destroy_and_guard_checkpoint_boundary)
+{
+    {
+        engine_fixture_t f;
+        fixture_begin(&f);
+        fixture_commit(&f, NULL);
+
+        callback_reentry_probe_t probe = {
+            .engine = f.engine,
+            .called = false,
+#ifdef NMO_HAS_CHECKPOINTS
+            .checkpoint_status = NMO_OK,
+#endif
+        };
+        nmo_engine_file_system_t files = {
+            .user_data = &probe,
+            .exists = probe_file_exists,
+        };
+        nmo_engine_set_file_system(f.engine, &files);
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+
+        /* Outside nmo_engine_step(), callback_depth alone defers destroy cleanly. */
+        ASSERT_TRUE(nmo_engine_file_exists(f.engine, "probe.txt"));
+        ASSERT_TRUE(probe.called);
+#ifdef NMO_HAS_CHECKPOINTS
+        ASSERT_EQ(NMO_ERR_INVALID_STATE, probe.checkpoint_status);
+#endif
+        ASSERT_TRUE(nmo_engine_exit_requested(f.engine));
+        ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_engine_step(f.engine, 16.0f));
+        fixture_end(&f);
+    }
+
+    {
+        engine_fixture_t f;
+        fixture_begin(&f);
+        nmo_object_id_t blk = fixture_block(&f, GUID_NOP, "Monotonic");
+        fixture_link(&f, f.script_in, BLOCK_IN(&f, blk, 0), 0);
+        fixture_commit(&f, NULL);
+
+        callback_reentry_probe_t probe = {
+            .engine = f.engine,
+            .called = false,
+#ifdef NMO_HAS_CHECKPOINTS
+            .checkpoint_status = NMO_OK,
+#endif
+        };
+        const nmo_engine_block_desc_t desc = {
+            .guid = GUID_NOP,
+            .name = "Monotonic",
+            .function = call_monotonic_clock_block,
+        };
+        ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &desc));
+        ASSERT_EQ(NMO_OK, nmo_engine_set_monotonic_clock(f.engine, probe_monotonic_clock, &probe));
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+
+        ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_engine_step(f.engine, 16.0f));
+        ASSERT_TRUE(probe.called);
+#ifdef NMO_HAS_CHECKPOINTS
+        ASSERT_EQ(NMO_ERR_INVALID_STATE, probe.checkpoint_status);
+#endif
+        ASSERT_TRUE(nmo_engine_exit_requested(f.engine));
+        fixture_end(&f);
+    }
+}
+
 TEST_MAIN_BEGIN()
 REGISTER_TEST(engine, script_start_runs_first_block_and_finishes);
 REGISTER_TEST(engine, frame_steps_reject_invalid_deltas_and_reentry);
@@ -1347,4 +1455,5 @@ REGISTER_TEST(engine, call_script_can_execute_a_function_behavior);
 REGISTER_TEST(engine, strict_iteration_limit_returns_failure);
 REGISTER_TEST(engine, strict_parameter_operation_failure_keeps_the_original_event);
 REGISTER_TEST(engine, failure_policies_are_opt_in_and_preserve_old_option_sizes);
+REGISTER_TEST(engine, host_callbacks_defer_destroy_and_guard_checkpoint_boundary);
 TEST_MAIN_END()
