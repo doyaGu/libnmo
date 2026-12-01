@@ -30,15 +30,17 @@ the development workflow, code standards, and review process.
 
 ### Building (Ninja recommended)
 
-```
-cmake -B cmake-build-debug -G Ninja -DCMAKE_BUILD_TYPE=Debug
-cmake --build cmake-build-debug
+Build out-of-tree rather than inside the repository working tree:
+
+```sh
+cmake -S . -B ../libnmo-build/debug -G Ninja -DCMAKE_BUILD_TYPE=Debug -DNMO_BUILD_SHARED=ON
+cmake --build ../libnmo-build/debug
 ```
 
 ### Running Tests
 
-```
-ctest --test-dir cmake-build-debug -j4 --output-on-failure
+```sh
+ctest --test-dir ../libnmo-build/debug -j4 --output-on-failure
 ```
 
 ### Refreshing Virtools Data
@@ -372,7 +374,7 @@ significant internal change.
    - Shell completions must be current (`python tools/scripts/gen_completions.py --check`)
    - Virtools exported JSON must be current when `data/virtools_*.json` changes
    - Run static analysis: cppcheck, clang-tidy
-   - Check for memory leaks: valgrind (Linux) or DrMemory (Windows)
+   - Run sanitizer builds (`-DNMO_ENABLE_SANITIZERS=ON` for ASan/UBSan in Debug builds where supported)
    - Update `CHANGELOG.md` under `[Unreleased]`
 
 2. PR description should include:
@@ -403,22 +405,20 @@ a Virtools file resolves from the packaged data.
 
 ## Commit Messages
 
-Format:
+Use an imperative, capitalized verb in the subject line without Conventional Commit prefixes (`feat:`, `fix:`, `docs:`, etc.) or scope prefixes:
 
 ```
-<type>(<scope>): <subject>
+<Capitalized imperative verb> <concise summary>
 
 <body>
 
 <footer>
 ```
 
-Types: `feat`, `fix`, `docs`, `style`, `refactor`, `test`, `chore`
-
 Examples:
 
 ```
-feat(io): add memory-mapped file support
+Add memory-mapped file support
 
 Implement zero-copy mmap IO for better performance on large files.
 Uses mmap on POSIX and CreateFileMapping on Windows.
@@ -427,7 +427,7 @@ Closes #42
 ```
 
 ```
-fix(chunk): return NMO_ERR_TRUNCATED_CHUNK on short reads
+Return NMO_ERR_TRUNCATED_CHUNK on short reads
 
 Previously a read past the end of the chunk buffer would dereference
 out-of-bounds memory.  Now all nmo_chunk_read_* entry points check the

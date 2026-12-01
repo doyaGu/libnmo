@@ -340,7 +340,7 @@ It also keeps the system and the graphics APIs at the edges:
 | Extension | `src/extension/` | `include/extension/`  | Plugin registry, DLL loading, host ABI, diagnostics, Virtools loader, building block registry |
 | Object    | `src/object/`    | `include/object/`     | Context, CK class and manager schemas, vtable dispatch, repository, index, shadow storage |
 | Export    | `src/export/`    | `include/export/`     | DOT graph, JSON utilities, text export, ANSI, hex dump                          |
-| Document  | `src/document/`  | `include/document/`   | The document, the one handle on a loaded file: its state (sessions are its internal storage), load and save pipelines, deserializer, serializer, ID sanitizer, reference resolver, runtime kernel, delete, edit transactions, executor live access, clones, object queries, hierarchy, imports and reference graphs, summaries, stats, comparison, object diff |
+| Document  | `src/document/`  | `include/document/`   | The document, the one handle on a loaded file: its state (sessions are its internal storage), load and save pipelines, deserializer, serializer, ID sanitizer, reference resolver, runtime kernel, delete, edit transactions, clones, object queries, hierarchy, imports and reference graphs, summaries, stats, comparison, object diff |
 | Chunk     | `src/chunk/`     | `include/chunk/`      | Chunk index and chunk inspection utilities                                       |
 | Behavior  | `src/behavior/`  | `include/behavior/`   | Behavior graph traversal, behavior acceleration and interface views, parameter chains, script walker, script edit graph |
 | Region    | `src/region/`    | `include/region/`     | Fixed-address storage the engine's world lives in and its checkpoint images: patches, word encoding (`NMO_ENABLE_CHECKPOINTS`, compiled into `nmo_engine`) |
@@ -403,8 +403,8 @@ The IVP provider uses libivp's build options directly. A fresh build with a
 current libivp defaults to reference-compatible internal state:
 
 ```bash
-cmake -S . -B build -DNMO_IVP_SOURCE_DIR=/path/to/libivp
-cmake --build build
+cmake -S . -B ../libnmo-build/checkpoints -DNMO_ENABLE_CHECKPOINTS=ON -DNMO_IVP_SOURCE_DIR=/path/to/libivp
+cmake --build ../libnmo-build/checkpoints
 ```
 
 To make physics independent of incidental container and allocator history,
@@ -479,18 +479,18 @@ point CMake at it with `-DNMO_LUA_SOURCE_DIR=/path/to/lua-5.5.1` or place it at
 `deps/lua/` (so that `deps/lua/src/lua.h` exists). The CMake build description
 for Lua lives in `deps/lua-cmake/`.
 
-### Recommended Build (Ninja)
+### Recommended Build (Ninja, out-of-tree)
 
 ```sh
-cmake -B cmake-build-debug -G Ninja -DCMAKE_BUILD_TYPE=Debug
-cmake --build cmake-build-debug
+cmake -S . -B ../libnmo-build/debug -G Ninja -DCMAKE_BUILD_TYPE=Debug -DNMO_BUILD_SHARED=ON
+cmake --build ../libnmo-build/debug
 ```
 
 ### Release Build
 
 ```sh
-cmake -B cmake-build-release -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build cmake-build-release
+cmake -S . -B ../libnmo-build/release -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build ../libnmo-build/release
 ```
 
 ### Release Packages
@@ -511,8 +511,8 @@ This writes `dist/libnmo-<version>-<platform>.tar.gz` (`.zip` for
 ### Windows (MSVC)
 
 ```sh
-cmake -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --config Release
+cmake -S . -B ../libnmo-build-msvc -DCMAKE_BUILD_TYPE=Release
+cmake --build ../libnmo-build-msvc --config Release
 ```
 
 `nmo.exe` embeds a manifest that runs it with the UTF-8 code page (`cmake/nmo_utf8.manifest`,
@@ -522,22 +522,29 @@ every Windows, whatever the program's code page.
 
 ### Build Options
 
-| Option                     | Default | Description                                  |
-|----------------------------|---------|----------------------------------------------|
-| `NMO_BUILD_TESTS`          | ON      | Build the test suite (enables ctest)         |
-| `NMO_BUILD_TOOLS`          | ON      | Build the `nmo` CLI tool                     |
-| `NMO_BUILD_EXAMPLES`       | OFF     | Build example programs                       |
-| `NMO_BUILD_SHARED`         | OFF     | Build as shared library (SOVERSION 3)        |
-| `NMO_USE_ISOCLINE`         | ON      | Line editing in the REPL (see isocline above)|
-| `NMO_MINGW_STATIC_RUNTIME` | OFF     | Link MinGW CLI executables with `-static`    |
-| `NMO_ENABLE_SIMD`          | OFF     | Enable SIMD optimizations                    |
-| `NMO_ENABLE_SANITIZERS`    | auto    | ASan/UBSan in Debug (non-Windows by default) |
-| `NMO_RENDER`               | ON      | The renderer and its software backend        |
-| `NMO_RENDER_GL`            | OFF     | The OpenGL backend (needs OpenGL)            |
-| `NMO_RENDER_GPU`           | OFF     | The SDL_GPU backend (needs SDL3)             |
-| `NMO_VIEWER`               | OFF     | The SDL3 viewer; implies both GPU backends   |
-| `NMO_ENABLE_CHECKPOINTS`   | OFF | Enable native runtime regions and same-world checkpoints. The IVP adapter requires libivp with checked region image APIs. |
-| `NMO_IVP_SOURCE_DIR`       | (empty) | A libivp source tree: builds the physics provider `nmo_physics_ivp` |
+| Option                        | Default | Description                                  |
+|-------------------------------|---------|----------------------------------------------|
+| `NMO_BUILD_TESTS`             | ON      | Build the test suite (enables ctest)         |
+| `NMO_BUILD_TOOLS`             | ON      | Build the `nmo` CLI tool                     |
+| `NMO_BUILD_EXAMPLES`          | OFF     | Build example programs                       |
+| `NMO_BUILD_ENGINE`            | ON      | Build the Behavior engine and dependent modules |
+| `NMO_ENGINE_GUARD_DOCUMENTS`  | OFF     | Abort in `nmo_engine_destroy` if a borrowed document changed (test builds) |
+| `NMO_BUILD_SHARED`            | OFF     | Build as shared library (SOVERSION 3)        |
+| `NMO_USE_CCACHE`              | ON      | Use `ccache` as compiler launcher when available |
+| `NMO_USE_ISOCLINE`            | ON      | Line editing in the REPL (see isocline above)|
+| `NMO_MINGW_STATIC_RUNTIME`    | OFF     | Link MinGW CLI executables with `-static`    |
+| `NMO_ENABLE_SIMD`             | OFF     | Enable SIMD optimizations                    |
+| `NMO_ENABLE_X87_EMULATION`    | OFF     | Match historical CK2 parameter floating-point results |
+| `NMO_ENABLE_SANITIZERS`       | auto    | ASan/UBSan in Debug (non-Windows by default) |
+| `NMO_BUILD_FUZZERS`           | OFF     | Build the libFuzzer harnesses in `tests/fuzz` |
+| `NMO_RENDER`                  | ON      | The renderer and its software backend        |
+| `NMO_RENDER_GL`               | OFF     | The OpenGL backend (needs OpenGL)            |
+| `NMO_RENDER_GL3`              | OFF     | The GL3 backend (OpenGL 3.3 / ES 3.0 / WebGL 2) |
+| `NMO_RENDER_GPU`              | OFF     | The SDL_GPU backend (needs SDL3)             |
+| `NMO_VIEWER`                  | OFF     | The SDL3 viewer; implies GL3 (and GL/GPU on native) |
+| `NMO_PLAYER`                  | OFF     | Build the player (ON by default under Emscripten) |
+| `NMO_ENABLE_CHECKPOINTS`      | OFF     | Enable native runtime regions and same-world checkpoints. The IVP adapter requires libivp with checked region image APIs. |
+| `NMO_IVP_SOURCE_DIR`          | (empty) | A libivp source tree: builds the physics provider `nmo_physics_ivp` |
 
 ### API Reference
 
@@ -545,28 +552,28 @@ With Doxygen installed, the `nmo_docs` target writes the API reference, with
 the public headers and the documents below, to `<build>/docs/html`:
 
 ```sh
-cmake --build cmake-build-release --target nmo_docs
+cmake --build ../libnmo-build/release --target nmo_docs
 ```
 
 ### Running Tests
 
 ```sh
-ctest --test-dir cmake-build-debug -j4 --output-on-failure
+ctest --test-dir ../libnmo-build/debug -j4 --output-on-failure
 ```
 
-Run individual test binaries:
+Run individual test targets:
 
 ```sh
-./cmake-build-debug/tests/unit/test_arena
-./cmake-build-debug/tests/unit/test_chunk
-./cmake-build-debug/tests/integration/test_data_roundtrip
-./cmake-build-debug/tests/performance/test_load_save_mmap_baseline
+ctest --test-dir ../libnmo-build/debug -R "^test_arena$" --output-on-failure
+ctest --test-dir ../libnmo-build/debug -R "^test_chunk$" --output-on-failure
+ctest --test-dir ../libnmo-build/debug -R "^test_data_roundtrip$" --output-on-failure
+ctest --test-dir ../libnmo-build/debug -R "^test_load_save_mmap_baseline$" --output-on-failure
 ```
 
 ### Installation
 
 ```sh
-cmake --install cmake-build-release --prefix /usr/local
+cmake --install ../libnmo-build/release --prefix <install-prefix>
 ```
 
 This installs the `nmo` CLI, the static library and public headers, runtime
@@ -669,6 +676,8 @@ skipped (exit code 77) when a required file is missing.
 The GitHub Actions CI (`.github/workflows/ci.yml`) runs on every push to `main`,
 on every pull request, and on `v*` tags:
 
+- **`checkpoints`**: native runtime regions, `libivp` checked image contracts, and
+  simulation pool tests on Linux, macOS, and Windows
 - **`sanitizers`**: Ubuntu, clang, Debug build with ASan/UBSan, then `ctest`
   without the `performance` label (those tests assert on wall-clock ratios and
   are not meaningful on shared runners)

@@ -113,6 +113,7 @@ All pointers within are arena-allocated during load and valid for the
 document's lifetime. The load pipeline fills them in; after that the file
 info and included files change only inside an edit transaction
 (`nmo_document_edit_set_file_info()` and the included-file edits in
-`document/nmo_document_edit.h`), which a rollback restores. The repository is
-read through a const pointer (`nmo_document_get_repository()`); objects change
-through an edit, or, for an engine, through executor live access.
+`document/nmo_document_edit.h`), which a rollback restores. The repository is read through a const pointer (`nmo_document_get_repository()`);
+objects in a document change only through an edit, while a running engine owns
+its mutable runtime state in `nmo_world_t` and leaves borrowed documents
+unchanged.

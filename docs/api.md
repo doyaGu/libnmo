@@ -8,9 +8,9 @@ are stable for long-lived callers and bindings.
 The primary entry points are `nmo_context_t` and `nmo_document_t`. A context owns the global
 registries (type, extension, manager). A document is the one handle on a loaded file: it holds
 the objects, the file state and the derived caches, and it is reference-counted in its own
-allocator. A document changes in two ways only: an edit transaction, which journals every change
-and commits or rolls back as a whole, and executor live access, which an engine holds on the
-document it runs on.
+allocator. A document changes only through an edit transaction, which journals every change
+and commits or rolls back as a whole; a running engine borrows the document read-only
+and keeps its mutable runtime state in `nmo_world_t`.
 
 | Function                          | Purpose                                         | Header                              |
 |-----------------------------------|-------------------------------------------------|-------------------------------------|

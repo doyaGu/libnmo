@@ -9,10 +9,18 @@
 
 ## Building
 
-- Build out-of-tree only: configure and build in a directory outside the repository (a scratch directory, `/tmp/...`, etc.), never inside the repository itself.
+- Build out-of-tree only: configure and build in a directory outside the repository (a sibling directory, OS temporary directory, or RAM disk), never inside the repository itself.
 - Never compile a single file directly in the repository root (or any other repository directory) for a quick check, even though `.o`/`.obj`/etc. are gitignored — it still litters the working tree for every other session and for the user. Use an out-of-tree build, or compile into a scratch directory, instead.
-- Reuse a fixed out-of-tree Ninja build directory per configuration under `/tmp/libnmo-build/<config>` (e.g. `debug-asan`, `release`, `checkpoints`, `no-engine`) so incremental builds only recompile modified files instead of creating fresh per-step trees. `NMO_USE_CCACHE=ON` enables `ccache` automatically when installed (falling back to `/tmp/libnmo-ccache` when the default cache directory is not writable).
+- Reuse a fixed out-of-tree Ninja build directory per configuration (for example `<temp>/libnmo-build/<config>` — `/tmp/libnmo-build/<config>` on POSIX or `%TEMP%\libnmo-build\<config>` on Windows — with configs such as `debug-asan`, `release`, `checkpoints`, `no-engine`) so incremental builds only recompile modified files instead of creating fresh per-step trees. `NMO_USE_CCACHE=ON` enables `ccache` automatically when installed.
 - Configure C/C++ unit-test and ASan builds with `-DNMO_BUILD_SHARED=ON` by default so test binaries link against one shared library instead of duplicating static archives. Use static builds (`-DNMO_BUILD_SHARED=OFF`, in a dedicated fixed tree with targeted `--target ...` builds) only when a configuration specifically requires them (`test_player_render_size`, `behavior_kernel_libnmo_probe` / `test_scalar_reads_*`, Emscripten/WASM, or static release/checkpoint benchmarks).
+
+### C/C++ Builds (SSD Wear Protection)
+
+When an in-memory build volume is mounted and writable (for example `/Volumes/RamBuild` on macOS — a 10 GiB APFS RAM disk managed by `rambuild` — or a writable `tmpfs` / RAM disk on Linux or Windows):
+
+- Place CMake/Ninja/ASan build trees on the RAM disk (such as `/Volumes/RamBuild/libnmo-<config>` on macOS) and reuse existing build directories for incremental builds; fall back to the OS temporary or sibling out-of-tree directory only when no RAM disk is mounted or space is tight.
+- Enable compiler caching (`-DNMO_USE_CCACHE=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache` for Clang/GCC, or `sccache` where configured), and prefer shared libraries (`-DNMO_BUILD_SHARED=ON`) for Debug/ASan test suites to stay within bounded RAM disk budgets (such as 10 GiB).
+- Remove superseded build subdirectories on the RAM disk once a verification round finishes; when using `rambuild` on macOS, run `rambuild reset` between heavy runs (only when no sibling build trees on `/Volumes/RamBuild` are active) to return freed RAM pages to the OS.
 
 ## Runtime Checkpoints and Simulation Pool
 
