@@ -10,7 +10,10 @@
 #include <stddef.h>
 
 #define DEFAULT_INITIAL_CAPACITY 16u
-#define LOAD_FACTOR 0.7
+
+static inline size_t nmo_hash_table_load_limit(size_t capacity) {
+    return (capacity / 10u) * 7u + ((capacity % 10u) * 7u) / 10u;
+}
 
 typedef enum nmo_hash_entry_state {
     NMO_HASH_ENTRY_EMPTY = 0,
@@ -37,6 +40,7 @@ struct nmo_hash_table {
     size_t value_size;
     size_t capacity;
     size_t count;
+    size_t tombstones;
     uint8_t *states;
     uint8_t *keys;
     uint8_t *values;
@@ -141,6 +145,7 @@ static int nmo_hash_table_allocate_storage(nmo_hash_table_t *table, size_t capac
     table->values = values;
     table->capacity = capacity;
     table->count = 0;
+    table->tombstones = 0;
     return NMO_OK;
 }
 
@@ -152,6 +157,7 @@ static int nmo_hash_table_rehash_internal(nmo_hash_table_t *table, size_t new_ca
     uint8_t *old_values = table->values;
     size_t old_capacity = table->capacity;
     size_t old_count = table->count;
+    size_t old_tombstones = table->tombstones;
 
     int alloc_result = nmo_hash_table_allocate_storage(table, new_capacity);
     if (alloc_result != NMO_OK) {
@@ -159,11 +165,14 @@ static int nmo_hash_table_rehash_internal(nmo_hash_table_t *table, size_t new_ca
         table->keys = old_keys;
         table->values = old_values;
         table->capacity = old_capacity;
+        table->count = old_count;
+        table->tombstones = old_tombstones;
         return alloc_result;
     }
 
     if (old_states != NULL) {
         table->count = 0;
+        table->tombstones = 0;
         for (size_t i = 0; i < old_capacity; ++i) {
             if (nmo_hash_slot_occupied(old_states[i])) {
                 const void *key_ptr = old_keys + (i * table->key_size);
@@ -179,6 +188,7 @@ static int nmo_hash_table_rehash_internal(nmo_hash_table_t *table, size_t new_ca
                     table->values = old_values;
                     table->capacity = old_capacity;
                     table->count = old_count;
+                    table->tombstones = old_tombstones;
                     return (int)place_result;
                 }
             }
@@ -199,8 +209,8 @@ static int nmo_hash_table_rehash_internal(nmo_hash_table_t *table, size_t new_ca
 }
 
 static int nmo_hash_table_should_grow(const nmo_hash_table_t *table) {
-    double max_entries = (double)table->capacity * LOAD_FACTOR;
-    return (double)(table->count + 1) > max_entries;
+    size_t limit = nmo_hash_table_load_limit(table->capacity);
+    return table->count >= limit || table->tombstones >= limit - table->count;
 }
 
 static int nmo_hash_table_find_slot(const nmo_hash_table_t *table,
@@ -217,7 +227,7 @@ static int nmo_hash_table_find_slot(const nmo_hash_table_t *table,
     size_t index = hash & mask;
     ptrdiff_t tombstone_index = -1;
 
-    for (;;) {
+    for (size_t probes = 0; probes < table->capacity; ++probes) {
         uint8_t state = table->states[index];
         if (state == NMO_HASH_ENTRY_EMPTY) {
             *found = 0;
@@ -238,6 +248,9 @@ static int nmo_hash_table_find_slot(const nmo_hash_table_t *table,
 
         index = (index + 1) & mask;
     }
+
+    *found = 0;
+    return tombstone_index >= 0 ? (int)tombstone_index : -1;
 }
 
 static nmo_status_t nmo_hash_table_place_entry(nmo_hash_table_t *table, const void *key, const void *value) {
@@ -397,9 +410,12 @@ static nmo_status_t nmo_hash_table_store(nmo_hash_table_t *table,
     }
 
     if (nmo_hash_table_should_grow(table)) {
-        size_t new_capacity = table->capacity << 1;
-        if (new_capacity == 0 || new_capacity <= table->capacity) {
-            NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR, "Hash table capacity overflow");
+        size_t new_capacity = table->capacity;
+        if (table->count >= table->capacity / 2u) {
+            new_capacity = table->capacity << 1;
+            if (new_capacity == 0 || new_capacity <= table->capacity) {
+                NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR, "Hash table capacity overflow");
+            }
         }
         int result = nmo_hash_table_rehash_internal(table, new_capacity);
         if (result != NMO_OK) {
@@ -445,6 +461,9 @@ static nmo_status_t nmo_hash_table_store(nmo_hash_table_t *table,
     uint8_t *key_dest = table->keys + ((size_t)slot * table->key_size);
     nmo_hash_table_copy_key(table, key_dest, key);
     nmo_hash_table_copy_value(table, value_dest, value);
+    if (table->states[slot] == NMO_HASH_ENTRY_TOMBSTONE && table->tombstones > 0) {
+        table->tombstones--;
+    }
     table->states[slot] = tag;
     table->count++;
     NMO_RETURN_OK();
@@ -490,6 +509,7 @@ nmo_status_t nmo_hash_table_remove(nmo_hash_table_t *table, const void *key) {
 
     nmo_hash_table_dispose_entry(table, (size_t)slot);
     table->states[slot] = NMO_HASH_ENTRY_TOMBSTONE;
+    table->tombstones++;
     if (table->count > 0) {
         table->count--;
     }
@@ -588,6 +608,7 @@ void nmo_hash_table_clear(nmo_hash_table_t *table) {
         table->value_lifecycle.dispose == NULL) {
         memset(table->states, NMO_HASH_ENTRY_EMPTY, table->capacity);
         table->count = 0;
+        table->tombstones = 0;
         return;
     }
 
@@ -598,6 +619,7 @@ void nmo_hash_table_clear(nmo_hash_table_t *table) {
         table->states[i] = NMO_HASH_ENTRY_EMPTY;
     }
     table->count = 0;
+    table->tombstones = 0;
 }
 
 void nmo_hash_table_iterate(const nmo_hash_table_t *table,

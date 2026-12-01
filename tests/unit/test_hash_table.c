@@ -465,6 +465,35 @@ TEST(hash_table, lookup_preserves_last_error) {
     nmo_hash_table_destroy(table);
 }
 
+TEST(hash_table, tombstone_churn_compacts_in_place) {
+    nmo_hash_table_t *table = nmo_hash_table_create(
+        NULL, sizeof(uint32_t), sizeof(uint32_t), 16, nmo_hash_uint32, NULL);
+    ASSERT_NOT_NULL(table);
+
+    for (uint32_t i = 0; i < 2000; ++i) {
+        uint32_t val = i * 3u;
+        ASSERT_EQ(NMO_OK, nmo_hash_table_insert(table, &i, &val));
+        ASSERT_EQ(NMO_OK, nmo_hash_table_remove(table, &i));
+    }
+
+    ASSERT_EQ((size_t)0, nmo_hash_table_get_count(table));
+    ASSERT_TRUE(nmo_hash_table_get_capacity(table) <= 32u);
+
+    for (uint32_t probe = 0; probe < 32u; ++probe) {
+        uint32_t missing = 100000u + probe;
+        ASSERT_EQ(NMO_ERR_NOT_FOUND, nmo_hash_table_get(table, &missing, NULL));
+    }
+
+    uint32_t key = 42u;
+    uint32_t val = 84u;
+    uint32_t out = 0u;
+    ASSERT_EQ(NMO_OK, nmo_hash_table_insert(table, &key, &val));
+    ASSERT_EQ(NMO_OK, nmo_hash_table_get(table, &key, &out));
+    ASSERT_EQ(84u, out);
+
+    nmo_hash_table_destroy(table);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(hash_table, basic);
     REGISTER_TEST(hash_table, multiple);
@@ -480,5 +509,6 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(hash_table, replace_takes_the_new_key);
     REGISTER_TEST(hash_table, finds_keys_among_many_and_after_removals);
     REGISTER_TEST(hash_table, lookup_preserves_last_error);
+    REGISTER_TEST(hash_table, tombstone_churn_compacts_in_place);
 TEST_MAIN_END()
 

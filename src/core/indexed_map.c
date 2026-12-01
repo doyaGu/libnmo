@@ -11,7 +11,10 @@
 #include <stddef.h>
 
 #define DEFAULT_INITIAL_CAPACITY 16u
-#define LOAD_FACTOR 0.7
+
+static inline size_t indexed_map_load_limit(size_t capacity) {
+    return (capacity / 10u) * 7u + ((capacity % 10u) * 7u) / 10u;
+}
 
 typedef enum indexed_map_entry_state {
     INDEXED_MAP_ENTRY_EMPTY = 0,
@@ -29,6 +32,7 @@ struct nmo_indexed_map {
     size_t capacity;        /**< Hash table capacity (power of two) */
     size_t array_capacity;  /**< Dense array capacity */
     size_t count;           /**< Number of live entries */
+    size_t tombstones;      /**< Number of tombstone slots */
 
     uint8_t *states;        /**< Hash entry states */
     size_t *hash_to_dense;  /**< Mapping from hash slot to dense index */
@@ -158,6 +162,7 @@ static int indexed_map_allocate_hash(nmo_indexed_map_t *map, size_t capacity) {
     map->states = states;
     map->hash_to_dense = indices;
     map->capacity = capacity;
+    map->tombstones = 0;
     return NMO_OK;
 }
 
@@ -225,7 +230,7 @@ static int indexed_map_find_slot(const nmo_indexed_map_t *map,
     size_t index = hash & mask;
     ptrdiff_t tombstone = -1;
 
-    while (1) {
+    for (size_t probes = 0; probes < map->capacity; ++probes) {
         uint8_t state = map->states[index];
         if (state == INDEXED_MAP_ENTRY_EMPTY) {
             *found = 0;
@@ -243,6 +248,9 @@ static int indexed_map_find_slot(const nmo_indexed_map_t *map,
         }
         index = (index + 1) & mask;
     }
+
+    *found = 0;
+    return tombstone >= 0 ? (int)tombstone : -1;
 }
 
 static int indexed_map_slot_for_dense(const nmo_indexed_map_t *map, size_t dense_index) {
@@ -256,12 +264,14 @@ static int indexed_map_rehash(nmo_indexed_map_t *map, size_t new_capacity) {
     uint8_t *old_states = map->states;
     size_t *old_hash = map->hash_to_dense;
     size_t old_capacity = map->capacity;
+    size_t old_tombstones = map->tombstones;
 
     int result = indexed_map_allocate_hash(map, new_capacity);
     if (result != NMO_OK) {
         map->states = old_states;
         map->hash_to_dense = old_hash;
         map->capacity = old_capacity;
+        map->tombstones = old_tombstones;
         return result;
     }
 
@@ -269,6 +279,15 @@ static int indexed_map_rehash(nmo_indexed_map_t *map, size_t new_capacity) {
         const void *key = map->dense_keys + (i * map->key_size);
         int found = 0;
         int slot = indexed_map_find_slot(map, key, &found);
+        if (slot < 0) {
+            nmo_free(&map->hash_allocator, map->states);
+            nmo_free(&map->hash_allocator, map->hash_to_dense);
+            map->states = old_states;
+            map->hash_to_dense = old_hash;
+            map->capacity = old_capacity;
+            map->tombstones = old_tombstones;
+            return NMO_ERR_INVALID_STATE;
+        }
         map->states[slot] = INDEXED_MAP_ENTRY_OCCUPIED;
         map->hash_to_dense[slot] = i;
         if (map->dense_to_slot != NULL)
@@ -451,9 +470,17 @@ nmo_status_t nmo_indexed_map_reserve(nmo_indexed_map_t *map, size_t count) {
         }
     }
 
-    /* The hash keeps at most LOAD_FACTOR of its slots full. */
-    if ((double)count > (double)map->capacity * LOAD_FACTOR) {
-        size_t slots = indexed_map_next_capacity((size_t)((double)count / LOAD_FACTOR) + 1u);
+    /* The hash keeps at most 70% of its slots occupied or tombstoned. */
+    size_t limit = indexed_map_load_limit(map->capacity);
+    if (count > limit || map->tombstones > limit - count) {
+        size_t min_slots = map->capacity;
+        if (count > limit) {
+            if (count > (SIZE_MAX / 10u) * 7u) {
+                NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR, "Indexed map capacity overflow");
+            }
+            min_slots = (count / 7u) * 10u + ((count % 7u) * 10u + 6u) / 7u + 1u;
+        }
+        size_t slots = indexed_map_next_capacity(min_slots);
         if (slots == 0) {
             NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR, "Indexed map capacity overflow");
         }
@@ -482,11 +509,14 @@ nmo_status_t nmo_indexed_map_insert(nmo_indexed_map_t *map, const void *key, con
         }
     }
 
-    double max_entries = (double)map->capacity * LOAD_FACTOR;
-    if ((double)(map->count + 1) > max_entries) {
-        size_t new_capacity = map->capacity << 1;
-        if (new_capacity == 0 || new_capacity <= map->capacity) {
-            NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR, "Indexed map capacity overflow");
+    size_t limit = indexed_map_load_limit(map->capacity);
+    if (map->count >= limit || map->tombstones >= limit - map->count) {
+        size_t new_capacity = map->capacity;
+        if (map->count >= map->capacity / 2u) {
+            new_capacity = map->capacity << 1;
+            if (new_capacity == 0 || new_capacity <= map->capacity) {
+                NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR, "Indexed map capacity overflow");
+            }
         }
         int result = indexed_map_rehash(map, new_capacity);
         if (result != NMO_OK) {
@@ -534,6 +564,9 @@ nmo_status_t nmo_indexed_map_insert(nmo_indexed_map_t *map, const void *key, con
     size_t dense_index = map->count;
     indexed_map_copy_key(map, map->dense_keys + (dense_index * map->key_size), key);
     indexed_map_copy_value(map, map->dense_values + (dense_index * map->value_size), value);
+    if (map->states[slot] == INDEXED_MAP_ENTRY_TOMBSTONE && map->tombstones > 0) {
+        map->tombstones--;
+    }
     map->states[slot] = INDEXED_MAP_ENTRY_OCCUPIED;
     map->hash_to_dense[slot] = dense_index;
     if (map->dense_to_slot != NULL)
@@ -600,6 +633,7 @@ nmo_status_t nmo_indexed_map_remove(nmo_indexed_map_t *map, const void *key) {
 
     map->count--;
     map->states[slot] = INDEXED_MAP_ENTRY_TOMBSTONE;
+    map->tombstones++;
     NMO_RETURN_OK();
 }
 
@@ -657,6 +691,7 @@ void nmo_indexed_map_clear(nmo_indexed_map_t *map) {
         }
     }
     map->count = 0;
+    map->tombstones = 0;
     if (map->states != NULL) {
         memset(map->states, INDEXED_MAP_ENTRY_EMPTY, map->capacity);
     }

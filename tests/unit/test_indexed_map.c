@@ -222,10 +222,39 @@ TEST(indexed_map, lifecycle_hooks) {
     nmo_indexed_map_destroy(map);
 }
 
+TEST(indexed_map, tombstone_churn_compacts_in_place) {
+    nmo_indexed_map_t *map = nmo_indexed_map_create(
+        NULL, NULL, sizeof(uint32_t), sizeof(uint32_t), 16, nmo_map_hash_uint32, NULL);
+    ASSERT_NOT_NULL(map);
+
+    for (uint32_t i = 0; i < 2000; ++i) {
+        uint32_t val = i * 5u;
+        ASSERT_EQ(NMO_OK, nmo_indexed_map_insert(map, &i, &val));
+        ASSERT_EQ(NMO_OK, nmo_indexed_map_remove(map, &i));
+    }
+
+    ASSERT_EQ((size_t)0, nmo_indexed_map_get_count(map));
+
+    for (uint32_t probe = 0; probe < 32u; ++probe) {
+        uint32_t missing = 100000u + probe;
+        ASSERT_EQ(NMO_ERR_NOT_FOUND, nmo_indexed_map_get(map, &missing, NULL));
+    }
+
+    uint32_t key = 99u;
+    uint32_t val = 198u;
+    uint32_t out = 0u;
+    ASSERT_EQ(NMO_OK, nmo_indexed_map_insert(map, &key, &val));
+    ASSERT_EQ(NMO_OK, nmo_indexed_map_get(map, &key, &out));
+    ASSERT_EQ(198u, out);
+
+    nmo_indexed_map_destroy(map);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(indexed_map, basic);
     REGISTER_TEST(indexed_map, multiple);
     REGISTER_TEST(indexed_map, iterate);
     REGISTER_TEST(indexed_map, remove);
     REGISTER_TEST(indexed_map, lifecycle_hooks);
+    REGISTER_TEST(indexed_map, tombstone_churn_compacts_in_place);
 TEST_MAIN_END()
