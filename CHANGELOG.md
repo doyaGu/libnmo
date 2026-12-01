@@ -146,6 +146,20 @@ The objects an engine runs live in a world, an entity-component store whose publ
   written back while the box is unchanged, so unchanged files keep their bytes.
   `nmo_sprite3d_state_set_size()`, `nmo_sprite3d_state_set_offset()` and
   `nmo_sprite3d_state_size()` are CK's SetSize, SetOffset and GetSize on the state.
+- **CKMaterial's state has CK's runtime form:** `nmo_material_state_t`'s `diffuse`,
+  `ambient`, `specular` and `emissive` (float `nmo_color_t`s) and `power` replace
+  `diffuse_color`, `ambient_color`, `specular_color`, `emissive_color` (ARGB words) and
+  `specular_power`, and the render settings packed in `packed_modes` and `packed_flags` are
+  fields of their own (`texture_blend`, `min_filter`, `mag_filter`, `source_blend`,
+  `dest_blend`, `shade_mode`, `fill_mode`, `address_mode`, `two_sided`, `z_write`,
+  `alpha_blend`, `alpha_test`, `z_func`, `alpha_func`, `alpha_ref`, and `other_flags` for the
+  remaining bits), in JSON, Lua and field sets (`nmo material set` included) too. A file's
+  color bytes load as byte/255 and save truncated, as `RCKMaterial` does, so every byte comes
+  back and unchanged files keep their bytes. `nmo_material_color_argb()`,
+  `nmo_material_packed_modes()`, `nmo_material_packed_flags()`,
+  `nmo_material_set_packed_modes()` and `nmo_material_set_packed_flags()` give and take the
+  file's words. A material's run-time changes are the world's (the engine kept a copy of its
+  own).
 
 ### Added - Games from a manifest
 
