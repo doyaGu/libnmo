@@ -24,15 +24,10 @@ static eng_character_t *character_runtime(nmo_engine_t *engine, nmo_object_id_t 
     eng_character_t *runtime = NULL;
     if (!ENG_RUNTIME_PUSH(engine, engine->characters.entries, runtime)) return NULL;
     runtime->id = id;
-    if (!ENG_RUNTIME_RESERVE(engine, runtime->animations, state->animations.count) ||
-        !eng_map_put(&engine->characters.map, id, index)) {
-        eng_storage_free(engine->region_storage, runtime->animations.data);
+    if (!eng_map_put(&engine->characters.map, id, index)) {
         engine->characters.entries.count--;
         return NULL;
     }
-    const nmo_ref_t *animations = state->animations.data;
-    for (size_t i = 0; i < state->animations.count; i++)
-        runtime->animations.data[runtime->animations.count++] = nmo_world_ref(engine->world, id, &animations[i]);
     return runtime;
 }
 
@@ -93,22 +88,54 @@ nmo_object_id_t nmo_engine_character_root(nmo_engine_t *engine, nmo_object_id_t 
     return runtime != NULL && eng_entity_index(engine,ch_root(engine, runtime)) >= 0 ? ch_root(engine, runtime) : 0;
 }
 
+/* Entry `i` of the world's animation list of a character as the character lists it, into *out: the
+   animation, or 0 for an empty entry; false for an entry whose animation is gone (destroyed, or no
+   animation), which the list skips */
+static bool character_list_entry(const nmo_engine_t *engine, nmo_object_id_t character,
+                                 const nmo_character_state_t *state, size_t i, nmo_object_id_t *out)
+{
+    const nmo_ref_t *ref = &((const nmo_ref_t *)state->animations.data)[i];
+    nmo_object_id_t id = nmo_world_ref(engine->world, character, ref);
+    if (id == 0 && ref->state != NMO_REF_RESOLVED) {
+        *out = 0;
+        return true;
+    }
+    *out = id;
+    return id != 0 && eng_animation_state((nmo_engine_t *)engine, id) != NULL;
+}
+
 size_t eng_character_animation_count(nmo_engine_t *engine, nmo_object_id_t character)
 {
-    eng_character_t *runtime = character_runtime(engine,character);
-    if (runtime == NULL) return 0;
+    const nmo_character_state_t *state = character_runtime(engine, character) != NULL
+        ? character_state(engine, character) : NULL;
     size_t kept = 0;
-    for (size_t i = 0; i < runtime->animations.count; i++) {
-        nmo_object_id_t id = runtime->animations.data[i];
-        if (id == 0 || eng_animation_state(engine,id) != NULL) runtime->animations.data[kept++] = id;
+    nmo_object_id_t id = 0;
+    for (size_t i = 0; state != NULL && i < state->animations.count; i++) {
+        if (character_list_entry(engine, character, state, i, &id)) kept++;
     }
-    return runtime->animations.count = kept;
+    return kept;
 }
 
 nmo_object_id_t eng_character_animation(nmo_engine_t *engine, nmo_object_id_t character, size_t index)
 {
-    if (index >= eng_character_animation_count(engine,character)) return 0;
-    return character_runtime(engine,character)->animations.data[index];
+    const nmo_character_state_t *state = character_runtime(engine, character) != NULL
+        ? character_state(engine, character) : NULL;
+    nmo_object_id_t id = 0;
+    for (size_t i = 0, listed = 0; state != NULL && i < state->animations.count; i++) {
+        if (character_list_entry(engine, character, state, i, &id) && listed++ == index) return id;
+    }
+    return 0;
+}
+
+/* Whether the character lists `animation` */
+static bool character_lists(const nmo_engine_t *engine, nmo_object_id_t character, nmo_object_id_t animation)
+{
+    const nmo_character_state_t *state = character_state(engine, character);
+    nmo_object_id_t id = 0;
+    for (size_t i = 0; state != NULL && i < state->animations.count; i++) {
+        if (character_list_entry(engine, character, state, i, &id) && id == animation) return true;
+    }
+    return false;
 }
 
 size_t eng_character_bodypart_count(const nmo_engine_t *engine, nmo_object_id_t character)
@@ -133,24 +160,26 @@ nmo_status_t eng_character_add_animation(nmo_engine_t *engine, nmo_object_id_t c
     bool keyed = nmo_world_class(engine->world, animation) == NMO_CID_KEYEDANIMATION;
     nmo_object_id_t root = 0;
     if (keyed && !eng_keyed_animation_update_root(engine,animation,ch_root(engine, runtime),&root)) return NMO_ERR_NOMEM;
-    bool present = false;
-    for (size_t i = 0; i < runtime->animations.count; i++) if (runtime->animations.data[i] == animation) present = true;
-    if (!present) {
-        if (!ENG_RUNTIME_RESERVE(engine, runtime->animations, runtime->animations.count+1)) return NMO_ERR_NOMEM;
+    if (!character_lists(engine, character, animation)) {
         nmo_object_id_t old = eng_animation_character(engine,animation);
         if (!eng_animation_set_character(engine,animation,character)) return NMO_ERR_NOMEM;
-        if (old != 0 && old != character) {
-            eng_character_t *previous = character_runtime(engine,old);
-            size_t kept = 0;
-            if (previous != NULL) {
-                for (size_t i = 0; i < previous->animations.count; i++)
-                    if (previous->animations.data[i] != animation) previous->animations.data[kept++] = previous->animations.data[i];
-                previous->animations.count = kept;
+        if (old != 0 && old != character && character_runtime(engine, old) != NULL) {
+            /* CKCharacter::RemoveAnimation from the previous owner's list */
+            nmo_character_state_t *previous = nmo_world_get_mut(engine->world, old, NMO_CID_CHARACTER);
+            for (size_t i = previous != NULL ? previous->animations.count : 0; i-- > 0;) {
+                if (nmo_world_ref(engine->world, old, &((const nmo_ref_t *)previous->animations.data)[i]) == animation) {
+                    (void)nmo_array_remove(&previous->animations, i, NULL);
+                }
             }
         }
-        /* Initializing the previous owner can move the character table. */
+        /* Initializing the previous owner can move the character table and the world's rows. */
         runtime = character_runtime(engine,character);
-        runtime->animations.data[runtime->animations.count++] = animation;
+        nmo_character_state_t *state = runtime != NULL ? nmo_world_get_mut(engine->world, character, NMO_CID_CHARACTER) : NULL;
+        nmo_ref_t ref = nmo_ref_from_id(0);
+        if (state == NULL || !nmo_world_ref_to(engine->world, character, animation, &ref) ||
+            nmo_array_append(&state->animations, &ref) != NMO_OK) {
+            return NMO_ERR_NOMEM;
+        }
     }
     if (keyed) {
         if (eng_entity_index(engine,ch_root(engine, runtime)) < 0) ch_set(engine, runtime, CH_ROOT, root);
@@ -257,21 +286,12 @@ static void free_characters(nmo_engine_t *engine, void *manager_state)
         }
         eng_storage_free(engine->region_storage, runtime->secondary.data);
         eng_storage_free(engine->region_storage, runtime->secondary_warpers.data);
-        eng_storage_free(engine->region_storage, runtime->animations.data);
     }
     eng_storage_free(engine->region_storage, engine->characters.entries.data);
     eng_map_release(&engine->characters.map);
 }
 
-static nmo_object_id_t character_copy_ref(nmo_object_id_t id, const nmo_object_id_t *originals,
-                                          const nmo_object_id_t *copies, size_t count)
-{
-    for (size_t i = 0; i < count; i++) if (originals[i] == id) return copies[i];
-    return id;
-}
-
-void eng_copy_character(nmo_engine_t *engine, nmo_object_id_t source, nmo_object_id_t target,
-                          const nmo_object_id_t *originals, const nmo_object_id_t *copies, size_t count, bool copy_next)
+void eng_copy_character(nmo_engine_t *engine, nmo_object_id_t source, nmo_object_id_t target, bool copy_next)
 {
     int32_t from = eng_map_get(&engine->characters.map, source), to = eng_map_get(&engine->characters.map, target);
     if (from < 0 || to < 0) return;
@@ -281,11 +301,6 @@ void eng_copy_character(nmo_engine_t *engine, nmo_object_id_t source, nmo_object
        not take the next animation has none */
     if (!copy_next) ch_set(engine, copy, CH_NEXT, 0);
     copy->frame_dest = snapshot.frame_dest;
-    if (ENG_RUNTIME_RESERVE(engine, copy->animations, snapshot.animations.count)) {
-        copy->animations.count = snapshot.animations.count;
-        for (size_t i = 0; i < snapshot.animations.count; i++)
-            copy->animations.data[i] = character_copy_ref(snapshot.animations.data[i],originals,copies,count);
-    }
 }
 
 nmo_object_id_t eng_character_active_animation(nmo_engine_t *engine, nmo_object_id_t character)
@@ -996,7 +1011,7 @@ nmo_status_t eng_character_process(nmo_engine_t *engine, nmo_object_id_t charact
 static nmo_status_t characters_copy_state(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
                                          const eng_copy_t *set)
 {
-    eng_copy_character(engine, original, copy, set->originals, set->copies, set->count,
+    eng_copy_character(engine, original, copy,
                        (eng_copy_class_dependencies(set, NMO_CID_3DENTITY) & 4u) != 0 ||
                        (eng_copy_class_dependencies(set, NMO_CID_CHARACTER) & 1u) != 0);
     return NMO_OK;

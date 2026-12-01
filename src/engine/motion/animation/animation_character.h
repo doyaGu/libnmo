@@ -18,9 +18,9 @@ typedef struct eng_secondary_animation {
     eng_secondary_gate_t gate, warp_gate;
 } eng_secondary_animation_t;
 
-/* A CKCharacter's playback as the module keeps it: the transition it is in, its animations and
-   its secondary animations. Its root body part, floor reference, active and next animation are
-   the world's CKCharacter references, and its automatic processing its entity's
+/* A CKCharacter's playback as the module keeps it: the transition it is in and its secondary
+   animations. Its root body part, floor reference, active and next animation and its animation
+   list are the world's CKCharacter and its automatic processing its entity's
    CK_3DENTITY_CHARACTERDOPROCESS flag. */
 typedef struct eng_character {
     nmo_object_id_t id;
@@ -28,7 +28,6 @@ typedef struct eng_character {
     float frame_dest;
     float frame_src;
     uint32_t transition_mode;
-    ENG_VEC(nmo_object_id_t) animations;
     ENG_VEC(eng_secondary_animation_t) secondary;
     ENG_VEC(nmo_object_id_t) secondary_warpers;
 } eng_character_t;
@@ -71,8 +70,9 @@ void eng_character_flush_secondary(nmo_engine_t *engine, nmo_object_id_t charact
 size_t eng_character_secondary_count(nmo_engine_t *engine, nmo_object_id_t character);
 nmo_object_id_t eng_character_secondary_animation(nmo_engine_t *engine, nmo_object_id_t character, size_t index);
 nmo_object_id_t eng_character_secondary_warper(nmo_engine_t *engine, nmo_object_id_t character, size_t index);
-void eng_copy_character(nmo_engine_t *engine, nmo_object_id_t source, nmo_object_id_t target,
-                          const nmo_object_id_t *originals, const nmo_object_id_t *copies, size_t count, bool copy_next);
+/* A copy's playback: the original's frame destination, and no next animation unless it takes it
+   (the world's copy of the row brought the references and the animation list) */
+void eng_copy_character(nmo_engine_t *engine, nmo_object_id_t source, nmo_object_id_t target, bool copy_next);
 
 /* The module's manager, which src/engine/modules.c adds to every engine */
 extern const eng_manager_desc_t eng_characters_desc;
