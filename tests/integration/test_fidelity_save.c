@@ -123,8 +123,8 @@ TEST(fidelity_save, edited_material_keeps_trailing_dwords)
 
     /* Edit the material. */
     nmo_material_state_t *state = (nmo_material_state_t *)nmo_object_get_state(material);
-    const float new_power = state->specular_power + 7.25f;
-    state->specular_power = new_power;
+    const float new_power = state->power + 7.25f;
+    state->power = new_power;
 
     nmo_save_options_t options = nmo_save_options_default();
     ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(document, SCRATCH_FILE, &options, NULL));
@@ -147,7 +147,7 @@ TEST(fidelity_save, edited_material_keeps_trailing_dwords)
     const nmo_material_state_t *saved_state =
         (const nmo_material_state_t *)nmo_object_get_state(saved);
     ASSERT_NOT_NULL(saved_state);
-    ASSERT_TRUE(saved_state->specular_power == new_power);
+    ASSERT_TRUE(saved_state->power == new_power);
 
     /* ... and so was the dword nobody understands. */
     ASSERT_EQ(mutated_count, saved->chunk->data.count);

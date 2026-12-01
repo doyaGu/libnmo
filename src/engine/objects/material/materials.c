@@ -168,30 +168,28 @@ void eng_material_from_state(const nmo_engine_t *engine, nmo_object_id_t id,
                                     const nmo_material_state_t *state, nmo_engine_material_t *out)
 {
     memset(out, 0, sizeof(*out));
-    eng_color_floats(state->diffuse_color, out->diffuse);
-    eng_color_floats(state->ambient_color, out->ambient);
-    eng_color_floats(state->specular_color, out->specular);
-    eng_color_floats(state->emissive_color, out->emissive);
-    out->power = state->specular_power;
+    memcpy(out->diffuse, &state->diffuse, sizeof(out->diffuse));
+    memcpy(out->ambient, &state->ambient, sizeof(out->ambient));
+    memcpy(out->specular, &state->specular, sizeof(out->specular));
+    memcpy(out->emissive, &state->emissive, sizeof(out->emissive));
+    out->power = state->power;
     out->texture = nmo_world_ref(engine->world, id, &state->textures[0]);
-    uint32_t modes = state->packed_modes;
-    out->texture_blend = (int32_t)(modes & 0xFu);
-    out->min_filter = (int32_t)((modes >> 4) & 0xFu);
-    out->mag_filter = (int32_t)((modes >> 8) & 0xFu);
-    out->source_blend = (int32_t)((modes >> 12) & 0xFu);
-    out->dest_blend = (int32_t)((modes >> 16) & 0xFu);
-    out->shade_mode = (int32_t)((modes >> 20) & 0xFu);
-    out->fill_mode = (int32_t)((modes >> 24) & 0xFu);
-    out->address_mode = (int32_t)((modes >> 28) & 0xFu);
-    out->border_color = state->texture_border_color;
-    uint32_t flags = state->packed_flags;
-    out->two_sided = (flags & 0x01u) != 0;
-    out->z_write = (flags & 0x02u) != 0;
-    out->alpha_blend = (flags & 0x08u) != 0;
-    out->alpha_test = (flags & 0x10u) != 0;
-    out->z_func = (int32_t)((flags >> 8) & 0xFu);
-    out->alpha_func = (int32_t)((flags >> 16) & 0xFu);
-    out->alpha_ref = (uint8_t)(flags >> 24);
+    out->texture_blend = state->texture_blend;
+    out->min_filter = state->min_filter;
+    out->mag_filter = state->mag_filter;
+    out->source_blend = state->source_blend;
+    out->dest_blend = state->dest_blend;
+    out->shade_mode = state->shade_mode;
+    out->fill_mode = state->fill_mode;
+    out->address_mode = state->address_mode;
+    out->border_color = state->border_color;
+    out->two_sided = state->two_sided != 0;
+    out->z_write = state->z_write != 0;
+    out->alpha_blend = state->alpha_blend != 0;
+    out->alpha_test = state->alpha_test != 0;
+    out->z_func = state->z_func;
+    out->alpha_func = state->alpha_func;
+    out->alpha_ref = state->alpha_ref;
     eng_material_texgen(engine, id, state, out);
 }
 

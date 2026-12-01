@@ -401,14 +401,14 @@ TEST(object_serialization, ckmaterial_uses_four_bit_compare_functions) {
     nmo_deserialize_context_t des_ctx = nmo_deserialize_context_create(arena, NULL, NULL, 0);
     ASSERT_EQ(NMO_OK, nmo_chunk_start_read(chunk));
     ASSERT_EQ(NMO_OK, nmo_material_deserialize(&state, chunk, NULL, &des_ctx));
-    ASSERT_EQ(0xAA0F0F06u, state.packed_flags);
+    ASSERT_EQ(0xAA0F0F06u, nmo_material_packed_flags(&state));
 
     nmo_chunk_t *written = nmo_chunk_create(arena);
     ASSERT_NE(NULL, written);
     nmo_serialize_context_t ser_ctx = nmo_serialize_context_create(
         arena, NULL, NMO_SERIALIZE_FLAG_FILE_MODE, 0);
     ASSERT_EQ(NMO_OK, nmo_chunk_start_write(written));
-    state.packed_flags = 0xAA1F1F06u;
+    nmo_material_set_packed_flags(&state, 0xAA1F1F06u);
     ASSERT_EQ(NMO_OK, nmo_material_serialize(&state, written, NULL, &ser_ctx));
     nmo_chunk_close(written);
 

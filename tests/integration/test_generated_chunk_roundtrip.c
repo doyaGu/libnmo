@@ -397,8 +397,8 @@ static void check_edit_keeps_unmodeled_data(nmo_context_t *ctx, const char *path
 
     nmo_material_state_t *state = (nmo_material_state_t *)nmo_object_get_state(material);
     ASSERT_NOT_NULL(state);
-    const float new_power = state->specular_power + 7.25f;
-    state->specular_power = new_power;
+    const float new_power = state->power + 7.25f;
+    state->power = new_power;
 
     nmo_save_options_t options = nmo_save_options_default();
     ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(edited, SCRATCH_FILE, &options, NULL));
@@ -411,7 +411,7 @@ static void check_edit_keeps_unmodeled_data(nmo_context_t *ctx, const char *path
     ASSERT_NOT_NULL(saved->chunk);
     const nmo_material_state_t *saved_state = (const nmo_material_state_t *)nmo_object_get_state(saved);
     ASSERT_NOT_NULL(saved_state);
-    ASSERT_TRUE(saved_state->specular_power == new_power);
+    ASSERT_TRUE(saved_state->power == new_power);
     ASSERT_TRUE(chunk_contains_word(saved->chunk, marker));
     ASSERT_EQ(chunk_words, saved->chunk->data.count);
 

@@ -18,6 +18,7 @@
 #include "object/builtin/nmo_material_schemas.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* ============================================================================
@@ -57,7 +58,7 @@ static bool material_list_build_record(nmo_object_t *obj, nmo_cli_record_t *rec)
     const nmo_material_state_t *ms =
         (const nmo_material_state_t *)nmo_object_get_state(obj);
     if (ms) {
-        ok = ok && nmo_cli_record_hex32(rec, "diffuse", "DIFFUSE", ms->diffuse_color);
+        ok = ok && nmo_cli_record_hex32(rec, "diffuse", "DIFFUSE", nmo_material_color_argb(&ms->diffuse));
         ok = ok && nmo_cli_record_uint(rec, "texture_count", "TEXTURES",
                                        count_texture_refs(ms));
     } else {
@@ -246,12 +247,12 @@ static bool material_show_build_record(const nmo_cmd_ctx_t *c,
                nmo_cli_record_raw(rec, "\n  (no deserialized state)\n");
     }
 
-    ok = material_record_color(rec, "diffuse_color", "Diffuse", ms->diffuse_color);
-    ok = ok && material_record_color(rec, "ambient_color", "Ambient", ms->ambient_color);
-    ok = ok && material_record_color(rec, "specular_color", "Specular", ms->specular_color);
-    ok = ok && material_record_color(rec, "emissive_color", "Emissive", ms->emissive_color);
+    ok = material_record_color(rec, "diffuse_color", "Diffuse", nmo_material_color_argb(&ms->diffuse));
+    ok = ok && material_record_color(rec, "ambient_color", "Ambient", nmo_material_color_argb(&ms->ambient));
+    ok = ok && material_record_color(rec, "specular_color", "Specular", nmo_material_color_argb(&ms->specular));
+    ok = ok && material_record_color(rec, "emissive_color", "Emissive", nmo_material_color_argb(&ms->emissive));
     ok = ok && nmo_cli_record_real(rec, "specular_power", "Specular Power",
-                                   (double)ms->specular_power, "%.4f");
+                                   (double)ms->power, "%.4f");
 
     nmo_cli_record_array_t *textures = nmo_cli_record_array(rec, "textures", NULL);
     ok = ok && textures != NULL &&
@@ -273,8 +274,8 @@ static bool material_show_build_record(const nmo_cmd_ctx_t *c,
              nmo_cli_record_array_add(textures, entry);
     }
 
-    ok = ok && nmo_cli_record_hex32(rec, "packed_modes", "Packed Modes", ms->packed_modes);
-    ok = ok && nmo_cli_record_hex32(rec, "packed_flags", "Packed Flags", ms->packed_flags);
+    ok = ok && nmo_cli_record_hex32(rec, "packed_modes", "Packed Modes", nmo_material_packed_modes(ms));
+    ok = ok && nmo_cli_record_hex32(rec, "packed_flags", "Packed Flags", nmo_material_packed_flags(ms));
     if (ms->has_effect) {
         ok = ok && nmo_cli_record_uint(rec, "effect", "Effect", ms->effect);
     }
@@ -348,8 +349,30 @@ typedef struct material_set_args {
     nmo_object_id_t object_id;
     nmo_field_set_entry_t entries[5];
     size_t entry_count;
+    char *colors[5]; /* the rounded color text each color entry points at */
     nmo_field_set_result_t result;
 } material_set_args_t;
+
+/* Rounds each color entry to the ARGB bytes a file stores, each channel to the nearest byte as this
+   command always wrote it; the save then writes those bytes back unchanged. An entry that is no color
+   keeps its text, for the field set to report. */
+static int material_round_colors(nmo_cmd_ctx_t *c, material_set_args_t *args)
+{
+    const nmo_type_descriptor_t *type = nmo_type_registry_find_by_guid(c->registry, CKPGUID_COLOR);
+    for (size_t i = 0; i < args->entry_count; i++) {
+        nmo_field_set_entry_t *entry = &args->entries[i];
+        if (strcmp(entry->field_name, "power") == 0) continue;
+        nmo_color_t color;
+        if (type == NULL || type->size != sizeof(color) ||
+            nmo_type_value_from_string(&color, type, c->registry, entry->value_str) != NMO_OK) {
+            continue;
+        }
+        args->colors[i] = nmo_tool_strdup_fmt("0x%08X", (unsigned)nmo_color_to_argb32(&color));
+        if (args->colors[i] == NULL) return NMO_CLI_EXIT_INTERNAL_ERROR;
+        entry->value_str = args->colors[i];
+    }
+    return NMO_CLI_EXIT_SUCCESS;
+}
 
 static int material_set_mutate(
     nmo_cmd_ctx_t *c,
@@ -372,6 +395,8 @@ static int material_set_mutate(
     }
     args->object_id = object_id;
 
+    rc = material_round_colors(c, args);
+    if (rc != NMO_CLI_EXIT_SUCCESS) return rc;
     rc = nmo_core_set_fields(
         c,
         args->object_id,
@@ -455,19 +480,19 @@ int nmo_cmd_material_set(int argc, char **argv, const nmo_cli_global_opts_t *glo
 
     if (vals[OPT_DIFFUSE].present)
         args.entries[args.entry_count++] =
-            (nmo_field_set_entry_t){"diffuse_color", vals[OPT_DIFFUSE].val.str};
+            (nmo_field_set_entry_t){"diffuse", vals[OPT_DIFFUSE].val.str};
     if (vals[OPT_AMBIENT].present)
         args.entries[args.entry_count++] =
-            (nmo_field_set_entry_t){"ambient_color", vals[OPT_AMBIENT].val.str};
+            (nmo_field_set_entry_t){"ambient", vals[OPT_AMBIENT].val.str};
     if (vals[OPT_SPECULAR].present)
         args.entries[args.entry_count++] =
-            (nmo_field_set_entry_t){"specular_color", vals[OPT_SPECULAR].val.str};
+            (nmo_field_set_entry_t){"specular", vals[OPT_SPECULAR].val.str};
     if (vals[OPT_EMISSIVE].present)
         args.entries[args.entry_count++] =
-            (nmo_field_set_entry_t){"emissive_color", vals[OPT_EMISSIVE].val.str};
+            (nmo_field_set_entry_t){"emissive", vals[OPT_EMISSIVE].val.str};
     if (vals[OPT_POWER].present)
         args.entries[args.entry_count++] =
-            (nmo_field_set_entry_t){"specular_power", vals[OPT_POWER].val.str};
+            (nmo_field_set_entry_t){"power", vals[OPT_POWER].val.str};
 
     if (args.entry_count == 0) {
         fprintf(stderr, "Error: No properties specified. Use --diffuse, --ambient, --specular, --emissive, or --power\n");
@@ -488,5 +513,6 @@ int nmo_cmd_material_set(int argc, char **argv, const nmo_cli_global_opts_t *glo
         material_set_report,
         &args);
     nmo_field_set_result_free(&args.result);
+    for (size_t i = 0; i < 5; i++) free(args.colors[i]);
     return rc;
 }

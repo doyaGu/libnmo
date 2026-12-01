@@ -597,10 +597,10 @@ TEST(engine_mesh_modifiers, precompute_lighting_makes_the_mesh_prelit)
     ASSERT_TRUE(mesh != 0 && lit != 0 && material != 0);
     nmo_material_state_t *colors = (nmo_material_state_t *)fixture_state(&f, material);
     ASSERT_NOT_NULL(colors);
-    colors->diffuse_color = 0xFFFFFFFFu;
-    colors->ambient_color = 0xFF000000u;
-    colors->specular_color = 0xFF000000u;
-    colors->emissive_color = 0xFF336699u;
+    nmo_color_from_argb32(0xFFFFFFFFu, &colors->diffuse);
+    nmo_color_from_argb32(0xFF000000u, &colors->ambient);
+    nmo_color_from_argb32(0xFF000000u, &colors->specular);
+    nmo_color_from_argb32(0xFF336699u, &colors->emissive);
     ((nmo_mesh_state_t *)fixture_state(&f, mesh))->material_groups[0].material = nmo_ref_from_id(material);
     f.script_id = fixture_add_script(&f, "Script", &f.script_in);
     fixture_begin_edit(&f);

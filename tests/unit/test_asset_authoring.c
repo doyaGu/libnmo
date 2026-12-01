@@ -758,10 +758,10 @@ TEST(asset_authoring, executor_binds_shared_materials) {
         (const nmo_material_state_t *)nmo_object_get_state(glass_material);
     /* Two-sided, alpha tested above 1: bits 0 and 4, the function in bits
        16-19 and the reference in the top byte. */
-    ASSERT_EQ(0x01u, glass_state->packed_flags & 0x01u);
-    ASSERT_EQ(0x10u, glass_state->packed_flags & 0x10u);
-    ASSERT_EQ((uint32_t)VXCMP_GREATER, (glass_state->packed_flags >> 16) & 0xFu);
-    ASSERT_EQ(1u, glass_state->packed_flags >> 24);
+    ASSERT_EQ(0x01u, nmo_material_packed_flags(glass_state) & 0x01u);
+    ASSERT_EQ(0x10u, nmo_material_packed_flags(glass_state) & 0x10u);
+    ASSERT_EQ((uint32_t)VXCMP_GREATER, (nmo_material_packed_flags(glass_state) >> 16) & 0xFu);
+    ASSERT_EQ(1u, nmo_material_packed_flags(glass_state) >> 24);
 
     nmo_object_t *glass_texture = find_named(doc, NMO_CID_TEXTURE, "Laterne_Verlauf");
     ASSERT_NOT_NULL(glass_texture);

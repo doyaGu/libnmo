@@ -432,8 +432,8 @@ TEST(engine_strings, material_operations)
     nmo_mesh_state_t *mesh_state = (nmo_mesh_state_t *)fixture_state(&f, mesh);
     nmo_material_state_t *material = (nmo_material_state_t *)fixture_state(&f, second);
     ASSERT_TRUE(mesh_state != NULL && material != NULL);
-    material->diffuse_color = 0xFF18EA94u;
-    material->emissive_color = 0xFF003719u;
+    nmo_color_from_argb32(0xFF18EA94u, &material->diffuse);
+    nmo_color_from_argb32(0xFF003719u, &material->emissive);
     /* group 0 has no material, as CKMesh's first group */
     mesh_state->material_groups = (nmo_material_group_t *)nmo_arena_alloc(
         nmo_document_internal_arena(f.document), 3u * sizeof(nmo_material_group_t),

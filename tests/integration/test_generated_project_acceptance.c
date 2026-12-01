@@ -588,26 +588,26 @@ TEST(generated_project_acceptance, cli_generates_valid_cmo_from_manifest)
     const nmo_material_state_t *material_state =
         (const nmo_material_state_t *)nmo_object_get_state(blue_material_object);
     ASSERT_NOT_NULL(material_state);
-    ASSERT_EQ(0xFF00FF00u, material_state->diffuse_color);
-    ASSERT_EQ(0xFF0000FFu, material_state->ambient_color);
-    ASSERT_EQ(0xFFFFFF00u, material_state->specular_color);
-    ASSERT_EQ(0xFFFF00FFu, material_state->emissive_color);
-    ASSERT_FLOAT_EQ(12.5f, material_state->specular_power, 0.0001f);
+    ASSERT_EQ(0xFF00FF00u, nmo_material_color_argb(&material_state->diffuse));
+    ASSERT_EQ(0xFF0000FFu, nmo_material_color_argb(&material_state->ambient));
+    ASSERT_EQ(0xFFFFFF00u, nmo_material_color_argb(&material_state->specular));
+    ASSERT_EQ(0xFFFF00FFu, nmo_material_color_argb(&material_state->emissive));
+    ASSERT_FLOAT_EQ(12.5f, material_state->power, 0.0001f);
     ASSERT_EQ(texture_id, nmo_material_texture_id(material_state, 0));
     ASSERT_EQ(VXTEXTUREBLEND_MODULATE,
-              (VXTEXTURE_BLENDMODE)(material_state->packed_modes & 0xFu));
+              (VXTEXTURE_BLENDMODE)(nmo_material_packed_modes(material_state) & 0xFu));
     ASSERT_EQ(VXTEXTUREFILTER_LINEAR,
-              (VXTEXTURE_FILTERMODE)((material_state->packed_modes >> 4) & 0xFu));
+              (VXTEXTURE_FILTERMODE)((nmo_material_packed_modes(material_state) >> 4) & 0xFu));
     ASSERT_EQ(VXTEXTUREFILTER_NEAREST,
-              (VXTEXTURE_FILTERMODE)((material_state->packed_modes >> 8) & 0xFu));
+              (VXTEXTURE_FILTERMODE)((nmo_material_packed_modes(material_state) >> 8) & 0xFu));
     ASSERT_EQ(VXBLEND_SRCALPHA,
-              (VXBLEND_MODE)((material_state->packed_modes >> 12) & 0xFu));
+              (VXBLEND_MODE)((nmo_material_packed_modes(material_state) >> 12) & 0xFu));
     ASSERT_EQ(VXBLEND_INVSRCALPHA,
-              (VXBLEND_MODE)((material_state->packed_modes >> 16) & 0xFu));
+              (VXBLEND_MODE)((nmo_material_packed_modes(material_state) >> 16) & 0xFu));
     ASSERT_EQ(VXTEXTURE_ADDRESSCLAMP,
-              (VXTEXTURE_ADDRESSMODE)((material_state->packed_modes >> 28) & 0xFu));
+              (VXTEXTURE_ADDRESSMODE)((nmo_material_packed_modes(material_state) >> 28) & 0xFu));
     ASSERT_EQ(VXCMP_GREATEREQUAL,
-              (VXCMPFUNC)((material_state->packed_flags >> 16) & 0x1Fu));
+              (VXCMPFUNC)((nmo_material_packed_flags(material_state) >> 16) & 0x1Fu));
 
     const nmo_texture_state_t *texture_state =
         (const nmo_texture_state_t *)nmo_object_get_state(texture_object);

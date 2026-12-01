@@ -139,22 +139,38 @@ typedef VXBLEND_MODE nmo_blend_factor_t;
 typedef struct nmo_material_state {
     nmo_beobject_state_t base;
 
-    /* Packed colors (ARGB) */
-    uint32_t diffuse_color;
-    uint32_t ambient_color;
-    uint32_t specular_color;
-    uint32_t emissive_color;
+    /* CKMaterial's colors (VxColor); a file of data version 5 or later stores
+       each as ARGB bytes, read as byte / 255 and written back truncated
+       (RGBAFTOCOLOR), which gives every byte back */
+    nmo_color_t diffuse;
+    nmo_color_t ambient;
+    nmo_color_t specular;
+    nmo_color_t emissive;
 
     /* Specular power */
-    float specular_power;
+    float power;
 
     /* Texture references */
     nmo_ref_t textures[4];
 
-    /* Packed render settings */
-    uint32_t texture_border_color;
-    uint32_t packed_modes;
-    uint32_t packed_flags;
+    /* Render settings, unpacked from the MATDATA section's two packed words */
+    uint32_t border_color;   /**< Texture border color, ARGB */
+    int32_t texture_blend;   /**< VXTEXTURE_BLENDMODE */
+    int32_t min_filter;      /**< VXTEXTURE_FILTERMODE */
+    int32_t mag_filter;      /**< VXTEXTURE_FILTERMODE */
+    int32_t source_blend;    /**< VXBLEND_MODE */
+    int32_t dest_blend;      /**< VXBLEND_MODE */
+    int32_t shade_mode;      /**< VXSHADE_MODE */
+    int32_t fill_mode;       /**< VXFILL_MODE */
+    int32_t address_mode;    /**< VXTEXTURE_ADDRESSMODE */
+    uint8_t two_sided;       /**< flag 0x01 */
+    uint8_t z_write;         /**< flag 0x02 */
+    uint8_t alpha_blend;     /**< flag 0x08 */
+    uint8_t alpha_test;      /**< flag 0x10 */
+    uint8_t other_flags;     /**< The flag byte's other bits (0x04, 0x20 and up), kept as they are */
+    int32_t z_func;          /**< VXCMPFUNC */
+    int32_t alpha_func;      /**< VXCMPFUNC */
+    uint8_t alpha_ref;
 
     /* Effect data */
     uint32_t effect;
@@ -165,6 +181,24 @@ typedef struct nmo_material_state {
     uint8_t has_effect_param;
     uint8_t has_additional_textures;
 } nmo_material_state_t;
+
+/** A material color as a file of data version 5 or later stores it: ARGB bytes,
+    each channel truncated (RCKMaterial::Save's RGBAFTOCOLOR). */
+NMO_API uint32_t nmo_material_color_argb(const nmo_color_t *color);
+
+/** The MATDATA section's first packed word: texture blend, min and mag filter,
+    source and destination blend, shade, fill and address mode, four bits each. */
+NMO_API uint32_t nmo_material_packed_modes(const nmo_material_state_t *state);
+
+/** Its second: the flag byte, the Z function, the alpha function and the alpha
+    reference. */
+NMO_API uint32_t nmo_material_packed_flags(const nmo_material_state_t *state);
+
+/** The fields the first packed word stands for, set from one. */
+NMO_API void nmo_material_set_packed_modes(nmo_material_state_t *state, uint32_t modes);
+
+/** The fields the second packed word stands for, set from one. */
+NMO_API void nmo_material_set_packed_flags(nmo_material_state_t *state, uint32_t flags);
 
 static inline nmo_object_id_t nmo_material_texture_id(
     const nmo_material_state_t *state,

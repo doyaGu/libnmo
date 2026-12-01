@@ -151,6 +151,16 @@ nmo_status_t nmo_type_set_field(
         return NMO_OK;
     }
 
+    /* A float color (ColorF, four floats): the same strings as a packed one */
+    if (field->size == sizeof(nmo_color_t) && field_type->size == sizeof(nmo_color_t) &&
+        field_type->name != NULL && strcmp(field_type->name, "ColorF") == 0) {
+        nmo_color_t parsed;
+        status = nmo_type_color_from_string(&parsed, value_str);
+        if (status != NMO_OK) return status;
+        memcpy(field_ptr, &parsed, sizeof(parsed));
+        return NMO_OK;
+    }
+
     if ((field->flags & NMO_FIELD_REFERENCE) != 0u &&
         nmo_guid_equals(field->type_guid, CKPGUID_ID) &&
         field->size == sizeof(nmo_ref_t)) {

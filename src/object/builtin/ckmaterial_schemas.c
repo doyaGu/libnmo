@@ -16,6 +16,7 @@
 #include "object/nmo_object_type_common.h"
 #include "object/nmo_serialize_context.h"
 #include "object/nmo_class_ids.h"
+#include "object/nmo_object_struct_guids.h"
 #include "format/nmo_chunk.h"
 #include "format/nmo_chunk_api.h"
 #include "object/nmo_object_repository.h"
@@ -29,34 +30,110 @@
 #include <stddef.h>
 #include <stdalign.h>
 
+/* The MATDATA section's first packed word: the texture blend, filters, blends,
+   shade and fill modes and the address mode, four bits each */
+void nmo_material_set_packed_modes(nmo_material_state_t *state, uint32_t modes)
+{
+    state->texture_blend = (int32_t)(modes & 0xFu);
+    state->min_filter = (int32_t)((modes >> 4) & 0xFu);
+    state->mag_filter = (int32_t)((modes >> 8) & 0xFu);
+    state->source_blend = (int32_t)((modes >> 12) & 0xFu);
+    state->dest_blend = (int32_t)((modes >> 16) & 0xFu);
+    state->shade_mode = (int32_t)((modes >> 20) & 0xFu);
+    state->fill_mode = (int32_t)((modes >> 24) & 0xFu);
+    state->address_mode = (int32_t)((modes >> 28) & 0xFu);
+}
+
+uint32_t nmo_material_packed_modes(const nmo_material_state_t *state)
+{
+    return ((uint32_t)state->texture_blend & 0xFu) |
+           (((uint32_t)state->min_filter & 0xFu) << 4) |
+           (((uint32_t)state->mag_filter & 0xFu) << 8) |
+           (((uint32_t)state->source_blend & 0xFu) << 12) |
+           (((uint32_t)state->dest_blend & 0xFu) << 16) |
+           (((uint32_t)state->shade_mode & 0xFu) << 20) |
+           (((uint32_t)state->fill_mode & 0xFu) << 24) |
+           (((uint32_t)state->address_mode & 0xFu) << 28);
+}
+
+/* The second: a flag byte, the Z function, the alpha function and the alpha
+   reference (bits 12-15 and 20-23 are never kept) */
+void nmo_material_set_packed_flags(nmo_material_state_t *state, uint32_t flags)
+{
+    const uint32_t low = flags & 0xFFu;
+    state->two_sided = (low & 0x01u) != 0;
+    state->z_write = (low & 0x02u) != 0;
+    state->alpha_blend = (low & 0x08u) != 0;
+    state->alpha_test = (low & 0x10u) != 0;
+    state->other_flags = (uint8_t)(low & ~0x1Bu);
+    state->z_func = (int32_t)((flags >> 8) & 0xFu);
+    state->alpha_func = (int32_t)((flags >> 16) & 0xFu);
+    state->alpha_ref = (uint8_t)(flags >> 24);
+}
+
+uint32_t nmo_material_packed_flags(const nmo_material_state_t *state)
+{
+    const uint32_t low = (state->two_sided ? 0x01u : 0u) | (state->z_write ? 0x02u : 0u) |
+                         (state->alpha_blend ? 0x08u : 0u) | (state->alpha_test ? 0x10u : 0u) |
+                         ((uint32_t)state->other_flags & ~0x1Bu & 0xFFu);
+    return low | (((uint32_t)state->z_func & 0xFu) << 8) |
+           (((uint32_t)state->alpha_func & 0xFu) << 16) |
+           ((uint32_t)state->alpha_ref << 24);
+}
+
+/* A color byte as CKMaterial reads it, and back as RCKMaterial::Save writes it
+   (RGBAFTOCOLOR truncates rather than rounding to the nearest byte; every byte
+   comes back, unlike nmo_color_to_argb32's round to nearest) */
+static void nmo_material_color_from_argb(uint32_t argb, nmo_color_t *out)
+{
+    *out = (nmo_color_t){(float)((argb >> 16) & 0xFFu) / 255.0f, (float)((argb >> 8) & 0xFFu) / 255.0f,
+                         (float)(argb & 0xFFu) / 255.0f, (float)(argb >> 24) / 255.0f};
+}
+
+static uint32_t nmo_material_color_byte(float value)
+{
+    if (!(value > 0.0f)) return 0u;
+    if (value >= 1.0f) return 255u;
+    return (uint32_t)(value * 255.0f);
+}
+
+uint32_t nmo_material_color_argb(const nmo_color_t *color)
+{
+    return (nmo_material_color_byte(color->a) << 24) |
+           (nmo_material_color_byte(color->r) << 16) |
+           (nmo_material_color_byte(color->g) << 8) |
+           nmo_material_color_byte(color->b);
+}
+
 static void nmo_material_set_defaults(void *instance)
 {
     nmo_material_state_t *state = instance;
     if (state == NULL) return;
 
     /* RCKMaterial constructor: diffuse 0.7, ambient 0.3 and the stored
-       specular color 0.5, each channel truncated to a byte when saved. */
-    state->diffuse_color = 0xFFB2B2B2u;
-    state->ambient_color = 0xFF4C4C4Cu;
-    state->specular_color = 0xFF7F7F7Fu;
-    state->emissive_color = 0xFF000000u;
-    state->specular_power = 0.0f;
+       specular color 0.5 */
+    state->diffuse = (nmo_color_t){0.7f, 0.7f, 0.7f, 1.0f};
+    state->ambient = (nmo_color_t){0.3f, 0.3f, 0.3f, 1.0f};
+    state->specular = (nmo_color_t){0.5f, 0.5f, 0.5f, 1.0f};
+    state->emissive = (nmo_color_t){0.0f, 0.0f, 0.0f, 1.0f};
+    state->power = 0.0f;
     for (size_t i = 0; i < 4; ++i) {
         state->textures[i] = nmo_ref_from_raw(NMO_OBJECT_ID_NONE);
     }
-    state->packed_modes =
-        ((uint32_t)VXTEXTUREBLEND_MODULATEALPHA) |
-        ((uint32_t)VXTEXTUREFILTER_LINEAR << 4) |
-        ((uint32_t)VXTEXTUREFILTER_LINEAR << 8) |
-        ((uint32_t)VXBLEND_ONE << 12) |
-        ((uint32_t)VXBLEND_ZERO << 16) |
-        ((uint32_t)VXSHADE_GOURAUD << 20) |
-        ((uint32_t)VXFILL_SOLID << 24) |
-        ((uint32_t)VXTEXTURE_ADDRESSWRAP << 28);
-    state->packed_flags =
-        0x06u |
-        ((uint32_t)VXCMP_LESSEQUAL << 8) |
-        ((uint32_t)VXCMP_ALWAYS << 16);
+    state->texture_blend = VXTEXTUREBLEND_MODULATEALPHA;
+    state->min_filter = state->mag_filter = VXTEXTUREFILTER_LINEAR;
+    state->source_blend = VXBLEND_ONE;
+    state->dest_blend = VXBLEND_ZERO;
+    state->shade_mode = VXSHADE_GOURAUD;
+    state->fill_mode = VXFILL_SOLID;
+    state->address_mode = VXTEXTURE_ADDRESSWRAP;
+    state->two_sided = 0;
+    state->z_write = 1;
+    state->alpha_blend = state->alpha_test = 0;
+    state->other_flags = 0x04u;
+    state->z_func = VXCMP_LESSEQUAL;
+    state->alpha_func = VXCMP_ALWAYS;
+    state->alpha_ref = 0;
     state->effect_parameter = nmo_ref_from_raw(NMO_OBJECT_ID_NONE);
     state->has_material_data = 1;
 }
@@ -70,15 +147,29 @@ static void nmo_material_dispose_base_arrays(nmo_material_state_t *state)
 }
 
 static const nmo_object_state_member_t nmo_material_members[] = {
-    NMO_STATE_VALUE(nmo_material_state_t, diffuse_color),
-    NMO_STATE_VALUE(nmo_material_state_t, ambient_color),
-    NMO_STATE_VALUE(nmo_material_state_t, specular_color),
-    NMO_STATE_VALUE(nmo_material_state_t, emissive_color),
-    NMO_STATE_VALUE(nmo_material_state_t, specular_power),
+    NMO_STATE_VALUE(nmo_material_state_t, diffuse),
+    NMO_STATE_VALUE(nmo_material_state_t, ambient),
+    NMO_STATE_VALUE(nmo_material_state_t, specular),
+    NMO_STATE_VALUE(nmo_material_state_t, emissive),
+    NMO_STATE_VALUE(nmo_material_state_t, power),
     NMO_STATE_VALUE(nmo_material_state_t, textures),
-    NMO_STATE_VALUE(nmo_material_state_t, texture_border_color),
-    NMO_STATE_VALUE(nmo_material_state_t, packed_modes),
-    NMO_STATE_VALUE(nmo_material_state_t, packed_flags),
+    NMO_STATE_VALUE(nmo_material_state_t, border_color),
+    NMO_STATE_VALUE(nmo_material_state_t, texture_blend),
+    NMO_STATE_VALUE(nmo_material_state_t, min_filter),
+    NMO_STATE_VALUE(nmo_material_state_t, mag_filter),
+    NMO_STATE_VALUE(nmo_material_state_t, source_blend),
+    NMO_STATE_VALUE(nmo_material_state_t, dest_blend),
+    NMO_STATE_VALUE(nmo_material_state_t, shade_mode),
+    NMO_STATE_VALUE(nmo_material_state_t, fill_mode),
+    NMO_STATE_VALUE(nmo_material_state_t, address_mode),
+    NMO_STATE_VALUE(nmo_material_state_t, two_sided),
+    NMO_STATE_VALUE(nmo_material_state_t, z_write),
+    NMO_STATE_VALUE(nmo_material_state_t, alpha_blend),
+    NMO_STATE_VALUE(nmo_material_state_t, alpha_test),
+    NMO_STATE_VALUE(nmo_material_state_t, other_flags),
+    NMO_STATE_VALUE(nmo_material_state_t, z_func),
+    NMO_STATE_VALUE(nmo_material_state_t, alpha_func),
+    NMO_STATE_VALUE(nmo_material_state_t, alpha_ref),
     NMO_STATE_VALUE(nmo_material_state_t, effect),
     NMO_STATE_VALUE(nmo_material_state_t, effect_parameter),
     NMO_STATE_VALUE(nmo_material_state_t, has_material_data),
@@ -114,17 +205,13 @@ static const nmo_type_field_t nmo_material_fields[] = {
     NMO_FIELD_NAMED("base", offsetof(nmo_material_state_t, base),
                     sizeof(nmo_beobject_state_t), CKPGUID_BEOBJECT,
                     NMO_FIELD_REQUIRED, 0),
-    /* Colors (packed ARGB) */
-    NMO_FIELD_NAMED("diffuse_color", offsetof(nmo_material_state_t, diffuse_color),
-                    sizeof(uint32_t), CKPGUID_COLOR, NMO_FIELD_REQUIRED, 0),
-    NMO_FIELD_NAMED("ambient_color", offsetof(nmo_material_state_t, ambient_color),
-                    sizeof(uint32_t), CKPGUID_COLOR, NMO_FIELD_REQUIRED, 0),
-    NMO_FIELD_NAMED("specular_color", offsetof(nmo_material_state_t, specular_color),
-                    sizeof(uint32_t), CKPGUID_COLOR, NMO_FIELD_REQUIRED, 0),
-    NMO_FIELD_NAMED("emissive_color", offsetof(nmo_material_state_t, emissive_color),
-                    sizeof(uint32_t), CKPGUID_COLOR, NMO_FIELD_REQUIRED, 0),
+    /* Colors (VxColor) */
+    NMO_FIELD(nmo_material_state_t, diffuse, CKPGUID_COLORF),
+    NMO_FIELD(nmo_material_state_t, ambient, CKPGUID_COLORF),
+    NMO_FIELD(nmo_material_state_t, specular, CKPGUID_COLORF),
+    NMO_FIELD(nmo_material_state_t, emissive, CKPGUID_COLORF),
     /* Specular power */
-    NMO_FIELD(nmo_material_state_t, specular_power, CKPGUID_FLOAT),
+    NMO_FIELD(nmo_material_state_t, power, CKPGUID_FLOAT),
     /* Fixed texture slots are reflected separately so generic reference
      * traversal treats each nmo_ref_t atomically. */
     NMO_FIELD_NAMED("texture_0", offsetof(nmo_material_state_t, textures[0]),
@@ -140,9 +227,23 @@ static const nmo_type_field_t nmo_material_fields[] = {
                     sizeof(nmo_ref_t), CKPGUID_ID,
                     NMO_FIELD_REFERENCE | NMO_FIELD_REF_RECORD, 0),
     /* Render settings */
-    NMO_FIELD(nmo_material_state_t, texture_border_color, CKPGUID_COLOR),
-    NMO_FIELD(nmo_material_state_t, packed_modes, CKPGUID_UINT32),
-    NMO_FIELD(nmo_material_state_t, packed_flags, CKPGUID_UINT32),
+    NMO_FIELD(nmo_material_state_t, border_color, CKPGUID_COLOR),
+    NMO_FIELD(nmo_material_state_t, texture_blend, CKPGUID_INT),
+    NMO_FIELD(nmo_material_state_t, min_filter, CKPGUID_INT),
+    NMO_FIELD(nmo_material_state_t, mag_filter, CKPGUID_INT),
+    NMO_FIELD(nmo_material_state_t, source_blend, CKPGUID_INT),
+    NMO_FIELD(nmo_material_state_t, dest_blend, CKPGUID_INT),
+    NMO_FIELD(nmo_material_state_t, shade_mode, CKPGUID_INT),
+    NMO_FIELD(nmo_material_state_t, fill_mode, CKPGUID_INT),
+    NMO_FIELD(nmo_material_state_t, address_mode, CKPGUID_INT),
+    NMO_FIELD(nmo_material_state_t, two_sided, CKPGUID_UINT8),
+    NMO_FIELD(nmo_material_state_t, z_write, CKPGUID_UINT8),
+    NMO_FIELD(nmo_material_state_t, alpha_blend, CKPGUID_UINT8),
+    NMO_FIELD(nmo_material_state_t, alpha_test, CKPGUID_UINT8),
+    NMO_FIELD(nmo_material_state_t, other_flags, CKPGUID_UINT8),
+    NMO_FIELD(nmo_material_state_t, z_func, CKPGUID_INT),
+    NMO_FIELD(nmo_material_state_t, alpha_func, CKPGUID_INT),
+    NMO_FIELD(nmo_material_state_t, alpha_ref, CKPGUID_UINT8),
     /* Effect */
     NMO_FIELD(nmo_material_state_t, effect, CKPGUID_UINT32),
     NMO_FIELD_REF_VALUE(nmo_material_state_t, effect_parameter),
@@ -203,24 +304,6 @@ static nmo_status_t nmo_material_write_legacy_color(
     return NMO_OK;
 }
 
-/* RCKMaterial::Save uses RGBAFTOCOLOR, which truncates rather than rounding
- * to the nearest byte. Keep that wire conversion separate from the generic
- * nmo_color_to_argb32 API's documented round-to-nearest behavior. */
-static uint32_t nmo_material_legacy_color_byte(float value)
-{
-    if (!(value > 0.0f)) return 0u;
-    if (value >= 1.0f) return 255u;
-    return (uint32_t)(value * 255.0f);
-}
-
-static uint32_t nmo_material_pack_legacy_color(const nmo_color_t *color)
-{
-    return (nmo_material_legacy_color_byte(color->a) << 24) |
-           (nmo_material_legacy_color_byte(color->r) << 16) |
-           (nmo_material_legacy_color_byte(color->g) << 8) |
-           nmo_material_legacy_color_byte(color->b);
-}
-
 static nmo_status_t nmo_material_deserialize_internal(
     void *instance,
     nmo_chunk_t *chunk,
@@ -267,22 +350,22 @@ static nmo_status_t nmo_material_deserialize_internal(
 
             NMO_RETURN_IF_ERROR(nmo_material_read_legacy_color(chunk, &color, 16u));
             const float diffuse_a = color.a;
-            decoded.diffuse_color = nmo_material_pack_legacy_color(&color);
+            decoded.diffuse = color;
 
             color = (nmo_color_t){0.3f, 0.3f, 0.3f, 1.0f};
             NMO_RETURN_IF_ERROR(nmo_material_read_legacy_color(chunk, &color, 15u));
-            decoded.ambient_color = nmo_material_pack_legacy_color(&color);
+            decoded.ambient = color;
 
             color = (nmo_color_t){0.5f, 0.5f, 0.5f, 1.0f};
             NMO_RETURN_IF_ERROR(nmo_material_read_legacy_color(chunk, &color, 14u));
-            decoded.specular_color = nmo_material_pack_legacy_color(&color);
+            decoded.specular = color;
 
             color = (nmo_color_t){0.0f, 0.0f, 0.0f, 1.0f};
             NMO_RETURN_IF_ERROR(nmo_material_read_legacy_color(chunk, &color, 13u));
-            decoded.emissive_color = nmo_material_pack_legacy_color(&color);
+            decoded.emissive = color;
 
             NMO_RETURN_IF_ERROR(nmo_chunk_read_float(
-                chunk, &decoded.specular_power));
+                chunk, &decoded.power));
 
             NMO_RETURN_IF_ERROR(nmo_ref_read(chunk, &decoded.textures[0]));
 
@@ -307,7 +390,7 @@ static nmo_status_t nmo_material_deserialize_internal(
             NMO_RETURN_IF_ERROR(nmo_chunk_read_dword(chunk, &fill_mode));
             NMO_RETURN_IF_ERROR(nmo_chunk_read_dword(chunk, &tex_address));
             NMO_RETURN_IF_ERROR(nmo_chunk_read_dword(
-                chunk, &decoded.texture_border_color));
+                chunk, &decoded.border_color));
             NMO_RETURN_IF_ERROR(nmo_chunk_read_dword(chunk, &zfunc));
 
             if (zfunc == 0) {
@@ -339,7 +422,7 @@ static nmo_status_t nmo_material_deserialize_internal(
                 shade_mode = (uint32_t)VXSHADE_GOURAUD;
             }
 
-            decoded.packed_modes =
+            nmo_material_set_packed_modes(&decoded,
                 (tex_blend & 0xF) |
                 ((tex_min & 0xF) << 4) |
                 ((tex_mag & 0xF) << 8) |
@@ -347,46 +430,36 @@ static nmo_status_t nmo_material_deserialize_internal(
                 ((dst_blend & 0xF) << 16) |
                 ((shade_mode & 0xF) << 20) |
                 ((fill_mode & 0xF) << 24) |
-                ((tex_address & 0xF) << 28);
+                ((tex_address & 0xF) << 28));
 
-            decoded.packed_flags =
+            nmo_material_set_packed_flags(&decoded,
                 (low_flags & 0xFF) |
                 ((zfunc & 0xF) << 8) |
                 (((uint32_t)VXCMP_ALWAYS & 0xF) << 16) |
-                ((uint32_t)0 << 24);
+                ((uint32_t)0 << 24));
         } else {
-            NMO_RETURN_IF_ERROR(nmo_chunk_read_dword(
-                chunk, &decoded.diffuse_color));
-            NMO_RETURN_IF_ERROR(nmo_chunk_read_dword(
-                chunk, &decoded.ambient_color));
-            NMO_RETURN_IF_ERROR(nmo_chunk_read_dword(
-                chunk, &decoded.specular_color));
-            NMO_RETURN_IF_ERROR(nmo_chunk_read_dword(
-                chunk, &decoded.emissive_color));
+            uint32_t colors[4] = {0, 0, 0, 0}, modes = 0, flags = 0;
+            for (size_t i = 0; i < 4; ++i) {
+                NMO_RETURN_IF_ERROR(nmo_chunk_read_dword(chunk, &colors[i]));
+            }
+            nmo_material_color_from_argb(colors[0], &decoded.diffuse);
+            nmo_material_color_from_argb(colors[1], &decoded.ambient);
+            nmo_material_color_from_argb(colors[2], &decoded.specular);
+            nmo_material_color_from_argb(colors[3], &decoded.emissive);
             NMO_RETURN_IF_ERROR(nmo_chunk_read_float(
-                chunk, &decoded.specular_power));
+                chunk, &decoded.power));
             NMO_RETURN_IF_ERROR(nmo_ref_read(chunk, &decoded.textures[0]));
             NMO_RETURN_IF_ERROR(nmo_chunk_read_dword(
-                chunk, &decoded.texture_border_color));
-            NMO_RETURN_IF_ERROR(nmo_chunk_read_dword(
-                chunk, &decoded.packed_modes));
-            NMO_RETURN_IF_ERROR(nmo_chunk_read_dword(
-                chunk, &decoded.packed_flags));
-            decoded.packed_flags =
-                nmo_material_normalize_packed_flags(decoded.packed_flags);
-
-            uint32_t alpha_func = (decoded.packed_flags >> 16) & 0xFu;
-            if (alpha_func == 0) {
-                decoded.packed_flags &= ~(0xFu << 16);
-                decoded.packed_flags |=
-                    ((uint32_t)VXCMP_ALWAYS & 0xFu) << 16;
+                chunk, &decoded.border_color));
+            NMO_RETURN_IF_ERROR(nmo_chunk_read_dword(chunk, &modes));
+            NMO_RETURN_IF_ERROR(nmo_chunk_read_dword(chunk, &flags));
+            nmo_material_set_packed_modes(&decoded, modes);
+            nmo_material_set_packed_flags(&decoded, nmo_material_normalize_packed_flags(flags));
+            if (decoded.alpha_func == 0) {
+                decoded.alpha_func = VXCMP_ALWAYS;
             }
-
-            uint32_t shade_mode = (decoded.packed_modes >> 20) & 0xFu;
-            if (shade_mode > (uint32_t)VXSHADE_GOURAUD) {
-                decoded.packed_modes &= ~(0xFu << 20);
-                decoded.packed_modes |=
-                    ((uint32_t)VXSHADE_GOURAUD & 0xFu) << 20;
+            if (decoded.shade_mode > VXSHADE_GOURAUD) {
+                decoded.shade_mode = VXSHADE_GOURAUD;
             }
         }
     } else if (seek_result != NMO_ERR_NOT_FOUND) return seek_result;
@@ -526,8 +599,7 @@ static nmo_status_t nmo_material_validate(
     const nmo_material_state_t *state = instance;
     NMO_RETURN_IF_ERROR(nmo_beobject_vtable.validate(
         &state->base, NULL, context));
-    if (((state->packed_modes >> 20) & 0xFu) >
-            (uint32_t)VXSHADE_GOURAUD ||
+    if ((uint32_t)state->shade_mode > (uint32_t)VXSHADE_GOURAUD ||
         (state->has_effect_param && !state->has_effect)) {
         NMO_RETURN_ERROR(
             NMO_ERR_VALIDATION_FAILED, NMO_SEVERITY_ERROR,
@@ -589,9 +661,8 @@ static nmo_status_t nmo_material_serialize_internal(
     if (write_material) {
         NMO_RETURN_IF_ERROR(nmo_material_validate(state, type, context));
         if (write_legacy &&
-            (((state->packed_flags >> 16) & 0xFu) !=
-                 (uint32_t)VXCMP_ALWAYS ||
-             (state->packed_flags & 0xFF000000u) != 0u)) {
+            (((uint32_t)state->alpha_func & 0xFu) != (uint32_t)VXCMP_ALWAYS ||
+             state->alpha_ref != 0u)) {
             NMO_RETURN_ERROR(
                 NMO_ERR_VALIDATION_FAILED, NMO_SEVERITY_ERROR,
                 "Legacy material layout cannot store alpha settings");
@@ -608,16 +679,15 @@ static nmo_status_t nmo_material_serialize_internal(
     nmo_material_state_t defaults = {0};
     nmo_material_set_defaults(&defaults);
     const bool has_default_data =
-        state->diffuse_color == defaults.diffuse_color &&
-        state->ambient_color == defaults.ambient_color &&
-        state->specular_color == defaults.specular_color &&
-        state->emissive_color == defaults.emissive_color &&
-        state->specular_power == defaults.specular_power &&
+        nmo_material_color_argb(&state->diffuse) == nmo_material_color_argb(&defaults.diffuse) &&
+        nmo_material_color_argb(&state->ambient) == nmo_material_color_argb(&defaults.ambient) &&
+        nmo_material_color_argb(&state->specular) == nmo_material_color_argb(&defaults.specular) &&
+        nmo_material_color_argb(&state->emissive) == nmo_material_color_argb(&defaults.emissive) &&
+        state->power == defaults.power &&
         nmo_ref_serialized_id(&state->textures[0]) == NMO_OBJECT_ID_NONE &&
-        state->texture_border_color == defaults.texture_border_color &&
-        state->packed_modes == defaults.packed_modes &&
-        nmo_material_normalize_packed_flags(state->packed_flags) ==
-            defaults.packed_flags;
+        state->border_color == defaults.border_color &&
+        nmo_material_packed_modes(state) == nmo_material_packed_modes(&defaults) &&
+        nmo_material_packed_flags(state) == nmo_material_packed_flags(&defaults);
     const bool write_data = !is_file || state->has_material_data ||
         !has_default_data;
 
@@ -626,61 +696,51 @@ static nmo_status_t nmo_material_serialize_internal(
         NMO_RETURN_IF_ERROR(nmo_chunk_write_identifier(
             chunk, CK_STATESAVE_MATDATA));
         if (write_legacy) {
-            const uint32_t colors[] = {
-                state->diffuse_color,
-                state->ambient_color,
-                state->specular_color,
-                state->emissive_color,
-            };
+            const nmo_color_t *colors[] = {&state->diffuse, &state->ambient, &state->specular, &state->emissive};
             for (size_t i = 0; i < 4; ++i) {
-                nmo_color_t color;
-                nmo_color_from_argb32(colors[i], &color);
-                NMO_RETURN_IF_ERROR(nmo_material_write_legacy_color(chunk, &color));
+                NMO_RETURN_IF_ERROR(nmo_material_write_legacy_color(chunk, colors[i]));
             }
             NMO_RETURN_IF_ERROR(nmo_chunk_write_float(
-                chunk, state->specular_power));
+                chunk, state->power));
             NMO_RETURN_IF_ERROR(nmo_ref_write(chunk, &state->textures[0]));
+            const uint32_t packed_modes = nmo_material_packed_modes(state);
+            const uint32_t packed_flags = nmo_material_packed_flags(state);
             NMO_RETURN_IF_ERROR(nmo_chunk_write_dword(
-                chunk, state->packed_flags & 0xFFu));
+                chunk, packed_flags & 0xFFu));
             NMO_RETURN_IF_ERROR(nmo_chunk_write_dword(
-                chunk, state->packed_modes & 0xFu));
+                chunk, packed_modes & 0xFu));
             NMO_RETURN_IF_ERROR(nmo_chunk_write_dword(
-                chunk, (state->packed_modes >> 4) & 0xFu));
+                chunk, (packed_modes >> 4) & 0xFu));
             NMO_RETURN_IF_ERROR(nmo_chunk_write_dword(
-                chunk, (state->packed_modes >> 8) & 0xFu));
+                chunk, (packed_modes >> 8) & 0xFu));
             NMO_RETURN_IF_ERROR(nmo_chunk_write_dword(
-                chunk, (state->packed_modes >> 12) & 0xFu));
+                chunk, (packed_modes >> 12) & 0xFu));
             NMO_RETURN_IF_ERROR(nmo_chunk_write_dword(
-                chunk, (state->packed_modes >> 16) & 0xFu));
+                chunk, (packed_modes >> 16) & 0xFu));
             NMO_RETURN_IF_ERROR(nmo_chunk_write_dword(
-                chunk, (state->packed_modes >> 20) & 0xFu));
+                chunk, (packed_modes >> 20) & 0xFu));
             NMO_RETURN_IF_ERROR(nmo_chunk_write_dword(
-                chunk, (state->packed_modes >> 24) & 0xFu));
+                chunk, (packed_modes >> 24) & 0xFu));
             NMO_RETURN_IF_ERROR(nmo_chunk_write_dword(
-                chunk, (state->packed_modes >> 28) & 0xFu));
+                chunk, (packed_modes >> 28) & 0xFu));
             NMO_RETURN_IF_ERROR(nmo_chunk_write_dword(
-                chunk, state->texture_border_color));
+                chunk, state->border_color));
             NMO_RETURN_IF_ERROR(nmo_chunk_write_dword(
-                chunk, (state->packed_flags >> 8) & 0xFu));
+                chunk, (packed_flags >> 8) & 0xFu));
         } else {
-            NMO_RETURN_IF_ERROR(nmo_chunk_write_dword(
-                chunk, state->diffuse_color));
-            NMO_RETURN_IF_ERROR(nmo_chunk_write_dword(
-                chunk, state->ambient_color));
-            NMO_RETURN_IF_ERROR(nmo_chunk_write_dword(
-                chunk, state->specular_color));
-            NMO_RETURN_IF_ERROR(nmo_chunk_write_dword(
-                chunk, state->emissive_color));
+            const nmo_color_t *colors[] = {&state->diffuse, &state->ambient, &state->specular, &state->emissive};
+            for (size_t i = 0; i < 4; ++i) {
+                NMO_RETURN_IF_ERROR(nmo_chunk_write_dword(chunk, nmo_material_color_argb(colors[i])));
+            }
             NMO_RETURN_IF_ERROR(nmo_chunk_write_float(
-                chunk, state->specular_power));
+                chunk, state->power));
             NMO_RETURN_IF_ERROR(nmo_ref_write(chunk, &state->textures[0]));
             NMO_RETURN_IF_ERROR(nmo_chunk_write_dword(
-                chunk, state->texture_border_color));
+                chunk, state->border_color));
             NMO_RETURN_IF_ERROR(nmo_chunk_write_dword(
-                chunk, state->packed_modes));
+                chunk, nmo_material_packed_modes(state)));
             NMO_RETURN_IF_ERROR(nmo_chunk_write_dword(
-                chunk, nmo_material_normalize_packed_flags(
-                    state->packed_flags)));
+                chunk, nmo_material_packed_flags(state)));
         }
     }
 

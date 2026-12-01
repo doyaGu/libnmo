@@ -183,7 +183,7 @@ TEST(generated_visible_scene, creates_cube_mesh_and_material) {
     const nmo_material_state_t *material_state =
         (const nmo_material_state_t *)nmo_object_get_state(material_object);
     ASSERT_NOT_NULL(material_state);
-    ASSERT_EQ(0xFFFF0000u, material_state->diffuse_color);
+    ASSERT_EQ(0xFFFF0000u, nmo_material_color_argb(&material_state->diffuse));
 
     nmo_document_release(document);
     nmo_context_release(ctx);
@@ -277,7 +277,7 @@ TEST(generated_visible_scene, creates_external_obj_texture_and_position) {
     const nmo_material_state_t *material_state =
         (const nmo_material_state_t *)nmo_object_get_state(material_object);
     ASSERT_NOT_NULL(material_state);
-    ASSERT_EQ(0xFFFFFFFFu, material_state->diffuse_color);
+    ASSERT_EQ(0xFFFFFFFFu, nmo_material_color_argb(&material_state->diffuse));
     ASSERT_EQ(texture_id, nmo_material_texture_id(material_state, 0));
 
     const nmo_texture_state_t *texture_state =

@@ -804,18 +804,18 @@ TEST(material_gaps, legacy_color_prefixes_keep_constructor_defaults)
                 arena, NULL, NULL, NMO_DESER_FLAG_FILE_MODE);
             nmo_material_state_t loaded;
             ASSERT_EQ(NMO_OK, nmo_material_vtable.create(&loaded, NULL, NULL));
-            loaded.specular_power = 42.0f;
+            loaded.power = 42.0f;
             ASSERT_EQ(sizes[c] <= 16u ? NMO_OK : NMO_ERR_INVALID_FORMAT,
                 nmo_material_deserialize(&loaded, chunk, NULL, &des));
             if (sizes[c] <= 16u) {
-                const uint32_t actual[] = {loaded.diffuse_color, loaded.ambient_color,
-                                          loaded.specular_color, loaded.emissive_color};
+                const uint32_t actual[] = {nmo_material_color_argb(&loaded.diffuse), nmo_material_color_argb(&loaded.ambient),
+                                          nmo_material_color_argb(&loaded.specular), nmo_material_color_argb(&loaded.emissive)};
                 for (size_t color = 0u; color < 4u; ++color) {
                     ASSERT_EQ(selected == color || selected == 4u ? expected[color][c] : 0x3FFF007Fu,
                               actual[color]);
                 }
-                ASSERT_EQ(12.0f, loaded.specular_power);
-                ASSERT_EQ(0x12345678u, loaded.texture_border_color);
+                ASSERT_EQ(12.0f, loaded.power);
+                ASSERT_EQ(0x12345678u, loaded.border_color);
                 nmo_serialize_context_t ser = nmo_serialize_context_create(
                     arena, NULL, NMO_SERIALIZE_FLAG_FILE_MODE, 0);
                 nmo_chunk_t *saved = nmo_chunk_create(arena);
@@ -827,13 +827,13 @@ TEST(material_gaps, legacy_color_prefixes_keep_constructor_defaults)
                 nmo_material_state_t reloaded;
                 ASSERT_EQ(NMO_OK, nmo_material_vtable.create(&reloaded, NULL, NULL));
                 ASSERT_EQ(NMO_OK, nmo_material_deserialize(&reloaded, saved, NULL, &des));
-                ASSERT_EQ(loaded.diffuse_color, reloaded.diffuse_color);
-                ASSERT_EQ(loaded.ambient_color, reloaded.ambient_color);
-                ASSERT_EQ(loaded.specular_color, reloaded.specular_color);
-                ASSERT_EQ(loaded.emissive_color, reloaded.emissive_color);
+                ASSERT_EQ(nmo_material_color_argb(&loaded.diffuse), nmo_material_color_argb(&reloaded.diffuse));
+                ASSERT_EQ(nmo_material_color_argb(&loaded.ambient), nmo_material_color_argb(&reloaded.ambient));
+                ASSERT_EQ(nmo_material_color_argb(&loaded.specular), nmo_material_color_argb(&reloaded.specular));
+                ASSERT_EQ(nmo_material_color_argb(&loaded.emissive), nmo_material_color_argb(&reloaded.emissive));
                 nmo_material_vtable.destroy(&reloaded, NULL, NULL);
             } else {
-                ASSERT_EQ(42.0f, loaded.specular_power);
+                ASSERT_EQ(42.0f, loaded.power);
             }
             nmo_material_vtable.destroy(&loaded, NULL, NULL);
             nmo_arena_destroy(arena);

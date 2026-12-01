@@ -261,11 +261,26 @@ TEST(asset_edit_texture, sets_material_render_flags_preserving_unset_bits)
               nmo_object_edit_set_fields(
                   edit,
                   material_id,
+                  /* the packed words 2947768352 and 2852126720, field by field */
                   (const nmo_object_field_edit_t[]){
-                      {"packed_modes", "2947768352"},
-                      {"packed_flags", "2852126720"},
+                      {"texture_blend", "0"},
+                      {"min_filter", "2"},
+                      {"mag_filter", "0"},
+                      {"source_blend", "6"},
+                      {"dest_blend", "3"},
+                      {"shade_mode", "11"},
+                      {"fill_mode", "15"},
+                      {"address_mode", "10"},
+                      {"two_sided", "0"},
+                      {"z_write", "0"},
+                      {"alpha_blend", "0"},
+                      {"alpha_test", "0"},
+                      {"other_flags", "0"},
+                      {"z_func", "0"},
+                      {"alpha_func", "0"},
+                      {"alpha_ref", "170"},
                   },
-                  2u,
+                  16u,
                   &field_result));
     ASSERT_EQ(0u, field_result.failed);
 
@@ -297,15 +312,15 @@ TEST(asset_edit_texture, sets_material_render_flags_preserving_unset_bits)
         (const nmo_material_state_t *)nmo_object_get_state(material_object);
     ASSERT_NOT_NULL(material);
     ASSERT_EQ(VXTEXTUREBLEND_ADD,
-              (VXTEXTURE_BLENDMODE)(material->packed_modes & 0xFu));
+              (VXTEXTURE_BLENDMODE)(nmo_material_packed_modes(material) & 0xFu));
     ASSERT_EQ((2947768352u & ~0xFu) | (uint32_t)VXTEXTUREBLEND_ADD,
-              material->packed_modes);
+              nmo_material_packed_modes(material));
     ASSERT_EQ(VXCMP_GREATEREQUAL,
-              (VXCMPFUNC)((material->packed_flags >> 16) & 0xFu));
+              (VXCMPFUNC)((nmo_material_packed_flags(material) >> 16) & 0xFu));
     /* Setting an alpha function turns the alpha test bit on (0x10). */
     ASSERT_EQ((2852126720u & ~(0xFu << 16)) |
                   (((uint32_t)VXCMP_GREATEREQUAL & 0xFu) << 16) | 0x10u,
-              material->packed_flags);
+              nmo_material_packed_flags(material));
 
     destroy_document(ctx, doc);
 }
@@ -331,7 +346,7 @@ TEST(asset_edit_texture, blend_factors_and_alpha_func_enable_their_flag_bits)
     const nmo_material_state_t *material =
         (const nmo_material_state_t *)nmo_object_get_state(material_object);
     ASSERT_NOT_NULL(material);
-    const uint32_t before = material->packed_flags;
+    const uint32_t before = nmo_material_packed_flags(material);
     ASSERT_EQ(0u, before & 0x18u);
 
     ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "blend", &edit));
@@ -346,7 +361,7 @@ TEST(asset_edit_texture, blend_factors_and_alpha_func_enable_their_flag_bits)
                       .destination_blend = VXBLEND_INVSRCALPHA,
                   }));
     ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
-    ASSERT_EQ(0x08u, material->packed_flags & 0x18u);
+    ASSERT_EQ(0x08u, nmo_material_packed_flags(material) & 0x18u);
 
     /* An always-passing function does not turn the alpha test on. */
     ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "always", &edit));
@@ -359,7 +374,7 @@ TEST(asset_edit_texture, blend_factors_and_alpha_func_enable_their_flag_bits)
                       .alpha_func = VXCMP_ALWAYS,
                   }));
     ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
-    ASSERT_EQ(0x08u, material->packed_flags & 0x18u);
+    ASSERT_EQ(0x08u, nmo_material_packed_flags(material) & 0x18u);
 
     ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "greater", &edit));
     ASSERT_EQ(NMO_OK,
@@ -371,8 +386,8 @@ TEST(asset_edit_texture, blend_factors_and_alpha_func_enable_their_flag_bits)
                       .alpha_func = VXCMP_GREATER,
                   }));
     ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
-    ASSERT_EQ(0x18u, material->packed_flags & 0x18u);
-    ASSERT_EQ(VXCMP_GREATER, (VXCMPFUNC)((material->packed_flags >> 16) & 0xFu));
+    ASSERT_EQ(0x18u, nmo_material_packed_flags(material) & 0x18u);
+    ASSERT_EQ(VXCMP_GREATER, (VXCMPFUNC)((nmo_material_packed_flags(material) >> 16) & 0xFu));
 
     destroy_document(ctx, doc);
 }
@@ -435,11 +450,11 @@ TEST(asset_edit_texture, sets_material_channels_preserving_unset_channels)
     const nmo_material_state_t *material =
         (const nmo_material_state_t *)nmo_object_get_state(material_object);
     ASSERT_NOT_NULL(material);
-    ASSERT_EQ(0x99E6CCB3u, material->diffuse_color);
-    ASSERT_EQ(0x661A334Du, material->ambient_color);
-    ASSERT_EQ(0xFF4080BFu, material->specular_color);
-    ASSERT_EQ(0xFF000000u, material->emissive_color);
-    ASSERT_FLOAT_EQ(12.5f, material->specular_power, 0.0001f);
+    ASSERT_EQ(0x99E6CCB3u, nmo_material_color_argb(&material->diffuse));
+    ASSERT_EQ(0x661A334Du, nmo_material_color_argb(&material->ambient));
+    ASSERT_EQ(0xFF4080BFu, nmo_material_color_argb(&material->specular));
+    ASSERT_EQ(0xFF000000u, nmo_material_color_argb(&material->emissive));
+    ASSERT_FLOAT_EQ(12.5f, material->power, 0.0001f);
 
     destroy_document(ctx, doc);
 }
@@ -504,7 +519,7 @@ TEST(asset_edit_texture, edits_explicit_asset_types)
             registry, find_object(doc, texture_id), CKPGUID_TEXTURE);
     ASSERT_NOT_NULL(material);
     ASSERT_NOT_NULL(texture);
-    ASSERT_EQ(0xFF4080BFu, material->diffuse_color);
+    ASSERT_EQ(0xFF4080BFu, nmo_material_color_argb(&material->diffuse));
     ASSERT_EQ(texture_id, nmo_material_texture_id(material, 0u));
     ASSERT_EQ(1, texture->reader_width);
     ASSERT_EQ(1, texture->reader_height);

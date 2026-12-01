@@ -497,7 +497,7 @@ TEST(engine_visuals, render_curve_draws_the_curve_each_frame_until_off)
     nmo_object_id_t curve = straight_curve(&f);
     nmo_object_id_t material = fixture_create(&f, NMO_CID_MATERIAL, "Green");
     ASSERT_TRUE(curve != 0 && material != 0);
-    ((nmo_material_state_t *)fixture_state(&f, material))->diffuse_color = 0xFF00FF00u;
+    nmo_color_from_argb32(0xFF00FF00u, &((nmo_material_state_t *)fixture_state(&f, material))->diffuse);
     f.script_id = fixture_add_script(&f, "Script", &f.script_in);
     fixture_begin_edit(&f);
     nmo_object_id_t render = block_on(&f, GUID_RENDER_CURVE, "Render Curve", curve);

@@ -3221,14 +3221,14 @@ TEST(chunk_id_remap, material_refs_round_trip_and_failure_is_atomic) {
 
     nmo_material_state_t source;
     ASSERT_EQ(NMO_OK, nmo_material_vtable.create(&source, NULL, NULL));
-    source.diffuse_color = 0x11223344u;
-    source.ambient_color = 0x55667788u;
-    source.specular_color = 0x99AABBCCu;
-    source.emissive_color = 0xDDEEFF00u;
-    source.specular_power = 3.5f;
-    source.texture_border_color = 0x01020304u;
-    source.packed_modes = 0x12245678u;
-    source.packed_flags = 0x11020344u;
+    nmo_color_from_argb32(0x11223344u, &source.diffuse);
+    nmo_color_from_argb32(0x55667788u, &source.ambient);
+    nmo_color_from_argb32(0x99AABBCCu, &source.specular);
+    nmo_color_from_argb32(0xDDEEFF00u, &source.emissive);
+    source.power = 3.5f;
+    source.border_color = 0x01020304u;
+    nmo_material_set_packed_modes(&source, 0x12245678u);
+    nmo_material_set_packed_flags(&source, 0x11020344u);
     for (size_t i = 0; i < 4; ++i) {
         source.textures[i] = nmo_ref_from_raw((nmo_object_id_t)(700 + i));
     }
@@ -3302,13 +3302,13 @@ TEST(chunk_id_remap, material_refs_round_trip_and_failure_is_atomic) {
         &failed.base, NULL, NULL));
     ASSERT_EQ(NMO_OK, nmo_beobject_script_array_append(
         &failed.base.scripts, 899));
-    failed.diffuse_color = 0xCAFEBABEu;
+    nmo_color_from_argb32(0xCAFEBABEu, &failed.diffuse);
     for (size_t i = 0; i < 4; ++i) {
         failed.textures[i] = nmo_ref_from_raw((nmo_object_id_t)(900 + i));
     }
     ASSERT_NE(NMO_OK, nmo_material_deserialize(
         &failed, truncated, NULL, &deserialize_context));
-    ASSERT_EQ(0xCAFEBABEu, failed.diffuse_color);
+    ASSERT_EQ(0xCAFEBABEu, nmo_material_color_argb(&failed.diffuse));
     for (size_t i = 0; i < 4; ++i) {
         ASSERT_EQ((nmo_object_id_t)(900 + i), failed.textures[i].raw_id);
         ASSERT_EQ(NMO_REF_UNRESOLVED, failed.textures[i].state);
@@ -3333,7 +3333,7 @@ TEST(chunk_id_remap, material_refs_round_trip_and_failure_is_atomic) {
     nmo_chunk_set_file_context(modern_cross_section, &read_context);
     ASSERT_EQ(NMO_ERR_TRUNCATED_CHUNK, nmo_material_deserialize(
         &failed, modern_cross_section, NULL, &deserialize_context));
-    ASSERT_EQ(0xCAFEBABEu, failed.diffuse_color);
+    ASSERT_EQ(0xCAFEBABEu, nmo_material_color_argb(&failed.diffuse));
     ASSERT_EQ(900u, failed.textures[0].raw_id);
 
     nmo_chunk_t *legacy_cross_section = nmo_chunk_create(arena);
@@ -3356,7 +3356,7 @@ TEST(chunk_id_remap, material_refs_round_trip_and_failure_is_atomic) {
     nmo_chunk_set_file_context(legacy_cross_section, &read_context);
     ASSERT_EQ(NMO_ERR_TRUNCATED_CHUNK, nmo_material_deserialize(
         &failed, legacy_cross_section, NULL, &deserialize_context));
-    ASSERT_EQ(0xCAFEBABEu, failed.diffuse_color);
+    ASSERT_EQ(0xCAFEBABEu, nmo_material_color_argb(&failed.diffuse));
     ASSERT_EQ(900u, failed.textures[0].raw_id);
 
     nmo_chunk_t *textures_cross_section = nmo_chunk_create(arena);
@@ -3393,7 +3393,7 @@ TEST(chunk_id_remap, material_refs_round_trip_and_failure_is_atomic) {
     nmo_chunk_close(effect_cross_section);
     ASSERT_EQ(NMO_ERR_TRUNCATED_CHUNK, nmo_material_deserialize(
         &failed, effect_cross_section, NULL, &deserialize_context));
-    ASSERT_EQ(0xCAFEBABEu, failed.diffuse_color);
+    ASSERT_EQ(0xCAFEBABEu, nmo_material_color_argb(&failed.diffuse));
     ASSERT_EQ(900u, failed.textures[0].raw_id);
 
     nmo_chunk_t *effect_param_cross_section = nmo_chunk_create(arena);
@@ -3412,7 +3412,7 @@ TEST(chunk_id_remap, material_refs_round_trip_and_failure_is_atomic) {
     nmo_chunk_set_file_context(effect_param_cross_section, &read_context);
     ASSERT_EQ(NMO_ERR_TRUNCATED_CHUNK, nmo_material_deserialize(
         &failed, effect_param_cross_section, NULL, &deserialize_context));
-    ASSERT_EQ(0xCAFEBABEu, failed.diffuse_color);
+    ASSERT_EQ(0xCAFEBABEu, nmo_material_color_argb(&failed.diffuse));
     ASSERT_EQ(900u, failed.textures[0].raw_id);
     ASSERT_EQ(899u, nmo_beobject_script_array_get_id(
         &failed.base.scripts, 0));
@@ -3489,14 +3489,14 @@ TEST(chunk_id_remap, new_material_holds_the_engine_constructor_defaults) {
      * were never edited carry exactly these values. */
     nmo_material_state_t material;
     ASSERT_EQ(NMO_OK, nmo_material_vtable.create(&material, NULL, NULL));
-    ASSERT_EQ(0xFFB2B2B2u, material.diffuse_color);
-    ASSERT_EQ(0xFF4C4C4Cu, material.ambient_color);
-    ASSERT_EQ(0xFF7F7F7Fu, material.specular_color);
-    ASSERT_EQ(0xFF000000u, material.emissive_color);
-    ASSERT_EQ(0.0f, material.specular_power);
+    ASSERT_EQ(0xFFB2B2B2u, nmo_material_color_argb(&material.diffuse));
+    ASSERT_EQ(0xFF4C4C4Cu, nmo_material_color_argb(&material.ambient));
+    ASSERT_EQ(0xFF7F7F7Fu, nmo_material_color_argb(&material.specular));
+    ASSERT_EQ(0xFF000000u, nmo_material_color_argb(&material.emissive));
+    ASSERT_EQ(0.0f, material.power);
     /* Flag byte 6 (z write, perspective correct), z func lequal, alpha func always. */
-    ASSERT_EQ(0x80406u, material.packed_flags);
-    ASSERT_EQ(0x13212224u, material.packed_modes);
+    ASSERT_EQ(0x80406u, nmo_material_packed_flags(&material));
+    ASSERT_EQ(0x13212224u, nmo_material_packed_modes(&material));
 }
 
 TEST(chunk_id_remap, legacy_material_colors_are_size_prefixed_buffers) {
@@ -3550,13 +3550,13 @@ TEST(chunk_id_remap, legacy_material_colors_are_size_prefixed_buffers) {
     ASSERT_EQ(NMO_OK, nmo_material_vtable.create(&material, NULL, NULL));
     ASSERT_EQ(NMO_OK, nmo_material_deserialize(
         &material, chunk, NULL, &deserialize_context));
-    ASSERT_EQ(0xFFFF7F3Fu, material.diffuse_color);
-    ASSERT_EQ(0xFF0000FFu, material.ambient_color);
-    ASSERT_EQ(0xFFFFFFFFu, material.specular_color);
-    ASSERT_EQ(0xFF00FF00u, material.emissive_color);
-    ASSERT_EQ(12.0f, material.specular_power);
-    ASSERT_EQ(6u, material.packed_flags & 0xFFu);
-    ASSERT_EQ((uint32_t)VXCMP_LESSEQUAL, (material.packed_flags >> 8) & 0xFu);
+    ASSERT_EQ(0xFFFF7F3Fu, nmo_material_color_argb(&material.diffuse));
+    ASSERT_EQ(0xFF0000FFu, nmo_material_color_argb(&material.ambient));
+    ASSERT_EQ(0xFFFFFFFFu, nmo_material_color_argb(&material.specular));
+    ASSERT_EQ(0xFF00FF00u, nmo_material_color_argb(&material.emissive));
+    ASSERT_EQ(12.0f, material.power);
+    ASSERT_EQ(6u, nmo_material_packed_flags(&material) & 0xFFu);
+    ASSERT_EQ((uint32_t)VXCMP_LESSEQUAL, (nmo_material_packed_flags(&material) >> 8) & 0xFu);
 
     /* What libnmo writes for data_version < 5 has the same prefixes. */
     nmo_chunk_t *saved = nmo_chunk_create(arena);
@@ -3612,12 +3612,12 @@ TEST(chunk_id_remap, material_preserves_file_layouts) {
         &loaded, legacy, NULL, &deserialize_context));
     ASSERT_TRUE(loaded.has_material_data);
     ASSERT_TRUE(loaded.material_data_is_legacy);
-    ASSERT_EQ(material.diffuse_color, loaded.diffuse_color);
-    ASSERT_EQ(material.ambient_color, loaded.ambient_color);
-    ASSERT_EQ(material.specular_color, loaded.specular_color);
-    ASSERT_EQ(material.emissive_color, loaded.emissive_color);
-    ASSERT_EQ(material.packed_modes, loaded.packed_modes);
-    ASSERT_EQ(material.packed_flags, loaded.packed_flags);
+    ASSERT_EQ(nmo_material_color_argb(&material.diffuse), nmo_material_color_argb(&loaded.diffuse));
+    ASSERT_EQ(nmo_material_color_argb(&material.ambient), nmo_material_color_argb(&loaded.ambient));
+    ASSERT_EQ(nmo_material_color_argb(&material.specular), nmo_material_color_argb(&loaded.specular));
+    ASSERT_EQ(nmo_material_color_argb(&material.emissive), nmo_material_color_argb(&loaded.emissive));
+    ASSERT_EQ(nmo_material_packed_modes(&material), nmo_material_packed_modes(&loaded));
+    ASSERT_EQ(nmo_material_packed_flags(&material), nmo_material_packed_flags(&loaded));
 
     loaded.has_effect = 1;
     loaded.effect = 0;
@@ -12651,8 +12651,8 @@ TEST(chunk_id_remap, material_copy_preserves_base_and_references) {
     ASSERT_EQ(NMO_OK, nmo_material_vtable.create(&copy, NULL, NULL));
     ASSERT_EQ(NMO_OK, nmo_beobject_script_array_append(
         &source.base.scripts, 101));
-    source.diffuse_color = 0xAABBCCDDu;
-    source.specular_power = 2.0f;
+    nmo_color_from_argb32(0xAABBCCDDu, &source.diffuse);
+    source.power = 2.0f;
     source.textures[0] = nmo_ref_from_raw(201);
     source.textures[3] = nmo_ref_from_raw(204);
     source.has_effect = 1;
@@ -21851,10 +21851,10 @@ TEST(chunk_id_remap, legacy_material_colors_preserve_every_authored_byte) {
         nmo_material_state_t source;
         ASSERT_EQ(NMO_OK, nmo_material_vtable.create(&source, NULL, NULL));
         source.material_data_is_legacy = 1;
-        source.diffuse_color = value * 0x01010101u;
-        source.ambient_color = (255u - value) * 0x01010101u;
-        source.specular_color = source.diffuse_color;
-        source.emissive_color = source.ambient_color;
+        nmo_color_from_argb32(value * 0x01010101u, &source.diffuse);
+        nmo_color_from_argb32((255u - value) * 0x01010101u, &source.ambient);
+        nmo_color_from_argb32(nmo_material_color_argb(&source.diffuse), &source.specular);
+        nmo_color_from_argb32(nmo_material_color_argb(&source.ambient), &source.emissive);
         nmo_chunk_t *chunk = nmo_chunk_create(arena);
         ASSERT_NOT_NULL(chunk);
         chunk->class_id = NMO_CID_MATERIAL;
@@ -21864,10 +21864,10 @@ TEST(chunk_id_remap, legacy_material_colors_preserve_every_authored_byte) {
         nmo_material_state_t loaded;
         ASSERT_EQ(NMO_OK, nmo_material_vtable.create(&loaded, NULL, NULL));
         ASSERT_EQ(NMO_OK, nmo_material_deserialize(&loaded, chunk, NULL, &des));
-        ASSERT_EQ(source.diffuse_color, loaded.diffuse_color);
-        ASSERT_EQ(source.ambient_color, loaded.ambient_color);
-        ASSERT_EQ(source.specular_color, loaded.specular_color);
-        ASSERT_EQ(source.emissive_color, loaded.emissive_color);
+        ASSERT_EQ(nmo_material_color_argb(&source.diffuse), nmo_material_color_argb(&loaded.diffuse));
+        ASSERT_EQ(nmo_material_color_argb(&source.ambient), nmo_material_color_argb(&loaded.ambient));
+        ASSERT_EQ(nmo_material_color_argb(&source.specular), nmo_material_color_argb(&loaded.specular));
+        ASSERT_EQ(nmo_material_color_argb(&source.emissive), nmo_material_color_argb(&loaded.emissive));
         nmo_material_vtable.destroy(&loaded, NULL, NULL);
         nmo_material_vtable.destroy(&source, NULL, NULL);
     }

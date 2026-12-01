@@ -1079,7 +1079,7 @@ static bool eng_group_two_sided(nmo_engine_t *engine, const nmo_mesh_state_t *me
         return false;
     }
     const nmo_material_state_t *state = nmo_world_row_get(&material_row, NMO_CID_MATERIAL);
-    return state != NULL && (state->packed_flags & 1u) != 0;
+    return state != NULL && state->two_sided;
 }
 
 bool eng_entity_floor_height(nmo_engine_t *engine, int32_t index, const eng_vector_t *position,

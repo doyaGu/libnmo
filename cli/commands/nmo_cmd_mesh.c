@@ -96,12 +96,6 @@ static char *mesh_export_basename_dup(const char *name, uint32_t id) {
     return base;
 }
 
-static void argb_to_rgb_float(uint32_t argb, float *r, float *g, float *b) {
-    *r = (float)((argb >> 16) & 0xFF) / 255.0f;
-    *g = (float)((argb >> 8)  & 0xFF) / 255.0f;
-    *b = (float)((argb)       & 0xFF) / 255.0f;
-}
-
 typedef struct mesh_list_data {
     nmo_cli_record_t **items;
     size_t count;
@@ -384,13 +378,13 @@ static int write_mtl_file(const nmo_cmd_ctx_t *c,
 
         if (mat) {
             float r, g, b;
-            argb_to_rgb_float(mat->diffuse_color, &r, &g, &b);
+            r = mat->diffuse.r, g = mat->diffuse.g, b = mat->diffuse.b;
             fprintf(f, "Kd %.6f %.6f %.6f\n", (double)r, (double)g, (double)b);
-            argb_to_rgb_float(mat->ambient_color, &r, &g, &b);
+            r = mat->ambient.r, g = mat->ambient.g, b = mat->ambient.b;
             fprintf(f, "Ka %.6f %.6f %.6f\n", (double)r, (double)g, (double)b);
-            argb_to_rgb_float(mat->specular_color, &r, &g, &b);
+            r = mat->specular.r, g = mat->specular.g, b = mat->specular.b;
             fprintf(f, "Ks %.6f %.6f %.6f\n", (double)r, (double)g, (double)b);
-            fprintf(f, "Ns %.4f\n", (double)mat->specular_power);
+            fprintf(f, "Ns %.4f\n", (double)mat->power);
         } else {
             fprintf(f, "Kd 0.800000 0.800000 0.800000\n");
             fprintf(f, "Ka 0.200000 0.200000 0.200000\n");

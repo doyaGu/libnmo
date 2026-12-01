@@ -930,8 +930,23 @@ TEST(generated_advanced_probes, material_packed_flag_semantics_save_load_validat
     remove("test_generated_material_flags_probe.cmo.tmp");
 
     nmo_object_field_edit_t material_fields[] = {
-        {.field_name = "packed_modes", .value_str = "858149412"},
-        {.field_name = "packed_flags", .value_str = "17171465"},
+        /* the packed words 858149412 and 17171465, field by field */
+        {.field_name = "texture_blend", .value_str = "4"},
+        {.field_name = "min_filter", .value_str = "2"},
+        {.field_name = "mag_filter", .value_str = "2"},
+        {.field_name = "source_blend", .value_str = "5"},
+        {.field_name = "dest_blend", .value_str = "6"},
+        {.field_name = "shade_mode", .value_str = "2"},
+        {.field_name = "fill_mode", .value_str = "3"},
+        {.field_name = "address_mode", .value_str = "3"},
+        {.field_name = "two_sided", .value_str = "1"},
+        {.field_name = "z_write", .value_str = "0"},
+        {.field_name = "alpha_blend", .value_str = "1"},
+        {.field_name = "alpha_test", .value_str = "0"},
+        {.field_name = "other_flags", .value_str = "0"},
+        {.field_name = "z_func", .value_str = "4"},
+        {.field_name = "alpha_func", .value_str = "6"},
+        {.field_name = "alpha_ref", .value_str = "1"},
     };
 
     nmo_project_plan_t *plan = NULL;
@@ -975,8 +990,8 @@ TEST(generated_advanced_probes, material_packed_flag_semantics_save_load_validat
     const nmo_material_state_t *state =
         (const nmo_material_state_t *)nmo_object_get_state(material_object);
     ASSERT_NOT_NULL(state);
-    ASSERT_EQ(858149412u, state->packed_modes);
-    ASSERT_EQ(17171465u, state->packed_flags);
+    ASSERT_EQ(858149412u, nmo_material_packed_modes(state));
+    ASSERT_EQ(17171465u, nmo_material_packed_flags(state));
 
     nmo_document_release(document);
     nmo_context_release(ctx);

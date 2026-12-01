@@ -284,7 +284,7 @@ TEST(cli_write, object_data_entity_material_texture_parameter_dry_run_preserves_
     const nmo_material_state_t *material_before =
         (const nmo_material_state_t *)write_probe_state(&camera_before, 8, CKPGUID_MATERIAL);
     ASSERT_NOT_NULL(material_before);
-    uint32_t diffuse_before = material_before->diffuse_color;
+    uint32_t diffuse_before = nmo_material_color_argb(&material_before->diffuse);
     uint32_t texture_id_before = nmo_material_texture_id(material_before, 0);
     const nmo_texture_state_t *texture_before =
         (const nmo_texture_state_t *)write_probe_state(&camera_before, 7, CKPGUID_TEXTURE);
@@ -354,7 +354,7 @@ TEST(cli_write, object_data_entity_material_texture_parameter_dry_run_preserves_
     const nmo_material_state_t *material_after =
         (const nmo_material_state_t *)write_probe_state(&camera_after, 8, CKPGUID_MATERIAL);
     ASSERT_NOT_NULL(material_after);
-    ASSERT_EQ(diffuse_before, material_after->diffuse_color);
+    ASSERT_EQ(diffuse_before, nmo_material_color_argb(&material_after->diffuse));
     ASSERT_EQ(texture_id_before, nmo_material_texture_id(material_after, 0));
     const nmo_texture_state_t *texture_after =
         (const nmo_texture_state_t *)write_probe_state(&camera_after, 7, CKPGUID_TEXTURE);
@@ -1215,18 +1215,18 @@ TEST(cli_write, data_entity_material_texture_animation_save_and_validate) {
         "--emissive \"(0.25,0.5,0.75,1)\" --power 12.5 "
         "\"" NMO_TEST_DATA_FILE("Ballance/Camera.nmo") "\" "
         "-o \"test_cli_write_tmp/material_out.nmo\"",
-        "specular_power:");
+        "power:");
     assert_validate_ok("test_cli_write_tmp/material_out.nmo");
     write_semantic_probe_t material_probe;
     assert_probe_open(&material_probe, "test_cli_write_tmp/material_out.nmo");
     const nmo_material_state_t *material_state =
         (const nmo_material_state_t *)write_probe_state(&material_probe, 8, CKPGUID_MATERIAL);
     ASSERT_NOT_NULL(material_state);
-    ASSERT_EQ(0xFFFF00FFu, material_state->diffuse_color);
-    ASSERT_EQ(0xFF00FF00u, material_state->ambient_color);
-    ASSERT_EQ(0xFF0000FFu, material_state->specular_color);
-    ASSERT_EQ(0xFF4080BFu, material_state->emissive_color);
-    ASSERT_FLOAT_EQ(12.5f, material_state->specular_power, 0.0001f);
+    ASSERT_EQ(0xFFFF00FFu, nmo_material_color_argb(&material_state->diffuse));
+    ASSERT_EQ(0xFF00FF00u, nmo_material_color_argb(&material_state->ambient));
+    ASSERT_EQ(0xFF0000FFu, nmo_material_color_argb(&material_state->specular));
+    ASSERT_EQ(0xFF4080BFu, nmo_material_color_argb(&material_state->emissive));
+    ASSERT_FLOAT_EQ(12.5f, material_state->power, 0.0001f);
     ASSERT_EQ(7u, nmo_material_texture_id(material_state, 0));
     write_probe_close(&material_probe);
 

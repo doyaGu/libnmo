@@ -247,7 +247,7 @@ static void check_material(const site_t *site, const nmo_material_state_t *m)
     /* RCKMaterial::Save writes each color through VxColor::GetRGBA (0xAARRGGBB);
        unpacking a stored color must give back channels in [0,1]. The pre-v5
        layout stores floats, converted when read. */
-    const uint32_t colors[4] = {m->diffuse_color, m->ambient_color, m->specular_color, m->emissive_color};
+    const uint32_t colors[4] = {nmo_material_color_argb(&m->diffuse), nmo_material_color_argb(&m->ambient), nmo_material_color_argb(&m->specular), nmo_material_color_argb(&m->emissive)};
     for (int i = 0; i < 4; i++) {
         nmo_color_t c;
         nmo_color_from_argb32(colors[i], &c);
@@ -260,20 +260,20 @@ static void check_material(const site_t *site, const nmo_material_state_t *m)
     /* RCKMaterial::SetPower (CK2_3D 0x100664c0) keeps the D3D specular exponent
        as given and switches the specular off below 0.05, so a stored power is a
        small non-negative number; a color word read as a float would not be. */
-    CHECK(site, INV_MAT_POWER, isfinite(m->specular_power) && m->specular_power >= 0.0f,
-          "specular power %g", (double)m->specular_power);
+    CHECK(site, INV_MAT_POWER, isfinite(m->power) && m->power >= 0.0f,
+          "specular power %g", (double)m->power);
 
     /* RCKMaterial::Load (0x100655e1) unpacks m_Texture*Mode, m_SourceBlend,
        m_DestBlend, m_ShadeMode, m_FillMode and m_TextureAddressMode from the
        eight nibbles of the modes word; the setters take the VX enums. */
-    const uint32_t blend = m->packed_modes & 0xFu;
-    const uint32_t min_filter = (m->packed_modes >> 4) & 0xFu;
-    const uint32_t mag_filter = (m->packed_modes >> 8) & 0xFu;
-    const uint32_t src_blend = (m->packed_modes >> 12) & 0xFu;
-    const uint32_t dst_blend = (m->packed_modes >> 16) & 0xFu;
-    const uint32_t shade = (m->packed_modes >> 20) & 0xFu;
-    const uint32_t fill = (m->packed_modes >> 24) & 0xFu;
-    const uint32_t address = (m->packed_modes >> 28) & 0xFu;
+    const uint32_t blend = nmo_material_packed_modes(m) & 0xFu;
+    const uint32_t min_filter = (nmo_material_packed_modes(m) >> 4) & 0xFu;
+    const uint32_t mag_filter = (nmo_material_packed_modes(m) >> 8) & 0xFu;
+    const uint32_t src_blend = (nmo_material_packed_modes(m) >> 12) & 0xFu;
+    const uint32_t dst_blend = (nmo_material_packed_modes(m) >> 16) & 0xFu;
+    const uint32_t shade = (nmo_material_packed_modes(m) >> 20) & 0xFu;
+    const uint32_t fill = (nmo_material_packed_modes(m) >> 24) & 0xFu;
+    const uint32_t address = (nmo_material_packed_modes(m) >> 28) & 0xFu;
     CHECK(site, INV_MAT_TEXBLEND, in_range_u32(blend, VXTEXTUREBLEND_DECAL, VXTEXTUREBLEND_DOTPRODUCT3),
           "texture blend %u", (unsigned)blend);
     CHECK(site, INV_MAT_FILTER,
@@ -293,8 +293,8 @@ static void check_material(const site_t *site, const nmo_material_state_t *m)
     /* SetZFunc / SetAlphaFunc keep a VXCMPFUNC; Load turns an alpha function
        of 0 into VXCMP_ALWAYS. The flags word packs zfunc in byte 1 and the
        alpha function in byte 2. */
-    const uint32_t zfunc = (m->packed_flags >> 8) & 0xFu;
-    const uint32_t alpha_func = (m->packed_flags >> 16) & 0xFu;
+    const uint32_t zfunc = (nmo_material_packed_flags(m) >> 8) & 0xFu;
+    const uint32_t alpha_func = (nmo_material_packed_flags(m) >> 16) & 0xFu;
     CHECK(site, INV_MAT_ZFUNC, in_range_u32(zfunc, VXCMP_NEVER, VXCMP_ALWAYS), "zfunc %u", (unsigned)zfunc);
     CHECK(site, INV_MAT_ALPHAFUNC, in_range_u32(alpha_func, VXCMP_NEVER, VXCMP_ALWAYS),
           "alpha func %u", (unsigned)alpha_func);
@@ -302,9 +302,9 @@ static void check_material(const site_t *site, const nmo_material_state_t *m)
     /* The setters (SetTwoSided, EnableZWrite, EnablePerpectiveCorrection,
        EnableAlphaBlend, EnableAlphaTest) only touch bits 0..4 of the low
        byte; the effect sits in its own six bits (kept apart in the state). */
-    CHECK(site, INV_MAT_FLAGBITS, (m->packed_flags & 0xE0u) == 0u && (m->packed_flags & 0xF000u) == 0u &&
-          (m->packed_flags & 0xF00000u) == 0u,
-          "flags %08x", (unsigned)m->packed_flags);
+    CHECK(site, INV_MAT_FLAGBITS, (nmo_material_packed_flags(m) & 0xE0u) == 0u && (nmo_material_packed_flags(m) & 0xF000u) == 0u &&
+          (nmo_material_packed_flags(m) & 0xF00000u) == 0u,
+          "flags %08x", (unsigned)nmo_material_packed_flags(m));
 
     /* RCKMaterial::SetEffect: "m_Flags = ((effect & 0x3F) << 8) | ...". */
     CHECK(site, INV_MAT_EFFECT_RANGE, m->effect <= 0x3Fu, "effect %u", (unsigned)m->effect);

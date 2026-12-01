@@ -276,12 +276,12 @@ nmo_status_t nmo_asset_edit_set_material_color(
         return status;
     }
 
-    uint32_t color = document_edit_pack_argb(r, g, b, a);
-    state->diffuse_color = color;
-    state->ambient_color = color;
-    state->specular_color = 0xFFFFFFFFu;
-    state->emissive_color = 0xFF000000u;
-    state->specular_power = 0.0f;
+    /* the colors as bytes, as a file stores them */
+    nmo_color_from_argb32(document_edit_pack_argb(r, g, b, a), &state->diffuse);
+    state->ambient = state->diffuse;
+    nmo_color_from_argb32(0xFFFFFFFFu, &state->specular);
+    nmo_color_from_argb32(0xFF000000u, &state->emissive);
+    state->power = 0.0f;
 
     nmo_document_edit_mark(edit, NMO_DOCUMENT_EDIT_OBJECT_STATE);
     return NMO_OK;
@@ -308,35 +308,35 @@ nmo_status_t nmo_asset_edit_set_material_channels(
     }
 
     if (channels->has_diffuse) {
-        state->diffuse_color = document_edit_pack_argb(
+        nmo_color_from_argb32(document_edit_pack_argb(
             channels->diffuse[0],
             channels->diffuse[1],
             channels->diffuse[2],
-            channels->diffuse[3]);
+            channels->diffuse[3]), &state->diffuse);
     }
     if (channels->has_ambient) {
-        state->ambient_color = document_edit_pack_argb(
+        nmo_color_from_argb32(document_edit_pack_argb(
             channels->ambient[0],
             channels->ambient[1],
             channels->ambient[2],
-            channels->ambient[3]);
+            channels->ambient[3]), &state->ambient);
     }
     if (channels->has_specular) {
-        state->specular_color = document_edit_pack_argb(
+        nmo_color_from_argb32(document_edit_pack_argb(
             channels->specular[0],
             channels->specular[1],
             channels->specular[2],
-            channels->specular[3]);
+            channels->specular[3]), &state->specular);
     }
     if (channels->has_emissive) {
-        state->emissive_color = document_edit_pack_argb(
+        nmo_color_from_argb32(document_edit_pack_argb(
             channels->emissive[0],
             channels->emissive[1],
             channels->emissive[2],
-            channels->emissive[3]);
+            channels->emissive[3]), &state->emissive);
     }
     if (channels->has_specular_power) {
-        state->specular_power = channels->specular_power;
+        state->power = channels->specular_power;
     }
 
     nmo_document_edit_mark(edit, NMO_DOCUMENT_EDIT_OBJECT_STATE);
@@ -363,61 +363,36 @@ nmo_status_t nmo_asset_edit_set_material_render_flags(
         return status;
     }
 
-    uint32_t packed_modes = state->packed_modes;
-    uint32_t packed_flags = state->packed_flags;
-    if (flags->has_texture_blend) {
-        packed_modes = (packed_modes & ~0xFu) |
-                       ((uint32_t)flags->texture_blend & 0xFu);
-    }
-    if (flags->has_min_filter) {
-        packed_modes = (packed_modes & ~(0xFu << 4)) |
-                       (((uint32_t)flags->min_filter & 0xFu) << 4);
-    }
-    if (flags->has_mag_filter) {
-        packed_modes = (packed_modes & ~(0xFu << 8)) |
-                       (((uint32_t)flags->mag_filter & 0xFu) << 8);
-    }
-    if (flags->has_source_blend) {
-        packed_modes = (packed_modes & ~(0xFu << 12)) |
-                       (((uint32_t)flags->source_blend & 0xFu) << 12);
-    }
-    if (flags->has_destination_blend) {
-        packed_modes = (packed_modes & ~(0xFu << 16)) |
-                       (((uint32_t)flags->destination_blend & 0xFu) << 16);
-    }
-    if (flags->has_wrap) {
-        packed_modes = (packed_modes & ~(0xFu << 28)) |
-                       (((uint32_t)flags->wrap & 0xFu) << 28);
-    }
-    /* The blend factors only apply while the material's alpha blend bit (bit 3
-       of the low flag byte) is set, and the alpha function only while its
-       alpha test bit (bit 4) is: RCKMaterial::SetAsCurrent ignores them
-       otherwise. Setting either one here is a request to use it. */
+    /* The file stores each mode and function in four bits. */
+    if (flags->has_texture_blend) state->texture_blend = flags->texture_blend & 0xF;
+    if (flags->has_min_filter) state->min_filter = flags->min_filter & 0xF;
+    if (flags->has_mag_filter) state->mag_filter = flags->mag_filter & 0xF;
+    if (flags->has_source_blend) state->source_blend = flags->source_blend & 0xF;
+    if (flags->has_destination_blend) state->dest_blend = flags->destination_blend & 0xF;
+    if (flags->has_wrap) state->address_mode = flags->wrap & 0xF;
+    /* The blend factors only apply while the material's alpha blend flag is set,
+       and the alpha function only while its alpha test flag is:
+       RCKMaterial::SetAsCurrent ignores them otherwise. Setting either one here
+       is a request to use it. */
     if (flags->has_source_blend || flags->has_destination_blend) {
-        packed_flags |= 0x08u;
+        state->alpha_blend = 1;
     }
     if (flags->has_alpha_func) {
-        /* The file stores the function in four bits. */
-        packed_flags = (packed_flags & ~(0xFu << 16)) |
-                       (((uint32_t)flags->alpha_func & 0xFu) << 16);
+        state->alpha_func = flags->alpha_func & 0xF;
         if (flags->alpha_func != VXCMP_ALWAYS) {
-            packed_flags |= 0x10u;
+            state->alpha_test = 1;
         }
     }
-    /* The rest of the flag word: bit 0 two-sided, bit 1 z write, and the
-       alpha test reference in the top byte (RCKMaterial::SetAsCurrent). */
+    /* The alpha test reference, two-sidedness and z write (RCKMaterial::SetAsCurrent) */
     if (flags->has_alpha_ref) {
-        packed_flags = (packed_flags & 0x00FFFFFFu) | ((uint32_t)flags->alpha_ref << 24);
+        state->alpha_ref = (uint8_t)flags->alpha_ref;
     }
     if (flags->has_two_sided) {
-        packed_flags = flags->two_sided ? (packed_flags | 0x01u) : (packed_flags & ~0x01u);
+        state->two_sided = flags->two_sided ? 1 : 0;
     }
     if (flags->has_z_write) {
-        packed_flags = flags->z_write ? (packed_flags | 0x02u) : (packed_flags & ~0x02u);
+        state->z_write = flags->z_write ? 1 : 0;
     }
-
-    state->packed_modes = packed_modes;
-    state->packed_flags = packed_flags;
     nmo_document_edit_mark(edit, NMO_DOCUMENT_EDIT_OBJECT_STATE);
     return NMO_OK;
 }

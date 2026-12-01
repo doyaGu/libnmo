@@ -314,14 +314,6 @@ static void add_name(gltf_ctx_t *ctx, yyjson_mut_val *obj, const nmo_object_t *o
 }
 
 /* Packed ARGB to linear-free factors in [0, 1], RGBA order */
-static void argb_floats(uint32_t argb, float out[4])
-{
-    out[0] = (float)((argb >> 16) & 0xFFu) / 255.0f;
-    out[1] = (float)((argb >> 8) & 0xFFu) / 255.0f;
-    out[2] = (float)(argb & 0xFFu) / 255.0f;
-    out[3] = (float)((argb >> 24) & 0xFFu) / 255.0f;
-}
-
 /* A file name as a relative URI: its last component, percent-encoded */
 static char *file_uri(const char *path)
 {
@@ -444,12 +436,12 @@ static int gltf_min_filter(uint32_t filter)
     }
 }
 
-static int32_t export_sampler(gltf_ctx_t *ctx, uint32_t packed_modes)
+static int32_t export_sampler(gltf_ctx_t *ctx, const nmo_material_state_t *material)
 {
     const sampler_key_t key = {
-        gltf_wrap((packed_modes >> 28) & 0xFu),
-        gltf_min_filter((packed_modes >> 4) & 0xFu),
-        ((packed_modes >> 8) & 0xFu) == VXTEXTUREFILTER_NEAREST ? GLTF_NEAREST : GLTF_LINEAR,
+        gltf_wrap((uint32_t)material->address_mode & 0xFu),
+        gltf_min_filter((uint32_t)material->min_filter & 0xFu),
+        ((uint32_t)material->mag_filter & 0xFu) == VXTEXTUREFILTER_NEAREST ? GLTF_NEAREST : GLTF_LINEAR,
     };
     for (size_t i = 0; i < ctx->sampler_count; ++i) {
         if (memcmp(&ctx->sampler_keys[i], &key, sizeof(key)) == 0) return (int32_t)i;
@@ -471,11 +463,11 @@ static int32_t export_sampler(gltf_ctx_t *ctx, uint32_t packed_modes)
     return (int32_t)ctx->sampler_count++;
 }
 
-static int32_t export_texture(gltf_ctx_t *ctx, nmo_object_id_t texture_id, uint32_t packed_modes)
+static int32_t export_texture(gltf_ctx_t *ctx, nmo_object_id_t texture_id, const nmo_material_state_t *material)
 {
     const int32_t image = export_image(ctx, texture_id);
     if (image < 0) return -1;
-    const int32_t sampler = export_sampler(ctx, packed_modes);
+    const int32_t sampler = export_sampler(ctx, material);
     if (sampler < 0) return -1;
     const texture_key_t key = {image, sampler};
     for (size_t i = 0; i < ctx->texture_count; ++i) {
@@ -519,7 +511,7 @@ static int32_t export_material(gltf_ctx_t *ctx, nmo_object_id_t material_id)
         /* The texture first: it may add images and samplers */
         const nmo_object_id_t texture_id = nmo_material_texture_id(state, 0);
         const int32_t texture = texture_id != NMO_OBJECT_ID_NONE
-            ? export_texture(ctx, texture_id, state->packed_modes) : -1;
+            ? export_texture(ctx, texture_id, state) : -1;
         const nmo_object_t *texture_object = texture_id != NMO_OBJECT_ID_NONE
             ? nmo_object_repository_find_by_id(ctx->repo, texture_id) : NULL;
         const nmo_texture_state_t *texture_state =
@@ -535,8 +527,7 @@ static int32_t export_material(gltf_ctx_t *ctx, nmo_object_id_t material_id)
         add_name(ctx, json, object);
         yyjson_mut_val *pbr = yyjson_mut_obj_add_obj(ctx->doc, json, "pbrMetallicRoughness");
         if (pbr != NULL) {
-            float diffuse[4];
-            argb_floats(state->diffuse_color, diffuse);
+            const float diffuse[4] = {state->diffuse.r, state->diffuse.g, state->diffuse.b, state->diffuse.a};
             yyjson_mut_val *factor = yyjson_mut_obj_add_arr(ctx->doc, pbr, "baseColorFactor");
             for (int i = 0; factor != NULL && i < 4; ++i) {
                 yyjson_mut_arr_add_real(ctx->doc, factor, diffuse[i]);
@@ -547,29 +538,27 @@ static int32_t export_material(gltf_ctx_t *ctx, nmo_object_id_t material_id)
             }
             yyjson_mut_obj_add_real(ctx->doc, pbr, "metallicFactor", 0.0);
             /* Blinn-Phong exponent to roughness: sqrt(2 / (power + 2)) */
-            const double power = state->specular_power > 0.0f && isfinite(state->specular_power)
-                ? (double)state->specular_power : 0.0;
+            const double power = state->power > 0.0f && isfinite(state->power)
+                ? (double)state->power : 0.0;
             yyjson_mut_obj_add_real(ctx->doc, pbr, "roughnessFactor", sqrt(2.0 / (power + 2.0)));
         }
-        float emissive[4];
-        argb_floats(state->emissive_color, emissive);
+        const float emissive[4] = {state->emissive.r, state->emissive.g, state->emissive.b, state->emissive.a};
         if (emissive[0] > 0.0f || emissive[1] > 0.0f || emissive[2] > 0.0f) {
             yyjson_mut_val *factor = yyjson_mut_obj_add_arr(ctx->doc, json, "emissiveFactor");
             for (int i = 0; factor != NULL && i < 3; ++i) {
                 yyjson_mut_arr_add_real(ctx->doc, factor, emissive[i]);
             }
         }
-        const uint32_t flags = state->packed_flags;
-        if ((flags & 0x08u) != 0u) {
+        if (state->alpha_blend) {
             yyjson_mut_obj_add_str(ctx->doc, json, "alphaMode", "BLEND");
-        } else if ((flags & 0x10u) != 0u ||
+        } else if (state->alpha_test ||
                    (texture >= 0 && texture_state != NULL && texture_state->is_transparent)) {
             /* An alpha test, or a colour-keyed texture, which the engine tests */
-            const uint8_t ref = (flags & 0x10u) != 0u ? (uint8_t)(flags >> 24) : 0u;
+            const uint8_t ref = state->alpha_test ? state->alpha_ref : 0u;
             yyjson_mut_obj_add_str(ctx->doc, json, "alphaMode", "MASK");
             yyjson_mut_obj_add_real(ctx->doc, json, "alphaCutoff", ref > 0 ? ref / 255.0 : 0.5);
         }
-        if ((flags & 0x01u) != 0u) yyjson_mut_obj_add_bool(ctx->doc, json, "doubleSided", true);
+        if (state->two_sided) yyjson_mut_obj_add_bool(ctx->doc, json, "doubleSided", true);
         index = (int32_t)yyjson_mut_arr_size(ctx->materials) - 1;
         ctx->stats.materials++;
     }

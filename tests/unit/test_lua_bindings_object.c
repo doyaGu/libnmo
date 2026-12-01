@@ -160,9 +160,9 @@ TEST(lua_bindings_object, deleted_instance_cannot_write_or_destroy_reused_id)
     ASSERT_EQ(NMO_OK, nmo_object_repository_clear(nmo_document_internal_repository(document)));
     assert_lua_ok(runtime,
         "local fresh = o.create_object(ws, 30, 'Replacement'); assert(o.id(fresh) == id)\n"
-        "t.set_field(fresh, 'specular_power', '7'); stale(t.set_field, old, 'specular_power', '9')\n"
+        "t.set_field(fresh, 'power', '7'); stale(t.set_field, old, 'power', '9')\n"
         "stale(o.destroy_objects, ws, {old}); stale(o.id, old)\n"
-        "assert(o.name(fresh) == 'Replacement' and tonumber(t.get_field(fresh, 'specular_power')) == 7)");
+        "assert(o.name(fresh) == 'Replacement' and tonumber(t.get_field(fresh, 'power')) == 7)");
     nmo_lua_runtime_destroy(runtime);
     nmo_context_release(context);
 }
