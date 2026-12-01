@@ -1,6 +1,7 @@
 #include "engine_fixture.h"
 #include "../../src/engine/engine_internal.h"
 #include "engine/nmo_engine_render.h"
+#include "engine/nmo_engine_camera.h"
 #include "object/builtin/nmo_targetcamera_schemas.h"
 #include "object/builtin/nmo_parameterin_schemas.h"
 
@@ -352,7 +353,49 @@ TEST(engine_camera_target, loaded_and_copied_target_graphs_keep_versions_externa
     }
 }
 
+TEST(engine_camera_target, a_camera_is_the_worlds_alone)
+{
+    target_fixture_t g; begin(&g,true);
+    /* The other camera's file keeps its members in the older sections, one a member */
+    nmo_camera_state_t *file = fixture_state(&g.f,g.second_camera); file->has_cameraonly_chunk = 0; file->has_fov_chunk = 1;
+    ready(&g); nmo_engine_t *engine = g.f.engine; nmo_world_t *world = nmo_engine_world(engine);
+    ASSERT_TRUE(nmo_engine_camera_set_fov(engine,g.camera,.75f));
+    ASSERT_TRUE(nmo_engine_camera_set_orthographic_zoom(engine,g.camera,2));
+    ASSERT_TRUE(nmo_engine_camera_set_projection(engine,g.camera,CK_ORTHOGRAPHICPROJECTION));
+    nmo_engine_camera_set_clipping(engine,g.camera,.5f,900);
+    ASSERT_TRUE(nmo_engine_camera_set_target(engine,g.camera,g.second));
+
+    /* What the engine writes is the world's CKCamera and CKTargetCamera layers, marked for a save */
+    const nmo_camera_state_t *state = nmo_world_get(world,g.camera,NMO_CID_CAMERA); ASSERT_NOT_NULL(state);
+    ASSERT_FLOAT_EQ(.75f,state->fov,0); ASSERT_FLOAT_EQ(2,state->orthographic_zoom,0);
+    ASSERT_EQ((uint32_t)CK_ORTHOGRAPHICPROJECTION,state->projection_type);
+    ASSERT_FLOAT_EQ(.5f,state->near_plane,0); ASSERT_FLOAT_EQ(900,state->far_plane,0);
+    ASSERT_TRUE(state->has_cameraonly_chunk);
+    const nmo_targetcamera_state_t *target = nmo_world_get(world,g.camera,NMO_CID_TARGETCAMERA); ASSERT_NOT_NULL(target);
+    ASSERT_TRUE(target->has_target); ASSERT_EQ(g.second,nmo_world_ref(world,g.camera,&target->target));
+    ASSERT_EQ(g.second,nmo_engine_camera_target(engine,g.camera));
+    nmo_engine_camera_set_clipping(engine,g.second_camera,2,300);
+    const nmo_camera_state_t *older = nmo_world_get(world,g.second_camera,NMO_CID_CAMERA); ASSERT_NOT_NULL(older);
+    ASSERT_TRUE(older->has_planes_chunk); ASSERT_FALSE(older->has_cameraonly_chunk);
+    ASSERT_FLOAT_EQ(300,older->far_plane,0);
+
+    /* A copy is the camera as it is now */
+    nmo_object_id_t copy = 0;
+    ASSERT_EQ(NMO_OK,nmo_engine_copy_objects(engine,&g.camera,1,false,&copy)); ASSERT_TRUE(copy != 0);
+    float fov = 0, zoom = 0, near_plane = 0, far_plane = 0;
+    ASSERT_TRUE(nmo_engine_camera_fov(engine,copy,&fov)); ASSERT_FLOAT_EQ(.75f,fov,0);
+    ASSERT_TRUE(eng_camera_orthographic_zoom(engine,copy,&zoom)); ASSERT_FLOAT_EQ(2,zoom,0);
+    ASSERT_TRUE(eng_camera_planes(engine,copy,&near_plane,&far_plane)); ASSERT_FLOAT_EQ(900,far_plane,0);
+    ASSERT_TRUE(nmo_engine_camera_target(engine,copy) != 0);
+
+    /* A destroyed camera has no members */
+    nmo_engine_destroy_object(engine,copy);
+    ASSERT_FALSE(nmo_engine_camera_fov(engine,copy,&fov)); ASSERT_EQ(0u,nmo_engine_camera_target(engine,copy));
+    fixture_end(&g.f);
+}
+
 TEST_MAIN_BEGIN()
+REGISTER_TEST(engine_camera_target, a_camera_is_the_worlds_alone);
 REGISTER_TEST(engine_camera_target, runtime_targets_override_file_references_and_follow_moving_entities_without_document_changes);
 REGISTER_TEST(engine_camera_target, attaching_detaching_and_self_assignments_keep_native_target_flags);
 REGISTER_TEST(engine_camera_target, clearing_a_file_target_stays_cleared_and_repeating_the_same_target_does_not_repair_flags);

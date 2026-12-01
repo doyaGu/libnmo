@@ -389,8 +389,8 @@ static void loaded_and_copied_lens_graphs(bool zoom)
         ASSERT_EQ(NMO_OK,nmo_engine_activate_script(host.f.engine,copies[2],true,true));
         ASSERT_EQ(NMO_OK,nmo_engine_step(host.f.engine,0)); approximate_frame(&host,copies[1],zoom ? PI_F/2 : 1.25f,2,50);
         ASSERT_EQ(2u,runs(&host.f,copies[4]));
-        const nmo_camera_state_t *document = nmo_world_get(host.f.engine->world,copies[1],NMO_CID_CAMERA);
-        ASSERT_NOT_NULL(document); ASSERT_FLOAT_EQ(PI_F/2,document->fov,0);
+        const nmo_camera_state_t *world = nmo_world_get(host.f.engine->world,copies[1],NMO_CID_CAMERA); /* the camera as it is now */
+        ASSERT_NOT_NULL(world); ASSERT_FLOAT_EQ(zoom ? PI_F/2 : 1.25f,world->fov,2e-4f);
         fixture_end(&host.f);
     }
     ASSERT_FLOAT_EQ(PI_F/2,((nmo_camera_state_t *)fixture_state(&source.f,source.camera))->fov,0);
@@ -587,8 +587,8 @@ TEST(engine_fov, zoom_camera_copies_and_initial_conditions_capture_converted_fov
         nmo_engine_destroy_object(g.f.engine,original);
         lens = 50; ASSERT_EQ(NMO_OK,nmo_engine_set_param_value(g.f.engine,g.angle_value,&lens,sizeof(lens)));
         trigger(&g); approximate_frame(&g,copy,.691111161f,2,50);
-        const nmo_camera_state_t *document = nmo_world_get(g.f.engine->world,copy,NMO_CID_CAMERA);
-        ASSERT_NOT_NULL(document); ASSERT_FLOAT_EQ(PI_F/2,document->fov,0);
+        const nmo_camera_state_t *world = nmo_world_get(g.f.engine->world,copy,NMO_CID_CAMERA); /* the camera as it is now */
+        ASSERT_NOT_NULL(world); ASSERT_FLOAT_EQ(.691111161f,world->fov,2e-4f);
         fixture_end(&g.f);
     }
 }
@@ -899,8 +899,8 @@ TEST(engine_fov, loaded_and_copied_orthographic_zoom_graphs_keep_versions_target
             value = legacy ? 400.0f : 4.0f; ASSERT_EQ(NMO_OK,nmo_engine_set_param_value(host.f.engine,copies[6],&value,sizeof(value)));
             ASSERT_EQ(NMO_OK,nmo_engine_activate_script(host.f.engine,copies[2],true,true)); ASSERT_EQ(NMO_OK,nmo_engine_step(host.f.engine,0));
             orthographic_frame(&host,copies[1],4); frame(&host,copies[1],PI_F/2,2,50); ASSERT_EQ(2u,runs(&host.f,copies[4]));
-            const nmo_camera_state_t *document = nmo_world_get(host.f.engine->world,copies[1],NMO_CID_CAMERA);
-            ASSERT_NOT_NULL(document); ASSERT_FLOAT_EQ(1,document->orthographic_zoom,0);
+            const nmo_camera_state_t *world = nmo_world_get(host.f.engine->world,copies[1],NMO_CID_CAMERA); /* the camera as it is now */
+            ASSERT_NOT_NULL(world); ASSERT_FLOAT_EQ(4,world->orthographic_zoom,0);
             fixture_end(&host.f);
         }
         ASSERT_FLOAT_EQ(1,((nmo_camera_state_t *)fixture_state(&source.f,camera))->orthographic_zoom,0);
@@ -1163,8 +1163,8 @@ TEST(engine_fov, loaded_and_copied_set_projection_graphs_remap_camera_targets_an
             mode = 0x80000001u; ASSERT_EQ(NMO_OK,nmo_engine_set_param_value(host.f.engine,copies[6],&mode,sizeof(mode)));
             ASSERT_EQ(NMO_OK,nmo_engine_activate_script(host.f.engine,copies[2],true,true)); ASSERT_EQ(NMO_OK,nmo_engine_step(host.f.engine,0));
             projection_frame(&host,copies[1],mode); ASSERT_EQ(2u,runs(&host.f,copies[4]));
-            const nmo_camera_state_t *document = nmo_world_get(host.f.engine->world,copies[1],NMO_CID_CAMERA);
-            ASSERT_NOT_NULL(document); ASSERT_EQ(CK_PERSPECTIVEPROJECTION,document->projection_type); fixture_end(&host.f);
+            const nmo_camera_state_t *world = nmo_world_get(host.f.engine->world,copies[1],NMO_CID_CAMERA); /* the camera as it is now */
+            ASSERT_NOT_NULL(world); ASSERT_EQ(mode,world->projection_type); fixture_end(&host.f);
         }
         ASSERT_EQ(CK_PERSPECTIVEPROJECTION,((nmo_camera_state_t *)fixture_state(&source.f,camera))->projection_type);
         fixture_end(&source.f); remove(path);
@@ -1328,8 +1328,8 @@ TEST(engine_fov, loaded_and_copied_current_camera_outputs_drive_camera_targets_a
         ASSERT_EQ(NMO_OK,nmo_engine_activate_script(host.f.engine,copies[3],true,true)); ASSERT_EQ(NMO_OK,nmo_engine_step(host.f.engine,0));
         read_value(&host.f,copies[7],&value,sizeof(value)); ASSERT_EQ(host.second,value); projection_frame(&host,host.second,CK_ORTHOGRAPHICPROJECTION);
         ASSERT_EQ(2u,runs(&host.f,copies[6]));
-        const nmo_camera_state_t *document = nmo_world_get(host.f.engine->world,host_camera,NMO_CID_CAMERA);
-        ASSERT_NOT_NULL(document); ASSERT_EQ(CK_PERSPECTIVEPROJECTION,document->projection_type); fixture_end(&host.f);
+        const nmo_camera_state_t *world = nmo_world_get(host.f.engine->world,host_camera,NMO_CID_CAMERA); /* the camera as it is now */
+        ASSERT_NOT_NULL(world); ASSERT_EQ((uint32_t)CK_ORTHOGRAPHICPROJECTION,world->projection_type); fixture_end(&host.f);
     }
     fixture_end(&source.f); remove(path);
 }

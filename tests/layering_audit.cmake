@@ -225,7 +225,7 @@ endif()
 set(engine_state_owners
     audio:io/audio midi:io/audio input:io/input textures:objects/texture materials:objects/material
     meshes:objects/mesh entities2d:objects/entity2d lights:render/lighting
-    cameras:render/view portals:render/visibility render:render/context|render/frame
+    portals:render/visibility render:render/context|render/frame
     animations:motion/animation characters:motion/animation kinematics:motion/kinematic
     floors:motion/floor grids:motion/grid)
 set(state_boundary_violations "")

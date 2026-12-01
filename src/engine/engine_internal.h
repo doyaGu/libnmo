@@ -155,7 +155,6 @@ struct nmo_engine {
     eng_meshes_t meshes;
     eng_entities2d_t entities2d;
     eng_lights_t lights;
-    eng_cameras_t cameras;
     eng_midi_t midi;
     ENG_VEC(nmo_engine_missing_operation_t) missing_operations;
     eng_render_t render;

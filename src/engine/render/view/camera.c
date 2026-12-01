@@ -14,44 +14,30 @@
 #include "object/nmo_object_enum_defs.h"
 #include "type/nmo_object_guids.h"
 
+#include <stddef.h>
+
 static const nmo_targetcamera_state_t *eng_target_camera(const nmo_engine_t *engine, nmo_object_id_t id)
 {
     return eng_entity_index(engine, id) >= 0
         ? nmo_world_get(engine->world, id, NMO_CID_TARGETCAMERA) : NULL;
 }
 
-static eng_camera_target_t *eng_camera_target_override(nmo_engine_t *engine, nmo_object_id_t id, bool create)
-{
-    for (size_t i = 0; i < engine->cameras.camera_targets.count; ++i) {
-        eng_camera_target_t *entry = &engine->cameras.camera_targets.data[i];
-        if (entry->id == id) return entry;
-    }
-    eng_camera_target_t *entry = NULL;
-    if (!create || !ENG_RUNTIME_PUSH(engine, engine->cameras.camera_targets, entry)) return NULL;
-    entry->id = id;
-    return entry;
-}
-
 nmo_object_id_t eng_camera_target(nmo_engine_t *engine, nmo_object_id_t camera)
 {
-    const nmo_targetcamera_state_t *source = eng_target_camera(engine, camera);
-    if (source == NULL) return 0;
-    const eng_camera_target_t *entry = eng_camera_target_override(engine, camera, false);
-    nmo_object_id_t target = 0;
-    if (entry != NULL) {
-        target = entry->target;
-    } else if (source->has_target) {
-        target = nmo_world_ref(engine->world, camera, &source->target);
-    }
+    const nmo_targetcamera_state_t *state = eng_target_camera(engine, camera);
+    nmo_object_id_t target = state != NULL && state->has_target
+        ? nmo_world_ref(engine->world, camera, &state->target) : 0;
     return eng_entity_index(engine, target) >= 0 ? target : 0;
 }
 
 bool eng_restore_camera_target(nmo_engine_t *engine, nmo_object_id_t camera, nmo_object_id_t target)
 {
-    if (eng_target_camera(engine, camera) == NULL) return false;
-    eng_camera_target_t *entry = eng_camera_target_override(engine, camera, true);
-    if (entry == NULL) return false;
-    entry->target = target;
+    nmo_targetcamera_state_t *state = eng_target_camera(engine, camera) != NULL
+        ? nmo_world_get_mut(engine->world, camera, NMO_CID_TARGETCAMERA) : NULL;
+    if (state == NULL) return false;
+    nmo_ref_t ref = nmo_ref_from_id(0);
+    state->has_target = target != 0 && nmo_world_ref_to(engine->world, camera, target, &ref);
+    state->target = state->has_target ? ref : nmo_ref_from_id(0);
     return true;
 }
 
@@ -81,20 +67,18 @@ bool eng_set_camera_target(nmo_engine_t *engine, nmo_object_id_t camera, nmo_obj
     return true;
 }
 
+/* RCKTargetCamera::Copy sets the original's target on the copy, and RemapDependencies its
+   copy's when it has one; each SetTarget moves the target flags */
 static void eng_copy_camera_target(nmo_engine_t *engine, nmo_object_id_t source, nmo_object_id_t target,
-    const nmo_object_id_t *originals, const nmo_object_id_t *copies, size_t count)
+    const eng_copy_t *set)
 {
     if (eng_target_camera(engine, source) == NULL) return;
     nmo_object_id_t attached = eng_camera_target(engine, source);
-    if (attached == 0 && eng_camera_target_override(engine, source, false) == NULL) return;
-    /* Copy starts from no attachment; remapping then calls SetTarget again. */
-    if (!eng_restore_camera_target(engine, target, 0) || !eng_set_camera_target(engine, target, attached)) return;
-    for (size_t i = 0; i < count; ++i) {
-        if (originals[i] == attached) {
-            eng_set_camera_target(engine, target, copies[i]);
-            break;
-        }
-    }
+    /* The copy's row holds the original's target without its flags; start from none. */
+    if (!eng_restore_camera_target(engine, target, 0) || attached == 0 ||
+        !eng_set_camera_target(engine, target, attached)) return;
+    nmo_object_id_t remapped = eng_copy_remap(set, attached, true);
+    if (remapped != attached) eng_set_camera_target(engine, target, remapped);
 }
 
 static void camera_forget_object(nmo_engine_t *engine, void *manager_state, nmo_object_id_t id)
@@ -109,113 +93,91 @@ static void camera_forget_object(nmo_engine_t *engine, void *manager_state, nmo_
     }
 }
 
-static const nmo_camera_state_t *camera_source(const nmo_engine_t *engine, nmo_object_id_t id)
+/* A camera's state is the world's CKCamera layer */
+static const nmo_camera_state_t *eng_camera(const nmo_engine_t *engine, nmo_object_id_t id)
 {
     return eng_entity_index(engine, id) >= 0
         ? nmo_world_get(engine->world, id, NMO_CID_CAMERA) : NULL;
 }
 
-static eng_camera_state_t *eng_camera_override(nmo_engine_t *engine, nmo_object_id_t id, bool create)
+/* The camera's state to change. The sections it would save then hold what is written: CAMERAONLY,
+   or in a file's older layout (one section a member) the member's own, `section` */
+static nmo_camera_state_t *camera_to_write(nmo_engine_t *engine, nmo_object_id_t id, size_t section)
 {
-    const nmo_camera_state_t *source = NULL;
-    if (create) {
-        source = camera_source(engine, id);
-        if (source == NULL) return NULL;
-    }
-    for (size_t i = 0; i < engine->cameras.camera_states.count; ++i) {
-        eng_camera_state_t *state = &engine->cameras.camera_states.data[i];
-        if (state->id == id) return state;
-    }
-    if (!create) return NULL;
-    eng_camera_state_t *state = NULL;
-    if (!ENG_RUNTIME_PUSH(engine, engine->cameras.camera_states, state)) return NULL;
-    *state = (eng_camera_state_t){id, source->fov, source->orthographic_zoom,
-        source->near_plane, source->far_plane, source->projection_type};
-    return state;
+    nmo_camera_state_t *camera = eng_camera(engine, id) != NULL
+        ? nmo_world_get_mut(engine->world, id, NMO_CID_CAMERA) : NULL;
+    if (camera == NULL) return NULL;
+    const bool legacy = camera->has_fov_chunk || camera->has_proj_chunk || camera->has_ortho_chunk ||
+                        camera->has_aspect_chunk || camera->has_planes_chunk;
+    *(legacy ? (uint8_t *)camera + section : &camera->has_cameraonly_chunk) = 1;
+    return camera;
 }
 
 bool eng_camera_projection_type(nmo_engine_t *engine, nmo_object_id_t id, uint32_t *projection)
 {
-    const nmo_camera_state_t *source = camera_source(engine, id);
-    if (source == NULL) return false;
-    const eng_camera_state_t *state = eng_camera_override(engine, id, false);
-    *projection = state != NULL ? state->projection_type : source->projection_type;
+    const nmo_camera_state_t *camera = eng_camera(engine, id);
+    if (camera == NULL) return false;
+    *projection = camera->projection_type;
     return true;
 }
 
 bool eng_set_camera_projection_type(nmo_engine_t *engine, nmo_object_id_t id, uint32_t projection)
 {
-    eng_camera_state_t *state = eng_camera_override(engine, id, true);
-    if (state == NULL) return false;
-    state->projection_type = projection;
+    nmo_camera_state_t *camera = camera_to_write(engine, id, offsetof(nmo_camera_state_t, has_proj_chunk));
+    if (camera == NULL) return false;
+    camera->projection_type = projection;
     return true;
 }
 
 bool eng_camera_fov(nmo_engine_t *engine, nmo_object_id_t id, float *fov)
 {
-    const nmo_camera_state_t *source = camera_source(engine, id);
-    if (source == NULL) return false;
-    const eng_camera_state_t *state = eng_camera_override(engine, id, false);
-    *fov = state != NULL ? state->fov : source->fov;
+    const nmo_camera_state_t *camera = eng_camera(engine, id);
+    if (camera == NULL) return false;
+    *fov = camera->fov;
     return true;
 }
 
 bool eng_set_camera_fov(nmo_engine_t *engine, nmo_object_id_t id, float fov)
 {
-    eng_camera_state_t *state = eng_camera_override(engine, id, true);
-    if (state == NULL) return false;
-    state->fov = fov;
+    nmo_camera_state_t *camera = camera_to_write(engine, id, offsetof(nmo_camera_state_t, has_fov_chunk));
+    if (camera == NULL) return false;
+    camera->fov = fov;
     return true;
 }
 
 bool eng_camera_orthographic_zoom(nmo_engine_t *engine, nmo_object_id_t id, float *zoom)
 {
-    const nmo_camera_state_t *source = camera_source(engine, id);
-    if (source == NULL) return false;
-    const eng_camera_state_t *state = eng_camera_override(engine, id, false);
-    *zoom = state != NULL ? state->orthographic_zoom : source->orthographic_zoom;
+    const nmo_camera_state_t *camera = eng_camera(engine, id);
+    if (camera == NULL) return false;
+    *zoom = camera->orthographic_zoom;
     return true;
 }
 
 bool eng_set_camera_orthographic_zoom(nmo_engine_t *engine, nmo_object_id_t id, float zoom)
 {
-    eng_camera_state_t *state = eng_camera_override(engine, id, true);
-    if (state == NULL) return false;
-    state->orthographic_zoom = zoom;
+    nmo_camera_state_t *camera = camera_to_write(engine, id, offsetof(nmo_camera_state_t, has_ortho_chunk));
+    if (camera == NULL) return false;
+    camera->orthographic_zoom = zoom;
     return true;
-}
-
-void eng_copy_camera_state(nmo_engine_t *engine, nmo_object_id_t source, nmo_object_id_t target)
-{
-    const eng_camera_state_t *original = eng_camera_override(engine, source, false);
-    if (original == NULL) return;
-    /* Creating the target can reallocate the table containing the source. */
-    eng_camera_state_t saved = *original;
-    eng_camera_state_t *copy = eng_camera_override(engine, target, true);
-    if (copy != NULL) {
-        *copy = saved;
-        copy->id = target;
-    }
 }
 
 bool eng_camera_planes(nmo_engine_t *engine, nmo_object_id_t id, float *near_plane,
                        float *far_plane)
 {
-    const nmo_camera_state_t *source = camera_source(engine, id);
-    if (source == NULL) return false;
-    const eng_camera_state_t *state = eng_camera_override(engine, id, false);
-    *near_plane = state != NULL ? state->near_plane : source->near_plane;
-    *far_plane = state != NULL ? state->far_plane : source->far_plane;
+    const nmo_camera_state_t *camera = eng_camera(engine, id);
+    if (camera == NULL) return false;
+    *near_plane = camera->near_plane;
+    *far_plane = camera->far_plane;
     return true;
 }
 
 void eng_set_camera_planes(nmo_engine_t *engine, nmo_object_id_t id, float near_plane,
                            float far_plane)
 {
-    eng_camera_state_t *state = eng_camera_override(engine, id, true);
-    if (state != NULL) {
-        state->near_plane = near_plane;
-        state->far_plane = far_plane;
+    nmo_camera_state_t *camera = camera_to_write(engine, id, offsetof(nmo_camera_state_t, has_planes_chunk));
+    if (camera != NULL) {
+        camera->near_plane = near_plane;
+        camera->far_plane = far_plane;
     }
 }
 
@@ -293,37 +255,21 @@ void nmo_engine_camera_set_clipping(nmo_engine_t *engine, nmo_object_id_t camera
     if (engine != NULL) eng_set_camera_planes(engine, camera, near_plane, far_plane);
 }
 
-/* The copy state of a camera (its kind's copy) */
-static nmo_status_t cameras_copy_state(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
-                                      const eng_copy_t *set)
-{
-    (void)set;
-    eng_copy_camera_state(engine, original, copy);
-    return NMO_OK;
-}
-
-/* Target setters update entity flags, so the copies' targets are set once every copied
-   entity's state is in place */
+/* A copy's projection and planes are the original's (the world copied its row). Target setters
+   update entity flags, so the copies' targets are set once every copied entity's state is in
+   place */
 static void cameras_post_copy(nmo_engine_t *engine, void *manager_state, const eng_copy_t *set)
 {
     (void)manager_state;
     for (size_t i = 0; i < set->count; i++) {
-        eng_copy_camera_target(engine, set->originals[i], set->copies[i], set->originals, set->copies, set->count);
+        eng_copy_camera_target(engine, set->originals[i], set->copies[i], set);
     }
-}
-
-static void free_cameras(nmo_engine_t *engine, void *manager_state)
-{
-    (void)manager_state;
-    eng_storage_free(engine->region_storage, engine->cameras.camera_states.data);
-    eng_storage_free(engine->region_storage, engine->cameras.camera_targets.data);
 }
 
 const eng_manager_desc_t eng_cameras_desc = {
     .name = "cameras",
     .forget_object = camera_forget_object,
     .post_copy = cameras_post_copy,
-    .destroy = free_cameras,
 };
 
 /* A camera's members in a saved object state, and a target camera's target */
@@ -414,5 +360,4 @@ const eng_object_kind_t eng_camera_kind = {
     .apply = camera_apply,
     .prepare_dependencies = camera_prepare_dependencies,
     .pre_delete = camera_pre_delete,
-    .copy = cameras_copy_state,
 };
