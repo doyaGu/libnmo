@@ -220,7 +220,7 @@ static nmo_status_t replace_provider(
     if (engine->callback_depth || engine->ending || engine->shutdown_requested ||
         engine->stepping || engine->resetting ||
         engine->owner_change_depth != 0 ||
-        engine->dynamic.preparing_delete || physics->resetting || physics->changing_provider ||
+        eng_is_preparing_deletion(engine) || physics->resetting || physics->changing_provider ||
         physics_busy(physics)) return NMO_ERR_INVALID_STATE;
     if (provider == NULL && !physics->provider.installed) return NMO_OK;
 

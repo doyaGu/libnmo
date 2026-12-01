@@ -38,7 +38,7 @@ nmo_status_t nmo_engine_game_info_create(nmo_engine_t *engine, const char *regis
         return NMO_ERR_NOMEM;
     }
     if (registry_path == NULL) {
-        registry_path = engine->host.default_registry_path;
+        registry_path = eng_host_default_registry_path(engine);
         if (registry_path[0] == '\0') {
             registry_path = "\"Software\\\\Virtools\\\\Settings\"";
         }

@@ -267,8 +267,15 @@ static void synchros_reset_level(nmo_engine_t *engine, void *manager_state)
     }
 }
 
+static void synchros_init(nmo_engine_t *engine, void *manager_state)
+{
+    (void)manager_state;
+    engine->synchros.map.allocator = engine->region_storage;
+}
+
 const eng_manager_desc_t eng_synchros_desc = {
     .name = "synchros",
+    .init = synchros_init,
     .forget_object = synchros_forget_object,
     .reset_level = synchros_reset_level,
     .destroy = free_synchros,

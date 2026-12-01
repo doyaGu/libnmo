@@ -227,7 +227,9 @@ set(engine_state_owners
     meshes:objects/mesh entities2d:objects/entity2d lights:render/lighting
     portals:render/visibility render:render/context|render/frame
     animations:motion/animation characters:motion/animation
-    floors:motion/floor grids:motion/grid)
+    floors:motion/floor grids:motion/grid
+    curves:kernel/entity3d synchros:kernel/graph saved_states:kernel/lifecycle
+    host:kernel dynamic:kernel messages:kernel)
 set(state_boundary_violations "")
 foreach(entry IN LISTS engine_state_owners)
     string(REPLACE ":" ";" pair "${entry}")

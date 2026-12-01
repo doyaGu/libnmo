@@ -64,6 +64,11 @@ bool eng_send_player_command(nmo_engine_t *engine, const nmo_engine_player_messa
 void eng_console(nmo_engine_t *engine, const char *text, bool beep);
 /* The environment variable of that name; NULL when the host set none */
 eng_registry_value_t *eng_environment_find(nmo_engine_t *engine, const char *name);
+void eng_host_set_picker(nmo_engine_t *engine, nmo_engine_pick_fn pick, void *user_data);
+bool eng_host_pick(nmo_engine_t *engine, int32_t x, int32_t y, nmo_engine_pick_t *out);
+bool eng_host_has_file_writer(const nmo_engine_t *engine);
+nmo_status_t eng_host_write_file(nmo_engine_t *engine, const char *name, const void *data, size_t size);
+const char *eng_host_default_registry_path(const nmo_engine_t *engine);
 
 /* The module's manager, which src/engine/modules.c adds to every engine */
 extern const eng_manager_desc_t eng_host_desc;

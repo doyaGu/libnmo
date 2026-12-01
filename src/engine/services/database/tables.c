@@ -260,13 +260,7 @@ nmo_status_t nmo_engine_database_save(const nmo_engine_database_t *database)
             file.data[i] = (unsigned char)((x >> 3) | (x << 5));
         }
     }
-    nmo_status_t status = NMO_ERR_NOT_SUPPORTED;
-    if (engine->host.write_file != NULL) {
-        eng_enter_callback_scope(engine);
-        status = engine->host.write_file(engine->host.write_file_user_data,
-                                         database->file, file.data, file.size);
-        eng_leave_callback_scope(engine);
-    }
+    nmo_status_t status = eng_host_write_file(engine, database->file, file.data, file.size);
     free(file.data);
     return status == NMO_OK ? NMO_OK : NMO_ERR_CANT_WRITE_FILE;
 }

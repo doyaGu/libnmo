@@ -1181,6 +1181,11 @@ bool eng_should_defer_deletion(const nmo_engine_t *engine)
     return engine->dynamic.defer || engine->dynamic.preparing_delete || engine->owner_change_depth != 0;
 }
 
+bool eng_is_preparing_deletion(const nmo_engine_t *engine)
+{
+    return engine != NULL && engine->dynamic.preparing_delete;
+}
+
 nmo_status_t eng_destroy_objects(nmo_engine_t *engine, const nmo_object_id_t *ids, int32_t count,
                                  const eng_dependencies_t *deps)
 {

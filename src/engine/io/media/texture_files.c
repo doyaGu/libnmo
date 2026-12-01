@@ -107,16 +107,14 @@ bool nmo_engine_texture_write_first_slot(nmo_engine_t *engine, nmo_object_id_t i
     const char *dot = name != NULL ? strrchr(name, '.') : NULL;
     const nmo_image_codec_t *codec = dot != NULL ? nmo_image_codec_find_by_extension(dot + 1) : NULL;
     if (first != NULL && first->rgba != NULL && codec != NULL && codec->encode != NULL &&
-        engine->host.write_file != NULL) {
+        eng_host_has_file_writer(engine)) {
         nmo_arena_t *arena = nmo_arena_create(NULL, 0);
         nmo_bitmap_properties_t props = {codec->format, 100, 0, true, dot + 1};
         uint8_t *data = NULL;
         size_t size = 0;
         if (arena != NULL && codec->encode(first->rgba, first->width, first->height, 4, &props, arena, &data,
                                            &size) == NMO_OK) {
-            eng_enter_callback_scope(engine);
-            engine->host.write_file(engine->host.write_file_user_data, name, data, size);
-            eng_leave_callback_scope(engine);
+            (void)eng_host_write_file(engine, name, data, size);
             written = true;
         }
         if (arena != NULL) {

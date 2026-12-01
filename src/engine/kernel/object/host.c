@@ -570,6 +570,43 @@ bool nmo_engine_in_interface_mode(const nmo_engine_t *engine)
     return engine != NULL && engine->host.interface_mode;
 }
 
+void eng_host_set_picker(nmo_engine_t *engine, nmo_engine_pick_fn pick, void *user_data)
+{
+    if (engine != NULL) {
+        engine->host.pick = pick;
+        engine->host.pick_user_data = user_data;
+    }
+}
+
+bool eng_host_pick(nmo_engine_t *engine, int32_t x, int32_t y, nmo_engine_pick_t *out)
+{
+    if (engine == NULL || out == NULL || engine->host.pick == NULL) {
+        return false;
+    }
+    return engine->host.pick(engine->host.pick_user_data, x, y, out);
+}
+
+bool eng_host_has_file_writer(const nmo_engine_t *engine)
+{
+    return engine != NULL && engine->host.write_file != NULL;
+}
+
+nmo_status_t eng_host_write_file(nmo_engine_t *engine, const char *name, const void *data, size_t size)
+{
+    if (engine == NULL || engine->host.write_file == NULL) {
+        return NMO_ERR_NOT_SUPPORTED;
+    }
+    eng_enter_callback_scope(engine);
+    nmo_status_t status = engine->host.write_file(engine->host.write_file_user_data, name, data, size);
+    eng_leave_callback_scope(engine);
+    return status;
+}
+
+const char *eng_host_default_registry_path(const nmo_engine_t *engine)
+{
+    return engine != NULL ? engine->host.default_registry_path : "";
+}
+
 const eng_manager_desc_t eng_host_desc = {
     .name = "host",
     .destroy = free_host,

@@ -228,6 +228,7 @@ void eng_dependencies_from_param(nmo_engine_t *engine, nmo_object_id_t param_id,
 nmo_status_t eng_destroy_objects(nmo_engine_t *engine, const nmo_object_id_t *ids, int32_t count,
                                  const eng_dependencies_t *deps);
 bool eng_should_defer_deletion(const nmo_engine_t *engine);
+bool eng_is_preparing_deletion(const nmo_engine_t *engine);
 void eng_destroy_object_now(nmo_engine_t *engine, nmo_object_id_t id);
 nmo_status_t eng_destroy_dynamic_objects(nmo_engine_t *engine);
 nmo_status_t eng_finish_deferred_deletions(nmo_engine_t *engine);
