@@ -145,14 +145,16 @@ nmo_status_t nmo_engine_play(nmo_engine_t *engine)
     return engine->shutdown_requested ? NMO_ERR_INVALID_STATE : NMO_OK;
 }
 
-void eng_finish_context_reset(nmo_engine_t *engine)
+nmo_status_t eng_finish_context_reset(nmo_engine_t *engine)
 {
-    if (engine->shutdown_requested) return;
+    if (engine->shutdown_requested) return NMO_ERR_INVALID_STATE;
     eng_lifecycle_notify(engine, NMO_ENGINE_MSG_RESET);
-    if (engine->shutdown_requested) return;
+    if (engine->shutdown_requested) return NMO_ERR_INVALID_STATE;
     eng_managers_reset_level(engine);
-    eng_reset_current_scene(engine);
+    nmo_status_t status = eng_reset_current_scene(engine);
+    if (status != NMO_OK) return status;
     eng_managers_lifecycle(engine, ENG_MANAGER_POST_RESET);
+    return engine->shutdown_requested ? NMO_ERR_INVALID_STATE : NMO_OK;
 }
 
 nmo_status_t nmo_engine_reset(nmo_engine_t *engine)
@@ -173,8 +175,8 @@ nmo_status_t nmo_engine_reset(nmo_engine_t *engine)
         eng_engine_finish_shutdown(engine);
         return engine->shutdown_requested ? NMO_ERR_INVALID_STATE : NMO_ERR_NOT_SUPPORTED;
     }
-    eng_finish_context_reset(engine);
+    nmo_status_t status = eng_finish_context_reset(engine);
     engine->resetting = false;
     eng_engine_finish_shutdown(engine);
-    return engine->shutdown_requested ? NMO_ERR_INVALID_STATE : NMO_OK;
+    return engine->shutdown_requested ? NMO_ERR_INVALID_STATE : status;
 }

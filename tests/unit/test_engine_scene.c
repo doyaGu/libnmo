@@ -2876,7 +2876,66 @@ TEST(engine_scene, start_aborts_reset_sequence_when_callback_requests_shutdown)
     fixture_end(&f);
 }
 
+static void *fail_scene_alloc(void *user, size_t size, size_t alignment)
+{
+    (void)user;
+    (void)size;
+    (void)alignment;
+    return NULL;
+}
+
+static void fail_scene_free(void *user, void *ptr)
+{
+    (void)user;
+    (void)ptr;
+}
+
+TEST(engine_scene, start_and_reset_propagate_object_listing_oom)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    const nmo_guid_t guid = NMO_GUID(0x302561c4, 0x0d282980);
+    nmo_object_id_t child = fixture_block(&f, guid, "Noop");
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, child, 0), 0);
+    const nmo_object_id_t ids[] = {f.owner_id, f.script_id};
+    nmo_chunk_t *ics[] = {NULL, NULL};
+    install_scene(&f, ids, ics, 2, NULL);
+    fixture_commit(&f, NULL);
+
+    nmo_allocator_t fail_allocator = {.alloc = fail_scene_alloc, .free = fail_scene_free};
+    nmo_allocator_t *saved_storage = f.engine->region_storage;
+    ASSERT_NULL(f.engine->listed.data);
+    ASSERT_TRUE(f.engine->objects.count > 0u);
+
+    f.engine->region_storage = &fail_allocator;
+    ASSERT_EQ(NMO_ERR_NOMEM, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
+    ASSERT_FALSE(f.engine->started);
+
+    f.engine->region_storage = saved_storage;
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
+    ASSERT_TRUE(f.engine->started);
+    ASSERT_TRUE(f.engine->listed.count > 0u);
+
+    eng_storage_free(f.engine->region_storage, f.engine->listed.data);
+    f.engine->listed.data = NULL;
+    f.engine->listed.count = 0;
+    f.engine->listed.capacity = 0;
+    for (size_t i = 0; i < f.engine->objects.count; ++i) {
+        f.engine->objects.data[i].listed = false;
+    }
+
+    f.engine->region_storage = &fail_allocator;
+    ASSERT_EQ(NMO_ERR_NOMEM, nmo_engine_reset(f.engine));
+    ASSERT_EQ(0u, f.engine->listed.count);
+
+    f.engine->region_storage = saved_storage;
+    ASSERT_EQ(NMO_OK, nmo_engine_reset(f.engine));
+    ASSERT_TRUE(f.engine->listed.count > 0u);
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_scene, start_and_reset_propagate_object_listing_oom);
 #ifdef NMO_HAS_CHECKPOINTS
     REGISTER_TEST(engine_scene, checkpoints_restore_nested_behavior_saves_and_scene_initial_conditions);
 #endif

@@ -145,7 +145,7 @@ bool eng_reserve_script_scene_storage(nmo_engine_t *engine, nmo_object_id_t scri
    CK_SCENEOBJECTACTIVITY_FLAGS and CK_SCENEOBJECTRESET_FLAGS at the next frame's start */
 void eng_launch_level_scene(nmo_engine_t *engine, int32_t activity, int32_t reset);
 void eng_request_scene(nmo_engine_t *engine, nmo_object_id_t scene, int32_t activity, int32_t reset);
-void eng_reset_current_scene(nmo_engine_t *engine);
+nmo_status_t eng_reset_current_scene(nmo_engine_t *engine);
 nmo_status_t eng_activate_level_scripts(nmo_engine_t *engine);
 /* CKScene::RemoveObjectFromScene of the level scene */
 void eng_remove_from_level_scene(nmo_engine_t *engine, nmo_object_id_t id);
@@ -212,7 +212,7 @@ void eng_free_ics(eng_ics_t *ics);
 void eng_free_saved_states(nmo_engine_t *engine);
 
 /* kernel/lifecycle/lifecycle.c */
-void eng_finish_context_reset(nmo_engine_t *engine);
+nmo_status_t eng_finish_context_reset(nmo_engine_t *engine);
 
 /* kernel/object/module.c */
 /* Count `id` among the dynamic objects (CK_OBJECTCREATION_DYNAMIC) */
