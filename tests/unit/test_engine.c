@@ -1357,7 +1357,13 @@ TEST(engine, host_callbacks_defer_destroy_and_guard_checkpoint_boundary)
     {
         engine_fixture_t f;
         fixture_begin(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+        f.region_capacity = 64u * 1024u * 1024u;
+#endif
         fixture_commit(&f, NULL);
+#ifdef NMO_HAS_CHECKPOINTS
+        fixture_attach_stub_checkpoint_provider(&f);
+#endif
 
         callback_reentry_probe_t probe = {
             .engine = f.engine,
@@ -1389,7 +1395,13 @@ TEST(engine, host_callbacks_defer_destroy_and_guard_checkpoint_boundary)
         fixture_begin(&f);
         nmo_object_id_t blk = fixture_block(&f, GUID_NOP, "Monotonic");
         fixture_link(&f, f.script_in, BLOCK_IN(&f, blk, 0), 0);
+#ifdef NMO_HAS_CHECKPOINTS
+        f.region_capacity = 64u * 1024u * 1024u;
+#endif
         fixture_commit(&f, NULL);
+#ifdef NMO_HAS_CHECKPOINTS
+        fixture_attach_stub_checkpoint_provider(&f);
+#endif
 
         callback_reentry_probe_t probe = {
             .engine = f.engine,

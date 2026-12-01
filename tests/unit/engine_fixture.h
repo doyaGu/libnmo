@@ -19,6 +19,9 @@
 #include "bb/nmo_bb_terratools.h"
 #include "bb/nmo_bb_virtools.h"
 #include "edit/nmo_script_edit.h"
+#ifdef NMO_HAS_CHECKPOINTS
+#include "engine/nmo_engine_checkpoint_provider.h"
+#endif
 #include "core/nmo_arena.h"
 #include "format/nmo_chunk.h"
 #include "format/nmo_chunk_api.h"
@@ -383,5 +386,71 @@ static inline void read_value(engine_fixture_t *f, nmo_object_id_t param, void *
     ASSERT_TRUE(data_size >= size);
     memcpy(out, data, size);
 }
+
+#ifdef NMO_HAS_CHECKPOINTS
+static inline bool fixture_ckpt_ready(const void *provider)
+{
+    return provider != NULL;
+}
+
+static inline void *fixture_ckpt_capture(void *provider, const void *root)
+{
+    (void)root;
+    return provider;
+}
+
+static inline bool fixture_ckpt_belongs(const void *provider, const void *root)
+{
+    return provider != NULL && root == provider;
+}
+
+static inline bool fixture_ckpt_matches(const void *provider, const void *image)
+{
+    return provider != NULL && image == provider;
+}
+
+static inline size_t fixture_ckpt_bytes(const void *image, nmo_engine_checkpoint_stats_t *stats)
+{
+    (void)image;
+    (void)stats;
+    return 0u;
+}
+
+static inline size_t fixture_ckpt_workspace_bytes(const void *provider)
+{
+    (void)provider;
+    return 0u;
+}
+
+static inline bool fixture_ckpt_restore(void *provider, const void *image)
+{
+    return provider != NULL && image == provider;
+}
+
+static inline void fixture_ckpt_destroy(void *image)
+{
+    (void)image;
+}
+
+static inline void fixture_attach_stub_checkpoint_provider(engine_fixture_t *f)
+{
+    static int stub_tag = 1;
+    static const nmo_engine_checkpoint_provider_t ckpt_ops = {
+        .ready = fixture_ckpt_ready,
+        .capture = fixture_ckpt_capture,
+        .belongs = fixture_ckpt_belongs,
+        .matches = fixture_ckpt_matches,
+        .bytes = fixture_ckpt_bytes,
+        .workspace_bytes = fixture_ckpt_workspace_bytes,
+        .restore = fixture_ckpt_restore,
+        .destroy = fixture_ckpt_destroy,
+    };
+    const nmo_engine_physics_provider_t phys = {
+        .user_data = &stub_tag,
+    };
+    ASSERT_EQ(NMO_OK, nmo_engine_replace_physics_checkpoint_provider(
+                          f->engine, &phys, NULL, NULL, &ckpt_ops));
+}
+#endif
 
 #endif /* NMO_TEST_ENGINE_FIXTURE_H */

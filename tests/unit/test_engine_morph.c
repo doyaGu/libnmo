@@ -763,7 +763,13 @@ TEST(engine_morph, read_only_mesh_query_preserves_world_and_checkpoint_source)
     geometry->material_channel_count = 1;
     geometry->material_channels = &channel;
     fixture_begin_edit(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+    f.region_capacity = 64u * 1024u * 1024u;
+#endif
     fixture_commit(&f, NULL);
+#ifdef NMO_HAS_CHECKPOINTS
+    fixture_attach_stub_checkpoint_provider(&f);
+#endif
 
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
     const nmo_mesh_state_t *before_state = eng_mesh_state(f.engine, mesh);
