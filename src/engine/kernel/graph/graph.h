@@ -24,16 +24,22 @@ typedef enum eng_param_kind {
     ENG_PARAM_PLAIN,     /* CKParameter */
 } eng_param_kind_t;
 
+/* A parameter's value as CK keeps it in memory (CKParameter's m_Buffer): its bytes, in the
+   allocator they were made with */
+typedef struct eng_value {
+    uint8_t *data;
+    uint32_t size;
+    nmo_allocator_t *allocator; /* NULL for values stored with malloc */
+} eng_value_t;
+
 typedef struct eng_param {
     nmo_object_id_t id;
     eng_param_kind_t kind;
     nmo_guid_t type;
     const nmo_type_descriptor_t *type_desc;
     char *runtime_name;         /* a parameter renamed by a behavior callback */
-    uint8_t *data;
-    nmo_allocator_t *data_allocator; /* NULL for values stored with malloc */
+    eng_value_t value;          /* read and write it through eng_param_value() */
     struct eng_array_shortcut_copy *deletion_shortcuts;
-    uint32_t size;
     int32_t source;             /* input: the parameter it reads, an input when shared */
     int32_t owner_node;         /* behavior that owns this input or local */
     bool shared;
@@ -189,12 +195,18 @@ void eng_emit(nmo_engine_t *engine, nmo_engine_event_kind_t kind, int32_t node,
               nmo_object_id_t object_id, int32_t result);
 
 /* kernel/object/param.c */
+/* The value of `param`, a graph parameter or a value made for a while */
+static inline eng_value_t *eng_param_value(const nmo_engine_t *engine, const eng_param_t *param)
+{
+    (void)engine;
+    return (eng_value_t *)&param->value;
+}
 /* The parameter holding the value an input reads (GetRealSource); NULL when none. */
 eng_param_t *eng_param_real_source(nmo_engine_t *engine, eng_param_t *param);
 /* The BOOL parameter operations test the low byte of the stored word. */
-static inline bool eng_param_bool_byte(const eng_param_t *param)
+static inline bool eng_param_bool_byte(const nmo_engine_t *engine, const eng_param_t *param)
 {
-    return param != NULL && param->size > 0 && param->data[0] != 0;
+    return param != NULL && eng_param_value(engine, param)->size > 0 && eng_param_value(engine, param)->data[0] != 0;
 }
 
 /* Run the operation `param` is the output of, if any (CKParameterOut::Update). */
@@ -243,8 +255,8 @@ typedef union eng_scalar_word {
 } eng_scalar_word_t;
 /* Resolve and sample anew at each active getter, after its nested publications. */
 bool eng_demand_word(nmo_engine_t *engine, eng_param_t *pin, eng_scalar_word_t *sample);
-bool eng_param_resize(eng_param_t *param, size_t size);
-void eng_param_release_data(eng_param_t *param);
+bool eng_param_resize(nmo_engine_t *engine, eng_param_t *param, size_t size);
+void eng_param_release_data(nmo_engine_t *engine, eng_param_t *param);
 void eng_param_copy_bytes(nmo_engine_t *engine, nmo_object_id_t destination,
                           void *destination_value, size_t destination_size,
                           nmo_object_id_t source, const void *source_value,
@@ -259,9 +271,9 @@ char *eng_param_text(nmo_engine_t *engine, const eng_param_t *param);
 /* CKParameter::SetStringValue: the value read from text, written as an output writes it. */
 nmo_status_t eng_param_set_text(nmo_engine_t *engine, eng_param_t *param, const char *text);
 /* The first `count` floats of a parameter's value, 0 past its end */
-void eng_param_read_floats(const eng_param_t *param, float *out, size_t count);
+void eng_param_read_floats(const nmo_engine_t *engine, const eng_param_t *param, float *out, size_t count);
 /* A parameter's value as a 32-bit integer, 0 when it is shorter */
-int32_t eng_param_read_int(const eng_param_t *param);
+int32_t eng_param_read_int(const nmo_engine_t *engine, const eng_param_t *param);
 
 /* kernel/object/curve2d.c */
 typedef struct nmo_parameter_state nmo_parameter_state_t;

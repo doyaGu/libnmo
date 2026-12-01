@@ -73,14 +73,14 @@ void eng_release_behavior_snapshot(eng_behavior_snapshot_t *saved)
 static bool save_local_value(nmo_engine_t *engine, eng_saved_local_t *entry,
                              const eng_param_t *param)
 {
-    *entry = (eng_saved_local_t){.id = param->id, .type = param->type, .size = param->size,
+    *entry = (eng_saved_local_t){.id = param->id, .type = param->type, .size = eng_param_value(engine, param)->size,
                                  .myself = param->myself, .setting = param->setting};
     if (entry->myself) return true;
     const nmo_saver_manager_t *manager = nmo_type_registry_get_type_manager(engine->types, entry->type);
     if (entry->size != 0) {
         entry->data = eng_storage_calloc(engine->region_storage, 1, entry->size);
         if (entry->data == NULL) return false;
-        memcpy(entry->data, param->data, entry->size);
+        memcpy(entry->data, eng_param_value(engine, param)->data, entry->size);
     }
     if (manager != NULL && manager->serialize != NULL) {
         nmo_arena_t *arena = nmo_arena_create(engine->runtime_allocator, 4096);
@@ -156,8 +156,8 @@ static void apply_custom_local(nmo_engine_t *engine, const eng_saved_local_t *sa
     uint8_t *bytes = calloc(1, type->size);
     if (bytes == NULL) return;
     const eng_param_t *previous = &engine->params.data[index];
-    if (previous->size == type->size && nmo_guid_equals(previous->type, saved->type)) {
-        memcpy(bytes, previous->data, type->size);
+    if (eng_param_value(engine, previous)->size == type->size && nmo_guid_equals(previous->type, saved->type)) {
+        memcpy(bytes, eng_param_value(engine, previous)->data, type->size);
     }
     nmo_arena_t *arena = nmo_arena_create(NULL, 4096);
     nmo_chunk_t *chunk = arena != NULL ? nmo_chunk_clone(saved->custom, arena) : NULL;
@@ -173,8 +173,8 @@ static void apply_custom_local(nmo_engine_t *engine, const eng_saved_local_t *sa
         !eng_destroyed(engine, saved->id) &&
         eng_map_get(&engine->param_map, saved->id) == index) {
         eng_param_t *param = &engine->params.data[index];
-        if (eng_param_resize(param, type->size)) {
-            memcpy(param->data, bytes, type->size);
+        if (eng_param_resize(engine, param, type->size)) {
+            memcpy(eng_param_value(engine, param)->data, bytes, type->size);
             param->type = saved->type;
             param->type_desc = type;
         }
@@ -207,10 +207,10 @@ static void eng_apply_behavior(nmo_engine_t *engine, nmo_object_id_t id,
             eng_set_myself(engine, param, owner >= 0 ? engine->nodes.data[owner].owner : 0);
         } else if (entry->custom != NULL) {
             apply_custom_local(engine, entry, local);
-        } else if (entry->has_value && eng_param_resize(param, entry->size)) {
+        } else if (entry->has_value && eng_param_resize(engine, param, entry->size)) {
             param->type = entry->type;
             param->type_desc = nmo_type_registry_find_by_guid(engine->types, entry->type);
-            if (entry->size != 0) memcpy(param->data, entry->data, entry->size);
+            if (entry->size != 0) memcpy(eng_param_value(engine, param)->data, entry->data, entry->size);
         }
     }
     eng_block_callback(engine, node, NMO_ENGINE_MSG_READSTATE);

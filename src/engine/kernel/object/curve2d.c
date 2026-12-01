@@ -348,8 +348,8 @@ float nmo_engine_parameter_curve_y(const nmo_engine_t *engine, nmo_object_id_t p
                                     float x)
 {
     const eng_param_t *curve = engine != NULL ? eng_live_value_parameter(engine, parameter) : NULL;
-    return curve != NULL && curve->data != NULL
-        ? nmo_engine_curve_y(curve->data, curve->size, x) : x;
+    return curve != NULL && eng_param_value(engine, curve)->data != NULL
+        ? nmo_engine_curve_y(eng_param_value(engine, curve)->data, eng_param_value(engine, curve)->size, x) : x;
 }
 
 float nmo_engine_curve_y(const void *curve, size_t size, float x)

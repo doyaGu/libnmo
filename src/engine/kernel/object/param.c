@@ -41,8 +41,8 @@ bool eng_demand_word(nmo_engine_t *engine, eng_param_t *pin, eng_scalar_word_t *
     eng_param_update(engine, source);
     if (engine->failed) return false;
     sample->bits = 0;
-    if (source && source->data)
-        memcpy(sample, source->data, source->size < sizeof(*sample) ? source->size : sizeof(*sample));
+    if (source && eng_param_value(engine, source)->data)
+        memcpy(sample, eng_param_value(engine, source)->data, eng_param_value(engine, source)->size < sizeof(*sample) ? eng_param_value(engine, source)->size : sizeof(*sample));
     return true;
 }
 
@@ -52,9 +52,9 @@ static void remap_object_value(nmo_engine_t *engine, eng_param_t *param,
     if (param->type_desc == NULL || param->type_desc->object_class_id == 0 ||
         !eng_is_child_class(engine, param->type_desc->object_class_id, class_id)) return;
     eng_param_update(engine, param);
-    if (param->size != sizeof(from) || param->data == NULL) return;
+    if (eng_param_value(engine, param)->size != sizeof(from) || eng_param_value(engine, param)->data == NULL) return;
     nmo_object_id_t value;
-    memcpy(&value, param->data, sizeof(value));
+    memcpy(&value, eng_param_value(engine, param)->data, sizeof(value));
     if (value == from) eng_param_write(engine, param, &to, sizeof(to));
 }
 
@@ -255,7 +255,7 @@ void eng_notify_parameter_delete(nmo_engine_t *engine, nmo_object_id_t id)
     const nmo_engine_param_delete_hooks_t *hooks = parameter_delete_hooks(engine, param->type);
     if (hooks == NULL || hooks->delete_value == NULL) return;
     param->delete_notified = true;
-    call_parameter_hook(engine, hooks->delete_value, id, param->data, param->size, hooks->user_data);
+    call_parameter_hook(engine, hooks->delete_value, id, eng_param_value(engine, param)->data, eng_param_value(engine, param)->size, hooks->user_data);
 }
 
 void eng_prune_deleted_parameter_refs(nmo_engine_t *engine)
@@ -276,14 +276,14 @@ void eng_prune_deleted_parameter_refs(nmo_engine_t *engine)
         }
         param->destination_count = kept;
         if (param->kind != ENG_PARAM_INPUT) {
-            eng_check_parameter_value(engine, param->id, param->type, param->type_desc, param->data, param->size);
+            eng_check_parameter_value(engine, param->id, param->type, param->type_desc, eng_param_value(engine, param)->data, eng_param_value(engine, param)->size);
         }
     }
     for (size_t i = 0; i < engine->attributes.values.count; i++) {
         eng_attribute_t *attr = &engine->attributes.values.data[i];
         if (attr->has_value && attr->parameter == 0 && !eng_destroyed(engine, attr->object)) {
             eng_check_parameter_value(engine, 0, attr->value.type, attr->value.type_desc,
-                                      attr->value.data, attr->value.size);
+                                      eng_param_value(engine, &attr->value)->data, eng_param_value(engine, &attr->value)->size);
         }
     }
 }
@@ -295,34 +295,34 @@ bool eng_types_compatible(nmo_engine_t *engine, const eng_param_t *a, const eng_
     }
     if (a->type_desc == NULL || b->type_desc == NULL) {
         /* A type the registry does not know: allow a copy between equal sizes */
-        return a->size == b->size;
+        return eng_param_value(engine, a)->size == eng_param_value(engine, b)->size;
     }
     return nmo_type_is_compatible(engine->types, a->type_desc->id, b->type_desc->id);
 }
 
-void eng_param_release_data(eng_param_t *param)
+void eng_param_release_data(nmo_engine_t *engine, eng_param_t *param)
 {
-    if (param->data_allocator != NULL) nmo_free(param->data_allocator, param->data);
-    else free(param->data);
-    param->data = NULL;
-    param->size = 0;
+    if (eng_param_value(engine, param)->allocator != NULL) nmo_free(eng_param_value(engine, param)->allocator, eng_param_value(engine, param)->data);
+    else free(eng_param_value(engine, param)->data);
+    eng_param_value(engine, param)->data = NULL;
+    eng_param_value(engine, param)->size = 0;
 }
 
-bool eng_param_resize(eng_param_t *param, size_t size)
+bool eng_param_resize(nmo_engine_t *engine, eng_param_t *param, size_t size)
 {
-    if (size == param->size) return true;
+    if (size == eng_param_value(engine, param)->size) return true;
     if (size > UINT32_MAX) return false;
     if (size == 0) {
-        eng_param_release_data(param);
+        eng_param_release_data(engine, param);
         return true;
     }
-    uint32_t old_size = param->size;
+    uint32_t old_size = eng_param_value(engine, param)->size;
     uint8_t *data;
-    if (param->data_allocator == NULL && param->deletion_shortcuts == NULL) {
-        data = realloc(param->data, size);
+    if (eng_param_value(engine, param)->allocator == NULL && param->deletion_shortcuts == NULL) {
+        data = realloc(eng_param_value(engine, param)->data, size);
         if (data == NULL) return false;
     } else {
-        nmo_allocator_t *allocator = param->data_allocator;
+        nmo_allocator_t *allocator = eng_param_value(engine, param)->allocator;
         data = allocator != NULL ? nmo_alloc(allocator, size, NMO_MAX_ALIGN) : malloc(size);
         if (data == NULL) return false;
         /* A callback can grow a source after its array split was prepared.
@@ -334,12 +334,12 @@ bool eng_param_resize(eng_param_t *param, size_t size)
             return false;
         }
         size_t retained = size < old_size ? size : old_size;
-        if (retained != 0) memcpy(data, param->data, retained);
-        eng_param_release_data(param);
+        if (retained != 0) memcpy(data, eng_param_value(engine, param)->data, retained);
+        eng_param_release_data(engine, param);
     }
     if (size > old_size) memset(data + old_size, 0, size - old_size);
-    param->data = data;
-    param->size = (uint32_t)size;
+    eng_param_value(engine, param)->data = data;
+    eng_param_value(engine, param)->size = (uint32_t)size;
     return true;
 }
 
@@ -370,11 +370,11 @@ nmo_status_t eng_param_copy_value(nmo_engine_t *engine, eng_param_t *dest,
         eng_param_update(engine, source);
     }
     if (dest != source) {
-        if (!eng_param_resize(dest, source->size)) {
+        if (!eng_param_resize(engine, dest, eng_param_value(engine, source)->size)) {
             return NMO_ERR_NOMEM;
         }
-        eng_param_copy_bytes(engine, dest->id, dest->data, dest->size,
-                             source->id, source->data, source->size, dest->type);
+        eng_param_copy_bytes(engine, dest->id, eng_param_value(engine, dest)->data, eng_param_value(engine, dest)->size,
+                             source->id, eng_param_value(engine, source)->data, eng_param_value(engine, source)->size, dest->type);
     }
 #ifdef NMO_KERNEL_PROBE_COPIES
     nmo_kernel_probe_copy(engine, source, dest, NMO_OK);
@@ -447,13 +447,13 @@ nmo_status_t eng_param_write(nmo_engine_t *engine, eng_param_t *param, const voi
     }
     /* CKParameter::SetValue keeps the size unless a size is given */
     if (size == 0) {
-        size = param->size;
+        size = eng_param_value(engine, param)->size;
     }
-    if (!eng_param_resize(param, size)) {
+    if (!eng_param_resize(engine, param, size)) {
         return NMO_ERR_NOMEM;
     }
     if (size > 0 && data != NULL) {
-        memmove(param->data, data, size);
+        memmove(eng_param_value(engine, param)->data, data, size);
     }
     return eng_param_data_changed(engine, param);
 }
@@ -463,7 +463,7 @@ nmo_status_t eng_param_clear(nmo_engine_t *engine, eng_param_t *param)
     if (param == NULL || param->kind == ENG_PARAM_INPUT || param->myself) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    eng_param_release_data(param);
+    eng_param_release_data(engine, param);
     return eng_param_data_changed(engine, param);
 }
 
@@ -672,11 +672,11 @@ static eng_op_lookup_t eng_operation_find(nmo_engine_t *engine, nmo_guid_t guid,
 }
 
 /* The data a registry function reads for an operand: a source-less one reads zeros, as CK's do */
-static const void *eng_operand_data(const eng_param_t *src, const nmo_type_descriptor_t *type,
+static const void *eng_operand_data(const nmo_engine_t *engine, const eng_param_t *src, const nmo_type_descriptor_t *type,
                                     void **zeros)
 {
     if (src != NULL || type == NULL) {
-        return src != NULL ? src->data : NULL;
+        return src != NULL ? eng_param_value(engine, src)->data : NULL;
     }
     *zeros = calloc(1, type->size > 0 ? type->size : 1);
     return *zeros;
@@ -688,8 +688,8 @@ nmo_status_t eng_publish_word(nmo_engine_t *engine, eng_param_t *out, uint32_t r
      * binding is inherited by a type with additional storage. */
     size_t needed = out->type_desc->size;
     if (needed < sizeof(result)) needed = sizeof(result);
-    if (out->size < needed && !eng_param_resize(out, needed)) return NMO_ERR_NOMEM;
-    memcpy(out->data, &result, sizeof(result));
+    if (eng_param_value(engine, out)->size < needed && !eng_param_resize(engine, out, needed)) return NMO_ERR_NOMEM;
+    memcpy(eng_param_value(engine, out)->data, &result, sizeof(result));
     return eng_param_data_changed(engine, out);
 }
 
@@ -699,14 +699,14 @@ static nmo_status_t eng_parameter_binary_bool(nmo_engine_t *engine, eng_param_t 
     eng_param_update(engine, left);
     if (engine->failed) return NMO_ERR_VALIDATION_FAILED;
     /* A right-hand publication can overwrite the left operand's storage. */
-    const bool left_value = eng_param_bool_byte(left);
+    const bool left_value = eng_param_bool_byte(engine, left);
     bool value = left_value;
     const bool short_circuit = (fn == nmo_builtin_bool_and && !left_value) ||
                                (fn == nmo_builtin_bool_or && left_value);
     if (!short_circuit) {
         eng_param_update(engine, right);
         if (engine->failed) return NMO_ERR_VALIDATION_FAILED;
-        const bool right_value = eng_param_bool_byte(right);
+        const bool right_value = eng_param_bool_byte(engine, right);
         nmo_status_t status = fn(&left_value, left ? left->type_desc : NULL,
                                  &right_value, right ? right->type_desc : NULL, &value, out->type_desc, NULL);
         if (status != NMO_OK) return status;
@@ -750,12 +750,12 @@ typedef union {
     float real;
 } eng_order_scalar_t;
 
-static void eng_order_sample(const eng_param_t *source, bool floating, eng_order_scalar_t *sample)
+static void eng_order_sample(const nmo_engine_t *engine, const eng_param_t *source, bool floating, eng_order_scalar_t *sample)
 {
     if (floating) {
-        eng_param_read_floats(source, &sample->real, 1);
+        eng_param_read_floats(engine, source, &sample->real, 1);
     } else {
-        sample->integer = eng_param_read_int(source);
+        sample->integer = eng_param_read_int(engine, source);
     }
 }
 
@@ -767,10 +767,10 @@ static nmo_status_t eng_parameter_order(nmo_engine_t *engine, eng_param_t *left,
     if (engine->failed) return NMO_ERR_VALIDATION_FAILED;
     /* Capture each operand as its active read returns. A right-hand
      * publication can replace the word in left before the comparison. */
-    if (left != NULL) eng_order_sample(left, floating, &a);
+    if (left != NULL) eng_order_sample(engine, left, floating, &a);
     eng_param_update(engine, right);
     if (engine->failed) return NMO_ERR_VALIDATION_FAILED;
-    if (right != NULL) eng_order_sample(right, floating, &b);
+    if (right != NULL) eng_order_sample(engine, right, floating, &b);
     bool result;
     nmo_status_t status = fn(&a, left != NULL ? left->type_desc : NULL, &b,
                              right != NULL ? right->type_desc : NULL, &result, out->type_desc, NULL);
@@ -784,14 +784,14 @@ static nmo_status_t eng_parameter_extremum(nmo_engine_t *engine, eng_param_t *le
     eng_param_update(engine, right);
     if (engine->failed) return NMO_ERR_VALIDATION_FAILED;
     eng_order_scalar_t a = {0}, b = {0}, result;
-    if (!floating && right) b.integer = eng_param_read_int(right);
+    if (!floating && right) b.integer = eng_param_read_int(engine, right);
     eng_param_t *left = eng_param_real_source(engine, left_pin);
     eng_param_update(engine, left);
     if (engine->failed) return NMO_ERR_VALIDATION_FAILED;
     /* INT captured the right value on return. FLOAT kept its source storage
      * and loads both words after any nested publication by the left getter. */
-    if (floating && right) eng_param_read_floats(right, &b.real, 1);
-    if (left) eng_order_sample(left, floating, &a);
+    if (floating && right) eng_param_read_floats(engine, right, &b.real, 1);
+    if (left) eng_order_sample(engine, left, floating, &a);
     nmo_status_t status = fn(&a, left ? left->type_desc : NULL, &b, right ? right->type_desc : NULL,
                              &result, out->type_desc, NULL);
     if (status != NMO_OK) return status;
@@ -873,12 +873,12 @@ nmo_status_t eng_operation_execute(nmo_engine_t *engine, nmo_guid_t guid, eng_pa
         return binding.builtin(engine, src1, src2, out);
     }
     const nmo_operation_tree_cell_t *cell = binding.cell;
-    if (out->type_desc->size > out->size && !eng_param_resize(out, out->type_desc->size)) {
+    if (out->type_desc->size > eng_param_value(engine, out)->size && !eng_param_resize(engine, out, out->type_desc->size)) {
         return NMO_ERR_NOMEM;
     }
     void *zeros1 = NULL, *zeros2 = NULL;
-    const void *data1 = eng_operand_data(src1, t1, &zeros1);
-    const void *data2 = eng_operand_data(src2, t2, &zeros2);
+    const void *data1 = eng_operand_data(engine, src1, t1, &zeros1);
+    const void *data2 = eng_operand_data(engine, src2, t2, &zeros2);
     /* These stock scalar callbacks write a C bool. The bound parameter
      * operation publishes the result as a full CKBOOL. */
     const nmo_operation_fn fn = eng_is_none_type(in2)
@@ -888,7 +888,7 @@ nmo_status_t eng_operation_execute(nmo_engine_t *engine, nmo_guid_t guid, eng_pa
     bool bool_result = false;
     nmo_status_t status = (t1 != NULL && data1 == NULL) || (t2 != NULL && data2 == NULL)
                               ? NMO_ERR_NOMEM
-                              : fn(data1, t1, data2, t2, publish_ckbool ? (void *)&bool_result : out->data,
+                              : fn(data1, t1, data2, t2, publish_ckbool ? (void *)&bool_result : eng_param_value(engine, out)->data,
                                    out->type_desc, cell->desc.user_data);
     free(zeros1);
     free(zeros2);
@@ -920,9 +920,9 @@ bool eng_set_myself(nmo_engine_t *engine, eng_param_t *param, nmo_object_id_t ow
     if (type == NULL) {
         type = nmo_type_registry_find_by_guid(engine->types, CKPGUID_BEOBJECT);
     }
-    if (!eng_param_resize(param, sizeof(owner))) return false;
+    if (!eng_param_resize(engine, param, sizeof(owner))) return false;
     param->type = type != NULL ? type->guid : CKPGUID_BEOBJECT;
     param->type_desc = type;
-    memcpy(param->data, &owner, sizeof(owner));
+    memcpy(eng_param_value(engine, param)->data, &owner, sizeof(owner));
     return true;
 }

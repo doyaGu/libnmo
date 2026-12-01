@@ -86,8 +86,8 @@ void nmo_engine_block_write_back(nmo_engine_block_t *b, int destination, int sou
         if (source != NULL && eng_types_compatible(engine, dest, source) &&
             eng_types_compatible(engine, source, dest)) {
             source = input_source(b, source_input, true);
-            if (source != NULL && source->data != NULL && source->size != 0) {
-                eng_param_write(engine, &engine->params.data[dest_index], source->data, source->size);
+            if (source != NULL && eng_param_value(engine, source)->data != NULL && eng_param_value(engine, source)->size != 0) {
+                eng_param_write(engine, &engine->params.data[dest_index], eng_param_value(engine, source)->data, eng_param_value(engine, source)->size);
             }
         }
     }

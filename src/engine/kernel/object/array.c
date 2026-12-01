@@ -138,8 +138,8 @@ static eng_cell_t eng_cell_view(const nmo_engine_t *engine, const eng_cell_t *ce
     if (cell->parameter != 0) {
         const eng_param_t *value = eng_live_value_parameter(engine, cell->parameter);
         if (value != NULL) {
-            view.data = value->data;
-            view.size = value->size;
+            view.data = eng_param_value(engine, value)->data;
+            view.size = eng_param_value(engine, value)->size;
             view.param_type = value->type;
         }
     }
@@ -1192,7 +1192,7 @@ static bool eng_cell_param(const nmo_engine_t *engine, const eng_cell_t *cell, e
 {
     eng_cell_t view = eng_cell_view(engine, cell);
     memset(out, 0, sizeof(*out));
-    out->data_allocator = engine->region_storage;
+    eng_param_value(engine, out)->allocator = engine->region_storage;
     out->kind = ENG_PARAM_PLAIN;
     out->type = view.param_type;
     out->type_desc = nmo_type_registry_find_by_guid(engine->types, view.param_type);
@@ -1202,12 +1202,12 @@ static bool eng_cell_param(const nmo_engine_t *engine, const eng_cell_t *cell, e
         return false;
     }
     if (view.size > 0) {
-        out->data = eng_storage_calloc(out->data_allocator, 1, view.size);
-        if (out->data == NULL) {
+        eng_param_value(engine, out)->data = eng_storage_calloc(eng_param_value(engine, out)->allocator, 1, view.size);
+        if (eng_param_value(engine, out)->data == NULL) {
             return false;
         }
-        memcpy(out->data, view.data, view.size);
-        out->size = view.size;
+        memcpy(eng_param_value(engine, out)->data, view.data, view.size);
+        eng_param_value(engine, out)->size = view.size;
     }
     return true;
 }
@@ -1245,7 +1245,7 @@ size_t nmo_engine_array_cell_text(nmo_engine_t *engine, nmo_object_id_t id,
         if (cell->parameter != 0 && param == NULL) {
             text = "Error : Parameter Deleted";
         } else {
-            eng_param_t inline_value = {.type = cell->param_type, .data = cell->data, .size = cell->size};
+            eng_param_t inline_value = {.type = cell->param_type, .value.data = cell->data, .value.size = cell->size};
             owned = eng_param_text(engine, param != NULL ? param : &inline_value);
             const bool external = param != NULL && !cell->owns_parameter;
             shortcut = external && owned != NULL;
@@ -1273,11 +1273,11 @@ static void set_parameter_cell_text(nmo_engine_t *engine, eng_cell_t *cell, cons
     eng_param_t param;
     if (eng_cell_param(engine, cell, &param) && eng_param_set_text(engine, &param, text) == NMO_OK) {
         eng_storage_free(engine->region_storage, cell->data);
-        cell->data = param.data;
-        cell->size = param.size;
+        cell->data = eng_param_value(engine, &param)->data;
+        cell->size = eng_param_value(engine, &param)->size;
         return;
     }
-    eng_param_release_data(&param);
+    eng_param_release_data(engine, &param);
 }
 
 bool nmo_engine_array_set_cell_text(nmo_engine_t *engine, nmo_object_id_t id,
@@ -1399,14 +1399,14 @@ void eng_array_load_elements(nmo_engine_t *engine, nmo_object_id_t array_id, con
                 }
                 eng_param_t param;
                 if (eng_cell_param(engine, cell, &param)) {
-                    if (eng_param_set_text(engine, &param, token) == NMO_OK && param.size > 0) {
+                    if (eng_param_set_text(engine, &param, token) == NMO_OK && eng_param_value(engine, &param)->size > 0) {
                         eng_storage_free(engine->region_storage, cell->data);
-                        cell->data = param.data;
-                        cell->size = param.size;
-                        param.data = NULL;
+                        cell->data = eng_param_value(engine, &param)->data;
+                        cell->size = eng_param_value(engine, &param)->size;
+                        eng_param_value(engine, &param)->data = NULL;
                     }
                 }
-                eng_param_release_data(&param);
+                eng_param_release_data(engine, &param);
                 break;
             }
             default:
@@ -1490,7 +1490,7 @@ char *eng_array_write_elements(nmo_engine_t *engine, nmo_object_id_t array_id, i
                 if (eng_cell_param(engine, cell, &param)) {
                     owned = eng_param_text(engine, &param);
                 }
-                eng_param_release_data(&param);
+                eng_param_release_data(engine, &param);
                 break;
             }
             default:
@@ -1658,9 +1658,9 @@ static nmo_status_t convert_to_parameter(nmo_engine_t *engine, const eng_cell_t 
         return NMO_OK;
     }
 
-    eng_param_t value = {.data_allocator = engine->region_storage, .kind = ENG_PARAM_PLAIN, .type = type->guid, .type_desc = type,
+    eng_param_t value = {.value.allocator = engine->region_storage, .kind = ENG_PARAM_PLAIN, .type = type->guid, .type_desc = type,
                          .source = -1, .owner_node = -1, .operation = -1};
-    if (!eng_param_resize(&value, type->size)) return NMO_ERR_NOMEM;
+    if (!eng_param_resize(engine, &value, type->size)) return NMO_ERR_NOMEM;
     nmo_status_t status = NMO_OK;
     if (old_type == CKARRAYTYPE_STRING && old->text != NULL) {
         status = eng_param_set_text(engine, &value, old->text);
@@ -1670,8 +1670,8 @@ static nmo_status_t convert_to_parameter(nmo_engine_t *engine, const eng_cell_t 
                (old_type == CKARRAYTYPE_OBJECT && type->object_class_id != 0)) {
         status = eng_param_write(engine, &value, &old->value, sizeof(old->value));
     }
-    next->data = value.data;
-    next->size = value.size;
+    next->data = eng_param_value(engine, &value)->data;
+    next->size = eng_param_value(engine, &value)->size;
     next->param_type = type->guid;
     return status;
 }
@@ -1691,8 +1691,8 @@ static nmo_status_t convert_to_column_value(nmo_engine_t *engine, const eng_cell
             if (engine->failed) return NMO_ERR_VALIDATION_FAILED;
             if (old->parameter != 0) {
                 param = eng_live_value_parameter(engine, old->parameter);
-                view.data = param != NULL ? param->data : NULL;
-                view.size = param != NULL ? param->size : 0;
+                view.data = param != NULL ? eng_param_value(engine, param)->data : NULL;
+                view.size = param != NULL ? eng_param_value(engine, param)->size : 0;
             }
             if (view.size >= sizeof(next->value))
                 memcpy(&next->value, view.data, sizeof(next->value));
@@ -1739,10 +1739,10 @@ static void publish_column_parameter(nmo_engine_t *engine, column_cell_change_t 
     }
     if (param != NULL && (create || (type != NULL && param->type_desc != type))) {
         if (create || change->replace_value) {
-            eng_param_release_data(param);
-            param->data_allocator = engine->region_storage;
-            param->data = cell->data;
-            param->size = cell->size;
+            eng_param_release_data(engine, param);
+            eng_param_value(engine, param)->allocator = engine->region_storage;
+            eng_param_value(engine, param)->data = cell->data;
+            eng_param_value(engine, param)->size = cell->size;
             cell->data = NULL;
         }
         param->type = cell->param_type;
@@ -2135,7 +2135,7 @@ nmo_status_t eng_prepare_array_shortcuts(nmo_engine_t *engine, const eng_map_t *
                 .array = array->id, .offset = i, .source = cell->parameter};
             *tail = copy;
             tail = &copy->next;
-            if (!eng_reserve_array_shortcut_values(copy, source->size)) goto failed;
+            if (!eng_reserve_array_shortcut_values(copy, eng_param_value(engine, source)->size)) goto failed;
             count++;
         }
     }
@@ -2177,20 +2177,20 @@ void eng_apply_array_shortcuts(nmo_engine_t *engine, eng_array_shortcut_copy_t *
         int32_t index = eng_map_get(&engine->param_map, copy->replacement);
         eng_param_t *replacement = &engine->params.data[index];
         if (cell == NULL || cell->owns_parameter || cell->parameter != copy->source ||
-            source == NULL || source->size > copy->capacity) {
+            source == NULL || eng_param_value(engine, source)->size > copy->capacity) {
             *replacement = (eng_param_t){0};
             eng_map_put(&engine->param_map, copy->replacement, -1);
             continue;
         }
 
-        replacement->data = copy->data;
-        replacement->data_allocator = copy->allocator;
-        replacement->size = source->size;
+        eng_param_value(engine, replacement)->data = copy->data;
+        eng_param_value(engine, replacement)->allocator = copy->allocator;
+        eng_param_value(engine, replacement)->size = eng_param_value(engine, source)->size;
         replacement->type = source->type;
         replacement->type_desc = source->type_desc;
         /* Publish the last value accepted during DETACH or parameter deletion. */
-        eng_param_copy_bytes(engine, replacement->id, replacement->data, replacement->size,
-                             source->id, source->data, source->size, source->type);
+        eng_param_copy_bytes(engine, replacement->id, eng_param_value(engine, replacement)->data, eng_param_value(engine, replacement)->size,
+                             source->id, eng_param_value(engine, source)->data, eng_param_value(engine, source)->size, source->type);
         copy->data = NULL;
         eng_set_hidden(engine, copy->replacement, false);
         nmo_parameterout_state_t *state =

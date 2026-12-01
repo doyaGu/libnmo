@@ -263,20 +263,20 @@ bool eng_block_insert_parameter(nmo_engine_block_t *block, eng_param_kind_t kind
     uint32_t next = append_range(engine, *first, *count);
     if (next == UINT32_MAX) return false;
 
-    eng_param_t val = {.data_allocator = engine->region_storage, .kind = kind, .type = type, .type_desc = desc,
+    eng_param_t val = {.value.allocator = engine->region_storage, .kind = kind, .type = type, .type_desc = desc,
                        .source = -1, .owner_node = block->node, .operation = -1};
-    if (kind != ENG_PARAM_INPUT && !eng_param_resize(&val, desc->size)) return false;
+    if (kind != ENG_PARAM_INPUT && !eng_param_resize(engine, &val, desc->size)) return false;
     val.id = eng_create_runtime_object(engine, class_id, name);
     eng_param_t *slot = NULL;
     if (val.id == 0 || !ENG_RUNTIME_PUSH(engine, engine->params, slot)) {
-        eng_param_release_data(&val);
+        eng_param_release_data(engine, &val);
         if (val.id != 0) engine->lifecycle->destroy_object_now(engine, val.id);
         return false;
     }
     int32_t index = (int32_t)(engine->params.count - 1u);
     if (!eng_map_put(&engine->param_map, val.id, index)) {
         engine->params.count--;
-        eng_param_release_data(&val);
+        eng_param_release_data(engine, &val);
         engine->lifecycle->destroy_object_now(engine, val.id);
         return false;
     }
@@ -322,7 +322,7 @@ void eng_block_remove_parameter(nmo_engine_block_t *block, eng_param_kind_t kind
     engine->lifecycle->destroy_object_now(engine, param->id);
     eng_map_put(&engine->param_map, param->id, -1);
     eng_storage_free(engine->region_storage, param->runtime_name);
-    eng_param_release_data(param);
+    eng_param_release_data(engine, param);
     *param = (eng_param_t){.source = -1, .owner_node = -1, .operation = -1};
 }
 
@@ -367,7 +367,7 @@ bool nmo_engine_block_replace_input_tail(nmo_engine_block_t *block, uint32_t pre
             engine->indexes.count = first;
             return false;
         }
-        engine->params.data[base + i] = (eng_param_t){.data_allocator = engine->region_storage, .id = id, .kind = ENG_PARAM_INPUT,
+        engine->params.data[base + i] = (eng_param_t){.value.allocator = engine->region_storage, .id = id, .kind = ENG_PARAM_INPUT,
             .type = type, .type_desc = desc, .source = -1, .owner_node = block->node, .operation = -1};
         engine->indexes.data[first + prefix + i] = (int32_t)(base + i);
     }
@@ -397,11 +397,11 @@ static bool retype_parameter(nmo_engine_t *engine, eng_param_t *param,
         !(old != NULL && old->size == desc->size && nmo_type_guids_compatible(engine->types, desc->guid, param->type) &&
           (old->object_class_id == 0 || nmo_type_registry_is_class_derived_from(
               engine->types, old->object_class_id, desc->object_class_id)))) {
-        if (!eng_param_resize(param, desc->size)) {
+        if (!eng_param_resize(engine, param, desc->size)) {
             eng_storage_free(engine->region_storage, renamed);
             return false;
         }
-        if (param->size != 0) memset(param->data, 0, param->size);
+        if (eng_param_value(engine, param)->size != 0) memset(eng_param_value(engine, param)->data, 0, eng_param_value(engine, param)->size);
     }
     if (renamed != NULL) {
         eng_storage_free(engine->region_storage, param->runtime_name);

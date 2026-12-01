@@ -6,12 +6,12 @@
 
 #include "operations_internal.h"
 
-static double eng_numeric_sample(const eng_param_t *source, bool floating)
+static double eng_numeric_sample(const nmo_engine_t *engine, const eng_param_t *source, bool floating)
 {
     if (source == NULL) return 0.0;
-    if (!floating) return eng_param_read_int(source);
+    if (!floating) return eng_param_read_int(engine, source);
     float value;
-    eng_param_read_floats(source, &value, 1);
+    eng_param_read_floats(engine, source, &value, 1);
     return value;
 }
 
@@ -46,10 +46,10 @@ bool eng_operation_run_special(nmo_engine_t *engine, const eng_op_lookup_t *bind
             eng_param_update(engine, left);
             if (engine->failed) return eng_operation_done(status, NMO_ERR_VALIDATION_FAILED);
             /* Retain the first value before the second demand can publish back into it. */
-            const double lhs = eng_numeric_sample(left, float_first);
+            const double lhs = eng_numeric_sample(engine, left, float_first);
             eng_param_update(engine, right);
             if (engine->failed) return eng_operation_done(status, NMO_ERR_VALIDATION_FAILED);
-            const double rhs = eng_numeric_sample(right, !float_first);
+            const double rhs = eng_numeric_sample(engine, right, !float_first);
             return eng_operation_done(status, eng_publish_word(engine, out, compare(lhs, rhs)));
         }
     }

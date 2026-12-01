@@ -95,8 +95,8 @@ bool eng_floor_read(nmo_engine_t *engine, nmo_object_id_t object, eng_floor_sett
     bool made = true;
     for (uint32_t i = 0; i < 5 && made; i++) {
         uint32_t local = 0;
-        if (value->size >= 4u * (i + 1u)) {
-            memcpy(&local, value->data + 4u * i, 4);
+        if (eng_param_value(engine, value)->size >= 4u * (i + 1u)) {
+            memcpy(&local, eng_param_value(engine, value)->data + 4u * i, 4);
         }
         made = local == 0;
     }
@@ -106,7 +106,7 @@ bool eng_floor_read(nmo_engine_t *engine, nmo_object_id_t object, eng_floor_sett
         return true;
     }
     for (uint32_t i = 0; i < 5; i++) {
-        eng_struct_field(engine, object, value->data, value->size, i, fields[i]);
+        eng_struct_field(engine, object, eng_param_value(engine, value)->data, eng_param_value(engine, value)->size, i, fields[i]);
     }
     return true;
 }

@@ -237,7 +237,7 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     }
     nmo_type_registry_stop_listening_for_retirement(engine->types, &engine->type_retirement);
     for (size_t i = 0; i < engine->params.count; i++) {
-        eng_param_release_data(&engine->params.data[i]);
+        eng_param_release_data(engine, &engine->params.data[i]);
         eng_storage_free(engine->region_storage, engine->params.data[i].runtime_name);
     }
     for (size_t i = 0; i < engine->blocks.count; i++) {
@@ -505,9 +505,9 @@ nmo_status_t nmo_engine_param_value(const nmo_engine_t *engine,
     if (param == NULL) {
         return NMO_ERR_NOT_FOUND;
     }
-    *out_data = param->data;
+    *out_data = eng_param_value(engine, param)->data;
     if (out_size != NULL) {
-        *out_size = param->size;
+        *out_size = eng_param_value(engine, param)->size;
     }
     if (out_type != NULL) {
         *out_type = param->type;

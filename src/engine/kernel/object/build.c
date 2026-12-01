@@ -183,23 +183,23 @@ bool eng_parameter_state_bytes(nmo_allocator_t *storage, const eng_module_t *mod
 /* The value bytes a CKParameter holds in memory, from its saved state. */
 /* `holder` is what eng_parameter_state_bytes takes: the parameter for the world's state, 0 for
    its document's (whose IDs are `module`'s) */
-static bool eng_param_load_value(const eng_module_t *module, nmo_object_id_t holder, eng_param_t *param,
+static bool eng_param_load_value(nmo_engine_t *engine, const eng_module_t *module, nmo_object_id_t holder, eng_param_t *param,
                                  const nmo_parameter_state_t *state)
 {
     uint8_t *data = NULL;
     uint32_t size = 0;
     /* A 2D curve holds a CK2dCurve, read from its sub-chunk */
     bool loaded = nmo_guid_equals(param->type, CKPGUID_2DCURVE)
-                      ? eng_curve_value(param->data_allocator, state, &data, &size)
+                      ? eng_curve_value(eng_param_value(engine, param)->allocator, state, &data, &size)
                       : eng_parameter_state_bytes(
-                            param->data_allocator, module, holder, state,
+                            eng_param_value(engine, param)->allocator, module, holder, state,
                             param->type_desc != NULL ? param->type_desc->size : 0u, &data, &size);
     if (!loaded) {
         return false;
     }
-    eng_param_release_data(param);
-    param->data = data;
-    param->size = size;
+    eng_param_release_data(engine, param);
+    eng_param_value(engine, param)->data = data;
+    eng_param_value(engine, param)->size = size;
     return true;
 }
 
@@ -234,7 +234,7 @@ static int32_t eng_load_param(eng_builder_t *b, nmo_object_id_t id)
     }
     int32_t index = (int32_t)(engine->params.count - 1u);
     param->id = id;
-    param->data_allocator = engine->region_storage;
+    eng_param_value(engine, param)->allocator = engine->region_storage;
     param->source = -1;
     param->owner_node = -1;
     param->operation = -1;
@@ -265,8 +265,8 @@ static int32_t eng_load_param(eng_builder_t *b, nmo_object_id_t id)
     param->type_desc = nmo_type_registry_find_by_guid(engine->types, param->type);
     uint32_t flags = nmo_world_flags(engine->world, id);
     param->disabled = (flags & CK_PARAMETERIN_DISABLED) != 0;
-    if (!(graph != NULL ? eng_param_load_value(graph, 0, param, base)
-                        : eng_param_load_value(b->module, id, param, base))) {
+    if (!(graph != NULL ? eng_param_load_value(engine, graph, 0, param, base)
+                        : eng_param_load_value(engine, b->module, id, param, base))) {
         return -2;
     }
     if (class_id == NMO_CID_PARAMETERLOCAL) {

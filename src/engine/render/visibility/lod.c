@@ -66,15 +66,15 @@ static nmo_engine_lod_options_t *lod_options(nmo_engine_t *engine, nmo_object_id
     if (value == NULL) {
         return NULL;
     }
-    if (value->size < sizeof(nmo_engine_lod_options_t) || value->data == NULL) {
+    if (eng_param_value(engine, value)->size < sizeof(nmo_engine_lod_options_t) || eng_param_value(engine, value)->data == NULL) {
         /* LODOptionsParameterCreator's defaults */
         const nmo_engine_lod_options_t initial = {0, 0.4f, 0.01f, 1.0f, 0.02f, 0.1f, 0.05f};
-        if (!eng_param_resize(value, sizeof(nmo_engine_lod_options_t))) {
+        if (!eng_param_resize(engine, value, sizeof(nmo_engine_lod_options_t))) {
             return NULL;
         }
-        memcpy(value->data, &initial, sizeof(initial));
+        memcpy(eng_param_value(engine, value)->data, &initial, sizeof(initial));
     }
-    return (nmo_engine_lod_options_t *)value->data;
+    return (nmo_engine_lod_options_t *)eng_param_value(engine, value)->data;
 }
 
 /* SetObjectLOD: the mesh of the nearest face count above the proportion (Multiple Meshes),

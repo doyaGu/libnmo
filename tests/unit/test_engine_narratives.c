@@ -390,9 +390,9 @@ TEST(engine_narratives, object_rename_and_attach_script)
     int found = 0;
     for (size_t i = 0; i < f.engine->params.count; i++) {
         const eng_param_t *param = &f.engine->params.data[i];
-        if (!param->myself || param->size < sizeof(uint32_t)) continue;
+        if (!param->myself || eng_param_value(f.engine, param)->size < sizeof(uint32_t)) continue;
         uint32_t value = 0;
-        memcpy(&value, param->data, sizeof(value));
+        memcpy(&value, eng_param_value(f.engine, param)->data, sizeof(value));
         if (param->myself_of == copy) {
             ASSERT_EQ(receiver, value);
             found++;

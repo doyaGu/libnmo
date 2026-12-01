@@ -60,25 +60,25 @@
 /* ---- Operands and results ---- */
 
 /* The operand's first `count` dwords, zeros past its data or without it */
-static void read_dwords(const eng_param_t *param, void *out, size_t count)
+static void read_dwords(const nmo_engine_t *engine, const eng_param_t *param, void *out, size_t count)
 {
     memset(out, 0, count * 4u);
-    if (param != NULL && param->data != NULL) {
-        memcpy(out, param->data, param->size < count * 4u ? param->size : count * 4u);
+    if (param != NULL && eng_param_value(engine, param)->data != NULL) {
+        memcpy(out, eng_param_value(engine, param)->data, eng_param_value(engine, param)->size < count * 4u ? eng_param_value(engine, param)->size : count * 4u);
     }
 }
 
-static float read_float(const eng_param_t *param)
+static float read_float(const nmo_engine_t *engine, const eng_param_t *param)
 {
     float value;
-    read_dwords(param, &value, 1);
+    read_dwords(engine, param, &value, 1);
     return value;
 }
 
-static int32_t read_int(const eng_param_t *param)
+static int32_t read_int(const nmo_engine_t *engine, const eng_param_t *param)
 {
     int32_t value;
-    read_dwords(param, &value, 1);
+    read_dwords(engine, param, &value, 1);
     return value;
 }
 
@@ -115,9 +115,9 @@ static void divide_by_zero_int(nmo_engine_t *engine, int32_t *divisor)
     }
 }
 
-static void read_matrix(const eng_param_t *param, eng_matrix_t *m)
+static void read_matrix(const nmo_engine_t *engine, const eng_param_t *param, eng_matrix_t *m)
 {
-    read_dwords(param, m->m, 16);
+    read_dwords(engine, param, m->m, 16);
 }
 
 static nmo_status_t write_matrix(nmo_engine_t *engine, eng_param_t *out, const eng_matrix_t *m)
@@ -129,43 +129,43 @@ static nmo_status_t write_matrix(nmo_engine_t *engine, eng_param_t *out, const e
 
 static nmo_status_t op_atan2(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    const float x = read_float(b);
-    const float y = read_float(a);
+    const float x = read_float(e, b);
+    const float y = read_float(e, a);
     return write_float(e, o, nmo_param_atan2(y, x));
 }
 
 static nmo_status_t op_f_add_fi(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    return write_float(e, o, nmo_param_mixed_difference(read_float(a), -(double)read_int(b)));
+    return write_float(e, o, nmo_param_mixed_difference(read_float(e, a), -(double)read_int(e, b)));
 }
 
 static nmo_status_t op_f_sub_fi(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    return write_float(e, o, nmo_param_mixed_difference(read_float(a), read_int(b)));
+    return write_float(e, o, nmo_param_mixed_difference(read_float(e, a), read_int(e, b)));
 }
 
 static nmo_status_t op_f_sub_if(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    return write_float(e, o, nmo_param_mixed_difference(read_int(a), read_float(b)));
+    return write_float(e, o, nmo_param_mixed_difference(read_int(e, a), read_float(e, b)));
 }
 
 static nmo_status_t op_f_mul_fi(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    return write_float(e, o, nmo_param_mixed_product(read_int(b), read_float(a)));
+    return write_float(e, o, nmo_param_mixed_product(read_int(e, b), read_float(e, a)));
 }
 
 static nmo_status_t op_f_div_fi(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    int32_t divisor = read_int(b);
+    int32_t divisor = read_int(e, b);
     divide_by_zero_int(e, &divisor);
-    return write_float(e, o, nmo_param_mixed_quotient(read_float(a), divisor));
+    return write_float(e, o, nmo_param_mixed_quotient(read_float(e, a), divisor));
 }
 
 static nmo_status_t op_f_div_if(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    float divisor = read_float(b);
+    float divisor = read_float(e, b);
     divide_by_zero(e, &divisor);
-    return write_float(e, o, nmo_param_mixed_quotient(read_int(a), divisor));
+    return write_float(e, o, nmo_param_mixed_quotient(read_int(e, a), divisor));
 }
 
 /* In a ParameterOperation each native GetReadDataPtr(TRUE) resolves its pin
@@ -183,18 +183,18 @@ nmo_status_t eng_mixed_extremum(nmo_engine_t *engine, eng_param_t *first, eng_pa
 {
     eng_param_t *a = extremum_source(engine, first, active);
     if (engine->failed) return NMO_ERR_VALIDATION_FAILED;
-    const double lhs = float_result ? (double)read_float(a) : (double)read_int(a);
+    const double lhs = float_result ? (double)read_float(engine, a) : (double)read_int(engine, a);
     eng_param_t *b = extremum_source(engine, second, active);
     if (engine->failed) return NMO_ERR_VALIDATION_FAILED;
-    const double rhs = float_result ? (double)read_int(b) : (double)read_float(b);
+    const double rhs = float_result ? (double)read_int(engine, b) : (double)read_float(engine, b);
     const bool take_first = minimum ? lhs < rhs : lhs > rhs;
     eng_param_t *winner = extremum_source(engine, take_first ? first : second, active);
     if (engine->failed) return NMO_ERR_VALIDATION_FAILED;
     uint32_t word;
     if (take_first == float_result) {
-        read_dwords(winner, &word, 1);
+        read_dwords(engine, winner, &word, 1);
     } else {
-        const float rounded = (float)read_int(winner);
+        const float rounded = (float)read_int(engine, winner);
         memcpy(&word, &rounded, sizeof(word));
     }
     if (!float_result) {
@@ -217,37 +217,37 @@ static nmo_status_t op_f_min_fi(nmo_engine_t *e, eng_param_t *a, eng_param_t *b,
 
 static nmo_status_t op_i_add_if(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    const uint32_t sum = (uint32_t)read_int(a) + trunc_low_word(read_float(b));
+    const uint32_t sum = (uint32_t)read_int(e, a) + trunc_low_word(read_float(e, b));
     return eng_param_write(e, o, &sum, sizeof(sum));
 }
 
 static nmo_status_t op_i_sub_if(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    return write_dword(e, o, (int32_t)trunc_low_word(nmo_param_mixed_difference(read_int(a), read_float(b))));
+    return write_dword(e, o, (int32_t)trunc_low_word(nmo_param_mixed_difference(read_int(e, a), read_float(e, b))));
 }
 
 static nmo_status_t op_i_sub_fi(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    return write_dword(e, o, (int32_t)trunc_low_word(nmo_param_mixed_difference(read_float(a), read_int(b))));
+    return write_dword(e, o, (int32_t)trunc_low_word(nmo_param_mixed_difference(read_float(e, a), read_int(e, b))));
 }
 
 static nmo_status_t op_i_mul_if(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    return write_dword(e, o, (int32_t)trunc_low_word(nmo_param_mixed_product(read_int(a), read_float(b))));
+    return write_dword(e, o, (int32_t)trunc_low_word(nmo_param_mixed_product(read_int(e, a), read_float(e, b))));
 }
 
 static nmo_status_t op_i_div_if(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    float divisor = read_float(b);
+    float divisor = read_float(e, b);
     divide_by_zero(e, &divisor);
-    return write_dword(e, o, (int32_t)trunc_low_word(nmo_param_mixed_quotient(read_int(a), divisor)));
+    return write_dword(e, o, (int32_t)trunc_low_word(nmo_param_mixed_quotient(read_int(e, a), divisor)));
 }
 
 static nmo_status_t op_i_div_fi(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    int32_t divisor = read_int(b);
+    int32_t divisor = read_int(e, b);
     divide_by_zero_int(e, &divisor);
-    return write_dword(e, o, (int32_t)trunc_low_word(nmo_param_mixed_quotient(read_float(a), divisor)));
+    return write_dword(e, o, (int32_t)trunc_low_word(nmo_param_mixed_quotient(read_float(e, a), divisor)));
 }
 
 nmo_status_t eng_eval_sampled(nmo_engine_t *e, const eng_op_lookup_t *binding, eng_scalar_reads_t order,
@@ -289,8 +289,8 @@ nmo_status_t eng_eval_sampled(nmo_engine_t *e, const eng_op_lookup_t *binding, e
         return eng_publish_word(e, out, result.bits);
     }
     if (binding->builtin) {
-        eng_param_t a = {.data = (uint8_t *)&left, .size = sizeof(left)};
-        eng_param_t b = {.data = (uint8_t *)&right, .size = sizeof(right)};
+        eng_param_t a = {.value.data = (uint8_t *)&left, .value.size = sizeof(left)};
+        eng_param_t b = {.value.data = (uint8_t *)&right, .value.size = sizeof(right)};
         return binding->builtin(e, &a, &b, out);
     }
     eng_scalar_word_t result;
@@ -320,17 +320,17 @@ bool eng_mixed_extremum_binding(eng_builtin_op_fn fn, bool *float_result, bool *
 /* CKIntAndIntInt (0 without a second operand), CKIntOrIntInt, CKIntXorIntInt (the first) */
 static nmo_status_t op_i_and(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    return write_dword(e, o, b != NULL && b->data != NULL ? read_int(a) & read_int(b) : 0);
+    return write_dword(e, o, b != NULL && eng_param_value(e, b)->data != NULL ? read_int(e, a) & read_int(e, b) : 0);
 }
 
 static nmo_status_t op_i_or(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    return write_dword(e, o, read_int(a) | read_int(b));
+    return write_dword(e, o, read_int(e, a) | read_int(e, b));
 }
 
 static nmo_status_t op_i_xor(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    return write_dword(e, o, read_int(a) ^ read_int(b));
+    return write_dword(e, o, read_int(e, a) ^ read_int(e, b));
 }
 
 /* Select a demand schedule by the actual bound function, including registry
@@ -360,7 +360,7 @@ eng_scalar_reads_t eng_scalar_reads(const eng_op_lookup_t *binding)
 static nmo_status_t op_b_not(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
     (void)b;
-    return write_dword(e, o, (uint8_t)read_int(a) == 0);
+    return write_dword(e, o, (uint8_t)read_int(e, a) == 0);
 }
 
 /* Each binary32 and signed INT operand is exactly representable in double. */
@@ -373,52 +373,52 @@ static bool greater_equal(double a, double b) { return a >= b; }
 
 static nmo_status_t op_b_inf_fi(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    return write_dword(e, o, less(read_float(a), read_int(b)));
+    return write_dword(e, o, less(read_float(e, a), read_int(e, b)));
 }
 
 static nmo_status_t op_b_infeq_fi(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    return write_dword(e, o, less_equal(read_float(a), read_int(b)));
+    return write_dword(e, o, less_equal(read_float(e, a), read_int(e, b)));
 }
 
 static nmo_status_t op_b_sup_fi(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    return write_dword(e, o, greater(read_float(a), read_int(b)));
+    return write_dword(e, o, greater(read_float(e, a), read_int(e, b)));
 }
 
 static nmo_status_t op_b_supeq_fi(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    return write_dword(e, o, greater_equal(read_float(a), read_int(b)));
+    return write_dword(e, o, greater_equal(read_float(e, a), read_int(e, b)));
 }
 
 static nmo_status_t op_b_inf_if(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    return write_dword(e, o, less(read_int(a), read_float(b)));
+    return write_dword(e, o, less(read_int(e, a), read_float(e, b)));
 }
 
 static nmo_status_t op_b_infeq_if(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    return write_dword(e, o, less_equal(read_int(a), read_float(b)));
+    return write_dword(e, o, less_equal(read_int(e, a), read_float(e, b)));
 }
 
 static nmo_status_t op_b_sup_if(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    return write_dword(e, o, greater(read_int(a), read_float(b)));
+    return write_dword(e, o, greater(read_int(e, a), read_float(e, b)));
 }
 
 static nmo_status_t op_b_supeq_if(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    return write_dword(e, o, greater_equal(read_int(a), read_float(b)));
+    return write_dword(e, o, greater_equal(read_int(e, a), read_float(e, b)));
 }
 
 static nmo_status_t eng_equal_int_float(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    return write_dword(e, o, equal(read_int(a), read_float(b)));
+    return write_dword(e, o, equal(read_int(e, a), read_float(e, b)));
 }
 
 static nmo_status_t eng_not_equal_int_float(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    return write_dword(e, o, not_equal(read_int(a), read_float(b)));
+    return write_dword(e, o, not_equal(read_int(e, a), read_float(e, b)));
 }
 
 eng_numeric_comparison_fn eng_mixed_comparison_binding(eng_builtin_op_fn fn, bool *float_first)
@@ -438,8 +438,8 @@ static nmo_status_t compare_dwords(nmo_engine_t *e, eng_param_t *a, eng_param_t 
                                    eng_param_t *o, size_t count, bool equal)
 {
     uint32_t x[16], y[16];
-    read_dwords(a, x, count);
-    read_dwords(b, y, count);
+    read_dwords(e, a, x, count);
+    read_dwords(e, b, y, count);
     const bool same = memcmp(x, y, count * 4u) == 0;
     return write_dword(e, o, equal ? same : !same);
 }
@@ -467,7 +467,7 @@ static nmo_status_t op_v_opposite(nmo_engine_t *e, eng_param_t *a, eng_param_t *
 {
     (void)b;
     float v[3];
-    read_dwords(a, v, 3);
+    read_dwords(e, a, v, 3);
     const float r[3] = {-v[0], -v[1], -v[2]};
     return write_floats(e, o, r, 3);
 }
@@ -476,7 +476,7 @@ static nmo_status_t op_2_opposite(nmo_engine_t *e, eng_param_t *a, eng_param_t *
 {
     (void)b;
     float v[2];
-    read_dwords(a, v, 2);
+    read_dwords(e, a, v, 2);
     const float r[2] = {-v[0], -v[1]};
     return write_floats(e, o, r, 2);
 }
@@ -486,8 +486,8 @@ static nmo_status_t components_max_min(nmo_engine_t *e, eng_param_t *a, eng_para
                                        eng_param_t *o, size_t count, bool max)
 {
     float x[3], y[3], r[3];
-    read_dwords(a, x, count);
-    read_dwords(b, y, count);
+    read_dwords(e, a, x, count);
+    read_dwords(e, b, y, count);
     for (size_t i = 0; i < count; i++) {
         bool take_first = count == 3 ? (max ? x[i] > y[i] : x[i] < y[i])
                                      : (max ? x[i] >= y[i] : x[i] <= y[i]);
@@ -520,10 +520,10 @@ static nmo_status_t op_2_min(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, en
 static nmo_status_t components_divide(nmo_engine_t *e, eng_param_t *a, eng_param_t *b,
                                       eng_param_t *o, size_t count)
 {
-    float divisor = read_float(b);
+    float divisor = read_float(e, b);
     divide_by_zero(e, &divisor);
     float v[3], r[3];
-    read_dwords(a, v, count);
+    read_dwords(e, a, v, count);
     const float inverse = 1.0f / divisor;
     for (size_t i = 0; i < count; i++) {
         r[i] = inverse * v[i];
@@ -539,8 +539,8 @@ static nmo_status_t op_v_div_f(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, 
 static nmo_status_t op_v_div_v(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
     float left[3], right[3];
-    read_dwords(b, right, 3);
-    read_dwords(a, left, 3);
+    read_dwords(e, b, right, 3);
+    read_dwords(e, a, left, 3);
     const float result[3] = {left[0] / right[0], left[1] / right[1], left[2] / right[2]};
     return write_floats(e, o, result, 3);
 }
@@ -553,8 +553,8 @@ static nmo_status_t op_2_div_f(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, 
 static nmo_status_t op_2_mul_f(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
     float v[2];
-    read_dwords(a, v, 2);
-    const float f = read_float(b);
+    read_dwords(e, a, v, 2);
+    const float f = read_float(e, b);
     const float r[2] = {f * v[0], f * v[1]};
     return write_floats(e, o, r, 2);
 }
@@ -573,9 +573,9 @@ static void matrix_column_products(const eng_matrix_t *matrix, int column,
 static nmo_status_t op_v_mul_m(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
     eng_matrix_t m;
-    read_matrix(b, &m);
+    read_matrix(e, b, &m);
     float vector[3], result[3];
-    read_dwords(a, vector, 3);
+    read_dwords(e, a, vector, 3);
     for (int c = 0; c < 3; c++) {
         float xy, z;
         matrix_column_products(&m, c, vector, &xy, &z);
@@ -587,8 +587,8 @@ static nmo_status_t op_v_mul_m(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, 
 static nmo_status_t op_distance_v(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
     float x[3], y[3];
-    read_dwords(a, x, 3);
-    read_dwords(b, y, 3);
+    read_dwords(e, a, x, 3);
+    read_dwords(e, b, y, 3);
     const float dx = x[0] - y[0], dy = x[1] - y[1], dz = x[2] - y[2];
     return write_float(e, o, (float)sqrt(dx * dx + dy * dy + dz * dz));
 }
@@ -596,8 +596,8 @@ static nmo_status_t op_distance_v(nmo_engine_t *e, eng_param_t *a, eng_param_t *
 static nmo_status_t op_distance_2(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
     float x[2], y[2];
-    read_dwords(a, x, 2);
-    read_dwords(b, y, 2);
+    read_dwords(e, a, x, 2);
+    read_dwords(e, b, y, 2);
     const float dx = x[0] - y[0], dy = x[1] - y[1];
     return write_float(e, o, (float)sqrt(dx * dx + dy * dy));
 }
@@ -607,7 +607,7 @@ static nmo_status_t op_2_pos_rect(nmo_engine_t *e, eng_param_t *a, eng_param_t *
 {
     (void)b;
     float r[2];
-    read_dwords(a, r, 2);
+    read_dwords(e, a, r, 2);
     return write_floats(e, o, r, 2);
 }
 
@@ -617,7 +617,7 @@ static nmo_status_t op_2_pos_rect(nmo_engine_t *e, eng_param_t *a, eng_param_t *
 static nmo_status_t matrix_row(nmo_engine_t *e, eng_param_t *p, eng_param_t *o, int row)
 {
     eng_matrix_t m;
-    read_matrix(p, &m);
+    read_matrix(e, p, &m);
     return write_floats(e, o, m.m[row], 3);
 }
 
@@ -649,7 +649,7 @@ static nmo_status_t op_m_scale(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, 
 {
     (void)b;
     eng_matrix_t m;
-    read_matrix(a, &m);
+    read_matrix(e, a, &m);
     float r[3];
     for (int i = 0; i < 3; i++) {
         const float *row = m.m[i];
@@ -663,7 +663,7 @@ static nmo_status_t op_box_scale(nmo_engine_t *e, eng_param_t *a, eng_param_t *b
 {
     (void)b;
     float box[6];
-    read_dwords(a, box, 6);
+    read_dwords(e, a, box, 6);
     const float r[3] = {box[0] - box[3], box[1] - box[4], box[2] - box[5]};
     return write_floats(e, o, r, 3);
 }
@@ -672,8 +672,8 @@ static nmo_status_t matrix_elements(nmo_engine_t *e, eng_param_t *a, eng_param_t
                                     eng_param_t *o, bool add)
 {
     float x[16], y[16];
-    read_dwords(a, x, 16);
-    read_dwords(b, y, 16);
+    read_dwords(e, a, x, 16);
+    read_dwords(e, b, y, 16);
     for (int i = 0; i < 16; i++) {
         x[i] = add ? y[i] + x[i] : x[i] - y[i];
     }
@@ -695,8 +695,8 @@ static nmo_status_t op_m_sub(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, en
 static nmo_status_t op_m_mul(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
     eng_matrix_t x, y, r = {0};
-    read_matrix(a, &x);
-    read_matrix(b, &y);
+    read_matrix(e, a, &x);
+    read_matrix(e, b, &y);
     for (int row = 0; row < 4; row++) {
         for (int c = 0; c < 3; c++) {
             float xy, z;
@@ -711,8 +711,8 @@ static nmo_status_t op_m_mul(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, en
 static nmo_status_t op_m_mul_f(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
     float m[16];
-    read_dwords(a, m, 16);
-    const float f = read_float(b);
+    read_dwords(e, a, m, 16);
+    const float f = read_float(e, b);
     for (int i = 0; i < 16; i++) {
         m[i] = f * m[i];
     }
@@ -723,8 +723,8 @@ static nmo_status_t op_m_mul_f(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, 
 static nmo_status_t op_m_from_vv(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
     float m[16] = {0}, x[3], y[3];
-    read_dwords(a, x, 3);
-    read_dwords(b, y, 3);
+    read_dwords(e, a, x, 3);
+    read_dwords(e, b, y, 3);
     memcpy(m, x, sizeof(x));
     memcpy(m + 4, y, sizeof(y));
     m[8] = y[2] * x[1] - x[2] * y[1];
@@ -737,7 +737,7 @@ static nmo_status_t op_m_from_q(nmo_engine_t *e, eng_param_t *a, eng_param_t *b,
 {
     (void)b;
     nmo_quaternion_t q;
-    read_dwords(a, &q, 4);
+    read_dwords(e, a, &q, 4);
     eng_matrix_t m;
     eng_matrix_from_quaternion_unchecked(&m, &q);
     return write_matrix(e, o, &m);
@@ -747,7 +747,7 @@ static nmo_status_t op_m_from_e(nmo_engine_t *e, eng_param_t *a, eng_param_t *b,
 {
     (void)b;
     float angles[3];
-    read_dwords(a, angles, 3);
+    read_dwords(e, a, angles, 3);
     eng_matrix_t m;
     eng_matrix_from_euler(&m, angles[0], angles[1], angles[2]);
     return write_matrix(e, o, &m);
@@ -758,7 +758,7 @@ static nmo_status_t op_q_from_m(nmo_engine_t *e, eng_param_t *a, eng_param_t *b,
 {
     (void)b;
     eng_matrix_t m;
-    read_matrix(a, &m);
+    read_matrix(e, a, &m);
     nmo_quaternion_t q;
     if (!eng_quaternion_from_matrix(&m, &q))
         q = (nmo_quaternion_t){NAN, NAN, NAN, NAN};
@@ -770,7 +770,7 @@ static nmo_status_t op_q_from_e(nmo_engine_t *e, eng_param_t *a, eng_param_t *b,
 {
     (void)b;
     float angles[3];
-    read_dwords(a, angles, 3);
+    read_dwords(e, a, angles, 3);
     eng_matrix_t m;
     eng_matrix_from_euler(&m, angles[0], angles[1], angles[2]);
     nmo_quaternion_t q;
@@ -782,7 +782,7 @@ static nmo_status_t op_e_from_m(nmo_engine_t *e, eng_param_t *a, eng_param_t *b,
 {
     (void)b;
     eng_matrix_t m;
-    read_matrix(a, &m);
+    read_matrix(e, a, &m);
     float angles[3] = {0.0f, 0.0f, 0.0f};
     eng_matrix_to_euler(&m, &angles[0], &angles[1], &angles[2]);
     return write_floats(e, o, angles, 3);
@@ -793,7 +793,7 @@ static nmo_status_t op_e_from_q(nmo_engine_t *e, eng_param_t *a, eng_param_t *b,
 {
     (void)b;
     nmo_quaternion_t q;
-    read_dwords(a, &q, 4);
+    read_dwords(e, a, &q, 4);
     eng_matrix_t m;
     eng_matrix_from_quaternion_unchecked(&m, &q);
     float angles[3] = {0.0f, 0.0f, 0.0f};
@@ -823,8 +823,8 @@ static float quaternion_sum(float a, float b, float c, float d, float e, float f
 static nmo_status_t op_q_mul(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
     nmo_quaternion_t l, r;
-    read_dwords(a, &l, 4);
-    read_dwords(b, &r, 4);
+    read_dwords(e, a, &l, 4);
+    read_dwords(e, b, &r, 4);
     if (!quaternion_needs_wide_products(&l) && !quaternion_needs_wide_products(&r)) {
         const float result[] = {
             quaternion_sum(l.x, r.w, l.w, r.x, l.y, r.z, -l.z, r.y),
@@ -848,8 +848,8 @@ static nmo_status_t op_q_mul(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, en
 static nmo_status_t op_q_div(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
     nmo_quaternion_t p, q;
-    read_dwords(a, &p, 4);
-    read_dwords(b, &q, 4);
+    read_dwords(e, a, &p, 4);
+    read_dwords(e, b, &q, 4);
     if (!quaternion_needs_wide_products(&p) && !quaternion_needs_wide_products(&q)) {
         const float result[] = {
             quaternion_sum(p.x, q.w, -p.w, q.x, -p.z, q.y, p.y, q.z),
@@ -875,8 +875,8 @@ static nmo_status_t op_q_div(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, en
 static nmo_status_t op_c_add(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
     float x[4], y[4];
-    read_dwords(a, x, 4);
-    read_dwords(b, y, 4);
+    read_dwords(e, a, x, 4);
+    read_dwords(e, b, y, 4);
     for (int i = 0; i < 4; i++) {
         x[i] = x[i] + y[i];
         if (x[i] > 1.0f) {
@@ -890,8 +890,8 @@ static nmo_status_t op_c_add(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, en
 static nmo_status_t op_c_sub(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
     float x[4], y[4];
-    read_dwords(a, x, 4);
-    read_dwords(b, y, 4);
+    read_dwords(e, a, x, 4);
+    read_dwords(e, b, y, 4);
     for (int i = 0; i < 4; i++) {
         x[i] = x[i] - y[i];
         if (x[i] < 0.0f) {
@@ -904,9 +904,9 @@ static nmo_status_t op_c_sub(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, en
 /* CKColorMultiplyFloatColor: each channel capped at 1 */
 static nmo_status_t op_c_mul_f(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    const float f = read_float(a);
+    const float f = read_float(e, a);
     float c[4];
-    read_dwords(b, c, 4);
+    read_dwords(e, b, c, 4);
     for (int i = 0; i < 4; i++) {
         c[i] = c[i] * f;
         if (c[i] > 1.0f) {
@@ -920,8 +920,8 @@ static nmo_status_t op_c_mul_f(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, 
 static nmo_status_t op_box_add(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
     float r[6], y[6];
-    read_dwords(a, r, 6);
-    read_dwords(b, y, 6);
+    read_dwords(e, a, r, 6);
+    read_dwords(e, b, y, 6);
     for (int i = 0; i < 3; i++) {
         if (y[i] < r[i]) r[i] = y[i];
         if (y[i + 3] > r[i + 3]) r[i + 3] = y[i + 3];
@@ -932,8 +932,8 @@ static nmo_status_t op_box_add(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, 
 static nmo_status_t op_box_sub(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
     float r[6], y[6];
-    read_dwords(a, r, 6);
-    read_dwords(b, y, 6);
+    read_dwords(e, a, r, 6);
+    read_dwords(e, b, y, 6);
     for (int i = 0; i < 3; i++) {
         if (y[i] > r[i]) r[i] = y[i];
         if (y[i + 3] < r[i + 3]) r[i + 3] = y[i + 3];
@@ -950,7 +950,7 @@ static nmo_status_t op_curve2d_length(nmo_engine_t *e, eng_param_t *a, eng_param
 {
     (void)b;
     float length = 0.0f;
-    if (a == NULL || !eng_curve2d_length(a->data, a->size, &length)) {
+    if (a == NULL || !eng_curve2d_length(eng_param_value(e, a)->data, eng_param_value(e, a)->size, &length)) {
         return NMO_OK;
     }
     return write_float(e, o, length);
@@ -958,17 +958,17 @@ static nmo_status_t op_curve2d_length(nmo_engine_t *e, eng_param_t *a, eng_param
 
 static nmo_status_t op_curve2d_y(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    if (a == NULL || a->data == NULL) {
+    if (a == NULL || eng_param_value(e, a)->data == NULL) {
         return NMO_OK;
     }
-    return write_float(e, o, nmo_engine_curve_y(a->data, a->size, read_float(b)));
+    return write_float(e, o, nmo_engine_curve_y(eng_param_value(e, a)->data, eng_param_value(e, a)->size, read_float(e, b)));
 }
 
 static nmo_status_t op_curve2d_pos(nmo_engine_t *e, eng_param_t *a, eng_param_t *b,
                                    eng_param_t *o)
 {
     float pos[2];
-    if (b == NULL || !eng_curve2d_pos(b->data, b->size, read_float(a), pos)) {
+    if (b == NULL || !eng_curve2d_pos(eng_param_value(e, b)->data, eng_param_value(e, b)->size, read_float(e, a), pos)) {
         return NMO_OK;
     }
     return write_floats(e, o, pos, 2);
@@ -981,12 +981,12 @@ typedef struct id_list {
     size_t count;
 } id_list_t;
 
-static id_list_t read_ids(const eng_param_t *param)
+static id_list_t read_ids(const nmo_engine_t *engine, const eng_param_t *param)
 {
     id_list_t list = {NULL, 0};
-    if (param != NULL && param->data != NULL && param->size >= 4u) {
-        list.ids = (uint32_t *)(void *)param->data;
-        list.count = param->size / 4u;
+    if (param != NULL && eng_param_value(engine, param)->data != NULL && eng_param_value(engine, param)->size >= 4u) {
+        list.ids = (uint32_t *)(void *)eng_param_value(engine, param)->data;
+        list.count = eng_param_value(engine, param)->size / 4u;
     }
     return list;
 }
@@ -1015,14 +1015,14 @@ static nmo_status_t op_array_count(nmo_engine_t *e, eng_param_t *a, eng_param_t 
                                    eng_param_t *o)
 {
     (void)b;
-    return write_dword(e, o, (int32_t)read_ids(a).count);
+    return write_dword(e, o, (int32_t)read_ids(e, a).count);
 }
 
 /* CKBoolEqualObjectArrayObjectArray: as many IDs, each of the first in the second */
 static nmo_status_t op_array_equal(nmo_engine_t *e, eng_param_t *a, eng_param_t *b,
                                    eng_param_t *o)
 {
-    const id_list_t x = read_ids(a), y = read_ids(b);
+    const id_list_t x = read_ids(e, a), y = read_ids(e, b);
     bool equal = x.count == y.count;
     for (size_t i = 0; equal && i < x.count; i++) {
         equal = has_id(y, id_at(x, i));
@@ -1038,7 +1038,7 @@ static nmo_status_t op_array_equal(nmo_engine_t *e, eng_param_t *a, eng_param_t 
 static nmo_status_t array_combine(nmo_engine_t *e, eng_param_t *a, eng_param_t *b,
                                   eng_param_t *o, int mode)
 {
-    const id_list_t x = read_ids(a), y = read_ids(b);
+    const id_list_t x = read_ids(e, a), y = read_ids(e, b);
     uint32_t *ids = (uint32_t *)malloc((x.count + y.count + 1u) * sizeof(uint32_t));
     if (ids == NULL) {
         return NMO_ERR_NOMEM;
@@ -1084,11 +1084,11 @@ static nmo_status_t op_array_and(nmo_engine_t *e, eng_param_t *a, eng_param_t *b
 static nmo_status_t op_array_add_object(nmo_engine_t *e, eng_param_t *a, eng_param_t *b,
                                         eng_param_t *o)
 {
-    const uint32_t id = (uint32_t)read_int(b);
+    const uint32_t id = (uint32_t)read_int(e, b);
     if (a == NULL || id == 0 || !nmo_world_has(e->world, id)) {
         return write_dword(e, o, 0);
     }
-    const id_list_t list = read_ids(a);
+    const id_list_t list = read_ids(e, a);
     if (has_id(list, id)) {
         return write_dword(e, o, 0);
     }
@@ -1108,8 +1108,8 @@ static nmo_status_t op_array_add_object(nmo_engine_t *e, eng_param_t *a, eng_par
 static nmo_status_t op_array_remove_object(nmo_engine_t *e, eng_param_t *a, eng_param_t *b,
                                            eng_param_t *o)
 {
-    const uint32_t id = (uint32_t)read_int(b);
-    const id_list_t list = read_ids(a);
+    const uint32_t id = (uint32_t)read_int(e, b);
+    const id_list_t list = read_ids(e, a);
     if (a == NULL || id == 0 || !nmo_world_has(e->world, id) || !has_id(list, id)) {
         return write_dword(e, o, 0);
     }

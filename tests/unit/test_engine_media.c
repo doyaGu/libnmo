@@ -2328,8 +2328,8 @@ TEST(engine_media, wave_sound_queries_the_manager_it_was_created_with)
     for (size_t phase = 0; phase < 2; phase++) {
         for (size_t i = 0; i < sizeof(waves) / sizeof(*waves); i++) {
             float result = -1.0f;
-            eng_param_t in = {.data = (uint8_t *)&waves[i], .size = sizeof(waves[i])};
-            eng_param_t out = {.kind = ENG_PARAM_OUTPUT, .data = (uint8_t *)&result, .size = sizeof(result)};
+            eng_param_t in = {.value.data = (uint8_t *)&waves[i], .value.size = sizeof(waves[i])};
+            eng_param_t out = {.kind = ENG_PARAM_OUTPUT, .value.data = (uint8_t *)&result, .value.size = sizeof(result)};
             ASSERT_EQ(NMO_OK, distance(f.engine, &in, NULL, &out));
             ASSERT_FLOAT_EQ(expected[i], result, 0.0f);
         }
@@ -2701,7 +2701,7 @@ TEST(engine_media, edited_callbacks_match_copy_outputs_and_string_formats)
         eng_param_t *local = eng_node_param(f.engine, string_node->first_local, string_node->local_count, i);
         ASSERT_TRUE(nmo_guid_equals(CKPGUID_STRING, local->type));
         ASSERT_TRUE(nmo_engine_block_local_is_setting(&s, (int)i));
-        ASSERT_EQ(0, strcmp((const char *)local->data, formats[i]));
+        ASSERT_EQ(0, strcmp((const char *)eng_param_value(f.engine, local)->data, formats[i]));
     }
     nmo_object_id_t format = eng_node_param(f.engine, string_node->first_local, string_node->local_count, 0)->id;
     nmo_object_id_t removed = eng_node_param(f.engine, string_node->first_local, string_node->local_count, 2)->id;
@@ -2713,7 +2713,7 @@ TEST(engine_media, edited_callbacks_match_copy_outputs_and_string_formats)
     const eng_param_t *local = eng_node_param(f.engine, string_node->first_local, string_node->local_count, 0);
     ASSERT_EQ(format, local->id);
     ASSERT_EQ(0, strcmp(nmo_engine_object_name(f.engine, format), "Score"));
-    ASSERT_EQ(0, strcmp((const char *)local->data, "%d"));
+    ASSERT_EQ(0, strcmp((const char *)eng_param_value(f.engine, local)->data, "%d"));
     ASSERT_FALSE(nmo_world_has(f.engine->world, removed));
     fixture_end(&f);
 }

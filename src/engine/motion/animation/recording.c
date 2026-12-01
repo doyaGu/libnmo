@@ -32,13 +32,13 @@ static rec_header_t *rec_state(blk_t *b, int32_t count, bool resize)
 {
     eng_param_t *param = block_local(b, 0);
     size_t size = sizeof(rec_header_t) + (size_t)(count > 0 ? count : 0) * sizeof(rec_entry_t);
-    if (param == NULL || (resize && !eng_param_resize(param, size))) {
+    if (param == NULL || (resize && !eng_param_resize(b->engine, param, size))) {
         return NULL;
     }
-    if (param->data == NULL || param->size < sizeof(rec_header_t)) {
+    if (eng_param_value(b->engine, param)->data == NULL || eng_param_value(b->engine, param)->size < sizeof(rec_header_t)) {
         return NULL;
     }
-    return (rec_header_t *)param->data;
+    return (rec_header_t *)eng_param_value(b->engine, param)->data;
 }
 
 static rec_entry_t *rec_entries(rec_header_t *h)

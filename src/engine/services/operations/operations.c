@@ -90,19 +90,19 @@
 #define OP_MAX NMO_GUID_INIT(0x7C2E01A8, 0x6E702206)
 
 
-static const char *param_string(const eng_param_t *param)
+static const char *param_string(const nmo_engine_t *engine, const eng_param_t *param)
 {
-    return param != NULL && param->data != NULL && param->size > 0 &&
-                   memchr(param->data, '\0', param->size) != NULL
-               ? (const char *)param->data
+    return param != NULL && eng_param_value(engine, param)->data != NULL && eng_param_value(engine, param)->size > 0 &&
+                   memchr(eng_param_value(engine, param)->data, '\0', eng_param_value(engine, param)->size) != NULL
+               ? (const char *)eng_param_value(engine, param)->data
                : NULL;
 }
 
-static uint32_t param_u32(const eng_param_t *param)
+static uint32_t param_u32(const nmo_engine_t *engine, const eng_param_t *param)
 {
     uint32_t value = 0;
-    if (param != NULL && param->size >= sizeof(value)) {
-        memcpy(&value, param->data, sizeof(value));
+    if (param != NULL && eng_param_value(engine, param)->size >= sizeof(value)) {
+        memcpy(&value, eng_param_value(engine, param)->data, sizeof(value));
     }
     return value;
 }
@@ -121,7 +121,7 @@ static nmo_status_t write_string(nmo_engine_t *engine, eng_param_t *out, const c
 static nmo_status_t op_string_add(nmo_engine_t *engine, eng_param_t *src1, eng_param_t *src2,
                                   eng_param_t *out)
 {
-    const char *a = param_string(src1), *b = param_string(src2);
+    const char *a = param_string(engine, src1), *b = param_string(engine, src2);
     a = a != NULL ? a : "";
     b = b != NULL ? b : "";
     size_t la = strlen(a), lb = strlen(b);
@@ -152,7 +152,7 @@ static nmo_status_t op_from_string(nmo_engine_t *engine, eng_param_t *src1, eng_
                                    eng_param_t *out)
 {
     (void)src2;
-    const char *text = param_string(src1);
+    const char *text = param_string(engine, src1);
     return text != NULL ? eng_param_set_text(engine, out, text) : NMO_OK;
 }
 
@@ -161,7 +161,7 @@ static nmo_status_t op_get_length(nmo_engine_t *engine, eng_param_t *src1, eng_p
                                   eng_param_t *out)
 {
     (void)src2;
-    const char *text = param_string(src1);
+    const char *text = param_string(engine, src1);
     return write_u32(engine, out, text != NULL ? (uint32_t)strlen(text) : 0u);
 }
 
@@ -169,7 +169,7 @@ static nmo_status_t op_get_length(nmo_engine_t *engine, eng_param_t *src1, eng_p
 static nmo_status_t op_contain_string(nmo_engine_t *engine, eng_param_t *src1, eng_param_t *src2,
                                       eng_param_t *out)
 {
-    const char *a = param_string(src1), *b = param_string(src2);
+    const char *a = param_string(engine, src1), *b = param_string(engine, src2);
     return write_u32(engine, out, a != NULL && b != NULL && strstr(a, b) != NULL ? 1u : 0u);
 }
 
@@ -177,7 +177,7 @@ static nmo_status_t op_contain_string(nmo_engine_t *engine, eng_param_t *src1, e
 static nmo_status_t op_string_equal(nmo_engine_t *engine, eng_param_t *src1, eng_param_t *src2,
                                     eng_param_t *out)
 {
-    const char *a = param_string(src1), *b = param_string(src2);
+    const char *a = param_string(engine, src1), *b = param_string(engine, src2);
     return write_u32(engine, out, a != NULL && b != NULL && strcmp(a, b) == 0 ? 1u : 0u);
 }
 
@@ -186,7 +186,7 @@ static nmo_status_t op_get_name(nmo_engine_t *engine, eng_param_t *src1, eng_par
                                 eng_param_t *out)
 {
     (void)src2;
-    const char *name = nmo_engine_object_name(engine, (nmo_object_id_t)param_u32(src1));
+    const char *name = nmo_engine_object_name(engine, (nmo_object_id_t)param_u32(engine, src1));
     return write_string(engine, out, name != NULL ? name : "");
 }
 
@@ -195,7 +195,7 @@ static nmo_status_t op_get_type(nmo_engine_t *engine, eng_param_t *src1, eng_par
                                 eng_param_t *out)
 {
     (void)src2;
-    nmo_class_id_t class_id = nmo_world_class(engine->world, (nmo_object_id_t)param_u32(src1));
+    nmo_class_id_t class_id = nmo_world_class(engine->world, (nmo_object_id_t)param_u32(engine, src1));
     return class_id != 0 ? write_u32(engine, out, (uint32_t)class_id) : NMO_OK;
 }
 
@@ -204,7 +204,7 @@ static nmo_status_t op_get_object_by_name(nmo_engine_t *engine, eng_param_t *src
                                           eng_param_t *src2, eng_param_t *out)
 {
     (void)src2;
-    const char *name = param_string(src1);
+    const char *name = param_string(engine, src1);
     uint32_t class_id = out->type_desc != NULL ? out->type_desc->object_class_id : 0u;
     return write_u32(engine, out, name != NULL ? (uint32_t)eng_object_named(engine, name, class_id)
                                                : 0u);
@@ -228,7 +228,7 @@ static nmo_status_t op_get_script_count(nmo_engine_t *engine, eng_param_t *src1,
                                         eng_param_t *src2, eng_param_t *out)
 {
     (void)src2;
-    nmo_object_id_t id = (nmo_object_id_t)param_u32(src1);
+    nmo_object_id_t id = (nmo_object_id_t)param_u32(engine, src1);
     if (!nmo_world_has(engine->world, id)) {
         return NMO_OK;
     }
@@ -240,12 +240,12 @@ static nmo_status_t op_get_script_count(nmo_engine_t *engine, eng_param_t *src1,
 static nmo_status_t op_get_script_index(nmo_engine_t *engine, eng_param_t *src1,
                                         eng_param_t *src2, eng_param_t *out)
 {
-    nmo_object_id_t id = (nmo_object_id_t)param_u32(src1);
+    nmo_object_id_t id = (nmo_object_id_t)param_u32(engine, src1);
     if (!nmo_world_has(engine->world, id)) {
         return NMO_OK;
     }
     const eng_object_t *owner = script_owner(engine, id);
-    int32_t index = (int32_t)param_u32(src2);
+    int32_t index = (int32_t)param_u32(engine, src2);
     nmo_object_id_t script = owner != NULL && index >= 0 && (uint32_t)index < owner->script_count
                                  ? owner_script(engine, owner, (uint32_t)index)
                                  : 0u;
@@ -256,8 +256,8 @@ static nmo_status_t op_get_script_index(nmo_engine_t *engine, eng_param_t *src1,
 static nmo_status_t op_get_script_named(nmo_engine_t *engine, eng_param_t *src1,
                                         eng_param_t *src2, eng_param_t *out)
 {
-    const eng_object_t *owner = script_owner(engine, (nmo_object_id_t)param_u32(src1));
-    const char *search = param_string(src2);
+    const eng_object_t *owner = script_owner(engine, (nmo_object_id_t)param_u32(engine, src1));
+    const char *search = param_string(engine, src2);
     for (uint32_t i = 0; owner != NULL && search != NULL && i < owner->script_count; i++) {
         nmo_object_id_t script = owner_script(engine, owner, i);
         const char *name = nmo_engine_object_name(engine, script);
@@ -273,7 +273,7 @@ static nmo_status_t op_get_row_count(nmo_engine_t *engine, eng_param_t *src1, en
                                      eng_param_t *out)
 {
     (void)src2;
-    nmo_object_id_t id = (nmo_object_id_t)param_u32(src1);
+    nmo_object_id_t id = (nmo_object_id_t)param_u32(engine, src1);
     return eng_find_array(engine, id) != NULL
                ? write_u32(engine, out, (uint32_t)nmo_engine_array_row_count(engine, id))
                : NMO_OK;
@@ -284,7 +284,7 @@ static nmo_status_t op_get_column_count(nmo_engine_t *engine, eng_param_t *src1,
                                         eng_param_t *src2, eng_param_t *out)
 {
     (void)src2;
-    nmo_object_id_t id = (nmo_object_id_t)param_u32(src1);
+    nmo_object_id_t id = (nmo_object_id_t)param_u32(engine, src1);
     return eng_find_array(engine, id) != NULL
                ? write_u32(engine, out, (uint32_t)nmo_engine_array_column_count(engine, id))
                : NMO_OK;
@@ -295,7 +295,7 @@ static nmo_status_t op_get_group_count(nmo_engine_t *engine, eng_param_t *src1, 
                                        eng_param_t *out)
 {
     (void)src2;
-    int32_t count = nmo_engine_group_count(engine, (nmo_object_id_t)param_u32(src1));
+    int32_t count = nmo_engine_group_count(engine, (nmo_object_id_t)param_u32(engine, src1));
     return count >= 0 ? write_u32(engine, out, (uint32_t)count) : NMO_OK;
 }
 
@@ -304,7 +304,7 @@ static nmo_status_t op_get_current_mesh(nmo_engine_t *engine, eng_param_t *src1,
                                         eng_param_t *out)
 {
     (void)src2;
-    nmo_object_id_t id = (nmo_object_id_t)param_u32(src1);
+    nmo_object_id_t id = (nmo_object_id_t)param_u32(engine, src1);
     const nmo_3dentity_state_t *entity = nmo_world_get(engine->world, id, NMO_CID_3DENTITY);
     nmo_object_id_t mesh = entity != NULL ? nmo_ref_runtime_id(&entity->current_mesh) : 0u;
     return write_u32(engine, out, (uint32_t)mesh);
@@ -314,11 +314,11 @@ static nmo_status_t op_get_current_mesh(nmo_engine_t *engine, eng_param_t *src1,
  * Conversions between numbers and vectors
  * ============================================================================ */
 
-static float param_float(const eng_param_t *param)
+static float param_float(const nmo_engine_t *engine, const eng_param_t *param)
 {
     float value = 0.0f;
-    if (param != NULL && param->size >= sizeof(value)) {
-        memcpy(&value, param->data, sizeof(value));
+    if (param != NULL && eng_param_value(engine, param)->size >= sizeof(value)) {
+        memcpy(&value, eng_param_value(engine, param)->data, sizeof(value));
     }
     return value;
 }
@@ -334,7 +334,7 @@ static nmo_status_t op_int_from_float(nmo_engine_t *engine, eng_param_t *src1, e
                                       eng_param_t *out)
 {
     (void)src2;
-    return write_u32(engine, out, trunc_low_word(param_float(src1)));
+    return write_u32(engine, out, trunc_low_word(param_float(engine, src1)));
 }
 
 /* CKIntSetBool, CKBoolSetInt (the value is a whole int there) */
@@ -342,14 +342,14 @@ static nmo_status_t op_int_from_bool(nmo_engine_t *engine, eng_param_t *src1, en
                                      eng_param_t *out)
 {
     (void)src2;
-    return write_u32(engine, out, eng_param_bool_byte(src1) ? 1u : 0u);
+    return write_u32(engine, out, eng_param_bool_byte(engine, src1) ? 1u : 0u);
 }
 
 static nmo_status_t op_bool_from_int(nmo_engine_t *engine, eng_param_t *src1, eng_param_t *src2,
                                      eng_param_t *out)
 {
     (void)src2;
-    return write_u32(engine, out, param_u32(src1) != 0u ? 1u : 0u);
+    return write_u32(engine, out, param_u32(engine, src1) != 0u ? 1u : 0u);
 }
 
 /* CKFloatSetInt, CKFloatSetBool */
@@ -357,7 +357,7 @@ static nmo_status_t op_float_from_int(nmo_engine_t *engine, eng_param_t *src1, e
                                       eng_param_t *out)
 {
     (void)src2;
-    float value = (float)(int32_t)param_u32(src1);
+    float value = (float)(int32_t)param_u32(engine, src1);
     return write_floats(engine, out, &value, 1u);
 }
 
@@ -365,7 +365,7 @@ static nmo_status_t op_float_from_bool(nmo_engine_t *engine, eng_param_t *src1, 
                                        eng_param_t *out)
 {
     (void)src2;
-    float value = eng_param_bool_byte(src1) ? 1.0f : 0.0f;
+    float value = eng_param_bool_byte(engine, src1) ? 1.0f : 0.0f;
     return write_floats(engine, out, &value, 1u);
 }
 
@@ -374,30 +374,30 @@ static nmo_status_t op_bool_from_float(nmo_engine_t *engine, eng_param_t *src1, 
                                        eng_param_t *out)
 {
     (void)src2;
-    return write_u32(engine, out, param_float(src1) != 0.0f ? 1u : 0u);
+    return write_u32(engine, out, param_float(engine, src1) != 0.0f ? 1u : 0u);
 }
 
 /* CK2dVectorSetFloat, CK2dVectorSetIntInt: x from the first, y from the second */
 static nmo_status_t op_2dvector_from_floats(nmo_engine_t *engine, eng_param_t *src1,
                                             eng_param_t *src2, eng_param_t *out)
 {
-    const float xy[2] = {param_float(src1), param_float(src2)};
+    const float xy[2] = {param_float(engine, src1), param_float(engine, src2)};
     return write_floats(engine, out, xy, 2u);
 }
 
 static nmo_status_t op_2dvector_from_ints(nmo_engine_t *engine, eng_param_t *src1,
                                           eng_param_t *src2, eng_param_t *out)
 {
-    const float xy[2] = {(float)(int32_t)param_u32(src1), (float)(int32_t)param_u32(src2)};
+    const float xy[2] = {(float)(int32_t)param_u32(engine, src1), (float)(int32_t)param_u32(engine, src2)};
     return write_floats(engine, out, xy, 2u);
 }
 
 /* The `index`th float of a vector parameter, 0 past its end */
-static float param_component(const eng_param_t *param, size_t index)
+static float param_component(const nmo_engine_t *engine, const eng_param_t *param, size_t index)
 {
     float value = 0.0f;
-    if (param != NULL && param->size >= (index + 1u) * sizeof(float)) {
-        memcpy(&value, param->data + index * sizeof(float), sizeof(value));
+    if (param != NULL && eng_param_value(engine, param)->size >= (index + 1u) * sizeof(float)) {
+        memcpy(&value, eng_param_value(engine, param)->data + index * sizeof(float), sizeof(value));
     }
     return value;
 }
@@ -407,7 +407,7 @@ static nmo_status_t op_2dvector_from_vector(nmo_engine_t *engine, eng_param_t *s
                                             eng_param_t *src2, eng_param_t *out)
 {
     (void)src2;
-    const float xy[2] = {param_component(src1, 0), param_component(src1, 1)};
+    const float xy[2] = {param_component(engine, src1, 0), param_component(engine, src1, 1)};
     return write_floats(engine, out, xy, 2u);
 }
 
@@ -415,8 +415,8 @@ static nmo_status_t op_2dvector_from_vector(nmo_engine_t *engine, eng_param_t *s
 static nmo_status_t op_vector_from_vector_2dvector(nmo_engine_t *engine, eng_param_t *src1,
                                                    eng_param_t *src2, eng_param_t *out)
 {
-    const float xyz[3] = {param_component(src2, 0), param_component(src2, 1),
-                          param_component(src1, 2)};
+    const float xyz[3] = {param_component(engine, src2, 0), param_component(engine, src2, 1),
+                          param_component(engine, src1, 2)};
     return write_floats(engine, out, xyz, 3u);
 }
 
@@ -427,7 +427,7 @@ static nmo_status_t op_vector_from_vector_2dvector(nmo_engine_t *engine, eng_par
 /* The engine's entity an operand names; -1 for none. */
 static int32_t op_entity(nmo_engine_t *engine, const eng_param_t *param)
 {
-    return eng_entity_index(engine, (nmo_object_id_t)param_u32(param));
+    return eng_entity_index(engine, (nmo_object_id_t)param_u32(engine, param));
 }
 
 static nmo_status_t write_vector(nmo_engine_t *engine, eng_param_t *out, eng_vector_t v)
@@ -436,10 +436,10 @@ static nmo_status_t write_vector(nmo_engine_t *engine, eng_param_t *out, eng_vec
     return write_floats(engine, out, xyz, 3u);
 }
 
-static eng_vector_t param_vector(const eng_param_t *param)
+static eng_vector_t param_vector(const nmo_engine_t *engine, const eng_param_t *param)
 {
-    eng_vector_t v = {param_component(param, 0), param_component(param, 1),
-                      param_component(param, 2)};
+    eng_vector_t v = {param_component(engine, param, 0), param_component(engine, param, 1),
+                      param_component(engine, param, 2)};
     return v;
 }
 
@@ -463,7 +463,7 @@ static nmo_status_t op_get_position_2d(nmo_engine_t *engine, eng_param_t *src1, 
                                        eng_param_t *out)
 {
     (void)src2;
-    const nmo_2dentity_state_t *entity = nmo_world_get(engine->world, (nmo_object_id_t)param_u32(src1), NMO_CID_2DENTITY);
+    const nmo_2dentity_state_t *entity = nmo_world_get(engine->world, (nmo_object_id_t)param_u32(engine, src1), NMO_CID_2DENTITY);
     if (entity == NULL) {
         return NMO_OK;
     }
@@ -537,7 +537,7 @@ static nmo_status_t op_get_x(nmo_engine_t *engine, eng_param_t *src1, eng_param_
                              eng_param_t *out)
 {
     (void)src2;
-    const float v = param_component(src1, 0);
+    const float v = param_component(engine, src1, 0);
     return write_floats(engine, out, &v, 1u);
 }
 
@@ -545,7 +545,7 @@ static nmo_status_t op_get_y(nmo_engine_t *engine, eng_param_t *src1, eng_param_
                              eng_param_t *out)
 {
     (void)src2;
-    const float v = param_component(src1, 1);
+    const float v = param_component(engine, src1, 1);
     return write_floats(engine, out, &v, 1u);
 }
 
@@ -553,7 +553,7 @@ static nmo_status_t op_get_z(nmo_engine_t *engine, eng_param_t *src1, eng_param_
                              eng_param_t *out)
 {
     (void)src2;
-    const float v = param_component(src1, 2);
+    const float v = param_component(engine, src1, 2);
     return write_floats(engine, out, &v, 1u);
 }
 
@@ -609,7 +609,7 @@ static nmo_status_t op_entity_transform(nmo_engine_t *engine, eng_param_t *src1,
     if (entity < 0) {
         return NMO_OK;
     }
-    eng_vector_t in = param_vector(src1), result;
+    eng_vector_t in = param_vector(engine, src1), result;
     if (direction) {
         eng_entity_transform_vector(engine, entity, &result, &in, -1, inverse);
     } else if (inverse) {
@@ -706,7 +706,7 @@ static nmo_status_t op_get_parent(nmo_engine_t *engine, eng_param_t *src1, eng_p
 {
     (void)src2;
     return write_u32(engine, out,
-                     (uint32_t)nmo_engine_entity_parent(engine, (nmo_object_id_t)param_u32(src1)));
+                     (uint32_t)nmo_engine_entity_parent(engine, (nmo_object_id_t)param_u32(engine, src1)));
 }
 
 /* CKObjectArrayGetChildren3dEntity: the children's IDs, in order. */
@@ -762,7 +762,7 @@ static nmo_status_t op_get_box_mesh(nmo_engine_t *engine, eng_param_t *src1, eng
     (void)src2;
     nmo_engine_mesh_t mesh;
     eng_vector_t min = {0.0f, 0.0f, 0.0f}, max = {0.0f, 0.0f, 0.0f};
-    if (nmo_engine_mesh(engine, (nmo_object_id_t)param_u32(src1), &mesh)) {
+    if (nmo_engine_mesh(engine, (nmo_object_id_t)param_u32(engine, src1), &mesh)) {
         for (int32_t v = 0; v < mesh.vertex_count; v++) {
             const nmo_vector_t *p = &mesh.vertices[v].position;
             if (v == 0) {
@@ -780,7 +780,7 @@ static nmo_status_t op_get_box_2d(nmo_engine_t *engine, eng_param_t *src1, eng_p
                                   eng_param_t *out)
 {
     (void)src2;
-    const nmo_2dentity_state_t *entity = eng_2d(engine, (nmo_object_id_t)param_u32(src1));
+    const nmo_2dentity_state_t *entity = eng_2d(engine, (nmo_object_id_t)param_u32(engine, src1));
     nmo_rect_t rect = {0.0f, 0.0f, 0.0f, 0.0f};
     if (entity != NULL) {
         rect = entity->rect;
@@ -793,8 +793,8 @@ static nmo_status_t op_box_corner(nmo_engine_t *engine, eng_param_t *src1, eng_p
                                   int corner)
 {
     float box[6] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-    if (src1 != NULL && src1->data != NULL && src1->size >= sizeof(box)) {
-        memcpy(box, src1->data, sizeof(box));
+    if (src1 != NULL && eng_param_value(engine, src1)->data != NULL && eng_param_value(engine, src1)->size >= sizeof(box)) {
+        memcpy(box, eng_param_value(engine, src1)->data, sizeof(box));
     }
     eng_vector_t v = {box[corner * 3], box[corner * 3 + 1], box[corner * 3 + 2]};
     return write_vector(engine, out, v);
@@ -819,7 +819,7 @@ static nmo_status_t op_get_material_2d(nmo_engine_t *engine, eng_param_t *src1,
                                        eng_param_t *src2, eng_param_t *out)
 {
     (void)src2;
-    return write_u32(engine, out, (uint32_t)eng_2d_material(engine, (nmo_object_id_t)param_u32(src1)));
+    return write_u32(engine, out, (uint32_t)eng_2d_material(engine, (nmo_object_id_t)param_u32(engine, src1)));
 }
 
 /* CKMaterialGetMaterialMeshInt: CKMesh::GetMaterial, past the mesh's no-material group 0 */
@@ -827,8 +827,8 @@ static nmo_status_t op_get_material_mesh(nmo_engine_t *engine, eng_param_t *src1
                                          eng_param_t *src2, eng_param_t *out)
 {
     return write_u32(engine, out,
-                     (uint32_t)nmo_engine_mesh_material(engine, (nmo_object_id_t)param_u32(src1),
-                                                        (int32_t)param_u32(src2) + 1));
+                     (uint32_t)nmo_engine_mesh_material(engine, (nmo_object_id_t)param_u32(engine, src1),
+                                                        (int32_t)param_u32(engine, src2) + 1));
 }
 
 /* CKObjectArrayGetMaterialListMesh: CKMesh::GetMaterial of each group past group 0; no mesh
@@ -837,7 +837,7 @@ static nmo_status_t op_get_material_list(nmo_engine_t *engine, eng_param_t *src1
                                          eng_param_t *src2, eng_param_t *out)
 {
     (void)src2;
-    nmo_object_id_t mesh_id = (nmo_object_id_t)param_u32(src1);
+    nmo_object_id_t mesh_id = (nmo_object_id_t)param_u32(engine, src1);
     nmo_engine_mesh_t mesh;
     if (!nmo_engine_mesh(engine, mesh_id, &mesh)) {
         return NMO_OK;
@@ -859,11 +859,11 @@ static nmo_status_t op_get_material_list(nmo_engine_t *engine, eng_param_t *src1
 static nmo_status_t op_get_element_array(nmo_engine_t *engine, eng_param_t *src1,
                                          eng_param_t *src2, eng_param_t *out)
 {
-    int32_t index = (int32_t)param_u32(src2);
+    int32_t index = (int32_t)param_u32(engine, src2);
     uint32_t id = 0;
-    if (src1 != NULL && src1->data != NULL && index >= 0 &&
-        ((size_t)index + 1u) * sizeof(uint32_t) <= src1->size) {
-        memcpy(&id, src1->data + (size_t)index * sizeof(uint32_t), sizeof(id));
+    if (src1 != NULL && eng_param_value(engine, src1)->data != NULL && index >= 0 &&
+        ((size_t)index + 1u) * sizeof(uint32_t) <= eng_param_value(engine, src1)->size) {
+        memcpy(&id, eng_param_value(engine, src1)->data + (size_t)index * sizeof(uint32_t), sizeof(id));
     }
     return write_u32(engine, out, id != 0 && nmo_world_has(engine->world, id) ? id : 0u);
 }
@@ -873,8 +873,8 @@ static nmo_status_t op_get_element_group(nmo_engine_t *engine, eng_param_t *src1
                                          eng_param_t *src2, eng_param_t *out)
 {
     return write_u32(engine, out,
-                     (uint32_t)nmo_engine_group_object(engine, (nmo_object_id_t)param_u32(src1),
-                                                       (int32_t)param_u32(src2)));
+                     (uint32_t)nmo_engine_group_object(engine, (nmo_object_id_t)param_u32(engine, src1),
+                                                       (int32_t)param_u32(engine, src2)));
 }
 
 /* CKColorGetDiffuseMaterial and the like: the material's color as it is now; no material
@@ -882,7 +882,7 @@ static nmo_status_t op_get_element_group(nmo_engine_t *engine, eng_param_t *src1
 static nmo_status_t op_material_color(nmo_engine_t *engine, eng_param_t *src1, eng_param_t *out,
                                       size_t offset)
 {
-    const nmo_material_state_t *material = eng_material(engine, (nmo_object_id_t)param_u32(src1));
+    const nmo_material_state_t *material = eng_material(engine, (nmo_object_id_t)param_u32(engine, src1));
     if (material == NULL) {
         return NMO_OK;
     }
@@ -922,7 +922,7 @@ static nmo_status_t op_get_specular_power(nmo_engine_t *engine, eng_param_t *src
                                           eng_param_t *src2, eng_param_t *out)
 {
     (void)src2;
-    const nmo_material_state_t *material = eng_material(engine, (nmo_object_id_t)param_u32(src1));
+    const nmo_material_state_t *material = eng_material(engine, (nmo_object_id_t)param_u32(engine, src1));
     return material != NULL ? write_floats(engine, out, &material->power, 1) : NMO_OK;
 }
 
@@ -939,7 +939,7 @@ static nmo_status_t per_second(nmo_engine_t *engine, eng_param_t *src, eng_param
     const size_t count = vector ? 3 : 1;
     float result[3];
     for (size_t i = 0; i < count; ++i)
-        result[i] = nmo_param_scale(param_component(src, i), scale);
+        result[i] = nmo_param_scale(param_component(engine, src, i), scale);
     return write_floats(engine, out, result, count);
 }
 
@@ -977,7 +977,7 @@ static float random_unit(nmo_engine_t *engine)
 static nmo_status_t op_random_float(nmo_engine_t *engine, eng_param_t *src1, eng_param_t *src2,
                                     eng_param_t *out)
 {
-    const float low = param_float(src1), high = param_float(src2);
+    const float low = param_float(engine, src1), high = param_float(engine, src2);
     const float value = low + random_unit(engine) * (high - low);
     return write_floats(engine, out, &value, 1u);
 }
@@ -986,7 +986,7 @@ static nmo_status_t op_random_float(nmo_engine_t *engine, eng_param_t *src1, eng
 static nmo_status_t op_random_int(nmo_engine_t *engine, eng_param_t *src1, eng_param_t *src2,
                                   eng_param_t *out)
 {
-    const int32_t low = (int32_t)param_u32(src1), high = (int32_t)param_u32(src2);
+    const int32_t low = (int32_t)param_u32(engine, src1), high = (int32_t)param_u32(engine, src2);
     int32_t range = (int32_t)((uint32_t)high - (uint32_t)low + 1u);
     if (range == 0) {
         range = 1;

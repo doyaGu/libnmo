@@ -104,15 +104,15 @@ void nmo_engine_block_array_read_row(nmo_engine_block_t *b, nmo_object_id_t arra
         }
         eng_param_update(engine, source);
         if (column->type == CKARRAYTYPE_STRING) {
-            if (source->data != NULL && memchr(source->data, 0, source->size) != NULL) {
-                cell.text = (const char *)source->data;
+            if (eng_param_value(engine, source)->data != NULL && memchr(eng_param_value(engine, source)->data, 0, eng_param_value(engine, source)->size) != NULL) {
+                cell.text = (const char *)eng_param_value(engine, source)->data;
             }
         } else if (column->type == CKARRAYTYPE_PARAMETER) {
-            cell.data = source->data;
-            cell.size = source->size;
-        } else if (source->data != NULL) {
-            memcpy(&cell.value, source->data,
-                   source->size < sizeof(cell.value) ? source->size : sizeof(cell.value));
+            cell.data = eng_param_value(engine, source)->data;
+            cell.size = eng_param_value(engine, source)->size;
+        } else if (eng_param_value(engine, source)->data != NULL) {
+            memcpy(&cell.value, eng_param_value(engine, source)->data,
+                   eng_param_value(engine, source)->size < sizeof(cell.value) ? eng_param_value(engine, source)->size : sizeof(cell.value));
         }
         eng_array_store_cell(engine, array, row, (int32_t)c, &cell, false);
     }
@@ -202,17 +202,17 @@ static bool set_cell_from_parameter(nmo_engine_block_t *b, nmo_object_id_t array
         } else if (type_derives(b, source->type, current.parameter_type) ||
                    type_derives(b, current.parameter_type, source->type)) {
             eng_param_update(engine, source);
-            cell.data = source->data;
-            cell.size = source->size;
+            cell.data = eng_param_value(engine, source)->data;
+            cell.size = eng_param_value(engine, source)->size;
             nmo_engine_array_set_cell(engine, array, row, column, &cell);
         }
         break;
     }
     default:
         eng_param_update(engine, source);
-        if (source->data != NULL) {
-            memcpy(&cell.value, source->data,
-                   source->size < sizeof(cell.value) ? source->size : sizeof(cell.value));
+        if (eng_param_value(engine, source)->data != NULL) {
+            memcpy(&cell.value, eng_param_value(engine, source)->data,
+                   eng_param_value(engine, source)->size < sizeof(cell.value) ? eng_param_value(engine, source)->size : sizeof(cell.value));
             nmo_engine_array_set_cell(engine, array, row, column, &cell);
         }
         break;

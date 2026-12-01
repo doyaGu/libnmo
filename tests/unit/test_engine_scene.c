@@ -1642,7 +1642,7 @@ TEST(engine_scene, late_attach_failures_restore_detached_tree_even_when_a_callba
         ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
         int32_t self_index = eng_map_get(&f.engine->param_map, log.self);
         ASSERT_TRUE(self_index >= 0);
-        ASSERT_TRUE(eng_param_resize(&f.engine->params.data[self_index], 0));
+        ASSERT_TRUE(eng_param_resize(f.engine, &f.engine->params.data[self_index], 0));
         bool moved = eng_attach_script(f.engine, script, log.destination);
         eng_scene_t *scene = eng_scene_by_id(f.engine, log.scene);
         if (log.fail_indexes) f.engine->indexes.count = log.saved_count;

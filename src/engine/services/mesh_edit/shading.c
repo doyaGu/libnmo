@@ -284,8 +284,8 @@ void nmo_engine_block_bump_mesh_uvs(nmo_engine_block_t *b, int32_t channel, nmo_
         free(saved);
     }
     const eng_param_t *param = block_local(b, base_local);
-    const float *saved = param != NULL ? (const float *)param->data : NULL;
-    uint32_t held = param != NULL ? (uint32_t)(param->size / (2u * sizeof(float))) : 0;
+    const float *saved = param != NULL ? (const float *)eng_param_value(engine, param)->data : NULL;
+    uint32_t held = param != NULL ? (uint32_t)(eng_param_value(engine, param)->size / (2u * sizeof(float))) : 0;
     uint32_t vertices = state->vertex_count;
     for (uint32_t f = 0; uvs != NULL && saved != NULL && state->face_vertex_indices != NULL && f < state->face_count; f++) {
         const uint16_t *k = &state->face_vertex_indices[3u * f];
@@ -385,8 +385,8 @@ void nmo_engine_block_map_cel_shading(nmo_engine_block_t *b, int32_t channel, nm
     eng_mesh_handle_t *copy = eng_deformation_mesh(engine, nmo_engine_block_target(b), &count);
     if (copy == NULL) return;
     const eng_param_t *param = block_local(b, normals_local);
-    const nmo_vector_t *normals = param != NULL ? (const nmo_vector_t *)param->data : NULL;
-    uint32_t held = param != NULL ? (uint32_t)(param->size / sizeof(nmo_vector_t)) : 0;
+    const nmo_vector_t *normals = param != NULL ? (const nmo_vector_t *)eng_param_value(engine, param)->data : NULL;
+    uint32_t held = param != NULL ? (uint32_t)(eng_param_value(engine, param)->size / sizeof(nmo_vector_t)) : 0;
     size_t stride = 0;
     int32_t uv_count = 0;
     float *uvs = eng_mesh_uvs(engine, copy, channel, &stride, &uv_count);
@@ -488,8 +488,8 @@ void nmo_engine_block_map_anisotropic_shading(nmo_engine_block_t *b, nmo_object_
     int32_t uv_count = 0;
     float *uvs = eng_mesh_uvs(engine, copy, (int32_t)copy->channels.count - 1, &stride, &uv_count);
     const eng_param_t *param = block_local(b, base_local);
-    const float *base = param != NULL ? (const float *)param->data : NULL;
-    uint32_t held = param != NULL ? (uint32_t)(param->size / (2u * sizeof(float))) : 0;
+    const float *base = param != NULL ? (const float *)eng_param_value(engine, param)->data : NULL;
+    uint32_t held = param != NULL ? (uint32_t)(eng_param_value(engine, param)->size / (2u * sizeof(float))) : 0;
     for (uint32_t v = 0; uvs != NULL && base != NULL && v < count && v < held && (int32_t)v < uv_count; v++) {
         const nmo_vector_t *p = &copy->vertices[v].position;
         eng_vector_t to_eye = {eye.x - p->x, eye.y - p->y, eye.z - p->z};

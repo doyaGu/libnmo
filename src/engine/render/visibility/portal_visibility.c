@@ -91,8 +91,8 @@ static void output(nmo_engine_t *engine, portal_manager_t *manager, int pos, con
     const int outputs[] = {manager->ports.current_output, manager->ports.rendered_output,
                            manager->ports.transparent_output};
     eng_param_t *param = eng_node_param(engine, node->first_pout, node->pout_count, outputs[pos]);
-    if (param == NULL || !eng_param_resize(param,ids->count*sizeof(nmo_object_id_t))) return;
-    if (ids->count != 0) memcpy(param->data,ids->data,param->size);
+    if (param == NULL || !eng_param_resize(engine, param,ids->count*sizeof(nmo_object_id_t))) return;
+    if (ids->count != 0) memcpy(eng_param_value(engine, param)->data,ids->data,eng_param_value(engine, param)->size);
     if (notify) eng_param_copy(engine,param,param,false);
 }
 

@@ -178,7 +178,7 @@ static eng_param_t *isolated_storage(nmo_engine_t *engine, const eng_node_t *par
         owned |= *eng_index(engine, parent->first_local + j) == pin->source;
     eng_param_t *value = &engine->params.data[pin->source];
     return owned && value->kind == ENG_PARAM_LOCAL && !value->myself && value->operation < 0 &&
-                   value->size == size && nmo_guid_equals(value->type, type) ? value : NULL;
+                   eng_param_value(engine, value)->size == size && nmo_guid_equals(value->type, type) ? value : NULL;
 }
 
 static nmo_status_t call_isolated(nmo_engine_block_t *block, const char *name,
@@ -232,7 +232,7 @@ static nmo_status_t call_isolated(nmo_engine_block_t *block, const char *name,
                                         sizeof(target_id));
         if (!target_id || !target_value)
             return NMO_ERR_VALIDATION_FAILED;
-        memcpy(&previous, target_value->data, sizeof(previous));
+        memcpy(&previous, eng_param_value(engine, target_value)->data, sizeof(previous));
     }
     for (size_t i = 0; i < argc; ++i) {
         int32_t pin = *eng_index(engine, node->first_pin + (uint32_t)i);
@@ -245,13 +245,13 @@ static nmo_status_t call_isolated(nmo_engine_block_t *block, const char *name,
     }
     int32_t target_source = target_value ? (int32_t)(target_value - engine->params.data) : -1;
     for (size_t i = 0; i < argc; ++i)
-        memcpy(storage[i]->data, args[i].value, args[i].size);
+        memcpy(eng_param_value(engine, storage[i])->data, args[i].value, args[i].size);
     if (target_value)
-        memcpy(target_value->data, &target_id, sizeof(target_id));
+        memcpy(eng_param_value(engine, target_value)->data, &target_id, sizeof(target_id));
     engine->ios.data[in].active = true;
     int result = eng_execute_behavior(engine, selected);
     if (target_source >= 0)
-        memcpy(engine->params.data[target_source].data, &previous, sizeof(previous));
+        memcpy(eng_param_value(engine, &engine->params.data[target_source])->data, &previous, sizeof(previous));
     node = &engine->nodes.data[selected];
     bool completed = result == NMO_ENGINE_BR_OK && engine->ios.data[out].active &&
                      !engine->ios.data[in].active && !(node->flags & activity) && !node->state;
@@ -446,7 +446,7 @@ static eng_param_t *eng_block_local(const nmo_engine_block_t *block, int pos)
 size_t nmo_engine_block_output_parameter_size(const nmo_engine_block_t *block, int pos)
 {
     const eng_param_t *param = eng_block_pout(block, pos);
-    return param != NULL ? param->size : 0u;
+    return param != NULL ? eng_param_value(block->engine, param)->size : 0u;
 }
 
 int nmo_engine_block_input_parameter_count(const nmo_engine_block_t *block)
@@ -513,14 +513,14 @@ static eng_param_t *eng_block_read_source(nmo_engine_block_t *block, int pos)
     return source;
 }
 
-static nmo_status_t eng_copy_out(const eng_param_t *param, void *buffer, size_t size)
+static nmo_status_t eng_copy_out(const nmo_engine_t *engine, const eng_param_t *param, void *buffer, size_t size)
 {
     if (param == NULL || buffer == NULL) {
         return NMO_ERR_NOT_FOUND;
     }
-    size_t n = param->size < size ? param->size : size;
+    size_t n = eng_param_value(engine, param)->size < size ? eng_param_value(engine, param)->size : size;
     if (n > 0) {
-        memcpy(buffer, param->data, n);
+        memcpy(buffer, eng_param_value(engine, param)->data, n);
     }
     return NMO_OK;
 }
@@ -528,16 +528,16 @@ static nmo_status_t eng_copy_out(const eng_param_t *param, void *buffer, size_t 
 nmo_status_t nmo_engine_block_get_input_value(nmo_engine_block_t *block, int pos, void *buffer,
                                               size_t size)
 {
-    return eng_copy_out(eng_block_read_source(block, pos), buffer, size);
+    return eng_copy_out(block->engine, eng_block_read_source(block, pos), buffer, size);
 }
 
 const void *nmo_engine_block_input_data(nmo_engine_block_t *block, int pos, size_t *out_size)
 {
     eng_param_t *source = eng_block_read_source(block, pos);
     if (out_size != NULL) {
-        *out_size = source != NULL ? source->size : 0u;
+        *out_size = source != NULL ? eng_param_value(block->engine, source)->size : 0u;
     }
-    return source != NULL ? source->data : NULL;
+    return source != NULL ? eng_param_value(block->engine, source)->data : NULL;
 }
 
 nmo_object_id_t nmo_engine_block_input_source(nmo_engine_block_t *block, int pos)
@@ -568,14 +568,14 @@ nmo_object_id_t nmo_engine_block_read_input_source(nmo_engine_block_t *block, in
 nmo_status_t nmo_engine_block_get_output_value(const nmo_engine_block_t *block, int pos,
                                                void *buffer, size_t size)
 {
-    return eng_copy_out(eng_block_pout(block, pos), buffer, size);
+    return eng_copy_out(block->engine, eng_block_pout(block, pos), buffer, size);
 }
 
 const void *nmo_engine_block_output_data(const nmo_engine_block_t *block, int pos, size_t *size)
 {
     const eng_param_t *param = block != NULL ? eng_block_pout(block, pos) : NULL;
-    if (size != NULL) *size = param != NULL ? param->size : 0;
-    return param != NULL ? param->data : NULL;
+    if (size != NULL) *size = param != NULL ? eng_param_value(block->engine, param)->size : 0;
+    return param != NULL ? eng_param_value(block->engine, param)->data : NULL;
 }
 
 nmo_status_t nmo_engine_block_clear_output(nmo_engine_block_t *block, int pos)
@@ -623,7 +623,7 @@ bool nmo_engine_block_local_is_setting(const nmo_engine_block_t *block, int pos)
 nmo_status_t nmo_engine_block_get_local_value(const nmo_engine_block_t *block, int pos,
                                               void *buffer, size_t size)
 {
-    return eng_copy_out(eng_block_local(block, pos), buffer, size);
+    return eng_copy_out(block->engine, eng_block_local(block, pos), buffer, size);
 }
 
 nmo_object_id_t nmo_engine_block_local_parameter_id(const nmo_engine_block_t *block, int pos)
@@ -639,10 +639,10 @@ void nmo_engine_block_read_input_fields(nmo_engine_block_t *block, int pos, nmo_
         return;
     }
     eng_param_t *source = eng_block_read_source(block, pos);
-    if (source != NULL && source->data != NULL &&
+    if (source != NULL && eng_param_value(block->engine, source)->data != NULL &&
         (nmo_guid_is_null(type) || nmo_guid_equals(type, source->type))) {
         for (uint32_t i = 0; i < count; i++) {
-            eng_struct_field(block->engine, source->id, source->data, source->size, i, &fields[i]);
+            eng_struct_field(block->engine, source->id, eng_param_value(block->engine, source)->data, eng_param_value(block->engine, source)->size, i, &fields[i]);
         }
     }
 }
@@ -652,10 +652,10 @@ const void *nmo_engine_block_local_data(const nmo_engine_block_t *block, int pos
 {
     const eng_param_t *param = eng_block_local(block, pos);
     if (size)
-        *size = param ? param->size : 0;
+        *size = param ? eng_param_value(block->engine, param)->size : 0;
     if (type)
         *type = param ? param->type : NMO_GUID_NULL;
-    return param && param->kind == ENG_PARAM_LOCAL && !param->myself ? param->data : NULL;
+    return param && param->kind == ENG_PARAM_LOCAL && !param->myself ? eng_param_value(block->engine, param)->data : NULL;
 }
 
 nmo_status_t nmo_engine_block_set_local_bytes(nmo_engine_block_t *block, int pos,
@@ -664,9 +664,9 @@ nmo_status_t nmo_engine_block_set_local_bytes(nmo_engine_block_t *block, int pos
     eng_param_t *param = eng_block_local(block, pos);
     if (param == NULL || param->kind != ENG_PARAM_LOCAL || param->myself)
         return NMO_ERR_NOT_FOUND;
-    if ((data == NULL && size != 0) || offset > param->size || size > param->size - offset)
+    if ((data == NULL && size != 0) || offset > eng_param_value(block->engine, param)->size || size > eng_param_value(block->engine, param)->size - offset)
         return NMO_ERR_INVALID_ARGUMENT;
-    if (size != 0) memmove(param->data + offset, data, size);
+    if (size != 0) memmove(eng_param_value(block->engine, param)->data + offset, data, size);
     return NMO_OK;
 }
 
@@ -694,8 +694,8 @@ nmo_object_id_t nmo_engine_block_target(nmo_engine_block_t *block)
         eng_param_real_source(block->engine, &block->engine->params.data[node->target]);
     eng_param_update(block->engine, source);
     uint32_t id = 0;
-    if (source != NULL && source->size >= sizeof(id)) {
-        memcpy(&id, source->data, sizeof(id));
+    if (source != NULL && eng_param_value(block->engine, source)->size >= sizeof(id)) {
+        memcpy(&id, eng_param_value(block->engine, source)->data, sizeof(id));
     }
     /* CKBehavior::GetTarget: none when the object is not of the target parameter's class */
     const eng_param_t *param = &block->engine->params.data[node->target];

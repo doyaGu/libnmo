@@ -571,25 +571,25 @@ static void copy_param_value(nmo_engine_t *engine, const copy_set_t *set,
     dest->setting = source->setting;
     /* CKParameterOut::Copy temporarily has no destinations. Copying a value
      * cannot publish it to live parameters outside the copied graph. */
-    if (source->data == NULL || eng_param_copy_value(engine, dest, source, false) != NMO_OK) {
+    if (eng_param_value(engine, source)->data == NULL || eng_param_copy_value(engine, dest, source, false) != NMO_OK) {
         return;
     }
     if (nmo_guid_equals(dest->type,CKPGUID_OBJECTARRAY)) {
-        for (size_t i = 0; i < dest->size/4; i++) {
+        for (size_t i = 0; i < eng_param_value(engine, dest)->size/4; i++) {
             nmo_object_id_t id;
-            memcpy(&id,dest->data+4*i,4);
+            memcpy(&id,eng_param_value(engine, dest)->data+4*i,4);
             nmo_object_id_t mapped = copy_of(set,copies,id);
-            if (mapped != 0) memcpy(dest->data+4*i,&mapped,4);
+            if (mapped != 0) memcpy(eng_param_value(engine, dest)->data+4*i,&mapped,4);
         }
     }
     if (dest->type_desc != NULL && dest->type_desc->object_class_id > 0 &&
-        dest->size >= sizeof(uint32_t)) {
+        eng_param_value(engine, dest)->size >= sizeof(uint32_t)) {
         uint32_t id = 0;
-        memcpy(&id, dest->data, sizeof(id));
+        memcpy(&id, eng_param_value(engine, dest)->data, sizeof(id));
         nmo_object_id_t mapped = copy_of(set, copies, id);
         if (mapped != 0) {
             id = (uint32_t)mapped;
-            memcpy(dest->data, &id, sizeof(id));
+            memcpy(eng_param_value(engine, dest)->data, &id, sizeof(id));
         }
     }
 }

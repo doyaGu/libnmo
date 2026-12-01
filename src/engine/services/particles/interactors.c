@@ -8,8 +8,8 @@ static void attribute_value(nmo_engine_t *engine, const eng_attribute_t *attribu
 {
     memset(out, 0, size);
     const eng_param_t *value = eng_attribute_read_parameter(engine, attribute);
-    if (value != NULL && value->data != NULL) {
-        memcpy(out, value->data, value->size < size ? value->size : size);
+    if (value != NULL && eng_param_value(engine, value)->data != NULL) {
+        memcpy(out, eng_param_value(engine, value)->data, eng_param_value(engine, value)->size < size ? eng_param_value(engine, value)->size : size);
     }
 }
 

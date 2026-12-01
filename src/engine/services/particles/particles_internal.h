@@ -102,7 +102,7 @@ static inline void eng_particle_attribute_field(nmo_engine_t *engine, const eng_
     memset(out, 0, size);
     const eng_param_t *value = eng_attribute_read_parameter(engine, attribute);
     if (value != NULL) {
-        eng_struct_field_bytes(engine, attribute->object, value->data, value->size, field, out, size);
+        eng_struct_field_bytes(engine, attribute->object, eng_param_value(engine, value)->data, eng_param_value(engine, value)->size, field, out, size);
     }
 }
 

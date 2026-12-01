@@ -291,7 +291,7 @@ static bool attribute_field(nmo_engine_t *engine, nmo_object_id_t object, int32_
     }
     const eng_param_t *value = eng_attribute_read_parameter(engine, attribute);
     if (value != NULL) {
-        eng_struct_field(engine, object, value->data, value->size, field, out);
+        eng_struct_field(engine, object, eng_param_value(engine, value)->data, eng_param_value(engine, value)->size, field, out);
     }
     return true;
 }
@@ -1997,8 +1997,8 @@ static int st_grid2grid(gp_t *gp, path_problem_t *p, int32_t context)
             const eng_attribute_t *attribute =
                 linker->attribute >= 0 ? eng_attribute_find(engine, p->target, linker->attribute) : NULL;
             const eng_param_t *value = eng_attribute_read_parameter(engine, attribute);
-            if (value != NULL && value->size >= sizeof(float)) {
-                memcpy(&cost, value->data, sizeof(float));
+            if (value != NULL && eng_param_value(engine, value)->size >= sizeof(float)) {
+                memcpy(&cost, eng_param_value(engine, value)->data, sizeof(float));
                 if (cost <= 0.0f) {
                     cost = 0.001f;
                 }

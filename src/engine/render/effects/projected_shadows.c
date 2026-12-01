@@ -35,10 +35,10 @@ static void shadow_plane_draw(nmo_engine_t *engine, nmo_object_id_t entity, int3
     blk_t *b = &handle;
     int32_t target = eng_entity_index(engine, entity);
     const eng_param_t *param = block_local(b, SHADOW_PLANE_CORNERS);
-    if (target < 0 || param == NULL || param->data == NULL || param->size < 12u * sizeof(float)) {
+    if (target < 0 || param == NULL || eng_param_value(engine, param)->data == NULL || eng_param_value(engine, param)->size < 12u * sizeof(float)) {
         return; /* "keine Geometriedaten" */
     }
-    const float *local = (const float *)param->data;
+    const float *local = (const float *)eng_param_value(engine, param)->data;
     eng_vector_t corners[4];
     for (int i = 0; i < 4; i++) {
         const eng_vector_t p = {local[3 * i], local[3 * i + 1], local[3 * i + 2]};
@@ -79,10 +79,10 @@ void nmo_engine_block_project_shadow_plane(nmo_engine_block_t *b, nmo_object_id_
     const eng_vector_t box[4] = {{max.x * size[0], 0.0f, max.z * size[1]}, {min.x * size[0], 0.0f, max.z * size[1]},
                                  {min.x * size[0], 0.0f, min.z * size[1]}, {max.x * size[0], 0.0f, min.z * size[1]}};
     eng_param_t *param = block_local(b, SHADOW_PLANE_CORNERS);
-    if (param == NULL || param->data == NULL || param->size < 12u * sizeof(float)) {
+    if (param == NULL || eng_param_value(engine, param)->data == NULL || eng_param_value(engine, param)->size < 12u * sizeof(float)) {
         return;
     }
-    float *corners = (float *)param->data;
+    float *corners = (float *)eng_param_value(engine, param)->data;
     int32_t type = eng_floor_attribute(engine);
     const eng_matrix_t *world = &engine->entities.data[target].world;
     eng_vector_t ray_from, ray_to;
@@ -319,8 +319,8 @@ static lens_flare_t lens_flare_default(void)
 static lens_flare_t *lens_flares(blk_t *b, int32_t *count)
 {
     eng_param_t *param = block_local(b, LENS_FLARES);
-    *count = param != NULL && param->data != NULL ? (int32_t)(param->size / sizeof(lens_flare_t)) : 0;
-    return *count > 0 ? (lens_flare_t *)param->data : NULL;
+    *count = param != NULL && eng_param_value(b->engine, param)->data != NULL ? (int32_t)(eng_param_value(b->engine, param)->size / sizeof(lens_flare_t)) : 0;
+    return *count > 0 ? (lens_flare_t *)eng_param_value(b->engine, param)->data : NULL;
 }
 
 /* TT_LensFlare's post-render callback: the flares fade by whether the light is in view and not

@@ -416,9 +416,9 @@ TEST(engine_world, a_second_load_reads_its_locals_with_its_ids)
         const eng_param_t *param = &f.engine->params.data[index];
         const nmo_parameter_state_t *base = (const nmo_parameter_state_t *)local;
         if (base->mode == CKPARAM_MODE_OBJECT && nmo_parameter_object_id(base) != 0 &&
-            param->size >= sizeof(uint32_t)) {
+            eng_param_value(f.engine, param)->size >= sizeof(uint32_t)) {
             uint32_t value = 0;
-            memcpy(&value, param->data, sizeof(value));
+            memcpy(&value, eng_param_value(f.engine, param)->data, sizeof(value));
             ASSERT_EQ(eng_module_id(second, nmo_parameter_object_id(base)), value);
             objects++;
         }
@@ -503,8 +503,8 @@ TEST(engine_world, a_copy_keeps_its_graph_states_in_the_world)
         }
         if (base->mode == CKPARAM_MODE_OBJECT && nmo_parameter_object_id(base) != 0) {
             uint32_t value = 0;
-            ASSERT_TRUE(param->size >= sizeof(value));
-            memcpy(&value, param->data, sizeof(value));
+            ASSERT_TRUE(eng_param_value(f.engine, param)->size >= sizeof(value));
+            memcpy(&value, eng_param_value(f.engine, param)->data, sizeof(value));
             ASSERT_EQ(nmo_parameter_object_id(base), value);
             ASSERT_TRUE(nmo_world_has(f.world, value));
             copied_objects += value > loaded;

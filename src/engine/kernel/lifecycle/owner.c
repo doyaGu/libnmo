@@ -14,7 +14,7 @@ static bool prepare_tree_myself(nmo_engine_t *engine, int32_t index)
         int32_t local = *eng_index(engine, node->first_local + i);
         if (local < 0) continue;
         eng_param_t *param = &engine->params.data[local];
-        if (param->myself && param->size != sizeof(nmo_object_id_t) &&
+        if (param->myself && eng_param_value(engine, param)->size != sizeof(nmo_object_id_t) &&
             !eng_set_myself(engine, param, node->owner)) return false;
     }
     for (uint32_t i = 0; i < node->child_count; i++) {

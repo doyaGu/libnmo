@@ -20,14 +20,14 @@ static int32_t floor_setting(nmo_engine_t *engine, const eng_attribute_t *attrib
                              int32_t fallback)
 {
     const eng_param_t *value = eng_attribute_read_parameter(engine, attribute);
-    if (value == NULL || !nmo_guid_equals(value->type, CKPGUID_FLOOR) || value->size / 4 <= field)
+    if (value == NULL || !nmo_guid_equals(value->type, CKPGUID_FLOOR) || eng_param_value(engine, value)->size / 4 <= field)
         return fallback;
     nmo_object_id_t local;
-    memcpy(&local, value->data + 4 * field, 4);
+    memcpy(&local, eng_param_value(engine, value)->data + 4 * field, 4);
     const eng_module_t *module = eng_module_of(engine, attribute->object, NULL);
     nmo_object_id_t id = module != NULL ? eng_module_id(module, local) : 0;
     int32_t param = eng_map_get(&engine->param_map, id);
-    if (param >= 0) return eng_param_read_int(&engine->params.data[param]);
+    if (param >= 0) return eng_param_read_int(engine, &engine->params.data[param]);
     nmo_object_id_t holder = 0;
     const nmo_parameter_state_t *state = eng_parameter_saved_state(engine, id, &module, &holder);
     uint8_t *bytes = NULL;

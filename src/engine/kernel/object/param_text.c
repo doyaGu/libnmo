@@ -119,20 +119,20 @@ static const nmo_specialized_metadata_t *type_metadata(const nmo_engine_t *engin
  * GetStringValue
  * ============================================================================ */
 
-void eng_param_read_floats(const eng_param_t *param, float *out, size_t count)
+void eng_param_read_floats(const nmo_engine_t *engine, const eng_param_t *param, float *out, size_t count)
 {
     memset(out, 0, count * sizeof(float));
-    size_t size = param->size < count * sizeof(float) ? param->size : count * sizeof(float);
+    size_t size = eng_param_value(engine, param)->size < count * sizeof(float) ? eng_param_value(engine, param)->size : count * sizeof(float);
     if (size > 0) {
-        memcpy(out, param->data, size);
+        memcpy(out, eng_param_value(engine, param)->data, size);
     }
 }
 
-int32_t eng_param_read_int(const eng_param_t *param)
+int32_t eng_param_read_int(const nmo_engine_t *engine, const eng_param_t *param)
 {
     int32_t value = 0;
-    if (param->size >= sizeof(value)) {
-        memcpy(&value, param->data, sizeof(value));
+    if (eng_param_value(engine, param)->size >= sizeof(value)) {
+        memcpy(&value, eng_param_value(engine, param)->data, sizeof(value));
     }
     return value;
 }
@@ -148,7 +148,7 @@ static void angle_parts(float radians, int *turns, double *degrees)
 
 static char *enum_text(const nmo_engine_t *engine, const eng_param_t *param)
 {
-    int32_t value = eng_param_read_int(param);
+    int32_t value = eng_param_read_int(engine, param);
     const nmo_specialized_metadata_t *meta = type_metadata(engine, param->type,
                                                            NMO_METADATA_TYPE_ENUM);
     for (size_t i = 0; meta != NULL && i < meta->enum_meta.value_count; i++) {
@@ -163,7 +163,7 @@ static char *enum_text(const nmo_engine_t *engine, const eng_param_t *param)
 /* CKFlagsStringFunc: the names of the bits set, comma separated. */
 static char *flags_text(const nmo_engine_t *engine, const eng_param_t *param)
 {
-    uint32_t value = (uint32_t)eng_param_read_int(param);
+    uint32_t value = (uint32_t)eng_param_read_int(engine, param);
     const nmo_specialized_metadata_t *meta = type_metadata(engine, param->type,
                                                            NMO_METADATA_TYPE_FLAGS);
     if (meta == NULL) {
@@ -203,34 +203,34 @@ char *eng_param_text(nmo_engine_t *engine, const eng_param_t *param)
     switch (text_kind(engine, param->type)) {
     case TEXT_STRING: {
         /* CKStringStringFunc: the bytes; no string without them */
-        if (param->data == NULL || param->size == 0) {
+        if (eng_param_value(engine, param)->data == NULL || eng_param_value(engine, param)->size == 0) {
             return NULL;
         }
-        const char *text = (const char *)param->data;
-        const char *nul = memchr(text, '\0', param->size);
-        return nmo_text_copy(text, nul != NULL ? (size_t)(nul - text) : param->size);
+        const char *text = (const char *)eng_param_value(engine, param)->data;
+        const char *nul = memchr(text, '\0', eng_param_value(engine, param)->size);
+        return nmo_text_copy(text, nul != NULL ? (size_t)(nul - text) : eng_param_value(engine, param)->size);
     }
     case TEXT_INT:
-        return nmo_text_printf("%d", eng_param_read_int(param));
+        return nmo_text_printf("%d", eng_param_read_int(engine, param));
     case TEXT_BOOL:
-        return nmo_text_printf("%s", eng_param_read_int(param) != 0 ? "TRUE" : "FALSE");
+        return nmo_text_printf("%s", eng_param_read_int(engine, param) != 0 ? "TRUE" : "FALSE");
     case TEXT_FLOAT:
-        eng_param_read_floats(param, f, 1);
+        eng_param_read_floats(engine, param, f, 1);
         return nmo_text_printf("%g", (double)f[0]);
     case TEXT_PERCENTAGE:
-        eng_param_read_floats(param, f, 1);
+        eng_param_read_floats(engine, param, f, 1);
         return nmo_text_printf("%g%%", (double)(float)(f[0] * 100.0f));
     case TEXT_ANGLE: {
         int turns = 0;
         double degrees = 0.0;
-        eng_param_read_floats(param, f, 1);
+        eng_param_read_floats(engine, param, f, 1);
         angle_parts(f[0], &turns, &degrees);
         return nmo_text_printf("%d:%g", turns, degrees);
     }
     case TEXT_EULER: {
         int turns[3];
         double degrees[3];
-        eng_param_read_floats(param, f, 3);
+        eng_param_read_floats(engine, param, f, 3);
         for (int i = 0; i < 3; i++) {
             angle_parts(f[i], &turns[i], &degrees[i]);
         }
@@ -238,29 +238,29 @@ char *eng_param_text(nmo_engine_t *engine, const eng_param_t *param)
                                (double)(float)degrees[1], turns[2], (double)(float)degrees[2]);
     }
     case TEXT_TIME: {
-        eng_param_read_floats(param, f, 1);
+        eng_param_read_floats(engine, param, f, 1);
         int ms = (int)(int64_t)f[0];
         return nmo_text_printf("%.2dm %.2ds %.3dms", ms / 60000, ms % 60000 / 1000, ms % 60000 % 1000);
     }
     case TEXT_VECTOR2:
-        eng_param_read_floats(param, f, 2);
+        eng_param_read_floats(engine, param, f, 2);
         return nmo_text_printf("%g,%g", (double)f[0], (double)f[1]);
     case TEXT_VECTOR:
-        eng_param_read_floats(param, f, 3);
+        eng_param_read_floats(engine, param, f, 3);
         return nmo_text_printf("%g,%g,%g", (double)f[0], (double)f[1], (double)f[2]);
     case TEXT_QUATERNION:
-        eng_param_read_floats(param, f, 4);
+        eng_param_read_floats(engine, param, f, 4);
         return nmo_text_printf("%g,%g,%g,%g", (double)f[0], (double)f[1], (double)f[2], (double)f[3]);
     case TEXT_RECT:
-        eng_param_read_floats(param, f, 4);
+        eng_param_read_floats(engine, param, f, 4);
         return nmo_text_printf("(%g,%g),(%g,%g)", (double)f[0], (double)f[1], (double)f[2],
                                (double)f[3]);
     case TEXT_COLOR:
-        eng_param_read_floats(param, f, 4);
+        eng_param_read_floats(engine, param, f, 4);
         return nmo_text_printf("%d,%d,%d,%d", (int)(int64_t)(f[0] * 255.0), (int)(int64_t)(f[1] * 255.0),
                                (int)(int64_t)(f[2] * 255.0), (int)(int64_t)(f[3] * 255.0));
     case TEXT_MESSAGE: {
-        const char *name = nmo_engine_message_type_name(engine, eng_param_read_int(param));
+        const char *name = nmo_engine_message_type_name(engine, eng_param_read_int(engine, param));
         return name != NULL ? nmo_text_copy(name, strlen(name)) : NULL;
     }
     case TEXT_ENUM:
@@ -269,7 +269,7 @@ char *eng_param_text(nmo_engine_t *engine, const eng_param_t *param)
         return flags_text(engine, param);
     case TEXT_OBJECT: {
         /* CKObjectStringFunc: the object's name; nothing without a name */
-        nmo_object_id_t id = (nmo_object_id_t)eng_param_read_int(param);
+        nmo_object_id_t id = (nmo_object_id_t)eng_param_read_int(engine, param);
         const char *name = nmo_engine_object_name(engine, id);
         return name != NULL ? nmo_text_copy(name, strlen(name)) : NULL;
     }
@@ -434,8 +434,8 @@ char *nmo_engine_block_format_input(nmo_engine_block_t *block, int pos,
     eng_param_t *source = block != NULL ? input_source(block, pos, true) : NULL;
     if (source == NULL) return NULL;
     if (nmo_guid_equals(source->type, CKPGUID_STRING)) {
-        const char *text = source->data != NULL && source->size > 0 &&
-            memchr(source->data, '\0', source->size) != NULL ? (const char *)source->data : "";
+        const char *text = eng_param_value(block->engine, source)->data != NULL && eng_param_value(block->engine, source)->size > 0 &&
+            memchr(eng_param_value(block->engine, source)->data, '\0', eng_param_value(block->engine, source)->size) != NULL ? (const char *)eng_param_value(block->engine, source)->data : "";
         return nmo_strdup(allocator, text);
     }
     char *formatted = eng_param_text(block->engine, source);
@@ -517,9 +517,9 @@ char *nmo_engine_block_format_input_local(nmo_engine_block_t *b, int pos, int fo
     }
     const eng_node_t *node = block_node(b);
     eng_param_t *local = eng_node_param(b->engine, node->first_local, node->local_count, format_local);
-    const char *format = local != NULL && local->data != NULL && local->size > 0 &&
-                                 memchr(local->data, '\0', local->size) != NULL
-                             ? (const char *)local->data
+    const char *format = local != NULL && eng_param_value(b->engine, local)->data != NULL && eng_param_value(b->engine, local)->size > 0 &&
+                                 memchr(eng_param_value(b->engine, local)->data, '\0', eng_param_value(b->engine, local)->size) != NULL
+                             ? (const char *)eng_param_value(b->engine, local)->data
                              : NULL;
     if (format == NULL || format[0] == '\0') {
         return eng_param_text(b->engine, source);
@@ -527,13 +527,13 @@ char *nmo_engine_block_format_input_local(nmo_engine_block_t *b, int pos, int fo
     char conversion = format_conversion(format);
     if (nmo_guid_equals(source->type, CKPGUID_INT)) {
         if (conversion != 0 && strchr("diouxXc", conversion) != NULL) {
-            return nmo_text_printf(format, eng_param_read_int(source));
+            return nmo_text_printf(format, eng_param_read_int(b->engine, source));
         }
         return eng_param_text(b->engine, source);
     }
     if (nmo_guid_equals(source->type, CKPGUID_FLOAT)) {
         float value = 0.0f;
-        eng_param_read_floats(source, &value, 1);
+        eng_param_read_floats(b->engine, source, &value, 1);
         if (conversion != 0 && strchr("feEgG", conversion) != NULL) {
             return nmo_text_printf(format, (double)value);
         }
@@ -556,9 +556,9 @@ nmo_status_t nmo_engine_block_write_string_slice(nmo_engine_block_t *block, int 
     eng_param_t *dest = block_output(block, output);
     if (dest == NULL) return NMO_ERR_NOT_FOUND;
     /* The source may alias the output. In that case the slice fits the existing buffer. */
-    if (length >= dest->size && !eng_param_resize(dest, length + 1u)) return NMO_ERR_NOMEM;
-    if (length != 0) memmove(dest->data, text, length);
-    dest->data[length] = '\0';
+    if (length >= eng_param_value(block->engine, dest)->size && !eng_param_resize(block->engine, dest, length + 1u)) return NMO_ERR_NOMEM;
+    if (length != 0) memmove(eng_param_value(block->engine, dest)->data, text, length);
+    eng_param_value(block->engine, dest)->data[length] = '\0';
     return eng_param_write(block->engine, dest, NULL, 0);
 }
 
@@ -566,8 +566,8 @@ void nmo_engine_block_reverse_input_string(nmo_engine_block_t *block, int input)
 {
     if (block == NULL) return;
     eng_param_t *source = input_source(block, input, true);
-    if (source == NULL || source->data == NULL || memchr(source->data, '\0', source->size) == NULL) return;
-    char *text = (char *)source->data;
+    if (source == NULL || eng_param_value(block->engine, source)->data == NULL || memchr(eng_param_value(block->engine, source)->data, '\0', eng_param_value(block->engine, source)->size) == NULL) return;
+    char *text = (char *)eng_param_value(block->engine, source)->data;
     size_t length = strlen(text);
     for (size_t i = 0; i < length / 2u; i++) {
         char value = text[i];
