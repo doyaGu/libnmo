@@ -35,6 +35,7 @@
 #include "format/nmo_data.h"
 #include "format/nmo_chunk.h"
 #include "format/nmo_chunk_api.h"
+#include "../format/chunk_serialization_internal.h"
 #include "format/nmo_object.h"
 #include "format/nmo_manager.h"
 #include "format/nmo_manager_registry.h"
@@ -290,6 +291,7 @@ static nmo_status_t save_report_progress(nmo_serializer_t *ctx,
 }
 
 static nmo_status_t save_get_chunk_size(nmo_chunk_t *chunk, nmo_arena_t *arena, size_t *out_size) {
+    (void)arena;
     if (out_size == NULL) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR, "Invalid chunk size output pointer");
     }
@@ -299,15 +301,7 @@ static nmo_status_t save_get_chunk_size(nmo_chunk_t *chunk, nmo_arena_t *arena, 
         NMO_RETURN_OK();
     }
 
-    void *serialized = NULL;
-    size_t serialized_size = 0;
-    nmo_status_t result = nmo_chunk_serialize(chunk, &serialized, &serialized_size, arena);
-    if (result != NMO_OK) {
-        return result;
-    }
-
-    *out_size = serialized_size;
-    NMO_RETURN_OK();
+    return nmo_chunk_measure_version1(chunk, out_size);
 }
 
 static nmo_status_t save_compute_manager_data_size(nmo_serializer_t *ctx, size_t *out_size) {
@@ -327,10 +321,10 @@ static nmo_status_t save_compute_manager_data_size(nmo_serializer_t *ctx, size_t
         const nmo_manager_data_t *mgr = &ctx->manager_entries[i];
         size_t chunk_size = 0;
 
-        if (mgr->data_size > 0) {
-            chunk_size = mgr->data_size;
-        } else if (mgr->chunk != NULL) {
+        if (mgr->chunk != NULL) {
             NMO_RETURN_IF_ERROR(save_get_chunk_size(mgr->chunk, save_scratch(ctx), &chunk_size));
+        } else if (mgr->data_size > 0) {
+            chunk_size = mgr->data_size;
         }
 
         size_t entry_size = 0;
@@ -356,11 +350,13 @@ static nmo_status_t save_fill_file_indices(nmo_serializer_t *ctx,
     }
 
     size_t header_size = (file_version >= 5) ? 64u : 32u;
+    size_t data_leading_bytes = (file_version < 8u) ? 8u : 0u;
     size_t manager_data_size = 0;
     NMO_RETURN_IF_ERROR(save_compute_manager_data_size(ctx, &manager_data_size));
 
     size_t offset = 0;
     if (!nmo_safe_add_size(header_size, header1_unpack_size, &offset) ||
+        !nmo_safe_add_size(offset, data_leading_bytes, &offset) ||
         !nmo_safe_add_size(offset, manager_data_size, &offset)) {
         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR, "File index base offset overflow");
     }
@@ -1293,9 +1289,10 @@ static nmo_status_t save_serialize_objects(nmo_serializer_t *ctx) {
                             obj->id, residue_ids_unknown);
                 }
                 if (fidelity_status != NMO_OK) {
-                    nmo_log(ctx->logger, NMO_LOG_WARN,
+                    nmo_log(ctx->logger, NMO_LOG_ERROR,
                             "    Could not keep the unmodeled content of object %u (code=%d)",
                             obj->id, fidelity_status);
+                    return SAVE_ERR(fidelity_status, "Failed to preserve unmodeled object residue");
                 }
             }
             /* Clear file_context pointers that refer to scratch-arena memory.

@@ -266,8 +266,17 @@ static bool parse_sections(const nmo_chunk_t *chunk, nmo_arena_t *arena, section
         const uint32_t next = data[pos + 1];
         const size_t end = (next > pos + 1 && next <= total) ? next : total;
         if (out->count == capacity) {
-            const size_t new_capacity = capacity == 0 ? 16 : capacity * 2;
-            section_t *grown = nmo_arena_alloc(arena, new_capacity * sizeof(section_t), _Alignof(section_t));
+            size_t new_capacity = 0;
+            size_t alloc_bytes = 0;
+            if (capacity == 0) {
+                new_capacity = 16;
+            } else if (!nmo_safe_mul_size(capacity, 2u, &new_capacity)) {
+                return false;
+            }
+            if (!nmo_safe_mul_size(new_capacity, sizeof(section_t), &alloc_bytes)) {
+                return false;
+            }
+            section_t *grown = nmo_arena_alloc(arena, alloc_bytes, _Alignof(section_t));
             if (grown == NULL) return false;
             if (out->count > 0) memcpy(grown, out->items, out->count * sizeof(section_t));
             out->items = grown;
@@ -632,9 +641,17 @@ nmo_status_t nmo_chunk_merge_residue(
         target, original, canonical, &t_sections, &o_sections, &c_sections, arena);
 
     /* Collect the residue. */
+    size_t frag_alloc_bytes = 0;
+    if (o_sections.count > 0 &&
+        !nmo_safe_mul_size(o_sections.count, sizeof(fragment_t), &frag_alloc_bytes)) {
+        return NMO_ERR_NOMEM;
+    }
     fragment_t *fragments = o_sections.count > 0
-        ? nmo_arena_alloc(arena, o_sections.count * sizeof(fragment_t), _Alignof(fragment_t))
+        ? nmo_arena_alloc(arena, frag_alloc_bytes, _Alignof(fragment_t))
         : NULL;
+    if (o_sections.count > 0 && fragments == NULL) {
+        return NMO_ERR_NOMEM;
+    }
     size_t fragment_count = 0;
     for (size_t i = 0; i < o_sections.count; ++i) {
         const section_t *o = &o_sections.items[i];
@@ -668,25 +685,48 @@ nmo_status_t nmo_chunk_merge_residue(
     const uint32_t *o_data = chunk_words(original);
     size_t total_out = target->data.count;
     for (size_t i = 0; i < fragment_count; ++i) {
-        total_out += fragments[i].source_end - fragments[i].source_start;
+        const size_t frag_len = fragments[i].source_end - fragments[i].source_start;
+        if (!nmo_safe_add_size(total_out, frag_len, &total_out)) {
+            return NMO_ERR_NOMEM;
+        }
     }
-    const size_t max_sections = t_sections.count + fragment_count;
-    uint32_t *out = nmo_arena_alloc(arena, total_out * sizeof(uint32_t), _Alignof(uint32_t));
-    size_t *section_new_start = nmo_arena_alloc(arena, max_sections * sizeof(size_t), _Alignof(size_t));
-    size_t *output_starts = nmo_arena_alloc(arena, max_sections * sizeof(size_t), _Alignof(size_t));
-    entry_list_t id_entries = {nmo_arena_alloc(
-        arena, (target->ids.count + original->ids.count + 2u) * sizeof(id_entry_t),
-        _Alignof(id_entry_t)), 0};
-    entry_list_t ref_entries = {nmo_arena_alloc(
-        arena, (target->chunk_refs.count + original->chunk_refs.count + 1u) * sizeof(id_entry_t),
-        _Alignof(id_entry_t)), 0};
-    entry_list_t manager_entries = {nmo_arena_alloc(
-        arena, (target->managers.count + original->managers.count + 1u) * sizeof(id_entry_t),
-        _Alignof(id_entry_t)), 0};
-    if (out == NULL || section_new_start == NULL || output_starts == NULL ||
-        id_entries.items == NULL || ref_entries.items == NULL || manager_entries.items == NULL) {
+    size_t max_sections = 0;
+    size_t id_cap = 0;
+    size_t ref_cap = 0;
+    size_t man_cap = 0;
+    size_t out_bytes = 0;
+    size_t sec_bytes = 0;
+    size_t id_bytes = 0;
+    size_t ref_bytes = 0;
+    size_t man_bytes = 0;
+    if (!nmo_safe_add_size(t_sections.count, fragment_count, &max_sections) ||
+        !nmo_safe_add_size(target->ids.count, original->ids.count, &id_cap) ||
+        !nmo_safe_add_size(id_cap, 2u, &id_cap) ||
+        !nmo_safe_add_size(target->chunk_refs.count, original->chunk_refs.count, &ref_cap) ||
+        !nmo_safe_add_size(ref_cap, 1u, &ref_cap) ||
+        !nmo_safe_add_size(target->managers.count, original->managers.count, &man_cap) ||
+        !nmo_safe_add_size(man_cap, 1u, &man_cap) ||
+        !nmo_safe_mul_size(total_out, sizeof(uint32_t), &out_bytes) ||
+        !nmo_safe_mul_size(max_sections, sizeof(size_t), &sec_bytes) ||
+        !nmo_safe_mul_size(id_cap, sizeof(id_entry_t), &id_bytes) ||
+        !nmo_safe_mul_size(ref_cap, sizeof(id_entry_t), &ref_bytes) ||
+        !nmo_safe_mul_size(man_cap, sizeof(id_entry_t), &man_bytes)) {
         return NMO_ERR_NOMEM;
     }
+
+    uint32_t *out = nmo_arena_alloc(arena, out_bytes, _Alignof(uint32_t));
+    size_t *section_new_start = nmo_arena_alloc(arena, sec_bytes, _Alignof(size_t));
+    size_t *output_starts = nmo_arena_alloc(arena, sec_bytes, _Alignof(size_t));
+    uint8_t *frag_used = nmo_arena_alloc(arena, fragment_count, 1);
+    entry_list_t id_entries = {nmo_arena_alloc(arena, id_bytes, _Alignof(id_entry_t)), 0};
+    entry_list_t ref_entries = {nmo_arena_alloc(arena, ref_bytes, _Alignof(id_entry_t)), 0};
+    entry_list_t manager_entries = {nmo_arena_alloc(arena, man_bytes, _Alignof(id_entry_t)), 0};
+    if (out == NULL || section_new_start == NULL || output_starts == NULL ||
+        frag_used == NULL || id_entries.items == NULL ||
+        ref_entries.items == NULL || manager_entries.items == NULL) {
+        return NMO_ERR_NOMEM;
+    }
+    memset(frag_used, 0, fragment_count);
 
     size_t out_pos = 0;
     size_t output_count = 0;
@@ -700,20 +740,22 @@ nmo_status_t nmo_chunk_merge_residue(
         out_pos += length;
         for (size_t f = 0; f < fragment_count; ++f) {
             const fragment_t *frag = &fragments[f];
-            if (frag->whole_section || frag->target_id != t->id) continue;
+            if (frag->whole_section || frag_used[f] || frag->target_id != t->id) continue;
             copy_fragment(frag, original, o_data, original_to_target, out, out_pos,
                           &id_entries, &ref_entries, &manager_entries);
             out_pos += frag->source_end - frag->source_start;
+            frag_used[f] = 1u;
             stats.tails_kept++;
         }
     }
     for (size_t f = 0; f < fragment_count; ++f) {
         const fragment_t *frag = &fragments[f];
-        if (!frag->whole_section) continue;
+        if (!frag->whole_section || frag_used[f]) continue;
         output_starts[output_count++] = out_pos;
         copy_fragment(frag, original, o_data, original_to_target, out, out_pos,
                       &id_entries, &ref_entries, &manager_entries);
         out_pos += frag->source_end - frag->source_start;
+        frag_used[f] = 1u;
         stats.sections_kept++;
     }
 
@@ -728,20 +770,39 @@ nmo_status_t nmo_chunk_merge_residue(
     collect_moved_entries(&target->chunk_refs, &t_sections, section_new_start, &ref_entries);
     collect_moved_entries(&target->managers, &t_sections, section_new_start, &manager_entries);
 
-    /* Install the result. */
-    nmo_status_t status = nmo_chunk_array_resize(&target->data, target->arena, sizeof(uint32_t), out_pos);
+    /* Stage new buffers before committing to target so failure leaves target intact. */
+    nmo_chunk_t staged = *target;
+    memset(&staged.data, 0, sizeof(staged.data));
+    memset(&staged.ids, 0, sizeof(staged.ids));
+    memset(&staged.chunk_refs, 0, sizeof(staged.chunk_refs));
+    memset(&staged.managers, 0, sizeof(staged.managers));
+    memset(&staged.chunks, 0, sizeof(staged.chunks));
+    staged.parser_state = NULL;
+
+    nmo_status_t status = nmo_chunk_array_resize(&staged.data, target->arena, sizeof(uint32_t), out_pos);
     if (status != NMO_OK) return status;
-    memcpy(target->data.data, out, out_pos * sizeof(uint32_t));
-    NMO_RETURN_IF_ERROR(install_entries(target, &target->ids, &id_entries));
-    NMO_RETURN_IF_ERROR(install_entries(target, &target->chunk_refs, &ref_entries));
-    NMO_RETURN_IF_ERROR(install_entries(target, &target->managers, &manager_entries));
-    if (target->ids.count > 0) target->chunk_options |= NMO_CHUNK_OPTION_IDS;
-    if (target->chunk_refs.count > 0) target->chunk_options |= NMO_CHUNK_OPTION_CHN;
-    if (target->managers.count > 0) target->chunk_options |= NMO_CHUNK_OPTION_MAN;
+    if (out_pos > 0) {
+        memcpy(staged.data.data, out, out_pos * sizeof(uint32_t));
+    }
+    NMO_RETURN_IF_ERROR(install_entries(&staged, &staged.ids, &id_entries));
+    NMO_RETURN_IF_ERROR(install_entries(&staged, &staged.chunk_refs, &ref_entries));
+    NMO_RETURN_IF_ERROR(install_entries(&staged, &staged.managers, &manager_entries));
+    if (staged.ids.count > 0) staged.chunk_options |= NMO_CHUNK_OPTION_IDS;
+    if (staged.chunk_refs.count > 0) staged.chunk_options |= NMO_CHUNK_OPTION_CHN;
+    if (staged.managers.count > 0) staged.chunk_options |= NMO_CHUNK_OPTION_MAN;
     /* Sub-chunks carried over join the chunk's list of sub-chunks, read from
        the data as a loaded chunk has them. */
     if (carried_refs > 0) {
-        NMO_RETURN_IF_ERROR(nmo_chunk_rebuild_sub_chunks(target));
+        NMO_RETURN_IF_ERROR(nmo_chunk_rebuild_sub_chunks(&staged));
+    }
+
+    target->data = staged.data;
+    target->ids = staged.ids;
+    target->chunk_refs = staged.chunk_refs;
+    target->managers = staged.managers;
+    target->chunk_options = staged.chunk_options;
+    if (carried_refs > 0) {
+        target->chunks = staged.chunks;
     }
     nmo_chunk_close(target);
 
