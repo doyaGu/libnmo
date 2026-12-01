@@ -12,6 +12,7 @@
 #include "../../kernel/object/manager.h"
 #include "../../kernel/entity3d/transform.h"
 #include "engine/nmo_engine_sound.h"
+#include "object/builtin/nmo_sound_schemas.h"
 
 typedef struct eng_listener_settings {
     float distance_factor, doppler_factor, global_gain;
@@ -35,7 +36,8 @@ typedef struct eng_sound_manager_ref {
     void *state;
 } eng_sound_manager_ref_t;
 
-/* A sound as the engine plays it: no audio, its position in time and its settings. */
+/* A CKWaveSound's playback as the module keeps it; its settings (gain, pitch, pan, priority,
+   type, loop, cones, distances, position) are the world's CKWaveSound (eng_sound_state) */
 typedef struct eng_sound {
     nmo_object_id_t id;
     eng_sound_manager_ref_t manager; /* CKWaveSound caches its manager when created. */
@@ -45,21 +47,11 @@ typedef struct eng_sound {
     float fade_left;  /* ms of fade out before it stops; 0 when not stopping */
     float fade_out;   /* the fade out's whole length */
     float fade_in;    /* ms of the fade in, from the start */
-    float gain, pitch, pan, equalization;
+    float equalization; /* CKWaveSound's 2D EQ, which no file holds */
     uint32_t source_generation;
     uint32_t starts;
     bool playing;
     bool paused;
-    bool loop;
-    bool no_duplicate;
-    /* CKWaveSound's 3D settings */
-    uint32_t type;               /* CK_WAVESOUND_TYPE */
-    float priority;
-    float cone[3];               /* inside and outside angles (degrees), outside gain */
-    float min_distance, max_distance;
-    bool mute_after_max;
-    nmo_object_id_t attached;    /* PositionSound's object; 0 for the world */
-    float place[3], heading[3]; /* PositionSound's position and direction, in the attached object's space */
     float old_place[3]; /* m_OldPosition: the world position the last frame's update left */
     float velocity[3];  /* what the sound manager set as the source's velocity */
 } eng_sound_t;
@@ -125,6 +117,19 @@ typedef struct eng_audio {
 nmo_status_t eng_register_sound_lifecycle(nmo_engine_t *engine);
 /* The engine's state of sound `id`; NULL when `id` is no CKWaveSound. */
 eng_sound_t *eng_sound(nmo_engine_t *engine, nmo_object_id_t id);
+/* The world's CKWaveSound of `id`, its settings, to read; NULL for none (or a destroyed one) */
+const nmo_wavesound_state_t *eng_sound_state(const nmo_engine_t *engine, nmo_object_id_t id);
+/* The same, to write; a sound whose settings change saves them (its DATA2 section) */
+nmo_wavesound_state_t *eng_sound_state_mut(nmo_engine_t *engine, nmo_object_id_t id);
+/* CKWaveSound::GetPitch: the state's, 1 for none above 0 */
+float eng_sound_pitch(const nmo_wavesound_state_t *state);
+/* CKWaveSound::GetType: its type bits, a background sound for none */
+uint32_t eng_sound_type(const nmo_wavesound_state_t *state);
+/* The object PositionSound attached the sound to; 0 for the world */
+nmo_object_id_t eng_sound_attached(const nmo_engine_t *engine, nmo_object_id_t id);
+bool eng_sound_set_attached(nmo_engine_t *engine, nmo_object_id_t id, nmo_object_id_t entity);
+/* A state flag (CK_WAVESOUND_LOOPED, ...) on or off */
+bool eng_sound_set_flag(nmo_engine_t *engine, nmo_object_id_t id, uint32_t flag, bool on);
 /* CKWaveSound::Copy keeps the original's manager across a manager switch. */
 bool eng_copy_sound_manager(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy);
 /* The sound's own manager supplies its listener, even when another manager is active. */

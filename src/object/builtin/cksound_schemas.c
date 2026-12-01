@@ -242,6 +242,30 @@ NMO_DEFINE_OBJECT_STAGED_SERIALIZE(nmo_sound)
  * CKWaveSound
  * ============================================================================= */
 
+/* CKWaveSound's constructor: a background sound at full gain and pitch, priority 0.5, open cones,
+   heard from 1 to 100 units, facing +Z, attached to nothing */
+static void nmo_wavesound_ck_defaults(nmo_wavesound_state_t *state)
+{
+    state->has_data2 = 0;
+    state->state_flags = CK_WAVESOUND_BACKGROUND;
+    state->priority = 0.5f;
+    state->gain = 1.0f;
+    state->pan = 0.0f;
+    state->pitch = 1.0f;
+    state->cone_in_angle = 360.0f;
+    state->cone_out_angle = 360.0f;
+    state->cone_out_gain = 1.0f;
+    state->min_distance = 1.0f;
+    state->max_distance = 100.0f;
+    state->distance_behavior = 0;
+    state->attached_object = nmo_ref_from_raw(NMO_OBJECT_ID_NONE);
+    state->position = (nmo_vector_t){0.0f, 0.0f, 0.0f};
+    state->direction = (nmo_vector_t){0.0f, 0.0f, 1.0f};
+    memset(state->version2_reserved_words, 0, sizeof(state->version2_reserved_words));
+    memset(state->modern_reserved_words, 0, sizeof(state->modern_reserved_words));
+    memset(state->legacy_data2_words, 0, sizeof(state->legacy_data2_words));
+}
+
 static nmo_status_t nmo_wavesound_deserialize_internal(
     void *instance,
     nmo_chunk_t *chunk,
@@ -264,23 +288,8 @@ static nmo_status_t nmo_wavesound_deserialize_internal(
     out_state->wave_file_name = NULL;
     out_state->has_duration = 0;
     out_state->duration = 0;
-    out_state->has_data2 = 0;
-    out_state->state_flags = 0;
-    out_state->priority = 0.0f;
-    out_state->gain = 0.0f;
-    out_state->pan = 0.0f;
-    out_state->pitch = 0.0f;
-    out_state->cone_in_angle = 0.0f;
-    out_state->cone_out_angle = 0.0f;
-    out_state->cone_out_gain = 0.0f;
-    out_state->min_distance = 0.0f;
-    out_state->max_distance = 0.0f;
-    out_state->distance_behavior = 0;
-    out_state->attached_object = nmo_ref_from_raw(NMO_OBJECT_ID_NONE);
-    out_state->position = (nmo_vector_t){0.0f, 0.0f, 0.0f};
-    out_state->direction = (nmo_vector_t){0.0f, 0.0f, 0.0f};
-    memset(out_state->legacy_data2_words, 0,
-           sizeof(out_state->legacy_data2_words));
+    /* Without a DATA2 section the settings are CKWaveSound's constructor's */
+    nmo_wavesound_ck_defaults(out_state);
 
     size_t section_dwords = 0u;
     nmo_status_t seek_result = nmo_chunk_seek_identifier_with_size(
@@ -774,8 +783,7 @@ NMO_DEFINE_OBJECT_LAYOUT_OPS(sound, nmo_sound_layout)
 
 static void nmo_wavesound_set_defaults(void *instance)
 {
-    nmo_wavesound_state_t *state = instance;
-    state->attached_object = nmo_ref_from_raw(NMO_OBJECT_ID_NONE);
+    nmo_wavesound_ck_defaults(instance);
 }
 
 /* Word 8 of the pre-version-2 DATA2 block holds the loop mode, which the

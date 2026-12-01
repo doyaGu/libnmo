@@ -98,7 +98,8 @@ static void motor_sound_band(nmo_engine_block_t *b, eng_sound_t *sound, const mo
         return;
     }
     *pitch = motor_map(speed, band->pitch_max, band->pitch_min, band->speed_max, band->speed_min);
-    sound->pitch = *pitch;
+    nmo_wavesound_state_t *state = eng_sound_state_mut(b->engine, sound->id);
+    if (state != NULL) state->pitch = *pitch;
     if (speed < band->fade_in) {
         *volume = motor_map(speed, 0.0f, 1.0f, band->speed_min, band->fade_in);
     } else if (speed <= band->fade_out) {
@@ -106,9 +107,10 @@ static void motor_sound_band(nmo_engine_block_t *b, eng_sound_t *sound, const mo
     } else {
         *volume = motor_map(speed, 0.0f, 1.0f, band->speed_max, band->fade_out);
     }
-    sound->gain = (float)((double)tt->motor_volume * tt->motor_global_volume * *volume);
+    state = eng_sound_state_mut(b->engine, sound->id);
+    if (state != NULL) state->gain = (float)((double)tt->motor_volume * tt->motor_global_volume * *volume);
     if (!motor_sound_playing(sound)) {
-        eng_sound_play(b, sound, sound->loop, 0.0f);
+        eng_sound_play(b, sound, state != NULL && (state->state_flags & CK_WAVESOUND_LOOPED) != 0, 0.0f);
     }
 }
 
@@ -123,10 +125,11 @@ void nmo_engine_block_read_motor_gain(nmo_engine_block_t *block, int input)
 void nmo_engine_block_start_motor_sounds(nmo_engine_block_t *block, const nmo_object_id_t ids[3])
 {
     for (int i = 0; i < 3; i++) {
-        eng_sound_t *sound = eng_sound(block->engine, ids[i]);
-        if (sound != NULL) {
-            sound->loop = true;
-            sound->gain = 0.0f;
+        nmo_wavesound_state_t *state = eng_sound(block->engine, ids[i]) != NULL
+            ? eng_sound_state_mut(block->engine, ids[i]) : NULL;
+        if (state != NULL) {
+            state->state_flags |= CK_WAVESOUND_LOOPED;
+            state->gain = 0.0f;
         }
     }
     for (int i = 0; i < 3; i++) {

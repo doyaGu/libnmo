@@ -15,14 +15,15 @@
 bool nmo_engine_sound_get_settings(nmo_engine_t *engine, nmo_object_id_t id,
     nmo_engine_sound_settings_t *out)
 {
-    const eng_sound_t *sound = engine != NULL ? eng_sound(engine, id) : NULL;
-    if (sound == NULL) return false;
+    const nmo_wavesound_state_t *state = engine != NULL && eng_sound(engine, id) != NULL
+        ? eng_sound_state(engine, id) : NULL;
+    if (state == NULL) return false;
     if (out != NULL) {
         *out = (nmo_engine_sound_settings_t){
-            .pitch = sound->pitch,
-            .priority = sound->priority,
-            .cone = {sound->cone[0], sound->cone[1], sound->cone[2]},
-            .type = sound->type,
+            .pitch = eng_sound_pitch(state),
+            .priority = state->priority,
+            .cone = {state->cone_in_angle, state->cone_out_angle, state->cone_out_gain},
+            .type = eng_sound_type(state),
         };
     }
     return true;
@@ -60,76 +61,85 @@ bool nmo_engine_sound_resume(nmo_engine_t *engine, nmo_object_id_t id)
 bool nmo_engine_sound_read_control(nmo_engine_t *engine, nmo_object_id_t id,
     nmo_engine_sound_control_t control, float *value)
 {
-    const eng_sound_t *sound = engine != NULL ? eng_sound(engine, id) : NULL;
-    if (sound == NULL || value == NULL) {
+    const nmo_wavesound_state_t *state = engine != NULL && eng_sound(engine, id) != NULL
+        ? eng_sound_state(engine, id) : NULL;
+    if (state == NULL || value == NULL) {
         return false;
     }
     switch (control) {
-    case NMO_ENGINE_SOUND_GAIN: *value = sound->gain; return true;
-    case NMO_ENGINE_SOUND_PITCH: *value = sound->pitch; return true;
-    case NMO_ENGINE_SOUND_PAN: *value = sound->pan; return true;
-    case NMO_ENGINE_SOUND_PRIORITY: *value = sound->priority; return true;
+    case NMO_ENGINE_SOUND_GAIN: *value = state->gain; return true;
+    case NMO_ENGINE_SOUND_PITCH: *value = eng_sound_pitch(state); return true;
+    case NMO_ENGINE_SOUND_PAN: *value = state->pan; return true;
+    case NMO_ENGINE_SOUND_PRIORITY: *value = state->priority; return true;
     default: return false;
     }
+}
+
+/* A wave sound's settings to write, made the first time; NULL for no wave sound */
+static nmo_wavesound_state_t *settings_mut(nmo_engine_t *engine, nmo_object_id_t id)
+{
+    return engine != NULL && eng_sound(engine, id) != NULL ? eng_sound_state_mut(engine, id) : NULL;
 }
 
 void nmo_engine_sound_set_control(nmo_engine_t *engine, nmo_object_id_t id,
     nmo_engine_sound_control_t control, float value)
 {
-    eng_sound_t *sound = engine != NULL ? eng_sound(engine, id) : NULL;
-    if (sound == NULL) return;
+    nmo_wavesound_state_t *state = settings_mut(engine, id);
+    if (state == NULL) return;
     switch (control) {
-    case NMO_ENGINE_SOUND_GAIN: sound->gain = value; break;
-    case NMO_ENGINE_SOUND_PITCH: sound->pitch = value; break;
-    case NMO_ENGINE_SOUND_PAN: sound->pan = value; break;
-    case NMO_ENGINE_SOUND_PRIORITY: sound->priority = value; break;
+    case NMO_ENGINE_SOUND_GAIN: state->gain = value; break;
+    case NMO_ENGINE_SOUND_PITCH: state->pitch = value; break;
+    case NMO_ENGINE_SOUND_PAN: state->pan = value; break;
+    case NMO_ENGINE_SOUND_PRIORITY: state->priority = value; break;
     }
 }
 
 void nmo_engine_sound_attach(nmo_engine_t *engine, nmo_object_id_t id, nmo_object_id_t entity)
 {
-    eng_sound_t *sound = engine != NULL ? eng_sound(engine, id) : NULL;
-    if (sound != NULL) sound->attached = entity;
+    if (engine != NULL && eng_sound(engine, id) != NULL) eng_sound_set_attached(engine, id, entity);
 }
 
 void nmo_engine_sound_set_pose(nmo_engine_t *engine, nmo_object_id_t id,
     const float position[3], const float direction[3])
 {
-    eng_sound_t *sound = engine != NULL ? eng_sound(engine, id) : NULL;
-    if (sound == NULL || position == NULL || direction == NULL) return;
-    memcpy(sound->place, position, sizeof(sound->place));
-    memcpy(sound->heading, direction, sizeof(sound->heading));
+    if (position == NULL || direction == NULL) return;
+    nmo_wavesound_state_t *state = settings_mut(engine, id);
+    if (state == NULL) return;
+    state->position = (nmo_vector_t){position[0], position[1], position[2]};
+    state->direction = (nmo_vector_t){direction[0], direction[1], direction[2]};
 }
 
 void nmo_engine_sound_set_cone(nmo_engine_t *engine, nmo_object_id_t id,
     float inner, float outer, float outside_gain)
 {
-    eng_sound_t *sound = engine != NULL ? eng_sound(engine, id) : NULL;
-    if (sound == NULL) return;
-    sound->cone[2] = outside_gain;
-    sound->cone[0] = inner;
-    sound->cone[1] = outer;
+    nmo_wavesound_state_t *state = settings_mut(engine, id);
+    if (state == NULL) return;
+    state->cone_out_gain = outside_gain;
+    state->cone_in_angle = inner;
+    state->cone_out_angle = outer;
 }
 
 void nmo_engine_sound_set_min_distance(nmo_engine_t *engine, nmo_object_id_t id, float distance)
 {
-    eng_sound_t *sound = engine != NULL ? eng_sound(engine, id) : NULL;
-    if (sound != NULL) sound->min_distance = distance;
+    nmo_wavesound_state_t *state = settings_mut(engine, id);
+    if (state != NULL) state->min_distance = distance;
 }
 
 void nmo_engine_sound_set_max_distance(nmo_engine_t *engine, nmo_object_id_t id,
     float distance, bool mute_after_max)
 {
-    eng_sound_t *sound = engine != NULL ? eng_sound(engine, id) : NULL;
-    if (sound == NULL) return;
-    sound->max_distance = distance;
-    sound->mute_after_max = mute_after_max;
+    nmo_wavesound_state_t *state = settings_mut(engine, id);
+    if (state == NULL) return;
+    state->max_distance = distance;
+    state->distance_behavior = mute_after_max ? 1u : 0u;
 }
 
 void nmo_engine_sound_set_type(nmo_engine_t *engine, nmo_object_id_t id, uint32_t type)
 {
-    eng_sound_t *sound = engine != NULL ? eng_sound(engine, id) : NULL;
-    if (sound != NULL) sound->type = type & CK_WAVESOUND_ALLTYPE;
+    nmo_wavesound_state_t *state = settings_mut(engine, id);
+    if (state != NULL) {
+        state->state_flags = (state->state_flags & ~(uint32_t)CK_WAVESOUND_ALLTYPE) | (type & CK_WAVESOUND_ALLTYPE);
+    }
 }
 
 void nmo_engine_block_play_sound_instance(nmo_engine_block_t *block, nmo_object_id_t id,

@@ -230,6 +230,13 @@ static int32_t cell_int(engine_fixture_t *f, nmo_object_id_t array, int32_t row,
                : -1;
 }
 
+/* Whether the world's CKWaveSound of `id` loops (CK_WAVESOUND_LOOPED) */
+static bool looped(engine_fixture_t *f, nmo_object_id_t id)
+{
+    const nmo_wavesound_state_t *state = eng_sound_state(f->engine, id);
+    return state != NULL && (state->state_flags & CK_WAVESOUND_LOOPED) != 0;
+}
+
 TEST(engine_tt, load_database_fills_the_array_of_its_name)
 {
     write_database("tt.tdb");
@@ -2938,10 +2945,10 @@ TEST(engine_tt, motor_sound_plays_the_bands_of_the_loaded_settings)
     ASSERT_FLOAT_EQ(0.5f, out_float(&f, motor, 1), 1e-6f);
     ASSERT_FLOAT_EQ(0.0f, out_float(&f, motor, 3), 0.0f);
     const eng_sound_t *low = eng_sound(f.engine, sounds[0]);
-    ASSERT_TRUE(low->playing && low->loop);
-    ASSERT_FLOAT_EQ(0.2f, low->gain, 1e-6f); /* 0.5 x 0.8 x 0.5 */
+    ASSERT_TRUE(low->playing && looped(&f, sounds[0]));
+    ASSERT_FLOAT_EQ(0.2f, eng_sound_state(f.engine, sounds[0])->gain, 1e-6f); /* 0.5 x 0.8 x 0.5 */
     ASSERT_FALSE(eng_sound(f.engine, sounds[1])->playing); /* started silent, then stopped */
-    ASSERT_TRUE(eng_sound(f.engine, sounds[1])->loop);
+    ASSERT_TRUE(looped(&f, sounds[1]));
 
     const float faster = 15.0f;
     ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, speed_source, &faster, sizeof(faster)));
@@ -2951,11 +2958,11 @@ TEST(engine_tt, motor_sound_plays_the_bands_of_the_loaded_settings)
     ASSERT_FLOAT_EQ(2.0f, out_float(&f, motor, 2), 1e-6f);
     ASSERT_FLOAT_EQ(1.0f, out_float(&f, motor, 3), 0.0f);
     ASSERT_TRUE(eng_sound(f.engine, sounds[1])->playing);
-    ASSERT_FLOAT_EQ(0.4f, eng_sound(f.engine, sounds[1])->gain, 1e-6f);
+    ASSERT_FLOAT_EQ(0.4f, eng_sound_state(f.engine, sounds[1])->gain, 1e-6f);
     /* The default third band fades out from 0: 1 - 15/20 */
     ASSERT_FLOAT_EQ(1.25f, out_float(&f, motor, 4), 1e-6f);
     ASSERT_FLOAT_EQ(0.25f, out_float(&f, motor, 5), 1e-6f);
-    ASSERT_FLOAT_EQ(1.25f, eng_sound(f.engine, sounds[2])->pitch, 1e-6f);
+    ASSERT_FLOAT_EQ(1.25f, eng_sound_state(f.engine, sounds[2])->pitch, 1e-6f);
     ASSERT_TRUE(nmo_engine_behavior_is_active(f.engine, motor));
     fixture_end(&f);
 }
@@ -3048,11 +3055,11 @@ TEST(engine_tt, toolbox_checkpoint_replays_time_texture_residency_and_motor_soun
         ASSERT_FLOAT_EQ(alternate ? 54.0f : 46.0f, out_float(&f, timer, 0), 0.0f);
         size_t band = alternate ? 2u : 0u;
         const eng_sound_t *sound = eng_sound(f.engine, sounds[band]);
-        ASSERT_TRUE(sound->playing && sound->loop);
+        ASSERT_TRUE(sound->playing && looped(&f, sounds[band]));
         ASSERT_FALSE(nmo_engine_sound_is_playing(f.engine, sounds[alternate ? 0 : 2]));
         ASSERT_FLOAT_EQ(alternate ? 1.25f : 0.8f, out_float(&f, motor, 2 * band), 1e-6f);
         ASSERT_FLOAT_EQ(alternate ? 0.25f : 0.8f, out_float(&f, motor, 2 * band + 1), 1e-6f);
-        ASSERT_FLOAT_EQ(alternate ? 0.05f : 0.64f, sound->gain, 1e-6f);
+        ASSERT_FLOAT_EQ(alternate ? 0.05f : 0.64f, eng_sound_state(f.engine, sounds[band])->gain, 1e-6f);
         ASSERT_EQ(alternate ? 2u : 1u, sound->starts);
     }
 #ifdef NMO_HAS_CHECKPOINTS

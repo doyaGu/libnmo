@@ -1476,7 +1476,8 @@ static nmo_status_t op_get_gain(nmo_engine_t *engine, eng_param_t *src1, eng_par
 {
     (void)src2;
     const eng_sound_t *sound = param_sound(engine, src1);
-    return sound != NULL ? write_float(engine, out, sound->gain) : NMO_OK;
+    const nmo_wavesound_state_t *state = sound != NULL ? eng_sound_state(engine, sound->id) : NULL;
+    return state != NULL ? write_float(engine, out, state->gain) : NMO_OK;
 }
 
 static nmo_status_t op_get_pitch(nmo_engine_t *engine, eng_param_t *src1, eng_param_t *src2,
@@ -1484,7 +1485,8 @@ static nmo_status_t op_get_pitch(nmo_engine_t *engine, eng_param_t *src1, eng_pa
 {
     (void)src2;
     const eng_sound_t *sound = param_sound(engine, src1);
-    return sound != NULL ? write_float(engine, out, sound->pitch) : NMO_OK;
+    const nmo_wavesound_state_t *state = sound != NULL ? eng_sound_state(engine, sound->id) : NULL;
+    return state != NULL ? write_float(engine, out, eng_sound_pitch(state)) : NMO_OK;
 }
 
 static nmo_status_t op_get_pan(nmo_engine_t *engine, eng_param_t *src1, eng_param_t *src2,
@@ -1492,7 +1494,8 @@ static nmo_status_t op_get_pan(nmo_engine_t *engine, eng_param_t *src1, eng_para
 {
     (void)src2;
     const eng_sound_t *sound = param_sound(engine, src1);
-    return sound != NULL ? write_float(engine, out, sound->pan) : NMO_OK;
+    const nmo_wavesound_state_t *state = sound != NULL ? eng_sound_state(engine, sound->id) : NULL;
+    return state != NULL ? write_float(engine, out, state->pan) : NMO_OK;
 }
 
 /* CKTimeGetPlayedMS */
@@ -1526,7 +1529,8 @@ static nmo_status_t op_is_looping(nmo_engine_t *engine, eng_param_t *src1, eng_p
 {
     (void)src2;
     const eng_sound_t *sound = param_sound(engine, src1);
-    return sound != NULL ? write_u32(engine, out, sound->loop ? 1u : 0u) : NMO_OK;
+    const nmo_wavesound_state_t *state = sound != NULL ? eng_sound_state(engine, sound->id) : NULL;
+    return state != NULL ? write_u32(engine, out, (state->state_flags & CK_WAVESOUND_LOOPED) != 0 ? 1u : 0u) : NMO_OK;
 }
 
 /* CKStringGetSoundFileNameWaveSound: the file it plays */
@@ -1724,8 +1728,11 @@ static nmo_status_t op_get_sound_distance(nmo_engine_t *engine, eng_param_t *src
     if (index < 0) {
         return NMO_OK;
     }
-    int32_t ref = sound->attached != 0 ? eng_entity_index(engine, sound->attached) : -1;
-    const eng_vector_t place = {sound->place[0], sound->place[1], sound->place[2]};
+    const nmo_wavesound_state_t *state = eng_sound_state(engine, sound->id);
+    if (state == NULL) return NMO_OK;
+    const nmo_object_id_t attached = eng_sound_attached(engine, sound->id);
+    int32_t ref = attached != 0 ? eng_entity_index(engine, attached) : -1;
+    const eng_vector_t place = {state->position.x, state->position.y, state->position.z};
     eng_vector_t v;
     eng_entity_transform(engine, index, &v, &place, ref);
     const double x = v.x, y = v.y, z = v.z;

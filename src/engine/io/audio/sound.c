@@ -15,6 +15,56 @@
 #include <string.h>
 
 /* The engine's state of sound `id`, made the first time; NULL when `id` is no CKWaveSound. */
+const nmo_wavesound_state_t *eng_sound_state(const nmo_engine_t *engine, nmo_object_id_t id)
+{
+    return id != 0 && !eng_destroyed(engine, id) && nmo_world_class(engine->world, id) == NMO_CID_WAVESOUND
+        ? nmo_world_get(engine->world, id, NMO_CID_WAVESOUND) : NULL;
+}
+
+nmo_wavesound_state_t *eng_sound_state_mut(nmo_engine_t *engine, nmo_object_id_t id)
+{
+    nmo_wavesound_state_t *state = eng_sound_state(engine, id) != NULL
+        ? nmo_world_get_mut(engine->world, id, NMO_CID_WAVESOUND) : NULL;
+    if (state != NULL) state->has_data2 = 1;
+    return state;
+}
+
+float eng_sound_pitch(const nmo_wavesound_state_t *state)
+{
+    return state->pitch > 0.0f ? state->pitch : 1.0f;
+}
+
+uint32_t eng_sound_type(const nmo_wavesound_state_t *state)
+{
+    return (state->state_flags & CK_WAVESOUND_ALLTYPE) != 0 ? state->state_flags & CK_WAVESOUND_ALLTYPE
+                                                            : CK_WAVESOUND_BACKGROUND;
+}
+
+nmo_object_id_t eng_sound_attached(const nmo_engine_t *engine, nmo_object_id_t id)
+{
+    const nmo_wavesound_state_t *state = eng_sound_state(engine, id);
+    nmo_object_id_t attached = state != NULL ? nmo_world_ref(engine->world, id, &state->attached_object) : 0;
+    return attached != 0 && !eng_destroyed(engine, attached) ? attached : 0;
+}
+
+bool eng_sound_set_attached(nmo_engine_t *engine, nmo_object_id_t id, nmo_object_id_t entity)
+{
+    nmo_wavesound_state_t *state = eng_sound_state_mut(engine, id);
+    if (state == NULL) return false;
+    nmo_ref_t ref = nmo_ref_from_id(0);
+    if (entity != 0 && !nmo_world_ref_to(engine->world, id, entity, &ref)) return false;
+    state->attached_object = ref;
+    return true;
+}
+
+bool eng_sound_set_flag(nmo_engine_t *engine, nmo_object_id_t id, uint32_t flag, bool on)
+{
+    nmo_wavesound_state_t *state = eng_sound_state_mut(engine, id);
+    if (state == NULL) return false;
+    state->state_flags = on ? state->state_flags | flag : state->state_flags & ~flag;
+    return true;
+}
+
 eng_sound_t *eng_sound(nmo_engine_t *engine, nmo_object_id_t id)
 {
     if (id == 0 || eng_destroyed(engine, id)) return NULL;
@@ -37,30 +87,7 @@ eng_sound_t *eng_sound(nmo_engine_t *engine, nmo_object_id_t id)
     sound->id = id;
     sound->manager = eng_sound_manager(engine);
     sound->length = state != NULL && state->has_duration ? (float)state->duration : 0.0f;
-    /* CKWaveSound's settings as the file has them, else its defaults */
-    bool settings = state != NULL && state->has_data2;
-    sound->gain = settings ? state->gain : 1.0f;
     sound->equalization = 1.0f;
-    sound->pitch = settings && state->pitch > 0.0f ? state->pitch : 1.0f;
-    sound->pan = settings ? state->pan : 0.0f;
-    sound->type = settings && (state->state_flags & CK_WAVESOUND_ALLTYPE) != 0
-                      ? state->state_flags & CK_WAVESOUND_ALLTYPE
-                      : CK_WAVESOUND_BACKGROUND;
-    sound->no_duplicate = state != NULL && (state->state_flags & CK_WAVESOUND_NODUPLICATE) != 0;
-    sound->priority = settings ? state->priority : 0.5f;
-    sound->cone[0] = settings ? state->cone_in_angle : 360.0f;
-    sound->cone[1] = settings ? state->cone_out_angle : 360.0f;
-    sound->cone[2] = settings ? state->cone_out_gain : 1.0f;
-    sound->min_distance = settings ? state->min_distance : 1.0f;
-    sound->max_distance = settings ? state->max_distance : 100.0f;
-    sound->mute_after_max = settings && state->distance_behavior != 0;
-    if (settings) {
-        sound->attached = nmo_world_ref(engine->world, id, &state->attached_object);
-        memcpy(sound->place, &state->position, sizeof(sound->place));
-        memcpy(sound->heading, &state->direction, sizeof(sound->heading));
-    } else {
-        sound->heading[2] = 1.0f;
-    }
     /* CKSound's file name, else the one older wave sounds kept */
     if (state != NULL && state->base.file_name != NULL && state->base.file_name[0] != '\0') {
         eng_sound_set_file(engine, sound, state->base.file_name);
@@ -180,7 +207,8 @@ static void sounds_begin_frame(nmo_engine_t *engine, void *manager_state)
                 sound->playing = false;
             }
         }
-        if (!sound->loop && sound->position >= sound->length) {
+        const nmo_wavesound_state_t *state = eng_sound_state(engine, sound->id);
+        if ((state == NULL || !(state->state_flags & CK_WAVESOUND_LOOPED)) && sound->position >= sound->length) {
             sound->playing = false;
         }
     }
@@ -362,8 +390,9 @@ nmo_status_t eng_register_sound_lifecycle(nmo_engine_t *engine)
 uint32_t eng_sound_play_instance(nmo_engine_t *engine, const eng_sound_t *sound,
                                   float min_delay, const eng_sound_placement_t *placement)
 {
+    const nmo_wavesound_state_t *state = eng_sound_state(engine, sound->id);
     if (!engine->audio.sound_provider_active || sound->manager.service != &stock_sound_interface ||
-        sound->no_duplicate || sound->length <= 0.0f) {
+        state == NULL || (state->state_flags & CK_WAVESOUND_NODUPLICATE) != 0 || sound->length <= 0.0f) {
         return 0;
     }
     float now = (float)engine->time;
@@ -390,20 +419,21 @@ uint32_t eng_sound_play_instance(nmo_engine_t *engine, const eng_sound_t *sound,
         .key = ++engine->audio.instance_keys, .sound = sound->id, .file = file,
         .source_generation = sound->source_generation, .started_at = now,
         .length = sound->length, .gain = 1.0f,
-        .pitch = sound->pitch, .pan = sound->pan, .priority = sound->priority,
+        .pitch = eng_sound_pitch(state), .pan = state->pan, .priority = state->priority,
         .equalization = sound->equalization,
-        .cone = {sound->cone[0], sound->cone[1], sound->cone[2]},
-        .min_distance = sound->min_distance, .max_distance = sound->max_distance,
-        .mute_after_max = sound->mute_after_max,
+        .cone = {state->cone_in_angle, state->cone_out_angle, state->cone_out_gain},
+        .min_distance = state->min_distance, .max_distance = state->max_distance,
+        .mute_after_max = state->distance_behavior != 0,
         .placement = placement != NULL ? *placement : (eng_sound_placement_t){.background = true},
     };
     return instance->key;
 }
 
 /* The gain a sound plays at now: its own, through its fade in and out */
-static float eng_sound_gain(const eng_sound_t *sound)
+static float eng_sound_gain(const nmo_engine_t *engine, const eng_sound_t *sound)
 {
-    float gain = sound->gain;
+    const nmo_wavesound_state_t *state = eng_sound_state(engine, sound->id);
+    float gain = state != NULL ? state->gain : 1.0f;
     if (sound->fade_in > 0.0f && sound->position < sound->fade_in) {
         gain *= sound->position / sound->fade_in;
     }
@@ -457,15 +487,19 @@ static void eng_voice_place(nmo_engine_t *engine, const eng_sound_t *sound, nmo_
                             float global_gain)
 {
     voice->gain *= global_gain;
-    voice->type = sound->type;
-    voice->priority = sound->priority;
-    memcpy(voice->cone, sound->cone, sizeof(voice->cone));
-    voice->min_distance = sound->min_distance;
-    voice->max_distance = sound->max_distance;
-    voice->mute_after_max = sound->mute_after_max;
-    eng_vector_t position = {sound->place[0], sound->place[1], sound->place[2]};
-    eng_vector_t direction = {sound->heading[0], sound->heading[1], sound->heading[2]};
-    eng_place_voice(engine, voice, sound->attached, position, direction);
+    const nmo_wavesound_state_t *state = eng_sound_state(engine, sound->id);
+    if (state == NULL) return;
+    voice->type = eng_sound_type(state);
+    voice->priority = state->priority;
+    voice->cone[0] = state->cone_in_angle;
+    voice->cone[1] = state->cone_out_angle;
+    voice->cone[2] = state->cone_out_gain;
+    voice->min_distance = state->min_distance;
+    voice->max_distance = state->max_distance;
+    voice->mute_after_max = state->distance_behavior != 0;
+    eng_vector_t position = {state->position.x, state->position.y, state->position.z};
+    eng_vector_t direction = {state->direction.x, state->direction.y, state->direction.z};
+    eng_place_voice(engine, voice, eng_sound_attached(engine, sound->id), position, direction);
 }
 
 /*
@@ -482,11 +516,13 @@ static void sounds_end_frame(nmo_engine_t *engine, void *manager_state)
     const float seconds = engine->delta * 0.001f;
     for (size_t i = 0; i < engine->audio.sounds.count; i++) {
         eng_sound_t *sound = &engine->audio.sounds.data[i];
-        if (!sound->playing || sound->paused || (sound->type & 1u) != 0) {
+        const nmo_wavesound_state_t *state = eng_sound_state(engine, sound->id);
+        if (!sound->playing || sound->paused || state == NULL || (eng_sound_type(state) & 1u) != 0) {
             continue;
         }
-        eng_vector_t position = {sound->place[0], sound->place[1], sound->place[2]};
-        int32_t attached = sound->attached != 0 ? eng_entity_index(engine, sound->attached) : -1;
+        eng_vector_t position = {state->position.x, state->position.y, state->position.z};
+        nmo_object_id_t attached_id = eng_sound_attached(engine, sound->id);
+        int32_t attached = attached_id != 0 ? eng_entity_index(engine, attached_id) : -1;
         if (attached >= 0) {
             eng_vector_t local = position;
             eng_entity_transform(engine, attached, &position, &local, -1);
@@ -552,13 +588,16 @@ const nmo_engine_voice_t *nmo_engine_voices_with_tones(nmo_engine_t *engine, siz
     const float global_gain = eng_sound_listener_settings(engine)->global_gain;
     for (size_t i = 0; i < engine->audio.sounds.count; i++) {
         const eng_sound_t *sound = &engine->audio.sounds.data[i];
-        if (!sound->playing || sound->file == NULL) continue;
+        const nmo_wavesound_state_t *state = eng_sound_state(engine, sound->id);
+        if (!sound->playing || sound->file == NULL || state == NULL) continue;
         nmo_engine_voice_t *voice = append_voice(engine, out_tones != NULL, sound->equalization);
         if (voice == NULL) continue;
         *voice = (nmo_engine_voice_t){.key = sound->id, .sound = sound->id, .file = sound->file,
                                       .start = sound->starts, .position = sound->position,
-                                      .gain = eng_sound_gain(sound), .pitch = sound->pitch,
-                                      .pan = sound->pan, .loop = sound->loop, .paused = sound->paused};
+                                      .gain = eng_sound_gain(engine, sound), .pitch = eng_sound_pitch(state),
+                                      .pan = state->pan,
+                                      .loop = (state->state_flags & CK_WAVESOUND_LOOPED) != 0,
+                                      .paused = sound->paused};
         eng_voice_place(engine, sound, voice, global_gain);
     }
     for (size_t i = 0; i < engine->audio.instances.count; i++) {
@@ -638,8 +677,9 @@ void eng_sound_play(nmo_engine_block_t *b, eng_sound_t *sound, bool loop, float 
     sound->position = 0.0f;
     sound->fade_left = 0.0f;
     sound->fade_in = fade_in > 0.0f ? fade_in : 0.0f;
-    sound->loop = loop;
     sound->starts++;
+    nmo_object_id_t id = sound->id;
+    eng_sound_set_flag(b->engine, id, CK_WAVESOUND_LOOPED, loop); /* CKWaveSound::SetLoopMode */
     eng_emit(b->engine, NMO_ENGINE_EVENT_EFFECT, b->node, sound->id, 0);
 }
 

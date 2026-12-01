@@ -10394,7 +10394,7 @@ TEST(chunk_id_remap, wavesound_data_stays_in_identifier_section) {
         &background_state, background, NULL, NULL));
     ASSERT_EQ(CK_WAVESOUND_BACKGROUND,
               background_state.state_flags & CK_WAVESOUND_ALLTYPE);
-    ASSERT_EQ(0.0f, background_state.cone_in_angle);
+    ASSERT_EQ(360.0f, background_state.cone_in_angle); /* no 3D block: the constructor's */
     ASSERT_EQ(NMO_OBJECT_ID_NONE, background_state.attached_object.raw_id);
 
     nmo_chunk_t *point = nmo_chunk_create(arena);
@@ -11243,7 +11243,7 @@ TEST(chunk_id_remap, scalar_ref_sections_do_not_publish_truncated_state) {
     ASSERT_NE(NMO_OK, nmo_wavesound_deserialize(
         &sound, sound_chunk, NULL, &deserialize_context));
     ASSERT_FALSE(sound.has_data2);
-    ASSERT_FLOAT_EQ(0.0f, sound.priority, 0.0001f);
+    ASSERT_FLOAT_EQ(0.5f, sound.priority, 0.0001f); /* CKWaveSound's constructor's */
     ASSERT_EQ(NMO_REF_NONE, sound.attached_object.state);
     ASSERT_EQ(NMO_OBJECT_ID_NONE, sound.attached_object.raw_id);
     nmo_wavesound_vtable.destroy(&sound, NULL, NULL);

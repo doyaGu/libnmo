@@ -822,9 +822,8 @@ TEST(engine_media, playing_sounds_get_a_velocity_from_their_moves)
     fixture_input_value(&f, BLOCK_PIN(&f, place, 1), position, sizeof(position));
     fixture_commit(&f, NULL);
     /* A point sound: the sound manager leaves background sounds where they are */
-    eng_sound_t *made = eng_sound(f.engine, sound);
-    ASSERT_NOT_NULL(made);
-    made->type = CK_WAVESOUND_POINT;
+    ASSERT_NOT_NULL(eng_sound(f.engine, sound));
+    nmo_engine_sound_set_type(f.engine, sound, CK_WAVESOUND_POINT);
 
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
@@ -2422,7 +2421,7 @@ TEST(engine_media, point_sound_instances_keep_their_placement_and_limit_only_liv
     voices = nmo_engine_voices(f.engine, &count);
     ASSERT_EQ(1u, count);
     ASSERT_TRUE(voices[0].key != first);
-    ASSERT_EQ(CK_WAVESOUND_BACKGROUND, eng_sound(f.engine, sound)->type);
+    ASSERT_EQ(CK_WAVESOUND_BACKGROUND, eng_sound_type(eng_sound_state(f.engine, sound)));
     fixture_end(&f);
 }
 
