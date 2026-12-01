@@ -578,21 +578,17 @@ nmo_status_t script_edit_require_behavior_index(
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    if ((tx->document_edit_flags &
-         (NMO_DOCUMENT_EDIT_REFERENCES |
-          NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH |
-          NMO_DOCUMENT_EDIT_NAMES |
-          NMO_DOCUMENT_EDIT_RESOURCES)) != 0u) {
-        rc = nmo_document_apply_edit_flags(
-            tx->document,
-            tx->document_edit_flags &
-                (NMO_DOCUMENT_EDIT_REFERENCES |
-                 NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH |
-                 NMO_DOCUMENT_EDIT_NAMES |
-                 NMO_DOCUMENT_EDIT_RESOURCES));
+    const uint32_t pending_flags = tx->document_edit_flags &
+        (NMO_DOCUMENT_EDIT_REFERENCES |
+         NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH |
+         NMO_DOCUMENT_EDIT_NAMES |
+         NMO_DOCUMENT_EDIT_RESOURCES);
+    if (pending_flags != 0u) {
+        rc = nmo_document_apply_edit_flags(tx->document, pending_flags);
         if (rc != NMO_OK) {
             return rc;
         }
+        tx->document_edit_flags &= ~pending_flags;
     }
 
     rc = nmo_document_internal_ensure_behavior_acceleration(tx->document);
