@@ -30,10 +30,13 @@ typedef struct eng_mesh_handle {
     ENG_VEC(nmo_engine_channel_t) channels;
 } eng_mesh_handle_t;
 
+typedef struct eng_mesh_view_cache eng_mesh_view_cache_t;
+
 /* The mesh module's state (the engine's meshes): the handles of the meshes blocks changed */
 typedef struct eng_meshes {
     ENG_VEC(eng_mesh_handle_t) handles;
     uint32_t version; /* the last version a changed mesh took */
+    eng_mesh_view_cache_t *views; /* C-heap read-only view cache, outside runtime_region */
 } eng_meshes_t;
 /* The version a mesh a block just changed takes, so the frame redraws it from its data */
 uint32_t eng_mesh_next_version(nmo_engine_t *engine);

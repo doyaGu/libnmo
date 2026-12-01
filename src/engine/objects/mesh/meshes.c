@@ -26,6 +26,148 @@
 #define VXCHANNEL_SAMEUV 0x00800000u
 #define VXCHANNEL_NOTLIT 0x01000000u
 
+/*
+ * C-heap view cache for nmo_engine_mesh() read-only queries (outside runtime_region).
+ * Keeps derived normals and resolved channel arrays off nmo_world / runtime_region.
+ */
+typedef struct eng_mesh_view_entry {
+    nmo_object_id_t mesh;
+    const nmo_vertex_t *src_vertices;
+    uint32_t src_vertex_count;
+    const nmo_face_t *src_faces;
+    uint32_t src_face_count;
+    const uint16_t *src_indices;
+    nmo_vertex_t *vertices;
+    uint32_t vertex_capacity;
+    bool normals_ready;
+    nmo_engine_channel_t *channels;
+    uint32_t channel_capacity;
+} eng_mesh_view_entry_t;
+
+struct eng_mesh_view_cache {
+    eng_mesh_view_entry_t *entries;
+    size_t count;
+    size_t capacity;
+};
+
+static eng_mesh_view_entry_t *mesh_view_find_or_add(eng_mesh_view_cache_t *cache,
+                                                    nmo_object_id_t mesh)
+{
+    if (cache == NULL) {
+        return NULL;
+    }
+    for (size_t i = 0; i < cache->count; i++) {
+        if (cache->entries[i].mesh == mesh) {
+            return &cache->entries[i];
+        }
+    }
+    if (cache->count >= cache->capacity) {
+        size_t new_cap = cache->capacity ? cache->capacity * 2u : 8u;
+        if (new_cap < cache->capacity || new_cap > SIZE_MAX / sizeof(eng_mesh_view_entry_t)) {
+            return NULL;
+        }
+        eng_mesh_view_entry_t *grown = (eng_mesh_view_entry_t *)realloc(
+            cache->entries, new_cap * sizeof(eng_mesh_view_entry_t));
+        if (grown == NULL) {
+            return NULL;
+        }
+        cache->entries = grown;
+        cache->capacity = new_cap;
+    }
+    eng_mesh_view_entry_t *entry = &cache->entries[cache->count++];
+    memset(entry, 0, sizeof(*entry));
+    entry->mesh = mesh;
+    return entry;
+}
+
+static const nmo_vertex_t *mesh_view_derived_vertices(eng_mesh_view_entry_t *entry,
+                                                      const nmo_mesh_state_t *state)
+{
+    if (entry == NULL || state->vertex_count == 0 || state->vertices == NULL) {
+        return state->vertices;
+    }
+    bool match = entry->normals_ready &&
+                 entry->vertices != NULL &&
+                 entry->src_vertices == state->vertices &&
+                 entry->src_vertex_count == state->vertex_count &&
+                 entry->src_faces == state->faces &&
+                 entry->src_face_count == state->face_count &&
+                 entry->src_indices == state->face_vertex_indices;
+    if (!match) {
+        if (entry->vertex_capacity < state->vertex_count) {
+            if ((size_t)state->vertex_count > SIZE_MAX / sizeof(nmo_vertex_t)) {
+                return state->vertices;
+            }
+            nmo_vertex_t *buf = (nmo_vertex_t *)realloc(
+                entry->vertices, (size_t)state->vertex_count * sizeof(nmo_vertex_t));
+            if (buf == NULL) {
+                return state->vertices;
+            }
+            entry->vertices = buf;
+            entry->vertex_capacity = state->vertex_count;
+        }
+        memcpy(entry->vertices, state->vertices, (size_t)state->vertex_count * sizeof(nmo_vertex_t));
+        nmo_vector_t *normals = (nmo_vector_t *)malloc(
+            (size_t)state->vertex_count * sizeof(nmo_vector_t));
+        if (normals != NULL && nmo_mesh_build_vertex_normals(state, normals) == NMO_OK) {
+            for (uint32_t v = 0; v < state->vertex_count; v++) {
+                entry->vertices[v].normal = normals[v];
+            }
+        }
+        free(normals);
+        entry->src_vertices = state->vertices;
+        entry->src_vertex_count = state->vertex_count;
+        entry->src_faces = state->faces;
+        entry->src_face_count = state->face_count;
+        entry->src_indices = state->face_vertex_indices;
+        entry->normals_ready = true;
+    }
+    return entry->vertices;
+}
+
+static const nmo_engine_channel_t *mesh_view_channels(const nmo_engine_t *engine,
+                                                      nmo_object_id_t mesh,
+                                                      const nmo_mesh_state_t *state,
+                                                      eng_mesh_view_entry_t *entry,
+                                                      int32_t *out_count)
+{
+    uint32_t count = state->material_channel_count;
+    if (count == 0 || state->material_channels == NULL || entry == NULL) {
+        *out_count = 0;
+        return NULL;
+    }
+    if (entry->channel_capacity < count) {
+        if ((size_t)count > SIZE_MAX / sizeof(nmo_engine_channel_t)) {
+            *out_count = 0;
+            return NULL;
+        }
+        nmo_engine_channel_t *buf = (nmo_engine_channel_t *)realloc(
+            entry->channels, (size_t)count * sizeof(nmo_engine_channel_t));
+        if (buf == NULL) {
+            *out_count = 0;
+            return NULL;
+        }
+        entry->channels = buf;
+        entry->channel_capacity = count;
+    }
+    for (uint32_t c = 0; c < count; c++) {
+        const nmo_material_channel_t *world = &state->material_channels[c];
+        entry->channels[c] = (nmo_engine_channel_t){
+            .material = nmo_world_ref(engine->world, mesh, &world->material),
+            .source_blend = (int32_t)world->source_blend,
+            .dest_blend = (int32_t)world->dest_blend,
+            .active = (world->flags & VXCHANNEL_ACTIVE) != 0,
+            .lit = (world->flags & VXCHANNEL_NOTLIT) == 0,
+            .mask = c < 16 ? (uint16_t)(1u << c) : 0,
+            .uvs = !(world->flags & VXCHANNEL_SAMEUV) && world->uv_coords != NULL &&
+                           world->uv_count >= state->vertex_count && state->vertex_count > 0
+                       ? &world->uv_coords[0].x : NULL,
+        };
+    }
+    *out_count = (int32_t)count;
+    return entry->channels;
+}
+
 void eng_release_mesh_handle(eng_mesh_handle_t *copy)
 {
     eng_storage_free(copy->storage, copy->channels.data);
@@ -299,19 +441,27 @@ bool nmo_engine_mesh(const nmo_engine_t *engine, nmo_object_id_t mesh, nmo_engin
         return false;
     }
     eng_mesh_handle_t *copy = eng_mesh_handle_find(engine, mesh);
-    if (copy == NULL && (nmo_mesh_normals_are_derived(state) || state->material_channel_count > 0)) {
-        copy = eng_make_mesh_handle((nmo_engine_t *)engine, mesh, state);
-    }
+    bool need_normals = copy == NULL && nmo_mesh_normals_are_derived(state) &&
+                        state->vertex_count > 0 && state->vertices != NULL;
+    bool need_channels = state->material_channel_count > 0 && state->material_channels != NULL;
+    eng_mesh_view_entry_t *view = (need_normals || need_channels)
+        ? mesh_view_find_or_add(engine->meshes.views, mesh)
+        : NULL;
+
     memset(out, 0, sizeof(*out));
     out->vertex_count = (int32_t)state->vertex_count;
-    state = eng_mesh_state(engine, mesh); /* a new handle made its vertices the world's own */
-    out->vertices = state->vertices;
+    out->vertices = need_normals ? mesh_view_derived_vertices(view, state) : state->vertices;
     out->colors = state->vertex_colors;
     out->speculars = state->vertex_specular;
     out->version = copy != NULL ? copy->version : 0;
-    if (copy != NULL) eng_mesh_channels_changed((nmo_engine_t *)engine, copy);
-    out->channel_count = copy != NULL ? (int32_t)copy->channels.count : 0;
-    out->channels = copy != NULL ? copy->channels.data : NULL;
+    if (need_channels) {
+        if (view != NULL) {
+            out->channels = mesh_view_channels(engine, mesh, state, view, &out->channel_count);
+        } else if (copy != NULL) {
+            out->channel_count = (int32_t)copy->channels.count;
+            out->channels = copy->channels.data;
+        }
+    }
     out->face_count = (int32_t)state->face_count;
     out->indices = state->face_vertex_indices;
     out->faces = state->faces;
@@ -1121,12 +1271,27 @@ static nmo_status_t meshes_copy_values(nmo_engine_t *engine, nmo_object_id_t ori
     return (nmo_world_class(engine->world, original) != NMO_CID_MESH || eng_copy_mesh_values(engine, original, copy)) ? NMO_OK : NMO_ERR_NOMEM;
 }
 
+static void meshes_init(nmo_engine_t *engine, void *manager_state)
+{
+    (void)manager_state;
+    engine->meshes.views = (eng_mesh_view_cache_t *)calloc(1, sizeof(eng_mesh_view_cache_t));
+}
+
 static void free_meshes(nmo_engine_t *engine, void *manager_state)
 {
     (void)manager_state;
     eng_meshes_t *meshes = &engine->meshes;
     for (size_t i = 0; i < meshes->handles.count; i++) eng_release_mesh_handle(&meshes->handles.data[i]);
     eng_storage_free(engine->region_storage, meshes->handles.data);
+    if (meshes->views != NULL) {
+        for (size_t i = 0; i < meshes->views->count; i++) {
+            free(meshes->views->entries[i].vertices);
+            free(meshes->views->entries[i].channels);
+        }
+        free(meshes->views->entries);
+        free(meshes->views);
+        meshes->views = NULL;
+    }
 }
 
 uint32_t eng_mesh_next_version(nmo_engine_t *engine)
@@ -1165,6 +1330,7 @@ bool eng_mesh_fill_colors(nmo_engine_t *engine, nmo_object_id_t mesh, uint32_t a
 
 const eng_manager_desc_t eng_meshes_desc = {
     .name = "meshes",
+    .init = meshes_init,
     .destroy = free_meshes,
 };
 

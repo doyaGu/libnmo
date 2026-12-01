@@ -740,6 +740,73 @@ TEST(engine_morph, loaded_global_composition_blends_pose_and_mesh_in_all_formats
     }
 }
 
+TEST(engine_morph, read_only_mesh_query_preserves_world_and_checkpoint_source)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t mat = fixture_create(&f, NMO_CID_MATERIAL, "ChannelMat");
+    nmo_object_id_t mesh = morph_mesh(&f, 3);
+    nmo_mesh_state_t *geometry = fixture_state(&f, mesh);
+    uint16_t indices[] = {0, 1, 2};
+    nmo_face_t face = {0};
+    nmo_material_channel_t channel = {0};
+    nmo_vector_t raw_normal = {0.0f, 0.0f, 0.0f};
+    geometry->vertices[0] = (nmo_vertex_t){.position = {0, 0, 0}, .normal = raw_normal};
+    geometry->vertices[1] = (nmo_vertex_t){.position = {0, 0, 2}, .normal = raw_normal};
+    geometry->vertices[2] = (nmo_vertex_t){.position = {2, 0, 0}, .normal = raw_normal};
+    geometry->face_count = 1;
+    geometry->face_vertex_indices = indices;
+    geometry->faces = &face;
+    channel.material = nmo_ref_from_id(mat);
+    channel.flags = 0x00000001u | 0x00800000u;
+    geometry->has_material_channels = 1;
+    geometry->material_channel_count = 1;
+    geometry->material_channels = &channel;
+    fixture_begin_edit(&f);
+    fixture_commit(&f, NULL);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    const nmo_mesh_state_t *before_state = eng_mesh_state(f.engine, mesh);
+    ASSERT_NOT_NULL(before_state);
+    const nmo_vertex_t *world_verts_before = before_state->vertices;
+    ASSERT_TRUE(nmo_mesh_normals_are_derived(before_state));
+
+    nmo_engine_mesh_t view = {0};
+    ASSERT_TRUE(nmo_engine_mesh(f.engine, mesh, &view));
+    ASSERT_EQ(0u, view.version);
+    ASSERT_NOT_NULL(view.vertices);
+    ASSERT_TRUE(view.vertices != world_verts_before);
+    ASSERT_FLOAT_EQ(1.0f, view.vertices[0].normal.y, 0.0001f);
+    ASSERT_EQ(1, view.channel_count);
+    ASSERT_NOT_NULL(view.channels);
+    ASSERT_EQ(mat, view.channels[0].material);
+
+    /* Querying did not materialize a mutable handle or alter world normals. */
+    const nmo_mesh_state_t *after_state = eng_mesh_state(f.engine, mesh);
+    ASSERT_TRUE(after_state->vertices == world_verts_before);
+    ASSERT_FLOAT_EQ(0.0f, after_state->vertices[0].normal.y, 0.0001f);
+    ASSERT_NULL(eng_mesh_handle_find(f.engine, mesh));
+
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_engine_checkpoint_t *snap_a = NULL;
+    nmo_engine_checkpoint_t *snap_b = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(
+        f.engine, NMO_ENGINE_CHECKPOINT_HOST_MANAGED, &snap_a));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(
+        f.engine, NMO_ENGINE_CHECKPOINT_HOST_MANAGED, &snap_b));
+    /* Read-only mesh query between capture and source restore must not taint live state. */
+    ASSERT_TRUE(nmo_engine_mesh(f.engine, mesh, &view));
+    ASSERT_TRUE(nmo_engine_checkpoint_matches(f.engine, snap_b));
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore_timed(f.engine, snap_a, snap_b, NULL));
+    ASSERT_TRUE(nmo_engine_checkpoint_matches(f.engine, snap_a));
+    nmo_engine_checkpoint_destroy(snap_b);
+    nmo_engine_checkpoint_destroy(snap_a);
+#endif
+
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
 REGISTER_TEST(engine_morph, controller_positions_and_packed_normals_match_reference_samples);
 REGISTER_TEST(engine_morph, invalid_or_ignored_morphs_leave_the_mesh_unchanged);
@@ -751,4 +818,5 @@ REGISTER_TEST(engine_morph, merged_vertices_map_time_and_normals_blend_in_packed
 REGISTER_TEST(engine_morph, unequal_vertex_counts_prefer_the_first_source_at_unscaled_time);
 REGISTER_TEST(engine_morph, merged_sparse_keys_preserve_the_current_vertices_before_blending);
 REGISTER_TEST(engine_morph, loaded_global_composition_blends_pose_and_mesh_in_all_formats);
+REGISTER_TEST(engine_morph, read_only_mesh_query_preserves_world_and_checkpoint_source);
 TEST_MAIN_END()
