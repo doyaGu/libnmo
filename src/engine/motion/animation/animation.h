@@ -34,16 +34,6 @@ nmo_status_t eng_animation_transition_morph(nmo_engine_t *engine, nmo_object_id_
     const nmo_objectanimation_state_t *previous, nmo_objectanimation_state_t *result);
 
 typedef struct eng_animation_member { nmo_object_id_t id, entity; } eng_animation_member_t;
-typedef struct eng_animation_binding {
-    nmo_object_id_t id, character, entity;
-    bool has_character, has_entity;
-} eng_animation_binding_t;
-typedef struct eng_animation_blend {
-    nmo_object_id_t id;
-    float factor;
-    nmo_object_id_t first, second;
-    bool has_sources;
-} eng_animation_blend_t;
 typedef struct eng_animation_key_data {
     const nmo_objectanimation_state_t *origin;
     nmo_objectanimation_state_t state;
@@ -68,10 +58,6 @@ typedef struct eng_animations {
     eng_map_t keyed_map;
     eng_map_t parents;   /* ObjectAnimation ID -> parent keyed index */
     eng_map_t consumed;  /* Saved root vectors transferred from these objects */
-    ENG_VEC(eng_animation_binding_t) bindings;
-    eng_map_t binding_map;
-    ENG_VEC(eng_animation_blend_t) blends;
-    eng_map_t blend_map;
     ENG_VEC(eng_animation_key_binding_t) keys;
     eng_map_t key_map;
     ENG_VEC(eng_animation_key_data_t *) key_data;
@@ -90,8 +76,6 @@ bool eng_animation_set_merge_factor(nmo_engine_t *engine, nmo_object_id_t animat
 nmo_object_id_t eng_animation_merge_source(const nmo_engine_t *engine, nmo_object_id_t animation, bool second);
 bool eng_animation_set_merge_sources(nmo_engine_t *engine, nmo_object_id_t animation,
     nmo_object_id_t first, nmo_object_id_t second);
-void eng_copy_animation_blend(nmo_engine_t *engine, nmo_object_id_t source, nmo_object_id_t target,
-    const nmo_object_id_t *originals, const nmo_object_id_t *copies, size_t count);
 nmo_object_id_t eng_keyed_animation_merge(nmo_engine_t *engine, nmo_object_id_t first,
     nmo_object_id_t second, bool intersection);
 
@@ -100,8 +84,6 @@ nmo_object_id_t eng_animation_character(const nmo_engine_t *engine, nmo_object_i
 bool eng_animation_set_character(nmo_engine_t *engine, nmo_object_id_t animation, nmo_object_id_t character);
 nmo_object_id_t eng_object_animation_entity(const nmo_engine_t *engine, nmo_object_id_t animation);
 bool eng_object_animation_set_entity(nmo_engine_t *engine, nmo_object_id_t animation, nmo_object_id_t entity);
-void eng_copy_animation_bindings(nmo_engine_t *engine, nmo_object_id_t source, nmo_object_id_t target,
-    const nmo_object_id_t *originals, const nmo_object_id_t *copies, size_t count);
 /* An animation's playback settings and step, the world's CKAnimation layer */
 const nmo_animation_state_t *eng_animation_playback_state(const nmo_engine_t *engine, nmo_object_id_t animation);
 bool eng_animation_set_playback(nmo_engine_t *engine, nmo_object_id_t animation,

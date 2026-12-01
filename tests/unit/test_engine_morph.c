@@ -528,7 +528,7 @@ TEST(engine_morph, merged_vertices_map_time_and_normals_blend_in_packed_angle_sp
     for (size_t i = 0; i < COUNT(factors); i++) {
         float t = factors[i];
         ASSERT_TRUE(eng_animation_set_merge_factor(f.engine,merged,t));
-        ASSERT_FLOAT_EQ(.5f,blend->merge_factor,0);
+        ASSERT_FLOAT_EQ(t,eng_animation_merge_factor(f.engine,merged),0); /* the world's */
         ASSERT_TRUE(eng_object_animation_set_step(f.engine, merged, 0.25f));
         nmo_engine_mesh_t runtime;
         ASSERT_TRUE(nmo_engine_mesh(f.engine, mesh, &runtime));

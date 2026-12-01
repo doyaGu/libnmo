@@ -80,18 +80,13 @@ static void free_animations(nmo_engine_t *engine, void *manager_state)
     eng_map_release(&engine->animations.keyed_map);
     eng_map_release(&engine->animations.parents);
     eng_map_release(&engine->animations.consumed);
-    eng_storage_free(engine->region_storage, engine->animations.bindings.data);
-    eng_map_release(&engine->animations.binding_map);
-    eng_storage_free(engine->region_storage, engine->animations.blends.data);
-    eng_map_release(&engine->animations.blend_map);
 }
 
 void eng_copy_animation(nmo_engine_t *engine, nmo_object_id_t source, nmo_object_id_t target,
                           const nmo_object_id_t *originals, const nmo_object_id_t *copies, size_t count)
 {
-    eng_copy_animation_bindings(engine,source,target,originals,copies,count);
-    eng_copy_animation_blend(engine,source,target,originals,copies,count);
-    /* its step and playback settings are the world's copy of the row */
+    /* its step, playback settings, character, entity, merge factor and sources are the world's
+       copy of the row, which maps the references to the copies */
     int32_t from = eng_map_get(&engine->animations.keyed_map, source);
     int32_t to = eng_map_get(&engine->animations.keyed_map, target);
     if (from < 0 || to < 0) return;
@@ -403,8 +398,6 @@ static void animations_init(nmo_engine_t *engine, void *manager_state)
     engine->animations.keyed_map.allocator = engine->region_storage;
     engine->animations.parents.allocator = engine->region_storage;
     engine->animations.consumed.allocator = engine->region_storage;
-    engine->animations.binding_map.allocator = engine->region_storage;
-    engine->animations.blend_map.allocator = engine->region_storage;
     engine->animations.key_map.allocator = engine->region_storage;
 }
 
