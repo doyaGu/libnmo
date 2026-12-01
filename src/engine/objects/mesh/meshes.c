@@ -1322,6 +1322,7 @@ bool eng_mesh_fill_colors(nmo_engine_t *engine, nmo_object_id_t mesh, uint32_t a
 
 const eng_manager_desc_t eng_meshes_desc = {
     .name = "meshes",
+    .slot = ENG_MANAGER_SLOT_MESHES,
     .init = meshes_init,
     .destroy = free_meshes,
 };

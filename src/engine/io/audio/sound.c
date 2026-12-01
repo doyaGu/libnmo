@@ -391,7 +391,8 @@ nmo_status_t eng_register_sound_lifecycle(nmo_engine_t *engine)
 {
     static const eng_manager_desc_t sound_manager = {
         .name = "Sound Manager", .guid = ENG_SOUND_MANAGER_GUID,
-        .state_size = sizeof(eng_stock_sound_manager_t), .service = &stock_sound_interface.base,
+        .state_size = sizeof(eng_stock_sound_manager_t), .slot = ENG_MANAGER_SLOT_STOCK_SOUND,
+        .service = &stock_sound_interface.base,
         .init = sounds_initialize, .end = sounds_shutdown,
         .reset = sounds_reset, .pause = sounds_pause, .play = sounds_play,
         .pre_launch_scene = sounds_pre_launch,
@@ -943,6 +944,7 @@ static const eng_engine_hooks_t sounds_engine_hooks = {
 
 const eng_manager_desc_t eng_sounds_desc = {
     .name = "sounds",
+    .slot = ENG_MANAGER_SLOT_SOUNDS,
     .destroy = free_sounds,
     .engine_hooks = &sounds_engine_hooks,
 #ifdef NMO_HAS_CHECKPOINTS

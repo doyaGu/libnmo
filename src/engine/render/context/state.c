@@ -510,6 +510,7 @@ void nmo_engine_render_set_depth_only(nmo_engine_t *engine, const char *attribut
 
 const eng_manager_desc_t eng_render_desc = {
     .name = "render",
+    .slot = ENG_MANAGER_SLOT_RENDER,
     .destroy = free_render,
 };
 

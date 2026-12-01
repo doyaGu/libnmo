@@ -62,6 +62,7 @@ static void scene_draw_queue_render(nmo_engine_t *engine, void *state, eng_rende
 static const eng_manager_desc_t scene_draw_queue_manager = {
     .name = "Addons1 Render Callbacks",
     .state_size = sizeof(scene_draw_queue_t),
+    .slot = ENG_MANAGER_SLOT_SCENE_DRAW_QUEUE,
     .destroy = scene_draw_queue_destroy,
     .render = scene_draw_queue_render,
 };
@@ -79,7 +80,7 @@ bool nmo_engine_block_queue_material_replacement(nmo_engine_block_t *b, nmo_obje
         return false;
     }
     nmo_object_id_t mesh = nmo_engine_entity_mesh_id(engine, entity);
-    scene_draw_queue_t *queue = (scene_draw_queue_t *)eng_manager_state(engine, &scene_draw_queue_manager);
+    scene_draw_queue_t *queue = (scene_draw_queue_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_SCENE_DRAW_QUEUE);
     material_draw_swap_t *swap = NULL;
     if (mesh != 0 && queue != NULL && ENG_RUNTIME_PUSH(engine, queue->replaces, swap)) {
         *swap = (material_draw_swap_t){get_local_int(b, 0, 0) != 0 ? entity : 0, mesh,
@@ -625,7 +626,7 @@ static void shadow_stencil_render(nmo_engine_t *engine, int32_t node)
 void nmo_engine_block_queue_lens_flare(nmo_engine_block_t *block)
 {
     nmo_engine_t *engine = block->engine;
-    scene_draw_queue_t *queue = eng_manager_state(engine, &scene_draw_queue_manager);
+    scene_draw_queue_t *queue = eng_manager_slot_state(engine, ENG_MANAGER_SLOT_SCENE_DRAW_QUEUE);
     int32_t *slot = NULL;
     if (queue != NULL && ENG_RUNTIME_PUSH(engine, queue->flares, slot)) *slot = block->node;
 }
@@ -633,7 +634,7 @@ void nmo_engine_block_queue_lens_flare(nmo_engine_block_t *block)
 void nmo_engine_block_queue_stencil_volume(nmo_engine_block_t *block)
 {
     nmo_engine_t *engine = block->engine;
-    scene_draw_queue_t *queue = eng_manager_state(engine, &scene_draw_queue_manager);
+    scene_draw_queue_t *queue = eng_manager_slot_state(engine, ENG_MANAGER_SLOT_SCENE_DRAW_QUEUE);
     int32_t *slot = NULL;
     if (queue != NULL && ENG_RUNTIME_PUSH(engine, queue->shadows, slot)) *slot = block->node;
 }

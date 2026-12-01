@@ -50,6 +50,8 @@
 #include "../core/allocator_util.h"
 
 struct nmo_engine {
+    /* Must stay at offset 0 for O(1) inline eng_manager_slot_state() reads. */
+    void *manager_slots[ENG_MANAGER_MAX_SLOTS];
 #ifdef NMO_HAS_CHECKPOINTS
     nmo_memory_region_t *runtime_region;
     nmo_engine_module_cache_t *module_cache;
@@ -160,6 +162,8 @@ struct nmo_engine {
     /* The managers, in the order they were added: the engine's modules' (src/engine/modules.c),
        the kernel's and the block packs' */
     ENG_VEC(eng_manager_t) managers;
+    const eng_manager_desc_t *manager_slot_descs[ENG_MANAGER_MAX_SLOTS];
+    uint32_t next_dynamic_slot;
     ENG_VEC(uint32_t) engine_hook_order;
     ENG_VEC(uint32_t) stage_begin_frame;
     ENG_VEC(uint32_t) stage_after_pre;

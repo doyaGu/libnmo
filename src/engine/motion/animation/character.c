@@ -1064,6 +1064,7 @@ static const eng_engine_hooks_t characters_engine_hooks = {
 
 const eng_manager_desc_t eng_characters_desc = {
     .name = "characters",
+    .slot = ENG_MANAGER_SLOT_CHARACTERS,
     .destroy = free_characters,
     .engine_hooks = &characters_engine_hooks,
     .init = characters_init,

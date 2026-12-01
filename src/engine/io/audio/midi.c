@@ -366,6 +366,7 @@ static const eng_engine_hooks_t midi_engine_hooks = {
 
 const eng_manager_desc_t eng_midi_desc = {
     .name = "midi",
+    .slot = ENG_MANAGER_SLOT_MIDI,
     .destroy = free_midi,
     .engine_hooks = &midi_engine_hooks,
 };

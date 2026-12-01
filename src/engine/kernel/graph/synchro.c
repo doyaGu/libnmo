@@ -281,6 +281,7 @@ static const eng_engine_hooks_t synchros_engine_hooks = {
 
 const eng_manager_desc_t eng_synchros_desc = {
     .name = "synchros",
+    .slot = ENG_MANAGER_SLOT_SYNCHROS,
     .init = synchros_init,
     .engine_hooks = &synchros_engine_hooks,
     .destroy = free_synchros,

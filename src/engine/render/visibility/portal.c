@@ -138,6 +138,7 @@ static const eng_engine_hooks_t portals_engine_hooks = {
 
 const eng_manager_desc_t eng_portals_desc = {
     .name = "portals",
+    .slot = ENG_MANAGER_SLOT_PORTALS,
     .engine_hooks = &portals_engine_hooks,
     .destroy = free_portals,
     .init = portals_init,

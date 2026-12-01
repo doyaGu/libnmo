@@ -483,6 +483,7 @@ static nmo_status_t grids_copy_values(nmo_engine_t *engine, nmo_object_id_t orig
 
 const eng_manager_desc_t eng_grids_desc = {
     .name = "grids",
+    .slot = ENG_MANAGER_SLOT_GRIDS,
     .destroy = free_grids,
 };
 

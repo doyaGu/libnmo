@@ -25,7 +25,7 @@ typedef struct portal_manager {
 static void reset(nmo_engine_t *engine, void *data);
 static void destroy(nmo_engine_t *engine, void *data);
 static void render(nmo_engine_t *engine, void *data, eng_render_stage_t stage, const eng_render_args_t *args);
-static const eng_manager_desc_t portal_manager = {.name = "Portals Manager",.state_size = sizeof(portal_manager_t),.reset = reset,.destroy = destroy,.render = render};
+static const eng_manager_desc_t portal_manager = {.name = "Portals Manager",.state_size = sizeof(portal_manager_t),.slot = ENG_MANAGER_SLOT_PORTAL_VISIBILITY,.reset = reset,.destroy = destroy,.render = render};
 
 static bool contains(const portal_ids_t *ids, nmo_object_id_t id)
 {
@@ -245,7 +245,7 @@ nmo_status_t nmo_engine_portal_manager_bind(nmo_engine_block_t *block,
 {
     if (block == NULL || ports == NULL) return NMO_ERR_INVALID_ARGUMENT;
     nmo_engine_t *engine = nmo_engine_block_engine(block);
-    portal_manager_t *manager = eng_manager_state(engine, &portal_manager);
+    portal_manager_t *manager = eng_manager_slot_state(engine, ENG_MANAGER_SLOT_PORTAL_VISIBILITY);
     if (manager == NULL) return NMO_ERR_INVALID_STATE;
 
     manager->cameras = group(engine, nmo_engine_block_get_input_object(block, ports->cameras_input));
@@ -259,7 +259,7 @@ nmo_status_t nmo_engine_portal_manager_bind(nmo_engine_block_t *block,
 
 void nmo_engine_portal_manager_set_enabled(nmo_engine_t *engine, bool enabled, bool generate_portals)
 {
-    portal_manager_t *manager = engine != NULL ? eng_manager_state(engine, &portal_manager) : NULL;
+    portal_manager_t *manager = eng_manager_slot_state(engine, ENG_MANAGER_SLOT_PORTAL_VISIBILITY);
     if (manager == NULL) return;
     if (enabled && generate_portals) generate(engine);
     manager->active = enabled;

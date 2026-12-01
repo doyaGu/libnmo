@@ -3276,6 +3276,7 @@ static const eng_manager_desc_t grid_path_manager = {
     .name = "Grid Path Manager",
     .guid = NMO_GUID_INIT(0x7f004791, 0),
     .state_size = sizeof(gp_t),
+    .slot = ENG_MANAGER_SLOT_GRID_PATH,
     .destroy = gp_destroy,
     .pre_process = gp_pre_process,
     .reset = gp_on_reset,
@@ -3283,7 +3284,7 @@ static const eng_manager_desc_t grid_path_manager = {
 
 static gp_t *gp_of(nmo_engine_t *engine)
 {
-    gp_t *gp = engine != NULL ? eng_manager_state(engine, &grid_path_manager) : NULL;
+    gp_t *gp = (gp_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_GRID_PATH);
     if (gp != NULL) {
         gp->allocator = engine->world_allocator;
         gp->storage = engine->world_allocator;

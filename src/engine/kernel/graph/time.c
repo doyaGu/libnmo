@@ -18,6 +18,7 @@ static const eng_manager_desc_t tt_time_manager = {
     .name = "TT Time Manager",
     .guid = ENG_TT_TIME_MANAGER_GUID,
     .state_size = sizeof(eng_tt_clock_t),
+    .slot = ENG_MANAGER_SLOT_TT_TIME,
     .service = &tt_time_interface.base,
 };
 
@@ -32,7 +33,7 @@ nmo_engine_timer_t *nmo_engine_timer_active(nmo_engine_t *engine)
 
 nmo_status_t eng_register_toolbox_timer(nmo_engine_t *engine)
 {
-    if (eng_manager_state(engine, &tt_time_manager) == NULL) {
+    if (eng_manager_slot_state(engine, ENG_MANAGER_SLOT_TT_TIME) == NULL) {
         void *state = NULL;
         nmo_status_t status = eng_add_manager(engine, &tt_time_manager, &state);
         if (status != NMO_OK && status != NMO_ERR_ALREADY_EXISTS) return status;

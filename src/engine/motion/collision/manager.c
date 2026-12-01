@@ -25,6 +25,7 @@ static const eng_manager_desc_t collision_manager_desc = {
     .name = "Collision Manager",
     .guid = NMO_GUID_INIT(0x38244712, 0),
     .state_size = sizeof(collision_manager_t),
+    .slot = ENG_MANAGER_SLOT_COLLISION,
     .destroy = cm_destroy,
     .pre_process = cm_pre_process,
     .post_process = cm_post_process,
@@ -33,7 +34,7 @@ static const eng_manager_desc_t collision_manager_desc = {
 
 collision_manager_t *eng_collision_manager(nmo_engine_t *engine)
 {
-    return engine != NULL ? eng_manager_state(engine, &collision_manager_desc) : NULL;
+    return (collision_manager_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_COLLISION);
 }
 
 static int32_t attribute_named(const nmo_engine_t *engine, const char *name)

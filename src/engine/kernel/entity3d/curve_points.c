@@ -166,5 +166,6 @@ static void free_curves(nmo_engine_t *engine, void *manager_state)
 
 const eng_manager_desc_t eng_curves_desc = {
     .name = "curves",
+    .slot = ENG_MANAGER_SLOT_CURVES,
     .destroy = free_curves,
 };

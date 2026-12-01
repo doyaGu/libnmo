@@ -103,13 +103,14 @@ static void toolbox_render_hook(nmo_engine_t *engine, void *state, eng_render_st
 static const eng_manager_desc_t toolbox_render = {
     .name = "TT Toolbox render callbacks",
     .state_size = sizeof(toolbox_render_t),
+    .slot = ENG_MANAGER_SLOT_TT_RENDER,
     .destroy = toolbox_render_destroy,
     .render = toolbox_render_hook,
 };
 
 static stencil_block_t *stencil_block(nmo_engine_t *engine, int32_t node, bool make)
 {
-    toolbox_render_t *tr = (toolbox_render_t *)eng_manager_state(engine, &toolbox_render);
+    toolbox_render_t *tr = (toolbox_render_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_TT_RENDER);
     for (size_t i = 0; tr != NULL && i < tr->stencil_blocks.count; i++) {
         if (tr->stencil_blocks.data[i].node == node) {
             return &tr->stencil_blocks.data[i];
@@ -453,7 +454,7 @@ int32_t nmo_engine_block_queue_stencil_shadow(nmo_engine_block_t *b, nmo_object_
     const nmo_light_state_t *light_state = eng_light(engine, engine->entities.data[light].id);
     int32_t light_type = light_state != NULL ? (int32_t)light_state->light_data.type : VX_LIGHTPOINT;
     nmo_engine_block_set_local_value(b, matrix_local, &engine->entities.data[light].world, sizeof(eng_matrix_t));
-    toolbox_render_t *tr = (toolbox_render_t *)eng_manager_state(engine, &toolbox_render);
+    toolbox_render_t *tr = (toolbox_render_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_TT_RENDER);
     int32_t *queued = NULL;
     if (tr != NULL && ENG_RUNTIME_PUSH(engine, tr->stencil_frame, queued)) {
         *queued = b->node;

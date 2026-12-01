@@ -15,9 +15,13 @@
 #include "object/nmo_object_enum_defs.h"
 
 #include <stdarg.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+_Static_assert(offsetof(struct nmo_engine, manager_slots) == 0,
+               "manager_slots must remain at offset 0 for eng_manager_slot_state()");
 
 /* The lifecycle layer's services to the layers below it (eng_lifecycle_services_t) */
 static const eng_lifecycle_services_t lifecycle_services = {

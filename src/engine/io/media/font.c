@@ -117,6 +117,7 @@ static const eng_manager_desc_t font_manager = {
     .name = "Font Manager",
     .guid = ENG_FONT_MANAGER_GUID,
     .state_size = sizeof(font_manager_t),
+    .slot = ENG_MANAGER_SLOT_FONT,
     .destroy = font_manager_destroy,
     .pre_process = font_manager_pre_process,
     .render = font_manager_render,
@@ -125,7 +126,7 @@ static const eng_manager_desc_t font_manager = {
 
 static font_manager_t *fonts_of(const nmo_engine_t *engine)
 {
-    return engine != NULL ? eng_manager_state(engine, &font_manager) : NULL;
+    return (font_manager_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_FONT);
 }
 
 int32_t nmo_engine_font_count(const nmo_engine_t *engine)

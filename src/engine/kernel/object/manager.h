@@ -18,6 +18,7 @@
 
 #include "../base/base.h"
 #include "engine/nmo_engine_checkpoint_provider.h"
+#include <string.h>
 
 /* Where in nmo_engine_render_frame() a render hook runs */
 typedef enum eng_render_stage {
@@ -57,6 +58,53 @@ typedef enum eng_manager_phase {
 
 typedef void (*eng_manager_hook_t)(nmo_engine_t *engine, void *state);
 
+/* Built-in manager slots for O(1) lookup via eng_manager_slot_state(). */
+typedef enum eng_manager_slot {
+    ENG_MANAGER_SLOT_NONE = 0,
+    ENG_MANAGER_SLOT_CAMERAS,
+    ENG_MANAGER_SLOT_CURVES,
+    ENG_MANAGER_SLOT_PORTALS,
+    ENG_MANAGER_SLOT_ENTITIES,
+    ENG_MANAGER_SLOT_MATERIALS,
+    ENG_MANAGER_SLOT_ENTITIES2D,
+    ENG_MANAGER_SLOT_LIGHTS,
+    ENG_MANAGER_SLOT_SYNCHROS,
+    ENG_MANAGER_SLOT_INPUT,
+    ENG_MANAGER_SLOT_SOUNDS,
+    ENG_MANAGER_SLOT_MIDI,
+    ENG_MANAGER_SLOT_TEXTURES,
+    ENG_MANAGER_SLOT_MESHES,
+    ENG_MANAGER_SLOT_ANIMATIONS,
+    ENG_MANAGER_SLOT_CHARACTERS,
+    ENG_MANAGER_SLOT_FLOORS,
+    ENG_MANAGER_SLOT_GRIDS,
+    ENG_MANAGER_SLOT_HOST,
+    ENG_MANAGER_SLOT_RENDER,
+    ENG_MANAGER_SLOT_ENVIRONMENT,
+    ENG_MANAGER_SLOT_GRID_PATH,
+    ENG_MANAGER_SLOT_FONT,
+    ENG_MANAGER_SLOT_COLLISION,
+    ENG_MANAGER_SLOT_STOCK_SOUND,
+    ENG_MANAGER_SLOT_PHYSICS,
+    ENG_MANAGER_SLOT_TT_TIME,
+    ENG_MANAGER_SLOT_TT_TOOLBOX,
+    ENG_MANAGER_SLOT_TT_RENDER,
+    ENG_MANAGER_SLOT_TT_DATABASE,
+    ENG_MANAGER_SLOT_TT_INTERFACE,
+    ENG_MANAGER_SLOT_PARTICLES,
+    ENG_MANAGER_SLOT_VISUALS,
+    ENG_MANAGER_SLOT_SCENE_DRAW_QUEUE,
+    ENG_MANAGER_SLOT_LIGHTMAP,
+    ENG_MANAGER_SLOT_SCENE_EFFECTS,
+    ENG_MANAGER_SLOT_SKY,
+    ENG_MANAGER_SLOT_PORTAL_VISIBILITY,
+    ENG_MANAGER_SLOT_LOD,
+    ENG_MANAGER_SLOT_VIEW_TINT,
+    ENG_MANAGER_BUILTIN_SLOT_COUNT
+} eng_manager_slot_t;
+
+enum { ENG_MANAGER_MAX_SLOTS = 128 };
+
 /* The first member of a manager's optional service interface. */
 typedef struct eng_manager_interface {
     nmo_guid_t guid;
@@ -82,6 +130,7 @@ struct eng_manager_desc {
     const char *name;
     nmo_guid_t guid; /* native CKBaseManager identity, if one is modeled */
     size_t state_size; /* the zeroed state the engine keeps for it */
+    eng_manager_slot_t slot; /* fixed built-in slot for O(1) lookup, or ENG_MANAGER_SLOT_NONE */
     eng_manager_hook_t init; /* OnCKInit after registration */
     eng_manager_hook_t end;  /* OnCKEnd before manager state is destroyed */
     /* The engine is destroyed: free what the state holds (not the state) */
@@ -179,15 +228,29 @@ typedef struct eng_manager {
     size_t bucket_next; /* manager index plus one, or zero */
     size_t tie_order;
     size_t inactive_order;
+    uint32_t slot;
     bool active;
 } eng_manager_t;
 
 /* Add a manager once (again: its state as it is); its state in `*out_state` when not NULL */
 nmo_status_t eng_add_manager(nmo_engine_t *engine, const eng_manager_desc_t *desc, void **out_state);
+/* Add a manager and return its assigned O(1) lookup slot (or 0 if unslotted). */
+nmo_status_t eng_add_manager_ex(nmo_engine_t *engine, const eng_manager_desc_t *desc,
+                                void **out_state, uint32_t *out_slot);
 /* Activate a registered descriptor, replacing its GUID's active provider if necessary. */
 nmo_status_t eng_set_manager_active(nmo_engine_t *engine, const eng_manager_desc_t *desc, bool active);
 /* The state of the manager added with `desc`; NULL when it was not added */
 void *eng_manager_state(const nmo_engine_t *engine, const eng_manager_desc_t *desc);
+/* O(1) slot state lookup; struct nmo_engine places manager_slots[] at offset 0. */
+static inline void *eng_manager_slot_state(const nmo_engine_t *engine, uint32_t slot)
+{
+    if (engine == NULL || slot == ENG_MANAGER_SLOT_NONE || slot >= ENG_MANAGER_MAX_SLOTS) {
+        return NULL;
+    }
+    void *state = NULL;
+    memcpy(&state, (const char *)engine + (size_t)slot * sizeof(void *), sizeof(state));
+    return state;
+}
 /* Resolve the active instance's interface and state. Sharing a GUID alone does
    not declare support for the interface. */
 const eng_manager_interface_t *eng_active_manager_interface(const nmo_engine_t *engine,

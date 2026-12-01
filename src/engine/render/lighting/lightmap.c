@@ -190,13 +190,14 @@ static void lightmap_destroy(nmo_engine_t *engine, void *state)
 static const eng_manager_desc_t lightmap_manager = {
     .name = "Lightmap Generators",
     .state_size = sizeof(lightmap_state_t),
+    .slot = ENG_MANAGER_SLOT_LIGHTMAP,
     .destroy = lightmap_destroy,
 };
 
 /* The block's generator (`create`: made when it has none) */
 static lightmap_t *lm_of(nmo_engine_t *engine, int32_t node, bool create)
 {
-    lightmap_state_t *s = (lightmap_state_t *)eng_manager_state(engine, &lightmap_manager);
+    lightmap_state_t *s = (lightmap_state_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_LIGHTMAP);
     if (s == NULL) {
         return NULL;
     }

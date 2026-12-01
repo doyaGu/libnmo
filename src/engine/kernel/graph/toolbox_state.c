@@ -14,12 +14,13 @@ static void toolbox_manager_destroy(nmo_engine_t *engine, void *state)
 static const eng_manager_desc_t toolbox_manager = {
     .name = "TT Toolbox",
     .state_size = sizeof(toolbox_state_t),
+    .slot = ENG_MANAGER_SLOT_TT_TOOLBOX,
     .destroy = toolbox_manager_destroy,
 };
 
 toolbox_state_t *eng_toolbox_state(const nmo_engine_t *engine)
 {
-    return (toolbox_state_t *)eng_manager_state(engine, &toolbox_manager);
+    return (toolbox_state_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_TT_TOOLBOX);
 }
 
 static nmo_status_t register_toolbox_state(nmo_engine_t *engine)

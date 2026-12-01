@@ -274,6 +274,7 @@ static const eng_engine_hooks_t cameras_engine_hooks = {
 
 const eng_manager_desc_t eng_cameras_desc = {
     .name = "cameras",
+    .slot = ENG_MANAGER_SLOT_CAMERAS,
     .engine_hooks = &cameras_engine_hooks,
 };
 

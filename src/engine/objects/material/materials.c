@@ -388,6 +388,7 @@ static void free_materials(nmo_engine_t *engine, void *manager_state)
 
 const eng_manager_desc_t eng_materials_desc = {
     .name = "materials",
+    .slot = ENG_MANAGER_SLOT_MATERIALS,
     .init = materials_init,
     .destroy = free_materials,
 };

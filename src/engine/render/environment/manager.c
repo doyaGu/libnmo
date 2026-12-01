@@ -25,13 +25,14 @@ static void scene_effects_render(nmo_engine_t *engine, void *state, eng_render_s
 static const eng_manager_desc_t scene_effects_manager = {
     .name = "TT Gravity Render",
     .state_size = sizeof(scene_effects_t),
+    .slot = ENG_MANAGER_SLOT_SCENE_EFFECTS,
     .destroy = scene_effects_destroy,
     .render = scene_effects_render,
 };
 
 scene_effects_t *eng_scene_effects(nmo_engine_t *engine)
 {
-    return eng_manager_state(engine, &scene_effects_manager);
+    return eng_manager_slot_state(engine, ENG_MANAGER_SLOT_SCENE_EFFECTS);
 }
 
 nmo_status_t nmo_engine_scene_effects_register(nmo_engine_t *engine)

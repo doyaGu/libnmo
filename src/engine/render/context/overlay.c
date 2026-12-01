@@ -128,6 +128,7 @@ static void destroy_view_tints(nmo_engine_t *engine, void *state)
 static const eng_manager_desc_t view_tint_manager = {
     .name = "Camera Color Filter",
     .state_size = sizeof(view_tints_t),
+    .slot = ENG_MANAGER_SLOT_VIEW_TINT,
     .destroy = destroy_view_tints,
     .render = render_view_tints,
 };
@@ -141,7 +142,7 @@ bool nmo_engine_block_queue_view_tint(nmo_engine_block_t *block, nmo_engine_view
 {
     if (block == NULL || tint == NULL) return false;
     nmo_engine_t *engine = block->engine;
-    view_tints_t *tints = eng_manager_state(engine, &view_tint_manager);
+    view_tints_t *tints = eng_manager_slot_state(engine, ENG_MANAGER_SLOT_VIEW_TINT);
     view_tint_request_t *request;
     if (tints == NULL || !ENG_RUNTIME_PUSH(engine, tints->requests, request)) return false;
     *request = (view_tint_request_t){.node = block->node, .tint = tint};

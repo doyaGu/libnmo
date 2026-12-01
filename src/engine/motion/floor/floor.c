@@ -712,5 +712,6 @@ void nmo_engine_floor_set_cache_threshold(nmo_engine_t *engine, float threshold)
 
 const eng_manager_desc_t eng_floors_desc = {
     .name = "floors",
+    .slot = ENG_MANAGER_SLOT_FLOORS,
     .destroy = free_floors,
 };

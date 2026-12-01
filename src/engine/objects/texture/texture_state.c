@@ -455,6 +455,7 @@ static const eng_engine_hooks_t textures_engine_hooks = {
 
 const eng_manager_desc_t eng_textures_desc = {
     .name = "textures",
+    .slot = ENG_MANAGER_SLOT_TEXTURES,
     .engine_hooks = &textures_engine_hooks,
     .destroy = free_textures,
 };

@@ -1821,5 +1821,6 @@ bool eng_entity_set_current_mesh(nmo_engine_t *engine, nmo_object_id_t entity, n
 
 const eng_manager_desc_t eng_entities_desc = {
     .name = "entities",
+    .slot = ENG_MANAGER_SLOT_ENTITIES,
     .destroy = free_entities,
 };

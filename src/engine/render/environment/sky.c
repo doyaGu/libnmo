@@ -120,6 +120,7 @@ static void sky_destroy(nmo_engine_t *engine, void *state)
 static const eng_manager_desc_t sky_manager = {
     .name = "Sky Around",
     .state_size = sizeof(sky_render_t),
+    .slot = ENG_MANAGER_SLOT_SKY,
     .destroy = sky_destroy,
     .render = sky_render,
 };
@@ -127,7 +128,7 @@ static const eng_manager_desc_t sky_manager = {
 static sky_cube_t *sky_cube(const nmo_engine_block_t *block)
 {
     if (block == NULL) return NULL;
-    sky_render_t *state = eng_manager_state(block->engine, &sky_manager);
+    sky_render_t *state = eng_manager_slot_state(block->engine, ENG_MANAGER_SLOT_SKY);
     for (size_t i = 0; state != NULL && i < state->cubes.count; ++i) {
         if (state->cubes.data[i].node == block->node) return &state->cubes.data[i];
     }
@@ -183,7 +184,7 @@ nmo_status_t nmo_engine_block_create_sky(nmo_engine_block_t *block, nmo_engine_s
     nmo_engine_t *engine = block->engine;
     sky_cube_t *cube = sky_cube(block);
     if (cube == NULL) {
-        sky_render_t *state = eng_manager_state(engine, &sky_manager);
+        sky_render_t *state = eng_manager_slot_state(engine, ENG_MANAGER_SLOT_SKY);
         if (state == NULL || !ENG_RUNTIME_PUSH(engine, state->cubes, cube)) return NMO_ERR_NOMEM;
     }
     *cube = (sky_cube_t){.node = block->node, .kind = kind, .scale = 1.0f};

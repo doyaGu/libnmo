@@ -49,13 +49,14 @@ static void particle_manager_render(nmo_engine_t *engine, void *state, eng_rende
 static const eng_manager_desc_t particle_manager = {
     .name = "Particle Manager",
     .state_size = sizeof(eng_particles_t),
+    .slot = ENG_MANAGER_SLOT_PARTICLES,
     .destroy = particle_manager_destroy,
     .render = particle_manager_render,
 };
 
 static eng_particles_t *particle_state(const nmo_engine_t *engine)
 {
-    return eng_manager_state(engine, &particle_manager);
+    return eng_manager_slot_state(engine, ENG_MANAGER_SLOT_PARTICLES);
 }
 
 const eng_particles_t *eng_particles_state(const nmo_engine_t *engine)

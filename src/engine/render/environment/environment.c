@@ -35,5 +35,6 @@ static const eng_engine_hooks_t environment_engine_hooks = {
 
 const eng_manager_desc_t eng_environment_desc = {
     .name = "environment",
+    .slot = ENG_MANAGER_SLOT_ENVIRONMENT,
     .engine_hooks = &environment_engine_hooks,
 };

@@ -1,5 +1,6 @@
 #include "engine_fixture.h"
 #include "../../src/engine/io/media/media.h"
+#include "../../src/engine/kernel/graph/toolbox.h"
 #include "behavior/nmo_behavior_analyze.h"
 #include "engine/nmo_engine_files.h"
 
@@ -2053,6 +2054,65 @@ TEST(engine, engine_stage_hooks_run_in_explicit_stage_order_regardless_of_regist
     fixture_end(&f);
 }
 
+TEST(engine, manager_slots_provide_constant_time_lookup_for_builtin_and_dynamic_managers)
+{
+    static const eng_manager_desc_t dyn_a = {
+        .name = "Dyn Slot A",
+        .state_size = sizeof(int32_t),
+    };
+    static const eng_manager_desc_t dyn_b = {
+        .name = "Dyn Slot B",
+        .state_size = sizeof(int32_t),
+    };
+
+    engine_fixture_t f;
+    fixture_begin(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+    f.region_capacity = 4u << 20;
+#endif
+    fixture_commit(&f, NULL);
+
+    /* Built-in manager slots match descriptor lookup. */
+    ASSERT_NOT_NULL(eng_toolbox_state(f.engine));
+    ASSERT_TRUE(eng_manager_slot_state(f.engine, ENG_MANAGER_SLOT_TT_TOOLBOX) ==
+                eng_toolbox_state(f.engine));
+    ASSERT_TRUE(eng_manager_slot_state(f.engine, ENG_MANAGER_SLOT_NONE) == NULL);
+    ASSERT_TRUE(eng_manager_slot_state(f.engine, ENG_MANAGER_MAX_SLOTS) == NULL);
+
+    void *state_a = NULL, *state_b = NULL, *state_a_again = NULL;
+    uint32_t slot_a = 0, slot_b = 0, slot_a_again = 0;
+    ASSERT_EQ(NMO_OK, eng_add_manager_ex(f.engine, &dyn_a, &state_a, &slot_a));
+    ASSERT_EQ(NMO_OK, eng_add_manager_ex(f.engine, &dyn_b, &state_b, &slot_b));
+    ASSERT_TRUE(slot_a >= ENG_MANAGER_BUILTIN_SLOT_COUNT && slot_a < ENG_MANAGER_MAX_SLOTS);
+    ASSERT_TRUE(slot_b >= ENG_MANAGER_BUILTIN_SLOT_COUNT && slot_b < ENG_MANAGER_MAX_SLOTS);
+    ASSERT_TRUE(slot_a != slot_b);
+    ASSERT_TRUE(eng_manager_slot_state(f.engine, slot_a) == state_a);
+    ASSERT_TRUE(eng_manager_slot_state(f.engine, slot_b) == state_b);
+
+    /* Re-registering returns the existing state and slot idempotently. */
+    ASSERT_EQ(NMO_OK, eng_add_manager_ex(f.engine, &dyn_a, &state_a_again, &slot_a_again));
+    ASSERT_EQ(slot_a, slot_a_again);
+    ASSERT_TRUE(state_a_again == state_a);
+
+#ifdef NMO_HAS_CHECKPOINTS
+    *(int32_t *)state_a = 111;
+    *(int32_t *)state_b = 222;
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    nmo_engine_checkpoint_t *cp = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(f.engine, 0, &cp));
+    ASSERT_NOT_NULL(cp);
+
+    *(int32_t *)state_a = 999;
+    *(int32_t *)state_b = 888;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, cp));
+    ASSERT_EQ(111, *(int32_t *)eng_manager_slot_state(f.engine, slot_a));
+    ASSERT_EQ(222, *(int32_t *)eng_manager_slot_state(f.engine, slot_b));
+    nmo_engine_checkpoint_destroy(cp);
+#endif
+
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
 REGISTER_TEST(engine, script_start_runs_first_block_and_finishes);
 REGISTER_TEST(engine, frame_steps_reject_invalid_deltas_and_reentry);
@@ -2099,4 +2159,5 @@ REGISTER_TEST(engine, dual_provider_checkpoint_aborts_prepared_sibling_when_seco
 REGISTER_TEST(engine, world_and_host_allocators_honor_tracking_context_without_leaks);
 REGISTER_TEST(engine, font_service_resolves_and_supports_active_provider_replacement);
 REGISTER_TEST(engine, engine_stage_hooks_run_in_explicit_stage_order_regardless_of_registration_order);
+REGISTER_TEST(engine, manager_slots_provide_constant_time_lookup_for_builtin_and_dynamic_managers);
 TEST_MAIN_END()

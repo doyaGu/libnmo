@@ -275,6 +275,7 @@ static void free_lights(nmo_engine_t *engine, void *manager_state)
 
 const eng_manager_desc_t eng_lights_desc = {
     .name = "lights",
+    .slot = ENG_MANAGER_SLOT_LIGHTS,
     .destroy = free_lights,
 };
 

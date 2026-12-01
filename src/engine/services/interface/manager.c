@@ -14,6 +14,7 @@ static void interface_destroy(nmo_engine_t *engine, void *state)
 static const eng_manager_desc_t interface_manager = {
     .name = "TT Interface Manager",
     .state_size = sizeof(interface_state_t),
+    .slot = ENG_MANAGER_SLOT_TT_INTERFACE,
     .destroy = interface_destroy,
 };
 
@@ -32,7 +33,7 @@ nmo_status_t nmo_engine_interface_register(nmo_engine_t *engine)
 
 interface_state_t *eng_interface_state(const nmo_engine_t *engine)
 {
-    return eng_manager_state(engine, &interface_manager);
+    return eng_manager_slot_state(engine, ENG_MANAGER_SLOT_TT_INTERFACE);
 }
 
 nmo_status_t nmo_engine_interface_load_cmo(nmo_engine_t *engine, const char *name)

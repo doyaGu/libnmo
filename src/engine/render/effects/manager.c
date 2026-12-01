@@ -9,13 +9,14 @@ static void visuals_render(nmo_engine_t *engine, void *state, eng_render_stage_t
 static const eng_manager_desc_t visuals_manager = {
     .name = "Visuals Render",
     .state_size = sizeof(visuals_t),
+    .slot = ENG_MANAGER_SLOT_VISUALS,
     .destroy = visuals_destroy,
     .render = visuals_render,
 };
 
 visuals_t *eng_visuals_state(nmo_engine_t *engine)
 {
-    return (visuals_t *)eng_manager_state(engine, &visuals_manager);
+    return (visuals_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_VISUALS);
 }
 
 static void node_drawn(nmo_engine_t *engine, node_list_t *list, int32_t node, bool drawn)

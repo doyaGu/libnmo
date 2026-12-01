@@ -40,6 +40,7 @@ static const eng_manager_desc_t lod_manager = {
     .name = "LOD (Level Of Detail)",
     .guid = NMO_GUID_INIT(0x314f3f83, 0x006f0e30),
     .state_size = sizeof(lod_state_t),
+    .slot = ENG_MANAGER_SLOT_LOD,
     .destroy = lod_destroy,
     .pre_process = lod_pre_process,
     .post_reset = lod_post_reset,
@@ -137,7 +138,7 @@ static void lod_pre_render(nmo_engine_t *engine, nmo_object_id_t entity, int32_t
 {
     (void)node;
     (void)transparent;
-    lod_state_t *lod = (lod_state_t *)eng_manager_state(engine, &lod_manager);
+    lod_state_t *lod = (lod_state_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_LOD);
     nmo_engine_lod_options_t *options = lod != NULL ? lod_options(engine, entity) : NULL;
     int32_t index = eng_entity_index(engine, entity),
             camera = eng_entity_index(engine, eng_render_camera(engine));
@@ -183,7 +184,7 @@ static void lod_post_render(nmo_engine_t *engine, nmo_object_id_t entity, int32_
 {
     (void)node;
     (void)transparent;
-    lod_state_t *lod = (lod_state_t *)eng_manager_state(engine, &lod_manager);
+    lod_state_t *lod = (lod_state_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_LOD);
     for (size_t i = 0; lod != NULL && i < lod->fades.count; i++) {
         lod_fade_t *fade = &lod->fades.data[i];
         if (fade->entity != entity) {
@@ -300,7 +301,7 @@ nmo_status_t nmo_engine_lod_register(nmo_engine_t *engine)
 
 static lod_state_t *lod_state(nmo_engine_t *engine)
 {
-    return engine != NULL ? eng_manager_state(engine, &lod_manager) : NULL;
+    return (lod_state_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_LOD);
 }
 
 bool nmo_engine_lod_get(nmo_engine_t *engine, nmo_engine_lod_settings_t *out)

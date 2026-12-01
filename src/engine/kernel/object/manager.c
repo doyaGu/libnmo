@@ -216,14 +216,32 @@ static size_t active_guid(const nmo_engine_t *engine, nmo_guid_t guid)
     return SIZE_MAX;
 }
 
-nmo_status_t eng_add_manager(nmo_engine_t *engine, const eng_manager_desc_t *desc, void **out_state)
+nmo_status_t eng_add_manager_ex(nmo_engine_t *engine, const eng_manager_desc_t *desc,
+                                void **out_state, uint32_t *out_slot)
 {
+    if (out_slot != NULL) *out_slot = ENG_MANAGER_SLOT_NONE;
     if (engine == NULL || desc == NULL) return NMO_ERR_INVALID_ARGUMENT;
     if (engine->ending) return NMO_ERR_INVALID_STATE;
     size_t existing = manager_index(engine, desc);
     if (existing != SIZE_MAX) {
         if (out_state != NULL) *out_state = engine->managers.data[existing].state;
+        if (out_slot != NULL) *out_slot = engine->managers.data[existing].slot;
         return engine->managers.data[existing].active ? NMO_OK : NMO_ERR_ALREADY_EXISTS;
+    }
+    uint32_t slot = ENG_MANAGER_SLOT_NONE;
+    if (desc->slot != ENG_MANAGER_SLOT_NONE &&
+        (uint32_t)desc->slot < ENG_MANAGER_BUILTIN_SLOT_COUNT &&
+        engine->manager_slot_descs[desc->slot] == NULL) {
+        slot = (uint32_t)desc->slot;
+    } else {
+        if (engine->next_dynamic_slot < ENG_MANAGER_BUILTIN_SLOT_COUNT) {
+            engine->next_dynamic_slot = ENG_MANAGER_BUILTIN_SLOT_COUNT;
+        }
+        if (engine->next_dynamic_slot < ENG_MANAGER_MAX_SLOTS) {
+            slot = engine->next_dynamic_slot++;
+        } else if (out_slot != NULL) {
+            return NMO_ERR_LIMIT_EXCEEDED;
+        }
     }
     bool native = !nmo_guid_is_null(desc->guid);
     bool active = active_guid(engine, desc->guid) == SIZE_MAX;
@@ -238,13 +256,23 @@ nmo_status_t eng_add_manager(nmo_engine_t *engine, const eng_manager_desc_t *des
     }
     size_t index = engine->managers.count++;
     engine->managers.data[index] = (eng_manager_t){.desc = desc, .state = state,
-                                                  .tie_order = SIZE_MAX, .active = active,
+                                                  .tie_order = SIZE_MAX, .slot = slot, .active = active,
                                                   .inactive_order = active ? 0 : ++engine->manager_inactive_sequence};
+    if (slot != ENG_MANAGER_SLOT_NONE) {
+        engine->manager_slots[slot] = state;
+        engine->manager_slot_descs[slot] = desc;
+    }
     if (active && native) insert_native_manager(engine, index);
     rebuild_manager_schedules(engine);
     if (active && desc->init != NULL) desc->init(engine, state);
     if (out_state != NULL) *out_state = state;
+    if (out_slot != NULL) *out_slot = slot;
     return active ? NMO_OK : NMO_ERR_ALREADY_EXISTS;
+}
+
+nmo_status_t eng_add_manager(nmo_engine_t *engine, const eng_manager_desc_t *desc, void **out_state)
+{
+    return eng_add_manager_ex(engine, desc, out_state, NULL);
 }
 
 static nmo_status_t set_manager_active(nmo_engine_t *engine, size_t index, bool active)
@@ -307,7 +335,13 @@ void eng_restore_inactive_managers(nmo_engine_t *engine)
 
 void *eng_manager_state(const nmo_engine_t *engine, const eng_manager_desc_t *desc)
 {
-    for (size_t i = 0; engine != NULL && i < engine->managers.count; i++) {
+    if (engine == NULL || desc == NULL) return NULL;
+    if (desc->slot != ENG_MANAGER_SLOT_NONE &&
+        (uint32_t)desc->slot < ENG_MANAGER_MAX_SLOTS &&
+        engine->manager_slot_descs[desc->slot] == desc) {
+        return engine->manager_slots[desc->slot];
+    }
+    for (size_t i = 0; i < engine->managers.count; i++) {
         if (engine->managers.data[i].desc == desc) {
             return engine->managers.data[i].state;
         }
@@ -477,6 +511,9 @@ void eng_free_managers(nmo_engine_t *engine)
     eng_storage_free(engine->world_allocator, engine->stage_end_frame.data);
     eng_storage_free(engine->world_allocator, engine->ck_pre_process_order.data);
     eng_storage_free(engine->world_allocator, engine->ck_post_process_order.data);
+    memset(engine->manager_slots, 0, sizeof(engine->manager_slots));
+    memset(engine->manager_slot_descs, 0, sizeof(engine->manager_slot_descs));
+    engine->next_dynamic_slot = 0;
     engine->managers.data = NULL;
     engine->managers.count = 0;
 }

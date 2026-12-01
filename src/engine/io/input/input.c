@@ -269,5 +269,6 @@ static const eng_engine_hooks_t input_engine_hooks = {
 
 const eng_manager_desc_t eng_input_desc = {
     .name = "input",
+    .slot = ENG_MANAGER_SLOT_INPUT,
     .engine_hooks = &input_engine_hooks,
 };

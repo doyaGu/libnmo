@@ -776,6 +776,7 @@ static void free_entities2d(nmo_engine_t *engine, void *manager_state)
 
 const eng_manager_desc_t eng_entities2d_desc = {
     .name = "2d entities",
+    .slot = ENG_MANAGER_SLOT_ENTITIES2D,
     .init = entities2d_init,
     .destroy = free_entities2d,
 };

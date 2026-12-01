@@ -39,6 +39,7 @@ static const eng_engine_hooks_t physics_engine_hooks = {
 static const eng_manager_desc_t physics_manager = {
     .name = "Ipion Manager",
     .state_size = sizeof(eng_physics_t),
+    .slot = ENG_MANAGER_SLOT_PHYSICS,
     .end = physics_manager_end,
     .destroy = physics_manager_destroy,
     .post_process = physics_manager_post_process,
@@ -53,7 +54,7 @@ static const eng_manager_desc_t physics_manager = {
 
 static eng_physics_t *physics_of(const nmo_engine_t *engine)
 {
-    return (eng_physics_t *)eng_manager_state(engine, &physics_manager);
+    return (eng_physics_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_PHYSICS);
 }
 
 #define PHYSICS_PUSH(physics, vec, out) \

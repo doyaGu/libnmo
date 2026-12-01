@@ -423,6 +423,7 @@ static const eng_engine_hooks_t animations_engine_hooks = {
 
 const eng_manager_desc_t eng_animations_desc = {
     .name = "animations",
+    .slot = ENG_MANAGER_SLOT_ANIMATIONS,
     .destroy = free_animations,
     .engine_hooks = &animations_engine_hooks,
     .init = animations_init,

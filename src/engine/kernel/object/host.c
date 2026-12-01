@@ -609,5 +609,6 @@ const char *eng_host_default_registry_path(const nmo_engine_t *engine)
 
 const eng_manager_desc_t eng_host_desc = {
     .name = "host",
+    .slot = ENG_MANAGER_SLOT_HOST,
     .destroy = free_host,
 };

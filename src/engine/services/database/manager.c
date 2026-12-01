@@ -33,13 +33,14 @@ static const eng_manager_desc_t database_manager = {
     .name = "TT Database Manager",
     .guid = TT_DATABASE_MANAGER_GUID,
     .state_size = sizeof(nmo_engine_database_t),
+    .slot = ENG_MANAGER_SLOT_TT_DATABASE,
     .destroy = database_destroy,
     .service = &database_interface,
 };
 
 nmo_status_t nmo_engine_database_register_manager(nmo_engine_t *engine)
 {
-    bool added = eng_manager_state(engine, &database_manager) != NULL;
+    bool added = eng_manager_slot_state(engine, ENG_MANAGER_SLOT_TT_DATABASE) != NULL;
     void *state = NULL;
     nmo_status_t status = eng_add_manager(engine, &database_manager, &state);
     if (!added && state != NULL) {
