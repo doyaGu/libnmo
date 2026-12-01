@@ -9,8 +9,9 @@
 #include "chunk_serialization_internal.h"
 #include "format/nmo_id_remap.h"
 #include "core/nmo_utils.h"
-#include <string.h>
 #include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
 
 /* Helper macros */
 #define ALIGN_4(x) nmo_align_dword(x)
@@ -272,7 +273,44 @@ static nmo_status_t chunk_calc_size(const nmo_chunk_t *chunk,
     return NMO_OK;
 }
 
-static nmo_status_t chunk_build_subchunks_from_refs(nmo_chunk_t *chunk) {
+typedef struct chunk_offset_range {
+    size_t start;
+    size_t end;
+} chunk_offset_range_t;
+
+static int cmp_chunk_offset_range(const void *a, const void *b) {
+    const chunk_offset_range_t *ra = (const chunk_offset_range_t *)a;
+    const chunk_offset_range_t *rb = (const chunk_offset_range_t *)b;
+    if (ra->start < rb->start) return -1;
+    if (ra->start > rb->start) return 1;
+    if (ra->end < rb->end) return -1;
+    if (ra->end > rb->end) return 1;
+    return 0;
+}
+
+static int cmp_chunk_offset_range_start(const void *a, const void *b) {
+    const size_t sa = *(const size_t *)a;
+    const size_t sb = *(const size_t *)b;
+    return (sa > sb) - (sa < sb);
+}
+
+static nmo_status_t chunk_check_disjoint_ranges(chunk_offset_range_t *ranges,
+                                                size_t count) {
+    if (count < 2u) {
+        return NMO_OK;
+    }
+    qsort(ranges, count, sizeof(*ranges), cmp_chunk_offset_range);
+    for (size_t i = 1u; i < count; ++i) {
+        if (ranges[i].start < ranges[i - 1u].end) {
+            NMO_RETURN_ERROR(NMO_ERR_CORRUPT, NMO_SEVERITY_ERROR,
+                             "Duplicate or overlapping sub-chunk reference range");
+        }
+    }
+    return NMO_OK;
+}
+
+static nmo_status_t chunk_build_subchunks_from_refs(nmo_chunk_t *chunk,
+                                                    uint32_t depth) {
     if (chunk == NULL) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR, "Invalid arguments to subchunk builder");
     }
@@ -281,16 +319,38 @@ static nmo_status_t chunk_build_subchunks_from_refs(nmo_chunk_t *chunk) {
         NMO_RETURN_OK();
     }
 
+    if (depth >= NMO_CHUNK_MAX_SUBCHUNK_DEPTH) {
+        NMO_RETURN_ERROR(NMO_ERR_CORRUPT, NMO_SEVERITY_ERROR,
+                         "Sub-chunk nesting exceeds maximum depth");
+    }
+
     NMO_RETURN_IF_ERROR(nmo_chunk_start_read(chunk));
 
     const uint32_t *refs = NMO_ARENA_ARRAY_DATA(uint32_t, &chunk->chunk_refs);
     size_t ref_count = chunk->chunk_refs.count;
+    size_t base_sub_count = chunk->chunks.count;
+
+    chunk_offset_range_t stack_ranges[32];
+    chunk_offset_range_t *ranges = stack_ranges;
+    if (ref_count > sizeof(stack_ranges) / sizeof(stack_ranges[0])) {
+        if (ref_count > SIZE_MAX / sizeof(*ranges)) {
+            NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
+                             "Sub-chunk reference list too large");
+        }
+        ranges = (chunk_offset_range_t *)malloc(ref_count * sizeof(*ranges));
+        if (ranges == NULL) {
+            NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
+                             "Failed to allocate sub-chunk range table");
+        }
+    }
+    size_t range_count = 0u;
 
     for (size_t i = 0; i < ref_count; i++) {
         uint32_t ref = refs[i];
 
         if (ref == 0xFFFFFFFFu) {
             if (i + 1 >= ref_count) {
+                if (ranges != stack_ranges) free(ranges);
                 NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR, "Malformed sub-chunk sequence markers");
             }
 
@@ -308,6 +368,7 @@ static nmo_status_t chunk_build_subchunks_from_refs(nmo_chunk_t *chunk) {
             nmo_status_t seq_result =
                 nmo_chunk_start_read_sub_chunk_sequence(chunk, &seq_count);
             if (seq_result != NMO_OK) {
+                if (ranges != stack_ranges) free(ranges);
                 NMO_RETURN_ERROR(seq_result, NMO_SEVERITY_ERROR,
                                  "Failed to start sub-chunk sequence");
             }
@@ -316,21 +377,28 @@ static nmo_status_t chunk_build_subchunks_from_refs(nmo_chunk_t *chunk) {
                 nmo_chunk_t *sub = NULL;
                 nmo_status_t read_result = nmo_chunk_read_sub_chunk(chunk, &sub);
                 if (read_result != NMO_OK) {
+                    if (ranges != stack_ranges) free(ranges);
                     NMO_RETURN_ERROR(read_result, NMO_SEVERITY_ERROR,
                                      "Failed to read sub-chunk");
                 }
 
                 if (sub != NULL) {
                     nmo_status_t append_result = nmo_chunk_array_append(&chunk->chunks, chunk->arena, sizeof(nmo_chunk_t *), &sub);
-                    NMO_RETURN_IF_ERROR(append_result);
-
-                    if (sub->chunk_refs.count > 0) {
-                        nmo_status_t nested = chunk_build_subchunks_from_refs(sub);
-                        NMO_RETURN_IF_ERROR(nested);
+                    if (append_result != NMO_OK) {
+                        if (ranges != stack_ranges) free(ranges);
+                        return append_result;
                     }
                 }
             }
 
+            size_t seq_end = nmo_chunk_get_position(chunk);
+            if (seq_end <= seq_pos) {
+                seq_end = (size_t)seq_pos + 1u;
+            }
+            ranges[range_count++] = (chunk_offset_range_t){
+                .start = (size_t)seq_pos,
+                .end = seq_end,
+            };
             continue;
         }
 
@@ -346,18 +414,41 @@ static nmo_status_t chunk_build_subchunks_from_refs(nmo_chunk_t *chunk) {
         nmo_chunk_t *sub = NULL;
         nmo_status_t read_result = nmo_chunk_read_sub_chunk(chunk, &sub);
         if (read_result != NMO_OK) {
+            if (ranges != stack_ranges) free(ranges);
             NMO_RETURN_ERROR(read_result, NMO_SEVERITY_ERROR,
                              "Failed to read sub-chunk");
         }
 
+        size_t sub_end = nmo_chunk_get_position(chunk);
+        if (sub_end <= ref) {
+            sub_end = (size_t)ref + 1u;
+        }
+        ranges[range_count++] = (chunk_offset_range_t){
+            .start = (size_t)ref,
+            .end = sub_end,
+        };
+
         if (sub != NULL) {
             nmo_status_t append_result = nmo_chunk_array_append(&chunk->chunks, chunk->arena, sizeof(nmo_chunk_t *), &sub);
-            NMO_RETURN_IF_ERROR(append_result);
-
-            if (sub->chunk_refs.count > 0) {
-                nmo_status_t nested = chunk_build_subchunks_from_refs(sub);
-                NMO_RETURN_IF_ERROR(nested);
+            if (append_result != NMO_OK) {
+                if (ranges != stack_ranges) free(ranges);
+                return append_result;
             }
+        }
+    }
+
+    nmo_status_t range_status = chunk_check_disjoint_ranges(ranges, range_count);
+    if (ranges != stack_ranges) {
+        free(ranges);
+    }
+    NMO_RETURN_IF_ERROR(range_status);
+
+    nmo_chunk_t **children = NMO_ARENA_ARRAY_DATA(nmo_chunk_t *, &chunk->chunks);
+    for (size_t i = base_sub_count; i < chunk->chunks.count; ++i) {
+        nmo_chunk_t *sub = children[i];
+        if (sub != NULL && sub->chunk_refs.count > 0) {
+            nmo_status_t nested = chunk_build_subchunks_from_refs(sub, depth + 1u);
+            NMO_RETURN_IF_ERROR(nested);
         }
     }
 
@@ -369,7 +460,7 @@ nmo_status_t nmo_chunk_rebuild_sub_chunks(nmo_chunk_t *chunk) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR, "Invalid arguments to subchunk builder");
     }
     chunk->chunks.count = 0;
-    return chunk_build_subchunks_from_refs(chunk);
+    return chunk_build_subchunks_from_refs(chunk, 0u);
 }
 
 static nmo_status_t chunk_validate_offset_list(const nmo_chunk_t *chunk,
@@ -396,17 +487,39 @@ static nmo_status_t chunk_validate_offset_list(const nmo_chunk_t *chunk,
     const uint32_t *entries = NMO_ARENA_ARRAY_DATA(uint32_t, list);
     const uint32_t *data = NMO_ARENA_ARRAY_DATA(uint32_t, &chunk->data);
     size_t entry_count = list->count;
+    const bool check_unique = (strcmp(label, "chunk_refs") == 0);
+    size_t stack_offsets[32];
+    size_t *offsets = NULL;
+    size_t offset_count = 0u;
+
+    if (check_unique && entry_count > 1u) {
+        if (entry_count <= sizeof(stack_offsets) / sizeof(stack_offsets[0])) {
+            offsets = stack_offsets;
+        } else {
+            if (entry_count > SIZE_MAX / sizeof(*offsets)) {
+                NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
+                                 "Offset list too large to validate");
+            }
+            offsets = (size_t *)malloc(entry_count * sizeof(*offsets));
+            if (offsets == NULL) {
+                NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
+                                 "Failed to allocate offset list validation table");
+            }
+        }
+    }
 
     for (size_t i = 0; i < entry_count; i++) {
         uint32_t value = entries[i];
 
         if (value == 0xFFFFFFFFu) {
             if (i + 1 >= entry_count) {
+                if (offsets != NULL && offsets != stack_offsets) free(offsets);
                 NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR, "Sequence marker missing offset in offset list");
             }
 
             uint32_t seq_pos = entries[++i];
             if (seq_pos >= chunk->data.count) {
+                if (offsets != NULL && offsets != stack_offsets) free(offsets);
                 NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR, "Sequence offset out of bounds in offset list");
             }
 
@@ -414,15 +527,37 @@ static nmo_status_t chunk_validate_offset_list(const nmo_chunk_t *chunk,
             const size_t sequence_data_pos = (size_t)seq_pos + 1u;
             if (sequence_data_pos > chunk->data.count ||
                 (size_t)seq_count > chunk->data.count - sequence_data_pos) {
+                if (offsets != NULL && offsets != stack_offsets) free(offsets);
                 NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR, "Sequence count exceeds chunk data bounds");
             }
 
+            if (offsets != NULL) {
+                offsets[offset_count++] = (size_t)seq_pos;
+            }
             continue;
         }
 
         if (value >= chunk->data.count) {
+            if (offsets != NULL && offsets != stack_offsets) free(offsets);
             NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR, "Offset entry out of bounds");
         }
+        if (offsets != NULL) {
+            offsets[offset_count++] = (size_t)value;
+        }
+    }
+
+    if (offsets != NULL && offset_count > 1u) {
+        qsort(offsets, offset_count, sizeof(*offsets), cmp_chunk_offset_range_start);
+        for (size_t i = 1u; i < offset_count; ++i) {
+            if (offsets[i] == offsets[i - 1u]) {
+                if (offsets != stack_offsets) free(offsets);
+                NMO_RETURN_ERROR(NMO_ERR_CORRUPT, NMO_SEVERITY_ERROR,
+                                 "Duplicate sub-chunk reference offset");
+            }
+        }
+    }
+    if (offsets != NULL && offsets != stack_offsets) {
+        free(offsets);
     }
 
     NMO_RETURN_OK();
@@ -619,6 +754,13 @@ static nmo_status_t chunk_deserialize_internal(nmo_read_ctx_t *ctx, nmo_arena_t 
             result = read_bytes(ctx, managers, managers_size);
             NMO_RETURN_IF_ERROR(result);
         }
+    }
+
+    if (chunk->chunk_refs.count > 0) {
+        result = chunk_validate_offset_list(chunk, &chunk->chunk_refs, "chunk_refs");
+        NMO_RETURN_IF_ERROR(result);
+        result = chunk_build_subchunks_from_refs(chunk, 0u);
+        NMO_RETURN_IF_ERROR(result);
     }
 
     *out_chunk = chunk;
@@ -1034,8 +1176,16 @@ void nmo_chunk_destroy(nmo_chunk_t *chunk) {
     (void) chunk;
 }
 
-nmo_chunk_t *nmo_chunk_clone(const nmo_chunk_t *src, nmo_arena_t *arena) {
+static nmo_chunk_t *chunk_clone_recursive(const nmo_chunk_t *src,
+                                          nmo_arena_t *arena,
+                                          uint32_t depth) {
     if (src == NULL || arena == NULL) {
+        return NULL;
+    }
+    if (depth >= NMO_CHUNK_MAX_SUBCHUNK_DEPTH) {
+        nmo_last_error_setf(NMO_ERR_CORRUPT, NMO_SEVERITY_ERROR,
+                            __FILE__, __LINE__,
+                            "Cannot clone chunk exceeding maximum sub-chunk depth");
         return NULL;
     }
     if (!chunk_array_state_is_valid(&src->data, sizeof(uint32_t)) ||
@@ -1099,7 +1249,7 @@ nmo_chunk_t *nmo_chunk_clone(const nmo_chunk_t *src, nmo_arena_t *arena) {
 
         for (size_t i = 0; i < src->chunks.count; i++) {
             if (src_chunks[i] != NULL) {
-                dst_chunks[i] = nmo_chunk_clone(src_chunks[i], arena);
+                dst_chunks[i] = chunk_clone_recursive(src_chunks[i], arena, depth + 1u);
                 if (dst_chunks[i] == NULL) {
                     return NULL;
                 }
@@ -1110,6 +1260,10 @@ nmo_chunk_t *nmo_chunk_clone(const nmo_chunk_t *src, nmo_arena_t *arena) {
     }
 
     return clone;
+}
+
+nmo_chunk_t *nmo_chunk_clone(const nmo_chunk_t *src, nmo_arena_t *arena) {
+    return chunk_clone_recursive(src, arena, 0u);
 }
 
 void nmo_chunk_set_file_context(nmo_chunk_t *chunk,
@@ -1395,7 +1549,7 @@ static nmo_status_t chunk_parse_into(nmo_chunk_t *chunk,
                                                                 "chunk_refs");
         NMO_RETURN_IF_ERROR(validate_refs);
 
-        nmo_status_t sub_result = chunk_build_subchunks_from_refs(chunk);
+        nmo_status_t sub_result = chunk_build_subchunks_from_refs(chunk, 0u);
         NMO_RETURN_IF_ERROR(sub_result);
     }
 

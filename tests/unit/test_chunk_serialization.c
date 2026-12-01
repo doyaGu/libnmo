@@ -8,6 +8,7 @@
 
 #include "../test_framework.h"
 #include "format/nmo_chunk.h"
+#include "format/nmo_chunk_api.h"
 #include "core/nmo_arena.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -446,6 +447,49 @@ TEST(chunk_serialization, legacy_headers_preserve_16_bit_versions) {
     nmo_arena_destroy(arena);
 }
 
+TEST(chunk_serialization, deserialize_materializes_subchunks_and_rejects_duplicates) {
+    nmo_arena_t *arena = nmo_arena_create(NULL, 8192);
+    ASSERT_NOT_NULL(arena);
+
+    nmo_chunk_t *child = nmo_chunk_create(arena);
+    ASSERT_NOT_NULL(child);
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_write(child));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_dword(child, 0xCAFEBABEu));
+    nmo_chunk_close(child);
+
+    nmo_chunk_t *parent = nmo_chunk_create(arena);
+    ASSERT_NOT_NULL(parent);
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_write(parent));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_sub_chunk(parent, child));
+    nmo_chunk_close(parent);
+
+    void *buffer = NULL;
+    size_t buffer_size = 0;
+    ASSERT_EQ(NMO_OK, nmo_chunk_serialize(parent, &buffer, &buffer_size, arena));
+
+    nmo_chunk_t *loaded = NULL;
+    ASSERT_EQ(NMO_OK, nmo_chunk_deserialize(buffer, buffer_size, arena, &loaded));
+    ASSERT_NOT_NULL(loaded);
+    ASSERT_EQ(1u, nmo_chunk_get_sub_chunk_count(loaded));
+    nmo_chunk_t *loaded_child = nmo_chunk_get_sub_chunk(loaded, 0u);
+    ASSERT_NOT_NULL(loaded_child);
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_read(loaded_child));
+    uint32_t value = 0u;
+    ASSERT_EQ(NMO_OK, nmo_chunk_read_dword(loaded_child, &value));
+    ASSERT_EQ(0xCAFEBABEu, value);
+
+    /* Duplicate sub-chunk offset in chunk_refs must be rejected. */
+    ASSERT_EQ(NMO_OK, nmo_chunk_array_append(&parent->chunk_refs, arena, sizeof(uint32_t),
+                                             NMO_ARENA_ARRAY_DATA(uint32_t, &parent->chunk_refs)));
+    void *dup_buf = NULL;
+    size_t dup_size = 0;
+    ASSERT_EQ(NMO_OK, nmo_chunk_serialize(parent, &dup_buf, &dup_size, arena));
+    nmo_chunk_t *dup_loaded = NULL;
+    ASSERT_EQ(NMO_ERR_CORRUPT, nmo_chunk_deserialize(dup_buf, dup_size, arena, &dup_loaded));
+
+    nmo_arena_destroy(arena);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(chunk_serialization, version_info_packing);
     REGISTER_TEST(chunk_serialization, full_serialization);
@@ -455,4 +499,5 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(chunk_serialization, invalid_arguments_clear_outputs);
     REGISTER_TEST(chunk_serialization, rejects_truncated_counts_before_allocation);
     REGISTER_TEST(chunk_serialization, legacy_headers_preserve_16_bit_versions);
+    REGISTER_TEST(chunk_serialization, deserialize_materializes_subchunks_and_rejects_duplicates);
 TEST_MAIN_END()

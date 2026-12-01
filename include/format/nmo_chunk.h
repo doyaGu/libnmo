@@ -18,6 +18,8 @@
 extern "C" {
 #endif
 
+#define NMO_CHUNK_MAX_SUBCHUNK_DEPTH 64u
+
 /**
  * @brief Chunk option flags
  *

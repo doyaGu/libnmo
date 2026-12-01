@@ -256,6 +256,27 @@ TEST(chunk, clone_preserves_compression_state) {
     nmo_arena_destroy(arena);
 }
 
+TEST(chunk, clone_rejects_excessive_subchunk_depth) {
+    nmo_arena_t* arena = nmo_arena_create(NULL, 65536);
+    ASSERT_NOT_NULL(arena);
+
+    nmo_chunk_t* root = nmo_chunk_create(arena);
+    ASSERT_NOT_NULL(root);
+    nmo_chunk_t* cur = root;
+    for (uint32_t i = 0; i <= NMO_CHUNK_MAX_SUBCHUNK_DEPTH; ++i) {
+        nmo_chunk_t* child = nmo_chunk_create(arena);
+        ASSERT_NOT_NULL(child);
+        ASSERT_EQ(NMO_OK, nmo_chunk_array_append(&cur->chunks, arena, sizeof(nmo_chunk_t *), &child));
+        cur = child;
+    }
+
+    ASSERT_NULL(nmo_chunk_clone(root, arena));
+    ASSERT_EQ(NMO_ERR_CORRUPT, nmo_last_error_code());
+    nmo_last_error_clear();
+
+    nmo_arena_destroy(arena);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(chunk, create);
     REGISTER_TEST(chunk, get_id);
@@ -269,4 +290,5 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(chunk, header_rejects_unencodable_public_state);
     REGISTER_TEST(chunk, start_write_discards_previous_tracking_state);
     REGISTER_TEST(chunk, clone_preserves_compression_state);
+    REGISTER_TEST(chunk, clone_rejects_excessive_subchunk_depth);
 TEST_MAIN_END()

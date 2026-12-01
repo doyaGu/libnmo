@@ -81,7 +81,9 @@ static nmo_status_t dump_chunk_recursive(
     }
 
     /* Check depth limit */
-    if (options->max_depth > 0 && depth >= options->max_depth) {
+    const size_t effective_max_depth =
+        (options->max_depth > 0) ? options->max_depth : NMO_CHUNK_MAX_SUBCHUNK_DEPTH;
+    if (depth >= effective_max_depth) {
         print_indent(stream, depth);
         fprintf(stream, "(max depth reached)\n");
         return NMO_OK;
@@ -204,15 +206,25 @@ nmo_status_t nmo_export_text_chunk(
     return nmo_inspector_dump_chunk(chunk, stream, options);
 }
 
-nmo_status_t nmo_inspector_validate_chunk(
+static nmo_status_t validate_chunk_recursive(
     const nmo_chunk_t *chunk,
-    nmo_chunk_validation_t *result
+    nmo_chunk_validation_t *result,
+    uint32_t depth
 ) {
     if (chunk == NULL || result == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    
+
     memset(result, 0, sizeof(nmo_chunk_validation_t));
+    if (depth >= NMO_CHUNK_MAX_SUBCHUNK_DEPTH) {
+        result->is_valid = false;
+        result->sub_chunks_valid = false;
+        result->error_count++;
+        snprintf(result->error_message, sizeof(result->error_message),
+                 "Sub-chunk depth exceeds limit");
+        return NMO_OK;
+    }
+
     result->is_valid = true;
     result->header_valid = true;
     result->identifiers_valid = true;
@@ -246,7 +258,7 @@ nmo_status_t nmo_inspector_validate_chunk(
         }
 
         nmo_chunk_validation_t sub_result;
-        if (nmo_inspector_validate_chunk(sub, &sub_result) != NMO_OK) {
+        if (validate_chunk_recursive(sub, &sub_result, depth + 1u) != NMO_OK) {
             result->is_valid = false;
             result->sub_chunks_valid = false;
             result->error_count++;
@@ -271,6 +283,13 @@ nmo_status_t nmo_inspector_validate_chunk(
     }
 
     return NMO_OK;
+}
+
+nmo_status_t nmo_inspector_validate_chunk(
+    const nmo_chunk_t *chunk,
+    nmo_chunk_validation_t *result
+) {
+    return validate_chunk_recursive(chunk, result, 0u);
 }
 
 int nmo_inspector_hex_dump(
@@ -411,15 +430,16 @@ int nmo_inspector_compare_chunks(
     return 1;
 }
 
-static yyjson_mut_val *json_build_chunk(yyjson_mut_doc *doc,
-                                        const nmo_chunk_t *chunk,
-                                        bool include_data) {
+static yyjson_mut_val *json_build_chunk_recursive(yyjson_mut_doc *doc,
+                                                  const nmo_chunk_t *chunk,
+                                                  bool include_data,
+                                                  uint32_t depth) {
     yyjson_mut_val *obj = NULL;
     size_t data_size = 0;
     const uint8_t *data = NULL;
     uint32_t sub_count = 0;
 
-    if (!doc || !chunk) {
+    if (!doc || !chunk || depth >= NMO_CHUNK_MAX_SUBCHUNK_DEPTH) {
         return NULL;
     }
 
@@ -461,7 +481,7 @@ static yyjson_mut_val *json_build_chunk(yyjson_mut_doc *doc,
             if (!sub) {
                 continue;
             }
-            sub_obj = json_build_chunk(doc, sub, include_data);
+            sub_obj = json_build_chunk_recursive(doc, sub, include_data, depth + 1u);
             if (!sub_obj) {
                 return NULL;
             }
@@ -472,6 +492,12 @@ static yyjson_mut_val *json_build_chunk(yyjson_mut_doc *doc,
     }
 
     return obj;
+}
+
+static yyjson_mut_val *json_build_chunk(yyjson_mut_doc *doc,
+                                        const nmo_chunk_t *chunk,
+                                        bool include_data) {
+    return json_build_chunk_recursive(doc, chunk, include_data, 0u);
 }
 
 nmo_status_t nmo_inspector_export_json(

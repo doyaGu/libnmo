@@ -153,15 +153,50 @@ static nmo_status_t remap_chunk_data_recursive(uint32_t *chunk_data,
     NMO_RETURN_OK();
 }
 
+typedef struct remap_offset_range {
+    size_t start;
+    size_t end;
+} remap_offset_range_t;
+
+static int cmp_remap_offset_range(const void *a, const void *b) {
+    const remap_offset_range_t *ra = (const remap_offset_range_t *)a;
+    const remap_offset_range_t *rb = (const remap_offset_range_t *)b;
+    if (ra->start < rb->start) return -1;
+    if (ra->start > rb->start) return 1;
+    if (ra->end < rb->end) return -1;
+    if (ra->end > rb->end) return 1;
+    return 0;
+}
+
+static nmo_status_t remap_check_disjoint_ranges(remap_offset_range_t *ranges,
+                                                size_t count) {
+    if (count < 2u) {
+        return NMO_OK;
+    }
+    qsort(ranges, count, sizeof(*ranges), cmp_remap_offset_range);
+    for (size_t i = 1u; i < count; ++i) {
+        if (ranges[i].start < ranges[i - 1u].end) {
+            NMO_RETURN_ERROR(NMO_ERR_CORRUPT, NMO_SEVERITY_ERROR,
+                             "Duplicate or overlapping sub-chunk reference in remap");
+        }
+    }
+    return NMO_OK;
+}
+
 static nmo_status_t remap_embedded_subchunk_recursive(uint32_t *parent_data,
                                                        size_t parent_dwords,
                                                        size_t header_pos,
                                                        uint32_t parent_chunk_version,
                                                        int file_mode,
                                                        const chunk_remap_ctx_t *remap,
-                                                       int *remapped_count) {
+                                                       int *remapped_count,
+                                                       uint32_t depth) {
     if (!parent_data || !remap || !remapped_count) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR, "Invalid arguments");
+    }
+    if (depth >= NMO_CHUNK_MAX_SUBCHUNK_DEPTH) {
+        NMO_RETURN_ERROR(NMO_ERR_CORRUPT, NMO_SEVERITY_ERROR,
+                         "Sub-chunk nesting exceeds maximum depth");
     }
 
     size_t header_bytes =
@@ -248,22 +283,38 @@ static nmo_status_t remap_embedded_subchunk_recursive(uint32_t *parent_data,
 
     if (chunk_ref_count > 0) {
         size_t data_end = data_start + (size_t)data_size;
+        remap_offset_range_t stack_ranges[32];
+        remap_offset_range_t *ranges = stack_ranges;
+        if (chunk_ref_count > sizeof(stack_ranges) / sizeof(stack_ranges[0])) {
+            size_t ranges_bytes = 0u;
+            if (!nmo_safe_mul_size((size_t)chunk_ref_count, sizeof(*ranges), &ranges_bytes)) {
+                NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR, "Sub-chunk reference table overflow");
+            }
+            ranges = (remap_offset_range_t *)malloc(ranges_bytes);
+            if (!ranges) {
+                NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR, "Failed to allocate remap range table");
+            }
+        }
+        size_t range_count = 0u;
 
         for (size_t i = 0; i < (size_t)chunk_ref_count; ++i) {
             uint32_t entry = parent_data[refs_start + i];
 
             if (entry == LIST_SEQUENCE_MARKER) {
                 if (i + 1 >= (size_t)chunk_ref_count) {
+                    if (ranges != stack_ranges) free(ranges);
                     NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR, "Malformed sub-chunk sequence marker");
                 }
 
                 uint32_t seq_pos = parent_data[refs_start + (++i)];
                 if (seq_pos >= data_size) {
+                    if (ranges != stack_ranges) free(ranges);
                     NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR, "Sub-chunk sequence offset out of bounds");
                 }
 
                 size_t seq_abs = data_start + (size_t)seq_pos;
                 if (!dword_range_fits(seq_abs, 1u, data_end)) {
+                    if (ranges != stack_ranges) free(ranges);
                     NMO_RETURN_ERROR(NMO_ERR_TRUNCATED_CHUNK, NMO_SEVERITY_ERROR, "Sub-chunk sequence header out of bounds");
                 }
 
@@ -272,6 +323,7 @@ static nmo_status_t remap_embedded_subchunk_recursive(uint32_t *parent_data,
 
                 for (uint32_t s = 0; s < seq_count; ++s) {
                     if (cursor >= data_end) {
+                        if (ranges != stack_ranges) free(ranges);
                         NMO_RETURN_ERROR(NMO_ERR_TRUNCATED_CHUNK, NMO_SEVERITY_ERROR, "Sub-chunk sequence truncated");
                     }
 
@@ -279,8 +331,55 @@ static nmo_status_t remap_embedded_subchunk_recursive(uint32_t *parent_data,
                     size_t seq_total_dwords = 0;
                     if (!nmo_safe_add_size(1u, (size_t) seq_payload_dwords, &seq_total_dwords) ||
                         !dword_range_fits(cursor, seq_total_dwords, data_end)) {
+                        if (ranges != stack_ranges) free(ranges);
                         NMO_RETURN_ERROR(NMO_ERR_TRUNCATED_CHUNK, NMO_SEVERITY_ERROR, "Sub-chunk sequence payload out of bounds");
                     }
+                    cursor += seq_total_dwords;
+                }
+
+                ranges[range_count++] = (remap_offset_range_t){
+                    .start = seq_abs,
+                    .end = cursor,
+                };
+                continue;
+            }
+
+            if (entry >= data_size) {
+                if (ranges != stack_ranges) free(ranges);
+                NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR, "Sub-chunk reference out of bounds");
+            }
+
+            size_t child_header_pos = data_start + (size_t)entry;
+            size_t child_end = child_header_pos + 1u;
+            if (dword_range_fits(child_header_pos, 1u, data_end)) {
+                size_t total = 0;
+                if (nmo_safe_add_size(1u, (size_t)parent_data[child_header_pos], &total) &&
+                    dword_range_fits(child_header_pos, total, data_end)) {
+                    child_end = child_header_pos + total;
+                }
+            }
+            ranges[range_count++] = (remap_offset_range_t){
+                .start = child_header_pos,
+                .end = child_end,
+            };
+        }
+
+        nmo_status_t disjoint = remap_check_disjoint_ranges(ranges, range_count);
+        if (ranges != stack_ranges) free(ranges);
+        NMO_RETURN_IF_ERROR(disjoint);
+
+        for (size_t i = 0; i < (size_t)chunk_ref_count; ++i) {
+            uint32_t entry = parent_data[refs_start + i];
+
+            if (entry == LIST_SEQUENCE_MARKER) {
+                uint32_t seq_pos = parent_data[refs_start + (++i)];
+                size_t seq_abs = data_start + (size_t)seq_pos;
+                uint32_t seq_count = parent_data[seq_abs];
+                size_t cursor = seq_abs + 1;
+
+                for (uint32_t s = 0; s < seq_count; ++s) {
+                    uint32_t seq_payload_dwords = parent_data[cursor];
+                    size_t seq_total_dwords = 1u + (size_t)seq_payload_dwords;
 
                     nmo_status_t result = remap_embedded_subchunk_recursive(parent_data,
                                                                             parent_dwords,
@@ -288,16 +387,13 @@ static nmo_status_t remap_embedded_subchunk_recursive(uint32_t *parent_data,
                                                                             child_chunk_version,
                                                                             file_mode,
                                                                             remap,
-                                                                            remapped_count);
+                                                                            remapped_count,
+                                                                            depth + 1u);
                     NMO_RETURN_IF_ERROR(result);
                     cursor += seq_total_dwords;
                 }
 
                 continue;
-            }
-
-            if (entry >= data_size) {
-                NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR, "Sub-chunk reference out of bounds");
             }
 
             size_t child_header_pos = data_start + (size_t)entry;
@@ -307,7 +403,8 @@ static nmo_status_t remap_embedded_subchunk_recursive(uint32_t *parent_data,
                                                                     child_chunk_version,
                                                                     file_mode,
                                                                     remap,
-                                                                    remapped_count);
+                                                                    remapped_count,
+                                                                    depth + 1u);
             NMO_RETURN_IF_ERROR(result);
         }
     }
@@ -352,21 +449,38 @@ static nmo_status_t remap_object_ids_recursive(nmo_chunk_t *chunk,
         uint32_t *chunk_data = NMO_ARENA_ARRAY_DATA(uint32_t, &chunk->data);
         uint32_t *chunk_refs = NMO_ARENA_ARRAY_DATA(uint32_t, &chunk->chunk_refs);
         size_t data_size = chunk->data.count;
+        remap_offset_range_t stack_ranges[32];
+        remap_offset_range_t *ranges = stack_ranges;
+        if (chunk->chunk_refs.count > sizeof(stack_ranges) / sizeof(stack_ranges[0])) {
+            size_t ranges_bytes = 0u;
+            if (!nmo_safe_mul_size(chunk->chunk_refs.count, sizeof(*ranges), &ranges_bytes)) {
+                NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR, "Sub-chunk reference table overflow");
+            }
+            ranges = (remap_offset_range_t *)malloc(ranges_bytes);
+            if (!ranges) {
+                NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR, "Failed to allocate remap range table");
+            }
+        }
+        size_t range_count = 0u;
+
         for (size_t i = 0; i < chunk->chunk_refs.count; ++i) {
             uint32_t entry = chunk_refs[i];
 
             if (entry == LIST_SEQUENCE_MARKER) {
                 if (i + 1 >= chunk->chunk_refs.count) {
+                    if (ranges != stack_ranges) free(ranges);
                     NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR, "Malformed sub-chunk sequence marker");
                 }
 
                 uint32_t seq_pos = chunk_refs[++i];
                 if (seq_pos >= data_size) {
+                    if (ranges != stack_ranges) free(ranges);
                     NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR, "Sub-chunk sequence offset out of bounds");
                 }
 
                 size_t seq_abs = (size_t)seq_pos;
                 if (!dword_range_fits(seq_abs, 1u, data_size)) {
+                    if (ranges != stack_ranges) free(ranges);
                     NMO_RETURN_ERROR(NMO_ERR_TRUNCATED_CHUNK, NMO_SEVERITY_ERROR, "Sub-chunk sequence header out of bounds");
                 }
 
@@ -375,6 +489,7 @@ static nmo_status_t remap_object_ids_recursive(nmo_chunk_t *chunk,
 
                 for (uint32_t s = 0; s < seq_count; ++s) {
                     if (cursor >= data_size) {
+                        if (ranges != stack_ranges) free(ranges);
                         NMO_RETURN_ERROR(NMO_ERR_TRUNCATED_CHUNK, NMO_SEVERITY_ERROR, "Sub-chunk sequence truncated");
                     }
 
@@ -382,8 +497,54 @@ static nmo_status_t remap_object_ids_recursive(nmo_chunk_t *chunk,
                     size_t total_dwords = 0;
                     if (!nmo_safe_add_size(1u, (size_t) payload_dwords, &total_dwords) ||
                         !dword_range_fits(cursor, total_dwords, data_size)) {
+                        if (ranges != stack_ranges) free(ranges);
                         NMO_RETURN_ERROR(NMO_ERR_TRUNCATED_CHUNK, NMO_SEVERITY_ERROR, "Sub-chunk sequence payload out of bounds");
                     }
+                    cursor += total_dwords;
+                }
+
+                ranges[range_count++] = (remap_offset_range_t){
+                    .start = seq_abs,
+                    .end = cursor,
+                };
+                continue;
+            }
+
+            if (entry >= data_size) {
+                if (ranges != stack_ranges) free(ranges);
+                NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR, "Sub-chunk reference out of bounds");
+            }
+
+            size_t child_end = (size_t)entry + 1u;
+            if (dword_range_fits((size_t)entry, 1u, data_size)) {
+                size_t total = 0;
+                if (nmo_safe_add_size(1u, (size_t)chunk_data[entry], &total) &&
+                    dword_range_fits((size_t)entry, total, data_size)) {
+                    child_end = (size_t)entry + total;
+                }
+            }
+            ranges[range_count++] = (remap_offset_range_t){
+                .start = (size_t)entry,
+                .end = child_end,
+            };
+        }
+
+        result = remap_check_disjoint_ranges(ranges, range_count);
+        if (ranges != stack_ranges) free(ranges);
+        NMO_RETURN_IF_ERROR(result);
+
+        for (size_t i = 0; i < chunk->chunk_refs.count; ++i) {
+            uint32_t entry = chunk_refs[i];
+
+            if (entry == LIST_SEQUENCE_MARKER) {
+                uint32_t seq_pos = chunk_refs[++i];
+                size_t seq_abs = (size_t)seq_pos;
+                uint32_t seq_count = chunk_data[seq_abs];
+                size_t cursor = seq_abs + 1;
+
+                for (uint32_t s = 0; s < seq_count; ++s) {
+                    uint32_t payload_dwords = chunk_data[cursor];
+                    size_t total_dwords = 1u + (size_t)payload_dwords;
 
                     result = remap_embedded_subchunk_recursive(chunk_data,
                                                                chunk->data.count,
@@ -391,16 +552,13 @@ static nmo_status_t remap_object_ids_recursive(nmo_chunk_t *chunk,
                                                                chunk->chunk_version,
                                                                (chunk->chunk_options & NMO_CHUNK_OPTION_FILE) != 0,
                                                                remap,
-                                                               &local_count);
+                                                               &local_count,
+                                                               1u);
                     NMO_RETURN_IF_ERROR(result);
                     cursor += total_dwords;
                 }
 
                 continue;
-            }
-
-            if (entry >= data_size) {
-                NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR, "Sub-chunk reference out of bounds");
             }
 
             result = remap_embedded_subchunk_recursive(chunk_data,
@@ -409,7 +567,8 @@ static nmo_status_t remap_object_ids_recursive(nmo_chunk_t *chunk,
                                                        chunk->chunk_version,
                                                        (chunk->chunk_options & NMO_CHUNK_OPTION_FILE) != 0,
                                                        remap,
-                                                       &local_count);
+                                                       &local_count,
+                                                       1u);
             NMO_RETURN_IF_ERROR(result);
         }
     }

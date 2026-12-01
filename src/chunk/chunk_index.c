@@ -60,6 +60,9 @@ static bool collect_chunk_entries_recursive(nmo_chunk_index_entry_t **entries,
     if (!chunk) {
         return true;
     }
+    if (depth >= NMO_CHUNK_MAX_SUBCHUNK_DEPTH) {
+        return false;
+    }
 
     nmo_chunk_index_entry_t e = {
         .chunk = chunk,
