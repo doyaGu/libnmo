@@ -635,6 +635,27 @@ static nmo_status_t chunk_serialize_internal(const nmo_chunk_t *chunk, nmo_write
     NMO_RETURN_OK();
 }
 
+static nmo_status_t chunk_deserialize_u32_array(nmo_read_ctx_t *ctx,
+                                                nmo_arena_t *arena,
+                                                nmo_chunk_array_t *arr,
+                                                uint32_t count) {
+    size_t byte_size = 0;
+    if (!nmo_safe_mul_size((size_t) count, sizeof(uint32_t), &byte_size)) {
+        return NMO_ERR_BUFFER_OVERRUN;
+    }
+    if (ctx->pos > ctx->size || byte_size > ctx->size - ctx->pos) {
+        return NMO_ERR_BUFFER_OVERRUN;
+    }
+    nmo_status_t result = nmo_chunk_array_resize(arr, arena, sizeof(uint32_t), count);
+    NMO_RETURN_IF_ERROR(result);
+    if (count > 0) {
+        uint32_t *dst = NMO_ARENA_ARRAY_DATA(uint32_t, arr);
+        result = read_bytes(ctx, dst, byte_size);
+        NMO_RETURN_IF_ERROR(result);
+    }
+    NMO_RETURN_OK();
+}
+
 /**
  * @brief Deserialize chunk recursively
  */
@@ -652,109 +673,111 @@ static nmo_status_t chunk_deserialize_internal(nmo_read_ctx_t *ctx, nmo_arena_t 
     result = read_u32(ctx, &version_info);
     NMO_RETURN_IF_ERROR(result);
 
-    /* Unpack version info */
-    chunk->data_version = version_info & 0xFF;
-    chunk->chunk_class_id = (version_info >> 8) & 0xFF;
-    chunk->chunk_version = (version_info >> 16) & 0xFF;
-    chunk->chunk_options = (version_info >> 24) & 0xFF;
+    uint16_t packed_data_version = (uint16_t) (version_info & 0xFFFFu);
+    uint16_t packed_chunk_version = (uint16_t) ((version_info >> 16) & 0xFFFFu);
+    uint16_t chunk_version = (uint16_t) (packed_chunk_version & 0x00FFu);
 
-    if (chunk->class_id == 0 && chunk->chunk_class_id != 0) {
-        chunk->class_id = (uint32_t) chunk->chunk_class_id;
-    }
-
-    /* Read chunk size in DWORDs */
-    uint32_t chunk_size_dwords = 0;
-    result = read_u32(ctx, &chunk_size_dwords);
-    NMO_RETURN_IF_ERROR(result);
-
-    /* Read data buffer */
-    size_t data_size = 0;
-    if (!nmo_safe_mul_size((size_t) chunk_size_dwords,
-                           sizeof(uint32_t), &data_size)) {
-        return NMO_ERR_BUFFER_OVERRUN;
-    }
-    if (ctx->pos > ctx->size || data_size > ctx->size - ctx->pos) {
-        return NMO_ERR_BUFFER_OVERRUN;
-    }
-    result = nmo_chunk_array_resize(&chunk->data, chunk->arena, sizeof(uint32_t), chunk_size_dwords);
-    NMO_RETURN_IF_ERROR(result);
-
-    if (chunk_size_dwords > 0) {
-        uint32_t *data = NMO_ARENA_ARRAY_DATA(uint32_t, &chunk->data);
-        result = read_bytes(ctx, data, data_size);
-        NMO_RETURN_IF_ERROR(result);
-    }
-
-    /* Read IDs list if present */
-    if (chunk->chunk_options & NMO_CHUNK_OPTION_IDS) {
+    if (chunk_version < NMO_CHUNK_VERSION2 || chunk_version == NMO_CHUNK_VERSION2) {
+        uint32_t class_id = 0;
+        uint32_t chunk_size_dwords = 0;
+        uint32_t reserved = 0;
         uint32_t id_count = 0;
+        uint32_t ref_count = 0;
+        uint32_t manager_count = 0;
+
+        chunk->data_version = packed_data_version;
+        chunk->chunk_version = packed_chunk_version;
+
+        result = read_u32(ctx, &class_id);
+        NMO_RETURN_IF_ERROR(result);
+        result = read_u32(ctx, &chunk_size_dwords);
+        NMO_RETURN_IF_ERROR(result);
+        result = read_u32(ctx, &reserved);
+        NMO_RETURN_IF_ERROR(result);
         result = read_u32(ctx, &id_count);
         NMO_RETURN_IF_ERROR(result);
-
-        size_t ids_size = 0;
-        if (!nmo_safe_mul_size((size_t) id_count,
-                               sizeof(uint32_t), &ids_size)) {
-            return NMO_ERR_BUFFER_OVERRUN;
-        }
-        if (ctx->pos > ctx->size || ids_size > ctx->size - ctx->pos) {
-            return NMO_ERR_BUFFER_OVERRUN;
-        }
-        result = nmo_chunk_array_resize(&chunk->ids, chunk->arena, sizeof(uint32_t), id_count);
-        NMO_RETURN_IF_ERROR(result);
-
-        if (id_count > 0) {
-            uint32_t *ids = NMO_ARENA_ARRAY_DATA(uint32_t, &chunk->ids);
-            result = read_bytes(ctx, ids, ids_size);
-            NMO_RETURN_IF_ERROR(result);
-        }
-    }
-
-    /* Read sub-chunks if present */
-    if (chunk->chunk_options & NMO_CHUNK_OPTION_CHN) {
-        uint32_t ref_count = 0;
         result = read_u32(ctx, &ref_count);
         NMO_RETURN_IF_ERROR(result);
-
-        size_t refs_size = 0;
-        if (!nmo_safe_mul_size((size_t) ref_count,
-                               sizeof(uint32_t), &refs_size)) {
-            return NMO_ERR_BUFFER_OVERRUN;
+        if (chunk_version == NMO_CHUNK_VERSION2) {
+            result = read_u32(ctx, &manager_count);
+            NMO_RETURN_IF_ERROR(result);
         }
-        if (ctx->pos > ctx->size || refs_size > ctx->size - ctx->pos) {
-            return NMO_ERR_BUFFER_OVERRUN;
-        }
-        result = nmo_chunk_array_resize(&chunk->chunk_refs, chunk->arena, sizeof(uint32_t), ref_count);
-        NMO_RETURN_IF_ERROR(result);
 
+        chunk->class_id = class_id;
+        chunk->chunk_class_id = (uint8_t) (class_id & 0xFFu);
+        chunk->chunk_options = 0u;
+        if (id_count > 0) {
+            chunk->chunk_options |= NMO_CHUNK_OPTION_IDS;
+        }
         if (ref_count > 0) {
-            uint32_t *refs = NMO_ARENA_ARRAY_DATA(uint32_t, &chunk->chunk_refs);
-            result = read_bytes(ctx, refs, refs_size);
-            NMO_RETURN_IF_ERROR(result);
+            chunk->chunk_options |= NMO_CHUNK_OPTION_CHN;
         }
-    }
-
-    /* Read managers list if present */
-    if (chunk->chunk_options & NMO_CHUNK_OPTION_MAN) {
-        uint32_t manager_count = 0;
-        result = read_u32(ctx, &manager_count);
-        NMO_RETURN_IF_ERROR(result);
-
-        size_t managers_size = 0;
-        if (!nmo_safe_mul_size((size_t) manager_count,
-                               sizeof(uint32_t), &managers_size)) {
-            return NMO_ERR_BUFFER_OVERRUN;
-        }
-        if (ctx->pos > ctx->size || managers_size > ctx->size - ctx->pos) {
-            return NMO_ERR_BUFFER_OVERRUN;
-        }
-        result = nmo_chunk_array_resize(&chunk->managers, chunk->arena, sizeof(uint32_t), manager_count);
-        NMO_RETURN_IF_ERROR(result);
-
         if (manager_count > 0) {
-            uint32_t *managers = NMO_ARENA_ARRAY_DATA(uint32_t, &chunk->managers);
-            result = read_bytes(ctx, managers, managers_size);
+            chunk->chunk_options |= NMO_CHUNK_OPTION_MAN;
+        }
+
+        result = chunk_deserialize_u32_array(ctx, chunk->arena, &chunk->data, chunk_size_dwords);
+        NMO_RETURN_IF_ERROR(result);
+        if (id_count > 0) {
+            result = chunk_deserialize_u32_array(ctx, chunk->arena, &chunk->ids, id_count);
             NMO_RETURN_IF_ERROR(result);
         }
+        if (ref_count > 0) {
+            result = chunk_deserialize_u32_array(ctx, chunk->arena, &chunk->chunk_refs, ref_count);
+            NMO_RETURN_IF_ERROR(result);
+        }
+        if (manager_count > 0) {
+            result = chunk_deserialize_u32_array(ctx, chunk->arena, &chunk->managers, manager_count);
+            NMO_RETURN_IF_ERROR(result);
+        }
+    } else if (chunk_version <= NMO_CHUNK_VERSION4) {
+        /* Unpack version info (compact VERSION3/VERSION4 layout) */
+        chunk->data_version = version_info & 0xFFu;
+        chunk->chunk_class_id = (version_info >> 8) & 0xFFu;
+        chunk->chunk_version = (version_info >> 16) & 0xFFu;
+        chunk->chunk_options = (version_info >> 24) & 0xFFu;
+
+        if (chunk->class_id == 0 && chunk->chunk_class_id != 0) {
+            chunk->class_id = (uint32_t) chunk->chunk_class_id;
+        }
+
+        /* Read chunk size in DWORDs */
+        uint32_t chunk_size_dwords = 0;
+        result = read_u32(ctx, &chunk_size_dwords);
+        NMO_RETURN_IF_ERROR(result);
+
+        /* Read data buffer */
+        result = chunk_deserialize_u32_array(ctx, chunk->arena, &chunk->data, chunk_size_dwords);
+        NMO_RETURN_IF_ERROR(result);
+
+        /* Read IDs list if present */
+        if (chunk->chunk_options & NMO_CHUNK_OPTION_IDS) {
+            uint32_t id_count = 0;
+            result = read_u32(ctx, &id_count);
+            NMO_RETURN_IF_ERROR(result);
+            result = chunk_deserialize_u32_array(ctx, chunk->arena, &chunk->ids, id_count);
+            NMO_RETURN_IF_ERROR(result);
+        }
+
+        /* Read sub-chunks if present */
+        if (chunk->chunk_options & NMO_CHUNK_OPTION_CHN) {
+            uint32_t ref_count = 0;
+            result = read_u32(ctx, &ref_count);
+            NMO_RETURN_IF_ERROR(result);
+            result = chunk_deserialize_u32_array(ctx, chunk->arena, &chunk->chunk_refs, ref_count);
+            NMO_RETURN_IF_ERROR(result);
+        }
+
+        /* Read managers list if present */
+        if (chunk->chunk_options & NMO_CHUNK_OPTION_MAN) {
+            uint32_t manager_count = 0;
+            result = read_u32(ctx, &manager_count);
+            NMO_RETURN_IF_ERROR(result);
+            result = chunk_deserialize_u32_array(ctx, chunk->arena, &chunk->managers, manager_count);
+            NMO_RETURN_IF_ERROR(result);
+        }
+    } else {
+        NMO_RETURN_ERROR(NMO_ERR_UNSUPPORTED_VERSION, NMO_SEVERITY_ERROR, "Unsupported chunk version");
     }
 
     if (chunk->chunk_refs.count > 0) {

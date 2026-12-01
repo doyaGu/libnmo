@@ -442,7 +442,94 @@ TEST(chunk_serialization, legacy_headers_preserve_16_bit_versions) {
         ASSERT_EQ(NMO_OK, nmo_chunk_parse(loaded, buffer, buffer_size));
         ASSERT_EQ(0xABCDu, loaded->data_version);
         ASSERT_EQ(legacy_versions[i], loaded->chunk_version);
+
+        nmo_chunk_t *deserialized = NULL;
+        ASSERT_EQ(NMO_OK, nmo_chunk_deserialize(buffer, buffer_size, arena, &deserialized));
+        ASSERT_NOT_NULL(deserialized);
+        ASSERT_EQ(0x12345678u, deserialized->class_id);
+        ASSERT_EQ(0xABCDu, deserialized->data_version);
+        ASSERT_EQ(legacy_versions[i], deserialized->chunk_version);
     }
+
+    nmo_arena_destroy(arena);
+}
+
+TEST(chunk_serialization, deserialize_legacy_versions_with_lists_and_subchunks) {
+    nmo_arena_t *arena = nmo_arena_create(NULL, 8192);
+    ASSERT_NOT_NULL(arena);
+
+    nmo_chunk_t *child = nmo_chunk_create(arena);
+    ASSERT_NOT_NULL(child);
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_write(child));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_dword(child, 0x0BADF00Du));
+    nmo_chunk_close(child);
+
+    const uint32_t legacy_versions[] = {
+        NMO_CHUNK_VERSION1,
+        NMO_CHUNK_VERSION2,
+    };
+    for (size_t i = 0; i < sizeof(legacy_versions) / sizeof(legacy_versions[0]); ++i) {
+        nmo_chunk_t *source = nmo_chunk_create(arena);
+        ASSERT_NOT_NULL(source);
+        ASSERT_EQ(NMO_OK, nmo_chunk_start_write(source));
+        ASSERT_EQ(NMO_OK, nmo_chunk_write_sub_chunk(source, child));
+        nmo_chunk_close(source);
+
+        source->class_id = 0x10203040u;
+        source->data_version = 0x1357u;
+        source->chunk_version = legacy_versions[i];
+
+        ASSERT_EQ(NMO_OK, nmo_chunk_array_resize(&source->ids, arena, sizeof(uint32_t), 1u));
+        NMO_ARENA_ARRAY_DATA(uint32_t, &source->ids)[0] = 777u;
+
+        if (legacy_versions[i] == NMO_CHUNK_VERSION2) {
+            ASSERT_EQ(NMO_OK, nmo_chunk_array_resize(&source->managers, arena, sizeof(uint32_t), 2u));
+            NMO_ARENA_ARRAY_DATA(uint32_t, &source->managers)[0] = 11u;
+            NMO_ARENA_ARRAY_DATA(uint32_t, &source->managers)[1] = 22u;
+        }
+
+        void *buffer = NULL;
+        size_t buffer_size = 0;
+        ASSERT_EQ(NMO_OK, nmo_chunk_serialize_version1(source, &buffer, &buffer_size, arena));
+
+        nmo_chunk_t *loaded = NULL;
+        ASSERT_EQ(NMO_OK, nmo_chunk_deserialize(buffer, buffer_size, arena, &loaded));
+        ASSERT_NOT_NULL(loaded);
+        ASSERT_EQ(0x10203040u, loaded->class_id);
+        ASSERT_EQ(0x1357u, loaded->data_version);
+        ASSERT_EQ(legacy_versions[i], loaded->chunk_version);
+        ASSERT_EQ(1u, loaded->ids.count);
+        ASSERT_EQ(777u, NMO_ARENA_ARRAY_DATA(uint32_t, &loaded->ids)[0]);
+        ASSERT_EQ(1u, nmo_chunk_get_sub_chunk_count(loaded));
+
+        nmo_chunk_t *loaded_child = nmo_chunk_get_sub_chunk(loaded, 0u);
+        ASSERT_NOT_NULL(loaded_child);
+        ASSERT_EQ(NMO_OK, nmo_chunk_start_read(loaded_child));
+        uint32_t val = 0u;
+        ASSERT_EQ(NMO_OK, nmo_chunk_read_dword(loaded_child, &val));
+        ASSERT_EQ(0x0BADF00Du, val);
+
+        if (legacy_versions[i] == NMO_CHUNK_VERSION2) {
+            ASSERT_EQ(2u, loaded->managers.count);
+            ASSERT_EQ(11u, NMO_ARENA_ARRAY_DATA(uint32_t, &loaded->managers)[0]);
+            ASSERT_EQ(22u, NMO_ARENA_ARRAY_DATA(uint32_t, &loaded->managers)[1]);
+        }
+
+        /* Truncated header before all header fields are present must fail cleanly. */
+        nmo_chunk_t *truncated = (nmo_chunk_t *)(uintptr_t)1;
+        ASSERT_EQ(NMO_ERR_BUFFER_OVERRUN,
+                  nmo_chunk_deserialize(buffer, 16u, arena, &truncated));
+        ASSERT_NULL(truncated);
+    }
+
+    const uint32_t unsupported[] = {
+        ((uint32_t)99u << 16),
+        0u,
+    };
+    nmo_chunk_t *bad_chunk = (nmo_chunk_t *)(uintptr_t)1;
+    ASSERT_EQ(NMO_ERR_UNSUPPORTED_VERSION,
+              nmo_chunk_deserialize(unsupported, sizeof(unsupported), arena, &bad_chunk));
+    ASSERT_NULL(bad_chunk);
 
     nmo_arena_destroy(arena);
 }
@@ -499,5 +586,6 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(chunk_serialization, invalid_arguments_clear_outputs);
     REGISTER_TEST(chunk_serialization, rejects_truncated_counts_before_allocation);
     REGISTER_TEST(chunk_serialization, legacy_headers_preserve_16_bit_versions);
+    REGISTER_TEST(chunk_serialization, deserialize_legacy_versions_with_lists_and_subchunks);
     REGISTER_TEST(chunk_serialization, deserialize_materializes_subchunks_and_rejects_duplicates);
 TEST_MAIN_END()
