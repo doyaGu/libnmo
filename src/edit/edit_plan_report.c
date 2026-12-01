@@ -6,9 +6,13 @@
 #include "edit_plan_internal.h"
 #include "../core/array_size.h"
 
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+_Static_assert(offsetof(nmo_edit_report_t, status) == 4u,
+               "changed_object_capacity_shift must fit in existing padding");
 
 nmo_status_t nmo_edit_report_init(nmo_edit_report_t *report)
 {
@@ -116,6 +120,9 @@ nmo_status_t edit_report_merge_with_alloc(nmo_edit_report_t *into, nmo_edit_repo
 
     into->operations = finish_report_append(&operations, &into->operation_count, NULL);
     into->changed_objects = finish_report_append(&changed, &into->changed_object_count, NULL);
+    if (changed.suffix_count > 0u) {
+        into->changed_object_capacity_shift = 0u;
+    }
     into->created_objects = finish_report_append(&created, &into->created_object_count,
                                                  &into->created_object_capacity);
     into->deleted_objects = finish_report_append(&deleted, &into->deleted_object_count,
@@ -666,22 +673,47 @@ nmo_status_t nmo_edit_report_add_changed_object(
         edit_report_has_changed_object(report, id, cause, role)) {
         return report && id ? NMO_OK : NMO_ERR_INVALID_ARGUMENT;
     }
-    size_t capacity = report->changed_object_count;
-    if (report->changed_objects != NULL) {
+    size_t capacity = report->changed_object_capacity_shift != 0u
+        ? ((size_t)1u << report->changed_object_capacity_shift)
+        : report->changed_object_count;
+    if (capacity < report->changed_object_count) {
         capacity = report->changed_object_count;
-        while (capacity > 0 &&
-               report->changed_objects[capacity - 1].id == 0) {
-            capacity--;
-        }
     }
-    capacity = report->changed_object_count;
-    return edit_report_add_impact(
-        &report->changed_objects,
-        &report->changed_object_count,
-        &capacity,
-        id,
-        cause,
-        role);
+    size_t needed = 0u;
+    if (!nmo_array_checked_count(
+            report->changed_object_count, 1u, sizeof(*report->changed_objects), &needed)) {
+        return NMO_ERR_NOMEM;
+    }
+    if (needed > capacity) {
+        uint8_t next_shift = 0u;
+        size_t next_capacity = needed;
+        if (needed <= ((size_t)1u << (sizeof(size_t) * 8u - 2u))) {
+            uint8_t shift = 4u;
+            while (((size_t)1u << shift) < needed) {
+                ++shift;
+            }
+            size_t candidate = (size_t)1u << shift;
+            if (candidate <= SIZE_MAX / sizeof(*report->changed_objects)) {
+                next_capacity = candidate;
+                next_shift = shift;
+            }
+        }
+        nmo_edit_changed_object_t *next =
+            (nmo_edit_changed_object_t *)realloc(
+                report->changed_objects,
+                next_capacity * sizeof(*next));
+        if (next == NULL) {
+            return NMO_ERR_NOMEM;
+        }
+        report->changed_objects = next;
+        report->changed_object_capacity_shift = next_shift;
+    }
+    report->changed_objects[report->changed_object_count++] = (nmo_edit_changed_object_t){
+        .id = id,
+        .cause = cause,
+        .role = role,
+    };
+    return NMO_OK;
 }
 
 nmo_status_t nmo_edit_report_add_created_object(

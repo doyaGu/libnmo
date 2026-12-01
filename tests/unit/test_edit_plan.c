@@ -5099,6 +5099,39 @@ TEST(edit_plan, stores_probe_selector_analysis_metadata) {
     nmo_edit_plan_destroy(plan);
 }
 
+TEST(edit_plan, report_preserves_changed_object_capacity_across_appends_and_merges) {
+    nmo_edit_report_t report;
+    nmo_edit_report_t merged;
+    ASSERT_EQ(NMO_OK, nmo_edit_report_init(&report));
+    ASSERT_EQ(NMO_OK, nmo_edit_report_init(&merged));
+
+    for (uint32_t i = 1u; i <= 2000u; ++i) {
+        ASSERT_EQ(NMO_OK, nmo_edit_report_add_changed_object(
+                              &report, (nmo_object_id_t)i, NMO_EDIT_OP_SET_PARAMETER_VALUE,
+                              "parameter"));
+    }
+    ASSERT_EQ(2000u, report.changed_object_count);
+    ASSERT_TRUE(report.changed_object_capacity_shift >= 11u);
+    ASSERT_EQ(2000u, report.changed_objects[1999].id);
+
+    for (uint32_t i = 2001u; i <= 2010u; ++i) {
+        ASSERT_EQ(NMO_OK, nmo_edit_report_add_changed_object(
+                              &merged, (nmo_object_id_t)i, NMO_EDIT_OP_SET_PARAMETER_VALUE,
+                              "parameter"));
+    }
+    ASSERT_EQ(NMO_OK, nmo_edit_report_merge(&report, &merged));
+    ASSERT_EQ(2010u, report.changed_object_count);
+    ASSERT_EQ(0u, report.changed_object_capacity_shift);
+
+    ASSERT_EQ(NMO_OK, nmo_edit_report_add_changed_object(
+                          &report, 2011u, NMO_EDIT_OP_SET_PARAMETER_VALUE, "parameter"));
+    ASSERT_EQ(2011u, report.changed_object_count);
+    ASSERT_TRUE(report.changed_object_capacity_shift >= 11u);
+    ASSERT_EQ(2011u, report.changed_objects[2010].id);
+
+    nmo_edit_report_dispose(&report);
+}
+
 TEST_MAIN_BEGIN()
 REGISTER_TEST(edit_plan, stores_parameter_value_ops);
 REGISTER_TEST(edit_plan, stores_full_script_edit_ops_and_clones_plan);
@@ -5167,4 +5200,5 @@ REGISTER_TEST(edit_plan, executor_merges_edit_plan_semantic_validation);
 REGISTER_TEST(edit_plan, executor_reports_generic_activation_delay_risk);
 REGISTER_TEST(edit_plan, executor_fold_failure_reports_operation_diagnostic);
 REGISTER_TEST(edit_plan, stores_probe_selector_analysis_metadata);
+REGISTER_TEST(edit_plan, report_preserves_changed_object_capacity_across_appends_and_merges);
 TEST_MAIN_END()

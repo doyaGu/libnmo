@@ -377,6 +377,7 @@ typedef struct nmo_edit_validation_report {
 typedef struct nmo_edit_report {
     bool ok;
     bool dry_run;
+    uint8_t changed_object_capacity_shift;
     nmo_status_t status;
     char *output_path;
     size_t operation_count;
