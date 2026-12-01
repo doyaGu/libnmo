@@ -453,7 +453,7 @@ int nmo_tool_batch_run(
     if (is_json) {
         doc = nmo_cli_json_create_doc();
         if (!doc) {
-            (void)nmo_cli_close_output_stream(global, out);
+            (void)nmo_cli_finish_output_stream(global, out, false);
             return NMO_CLI_EXIT_INTERNAL_ERROR;
         }
         results_arr = yyjson_mut_arr(doc);
@@ -623,7 +623,7 @@ int nmo_tool_batch_write_run(
     if (is_json) {
         doc = nmo_cli_json_create_doc();
         if (!doc) {
-            (void)nmo_cli_close_output_stream(global, out);
+            (void)nmo_cli_finish_output_stream(global, out, false);
             return NMO_CLI_EXIT_INTERNAL_ERROR;
         }
         results_arr = yyjson_mut_arr(doc);

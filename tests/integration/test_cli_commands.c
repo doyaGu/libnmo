@@ -499,6 +499,42 @@ TEST(cli, file_info_output_file_json) {
     remove(report_path);
 }
 
+TEST(cli, global_output_preserves_existing_file_on_failure) {
+    TEST_REQUIRE_FIXTURE("Ballance/Camera.nmo");
+    const char *report_path = "test_cli_preserved_output.txt";
+    FILE *fp = fopen(report_path, "wb");
+    ASSERT_NOT_NULL(fp);
+    ASSERT_TRUE(fputs("sentinel-content\n", fp) >= 0);
+    ASSERT_EQ(0, fclose(fp));
+
+    char args[1024];
+    snprintf(args, sizeof(args), "--output \"%s\" file info nonexistent_missing_input.nmo",
+             report_path);
+    cli_run_result_t missing_res = run_cli_capture(args);
+    ASSERT_NOT_NULL(missing_res.output);
+    ASSERT_EQ(NMO_CLI_EXIT_IO_ERROR, missing_res.exit_code);
+    free(missing_res.output);
+
+    char *after_missing = read_file_text(report_path);
+    ASSERT_NOT_NULL(after_missing);
+    ASSERT_STR_EQ("sentinel-content\n", after_missing);
+    free(after_missing);
+
+    snprintf(args, sizeof(args), "--output \"%s\" object show --id 99999999 \"%s\"",
+             report_path, NMO_TEST_DATA_FILE("Ballance/Camera.nmo"));
+    cli_run_result_t lookup_res = run_cli_capture(args);
+    ASSERT_NOT_NULL(lookup_res.output);
+    ASSERT_NE(NMO_CLI_EXIT_SUCCESS, lookup_res.exit_code);
+    free(lookup_res.output);
+
+    char *after_lookup = read_file_text(report_path);
+    ASSERT_NOT_NULL(after_lookup);
+    ASSERT_STR_EQ("sentinel-content\n", after_lookup);
+    free(after_lookup);
+
+    remove(report_path);
+}
+
 /* ============================================================================
  * file stats (enhanced)
  * ============================================================================ */
@@ -5022,6 +5058,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(cli, global_yaml_format_is_rejected);
     REGISTER_TEST(cli, file_info_output_file_text);
     REGISTER_TEST(cli, file_info_output_file_json);
+    REGISTER_TEST(cli, global_output_preserves_existing_file_on_failure);
     REGISTER_TEST(cli, file_stats_text);
     REGISTER_TEST(cli, file_stats_verbose);
     REGISTER_TEST(cli, file_stats_json);

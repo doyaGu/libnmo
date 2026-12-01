@@ -7,10 +7,80 @@
 #include "nmo_tool_common.h"
 #include "nmo_opt.h"
 #include "type/nmo_type_query.h"
+#include "io/nmo_artifact_fs.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 #include "../src/platform/platform.h"
+
+typedef struct cli_staged_stream {
+    FILE *stream;
+    char *temp_path;
+    char *final_path;
+    struct cli_staged_stream *next;
+} cli_staged_stream_t;
+
+static cli_staged_stream_t *g_cli_staged_streams = NULL;
+
+static bool cli_is_path_separator(char c) {
+    return c == '/' || c == '\\';
+}
+
+static char *cli_build_staged_temp_path(const char *final_path, unsigned long pid, unsigned long seq) {
+    size_t name_start = 0u;
+    for (size_t i = 0u; final_path[i] != '\0'; ++i) {
+        if (cli_is_path_separator(final_path[i])) {
+            name_start = i + 1u;
+        }
+    }
+    const char *base = final_path + name_start;
+    if (name_start == 0u) {
+        return nmo_tool_strdup_fmt(".%s.%lu.%lu.tmp", base, pid, seq);
+    }
+    return nmo_tool_strdup_fmt("%.*s.%s.%lu.%lu.tmp",
+                               (int)name_start, final_path, base, pid, seq);
+}
+
+static char *cli_create_staged_temp_file(const char *final_path) {
+    unsigned long pid = nmo_platform_process_id();
+    unsigned long seed = (unsigned long)(nmo_platform_ticks() & 0xFFFFFFFFu);
+    for (unsigned long attempt = 0u; attempt < 64u; ++attempt) {
+        char *temp_path = cli_build_staged_temp_path(
+            final_path, pid, (seed + attempt * 7919u) & 0xFFFFFFFFu);
+        if (!temp_path) {
+            return NULL;
+        }
+        nmo_platform_file_t *pfile = NULL;
+        int made = nmo_platform_file_create_new(temp_path, final_path, &pfile);
+        if (made == 0) {
+            if (nmo_platform_file_close(pfile) != 0) {
+                (void)nmo_platform_remove(temp_path);
+                free(temp_path);
+                return NULL;
+            }
+            return temp_path;
+        }
+        free(temp_path);
+        if (made < 0) {
+            return NULL;
+        }
+    }
+    return NULL;
+}
+
+static cli_staged_stream_t *cli_take_staged_stream(FILE *stream) {
+    cli_staged_stream_t **link = &g_cli_staged_streams;
+    while (*link != NULL) {
+        if ((*link)->stream == stream) {
+            cli_staged_stream_t *found = *link;
+            *link = found->next;
+            return found;
+        }
+        link = &(*link)->next;
+    }
+    return NULL;
+}
 
 static int nmo_cli_stream_isatty(FILE *stream) {
     return (stream == stdout || stream == stderr) && nmo_platform_is_terminal(stream);
@@ -279,6 +349,49 @@ FILE *nmo_cli_get_output_stream(const nmo_cli_global_opts_t *opts, char **out_er
         return stdout;
     }
 
+    int kind = nmo_platform_path_kind(opts->output_path);
+    if (kind == 0 || kind == 1) {
+        char *temp_path = cli_create_staged_temp_file(opts->output_path);
+        if (!temp_path) {
+            if (out_error) {
+                *out_error = nmo_tool_strdup_fmt("Cannot open '%s' for writing", opts->output_path);
+            }
+            return NULL;
+        }
+
+        FILE *fp = fopen(temp_path, "w");
+        if (!fp) {
+            (void)nmo_platform_remove(temp_path);
+            free(temp_path);
+            if (out_error) {
+                *out_error = nmo_tool_strdup_fmt("Cannot open '%s' for writing", opts->output_path);
+            }
+            return NULL;
+        }
+
+        cli_staged_stream_t *staged =
+            (cli_staged_stream_t *)calloc(1u, sizeof(*staged));
+        char *final_copy = staged ? nmo_tool_strdup(opts->output_path) : NULL;
+        if (!staged || !final_copy) {
+            fclose(fp);
+            (void)nmo_platform_remove(temp_path);
+            free(temp_path);
+            free(final_copy);
+            free(staged);
+            if (out_error) {
+                *out_error = nmo_tool_strdup("Out of memory");
+            }
+            return NULL;
+        }
+
+        staged->stream = fp;
+        staged->temp_path = temp_path;
+        staged->final_path = final_copy;
+        staged->next = g_cli_staged_streams;
+        g_cli_staged_streams = staged;
+        return fp;
+    }
+
     FILE *fp = fopen(opts->output_path, "w");
     if (!fp) {
         if (out_error) {
@@ -289,17 +402,41 @@ FILE *nmo_cli_get_output_stream(const nmo_cli_global_opts_t *opts, char **out_er
     return fp;
 }
 
-bool nmo_cli_close_output_stream(const nmo_cli_global_opts_t *opts, FILE *stream) {
+bool nmo_cli_finish_output_stream(const nmo_cli_global_opts_t *opts, FILE *stream, bool commit) {
     if (!stream) {
         return true;
     }
+
     bool ok = fflush(stream) == 0 && !ferror(stream);
+    cli_staged_stream_t *staged = cli_take_staged_stream(stream);
+    if (staged != NULL) {
+        if (fclose(stream) != 0) {
+            ok = false;
+        }
+        if (commit && ok) {
+            if (nmo_platform_replace(staged->temp_path, staged->final_path, false) != 0) {
+                (void)nmo_platform_remove(staged->temp_path);
+                ok = false;
+            }
+        } else {
+            (void)nmo_platform_remove(staged->temp_path);
+        }
+        free(staged->temp_path);
+        free(staged->final_path);
+        free(staged);
+        return ok;
+    }
+
     if (opts && opts->output_path && stream != stdout && stream != stderr) {
         if (fclose(stream) != 0) {
             ok = false;
         }
     }
     return ok;
+}
+
+bool nmo_cli_close_output_stream(const nmo_cli_global_opts_t *opts, FILE *stream) {
+    return nmo_cli_finish_output_stream(opts, stream, true);
 }
 
 const char *nmo_cli_class_name_from_id(nmo_context_t *ctx, nmo_class_id_t class_id) {
