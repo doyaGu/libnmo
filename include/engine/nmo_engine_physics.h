@@ -133,7 +133,14 @@ typedef struct nmo_engine_physics_provider {
     /* DeleteCollisionSurfaces: drop the shapes kept by collision surface name (nothing is
      * physical then) */
     void (*delete_surfaces)(void *user_data);
-    /* PhysicsBuoyancy: the object a phantom, the liquid in it */
+    /* PhysicsBuoyancy: the object becomes a phantom and receives a liquid.
+     * Return NMO_OK on installation. On a recoverable failure that leaves the
+     * body intact (or after rolling back a new phantom conversion), return the
+     * failure code (such as NMO_ERR_NOMEM, NMO_ERR_INVALID_ARGUMENT, or
+     * NMO_ERR_INVALID_STATE) so the engine keeps the body physical and
+     * uninstalled. If a new phantom conversion could not be rolled back and the
+     * provider retired the underlying body instead, return NMO_ERR_CORRUPT so
+     * the engine retires its physical record and dependent bindings. */
     nmo_status_t (*add_buoyancy)(void *user_data, void *object,
                                  const nmo_engine_physics_buoyancy_t *buoyancy);
 } nmo_engine_physics_provider_t;

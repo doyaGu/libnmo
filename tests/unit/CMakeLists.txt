@@ -495,6 +495,19 @@ if(TARGET nmo_engine)
         endif()
         if(NMO_IVP_HAS_PHANTOM_ROLLBACK)
             target_compile_definitions(test_physics_ivp_order PRIVATE NMO_IVP_HAS_PHANTOM_ROLLBACK=1)
+            add_executable(test_physics_ivp_buoyancy_fallback test_physics_ivp_order.c)
+            target_link_libraries(test_physics_ivp_buoyancy_fallback PRIVATE
+                ivp ${NMO_TEST_BB_PACKS} nmo_engine nmo_edit nmo test_framework)
+            if(NMO_ENABLE_CHECKPOINTS)
+                target_sources(test_physics_ivp_buoyancy_fallback PRIVATE
+                    "${PROJECT_SOURCE_DIR}/src/physics_ivp/checkpoint.c"
+                    "${PROJECT_SOURCE_DIR}/src/physics_ivp/geometry_cache.c")
+            endif()
+            target_compile_definitions(test_physics_ivp_buoyancy_fallback PRIVATE
+                NMO_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
+                NMO_TEST_BUOYANCY_FALLBACK_ONLY=1)
+            add_test(NAME test_physics_ivp_buoyancy_fallback COMMAND test_physics_ivp_buoyancy_fallback)
+            set_tests_properties(test_physics_ivp_buoyancy_fallback PROPERTIES SKIP_RETURN_CODE 77)
         endif()
     endif()
 endif()

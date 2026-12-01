@@ -45,13 +45,18 @@ if(DEFINED IVP_STABLE_INTERNAL_STATE)
     message(STATUS "  libivp stable internal state: ${IVP_STABLE_INTERNAL_STATE}")
 endif()
 
-include(CheckSymbolExists)
+include(CheckCSourceCompiles)
 function(nmo_check_ivp_phantom_rollback)
     set(CMAKE_REQUIRED_INCLUDES "${NMO_IVP_SOURCE_DIR}/include")
     set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
     unset(NMO_IVP_HAS_PHANTOM_ROLLBACK CACHE)
-    check_symbol_exists(ivp_object_rollback_phantom_conversion "ivp/dynamics/ivp_phantom.h"
-                        NMO_IVP_HAS_PHANTOM_ROLLBACK)
+    check_c_source_compiles("
+        #include <ivp/dynamics/ivp_phantom.h>
+        int main(void) {
+            void (*rollback)(struct ivp_object *) = ivp_object_rollback_phantom_conversion;
+            (void)rollback;
+            return 0;
+        }" NMO_IVP_HAS_PHANTOM_ROLLBACK)
 endfunction()
 nmo_check_ivp_phantom_rollback()
 
@@ -67,6 +72,6 @@ target_compile_definitions(nmo_physics_ivp PUBLIC NMO_HAS_PHYSICS_IVP=1)
 if(NMO_IVP_HAS_PHANTOM_ROLLBACK)
     target_compile_definitions(nmo_physics_ivp PRIVATE NMO_IVP_HAS_PHANTOM_ROLLBACK=1)
 else()
-    message(STATUS "  libivp buoyancy: rollback after phantom conversion requires a newer libivp")
+    message(STATUS "  libivp buoyancy: phantom rollback unavailable; post-conversion failures will retire the body")
 endif()
 add_library(nmo::physics_ivp ALIAS nmo_physics_ivp)

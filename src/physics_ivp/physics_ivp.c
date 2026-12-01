@@ -561,6 +561,19 @@ static nmo_status_t create_object(void *user_data, const nmo_engine_physics_obje
     return NMO_OK;
 }
 
+static void retire_body_object(nmo_physics_ivp_t *p, ivp_body_t *body)
+{
+    if (body->object != NULL && p->env != NULL) {
+        if (body->listening) {
+            ivp_object_remove_collision_listener(body->object, &body->listener);
+            body->listening = false;
+        }
+        ivp_environment_destroy_object(p->env, body->object);
+    }
+    remove_awake_body(body);
+    body->object = NULL;
+}
+
 static void destroy_object(void *user_data, void *handle)
 {
     nmo_physics_ivp_t *p = (nmo_physics_ivp_t *)user_data;
@@ -568,14 +581,7 @@ static void destroy_object(void *user_data, void *handle)
     if (body == NULL) {
         return;
     }
-    if (body->object != NULL && p->env != NULL) {
-        if (body->listening) {
-            ivp_object_remove_collision_listener(body->object, &body->listener);
-        }
-        ivp_environment_destroy_object(p->env, body->object);
-    }
-    remove_awake_body(body);
-    body->object = NULL;
+    retire_body_object(p, body);
     for (size_t i = 0; i < p->body_count; i++) {
         if (p->bodies[i] == body) {
             memmove(&p->bodies[i], &p->bodies[i + 1], (p->body_count - i - 1u) * sizeof(*p->bodies));
@@ -904,6 +910,34 @@ static void attacher_deleted(void *ctx, ivp_buoyancy_attacher_t *attacher)
     ((ivp_liquid_t *)ctx)->attacher = NULL;
 }
 
+static bool rollback_new_phantom(nmo_physics_ivp_t *p, ivp_body_t *body)
+{
+#ifdef NMO_IVP_HAS_PHANTOM_ROLLBACK
+    (void)p;
+    ivp_object_rollback_phantom_conversion(body->object);
+    return true;
+#else
+    retire_body_object(p, body);
+    return false;
+#endif
+}
+
+static nmo_status_t fail_buoyancy_after_phantom(nmo_physics_ivp_t *p, ivp_body_t *body,
+                                                bool new_phantom, ivp_liquid_t *liquid,
+                                                ivp_buoyancy_state_t *t, nmo_status_t cause)
+{
+    if (liquid->attacher != NULL) {
+        ivp_buoyancy_attacher_destroy(liquid->attacher);
+        liquid->attacher = NULL;
+    }
+    nmo_free(p->allocator, t);
+    nmo_free(p->allocator, liquid);
+    if (new_phantom && !rollback_new_phantom(p, body)) {
+        return NMO_ERR_CORRUPT;
+    }
+    return cause;
+}
+
 /*
  * PhysicsBuoyancyCall::Call: the object a phantom keeping the cores in it,
  * the plane through the surface points as IVP_U_Float_Hesse makes it
@@ -915,7 +949,7 @@ static nmo_status_t add_buoyancy(void *user_data, void *object, const nmo_engine
 {
     nmo_physics_ivp_t *p = (nmo_physics_ivp_t *)user_data;
     ivp_body_t *body = (ivp_body_t *)object;
-    if (p->env == NULL || body == NULL || body->object == NULL) {
+    if (p == NULL || p->env == NULL || body == NULL || body->object == NULL || b == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     ivp_liquid_t *liquid = nmo_alloc_zeroed_array(p->allocator, 1, sizeof(*liquid), IVP_STORAGE_ALIGNMENT);
@@ -940,6 +974,13 @@ static nmo_status_t add_buoyancy(void *user_data, void *object, const nmo_engine
         nmo_free(p->allocator, liquid);
         nmo_free(p->allocator, t);
         return environment_failures(p) != failures ? NMO_ERR_NOMEM : NMO_ERR_INVALID_ARGUMENT;
+    }
+    if (new_phantom && environment_failures(p) != failures) {
+        return fail_buoyancy_after_phantom(p, body, true, liquid, t, NMO_ERR_NOMEM);
+    }
+    ivp_set_active_t *intruding_cores = ivp_controller_phantom_get_intruding_cores(phantom);
+    if (intruding_cores == NULL) {
+        return fail_buoyancy_after_phantom(p, body, new_phantom, liquid, t, NMO_ERR_INVALID_STATE);
     }
     /* IVP_U_Float_Hesse::calc_hesse and normize, in its float and double steps */
     const float *p0 = b->surface[0], *p1 = b->surface[1], *p2 = b->surface[2];
@@ -987,16 +1028,12 @@ static nmo_status_t add_buoyancy(void *user_data, void *object, const nmo_engine
     t->viscosity_factor = b->viscosity;
     t->torque_factor = b->torque_factor;
     t->viscosity_input_factor = b->suction_factor;
-    liquid->attacher =
-        ivp_buoyancy_attacher_create(p->env, t, ivp_controller_phantom_get_intruding_cores(phantom));
+    liquid->attacher = ivp_buoyancy_attacher_create(p->env, t, intruding_cores);
     nmo_free(p->allocator, t);
     if (liquid->attacher == NULL || environment_failures(p) != failures) {
-        if (liquid->attacher != NULL) ivp_buoyancy_attacher_destroy(liquid->attacher);
-#ifdef NMO_IVP_HAS_PHANTOM_ROLLBACK
-        if (new_phantom) ivp_object_rollback_phantom_conversion(body->object);
-#endif
-        nmo_free(p->allocator, liquid);
-        return NMO_ERR_NOMEM;
+        const nmo_status_t cause =
+            environment_failures(p) != failures ? NMO_ERR_NOMEM : NMO_ERR_INVALID_ARGUMENT;
+        return fail_buoyancy_after_phantom(p, body, new_phantom, liquid, NULL, cause);
     }
     p->liquids[p->liquid_count++] = liquid;
     ivp_buoyancy_attacher_set_deleted_listener(liquid->attacher, attacher_deleted, liquid);

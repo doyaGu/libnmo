@@ -1144,6 +1144,8 @@ static void clear_buoyancy_installations(nmo_engine_t *engine, nmo_object_id_t e
     }
 }
 
+static void retire_physical_object(nmo_engine_t *engine, eng_physics_t *physics, nmo_object_id_t entity);
+
 /*
  * PhysicsBuoyancyCall::Call: once the target is physical, it becomes a
  * phantom with the liquid of the plane through the three surface points in
@@ -1204,12 +1206,20 @@ static bool call_buoyancy(nmo_engine_t *engine, eng_physics_call_t *call)
     }
     nmo_object_id_t *body = nmo_engine_block_state(b, sizeof(*body));
     if (body == NULL) return true;
+    eng_physics_t *physics = physics_of(engine);
+    void *handle = physics->objects.data[index].handle;
     const nmo_engine_physics_provider_t *provider = provider_of(engine);
     nmo_status_t status = provider != NULL && provider->add_buoyancy != NULL
-        ? provider->add_buoyancy(provider->user_data, physics_of(engine)->objects.data[index].handle,
-                                 &buoyancy)
+        ? provider->add_buoyancy(provider->user_data, handle, &buoyancy)
         : NMO_OK;
-    if (status == NMO_OK && !call->cancelled) set_buoyancy_installation(b, body, target);
+    if (status == NMO_OK && !call->cancelled) {
+        set_buoyancy_installation(b, body, target);
+    } else if (status == NMO_ERR_CORRUPT && !engine->shutdown_requested) {
+        int32_t current = live_physics_object(engine, target);
+        if (current >= 0 && physics->objects.data[current].handle == handle) {
+            retire_physical_object(engine, physics, target);
+        }
+    }
     return true;
 }
 
@@ -1443,7 +1453,9 @@ static void physics_call(blk_t *b, int kind)
     eng_physics_t *physics = physics_of(b->engine);
     eng_physics_call_t call = {.kind = kind, .node = b->node, .behavior = nmo_engine_block_id(b)};
     clear_physics_calls(physics, call.behavior);
-    if (!run_pending_call(b->engine, &call)) return;
+    const bool retry = run_pending_call(b->engine, &call);
+    finish_resource_releases(b->engine, physics);
+    if (!retry) return;
 
     eng_physics_call_t *kept = nmo_alloc(physics->allocator, sizeof(*kept), 0);
     if (kept == NULL) return;
@@ -1461,7 +1473,11 @@ static void retry_physics_calls(nmo_engine_t *engine, eng_physics_t *physics)
         eng_physics_call_t *call = physics->call_batch.head;
         physics->call_batch.head = call->next;
         if (physics->call_batch.head == NULL) physics->call_batch.tail = NULL;
-        if (!run_pending_call(engine, call)) {
+        const bool retry = run_pending_call(engine, call);
+        if (!engine->shutdown_requested) {
+            finish_resource_releases(engine, physics);
+        }
+        if (!retry) {
             nmo_free(physics->allocator, call);
             continue;
         }

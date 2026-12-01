@@ -91,6 +91,7 @@ typedef struct recorder {
     int opened, closed, unlistens_before_close, releases_before_close;
     void *buoyant;
     nmo_engine_physics_buoyancy_t last_buoyancy;
+    nmo_status_t buoyancy_status;
     bool reject_objects, reject_constraints;
     nmo_object_id_t observed_contact_off, observed_unphysicalized;
     bool constraint_saw_contact_off, constraint_saw_unphysicalized;
@@ -188,7 +189,7 @@ static nmo_status_t rec_add_buoyancy(void *user_data, void *object,
     r->buoyancies++;
     r->buoyant = object;
     r->last_buoyancy = *buoyancy;
-    return NMO_OK;
+    return r->buoyancy_status;
 }
 
 static void rec_reset(void *user_data)
@@ -3225,6 +3226,131 @@ TEST(engine_physics, destroy_from_provider_callbacks_ends_after_the_callback_ret
     }
 }
 
+TEST(engine_physics, buoyancy_failure_preserves_body_or_retires_on_corrupt)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t water = place(&f, "Water", 0.0f, 0.0f, 0.0f);
+    nmo_object_id_t water2 = place(&f, "Water2", 10.0f, 0.0f, 0.0f);
+    nmo_object_id_t p1 = place(&f, "P1", 0.0f, 1.0f, 0.0f);
+    nmo_object_id_t p2 = place(&f, "P2", 1.0f, 1.0f, 0.0f);
+    nmo_object_id_t p3 = place(&f, "P3", 0.0f, 1.0f, 1.0f);
+    ASSERT_TRUE(water != 0 && water2 != 0 && p1 != 0 && p2 != 0 && p3 != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize Water", water, 0, 0) != 0);
+    nmo_object_id_t force1 = block_of(&f, GUID_FORCE, "Force1", water, 0, 0);
+    nmo_object_id_t listen1 = block_of(&f, GUID_COLL_DETECTION, "Listen1", water, 0, 0);
+    nmo_object_id_t buoyancy1 = block_of(&f, GUID_BUOYANCY, "Buoyancy1", water, 0, 1);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, buoyancy1, 0), 2);
+
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize Water2", water2, 0, 3) != 0);
+    nmo_object_id_t force2 = block_of(&f, GUID_FORCE, "Force2", water2, 0, 3);
+    nmo_object_id_t listen2 = block_of(&f, GUID_COLL_DETECTION, "Listen2", water2, 0, 3);
+    nmo_object_id_t buoyancy2 = block_of(&f, GUID_BUOYANCY, "Buoyancy2", water2, 0, 4);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, buoyancy2, 0), 5);
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Rephysicalize Water2", water2, 0, 6) != 0);
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Rephysicalize Water2 Again", water2, 0, 7) != 0);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, buoyancy2, 0), 8);
+
+    ASSERT_TRUE(force1 != 0 && listen1 != 0 && buoyancy1 != 0 &&
+                force2 != 0 && listen2 != 0 && buoyancy2 != 0);
+    input_vector(&f, BLOCK_PIN(&f, force1, 2), 0.0f, 3.0f, 0.0f);
+    input_vector(&f, BLOCK_PIN(&f, force2, 2), 0.0f, 3.0f, 0.0f);
+    const nmo_object_id_t points[5] = {p1, p2, p3, p1, p2};
+    for (size_t i = 0; i < 5; i++) {
+        fixture_input_int(&f, BLOCK_PIN(&f, buoyancy1, i), (int32_t)points[i]);
+        fixture_input_int(&f, BLOCK_PIN(&f, buoyancy2, i), (int32_t)points[i]);
+    }
+    nmo_object_id_t installed1 = 0, installed2 = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, buoyancy1, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                    CKPGUID_BOOL, "Installed", &installed1));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, buoyancy2, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                    CKPGUID_BOOL, "Installed", &installed2));
+    fixture_commit(&f, NULL);
+
+    recorder_t r = {0};
+    const nmo_engine_physics_provider_t provider = {
+        .user_data = &r,
+        .create_object = rec_create_object,
+        .destroy_object = rec_destroy_object,
+        .create_constraint = rec_create_constraint,
+        .destroy_constraint = rec_destroy_constraint,
+        .listen = rec_listen,
+        .simulate = rec_simulate,
+        .add_buoyancy = rec_add_buoyancy,
+    };
+    nmo_engine_set_physics_provider(f.engine, &provider);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+
+    /* Frame 0: water is physicalized with a force and a collision listener. */
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(1, r.objects);
+    ASSERT_EQ(1, r.constraints);
+    ASSERT_EQ(1, r.listens);
+
+    /* Frame 1: recoverable NMO_ERR_NOMEM keeps water and its bindings intact. */
+    r.buoyancy_status = NMO_ERR_NOMEM;
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(1, r.buoyancies);
+    int32_t value = 0;
+    read_value(&f, installed1, &value, sizeof(value));
+    ASSERT_EQ(0, value);
+    ASSERT_TRUE(nmo_engine_physics_object(f.engine, water, NULL));
+    ASSERT_EQ(0, r.destroyed);
+    ASSERT_EQ(0, r.constraints_destroyed);
+    ASSERT_EQ(0, r.unlistens);
+
+    /* Frame 2: retrying after recovery installs buoyancy cleanly. */
+    r.buoyancy_status = NMO_OK;
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(2, r.buoyancies);
+    read_value(&f, installed1, &value, sizeof(value));
+    ASSERT_EQ(1, value);
+    ASSERT_TRUE(nmo_engine_physics_object(f.engine, water, NULL));
+
+    /* Frame 3: physicalize water2 with its own force and listener. */
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(2, r.objects);
+    ASSERT_EQ(2, r.constraints);
+    ASSERT_EQ(2, r.listens);
+
+    /* Frame 4: immediate NMO_ERR_CORRUPT retires water2 and its bindings. */
+    r.buoyancy_status = NMO_ERR_CORRUPT;
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(3, r.buoyancies);
+    read_value(&f, installed2, &value, sizeof(value));
+    ASSERT_EQ(0, value);
+    ASSERT_FALSE(nmo_engine_physics_object(f.engine, water2, NULL));
+    ASSERT_TRUE(nmo_engine_physics_object(f.engine, water, NULL));
+    ASSERT_EQ(1, r.destroyed);
+    ASSERT_EQ(1, r.constraints_destroyed);
+    ASSERT_EQ(1, r.unlistens);
+
+    /* Frame 5: water2 is not physical yet, so buoyancy2 is queued for retry. */
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(3, r.buoyancies);
+
+    /* Frame 6: water2 is re-physicalized, retry_physics_calls hits NMO_ERR_CORRUPT and retires it. */
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(4, r.buoyancies);
+    read_value(&f, installed2, &value, sizeof(value));
+    ASSERT_EQ(0, value);
+    ASSERT_FALSE(nmo_engine_physics_object(f.engine, water2, NULL));
+    ASSERT_EQ(2, r.destroyed);
+
+    /* Frame 7-8: re-physicalize water2 and install buoyancy2 successfully. */
+    r.buoyancy_status = NMO_OK;
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_TRUE(nmo_engine_physics_object(f.engine, water2, NULL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(5, r.buoyancies);
+    read_value(&f, installed2, &value, sizeof(value));
+    ASSERT_EQ(1, value);
+    ASSERT_TRUE(nmo_engine_physics_object(f.engine, water2, NULL));
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
 REGISTER_TEST(engine_physics, blocks_feed_the_provider);
 REGISTER_TEST(engine_physics, force_samples_its_parameters_on_every_creation_attempt);
@@ -3260,6 +3386,7 @@ REGISTER_TEST(engine_physics, profiler_reports_and_resets_physics_calls);
 REGISTER_TEST(engine_physics, profiler_counts_contact_cleanup_lookup);
 REGISTER_TEST(engine_physics, buoyancy_waits_for_its_object_and_reset_forgets_it);
 REGISTER_TEST(engine_physics, buoyancy_retries_a_flat_plane_and_installs_once);
+REGISTER_TEST(engine_physics, buoyancy_failure_preserves_body_or_retires_on_corrupt);
 REGISTER_TEST(engine_physics, buoyancy_preserves_the_current_at_large_coordinates);
 REGISTER_TEST(engine_physics, replacing_a_live_provider_retires_its_world_and_opens_an_empty_one);
 REGISTER_TEST(engine_physics, both_reset_inputs_clear_the_world_and_allow_reinstallation);
