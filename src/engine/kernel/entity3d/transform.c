@@ -569,9 +569,9 @@ eng_vector_t eng_entity_scale(nmo_engine_t *engine, int32_t index, bool local)
     const eng_matrix_t *m = local ? &entity->local : &entity->world;
     eng_vector_t scale;
     eng_vector_t axes[3] = {eng_matrix_row(m, 0), eng_matrix_row(m, 1), eng_matrix_row(m, 2)};
-    scale.x = eng_vector_magnitude(&axes[0]);
-    scale.y = eng_vector_magnitude(&axes[1]);
-    scale.z = eng_vector_magnitude(&axes[2]);
+    scale.x = nmo_vector_magnitude(&axes[0]);
+    scale.y = nmo_vector_magnitude(&axes[1]);
+    scale.z = nmo_vector_magnitude(&axes[2]);
     return scale;
 }
 
@@ -654,7 +654,7 @@ void eng_entity_set_orientation(nmo_engine_t *engine, int32_t index, const eng_v
     eng_entity_t *entity = eng_entity_at(engine, index);
     for (int a = 0; a < 3; a++) {
         eng_vector_t axis = {eng_nonzero(axes[a].x), eng_nonzero(axes[a].y), eng_nonzero(axes[a].z)};
-        const float inverse = (float)(1.0 / (double)eng_vector_magnitude(&axis));
+        const float inverse = (float)(1.0 / (double)nmo_vector_magnitude(&axis));
         axis.x = axis.x * inverse * lengths[a];
         axis.y = axis.y * inverse * lengths[a];
         axis.z = axis.z * inverse * lengths[a];
@@ -694,7 +694,7 @@ void eng_entity_look_at(nmo_engine_t *engine, int32_t index, const eng_vector_t 
         eng_entity_transform(engine, ref, &target, position, -1);
     }
     eng_vector_t dir = {target.x - here.x, target.y - here.y, target.z - here.z};
-    const float length = eng_vector_magnitude(&dir);
+    const float length = nmo_vector_magnitude(&dir);
     if (length < ENG_EPSILON) {
         return;
     }
@@ -780,7 +780,7 @@ float eng_entity_radius(nmo_engine_t *engine, int32_t index)
     float scale[3];
     for (int row = 0; row < 3; row++) {
         eng_vector_t axis = eng_matrix_row(world, row);
-        scale[row] = eng_vector_magnitude(&axis) * mesh->radius;
+        scale[row] = nmo_vector_magnitude(&axis) * mesh->radius;
     }
     float yz = scale[1] < scale[2] ? scale[2] : scale[1];
     return scale[0] < yz ? yz : scale[0];
@@ -1114,7 +1114,7 @@ bool eng_entity_floor_height(nmo_engine_t *engine, int32_t index, const eng_vect
         found = true;
     } else {
         if (mesh->face_vertex_indices == NULL) return false;
-        float magnitude = eng_vector_magnitude(&direction);
+        float magnitude = nmo_vector_magnitude(&direction);
         if (!(magnitude > 0)) return false;
         direction = (eng_vector_t){direction.x/magnitude,direction.y/magnitude,direction.z/magnitude};
         for (uint32_t f = 0; f < mesh->face_count; f++) {
@@ -1123,7 +1123,7 @@ bool eng_entity_floor_height(nmo_engine_t *engine, int32_t index, const eng_vect
             const nmo_vector_t *a = &mesh->vertices[v[0]].position, *b = &mesh->vertices[v[1]].position, *c = &mesh->vertices[v[2]].position;
             eng_vector_t ab = {b->x-a->x,b->y-a->y,b->z-a->z}, ac = {c->x-a->x,c->y-a->y,c->z-a->z};
             eng_vector_t normal = eng_vector_cross(&ab,&ac);
-            float length = eng_vector_magnitude(&normal);
+            float length = nmo_vector_magnitude(&normal);
             if (!(length > 0)) continue;
             normal = (eng_vector_t){normal.x/length,normal.y/length,normal.z/length};
             double denominator = (double)normal.x*direction.x+(double)normal.y*direction.y+(double)normal.z*direction.z;
@@ -1183,7 +1183,7 @@ int eng_entity_ray_intersection(nmo_engine_t *engine, int32_t index, const eng_v
         eng_vector_t e1 = {p1->x - p0->x, p1->y - p0->y, p1->z - p0->z};
         eng_vector_t e2 = {p2->x - p0->x, p2->y - p0->y, p2->z - p0->z};
         eng_vector_t cross = eng_vector_cross(&e1, &e2);
-        float length = eng_vector_magnitude(&cross);
+        float length = nmo_vector_magnitude(&cross);
         if (length > 0.0f) {
             float inverse = 1.0f / length;
             cross = (eng_vector_t){cross.x * inverse, cross.y * inverse, cross.z * inverse};
@@ -1565,7 +1565,7 @@ static bool eng_curve_sample(nmo_engine_t *engine, nmo_object_id_t curve_id, flo
         if (start->linear) {
             eng_vector_t d = {end->position.x - start->position.x, end->position.y - start->position.y,
                               end->position.z - start->position.z};
-            length += eng_vector_magnitude(&d);
+            length += nmo_vector_magnitude(&d);
         } else {
             eng_vector_t prev = start->position;
             for (int j = 1; j <= 100; j++) {
@@ -1573,7 +1573,7 @@ static bool eng_curve_sample(nmo_engine_t *engine, nmo_object_id_t curve_id, flo
                 eng_hermite(&cur, &start->position, &end->position, &start->out, &end->in,
                             (float)j / 100.0f);
                 eng_vector_t d = {cur.x - prev.x, cur.y - prev.y, cur.z - prev.z};
-                length += eng_vector_magnitude(&d);
+                length += nmo_vector_magnitude(&d);
                 prev = cur;
             }
         }

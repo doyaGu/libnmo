@@ -5,6 +5,7 @@
 
 #include "../test_framework.h"
 #include "nmo.h"
+#include "../../src/core/allocator_util.h"
 
 /* Test definitions */
 TEST(allocator, create_and_release) {
@@ -114,6 +115,77 @@ TEST(allocator, large_allocation_failure) {
     }
 }
 
+TEST(allocator, storage_helpers_heap_and_allocator) {
+    for (int mode = 0; mode < 2; mode++) {
+        nmo_allocator_stats_t stats = {0};
+        nmo_allocator_tracking_t tracking;
+        nmo_allocator_t tracked = nmo_allocator_tracking_init(&tracking, nmo_allocator_default(), &stats);
+        nmo_allocator_t *storage = mode == 0 ? NULL : &tracked;
+
+        NMO_VEC(int) vec = {0};
+        for (int i = 0; i < 20; i++) {
+            int *slot = NULL;
+            if (storage == NULL) {
+                ASSERT_TRUE(NMO_VEC_PUSH(vec, slot));
+            } else {
+                ASSERT_TRUE(NMO_STORAGE_PUSH(storage, vec, slot));
+            }
+            ASSERT_NOT_NULL(slot);
+            ASSERT_EQ(0, *slot);
+            *slot = i + 1;
+        }
+        ASSERT_EQ(20u, vec.count);
+        ASSERT_TRUE(vec.capacity >= 20u);
+        for (int i = 0; i < 20; i++) {
+            ASSERT_EQ(i + 1, vec.data[i]);
+        }
+
+        size_t cap_before = vec.capacity;
+        ASSERT_TRUE(nmo_reserve_items(storage, (void **)&vec.data, vec.count, &vec.capacity, 5u, sizeof(int)));
+        ASSERT_EQ(cap_before, vec.capacity);
+        ASSERT_TRUE(nmo_storage_reserve(storage, (void **)&vec.data, &vec.capacity, cap_before + 10u, sizeof(int)));
+        ASSERT_TRUE(vec.capacity >= cap_before + 10u);
+        for (int i = 0; i < 20; i++) {
+            ASSERT_EQ(i + 1, vec.data[i]);
+        }
+
+        ASSERT_FALSE(nmo_storage_reserve(storage, NULL, &vec.capacity, 1u, sizeof(int)));
+        ASSERT_FALSE(nmo_storage_reserve(storage, (void **)&vec.data, NULL, 1u, sizeof(int)));
+        ASSERT_FALSE(nmo_storage_reserve(storage, (void **)&vec.data, &vec.capacity, 1u, 0u));
+        ASSERT_FALSE(nmo_storage_reserve(storage, (void **)&vec.data, &vec.capacity, SIZE_MAX, sizeof(int)));
+        ASSERT_FALSE(nmo_reserve_items(storage, NULL, vec.count, &vec.capacity, 1u, sizeof(int)));
+        ASSERT_FALSE(nmo_reserve_items(storage, (void **)&vec.data, vec.count, NULL, 1u, sizeof(int)));
+        ASSERT_FALSE(nmo_reserve_items(storage, (void **)&vec.data, vec.count, &vec.capacity, 1u, 0u));
+        ASSERT_FALSE(nmo_reserve_items(storage, (void **)&vec.data, vec.count, &vec.capacity, SIZE_MAX, sizeof(int)));
+        nmo_storage_free(storage, vec.data);
+
+        int *zeroed = nmo_storage_calloc(storage, 4u, sizeof(int));
+        ASSERT_NOT_NULL(zeroed);
+        for (size_t i = 0; i < 4u; i++) {
+            ASSERT_EQ(0, zeroed[i]);
+        }
+        nmo_storage_free(storage, zeroed);
+
+        char *prefix = nmo_storage_text(storage, "hello world", 5u);
+        ASSERT_NOT_NULL(prefix);
+        ASSERT_STR_EQ("hello", prefix);
+        nmo_storage_free(storage, prefix);
+
+        char *dup = nmo_storage_strdup(storage, "core");
+        ASSERT_NOT_NULL(dup);
+        ASSERT_STR_EQ("core", dup);
+        nmo_storage_free(storage, dup);
+
+        ASSERT_NULL(nmo_storage_text(storage, NULL, 3u));
+        ASSERT_NULL(nmo_storage_text(storage, "a", SIZE_MAX));
+        ASSERT_NULL(nmo_storage_strdup(storage, NULL));
+
+        if (storage != NULL) {
+            ASSERT_EQ(0u, stats.current_bytes);
+        }
+    }
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(allocator, create_and_release);
     REGISTER_TEST(allocator, allocate_and_free);
@@ -124,4 +196,5 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(allocator, null_pointer_free);
     REGISTER_TEST(allocator, custom_allocator_null_functions);
     REGISTER_TEST(allocator, large_allocation_failure);
+    REGISTER_TEST(allocator, storage_helpers_heap_and_allocator);
 TEST_MAIN_END()

@@ -107,7 +107,7 @@ static void graph_update_distance(nmo_engine_t *engine, nodal_graph_t *graph)
         for (int32_t k = 0; k < graph->states[i].edge_count; k++) {
             eng_vector_t d =
                 vsub(graph->states[i].position, graph->states[graph->states[i].edges[k].successor].position);
-            graph->states[i].edges[k].distance = eng_vector_magnitude(&d);
+            graph->states[i].edges[k].distance = nmo_vector_magnitude(&d);
         }
     }
 }
@@ -243,7 +243,7 @@ static bool graph_edge_active(nodal_graph_t *graph, nmo_object_id_t s, nmo_objec
 static float graph_distance(const nodal_graph_t *graph, int32_t a, int32_t b)
 {
     eng_vector_t d = vsub(graph->states[a].position, graph->states[b].position);
-    return eng_vector_magnitude(&d);
+    return nmo_vector_magnitude(&d);
 }
 
 /*

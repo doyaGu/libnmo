@@ -177,30 +177,15 @@ typedef struct copy_set {
 
 static bool reserve_collected_id(copy_set_t *set)
 {
-    if (!set->deleting) {
-        return eng_vec_reserve((void **)&set->ids.data, &set->ids.capacity,
-                               set->ids.count + 1, sizeof(*set->ids.data));
-    }
-    if (set->ids.count < set->ids.capacity) return true;
-    if (set->ids.capacity > SIZE_MAX / sizeof(*set->ids.data) / 2u) return false;
-    size_t capacity = set->ids.capacity != 0 ? set->ids.capacity * 2u : 16u;
-    nmo_allocator_t *allocator = set->engine->runtime_allocator;
-    nmo_object_id_t *ids = nmo_alloc(allocator, capacity * sizeof(*ids), _Alignof(nmo_object_id_t));
-    if (ids == NULL) return false;
-    if (set->ids.count != 0) memcpy(ids, set->ids.data, set->ids.count * sizeof(*ids));
-    nmo_free(allocator, set->ids.data);
-    set->ids.data = ids;
-    set->ids.capacity = capacity;
-    return true;
+    if (set->ids.count == SIZE_MAX) return false;
+    return nmo_reserve_items(set->deleting ? set->engine->runtime_allocator : NULL,
+                             (void **)&set->ids.data, set->ids.count, &set->ids.capacity,
+                             set->ids.count + 1u, sizeof(*set->ids.data));
 }
 
 static void release_copy_set(copy_set_t *set)
 {
-    if (set->deleting) {
-        nmo_free(set->engine->runtime_allocator, set->ids.data);
-    } else {
-        free(set->ids.data);
-    }
+    eng_storage_free(set->deleting ? set->engine->runtime_allocator : NULL, set->ids.data);
     eng_map_release(&set->index);
 }
 
@@ -692,7 +677,7 @@ static nmo_status_t copy_links(nmo_engine_t *engine, const copy_set_t *set,
         }
     }
 done:
-    free(links.slots);
+    eng_map_release(&links);
     return status;
 }
 

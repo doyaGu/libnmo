@@ -103,7 +103,7 @@ void eng_visuals_draw_score(nmo_engine_t *engine, int32_t node, float width, flo
     int32_t score = get_in_int(b, ports->score, 0);
     score = score < 0 ? 0 : score;
     int32_t x = get_in_int(b, ports->x, 0), y = get_in_int(b, ports->y, 0);
-    char *digits = eng_text_printf("%d", score);
+    char *digits = nmo_text_printf("%d", score);
     for (size_t i = 0; digits != NULL && digits[i] != '\0'; i++) {
         nmo_object_id_t sprite = local_object(b, ports->first_digit + digits[i] - '0');
         if (eng_2d(engine, sprite) == NULL) {

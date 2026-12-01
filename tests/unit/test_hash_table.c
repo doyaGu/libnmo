@@ -431,6 +431,40 @@ TEST(hash_table, finds_keys_among_many_and_after_removals) {
     nmo_hash_table_destroy(table);
 }
 
+TEST(hash_table, lookup_preserves_last_error) {
+    uint32_t key = 42u;
+    uint32_t missing_key = 99u;
+    uint32_t out = 777u;
+
+    ASSERT_EQ(0, nmo_hash_table_lookup(NULL, &key, &out));
+    ASSERT_EQ(777u, out);
+
+    nmo_hash_table_t *table = nmo_hash_table_create(
+        NULL, sizeof(uint32_t), sizeof(uint32_t), 0, nmo_hash_uint32, NULL);
+    ASSERT_NOT_NULL(table);
+
+    ASSERT_EQ(0, nmo_hash_table_lookup(table, NULL, &out));
+    ASSERT_EQ(777u, out);
+
+    uint32_t value = 1234u;
+    ASSERT_EQ(NMO_OK, nmo_hash_table_insert(table, &key, &value));
+
+    NMO_SET_LAST_ERROR(NMO_ERR_INVALID_FORMAT, NMO_SEVERITY_WARNING, "sentinel");
+    ASSERT_EQ(0, nmo_hash_table_lookup(table, &missing_key, &out));
+    ASSERT_EQ(777u, out);
+    ASSERT_EQ(NMO_ERR_INVALID_FORMAT, nmo_last_error_code());
+
+    ASSERT_EQ(1, nmo_hash_table_lookup(table, &key, &out));
+    ASSERT_EQ(1234u, out);
+    ASSERT_EQ(NMO_ERR_INVALID_FORMAT, nmo_last_error_code());
+
+    ASSERT_EQ(1, nmo_hash_table_lookup(table, &key, NULL));
+    ASSERT_EQ(NMO_ERR_INVALID_FORMAT, nmo_last_error_code());
+
+    nmo_last_error_clear();
+    nmo_hash_table_destroy(table);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(hash_table, basic);
     REGISTER_TEST(hash_table, multiple);
@@ -445,5 +479,6 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(hash_table, iterator_early_stop);
     REGISTER_TEST(hash_table, replace_takes_the_new_key);
     REGISTER_TEST(hash_table, finds_keys_among_many_and_after_removals);
+    REGISTER_TEST(hash_table, lookup_preserves_last_error);
 TEST_MAIN_END()
 

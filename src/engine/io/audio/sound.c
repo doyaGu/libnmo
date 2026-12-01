@@ -826,7 +826,7 @@ const eng_wave_t *eng_wave(nmo_engine_t *engine, const char *name)
         engine->audio.waves = cache = child;
     }
     eng_wave_t *wave = NULL;
-    char *copy = eng_text_printf("%s", name);
+    char *copy = nmo_text_copy(name, strlen(name));
     if (copy == NULL || !ENG_VEC_PUSH(cache->entries, wave)) {
         free(copy);
         return NULL;

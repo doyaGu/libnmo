@@ -132,7 +132,7 @@ unsigned char *eng_read_path_file(nmo_engine_t *engine, const char *name, int32_
         }
     }
     for (size_t i = 0; data == NULL && i < engine->host.paths[category].count; i++) {
-        char *joined = eng_text_printf("%s\\%s", engine->host.paths[category].data[i], base);
+        char *joined = nmo_text_printf("%s\\%s", engine->host.paths[category].data[i], base);
         data = joined != NULL ? eng_read_file(engine, joined, out_size) : NULL;
         free(joined);
     }

@@ -2115,7 +2115,7 @@ nmo_status_t eng_prepare_array_shortcuts(nmo_engine_t *engine, const eng_map_t *
                                          eng_array_shortcut_copy_t **out)
 {
     *out = NULL;
-    if (deleting->count == 0) return NMO_OK;
+    if (eng_map_count(deleting) == 0) return NMO_OK;
     eng_array_shortcut_copy_t *copies = NULL;
     eng_array_shortcut_copy_t **tail = &copies;
     size_t count = 0;

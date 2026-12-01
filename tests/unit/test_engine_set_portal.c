@@ -150,7 +150,7 @@ TEST(engine_set_portal, fitted_pca_boxes_follow_rotated_faces_with_native_border
     for (size_t i = 0; i < 4; i++) points[i] = (eng_vector_t){3+.6f*face[i].x-.8f*face[i].y,5+.8f*face[i].x+.6f*face[i].y,7};
     ASSERT_TRUE(geometry(&g,g.places[0],"Geometry A",points,4,NULL) != 0); ASSERT_TRUE(geometry(&g,g.places[1],"Geometry B",points,4,NULL) != 0); commit(&g); eng_matrix_t box; ASSERT_TRUE(eng_place_best_fit(g.f.engine,g.places[0],g.places[1],&box));
     vector((eng_vector_t){box.m[3][0],box.m[3][1],box.m[3][2]},(eng_vector_t){3,5,7}); eng_vector_t axes[3]; float lengths[3];
-    for (int r = 0; r < 3; r++) { axes[r] = (eng_vector_t){box.m[r][0],box.m[r][1],box.m[r][2]}; lengths[r] = eng_vector_magnitude(&axes[r]); eng_vector_normalize(&axes[r]); }
+    for (int r = 0; r < 3; r++) { axes[r] = (eng_vector_t){box.m[r][0],box.m[r][1],box.m[r][2]}; lengths[r] = nmo_vector_magnitude(&axes[r]); eng_vector_normalize(&axes[r]); }
     vector(eng_vector_cross(&axes[0],&axes[1]),axes[2]);
     for (int r = 0; r < 3; r++) for (int s = r+1; s < 3; s++) if (lengths[r] > lengths[s]) { float value = lengths[r]; lengths[r] = lengths[s]; lengths[s] = value; }
     ASSERT_FLOAT_EQ(.1f,lengths[0],3e-4f); ASSERT_FLOAT_EQ(1.1f,lengths[1],3e-4f); ASSERT_FLOAT_EQ(2.1f,lengths[2],3e-4f);

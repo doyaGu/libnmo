@@ -895,7 +895,7 @@ static void entity_sphere(nmo_engine_t *engine, int32_t index, bool hierarchy, e
         eng_vector_t min, max;
         eng_entity_hierarchical_box(engine, index, &min, &max);
         eng_vector_t size = vsub(max, min);
-        *radius = 0.5f * eng_vector_magnitude(&size);
+        *radius = 0.5f * nmo_vector_magnitude(&size);
         *center = v3((max.x + min.x) * 0.5f, (max.y + min.y) * 0.5f, (max.z + min.z) * 0.5f);
     } else {
         *radius = eng_entity_radius(engine, index);

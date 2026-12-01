@@ -37,7 +37,7 @@ static void lit_vertex(const mm_light_t *lights, size_t count, float power, cons
         float attspot = 1.0f, factor = 0.0f;
         eng_vector_t direction = {light->position.x - pos->x, light->position.y - pos->y,
                                   light->position.z - pos->z};
-        float att = eng_vector_magnitude(&direction);
+        float att = nmo_vector_magnitude(&direction);
         switch (light->type) {
         case VX_LIGHTPOINT:
             if (att < light->range) {
@@ -131,7 +131,7 @@ bool nmo_engine_mesh_bake_lighting(nmo_engine_t *engine, nmo_object_id_t entity,
         if (light->light_data.type == VX_LIGHTSPOT || light->light_data.type == VX_LIGHTPOINT) {
             eng_vector_t apart = {entity_position.x - world.x, entity_position.y - world.y,
                                   entity_position.z - world.z};
-            if (light->light_data.range < eng_vector_magnitude(&apart) - radius) {
+            if (light->light_data.range < nmo_vector_magnitude(&apart) - radius) {
                 continue;
             }
         }

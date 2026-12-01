@@ -169,7 +169,7 @@ static void slide_on_object(nmo_engine_t *engine, nmo_object_id_t object, int32_
         }
         if (ball_face(&f, face, local, radius, &contact)) {
             eng_vector_t dif = vsub(local, contact);
-            float scale = radius / eng_vector_magnitude(&dif) - 1.0f;
+            float scale = radius / nmo_vector_magnitude(&dif) - 1.0f;
             dif = v3(dif.x * scale, dif.y * scale, dif.z * scale);
             eng_entity_translate(engine, ball, &dif, index, false);
             local = v3(local.x + dif.x, local.y + dif.y, local.z + dif.z);
@@ -411,7 +411,7 @@ nmo_engine_homing_result_t nmo_engine_collision_home(nmo_engine_t *engine, nmo_o
         v3(center.x + velocity.x * speed, center.y + velocity.y * speed, center.z + velocity.z * speed);
     eng_entity_set_position(engine, missile, &next, -1, false);
     eng_vector_t to_goal = vsub(next, goal);
-    if (eng_vector_magnitude(&to_goal) < eng_entity_radius(engine, target)) {
+    if (nmo_vector_magnitude(&to_goal) < eng_entity_radius(engine, target)) {
         *contact = target_id;
         free(obstacles);
         return NMO_ENGINE_HOMING_REACHED_TARGET;
@@ -421,7 +421,7 @@ nmo_engine_homing_result_t nmo_engine_collision_home(nmo_engine_t *engine, nmo_o
         eng_vector_t oc;
         eng_entity_bary_center(engine, index, &oc);
         eng_vector_t d = vsub(next, oc);
-        if (eng_vector_magnitude(&d) < eng_entity_radius(engine, index)) {
+        if (nmo_vector_magnitude(&d) < eng_entity_radius(engine, index)) {
             *contact = obstacles[i];
             free(obstacles);
             return NMO_ENGINE_HOMING_REACHED_OBSTACLE;

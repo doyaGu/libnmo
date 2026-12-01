@@ -127,7 +127,7 @@ nmo_object_id_t nmo_engine_group_nearest_entity(nmo_engine_t *engine, nmo_object
         if (entity < 0) continue;
         const eng_vector_t position = eng_entity_position(engine, entity, -1);
         const eng_vector_t delta = {position.x - origin[0], position.y - origin[1], position.z - origin[2]};
-        const float distance = eng_vector_magnitude(&delta);
+        const float distance = nmo_vector_magnitude(&delta);
         if (distance < max_distance) {
             max_distance = distance;
             nearest = id;

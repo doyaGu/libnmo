@@ -182,38 +182,32 @@ struct nmo_engine {
     eng_storage_reserve((engine)->region_storage, (void **)&(v).data, &(v).capacity, \
                         (needed), sizeof(*(v).data))
 #define ENG_RUNTIME_PUSH(engine, v, slot) ENG_STORAGE_PUSH((engine)->region_storage, v, slot)
-#define ENG_STORAGE_PUSH(storage, v, slot) \
-    (eng_storage_reserve(storage, (void **)&(v).data, &(v).capacity, (v).count + 1u, sizeof(*(v).data)) \
-        ? ((slot) = &(v).data[(v).count++], memset((slot), 0, sizeof(*(slot))), true) : false)
+#define ENG_STORAGE_PUSH(storage, v, slot) NMO_STORAGE_PUSH(storage, v, slot)
 
-bool eng_storage_reserve(nmo_allocator_t *storage, void **data, size_t *capacity,
-                         size_t needed, size_t item_size);
+static inline bool eng_storage_reserve(nmo_allocator_t *storage, void **data, size_t *capacity,
+                                       size_t needed, size_t item_size)
+{
+    return nmo_storage_reserve(storage, data, capacity, needed, item_size);
+}
+
 static inline void eng_storage_free(nmo_allocator_t *storage, void *data)
 {
-    if (storage) nmo_free(storage, data);
-    else free(data);
+    nmo_storage_free(storage, data);
 }
 
 static inline void *eng_storage_calloc(nmo_allocator_t *storage, size_t count, size_t size)
 {
-    return storage ? nmo_alloc_zeroed_array(storage, count, size, 0) : calloc(count, size);
+    return nmo_storage_calloc(storage, count, size);
 }
 
 static inline char *eng_storage_text(nmo_allocator_t *storage, const char *text, size_t length)
 {
-    if (length == SIZE_MAX) return NULL;
-    if (!storage) return eng_text_copy(text, length);
-    char *copy = nmo_alloc(storage, length + 1u, 1);
-    if (copy) {
-        memcpy(copy, text, length);
-        copy[length] = '\0';
-    }
-    return copy;
+    return nmo_storage_text(storage, text, length);
 }
 
 static inline char *eng_storage_strdup(nmo_allocator_t *storage, const char *text)
 {
-    return text ? eng_storage_text(storage, text, strlen(text)) : NULL;
+    return nmo_storage_strdup(storage, text);
 }
 
 bool eng_engine_on_owner_thread(const nmo_engine_t *engine);

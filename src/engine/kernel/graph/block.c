@@ -41,7 +41,7 @@ static nmo_status_t register_block(nmo_engine_t *engine, const nmo_engine_block_
     }
     char *name = NULL;
     if (desc->name != NULL) {
-        name = eng_text_copy(desc->name, strlen(desc->name));
+        name = nmo_text_copy(desc->name, strlen(desc->name));
         if (name == NULL) {
             return NMO_ERR_NOMEM;
         }

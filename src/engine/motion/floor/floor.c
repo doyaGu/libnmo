@@ -532,7 +532,7 @@ static void compute_edges(nmo_engine_t *engine, int32_t floor, const nmo_engine_
             }
             norm.y = 0.0f;
             eng_vector_normalize(&norm);
-            edge->length = eng_vector_magnitude(&vedge);
+            edge->length = nmo_vector_magnitude(&vedge);
             edge->inv_length = 1.0f / edge->length;
             edge->normal[0] = norm.x;
             edge->normal[1] = norm.z;
@@ -677,7 +677,7 @@ bool eng_floor_constrain(nmo_engine_t *engine, const eng_vector_t *old, const en
                          float radius, eng_vector_t *out, int32_t exclude_attribute)
 {
     eng_vector_t dir = {position->x - old->x, position->y - old->y, position->z - old->z};
-    float dist = eng_vector_magnitude(&dir);
+    float dist = nmo_vector_magnitude(&dir);
     if (dist < radius) {
         return constrain_point(engine, position, radius, out, exclude_attribute);
     }

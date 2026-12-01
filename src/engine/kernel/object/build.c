@@ -626,7 +626,7 @@ static nmo_status_t eng_build_io_links(const eng_builder_t *b)
         }
     }
 done:
-    free(links.slots);
+    eng_map_release(&links);
     return status;
 }
 

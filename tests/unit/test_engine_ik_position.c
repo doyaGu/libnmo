@@ -74,7 +74,7 @@ static eng_vector_t position(position_fixture_t *g, nmo_object_id_t id)
 
 static float distance(eng_vector_t a, eng_vector_t b)
 {
-    eng_vector_t delta = {a.x-b.x,a.y-b.y,a.z-b.z}; return eng_vector_magnitude(&delta);
+    eng_vector_t delta = {a.x-b.x,a.y-b.y,a.z-b.z}; return nmo_vector_magnitude(&delta);
 }
 
 TEST(engine_ik_position, latency_interpolates_the_world_goal_once_per_trigger_including_zero_and_negative_values)

@@ -212,7 +212,7 @@ void nmo_engine_block_update_projected_shadow(nmo_engine_block_t *b, nmo_object_
     eng_entity_set_position(engine, camera, &light_at, -1, false);
     eng_entity_look_at(engine, camera, &center, -1, false);
     eng_vector_t to_light = vec_sub(light_at, center);
-    float distance = eng_vector_magnitude(&to_light);
+    float distance = nmo_vector_magnitude(&to_light);
     caster->render = distance < lmax;
     if (!caster->render) {
         distance = lmax;

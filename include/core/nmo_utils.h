@@ -407,6 +407,22 @@ static inline size_t nmo_padding_bytes(size_t size, size_t alignment) {
 NMO_API char *nmo_text_strdup_or_empty(const char *value);
 
 /**
+ * @brief Duplicate the first @p length bytes of @p text as a null-terminated string.
+ *
+ * @return Newly allocated string (caller frees with `free()`), or NULL on invalid input or OOM.
+ * @ownership owned
+ */
+NMO_API char *nmo_text_copy(const char *text, size_t length);
+
+/**
+ * @brief Format a heap string using printf formatting, sized to fit.
+ *
+ * @return Newly allocated string (caller frees with `free()`), or NULL on invalid input or OOM.
+ * @ownership owned
+ */
+NMO_API char *nmo_text_printf(const char *format, ...);
+
+/**
  * @brief Escape non-printable bytes as `\\xHH` for terminal-safe display.
  *
  * Printable ASCII bytes (0x20..0x7E) are preserved as-is.

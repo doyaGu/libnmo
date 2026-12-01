@@ -331,19 +331,21 @@ void nmo_hash_table_destroy(nmo_hash_table_t *table) {
         return;
     }
 
+    nmo_allocator_t allocator = table->allocator;
+
     nmo_hash_table_clear(table);
 
     if (table->states != NULL) {
-        nmo_free(&table->allocator, table->states);
+        nmo_free(&allocator, table->states);
     }
     if (table->keys != NULL) {
-        nmo_free(&table->allocator, table->keys);
+        nmo_free(&allocator, table->keys);
     }
     if (table->values != NULL) {
-        nmo_free(&table->allocator, table->values);
+        nmo_free(&allocator, table->values);
     }
 
-    nmo_free(&table->allocator, table);
+    nmo_free(&allocator, table);
 }
 
 void nmo_hash_table_set_lifecycle(nmo_hash_table_t *table,
@@ -494,14 +496,26 @@ nmo_status_t nmo_hash_table_remove(nmo_hash_table_t *table, const void *key) {
     NMO_RETURN_OK();
 }
 
-int nmo_hash_table_contains(const nmo_hash_table_t *table, const void *key) {
+int nmo_hash_table_lookup(const nmo_hash_table_t *table, const void *key, void *value_out) {
     /* A query: a missing key is an answer, not an error to record. */
-    if (table == NULL || key == NULL) {
+    if (table == NULL || key == NULL || table->capacity == 0) {
         return 0;
     }
     int found = 0;
     int slot = nmo_hash_table_find_slot(table, key, &found, NULL);
-    return slot >= 0 && found ? 1 : 0;
+    if (slot < 0 || !found) {
+        return 0;
+    }
+    if (value_out != NULL) {
+        nmo_hash_table_copy_value(table,
+                                  value_out,
+                                  table->values + ((size_t)slot * table->value_size));
+    }
+    return 1;
+}
+
+int nmo_hash_table_contains(const nmo_hash_table_t *table, const void *key) {
+    return nmo_hash_table_lookup(table, key, NULL);
 }
 
 size_t nmo_hash_table_get_count(const nmo_hash_table_t *table) {

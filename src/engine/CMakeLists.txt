@@ -137,13 +137,10 @@ set(NMO_ENGINE_SOURCES
     kernel/object/object_visibility.c
     kernel/object/object_kind.c
     kernel/object/classes.c
-    kernel/base/containers.c
+    kernel/base/map.c
     kernel/base/trace.c
-    kernel/base/text.c
-    kernel/base/vector.c
     kernel/object/message_types.c
     kernel/object/scenes.c
-    kernel/base/color.c
     kernel/lifecycle/owner.c
     kernel/object/param.c
     kernel/object/param_text.c

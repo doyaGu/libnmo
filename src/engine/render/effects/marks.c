@@ -130,7 +130,7 @@ static void marks_add_single(nmo_engine_t *engine, visuals_marks_t *marks, eng_v
     eng_vector_t scale = {1.0f, 1.0f, 1.0f};
     if (index >= 0) {
         scale = eng_entity_scale(engine, index, false);
-        offset /= eng_vector_magnitude(&scale);
+        offset /= nmo_vector_magnitude(&scale);
         scale = vec_xyz(1.0f / scale.x, 1.0f / scale.y, 1.0f / scale.z);
     }
     point = vec_add(point, vec_scale(normal, offset));

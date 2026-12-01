@@ -192,7 +192,7 @@ static bool ik_prepare_body(nmo_engine_t *engine, ik_body_t *body, int32_t entit
 static bool ik_project(eng_vector_t origin, eng_vector_t *target, float length, bool rigid)
 {
     eng_vector_t delta = ik_difference(*target,origin);
-    float distance = eng_vector_magnitude(&delta);
+    float distance = nmo_vector_magnitude(&delta);
     if (!isfinite(distance) || !isfinite(length)) return false;
     if (distance > length || (rigid && distance < length)) {
         if (distance == 0) return false;
@@ -235,7 +235,7 @@ bool eng_kinematic_set_position(nmo_engine_t *engine, nmo_object_id_t start,
     float length = 0;
     for (size_t i = 1; i < count; i++) {
         eng_vector_t segment = ik_difference(eng_entity_position(engine,bodies[i].entity,-1),eng_entity_position(engine,bodies[i-1].entity,-1));
-        length += eng_vector_magnitude(&segment);
+        length += nmo_vector_magnitude(&segment);
     }
     if (!ik_project(eng_entity_position(engine,first,-1),&target,length,count == 2)) goto done;
     size_t unlocked = count, final = count;
@@ -246,11 +246,11 @@ bool eng_kinematic_set_position(nmo_engine_t *engine, nmo_object_id_t start,
     length = 0;
     for (size_t i = unlocked+1; i < count; i++) if (!bodies[i].locked || i+1 == count) {
         eng_vector_t next = eng_entity_position(engine,bodies[i].entity,-1), segment = ik_difference(next,previous);
-        length += eng_vector_magnitude(&segment); previous = next;
+        length += nmo_vector_magnitude(&segment); previous = next;
     }
     if (!ik_project(pivot,&target,length,unlocked == final)) goto done;
     eng_vector_t error = ik_difference(target,eng_entity_position(engine,last,-1));
-    float initial = eng_vector_magnitude(&error), divisor = 10;
+    float initial = nmo_vector_magnitude(&error), divisor = 10;
     if (initial <= .05f) { result = true; goto done; }
     ik_workspace_t workspace = {0};
     if (!ik_workspace_create(&workspace,count)) goto done;
@@ -261,13 +261,13 @@ bool eng_kinematic_set_position(nmo_engine_t *engine, nmo_object_id_t start,
         eng_vector_t delta = {error.x/divisor,error.y/divisor,error.z/divisor};
         if (!ik_rotate(engine,bodies,count,&workspace,delta)) { ik_restore(engine,bodies,count); result = false; break; }
         error = ik_difference(target,eng_entity_position(engine,last,-1));
-        float remaining = eng_vector_magnitude(&error), expected = eng_vector_magnitude(&delta)*divisor;
+        float remaining = nmo_vector_magnitude(&error), expected = nmo_vector_magnitude(&delta)*divisor;
         converged = remaining <= .05f;
         if (!isfinite(remaining) || remaining >= expected) { divisor *= 2; converged = false; ik_restore(engine,bodies,count); }
         else if (2*remaining < expected) divisor *= .75f;
     }
     error = ik_difference(target,eng_entity_position(engine,last,-1));
-    if (!converged && eng_vector_magnitude(&error) > initial) ik_restore(engine,bodies,count);
+    if (!converged && nmo_vector_magnitude(&error) > initial) ik_restore(engine,bodies,count);
     free(workspace.rows); free(workspace.storage);
 done:
     free(bodies);

@@ -590,7 +590,7 @@ static void eng_deliver_to(nmo_engine_t *engine, nmo_engine_message_t *message)
         id = pending.data[--pending.count];
     }
 done:
-    free(visited.slots);
+    eng_map_release(&visited);
     free(pending.data);
 }
 

@@ -73,7 +73,7 @@ void eng_floor_shadow_place(nmo_engine_t *engine, eng_floor_shadow_t *shadow, nm
     eng_vector_t axis = {engine->entities.data[entity].world.m[0][0],
                          engine->entities.data[entity].world.m[0][1],
                          engine->entities.data[entity].world.m[0][2]};
-    float width = (max.x - min.x) * eng_vector_magnitude(&axis);
+    float width = (max.x - min.x) * nmo_vector_magnitude(&axis);
     if (zoom == 0.0f || width == 0.0f) {
         return;
     }

@@ -108,6 +108,6 @@ nmo_status_t nmo_engine_character_bind_animation(nmo_engine_t *engine, nmo_objec
         }
     }
 done:
-    free(exact.slots);
+    eng_map_release(&exact);
     return result;
 }

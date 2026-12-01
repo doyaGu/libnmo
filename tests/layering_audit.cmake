@@ -285,7 +285,7 @@ endforeach()
 # before it, never of those after it (layering_calls_audit.py checks the
 # calls). The kernel is outside the order: it and the modules call each other.
 # The kernel's own layers, lowest first (src/engine/kernel/<layer>/): base
-# (containers, trace, text, colors), world (nmo_world: the objects' records and
+# (object ID maps, trace, owner thread and core container aliases), world (nmo_world: the objects' records and
 # state components, answered by a backend; for now object's, over the
 # documents), object (modules, objects and their classes, kinds, visibility,
 # attributes, arrays, parameters and 2D curve values, managers, host), entity3d (3D entities: matrices, hierarchy, curves,

@@ -203,6 +203,39 @@ TEST(app_util, text_escape_bytes) {
     free(escaped);
 }
 
+TEST(app_util, text_copy_and_printf) {
+    char *prefix = nmo_text_copy("abcdef", 3);
+    ASSERT_NOT_NULL(prefix);
+    ASSERT_STR_EQ("abc", prefix);
+    free(prefix);
+
+    char *empty = nmo_text_copy("", 0);
+    ASSERT_NOT_NULL(empty);
+    ASSERT_STR_EQ("", empty);
+    free(empty);
+
+    char *null_empty = nmo_text_copy(NULL, 0);
+    ASSERT_NOT_NULL(null_empty);
+    ASSERT_STR_EQ("", null_empty);
+    free(null_empty);
+
+    ASSERT_NULL(nmo_text_copy(NULL, 4));
+    ASSERT_NULL(nmo_text_copy("abc", SIZE_MAX));
+
+    char *formatted = nmo_text_printf("%s:%d", "nmo", 42);
+    ASSERT_NOT_NULL(formatted);
+    ASSERT_STR_EQ("nmo:42", formatted);
+    free(formatted);
+
+    char *empty_fmt = nmo_text_printf("%s", "");
+    ASSERT_NOT_NULL(empty_fmt);
+    ASSERT_STR_EQ("", empty_fmt);
+    free(empty_fmt);
+
+    const char *null_fmt = NULL;
+    ASSERT_NULL(nmo_text_printf(null_fmt));
+}
+
 TEST(app_util, path_basename) {
     ASSERT_STR_EQ("", nmo_path_basename(NULL));
     ASSERT_STR_EQ("", nmo_path_basename(""));
@@ -221,5 +254,6 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(app_util, json_util_sanitizes_invalid_utf8);
     REGISTER_TEST(app_util, hex_util_roundtrip);
     REGISTER_TEST(app_util, text_escape_bytes);
+    REGISTER_TEST(app_util, text_copy_and_printf);
     REGISTER_TEST(app_util, path_basename);
 TEST_MAIN_END()

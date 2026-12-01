@@ -540,7 +540,7 @@ void nmo_engine_mesh_spread_faces(nmo_engine_t *engine, nmo_object_id_t mesh, co
         nmo_vector_t *corner[3] = {&copy->vertices[k[0]].position, &copy->vertices[k[1]].position,
                                    &copy->vertices[k[2]].position};
         eng_vector_t from = {corner[0]->x - center.x, corner[0]->y - center.y, corner[0]->z - center.z};
-        float distance = eng_vector_magnitude(&from);
+        float distance = nmo_vector_magnitude(&from);
         eng_vector_normalize(&from);
         for (int c = 0; c < 3; c++) {
             if (c > 0 && !deform) {

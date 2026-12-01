@@ -2,21 +2,52 @@
 
 #include "core/nmo_hex.h"
 
+#include <stdarg.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-char *nmo_text_strdup_or_empty(const char *value) {
-    const char *src = value ? value : "";
-    size_t len = strlen(src);
-    char *copy = (char *)malloc(len + 1);
-    if (!copy) {
+char *nmo_text_copy(const char *text, size_t length) {
+    if (length == SIZE_MAX || (length > 0 && text == NULL)) {
         return NULL;
     }
-    if (len > 0) {
-        memcpy(copy, src, len);
+    char *copy = (char *)malloc(length + 1u);
+    if (copy != NULL) {
+        if (length > 0) {
+            memcpy(copy, text, length);
+        }
+        copy[length] = '\0';
     }
-    copy[len] = '\0';
     return copy;
+}
+
+char *nmo_text_printf(const char *format, ...) {
+    if (format == NULL) {
+        return NULL;
+    }
+    va_list args;
+    va_start(args, format);
+#if defined(_MSC_VER)
+    int length = _vscprintf(format, args);
+#else
+    int length = vsnprintf(NULL, 0, format, args);
+#endif
+    va_end(args);
+    if (length < 0) {
+        return NULL;
+    }
+    char *text = (char *)malloc((size_t)length + 1u);
+    if (text != NULL) {
+        va_start(args, format);
+        vsnprintf(text, (size_t)length + 1u, format, args);
+        va_end(args);
+    }
+    return text;
+}
+
+char *nmo_text_strdup_or_empty(const char *value) {
+    const char *src = value ? value : "";
+    return nmo_text_copy(src, strlen(src));
 }
 
 char *nmo_text_escape_bytes(const char *value) {

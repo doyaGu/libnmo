@@ -108,6 +108,19 @@ nmo_status_t nmo_hash_table_get(const nmo_hash_table_t *table, const void *key, 
 nmo_status_t nmo_hash_table_remove(nmo_hash_table_t *table, const void *key);
 
 /**
+ * @brief Look up a value by key without modifying thread-local error state.
+ *
+ * Like nmo_hash_table_contains(), a missing key is an answer rather than an
+ * error to record.
+ *
+ * @param table Hash table
+ * @param key Key pointer
+ * @param value_out Output value pointer (optional; if non-NULL, copies value)
+ * @return 1 if found, 0 otherwise
+ */
+int nmo_hash_table_lookup(const nmo_hash_table_t *table, const void *key, void *value_out);
+
+/**
  * @brief Check if key exists
  * @param table Hash table
  * @param key Key pointer

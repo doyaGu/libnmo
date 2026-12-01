@@ -45,12 +45,12 @@ static eng_vector_t position(ik_fixture_t *g, nmo_object_id_t id)
 static void assert_near(eng_vector_t actual, eng_vector_t expected, float tolerance)
 {
     eng_vector_t difference = {actual.x-expected.x,actual.y-expected.y,actual.z-expected.z};
-    ASSERT_TRUE(eng_vector_magnitude(&difference) <= tolerance);
+    ASSERT_TRUE(nmo_vector_magnitude(&difference) <= tolerance);
 }
 
 static float distance(eng_vector_t a, eng_vector_t b)
 {
-    eng_vector_t delta = {a.x-b.x,a.y-b.y,a.z-b.z}; return eng_vector_magnitude(&delta);
+    eng_vector_t delta = {a.x-b.x,a.y-b.y,a.z-b.z}; return nmo_vector_magnitude(&delta);
 }
 
 static eng_matrix_t local(ik_fixture_t *g, nmo_object_id_t id)

@@ -225,7 +225,7 @@ static void generate(nmo_engine_t *engine)
             const eng_portal_list_t *links = eng_place_portals(engine,places.data[j]); bool exists = false;
             for (size_t k = 0; links != NULL && k < links->count; k++) if (links->data[k].place == places.data[i]) { exists = true; break; }
             eng_matrix_t fit; if (exists || !eng_place_best_fit(engine,places.data[i],places.data[j],&fit)) continue;
-            const char *a = nmo_engine_object_name(engine,places.data[i]), *b = nmo_engine_object_name(engine,places.data[j]); char *name = eng_text_printf("Portal %s-%s",a != NULL ? a : "",b != NULL ? b : "");
+            const char *a = nmo_engine_object_name(engine,places.data[i]), *b = nmo_engine_object_name(engine,places.data[j]); char *name = nmo_text_printf("Portal %s-%s",a != NULL ? a : "",b != NULL ? b : "");
             nmo_object_id_t id = name != NULL ? eng_create_object(engine,NMO_CID_3DENTITY,name) : 0; free(name);
             int32_t entity = eng_entity_index(engine,id); if (entity < 0) continue;
             engine->entities.data[entity].entity_flags |= CK_3DENTITY_PORTAL; eng_entity_set_world_matrix(engine,entity,&fit,false);

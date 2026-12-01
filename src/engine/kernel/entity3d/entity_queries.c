@@ -329,6 +329,6 @@ bool nmo_engine_entity_distance(nmo_engine_t *engine, nmo_object_id_t first,
     eng_vector_t a = proximity_point(engine, first_entity, first, barycenter);
     eng_vector_t b = proximity_point(engine, second_entity, second, barycenter);
     eng_vector_t delta = {a.x - b.x, a.y - b.y, a.z - b.z};
-    *distance = eng_vector_magnitude(&delta);
+    *distance = nmo_vector_magnitude(&delta);
     return true;
 }
