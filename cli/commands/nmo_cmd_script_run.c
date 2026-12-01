@@ -7,6 +7,7 @@
 
 #include "edit/nmo_edit_plan_json.h"
 #include "../nmo_patch_anchor.h"
+#include "io/nmo_txn.h"
 #include "lua/nmo_lua_script.h"
 #include "behavior/nmo_script_model.h"
 
@@ -26,6 +27,7 @@ typedef struct script_run_args {
     size_t pass_count;                  /* plans run so far (exec.commit() and the end) */
     nmo_patch_anchor_base_t *anchor_base; /* --emit-patch: the input before the first pass */
     yyjson_mut_doc *patch_doc;          /* --emit-patch: the passes' steps, joined */
+    char *pending_patch_json;           /* --emit-patch: serialized patch staged until save */
     nmo_cli_global_opts_t file_global;  /* exec.open(): how other files are opened */
     nmo_lua_handle_scope_t *file_scope; /* the m.file handles of the run's models */
     nmo_cmd_ctx_t **opened;             /* exec.open()'s files, open until the run ends */
@@ -76,6 +78,8 @@ static void script_run_reset_args(script_run_args_t *args)
     args->anchor_base = NULL;
     yyjson_mut_doc_free(args->patch_doc);
     args->patch_doc = NULL;
+    free(args->pending_patch_json);
+    args->pending_patch_json = NULL;
     args->pass_count = 0u;
 
     args->execution = NULL;
@@ -750,18 +754,30 @@ static nmo_status_t script_run_patch_json(script_run_args_t *args, char **out_js
 
 static nmo_status_t script_run_write_patch(const char *path, const char *json)
 {
-    FILE *file = fopen(path, "wb");
-    if (file == NULL) {
+    nmo_txn_desc_t desc = {
+        .path = path,
+        .durability = NMO_TXN_NONE,
+        .staging_dir = NULL,
+    };
+    nmo_txn_handle_t *txn = nmo_txn_open(&desc);
+    if (txn == NULL) {
         NMO_RETURN_ERROR(NMO_ERR_CANT_OPEN_FILE, NMO_SEVERITY_ERROR,
                          "Cannot write the patch: %s", path);
     }
-    size_t length = strlen(json);
-    bool ok = fwrite(json, 1, length, file) == length && fputc('\n', file) != EOF;
-    ok = fclose(file) == 0 && ok;
-    if (!ok) {
+    nmo_status_t status = nmo_txn_write(txn, json, strlen(json));
+    if (status == NMO_OK) {
+        status = nmo_txn_write(txn, "\n", 1u);
+    }
+    if (status == NMO_OK) {
+        status = nmo_txn_commit(txn);
+    }
+    if (status != NMO_OK) {
+        (void)nmo_txn_rollback(txn);
+        nmo_txn_close(txn);
         NMO_RETURN_ERROR(NMO_ERR_CANT_WRITE_FILE, NMO_SEVERITY_ERROR,
                          "Cannot write the patch: %s", path);
     }
+    nmo_txn_close(txn);
     NMO_RETURN_OK();
 }
 
@@ -810,14 +826,11 @@ static nmo_status_t script_run_executor_action(nmo_behavior_execution_t *executo
         nmo_lua_handle_scope_release(args->plan_scope);
         args->plan_scope = NULL;
     }
-    char *patch_json = NULL;
     if (status == NMO_OK && args->emit_patch_path != NULL && args->edit_report.ok) {
-        status = script_run_patch_json(args, &patch_json);
-        if (status == NMO_OK) {
-            status = script_run_write_patch(args->emit_patch_path, patch_json);
-        }
+        free(args->pending_patch_json);
+        args->pending_patch_json = NULL;
+        status = script_run_patch_json(args, &args->pending_patch_json);
     }
-    free(patch_json);
     script_run_end_files(args);
     args->execution = NULL;
     return status;
@@ -871,6 +884,18 @@ static int script_run_mutate(nmo_cmd_ctx_t *ctx,
                     ? message
                     : nmo_error_string(status));
         return NMO_CLI_EXIT_INTERNAL_ERROR;
+    }
+
+    if (args->emit_patch_path != NULL && args->pending_patch_json != NULL) {
+        status = script_run_write_patch(args->emit_patch_path, args->pending_patch_json);
+        if (status != NMO_OK) {
+            const char *message = nmo_last_error_message();
+            fprintf(stderr, "Error: %s\n",
+                    (message != NULL && message[0] != '\0')
+                        ? message
+                        : nmo_error_string(status));
+            return NMO_CLI_EXIT_IO_ERROR;
+        }
     }
 
     return NMO_CLI_EXIT_SUCCESS;

@@ -289,10 +289,17 @@ FILE *nmo_cli_get_output_stream(const nmo_cli_global_opts_t *opts, char **out_er
     return fp;
 }
 
-void nmo_cli_close_output_stream(const nmo_cli_global_opts_t *opts, FILE *stream) {
-    if (opts && opts->output_path && stream && stream != stdout && stream != stderr) {
-        fclose(stream);
+bool nmo_cli_close_output_stream(const nmo_cli_global_opts_t *opts, FILE *stream) {
+    if (!stream) {
+        return true;
     }
+    bool ok = fflush(stream) == 0 && !ferror(stream);
+    if (opts && opts->output_path && stream != stdout && stream != stderr) {
+        if (fclose(stream) != 0) {
+            ok = false;
+        }
+    }
+    return ok;
 }
 
 const char *nmo_cli_class_name_from_id(nmo_context_t *ctx, nmo_class_id_t class_id) {

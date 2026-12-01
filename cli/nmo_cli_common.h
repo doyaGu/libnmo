@@ -144,11 +144,12 @@ bool nmo_cli_should_colorize(const nmo_cli_global_opts_t *opts, FILE *stream);
 FILE *nmo_cli_get_output_stream(const nmo_cli_global_opts_t *opts, char **out_error);
 
 /**
- * @brief Close output stream if it was opened by nmo_cli_get_output_stream
+ * @brief Flush and close output stream if opened by nmo_cli_get_output_stream
  * @param opts Global options
- * @param stream Stream to potentially close
+ * @param stream Stream to flush and potentially close
+ * @return true on success, false if flushing, error check, or closing failed
  */
-void nmo_cli_close_output_stream(const nmo_cli_global_opts_t *opts, FILE *stream);
+bool nmo_cli_close_output_stream(const nmo_cli_global_opts_t *opts, FILE *stream);
 
 /**
  * @brief Report that a command needs its own -o/--output.

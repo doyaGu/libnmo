@@ -400,7 +400,11 @@ void nmo_cmd_ctx_init_from_repl_document(nmo_cmd_ctx_t *c,
 int nmo_cmd_ctx_done(nmo_cmd_ctx_t *c, int exit_code)
 {
     if (c->owns_output && c->global && c->out) {
-        nmo_cli_close_output_stream(c->global, c->out);
+        if (!nmo_cli_close_output_stream(c->global, c->out) &&
+            exit_code == NMO_CLI_EXIT_SUCCESS) {
+            fprintf(stderr, "Error: Failed to write output\n");
+            exit_code = NMO_CLI_EXIT_IO_ERROR;
+        }
         c->out = NULL;
         c->owns_output = false;
     }

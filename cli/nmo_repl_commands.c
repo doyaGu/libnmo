@@ -1154,9 +1154,15 @@ static int cmd_export(nmo_repl_context_t *repl, int argc, char **argv) {
         return -1;
     }
 
-    (void)nmo_cli_json_write(doc, out, true);
-    fclose(out);
+    bool ok = nmo_cli_json_write(doc, out, true) && fflush(out) == 0 && !ferror(out);
+    if (fclose(out) != 0) {
+        ok = false;
+    }
     nmo_cli_json_free_doc(doc);
+    if (!ok) {
+        fprintf(stderr, "Failed to write '%s'\n", path);
+        return -1;
+    }
     printf("Exported %s\n", path);
     return 0;
 }

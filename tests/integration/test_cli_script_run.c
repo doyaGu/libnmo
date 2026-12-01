@@ -3396,6 +3396,34 @@ TEST(cli, script_run_manifest_script_starts_with_its_level) {
     remove_if_exists(level_path);
 }
 
+TEST(cli, script_run_failed_save_does_not_write_emit_patch)
+{
+    TEST_REQUIRE_FIXTURE("Nop.cmo");
+    char script_path[1024];
+    const char *input_path = NMO_TEST_DATA_FILE("Nop.cmo");
+    const char *patch_path = "test_cli_script_run_failed_save.patch.json";
+    const char *missing_output = "test_cli_script_run_missing_dir/missing/out.cmo";
+    char args[2048];
+    cli_run_result_t result = {0};
+
+    ASSERT_TRUE(build_repo_fixture_path("tests/fixtures/lua/script_run_noop.lua",
+                                        script_path,
+                                        sizeof(script_path)));
+    remove_if_exists(patch_path);
+
+    snprintf(args, sizeof(args),
+             "script run --emit-patch \"%s\" \"%s\" \"%s\" -o \"%s\"",
+             patch_path,
+             script_path,
+             input_path,
+             missing_output);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_NE(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    free(result.output);
+    ASSERT_FALSE(file_exists(patch_path));
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(cli, script_run_dry_run_emits_frozen_json_contract);
     REGISTER_TEST(cli, script_run_applies_changes_through_executor);
@@ -3456,5 +3484,6 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(cli, script_run_new_script_runs_in_a_generated_level);
     REGISTER_TEST(cli, script_run_manifest_script_starts_with_its_level);
     REGISTER_TEST(cli, script_run_values_go_in_as_they_print);
+    REGISTER_TEST(cli, script_run_failed_save_does_not_write_emit_patch);
 TEST_MAIN_END()
 

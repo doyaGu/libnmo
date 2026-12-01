@@ -845,11 +845,27 @@ static const char *wait_any(scheduler_t *p, yyjson_val *ids, yyjson_mut_doc **ou
     yyjson_mut_doc *doc = *out;
     yyjson_mut_val *root = yyjson_mut_doc_get_root(doc);
     yyjson_mut_val *results = yyjson_mut_obj_add_arr(doc, root, "results");
-    if (!results) {
+    yyjson_mut_doc **item_docs = results ? calloc(count, sizeof(*item_docs)) : NULL;
+    if (!results || !item_docs) {
+        free(item_docs);
         for (size_t k = 0; k < count; ++k)
             targets[k]->in_wait = false;
         free(targets);
         return "allocation_failed";
+    }
+    for (size_t k = 0; k < count; ++k) {
+        if (targets[k]->state != DONE)
+            continue;
+        item_docs[k] = result_doc();
+        if (!item_docs[k]) {
+            for (size_t j = 0; j < k; ++j)
+                yyjson_mut_doc_free(item_docs[j]);
+            free(item_docs);
+            for (size_t j = 0; j < count; ++j)
+                targets[j]->in_wait = false;
+            free(targets);
+            return "allocation_failed";
+        }
     }
 
     for (size_t k = 0; k < count; ++k) {
@@ -860,8 +876,8 @@ static const char *wait_any(scheduler_t *p, yyjson_val *ids, yyjson_mut_doc **ou
         job_t **slot = find_job(p, job->id);
         if (*slot == job)
             unlink_job(p, slot);
-        yyjson_mut_doc *item_doc = result_doc();
-        const char *item_err = item_doc ? finish(p, job, &item_doc) : "allocation_failed";
+        yyjson_mut_doc *item_doc = item_docs[k];
+        const char *item_err = finish(p, job, &item_doc);
         if (!error) {
             yyjson_mut_val *entry = NULL;
             if (!item_err) {
@@ -881,6 +897,7 @@ static const char *wait_any(scheduler_t *p, yyjson_val *ids, yyjson_mut_doc **ou
         yyjson_mut_doc_free(item_doc);
         free_job(p, job);
     }
+    free(item_docs);
     free(targets);
     return error;
 }

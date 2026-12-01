@@ -453,7 +453,7 @@ int nmo_tool_batch_run(
     if (is_json) {
         doc = nmo_cli_json_create_doc();
         if (!doc) {
-            nmo_cli_close_output_stream(global, out);
+            (void)nmo_cli_close_output_stream(global, out);
             return NMO_CLI_EXIT_INTERNAL_ERROR;
         }
         results_arr = yyjson_mut_arr(doc);
@@ -543,7 +543,10 @@ int nmo_tool_batch_run(
                 file_count, succeeded, failed);
     }
 
-    nmo_cli_close_output_stream(global, out);
+    if (!nmo_cli_close_output_stream(global, out) && worst_exit == NMO_CLI_EXIT_SUCCESS) {
+        fprintf(stderr, "Error: Failed to write output\n");
+        worst_exit = NMO_CLI_EXIT_IO_ERROR;
+    }
     return worst_exit;
 }
 
@@ -620,7 +623,7 @@ int nmo_tool_batch_write_run(
     if (is_json) {
         doc = nmo_cli_json_create_doc();
         if (!doc) {
-            nmo_cli_close_output_stream(global, out);
+            (void)nmo_cli_close_output_stream(global, out);
             return NMO_CLI_EXIT_INTERNAL_ERROR;
         }
         results_arr = yyjson_mut_arr(doc);
@@ -707,6 +710,9 @@ int nmo_tool_batch_write_run(
                 file_count, succeeded, failed);
     }
 
-    nmo_cli_close_output_stream(global, out);
+    if (!nmo_cli_close_output_stream(global, out) && worst_exit == NMO_CLI_EXIT_SUCCESS) {
+        fprintf(stderr, "Error: Failed to write output\n");
+        worst_exit = NMO_CLI_EXIT_IO_ERROR;
+    }
     return worst_exit;
 }

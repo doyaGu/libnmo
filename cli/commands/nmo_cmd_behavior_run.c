@@ -2068,7 +2068,7 @@ static int run_control_request(nmo_engine_t *engine, const run_args_t *args, run
             fprintf(stderr, "Error: control expects step COUNT(0..10000) MASK(0..15), "
                             "steer COUNT(1..10000) PASS(0..255) [pace=F(0..4)] POINTS, "
                             "probe COUNT AFTER KEYS,... POINTS, bodies 0|1|2, "
-                            "ivp-state 0|1 (with IVP), fork IN OUT, or quit\n");
+                            "ivp-state 0|1|2 (with IVP), fork IN OUT, or quit\n");
         }
         if (frames != 0) {
             return frames;
@@ -2724,9 +2724,12 @@ static int run_world(nmo_cmd_ctx_t *ctx, const run_args_t *args,
             status = NMO_ERR_INVALID_ARGUMENT;
         }
     }
-    if (physics_log != NULL && fclose(physics_log) != 0) {
-        fprintf(stderr, "Error: cannot finish writing %s\n", args->physics_log);
-        status = NMO_ERR_INVALID_ARGUMENT;
+    if (physics_log != NULL) {
+        bool failed = ferror(physics_log) != 0;
+        if (fclose(physics_log) != 0 || failed) {
+            fprintf(stderr, "Error: cannot finish writing %s\n", args->physics_log);
+            status = NMO_ERR_INVALID_ARGUMENT;
+        }
     }
     for (long i = 0; messages != NULL && i < message_count; i++) {
         free(messages[i].name);
@@ -2880,7 +2883,7 @@ static bool run_parse_args(nmo_cmd_ctx_t *c, int argc, char **argv, bool expect_
         {"--physics-log", NULL, NMO_OPT_STRING,
          "Write movable physical bodies after every step: CSV frame, id, name, and 16 world matrix values"},
         {"--control", NULL, NMO_OPT_FLAG, "Pause for commands on stdin (step COUNT MASK, steer COUNT PASS POINTS, bodies 0|1|2, "
-         "ivp-state 0|1 (with IVP), fork IN OUT, quit) and answer each with a JSON snapshot"},
+         "ivp-state 0|1|2 (with IVP), fork IN OUT, quit) and answer each with a JSON snapshot"},
         {"--pool", NULL, NMO_OPT_UINT, "Serve checkpoint requests on 1 to 32 worker-owned worlds"},
         {"--pool-cache", NULL, NMO_OPT_UINT,
          "Maximum resident children per parallel worker, excluding the pinned root (default 128)"},
