@@ -113,24 +113,24 @@ static int nmo_hash_table_allocate_storage(nmo_hash_table_t *table, size_t capac
     size_t key_bytes = capacity * table->key_size;
     size_t value_bytes = capacity * table->value_size;
 
+    /* No allocation after one fails: each that succeeded is freed and the table keeps its storage */
     uint8_t *states = (uint8_t *)nmo_alloc(&table->allocator,
         capacity * sizeof(uint8_t),
         1);
+    if (states == NULL) {
+        return NMO_ERR_NOMEM;
+    }
     uint8_t *keys = (uint8_t *)nmo_alloc(&table->allocator, key_bytes,
         nmo_elem_alignment(table->key_size));
+    if (keys == NULL) {
+        nmo_free(&table->allocator, states);
+        return NMO_ERR_NOMEM;
+    }
     uint8_t *values = (uint8_t *)nmo_alloc(&table->allocator, value_bytes,
         nmo_elem_alignment(table->value_size));
-
-    if (states == NULL || keys == NULL || values == NULL) {
-        if (states != NULL) {
-            nmo_free(&table->allocator, states);
-        }
-        if (keys != NULL) {
-            nmo_free(&table->allocator, keys);
-        }
-        if (values != NULL) {
-            nmo_free(&table->allocator, values);
-        }
+    if (values == NULL) {
+        nmo_free(&table->allocator, keys);
+        nmo_free(&table->allocator, states);
         return NMO_ERR_NOMEM;
     }
 
