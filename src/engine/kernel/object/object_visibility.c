@@ -25,24 +25,148 @@ int32_t eng_object_flags(const nmo_engine_t *engine, nmo_object_id_t id)
     return (state->visibility_flags & NMO_CKOBJECT_VISIBLE) ? OBJECT_VISIBLE : 0;
 }
 
-void eng_show(nmo_engine_t *engine, nmo_object_id_t id, int32_t show)
+static bool visibility_group_listed(const nmo_object_id_t *groups, size_t count, nmo_object_id_t id)
 {
+    for (size_t i = 0; i < count; i++) {
+        if (groups[i] == id) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool push_visibility_group(nmo_object_id_t *inline_groups, size_t inline_cap,
+                                  nmo_object_id_t **heap_groups, size_t *heap_cap,
+                                  nmo_object_id_t **groups, size_t *count, nmo_object_id_t id)
+{
+    if (*count < inline_cap && *heap_groups == NULL) {
+        (*groups)[(*count)++] = id;
+        return true;
+    }
+    if (*heap_groups == NULL) {
+        size_t next_cap = inline_cap * 2u;
+        nmo_object_id_t *grown = (nmo_object_id_t *)malloc(next_cap * sizeof(nmo_object_id_t));
+        if (grown == NULL) {
+            return false;
+        }
+        memcpy(grown, inline_groups, *count * sizeof(nmo_object_id_t));
+        *heap_groups = grown;
+        *heap_cap = next_cap;
+        *groups = grown;
+    } else if (*count == *heap_cap) {
+        if (*heap_cap > SIZE_MAX / (2u * sizeof(nmo_object_id_t))) {
+            return false;
+        }
+        size_t next_cap = *heap_cap * 2u;
+        nmo_object_id_t *grown =
+            (nmo_object_id_t *)realloc(*heap_groups, next_cap * sizeof(nmo_object_id_t));
+        if (grown == NULL) {
+            return false;
+        }
+        *heap_groups = grown;
+        *heap_cap = next_cap;
+        *groups = grown;
+    }
+    (*groups)[(*count)++] = id;
+    return true;
+}
+
+bool eng_show(nmo_engine_t *engine, nmo_object_id_t id, int32_t show)
+{
+    if (engine == NULL) {
+        return false;
+    }
     if (id == 0) {
-        return;
+        return true;
     }
     int32_t flags = show == SHOW_SHOW ? OBJECT_VISIBLE
                     : show == SHOW_HIERARCHICAL_HIDE ? OBJECT_HIERARCHICAL_HIDE
                                                      : 0;
-    eng_map_put(&engine->shown, id, flags);
-    if (nmo_world_class(engine->world, id) == NMO_CID_GROUP) {
-        int32_t count = nmo_engine_group_count(engine, id);
+    if (nmo_world_class(engine->world, id) != NMO_CID_GROUP) {
+        return eng_map_put(&engine->shown, id, flags);
+    }
+
+    /* Iteratively collect reachable subgroups so cyclic CKGroups cannot overflow the stack. */
+    nmo_object_id_t inline_groups[32];
+    nmo_object_id_t *heap_groups = NULL;
+    size_t heap_cap = 0;
+    nmo_object_id_t *groups = inline_groups;
+    size_t group_count = 1u;
+    groups[0] = id;
+
+    eng_map_t seen_groups = {0};
+    bool ok = true;
+    size_t puts_needed = 1u;
+    for (size_t g = 0; g < group_count; g++) {
+        nmo_object_id_t group_id = groups[g];
+        int32_t count = nmo_engine_group_count(engine, group_id);
+        if (count <= 0) {
+            continue;
+        }
+        if ((size_t)count > SIZE_MAX - puts_needed) {
+            ok = false;
+            goto cleanup;
+        }
+        puts_needed += (size_t)count;
         for (int32_t i = 0; i < count; i++) {
-            nmo_object_id_t member = nmo_engine_group_object(engine, id, i);
-            if (member != id) {
-                eng_show(engine, member, show);
+            nmo_object_id_t member = nmo_engine_group_object(engine, group_id, i);
+            if (member == 0 || nmo_world_class(engine->world, member) != NMO_CID_GROUP) {
+                continue;
+            }
+            bool already = group_count <= 32u
+                ? visibility_group_listed(groups, group_count, member)
+                : eng_map_get(&seen_groups, member) >= 0;
+            if (already) {
+                continue;
+            }
+            if (group_count == 32u && seen_groups.table == NULL) {
+                if (!eng_map_reserve(&seen_groups, group_count + 16u)) {
+                    ok = false;
+                    goto cleanup;
+                }
+                for (size_t prev = 0; prev < group_count; prev++) {
+                    if (!eng_map_put(&seen_groups, groups[prev], 1)) {
+                        ok = false;
+                        goto cleanup;
+                    }
+                }
+            }
+            if (seen_groups.table != NULL && !eng_map_put(&seen_groups, member, 1)) {
+                ok = false;
+                goto cleanup;
+            }
+            if (!push_visibility_group(inline_groups, sizeof(inline_groups) / sizeof(inline_groups[0]),
+                                       &heap_groups, &heap_cap, &groups, &group_count, member)) {
+                ok = false;
+                goto cleanup;
             }
         }
     }
+
+    if (!eng_map_reserve(&engine->shown, puts_needed)) {
+        ok = false;
+        goto cleanup;
+    }
+    if (!eng_map_put(&engine->shown, id, flags)) {
+        ok = false;
+        goto cleanup;
+    }
+    for (size_t g = 0; g < group_count; g++) {
+        nmo_object_id_t group_id = groups[g];
+        int32_t count = nmo_engine_group_count(engine, group_id);
+        for (int32_t i = 0; i < count; i++) {
+            nmo_object_id_t member = nmo_engine_group_object(engine, group_id, i);
+            if (member != 0 && member != group_id && !eng_map_put(&engine->shown, member, flags)) {
+                ok = false;
+                goto cleanup;
+            }
+        }
+    }
+
+cleanup:
+    eng_map_release(&seen_groups);
+    free(heap_groups);
+    return ok;
 }
 
 int32_t eng_object_visibility(const nmo_engine_t *engine, nmo_object_id_t id)
@@ -50,9 +174,12 @@ int32_t eng_object_visibility(const nmo_engine_t *engine, nmo_object_id_t id)
     return eng_object_flags(engine, id);
 }
 
-void eng_set_object_visibility(nmo_engine_t *engine, nmo_object_id_t id, int32_t flags)
+bool eng_set_object_visibility(nmo_engine_t *engine, nmo_object_id_t id, int32_t flags)
 {
-    eng_map_put(&engine->shown, id, flags & (OBJECT_VISIBLE | OBJECT_HIERARCHICAL_HIDE));
+    if (engine == NULL) {
+        return false;
+    }
+    return eng_map_put(&engine->shown, id, flags & (OBJECT_VISIBLE | OBJECT_HIERARCHICAL_HIDE));
 }
 
 bool nmo_engine_object_is_visible(const nmo_engine_t *engine, nmo_object_id_t id)

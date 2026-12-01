@@ -123,7 +123,9 @@ void nmo_engine_sprite_reset_region(nmo_engine_t *engine, nmo_object_id_t sprite
 
 static void show_hierarchy(nmo_engine_t *engine, nmo_object_id_t id, int32_t show)
 {
-    eng_show(engine, id, show);
+    if (!eng_show(engine, id, show)) {
+        return;
+    }
     int32_t entity = eng_entity_index(engine, id);
     if (entity >= 0) {
         for (int32_t c = engine->entities.data[entity].first_child; c >= 0;
@@ -145,7 +147,9 @@ static void show_hierarchy(nmo_engine_t *engine, nmo_object_id_t id, int32_t sho
 
 void nmo_engine_object_show_hierarchy(nmo_engine_t *engine, nmo_object_id_t object, bool visible)
 {
-    show_hierarchy(engine, object, visible ? 1 : 0);
+    if (engine != NULL) {
+        show_hierarchy(engine, object, visible ? 1 : 0);
+    }
 }
 
 bool nmo_engine_entity2d_flags(nmo_engine_t *engine, nmo_object_id_t id, uint32_t *flags)

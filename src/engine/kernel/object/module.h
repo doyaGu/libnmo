@@ -254,10 +254,10 @@ nmo_object_id_t eng_object_ref(const nmo_engine_t *engine, nmo_object_id_t owner
 /* The flags now: CKObject::Show's, else the document's */
 int32_t eng_object_flags(const nmo_engine_t *engine, nmo_object_id_t id);
 /* CKObject::Show (CKSHOW, CKHIDE or CKHIERARCHICALHIDE); a group shows its objects too. */
-void eng_show(nmo_engine_t *engine, nmo_object_id_t id, int32_t show);
+bool eng_show(nmo_engine_t *engine, nmo_object_id_t id, int32_t show);
 /* The object's CK_OBJECT_VISIBLE and HIERACHICALHIDE flags, and setting them on it alone */
 int32_t eng_object_visibility(const nmo_engine_t *engine, nmo_object_id_t id);
-void eng_set_object_visibility(nmo_engine_t *engine, nmo_object_id_t id, int32_t flags);
+bool eng_set_object_visibility(nmo_engine_t *engine, nmo_object_id_t id, int32_t flags);
 nmo_object_id_t eng_next_engine_id(const nmo_engine_t *engine);
 /* The whole window of a module */
 eng_range_t eng_module_range(const nmo_engine_t *engine, int32_t module);

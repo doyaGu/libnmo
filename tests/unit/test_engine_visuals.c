@@ -8,10 +8,12 @@
 #include <math.h>
 #include "../../src/engine/engine_internal.h"
 #include "../../src/engine/kernel/entity3d/transform.h"
+#include "../../src/engine/kernel/object/array.h"
 #include "../../src/engine/objects/texture/texture.h"
 #include "../../src/engine/kernel/object/manager.h"
 
 #include "core/nmo_arena.h"
+#include "engine/nmo_engine_overlay.h"
 #include "engine/nmo_engine_render.h"
 #include "object/builtin/nmo_2dentity_schemas.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
@@ -1809,7 +1811,75 @@ TEST(engine_visuals, global_blur_stops_the_clear_and_lays_a_faint_quad_before_th
     fixture_end(&f);
 }
 
+static void *fail_shown_alloc(void *user, size_t size, size_t alignment)
+{
+    (void)user;
+    (void)size;
+    (void)alignment;
+    return NULL;
+}
+
+static void fail_shown_free(void *user, void *ptr)
+{
+    (void)user;
+    (void)ptr;
+}
+
+TEST(engine_visuals, cyclic_group_visibility_avoids_recursion_and_propagates_oom)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t group_a = fixture_create(&f, NMO_CID_GROUP, "GroupA");
+    nmo_object_id_t group_b = fixture_create(&f, NMO_CID_GROUP, "GroupB");
+    nmo_object_id_t group_c = fixture_create(&f, NMO_CID_GROUP, "GroupC");
+    nmo_object_id_t entity_a = fixture_create(&f, NMO_CID_3DENTITY, "EntityA");
+    nmo_object_id_t entity_b = fixture_create(&f, NMO_CID_3DENTITY, "EntityB");
+    nmo_object_id_t entity_c = fixture_create(&f, NMO_CID_3DENTITY, "EntityC");
+    ASSERT_TRUE(group_a != 0 && group_b != 0 && group_c != 0);
+    ASSERT_TRUE(entity_a != 0 && entity_b != 0 && entity_c != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    fixture_commit(&f, NULL);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_TRUE(eng_group_add(f.engine, group_a, entity_a));
+    ASSERT_TRUE(eng_group_add(f.engine, group_a, group_b));
+    ASSERT_TRUE(eng_group_add(f.engine, group_b, entity_b));
+    ASSERT_TRUE(eng_group_add(f.engine, group_b, group_c));
+    ASSERT_TRUE(eng_group_add(f.engine, group_c, entity_c));
+    ASSERT_TRUE(eng_group_add(f.engine, group_c, group_a));
+
+    nmo_allocator_t fail_allocator = {.alloc = fail_shown_alloc, .free = fail_shown_free};
+    nmo_allocator_t *saved_allocator = f.engine->shown.allocator;
+    f.engine->shown.allocator = &fail_allocator;
+    ASSERT_FALSE(eng_show(f.engine, group_a, 0));
+    ASSERT_FALSE(eng_set_object_visibility(f.engine, entity_a, 0));
+    ASSERT_TRUE(nmo_engine_object_is_visible(f.engine, group_a));
+    ASSERT_TRUE(nmo_engine_object_is_visible(f.engine, entity_a));
+    ASSERT_TRUE(nmo_engine_object_is_visible(f.engine, entity_b));
+    ASSERT_TRUE(nmo_engine_object_is_visible(f.engine, entity_c));
+
+    f.engine->shown.allocator = saved_allocator;
+    ASSERT_TRUE(eng_show(f.engine, group_a, 0));
+    ASSERT_FALSE(nmo_engine_object_is_visible(f.engine, group_a));
+    ASSERT_FALSE(nmo_engine_object_is_visible(f.engine, group_b));
+    ASSERT_FALSE(nmo_engine_object_is_visible(f.engine, group_c));
+    ASSERT_FALSE(nmo_engine_object_is_visible(f.engine, entity_a));
+    ASSERT_FALSE(nmo_engine_object_is_visible(f.engine, entity_b));
+    ASSERT_FALSE(nmo_engine_object_is_visible(f.engine, entity_c));
+
+    nmo_engine_object_set_visible(f.engine, group_a, true);
+    ASSERT_TRUE(nmo_engine_object_is_visible(f.engine, group_a));
+    ASSERT_TRUE(nmo_engine_object_is_visible(f.engine, group_b));
+    ASSERT_TRUE(nmo_engine_object_is_visible(f.engine, group_c));
+    ASSERT_TRUE(nmo_engine_object_is_visible(f.engine, entity_a));
+    ASSERT_TRUE(nmo_engine_object_is_visible(f.engine, entity_b));
+    ASSERT_TRUE(nmo_engine_object_is_visible(f.engine, entity_c));
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_visuals, cyclic_group_visibility_avoids_recursion_and_propagates_oom);
     REGISTER_TEST(engine_visuals, blink_cycles_the_target_and_fps_reports_the_rate);
     REGISTER_TEST(engine_visuals, z_buffer_and_render_order_shape_the_mesh_draws);
     REGISTER_TEST(engine_visuals, make_transparent_blends_the_materials_and_marks_the_meshes);

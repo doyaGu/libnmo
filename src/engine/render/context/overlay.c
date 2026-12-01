@@ -150,6 +150,6 @@ bool nmo_engine_block_queue_view_tint(nmo_engine_block_t *block, nmo_engine_view
 
 void nmo_engine_object_hide_hierarchy(nmo_engine_t *engine, nmo_object_id_t object)
 {
-    eng_show(engine, object, 2);
+    if (engine != NULL) (void)eng_show(engine, object, 2);
 }
 

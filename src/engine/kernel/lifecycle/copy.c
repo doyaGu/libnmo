@@ -633,14 +633,15 @@ nmo_object_id_t eng_copy_remap(const eng_copy_t *copy, nmo_object_id_t reference
 
 /* CKObject::RemapDependencies of the modules' classes (kernel/object/object_kind.h), then the
    copy's visibility */
-static void remap_copy(nmo_engine_t *engine, const eng_copy_t *set, nmo_object_id_t original,
+static bool remap_copy(nmo_engine_t *engine, const eng_copy_t *set, nmo_object_id_t original,
                        nmo_object_id_t copy)
 {
     eng_object_kinds_remap(engine, nmo_world_class(engine->world, original), original, copy, set);
     int32_t visibility = eng_object_visibility(engine, original);
     if (visibility != eng_object_visibility(engine, copy)) {
-        eng_set_object_visibility(engine, copy, visibility);
+        return eng_set_object_visibility(engine, copy, visibility);
     }
+    return true;
 }
 
 /* CKBehaviorLink::Copy copies the countdown but clears IN_DELAYED_LIST.
@@ -894,7 +895,10 @@ static nmo_status_t finish_copy(nmo_engine_t *engine, const copy_set_t *set,
     }
     for (size_t i = 0; i < n; i++) {
         copy_entity(engine, set, copies, set->ids.data[i], copies[i]);
-        remap_copy(engine, &manager_copy, set->ids.data[i], copies[i]);
+        if (!remap_copy(engine, &manager_copy, set->ids.data[i], copies[i])) {
+            status = NMO_ERR_NOMEM;
+            goto done;
+        }
     }
     /* Target setters update entity flags after the copied entity state is in place. */
     eng_managers_post_copy(engine, &manager_copy);
