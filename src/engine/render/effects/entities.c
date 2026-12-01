@@ -67,10 +67,10 @@ static void transparent_mesh(nmo_engine_t *engine, nmo_object_id_t mesh_id, int3
     }
     eng_mesh_set_flags(engine, mesh_id, VXMESH_FORCETRANSPARENCY, 0); /* CKMesh::SetTransparent */
     if (desc.prelit && desc.vertex_count > 0) {
-        eng_mesh_copy_colors(engine, mesh);
+        uint32_t *colors = eng_mesh_copy_colors(engine, mesh);
         uint32_t a = (uint32_t)(uint8_t)(int64_t)(alpha * 255.0f);
-        for (int32_t v = 0; mesh->colors != NULL && v < desc.vertex_count; v++) {
-            mesh->colors[v] = (mesh->colors[v] & 0xFFFFFFu) | a << 24;
+        for (int32_t v = 0; colors != NULL && v < desc.vertex_count; v++) {
+            colors[v] = (colors[v] & 0xFFFFFFu) | a << 24;
         }
     }
     mesh->version = eng_mesh_next_version(engine);

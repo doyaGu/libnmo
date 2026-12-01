@@ -28,9 +28,6 @@
 
 void eng_release_mesh_copy(eng_mesh_copy_t *copy)
 {
-    eng_storage_free(copy->storage, copy->vertices);
-    eng_storage_free(copy->storage, copy->colors);
-    eng_storage_free(copy->storage, copy->speculars);
     for (size_t c = 0; c < copy->channels.count; c++) eng_storage_free(copy->storage, (void *)copy->channels.data[c].uvs);
     eng_storage_free(copy->storage, copy->channels.data);
 }
@@ -61,20 +58,37 @@ eng_mesh_copy_t *eng_mesh_copy_find(const nmo_engine_t *engine, nmo_object_id_t 
     return NULL;
 }
 
-/* The copy of the mesh's vertices: with the normals CK builds from the faces when the file saved none */
+/* The index of the mesh layer's field `name`, for nmo_world_buffer_mut() */
+static uint16_t mesh_field(const nmo_engine_t *engine, const char *name)
+{
+    const nmo_type_descriptor_t *type = nmo_type_query_find_by_class_id(engine->types, NMO_CID_MESH);
+    for (uint16_t f = 0; type != NULL && f < type->field_count; f++) {
+        if (type->fields[f].name != NULL && strcmp(type->fields[f].name, name) == 0) return f;
+    }
+    return UINT16_MAX;
+}
+
+/* The mesh's vertices, the world's, to change (a file's copied into the world the first time);
+   NULL for none or out of memory */
+static nmo_vertex_t *mesh_vertices_mut(nmo_engine_t *engine, nmo_object_id_t mesh)
+{
+    const nmo_mesh_state_t *state = eng_mesh_state(engine, mesh);
+    return state != NULL && state->vertex_count > 0 && state->vertices != NULL
+        ? nmo_world_buffer_mut(engine->world, mesh, NMO_CID_MESH, mesh_field(engine, "vertices")) : NULL;
+}
+
+/* A mesh's handle for the blocks that change it: the world's vertices, made writable, with the
+   normals CK builds from the faces when the file saved none (built the first time) */
 static eng_mesh_copy_t *eng_make_mesh_copy(nmo_engine_t *engine, nmo_object_id_t mesh,
                                            const nmo_mesh_state_t *state)
 {
-    size_t count = state->vertex_count;
-    nmo_vertex_t *vertices = eng_storage_calloc(engine->region_storage, count > 0 ? count : 1, sizeof(nmo_vertex_t));
+    nmo_vertex_t *vertices = state->vertex_count > 0 ? mesh_vertices_mut(engine, mesh) : NULL;
     eng_mesh_copy_t *copy = NULL;
-    if (vertices == NULL || !ENG_RUNTIME_PUSH(engine, engine->meshes.mesh_copies, copy)) {
-        eng_storage_free(engine->region_storage, vertices);
+    if ((state->vertex_count > 0 && vertices == NULL) || !ENG_RUNTIME_PUSH(engine, engine->meshes.mesh_copies, copy)) {
         return NULL;
     }
-    if (count > 0) {
-        memcpy(vertices, state->vertices, count * sizeof(nmo_vertex_t));
-    }
+    state = eng_mesh_state(engine, mesh);
+    size_t count = state->vertex_count;
     nmo_vector_t *normals = nmo_mesh_normals_are_derived(state)
                                 ? (nmo_vector_t *)malloc(count * sizeof(nmo_vector_t))
                                 : NULL;
@@ -156,8 +170,12 @@ void eng_mesh_remove_channel(eng_mesh_copy_t *copy, int32_t channel)
 eng_mesh_copy_t *eng_mesh_copy(nmo_engine_t *engine, nmo_object_id_t mesh)
 {
     eng_mesh_copy_t *copy = eng_mesh_copy_find(engine, mesh);
-    const nmo_mesh_state_t *state = copy == NULL ? eng_mesh_state(engine, mesh) : NULL;
-    return copy != NULL ? copy : state != NULL ? eng_make_mesh_copy(engine, mesh, state) : NULL;
+    const nmo_mesh_state_t *state = eng_mesh_state(engine, mesh);
+    if (state == NULL) return NULL;
+    if (copy == NULL) return eng_make_mesh_copy(engine, mesh, state);
+    /* the world's vertices may have moved (a new vertex count, a file's again) */
+    if (copy->vertices != state->vertices) copy->vertices = mesh_vertices_mut(engine, mesh);
+    return copy;
 }
 
 static void *copy_mesh_buffer(nmo_allocator_t *storage, const void *source, size_t count, size_t stride)
@@ -175,15 +193,8 @@ bool eng_copy_mesh_values(nmo_engine_t *engine, nmo_object_id_t original, nmo_ob
     const nmo_mesh_state_t *state = eng_mesh_state(engine, original);
     if (state == NULL) return false;
     size_t vertices = state->vertex_count;
-    eng_mesh_copy_t staged = {
-        .storage = engine->region_storage, .mesh = copy, .geometry_changed = source->geometry_changed,
-        .bary_center = source->bary_center, .radius = source->radius,
-    };
-    staged.vertices = copy_mesh_buffer(engine->region_storage, source->vertices, vertices, sizeof(*staged.vertices));
-    staged.colors = copy_mesh_buffer(engine->region_storage, source->colors, vertices, sizeof(*staged.colors));
-    staged.speculars = copy_mesh_buffer(engine->region_storage, source->speculars, vertices, sizeof(*staged.speculars));
-    if (vertices > 0 && (staged.vertices == NULL || (source->colors != NULL && staged.colors == NULL) ||
-                         (source->speculars != NULL && staged.speculars == NULL))) goto fail;
+    /* its vertices, colors, sphere, faces and groups are the world's copy of the row */
+    eng_mesh_copy_t staged = {.storage = engine->region_storage, .mesh = copy};
     for (size_t c = 0; c < source->channels.count; c++) {
         nmo_engine_channel_t *slot = NULL;
         if (!ENG_RUNTIME_PUSH(engine, staged.channels, slot)) goto fail;
@@ -200,6 +211,7 @@ bool eng_copy_mesh_values(nmo_engine_t *engine, nmo_object_id_t original, nmo_ob
     }
     staged.version = eng_mesh_next_version(engine);
     *dest = staged;
+    dest->vertices = mesh_vertices_mut(engine, copy);
     return true;
 fail:
     eng_release_mesh_copy(&staged);
@@ -218,9 +230,10 @@ bool nmo_engine_mesh(const nmo_engine_t *engine, nmo_object_id_t mesh, nmo_engin
     }
     memset(out, 0, sizeof(*out));
     out->vertex_count = (int32_t)state->vertex_count;
-    out->vertices = copy != NULL ? copy->vertices : state->vertices;
-    out->colors = copy != NULL && copy->colors != NULL ? copy->colors : state->vertex_colors;
-    out->speculars = copy != NULL && copy->speculars != NULL ? copy->speculars : state->vertex_specular;
+    state = eng_mesh_state(engine, mesh); /* a new handle made its vertices the world's own */
+    out->vertices = state->vertices;
+    out->colors = state->vertex_colors;
+    out->speculars = state->vertex_specular;
     out->version = copy != NULL ? copy->version : 0;
     out->channel_count = copy != NULL ? (int32_t)copy->channels.count : 0;
     out->channels = copy != NULL ? copy->channels.data : NULL;
@@ -242,16 +255,6 @@ nmo_object_id_t nmo_engine_mesh_material(const nmo_engine_t *engine, nmo_object_
         return 0;
     }
     return nmo_world_ref(engine->world, mesh, &state->material_groups[group].material);
-}
-
-/* The index of the mesh layer's field `name`, for nmo_world_buffer_mut() */
-static uint16_t mesh_field(const nmo_engine_t *engine, const char *name)
-{
-    const nmo_type_descriptor_t *type = nmo_type_query_find_by_class_id(engine->types, NMO_CID_MESH);
-    for (uint16_t f = 0; type != NULL && f < type->field_count; f++) {
-        if (type->fields[f].name != NULL && strcmp(type->fields[f].name, name) == 0) return f;
-    }
-    return UINT16_MAX;
 }
 
 nmo_mesh_state_t *eng_mesh_state_mut(nmo_engine_t *engine, nmo_object_id_t mesh, nmo_arena_t **out_arena)
@@ -319,56 +322,72 @@ void eng_mesh_build_face_normals(nmo_engine_t *engine, eng_mesh_copy_t *copy)
     }
 }
 
+/* The mesh's colors or specular colors (`field`), the world's, to change; a file without them gets
+   `fill` for every vertex. NULL for no vertices or out of memory */
+static uint32_t *mesh_colors_mut(nmo_engine_t *engine, nmo_object_id_t mesh, const char *field, uint32_t fill)
+{
+    nmo_arena_t *arena = NULL;
+    nmo_mesh_state_t *state = eng_mesh_state_mut(engine, mesh, &arena);
+    if (state == NULL || state->vertex_count == 0) return NULL;
+    uint32_t **colors = strcmp(field, "vertex_colors") == 0 ? &state->vertex_colors : &state->vertex_specular;
+    if (*colors != NULL) return nmo_world_buffer_mut(engine->world, mesh, NMO_CID_MESH, mesh_field(engine, field));
+    uint32_t *made = nmo_arena_alloc(arena, state->vertex_count * sizeof(*made), _Alignof(uint32_t));
+    for (uint32_t v = 0; made != NULL && v < state->vertex_count; v++) made[v] = fill;
+    if (made != NULL) *colors = made;
+    return made;
+}
+
 void eng_mesh_reset_vertices(nmo_engine_t *engine, eng_mesh_copy_t *copy)
 {
+    /* the file's: the mesh's document's object (a mesh made at run time has none) */
+    const nmo_object_t *object = eng_find_object(engine, copy->mesh);
+    const nmo_mesh_state_t *file = object != NULL && nmo_object_get_class_id(object) == NMO_CID_MESH
+        ? nmo_object_get_state(object) : NULL;
     const nmo_mesh_state_t *state = eng_mesh_state(engine, copy->mesh);
-    if (state == NULL || state->vertices == NULL || state->vertex_count == 0) {
+    if (file == NULL || state == NULL || file->vertices == NULL || copy->vertices == NULL) {
         return;
     }
-    memcpy(copy->vertices, state->vertices, state->vertex_count * sizeof(nmo_vertex_t));
-    if (nmo_mesh_normals_are_derived(state)) {
+    uint32_t count = file->vertex_count < state->vertex_count ? file->vertex_count : state->vertex_count;
+    if (count == 0 || copy->vertices == file->vertices) {
+        return;
+    }
+    memcpy(copy->vertices, file->vertices, count * sizeof(nmo_vertex_t));
+    if (nmo_mesh_normals_are_derived(file)) {
         eng_mesh_build_vertex_normals(state, copy);
     }
-    eng_storage_free(copy->storage, copy->colors);
-    copy->colors = NULL;
-    eng_storage_free(copy->storage, copy->speculars);
-    copy->speculars = NULL;
+    /* colors the world took from the file or made go back to the file's */
+    if (state->vertex_colors != NULL && state->vertex_colors != file->vertex_colors) {
+        uint32_t *colors = mesh_colors_mut(engine, copy->mesh, "vertex_colors", 0xFFFFFFFFu);
+        for (uint32_t v = 0; colors != NULL && v < count; v++) {
+            colors[v] = file->vertex_colors != NULL ? file->vertex_colors[v] : 0xFFFFFFFFu;
+        }
+    }
+    state = eng_mesh_state(engine, copy->mesh);
+    if (state->vertex_specular != NULL && state->vertex_specular != file->vertex_specular) {
+        uint32_t *speculars = mesh_colors_mut(engine, copy->mesh, "vertex_specular", 0u);
+        for (uint32_t v = 0; speculars != NULL && v < count; v++) {
+            speculars[v] = file->vertex_specular != NULL ? file->vertex_specular[v] : 0u;
+        }
+    }
 }
 
 uint32_t *eng_mesh_copy_speculars(nmo_engine_t *engine, eng_mesh_copy_t *copy)
 {
-    const nmo_mesh_state_t *state = eng_mesh_state(engine, copy->mesh);
-    uint32_t count = state != NULL ? state->vertex_count : 0;
-    if (copy->speculars == NULL && count > 0) {
-        copy->speculars = eng_storage_calloc(copy->storage, count, sizeof(uint32_t));
-        for (uint32_t v = 0; copy->speculars != NULL && v < count; v++) {
-            copy->speculars[v] = state->vertex_specular != NULL ? state->vertex_specular[v] : 0u;
-        }
-    }
-    return copy->speculars;
+    return mesh_colors_mut(engine, copy->mesh, "vertex_specular", 0u);
 }
 
 uint32_t *eng_mesh_copy_colors(nmo_engine_t *engine, eng_mesh_copy_t *copy)
 {
-    const nmo_mesh_state_t *state = eng_mesh_state(engine, copy->mesh);
-    uint32_t count = state != NULL ? state->vertex_count : 0;
-    if (copy->colors == NULL && count > 0) {
-        copy->colors = eng_storage_calloc(copy->storage, count, sizeof(uint32_t));
-        for (uint32_t v = 0; copy->colors != NULL && v < count; v++) {
-            copy->colors[v] = state->vertex_colors != NULL ? state->vertex_colors[v] : 0xFFFFFFFFu;
-        }
-    }
-    return copy->colors;
+    return mesh_colors_mut(engine, copy->mesh, "vertex_colors", 0xFFFFFFFFu);
 }
 
-/* A mesh's state to change, its run time copy and the arena for its arrays; false for no mesh.
+/* A mesh's state to change, its handle and the arena for its arrays; false for no mesh.
    The arena first: it makes the state writable, which may move it */
 static bool eng_mesh_parts(nmo_engine_t *engine, nmo_object_id_t mesh, nmo_mesh_state_t **state,
                            eng_mesh_copy_t **copy, nmo_arena_t **arena)
 {
-    *arena = nmo_world_arena(engine->world, mesh);
-    *state = *arena != NULL ? nmo_world_get_mut(engine->world, mesh, NMO_CID_MESH) : NULL;
-    *copy = *state != NULL ? eng_mesh_copy(engine, mesh) : NULL;
+    *copy = eng_mesh_copy(engine, mesh);
+    *state = *copy != NULL ? eng_mesh_state_mut(engine, mesh, arena) : NULL;
     return *state != NULL && *copy != NULL;
 }
 
@@ -382,23 +401,15 @@ bool eng_mesh_remap_vertices(nmo_engine_t *engine, nmo_object_id_t mesh, const i
     }
     uint32_t old = state->vertex_count;
     size_t n = (size_t)count, room = n > 0 ? n : 1;
-    nmo_vertex_t *file = (nmo_vertex_t *)nmo_arena_alloc(arena, room * sizeof(nmo_vertex_t), _Alignof(nmo_vertex_t));
-    uint32_t *file_colors = (uint32_t *)nmo_arena_alloc(arena, room * sizeof(uint32_t), _Alignof(uint32_t));
-    uint32_t *file_specular = (uint32_t *)nmo_arena_alloc(arena, room * sizeof(uint32_t), _Alignof(uint32_t));
-    nmo_vertex_t *vertices = eng_storage_calloc(copy->storage, room, sizeof(nmo_vertex_t));
-    uint32_t *colors = copy->colors != NULL ? eng_storage_calloc(copy->storage, room, sizeof(uint32_t)) : NULL;
-    uint32_t *speculars = copy->speculars != NULL ? eng_storage_calloc(copy->storage, room, sizeof(uint32_t)) : NULL;
+    nmo_vertex_t *vertices = (nmo_vertex_t *)nmo_arena_alloc(arena, room * sizeof(nmo_vertex_t), _Alignof(nmo_vertex_t));
+    uint32_t *colors = (uint32_t *)nmo_arena_alloc(arena, room * sizeof(uint32_t), _Alignof(uint32_t));
+    uint32_t *speculars = (uint32_t *)nmo_arena_alloc(arena, room * sizeof(uint32_t), _Alignof(uint32_t));
     bool weights = state->vertex_weights != NULL && state->vertex_weight_count == old;
-    float *file_weights = weights ? (float *)nmo_arena_alloc(arena, room * sizeof(float), _Alignof(float)) : NULL;
-    if (file == NULL || file_colors == NULL || file_specular == NULL || vertices == NULL ||
-        (copy->colors != NULL && colors == NULL) || (copy->speculars != NULL && speculars == NULL) ||
-        (weights && file_weights == NULL)) {
-        eng_storage_free(copy->storage, vertices);
-        eng_storage_free(copy->storage, colors);
-        eng_storage_free(copy->storage, speculars);
+    float *new_weights = weights ? (float *)nmo_arena_alloc(arena, room * sizeof(float), _Alignof(float)) : NULL;
+    if (vertices == NULL || colors == NULL || speculars == NULL || (weights && new_weights == NULL)) {
         return false;
     }
-    /* the channels' UVs: the file's and the copy's own, made first so nothing changes on failure */
+    /* the channels' UVs: the file's and the handle's own, made first so nothing changes on failure */
     float **uvs = copy->channels.count > 0 ? (float **)calloc(copy->channels.count, sizeof(float *)) : NULL;
     bool ok = copy->channels.count == 0 || uvs != NULL;
     for (size_t c = 0; ok && c < copy->channels.count; c++) {
@@ -422,27 +433,17 @@ bool eng_mesh_remap_vertices(nmo_engine_t *engine, nmo_object_id_t mesh, const i
         }
         free(uvs);
         free(file_uvs);
-        eng_storage_free(copy->storage, vertices);
-        eng_storage_free(copy->storage, colors);
-        eng_storage_free(copy->storage, speculars);
         return false;
     }
     for (size_t i = 0; i < n; i++) {
         int32_t from = sources != NULL ? sources[i] : (int32_t)i;
         bool kept = from >= 0 && (uint32_t)from < old;
         nmo_vertex_t none = {0};
-        file[i] = kept && state->vertices != NULL ? state->vertices[from] : none;
-        vertices[i] = kept ? copy->vertices[from] : none;
-        file_colors[i] = kept && state->vertex_colors != NULL ? state->vertex_colors[from] : 0xFFFFFFFFu;
-        file_specular[i] = kept && state->vertex_specular != NULL ? state->vertex_specular[from] : 0u;
-        if (colors != NULL) {
-            colors[i] = kept ? copy->colors[from] : 0xFFFFFFFFu;
-        }
-        if (speculars != NULL) {
-            speculars[i] = kept ? copy->speculars[from] : 0u;
-        }
+        vertices[i] = kept && state->vertices != NULL ? state->vertices[from] : none;
+        colors[i] = kept && state->vertex_colors != NULL ? state->vertex_colors[from] : 0xFFFFFFFFu;
+        speculars[i] = kept && state->vertex_specular != NULL ? state->vertex_specular[from] : 0u;
         if (weights) {
-            file_weights[i] = kept ? state->vertex_weights[from] : 0.0f;
+            new_weights[i] = kept ? state->vertex_weights[from] : 0.0f;
         }
         for (size_t c = 0; uvs != NULL && c < copy->channels.count; c++) {
             if (uvs[c] != NULL) {
@@ -473,20 +474,15 @@ bool eng_mesh_remap_vertices(nmo_engine_t *engine, nmo_object_id_t mesh, const i
     }
     free(uvs);
     free(file_uvs);
-    eng_storage_free(copy->storage, copy->vertices);
-    copy->vertices = vertices;
-    eng_storage_free(copy->storage, copy->colors);
-    copy->colors = colors;
-    eng_storage_free(copy->storage, copy->speculars);
-    copy->speculars = speculars;
-    state->vertices = file;
-    state->vertex_colors = file_colors;
-    state->vertex_specular = file_specular;
+    state->vertices = vertices;
+    state->vertex_colors = colors;
+    state->vertex_specular = speculars;
     if (weights) {
-        state->vertex_weights = file_weights;
+        state->vertex_weights = new_weights;
         state->vertex_weight_count = (uint32_t)n;
     }
     state->vertex_count = (uint32_t)n;
+    copy->vertices = vertices;
     eng_mesh_vertices_moved(engine, copy, false);
     return true;
 }
@@ -647,7 +643,6 @@ nmo_object_id_t eng_mesh_duplicate(nmo_engine_t *engine, nmo_object_id_t model, 
     if (state == NULL) {
         return 0;
     }
-    const eng_mesh_copy_t *moved = eng_mesh_copy_find(engine, source);
     size_t vertices = from->vertex_count, faces = from->face_count, groups = from->material_group_count;
     state->vertices = vertices > 0 ? (nmo_vertex_t *)nmo_arena_alloc(arena, vertices * sizeof(nmo_vertex_t),
                                                                       _Alignof(nmo_vertex_t)) : NULL;
@@ -670,10 +665,9 @@ nmo_object_id_t eng_mesh_duplicate(nmo_engine_t *engine, nmo_object_id_t model, 
     }
     /* what the source is now: its run time copy's vertices, colors and faces when it has one */
     if (vertices > 0) {
-        memcpy(state->vertices, moved != NULL ? moved->vertices : from->vertices, vertices * sizeof(nmo_vertex_t));
-        const uint32_t *colors = moved != NULL && moved->colors != NULL ? moved->colors : from->vertex_colors;
-        const uint32_t *speculars =
-            moved != NULL && moved->speculars != NULL ? moved->speculars : from->vertex_specular;
+        memcpy(state->vertices, from->vertices, vertices * sizeof(nmo_vertex_t));
+        const uint32_t *colors = from->vertex_colors;
+        const uint32_t *speculars = from->vertex_specular;
         for (size_t v = 0; v < vertices; v++) {
             state->vertex_colors[v] = colors != NULL ? colors[v] : 0xFFFFFFFFu;
             state->vertex_specular[v] = speculars != NULL ? speculars[v] : 0u;
@@ -717,16 +711,15 @@ void eng_mesh_vertices_moved(nmo_engine_t *engine, eng_mesh_copy_t *copy, bool r
         const nmo_vector_t *p = &copy->vertices[v].position;
         sum[0] += p->x, sum[1] += p->y, sum[2] += p->z;
     }
-    copy->bary_center = (nmo_vector_t){(float)(sum[0] / count), (float)(sum[1] / count), (float)(sum[2] / count)};
+    const nmo_vector_t center = {(float)(sum[0] / count), (float)(sum[1] / count), (float)(sum[2] / count)};
     double squared = 0.0;
     for (uint32_t v = 0; v < count; v++) {
         const nmo_vector_t *p = &copy->vertices[v].position;
-        double x = (double)p->x - copy->bary_center.x, y = (double)p->y - copy->bary_center.y;
-        double z = (double)p->z - copy->bary_center.z;
+        double x = (double)p->x - center.x, y = (double)p->y - center.y;
+        double z = (double)p->z - center.z;
         squared = fmax(squared, x * x + y * y + z * z);
     }
-    copy->radius = (float)sqrt(squared);
-    copy->geometry_changed = true;
+    eng_mesh_set_sphere(engine, copy->mesh, center, (float)sqrt(squared));
     copy->version = eng_mesh_next_version(engine);
 }
 
@@ -1000,6 +993,15 @@ bool eng_entity_remove_mesh(nmo_engine_t *engine, nmo_object_id_t entity, nmo_ob
     return false;
 }
 
+void eng_mesh_set_sphere(nmo_engine_t *engine, nmo_object_id_t mesh, nmo_vector_t center, float radius)
+{
+    nmo_mesh_state_t *state = eng_mesh_state_mut(engine, mesh, NULL);
+    if (state != NULL) {
+        state->bary_center = center;
+        state->radius = radius;
+    }
+}
+
 bool eng_mesh_sphere(nmo_engine_t *engine, nmo_object_id_t mesh_id, eng_vector_t *center, float *radius)
 {
     const nmo_mesh_state_t *mesh = mesh_id != 0 ? eng_mesh_state(engine, mesh_id) : NULL;
@@ -1008,11 +1010,6 @@ bool eng_mesh_sphere(nmo_engine_t *engine, nmo_object_id_t mesh_id, eng_vector_t
     }
     nmo_vector_t c = mesh->bary_center;
     *radius = mesh->radius;
-    const eng_mesh_copy_t *copy = eng_mesh_copy_find(engine, mesh_id);
-    if (copy != NULL && copy->geometry_changed) {
-        c = copy->bary_center;
-        *radius = copy->radius;
-    }
     *center = (eng_vector_t){c.x, c.y, c.z};
     return true;
 }
@@ -1039,8 +1036,7 @@ bool nmo_engine_mesh_vertex(const nmo_engine_t *engine, nmo_object_id_t mesh, in
     if (state == NULL || index < 0 || (uint32_t)index >= state->vertex_count) {
         return false;
     }
-    const eng_mesh_copy_t *copy = eng_mesh_copy_find(engine, mesh);
-    const nmo_vertex_t *vertices = copy != NULL ? copy->vertices : state->vertices;
+    const nmo_vertex_t *vertices = state->vertices;
     out_position[0] = vertices[index].position.x;
     out_position[1] = vertices[index].position.y;
     out_position[2] = vertices[index].position.z;
@@ -1154,24 +1150,10 @@ static void mesh_remap_dependencies(nmo_engine_t *engine, nmo_object_id_t origin
     }
 }
 
-/* The vertices, center and radius blocks gave a mesh */
-static void mesh_live_state(nmo_engine_t *engine, nmo_object_id_t id, void *state)
-{
-    nmo_mesh_state_t *runtime = state;
-    const eng_mesh_copy_t *copy = eng_mesh_copy_find(engine, id);
-    if (copy == NULL) return;
-    runtime->vertices = copy->vertices;
-    if (copy->geometry_changed) {
-        runtime->bary_center = copy->bary_center;
-        runtime->radius = copy->radius;
-    }
-}
-
 const eng_object_kind_t eng_mesh_kind = {
     .name = "mesh",
     .class_id = NMO_CID_MESH,
     .prepare_dependencies = mesh_prepare_dependencies,
     .remap_dependencies = mesh_remap_dependencies,
-    .live_state = mesh_live_state,
     .copy = meshes_copy_values,
 };

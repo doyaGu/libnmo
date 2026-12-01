@@ -174,7 +174,7 @@ TEST(engine_billboard, mesh_faces_select_uv_or_edge_up_ignore_axis_inputs_and_fo
         fixture_input_value(&g.f,BLOCK_PIN(&g.f,g.block,3),&(float){0},sizeof(float)); fixture_input_value(&g.f,BLOCK_PIN(&g.f,g.block,1),&(eng_vector_t){5,7,9},sizeof(eng_vector_t)); graph_commit(&g); ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,0));
         const eng_matrix_t uv = {{{-1,0,0,0},{0,1,0,0},{0,0,-1,0},{3,4,10,1}}}, edge = {{{0,-1,0,0},{-1,0,0,0},{0,0,-1,0},{3,4,10,1}}}; output_matrix(&g,kind == 0 ? &edge : &uv);
         if (kind == 1) {
-            eng_mesh_copy_t *copy = eng_mesh_copy(g.f.engine,g.mesh); ASSERT_NOT_NULL(copy); copy->vertices[0].position = (nmo_vector_t){0,-1,-1}; copy->vertices[1].position = (nmo_vector_t){0,-1,1}; copy->vertices[2].position = (nmo_vector_t){0,1,1}; copy->geometry_changed = true; trigger(&g);
+            eng_mesh_copy_t *copy = eng_mesh_copy(g.f.engine,g.mesh); ASSERT_NOT_NULL(copy); copy->vertices[0].position = (nmo_vector_t){0,-1,-1}; copy->vertices[1].position = (nmo_vector_t){0,-1,1}; copy->vertices[2].position = (nmo_vector_t){0,1,1}; eng_mesh_vertices_moved(g.f.engine,copy,false); trigger(&g);
             const eng_matrix_t changed = {{{0,0,1,0},{0,1,0,0},{-1,0,0,0},{3,4,10,1}}}; output_matrix(&g,&changed);
         }
         fixture_end(&g.f);

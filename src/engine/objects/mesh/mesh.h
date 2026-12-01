@@ -14,20 +14,17 @@
 #include "object/builtin/nmo_mesh_schemas.h"
 
 /*
- * A file mesh as it is at run time: its vertices (with the normals CK
- * rebuilds on load when the file stored none) and colors, once a block
- * changed them or the normals had to be built.
+ * A mesh's handle for the blocks that change it, made the first time one does or the normals
+ * had to be built: the world's vertices (with the normals CK rebuilds on load when the file
+ * stored none), its version and its channels. Its vertices, colors, faces, groups, flags and
+ * sphere are the world's.
  */
 typedef struct eng_mesh_copy {
     nmo_allocator_t *storage;
     nmo_object_id_t mesh;
+    /* the world's vertices, writable, as eng_mesh_copy() last gave them */
     nmo_vertex_t *vertices;
-    uint32_t *colors;   /* NULL: the file's */
-    uint32_t *speculars; /* the vertices' specular colors; NULL: the file's */
     uint32_t version;   /* bumped by each change */
-    bool geometry_changed;
-    nmo_vector_t bary_center;
-    float radius;
     /* Its material channels: the file's, then the ones blocks added; each channel's
        uvs (owned) are NULL when it uses the mesh's own */
     ENG_VEC(nmo_engine_channel_t) channels;
@@ -87,14 +84,15 @@ bool eng_mesh_set_flags(nmo_engine_t *engine, nmo_object_id_t mesh, uint32_t set
 void eng_mesh_vertices_moved(nmo_engine_t *engine, eng_mesh_copy_t *copy, bool rebuild_normals);
 /* CKMesh::BuildFaceNormals of the copy's vertices */
 void eng_mesh_build_face_normals(nmo_engine_t *engine, eng_mesh_copy_t *copy);
-/* CKMesh::LoadVertices of the mesh's initial value: the file's vertices and colors back in the
-   copy (the vertex normals built when the file has none); the caller then calls
-   eng_mesh_vertices_moved() */
+/* CKMesh::LoadVertices of the mesh's initial value: its document's vertices and colors back in
+   the world's (the vertex normals built when the file has none; a mesh made at run time keeps
+   its own); the caller then calls eng_mesh_vertices_moved() */
 void eng_mesh_reset_vertices(nmo_engine_t *engine, eng_mesh_copy_t *copy);
-/* The copy's vertex colors, copied from the file the first time; NULL for no vertices */
+/* The mesh's vertex colors, the world's, to change (a file's copied, or white ones made, the
+   first time); NULL for no vertices */
 uint32_t *eng_mesh_copy_colors(nmo_engine_t *engine, eng_mesh_copy_t *copy);
-/* The copy's vertex specular colors (CKMesh::GetSpecularColorsPtr), copied from the file the
-   first time; NULL for no vertices */
+/* The mesh's vertex specular colors (CKMesh::GetSpecularColorsPtr), the world's, to change (black
+   ones made for a file without them); NULL for no vertices */
 uint32_t *eng_mesh_copy_speculars(nmo_engine_t *engine, eng_mesh_copy_t *copy);
 /* The mesh's vertices become `count` taken from `sources` (vertex i from sources[i], a new zeroed
    white one for -1; sources NULL: vertex i from vertex i): positions, normals, UVs (the
@@ -138,6 +136,7 @@ nmo_object_id_t eng_entity_mesh_at(nmo_engine_t *engine, nmo_object_id_t entity,
 bool eng_entity_add_mesh(nmo_engine_t *engine, nmo_object_id_t entity, nmo_object_id_t mesh);
 bool eng_entity_remove_mesh(nmo_engine_t *engine, nmo_object_id_t entity, nmo_object_id_t mesh);
 /* CKMesh::GetBaryCenter and GetRadius, in the mesh's space; false for no mesh */
+void eng_mesh_set_sphere(nmo_engine_t *engine, nmo_object_id_t mesh, nmo_vector_t center, float radius);
 bool eng_mesh_sphere(nmo_engine_t *engine, nmo_object_id_t mesh, nmo_vector_t *center, float *radius);
 
 /* The module's manager, which src/engine/modules.c adds to every engine */

@@ -79,9 +79,6 @@ struct eng_object_kind {
     bool (*automatic)(nmo_engine_t *engine, nmo_object_id_t id);
     nmo_status_t (*process)(nmo_engine_t *engine, nmo_object_id_t id, float delta);
 
-    /* The object's document state as blocks changed it at run time: `state` holds a copy of
-       its document state, which the kind overlays (a mesh's moved vertices) */
-    void (*live_state)(nmo_engine_t *engine, nmo_object_id_t id, void *state);
     /* A box the object keeps itself, in its own space (a 3D sprite's quad); false for none,
        so the box of its mesh is used */
     bool (*local_box)(nmo_engine_t *engine, nmo_object_id_t id, nmo_vector_t *min, nmo_vector_t *max);
@@ -126,7 +123,6 @@ void eng_object_kinds_created(nmo_engine_t *engine, nmo_class_id_t class_id, nmo
 /* Whether a kind of the object's class processes it automatically, and that processing */
 bool eng_object_kinds_automatic(nmo_engine_t *engine, nmo_object_id_t id);
 nmo_status_t eng_object_kinds_process(nmo_engine_t *engine, nmo_object_id_t id, float delta);
-void eng_object_kinds_live_state(nmo_engine_t *engine, nmo_object_id_t id, void *state);
 bool eng_object_kinds_local_box(nmo_engine_t *engine, nmo_object_id_t id, nmo_vector_t *min, nmo_vector_t *max);
 /* The engine is destroyed */
 void eng_free_object_kinds(nmo_engine_t *engine);

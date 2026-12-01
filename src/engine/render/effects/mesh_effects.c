@@ -202,8 +202,9 @@ void nmo_engine_block_trail_update(nmo_engine_block_t *b, float width, float len
     nmo_engine_t *engine = b->engine;
     const nmo_engine_trail_ports_t *ports = &eng_visuals_state(engine)->ports.trail;
     eng_mesh_copy_t *copy = trail_mesh(engine, b);
+    uint32_t *colors = copy != NULL ? eng_mesh_copy_colors(engine, copy) : NULL;
     eng_vector_t a, c;
-    if (copy == NULL || !trail_ends(engine, b, &a, &c)) {
+    if (colors == NULL || !trail_ends(engine, b, &a, &c)) {
         return;
     }
     nmo_object_id_t material = nmo_engine_mesh_material(engine, copy->mesh, 0);
@@ -221,7 +222,7 @@ void nmo_engine_block_trail_update(nmo_engine_block_t *b, float width, float len
         copy->vertices[i * 2 + 1].position =
             (nmo_vector_t){second->x - fts.x, second->y - fts.y, second->z - fts.z};
         const float faded[4] = {color[0] * la, color[1] * la, color[2] * la, 1.0f};
-        copy->colors[i * 2] = copy->colors[i * 2 + 1] = rgbaf_to_color(faded);
+        colors[i * 2] = colors[i * 2 + 1] = rgbaf_to_color(faded);
         if ((float)i < (float)TRAIL_TRACKS * length) {
             la += 1.0f / ((float)TRAIL_TRACKS * length);
         }
@@ -229,7 +230,7 @@ void nmo_engine_block_trail_update(nmo_engine_block_t *b, float width, float len
     const float front[4] = {color[0], color[1], color[2], 1.0f};
     copy->vertices[0].position = (nmo_vector_t){a.x, a.y, a.z};
     copy->vertices[1].position = (nmo_vector_t){c.x, c.y, c.z};
-    copy->colors[0] = copy->colors[1] = rgbaf_to_color(front);
+    colors[0] = colors[1] = rgbaf_to_color(front);
     copy->version = eng_mesh_next_version(engine);
 }
 

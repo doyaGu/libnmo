@@ -132,8 +132,7 @@ static const nmo_mesh_state_t *caster_mesh(nmo_engine_t *engine, nmo_object_id_t
     if (state == NULL) {
         return NULL;
     }
-    const eng_mesh_copy_t *copy = eng_mesh_copy_find(engine, mesh);
-    *vertices = copy != NULL ? copy->vertices : state->vertices;
+    *vertices = state->vertices;
     *faces = state->faces;
     return state;
 }

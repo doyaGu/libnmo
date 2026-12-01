@@ -19,9 +19,8 @@ nmo_mesh_state_t *eng_mesh_edit_state(const nmo_engine_t *engine, nmo_object_id_
 const nmo_vertex_t *eng_mesh_edit_vertices(const nmo_engine_t *engine, nmo_object_id_t mesh, uint32_t *count)
 {
     const nmo_mesh_state_t *state = eng_mesh_edit_state(engine, mesh);
-    const eng_mesh_copy_t *copy = state != NULL ? eng_mesh_copy_find(engine, mesh) : NULL;
     *count = state != NULL ? state->vertex_count : 0;
-    return copy != NULL ? copy->vertices : state != NULL ? state->vertices : NULL;
+    return state != NULL ? state->vertices : NULL;
 }
 
 uint32_t eng_mesh_edit_vertex_count(const nmo_engine_t *engine, nmo_object_id_t mesh)

@@ -734,8 +734,7 @@ static const nmo_mesh_state_t *eng_entity_mesh(nmo_engine_t *engine, int32_t ind
     }
     const nmo_mesh_state_t *file = mesh_id != 0 ? nmo_world_get(engine->world, mesh_id, NMO_CID_MESH) : NULL;
     if (file == NULL || runtime == NULL) return file;
-    *runtime = *file;
-    eng_object_kinds_live_state(engine, mesh_id, runtime); /* vertices blocks moved */
+    *runtime = *file; /* the world's, as blocks moved it */
     return runtime;
 }
 

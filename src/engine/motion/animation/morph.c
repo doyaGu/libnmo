@@ -355,8 +355,7 @@ nmo_status_t eng_animation_transition_morph(nmo_engine_t *engine, nmo_object_id_
         if (original == NULL || original->vertices == NULL || original->vertex_count > count) {
             free(samples); morph_retain(previous,result); return NMO_OK;
         }
-        const eng_mesh_copy_t *copy = eng_mesh_copy_find(engine,mesh);
-        const nmo_vertex_t *vertices = copy != NULL ? copy->vertices : original->vertices;
+        const nmo_vertex_t *vertices = original->vertices; /* the world's, as blocks moved them */
         for (uint32_t v = 0; v < original->vertex_count; v++) {
             first[v].position = vertices[v].position;
             first[v].normal = morph_compress(vertices[v].normal);
@@ -383,23 +382,22 @@ nmo_status_t eng_animation_transition_morph(nmo_engine_t *engine, nmo_object_id_
     return NMO_OK;
 }
 
-static void morph_bounds(eng_mesh_copy_t *copy, uint32_t count)
+static void morph_bounds(nmo_engine_t *engine, eng_mesh_copy_t *copy, uint32_t count)
 {
     double sum[3] = {0};
     for (uint32_t v = 0; v < count; v++) {
         const nmo_vector_t *p = &copy->vertices[v].position;
         sum[0] += p->x, sum[1] += p->y, sum[2] += p->z;
     }
-    copy->bary_center = (nmo_vector_t){(float)(sum[0] / count), (float)(sum[1] / count), (float)(sum[2] / count)};
+    const nmo_vector_t center = {(float)(sum[0] / count), (float)(sum[1] / count), (float)(sum[2] / count)};
     double squared = 0;
     for (uint32_t v = 0; v < count; v++) {
         const nmo_vector_t *p = &copy->vertices[v].position;
-        double x = (double)p->x - copy->bary_center.x, y = (double)p->y - copy->bary_center.y;
-        double z = (double)p->z - copy->bary_center.z;
+        double x = (double)p->x - center.x, y = (double)p->y - center.y;
+        double z = (double)p->z - center.z;
         squared = fmax(squared, x*x + y*y + z*z);
     }
-    copy->radius = (float)sqrt(squared);
-    copy->geometry_changed = true;
+    eng_mesh_set_sphere(engine, copy->mesh, center, (float)sqrt(squared));
 }
 
 void eng_animation_morph(nmo_engine_t *engine, nmo_object_id_t animation,
@@ -419,8 +417,7 @@ void eng_animation_morph(nmo_engine_t *engine, nmo_object_id_t animation,
         original->vertex_count > count) return;
     morph_vertex_t *sample = malloc((size_t)original->vertex_count * sizeof(*sample));
     if (sample == NULL) return;
-    const eng_mesh_copy_t *previous = eng_mesh_copy_find(engine, mesh);
-    const nmo_vertex_t *vertices = previous != NULL ? previous->vertices : original->vertices;
+    const nmo_vertex_t *vertices = original->vertices; /* the world's, as blocks moved them */
     for (uint32_t v = 0; v < original->vertex_count; v++) {
         sample[v].position = vertices[v].position;
         sample[v].normal = 0;
@@ -446,6 +443,6 @@ void eng_animation_morph(nmo_engine_t *engine, nmo_object_id_t animation,
     }
     free(sample);
     free(rebuilt);
-    if (result.positions) morph_bounds(copy, original->vertex_count);
+    if (result.positions) morph_bounds(engine, copy, original->vertex_count);
     copy->version = eng_mesh_next_version(engine);
 }
