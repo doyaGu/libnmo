@@ -6,6 +6,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #define NMO_ARTIFACT_FS_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_EXCLUDED
 
@@ -40,6 +41,8 @@ typedef struct nmo_platform_file nmo_platform_file_t;
  * not-indexed attributes (Windows).
  */
 NMO_API int nmo_platform_file_create_new(const char *path, const char *like, nmo_platform_file_t **out_file);
+/* Like nmo_platform_file_create_new(), wrapping the exclusively created descriptor as a stdio stream. */
+NMO_API int nmo_platform_stream_create_new(const char *path, const char *like, bool binary, FILE **out_stream);
 /* Write all of `size` bytes */
 NMO_API int nmo_platform_file_write(nmo_platform_file_t *file, const void *data, size_t size);
 /* Make what was written durable: data and metadata, or the data alone when `data_only` */

@@ -9,6 +9,7 @@
 
 #include "platform.h"
 
+#include <fcntl.h>
 #include <io.h>
 #include <malloc.h>
 #include <stdarg.h>
@@ -688,9 +689,14 @@ static DWORD platform_kept_attributes(const char *like)
     return attributes & PLATFORM_KEPT_ATTRIBUTES;
 }
 
-int nmo_platform_file_create_new(const char *path, const char *like, nmo_platform_file_t **out_file)
+static int platform_open_new_handle(const char *path, const char *like,
+                                    HANDLE *out_handle, wchar_t **out_wide)
 {
-    *out_file = NULL;
+    *out_handle = INVALID_HANDLE_VALUE;
+    *out_wide = NULL;
+    if (path == NULL) {
+        return -1;
+    }
     wchar_t *wide = platform_wide(path);
     if (wide == NULL) {
         return -1;
@@ -703,16 +709,64 @@ int nmo_platform_file_create_new(const char *path, const char *like, nmo_platfor
         platform_free(wide);
         return error == ERROR_FILE_EXISTS || error == ERROR_ALREADY_EXISTS ? 1 : -1;
     }
+    *out_handle = handle;
+    *out_wide = wide;
+    return 0;
+}
+
+int nmo_platform_file_create_new(const char *path, const char *like, nmo_platform_file_t **out_file)
+{
+    if (out_file == NULL) {
+        return -1;
+    }
+    *out_file = NULL;
+    HANDLE handle = INVALID_HANDLE_VALUE;
+    wchar_t *wide = NULL;
+    int status = platform_open_new_handle(path, like, &handle, &wide);
+    if (status != 0) {
+        return status;
+    }
     nmo_platform_file_t *file = (nmo_platform_file_t *)malloc(sizeof(*file));
     if (file == NULL) {
         CloseHandle(handle);
         DeleteFileW(wide);
-        free(wide);
+        platform_free(wide);
         return -1;
     }
-    free(wide);
+    platform_free(wide);
     file->handle = handle;
     *out_file = file;
+    return 0;
+}
+
+int nmo_platform_stream_create_new(const char *path, const char *like, bool binary, FILE **out_stream)
+{
+    if (out_stream == NULL) {
+        return -1;
+    }
+    *out_stream = NULL;
+    HANDLE handle = INVALID_HANDLE_VALUE;
+    wchar_t *wide = NULL;
+    int status = platform_open_new_handle(path, like, &handle, &wide);
+    if (status != 0) {
+        return status;
+    }
+    int fd = _open_osfhandle((intptr_t)handle, _O_WRONLY | (binary ? _O_BINARY : _O_TEXT));
+    if (fd < 0) {
+        CloseHandle(handle);
+        DeleteFileW(wide);
+        platform_free(wide);
+        return -1;
+    }
+    FILE *stream = _fdopen(fd, binary ? "wb" : "w");
+    if (stream == NULL) {
+        _close(fd);
+        DeleteFileW(wide);
+        platform_free(wide);
+        return -1;
+    }
+    platform_free(wide);
+    *out_stream = stream;
     return 0;
 }
 

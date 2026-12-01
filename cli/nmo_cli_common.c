@@ -42,7 +42,8 @@ static char *cli_build_staged_temp_path(const char *final_path, unsigned long pi
                                (int)name_start, final_path, base, pid, seq);
 }
 
-static char *cli_create_staged_temp_file(const char *final_path) {
+static FILE *cli_create_staged_temp_stream(const char *final_path, char **out_temp_path) {
+    *out_temp_path = NULL;
     unsigned long pid = nmo_platform_process_id();
     unsigned long seed = (unsigned long)(nmo_platform_ticks() & 0xFFFFFFFFu);
     for (unsigned long attempt = 0u; attempt < 64u; ++attempt) {
@@ -51,15 +52,11 @@ static char *cli_create_staged_temp_file(const char *final_path) {
         if (!temp_path) {
             return NULL;
         }
-        nmo_platform_file_t *pfile = NULL;
-        int made = nmo_platform_file_create_new(temp_path, final_path, &pfile);
+        FILE *fp = NULL;
+        int made = nmo_platform_stream_create_new(temp_path, final_path, false, &fp);
         if (made == 0) {
-            if (nmo_platform_file_close(pfile) != 0) {
-                (void)nmo_platform_remove(temp_path);
-                free(temp_path);
-                return NULL;
-            }
-            return temp_path;
+            *out_temp_path = temp_path;
+            return fp;
         }
         free(temp_path);
         if (made < 0) {
@@ -351,18 +348,9 @@ FILE *nmo_cli_get_output_stream(const nmo_cli_global_opts_t *opts, char **out_er
 
     int kind = nmo_platform_path_kind(opts->output_path);
     if (kind == 0 || kind == 1) {
-        char *temp_path = cli_create_staged_temp_file(opts->output_path);
-        if (!temp_path) {
-            if (out_error) {
-                *out_error = nmo_tool_strdup_fmt("Cannot open '%s' for writing", opts->output_path);
-            }
-            return NULL;
-        }
-
-        FILE *fp = fopen(temp_path, "w");
+        char *temp_path = NULL;
+        FILE *fp = cli_create_staged_temp_stream(opts->output_path, &temp_path);
         if (!fp) {
-            (void)nmo_platform_remove(temp_path);
-            free(temp_path);
             if (out_error) {
                 *out_error = nmo_tool_strdup_fmt("Cannot open '%s' for writing", opts->output_path);
             }

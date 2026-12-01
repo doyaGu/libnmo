@@ -632,20 +632,37 @@ struct nmo_platform_file {
     int fd;
 };
 
-int nmo_platform_file_create_new(const char *path, const char *like, nmo_platform_file_t **out_file)
+static int platform_open_new_fd(const char *path, const char *like, int *out_fd)
 {
-    *out_file = NULL;
-    int fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0600);
+    *out_fd = -1;
+    if (path == NULL) {
+        return -1;
+    }
+    int fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0666);
     if (fd < 0) {
         return errno == EEXIST ? 1 : -1;
     }
-    /* The permissions of the file it will replace, else rw-r--r-- */
+    /* Preserve an existing target's permissions when staging a replacement;
+       brand-new destinations keep the process umask applied by open(0666). */
     struct stat st;
-    mode_t mode = 0644;
-    if (like != NULL && stat(like, &st) == 0) {
-        mode = st.st_mode & 0777;
+    if (like != NULL && stat(like, &st) == 0 && S_ISREG(st.st_mode)) {
+        (void)fchmod(fd, st.st_mode & 0777);
     }
-    (void)fchmod(fd, mode);
+    *out_fd = fd;
+    return 0;
+}
+
+int nmo_platform_file_create_new(const char *path, const char *like, nmo_platform_file_t **out_file)
+{
+    if (out_file == NULL) {
+        return -1;
+    }
+    *out_file = NULL;
+    int fd = -1;
+    int status = platform_open_new_fd(path, like, &fd);
+    if (status != 0) {
+        return status;
+    }
     nmo_platform_file_t *file = (nmo_platform_file_t *)malloc(sizeof(*file));
     if (file == NULL) {
         close(fd);
@@ -654,6 +671,27 @@ int nmo_platform_file_create_new(const char *path, const char *like, nmo_platfor
     }
     file->fd = fd;
     *out_file = file;
+    return 0;
+}
+
+int nmo_platform_stream_create_new(const char *path, const char *like, bool binary, FILE **out_stream)
+{
+    if (out_stream == NULL) {
+        return -1;
+    }
+    *out_stream = NULL;
+    int fd = -1;
+    int status = platform_open_new_fd(path, like, &fd);
+    if (status != 0) {
+        return status;
+    }
+    FILE *stream = fdopen(fd, binary ? "wb" : "w");
+    if (stream == NULL) {
+        close(fd);
+        unlink(path);
+        return -1;
+    }
+    *out_stream = stream;
     return 0;
 }
 

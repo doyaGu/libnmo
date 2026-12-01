@@ -3381,6 +3381,42 @@ TEST(cli, missing_output_explains_global_output_option) {
     free(result.output);
 }
 
+TEST(cli, global_output_preserves_umask_for_new_files_and_mode_on_replace) {
+    TEST_REQUIRE_FIXTURE("Ballance/Camera.nmo");
+#if !defined(_WIN32)
+    const char *report_path = NMO_TEST_SCRATCH_FILE("cli_report_umask_mode.txt");
+    remove(report_path);
+
+    char args[512];
+    snprintf(args, sizeof(args), "-o \"%s\" file info \"%s\"",
+             report_path, NMO_TEST_DATA_FILE("Ballance/Camera.nmo"));
+
+    mode_t previous_mask = umask(0077);
+    cli_run_result_t result = run_cli_capture(args);
+    umask(previous_mask);
+
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    free(result.output);
+
+    struct stat st;
+    ASSERT_EQ(0, stat(report_path, &st));
+    ASSERT_EQ((mode_t)0600, (mode_t)(st.st_mode & 0777));
+
+    /* Replacing an existing target preserves its permissions even under restrictive umask. */
+    ASSERT_EQ(0, chmod(report_path, 0640));
+    previous_mask = umask(0077);
+    result = run_cli_capture(args);
+    umask(previous_mask);
+
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    free(result.output);
+    ASSERT_EQ(0, stat(report_path, &st));
+    ASSERT_EQ((mode_t)0640, (mode_t)(st.st_mode & 0777));
+
+    remove(report_path);
+#endif
+}
+
 TEST(cli, too_many_plugins_are_rejected) {
     char args[1024];
     size_t len = 0;
@@ -5181,6 +5217,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(cli, help_after_double_dash_is_an_argument);
     REGISTER_TEST(cli, id_selector_reports_class_mismatch);
     REGISTER_TEST(cli, missing_output_explains_global_output_option);
+    REGISTER_TEST(cli, global_output_preserves_umask_for_new_files_and_mode_on_replace);
     REGISTER_TEST(cli, too_many_plugins_are_rejected);
 
     /* chunk list --top */
