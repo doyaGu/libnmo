@@ -280,12 +280,8 @@ nmo_status_t nmo_engine_checkpoint_restore_timed(nmo_engine_t *engine,
         free(previous);
         return NMO_ERR_INVALID_STATE;
     }
-    /* The registry owns this intrusive link. Destroying a sibling world can
-     * unlink the next listener while this checkpoint is retained. */
     measured = measured && nmo_platform_monotonic_ns(&imported);
-    nmo_type_retirement_listener_t *next = engine->type_retirement.next;
     nmo_memory_region_commit(region, image->engine, source ? source->engine : NULL);
-    engine->type_retirement.next = next;
     release_shares(previous, image->share_count);
     free(previous);
     eng_module_cache_release(previous_modules);

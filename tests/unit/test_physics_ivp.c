@@ -782,7 +782,7 @@ TEST(physics_ivp, sibling_worlds_keep_their_own_portals_waiters_and_registration
         ASSERT_EQ(1u, eng_place_portals(world, first)->count);
         ASSERT_TRUE(eng_rendezvous_pass(world, eng_synchro(world, gate), second));
         ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(world, root));
-        ASSERT_NULL(world->type_retirement.next);
+        ASSERT_NULL(world->type_retirement->next);
         ASSERT_EQ(0u, eng_place_portals(world, first)->count);
         wait = eng_synchro(world, gate);
         ASSERT_EQ(1u, wait->arrived.count);

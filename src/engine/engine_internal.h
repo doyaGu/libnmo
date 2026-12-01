@@ -63,7 +63,7 @@ struct nmo_engine {
     nmo_allocator_t *region_storage;
     nmo_allocator_t *runtime_allocator;
     nmo_allocator_t *host_allocator;
-    nmo_type_retirement_listener_t type_retirement;
+    nmo_type_retirement_listener_t *type_retirement;
     nmo_operation_registry_t *operations_registry;
     ENG_VEC(eng_op_lookup_t) op_lookups;
     nmo_engine_options_t options;

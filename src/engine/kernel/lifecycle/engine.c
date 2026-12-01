@@ -112,10 +112,17 @@ static nmo_status_t create_engine(nmo_document_t *document, nmo_context_t *ctx,
     engine->level_scene.objects.allocator = engine->region_storage;
     engine->shown.allocator = engine->region_storage;
     engine->object_kind_masks.allocator = engine->region_storage;
-    engine->type_retirement = (nmo_type_retirement_listener_t){
+    engine->type_retirement = nmo_alloc_zeroed_array(engine->host_allocator, 1,
+                                                     sizeof(*engine->type_retirement),
+                                                     _Alignof(nmo_type_retirement_listener_t));
+    if (engine->type_retirement == NULL) {
+        nmo_engine_destroy(engine);
+        return NMO_ERR_NOMEM;
+    }
+    *engine->type_retirement = (nmo_type_retirement_listener_t){
         .retiring = eng_retire_parameter_type, .user_data = engine,
     };
-    nmo_type_registry_listen_for_retirement(engine->types, &engine->type_retirement);
+    nmo_type_registry_listen_for_retirement(engine->types, engine->type_retirement);
     engine->operations_registry = nmo_context_get_operation_registry(ctx);
     engine->options = nmo_engine_options_default();
     if (options != NULL) {
@@ -234,7 +241,11 @@ void nmo_engine_destroy(nmo_engine_t *engine)
         nmo_object_id_t id = engine->params.data[i].id;
         if (id != 0 && !eng_destroyed(engine, id)) eng_notify_parameter_delete(engine, id);
     }
-    nmo_type_registry_stop_listening_for_retirement(engine->types, &engine->type_retirement);
+    if (engine->type_retirement != NULL) {
+        nmo_type_registry_stop_listening_for_retirement(engine->types, engine->type_retirement);
+        nmo_free(engine->host_allocator, engine->type_retirement);
+        engine->type_retirement = NULL;
+    }
     for (size_t i = 0; i < engine->params.count; i++) {
         eng_param_release_data(engine, &engine->params.data[i]);
         eng_storage_free(engine->region_storage, engine->params.data[i].runtime_name);
