@@ -137,26 +137,77 @@ static void sha256_final(sha256_ctx_t *ctx, uint8_t digest[32])
     }
 }
 
-static bool hash_file_bytes(const char *path, uint8_t digest[32], uint64_t *out_size)
+static nmo_status_t read_and_hash_file_bytes(const char *path, uint8_t **out_bytes,
+                                             size_t *out_size, uint8_t digest[32])
 {
+    *out_bytes = NULL;
+    *out_size = 0;
+
     FILE *fp = nmo_platform_fopen(path, "rb");
-    if (!fp) return false;
+    if (!fp) return NMO_ERR_CANT_READ_FILE;
+
+    size_t cap = 32768u;
+    if (fseek(fp, 0, SEEK_END) == 0) {
+        long end = ftell(fp);
+        if (end > 0 && (uint64_t)end < (uint64_t)(SIZE_MAX - 1u)) {
+            cap = (size_t)end + 1u;
+        }
+        if (fseek(fp, 0, SEEK_SET) != 0) {
+            fclose(fp);
+            return NMO_ERR_CANT_READ_FILE;
+        }
+    }
+
+    uint8_t *bytes = malloc(cap);
+    if (!bytes) {
+        fclose(fp);
+        return NMO_ERR_NOMEM;
+    }
+
     sha256_ctx_t ctx;
     sha256_init(&ctx);
-    uint8_t buf[32768];
+    size_t used = 0;
     for (;;) {
-        size_t n = fread(buf, 1u, sizeof(buf), fp);
-        if (n > 0) sha256_update(&ctx, buf, n);
-        if (n < sizeof(buf)) {
+        if (used == cap) {
+            size_t next_cap = cap <= SIZE_MAX / 2u ? cap * 2u : SIZE_MAX;
+            if (next_cap == cap) {
+                free(bytes);
+                fclose(fp);
+                return NMO_ERR_NOMEM;
+            }
+            uint8_t *grown = realloc(bytes, next_cap);
+            if (!grown) {
+                free(bytes);
+                fclose(fp);
+                return NMO_ERR_NOMEM;
+            }
+            bytes = grown;
+            cap = next_cap;
+        }
+        size_t n = fread(bytes + used, 1u, cap - used, fp);
+        if (n > 0) {
+            sha256_update(&ctx, bytes + used, n);
+            used += n;
+        }
+        if (n < cap - used) {
             bool err = ferror(fp) != 0;
             fclose(fp);
-            if (err) return false;
+            if (err) {
+                free(bytes);
+                return NMO_ERR_CANT_READ_FILE;
+            }
             break;
         }
     }
-    *out_size = ctx.total_bytes;
+
     sha256_final(&ctx, digest);
-    return true;
+    if (used == 0) {
+        free(bytes);
+        bytes = NULL;
+    }
+    *out_bytes = bytes;
+    *out_size = used;
+    return NMO_OK;
 }
 
 /* ============================================================================
@@ -345,16 +396,20 @@ nmo_status_t eng_module_cache_load(nmo_engine_module_cache_t *cache, const char 
     if (!cache || !path || !out_entry) return NMO_ERR_INVALID_ARGUMENT;
     *out_entry = NULL;
     uint8_t digest[32];
-    uint64_t file_size = 0;
-    if (!hash_file_bytes(path, digest, &file_size)) {
-        return NMO_ERR_CANT_READ_FILE;
+    uint8_t *bytes = NULL;
+    size_t byte_size = 0;
+    nmo_status_t read_status = read_and_hash_file_bytes(path, &bytes, &byte_size, digest);
+    if (read_status != NMO_OK) {
+        return read_status;
     }
+    uint64_t file_size = (uint64_t)byte_size;
     size_t bucket = digest_bucket(digest);
     nmo_platform_mutex_lock(&cache->mutex);
     for (eng_shared_module_t *it = cache->buckets[bucket]; it != NULL; it = it->next) {
         if (it->file_size == file_size && memcmp(it->digest, digest, sizeof(digest)) == 0) {
             *out_entry = it;
             nmo_platform_mutex_unlock(&cache->mutex);
+            free(bytes);
             return NMO_OK;
         }
     }
@@ -363,9 +418,12 @@ nmo_status_t eng_module_cache_load(nmo_engine_module_cache_t *cache, const char 
     nmo_load_options_t options;
     eng_file_load_setup(&cache->files, &cache->allocator, &desc, &options);
     nmo_document_t *document = NULL;
-    if (nmo_document_load_file_ex(cache->context, path, &options, &desc, &document) != NMO_OK) {
+    nmo_status_t load_status =
+        nmo_document_load_memory_ex(cache->context, bytes, byte_size, &options, &desc, &document);
+    free(bytes);
+    if (load_status != NMO_OK) {
         nmo_platform_mutex_unlock(&cache->mutex);
-        return NMO_ERR_CANT_READ_FILE;
+        return load_status == NMO_ERR_NOMEM ? NMO_ERR_NOMEM : NMO_ERR_CANT_READ_FILE;
     }
 
     eng_shared_module_t *entry = calloc(1, sizeof(*entry));

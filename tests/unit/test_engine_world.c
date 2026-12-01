@@ -830,6 +830,65 @@ TEST(engine_world, a_module_cache_keeps_its_files_without_chunks)
     nmo_engine_module_cache_destroy(cache);
     nmo_context_release(loader);
 }
+
+static bool copy_test_file_bytes(const char *src_path, const char *dst_path)
+{
+    FILE *in = fopen(src_path, "rb");
+    if (!in) return false;
+    FILE *out = fopen(dst_path, "wb");
+    if (!out) {
+        fclose(in);
+        return false;
+    }
+    uint8_t buf[8192];
+    bool ok = true;
+    for (;;) {
+        size_t n = fread(buf, 1, sizeof(buf), in);
+        if (n > 0 && fwrite(buf, 1, n, out) != n) {
+            ok = false;
+            break;
+        }
+        if (n < sizeof(buf)) {
+            if (ferror(in)) ok = false;
+            break;
+        }
+    }
+    fclose(in);
+    if (fclose(out) != 0) ok = false;
+    return ok;
+}
+
+TEST(engine_world, module_cache_hashes_and_parses_consistent_bytes)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    TEST_REQUIRE_FIXTURE("Nop.cmo");
+
+    const char *scratch_path = NMO_TEST_SCRATCH_FILE("module_cache_toctou_check.cmo");
+    ASSERT_TRUE(copy_test_file_bytes(NMO_TEST_DATA_FILE("Ballance/base.cmo"), scratch_path));
+
+    nmo_context_t *loader = nmo_context_create(&(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
+    ASSERT_NOT_NULL(loader);
+    nmo_engine_module_cache_t *cache = nmo_engine_module_cache_create(loader, NULL);
+    ASSERT_NOT_NULL(cache);
+
+    eng_shared_module_t *entry_a = NULL;
+    eng_shared_module_t *entry_a_again = NULL;
+    eng_shared_module_t *entry_b = NULL;
+    ASSERT_EQ(NMO_OK, eng_module_cache_load(cache, scratch_path, &entry_a));
+    ASSERT_EQ(NMO_OK, eng_module_cache_load(cache, scratch_path, &entry_a_again));
+    ASSERT_TRUE(entry_a == entry_a_again);
+
+    size_t base_count = nmo_object_repository_get_count(entry_a->repo);
+    ASSERT_TRUE(copy_test_file_bytes(NMO_TEST_DATA_FILE("Nop.cmo"), scratch_path));
+    ASSERT_EQ(NMO_OK, eng_module_cache_load(cache, scratch_path, &entry_b));
+    ASSERT_TRUE(entry_b != entry_a);
+    ASSERT_EQ(base_count, nmo_object_repository_get_count(entry_a->repo));
+    ASSERT_TRUE(nmo_object_repository_get_count(entry_b->repo) != base_count);
+
+    nmo_engine_module_cache_destroy(cache);
+    nmo_context_release(loader);
+    remove(scratch_path);
+}
 #endif
 
 TEST(engine_world, writes_reach_the_same_object)
@@ -1033,6 +1092,7 @@ REGISTER_TEST(engine_world, a_second_load_reads_its_outputs_with_its_ids);
     REGISTER_TEST(engine_world, a_rename_leaves_a_shared_document_alone);
     REGISTER_TEST(engine_world, a_run_leaves_the_cached_document_as_it_was);
     REGISTER_TEST(engine_world, a_module_cache_keeps_its_files_without_chunks);
+    REGISTER_TEST(engine_world, module_cache_hashes_and_parses_consistent_bytes);
     REGISTER_TEST(engine_world, objects_made_at_run_time_take_world_ids);
 #endif
     REGISTER_TEST(engine_world, writes_reach_the_same_object);
