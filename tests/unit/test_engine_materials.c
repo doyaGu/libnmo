@@ -385,11 +385,11 @@ TEST(engine_materials, set_color_key_keys_the_texture)
 
     step(&f, 1);
     ASSERT_TRUE(eng_texture_keyed(f.engine, texture));
-    ASSERT_EQ(0xffff00ffu, eng_texture(f.engine, texture)->transparent_color);
+    ASSERT_EQ(0xffff00ffu, eng_texture_transparent_color(f.engine, texture));
     /* Without a color of its own, the input's default: clear black */
     step(&f, 2);
     ASSERT_TRUE(!eng_texture_keyed(f.engine, texture));
-    ASSERT_EQ(0u, eng_texture(f.engine, texture)->transparent_color);
+    ASSERT_EQ(0u, eng_texture_transparent_color(f.engine, texture));
     fixture_end(&f);
 }
 

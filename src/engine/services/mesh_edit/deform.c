@@ -383,10 +383,10 @@ bool nmo_engine_mesh_displacement_image(nmo_engine_t *engine, nmo_object_id_t te
     *image = (nmo_engine_displacement_image_t){0};
     eng_bitmap_size(engine, bitmap, &image->width, &image->height);
     bitmap = eng_texture(engine, texture);
-    if (bitmap == NULL || bitmap->current_slot < 0) {
+    if (bitmap == NULL || eng_texture_current_slot(engine, texture) < 0) {
         return false;
     }
-    image->slot = bitmap->current_slot;
+    image->slot = eng_texture_current_slot(engine, texture);
     return eng_texture_surface(engine, bitmap, image->slot) != NULL && image->width > 0 && image->height > 0;
 }
 

@@ -17,7 +17,7 @@ int32_t nmo_engine_bitmap_slot_count(nmo_engine_t *engine, nmo_object_id_t id)
 bool nmo_engine_bitmap_set_slot(nmo_engine_t *engine, nmo_object_id_t id, int32_t slot)
 {
     eng_texture_t *bitmap = engine != NULL ? eng_texture(engine, id) : NULL;
-    return bitmap != NULL && eng_texture_set_slot(bitmap, slot);
+    return bitmap != NULL && eng_texture_set_slot(engine, bitmap, slot);
 }
 
 void nmo_engine_bitmap_use_mipmaps(nmo_engine_t *engine, nmo_object_id_t id, bool enabled)
@@ -27,15 +27,13 @@ void nmo_engine_bitmap_use_mipmaps(nmo_engine_t *engine, nmo_object_id_t id, boo
 
 void nmo_engine_bitmap_set_key_color(nmo_engine_t *engine, nmo_object_id_t id, uint32_t argb)
 {
-    eng_texture_t *bitmap = engine != NULL ? eng_texture(engine, id) : NULL;
-    if (bitmap != NULL) bitmap->transparent_color = argb;
+    if (engine != NULL && eng_texture(engine, id) != NULL) eng_texture_set_transparent_color(engine, id, argb);
 }
 
 void nmo_engine_bitmap_set_keying(nmo_engine_t *engine, nmo_object_id_t id, bool enabled)
 {
-    eng_texture_t *bitmap = engine != NULL ? eng_texture(engine, id) : NULL;
-    if (bitmap == NULL) return;
-    bitmap->transparent = enabled;
+    if (engine == NULL || eng_texture(engine, id) == NULL) return;
+    eng_texture_set_transparent(engine, id, enabled);
     eng_texture_changed(engine, id);
 }
 
@@ -205,9 +203,8 @@ void nmo_engine_bitmap_mipmaps_changed(nmo_engine_t *engine, nmo_object_id_t id)
 
 void nmo_engine_bitmap_set_transparency(nmo_engine_t *engine, nmo_object_id_t id, bool transparent)
 {
-    eng_texture_t *texture = engine != NULL ? eng_texture(engine, id) : NULL;
-    if (texture != NULL) {
-        texture->transparent = transparent;
+    if (engine != NULL && eng_texture(engine, id) != NULL) {
+        eng_texture_set_transparent(engine, id, transparent);
     }
 }
 

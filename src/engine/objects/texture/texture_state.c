@@ -91,9 +91,6 @@ eng_texture_t *eng_texture(nmo_engine_t *engine, nmo_object_id_t id)
         texture->id = id;
         texture->sprite = true;
         texture->slot_count = sprite->has_bitmap_data ? (int32_t)sprite->bitmap.slot_count : 0;
-        texture->current_slot = sprite->has_slot ? (int32_t)sprite->current_slot : 0;
-        texture->transparent = sprite->has_transparency && sprite->is_transparent;
-        texture->transparent_color = sprite->has_transparency ? sprite->transparent_color : 0u;
         return texture;
     }
     if (class_id != NMO_CID_TEXTURE) {
@@ -106,51 +103,176 @@ eng_texture_t *eng_texture(nmo_engine_t *engine, nmo_object_id_t id)
     }
     texture->id = id;
     texture->slot_count = state != NULL ? (int32_t)state->slot_count : 0;
-    texture->current_slot = state != NULL && state->has_current_slot ? state->current_slot : 0;
-    /* The file's level count (0xFF stands for every level), an old file's mipmap flag, or
-       saved levels (CKTexture::Load: SetUserMipMapMode, which uses them) */
-    texture->transparent = state != NULL && state->is_transparent;
-    texture->transparent_color = state != NULL && state->has_transparent_color ? state->transparent_color : 0u;
-    texture->mipmap_level = state == NULL ? 0 : state->mipmap_level == 0xFF ? -1 : state->mipmap_level;
-    if (state != NULL && texture->mipmap_level == 0 &&
-        ((state->has_legacy_video_format && state->legacy_use_mipmap != 0) ||
-         (state->has_user_mipmaps && state->user_mipmap_count > 0))) {
-        texture->mipmap_level = -1;
-    }
     return texture;
 }
 
-bool eng_texture_set_slot(eng_texture_t *texture, int32_t slot)
+/* The world's CKTexture of `id` (not a class derived from it); NULL for none */
+static const nmo_texture_state_t *texture_row(const nmo_engine_t *engine, nmo_object_id_t id)
+{
+    return id != 0 && !eng_destroyed(engine, id) && nmo_world_class(engine->world, id) == NMO_CID_TEXTURE
+        ? nmo_world_get(engine->world, id, NMO_CID_TEXTURE) : NULL;
+}
+
+/* The world's CKSprite of `id`, whose own settings a load copied from the sprite it shares; NULL for
+   none */
+static const nmo_sprite_state_t *sprite_row(const nmo_engine_t *engine, nmo_object_id_t id)
+{
+    return id != 0 && !eng_destroyed(engine, id) && nmo_world_class(engine->world, id) == NMO_CID_SPRITE
+        ? nmo_world_get(engine->world, id, NMO_CID_SPRITE) : NULL;
+}
+
+int32_t eng_texture_current_slot(const nmo_engine_t *engine, nmo_object_id_t id)
+{
+    const nmo_texture_state_t *texture = texture_row(engine, id);
+    if (texture != NULL) return texture->has_current_slot ? texture->current_slot : 0;
+    const nmo_sprite_state_t *sprite = sprite_row(engine, id);
+    return sprite != NULL && sprite->has_slot ? (int32_t)sprite->current_slot : 0;
+}
+
+bool eng_texture_transparent(const nmo_engine_t *engine, nmo_object_id_t id)
+{
+    const nmo_texture_state_t *texture = texture_row(engine, id);
+    if (texture != NULL) return texture->is_transparent != 0;
+    const nmo_sprite_state_t *sprite = sprite_row(engine, id);
+    return sprite != NULL && sprite->has_transparency && sprite->is_transparent;
+}
+
+uint32_t eng_texture_transparent_color(const nmo_engine_t *engine, nmo_object_id_t id)
+{
+    const nmo_texture_state_t *texture = texture_row(engine, id);
+    if (texture != NULL) return texture->has_transparent_color ? texture->transparent_color : 0u;
+    const nmo_sprite_state_t *sprite = sprite_row(engine, id);
+    return sprite != NULL && sprite->has_transparency ? sprite->transparent_color : 0u;
+}
+
+int32_t eng_texture_mipmap_level(const nmo_engine_t *engine, nmo_object_id_t id)
+{
+    /* the file's level count, 0xFF standing for every level (an old file's mipmap flag and saved
+       levels made it so as the file loaded) */
+    const nmo_texture_state_t *texture = texture_row(engine, id);
+    return texture == NULL ? 0 : texture->mipmap_level == 0xFF ? -1 : texture->mipmap_level;
+}
+
+/* A bitmap setting written: the world's state marks what a save then writes */
+typedef enum bitmap_setting { SETTING_SLOT, SETTING_TRANSPARENT, SETTING_COLOR, SETTING_MIPMAP } bitmap_setting_t;
+
+static bool set_setting(nmo_engine_t *engine, nmo_object_id_t id, bitmap_setting_t setting, int32_t value)
+{
+    if (texture_row(engine, id) != NULL) {
+        nmo_texture_state_t *texture = nmo_world_get_mut(engine->world, id, NMO_CID_TEXTURE);
+        if (texture == NULL) return false;
+        switch (setting) {
+        case SETTING_SLOT: texture->current_slot = value; break;
+        case SETTING_TRANSPARENT: texture->is_transparent = value != 0; break;
+        case SETTING_COLOR: texture->transparent_color = (uint32_t)value; break;
+        case SETTING_MIPMAP: texture->mipmap_level = value < 0 ? 0xFF : (uint8_t)(value > 0xFE ? 0xFE : value); break;
+        }
+        nmo_texture_state_settings_changed(texture);
+        return true;
+    }
+    if (sprite_row(engine, id) == NULL || setting == SETTING_MIPMAP) return false;
+    nmo_sprite_state_t *sprite = nmo_world_get_mut(engine->world, id, NMO_CID_SPRITE);
+    if (sprite == NULL) return false;
+    switch (setting) {
+    case SETTING_SLOT:
+        sprite->current_slot = (uint32_t)value;
+        sprite->has_slot = true;
+        break;
+    case SETTING_TRANSPARENT:
+    case SETTING_COLOR:
+        if (!sprite->has_transparency) {
+            sprite->is_transparent = false;
+            sprite->transparent_color = 0u;
+        }
+        if (setting == SETTING_TRANSPARENT) sprite->is_transparent = value != 0;
+        else sprite->transparent_color = (uint32_t)value;
+        sprite->has_transparency = true;
+        break;
+    default:
+        break;
+    }
+    return true;
+}
+
+bool eng_texture_set_slot(nmo_engine_t *engine, eng_texture_t *texture, int32_t slot)
 {
     if (slot < 0 || slot >= texture->slot_count) {
         return false;
     }
-    texture->current_slot = slot;
-    return true;
+    return set_setting(engine, texture->id, SETTING_SLOT, slot);
+}
+
+bool eng_texture_set_transparent(nmo_engine_t *engine, nmo_object_id_t id, bool transparent)
+{
+    return set_setting(engine, id, SETTING_TRANSPARENT, transparent ? 1 : 0);
+}
+
+bool eng_texture_set_transparent_color(nmo_engine_t *engine, nmo_object_id_t id, uint32_t argb)
+{
+    return set_setting(engine, id, SETTING_COLOR, (int32_t)argb);
 }
 
 void eng_texture_use_mipmap(nmo_engine_t *engine, nmo_object_id_t id, int32_t use)
 {
-    eng_texture_t *texture = eng_texture(engine, id);
-    if (texture != NULL) {
-        texture->mipmap_level = use == 1 || use < 0 ? -1 : use > 1 ? use : 0;
+    if (eng_texture(engine, id) != NULL) {
+        set_setting(engine, id, SETTING_MIPMAP, use == 1 || use < 0 ? -1 : use > 1 ? use : 0);
     }
 }
 
 int32_t nmo_engine_texture_current_slot(const nmo_engine_t *engine, nmo_object_id_t texture_id)
 {
-    for (size_t i = 0; engine != NULL && i < engine->textures.textures.count; i++) {
-        if (engine->textures.textures.data[i].id == texture_id) {
-            return engine->textures.textures.data[i].current_slot;
+    return engine != NULL ? eng_texture_current_slot(engine, texture_id) : 0;
+}
+
+/* A module's bitmaps loaded, as CK's loads leave them: a sprite sharing another's bitmap takes its
+   transparency and current slot (CKSprite::Load: CopySpriteData, its own sections unread), and a
+   texture with saved mipmap levels uses every level (CKTexture::Load: SetUserMipMapMode) */
+static nmo_status_t textures_loaded(nmo_engine_t *engine, void *manager_state, const eng_range_t *range)
+{
+    (void)manager_state;
+    nmo_world_query_desc_t sprites = eng_range_query(engine, range, NMO_CID_SPRITE, false);
+    nmo_object_id_t *ids = NULL;
+    size_t count = nmo_world_collect(engine->world, &sprites, &ids);
+    for (size_t i = 0; i < count; i++) {
+        const nmo_sprite_state_t *own = sprite_row(engine, ids[i]);
+        const nmo_sprite_state_t *source = own != NULL && own->has_sprite_ref ? eng_sprite_bitmap_state(engine, ids[i]) : NULL;
+        if (source == NULL || source == own) continue;
+        const bool has_transparency = source->has_transparency, is_transparent = source->is_transparent;
+        const uint32_t color = source->transparent_color, slot = source->current_slot;
+        const bool has_slot = source->has_slot;
+        if (own->has_transparency == has_transparency && own->is_transparent == is_transparent &&
+            own->transparent_color == color && own->has_slot == has_slot && own->current_slot == slot) {
+            continue;
         }
+        nmo_sprite_state_t *written = nmo_world_get_mut(engine->world, ids[i], NMO_CID_SPRITE);
+        if (written == NULL) {
+            free(ids);
+            return NMO_ERR_NOMEM;
+        }
+        written->has_transparency = has_transparency;
+        written->is_transparent = is_transparent;
+        written->transparent_color = color;
+        written->has_slot = has_slot;
+        written->current_slot = slot;
     }
-    nmo_world_row_t object_row;
-    nmo_world_resolve((engine != NULL) ? engine->world : NULL, texture_id, &object_row);
-    const nmo_texture_state_t *state =
-        object_row.class_id == NMO_CID_TEXTURE
-            ? nmo_world_row_get(&object_row, NMO_CID_TEXTURE)
-            : NULL;
-    return state != NULL && state->has_current_slot ? state->current_slot : 0;
+    free(ids);
+    nmo_world_query_desc_t textures = eng_range_query(engine, range, NMO_CID_TEXTURE, false);
+    count = nmo_world_collect(engine->world, &textures, &ids);
+    for (size_t i = 0; i < count; i++) {
+        const nmo_texture_state_t *state = texture_row(engine, ids[i]);
+        if (state == NULL || state->mipmap_level != 0 || !state->has_user_mipmaps || state->user_mipmap_count == 0) {
+            continue;
+        }
+        nmo_texture_state_t *written = nmo_world_get_mut(engine->world, ids[i], NMO_CID_TEXTURE);
+        if (written == NULL) {
+            free(ids);
+            return NMO_ERR_NOMEM;
+        }
+        written->mipmap_level = 0xFF;
+        nmo_texture_state_settings_changed(written);
+    }
+    free(ids);
+    return NMO_OK;
 }
 
 /*
@@ -258,9 +380,7 @@ bool eng_copy_texture(nmo_engine_t *engine, nmo_object_id_t original, nmo_object
     }
     if (source == NULL || source->movie) return true;
     eng_texture_t staged = {
-        .id = copy, .slot_count = source->slot_count, .current_slot = source->current_slot,
-        .mipmap_level = source->mipmap_level, .transparent = source->transparent,
-        .transparent_color = source->transparent_color, .user_levels = source->user_levels,
+        .id = copy, .slot_count = source->slot_count, .user_levels = source->user_levels,
         .sprite = source->sprite,
     };
     for (size_t i = 0; i < source->files.count; i++) {
@@ -330,16 +450,9 @@ static nmo_status_t textures_copy_values(nmo_engine_t *engine, nmo_object_id_t o
 
 const eng_manager_desc_t eng_textures_desc = {
     .name = "textures",
+    .objects_loaded = textures_loaded,
     .destroy = free_textures,
 };
-
-bool eng_texture_transparent(const nmo_engine_t *engine, nmo_object_id_t id)
-{
-    for (size_t i = 0; i < engine->textures.textures.count; i++) {
-        if (engine->textures.textures.data[i].id == id) return engine->textures.textures.data[i].transparent;
-    }
-    return false;
-}
 
 void eng_textures_flushed(nmo_engine_t *engine)
 {

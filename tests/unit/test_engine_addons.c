@@ -185,11 +185,11 @@ TEST(engine_addons, water_texture_steps_the_older_slot_and_swaps)
     ASSERT_NOT_NULL(now);
     memset(&now->rgba[4u * (1u * 4u + 1u)], 200, 4u); /* (1, 1) */
     ASSERT_NOT_NULL(filled(&f, water, 1, 4, 4, 0));
-    eng_texture(f.engine, water)->current_slot = 0;
+    ASSERT_TRUE(eng_texture_set_slot(f.engine, eng_texture(f.engine, water), 0));
 
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
     eng_texture_t *texture = eng_texture(f.engine, water);
-    ASSERT_EQ(1, texture->current_slot);
+    ASSERT_EQ(1, eng_texture_current_slot(f.engine, water));
     eng_surface_t *older = eng_texture_surface(f.engine, texture, 1);
     /* inside: the rounded means of (0, 0) and (200, 0) averaged, doubled: 100; the top row
        sums its four neighbours to a quarter: 50, doubled */

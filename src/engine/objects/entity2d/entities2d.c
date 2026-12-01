@@ -610,9 +610,10 @@ static void eng_render_2d(nmo_engine_t *engine, const render_nodes_t *nodes, siz
             draw->background = (entity->flags & CK_2DENTITY_BACKGROUND) != 0;
             /* transparent: blended and alpha tested; opaque otherwise */
             draw->blend = true;
-            draw->source_blend = sprite->transparent ? VXBLEND_SRCALPHA : VXBLEND_ONE;
-            draw->dest_blend = sprite->transparent ? VXBLEND_INVSRCALPHA : VXBLEND_ZERO;
-            draw->alpha_test = sprite->transparent;
+            const bool keyed = eng_texture_transparent(engine, id);
+            draw->source_blend = keyed ? VXBLEND_SRCALPHA : VXBLEND_ONE;
+            draw->dest_blend = keyed ? VXBLEND_INVSRCALPHA : VXBLEND_ZERO;
+            draw->alpha_test = keyed;
         }
     } else if (!clipped && visible && material != 0 && eng_push_draw(engine, &draw)) {
         const nmo_material_state_t *shade = eng_material(engine, material);

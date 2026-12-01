@@ -32,16 +32,14 @@ typedef struct eng_surface {
     uint8_t *rgba;
 } eng_surface_t;
 
+/* A texture's or sprite's bitmap as the module keeps it: its slots' run time images and files and
+   its movie. Its settings (current slot, transparency, mipmap level) are the world's. */
 typedef struct eng_texture {
     nmo_object_id_t id;
     int32_t slot_count;
-    int32_t current_slot;
     bool movie;
     eng_movie_t *movie_reader; /* Movie Load's movie; NULL when it cannot be decoded */
     ENG_VEC(char *) files; /* the file each slot was loaded from at run time (LoadImage); NULL: the file's */
-    int32_t mipmap_level;  /* CKTexture's: 0 none, -1 as many as the size gives, else that many */
-    bool transparent;            /* CKBitmapData::IsTransparent */
-    uint32_t transparent_color;  /* ARGB; its pixels are clear when transparent */
     /* Each slot's image once a block wrote or sized it (rgba NULL: the file's) */
     ENG_VEC(eng_surface_t) surfaces;
     /* The user mipmap levels blocks set (CKTexture::SetUserMipMapMode); the file's otherwise */
@@ -60,8 +58,16 @@ typedef struct eng_textures {
     uint32_t image_version;
     uint32_t flush_generation;         /* bumped when the host has to upload every texture again */
 } eng_textures_t;
-/* Whether texture `id` is drawn transparent; false for no such texture */
+/* The bitmap settings of texture or sprite `id` as the world keeps them (0 or false for neither):
+   CKBitmapData::GetCurrentSlot, IsTransparent (drawn keyed), GetTransparentColor (ARGB) and
+   CKTexture's mipmap level (0 none, -1 as many as the size gives, else that many) */
+int32_t eng_texture_current_slot(const nmo_engine_t *engine, nmo_object_id_t id);
 bool eng_texture_transparent(const nmo_engine_t *engine, nmo_object_id_t id);
+uint32_t eng_texture_transparent_color(const nmo_engine_t *engine, nmo_object_id_t id);
+int32_t eng_texture_mipmap_level(const nmo_engine_t *engine, nmo_object_id_t id);
+/* CKBitmapData::SetTransparent and SetTransparentColor; false for neither a texture nor a sprite */
+bool eng_texture_set_transparent(nmo_engine_t *engine, nmo_object_id_t id, bool transparent);
+bool eng_texture_set_transparent_color(nmo_engine_t *engine, nmo_object_id_t id, uint32_t argb);
 /* nmo_engine_flush_textures(): every texture goes to the host again */
 void eng_textures_flushed(nmo_engine_t *engine);
 /* The engine's state of the bitmap of texture or sprite `id`, made the first time; NULL
@@ -71,7 +77,7 @@ eng_texture_t *eng_texture(nmo_engine_t *engine, nmo_object_id_t id);
    one's), empty for a sprite without; false when `id` is neither. */
 bool eng_bitmap_view(const nmo_engine_t *engine, nmo_object_id_t id, nmo_bitmap_slots_t *out);
 /* CKBitmapData::SetCurrentSlot: false (nothing done) for a slot it does not have */
-bool eng_texture_set_slot(eng_texture_t *texture, int32_t slot);
+bool eng_texture_set_slot(nmo_engine_t *engine, eng_texture_t *texture, int32_t slot);
 /* CKTexture::UseMipmap: 1 or less than 0 for all the levels, more than 1 that many, 0 none */
 void eng_texture_use_mipmap(nmo_engine_t *engine, nmo_object_id_t id, int32_t use);
 /*

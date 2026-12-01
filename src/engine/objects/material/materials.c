@@ -295,14 +295,7 @@ static void material_store(nmo_engine_t *engine, nmo_object_id_t id, const nmo_e
 
 bool eng_texture_keyed(const nmo_engine_t *engine, nmo_object_id_t texture)
 {
-    if (texture != 0 && eng_texture_transparent(engine, texture)) return true;
-    nmo_world_row_t object_row;
-    nmo_world_resolve(engine->world, texture, &object_row);
-    const nmo_texture_state_t *state =
-        object_row.class_id == NMO_CID_TEXTURE
-            ? nmo_world_row_get(&object_row, NMO_CID_TEXTURE)
-            : NULL;
-    return state != NULL && state->is_transparent;
+    return eng_texture_transparent(engine, texture);
 }
 
 /* RCKMaterial::SetAsCurrent leaves its own alpha test unset when the texture tests alpha */

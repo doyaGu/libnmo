@@ -1747,8 +1747,8 @@ static nmo_status_t op_get_current_sprite(nmo_engine_t *engine, eng_param_t *src
 {
     (void)src2;
     nmo_object_id_t id = param_object_of_class(engine, src1, NMO_CID_SPRITE);
-    const eng_texture_t *sprite = id != 0 ? eng_texture(engine, id) : NULL;
-    return sprite != NULL ? write_u32(engine, out, (uint32_t)sprite->current_slot) : NMO_OK;
+    return id != 0 && eng_texture(engine, id) != NULL
+        ? write_u32(engine, out, (uint32_t)eng_texture_current_slot(engine, id)) : NMO_OK;
 }
 
 /* CKIdGetObjectTypeObject: the class, 0 for no object */

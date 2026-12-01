@@ -203,7 +203,7 @@ TEST(engine_sprites, set_rectangles_and_change_sprite_slot_pick_what_the_sprite_
     eng_texture_t *bitmap = eng_texture(f.engine, sprite);
     ASSERT_NOT_NULL(bitmap);
     ASSERT_EQ(2, bitmap->slot_count);
-    ASSERT_EQ(1, bitmap->current_slot);
+    ASSERT_EQ(1, eng_texture_current_slot(f.engine, sprite));
     nmo_engine_frame_t frame;
     ASSERT_EQ(NMO_OK, nmo_engine_render_frame(f.engine, &frame));
     const nmo_engine_draw_t *draw = quad_of(&frame, sprite);
@@ -370,7 +370,7 @@ TEST(engine_sprites, sprite_multi_angle_stands_a_keyed_3d_sprite_in_for_its_owne
     ASSERT_NOT_NULL(sprite);
     ASSERT_EQ((uint32_t)VXSPRITE3D_YROTATE, sprite->mode);
     ASSERT_FLOAT_EQ(2.0f, sprite->box_max.x - sprite->box_min.x, 1e-6f);
-    ASSERT_TRUE(eng_texture(f.engine, front)->transparent); /* Transparent TRUE, black key */
+    ASSERT_TRUE(eng_texture_transparent(f.engine, front)); /* Transparent TRUE, black key */
     fixture_end(&f);
 }
 

@@ -109,7 +109,7 @@ void nmo_engine_block_combine_bitmap(nmo_engine_block_t *b, nmo_object_id_t targ
     nmo_engine_block_get_input_value(b, filter_input, filter, sizeof(filter));
     nmo_object_id_t color = nmo_engine_block_get_input_object(b, color_input);
     eng_texture_t *color_texture = color != 0 ? eng_texture(engine, color) : NULL;
-    eng_surface_t *in = color_texture != NULL ? eng_texture_surface(engine, color_texture, color_texture->current_slot) : NULL;
+    eng_surface_t *in = color_texture != NULL ? eng_texture_surface(engine, color_texture, -1) : NULL;
     if (out != NULL && in != NULL && in->rgba != NULL && in->width == out->width && in->height == out->height) {
         size_t count = (size_t)out->width * (size_t)out->height;
         if (filter[0] == 1.0f && filter[1] == 1.0f && filter[2] == 1.0f && filter[3] == 1.0f) {
@@ -160,7 +160,7 @@ void nmo_engine_bitmap_ripple(nmo_engine_t *engine, nmo_object_id_t target,
 {
     eng_texture_t *texture = eng_texture(engine, target);
     if (texture == NULL) return;
-    int32_t current = texture->current_slot, other = (current - 1) & 1;
+    int32_t current = eng_texture_current_slot(engine, target), other = (current - 1) & 1;
     eng_surface_t *now = eng_texture_surface(engine, texture, current);
     eng_surface_t *older = eng_texture_surface(engine, texture, other);
     if (now == NULL || older == NULL || now->rgba == NULL || older->rgba == NULL || now->width != older->width ||
@@ -186,7 +186,7 @@ void nmo_engine_bitmap_ripple(nmo_engine_t *engine, nmo_object_id_t target,
             }
         }
     }
-    texture->current_slot = other;
+    eng_texture_set_slot(engine, texture, other);
     eng_texture_changed(engine, target);
 }
 
@@ -275,7 +275,7 @@ bool nmo_engine_bitmap_open_movie(nmo_engine_t *engine, nmo_object_id_t target, 
 
     texture->movie = true;
     texture->slot_count = frames;
-    texture->current_slot = 0;
+    eng_texture_set_slot(engine, texture, 0);
     eng_movie_close(texture->movie_reader);
     texture->movie_reader = eng_movie_open(engine, path);
     eng_texture_changed(engine, texture->id);

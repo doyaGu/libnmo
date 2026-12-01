@@ -1548,6 +1548,25 @@ static nmo_status_t nmo_texture_serialize_internal(
  
 NMO_DEFINE_OBJECT_PREPARE_VIA_VALIDATE(nmo_texture)
 
+void nmo_texture_state_settings_changed(nmo_texture_state_t *state)
+{
+    if (state == NULL) return;
+    const bool legacy = state->has_legacy_video_format || state->has_legacy_save_format ||
+        (!state->has_oldtexonly &&
+         (state->has_transparent_color || state->is_transparent || state->has_current_slot));
+    if (legacy) {
+        /* the older layout: a mipmap flag, and the transparency and slot sections */
+        if (state->mipmap_level != 0u) state->mipmap_level = UINT8_MAX;
+        if (state->has_legacy_video_format) state->legacy_use_mipmap = state->mipmap_level != 0u;
+        state->has_transparent_color = 1;
+        state->has_current_slot = 1;
+        return;
+    }
+    state->has_oldtexonly = 1;
+    state->has_transparent_color = 1;
+    state->has_current_slot = state->slot_count > 1u || state->current_slot != 0;
+}
+
 nmo_status_t nmo_texture_remap_dependencies(
     void *instance,
     const nmo_type_descriptor_t *type,

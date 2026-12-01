@@ -51,7 +51,7 @@ bool nmo_engine_queue_texture_view(nmo_engine_t *engine, nmo_object_id_t target,
         request.view.has_fov = true;
         request.view.fov = 3.14159265358979f / 2.0f;
         bool face_by_face = view->face_by_face;
-        int32_t current = texture->current_slot;
+        int32_t current = eng_texture_current_slot(engine, texture->id);
         for (int32_t face = 0; face < 6; face++) {
             if (face_by_face && face != current) {
                 continue;
@@ -69,7 +69,7 @@ bool nmo_engine_queue_texture_view(nmo_engine_t *engine, nmo_object_id_t target,
             eng_visuals_request_pass(engine, &request);
         }
         if (face_by_face) {
-            eng_texture_set_slot(texture, (current + 1) % 6);
+            eng_texture_set_slot(engine, texture, (current + 1) % 6);
         }
         return true;
     }

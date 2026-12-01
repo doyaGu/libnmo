@@ -33,10 +33,10 @@ bool nmo_engine_texture_dimensions(nmo_engine_t *engine, nmo_object_id_t id,
     eng_texture_t *runtime = eng_texture(engine, id);
     if (texture == NULL) return false;
     int32_t width = texture->reader_width, height = texture->reader_height;
-    if (runtime != NULL && runtime->current_slot >= 0 &&
-        (uint32_t)runtime->current_slot < texture->slot_count && texture->raw_slots != NULL) {
-        width = texture->raw_slots[runtime->current_slot].width;
-        height = texture->raw_slots[runtime->current_slot].height;
+    const int32_t current = eng_texture_current_slot(engine, id);
+    if (runtime != NULL && current >= 0 && (uint32_t)current < texture->slot_count && texture->raw_slots != NULL) {
+        width = texture->raw_slots[current].width;
+        height = texture->raw_slots[current].height;
     }
     if (out_width != NULL) *out_width = width;
     if (out_height != NULL) *out_height = height;
@@ -144,12 +144,12 @@ static uint8_t *eng_decode_slot(nmo_engine_t *engine, const nmo_bitmap_slots_t *
 }
 
 /* CKBitmapData's transparent color (black unless set): those pixels are clear */
-static void eng_key_image(const eng_texture_t *texture, uint8_t *rgba, int w, int h)
+static void eng_key_image(const nmo_engine_t *engine, const eng_texture_t *texture, uint8_t *rgba, int w, int h)
 {
-    if (!texture->transparent || rgba == NULL) {
+    if (!eng_texture_transparent(engine, texture->id) || rgba == NULL) {
         return;
     }
-    uint32_t key = texture->transparent_color;
+    uint32_t key = eng_texture_transparent_color(engine, texture->id);
     uint8_t r = (uint8_t)(key >> 16), g = (uint8_t)(key >> 8), b = (uint8_t)key;
     size_t count = (size_t)w * (size_t)h;
     for (size_t i = 0; i < count; i++) {
@@ -230,7 +230,7 @@ static void eng_slot_image(nmo_engine_t *engine, const nmo_bitmap_slots_t *state
     if (image->rgba != NULL) {
         image->width = w;
         image->height = h;
-        eng_key_image(slots, image->rgba, w, h);
+        eng_key_image(engine, slots, image->rgba, w, h);
     }
 }
 
@@ -246,7 +246,7 @@ bool nmo_engine_texture_image(nmo_engine_t *engine, nmo_object_id_t texture,
         return false;
     }
     const nmo_bitmap_slots_t *state = &bitmap;
-    int32_t slot = slots->current_slot;
+    int32_t slot = eng_texture_current_slot(engine, texture);
     eng_image_t *image = eng_find_image(engine, texture);
     if (image == NULL) {
         if (!ENG_RUNTIME_PUSH(engine, engine->textures.images, image)) {
@@ -267,7 +267,7 @@ bool nmo_engine_texture_image(nmo_engine_t *engine, nmo_object_id_t texture,
     out->height = image->height;
     out->rgba = image->rgba;
     out->version = image->version;
-    out->mipmapped = slots->mipmap_level != 0;
+    out->mipmapped = eng_texture_mipmap_level(engine, texture) != 0;
     return image->rgba != NULL;
 }
 
@@ -317,7 +317,7 @@ bool nmo_engine_texture_face_image(nmo_engine_t *engine, nmo_object_id_t texture
     out->height = image->height;
     out->rgba = image->rgba;
     out->version = image->version;
-    out->mipmapped = slots->mipmap_level != 0;
+    out->mipmapped = eng_texture_mipmap_level(engine, texture) != 0;
     return image->rgba != NULL;
 }
 
@@ -335,7 +335,7 @@ static eng_surface_t *eng_surface_entry(nmo_engine_t *engine, eng_texture_t *tex
 
 eng_surface_t *eng_texture_surface(nmo_engine_t *engine, eng_texture_t *texture, int32_t slot)
 {
-    slot = slot < 0 ? texture->current_slot : slot;
+    slot = slot < 0 ? eng_texture_current_slot(engine, texture->id) : slot;
     if (slot < 0 || slot >= texture->slot_count || texture->movie) {
         return NULL;
     }
@@ -402,8 +402,9 @@ bool eng_texture_create(nmo_engine_t *engine, eng_texture_t *texture, int32_t wi
     if (slot >= texture->slot_count) {
         texture->slot_count = slot + 1;
     }
-    if (texture->current_slot < 0 || texture->current_slot >= texture->slot_count) {
-        texture->current_slot = slot;
+    const int32_t current = eng_texture_current_slot(engine, texture->id);
+    if (current < 0 || current >= texture->slot_count) {
+        eng_texture_set_slot(engine, texture, slot);
     }
     /* Another size drops the user mipmap levels (RCKTexture::Create) */
     if (w != width || h != height) {
@@ -745,7 +746,7 @@ bool nmo_engine_texture_user_mipmap(nmo_engine_t *engine, nmo_object_id_t textur
         /* RCKTexture::Restore keys the levels as it keys the image */
         const eng_texture_t *keys = eng_texture(engine, texture);
         if (keys != NULL) {
-            eng_key_image(keys, rgba, w, h);
+            eng_key_image(engine, keys, rgba, w, h);
         }
     }
     out->width = image->width;

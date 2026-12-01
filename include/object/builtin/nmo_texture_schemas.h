@@ -266,6 +266,19 @@ NMO_API uint32_t nmo_texture_effective_desired_video_format(
     const nmo_texture_state_t *state);
 
 /**
+ * @brief Mark the sections a save writes after a change to the settings.
+ *
+ * Call it once `is_transparent`, `transparent_color`, `current_slot` or
+ * `mipmap_level` changed. A state of the newer layout keeps them in the
+ * packed block (CK_STATESAVE_OLDTEXONLY), present as RCKTexture::Save writes
+ * it: the transparent color always, the current slot with more than one slot
+ * (or when it is not the first).
+ * A state of the older layout keeps its separate sections, the transparency
+ * and current slot then written and the mipmap flag following the level.
+ */
+NMO_API void nmo_texture_state_settings_changed(nmo_texture_state_t *state);
+
+/**
  * @}
  */
 
