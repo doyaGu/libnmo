@@ -300,7 +300,8 @@ static void vertex_render_transparent(nmo_engine_t *engine, nmo_object_id_t targ
 {
     eng_mesh_copy_t *copy = eng_mesh_copy(engine, nmo_engine_entity_mesh_id(engine, target));
     if (copy != NULL) {
-        copy->flags = transparent ? copy->flags | VXMESH_FORCETRANSPARENCY : copy->flags & ~(uint32_t)VXMESH_FORCETRANSPARENCY;
+        eng_mesh_set_flags(engine, copy->mesh, transparent ? VXMESH_FORCETRANSPARENCY : 0u,
+                           transparent ? 0u : VXMESH_FORCETRANSPARENCY);
         copy->version = eng_mesh_next_version(engine);
     }
 }

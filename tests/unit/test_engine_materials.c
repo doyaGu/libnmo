@@ -308,9 +308,9 @@ TEST(engine_materials, set_material_replaces_then_applies_and_mesh_flags_follow)
     ASSERT_EQ(second, nmo_engine_mesh_material(f.engine, mesh, 1));
     ASSERT_TRUE(!desc.wrap_u && desc.wrap_v);
     ASSERT_TRUE(desc.prelit);
-    const eng_mesh_copy_t *copy = eng_mesh_copy_find(f.engine, mesh);
-    ASSERT_NOT_NULL(copy);
-    ASSERT_TRUE((copy->flags & VXMESH_FORCETRANSPARENCY) != 0);
+    const nmo_mesh_state_t *state = eng_mesh_state(f.engine, mesh); /* the world's */
+    ASSERT_NOT_NULL(state);
+    ASSERT_TRUE((state->flags & VXMESH_FORCETRANSPARENCY) != 0);
 
     step(&f, 2);
     ASSERT_TRUE(nmo_engine_mesh(f.engine, mesh, &desc));

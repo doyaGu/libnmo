@@ -348,9 +348,9 @@ TEST(engine_visuals, make_transparent_blends_the_materials_and_marks_the_meshes)
     ASSERT_EQ(VXBLEND_SRCALPHA, desc.source_blend);
     ASSERT_EQ(VXBLEND_INVSRCALPHA, desc.dest_blend);
     ASSERT_FLOAT_EQ(0.25f, desc.diffuse[3], 0.0f);
-    eng_mesh_copy_t *copy = eng_mesh_copy_find(f.engine, mesh);
-    ASSERT_NOT_NULL(copy);
-    ASSERT_TRUE((copy->flags & VXMESH_FORCETRANSPARENCY) != 0);
+    const nmo_mesh_state_t *state = eng_mesh_state(f.engine, mesh); /* the world's */
+    ASSERT_NOT_NULL(state);
+    ASSERT_TRUE((state->flags & VXMESH_FORCETRANSPARENCY) != 0);
     fixture_end(&f);
 }
 

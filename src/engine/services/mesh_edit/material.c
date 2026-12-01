@@ -30,7 +30,7 @@ bool nmo_engine_entity_set_prelit_colors(nmo_engine_t *engine, nmo_object_id_t e
             colors[v] = diffuse;
             speculars[v] = specular;
         }
-        mesh->prelit = true;
+        eng_mesh_set_flags(engine, mesh->mesh, VXMESH_PRELITMODE, 0);
         mesh->version = eng_mesh_next_version(engine);
     }
     return true;
@@ -55,7 +55,7 @@ void nmo_engine_mesh_set_flag(nmo_engine_t *engine, nmo_object_id_t mesh, uint32
 {
     eng_mesh_copy_t *copy = engine != NULL ? eng_mesh_copy(engine, mesh) : NULL;
     if (copy == NULL) return;
-    copy->flags = enabled ? copy->flags | flag : copy->flags & ~flag;
+    eng_mesh_set_flags(engine, mesh, enabled ? flag : 0u, enabled ? 0u : flag);
     copy->version = eng_mesh_next_version(engine);
 }
 

@@ -311,7 +311,7 @@ void nmo_engine_block_update_projected_shadow(nmo_engine_block_t *b, nmo_object_
         size_t stride = 2u * sizeof(float);
         int32_t count = ch->uvs != NULL ? mesh.vertex_count : 0;
         float *uvs = (float *)ch->uvs;
-        nmo_face_t *faces = eng_mesh_copy_faces(engine, copy);
+        nmo_face_t *faces = eng_mesh_faces_mut(engine, copy->mesh);
         uint32_t *flags = count > 0 ? (uint32_t *)calloc((size_t)count, sizeof(uint32_t)) : NULL;
         if (uvs == NULL || flags == NULL) {
             free(flags);

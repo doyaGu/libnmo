@@ -111,7 +111,7 @@ static bool object_shape(nmo_engine_t *engine, nmo_object_id_t id, const nmo_ver
     *vertices = copy != NULL && copy->vertices != NULL ? copy->vertices : mesh_state->vertices;
     *vertex_count = mesh_state->vertex_count;
     *indices = mesh_state->face_vertex_indices;
-    *faces = copy != NULL ? eng_mesh_copy_faces(engine, copy) : mesh_state->faces;
+    *faces = mesh_state->faces;
     *face_count = mesh_state->face_count;
     return *vertices != NULL && *faces != NULL;
 }

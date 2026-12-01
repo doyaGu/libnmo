@@ -351,7 +351,7 @@ int32_t nmo_engine_block_prepare_cel_shading(nmo_engine_block_t *b, const float 
     copy->channels.data[channel].dest_blend = VXBLEND_ZERO;
     copy->channels.data[channel].lit = true;
     /* Smooth normals: the face normals of the faces with a vertex at the same place */
-    const nmo_face_t *faces = copy->faces != NULL ? copy->faces : state->faces;
+    const nmo_face_t *faces = state->faces;
     nmo_vector_t *normals = (nmo_vector_t *)calloc(count > 0 ? count : 1, sizeof(*normals));
     for (uint32_t v = 0; normals != NULL && v < count; v++) {
         const nmo_vector_t *p = &copy->vertices[v].position;

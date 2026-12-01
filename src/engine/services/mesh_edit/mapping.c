@@ -236,7 +236,7 @@ static void map_planar_uv(nmo_engine_t *engine, eng_mesh_copy_t *copy, const uv_
         }
     }
     nmo_engine_mesh_t desc;
-    nmo_face_t *faces = clips != NULL ? eng_mesh_copy_faces(engine, copy) : NULL;
+    nmo_face_t *faces = clips != NULL ? eng_mesh_faces_mut(engine, copy->mesh) : NULL;
     if (faces != NULL && channel < 16 && nmo_engine_mesh(engine, copy->mesh, &desc)) {
         /* The mapper's Z axis in the target's space (CK3dEntity::InverseTransformVector) */
         eng_vector_t z = {0.0f, 0.0f, 1.0f}, mapper;

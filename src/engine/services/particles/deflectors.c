@@ -372,11 +372,8 @@ static bool hit_object(nmo_engine_t *engine, int32_t at, const float prev[3], co
     if (!fields->smooth) {
         nmo_object_id_t id = engine->entities.data[at].id;
         nmo_object_id_t mesh = nmo_engine_entity_mesh_id(engine, id);
-        eng_mesh_copy_t *copy = mesh != 0 ? eng_mesh_copy_find(engine, mesh) : NULL;
-        const nmo_mesh_state_t *mesh_state =
-            copy == NULL ? nmo_world_get(engine->world, mesh, NMO_CID_MESH) : NULL;
-        const nmo_face_t *faces = copy != NULL ? eng_mesh_copy_faces(engine, copy)
-                                               : mesh_state != NULL ? mesh_state->faces : NULL;
+        const nmo_mesh_state_t *mesh_state = mesh != 0 ? nmo_world_get(engine->world, mesh, NMO_CID_MESH) : NULL;
+        const nmo_face_t *faces = mesh_state != NULL ? mesh_state->faces : NULL;
         if (faces != NULL) {
             local_normal = (eng_vector_t){faces[ray.face].normal.x, faces[ray.face].normal.y, faces[ray.face].normal.z};
         }

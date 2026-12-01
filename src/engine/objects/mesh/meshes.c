@@ -33,8 +33,6 @@ void eng_release_mesh_copy(eng_mesh_copy_t *copy)
     eng_storage_free(copy->storage, copy->speculars);
     for (size_t c = 0; c < copy->channels.count; c++) eng_storage_free(copy->storage, (void *)copy->channels.data[c].uvs);
     eng_storage_free(copy->storage, copy->channels.data);
-    eng_storage_free(copy->storage, copy->faces);
-    eng_storage_free(copy->storage, copy->groups);
 }
 
 nmo_object_id_t nmo_engine_entity_mesh_id(const nmo_engine_t *engine, nmo_object_id_t entity)
@@ -89,8 +87,6 @@ static eng_mesh_copy_t *eng_make_mesh_copy(nmo_engine_t *engine, nmo_object_id_t
     copy->storage = engine->region_storage;
     copy->mesh = mesh;
     copy->vertices = vertices;
-    copy->prelit = (state->flags & VXMESH_PRELITMODE) != 0;
-    copy->flags = state->flags;
     copy->version = eng_mesh_next_version(engine);
     /* The file's channels: a channel without UVs of its own uses the mesh's (VXCHANNEL_SAMEUV) */
     for (uint32_t c = 0; c < state->material_channel_count; c++) {
@@ -178,23 +174,16 @@ bool eng_copy_mesh_values(nmo_engine_t *engine, nmo_object_id_t original, nmo_ob
     if (source == NULL) return true;
     const nmo_mesh_state_t *state = eng_mesh_state(engine, original);
     if (state == NULL) return false;
-    size_t vertices = state->vertex_count, faces = state->face_count;
+    size_t vertices = state->vertex_count;
     eng_mesh_copy_t staged = {
-        .storage = engine->region_storage, .mesh = copy, .prelit = source->prelit, .geometry_changed = source->geometry_changed,
-        .bary_center = source->bary_center, .radius = source->radius, .flags = source->flags,
-        .group_count = source->group_count,
+        .storage = engine->region_storage, .mesh = copy, .geometry_changed = source->geometry_changed,
+        .bary_center = source->bary_center, .radius = source->radius,
     };
     staged.vertices = copy_mesh_buffer(engine->region_storage, source->vertices, vertices, sizeof(*staged.vertices));
     staged.colors = copy_mesh_buffer(engine->region_storage, source->colors, vertices, sizeof(*staged.colors));
     staged.speculars = copy_mesh_buffer(engine->region_storage, source->speculars, vertices, sizeof(*staged.speculars));
-    staged.faces = copy_mesh_buffer(engine->region_storage, source->faces, faces, sizeof(*staged.faces));
-    if (source->group_count > 0) {
-        staged.groups = copy_mesh_buffer(engine->region_storage, source->groups, (size_t)source->group_count, sizeof(*staged.groups));
-    }
-    if ((vertices > 0 && (staged.vertices == NULL || (source->colors != NULL && staged.colors == NULL) ||
-                          (source->speculars != NULL && staged.speculars == NULL))) ||
-        (faces > 0 && source->faces != NULL && staged.faces == NULL) ||
-        (source->group_count > 0 && source->groups != NULL && staged.groups == NULL)) goto fail;
+    if (vertices > 0 && (staged.vertices == NULL || (source->colors != NULL && staged.colors == NULL) ||
+                         (source->speculars != NULL && staged.speculars == NULL))) goto fail;
     for (size_t c = 0; c < source->channels.count; c++) {
         nmo_engine_channel_t *slot = NULL;
         if (!ENG_RUNTIME_PUSH(engine, staged.channels, slot)) goto fail;
@@ -237,23 +226,17 @@ bool nmo_engine_mesh(const nmo_engine_t *engine, nmo_object_id_t mesh, nmo_engin
     out->channels = copy != NULL ? copy->channels.data : NULL;
     out->face_count = (int32_t)state->face_count;
     out->indices = state->face_vertex_indices;
-    out->faces = copy != NULL && copy->faces != NULL ? copy->faces : state->faces;
-    out->material_count =
-        copy != NULL && copy->groups != NULL ? copy->group_count : (int32_t)state->material_group_count;
-    out->prelit = copy != NULL ? copy->prelit : (state->flags & VXMESH_PRELITMODE) != 0;
-    uint32_t flags = copy != NULL ? copy->flags : state->flags;
-    out->wrap_u = (flags & VXMESH_WRAPU) != 0;
-    out->wrap_v = (flags & VXMESH_WRAPV) != 0;
+    out->faces = state->faces;
+    out->material_count = (int32_t)state->material_group_count;
+    out->prelit = (state->flags & VXMESH_PRELITMODE) != 0;
+    out->wrap_u = (state->flags & VXMESH_WRAPU) != 0;
+    out->wrap_v = (state->flags & VXMESH_WRAPV) != 0;
     return true;
 }
 
 nmo_object_id_t nmo_engine_mesh_material(const nmo_engine_t *engine, nmo_object_id_t mesh,
                                          int32_t group)
 {
-    const eng_mesh_copy_t *copy = engine != NULL ? eng_mesh_copy_find(engine, mesh) : NULL;
-    if (copy != NULL && copy->groups != NULL) {
-        return group >= 0 && group < copy->group_count ? copy->groups[group] : 0;
-    }
     const nmo_mesh_state_t *state = engine != NULL ? eng_mesh_state(engine, mesh) : NULL;
     if (state == NULL || group < 0 || (uint32_t)group >= state->material_group_count) {
         return 0;
@@ -261,16 +244,42 @@ nmo_object_id_t nmo_engine_mesh_material(const nmo_engine_t *engine, nmo_object_
     return nmo_world_ref(engine->world, mesh, &state->material_groups[group].material);
 }
 
-nmo_face_t *eng_mesh_copy_faces(nmo_engine_t *engine, eng_mesh_copy_t *copy)
+/* The index of the mesh layer's field `name`, for nmo_world_buffer_mut() */
+static uint16_t mesh_field(const nmo_engine_t *engine, const char *name)
 {
-    const nmo_mesh_state_t *state = eng_mesh_state(engine, copy->mesh);
-    if (copy->faces == NULL && state != NULL && state->face_count > 0) {
-        copy->faces = eng_storage_calloc(copy->storage, state->face_count, sizeof(nmo_face_t));
-        if (copy->faces != NULL) {
-            memcpy(copy->faces, state->faces, state->face_count * sizeof(nmo_face_t));
-        }
+    const nmo_type_descriptor_t *type = nmo_type_query_find_by_class_id(engine->types, NMO_CID_MESH);
+    for (uint16_t f = 0; type != NULL && f < type->field_count; f++) {
+        if (type->fields[f].name != NULL && strcmp(type->fields[f].name, name) == 0) return f;
     }
-    return copy->faces;
+    return UINT16_MAX;
+}
+
+nmo_mesh_state_t *eng_mesh_state_mut(nmo_engine_t *engine, nmo_object_id_t mesh, nmo_arena_t **out_arena)
+{
+    nmo_arena_t *arena = eng_mesh_state(engine, mesh) != NULL ? nmo_world_arena(engine->world, mesh) : NULL;
+    if (out_arena != NULL) *out_arena = arena;
+    return arena != NULL ? nmo_world_get_mut(engine->world, mesh, NMO_CID_MESH) : NULL;
+}
+
+nmo_face_t *eng_mesh_faces_mut(nmo_engine_t *engine, nmo_object_id_t mesh)
+{
+    const nmo_mesh_state_t *state = eng_mesh_state(engine, mesh);
+    return state != NULL && state->face_count > 0 && state->faces != NULL
+        ? nmo_world_buffer_mut(engine->world, mesh, NMO_CID_MESH, mesh_field(engine, "faces")) : NULL;
+}
+
+bool eng_mesh_prelit(const nmo_engine_t *engine, nmo_object_id_t mesh)
+{
+    const nmo_mesh_state_t *state = eng_mesh_state(engine, mesh);
+    return state != NULL && (state->flags & VXMESH_PRELITMODE) != 0;
+}
+
+bool eng_mesh_set_flags(nmo_engine_t *engine, nmo_object_id_t mesh, uint32_t set, uint32_t clear)
+{
+    nmo_mesh_state_t *state = eng_mesh_state_mut(engine, mesh, NULL);
+    if (state == NULL) return false;
+    state->flags = (state->flags & ~clear) | set;
+    return true;
 }
 
 /* The vertex normals from the faces (CKMesh::BuildNormals' vertex part) */
@@ -292,7 +301,7 @@ void eng_mesh_build_face_normals(nmo_engine_t *engine, eng_mesh_copy_t *copy)
 {
     const nmo_mesh_state_t *state = eng_mesh_state(engine, copy->mesh);
     uint32_t count = state != NULL ? state->vertex_count : 0;
-    nmo_face_t *faces = count > 0 && state->face_vertex_indices != NULL ? eng_mesh_copy_faces(engine, copy) : NULL;
+    nmo_face_t *faces = count > 0 && state->face_vertex_indices != NULL ? eng_mesh_faces_mut(engine, copy->mesh) : NULL;
     for (uint32_t f = 0; faces != NULL && f < state->face_count; f++) {
         const uint16_t *k = &state->face_vertex_indices[3u * f];
         if (k[0] >= count || k[1] >= count || k[2] >= count) {
@@ -490,26 +499,17 @@ static bool eng_mesh_resize_faces(nmo_engine_t *engine, nmo_mesh_state_t *state,
     size_t room = count > 0 ? count : 1;
     nmo_face_t *faces = (nmo_face_t *)nmo_arena_alloc(arena, room * sizeof(nmo_face_t), _Alignof(nmo_face_t));
     uint16_t *indices = (uint16_t *)nmo_arena_alloc(arena, room * 3u * sizeof(uint16_t), _Alignof(uint16_t));
-    nmo_face_t *copied = copy->faces != NULL ? eng_storage_calloc(copy->storage, room, sizeof(nmo_face_t)) : NULL;
-    if (faces == NULL || indices == NULL || (copy->faces != NULL && copied == NULL)) {
-        eng_storage_free(copy->storage, copied);
+    if (faces == NULL || indices == NULL) {
         return false;
     }
     const nmo_face_t fresh = {{0.0f, 0.0f, 0.0f}, 0u, 0xFFFFu};
     for (uint32_t f = 0; f < count; f++) {
         bool was = f < kept;
         faces[f] = was && state->faces != NULL ? state->faces[f] : fresh;
-        if (copied != NULL) {
-            copied[f] = was ? copy->faces[f] : fresh;
-        }
         for (int k = 0; k < 3; k++) {
             indices[3u * f + (uint32_t)k] = was && state->face_vertex_indices != NULL
                                                 ? state->face_vertex_indices[3u * f + (uint32_t)k] : 0u;
         }
-    }
-    if (copied != NULL) {
-        eng_storage_free(copy->storage, copy->faces);
-        copy->faces = copied;
     }
     state->faces = faces;
     state->face_vertex_indices = indices;
@@ -543,8 +543,10 @@ bool eng_mesh_set_vertex_count(nmo_engine_t *engine, nmo_object_id_t mesh, int32
     if ((uint32_t)count >= old) {
         return true;
     }
-    /* the faces and lines left with a vertex gone go */
-    nmo_mesh_state_t *changed = (nmo_mesh_state_t *)eng_mesh_state(engine, mesh);
+    /* the faces and lines left with a vertex gone go (the indices and lines are the world's own:
+       eng_mesh_remap_vertices keeps them; the faces made writable first) */
+    nmo_face_t *faces = eng_mesh_faces_mut(engine, mesh);
+    nmo_mesh_state_t *changed = eng_mesh_state_mut(engine, mesh, NULL);
     eng_mesh_copy_t *copy = eng_mesh_copy(engine, mesh);
     uint32_t write = 0;
     for (uint32_t f = 0; changed->face_vertex_indices != NULL && f < changed->face_count; f++) {
@@ -554,11 +556,8 @@ bool eng_mesh_set_vertex_count(nmo_engine_t *engine, nmo_object_id_t mesh, int32
         }
         if (write != f) {
             memmove(&changed->face_vertex_indices[3u * write], k, 3u * sizeof(uint16_t));
-            if (changed->faces != NULL) {
-                changed->faces[write] = changed->faces[f];
-            }
-            if (copy != NULL && copy->faces != NULL) {
-                copy->faces[write] = copy->faces[f];
+            if (faces != NULL) {
+                faces[write] = faces[f];
             }
         }
         write++;
@@ -681,14 +680,12 @@ nmo_object_id_t eng_mesh_duplicate(nmo_engine_t *engine, nmo_object_id_t model, 
         }
     }
     if (faces > 0) {
-        memcpy(state->faces, moved != NULL && moved->faces != NULL ? moved->faces : from->faces,
-               faces * sizeof(nmo_face_t));
+        memcpy(state->faces, from->faces, faces * sizeof(nmo_face_t));
         memcpy(state->face_vertex_indices, from->face_vertex_indices, faces * 3u * sizeof(uint16_t));
     }
     /* the groups' materials, when the copy's document can refer to them */
     for (size_t g = 0; g < groups; g++) {
-        nmo_object_id_t material = moved != NULL && moved->groups != NULL && g < (size_t)moved->group_count
-                                       ? moved->groups[g] : nmo_world_ref(engine->world, source, &from->material_groups[g].material);
+        nmo_object_id_t material = nmo_world_ref(engine->world, source, &from->material_groups[g].material);
         nmo_ref_t ref;
         state->material_groups[g] = (nmo_material_group_t){0};
         if (material != 0 && nmo_world_ref_to(engine->world, id, material, &ref)) {
@@ -699,10 +696,7 @@ nmo_object_id_t eng_mesh_duplicate(nmo_engine_t *engine, nmo_object_id_t model, 
     state->face_count = (uint32_t)faces;
     state->material_group_count = (uint32_t)groups;
     state->has_material_groups = from->has_material_groups;
-    state->flags = moved != NULL ? moved->flags : from->flags;
-    if (moved != NULL) {
-        state->flags = moved->prelit ? (state->flags | VXMESH_PRELITMODE) : (state->flags & ~(uint32_t)VXMESH_PRELITMODE);
-    }
+    state->flags = from->flags;
     nmo_mesh_update_bounding_volumes(state);
     return id;
 }
@@ -755,72 +749,65 @@ float *eng_mesh_uvs(nmo_engine_t *engine, eng_mesh_copy_t *copy, int32_t channel
 }
 
 /*
- * A mesh's faces and group materials as blocks change them: 
- * own, or a file mesh copy's, copied from the file the first time.
+ * A mesh's faces and material groups as blocks change them: the world's groups (an array of
+ * references, so the world's own) and its faces, made writable
  */
 typedef struct eng_mesh_groups {
-    nmo_face_t *faces;
+    nmo_mesh_state_t *state;
+    nmo_arena_t *arena;
+    nmo_face_t *faces; /* NULL for no faces */
     int32_t face_count;
-    nmo_object_id_t **materials;
-    int32_t *count;
-    uint32_t *version;
-    nmo_allocator_t *storage;
+    nmo_object_id_t mesh;
 } eng_mesh_groups_t;
 
 static bool eng_mesh_groups(nmo_engine_t *engine, nmo_object_id_t mesh, eng_mesh_groups_t *out)
 {
-    const nmo_mesh_state_t *state = eng_mesh_state(engine, mesh);
-    eng_mesh_copy_t *copy = state != NULL ? eng_mesh_copy(engine, mesh) : NULL;
-    if (copy == NULL) {
+    nmo_face_t *faces = eng_mesh_faces_mut(engine, mesh);
+    nmo_arena_t *arena = NULL;
+    nmo_mesh_state_t *state = eng_mesh_state_mut(engine, mesh, &arena);
+    if (state == NULL || (state->face_count > 0 && state->faces != NULL && faces == NULL)) {
         return false;
     }
-    if (state->face_count > 0 && eng_mesh_copy_faces(engine, copy) == NULL) {
-        return false;
-    }
-    if (copy->groups == NULL) {
-        uint32_t count = state->material_group_count;
-        copy->groups = eng_storage_calloc(copy->storage, count > 0 ? count : 1, sizeof(nmo_object_id_t));
-        if (copy->groups == NULL) {
-            return false;
-        }
-        for (uint32_t g = 0; g < count; g++) {
-            copy->groups[g] = nmo_world_ref(engine->world, mesh, &state->material_groups[g].material);
-        }
-        copy->group_count = (int32_t)count;
-    }
-    *out = (eng_mesh_groups_t){copy->faces, (int32_t)state->face_count, &copy->groups, &copy->group_count,
-                               &copy->version, copy->storage};
+    *out = (eng_mesh_groups_t){state, arena, faces, faces != NULL ? (int32_t)state->face_count : 0, mesh};
     return true;
 }
 
 /* CKMesh::GetMaterialGroupIndex: the first group of `material`, made when `create`; -1 for none */
-static int32_t eng_mesh_group_of(eng_mesh_groups_t *groups, nmo_object_id_t material, bool create)
+static int32_t eng_mesh_group_of(nmo_engine_t *engine, eng_mesh_groups_t *groups, nmo_object_id_t material,
+                                 bool create)
 {
-    for (int32_t g = 0; g < *groups->count; g++) {
-        if ((*groups->materials)[g] == material) {
-            return g;
+    nmo_mesh_state_t *state = groups->state;
+    for (uint32_t g = 0; g < state->material_group_count; g++) {
+        if (nmo_world_ref(engine->world, groups->mesh, &state->material_groups[g].material) == material) {
+            return (int32_t)g;
         }
     }
-    if (!create) {
+    if (!create || state->material_group_count >= INT32_MAX) {
         return -1;
     }
-    if (*groups->count == INT32_MAX) return -1;
-    size_t bytes = (size_t)*groups->count * sizeof(nmo_object_id_t);
-    nmo_object_id_t *grown = groups->storage
-        ? nmo_realloc_copy(groups->storage, *groups->materials, bytes, bytes + sizeof(*grown), 0)
-        : realloc(*groups->materials, bytes + sizeof(*grown));
+    size_t count = state->material_group_count;
+    nmo_material_group_t *grown = nmo_arena_alloc(groups->arena, (count + 1u) * sizeof(*grown),
+                                                  _Alignof(nmo_material_group_t));
     if (grown == NULL) {
         return -1;
     }
-    grown[*groups->count] = material;
-    *groups->materials = grown;
-    return (*groups->count)++;
+    if (count > 0) memcpy(grown, state->material_groups, count * sizeof(*grown));
+    grown[count] = (nmo_material_group_t){0};
+    nmo_ref_t ref = nmo_ref_from_id(0);
+    grown[count].material = material != 0 && nmo_world_ref_to(engine->world, groups->mesh, material, &ref)
+        ? ref : nmo_ref_from_id(0);
+    state->material_groups = grown;
+    state->material_group_count = (uint32_t)count + 1u;
+    state->has_material_groups = 1;
+    return (int32_t)count;
 }
 
+/* A new version for the mesh, so the frame redraws it */
 static void eng_mesh_groups_changed(nmo_engine_t *engine, const eng_mesh_groups_t *groups)
 {
-    if (groups->version != NULL) {
-        *groups->version = eng_mesh_next_version(engine);
+    eng_mesh_copy_t *copy = eng_mesh_copy(engine, groups->mesh);
+    if (copy != NULL) {
+        copy->version = eng_mesh_next_version(engine);
     }
 }
 
@@ -830,7 +817,7 @@ bool eng_mesh_apply_material(nmo_engine_t *engine, nmo_object_id_t mesh, nmo_obj
     if (!eng_mesh_groups(engine, mesh, &groups)) {
         return false;
     }
-    int32_t group = eng_mesh_group_of(&groups, material, true);
+    int32_t group = eng_mesh_group_of(engine, &groups, material, true);
     for (int32_t f = 0; group >= 0 && f < groups.face_count; f++) {
         groups.faces[f].material_group_idx = (uint32_t)group;
     }
@@ -845,7 +832,7 @@ bool eng_mesh_set_face_material(nmo_engine_t *engine, nmo_object_id_t mesh, int3
     if (!eng_mesh_groups(engine, mesh, &groups) || face < 0 || face >= groups.face_count) {
         return false;
     }
-    int32_t group = eng_mesh_group_of(&groups, material, true);
+    int32_t group = eng_mesh_group_of(engine, &groups, material, true);
     if (group >= 0) {
         groups.faces[face].material_group_idx = (uint32_t)group;
     }
@@ -860,16 +847,19 @@ bool eng_mesh_replace_material(nmo_engine_t *engine, nmo_object_id_t mesh, nmo_o
     if (!eng_mesh_groups(engine, mesh, &groups)) {
         return false;
     }
-    int32_t old_group = old_material != new_material ? eng_mesh_group_of(&groups, old_material, false) : -1;
+    int32_t old_group = old_material != new_material ? eng_mesh_group_of(engine, &groups, old_material, false) : -1;
+    nmo_mesh_state_t *state = groups.state;
     if (old_group == 0) {
-        int32_t group = eng_mesh_group_of(&groups, new_material, true);
+        int32_t group = eng_mesh_group_of(engine, &groups, new_material, true);
         for (int32_t f = 0; group >= 0 && f < groups.face_count; f++) {
             if (groups.faces[f].material_group_idx == 0) {
                 groups.faces[f].material_group_idx = (uint32_t)group;
             }
         }
     } else if (old_group > 0 && new_material != 0) {
-        (*groups.materials)[old_group] = new_material;
+        nmo_ref_t ref = nmo_ref_from_id(0);
+        state->material_groups[old_group].material =
+            nmo_world_ref_to(engine->world, mesh, new_material, &ref) ? ref : nmo_ref_from_id(0);
     } else if (old_group > 0) {
         for (int32_t f = 0; f < groups.face_count; f++) {
             uint32_t *index = &groups.faces[f].material_group_idx;
@@ -879,9 +869,9 @@ bool eng_mesh_replace_material(nmo_engine_t *engine, nmo_object_id_t mesh, nmo_o
                 (*index)--;
             }
         }
-        memmove(&(*groups.materials)[old_group], &(*groups.materials)[old_group + 1],
-                (size_t)(*groups.count - old_group - 1) * sizeof(nmo_object_id_t));
-        (*groups.count)--;
+        memmove(&state->material_groups[old_group], &state->material_groups[old_group + 1],
+                (state->material_group_count - (uint32_t)old_group - 1u) * sizeof(*state->material_groups));
+        state->material_group_count--;
     }
     if (old_group >= 0) {
         eng_mesh_groups_changed(engine, &groups);
@@ -892,10 +882,10 @@ bool eng_mesh_replace_material(nmo_engine_t *engine, nmo_object_id_t mesh, nmo_o
 bool eng_mesh_set_lit_mode(nmo_engine_t *engine, nmo_object_id_t mesh, int32_t mode)
 {
     eng_mesh_copy_t *copy = eng_mesh_copy(engine, mesh);
-    if (copy == NULL) {
+    if (copy == NULL || !eng_mesh_set_flags(engine, mesh, mode == 0 ? VXMESH_PRELITMODE : 0u,
+                                            mode == 0 ? 0u : VXMESH_PRELITMODE)) {
         return false;
     }
-    copy->prelit = mode == 0;
     copy->version = eng_mesh_next_version(engine);
     return true;
 }
@@ -904,11 +894,10 @@ bool eng_mesh_set_lit_mode(nmo_engine_t *engine, nmo_object_id_t mesh, int32_t m
 bool eng_mesh_transparent(nmo_engine_t *engine, nmo_object_id_t mesh,
                           const nmo_mesh_state_t *state)
 {
-    const eng_mesh_copy_t *copy = eng_mesh_copy_find(engine, mesh);
-    if ((copy != NULL ? copy->flags : state->flags) & VXMESH_FORCETRANSPARENCY) {
+    if (state->flags & VXMESH_FORCETRANSPARENCY) {
         return true;
     }
-    int32_t count = copy != NULL && copy->groups != NULL ? copy->group_count : (int32_t)state->material_group_count;
+    int32_t count = (int32_t)state->material_group_count;
     for (int32_t g = 0; g < count; g++) {
         eng_material_t *material = eng_material(engine, nmo_engine_mesh_material(engine, mesh, g));
         if (material != NULL && material->desc.alpha_blend) {
@@ -1107,8 +1096,6 @@ bool eng_mesh_set_group_material(nmo_engine_t *engine, nmo_object_id_t mesh, int
     nmo_ref_t ref = nmo_ref_from_id(0);
     state->material_groups[group].material =
         material != 0 && nmo_world_ref_to(engine->world, mesh, material, &ref) ? ref : nmo_ref_from_id(0);
-    eng_mesh_copy_t *copy = eng_mesh_copy_find(engine, mesh);
-    if (copy != NULL && copy->groups != NULL && group < copy->group_count) copy->groups[group] = material;
     return true;
 }
 
@@ -1142,12 +1129,8 @@ static void mesh_prepare_dependencies(nmo_engine_t *engine, eng_copy_prepare_t *
     const nmo_mesh_state_t *state = nmo_world_get(engine->world, id, NMO_CID_MESH);
     if (state == NULL || (eng_copy_prepare_dependencies(prepare, NMO_CID_MESH) & 1u) == 0) return;
     const eng_mesh_copy_t *live = eng_mesh_copy_find(engine, id);
-    if (live != NULL && live->groups != NULL) {
-        for (int32_t i = 0; i < live->group_count; i++) eng_copy_prepare_object(prepare, live->groups[i]);
-    } else {
-        for (uint32_t i = 0; i < state->material_group_count; i++) {
-            eng_copy_prepare_ref(prepare, &state->material_groups[i].material);
-        }
+    for (uint32_t i = 0; i < state->material_group_count; i++) {
+        eng_copy_prepare_ref(prepare, &state->material_groups[i].material);
     }
     if (live != NULL) {
         for (size_t i = 0; i < live->channels.count; i++) eng_copy_prepare_object(prepare, live->channels.data[i].material);
@@ -1164,9 +1147,7 @@ static void mesh_remap_dependencies(nmo_engine_t *engine, nmo_object_id_t origin
     (void)original;
     eng_mesh_copy_t *mesh = eng_mesh_copy_find(engine, copy);
     if (mesh == NULL || (eng_copy_class_dependencies(set, NMO_CID_MESH) & 1u) == 0) return;
-    for (int32_t i = 0; mesh->groups != NULL && i < mesh->group_count; i++) {
-        mesh->groups[i] = eng_copy_remap(set, mesh->groups[i], true);
-    }
+    /* the groups' materials are the world's, which its copy of the row remapped */
     for (size_t i = 0; i < mesh->channels.count; i++) {
         nmo_engine_channel_t *channel = &mesh->channels.data[i];
         channel->material = eng_copy_remap(set, channel->material, true);

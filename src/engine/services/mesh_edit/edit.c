@@ -38,9 +38,7 @@ bool nmo_engine_mesh_has_positions(const nmo_engine_t *engine, nmo_object_id_t m
 
 bool nmo_engine_mesh_is_prelit(const nmo_engine_t *engine, nmo_object_id_t mesh)
 {
-    const eng_mesh_copy_t *copy = engine != NULL ? eng_mesh_copy_find(engine, mesh) : NULL;
-    const nmo_mesh_state_t *state = eng_mesh_edit_state(engine, mesh);
-    return copy != NULL ? copy->prelit : state != NULL && (state->flags & VXMESH_PRELITMODE) != 0;
+    return engine != NULL && eng_mesh_edit_state(engine, mesh) != NULL && eng_mesh_prelit(engine, mesh);
 }
 
 void nmo_engine_entity_select_mesh(nmo_engine_t *engine, nmo_object_id_t entity, nmo_object_id_t mesh,
@@ -107,7 +105,7 @@ bool nmo_engine_entity_change_referential(nmo_engine_t *engine, nmo_object_id_t 
             eng_vector_transform(&moved, &change, &p);
             copy->vertices[v].position = moved;
         }
-        if (copy != NULL && !copy->prelit) {
+        if (copy != NULL && !eng_mesh_prelit(engine, copy->mesh)) {
             for (uint32_t v = 0; v < count; v++) {
                 const nmo_vector_t *n = &copy->vertices[v].normal;
                 eng_vector_t normal = {n->x, n->y, n->z}, turned;

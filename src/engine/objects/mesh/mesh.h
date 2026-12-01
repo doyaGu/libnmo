@@ -24,7 +24,6 @@ typedef struct eng_mesh_copy {
     nmo_vertex_t *vertices;
     uint32_t *colors;   /* NULL: the file's */
     uint32_t *speculars; /* the vertices' specular colors; NULL: the file's */
-    bool prelit;
     uint32_t version;   /* bumped by each change */
     bool geometry_changed;
     nmo_vector_t bary_center;
@@ -32,12 +31,6 @@ typedef struct eng_mesh_copy {
     /* Its material channels: the file's, then the ones blocks added; each channel's
        uvs (owned) are NULL when it uses the mesh's own */
     ENG_VEC(nmo_engine_channel_t) channels;
-    /* Its faces and material groups once a block changed them (ApplyGlobalMaterial,
-       ReplaceMaterial); NULL: the file's. Each group is its material, 0 for none. */
-    nmo_face_t *faces;
-    nmo_object_id_t *groups;
-    int32_t group_count;
-    uint32_t flags; /* VXMESH_FLAGS as blocks set them (wrap, forced transparency) */
 } eng_mesh_copy_t;
 
 /* The mesh module's state (the engine's meshes): the file meshes blocks changed */
@@ -79,8 +72,16 @@ bool eng_mesh_set_face_material(nmo_engine_t *engine, nmo_object_id_t mesh, int3
    to that group when it is the first, and to the first when there is no new material). */
 bool eng_mesh_replace_material(nmo_engine_t *engine, nmo_object_id_t mesh,
                                nmo_object_id_t old_material, nmo_object_id_t new_material);
-/* The copy's faces, copied from the file the first time; NULL for a mesh without faces. */
-nmo_face_t *eng_mesh_copy_faces(nmo_engine_t *engine, eng_mesh_copy_t *copy);
+/* The mesh's state to change, and the arena for its arrays when `out_arena`; NULL for no mesh.
+   The arena first: making the state writable may move it */
+nmo_mesh_state_t *eng_mesh_state_mut(nmo_engine_t *engine, nmo_object_id_t mesh, nmo_arena_t **out_arena);
+/* The mesh's faces, the world's, to change (a file's copied into the world the first time); NULL
+   for a mesh without faces */
+nmo_face_t *eng_mesh_faces_mut(nmo_engine_t *engine, nmo_object_id_t mesh);
+/* Whether the mesh is prelit (VXMESH_PRELITMODE); false for no mesh */
+bool eng_mesh_prelit(const nmo_engine_t *engine, nmo_object_id_t mesh);
+/* The mesh's VXMESH_FLAGS with `set` set and `clear` cleared; false for no mesh */
+bool eng_mesh_set_flags(nmo_engine_t *engine, nmo_object_id_t mesh, uint32_t set, uint32_t clear);
 /* CKMesh::ModifierVertexMove(rebuild_normals, TRUE) once a block moved the copy's vertices: the
    vertex and face normals from the faces when `rebuild_normals`, the bounding sphere, a new version */
 void eng_mesh_vertices_moved(nmo_engine_t *engine, eng_mesh_copy_t *copy, bool rebuild_normals);

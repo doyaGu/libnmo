@@ -466,7 +466,7 @@ bool nmo_engine_mesh_displace(nmo_engine_t *engine, nmo_object_id_t mesh, nmo_ob
             vertex->position.y = amount;
         }
     }
-    if (rebuild && !copy->prelit) {
+    if (rebuild && !eng_mesh_prelit(engine, copy->mesh)) {
         eng_mesh_vertices_moved(engine, copy, true);
     } else {
         if (rebuild) {
