@@ -8,6 +8,7 @@
 #include "core/nmo_allocator.h"
 #include <string.h>
 #include <stdlib.h>
+#include <stdbool.h>
 #include <stdint.h>
 
 /**
@@ -66,6 +67,24 @@ static nmo_status_t memory_read_io_write(void *handle, const void *buffer, size_
     return NMO_ERR_NOT_IMPLEMENTED;
 }
 
+static bool seek_compute_pos(size_t base, int64_t offset, size_t *out) {
+    if (offset >= 0) {
+        uint64_t forward = (uint64_t) offset;
+        if (forward > SIZE_MAX - base) {
+            return false;
+        }
+        *out = base + (size_t) forward;
+        return true;
+    }
+
+    uint64_t back = (uint64_t) (-(offset + 1)) + 1u;
+    if (back > base) {
+        return false;
+    }
+    *out = base - (size_t) back;
+    return true;
+}
+
 /**
  * @brief Seek function for read-only memory IO
  */
@@ -76,26 +95,27 @@ static nmo_status_t memory_read_io_seek(void *handle, int64_t offset, nmo_seek_o
 
     nmo_memory_read_handle_t *mh = (nmo_memory_read_handle_t *) handle;
 
-    int64_t new_pos = 0;
+    size_t new_pos = 0;
+    bool ok = false;
     switch (origin) {
     case NMO_SEEK_SET:
-        new_pos = offset;
+        ok = seek_compute_pos(0, offset, &new_pos);
         break;
     case NMO_SEEK_CUR:
-        new_pos = (int64_t) mh->position + offset;
+        ok = seek_compute_pos(mh->position, offset, &new_pos);
         break;
     case NMO_SEEK_END:
-        new_pos = (int64_t) mh->size + offset;
+        ok = seek_compute_pos(mh->size, offset, &new_pos);
         break;
     default:
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    if (new_pos < 0 || (size_t) new_pos > mh->size) {
+    if (!ok || new_pos > mh->size || new_pos > (size_t) INT64_MAX) {
         return NMO_ERR_INVALID_OFFSET;
     }
 
-    mh->position = (size_t) new_pos;
+    mh->position = new_pos;
     return NMO_OK;
 }
 
@@ -108,6 +128,9 @@ static int64_t memory_read_io_tell(void *handle) {
     }
 
     nmo_memory_read_handle_t *mh = (nmo_memory_read_handle_t *) handle;
+    if (mh->position > (size_t) INT64_MAX) {
+        return -1;
+    }
     return (int64_t) mh->position;
 }
 
@@ -239,27 +262,28 @@ static nmo_status_t memory_write_io_seek(void *handle, int64_t offset, nmo_seek_
         return NMO_ERR_INVALID_STATE;
     }
 
-    int64_t new_pos = 0;
+    size_t new_pos = 0;
+    bool ok = false;
     switch (origin) {
     case NMO_SEEK_SET:
-        new_pos = offset;
+        ok = seek_compute_pos(0, offset, &new_pos);
         break;
     case NMO_SEEK_CUR:
-        new_pos = (int64_t) mh->position + offset;
+        ok = seek_compute_pos(mh->position, offset, &new_pos);
         break;
     case NMO_SEEK_END:
-        new_pos = (int64_t) mh->size + offset;
+        ok = seek_compute_pos(mh->size, offset, &new_pos);
         break;
     default:
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    if (new_pos < 0) {
+    if (!ok || new_pos > (size_t) INT64_MAX) {
         return NMO_ERR_INVALID_OFFSET;
     }
 
     // Allow seeking beyond current size (will be filled with zeros on write)
-    mh->position = (size_t) new_pos;
+    mh->position = new_pos;
     return NMO_OK;
 }
 
@@ -272,6 +296,9 @@ static int64_t memory_write_io_tell(void *handle) {
     }
 
     nmo_memory_write_handle_t *mh = (nmo_memory_write_handle_t *) handle;
+    if (mh->position > (size_t) INT64_MAX) {
+        return -1;
+    }
     return (int64_t) mh->position;
 }
 
@@ -389,14 +416,13 @@ nmo_io_interface_t *nmo_memory_io_open_write(size_t initial_capacity) {
  * Get the data from a write memory IO interface
  */
 const void *nmo_memory_io_get_data(nmo_io_interface_t *io, size_t *size) {
-    if (io == NULL || io->handle == NULL) {
+    if (io == NULL || io->handle == NULL || io->write != memory_write_io_write) {
         if (size != NULL) {
             *size = 0;
         }
         return NULL;
     }
 
-    // Assume handle is a write handle
     nmo_memory_write_handle_t *mh = (nmo_memory_write_handle_t *) io->handle;
 
     if (size != NULL) {

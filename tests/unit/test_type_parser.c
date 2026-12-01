@@ -985,6 +985,27 @@ TEST(type_parser, parse_struct_many_fields) {
     teardown();
 }
 
+TEST(type_parser, parse_enum_rejects_integer_overflow) {
+    setup();
+
+    nmo_enum_value_def_t *values = NULL;
+    size_t count = 0;
+
+    ASSERT_EQ(NMO_ERR_INVALID_FORMAT,
+              nmo_parse_enum_string("TOO_BIG=999999999999999999999", &values, &count, arena));
+    ASSERT_EQ(NMO_ERR_INVALID_FORMAT,
+              nmo_parse_enum_string("TOO_SMALL=-9223372036854775809", &values, &count, arena));
+    ASSERT_EQ(NMO_ERR_INVALID_FORMAT,
+              nmo_parse_flags_string("HEX_BIG=0x10000000000000000", &values, &count, arena));
+
+    ASSERT_EQ(NMO_OK,
+              nmo_parse_enum_string("MIN_I64=-9223372036854775808", &values, &count, arena));
+    ASSERT_EQ(1u, count);
+    ASSERT_EQ(INT64_MIN, values[0].value);
+
+    teardown();
+}
+
 /* ============================================================================
  * Test Main
  * ============================================================================ */
@@ -1064,5 +1085,6 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(type_parser, parse_flags_large_hex_value);
     REGISTER_TEST(type_parser, parse_enum_long_names);
     REGISTER_TEST(type_parser, parse_struct_many_fields);
+    REGISTER_TEST(type_parser, parse_enum_rejects_integer_overflow);
 TEST_MAIN_END()
 

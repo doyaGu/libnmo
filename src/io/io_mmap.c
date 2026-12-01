@@ -94,38 +94,57 @@ size_t nmo_io_mmap_read(nmo_io_mmap_t *mmap_ctx, void *buffer, size_t size) {
     return to_read;
 }
 
+static bool mmap_seek_compute_pos(size_t base, int64_t offset, size_t *out) {
+    if (offset >= 0) {
+        uint64_t forward = (uint64_t)offset;
+        if (forward > SIZE_MAX - base) {
+            return false;
+        }
+        *out = base + (size_t)forward;
+        return true;
+    }
+
+    uint64_t back = (uint64_t)(-(offset + 1)) + 1u;
+    if (back > base) {
+        return false;
+    }
+    *out = base - (size_t)back;
+    return true;
+}
+
 int64_t nmo_io_mmap_seek(nmo_io_mmap_t *mmap_ctx, int64_t offset, int whence) {
     if (mmap_ctx == NULL) {
         return -1;
     }
 
-    int64_t new_pos;
+    size_t new_pos = 0;
+    bool ok = false;
 
     switch (whence) {
         case SEEK_SET:
-            new_pos = offset;
+            ok = mmap_seek_compute_pos(0, offset, &new_pos);
             break;
         case SEEK_CUR:
-            new_pos = (int64_t)mmap_ctx->position + offset;
+            ok = mmap_seek_compute_pos(mmap_ctx->position, offset, &new_pos);
             break;
         case SEEK_END:
-            new_pos = (int64_t)mmap_ctx->size + offset;
+            ok = mmap_seek_compute_pos(mmap_ctx->size, offset, &new_pos);
             break;
         default:
             return -1;
     }
 
     /* Bounds check */
-    if (new_pos < 0 || (size_t)new_pos > mmap_ctx->size) {
+    if (!ok || new_pos > mmap_ctx->size || new_pos > (size_t)INT64_MAX) {
         return -1;
     }
 
-    mmap_ctx->position = (size_t)new_pos;
-    return new_pos;
+    mmap_ctx->position = new_pos;
+    return (int64_t)new_pos;
 }
 
 int64_t nmo_io_mmap_tell(const nmo_io_mmap_t *mmap_ctx) {
-    if (mmap_ctx == NULL) {
+    if (mmap_ctx == NULL || mmap_ctx->position > (size_t)INT64_MAX) {
         return -1;
     }
     return (int64_t)mmap_ctx->position;

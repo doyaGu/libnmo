@@ -254,7 +254,8 @@ void nmo_extension_registry_destroy(nmo_extension_registry_t *registry)
 {
     if (registry == NULL) return;
 
-    if (nmo_type_registry_begin_update(registry->type_registry) != NMO_OK) return;
+    bool in_update = (registry->type_registry != NULL &&
+                      nmo_type_registry_begin_update(registry->type_registry) == NMO_OK);
 
     /* Unload all plugins in reverse order */
     while (registry->instances.count > 0) {
@@ -262,7 +263,9 @@ void nmo_extension_registry_destroy(nmo_extension_registry_t *registry)
             nmo_array_get(&registry->instances, registry->instances.count - 1);
         unload_instance(registry, instance);
     }
-    (void)nmo_type_registry_finalize(registry->type_registry);
+    if (in_update) {
+        (void)nmo_type_registry_finalize(registry->type_registry);
+    }
 
     /* Clean up containers */
     nmo_array_dispose(&registry->info_cache);

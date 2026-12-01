@@ -264,6 +264,14 @@ TEST(io_mmap, seek_out_of_bounds) {
     /* Seek past end */
     pos = nmo_io_mmap_seek(mmap, (int64_t)test_data_len + 100, SEEK_SET);
     ASSERT_EQ(-1, pos);
+
+    /* Seek overflow via CUR/END */
+    ASSERT_EQ(5, nmo_io_mmap_seek(mmap, 5, SEEK_SET));
+    ASSERT_EQ(-1, nmo_io_mmap_seek(mmap, INT64_MAX, SEEK_CUR));
+    ASSERT_EQ(-1, nmo_io_mmap_seek(mmap, INT64_MAX, SEEK_END));
+    ASSERT_EQ(-1, nmo_io_mmap_seek(mmap, INT64_MIN, SEEK_CUR));
+    ASSERT_EQ(-1, nmo_io_mmap_seek(mmap, INT64_MIN, SEEK_END));
+    ASSERT_EQ(5, nmo_io_mmap_tell(mmap));
     
     nmo_io_mmap_close(mmap);
     cleanup_test_file();

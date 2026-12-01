@@ -453,10 +453,11 @@ static bool parse_integer_value(const char *str, size_t len, int64_t *out_value)
         start_idx = 2;
     }
     
-    /* Parse value */
-    int64_t value = 0;
+    /* Parse value using unsigned arithmetic to avoid signed overflow UB. */
+    uint64_t value = 0;
     bool has_digits = false;
     bool is_negative = false;
+    const uint64_t base = is_hex ? 16u : 10u;
     
     for (size_t i = start_idx; i < len; i++) {
         char c = str[i];
@@ -479,17 +480,18 @@ static bool parse_integer_value(const char *str, size_t len, int64_t *out_value)
             } else {
                 return false;  /* Invalid hex digit */
             }
-            
-            value = (value * 16) + digit_value;
         } else {
             if (c >= '0' && c <= '9') {
                 digit_value = c - '0';
             } else {
                 return false;  /* Invalid decimal digit */
             }
-            
-            value = (value * 10) + digit_value;
         }
+
+        if (value > (UINT64_MAX - (uint64_t)digit_value) / base) {
+            return false;
+        }
+        value = (value * base) + (uint64_t)digit_value;
         
         has_digits = true;
     }
@@ -497,8 +499,26 @@ static bool parse_integer_value(const char *str, size_t len, int64_t *out_value)
     if (!has_digits) {
         return false;
     }
-    
-    *out_value = is_negative ? -value : value;
+
+    if (is_negative) {
+        if (value > (uint64_t)INT64_MAX + 1u) {
+            return false;
+        }
+        *out_value = (value == (uint64_t)INT64_MAX + 1u)
+            ? INT64_MIN
+            : -(int64_t)value;
+        return true;
+    }
+
+    if (!is_hex) {
+        if (value > (uint64_t)INT64_MAX) {
+            return false;
+        }
+        *out_value = (int64_t)value;
+        return true;
+    }
+
+    memcpy(out_value, &value, sizeof(*out_value));
     return true;
 }
 

@@ -33,9 +33,10 @@ static int dyn_reserve(dyn_array_t *a, size_t need) {
     if (need <= a->capacity) return 0;
     size_t new_cap = a->capacity ? a->capacity : 16;
     while (new_cap < need) {
-        if (new_cap > ((size_t)-1) / 2u) return -1;
+        if (new_cap > SIZE_MAX / 2u) return -1;
         new_cap *= 2u;
     }
+    if (a->elem_size > 0u && new_cap > SIZE_MAX / a->elem_size) return -1;
     void *tmp = realloc(a->data, new_cap * a->elem_size);
     if (!tmp) return -1;
     a->data = tmp;
@@ -44,7 +45,7 @@ static int dyn_reserve(dyn_array_t *a, size_t need) {
 }
 
 static void *dyn_push(dyn_array_t *a) {
-    if (dyn_reserve(a, a->count + 1u) < 0) return NULL;
+    if (a->count == SIZE_MAX || dyn_reserve(a, a->count + 1u) < 0) return NULL;
     void *ptr = (char *)a->data + a->count * a->elem_size;
     memset(ptr, 0, a->elem_size);
     a->count++;
@@ -91,8 +92,14 @@ static bool name_list_find_or_add(name_list_t *list, const char *name,
         }
     }
 
+    if (list->count >= (size_t)UINT32_MAX || name_len == SIZE_MAX) {
+        return false;
+    }
+
     if (list->count >= list->capacity) {
+        if (list->capacity > SIZE_MAX / 2u) return false;
         size_t new_cap = list->capacity ? list->capacity * 2u : 16u;
+        if (new_cap > SIZE_MAX / sizeof(char *)) return false;
         char **tmp = (char **)realloc(list->names, new_cap * sizeof(char *));
         if (!tmp) return false;
         list->names = tmp;
@@ -237,7 +244,8 @@ static bool parse_float_token(obj_parse_ctx_t *ctx, const char **pp,
     return true;
 }
 
-static bool parse_optional_float_token(const char **pp, const char *end,
+static bool parse_optional_float_token(obj_parse_ctx_t *ctx,
+                                       const char **pp, const char *end,
                                        float *out) {
     const char *p = skip_space(*pp, end);
     if (p >= end || *p == '#') return false;
@@ -246,8 +254,15 @@ static bool parse_optional_float_token(const char **pp, const char *end,
     char stack_buf[64];
     char *buf = stack_buf;
     if (len + 1u > sizeof(stack_buf)) {
+        if (len == SIZE_MAX) {
+            ctx_set_error(ctx, NMO_ERR_NOMEM, "float token too large");
+            return false;
+        }
         buf = (char *)malloc(len + 1u);
-        if (!buf) return false;
+        if (!buf) {
+            ctx_set_error(ctx, NMO_ERR_NOMEM, "failed to allocate float token");
+            return false;
+        }
     }
     memcpy(buf, p, len);
     buf[len] = '\0';
@@ -544,12 +559,15 @@ static bool parse_vertex(obj_parse_ctx_t *ctx, const char *p, const char *end) {
     }
 
     float r = 0.0f, g = 0.0f, b = 0.0f;
-    bool has_r = parse_optional_float_token(&p, end, &r);
+    bool has_r = parse_optional_float_token(ctx, &p, end, &r);
     bool has_g = false;
     bool has_b = false;
     if (has_r) {
-        has_g = parse_optional_float_token(&p, end, &g);
-        if (has_g) has_b = parse_optional_float_token(&p, end, &b);
+        has_g = parse_optional_float_token(ctx, &p, end, &g);
+        if (has_g) has_b = parse_optional_float_token(ctx, &p, end, &b);
+    }
+    if (ctx->status != NMO_OK) {
+        return false;
     }
 
     if (dyn_push_copy(&ctx->positions, xyz) < 0) {
@@ -854,36 +872,43 @@ NMO_API nmo_status_t nmo_obj_parse(
 
         const char *q = skip_space(line_start, line_end);
         if (q < line_end && *q != '#') {
+            bool directive_ok = true;
             if (match_directive(q, line_end, "vt")) {
-                (void)parse_uv(&ctx, q + 2, line_end);
+                directive_ok = parse_uv(&ctx, q + 2, line_end);
             } else if (match_directive(q, line_end, "vn")) {
-                (void)parse_normal(&ctx, q + 2, line_end);
+                directive_ok = parse_normal(&ctx, q + 2, line_end);
             } else if (match_directive(q, line_end, "v")) {
-                (void)parse_vertex(&ctx, q + 1, line_end);
+                directive_ok = parse_vertex(&ctx, q + 1, line_end);
             } else if (match_directive(q, line_end, "f")) {
-                (void)parse_face(&ctx, q + 1, line_end);
+                directive_ok = parse_face(&ctx, q + 1, line_end);
             } else if (match_directive(q, line_end, "l")) {
-                (void)parse_line(&ctx, q + 1, line_end);
+                directive_ok = parse_line(&ctx, q + 1, line_end);
             } else if (match_directive(q, line_end, "p")) {
-                (void)parse_point(&ctx, q + 1, line_end);
+                directive_ok = parse_point(&ctx, q + 1, line_end);
             } else if (match_directive(q, line_end, "o")) {
                 if (!parse_name_directive(&ctx.objects, q + 1, line_end,
                                           &ctx.current_object)) {
                     ctx_set_error(&ctx, NMO_ERR_NOMEM, "failed to append object name");
+                    directive_ok = false;
                 }
             } else if (match_directive(q, line_end, "g")) {
                 if (!parse_name_directive(&ctx.groups, q + 1, line_end,
                                           &ctx.current_group)) {
                     ctx_set_error(&ctx, NMO_ERR_NOMEM, "failed to append group name");
+                    directive_ok = false;
                 }
             } else if (match_directive(q, line_end, "s")) {
-                (void)parse_smoothing(&ctx, q + 1, line_end);
+                directive_ok = parse_smoothing(&ctx, q + 1, line_end);
             } else if (match_directive(q, line_end, "usemtl")) {
                 if (!parse_usemtl(&ctx, q + 6, line_end)) {
                     ctx_set_error(&ctx, NMO_ERR_NOMEM, "failed to append material name");
+                    directive_ok = false;
                 }
             } else if (match_directive(q, line_end, "mtllib")) {
-                (void)parse_mtllib(&ctx, q + 6, line_end);
+                directive_ok = parse_mtllib(&ctx, q + 6, line_end);
+            }
+            if (!directive_ok && ctx.status == NMO_OK) {
+                ctx_set_error(&ctx, NMO_ERR_INVALID_FORMAT, "failed to parse OBJ directive");
             }
         }
 

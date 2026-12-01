@@ -341,6 +341,14 @@ static const nmo_type_vtable_t vtable_data        = { .to_string = iface_data_to
  * Field descriptors
  * ============================================================================ */
 
+#if SIZE_MAX == UINT64_MAX
+#define NMO_IFACE_SIZE_GUID CKPGUID_UINT64
+#define NMO_IFACE_SIZE_GUID_INIT CKPGUID_UINT64_INIT
+#else
+#define NMO_IFACE_SIZE_GUID CKPGUID_UINT32
+#define NMO_IFACE_SIZE_GUID_INIT CKPGUID_UINT32_INIT
+#endif
+
 static const nmo_type_field_t fields_endpoint[] = {
     NMO_FIELD(nmo_interface_endpoint_t, id,    CKPGUID_UINT32),
     NMO_FIELD(nmo_interface_endpoint_t, index, CKPGUID_INT),
@@ -355,7 +363,7 @@ static const nmo_type_field_t fields_link[] = {
         offsetof(nmo_interface_link_t, start),
         sizeof(nmo_interface_endpoint_t),
         NMO_GUID_IFACE_ENDPOINT, 0, NMO_SEMANTIC_NONE),
-    NMO_FIELD(nmo_interface_link_t, point_count, CKPGUID_UINT32),
+    NMO_FIELD(nmo_interface_link_t, point_count, NMO_IFACE_SIZE_GUID),
     NMO_FIELD_NAMED("end",
         offsetof(nmo_interface_link_t, end),
         sizeof(nmo_interface_endpoint_t),
@@ -385,15 +393,15 @@ static const nmo_type_field_t fields_param[] = {
 };
 
 static const nmo_type_field_t fields_param_set[] = {
-    NMO_FIELD(nmo_interface_param_set_t, local_count,  CKPGUID_UINT32),
-    NMO_FIELD(nmo_interface_param_set_t, shared_count, CKPGUID_UINT32),
+    NMO_FIELD(nmo_interface_param_set_t, local_count,  NMO_IFACE_SIZE_GUID),
+    NMO_FIELD(nmo_interface_param_set_t, shared_count, NMO_IFACE_SIZE_GUID),
 };
 
 static const nmo_type_field_t fields_graph_io[] = {
-    NMO_FIELD(nmo_interface_graph_io_t, inward_input_count,   CKPGUID_UINT32),
-    NMO_FIELD(nmo_interface_graph_io_t, outward_input_count,  CKPGUID_UINT32),
-    NMO_FIELD(nmo_interface_graph_io_t, inward_output_count,  CKPGUID_UINT32),
-    NMO_FIELD(nmo_interface_graph_io_t, outward_output_count, CKPGUID_UINT32),
+    NMO_FIELD(nmo_interface_graph_io_t, inward_input_count,   NMO_IFACE_SIZE_GUID),
+    NMO_FIELD(nmo_interface_graph_io_t, outward_input_count,  NMO_IFACE_SIZE_GUID),
+    NMO_FIELD(nmo_interface_graph_io_t, inward_output_count,  NMO_IFACE_SIZE_GUID),
+    NMO_FIELD(nmo_interface_graph_io_t, outward_output_count, NMO_IFACE_SIZE_GUID),
 };
 
 static const nmo_type_field_t fields_extra_sub[] = {
@@ -401,7 +409,7 @@ static const nmo_type_field_t fields_extra_sub[] = {
     NMO_FIELD(nmo_interface_extra_sub_t, value2,    CKPGUID_INT),
     NMO_FIELD(nmo_interface_extra_sub_t, id1,       CKPGUID_UINT32),
     NMO_FIELD(nmo_interface_extra_sub_t, id2,       CKPGUID_UINT32),
-    NMO_FIELD(nmo_interface_extra_sub_t, data_size, CKPGUID_UINT32),
+    NMO_FIELD(nmo_interface_extra_sub_t, data_size, NMO_IFACE_SIZE_GUID),
 };
 
 static const nmo_type_field_t fields_extra_entry[] = {
@@ -409,20 +417,20 @@ static const nmo_type_field_t fields_extra_entry[] = {
     NMO_FIELD(nmo_interface_extra_entry_t, id1,       CKPGUID_UINT32),
     NMO_FIELD(nmo_interface_extra_entry_t, id2,       CKPGUID_UINT32),
     NMO_FIELD(nmo_interface_extra_entry_t, value,     CKPGUID_INT),
-    NMO_FIELD(nmo_interface_extra_entry_t, sub_count, CKPGUID_UINT32),
+    NMO_FIELD(nmo_interface_extra_entry_t, sub_count, NMO_IFACE_SIZE_GUID),
 };
 
 static const nmo_type_field_t fields_extra[] = {
     NMO_FIELD(nmo_interface_extra_t, present,     CKPGUID_BOOL),
     NMO_FIELD(nmo_interface_extra_t, version,     CKPGUID_UINT32),
-    NMO_FIELD(nmo_interface_extra_t, entry_count, CKPGUID_UINT32),
+    NMO_FIELD(nmo_interface_extra_t, entry_count, NMO_IFACE_SIZE_GUID),
 };
 
 static const nmo_type_field_t fields_body[] = {
     NMO_FIELD(nmo_interface_body_t, has_body,         CKPGUID_BOOL),
-    NMO_FIELD(nmo_interface_body_t, link_count,       CKPGUID_UINT32),
-    NMO_FIELD(nmo_interface_body_t, operation_count,  CKPGUID_UINT32),
-    NMO_FIELD(nmo_interface_body_t, comment_count,    CKPGUID_UINT32),
+    NMO_FIELD(nmo_interface_body_t, link_count,       NMO_IFACE_SIZE_GUID),
+    NMO_FIELD(nmo_interface_body_t, operation_count,  NMO_IFACE_SIZE_GUID),
+    NMO_FIELD(nmo_interface_body_t, comment_count,    NMO_IFACE_SIZE_GUID),
     NMO_FIELD_PTR_ARRAY(nmo_interface_body_t, links,      link_count,      NMO_GUID_IFACE_LINK),
     NMO_FIELD_PTR_ARRAY(nmo_interface_body_t, operations, operation_count, NMO_GUID_IFACE_OPERATION),
     NMO_FIELD_PTR_ARRAY(nmo_interface_body_t, comments,   comment_count,   NMO_GUID_IFACE_COMMENT),
@@ -471,7 +479,7 @@ static const nmo_type_field_t fields_behavior[] = {
 static const nmo_type_field_t fields_data[] = {
     NMO_FIELD(nmo_interface_data_t, version,          CKPGUID_UINT32),
     NMO_FIELD(nmo_interface_data_t, format_flags,     CKPGUID_UINT32),
-    NMO_FIELD(nmo_interface_data_t, sub_count,        CKPGUID_UINT32),
+    NMO_FIELD(nmo_interface_data_t, sub_count,        NMO_IFACE_SIZE_GUID),
     NMO_FIELD_NAMED("script",
         offsetof(nmo_interface_data_t, script),
         sizeof(nmo_interface_script_header_t),
@@ -488,12 +496,12 @@ static const nmo_type_field_t fields_data[] = {
  * ============================================================================ */
 
 /* Registration order matters: a type must follow the types its fields refer to. */
-#define IFACE_TYPE(GUID, NAME, CTYPE, FIELDS, VTABLE) \
+#define IFACE_TYPE(GUID, NAME, CTYPE, FLAGS, FIELDS, VTABLE) \
     { \
         .guid = NMO_GUID_##GUID##_INIT, \
         .id = NMO_TYPE_ID_INVALID, \
         .category = NMO_TYPE_CATEGORY_STRUCT, \
-        .flags = NMO_TYPE_FLAG_POD, \
+        .flags = (FLAGS), \
         .name = (NAME), \
         .size = sizeof(CTYPE), \
         .alignment = alignof(CTYPE), \
@@ -504,22 +512,22 @@ static const nmo_type_field_t fields_data[] = {
 
 static const nmo_type_descriptor_t interface_types[] = {
     /* Leaf types first (no dependencies on other interface types) */
-    IFACE_TYPE(IFACE_ENDPOINT, "iface_endpoint", nmo_interface_endpoint_t, fields_endpoint, vtable_endpoint),
-    IFACE_TYPE(IFACE_OPERATION, "iface_operation", nmo_interface_operation_t, fields_operation, vtable_operation),
-    IFACE_TYPE(IFACE_COMMENT, "iface_comment", nmo_interface_comment_t, fields_comment, vtable_comment),
-    IFACE_TYPE(IFACE_PARAM, "iface_param", nmo_interface_param_t, fields_param, vtable_param),
-    IFACE_TYPE(IFACE_PARAM_SET, "iface_param_set", nmo_interface_param_set_t, fields_param_set, vtable_param_set),
-    IFACE_TYPE(IFACE_GRAPH_IO, "iface_graph_io", nmo_interface_graph_io_t, fields_graph_io, vtable_graph_io),
-    IFACE_TYPE(IFACE_EXTRA_SUB, "iface_extra_sub", nmo_interface_extra_sub_t, fields_extra_sub, vtable_extra_sub),
-    IFACE_TYPE(IFACE_EXTRA_ENTRY, "iface_extra_entry", nmo_interface_extra_entry_t, fields_extra_entry, vtable_extra_entry),
-    IFACE_TYPE(IFACE_EXTRA, "iface_extra", nmo_interface_extra_t, fields_extra, vtable_extra),
+    IFACE_TYPE(IFACE_ENDPOINT, "iface_endpoint", nmo_interface_endpoint_t, NMO_TYPE_FLAG_POD, fields_endpoint, vtable_endpoint),
+    IFACE_TYPE(IFACE_OPERATION, "iface_operation", nmo_interface_operation_t, NMO_TYPE_FLAG_POD, fields_operation, vtable_operation),
+    IFACE_TYPE(IFACE_COMMENT, "iface_comment", nmo_interface_comment_t, 0, fields_comment, vtable_comment),
+    IFACE_TYPE(IFACE_PARAM, "iface_param", nmo_interface_param_t, NMO_TYPE_FLAG_POD, fields_param, vtable_param),
+    IFACE_TYPE(IFACE_PARAM_SET, "iface_param_set", nmo_interface_param_set_t, 0, fields_param_set, vtable_param_set),
+    IFACE_TYPE(IFACE_GRAPH_IO, "iface_graph_io", nmo_interface_graph_io_t, 0, fields_graph_io, vtable_graph_io),
+    IFACE_TYPE(IFACE_EXTRA_SUB, "iface_extra_sub", nmo_interface_extra_sub_t, 0, fields_extra_sub, vtable_extra_sub),
+    IFACE_TYPE(IFACE_EXTRA_ENTRY, "iface_extra_entry", nmo_interface_extra_entry_t, 0, fields_extra_entry, vtable_extra_entry),
+    IFACE_TYPE(IFACE_EXTRA, "iface_extra", nmo_interface_extra_t, 0, fields_extra, vtable_extra),
 
     /* Composite types (depend on leaf types above) */
-    IFACE_TYPE(IFACE_LINK, "iface_link", nmo_interface_link_t, fields_link, vtable_link),
-    IFACE_TYPE(IFACE_BODY, "iface_body", nmo_interface_body_t, fields_body, vtable_body),
-    IFACE_TYPE(IFACE_SCRIPT_HDR, "iface_script_header", nmo_interface_script_header_t, fields_script_hdr, vtable_script_hdr),
-    IFACE_TYPE(IFACE_BEHAVIOR, "iface_behavior", nmo_interface_behavior_t, fields_behavior, vtable_behavior),
-    IFACE_TYPE(IFACE_DATA, "iface_data", nmo_interface_data_t, fields_data, vtable_data),
+    IFACE_TYPE(IFACE_LINK, "iface_link", nmo_interface_link_t, 0, fields_link, vtable_link),
+    IFACE_TYPE(IFACE_BODY, "iface_body", nmo_interface_body_t, 0, fields_body, vtable_body),
+    IFACE_TYPE(IFACE_SCRIPT_HDR, "iface_script_header", nmo_interface_script_header_t, 0, fields_script_hdr, vtable_script_hdr),
+    IFACE_TYPE(IFACE_BEHAVIOR, "iface_behavior", nmo_interface_behavior_t, 0, fields_behavior, vtable_behavior),
+    IFACE_TYPE(IFACE_DATA, "iface_data", nmo_interface_data_t, 0, fields_data, vtable_data),
 };
 
 nmo_status_t nmo_register_interface_types(nmo_type_registry_t *registry)

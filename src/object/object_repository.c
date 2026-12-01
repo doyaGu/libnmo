@@ -752,37 +752,66 @@ nmo_status_t nmo_object_repository_rename(nmo_object_repository_t *repo,
         return NMO_ERR_NOT_FOUND;
     }
 
+    char *new_copy = NULL;
+    if (new_name != NULL) {
+        size_t name_len = strlen(new_name);
+        new_copy = (char *)nmo_alloc(&obj->allocator, name_len + 1u, 1);
+        if (new_copy == NULL) {
+            return NMO_ERR_NOMEM;
+        }
+        memcpy(new_copy, new_name, name_len + 1u);
+    }
+
     int index_result = nmo_object_repository_notify_remove(repo, id);
     if (index_result != NMO_OK) {
+        if (new_copy != NULL) {
+            nmo_free(&obj->allocator, new_copy);
+        }
         return index_result;
     }
 
-    /* 1. Remove old name from table (key still valid at this point) */
-    if (obj->name != NULL && obj->name[0] != '\0') {
+    const char *old_name = obj->name;
+
+    /* 1. Remove old name from table while old_name storage is still valid. */
+    if (old_name != NULL && old_name[0] != '\0') {
         nmo_object_repository_unlink_name(repo, obj);
     }
 
-    /* 2. Update the object's name (frees old, allocates new) */
-    int set_result = nmo_object_set_name(obj, new_name);
-    if (set_result != NMO_OK) {
-        nmo_object_repository_notify_add(repo, obj);
-        return set_result;
-    }
+    /* 2. Swap in the staged name before inserting into name_table. */
+    obj->name = new_copy;
 
-    /* 3. Re-insert with new name if non-empty. Rebind an equal borrowed key
-     * to this object so a later rename of the previous duplicate cannot leave
-     * the table pointing at freed name storage. */
-    if (new_name != NULL && new_name[0] != '\0') {
+    /* 3. Re-insert with new name if non-empty. Roll back cleanly on failure. */
+    if (new_copy != NULL && new_copy[0] != '\0') {
         nmo_status_t ins = nmo_object_repository_link_name(repo, obj);
         if (ins != NMO_OK) {
-            nmo_object_repository_notify_add(repo, obj);
+            obj->name = old_name;
+            nmo_free(&obj->allocator, new_copy);
+            if (old_name != NULL && old_name[0] != '\0') {
+                (void)nmo_object_repository_link_name(repo, obj);
+            }
+            (void)nmo_object_repository_notify_add(repo, obj);
             return ins;
         }
     }
 
     int add_result = nmo_object_repository_notify_add(repo, obj);
     if (add_result != NMO_OK) {
+        if (new_copy != NULL && new_copy[0] != '\0') {
+            nmo_object_repository_unlink_name(repo, obj);
+        }
+        obj->name = old_name;
+        if (new_copy != NULL) {
+            nmo_free(&obj->allocator, new_copy);
+        }
+        if (old_name != NULL && old_name[0] != '\0') {
+            (void)nmo_object_repository_link_name(repo, obj);
+        }
+        (void)nmo_object_repository_notify_add(repo, obj);
         return add_result;
+    }
+
+    if (old_name != NULL) {
+        nmo_free(&obj->allocator, (void *)old_name);
     }
     nmo_object_repository_notify_mutation(
         repo, NMO_OBJECT_REPOSITORY_MUTATION_NAMES);

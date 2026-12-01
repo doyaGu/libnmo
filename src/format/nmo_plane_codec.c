@@ -46,8 +46,8 @@ static const uint8_t nmo_plane_zigzag[64][2] = {
 
 typedef struct nmo_plane_bits {
     const uint8_t *data;
-    size_t bit_count;
-    size_t position;
+    uint64_t bit_count;
+    uint64_t position;
     bool overrun;
 } nmo_plane_bits_t;
 
@@ -119,10 +119,13 @@ nmo_status_t nmo_image_decode_dct_plane(
     /* The engine lets the blocks of the last row and column run past the plane
        in a buffer of width * height bytes; keep the same layout in a buffer
        with room for them and return the first width * height bytes. */
-    const size_t scratch_size = block_rows * 8u * (size_t)width + 8u;
-    if (scratch_size > NMO_PLANE_MAX_PIXELS) {
+    const uint64_t scratch_u64 = (uint64_t)block_rows * 8u * (uint64_t)width + 8u;
+    if (scratch_u64 > (uint64_t)NMO_PLANE_MAX_PIXELS ||
+        scratch_u64 > (uint64_t)SIZE_MAX ||
+        (uint64_t)size > UINT64_MAX / 8u) {
         return NMO_ERR_INVALID_FORMAT;
     }
+    const size_t scratch_size = (size_t)scratch_u64;
     uint8_t *plane = (uint8_t *)nmo_arena_alloc(arena, scratch_size, 1);
     if (plane == NULL) {
         return NMO_ERR_NOMEM;
@@ -151,7 +154,7 @@ nmo_status_t nmo_image_decode_dct_plane(
 
     nmo_plane_bits_t bits = {
         .data = data,
-        .bit_count = size * 8u,
+        .bit_count = (uint64_t)size * 8u,
         .position = 72u,
     };
     int run = 0;

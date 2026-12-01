@@ -1118,12 +1118,20 @@ nmo_status_t nmo_chunk_read_encoded_bitmap(nmo_chunk_t *chunk,
                            &decoded_pixels,
                            &decoded_channels);
     NMO_CHUNK_BITMAP_RETURN_IF_ERROR_SCRATCH_WITH_ROLLBACK(result, scratch, state, start_pos);
-    if (width <= 0 || height <= 0) {
+    if (width <= 0 || height <= 0 || !decoded_pixels || decoded_channels < 3) {
         NMO_CHUNK_BITMAP_RETURN_ERROR_SCRATCH_WITH_ROLLBACK(
             scratch, state, start_pos, NMO_ERR_CORRUPT, "Invalid decoded bitmap dimensions");
     }
 
+    if ((size_t)width > SIZE_MAX / (size_t)height) {
+        NMO_CHUNK_BITMAP_RETURN_ERROR_SCRATCH_WITH_ROLLBACK(
+            scratch, state, start_pos, NMO_ERR_CORRUPT, "Bitmap dimensions overflow");
+    }
     const size_t pixel_count = (size_t)width * (size_t)height;
+    if (pixel_count > SIZE_MAX / 4u) {
+        NMO_CHUNK_BITMAP_RETURN_ERROR_SCRATCH_WITH_ROLLBACK(
+            scratch, state, start_pos, NMO_ERR_CORRUPT, "Bitmap buffer size overflow");
+    }
     const size_t total_bytes = pixel_count * 4u;
     uint8_t *final_pixels = nmo_arena_alloc(chunk->arena, total_bytes, 16);
     if (!final_pixels) {
@@ -1167,9 +1175,9 @@ nmo_status_t nmo_chunk_read_encoded_bitmap(nmo_chunk_t *chunk,
         }
 
         for (size_t i = 0; i < pixel_count; ++i) {
+            const uint8_t *px = decoded_pixels + i * (size_t)decoded_channels;
             dst[i] = nmo_chunk_bitmap_pack_argb(
-                decoded_pixels[i * 3u + 0u], decoded_pixels[i * 3u + 1u],
-                decoded_pixels[i * 3u + 2u], alpha_plane ? alpha_plane[i] : constant_alpha);
+                px[0], px[1], px[2], alpha_plane ? alpha_plane[i] : constant_alpha);
         }
     } else {
         for (size_t i = 0; i < pixel_count; ++i) {
@@ -1301,11 +1309,19 @@ nmo_status_t nmo_chunk_read_bitmap_legacy(nmo_chunk_t *chunk,
         return nmo_chunk_bitmap_cleanup_arena(scratch, NMO_OK);
     }
 
-    if (decoded_width <= 0 || decoded_height <= 0) {
+    if (decoded_width <= 0 || decoded_height <= 0 || !decoded_pixels) {
         return nmo_chunk_bitmap_cleanup_arena(scratch, NMO_OK);
     }
 
+    if ((size_t)decoded_width > SIZE_MAX / (size_t)decoded_height) {
+        NMO_CHUNK_BITMAP_RETURN_ERROR_SCRATCH_WITH_ROLLBACK(
+            scratch, state, start_pos, NMO_ERR_CORRUPT, "Legacy bitmap dimensions overflow");
+    }
     size_t pixel_count = (size_t)decoded_width * (size_t)decoded_height;
+    if (pixel_count > SIZE_MAX / 4u) {
+        NMO_CHUNK_BITMAP_RETURN_ERROR_SCRATCH_WITH_ROLLBACK(
+            scratch, state, start_pos, NMO_ERR_CORRUPT, "Legacy bitmap buffer overflow");
+    }
     uint8_t *final_pixels = nmo_arena_alloc(chunk->arena, pixel_count * 4u, 16);
     if (!final_pixels) {
         NMO_CHUNK_BITMAP_RETURN_ERROR_SCRATCH_WITH_ROLLBACK(

@@ -142,11 +142,18 @@ nmo_context_t *nmo_context_create(const nmo_context_desc_t *desc) {
 
     /* Create BB prototype registry */
     ctx->bb_registry = nmo_behavior_registry_create(ctx->arena);
+    if (ctx->bb_registry == NULL) {
+        nmo_type_registry_destroy(ctx->type_registry);
+        nmo_arena_destroy(ctx->arena);
+        nmo_free(&effective_allocator, ctx);
+        return NULL;
+    }
 
     /* Create operation registry early - virtools_load will register
      * Virtools operation signatures (function=NULL) into it. */
     ctx->operation_registry = nmo_operation_registry_create(ctx->arena);
     if (ctx->operation_registry == NULL) {
+        nmo_behavior_registry_destroy(ctx->bb_registry);
         nmo_type_registry_destroy(ctx->type_registry);
         nmo_arena_destroy(ctx->arena);
         nmo_free(&effective_allocator, ctx);
@@ -156,6 +163,7 @@ nmo_context_t *nmo_context_create(const nmo_context_desc_t *desc) {
     ctx->manager_registry = nmo_manager_registry_create(ctx->arena);
     if (ctx->manager_registry == NULL) {
         nmo_operation_registry_destroy(ctx->operation_registry);
+        nmo_behavior_registry_destroy(ctx->bb_registry);
         nmo_type_registry_destroy(ctx->type_registry);
         nmo_arena_destroy(ctx->arena);
         nmo_free(&effective_allocator, ctx);
@@ -171,6 +179,7 @@ nmo_context_t *nmo_context_create(const nmo_context_desc_t *desc) {
     if (ctx->extension_registry == NULL) {
         nmo_manager_registry_destroy(ctx->manager_registry);
         nmo_operation_registry_destroy(ctx->operation_registry);
+        nmo_behavior_registry_destroy(ctx->bb_registry);
         nmo_type_registry_destroy(ctx->type_registry);
         nmo_arena_destroy(ctx->arena);
         nmo_free(&effective_allocator, ctx);
@@ -208,6 +217,7 @@ nmo_context_t *nmo_context_create(const nmo_context_desc_t *desc) {
         nmo_extension_registry_destroy(ctx->extension_registry);
         nmo_manager_registry_destroy(ctx->manager_registry);
         nmo_operation_registry_destroy(ctx->operation_registry);
+        nmo_behavior_registry_destroy(ctx->bb_registry);
         nmo_type_registry_destroy(ctx->type_registry);
         nmo_arena_destroy(ctx->arena);
         nmo_free(&effective_allocator, ctx);
@@ -224,6 +234,7 @@ nmo_context_t *nmo_context_create(const nmo_context_desc_t *desc) {
         nmo_extension_registry_destroy(ctx->extension_registry);
         nmo_manager_registry_destroy(ctx->manager_registry);
         nmo_operation_registry_destroy(ctx->operation_registry);
+        nmo_behavior_registry_destroy(ctx->bb_registry);
         nmo_type_registry_destroy(ctx->type_registry);
         nmo_arena_destroy(ctx->arena);
         nmo_free(&effective_allocator, ctx);
