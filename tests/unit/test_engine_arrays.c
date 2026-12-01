@@ -1592,7 +1592,106 @@ TEST(engine_arrays, restore_recovers_replaced_strings_rows_and_parameter_bytes)
 }
 #endif
 
+typedef struct column_oom_allocator {
+    nmo_allocator_t system;
+    bool armed;
+    unsigned allocations_before_failure;
+    unsigned failures;
+} column_oom_allocator_t;
+
+static void *allocate_for_column_test(void *user, size_t size, size_t alignment)
+{
+    column_oom_allocator_t *allocator = user;
+    if (allocator->armed) {
+        if (allocator->allocations_before_failure == 0) {
+            allocator->failures++;
+            return NULL;
+        }
+        allocator->allocations_before_failure--;
+    }
+    return nmo_alloc(&allocator->system, size, alignment);
+}
+
+static void free_for_column_test(void *user, void *ptr)
+{
+    column_oom_allocator_t *allocator = user;
+    nmo_free(&allocator->system, ptr);
+}
+
+TEST(engine_arrays, column_conversion_is_atomic_when_allocation_fails_mid_column)
+{
+    static const int32_t col_keys[] = {10, 20, 30, 40};
+    static const float col_weights[] = {0.5f, 1.5f, 2.5f, 3.5f};
+    static const char *const col_names[] = {"one", "two", "three", "four"};
+
+    column_oom_allocator_t heap = {.system = nmo_allocator_default()};
+    const nmo_allocator_t allocator = {
+        .alloc = allocate_for_column_test,
+        .free = free_for_column_test,
+        .user_data = &heap,
+    };
+    engine_fixture_t f;
+    fixture_begin_document_with_allocator(&f, &allocator);
+    nmo_object_id_t array = create_array(&f, 0, 4, col_keys, col_weights, col_names);
+    ASSERT_TRUE(array != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    fixture_commit(&f, NULL);
+
+    const size_t initial_params = f.engine->params.count;
+    const size_t initial_map_count = eng_map_count(&f.engine->param_map);
+    bool saw_partial_row_failure = false;
+    bool succeeded = false;
+
+    for (unsigned budget = 0; budget < 64u; ++budget) {
+        const nmo_object_id_t id_before = eng_next_engine_id(f.engine);
+        heap.armed = true;
+        heap.allocations_before_failure = budget;
+        heap.failures = 0;
+        const nmo_status_t status =
+            nmo_engine_array_set_column_type(f.engine, array, 0, CKARRAYTYPE_PARAMETER, CKPGUID_INT);
+        heap.armed = false;
+        const nmo_object_id_t id_after = eng_next_engine_id(f.engine);
+
+        if (status == NMO_OK) {
+            succeeded = true;
+            break;
+        }
+        ASSERT_EQ(NMO_ERR_NOMEM, status);
+        ASSERT_TRUE(heap.failures > 0);
+        if (id_after - id_before >= 2u) {
+            saw_partial_row_failure = true;
+        }
+        ASSERT_EQ(CKARRAYTYPE_INT, nmo_engine_array_column_type(f.engine, array, 0));
+        ASSERT_EQ(initial_params, f.engine->params.count);
+        ASSERT_EQ(initial_map_count, eng_map_count(&f.engine->param_map));
+        for (int32_t row = 0; row < 4; ++row) {
+            ASSERT_EQ(col_keys[row], cell_int(&f, array, row, 0));
+            ASSERT_EQ(0u, nmo_engine_array_cell_parameter(f.engine, array, row, 0));
+        }
+        for (nmo_object_id_t id = id_before; id < id_after; ++id) {
+            ASSERT_EQ(0u, nmo_engine_object_class(f.engine, id));
+            ASSERT_TRUE(eng_map_get(&f.engine->param_map, id) < 0);
+        }
+    }
+
+    ASSERT_TRUE(succeeded);
+    ASSERT_TRUE(saw_partial_row_failure);
+    ASSERT_EQ(CKARRAYTYPE_PARAMETER, nmo_engine_array_column_type(f.engine, array, 0));
+    ASSERT_EQ(initial_params + 4u, f.engine->params.count);
+    ASSERT_EQ(initial_map_count + 4u, eng_map_count(&f.engine->param_map));
+    for (int32_t row = 0; row < 4; ++row) {
+        nmo_object_id_t param = nmo_engine_array_cell_parameter(f.engine, array, row, 0);
+        int32_t value = 0;
+        ASSERT_EQ(NMO_CID_PARAMETEROUT, nmo_engine_object_class(f.engine, param));
+        read_value(&f, param, &value, sizeof(value));
+        ASSERT_EQ(col_keys[row], value);
+    }
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
+REGISTER_TEST(engine_arrays, column_conversion_is_atomic_when_allocation_fails_mid_column);
 #ifdef NMO_HAS_CHECKPOINTS
 REGISTER_TEST(engine_arrays, restore_recovers_replaced_strings_rows_and_parameter_bytes);
 #endif

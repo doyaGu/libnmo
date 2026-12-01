@@ -70,3 +70,11 @@ bool eng_map_put(eng_map_t *map, nmo_object_id_t key, int32_t value)
     }
     return nmo_hash_table_insert(map->table, &key, &value) == NMO_OK;
 }
+
+void eng_map_remove(eng_map_t *map, nmo_object_id_t key)
+{
+    if (map == NULL || map->table == NULL || key == 0) {
+        return;
+    }
+    (void)nmo_hash_table_remove(map->table, &key);
+}

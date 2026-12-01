@@ -1601,7 +1601,9 @@ nmo_status_t nmo_engine_array_insert_column(nmo_engine_t *engine, nmo_object_id_
 
 typedef struct column_cell_change {
     eng_cell_t next, old;
+    nmo_parameterout_state_t *param_state;
     bool replace_value;
+    bool mapped;
 } column_cell_change_t;
 
 static void discard_shortcut_object(nmo_engine_t *engine, nmo_object_id_t id);
@@ -1726,12 +1728,9 @@ static void publish_column_parameter(nmo_engine_t *engine, column_cell_change_t 
                                      const nmo_type_descriptor_t *type, bool create)
 {
     eng_cell_t *cell = &change->next;
-    eng_param_t *param = eng_live_value_parameter(engine, cell->parameter);
+    eng_param_t *param = create ? NULL : eng_live_value_parameter(engine, cell->parameter);
     if (create) {
-        nmo_parameterout_state_t *state =
-            nmo_world_get_mut(engine->world, cell->parameter, NMO_CID_PARAMETEROUT);
-        state->base.type_guid = cell->param_type;
-        eng_map_put(&engine->param_map, cell->parameter, (int32_t)engine->params.count);
+        change->param_state->base.type_guid = cell->param_type;
         param = &engine->params.data[engine->params.count++];
         *param = (eng_param_t){.id = cell->parameter, .kind = ENG_PARAM_OUTPUT, .array_value = true,
                                .source = -1, .owner_node = -1, .operation = -1};
@@ -1811,11 +1810,21 @@ nmo_status_t nmo_engine_array_set_column_type(nmo_engine_t *engine, nmo_object_i
     }
 
     for (size_t row = 0; create && row < rows; ++row) {
-        changes[row].next.parameter = eng_create_runtime_object(engine, NMO_CID_PARAMETEROUT, NULL);
-        if (changes[row].next.parameter == 0) {
+        nmo_object_id_t pid = eng_create_runtime_object(engine, NMO_CID_PARAMETEROUT, NULL);
+        changes[row].next.parameter = pid;
+        if (pid == 0) {
             status = NMO_ERR_NOMEM;
             goto done;
         }
+        nmo_parameterout_state_t *state =
+            nmo_world_get_mut(engine->world, pid, NMO_CID_PARAMETEROUT);
+        if (state == NULL ||
+            !eng_map_put(&engine->param_map, pid, (int32_t)(engine->params.count + row))) {
+            status = NMO_ERR_NOMEM;
+            goto done;
+        }
+        changes[row].param_state = state;
+        changes[row].mapped = true;
     }
     array->columns[column].type = type;
     array->columns[column].param_type = type == CKARRAYTYPE_PARAMETER ? parameter_type : NMO_GUID_NULL;
@@ -1839,6 +1848,8 @@ done:
             column_cell_change_t *change = &changes[row];
             if (old_column.type != CKARRAYTYPE_PARAMETER || type != CKARRAYTYPE_PARAMETER ||
                 change->replace_value) {
+                if (create && change->mapped)
+                    eng_map_remove(&engine->param_map, change->next.parameter);
                 if (create && change->next.parameter != 0)
                     discard_shortcut_object(engine, change->next.parameter);
                 eng_cell_clear(engine->region_storage, &change->next);
@@ -2095,7 +2106,9 @@ bool eng_reserve_array_shortcut_values(eng_array_shortcut_copy_t *copies, size_t
 
 static void discard_shortcut_object(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    (void)eng_discard_object(engine, id);
+    if (!eng_discard_object(engine, id)) {
+        eng_set_hidden(engine, id, true);
+    }
 }
 
 static void release_shortcut_copies(nmo_engine_t *engine, eng_array_shortcut_copy_t *copies)

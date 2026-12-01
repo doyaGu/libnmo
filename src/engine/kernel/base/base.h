@@ -56,5 +56,6 @@ int32_t eng_map_get(const eng_map_t *map, nmo_object_id_t key);
 bool eng_map_reserve(eng_map_t *map, size_t additional);
 void eng_map_release(eng_map_t *map);
 bool eng_map_put(eng_map_t *map, nmo_object_id_t key, int32_t value);
+void eng_map_remove(eng_map_t *map, nmo_object_id_t key);
 
 #endif /* ENG_KERNEL_BASE_BASE_H */
