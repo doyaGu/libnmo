@@ -27,7 +27,7 @@ static bool check_dimension(nmo_engine_t *engine, const char *output, const char
     const void *published = NULL;
     size_t size = 0;
     CHECK(nmo_engine_param_value(engine, local, &published, &size, NULL) == NMO_OK);
-    CHECK(out->size == sizeof(expected) && !memcmp(out->data, &expected, sizeof(expected)));
+    CHECK(eng_param_value(engine, out)->size == sizeof(expected) && !memcmp(eng_param_value(engine, out)->data, &expected, sizeof(expected)));
     CHECK(size == sizeof(expected) && !memcmp(published, &expected, sizeof(expected)));
     return true;
 }

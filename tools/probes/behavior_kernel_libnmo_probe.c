@@ -24,11 +24,11 @@ void nmo_kernel_probe_active_copy(void)
     if (visit_no && current_fixture == K_FALLBACK_NO_OUTPUT) printf("A %u\n", visit_no);
 }
 
-static void snapshot(void)
+static void snapshot(const nmo_engine_t *engine)
 {
     uint32_t values[MIXED_MINMAX_WORDS + 1];
     for (int i = 0; i < word_count; ++i)
-        memcpy(&values[i], words[i]->data + 4 * k_sample_lane(), sizeof(values[i]));
+        memcpy(&values[i], eng_param_value(engine, words[i])->data + 4 * k_sample_lane(), sizeof(values[i]));
     if (clock_ms) memcpy(&values[word_count], clock_ms, 4);
     k_print_words(values, word_count + (clock_ms != NULL));
 }
@@ -52,7 +52,7 @@ void nmo_kernel_probe_copy(nmo_engine_t *engine, const eng_param_t *source, cons
     if (status == NMO_OK) printf("C %u %d %d", visit_no, src, dst);
     else if (status == NMO_ERR_NOT_SUPPORTED) printf("F %u %d %d incompatible", visit_no, src, dst);
     else { bad_copy = 1; return; }
-    snapshot();
+    snapshot(engine);
 }
 
 static void observe_identity(const nmo_engine_event_t *event, void *context)
@@ -62,7 +62,7 @@ static void observe_identity(const nmo_engine_event_t *event, void *context)
         event->behavior_id == child->engine->nodes.data[child->node].id) {
         printf("B %u %d %d %d", visit_no, event->result,
                nmo_engine_block_is_input_active(child, 0), nmo_engine_block_is_output_active(child, 0));
-        snapshot();
+        snapshot(child->engine);
     }
 }
 
@@ -93,7 +93,7 @@ static int bind_copy_fixture(nmo_engine_block_t *root, nmo_engine_block_t *child
         words[n++] = eng_node_param(engine, id->first_pout, id->pout_count, (int)i);
     if (n != COPY_WORDS) return 0;
     for (unsigned i = 0; i < n; ++i)
-        if (!words[i] || !words[i]->data || words[i]->size != 4) return 0;
+        if (!words[i] || !eng_param_value(engine, words[i])->data || eng_param_value(engine, words[i])->size != 4) return 0;
     if (computed) {
         if (eng_types_compatible(engine, words[8], words[6]) || !eng_types_compatible(engine, words[10], words[6]))
             return 0;
@@ -123,7 +123,7 @@ static int fallback_calls(nmo_engine_block_t *root, int count, char **masks)
         int32_t idx = eng_map_get(&engine->param_map, word);
         if (!word || idx < 0) return 1;
         words[i] = &engine->params.data[idx];
-        if (!words[i]->data || words[i]->size != 4) return 1;
+        if (!eng_param_value(engine, words[i])->data || eng_param_value(engine, words[i])->size != 4) return 1;
     }
     eng_operation_t *operations[2];
     for (int slot = 0; slot < 2; ++slot) {
@@ -148,9 +148,9 @@ static int fallback_calls(nmo_engine_block_t *root, int count, char **masks)
                 return 1;
         } else if (first != words[F_NOT]) return 1;
         uint32_t initial = k_fallback_initial(current_fixture, slot);
-        memcpy(out->data, &initial, sizeof(initial));
+        memcpy(eng_param_value(engine, out)->data, &initial, sizeof(initial));
     }
-    printf("I"); snapshot();
+    printf("I"); snapshot(engine);
     for (int j = 0; j < count; ++j) {
         if (strlen(masks[j]) != 1 || masks[j][0] < '0') return 2;
         int action = masks[j][0] - '0', slot = k_fallback_slot(current_fixture, action);
@@ -164,7 +164,7 @@ static int fallback_calls(nmo_engine_block_t *root, int count, char **masks)
             nmo_status_t rc = eng_operation_run(engine, operations[slot]);
             printf("D %u %d", visit_no, (int)rc);
         }
-        snapshot();
+        snapshot(engine);
     }
     return bad_copy;
 }
@@ -183,7 +183,7 @@ static int binary_calls(nmo_engine_t *engine, int count, char **actions)
         int32_t idx = eng_map_get(&engine->param_map, id);
         if (!id || idx < 0) return 1;
         words[i] = &engine->params.data[idx];
-        if (!words[i]->data || words[i]->size != (size_t)k_sample_size()) return 1;
+        if (!eng_param_value(engine, words[i])->data || eng_param_value(engine, words[i])->size != (size_t)k_sample_size()) return 1;
     }
     for (int variant = 0; variant < word_count - first_result; ++variant) {
         eng_param_t *out = words[first_result + variant];
@@ -194,9 +194,9 @@ static int binary_calls(nmo_engine_t *engine, int count, char **actions)
             eng_param_real_source(engine, &engine->params.data[op->in1]) != (l < 0 ? NULL : words[l]) ||
             eng_param_real_source(engine, &engine->params.data[op->in2]) != (r < 0 ? NULL : words[r])) return 1;
         const uint32_t initial = k_result_seed(current_fixture, first_result + variant);
-        k_write_sample(out->data, initial);
+        k_write_sample(eng_param_value(engine, out)->data, initial);
     }
-    printf("I"); snapshot();
+    printf("I"); snapshot(engine);
     unsigned pair = 0;
     for (int j = 0; j < count; ++j) {
         visit_no = (unsigned)j + 1;
@@ -206,15 +206,15 @@ static int binary_calls(nmo_engine_t *engine, int count, char **actions)
             const uint32_t *bits = k_float_pair(current_fixture, pair++);
             if (!bits) return 2;
             for (int side = 0; side < 2; ++side)
-                k_write_sample(words[4 + side]->data, bits[side]);
+                k_write_sample(eng_param_value(engine, words[4 + side])->data, bits[side]);
             if (clock_ms) memcpy(clock_ms, &bits[1], 4);
-            printf("S %u", visit_no); snapshot();
+            printf("S %u", visit_no); snapshot(engine);
             continue;
         }
         if (action >= word_count - first_result) return 2;
         eng_param_t *out = words[first_result + action];
         nmo_status_t rc = eng_operation_run(engine, &engine->operations.data[out->operation]);
-        printf("D %u %d", visit_no, (int)rc); snapshot();
+        printf("D %u %d", visit_no, (int)rc); snapshot(engine);
     }
     return bad_copy;
 }
@@ -245,10 +245,10 @@ static int visits(nmo_engine_t *engine, int count, char **masks)
             int32_t idx = eng_map_get(&engine->param_map, word);
             if (!word || idx < 0) { fprintf(stderr, "missing %s\n", k_word_names[j]); return 1; }
             words[j] = &engine->params.data[idx];
-            if (words[j]->size != 4 || !words[j]->data) return 1;
+            if (eng_param_value(engine, words[j])->size != 4 || !eng_param_value(engine, words[j])->data) return 1;
         }
     }
-    if (parameters) { printf("I"); snapshot(); }
+    if (parameters) { printf("I"); snapshot(engine); }
     engine->delta = 16.0f;
     for (int i = 0; i < count; ++i) {
         if (strlen(masks[i]) != 1 || masks[i][0] < '0' || masks[i][0] >= '0' + (1 << inputs_count))
@@ -266,7 +266,7 @@ static int visits(nmo_engine_t *engine, int count, char **masks)
                 outputs |= 1u << slot;
         if (parameters) {
             printf("V %u %u", visit_no, outputs);
-            snapshot();
+            snapshot(engine);
         } else printf("V %u\n", outputs);
     }
     visit_no = 0;
