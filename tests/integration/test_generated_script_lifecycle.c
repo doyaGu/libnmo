@@ -100,7 +100,7 @@ TEST(generated_script_lifecycle, binds_generated_script_to_object)
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, NULL, &document));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, &document));
     ASSERT_NOT_NULL(document);
 
     nmo_object_t *cube_object = find_named_object(document, "Cube", NMO_CID_3DENTITY);
@@ -206,7 +206,7 @@ TEST(generated_script_lifecycle, generates_v2_debug_templates)
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, NULL, &document));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, &document));
     ASSERT_NOT_NULL(document);
 
     const char *script_names[] = {
@@ -294,7 +294,7 @@ TEST(generated_script_lifecycle, inactive_script_starts_deactivated_in_scene_and
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, NULL, &document));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, &document));
     ASSERT_NOT_NULL(document);
 
     nmo_object_t *scene_obj = find_named_object(document, "Level", NMO_CID_SCENE);

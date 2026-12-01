@@ -68,7 +68,7 @@ TEST(object_summary_api, summarize_to_text_and_json) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, NMO_TEST_DATA_FILE("Nop.cmo"), NULL, NULL, &document));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, NMO_TEST_DATA_FILE("Nop.cmo"), NULL, &document));
 
     nmo_object_t *obj = find_reflective_object(ctx, document);
     ASSERT_NOT_NULL(obj);

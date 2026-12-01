@@ -265,6 +265,11 @@ nmo_status_t nmo_load_file(
     nmo_document_t *document,
     const char *path,
     const nmo_load_options_t *opts);
+nmo_status_t nmo_load_memory(
+    nmo_document_t *document,
+    const void *data,
+    size_t size,
+    const nmo_load_options_t *opts);
 nmo_status_t nmo_save_file(
     nmo_document_t *document,
     const char *path,

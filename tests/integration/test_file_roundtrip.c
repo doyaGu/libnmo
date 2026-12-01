@@ -23,7 +23,7 @@ TEST(file_roundtrip, missing_file_is_reported) {
 
     nmo_document_t *document = NULL;
     const int result = nmo_document_load_file(
-        ctx, NMO_TEST_SCRATCH_FILE("nonexistent_file.nmo"), NULL, NULL, &document);
+        ctx, NMO_TEST_SCRATCH_FILE("nonexistent_file.nmo"), NULL, &document);
     nmo_context_release(ctx);
     ASSERT_EQ(NMO_ERR_FILE_NOT_FOUND, result);
 }
@@ -41,7 +41,7 @@ TEST(file_roundtrip, nop_samples_load) {
         ASSERT_NOT_NULL(ctx);
 
         nmo_document_t *document = NULL;
-        const int result = nmo_document_load_file(ctx, samples[i], NULL, NULL, &document);
+        const int result = nmo_document_load_file(ctx, samples[i], NULL, &document);
         if (result == NMO_OK) {
             nmo_document_release(document);
         } else {

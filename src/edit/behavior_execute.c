@@ -471,7 +471,6 @@ static nmo_status_t nmo_behavior_execute_internal(
         status = execution->document != NULL ? NMO_OK : NMO_ERR_NOMEM;
     } else {
         status = nmo_document_load_file(ctx, input_path, resolved_options.load_options,
-                                        NULL,
                                         &execution->document);
     }
     if (status != NMO_OK) {

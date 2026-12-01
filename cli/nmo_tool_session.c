@@ -139,7 +139,7 @@ bool nmo_tool_open_document_opts(const char *path,
     }
 
     nmo_document_t *document = NULL;
-    nmo_status_t status = nmo_document_load_file(ctx, path, opts, NULL, &document);
+    nmo_status_t status = nmo_document_load_file(ctx, path, opts, &document);
     if (status != NMO_OK) {
         const char *last = nmo_last_error_message();
         nmo_tool_set_error(out_error,

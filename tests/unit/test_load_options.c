@@ -759,9 +759,9 @@ TEST(load_options, manager_data_views_only_read_the_document)
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, "data/Ballance/Gameplay.nmo", NULL,
-                                             &(nmo_document_desc_t){.allocator = &doc_allocator},
-                                             &document));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file_ex(ctx, "data/Ballance/Gameplay.nmo", NULL,
+                                                &(nmo_document_desc_t){.allocator = &doc_allocator},
+                                                &document));
     nmo_arena_t *arena = nmo_arena_create(NULL, 4096u);
     ASSERT_NOT_NULL(arena);
     const size_t held = doc_stats.current_bytes;
@@ -807,14 +807,14 @@ TEST(load_options, discarded_chunks_keep_states_and_refuse_saves)
     nmo_allocator_t lean_allocator =
         nmo_allocator_tracking_init(&lean_tracking, nmo_allocator_default(), &lean_stats);
     nmo_document_t *full = NULL, *lean = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, path, NULL,
-                                             &(nmo_document_desc_t){.allocator = &full_allocator},
-                                             &full));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file_ex(ctx, path, NULL,
+                                                &(nmo_document_desc_t){.allocator = &full_allocator},
+                                                &full));
     nmo_load_options_t options = nmo_load_options_default();
     options.flags |= NMO_LOAD_DISCARD_CHUNKS;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, path, &options,
-                                             &(nmo_document_desc_t){.allocator = &lean_allocator},
-                                             &lean));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file_ex(ctx, path, &options,
+                                                &(nmo_document_desc_t){.allocator = &lean_allocator},
+                                                &lean));
     ASSERT_TRUE(nmo_document_has_source_chunks(full));
     ASSERT_FALSE(nmo_document_has_source_chunks(lean));
     ASSERT_TRUE(lean_stats.current_bytes < full_stats.current_bytes * 3u / 4u);
@@ -896,11 +896,11 @@ TEST(load_options, discarded_chunks_keep_states_and_refuse_saves)
     /* Only a full load, without the shadow, discards */
     nmo_document_t *refused = NULL;
     options.profile = NMO_LOAD_PROFILE_OBJECTS;
-    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_document_load_file(ctx, path, &options, NULL, &refused));
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_document_load_file(ctx, path, &options, &refused));
     ASSERT_NULL(refused);
     options.profile = NMO_LOAD_PROFILE_FULL;
     options.flags |= NMO_LOAD_PRESERVE_SHADOW;
-    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_document_load_file(ctx, path, &options, NULL, &refused));
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_document_load_file(ctx, path, &options, &refused));
     ASSERT_NULL(refused);
 
     nmo_document_release(lean);
@@ -917,9 +917,9 @@ TEST(load_options, failing_document_allocator_fails_the_load)
     nmo_allocator_t rejecting = nmo_allocator_custom(rejecting_alloc, rejecting_free, &reject_ctx);
 
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_ERR_NOMEM, nmo_document_load_file(ctx, "data/Ballance/Gameplay.nmo", NULL,
-                                                    &(nmo_document_desc_t){.allocator = &rejecting},
-                                                    &document));
+    ASSERT_EQ(NMO_ERR_NOMEM, nmo_document_load_file_ex(ctx, "data/Ballance/Gameplay.nmo", NULL,
+                                                       &(nmo_document_desc_t){.allocator = &rejecting},
+                                                       &document));
     ASSERT_NULL(document);
     ASSERT_TRUE(reject_ctx.allocation_calls > 0);
     nmo_context_release(ctx);
@@ -939,9 +939,9 @@ TEST(load_options, document_allocator_holds_loaded_objects)
     const size_t ctx_before = ctx_stats.current_bytes;
 
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, "data/Ballance/Gameplay.nmo", NULL,
-                                             &(nmo_document_desc_t){.allocator = &doc_allocator},
-                                             &document));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file_ex(ctx, "data/Ballance/Gameplay.nmo", NULL,
+                                                &(nmo_document_desc_t){.allocator = &doc_allocator},
+                                                &document));
     ASSERT_TRUE(nmo_object_repository_get_count(nmo_document_get_repository(document)) > 0);
     const size_t ctx_kept = ctx_stats.current_bytes - ctx_before;
     /* The objects are the document's: the context keeps next to nothing from the load. */

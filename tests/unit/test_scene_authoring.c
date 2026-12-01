@@ -209,7 +209,7 @@ TEST(scene_authoring, executor_creates_scene_object)
     ASSERT_NOT_NULL(ctx);
 
     nmo_document_t *doc = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, NULL, &doc));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, &doc));
     ASSERT_NOT_NULL(doc);
 
     nmo_object_query_t query = {0};
@@ -273,7 +273,7 @@ TEST(scene_authoring, executor_authors_scene_environment)
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *doc = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, NULL, &doc));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, &doc));
     ASSERT_NOT_NULL(doc);
 
     nmo_object_t *scene_object = NULL;
@@ -424,7 +424,7 @@ TEST(scene_authoring, executor_authors_groups)
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *doc = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, NULL, &doc));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, &doc));
     ASSERT_NOT_NULL(doc);
 
     nmo_object_t *floor_object = NULL;
@@ -496,7 +496,7 @@ TEST(scene_authoring, executor_saves_hidden_objects)
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *doc = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, NULL, &doc));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, &doc));
     const char *names[2] = {"Quader01", "A01_Floor_01"};
     for (size_t i = 0u; i < 2u; ++i) {
         nmo_object_t *object = NULL;
@@ -580,7 +580,7 @@ TEST(scene_authoring, executor_writes_v8_and_objects_kind_without_level_wrapper)
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *doc = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, NULL, &doc));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, &doc));
 
     nmo_file_info_t info = nmo_document_get_file_info(doc);
     ASSERT_EQ(8u, info.file_version);

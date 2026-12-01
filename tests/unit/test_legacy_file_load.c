@@ -232,7 +232,7 @@ static nmo_status_t load_legacy_file(nmo_context_t *ctx,
     if (!built) {
         return NMO_ERR_INVALID_STATE;
     }
-    return nmo_document_load_file(ctx, path, NULL, NULL, out_document);
+    return nmo_document_load_file(ctx, path, NULL, out_document);
 }
 
 static void assert_loaded(nmo_document_t *document,
@@ -270,7 +270,7 @@ static void assert_saves_as_version_8(nmo_context_t *ctx,
 {
     ASSERT_EQ(NMO_OK, nmo_document_save_file(document, path, NULL));
     nmo_document_t *reloaded = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, path, NULL, NULL, &reloaded));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, path, NULL, &reloaded));
     assert_loaded(reloaded, 8u, objects, count);
     nmo_document_release(reloaded);
 }
@@ -368,7 +368,7 @@ TEST(legacy_file_load, an_entry_without_a_class_id_is_corrupt)
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_ERR_CORRUPT, nmo_document_load_file(ctx, path, NULL, NULL, &document));
+    ASSERT_EQ(NMO_ERR_CORRUPT, nmo_document_load_file(ctx, path, NULL, &document));
     nmo_document_release(document);
     nmo_context_release(ctx);
 }
@@ -408,7 +408,7 @@ TEST(legacy_file_load, equal_size_compressed_sections_are_decoded_before_raw_fal
             nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
             ASSERT_NOT_NULL(ctx);
             nmo_document_t *document = NULL;
-            ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, path, NULL, NULL, &document));
+            ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, path, NULL, &document));
             ASSERT_NOT_NULL(document);
             ASSERT_EQ(0u, nmo_object_repository_get_count(nmo_document_get_repository(document)));
             ASSERT_EQ(NMO_CRC_OK, nmo_document_get_file_info(document).crc_status);

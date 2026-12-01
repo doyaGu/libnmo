@@ -64,7 +64,7 @@ TEST(mmap_load, uncompressed_samples_load) {
 
         nmo_load_options_t opts = nmo_load_options_default();
         nmo_document_t *document = NULL;
-        const int result = nmo_document_load_file(ctx, samples[i], &opts, NULL, &document);
+        const int result = nmo_document_load_file(ctx, samples[i], &opts, &document);
         if (result == NMO_OK) {
             nmo_document_release(document);
         } else {

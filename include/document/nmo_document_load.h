@@ -20,12 +20,45 @@ typedef struct nmo_header nmo_header_t;
 typedef struct nmo_manager_data nmo_manager_data_t;
 
 /**
- * Load the file at `path` into a new document made as `desc` says (NULL: the
- * defaults). The loaded objects live in the document's allocator.
+ * Load the file at `path` into a new document using default document settings.
+ * The loaded objects live in the document's allocator.
  */
 NMO_API nmo_status_t nmo_document_load_file(
     nmo_context_t *ctx,
     const char *path,
+    const nmo_load_options_t *options,
+    nmo_document_t **out_document);
+
+/**
+ * Load the file at `path` into a new document made as `desc` says (NULL: the
+ * defaults). The loaded objects live in the document's allocator.
+ */
+NMO_API nmo_status_t nmo_document_load_file_ex(
+    nmo_context_t *ctx,
+    const char *path,
+    const nmo_load_options_t *options,
+    const nmo_document_desc_t *desc,
+    nmo_document_t **out_document);
+
+/**
+ * Load serialized Virtools data from `data` (`size` bytes) into a new document
+ * using default document settings. The buffer need not outlive this call.
+ */
+NMO_API nmo_status_t nmo_document_load_memory(
+    nmo_context_t *ctx,
+    const void *data,
+    size_t size,
+    const nmo_load_options_t *options,
+    nmo_document_t **out_document);
+
+/**
+ * Load serialized Virtools data from `data` (`size` bytes) into a new document
+ * made as `desc` says (NULL: the defaults). The buffer need not outlive this call.
+ */
+NMO_API nmo_status_t nmo_document_load_memory_ex(
+    nmo_context_t *ctx,
+    const void *data,
+    size_t size,
     const nmo_load_options_t *options,
     const nmo_document_desc_t *desc,
     nmo_document_t **out_document);

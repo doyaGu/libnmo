@@ -26,7 +26,7 @@
 
 static void load(nmo_context_t *ctx, nmo_document_t **out)
 {
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, CLONE_FIXTURE, NULL, NULL, out));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, CLONE_FIXTURE, NULL, out));
     ASSERT_TRUE(nmo_document_object_count(*out) > 0);
 }
 
@@ -154,7 +154,7 @@ TEST(document_clone, isolates_deferred_object_states_from_released_source)
     nmo_load_options_t options = nmo_load_options_default();
     options.profile = NMO_LOAD_PROFILE_OBJECTS;
     nmo_document_t *source = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, CLONE_FIXTURE, &options, NULL, &source));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, CLONE_FIXTURE, &options, &source));
     ASSERT_TRUE(nmo_document_is_partial_load(source));
 
     nmo_document_t *clone = NULL;

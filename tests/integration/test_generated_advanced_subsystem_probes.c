@@ -211,7 +211,7 @@ TEST(generated_advanced_probes, sound_and_animation_skeletons_save_load_validate
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, NULL, &document));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, &document));
     ASSERT_NOT_NULL(document);
 
     assert_named_class_exists(document, "Level", NMO_CID_SCENE);
@@ -301,7 +301,7 @@ TEST(generated_advanced_probes, wavesound_field_semantics_save_load_validate)
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, NULL, &document));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, &document));
     ASSERT_NOT_NULL(document);
 
     nmo_object_t *anchor_object =
@@ -390,7 +390,7 @@ TEST(generated_advanced_probes, sound_field_semantics_save_load_validate)
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, NULL, &document));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, &document));
     ASSERT_NOT_NULL(document);
 
     nmo_object_t *sound_object = find_named_object(document, "ProbeSound");
@@ -444,7 +444,7 @@ TEST(generated_advanced_probes, midisound_skeleton_save_load_validate)
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, NULL, &document));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, &document));
     ASSERT_NOT_NULL(document);
 
     nmo_object_t *sound_object = find_named_object(document, "ProbeMidiSound");
@@ -507,7 +507,7 @@ TEST(generated_advanced_probes, midisound_file_field_probe_stays_gated)
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, NULL, &document));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, &document));
     ASSERT_NOT_NULL(document);
 
     nmo_object_t *sound_object =
@@ -565,7 +565,7 @@ TEST(generated_advanced_probes, manifest_sound_authoring_save_load_validate)
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, NULL, &document));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, &document));
     ASSERT_NOT_NULL(document);
 
     nmo_object_t *sound_object = find_named_object(document, "ProbeSound");
@@ -631,7 +631,7 @@ TEST(generated_advanced_probes, manifest_wavesound_authoring_save_load_validate)
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, NULL, &document));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, &document));
     ASSERT_NOT_NULL(document);
 
     nmo_object_t *anchor_object =
@@ -726,7 +726,7 @@ TEST(generated_advanced_probes, objectanimation_field_semantics_save_load_valida
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, NULL, &document));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, &document));
     ASSERT_NOT_NULL(document);
 
     nmo_object_t *entity_object =
@@ -798,7 +798,7 @@ TEST(generated_advanced_probes, manifest_objectanimation_authoring_save_load_val
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, NULL, &document));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, &document));
     ASSERT_NOT_NULL(document);
 
     nmo_object_t *entity_object =
@@ -886,7 +886,7 @@ TEST(generated_advanced_probes, manifest_objectanimation_newdata_morph_keys_save
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, NULL, &document));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, &document));
     ASSERT_NOT_NULL(document);
 
     nmo_object_t *entity_object =
@@ -981,7 +981,7 @@ TEST(generated_advanced_probes, material_packed_flag_semantics_save_load_validat
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, NULL, &document));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, &document));
     ASSERT_NOT_NULL(document);
 
     nmo_object_t *material_object = find_named_object(document, "ProbeMaterial");

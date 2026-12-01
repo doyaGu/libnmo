@@ -158,7 +158,7 @@ class Document:
         options.profile = PROFILES[profile]
         handle = ctypes.c_void_p()
         _check(lib.nmo_document_load_file(context._handle, os.fsencode(self.path),
-                                          ctypes.byref(options), None, ctypes.byref(handle)),
+                                          ctypes.byref(options), ctypes.byref(handle)),
                f"Cannot load {self.path}")
         self._handle = handle.value
         return self

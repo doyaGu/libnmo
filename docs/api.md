@@ -20,7 +20,7 @@ and keeps its mutable runtime state in `nmo_world_t`.
 | `nmo_document_create()`           | Create an empty document (`nmo_document_desc_t`: allocator, arena block size, initial file info) | `include/document/nmo_document.h`   |
 | `nmo_document_retain()` / `_release()` | Hold a document / let it go; the last release frees it | `include/document/nmo_document.h`   |
 | `nmo_document_clone()`            | Copy a document's objects, keeping their IDs    | `include/document/nmo_document.h`   |
-| `nmo_document_load_file()`        | Load a file into a new document                 | `include/document/nmo_document_load.h` |
+| `nmo_document_load_file()` / `_file_ex()` / `_memory()` / `_memory_ex()` | Load a file or memory buffer into a new document | `include/document/nmo_document_load.h` |
 | `nmo_document_save_file()`        | Save document to file (two-phase commit)        | `include/document/nmo_document_save.h` |
 | `nmo_document_get_repository()`   | Read the object repository (const)              | `include/document/nmo_document.h`   |
 | `nmo_document_object_count()` / `_object_at()` / `_object_name()` | Walk the document's objects | `include/document/nmo_document_objects.h` |
@@ -36,7 +36,7 @@ last-error state.
 
 ```c
 nmo_document_t *doc = NULL;
-if (nmo_document_load_file(ctx, "missing.nmo", NULL, NULL, &doc) != NMO_OK) {
+if (nmo_document_load_file(ctx, "missing.nmo", NULL, &doc) != NMO_OK) {
     printf("Error %d: %s (%s:%d)\n",
            nmo_last_error_code(),
            nmo_last_error_message(),

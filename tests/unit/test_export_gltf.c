@@ -164,7 +164,7 @@ TEST(export_gltf, writes_the_entities_meshes_and_embedded_textures)
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){ .data_dir = NMO_TEST_DATA_DIR });
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, path, NULL, NULL, &document));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, path, NULL, &document));
     const char *out = NMO_TEST_SCRATCH_FILE("bte.glb");
     nmo_gltf_export_stats_t stats;
     ASSERT_EQ(NMO_OK, nmo_document_export_gltf(document, out, NULL, &stats));
@@ -243,7 +243,7 @@ TEST(export_gltf, names_the_files_of_textures_it_does_not_embed)
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){ .data_dir = NMO_TEST_DATA_DIR });
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, path, NULL, NULL, &document));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, path, NULL, &document));
     const char *out = NMO_TEST_SCRATCH_FILE("crash_cube.glb");
     nmo_gltf_export_options_t options = nmo_gltf_export_options_default();
     options.embed_textures = false;

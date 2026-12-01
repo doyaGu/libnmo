@@ -577,7 +577,7 @@ TEST(script_model, a_model_from_the_documents_source_is_the_documents)
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = NULL;
     ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"), NULL,
-                                             NULL, &document));
+                                             &document));
     nmo_script_model_t *built = NULL, *from = NULL;
     ASSERT_EQ(NMO_OK, nmo_script_model_build(document, NULL, &built));
     counting_source_t counting = {0};
@@ -668,7 +668,7 @@ TEST(script_model, script_owners_are_the_behavior_querys)
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = NULL;
     ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"), NULL,
-                                             NULL, &document));
+                                             &document));
     assert_owners_match_the_query(document, 1);
     /* An owner whose explicit type GUID says it is no BeObject owns nothing, as the query says */
     nmo_array_t scripts;

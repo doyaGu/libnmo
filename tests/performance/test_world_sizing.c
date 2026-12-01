@@ -134,7 +134,7 @@ static bool size_file(nmo_context_t *ctx, const char *path, const char *label)
 {
     if (!test_file_exists(path)) return false;
     nmo_document_t *document = NULL;
-    if (nmo_document_load_file(ctx, path, NULL, NULL, &document) != NMO_OK || document == NULL) {
+    if (nmo_document_load_file(ctx, path, NULL, &document) != NMO_OK || document == NULL) {
         printf("{\"file\":\"%s\",\"error\":\"load failed\"}\n", label);
         return false;
     }

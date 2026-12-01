@@ -338,7 +338,7 @@ static nmo_status_t module_load(nmo_engine_t *engine, const char *path, int32_t 
     nmo_load_options_t options;
     eng_file_load_setup(&engine->options.files, engine->region_storage, &desc, &options);
     nmo_document_t *document = NULL;
-    if (ctx == NULL || nmo_document_load_file(ctx, path, &options, &desc, &document) != NMO_OK) {
+    if (ctx == NULL || nmo_document_load_file_ex(ctx, path, &options, &desc, &document) != NMO_OK) {
         return NMO_ERR_CANT_READ_FILE;
     }
     /* Once published, the module owns the document, including on a later parse

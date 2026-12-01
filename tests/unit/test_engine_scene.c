@@ -1168,7 +1168,7 @@ TEST(engine_scene, file_saved_current_scene_is_selected_on_start)
     f.engine = NULL;
     f.document = NULL;
 
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(f.ctx, path, NULL, NULL, &f.document));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(f.ctx, path, NULL, &f.document));
     ASSERT_EQ(NMO_OK, nmo_engine_create(f.document, NULL, &f.engine));
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
     shared = nmo_engine_object_named(f.engine, "Shared", NMO_CID_3DENTITY);
@@ -2029,7 +2029,7 @@ TEST(engine_scene, saved_file_initial_values_restore_references_arrays_and_rende
     f.engine = NULL;
     nmo_document_release(f.document);
     f.document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(f.ctx, path, NULL, NULL, &f.document));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(f.ctx, path, NULL, &f.document));
     ASSERT_EQ(NMO_OK, nmo_engine_create(f.document, NULL, &f.engine));
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
     nmo_object_id_t owner_id = nmo_engine_object_named(f.engine, "Owner", NMO_CID_3DENTITY);
@@ -2236,7 +2236,7 @@ TEST(engine_scene, file_saved_behavior_ic_restores_locals_and_sends_readstate)
     nmo_document_release(f.document);
     f.engine = NULL;
     f.document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(f.ctx, path, NULL, NULL, &f.document));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(f.ctx, path, NULL, &f.document));
     ASSERT_EQ(NMO_OK, nmo_engine_create(f.document, NULL, &f.engine));
     local = nmo_engine_object_named(f.engine, "Saved Local", NMO_CID_PARAMETERLOCAL);
     ASSERT_TRUE(local != 0);

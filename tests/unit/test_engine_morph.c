@@ -379,7 +379,7 @@ TEST(engine_morph, saved_global_playback_supports_all_morph_storage_formats)
         ASSERT_EQ(NMO_OK, status);
         nmo_document_t *document = NULL;
         nmo_engine_t *engine = NULL;
-        ASSERT_EQ(NMO_OK, nmo_document_load_file(f.ctx, path, NULL, NULL, &document));
+        ASSERT_EQ(NMO_OK, nmo_document_load_file(f.ctx, path, NULL, &document));
         ASSERT_EQ(NMO_OK, nmo_engine_create(document, NULL, &engine));
         ASSERT_EQ(NMO_OK, nmo_bb_virtools_register(engine));
         ASSERT_EQ(NMO_OK, nmo_engine_start(engine, NMO_ENGINE_START_ALL));
@@ -692,7 +692,7 @@ TEST(engine_morph, loaded_global_composition_blends_pose_and_mesh_in_all_formats
         ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(f.document, path, NULL, NULL));
         nmo_document_t *document = NULL;
         nmo_engine_t *engine = NULL;
-        ASSERT_EQ(NMO_OK, nmo_document_load_file(f.ctx, path, NULL, NULL, &document));
+        ASSERT_EQ(NMO_OK, nmo_document_load_file(f.ctx, path, NULL, &document));
         ASSERT_EQ(NMO_OK, nmo_engine_create(document, NULL, &engine));
         ASSERT_EQ(NMO_OK, nmo_bb_virtools_register(engine));
         ASSERT_EQ(NMO_OK, nmo_engine_start(engine, NMO_ENGINE_START_ALL));

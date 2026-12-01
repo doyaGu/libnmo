@@ -21,7 +21,7 @@ static nmo_document_t *load(nmo_context_t *ctx, nmo_load_profile_t profile)
     nmo_load_options_t options = nmo_load_options_default();
     options.profile = profile;
     nmo_document_t *document = NULL;
-    return nmo_document_load_file(ctx, BOX, &options, NULL, &document) == NMO_OK ? document : NULL;
+    return nmo_document_load_file(ctx, BOX, &options, &document) == NMO_OK ? document : NULL;
 }
 
 /* The value of a field in an object's JSON, as text: "" when absent */

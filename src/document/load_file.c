@@ -10,6 +10,7 @@
 #include "nmo_deserializer.h"
 #include "io/nmo_io.h"
 #include "io/nmo_io_file.h"
+#include "io/nmo_io_memory.h"
 #include "io/nmo_io_mmap.h"
 #include "format/nmo_header.h"
 #include "core/nmo_logger.h"
@@ -97,6 +98,62 @@ static nmo_status_t nmo_detect_file_compression(const char *path,
     return NMO_OK;
 }
 
+static nmo_status_t normalize_load_options(
+    nmo_document_t *document,
+    const nmo_load_options_t *opts,
+    nmo_load_options_t *local_opts,
+    nmo_load_perf_stats_t *local_perf_stats,
+    const nmo_load_options_t **out_opts,
+    nmo_load_perf_stats_t **out_perf_stats) {
+    if (opts == NULL) {
+        *local_opts = nmo_load_options_default();
+        opts = local_opts;
+    }
+    memset(local_perf_stats, 0, sizeof(*local_perf_stats));
+    if (opts->collect_perf_stats && opts->perf_stats == NULL) {
+        *local_opts = *opts;
+        local_opts->perf_stats = local_perf_stats;
+        opts = local_opts;
+    }
+    if (!nmo_load_profile_is_valid(opts->profile)) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    if (opts->profile != NMO_LOAD_PROFILE_FULL &&
+        nmo_document_has_materialized_load_state(document)) {
+        return NMO_ERR_INVALID_STATE;
+    }
+    *out_opts = opts;
+    *out_perf_stats = load_perf_sink_from_options(opts, local_perf_stats);
+    return NMO_OK;
+}
+
+static nmo_status_t run_deserializer_pipeline(
+    nmo_document_t *document,
+    nmo_io_interface_t *io,
+    const nmo_load_options_t *opts) {
+    nmo_deserializer_t *ds = nmo_deserializer_create(document, io, opts);
+    if (ds == NULL) {
+        nmo_io_close(io);
+        return NMO_ERR_NOMEM;
+    }
+
+    nmo_status_t st = nmo_deserializer_parse_header(ds);
+    if (st == NMO_OK && (opts->profile == NMO_LOAD_PROFILE_METADATA ||
+                         opts->profile == NMO_LOAD_PROFILE_HEADER_ONLY)) {
+        nmo_deserializer_destroy(ds);
+        return NMO_OK;
+    }
+    if (st == NMO_OK) {
+        st = nmo_deserializer_parse_objects(ds);
+    }
+    if (st == NMO_OK) {
+        st = nmo_deserializer_finalize(ds);
+    }
+
+    nmo_deserializer_destroy(ds);
+    return st;
+}
+
 /**
  * @brief Load file with automatic IO selection
  *
@@ -110,27 +167,14 @@ nmo_status_t nmo_load_file(nmo_document_t *document,
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    /* Use defaults if no options provided */
     nmo_load_options_t local_opts;
-    if (opts == NULL) {
-        local_opts = nmo_load_options_default();
-        opts = &local_opts;
+    nmo_load_perf_stats_t local_perf_stats;
+    nmo_load_perf_stats_t *perf_stats = NULL;
+    nmo_status_t norm_status = normalize_load_options(
+        document, opts, &local_opts, &local_perf_stats, &opts, &perf_stats);
+    if (norm_status != NMO_OK) {
+        return norm_status;
     }
-    nmo_load_perf_stats_t local_perf_stats = {0};
-    if (opts->collect_perf_stats && opts->perf_stats == NULL) {
-        local_opts = *opts;
-        local_opts.perf_stats = &local_perf_stats;
-        opts = &local_opts;
-    }
-    if (!nmo_load_profile_is_valid(opts->profile)) {
-        return NMO_ERR_INVALID_ARGUMENT;
-    }
-    if (opts->profile != NMO_LOAD_PROFILE_FULL) {
-        if (nmo_document_has_materialized_load_state(document)) {
-            return NMO_ERR_INVALID_STATE;
-        }
-    }
-    nmo_load_perf_stats_t *perf_stats = load_perf_sink_from_options(opts, &local_perf_stats);
 
     nmo_context_t *ctx = nmo_document_get_context(document);
     nmo_logger_t *logger = nmo_context_get_logger(ctx);
@@ -169,28 +213,37 @@ nmo_status_t nmo_load_file(nmo_document_t *document,
     }
     load_perf_end(perf_stats, NMO_LOAD_PERF_OPEN_DETECT, open_detect_start);
 
-    /* Run the phased deserializer pipeline */
-    nmo_deserializer_t *ds = nmo_deserializer_create(document, io, opts);
-    if (ds == NULL) {
-        nmo_io_close(io);
+    return run_deserializer_pipeline(document, io, opts);
+}
+
+nmo_status_t nmo_load_memory(nmo_document_t *document,
+                             const void *data,
+                             size_t size,
+                             const nmo_load_options_t *opts) {
+    if (document == NULL || (data == NULL && size > 0u)) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+
+    nmo_load_options_t local_opts;
+    nmo_load_perf_stats_t local_perf_stats;
+    nmo_load_perf_stats_t *perf_stats = NULL;
+    nmo_status_t norm_status = normalize_load_options(
+        document, opts, &local_opts, &local_perf_stats, &opts, &perf_stats);
+    if (norm_status != NMO_OK) {
+        return norm_status;
+    }
+    if (size == 0u) {
+        return NMO_ERR_TRUNCATED_CHUNK;
+    }
+
+    uint64_t open_detect_start = load_perf_begin(perf_stats);
+    nmo_io_interface_t *io = nmo_memory_io_open_read(data, size);
+    load_perf_end(perf_stats, NMO_LOAD_PERF_OPEN_DETECT, open_detect_start);
+    if (io == NULL) {
         return NMO_ERR_NOMEM;
     }
 
-    nmo_status_t st = nmo_deserializer_parse_header(ds);
-    if (st == NMO_OK && (opts->profile == NMO_LOAD_PROFILE_METADATA ||
-                         opts->profile == NMO_LOAD_PROFILE_HEADER_ONLY)) {
-        nmo_deserializer_destroy(ds);
-        return NMO_OK;
-    }
-    if (st == NMO_OK) {
-        st = nmo_deserializer_parse_objects(ds);
-    }
-    if (st == NMO_OK) {
-        st = nmo_deserializer_finalize(ds);
-    }
-
-    nmo_deserializer_destroy(ds);
-    return st;
+    return run_deserializer_pipeline(document, io, opts);
 }
 
 /*

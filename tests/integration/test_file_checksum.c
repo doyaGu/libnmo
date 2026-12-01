@@ -42,7 +42,7 @@ static int load_info(nmo_context_t *ctx, const char *path, uint32_t flags,
     nmo_load_options_t options = nmo_load_options_default();
     options.flags = (nmo_load_flags_t)flags;
     nmo_document_t *document = NULL;
-    int status = nmo_document_load_file(ctx, path, &options, NULL, &document);
+    int status = nmo_document_load_file(ctx, path, &options, &document);
     if (status == NMO_OK) {
         if (out_info != NULL) {
             *out_info = nmo_document_get_file_info(document);

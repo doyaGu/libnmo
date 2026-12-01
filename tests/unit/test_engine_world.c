@@ -37,7 +37,7 @@ static bool world_fixture_open(world_fixture_t *f)
 {
     f->ctx = nmo_context_create(&(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
     if (f->ctx == NULL ||
-        nmo_document_load_file(f->ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"), NULL, NULL,
+        nmo_document_load_file(f->ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"), NULL,
                                &f->document) != NMO_OK ||
         nmo_engine_create(f->document, NULL, &f->engine) != NMO_OK) {
         return false;
@@ -365,7 +365,7 @@ TEST(engine_world, files_the_engine_loads_keep_no_chunks)
         f.ctx = nmo_context_create(&(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
         ASSERT_NOT_NULL(f.ctx);
         ASSERT_EQ(NMO_OK, nmo_document_load_file(f.ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"),
-                                                 NULL, NULL, &f.document));
+                                                 NULL, &f.document));
         nmo_engine_options_t options = nmo_engine_options_default();
         options.files.keep_chunks = keep != 0;
         ASSERT_EQ(NMO_OK, nmo_engine_create(f.document, &options, &f.engine));
@@ -498,7 +498,7 @@ TEST(engine_world, a_copy_keeps_its_graph_states_in_the_world)
     f.ctx = nmo_context_create(&(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
     ASSERT_NOT_NULL(f.ctx);
     ASSERT_EQ(NMO_OK, nmo_document_load_file(f.ctx, NMO_TEST_DATA_FILE("Ballance/P_Extra_Point.nmo"),
-                                             NULL, NULL, &f.document));
+                                             NULL, &f.document));
     ASSERT_EQ(NMO_OK, nmo_engine_create(f.document, NULL, &f.engine));
     f.world = nmo_engine_world(f.engine);
     nmo_object_id_t loaded = eng_next_engine_id(f.engine) - 1u;
@@ -622,7 +622,7 @@ static bool shared_fixture_open(shared_fixture_t *f)
     f->ctx = nmo_context_create(&desc);
     f->loader = nmo_context_create(&desc);
     if (f->ctx == NULL || f->loader == NULL ||
-        nmo_document_load_file(f->ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"), NULL, NULL,
+        nmo_document_load_file(f->ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"), NULL,
                                &f->document) != NMO_OK ||
         nmo_engine_create_with_region(f->document, NULL, 64u * 1024u * 1024u, &f->engine) != NMO_OK) {
         return false;

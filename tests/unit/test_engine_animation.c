@@ -331,7 +331,7 @@ TEST(engine_animation, saved_global_animation_plays_tcb_channels_after_loading)
     ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(f.document, path, NULL, NULL));
     nmo_document_t *document = NULL;
     nmo_engine_t *engine = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(f.ctx, path, NULL, NULL, &document));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(f.ctx, path, NULL, &document));
     ASSERT_EQ(NMO_OK, nmo_engine_create(document, NULL, &engine));
     ASSERT_EQ(NMO_OK, nmo_bb_virtools_register(engine));
     nmo_object_id_t owner = nmo_engine_object_named(engine, "Owner", NMO_CID_3DENTITY);

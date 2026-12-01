@@ -81,7 +81,7 @@ TEST(generated_scene_roundtrip, saves_and_reloads_scene_objects)
     ASSERT_NOT_NULL(ctx);
 
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, NULL, &document));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, &document));
     ASSERT_NOT_NULL(document);
 
     assert_named_class_exists(document, "Scene_Main", NMO_CID_SCENE);
@@ -206,7 +206,7 @@ TEST(generated_scene_roundtrip, saves_target_camera_light_bindings)
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, NULL, &document));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, &document));
     ASSERT_NOT_NULL(document);
 
     nmo_object_query_t target_query = {0};

@@ -186,7 +186,7 @@ static void run_script_mode(nmo_context_t *ctx, const char *nms_path,
 {
     *out_hits = 0;
     nmo_document_t *doc = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, nms_path, NULL, NULL, &doc));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, nms_path, NULL, &doc));
     const nmo_object_repository_t *repo = nmo_document_get_repository(doc);
     nmo_object_id_t script = find_obj(repo, NMO_CID_BEHAVIOR, "FlowSmoke");
     ASSERT_NE(0u, script);

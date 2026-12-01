@@ -90,7 +90,7 @@ int main(int argc, char **argv)
     nmo_context_t *context = nmo_context_create(NULL);
     nmo_document_t *doc = NULL;
     nmo_engine_t *engine = NULL;
-    bool ok = context && nmo_document_load_file(context, argv[1], NULL, NULL, &doc) == NMO_OK &&
+    bool ok = context && nmo_document_load_file(context, argv[1], NULL, &doc) == NMO_OK &&
               nmo_engine_create(doc, NULL, &engine) == NMO_OK &&
               nmo_engine_start(engine, NMO_ENGINE_START_NONE) == NMO_OK;
     if (argc == 2) ok = ok && replay(engine);

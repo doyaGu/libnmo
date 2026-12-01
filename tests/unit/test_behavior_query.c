@@ -39,7 +39,7 @@ TEST(behavior_query, count_scripts_through_owner_api)
     ASSERT_NOT_NULL(ctx);
     ASSERT_EQ(
         NMO_OK,
-        nmo_document_load_file(ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"), NULL, NULL, &document));
+        nmo_document_load_file(ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"), NULL, &document));
     ASSERT_NOT_NULL(document);
 
     ASSERT_EQ(NMO_OK, nmo_behavior_query_count_scripts(document, &count));
@@ -60,7 +60,7 @@ TEST(behavior_query, script_at_uses_owner_view_type)
     ASSERT_NOT_NULL(ctx);
     ASSERT_EQ(
         NMO_OK,
-        nmo_document_load_file(ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"), NULL, NULL, &document));
+        nmo_document_load_file(ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"), NULL, &document));
     ASSERT_NOT_NULL(document);
 
     ASSERT_EQ(NMO_OK, nmo_behavior_query_script_at(document, 0u, &script));
@@ -149,7 +149,7 @@ TEST(behavior_query, missing_script_returns_not_found_and_clears_view)
     ASSERT_NOT_NULL(ctx);
     ASSERT_EQ(
         NMO_OK,
-        nmo_document_load_file(ctx, NMO_TEST_DATA_FILE("Nop.cmo"), NULL, NULL, &document));
+        nmo_document_load_file(ctx, NMO_TEST_DATA_FILE("Nop.cmo"), NULL, &document));
     ASSERT_NOT_NULL(document);
 
     ASSERT_EQ(NMO_OK, nmo_behavior_query_count_scripts(document, &count));

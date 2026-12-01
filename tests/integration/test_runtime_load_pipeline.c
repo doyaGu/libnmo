@@ -32,7 +32,7 @@ TEST(runtime_load_pipeline, save_then_load_via_execute_path) {
     ASSERT_EQ(NMO_OK, nmo_document_save_file(writer_document, temp_file, NULL));
 
     nmo_document_t *reader_document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, temp_file, NULL, NULL, &reader_document));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, temp_file, NULL, &reader_document));
     ASSERT_NOT_NULL(reader_document);
     ASSERT_NOT_NULL(reader_document);
 

@@ -370,7 +370,7 @@ TEST(engine_replay, saved_graph_replays_with_fixed_inputs_and_isolated_engine_st
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, path, NULL, NULL, &document));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, path, NULL, &document));
     replay_result_t first = {0}, second = {0}, other_seed = {0};
     run_replay(document, 7, false, &first);
     if (!first.complete) goto cleanup;

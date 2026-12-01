@@ -363,7 +363,7 @@ nmo_status_t eng_module_cache_load(nmo_engine_module_cache_t *cache, const char 
     nmo_load_options_t options;
     eng_file_load_setup(&cache->files, &cache->allocator, &desc, &options);
     nmo_document_t *document = NULL;
-    if (nmo_document_load_file(cache->context, path, &options, &desc, &document) != NMO_OK) {
+    if (nmo_document_load_file_ex(cache->context, path, &options, &desc, &document) != NMO_OK) {
         nmo_platform_mutex_unlock(&cache->mutex);
         return NMO_ERR_CANT_READ_FILE;
     }

@@ -341,7 +341,7 @@ static void assert_cli_writes_boundary_manifest(
         nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
         ASSERT_NOT_NULL(ctx);
         nmo_document_t *document = NULL;
-        ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, NULL, &document));
+        ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, &document));
         ASSERT_NOT_NULL(document);
         assert_named_class_exists(
             document,
@@ -974,7 +974,7 @@ TEST(generated_project_manifest, cli_replays_project_manifest)
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, NULL, &document));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, &document));
     ASSERT_NOT_NULL(document);
 
     assert_named_class_exists(document, "Level", NMO_CID_SCENE);

@@ -1650,7 +1650,7 @@ nmo_status_t nmo_project_executor_execute_to_file_in(
     status = nmo_document_save_file(document, temp_path, NULL);
     if (status == NMO_OK) {
         nmo_document_t *loaded = NULL;
-        status = nmo_document_load_file(ctx, temp_path, NULL, NULL, &loaded);
+        status = nmo_document_load_file(ctx, temp_path, NULL, &loaded);
         nmo_document_release(loaded);
     }
     report->evidence.post_load_checked = true;

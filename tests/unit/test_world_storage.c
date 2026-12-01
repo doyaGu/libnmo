@@ -890,7 +890,7 @@ static bool open_doc(loaded_doc_t *d, const char *path)
 {
     d->ctx = nmo_context_create(NULL);
     if (d->ctx == NULL ||
-        nmo_document_load_file(d->ctx, path, NULL, NULL, &d->document) != NMO_OK) {
+        nmo_document_load_file(d->ctx, path, NULL, &d->document) != NMO_OK) {
         return false;
     }
     d->repo = nmo_document_get_repository(d->document);
@@ -1097,7 +1097,7 @@ TEST(world_storage, copied_states_allocate_from_the_world_and_free_it)
     d.ctx = nmo_context_create(&(nmo_context_desc_t){.allocator = &doc_allocator});
     ASSERT_NOT_NULL(d.ctx);
     ASSERT_EQ(NMO_OK, nmo_document_load_file(d.ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"), NULL,
-                                             NULL, &d.document));
+                                             &d.document));
     d.repo = nmo_document_get_repository(d.document);
     size_t n = nmo_object_repository_get_count(d.repo);
     for (size_t i = 0; i < n; i++) {

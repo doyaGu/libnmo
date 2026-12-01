@@ -120,7 +120,7 @@ TEST(generated_visible_scene, creates_cube_mesh_and_material) {
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, NULL, &document));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, &document));
     ASSERT_NOT_NULL(document);
 
     nmo_object_t *cube_object = find_named_object(document, "Cube", NMO_CID_3DENTITY);
@@ -240,7 +240,7 @@ TEST(generated_visible_scene, creates_external_obj_texture_and_position) {
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, NULL, &document));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, &document));
     ASSERT_NOT_NULL(document);
 
     nmo_object_t *triangle_object = find_named_object(document, "Triangle", NMO_CID_3DENTITY);
@@ -365,7 +365,7 @@ TEST(generated_visible_scene, creates_external_obj_named_materials) {
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, NULL, &document));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, &document));
     ASSERT_NOT_NULL(document);
 
     nmo_object_t *mesh_object = find_named_object(document, "Entity_Mesh", NMO_CID_MESH);
@@ -456,7 +456,7 @@ TEST(generated_visible_scene, creates_transform_hierarchy) {
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, NULL, &document));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, &document));
     ASSERT_NOT_NULL(document);
 
     nmo_object_t *parent_object = find_named_object(document, "Parent", NMO_CID_3DENTITY);
@@ -534,7 +534,7 @@ TEST(generated_visible_scene, creates_camera_and_light_settings) {
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, NULL, &document));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, &document));
     ASSERT_NOT_NULL(document);
 
     nmo_object_t *camera_object = find_named_object(document, "Camera", NMO_CID_CAMERA);

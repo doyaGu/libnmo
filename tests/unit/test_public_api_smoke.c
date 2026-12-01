@@ -650,10 +650,81 @@ TEST(public_api_smoke, color_conversion_keeps_native_rounding_modes_distinct)
     ASSERT_EQ(0xFF7F7F7Fu, nmo_color_to_argb32_opaque_truncated(&half));
 }
 
+TEST(public_api_smoke, document_load_file_abi_and_memory_loaders)
+{
+    typedef nmo_status_t (*load_file_v3_fn)(
+        nmo_context_t *, const char *, const nmo_load_options_t *, nmo_document_t **);
+    typedef nmo_status_t (*load_file_ex_fn)(
+        nmo_context_t *, const char *, const nmo_load_options_t *,
+        const nmo_document_desc_t *, nmo_document_t **);
+    typedef nmo_status_t (*load_memory_fn)(
+        nmo_context_t *, const void *, size_t, const nmo_load_options_t *, nmo_document_t **);
+    typedef nmo_status_t (*load_memory_ex_fn)(
+        nmo_context_t *, const void *, size_t, const nmo_load_options_t *,
+        const nmo_document_desc_t *, nmo_document_t **);
+
+    load_file_v3_fn load_file = nmo_document_load_file;
+    load_file_ex_fn load_file_ex = nmo_document_load_file_ex;
+    load_memory_fn load_memory = nmo_document_load_memory;
+    load_memory_ex_fn load_memory_ex = nmo_document_load_memory_ex;
+
+    const char *path = NMO_TEST_DATA_FILE("Nop.cmo");
+    TEST_REQUIRE_FILE(path);
+
+    nmo_context_t *ctx = nmo_context_create(NULL);
+    ASSERT_NOT_NULL(ctx);
+
+    nmo_document_t *doc_file = NULL;
+    nmo_document_t *doc_file_ex = NULL;
+    nmo_document_t *doc_mem = NULL;
+    nmo_document_t *doc_mem_ex = NULL;
+
+    ASSERT_EQ(NMO_OK, load_file(ctx, path, NULL, &doc_file));
+    ASSERT_NOT_NULL(doc_file);
+
+    nmo_document_desc_t desc = {0};
+    ASSERT_EQ(NMO_OK, load_file_ex(ctx, path, NULL, &desc, &doc_file_ex));
+    ASSERT_NOT_NULL(doc_file_ex);
+
+    FILE *fp = fopen(path, "rb");
+    ASSERT_NOT_NULL(fp);
+    ASSERT_EQ(0, fseek(fp, 0, SEEK_END));
+    long raw_size = ftell(fp);
+    ASSERT_TRUE(raw_size > 0);
+    ASSERT_EQ(0, fseek(fp, 0, SEEK_SET));
+    void *bytes = malloc((size_t)raw_size);
+    ASSERT_NOT_NULL(bytes);
+    ASSERT_EQ((size_t)raw_size, fread(bytes, 1, (size_t)raw_size, fp));
+    fclose(fp);
+
+    ASSERT_EQ(NMO_OK, load_memory(ctx, bytes, (size_t)raw_size, NULL, &doc_mem));
+    ASSERT_NOT_NULL(doc_mem);
+    ASSERT_EQ(NMO_OK, load_memory_ex(ctx, bytes, (size_t)raw_size, NULL, &desc, &doc_mem_ex));
+    ASSERT_NOT_NULL(doc_mem_ex);
+    /* Parsed documents must not retain borrowed pointers into the caller buffer. */
+    memset(bytes, 0, (size_t)raw_size);
+    free(bytes);
+
+    ASSERT_EQ(nmo_document_object_count(doc_file), nmo_document_object_count(doc_file_ex));
+    ASSERT_EQ(nmo_document_object_count(doc_file), nmo_document_object_count(doc_mem));
+    ASSERT_EQ(nmo_document_object_count(doc_file), nmo_document_object_count(doc_mem_ex));
+
+    nmo_document_t *bad_doc = NULL;
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, load_memory(ctx, NULL, 8u, NULL, &bad_doc));
+    ASSERT_EQ(NMO_ERR_TRUNCATED_CHUNK, load_memory(ctx, NULL, 0u, NULL, &bad_doc));
+
+    nmo_document_release(doc_mem_ex);
+    nmo_document_release(doc_mem);
+    nmo_document_release(doc_file_ex);
+    nmo_document_release(doc_file);
+    nmo_context_release(ctx);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(public_api_smoke, version);
     REGISTER_TEST(public_api_smoke, affine_math_distinguishes_points_from_directions);
     REGISTER_TEST(public_api_smoke, color_conversion_keeps_native_rounding_modes_distinct);
+    REGISTER_TEST(public_api_smoke, document_load_file_abi_and_memory_loaders);
     REGISTER_TEST(public_api_smoke, context_create_release);
     REGISTER_TEST(public_api_smoke, preferred_edit_and_query_headers_are_directly_usable);
     REGISTER_TEST(public_api_smoke, reusable_edit_headers_are_in_umbrella);
