@@ -160,6 +160,17 @@ The objects an engine runs live in a world, an entity-component store whose publ
   `nmo_material_set_packed_modes()` and `nmo_material_set_packed_flags()` give and take the
   file's words. A material's run-time changes are the world's (the engine kept a copy of its
   own).
+- **`nmo_texture_state_settings_changed()`** marks the sections a save writes once a texture
+  state's transparency, transparent color, current slot or mipmap level changed, as
+  `RCKTexture::Save` writes them (the packed block, or an old layout's own sections). A
+  texture's and a sprite's current slot, transparency and mipmap level at run time are the
+  world's.
+- **A wave sound's state holds CKWaveSound's defaults where a file gives no settings:** without
+  a DATA2 section, for a truncated one, and for the 3D block a version 2 background sound
+  leaves out, `nmo_wavesound_state_t` (and JSON and Lua) show the constructor's values (gain and
+  pitch 1, priority 0.5, 360° cones, distances 1 to 100, facing +Z) where it showed zeros. The
+  section stays absent, so files keep their bytes. A wave sound's run-time settings, file name
+  and duration are the world's.
 
 ### Added - Games from a manifest
 
