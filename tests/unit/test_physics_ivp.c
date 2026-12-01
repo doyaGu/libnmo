@@ -595,6 +595,12 @@ TEST(physics_ivp, checkpoint_rejection_preserves_the_live_frame_and_its_resource
     fixture_begin_edit(&f);
     fixture_commit(&f, NULL);
     nmo_engine_checkpoint_t *root = NULL;
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_engine_checkpoint_capture(f.engine, 0, &root));
+    const nmo_engine_physics_provider_t unsupported_physics = {.user_data = &f};
+    ASSERT_EQ(NMO_OK, nmo_engine_replace_physics_provider(f.engine, &unsupported_physics, NULL));
+    ASSERT_EQ(NMO_ERR_NOT_SUPPORTED, nmo_engine_checkpoint_status(f.engine, 0));
+    ASSERT_EQ(NMO_ERR_NOT_SUPPORTED,
+              nmo_engine_checkpoint_status(f.engine, NMO_ENGINE_CHECKPOINT_HOST_MANAGED));
     ASSERT_EQ(NMO_ERR_NOT_SUPPORTED, nmo_engine_checkpoint_capture(f.engine, 0, &root));
     nmo_physics_ivp_t *physics = NULL;
     ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(f.engine, &physics));
@@ -651,7 +657,7 @@ TEST(physics_ivp, checkpoint_rejection_preserves_the_live_frame_and_its_resource
     ASSERT_EQ(4, surface->width);
     ASSERT_EQ(37, surface->rgba[0]);
     nmo_physics_ivp_detach(physics);
-    ASSERT_EQ(NMO_ERR_NOT_SUPPORTED, nmo_engine_checkpoint_restore(f.engine, root));
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_engine_checkpoint_restore(f.engine, root));
     fixture_end(&f);
     nmo_engine_checkpoint_destroy(root);
 }
@@ -1216,7 +1222,7 @@ TEST(physics_ivp, deferred_shutdown_retires_checkpoint_access_before_detach)
     ASSERT_EQ(engine_bytes, nmo_engine_checkpoint_workspace_bytes(f.engine));
     ASSERT_EQ(NMO_OK, nmo_physics_ivp_try_detach(physics));
     ASSERT_EQ(engine_bytes, nmo_engine_checkpoint_workspace_bytes(f.engine));
-    ASSERT_EQ(NMO_ERR_NOT_SUPPORTED, nmo_engine_checkpoint_status(f.engine, NMO_ENGINE_CHECKPOINT_HOST_MANAGED));
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_engine_checkpoint_status(f.engine, NMO_ENGINE_CHECKPOINT_HOST_MANAGED));
     fixture_end(&f);
 }
 

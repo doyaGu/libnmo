@@ -5,6 +5,7 @@
 #include "../region/region_patch.h"
 #include "engine/nmo_engine_checkpoint_provider.h"
 #include "../platform/platform.h"
+#include <assert.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -18,6 +19,10 @@ struct nmo_ivp_workspace {
     nmo_checkpoint_buffer_t decoded, lines;
     ivp_shape_t **outgoing;
     size_t outgoing_capacity;
+    const nmo_ivp_image_t *staged_image;
+    const unsigned char *staged_bytes;
+    size_t staged_outgoing_count;
+    bool staged_active;
 };
 
 struct nmo_ivp_image {
@@ -214,8 +219,12 @@ static const unsigned char *prepare(nmo_physics_ivp_t *p, const nmo_ivp_image_t 
         image->info.size != image->size || !valid_full_image(p, image->root))
         return NULL;
     struct nmo_ivp_workspace *workspace = p->workspace;
-    if (workspace->cached_serial == image->serial)
+    if (workspace->cached_serial == image->serial) {
+        if (ivp_memory_region_validate_image(p->region, image->info, workspace->decoded.data,
+                                             image->size) != IVP_OK)
+            return NULL;
         return workspace->decoded.data;
+    }
     bool same_root =
         workspace->cached_serial && workspace->cached_root_serial == image->root->serial;
     workspace->cached_serial = 0;
@@ -255,23 +264,70 @@ static bool stage_outgoing(nmo_physics_ivp_t *p, size_t *count) {
     return true;
 }
 
-bool nmo_ivp_restore(nmo_physics_ivp_t *p, const nmo_ivp_image_t *image) {
+static bool prepare_provider(void *provider, const void *handle, void **out_token) {
+    nmo_physics_ivp_t *p = provider;
+    const nmo_ivp_image_t *image = handle;
+    if (!p || !p->workspace || !image || !out_token || p->workspace->staged_active)
+        return false;
+    *out_token = NULL;
     const unsigned char *bytes = prepare(p, image);
-    size_t outgoing_count;
+    size_t outgoing_count = 0;
     if (!bytes || !stage_outgoing(p, &outgoing_count))
         return false;
     size_t pinned = 0;
     while (pinned < image->shape_count && image->shapes[pinned]->references < SIZE_MAX) {
         ++image->shapes[pinned++]->references;
     }
-    if (pinned != image->shape_count ||
-        ivp_memory_region_import(p->region, image->info, bytes, image->size) != IVP_OK) {
+    if (pinned != image->shape_count) {
         while (pinned)
             nmo_ivp_release_shape(image->shapes[--pinned]);
         return false;
     }
-    for (size_t i = 0; i < outgoing_count; ++i)
-        nmo_ivp_release_shape(p->workspace->outgoing[i]);
+    struct nmo_ivp_workspace *workspace = p->workspace;
+    workspace->staged_image = image;
+    workspace->staged_bytes = bytes;
+    workspace->staged_outgoing_count = outgoing_count;
+    workspace->staged_active = true;
+    *out_token = workspace;
+    return true;
+}
+
+static void abort_provider(void *provider, void *token) {
+    nmo_physics_ivp_t *p = provider;
+    struct nmo_ivp_workspace *workspace = token;
+    if (!p || !workspace || workspace != p->workspace || !workspace->staged_active)
+        return;
+    const nmo_ivp_image_t *image = workspace->staged_image;
+    for (size_t i = image->shape_count; i > 0;)
+        nmo_ivp_release_shape(image->shapes[--i]);
+    workspace->staged_image = NULL;
+    workspace->staged_bytes = NULL;
+    workspace->staged_outgoing_count = 0;
+    workspace->staged_active = false;
+}
+
+static void commit_provider(void *provider, void *token) {
+    nmo_physics_ivp_t *p = provider;
+    struct nmo_ivp_workspace *workspace = token;
+    assert(p && workspace && workspace == p->workspace && workspace->staged_active);
+    const nmo_ivp_image_t *image = workspace->staged_image;
+    ivp_result_t st = ivp_memory_region_import(p->region, image->info,
+                                               workspace->staged_bytes, image->size);
+    assert(st == IVP_OK);
+    (void)st;
+    for (size_t i = 0; i < workspace->staged_outgoing_count; ++i)
+        nmo_ivp_release_shape(workspace->outgoing[i]);
+    workspace->staged_image = NULL;
+    workspace->staged_bytes = NULL;
+    workspace->staged_outgoing_count = 0;
+    workspace->staged_active = false;
+}
+
+bool nmo_ivp_restore(nmo_physics_ivp_t *p, const nmo_ivp_image_t *image) {
+    void *token = NULL;
+    if (!prepare_provider(p, image, &token))
+        return false;
+    commit_provider(p, token);
     return true;
 }
 
@@ -307,7 +363,7 @@ static bool contains_shape(const nmo_ivp_image_t *image, size_t count, const ivp
 
 static size_t image_bytes(const void *handle, nmo_engine_checkpoint_stats_t *stats) {
     const nmo_ivp_image_t *image = handle;
-    stats->physics_raw_bytes = image->size;
+    stats->physics_raw_bytes += image->size;
     for (size_t i = 0; i < image->shape_count; ++i) {
         const ivp_shape_t *shape = image->shapes[i];
         if ((image->root && contains_shape(image->root, image->root->shape_count, shape)) ||
@@ -354,10 +410,6 @@ static bool matches_provider(const void *provider, const void *handle) {
     return equal;
 }
 
-static bool restore_provider(void *provider, const void *image) {
-    return nmo_ivp_restore(provider, image);
-}
-
 static void destroy_provider_image(void *image) {
     nmo_ivp_image_destroy(image);
 }
@@ -381,6 +433,8 @@ const nmo_engine_checkpoint_provider_t nmo_ivp_checkpoint_ops = {
     .matches = matches_provider,
     .bytes = image_bytes,
     .workspace_bytes = workspace_bytes,
-    .restore = restore_provider,
+    .prepare = prepare_provider,
+    .abort = abort_provider,
+    .commit = commit_provider,
     .destroy = destroy_provider_image,
 };

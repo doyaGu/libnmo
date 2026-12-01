@@ -1429,6 +1429,422 @@ TEST(engine, host_callbacks_defer_destroy_and_guard_checkpoint_boundary)
     }
 }
 
+#ifdef NMO_HAS_CHECKPOINTS
+TEST(engine, checkpoint_tristate_binding_supports_absent_rejects_unsupported_and_includes_capable)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    f.region_capacity = 4u * 1024u * 1024u;
+    nmo_object_id_t counter = fixture_block(&f, GUID_COUNTER, "Counter");
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, counter, 0), 0);
+    fixture_link(&f, BLOCK_OUT(&f, counter, 1), BLOCK_IN(&f, counter, 1), 1);
+    int32_t limit = 10;
+    fixture_input_value(&f, BLOCK_PIN(&f, counter, 0), &limit, sizeof(limit));
+    fixture_commit(&f, NULL);
+
+    /* Unstarted engine with absent external physics returns INVALID_STATE rather than NOT_SUPPORTED. */
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_engine_checkpoint_status(f.engine, 0u));
+
+    /* 1. Absent external provider: pure behavior engine captures & restores cleanly. */
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_status(f.engine, 0u));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    int32_t value = 0;
+    read_value(&f, BLOCK_POUT(&f, counter, 0), &value, sizeof(value));
+    ASSERT_EQ(1, value);
+
+    nmo_engine_checkpoint_t *root = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(f.engine, 0u, &root));
+    ASSERT_NOT_NULL(root);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    read_value(&f, BLOCK_POUT(&f, counter, 0), &value, sizeof(value));
+    ASSERT_EQ(2, value);
+
+    nmo_engine_checkpoint_t *child = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture_relative(f.engine, root, &child));
+    ASSERT_NOT_NULL(child);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    read_value(&f, BLOCK_POUT(&f, counter, 0), &value, sizeof(value));
+    ASSERT_EQ(3, value);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, root));
+    ASSERT_EQ(1u, nmo_engine_frame(f.engine));
+    read_value(&f, BLOCK_POUT(&f, counter, 0), &value, sizeof(value));
+    ASSERT_EQ(1, value);
+    ASSERT_TRUE(nmo_engine_checkpoint_matches(f.engine, root));
+
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    read_value(&f, BLOCK_POUT(&f, counter, 0), &value, sizeof(value));
+    ASSERT_EQ(2, value);
+    ASSERT_TRUE(nmo_engine_checkpoint_matches(f.engine, child));
+
+    /* 2. Active physics provider without checkpoint ops: rejected even with HOST_MANAGED. */
+    int unsupported_tag = 42;
+    const nmo_engine_physics_provider_t plain_physics = {.user_data = &unsupported_tag};
+    ASSERT_EQ(NMO_OK, nmo_engine_replace_physics_provider(f.engine, &plain_physics, NULL));
+    ASSERT_EQ(NMO_ERR_NOT_SUPPORTED, nmo_engine_checkpoint_status(f.engine, 0u));
+    ASSERT_EQ(NMO_ERR_NOT_SUPPORTED,
+              nmo_engine_checkpoint_status(f.engine, NMO_ENGINE_CHECKPOINT_HOST_MANAGED));
+    nmo_engine_checkpoint_t *rejected = NULL;
+    ASSERT_EQ(NMO_ERR_NOT_SUPPORTED,
+              nmo_engine_checkpoint_capture(f.engine, NMO_ENGINE_CHECKPOINT_HOST_MANAGED, &rejected));
+    ASSERT_NULL(rejected);
+    ASSERT_EQ(NMO_ERR_NOT_SUPPORTED, nmo_engine_checkpoint_restore(f.engine, root));
+    ASSERT_EQ(2u, nmo_engine_frame(f.engine));
+
+    /* 3. Capable checkpoint provider: included and restored cleanly. */
+    fixture_attach_stub_checkpoint_provider(&f);
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_status(f.engine, 0u));
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_engine_checkpoint_restore(f.engine, root));
+
+    nmo_engine_checkpoint_t *with_provider = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(f.engine, 0u, &with_provider));
+    ASSERT_NOT_NULL(with_provider);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    read_value(&f, BLOCK_POUT(&f, counter, 0), &value, sizeof(value));
+    ASSERT_EQ(3, value);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, with_provider));
+    ASSERT_EQ(2u, nmo_engine_frame(f.engine));
+    read_value(&f, BLOCK_POUT(&f, counter, 0), &value, sizeof(value));
+    ASSERT_EQ(2, value);
+
+    nmo_engine_checkpoint_destroy(with_provider);
+    nmo_engine_checkpoint_destroy(child);
+    nmo_engine_checkpoint_destroy(root);
+    fixture_end(&f);
+}
+
+typedef struct dual_mock_resource {
+    size_t refs;
+    uint32_t tag;
+} dual_mock_resource_t;
+
+typedef struct dual_mock_image {
+    const void *owner;
+    uint8_t bytes[16];
+    uint32_t watermark;
+    uint64_t step;
+    dual_mock_resource_t *resource;
+} dual_mock_image_t;
+
+typedef struct dual_mock_provider {
+    uint8_t bytes[16];
+    uint32_t watermark;
+    uint64_t step;
+    dual_mock_resource_t *current_resource;
+    bool fail_prepare;
+    unsigned prepare_calls;
+    unsigned abort_calls;
+    unsigned commit_calls;
+} dual_mock_provider_t;
+
+typedef struct dual_mock_token {
+    const dual_mock_image_t *image;
+} dual_mock_token_t;
+
+static bool dual_mock_ready(const void *provider)
+{
+    return provider != NULL;
+}
+
+static void *dual_mock_capture(void *provider, const void *root)
+{
+    (void)root;
+    const dual_mock_provider_t *p = (const dual_mock_provider_t *)provider;
+    dual_mock_image_t *img = calloc(1, sizeof(*img));
+    if (img == NULL) {
+        return NULL;
+    }
+    img->owner = p;
+    memcpy(img->bytes, p->bytes, sizeof(img->bytes));
+    img->watermark = p->watermark;
+    img->step = p->step;
+    img->resource = p->current_resource;
+    if (img->resource != NULL) {
+        img->resource->refs++;
+    }
+    return img;
+}
+
+static bool dual_mock_belongs(const void *provider, const void *root)
+{
+    const dual_mock_image_t *img = (const dual_mock_image_t *)root;
+    return img != NULL && img->owner == provider;
+}
+
+static bool dual_mock_matches(const void *provider, const void *image)
+{
+    const dual_mock_provider_t *p = (const dual_mock_provider_t *)provider;
+    const dual_mock_image_t *img = (const dual_mock_image_t *)image;
+    return img != NULL && img->owner == p &&
+           memcmp(p->bytes, img->bytes, sizeof(p->bytes)) == 0 &&
+           p->watermark == img->watermark && p->step == img->step &&
+           p->current_resource == img->resource;
+}
+
+static size_t dual_mock_bytes(const void *image, nmo_engine_checkpoint_stats_t *stats)
+{
+    (void)stats;
+    return image != NULL ? sizeof(dual_mock_image_t) : 0u;
+}
+
+static size_t dual_mock_workspace_bytes(const void *provider)
+{
+    return provider != NULL ? sizeof(dual_mock_provider_t) : 0u;
+}
+
+static bool dual_mock_prepare(void *provider, const void *image, void **out_token)
+{
+    dual_mock_provider_t *p = (dual_mock_provider_t *)provider;
+    const dual_mock_image_t *img = (const dual_mock_image_t *)image;
+    p->prepare_calls++;
+    if (p->fail_prepare || img == NULL || img->owner != p) {
+        return false;
+    }
+    dual_mock_token_t *token = calloc(1, sizeof(*token));
+    if (token == NULL) {
+        return false;
+    }
+    if (img->resource != NULL) {
+        img->resource->refs++;
+    }
+    token->image = img;
+    *out_token = token;
+    return true;
+}
+
+static void dual_mock_abort(void *provider, void *token)
+{
+    dual_mock_provider_t *p = (dual_mock_provider_t *)provider;
+    dual_mock_token_t *t = (dual_mock_token_t *)token;
+    p->abort_calls++;
+    if (t != NULL) {
+        if (t->image != NULL && t->image->resource != NULL) {
+            t->image->resource->refs--;
+        }
+        free(t);
+    }
+}
+
+static void dual_mock_commit(void *provider, void *token)
+{
+    dual_mock_provider_t *p = (dual_mock_provider_t *)provider;
+    dual_mock_token_t *t = (dual_mock_token_t *)token;
+    const dual_mock_image_t *img = t->image;
+    p->commit_calls++;
+    if (p->current_resource != NULL) {
+        p->current_resource->refs--;
+    }
+    memcpy(p->bytes, img->bytes, sizeof(p->bytes));
+    p->watermark = img->watermark;
+    p->step = img->step;
+    p->current_resource = img->resource;
+    free(t);
+}
+
+static void dual_mock_destroy(void *image)
+{
+    dual_mock_image_t *img = (dual_mock_image_t *)image;
+    if (img != NULL) {
+        if (img->resource != NULL) {
+            img->resource->refs--;
+        }
+        free(img);
+    }
+}
+
+static const nmo_engine_checkpoint_provider_t dual_mock_ops = {
+    .ready = dual_mock_ready,
+    .capture = dual_mock_capture,
+    .belongs = dual_mock_belongs,
+    .matches = dual_mock_matches,
+    .bytes = dual_mock_bytes,
+    .workspace_bytes = dual_mock_workspace_bytes,
+    .prepare = dual_mock_prepare,
+    .abort = dual_mock_abort,
+    .commit = dual_mock_commit,
+    .destroy = dual_mock_destroy,
+};
+
+typedef struct dual_mock_mgr_state {
+    dual_mock_provider_t *provider;
+    uint8_t delta;
+} dual_mock_mgr_state_t;
+
+static nmo_engine_checkpoint_binding_t dual_mock_binding(const void *state)
+{
+    const dual_mock_mgr_state_t *s = (const dual_mock_mgr_state_t *)state;
+    return (nmo_engine_checkpoint_binding_t){
+        .kind = NMO_CHECKPOINT_BINDING_CAPABLE,
+        .ops = &dual_mock_ops,
+        .provider = s->provider,
+        .quiescent = true,
+        .ready = true,
+    };
+}
+
+static void dual_mock_post_process(nmo_engine_t *engine, void *state)
+{
+    (void)engine;
+    dual_mock_mgr_state_t *s = (dual_mock_mgr_state_t *)state;
+    dual_mock_provider_t *p = s->provider;
+    if (p != NULL) {
+        p->step++;
+        p->watermark += s->delta;
+        for (size_t i = 0; i < sizeof(p->bytes); ++i) {
+            p->bytes[i] = (uint8_t)(p->bytes[i] + s->delta + i);
+        }
+    }
+}
+
+static const eng_manager_desc_t dual_mock_mgr_a = {
+    .name = "Dual Mock A",
+    .state_size = sizeof(dual_mock_mgr_state_t),
+    .post_process = dual_mock_post_process,
+    .checkpoint_binding = dual_mock_binding,
+};
+
+static const eng_manager_desc_t dual_mock_mgr_b = {
+    .name = "Dual Mock B",
+    .state_size = sizeof(dual_mock_mgr_state_t),
+    .post_process = dual_mock_post_process,
+    .checkpoint_binding = dual_mock_binding,
+};
+
+TEST(engine, dual_provider_checkpoint_aborts_prepared_sibling_when_second_provider_fails)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    f.region_capacity = 4u * 1024u * 1024u;
+    nmo_object_id_t counter = fixture_block(&f, GUID_COUNTER, "Counter");
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, counter, 0), 0);
+    fixture_link(&f, BLOCK_OUT(&f, counter, 1), BLOCK_IN(&f, counter, 1), 1);
+    int32_t limit = 20;
+    fixture_input_value(&f, BLOCK_PIN(&f, counter, 0), &limit, sizeof(limit));
+    fixture_commit(&f, NULL);
+
+    dual_mock_resource_t res_a_root = {.refs = 1, .tag = 101};
+    dual_mock_resource_t res_b_root = {.refs = 1, .tag = 202};
+    dual_mock_resource_t res_a_branch = {.refs = 0, .tag = 303};
+    dual_mock_resource_t res_b_branch = {.refs = 0, .tag = 404};
+
+    dual_mock_provider_t prov_a = {
+        .bytes = {1, 2, 3, 4},
+        .watermark = 10u,
+        .step = 0u,
+        .current_resource = &res_a_root,
+    };
+    dual_mock_provider_t prov_b = {
+        .bytes = {9, 8, 7, 6},
+        .watermark = 20u,
+        .step = 0u,
+        .current_resource = &res_b_root,
+    };
+
+    void *raw_a = NULL;
+    void *raw_b = NULL;
+    ASSERT_EQ(NMO_OK, eng_add_manager(f.engine, &dual_mock_mgr_a, &raw_a));
+    ASSERT_EQ(NMO_OK, eng_add_manager(f.engine, &dual_mock_mgr_b, &raw_b));
+    dual_mock_mgr_state_t *mgr_a = (dual_mock_mgr_state_t *)raw_a;
+    dual_mock_mgr_state_t *mgr_b = (dual_mock_mgr_state_t *)raw_b;
+    mgr_a->provider = &prov_a;
+    mgr_a->delta = 3u;
+    mgr_b->provider = &prov_b;
+    mgr_b->delta = 5u;
+
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+
+    nmo_engine_checkpoint_t *root = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(f.engine, 0u, &root));
+    ASSERT_NOT_NULL(root);
+    ASSERT_EQ(2u, res_a_root.refs);
+    ASSERT_EQ(2u, res_b_root.refs);
+
+    /* Diverge onto branch resources and step two frames forward. */
+    prov_a.current_resource->refs--;
+    prov_a.current_resource = &res_a_branch;
+    prov_a.current_resource->refs++;
+    prov_b.current_resource->refs--;
+    prov_b.current_resource = &res_b_branch;
+    prov_b.current_resource->refs++;
+
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_EQ(3u, nmo_engine_frame(f.engine));
+
+    uint8_t pre_a[16], pre_b[16];
+    memcpy(pre_a, prov_a.bytes, sizeof(pre_a));
+    memcpy(pre_b, prov_b.bytes, sizeof(pre_b));
+    const uint32_t pre_wm_a = prov_a.watermark;
+    const uint32_t pre_wm_b = prov_b.watermark;
+    const uint64_t pre_step_a = prov_a.step;
+    const uint64_t pre_step_b = prov_b.step;
+
+    /* Fail in second provider's prepare() after first provider's prepare() succeeds. */
+    prov_b.fail_prepare = true;
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_engine_checkpoint_restore(f.engine, root));
+    ASSERT_EQ(1u, prov_a.prepare_calls);
+    ASSERT_EQ(1u, prov_a.abort_calls);
+    ASSERT_EQ(0u, prov_a.commit_calls);
+    ASSERT_EQ(1u, prov_b.prepare_calls);
+    ASSERT_EQ(0u, prov_b.abort_calls);
+    ASSERT_EQ(0u, prov_b.commit_calls);
+
+    /* Engine + A + B bytes, watermarks, ownership, refcounts, and counter are unchanged. */
+    ASSERT_EQ(3u, nmo_engine_frame(f.engine));
+    int32_t counter_val = 0;
+    read_value(&f, BLOCK_POUT(&f, counter, 0), &counter_val, sizeof(counter_val));
+    ASSERT_EQ(3, counter_val);
+    ASSERT_MEM_EQ(pre_a, prov_a.bytes, sizeof(pre_a));
+    ASSERT_MEM_EQ(pre_b, prov_b.bytes, sizeof(pre_b));
+    ASSERT_EQ(pre_wm_a, prov_a.watermark);
+    ASSERT_EQ(pre_wm_b, prov_b.watermark);
+    ASSERT_EQ(pre_step_a, prov_a.step);
+    ASSERT_EQ(pre_step_b, prov_b.step);
+    ASSERT_TRUE(prov_a.current_resource == &res_a_branch);
+    ASSERT_TRUE(prov_b.current_resource == &res_b_branch);
+    ASSERT_EQ(1u, res_a_root.refs);
+    ASSERT_EQ(1u, res_b_root.refs);
+    ASSERT_EQ(1u, res_a_branch.refs);
+    ASSERT_EQ(1u, res_b_branch.refs);
+
+    /* Next-frame trajectory continues uninterrupted from frame 3 to frame 4. */
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_EQ(4u, nmo_engine_frame(f.engine));
+    read_value(&f, BLOCK_POUT(&f, counter, 0), &counter_val, sizeof(counter_val));
+    ASSERT_EQ(4, counter_val);
+    ASSERT_EQ(pre_wm_a + mgr_a->delta, prov_a.watermark);
+    ASSERT_EQ(pre_wm_b + mgr_b->delta, prov_b.watermark);
+    ASSERT_EQ(pre_step_a + 1u, prov_a.step);
+    ASSERT_EQ(pre_step_b + 1u, prov_b.step);
+
+    /* Clearing fault injection allows atomic dual-provider restore to succeed. */
+    prov_b.fail_prepare = false;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, root));
+    ASSERT_EQ(1u, prov_a.commit_calls);
+    ASSERT_EQ(1u, prov_b.commit_calls);
+    ASSERT_EQ(1u, nmo_engine_frame(f.engine));
+    read_value(&f, BLOCK_POUT(&f, counter, 0), &counter_val, sizeof(counter_val));
+    ASSERT_EQ(1, counter_val);
+    ASSERT_TRUE(nmo_engine_checkpoint_matches(f.engine, root));
+    ASSERT_TRUE(prov_a.current_resource == &res_a_root);
+    ASSERT_TRUE(prov_b.current_resource == &res_b_root);
+    ASSERT_EQ(2u, res_a_root.refs);
+    ASSERT_EQ(2u, res_b_root.refs);
+    ASSERT_EQ(0u, res_a_branch.refs);
+    ASSERT_EQ(0u, res_b_branch.refs);
+
+    nmo_engine_checkpoint_destroy(root);
+    ASSERT_EQ(1u, res_a_root.refs);
+    ASSERT_EQ(1u, res_b_root.refs);
+    fixture_end(&f);
+}
+#endif
+
 TEST_MAIN_BEGIN()
 REGISTER_TEST(engine, script_start_runs_first_block_and_finishes);
 REGISTER_TEST(engine, frame_steps_reject_invalid_deltas_and_reentry);
@@ -1468,4 +1884,8 @@ REGISTER_TEST(engine, strict_iteration_limit_returns_failure);
 REGISTER_TEST(engine, strict_parameter_operation_failure_keeps_the_original_event);
 REGISTER_TEST(engine, failure_policies_are_opt_in_and_preserve_old_option_sizes);
 REGISTER_TEST(engine, host_callbacks_defer_destroy_and_guard_checkpoint_boundary);
+#ifdef NMO_HAS_CHECKPOINTS
+REGISTER_TEST(engine, checkpoint_tristate_binding_supports_absent_rejects_unsupported_and_includes_capable);
+REGISTER_TEST(engine, dual_provider_checkpoint_aborts_prepared_sibling_when_second_provider_fails);
+#endif
 TEST_MAIN_END()

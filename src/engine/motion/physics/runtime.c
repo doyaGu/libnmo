@@ -432,12 +432,29 @@ static nmo_engine_checkpoint_binding_t physics_checkpoint_binding(const void *st
     const eng_physics_t *physics = state;
     const nmo_engine_physics_provider_registration_t *provider = &physics->provider;
     const bool quiescent = !physics->changing_provider && !physics->resetting && !physics_busy(physics);
+    if (!provider->installed) {
+        return (nmo_engine_checkpoint_binding_t){
+            .kind = NMO_CHECKPOINT_BINDING_ABSENT,
+            .quiescent = quiescent,
+            .ready = quiescent,
+        };
+    }
+    const nmo_engine_checkpoint_provider_t *ops = provider->checkpoints;
+    if (!ops || !ops->ready || !ops->capture || !ops->belongs || !ops->matches ||
+        !ops->bytes || !ops->workspace_bytes || !ops->prepare || !ops->abort ||
+        !ops->commit || !ops->destroy) {
+        return (nmo_engine_checkpoint_binding_t){
+            .kind = NMO_CHECKPOINT_BINDING_UNSUPPORTED,
+            .quiescent = quiescent,
+            .ready = false,
+        };
+    }
     return (nmo_engine_checkpoint_binding_t){
-        .ops = provider->checkpoints,
+        .kind = NMO_CHECKPOINT_BINDING_CAPABLE,
+        .ops = ops,
         .provider = provider->callbacks.user_data,
         .quiescent = quiescent,
-        .ready = provider->checkpoints && quiescent &&
-                 (!physics->world_open || provider->checkpoints->ready(provider->callbacks.user_data)),
+        .ready = quiescent && (!physics->world_open || ops->ready(provider->callbacks.user_data)),
     };
 }
 #endif

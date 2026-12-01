@@ -6,18 +6,58 @@
 #include "../../../platform/platform.h"
 #include <stdlib.h>
 
+enum { ENG_CHECKPOINT_INLINE_CAP = 8 };
+
+typedef struct eng_checkpoint_provider_image {
+    const eng_manager_desc_t *desc;
+    const nmo_engine_checkpoint_provider_t *ops;
+    void *image;
+} eng_checkpoint_provider_image_t;
+
+typedef struct eng_checkpoint_binding_entry {
+    const eng_manager_desc_t *desc;
+    const nmo_engine_checkpoint_provider_t *ops;
+    void *provider;
+} eng_checkpoint_binding_entry_t;
+
+typedef struct eng_checkpoint_bindings {
+    eng_checkpoint_binding_entry_t inline_entries[ENG_CHECKPOINT_INLINE_CAP];
+    eng_checkpoint_binding_entry_t *entries;
+    size_t count;
+    size_t capacity;
+    bool unsupported;
+    bool quiescent;
+    bool ready;
+} eng_checkpoint_bindings_t;
+
 struct nmo_engine_checkpoint {
     size_t refs;
     nmo_engine_checkpoint_t *root;
     uint32_t flags, type_version, operation_version;
-    const nmo_engine_checkpoint_provider_t *ops;
+    eng_checkpoint_provider_image_t inline_provider;
+    eng_checkpoint_provider_image_t *heap_providers;
+    size_t provider_count;
     /* The managers' shared data (checkpoint_shared), retained */
     struct eng_checkpoint_share { const eng_manager_desc_t *desc; void *data; } *shares;
     size_t share_count;
     nmo_engine_module_cache_t *module_cache;
     nmo_region_image_t *engine;
-    void *physics;
 };
+
+static const eng_checkpoint_provider_image_t *image_providers(const nmo_engine_checkpoint_t *image) {
+    return image->provider_count <= 1 ? &image->inline_provider : image->heap_providers;
+}
+
+static eng_checkpoint_provider_image_t *image_providers_mut(nmo_engine_checkpoint_t *image) {
+    return image->provider_count <= 1 ? &image->inline_provider : image->heap_providers;
+}
+
+static bool provider_ops_valid(const nmo_engine_checkpoint_provider_t *ops) {
+    return ops != NULL && ops->ready != NULL && ops->capture != NULL &&
+           ops->belongs != NULL && ops->matches != NULL && ops->bytes != NULL &&
+           ops->workspace_bytes != NULL && ops->prepare != NULL &&
+           ops->abort != NULL && ops->commit != NULL && ops->destroy != NULL;
+}
 
 static bool has_external_state(const nmo_engine_t *engine) {
     const eng_host_t *host = &engine->host;
@@ -37,37 +77,108 @@ static bool has_external_state(const nmo_engine_t *engine) {
     return false;
 }
 
-static nmo_engine_checkpoint_binding_t checkpoint_binding(const nmo_engine_t *engine) {
+static void release_bindings(eng_checkpoint_bindings_t *bindings) {
+    if (bindings->entries != bindings->inline_entries) {
+        free(bindings->entries);
+    }
+    bindings->entries = NULL;
+    bindings->count = 0;
+    bindings->capacity = 0;
+}
+
+static bool collect_bindings(const nmo_engine_t *engine, eng_checkpoint_bindings_t *out) {
+    *out = (eng_checkpoint_bindings_t){
+        .entries = out->inline_entries,
+        .capacity = ENG_CHECKPOINT_INLINE_CAP,
+        .quiescent = true,
+        .ready = true,
+    };
     for (size_t i = 0; i < engine->managers.count; ++i) {
         const eng_manager_t *manager = &engine->managers.data[i];
-        if (manager->active && manager->desc->checkpoint_binding)
-            return manager->desc->checkpoint_binding(manager->state);
+        if (!manager->active || !manager->desc->checkpoint_binding)
+            continue;
+        nmo_engine_checkpoint_binding_t binding =
+            manager->desc->checkpoint_binding(manager->state);
+        out->quiescent = out->quiescent && binding.quiescent;
+        if (binding.kind == NMO_CHECKPOINT_BINDING_ABSENT)
+            continue;
+        if (binding.kind == NMO_CHECKPOINT_BINDING_UNSUPPORTED ||
+            !provider_ops_valid(binding.ops)) {
+            out->unsupported = true;
+            out->ready = false;
+            continue;
+        }
+        out->ready = out->ready && binding.ready;
+        if (out->count == out->capacity) {
+            size_t next = out->capacity * 2u;
+            eng_checkpoint_binding_entry_t *grown =
+                out->entries == out->inline_entries
+                    ? malloc(next * sizeof(*grown))
+                    : realloc(out->entries, next * sizeof(*grown));
+            if (!grown) {
+                release_bindings(out);
+                return false;
+            }
+            if (out->entries == out->inline_entries) {
+                memcpy(grown, out->inline_entries, out->count * sizeof(*grown));
+            }
+            out->entries = grown;
+            out->capacity = next;
+        }
+        out->entries[out->count++] = (eng_checkpoint_binding_entry_t){
+            .desc = manager->desc,
+            .ops = binding.ops,
+            .provider = binding.provider,
+        };
     }
-    return (nmo_engine_checkpoint_binding_t){0};
+    return true;
+}
+
+static bool bindings_match_image(const eng_checkpoint_bindings_t *bindings,
+                                 const nmo_engine_checkpoint_t *image) {
+    if (bindings->count != image->provider_count)
+        return false;
+    const eng_checkpoint_provider_image_t *providers = image_providers(image);
+    for (size_t i = 0; i < image->provider_count; ++i) {
+        if (bindings->entries[i].desc != providers[i].desc ||
+            bindings->entries[i].ops != providers[i].ops)
+            return false;
+    }
+    return true;
 }
 
 static nmo_status_t checkpoint_status(const nmo_engine_t *engine, uint32_t flags,
-                                      bool capturing, nmo_engine_checkpoint_binding_t *binding) {
+                                      bool capturing, eng_checkpoint_bindings_t *bindings) {
     if (!engine || (flags & ~NMO_ENGINE_CHECKPOINT_HOST_MANAGED))
         return NMO_ERR_INVALID_ARGUMENT;
     if (!eng_engine_on_owner_thread(engine))
         return NMO_ERR_INVALID_STATE;
     if (!engine->runtime_region)
         return NMO_ERR_NOT_SUPPORTED;
-    *binding = checkpoint_binding(engine);
-    if (!binding->ops)
+    if (!collect_bindings(engine, bindings))
+        return NMO_ERR_NOMEM;
+    if (bindings->unsupported) {
+        release_bindings(bindings);
         return NMO_ERR_NOT_SUPPORTED;
-    if (!engine->started || !nmo_engine_at_checkpoint_boundary(engine) || !binding->quiescent ||
-        (capturing && !binding->ready))
+    }
+    if (!engine->started || !nmo_engine_at_checkpoint_boundary(engine) || !bindings->quiescent ||
+        (capturing && !bindings->ready)) {
+        release_bindings(bindings);
         return NMO_ERR_INVALID_STATE;
-    if (!(flags & NMO_ENGINE_CHECKPOINT_HOST_MANAGED) && has_external_state(engine))
+    }
+    if (!(flags & NMO_ENGINE_CHECKPOINT_HOST_MANAGED) && has_external_state(engine)) {
+        release_bindings(bindings);
         return NMO_ERR_NOT_SUPPORTED;
+    }
     return NMO_OK;
 }
 
 nmo_status_t nmo_engine_checkpoint_status(const nmo_engine_t *engine, uint32_t flags) {
-    nmo_engine_checkpoint_binding_t binding;
-    return checkpoint_status(engine, flags, true, &binding);
+    eng_checkpoint_bindings_t bindings;
+    nmo_status_t status = checkpoint_status(engine, flags, true, &bindings);
+    if (status == NMO_OK)
+        release_bindings(&bindings);
+    return status;
 }
 
 /* The managers' data a checkpoint keeps (eng_manager_desc_t::checkpoint_shared), retained;
@@ -117,24 +228,40 @@ static const void *share_of(const nmo_engine_checkpoint_t *image, const eng_mana
     return NULL;
 }
 
+static bool root_compatible(const nmo_engine_t *engine, const eng_checkpoint_bindings_t *bindings,
+                            const nmo_engine_checkpoint_t *root) {
+    if (root->root || root->refs == SIZE_MAX || !bindings_match_image(bindings, root) ||
+        root->type_version != engine->types->registry_version ||
+        root->operation_version != engine->operations_registry->registry_version ||
+        !nmo_region_image_belongs(root->engine, engine->runtime_region))
+        return false;
+    const eng_checkpoint_provider_image_t *root_providers = image_providers(root);
+    for (size_t i = 0; i < root->provider_count; ++i) {
+        if (!root_providers[i].ops->belongs(bindings->entries[i].provider,
+                                            root_providers[i].image))
+            return false;
+    }
+    return true;
+}
+
 static nmo_status_t capture(nmo_engine_t *engine, uint32_t flags, nmo_engine_checkpoint_t *root,
                             nmo_engine_checkpoint_t **out) {
     if (!out)
         return NMO_ERR_INVALID_ARGUMENT;
     *out = NULL;
-    nmo_engine_checkpoint_binding_t binding;
-    nmo_status_t status = checkpoint_status(engine, flags, true, &binding);
+    eng_checkpoint_bindings_t bindings;
+    nmo_status_t status = checkpoint_status(engine, flags, true, &bindings);
     if (status != NMO_OK)
         return status;
-    if (root && (root->root || root->refs == SIZE_MAX || root->ops != binding.ops ||
-                 root->type_version != engine->types->registry_version ||
-                 root->operation_version != engine->operations_registry->registry_version ||
-                 !nmo_region_image_belongs(root->engine, engine->runtime_region) ||
-                 !root->ops->belongs(binding.provider, root->physics)))
+    if (root && !root_compatible(engine, &bindings, root)) {
+        release_bindings(&bindings);
         return NMO_ERR_INVALID_STATE;
+    }
     nmo_engine_checkpoint_t *image = calloc(1, sizeof(*image));
-    if (!image)
+    if (!image) {
+        release_bindings(&bindings);
         return NMO_ERR_NOMEM;
+    }
     image->refs = 1;
     image->root = root;
     if (root)
@@ -142,13 +269,39 @@ static nmo_status_t capture(nmo_engine_t *engine, uint32_t flags, nmo_engine_che
     image->flags = flags;
     image->type_version = engine->types->registry_version;
     image->operation_version = engine->operations_registry->registry_version;
-    image->ops = binding.ops;
+    if (bindings.count > 1) {
+        image->heap_providers = calloc(bindings.count, sizeof(*image->heap_providers));
+        if (!image->heap_providers) {
+            release_bindings(&bindings);
+            nmo_engine_checkpoint_destroy(image);
+            return NMO_ERR_NOMEM;
+        }
+    }
+    image->provider_count = bindings.count;
+    eng_checkpoint_provider_image_t *providers = image_providers_mut(image);
+    for (size_t i = 0; i < bindings.count; ++i) {
+        providers[i].desc = bindings.entries[i].desc;
+        providers[i].ops = bindings.entries[i].ops;
+    }
     image->engine =
         nmo_memory_region_capture_relative(engine->runtime_region, root ? root->engine : NULL);
-    if (image->engine)
-        image->physics =
-            image->ops->capture(binding.provider, root ? root->physics : NULL);
-    if (!image->physics || !retain_shares(engine, image)) {
+    if (!image->engine) {
+        release_bindings(&bindings);
+        nmo_engine_checkpoint_destroy(image);
+        return NMO_ERR_NOMEM;
+    }
+    const eng_checkpoint_provider_image_t *root_providers = root ? image_providers(root) : NULL;
+    for (size_t i = 0; i < bindings.count; ++i) {
+        void *root_image = root_providers ? root_providers[i].image : NULL;
+        providers[i].image = providers[i].ops->capture(bindings.entries[i].provider, root_image);
+        if (!providers[i].image) {
+            release_bindings(&bindings);
+            nmo_engine_checkpoint_destroy(image);
+            return NMO_ERR_NOMEM;
+        }
+    }
+    release_bindings(&bindings);
+    if (!retain_shares(engine, image)) {
         nmo_engine_checkpoint_destroy(image);
         return NMO_ERR_NOMEM;
     }
@@ -190,16 +343,23 @@ nmo_engine_checkpoint_stats_t nmo_engine_checkpoint_stats(const nmo_engine_check
     if (image) {
         stats.engine_bytes = nmo_region_image_bytes(image->engine);
         stats.engine_raw_bytes = nmo_region_image_size(image->engine);
-        stats.physics_bytes = image->ops->bytes(image->physics, &stats);
+        const eng_checkpoint_provider_image_t *providers = image_providers(image);
+        for (size_t i = 0; i < image->provider_count; ++i)
+            stats.physics_bytes += providers[i].ops->bytes(providers[i].image, &stats);
         for (size_t i = 0; i < image->share_count; ++i)
             if (image->shares[i].desc->shared_stats)
                 image->shares[i].desc->shared_stats(image->shares[i].data,
                                                     share_of(image->root, image->shares[i].desc), &stats);
-        stats.handle_bytes = nmo_platform_heap_bytes(image, sizeof(*image)) +
-                             (image->shares != NULL
-                                  ? nmo_platform_heap_bytes(image->shares,
-                                                            image->share_count * sizeof(*image->shares))
-                                  : 0u);
+        stats.handle_bytes =
+            nmo_platform_heap_bytes(image, sizeof(*image)) +
+            (image->heap_providers != NULL
+                 ? nmo_platform_heap_bytes(image->heap_providers,
+                                           image->provider_count * sizeof(*image->heap_providers))
+                 : 0u) +
+            (image->shares != NULL
+                 ? nmo_platform_heap_bytes(image->shares,
+                                           image->share_count * sizeof(*image->shares))
+                 : 0u);
     }
     return stats;
 }
@@ -208,18 +368,28 @@ size_t nmo_engine_checkpoint_workspace_bytes(const nmo_engine_t *engine) {
     if (!engine || !engine->runtime_region)
         return 0;
     size_t bytes = nmo_memory_region_buffer_bytes(engine->runtime_region);
-    nmo_engine_checkpoint_binding_t binding = checkpoint_binding(engine);
-    if (binding.ops)
-        bytes += binding.ops->workspace_bytes(binding.provider);
+    eng_checkpoint_bindings_t bindings;
+    if (collect_bindings(engine, &bindings)) {
+        for (size_t i = 0; i < bindings.count; ++i)
+            bytes += bindings.entries[i].ops->workspace_bytes(bindings.entries[i].provider);
+        release_bindings(&bindings);
+    }
     return bytes;
 }
 
 bool nmo_engine_checkpoint_matches(nmo_engine_t *engine, const nmo_engine_checkpoint_t *image) {
-    nmo_engine_checkpoint_binding_t binding;
-    return image && checkpoint_status(engine, image->flags, false, &binding) == NMO_OK &&
-           binding.ops == image->ops &&
-           nmo_region_image_matches(engine->runtime_region, image->engine) &&
-           image->ops->matches(binding.provider, image->physics);
+    eng_checkpoint_bindings_t bindings;
+    if (!image || checkpoint_status(engine, image->flags, false, &bindings) != NMO_OK)
+        return false;
+    bool ok = bindings_match_image(&bindings, image) &&
+              nmo_region_image_matches(engine->runtime_region, image->engine);
+    const eng_checkpoint_provider_image_t *providers = image_providers(image);
+    for (size_t i = 0; ok && i < image->provider_count; ++i) {
+        if (!providers[i].ops->matches(bindings.entries[i].provider, providers[i].image))
+            ok = false;
+    }
+    release_bindings(&bindings);
+    return ok;
 }
 
 nmo_status_t nmo_engine_checkpoint_restore(nmo_engine_t *engine,
@@ -237,34 +407,59 @@ nmo_status_t nmo_engine_checkpoint_restore_timed(nmo_engine_t *engine,
         *timings = (nmo_engine_checkpoint_timings_t){0};
     if (!image)
         return NMO_ERR_INVALID_ARGUMENT;
-    nmo_engine_checkpoint_binding_t binding;
+    eng_checkpoint_bindings_t bindings;
     /* A valid image can repair a world whose latest open attempt failed. */
-    nmo_status_t status = checkpoint_status(engine, image->flags, false, &binding);
+    nmo_status_t status = checkpoint_status(engine, image->flags, false, &bindings);
     if (status != NMO_OK)
         return status;
     nmo_memory_region_t *region = engine->runtime_region;
-    if (binding.ops != image->ops ||
+    if (!bindings_match_image(&bindings, image) ||
         image->type_version != engine->types->registry_version ||
-        image->operation_version != engine->operations_registry->registry_version)
+        image->operation_version != engine->operations_registry->registry_version ||
+        (source && !nmo_region_image_belongs(source->engine, region))) {
+        release_bindings(&bindings);
         return NMO_ERR_INVALID_STATE;
-    if (source && !nmo_region_image_belongs(source->engine, region))
-        return NMO_ERR_INVALID_STATE;
+    }
     status = nmo_memory_region_prepare(region, image->engine);
-    if (status != NMO_OK)
+    if (status != NMO_OK) {
+        release_bindings(&bindings);
         return status;
-    struct eng_checkpoint_share *previous = NULL;
-    if (image->share_count != 0) {
+    }
+    struct eng_checkpoint_share inline_previous[ENG_CHECKPOINT_INLINE_CAP];
+    struct eng_checkpoint_share *previous = inline_previous;
+    if (image->share_count > ENG_CHECKPOINT_INLINE_CAP) {
         previous = calloc(image->share_count, sizeof(*previous));
-        if (!previous)
+        if (!previous) {
+            release_bindings(&bindings);
             return NMO_ERR_NOMEM;
+        }
+    }
+    void *inline_tokens[ENG_CHECKPOINT_INLINE_CAP];
+    void **tokens = inline_tokens;
+    if (image->provider_count > ENG_CHECKPOINT_INLINE_CAP) {
+        tokens = calloc(image->provider_count, sizeof(*tokens));
+        if (!tokens) {
+            if (previous != inline_previous)
+                free(previous);
+            release_bindings(&bindings);
+            return NMO_ERR_NOMEM;
+        }
     }
     if (!reretain_shares(image)) {
-        free(previous);
+        if (tokens != inline_tokens)
+            free(tokens);
+        if (previous != inline_previous)
+            free(previous);
+        release_bindings(&bindings);
         return NMO_ERR_NOMEM;
     }
     if (!eng_module_cache_retain(image->module_cache)) {
         release_shares(image->shares, image->share_count);
-        free(previous);
+        if (tokens != inline_tokens)
+            free(tokens);
+        if (previous != inline_previous)
+            free(previous);
+        release_bindings(&bindings);
         return NMO_ERR_NOMEM;
     }
     for (size_t i = 0; i < image->share_count; ++i) {
@@ -274,16 +469,41 @@ nmo_status_t nmo_engine_checkpoint_restore_timed(nmo_engine_t *engine,
     }
     nmo_engine_module_cache_t *previous_modules = engine->module_cache;
     measured = measured && nmo_platform_monotonic_ns(&prepared);
-    if (!image->ops->restore(binding.provider, image->physics)) {
-        eng_module_cache_release(image->module_cache);
-        release_shares(image->shares, image->share_count);
-        free(previous);
-        return NMO_ERR_INVALID_STATE;
+    const eng_checkpoint_provider_image_t *providers = image_providers(image);
+    size_t prepared_providers = 0;
+    while (prepared_providers < image->provider_count) {
+        tokens[prepared_providers] = NULL;
+        if (!providers[prepared_providers].ops->prepare(
+                bindings.entries[prepared_providers].provider,
+                providers[prepared_providers].image,
+                &tokens[prepared_providers])) {
+            while (prepared_providers > 0) {
+                --prepared_providers;
+                providers[prepared_providers].ops->abort(
+                    bindings.entries[prepared_providers].provider,
+                    tokens[prepared_providers]);
+            }
+            eng_module_cache_release(image->module_cache);
+            release_shares(image->shares, image->share_count);
+            if (tokens != inline_tokens)
+                free(tokens);
+            if (previous != inline_previous)
+                free(previous);
+            release_bindings(&bindings);
+            return NMO_ERR_INVALID_STATE;
+        }
+        ++prepared_providers;
     }
+    for (size_t i = 0; i < image->provider_count; ++i)
+        providers[i].ops->commit(bindings.entries[i].provider, tokens[i]);
     measured = measured && nmo_platform_monotonic_ns(&imported);
     nmo_memory_region_commit(region, image->engine, source ? source->engine : NULL);
     release_shares(previous, image->share_count);
-    free(previous);
+    if (tokens != inline_tokens)
+        free(tokens);
+    if (previous != inline_previous)
+        free(previous);
+    release_bindings(&bindings);
     eng_module_cache_release(previous_modules);
     if (measured && nmo_platform_monotonic_ns(&end) &&
         begin <= prepared && prepared <= imported && imported <= end) {
@@ -303,7 +523,12 @@ void nmo_engine_checkpoint_destroy(nmo_engine_checkpoint_t *image) {
     eng_module_cache_release(image->module_cache);
     release_shares(image->shares, image->share_count);
     free(image->shares);
-    image->ops->destroy(image->physics);
+    const eng_checkpoint_provider_image_t *providers = image_providers(image);
+    for (size_t i = 0; i < image->provider_count; ++i) {
+        if (providers[i].ops && providers[i].ops->destroy)
+            providers[i].ops->destroy(providers[i].image);
+    }
+    free(image->heap_providers);
     nmo_region_image_destroy(image->engine);
     nmo_engine_checkpoint_destroy(image->root);
     free(image);

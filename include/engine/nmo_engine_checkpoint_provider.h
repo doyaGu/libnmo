@@ -28,8 +28,12 @@ typedef struct nmo_engine_checkpoint_provider {
     size_t (*bytes)(const void *image, nmo_engine_checkpoint_stats_t *stats);
     /** Return the resident bytes of per-world staging buffers, excluding images. */
     size_t (*workspace_bytes)(const void *provider);
-    /** Restore or reject without changing live bytes or resource ownership. */
-    bool (*restore)(void *provider, const void *image);
+    /** Prepare a restore without mutating live bytes or shared resource ownership. */
+    bool (*prepare)(void *provider, const void *image, void **out_token);
+    /** Release resources staged by prepare() when another participant rejects restore. */
+    void (*abort)(void *provider, void *token);
+    /** Infallibly apply a prepared restore to live bytes and release superseded resources. */
+    void (*commit)(void *provider, void *token);
     /** Dispose an owned image on the owner thread. Accepts NULL after a partial capture. */
     void (*destroy)(void *image);
 } nmo_engine_checkpoint_provider_t;

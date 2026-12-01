@@ -63,7 +63,14 @@ typedef struct eng_manager_interface {
 } eng_manager_interface_t;
 
 #ifdef NMO_HAS_CHECKPOINTS
+typedef enum nmo_checkpoint_binding_kind {
+    NMO_CHECKPOINT_BINDING_ABSENT = 0,
+    NMO_CHECKPOINT_BINDING_UNSUPPORTED = 1,
+    NMO_CHECKPOINT_BINDING_CAPABLE = 2,
+} nmo_checkpoint_binding_kind_t;
+
 typedef struct nmo_engine_checkpoint_binding {
+    nmo_checkpoint_binding_kind_t kind;
     const nmo_engine_checkpoint_provider_t *ops;
     void *provider;
     bool quiescent;

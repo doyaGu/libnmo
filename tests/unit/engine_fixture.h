@@ -422,9 +422,25 @@ static inline size_t fixture_ckpt_workspace_bytes(const void *provider)
     return 0u;
 }
 
-static inline bool fixture_ckpt_restore(void *provider, const void *image)
+static inline bool fixture_ckpt_prepare(void *provider, const void *image, void **out_token)
 {
-    return provider != NULL && image == provider;
+    if (provider == NULL || image != provider || out_token == NULL) {
+        return false;
+    }
+    *out_token = provider;
+    return true;
+}
+
+static inline void fixture_ckpt_abort(void *provider, void *token)
+{
+    (void)provider;
+    (void)token;
+}
+
+static inline void fixture_ckpt_commit(void *provider, void *token)
+{
+    (void)provider;
+    (void)token;
 }
 
 static inline void fixture_ckpt_destroy(void *image)
@@ -442,7 +458,9 @@ static inline void fixture_attach_stub_checkpoint_provider(engine_fixture_t *f)
         .matches = fixture_ckpt_matches,
         .bytes = fixture_ckpt_bytes,
         .workspace_bytes = fixture_ckpt_workspace_bytes,
-        .restore = fixture_ckpt_restore,
+        .prepare = fixture_ckpt_prepare,
+        .abort = fixture_ckpt_abort,
+        .commit = fixture_ckpt_commit,
         .destroy = fixture_ckpt_destroy,
     };
     const nmo_engine_physics_provider_t phys = {
