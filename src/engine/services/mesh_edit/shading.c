@@ -89,17 +89,16 @@ int32_t eng_add_mesh_uv_channel(nmo_engine_t *engine, eng_mesh_copy_t *copy, nmo
     size_t stride = 0;
     int32_t count = 0;
     const float *own = eng_mesh_uvs(engine, copy, -1, &stride, &count);
-    int32_t channel = eng_mesh_add_channel(copy, material);
+    int32_t channel = eng_mesh_add_channel(engine, copy, material);
     if (channel < 0 || own == NULL || count <= 0) {
         return channel;
     }
-    float *uvs = eng_mesh_alloc_uvs(copy, (size_t)count);
+    float *uvs = eng_mesh_channel_uvs_mut(engine, copy, channel);
     for (int32_t v = 0; uvs != NULL && v < count; v++) {
         const float *uv = (const float *)((const uint8_t *)own + (size_t)v * stride);
         uvs[2 * v] = uv[0];
         uvs[2 * v + 1] = uv[1];
     }
-    copy->channels.data[channel].uvs = uvs;
     return channel;
 }
 
@@ -347,9 +346,8 @@ int32_t nmo_engine_block_prepare_cel_shading(nmo_engine_block_t *b, const float 
     if (channel != before) {
         return -1;
     }
-    copy->channels.data[channel].source_blend = VXBLEND_ONE;
-    copy->channels.data[channel].dest_blend = VXBLEND_ZERO;
-    copy->channels.data[channel].lit = true;
+    eng_mesh_channel_set_blend(engine, copy, channel, VXBLEND_ONE, VXBLEND_ZERO);
+    eng_mesh_channel_set_lit(engine, copy, channel, true);
     /* Smooth normals: the face normals of the faces with a vertex at the same place */
     const nmo_face_t *faces = state->faces;
     nmo_vector_t *normals = (nmo_vector_t *)calloc(count > 0 ? count : 1, sizeof(*normals));
@@ -455,8 +453,7 @@ nmo_status_t nmo_engine_block_prepare_anisotropic_mapping(nmo_engine_block_t *b,
     if (channel != before) {
         return NMO_ERR_INVALID_STATE;
     }
-    copy->channels.data[channel].source_blend = VXBLEND_ONE;
-    copy->channels.data[channel].dest_blend = VXBLEND_ONE;
+    eng_mesh_channel_set_blend(engine, copy, channel, VXBLEND_ONE, VXBLEND_ONE);
     eng_add_to_level_scene(engine, texture);
     eng_add_to_level_scene(engine, material);
     eng_vector_t min = {0, 0, 0}, max = {0, 0, 0};
@@ -528,7 +525,7 @@ void nmo_engine_remove_anisotropic_mapping(nmo_engine_t *engine, nmo_object_id_t
         nmo_object_id_t material = copy->channels.data[last].material;
         eng_material_t *desc = material != 0 ? eng_material(engine, material) : NULL;
         nmo_object_id_t doomed[2] = {desc != NULL ? desc->desc.texture : 0, material};
-        eng_mesh_remove_channel(copy, last);
+        eng_mesh_remove_channel(engine, copy, last);
         copy->version = eng_mesh_next_version(engine);
         eng_destroy_objects(engine, doomed[0] != 0 ? doomed : &doomed[1], doomed[0] != 0 ? 2 : 1, NULL);
     }

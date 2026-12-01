@@ -110,7 +110,7 @@ static void projected_shadow_off_floor(nmo_engine_t *engine, nmo_object_id_t mat
     eng_mesh_copy_t *mesh = projected_floor_mesh(engine, floor);
     int32_t channel = mesh != NULL ? eng_mesh_channel(mesh, material) : -1;
     if (channel >= 0) {
-        eng_mesh_remove_channel(mesh, channel);
+        eng_mesh_remove_channel(engine, mesh, channel);
         mesh->version = eng_mesh_next_version(engine);
     }
 }
@@ -218,19 +218,13 @@ void nmo_engine_block_project_floor_shadow(nmo_engine_block_t *block,
         }
         int32_t channel = eng_mesh_channel(mesh, mat);
         if (channel < 0) {
-            channel = eng_mesh_add_channel(mesh, mat);
+            channel = eng_mesh_add_channel(engine, mesh, mat);
             if (channel < 0) {
                 continue;
             }
-            mesh->channels.data[channel].source_blend = view->source_blend;
-            mesh->channels.data[channel].dest_blend = view->dest_blend;
+            eng_mesh_channel_set_blend(engine, mesh, channel, view->source_blend, view->dest_blend);
         }
-        nmo_engine_channel_t *ch = &mesh->channels.data[channel];
-        float *uvs = (float *)ch->uvs;
-        if (uvs == NULL && desc.vertex_count > 0) {
-            uvs = eng_mesh_alloc_uvs(mesh, (size_t)desc.vertex_count);
-            ch->uvs = uvs;
-        }
+        float *uvs = desc.vertex_count > 0 ? eng_mesh_channel_uvs_mut(engine, mesh, channel) : NULL;
         for (int32_t v = 0; uvs != NULL && v < desc.vertex_count; v++) {
             const nmo_vector_t *p = &mesh->vertices[v].position;
             uvs[2 * v] = (p->x - f->max.x) / (f->min.x - f->max.x);

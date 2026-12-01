@@ -59,10 +59,11 @@ void nmo_engine_mesh_set_flag(nmo_engine_t *engine, nmo_object_id_t mesh, uint32
     copy->version = eng_mesh_next_version(engine);
 }
 
-static nmo_engine_channel_t *channel_at(nmo_engine_t *engine, nmo_object_id_t mesh, int32_t channel)
+/* The mesh's handle when it has channel `channel`; NULL otherwise */
+static eng_mesh_copy_t *channel_at(nmo_engine_t *engine, nmo_object_id_t mesh, int32_t channel)
 {
     eng_mesh_copy_t *copy = engine != NULL && channel >= 0 ? eng_mesh_copy(engine, mesh) : NULL;
-    return copy != NULL && (size_t)channel < copy->channels.count ? &copy->channels.data[channel] : NULL;
+    return copy != NULL && (size_t)channel < copy->channels.count ? copy : NULL;
 }
 
 bool nmo_engine_mesh_has_channel(nmo_engine_t *engine, nmo_object_id_t mesh, int32_t channel)
@@ -78,14 +79,13 @@ int32_t nmo_engine_mesh_add_material_channel(nmo_engine_t *engine, nmo_object_id
     int32_t channel = eng_mesh_channel(copy, material);
     if (channel >= 0 || copy->channels.count >= 16) return channel;
     nmo_engine_mesh_t desc;
-    if (!nmo_engine_mesh(engine, mesh, &desc) || (channel = eng_mesh_add_channel(copy, material)) < 0)
+    if (!nmo_engine_mesh(engine, mesh, &desc) || (channel = eng_mesh_add_channel(engine, copy, material)) < 0)
         return -1;
-    float *uvs = desc.vertex_count > 0 ? eng_mesh_alloc_uvs(copy, (size_t)desc.vertex_count) : NULL;
+    float *uvs = desc.vertex_count > 0 ? eng_mesh_channel_uvs_mut(engine, copy, channel) : NULL;
     for (int32_t v = 0; uvs != NULL && v < desc.vertex_count; ++v) {
         uvs[v * 2] = copy->vertices[v].uv.x;
         uvs[v * 2 + 1] = copy->vertices[v].uv.y;
     }
-    copy->channels.data[channel].uvs = uvs;
     return channel;
 }
 
@@ -95,12 +95,12 @@ void nmo_engine_mesh_remove_material_channel(nmo_engine_t *engine, nmo_object_id
     eng_mesh_copy_t *copy = engine != NULL ? eng_mesh_copy(engine, mesh) : NULL;
     if (copy == NULL) return;
     if (channel >= 0) {
-        eng_mesh_remove_channel(copy, channel);
+        eng_mesh_remove_channel(engine, copy, channel);
         return;
     }
     for (size_t i = 0; material != 0 && i < copy->channels.count;) {
         if (copy->channels.data[i].material == material)
-            eng_mesh_remove_channel(copy, (int32_t)i);
+            eng_mesh_remove_channel(engine, copy, (int32_t)i);
         else
             ++i;
     }
@@ -109,22 +109,25 @@ void nmo_engine_mesh_remove_material_channel(nmo_engine_t *engine, nmo_object_id
 void nmo_engine_mesh_set_channel_active(nmo_engine_t *engine, nmo_object_id_t mesh, int32_t channel,
                                         bool active)
 {
-    nmo_engine_channel_t *entry = channel_at(engine, mesh, channel);
-    if (entry != NULL) entry->active = active;
+    eng_mesh_copy_t *copy = channel_at(engine, mesh, channel);
+    if (copy != NULL) eng_mesh_channel_set_active(engine, copy, channel, active);
 }
 
 void nmo_engine_mesh_set_channel_blend(nmo_engine_t *engine, nmo_object_id_t mesh, int32_t channel,
                                        bool source, int32_t blend)
 {
-    nmo_engine_channel_t *entry = channel_at(engine, mesh, channel);
-    if (entry != NULL) *(source ? &entry->source_blend : &entry->dest_blend) = blend;
+    eng_mesh_copy_t *copy = channel_at(engine, mesh, channel);
+    if (copy == NULL) return;
+    const nmo_engine_channel_t *entry = &copy->channels.data[channel];
+    eng_mesh_channel_set_blend(engine, copy, channel, source ? blend : entry->source_blend,
+                               source ? entry->dest_blend : blend);
 }
 
 void nmo_engine_mesh_set_channel_material(nmo_engine_t *engine, nmo_object_id_t mesh, int32_t channel,
                                           nmo_object_id_t material)
 {
-    nmo_engine_channel_t *entry = channel_at(engine, mesh, channel);
-    if (entry != NULL) entry->material = material;
+    eng_mesh_copy_t *copy = channel_at(engine, mesh, channel);
+    if (copy != NULL) eng_mesh_channel_set_material(engine, copy, channel, material);
 }
 
 void nmo_engine_mesh_channels_changed(nmo_engine_t *engine, nmo_object_id_t mesh)

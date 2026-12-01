@@ -32,7 +32,7 @@ static void shadow_off_floor(nmo_engine_t *engine, nmo_object_id_t material, nmo
 {
     eng_mesh_copy_t *mesh = shadow_floor_mesh(engine, floor);
     if (mesh != NULL) {
-        eng_mesh_remove_channel(mesh, eng_mesh_channel(mesh, material));
+        eng_mesh_remove_channel(engine, mesh, eng_mesh_channel(mesh, material));
         mesh->version = eng_mesh_next_version(engine);
     }
 }
@@ -135,19 +135,13 @@ void eng_floor_shadow_place(nmo_engine_t *engine, eng_floor_shadow_t *shadow, nm
         }
         int32_t channel = eng_mesh_channel(mesh, shadow->material);
         if (channel < 0) {
-            channel = eng_mesh_add_channel(mesh, shadow->material);
+            channel = eng_mesh_add_channel(engine, mesh, shadow->material);
             if (channel < 0) {
                 continue;
             }
-            mesh->channels.data[channel].source_blend = VXBLEND_ZERO;
-            mesh->channels.data[channel].dest_blend = VXBLEND_SRCCOLOR;
+            eng_mesh_channel_set_blend(engine, mesh, channel, VXBLEND_ZERO, VXBLEND_SRCCOLOR);
         }
-        nmo_engine_channel_t *ch = &mesh->channels.data[channel];
-        float *uvs = (float *)ch->uvs;
-        if (uvs == NULL) {
-            uvs = eng_mesh_alloc_uvs(mesh, (size_t)desc.vertex_count);
-            ch->uvs = uvs;
-        }
+        float *uvs = eng_mesh_channel_uvs_mut(engine, mesh, channel);
         float tx = inv_zoom * scales[f].x, tz = inv_zoom * scales[f].z;
         float u0 = positions[f].x * tx + 0.5f, v0 = positions[f].z * tz + 0.5f;
         for (int32_t v = 0; uvs != NULL && v < desc.vertex_count; v++) {

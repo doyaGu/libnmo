@@ -136,7 +136,7 @@ static void shadow_caster_remove(nmo_engine_t *engine, const visuals_caster_t *c
             ? eng_mesh_copy(engine, nmo_engine_entity_mesh_id(engine, attribute->object)) : NULL;
         int32_t channel = copy != NULL ? eng_mesh_channel(copy, caster->material) : -1;
         if (channel >= 0) {
-            eng_mesh_remove_channel(copy, channel);
+            eng_mesh_remove_channel(engine, copy, channel);
             copy->version = eng_mesh_next_version(engine);
         }
     }
@@ -282,35 +282,29 @@ void nmo_engine_block_update_projected_shadow(nmo_engine_block_t *b, nmo_object_
         }
         if (outside) {
             if (channel >= 0) {
-                copy->channels.data[channel].active = false;
+                eng_mesh_channel_set_active(engine, copy, channel, false);
                 copy->version = eng_mesh_next_version(engine);
             }
             continue;
         }
         if (channel < 0) {
-            channel = eng_mesh_add_channel(copy, caster->material);
+            channel = eng_mesh_add_channel(engine, copy, caster->material);
             if (channel < 0) {
                 continue;
             }
-            copy->channels.data[channel].lit = false;
-            copy->channels.data[channel].source_blend = VXBLEND_ZERO;
-            copy->channels.data[channel].dest_blend = VXBLEND_SRCCOLOR;
-            copy->channels.data[channel].mask = (uint16_t)(1u << channel);
+            eng_mesh_channel_set_lit(engine, copy, channel, false);
+            eng_mesh_channel_set_blend(engine, copy, channel, VXBLEND_ZERO, VXBLEND_SRCCOLOR);
         }
-        copy->channels.data[channel].active = true;
+        eng_mesh_channel_set_active(engine, copy, channel, true);
         copy->version = eng_mesh_next_version(engine);
         if (!nmo_engine_object_is_visible(engine, attribute->object) || eng_entity_all_outside_frustum(engine, o)) {
-            copy->channels.data[channel].active = false;
+            eng_mesh_channel_set_active(engine, copy, channel, false);
             continue;
         }
         /* AddChannel(material, FALSE): UVs of its own */
-        nmo_engine_channel_t *ch = &copy->channels.data[channel];
-        if (ch->uvs == NULL && mesh.vertex_count > 0) {
-            ch->uvs = eng_mesh_alloc_uvs(copy, (size_t)mesh.vertex_count);
-        }
+        float *uvs = mesh.vertex_count > 0 ? eng_mesh_channel_uvs_mut(engine, copy, channel) : NULL;
         size_t stride = 2u * sizeof(float);
-        int32_t count = ch->uvs != NULL ? mesh.vertex_count : 0;
-        float *uvs = (float *)ch->uvs;
+        int32_t count = uvs != NULL ? mesh.vertex_count : 0;
         nmo_face_t *faces = eng_mesh_faces_mut(engine, copy->mesh);
         uint32_t *flags = count > 0 ? (uint32_t *)calloc((size_t)count, sizeof(uint32_t)) : NULL;
         if (uvs == NULL || flags == NULL) {

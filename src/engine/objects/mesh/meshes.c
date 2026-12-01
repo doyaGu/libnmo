@@ -28,7 +28,6 @@
 
 void eng_release_mesh_copy(eng_mesh_copy_t *copy)
 {
-    for (size_t c = 0; c < copy->channels.count; c++) eng_storage_free(copy->storage, (void *)copy->channels.data[c].uvs);
     eng_storage_free(copy->storage, copy->channels.data);
 }
 
@@ -102,29 +101,36 @@ static eng_mesh_copy_t *eng_make_mesh_copy(nmo_engine_t *engine, nmo_object_id_t
     copy->mesh = mesh;
     copy->vertices = vertices;
     copy->version = eng_mesh_next_version(engine);
-    /* The file's channels: a channel without UVs of its own uses the mesh's (VXCHANNEL_SAMEUV) */
-    for (uint32_t c = 0; c < state->material_channel_count; c++) {
-        const nmo_material_channel_t *file = &state->material_channels[c];
+    eng_mesh_channels_changed(engine, copy);
+    return copy;
+}
+
+/* The handle's view of the world's channels: a channel without UVs of its own (VXCHANNEL_SAMEUV,
+   or fewer than the vertices) uses the mesh's, and channel c draws on the faces whose channel
+   mask has bit c (every face past the sixteenth) */
+void eng_mesh_channels_changed(nmo_engine_t *engine, eng_mesh_copy_t *copy)
+{
+    const nmo_mesh_state_t *state = eng_mesh_state(engine, copy->mesh);
+    uint32_t count = state != NULL ? state->material_channel_count : 0;
+    copy->channels.count = 0;
+    for (uint32_t c = 0; c < count; c++) {
+        const nmo_material_channel_t *world = &state->material_channels[c];
         nmo_engine_channel_t *channel = NULL;
         if (!ENG_STORAGE_PUSH(copy->storage, copy->channels, channel)) {
             break;
         }
-        channel->material = nmo_world_ref(engine->world, mesh, &file->material);
-        channel->source_blend = (int32_t)file->source_blend;
-        channel->dest_blend = (int32_t)file->dest_blend;
-        channel->active = (file->flags & VXCHANNEL_ACTIVE) != 0;
-        channel->lit = (file->flags & VXCHANNEL_NOTLIT) == 0;
-        channel->mask = c < 16 ? (uint16_t)(1u << c) : 0;
-        if (!(file->flags & VXCHANNEL_SAMEUV) && file->uv_coords != NULL && file->uv_count >= count) {
-            float *uvs = eng_mesh_alloc_uvs(copy, count);
-            for (size_t v = 0; uvs != NULL && v < count; v++) {
-                uvs[v * 2] = file->uv_coords[v].x;
-                uvs[v * 2 + 1] = file->uv_coords[v].y;
-            }
-            channel->uvs = uvs;
-        }
+        *channel = (nmo_engine_channel_t){
+            .material = nmo_world_ref(engine->world, copy->mesh, &world->material),
+            .source_blend = (int32_t)world->source_blend,
+            .dest_blend = (int32_t)world->dest_blend,
+            .active = (world->flags & VXCHANNEL_ACTIVE) != 0,
+            .lit = (world->flags & VXCHANNEL_NOTLIT) == 0,
+            .mask = c < 16 ? (uint16_t)(1u << c) : 0,
+            .uvs = !(world->flags & VXCHANNEL_SAMEUV) && world->uv_coords != NULL &&
+                           world->uv_count >= state->vertex_count && state->vertex_count > 0
+                       ? &world->uv_coords[0].x : NULL,
+        };
     }
-    return copy;
 }
 
 int32_t eng_mesh_channel(const eng_mesh_copy_t *copy, nmo_object_id_t material)
@@ -137,34 +143,130 @@ int32_t eng_mesh_channel(const eng_mesh_copy_t *copy, nmo_object_id_t material)
     return -1;
 }
 
-int32_t eng_mesh_add_channel(eng_mesh_copy_t *copy, nmo_object_id_t material)
+/* World channel `channel` of the handle's mesh, to change; NULL for none */
+static nmo_material_channel_t *mesh_channel_mut(nmo_engine_t *engine, eng_mesh_copy_t *copy, int32_t channel)
 {
-    nmo_engine_channel_t *channel = NULL;
-    if (!ENG_STORAGE_PUSH(copy->storage, copy->channels, channel)) {
+    nmo_mesh_state_t *state = eng_mesh_state_mut(engine, copy->mesh, NULL);
+    return state != NULL && channel >= 0 && (uint32_t)channel < state->material_channel_count
+        ? &state->material_channels[channel] : NULL;
+}
+
+int32_t eng_mesh_add_channel(nmo_engine_t *engine, eng_mesh_copy_t *copy, nmo_object_id_t material)
+{
+    nmo_arena_t *arena = NULL;
+    nmo_mesh_state_t *state = eng_mesh_state_mut(engine, copy->mesh, &arena);
+    nmo_face_t *faces = state != NULL ? eng_mesh_faces_mut(engine, copy->mesh) : NULL;
+    state = eng_mesh_state_mut(engine, copy->mesh, &arena);
+    if (state == NULL || state->material_channel_count >= INT32_MAX) {
         return -1;
     }
-    channel->material = material;
-    channel->source_blend = VXBLEND_DESTCOLOR;
-    channel->dest_blend = VXBLEND_ZERO;
-    channel->active = true;
-    channel->lit = true;
-    return (int32_t)copy->channels.count - 1;
+    size_t count = state->material_channel_count;
+    nmo_material_channel_t *grown = nmo_arena_alloc(arena, (count + 1u) * sizeof(*grown),
+                                                    _Alignof(nmo_material_channel_t));
+    if (grown == NULL) {
+        return -1;
+    }
+    if (count > 0) memcpy(grown, state->material_channels, count * sizeof(*grown));
+    nmo_ref_t ref = nmo_ref_from_id(0);
+    grown[count] = (nmo_material_channel_t){
+        .material = material != 0 && nmo_world_ref_to(engine->world, copy->mesh, material, &ref) ? ref : nmo_ref_from_id(0),
+        .flags = VXCHANNEL_ACTIVE | VXCHANNEL_SAMEUV,
+        .source_blend = VXBLEND_DESTCOLOR,
+        .dest_blend = VXBLEND_ZERO,
+    };
+    state->material_channels = grown;
+    state->material_channel_count = (uint32_t)count + 1u;
+    state->has_material_channels = 1;
+    /* RCKMesh::AddChannel: every face draws the new channel */
+    for (uint32_t f = 0; faces != NULL && count < 16 && f < state->face_count; f++) {
+        faces[f].channel_mask |= (uint16_t)(1u << count);
+    }
+    eng_mesh_channels_changed(engine, copy);
+    return (int32_t)count;
 }
 
-float *eng_mesh_alloc_uvs(const eng_mesh_copy_t *copy, size_t vertices)
+void eng_mesh_remove_channel(nmo_engine_t *engine, eng_mesh_copy_t *copy, int32_t channel)
 {
-    return eng_storage_calloc(copy->storage, vertices, 2u * sizeof(float));
-}
-
-void eng_mesh_remove_channel(eng_mesh_copy_t *copy, int32_t channel)
-{
-    if (channel < 0 || (size_t)channel >= copy->channels.count) {
+    nmo_face_t *faces = eng_mesh_faces_mut(engine, copy->mesh);
+    nmo_mesh_state_t *state = eng_mesh_state_mut(engine, copy->mesh, NULL);
+    if (state == NULL || channel < 0 || (uint32_t)channel >= state->material_channel_count) {
         return;
     }
-    eng_storage_free(copy->storage, (void *)copy->channels.data[channel].uvs);
-    memmove(&copy->channels.data[channel], &copy->channels.data[channel + 1],
-            (copy->channels.count - (size_t)channel - 1) * sizeof(nmo_engine_channel_t));
-    copy->channels.count--;
+    memmove(&state->material_channels[channel], &state->material_channels[channel + 1],
+            (state->material_channel_count - (uint32_t)channel - 1u) * sizeof(*state->material_channels));
+    state->material_channel_count--;
+    /* RCKMesh::RemoveChannel: the faces' bits past it move down one */
+    uint32_t lower = channel > 0 && channel < 32 ? (1u << channel) - 1u : 0u;
+    for (uint32_t f = 0; faces != NULL && f < state->face_count; f++) {
+        uint32_t mask = faces[f].channel_mask;
+        faces[f].channel_mask = (uint16_t)((mask & lower) | (channel < 31 ? (mask >> (channel + 1)) << channel : 0u));
+    }
+    eng_mesh_channels_changed(engine, copy);
+}
+
+void eng_mesh_channel_set_blend(nmo_engine_t *engine, eng_mesh_copy_t *copy, int32_t channel,
+                                int32_t source_blend, int32_t dest_blend)
+{
+    nmo_material_channel_t *world = mesh_channel_mut(engine, copy, channel);
+    if (world == NULL) return;
+    world->source_blend = (uint32_t)source_blend;
+    world->dest_blend = (uint32_t)dest_blend;
+    eng_mesh_channels_changed(engine, copy);
+}
+
+void eng_mesh_channel_set_material(nmo_engine_t *engine, eng_mesh_copy_t *copy, int32_t channel,
+                                   nmo_object_id_t material)
+{
+    nmo_material_channel_t *world = mesh_channel_mut(engine, copy, channel);
+    if (world == NULL) return;
+    nmo_ref_t ref = nmo_ref_from_id(0);
+    world->material = material != 0 && nmo_world_ref_to(engine->world, copy->mesh, material, &ref) ? ref : nmo_ref_from_id(0);
+    eng_mesh_channels_changed(engine, copy);
+}
+
+void eng_mesh_channel_set_active(nmo_engine_t *engine, eng_mesh_copy_t *copy, int32_t channel, bool active)
+{
+    nmo_material_channel_t *world = mesh_channel_mut(engine, copy, channel);
+    if (world == NULL) return;
+    world->flags = active ? world->flags | VXCHANNEL_ACTIVE : world->flags & ~(uint32_t)VXCHANNEL_ACTIVE;
+    eng_mesh_channels_changed(engine, copy);
+}
+
+void eng_mesh_channel_set_lit(nmo_engine_t *engine, eng_mesh_copy_t *copy, int32_t channel, bool lit)
+{
+    nmo_material_channel_t *world = mesh_channel_mut(engine, copy, channel);
+    if (world == NULL) return;
+    world->flags = lit ? world->flags & ~(uint32_t)VXCHANNEL_NOTLIT : world->flags | VXCHANNEL_NOTLIT;
+    eng_mesh_channels_changed(engine, copy);
+}
+
+float *eng_mesh_channel_uvs_mut(nmo_engine_t *engine, eng_mesh_copy_t *copy, int32_t channel)
+{
+    nmo_arena_t *arena = NULL;
+    nmo_mesh_state_t *state = eng_mesh_state_mut(engine, copy->mesh, &arena);
+    if (state == NULL || channel < 0 || (uint32_t)channel >= state->material_channel_count ||
+        state->vertex_count == 0) {
+        return NULL;
+    }
+    nmo_material_channel_t *world = &state->material_channels[channel];
+    uint32_t count = state->vertex_count;
+    bool own = !(world->flags & VXCHANNEL_SAMEUV) && world->uv_coords != NULL && world->uv_count >= count;
+    if (own && nmo_arena_owns(arena, world->uv_coords)) {
+        return &world->uv_coords[0].x;
+    }
+    nmo_vector2_t *uvs = nmo_arena_alloc(arena, count * sizeof(*uvs), _Alignof(nmo_vector2_t));
+    if (uvs == NULL) {
+        return NULL;
+    }
+    /* a file's UVs copied into the world, else zero ones (AddChannel's) */
+    for (uint32_t v = 0; v < count; v++) {
+        uvs[v] = own ? world->uv_coords[v] : (nmo_vector2_t){0.0f, 0.0f};
+    }
+    world->uv_coords = uvs;
+    world->uv_count = count;
+    world->flags &= ~(uint32_t)VXCHANNEL_SAMEUV;
+    eng_mesh_channels_changed(engine, copy);
+    return &uvs[0].x;
 }
 
 eng_mesh_copy_t *eng_mesh_copy(nmo_engine_t *engine, nmo_object_id_t mesh)
@@ -175,47 +277,19 @@ eng_mesh_copy_t *eng_mesh_copy(nmo_engine_t *engine, nmo_object_id_t mesh)
     if (copy == NULL) return eng_make_mesh_copy(engine, mesh, state);
     /* the world's vertices may have moved (a new vertex count, a file's again) */
     if (copy->vertices != state->vertices) copy->vertices = mesh_vertices_mut(engine, mesh);
+    eng_mesh_channels_changed(engine, copy);
     return copy;
-}
-
-static void *copy_mesh_buffer(nmo_allocator_t *storage, const void *source, size_t count, size_t stride)
-{
-    if (source == NULL || count == 0 || count > SIZE_MAX / stride) return NULL;
-    void *data = eng_storage_calloc(storage, count, stride);
-    if (data != NULL) memcpy(data, source, count * stride);
-    return data;
 }
 
 bool eng_copy_mesh_values(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy)
 {
-    const eng_mesh_copy_t *source = eng_mesh_copy_find(engine, original);
-    if (source == NULL) return true;
-    const nmo_mesh_state_t *state = eng_mesh_state(engine, original);
-    if (state == NULL) return false;
-    size_t vertices = state->vertex_count;
-    /* its vertices, colors, sphere, faces and groups are the world's copy of the row */
-    eng_mesh_copy_t staged = {.storage = engine->region_storage, .mesh = copy};
-    for (size_t c = 0; c < source->channels.count; c++) {
-        nmo_engine_channel_t *slot = NULL;
-        if (!ENG_RUNTIME_PUSH(engine, staged.channels, slot)) goto fail;
-        *slot = source->channels.data[c];
-        const float *uvs = slot->uvs;
-        slot->uvs = copy_mesh_buffer(engine->region_storage, uvs, vertices, 2u * sizeof(float));
-        if (uvs != NULL && vertices != 0 && slot->uvs == NULL) goto fail;
-    }
-    eng_mesh_copy_t *dest = eng_mesh_copy_find(engine, copy);
-    if (dest == NULL) {
-        if (!ENG_RUNTIME_PUSH(engine, engine->meshes.mesh_copies, dest)) goto fail;
-    } else {
-        eng_release_mesh_copy(dest);
-    }
-    staged.version = eng_mesh_next_version(engine);
-    *dest = staged;
-    dest->vertices = mesh_vertices_mut(engine, copy);
+    /* everything but the version is the world's copy of the row: a handle for a handle, so the
+       frame draws the copy from its data */
+    if (eng_mesh_copy_find(engine, original) == NULL) return true;
+    eng_mesh_copy_t *dest = eng_mesh_copy(engine, copy);
+    if (dest == NULL) return false;
+    dest->version = eng_mesh_next_version(engine);
     return true;
-fail:
-    eng_release_mesh_copy(&staged);
-    return false;
 }
 
 bool nmo_engine_mesh(const nmo_engine_t *engine, nmo_object_id_t mesh, nmo_engine_mesh_t *out)
@@ -235,6 +309,7 @@ bool nmo_engine_mesh(const nmo_engine_t *engine, nmo_object_id_t mesh, nmo_engin
     out->colors = state->vertex_colors;
     out->speculars = state->vertex_specular;
     out->version = copy != NULL ? copy->version : 0;
+    if (copy != NULL) eng_mesh_channels_changed((nmo_engine_t *)engine, copy);
     out->channel_count = copy != NULL ? (int32_t)copy->channels.count : 0;
     out->channels = copy != NULL ? copy->channels.data : NULL;
     out->face_count = (int32_t)state->face_count;
@@ -409,15 +484,8 @@ bool eng_mesh_remap_vertices(nmo_engine_t *engine, nmo_object_id_t mesh, const i
     if (vertices == NULL || colors == NULL || speculars == NULL || (weights && new_weights == NULL)) {
         return false;
     }
-    /* the channels' UVs: the file's and the handle's own, made first so nothing changes on failure */
-    float **uvs = copy->channels.count > 0 ? (float **)calloc(copy->channels.count, sizeof(float *)) : NULL;
-    bool ok = copy->channels.count == 0 || uvs != NULL;
-    for (size_t c = 0; ok && c < copy->channels.count; c++) {
-        if (copy->channels.data[c].uvs != NULL) {
-            uvs[c] = eng_mesh_alloc_uvs(copy, room);
-            ok = uvs[c] != NULL;
-        }
-    }
+    /* the channels' UVs, made first so nothing changes on failure */
+    bool ok = true;
     nmo_vector2_t **file_uvs = state->material_channel_count > 0
         ? (nmo_vector2_t **)calloc(state->material_channel_count, sizeof(nmo_vector2_t *)) : NULL;
     ok = ok && (state->material_channel_count == 0 || file_uvs != NULL);
@@ -428,10 +496,6 @@ bool eng_mesh_remap_vertices(nmo_engine_t *engine, nmo_object_id_t mesh, const i
         }
     }
     if (!ok) {
-        for (size_t c = 0; uvs != NULL && c < copy->channels.count; c++) {
-            eng_storage_free(copy->storage, uvs[c]);
-        }
-        free(uvs);
         free(file_uvs);
         return false;
     }
@@ -445,13 +509,6 @@ bool eng_mesh_remap_vertices(nmo_engine_t *engine, nmo_object_id_t mesh, const i
         if (weights) {
             new_weights[i] = kept ? state->vertex_weights[from] : 0.0f;
         }
-        for (size_t c = 0; uvs != NULL && c < copy->channels.count; c++) {
-            if (uvs[c] != NULL) {
-                const float *at = copy->channels.data[c].uvs;
-                uvs[c][2 * i] = kept ? at[2 * from] : 0.0f;
-                uvs[c][2 * i + 1] = kept ? at[2 * from + 1] : 0.0f;
-            }
-        }
         for (uint32_t c = 0; file_uvs != NULL && c < state->material_channel_count; c++) {
             const nmo_material_channel_t *channel = &state->material_channels[c];
             if (file_uvs[c] != NULL) {
@@ -460,19 +517,12 @@ bool eng_mesh_remap_vertices(nmo_engine_t *engine, nmo_object_id_t mesh, const i
             }
         }
     }
-    for (size_t c = 0; uvs != NULL && c < copy->channels.count; c++) {
-        if (uvs[c] != NULL) {
-            eng_storage_free(copy->storage, (void *)copy->channels.data[c].uvs);
-            copy->channels.data[c].uvs = uvs[c];
-        }
-    }
     for (uint32_t c = 0; file_uvs != NULL && c < state->material_channel_count; c++) {
         if (file_uvs[c] != NULL) {
             state->material_channels[c].uv_coords = file_uvs[c];
             state->material_channels[c].uv_count = (uint32_t)n;
         }
     }
-    free(uvs);
     free(file_uvs);
     state->vertices = vertices;
     state->vertex_colors = colors;
@@ -483,6 +533,7 @@ bool eng_mesh_remap_vertices(nmo_engine_t *engine, nmo_object_id_t mesh, const i
     }
     state->vertex_count = (uint32_t)n;
     copy->vertices = vertices;
+    eng_mesh_channels_changed(engine, copy);
     eng_mesh_vertices_moved(engine, copy, false);
     return true;
 }
@@ -736,7 +787,7 @@ float *eng_mesh_uvs(nmo_engine_t *engine, eng_mesh_copy_t *copy, int32_t channel
     }
     if (own != NULL && own->uvs != NULL) {
         *stride = 2u * sizeof(float);
-        return (float *)own->uvs;
+        return eng_mesh_channel_uvs_mut(engine, copy, channel);
     }
     return &copy->vertices[0].uv.x; /* the mesh's, which a channel without its own shares */
 }
@@ -1124,29 +1175,11 @@ static void mesh_prepare_dependencies(nmo_engine_t *engine, eng_copy_prepare_t *
     (void)class_id;
     const nmo_mesh_state_t *state = nmo_world_get(engine->world, id, NMO_CID_MESH);
     if (state == NULL || (eng_copy_prepare_dependencies(prepare, NMO_CID_MESH) & 1u) == 0) return;
-    const eng_mesh_copy_t *live = eng_mesh_copy_find(engine, id);
     for (uint32_t i = 0; i < state->material_group_count; i++) {
         eng_copy_prepare_ref(prepare, &state->material_groups[i].material);
     }
-    if (live != NULL) {
-        for (size_t i = 0; i < live->channels.count; i++) eng_copy_prepare_object(prepare, live->channels.data[i].material);
-    } else {
-        for (uint32_t i = 0; i < state->material_channel_count; i++) {
-            eng_copy_prepare_ref(prepare, &state->material_channels[i].material);
-        }
-    }
-}
-
-static void mesh_remap_dependencies(nmo_engine_t *engine, nmo_object_id_t original,
-                                    nmo_object_id_t copy, const eng_copy_t *set)
-{
-    (void)original;
-    eng_mesh_copy_t *mesh = eng_mesh_copy_find(engine, copy);
-    if (mesh == NULL || (eng_copy_class_dependencies(set, NMO_CID_MESH) & 1u) == 0) return;
-    /* the groups' materials are the world's, which its copy of the row remapped */
-    for (size_t i = 0; i < mesh->channels.count; i++) {
-        nmo_engine_channel_t *channel = &mesh->channels.data[i];
-        channel->material = eng_copy_remap(set, channel->material, true);
+    for (uint32_t i = 0; i < state->material_channel_count; i++) {
+        eng_copy_prepare_ref(prepare, &state->material_channels[i].material);
     }
 }
 
@@ -1154,6 +1187,5 @@ const eng_object_kind_t eng_mesh_kind = {
     .name = "mesh",
     .class_id = NMO_CID_MESH,
     .prepare_dependencies = mesh_prepare_dependencies,
-    .remap_dependencies = mesh_remap_dependencies,
     .copy = meshes_copy_values,
 };

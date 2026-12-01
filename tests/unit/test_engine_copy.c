@@ -289,18 +289,17 @@ TEST(engine_copy, rollback_restores_mesh_channels_materials_and_topology)
     nmo_object_id_t mesh = eng_create_mesh(f.engine, "Mesh", 3, 1, &state);
     eng_mesh_copy_t *copy = eng_mesh_copy(f.engine, mesh);
     ASSERT_NOT_NULL(copy);
-    ASSERT_EQ(0, eng_mesh_add_channel(copy, material));
-    float *uvs = eng_mesh_alloc_uvs(copy, 3);
+    ASSERT_EQ(0, eng_mesh_add_channel(f.engine, copy, material));
+    float *uvs = eng_mesh_channel_uvs_mut(f.engine, copy, 0);
     ASSERT_NOT_NULL(uvs);
     uvs[0] = 0.25f;
-    copy->channels.data[0].uvs = uvs;
     eng_material_t *surface = eng_material(f.engine, material);
     ASSERT_NOT_NULL(surface);
     surface->desc.emissive[0] = 0.5f;
     nmo_region_image_t *root = nmo_region_image_create(f.engine->runtime_region);
     ASSERT_NOT_NULL(root);
     for (int pass = 0; pass < 3; ++pass) {
-        eng_mesh_remove_channel(copy, 0);
+        eng_mesh_remove_channel(f.engine, copy, 0);
         ASSERT_TRUE(eng_mesh_set_vertex_count(f.engine, mesh, 12));
         surface->desc.emissive[0] = 1.0f;
         for (int i = 0; i < 20; ++i) {
@@ -334,7 +333,7 @@ TEST(engine_copy, copy_remaps_live_mesh_material_channels_when_requested)
     ASSERT_TRUE(mesh != 0);
     eng_mesh_copy_t *live = eng_mesh_copy(f.engine, mesh);
     ASSERT_NOT_NULL(live);
-    ASSERT_EQ(0, eng_mesh_add_channel(live, material));
+    ASSERT_EQ(0, eng_mesh_add_channel(f.engine, live, material));
 
     eng_dependencies_t dependencies = {0};
     dependencies.classes[NMO_CID_MESH] = 1u;

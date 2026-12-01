@@ -462,12 +462,11 @@ int nmo_engine_block_apply_volumetric_fog(nmo_engine_block_t *b, nmo_object_id_t
         }
         int32_t channel = eng_mesh_channel(copy, material);
         if (channel < 0) {
-            channel = eng_mesh_add_channel(copy, material);
+            channel = eng_mesh_add_channel(engine, copy, material);
             if (channel < 0) {
                 continue;
             }
-            copy->channels.data[channel].source_blend = VXBLEND_ONE;
-            copy->channels.data[channel].dest_blend = VXBLEND_INVSRCCOLOR;
+            eng_mesh_channel_set_blend(engine, copy, channel, VXBLEND_ONE, VXBLEND_INVSRCCOLOR);
         }
         size_t stride = 0;
         int32_t vertices = 0;

@@ -25,8 +25,8 @@ typedef struct eng_mesh_copy {
     /* the world's vertices, writable, as eng_mesh_copy() last gave them */
     nmo_vertex_t *vertices;
     uint32_t version;   /* bumped by each change */
-    /* Its material channels: the file's, then the ones blocks added; each channel's
-       uvs (owned) are NULL when it uses the mesh's own */
+    /* The world's channels as the frame reads them (eng_mesh_channels_changed()), each one's uvs
+       NULL when it uses the mesh's own; change them through the eng_mesh_channel_* calls */
     ENG_VEC(nmo_engine_channel_t) channels;
 } eng_mesh_copy_t;
 
@@ -53,11 +53,23 @@ eng_mesh_copy_t *eng_mesh_copy_find(const nmo_engine_t *engine, nmo_object_id_t 
 bool eng_copy_mesh_values(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy);
 /* CKMesh::GetChannelByMaterial; -1 for none */
 int32_t eng_mesh_channel(const eng_mesh_copy_t *copy, nmo_object_id_t material);
-/* CKMesh::AddChannel(material, FALSE): UVs of its own, every face; -1 out of memory */
-int32_t eng_mesh_add_channel(eng_mesh_copy_t *copy, nmo_object_id_t material);
-/* UV storage owned by a mutable mesh channel, two floats per vertex. */
-float *eng_mesh_alloc_uvs(const eng_mesh_copy_t *copy, size_t vertices);
-void eng_mesh_remove_channel(eng_mesh_copy_t *copy, int32_t channel);
+/* The handle's channels made the world's again (each change of them below calls it) */
+void eng_mesh_channels_changed(nmo_engine_t *engine, eng_mesh_copy_t *copy);
+/* CKMesh::AddChannel(material, FALSE) in the world: the mesh's UVs, every face (its bit set on
+   each face's channel mask); -1 out of memory */
+int32_t eng_mesh_add_channel(nmo_engine_t *engine, eng_mesh_copy_t *copy, nmo_object_id_t material);
+/* CKMesh::RemoveChannel: the faces' channel bits past it move down one */
+void eng_mesh_remove_channel(nmo_engine_t *engine, eng_mesh_copy_t *copy, int32_t channel);
+/* A channel's blends, activity (VXCHANNEL_ACTIVE) and lighting (not VXCHANNEL_NOTLIT), the world's */
+void eng_mesh_channel_set_blend(nmo_engine_t *engine, eng_mesh_copy_t *copy, int32_t channel,
+                                int32_t source_blend, int32_t dest_blend);
+void eng_mesh_channel_set_material(nmo_engine_t *engine, eng_mesh_copy_t *copy, int32_t channel,
+                                   nmo_object_id_t material);
+void eng_mesh_channel_set_active(nmo_engine_t *engine, eng_mesh_copy_t *copy, int32_t channel, bool active);
+void eng_mesh_channel_set_lit(nmo_engine_t *engine, eng_mesh_copy_t *copy, int32_t channel, bool lit);
+/* A channel's UVs of its own, the world's, to change, two floats per vertex: a file's copied into
+   the world, else zero ones made, the first time; NULL for no such channel or no vertices */
+float *eng_mesh_channel_uvs_mut(nmo_engine_t *engine, eng_mesh_copy_t *copy, int32_t channel);
 /* CKMesh::ApplyGlobalMaterial: every face in the group of `material`, made when missing.
    False when `mesh` is none. */
 bool eng_mesh_apply_material(nmo_engine_t *engine, nmo_object_id_t mesh, nmo_object_id_t material);

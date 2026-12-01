@@ -129,11 +129,8 @@ void nmo_engine_block_sway_saved_uv(nmo_engine_block_t *block, nmo_object_id_t m
         count = (int32_t)(size / (2u * sizeof(float)));
     }
     /* A channel uses its own coordinates even if it previously borrowed the base UVs. */
-    if (channel >= 0 && (size_t)channel < copy->channels.count) {
-        nmo_engine_channel_t *destination = &copy->channels.data[channel];
-        if (destination->uvs == NULL) {
-            destination->uvs = eng_mesh_alloc_uvs(copy, (size_t)desc.vertex_count);
-        }
+    if (channel >= 0 && (size_t)channel < copy->channels.count && copy->channels.data[channel].uvs == NULL) {
+        eng_mesh_channel_uvs_mut(engine, copy, channel);
     }
     const uv_stream_t stream = mesh_uvs(engine, copy, channel);
     const nmo_vector2_t amplitude = amplitudes(block);
@@ -258,7 +255,6 @@ static void map_planar_uv(nmo_engine_t *engine, eng_mesh_copy_t *copy, const uv_
             faces[f].channel_mask =
                 (uint16_t)(!outside && facing ? faces[f].channel_mask | bit : faces[f].channel_mask & ~bit);
         }
-        copy->channels.data[channel].mask = bit;
     }
     free(clips);
 }

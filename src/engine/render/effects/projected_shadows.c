@@ -130,7 +130,7 @@ static void shadow_map_off(nmo_engine_t *engine, nmo_object_id_t floor, nmo_obje
     eng_mesh_copy_t *copy = mesh != 0 ? eng_mesh_copy_find(engine, mesh) : NULL;
     int32_t channel = copy != NULL ? eng_mesh_channel(copy, material) : -1;
     if (channel >= 0) {
-        eng_mesh_remove_channel(copy, channel);
+        eng_mesh_remove_channel(engine, copy, channel);
         copy->version = eng_mesh_next_version(engine);
     }
 }
@@ -277,8 +277,7 @@ void nmo_engine_block_update_shadow_mapping(nmo_engine_block_t *b, nmo_object_id
             if (channel < 0) {
                 continue;
             }
-            copy->channels.data[channel].source_blend = source_blend;
-            copy->channels.data[channel].dest_blend = dest_blend;
+            eng_mesh_channel_set_blend(engine, copy, channel, source_blend, dest_blend);
         }
         float rect[6];
         memcpy(rect, &entry[1], sizeof(rect));

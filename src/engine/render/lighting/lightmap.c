@@ -1970,9 +1970,9 @@ static void lm_generate_objects(nmo_engine_t *engine, lightmap_t *lm)
             }
         }
         eng_mesh_copy_t *copy = eng_mesh_copy(engine, nmesh);
-        int32_t channel = copy != NULL ? eng_mesh_add_channel(copy, nmat) : -1;
+        int32_t channel = copy != NULL ? eng_mesh_add_channel(engine, copy, nmat) : -1;
         if (channel >= 0) {
-            float *uvs = vcount > 0 ? eng_mesh_alloc_uvs(copy, (size_t)vcount) : NULL;
+            float *uvs = vcount > 0 ? eng_mesh_channel_uvs_mut(engine, copy, channel) : NULL;
             int32_t u = 0;
             for (size_t t = 0; uvs != NULL && t < object->maps.count; t++) {
                 const lm_map_t *map = object->maps.data[t];
@@ -1981,11 +1981,9 @@ static void lm_generate_objects(nmo_engine_t *engine, lightmap_t *lm)
                     uvs[2 * u + 1] = map->vertices.data[i].v;
                 }
             }
-            copy->channels.data[channel].uvs = uvs;
-            copy->channels.data[channel].active = true;
-            copy->channels.data[channel].source_blend = VXBLEND_ZERO;
-            copy->channels.data[channel].dest_blend = VXBLEND_SRCCOLOR;
-            copy->channels.data[channel].lit = false;
+            eng_mesh_channel_set_active(engine, copy, channel, true);
+            eng_mesh_channel_set_blend(engine, copy, channel, VXBLEND_ZERO, VXBLEND_SRCCOLOR);
+            eng_mesh_channel_set_lit(engine, copy, channel, false);
         }
         if (copy != NULL) {
             eng_mesh_build_face_normals(engine, copy);
