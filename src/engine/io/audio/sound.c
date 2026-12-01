@@ -17,14 +17,24 @@
 /* The engine's state of sound `id`, made the first time; NULL when `id` is no CKWaveSound. */
 const nmo_wavesound_state_t *eng_sound_state(const nmo_engine_t *engine, nmo_object_id_t id)
 {
-    return id != 0 && !eng_destroyed(engine, id) && nmo_world_class(engine->world, id) == NMO_CID_WAVESOUND
-        ? nmo_world_get(engine->world, id, NMO_CID_WAVESOUND) : NULL;
+    /* one resolve: a destroyed (hidden) object resolves to none */
+    nmo_world_row_t row;
+    return id != 0 && nmo_world_resolve(engine->world, id, &row) && row.class_id == NMO_CID_WAVESOUND
+        ? nmo_world_row_get(&row, NMO_CID_WAVESOUND) : NULL;
+}
+
+/* The wave file a wave sound's state names: CKSound's file name, else an older wave sound's */
+static const char *sound_state_file(const nmo_wavesound_state_t *state)
+{
+    if (state->base.file_name != NULL && state->base.file_name[0] != '\0') return state->base.file_name;
+    return state->has_wave_file_name && state->wave_file_name != NULL && state->wave_file_name[0] != '\0'
+        ? state->wave_file_name : NULL;
 }
 
 nmo_wavesound_state_t *eng_sound_state_mut(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    nmo_wavesound_state_t *state = eng_sound_state(engine, id) != NULL
-        ? nmo_world_get_mut(engine->world, id, NMO_CID_WAVESOUND) : NULL;
+    /* only a live CKWaveSound has the layer to write */
+    nmo_wavesound_state_t *state = id != 0 ? nmo_world_get_mut(engine->world, id, NMO_CID_WAVESOUND) : NULL;
     if (state != NULL) state->has_data2 = 1;
     return state;
 }
@@ -119,12 +129,8 @@ bool eng_copy_sound_manager(nmo_engine_t *engine, nmo_object_id_t original, nmo_
 
 const char *eng_sound_file(const nmo_engine_t *engine, nmo_object_id_t id)
 {
-    /* CKSound's file name, else the one older wave sounds kept */
     const nmo_wavesound_state_t *state = eng_sound_state(engine, id);
-    if (state == NULL) return NULL;
-    if (state->base.file_name != NULL && state->base.file_name[0] != '\0') return state->base.file_name;
-    return state->has_wave_file_name && state->wave_file_name != NULL && state->wave_file_name[0] != '\0'
-        ? state->wave_file_name : NULL;
+    return state != NULL ? sound_state_file(state) : NULL;
 }
 
 void eng_sound_set_file(nmo_engine_t *engine, eng_sound_t *sound, const char *name)
@@ -216,9 +222,9 @@ static void sounds_begin_frame(nmo_engine_t *engine, void *manager_state)
                 sound->playing = false;
             }
         }
-        const nmo_wavesound_state_t *state = eng_sound_state(engine, sound->id);
-        if ((state == NULL || !(state->state_flags & CK_WAVESOUND_LOOPED)) && sound->position >= sound->length) {
-            sound->playing = false;
+        if (sound->position >= sound->length) {
+            const nmo_wavesound_state_t *state = eng_sound_state(engine, sound->id);
+            if (state == NULL || !(state->state_flags & CK_WAVESOUND_LOOPED)) sound->playing = false;
         }
     }
     size_t kept = 0;
@@ -440,10 +446,9 @@ uint32_t eng_sound_play_instance(nmo_engine_t *engine, const eng_sound_t *sound,
 }
 
 /* The gain a sound plays at now: its own, through its fade in and out */
-static float eng_sound_gain(const nmo_engine_t *engine, const eng_sound_t *sound)
+static float eng_sound_gain(const eng_sound_t *sound, const nmo_wavesound_state_t *state)
 {
-    const nmo_wavesound_state_t *state = eng_sound_state(engine, sound->id);
-    float gain = state != NULL ? state->gain : 1.0f;
+    float gain = state->gain;
     if (sound->fade_in > 0.0f && sound->position < sound->fade_in) {
         gain *= sound->position / sound->fade_in;
     }
@@ -493,12 +498,10 @@ static void eng_place_voice(nmo_engine_t *engine, nmo_engine_voice_t *voice, nmo
 }
 
 /* A voice's 3D settings: its sound's, its position and direction in the world */
-static void eng_voice_place(nmo_engine_t *engine, const eng_sound_t *sound, nmo_engine_voice_t *voice,
-                            float global_gain)
+static void eng_voice_place(nmo_engine_t *engine, const eng_sound_t *sound, const nmo_wavesound_state_t *state,
+                            nmo_engine_voice_t *voice, float global_gain)
 {
     voice->gain *= global_gain;
-    const nmo_wavesound_state_t *state = eng_sound_state(engine, sound->id);
-    if (state == NULL) return;
     voice->type = eng_sound_type(state);
     voice->priority = state->priority;
     voice->cone[0] = state->cone_in_angle;
@@ -526,8 +529,11 @@ static void sounds_end_frame(nmo_engine_t *engine, void *manager_state)
     const float seconds = engine->delta * 0.001f;
     for (size_t i = 0; i < engine->audio.sounds.count; i++) {
         eng_sound_t *sound = &engine->audio.sounds.data[i];
+        if (!sound->playing || sound->paused) {
+            continue;
+        }
         const nmo_wavesound_state_t *state = eng_sound_state(engine, sound->id);
-        if (!sound->playing || sound->paused || state == NULL || (eng_sound_type(state) & 1u) != 0) {
+        if (state == NULL || (eng_sound_type(state) & 1u) != 0) {
             continue;
         }
         eng_vector_t position = {state->position.x, state->position.y, state->position.z};
@@ -598,18 +604,19 @@ const nmo_engine_voice_t *nmo_engine_voices_with_tones(nmo_engine_t *engine, siz
     const float global_gain = eng_sound_listener_settings(engine)->global_gain;
     for (size_t i = 0; i < engine->audio.sounds.count; i++) {
         const eng_sound_t *sound = &engine->audio.sounds.data[i];
+        if (!sound->playing) continue;
         const nmo_wavesound_state_t *state = eng_sound_state(engine, sound->id);
-        const char *file = eng_sound_file(engine, sound->id);
-        if (!sound->playing || file == NULL || state == NULL) continue;
+        const char *file = state != NULL ? sound_state_file(state) : NULL;
+        if (file == NULL) continue;
         nmo_engine_voice_t *voice = append_voice(engine, out_tones != NULL, sound->equalization);
         if (voice == NULL) continue;
         *voice = (nmo_engine_voice_t){.key = sound->id, .sound = sound->id, .file = file,
                                       .start = sound->starts, .position = sound->position,
-                                      .gain = eng_sound_gain(engine, sound), .pitch = eng_sound_pitch(state),
+                                      .gain = eng_sound_gain(sound, state), .pitch = eng_sound_pitch(state),
                                       .pan = state->pan,
                                       .loop = (state->state_flags & CK_WAVESOUND_LOOPED) != 0,
                                       .paused = sound->paused};
-        eng_voice_place(engine, sound, voice, global_gain);
+        eng_voice_place(engine, sound, state, voice, global_gain);
     }
     for (size_t i = 0; i < engine->audio.instances.count; i++) {
         const eng_sound_instance_t *instance = &engine->audio.instances.data[i];
