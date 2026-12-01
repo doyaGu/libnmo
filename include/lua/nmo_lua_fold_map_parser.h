@@ -16,4 +16,6 @@ bool nmo_lua_fold_map_parse(lua_State *state,
                             size_t *out_count,
                             const char **out_error);
 
+void nmo_lua_fold_map_free(nmo_behavior_fold_map_t *maps, size_t count);
+
 #endif /* NMO_LUA_FOLD_MAP_PARSER_H */

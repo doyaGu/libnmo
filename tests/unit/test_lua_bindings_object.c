@@ -208,6 +208,40 @@ TEST(lua_bindings_object, rollback_and_reload_preserve_document_and_instance_bou
     nmo_lua_runtime_destroy(runtime);
 }
 
+TEST(lua_bindings_object, query_copies_dynamic_name_strings_and_rejects_numbers)
+{
+    TEST_REQUIRE_FIXTURE("Nop.cmo");
+    nmo_lua_runtime_t *runtime = nmo_lua_runtime_create();
+    ASSERT_NOT_NULL(runtime);
+    ASSERT_EQ(NMO_OK, nmo_lua_register_platform_bindings(runtime));
+    assert_lua_ok(
+        runtime,
+        "local ctx = require('nmo.context').create()\n"
+        "local doc = require('nmo.document').load_file(ctx, '" NMO_TEST_DATA_FILE("Nop.cmo") "')\n"
+        "local o = require('nmo.object')\n"
+        "local first = o.at(doc, 1)\n"
+        "local target_name = o.name(first)\n"
+        "local dynamic_query = setmetatable({ name_mode = 'exact' }, {\n"
+        "    __index = function(_, key)\n"
+        "        if key == 'name' then\n"
+        "            return string.sub(target_name .. '___suffix', 1, #target_name)\n"
+        "        end\n"
+        "        return nil\n"
+        "    end,\n"
+        "})\n"
+        "assert(o.matches(first, dynamic_query))\n"
+        "local hits = o.query_collect(doc, dynamic_query)\n"
+        "assert(#hits >= 1)\n"
+        "local info = o.query_collect_info(doc, dynamic_query)\n"
+        "assert(info.matched >= 1)\n"
+        "assert(o.query_first(doc, dynamic_query) ~= nil)\n"
+        "local ok, err = pcall(o.query_first, doc, { name = 42, name_mode = 'exact' })\n"
+        "assert(not ok and err:find('query.name must be a string', 1, true))\n"
+        "ok, err = pcall(o.query_first, doc, { name = 'x', name_mode = 999 })\n"
+        "assert(not ok and type(err) == 'string')\n");
+    nmo_lua_runtime_destroy(runtime);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(lua_bindings_object, deleted_instance_cannot_write_or_destroy_reused_id);
     REGISTER_TEST(lua_bindings_object, rollback_and_reload_preserve_document_and_instance_boundaries);
@@ -217,4 +251,6 @@ TEST_MAIN_BEGIN()
                   object_module_exposes_document_scoped_mutations);
     REGISTER_TEST(lua_bindings_object,
                   object_module_reports_deterministic_errors);
+    REGISTER_TEST(lua_bindings_object,
+                  query_copies_dynamic_name_strings_and_rejects_numbers);
 TEST_MAIN_END()

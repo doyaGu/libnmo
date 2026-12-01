@@ -242,6 +242,39 @@ static nmo_status_t nmo_lua_behavior_build_graph_from_args(
                                        out_graph);
 }
 
+static nmo_status_t nmo_lua_behavior_build_graph_and_target_from_args(
+    lua_State *state,
+    int document_index,
+    int root_index,
+    int target_index,
+    int depth_index,
+    nmo_object_id_t *out_target_id,
+    nmo_script_edit_graph_t **out_graph)
+{
+    nmo_document_t *document = NULL;
+    nmo_object_id_t root_behavior_id = 0u;
+    uint32_t max_depth = UINT32_MAX;
+    nmo_status_t status =
+        nmo_lua_check_document_handle(state, document_index, &document, NULL);
+    if (status != NMO_OK) {
+        return status;
+    }
+
+    root_behavior_id = (nmo_object_id_t)luaL_checkinteger(state, root_index);
+    *out_target_id = (nmo_object_id_t)luaL_checkinteger(state, target_index);
+    if (!lua_isnoneornil(state, depth_index)) {
+        max_depth = (uint32_t)luaL_checkinteger(state, depth_index);
+    }
+    if (root_behavior_id == 0u) {
+        return NMO_ERR_NOT_FOUND;
+    }
+
+    return nmo_script_edit_graph_build(document,
+                                       root_behavior_id,
+                                       max_depth,
+                                       out_graph);
+}
+
 static const char *nmo_lua_behavior_step_kind_name(
     nmo_behavior_trace_step_kind_t kind)
 {
@@ -1206,7 +1239,8 @@ static int nmo_lua_behavior_graph_find_owner(lua_State *state)
     nmo_object_id_t object_id = 0u;
     nmo_script_edit_endpoint_t owner = {0};
     nmo_status_t status =
-        nmo_lua_behavior_build_graph_from_args(state, 1, 2, 4, &graph);
+        nmo_lua_behavior_build_graph_and_target_from_args(
+            state, 1, 2, 3, 4, &object_id, &graph);
     if (status == NMO_ERR_NOT_FOUND) {
         lua_pushnil(state);
         return 1;
@@ -1215,7 +1249,6 @@ static int nmo_lua_behavior_graph_find_owner(lua_State *state)
         return nmo_lua_raise_last_error(state, status, "Failed to build behavior graph");
     }
 
-    object_id = (nmo_object_id_t)luaL_checkinteger(state, 3);
     status = nmo_script_edit_graph_find_owner(graph, object_id, &owner);
     nmo_script_edit_graph_destroy(graph);
     if (status == NMO_ERR_NOT_FOUND) {
@@ -1238,7 +1271,8 @@ static int nmo_lua_behavior_graph_incoming_control(lua_State *state)
     const nmo_script_edit_control_edge_t *edges = NULL;
     size_t count = 0u;
     nmo_status_t status =
-        nmo_lua_behavior_build_graph_from_args(state, 1, 2, 4, &graph);
+        nmo_lua_behavior_build_graph_and_target_from_args(
+            state, 1, 2, 3, 4, &behavior_id, &graph);
     if (status == NMO_ERR_NOT_FOUND) {
         lua_pushnil(state);
         return 1;
@@ -1247,7 +1281,6 @@ static int nmo_lua_behavior_graph_incoming_control(lua_State *state)
         return nmo_lua_raise_last_error(state, status, "Failed to build behavior graph");
     }
 
-    behavior_id = (nmo_object_id_t)luaL_checkinteger(state, 3);
     arena = nmo_arena_create(NULL, 0);
     if (arena == NULL) {
         nmo_script_edit_graph_destroy(graph);
@@ -1281,7 +1314,8 @@ static int nmo_lua_behavior_graph_outgoing_control(lua_State *state)
     const nmo_script_edit_control_edge_t *edges = NULL;
     size_t count = 0u;
     nmo_status_t status =
-        nmo_lua_behavior_build_graph_from_args(state, 1, 2, 4, &graph);
+        nmo_lua_behavior_build_graph_and_target_from_args(
+            state, 1, 2, 3, 4, &behavior_id, &graph);
     if (status == NMO_ERR_NOT_FOUND) {
         lua_pushnil(state);
         return 1;
@@ -1290,7 +1324,6 @@ static int nmo_lua_behavior_graph_outgoing_control(lua_State *state)
         return nmo_lua_raise_last_error(state, status, "Failed to build behavior graph");
     }
 
-    behavior_id = (nmo_object_id_t)luaL_checkinteger(state, 3);
     arena = nmo_arena_create(NULL, 0);
     if (arena == NULL) {
         nmo_script_edit_graph_destroy(graph);
@@ -1324,7 +1357,8 @@ static int nmo_lua_behavior_graph_parameter_sources(lua_State *state)
     const nmo_script_edit_data_edge_t *edges = NULL;
     size_t count = 0u;
     nmo_status_t status =
-        nmo_lua_behavior_build_graph_from_args(state, 1, 2, 4, &graph);
+        nmo_lua_behavior_build_graph_and_target_from_args(
+            state, 1, 2, 3, 4, &parameter_id, &graph);
     if (status == NMO_ERR_NOT_FOUND) {
         lua_pushnil(state);
         return 1;
@@ -1333,7 +1367,6 @@ static int nmo_lua_behavior_graph_parameter_sources(lua_State *state)
         return nmo_lua_raise_last_error(state, status, "Failed to build behavior graph");
     }
 
-    parameter_id = (nmo_object_id_t)luaL_checkinteger(state, 3);
     arena = nmo_arena_create(NULL, 0);
     if (arena == NULL) {
         nmo_script_edit_graph_destroy(graph);
@@ -1367,7 +1400,8 @@ static int nmo_lua_behavior_graph_parameter_destinations(lua_State *state)
     const nmo_script_edit_data_edge_t *edges = NULL;
     size_t count = 0u;
     nmo_status_t status =
-        nmo_lua_behavior_build_graph_from_args(state, 1, 2, 4, &graph);
+        nmo_lua_behavior_build_graph_and_target_from_args(
+            state, 1, 2, 3, 4, &parameter_id, &graph);
     if (status == NMO_ERR_NOT_FOUND) {
         lua_pushnil(state);
         return 1;
@@ -1376,7 +1410,6 @@ static int nmo_lua_behavior_graph_parameter_destinations(lua_State *state)
         return nmo_lua_raise_last_error(state, status, "Failed to build behavior graph");
     }
 
-    parameter_id = (nmo_object_id_t)luaL_checkinteger(state, 3);
     arena = nmo_arena_create(NULL, 0);
     if (arena == NULL) {
         nmo_script_edit_graph_destroy(graph);

@@ -2,6 +2,19 @@
 
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
+
+void nmo_lua_fold_map_free(nmo_behavior_fold_map_t *maps, size_t count)
+{
+    if (maps == NULL) {
+        return;
+    }
+    for (size_t i = 0; i < count; ++i) {
+        free((void *)maps[i].label);
+        maps[i].label = NULL;
+    }
+    free(maps);
+}
 
 static bool nmo_lua_fold_map_read_u32_field(lua_State *state,
                                             int table_index,
@@ -109,7 +122,7 @@ bool nmo_lua_fold_map_parse(lua_State *state,
     for (size_t i = 0; i < count; ++i) {
         lua_rawgeti(state, maps_index, (lua_Integer)i + 1);
         if (!lua_istable(state, -1)) {
-            free(maps);
+            nmo_lua_fold_map_free(maps, i);
             lua_pop(state, 2);
             *out_error = field_name;
             return false;
@@ -130,19 +143,32 @@ bool nmo_lua_fold_map_parse(lua_State *state,
                 state, item_index, "new_id",
                 nmo_lua_fold_map_new_id_alias(kind),
                 &maps[i].new_id, out_error)) {
-            free(maps);
+            nmo_lua_fold_map_free(maps, i);
             lua_pop(state, 2);
             return false;
         }
         lua_getfield(state, item_index, "label");
         if (!lua_isnil(state, -1)) {
-            if (!lua_isstring(state, -1)) {
-                free(maps);
+            if (lua_type(state, -1) != LUA_TSTRING) {
+                nmo_lua_fold_map_free(maps, i);
                 lua_pop(state, 3);
                 *out_error = "label";
                 return false;
             }
-            maps[i].label = lua_tostring(state, -1);
+            size_t len = 0u;
+            const char *raw = lua_tolstring(state, -1, &len);
+            char *copy = (char *)malloc(len + 1u);
+            if (copy == NULL) {
+                nmo_lua_fold_map_free(maps, i);
+                lua_pop(state, 3);
+                *out_error = "out_of_memory";
+                return false;
+            }
+            if (len > 0u) {
+                memcpy(copy, raw, len);
+            }
+            copy[len] = '\0';
+            maps[i].label = copy;
         }
         lua_pop(state, 2);
     }

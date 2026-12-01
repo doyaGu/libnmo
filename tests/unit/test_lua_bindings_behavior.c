@@ -407,6 +407,36 @@ TEST(lua_bindings_behavior, behavior_execute_rollback_discards_queued_plan)
     nmo_lua_runtime_destroy(runtime);
 }
 
+TEST(lua_bindings_behavior, graph_queries_validate_target_before_graph_allocation)
+{
+    TEST_REQUIRE_FIXTURE("Nop.cmo");
+    nmo_lua_runtime_t *runtime = nmo_lua_runtime_create();
+    ASSERT_NOT_NULL(runtime);
+
+    ASSERT_EQ(NMO_OK, nmo_lua_register_platform_bindings(runtime));
+    assert_lua_ok(
+        runtime,
+        "local context = require('nmo.context')\n"
+        "local document = require('nmo.document')\n"
+        "local behavior = require('nmo.behavior')\n"
+        "local ctx = context.create()\n"
+        "local doc = document.load_file(ctx, '" NMO_TEST_DATA_FILE("Nop.cmo") "')\n"
+        "local fns = {\n"
+        "  behavior.graph_find_owner,\n"
+        "  behavior.graph_incoming_control,\n"
+        "  behavior.graph_outgoing_control,\n"
+        "  behavior.graph_parameter_sources,\n"
+        "  behavior.graph_parameter_destinations,\n"
+        "}\n"
+        "for _, fn in ipairs(fns) do\n"
+        "  local ok, err = pcall(fn, doc, 6, 'not-an-id')\n"
+        "  assert(not ok)\n"
+        "  assert(type(err) == 'string')\n"
+        "end\n");
+
+    nmo_lua_runtime_destroy(runtime);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(lua_bindings_behavior,
                   behavior_module_uses_document_handles);
@@ -432,4 +462,6 @@ TEST_MAIN_BEGIN()
                   behavior_manager_entry_rejects_unknown_fields);
     REGISTER_TEST(lua_bindings_behavior,
                   behavior_execute_rollback_discards_queued_plan);
+    REGISTER_TEST(lua_bindings_behavior,
+                  graph_queries_validate_target_before_graph_allocation);
 TEST_MAIN_END()

@@ -513,9 +513,12 @@ static nmo_status_t nmo_lua_parse_query_boolean_field(lua_State *state,
 static nmo_status_t nmo_lua_parse_query_string_field(lua_State *state,
                                                      int table_index,
                                                      const char *field_name,
-                                                     const char **out_value,
+                                                     char **out_owned_value,
                                                      bool *out_present)
 {
+    if (out_owned_value != NULL) {
+        *out_owned_value = NULL;
+    }
     lua_getfield(state, table_index, field_name);
     if (lua_isnoneornil(state, -1)) {
         lua_pop(state, 1);
@@ -524,14 +527,26 @@ static nmo_status_t nmo_lua_parse_query_string_field(lua_State *state,
         }
         NMO_RETURN_OK();
     }
-    if (!lua_isstring(state, -1)) {
+    if (lua_type(state, -1) != LUA_TSTRING) {
         lua_pop(state, 1);
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
                          "query.%s must be a string", field_name);
     }
 
-    if (out_value != NULL) {
-        *out_value = lua_tostring(state, -1);
+    if (out_owned_value != NULL) {
+        size_t len = 0u;
+        const char *raw = lua_tolstring(state, -1, &len);
+        char *copy = (char *)malloc(len + 1u);
+        if (copy == NULL) {
+            lua_pop(state, 1);
+            NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
+                             "Failed to copy query.%s string", field_name);
+        }
+        if (len > 0u) {
+            memcpy(copy, raw, len);
+        }
+        copy[len] = '\0';
+        *out_owned_value = copy;
     }
     if (out_present != NULL) {
         *out_present = true;
@@ -556,7 +571,7 @@ static nmo_status_t nmo_lua_parse_object_query_name_mode_value(
         NMO_RETURN_OK();
     }
 
-    if (lua_isstring(state, index)) {
+    if (lua_type(state, index) == LUA_TSTRING) {
         const char *mode = lua_tostring(state, index);
         if (strcmp(mode, "none") == 0) {
             *out_mode = NMO_OBJECT_QUERY_NAME_NONE;
@@ -586,15 +601,21 @@ static nmo_status_t nmo_lua_parse_object_query_name_mode_value(
 
 nmo_status_t nmo_lua_parse_object_query(lua_State *state,
                                         int index,
-                                        nmo_object_query_t *out_query)
+                                        nmo_object_query_t *out_query,
+                                        char **out_owned_name)
 {
     int table_index = 0;
     lua_Integer integer_value = 0;
-    const char *string_value = NULL;
+    char *owned_guid = NULL;
+    char *owned_name = NULL;
     bool present = false;
     bool bool_value = false;
 
-    if (state == NULL || out_query == NULL) {
+    if (out_owned_name != NULL) {
+        *out_owned_name = NULL;
+    }
+
+    if (state == NULL || out_query == NULL || out_owned_name == NULL) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
                          "Lua state and output query must be non-null");
     }
@@ -644,26 +665,32 @@ nmo_status_t nmo_lua_parse_object_query(lua_State *state,
     }
 
     status = nmo_lua_parse_query_string_field(
-        state, table_index, "type_guid", &string_value, &present);
+        state, table_index, "type_guid", &owned_guid, &present);
     if (status != NMO_OK) {
         return status;
     }
     if (present) {
-        out_query->type_guid = nmo_guid_parse(string_value);
+        out_query->type_guid = nmo_guid_parse(owned_guid);
         if (nmo_guid_is_null(out_query->type_guid)) {
-            NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
-                             "Invalid query type_guid string '%s'", string_value);
+            nmo_last_error_setf(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
+                                __FILE__, __LINE__,
+                                "Invalid query type_guid string '%s'",
+                                owned_guid);
+            free(owned_guid);
+            return NMO_ERR_INVALID_ARGUMENT;
         }
+        free(owned_guid);
+        owned_guid = NULL;
         out_query->has_type_guid = true;
     }
 
     status = nmo_lua_parse_query_string_field(
-        state, table_index, "name", &string_value, &present);
+        state, table_index, "name", &owned_name, &present);
     if (status != NMO_OK) {
         return status;
     }
     if (present) {
-        out_query->name = string_value;
+        out_query->name = owned_name;
     }
 
     lua_getfield(state, table_index, "name_mode");
@@ -672,6 +699,8 @@ nmo_status_t nmo_lua_parse_object_query(lua_State *state,
             state, -1, &out_query->name_mode);
         lua_pop(state, 1);
         if (status != NMO_OK) {
+            free(owned_name);
+            out_query->name = NULL;
             return status;
         }
     } else {
@@ -681,12 +710,15 @@ nmo_status_t nmo_lua_parse_object_query(lua_State *state,
     status = nmo_lua_parse_query_boolean_field(
         state, table_index, "name_case_insensitive", &bool_value, &present);
     if (status != NMO_OK) {
+        free(owned_name);
+        out_query->name = NULL;
         return status;
     }
     if (present) {
         out_query->name_case_insensitive = bool_value;
     }
 
+    *out_owned_name = owned_name;
     NMO_RETURN_OK();
 }
 

@@ -165,6 +165,7 @@ static int nmo_lua_object_matches(lua_State *state)
     nmo_lua_object_handle_data_t *handle = NULL;
     nmo_object_t *object = NULL;
     nmo_object_query_t query = {0};
+    char *owned_name = NULL;
     const nmo_type_registry_t *registry = NULL;
     bool matches = false;
     nmo_status_t status =
@@ -173,7 +174,7 @@ static int nmo_lua_object_matches(lua_State *state)
         return nmo_lua_raise_last_error(state, status, "Invalid object handle");
     }
 
-    status = nmo_lua_parse_object_query(state, 2, &query);
+    status = nmo_lua_parse_object_query(state, 2, &query, &owned_name);
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(state, status, "Invalid object query");
     }
@@ -186,6 +187,7 @@ static int nmo_lua_object_matches(lua_State *state)
     }
 
     status = nmo_object_query_matches(object, &query, registry, &matches);
+    free(owned_name);
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(state, status, "Failed to match object query");
     }
@@ -385,6 +387,7 @@ static int nmo_lua_object_query_first(lua_State *state)
     nmo_document_t *document = NULL;
     nmo_lua_handle_scope_t *document_scope = NULL;
     nmo_object_query_t query = {0};
+    char *owned_name = NULL;
     nmo_object_t *object = NULL;
     nmo_status_t status =
         nmo_lua_check_document_handle(state, 1, &document, &document_scope);
@@ -392,12 +395,13 @@ static int nmo_lua_object_query_first(lua_State *state)
         return nmo_lua_raise_last_error(state, status, "Invalid document handle");
     }
 
-    status = nmo_lua_parse_object_query(state, 2, &query);
+    status = nmo_lua_parse_object_query(state, 2, &query, &owned_name);
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(state, status, "Invalid object query");
     }
 
     status = nmo_object_query_find_first(document, &query, &object, NULL);
+    free(owned_name);
     if (status == NMO_ERR_NOT_FOUND) {
         lua_pushnil(state);
         return 1;
@@ -420,6 +424,7 @@ static int nmo_lua_object_query_collect(lua_State *state)
     nmo_lua_handle_scope_t *document_scope = NULL;
     nmo_object_query_context_t query_ctx = {0};
     nmo_object_query_t query = {0};
+    char *owned_name = NULL;
     nmo_arena_t *arena = NULL;
     nmo_object_t **objects = NULL;
     size_t count = 0u;
@@ -429,13 +434,14 @@ static int nmo_lua_object_query_collect(lua_State *state)
         return nmo_lua_raise_last_error(state, status, "Invalid document handle");
     }
 
-    status = nmo_lua_parse_object_query(state, 2, &query);
+    status = nmo_lua_parse_object_query(state, 2, &query, &owned_name);
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(state, status, "Invalid object query");
     }
 
     arena = nmo_arena_create(NULL, 0);
     if (arena == NULL) {
+        free(owned_name);
         return nmo_lua_raise_last_error(state, NMO_ERR_NOMEM, "Failed to allocate query arena");
     }
 
@@ -444,6 +450,7 @@ static int nmo_lua_object_query_collect(lua_State *state)
         status = nmo_object_query_collect(
             &query_ctx, &query, arena, &objects, &count, NULL);
     }
+    free(owned_name);
     if (status == NMO_OK) {
         status = nmo_lua_push_query_objects(
             state, document, document_scope, objects, count);
@@ -461,6 +468,7 @@ static int nmo_lua_object_query_collect_info(lua_State *state)
     nmo_lua_handle_scope_t *document_scope = NULL;
     nmo_object_query_context_t query_ctx = {0};
     nmo_object_query_t query = {0};
+    char *owned_name = NULL;
     nmo_arena_t *arena = NULL;
     nmo_object_t **objects = NULL;
     size_t count = 0u;
@@ -471,13 +479,14 @@ static int nmo_lua_object_query_collect_info(lua_State *state)
         return nmo_lua_raise_last_error(state, status, "Invalid document handle");
     }
 
-    status = nmo_lua_parse_object_query(state, 2, &query);
+    status = nmo_lua_parse_object_query(state, 2, &query, &owned_name);
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(state, status, "Invalid object query");
     }
 
     arena = nmo_arena_create(NULL, 0);
     if (arena == NULL) {
+        free(owned_name);
         return nmo_lua_raise_last_error(state, NMO_ERR_NOMEM, "Failed to allocate query arena");
     }
 
@@ -486,6 +495,7 @@ static int nmo_lua_object_query_collect_info(lua_State *state)
         status = nmo_object_query_collect(
             &query_ctx, &query, arena, &objects, &count, &result);
     }
+    free(owned_name);
     if (status == NMO_OK) {
         lua_createtable(state, 0, 5);
         status = nmo_lua_push_query_objects(

@@ -145,7 +145,8 @@ nmo_status_t nmo_lua_check_optional_flags_arg(lua_State *state,
 
 nmo_status_t nmo_lua_parse_object_query(lua_State *state,
                                         int index,
-                                        nmo_object_query_t *out_query);
+                                        nmo_object_query_t *out_query,
+                                        char **out_owned_name);
 void nmo_lua_push_object_query_name_modes(lua_State *state);
 
 void nmo_lua_push_edit_report(lua_State *state, const nmo_edit_report_t *report);

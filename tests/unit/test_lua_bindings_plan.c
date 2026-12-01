@@ -618,6 +618,49 @@ TEST(lua_bindings_plan, plan_retypes_and_names_ports_by_position)
     nmo_lua_runtime_destroy(runtime);
 }
 
+TEST(lua_bindings_plan, plan_fold_handles_errors_without_leaking_and_copies_labels)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    nmo_lua_runtime_t *runtime = nmo_lua_runtime_create();
+    ASSERT_NOT_NULL(runtime);
+    ASSERT_EQ(NMO_OK, nmo_lua_register_platform_bindings(runtime));
+    assert_lua_ok(
+        runtime,
+        "local context = require('nmo.context')\n"
+        "local document = require('nmo.document')\n"
+        "local plan = require('nmo.plan')\n"
+        "local ctx = context.create()\n"
+        "local doc = document.load_file(ctx, '" NMO_TEST_DATA_FILE("Ballance/base.cmo") "')\n"
+        "local p = plan.new()\n"
+        "local ok, err = pcall(plan.fold, p, 4692, { 'bad-id' }, '42414C07-10000007', 'Name')\n"
+        "assert(not ok and type(err) == 'string')\n"
+        "ok, err = pcall(plan.fold, p, 4692, { 2364 }, 'not-a-guid', 'Name')\n"
+        "assert(not ok and type(err) == 'string')\n"
+        "ok, err = pcall(plan.fold, p, 4692, { 2364 }, '42414C07-10000007', 'Name', { anchor = 'bad' })\n"
+        "assert(not ok and type(err) == 'string')\n"
+        "ok, err = pcall(plan.fold, p, 4692, { 2364 }, '42414C07-10000007', 'Name', {\n"
+        "    inputs = { { old_index = 0, new_index = 0, label = 12345 } },\n"
+        "})\n"
+        "assert(not ok and type(err) == 'string')\n"
+        "local dynamic_entry = setmetatable({ old_index = 0, new_index = 0 }, {\n"
+        "    __index = function(_, key)\n"
+        "        if key == 'label' then\n"
+        "            return string.rep('In', 20)\n"
+        "        end\n"
+        "        return nil\n"
+        "    end,\n"
+        "})\n"
+        "plan.fold(p, 4692, { 2364, 2208 }, '42414C07-10000007', 'Lua Fold Copied Label', {\n"
+        "    anchor = 2364,\n"
+        "    preserve_boundary = true,\n"
+        "    inputs = { dynamic_entry, { old_index = 1, new_index = 1 } },\n"
+        "})\n"
+        "collectgarbage()\n"
+        "local report = plan.execute(p, doc, { dry_run = true })\n"
+        "assert(report.ok == true)\n");
+    nmo_lua_runtime_destroy(runtime);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(lua_bindings_plan, plan_module_builds_edit_plan);
     REGISTER_TEST(lua_bindings_plan, plan_module_executes_dry_run);
@@ -637,4 +680,5 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(lua_bindings_plan, plan_steps_reference_what_earlier_steps_make);
     REGISTER_TEST(lua_bindings_plan, model_edit_commits_on_a_document);
     REGISTER_TEST(lua_bindings_plan, plan_retypes_and_names_ports_by_position);
+    REGISTER_TEST(lua_bindings_plan, plan_fold_handles_errors_without_leaking_and_copies_labels);
 TEST_MAIN_END()
