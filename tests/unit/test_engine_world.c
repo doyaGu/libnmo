@@ -13,6 +13,7 @@
 #include "behavior/nmo_script_model.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/builtin/nmo_parameterlocal_schemas.h"
+#include "object/builtin/nmo_parameterout_schemas.h"
 #include "../../src/engine/engine_internal.h"
 
 #include <stdio.h>
@@ -430,6 +431,59 @@ TEST(engine_world, a_second_load_reads_its_locals_with_its_ids)
     printf("  locals=%zu objects=%zu myself=%zu\n", locals, objects, myself);
     ASSERT_GT(locals, (size_t)100);
     ASSERT_GT(objects, (size_t)0);
+    world_fixture_close(&f);
+}
+
+/* An output's and a plain parameter's state stay in their document too: a second load's outputs
+   write the destinations its window names, and hold its engine IDs in their object values */
+TEST(engine_world, a_second_load_reads_its_outputs_with_its_ids)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    world_fixture_t f = {0};
+    ASSERT_TRUE(world_fixture_open(&f));
+    nmo_engine_set_file_resolver(f.engine, resolve_base, NULL);
+    int32_t file = -1;
+    ASSERT_EQ(NMO_OK, nmo_engine_load(f.engine, "base.cmo", false, &file));
+    const eng_module_t *second = &f.engine->modules.data[file];
+    size_t outputs = 0, plain = 0, destinations = 0, objects = 0;
+    for (int32_t i = 0; i < nmo_engine_loaded_object_count(f.engine, file); i++) {
+        nmo_object_id_t id = nmo_engine_loaded_object(f.engine, file, i);
+        nmo_class_id_t class_id = nmo_world_class(f.world, id);
+        if (class_id != NMO_CID_PARAMETEROUT && class_id != NMO_CID_PARAMETER) continue;
+        ASSERT_NULL(nmo_world_get(f.world, id, NMO_CID_PARAMETER));
+        const eng_module_t *module = NULL;
+        const nmo_parameter_state_t *base = eng_graph_state(f.engine, id, NMO_CID_PARAMETER, &module);
+        ASSERT_NOT_NULL(base);
+        ASSERT_TRUE(module == second);
+        if (class_id == NMO_CID_PARAMETER) plain++;
+        else outputs++;
+        int32_t index = eng_map_get(&f.engine->param_map, id);
+        if (index < 0) continue;
+        const eng_param_t *param = &f.engine->params.data[index];
+        if (class_id == NMO_CID_PARAMETEROUT) {
+            const nmo_parameterout_state_t *pout = (const nmo_parameterout_state_t *)base;
+            for (uint32_t d = 0; d < param->destination_count; d++) {
+                int32_t dest = f.engine->indexes.data[param->first_destination + d];
+                bool named = false;
+                for (uint32_t k = 0; k < pout->destination_count && !named; k++) {
+                    named = f.engine->params.data[dest].id ==
+                            eng_module_id(second, nmo_parameterout_destination_id(pout, k));
+                }
+                ASSERT_TRUE(named);
+                destinations++;
+            }
+        }
+        if (base->mode == CKPARAM_MODE_OBJECT && nmo_parameter_object_id(base) != 0 &&
+            eng_param_value(f.engine, param)->size >= sizeof(uint32_t)) {
+            uint32_t value = 0;
+            memcpy(&value, eng_param_value(f.engine, param)->data, sizeof(value));
+            ASSERT_EQ(eng_module_id(second, nmo_parameter_object_id(base)), value);
+            objects++;
+        }
+    }
+    printf("  outputs=%zu plain=%zu destinations=%zu objects=%zu\n", outputs, plain, destinations, objects);
+    ASSERT_GT(outputs, (size_t)100);
+    ASSERT_GT(destinations, (size_t)0);
     world_fixture_close(&f);
 }
 
@@ -970,6 +1024,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_world, a_second_load_references_its_own_window);
     REGISTER_TEST(engine_world, files_the_engine_loads_keep_no_chunks);
     REGISTER_TEST(engine_world, a_second_load_reads_its_locals_with_its_ids);
+REGISTER_TEST(engine_world, a_second_load_reads_its_outputs_with_its_ids);
     REGISTER_TEST(engine_world, a_copy_keeps_its_graph_states_in_the_world);
     REGISTER_TEST(engine_world, a_rename_leaves_the_document_alone);
     REGISTER_TEST(engine_world, a_lookup_by_name_matches_a_walk);

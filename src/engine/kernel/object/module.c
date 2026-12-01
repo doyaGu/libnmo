@@ -392,9 +392,12 @@ nmo_object_t *eng_find_object(const nmo_engine_t *engine, nmo_object_id_t id)
 /* The behavior graph's classes: the engine runs it from the nodes, IOs, links, operations and
    parameters it builds at load (a behavior's locals among them), so for the rows a file loads the
    world keeps their records and not their states */
+/* The classes whose loaded rows keep no state in the world: the behavior graph's and the
+   parameters', whose values the engine keeps in their eng_param_t (eng_graph_state reads a loaded
+   one's state in its document) */
 static const nmo_class_id_t graph_classes[] = {
     NMO_CID_BEHAVIOR, NMO_CID_BEHAVIORIO, NMO_CID_BEHAVIORLINK, NMO_CID_PARAMETERIN,
-    NMO_CID_PARAMETEROPERATION, NMO_CID_PARAMETERLOCAL,
+    NMO_CID_PARAMETEROPERATION, NMO_CID_PARAMETERLOCAL, NMO_CID_PARAMETEROUT, NMO_CID_PARAMETER,
 };
 
 nmo_status_t eng_world_open(nmo_engine_t *engine)

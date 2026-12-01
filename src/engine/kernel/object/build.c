@@ -215,11 +215,10 @@ static int32_t eng_load_param(eng_builder_t *b, nmo_object_id_t id)
         return existing;
     }
     nmo_class_id_t class_id = nmo_world_class(engine->world, id);
-    /* An input's and a local's state stay in their document (eng_graph_state) */
+    /* A loaded parameter's state stays in its document (eng_graph_state), whose IDs are its
+       module's; one made at run time keeps it in the world, with world IDs */
     const eng_module_t *graph = NULL;
-    const void *state = class_id == NMO_CID_PARAMETERIN || class_id == NMO_CID_PARAMETERLOCAL
-                            ? eng_graph_state(engine, id, class_id, &graph)
-                            : nmo_world_get(engine->world, id, class_id);
+    const void *state = eng_graph_state(engine, id, class_id, &graph);
     if (state == NULL) {
         return -1;
     }
@@ -284,7 +283,7 @@ static int32_t eng_load_param(eng_builder_t *b, nmo_object_id_t id)
     /* An output writes its destinations: load them, then record their indexes */
     const nmo_parameterout_state_t *pout = (const nmo_parameterout_state_t *)state;
     for (uint32_t i = 0; i < pout->destination_count; i++) {
-        if (eng_load_param(b, nmo_parameterout_destination_id(pout, i)) == -2) {
+        if (eng_load_param(b, eng_module_id(graph, nmo_parameterout_destination_id(pout, i))) == -2) {
             return -2;
         }
     }
@@ -294,7 +293,7 @@ static int32_t eng_load_param(eng_builder_t *b, nmo_object_id_t id)
     }
     uint32_t count = 0;
     for (uint32_t i = 0; i < pout->destination_count; i++) {
-        nmo_object_id_t destination = nmo_parameterout_destination_id(pout, i);
+        nmo_object_id_t destination = eng_module_id(graph, nmo_parameterout_destination_id(pout, i));
         int32_t dest = eng_map_get(&engine->param_map, destination);
         if (dest >= 0 && dest != index) {
             engine->indexes.data[first + count++] = dest;
