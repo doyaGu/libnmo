@@ -116,7 +116,7 @@ static void eng_run_env_map(nmo_engine_t *engine, const eng_env_map_t *map, int3
     eng_normalize_vector(&v_axis);
     u_axis = (eng_vector_t){u_axis.x * 0.45f, u_axis.y * 0.45f, u_axis.z * 0.45f};
     v_axis = (eng_vector_t){v_axis.x * 0.45f, v_axis.y * 0.45f, v_axis.z * 0.45f};
-    eng_mesh_copy_t *copy = eng_mesh_copy(engine, mesh);
+    eng_mesh_handle_t *copy = eng_mesh_handle(engine, mesh);
     size_t stride = 0;
     int32_t count = 0;
     float *uvs = copy != NULL ? eng_mesh_uvs(engine, copy, map->channel, &stride, &count) : NULL;

@@ -19,7 +19,7 @@ void nmo_engine_mesh_follow_vertices(nmo_engine_t *engine, nmo_object_id_t entit
     }
     int32_t index = eng_entity_index(engine, entity);
     nmo_object_id_t mesh = nmo_engine_entity_mesh_id(engine, entity);
-    eng_mesh_copy_t *copy = eng_mesh_edit_state(engine, mesh) != NULL ? eng_mesh_copy(engine, mesh) : NULL;
+    eng_mesh_handle_t *copy = eng_mesh_edit_state(engine, mesh) != NULL ? eng_mesh_handle(engine, mesh) : NULL;
     if (index < 0 || copy == NULL) {
         return;
     }

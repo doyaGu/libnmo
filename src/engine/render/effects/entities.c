@@ -60,14 +60,14 @@ static void transparent_material(nmo_engine_t *engine, nmo_object_id_t id, int32
 static void transparent_mesh(nmo_engine_t *engine, nmo_object_id_t mesh_id, int32_t source, int32_t dest,
                              float alpha)
 {
-    eng_mesh_copy_t *mesh = eng_mesh_copy(engine, mesh_id);
+    eng_mesh_handle_t *mesh = eng_mesh_handle(engine, mesh_id);
     nmo_engine_mesh_t desc;
     if (mesh == NULL || !nmo_engine_mesh(engine, mesh_id, &desc)) {
         return;
     }
     eng_mesh_set_flags(engine, mesh_id, VXMESH_FORCETRANSPARENCY, 0); /* CKMesh::SetTransparent */
     if (desc.prelit && desc.vertex_count > 0) {
-        uint32_t *colors = eng_mesh_copy_colors(engine, mesh);
+        uint32_t *colors = eng_mesh_colors_mut(engine, mesh);
         uint32_t a = (uint32_t)(uint8_t)(int64_t)(alpha * 255.0f);
         for (int32_t v = 0; colors != NULL && v < desc.vertex_count; v++) {
             colors[v] = (colors[v] & 0xFFFFFFu) | a << 24;

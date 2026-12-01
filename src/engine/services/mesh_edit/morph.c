@@ -6,7 +6,7 @@
 bool nmo_engine_mesh_interpolate(nmo_engine_t *engine, nmo_object_id_t mesh, nmo_object_id_t start,
                                  nmo_object_id_t end, float effect, bool vertex_normals)
 {
-    eng_mesh_copy_t *copy = engine != NULL ? eng_mesh_copy(engine, mesh) : NULL;
+    eng_mesh_handle_t *copy = engine != NULL ? eng_mesh_handle(engine, mesh) : NULL;
     if (copy == NULL) {
         return false;
     }
@@ -50,7 +50,7 @@ bool nmo_engine_mesh_read_positions(const nmo_engine_t *engine, nmo_object_id_t 
 void nmo_engine_mesh_scale_positions(nmo_engine_t *engine, nmo_object_id_t mesh, const nmo_vector_t *base,
                                      size_t count, float weight)
 {
-    eng_mesh_copy_t *copy = engine != NULL ? eng_mesh_copy(engine, mesh) : NULL;
+    eng_mesh_handle_t *copy = engine != NULL ? eng_mesh_handle(engine, mesh) : NULL;
     if (copy == NULL || count != eng_mesh_edit_vertex_count(engine, mesh) || base == NULL) {
         return;
     }
@@ -66,7 +66,7 @@ void nmo_engine_mesh_accumulate_positions(nmo_engine_t *engine, nmo_object_id_t 
     if (engine == NULL) {
         return;
     }
-    eng_mesh_copy_t *copy = eng_mesh_copy(engine, mesh);
+    eng_mesh_handle_t *copy = eng_mesh_handle(engine, mesh);
     uint32_t source_count;
     const nmo_vertex_t *other = eng_mesh_edit_vertices(engine, source, &source_count);
     if (copy == NULL || other == NULL || count != source_count ||

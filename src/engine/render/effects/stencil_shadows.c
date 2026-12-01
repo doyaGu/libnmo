@@ -350,7 +350,7 @@ static void stencil_caster_update(nmo_engine_t *engine, stencil_caster_t *caster
             caster->pairs[caster->pair_count++][1] = e->v0;
         }
     }
-    eng_mesh_copy_t *copy = eng_mesh_copy(engine, caster->shadow_mesh);
+    eng_mesh_handle_t *copy = eng_mesh_handle(engine, caster->shadow_mesh);
     if (copy == NULL) {
         return;
     }

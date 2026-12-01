@@ -140,7 +140,7 @@ TEST(engine_set_portal, fitting_uses_common_hierarchical_vertices_live_transform
     eng_matrix_t box; ASSERT_TRUE(eng_place_best_fit(g.f.engine,g.places[0],g.places[1],&box)); eng_matrix_t expected = {{{2.1f,0,0,0},{0,1.1f,0,0},{0,0,.1f,0},{0,0,0,1}}}; matrix(&box,&expected);
     eng_entity_set_position(g.f.engine,eng_entity_index(g.f.engine,g.places[0]),&(eng_vector_t){10,20,30},-1,false); eng_matrix_t before = box; ASSERT_FALSE(eng_place_best_fit(g.f.engine,g.places[0],g.places[1],&box)); matrix(&box,&before);
     eng_entity_set_position(g.f.engine,eng_entity_index(g.f.engine,g.places[1]),&(eng_vector_t){10,20,30},-1,false); ASSERT_TRUE(eng_place_best_fit(g.f.engine,g.places[0],g.places[1],&box)); expected.m[3][0] = 10; expected.m[3][1] = 20; expected.m[3][2] = 30; matrix(&box,&expected);
-    eng_mesh_copy_t *copy = eng_mesh_copy(g.f.engine,mesh_b); ASSERT_NOT_NULL(copy); for (size_t i = 0; i < 4; i++) { copy->vertices[i].position.x += .009f; copy->vertices[i].position.y += .009f; copy->vertices[i].position.z += .009f; }
+    eng_mesh_handle_t *copy = eng_mesh_handle(g.f.engine,mesh_b); ASSERT_NOT_NULL(copy); for (size_t i = 0; i < 4; i++) { copy->vertices[i].position.x += .009f; copy->vertices[i].position.y += .009f; copy->vertices[i].position.z += .009f; }
     ASSERT_TRUE(eng_place_best_fit(g.f.engine,g.places[0],g.places[1],&box)); vector((eng_vector_t){box.m[3][0],box.m[3][1],box.m[3][2]},(eng_vector_t){10.009f,20.009f,30.009f}); fixture_end(&g.f);
 }
 

@@ -590,7 +590,7 @@ static nmo_status_t op_get_channel_by_material(nmo_engine_t *engine, eng_param_t
                                                eng_param_t *src2, eng_param_t *out)
 {
     nmo_object_id_t mesh_id = (nmo_object_id_t)param_u32(src1);
-    eng_mesh_copy_t *copy = mesh_id != 0 ? eng_mesh_copy(engine, mesh_id) : NULL;
+    eng_mesh_handle_t *copy = mesh_id != 0 ? eng_mesh_handle(engine, mesh_id) : NULL;
     if (copy == NULL) {
         return NMO_OK;
     }

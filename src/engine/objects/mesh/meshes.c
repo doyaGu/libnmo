@@ -1,6 +1,6 @@
 /**
  * @file meshes.c
- * @brief The meshes a frame draws: the copies blocks edit, their channels,
+ * @brief The meshes a frame draws, the world's: the handles blocks edit them through, their channels,
  *        normals and material groups, the meshes of an entity, and the mesh
  *        views a host reads (a physics provider's shapes).
  */
@@ -26,7 +26,7 @@
 #define VXCHANNEL_SAMEUV 0x00800000u
 #define VXCHANNEL_NOTLIT 0x01000000u
 
-void eng_release_mesh_copy(eng_mesh_copy_t *copy)
+void eng_release_mesh_handle(eng_mesh_handle_t *copy)
 {
     eng_storage_free(copy->storage, copy->channels.data);
 }
@@ -47,11 +47,11 @@ const nmo_mesh_state_t *eng_mesh_state(const nmo_engine_t *engine, nmo_object_id
     return (const nmo_mesh_state_t *)nmo_world_get(engine->world, mesh, NMO_CID_MESH);
 }
 
-eng_mesh_copy_t *eng_mesh_copy_find(const nmo_engine_t *engine, nmo_object_id_t mesh)
+eng_mesh_handle_t *eng_mesh_handle_find(const nmo_engine_t *engine, nmo_object_id_t mesh)
 {
-    for (size_t i = 0; i < engine->meshes.mesh_copies.count; i++) {
-        if (engine->meshes.mesh_copies.data[i].mesh == mesh) {
-            return &engine->meshes.mesh_copies.data[i];
+    for (size_t i = 0; i < engine->meshes.handles.count; i++) {
+        if (engine->meshes.handles.data[i].mesh == mesh) {
+            return &engine->meshes.handles.data[i];
         }
     }
     return NULL;
@@ -78,12 +78,12 @@ static nmo_vertex_t *mesh_vertices_mut(nmo_engine_t *engine, nmo_object_id_t mes
 
 /* A mesh's handle for the blocks that change it: the world's vertices, made writable, with the
    normals CK builds from the faces when the file saved none (built the first time) */
-static eng_mesh_copy_t *eng_make_mesh_copy(nmo_engine_t *engine, nmo_object_id_t mesh,
+static eng_mesh_handle_t *eng_make_mesh_handle(nmo_engine_t *engine, nmo_object_id_t mesh,
                                            const nmo_mesh_state_t *state)
 {
     nmo_vertex_t *vertices = state->vertex_count > 0 ? mesh_vertices_mut(engine, mesh) : NULL;
-    eng_mesh_copy_t *copy = NULL;
-    if ((state->vertex_count > 0 && vertices == NULL) || !ENG_RUNTIME_PUSH(engine, engine->meshes.mesh_copies, copy)) {
+    eng_mesh_handle_t *copy = NULL;
+    if ((state->vertex_count > 0 && vertices == NULL) || !ENG_RUNTIME_PUSH(engine, engine->meshes.handles, copy)) {
         return NULL;
     }
     state = eng_mesh_state(engine, mesh);
@@ -108,7 +108,7 @@ static eng_mesh_copy_t *eng_make_mesh_copy(nmo_engine_t *engine, nmo_object_id_t
 /* The handle's view of the world's channels: a channel without UVs of its own (VXCHANNEL_SAMEUV,
    or fewer than the vertices) uses the mesh's, and channel c draws on the faces whose channel
    mask has bit c (every face past the sixteenth) */
-void eng_mesh_channels_changed(nmo_engine_t *engine, eng_mesh_copy_t *copy)
+void eng_mesh_channels_changed(nmo_engine_t *engine, eng_mesh_handle_t *copy)
 {
     const nmo_mesh_state_t *state = eng_mesh_state(engine, copy->mesh);
     uint32_t count = state != NULL ? state->material_channel_count : 0;
@@ -133,7 +133,7 @@ void eng_mesh_channels_changed(nmo_engine_t *engine, eng_mesh_copy_t *copy)
     }
 }
 
-int32_t eng_mesh_channel(const eng_mesh_copy_t *copy, nmo_object_id_t material)
+int32_t eng_mesh_channel(const eng_mesh_handle_t *copy, nmo_object_id_t material)
 {
     for (size_t c = 0; copy != NULL && c < copy->channels.count; c++) {
         if (copy->channels.data[c].material == material) {
@@ -144,14 +144,14 @@ int32_t eng_mesh_channel(const eng_mesh_copy_t *copy, nmo_object_id_t material)
 }
 
 /* World channel `channel` of the handle's mesh, to change; NULL for none */
-static nmo_material_channel_t *mesh_channel_mut(nmo_engine_t *engine, eng_mesh_copy_t *copy, int32_t channel)
+static nmo_material_channel_t *mesh_channel_mut(nmo_engine_t *engine, eng_mesh_handle_t *copy, int32_t channel)
 {
     nmo_mesh_state_t *state = eng_mesh_state_mut(engine, copy->mesh, NULL);
     return state != NULL && channel >= 0 && (uint32_t)channel < state->material_channel_count
         ? &state->material_channels[channel] : NULL;
 }
 
-int32_t eng_mesh_add_channel(nmo_engine_t *engine, eng_mesh_copy_t *copy, nmo_object_id_t material)
+int32_t eng_mesh_add_channel(nmo_engine_t *engine, eng_mesh_handle_t *copy, nmo_object_id_t material)
 {
     nmo_arena_t *arena = NULL;
     nmo_mesh_state_t *state = eng_mesh_state_mut(engine, copy->mesh, &arena);
@@ -185,7 +185,7 @@ int32_t eng_mesh_add_channel(nmo_engine_t *engine, eng_mesh_copy_t *copy, nmo_ob
     return (int32_t)count;
 }
 
-void eng_mesh_remove_channel(nmo_engine_t *engine, eng_mesh_copy_t *copy, int32_t channel)
+void eng_mesh_remove_channel(nmo_engine_t *engine, eng_mesh_handle_t *copy, int32_t channel)
 {
     nmo_face_t *faces = eng_mesh_faces_mut(engine, copy->mesh);
     nmo_mesh_state_t *state = eng_mesh_state_mut(engine, copy->mesh, NULL);
@@ -204,7 +204,7 @@ void eng_mesh_remove_channel(nmo_engine_t *engine, eng_mesh_copy_t *copy, int32_
     eng_mesh_channels_changed(engine, copy);
 }
 
-void eng_mesh_channel_set_blend(nmo_engine_t *engine, eng_mesh_copy_t *copy, int32_t channel,
+void eng_mesh_channel_set_blend(nmo_engine_t *engine, eng_mesh_handle_t *copy, int32_t channel,
                                 int32_t source_blend, int32_t dest_blend)
 {
     nmo_material_channel_t *world = mesh_channel_mut(engine, copy, channel);
@@ -214,7 +214,7 @@ void eng_mesh_channel_set_blend(nmo_engine_t *engine, eng_mesh_copy_t *copy, int
     eng_mesh_channels_changed(engine, copy);
 }
 
-void eng_mesh_channel_set_material(nmo_engine_t *engine, eng_mesh_copy_t *copy, int32_t channel,
+void eng_mesh_channel_set_material(nmo_engine_t *engine, eng_mesh_handle_t *copy, int32_t channel,
                                    nmo_object_id_t material)
 {
     nmo_material_channel_t *world = mesh_channel_mut(engine, copy, channel);
@@ -224,7 +224,7 @@ void eng_mesh_channel_set_material(nmo_engine_t *engine, eng_mesh_copy_t *copy, 
     eng_mesh_channels_changed(engine, copy);
 }
 
-void eng_mesh_channel_set_active(nmo_engine_t *engine, eng_mesh_copy_t *copy, int32_t channel, bool active)
+void eng_mesh_channel_set_active(nmo_engine_t *engine, eng_mesh_handle_t *copy, int32_t channel, bool active)
 {
     nmo_material_channel_t *world = mesh_channel_mut(engine, copy, channel);
     if (world == NULL) return;
@@ -232,7 +232,7 @@ void eng_mesh_channel_set_active(nmo_engine_t *engine, eng_mesh_copy_t *copy, in
     eng_mesh_channels_changed(engine, copy);
 }
 
-void eng_mesh_channel_set_lit(nmo_engine_t *engine, eng_mesh_copy_t *copy, int32_t channel, bool lit)
+void eng_mesh_channel_set_lit(nmo_engine_t *engine, eng_mesh_handle_t *copy, int32_t channel, bool lit)
 {
     nmo_material_channel_t *world = mesh_channel_mut(engine, copy, channel);
     if (world == NULL) return;
@@ -240,7 +240,7 @@ void eng_mesh_channel_set_lit(nmo_engine_t *engine, eng_mesh_copy_t *copy, int32
     eng_mesh_channels_changed(engine, copy);
 }
 
-float *eng_mesh_channel_uvs_mut(nmo_engine_t *engine, eng_mesh_copy_t *copy, int32_t channel)
+float *eng_mesh_channel_uvs_mut(nmo_engine_t *engine, eng_mesh_handle_t *copy, int32_t channel)
 {
     nmo_arena_t *arena = NULL;
     nmo_mesh_state_t *state = eng_mesh_state_mut(engine, copy->mesh, &arena);
@@ -269,12 +269,12 @@ float *eng_mesh_channel_uvs_mut(nmo_engine_t *engine, eng_mesh_copy_t *copy, int
     return &uvs[0].x;
 }
 
-eng_mesh_copy_t *eng_mesh_copy(nmo_engine_t *engine, nmo_object_id_t mesh)
+eng_mesh_handle_t *eng_mesh_handle(nmo_engine_t *engine, nmo_object_id_t mesh)
 {
-    eng_mesh_copy_t *copy = eng_mesh_copy_find(engine, mesh);
+    eng_mesh_handle_t *copy = eng_mesh_handle_find(engine, mesh);
     const nmo_mesh_state_t *state = eng_mesh_state(engine, mesh);
     if (state == NULL) return NULL;
-    if (copy == NULL) return eng_make_mesh_copy(engine, mesh, state);
+    if (copy == NULL) return eng_make_mesh_handle(engine, mesh, state);
     /* the world's vertices may have moved (a new vertex count, a file's again) */
     if (copy->vertices != state->vertices) copy->vertices = mesh_vertices_mut(engine, mesh);
     eng_mesh_channels_changed(engine, copy);
@@ -285,8 +285,8 @@ bool eng_copy_mesh_values(nmo_engine_t *engine, nmo_object_id_t original, nmo_ob
 {
     /* everything but the version is the world's copy of the row: a handle for a handle, so the
        frame draws the copy from its data */
-    if (eng_mesh_copy_find(engine, original) == NULL) return true;
-    eng_mesh_copy_t *dest = eng_mesh_copy(engine, copy);
+    if (eng_mesh_handle_find(engine, original) == NULL) return true;
+    eng_mesh_handle_t *dest = eng_mesh_handle(engine, copy);
     if (dest == NULL) return false;
     dest->version = eng_mesh_next_version(engine);
     return true;
@@ -298,9 +298,9 @@ bool nmo_engine_mesh(const nmo_engine_t *engine, nmo_object_id_t mesh, nmo_engin
     if (state == NULL || out == NULL) {
         return false;
     }
-    eng_mesh_copy_t *copy = eng_mesh_copy_find(engine, mesh);
+    eng_mesh_handle_t *copy = eng_mesh_handle_find(engine, mesh);
     if (copy == NULL && (nmo_mesh_normals_are_derived(state) || state->material_channel_count > 0)) {
-        copy = eng_make_mesh_copy((nmo_engine_t *)engine, mesh, state);
+        copy = eng_make_mesh_handle((nmo_engine_t *)engine, mesh, state);
     }
     memset(out, 0, sizeof(*out));
     out->vertex_count = (int32_t)state->vertex_count;
@@ -361,7 +361,7 @@ bool eng_mesh_set_flags(nmo_engine_t *engine, nmo_object_id_t mesh, uint32_t set
 }
 
 /* The vertex normals from the faces (CKMesh::BuildNormals' vertex part) */
-static void eng_mesh_build_vertex_normals(const nmo_mesh_state_t *state, eng_mesh_copy_t *copy)
+static void eng_mesh_build_vertex_normals(const nmo_mesh_state_t *state, eng_mesh_handle_t *copy)
 {
     uint32_t count = state->vertex_count;
     nmo_mesh_state_t moved = *state;
@@ -375,7 +375,7 @@ static void eng_mesh_build_vertex_normals(const nmo_mesh_state_t *state, eng_mes
     free(normals);
 }
 
-void eng_mesh_build_face_normals(nmo_engine_t *engine, eng_mesh_copy_t *copy)
+void eng_mesh_build_face_normals(nmo_engine_t *engine, eng_mesh_handle_t *copy)
 {
     const nmo_mesh_state_t *state = eng_mesh_state(engine, copy->mesh);
     uint32_t count = state != NULL ? state->vertex_count : 0;
@@ -412,7 +412,7 @@ static uint32_t *mesh_colors_mut(nmo_engine_t *engine, nmo_object_id_t mesh, con
     return made;
 }
 
-void eng_mesh_reset_vertices(nmo_engine_t *engine, eng_mesh_copy_t *copy)
+void eng_mesh_reset_vertices(nmo_engine_t *engine, eng_mesh_handle_t *copy)
 {
     /* the file's: the mesh's document's object (a mesh made at run time has none) */
     const nmo_object_t *object = eng_find_object(engine, copy->mesh);
@@ -446,12 +446,12 @@ void eng_mesh_reset_vertices(nmo_engine_t *engine, eng_mesh_copy_t *copy)
     }
 }
 
-uint32_t *eng_mesh_copy_speculars(nmo_engine_t *engine, eng_mesh_copy_t *copy)
+uint32_t *eng_mesh_speculars_mut(nmo_engine_t *engine, eng_mesh_handle_t *copy)
 {
     return mesh_colors_mut(engine, copy->mesh, "vertex_specular", 0u);
 }
 
-uint32_t *eng_mesh_copy_colors(nmo_engine_t *engine, eng_mesh_copy_t *copy)
+uint32_t *eng_mesh_colors_mut(nmo_engine_t *engine, eng_mesh_handle_t *copy)
 {
     return mesh_colors_mut(engine, copy->mesh, "vertex_colors", 0xFFFFFFFFu);
 }
@@ -459,9 +459,9 @@ uint32_t *eng_mesh_copy_colors(nmo_engine_t *engine, eng_mesh_copy_t *copy)
 /* A mesh's state to change, its handle and the arena for its arrays; false for no mesh.
    The arena first: it makes the state writable, which may move it */
 static bool eng_mesh_parts(nmo_engine_t *engine, nmo_object_id_t mesh, nmo_mesh_state_t **state,
-                           eng_mesh_copy_t **copy, nmo_arena_t **arena)
+                           eng_mesh_handle_t **copy, nmo_arena_t **arena)
 {
-    *copy = eng_mesh_copy(engine, mesh);
+    *copy = eng_mesh_handle(engine, mesh);
     *state = *copy != NULL ? eng_mesh_state_mut(engine, mesh, arena) : NULL;
     return *state != NULL && *copy != NULL;
 }
@@ -469,7 +469,7 @@ static bool eng_mesh_parts(nmo_engine_t *engine, nmo_object_id_t mesh, nmo_mesh_
 bool eng_mesh_remap_vertices(nmo_engine_t *engine, nmo_object_id_t mesh, const int32_t *sources, int32_t count)
 {
     nmo_mesh_state_t *state = NULL;
-    eng_mesh_copy_t *copy = NULL;
+    eng_mesh_handle_t *copy = NULL;
     nmo_arena_t *arena = NULL;
     if (count < 0 || !eng_mesh_parts(engine, mesh, &state, &copy, &arena)) {
         return false;
@@ -538,8 +538,8 @@ bool eng_mesh_remap_vertices(nmo_engine_t *engine, nmo_object_id_t mesh, const i
     return true;
 }
 
-/* The faces (and their copy's) at `count`, new ones of vertex 0 in group 0 on every channel */
-static bool eng_mesh_resize_faces(nmo_engine_t *engine, nmo_mesh_state_t *state, eng_mesh_copy_t *copy,
+/* The faces at `count`, new ones of vertex 0 in group 0 on every channel */
+static bool eng_mesh_resize_faces(nmo_engine_t *engine, nmo_mesh_state_t *state, eng_mesh_handle_t *copy,
                                   nmo_arena_t *arena, uint32_t count)
 {
     uint32_t old = state->face_count, kept = old < count ? old : count;
@@ -568,7 +568,7 @@ static bool eng_mesh_resize_faces(nmo_engine_t *engine, nmo_mesh_state_t *state,
 bool eng_mesh_set_face_count(nmo_engine_t *engine, nmo_object_id_t mesh, int32_t count)
 {
     nmo_mesh_state_t *state = NULL;
-    eng_mesh_copy_t *copy = NULL;
+    eng_mesh_handle_t *copy = NULL;
     nmo_arena_t *arena = NULL;
     return eng_mesh_parts(engine, mesh, &state, &copy, &arena) &&
            eng_mesh_resize_faces(engine, state, copy, arena, count > 0 ? (uint32_t)count : 0u);
@@ -594,7 +594,7 @@ bool eng_mesh_set_vertex_count(nmo_engine_t *engine, nmo_object_id_t mesh, int32
        eng_mesh_remap_vertices keeps them; the faces made writable first) */
     nmo_face_t *faces = eng_mesh_faces_mut(engine, mesh);
     nmo_mesh_state_t *changed = eng_mesh_state_mut(engine, mesh, NULL);
-    eng_mesh_copy_t *copy = eng_mesh_copy(engine, mesh);
+    eng_mesh_handle_t *copy = eng_mesh_handle(engine, mesh);
     uint32_t write = 0;
     for (uint32_t f = 0; changed->face_vertex_indices != NULL && f < changed->face_count; f++) {
         const uint16_t *k = &changed->face_vertex_indices[3u * f];
@@ -714,7 +714,7 @@ nmo_object_id_t eng_mesh_duplicate(nmo_engine_t *engine, nmo_object_id_t model, 
         (groups > 0 && state->material_groups == NULL)) {
         return 0;
     }
-    /* what the source is now: its run time copy's vertices, colors and faces when it has one */
+    /* what the source is now: its vertices, colors and faces, the world's */
     if (vertices > 0) {
         memcpy(state->vertices, from->vertices, vertices * sizeof(nmo_vertex_t));
         const uint32_t *colors = from->vertex_colors;
@@ -746,7 +746,7 @@ nmo_object_id_t eng_mesh_duplicate(nmo_engine_t *engine, nmo_object_id_t model, 
     return id;
 }
 
-void eng_mesh_vertices_moved(nmo_engine_t *engine, eng_mesh_copy_t *copy, bool rebuild_normals)
+void eng_mesh_vertices_moved(nmo_engine_t *engine, eng_mesh_handle_t *copy, bool rebuild_normals)
 {
     const nmo_mesh_state_t *state = eng_mesh_state(engine, copy->mesh);
     uint32_t count = state != NULL ? state->vertex_count : 0;
@@ -774,7 +774,7 @@ void eng_mesh_vertices_moved(nmo_engine_t *engine, eng_mesh_copy_t *copy, bool r
     copy->version = eng_mesh_next_version(engine);
 }
 
-float *eng_mesh_uvs(nmo_engine_t *engine, eng_mesh_copy_t *copy, int32_t channel, size_t *stride,
+float *eng_mesh_uvs(nmo_engine_t *engine, eng_mesh_handle_t *copy, int32_t channel, size_t *stride,
                     int32_t *count)
 {
     const nmo_mesh_state_t *state = eng_mesh_state(engine, copy->mesh);
@@ -849,7 +849,7 @@ static int32_t eng_mesh_group_of(nmo_engine_t *engine, eng_mesh_groups_t *groups
 /* A new version for the mesh, so the frame redraws it */
 static void eng_mesh_groups_changed(nmo_engine_t *engine, const eng_mesh_groups_t *groups)
 {
-    eng_mesh_copy_t *copy = eng_mesh_copy(engine, groups->mesh);
+    eng_mesh_handle_t *copy = eng_mesh_handle(engine, groups->mesh);
     if (copy != NULL) {
         copy->version = eng_mesh_next_version(engine);
     }
@@ -925,7 +925,7 @@ bool eng_mesh_replace_material(nmo_engine_t *engine, nmo_object_id_t mesh, nmo_o
 
 bool eng_mesh_set_lit_mode(nmo_engine_t *engine, nmo_object_id_t mesh, int32_t mode)
 {
-    eng_mesh_copy_t *copy = eng_mesh_copy(engine, mesh);
+    eng_mesh_handle_t *copy = eng_mesh_handle(engine, mesh);
     if (copy == NULL || !eng_mesh_set_flags(engine, mesh, mode == 0 ? VXMESH_PRELITMODE : 0u,
                                             mode == 0 ? 0u : VXMESH_PRELITMODE)) {
         return false;
@@ -1125,8 +1125,8 @@ static void free_meshes(nmo_engine_t *engine, void *manager_state)
 {
     (void)manager_state;
     eng_meshes_t *meshes = &engine->meshes;
-    for (size_t i = 0; i < meshes->mesh_copies.count; i++) eng_release_mesh_copy(&meshes->mesh_copies.data[i]);
-    eng_storage_free(engine->region_storage, meshes->mesh_copies.data);
+    for (size_t i = 0; i < meshes->handles.count; i++) eng_release_mesh_handle(&meshes->handles.data[i]);
+    eng_storage_free(engine->region_storage, meshes->handles.data);
 }
 
 uint32_t eng_mesh_next_version(nmo_engine_t *engine)
@@ -1149,9 +1149,9 @@ bool eng_mesh_set_group_material(nmo_engine_t *engine, nmo_object_id_t mesh, int
 bool eng_mesh_fill_colors(nmo_engine_t *engine, nmo_object_id_t mesh, uint32_t argb, const uint32_t *specular)
 {
     const nmo_mesh_state_t *state = eng_mesh_state(engine, mesh);
-    eng_mesh_copy_t *copy = state != NULL && state->vertex_count > 0 ? eng_mesh_copy(engine, mesh) : NULL;
-    uint32_t *colors = copy != NULL ? eng_mesh_copy_colors(engine, copy) : NULL;
-    uint32_t *speculars = colors != NULL && specular != NULL ? eng_mesh_copy_speculars(engine, copy) : NULL;
+    eng_mesh_handle_t *copy = state != NULL && state->vertex_count > 0 ? eng_mesh_handle(engine, mesh) : NULL;
+    uint32_t *colors = copy != NULL ? eng_mesh_colors_mut(engine, copy) : NULL;
+    uint32_t *speculars = colors != NULL && specular != NULL ? eng_mesh_speculars_mut(engine, copy) : NULL;
     if (colors == NULL || (specular != NULL && speculars == NULL)) return state != NULL && state->vertex_count == 0;
     bool changed = false;
     for (uint32_t v = 0; v < state->vertex_count; v++) {

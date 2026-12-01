@@ -104,8 +104,8 @@ bool nmo_engine_mesh_bake_lighting(nmo_engine_t *engine, nmo_object_id_t entity,
         return false;
     }
     int32_t index = eng_entity_index(engine, entity);
-    eng_mesh_copy_t *copy =
-        index >= 0 && eng_mesh_edit_state(engine, mesh) != NULL ? eng_mesh_copy(engine, mesh) : NULL;
+    eng_mesh_handle_t *copy =
+        index >= 0 && eng_mesh_edit_state(engine, mesh) != NULL ? eng_mesh_handle(engine, mesh) : NULL;
     if (copy == NULL) {
         return false;
     }
@@ -175,7 +175,7 @@ bool nmo_engine_mesh_bake_lighting(nmo_engine_t *engine, nmo_object_id_t entity,
     }
     free(ids);
     nmo_engine_mesh_t shape;
-    uint32_t *colors = eng_mesh_copy_colors(engine, copy);
+    uint32_t *colors = eng_mesh_colors_mut(engine, copy);
     uint32_t vertices = eng_mesh_edit_vertex_count(engine, mesh);
     bool *done = vertices > 0 ? (bool *)malloc(vertices * sizeof(bool)) : NULL;
     if (colors != NULL && done != NULL && nmo_engine_mesh(engine, mesh, &shape)) {

@@ -127,7 +127,7 @@ static uint32_t *shadow_map_entry(uint32_t *words, int32_t k)
 static void shadow_map_off(nmo_engine_t *engine, nmo_object_id_t floor, nmo_object_id_t material)
 {
     nmo_object_id_t mesh = floor != 0 ? nmo_engine_entity_mesh_id(engine, floor) : 0;
-    eng_mesh_copy_t *copy = mesh != 0 ? eng_mesh_copy_find(engine, mesh) : NULL;
+    eng_mesh_handle_t *copy = mesh != 0 ? eng_mesh_handle_find(engine, mesh) : NULL;
     int32_t channel = copy != NULL ? eng_mesh_channel(copy, material) : -1;
     if (channel >= 0) {
         eng_mesh_remove_channel(engine, copy, channel);
@@ -267,7 +267,7 @@ void nmo_engine_block_update_shadow_mapping(nmo_engine_block_t *b, nmo_object_id
         nmo_object_id_t floor_id = (nmo_object_id_t)entry[0];
         int32_t floor = eng_entity_index(engine, floor_id);
         nmo_object_id_t mesh = nmo_engine_entity_mesh_id(engine, floor_id);
-        eng_mesh_copy_t *copy = mesh != 0 ? eng_mesh_copy(engine, mesh) : NULL;
+        eng_mesh_handle_t *copy = mesh != 0 ? eng_mesh_handle(engine, mesh) : NULL;
         if (copy == NULL || floor < 0) {
             continue;
         }

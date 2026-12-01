@@ -1969,7 +1969,7 @@ static void lm_generate_objects(nmo_engine_t *engine, lightmap_t *lm)
                 eng_mesh_set_face_material(engine, nmesh, f, face_material);
             }
         }
-        eng_mesh_copy_t *copy = eng_mesh_copy(engine, nmesh);
+        eng_mesh_handle_t *copy = eng_mesh_handle(engine, nmesh);
         int32_t channel = copy != NULL ? eng_mesh_add_channel(engine, copy, nmat) : -1;
         if (channel >= 0) {
             float *uvs = vcount > 0 ? eng_mesh_channel_uvs_mut(engine, copy, channel) : NULL;

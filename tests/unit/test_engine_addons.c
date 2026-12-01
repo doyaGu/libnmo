@@ -563,7 +563,7 @@ TEST(engine_addons, volumetric_fog_writes_the_fog_channel_v)
 
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
     /* The eye 1 under the fog's top looks along +Z: (0, 0, 1) is 11 away, times the density */
-    eng_mesh_copy_t *copy = eng_mesh_copy(f.engine, mesh);
+    eng_mesh_handle_t *copy = eng_mesh_handle(f.engine, mesh);
     int32_t channel = eng_mesh_channel(copy, material);
     ASSERT_TRUE(channel >= 0);
     size_t stride = 0;

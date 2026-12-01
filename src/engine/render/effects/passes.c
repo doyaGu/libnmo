@@ -132,8 +132,8 @@ static void shadow_caster_remove(nmo_engine_t *engine, const visuals_caster_t *c
     int32_t type = eng_visuals_attribute_type_named(engine, "Shadow Caster Receiver");
     for (size_t i = 0; type >= 0 && i < engine->attributes.values.count; i++) {
         const eng_attribute_t *attribute = &engine->attributes.values.data[i];
-        eng_mesh_copy_t *copy = attribute->type == type
-            ? eng_mesh_copy(engine, nmo_engine_entity_mesh_id(engine, attribute->object)) : NULL;
+        eng_mesh_handle_t *copy = attribute->type == type
+            ? eng_mesh_handle(engine, nmo_engine_entity_mesh_id(engine, attribute->object)) : NULL;
         int32_t channel = copy != NULL ? eng_mesh_channel(copy, caster->material) : -1;
         if (channel >= 0) {
             eng_mesh_remove_channel(engine, copy, channel);
@@ -259,7 +259,7 @@ void nmo_engine_block_update_projected_shadow(nmo_engine_block_t *b, nmo_object_
     for (size_t i = 0; i < engine->attributes.values.count; i++) {
         const eng_attribute_t *attribute = &engine->attributes.values.data[i];
         int32_t o = attribute->type == type ? eng_entity_index(engine, attribute->object) : -1;
-        eng_mesh_copy_t *copy = o >= 0 ? eng_mesh_copy(engine, nmo_engine_entity_mesh_id(engine, attribute->object)) : NULL;
+        eng_mesh_handle_t *copy = o >= 0 ? eng_mesh_handle(engine, nmo_engine_entity_mesh_id(engine, attribute->object)) : NULL;
         nmo_engine_mesh_t mesh;
         if (copy == NULL || !nmo_engine_mesh(engine, copy->mesh, &mesh)) {
             continue;

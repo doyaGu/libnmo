@@ -99,15 +99,15 @@ struct nmo_engine_floor_projection {
     uint64_t pending; /* the engine frame + 1 of its pre render callback; 0 for none */
 };
 
-static eng_mesh_copy_t *projected_floor_mesh(nmo_engine_t *engine, nmo_object_id_t floor)
+static eng_mesh_handle_t *projected_floor_mesh(nmo_engine_t *engine, nmo_object_id_t floor)
 {
     nmo_object_id_t mesh = eng_entity_index(engine, floor) >= 0 ? nmo_engine_entity_mesh_id(engine, floor) : 0;
-    return mesh != 0 ? eng_mesh_copy(engine, mesh) : NULL;
+    return mesh != 0 ? eng_mesh_handle(engine, mesh) : NULL;
 }
 
 static void projected_shadow_off_floor(nmo_engine_t *engine, nmo_object_id_t material, nmo_object_id_t floor)
 {
-    eng_mesh_copy_t *mesh = projected_floor_mesh(engine, floor);
+    eng_mesh_handle_t *mesh = projected_floor_mesh(engine, floor);
     int32_t channel = mesh != NULL ? eng_mesh_channel(mesh, material) : -1;
     if (channel >= 0) {
         eng_mesh_remove_channel(engine, mesh, channel);
@@ -211,7 +211,7 @@ void nmo_engine_block_project_floor_shadow(nmo_engine_block_t *block,
     nmo_object_id_t mat = previous.material;
     for (int32_t a = 0; mat != 0 && a < projection->floor_count; a++) {
         const real_shadow_floor_t *f = &projection->floor[a];
-        eng_mesh_copy_t *mesh = projected_floor_mesh(engine, f->id);
+        eng_mesh_handle_t *mesh = projected_floor_mesh(engine, f->id);
         nmo_engine_mesh_t desc;
         if (mesh == NULL || !nmo_engine_mesh(engine, mesh->mesh, &desc)) {
             continue;

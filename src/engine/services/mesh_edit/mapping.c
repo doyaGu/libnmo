@@ -17,7 +17,7 @@ typedef struct uv_stream {
     int32_t count;
 } uv_stream_t;
 
-static uv_stream_t mesh_uvs(nmo_engine_t *engine, eng_mesh_copy_t *copy, int32_t channel)
+static uv_stream_t mesh_uvs(nmo_engine_t *engine, eng_mesh_handle_t *copy, int32_t channel)
 {
     uv_stream_t stream = {0};
     if (copy != NULL) stream.data = eng_mesh_uvs(engine, copy, channel, &stream.stride, &stream.count);
@@ -31,7 +31,7 @@ static float *uv_at(const uv_stream_t *stream, int32_t vertex)
 
 bool nmo_engine_mesh_scroll_uv(nmo_engine_t *engine, nmo_object_id_t mesh, const nmo_vector2_t *offset)
 {
-    eng_mesh_copy_t *copy = engine != NULL ? eng_mesh_copy(engine, mesh) : NULL;
+    eng_mesh_handle_t *copy = engine != NULL ? eng_mesh_handle(engine, mesh) : NULL;
     if (copy == NULL || offset == NULL) return false;
     uv_stream_t stream = mesh_uvs(engine, copy, -1);
     if (stream.data == NULL) return false;
@@ -48,14 +48,14 @@ bool nmo_engine_mesh_scroll_uv(nmo_engine_t *engine, nmo_object_id_t mesh, const
 
 int32_t nmo_engine_mesh_uv_count(nmo_engine_t *engine, nmo_object_id_t mesh, int32_t channel)
 {
-    eng_mesh_copy_t *copy = engine != NULL ? eng_mesh_copy(engine, mesh) : NULL;
+    eng_mesh_handle_t *copy = engine != NULL ? eng_mesh_handle(engine, mesh) : NULL;
     uv_stream_t stream = mesh_uvs(engine, copy, channel);
     return stream.data != NULL ? stream.count : 0;
 }
 
 bool nmo_engine_mesh_read_base_uv(nmo_engine_t *engine, nmo_object_id_t mesh, nmo_vector2_t *uv, size_t count)
 {
-    eng_mesh_copy_t *copy = engine != NULL ? eng_mesh_copy(engine, mesh) : NULL;
+    eng_mesh_handle_t *copy = engine != NULL ? eng_mesh_handle(engine, mesh) : NULL;
     uv_stream_t stream = mesh_uvs(engine, copy, -1);
     if (stream.data == NULL || uv == NULL || count < (size_t)stream.count) return false;
     for (int32_t i = 0; i < stream.count; ++i) {
@@ -69,10 +69,10 @@ void nmo_engine_mesh_copy_uv(nmo_engine_t *engine, nmo_object_id_t mesh, int32_t
                              nmo_object_id_t source_id, int32_t source_channel, const nmo_vector2_t *tile)
 {
     if (engine == NULL || tile == NULL) return;
-    eng_mesh_copy_t *source = eng_mesh_copy(engine, source_id);
-    eng_mesh_copy_t *copy = eng_mesh_copy(engine, mesh);
+    eng_mesh_handle_t *source = eng_mesh_handle(engine, source_id);
+    eng_mesh_handle_t *copy = eng_mesh_handle(engine, mesh);
     if (copy == NULL || source == NULL) return;
-    source = eng_mesh_copy_find(engine, source_id);
+    source = eng_mesh_handle_find(engine, source_id);
     const uv_stream_t dest = mesh_uvs(engine, copy, channel);
     const uv_stream_t from = mesh_uvs(engine, source, source_channel);
     int32_t count = from.count < dest.count ? from.count : dest.count;
@@ -88,7 +88,7 @@ void nmo_engine_mesh_copy_uv(nmo_engine_t *engine, nmo_object_id_t mesh, int32_t
 void nmo_engine_mesh_sway_uv(nmo_engine_t *engine, nmo_object_id_t mesh, int32_t channel, const void *base_uv,
                              size_t size, const nmo_vector2_t *amplitude, float time, float velocity)
 {
-    eng_mesh_copy_t *copy = engine != NULL ? eng_mesh_copy(engine, mesh) : NULL;
+    eng_mesh_handle_t *copy = engine != NULL ? eng_mesh_handle(engine, mesh) : NULL;
     if (copy == NULL || amplitude == NULL) return;
     const uv_stream_t stream = mesh_uvs(engine, copy, channel);
     if (base_uv != NULL && size / sizeof(nmo_vector2_t) >= (size_t)stream.count) {
@@ -119,7 +119,7 @@ void nmo_engine_block_sway_saved_uv(nmo_engine_block_t *block, nmo_object_id_t m
     nmo_engine_t *engine = nmo_engine_block_engine(block);
     size_t size = 0;
     const uint8_t *saved = nmo_engine_block_local_data(block, base_local, &size, NULL);
-    eng_mesh_copy_t *copy = eng_mesh_copy(engine, mesh);
+    eng_mesh_handle_t *copy = eng_mesh_handle(engine, mesh);
     nmo_engine_mesh_t desc;
     if (saved == NULL || copy == NULL || !nmo_engine_mesh(engine, mesh, &desc)) {
         return;
@@ -149,7 +149,7 @@ void nmo_engine_block_sway_saved_uv(nmo_engine_block_t *block, nmo_object_id_t m
         uv[0] = (float)(cos(angle) * (0.5 - u) * amplitude.x + u);
         uv[1] = (float)(sin(angle) * (0.5 - w) * amplitude.y + w);
     }
-    copy = eng_mesh_copy_find(engine, mesh);
+    copy = eng_mesh_handle_find(engine, mesh);
     if (copy != NULL) {
         copy->version = eng_mesh_next_version(engine);
     }
@@ -180,7 +180,7 @@ static float around_y(const eng_vector_t *p, float scale)
     return (1.5707964f - atan2f(p->x, p->z)) * scale;
 }
 
-static void map_round_uv(eng_mesh_copy_t *copy, const uv_stream_t *stream, const eng_matrix_t *matrix,
+static void map_round_uv(eng_mesh_handle_t *copy, const uv_stream_t *stream, const eng_matrix_t *matrix,
                          const nmo_vector2_t *tile, bool sphere, bool wrap)
 {
     float u_scale = tile->x * 0.15915494f;
@@ -201,7 +201,7 @@ static void map_round_uv(eng_mesh_copy_t *copy, const uv_stream_t *stream, const
     }
 }
 
-static void map_planar_uv(nmo_engine_t *engine, eng_mesh_copy_t *copy, const uv_stream_t *stream,
+static void map_planar_uv(nmo_engine_t *engine, eng_mesh_handle_t *copy, const uv_stream_t *stream,
                           eng_matrix_t matrix, int32_t entity, int32_t referential, int32_t channel,
                           const nmo_vector2_t *tile, bool limit)
 {
@@ -267,7 +267,7 @@ void nmo_engine_mesh_map_uv(nmo_engine_t *engine, nmo_object_id_t mesh, int32_t 
     int32_t entity = eng_entity_index(engine, entity_id);
     int32_t reference = eng_entity_index(engine, reference_id);
     if (entity < 0 || (mapping == NMO_ENGINE_UV_CYLINDRICAL && reference < 0)) return;
-    eng_mesh_copy_t *copy = eng_mesh_copy(engine, mesh);
+    eng_mesh_handle_t *copy = eng_mesh_handle(engine, mesh);
     const uv_stream_t stream = mesh_uvs(engine, copy, channel);
     if (stream.data == NULL) return;
     eng_matrix_t matrix = mapping_matrix(engine, entity, reference);
@@ -298,7 +298,7 @@ void nmo_engine_mesh_map_screen_uv(nmo_engine_t *engine, nmo_object_id_t mesh, i
                                    const nmo_engine_uv_projection_t *projection, const nmo_rect_t *rect,
                                    float rotation)
 {
-    eng_mesh_copy_t *copy = engine != NULL ? eng_mesh_copy(engine, mesh) : NULL;
+    eng_mesh_handle_t *copy = engine != NULL ? eng_mesh_handle(engine, mesh) : NULL;
     if (copy == NULL || projection == NULL || rect == NULL) return;
     const nmo_matrix_t *matrix = &projection->transform;
     const uv_stream_t stream = mesh_uvs(engine, copy, channel);

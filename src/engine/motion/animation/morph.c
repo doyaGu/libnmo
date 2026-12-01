@@ -382,7 +382,7 @@ nmo_status_t eng_animation_transition_morph(nmo_engine_t *engine, nmo_object_id_
     return NMO_OK;
 }
 
-static void morph_bounds(nmo_engine_t *engine, eng_mesh_copy_t *copy, uint32_t count)
+static void morph_bounds(nmo_engine_t *engine, eng_mesh_handle_t *copy, uint32_t count)
 {
     double sum[3] = {0};
     for (uint32_t v = 0; v < count; v++) {
@@ -428,7 +428,7 @@ void eng_animation_morph(nmo_engine_t *engine, nmo_object_id_t animation,
     nmo_vector_t *rebuilt = result.positions && !result.normals
         ? malloc((size_t)original->vertex_count * sizeof(*rebuilt)) : NULL;
     if (result.positions && !result.normals && rebuilt == NULL) { free(sample); return; }
-    eng_mesh_copy_t *copy = eng_mesh_copy(engine, mesh);
+    eng_mesh_handle_t *copy = eng_mesh_handle(engine, mesh);
     if (copy == NULL) { free(sample); free(rebuilt); return; }
     for (uint32_t v = 0; v < original->vertex_count; v++) {
         if (result.positions) copy->vertices[v].position = sample[v].position;

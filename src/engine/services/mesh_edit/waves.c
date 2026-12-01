@@ -18,7 +18,7 @@ static float sine_degrees(int32_t degree)
 }
 
 /* The target's current mesh as a run time copy, its vertex count in `count`; NULL for none */
-eng_mesh_copy_t *eng_deformation_mesh(nmo_engine_t *engine, nmo_object_id_t entity, uint32_t *count)
+eng_mesh_handle_t *eng_deformation_mesh(nmo_engine_t *engine, nmo_object_id_t entity, uint32_t *count)
 {
     nmo_object_id_t mesh = entity != 0 ? nmo_engine_entity_mesh_id(engine, entity) : 0;
     const nmo_mesh_state_t *state = mesh != 0 ? nmo_world_get(engine->world, mesh, NMO_CID_MESH) : NULL;
@@ -26,14 +26,14 @@ eng_mesh_copy_t *eng_deformation_mesh(nmo_engine_t *engine, nmo_object_id_t enti
         return NULL;
     }
     *count = state->vertex_count;
-    return eng_mesh_copy(engine, mesh);
+    return eng_mesh_handle(engine, mesh);
 }
 
 /* The callbacks' copy of the mesh's positions into local `pos` (attach, load, edit) */
 void nmo_engine_block_save_mesh_positions(blk_t *b, int pos)
 {
     uint32_t count = 0;
-    eng_mesh_copy_t *copy = eng_deformation_mesh(b->engine, nmo_engine_block_target(b), &count);
+    eng_mesh_handle_t *copy = eng_deformation_mesh(b->engine, nmo_engine_block_target(b), &count);
     if (copy == NULL || count == 0) {
         return;
     }
@@ -52,7 +52,7 @@ void nmo_engine_block_save_mesh_positions(blk_t *b, int pos)
 void nmo_engine_block_restore_mesh_positions(blk_t *b, int pos)
 {
     uint32_t count = 0;
-    eng_mesh_copy_t *copy = eng_deformation_mesh(b->engine, nmo_engine_block_target(b), &count);
+    eng_mesh_handle_t *copy = eng_deformation_mesh(b->engine, nmo_engine_block_target(b), &count);
     const eng_param_t *saved = block_local(b, pos);
     if (copy == NULL || saved == NULL || saved->data == NULL || saved->size < sizeof(nmo_vector_t)) {
         return;
@@ -123,7 +123,7 @@ bool nmo_engine_block_displace_alpha(nmo_engine_block_t *b, int32_t channel, int
 {
     nmo_engine_t *engine = b->engine;
     uint32_t count = 0;
-    eng_mesh_copy_t *copy = eng_deformation_mesh(engine, nmo_engine_block_target(b), &count);
+    eng_mesh_handle_t *copy = eng_deformation_mesh(engine, nmo_engine_block_target(b), &count);
     if (copy == NULL) return false;
     nmo_object_id_t material = nmo_engine_mesh_material(engine, copy->mesh, channel + 1);
     eng_material_t *desc = material != 0 ? eng_material(engine, material) : NULL;
@@ -154,7 +154,7 @@ void nmo_engine_block_deform_magnet(nmo_engine_block_t *b, int rest_local, nmo_v
 {
     nmo_engine_t *engine = b->engine;
     uint32_t count = 0;
-    eng_mesh_copy_t *copy = eng_deformation_mesh(engine, nmo_engine_block_target(b), &count);
+    eng_mesh_handle_t *copy = eng_deformation_mesh(engine, nmo_engine_block_target(b), &count);
     if (copy == NULL) return;
     const eng_vector_t *rest = saved_vertices(b, rest_local, &count);
     float slope = (float)(1.0 / (min_distance - max_distance) * strength);
@@ -226,7 +226,7 @@ bool nmo_engine_block_step_circular_waves(nmo_engine_block_t *b, int waves, int 
         wave[i].phase = wave[i].time * wave[i].k;
     }
     uint32_t count = 0;
-    eng_mesh_copy_t *copy = eng_deformation_mesh(engine, nmo_engine_block_target(b), &count);
+    eng_mesh_handle_t *copy = eng_deformation_mesh(engine, nmo_engine_block_target(b), &count);
     if (copy == NULL) {
         return false;
     }
@@ -330,7 +330,7 @@ bool nmo_engine_block_step_spectral_waves(nmo_engine_block_t *b, int waves,
         ys[i].moved_phase = (float)(ys[i].phase - (double)time * ys[i].k * ys[i].speed);
     }
     uint32_t count = 0;
-    eng_mesh_copy_t *copy = eng_deformation_mesh(engine, target, &count);
+    eng_mesh_handle_t *copy = eng_deformation_mesh(engine, target, &count);
     if (copy == NULL) {
         return false;
     }
@@ -382,7 +382,7 @@ void nmo_engine_block_step_ripple(nmo_engine_block_t *b, uint32_t count, int32_t
 {
     nmo_engine_t *engine = b->engine;
     uint32_t live_count = 0;
-    eng_mesh_copy_t *copy = eng_deformation_mesh(engine, nmo_engine_block_target(b), &live_count);
+    eng_mesh_handle_t *copy = eng_deformation_mesh(engine, nmo_engine_block_target(b), &live_count);
     if (copy == NULL || live_count != count) return;
     eng_param_t *gp = block_local(b, grid_local);
     float *grid = gp != NULL && gp->size >= 2u * count * sizeof(float) ? (float *)gp->data : NULL;

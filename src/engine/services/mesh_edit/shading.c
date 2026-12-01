@@ -13,7 +13,7 @@
 #include <stdlib.h>
 
 /* CKMesh::UVChanged: the copy's UVs are new */
-static void uvs_changed(blk_t *b, eng_mesh_copy_t *copy)
+static void uvs_changed(blk_t *b, eng_mesh_handle_t *copy)
 {
     copy->version = eng_mesh_next_version(b->engine);
     eng_emit(b->engine, NMO_ENGINE_EVENT_EFFECT, b->node, copy->mesh, 0);
@@ -84,7 +84,7 @@ static eng_surface_t *made_texture(nmo_engine_t *engine, const char *name, int32
 }
 
 /* CKMesh::AddChannel(material, TRUE): the new channel with a copy of the mesh's UVs; -1 for none */
-int32_t eng_add_mesh_uv_channel(nmo_engine_t *engine, eng_mesh_copy_t *copy, nmo_object_id_t material)
+int32_t eng_add_mesh_uv_channel(nmo_engine_t *engine, eng_mesh_handle_t *copy, nmo_object_id_t material)
 {
     size_t stride = 0;
     int32_t count = 0;
@@ -140,8 +140,8 @@ bool nmo_engine_block_reflect_mesh_uvs(nmo_engine_block_t *b, nmo_object_id_t ta
     if (entity < 0) return false;
     const nmo_3dentity_state_t *state =
         (const nmo_3dentity_state_t *)nmo_world_get(engine->world, target, NMO_CID_3DENTITY);
-    eng_mesh_copy_t *mesh =
-        state != NULL ? eng_mesh_copy(engine, nmo_world_ref(engine->world, target, &state->current_mesh)) : NULL;
+    eng_mesh_handle_t *mesh =
+        state != NULL ? eng_mesh_handle(engine, nmo_world_ref(engine->world, target, &state->current_mesh)) : NULL;
     nmo_engine_mesh_t desc;
     if (mesh == NULL || !nmo_engine_mesh(engine, mesh->mesh, &desc)) {
         return false;
@@ -170,7 +170,7 @@ void nmo_engine_block_map_mesh_uvs(nmo_engine_block_t *b, int32_t channel, bool 
     int32_t target = target_entity(b);
     if (target < 0) return;
     uint32_t count = 0;
-    eng_mesh_copy_t *copy = eng_deformation_mesh(engine, nmo_engine_block_target(b), &count);
+    eng_mesh_handle_t *copy = eng_deformation_mesh(engine, nmo_engine_block_target(b), &count);
     if (copy == NULL) {
         return;
     }
@@ -236,7 +236,7 @@ bool nmo_engine_block_refract_mesh_uvs(nmo_engine_block_t *b, nmo_object_id_t en
     if (target < 0 || camera < 0) return false;
     eng_vector_t eye = eng_entity_position(engine, camera, target);
     uint32_t count = 0;
-    eng_mesh_copy_t *copy = eng_deformation_mesh(engine, nmo_engine_block_target(b), &count);
+    eng_mesh_handle_t *copy = eng_deformation_mesh(engine, nmo_engine_block_target(b), &count);
     if (copy == NULL) {
         return false;
     }
@@ -267,7 +267,7 @@ void nmo_engine_block_bump_mesh_uvs(nmo_engine_block_t *b, int32_t channel, nmo_
     nmo_engine_t *engine = b->engine;
     nmo_object_id_t mesh = nmo_engine_entity_mesh_id(engine, nmo_engine_block_target(b));
     const nmo_mesh_state_t *state = mesh != 0 ? nmo_world_get(engine->world, mesh, NMO_CID_MESH) : NULL;
-    eng_mesh_copy_t *copy = state != NULL ? eng_mesh_copy(engine, mesh) : NULL;
+    eng_mesh_handle_t *copy = state != NULL ? eng_mesh_handle(engine, mesh) : NULL;
     if (copy == NULL) {
         return;
     }
@@ -321,7 +321,7 @@ int32_t nmo_engine_block_prepare_cel_shading(nmo_engine_block_t *b, const float 
     nmo_engine_t *engine = b->engine;
     nmo_object_id_t mesh = nmo_engine_entity_mesh_id(engine, nmo_engine_block_target(b));
     const nmo_mesh_state_t *state = mapped_mesh(engine, mesh);
-    eng_mesh_copy_t *copy = state != NULL ? eng_mesh_copy(engine, mesh) : NULL;
+    eng_mesh_handle_t *copy = state != NULL ? eng_mesh_handle(engine, mesh) : NULL;
     if (copy == NULL) return -1;
     int32_t channel;
     uint32_t count = state->vertex_count;
@@ -388,7 +388,7 @@ void nmo_engine_block_map_cel_shading(nmo_engine_block_t *b, int32_t channel, nm
 {
     nmo_engine_t *engine = b->engine;
     uint32_t count = 0;
-    eng_mesh_copy_t *copy = eng_deformation_mesh(engine, nmo_engine_block_target(b), &count);
+    eng_mesh_handle_t *copy = eng_deformation_mesh(engine, nmo_engine_block_target(b), &count);
     if (copy == NULL) return;
     const eng_param_t *param = block_local(b, normals_local);
     const nmo_vector_t *normals = param != NULL ? (const nmo_vector_t *)param->data : NULL;
@@ -417,7 +417,7 @@ nmo_status_t nmo_engine_block_prepare_anisotropic_mapping(nmo_engine_block_t *b,
     nmo_engine_t *engine = b->engine;
     int32_t target = target_entity(b);
     uint32_t count = 0;
-    eng_mesh_copy_t *copy = eng_deformation_mesh(engine, nmo_engine_block_target(b), &count);
+    eng_mesh_handle_t *copy = eng_deformation_mesh(engine, nmo_engine_block_target(b), &count);
     if (copy == NULL) return NMO_ERR_NOT_FOUND;
     nmo_object_id_t material = shading_material(engine, "Mat AnisoMap");
     nmo_object_id_t texture = 0;
@@ -490,7 +490,7 @@ void nmo_engine_block_map_anisotropic_shading(nmo_engine_block_t *b, nmo_object_
     int32_t camera = eng_entity_index(engine, eye_id), light = eng_entity_index(engine, light_id);
     if (target < 0 || camera < 0 || light < 0) return;
     uint32_t count = 0;
-    eng_mesh_copy_t *copy = eng_deformation_mesh(engine, nmo_engine_block_target(b), &count);
+    eng_mesh_handle_t *copy = eng_deformation_mesh(engine, nmo_engine_block_target(b), &count);
     if (copy == NULL) return;
     eng_vector_t eye = eng_entity_position(engine, camera, target), lamp = eng_entity_position(engine, light, target);
     size_t stride = 0;
@@ -516,7 +516,7 @@ void nmo_engine_block_map_anisotropic_shading(nmo_engine_block_t *b, nmo_object_
 void nmo_engine_remove_anisotropic_mapping(nmo_engine_t *engine, nmo_object_id_t entity)
 {
     nmo_object_id_t mesh = nmo_engine_entity_mesh_id(engine, entity);
-    eng_mesh_copy_t *copy = mesh != 0 ? eng_mesh_copy_find(engine, mesh) : NULL;
+    eng_mesh_handle_t *copy = mesh != 0 ? eng_mesh_handle_find(engine, mesh) : NULL;
     if (copy == NULL || copy->channels.count == 0) {
         return;
     }

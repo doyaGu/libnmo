@@ -43,7 +43,7 @@ void nmo_engine_mesh_sine(nmo_engine_t *engine, nmo_object_id_t mesh, const nmo_
     if (engine == NULL || input_axis == NULL) {
         return;
     }
-    eng_mesh_copy_t *copy = eng_mesh_copy(engine, mesh);
+    eng_mesh_handle_t *copy = eng_mesh_handle(engine, mesh);
     if (copy == NULL) {
         return;
     }
@@ -153,7 +153,7 @@ void nmo_engine_mesh_noise(nmo_engine_t *engine, nmo_object_id_t mesh, const nmo
     if (engine == NULL || input_axis == NULL) {
         return;
     }
-    eng_mesh_copy_t *copy = eng_mesh_copy(engine, mesh);
+    eng_mesh_handle_t *copy = eng_mesh_handle(engine, mesh);
     if (copy == NULL) {
         return;
     }
@@ -184,7 +184,7 @@ bool nmo_engine_mesh_taper(nmo_engine_t *engine, nmo_object_id_t mesh, const nmo
     if (engine == NULL || limits == NULL || axis == NULL) {
         return false;
     }
-    eng_mesh_copy_t *copy = eng_mesh_copy(engine, mesh);
+    eng_mesh_handle_t *copy = eng_mesh_handle(engine, mesh);
     if (copy == NULL) {
         return false;
     }
@@ -227,7 +227,7 @@ void nmo_engine_mesh_twist(nmo_engine_t *engine, nmo_object_id_t mesh, const nmo
     if (engine == NULL || limits == NULL || axis == NULL) {
         return;
     }
-    eng_mesh_copy_t *copy = eng_mesh_copy(engine, mesh);
+    eng_mesh_handle_t *copy = eng_mesh_handle(engine, mesh);
     if (copy == NULL) {
         return;
     }
@@ -280,7 +280,7 @@ void nmo_engine_mesh_bend(nmo_engine_t *engine, nmo_object_id_t mesh, const nmo_
     if (engine == NULL || limits == NULL || axis == NULL || fabs((double)angle) < 0.0001) {
         return;
     }
-    eng_mesh_copy_t *copy = eng_mesh_copy(engine, mesh);
+    eng_mesh_handle_t *copy = eng_mesh_handle(engine, mesh);
     if (copy == NULL) {
         return;
     }
@@ -334,7 +334,7 @@ void nmo_engine_mesh_stretch(nmo_engine_t *engine, nmo_object_id_t mesh, const n
     if (engine == NULL || limits == NULL || axis == NULL) {
         return;
     }
-    eng_mesh_copy_t *copy = eng_mesh_copy(engine, mesh);
+    eng_mesh_handle_t *copy = eng_mesh_handle(engine, mesh);
     if (copy == NULL) {
         return;
     }
@@ -403,7 +403,7 @@ bool nmo_engine_mesh_displace(nmo_engine_t *engine, nmo_object_id_t mesh, nmo_ob
     const int32_t width = image->width, height = image->height;
     eng_texture_t *bitmap = eng_texture(engine, texture);
     const eng_surface_t *surface = bitmap != NULL ? eng_texture_surface(engine, bitmap, image->slot) : NULL;
-    eng_mesh_copy_t *copy = eng_mesh_copy(engine, mesh);
+    eng_mesh_handle_t *copy = eng_mesh_handle(engine, mesh);
     if (surface == NULL || copy == NULL || copy->vertices == NULL) {
         return false;
     }
@@ -488,7 +488,7 @@ bool nmo_engine_mesh_translate_vertices(nmo_engine_t *engine, nmo_object_id_t me
     if (index < 0) {
         return false;
     }
-    eng_mesh_copy_t *copy = eng_mesh_copy(engine, mesh);
+    eng_mesh_handle_t *copy = eng_mesh_handle(engine, mesh);
     if (copy == NULL) {
         return false;
     }
@@ -521,7 +521,7 @@ void nmo_engine_mesh_spread_faces(nmo_engine_t *engine, nmo_object_id_t mesh, co
     if (engine == NULL || origin == NULL || spreading == NULL) {
         return;
     }
-    eng_mesh_copy_t *copy = eng_mesh_copy(engine, mesh);
+    eng_mesh_handle_t *copy = eng_mesh_handle(engine, mesh);
     if (copy == NULL) {
         return;
     }

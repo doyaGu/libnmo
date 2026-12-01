@@ -1,8 +1,8 @@
 /**
  * @file objects/mesh/mesh.h
- * @brief Meshes as blocks change them: the run time copies of file meshes,
- *        their channels, material groups and normals, and the meshes of a 3D
- *        entity (objects/mesh/meshes.c).
+ * @brief Meshes as blocks change them, the world's: the handles blocks change
+ *        them through, their channels, material groups and normals, and the
+ *        meshes of a 3D entity (objects/mesh/meshes.c).
  */
 
 #ifndef ENG_OBJECTS_MESH_MESH_H
@@ -19,20 +19,20 @@
  * stored none), its version and its channels. Its vertices, colors, faces, groups, flags and
  * sphere are the world's.
  */
-typedef struct eng_mesh_copy {
+typedef struct eng_mesh_handle {
     nmo_allocator_t *storage;
     nmo_object_id_t mesh;
-    /* the world's vertices, writable, as eng_mesh_copy() last gave them */
+    /* the world's vertices, writable, as eng_mesh_handle() last gave them */
     nmo_vertex_t *vertices;
     uint32_t version;   /* bumped by each change */
     /* The world's channels as the frame reads them (eng_mesh_channels_changed()), each one's uvs
        NULL when it uses the mesh's own; change them through the eng_mesh_channel_* calls */
     ENG_VEC(nmo_engine_channel_t) channels;
-} eng_mesh_copy_t;
+} eng_mesh_handle_t;
 
-/* The mesh module's state (the engine's meshes): the file meshes blocks changed */
+/* The mesh module's state (the engine's meshes): the handles of the meshes blocks changed */
 typedef struct eng_meshes {
-    ENG_VEC(eng_mesh_copy_t) mesh_copies;
+    ENG_VEC(eng_mesh_handle_t) handles;
     uint32_t version; /* the last version a changed mesh took */
 } eng_meshes_t;
 /* The version a mesh a block just changed takes, so the frame redraws it from its data */
@@ -46,30 +46,31 @@ bool eng_mesh_set_group_material(nmo_engine_t *engine, nmo_object_id_t mesh, int
 bool eng_mesh_fill_colors(nmo_engine_t *engine, nmo_object_id_t mesh, uint32_t argb, const uint32_t *specular);
 
 
-/* A file mesh's run time copy, made the first time a block changes it; NULL for no CKMesh */
-eng_mesh_copy_t *eng_mesh_copy(nmo_engine_t *engine, nmo_object_id_t mesh);
-/* Look up a mesh copy without allocating one. */
-eng_mesh_copy_t *eng_mesh_copy_find(const nmo_engine_t *engine, nmo_object_id_t mesh);
+/* The mesh's handle, made the first time a block changes the mesh or the frame needs its normals or
+   channels; its vertices are the world's, writable, from then on. NULL for no CKMesh */
+eng_mesh_handle_t *eng_mesh_handle(nmo_engine_t *engine, nmo_object_id_t mesh);
+/* The mesh's handle when it has one, made by nothing */
+eng_mesh_handle_t *eng_mesh_handle_find(const nmo_engine_t *engine, nmo_object_id_t mesh);
 bool eng_copy_mesh_values(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy);
 /* CKMesh::GetChannelByMaterial; -1 for none */
-int32_t eng_mesh_channel(const eng_mesh_copy_t *copy, nmo_object_id_t material);
+int32_t eng_mesh_channel(const eng_mesh_handle_t *handle, nmo_object_id_t material);
 /* The handle's channels made the world's again (each change of them below calls it) */
-void eng_mesh_channels_changed(nmo_engine_t *engine, eng_mesh_copy_t *copy);
+void eng_mesh_channels_changed(nmo_engine_t *engine, eng_mesh_handle_t *handle);
 /* CKMesh::AddChannel(material, FALSE) in the world: the mesh's UVs, every face (its bit set on
    each face's channel mask); -1 out of memory */
-int32_t eng_mesh_add_channel(nmo_engine_t *engine, eng_mesh_copy_t *copy, nmo_object_id_t material);
+int32_t eng_mesh_add_channel(nmo_engine_t *engine, eng_mesh_handle_t *handle, nmo_object_id_t material);
 /* CKMesh::RemoveChannel: the faces' channel bits past it move down one */
-void eng_mesh_remove_channel(nmo_engine_t *engine, eng_mesh_copy_t *copy, int32_t channel);
+void eng_mesh_remove_channel(nmo_engine_t *engine, eng_mesh_handle_t *handle, int32_t channel);
 /* A channel's blends, activity (VXCHANNEL_ACTIVE) and lighting (not VXCHANNEL_NOTLIT), the world's */
-void eng_mesh_channel_set_blend(nmo_engine_t *engine, eng_mesh_copy_t *copy, int32_t channel,
+void eng_mesh_channel_set_blend(nmo_engine_t *engine, eng_mesh_handle_t *handle, int32_t channel,
                                 int32_t source_blend, int32_t dest_blend);
-void eng_mesh_channel_set_material(nmo_engine_t *engine, eng_mesh_copy_t *copy, int32_t channel,
+void eng_mesh_channel_set_material(nmo_engine_t *engine, eng_mesh_handle_t *handle, int32_t channel,
                                    nmo_object_id_t material);
-void eng_mesh_channel_set_active(nmo_engine_t *engine, eng_mesh_copy_t *copy, int32_t channel, bool active);
-void eng_mesh_channel_set_lit(nmo_engine_t *engine, eng_mesh_copy_t *copy, int32_t channel, bool lit);
+void eng_mesh_channel_set_active(nmo_engine_t *engine, eng_mesh_handle_t *handle, int32_t channel, bool active);
+void eng_mesh_channel_set_lit(nmo_engine_t *engine, eng_mesh_handle_t *handle, int32_t channel, bool lit);
 /* A channel's UVs of its own, the world's, to change, two floats per vertex: a file's copied into
    the world, else zero ones made, the first time; NULL for no such channel or no vertices */
-float *eng_mesh_channel_uvs_mut(nmo_engine_t *engine, eng_mesh_copy_t *copy, int32_t channel);
+float *eng_mesh_channel_uvs_mut(nmo_engine_t *engine, eng_mesh_handle_t *handle, int32_t channel);
 /* CKMesh::ApplyGlobalMaterial: every face in the group of `material`, made when missing.
    False when `mesh` is none. */
 bool eng_mesh_apply_material(nmo_engine_t *engine, nmo_object_id_t mesh, nmo_object_id_t material);
@@ -91,24 +92,24 @@ nmo_face_t *eng_mesh_faces_mut(nmo_engine_t *engine, nmo_object_id_t mesh);
 bool eng_mesh_prelit(const nmo_engine_t *engine, nmo_object_id_t mesh);
 /* The mesh's VXMESH_FLAGS with `set` set and `clear` cleared; false for no mesh */
 bool eng_mesh_set_flags(nmo_engine_t *engine, nmo_object_id_t mesh, uint32_t set, uint32_t clear);
-/* CKMesh::ModifierVertexMove(rebuild_normals, TRUE) once a block moved the copy's vertices: the
+/* CKMesh::ModifierVertexMove(rebuild_normals, TRUE) once a block moved the mesh's vertices: the
    vertex and face normals from the faces when `rebuild_normals`, the bounding sphere, a new version */
-void eng_mesh_vertices_moved(nmo_engine_t *engine, eng_mesh_copy_t *copy, bool rebuild_normals);
-/* CKMesh::BuildFaceNormals of the copy's vertices */
-void eng_mesh_build_face_normals(nmo_engine_t *engine, eng_mesh_copy_t *copy);
+void eng_mesh_vertices_moved(nmo_engine_t *engine, eng_mesh_handle_t *handle, bool rebuild_normals);
+/* CKMesh::BuildFaceNormals of the mesh's vertices */
+void eng_mesh_build_face_normals(nmo_engine_t *engine, eng_mesh_handle_t *handle);
 /* CKMesh::LoadVertices of the mesh's initial value: its document's vertices and colors back in
    the world's (the vertex normals built when the file has none; a mesh made at run time keeps
    its own); the caller then calls eng_mesh_vertices_moved() */
-void eng_mesh_reset_vertices(nmo_engine_t *engine, eng_mesh_copy_t *copy);
+void eng_mesh_reset_vertices(nmo_engine_t *engine, eng_mesh_handle_t *handle);
 /* The mesh's vertex colors, the world's, to change (a file's copied, or white ones made, the
    first time); NULL for no vertices */
-uint32_t *eng_mesh_copy_colors(nmo_engine_t *engine, eng_mesh_copy_t *copy);
+uint32_t *eng_mesh_colors_mut(nmo_engine_t *engine, eng_mesh_handle_t *handle);
 /* The mesh's vertex specular colors (CKMesh::GetSpecularColorsPtr), the world's, to change (black
    ones made for a file without them); NULL for no vertices */
-uint32_t *eng_mesh_copy_speculars(nmo_engine_t *engine, eng_mesh_copy_t *copy);
+uint32_t *eng_mesh_speculars_mut(nmo_engine_t *engine, eng_mesh_handle_t *handle);
 /* The mesh's vertices become `count` taken from `sources` (vertex i from sources[i], a new zeroed
    white one for -1; sources NULL: vertex i from vertex i): positions, normals, UVs (the
-   channels' too), colors and weights, in the state and its copy. Faces are left alone. False on
+   channels' too), colors and weights, the world's. Faces are left alone. False on
    failure (nothing changed). */
 bool eng_mesh_remap_vertices(nmo_engine_t *engine, nmo_object_id_t mesh, const int32_t *sources, int32_t count);
 /* CKMesh::SetVertexCount: the vertices kept, new ones zeroed and white; fewer drop the faces and
@@ -128,7 +129,7 @@ nmo_object_id_t eng_mesh_duplicate(nmo_engine_t *engine, nmo_object_id_t model, 
 /* CKMesh::GetTextureCoordinatesPtr: the UVs of `channel` (-1 the mesh's own, which a channel
    without UVs of its own shares), two floats every `*stride` bytes for `*count` vertices;
    NULL for no such channel or no vertices. */
-float *eng_mesh_uvs(nmo_engine_t *engine, eng_mesh_copy_t *copy, int32_t channel, size_t *stride,
+float *eng_mesh_uvs(nmo_engine_t *engine, eng_mesh_handle_t *handle, int32_t channel, size_t *stride,
                     int32_t *count);
 /* CKMesh::SetLitMode (VX_PRELITMESH 0, VX_LITMESH 1). False when `mesh` is none. */
 bool eng_mesh_set_lit_mode(nmo_engine_t *engine, nmo_object_id_t mesh, int32_t mode);
@@ -154,8 +155,8 @@ bool eng_mesh_sphere(nmo_engine_t *engine, nmo_object_id_t mesh, nmo_vector_t *c
 /* The module's manager, which src/engine/modules.c adds to every engine */
 extern const eng_manager_desc_t eng_meshes_desc;
 
-/* Free what a mesh's run time copy owns */
-void eng_release_mesh_copy(eng_mesh_copy_t *copy);
+/* Free what a mesh's handle owns (its channel view) */
+void eng_release_mesh_handle(eng_mesh_handle_t *handle);
 
 const nmo_mesh_state_t *eng_mesh_state(const nmo_engine_t *engine, nmo_object_id_t mesh);
 bool eng_mesh_transparent(nmo_engine_t *engine, nmo_object_id_t mesh,

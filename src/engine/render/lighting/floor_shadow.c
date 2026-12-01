@@ -20,17 +20,17 @@
 #include <string.h>
 
 /* The floor's mesh copy, where the shadow's channel goes */
-static eng_mesh_copy_t *shadow_floor_mesh(nmo_engine_t *engine, nmo_object_id_t floor)
+static eng_mesh_handle_t *shadow_floor_mesh(nmo_engine_t *engine, nmo_object_id_t floor)
 {
     const nmo_3dentity_state_t *state =
         (const nmo_3dentity_state_t *)nmo_world_get(engine->world, floor, NMO_CID_3DENTITY);
-    return state != NULL ? eng_mesh_copy(engine, nmo_world_ref(engine->world, floor, &state->current_mesh))
+    return state != NULL ? eng_mesh_handle(engine, nmo_world_ref(engine->world, floor, &state->current_mesh))
                          : NULL;
 }
 
 static void shadow_off_floor(nmo_engine_t *engine, nmo_object_id_t material, nmo_object_id_t floor)
 {
-    eng_mesh_copy_t *mesh = shadow_floor_mesh(engine, floor);
+    eng_mesh_handle_t *mesh = shadow_floor_mesh(engine, floor);
     if (mesh != NULL) {
         eng_mesh_remove_channel(engine, mesh, eng_mesh_channel(mesh, material));
         mesh->version = eng_mesh_next_version(engine);
@@ -128,7 +128,7 @@ void eng_floor_shadow_place(nmo_engine_t *engine, eng_floor_shadow_t *shadow, nm
     }
     /* On the floors under it, its UVs from the object's place over each */
     for (int32_t f = 0; f < count; f++) {
-        eng_mesh_copy_t *mesh = shadow_floor_mesh(engine, shadow->floors[f]);
+        eng_mesh_handle_t *mesh = shadow_floor_mesh(engine, shadow->floors[f]);
         nmo_engine_mesh_t desc;
         if (mesh == NULL || !nmo_engine_mesh(engine, mesh->mesh, &desc)) {
             continue;
