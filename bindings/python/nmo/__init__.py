@@ -80,6 +80,7 @@ class Context:
     """
 
     def __init__(self, data_dir: Optional[str] = None):
+        self._handle = None
         self.data_dir = data_dir if data_dir is not None else _default_data_dir()
         desc = ContextDesc()
         if self.data_dir is not None:
@@ -89,9 +90,16 @@ class Context:
             raise NmoError(1, "Cannot create a libnmo context")
 
     def close(self) -> None:
-        if self._handle:
-            lib.nmo_context_release(self._handle)
+        handle = getattr(self, "_handle", None)
+        if handle:
+            lib.nmo_context_release(handle)
             self._handle = None
+
+    def __enter__(self) -> "Context":
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        self.close()
 
     def __del__(self):
         self.close()

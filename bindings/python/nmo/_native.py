@@ -81,9 +81,12 @@ class GltfExportStats(ctypes.Structure):
     _fields_ = [(name, c_size_t) for name in GLTF_STATS_FIELDS]
 
 
+EXPECTED_ABI_VERSION = (0, 3)
+
 # name: (restype, argtypes)
 PROTOTYPES = {
     "nmo_version": (c_char_p, []),
+    "nmo_version_int": (c_uint32, []),
     "nmo_error_string": (c_char_p, [c_int32]),
     "nmo_last_error_code": (c_int, []),
     "nmo_last_error_message": (c_char_p, []),
@@ -135,6 +138,15 @@ def _candidates():
         yield found
 
 
+def _validate_abi_version(version_int: int, candidate: str) -> None:
+    abi = ((version_int >> 16) & 0xFF, (version_int >> 8) & 0xFF)
+    if abi != EXPECTED_ABI_VERSION:
+        raise ImportError(
+            f"libnmo ABI {abi[0]}.{abi[1]} at {candidate} does not match expected "
+            f"{EXPECTED_ABI_VERSION[0]}.{EXPECTED_ABI_VERSION[1]}"
+        )
+
+
 def _load():
     errors = []
     for candidate in _candidates():
@@ -147,6 +159,7 @@ def _load():
             function = getattr(lib, name)
             function.restype = restype
             function.argtypes = argtypes
+        _validate_abi_version(lib.nmo_version_int(), candidate)
         return lib
     detail = "; ".join(errors) if errors else "no candidate found"
     raise ImportError(

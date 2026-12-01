@@ -53,6 +53,22 @@ class NativeLayout(unittest.TestCase):
     def test_version(self):
         self.assertRegex(nmo.version(), r"^\d+\.\d+\.\d+")
 
+    def test_abi_version_validation(self):
+        _native._validate_abi_version(0x000300, "libnmo")
+        _native._validate_abi_version(0x000305, "libnmo")
+        with self.assertRaises(ImportError):
+            _native._validate_abi_version(0x000400, "libnmo")
+
+    def test_context_manager_and_partial_init_cleanup(self):
+        with nmo.Context() as ctx:
+            with ctx.open(SAMPLE) as doc:
+                self.assertGreater(len(doc), 0)
+        self.assertIsNone(ctx._handle)
+
+        uninitialized = nmo.Context.__new__(nmo.Context)
+        uninitialized.close()
+        del uninitialized
+
 
 class Reading(unittest.TestCase):
     def test_objects_classes_and_fields(self):
