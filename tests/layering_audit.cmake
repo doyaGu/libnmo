@@ -535,6 +535,7 @@ set(engine_raw_heap_allowlist
     src/engine/kernel/object/parameter_sources.c
     src/engine/kernel/object/registry.c
     src/engine/kernel/world/storage.c
+    src/engine/kernel/world/storage_query.c
     src/engine/kernel/world/world.c
     src/engine/motion/animation/animation.c
     src/engine/motion/animation/character.c

@@ -98,6 +98,10 @@ uint32_t nmo_xxhash32(const void *data, size_t len, uint32_t seed);
  */
 size_t nmo_hash_fnv1a(const void *data, size_t size);
 
+/** @brief Default 64-bit FNV-1a offset basis and prime. */
+#define NMO_FNV1A64_OFFSET_BASIS UINT64_C(14695981039346656037)
+#define NMO_FNV1A64_PRIME        UINT64_C(1099511628211)
+
 /**
  * @brief Fold bytes into a running 32-bit FNV-1a hash
  *
@@ -105,6 +109,25 @@ size_t nmo_hash_fnv1a(const void *data, size_t size);
  * A NULL @p data or a zero @p size returns @p hash unchanged.
  */
 uint32_t nmo_hash_fnv1a32_update(uint32_t hash, const void *data, size_t size);
+
+/**
+ * @brief Fold bytes into a running 64-bit FNV-1a hash
+ *
+ * Start with @ref NMO_FNV1A64_OFFSET_BASIS and call once per field.
+ * A NULL @p data or a zero @p size returns @p hash unchanged.
+ */
+NMO_API uint64_t nmo_hash_fnv1a64_update(uint64_t hash, const void *data, size_t size);
+
+/**
+ * @brief Fold a 64-bit integer's 8 little-endian bytes into a running 64-bit FNV-1a hash.
+ */
+static inline uint64_t nmo_hash_fnv1a64_u64(uint64_t hash, uint64_t value) {
+    for (int i = 0; i < 8; ++i) {
+        hash ^= (value >> (i * 8)) & 0xffu;
+        hash *= NMO_FNV1A64_PRIME;
+    }
+    return hash;
+}
 
 /**
  * @brief Hash function for uint32_t keys (optimized with MurmurHash3 finalizer)

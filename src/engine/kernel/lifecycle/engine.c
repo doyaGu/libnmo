@@ -8,6 +8,7 @@
 
 #include "core/nmo_arena.h"
 #include "core/nmo_allocator_util.h"
+#include "core/nmo_hash.h"
 
 #include "behavior/nmo_script_model.h"
 #include "engine/nmo_engine_physics.h"
@@ -585,15 +586,6 @@ const char *nmo_engine_event_kind_name(nmo_engine_event_kind_t kind)
     return "?";
 }
 
-static uint64_t diag_fnv_u64(uint64_t h, uint64_t v)
-{
-    for (int i = 0; i < 8; ++i) {
-        h ^= (v >> (i * 8)) & 0xffu;
-        h *= 1099511628211ULL;
-    }
-    return h;
-}
-
 bool nmo_engine_diagnostic_summary(const nmo_engine_t *engine,
                                    nmo_engine_diagnostic_summary_t *out)
 {
@@ -611,8 +603,7 @@ bool nmo_engine_diagnostic_summary(const nmo_engine_t *engine,
     while (nmo_world_query_next(&it)) live_objects += it.count;
     out->live_object_count = live_objects;
 
-    const uint64_t fnv_offset = 14695981039346656037ULL;
-    uint64_t pending_hash = fnv_offset;
+    uint64_t pending_hash = NMO_FNV1A64_OFFSET_BASIS;
     out->pending_message_count = (uint32_t)engine->messages.sent.count;
     for (size_t i = 0; i < engine->messages.sent.count; ++i) {
         const nmo_engine_message_t *msg = NMO_ARRAY_DATA(nmo_engine_message_t *, &engine->messages.sent)[i];
@@ -620,47 +611,47 @@ bool nmo_engine_diagnostic_summary(const nmo_engine_t *engine,
         nmo_object_id_t sender_node = (msg->header.sent_by >= 0 &&
             (size_t)msg->header.sent_by < engine->nodes.count)
             ? NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[msg->header.sent_by].id : 0u;
-        pending_hash = diag_fnv_u64(pending_hash, (uint32_t)msg->header.type);
-        pending_hash = diag_fnv_u64(pending_hash, (uint32_t)msg->header.sending);
-        pending_hash = diag_fnv_u64(pending_hash, msg->header.sender);
-        pending_hash = diag_fnv_u64(pending_hash, msg->header.recipient);
-        pending_hash = diag_fnv_u64(pending_hash, msg->header.broadcast_cid);
-        pending_hash = diag_fnv_u64(pending_hash, sender_node);
-        pending_hash = diag_fnv_u64(pending_hash, (uint64_t)msg->parameter_count);
+        pending_hash = nmo_hash_fnv1a64_u64(pending_hash, (uint32_t)msg->header.type);
+        pending_hash = nmo_hash_fnv1a64_u64(pending_hash, (uint32_t)msg->header.sending);
+        pending_hash = nmo_hash_fnv1a64_u64(pending_hash, msg->header.sender);
+        pending_hash = nmo_hash_fnv1a64_u64(pending_hash, msg->header.recipient);
+        pending_hash = nmo_hash_fnv1a64_u64(pending_hash, msg->header.broadcast_cid);
+        pending_hash = nmo_hash_fnv1a64_u64(pending_hash, sender_node);
+        pending_hash = nmo_hash_fnv1a64_u64(pending_hash, (uint64_t)msg->parameter_count);
         for (size_t p = 0; p < msg->parameter_count; ++p) {
-            pending_hash = diag_fnv_u64(pending_hash, msg->parameters[p]);
+            pending_hash = nmo_hash_fnv1a64_u64(pending_hash, msg->parameters[p]);
         }
     }
     out->pending_message_hash = pending_hash;
 
-    uint64_t received_hash = fnv_offset;
+    uint64_t received_hash = NMO_FNV1A64_OFFSET_BASIS;
     out->received_message_count = (uint32_t)engine->messages.received.count;
     for (size_t i = 0; i < engine->messages.received.count; ++i) {
         const eng_received_t *rec = &NMO_ARRAY_DATA(eng_received_t, &engine->messages.received)[i];
-        received_hash = diag_fnv_u64(received_hash, rec->object);
-        received_hash = diag_fnv_u64(received_hash, (uint32_t)rec->type);
-        received_hash = diag_fnv_u64(received_hash, rec->sender);
+        received_hash = nmo_hash_fnv1a64_u64(received_hash, rec->object);
+        received_hash = nmo_hash_fnv1a64_u64(received_hash, (uint32_t)rec->type);
+        received_hash = nmo_hash_fnv1a64_u64(received_hash, rec->sender);
     }
     out->received_message_hash = received_hash;
 
-    uint64_t wait_hash = fnv_offset;
+    uint64_t wait_hash = NMO_FNV1A64_OFFSET_BASIS;
     out->wait_count = (uint32_t)engine->messages.waits.count;
     for (size_t i = 0; i < engine->messages.waits.count; ++i) {
         const eng_wait_t *w = &NMO_ARRAY_DATA(eng_wait_t, &engine->messages.waits)[i];
         nmo_object_id_t node_id = (w->node >= 0 && (size_t)w->node < engine->nodes.count)
             ? NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[w->node].id : 0u;
-        wait_hash = diag_fnv_u64(wait_hash, (uint32_t)w->type);
-        wait_hash = diag_fnv_u64(wait_hash, node_id);
-        wait_hash = diag_fnv_u64(wait_hash, (uint32_t)w->output);
-        wait_hash = diag_fnv_u64(wait_hash, w->object);
-        wait_hash = diag_fnv_u64(wait_hash, w->ticket);
-        wait_hash = diag_fnv_u64(wait_hash, w->frame);
-        wait_hash = diag_fnv_u64(wait_hash, w->position);
-        wait_hash = diag_fnv_u64(wait_hash, w->ready ? 1u : 0u);
+        wait_hash = nmo_hash_fnv1a64_u64(wait_hash, (uint32_t)w->type);
+        wait_hash = nmo_hash_fnv1a64_u64(wait_hash, node_id);
+        wait_hash = nmo_hash_fnv1a64_u64(wait_hash, (uint32_t)w->output);
+        wait_hash = nmo_hash_fnv1a64_u64(wait_hash, w->object);
+        wait_hash = nmo_hash_fnv1a64_u64(wait_hash, w->ticket);
+        wait_hash = nmo_hash_fnv1a64_u64(wait_hash, w->frame);
+        wait_hash = nmo_hash_fnv1a64_u64(wait_hash, w->position);
+        wait_hash = nmo_hash_fnv1a64_u64(wait_hash, w->ready ? 1u : 0u);
     }
     out->wait_hash = wait_hash;
 
-    uint64_t delayed_hash = fnv_offset;
+    uint64_t delayed_hash = NMO_FNV1A64_OFFSET_BASIS;
     uint32_t delayed_count = 0;
     uint32_t active_scripts = 0;
     uint32_t active_behaviors = 0;
@@ -678,10 +669,10 @@ bool nmo_engine_diagnostic_summary(const nmo_engine_t *engine,
             if (li < 0 || (size_t)li >= engine->links.count) continue;
             const eng_link_t *link = &NMO_ARRAY_DATA(eng_link_t, &engine->links)[li];
             delayed_count++;
-            delayed_hash = diag_fnv_u64(delayed_hash, node->id);
-            delayed_hash = diag_fnv_u64(delayed_hash, link->id);
-            delayed_hash = diag_fnv_u64(delayed_hash, (uint32_t)link->delay);
-            delayed_hash = diag_fnv_u64(delayed_hash, (uint32_t)link->initial_delay);
+            delayed_hash = nmo_hash_fnv1a64_u64(delayed_hash, node->id);
+            delayed_hash = nmo_hash_fnv1a64_u64(delayed_hash, link->id);
+            delayed_hash = nmo_hash_fnv1a64_u64(delayed_hash, (uint32_t)link->delay);
+            delayed_hash = nmo_hash_fnv1a64_u64(delayed_hash, (uint32_t)link->initial_delay);
         }
     }
     out->delayed_link_count = delayed_count;

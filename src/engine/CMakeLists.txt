@@ -133,6 +133,7 @@ set(NMO_ENGINE_SOURCES
     kernel/object/module_cache.c
     kernel/world/world.c
     kernel/world/storage.c
+    kernel/world/storage_query.c
     kernel/entity3d/object_hierarchy.c
     kernel/object/object_visibility.c
     kernel/object/object_kind.c
