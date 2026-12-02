@@ -259,7 +259,7 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     eng_notify_attribute_deletions(engine);
     eng_notify_array_deletions(engine);
     for (size_t i = 0; i < engine->params.count; i++) {
-        nmo_object_id_t id = engine->params.data[i].id;
+        nmo_object_id_t id = NMO_ARRAY_DATA(eng_param_t, &engine->params)[i].id;
         if (id != 0 && !eng_destroyed(engine, id)) eng_notify_parameter_delete(engine, id);
     }
     if (engine->type_retirement != NULL) {
@@ -268,28 +268,28 @@ void nmo_engine_destroy(nmo_engine_t *engine)
         engine->type_retirement = NULL;
     }
     for (size_t i = 0; i < engine->params.count; i++) {
-        eng_param_release_data(engine, &engine->params.data[i]);
+        eng_param_release_data(engine, &NMO_ARRAY_DATA(eng_param_t, &engine->params)[i]);
     }
     for (size_t i = 0; i < engine->blocks.count; i++) {
-        nmo_free(engine->host_allocator, engine->blocks.data[i].name);
+        nmo_free(engine->host_allocator, NMO_ARRAY_DATA(eng_block_entry_t, &engine->blocks)[i].name);
     }
     for (size_t i = 0; i < engine->nodes.count; i++) {
-        nmo_free(engine->world_allocator, engine->nodes.data[i].state);
+        nmo_free(engine->world_allocator, NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[i].state);
     }
-    eng_storage_free(engine->world_allocator, engine->nodes.data);
+    nmo_array_dispose(&engine->nodes);
     eng_free_managers(engine);
     eng_free_object_kinds(engine);
-    eng_storage_free(engine->world_allocator, engine->missing_operations.data);
-    eng_storage_free(engine->world_allocator, engine->op_lookups.data);
-    eng_storage_free(engine->world_allocator, engine->ios.data);
-    eng_storage_free(engine->world_allocator, engine->links.data);
-    eng_storage_free(engine->world_allocator, engine->params.data);
-    eng_storage_free(engine->world_allocator, engine->param_delete_hooks.data);
-    eng_storage_free(engine->world_allocator, engine->operations.data);
-    eng_storage_free(engine->world_allocator, engine->indexes.data);
-    nmo_free(engine->host_allocator, engine->blocks.data);
-    eng_storage_free(engine->world_allocator, engine->listed.data);
-    eng_storage_free(engine->world_allocator, engine->scratch_io.data);
+    nmo_array_dispose(&engine->missing_operations);
+    nmo_array_dispose(&engine->op_lookups);
+    nmo_array_dispose(&engine->ios);
+    nmo_array_dispose(&engine->links);
+    nmo_array_dispose(&engine->params);
+    nmo_array_dispose(&engine->param_delete_hooks);
+    nmo_array_dispose(&engine->operations);
+    nmo_array_dispose(&engine->indexes);
+    nmo_array_dispose(&engine->blocks);
+    nmo_array_dispose(&engine->listed);
+    nmo_array_dispose(&engine->scratch_io);
     eng_free_messages(engine);
     eng_free_saved_states(engine);
     eng_free_arrays(engine);
@@ -299,7 +299,7 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     eng_map_release(&engine->param_map);
     eng_map_release(&engine->operation_map);
     eng_free_scene_memberships(engine);
-    eng_storage_free(engine->world_allocator, engine->dynamic.objects.data);
+    nmo_array_dispose(&engine->dynamic.objects);
     eng_free_deferred_deletions(engine);
     eng_free_modules(engine);
     nmo_world_destroy(engine->world);
@@ -320,7 +320,7 @@ void nmo_engine_destroy(nmo_engine_t *engine)
 
 const nmo_script_model_t *nmo_engine_script_model(const nmo_engine_t *engine)
 {
-    return engine != NULL && engine->modules.count > 0 ? engine->modules.data[0].model : NULL;
+    return engine != NULL && engine->modules.count > 0 ? NMO_ARRAY_DATA(eng_module_t, &engine->modules)[0].model : NULL;
 }
 
 void nmo_engine_set_trace(nmo_engine_t *engine, nmo_engine_trace_fn fn, void *user_data)
@@ -377,7 +377,7 @@ double nmo_engine_time(const nmo_engine_t *engine)
 static const eng_node_t *eng_find_node(const nmo_engine_t *engine, nmo_object_id_t id)
 {
     int32_t index = engine != NULL ? eng_map_get(&engine->node_map, id) : -1;
-    return index >= 0 ? &engine->nodes.data[index] : NULL;
+    return index >= 0 ? &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[index] : NULL;
 }
 
 bool nmo_engine_behavior_exists(const nmo_engine_t *engine, nmo_object_id_t behavior)
@@ -413,7 +413,7 @@ static void eng_path_append(char *buffer, size_t size, size_t *length, const cha
 static void eng_behavior_path_append(const nmo_engine_t *engine, int32_t index, char *buffer,
                                      size_t size, size_t *length)
 {
-    const eng_node_t *node = &engine->nodes.data[index];
+    const eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[index];
     const char *name = nmo_engine_object_name(engine, node->id);
     if (name == NULL || name[0] == '\0') {
         name = "(unnamed)";
@@ -423,11 +423,11 @@ static void eng_behavior_path_append(const nmo_engine_t *engine, int32_t index, 
         eng_behavior_path_append(engine, node->parent, buffer, size, length);
         eng_path_append(buffer, size, length, "/", 1u);
         /* the k-th of same-named siblings in document order (node order within a file) */
-        const eng_node_t *parent = &engine->nodes.data[node->parent];
+        const eng_node_t *parent = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[node->parent];
         for (uint32_t i = 0; i < parent->child_count; i++) {
             int32_t sibling = *eng_index((nmo_engine_t *)engine, parent->first_child + i);
             const char *other = sibling >= 0 && sibling < index
-                ? nmo_engine_object_name(engine, engine->nodes.data[sibling].id) : NULL;
+                ? nmo_engine_object_name(engine, NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[sibling].id) : NULL;
             if (other != NULL && strcmp(other, name) == 0) {
                 position++;
             }
@@ -452,7 +452,8 @@ size_t nmo_engine_behavior_path(const nmo_engine_t *engine, nmo_object_id_t beha
         return 0u;
     }
     size_t length = 0;
-    eng_behavior_path_append(engine, (int32_t)(node - engine->nodes.data), buffer, size, &length);
+    eng_behavior_path_append(engine, (int32_t)(node - NMO_ARRAY_DATA(eng_node_t, &engine->nodes)),
+                             buffer, size, &length);
     return length;
 }
 
@@ -465,13 +466,13 @@ nmo_object_id_t nmo_engine_behavior_input_parameter(const nmo_engine_t *engine,
         return 0;
     }
     int32_t param = *eng_index((nmo_engine_t *)engine, node->first_pin + index);
-    return param >= 0 ? engine->params.data[param].id : 0;
+    return param >= 0 ? NMO_ARRAY_DATA(eng_param_t, &engine->params)[param].id : 0;
 }
 
 nmo_object_id_t nmo_engine_behavior_target(const nmo_engine_t *engine, nmo_object_id_t behavior_id)
 {
     const eng_node_t *node = eng_find_node(engine, behavior_id);
-    return node != NULL && node->target >= 0 ? engine->params.data[node->target].id : 0;
+    return node != NULL && node->target >= 0 ? NMO_ARRAY_DATA(eng_param_t, &engine->params)[node->target].id : 0;
 }
 
 bool nmo_engine_behavior_is_active(const nmo_engine_t *engine, nmo_object_id_t behavior_id)
@@ -489,7 +490,7 @@ uint64_t nmo_engine_behavior_execution_count(const nmo_engine_t *engine,
 bool nmo_engine_io_is_active(const nmo_engine_t *engine, nmo_object_id_t io_id)
 {
     int32_t index = engine != NULL ? eng_map_get(&engine->io_map, io_id) : -1;
-    return index >= 0 && engine->ios.data[index].active;
+    return index >= 0 && NMO_ARRAY_DATA(eng_io_t, &engine->ios)[index].active;
 }
 
 nmo_status_t nmo_engine_move_io_link(nmo_engine_t *engine, nmo_object_id_t io_id,
@@ -498,9 +499,9 @@ nmo_status_t nmo_engine_move_io_link(nmo_engine_t *engine, nmo_object_id_t io_id
     if (engine == NULL) return NMO_ERR_INVALID_ARGUMENT;
     int32_t index = eng_map_get(&engine->io_map, io_id);
     if (index < 0 || eng_destroyed(engine, io_id)) return NMO_ERR_NOT_FOUND;
-    const eng_io_t *io = &engine->ios.data[index];
+    const eng_io_t *io = &NMO_ARRAY_DATA(eng_io_t, &engine->ios)[index];
     if (from >= io->link_count || to >= io->link_count) return NMO_ERR_OUT_OF_BOUNDS;
-    int32_t *links = &engine->indexes.data[io->first_link];
+    int32_t *links = &NMO_ARRAY_DATA(int32_t, &engine->indexes)[io->first_link];
     int32_t link = links[from];
     if (from < to) {
         memmove(links + from, links + from + 1, (to - from) * sizeof(*links));
@@ -529,7 +530,7 @@ nmo_status_t nmo_engine_param_value(const nmo_engine_t *engine,
         return NMO_ERR_NOT_FOUND;
     }
     eng_param_t *param = eng_param_real_source((nmo_engine_t *)engine,
-                                               &engine->params.data[index]);
+                                               &NMO_ARRAY_DATA(eng_param_t, &engine->params)[index]);
     if (param == NULL) {
         return NMO_ERR_NOT_FOUND;
     }
@@ -555,7 +556,7 @@ nmo_status_t nmo_engine_set_param_value(nmo_engine_t *engine,
     if (index < 0) {
         return NMO_ERR_NOT_FOUND;
     }
-    eng_param_t *param = &engine->params.data[index];
+    eng_param_t *param = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[index];
     if (param->array_value && eng_destroyed(engine, param_id)) return NMO_ERR_NOT_FOUND;
     if (param->kind == ENG_PARAM_INPUT) {
         return NMO_ERR_INVALID_ARGUMENT;
@@ -614,11 +615,11 @@ bool nmo_engine_diagnostic_summary(const nmo_engine_t *engine,
     uint64_t pending_hash = fnv_offset;
     out->pending_message_count = (uint32_t)engine->messages.sent.count;
     for (size_t i = 0; i < engine->messages.sent.count; ++i) {
-        const nmo_engine_message_t *msg = engine->messages.sent.data[i];
+        const nmo_engine_message_t *msg = NMO_ARRAY_DATA(nmo_engine_message_t *, &engine->messages.sent)[i];
         if (msg == NULL) continue;
         nmo_object_id_t sender_node = (msg->header.sent_by >= 0 &&
             (size_t)msg->header.sent_by < engine->nodes.count)
-            ? engine->nodes.data[msg->header.sent_by].id : 0u;
+            ? NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[msg->header.sent_by].id : 0u;
         pending_hash = diag_fnv_u64(pending_hash, (uint32_t)msg->header.type);
         pending_hash = diag_fnv_u64(pending_hash, (uint32_t)msg->header.sending);
         pending_hash = diag_fnv_u64(pending_hash, msg->header.sender);
@@ -635,7 +636,7 @@ bool nmo_engine_diagnostic_summary(const nmo_engine_t *engine,
     uint64_t received_hash = fnv_offset;
     out->received_message_count = (uint32_t)engine->messages.received.count;
     for (size_t i = 0; i < engine->messages.received.count; ++i) {
-        const eng_received_t *rec = &engine->messages.received.data[i];
+        const eng_received_t *rec = &NMO_ARRAY_DATA(eng_received_t, &engine->messages.received)[i];
         received_hash = diag_fnv_u64(received_hash, rec->object);
         received_hash = diag_fnv_u64(received_hash, (uint32_t)rec->type);
         received_hash = diag_fnv_u64(received_hash, rec->sender);
@@ -645,9 +646,9 @@ bool nmo_engine_diagnostic_summary(const nmo_engine_t *engine,
     uint64_t wait_hash = fnv_offset;
     out->wait_count = (uint32_t)engine->messages.waits.count;
     for (size_t i = 0; i < engine->messages.waits.count; ++i) {
-        const eng_wait_t *w = &engine->messages.waits.data[i];
+        const eng_wait_t *w = &NMO_ARRAY_DATA(eng_wait_t, &engine->messages.waits)[i];
         nmo_object_id_t node_id = (w->node >= 0 && (size_t)w->node < engine->nodes.count)
-            ? engine->nodes.data[w->node].id : 0u;
+            ? NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[w->node].id : 0u;
         wait_hash = diag_fnv_u64(wait_hash, (uint32_t)w->type);
         wait_hash = diag_fnv_u64(wait_hash, node_id);
         wait_hash = diag_fnv_u64(wait_hash, (uint32_t)w->output);
@@ -664,7 +665,7 @@ bool nmo_engine_diagnostic_summary(const nmo_engine_t *engine,
     uint32_t active_scripts = 0;
     uint32_t active_behaviors = 0;
     for (size_t i = 0; i < engine->nodes.count; ++i) {
-        const eng_node_t *node = &engine->nodes.data[i];
+        const eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[i];
         if (eng_destroyed(engine, node->id)) continue;
         if ((node->flags & CKBEHAVIOR_ACTIVE) != 0) {
             active_behaviors++;
@@ -673,9 +674,9 @@ bool nmo_engine_diagnostic_summary(const nmo_engine_t *engine,
             }
         }
         for (uint32_t j = 0; j < node->delayed_count; ++j) {
-            int32_t li = engine->indexes.data[node->first_delayed + j];
+            int32_t li = NMO_ARRAY_DATA(int32_t, &engine->indexes)[node->first_delayed + j];
             if (li < 0 || (size_t)li >= engine->links.count) continue;
-            const eng_link_t *link = &engine->links.data[li];
+            const eng_link_t *link = &NMO_ARRAY_DATA(eng_link_t, &engine->links)[li];
             delayed_count++;
             delayed_hash = diag_fnv_u64(delayed_hash, node->id);
             delayed_hash = diag_fnv_u64(delayed_hash, link->id);

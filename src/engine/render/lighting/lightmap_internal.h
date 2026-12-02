@@ -52,15 +52,15 @@ _Static_assert(sizeof(lm_vertex_t) == 32, "LightVertex is 32 bytes");
 /* LightMapTexture: a texture and the faces it lights */
 typedef struct lm_map {
     nmo_object_id_t texture;
-    ENG_VEC(lm_vertex_t) vertices;
-    ENG_VEC(uint16_t) indices;
-    ENG_VEC(uint16_t) original; /* each face's face of the mesh */
+    nmo_array_t /* lm_vertex_t */ vertices;
+    nmo_array_t /* uint16_t */ indices;
+    nmo_array_t /* uint16_t */ original; /* each face's face of the mesh */
 } lm_map_t;
 
 /* LightMapFaces: an object and its lightmaps */
 typedef struct lm_object {
     nmo_object_id_t object;
-    ENG_VEC(lm_map_t *) maps;
+    nmo_array_t /* lm_map_t * */ maps;
 } lm_object_t;
 
 typedef struct lm_poly lm_poly_t;
@@ -76,9 +76,9 @@ struct lm_poly {
     bool smooth;
     eng_vector_t max, min;
     eng_vector_t normal;
-    ENG_VEC(int32_t) faces;
-    ENG_VEC(int32_t) vertices;
-    ENG_VEC(lm_edge_t *) edges;
+    nmo_array_t /* int32_t */ faces;
+    nmo_array_t /* int32_t */ vertices;
+    nmo_array_t /* lm_edge_t * */ edges;
 };
 
 /* PolyhedronConstructor (the edge method) */
@@ -89,8 +89,8 @@ typedef struct lm_builder {
     int32_t edge_count;
     int32_t *slots;          /* (a, b) -> edge, open addressing */
     uint32_t slot_mask;
-    ENG_VEC(lm_poly_t *) polys;
-    ENG_VEC(lm_poly_t *) all; /* every one made, freed with the builder */
+    nmo_array_t /* lm_poly_t * */ polys;
+    nmo_array_t /* lm_poly_t * */ all; /* every one made, freed with the builder */
     float threshold;
 } lm_builder_t;
 
@@ -102,13 +102,13 @@ typedef struct vx_plane {
 /* A LightmapGenerator: the block's, kept by the manager */
 typedef struct lightmap {
     int32_t node;
-    ENG_VEC(lm_object_t *) objects;
+    nmo_array_t /* lm_object_t * */ objects;
     bool show_polygons;
     uint32_t opacity;
 
     /* Generate's world */
-    ENG_VEC(nmo_object_id_t) receivers, occluders, lights, filtered_lights;
-    ENG_VEC(nmo_object_id_t) filtered_occluders[LM_MAX_LIGHT];
+    nmo_array_t /* nmo_object_id_t */ receivers, occluders, lights, filtered_lights;
+    nmo_array_t /* nmo_object_id_t */ filtered_occluders[LM_MAX_LIGHT];
     int32_t current_light;
     /* its temporary data for the localized functions */
     lm_builder_t *builder;
@@ -126,7 +126,7 @@ typedef struct lightmap {
 } lightmap_t;
 
 typedef struct lightmap_state {
-    ENG_VEC(lightmap_t *) maps;
+    nmo_array_t /* lightmap_t * */ maps;
 } lightmap_state_t;
 
 

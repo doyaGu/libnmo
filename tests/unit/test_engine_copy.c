@@ -356,8 +356,8 @@ TEST(engine_copy, rollback_restores_mesh_channels_materials_and_topology)
         ASSERT_TRUE(nmo_engine_mesh(f.engine, mesh, &desc));
         ASSERT_EQ(3, desc.vertex_count);
         ASSERT_EQ(1u, copy->channels.count);
-        ASSERT_EQ(material, copy->channels.data[0].material);
-        ASSERT_FLOAT_EQ(0.25f, copy->channels.data[0].uvs[0], 0);
+        ASSERT_EQ(material, NMO_ARRAY_DATA(nmo_engine_channel_t, &copy->channels)[0].material);
+        ASSERT_FLOAT_EQ(0.25f, NMO_ARRAY_DATA(nmo_engine_channel_t, &copy->channels)[0].uvs[0], 0);
         ASSERT_FLOAT_EQ(0.5f, eng_material(f.engine, material)->emissive.r, 0);
     }
     nmo_region_image_destroy(root);
@@ -914,10 +914,10 @@ static void execute_delay_graph(engine_fixture_t *f, nmo_object_id_t graph, unsi
 {
     int32_t index = eng_map_get(&f->engine->node_map, graph);
     ASSERT_TRUE(index >= 0);
-    const eng_node_t *node = &f->engine->nodes.data[index];
+    const eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &f->engine->nodes)[index];
     for (uint32_t i = 0; i < node->input_count; i++) {
         if ((inputs & (1u << i)) != 0)
-            f->engine->ios.data[*eng_index(f->engine, node->first_input + i)].active = true;
+            NMO_ARRAY_DATA(eng_io_t, &f->engine->ios)[*eng_index(f->engine, node->first_input + i)].active = true;
     }
     ASSERT_EQ(NMO_ENGINE_BR_OK, eng_execute_behavior(f->engine, index));
 }
@@ -941,21 +941,21 @@ TEST(engine_copy, copying_a_pending_graph_keeps_the_queue_but_clears_the_link_fl
 
     int32_t node = eng_map_get(&f.engine->node_map, copy);
     ASSERT_TRUE(node >= 0);
-    eng_node_t *pending = &f.engine->nodes.data[node];
+    eng_node_t *pending = &NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[node];
     ASSERT_EQ(1u, pending->delayed_count);
-    ASSERT_EQ(2, f.engine->links.data[pending->first_link].delay);
-    ASSERT_FALSE(f.engine->links.data[pending->first_link].in_delayed_list);
+    ASSERT_EQ(2, NMO_ARRAY_DATA(eng_link_t, &f.engine->links)[pending->first_link].delay);
+    ASSERT_FALSE(NMO_ARRAY_DATA(eng_link_t, &f.engine->links)[pending->first_link].in_delayed_list);
     execute_delay_graph(&f, copy, 1);
-    ASSERT_TRUE(f.engine->ios.data[*eng_index(f.engine, pending->first_output)].active);
-    ASSERT_EQ(0, f.engine->links.data[pending->first_link].delay);
+    ASSERT_TRUE(NMO_ARRAY_DATA(eng_io_t, &f.engine->ios)[*eng_index(f.engine, pending->first_output)].active);
+    ASSERT_EQ(0, NMO_ARRAY_DATA(eng_link_t, &f.engine->links)[pending->first_link].delay);
 
     int32_t reset = eng_map_get(&f.engine->node_map, reset_copy);
     ASSERT_TRUE(reset >= 0);
     eng_behavior_reset(f.engine, reset);
-    ASSERT_EQ(0u, f.engine->nodes.data[reset].delayed_count);
+    ASSERT_EQ(0u, NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[reset].delayed_count);
     execute_delay_graph(&f, reset_copy, 1);
-    ASSERT_EQ(2, f.engine->links.data[f.engine->nodes.data[reset].first_link].delay);
-    ASSERT_FALSE(f.engine->ios.data[*eng_index(f.engine, f.engine->nodes.data[reset].first_output)].active);
+    ASSERT_EQ(2, NMO_ARRAY_DATA(eng_link_t, &f.engine->links)[NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[reset].first_link].delay);
+    ASSERT_FALSE(NMO_ARRAY_DATA(eng_io_t, &f.engine->ios)[*eng_index(f.engine, NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[reset].first_output)].active);
     fixture_end(&f);
 }
 
@@ -982,15 +982,15 @@ TEST(engine_copy, copies_preserve_delayed_queue_order_and_duplicate_entries)
     ASSERT_EQ(NMO_OK, nmo_engine_copy_objects(f.engine, &first, 1, false, &second));
     int32_t node = eng_map_get(&f.engine->node_map, second);
     ASSERT_TRUE(node >= 0);
-    const eng_node_t *pending = &f.engine->nodes.data[node];
+    const eng_node_t *pending = &NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[node];
     ASSERT_EQ(4u, pending->delayed_count);
     const int32_t *queue = eng_index(f.engine, pending->first_delayed);
     ASSERT_EQ((int32_t)pending->first_link + 1, queue[0]);
     ASSERT_EQ((int32_t)pending->first_link, queue[1]);
     ASSERT_EQ(queue[1], queue[2]);
     ASSERT_EQ(queue[0], queue[3]);
-    ASSERT_FALSE(f.engine->links.data[queue[0]].in_delayed_list);
-    ASSERT_FALSE(f.engine->links.data[queue[1]].in_delayed_list);
+    ASSERT_FALSE(NMO_ARRAY_DATA(eng_link_t, &f.engine->links)[queue[0]].in_delayed_list);
+    ASSERT_FALSE(NMO_ARRAY_DATA(eng_link_t, &f.engine->links)[queue[1]].in_delayed_list);
     fixture_end(&f);
 }
 

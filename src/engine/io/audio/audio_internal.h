@@ -10,11 +10,11 @@
 typedef struct eng_audio {
     eng_wave_cache_t *waves;
     nmo_component_id_t sound_cid;
-    ENG_VEC(eng_sound_instance_t) instances;
+    nmo_array_t /* eng_sound_instance_t */ instances;
     bool instances_paused;
     bool sound_provider_active;
     uint32_t instance_keys;
-    ENG_VEC(nmo_engine_voice_t) voices;
+    nmo_array_t /* nmo_engine_voice_t */ voices;
     float *voice_tones;  /* indexed by voices, allocated when requested */
     size_t voice_tones_capacity;
 } eng_audio_t;

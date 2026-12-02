@@ -25,10 +25,10 @@ void eng_emit(nmo_engine_t *engine, nmo_engine_event_kind_t kind, int32_t node,
         .kind = kind,
         .frame = engine->frame,
         .time = engine->frame_start_time,
-        .behavior_id = node >= 0 ? engine->nodes.data[node].id : 0,
+        .behavior_id = node >= 0 ? NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[node].id : 0,
         .object_id = object_id,
         .result = result,
-        .depth = node >= 0 ? engine->nodes.data[node].depth : 0,
+        .depth = node >= 0 ? NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[node].depth : 0,
     };
     uint64_t fail_on = 0;
     switch (kind) {

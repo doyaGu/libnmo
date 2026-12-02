@@ -109,7 +109,7 @@ void eng_particle_draw(nmo_engine_t *engine, const eng_emitter_t *e, const float
     }
     int32_t first = (int32_t)eng_render_vertex_count(engine);
     for (size_t k = 0; k < e->particles.count; k++) {
-        const eng_particle_t *p = &e->particles.data[k];
+        const eng_particle_t *p = &NMO_ARRAY_DATA(eng_particle_t, &e->particles)[k];
         if (line) {
             draw_line(engine, p);
             continue;

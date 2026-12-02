@@ -5,12 +5,13 @@
 
 static void particle_manager_destroy(nmo_engine_t *engine, void *state)
 {
+    (void)engine;
     eng_particles_t *particles = state;
     for (size_t i = 0; i < particles->emitters.count; i++) {
-        eng_storage_free(engine->world_allocator, particles->emitters.data[i].particles.data);
-        eng_storage_free(engine->world_allocator, particles->emitters.data[i].impacts.data);
+        nmo_array_dispose(&NMO_ARRAY_DATA(eng_emitter_t, &particles->emitters)[i].particles);
+        nmo_array_dispose(&NMO_ARRAY_DATA(eng_emitter_t, &particles->emitters)[i].impacts);
     }
-    eng_storage_free(engine->world_allocator, particles->emitters.data);
+    nmo_array_dispose(&particles->emitters);
 }
 
 static eng_particles_t *particle_state(const nmo_engine_t *engine);
@@ -21,8 +22,8 @@ static void render_emitter(nmo_engine_t *engine, nmo_object_id_t entity, int32_t
     (void)transparent;
     const eng_particles_t *state = eng_particles_state(engine);
     for (size_t i = 0; eng_render_scene_view(engine) != NULL && i < state->emitters.count; i++) {
-        if (state->emitters.data[i].node == node) {
-            eng_particle_draw(engine, &state->emitters.data[i], eng_render_scene_view(engine));
+        if (NMO_ARRAY_DATA(eng_emitter_t, &state->emitters)[i].node == node) {
+            eng_particle_draw(engine, &NMO_ARRAY_DATA(eng_emitter_t, &state->emitters)[i], eng_render_scene_view(engine));
             return;
         }
     }
@@ -37,7 +38,7 @@ static void particle_manager_render(nmo_engine_t *engine, void *state, eng_rende
     }
     const eng_particles_t *particles = state;
     for (size_t i = 0; i < particles->emitters.count; i++) {
-        const eng_emitter_t *e = &particles->emitters.data[i];
+        const eng_emitter_t *e = &NMO_ARRAY_DATA(eng_emitter_t, &particles->emitters)[i];
         if (e->shown && e->entity != 0) {
             eng_entity_callback_t callback = {e->entity, ENG_ENTITY_POST_RENDER, render_emitter, e->node, true, NULL};
             eng_add_entity_callback(engine, &callback);
@@ -73,8 +74,8 @@ static eng_emitter_t *emitter_find(const nmo_engine_block_t *block)
 {
     eng_particles_t *state = block != NULL ? particle_state(block->engine) : NULL;
     for (size_t i = 0; state != NULL && i < state->emitters.count; i++) {
-        if (state->emitters.data[i].node == block->node) {
-            return &state->emitters.data[i];
+        if (NMO_ARRAY_DATA(eng_emitter_t, &state->emitters)[i].node == block->node) {
+            return &NMO_ARRAY_DATA(eng_emitter_t, &state->emitters)[i];
         }
     }
     return NULL;
@@ -107,13 +108,13 @@ static uint32_t emitter_seed(nmo_engine_block_t *b)
     nmo_engine_t *engine = b->engine;
     uint32_t hash = emitter_seed_bytes(2166136261u, &engine->options.random_seed,
                                        sizeof(engine->options.random_seed));
-    hash = emitter_seed_text(hash, nmo_engine_object_name(engine, engine->nodes.data[b->node].owner));
-    for (int32_t n = b->node; n >= 0; n = engine->nodes.data[n].parent) {
-        const eng_node_t *node = &engine->nodes.data[n];
+    hash = emitter_seed_text(hash, nmo_engine_object_name(engine, NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[b->node].owner));
+    for (int32_t n = b->node; n >= 0; n = NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[n].parent) {
+        const eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[n];
         hash = emitter_seed_text(hash, nmo_engine_object_name(engine, node->id));
         uint32_t position = 0;
         if (node->parent >= 0) {
-            const eng_node_t *parent = &engine->nodes.data[node->parent];
+            const eng_node_t *parent = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[node->parent];
             for (uint32_t i = 0; i < parent->child_count; i++) {
                 if (*eng_index(engine, parent->first_child + i) == n) {
                     position = i;
@@ -136,7 +137,7 @@ bool nmo_engine_block_prepare_particles(nmo_engine_block_t *block)
     }
     eng_particles_t *state = particle_state(block->engine);
     eng_emitter_t *emitter = NULL;
-    if (state == NULL || !ENG_RUNTIME_PUSH(block->engine, state->emitters, emitter)) {
+    if (state == NULL || !NMO_ARRAY_PUSH(&state->emitters, block->engine->world_allocator, emitter)) {
         return false;
     }
     emitter->node = block->node;
@@ -187,7 +188,7 @@ bool nmo_engine_block_next_particle_impact(nmo_engine_block_t *block, nmo_engine
     if (emitter == NULL || impact == NULL || emitter->current_impact >= emitter->impacts.count) {
         return false;
     }
-    *impact = emitter->impacts.data[emitter->current_impact++];
+    *impact = NMO_ARRAY_DATA(nmo_engine_particle_impact_t, &emitter->impacts)[emitter->current_impact++];
     return true;
 }
 

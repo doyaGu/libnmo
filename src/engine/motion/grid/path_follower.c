@@ -377,7 +377,7 @@ static bool scan_followers(gp_t *gp, follow_problem_t *f, follow_problem_t **col
         return false;
     }
     for (size_t i = 0; i < gp->follows.count; ++i) {
-        follow_problem_t *other = gp->follows.data[i];
+        follow_problem_t *other = NMO_ARRAY_DATA(follow_problem_t *, &gp->follows)[i];
         if (other->grid != f->grid || other->target == f->target || (other->collision_filter & f->collision_filter) == 0) {
             continue;
         }
@@ -695,7 +695,7 @@ static void follow_reset(nmo_engine_t *engine, follow_problem_t *f)
 follow_problem_t *eng_gp_follow_of(gp_t *gp, int32_t path_id)
 {
     int32_t *context = eng_gp_index_of(gp->follow_contexts.data, gp->follow_contexts.count, path_id);
-    return context != NULL ? gp->follows.data[*context] : NULL;
+    return context != NULL ? NMO_ARRAY_DATA(follow_problem_t *, &gp->follows)[*context] : NULL;
 }
 
 /* RegisterFollowProblem: the path kept under its ID, followed */
@@ -703,43 +703,43 @@ bool eng_gp_register_follow(gp_t *gp, nmo_engine_t *engine, int32_t node, nmo_ob
     const nmo_engine_grid_follow_settings_t *s, const nmo_engine_grid_follow_ports_t *ports, int32_t attribute)
 {
     size_t at = 0;
-    while (at < gp->paths.count && gp->paths.data[at].id != path_id) {
+    while (at < gp->paths.count && NMO_ARRAY_DATA(path_entry_t, &gp->paths)[at].id != path_id) {
         at++;
     }
     if (at == gp->paths.count) {
         return false;
     }
-    gp_path_t *path = gp->paths.data[at].path;
+    gp_path_t *path = NMO_ARRAY_DATA(path_entry_t, &gp->paths)[at].path;
     bool has_route = path->subs.count != 0;
     int32_t context = 0;
     if (has_route) {
         if (eng_gp_index_of(gp->follow_contexts.data, gp->follow_contexts.count, path_id) != NULL ||
-            !ENG_RUNTIME_RESERVE(engine, gp->follow_contexts, gp->follow_contexts.count + 1u)) return false;
+            !NMO_ARRAY_RESERVE(id_index_t, &gp->follow_contexts, gp->follow_contexts.count + 1u, engine->world_allocator)) return false;
         if (gp->free_follows.count > 0) {
             context = eng_gp_queue_pop_front(gp->free_follows.data, &gp->free_follows.count);
         } else {
-            if (!ENG_RUNTIME_RESERVE(engine, gp->free_follows, gp->follows.count + 1u) ||
-                !ENG_RUNTIME_RESERVE(engine, gp->follows, gp->follows.count + 1u)) return false;
+            if (!NMO_ARRAY_RESERVE(int32_t, &gp->free_follows, gp->follows.count + 1u, engine->world_allocator) ||
+                !NMO_ARRAY_RESERVE(follow_problem_t *, &gp->follows, gp->follows.count + 1u, engine->world_allocator)) return false;
             follow_problem_t *f = eng_storage_calloc(gp->storage, 1, sizeof(*f));
             if (f == NULL) return false;
             context = gp->max_follow++;
             f->move = fs_turn_and_up;
             f->align = align1;
-            gp->follows.data[gp->follows.count++] = f;
+            NMO_ARRAY_DATA(follow_problem_t *, &gp->follows)[gp->follows.count++] = f;
         }
     }
-    memmove(&gp->paths.data[at], &gp->paths.data[at + 1u], (gp->paths.count - at - 1u) * sizeof(path_entry_t));
+    memmove(&NMO_ARRAY_DATA(path_entry_t, &gp->paths)[at], &NMO_ARRAY_DATA(path_entry_t, &gp->paths)[at + 1u], (gp->paths.count - at - 1u) * sizeof(path_entry_t));
     gp->paths.count--;
     if (!has_route) {
         eng_gp_path_free(path);
         return false;
     }
     ++gp->num_follow;
-    follow_problem_t *f = gp->follows.data[context];
+    follow_problem_t *f = NMO_ARRAY_DATA(follow_problem_t *, &gp->follows)[context];
     follow_set(engine, f, node, target, path_id, s, ports, path, attribute);
     eng_gp_path_free(path);
     first_orient(engine, f, 0);
-    gp->follow_contexts.data[gp->follow_contexts.count++] = (id_index_t){path_id, context};
+    NMO_ARRAY_DATA(id_index_t, &gp->follow_contexts)[gp->follow_contexts.count++] = (id_index_t){path_id, context};
     return true;
 }
 
@@ -751,8 +751,8 @@ bool eng_gp_unregister_follow(gp_t *gp, nmo_engine_t *engine, int32_t path_id)
     }
     int32_t context = *found;
     eng_gp_index_remove(gp->follow_contexts.data, &gp->follow_contexts.count, path_id);
-    follow_reset(engine, gp->follows.data[context]);
-    gp->free_follows.data[gp->free_follows.count++] = context;
+    follow_reset(engine, NMO_ARRAY_DATA(follow_problem_t *, &gp->follows)[context]);
+    NMO_ARRAY_DATA(int32_t, &gp->free_follows)[gp->free_follows.count++] = context;
     --gp->num_follow;
     return true;
 }
@@ -767,7 +767,7 @@ void eng_gp_manage_path_follow(gp_t *gp, nmo_engine_t *engine)
             if (left == 0) {
                 break;
             }
-            follow_problem_t *f = gp->follows.data[i];
+            follow_problem_t *f = NMO_ARRAY_DATA(follow_problem_t *, &gp->follows)[i];
             if (f->state == FS_FINISH) {
                 continue;
             }
@@ -789,7 +789,7 @@ void eng_gp_manage_path_follow(gp_t *gp, nmo_engine_t *engine)
 void eng_gp_forget_destroyed(gp_t *gp, nmo_engine_t *engine)
 {
     for (size_t i = 0; gp->target_contexts.count > 0 && i < gp->problems.count; ++i) {
-        path_problem_t *p = gp->problems.data[i];
+        path_problem_t *p = NMO_ARRAY_DATA(path_problem_t *, &gp->problems)[i];
         if (p->target == 0 || p->function == eng_gp_st_finish) {
             continue;
         }
@@ -802,7 +802,7 @@ void eng_gp_forget_destroyed(gp_t *gp, nmo_engine_t *engine)
         }
     }
     for (size_t i = 0; i < gp->follows.count; ++i) {
-        follow_problem_t *f = gp->follows.data[i];
+        follow_problem_t *f = NMO_ARRAY_DATA(follow_problem_t *, &gp->follows)[i];
         if (f->state == FS_FINISH) {
             continue;
         }

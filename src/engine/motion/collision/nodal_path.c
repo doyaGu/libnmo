@@ -35,8 +35,8 @@ static nodal_graph_t *graph_of(nmo_engine_t *engine, nmo_object_id_t group)
 {
     collision_manager_t *cm = eng_collision_manager(engine);
     for (size_t i = 0; cm != NULL && group != 0 && i < cm->graphs.count; i++) {
-        if (cm->graphs.data[i].group == group) {
-            return &cm->graphs.data[i];
+        if (NMO_ARRAY_DATA(struct nodal_graph, &cm->graphs)[i].group == group) {
+            return &NMO_ARRAY_DATA(struct nodal_graph, &cm->graphs)[i];
         }
     }
     return NULL;
@@ -374,7 +374,7 @@ void nmo_engine_nodal_load(nmo_engine_t *engine, nmo_object_id_t group, nmo_obje
     }
     nodal_graph_t *graph = graph_of(engine, group);
     if (graph == NULL) {
-        if (!ENG_RUNTIME_PUSH(engine, cm->graphs, graph)) {
+        if (!NMO_ARRAY_PUSH(&cm->graphs, engine->world_allocator, graph)) {
             return;
         }
         graph->group = group;

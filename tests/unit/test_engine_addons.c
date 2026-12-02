@@ -572,7 +572,7 @@ TEST(engine_addons, volumetric_fog_writes_the_fog_channel_v)
     ASSERT_NOT_NULL(uvs);
     ASSERT_FLOAT_EQ(5.5f, ((float *)((uint8_t *)uvs + 2 * stride))[1], 1e-5f);
     ASSERT_FLOAT_EQ(5.0f, ((float *)((uint8_t *)uvs + 0 * stride))[1], 1e-5f);
-    ASSERT_EQ(VXBLEND_INVSRCCOLOR, copy->channels.data[channel].dest_blend);
+    ASSERT_EQ(VXBLEND_INVSRCCOLOR, NMO_ARRAY_DATA(nmo_engine_channel_t, &copy->channels)[channel].dest_blend);
     fixture_end(&f);
 }
 

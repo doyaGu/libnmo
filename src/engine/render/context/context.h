@@ -101,18 +101,18 @@ typedef struct eng_render {
        NULL outside eng_draw_scene */
     const float *scene_view;
     /* The transparent objects of the main frame, and the frames drawn so far */
-    ENG_VEC(eng_transparent_t) transparents;
+    nmo_array_t /* eng_transparent_t */ transparents;
     uint32_t transparent_frame;
-    ENG_VEC(eng_env_map_t) env_maps;
-    ENG_VEC(eng_entity_callback_t) entity_callbacks;
+    nmo_array_t /* eng_env_map_t */ env_maps;
+    nmo_array_t /* eng_entity_callback_t */ entity_callbacks;
     /* The render context's stencil states as callbacks set them, given to each draw made, and
        the stencil bits used since the last stencil clear (m_StencilFreeMask) */
     nmo_engine_stencil_t stencil;
     uint32_t stencil_used;
     /* The frame's render passes, each with the draws from its first; the pass being made (-1:
        none) and the eye a pass draws from (eng_render_viewpoint's while it draws) */
-    ENG_VEC(nmo_engine_pass_t) passes;
-    ENG_VEC(size_t) pass_firsts;
+    nmo_array_t /* nmo_engine_pass_t */ passes;
+    nmo_array_t /* size_t */ pass_firsts;
     int32_t open_pass;
     bool pass_eye_set;
     float pass_eye[16];
@@ -132,7 +132,7 @@ typedef struct eng_render {
     float fog_start, fog_end, fog_density;
     uint32_t ambient_light;
 
-    ENG_VEC(nmo_engine_vertex_t) vertices; /* the frame's triangles */
+    nmo_array_t /* nmo_engine_vertex_t */ vertices; /* the frame's triangles */
 
     /* The render context's viewport (m_ViewportData: left, top, width, height): SetViewRect's,
        made the attached camera's ratio at each frame while CK_RENDER_USECAMERARATIO is on; the
@@ -140,16 +140,16 @@ typedef struct eng_render {
     bool viewport_set;
     int32_t viewport[4];
     /* The views asked for this frame, and those made, each with the draws from its first */
-    ENG_VEC(eng_view_request_t) view_requests;
+    nmo_array_t /* eng_view_request_t */ view_requests;
     /* The buffer copies asked for since the frame before, and the frame's */
-    ENG_VEC(nmo_engine_buffer_copy_t) copy_requests;
-    ENG_VEC(nmo_engine_buffer_copy_t) copies;
-    ENG_VEC(nmo_engine_view_t) views;
-    ENG_VEC(size_t) view_firsts;
+    nmo_array_t /* nmo_engine_buffer_copy_t */ copy_requests;
+    nmo_array_t /* nmo_engine_buffer_copy_t */ copies;
+    nmo_array_t /* nmo_engine_view_t */ views;
+    nmo_array_t /* size_t */ view_firsts;
     bool making_views;
 
     /* What nmo_engine_render_frame() handed out last */
-    ENG_VEC(nmo_engine_draw_t) draws;
+    nmo_array_t /* nmo_engine_draw_t */ draws;
 } eng_render_t;
 
 static inline eng_render_t *eng_render_state(const nmo_engine_t *engine)

@@ -499,7 +499,7 @@ static size_t render_callbacks(const nmo_engine_t *engine, nmo_object_id_t entit
     const eng_render_t *render = eng_render_state(engine);
     size_t count = 0;
     for (size_t i = 0; render != NULL && i < render->entity_callbacks.count; i++) {
-        if (render->entity_callbacks.data[i].entity == entity) count++;
+        if (NMO_ARRAY_DATA(eng_entity_callback_t, &render->entity_callbacks)[i].entity == entity) count++;
     }
     return count;
 }
@@ -950,11 +950,11 @@ TEST(engine_scene, activation_ignores_nonmembers_until_they_join)
     int32_t script = eng_map_get(&f.engine->node_map, f.script_id);
     const eng_object_t *owner = eng_beobject_find(f.engine, f.owner_id);
     ASSERT_NOT_NULL(owner);
-    uint32_t flags = f.engine->nodes.data[script].flags;
+    uint32_t flags = NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[script].flags;
     for (int active = 0; active < 2; active++) {
         ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, f.script_id, active != 0, true));
         ASSERT_EQ(NMO_OK, nmo_engine_activate_object(f.engine, f.owner_id, active != 0));
-        ASSERT_EQ(flags, f.engine->nodes.data[script].flags);
+        ASSERT_EQ(flags, NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[script].flags);
         ASSERT_FALSE(nmo_engine_parent_script_is_active(f.engine, observer));
         ASSERT_FALSE(nmo_engine_object_is_active(f.engine, f.owner_id));
         ASSERT_FALSE(owner->next_frame_asked);
@@ -1415,7 +1415,7 @@ TEST(engine_scene, migration_finishes_detach_before_new_owner_callbacks)
             ASSERT_EQ(0u, log.new_scripts[i]);
         }
         int32_t script = eng_map_get(&f.engine->node_map, f.script_id);
-        ASSERT_EQ(mode == 0 ? target : mode == 1 ? f.owner_id : 0, f.engine->nodes.data[script].owner);
+        ASSERT_EQ(mode == 0 ? target : mode == 1 ? f.owner_id : 0, NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[script].owner);
         ASSERT_EQ(mode == 1, scene_member(&f, log.old_scene, f.script_id) != NULL);
         ASSERT_EQ(mode == 0, scene_member(&f, log.new_scene, f.script_id) != NULL);
         fixture_end(&f);
@@ -1485,7 +1485,7 @@ TEST(engine_scene, single_script_detach_reentry_preserves_owner_after_veto)
     ASSERT_FALSE(eng_attach_script(f.engine, f.script_id, target));
     ASSERT_EQ(1u, log.calls);
     ASSERT_FALSE(log.inner_removed);
-    ASSERT_EQ(f.owner_id, f.engine->nodes.data[root].owner);
+    ASSERT_EQ(f.owner_id, NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[root].owner);
     ASSERT_EQ(1u, owner->script_count);
 
     log.calls = 0;
@@ -1493,7 +1493,7 @@ TEST(engine_scene, single_script_detach_reentry_preserves_owner_after_veto)
     ASSERT_TRUE(eng_attach_script(f.engine, f.script_id, target));
     ASSERT_EQ(1u, log.calls);
     ASSERT_FALSE(log.inner_removed);
-    ASSERT_EQ(target, f.engine->nodes.data[root].owner);
+    ASSERT_EQ(target, NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[root].owner);
     ASSERT_EQ(0u, owner->script_count);
     ASSERT_EQ(0u, f.engine->owner_change_depth);
     fixture_end(&f);
@@ -1558,23 +1558,23 @@ TEST(engine_scene, migration_reserves_script_storage_and_guards_nested_ownership
     ASSERT_EQ(0u, log.detaches);
     ASSERT_TRUE(eng_in_scene(f.engine, log.main_script));
     int32_t main = eng_map_get(&f.engine->node_map, log.main_script);
-    ASSERT_EQ(log.main_owner, f.engine->nodes.data[main].owner);
+    ASSERT_EQ(log.main_owner, NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[main].owner);
 
     eng_scene_t *scene = eng_scene_by_id(f.engine, destination_scene);
     size_t member_count = scene->members.count;
-    scene->members.count = SIZE_MAX / sizeof(*scene->members.data);
+    scene->members.count = SIZE_MAX / sizeof(eng_scene_member_t);
     moved = eng_attach_script(f.engine, log.main_script, log.destination);
     eng_attach_copied_script(f.engine, log.main_script, log.destination);
     scene->members.count = member_count;
     ASSERT_FALSE(moved);
     ASSERT_EQ(0u, log.detaches);
     ASSERT_TRUE(eng_in_scene(f.engine, log.main_script));
-    ASSERT_EQ(log.main_owner, f.engine->nodes.data[main].owner);
+    ASSERT_EQ(log.main_owner, NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[main].owner);
 
     ASSERT_TRUE(eng_attach_script(f.engine, log.main_script, log.destination));
     ASSERT_TRUE(log.same_rejected && log.attach_rejected && log.other_moved && log.deletion_deferred);
     ASSERT_EQ(1u, log.detaches);
-    ASSERT_EQ(log.destination, f.engine->nodes.data[main].owner);
+    ASSERT_EQ(log.destination, NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[main].owner);
     const eng_object_t *destination = eng_beobject_find(f.engine, log.destination);
     ASSERT_NOT_NULL(destination);
     ASSERT_EQ(1u, destination->script_count);
@@ -1582,10 +1582,10 @@ TEST(engine_scene, migration_reserves_script_storage_and_guards_nested_ownership
     const eng_object_t *source = eng_beobject_find(f.engine, log.main_owner);
     ASSERT_NOT_NULL(source);
     ASSERT_EQ(1u, source->script_count);
-    ASSERT_EQ(sibling, f.engine->nodes.data[f.engine->indexes.data[source->first_script]].id);
+    ASSERT_EQ(sibling, NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[NMO_ARRAY_DATA(int32_t, &f.engine->indexes)[source->first_script]].id);
     ASSERT_TRUE(eng_in_scene(f.engine, sibling));
     int32_t other = eng_map_get(&f.engine->node_map, log.other_script);
-    ASSERT_EQ(log.other_destination, f.engine->nodes.data[other].owner);
+    ASSERT_EQ(log.other_destination, NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[other].owner);
     ASSERT_FALSE(nmo_world_has(f.engine->world, log.victim));
     ASSERT_EQ(0u, f.engine->owner_change_depth);
     fixture_end(&f);
@@ -1623,7 +1623,7 @@ static int fail_after_nested_attach(nmo_engine_block_t *block, uint32_t message)
         } else {
             eng_scene_t *scene = eng_scene_by_id(engine, log->scene);
             log->saved_count = scene->members.count;
-            scene->members.count = SIZE_MAX / sizeof(*scene->members.data);
+            scene->members.count = SIZE_MAX / sizeof(eng_scene_member_t);
         }
     } else if (message == NMO_ENGINE_MSG_DETACH) {
         log->rollbacks++;
@@ -1667,7 +1667,7 @@ TEST(engine_scene, late_attach_failures_restore_detached_tree_even_when_a_callba
         ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
         int32_t self_index = eng_map_get(&f.engine->param_map, log.self);
         ASSERT_TRUE(self_index >= 0);
-        ASSERT_TRUE(eng_param_resize(f.engine, &f.engine->params.data[self_index], 0));
+        ASSERT_TRUE(eng_param_resize(f.engine, &NMO_ARRAY_DATA(eng_param_t, &f.engine->params)[self_index], 0));
         bool moved = eng_attach_script(f.engine, script, log.destination);
         eng_scene_t *scene = eng_scene_by_id(f.engine, log.scene);
         if (log.fail_indexes) f.engine->indexes.count = log.saved_count;
@@ -1677,8 +1677,8 @@ TEST(engine_scene, late_attach_failures_restore_detached_tree_even_when_a_callba
         ASSERT_TRUE(log.armed && log.nested_moved);
         ASSERT_EQ(old_owner, log.source_seen);
         ASSERT_EQ(1u, log.rollbacks);
-        ASSERT_EQ(0u, f.engine->nodes.data[eng_map_get(&f.engine->node_map, script)].owner);
-        ASSERT_EQ(0u, f.engine->nodes.data[eng_map_get(&f.engine->node_map, child)].owner);
+        ASSERT_EQ(0u, NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[eng_map_get(&f.engine->node_map, script)].owner);
+        ASSERT_EQ(0u, NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[eng_map_get(&f.engine->node_map, child)].owner);
         uint32_t self_value = UINT32_MAX;
         read_value(&f, self, &self_value, sizeof(self_value));
         ASSERT_EQ(0u, self_value);
@@ -1689,7 +1689,7 @@ TEST(engine_scene, late_attach_failures_restore_detached_tree_even_when_a_callba
         const eng_object_t *destination = eng_beobject_find(f.engine, log.destination);
         ASSERT_NOT_NULL(destination);
         ASSERT_EQ(1u, destination->script_count);
-        ASSERT_EQ(log.nested_script, f.engine->nodes.data[f.engine->indexes.data[destination->first_script]].id);
+        ASSERT_EQ(log.nested_script, NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[NMO_ARRAY_DATA(int32_t, &f.engine->indexes)[destination->first_script]].id);
 
         ASSERT_TRUE(eng_attach_script(f.engine, script, log.destination));
         ASSERT_TRUE(eng_scene_contains(scene, script));
@@ -1887,9 +1887,9 @@ TEST(engine_scene, attach_copy_respects_template_and_destination_membership)
         ASSERT_TRUE(copy != 0 && copy != template);
         int32_t node = eng_map_get(&f.engine->node_map, copy);
         ASSERT_TRUE(node >= 0);
-        ASSERT_EQ(receiver, f.engine->nodes.data[node].owner);
+        ASSERT_EQ(receiver, NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[node].owner);
         ASSERT_EQ(inside || template_inside, eng_in_scene(f.engine, copy));
-        ASSERT_EQ(template_inside || (inside && activate), f.engine->nodes.data[node].scene_active);
+        ASSERT_EQ(template_inside || (inside && activate), NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[node].scene_active);
         if (inside && template_inside) {
             ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, copy, false, false));
             eng_launch_level_scene(f.engine, CK_SCENEOBJECTACTIVITY_SCENEDEFAULT,
@@ -2812,7 +2812,7 @@ TEST(engine_scene, reset_clears_lazy_loaded_and_cached_synchros_and_respects_che
     cached_synchro = eng_synchro(f.engine, host_synchro);
     cached_section = eng_synchro(f.engine, host_section);
     ASSERT_EQ(1u, cached_synchro->arrived.count);
-    ASSERT_EQ(f.owner_id, cached_synchro->arrived.data[0]);
+    ASSERT_EQ(f.owner_id, NMO_ARRAY_DATA(nmo_object_id_t, &cached_synchro->arrived)[0]);
     ASSERT_EQ(f.owner_id, cached_section->in_section);
     active = false;
     ASSERT_TRUE(nmo_engine_global_state(f.engine, host_state, &active));
@@ -2823,7 +2823,7 @@ TEST(engine_scene, reset_clears_lazy_loaded_and_cached_synchros_and_respects_che
     ASSERT_TRUE(ls != NULL && lc != NULL);
     ASSERT_EQ(2, ls->max_waiters);
     ASSERT_EQ(1u, ls->arrived.count);
-    ASSERT_EQ(loaded_actor_a, ls->arrived.data[0]);
+    ASSERT_EQ(loaded_actor_a, NMO_ARRAY_DATA(nmo_object_id_t, &ls->arrived)[0]);
     ASSERT_EQ(1u, ls->passed.count);
     ASSERT_EQ(loaded_actor_a, lc->in_section);
     active = false;
@@ -2944,7 +2944,7 @@ TEST(engine_scene, start_and_reset_propagate_object_listing_oom)
     ASSERT_TRUE(f.engine->started);
     ASSERT_TRUE(f.engine->listed.count > 0u);
 
-    eng_storage_free(f.engine->world_allocator, f.engine->listed.data);
+    nmo_array_dispose(&f.engine->listed);
     f.engine->listed.data = NULL;
     f.engine->listed.count = 0;
     f.engine->listed.capacity = 0;
@@ -3002,7 +3002,7 @@ TEST(engine_scene, recycled_index_slices_hold_steady_watermark_across_edits)
 
     /* Warm up delayed-link growth, port replacements, and script attachment migrations */
     for (int i = 0; i < 40; i++) {
-        ASSERT_TRUE(eng_append_delayed_link(f.engine, &f.engine->nodes.data[script_idx], 0));
+        ASSERT_TRUE(eng_append_delayed_link(f.engine, &NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[script_idx], 0));
     }
     for (int round = 0; round < 30; round++) {
         ASSERT_TRUE(nmo_engine_block_replace_ports(

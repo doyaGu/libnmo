@@ -30,11 +30,11 @@ typedef struct eng_host {
     nmo_engine_write_file_fn write_file;
     void *write_file_user_data;
     nmo_engine_file_system_t files; /* the TT file blocks'; zeroed for none */
-    ENG_VEC(eng_registry_value_t) registry;    /* what the TT blocks read */
+    nmo_array_t /* eng_registry_value_t */ registry;    /* what the TT blocks read */
     char default_registry_path[512];
-    ENG_VEC(eng_registry_value_t) environment; /* environment variables */
+    nmo_array_t /* eng_registry_value_t */ environment; /* environment variables */
     char *current_directory;
-    ENG_VEC(char *) paths[ENG_PATH_CATEGORIES]; /* CKPathManager: bitmap, data and sound paths */
+    nmo_array_t /* char * */ paths[ENG_PATH_CATEGORIES]; /* CKPathManager: bitmap, data and sound paths */
     bool exit_requested; /* TT Exit to System posted TT_PLAYER_COMMAND_EXIT_TO_SYSTEM */
     bool window_activated; /* the player saw WM_ACTIVATE (InterfaceManager's flag) */
     bool interface_mode; /* CKContext::IsInInterfaceMode */
@@ -43,7 +43,7 @@ typedef struct eng_host {
     const char *polled_player_text;
     nmo_engine_player_command_fn player_command;
     void *player_command_user_data;
-    ENG_VEC(nmo_engine_console_line_t) console;    /* written this frame; texts are owned */
+    nmo_array_t /* nmo_engine_console_line_t */ console;    /* written this frame; texts are owned */
 } eng_host_t;
 
 /* kernel/object/host.c */

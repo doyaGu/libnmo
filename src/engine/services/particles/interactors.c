@@ -27,7 +27,7 @@ static void manage_gravity(nmo_engine_t *engine, eng_emitter_t *e, float dt)
         float g;
         attribute_value(engine, attribute, &g, sizeof(g));
         for (size_t i = 0; i < e->particles.count; i++) {
-            eng_particle_t *p = &e->particles.data[i];
+            eng_particle_t *p = &NMO_ARRAY_DATA(eng_particle_t, &e->particles)[i];
             p->dir[1] = g * p->weight * dt + p->dir[1];
         }
     }
@@ -41,7 +41,7 @@ static void manage_atmosphere(nmo_engine_t *engine, eng_emitter_t *e, float dt)
         float f;
         attribute_value(engine, attribute, &f, sizeof(f));
         for (size_t i = 0; i < e->particles.count; i++) {
-            eng_particle_t *p = &e->particles.data[i];
+            eng_particle_t *p = &NMO_ARRAY_DATA(eng_particle_t, &e->particles)[i];
             for (int c = 0; c < 3; c++) {
                 p->dir[c] = p->dir[c] - f * p->dir[c] * dt * p->surface;
             }
@@ -59,7 +59,7 @@ static void manage_global_wind(nmo_engine_t *engine, eng_emitter_t *e, float dt)
         eng_vector_t dir;
         eng_entity_orientation(engine, at, &dir, NULL, NULL, -1);
         for (size_t i = 0; i < e->particles.count; i++) {
-            eng_particle_t *p = &e->particles.data[i];
+            eng_particle_t *p = &NMO_ARRAY_DATA(eng_particle_t, &e->particles)[i];
             float k = force * p->surface * dt;
             p->dir[0] += dir.x * k, p->dir[1] += dir.y * k, p->dir[2] += dir.z * k;
         }
@@ -78,7 +78,7 @@ static void manage_local_wind(nmo_engine_t *engine, eng_emitter_t *e, float dt)
         eng_entity_orientation(engine, at, &dir, NULL, NULL, -1);
         float radius = eng_entity_radius(engine, at);
         for (size_t i = 0; i < e->particles.count; i++) {
-            eng_particle_t *p = &e->particles.data[i];
+            eng_particle_t *p = &NMO_ARRAY_DATA(eng_particle_t, &e->particles)[i];
             eng_vector_t local, pos = {p->pos[0], p->pos[1], p->pos[2]};
             eng_entity_inverse_transform(engine, at, &local, &pos, -1);
             if (local.z > 0.0f && radius * radius > local.y * local.y + local.x * local.x) {
@@ -99,7 +99,7 @@ static void manage_magnet(nmo_engine_t *engine, eng_emitter_t *e, float dt)
         attribute_value(engine, attribute, &force, sizeof(force));
         eng_vector_t pos = eng_entity_position(engine, at, -1);
         for (size_t i = 0; i < e->particles.count; i++) {
-            eng_particle_t *p = &e->particles.data[i];
+            eng_particle_t *p = &NMO_ARRAY_DATA(eng_particle_t, &e->particles)[i];
             float w[3] = {pos.x - p->pos[0] + dt * p->dir[0], pos.y - p->pos[1] + dt * p->dir[1],
                           pos.z - p->pos[2] + dt * p->dir[2]};
             float distance = sqrtf(w[2] * w[2] + w[1] * w[1] + w[0] * w[0]);
@@ -128,7 +128,7 @@ static void manage_vortex(nmo_engine_t *engine, eng_emitter_t *e, float dt)
         float angles[3];
         attribute_value(engine, attribute, angles, sizeof(angles));
         for (size_t i = 0; i < e->particles.count; i++) {
-            eng_particle_t *p = &e->particles.data[i];
+            eng_particle_t *p = &NMO_ARRAY_DATA(eng_particle_t, &e->particles)[i];
             eng_vector_t local, pos = {p->pos[0], p->pos[1], p->pos[2]}, turned;
             eng_entity_inverse_transform(engine, at, &local, &pos, -1);
             float k = 1.0f / (local.z * local.z + local.y * local.y + local.x * local.x + 1.0f);
@@ -160,7 +160,7 @@ static void manage_disruption_box(nmo_engine_t *engine, eng_emitter_t *e, float 
             continue;
         }
         for (size_t i = 0; i < e->particles.count; i++) {
-            eng_particle_t *p = &e->particles.data[i];
+            eng_particle_t *p = &NMO_ARRAY_DATA(eng_particle_t, &e->particles)[i];
             if (!inside_box(p->pos, &min, &max)) {
                 continue;
             }
@@ -198,7 +198,7 @@ static void manage_mutation_box(nmo_engine_t *engine, eng_emitter_t *e, float dt
         size_speed *= dt;
         color_speed *= dt;
         for (size_t i = 0; i < e->particles.count; i++) {
-            eng_particle_t *p = &e->particles.data[i];
+            eng_particle_t *p = &NMO_ARRAY_DATA(eng_particle_t, &e->particles)[i];
             if (!inside_box(p->pos, &min, &max)) {
                 continue;
             }
@@ -236,7 +236,7 @@ static void manage_tunnel(nmo_engine_t *engine, eng_emitter_t *e, float dt)
         const float axis[3] = {m->m[2][0] / z_length, m->m[2][1] / z_length, m->m[2][2] / z_length};
         eng_vector_t center = eng_entity_position(engine, at, -1);
         for (size_t i = 0; i < e->particles.count; i++) {
-            eng_particle_t *p = &e->particles.data[i];
+            eng_particle_t *p = &NMO_ARRAY_DATA(eng_particle_t, &e->particles)[i];
             eng_vector_t local, pos = {p->pos[0], p->pos[1], p->pos[2]};
             eng_entity_inverse_transform(engine, at, &local, &pos, -1);
             if (local.z >= 1.0f) {
@@ -321,7 +321,7 @@ static void manage_projector(nmo_engine_t *engine, eng_emitter_t *e, float dt)
         eng_matrix_inverse(&inverse, &frame);
         eng_matrix_multiply4(&total, &projection, &inverse);
         for (size_t i = 0; i < e->particles.count; i++) {
-            eng_particle_t *p = &e->particles.data[i];
+            eng_particle_t *p = &NMO_ARRAY_DATA(eng_particle_t, &e->particles)[i];
             float h[4];
             for (int c = 0; c < 4; c++) {
                 h[c] = p->pos[0] * total.m[0][c] + p->pos[1] * total.m[1][c] + p->pos[2] * total.m[2][c] + total.m[3][c];

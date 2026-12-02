@@ -285,8 +285,8 @@ static const char *resolve_file(void *data, const char *name)
 
 static nmo_object_id_t runtime_source(nmo_engine_t *engine, nmo_object_id_t behavior, int pos)
 {
-    int32_t index = eng_map_get(&engine->node_map,behavior); if (index < 0) return 0; const eng_node_t *node = &engine->nodes.data[index];
-    eng_param_t *pin = pos < 0 ? (node->target < 0 ? NULL : &engine->params.data[node->target]) : eng_node_param(engine,node->first_pin,node->pin_count,pos);
+    int32_t index = eng_map_get(&engine->node_map,behavior); if (index < 0) return 0; const eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[index];
+    eng_param_t *pin = pos < 0 ? (node->target < 0 ? NULL : &NMO_ARRAY_DATA(eng_param_t, &engine->params)[node->target]) : eng_node_param(engine,node->first_pin,node->pin_count,pos);
     eng_param_t *source = eng_param_real_source(engine,pin); return source != NULL ? source->id : 0;
 }
 

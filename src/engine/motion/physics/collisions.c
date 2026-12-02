@@ -21,13 +21,13 @@ static double physics_now(const nmo_engine_t *engine)
 static bool physics_listened(const nmo_engine_t *engine, nmo_object_id_t entity)
 {
     for (size_t i = 0; i < eng_physics_of(engine)->listeners.count; i++) {
-        const eng_physics_listener_t *l = &eng_physics_of(engine)->listeners.data[i];
+        const eng_physics_listener_t *l = &NMO_ARRAY_DATA(eng_physics_listener_t, &eng_physics_of(engine)->listeners)[i];
         if (l->alive && l->entity == entity) {
             return true;
         }
     }
     for (size_t i = 0; i < eng_physics_of(engine)->contacts.count; i++) {
-        const eng_physics_contacts_t *c = &eng_physics_of(engine)->contacts.data[i];
+        const eng_physics_contacts_t *c = &NMO_ARRAY_DATA(eng_physics_contacts_t, &eng_physics_of(engine)->contacts)[i];
         if (c->alive && c->entity == entity) {
             return true;
         }
@@ -41,7 +41,7 @@ static void physics_listen(nmo_engine_t *engine, nmo_object_id_t entity, bool li
     const nmo_engine_physics_provider_t *provider = eng_physics_provider_of(engine);
     int32_t index = eng_physics_object_index(engine, entity);
     if (index < 0) return;
-    eng_physics_object_t *object = &eng_physics_of(engine)->objects.data[index];
+    eng_physics_object_t *object = &NMO_ARRAY_DATA(eng_physics_object_t, &eng_physics_of(engine)->objects)[index];
     if (object->listening == listen) return;
     object->listening = listen;
     if (provider != NULL && provider->listen != NULL) {
@@ -54,7 +54,7 @@ static void physics_listen(nmo_engine_t *engine, nmo_object_id_t entity, bool li
 
 static void clear_world_slot(nmo_engine_t *engine, int32_t node, size_t index)
 {
-    eng_node_t *behavior = &engine->nodes.data[node];
+    eng_node_t *behavior = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[node];
     if (behavior->state_size < sizeof(int32_t)) return;
     int32_t *slot = behavior->state;
     if (*slot == (int32_t)index + 1) *slot = 0;
@@ -65,14 +65,14 @@ static void stop_listening_if_unused(nmo_engine_t *engine, nmo_object_id_t entit
     if (physics_listened(engine, entity)) return;
     eng_physics_t *physics = eng_physics_of(engine);
     int32_t index = eng_physics_object_index(engine, entity);
-    if (index < 0 || physics->objects.data[index].retiring) return;
+    if (index < 0 || NMO_ARRAY_DATA(eng_physics_object_t, &physics->objects)[index].retiring) return;
     if (eng_physics_busy(physics)) physics->releases_pending = true;
     else physics_listen(engine, entity, false);
 }
 
 static void release_collision_listener(nmo_engine_t *engine, size_t index)
 {
-    eng_physics_listener_t *listener = &eng_physics_of(engine)->listeners.data[index];
+    eng_physics_listener_t *listener = &NMO_ARRAY_DATA(eng_physics_listener_t, &eng_physics_of(engine)->listeners)[index];
     clear_world_slot(engine, listener->node, index);
     if (!listener->alive) return;
     listener->alive = false;
@@ -99,7 +99,7 @@ static bool call_coll_detection(nmo_engine_t *engine, eng_physics_call_t *call)
     bool listened = physics_listened(engine, target);
     eng_physics_t *physics = eng_physics_of(engine);
     eng_physics_listener_t *l = NULL;
-    if (!PHYSICS_PUSH(physics, physics->listeners, l)) {
+    if (!NMO_ARRAY_PUSH(&physics->listeners, physics->allocator, l)) {
         return true;
     }
     *l = (eng_physics_listener_t){node, target, min_speed, max_speed, sleep, collision_id, 0.0, true};
@@ -127,7 +127,7 @@ static bool call_continuous_contact(nmo_engine_t *engine, int32_t node)
         return true;
     }
     for (size_t i = 0; i < eng_physics_of(engine)->contacts.count; i++) {
-        if (eng_physics_of(engine)->contacts.data[i].alive && eng_physics_of(engine)->contacts.data[i].entity == target) {
+        if (NMO_ARRAY_DATA(eng_physics_contacts_t, &eng_physics_of(engine)->contacts)[i].alive && NMO_ARRAY_DATA(eng_physics_contacts_t, &eng_physics_of(engine)->contacts)[i].entity == target) {
             return true; /* the object has its contact data already */
         }
     }
@@ -140,7 +140,7 @@ static bool call_continuous_contact(nmo_engine_t *engine, int32_t node)
         ? nmo_alloc_zeroed_array(physics->allocator, (size_t)count, sizeof(*groups), 0) : NULL;
     bool listened = physics_listened(engine, target);
     eng_physics_contacts_t *c = NULL;
-    if ((count > 0 && groups == NULL) || !PHYSICS_PUSH(physics, physics->contacts, c)) {
+    if ((count > 0 && groups == NULL) || !NMO_ARRAY_PUSH(&physics->contacts, physics->allocator, c)) {
         nmo_free(physics->allocator, groups);
         return true;
     }
@@ -160,7 +160,7 @@ static int32_t attribute_named(const nmo_engine_t *engine, nmo_object_id_t objec
                                int32_t fallback)
 {
     for (size_t t = 0; t < engine->attributes.types.count; t++) {
-        const eng_attribute_type_t *type = &engine->attributes.types.data[t];
+        const eng_attribute_type_t *type = &NMO_ARRAY_DATA(eng_attribute_type_t, &engine->attributes.types)[t];
         if (type->present && type->name != NULL && strcmp(type->name, name) == 0) {
             int32_t value = fallback;
             const void *data = NULL;
@@ -196,7 +196,7 @@ static void report_collision(nmo_engine_t *engine, const nmo_engine_physics_coll
         return;
     }
     for (size_t i = 0; i < physics->listeners.count; i++) {
-        eng_physics_listener_t *l = &physics->listeners.data[i];
+        eng_physics_listener_t *l = &NMO_ARRAY_DATA(eng_physics_listener_t, &physics->listeners)[i];
         if (!l->alive || l->entity != c->object) {
             continue;
         }
@@ -212,7 +212,7 @@ static void report_collision(nmo_engine_t *engine, const nmo_engine_physics_coll
         /* The clock is a provider callback and can retire an endpoint or listener. */
         if (engine->shutdown_requested || !collision_objects_live(engine, c) ||
             i >= physics->listeners.count) return;
-        l = &physics->listeners.data[i];
+        l = &NMO_ARRAY_DATA(eng_physics_listener_t, &physics->listeners)[i];
         if (!l->alive || l->entity != c->object) continue;
         if (now - l->last_time < l->sleep || nmo_engine_block_is_output_active(b, 0)) {
             continue;
@@ -258,11 +258,11 @@ static void record_add(nmo_engine_t *engine, int32_t contacts, int32_t id, doubl
 {
     eng_physics_t *physics = eng_physics_of(engine);
     for (size_t i = 0; i < physics->records.count; i++) {
-        const eng_contact_record_t *record = &physics->records.data[i];
+        const eng_contact_record_t *record = &NMO_ARRAY_DATA(eng_contact_record_t, &physics->records)[i];
         if (record->contacts == contacts && record->id == id) return;
     }
     eng_contact_record_t *r = NULL;
-    if (PHYSICS_PUSH(physics, physics->records, r)) {
+    if (NMO_ARRAY_PUSH(&physics->records, physics->allocator, r)) {
         *r = (eng_contact_record_t){contacts, id, time};
     }
 }
@@ -290,7 +290,7 @@ static void report_contact(nmo_engine_t *engine, nmo_object_id_t object, nmo_obj
     int32_t id = attribute_named(engine, other, "Continuous Contact ID", 0) - 1;
     if (id < 0) return;
     for (size_t i = 0; i < physics->contacts.count; i++) {
-        eng_physics_contacts_t *c = &physics->contacts.data[i];
+        eng_physics_contacts_t *c = &NMO_ARRAY_DATA(eng_physics_contacts_t, &physics->contacts)[i];
         if (!c->alive || c->entity != object) {
             continue;
         }
@@ -303,7 +303,7 @@ static void report_contact(nmo_engine_t *engine, nmo_object_id_t object, nmo_obj
          * object and free this contact's groups. Reacquire every pointer that
          * came from the physics arrays before observing or updating it. */
         if (engine->shutdown_requested || i >= physics->contacts.count) return;
-        c = &physics->contacts.data[i];
+        c = &NMO_ARRAY_DATA(eng_physics_contacts_t, &physics->contacts)[i];
         if (!c->alive || c->entity != object || id >= c->group_count || c->groups == NULL) continue;
         g = &c->groups[id];
         if (!started) {
@@ -320,7 +320,7 @@ static void report_contact(nmo_engine_t *engine, nmo_object_id_t object, nmo_obj
         }
         bool resumed = false;
         for (size_t r = 0; r < eng_physics_of(engine)->records.count;) {
-            eng_contact_record_t *record = &eng_physics_of(engine)->records.data[r];
+            eng_contact_record_t *record = &NMO_ARRAY_DATA(eng_contact_record_t, &eng_physics_of(engine)->records)[r];
             if (record->contacts != (int32_t)i || record->id != id) {
                 r++;
             } else if (g->active) {
@@ -355,8 +355,8 @@ static void contacts_process(nmo_engine_t *engine)
     double now = physics_now(engine);
     if (engine->shutdown_requested) return;
     for (size_t r = eng_physics_of(engine)->records.count; r-- > 0;) {
-        eng_contact_record_t record = eng_physics_of(engine)->records.data[r];
-        eng_physics_contacts_t *c = &eng_physics_of(engine)->contacts.data[record.contacts];
+        eng_contact_record_t record = NMO_ARRAY_DATA(eng_contact_record_t, &eng_physics_of(engine)->records)[r];
+        eng_physics_contacts_t *c = &NMO_ARRAY_DATA(eng_physics_contacts_t, &eng_physics_of(engine)->contacts)[record.contacts];
         eng_contact_group_t *g = &c->groups[record.id];
         double elapsed = now - record.time;
         blk_t block = {engine, c->node};
@@ -383,9 +383,9 @@ static void contacts_process(nmo_engine_t *engine)
 /* A contact data ended: its records dropped */
 static void contacts_stop(nmo_engine_t *engine, int32_t index)
 {
-    eng_physics_of(engine)->contacts.data[index].alive = false;
+    NMO_ARRAY_DATA(eng_physics_contacts_t, &eng_physics_of(engine)->contacts)[index].alive = false;
     for (size_t r = 0; r < eng_physics_of(engine)->records.count;) {
-        if (eng_physics_of(engine)->records.data[r].contacts == index) {
+        if (NMO_ARRAY_DATA(eng_contact_record_t, &eng_physics_of(engine)->records)[r].contacts == index) {
             record_remove(engine, r);
         } else {
             r++;
@@ -407,7 +407,7 @@ static void end_contact_outputs(blk_t *b, eng_physics_contacts_t *contacts)
 static void release_contacts(nmo_engine_t *engine, size_t index, bool pulse_off)
 {
     eng_physics_t *physics = eng_physics_of(engine);
-    eng_physics_contacts_t *contacts = &physics->contacts.data[index];
+    eng_physics_contacts_t *contacts = &NMO_ARRAY_DATA(eng_physics_contacts_t, &physics->contacts)[index];
     clear_world_slot(engine, contacts->node, index);
     if (!contacts->alive) return;
     contacts_stop(engine, (int32_t)index);
@@ -449,7 +449,7 @@ static void clear_buoyancy_installations(nmo_engine_t *engine, nmo_object_id_t e
     const nmo_engine_block_callback_fn callback = eng_physics_of(engine)->callbacks.buoyancy;
     if (callback == NULL) return;
     for (size_t i = 0; i < engine->nodes.count; i++) {
-        const eng_node_t *node = &engine->nodes.data[i];
+        const eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[i];
         if (node->block == NULL || node->block->desc.callback != callback ||
             eng_destroyed(engine, node->id)) continue;
         blk_t block = {engine, (int32_t)i};
@@ -523,7 +523,7 @@ static bool call_buoyancy(nmo_engine_t *engine, eng_physics_call_t *call)
     nmo_object_id_t *body = nmo_engine_block_state(b, sizeof(*body));
     if (body == NULL) return true;
     eng_physics_t *physics = eng_physics_of(engine);
-    void *handle = physics->objects.data[index].handle;
+    void *handle = NMO_ARRAY_DATA(eng_physics_object_t, &physics->objects)[index].handle;
     const nmo_engine_physics_provider_t *provider = eng_physics_provider_of(engine);
     nmo_status_t status = provider != NULL && provider->add_buoyancy != NULL
         ? provider->add_buoyancy(provider->user_data, handle, &buoyancy)
@@ -532,7 +532,7 @@ static bool call_buoyancy(nmo_engine_t *engine, eng_physics_call_t *call)
         set_buoyancy_installation(b, body, target);
     } else if (status == NMO_ERR_CORRUPT && !engine->shutdown_requested) {
         int32_t current = eng_physics_live_object(engine, target);
-        if (current >= 0 && physics->objects.data[current].handle == handle) {
+        if (current >= 0 && NMO_ARRAY_DATA(eng_physics_object_t, &physics->objects)[current].handle == handle) {
             eng_physics_retire_physical_object(engine, physics, target);
         }
     }
@@ -542,7 +542,7 @@ static bool call_buoyancy(nmo_engine_t *engine, eng_physics_call_t *call)
 static void release_physical_object(eng_physics_t *physics, size_t index,
                                     const nmo_engine_physics_provider_t *provider)
 {
-    eng_physics_object_t *record = &physics->objects.data[index];
+    eng_physics_object_t *record = &NMO_ARRAY_DATA(eng_physics_object_t, &physics->objects)[index];
     eng_physics_object_t object = *record;
     physics->objects.count--;
     memmove(record, record + 1, (physics->objects.count - index) * sizeof(*record));
@@ -562,13 +562,13 @@ static void finish_resource_releases(nmo_engine_t *engine, eng_physics_t *physic
     while (physics->releases_pending) {
         physics->releases_pending = false;
         for (size_t i = 0; i < physics->constraints.count; i++) {
-            if (physics->constraints.data[i].release_pending) {
-                eng_physics_release_constraint(&physics->constraints.data[i], eng_physics_provider_of(engine));
+            if (NMO_ARRAY_DATA(eng_physics_constraint_t, &physics->constraints)[i].release_pending) {
+                eng_physics_release_constraint(&NMO_ARRAY_DATA(eng_physics_constraint_t, &physics->constraints)[i], eng_physics_provider_of(engine));
             }
         }
         /* A release callback can retire another body and its constraints. */
         for (size_t i = 0; i < physics->objects.count && !physics->releases_pending;) {
-            const eng_physics_object_t *object = &physics->objects.data[i];
+            const eng_physics_object_t *object = &NMO_ARRAY_DATA(eng_physics_object_t, &physics->objects)[i];
             if (object->retiring) {
                 release_physical_object(physics, i, eng_physics_provider_of(engine));
             } else {
@@ -604,23 +604,23 @@ static void retire_physical_bindings(nmo_engine_t *engine, eng_physics_t *physic
     const size_t listeners = physics->listeners.count;
     const size_t contacts = physics->contacts.count;
     for (size_t i = 0; i < constraints; i++) {
-        const eng_physics_constraint_t record = physics->constraints.data[i];
+        const eng_physics_constraint_t record = NMO_ARRAY_DATA(eng_physics_constraint_t, &physics->constraints)[i];
         if (!record.alive || record.release_pending) continue;
         if (record.desc.object1 == entity || record.desc.object2 == entity ||
             physics_binding_matches(engine, record.node, entity, record.desc.kind != NMO_ENGINE_PHYSICS_FORCE)) {
             clear_world_slot(engine, record.node, i);
-            physics->constraints.data[i].release_pending = true;
+            NMO_ARRAY_DATA(eng_physics_constraint_t, &physics->constraints)[i].release_pending = true;
         }
     }
     for (size_t i = 0; i < listeners; i++) {
-        const eng_physics_listener_t listener = physics->listeners.data[i];
+        const eng_physics_listener_t listener = NMO_ARRAY_DATA(eng_physics_listener_t, &physics->listeners)[i];
         if (listener.alive &&
             (listener.entity == entity || physics_binding_matches(engine, listener.node, entity, false))) {
             release_collision_listener(engine, i);
         }
     }
     for (size_t i = 0; i < contacts; i++) {
-        const eng_physics_contacts_t contact = physics->contacts.data[i];
+        const eng_physics_contacts_t contact = NMO_ARRAY_DATA(eng_physics_contacts_t, &physics->contacts)[i];
         if (!contact.alive) continue;
         const bool current_binding = physics_binding_matches(engine, contact.node, entity, false);
         if (contact.entity == entity || current_binding) {
@@ -639,8 +639,8 @@ void eng_physics_retire_physical_object(nmo_engine_t *engine, eng_physics_t *phy
 {
     if (physics->resetting) return;
     int32_t index = eng_physics_object_index(engine, entity);
-    if (index < 0 || physics->objects.data[index].retiring) return;
-    physics->objects.data[index].retiring = true;
+    if (index < 0 || NMO_ARRAY_DATA(eng_physics_object_t, &physics->objects)[index].retiring) return;
+    NMO_ARRAY_DATA(eng_physics_object_t, &physics->objects)[index].retiring = true;
     physics->releases_pending = true;
     retire_physical_bindings(engine, physics, entity);
     clear_buoyancy_installations(engine, entity);
@@ -668,21 +668,21 @@ void eng_physics_reset_world(nmo_engine_t *engine, eng_physics_world_reset_t mod
     eng_physics_clear_calls(physics, 0);
     clear_buoyancy_installations(engine, 0);
     for (size_t i = 0; i < physics->constraints.count; i++) {
-        clear_world_slot(engine, physics->constraints.data[i].node, i);
+        clear_world_slot(engine, NMO_ARRAY_DATA(eng_physics_constraint_t, &physics->constraints)[i].node, i);
     }
     for (size_t i = 0; i < physics->listeners.count; i++) {
-        clear_world_slot(engine, physics->listeners.data[i].node, i);
+        clear_world_slot(engine, NMO_ARRAY_DATA(eng_physics_listener_t, &physics->listeners)[i].node, i);
     }
     if (provider != NULL && provider->listen != NULL) {
         for (size_t i = 0; i < physics->objects.count; i++) {
-            const eng_physics_object_t *object = &physics->objects.data[i];
+            const eng_physics_object_t *object = &NMO_ARRAY_DATA(eng_physics_object_t, &physics->objects)[i];
             if (object->listening) {
                 provider->listen(provider->user_data, object->handle, false);
             }
         }
     }
     for (size_t i = 0; i < physics->contacts.count; i++) {
-        eng_physics_contacts_t *contacts = &physics->contacts.data[i];
+        eng_physics_contacts_t *contacts = &NMO_ARRAY_DATA(eng_physics_contacts_t, &physics->contacts)[i];
         clear_world_slot(engine, contacts->node, i);
         blk_t block = {engine, contacts->node};
         if (contacts->alive && nmo_world_has(engine->world, nmo_engine_block_id(&block))) {
@@ -704,11 +704,11 @@ void eng_physics_reset_world(nmo_engine_t *engine, eng_physics_world_reset_t mod
         }
     }
     for (size_t i = 0; i < physics->constraints.count; i++) {
-        eng_physics_release_constraint(&physics->constraints.data[i], provider);
+        eng_physics_release_constraint(&NMO_ARRAY_DATA(eng_physics_constraint_t, &physics->constraints)[i], provider);
     }
     physics->constraints.count = 0;
     for (size_t i = 0; i < physics->objects.count; i++) {
-        eng_physics_object_t *object = &physics->objects.data[i];
+        eng_physics_object_t *object = &NMO_ARRAY_DATA(eng_physics_object_t, &physics->objects)[i];
         if (provider != NULL && provider->destroy_object != NULL) {
             provider->destroy_object(provider->user_data, object->handle);
         }
@@ -858,7 +858,7 @@ static void remember_simulated_pose(void *user, nmo_object_id_t entity, const en
     nmo_engine_t *engine = user;
     const int32_t index = eng_physics_live_object(engine, entity);
     if (index < 0) return;
-    eng_physics_object_t *object = &eng_physics_of(engine)->objects.data[index];
+    eng_physics_object_t *object = &NMO_ARRAY_DATA(eng_physics_object_t, &eng_physics_of(engine)->objects)[index];
     if (!known_core_center(object)) return;
     remember_fallback_pose(object, matrix, engine->frame + 1u);
 }
@@ -1014,7 +1014,7 @@ int nmo_engine_physics_create_body(nmo_engine_block_t *b, nmo_engine_physics_obj
         }
     }
     eng_physics_object_t *object = NULL;
-    if (!valid_shape || !PHYSICS_PUSH(physics, physics->objects, object)) {
+    if (!valid_shape || !NMO_ARRAY_PUSH(&physics->objects, physics->allocator, object)) {
         nmo_free(physics->allocator, meshes);
         nmo_free(physics->allocator, spheres);
         return valid_shape ? NMO_ENGINE_BR_GENERICERROR : -1; /* CKERR_INVALIDPARAMETER */
@@ -1028,9 +1028,8 @@ int nmo_engine_physics_create_body(nmo_engine_block_t *b, nmo_engine_physics_obj
     char *cache_name = NULL;
     if (remember_surface) {
         cache_name = nmo_strdup(physics->allocator, surface);
-        if (!nmo_reserve_items(physics->allocator, (void **)&physics->surfaces.data,
-                               physics->surfaces.count, &physics->surfaces.capacity,
-                               physics->surfaces.count + 1u, sizeof(*physics->surfaces.data))) {
+        if (!NMO_ARRAY_RESERVE(char *, &physics->surfaces, physics->surfaces.count + 1u,
+                               physics->allocator)) {
             nmo_free(physics->allocator, cache_name);
             cache_name = NULL;
         }
@@ -1067,7 +1066,7 @@ int nmo_engine_physics_create_body(nmo_engine_block_t *b, nmo_engine_physics_obj
             return -1; /* CKERR_INVALIDPARAMETER */
         }
     }
-    if (cache_name != NULL) physics->surfaces.data[physics->surfaces.count++] = cache_name;
+    if (cache_name != NULL) NMO_ARRAY_DATA(char *, &physics->surfaces)[physics->surfaces.count++] = cache_name;
     return NMO_ENGINE_BR_OK;
 }
 
@@ -1234,18 +1233,18 @@ bool nmo_engine_physics_apply_impulse(nmo_engine_block_t *b, nmo_object_id_t tar
     eng_physics_t *physics = eng_physics_of(engine);
     const float magnitude = constant ? inputs->magnitude * physics->physics_delta : inputs->magnitude;
     int32_t index = eng_physics_profiled_object(b, target);
-    if (index < 0 || physics->objects.data[index].desc.fixed) return false;
+    if (index < 0 || NMO_ARRAY_DATA(eng_physics_object_t, &physics->objects)[index].desc.fixed) return false;
 
     const nmo_engine_physics_provider_t *provider = eng_physics_provider_of(engine);
     if (provider != NULL) {
-        void *handle = physics->objects.data[index].handle;
+        void *handle = NMO_ARRAY_DATA(eng_physics_object_t, &physics->objects)[index].handle;
         physics->provider_callbacks++;
         if (provider->wake_up != NULL) {
             provider->wake_up(provider->user_data, handle);
             index = eng_physics_live_object(engine, target);
         }
-        if (impulse_world_active(engine) && index >= 0 && physics->objects.data[index].handle == handle) {
-            dispatch_impulse(engine, provider, &physics->objects.data[index], inputs, two_points, magnitude);
+        if (impulse_world_active(engine) && index >= 0 && NMO_ARRAY_DATA(eng_physics_object_t, &physics->objects)[index].handle == handle) {
+            dispatch_impulse(engine, provider, &NMO_ARRAY_DATA(eng_physics_object_t, &physics->objects)[index], inputs, two_points, magnitude);
         }
         physics->provider_callbacks--;
         if (engine->shutdown_requested) return false;

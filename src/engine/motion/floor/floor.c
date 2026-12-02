@@ -31,7 +31,7 @@ typedef struct eng_floors {
     /* Floor Manager Setup's cache settings; the DLL fills its cache but never reads it */
     int32_t cache_size;
     float cache_threshold;
-    ENG_VEC(eng_floor_edges_t) edges;
+    nmo_array_t /* eng_floor_edges_t */ edges;
 } eng_floors_t;
 
 static inline eng_floors_t *floors_state(const nmo_engine_t *engine)
@@ -55,15 +55,15 @@ static void free_floors(nmo_engine_t *engine, void *manager_state)
     eng_floors_t *floors = (eng_floors_t *)manager_state;
     if (floors == NULL) return;
     for (size_t i = 0; i < floors->edges.count; i++) {
-        eng_storage_free(engine->world_allocator, floors->edges.data[i].edges);
+        eng_storage_free(engine->world_allocator, NMO_ARRAY_DATA(eng_floor_edges_t, &floors->edges)[i].edges);
     }
-    eng_storage_free(engine->world_allocator, floors->edges.data);
+    nmo_array_dispose(&floors->edges);
 }
 
 int32_t eng_floor_attribute(const nmo_engine_t *engine)
 {
     for (size_t t = 0; t < engine->attributes.types.count; t++) {
-        const eng_attribute_type_t *type = &engine->attributes.types.data[t];
+        const eng_attribute_type_t *type = &NMO_ARRAY_DATA(eng_attribute_type_t, &engine->attributes.types)[t];
         if (type->present && type->name != NULL && strcmp(type->name, "Floor") == 0) {
             return (int32_t)t;
         }
@@ -571,12 +571,12 @@ static const eng_floor_edges_t *floor_edges(nmo_engine_t *engine, int32_t floor,
     eng_floors_t *floors = floors_state(engine);
     if (floors == NULL) return NULL;
     for (size_t i = 0; i < floors->edges.count; i++) {
-        if (floors->edges.data[i].mesh == mesh_id) {
-            return &floors->edges.data[i];
+        if (NMO_ARRAY_DATA(eng_floor_edges_t, &floors->edges)[i].mesh == mesh_id) {
+            return &NMO_ARRAY_DATA(eng_floor_edges_t, &floors->edges)[i];
         }
     }
     eng_floor_edges_t *edges = NULL;
-    if (!ENG_RUNTIME_PUSH(engine, floors->edges, edges)) {
+    if (!NMO_ARRAY_PUSH(&floors->edges, engine->world_allocator, edges)) {
         return NULL;
     }
     memset(edges, 0, sizeof(*edges));

@@ -28,12 +28,12 @@ typedef struct eng_sprite_text_owned {
 } eng_sprite_text_owned_t;
 
 typedef struct eng_entities2d {
-    ENG_VEC(eng_2d_extents_t) extents;
+    nmo_array_t /* eng_2d_extents_t */ extents;
     eng_map_t extents_map;
     /* The texts CKSpriteText::SetText gave sprite texts at run time, which their world states
        point at: the module owns them so that each new text frees the one before (the world's
        arena frees nothing before the world goes) */
-    ENG_VEC(eng_sprite_text_owned_t) sprite_texts;
+    nmo_array_t /* eng_sprite_text_owned_t */ sprite_texts;
 } eng_entities2d_t;
 
 static inline eng_entities2d_t *entities2d_state(const nmo_engine_t *engine)
@@ -134,9 +134,9 @@ static eng_2d_extents_t *extents_slot(nmo_engine_t *engine, nmo_object_id_t id)
     eng_entities2d_t *entities = entities2d_state(engine);
     if (entities == NULL) return NULL;
     int32_t at = eng_map_get(&entities->extents_map, id);
-    if (at >= 0) return &entities->extents.data[at];
+    if (at >= 0) return &NMO_ARRAY_DATA(eng_2d_extents_t, &entities->extents)[at];
     eng_2d_extents_t *slot = NULL;
-    if (!ENG_RUNTIME_PUSH(engine, entities->extents, slot)) return NULL;
+    if (!NMO_ARRAY_PUSH(&entities->extents, engine->world_allocator, slot)) return NULL;
     *slot = (eng_2d_extents_t){.id = id};
     if (!eng_map_put(&entities->extents_map, id, (int32_t)entities->extents.count - 1)) {
         entities->extents.count--;
@@ -150,7 +150,7 @@ nmo_rect_t eng_2d_extents(const nmo_engine_t *engine, nmo_object_id_t id)
     const eng_entities2d_t *entities = entities2d_state(engine);
     if (entities == NULL) return (nmo_rect_t){0};
     int32_t at = eng_map_get(&entities->extents_map, id);
-    return at >= 0 ? entities->extents.data[at].extents : (nmo_rect_t){0};
+    return at >= 0 ? NMO_ARRAY_DATA(eng_2d_extents_t, &entities->extents)[at].extents : (nmo_rect_t){0};
 }
 
 const char *eng_sprite_text_get(const nmo_engine_t *engine, nmo_object_id_t id)
@@ -172,12 +172,12 @@ bool eng_sprite_text_set(nmo_engine_t *engine, nmo_object_id_t id, const char *t
     }
     eng_sprite_text_owned_t *owned = NULL;
     for (size_t i = 0; i < entities->sprite_texts.count && owned == NULL; i++) {
-        if (entities->sprite_texts.data[i].id == id) {
-            owned = &entities->sprite_texts.data[i];
+        if (NMO_ARRAY_DATA(eng_sprite_text_owned_t, &entities->sprite_texts)[i].id == id) {
+            owned = &NMO_ARRAY_DATA(eng_sprite_text_owned_t, &entities->sprite_texts)[i];
         }
     }
     if (owned == NULL) {
-        if (!ENG_RUNTIME_PUSH(engine, entities->sprite_texts, owned)) {
+        if (!NMO_ARRAY_PUSH(&entities->sprite_texts, engine->world_allocator, owned)) {
             return false;
         }
         owned->id = id;
@@ -617,7 +617,7 @@ static void eng_render_2d(nmo_engine_t *engine, const render_nodes_t *nodes, siz
     const nmo_rect_t extents = eng_2d_extents(engine, id);
     const eng_entities2d_t *entities = entities2d_state(engine);
     int32_t at = entities != NULL ? eng_map_get(&entities->extents_map, id) : -1;
-    const nmo_rect_t source = at >= 0 ? entities->extents.data[at].source_extents : (nmo_rect_t){0};
+    const nmo_rect_t source = at >= 0 ? NMO_ARRAY_DATA(eng_2d_extents_t, &entities->extents)[at].source_extents : (nmo_rect_t){0};
     nmo_object_id_t material = eng_2d_material(engine, id);
     nmo_engine_draw_t *draw = NULL;
     if (sprite != NULL) {
@@ -795,12 +795,12 @@ static void free_entities2d(nmo_engine_t *engine, void *manager_state)
 {
     eng_entities2d_t *entities = (eng_entities2d_t *)manager_state;
     if (entities == NULL) return;
-    eng_storage_free(engine->world_allocator, entities->extents.data);
+    nmo_array_dispose(&entities->extents);
     eng_map_release(&entities->extents_map);
     for (size_t i = 0; i < entities->sprite_texts.count; i++) {
-        eng_storage_free(engine->world_allocator, entities->sprite_texts.data[i].text);
+        eng_storage_free(engine->world_allocator, NMO_ARRAY_DATA(eng_sprite_text_owned_t, &entities->sprite_texts)[i].text);
     }
-    eng_storage_free(engine->world_allocator, entities->sprite_texts.data);
+    nmo_array_dispose(&entities->sprite_texts);
 }
 
 const eng_manager_desc_t eng_entities2d_desc = {

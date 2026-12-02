@@ -29,7 +29,7 @@ static int32_t floor_setting(nmo_engine_t *engine, const eng_attribute_t *attrib
     const eng_module_t *module = eng_module_of(engine, attribute->object, NULL);
     nmo_object_id_t id = module != NULL ? eng_module_id(module, local) : 0;
     int32_t param = eng_map_get(&engine->param_map, id);
-    if (param >= 0) return eng_param_read_int(engine, &engine->params.data[param]);
+    if (param >= 0) return eng_param_read_int(engine, &NMO_ARRAY_DATA(eng_param_t, &engine->params)[param]);
     nmo_object_id_t holder = 0;
     const nmo_parameter_state_t *state = eng_parameter_saved_state(engine, id, &module, &holder);
     uint8_t *bytes = NULL;
@@ -79,7 +79,7 @@ void nmo_engine_character_move_to_floor(nmo_engine_t *engine, nmo_object_id_t ow
     eng_attr_iter_t it = eng_attr_iter_init(engine);
     for (const eng_attribute_t *attribute; (attribute = eng_attr_iter_next(&it)) != NULL;) {
         if (attribute->type < 0 || (size_t)attribute->type >= engine->attributes.types.count) continue;
-        const eng_attribute_type_t *type = &engine->attributes.types.data[attribute->type];
+        const eng_attribute_type_t *type = &NMO_ARRAY_DATA(eng_attribute_type_t, &engine->attributes.types)[attribute->type];
         if (!type->present || type->name == NULL || strcmp(type->name, "Floor") != 0) continue;
         int32_t floor = eng_entity_index(engine, attribute->object);
         float height;

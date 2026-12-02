@@ -5,7 +5,7 @@
 void eng_visuals_draw_filters(nmo_engine_t *engine, const visuals_t *visuals, float width, float height)
 {
     for (size_t i = 0; i < visuals->filters.count; i++) {
-        nmo_engine_block_t handle = {engine, visuals->filters.data[i]};
+        nmo_engine_block_t handle = {engine, NMO_ARRAY_DATA(int32_t, &visuals->filters)[i]};
         blk_t *b = &handle;
         const nmo_engine_screen_filter_ports_t *ports = &eng_visuals_state(engine)->ports.screen_filter;
         float color[4] = {1.0f, 1.0f, 1.0f, 0.5f};

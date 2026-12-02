@@ -14,12 +14,12 @@ static visuals_marks_t *mark_system(nmo_engine_t *engine, int32_t node)
 {
     visuals_t *visuals = eng_visuals_state(engine);
     for (size_t i = 0; i < visuals->mark_systems.count; i++) {
-        if (visuals->mark_systems.data[i].node == node) {
-            return &visuals->mark_systems.data[i];
+        if (NMO_ARRAY_DATA(visuals_marks_t, &visuals->mark_systems)[i].node == node) {
+            return &NMO_ARRAY_DATA(visuals_marks_t, &visuals->mark_systems)[i];
         }
     }
     visuals_marks_t *marks = NULL;
-    if (!ENG_RUNTIME_PUSH(engine, visuals->mark_systems, marks)) {
+    if (!NMO_ARRAY_PUSH(&visuals->mark_systems, engine->world_allocator, marks)) {
         return NULL;
     }
     memset(marks, 0, sizeof(*marks));
@@ -54,12 +54,12 @@ static void marks_check_size(nmo_engine_t *engine, visuals_marks_t *marks, int32
 static int32_t marks_list(nmo_engine_t *engine, visuals_marks_t *marks, nmo_object_id_t material)
 {
     for (size_t i = 0; i < marks->lists.count; i++) {
-        if (marks->lists.data[i].material == material) {
+        if (NMO_ARRAY_DATA(visuals_mark_list_t, &marks->lists)[i].material == material) {
             return (int32_t)i;
         }
     }
     visuals_mark_list_t *list = NULL;
-    if (!ENG_RUNTIME_PUSH(engine, marks->lists, list)) {
+    if (!NMO_ARRAY_PUSH(&marks->lists, engine->world_allocator, list)) {
         return -1;
     }
     *list = (visuals_mark_list_t){material, -1, -1};
@@ -123,7 +123,7 @@ static void marks_add_single(nmo_engine_t *engine, visuals_marks_t *marks, eng_v
     int32_t m = marks->free;
     marks->free = marks->pool[m].next;
     marks->count++;
-    marks_add_new(marks, &marks->lists.data[l], m);
+    marks_add_new(marks, &NMO_ARRAY_DATA(visuals_mark_list_t, &marks->lists)[l], m);
     visuals_mark_t *mark = &marks->pool[m];
     mark->entity = ref;
     int32_t index = ref != 0 ? eng_entity_index(engine, ref) : -1;
@@ -180,7 +180,7 @@ static void marks_add_band(nmo_engine_t *engine, visuals_marks_t *marks, eng_vec
     if (l < 0) {
         return;
     }
-    int32_t old = marks->lists.data[l].first;
+    int32_t old = NMO_ARRAY_DATA(visuals_mark_list_t, &marks->lists)[l].first;
     bool first = true, second = false;
     eng_vector_t last_position = {0.0f, 0.0f, 0.0f};
     if (old >= 0 && (marks->pool[old].mode & MARK_STYLE) != MARK_BAND_END) {
@@ -200,12 +200,12 @@ static void marks_add_band(nmo_engine_t *engine, visuals_marks_t *marks, eng_vec
         marks->free = marks->pool[m].next;
         marks->count++;
     } else {
-        m = marks_free_last(marks, &marks->lists.data[l]);
+        m = marks_free_last(marks, &NMO_ARRAY_DATA(visuals_mark_list_t, &marks->lists)[l]);
         if (m < 0) {
             return;
         }
     }
-    marks_add_new(marks, &marks->lists.data[l], m);
+    marks_add_new(marks, &NMO_ARRAY_DATA(visuals_mark_list_t, &marks->lists)[l], m);
     visuals_mark_t *mark = &marks->pool[m];
     float half = size * 0.5f;
     eng_vector_t dir = first ? vec_xyz(0.0f, 1.0f, 0.0f) : vec_normalized(vec_sub(point, last_position));
@@ -237,7 +237,7 @@ static void marks_add_band(nmo_engine_t *engine, visuals_marks_t *marks, eng_vec
 static void marks_update(visuals_marks_t *marks, float delta)
 {
     for (size_t l = 0; l < marks->lists.count;) {
-        visuals_mark_list_t *list = &marks->lists.data[l];
+        visuals_mark_list_t *list = &NMO_ARRAY_DATA(visuals_mark_list_t, &marks->lists)[l];
         int32_t m = list->first;
         while (m >= 0) {
             visuals_mark_t *mark = &marks->pool[m];
@@ -302,7 +302,7 @@ void eng_visuals_draw_marks(nmo_engine_t *engine, const visuals_callback_t *call
     eng_matrix_t identity;
     eng_matrix_identity(&identity);
     for (size_t l = 0; vertices != NULL && colors != NULL && indices != NULL && l < marks->lists.count; l++) {
-        const visuals_mark_list_t *list = &marks->lists.data[l];
+        const visuals_mark_list_t *list = &NMO_ARRAY_DATA(visuals_mark_list_t, &marks->lists)[l];
         int32_t vertex_count = 0, index_count = 0;
         for (int32_t m = list->first; m >= 0; m = marks->pool[m].next) {
             visuals_mark_t *mark = &marks->pool[m];

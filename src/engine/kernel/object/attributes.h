@@ -35,11 +35,11 @@ typedef struct eng_attribute {
 } eng_attribute_t;
 
 typedef struct eng_object_attributes {
-    ENG_VEC(eng_attribute_t) items;
+    nmo_array_t /* eng_attribute_t */ items;
 } eng_object_attributes_t;
 
 typedef struct eng_attributes {
-    ENG_VEC(eng_attribute_type_t) types;
+    nmo_array_t /* eng_attribute_type_t */ types;
     nmo_component_id_t object_cid;
 } eng_attributes_t;
 

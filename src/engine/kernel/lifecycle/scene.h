@@ -45,7 +45,7 @@ typedef struct eng_ic {
 
 /* A scene's initial conditions, independent of Save State handles. */
 typedef struct eng_ics {
-    ENG_VEC(eng_ic_t) list;
+    nmo_array_t /* eng_ic_t */ list;
     eng_map_t map; /* object -> index in list */
 } eng_ics_t;
 
@@ -57,7 +57,7 @@ typedef struct eng_scene_member {
 
 struct eng_scene {
     nmo_object_id_t id;
-    ENG_VEC(eng_scene_member_t) members;
+    nmo_array_t /* eng_scene_member_t */ members;
     eng_map_t objects;
     eng_ics_t ics;
     uint32_t environment_settings, background_color, ambient_color, fog_color;
@@ -115,7 +115,7 @@ typedef struct eng_retired_parameter_value {
 /* CKObjectManager's dynamic objects and deferred deletions */
 typedef struct eng_dynamic {
     /* The objects created or loaded as dynamic (CK_OBJECTCREATION_DYNAMIC), in that order */
-    ENG_VEC(nmo_object_id_t) objects;
+    nmo_array_t /* nmo_object_id_t */ objects;
     const nmo_object_id_t *deleting_ids;
     size_t deleting_count;
     bool delete_all; /* DeleteAllDynamicObjects, done at the end of the frame */
@@ -126,7 +126,7 @@ typedef struct eng_dynamic {
     bool removed_attribute_parameter;
     eng_delete_request_t *first_deferred;
     eng_delete_request_t *last_deferred;
-    ENG_VEC(eng_retired_parameter_value_t) retired_values;
+    nmo_array_t /* eng_retired_parameter_value_t */ retired_values;
 } eng_dynamic_t;
 
 /* kernel/lifecycle/run.c */

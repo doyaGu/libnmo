@@ -88,8 +88,6 @@ static inline bool nmo_reserve_items(nmo_allocator_t *allocator, void **data, si
     return true;
 }
 
-#define NMO_VEC(type) struct { type *data; size_t count; size_t capacity; }
-
 /* Nullable-allocator growable buffer: uses `storage` when non-NULL, C heap when NULL. */
 static inline bool nmo_storage_reserve(nmo_allocator_t *storage, void **data, size_t *capacity,
                                        size_t needed, size_t item_size)
@@ -97,15 +95,6 @@ static inline bool nmo_storage_reserve(nmo_allocator_t *storage, void **data, si
     return capacity != NULL &&
            nmo_reserve_items(storage, data, *capacity, capacity, needed, item_size);
 }
-
-#define NMO_STORAGE_PUSH(storage, v, slot)                                                    \
-    ((v).count < SIZE_MAX &&                                                                  \
-     nmo_reserve_items((storage), (void **)&(v).data, (v).count, &(v).capacity,               \
-                       (v).count + 1u, sizeof(*(v).data))                                     \
-         ? ((slot) = &(v).data[(v).count++], memset((slot), 0, sizeof(*(slot))), true)        \
-         : false)
-
-#define NMO_VEC_PUSH(vec, out_item) NMO_STORAGE_PUSH(NULL, vec, out_item)
 
 static inline void nmo_storage_free(nmo_allocator_t *storage, void *data)
 {

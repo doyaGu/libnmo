@@ -7,6 +7,7 @@
 #define ENG_KERNEL_BASE_BASE_H
 
 #include "core/nmo_allocator.h"
+#include "core/nmo_array.h"
 #include "core/nmo_hash_table.h"
 #include "core/nmo_math.h"
 #include "core/nmo_utils.h"
@@ -32,14 +33,6 @@ typedef struct eng_object_kind eng_object_kind_t;
 typedef struct eng_scene eng_scene_t;
 typedef struct eng_dependencies eng_dependencies_t;
 typedef struct eng_lifecycle_services eng_lifecycle_services_t;
-
-#define ENG_VEC(type) NMO_VEC(type)
-#define ENG_VEC_PUSH(vec, out_item) NMO_VEC_PUSH(vec, out_item)
-
-static inline bool eng_vec_reserve(void **data, size_t *capacity, size_t needed, size_t item_size)
-{
-    return nmo_storage_reserve(NULL, data, capacity, needed, item_size);
-}
 
 /* Object ID -> index, backed lazily by nmo_hash_table_t (kernel/base/map.c) */
 typedef struct eng_map {

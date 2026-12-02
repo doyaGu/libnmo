@@ -213,7 +213,7 @@ nmo_status_t eng_qop_get_portals(nmo_engine_t *engine, eng_param_t *src1, eng_pa
         return NMO_ERR_NOMEM;
     }
     for (size_t i = 0; i < links->count; i++) {
-        ids[i] = (uint32_t)links->data[i].portal;
+        ids[i] = (uint32_t)NMO_ARRAY_DATA(eng_portal_link_t, links)[i].portal;
     }
     nmo_status_t status = write_ids(engine, out, ids, links->count);
     free(ids);
@@ -236,8 +236,8 @@ nmo_status_t eng_qop_get_portals_between(nmo_engine_t *engine, eng_param_t *src1
     }
     size_t count = 0;
     for (size_t i = 0; i < links->count; i++) {
-        if (links->data[i].place == other && links->data[i].portal != 0) {
-            ids[count++] = (uint32_t)links->data[i].portal;
+        if (NMO_ARRAY_DATA(eng_portal_link_t, links)[i].place == other && NMO_ARRAY_DATA(eng_portal_link_t, links)[i].portal != 0) {
+            ids[count++] = (uint32_t)NMO_ARRAY_DATA(eng_portal_link_t, links)[i].portal;
         }
     }
     nmo_status_t status = write_ids(engine, out, ids, count);
@@ -642,8 +642,8 @@ nmo_status_t eng_qop_get_place_portal(nmo_engine_t *engine, eng_param_t *src1,
     const eng_portal_list_t *links =
         other != 0 && nmo_world_has(engine->world, other) && place != 0 ? eng_place_portals(engine, place) : NULL;
     for (size_t i = 0; links != NULL && i < links->count; i++) {
-        if (links->data[i].place == other) {
-            return write_u32(engine, out, links->data[i].portal);
+        if (NMO_ARRAY_DATA(eng_portal_link_t, links)[i].place == other) {
+            return write_u32(engine, out, NMO_ARRAY_DATA(eng_portal_link_t, links)[i].portal);
         }
     }
     return write_u32(engine, out, 0u);

@@ -74,7 +74,7 @@ static void same_curve(nmo_engine_t *engine, nmo_object_id_t actual, nmo_object_
 
 static bool dynamic(const nmo_engine_t *engine, nmo_object_id_t id)
 {
-    for (size_t i = 0; i < engine->dynamic.objects.count; i++) if (engine->dynamic.objects.data[i] == id) return true;
+    for (size_t i = 0; i < engine->dynamic.objects.count; i++) if (NMO_ARRAY_DATA(nmo_object_id_t, &engine->dynamic.objects)[i] == id) return true;
     return false;
 }
 

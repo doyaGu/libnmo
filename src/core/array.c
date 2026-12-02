@@ -153,37 +153,9 @@ void nmo_array_set_lifecycle(nmo_array_t *array,
     array->lifecycle = lifecycle;
 }
 
-nmo_status_t nmo_array_init(nmo_array_t *array,
-                             size_t element_size,
-                             size_t initial_capacity,
-                             const nmo_allocator_t *allocator) {
-    if (!array || element_size == 0) {
-        NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR, "Invalid array init arguments");
-    }
-
-    array->data = NULL;
-    array->count = 0;
-    array->capacity = 0;
-    array->element_size = element_size;
-    array->allocator = allocator ? *allocator : nmo_allocator_default();
-    array->lifecycle = NULL;
-
-    if (initial_capacity > 0) {
-        return nmo_array_reserve(array, initial_capacity);
-    }
-
-    NMO_RETURN_OK();
-}
-
-nmo_status_t nmo_array_reserve(nmo_array_t *array, size_t capacity) {
-    if (!array) {
-        NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR, "Invalid array argument");
-    }
-
-    /* Allocator is always available (default if not set) */
-
+static nmo_status_t array_reserve_raw(nmo_array_t *array, size_t capacity) {
     if (capacity <= array->capacity) {
-        NMO_RETURN_OK(); // Already have enough capacity
+        return NMO_OK;
     }
 
     size_t new_size = 0;
@@ -208,7 +180,110 @@ nmo_status_t nmo_array_reserve(nmo_array_t *array, size_t capacity) {
 
     array->data = new_data;
     array->capacity = capacity;
+    return NMO_OK;
+}
 
+static nmo_status_t array_ensure_space_raw(nmo_array_t *array, size_t additional) {
+    if (array->element_size == 0) {
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR, "Array has no element size");
+    }
+    if (additional == 0 ||
+        (array->count <= array->capacity && additional <= array->capacity - array->count)) {
+        return NMO_OK;
+    }
+    size_t required;
+    if (!nmo_array_checked_count(array->count, additional, array->element_size, &required)) {
+        NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR, "array size overflow");
+    }
+    size_t new_capacity = nmo_array_growth_capacity(array->capacity ? array->capacity : 4u,
+                                                    required, array->element_size);
+    return array_reserve_raw(array, new_capacity);
+}
+
+nmo_status_t nmo_array_init(nmo_array_t *array,
+                             size_t element_size,
+                             size_t initial_capacity,
+                             const nmo_allocator_t *allocator) {
+    if (!array || element_size == 0) {
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR, "Invalid array init arguments");
+    }
+
+    array->data = NULL;
+    array->count = 0;
+    array->capacity = 0;
+    array->element_size = element_size;
+    array->allocator = allocator ? *allocator : nmo_allocator_default();
+    array->lifecycle = NULL;
+
+    if (initial_capacity > 0) {
+        NMO_RETURN_IF_ERROR(array_reserve_raw(array, initial_capacity));
+    }
+
+    NMO_RETURN_OK();
+}
+
+nmo_status_t nmo_array_grow_capacity(nmo_array_t *array,
+                                   size_t element_size,
+                                   size_t needed_capacity,
+                                   const nmo_allocator_t *allocator) {
+    if (!array || element_size == 0) {
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
+                         "Invalid array grow arguments");
+    }
+    if (array->element_size == 0) {
+        if (array->data != NULL || array->count != 0 || array->capacity != 0) {
+            NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
+                             "Invalid uninitialized array state");
+        }
+    } else if (array->element_size != element_size) {
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
+                         "Array element size mismatch");
+    }
+
+    const int was_uninit = (array->element_size == 0);
+    const nmo_allocator_t prev_allocator = array->allocator;
+    if (was_uninit) {
+        array->element_size = element_size;
+        array->allocator = allocator ? *allocator : nmo_allocator_default();
+        array->lifecycle = NULL;
+    } else if (array->data == NULL && allocator != NULL) {
+        array->allocator = *allocator;
+    } else if (array->data == NULL && array->allocator.alloc == NULL) {
+        array->allocator = nmo_allocator_default();
+    }
+
+    if (needed_capacity > array->capacity) {
+        if (needed_capacity > SIZE_MAX / element_size) {
+            if (was_uninit) {
+                array->element_size = 0;
+                array->allocator = prev_allocator;
+            } else if (array->data == NULL) {
+                array->allocator = prev_allocator;
+            }
+            NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR, "array size overflow");
+        }
+        size_t next = nmo_array_growth_capacity(array->capacity ? array->capacity : 8u,
+                                                needed_capacity, element_size);
+        nmo_status_t status = array_reserve_raw(array, next);
+        if (status != NMO_OK) {
+            if (was_uninit) {
+                array->element_size = 0;
+                array->allocator = prev_allocator;
+            } else if (array->data == NULL) {
+                array->allocator = prev_allocator;
+            }
+            return status;
+        }
+    }
+    NMO_RETURN_OK();
+}
+
+nmo_status_t nmo_array_reserve(nmo_array_t *array, size_t capacity) {
+    if (!array) {
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR, "Invalid array argument");
+    }
+
+    NMO_RETURN_IF_ERROR(array_reserve_raw(array, capacity));
     NMO_RETURN_OK();
 }
 
@@ -217,22 +292,8 @@ nmo_status_t nmo_array_ensure_space(nmo_array_t *array, size_t additional) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR, "Invalid array argument");
     }
 
-    if (additional == 0) {
-        NMO_RETURN_OK();
-    }
-    if (array->element_size == 0) {
-        NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR, "Array has no element size");
-    }
-    size_t required;
-    if (!nmo_array_checked_count(array->count, additional, array->element_size, &required)) {
-        NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR, "array size overflow");
-    }
-    if (required <= array->capacity) {
-        NMO_RETURN_OK();
-    }
-    size_t new_capacity = nmo_array_growth_capacity(array->capacity ? array->capacity : 4u,
-                                                    required, array->element_size);
-    return nmo_array_reserve(array, new_capacity);
+    NMO_RETURN_IF_ERROR(array_ensure_space_raw(array, additional));
+    NMO_RETURN_OK();
 }
 
 nmo_status_t nmo_array_append(nmo_array_t *array, const void *element) {
@@ -240,10 +301,7 @@ nmo_status_t nmo_array_append(nmo_array_t *array, const void *element) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR, "Invalid array append arguments");
     }
 
-    nmo_status_t result = nmo_array_ensure_space(array, 1);
-    if (result != NMO_OK) {
-        return result;
-    }
+    NMO_RETURN_IF_ERROR(array_ensure_space_raw(array, 1));
 
     uint8_t *dest = (uint8_t *)array->data + (array->count * array->element_size);
     if (nmo_array_hooks(array)->copy) {
@@ -267,10 +325,7 @@ nmo_status_t nmo_array_append_array(nmo_array_t *array,
         NMO_RETURN_OK();
     }
 
-    nmo_status_t result = nmo_array_ensure_space(array, count);
-    if (result != NMO_OK) {
-        return result;
-    }
+    NMO_RETURN_IF_ERROR(array_ensure_space_raw(array, count));
 
     uint8_t *dest = (uint8_t *)array->data + (array->count * array->element_size);
     nmo_array_copy_range(array, dest, (const uint8_t *)elements, count);
@@ -288,10 +343,7 @@ nmo_status_t nmo_array_extend(nmo_array_t *array,
 
     uint8_t *start = NULL;
     if (additional > 0) {
-        nmo_status_t result = nmo_array_ensure_space(array, additional);
-        if (result != NMO_OK) {
-            return result;
-        }
+        NMO_RETURN_IF_ERROR(array_ensure_space_raw(array, additional));
     }
 
     if (array->data) {
@@ -364,10 +416,7 @@ nmo_status_t nmo_array_insert(nmo_array_t *array,
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR, "Invalid array insert arguments");
     }
 
-    nmo_status_t result = nmo_array_ensure_space(array, 1);
-    if (result != NMO_OK) {
-        return result;
-    }
+    NMO_RETURN_IF_ERROR(array_ensure_space_raw(array, 1));
 
     uint8_t *base = (uint8_t *)array->data;
     uint8_t *dest = base + (index * array->element_size);
@@ -659,10 +708,7 @@ nmo_status_t nmo_array_resize(nmo_array_t *array, size_t new_count) {
     }
 
     /* Grow: ensure capacity and zero-initialize new elements */
-    nmo_status_t result = nmo_array_ensure_space(array, new_count - array->count);
-    if (result != NMO_OK) {
-        return result;
-    }
+    NMO_RETURN_IF_ERROR(array_ensure_space_raw(array, new_count - array->count));
 
     nmo_array_init_range(array, array->count, new_count - array->count);
     array->count = new_count;

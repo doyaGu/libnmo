@@ -85,8 +85,8 @@ static visuals_caster_t *shadow_caster(nmo_engine_t *engine, blk_t *b)
     visuals_t *visuals = eng_visuals_state(engine);
     const nmo_engine_projected_shadow_ports_t *ports = &eng_visuals_state(engine)->ports.projected_shadow;
     for (size_t i = 0; i < visuals->casters.count; i++) {
-        if (visuals->casters.data[i].node == b->node) {
-            return &visuals->casters.data[i];
+        if (NMO_ARRAY_DATA(struct visuals_caster, &visuals->casters)[i].node == b->node) {
+            return &NMO_ARRAY_DATA(struct visuals_caster, &visuals->casters)[i];
         }
     }
     nmo_object_id_t camera = eng_create_object(engine, NMO_CID_TARGETCAMERA, "ShadowCaster Camera");
@@ -95,7 +95,7 @@ static visuals_caster_t *shadow_caster(nmo_engine_t *engine, blk_t *b)
     nmo_material_state_t *shade = eng_material_mut(engine, material);
     eng_texture_t *image = texture != 0 ? eng_texture(engine, texture) : NULL;
     visuals_caster_t *caster = NULL;
-    if (camera == 0 || shade == NULL || image == NULL || !ENG_RUNTIME_PUSH(engine, visuals->casters, caster)) {
+    if (camera == 0 || shade == NULL || image == NULL || !NMO_ARRAY_PUSH(&visuals->casters, engine->world_allocator, caster)) {
         return NULL;
     }
     memset(caster, 0, sizeof(*caster));
@@ -393,8 +393,8 @@ void eng_visuals_shadow_caster_pass(nmo_engine_t *engine, int32_t node)
     visuals_caster_t *caster = NULL;
     visuals_t *visuals = eng_visuals_state(engine);
     for (size_t i = 0; i < visuals->casters.count; i++) {
-        if (visuals->casters.data[i].node == node) {
-            caster = &visuals->casters.data[i];
+        if (NMO_ARRAY_DATA(struct visuals_caster, &visuals->casters)[i].node == node) {
+            caster = &NMO_ARRAY_DATA(struct visuals_caster, &visuals->casters)[i];
         }
     }
     int32_t camera = caster != NULL ? eng_entity_index(engine, caster->camera) : -1;

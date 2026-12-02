@@ -30,10 +30,10 @@ static void object_attributes_remove(void *user, nmo_world_t *world, nmo_object_
     nmo_engine_t *engine = (nmo_engine_t *)user;
     eng_object_attributes_t *holder = (eng_object_attributes_t *)data;
     for (size_t i = 0; i < holder->items.count; i++) {
-        eng_param_release_data(engine, &holder->items.data[i].value);
-        eng_storage_free(engine->world_allocator, holder->items.data[i].fields);
+        eng_param_release_data(engine, &NMO_ARRAY_DATA(eng_attribute_t, &holder->items)[i].value);
+        eng_storage_free(engine->world_allocator, NMO_ARRAY_DATA(eng_attribute_t, &holder->items)[i].fields);
     }
-    eng_storage_free(engine->world_allocator, holder->items.data);
+    nmo_array_dispose(&holder->items);
     *holder = (eng_object_attributes_t){0};
 }
 
@@ -86,7 +86,7 @@ static nmo_status_t attribute_add(nmo_engine_t *engine, const eng_module_t *modu
         ? (eng_object_attributes_t *)nmo_world_sparse_ensure(engine->world, object, engine->attributes.object_cid)
         : NULL;
     eng_attribute_t *attribute = NULL;
-    if (holder == NULL || !ENG_RUNTIME_PUSH(engine, holder->items, attribute)) {
+    if (holder == NULL || !NMO_ARRAY_PUSH(&holder->items, engine->world_allocator, attribute)) {
         return NMO_ERR_NOMEM;
     }
     attribute->object = object;
@@ -121,18 +121,18 @@ static int32_t register_legacy_attribute(nmo_engine_t *engine,
     strncpy(name, saved->name, sizeof(name) - 1u);
     size_t slot = engine->attributes.types.count;
     for (size_t i = 0; i < engine->attributes.types.count; i++) {
-        const eng_attribute_type_t *type = &engine->attributes.types.data[i];
+        const eng_attribute_type_t *type = &NMO_ARRAY_DATA(eng_attribute_type_t, &engine->attributes.types)[i];
         if (!type->present && slot == engine->attributes.types.count) slot = i;
         if (type->present && type->name != NULL && strcmp(type->name, name) == 0) return (int32_t)i;
     }
     char *copy = eng_storage_strdup(engine->world_allocator, name);
     if (copy == NULL) return -1;
     eng_attribute_type_t *type = NULL;
-    if (slot == engine->attributes.types.count && !ENG_RUNTIME_PUSH(engine, engine->attributes.types, type)) {
+    if (slot == engine->attributes.types.count && !NMO_ARRAY_PUSH(&engine->attributes.types, engine->world_allocator, type)) {
         eng_storage_free(engine->world_allocator, copy);
         return -1;
     }
-    type = &engine->attributes.types.data[slot];
+    type = &NMO_ARRAY_DATA(eng_attribute_type_t, &engine->attributes.types)[slot];
     eng_storage_free(engine->world_allocator, type->name);
     *type = (eng_attribute_type_t){.present = true, .flags = CK_ATTRIBUT_USER, .name = copy,
         .parameter_type = saved->parameter_guid, .compatible_class_id = compatible};
@@ -202,7 +202,7 @@ static nmo_status_t load_legacy_attributes(nmo_engine_t *engine, const eng_modul
         }
         int32_t type = register_legacy_attribute(engine, saved, compatible);
         if (type < 0) return NMO_ERR_NOMEM;
-        const eng_attribute_type_t *registered = &engine->attributes.types.data[type];
+        const eng_attribute_type_t *registered = &NMO_ARRAY_DATA(eng_attribute_type_t, &engine->attributes.types)[type];
         const nmo_parameter_state_t *value =
             attribute_parameter_state(engine, module, refs, &saved->parameter);
         nmo_object_id_t parameter = eng_resolve_saved_ref(module, refs, &saved->parameter);
@@ -272,7 +272,7 @@ nmo_status_t eng_load_attributes(nmo_engine_t *engine, const eng_range_t *range)
             if (be == NULL) {
                 continue;
             }
-            nmo_status_t status = eng_load_object_attributes(engine, &engine->modules.data[range->module],
+            nmo_status_t status = eng_load_object_attributes(engine, &NMO_ARRAY_DATA(eng_module_t, &engine->modules)[range->module],
                                                              it.ids[i], be, ENG_SAVED_REFS_LIVE);
             if (status != NMO_OK) return status;
         }
@@ -293,9 +293,9 @@ void eng_notify_attribute_deletions(nmo_engine_t *engine)
 void eng_free_attributes(nmo_engine_t *engine)
 {
     for (size_t i = 0; i < engine->attributes.types.count; i++) {
-        eng_storage_free(engine->world_allocator, engine->attributes.types.data[i].name);
+        eng_storage_free(engine->world_allocator, NMO_ARRAY_DATA(eng_attribute_type_t, &engine->attributes.types)[i].name);
     }
-    eng_storage_free(engine->world_allocator, engine->attributes.types.data);
+    nmo_array_dispose(&engine->attributes.types);
 }
 
 eng_attribute_t *eng_attribute_find(const nmo_engine_t *engine, nmo_object_id_t object,
@@ -307,8 +307,8 @@ eng_attribute_t *eng_attribute_find(const nmo_engine_t *engine, nmo_object_id_t 
             : NULL;
     if (holder == NULL) return NULL;
     for (size_t i = 0; i < holder->items.count; i++) {
-        if (holder->items.data[i].type == type) {
-            return &holder->items.data[i];
+        if (NMO_ARRAY_DATA(eng_attribute_t, &holder->items)[i].type == type) {
+            return &NMO_ARRAY_DATA(eng_attribute_t, &holder->items)[i];
         }
     }
     return NULL;
@@ -336,8 +336,8 @@ static void copy_attribute_value(nmo_engine_t *engine, nmo_object_id_t from, siz
         to_holder->items.count == 0) {
         return;
     }
-    eng_attribute_t *original = &from_holder->items.data[from_index];
-    eng_attribute_t *copy = &to_holder->items.data[to_holder->items.count - 1u];
+    eng_attribute_t *original = &NMO_ARRAY_DATA(eng_attribute_t, &from_holder->items)[from_index];
+    eng_attribute_t *copy = &NMO_ARRAY_DATA(eng_attribute_t, &to_holder->items)[to_holder->items.count - 1u];
     eng_param_t *source = eng_attribute_parameter(engine, original);
     if (source != NULL && copy->has_value && copy->parameter == 0) {
         eng_param_copy(engine, &copy->value, source, false);
@@ -361,7 +361,7 @@ void eng_merge_attributes(nmo_engine_t *engine, nmo_object_id_t from, nmo_object
     for (size_t i = 0; i < count; i++) {
         from_holder = (const eng_object_attributes_t *)nmo_world_get(engine->world, from, engine->attributes.object_cid);
         if (from_holder == NULL || i >= from_holder->items.count) break;
-        if (!nmo_engine_object_set_attribute(engine, to, from_holder->items.data[i].type)) return;
+        if (!nmo_engine_object_set_attribute(engine, to, NMO_ARRAY_DATA(eng_attribute_t, &from_holder->items)[i].type)) return;
         copy_attribute_value(engine, from, i, to);
     }
 }
@@ -391,7 +391,7 @@ void eng_copy_attributes(nmo_engine_t *engine, nmo_object_id_t from, nmo_object_
     for (size_t i = 0; i < count; i++) {
         from_holder = (eng_object_attributes_t *)nmo_world_get_mut(engine->world, from, engine->attributes.object_cid);
         if (from_holder == NULL || i >= from_holder->items.count) break;
-        eng_attribute_t *original = &from_holder->items.data[i];
+        eng_attribute_t *original = &NMO_ARRAY_DATA(eng_attribute_t, &from_holder->items)[i];
         int32_t type = original->type;
         eng_param_t *value = eng_attribute_parameter(engine, original);
         nmo_guid_t value_type = value != NULL ? value->type : NMO_GUID_NULL;
@@ -424,7 +424,7 @@ bool eng_struct_field(nmo_engine_t *engine, nmo_object_id_t holder, const uint8_
     }
     int32_t param = eng_map_get(&engine->param_map, id);
     if (param >= 0) {
-        *out = eng_param_read_int(engine, &engine->params.data[param]);
+        *out = eng_param_read_int(engine, &NMO_ARRAY_DATA(eng_param_t, &engine->params)[param]);
         return true;
     }
     return eng_struct_field_bytes(engine, holder, data, size, field, out, 4);
@@ -445,7 +445,7 @@ bool eng_struct_field_bytes(nmo_engine_t *engine, nmo_object_id_t holder, const 
     }
     int32_t param = eng_map_get(&engine->param_map, id);
     if (param >= 0) {
-        const eng_param_t *p = &engine->params.data[param];
+        const eng_param_t *p = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[param];
         if (eng_param_value(engine, p)->data == NULL || eng_param_value(engine, p)->size < out_size) {
             return false;
         }
@@ -503,10 +503,10 @@ bool nmo_engine_object_set_attribute(nmo_engine_t *engine, nmo_object_id_t objec
         return false;
     }
     if ((size_t)type >= engine->attributes.types.count ||
-        !engine->attributes.types.data[type].present) {
+        !NMO_ARRAY_DATA(eng_attribute_type_t, &engine->attributes.types)[type].present) {
         return false;
     }
-    const eng_attribute_type_t *desc = &engine->attributes.types.data[type];
+    const eng_attribute_type_t *desc = &NMO_ARRAY_DATA(eng_attribute_type_t, &engine->attributes.types)[type];
     nmo_class_id_t class_id = nmo_world_class(engine->world, object);
     if (class_id == 0) {
         return false;
@@ -522,7 +522,7 @@ bool nmo_engine_object_set_attribute(nmo_engine_t *engine, nmo_object_id_t objec
 static bool remove_attribute(nmo_engine_t *engine, eng_object_attributes_t *holder, size_t index,
                              bool check_survivors)
 {
-    eng_attribute_t removed = holder->items.data[index];
+    eng_attribute_t removed = NMO_ARRAY_DATA(eng_attribute_t, &holder->items)[index];
     nmo_object_id_t owner = removed.object;
     if (removed.has_value && removed.parameter == 0 &&
         eng_defer_parameter_retirement(engine, removed.value.type, false) &&
@@ -533,10 +533,10 @@ static bool remove_attribute(nmo_engine_t *engine, eng_object_attributes_t *hold
         holder = (eng_object_attributes_t *)nmo_world_storage_get_held(
             engine->world, owner, engine->attributes.object_cid);
         if (holder == NULL) return false;
-        if (index >= holder->items.count || holder->items.data[index].type != removed.type) {
+        if (index >= holder->items.count || NMO_ARRAY_DATA(eng_attribute_t, &holder->items)[index].type != removed.type) {
             size_t found = SIZE_MAX;
             for (size_t i = 0; i < holder->items.count; i++) {
-                if (holder->items.data[i].type == removed.type) {
+                if (NMO_ARRAY_DATA(eng_attribute_t, &holder->items)[i].type == removed.type) {
                     found = i;
                     break;
                 }
@@ -544,9 +544,9 @@ static bool remove_attribute(nmo_engine_t *engine, eng_object_attributes_t *hold
             if (found == SIZE_MAX) return false;
             index = found;
         }
-        removed = holder->items.data[index];
+        removed = NMO_ARRAY_DATA(eng_attribute_t, &holder->items)[index];
     }
-    memmove(&holder->items.data[index], &holder->items.data[index + 1u],
+    memmove(&NMO_ARRAY_DATA(eng_attribute_t, &holder->items)[index], &NMO_ARRAY_DATA(eng_attribute_t, &holder->items)[index + 1u],
             (holder->items.count - index - 1u) * sizeof(eng_attribute_t));
     holder->items.count--;
     if (removed.has_value && removed.parameter == 0) {
@@ -558,9 +558,9 @@ static bool remove_attribute(nmo_engine_t *engine, eng_object_attributes_t *hold
             holder = (eng_object_attributes_t *)nmo_world_storage_get_held(
                 engine->world, owner, engine->attributes.object_cid);
             if (holder != NULL && index <= holder->items.count) {
-                memmove(&holder->items.data[index + 1u], &holder->items.data[index],
+                memmove(&NMO_ARRAY_DATA(eng_attribute_t, &holder->items)[index + 1u], &NMO_ARRAY_DATA(eng_attribute_t, &holder->items)[index],
                         (holder->items.count - index) * sizeof(eng_attribute_t));
-                holder->items.data[index] = removed;
+                NMO_ARRAY_DATA(eng_attribute_t, &holder->items)[index] = removed;
                 holder->items.count++;
             }
             return false;
@@ -581,7 +581,7 @@ bool nmo_engine_object_remove_attribute(nmo_engine_t *engine, nmo_object_id_t ob
             : NULL;
     if (holder == NULL) return false;
     for (size_t i = 0; i < holder->items.count; i++) {
-        if (holder->items.data[i].type == type) {
+        if (NMO_ARRAY_DATA(eng_attribute_t, &holder->items)[i].type == type) {
             return remove_attribute(engine, holder, i, true);
         }
     }

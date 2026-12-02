@@ -32,8 +32,7 @@ typedef struct visuals_callback {
     nmo_object_id_t target;
 } visuals_callback_t;
 
-typedef ENG_VEC(visuals_callback_t) callback_list_t;
-typedef ENG_VEC(int32_t) node_list_t;
+/* Mark system and visuals callback lists use nmo_array_t (visuals_callback_t / int32_t). */
 
 /* A mark of Mark System: a single one's four corners (in its entity's space), or a band one's
    two (and its center) in the world */
@@ -61,7 +60,7 @@ typedef struct visuals_marks {
     int32_t node;
     visuals_mark_t *pool;
     int32_t size, count, free;
-    ENG_VEC(visuals_mark_list_t) lists;
+    nmo_array_t /* visuals_mark_list_t */ lists;
 } visuals_marks_t;
 
 /* A render pass a block asked for as it ran, made with the frame: Texture Render's scene from a
@@ -102,18 +101,18 @@ typedef struct visuals_shadow {
 /* Persistent effects and transient render queues owned by the engine region. */
 typedef struct visuals {
     nmo_engine_render_effect_ports_t ports;
-    node_list_t filters;
-    node_list_t bars;
-    node_list_t scores;
-    callback_list_t curves;
-    callback_list_t infos;
-    ENG_VEC(struct visuals_shadow) shadows;
-    ENG_VEC(visuals_marks_t) mark_systems;
-    callback_list_t marks;
-    ENG_VEC(struct visuals_blur) blurs;
-    ENG_VEC(struct visuals_pass_request) passes;
-    ENG_VEC(struct visuals_caster) casters;
-    node_list_t global_blurs;
+    nmo_array_t /* int32_t */ filters;
+    nmo_array_t /* int32_t */ bars;
+    nmo_array_t /* int32_t */ scores;
+    nmo_array_t /* visuals_callback_t */ curves;
+    nmo_array_t /* visuals_callback_t */ infos;
+    nmo_array_t /* struct visuals_shadow */ shadows;
+    nmo_array_t /* visuals_marks_t */ mark_systems;
+    nmo_array_t /* visuals_callback_t */ marks;
+    nmo_array_t /* struct visuals_blur */ blurs;
+    nmo_array_t /* struct visuals_pass_request */ passes;
+    nmo_array_t /* struct visuals_caster */ casters;
+    nmo_array_t /* int32_t */ global_blurs;
 } visuals_t;
 
 static inline eng_vector_t vec_sub(eng_vector_t a, eng_vector_t b)

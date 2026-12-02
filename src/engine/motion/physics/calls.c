@@ -65,7 +65,7 @@ static void retire_constraint(nmo_engine_t *engine, eng_physics_constraint_t *re
 void eng_physics_clear_block_constraint(blk_t *b, int32_t *slot)
 {
     if (*slot == 0) return;
-    eng_physics_constraint_t *record = &eng_physics_of(b->engine)->constraints.data[*slot - 1];
+    eng_physics_constraint_t *record = &NMO_ARRAY_DATA(eng_physics_constraint_t, &eng_physics_of(b->engine)->constraints)[*slot - 1];
     *slot = 0;
     retire_constraint(b->engine, record);
 }
@@ -203,14 +203,14 @@ bool eng_physics_call_constraint(nmo_engine_t *engine, eng_physics_call_t *call,
     nmo_status_t status = NMO_OK;
     const nmo_engine_physics_provider_t *provider = eng_physics_provider_of(engine);
     if (provider != NULL && provider->create_constraint != NULL) {
-        status = provider->create_constraint(provider->user_data, &c, physics->objects.data[first].handle,
-            second >= 0 ? physics->objects.data[second].handle : NULL, &handle);
+        status = provider->create_constraint(provider->user_data, &c, NMO_ARRAY_DATA(eng_physics_object_t, &physics->objects)[first].handle,
+            second >= 0 ? NMO_ARRAY_DATA(eng_physics_object_t, &physics->objects)[second].handle : NULL, &handle);
     }
     /* The provider can detach or delete the block while creating its handle. */
     int32_t *slot = status == NMO_OK && !call->cancelled && nmo_world_has(engine->world, call->behavior)
                         ? eng_physics_block_constraint(b) : NULL;
     eng_physics_constraint_t *record = NULL;
-    if (slot != NULL && *slot == 0 && PHYSICS_PUSH(physics, physics->constraints, record)) {
+    if (slot != NULL && *slot == 0 && NMO_ARRAY_PUSH(&physics->constraints, physics->allocator, record)) {
         *record = (eng_physics_constraint_t){.desc = c, .handle = handle, .node = call->node, .alive = true};
         *slot = (int32_t)physics->constraints.count;
     } else if (handle != NULL && provider != NULL && provider->destroy_constraint != NULL) {
@@ -233,7 +233,7 @@ bool eng_physics_call_wake_up(nmo_engine_t *engine, int32_t node)
     }
     const nmo_engine_physics_provider_t *provider = eng_physics_provider_of(engine);
     if (provider != NULL && provider->wake_up != NULL) {
-        provider->wake_up(provider->user_data, eng_physics_of(engine)->objects.data[index].handle);
+        provider->wake_up(provider->user_data, NMO_ARRAY_DATA(eng_physics_object_t, &eng_physics_of(engine)->objects)[index].handle);
     }
     return true;
 }
@@ -241,7 +241,7 @@ bool eng_physics_call_wake_up(nmo_engine_t *engine, int32_t node)
 void eng_physics_clear_collision_surfaces(eng_physics_t *physics, const nmo_engine_physics_provider_t *provider)
 {
     for (size_t i = 0; i < physics->surfaces.count; i++) {
-        nmo_free(physics->allocator, physics->surfaces.data[i]);
+        nmo_free(physics->allocator, NMO_ARRAY_DATA(char *, &physics->surfaces)[i]);
     }
     physics->surfaces.count = 0;
     if (provider != NULL && provider->delete_surfaces != NULL) {

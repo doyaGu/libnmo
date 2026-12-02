@@ -27,8 +27,8 @@ void nmo_engine_list_texture_files(nmo_engine_t *engine, nmo_object_id_t array)
         bool has_view = eng_bitmap_view(engine, ids[i], &view);
         int32_t slots = texture != NULL ? texture->slot_count : 0;
         for (int32_t s = 0; s < slots; s++) {
-            const char *name = (size_t)s < texture->files.count && texture->files.data[s] != NULL
-                                   ? texture->files.data[s]
+            const char *name = (size_t)s < texture->files.count && NMO_ARRAY_DATA(char *, &texture->files)[s] != NULL
+                                   ? NMO_ARRAY_DATA(char *, &texture->files)[s]
                                : has_view && view.slot_filenames != NULL && (uint32_t)s < view.slot_count
                                    ? view.slot_filenames[s]
                                    : NULL;

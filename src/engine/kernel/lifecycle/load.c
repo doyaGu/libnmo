@@ -91,7 +91,7 @@ static nmo_status_t module_map_attribute_state(nmo_engine_t *engine, eng_module_
         for (size_t k = 0; !first && desc->present && desc->name != NULL &&
                            k < engine->attributes.types.count;
              k++) {
-            const eng_attribute_type_t *known = &engine->attributes.types.data[k];
+            const eng_attribute_type_t *known = &NMO_ARRAY_DATA(eng_attribute_type_t, &engine->attributes.types)[k];
             if (known->present && known->name != NULL && strcmp(known->name, desc->name) == 0) {
                 type = (int32_t)k;
                 break;
@@ -99,7 +99,7 @@ static nmo_status_t module_map_attribute_state(nmo_engine_t *engine, eng_module_
         }
         if (type < 0 && (first || desc->present)) {
             eng_attribute_type_t *slot = NULL;
-            if (!ENG_RUNTIME_PUSH(engine, engine->attributes.types, slot)) {
+            if (!NMO_ARRAY_PUSH(&engine->attributes.types, engine->world_allocator, slot)) {
                 return NMO_ERR_NOMEM;
             }
             slot->present = desc->present;
@@ -183,7 +183,7 @@ static nmo_status_t module_open(nmo_engine_t *engine, nmo_document_t *document, 
     }
 
     eng_module_t *module = NULL;
-    if (!ENG_RUNTIME_PUSH(engine, engine->modules, module)) {
+    if (!NMO_ARRAY_PUSH(&engine->modules, engine->world_allocator, module)) {
         return NMO_ERR_NOMEM;
     }
     int32_t index = (int32_t)engine->modules.count - 1;
@@ -198,20 +198,20 @@ static nmo_status_t module_open(nmo_engine_t *engine, nmo_document_t *document, 
     module->first_local = 1;
     module->last_local = highest;
 #ifdef NMO_ENGINE_GUARD_DOCUMENTS
-    eng_module_guard_open(engine, &engine->modules.data[index]);
+    eng_module_guard_open(engine, &NMO_ARRAY_DATA(eng_module_t, &engine->modules)[index]);
 #endif
     nmo_status_t status = eng_world_load_window(engine, index);
 #ifdef NMO_ENGINE_GUARD_DOCUMENTS
-    eng_module_guard_check(engine, &engine->modules.data[index], (size_t)index);
+    eng_module_guard_check(engine, &NMO_ARRAY_DATA(eng_module_t, &engine->modules)[index], (size_t)index);
 #endif
     if (status == NMO_OK) {
-        status = nmo_script_model_build(document, engine->world_allocator, &engine->modules.data[index].model);
+        status = nmo_script_model_build(document, engine->world_allocator, &NMO_ARRAY_DATA(eng_module_t, &engine->modules)[index].model);
     }
     if (status == NMO_OK) {
-        status = module_map_messages(engine, &engine->modules.data[index], document, first);
+        status = module_map_messages(engine, &NMO_ARRAY_DATA(eng_module_t, &engine->modules)[index], document, first);
     }
     if (status == NMO_OK) {
-        status = module_map_attributes(engine, &engine->modules.data[index], document, first);
+        status = module_map_attributes(engine, &NMO_ARRAY_DATA(eng_module_t, &engine->modules)[index], document, first);
     }
     if (status == NMO_OK) status = module_load_behavior_budget(engine, document);
     if (out_module != NULL) {
@@ -296,7 +296,7 @@ static nmo_status_t module_load(nmo_engine_t *engine, const char *path, int32_t 
         bool first = engine->modules.count == 0;
         nmo_object_id_t offset = first ? 0u : eng_next_engine_id(engine) - 1u;
         eng_module_t *module = NULL;
-        if (!ENG_RUNTIME_PUSH(engine, engine->modules, module)) {
+        if (!NMO_ARRAY_PUSH(&engine->modules, engine->world_allocator, module)) {
             return NMO_ERR_NOMEM;
         }
         int32_t index = (int32_t)engine->modules.count - 1;
@@ -311,18 +311,18 @@ static nmo_status_t module_load(nmo_engine_t *engine, const char *path, int32_t 
         module->first_local = 1;
         module->last_local = shared->highest_id;
 #ifdef NMO_ENGINE_GUARD_DOCUMENTS
-        eng_module_guard_open(engine, &engine->modules.data[index]);
+        eng_module_guard_open(engine, &NMO_ARRAY_DATA(eng_module_t, &engine->modules)[index]);
 #endif
         status = eng_world_load_window(engine, index);
 #ifdef NMO_ENGINE_GUARD_DOCUMENTS
-        eng_module_guard_check(engine, &engine->modules.data[index], (size_t)index);
+        eng_module_guard_check(engine, &NMO_ARRAY_DATA(eng_module_t, &engine->modules)[index], (size_t)index);
 #endif
         if (status == NMO_OK) {
-            status = module_map_message_list(engine, &engine->modules.data[index],
+            status = module_map_message_list(engine, &NMO_ARRAY_DATA(eng_module_t, &engine->modules)[index],
                                              shared->message_names, shared->message_name_count, first);
         }
         if (status == NMO_OK) {
-            status = module_map_attribute_state(engine, &engine->modules.data[index],
+            status = module_map_attribute_state(engine, &NMO_ARRAY_DATA(eng_module_t, &engine->modules)[index],
                                                 &shared->attributes, first);
         }
         if (status == NMO_OK && shared->has_behavior_budget && !engine->iteration_budget_override) {
@@ -376,7 +376,7 @@ static nmo_status_t load_file(nmo_engine_t *engine, const char *name, file_place
     int32_t module = -1;
     nmo_status_t status = module_load(engine, path, &module);
     if (status == NMO_OK) {
-        engine->modules.data[module].name = eng_storage_strdup(engine->world_allocator, name);
+        NMO_ARRAY_DATA(eng_module_t, &engine->modules)[module].name = eng_storage_strdup(engine->world_allocator, name);
         status = eng_load_range(engine, module, 0u, 0u);
     }
     if (status != NMO_OK) {
@@ -398,7 +398,7 @@ static nmo_status_t load_file(nmo_engine_t *engine, const char *name, file_place
     if (engine->started) {
         /* CKFile sends CKM_BEHAVIORLOAD to the behaviors it loaded */
         for (size_t i = first_node; i < engine->nodes.count; i++) {
-            if (engine->nodes.data[i].uses_function) {
+            if (NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[i].uses_function) {
                 eng_block_callback(engine, (int32_t)i, NMO_ENGINE_MSG_LOAD);
             }
         }

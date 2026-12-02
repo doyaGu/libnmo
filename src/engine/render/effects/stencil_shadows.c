@@ -24,7 +24,7 @@
 static int32_t attribute_type_named(const nmo_engine_t *engine, const char *name)
 {
     for (size_t t = 0; t < engine->attributes.types.count; t++) {
-        const eng_attribute_type_t *type = &engine->attributes.types.data[t];
+        const eng_attribute_type_t *type = &NMO_ARRAY_DATA(eng_attribute_type_t, &engine->attributes.types)[t];
         if (type->present && type->name != NULL && strcmp(type->name, name) == 0) {
             return (int32_t)t;
         }
@@ -62,8 +62,8 @@ typedef struct stencil_block {
 
 /* Render context post-render callbacks for stencil shadow volumes */
 typedef struct stencil_shadows_state {
-    ENG_VEC(stencil_block_t) stencil_blocks;
-    ENG_VEC(int32_t) stencil_frame;
+    nmo_array_t /* stencil_block_t */ stencil_blocks;
+    nmo_array_t /* int32_t */ stencil_frame;
 } stencil_shadows_state_t;
 
 static void stencil_casters_free(nmo_engine_t *engine, stencil_block_t *block)
@@ -81,10 +81,10 @@ static void stencil_shadows_destroy(nmo_engine_t *engine, void *state)
 {
     stencil_shadows_state_t *tr = (stencil_shadows_state_t *)state;
     for (size_t i = 0; i < tr->stencil_blocks.count; i++) {
-        stencil_casters_free(engine, &tr->stencil_blocks.data[i]);
+        stencil_casters_free(engine, &NMO_ARRAY_DATA(stencil_block_t, &tr->stencil_blocks)[i]);
     }
-    eng_storage_free(engine->world_allocator, tr->stencil_blocks.data);
-    eng_storage_free(engine->world_allocator, tr->stencil_frame.data);
+    nmo_array_dispose(&tr->stencil_blocks);
+    nmo_array_dispose(&tr->stencil_frame);
 }
 
 static void stencil_shadow_draw(nmo_engine_t *engine, stencil_block_t *block);
@@ -98,8 +98,8 @@ static void stencil_shadows_render_hook(nmo_engine_t *engine, void *state, eng_r
     }
     for (size_t i = 0; i < tr->stencil_frame.count; i++) {
         for (size_t k = 0; k < tr->stencil_blocks.count; k++) {
-            if (tr->stencil_blocks.data[k].node == tr->stencil_frame.data[i]) {
-                stencil_shadow_draw(engine, &tr->stencil_blocks.data[k]);
+            if (NMO_ARRAY_DATA(stencil_block_t, &tr->stencil_blocks)[k].node == NMO_ARRAY_DATA(int32_t, &tr->stencil_frame)[i]) {
+                stencil_shadow_draw(engine, &NMO_ARRAY_DATA(stencil_block_t, &tr->stencil_blocks)[k]);
             }
         }
     }
@@ -121,12 +121,12 @@ static stencil_block_t *stencil_block(nmo_engine_t *engine, int32_t node, bool m
     stencil_shadows_state_t *tr =
         (stencil_shadows_state_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_STENCIL_SHADOWS);
     for (size_t i = 0; tr != NULL && i < tr->stencil_blocks.count; i++) {
-        if (tr->stencil_blocks.data[i].node == node) {
-            return &tr->stencil_blocks.data[i];
+        if (NMO_ARRAY_DATA(stencil_block_t, &tr->stencil_blocks)[i].node == node) {
+            return &NMO_ARRAY_DATA(stencil_block_t, &tr->stencil_blocks)[i];
         }
     }
     stencil_block_t *block = NULL;
-    if (tr == NULL || !make || !ENG_RUNTIME_PUSH(engine, tr->stencil_blocks, block)) {
+    if (tr == NULL || !make || !NMO_ARRAY_PUSH(&tr->stencil_blocks, engine->world_allocator, block)) {
         return NULL;
     }
     memset(block, 0, sizeof(*block));
@@ -470,7 +470,7 @@ int32_t nmo_engine_block_queue_stencil_shadow(nmo_engine_block_t *b, nmo_object_
     stencil_shadows_state_t *tr =
         (stencil_shadows_state_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_STENCIL_SHADOWS);
     int32_t *queued = NULL;
-    if (tr != NULL && ENG_RUNTIME_PUSH(engine, tr->stencil_frame, queued)) {
+    if (tr != NULL && NMO_ARRAY_PUSH(&tr->stencil_frame, engine->world_allocator, queued)) {
         *queued = b->node;
     }
     stencil_block(engine, b->node, true);

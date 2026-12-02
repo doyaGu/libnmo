@@ -165,7 +165,7 @@ static void eng_draw_portal_clips(nmo_engine_t *engine)
     eng_render_t *render = eng_render_state(engine);
     if (render == NULL) return;
     for (size_t i = 0; i < render->draws.count; i++) {
-        nmo_engine_draw_t *draw = &render->draws.data[i];
+        nmo_engine_draw_t *draw = &NMO_ARRAY_DATA(nmo_engine_draw_t, &render->draws)[i];
         int32_t entity = eng_entity_index(engine,draw->object);
         for (size_t depth = 0; entity >= 0 && depth < eng_entity_count(engine); depth++) {
             nmo_rect_t clip = eng_place_viewport_clip(engine,eng_entity_at(engine, entity)->id);
@@ -366,8 +366,8 @@ static nmo_status_t eng_render_entity(nmo_engine_t *engine, int32_t index, const
         return NMO_OK;
     }
     for (size_t m = 0; has_mesh && m < render->env_maps.count; m++) {
-        if (render->env_maps.data[m].entity == id) {
-            eng_run_env_map(engine, &render->env_maps.data[m], index, mesh);
+        if (NMO_ARRAY_DATA(eng_env_map_t, &render->env_maps)[m].entity == id) {
+            eng_run_env_map(engine, &NMO_ARRAY_DATA(eng_env_map_t, &render->env_maps)[m], index, mesh);
         }
     }
     eng_run_entity_callbacks(engine, id, ENG_ENTITY_PRE_RENDER, last, true);
@@ -389,7 +389,7 @@ static nmo_status_t eng_render_entity(nmo_engine_t *engine, int32_t index, const
 typedef struct eng_scene_walk {
     const nmo_engine_frame_t *frame;
     const eng_matrix_t *view; /* the frame's view and projection; NULL: nothing culled */
-    ENG_VEC(int32_t) last;    /* the transparent objects, in the order they were reached */
+    nmo_array_t /* int32_t */ last;    /* the transparent objects, in the order they were reached */
     nmo_status_t status;
 } eng_scene_walk_t;
 
@@ -448,7 +448,7 @@ static void eng_walk_node(nmo_engine_t *engine, int32_t index, eng_scene_walk_t 
     if (eng_node_rendered(engine, index) && (walk->view == NULL || eng_walk_in_view(engine, index, walk))) {
         if (eng_node_last(engine, index)) {
             int32_t *queued = NULL;
-            if (!ENG_VEC_PUSH(walk->last, queued)) {
+            if (!NMO_ARRAY_PUSH(&walk->last, engine->host_allocator, queued)) {
                 walk->status = NMO_ERR_NOMEM;
                 return;
             }
@@ -698,22 +698,22 @@ static nmo_status_t eng_render_transparents(nmo_engine_t *engine, const nmo_engi
         for (size_t r = 0; r < reached_count; r++) {
             nmo_object_id_t id = eng_entity_at(engine, reached[r])->id;
             size_t at = 0;
-            while (at < render->transparents.count && render->transparents.data[at].entity != id) {
+            while (at < render->transparents.count && NMO_ARRAY_DATA(eng_transparent_t, &render->transparents)[at].entity != id) {
                 at++;
             }
             if (at == render->transparents.count) {
                 eng_transparent_t *added = NULL;
-                if (!ENG_RUNTIME_PUSH(engine, render->transparents, added)) {
+                if (!NMO_ARRAY_PUSH(&render->transparents, engine->world_allocator, added)) {
                     return NMO_ERR_NOMEM;
                 }
                 memset(added, 0, sizeof(*added));
                 added->entity = id;
             }
-            render->transparents.data[at].frame = serial;
+            NMO_ARRAY_DATA(eng_transparent_t, &render->transparents)[at].frame = serial;
         }
         for (size_t i = 0; i < render->transparents.count; i++) {
-            if (render->transparents.data[i].frame == serial) {
-                render->transparents.data[count++] = render->transparents.data[i];
+            if (NMO_ARRAY_DATA(eng_transparent_t, &render->transparents)[i].frame == serial) {
+                NMO_ARRAY_DATA(eng_transparent_t, &render->transparents)[count++] = NMO_ARRAY_DATA(eng_transparent_t, &render->transparents)[i];
             }
         }
         render->transparents.count = count;
@@ -740,7 +740,7 @@ static nmo_status_t eng_render_transparents(nmo_engine_t *engine, const nmo_engi
     }
     nmo_status_t status = NMO_OK;
     for (size_t i = 0; i < count && status == NMO_OK; i++) {
-        nmo_object_id_t id = pass ? local[i].entity : render->transparents.data[i].entity;
+        nmo_object_id_t id = pass ? local[i].entity : NMO_ARRAY_DATA(eng_transparent_t, &render->transparents)[i].entity;
         int32_t index = eng_entity_index(engine, id);
         if (index >= 0 && !eng_entity_at(engine, index)->destroyed) {
             status = eng_render_entity(engine, index, frame, true);
@@ -786,13 +786,14 @@ static nmo_status_t eng_draw_scene(nmo_engine_t *engine, const nmo_engine_frame_
     walk.view = pass || frame->camera == 0 ? NULL : &view_projection; /* no camera: the engine's stand-in eye */
     eng_walk_nodes(engine, -1, &walk, false);
     if (walk.status != NMO_OK) {
-        free(walk.last.data);
+        nmo_array_dispose(&walk.last);
         render->scene_view = outer_view;
         return walk.status;
     }
     eng_managers_render(engine, ENG_RENDER_SCENE, &args);
-    nmo_status_t status = eng_render_transparents(engine, frame, pass, walk.last.data, walk.last.count);
-    free(walk.last.data);
+    nmo_status_t status = eng_render_transparents(engine, frame, pass, NMO_ARRAY_DATA(int32_t, &walk.last),
+                                                  walk.last.count);
+    nmo_array_dispose(&walk.last);
     render->scene_view = outer_view;
     if (status != NMO_OK) {
         return status;
@@ -821,10 +822,10 @@ nmo_engine_frame_t *eng_render_begin_pass(nmo_engine_t *engine, nmo_object_id_t 
     }
     nmo_engine_pass_t *pass = NULL;
     size_t *first = NULL;
-    if (!ENG_RUNTIME_PUSH(engine, render->passes, pass)) {
+    if (!NMO_ARRAY_PUSH(&render->passes, engine->world_allocator, pass)) {
         return NULL;
     }
-    if (!ENG_RUNTIME_PUSH(engine, render->pass_firsts, first)) {
+    if (!NMO_ARRAY_PUSH(&render->pass_firsts, engine->world_allocator, first)) {
         render->passes.count--;
         return NULL;
     }
@@ -871,7 +872,7 @@ nmo_status_t eng_render_scene_pass(nmo_engine_t *engine, nmo_object_id_t texture
     if (frame == NULL) {
         return NMO_OK;
     }
-    nmo_engine_pass_t *pass = &render->passes.data[render->open_pass];
+    nmo_engine_pass_t *pass = &NMO_ARRAY_DATA(nmo_engine_pass_t, &render->passes)[render->open_pass];
     eng_frame_camera(engine, view->camera, frame);
     memcpy(frame->view, view->eye, sizeof(frame->view));
     if (view->has_fov) {
@@ -929,10 +930,10 @@ static nmo_status_t eng_make_views(nmo_engine_t *engine, const nmo_engine_frame_
     render->making_views = true;
     nmo_status_t status = NMO_OK;
     for (size_t i = 0; i < render->view_requests.count && status == NMO_OK; i++) {
-        eng_view_request_t request = render->view_requests.data[i];
+        eng_view_request_t request = NMO_ARRAY_DATA(eng_view_request_t, &render->view_requests)[i];
         nmo_engine_view_t *view = NULL;
         size_t *first = NULL;
-        if (!ENG_RUNTIME_PUSH(engine, render->views, view) || !ENG_RUNTIME_PUSH(engine, render->view_firsts, first)) {
+        if (!NMO_ARRAY_PUSH(&render->views, engine->world_allocator, view) || !NMO_ARRAY_PUSH(&render->view_firsts, engine->world_allocator, first)) {
             status = NMO_ERR_NOMEM;
             break;
         }
@@ -1037,28 +1038,28 @@ static nmo_status_t render_frame(nmo_engine_t *engine, nmo_engine_frame_t *out)
     size_t light_count = 0;
     out->lights = (nmo_engine_light_t *)eng_frame_lights_list(engine, &light_count);
     out->light_count = (int32_t)light_count;
-    out->draws = render->draws.data + first;
+    out->draws = NMO_ARRAY_DATA(nmo_engine_draw_t, &render->draws) + first;
     out->draw_count = (int32_t)(main_end - first);
     for (size_t v = 0; v < render->views.count; v++) {
-        nmo_engine_frame_t *frame = &render->views.data[v].frame;
-        size_t end = v + 1 < render->views.count ? render->view_firsts.data[v + 1] : render->draws.count;
+        nmo_engine_frame_t *frame = &NMO_ARRAY_DATA(nmo_engine_view_t, &render->views)[v].frame;
+        size_t end = v + 1 < render->views.count ? NMO_ARRAY_DATA(size_t, &render->view_firsts)[v + 1] : render->draws.count;
         size_t lights = 0;
         frame->lights = (nmo_engine_light_t *)eng_frame_lights_list(engine, &lights);
         frame->light_count = (int32_t)lights;
-        frame->draws = render->draws.data + render->view_firsts.data[v];
-        frame->draw_count = (int32_t)(end - render->view_firsts.data[v]);
+        frame->draws = NMO_ARRAY_DATA(nmo_engine_draw_t, &render->draws) + NMO_ARRAY_DATA(size_t, &render->view_firsts)[v];
+        frame->draw_count = (int32_t)(end - NMO_ARRAY_DATA(size_t, &render->view_firsts)[v]);
         frame->vertices = render->vertices.data;
     }
     out->views = render->views.data;
     out->view_count = (int32_t)render->views.count;
     out->vertices = render->vertices.data;
     for (size_t p = 0; p < render->passes.count; p++) {
-        nmo_engine_frame_t *frame = &render->passes.data[p].frame;
-        size_t end = p + 1 < render->passes.count ? render->pass_firsts.data[p + 1] : first;
+        nmo_engine_frame_t *frame = &NMO_ARRAY_DATA(nmo_engine_pass_t, &render->passes)[p].frame;
+        size_t end = p + 1 < render->passes.count ? NMO_ARRAY_DATA(size_t, &render->pass_firsts)[p + 1] : first;
         frame->lights = out->lights;
         frame->light_count = out->light_count;
-        frame->draws = render->draws.data + render->pass_firsts.data[p];
-        frame->draw_count = (int32_t)(end - render->pass_firsts.data[p]);
+        frame->draws = NMO_ARRAY_DATA(nmo_engine_draw_t, &render->draws) + NMO_ARRAY_DATA(size_t, &render->pass_firsts)[p];
+        frame->draw_count = (int32_t)(end - NMO_ARRAY_DATA(size_t, &render->pass_firsts)[p]);
         frame->vertices = out->vertices;
     }
     out->passes = render->passes.data;
@@ -1067,8 +1068,8 @@ static nmo_status_t render_frame(nmo_engine_t *engine, nmo_engine_frame_t *out)
     nmo_engine_buffer_copy_t *copy = NULL;
     render->copies.count = 0;
     for (size_t c = 0; c < render->copy_requests.count; c++) {
-        if (ENG_RUNTIME_PUSH(engine, render->copies, copy)) {
-            *copy = render->copy_requests.data[c];
+        if (NMO_ARRAY_PUSH(&render->copies, engine->world_allocator, copy)) {
+            *copy = NMO_ARRAY_DATA(nmo_engine_buffer_copy_t, &render->copy_requests)[c];
         }
     }
     render->copy_requests.count = 0;

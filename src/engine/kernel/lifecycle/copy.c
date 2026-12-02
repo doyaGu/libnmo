@@ -171,7 +171,7 @@ typedef struct copy_set {
     bool deleting;              /* CK_DEPENDENCIES_DELETE rather than COPY */
     bool parent_dynamic;
     nmo_object_id_t holder;      /* the object being prepared, whose state names the others */
-    ENG_VEC(nmo_object_id_t) ids; /* engine IDs, in the order they were added */
+    nmo_array_t /* nmo_object_id_t */ ids; /* engine IDs, in the order they were added */
     eng_map_t index;
     nmo_status_t status;
 } copy_set_t;
@@ -179,14 +179,13 @@ typedef struct copy_set {
 static bool reserve_collected_id(copy_set_t *set)
 {
     if (set->ids.count == SIZE_MAX) return false;
-    return nmo_reserve_items(set->deleting ? set->engine->world_allocator : set->engine->host_allocator,
-                             (void **)&set->ids.data, set->ids.count, &set->ids.capacity,
-                             set->ids.count + 1u, sizeof(*set->ids.data));
+    return NMO_ARRAY_RESERVE(nmo_object_id_t, &set->ids, set->ids.count + 1u,
+                             set->deleting ? set->engine->world_allocator : set->engine->host_allocator);
 }
 
 static void release_copy_set(copy_set_t *set)
 {
-    nmo_free(set->deleting ? set->engine->world_allocator : set->engine->host_allocator, set->ids.data);
+    nmo_array_dispose(&set->ids);
     eng_map_release(&set->index);
 }
 
@@ -236,7 +235,7 @@ static void prepare_beobject(copy_set_t *set)
         if (entry != NULL) {
             for (uint32_t i = 0; i < entry->script_count; ++i) {
                 int32_t script = *eng_index(engine, entry->first_script + i);
-                const eng_node_t *node = &engine->nodes.data[script];
+                const eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[script];
                 if (set->deleting || (node->flags & CKBEHAVIOR_LOCKED) == 0) {
                     prepare(set, node->id);
                 }
@@ -248,11 +247,11 @@ static void prepare_beobject(copy_set_t *set)
             ? (const eng_object_attributes_t *)nmo_world_get(engine->world, set->holder, engine->attributes.object_cid)
             : NULL;
         for (size_t a = 0; holder != NULL && a < holder->items.count; a++) {
-            const eng_attribute_t *attribute = &holder->items.data[a];
+            const eng_attribute_t *attribute = &NMO_ARRAY_DATA(eng_attribute_t, &holder->items)[a];
             if (attribute->parameter == 0) continue;
             int32_t type = attribute->type;
             uint32_t flags = type >= 0 && (size_t)type < engine->attributes.types.count
-                                 ? engine->attributes.types.data[type].flags
+                                 ? NMO_ARRAY_DATA(eng_attribute_type_t, &engine->attributes.types)[type].flags
                                  : 0u;
             if ((flags & ATTRIBUTE_DO_NOT_COPY) == 0) {
                 prepare(set, attribute->parameter);
@@ -393,7 +392,7 @@ static void prepare(copy_set_t *set, nmo_object_id_t id)
         set->status = NMO_ERR_NOMEM;
         return;
     }
-    set->ids.data[set->ids.count++] = id;
+    NMO_ARRAY_DATA(nmo_object_id_t, &set->ids)[set->ids.count++] = id;
     const nmo_object_id_t outer = set->holder;
     const bool outer_dynamic = set->parent_dynamic;
     set->holder = id;
@@ -500,7 +499,7 @@ static nmo_object_id_t document_to_copy(void *user, nmo_object_id_t local)
 static nmo_status_t copy_state(nmo_engine_t *engine, const copy_set_t *set,
                                const nmo_object_id_t *copies, size_t i)
 {
-    nmo_object_id_t original = set->ids.data[i], copy = copies[i];
+    nmo_object_id_t original = NMO_ARRAY_DATA(nmo_object_id_t, &set->ids)[i], copy = copies[i];
     nmo_class_id_t class_id = nmo_world_class(engine->world, original);
     const eng_module_t *module = NULL;
     if (eng_graph_state(engine, original, class_id, &module) != NULL && module != NULL) {
@@ -537,7 +536,7 @@ nmo_object_id_t eng_create_related_object_with_options(nmo_engine_t *engine, nmo
 nmo_object_id_t eng_create_related_object(nmo_engine_t *engine, nmo_object_id_t model, uint32_t class_id)
 {
     bool dynamic = false;
-    for (size_t i = 0; i < engine->dynamic.objects.count; i++) if (engine->dynamic.objects.data[i] == model) { dynamic = true; break; }
+    for (size_t i = 0; i < engine->dynamic.objects.count; i++) if (NMO_ARRAY_DATA(nmo_object_id_t, &engine->dynamic.objects)[i] == model) { dynamic = true; break; }
     return eng_create_related_object_with_options(engine,model,class_id,"",dynamic);
 }
 
@@ -548,8 +547,8 @@ static void copy_behavior_state(nmo_engine_t *engine, const copy_set_t *set,
 {
     int32_t from = eng_map_get(&engine->node_map, original), to = eng_map_get(&engine->node_map, copy);
     if (from >= 0 && to >= 0) {
-        const eng_node_t *source = &engine->nodes.data[from];
-        eng_node_t *dest = &engine->nodes.data[to];
+        const eng_node_t *source = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[from];
+        eng_node_t *dest = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[to];
         dest->flags = source->flags & ~(uint32_t)(CKBEHAVIOR_RESERVED0 | CKBEHAVIOR_EXECUTEDLASTFRAME);
         nmo_object_id_t owner = copy_of(set, copies, source->owner);
         dest->owner = owner != 0 ? owner : source->owner;
@@ -562,7 +561,7 @@ static void copy_behavior_state(nmo_engine_t *engine, const copy_set_t *set,
     from = eng_map_get(&engine->io_map, original);
     to = eng_map_get(&engine->io_map, copy);
     if (from >= 0 && to >= 0) {
-        engine->ios.data[to].active = engine->ios.data[from].active;
+        NMO_ARRAY_DATA(eng_io_t, &engine->ios)[to].active = NMO_ARRAY_DATA(eng_io_t, &engine->ios)[from].active;
     }
 }
 
@@ -575,8 +574,8 @@ static void copy_param_value(nmo_engine_t *engine, const copy_set_t *set,
     if (from < 0 || to < 0) {
         return;
     }
-    eng_param_t *source = &engine->params.data[from];
-    eng_param_t *dest = &engine->params.data[to];
+    eng_param_t *source = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[from];
+    eng_param_t *dest = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[to];
     dest->setting = source->setting;
     /* CKParameterOut::Copy temporarily has no destinations. Copying a value
      * cannot publish it to live parameters outside the copied graph. */
@@ -657,28 +656,28 @@ static nmo_status_t copy_links(nmo_engine_t *engine, const copy_set_t *set,
     eng_map_t links = {0};
     nmo_status_t status = NMO_OK;
     for (size_t i = first_link; i < engine->links.count; i++) {
-        if (eng_map_put(&links, engine->links.data[i].id, (int32_t)i)) continue;
+        if (eng_map_put(&links, NMO_ARRAY_DATA(eng_link_t, &engine->links)[i].id, (int32_t)i)) continue;
         status = NMO_ERR_NOMEM;
         goto done;
     }
     for (size_t l = 0; l < first_link; l++) {
-        const eng_link_t *original = &engine->links.data[l];
+        const eng_link_t *original = &NMO_ARRAY_DATA(eng_link_t, &engine->links)[l];
         nmo_object_id_t copy_id = copy_of(set, copies, original->id);
         int32_t copied = eng_map_get(&links, copy_id);
         if (copied >= 0) {
-            engine->links.data[copied].delay = original->delay;
-            engine->links.data[copied].in_delayed_list = false;
+            NMO_ARRAY_DATA(eng_link_t, &engine->links)[copied].delay = original->delay;
+            NMO_ARRAY_DATA(eng_link_t, &engine->links)[copied].in_delayed_list = false;
         }
     }
     for (size_t i = 0; i < set->ids.count; i++) {
-        int32_t from = eng_map_get(&engine->node_map, set->ids.data[i]);
+        int32_t from = eng_map_get(&engine->node_map, NMO_ARRAY_DATA(nmo_object_id_t, &set->ids)[i]);
         int32_t to = eng_map_get(&engine->node_map, copies[i]);
         if (from < 0 || to < 0) continue;
-        const eng_node_t *original = &engine->nodes.data[from];
-        eng_node_t *graph = &engine->nodes.data[to];
+        const eng_node_t *original = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[from];
+        eng_node_t *graph = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[to];
         for (uint32_t q = 0; q < original->delayed_count; q++) {
             int32_t pending = *eng_index(engine, original->first_delayed + q);
-            nmo_object_id_t id = engine->links.data[pending].id;
+            nmo_object_id_t id = NMO_ARRAY_DATA(eng_link_t, &engine->links)[pending].id;
             int32_t copied = eng_map_get(&links, copy_of(set, copies, id));
             if (copied >= 0 && !eng_append_delayed_link(engine, graph, copied)) {
                 status = NMO_ERR_NOMEM;
@@ -698,7 +697,7 @@ static bool script_active(const nmo_engine_t *engine, nmo_object_id_t id)
     if (node < 0) {
         return false;
     }
-    uint32_t flags = engine->nodes.data[node].flags;
+    uint32_t flags = NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[node].flags;
     return (flags & CKBEHAVIOR_DEACTIVATENEXTFRAME) == 0 &&
            (flags & (CKBEHAVIOR_ACTIVE | CKBEHAVIOR_ACTIVATENEXTFRAME)) != 0;
 }
@@ -813,13 +812,13 @@ static nmo_status_t add_copies(nmo_engine_t *engine, int32_t owner, const copy_s
 {
     nmo_world_t *world = engine->world;
     nmo_object_id_t count = 0;
-    for (size_t i = 0; i < set->ids.count; i++) count += in_group(engine, owner, set->ids.data[i]);
+    for (size_t i = 0; i < set->ids.count; i++) count += in_group(engine, owner, NMO_ARRAY_DATA(nmo_object_id_t, &set->ids)[i]);
     nmo_object_id_t next = 0;
     int32_t module = eng_world_module_take(engine, owner, count, &next);
     if (module < 0) return NMO_ERR_NOMEM;
     *out_batch = (copy_batch_t){module, next, next + count - 1u};
     for (size_t i = 0; i < set->ids.count; i++) {
-        nmo_object_id_t original = set->ids.data[i];
+        nmo_object_id_t original = NMO_ARRAY_DATA(nmo_object_id_t, &set->ids)[i];
         if (!in_group(engine, owner, original)) continue;
         nmo_status_t status = nmo_world_add(world, next, nmo_world_class(world, original),
                                             nmo_world_name(world, original));
@@ -860,7 +859,7 @@ static nmo_status_t finish_copy(nmo_engine_t *engine, const copy_set_t *set,
     eng_bind_blocks(engine, first_node);
 
     for (size_t i = 0; i < n; i++) {
-        const eng_object_t *source = eng_beobject_find(engine, set->ids.data[i]);
+        const eng_object_t *source = eng_beobject_find(engine, NMO_ARRAY_DATA(nmo_object_id_t, &set->ids)[i]);
         if (source == NULL) continue;
         uint32_t first = 0, count = 0;
         if (source->script_count != 0 && (class_dependencies(deps, NMO_CID_BEOBJECT) & 1u)) {
@@ -868,7 +867,7 @@ static nmo_status_t finish_copy(nmo_engine_t *engine, const copy_set_t *set,
             if (first == UINT32_MAX) return NMO_ERR_NOMEM;
             for (uint32_t s = 0; s < source->script_count; s++) {
                 int32_t node = *eng_index(engine, source->first_script + s);
-                nmo_object_id_t script = copy_of(set, copies, engine->nodes.data[node].id);
+                nmo_object_id_t script = copy_of(set, copies, NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[node].id);
                 int32_t index = script != 0 ? eng_map_get(&engine->node_map, script) : -1;
                 if (index >= 0) *eng_index(engine, first + count++) = index;
             }
@@ -879,7 +878,7 @@ static nmo_status_t finish_copy(nmo_engine_t *engine, const copy_set_t *set,
     /* Each copy takes its original's state (Copy, then RemapDependencies) */
     const eng_copy_t manager_copy = {set->ids.data, copies, n, deps, &set->index};
     for (size_t i = 0; i < n; i++) {
-        nmo_object_id_t original = set->ids.data[i], copy = copies[i];
+        nmo_object_id_t original = NMO_ARRAY_DATA(nmo_object_id_t, &set->ids)[i], copy = copies[i];
         copy_behavior_state(engine, set, copies, original, copy);
         copy_param_value(engine, set, copies, original, copy);
         eng_copy_attributes(engine, original, copy, set->ids.data, copies, n);
@@ -894,13 +893,13 @@ static nmo_status_t finish_copy(nmo_engine_t *engine, const copy_set_t *set,
     if ((class_dependencies(deps, NMO_CID_BEOBJECT) & 4u) != 0) {
         for (size_t i = 0; i < n; i++) {
             if (derives(engine, nmo_world_class(engine->world, copies[i]), NMO_CID_BEOBJECT)) {
-                eng_group_join(engine, set->ids.data[i], copies[i]);
+                eng_group_join(engine, NMO_ARRAY_DATA(nmo_object_id_t, &set->ids)[i], copies[i]);
             }
         }
     }
     for (size_t i = 0; i < n; i++) {
-        copy_entity(engine, set, copies, set->ids.data[i], copies[i]);
-        if (!remap_copy(engine, &manager_copy, set->ids.data[i], copies[i])) {
+        copy_entity(engine, set, copies, NMO_ARRAY_DATA(nmo_object_id_t, &set->ids)[i], copies[i]);
+        if (!remap_copy(engine, &manager_copy, NMO_ARRAY_DATA(nmo_object_id_t, &set->ids)[i], copies[i])) {
             status = NMO_ERR_NOMEM;
             goto done;
         }
@@ -916,15 +915,15 @@ static nmo_status_t finish_copy(nmo_engine_t *engine, const copy_set_t *set,
         int32_t index = eng_map_get(&engine->node_map, copies[i]);
         if (index < 0) continue;
         eng_update_myself(engine, index);
-        if (engine->nodes.data[index].owner != 0 &&
-            (engine->nodes.data[index].flags & CKBEHAVIOR_BUILDINGBLOCK) != 0) {
+        if (NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[index].owner != 0 &&
+            (NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[index].flags & CKBEHAVIOR_BUILDINGBLOCK) != 0) {
             eng_block_callback(engine, index, NMO_ENGINE_MSG_ATTACH);
         }
     }
 
     /* The copies join the level scene with their originals, active as asked or as they were */
     for (size_t i = 0; i < n; i++) {
-        nmo_object_id_t original = set->ids.data[i], copy = copies[i];
+        nmo_object_id_t original = NMO_ARRAY_DATA(nmo_object_id_t, &set->ids)[i], copy = copies[i];
         uint32_t class_id = nmo_world_class(engine->world, copy);
         if (class_id == NMO_CID_BEHAVIOR && engine->has_level_scene) {
             bool include_additional = (deps->classes[NMO_CID_SCENEOBJECT] & COPY_SCENEOBJECT_SCENES) != 0;
@@ -979,7 +978,7 @@ nmo_status_t eng_copy_objects(nmo_engine_t *engine, const nmo_object_id_t *ids, 
         goto done;
     }
     for (size_t i = 0; i < n; i++) {
-        const eng_array_t *array = eng_find_array(engine, set.ids.data[i]);
+        const eng_array_t *array = eng_find_array(engine, NMO_ARRAY_DATA(nmo_object_id_t, &set.ids)[i]);
         if (array == NULL) continue;
         if (arrays == NULL) {
             arrays = nmo_alloc_zeroed_array(allocator, n, sizeof(*arrays), _Alignof(eng_array_t));
@@ -1004,7 +1003,7 @@ nmo_status_t eng_copy_objects(nmo_engine_t *engine, const nmo_object_id_t *ids, 
     size_t batch_count = 0;
     for (size_t i = 0; i < n; i++) {
         if (copies[i] != 0) continue;
-        const eng_module_t *module = eng_module_of(engine, set.ids.data[i], NULL);
+        const eng_module_t *module = eng_module_of(engine, NMO_ARRAY_DATA(nmo_object_id_t, &set.ids)[i], NULL);
         if (module == NULL) {
             status = NMO_ERR_INVALID_STATE;
             goto done;
@@ -1054,7 +1053,8 @@ static void collect_deletions(copy_set_t *set, const nmo_object_id_t *ids, int32
 
 static eng_retired_parameter_value_t *take_retired_values(nmo_engine_t *engine, size_t *count)
 {
-    eng_retired_parameter_value_t *values = engine->dynamic.retired_values.data;
+    eng_retired_parameter_value_t *values = NMO_ARRAY_DATA(eng_retired_parameter_value_t,
+                                                           &engine->dynamic.retired_values);
     *count = engine->dynamic.retired_values.count;
     engine->dynamic.retired_values.data = NULL;
     engine->dynamic.retired_values.count = engine->dynamic.retired_values.capacity = 0;
@@ -1105,25 +1105,25 @@ static void finish_deletions(copy_set_t *set, eng_array_shortcut_copy_t *shortcu
      * Every object in the batch is still live during these notifications. */
     engine->dynamic.preparing_delete = true;
     for (size_t i = 0; i < set->ids.count; ++i) {
-        int32_t index = eng_map_get(&engine->node_map, set->ids.data[i]);
-        if (index >= 0 && nmo_world_has(engine->world, engine->nodes.data[index].owner)) {
+        int32_t index = eng_map_get(&engine->node_map, NMO_ARRAY_DATA(nmo_object_id_t, &set->ids)[i]);
+        if (index >= 0 && nmo_world_has(engine->world, NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[index].owner)) {
             eng_block_callback(engine, index, NMO_ENGINE_MSG_DETACH);
         }
     }
     eng_managers_sequence_to_be_deleted(engine, set->ids.data, set->ids.count);
     destroy_retired_values(engine, values, value_count, false);
     for (size_t i = 0; i < set->ids.count; ++i) {
-        eng_notify_parameter_delete(engine, set->ids.data[i]);
+        eng_notify_parameter_delete(engine, NMO_ARRAY_DATA(nmo_object_id_t, &set->ids)[i]);
     }
     eng_apply_array_shortcuts(engine, shortcuts);
     for (size_t i = 0; i < set->ids.count; ++i) {
-        nmo_object_id_t id = set->ids.data[i];
+        nmo_object_id_t id = NMO_ARRAY_DATA(nmo_object_id_t, &set->ids)[i];
         eng_retire_object_attributes(engine, id);
         eng_array_t *array = eng_find_array(engine, id);
         if (array != NULL) eng_retire_array_in_batch(engine, array);
     }
     for (size_t i = 0; i < set->ids.count; ++i) {
-        eng_destroy_object_now(engine, set->ids.data[i]);
+        eng_destroy_object_now(engine, NMO_ARRAY_DATA(nmo_object_id_t, &set->ids)[i]);
     }
     eng_entities_sync(engine);
     if (set->ids.count != 0 || check_attributes) {

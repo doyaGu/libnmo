@@ -27,7 +27,7 @@ typedef struct eng_mesh_handle {
     uint32_t version;   /* bumped by each change */
     /* The world's channels as the frame reads them (eng_mesh_channels_changed()), each one's uvs
        NULL when it uses the mesh's own; change them through the eng_mesh_channel_* calls */
-    ENG_VEC(nmo_engine_channel_t) channels;
+    nmo_array_t /* nmo_engine_channel_t */ channels;
 } eng_mesh_handle_t;
 
 /* The mesh module's state is managed via ENG_MANAGER_SLOT_MESHES in meshes.c. */

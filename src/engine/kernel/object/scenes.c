@@ -24,7 +24,7 @@ const eng_scene_t *eng_find_scene(const nmo_engine_t *engine, nmo_object_id_t id
 {
     if (id == 0 || id == engine->level_scene.id) return &engine->level_scene;
     for (size_t i = 0; i < engine->additional_scenes.count; i++) {
-        if (engine->additional_scenes.data[i].id == id) return &engine->additional_scenes.data[i];
+        if (NMO_ARRAY_DATA(eng_scene_t, &engine->additional_scenes)[i].id == id) return &NMO_ARRAY_DATA(eng_scene_t, &engine->additional_scenes)[i];
     }
     return NULL;
 }
@@ -62,12 +62,12 @@ bool eng_current_scene_object_is_active(const nmo_engine_t *engine, nmo_object_i
 bool eng_has_scene_ic(const eng_scene_t *scene, nmo_object_id_t id)
 {
     int32_t index = eng_map_get(&scene->ics.map, id);
-    return index >= 0 && scene->ics.list.data[index].id == id;
+    return index >= 0 && NMO_ARRAY_DATA(eng_ic_t, &scene->ics.list)[index].id == id;
 }
 
 void eng_scene_script_stopped(nmo_engine_t *engine, int32_t index)
 {
-    eng_node_t *node = &engine->nodes.data[index];
+    eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[index];
     if (!engine->has_level_scene || !eng_in_scene(engine, node->id)) {
         return;
     }

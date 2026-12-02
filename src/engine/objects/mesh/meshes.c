@@ -174,7 +174,7 @@ static const nmo_engine_channel_t *mesh_view_channels(const nmo_engine_t *engine
 
 void eng_release_mesh_handle(eng_mesh_handle_t *copy)
 {
-    eng_storage_free(copy->storage, copy->channels.data);
+    nmo_array_dispose(&copy->channels);
 }
 
 nmo_object_id_t nmo_engine_entity_mesh_id(const nmo_engine_t *engine, nmo_object_id_t entity)
@@ -272,7 +272,7 @@ void eng_mesh_channels_changed(nmo_engine_t *engine, eng_mesh_handle_t *copy)
     for (uint32_t c = 0; c < count; c++) {
         const nmo_material_channel_t *world = &state->material_channels[c];
         nmo_engine_channel_t *channel = NULL;
-        if (!ENG_STORAGE_PUSH(copy->storage, copy->channels, channel)) {
+        if (!NMO_ARRAY_PUSH(&copy->channels, copy->storage, channel)) {
             break;
         }
         *channel = (nmo_engine_channel_t){
@@ -292,7 +292,7 @@ void eng_mesh_channels_changed(nmo_engine_t *engine, eng_mesh_handle_t *copy)
 int32_t eng_mesh_channel(const eng_mesh_handle_t *copy, nmo_object_id_t material)
 {
     for (size_t c = 0; copy != NULL && c < copy->channels.count; c++) {
-        if (copy->channels.data[c].material == material) {
+        if (NMO_ARRAY_DATA(nmo_engine_channel_t, &copy->channels)[c].material == material) {
             return (int32_t)c;
         }
     }
@@ -946,7 +946,7 @@ float *eng_mesh_uvs(nmo_engine_t *engine, eng_mesh_handle_t *copy, int32_t chann
     *count = state != NULL ? (int32_t)state->vertex_count : 0;
     *stride = sizeof(nmo_vertex_t);
     const nmo_engine_channel_t *own =
-        channel >= 0 && (size_t)channel < copy->channels.count ? &copy->channels.data[channel] : NULL;
+        channel >= 0 && (size_t)channel < copy->channels.count ? &NMO_ARRAY_DATA(nmo_engine_channel_t, &copy->channels)[channel] : NULL;
     if ((channel != -1 && own == NULL) || *count == 0) {
         return NULL;
     }

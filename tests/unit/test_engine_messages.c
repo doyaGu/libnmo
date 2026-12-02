@@ -644,14 +644,14 @@ TEST(engine_messages, wait_cannot_mark_a_behavior_waiting_on_an_unregistered_typ
     ASSERT_EQ(0u, f.engine->messages.waits.count);
     int32_t node = eng_map_get(&f.engine->node_map, wait);
     ASSERT_TRUE(node >= 0);
-    ASSERT_FALSE(f.engine->nodes.data[node].flags & CKBEHAVIOR_WAITSFORMESSAGE);
+    ASSERT_FALSE(NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[node].flags & CKBEHAVIOR_WAITSFORMESSAGE);
     ASSERT_FALSE(nmo_engine_io_is_active(f.engine, BLOCK_IN(&f, wait, 0)));
 
     ASSERT_EQ(3, nmo_engine_register_message_type(f.engine, "New Type"));
     ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, f.script_id, true, true));
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1));
     ASSERT_EQ(1u, f.engine->messages.waits.count);
-    ASSERT_TRUE(f.engine->nodes.data[node].flags & CKBEHAVIOR_WAITSFORMESSAGE);
+    ASSERT_TRUE(NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[node].flags & CKBEHAVIOR_WAITSFORMESSAGE);
     fixture_end(&f);
 }
 

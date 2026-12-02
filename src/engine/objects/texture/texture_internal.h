@@ -7,9 +7,9 @@
 
 typedef struct eng_textures {
     nmo_component_id_t texture_cid;
-    ENG_VEC(eng_image_t) images;
-    ENG_VEC(eng_image_t) user_mipmaps; /* a texture's saved mipmap levels, `slot` their level */
-    ENG_VEC(eng_image_t) cube_faces;   /* a cube map's faces, `slot` the face */
+    nmo_array_t /* eng_image_t */ images;
+    nmo_array_t /* eng_image_t */ user_mipmaps; /* a texture's saved mipmap levels, `slot` their level */
+    nmo_array_t /* eng_image_t */ cube_faces;   /* a cube map's faces, `slot` the face */
     uint32_t image_version;
     uint32_t flush_generation;         /* bumped when the host has to upload every texture again */
 } eng_textures_t;

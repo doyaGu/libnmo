@@ -719,8 +719,8 @@ TEST(engine_mesh_modifiers, derived_mesh_view_sees_in_place_world_buffer_mut_and
 
     /* Deactivating checkpoint_shared managers omits image->shares from handle_bytes. */
     for (size_t i = 0; i < f.engine->managers.count; ++i) {
-        if (f.engine->managers.data[i].desc->checkpoint_shared != NULL) {
-            f.engine->managers.data[i].active = false;
+        if (NMO_ARRAY_DATA(eng_manager_t, &f.engine->managers)[i].desc->checkpoint_shared != NULL) {
+            NMO_ARRAY_DATA(eng_manager_t, &f.engine->managers)[i].active = false;
         }
     }
     nmo_engine_checkpoint_t *without_shares_ckpt = NULL;

@@ -16,8 +16,8 @@ typedef struct eng_keyed_animation {
     bool ready;
     bool sorted;
     nmo_object_id_t sort_character, sort_root, sort_floor;
-    ENG_VEC(eng_animation_member_t) members;
-    ENG_VEC(eng_animation_channel_t) order;
+    nmo_array_t /* eng_animation_member_t */ members;
+    nmo_array_t /* eng_animation_channel_t */ order;
 } eng_keyed_animation_t;
 
 typedef struct eng_animations {

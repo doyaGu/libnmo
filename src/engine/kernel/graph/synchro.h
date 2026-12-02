@@ -13,8 +13,8 @@
 typedef struct eng_synchro {
     nmo_object_id_t id;
     int32_t max_waiters;                  /* CKSynchroObject::m_MaxWaiters */
-    ENG_VEC(nmo_object_id_t) arrived;     /* m_Arrived, in arrival order */
-    ENG_VEC(nmo_object_id_t) passed;      /* m_Passed */
+    nmo_array_t /* nmo_object_id_t */ arrived;     /* m_Arrived, in arrival order */
+    nmo_array_t /* nmo_object_id_t */ passed;      /* m_Passed */
     nmo_object_id_t in_section;           /* CKCriticalSectionObject::m_ObjectInSection */
     bool is_state;                        /* a CKStateObject */
     bool state_active;                    /* CKStateObject::IsStateActive */

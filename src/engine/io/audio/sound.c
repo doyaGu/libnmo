@@ -167,7 +167,7 @@ bool nmo_engine_sound_load(nmo_engine_t *engine, nmo_object_id_t id, const char 
 static void free_sound_instances(nmo_engine_t *engine, eng_audio_t *audio)
 {
     for (size_t i = 0; i < audio->instances.count; ++i) {
-        eng_storage_free(engine->world_allocator, audio->instances.data[i].file);
+        eng_storage_free(engine->world_allocator, NMO_ARRAY_DATA(eng_sound_instance_t, &audio->instances)[i].file);
     }
     audio->instances.count = 0;
 }
@@ -177,8 +177,8 @@ static void free_sounds(nmo_engine_t *engine, void *manager_state)
     eng_audio_t *audio = (eng_audio_t *)manager_state;
     if (audio == NULL) return;
     free_sound_instances(engine, audio);
-    eng_storage_free(engine->world_allocator, audio->instances.data);
-    eng_storage_free(engine->world_allocator, audio->voices.data);
+    nmo_array_dispose(&audio->instances);
+    nmo_array_dispose(&audio->voices);
     eng_storage_free(engine->world_allocator, audio->voice_tones);
     eng_wave_cache_release(audio->waves);
 }
@@ -190,15 +190,34 @@ bool eng_wave_cache_retain(eng_wave_cache_t *cache)
     return true;
 }
 
+static void *wave_heap_alloc(void *user_data, size_t size, size_t alignment)
+{
+    (void)user_data;
+    (void)alignment;
+    return size ? malloc(size) : NULL;
+}
+
+static void wave_heap_free(void *user_data, void *ptr)
+{
+    (void)user_data;
+    free(ptr);
+}
+
+static const nmo_allocator_t wave_heap_allocator = {
+    .alloc = wave_heap_alloc,
+    .free = wave_heap_free,
+};
+
 void eng_wave_cache_release(eng_wave_cache_t *cache)
 {
     while (cache && --cache->references == 0) {
         eng_wave_cache_t *parent = cache->parent;
+        eng_wave_t *entries = NMO_ARRAY_DATA(eng_wave_t, &cache->entries);
         for (size_t i = 0; i < cache->entries.count; ++i) {
-            free(cache->entries.data[i].name);
-            free(cache->entries.data[i].data);
+            free(entries[i].name);
+            free(entries[i].data);
         }
-        free(cache->entries.data);
+        nmo_array_dispose(&cache->entries);
         free(cache);
         cache = parent;
     }
@@ -236,10 +255,10 @@ static void sounds_begin_frame(nmo_engine_t *engine, void *manager_state)
     }
     size_t kept = 0;
     for (size_t i = 0; i < audio->instances.count; i++) {
-        eng_sound_instance_t *instance = &audio->instances.data[i];
+        eng_sound_instance_t *instance = &NMO_ARRAY_DATA(eng_sound_instance_t, &audio->instances)[i];
         if (!audio->instances_paused) instance->position += engine->delta;
         if (instance->position < instance->length) {
-            audio->instances.data[kept++] = *instance;
+            NMO_ARRAY_DATA(eng_sound_instance_t, &audio->instances)[kept++] = *instance;
         } else {
             eng_storage_free(engine->world_allocator, instance->file);
         }
@@ -360,9 +379,9 @@ static void sounds_pre_launch(nmo_engine_t *engine, void *state)
     }
     size_t kept = 0;
     for (size_t i = 0; i < audio->instances.count; i++) {
-        eng_sound_instance_t instance = audio->instances.data[i];
+        eng_sound_instance_t instance = NMO_ARRAY_DATA(eng_sound_instance_t, &audio->instances)[i];
         if (eng_scene_contains(next, instance.sound)) {
-            audio->instances.data[kept++] = instance;
+            NMO_ARRAY_DATA(eng_sound_instance_t, &audio->instances)[kept++] = instance;
         } else {
             eng_storage_free(engine->world_allocator, instance.file);
         }
@@ -379,9 +398,9 @@ static void sound_pre_delete(nmo_engine_t *engine, nmo_object_id_t id)
     if (sound != NULL && sound->id != 0) eng_sound_stop(sound, 0);
     size_t kept = 0;
     for (size_t i = 0; i < audio->instances.count; i++) {
-        eng_sound_instance_t instance = audio->instances.data[i];
+        eng_sound_instance_t instance = NMO_ARRAY_DATA(eng_sound_instance_t, &audio->instances)[i];
         if (instance.sound != id) {
-            audio->instances.data[kept++] = instance;
+            NMO_ARRAY_DATA(eng_sound_instance_t, &audio->instances)[kept++] = instance;
         } else {
             eng_storage_free(engine->world_allocator, instance.file);
         }
@@ -416,7 +435,7 @@ static void stock_set_instance_gain(nmo_engine_t *engine, void *state, uint32_t 
     eng_audio_t *audio = eng_audio_state(engine);
     if (audio == NULL || key == 0) return;
     for (size_t i = audio->instances.count; i != 0; i--) {
-        eng_sound_instance_t *instance = &audio->instances.data[i - 1];
+        eng_sound_instance_t *instance = &NMO_ARRAY_DATA(eng_sound_instance_t, &audio->instances)[i - 1];
         if (instance->key == key) {
             instance->gain = gain;
             return;
@@ -471,7 +490,7 @@ uint32_t eng_sound_play_instance(nmo_engine_t *engine, const eng_sound_t *sound,
     float now = (float)engine->time;
     if (min_delay > 0.0f) {
         for (size_t i = 0; i < audio->instances.count; ++i) {
-            const eng_sound_instance_t *other = &audio->instances.data[i];
+            const eng_sound_instance_t *other = &NMO_ARRAY_DATA(eng_sound_instance_t, &audio->instances)[i];
             if (other->sound == sound->id && other->source_generation == sound->source_generation &&
                 now - other->started_at < min_delay) {
                 return 0;
@@ -484,7 +503,7 @@ uint32_t eng_sound_play_instance(nmo_engine_t *engine, const eng_sound_t *sound,
         return 0;
     }
     eng_sound_instance_t *instance = NULL;
-    if (!ENG_RUNTIME_PUSH(engine, audio->instances, instance)) {
+    if (!NMO_ARRAY_PUSH(&audio->instances, engine->world_allocator, instance)) {
         eng_storage_free(engine->world_allocator, file);
         return 0;
     }
@@ -647,7 +666,7 @@ static nmo_engine_voice_t *append_voice(nmo_engine_t *engine, eng_audio_t *media
         return NULL;
     }
     nmo_engine_voice_t *voice;
-    if (!ENG_RUNTIME_PUSH(engine, media->voices, voice)) return NULL;
+    if (!NMO_ARRAY_PUSH(&media->voices, engine->world_allocator, voice)) return NULL;
     if (include_tones) media->voice_tones[index] = tone;
     return voice;
 }
@@ -693,7 +712,7 @@ const nmo_engine_voice_t *nmo_engine_voices_with_tones(nmo_engine_t *engine, siz
         }
     }
     for (size_t i = 0; i < audio->instances.count; i++) {
-        const eng_sound_instance_t *instance = &audio->instances.data[i];
+        const eng_sound_instance_t *instance = &NMO_ARRAY_DATA(eng_sound_instance_t, &audio->instances)[i];
         if (instance->file == NULL) continue;
         nmo_engine_voice_t *voice = append_voice(engine, audio, out_tones != NULL, instance->equalization);
         if (voice == NULL) continue;
@@ -895,7 +914,7 @@ const eng_wave_t *eng_wave(nmo_engine_t *engine, const char *name)
     eng_wave_cache_t *cache = audio->waves;
     for (eng_wave_cache_t *layer = cache; layer; layer = layer->parent) {
         for (size_t i = 0; i < layer->entries.count; ++i) {
-            const eng_wave_t *wave = &layer->entries.data[i];
+            const eng_wave_t *wave = &NMO_ARRAY_DATA(eng_wave_t, &layer->entries)[i];
             if (strcmp(wave->name, name) == 0) return wave->valid ? wave : NULL;
         }
     }
@@ -916,7 +935,7 @@ const eng_wave_t *eng_wave(nmo_engine_t *engine, const char *name)
     cache = audio->waves;
     for (eng_wave_cache_t *layer = cache; layer; layer = layer->parent) {
         for (size_t i = 0; i < layer->entries.count; ++i) {
-            const eng_wave_t *existing = &layer->entries.data[i];
+            const eng_wave_t *existing = &NMO_ARRAY_DATA(eng_wave_t, &layer->entries)[i];
             if (strcmp(existing->name, name) == 0) {
                 free(parsed.data);
                 return existing->valid ? existing : NULL;
@@ -936,7 +955,7 @@ const eng_wave_t *eng_wave(nmo_engine_t *engine, const char *name)
     }
     eng_wave_t *wave = NULL;
     char *copy = nmo_text_copy(name, strlen(name));
-    if (copy == NULL || !ENG_VEC_PUSH(cache->entries, wave)) {
+    if (copy == NULL || !NMO_ARRAY_PUSH(&cache->entries, &wave_heap_allocator, wave)) {
         free(copy);
         free(parsed.data);
         return NULL;
@@ -1014,7 +1033,7 @@ static void sounds_shared_stats(const void *data, const void *root, nmo_engine_c
         bytes += nmo_platform_heap_bytes(cache, sizeof(*cache));
         bytes += nmo_platform_heap_bytes(cache->entries.data, cache->entries.capacity * sizeof(eng_wave_t));
         for (size_t i = 0; i < cache->entries.count; ++i) {
-            const eng_wave_t *wave = &cache->entries.data[i];
+            const eng_wave_t *wave = &NMO_ARRAY_DATA(eng_wave_t, &cache->entries)[i];
             bytes += nmo_platform_heap_bytes(wave->name, strlen(wave->name) + 1);
             bytes += nmo_platform_heap_bytes(wave->data, wave->size);
         }

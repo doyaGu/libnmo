@@ -505,14 +505,13 @@ if(path_violations)
 endif()
 
 # Engine sources must allocate through world_allocator or host_allocator rather than raw
-# C heap functions or ENG_VEC_PUSH/eng_vec_reserve. Remaining unmigrated files are tracked
+# C heap functions. Remaining unmigrated files are tracked
 # explicitly here so newly cleaned files stay clean and new raw C heap calls are rejected.
 set(engine_raw_heap_allowlist
     src/engine/io/audio/midi.c
     src/engine/io/audio/sound.c
     src/engine/io/audio/sound_control.c
     src/engine/io/media/bitmap_effects.c
-    src/engine/io/media/font.c
     src/engine/io/media/texture_files.c
     src/engine/kernel/entity3d/curve_eval.c
     src/engine/kernel/entity3d/entity_queries.c
@@ -520,7 +519,6 @@ set(engine_raw_heap_allowlist
     src/engine/kernel/graph/array_ports.c
     src/engine/kernel/graph/block_ports.c
     src/engine/kernel/graph/expression.c
-    src/engine/kernel/graph/message.c
     src/engine/kernel/lifecycle/checkpoint.c
     src/engine/kernel/lifecycle/scene_membership.c
     src/engine/kernel/object/array.c
@@ -543,7 +541,6 @@ set(engine_raw_heap_allowlist
     src/engine/motion/animation/keys.c
     src/engine/motion/animation/morph.c
     src/engine/motion/animation/recording.c
-    src/engine/motion/animation/share.c
     src/engine/motion/animation/transition.c
     src/engine/motion/collision/geometry.c
     src/engine/motion/collision/manager.c
@@ -590,7 +587,7 @@ foreach(source IN LISTS engine_sources)
         continue()
     endif()
     file(STRINGS "${SOURCE_DIR}/${source}" heap_lines
-        REGEX "(^|[^A-Za-z0-9_.>])(malloc|calloc|realloc|free|ENG_VEC_PUSH|eng_vec_reserve)[ \t]*\\(")
+        REGEX "(^|[^A-Za-z0-9_.>])(malloc|calloc|realloc|free)[ \t]*\\(")
     set(has_raw_heap FALSE)
     foreach(line IN LISTS heap_lines)
         if(line MATCHES "^[ \t]*(/[/*]|\\*|#)")
@@ -609,9 +606,29 @@ foreach(source IN LISTS engine_sources)
 endforeach()
 if(raw_heap_violations)
     message(FATAL_ERROR
-        "Engine allocator audit failed: raw C heap or ENG_VEC usage in non-allowlisted engine files\n"
+        "Engine allocator audit failed: raw C heap usage in non-allowlisted engine files\n"
         "${raw_heap_violations}"
         "Use engine->world_allocator or engine->host_allocator instead.\n")
+endif()
+
+# Forbid duplicate ENG_VEC / NMO_VEC container macros across src/ and include/.
+file(GLOB_RECURSE vec_check_sources
+    "${SOURCE_DIR}/src/*.c" "${SOURCE_DIR}/src/*.h"
+    "${SOURCE_DIR}/include/*.h")
+set(vec_macro_violations "")
+foreach(source_file IN LISTS vec_check_sources)
+    file(STRINGS "${source_file}" vec_lines
+        REGEX "(^|[^A-Za-z0-9_])(ENG_VEC|ENG_VEC_PUSH|eng_vec_reserve|NMO_VEC|NMO_VEC_PUSH|NMO_STORAGE_PUSH)([^A-Za-z0-9_]|$)")
+    if(vec_lines)
+        file(RELATIVE_PATH rel_path "${SOURCE_DIR}" "${source_file}")
+        string(APPEND vec_macro_violations "  ${rel_path}\n")
+    endif()
+endforeach()
+if(vec_macro_violations)
+    message(FATAL_ERROR
+        "Container audit failed: duplicate ENG_VEC/NMO_VEC container macro(s) found:\n"
+        "${vec_macro_violations}"
+        "Use nmo_array_t / NMO_ARRAY_* from include/core/nmo_array.h instead.\n")
 endif()
 
 # Neither src/engine/ nor src/bb/ may include private src/ headers from another layer.

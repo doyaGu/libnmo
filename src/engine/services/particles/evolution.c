@@ -20,7 +20,7 @@ void eng_particle_evolve(nmo_engine_t *engine, eng_emitter_t *e, const nmo_engin
     eng_vector_t low = {100000.0f, 100000.0f, 100000.0f}, high = {-100000.0f, -100000.0f, -100000.0f};
     size_t kept = 0;
     for (size_t i = 0; i < e->particles.count; i++) {
-        eng_particle_t *p = &e->particles.data[i];
+        eng_particle_t *p = &NMO_ARRAY_DATA(eng_particle_t, &e->particles)[i];
         if (p->life <= 0.0f) {
             continue; /* back to the pool */
         }
@@ -68,7 +68,7 @@ void eng_particle_evolve(nmo_engine_t *engine, eng_emitter_t *e, const nmo_engin
         }
         p->life -= dt;
         p->dt = dt;
-        e->particles.data[kept++] = *p;
+        NMO_ARRAY_DATA(eng_particle_t, &e->particles)[kept++] = *p;
     }
     e->particles.count = kept;
     eng_entity_set_user_box(engine, eng_entity_index(engine, e->entity), &low, &high, false);

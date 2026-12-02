@@ -18,8 +18,8 @@ struct eng_movie {
     size_t size;
     int32_t width, height;
     /* The frames' chunks in the movi list: offset and size of each */
-    ENG_VEC(size_t) offsets;
-    ENG_VEC(size_t) sizes;
+    nmo_array_t /* size_t */ offsets;
+    nmo_array_t /* size_t */ sizes;
     uint16_t *pixels; /* the last decoded frame, top row first, RGB555 */
     uint8_t *rgba;
     int32_t decoded;  /* that frame's index; -1 for none */
@@ -47,7 +47,7 @@ static bool movie_scan(eng_movie_t *movie, size_t begin, size_t end)
             }
         } else if (chunk[2] == 'd' && (chunk[3] == 'c' || chunk[3] == 'b')) {
             size_t *offset = NULL, *length = NULL;
-            if (!ENG_STORAGE_PUSH(movie->storage, movie->offsets, offset) || !ENG_STORAGE_PUSH(movie->storage, movie->sizes, length)) {
+            if (!NMO_ARRAY_PUSH(&movie->offsets, movie->storage, offset) || !NMO_ARRAY_PUSH(&movie->sizes, movie->storage, length)) {
                 return false;
             }
             *offset = data;
@@ -122,8 +122,8 @@ void eng_movie_close(eng_movie_t *movie)
         return;
     }
     eng_storage_free(movie->storage, movie->file);
-    eng_storage_free(movie->storage, movie->offsets.data);
-    eng_storage_free(movie->storage, movie->sizes.data);
+    nmo_array_dispose(&movie->offsets);
+    nmo_array_dispose(&movie->sizes);
     eng_storage_free(movie->storage, movie->pixels);
     eng_storage_free(movie->storage, movie->rgba);
     eng_storage_free(movie->storage, movie);
@@ -201,8 +201,8 @@ bool eng_movie_frame(eng_movie_t *movie, int32_t frame, const uint8_t **out_rgba
     }
     while (movie->decoded < frame) {
         movie->decoded++;
-        movie_decode(movie, movie->file + movie->offsets.data[movie->decoded],
-                     movie->sizes.data[movie->decoded]);
+        movie_decode(movie, movie->file + NMO_ARRAY_DATA(size_t, &movie->offsets)[movie->decoded],
+                     NMO_ARRAY_DATA(size_t, &movie->sizes)[movie->decoded]);
     }
     size_t pixels = (size_t)movie->width * (size_t)movie->height;
     for (size_t i = 0; i < pixels; i++) {

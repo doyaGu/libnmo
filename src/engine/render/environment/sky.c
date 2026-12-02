@@ -25,7 +25,7 @@ typedef struct sky_cube {
 } sky_cube_t;
 
 typedef struct sky_render {
-    ENG_VEC(sky_cube_t) cubes;
+    nmo_array_t /* sky_cube_t */ cubes;
 } sky_render_t;
 
 nmo_object_id_t eng_sky_mesh_create(nmo_engine_t *engine, const char *name, int32_t vertices,
@@ -78,7 +78,7 @@ static void sky_render(nmo_engine_t *engine, void *state, eng_render_stage_t sta
     eng_camera_fov(engine, eng_render_camera(engine), &fov);
     const float pi = 3.141592654f;
     for (size_t i = 0; i < skies->cubes.count; i++) {
-        sky_cube_t cube = skies->cubes.data[i];
+        sky_cube_t cube = NMO_ARRAY_DATA(sky_cube_t, &skies->cubes)[i];
         bool last = cube.kind == NMO_ENGINE_SKY_CLOUDS;
         if (!cube.shown || cube.mesh == 0 || last != (stage == ENG_RENDER_SCENE)) {
             continue;
@@ -113,8 +113,9 @@ static void sky_render(nmo_engine_t *engine, void *state, eng_render_stage_t sta
 
 static void sky_destroy(nmo_engine_t *engine, void *state)
 {
+    (void)engine;
     sky_render_t *skies = state;
-    eng_storage_free(engine->world_allocator, skies->cubes.data);
+    nmo_array_dispose(&skies->cubes);
 }
 
 static const eng_manager_desc_t sky_manager = {
@@ -130,7 +131,7 @@ static sky_cube_t *sky_cube(const nmo_engine_block_t *block)
     if (block == NULL) return NULL;
     sky_render_t *state = eng_manager_slot_state(block->engine, ENG_MANAGER_SLOT_SKY);
     for (size_t i = 0; state != NULL && i < state->cubes.count; ++i) {
-        if (state->cubes.data[i].node == block->node) return &state->cubes.data[i];
+        if (NMO_ARRAY_DATA(sky_cube_t, &state->cubes)[i].node == block->node) return &NMO_ARRAY_DATA(sky_cube_t, &state->cubes)[i];
     }
     return NULL;
 }
@@ -185,7 +186,7 @@ nmo_status_t nmo_engine_block_create_sky(nmo_engine_block_t *block, nmo_engine_s
     sky_cube_t *cube = sky_cube(block);
     if (cube == NULL) {
         sky_render_t *state = eng_manager_slot_state(engine, ENG_MANAGER_SLOT_SKY);
-        if (state == NULL || !ENG_RUNTIME_PUSH(engine, state->cubes, cube)) return NMO_ERR_NOMEM;
+        if (state == NULL || !NMO_ARRAY_PUSH(&state->cubes, engine->world_allocator, cube)) return NMO_ERR_NOMEM;
     }
     *cube = (sky_cube_t){.node = block->node, .kind = kind, .scale = 1.0f};
     nmo_object_id_t mesh = sky_make_mesh(engine, kind == NMO_ENGINE_SKY_CUBEMAP, mesh_name);

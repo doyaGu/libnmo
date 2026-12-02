@@ -527,7 +527,7 @@ static int call_path_solver(nmo_engine_block_t *block, bool start)
     nmo_engine_block_activate_output(block, 0, false);
     nmo_engine_block_activate_output(block, 1, false);
     nmo_engine_block_activate_input(block, 0, start);
-    return eng_block_call(block->engine, block->node, block->engine->nodes.data[block->node].fn);
+    return eng_block_call(block->engine, block->node, NMO_ARRAY_DATA(eng_node_t, &block->engine->nodes)[block->node].fn);
 }
 
 static void add_door_layer(engine_fixture_t *f, nmo_object_id_t grid, const char *name, const int32_t *cells, size_t count)
@@ -583,7 +583,7 @@ static void exercise_path_registration(size_t existing, size_t fail_at, size_t *
         ASSERT_TRUE(nmo_engine_object_set_attribute(f.engine, targets[i], (int32_t)attribute));
     }
     nmo_engine_block_t block = {f.engine, eng_map_get(&f.engine->node_map, solver)};
-    ASSERT_TRUE(block.node >= 0 && f.engine->nodes.data[block.node].fn != NULL);
+    ASSERT_TRUE(block.node >= 0 && NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[block.node].fn != NULL);
     for (size_t i = 0; i < existing; ++i) {
         ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, source, &targets[i], sizeof(targets[i])));
         ASSERT_EQ(NMO_ENGINE_BR_ACTIVATENEXTFRAME, call_path_solver(&block, true));

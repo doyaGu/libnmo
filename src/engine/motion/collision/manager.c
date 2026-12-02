@@ -40,7 +40,7 @@ collision_manager_t *eng_collision_manager(nmo_engine_t *engine)
 static int32_t attribute_named(const nmo_engine_t *engine, const char *name)
 {
     for (size_t t = 0; t < engine->attributes.types.count; t++) {
-        const eng_attribute_type_t *type = &engine->attributes.types.data[t];
+        const eng_attribute_type_t *type = &NMO_ARRAY_DATA(eng_attribute_type_t, &engine->attributes.types)[t];
         if (type->present && type->name != NULL && strcmp(type->name, name) == 0) {
             return (int32_t)t;
         }
@@ -117,12 +117,12 @@ static void cm_add(nmo_engine_t *engine, collision_manager_t *cm, nmo_object_id_
 {
     int32_t index = eng_entity_index(engine, id);
     for (size_t i = 0; i < cm->obstacles.count; i++) {
-        if (cm->obstacles.data[i].id == id) {
+        if (NMO_ARRAY_DATA(obstacle_t, &cm->obstacles)[i].id == id) {
             return;
         }
     }
     obstacle_t *obstacle = NULL;
-    if (index < 0 || !ENG_RUNTIME_PUSH(engine, cm->obstacles, obstacle)) {
+    if (index < 0 || !NMO_ARRAY_PUSH(&cm->obstacles, engine->world_allocator, obstacle)) {
         return;
     }
     obstacle->id = id;
@@ -132,7 +132,7 @@ static void cm_add(nmo_engine_t *engine, collision_manager_t *cm, nmo_object_id_
 
 static void cm_remove_at(collision_manager_t *cm, size_t i)
 {
-    memmove(&cm->obstacles.data[i], &cm->obstacles.data[i + 1],
+    memmove(&NMO_ARRAY_DATA(obstacle_t, &cm->obstacles)[i], &NMO_ARRAY_DATA(obstacle_t, &cm->obstacles)[i + 1],
             (cm->obstacles.count - i - 1) * sizeof(obstacle_t));
     cm->obstacles.count--;
 }
@@ -171,7 +171,7 @@ static void cm_sync(nmo_engine_t *engine, collision_manager_t *cm)
         return;
     }
     for (size_t i = 0; i < cm->obstacles.count;) {
-        const obstacle_t *obstacle = &cm->obstacles.data[i];
+        const obstacle_t *obstacle = &NMO_ARRAY_DATA(obstacle_t, &cm->obstacles)[i];
         bool kept = eng_entity_index(engine, obstacle->id) >= 0 &&
                     has_attribute(engine, obstacle->id, obstacle->moving ? moving : fixed);
         if (kept) {
@@ -225,13 +225,13 @@ static void cm_add_obstacle(nmo_engine_t *engine, nmo_object_id_t id, bool movin
 static void cm_destroy(nmo_engine_t *engine, void *state)
 {
     collision_manager_t *cm = (collision_manager_t *)state;
-    eng_storage_free(engine->world_allocator, cm->obstacles.data);
-    eng_storage_free(engine->world_allocator, cm->movings.data);
+    nmo_array_dispose(&cm->obstacles);
+    nmo_array_dispose(&cm->movings);
     eng_storage_free(engine->world_allocator, cm->impacts);
     for (size_t i = 0; i < cm->graphs.count; i++) {
-        eng_collision_graph_free(engine, &cm->graphs.data[i]);
+        eng_collision_graph_free(engine, &NMO_ARRAY_DATA(struct nodal_graph, &cm->graphs)[i]);
     }
-    eng_storage_free(engine->world_allocator, cm->graphs.data);
+    nmo_array_dispose(&cm->graphs);
 }
 
 static void cm_pre_process(nmo_engine_t *engine, void *state)
@@ -251,7 +251,7 @@ static void cm_post_process(nmo_engine_t *engine, void *state)
     for (const eng_attribute_t *attribute; moving >= 0 && (attribute = eng_attr_iter_next(&it)) != NULL;) {
         int32_t index = attribute->type == moving ? eng_entity_index(engine, attribute->object) : -1;
         saved_moving_t *saved = NULL;
-        if (index < 0 || !ENG_RUNTIME_PUSH(engine, cm->movings, saved)) {
+        if (index < 0 || !NMO_ARRAY_PUSH(&cm->movings, engine->world_allocator, saved)) {
             continue;
         }
         saved->id = attribute->object;
@@ -261,7 +261,7 @@ static void cm_post_process(nmo_engine_t *engine, void *state)
         }
     }
     for (size_t i = 0; i < cm->obstacles.count; i++) {
-        obstacle_t *obstacle = &cm->obstacles.data[i];
+        obstacle_t *obstacle = &NMO_ARRAY_DATA(obstacle_t, &cm->obstacles)[i];
         int32_t index = eng_entity_index(engine, obstacle->id);
         if (obstacle->moving && index >= 0) {
             obstacle_box(engine, index, &obstacle->min, &obstacle->max);
@@ -287,8 +287,8 @@ static void cm_reset(nmo_engine_t *engine, void *state)
 static const saved_moving_t *cm_saved(const collision_manager_t *cm, nmo_object_id_t id)
 {
     for (size_t i = 0; i < cm->movings.count; i++) {
-        if (cm->movings.data[i].id == id) {
-            return &cm->movings.data[i];
+        if (NMO_ARRAY_DATA(saved_moving_t, &cm->movings)[i].id == id) {
+            return &NMO_ARRAY_DATA(saved_moving_t, &cm->movings)[i];
         }
     }
     return NULL;
@@ -298,7 +298,7 @@ static const saved_moving_t *cm_saved(const collision_manager_t *cm, nmo_object_
 static void cm_update_end_movings(nmo_engine_t *engine, collision_manager_t *cm)
 {
     for (size_t i = 0; i < cm->obstacles.count; i++) {
-        obstacle_t *o = &cm->obstacles.data[i];
+        obstacle_t *o = &NMO_ARRAY_DATA(obstacle_t, &cm->obstacles)[i];
         int32_t index = eng_entity_index(engine, o->id);
         if (!o->moving || index < 0) {
             continue;
@@ -317,7 +317,7 @@ static size_t cm_overlapping(nmo_engine_t *engine, collision_manager_t *cm, nmo_
     *out = (nmo_object_id_t *)malloc((cm->obstacles.count + 1) * sizeof(nmo_object_id_t));
     size_t count = 0;
     for (size_t i = 0; *out != NULL && i < cm->obstacles.count; i++) {
-        const obstacle_t *o = &cm->obstacles.data[i];
+        const obstacle_t *o = &NMO_ARRAY_DATA(obstacle_t, &cm->obstacles)[i];
         if (o->id != self && eng_entity_index(engine, o->id) >= 0 &&
             eng_collision_boxes_meet(min, max, o->min, o->max)) {
             (*out)[count++] = o->id;
@@ -603,7 +603,7 @@ static bool cm_detect(nmo_engine_t *engine, int32_t ent, int32_t precision, int3
         start = saved != NULL ? saved->world : end;
         const obstacle_t *self = NULL;
         for (size_t i = 0; i < cm->obstacles.count && self == NULL; i++) {
-            self = cm->obstacles.data[i].id == id ? &cm->obstacles.data[i] : NULL;
+            self = NMO_ARRAY_DATA(obstacle_t, &cm->obstacles)[i].id == id ? &NMO_ARRAY_DATA(obstacle_t, &cm->obstacles)[i] : NULL;
         }
         if (self != NULL) {
             count = cm_overlapping(engine, cm, id, self->min, self->max, &candidates);
@@ -779,7 +779,7 @@ static size_t cm_pairs(nmo_engine_t *engine, collision_manager_t *cm, nmo_object
     size_t count = 0;
     for (int axis = 0; marks != NULL && bounds != NULL && open != NULL && pairs != NULL && axis < 3; axis++) {
         for (size_t i = 0; i < n; i++) {
-            const obstacle_t *o = &cm->obstacles.data[i];
+            const obstacle_t *o = &NMO_ARRAY_DATA(obstacle_t, &cm->obstacles)[i];
             bounds[2 * i] = (sweep_bound_t){eng_collision_vector_component(&o->min, axis), (int32_t)i, true};
             bounds[2 * i + 1] =
                 (sweep_bound_t){eng_collision_vector_component(&o->max, axis), (int32_t)i, false};
@@ -805,10 +805,10 @@ static size_t cm_pairs(nmo_engine_t *engine, collision_manager_t *cm, nmo_object
                     marks[(size_t)other * n + (size_t)self] |= (uint8_t)(1 << axis);
                     marks[(size_t)self * n + (size_t)other] |= (uint8_t)(1 << axis);
                 } else if (marks[(size_t)other * n + (size_t)self] == 3 &&
-                           eng_entity_index(engine, cm->obstacles.data[self].id) >= 0 &&
-                           eng_entity_index(engine, cm->obstacles.data[other].id) >= 0) {
-                    pairs[count * 2] = cm->obstacles.data[self].id;
-                    pairs[count * 2 + 1] = cm->obstacles.data[other].id;
+                           eng_entity_index(engine, NMO_ARRAY_DATA(obstacle_t, &cm->obstacles)[self].id) >= 0 &&
+                           eng_entity_index(engine, NMO_ARRAY_DATA(obstacle_t, &cm->obstacles)[other].id) >= 0) {
+                    pairs[count * 2] = NMO_ARRAY_DATA(obstacle_t, &cm->obstacles)[self].id;
+                    pairs[count * 2 + 1] = NMO_ARRAY_DATA(obstacle_t, &cm->obstacles)[other].id;
                     count++;
                 }
             }

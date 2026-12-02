@@ -152,7 +152,7 @@ static inline bool keep_children(blk_t *b, int pos)
 
 static inline const eng_node_t *block_node(const blk_t *b)
 {
-    return &b->engine->nodes.data[b->node];
+    return &NMO_ARRAY_DATA(eng_node_t, &b->engine->nodes)[b->node];
 }
 
 
@@ -171,7 +171,7 @@ static inline eng_param_t *input_source(blk_t *b, int pos, bool update)
 /* The block's output parameter at `pos`, as the engine holds it */
 static inline eng_param_t *block_output(blk_t *b, int pos)
 {
-    const eng_node_t *node = &b->engine->nodes.data[b->node];
+    const eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &b->engine->nodes)[b->node];
     return eng_node_param(b->engine, node->first_pout, node->pout_count, pos);
 }
 
@@ -185,7 +185,7 @@ static inline void block_enable_pin(blk_t *b, int pos, bool enabled)
 /* The block's local parameter at `pos`, as the engine holds it (a buffer a block keeps there) */
 static inline eng_param_t *block_local(blk_t *b, int pos)
 {
-    const eng_node_t *node = &b->engine->nodes.data[b->node];
+    const eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &b->engine->nodes)[b->node];
     return eng_node_param(b->engine, node->first_local, node->local_count, pos);
 }
 

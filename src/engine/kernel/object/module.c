@@ -110,8 +110,8 @@ nmo_object_id_t eng_next_engine_id(const nmo_engine_t *engine)
 {
     nmo_object_id_t last = 0;
     for (size_t i = 0; i < engine->modules.count; i++) {
-        if (engine->modules.data[i].limit > last) {
-            last = engine->modules.data[i].limit;
+        if (NMO_ARRAY_DATA(eng_module_t, &engine->modules)[i].limit > last) {
+            last = NMO_ARRAY_DATA(eng_module_t, &engine->modules)[i].limit;
         }
     }
     return last + 1u;
@@ -122,7 +122,7 @@ static void free_world_model(nmo_engine_t *engine, eng_module_t *module);
 void eng_free_modules(nmo_engine_t *engine)
 {
     for (size_t i = 0; i < engine->modules.count; i++) {
-        eng_module_t *module = &engine->modules.data[i];
+        eng_module_t *module = &NMO_ARRAY_DATA(eng_module_t, &engine->modules)[i];
         if (module->shared == NULL) {
             nmo_script_model_destroy(module->model);
         }
@@ -136,7 +136,7 @@ void eng_free_modules(nmo_engine_t *engine)
         eng_storage_free(engine->world_allocator, module->loaded);
         if (module->owns_document) nmo_document_release(module->document);
     }
-    eng_storage_free(engine->world_allocator, engine->modules.data);
+    nmo_array_dispose(&engine->modules);
 }
 
 int32_t eng_module_owner_index(const nmo_engine_t *engine, const eng_module_t *module)
@@ -149,7 +149,7 @@ const eng_module_t *eng_module_of(const nmo_engine_t *engine, nmo_object_id_t id
                                   nmo_object_id_t *out_local)
 {
     for (size_t i = 0; engine != NULL && id != 0 && i < engine->modules.count; i++) {
-        const eng_module_t *module = &engine->modules.data[i];
+        const eng_module_t *module = &NMO_ARRAY_DATA(eng_module_t, &engine->modules)[i];
         nmo_object_id_t local = id - module->offset;
         if (eng_module_has(module, local)) {
             if (out_local != NULL) {
@@ -164,7 +164,7 @@ const eng_module_t *eng_module_of(const nmo_engine_t *engine, nmo_object_id_t id
 const eng_module_t *eng_module_document(const eng_module_t *module)
 {
     if (module == NULL || (module->flags & ENG_MODULE_WORLD) == 0) return module;
-    return module->origin >= 0 ? &module->engine->modules.data[module->origin] : NULL;
+    return module->origin >= 0 ? &NMO_ARRAY_DATA(eng_module_t, &module->engine->modules)[module->origin] : NULL;
 }
 
 /* An ID of the document outside the module's window: the module of that document owning it. */
@@ -214,7 +214,7 @@ nmo_object_id_t eng_module_id_outside(const eng_module_t *module, nmo_object_id_
     }
     const nmo_engine_t *engine = module->engine;
     for (size_t i = 0; engine != NULL && i < engine->modules.count; i++) {
-        const eng_module_t *other = &engine->modules.data[i];
+        const eng_module_t *other = &NMO_ARRAY_DATA(eng_module_t, &engine->modules)[i];
         if (other->owner == module->owner && (other->flags & ENG_MODULE_WORLD) == 0 &&
             eng_module_has(other, local)) {
             return local + other->offset;
@@ -226,12 +226,12 @@ nmo_object_id_t eng_module_id_outside(const eng_module_t *module, nmo_object_id_
 nmo_object_id_t eng_module_map_id(void *user, nmo_object_id_t local)
 {
     const eng_module_map_t *map = user;
-    return eng_module_id(&map->engine->modules.data[map->module], local);
+    return eng_module_id(&NMO_ARRAY_DATA(eng_module_t, &map->engine->modules)[map->module], local);
 }
 
 nmo_status_t eng_world_load_window(nmo_engine_t *engine, int32_t module)
 {
-    const eng_module_t *m = &engine->modules.data[module];
+    const eng_module_t *m = &NMO_ARRAY_DATA(eng_module_t, &engine->modules)[module];
     /* An empty document's module takes no IDs */
     if (m->repo == NULL || m->first_local == 0 || m->last_local < m->first_local) return NMO_OK;
     eng_module_map_t map = {engine, module};
@@ -255,7 +255,7 @@ static int32_t *duplicate_types(nmo_allocator_t *storage, const int32_t *types, 
 
 int32_t eng_world_module_open(nmo_engine_t *engine, int32_t owner, nmo_object_id_t count)
 {
-    const eng_module_t *origin = &engine->modules.data[owner];
+    const eng_module_t *origin = &NMO_ARRAY_DATA(eng_module_t, &engine->modules)[owner];
     eng_module_t module = {
         .engine = engine, .owner = origin->owner, .flags = ENG_MODULE_WORLD,
         /* a copy of created objects names no document */
@@ -270,9 +270,9 @@ int32_t eng_world_module_open(nmo_engine_t *engine, int32_t owner, nmo_object_id
     eng_module_t *slot = NULL;
     if (module.message_type_count != origin->message_type_count ||
         module.attribute_type_count != origin->attribute_type_count ||
-        !ENG_RUNTIME_RESERVE(engine, engine->modules, engine->modules.count + 1u) ||
+        !NMO_ARRAY_RESERVE(eng_module_t, &engine->modules, engine->modules.count + 1u, engine->world_allocator) ||
         nmo_world_reserve(engine->world, count, &first) != NMO_OK || first != expected ||
-        !ENG_RUNTIME_PUSH(engine, engine->modules, slot)) {
+        !NMO_ARRAY_PUSH(&engine->modules, engine->world_allocator, slot)) {
         eng_storage_free(engine->world_allocator, module.message_types);
         eng_storage_free(engine->world_allocator, module.attribute_types);
         return -1;
@@ -287,7 +287,7 @@ int32_t eng_world_module_open(nmo_engine_t *engine, int32_t owner, nmo_object_id
 int32_t eng_world_module_take(nmo_engine_t *engine, int32_t owner, nmo_object_id_t count,
                               nmo_object_id_t *out_first)
 {
-    eng_module_t *origin = &engine->modules.data[owner];
+    eng_module_t *origin = &NMO_ARRAY_DATA(eng_module_t, &engine->modules)[owner];
     /* The created objects' window gives its next IDs while they fit; IDs it cannot give are
        taken all the same, as the counter of a document's IDs runs on */
     if (origin->created) {
@@ -301,13 +301,13 @@ int32_t eng_world_module_take(nmo_engine_t *engine, int32_t owner, nmo_object_id
         }
     }
     int32_t index = eng_world_module_open(engine, owner, count);
-    if (index >= 0) *out_first = engine->modules.data[index].first_local;
+    if (index >= 0) *out_first = NMO_ARRAY_DATA(eng_module_t, &engine->modules)[index].first_local;
     return index;
 }
 
 eng_range_t eng_module_range(const nmo_engine_t *engine, int32_t module)
 {
-    const eng_module_t *m = &engine->modules.data[module];
+    const eng_module_t *m = &NMO_ARRAY_DATA(eng_module_t, &engine->modules)[module];
     eng_range_t range = {module, m->first_local, m->last_local};
     return range;
 }
@@ -336,12 +336,12 @@ size_t eng_objects_of_class(nmo_engine_t *engine, uint32_t class_id, nmo_object_
     size_t count = 0, capacity = 0;
     nmo_object_id_t *ids = NULL;
     for (size_t m = 0; m < engine->modules.count; m++) {
-        const eng_module_t *module = &engine->modules.data[m];
+        const eng_module_t *module = &NMO_ARRAY_DATA(eng_module_t, &engine->modules)[m];
         if ((module->flags & ENG_MODULE_WORLD) != 0) {
             nmo_object_id_t *made = NULL;
             size_t n = world_module_objects(engine, module, class_id, &made);
             for (size_t i = 0; i < n; i++) {
-                if (!eng_vec_reserve((void **)&ids, &capacity, count + 1u, sizeof(*ids))) {
+                if (!nmo_storage_reserve(NULL, (void **)&ids, &capacity, count + 1u, sizeof(*ids))) {
                     free(made);
                     free(ids);
                     return 0;
@@ -364,7 +364,7 @@ size_t eng_objects_of_class(nmo_engine_t *engine, uint32_t class_id, nmo_object_
             if (!nmo_world_has(engine->world, id)) {
                 continue;
             }
-            if (!eng_vec_reserve((void **)&ids, &capacity, count + 1u, sizeof(*ids))) {
+            if (!nmo_storage_reserve(NULL, (void **)&ids, &capacity, count + 1u, sizeof(*ids))) {
                 free(ids);
                 return 0;
             }
@@ -420,8 +420,8 @@ static void beobject_remove(void *user, nmo_world_t *world, nmo_object_id_t id, 
     object->script_count = 0u;
     eng_free_indexes(engine, first_script);
     for (size_t k = 0; k < engine->listed.count; k++) {
-        if (engine->listed.data[k] == id) {
-            memmove(&engine->listed.data[k], &engine->listed.data[k + 1],
+        if (NMO_ARRAY_DATA(nmo_object_id_t, &engine->listed)[k] == id) {
+            memmove(&NMO_ARRAY_DATA(nmo_object_id_t, &engine->listed)[k], &NMO_ARRAY_DATA(nmo_object_id_t, &engine->listed)[k + 1],
                     (engine->listed.count - k - 1u) * sizeof(nmo_object_id_t));
             engine->listed.count--;
             break;
@@ -587,7 +587,7 @@ static nmo_status_t world_model_message_name(void *user, uint32_t index, char *b
 
 nmo_status_t eng_world_module_model(nmo_engine_t *engine, int32_t index)
 {
-    eng_module_t *module = &engine->modules.data[index];
+    eng_module_t *module = &NMO_ARRAY_DATA(eng_module_t, &engine->modules)[index];
     nmo_object_id_t given = module->taken < module->last_local - module->first_local + 1u
                                 ? module->taken : module->last_local - module->first_local + 1u;
     nmo_script_model_destroy(module->model);
@@ -633,15 +633,15 @@ nmo_status_t eng_world_module_model(nmo_engine_t *engine, int32_t index)
 static int32_t created_module(nmo_engine_t *engine)
 {
     if (engine->modules.count > 0 &&
-        engine->modules.data[engine->modules.count - 1u].created &&
-        engine->modules.data[engine->modules.count - 1u].taken < ENG_CREATED_CAPACITY) {
+        NMO_ARRAY_DATA(eng_module_t, &engine->modules)[engine->modules.count - 1u].created &&
+        NMO_ARRAY_DATA(eng_module_t, &engine->modules)[engine->modules.count - 1u].taken < ENG_CREATED_CAPACITY) {
         return (int32_t)engine->modules.count - 1;
     }
     nmo_object_id_t first = 0, expected = eng_next_engine_id(engine);
     eng_module_t *module = NULL;
-    if (!ENG_RUNTIME_RESERVE(engine, engine->modules, engine->modules.count + 1u) ||
+    if (!NMO_ARRAY_RESERVE(eng_module_t, &engine->modules, engine->modules.count + 1u, engine->world_allocator) ||
         nmo_world_reserve(engine->world, ENG_CREATED_CAPACITY, &first) != NMO_OK ||
-        first != expected || !ENG_RUNTIME_PUSH(engine, engine->modules, module)) {
+        first != expected || !NMO_ARRAY_PUSH(&engine->modules, engine->world_allocator, module)) {
         return -1;
     }
     int32_t index = (int32_t)engine->modules.count - 1;
@@ -683,7 +683,7 @@ nmo_object_id_t eng_create_runtime_object(nmo_engine_t *engine, uint32_t class_i
     }
     int32_t index = created_module(engine);
     if (index < 0) return 0;
-    eng_module_t *module = &engine->modules.data[index];
+    eng_module_t *module = &NMO_ARRAY_DATA(eng_module_t, &engine->modules)[index];
     /* An ID past the window is taken all the same */
     nmo_object_id_t taken = module->taken++;
     if (taken >= ENG_CREATED_CAPACITY) return 0;
@@ -700,7 +700,7 @@ nmo_object_id_t nmo_engine_object_script(const nmo_engine_t *engine, nmo_object_
         return 0;
     }
     uint32_t script = object->first_script + index;
-    return engine->nodes.data[engine->indexes.data[script]].id;
+    return NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[NMO_ARRAY_DATA(int32_t, &engine->indexes)[script]].id;
 }
 
 bool eng_discard_object(nmo_engine_t *engine, nmo_object_id_t id)
@@ -740,7 +740,7 @@ bool nmo_engine_object_has_root_placement(const nmo_engine_t *engine, nmo_object
 void eng_mark_dynamic(nmo_engine_t *engine, nmo_object_id_t id)
 {
     nmo_object_id_t *slot = NULL;
-    if (id != 0 && ENG_RUNTIME_PUSH(engine, engine->dynamic.objects, slot)) {
+    if (id != 0 && NMO_ARRAY_PUSH(&engine->dynamic.objects, engine->world_allocator, slot)) {
         *slot = id;
     }
 }
@@ -748,7 +748,7 @@ void eng_mark_dynamic(nmo_engine_t *engine, nmo_object_id_t id)
 bool eng_is_dynamic(const nmo_engine_t *engine, nmo_object_id_t id)
 {
     for (size_t i = 0; i < engine->dynamic.objects.count; i++) {
-        if (engine->dynamic.objects.data[i] == id) return true;
+        if (NMO_ARRAY_DATA(nmo_object_id_t, &engine->dynamic.objects)[i] == id) return true;
     }
     for (size_t i = 0; i < engine->dynamic.deleting_count; i++) {
         if (engine->dynamic.deleting_ids[i] == id) return true;
@@ -810,7 +810,7 @@ static const eng_module_t *module_loaded(const nmo_engine_t *engine, int32_t fil
     if (engine == NULL || file < 0 || (size_t)file >= engine->modules.count) {
         return NULL;
     }
-    eng_module_t *module = (eng_module_t *)&engine->modules.data[file]; /* only the cache changes */
+    eng_module_t *module = (eng_module_t *)&NMO_ARRAY_DATA(eng_module_t, &engine->modules)[file]; /* only the cache changes */
     if ((module->flags & ENG_MODULE_WORLD) != 0) {
         /* Its objects now, in ID order (made again each time: no file asks for one) */
         nmo_object_id_t *ids = NULL;
@@ -872,7 +872,7 @@ nmo_object_id_t nmo_engine_object_named(const nmo_engine_t *engine, const char *
 nmo_world_query_desc_t eng_range_query(const nmo_engine_t *engine, const eng_range_t *range,
                                        nmo_class_id_t class_id, bool derived)
 {
-    const eng_module_t *module = &engine->modules.data[range->module];
+    const eng_module_t *module = &NMO_ARRAY_DATA(eng_module_t, &engine->modules)[range->module];
     return (nmo_world_query_desc_t){
         .class_id = class_id,
         .derived = derived,
@@ -947,7 +947,7 @@ int32_t nmo_engine_script_count(const nmo_engine_t *engine)
 {
     int32_t count = 0;
     for (size_t i = 0; engine != NULL && i < engine->nodes.count; i++) {
-        count += (engine->nodes.data[i].flags & CKBEHAVIOR_SCRIPT) != 0;
+        count += (NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[i].flags & CKBEHAVIOR_SCRIPT) != 0;
     }
     return count;
 }
@@ -955,8 +955,8 @@ int32_t nmo_engine_script_count(const nmo_engine_t *engine)
 nmo_object_id_t nmo_engine_script_id(const nmo_engine_t *engine, int32_t index)
 {
     for (size_t i = 0; engine != NULL && index >= 0 && i < engine->nodes.count; i++) {
-        if ((engine->nodes.data[i].flags & CKBEHAVIOR_SCRIPT) != 0 && index-- == 0) {
-            return engine->nodes.data[i].id;
+        if ((NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[i].flags & CKBEHAVIOR_SCRIPT) != 0 && index-- == 0) {
+            return NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[i].id;
         }
     }
     return 0;
@@ -967,5 +967,5 @@ const char *nmo_engine_loaded_file_name(const nmo_engine_t *engine, int32_t file
     if (engine == NULL || file <= 0 || (size_t)file >= engine->modules.count) {
         return NULL;
     }
-    return engine->modules.data[file].name;
+    return NMO_ARRAY_DATA(eng_module_t, &engine->modules)[file].name;
 }

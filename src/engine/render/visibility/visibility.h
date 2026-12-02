@@ -8,10 +8,7 @@ typedef struct eng_portal_link {
     nmo_object_id_t place, portal; /* engine IDs; portal 0 means unrestricted visibility */
 } eng_portal_link_t;
 
-typedef struct eng_portal_list {
-    eng_portal_link_t *data;
-    size_t count, capacity;
-} eng_portal_list_t;
+typedef nmo_array_t eng_portal_list_t; /* eng_portal_link_t */
 
 typedef struct eng_place_portals {
     nmo_object_id_t id;

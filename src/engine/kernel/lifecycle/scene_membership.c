@@ -24,7 +24,7 @@ nmo_object_id_t eng_current_scene_id(const nmo_engine_t *engine)
 
 void eng_free_scene(eng_scene_t *scene)
 {
-    eng_storage_free(scene->objects.allocator, scene->members.data);
+    nmo_array_dispose(&scene->members);
     eng_map_release(&scene->objects);
     eng_free_ics(&scene->ics);
     *scene = (eng_scene_t){.objects.allocator = scene->objects.allocator, .ics.map.allocator = scene->objects.allocator};
@@ -33,21 +33,22 @@ void eng_free_scene(eng_scene_t *scene)
 nmo_status_t eng_scene_import(eng_scene_t *scene, const nmo_scene_state_t *state,
                               const eng_module_t *module, eng_saved_refs_t refs)
 {
-    if (!eng_storage_reserve(scene->objects.allocator, (void **)&scene->members.data, &scene->members.capacity,
-                         state->object_descs.count, sizeof(*scene->members.data))) {
+    if (!NMO_ARRAY_RESERVE(eng_scene_member_t, &scene->members, state->object_descs.count,
+                           scene->objects.allocator)) {
         return NMO_ERR_NOMEM;
     }
     const nmo_scene_object_desc_t *descs = state->object_descs.data;
+    eng_scene_member_t *members = NMO_ARRAY_DATA(eng_scene_member_t, &scene->members);
     for (size_t j = 0; j < state->object_descs.count; j++) {
         nmo_object_id_t id = eng_resolve_saved_ref(module, refs, &descs[j].ref);
         if (id == 0 || eng_map_get(&scene->objects, id) >= 0) continue;
         if (!eng_map_put(&scene->objects, id, 1)) return NMO_ERR_NOMEM;
-        scene->members.data[scene->members.count++] = (eng_scene_member_t){
+        members[scene->members.count++] = (eng_scene_member_t){
             .id = id, .flags = descs[j].flags, .file_ic = descs[j].initial_value,
         };
     }
     if (scene->members.count > 1) {
-        qsort(scene->members.data, scene->members.count, sizeof(*scene->members.data), eng_compare_scene_members);
+        qsort(members, scene->members.count, sizeof(*members), eng_compare_scene_members);
     }
     scene->environment_settings = state->environment_settings;
     scene->background_color = state->background_color;
@@ -65,7 +66,7 @@ nmo_status_t eng_scene_import(eng_scene_t *scene, const nmo_scene_state_t *state
 nmo_status_t eng_scene_prepare_ics(nmo_engine_t *engine, eng_scene_t *scene)
 {
     for (size_t i = 0; i < scene->members.count; i++) {
-        eng_scene_member_t *member = &scene->members.data[i];
+        eng_scene_member_t *member = &NMO_ARRAY_DATA(eng_scene_member_t, &scene->members)[i];
         if (member->file_ic == NULL || eng_has_scene_ic(scene, member->id)) continue;
         nmo_status_t status = eng_load_scene_ic(engine, &scene->ics, member->id, member->file_ic);
         if (status != NMO_OK) return status;
@@ -116,7 +117,7 @@ nmo_status_t eng_read_level_scene(nmo_engine_t *engine, nmo_object_id_t level_id
     }
     if (status == NMO_OK) status = eng_scene_prepare_ics(engine, scene);
     for (size_t i = 0; i < scene->members.count; i++) {
-        scene->members.data[i].file_ic = NULL; /* owned by the temporary decoded scene */
+        NMO_ARRAY_DATA(eng_scene_member_t, &scene->members)[i].file_ic = NULL; /* owned by the temporary decoded scene */
     }
     if (status == NMO_OK && (state.base.attributes.count != 0 || state.base.legacy_attributes.count != 0)) {
         status = ensure_level_scene_object(engine, level_id, scene);
@@ -137,7 +138,7 @@ void eng_scene_apply_environment(nmo_engine_t *engine, const eng_scene_t *scene)
 
 nmo_status_t eng_load_scene_memberships(nmo_engine_t *engine, const eng_range_t *range)
 {
-    const eng_module_t *module = &engine->modules.data[range->module];
+    const eng_module_t *module = &NMO_ARRAY_DATA(eng_module_t, &engine->modules)[range->module];
     nmo_world_query_desc_t desc = eng_range_query(engine, range, NMO_CID_SCENE, false);
     nmo_world_iter_t it;
     nmo_world_query_begin(engine->world, &desc, &it);
@@ -150,7 +151,7 @@ nmo_status_t eng_load_scene_memberships(nmo_engine_t *engine, const eng_range_t 
                                  .ics.map.allocator = engine->world_allocator};
             nmo_status_t status = eng_scene_import(&scene, state, module, ENG_SAVED_REFS_LIVE);
             eng_scene_t *slot = NULL;
-            if (status != NMO_OK || !ENG_RUNTIME_PUSH(engine, engine->additional_scenes, slot)) {
+            if (status != NMO_OK || !NMO_ARRAY_PUSH(&engine->additional_scenes, engine->world_allocator, slot)) {
                 eng_free_scene(&scene);
                 return status != NMO_OK ? status : NMO_ERR_NOMEM;
             }
@@ -163,17 +164,18 @@ nmo_status_t eng_load_scene_memberships(nmo_engine_t *engine, const eng_range_t 
 bool eng_scene_insert(eng_scene_t *scene, nmo_object_id_t id, uint32_t flags)
 {
     if (eng_find_scene_member(scene, id) != NULL) return true;
-    if (!eng_storage_reserve(scene->objects.allocator, (void **)&scene->members.data,
-                             &scene->members.capacity, scene->members.count + 1, sizeof(*scene->members.data))) {
+    if (!NMO_ARRAY_RESERVE(eng_scene_member_t, &scene->members, scene->members.count + 1u,
+                           scene->objects.allocator)) {
         return false;
     }
-    eng_scene_member_t *slot = &scene->members.data[scene->members.count++];
+    eng_scene_member_t *members = NMO_ARRAY_DATA(eng_scene_member_t, &scene->members);
+    eng_scene_member_t *slot = &members[scene->members.count++];
     if (!eng_map_put(&scene->objects, id, 1)) {
         scene->members.count--;
         return false;
     }
     *slot = (eng_scene_member_t){.id = id, .flags = flags};
-    qsort(scene->members.data, scene->members.count, sizeof(*slot), eng_compare_scene_members);
+    qsort(members, scene->members.count, sizeof(*slot), eng_compare_scene_members);
     return true;
 }
 
@@ -184,7 +186,8 @@ void eng_scene_remove(eng_scene_t *scene, nmo_object_id_t id)
     eng_remove_ic(&scene->ics, id);
     eng_scene_member_t *member = eng_find_scene_member(scene, id);
     if (member != NULL) {
-        size_t i = (size_t)(member - scene->members.data);
+        eng_scene_member_t *members = NMO_ARRAY_DATA(eng_scene_member_t, &scene->members);
+        size_t i = (size_t)(member - members);
         scene->members.count--;
         memmove(member, member + 1, (scene->members.count - i) * sizeof(*member));
     }
@@ -195,7 +198,7 @@ static eng_scene_t *script_scene(nmo_engine_t *engine, size_t index)
     if (index == engine->additional_scenes.count) {
         return engine->has_level_scene ? &engine->level_scene : NULL;
     }
-    eng_scene_t *scene = &engine->additional_scenes.data[index];
+    eng_scene_t *scene = &NMO_ARRAY_DATA(eng_scene_t, &engine->additional_scenes)[index];
     return scene->id != engine->level_scene.id ? scene : NULL;
 }
 
@@ -203,14 +206,14 @@ bool eng_reserve_script_scene_storage(nmo_engine_t *engine, nmo_object_id_t scri
                                       nmo_object_id_t owner)
 {
     int32_t node = eng_map_get(&engine->node_map, script);
-    if (node < 0 || (engine->nodes.data[node].flags & CKBEHAVIOR_SCRIPT) == 0) return true;
+    if (node < 0 || (NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[node].flags & CKBEHAVIOR_SCRIPT) == 0) return true;
     uint32_t flags = 0;
     bool capture = eng_saved_activity(engine, script, &flags) && (flags & CK_SCENEOBJECT_INTERNAL_IC) != 0;
     for (size_t i = 0; i <= engine->additional_scenes.count; i++) {
         eng_scene_t *scene = script_scene(engine, i);
         if (scene == NULL || !eng_scene_contains(scene, owner)) continue;
-        if (!eng_storage_reserve(scene->objects.allocator, (void **)&scene->members.data, &scene->members.capacity,
-                              scene->members.count + 1u, sizeof(*scene->members.data)) ||
+        if (!NMO_ARRAY_RESERVE(eng_scene_member_t, &scene->members, scene->members.count + 1u,
+                               scene->objects.allocator) ||
             !eng_map_reserve(&scene->objects, 1u) ||
             (capture && !eng_reserve_scene_ic(scene, script))) {
             return false;
@@ -222,7 +225,7 @@ bool eng_reserve_script_scene_storage(nmo_engine_t *engine, nmo_object_id_t scri
 bool eng_inherit_script_scene(nmo_engine_t *engine, nmo_object_id_t script, nmo_object_id_t owner)
 {
     int32_t node = eng_map_get(&engine->node_map, script);
-    if (node < 0 || (engine->nodes.data[node].flags & CKBEHAVIOR_SCRIPT) == 0) return true;
+    if (node < 0 || (NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[node].flags & CKBEHAVIOR_SCRIPT) == 0) return true;
     uint32_t activity = 0;
     bool inherit = eng_saved_activity(engine, script, &activity);
     bool capture = inherit && (activity & CK_SCENEOBJECT_INTERNAL_IC) != 0;
@@ -256,7 +259,7 @@ bool eng_inherit_script_scene(nmo_engine_t *engine, nmo_object_id_t script, nmo_
     }
     eng_release_behavior_snapshot(snapshot);
     if (activate_current) {
-        engine->nodes.data[node].scene_active = false;
+        NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[node].scene_active = false;
         if (inherit && (activity & CK_SCENEOBJECT_START_ACTIVATE) != 0) {
             nmo_engine_activate_script(engine, script, true, (activity & CK_SCENEOBJECT_START_RESET) != 0);
         } else if (inherit && (activity & CK_SCENEOBJECT_START_DEACTIVATE) != 0) {
@@ -274,7 +277,7 @@ static bool copy_script(nmo_engine_t *engine, eng_scene_t *scene, nmo_object_id_
     uint32_t flags = source != NULL ? source->flags : CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
     if (source == NULL && scene == eng_current_scene(engine)) {
         int32_t node = eng_map_get(&engine->node_map, original);
-        if (node >= 0 && engine->nodes.data[node].scene_active) flags |= CK_SCENEOBJECT_ACTIVE;
+        if (node >= 0 && NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[node].scene_active) flags |= CK_SCENEOBJECT_ACTIVE;
     }
     bool current = scene == eng_current_scene(engine);
     if (!eng_scene_insert(scene, copy, current ? flags & ~(uint32_t)CK_SCENEOBJECT_ACTIVE : flags)) return false;
@@ -286,9 +289,9 @@ bool eng_copy_related_script_scenes(nmo_engine_t *engine, nmo_object_id_t origin
                                     nmo_object_id_t copy, bool include_additional)
 {
     int32_t node = eng_map_get(&engine->node_map, copy);
-    if (node < 0 || (engine->nodes.data[node].flags & CKBEHAVIOR_SCRIPT) == 0) return true;
+    if (node < 0 || (NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[node].flags & CKBEHAVIOR_SCRIPT) == 0) return true;
     for (size_t i = 0; include_additional && i < engine->additional_scenes.count; i++) {
-        eng_scene_t *scene = &engine->additional_scenes.data[i];
+        eng_scene_t *scene = &NMO_ARRAY_DATA(eng_scene_t, &engine->additional_scenes)[i];
         if (scene->id != engine->level_scene.id && !copy_script(engine, scene, original, copy)) return false;
     }
     return copy_script(engine, &engine->level_scene, original, copy);
@@ -330,8 +333,8 @@ static nmo_status_t join_loaded_object(nmo_engine_t *engine, nmo_object_id_t sce
     const eng_object_t *object = eng_beobject_find(engine, owner);
     for (uint32_t s = 0; status == NMO_OK && object != NULL && s < object->script_count; s++) {
         int32_t node = *eng_index(engine, object->first_script + s);
-        if ((engine->nodes.data[node].flags & CKBEHAVIOR_SCRIPT) != 0) {
-            status = join_loaded_member(engine, scene, engine->nodes.data[node].id, true);
+        if ((NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[node].flags & CKBEHAVIOR_SCRIPT) != 0) {
+            status = join_loaded_member(engine, scene, NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[node].id, true);
         }
     }
     return status;
@@ -355,12 +358,12 @@ static nmo_status_t move_loaded_scripts(nmo_engine_t *engine, nmo_object_id_t so
     if (scripts == NULL) return NMO_ERR_NOMEM;
     for (size_t i = 0; i < count; i++) {
         int32_t node = *eng_index(engine, object->first_script + (uint32_t)i);
-        scripts[i] = engine->nodes.data[node].id;
+        scripts[i] = NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[node].id;
     }
     for (size_t i = 0; i < count; i++) {
         int32_t node = eng_map_get(&engine->node_map, scripts[i]);
-        if (node >= 0 && engine->nodes.data[node].owner == source &&
-            !eng_attach_script(engine, scripts[i], target) && engine->nodes.data[node].owner == 0) {
+        if (node >= 0 && NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[node].owner == source &&
+            !eng_attach_script(engine, scripts[i], target) && NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[node].owner == 0) {
             eng_add_script(engine, scripts[i], source);
         }
     }
@@ -376,7 +379,7 @@ static void sync_merged_activity(nmo_engine_t *engine, const eng_scene_member_t 
     int32_t index = eng_entity_index(engine, member->id);
     if (index >= 0) eng_entity_at(engine, index)->scene_active = active;
     index = eng_map_get(&engine->node_map, member->id);
-    if (index >= 0) engine->nodes.data[index].scene_active = active;
+    if (index >= 0) NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[index].scene_active = active;
 }
 
 /* The scenes of a level whose state is `level` */
@@ -405,7 +408,7 @@ static nmo_status_t merge_loaded_level(nmo_engine_t *engine, nmo_object_id_t sou
     if (status == NMO_OK) status = move_loaded_scripts(engine, incoming.id, target->id);
     if (status == NMO_OK) eng_merge_attributes(engine, incoming.id, target->id);
     for (size_t i = 0; status == NMO_OK && i < incoming.members.count; i++) {
-        const eng_scene_member_t *member = &incoming.members.data[i];
+        const eng_scene_member_t *member = &NMO_ARRAY_DATA(eng_scene_member_t, &incoming.members)[i];
         if (member->id == incoming.id || member->id == source || !nmo_world_has(engine->world, member->id)) continue;
         eng_scene_member_t *existing = eng_find_scene_member(target, member->id);
         if (existing == NULL && !eng_scene_insert(target, member->id, member->flags)) {
@@ -453,7 +456,7 @@ static nmo_status_t merge_level_as_scene(nmo_engine_t *engine, nmo_object_id_t s
         eng_scene_t *retained = eng_scene_by_id(engine, scene);
         if (retained != NULL) {
             eng_free_scene(retained);
-        } else if (!ENG_RUNTIME_PUSH(engine, engine->additional_scenes, retained)) {
+        } else if (!NMO_ARRAY_PUSH(&engine->additional_scenes, engine->world_allocator, retained)) {
             status = NMO_ERR_NOMEM;
         }
         if (status == NMO_OK) {
@@ -520,7 +523,7 @@ static void remove_membership(nmo_engine_t *engine, eng_scene_t *scene,
     eng_scene_remove(scene, id);
     if (scene == eng_current_scene(engine)) {
         int32_t node = eng_map_get(&engine->node_map, id);
-        if (node >= 0) engine->nodes.data[node].scene_active = false;
+        if (node >= 0) NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[node].scene_active = false;
     }
 }
 
@@ -528,14 +531,14 @@ void eng_remove_scene_memberships(nmo_engine_t *engine, nmo_object_id_t id, nmo_
 {
     remove_membership(engine, &engine->level_scene, id, owner);
     for (size_t i = 0; i < engine->additional_scenes.count;) {
-        eng_scene_t *scene = &engine->additional_scenes.data[i];
+        eng_scene_t *scene = &NMO_ARRAY_DATA(eng_scene_t, &engine->additional_scenes)[i];
         if (owner == 0 && scene->id == id) {
             if (engine->current_scene == id) {
                 eng_launch_level_scene(engine, CK_SCENEOBJECTACTIVITY_SCENEDEFAULT, CK_SCENEOBJECTRESET_SCENEDEFAULT);
                 engine->current_scene = 0;
             }
             eng_free_scene(scene);
-            *scene = engine->additional_scenes.data[--engine->additional_scenes.count];
+            *scene = NMO_ARRAY_DATA(eng_scene_t, &engine->additional_scenes)[--engine->additional_scenes.count];
         } else {
             remove_membership(engine, scene, id, owner);
             i++;
@@ -547,9 +550,9 @@ void eng_free_scene_memberships(nmo_engine_t *engine)
 {
     eng_free_scene(&engine->level_scene);
     for (size_t i = 0; i < engine->additional_scenes.count; i++) {
-        eng_free_scene(&engine->additional_scenes.data[i]);
+        eng_free_scene(&NMO_ARRAY_DATA(eng_scene_t, &engine->additional_scenes)[i]);
     }
-    eng_storage_free(engine->world_allocator, engine->additional_scenes.data);
+    nmo_array_dispose(&engine->additional_scenes);
 }
 
 nmo_object_id_t nmo_engine_current_scene(const nmo_engine_t *engine)
@@ -575,7 +578,7 @@ static void set_scene_member(nmo_engine_t *engine, eng_scene_t *scene, nmo_objec
         eng_scene_remove(scene, id);
         if (scene == eng_current_scene(engine)) {
             int32_t node = eng_map_get(&engine->node_map, id);
-            if (node >= 0) engine->nodes.data[node].scene_active = false;
+            if (node >= 0) NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[node].scene_active = false;
         }
     }
 }
@@ -590,8 +593,8 @@ void nmo_engine_scene_set_membership(nmo_engine_t *engine, nmo_object_id_t scene
     const eng_object_t *object = eng_beobject_find(engine, id);
     for (uint32_t s = 0; object != NULL && s < object->script_count; ++s) {
         int32_t node = *eng_index(engine, object->first_script + s);
-        if ((engine->nodes.data[node].flags & CKBEHAVIOR_SCRIPT) != 0) {
-            set_scene_member(engine, scene, engine->nodes.data[node].id, add, copy_activity);
+        if ((NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[node].flags & CKBEHAVIOR_SCRIPT) != 0) {
+            set_scene_member(engine, scene, NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[node].id, add, copy_activity);
         }
     }
     if (!add) set_scene_member(engine, scene, id, false, false);

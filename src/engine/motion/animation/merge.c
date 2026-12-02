@@ -103,7 +103,7 @@ static nmo_object_id_t merge_part(const nmo_engine_t *engine, nmo_object_id_t id
         ? (const eng_keyed_animation_t *)nmo_world_get(engine->world, id, animations->keyed_cid)
         : NULL;
     if (keyed != NULL && keyed->sorted) {
-        return index < keyed->order.count ? keyed->order.data[index].id : 0;
+        return index < keyed->order.count ? NMO_ARRAY_DATA(eng_animation_channel_t, &keyed->order)[index].id : 0;
     }
     return state->animation_ids != NULL ? nmo_world_ref(engine->world,id,&state->animation_ids[index]) : 0;
 }

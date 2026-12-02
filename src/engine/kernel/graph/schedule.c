@@ -17,13 +17,13 @@
 
 static inline eng_node_t *eng_node(nmo_engine_t *engine, int32_t index)
 {
-    return &engine->nodes.data[index];
+    return &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[index];
 }
 
 static void eng_io_set(nmo_engine_t *engine, int32_t io, bool active)
 {
     if (io >= 0) {
-        engine->ios.data[io].active = active;
+        NMO_ARRAY_DATA(eng_io_t, &engine->ios)[io].active = active;
     }
 }
 
@@ -39,11 +39,11 @@ void eng_behavior_reset(nmo_engine_t *engine, int32_t index)
         ++node->reset_generation;
     if (!node->uses_function) {
         for (uint32_t i = 0; i < node->link_count; i++) {
-            eng_link_t *link = &engine->links.data[node->first_link + i];
+            eng_link_t *link = &NMO_ARRAY_DATA(eng_link_t, &engine->links)[node->first_link + i];
             link->delay = link->initial_delay;
         }
         for (uint32_t i = 0; i < node->delayed_count; i++) {
-            engine->links.data[*eng_index(engine, node->first_delayed + i)].in_delayed_list = false;
+            NMO_ARRAY_DATA(eng_link_t, &engine->links)[*eng_index(engine, node->first_delayed + i)].in_delayed_list = false;
         }
         node->delayed_count = 0;
         for (uint32_t i = 0; i < node->child_count; i++) {
@@ -191,12 +191,12 @@ bool eng_append_delayed_link(nmo_engine_t *engine, eng_node_t *graph, int32_t li
 /* Put a link into its graph's delayed list, starting its countdown. */
 static void eng_delay_link(nmo_engine_t *engine, int32_t graph_index, int32_t link_index)
 {
-    eng_link_t *link = &engine->links.data[link_index];
+    eng_link_t *link = &NMO_ARRAY_DATA(eng_link_t, &engine->links)[link_index];
     if (link->delay == 0) {
         link->delay = link->initial_delay;
     }
     if (!link->in_delayed_list && eng_append_delayed_link(engine, eng_node(engine, graph_index), link_index)) {
-        link = &engine->links.data[link_index];
+        link = &NMO_ARRAY_DATA(eng_link_t, &engine->links)[link_index];
         link->in_delayed_list = true;
         engine->profile.frame.links_delayed++;
         eng_emit(engine, NMO_ENGINE_EVENT_LINK_DELAYED, graph_index,
@@ -218,7 +218,7 @@ static bool eng_check_ios_activation(nmo_engine_t *engine, int32_t index)
     int32_t *deactivate = local_io;
     bool oom = false;
     if (needed > sizeof(local_io) / sizeof(local_io[0])) {
-        if (!ENG_RUNTIME_RESERVE(engine, engine->scratch_io, needed)) {
+        if (!NMO_ARRAY_RESERVE(int32_t, &engine->scratch_io, needed, engine->world_allocator)) {
             needed = 0; /* out of memory: no link fires this frame */
             oom = true;
         } else {
@@ -230,9 +230,9 @@ static bool eng_check_ios_activation(nmo_engine_t *engine, int32_t index)
 
     for (uint32_t i = 0; needed > 0 && i < eng_node(engine, index)->link_count; i++) {
         int32_t link_index = (int32_t)(eng_node(engine, index)->first_link + i);
-        const eng_link_t *link = &engine->links.data[link_index];
+        const eng_link_t *link = &NMO_ARRAY_DATA(eng_link_t, &engine->links)[link_index];
         engine->profile.frame.links_parsed++;
-        if (link->source < 0 || !engine->ios.data[link->source].active) {
+        if (link->source < 0 || !NMO_ARRAY_DATA(eng_io_t, &engine->ios)[link->source].active) {
             continue;
         }
         deactivate[deactivate_count++] = link->source;
@@ -252,9 +252,9 @@ static bool eng_check_ios_activation(nmo_engine_t *engine, int32_t index)
         if (io < 0) {
             continue;
         }
-        engine->ios.data[io].active = true;
-        if (!engine->ios.data[io].is_output && engine->ios.data[io].node >= 0) {
-            eng_node(engine, engine->ios.data[io].node)->flags |= CKBEHAVIOR_ACTIVE;
+        NMO_ARRAY_DATA(eng_io_t, &engine->ios)[io].active = true;
+        if (!NMO_ARRAY_DATA(eng_io_t, &engine->ios)[io].is_output && NMO_ARRAY_DATA(eng_io_t, &engine->ios)[io].node >= 0) {
+            eng_node(engine, NMO_ARRAY_DATA(eng_io_t, &engine->ios)[io].node)->flags |= CKBEHAVIOR_ACTIVE;
         }
     }
 
@@ -297,15 +297,15 @@ static void eng_find_next(nmo_engine_t *engine, int32_t index, int32_t sub_index
 {
     for (uint32_t o = 0; o < eng_node(engine, sub_index)->output_count; o++) {
         int32_t out = *eng_index(engine, eng_node(engine, sub_index)->first_output + o);
-        if (out < 0 || !engine->ios.data[out].active) {
+        if (out < 0 || !NMO_ARRAY_DATA(eng_io_t, &engine->ios)[out].active) {
             continue;
         }
-        engine->ios.data[out].active = false;
-        uint32_t io_link_count = engine->ios.data[out].link_count;
+        NMO_ARRAY_DATA(eng_io_t, &engine->ios)[out].active = false;
+        uint32_t io_link_count = NMO_ARRAY_DATA(eng_io_t, &engine->ios)[out].link_count;
         for (uint32_t l = 0; l < io_link_count; l++) {
-            uint32_t first_link = engine->ios.data[out].first_link;
+            uint32_t first_link = NMO_ARRAY_DATA(eng_io_t, &engine->ios)[out].first_link;
             int32_t link_index = *eng_index(engine, first_link + l);
-            const eng_link_t *link = &engine->links.data[link_index];
+            const eng_link_t *link = &NMO_ARRAY_DATA(eng_link_t, &engine->links)[link_index];
             if (link->source < 0 || link->target < 0) continue;
             if (link->initial_delay != 0) {
                 eng_delay_link(engine, index, link_index);
@@ -313,9 +313,9 @@ static void eng_find_next(nmo_engine_t *engine, int32_t index, int32_t sub_index
             }
             int32_t target_idx = link->target;
             nmo_object_id_t link_id = link->id;
-            engine->ios.data[target_idx].active = true;
+            NMO_ARRAY_DATA(eng_io_t, &engine->ios)[target_idx].active = true;
             eng_emit(engine, NMO_ENGINE_EVENT_LINK, index, link_id, 0);
-            const eng_io_t *target = &engine->ios.data[target_idx];
+            const eng_io_t *target = &NMO_ARRAY_DATA(eng_io_t, &engine->ios)[target_idx];
             if (target->is_output || target->node < 0 || target->node == index) {
                 continue;
             }
@@ -344,7 +344,7 @@ static void eng_check_activity(nmo_engine_t *engine, int32_t index)
     for (uint32_t i = 0; i < delayed_count; i++) {
         uint32_t first_delayed = eng_node(engine, index)->first_delayed;
         int32_t link_index = *eng_index(engine, first_delayed + i);
-        eng_link_t *link = &engine->links.data[link_index];
+        eng_link_t *link = &NMO_ARRAY_DATA(eng_link_t, &engine->links)[link_index];
         if (--link->delay > 0) {
             *eng_index(engine, eng_node(engine, index)->first_delayed + kept++) = link_index;
             continue;
@@ -354,7 +354,7 @@ static void eng_check_activity(nmo_engine_t *engine, int32_t index)
         nmo_object_id_t link_id = link->id;
         int32_t target_idx = link->target;
         if (target_idx >= 0) {
-            eng_io_t *target = &engine->ios.data[target_idx];
+            eng_io_t *target = &NMO_ARRAY_DATA(eng_io_t, &engine->ios)[target_idx];
             if (target->node >= 0) {
                 eng_node(engine, target->node)->flags |= CKBEHAVIOR_ACTIVE;
             }
@@ -452,7 +452,7 @@ void nmo_engine_call_behavior(nmo_engine_t *engine, nmo_object_id_t behavior, bo
         }
         int result = eng_execute_behavior(engine, index);
         if (engine->failed || result == NMO_ENGINE_BR_INFINITELOOP) break;
-        if ((engine->nodes.data[index].flags & CKBEHAVIOR_ACTIVE) == 0) return;
+        if ((NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[index].flags & CKBEHAVIOR_ACTIVE) == 0) return;
     }
     eng_behavior_activate(engine, index, false, false);
 }
@@ -498,8 +498,8 @@ static nmo_status_t eng_manage_objects(nmo_engine_t *engine)
             object->listed = false;
             nmo_object_id_t id = object->id;
             for (size_t k = 0; k < engine->listed.count; k++) {
-                if (engine->listed.data[k] == id) {
-                    memmove(&engine->listed.data[k], &engine->listed.data[k + 1],
+                if (NMO_ARRAY_DATA(nmo_object_id_t, &engine->listed)[k] == id) {
+                    memmove(&NMO_ARRAY_DATA(nmo_object_id_t, &engine->listed)[k], &NMO_ARRAY_DATA(nmo_object_id_t, &engine->listed)[k + 1],
                             (engine->listed.count - k - 1u) * sizeof(nmo_object_id_t));
                     engine->listed.count--;
                     break;
@@ -507,7 +507,7 @@ static nmo_status_t eng_manage_objects(nmo_engine_t *engine)
             }
         } else if (object->next_frame >= 0 && !object->listed) {
             nmo_object_id_t *slot = NULL;
-            if (!ENG_RUNTIME_PUSH(engine, engine->listed, slot)) {
+            if (!NMO_ARRAY_PUSH(&engine->listed, engine->world_allocator, slot)) {
                 return NMO_ERR_NOMEM;
             }
             *slot = object->id;
@@ -526,7 +526,7 @@ static nmo_status_t eng_manage_objects(nmo_engine_t *engine)
 nmo_status_t eng_manager_execute(nmo_engine_t *engine)
 {
     for (size_t i = 0; i < engine->nodes.count; i++) {
-        eng_node_t *node = &engine->nodes.data[i];
+        eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[i];
         if (node->flags & CKBEHAVIOR_EXECUTEDLASTFRAME) {
             node->flags &= ~(uint32_t)CKBEHAVIOR_EXECUTEDLASTFRAME;
         }
@@ -538,7 +538,7 @@ nmo_status_t eng_manager_execute(nmo_engine_t *engine)
 
     /* Scripts asked to (de)activate take the change before anything executes */
     for (size_t k = 0; k < engine->listed.count; k++) {
-        nmo_object_id_t owner_id = engine->listed.data[k];
+        nmo_object_id_t owner_id = NMO_ARRAY_DATA(nmo_object_id_t, &engine->listed)[k];
         const eng_object_t *object = eng_beobject_held(engine, owner_id);
         for (uint32_t s = 0; object != NULL && s < object->script_count; s++) {
             int32_t script = *eng_index(engine, object->first_script + s);
@@ -557,7 +557,7 @@ nmo_status_t eng_manager_execute(nmo_engine_t *engine)
     }
 
     for (size_t k = 0; k < engine->listed.count; k++) {
-        nmo_object_id_t owner = engine->listed.data[k];
+        nmo_object_id_t owner = NMO_ARRAY_DATA(nmo_object_id_t, &engine->listed)[k];
         const eng_object_t *cur = eng_beobject_held(engine, owner);
         if (cur == NULL || cur->destroyed) continue;
         bool executed = false;

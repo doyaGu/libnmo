@@ -90,18 +90,13 @@ typedef struct overlay_callback {
     nmo_engine_overlay_draw_fn draw;
 } overlay_callback_t;
 
-typedef struct overlay_callbacks {
-    overlay_callback_t *data;
-    size_t count, capacity;
-} overlay_callbacks_t;
-
 typedef struct font_manager {
-    ENG_VEC(eng_font_t) fonts;
-    ENG_VEC(eng_text_t) texts;
-    ENG_VEC(eng_sprite_text_t) sprite_texts;
-    ENG_VEC(nmo_engine_screen_rectangle_t) rects;
-    overlay_callbacks_t cursors;
-    overlay_callbacks_t bitmap_texts;
+    nmo_array_t /* eng_font_t */ fonts;
+    nmo_array_t /* eng_text_t */ texts;
+    nmo_array_t /* eng_sprite_text_t */ sprite_texts;
+    nmo_array_t /* nmo_engine_screen_rectangle_t */ rects;
+    nmo_array_t /* overlay_callback_t */ cursors;
+    nmo_array_t /* overlay_callback_t */ bitmap_texts;
 } font_manager_t;
 
 static void font_manager_destroy(nmo_engine_t *engine, void *state);
@@ -145,7 +140,7 @@ const char *nmo_engine_font_name(const nmo_engine_t *engine, int32_t font)
     if (fm == NULL || font <= 0 || (size_t)font > fm->fonts.count) {
         return NULL;
     }
-    return fm->fonts.data[font - 1].name;
+    return NMO_ARRAY_DATA(eng_font_t, &fm->fonts)[font - 1].name;
 }
 
 /* CKFontManager::GetFont: a font that was created */
@@ -155,7 +150,7 @@ static eng_font_t *font_get(nmo_engine_t *engine, int32_t index)
     if (fm == NULL || index <= 0 || (size_t)index > fm->fonts.count) {
         return NULL;
     }
-    eng_font_t *font = &fm->fonts.data[index - 1];
+    eng_font_t *font = &NMO_ARRAY_DATA(eng_font_t, &fm->fonts)[index - 1];
     return font->created ? font : NULL;
 }
 
@@ -305,17 +300,17 @@ static int32_t font_create(nmo_engine_t *engine, const char *name, nmo_object_id
     memcpy(copy, name, length + 1);
     eng_font_t *font = NULL;
     for (size_t i = 0; i < fm->fonts.count && font == NULL; i++) {
-        if (strcmp(fm->fonts.data[i].name, name) == 0) {
-            font = &fm->fonts.data[i];
+        if (strcmp(NMO_ARRAY_DATA(eng_font_t, &fm->fonts)[i].name, name) == 0) {
+            font = &NMO_ARRAY_DATA(eng_font_t, &fm->fonts)[i];
             eng_storage_free(engine->world_allocator, font->name);
             memset(font, 0, sizeof(*font));
         }
     }
-    if (font == NULL && !ENG_RUNTIME_PUSH(engine, fm->fonts, font)) {
+    if (font == NULL && !NMO_ARRAY_PUSH(&fm->fonts, engine->world_allocator, font)) {
         eng_storage_free(engine->world_allocator, copy);
         return -1;
     }
-    int32_t index = (int32_t)(font - fm->fonts.data) + 1;
+    int32_t index = (int32_t)(font - NMO_ARRAY_DATA(eng_font_t, &fm->fonts)) + 1;
     font->name = copy;
     font->texture = texture;
     font->scale[0] = font->scale[1] = 1.0f;
@@ -342,8 +337,8 @@ void nmo_engine_font_delete(nmo_engine_t *engine, int32_t index)
     if (index <= 0 || (size_t)index > fm->fonts.count) {
         return;
     }
-    eng_storage_free(engine->world_allocator, fm->fonts.data[index - 1].name);
-    memmove(&fm->fonts.data[index - 1], &fm->fonts.data[index],
+    eng_storage_free(engine->world_allocator, NMO_ARRAY_DATA(eng_font_t, &fm->fonts)[index - 1].name);
+    memmove(&NMO_ARRAY_DATA(eng_font_t, &fm->fonts)[index - 1], &NMO_ARRAY_DATA(eng_font_t, &fm->fonts)[index],
             (fm->fonts.count - (size_t)index) * sizeof(eng_font_t));
     fm->fonts.count--;
 }
@@ -623,7 +618,7 @@ static void text_draw(nmo_engine_t *engine, eng_font_t *font, const char *string
     float indent_y = indent[1] * glyphs[0].vwidth * height;
     float vertical = glyphs[0].vwidth * height + font->leading[1];
 
-    ENG_VEC(text_line_t) lines = {0};
+    nmo_array_t /* text_line_t */ lines = {0};
     const char *last_word = "\n";
     int last_len = 0;
     float last_width = 0.0f, text_width = 0.0f, text_height = 0.0f;
@@ -686,7 +681,7 @@ static void text_draw(nmo_engine_t *engine, eng_font_t *font, const char *string
         }
         text_height += vertical;
         text_line_t *slot = NULL;
-        if (!ENG_VEC_PUSH(lines, slot)) {
+        if (!NMO_ARRAY_PUSH(&lines, engine->host_allocator, slot)) {
             break;
         }
         *slot = line;
@@ -734,8 +729,9 @@ static void text_draw(nmo_engine_t *engine, eng_font_t *font, const char *string
             draw->color = draw->color2 = nmo_color_to_argb32(&m->diffuse);
         }
     }
+    const text_line_t *line_items = NMO_ARRAY_DATA(text_line_t, &lines);
     for (size_t i = 0; i < lines.count; i++) {
-        const text_line_t *line = &lines.data[i];
+        const text_line_t *line = &line_items[i];
         int len = line->len < 0 ? -line->len : line->len;
         t.space_size = space_size;
         t.hleading = hlead;
@@ -765,7 +761,7 @@ static void text_draw(nmo_engine_t *engine, eng_font_t *font, const char *string
         text_draw_line(&t, line->string, len, x, y, &zone);
         y += vertical;
     }
-    free(lines.data);
+    nmo_array_dispose(&lines);
 }
 
 /*
@@ -834,7 +830,7 @@ static void draw_texts(nmo_engine_t *engine, nmo_object_id_t entity, float width
 {
     font_manager_t *fm = fonts_of(engine);
     for (size_t i = 0; i < fm->texts.count; i++) {
-        eng_text_t text = fm->texts.data[i];
+        eng_text_t text = NMO_ARRAY_DATA(eng_text_t, &fm->texts)[i];
         if (entity != 0 ? !text.multiple && text.entity == entity : text.multiple) {
             text_draw_block(engine, &text, width, height);
         }
@@ -861,11 +857,11 @@ void nmo_engine_block_queue_text(nmo_engine_block_t *b, nmo_object_id_t target,
     }
     eng_text_t *text = NULL;
     for (size_t i = 0; !multiple && i < fm->texts.count; i++) {
-        if (fm->texts.data[i].node == b->node && !fm->texts.data[i].multiple) {
+        if (NMO_ARRAY_DATA(eng_text_t, &fm->texts)[i].node == b->node && !NMO_ARRAY_DATA(eng_text_t, &fm->texts)[i].multiple) {
             return; /* AddPostRenderCallBack once */
         }
     }
-    if (!ENG_RUNTIME_PUSH(engine, fm->texts, text)) {
+    if (!NMO_ARRAY_PUSH(&fm->texts, engine->world_allocator, text)) {
         return;
     }
     text->node = b->node;
@@ -890,7 +886,7 @@ static eng_sprite_text_t *sprite_for_block(nmo_engine_block_t *block)
     font_manager_t *fm = block != NULL ? fonts_of(block->engine) : NULL;
     if (fm == NULL) return NULL;
     for (size_t i = 0; i < fm->sprite_texts.count; ++i) {
-        if (fm->sprite_texts.data[i].node == block->node) return &fm->sprite_texts.data[i];
+        if (NMO_ARRAY_DATA(eng_sprite_text_t, &fm->sprite_texts)[i].node == block->node) return &NMO_ARRAY_DATA(eng_sprite_text_t, &fm->sprite_texts)[i];
     }
     return NULL;
 }
@@ -912,7 +908,7 @@ bool nmo_engine_block_prepare_sprite_text(nmo_engine_block_t *block,
     if (fm == NULL || style == NULL || style->font == NULL) return false;
     if (sprite_for_block(block) != NULL) return true;
     eng_sprite_text_t *sprite = NULL;
-    if (!ENG_RUNTIME_PUSH(block->engine, fm->sprite_texts, sprite)) return false;
+    if (!NMO_ARRAY_PUSH(&fm->sprite_texts, block->engine->world_allocator, sprite)) return false;
     *sprite = (eng_sprite_text_t){
         .node = block->node, .width = style->width, .height = style->height,
         .weight = style->weight, .style = style->flags,
@@ -969,7 +965,7 @@ static void draw_sprite_texts(nmo_engine_t *engine)
 {
     font_manager_t *fm = fonts_of(engine);
     for (size_t i = 0; i < fm->sprite_texts.count; i++) {
-        const eng_sprite_text_t *sprite = &fm->sprite_texts.data[i];
+        const eng_sprite_text_t *sprite = &NMO_ARRAY_DATA(eng_sprite_text_t, &fm->sprite_texts)[i];
         nmo_engine_draw_t *draw = NULL;
         if (!sprite->shown || sprite->text == NULL || sprite->text[0] == '\0' ||
             !((draw = eng_render_add_draw(engine)) != NULL)) {
@@ -1011,7 +1007,7 @@ static void push_border(nmo_engine_t *engine, const nmo_rect_t *r, float size, u
 static void draw_rectangles(nmo_engine_t *engine, font_manager_t *fm, bool keep)
 {
     for (size_t i = 0; i < fm->rects.count; i++) {
-        const nmo_engine_screen_rectangle_t *r = &fm->rects.data[i];
+        const nmo_engine_screen_rectangle_t *r = &NMO_ARRAY_DATA(nmo_engine_screen_rectangle_t, &fm->rects)[i];
         if (r->border_size == 0.0f) {
             nmo_engine_render_screen_quad(engine, &r->screen, &r->uvs, 0, r->material, r->in_color, false);
         } else if (r->border_size < 0.0f) {
@@ -1034,7 +1030,7 @@ bool nmo_engine_queue_screen_rectangle(nmo_engine_t *engine,
     font_manager_t *fm = fonts_of(engine);
     if (fm == NULL || rectangle == NULL) return false;
     nmo_engine_screen_rectangle_t *entry = NULL;
-    if (!ENG_RUNTIME_PUSH(engine, fm->rects, entry)) return false;
+    if (!NMO_ARRAY_PUSH(&fm->rects, engine->world_allocator, entry)) return false;
     *entry = *rectangle;
     return true;
 }
@@ -1046,31 +1042,32 @@ bool nmo_engine_block_set_overlay(nmo_engine_block_t *block, nmo_engine_overlay_
     if (fm == NULL || (lane != NMO_ENGINE_OVERLAY_TEXT && lane != NMO_ENGINE_OVERLAY_CURSOR)) {
         return false;
     }
-    overlay_callbacks_t *callbacks =
+    nmo_array_t *callbacks =
         lane == NMO_ENGINE_OVERLAY_TEXT ? &fm->bitmap_texts : &fm->cursors;
+    overlay_callback_t *items = NMO_ARRAY_DATA(overlay_callback_t, callbacks);
     for (size_t i = 0; i < callbacks->count; ++i) {
-        if (callbacks->data[i].node != block->node) continue;
+        if (items[i].node != block->node) continue;
         if (draw != NULL) {
-            callbacks->data[i].draw = draw;
+            items[i].draw = draw;
         } else {
             --callbacks->count;
-            memmove(&callbacks->data[i], &callbacks->data[i + 1],
-                    (callbacks->count - i) * sizeof(*callbacks->data));
+            memmove(&items[i], &items[i + 1], (callbacks->count - i) * sizeof(*items));
         }
         return true;
     }
     if (draw == NULL) return true;
     overlay_callback_t *entry = NULL;
-    if (!ENG_RUNTIME_PUSH(block->engine, *callbacks, entry)) return false;
+    if (!NMO_ARRAY_PUSH(callbacks, block->engine->world_allocator, entry)) return false;
     *entry = (overlay_callback_t){block->node, draw};
     return true;
 }
 
-static void draw_overlays(nmo_engine_t *engine, const overlay_callbacks_t *callbacks,
+static void draw_overlays(nmo_engine_t *engine, const nmo_array_t *callbacks,
                           float width, float height)
 {
+    const overlay_callback_t *items = NMO_ARRAY_DATA(overlay_callback_t, callbacks);
     for (size_t i = 0; i < callbacks->count; ++i) {
-        const overlay_callback_t item = callbacks->data[i];
+        const overlay_callback_t item = items[i];
         nmo_engine_block_t block = {engine, item.node};
         item.draw(&block, width, height);
     }
@@ -1081,7 +1078,7 @@ static void font_manager_pre_process(nmo_engine_t *engine, void *state)
 {
     font_manager_t *fm = (font_manager_t *)state;
     for (size_t i = 0; i < fm->texts.count; i++) {
-        eng_storage_free(engine->world_allocator, fm->texts.data[i].string);
+        eng_storage_free(engine->world_allocator, NMO_ARRAY_DATA(eng_text_t, &fm->texts)[i].string);
     }
     fm->texts.count = 0;
 }
@@ -1090,19 +1087,19 @@ static void font_manager_destroy(nmo_engine_t *engine, void *state)
 {
     font_manager_t *fm = (font_manager_t *)state;
     font_manager_pre_process(engine, fm);
-    eng_storage_free(engine->world_allocator, fm->texts.data);
+    nmo_array_dispose(&fm->texts);
     for (size_t i = 0; i < fm->fonts.count; i++) {
-        eng_storage_free(engine->world_allocator, fm->fonts.data[i].name);
+        eng_storage_free(engine->world_allocator, NMO_ARRAY_DATA(eng_font_t, &fm->fonts)[i].name);
     }
-    eng_storage_free(engine->world_allocator, fm->fonts.data);
+    nmo_array_dispose(&fm->fonts);
     for (size_t i = 0; i < fm->sprite_texts.count; i++) {
-        eng_storage_free(engine->world_allocator, fm->sprite_texts.data[i].text);
-        eng_storage_free(engine->world_allocator, fm->sprite_texts.data[i].font);
+        eng_storage_free(engine->world_allocator, NMO_ARRAY_DATA(eng_sprite_text_t, &fm->sprite_texts)[i].text);
+        eng_storage_free(engine->world_allocator, NMO_ARRAY_DATA(eng_sprite_text_t, &fm->sprite_texts)[i].font);
     }
-    eng_storage_free(engine->world_allocator, fm->sprite_texts.data);
-    eng_storage_free(engine->world_allocator, fm->rects.data);
-    eng_storage_free(engine->world_allocator, fm->cursors.data);
-    eng_storage_free(engine->world_allocator, fm->bitmap_texts.data);
+    nmo_array_dispose(&fm->sprite_texts);
+    nmo_array_dispose(&fm->rects);
+    nmo_array_dispose(&fm->cursors);
+    nmo_array_dispose(&fm->bitmap_texts);
 }
 
 /* The font manager's texts after each 2D entity and after the sprites; Text Display's sprite texts */

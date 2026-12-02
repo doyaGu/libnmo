@@ -46,14 +46,14 @@ typedef struct eng_emitter {
     float trail_pos[3];
     float trail_time;
     bool trail_started;
-    ENG_VEC(eng_particle_t) particles;
+    nmo_array_t /* eng_particle_t */ particles;
     /* The deflector impacts of its last update (ParticleImpact), and the next one to output */
-    ENG_VEC(nmo_engine_particle_impact_t) impacts;
+    nmo_array_t /* nmo_engine_particle_impact_t */ impacts;
     size_t current_impact;
 } eng_emitter_t;
 
 typedef struct eng_particles {
-    ENG_VEC(eng_emitter_t) emitters;
+    nmo_array_t /* eng_emitter_t */ emitters;
 } eng_particles_t;
 
 const eng_particles_t *eng_particles_state(const nmo_engine_t *engine);
@@ -95,7 +95,7 @@ void eng_particle_draw(nmo_engine_t *engine, const eng_emitter_t *emitter, const
 static inline int32_t eng_particle_attribute(const nmo_engine_t *engine, const char *name)
 {
     for (size_t t = 0; t < engine->attributes.types.count; t++) {
-        const eng_attribute_type_t *type = &engine->attributes.types.data[t];
+        const eng_attribute_type_t *type = &NMO_ARRAY_DATA(eng_attribute_type_t, &engine->attributes.types)[t];
         if (type->present && type->name != NULL && strcmp(type->name, name) == 0) {
             return (int32_t)t;
         }

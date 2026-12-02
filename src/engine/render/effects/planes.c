@@ -5,7 +5,7 @@
 int32_t eng_visuals_attribute_type_named(const nmo_engine_t *engine, const char *name)
 {
     for (size_t t = 0; t < engine->attributes.types.count; t++) {
-        const eng_attribute_type_t *type = &engine->attributes.types.data[t];
+        const eng_attribute_type_t *type = &NMO_ARRAY_DATA(eng_attribute_type_t, &engine->attributes.types)[t];
         if (type->present && type->name != NULL && strcmp(type->name, name) == 0) {
             return (int32_t)t;
         }
@@ -28,7 +28,7 @@ static int32_t attribute_field(nmo_engine_t *engine, const eng_attribute_t *attr
     nmo_object_id_t id = module != NULL ? eng_module_id(module, local) : 0;
     int32_t param = eng_map_get(&engine->param_map, id);
     if (param >= 0) {
-        return eng_param_read_int(engine, &engine->params.data[param]);
+        return eng_param_read_int(engine, &NMO_ARRAY_DATA(eng_param_t, &engine->params)[param]);
     }
     nmo_object_id_t holder = 0;
     const nmo_parameter_state_t *state = eng_parameter_saved_state(engine, id, &module, &holder);

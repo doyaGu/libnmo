@@ -28,7 +28,7 @@ void eng_cell_retire(nmo_engine_t *engine, const eng_column_t *column, eng_cell_
     if (cell->owns_parameter && eng_live_value_parameter(engine, cell->parameter) != NULL) {
         if (engine->dynamic.defer) {
             size_t index = engine->dynamic.retired_values.count++;
-            engine->dynamic.retired_values.data[index] = (eng_retired_parameter_value_t){
+            NMO_ARRAY_DATA(eng_retired_parameter_value_t, &engine->dynamic.retired_values)[index] = (eng_retired_parameter_value_t){
                 .temporary = true, .parameter = cell->parameter};
         } else {
             engine->lifecycle->destroy_object_now(engine, cell->parameter);
@@ -198,7 +198,7 @@ nmo_status_t eng_load_arrays(nmo_engine_t *engine, const eng_range_t *range)
             }
             /* The modules vector may move: read the module here */
             nmo_status_t status =
-                eng_load_array(engine, &engine->modules.data[range->module], it.ids[i], state);
+                eng_load_array(engine, &NMO_ARRAY_DATA(eng_module_t, &engine->modules)[range->module], it.ids[i], state);
             if (status != NMO_OK) {
                 return status;
             }
@@ -903,7 +903,7 @@ static int32_t truncate_float_cell(uint32_t bits)
 static bool has_value_destructor(const nmo_engine_t *engine, nmo_guid_t type)
 {
     for (size_t i = 0; i < engine->param_delete_hooks.count; ++i) {
-        const nmo_engine_param_delete_hooks_t *hooks = &engine->param_delete_hooks.data[i];
+        const nmo_engine_param_delete_hooks_t *hooks = &NMO_ARRAY_DATA(nmo_engine_param_delete_hooks_t, &engine->param_delete_hooks)[i];
         if (nmo_guid_equals(hooks->type, type)) return hooks->delete_value != NULL;
     }
     return false;
@@ -1016,7 +1016,7 @@ static void publish_column_parameter(nmo_engine_t *engine, column_cell_change_t 
     eng_param_t *param = create ? NULL : eng_live_value_parameter(engine, cell->parameter);
     if (create) {
         change->param_state->base.type_guid = cell->param_type;
-        param = &engine->params.data[engine->params.count++];
+        param = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[engine->params.count++];
         *param = (eng_param_t){.id = cell->parameter, .kind = ENG_PARAM_OUTPUT, .array_value = true,
                                .source = -1, .owner_node = -1, .operation = -1};
         cell->owns_parameter = true;
@@ -1087,7 +1087,7 @@ nmo_status_t nmo_engine_array_set_column_type(nmo_engine_t *engine, nmo_object_i
 
     if (!eng_reserve_array_retirements(engine, array, -1, column) ||
         (create && (engine->params.count > INT32_MAX || rows > INT32_MAX - engine->params.count ||
-        !ENG_RUNTIME_RESERVE(engine, engine->params, engine->params.count + rows) ||
+        !NMO_ARRAY_RESERVE(eng_param_t, &engine->params, engine->params.count + rows, engine->world_allocator) ||
         !eng_map_reserve(&engine->param_map, rows)))) {
         status = NMO_ERR_NOMEM;
         goto done;
@@ -1360,7 +1360,7 @@ nmo_status_t eng_prepare_array_shortcuts(nmo_engine_t *engine, const eng_map_t *
     }
     if (engine->params.count > INT32_MAX || count > INT32_MAX - engine->params.count ||
         !eng_map_reserve(&engine->param_map, count)) goto failed;
-    if (count != 0 && !ENG_RUNTIME_RESERVE(engine, engine->params, engine->params.count + count)) goto failed;
+    if (count != 0 && !NMO_ARRAY_RESERVE(eng_param_t, &engine->params, engine->params.count + count, engine->world_allocator)) goto failed;
 
     for (eng_array_shortcut_copy_t *copy = copies; copy != NULL; copy = copy->next) {
         copy->replacement = eng_create_runtime_object(engine, NMO_CID_PARAMETEROUT, NULL);
@@ -1369,7 +1369,7 @@ nmo_status_t eng_prepare_array_shortcuts(nmo_engine_t *engine, const eng_map_t *
     }
     for (eng_array_shortcut_copy_t *copy = copies; copy != NULL; copy = copy->next) {
         eng_map_put(&engine->param_map, copy->replacement, (int32_t)engine->params.count);
-        engine->params.data[engine->params.count++] = (eng_param_t){
+        NMO_ARRAY_DATA(eng_param_t, &engine->params)[engine->params.count++] = (eng_param_t){
             .id = copy->replacement, .kind = ENG_PARAM_OUTPUT, .array_value = true,
             .source = -1, .owner_node = -1, .operation = -1};
         eng_param_t *source = eng_live_value_parameter(engine, copy->source);
@@ -1388,13 +1388,13 @@ void eng_apply_array_shortcuts(nmo_engine_t *engine, eng_array_shortcut_copy_t *
 {
     for (eng_array_shortcut_copy_t *copy = copies; copy != NULL; copy = copy->next) {
         int32_t source_index = eng_map_get(&engine->param_map, copy->source);
-        if (source_index >= 0) engine->params.data[source_index].deletion_shortcuts = NULL;
+        if (source_index >= 0) NMO_ARRAY_DATA(eng_param_t, &engine->params)[source_index].deletion_shortcuts = NULL;
         const eng_param_t *source = eng_live_value_parameter(engine, copy->source);
         eng_array_t *array = eng_find_array(engine, copy->array);
         eng_cell_t *cell = array != NULL && copy->offset < array->row_count * array->column_count
             ? &array->cells[copy->offset] : NULL;
         int32_t index = eng_map_get(&engine->param_map, copy->replacement);
-        eng_param_t *replacement = &engine->params.data[index];
+        eng_param_t *replacement = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[index];
         if (cell == NULL || cell->owns_parameter || cell->parameter != copy->source ||
             source == NULL || eng_param_value(engine, source)->size > copy->capacity) {
             *replacement = (eng_param_t){0};

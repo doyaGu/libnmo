@@ -245,8 +245,8 @@ const char *nmo_engine_bitmap_file_name(nmo_engine_t *engine, nmo_object_id_t ta
             path = bitmap.slot_filenames[0];
         }
     }
-    if (texture->files.count > 0 && texture->files.data[0] != NULL && !texture->movie) {
-        path = texture->files.data[0];
+    if (texture->files.count > 0 && NMO_ARRAY_DATA(char *, &texture->files)[0] != NULL && !texture->movie) {
+        path = NMO_ARRAY_DATA(char *, &texture->files)[0];
     }
     const char *name = path != NULL ? path : "";
     for (const char *c = name; *c != '\0'; c++) {

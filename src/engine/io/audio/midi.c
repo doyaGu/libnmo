@@ -17,12 +17,12 @@
 
 typedef struct eng_midi {
     uint8_t notes[256]; /* a bit a note: 16 channels of 128 */
-    ENG_VEC(eng_midi_message_t) incoming; /* listFromCallBack */
-    ENG_VEC(eng_midi_message_t) current;  /* listForBehaviors: this frame's */
+    nmo_array_t /* eng_midi_message_t */ incoming; /* listFromCallBack */
+    nmo_array_t /* eng_midi_message_t */ current;  /* listForBehaviors: this frame's */
     int32_t desired_port, current_port, device_count, block_refs;
     bool open;
     nmo_component_id_t sound_cid;
-    ENG_VEC(nmo_engine_midi_voice_t) voices;
+    nmo_array_t /* nmo_engine_midi_voice_t */ voices;
 } eng_midi_t;
 
 static inline eng_midi_t *midi_state(const nmo_engine_t *engine)
@@ -58,11 +58,12 @@ static void midi_init(nmo_engine_t *engine, void *manager_state)
 
 static void free_midi(nmo_engine_t *engine, void *manager_state)
 {
+    (void)engine;
     eng_midi_t *midi = (eng_midi_t *)manager_state;
     if (midi == NULL) return;
-    eng_storage_free(engine->world_allocator, midi->incoming.data);
-    eng_storage_free(engine->world_allocator, midi->current.data);
-    eng_storage_free(engine->world_allocator, midi->voices.data);
+    nmo_array_dispose(&midi->incoming);
+    nmo_array_dispose(&midi->current);
+    nmo_array_dispose(&midi->voices);
 }
 
 /* ---- The input port ---- */
@@ -150,7 +151,7 @@ nmo_status_t nmo_engine_midi_input(nmo_engine_t *engine, uint32_t message, uint3
         return NMO_ERR_INVALID_STATE;
     }
     eng_midi_message_t *slot = NULL;
-    if (!ENG_RUNTIME_PUSH(engine, midi->incoming, slot)) {
+    if (!NMO_ARRAY_PUSH(&midi->incoming, engine->world_allocator, slot)) {
         return NMO_ERR_NOMEM;
     }
     *slot = (eng_midi_message_t){(uint8_t)(message & 0x0Fu), (uint8_t)((message & 0xF0u) >> 4),
@@ -216,7 +217,7 @@ bool nmo_engine_midi_frame_message(const nmo_engine_t *engine, size_t index,
 {
     const eng_midi_t *midi = midi_state(engine);
     if (midi == NULL || message == NULL || index >= midi->current.count) return false;
-    const eng_midi_message_t *entry = &midi->current.data[index];
+    const eng_midi_message_t *entry = &NMO_ARRAY_DATA(eng_midi_message_t, &midi->current)[index];
     *message = (nmo_engine_midi_message_t){entry->channel, entry->command, entry->note, entry->attack,
                                           entry->time};
     return true;
@@ -228,14 +229,13 @@ static void midi_pre_process(nmo_engine_t *engine, void *manager_state)
     (void)engine;
     eng_midi_t *midi = (eng_midi_t *)manager_state;
     /* listFromCallBack.Swap(listForBehaviors): the behaviors' list was emptied after the last frame */
-    eng_midi_message_t *data = midi->current.data;
-    size_t capacity = midi->current.capacity;
-    midi->current.data = midi->incoming.data;
-    midi->current.count = midi->incoming.count;
-    midi->current.capacity = midi->incoming.capacity;
-    midi->incoming.data = data;
+    nmo_allocator_t *allocator = engine->world_allocator;
+    if (!NMO_ARRAY_RESERVE(eng_midi_message_t, &midi->current, 0u, allocator) ||
+        !NMO_ARRAY_RESERVE(eng_midi_message_t, &midi->incoming, 0u, allocator)) {
+        return;
+    }
+    (void)nmo_array_swap(&midi->current, &midi->incoming);
     midi->incoming.count = 0;
-    midi->incoming.capacity = capacity;
 }
 
 /* MidiManager::PostProcess: the messages dropped; a port asked for opened in place of the open one */
@@ -415,7 +415,7 @@ const nmo_engine_midi_voice_t *nmo_engine_midi_voices(nmo_engine_t *engine, size
                 nmo_engine_midi_voice_t *voice = NULL;
                 if (sound == NULL || sound->id == 0 ||
                     (sound->state != ENG_MIDI_PLAYING && sound->state != ENG_MIDI_PAUSED) ||
-                    !ENG_RUNTIME_PUSH(engine, midi->voices, voice)) {
+                    !NMO_ARRAY_PUSH(&midi->voices, engine->world_allocator, voice)) {
                     continue;
                 }
                 *voice = (nmo_engine_midi_voice_t){sound->id, sound->file, sound->starts, sound->position,

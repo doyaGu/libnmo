@@ -50,12 +50,12 @@ static bool keyed_set_parent(nmo_engine_t *engine, eng_animations_t *animations,
 
 static void keyed_remove(void *user, nmo_world_t *world, nmo_object_id_t id, void *data)
 {
+    (void)user;
     (void)world;
     (void)id;
-    nmo_engine_t *engine = (nmo_engine_t *)user;
     eng_keyed_animation_t *runtime = (eng_keyed_animation_t *)data;
-    eng_storage_free(engine->world_allocator, runtime->members.data);
-    eng_storage_free(engine->world_allocator, runtime->order.data);
+    nmo_array_dispose(&runtime->members);
+    nmo_array_dispose(&runtime->order);
     *runtime = (eng_keyed_animation_t){0};
 }
 
@@ -266,7 +266,7 @@ nmo_object_id_t eng_keyed_animation_part(nmo_engine_t *engine, nmo_object_id_t a
     if (entity == keyed_root_entity(engine, animation)) return eng_keyed_animation_root(engine,animation);
     size_t count = runtime->sorted ? runtime->order.count : state->animation_count;
     for (size_t i = 0; i < count; i++) {
-        nmo_object_id_t id = runtime->sorted ? runtime->order.data[i].id : nmo_world_ref(engine->world,animation,&state->animation_ids[i]);
+        nmo_object_id_t id = runtime->sorted ? NMO_ARRAY_DATA(eng_animation_channel_t, &runtime->order)[i].id : nmo_world_ref(engine->world,animation,&state->animation_ids[i]);
         if (!eng_destroyed(engine, id) && keyed_entity(engine,id) == entity) return id;
     }
     return 0;
@@ -307,17 +307,17 @@ static bool keyed_order(nmo_engine_t *engine, eng_keyed_animation_t *runtime,
         runtime->sort_character != character || runtime->sort_root != root_entity || runtime->sort_floor != floor;
     for (uint32_t i = 0; !changed && i < state->animation_count; i++) {
         nmo_object_id_t id = nmo_world_ref(engine->world, runtime->id, &state->animation_ids[i]);
-        if (runtime->members.data[i].id != id || runtime->members.data[i].entity != keyed_entity(engine, id)) changed = true;
+        if (NMO_ARRAY_DATA(eng_animation_member_t, &runtime->members)[i].id != id || NMO_ARRAY_DATA(eng_animation_member_t, &runtime->members)[i].entity != keyed_entity(engine, id)) changed = true;
     }
     if (!changed) return true;
-    if (!ENG_RUNTIME_RESERVE(engine, runtime->members, state->animation_count) ||
-        !ENG_RUNTIME_RESERVE(engine, runtime->order, state->animation_count)) return false;
+    if (!NMO_ARRAY_RESERVE(eng_animation_member_t, &runtime->members, state->animation_count, engine->world_allocator) ||
+        !NMO_ARRAY_RESERVE(eng_animation_channel_t, &runtime->order, state->animation_count, engine->world_allocator)) return false;
     runtime->members.count = state->animation_count;
     runtime->order.count = 0;
     for (uint32_t i = 0; i < state->animation_count; i++) {
         nmo_object_id_t id = nmo_world_ref(engine->world, runtime->id, &state->animation_ids[i]);
         nmo_object_id_t entity = keyed_entity(engine, id);
-        runtime->members.data[i] = (eng_animation_member_t){id,entity};
+        NMO_ARRAY_DATA(eng_animation_member_t, &runtime->members)[i] = (eng_animation_member_t){id,entity};
         /* CheckPreDeletion removes dead object references from the runtime
          * list. Keep explicit empty snapshot slots, without counting a dead
          * channel toward the LOD budget or rewriting the saved membership. */
@@ -329,17 +329,17 @@ static bool keyed_order(nmo_engine_t *engine, eng_keyed_animation_t *runtime,
                 contribution = entity == root_entity || entity == floor ? 1e30f : eng_animation_contribution(engine, id);
             }
         }
-        runtime->order.data[runtime->order.count++] = (eng_animation_channel_t){id,contribution};
+        NMO_ARRAY_DATA(eng_animation_channel_t, &runtime->order)[runtime->order.count++] = (eng_animation_channel_t){id,contribution};
     }
     if (character != 0) {
         for (size_t i = 1; i < runtime->order.count; i++) {
-            eng_animation_channel_t value = runtime->order.data[i];
+            eng_animation_channel_t value = NMO_ARRAY_DATA(eng_animation_channel_t, &runtime->order)[i];
             size_t j = i;
-            while (j > 0 && runtime->order.data[j-1].contribution < value.contribution) {
-                runtime->order.data[j] = runtime->order.data[j-1];
+            while (j > 0 && NMO_ARRAY_DATA(eng_animation_channel_t, &runtime->order)[j-1].contribution < value.contribution) {
+                NMO_ARRAY_DATA(eng_animation_channel_t, &runtime->order)[j] = NMO_ARRAY_DATA(eng_animation_channel_t, &runtime->order)[j-1];
                 j--;
             }
-            runtime->order.data[j] = value;
+            NMO_ARRAY_DATA(eng_animation_channel_t, &runtime->order)[j] = value;
         }
     }
     runtime->sort_character = character;

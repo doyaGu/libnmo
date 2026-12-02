@@ -24,7 +24,7 @@ typedef struct eng_grid {
     nmo_object_id_t id;
     int32_t width, length;
     int32_t priority;
-    ENG_VEC(nmo_object_id_t) layers;
+    nmo_array_t /* nmo_object_id_t */ layers;
 } eng_grid_t;
 
 /* The grid module's state is managed via ENG_MANAGER_SLOT_GRIDS in storage.c. */

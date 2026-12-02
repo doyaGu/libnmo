@@ -18,12 +18,11 @@ static inline eng_portals_t *portals_state(const nmo_engine_t *engine)
 
 static void portal_remove(void *user, nmo_world_t *world, nmo_object_id_t id, void *data)
 {
+    (void)user;
     (void)world;
     (void)id;
-    nmo_engine_t *engine = (nmo_engine_t *)user;
     eng_place_portals_t *place = (eng_place_portals_t *)data;
-    eng_storage_free(engine->world_allocator, place->links.data);
-    place->links = (eng_portal_list_t){0};
+    nmo_array_dispose(&place->links);
     place->viewport = (nmo_rect_t){0};
 }
 
@@ -72,14 +71,14 @@ const eng_portal_list_t *eng_place_portals(nmo_engine_t *engine, nmo_object_id_t
     eng_place_portals_t *existing = nmo_world_get_mut(engine->world, place, portals->cid);
     if (existing != NULL) return &existing->links;
     eng_portal_list_t links = {0};
-    if (!ENG_RUNTIME_RESERVE(engine, links, state->portals.count)) return NULL;
+    if (!NMO_ARRAY_RESERVE(eng_portal_link_t, &links, state->portals.count, engine->world_allocator)) return NULL;
     const nmo_place_portal_entry_t *saved = state->portals.data;
     for (size_t i = 0; i < state->portals.count; i++) {
         eng_portal_link_t link = {nmo_ref_runtime_id(&saved[i].place),nmo_ref_runtime_id(&saved[i].portal)};
-        if (place_state(engine,link.place) != NULL && (link.portal == 0 || eng_entity_index(engine,link.portal) >= 0)) links.data[links.count++] = link;
+        if (place_state(engine,link.place) != NULL && (link.portal == 0 || eng_entity_index(engine,link.portal) >= 0)) NMO_ARRAY_DATA(eng_portal_link_t, &links)[links.count++] = link;
     }
     eng_place_portals_t *entry = nmo_world_sparse_ensure(engine->world, place, portals->cid);
-    if (entry == NULL) { eng_storage_free(engine->world_allocator, links.data); return NULL; }
+    if (entry == NULL) { nmo_array_dispose(&links); return NULL; }
     *entry = (eng_place_portals_t){.id = place,.links = links}; return &entry->links;
 }
 
@@ -107,10 +106,11 @@ bool eng_place_add_portal(nmo_engine_t *engine, nmo_object_id_t from, nmo_object
     eng_place_portals_t *pb = nmo_world_get_mut(engine->world, to, portals->cid);
     if (pa == NULL || pb == NULL) return false;
     eng_portal_list_t *a = &pa->links, *b = &pb->links;
-    for (size_t i = 0; i < a->count; i++) if (a->data[i].place == to && (a->data[i].portal == 0 || a->data[i].portal == portal)) return true;
-    if (!ENG_RUNTIME_RESERVE(engine, *a, a->count+1) || !ENG_RUNTIME_RESERVE(engine, *b, b->count+1)) return false;
-    a->data[a->count++] = (eng_portal_link_t){to,portal};
-    b->data[b->count++] = (eng_portal_link_t){from,portal}; /* Native code appends even to an asymmetric loaded list. */
+    const eng_portal_link_t *a_links = NMO_ARRAY_DATA(eng_portal_link_t, a);
+    for (size_t i = 0; i < a->count; i++) if (a_links[i].place == to && (a_links[i].portal == 0 || a_links[i].portal == portal)) return true;
+    if (!NMO_ARRAY_RESERVE(eng_portal_link_t, a, a->count+1, engine->world_allocator) || !NMO_ARRAY_RESERVE(eng_portal_link_t, b, b->count+1, engine->world_allocator)) return false;
+    NMO_ARRAY_DATA(eng_portal_link_t, a)[a->count++] = (eng_portal_link_t){to,portal};
+    NMO_ARRAY_DATA(eng_portal_link_t, b)[b->count++] = (eng_portal_link_t){from,portal}; /* Native code appends even to an asymmetric loaded list. */
     return true;
 }
 
@@ -122,18 +122,20 @@ void eng_copy_place_portals(nmo_engine_t *engine, nmo_object_id_t source, nmo_ob
     if (portals == NULL || links == NULL) return;
     eng_portal_list_t saved = {0};
     if (include) {
-        if (!ENG_RUNTIME_RESERVE(engine, saved, links->count)) return;
+        if (!NMO_ARRAY_RESERVE(eng_portal_link_t, &saved, links->count, engine->world_allocator)) return;
+        const eng_portal_link_t *src_links = NMO_ARRAY_DATA(eng_portal_link_t, links);
+        eng_portal_link_t *dst_links = NMO_ARRAY_DATA(eng_portal_link_t, &saved);
         for (size_t i = 0; i < links->count; i++) {
-            eng_portal_link_t link = links->data[i];
+            eng_portal_link_t link = src_links[i];
             for (size_t j = 0; j < count; j++) { if (link.place == originals[j]) link.place = copies[j]; if (link.portal == originals[j]) link.portal = copies[j]; }
-            saved.data[saved.count++] = link;
+            dst_links[saved.count++] = link;
         }
     }
-    if (eng_place_portals(engine,target) == NULL) { eng_storage_free(engine->world_allocator, saved.data); return; }
+    if (eng_place_portals(engine,target) == NULL) { nmo_array_dispose(&saved); return; }
     eng_place_portals_t *entry = nmo_world_get_mut(engine->world, target, portals->cid);
-    if (entry == NULL) { eng_storage_free(engine->world_allocator, saved.data); return; }
+    if (entry == NULL) { nmo_array_dispose(&saved); return; }
     eng_portal_list_t *copy = &entry->links;
-    eng_storage_free(engine->world_allocator, copy->data); *copy = saved;
+    nmo_array_dispose(copy); *copy = saved;
 }
 
 static void portals_forget_object(nmo_engine_t *engine, void *manager_state, nmo_object_id_t id)
@@ -152,8 +154,8 @@ static void portals_forget_object(nmo_engine_t *engine, void *manager_state, nmo
             if (place == NULL) continue;
             size_t kept = 0;
             for (size_t j = 0; j < place->links.count; j++) {
-                if (place->links.data[j].place != id && place->links.data[j].portal != id) {
-                    place->links.data[kept++] = place->links.data[j];
+                if (NMO_ARRAY_DATA(eng_portal_link_t, &place->links)[j].place != id && NMO_ARRAY_DATA(eng_portal_link_t, &place->links)[j].portal != id) {
+                    NMO_ARRAY_DATA(eng_portal_link_t, &place->links)[kept++] = NMO_ARRAY_DATA(eng_portal_link_t, &place->links)[j];
                 }
             }
             place->links.count = kept;
@@ -211,7 +213,7 @@ static void place_prepare_dependencies(nmo_engine_t *engine, eng_copy_prepare_t 
     for (size_t i = 0; ; i++) {
         const eng_portal_list_t *links = eng_place_portals(engine, id);
         if (links == NULL || i >= links->count) break;
-        eng_copy_prepare_object(prepare, links->data[i].portal);
+        eng_copy_prepare_object(prepare, NMO_ARRAY_DATA(eng_portal_link_t, links)[i].portal);
     }
 }
 

@@ -96,8 +96,8 @@ static scene_prism_t *sky_prism(nmo_engine_block_t *block)
 {
     scene_effects_t *effects = eng_scene_effects(block->engine);
     for (size_t i = 0; effects != NULL && i < effects->prisms.count; i++) {
-        if (effects->prisms.data[i].node == block->node) {
-            return &effects->prisms.data[i];
+        if (NMO_ARRAY_DATA(scene_prism_t, &effects->prisms)[i].node == block->node) {
+            return &NMO_ARRAY_DATA(scene_prism_t, &effects->prisms)[i];
         }
     }
     return NULL;
@@ -107,7 +107,7 @@ bool nmo_engine_block_reserve_sky_prism(nmo_engine_block_t *block)
 {
     scene_effects_t *effects = eng_scene_effects(block->engine);
     scene_prism_t *prism = sky_prism(block);
-    if (prism == NULL && (effects == NULL || !ENG_RUNTIME_PUSH(block->engine, effects->prisms, prism))) {
+    if (prism == NULL && (effects == NULL || !NMO_ARRAY_PUSH(&effects->prisms, block->engine->world_allocator, prism))) {
         return false;
     }
     prism->node = block->node;
@@ -192,7 +192,7 @@ void eng_scene_draw_prisms(nmo_engine_t *engine, const scene_effects_t *effects,
     eng_camera_fov(engine, eng_render_camera(engine), &current_fov);
     const float pi = 3.14159265358979f;
     for (size_t i = 0; i < effects->prisms.count; i++) {
-        scene_prism_t sky = effects->prisms.data[i];
+        scene_prism_t sky = NMO_ARRAY_DATA(scene_prism_t, &effects->prisms)[i];
         if (!sky.shown || sky.mesh == 0) {
             continue;
         }

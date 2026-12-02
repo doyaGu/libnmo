@@ -46,7 +46,7 @@ static void mark(nmo_engine_t *engine, nmo_object_id_t id)
 static void links(nmo_engine_t *engine, nmo_object_id_t id, const eng_portal_link_t *expected, size_t count)
 {
     const eng_portal_list_t *actual = eng_place_portals(engine,id); ASSERT_NOT_NULL(actual); ASSERT_EQ(count,actual->count);
-    for (size_t i = 0; i < count; i++) { ASSERT_EQ(expected[i].place,actual->data[i].place); ASSERT_EQ(expected[i].portal,actual->data[i].portal); }
+    for (size_t i = 0; i < count; i++) { ASSERT_EQ(expected[i].place,NMO_ARRAY_DATA(eng_portal_link_t, actual)[i].place); ASSERT_EQ(expected[i].portal,NMO_ARRAY_DATA(eng_portal_link_t, actual)[i].portal); }
 }
 
 static void saved_link(portal_fixture_t *g, nmo_object_id_t from, nmo_object_id_t to, nmo_object_id_t portal)
@@ -84,7 +84,7 @@ TEST(engine_set_portal, copies_obey_place_dependency_options_and_remap_live_link
     const nmo_object_id_t originals[] = {g.places[0],g.places[1],g.portal}; nmo_object_id_t defaults[3] = {0}, copies[3] = {0}; ASSERT_EQ(NMO_OK,nmo_engine_copy_objects(g.f.engine,originals,3,false,defaults)); links(g.f.engine,defaults[0],NULL,0); links(g.f.engine,defaults[1],NULL,0); ASSERT_TRUE((flags(g.f.engine,defaults[2]) & CK_3DENTITY_PORTAL) != 0);
     eng_dependencies_t deps; eng_default_copy_dependencies(&deps); deps.classes[NMO_CID_PLACE] = 1; ASSERT_EQ(NMO_OK,eng_copy_objects(g.f.engine,originals,3,&deps,false,false,copies));
     links(g.f.engine,copies[0],(eng_portal_link_t[]){{copies[1],copies[2]}},1); links(g.f.engine,copies[1],(eng_portal_link_t[]){{copies[0],copies[2]}},1);
-    nmo_object_id_t single = 0; ASSERT_EQ(NMO_OK,eng_copy_objects(g.f.engine,&g.places[0],1,&deps,false,false,&single)); const eng_portal_list_t *list = eng_place_portals(g.f.engine,single); ASSERT_NOT_NULL(list); ASSERT_EQ(1u,list->count); ASSERT_EQ(g.places[1],list->data[0].place); ASSERT_TRUE(list->data[0].portal != g.portal && eng_entity_index(g.f.engine,list->data[0].portal) >= 0);
+    nmo_object_id_t single = 0; ASSERT_EQ(NMO_OK,eng_copy_objects(g.f.engine,&g.places[0],1,&deps,false,false,&single)); const eng_portal_list_t *list = eng_place_portals(g.f.engine,single); ASSERT_NOT_NULL(list); ASSERT_EQ(1u,list->count); ASSERT_EQ(g.places[1],NMO_ARRAY_DATA(eng_portal_link_t, list)[0].place); ASSERT_TRUE(NMO_ARRAY_DATA(eng_portal_link_t, list)[0].portal != g.portal && eng_entity_index(g.f.engine,NMO_ARRAY_DATA(eng_portal_link_t, list)[0].portal) >= 0);
     for (size_t i = 0; i < COUNT(originals); i++) { nmo_engine_destroy_object(g.f.engine,originals[i]); } links(g.f.engine,copies[0],(eng_portal_link_t[]){{copies[1],copies[2]}},1); links(g.f.engine,single,NULL,0); fixture_end(&g.f);
 }
 

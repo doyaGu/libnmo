@@ -22,8 +22,8 @@
 static eng_block_entry_t *eng_find_block(const nmo_engine_t *engine, nmo_guid_t guid)
 {
     for (size_t i = 0; i < engine->blocks.count; i++) {
-        if (nmo_guid_equals(engine->blocks.data[i].desc.guid, guid)) {
-            return &engine->blocks.data[i];
+        if (nmo_guid_equals(NMO_ARRAY_DATA(eng_block_entry_t, &engine->blocks)[i].desc.guid, guid)) {
+            return &NMO_ARRAY_DATA(eng_block_entry_t, &engine->blocks)[i];
         }
     }
     return NULL;
@@ -47,7 +47,7 @@ static nmo_status_t register_block(nmo_engine_t *engine, const nmo_engine_block_
         }
     }
     eng_block_entry_t *entry = eng_find_block(engine, desc->guid);
-    if (entry == NULL && !ENG_STORAGE_PUSH(engine->host_allocator, engine->blocks, entry)) {
+    if (entry == NULL && !NMO_ARRAY_PUSH(&engine->blocks, engine->host_allocator, entry)) {
         nmo_free(engine->host_allocator, name);
         return NMO_ERR_NOMEM;
     }
@@ -93,7 +93,7 @@ nmo_status_t nmo_engine_configure_block_callback(nmo_engine_t *engine, nmo_guid_
 
 void *nmo_engine_block_callback_arg(const nmo_engine_block_t *block)
 {
-    const eng_block_entry_t *entry = block->engine->nodes.data[block->node].block;
+    const eng_block_entry_t *entry = NMO_ARRAY_DATA(eng_node_t, &block->engine->nodes)[block->node].block;
     return entry != NULL ? entry->callback_arg : NULL;
 }
 
@@ -110,8 +110,8 @@ static nmo_status_t notify_edition(nmo_engine_t *engine,
         return NMO_ERR_INVALID_STATE;
     }
     int32_t index = eng_map_get(&engine->node_map,behavior_id);
-    if (index < 0 || !engine->nodes.data[index].uses_function || eng_destroyed(engine, behavior_id)) return NMO_ERR_NOT_FOUND;
-    eng_node_t *node = &engine->nodes.data[index];
+    if (index < 0 || !NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[index].uses_function || eng_destroyed(engine, behavior_id)) return NMO_ERR_NOT_FOUND;
+    eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[index];
     if (!engine->started) { node->block = eng_find_block(engine,node->prototype); node->fn = node->block != NULL ? node->block->desc.function : NULL; }
     if (node->block == NULL) return NMO_ERR_NOT_SUPPORTED;
     int result = eng_block_callback(engine,index,message);
@@ -135,7 +135,7 @@ nmo_status_t nmo_engine_notify_behavior_settings_edited(nmo_engine_t *engine,
 void eng_bind_blocks(nmo_engine_t *engine, size_t first_node)
 {
     for (size_t i = first_node; i < engine->nodes.count; i++) {
-        eng_node_t *node = &engine->nodes.data[i];
+        eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[i];
         if (!node->uses_function) {
             continue;
         }
@@ -150,7 +150,7 @@ void eng_bind_blocks(nmo_engine_t *engine, size_t first_node)
 
 static inline eng_node_t *eng_block_node(const nmo_engine_block_t *block)
 {
-    return &block->engine->nodes.data[block->node];
+    return &NMO_ARRAY_DATA(eng_node_t, &block->engine->nodes)[block->node];
 }
 
 nmo_engine_t *nmo_engine_block_engine(const nmo_engine_block_t *block)
@@ -169,14 +169,14 @@ static eng_param_t *isolated_storage(nmo_engine_t *engine, const eng_node_t *par
 {
     if (pin_index < 0 || (size_t)pin_index >= engine->params.count)
         return NULL;
-    const eng_param_t *pin = &engine->params.data[pin_index];
+    const eng_param_t *pin = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[pin_index];
     if (pin->source < 0 || (size_t)pin->source >= engine->params.count || pin->shared ||
         !nmo_guid_equals(pin->type, type))
         return NULL;
     bool owned = false;
     for (uint32_t j = 0; j < parent->local_count; ++j)
         owned |= *eng_index(engine, parent->first_local + j) == pin->source;
-    eng_param_t *value = &engine->params.data[pin->source];
+    eng_param_t *value = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[pin->source];
     return owned && value->kind == ENG_PARAM_LOCAL && !value->myself && value->operation < 0 &&
                    eng_param_value(engine, value)->size == size && nmo_guid_equals(value->type, type) ? value : NULL;
 }
@@ -192,10 +192,10 @@ static nmo_status_t call_isolated(nmo_engine_block_t *block, const char *name,
     int32_t owner = eng_block_node(block)->parent, selected = -1;
     if (owner < 0)
         return NMO_ERR_NOT_FOUND;
-    const eng_node_t *parent = &engine->nodes.data[owner];
+    const eng_node_t *parent = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[owner];
     for (uint32_t i = 0; i < parent->child_count; ++i) {
         int32_t index = *eng_index(engine, parent->first_child + i);
-        const char *candidate = nmo_engine_object_name(engine, engine->nodes.data[index].id);
+        const char *candidate = nmo_engine_object_name(engine, NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[index].id);
         if (!candidate || strcmp(name, candidate))
             continue;
         if (index == block->node || selected >= 0)
@@ -204,7 +204,7 @@ static nmo_status_t call_isolated(nmo_engine_block_t *block, const char *name,
     }
     if (selected < 0)
         return NMO_ERR_NOT_FOUND;
-    eng_node_t *node = &engine->nodes.data[selected];
+    eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[selected];
     const uint32_t activity = CKBEHAVIOR_ACTIVE | CKBEHAVIOR_WAITSFORMESSAGE | ENG_NEXT_FRAME_FLAGS;
     if (!node->uses_function || !node->fn || node->version != version ||
         !nmo_guid_equals(node->prototype, prototype) || node->input_count != 1 ||
@@ -213,13 +213,13 @@ static nmo_status_t call_isolated(nmo_engine_block_t *block, const char *name,
         (node->flags & activity))
         return NMO_ERR_VALIDATION_FAILED;
     int32_t in = *eng_index(engine, node->first_input), out = *eng_index(engine, node->first_output);
-    if (in < 0 || out < 0 || engine->ios.data[in].active || engine->ios.data[out].active)
+    if (in < 0 || out < 0 || NMO_ARRAY_DATA(eng_io_t, &engine->ios)[in].active || NMO_ARRAY_DATA(eng_io_t, &engine->ios)[out].active)
         return NMO_ERR_VALIDATION_FAILED;
     if (parent->first_link > engine->links.count ||
         parent->link_count > engine->links.count - parent->first_link)
         return NMO_ERR_VALIDATION_FAILED;
     for (uint32_t i = 0; i < parent->link_count; ++i) {
-        const eng_link_t *link = &engine->links.data[parent->first_link + i];
+        const eng_link_t *link = &NMO_ARRAY_DATA(eng_link_t, &engine->links)[parent->first_link + i];
         if (link->source == in || link->source == out || link->target == in || link->target == out)
             return NMO_ERR_VALIDATION_FAILED;
     }
@@ -243,19 +243,20 @@ static nmo_status_t call_isolated(nmo_engine_block_t *block, const char *name,
             if (storage[j] == storage[i])
                 return NMO_ERR_VALIDATION_FAILED;
     }
-    int32_t target_source = target_value ? (int32_t)(target_value - engine->params.data) : -1;
+    int32_t target_source =
+        target_value ? (int32_t)(target_value - NMO_ARRAY_DATA(eng_param_t, &engine->params)) : -1;
     for (size_t i = 0; i < argc; ++i)
         memcpy(eng_param_value(engine, storage[i])->data, args[i].value, args[i].size);
     if (target_value)
         memcpy(eng_param_value(engine, target_value)->data, &target_id, sizeof(target_id));
-    engine->ios.data[in].active = true;
+    NMO_ARRAY_DATA(eng_io_t, &engine->ios)[in].active = true;
     int result = eng_execute_behavior(engine, selected);
     if (target_source >= 0)
-        memcpy(eng_param_value(engine, &engine->params.data[target_source])->data, &previous, sizeof(previous));
-    node = &engine->nodes.data[selected];
-    bool completed = result == NMO_ENGINE_BR_OK && engine->ios.data[out].active &&
-                     !engine->ios.data[in].active && !(node->flags & activity) && !node->state;
-    engine->ios.data[in].active = engine->ios.data[out].active = false;
+        memcpy(eng_param_value(engine, &NMO_ARRAY_DATA(eng_param_t, &engine->params)[target_source])->data, &previous, sizeof(previous));
+    node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[selected];
+    bool completed = result == NMO_ENGINE_BR_OK && NMO_ARRAY_DATA(eng_io_t, &engine->ios)[out].active &&
+                     !NMO_ARRAY_DATA(eng_io_t, &engine->ios)[in].active && !(node->flags & activity) && !node->state;
+    NMO_ARRAY_DATA(eng_io_t, &engine->ios)[in].active = NMO_ARRAY_DATA(eng_io_t, &engine->ios)[out].active = false;
     node->flags &= ~activity;
     return completed ? NMO_OK : NMO_ERR_VALIDATION_FAILED;
 }
@@ -315,7 +316,7 @@ uint32_t nmo_engine_block_version(const nmo_engine_block_t *block)
 void nmo_engine_block_set_version(nmo_engine_block_t *block, uint32_t version)
 {
     if (block != NULL) {
-        block->engine->nodes.data[block->node].version = version;
+        NMO_ARRAY_DATA(eng_node_t, &block->engine->nodes)[block->node].version = version;
     }
 }
 
@@ -691,14 +692,14 @@ nmo_object_id_t nmo_engine_block_target(nmo_engine_block_t *block)
         return node->owner;
     }
     eng_param_t *source =
-        eng_param_real_source(block->engine, &block->engine->params.data[node->target]);
+        eng_param_real_source(block->engine, &NMO_ARRAY_DATA(eng_param_t, &block->engine->params)[node->target]);
     eng_param_update(block->engine, source);
     uint32_t id = 0;
     if (source != NULL && eng_param_value(block->engine, source)->size >= sizeof(id)) {
         memcpy(&id, eng_param_value(block->engine, source)->data, sizeof(id));
     }
     /* CKBehavior::GetTarget: none when the object is not of the target parameter's class */
-    const eng_param_t *param = &block->engine->params.data[node->target];
+    const eng_param_t *param = &NMO_ARRAY_DATA(eng_param_t, &block->engine->params)[node->target];
     int32_t class_id = param->type_desc != NULL ? (int32_t)param->type_desc->object_class_id : 0;
     if (class_id > 0) {
         nmo_world_row_t object_row;
@@ -1026,7 +1027,7 @@ int nmo_engine_block_last_frame_message_count(const nmo_engine_block_t *block,
 {
     int count = 0;
     for (size_t i = 0; i < block->engine->messages.received.count; i++) {
-        count += block->engine->messages.received.data[i].object == object;
+        count += NMO_ARRAY_DATA(eng_received_t, &block->engine->messages.received)[i].object == object;
     }
     return count;
 }
@@ -1035,7 +1036,7 @@ int32_t nmo_engine_block_last_frame_message_type(const nmo_engine_block_t *block
                                                  nmo_object_id_t object, int pos)
 {
     for (size_t i = 0; pos >= 0 && i < block->engine->messages.received.count; i++) {
-        const eng_received_t *r = &block->engine->messages.received.data[i];
+        const eng_received_t *r = &NMO_ARRAY_DATA(eng_received_t, &block->engine->messages.received)[i];
         if (r->object == object && pos-- == 0) {
             return r->type;
         }

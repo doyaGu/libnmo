@@ -20,11 +20,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define PHYSICS_PUSH(physics, vec, out) \
-    (nmo_reserve_items((physics)->allocator, (void **)&(vec).data, (vec).count, \
-                       &(vec).capacity, (vec).count + 1u, sizeof(*(vec).data)) && \
-     ((out) = &(vec).data[(vec).count++], memset((out), 0, sizeof(*(out))), true))
-
 static inline eng_physics_t *eng_physics_of(const nmo_engine_t *engine)
 {
     return (eng_physics_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_PHYSICS);
@@ -44,8 +39,10 @@ static inline bool eng_physics_busy(const eng_physics_t *physics)
 
 static inline int32_t eng_physics_object_index(const nmo_engine_t *engine, nmo_object_id_t entity)
 {
-    for (size_t i = 0; entity != 0 && i < eng_physics_of(engine)->objects.count; i++) {
-        if (eng_physics_of(engine)->objects.data[i].desc.entity == entity) {
+    const eng_physics_t *physics = eng_physics_of(engine);
+    const eng_physics_object_t *objects = NMO_ARRAY_DATA(eng_physics_object_t, &physics->objects);
+    for (size_t i = 0; entity != 0 && i < physics->objects.count; i++) {
+        if (objects[i].desc.entity == entity) {
             return (int32_t)i;
         }
     }
@@ -55,7 +52,8 @@ static inline int32_t eng_physics_object_index(const nmo_engine_t *engine, nmo_o
 static inline int32_t eng_physics_live_object(const nmo_engine_t *engine, nmo_object_id_t entity)
 {
     int32_t index = eng_physics_object_index(engine, entity);
-    return index >= 0 && !eng_physics_of(engine)->objects.data[index].retiring ? index : -1;
+    return index >= 0 && !NMO_ARRAY_DATA(eng_physics_object_t, &eng_physics_of(engine)->objects)[index].retiring
+        ? index : -1;
 }
 
 static inline void eng_physics_reset_profiler(eng_physics_t *physics)
@@ -70,7 +68,7 @@ static inline void eng_physics_reset_profiler(eng_physics_t *physics)
 static inline bool eng_physics_has_surface(const nmo_engine_t *engine, const char *name)
 {
     for (size_t i = 0; i < eng_physics_of(engine)->surfaces.count; i++) {
-        if (strcmp(eng_physics_of(engine)->surfaces.data[i], name) == 0) {
+        if (strcmp(NMO_ARRAY_DATA(char *, &eng_physics_of(engine)->surfaces)[i], name) == 0) {
             return true;
         }
     }

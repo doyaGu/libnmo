@@ -17,7 +17,7 @@ static eng_particle_t *new_particle(nmo_engine_block_t *b, eng_emitter_t *e, con
         limit = maximum;
     }
     eng_particle_t *p = NULL;
-    if ((int32_t)e->particles.count >= limit || !ENG_RUNTIME_PUSH(b->engine, e->particles, p)) {
+    if ((int32_t)e->particles.count >= limit || !NMO_ARRAY_PUSH(&e->particles, b->engine->world_allocator, p)) {
         return NULL;
     }
     memset(p, 0, sizeof(*p));

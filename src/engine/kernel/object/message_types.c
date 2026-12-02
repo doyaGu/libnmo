@@ -9,7 +9,7 @@ int32_t nmo_engine_message_type(const nmo_engine_t *engine, const char *name)
         return -1;
     }
     for (size_t i = 0; i < engine->messages.names.count; i++) {
-        if (strcmp(engine->messages.names.data[i], name) == 0) {
+        if (strcmp(NMO_ARRAY_DATA(char *, &engine->messages.names)[i], name) == 0) {
             return (int32_t)i;
         }
     }
@@ -21,14 +21,14 @@ const char *nmo_engine_message_type_name(const nmo_engine_t *engine, int32_t typ
     if (engine == NULL || type < 0 || (size_t)type >= engine->messages.names.count) {
         return NULL;
     }
-    return engine->messages.names.data[type];
+    return NMO_ARRAY_DATA(char *, &engine->messages.names)[type];
 }
 
 int32_t eng_message_type_append(nmo_engine_t *engine, const char *name)
 {
     char *copy = eng_storage_strdup(engine->world_allocator, name);
     char **slot = NULL;
-    if (!copy || !ENG_RUNTIME_PUSH(engine, engine->messages.names, slot)) {
+    if (!copy || !NMO_ARRAY_PUSH(&engine->messages.names, engine->world_allocator, slot)) {
         eng_storage_free(engine->world_allocator, copy);
         return -1;
     }

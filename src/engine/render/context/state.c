@@ -25,27 +25,28 @@
 
 static void free_render(nmo_engine_t *engine, void *manager_state)
 {
+    (void)engine;
     eng_render_t *render = (eng_render_t *)manager_state;
     if (render == NULL) return;
-    eng_storage_free(engine->world_allocator, render->vertices.data);
-    eng_storage_free(engine->world_allocator, render->draws.data);
-    eng_storage_free(engine->world_allocator, render->env_maps.data);
-    eng_storage_free(engine->world_allocator, render->passes.data);
-    eng_storage_free(engine->world_allocator, render->pass_firsts.data);
-    eng_storage_free(engine->world_allocator, render->view_requests.data);
-    eng_storage_free(engine->world_allocator, render->copy_requests.data);
-    eng_storage_free(engine->world_allocator, render->copies.data);
-    eng_storage_free(engine->world_allocator, render->views.data);
-    eng_storage_free(engine->world_allocator, render->view_firsts.data);
-    eng_storage_free(engine->world_allocator, render->entity_callbacks.data);
-    eng_storage_free(engine->world_allocator, render->transparents.data);
+    nmo_array_dispose(&render->vertices);
+    nmo_array_dispose(&render->draws);
+    nmo_array_dispose(&render->env_maps);
+    nmo_array_dispose(&render->passes);
+    nmo_array_dispose(&render->pass_firsts);
+    nmo_array_dispose(&render->view_requests);
+    nmo_array_dispose(&render->copy_requests);
+    nmo_array_dispose(&render->copies);
+    nmo_array_dispose(&render->views);
+    nmo_array_dispose(&render->view_firsts);
+    nmo_array_dispose(&render->entity_callbacks);
+    nmo_array_dispose(&render->transparents);
 }
 
 nmo_engine_draw_t *eng_render_push(nmo_engine_t *engine)
 {
     eng_render_t *render = eng_render_state(engine);
     nmo_engine_draw_t *draw = NULL;
-    if (render == NULL || !ENG_RUNTIME_PUSH(engine, render->draws, draw)) {
+    if (render == NULL || !NMO_ARRAY_PUSH(&render->draws, engine->world_allocator, draw)) {
         return NULL;
     }
     draw->stencil = render->stencil;
@@ -151,7 +152,7 @@ nmo_status_t nmo_engine_set_screen_mode(nmo_engine_t *engine, int32_t mode)
 bool eng_push_draw(nmo_engine_t *engine, nmo_engine_draw_t **out)
 {
     eng_render_t *render = eng_render_state(engine);
-    if (render == NULL || !ENG_RUNTIME_PUSH(engine, render->draws, *out)) {
+    if (render == NULL || !NMO_ARRAY_PUSH(&render->draws, engine->world_allocator, *out)) {
         return false;
     }
     (*out)->stencil = render->stencil;
@@ -173,7 +174,7 @@ bool eng_add_entity_callback(nmo_engine_t *engine, const eng_entity_callback_t *
     eng_render_t *render = eng_render_state(engine);
     if (render == NULL) return false;
     for (size_t i = 0; i < render->entity_callbacks.count; i++) {
-        eng_entity_callback_t *known = &render->entity_callbacks.data[i];
+        eng_entity_callback_t *known = &NMO_ARRAY_DATA(eng_entity_callback_t, &render->entity_callbacks)[i];
         if (known->entity == callback->entity && known->kind == callback->kind &&
             (callback->kind == ENG_ENTITY_RENDER || (known->fn == callback->fn && known->node == callback->node))) {
             *known = *callback;
@@ -181,7 +182,7 @@ bool eng_add_entity_callback(nmo_engine_t *engine, const eng_entity_callback_t *
         }
     }
     eng_entity_callback_t *added = NULL;
-    if (!ENG_RUNTIME_PUSH(engine, render->entity_callbacks, added)) {
+    if (!NMO_ARRAY_PUSH(&render->entity_callbacks, engine->world_allocator, added)) {
         return false;
     }
     *added = *callback;
@@ -195,9 +196,9 @@ void eng_remove_entity_callback(nmo_engine_t *engine, nmo_object_id_t entity, en
     if (render == NULL) return;
     size_t kept = 0;
     for (size_t i = 0; i < render->entity_callbacks.count; i++) {
-        const eng_entity_callback_t *callback = &render->entity_callbacks.data[i];
+        const eng_entity_callback_t *callback = &NMO_ARRAY_DATA(eng_entity_callback_t, &render->entity_callbacks)[i];
         if (!(callback->entity == entity && callback->kind == kind && callback->fn == fn && callback->node == node)) {
-            render->entity_callbacks.data[kept++] = *callback;
+            NMO_ARRAY_DATA(eng_entity_callback_t, &render->entity_callbacks)[kept++] = *callback;
         }
     }
     render->entity_callbacks.count = kept;
@@ -263,7 +264,7 @@ bool eng_run_entity_callbacks(nmo_engine_t *engine, nmo_object_id_t entity,
     if (render == NULL) return false;
     bool found = false;
     for (size_t i = 0; i < render->entity_callbacks.count; i++) {
-        eng_entity_callback_t callback = render->entity_callbacks.data[i];
+        eng_entity_callback_t callback = NMO_ARRAY_DATA(eng_entity_callback_t, &render->entity_callbacks)[i];
         if (callback.entity == entity && (callback.kind == kind || (int)kind < 0)) {
             found = true;
             if (run && callback.draw != NULL) {
@@ -284,8 +285,8 @@ void eng_drop_temporary_callbacks(nmo_engine_t *engine)
     if (render == NULL) return;
     size_t kept = 0;
     for (size_t i = 0; i < render->entity_callbacks.count; i++) {
-        if (!render->entity_callbacks.data[i].temporary) {
-            render->entity_callbacks.data[kept++] = render->entity_callbacks.data[i];
+        if (!NMO_ARRAY_DATA(eng_entity_callback_t, &render->entity_callbacks)[i].temporary) {
+            NMO_ARRAY_DATA(eng_entity_callback_t, &render->entity_callbacks)[kept++] = NMO_ARRAY_DATA(eng_entity_callback_t, &render->entity_callbacks)[i];
         }
     }
     render->entity_callbacks.count = kept;
@@ -339,14 +340,14 @@ bool eng_add_env_map(nmo_engine_t *engine, const eng_env_map_t *map)
     eng_render_t *render = eng_render_state(engine);
     if (render == NULL) return false;
     for (size_t m = 0; m < render->env_maps.count; m++) {
-        eng_env_map_t *known = &render->env_maps.data[m];
+        eng_env_map_t *known = &NMO_ARRAY_DATA(eng_env_map_t, &render->env_maps)[m];
         if (known->entity == map->entity && known->behavior == map->behavior) {
             *known = *map;
             return true;
         }
     }
     eng_env_map_t *added = NULL;
-    if (!ENG_RUNTIME_PUSH(engine, render->env_maps, added)) {
+    if (!NMO_ARRAY_PUSH(&render->env_maps, engine->world_allocator, added)) {
         return false;
     }
     *added = *map;
@@ -414,13 +415,13 @@ void eng_render_request_view(nmo_engine_t *engine, const eng_view_request_t *req
         return;
     }
     for (size_t i = 0; i < render->view_requests.count; i++) {
-        if (render->view_requests.data[i].node == request->node) {
-            render->view_requests.data[i] = *request;
+        if (NMO_ARRAY_DATA(eng_view_request_t, &render->view_requests)[i].node == request->node) {
+            NMO_ARRAY_DATA(eng_view_request_t, &render->view_requests)[i] = *request;
             return;
         }
     }
     eng_view_request_t *slot = NULL;
-    if (ENG_RUNTIME_PUSH(engine, render->view_requests, slot)) {
+    if (NMO_ARRAY_PUSH(&render->view_requests, engine->world_allocator, slot)) {
         *slot = *request;
     }
 }
@@ -431,7 +432,7 @@ void eng_render_copy_buffer(nmo_engine_t *engine, nmo_object_id_t texture, int32
     eng_render_t *render = eng_render_state(engine);
     if (render == NULL) return;
     nmo_engine_buffer_copy_t *copy = NULL;
-    if (ENG_RUNTIME_PUSH(engine, render->copy_requests, copy)) {
+    if (NMO_ARRAY_PUSH(&render->copy_requests, engine->world_allocator, copy)) {
         copy->texture = texture;
         copy->face = face;
         memcpy(copy->src, src, sizeof(copy->src));
@@ -507,7 +508,7 @@ void nmo_engine_render_set_depth_only(nmo_engine_t *engine, const char *attribut
 
     for (size_t t = 0; t < attributes->types.count; t++) {
 
-        const eng_attribute_type_t *type = &attributes->types.data[t];
+        const eng_attribute_type_t *type = &NMO_ARRAY_DATA(eng_attribute_type_t, &attributes->types)[t];
 
         if (!type->present || type->name == NULL || strcmp(type->name, attribute_name) != 0) {
 
@@ -558,7 +559,7 @@ nmo_engine_vertex_t *eng_render_push_vertex(nmo_engine_t *engine)
 {
     eng_render_t *render = eng_render_state(engine);
     nmo_engine_vertex_t *vertex = NULL;
-    return render != NULL && ENG_RUNTIME_PUSH(engine, render->vertices, vertex) ? vertex : NULL;
+    return render != NULL && NMO_ARRAY_PUSH(&render->vertices, engine->world_allocator, vertex) ? vertex : NULL;
 }
 
 nmo_engine_draw_t *eng_render_draws(nmo_engine_t *engine, size_t *count)
@@ -576,7 +577,7 @@ nmo_engine_draw_t *eng_render_add_draw(nmo_engine_t *engine)
 {
     eng_render_t *render = eng_render_state(engine);
     nmo_engine_draw_t *draw = NULL;
-    return render != NULL && ENG_RUNTIME_PUSH(engine, render->draws, draw) ? draw : NULL;
+    return render != NULL && NMO_ARRAY_PUSH(&render->draws, engine->world_allocator, draw) ? draw : NULL;
 }
 
 nmo_engine_stencil_t *eng_render_stencil(nmo_engine_t *engine)
@@ -650,7 +651,7 @@ void eng_render_push_quads(nmo_engine_t *engine, nmo_object_id_t object, const e
         for (int i = 0; i < 6; i++) {
             const eng_vector_t *p = &corners[4 * q + order[i]];
             nmo_engine_vertex_t *vertex = NULL;
-            if (!ENG_RUNTIME_PUSH(engine, render->vertices, vertex)) {
+            if (!NMO_ARRAY_PUSH(&render->vertices, engine->world_allocator, vertex)) {
                 return;
             }
             *vertex = (nmo_engine_vertex_t){p->x, p->y, p->z, uvs[4 * q + order[i]][0], uvs[4 * q + order[i]][1],

@@ -309,10 +309,10 @@ TEST(engine_world, a_lookup_by_name_matches_a_walk)
     /* A parameter a behavior renamed goes by its new name only */
     eng_param_t *param = NULL;
     for (size_t i = 0; i < f.engine->params.count && param == NULL; i++) {
-        const char *name = nmo_world_name(f.world, f.engine->params.data[i].id);
+        const char *name = nmo_world_name(f.world, NMO_ARRAY_DATA(eng_param_t, &f.engine->params)[i].id);
         if (name != NULL && name[0] != '\0' &&
-            nmo_engine_object_named(f.engine, name, 0) == f.engine->params.data[i].id) {
-            param = &f.engine->params.data[i];
+            nmo_engine_object_named(f.engine, name, 0) == NMO_ARRAY_DATA(eng_param_t, &f.engine->params)[i].id) {
+            param = &NMO_ARRAY_DATA(eng_param_t, &f.engine->params)[i];
         }
     }
     ASSERT_NOT_NULL(param);
@@ -343,8 +343,8 @@ TEST(engine_world, a_second_load_references_its_own_window)
     int32_t file = -1;
     ASSERT_EQ(NMO_OK, nmo_engine_load(f.engine, "base.cmo", false, &file));
     ASSERT_TRUE(file > 0);
-    const eng_module_t *first = &f.engine->modules.data[0];
-    const eng_module_t *second = &f.engine->modules.data[file];
+    const eng_module_t *first = &NMO_ARRAY_DATA(eng_module_t, &f.engine->modules)[0];
+    const eng_module_t *second = &NMO_ARRAY_DATA(eng_module_t, &f.engine->modules)[file];
     size_t checked = 0;
     for (int32_t i = 0; i < nmo_engine_loaded_object_count(f.engine, file); i++) {
         nmo_object_id_t id = nmo_engine_loaded_object(f.engine, file, i);
@@ -390,7 +390,7 @@ TEST(engine_world, files_the_engine_loads_keep_no_chunks)
         nmo_engine_set_file_resolver(f.engine, resolve_base, NULL);
         int32_t file = -1;
         ASSERT_EQ(NMO_OK, nmo_engine_load(f.engine, "base.cmo", false, &file));
-        const eng_module_t *module = &f.engine->modules.data[file];
+        const eng_module_t *module = &NMO_ARRAY_DATA(eng_module_t, &f.engine->modules)[file];
         ASSERT_TRUE(module->owns_document);
         ASSERT_EQ(keep != 0, nmo_document_has_source_chunks(module->document) != 0);
         /* The host's document is the host's, loaded as it chose */
@@ -417,7 +417,7 @@ TEST(engine_world, a_second_load_reads_its_locals_with_its_ids)
     nmo_engine_set_file_resolver(f.engine, resolve_base, NULL);
     int32_t file = -1;
     ASSERT_EQ(NMO_OK, nmo_engine_load(f.engine, "base.cmo", false, &file));
-    const eng_module_t *second = &f.engine->modules.data[file];
+    const eng_module_t *second = &NMO_ARRAY_DATA(eng_module_t, &f.engine->modules)[file];
     size_t locals = 0, objects = 0, myself = 0;
     for (int32_t i = 0; i < nmo_engine_loaded_object_count(f.engine, file); i++) {
         nmo_object_id_t id = nmo_engine_loaded_object(f.engine, file, i);
@@ -431,7 +431,7 @@ TEST(engine_world, a_second_load_reads_its_locals_with_its_ids)
         locals++;
         int32_t index = eng_map_get(&f.engine->param_map, id);
         if (index < 0) continue;
-        const eng_param_t *param = &f.engine->params.data[index];
+        const eng_param_t *param = &NMO_ARRAY_DATA(eng_param_t, &f.engine->params)[index];
         const nmo_parameter_state_t *base = (const nmo_parameter_state_t *)local;
         if (base->mode == CKPARAM_MODE_OBJECT && nmo_parameter_object_id(base) != 0 &&
             eng_param_value(f.engine, param)->size >= sizeof(uint32_t)) {
@@ -461,7 +461,7 @@ TEST(engine_world, a_second_load_reads_its_outputs_with_its_ids)
     nmo_engine_set_file_resolver(f.engine, resolve_base, NULL);
     int32_t file = -1;
     ASSERT_EQ(NMO_OK, nmo_engine_load(f.engine, "base.cmo", false, &file));
-    const eng_module_t *second = &f.engine->modules.data[file];
+    const eng_module_t *second = &NMO_ARRAY_DATA(eng_module_t, &f.engine->modules)[file];
     size_t outputs = 0, plain = 0, destinations = 0, objects = 0;
     for (int32_t i = 0; i < nmo_engine_loaded_object_count(f.engine, file); i++) {
         nmo_object_id_t id = nmo_engine_loaded_object(f.engine, file, i);
@@ -476,14 +476,14 @@ TEST(engine_world, a_second_load_reads_its_outputs_with_its_ids)
         else outputs++;
         int32_t index = eng_map_get(&f.engine->param_map, id);
         if (index < 0) continue;
-        const eng_param_t *param = &f.engine->params.data[index];
+        const eng_param_t *param = &NMO_ARRAY_DATA(eng_param_t, &f.engine->params)[index];
         if (class_id == NMO_CID_PARAMETEROUT) {
             const nmo_parameterout_state_t *pout = (const nmo_parameterout_state_t *)base;
             for (uint32_t d = 0; d < param->destination_count; d++) {
-                int32_t dest = f.engine->indexes.data[param->first_destination + d];
+                int32_t dest = NMO_ARRAY_DATA(int32_t, &f.engine->indexes)[param->first_destination + d];
                 bool named = false;
                 for (uint32_t k = 0; k < pout->destination_count && !named; k++) {
-                    named = f.engine->params.data[dest].id ==
+                    named = NMO_ARRAY_DATA(eng_param_t, &f.engine->params)[dest].id ==
                             eng_module_id(second, nmo_parameterout_destination_id(pout, k));
                 }
                 ASSERT_TRUE(named);
@@ -556,7 +556,7 @@ TEST(engine_world, a_copy_keeps_its_graph_states_in_the_world)
         const nmo_parameter_state_t *base = state;
         int32_t index = eng_map_get(&f.engine->param_map, id);
         ASSERT_TRUE(index >= 0);
-        const eng_param_t *param = &f.engine->params.data[index];
+        const eng_param_t *param = &NMO_ARRAY_DATA(eng_param_t, &f.engine->params)[index];
         /* A copy is in a world module: no document, its IDs the world's */
         nmo_object_id_t at = 0;
         const eng_module_t *copies = eng_module_of(f.engine, id, &at);
@@ -649,10 +649,10 @@ static bool shared_fixture_open(shared_fixture_t *f)
     nmo_engine_set_file_resolver(f->engine, resolve_base, NULL);
     f->file = -1;
     if (nmo_engine_load(f->engine, "base.cmo", false, &f->file) != NMO_OK) return false;
-    f->owner = eng_module_owner_index(f->engine, &f->engine->modules.data[f->file]);
+    f->owner = eng_module_owner_index(f->engine, &NMO_ARRAY_DATA(eng_module_t, &f->engine->modules)[f->file]);
     f->world = nmo_engine_world(f->engine);
-    return f->engine->modules.data[f->file].shared != NULL &&
-           !f->engine->modules.data[f->owner].owns_document;
+    return NMO_ARRAY_DATA(eng_module_t, &f->engine->modules)[f->file].shared != NULL &&
+           !NMO_ARRAY_DATA(eng_module_t, &f->engine->modules)[f->owner].owns_document;
 }
 
 static void shared_fixture_close(shared_fixture_t *f)
@@ -685,9 +685,9 @@ TEST(engine_world, objects_made_at_run_time_take_world_ids)
 
     nmo_object_id_t next = eng_next_engine_id(f.engine), copies[3] = {0};
     ASSERT_EQ(NMO_OK, nmo_engine_copy_objects(f.engine, originals, 3, false, copies));
-    const eng_module_t *cached = &f.engine->modules.data[f.file];
+    const eng_module_t *cached = &NMO_ARRAY_DATA(eng_module_t, &f.engine->modules)[f.file];
     ASSERT_NOT_NULL(cached->shared);
-    ASSERT_FALSE(f.engine->modules.data[f.owner].owns_document);
+    ASSERT_FALSE(NMO_ARRAY_DATA(eng_module_t, &f.engine->modules)[f.owner].owns_document);
     const eng_module_t *batch = eng_module_of(f.engine, copies[0], NULL);
     ASSERT_NOT_NULL(batch);
     ASSERT_TRUE((batch->flags & ENG_MODULE_WORLD) != 0);
@@ -731,12 +731,12 @@ TEST(engine_world, objects_made_at_run_time_take_world_ids)
     ASSERT_EQ(next, related);
     const eng_module_t *own = eng_module_of(f.engine, related, NULL);
     ASSERT_TRUE((own->flags & ENG_MODULE_WORLD) != 0 && own->first_local == related && own->limit == related);
-    ASSERT_TRUE(eng_module_document(own) == &f.engine->modules.data[f.file]);
+    ASSERT_TRUE(eng_module_document(own) == &NMO_ARRAY_DATA(eng_module_t, &f.engine->modules)[f.file]);
     ASSERT_EQ(NMO_CID_CURVEPOINT, nmo_world_class(f.world, related));
 
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
     for (int frame = 0; frame < 10; frame++) ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
-    ASSERT_FALSE(f.engine->modules.data[f.owner].owns_document);
+    ASSERT_FALSE(NMO_ARRAY_DATA(eng_module_t, &f.engine->modules)[f.owner].owns_document);
     shared_fixture_close(&f);
 }
 
@@ -760,7 +760,7 @@ TEST(engine_world, writes_leave_a_shared_document_shared)
     nmo_arena_t *arena = nmo_world_arena(f.world, with_state[0]);
     ASSERT_NOT_NULL(arena);
     ASSERT_TRUE(arena == nmo_world_arena(f.world, with_state[1]));
-    ASSERT_FALSE(f.engine->modules.data[f.owner].owns_document);
+    ASSERT_FALSE(NMO_ARRAY_DATA(eng_module_t, &f.engine->modules)[f.owner].owns_document);
     ASSERT_NULL(nmo_world_arena(f.world, 0));
     ASSERT_NULL(nmo_world_get_mut(f.world, 0, NMO_CID_OBJECT));
     shared_fixture_close(&f);
@@ -777,7 +777,7 @@ TEST(engine_world, a_rename_leaves_a_shared_document_alone)
     char saved[256];
     snprintf(saved, sizeof(saved), "%s", nmo_world_name(f.world, id));
     ASSERT_EQ(NMO_OK, eng_set_object_name(f.engine, id, "Shared rename"));
-    ASSERT_FALSE(f.engine->modules.data[f.owner].owns_document);
+    ASSERT_FALSE(NMO_ARRAY_DATA(eng_module_t, &f.engine->modules)[f.owner].owns_document);
     ASSERT_STR_EQ("Shared rename", nmo_world_name(f.world, id));
     ASSERT_STR_EQ("Shared rename", nmo_engine_object_name(f.engine, id));
     ASSERT_EQ(id, nmo_engine_object_named(f.engine, "Shared rename", 0));
@@ -795,7 +795,7 @@ TEST(engine_world, a_run_leaves_the_cached_document_as_it_was)
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
     shared_fixture_t f = {0};
     ASSERT_TRUE(shared_fixture_open(&f));
-    nmo_document_t *cached = f.engine->modules.data[f.file].shared->document;
+    nmo_document_t *cached = NMO_ARRAY_DATA(eng_module_t, &f.engine->modules)[f.file].shared->document;
     const nmo_type_registry_t *types = nmo_context_get_type_registry(f.loader);
     uint64_t before = document_fingerprint(cached, types);
 
@@ -833,7 +833,7 @@ TEST(engine_world, a_module_cache_keeps_its_files_without_chunks)
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
     shared_fixture_t f = {0};
     ASSERT_TRUE(shared_fixture_open(&f));
-    ASSERT_FALSE(nmo_document_has_source_chunks(f.engine->modules.data[f.file].shared->document));
+    ASSERT_FALSE(nmo_document_has_source_chunks(NMO_ARRAY_DATA(eng_module_t, &f.engine->modules)[f.file].shared->document));
     shared_fixture_close(&f);
 
     nmo_context_t *loader = nmo_context_create(&(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
@@ -1000,7 +1000,7 @@ TEST(engine_world, a_discard_leaves_the_world_only)
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
     world_fixture_t f = {0};
     ASSERT_TRUE(world_fixture_open(&f));
-    const eng_module_t *module = &f.engine->modules.data[0];
+    const eng_module_t *module = &NMO_ARRAY_DATA(eng_module_t, &f.engine->modules)[0];
     nmo_object_id_t id = named_object(f.engine, 0), local = 0;
     ASSERT_TRUE(id != 0);
     ASSERT_TRUE(eng_module_of(f.engine, id, &local) == module);
@@ -1057,7 +1057,7 @@ TEST(engine_world, the_host_document_is_borrowed)
     ASSERT_TRUE(world_fixture_open(&f));
     const nmo_type_registry_t *types = nmo_context_get_type_registry(f.ctx);
     uint64_t before = document_fingerprint(f.document, types);
-    const eng_module_t *host = &f.engine->modules.data[0];
+    const eng_module_t *host = &NMO_ARRAY_DATA(eng_module_t, &f.engine->modules)[0];
     ASSERT_TRUE(host->document == f.document);
     ASSERT_FALSE(host->owns_document);
     ASSERT_TRUE(host->repo == nmo_document_get_repository(f.document));
@@ -1107,17 +1107,17 @@ TEST(engine_world, effective_name_index_covers_inheritance_hide_renames_deletion
     ASSERT_TRUE(world_fixture_open(&f));
 #endif
 
-    nmo_object_id_t param_id = f.engine->params.count > 0 ? f.engine->params.data[0].id : 0u;
+    nmo_object_id_t param_id = f.engine->params.count > 0 ? NMO_ARRAY_DATA(eng_param_t, &f.engine->params)[0].id : 0u;
     int32_t target_node = -1;
     for (size_t i = 0; i < f.engine->nodes.count; i++) {
-        if (f.engine->nodes.data[i].pin_count > 0) {
+        if (NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[i].pin_count > 0) {
             target_node = (int32_t)i;
             break;
         }
     }
     ASSERT_TRUE(param_id != 0 && target_node >= 0);
-    const eng_param_t *pin = eng_node_param(f.engine, f.engine->nodes.data[target_node].first_pin,
-                                            f.engine->nodes.data[target_node].pin_count, 0);
+    const eng_param_t *pin = eng_node_param(f.engine, NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[target_node].first_pin,
+                                            NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[target_node].pin_count, 0);
     ASSERT_NOT_NULL(pin);
     nmo_object_id_t pin_id = pin->id;
 

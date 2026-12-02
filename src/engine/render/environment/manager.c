@@ -4,10 +4,11 @@
 
 static void scene_effects_destroy(nmo_engine_t *engine, void *state)
 {
+    (void)engine;
     scene_effects_t *effects = state;
-    eng_storage_free(engine->world_allocator, effects->prisms.data);
-    eng_storage_free(engine->world_allocator, effects->floor_shadows.data);
-    eng_storage_free(engine->world_allocator, effects->floor_projections.data);
+    nmo_array_dispose(&effects->prisms);
+    nmo_array_dispose(&effects->floor_shadows);
+    nmo_array_dispose(&effects->floor_projections);
 }
 
 static void scene_effects_render(nmo_engine_t *engine, void *state, eng_render_stage_t stage,

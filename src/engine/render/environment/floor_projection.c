@@ -9,8 +9,8 @@
 static scene_floor_shadow_t *floor_shadow(scene_effects_t *effects, int32_t node)
 {
     for (size_t i = 0; effects != NULL && i < effects->floor_shadows.count; i++) {
-        if (effects->floor_shadows.data[i].node == node) {
-            return &effects->floor_shadows.data[i];
+        if (NMO_ARRAY_DATA(scene_floor_shadow_t, &effects->floor_shadows)[i].node == node) {
+            return &NMO_ARRAY_DATA(scene_floor_shadow_t, &effects->floor_shadows)[i];
         }
     }
     return NULL;
@@ -38,7 +38,7 @@ bool nmo_engine_block_create_rendered_floor_shadow(nmo_engine_block_t *block, co
     nmo_engine_block_clear_rendered_floor_shadow(block);
     nmo_object_id_t id = eng_floor_shadow_material(engine, material_name);
     scene_floor_shadow_t *shadow = floor_shadow(effects, -1);
-    if (id == 0 || (shadow == NULL && !ENG_RUNTIME_PUSH(engine, effects->floor_shadows, shadow))) {
+    if (id == 0 || (shadow == NULL && !NMO_ARRAY_PUSH(&effects->floor_shadows, engine->world_allocator, shadow))) {
         return false;
     }
     *shadow = (scene_floor_shadow_t){.node = block->node, .floor.material = id};
@@ -74,7 +74,7 @@ static void update_floor_shadow(nmo_engine_t *engine, scene_floor_shadow_t *shad
 void eng_scene_update_floor_shadows(nmo_engine_t *engine, scene_effects_t *effects)
 {
     for (size_t i = 0; i < effects->floor_shadows.count; i++) {
-        scene_floor_shadow_t *shadow = &effects->floor_shadows.data[i];
+        scene_floor_shadow_t *shadow = &NMO_ARRAY_DATA(scene_floor_shadow_t, &effects->floor_shadows)[i];
         if (shadow->node >= 0 && shadow->frame == engine->frame) {
             update_floor_shadow(engine, shadow);
         }
@@ -259,12 +259,12 @@ nmo_engine_floor_projection_t *nmo_engine_block_prepare_floor_projection(nmo_eng
         return projection;
     }
     for (size_t i = 0; i < effects->floor_projections.count; i++) {
-        if (effects->floor_projections.data[i].node == block->node) {
+        if (NMO_ARRAY_DATA(scene_floor_projection_callback_t, &effects->floor_projections)[i].node == block->node) {
             return projection;
         }
     }
     scene_floor_projection_callback_t *slot = NULL;
-    if (ENG_RUNTIME_PUSH(engine, effects->floor_projections, slot)) {
+    if (NMO_ARRAY_PUSH(&effects->floor_projections, engine->world_allocator, slot)) {
         *slot = (scene_floor_projection_callback_t){block->node, draw};
     }
     return projection;
@@ -279,7 +279,7 @@ void nmo_engine_block_request_floor_projection(nmo_engine_block_t *block,
 void eng_scene_update_floor_projections(nmo_engine_t *engine, scene_effects_t *effects)
 {
     for (size_t i = 0; i < effects->floor_projections.count; i++) {
-        const scene_floor_projection_callback_t callback = effects->floor_projections.data[i];
+        const scene_floor_projection_callback_t callback = NMO_ARRAY_DATA(scene_floor_projection_callback_t, &effects->floor_projections)[i];
         nmo_engine_block_t handle = {engine, callback.node};
         nmo_engine_floor_projection_t *projection = nmo_engine_block_floor_projection(&handle);
         if (projection != NULL && projection->pending == engine->frame) {

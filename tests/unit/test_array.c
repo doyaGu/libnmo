@@ -382,6 +382,96 @@ TEST(nmo_array, invalid_arguments) {
     nmo_array_dispose(&array);
 }
 
+static void *always_fail_alloc(void *user_data, size_t size, size_t alignment) {
+    (void)user_data;
+    (void)size;
+    (void)alignment;
+    return NULL;
+}
+
+static void noop_free(void *user_data, void *ptr) {
+    (void)user_data;
+    (void)ptr;
+}
+
+TEST(nmo_array, zero_initialized_reserve_push_and_reuse) {
+    nmo_allocator_stats_t stats = {0};
+    nmo_allocator_tracking_t tracking;
+    nmo_allocator_t tracked = nmo_allocator_tracking_init(&tracking, nmo_allocator_default(), &stats);
+    nmo_allocator_t fail_alloc = {.alloc = always_fail_alloc, .free = noop_free};
+
+    /* Failed first grow from zero-initialized state must not latch the failing allocator. */
+    nmo_array_t oom_arr = {0};
+    ASSERT_FALSE(NMO_ARRAY_RESERVE(uint32_t, &oom_arr, 4u, &fail_alloc));
+    ASSERT_EQ(0u, oom_arr.element_size);
+    ASSERT_NULL(oom_arr.allocator.alloc);
+    uint32_t *oom_slot = NULL;
+    ASSERT_FALSE(NMO_ARRAY_PUSH(&oom_arr, &fail_alloc, oom_slot));
+    ASSERT_NULL(oom_slot);
+    ASSERT_EQ(0u, oom_arr.element_size);
+    ASSERT_NULL(oom_arr.allocator.alloc);
+    ASSERT_TRUE(NMO_ARRAY_PUSH(&oom_arr, &tracked, oom_slot));
+    ASSERT_NOT_NULL(oom_slot);
+    *oom_slot = 99u;
+    ASSERT_EQ(99u, NMO_ARRAY_DATA(uint32_t, &oom_arr)[0]);
+    nmo_array_dispose(&oom_arr);
+    ASSERT_EQ(0u, stats.current_bytes);
+
+    nmo_array_t array = {0};
+    ASSERT_TRUE(NMO_ARRAY_RESERVE(uint32_t, &array, 0u, &tracked));
+    ASSERT_EQ(sizeof(uint32_t), array.element_size);
+    ASSERT_EQ(0u, array.count);
+    ASSERT_EQ(0u, array.capacity);
+
+    /* Fast path should reject mismatched element sizes cleanly. */
+    ASSERT_FALSE(NMO_ARRAY_RESERVE(uint64_t, &array, 4u, &tracked));
+    uint64_t *wrong_slot = NULL;
+    ASSERT_FALSE(NMO_ARRAY_PUSH(&array, &tracked, wrong_slot));
+    ASSERT_NULL(wrong_slot);
+
+    for (uint32_t i = 0; i < 16u; ++i) {
+        uint32_t *slot = NULL;
+        ASSERT_TRUE(NMO_ARRAY_PUSH(&array, &tracked, slot));
+        ASSERT_NOT_NULL(slot);
+        ASSERT_EQ(0u, *slot);
+        *slot = i + 10u;
+    }
+    ASSERT_EQ(16u, array.count);
+    ASSERT_TRUE(array.capacity >= 16u);
+    ASSERT_TRUE(stats.current_bytes > 0u);
+    for (uint32_t i = 0; i < 16u; ++i) {
+        ASSERT_EQ(i + 10u, NMO_ARRAY_DATA(uint32_t, &array)[i]);
+    }
+
+    nmo_array_dispose(&array);
+    ASSERT_EQ(0u, stats.current_bytes);
+
+    /* Failed rebind after dispose must not corrupt the previously stored allocator. */
+    ASSERT_FALSE(NMO_ARRAY_RESERVE(uint32_t, &array, 4u, &fail_alloc));
+    ASSERT_TRUE(array.allocator.alloc == tracked.alloc);
+
+    /* Reusable after dispose with the previously configured element size & allocator. */
+    ASSERT_TRUE(NMO_ARRAY_RESERVE(uint32_t, &array, 10u, &tracked));
+    ASSERT_TRUE(array.capacity >= 10u);
+    uint32_t *again = NULL;
+    ASSERT_TRUE(NMO_ARRAY_PUSH(&array, &tracked, again));
+    ASSERT_NOT_NULL(again);
+    *again = 42u;
+    ASSERT_EQ(1u, array.count);
+    ASSERT_EQ(42u, NMO_ARRAY_DATA(uint32_t, &array)[0]);
+    nmo_array_dispose(&array);
+    ASSERT_EQ(0u, stats.current_bytes);
+
+    /* Default allocator (NULL) also works cleanly from zero-initialized state. */
+    nmo_array_t heap_arr = {0};
+    uint32_t *slot = NULL;
+    ASSERT_TRUE(NMO_ARRAY_PUSH(&heap_arr, NULL, slot));
+    ASSERT_NOT_NULL(slot);
+    *slot = 7u;
+    ASSERT_EQ(7u, NMO_ARRAY_DATA(uint32_t, &heap_arr)[0]);
+    nmo_array_dispose(&heap_arr);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(nmo_array, init_with_capacity);
     REGISTER_TEST(nmo_array, alloc_sets_initial_count);
@@ -397,4 +487,5 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(nmo_array, clone_preserves_lifecycle_copy);
     REGISTER_TEST(nmo_array, swap_resize_and_shrink);
     REGISTER_TEST(nmo_array, invalid_arguments);
+    REGISTER_TEST(nmo_array, zero_initialized_reserve_push_and_reuse);
 TEST_MAIN_END()

@@ -6,7 +6,6 @@
 
 #include <math.h>
 
-typedef struct fit_points { eng_vector_t *data; size_t count, capacity; } fit_points_t;
 typedef struct fit_bounds { eng_vector_t min, max; bool valid; } fit_bounds_t;
 typedef struct fit_key { float key; eng_vector_t point; } fit_key_t;
 
@@ -24,7 +23,7 @@ static bool bound(fit_bounds_t *box, eng_vector_t p)
     return true;
 }
 
-static bool collect(nmo_engine_t *engine, int32_t root, fit_points_t *points, fit_bounds_t *box)
+static bool collect(nmo_engine_t *engine, int32_t root, nmo_array_t *points, fit_bounds_t *box)
 {
     for (int32_t index = root; ; ) {
         nmo_object_id_t id = eng_entity_at(engine, index)->id;
@@ -34,7 +33,7 @@ static bool collect(nmo_engine_t *engine, int32_t root, fit_points_t *points, fi
         if (!eng_destroyed(engine, mesh_id) && nmo_engine_mesh(engine,mesh_id,&mesh)) {
             for (int32_t i = 0; mesh.vertices != NULL && i < mesh.vertex_count; i++) {
                 const nmo_vector_t *v = &mesh.vertices[i].position; eng_vector_t local = {v->x,v->y,v->z}, *world = NULL;
-                if (!ENG_VEC_PUSH(*points,world)) return false;
+                if (!NMO_ARRAY_PUSH(points, engine->host_allocator, world)) return false;
                 eng_entity_transform(engine,index,world,&local,-1); if (!bound(box,*world)) return false;
             }
         }
@@ -51,13 +50,14 @@ static bool collect(nmo_engine_t *engine, int32_t root, fit_points_t *points, fi
 }
 
 /* VxEigenMatrix's unsorted tridiagonal/QL basis; eigenvectors are columns. */
-static bool principal_axes(const fit_points_t *points, eng_vector_t axes[3])
+static bool principal_axes(const nmo_array_t *points, eng_vector_t axes[3])
 {
-    eng_vector_t origin = points->data[0]; double mean[3] = {0}, scatter[3][3] = {{0}};
-    for (size_t i = 0; i < points->count; i++) for (int k = 0; k < 3; k++) mean[k] += (double)coordinate(points->data[i],k)-coordinate(origin,k);
+    const eng_vector_t *pts = NMO_ARRAY_DATA(eng_vector_t, points);
+    eng_vector_t origin = pts[0]; double mean[3] = {0}, scatter[3][3] = {{0}};
+    for (size_t i = 0; i < points->count; i++) for (int k = 0; k < 3; k++) mean[k] += (double)coordinate(pts[i],k)-coordinate(origin,k);
     for (int k = 0; k < 3; k++) mean[k] /= (double)points->count;
     for (size_t i = 0; i < points->count; i++) {
-        double delta[3]; for (int k = 0; k < 3; k++) delta[k] = ((double)coordinate(points->data[i],k)-coordinate(origin,k))-mean[k];
+        double delta[3]; for (int k = 0; k < 3; k++) delta[k] = ((double)coordinate(pts[i],k)-coordinate(origin,k))-mean[k];
         for (int r = 0; r < 3; r++) for (int c = r; c < 3; c++) scatter[r][c] += delta[r]*delta[c];
     }
     double scale = fmax(scatter[0][0],fmax(scatter[1][1],scatter[2][2])); float a[3][3] = {{0}};
@@ -92,12 +92,13 @@ static bool principal_axes(const fit_points_t *points, eng_vector_t axes[3])
     axes[2] = eng_vector_cross(&axes[0],&axes[1]); return true;
 }
 
-static bool fit_box(const fit_points_t *points, eng_matrix_t *out)
+static bool fit_box(const nmo_array_t *points, eng_matrix_t *out)
 {
     eng_vector_t axes[3]; if (points->count == 0 || !principal_axes(points,axes)) return false;
-    eng_vector_t origin = points->data[0]; double low[3] = {0}, high[3] = {0};
+    const eng_vector_t *pts = NMO_ARRAY_DATA(eng_vector_t, points);
+    eng_vector_t origin = pts[0]; double low[3] = {0}, high[3] = {0};
     for (size_t i = 1; i < points->count; i++) {
-        eng_vector_t delta = {points->data[i].x-origin.x,points->data[i].y-origin.y,points->data[i].z-origin.z};
+        eng_vector_t delta = {pts[i].x-origin.x,pts[i].y-origin.y,pts[i].z-origin.z};
         for (int k = 0; k < 3; k++) { double p = dot(delta,axes[k]); if (p < low[k]) low[k] = p; if (p > high[k]) high[k] = p; }
     }
     eng_matrix_t box; eng_matrix_identity(&box); double center[3] = {origin.x,origin.y,origin.z};
@@ -124,7 +125,7 @@ bool eng_place_best_fit(nmo_engine_t *engine, nmo_object_id_t first, nmo_object_
 {
     int32_t a = eng_entity_index(engine,first), b = eng_entity_index(engine,second);
     if (a < 0 || b < 0 || out == NULL || !nmo_type_registry_is_class_derived_from(engine->types,nmo_world_class(engine->world, first),NMO_CID_PLACE) || !nmo_type_registry_is_class_derived_from(engine->types,nmo_world_class(engine->world, second),NMO_CID_PLACE)) return false;
-    fit_points_t one = {0}, two = {0}, common = {0}; fit_bounds_t bounds = {0}; fit_key_t *keys = NULL; bool result = false;
+    nmo_array_t /* eng_vector_t */ one = {0}, two = {0}, common = {0}; fit_bounds_t bounds = {0}; fit_key_t *keys = NULL; bool result = false;
     if (!collect(engine,a,&one,&bounds) || !collect(engine,b,&two,&bounds) || one.count == 0 || two.count == 0) goto done;
     float spans[3]; int axis = 0;
     for (int k = 0; k < 3; k++) { spans[k] = (coordinate(bounds.max,k)+.01f)-(coordinate(bounds.min,k)-.01f); if (spans[k] > spans[axis]) axis = k; }
@@ -133,19 +134,22 @@ bool eng_place_best_fit(nmo_engine_t *engine, nmo_object_id_t first, nmo_object_
     float cell = fminf(spans[axis],2)/20, tolerance = .1f*cell;
     if (!(cell > 0) || !isfinite(cell) || one.count > SIZE_MAX/sizeof(*keys)) goto done;
     keys = malloc(one.count*sizeof(*keys)); if (keys == NULL) goto done;
-    for (size_t i = 0; i < one.count; i++) keys[i] = (fit_key_t){coordinate(one.data[i],axis),one.data[i]};
+    const eng_vector_t *one_pts = NMO_ARRAY_DATA(eng_vector_t, &one);
+    const eng_vector_t *two_pts = NMO_ARRAY_DATA(eng_vector_t, &two);
+    for (size_t i = 0; i < one.count; i++) keys[i] = (fit_key_t){coordinate(one_pts[i],axis),one_pts[i]};
     qsort(keys,one.count,sizeof(*keys),compare_keys);
     for (size_t i = 0; i < two.count; i++) {
-        eng_vector_t query = two.data[i]; double key = coordinate(query,axis); size_t lo = 0, hi = one.count;
+        eng_vector_t query = two_pts[i]; double key = coordinate(query,axis); size_t lo = 0, hi = one.count;
         while (lo < hi) { size_t mid = lo+(hi-lo)/2; if (keys[mid].key < key-tolerance) lo = mid+1; else hi = mid; }
         bool matched = false;
         for (size_t j = lo; j < one.count && keys[j].key <= key+tolerance; j++) if (near(keys[j].point,query,tolerance)) { matched = true; break; }
         if (!matched) continue;
         bool duplicate = false;
-        for (size_t j = 0; j < common.count; j++) if (near(common.data[j],query,.1f)) { duplicate = true; break; }
-        if (!duplicate) { eng_vector_t *point = NULL; if (!ENG_VEC_PUSH(common,point)) goto done; *point = query; }
+        const eng_vector_t *common_pts = NMO_ARRAY_DATA(eng_vector_t, &common);
+        for (size_t j = 0; j < common.count; j++) if (near(common_pts[j],query,.1f)) { duplicate = true; break; }
+        if (!duplicate) { eng_vector_t *point = NULL; if (!NMO_ARRAY_PUSH(&common, engine->host_allocator, point)) goto done; *point = query; }
     }
     result = fit_box(&common,out);
 done:
-    free(keys); free(one.data); free(two.data); free(common.data); return result;
+    free(keys); nmo_array_dispose(&one); nmo_array_dispose(&two); nmo_array_dispose(&common); return result;
 }

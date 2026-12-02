@@ -87,7 +87,7 @@ typedef struct view_tint_request {
 } view_tint_request_t;
 
 typedef struct view_tints {
-    ENG_VEC(view_tint_request_t) requests;
+    nmo_array_t /* view_tint_request_t */ requests;
 } view_tints_t;
 
 static void render_view_tints(nmo_engine_t *engine, void *state, eng_render_stage_t stage,
@@ -101,14 +101,14 @@ static void render_view_tints(nmo_engine_t *engine, void *state, eng_render_stag
         return;
     }
     for (size_t i = 0; i < tints->requests.count; ++i) {
-        const view_tint_request_t request = tints->requests.data[i];
+        const view_tint_request_t request = NMO_ARRAY_DATA(view_tint_request_t, &tints->requests)[i];
         nmo_engine_block_t block = {engine, request.node};
         if (render->camera == 0 || nmo_engine_block_target(&block) != render->camera) {
             continue;
         }
         const nmo_engine_view_tint_t tint = request.tint(&block);
         nmo_engine_draw_t *draw;
-        if (!ENG_RUNTIME_PUSH(engine, render->draws, draw)) break;
+        if (!NMO_ARRAY_PUSH(&render->draws, engine->world_allocator, draw)) break;
 
         /* The tint covers the whole pass and bypasses depth and stencil tests. */
         *draw = (nmo_engine_draw_t){
@@ -126,8 +126,9 @@ static void render_view_tints(nmo_engine_t *engine, void *state, eng_render_stag
 
 static void destroy_view_tints(nmo_engine_t *engine, void *state)
 {
+    (void)engine;
     view_tints_t *tints = state;
-    eng_storage_free(engine->world_allocator, tints->requests.data);
+    nmo_array_dispose(&tints->requests);
 }
 
 static const eng_manager_desc_t view_tint_manager = {
@@ -149,7 +150,7 @@ bool nmo_engine_block_queue_view_tint(nmo_engine_block_t *block, nmo_engine_view
     nmo_engine_t *engine = block->engine;
     view_tints_t *tints = eng_manager_slot_state(engine, ENG_MANAGER_SLOT_VIEW_TINT);
     view_tint_request_t *request;
-    if (tints == NULL || !ENG_RUNTIME_PUSH(engine, tints->requests, request)) return false;
+    if (tints == NULL || !NMO_ARRAY_PUSH(&tints->requests, engine->world_allocator, request)) return false;
     *request = (view_tint_request_t){.node = block->node, .tint = tint};
     return true;
 }

@@ -10,7 +10,7 @@ static uint32_t append_range(nmo_engine_t *engine, uint32_t first, uint32_t coun
 {
     uint32_t next = eng_alloc_indexes(engine, (size_t)count + 1);
     if (next != UINT32_MAX && count != 0) {
-        memcpy(&engine->indexes.data[next], &engine->indexes.data[first], count * sizeof(int32_t));
+        memcpy(&NMO_ARRAY_DATA(int32_t, &engine->indexes)[next], &NMO_ARRAY_DATA(int32_t, &engine->indexes)[first], count * sizeof(int32_t));
     }
     return next;
 }
@@ -18,7 +18,7 @@ static uint32_t append_range(nmo_engine_t *engine, uint32_t first, uint32_t coun
 static int32_t remove_position(nmo_engine_t *engine, uint32_t first, uint32_t *count, uint32_t pos)
 {
     if (pos >= *count) return -1;
-    int32_t *list = &engine->indexes.data[first];
+    int32_t *list = &NMO_ARRAY_DATA(int32_t, &engine->indexes)[first];
     int32_t index = list[pos];
     (*count)--;
     memmove(&list[pos], &list[pos + 1u], (*count - pos) * sizeof(*list));
@@ -28,12 +28,12 @@ static int32_t remove_position(nmo_engine_t *engine, uint32_t first, uint32_t *c
 bool eng_block_append_io(nmo_engine_block_t *block, bool output, const char *name)
 {
     nmo_engine_t *engine = block->engine;
-    eng_node_t *node = &engine->nodes.data[block->node];
+    eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[block->node];
     uint32_t *first = output ? &node->first_output : &node->first_input;
     uint32_t *count = output ? &node->output_count : &node->input_count;
     /* Reserve the side tables before publishing an object into the repository. */
     if (engine->ios.count > INT32_MAX ||
-        !ENG_RUNTIME_RESERVE(engine, engine->ios, engine->ios.count + 1u) ||
+        !NMO_ARRAY_RESERVE(eng_io_t, &engine->ios, engine->ios.count + 1u, engine->world_allocator) ||
         !eng_map_reserve(&engine->io_map, 1)) return false;
     uint32_t next = append_range(engine, *first, *count);
     if (next == UINT32_MAX) return false;
@@ -43,9 +43,9 @@ bool eng_block_append_io(nmo_engine_block_t *block, bool output, const char *nam
         return false;
     }
     int32_t index = (int32_t)engine->ios.count++;
-    engine->ios.data[index] = (eng_io_t){.id = id, .node = block->node, .is_output = output};
+    NMO_ARRAY_DATA(eng_io_t, &engine->ios)[index] = (eng_io_t){.id = id, .node = block->node, .is_output = output};
     (void)eng_map_put(&engine->io_map, id, index); /* its slot was reserved above */
-    engine->indexes.data[next + (*count)++] = index;
+    NMO_ARRAY_DATA(int32_t, &engine->indexes)[next + (*count)++] = index;
     uint32_t old_first = *first;
     *first = next;
     eng_free_indexes(engine, old_first);
@@ -65,10 +65,10 @@ bool nmo_engine_block_replace_outputs(nmo_engine_block_t *block, uint32_t count,
 {
     if (block == NULL || (count != 0 && name_at == NULL)) return false;
     nmo_engine_t *engine = block->engine;
-    eng_node_t *node = &engine->nodes.data[block->node];
+    eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[block->node];
     size_t base = engine->ios.count;
     if (base > (size_t)INT32_MAX + 1u || count > (size_t)INT32_MAX + 1u - base ||
-        !ENG_RUNTIME_RESERVE(engine, engine->ios, base + count) ||
+        !NMO_ARRAY_RESERVE(eng_io_t, &engine->ios, base + count, engine->world_allocator) ||
         !eng_map_reserve(&engine->io_map, count)) return false;
     uint32_t first = eng_alloc_indexes(engine, count);
     if (first == UINT32_MAX) return false;
@@ -79,16 +79,16 @@ bool nmo_engine_block_replace_outputs(nmo_engine_block_t *block, uint32_t count,
         name_at(i, name, sizeof(name));
         nmo_object_id_t id = eng_create_runtime_object(engine, NMO_CID_BEHAVIORIO, name);
         if (id == 0) {
-            while (i != 0) discard_staged_object(engine, engine->ios.data[base + --i].id);
+            while (i != 0) discard_staged_object(engine, NMO_ARRAY_DATA(eng_io_t, &engine->ios)[base + --i].id);
             eng_free_indexes(engine, first);
             return false;
         }
-        engine->ios.data[base + i] = (eng_io_t){.id = id, .node = block->node, .is_output = true};
-        engine->indexes.data[first + i] = (int32_t)(base + i);
+        NMO_ARRAY_DATA(eng_io_t, &engine->ios)[base + i] = (eng_io_t){.id = id, .node = block->node, .is_output = true};
+        NMO_ARRAY_DATA(int32_t, &engine->indexes)[first + i] = (int32_t)(base + i);
     }
     while (node->output_count > 0) eng_block_remove_io(block, true, 0, true);
     for (uint32_t i = 0; i < count; i++) {
-        (void)eng_map_put(&engine->io_map, engine->ios.data[base + i].id, (int32_t)(base + i));
+        (void)eng_map_put(&engine->io_map, NMO_ARRAY_DATA(eng_io_t, &engine->ios)[base + i].id, (int32_t)(base + i));
     }
     engine->ios.count = base + count;
     uint32_t old_first = node->first_output;
@@ -101,11 +101,11 @@ bool nmo_engine_block_replace_outputs(nmo_engine_block_t *block, uint32_t count,
 void eng_block_remove_io(nmo_engine_block_t *block, bool output, uint32_t pos, bool destroy)
 {
     nmo_engine_t *engine = block->engine;
-    eng_node_t *node = &engine->nodes.data[block->node];
+    eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[block->node];
     int32_t index = output ? remove_position(engine, node->first_output, &node->output_count, pos)
                            : remove_position(engine, node->first_input, &node->input_count, pos);
     if (index < 0 || !destroy) return; /* CKBehavior::RemoveInput leaves the IO object alive. */
-    engine->lifecycle->destroy_object_now(engine, engine->ios.data[index].id);
+    engine->lifecycle->destroy_object_now(engine, NMO_ARRAY_DATA(eng_io_t, &engine->ios)[index].id);
 }
 
 bool nmo_engine_block_append_input(nmo_engine_block_t *block, const char *name)
@@ -188,12 +188,12 @@ static void retire_link(eng_link_t *link)
 static void unlink_dead_delays(nmo_engine_t *engine)
 {
     for (size_t i = 0; i < engine->nodes.count; i++) {
-        eng_node_t *graph = &engine->nodes.data[i];
+        eng_node_t *graph = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[i];
         uint32_t kept = 0;
         for (uint32_t j = 0; j < graph->delayed_count; j++) {
-            int32_t link = engine->indexes.data[graph->first_delayed + j];
-            if (engine->links.data[link].source >= 0 && engine->links.data[link].target >= 0) {
-                engine->indexes.data[graph->first_delayed + kept++] = link;
+            int32_t link = NMO_ARRAY_DATA(int32_t, &engine->indexes)[graph->first_delayed + j];
+            if (NMO_ARRAY_DATA(eng_link_t, &engine->links)[link].source >= 0 && NMO_ARRAY_DATA(eng_link_t, &engine->links)[link].target >= 0) {
+                NMO_ARRAY_DATA(int32_t, &engine->indexes)[graph->first_delayed + kept++] = link;
             }
         }
         graph->delayed_count = kept;
@@ -205,16 +205,16 @@ void eng_retire_graph_object(nmo_engine_t *engine, nmo_object_id_t id, uint32_t 
     if (class_id == NMO_CID_PARAMETEROUT || class_id == NMO_CID_PARAMETERLOCAL || class_id == NMO_CID_PARAMETER) {
         int32_t p = eng_map_get(&engine->param_map, id);
         if (p >= 0) {
-            uint32_t first = engine->params.data[p].first_destination;
-            engine->params.data[p].first_destination = 0u;
-            engine->params.data[p].destination_count = 0u;
+            uint32_t first = NMO_ARRAY_DATA(eng_param_t, &engine->params)[p].first_destination;
+            NMO_ARRAY_DATA(eng_param_t, &engine->params)[p].first_destination = 0u;
+            NMO_ARRAY_DATA(eng_param_t, &engine->params)[p].destination_count = 0u;
             eng_free_indexes(engine, first);
         }
         return;
     }
     if (class_id == NMO_CID_BEHAVIORLINK) {
         for (size_t i = 0; i < engine->links.count; i++) {
-            eng_link_t *link = &engine->links.data[i];
+            eng_link_t *link = &NMO_ARRAY_DATA(eng_link_t, &engine->links)[i];
             if (link->id != id) continue;
             retire_link(link);
             unlink_dead_delays(engine);
@@ -224,13 +224,13 @@ void eng_retire_graph_object(nmo_engine_t *engine, nmo_object_id_t id, uint32_t 
     if (class_id != NMO_CID_BEHAVIORIO) return;
     int32_t index = eng_map_get(&engine->io_map, id);
     if (index < 0) return;
-    eng_io_t *io = &engine->ios.data[index];
+    eng_io_t *io = &NMO_ARRAY_DATA(eng_io_t, &engine->ios)[index];
     if (io->node >= 0) {
-        eng_node_t *node = &engine->nodes.data[io->node];
+        eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[io->node];
         uint32_t first = io->is_output ? node->first_output : node->first_input;
         uint32_t *count = io->is_output ? &node->output_count : &node->input_count;
         for (uint32_t i = 0; i < *count; i++) {
-            if (engine->indexes.data[first + i] != index) continue;
+            if (NMO_ARRAY_DATA(int32_t, &engine->indexes)[first + i] != index) continue;
             remove_position(engine, first, count, i);
             break;
         }
@@ -242,7 +242,7 @@ void eng_retire_graph_object(nmo_engine_t *engine, nmo_object_id_t id, uint32_t 
     io->link_count = 0u;
     eng_free_indexes(engine, first_link);
     for (size_t i = 0; i < engine->links.count; i++) {
-        eng_link_t *link = &engine->links.data[i];
+        eng_link_t *link = &NMO_ARRAY_DATA(eng_link_t, &engine->links)[i];
         if (link->source == index || link->target == index) retire_link(link);
     }
     unlink_dead_delays(engine);
@@ -274,7 +274,7 @@ bool eng_block_insert_parameter(nmo_engine_block_t *block, eng_param_kind_t kind
 {
     nmo_engine_t *engine = block->engine;
     uint32_t *first = NULL, *count = NULL;
-    uint32_t class_id = parameter_range(&engine->nodes.data[block->node], kind, &first, &count);
+    uint32_t class_id = parameter_range(&NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[block->node], kind, &first, &count);
     const nmo_type_descriptor_t *desc = nmo_type_registry_find_by_guid(engine->types, type);
     if (class_id == 0 || desc == NULL) return false;
     if (pos > *count) pos = *count;
@@ -289,7 +289,7 @@ bool eng_block_insert_parameter(nmo_engine_block_t *block, eng_param_kind_t kind
     }
     val.id = eng_create_runtime_object(engine, class_id, name);
     eng_param_t *slot = NULL;
-    if (val.id == 0 || !ENG_RUNTIME_PUSH(engine, engine->params, slot)) {
+    if (val.id == 0 || !NMO_ARRAY_PUSH(&engine->params, engine->world_allocator, slot)) {
         eng_param_release_data(engine, &val);
         if (val.id != 0) engine->lifecycle->destroy_object_now(engine, val.id);
         eng_free_indexes(engine, next);
@@ -304,7 +304,7 @@ bool eng_block_insert_parameter(nmo_engine_block_t *block, eng_param_kind_t kind
         return false;
     }
     *slot = val;
-    int32_t *list = &engine->indexes.data[next];
+    int32_t *list = &NMO_ARRAY_DATA(int32_t, &engine->indexes)[next];
     memmove(&list[pos + 1], &list[pos], (*count - pos) * sizeof(*list));
     list[pos] = index;
     (*count)++;
@@ -324,26 +324,26 @@ void eng_block_remove_parameter(nmo_engine_block_t *block, eng_param_kind_t kind
 {
     nmo_engine_t *engine = block->engine;
     uint32_t *first = NULL, *count = NULL;
-    if (parameter_range(&engine->nodes.data[block->node], kind, &first, &count) == 0) return;
+    if (parameter_range(&NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[block->node], kind, &first, &count) == 0) return;
     int32_t index = remove_position(engine, *first, count, pos);
     if (index < 0) return;
     for (size_t i = 0; i < engine->params.count; i++) {
-        eng_param_t *param = &engine->params.data[i];
+        eng_param_t *param = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[i];
         if (param->source == index) param->source = -1;
         uint32_t kept = 0;
         for (uint32_t j = 0; j < param->destination_count; j++) {
-            int32_t dest = engine->indexes.data[param->first_destination + j];
-            if (dest != index) engine->indexes.data[param->first_destination + kept++] = dest;
+            int32_t dest = NMO_ARRAY_DATA(int32_t, &engine->indexes)[param->first_destination + j];
+            if (dest != index) NMO_ARRAY_DATA(int32_t, &engine->indexes)[param->first_destination + kept++] = dest;
         }
         param->destination_count = kept;
     }
     for (size_t i = 0; i < engine->operations.count; i++) {
-        eng_operation_t *op = &engine->operations.data[i];
+        eng_operation_t *op = &NMO_ARRAY_DATA(eng_operation_t, &engine->operations)[i];
         if (op->in1 == index) op->in1 = -1;
         if (op->in2 == index) op->in2 = -1;
         if (op->out == index) op->out = -1;
     }
-    eng_param_t *param = &engine->params.data[index];
+    eng_param_t *param = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[index];
     uint32_t first_dest = param->first_destination;
     param->first_destination = 0u;
     param->destination_count = 0u;
@@ -371,17 +371,17 @@ bool nmo_engine_block_replace_input_tail(nmo_engine_block_t *block, uint32_t pre
 {
     if (block == NULL || (count != 0 && describe == NULL)) return false;
     nmo_engine_t *engine = block->engine;
-    eng_node_t *node = &engine->nodes.data[block->node];
+    eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[block->node];
     if (prefix > node->pin_count) prefix = node->pin_count;
     size_t base = engine->params.count;
     if (base > (size_t)INT32_MAX + 1u || count > (size_t)INT32_MAX + 1u - base ||
-        !ENG_RUNTIME_RESERVE(engine, engine->params, base + count) ||
+        !NMO_ARRAY_RESERVE(eng_param_t, &engine->params, base + count, engine->world_allocator) ||
         !eng_map_reserve(&engine->param_map, count)) return false;
     uint32_t first = eng_alloc_indexes(engine, (size_t)prefix + count);
     if (first == UINT32_MAX) return false;
     if (prefix != 0) {
-        memcpy(&engine->indexes.data[first], &engine->indexes.data[node->first_pin],
-               (size_t)prefix * sizeof(*engine->indexes.data));
+        memcpy(&NMO_ARRAY_DATA(int32_t, &engine->indexes)[first], &NMO_ARRAY_DATA(int32_t, &engine->indexes)[node->first_pin],
+               (size_t)prefix * sizeof(int32_t));
     }
 
     /* Publish the new range only once every unbound input has been created. */
@@ -391,19 +391,19 @@ bool nmo_engine_block_replace_input_tail(nmo_engine_block_t *block, uint32_t pre
         const nmo_type_descriptor_t *desc = nmo_type_registry_find_by_guid(engine->types, type);
         nmo_object_id_t id = desc != NULL ? eng_create_runtime_object(engine, NMO_CID_PARAMETERIN, name) : 0;
         if (id == 0) {
-            while (i != 0) discard_staged_object(engine, engine->params.data[base + --i].id);
+            while (i != 0) discard_staged_object(engine, NMO_ARRAY_DATA(eng_param_t, &engine->params)[base + --i].id);
             eng_free_indexes(engine, first);
             return false;
         }
-        engine->params.data[base + i] = (eng_param_t){.id = id, .kind = ENG_PARAM_INPUT,
+        NMO_ARRAY_DATA(eng_param_t, &engine->params)[base + i] = (eng_param_t){.id = id, .kind = ENG_PARAM_INPUT,
             .type = type, .type_desc = desc, .source = -1, .owner_node = block->node, .operation = -1};
-        engine->indexes.data[first + prefix + i] = (int32_t)(base + i);
+        NMO_ARRAY_DATA(int32_t, &engine->indexes)[first + prefix + i] = (int32_t)(base + i);
     }
     while (node->pin_count > prefix) {
         eng_block_remove_parameter(block, ENG_PARAM_INPUT, node->pin_count - 1u);
     }
     for (uint32_t i = 0; i < count; i++) {
-        (void)eng_map_put(&engine->param_map, engine->params.data[base + i].id, (int32_t)(base + i));
+        (void)eng_map_put(&engine->param_map, NMO_ARRAY_DATA(eng_param_t, &engine->params)[base + i].id, (int32_t)(base + i));
     }
     engine->params.count = base + count;
     uint32_t old_first = node->first_pin;
@@ -451,7 +451,7 @@ bool nmo_engine_block_rename_input_sources(nmo_engine_block_t *block, uint32_t c
 {
     if (block == NULL || (count != 0 && names == NULL)) return false;
     nmo_engine_t *engine = block->engine;
-    const eng_node_t *node = &engine->nodes.data[block->node];
+    const eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[block->node];
     if (count == 0) return true;
     if (count > node->pin_count) return false;
     if (!nmo_world_storage_reserve_name_buckets(engine->world, count * 2u)) return false;
@@ -494,7 +494,7 @@ bool eng_block_retype_parameter(nmo_engine_block_t *block, eng_param_kind_t kind
 {
     nmo_engine_t *engine = block->engine;
     uint32_t *first = NULL, *count = NULL;
-    if (parameter_range(&engine->nodes.data[block->node], kind, &first, &count) == 0) return false;
+    if (parameter_range(&NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[block->node], kind, &first, &count) == 0) return false;
     return retype_parameter(engine, eng_node_param(engine, *first, *count, pos),
                             nmo_type_registry_find_by_guid(engine->types, type), name);
 }
@@ -504,13 +504,13 @@ bool eng_block_retype_parameter(nmo_engine_block_t *block, eng_param_kind_t kind
 bool eng_block_retype_input_chain(nmo_engine_block_t *block, uint32_t pos, nmo_guid_t type, const char *name)
 {
     nmo_engine_t *engine = block->engine;
-    const eng_node_t *node = &engine->nodes.data[block->node];
+    const eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[block->node];
     const nmo_type_descriptor_t *desc = nmo_type_registry_find_by_guid(engine->types, type);
     eng_param_t *param = eng_node_param(engine, node->first_pin, node->pin_count, pos);
     if (!retype_parameter(engine, param, desc, name)) return false;
     while (param->source >= 0 && param->owner_node >= 0) {
-        int32_t parent = engine->nodes.data[param->owner_node].parent;
-        eng_param_t *source = &engine->params.data[param->source];
+        int32_t parent = NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[param->owner_node].parent;
+        eng_param_t *source = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[param->source];
         if (source->owner_node != parent) break;
         if (!param->shared) {
             return source->kind != ENG_PARAM_LOCAL || retype_parameter(engine, source, desc, name);
@@ -547,7 +547,7 @@ static const eng_param_t *block_parameter(const nmo_engine_block_t *block,
 {
     if (block == NULL) return NULL;
     nmo_engine_t *engine = block->engine;
-    eng_node_t *node = &engine->nodes.data[block->node];
+    eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[block->node];
     uint32_t *first = NULL, *count = NULL;
     if (parameter_range(node, parameter_role(role), &first, &count) == 0 || position >= *count) return NULL;
     return eng_node_param(engine, *first, *count, (int)position);
@@ -574,7 +574,7 @@ bool nmo_engine_block_insert_parameter(nmo_engine_block_t *block,
     if (!eng_block_insert_parameter(block, kind, position, type, name)) return false;
     if (setting) {
         nmo_engine_t *engine = block->engine;
-        eng_node_t *node = &engine->nodes.data[block->node];
+        eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[block->node];
         uint32_t pos = position < node->local_count ? position : node->local_count - 1u;
         eng_node_param(engine, node->first_local, node->local_count, (int)pos)->setting = true;
     }
@@ -597,7 +597,7 @@ void nmo_engine_block_set_local_setting(nmo_engine_block_t *block, int position,
 {
     if (block == NULL) return;
     nmo_engine_t *engine = block->engine;
-    const eng_node_t *node = &engine->nodes.data[block->node];
+    const eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[block->node];
     eng_param_t *param = eng_node_param(engine, node->first_local, node->local_count, position);
     if (param != NULL) param->setting = setting;
 }

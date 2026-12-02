@@ -48,12 +48,12 @@ typedef struct saved_moving {
 
 typedef struct collision_manager {
     bool launched;
-    ENG_VEC(obstacle_t) obstacles;
-    ENG_VEC(saved_moving_t) movings;
+    nmo_array_t /* obstacle_t */ obstacles;
+    nmo_array_t /* saved_moving_t */ movings;
     int32_t touched_face, touching_face;    /* the faces a face test met */
     nmo_engine_collision_impact_t *impacts; /* the impact array (GetImpactArray) and its size */
     size_t impact_count, impact_capacity;
-    ENG_VEC(struct nodal_graph) graphs; /* the nodal paths, by group */
+    nmo_array_t /* struct nodal_graph */ graphs; /* the nodal paths, by group */
 } collision_manager_t;
 
 /* N3DGraph: a nodal path's nodes (states) and their links (edges) */

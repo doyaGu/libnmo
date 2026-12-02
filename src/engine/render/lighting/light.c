@@ -19,7 +19,7 @@
 _Static_assert(sizeof(VXLIGHT_TYPE) == sizeof(int32_t), "a light's type is written as an int32");
 
 typedef struct eng_lights {
-    ENG_VEC(nmo_engine_light_t) frame_lights;
+    nmo_array_t /* nmo_engine_light_t */ frame_lights;
 } eng_lights_t;
 
 static inline eng_lights_t *lights_state(const nmo_engine_t *engine)
@@ -151,7 +151,7 @@ void eng_frame_lights(nmo_engine_t *engine)
         const nmo_light_state_t *light = eng_light(engine, entity->id);
         nmo_engine_light_t *out = NULL;
         if (light == NULL || !eng_light_active(light) ||
-            !ENG_RUNTIME_PUSH(engine, lights->frame_lights, out)) {
+            !NMO_ARRAY_PUSH(&lights->frame_lights, engine->world_allocator, out)) {
             continue;
         }
         entity = eng_entity_at(engine, i);
@@ -281,9 +281,10 @@ const eng_object_kind_t eng_light_kind = {
 
 static void free_lights(nmo_engine_t *engine, void *manager_state)
 {
+    (void)engine;
     eng_lights_t *lights = (eng_lights_t *)manager_state;
     if (lights != NULL) {
-        eng_storage_free(engine->world_allocator, lights->frame_lights.data);
+        nmo_array_dispose(&lights->frame_lights);
     }
 }
 

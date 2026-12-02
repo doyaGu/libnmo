@@ -423,7 +423,7 @@ TEST(engine_loading, object_load_merges_a_level_without_flattening_secondary_sce
     ASSERT_FALSE(eng_in_scene(f.engine, in_secondary));
     int32_t node = eng_map_get(&f.engine->node_map, script);
     ASSERT_TRUE(node >= 0);
-    ASSERT_EQ(host_level, f.engine->nodes.data[node].owner);
+    ASSERT_EQ(host_level, NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[node].owner);
     fixture_end(&f);
 }
 
@@ -500,7 +500,7 @@ static void set_saved_scene_local(engine_fixture_t *f, nmo_scene_state_t *scene,
 static int32_t find_attribute_type(const engine_fixture_t *f, const char *name)
 {
     for (size_t i = 0; i < f->engine->attributes.types.count; i++) {
-        const eng_attribute_type_t *type = &f->engine->attributes.types.data[i];
+        const eng_attribute_type_t *type = &NMO_ARRAY_DATA(eng_attribute_type_t, &f->engine->attributes.types)[i];
         if (type->present && type->name != NULL && strcmp(type->name, name) == 0) return (int32_t)i;
     }
     return -1;
@@ -741,7 +741,7 @@ TEST(engine_loading, merge_as_scene_preserves_scene_membership_and_routes_level_
     ASSERT_TRUE(eng_scene_contains(eng_scene_by_id(f.engine, secondary), host));
     int32_t node = eng_map_get(&f.engine->node_map, script);
     ASSERT_TRUE(node >= 0);
-    ASSERT_EQ(scene, f.engine->nodes.data[node].owner);
+    ASSERT_EQ(scene, NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[node].owner);
     expect_attribute(&f, scene, "Promoted Flag", 41);
     ASSERT_FALSE(nmo_engine_object_has_attribute(f.engine, host, find_attribute_type(&f, "Promoted Flag")));
     nmo_object_id_t result = 0;

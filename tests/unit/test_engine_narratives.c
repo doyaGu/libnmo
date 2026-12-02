@@ -385,11 +385,11 @@ TEST(engine_narratives, object_rename_and_attach_script)
     ASSERT_TRUE(copy != 0 && copy != template);
     int32_t node = eng_map_get(&f.engine->node_map, copy);
     ASSERT_TRUE(node >= 0);
-    ASSERT_EQ(receiver, f.engine->nodes.data[node].owner);
+    ASSERT_EQ(receiver, NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[node].owner);
     /* CKBehavior::SetOwner: the copy's "This" holds its new owner, the template's its own */
     int found = 0;
     for (size_t i = 0; i < f.engine->params.count; i++) {
-        const eng_param_t *param = &f.engine->params.data[i];
+        const eng_param_t *param = &NMO_ARRAY_DATA(eng_param_t, &f.engine->params)[i];
         if (!param->myself || eng_param_value(f.engine, param)->size < sizeof(uint32_t)) continue;
         uint32_t value = 0;
         memcpy(&value, eng_param_value(f.engine, param)->data, sizeof(value));
@@ -422,7 +422,7 @@ TEST(engine_narratives, attach_checks_owner_class_unless_a_target_is_used)
         fixture_commit(&f, NULL);
         ASSERT_EQ(mode != 0, eng_attach_script(f.engine, f.script_id, receiver));
         int32_t node = eng_map_get(&f.engine->node_map, f.script_id);
-        ASSERT_EQ(mode ? receiver : f.owner_id, f.engine->nodes.data[node].owner);
+        ASSERT_EQ(mode ? receiver : f.owner_id, NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[node].owner);
         const eng_object_t *original = eng_beobject_find(f.engine, f.owner_id);
         ASSERT_NOT_NULL(original);
         ASSERT_EQ(mode ? 0u : 1u, original->script_count);
@@ -499,10 +499,10 @@ TEST(engine_narratives, owner_callbacks_veto_and_roll_back_the_whole_behavior_tr
         log.count = 0;
         ASSERT_EQ(mode == 3, eng_add_script(f.engine, f.script_id, receiver));
         int32_t root = eng_map_get(&f.engine->node_map, f.script_id);
-        ASSERT_EQ(mode == 3 ? receiver : f.owner_id, f.engine->nodes.data[root].owner);
+        ASSERT_EQ(mode == 3 ? receiver : f.owner_id, NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[root].owner);
         if (b != 0) {
-            ASSERT_EQ(mode == 3 ? receiver : f.owner_id, f.engine->nodes.data[eng_map_get(&f.engine->node_map, a)].owner);
-            ASSERT_EQ(mode == 3 ? receiver : f.owner_id, f.engine->nodes.data[eng_map_get(&f.engine->node_map, b)].owner);
+            ASSERT_EQ(mode == 3 ? receiver : f.owner_id, NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[eng_map_get(&f.engine->node_map, a)].owner);
+            ASSERT_EQ(mode == 3 ? receiver : f.owner_id, NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[eng_map_get(&f.engine->node_map, b)].owner);
         }
         const unsigned expected_count[] = {1, 3, 7, 4};
         ASSERT_EQ(expected_count[mode], log.count);
@@ -553,8 +553,8 @@ TEST(engine_narratives, failed_attachment_retries_a_vetoed_child_rollback)
     ASSERT_EQ(receiver, log.owners[5]);
     ASSERT_EQ(receiver, log.owners[6]);
     ASSERT_EQ(f.owner_id, log.owners[7]);
-    ASSERT_EQ(f.owner_id, f.engine->nodes.data[eng_map_get(&f.engine->node_map, a)].owner);
-    ASSERT_EQ(f.owner_id, f.engine->nodes.data[eng_map_get(&f.engine->node_map, b)].owner);
+    ASSERT_EQ(f.owner_id, NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[eng_map_get(&f.engine->node_map, a)].owner);
+    ASSERT_EQ(f.owner_id, NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[eng_map_get(&f.engine->node_map, b)].owner);
     fixture_end(&f);
 }
 
@@ -579,11 +579,11 @@ TEST(engine_narratives, myself_tracks_owner_type_and_keeps_the_native_partial_ro
     int32_t root = eng_map_get(&f.engine->node_map, f.script_id);
     int32_t param = eng_map_get(&f.engine->param_map, myself);
     ASSERT_TRUE(root >= 0 && param >= 0);
-    ASSERT_TRUE(nmo_guid_equals(CKPGUID_3DENTITY, f.engine->params.data[param].type));
+    ASSERT_TRUE(nmo_guid_equals(CKPGUID_3DENTITY, NMO_ARRAY_DATA(eng_param_t, &f.engine->params)[param].type));
 
     ASSERT_EQ(NMO_ENGINE_BR_GENERICERROR, eng_set_behavior_owner(f.engine, root, receiver));
-    ASSERT_EQ(f.owner_id, f.engine->nodes.data[root].owner);
-    ASSERT_TRUE(nmo_guid_equals(CKPGUID_BEOBJECT, f.engine->params.data[param].type));
+    ASSERT_EQ(f.owner_id, NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[root].owner);
+    ASSERT_TRUE(nmo_guid_equals(CKPGUID_BEOBJECT, NMO_ARRAY_DATA(eng_param_t, &f.engine->params)[param].type));
     nmo_object_id_t value = 0;
     read_value(&f, myself, &value, sizeof(value));
     ASSERT_EQ(receiver, value);
@@ -593,7 +593,7 @@ TEST(engine_narratives, myself_tracks_owner_type_and_keeps_the_native_partial_ro
     ASSERT_EQ(receiver, value);
 
     ASSERT_EQ(NMO_ENGINE_BR_OK, eng_set_behavior_owner(f.engine, root, 0));
-    ASSERT_TRUE(nmo_guid_equals(CKPGUID_BEOBJECT, f.engine->params.data[param].type));
+    ASSERT_TRUE(nmo_guid_equals(CKPGUID_BEOBJECT, NMO_ARRAY_DATA(eng_param_t, &f.engine->params)[param].type));
     read_value(&f, myself, &value, sizeof(value));
     ASSERT_EQ(0u, value);
     fixture_end(&f);
@@ -694,7 +694,7 @@ TEST(engine_narratives, attaching_sorts_by_priority_and_preserves_equal_order)
     const eng_object_t *owner = eng_beobject_find(f.engine, original);
     ASSERT_NOT_NULL(owner);
     /* Loading preserves the saved order, even when it is not sorted. */
-    ASSERT_EQ(ids[0], f.engine->nodes.data[f.engine->indexes.data[owner->first_script]].id);
+    ASSERT_EQ(ids[0], NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[NMO_ARRAY_DATA(int32_t, &f.engine->indexes)[owner->first_script]].id);
     ASSERT_TRUE(eng_attach_script(f.engine, ids[3], original));
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
@@ -736,7 +736,7 @@ TEST(engine_narratives, attach_block_keeps_created_output_and_flow_when_class_is
     ASSERT_TRUE(copy != 0 && copy != template);
     int32_t node = eng_map_get(&f.engine->node_map, copy);
     ASSERT_TRUE(node >= 0);
-    ASSERT_EQ(template_owner, f.engine->nodes.data[node].owner);
+    ASSERT_EQ(template_owner, NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[node].owner);
     const eng_object_t *owner = eng_beobject_find(f.engine, main_owner);
     ASSERT_NOT_NULL(owner);
     ASSERT_EQ(1u, owner->script_count);

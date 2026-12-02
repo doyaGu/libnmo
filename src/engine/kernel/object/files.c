@@ -158,7 +158,7 @@ nmo_status_t nmo_engine_replace_path(nmo_engine_t *engine, int32_t category, con
     size_t directory_length = strlen(directory);
     size_t old_length = strlen(old_path);
     for (size_t i = 0; i < engine->host.paths[category].count; i++) {
-        const char *path = engine->host.paths[category].data[i];
+        const char *path = NMO_ARRAY_DATA(char *, &engine->host.paths[category])[i];
         if (strlen(path) != directory_length + old_length ||
             memcmp(path, directory, directory_length) != 0 ||
             memcmp(path + directory_length, old_path, old_length) != 0) {
@@ -171,8 +171,8 @@ nmo_status_t nmo_engine_replace_path(nmo_engine_t *engine, int32_t category, con
         }
         memcpy(renamed, directory, directory_length);
         memcpy(renamed + directory_length, new_path, new_length + 1u);
-        eng_storage_free(engine->world_allocator, engine->host.paths[category].data[i]);
-        engine->host.paths[category].data[i] = renamed;
+        eng_storage_free(engine->world_allocator, NMO_ARRAY_DATA(char *, &engine->host.paths[category])[i]);
+        NMO_ARRAY_DATA(char *, &engine->host.paths[category])[i] = renamed;
         return NMO_OK;
     }
     return NMO_ERR_NOT_FOUND;

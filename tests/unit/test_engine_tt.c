@@ -328,7 +328,7 @@ TEST(engine_tt, database_load_clears_matched_tables_only_with_an_active_manager)
         ASSERT_EQ(NMO_OK, nmo_engine_array_insert_row(f.engine, array, -1, NULL));
         const eng_manager_desc_t *database = NULL;
         for (size_t i = 0; i < f.engine->managers.count; ++i) {
-            const eng_manager_desc_t *desc = f.engine->managers.data[i].desc;
+            const eng_manager_desc_t *desc = NMO_ARRAY_DATA(eng_manager_t, &f.engine->managers)[i].desc;
             if (nmo_guid_equals(desc->guid, NMO_GUID(0x4db6188e, 0x287e1410))) database = desc;
         }
         ASSERT_NOT_NULL(database);
@@ -639,7 +639,7 @@ TEST(engine_tt, set_database_properties_uses_the_manager_selected_before_paramet
 
     change.engine = f.engine;
     for (size_t i = 0; i < f.engine->managers.count; i++) {
-        const eng_manager_desc_t *desc = f.engine->managers.data[i].desc;
+        const eng_manager_desc_t *desc = NMO_ARRAY_DATA(eng_manager_t, &f.engine->managers)[i].desc;
         if (nmo_guid_equals(desc->guid, NMO_GUID(0x4db6188e, 0x287e1410))) {
             change.manager = desc;
             break;
@@ -1028,13 +1028,13 @@ TEST(engine_tt, inactive_time_manager_preserves_timer_and_get_time_writes_zero)
     fixture_commit(&f, NULL);
     const eng_manager_desc_t *manager = NULL;
     for (size_t i = 0; i < f.engine->managers.count; i++) {
-        const eng_manager_desc_t *desc = f.engine->managers.data[i].desc;
+        const eng_manager_desc_t *desc = NMO_ARRAY_DATA(eng_manager_t, &f.engine->managers)[i].desc;
         if (nmo_guid_equals(desc->guid, NMO_GUID(0x60632e28, 0x7d3b3c7d))) manager = desc;
     }
     ASSERT_NOT_NULL(manager);
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
     nmo_engine_block_t timer_block = {f.engine, eng_map_get(&f.engine->node_map, timer)};
-    nmo_engine_block_fn timer_fn = f.engine->nodes.data[timer_block.node].fn;
+    nmo_engine_block_fn timer_fn = NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[timer_block.node].fn;
     f.engine->delta = 31.0f;
     ASSERT_EQ(NMO_ENGINE_BR_ACTIVATENEXTFRAME, timer_fn(&timer_block));
     nmo_engine_block_activate_input(&timer_block, 1, true);
@@ -1063,7 +1063,7 @@ TEST(engine_tt, inactive_time_manager_preserves_timer_and_get_time_writes_zero)
     for (int i = 0; i < 4; i++) nmo_engine_block_activate_input(&timer_block, i, false);
     ASSERT_EQ(NMO_ENGINE_BR_ACTIVATENEXTFRAME, timer_fn(&timer_block));
     nmo_engine_block_t reader = {f.engine, eng_map_get(&f.engine->node_map, read)};
-    ASSERT_EQ(NMO_ENGINE_BR_OK, f.engine->nodes.data[reader.node].fn(&reader));
+    ASSERT_EQ(NMO_ENGINE_BR_OK, NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[reader.node].fn(&reader));
     read_value(&f, time, &value, sizeof(value));
     ASSERT_FLOAT_EQ(31.0f, value, 0.0f);
     fixture_end(&f);
@@ -1139,8 +1139,8 @@ TEST(engine_tt, replaced_time_manager_preserves_each_clock_and_routes_timer_outp
 
     nmo_engine_block_t timer_block = {f.engine, eng_map_get(&f.engine->node_map, timer)};
     nmo_engine_block_t read_block = {f.engine, eng_map_get(&f.engine->node_map, read)};
-    nmo_engine_block_fn timer_fn = f.engine->nodes.data[timer_block.node].fn;
-    nmo_engine_block_fn read_fn = f.engine->nodes.data[read_block.node].fn;
+    nmo_engine_block_fn timer_fn = NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[timer_block.node].fn;
+    nmo_engine_block_fn read_fn = NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[read_block.node].fn;
     const float times[] = {31.0f, 70.0f, 31.0f};
     const char *expected_events[] = {"", "aB", "aBbA"};
     f.engine->delta = 5.0f;

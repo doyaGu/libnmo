@@ -102,7 +102,7 @@ void nmo_engine_mesh_remove_material_channel(nmo_engine_t *engine, nmo_object_id
         return;
     }
     for (size_t i = 0; material != 0 && i < copy->channels.count;) {
-        if (copy->channels.data[i].material == material)
+        if (NMO_ARRAY_DATA(nmo_engine_channel_t, &copy->channels)[i].material == material)
             eng_mesh_remove_channel(engine, copy, (int32_t)i);
         else
             ++i;
@@ -121,7 +121,7 @@ void nmo_engine_mesh_set_channel_blend(nmo_engine_t *engine, nmo_object_id_t mes
 {
     eng_mesh_handle_t *copy = channel_at(engine, mesh, channel);
     if (copy == NULL) return;
-    const nmo_engine_channel_t *entry = &copy->channels.data[channel];
+    const nmo_engine_channel_t *entry = &NMO_ARRAY_DATA(nmo_engine_channel_t, &copy->channels)[channel];
     eng_mesh_channel_set_blend(engine, copy, channel, source ? blend : entry->source_blend,
                                source ? entry->dest_blend : blend);
 }

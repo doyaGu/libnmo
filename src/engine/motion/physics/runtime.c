@@ -98,21 +98,21 @@ static void physics_destroy(nmo_engine_t *engine)
 {
     eng_physics_t *physics = eng_physics_of(engine);
     for (size_t i = 0; i < physics->objects.count; i++) {
-        eng_physics_free_object(physics, &physics->objects.data[i]);
+        eng_physics_free_object(physics, &NMO_ARRAY_DATA(eng_physics_object_t, &physics->objects)[i]);
     }
-    nmo_free(physics->allocator, physics->objects.data);
-    nmo_free(physics->allocator, physics->constraints.data);
+    nmo_array_dispose(&physics->objects);
+    nmo_array_dispose(&physics->constraints);
     eng_physics_clear_calls(physics, 0);
     for (size_t i = 0; i < physics->surfaces.count; i++) {
-        nmo_free(physics->allocator, physics->surfaces.data[i]);
+        nmo_free(physics->allocator, NMO_ARRAY_DATA(char *, &physics->surfaces)[i]);
     }
-    nmo_free(physics->allocator, physics->surfaces.data);
+    nmo_array_dispose(&physics->surfaces);
     for (size_t i = 0; i < physics->contacts.count; i++) {
-        nmo_free(physics->allocator, physics->contacts.data[i].groups);
+        nmo_free(physics->allocator, NMO_ARRAY_DATA(eng_physics_contacts_t, &physics->contacts)[i].groups);
     }
-    nmo_free(physics->allocator, physics->listeners.data);
-    nmo_free(physics->allocator, physics->contacts.data);
-    nmo_free(physics->allocator, physics->records.data);
+    nmo_array_dispose(&physics->listeners);
+    nmo_array_dispose(&physics->contacts);
+    nmo_array_dispose(&physics->records);
 }
 
 
@@ -262,7 +262,7 @@ bool nmo_engine_physics_object(const nmo_engine_t *engine, nmo_object_id_t entit
 {
     int32_t index = eng_physics_of(engine) != NULL ? eng_physics_object_index(engine, entity) : -1;
     if (index >= 0 && out != NULL) {
-        *out = eng_physics_of(engine)->objects.data[index].desc;
+        *out = NMO_ARRAY_DATA(eng_physics_object_t, &eng_physics_of(engine)->objects)[index].desc;
     }
     return index >= 0;
 }
@@ -271,7 +271,7 @@ int32_t nmo_engine_physics_balls(const nmo_engine_t *engine, nmo_object_id_t ent
                                  const nmo_engine_physics_ball_t **out)
 {
     int32_t index = eng_physics_of(engine) != NULL ? eng_physics_object_index(engine, entity) : -1;
-    const eng_physics_object_t *object = index >= 0 ? &eng_physics_of(engine)->objects.data[index] : NULL;
+    const eng_physics_object_t *object = index >= 0 ? &NMO_ARRAY_DATA(eng_physics_object_t, &eng_physics_of(engine)->objects)[index] : NULL;
     if (out != NULL) *out = object != NULL ? object->balls : NULL;
     return object != NULL ? object->ball_count : 0;
 }
@@ -288,7 +288,7 @@ bool nmo_engine_physics_object_at(const nmo_engine_t *engine, int32_t index,
         return false;
     }
     if (out != NULL) {
-        *out = eng_physics_of(engine)->objects.data[index].desc;
+        *out = NMO_ARRAY_DATA(eng_physics_object_t, &eng_physics_of(engine)->objects)[index].desc;
     }
     return true;
 }
@@ -306,7 +306,7 @@ bool nmo_engine_physics_constraint(const nmo_engine_t *engine, int32_t index,
         return false;
     }
     if (out != NULL) {
-        *out = eng_physics_of(engine)->constraints.data[index].desc;
+        *out = NMO_ARRAY_DATA(eng_physics_constraint_t, &eng_physics_of(engine)->constraints)[index].desc;
     }
     return true;
 }
@@ -405,7 +405,7 @@ static void physics_manager_sequence_to_be_deleted(nmo_engine_t *engine, void *s
             continue;
         }
         eng_physics_clear_calls(physics, ids[i]);
-        const eng_node_t *behavior = &engine->nodes.data[node];
+        const eng_node_t *behavior = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[node];
         if (behavior->block == NULL) continue;
         nmo_engine_block_callback_fn callback = behavior->block->desc.callback;
         const nmo_engine_physics_block_callbacks_t *callbacks = &physics->callbacks;

@@ -35,9 +35,9 @@ typedef struct scene_floor_projection_callback {
 } scene_floor_projection_callback_t;
 
 typedef struct scene_effects {
-    ENG_VEC(scene_prism_t) prisms;
-    ENG_VEC(scene_floor_shadow_t) floor_shadows;
-    ENG_VEC(scene_floor_projection_callback_t) floor_projections;
+    nmo_array_t /* scene_prism_t */ prisms;
+    nmo_array_t /* scene_floor_shadow_t */ floor_shadows;
+    nmo_array_t /* scene_floor_projection_callback_t */ floor_projections;
 } scene_effects_t;
 
 scene_effects_t *eng_scene_effects(nmo_engine_t *engine);

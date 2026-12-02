@@ -94,8 +94,8 @@ typedef struct nmo_engine_physics_provider_registration {
 /* CKIpionManager */
 typedef struct eng_physics {
     nmo_allocator_t *allocator;
-    ENG_VEC(eng_physics_object_t) objects;
-    ENG_VEC(eng_physics_constraint_t) constraints;
+    nmo_array_t /* eng_physics_object_t */ objects;
+    nmo_array_t /* eng_physics_constraint_t */ constraints;
     eng_physics_calls_t calls, call_batch;
     eng_physics_call_t *active_call; /* stack-owned during immediate calls */
     unsigned inspecting_calls;
@@ -108,10 +108,10 @@ typedef struct eng_physics {
     bool changing_provider;
     bool world_open;
     bool legacy_reset_on_play;
-    ENG_VEC(char *) surfaces; /* the polygon shapes made, by name */
-    ENG_VEC(eng_physics_listener_t) listeners;
-    ENG_VEC(eng_physics_contacts_t) contacts;
-    ENG_VEC(eng_contact_record_t) records; /* PhysicsContactManager::m_Data */
+    nmo_array_t /* char * */ surfaces; /* the polygon shapes made, by name */
+    nmo_array_t /* eng_physics_listener_t */ listeners;
+    nmo_array_t /* eng_physics_contacts_t */ contacts;
+    nmo_array_t /* eng_contact_record_t */ records; /* PhysicsContactManager::m_Data */
     double time;                           /* the steps' total, for a provider without a clock */
     nmo_engine_physics_provider_registration_t provider;
     float gravity[3];

@@ -92,7 +92,7 @@ typedef struct eng_wave {
 /* Images pin a cache version. A miss in a pinned version creates a private
  * layer, so successful and failed loads both follow the frame that saw them. */
 typedef struct eng_wave_cache {
-    ENG_VEC(eng_wave_t) entries;
+    nmo_array_t /* eng_wave_t */ entries;
     struct eng_wave_cache *parent;
     size_t references;
 } eng_wave_cache_t;

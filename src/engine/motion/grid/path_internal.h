@@ -74,8 +74,6 @@ typedef struct indoor_edge {
     int32_t layer_cost, max_layer_cost;
 } indoor_edge_t;
 
-typedef ENG_VEC(indoor_edge_t) indoor_link_t;
-
 /* NodeLinker: a teleporter or door square, or a problem's start or end (linker IDs -1, -2) */
 struct gp_linker {
     nmo_object_id_t grid;
@@ -84,9 +82,9 @@ struct gp_linker {
     type_case_t type;
     bool has_pos;
     eng_vector_t pos;
-    ENG_VEC(gp_linker_t *) connected;
+    nmo_array_t /* gp_linker_t * */ connected;
     int32_t layer_count;
-    indoor_link_t *indoor;
+    nmo_array_t *indoor; /* indoor_edge_t */
     linker_ctx_t *ctx;
     int32_t attribute;
     bool occupy;
@@ -94,7 +92,7 @@ struct gp_linker {
 
 typedef struct grid_info {
     nmo_object_id_t grid;
-    ENG_VEC(gp_linker_t *) linkers;
+    nmo_array_t /* gp_linker_t * */ linkers;
     int32_t num;
 } grid_info_t;
 
@@ -103,17 +101,15 @@ typedef struct sub_path {
     nmo_object_id_t grid;
     int32_t num_grid;
     gp_linker_t *linker_start, *linker_end;
-    ENG_VEC(int32_t) cases;
+    nmo_array_t /* int32_t */ cases;
     float cost;
     bool inversed;
     int32_t path_fid;
 } sub_path_t;
 
-typedef ENG_VEC(sub_path_t *) sub_list_t;
-
 typedef struct gp_path {
     nmo_allocator_t *storage;
-    sub_list_t subs;
+    nmo_array_t /* sub_path_t * */ subs;
     eng_vector_t last_point;
     float cost;
     bool inversed;
@@ -124,7 +120,7 @@ typedef struct gp_path {
 /* An open list, highest F first: the next node is the last */
 typedef struct open_list {
     nmo_allocator_t *storage;
-    ENG_VEC(void *) items;
+    nmo_array_t /* void * */ items;
     int32_t context;
     bool linkers;
 } open_list_t;
@@ -156,8 +152,8 @@ struct path_problem {
     grid_info_t *it_info;
     bool start_part;
     gp_linker_t *linker1, *linker2;
-    sub_list_t hyp_start;
-    sub_list_t hyp_end;
+    nmo_array_t /* sub_path_t * */ hyp_start;
+    nmo_array_t /* sub_path_t * */ hyp_end;
     sub_path_t *sub_start, *sub_end;
     sub_path_t *hyp_start_to_end;
     float hyp_start_to_end_cost;
@@ -221,18 +217,18 @@ struct gp {
     nmo_allocator_t *allocator;
     nmo_allocator_t *storage; /* working arrays that use the C heap in an ordinary world */
     bool graph_done;
-    ENG_VEC(id_index_t) target_contexts; /* target -> problem */
+    nmo_array_t /* id_index_t */ target_contexts; /* target -> problem */
     int32_t num_layer, max_case;
-    ENG_VEC(path_problem_t *) problems;
-    ENG_VEC(int32_t) free_paths; /* a queue: taken from the front */
-    ENG_VEC(path_entry_t) paths; /* the paths given to followers, by path ID */
+    nmo_array_t /* path_problem_t * */ problems;
+    nmo_array_t /* int32_t */ free_paths; /* a queue: taken from the front */
+    nmo_array_t /* path_entry_t */ paths; /* the paths given to followers, by path ID */
     int32_t follow_path_id;
-    ENG_VEC(id_index_t) follow_contexts; /* path ID -> follower */
-    ENG_VEC(follow_problem_t *) follows;
-    ENG_VEC(int32_t) free_follows;
+    nmo_array_t /* id_index_t */ follow_contexts; /* path ID -> follower */
+    nmo_array_t /* follow_problem_t * */ follows;
+    nmo_array_t /* int32_t */ free_follows;
     int32_t max_follow, num_follow;
-    ENG_VEC(gp_linker_t *) linkers;
-    ENG_VEC(grid_info_t) infos;
+    nmo_array_t /* gp_linker_t * */ linkers;
+    nmo_array_t /* grid_info_t */ infos;
     int32_t *layer_index;
     int32_t layer_index_count;
     gp_node_t *nodes;
@@ -251,7 +247,7 @@ struct gp {
 static inline int32_t attribute_type_named(const nmo_engine_t *engine, const char *name)
 {
     for (size_t t = 0; name != NULL && t < engine->attributes.types.count; t++) {
-        const eng_attribute_type_t *type = &engine->attributes.types.data[t];
+        const eng_attribute_type_t *type = &NMO_ARRAY_DATA(eng_attribute_type_t, &engine->attributes.types)[t];
         if (type->present && type->name != NULL && strcmp(type->name, name) == 0) {
             return (int32_t)t;
         }
@@ -399,7 +395,7 @@ static inline float dot3(eng_vector_t a, eng_vector_t b)
 
 extern const float eng_gp_successor_index_cost[12];
 extern const float eng_gp_successor_index_cost2[6];
-bool eng_gp_indoor_push(gp_t *gp, indoor_link_t *link, gp_linker_t *neighbor, float cost, int32_t layer_cost, int32_t max_layer_cost);
+bool eng_gp_indoor_push(gp_t *gp, nmo_array_t *link, gp_linker_t *neighbor, float cost, int32_t layer_cost, int32_t max_layer_cost);
 sub_path_t *eng_gp_sub_path_new(nmo_allocator_t *storage, nmo_object_id_t grid, float cost);
 void eng_gp_sub_path_free(sub_path_t *sub);
 bool eng_gp_sub_push_back(sub_path_t *sub, int32_t value);

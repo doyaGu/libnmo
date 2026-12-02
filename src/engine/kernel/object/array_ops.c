@@ -642,7 +642,7 @@ void eng_array_load_elements(nmo_engine_t *engine, nmo_object_id_t array_id, con
 static bool eng_text_append(char **buffer, size_t *length, size_t *capacity, const char *text)
 {
     size_t add = strlen(text);
-    if (!eng_vec_reserve((void **)buffer, capacity, *length + add + 1u, 1u)) {
+    if (!nmo_storage_reserve(NULL, (void **)buffer, capacity, *length + add + 1u, 1u)) {
         return false;
     }
     memcpy(*buffer + *length, text, add + 1u);

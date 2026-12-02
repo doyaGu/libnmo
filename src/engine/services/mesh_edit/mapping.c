@@ -133,7 +133,7 @@ void nmo_engine_block_sway_saved_uv(nmo_engine_block_t *block, nmo_object_id_t m
         count = (int32_t)(size / (2u * sizeof(float)));
     }
     /* A channel uses its own coordinates even if it previously borrowed the base UVs. */
-    if (channel >= 0 && (size_t)channel < copy->channels.count && copy->channels.data[channel].uvs == NULL) {
+    if (channel >= 0 && (size_t)channel < copy->channels.count && NMO_ARRAY_DATA(nmo_engine_channel_t, &copy->channels)[channel].uvs == NULL) {
         eng_mesh_channel_uvs_mut(engine, copy, channel);
     }
     const uv_stream_t stream = mesh_uvs(engine, copy, channel);
@@ -219,7 +219,7 @@ static void map_planar_uv(nmo_engine_t *engine, eng_mesh_handle_t *copy, const u
 
     nmo_engine_material_t clamp;
     nmo_object_id_t channel_material =
-        (size_t)channel < copy->channels.count ? copy->channels.data[channel].material : 0;
+        (size_t)channel < copy->channels.count ? NMO_ARRAY_DATA(nmo_engine_channel_t, &copy->channels)[channel].material : 0;
     bool exclude = channel >= 0 && limit && channel_material != 0 &&
                    nmo_engine_material(engine, channel_material, &clamp) &&
                    clamp.address_mode == VXTEXTURE_ADDRESSCLAMP;

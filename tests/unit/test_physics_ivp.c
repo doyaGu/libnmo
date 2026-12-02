@@ -793,7 +793,7 @@ TEST(physics_ivp, sibling_worlds_keep_their_own_portals_waiters_and_registration
         ASSERT_EQ(0u, eng_place_portals(world, first)->count);
         wait = eng_synchro(world, gate);
         ASSERT_EQ(1u, wait->arrived.count);
-        ASSERT_EQ(first, wait->arrived.data[0]);
+        ASSERT_EQ(first, NMO_ARRAY_DATA(nmo_object_id_t, &wait->arrived)[0]);
         ASSERT_EQ(0u, wait->passed.count);
     }
     nmo_physics_ivp_detach(physics);
@@ -903,7 +903,7 @@ TEST(physics_ivp, dynamic_schema_arrays_follow_their_world_across_siblings) {
     for (size_t trial = 0; trial < 3; ++trial) {
         int32_t file = -1;
         ASSERT_EQ(NMO_OK, nmo_engine_load(f.engine, "array_module.cmo", false, &file));
-        const nmo_object_repository_t *repo = f.engine->modules.data[file].repo;
+        const nmo_object_repository_t *repo = NMO_ARRAY_DATA(eng_module_t, &f.engine->modules)[file].repo;
         nmo_group_state_t *group = nmo_object_get_state(
             nmo_object_repository_find_by_name(repo, "File group"));
         nmo_beobject_state_t *owner = nmo_object_get_state(
@@ -937,7 +937,7 @@ TEST(physics_ivp, dynamic_schema_arrays_follow_their_world_across_siblings) {
         ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, root));
         ASSERT_EQ(0, nmo_engine_loaded_object_count(f.engine, file));
         ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, loaded));
-        repo = f.engine->modules.data[file].repo;
+        repo = NMO_ARRAY_DATA(eng_module_t, &f.engine->modules)[file].repo;
         group = nmo_object_get_state(nmo_object_repository_find_by_name(repo, "File group"));
         live = nmo_world_get_mut(f.engine->world, created, NMO_CID_GROUP);
         value = nmo_parameter_get_mutable_state(
@@ -1276,10 +1276,10 @@ TEST(physics_ivp, shared_module_cache_dedups_renames_and_rolls_back)
     ASSERT_EQ(NMO_OK, nmo_engine_load(b.engine, "shared_module.cmo", false, &file_b));
     ASSERT_EQ(after_first, nmo_engine_module_cache_bytes(cache));
 
-    ASSERT_NOT_NULL(a.engine->modules.data[file1].shared);
-    ASSERT_TRUE(a.engine->modules.data[file1].shared == a.engine->modules.data[file2].shared);
-    ASSERT_TRUE(a.engine->modules.data[file1].shared == b.engine->modules.data[file_b].shared);
-    ASSERT_TRUE(a.engine->modules.data[file1].owner != a.engine->modules.data[file2].owner);
+    ASSERT_NOT_NULL(NMO_ARRAY_DATA(eng_module_t, &a.engine->modules)[file1].shared);
+    ASSERT_TRUE(NMO_ARRAY_DATA(eng_module_t, &a.engine->modules)[file1].shared == NMO_ARRAY_DATA(eng_module_t, &a.engine->modules)[file2].shared);
+    ASSERT_TRUE(NMO_ARRAY_DATA(eng_module_t, &a.engine->modules)[file1].shared == NMO_ARRAY_DATA(eng_module_t, &b.engine->modules)[file_b].shared);
+    ASSERT_TRUE(NMO_ARRAY_DATA(eng_module_t, &a.engine->modules)[file1].owner != NMO_ARRAY_DATA(eng_module_t, &a.engine->modules)[file2].owner);
 
     nmo_object_id_t id1 = nmo_engine_loaded_object(a.engine, file1, 0);
     nmo_object_id_t id2 = nmo_engine_loaded_object(a.engine, file2, 0);
@@ -1300,15 +1300,15 @@ TEST(physics_ivp, shared_module_cache_dedups_renames_and_rolls_back)
     ASSERT_STR_EQ("Renamed", nmo_engine_object_name(a.engine, id1));
     ASSERT_STR_EQ("Owner", nmo_engine_object_name(a.engine, id2));
     ASSERT_STR_EQ("Owner", nmo_engine_object_name(b.engine, id_b));
-    ASSERT_NOT_NULL(a.engine->modules.data[file1].shared);
+    ASSERT_NOT_NULL(NMO_ARRAY_DATA(eng_module_t, &a.engine->modules)[file1].shared);
 
     ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(a.engine, snap));
     ASSERT_STR_EQ("Owner", nmo_engine_object_name(a.engine, id1));
 
     /* The engines only read the shared module: it stays shared through the restore */
-    ASSERT_NOT_NULL(a.engine->modules.data[file1].shared);
-    ASSERT_FALSE(a.engine->modules.data[file1].owns_document);
-    ASSERT_TRUE(a.engine->modules.data[file1].shared == b.engine->modules.data[file_b].shared);
+    ASSERT_NOT_NULL(NMO_ARRAY_DATA(eng_module_t, &a.engine->modules)[file1].shared);
+    ASSERT_FALSE(NMO_ARRAY_DATA(eng_module_t, &a.engine->modules)[file1].owns_document);
+    ASSERT_TRUE(NMO_ARRAY_DATA(eng_module_t, &a.engine->modules)[file1].shared == NMO_ARRAY_DATA(eng_module_t, &b.engine->modules)[file_b].shared);
 
     nmo_physics_ivp_detach(phys_a);
     nmo_physics_ivp_detach(phys_b);

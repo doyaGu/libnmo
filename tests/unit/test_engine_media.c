@@ -306,8 +306,8 @@ TEST(engine_media, gravity_and_global_wind_push_the_particles)
        field's Z by wind * surface * 25 ms, and moved by that for 25 ms */
     const eng_particles_t *particles = eng_particles_state(f.engine);
     ASSERT_EQ(1u, (uint32_t)particles->emitters.count);
-    ASSERT_TRUE(particles->emitters.data[0].particles.count >= 1);
-    const eng_particle_t *p = &particles->emitters.data[0].particles.data[0];
+    ASSERT_TRUE(NMO_ARRAY_DATA(eng_emitter_t, &particles->emitters)[0].particles.count >= 1);
+    const eng_particle_t *p = &NMO_ARRAY_DATA(eng_particle_t, &NMO_ARRAY_DATA(eng_emitter_t, &particles->emitters)[0].particles)[0];
     ASSERT_FLOAT_EQ(0.0f, p->dir[0], 1e-7f);
     ASSERT_FLOAT_EQ(-0.025f, p->dir[1], 1e-6f);
     ASSERT_FLOAT_EQ(0.05f, p->dir[2], 1e-6f);
@@ -346,8 +346,8 @@ TEST(engine_media, a_mutation_box_brings_size_and_color_to_its_own)
        evolutions stopped */
     const eng_particles_t *particles = eng_particles_state(f.engine);
     ASSERT_EQ(1u, (uint32_t)particles->emitters.count);
-    ASSERT_TRUE(particles->emitters.data[0].particles.count >= 1);
-    const eng_particle_t *p = &particles->emitters.data[0].particles.data[0];
+    ASSERT_TRUE(NMO_ARRAY_DATA(eng_emitter_t, &particles->emitters)[0].particles.count >= 1);
+    const eng_particle_t *p = &NMO_ARRAY_DATA(eng_particle_t, &NMO_ARRAY_DATA(eng_emitter_t, &particles->emitters)[0].particles)[0];
     ASSERT_FLOAT_EQ(1.25f, p->size, 1e-5f);
     ASSERT_FLOAT_EQ(0.0f, p->dsize, 0.0f);
     ASSERT_FLOAT_EQ(0.5f, p->color[0], 1e-5f);
@@ -415,15 +415,15 @@ TEST(engine_media, an_infinite_plane_deflector_sends_the_particles_back)
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 25.0f));
 
     /* 1.25 down from 0.5 crosses the plane at the origin: sent back up as far, as fast */
-    const eng_emitter_t *e = &eng_particles_state(f.engine)->emitters.data[0];
+    const eng_emitter_t *e = &NMO_ARRAY_DATA(eng_emitter_t, &eng_particles_state(f.engine)->emitters)[0];
     ASSERT_EQ(1u, (uint32_t)e->particles.count);
-    const eng_particle_t *p = &e->particles.data[0];
+    const eng_particle_t *p = &NMO_ARRAY_DATA(eng_particle_t, &e->particles)[0];
     ASSERT_FLOAT_EQ(1.25f, p->pos[1], 1e-5f);
     ASSERT_FLOAT_EQ(0.05f, p->dir[1], 1e-6f);
     ASSERT_EQ(1u, (uint32_t)e->impacts.count);
-    ASSERT_FLOAT_EQ(0.0f, e->impacts.data[0].position[1], 1e-6f);
-    ASSERT_FLOAT_EQ(1.0f, e->impacts.data[0].direction[1], 1e-6f);
-    ASSERT_EQ(plane, e->impacts.data[0].object);
+    ASSERT_FLOAT_EQ(0.0f, NMO_ARRAY_DATA(nmo_engine_particle_impact_t, &e->impacts)[0].position[1], 1e-6f);
+    ASSERT_FLOAT_EQ(1.0f, NMO_ARRAY_DATA(nmo_engine_particle_impact_t, &e->impacts)[0].direction[1], 1e-6f);
+    ASSERT_EQ(plane, NMO_ARRAY_DATA(nmo_engine_particle_impact_t, &e->impacts)[0].object);
     fixture_end(&f);
 }
 
@@ -447,7 +447,7 @@ TEST(engine_media, a_sphere_deflector_kills_the_particles_that_hit_it)
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 25.0f));
 
     /* from z -2 to -0.75: through the unit sphere's surface at -1, so it dies */
-    ASSERT_EQ(0u, (uint32_t)eng_particles_state(f.engine)->emitters.data[0].particles.count);
+    ASSERT_EQ(0u, (uint32_t)NMO_ARRAY_DATA(eng_emitter_t, &eng_particles_state(f.engine)->emitters)[0].particles.count);
     fixture_end(&f);
 }
 
@@ -493,7 +493,7 @@ TEST(engine_media, particles_draw_where_their_render_last_emitter_sorts)
     }
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 25.0f));
     ASSERT_EQ(2u, (uint32_t)eng_particles_state(f.engine)->emitters.count);
-    ASSERT_EQ(nearer, eng_particles_state(f.engine)->emitters.data[0].entity);
+    ASSERT_EQ(nearer, NMO_ARRAY_DATA(eng_emitter_t, &eng_particles_state(f.engine)->emitters)[0].entity);
 
     /* each emitter's particles draw as its entity renders: among the transparent objects back to
        front, the far one's first (one pass over the emitters would draw the near one's first) */
@@ -551,10 +551,10 @@ TEST(engine_media, line_cubic_disc_and_cylinder_emitters_place_their_particles)
         fixture_commit(&f, NULL);
         ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
         ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 25.0f));
-        const eng_emitter_t *e = &eng_particles_state(f.engine)->emitters.data[0];
+        const eng_emitter_t *e = &NMO_ARRAY_DATA(eng_emitter_t, &eng_particles_state(f.engine)->emitters)[0];
         ASSERT_EQ(20u, (uint32_t)e->particles.count);
         for (size_t i = 0; i < e->particles.count; i++) {
-            const eng_particle_t *p = &e->particles.data[i];
+            const eng_particle_t *p = &NMO_ARRAY_DATA(eng_particle_t, &e->particles)[i];
             /* where it came out: back by its 25 ms move */
             const float at[3] = {p->pos[0] - p->dir[0] * 25.0f, p->pos[1] - p->dir[1] * 25.0f,
                                  p->pos[2] - p->dir[2] * 25.0f};
@@ -613,8 +613,8 @@ static void observe_particle_frame(engine_fixture_t *f, nmo_object_id_t source, 
     const eng_particles_t *state = eng_particles_state(f->engine);
     ASSERT_NOT_NULL(state);
     ASSERT_EQ(2u, state->emitters.count);
-    const eng_emitter_t *shot = &state->emitters.data[0];
-    const eng_emitter_t *time_point = &state->emitters.data[1];
+    const eng_emitter_t *shot = &NMO_ARRAY_DATA(eng_emitter_t, &state->emitters)[0];
+    const eng_emitter_t *time_point = &NMO_ARRAY_DATA(eng_emitter_t, &state->emitters)[1];
     ASSERT_EQ(source, shot->entity);
     ASSERT_EQ(trail, time_point->entity);
     ASSERT_TRUE(shot->impacts.count > 0);
@@ -622,7 +622,7 @@ static void observe_particle_frame(engine_fixture_t *f, nmo_object_id_t source, 
     ASSERT_TRUE(time_point->trail_started && time_point->particles.count > 0);
 
     /* The zero-delay loop publishes all impacts and ends with the last record. */
-    const nmo_engine_particle_impact_t *last = &shot->impacts.data[shot->impacts.count - 1];
+    const nmo_engine_particle_impact_t *last = &NMO_ARRAY_DATA(nmo_engine_particle_impact_t, &shot->impacts)[shot->impacts.count - 1];
     nmo_engine_particle_impact_t published = {0};
     read_value(f, outputs[0], published.position, sizeof(published.position));
     read_value(f, outputs[1], published.direction, sizeof(published.direction));
@@ -639,12 +639,12 @@ static void observe_particle_frame(engine_fixture_t *f, nmo_object_id_t source, 
     ASSERT_TRUE(far_draw >= 0 && near_draw > far_draw);
     uint64_t hash = UINT64_C(14695981039346656037);
     for (size_t i = 0; i < state->emitters.count; i++) {
-        const eng_emitter_t *e = &state->emitters.data[i];
+        const eng_emitter_t *e = &NMO_ARRAY_DATA(eng_emitter_t, &state->emitters)[i];
         hash = hash_particle_bytes(hash, &e->random, sizeof(e->random));
         hash = hash_particle_bytes(hash, &e->trail_time, sizeof(e->trail_time));
         hash = hash_particle_bytes(hash, e->trail_pos, sizeof(e->trail_pos));
-        hash = hash_particle_bytes(hash, e->particles.data, e->particles.count * sizeof(*e->particles.data));
-        hash = hash_particle_bytes(hash, e->impacts.data, e->impacts.count * sizeof(*e->impacts.data));
+        hash = hash_particle_bytes(hash, e->particles.data, e->particles.count * sizeof(eng_particle_t));
+        hash = hash_particle_bytes(hash, e->impacts.data, e->impacts.count * sizeof(nmo_engine_particle_impact_t));
     }
     const int draws[] = {far_draw, near_draw};
     for (size_t i = 0; i < sizeof(draws) / sizeof(draws[0]); i++) {
@@ -1994,7 +1994,7 @@ TEST(engine_media, a_nonpositive_global_fade_finishes_on_activation)
 static const eng_manager_desc_t *stock_sound_manager(const nmo_engine_t *engine)
 {
     for (size_t i = 0; i < engine->managers.count; i++) {
-        const eng_manager_desc_t *desc = engine->managers.data[i].desc;
+        const eng_manager_desc_t *desc = NMO_ARRAY_DATA(eng_manager_t, &engine->managers)[i].desc;
         if (nmo_guid_equals(desc->guid, NMO_GUID(0xdce135f6, 0))) return desc;
     }
     return NULL;
@@ -2473,7 +2473,7 @@ TEST(engine_media, sound_controls_subscribe_only_to_load_callbacks)
     for (size_t i = 0; i < sizeof(controls) / sizeof(*controls); ++i) {
         int32_t index = eng_map_get(&f.engine->node_map, controls[i]);
         ASSERT_TRUE(index >= 0);
-        const eng_block_entry_t *entry = f.engine->nodes.data[index].block;
+        const eng_block_entry_t *entry = NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[index].block;
         ASSERT_NOT_NULL(entry);
         ASSERT_EQ(NMO_ENGINE_CB_LOAD, entry->callback_mask);
     }
@@ -2511,7 +2511,7 @@ TEST(engine_media, builtin_callback_bodies_update_existing_ports_and_orbit_local
         for (size_t pos = 0; pos < 11; pos++) {
             int32_t pin = eng_map_get(&f.engine->param_map, BLOCK_PIN(&f, orbits[i], pos));
             ASSERT_TRUE(pin >= 0);
-            ASSERT_EQ(pos >= 3 && pos != 8, f.engine->params.data[pin].disabled);
+            ASSERT_EQ(pos >= 3 && pos != 8, NMO_ARRAY_DATA(eng_param_t, &f.engine->params)[pin].disabled);
         }
     }
 
@@ -2524,7 +2524,7 @@ TEST(engine_media, builtin_callback_bodies_update_existing_ports_and_orbit_local
     for (size_t pos = 0; pos < 19; pos++) {
         int32_t out = eng_map_get(&f.engine->param_map, BLOCK_POUT(&f, stats, pos));
         ASSERT_TRUE(out >= 0);
-        ASSERT_EQ(pos != 2 && pos != 7 && pos != 11 && pos != 18, f.engine->params.data[out].disabled);
+        ASSERT_EQ(pos != 2 && pos != 7 && pos != 11 && pos != 18, NMO_ARRAY_DATA(eng_param_t, &f.engine->params)[out].disabled);
     }
 
     nmo_engine_block_t text_block = {f.engine, eng_map_get(&f.engine->node_map, text)};
@@ -2534,7 +2534,7 @@ TEST(engine_media, builtin_callback_bodies_update_existing_ports_and_orbit_local
     for (size_t pos = 6; pos < 9; pos++) {
         int32_t pin = eng_map_get(&f.engine->param_map, BLOCK_PIN(&f, text, pos));
         ASSERT_TRUE(pin >= 0);
-        ASSERT_EQ(pos == 6, f.engine->params.data[pin].disabled);
+        ASSERT_EQ(pos == 6, NMO_ARRAY_DATA(eng_param_t, &f.engine->params)[pin].disabled);
     }
     fixture_end(&f);
 }
@@ -2588,15 +2588,15 @@ TEST(engine_media, stock_settings_update_runtime_control_and_parameter_ports)
     int32_t off = 0, on = 1, result = -1;
     int32_t uv_index = eng_map_get(&f.engine->param_map, uv_id);
     ASSERT_TRUE(uv_index >= 0);
-    int32_t source = f.engine->params.data[uv_index].source;
+    int32_t source = NMO_ARRAY_DATA(eng_param_t, &f.engine->params)[uv_index].source;
     ASSERT_TRUE(source >= 0);
     ASSERT_EQ(NMO_OK, nmo_engine_block_set_local_value(&p, 0, &off, sizeof(off)));
     ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_settings_edited(f.engine, pixel, &result));
     ASSERT_EQ(NMO_ENGINE_BR_OK, result);
-    const eng_node_t *node = &f.engine->nodes.data[p.node];
+    const eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[p.node];
     ASSERT_EQ(4, nmo_engine_block_input_parameter_count(&p));
     ASSERT_TRUE(nmo_guid_equals(CKPGUID_FLOAT, nmo_engine_block_input_parameter_type(&p, 1)));
-    ASSERT_EQ(source, f.engine->params.data[uv_index].source);
+    ASSERT_EQ(source, NMO_ARRAY_DATA(eng_param_t, &f.engine->params)[uv_index].source);
     ASSERT_EQ(0, strcmp(nmo_engine_object_name(f.engine, uv_id), "U"));
     ASSERT_FALSE(nmo_world_has(f.engine->world, old_address));
     eng_param_t *v = eng_node_param(f.engine, node->first_pin, node->pin_count, 2);
@@ -2622,7 +2622,7 @@ TEST(engine_media, stock_settings_update_runtime_control_and_parameter_ports)
     ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_settings_edited(f.engine, loader, &result));
     ASSERT_EQ(NMO_ENGINE_BR_OK, result);
     ASSERT_EQ(2, nmo_engine_block_input_count(&l));
-    nmo_object_id_t kill = eng_node_io(f.engine, &f.engine->nodes.data[l.node], false, 1)->id;
+    nmo_object_id_t kill = eng_node_io(f.engine, &NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[l.node], false, 1)->id;
     ASSERT_EQ(0, strcmp(nmo_engine_object_name(f.engine, kill), "Kill Thread"));
     ASSERT_EQ(NMO_OK, nmo_engine_block_set_local_value(&l, 2, &off, sizeof(off)));
     ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_settings_edited(f.engine, loader, &result));
@@ -2675,7 +2675,7 @@ TEST(engine_media, edited_callbacks_match_copy_outputs_and_string_formats)
     ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_edited(f.engine, copy, &result));
     ASSERT_EQ(NMO_ENGINE_BR_OK, result);
     ASSERT_EQ(2, nmo_engine_block_output_parameter_count(&c));
-    const eng_node_t *copy_node = &f.engine->nodes.data[c.node];
+    const eng_node_t *copy_node = &NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[c.node];
     ASSERT_EQ(first_out, eng_node_param(f.engine, copy_node->first_pout, copy_node->pout_count, 0)->id);
     ASSERT_EQ(0, strcmp(nmo_engine_object_name(f.engine, first_out), "Entity"));
     ASSERT_TRUE(nmo_guid_equals(CKPGUID_3DENTITY, nmo_engine_block_output_parameter_type(&c, 0)));
@@ -2694,7 +2694,7 @@ TEST(engine_media, edited_callbacks_match_copy_outputs_and_string_formats)
     ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_edited(f.engine, string, &result));
     ASSERT_TRUE(f.engine->params.capacity > before);
     ASSERT_EQ(NMO_ENGINE_BR_OK, result);
-    const eng_node_t *string_node = &f.engine->nodes.data[s.node];
+    const eng_node_t *string_node = &NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[s.node];
     ASSERT_EQ(3u, string_node->local_count);
     const char *formats[] = {"%d", "%g", "%s"};
     for (uint32_t i = 0; i < 3; i++) {
@@ -2749,7 +2749,7 @@ TEST(engine_media, modify_component_preserves_retained_ports_and_resets_on_type_
     fixture_commit(&f, NULL);
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
     nmo_engine_block_t b = {f.engine, eng_map_get(&f.engine->node_map, modify)};
-    const eng_node_t *node = &f.engine->nodes.data[b.node];
+    const eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[b.node];
     int32_t result = -1;
     uint32_t flags = 0;
     ASSERT_EQ(NMO_OK, nmo_engine_block_set_local_value(&b, 0, &flags, sizeof(flags)));
@@ -2806,7 +2806,7 @@ TEST(engine_media, material_effect_edits_update_the_owned_source_chain)
     fixture_commit(&f, NULL);
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
     nmo_engine_block_t b = {f.engine, eng_map_get(&f.engine->node_map, material_effect)};
-    const eng_node_t *node = &f.engine->nodes.data[b.node];
+    const eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[b.node];
     int32_t result = -1;
     ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_edited(f.engine, material_effect, &result));
     ASSERT_EQ(NMO_ENGINE_BR_OK, result);
@@ -2815,15 +2815,15 @@ TEST(engine_media, material_effect_edits_update_the_owned_source_chain)
     ASSERT_STR_EQ("TexGen Type", nmo_engine_object_name(f.engine, fifth));
 
     nmo_engine_block_t graph = {f.engine, node->parent};
-    const eng_node_t *parent = &f.engine->nodes.data[graph.node];
+    const eng_node_t *parent = &NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[graph.node];
     ASSERT_TRUE(eng_block_append_parameter(&graph, ENG_PARAM_INPUT, CKPGUID_TEXGENEFFECT, "Shared Effect"));
     ASSERT_TRUE(eng_block_append_parameter(&graph, ENG_PARAM_LOCAL, CKPGUID_TEXGENEFFECT, "Global Effect"));
-    int32_t shared = f.engine->indexes.data[parent->first_pin + parent->pin_count - 1];
-    int32_t local = f.engine->indexes.data[parent->first_local + parent->local_count - 1];
+    int32_t shared = NMO_ARRAY_DATA(int32_t, &f.engine->indexes)[parent->first_pin + parent->pin_count - 1];
+    int32_t local = NMO_ARRAY_DATA(int32_t, &f.engine->indexes)[parent->first_local + parent->local_count - 1];
     int32_t pin = eng_map_get(&f.engine->param_map, fifth);
-    f.engine->params.data[shared].source = local;
-    f.engine->params.data[pin].source = shared;
-    f.engine->params.data[pin].shared = true;
+    NMO_ARRAY_DATA(eng_param_t, &f.engine->params)[shared].source = local;
+    NMO_ARRAY_DATA(eng_param_t, &f.engine->params)[pin].source = shared;
+    NMO_ARRAY_DATA(eng_param_t, &f.engine->params)[pin].shared = true;
     eng_param_t *selector = eng_param_real_source(f.engine, eng_node_param(f.engine, node->first_pin, node->pin_count, 0));
     ASSERT_NOT_NULL(selector);
     const nmo_guid_t types[] = {CKPGUID_TEXGENREFEFFECT, CKPGUID_BUMPMAPPARAM, CKPGUID_LIGHT,
@@ -2834,20 +2834,20 @@ TEST(engine_media, material_effect_edits_update_the_owned_source_chain)
         ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_edited(f.engine, material_effect, &result));
         ASSERT_EQ(NMO_ENGINE_BR_OK, result);
         ASSERT_EQ(fifth, eng_node_param(f.engine, node->first_pin, node->pin_count, 4)->id);
-        ASSERT_TRUE(nmo_guid_equals(types[effect - 2], f.engine->params.data[pin].type));
-        ASSERT_TRUE(nmo_guid_equals(types[effect - 2], f.engine->params.data[shared].type));
-        ASSERT_EQ(local, f.engine->params.data[shared].source); /* source belongs to this graph, not its parent */
-        ASSERT_TRUE(nmo_guid_equals(CKPGUID_TEXGENEFFECT, f.engine->params.data[local].type));
+        ASSERT_TRUE(nmo_guid_equals(types[effect - 2], NMO_ARRAY_DATA(eng_param_t, &f.engine->params)[pin].type));
+        ASSERT_TRUE(nmo_guid_equals(types[effect - 2], NMO_ARRAY_DATA(eng_param_t, &f.engine->params)[shared].type));
+        ASSERT_EQ(local, NMO_ARRAY_DATA(eng_param_t, &f.engine->params)[shared].source); /* source belongs to this graph, not its parent */
+        ASSERT_TRUE(nmo_guid_equals(CKPGUID_TEXGENEFFECT, NMO_ARRAY_DATA(eng_param_t, &f.engine->params)[local].type));
         ASSERT_STR_EQ(names[effect - 2], nmo_engine_object_name(f.engine, fifth));
     }
-    f.engine->params.data[pin].shared = false;
-    f.engine->params.data[pin].source = local;
+    NMO_ARRAY_DATA(eng_param_t, &f.engine->params)[pin].shared = false;
+    NMO_ARRAY_DATA(eng_param_t, &f.engine->params)[pin].source = local;
     int32_t effect = 2;
     ASSERT_EQ(NMO_OK, eng_param_write(f.engine, selector, &effect, sizeof(effect)));
     ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_edited(f.engine, material_effect, &result));
     ASSERT_EQ(NMO_ENGINE_BR_OK, result);
-    ASSERT_TRUE(nmo_guid_equals(CKPGUID_TEXGENREFEFFECT, f.engine->params.data[local].type));
-    ASSERT_STR_EQ("TexGen Params", nmo_engine_object_name(f.engine, f.engine->params.data[local].id));
+    ASSERT_TRUE(nmo_guid_equals(CKPGUID_TEXGENREFEFFECT, NMO_ARRAY_DATA(eng_param_t, &f.engine->params)[local].type));
+    ASSERT_STR_EQ("TexGen Params", nmo_engine_object_name(f.engine, NMO_ARRAY_DATA(eng_param_t, &f.engine->params)[local].id));
 
     char gain_name[] = "Gain";
     int32_t gain = -1, empty = -1;
@@ -2860,9 +2860,9 @@ TEST(engine_media, material_effect_edits_update_the_owned_source_chain)
     ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_edited(f.engine, material_effect, &result));
     ASSERT_EQ(NMO_ENGINE_BR_OK, result);
     ASSERT_EQ(fifth, eng_node_param(f.engine, node->first_pin, node->pin_count, 4)->id);
-    ASSERT_EQ(local, f.engine->params.data[pin].source);
-    ASSERT_TRUE(nmo_guid_equals(CKPGUID_FLOAT, f.engine->params.data[pin].type));
-    ASSERT_TRUE(nmo_guid_equals(CKPGUID_FLOAT, f.engine->params.data[local].type));
+    ASSERT_EQ(local, NMO_ARRAY_DATA(eng_param_t, &f.engine->params)[pin].source);
+    ASSERT_TRUE(nmo_guid_equals(CKPGUID_FLOAT, NMO_ARRAY_DATA(eng_param_t, &f.engine->params)[pin].type));
+    ASSERT_TRUE(nmo_guid_equals(CKPGUID_FLOAT, NMO_ARRAY_DATA(eng_param_t, &f.engine->params)[local].type));
     ASSERT_STR_EQ("Gain", nmo_engine_object_name(f.engine, fifth));
 
     effect = empty;
@@ -2871,7 +2871,7 @@ TEST(engine_media, material_effect_edits_update_the_owned_source_chain)
     ASSERT_EQ(NMO_ENGINE_BR_OK, result);
     ASSERT_EQ(4u, node->pin_count);
     ASSERT_FALSE(nmo_world_has(f.engine->world, fifth));
-    ASSERT_TRUE(nmo_world_has(f.engine->world, f.engine->params.data[local].id));
+    ASSERT_TRUE(nmo_world_has(f.engine->world, NMO_ARRAY_DATA(eng_param_t, &f.engine->params)[local].id));
 
     ASSERT_EQ(NMO_OK, eng_param_write(f.engine, selector, &gain, sizeof(gain)));
     ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_edited(f.engine, material_effect, &result));
@@ -2914,8 +2914,8 @@ TEST(engine_media, builtin_explicit_callback_masks_match_prototypes_by_guid)
     for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
         const eng_block_entry_t *entry = NULL;
         for (size_t j = 0; j < f.engine->blocks.count; j++) {
-            if (nmo_guid_equals(f.engine->blocks.data[j].desc.guid, cases[i].guid)) {
-                entry = &f.engine->blocks.data[j];
+            if (nmo_guid_equals(NMO_ARRAY_DATA(eng_block_entry_t, &f.engine->blocks)[j].desc.guid, cases[i].guid)) {
+                entry = &NMO_ARRAY_DATA(eng_block_entry_t, &f.engine->blocks)[j];
                 break;
             }
         }
@@ -2924,7 +2924,7 @@ TEST(engine_media, builtin_explicit_callback_masks_match_prototypes_by_guid)
         if (i < sizeof(orbits) / sizeof(*orbits)) {
             int32_t index = eng_map_get(&f.engine->node_map, orbits[i]);
             ASSERT_TRUE(index >= 0);
-            ASSERT_TRUE(f.engine->nodes.data[index].block == entry);
+            ASSERT_TRUE(NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[index].block == entry);
             ASSERT_NOT_NULL(entry->desc.callback);
         }
     }
@@ -2939,7 +2939,7 @@ TEST(engine_media, switching_device_providers_clears_published_input_and_audio)
     fixture_commit(&f, NULL);
     const eng_manager_desc_t *input = NULL, *sound = NULL;
     for (size_t i = 0; i < f.engine->managers.count; i++) {
-        const eng_manager_desc_t *desc = f.engine->managers.data[i].desc;
+        const eng_manager_desc_t *desc = NMO_ARRAY_DATA(eng_manager_t, &f.engine->managers)[i].desc;
         if (nmo_guid_equals(desc->guid, NMO_GUID(0xf787c904, 0))) input = desc;
         if (nmo_guid_equals(desc->guid, NMO_GUID(0xdce135f6, 0))) sound = desc;
     }

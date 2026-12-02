@@ -54,11 +54,11 @@ typedef struct eng_received {
 
 /* CKMessageManager */
 typedef struct eng_messages {
-    ENG_VEC(nmo_engine_message_t *) sent; /* this frame */
-    ENG_VEC(eng_wait_t) waits;
-    ENG_VEC(eng_received_t) received;
+    nmo_array_t /* nmo_engine_message_t * */ sent; /* this frame */
+    nmo_array_t /* eng_wait_t */ waits;
+    nmo_array_t /* eng_received_t */ received;
     nmo_array_t listeners;               /* BeObject retention counts, including scriptless objects */
-    ENG_VEC(char *) names;       /* the message types, by type */
+    nmo_array_t /* char * */ names;       /* the message types, by type */
     nmo_engine_message_t *live;
     bool dispatching;
 } eng_messages_t;

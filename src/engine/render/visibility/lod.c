@@ -26,15 +26,16 @@ typedef struct lod_fade {
 typedef struct lod_state {
     bool active, build_normals;
     float factor;
-    ENG_VEC(nmo_object_id_t) entities; /* the entities with the render callbacks */
-    ENG_VEC(lod_fade_t) fades;
+    nmo_array_t /* nmo_object_id_t */ entities; /* the entities with the render callbacks */
+    nmo_array_t /* lod_fade_t */ fades;
 } lod_state_t;
 
 static void lod_destroy(nmo_engine_t *engine, void *state)
 {
+    (void)engine;
     lod_state_t *lod = (lod_state_t *)state;
-    eng_storage_free(engine->world_allocator, lod->entities.data);
-    eng_storage_free(engine->world_allocator, lod->fades.data);
+    nmo_array_dispose(&lod->entities);
+    nmo_array_dispose(&lod->fades);
 }
 
 static void lod_pre_process(nmo_engine_t *engine, void *state);
@@ -57,7 +58,7 @@ static const eng_manager_desc_t lod_manager = {
 static int32_t lod_attribute(const nmo_engine_t *engine)
 {
     for (size_t t = 0; t < engine->attributes.types.count; t++) {
-        const eng_attribute_type_t *type = &engine->attributes.types.data[t];
+        const eng_attribute_type_t *type = &NMO_ARRAY_DATA(eng_attribute_type_t, &engine->attributes.types)[t];
         if (type->present && type->name != NULL && strcmp(type->name, "LOD Object") == 0) {
             return (int32_t)t;
         }
@@ -127,7 +128,7 @@ static void lod_set_object(nmo_engine_t *engine, lod_state_t *lod, nmo_object_id
         return;
     }
     lod_fade_t *fade = NULL;
-    if (!ENG_RUNTIME_PUSH(engine, lod->fades, fade)) {
+    if (!NMO_ARRAY_PUSH(&lod->fades, engine->world_allocator, fade)) {
         return;
     }
     size_t draw_count = 0;
@@ -192,7 +193,7 @@ static void lod_post_render(nmo_engine_t *engine, nmo_object_id_t entity, int32_
     (void)transparent;
     lod_state_t *lod = (lod_state_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_LOD);
     for (size_t i = 0; lod != NULL && i < lod->fades.count; i++) {
-        lod_fade_t *fade = &lod->fades.data[i];
+        lod_fade_t *fade = &NMO_ARRAY_DATA(lod_fade_t, &lod->fades)[i];
         if (fade->entity != entity) {
             continue;
         }
@@ -208,7 +209,7 @@ static void lod_post_render(nmo_engine_t *engine, nmo_object_id_t entity, int32_
                 draw->fade_alpha = fade->alpha;
             }
         }
-        lod->fades.data[i] = lod->fades.data[--lod->fades.count];
+        NMO_ARRAY_DATA(lod_fade_t, &lod->fades)[i] = NMO_ARRAY_DATA(lod_fade_t, &lod->fades)[--lod->fades.count];
         return;
     }
 }
@@ -219,12 +220,12 @@ static void lod_attach(nmo_engine_t *engine, lod_state_t *lod, nmo_object_id_t e
     eng_entity_callback_t post = {entity, ENG_ENTITY_POST_RENDER, lod_post_render, -1, false, NULL};
     if (on) {
         for (size_t i = 0; i < lod->entities.count; i++) {
-            if (lod->entities.data[i] == entity) {
+            if (NMO_ARRAY_DATA(nmo_object_id_t, &lod->entities)[i] == entity) {
                 return;
             }
         }
         nmo_object_id_t *slot = NULL;
-        if (ENG_RUNTIME_PUSH(engine, lod->entities, slot)) {
+        if (NMO_ARRAY_PUSH(&lod->entities, engine->world_allocator, slot)) {
             *slot = entity;
             eng_add_entity_callback(engine, &pre);
             eng_add_entity_callback(engine, &post);
@@ -246,7 +247,7 @@ static void lod_attach_all(nmo_engine_t *engine, lod_state_t *lod, bool on)
     int32_t type = lod_attribute(engine);
     if (!on) {
         for (size_t i = 0; i < lod->entities.count; i++) {
-            lod_attach(engine, lod, lod->entities.data[i], false);
+            lod_attach(engine, lod, NMO_ARRAY_DATA(nmo_object_id_t, &lod->entities)[i], false);
         }
         lod->entities.count = 0;
         return;

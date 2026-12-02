@@ -22,7 +22,7 @@ eng_param_t *eng_param_real_source(nmo_engine_t *engine, eng_param_t *param)
         if (param->source < 0 || steps > engine->params.count) {
             return NULL;
         }
-        param = &engine->params.data[param->source];
+        param = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[param->source];
     }
     if (param != NULL && param->array_value && eng_destroyed(engine, param->id)) return NULL;
     return param;
@@ -31,7 +31,7 @@ eng_param_t *eng_param_real_source(nmo_engine_t *engine, eng_param_t *param)
 void eng_param_update(nmo_engine_t *engine, eng_param_t *param)
 {
     if (param != NULL && param->operation >= 0) {
-        eng_operation_run(engine, &engine->operations.data[param->operation]);
+        eng_operation_run(engine, &NMO_ARRAY_DATA(eng_operation_t, &engine->operations)[param->operation]);
     }
 }
 
@@ -63,7 +63,7 @@ void eng_remap_object_outputs(nmo_engine_t *engine, nmo_object_id_t from, nmo_ob
 {
     if (from == 0 || to == 0 || from == to) return;
     for (size_t i = 0; i < engine->params.count; i++) {
-        eng_param_t *param = &engine->params.data[i];
+        eng_param_t *param = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[i];
         if (param->kind == ENG_PARAM_OUTPUT && !eng_destroyed(engine, param->id)) {
             remap_object_value(engine, param, from, to, class_id);
         }
@@ -82,8 +82,8 @@ eng_param_t *eng_live_value_parameter(const nmo_engine_t *engine, nmo_object_id_
 {
     if (id == 0 || eng_destroyed(engine, id)) return NULL;
     int32_t index = eng_map_get(&engine->param_map, id);
-    if (index < 0 || engine->params.data[index].kind == ENG_PARAM_INPUT) return NULL;
-    return &engine->params.data[index];
+    if (index < 0 || NMO_ARRAY_DATA(eng_param_t, &engine->params)[index].kind == ENG_PARAM_INPUT) return NULL;
+    return &NMO_ARRAY_DATA(eng_param_t, &engine->params)[index];
 }
 
 /* CKParameter::CheckPostDeletion updates the buffer directly. An output's
@@ -109,7 +109,7 @@ static void clear_dead_object_values(nmo_engine_t *engine, const nmo_type_descri
 static nmo_engine_param_delete_hooks_t *parameter_delete_hooks(const nmo_engine_t *engine, nmo_guid_t type)
 {
     for (size_t i = 0; i < engine->param_delete_hooks.count; i++) {
-        nmo_engine_param_delete_hooks_t *hooks = &engine->param_delete_hooks.data[i];
+        nmo_engine_param_delete_hooks_t *hooks = &NMO_ARRAY_DATA(nmo_engine_param_delete_hooks_t, &engine->param_delete_hooks)[i];
         if (nmo_guid_equals(hooks->type, type)) return hooks;
     }
     return NULL;
@@ -121,7 +121,7 @@ void eng_retire_parameter_type(const nmo_type_descriptor_t *type, void *user_dat
 {
     nmo_engine_t *engine = user_data;
     for (size_t i = 0; i < engine->params.count; i++) {
-        eng_param_t *param = &engine->params.data[i];
+        eng_param_t *param = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[i];
         if (param->type_desc == type) {
             param->type_desc = NULL;
             param->type = NMO_GUID_NULL;
@@ -136,7 +136,7 @@ void eng_retire_parameter_type(const nmo_type_descriptor_t *type, void *user_dat
     }
     nmo_engine_param_delete_hooks_t *entry = parameter_delete_hooks(engine, type->guid);
     if (entry != NULL) {
-        *entry = engine->param_delete_hooks.data[--engine->param_delete_hooks.count];
+        *entry = NMO_ARRAY_DATA(nmo_engine_param_delete_hooks_t, &engine->param_delete_hooks)[--engine->param_delete_hooks.count];
     }
     eng_retire_array_parameter_type(engine, type->guid);
     engine->op_lookups.count = 0;
@@ -161,7 +161,7 @@ nmo_status_t nmo_engine_register_param_delete_hooks(nmo_engine_t *engine,
     if (engine->started || engine->ending) return NMO_ERR_INVALID_STATE;
     if (nmo_type_registry_find_by_guid(engine->types, hooks->type) == NULL) return NMO_ERR_NOT_FOUND;
     nmo_engine_param_delete_hooks_t *registered = parameter_delete_hooks(engine, hooks->type);
-    if (registered == NULL && !ENG_RUNTIME_PUSH(engine, engine->param_delete_hooks, registered)) return NMO_ERR_NOMEM;
+    if (registered == NULL && !NMO_ARRAY_PUSH(&engine->param_delete_hooks, engine->world_allocator, registered)) return NMO_ERR_NOMEM;
     *registered = *hooks;
     return NMO_OK;
 }
@@ -214,22 +214,9 @@ bool eng_reserve_parameter_retirements(nmo_engine_t *engine, size_t additional)
 {
     if (additional == 0) return true;
     eng_dynamic_t *dynamic = &engine->dynamic;
-    if (additional > SIZE_MAX / sizeof(*dynamic->retired_values.data) - dynamic->retired_values.count) return false;
-    size_t needed = dynamic->retired_values.count + additional;
-    if (needed <= dynamic->retired_values.capacity) return true;
-    size_t capacity = needed < 16 ? 16 : needed;
-    if (dynamic->retired_values.capacity <= SIZE_MAX / sizeof(*dynamic->retired_values.data) / 2u &&
-        capacity < dynamic->retired_values.capacity * 2u) capacity = dynamic->retired_values.capacity * 2u;
-    eng_retired_parameter_value_t *data = nmo_alloc(engine->world_allocator,
-        capacity * sizeof(*data), _Alignof(eng_retired_parameter_value_t));
-    if (data == NULL) return false;
-    if (dynamic->retired_values.count != 0) {
-        memcpy(data, dynamic->retired_values.data, dynamic->retired_values.count * sizeof(*data));
-    }
-    nmo_free(engine->world_allocator, dynamic->retired_values.data);
-    dynamic->retired_values.data = data;
-    dynamic->retired_values.capacity = capacity;
-    return true;
+    if (additional > SIZE_MAX / sizeof(eng_retired_parameter_value_t) - dynamic->retired_values.count) return false;
+    return NMO_ARRAY_RESERVE(eng_retired_parameter_value_t, &dynamic->retired_values,
+                             dynamic->retired_values.count + additional, engine->world_allocator);
 }
 
 void eng_retire_parameter_storage(nmo_engine_t *engine, nmo_guid_t type, uint8_t *data, size_t size,
@@ -237,7 +224,7 @@ void eng_retire_parameter_storage(nmo_engine_t *engine, nmo_guid_t type, uint8_t
 {
     if (eng_defer_parameter_retirement(engine, type, temporary)) {
         size_t index = engine->dynamic.retired_values.count++;
-        engine->dynamic.retired_values.data[index] = (eng_retired_parameter_value_t){
+        NMO_ARRAY_DATA(eng_retired_parameter_value_t, &engine->dynamic.retired_values)[index] = (eng_retired_parameter_value_t){
             .type = type, .data = data, .size = size, .temporary = temporary};
         return;
     }
@@ -250,7 +237,7 @@ void eng_notify_parameter_delete(nmo_engine_t *engine, nmo_object_id_t id)
     if (engine->param_delete_hooks.count == 0) return;
     int32_t index = eng_map_get(&engine->param_map, id);
     if (index < 0) return;
-    eng_param_t *param = &engine->params.data[index];
+    eng_param_t *param = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[index];
     if (param->kind == ENG_PARAM_INPUT || param->delete_notified) return;
     const nmo_engine_param_delete_hooks_t *hooks = parameter_delete_hooks(engine, param->type);
     if (hooks == NULL || hooks->delete_value == NULL) return;
@@ -261,16 +248,16 @@ void eng_notify_parameter_delete(nmo_engine_t *engine, nmo_object_id_t id)
 void eng_prune_deleted_parameter_refs(nmo_engine_t *engine)
 {
     for (size_t i = 0; i < engine->params.count; i++) {
-        eng_param_t *param = &engine->params.data[i];
+        eng_param_t *param = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[i];
         if (param->id == 0 || eng_destroyed(engine, param->id)) continue;
         if (param->source >= 0 &&
-            eng_destroyed(engine, engine->params.data[param->source].id)) {
+            eng_destroyed(engine, NMO_ARRAY_DATA(eng_param_t, &engine->params)[param->source].id)) {
             param->source = -1;
         }
         uint32_t kept = 0;
         for (uint32_t j = 0; j < param->destination_count; j++) {
             int32_t target = *eng_index(engine, param->first_destination + j);
-            if (target >= 0 && !eng_destroyed(engine, engine->params.data[target].id)) {
+            if (target >= 0 && !eng_destroyed(engine, NMO_ARRAY_DATA(eng_param_t, &engine->params)[target].id)) {
                 *eng_index(engine, param->first_destination + kept++) = target;
             }
         }
@@ -397,9 +384,9 @@ static nmo_status_t eng_param_data_changed(nmo_engine_t *engine, eng_param_t *pa
             depth--;
             continue;
         }
-        int32_t index = engine->indexes.data[source->first_destination + frame->next++];
+        int32_t index = NMO_ARRAY_DATA(int32_t, &engine->indexes)[source->first_destination + frame->next++];
         if (index < 0 || (size_t)index >= engine->params.count) continue;
-        eng_param_t *dest = &engine->params.data[index];
+        eng_param_t *dest = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[index];
         bool forward = dest->kind == ENG_PARAM_OUTPUT && dest->destination_count != 0;
         if (forward) {
             size_t ancestor = 0;
@@ -552,7 +539,7 @@ static void eng_note_missing_operation(nmo_engine_t *engine, nmo_guid_t operatio
                                        nmo_guid_t input1, nmo_guid_t input2)
 {
     for (size_t i = 0; i < engine->missing_operations.count; i++) {
-        nmo_engine_missing_operation_t *known = &engine->missing_operations.data[i];
+        nmo_engine_missing_operation_t *known = &NMO_ARRAY_DATA(nmo_engine_missing_operation_t, &engine->missing_operations)[i];
         if (nmo_guid_equals(known->operation, operation) && nmo_guid_equals(known->result, result) &&
             nmo_guid_equals(known->input1, input1) && nmo_guid_equals(known->input2, input2)) {
             known->count++;
@@ -560,7 +547,7 @@ static void eng_note_missing_operation(nmo_engine_t *engine, nmo_guid_t operatio
         }
     }
     nmo_engine_missing_operation_t *slot = NULL;
-    if (!ENG_RUNTIME_PUSH(engine, engine->missing_operations, slot)) {
+    if (!NMO_ARRAY_PUSH(&engine->missing_operations, engine->world_allocator, slot)) {
         return;
     }
     *slot = (nmo_engine_missing_operation_t){operation, result, input1, input2,
@@ -582,7 +569,6 @@ typedef struct eng_type_triple {
 } eng_type_triple_t;
 
 /* The type triples a lookup found nothing for: a triple fails the same way each time */
-typedef ENG_VEC(eng_type_triple_t) eng_type_triples_t;
 
 /*
  * CKParameterManager::GetOperationFunction: the function registered for
@@ -592,11 +578,12 @@ typedef ENG_VEC(eng_type_triple_t) eng_type_triples_t;
  */
 static bool eng_operation_lookup(nmo_engine_t *engine, nmo_guid_t guid,
                                  const nmo_type_descriptor_t *tr, const nmo_type_descriptor_t *t1,
-                                 const nmo_type_descriptor_t *t2, eng_type_triples_t *failed,
+                                 const nmo_type_descriptor_t *t2, nmo_array_t *failed,
                                  eng_op_lookup_t *found)
 {
+    const eng_type_triple_t *triples = NMO_ARRAY_DATA(eng_type_triple_t, failed);
     for (size_t i = 0; i < failed->count; i++) {
-        const eng_type_triple_t *known = &failed->data[i];
+        const eng_type_triple_t *known = &triples[i];
         if (known->tr == tr && known->t1 == t1 && known->t2 == t2) {
             return false;
         }
@@ -622,7 +609,7 @@ static bool eng_operation_lookup(nmo_engine_t *engine, nmo_guid_t guid,
         }
     }
     eng_type_triple_t *slot = NULL;
-    if (ENG_STORAGE_PUSH(engine->host_allocator, *failed, slot)) {
+    if (NMO_ARRAY_PUSH(failed, engine->host_allocator, slot)) {
         *slot = (eng_type_triple_t){tr, t1, t2};
     }
     return false;
@@ -642,22 +629,22 @@ static eng_op_lookup_t eng_operation_find(nmo_engine_t *engine, nmo_guid_t guid,
     eng_op_lookup_t found = {guid, t1, t2, tr, NULL, NULL, false};
     if (tr == NULL || engine->operations_registry == NULL) return found;
     for (size_t i = 0; i < engine->op_lookups.count; i++) {
-        const eng_op_lookup_t *known = &engine->op_lookups.data[i];
+        const eng_op_lookup_t *known = &NMO_ARRAY_DATA(eng_op_lookup_t, &engine->op_lookups)[i];
         if (known->t1 == t1 && known->t2 == t2 && known->tr == tr &&
             nmo_guid_equals(known->guid, guid)) {
             return *known;
         }
     }
-    eng_type_triples_t failed = {0};
+    nmo_array_t /* eng_type_triple_t */ failed = {0};
     if (!eng_operation_lookup(engine, guid, tr, t1, t2, &failed, &found) && t2 != NULL) {
         found.swap = eng_operation_lookup(engine, guid, tr, t2, t1, &failed, &found);
     }
-    nmo_free(engine->host_allocator, failed.data);
+    nmo_array_dispose(&failed);
     if (found.builtin == NULL && found.cell == NULL) {
         found.builtin = engine->builtin_operations->find_text(guid, out->type, eng_type_guid(t1), eng_type_guid(t2));
     }
     eng_op_lookup_t *known = NULL;
-    if (ENG_RUNTIME_PUSH(engine, engine->op_lookups, known)) {
+    if (NMO_ARRAY_PUSH(&engine->op_lookups, engine->world_allocator, known)) {
         *known = found;
     }
     /* A nested operand update can grow the lookup cache. */
@@ -897,9 +884,9 @@ nmo_status_t eng_operation_run(nmo_engine_t *engine, eng_operation_t *op)
         return NMO_ERR_INVALID_STATE;
     }
     op->running = true;
-    eng_param_t *in1 = op->in1 >= 0 ? &engine->params.data[op->in1] : NULL;
-    eng_param_t *in2 = op->in2 >= 0 ? &engine->params.data[op->in2] : NULL;
-    eng_param_t *out = op->out >= 0 ? &engine->params.data[op->out] : NULL;
+    eng_param_t *in1 = op->in1 >= 0 ? &NMO_ARRAY_DATA(eng_param_t, &engine->params)[op->in1] : NULL;
+    eng_param_t *in2 = op->in2 >= 0 ? &NMO_ARRAY_DATA(eng_param_t, &engine->params)[op->in2] : NULL;
+    eng_param_t *out = op->out >= 0 ? &NMO_ARRAY_DATA(eng_param_t, &engine->params)[op->out] : NULL;
     nmo_status_t status = eng_operation_execute(engine, op->guid, in1, in2, out, true);
     op->running = false;
     eng_emit(engine, NMO_ENGINE_EVENT_OPERATION, -1, op->id, (int32_t)status);

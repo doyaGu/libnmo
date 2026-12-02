@@ -19,34 +19,36 @@ visuals_t *eng_visuals_state(nmo_engine_t *engine)
     return (visuals_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_VISUALS);
 }
 
-static void node_drawn(nmo_engine_t *engine, node_list_t *list, int32_t node, bool drawn)
+static void node_drawn(nmo_engine_t *engine, nmo_array_t *list, int32_t node, bool drawn)
 {
+    int32_t *nodes = NMO_ARRAY_DATA(int32_t, list);
     for (size_t i = 0; i < list->count; i++) {
-        if (list->data[i] == node) {
+        if (nodes[i] == node) {
             if (!drawn) {
-                list->data[i] = list->data[--list->count];
+                nodes[i] = nodes[--list->count];
             }
             return;
         }
     }
     int32_t *slot = NULL;
-    if (drawn && ENG_RUNTIME_PUSH(engine, *list, slot)) {
+    if (drawn && NMO_ARRAY_PUSH(list, engine->world_allocator, slot)) {
         *slot = node;
     }
 }
 
-static void callback_drawn(nmo_engine_t *engine, callback_list_t *list, int32_t node, nmo_object_id_t target, bool drawn)
+static void callback_drawn(nmo_engine_t *engine, nmo_array_t *list, int32_t node, nmo_object_id_t target, bool drawn)
 {
+    visuals_callback_t *callbacks = NMO_ARRAY_DATA(visuals_callback_t, list);
     for (size_t i = 0; i < list->count; i++) {
-        if (list->data[i].node == node && list->data[i].target == target) {
+        if (callbacks[i].node == node && callbacks[i].target == target) {
             if (!drawn) {
-                list->data[i] = list->data[--list->count];
+                callbacks[i] = callbacks[--list->count];
             }
             return;
         }
     }
     visuals_callback_t *slot = NULL;
-    if (drawn && ENG_RUNTIME_PUSH(engine, *list, slot)) {
+    if (drawn && NMO_ARRAY_PUSH(list, engine->world_allocator, slot)) {
         slot->node = node;
         slot->target = target;
     }
@@ -111,11 +113,11 @@ void nmo_engine_block_show_background_blur(nmo_engine_block_t *block, bool drawn
 bool eng_visuals_request_pass(nmo_engine_t *engine, const visuals_pass_request_t *request)
 {
     visuals_t *visuals = eng_visuals_state(engine);
-    if (visuals->passes.count > 0 && visuals->passes.data[0].frame != engine->frame) {
+    if (visuals->passes.count > 0 && NMO_ARRAY_DATA(struct visuals_pass_request, &visuals->passes)[0].frame != engine->frame) {
         visuals->passes.count = 0; /* asked in a frame no render followed */
     }
     visuals_pass_request_t *slot = NULL;
-    if (!ENG_RUNTIME_PUSH(engine, visuals->passes, slot)) {
+    if (!NMO_ARRAY_PUSH(&visuals->passes, engine->world_allocator, slot)) {
         return false;
     }
     *slot = *request;
@@ -129,7 +131,7 @@ static void visuals_render(nmo_engine_t *engine, void *state, eng_render_stage_t
     visuals_t *visuals = (visuals_t *)state;
     if (stage == ENG_RENDER_PASSES) {
         for (size_t i = 0; i < visuals->passes.count; i++) {
-            visuals_pass_request_t request = visuals->passes.data[i];
+            visuals_pass_request_t request = NMO_ARRAY_DATA(struct visuals_pass_request, &visuals->passes)[i];
             if (request.shadow) {
                 eng_visuals_shadow_caster_pass(engine, request.node);
             } else {
@@ -141,19 +143,19 @@ static void visuals_render(nmo_engine_t *engine, void *state, eng_render_stage_t
     }
     if (stage == ENG_RENDER_PRE) {
         for (size_t i = 0; i < visuals->global_blurs.count; i++) {
-            eng_visuals_draw_global_blur(engine, visuals->global_blurs.data[i], args->width, args->height);
+            eng_visuals_draw_global_blur(engine, NMO_ARRAY_DATA(int32_t, &visuals->global_blurs)[i], args->width, args->height);
         }
         return;
     }
     if (stage == ENG_RENDER_SCENE) {
         for (size_t i = 0; i < visuals->curves.count; i++) {
-            eng_visuals_draw_curve(engine, &visuals->curves.data[i], args);
+            eng_visuals_draw_curve(engine, &NMO_ARRAY_DATA(visuals_callback_t, &visuals->curves)[i], args);
         }
         for (size_t i = 0; i < visuals->marks.count; i++) {
-            eng_visuals_draw_marks(engine, &visuals->marks.data[i], false);
+            eng_visuals_draw_marks(engine, &NMO_ARRAY_DATA(visuals_callback_t, &visuals->marks)[i], false);
         }
         for (size_t i = 0; i < visuals->infos.count; i++) {
-            eng_visuals_draw_info(engine, visuals->infos.data[i].node);
+            eng_visuals_draw_info(engine, NMO_ARRAY_DATA(visuals_callback_t, &visuals->infos)[i].node);
         }
         if (!args->pass) { /* temporary callbacks, the frame's */
             visuals->curves.count = 0;
@@ -162,12 +164,12 @@ static void visuals_render(nmo_engine_t *engine, void *state, eng_render_stage_t
         }
     } else if (stage == ENG_RENDER_OVERLAY) {
         for (size_t i = 0; i < visuals->scores.count; i++) {
-            eng_visuals_draw_score(engine, visuals->scores.data[i], args->width, args->height);
+            eng_visuals_draw_score(engine, NMO_ARRAY_DATA(int32_t, &visuals->scores)[i], args->width, args->height);
         }
     } else if (stage == ENG_RENDER_POST) {
         eng_visuals_draw_filters(engine, visuals, args->width, args->height);
         for (size_t i = 0; i < visuals->bars.count; i++) {
-            eng_visuals_draw_bar(engine, visuals->bars.data[i], args->width, args->height);
+            eng_visuals_draw_bar(engine, NMO_ARRAY_DATA(int32_t, &visuals->bars)[i], args->width, args->height);
         }
     }
 }
@@ -181,8 +183,8 @@ static void visuals_destroy(nmo_engine_t *engine, void *state)
     eng_storage_free(engine->world_allocator, ((visuals_t *)state)->infos.data);
     eng_storage_free(engine->world_allocator, ((visuals_t *)state)->shadows.data);
     for (size_t i = 0; i < ((visuals_t *)state)->mark_systems.count; i++) {
-        eng_storage_free(engine->world_allocator, ((visuals_t *)state)->mark_systems.data[i].pool);
-        eng_storage_free(engine->world_allocator, ((visuals_t *)state)->mark_systems.data[i].lists.data);
+        eng_storage_free(engine->world_allocator, NMO_ARRAY_DATA(visuals_marks_t, &((visuals_t *)state)->mark_systems)[i].pool);
+        eng_storage_free(engine->world_allocator, NMO_ARRAY_DATA(visuals_marks_t, &((visuals_t *)state)->mark_systems)[i].lists.data);
     }
     eng_storage_free(engine->world_allocator, ((visuals_t *)state)->mark_systems.data);
     eng_storage_free(engine->world_allocator, ((visuals_t *)state)->marks.data);

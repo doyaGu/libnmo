@@ -8,13 +8,13 @@ static visuals_shadow_t *simple_shadow(nmo_engine_t *engine, int32_t node)
 {
     visuals_t *visuals = eng_visuals_state(engine);
     for (size_t i = 0; i < visuals->shadows.count; i++) {
-        if (visuals->shadows.data[i].node == node) {
-            return &visuals->shadows.data[i];
+        if (NMO_ARRAY_DATA(struct visuals_shadow, &visuals->shadows)[i].node == node) {
+            return &NMO_ARRAY_DATA(struct visuals_shadow, &visuals->shadows)[i];
         }
     }
     visuals_shadow_t *shadow = NULL;
     nmo_object_id_t material = eng_floor_shadow_material(engine, "SimpleShadow Material");
-    if (material == 0 || !ENG_RUNTIME_PUSH(engine, visuals->shadows, shadow)) {
+    if (material == 0 || !NMO_ARRAY_PUSH(&visuals->shadows, engine->world_allocator, shadow)) {
         return NULL;
     }
     memset(shadow, 0, sizeof(*shadow));
@@ -331,12 +331,12 @@ static visuals_blur_t *motion_blur(nmo_engine_t *engine, int32_t node)
 {
     visuals_t *visuals = eng_visuals_state(engine);
     for (size_t i = 0; i < visuals->blurs.count; i++) {
-        if (visuals->blurs.data[i].node == node) {
-            return &visuals->blurs.data[i];
+        if (NMO_ARRAY_DATA(struct visuals_blur, &visuals->blurs)[i].node == node) {
+            return &NMO_ARRAY_DATA(struct visuals_blur, &visuals->blurs)[i];
         }
     }
     visuals_blur_t *blur = NULL;
-    if (!ENG_RUNTIME_PUSH(engine, visuals->blurs, blur)) {
+    if (!NMO_ARRAY_PUSH(&visuals->blurs, engine->world_allocator, blur)) {
         return NULL;
     }
     memset(blur, 0, sizeof(*blur));

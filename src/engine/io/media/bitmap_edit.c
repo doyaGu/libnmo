@@ -189,7 +189,7 @@ bool nmo_engine_bitmap_copy_mipmap(nmo_engine_t *engine, nmo_object_id_t id, siz
     if (image == NULL || image->width != width || image->height != height) return false;
     eng_texture_t *texture = eng_texture(engine, id);
     if (texture == NULL) return false;
-    eng_surface_t *level = level_index < texture->levels.count ? &texture->levels.data[level_index] : NULL;
+    eng_surface_t *level = level_index < texture->levels.count ? &NMO_ARRAY_DATA(eng_surface_t, &texture->levels)[level_index] : NULL;
     if (level != NULL && level->rgba != NULL) {
         if (level->width != width || level->height != height) return false;
         memcpy(level->rgba, image->rgba, (size_t)level->width * (size_t)level->height * 4u);

@@ -26,7 +26,7 @@
 
 typedef struct eng_materials {
     nmo_component_id_t texgen_cid;
-    ENG_VEC(eng_effect_port_t) custom_effect_ports;
+    nmo_array_t /* eng_effect_port_t */ custom_effect_ports;
 } eng_materials_t;
 
 static inline eng_materials_t *materials_state(const nmo_engine_t *engine)
@@ -53,7 +53,7 @@ const eng_effect_port_t *eng_material_effect_port(const nmo_engine_t *engine, in
     const eng_materials_t *materials = materials_state(engine);
     if (materials == NULL) return NULL;
     size_t custom = (size_t)index - builtin_count;
-    return custom < materials->custom_effect_ports.count ? &materials->custom_effect_ports.data[custom] : NULL;
+    return custom < materials->custom_effect_ports.count ? &NMO_ARRAY_DATA(eng_effect_port_t, &materials->custom_effect_ports)[custom] : NULL;
 }
 
 nmo_status_t nmo_engine_register_material_effect_port(nmo_engine_t *engine, nmo_guid_t type,
@@ -69,7 +69,7 @@ nmo_status_t nmo_engine_register_material_effect_port(nmo_engine_t *engine, nmo_
     char *copy = !nmo_guid_is_null(type) ? eng_storage_strdup(engine->world_allocator, name) : NULL;
     if (!nmo_guid_is_null(type) && copy == NULL) return NMO_ERR_NOMEM;
     eng_effect_port_t *slot = NULL;
-    if (!ENG_RUNTIME_PUSH(engine, materials->custom_effect_ports, slot)) {
+    if (!NMO_ARRAY_PUSH(&materials->custom_effect_ports, engine->world_allocator, slot)) {
         eng_storage_free(engine->world_allocator, copy);
         return NMO_ERR_NOMEM;
     }
@@ -394,9 +394,9 @@ static void free_materials(nmo_engine_t *engine, void *manager_state)
     eng_materials_t *materials = (eng_materials_t *)manager_state;
     if (materials == NULL) return;
     for (size_t i = 0; i < materials->custom_effect_ports.count; i++) {
-        eng_storage_free(engine->world_allocator, (char *)materials->custom_effect_ports.data[i].name);
+        eng_storage_free(engine->world_allocator, (char *)NMO_ARRAY_DATA(eng_effect_port_t, &materials->custom_effect_ports)[i].name);
     }
-    eng_storage_free(engine->world_allocator, materials->custom_effect_ports.data);
+    nmo_array_dispose(&materials->custom_effect_ports);
 }
 
 const eng_manager_desc_t eng_materials_desc = {

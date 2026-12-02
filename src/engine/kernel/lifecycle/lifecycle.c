@@ -6,8 +6,8 @@ void eng_lifecycle_notify(nmo_engine_t *engine, uint32_t message)
     size_t count = engine->nodes.count;
     for (size_t i = 0; i < count &&
          (!engine->shutdown_requested || message == NMO_ENGINE_MSG_POSTSAVE); i++) {
-        if (engine->nodes.data[i].uses_function && engine->nodes.data[i].owner != 0 &&
-            !eng_destroyed(engine, engine->nodes.data[i].id)) {
+        if (NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[i].uses_function && NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[i].owner != 0 &&
+            !eng_destroyed(engine, NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[i].id)) {
             eng_block_callback(engine, (int32_t)i, message);
         }
     }

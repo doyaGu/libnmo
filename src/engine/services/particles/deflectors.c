@@ -156,7 +156,7 @@ static void deflect(nmo_engine_t *engine, eng_emitter_t *e, const nmo_engine_par
     }
     if (in->deflectors & NMO_ENGINE_PARTICLE_DEFLECT_IMPACTS) {
         nmo_engine_particle_impact_t *impact = NULL;
-        if (ENG_RUNTIME_PUSH(engine, e->impacts, impact)) {
+        if (NMO_ARRAY_PUSH(&e->impacts, engine->world_allocator, impact)) {
             memcpy(impact->position, point, sizeof(impact->position));
             memcpy(impact->direction, normal, sizeof(impact->direction));
             impact->object = object;
@@ -204,7 +204,7 @@ static void manage_deflectors(nmo_engine_t *engine, eng_emitter_t *e, const nmo_
         float inv_dt = 1.0f / dt;
         bool sent = false;
         for (size_t i = 0; i < e->particles.count;) {
-            eng_particle_t *p = &e->particles.data[i];
+            eng_particle_t *p = &NMO_ARRAY_DATA(eng_particle_t, &e->particles)[i];
             const float olddir[3] = {p->dt * p->dir[0], p->dt * p->dir[1], p->dt * p->dir[2]};
             const float prev[3] = {p->pos[0] - olddir[0], p->pos[1] - olddir[1], p->pos[2] - olddir[2]};
             float point[3], normal[3], uv[2] = {0.0f, 0.0f};
@@ -221,7 +221,7 @@ static void manage_deflectors(nmo_engine_t *engine, eng_emitter_t *e, const nmo_
                 sent = true;
             }
             if (in->deflectors & NMO_ENGINE_PARTICLE_DEFLECT_DIE_ON_IMPACT) {
-                memmove(&e->particles.data[i], &e->particles.data[i + 1],
+                memmove(&NMO_ARRAY_DATA(eng_particle_t, &e->particles)[i], &NMO_ARRAY_DATA(eng_particle_t, &e->particles)[i + 1],
                         (e->particles.count - i - 1) * sizeof(eng_particle_t));
                 e->particles.count--;
                 continue;

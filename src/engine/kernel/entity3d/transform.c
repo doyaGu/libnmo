@@ -26,14 +26,14 @@ void eng_entities_sync(nmo_engine_t *engine)
     uint32_t version = nmo_world_layout_version(engine->world);
     if (engine->entity_layout_version == version) return;
     for (size_t i = 0; i < engine->entity_ids.count; i++) {
-        nmo_object_id_t id = engine->entity_ids.data[i];
+        nmo_object_id_t id = NMO_ARRAY_DATA(nmo_object_id_t, &engine->entity_ids)[i];
         if (id == 0) continue;
         eng_entity_t *entity = (eng_entity_t *)nmo_world_storage_get_held(
             engine->world, id, engine->entity_cid);
         eng_entity_render_t *render = (eng_entity_render_t *)nmo_world_storage_get_held(
             engine->world, id, engine->entity_render_cid);
-        engine->entity_ptrs.data[i] = entity != NULL ? entity : &engine->retired_entity_stub;
-        engine->entity_render_ptrs.data[i] =
+        NMO_ARRAY_DATA(eng_entity_t *, &engine->entity_ptrs)[i] = entity != NULL ? entity : &engine->retired_entity_stub;
+        NMO_ARRAY_DATA(eng_entity_render_t *, &engine->entity_render_ptrs)[i] =
             render != NULL ? render : &engine->retired_entity_render_stub;
     }
     engine->entity_layout_version = version;
@@ -61,16 +61,16 @@ static void entity_column_remove(void *user, nmo_world_t *world, nmo_object_id_t
     eng_map_remove(&engine->entity_map, id);
     if (entity->slot > 0 && (size_t)(entity->slot - 1u) < engine->entity_ids.count) {
         size_t slot = (size_t)(entity->slot - 1u);
-        engine->entity_ids.data[slot] = 0u;
-        engine->entity_ptrs.data[slot] = &engine->retired_entity_stub;
-        engine->entity_render_ptrs.data[slot] = &engine->retired_entity_render_stub;
+        NMO_ARRAY_DATA(nmo_object_id_t, &engine->entity_ids)[slot] = 0u;
+        NMO_ARRAY_DATA(eng_entity_t *, &engine->entity_ptrs)[slot] = &engine->retired_entity_stub;
+        NMO_ARRAY_DATA(eng_entity_render_t *, &engine->entity_render_ptrs)[slot] = &engine->retired_entity_render_stub;
         engine->retired_entity_stub.destroyed = true;
         if (slot + 1u == engine->entity_ids.count) {
             engine->entity_ids.count--;
             engine->entity_ptrs.count--;
             engine->entity_render_ptrs.count--;
             while (engine->free_entity_slots.count > 0 &&
-                   (size_t)engine->free_entity_slots.data[engine->free_entity_slots.count - 1u] +
+                   (size_t)NMO_ARRAY_DATA(int32_t, &engine->free_entity_slots)[engine->free_entity_slots.count - 1u] +
                            1u ==
                        engine->entity_ids.count) {
                 engine->free_entity_slots.count--;
@@ -80,7 +80,7 @@ static void entity_column_remove(void *user, nmo_world_t *world, nmo_object_id_t
             }
         } else {
             int32_t *free_slot = NULL;
-            if (ENG_RUNTIME_PUSH(engine, engine->free_entity_slots, free_slot)) {
+            if (NMO_ARRAY_PUSH(&engine->free_entity_slots, engine->world_allocator, free_slot)) {
                 *free_slot = (int32_t)slot;
             }
         }
@@ -107,7 +107,7 @@ static int32_t eng_entity_add(nmo_engine_t *engine, nmo_object_id_t id, const fl
     }
     int32_t index = -1;
     if (engine->free_entity_slots.count > 0) {
-        index = engine->free_entity_slots.data[engine->free_entity_slots.count - 1u];
+        index = NMO_ARRAY_DATA(int32_t, &engine->free_entity_slots)[engine->free_entity_slots.count - 1u];
         if (!eng_map_put(&engine->entity_map, id, index)) {
             return -1;
         }
@@ -115,9 +115,9 @@ static int32_t eng_entity_add(nmo_engine_t *engine, nmo_object_id_t id, const fl
     } else {
         size_t count = engine->entity_ids.count;
         if (count >= INT32_MAX ||
-            !ENG_RUNTIME_RESERVE(engine, engine->entity_ids, count + 1u) ||
-            !ENG_RUNTIME_RESERVE(engine, engine->entity_ptrs, count + 1u) ||
-            !ENG_RUNTIME_RESERVE(engine, engine->entity_render_ptrs, count + 1u)) {
+            !NMO_ARRAY_RESERVE(nmo_object_id_t, &engine->entity_ids, count + 1u, engine->world_allocator) ||
+            !NMO_ARRAY_RESERVE(eng_entity_t *, &engine->entity_ptrs, count + 1u, engine->world_allocator) ||
+            !NMO_ARRAY_RESERVE(eng_entity_render_t *, &engine->entity_render_ptrs, count + 1u, engine->world_allocator)) {
             return -1;
         }
         index = (int32_t)count;
@@ -128,9 +128,9 @@ static int32_t eng_entity_add(nmo_engine_t *engine, nmo_object_id_t id, const fl
         engine->entity_ptrs.count = count + 1u;
         engine->entity_render_ptrs.count = count + 1u;
     }
-    engine->entity_ids.data[index] = id;
-    engine->entity_ptrs.data[index] = entity;
-    engine->entity_render_ptrs.data[index] = render;
+    NMO_ARRAY_DATA(nmo_object_id_t, &engine->entity_ids)[index] = id;
+    NMO_ARRAY_DATA(eng_entity_t *, &engine->entity_ptrs)[index] = entity;
+    NMO_ARRAY_DATA(eng_entity_render_t *, &engine->entity_render_ptrs)[index] = render;
     uint32_t inst = ++engine->next_entity_instance;
     if (inst == 0u) inst = ++engine->next_entity_instance;
     *entity = (eng_entity_t){
@@ -274,22 +274,10 @@ static void entities_init(nmo_engine_t *engine, void *manager_state)
 static void free_entities(nmo_engine_t *engine, void *manager_state)
 {
     (void)manager_state;
-    eng_storage_free(engine->world_allocator, engine->entity_ids.data);
-    eng_storage_free(engine->world_allocator, engine->entity_ptrs.data);
-    eng_storage_free(engine->world_allocator, engine->entity_render_ptrs.data);
-    eng_storage_free(engine->world_allocator, engine->free_entity_slots.data);
-    engine->entity_ids.data = NULL;
-    engine->entity_ids.count = 0;
-    engine->entity_ids.capacity = 0;
-    engine->entity_ptrs.data = NULL;
-    engine->entity_ptrs.count = 0;
-    engine->entity_ptrs.capacity = 0;
-    engine->entity_render_ptrs.data = NULL;
-    engine->entity_render_ptrs.count = 0;
-    engine->entity_render_ptrs.capacity = 0;
-    engine->free_entity_slots.data = NULL;
-    engine->free_entity_slots.count = 0;
-    engine->free_entity_slots.capacity = 0;
+    nmo_array_dispose(&engine->entity_ids);
+    nmo_array_dispose(&engine->entity_ptrs);
+    nmo_array_dispose(&engine->entity_render_ptrs);
+    nmo_array_dispose(&engine->free_entity_slots);
     eng_map_release(&engine->entity_map);
 }
 

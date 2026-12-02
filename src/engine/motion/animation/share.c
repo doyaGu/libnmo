@@ -33,13 +33,14 @@ static bool same_hierarchy(nmo_engine_t *engine, nmo_object_id_t first, nmo_obje
 {
     int32_t a = eng_entity_index(engine, first), b = eng_entity_index(engine, second);
     if (a < 0 || b < 0) return false;
-    ENG_VEC(hierarchy_pair_t) stack = {0};
+    nmo_array_t /* hierarchy_pair_t */ stack = {0};
     hierarchy_pair_t *slot = NULL;
     bool result = false;
-    if (!ENG_VEC_PUSH(stack, slot)) return false;
+    if (!NMO_ARRAY_PUSH(&stack, engine->host_allocator, slot)) return false;
     *slot = (hierarchy_pair_t){.first = a, .second = b};
     while (stack.count != 0) {
-        hierarchy_pair_t *pair = &stack.data[stack.count - 1];
+        hierarchy_pair_t *pairs = NMO_ARRAY_DATA(hierarchy_pair_t, &stack);
+        hierarchy_pair_t *pair = &pairs[stack.count - 1];
         bool done = false;
         if (!pair->entered) {
             size_t n = child_count(engine, pair->first), m = child_count(engine, pair->second);
@@ -59,7 +60,7 @@ static bool same_hierarchy(nmo_engine_t *engine, nmo_object_id_t first, nmo_obje
         if (done) {
             stack.count--;
             if (stack.count == 0) break;
-            pair = &stack.data[stack.count - 1];
+            pair = &pairs[stack.count - 1];
             if (result) {
                 pair->child = eng_entity_at(engine, pair->child)->next_sibling;
                 pair->candidate = (*eng_entity_at(engine, pair->second))
@@ -68,14 +69,14 @@ static bool same_hierarchy(nmo_engine_t *engine, nmo_object_id_t first, nmo_obje
                 pair->candidate = eng_entity_at(engine, pair->candidate)->next_sibling;
         } else {
             hierarchy_pair_t next = {.first = pair->child, .second = pair->candidate};
-            if (stack.count >= eng_entity_count(engine) || !ENG_VEC_PUSH(stack, slot)) {
+            if (stack.count >= eng_entity_count(engine) || !NMO_ARRAY_PUSH(&stack, engine->host_allocator, slot)) {
                 result = false;
                 break;
             }
             *slot = next;
         }
     }
-    free(stack.data);
+    nmo_array_dispose(&stack);
     return result;
 }
 
@@ -94,20 +95,21 @@ nmo_status_t nmo_engine_character_share_animation_keys(nmo_engine_t *engine, nmo
         return NMO_ERR_NOT_FOUND;
     int32_t count = !eng_destroyed(engine, group) ? nmo_engine_group_count(engine, group) : -1;
     if (count < 0) return NMO_ERR_NOT_FOUND;
-    ENG_VEC(nmo_object_id_t) candidates = {0};
+    nmo_array_t /* nmo_object_id_t */ candidates = {0};
     uint32_t count_shared = 0;
     nmo_world_iter_t it;
     nmo_world_query_begin(engine->world, &(nmo_world_query_desc_t){.class_id = NMO_CID_OBJECTANIMATION}, &it);
     while (nmo_world_query_next(&it)) {
         for (uint32_t i = 0; i < it.count; i++) {
             nmo_object_id_t *slot = NULL;
-            if (!ENG_VEC_PUSH(candidates, slot)) {
-                free(candidates.data);
+            if (!NMO_ARRAY_PUSH(&candidates, engine->host_allocator, slot)) {
+                nmo_array_dispose(&candidates);
                 return NMO_ERR_NOMEM;
             }
             *slot = it.ids[i];
         }
     }
+    const nmo_object_id_t *candidate_ids = NMO_ARRAY_DATA(nmo_object_id_t, &candidates);
     for (int32_t i = 0; i < count; i++) {
         nmo_object_id_t character = nmo_engine_group_object(engine, group, i);
         if (character == source ||
@@ -121,12 +123,12 @@ nmo_status_t nmo_engine_character_share_animation_keys(nmo_engine_t *engine, nmo
             for (uint32_t k = 0; keyed->animation_ids != NULL && k < keyed->animation_count; k++) {
                 nmo_object_id_t part = nmo_world_ref(engine->world, animation, &keyed->animation_ids[k]);
                 for (size_t n = 0; n < candidates.count; n++) {
-                    nmo_object_id_t candidate = candidates.data[n];
+                    nmo_object_id_t candidate = candidate_ids[n];
                     if (candidate != part &&
                         body_character(engine, eng_object_animation_entity(engine, candidate)) == character &&
                         eng_object_animation_compare(engine, candidate, part)) {
                         if (!eng_object_animation_share(engine, candidate, part)) {
-                            free(candidates.data);
+                            nmo_array_dispose(&candidates);
                             return NMO_ERR_NOMEM;
                         }
                         count_shared++;
@@ -135,7 +137,7 @@ nmo_status_t nmo_engine_character_share_animation_keys(nmo_engine_t *engine, nmo
             }
         }
     }
-    free(candidates.data);
+    nmo_array_dispose(&candidates);
     *shared = count_shared;
     return NMO_OK;
 }

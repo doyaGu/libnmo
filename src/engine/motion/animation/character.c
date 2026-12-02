@@ -24,16 +24,16 @@ static void character_add(void *user, nmo_world_t *world, nmo_object_id_t id, vo
 
 static void character_remove(void *user, nmo_world_t *world, nmo_object_id_t id, void *data)
 {
+    (void)user;
     (void)world;
     (void)id;
-    nmo_engine_t *engine = (nmo_engine_t *)user;
     eng_character_t *runtime = (eng_character_t *)data;
     for (size_t j = 0; j < runtime->secondary.count; j++) {
-        eng_storage_free(engine->world_allocator, runtime->secondary.data[j].gate.bodies.data);
-        eng_storage_free(engine->world_allocator, runtime->secondary.data[j].warp_gate.bodies.data);
+        nmo_array_dispose(&NMO_ARRAY_DATA(eng_secondary_animation_t, &runtime->secondary)[j].gate.bodies);
+        nmo_array_dispose(&NMO_ARRAY_DATA(eng_secondary_animation_t, &runtime->secondary)[j].warp_gate.bodies);
     }
-    eng_storage_free(engine->world_allocator, runtime->secondary.data);
-    eng_storage_free(engine->world_allocator, runtime->secondary_warpers.data);
+    nmo_array_dispose(&runtime->secondary);
+    nmo_array_dispose(&runtime->secondary_warpers);
     *runtime = (eng_character_t){0};
 }
 
@@ -559,7 +559,7 @@ static bool character_secondary_bodies(nmo_engine_t *engine, eng_secondary_gate_
         nmo_object_id_t body = eng_object_animation_entity(engine,channel);
         if (!nmo_type_registry_is_class_derived_from(engine->types, nmo_world_class(engine->world, body), NMO_CID_BODYPART)) continue;
         nmo_object_id_t *slot = NULL;
-        if (!ENG_RUNTIME_PUSH(engine, gate->bodies, slot)) return false;
+        if (!NMO_ARRAY_PUSH(&gate->bodies, engine->world_allocator, slot)) return false;
         *slot = body;
     }
     return true;
@@ -570,7 +570,7 @@ static bool character_secondary_bodies(nmo_engine_t *engine, eng_secondary_gate_
 static void character_secondary_gate(nmo_engine_t *engine, const eng_secondary_gate_t *gate, bool claim)
 {
     for (size_t i = 0; i < gate->bodies.count; i++) {
-        int32_t body = eng_entity_index(engine, gate->bodies.data[i]);
+        int32_t body = eng_entity_index(engine, NMO_ARRAY_DATA(nmo_object_id_t, &gate->bodies)[i]);
         if (body < 0) continue;
         if (claim || eng_entity_at(engine, body)->exclusive_animation == gate->animation) {
             eng_entity_at(engine, body)->exclusive_animation = claim ? gate->animation : 0;
@@ -580,13 +580,14 @@ static void character_secondary_gate(nmo_engine_t *engine, const eng_secondary_g
 
 static void character_remove_secondary(nmo_engine_t *engine, eng_character_t *runtime, size_t index)
 {
-    character_secondary_gate(engine, &runtime->secondary.data[index].gate, false);
-    character_secondary_gate(engine, &runtime->secondary.data[index].warp_gate, false);
-    eng_storage_free(engine->world_allocator, runtime->secondary.data[index].gate.bodies.data);
-    eng_storage_free(engine->world_allocator, runtime->secondary.data[index].warp_gate.bodies.data);
+    character_secondary_gate(engine, &NMO_ARRAY_DATA(eng_secondary_animation_t, &runtime->secondary)[index].gate, false);
+    character_secondary_gate(engine, &NMO_ARRAY_DATA(eng_secondary_animation_t, &runtime->secondary)[index].warp_gate, false);
+    nmo_array_dispose(&NMO_ARRAY_DATA(eng_secondary_animation_t, &runtime->secondary)[index].gate.bodies);
+    nmo_array_dispose(&NMO_ARRAY_DATA(eng_secondary_animation_t, &runtime->secondary)[index].warp_gate.bodies);
     runtime->secondary.count--;
-    memmove(&runtime->secondary.data[index], &runtime->secondary.data[index+1],
-            (runtime->secondary.count-index)*sizeof(*runtime->secondary.data));
+    memmove(&NMO_ARRAY_DATA(eng_secondary_animation_t, &runtime->secondary)[index],
+            &NMO_ARRAY_DATA(eng_secondary_animation_t, &runtime->secondary)[index+1],
+            (runtime->secondary.count - index) * sizeof(eng_secondary_animation_t));
 }
 
 nmo_status_t eng_character_play_secondary(nmo_engine_t *engine, nmo_object_id_t character,
@@ -604,18 +605,18 @@ static bool character_owned_keyed(nmo_engine_t *engine, eng_character_t *runtime
 static nmo_object_id_t character_secondary_warper(nmo_engine_t *engine, eng_character_t *runtime)
 {
     for (size_t i = 0; i < runtime->secondary_warpers.count; i++) {
-        nmo_object_id_t id = runtime->secondary_warpers.data[i];
+        nmo_object_id_t id = NMO_ARRAY_DATA(nmo_object_id_t, &runtime->secondary_warpers)[i];
         if (eng_animation_playback_state(engine,id) == NULL) continue;
         bool used = false;
-        for (size_t j = 0; j < runtime->secondary.count; j++) if (runtime->secondary.data[j].warper == id) used = true;
+        for (size_t j = 0; j < runtime->secondary.count; j++) if (NMO_ARRAY_DATA(eng_secondary_animation_t, &runtime->secondary)[j].warper == id) used = true;
         if (!used) return id;
     }
-    if (!ENG_RUNTIME_RESERVE(engine, runtime->secondary_warpers, runtime->secondary_warpers.count+1)) return 0;
+    if (!NMO_ARRAY_RESERVE(nmo_object_id_t, &runtime->secondary_warpers, runtime->secondary_warpers.count+1, engine->world_allocator)) return 0;
     nmo_object_id_t id = eng_create_related_object(engine,runtime->id,NMO_CID_KEYEDANIMATION);
     if (id == 0) return 0;
     nmo_keyedanimation_state_t *state = nmo_world_get_mut(engine->world, id, NMO_CID_KEYEDANIMATION);
     state->base.flags |= CKANIMATION_SECONDARYWARPER;
-    runtime->secondary_warpers.data[runtime->secondary_warpers.count++] = id;
+    NMO_ARRAY_DATA(nmo_object_id_t, &runtime->secondary_warpers)[runtime->secondary_warpers.count++] = id;
     return id;
 }
 
@@ -630,13 +631,13 @@ nmo_status_t eng_character_play_secondary_warp(nmo_engine_t *engine, nmo_object_
         uint32_t preset = (state->flags & CKANIMATION_SECONDARY_ALL) >> 16;
         if (preset != 0) flags = preset;
     }
-    for (size_t i = 0; i < runtime->secondary.count; i++) if (runtime->secondary.data[i].id == animation) return NMO_OK;
+    for (size_t i = 0; i < runtime->secondary.count; i++) if (NMO_ARRAY_DATA(eng_secondary_animation_t, &runtime->secondary)[i].id == animation) return NMO_OK;
     float length = eng_animation_length(state);
     if (!isfinite(length) || length < 0) return NMO_ERR_VALIDATION_FAILED;
     eng_secondary_animation_t entry = {.id=animation,.flags=flags,.loops=loops,.starting_frame=frame,.gate={.animation=animation}};
     if (!character_secondary_bodies(engine, &entry.gate) ||
-        !ENG_RUNTIME_RESERVE(engine, runtime->secondary, runtime->secondary.count+1)) {
-        eng_storage_free(engine->world_allocator, entry.gate.bodies.data);
+        !NMO_ARRAY_RESERVE(eng_secondary_animation_t, &runtime->secondary, runtime->secondary.count+1, engine->world_allocator)) {
+        nmo_array_dispose(&entry.gate.bodies);
         return NMO_ERR_NOMEM;
     }
     nmo_status_t status = NMO_OK;
@@ -660,20 +661,20 @@ nmo_status_t eng_character_play_secondary_warp(nmo_engine_t *engine, nmo_object_
         else character_secondary_gate(engine,&entry.gate,true);
     }
     if (status != NMO_OK) {
-        eng_storage_free(engine->world_allocator, entry.gate.bodies.data);
-        eng_storage_free(engine->world_allocator, entry.warp_gate.bodies.data);
+        nmo_array_dispose(&entry.gate.bodies);
+        nmo_array_dispose(&entry.warp_gate.bodies);
         return status;
     }
-    runtime->secondary.data[runtime->secondary.count++] = entry;
+    NMO_ARRAY_DATA(eng_secondary_animation_t, &runtime->secondary)[runtime->secondary.count++] = entry;
     return NMO_OK;
 }
 
 static nmo_status_t character_secondary_refresh_gate(nmo_engine_t *engine, eng_secondary_animation_t *entry, bool claim)
 {
     eng_secondary_gate_t gate = {.animation=entry->warper};
-    if (!character_secondary_bodies(engine,&gate)) { eng_storage_free(engine->world_allocator, gate.bodies.data); return NMO_ERR_NOMEM; }
+    if (!character_secondary_bodies(engine,&gate)) { nmo_array_dispose(&gate.bodies); return NMO_ERR_NOMEM; }
     character_secondary_gate(engine,&entry->warp_gate,false);
-    eng_storage_free(engine->world_allocator, entry->warp_gate.bodies.data);
+    nmo_array_dispose(&entry->warp_gate.bodies);
     entry->warp_gate = gate;
     if (claim) character_secondary_gate(engine,&entry->warp_gate,true);
     return NMO_OK;
@@ -799,10 +800,10 @@ nmo_status_t eng_character_stop_secondary_warp(nmo_engine_t *engine, nmo_object_
     const nmo_animation_state_t *state = eng_animation_playback_state(engine, animation);
     if (state != NULL && eng_animation_character(engine,animation) != character) return NMO_ERR_INVALID_ARGUMENT;
     for (size_t i = 0; i < runtime->secondary.count; i++) {
-        if (runtime->secondary.data[i].id == animation) {
+        if (NMO_ARRAY_DATA(eng_secondary_animation_t, &runtime->secondary)[i].id == animation) {
             bool warped = false;
             if (warp && state != NULL) {
-                nmo_status_t status = character_secondary_return(engine,runtime,&runtime->secondary.data[i],length,&warped);
+                nmo_status_t status = character_secondary_return(engine,runtime,&NMO_ARRAY_DATA(eng_secondary_animation_t, &runtime->secondary)[i],length,&warped);
                 if (status != NMO_OK) return status;
             }
             if (!warped) character_remove_secondary(engine,runtime,i);
@@ -827,21 +828,21 @@ size_t eng_character_secondary_count(nmo_engine_t *engine, nmo_object_id_t chara
 nmo_object_id_t eng_character_secondary_animation(nmo_engine_t *engine, nmo_object_id_t character, size_t index)
 {
     eng_character_t *runtime = character_runtime(engine, character);
-    nmo_object_id_t id = runtime != NULL && index < runtime->secondary.count ? runtime->secondary.data[index].id : 0;
+    nmo_object_id_t id = runtime != NULL && index < runtime->secondary.count ? NMO_ARRAY_DATA(eng_secondary_animation_t, &runtime->secondary)[index].id : 0;
     return eng_animation_playback_state(engine,id) != NULL ? id : 0;
 }
 
 nmo_object_id_t eng_character_secondary_warper(nmo_engine_t *engine, nmo_object_id_t character, size_t index)
 {
     eng_character_t *runtime = character_runtime(engine, character);
-    nmo_object_id_t id = runtime != NULL && index < runtime->secondary.count ? runtime->secondary.data[index].warper : 0;
+    nmo_object_id_t id = runtime != NULL && index < runtime->secondary.count ? NMO_ARRAY_DATA(eng_secondary_animation_t, &runtime->secondary)[index].warper : 0;
     return eng_animation_playback_state(engine,id) != NULL ? id : 0;
 }
 
 static nmo_status_t character_process_secondary(nmo_engine_t *engine, eng_character_t *runtime, float delta)
 {
     for (size_t i = 0; i < runtime->secondary.count;) {
-        eng_secondary_animation_t *entry = &runtime->secondary.data[i];
+        eng_secondary_animation_t *entry = &NMO_ARRAY_DATA(eng_secondary_animation_t, &runtime->secondary)[i];
         if (entry->phase == ENG_SECONDARY_LEAVING) {
             const nmo_animation_state_t *warp = eng_animation_playback_state(engine,entry->warper);
             float next;

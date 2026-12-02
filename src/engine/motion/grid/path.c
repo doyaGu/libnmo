@@ -69,7 +69,7 @@ static void linker_free(gp_t *gp, gp_linker_t *linker)
     if (linker == NULL) {
         return;
     }
-    eng_storage_free(gp->storage, linker->connected.data);
+    nmo_array_dispose(&linker->connected);
     for (int32_t i = 0; i < linker->layer_count; i++) {
         nmo_free(gp->allocator, linker->indoor[i].data);
     }
@@ -78,14 +78,14 @@ static void linker_free(gp_t *gp, gp_linker_t *linker)
     nmo_free(gp->allocator, linker);
 }
 
-bool eng_gp_indoor_push(gp_t *gp, indoor_link_t *link, gp_linker_t *neighbor, float cost, int32_t layer_cost,
+bool eng_gp_indoor_push(gp_t *gp, nmo_array_t *link, gp_linker_t *neighbor, float cost, int32_t layer_cost,
                         int32_t max_layer_cost)
 {
-    if (!nmo_reserve_items(gp->allocator, (void **)&link->data, link->count, &link->capacity,
-                           link->count + 1u, sizeof(*link->data))) {
+    indoor_edge_t *slot = NULL;
+    if (!NMO_ARRAY_PUSH(link, gp->allocator, slot)) {
         return false;
     }
-    link->data[link->count++] = (indoor_edge_t){neighbor, cost, layer_cost, max_layer_cost};
+    *slot = (indoor_edge_t){neighbor, cost, layer_cost, max_layer_cost};
     return true;
 }
 
@@ -103,7 +103,7 @@ sub_path_t *eng_gp_sub_path_new(nmo_allocator_t *storage, nmo_object_id_t grid, 
 void eng_gp_sub_path_free(sub_path_t *sub)
 {
     if (sub != NULL) {
-        eng_storage_free(sub->storage, sub->cases.data);
+        nmo_array_dispose(&sub->cases);
         eng_storage_free(sub->storage, sub);
     }
 }
@@ -111,7 +111,7 @@ void eng_gp_sub_path_free(sub_path_t *sub)
 bool eng_gp_sub_push_back(sub_path_t *sub, int32_t value)
 {
     int32_t *slot = NULL;
-    if (!ENG_STORAGE_PUSH(sub->storage, sub->cases, slot)) {
+    if (!NMO_ARRAY_PUSH(&sub->cases, sub->storage, slot)) {
         return false;
     }
     *slot = value;
@@ -121,26 +121,26 @@ bool eng_gp_sub_push_back(sub_path_t *sub, int32_t value)
 bool eng_gp_sub_push_front(sub_path_t *sub, int32_t value)
 {
     int32_t *slot = NULL;
-    if (!ENG_STORAGE_PUSH(sub->storage, sub->cases, slot)) {
+    if (!NMO_ARRAY_PUSH(&sub->cases, sub->storage, slot)) {
         return false;
     }
-    memmove(&sub->cases.data[1], &sub->cases.data[0], (sub->cases.count - 1u) * sizeof(int32_t));
-    sub->cases.data[0] = value;
+    memmove(&NMO_ARRAY_DATA(int32_t, &sub->cases)[1], &NMO_ARRAY_DATA(int32_t, &sub->cases)[0], (sub->cases.count - 1u) * sizeof(int32_t));
+    NMO_ARRAY_DATA(int32_t, &sub->cases)[0] = value;
     return true;
 }
 
 int32_t eng_gp_sub_case(const sub_path_t *sub, int32_t index)
 {
     if (sub->inversed) {
-        return sub->cases.data[sub->cases.count - 1u - (size_t)index];
+        return NMO_ARRAY_DATA(int32_t, &sub->cases)[sub->cases.count - 1u - (size_t)index];
     }
-    return sub->cases.data[index];
+    return NMO_ARRAY_DATA(int32_t, &sub->cases)[index];
 }
 
 void eng_gp_path_clear(gp_path_t *path)
 {
     for (size_t i = 0; i < path->subs.count; i++) {
-        eng_gp_sub_path_free(path->subs.data[i]);
+        eng_gp_sub_path_free(NMO_ARRAY_DATA(sub_path_t *, &path->subs)[i]);
     }
     path->subs.count = 0;
     path->inversed = false;
@@ -149,7 +149,7 @@ void eng_gp_path_clear(gp_path_t *path)
 bool eng_gp_path_add_back(gp_path_t *path, sub_path_t *sub)
 {
     sub_path_t **slot = NULL;
-    if (!ENG_STORAGE_PUSH(path->storage, path->subs, slot)) {
+    if (!NMO_ARRAY_PUSH(&path->subs, path->storage, slot)) {
         return false;
     }
     path->cost += sub->cost + 1.0f;
@@ -160,21 +160,21 @@ bool eng_gp_path_add_back(gp_path_t *path, sub_path_t *sub)
 bool eng_gp_path_add_front(gp_path_t *path, sub_path_t *sub)
 {
     sub_path_t **slot = NULL;
-    if (!ENG_STORAGE_PUSH(path->storage, path->subs, slot)) {
+    if (!NMO_ARRAY_PUSH(&path->subs, path->storage, slot)) {
         return false;
     }
     path->cost += sub->cost + 1.0f;
-    memmove(&path->subs.data[1], &path->subs.data[0], (path->subs.count - 1u) * sizeof(sub_path_t *));
-    path->subs.data[0] = sub;
+    memmove(&NMO_ARRAY_DATA(sub_path_t *, &path->subs)[1], &NMO_ARRAY_DATA(sub_path_t *, &path->subs)[0], (path->subs.count - 1u) * sizeof(sub_path_t *));
+    NMO_ARRAY_DATA(sub_path_t *, &path->subs)[0] = sub;
     return true;
 }
 
 sub_path_t *eng_gp_path_sub(const gp_path_t *path, int32_t index)
 {
     if (path->inversed) {
-        return path->subs.data[path->subs.count - 1u - (size_t)index];
+        return NMO_ARRAY_DATA(sub_path_t *, &path->subs)[path->subs.count - 1u - (size_t)index];
     }
-    return path->subs.data[index];
+    return NMO_ARRAY_DATA(sub_path_t *, &path->subs)[index];
 }
 
 /* Path::CopyAndErase: the sub-paths move over */
@@ -182,20 +182,20 @@ void eng_gp_path_copy_and_erase(gp_path_t *to, gp_path_t *from)
 {
     /* Both callers hand the route to an empty path. Swap its reusable
      * buffer back to the producer so handing off cannot lose a sub-path on OOM. */
-    sub_list_t empty = to->subs;
+    nmo_array_t empty = to->subs;
     to->subs = from->subs;
     from->subs = empty;
     to->storage = from->storage;
     if (from->inversed) {
         for (size_t i = 0; i < to->subs.count / 2; i++) {
             size_t other = to->subs.count - 1u - i;
-            sub_path_t *sub = to->subs.data[i];
-            to->subs.data[i] = to->subs.data[other];
-            to->subs.data[other] = sub;
+            sub_path_t *sub = NMO_ARRAY_DATA(sub_path_t *, &to->subs)[i];
+            NMO_ARRAY_DATA(sub_path_t *, &to->subs)[i] = NMO_ARRAY_DATA(sub_path_t *, &to->subs)[other];
+            NMO_ARRAY_DATA(sub_path_t *, &to->subs)[other] = sub;
         }
     }
     for (size_t i = 0; i < to->subs.count; i++)
-        to->cost += to->subs.data[i]->cost + 1.0f;
+        to->cost += NMO_ARRAY_DATA(sub_path_t *, &to->subs)[i]->cost + 1.0f;
     to->obstacle_layer = from->obstacle_layer;
     to->obstacle_threshold = from->obstacle_threshold;
     to->last_point = from->last_point;
@@ -206,7 +206,7 @@ void eng_gp_path_inverse(gp_path_t *path)
 {
     path->inversed = !path->inversed;
     for (size_t i = 0; i < path->subs.count; i++) {
-        path->subs.data[i]->inversed = !path->subs.data[i]->inversed;
+        NMO_ARRAY_DATA(sub_path_t *, &path->subs)[i]->inversed = !NMO_ARRAY_DATA(sub_path_t *, &path->subs)[i]->inversed;
     }
 }
 
@@ -221,29 +221,29 @@ bool eng_gp_open_push(open_list_t *list, void *item)
 {
     void **slot = NULL;
     if (list->items.count == 0) {
-        if (!ENG_STORAGE_PUSH(list->storage, list->items, slot)) {
+        if (!NMO_ARRAY_PUSH(&list->items, list->storage, slot)) {
             return false;
         }
         *slot = item;
         return true;
     }
     float f = open_f(list, item);
-    if (open_f(list, list->items.data[list->items.count - 1u]) > f) {
-        if (!ENG_STORAGE_PUSH(list->storage, list->items, slot)) {
+    if (open_f(list, NMO_ARRAY_DATA(void *, &list->items)[list->items.count - 1u]) > f) {
+        if (!NMO_ARRAY_PUSH(&list->items, list->storage, slot)) {
             return false;
         }
         *slot = item;
         return true;
     }
     size_t at = 0;
-    while (at < list->items.count && f < open_f(list, list->items.data[at])) {
+    while (at < list->items.count && f < open_f(list, NMO_ARRAY_DATA(void *, &list->items)[at])) {
         ++at;
     }
-    if (!ENG_STORAGE_PUSH(list->storage, list->items, slot)) {
+    if (!NMO_ARRAY_PUSH(&list->items, list->storage, slot)) {
         return false;
     }
-    memmove(&list->items.data[at + 1u], &list->items.data[at], (list->items.count - 1u - at) * sizeof(void *));
-    list->items.data[at] = item;
+    memmove(&NMO_ARRAY_DATA(void *, &list->items)[at + 1u], &NMO_ARRAY_DATA(void *, &list->items)[at], (list->items.count - 1u - at) * sizeof(void *));
+    NMO_ARRAY_DATA(void *, &list->items)[at] = item;
     return true;
 }
 
@@ -253,26 +253,26 @@ void eng_gp_open_update(open_list_t *list)
     float oldf = FLT_MAX, f;
     size_t it = 0, end = list->items.count;
     for (; it != end; ++it) {
-        f = open_f(list, list->items.data[it]);
+        f = open_f(list, NMO_ARRAY_DATA(void *, &list->items)[it]);
         if (f > oldf) {
             break;
         }
         oldf = f;
     }
     for (; it != end; ++it) {
-        f = open_f(list, list->items.data[it]);
+        f = open_f(list, NMO_ARRAY_DATA(void *, &list->items)[it]);
         if (oldf > f) {
             break;
         }
-        void *swap = list->items.data[it];
-        list->items.data[it] = list->items.data[it - 1u];
-        list->items.data[it - 1u] = swap;
+        void *swap = NMO_ARRAY_DATA(void *, &list->items)[it];
+        NMO_ARRAY_DATA(void *, &list->items)[it] = NMO_ARRAY_DATA(void *, &list->items)[it - 1u];
+        NMO_ARRAY_DATA(void *, &list->items)[it - 1u] = swap;
     }
 }
 
 void *eng_gp_open_pop(open_list_t *list)
 {
-    return list->items.data[--list->items.count];
+    return NMO_ARRAY_DATA(void *, &list->items)[--list->items.count];
 }
 
 /* ============================================================================
@@ -282,8 +282,8 @@ void *eng_gp_open_pop(open_list_t *list)
 grid_info_t *eng_gp_info_of(gp_t *gp, nmo_object_id_t grid)
 {
     for (size_t i = 0; i < gp->infos.count; i++) {
-        if (gp->infos.data[i].grid == grid) {
-            return &gp->infos.data[i];
+        if (NMO_ARRAY_DATA(grid_info_t, &gp->infos)[i].grid == grid) {
+            return &NMO_ARRAY_DATA(grid_info_t, &gp->infos)[i];
         }
     }
     return NULL;
@@ -324,22 +324,22 @@ static void problem_free(path_problem_t *problem)
         return;
     }
     for (size_t i = 0; i < problem->hyp_start.count; i++) {
-        eng_gp_sub_path_free(problem->hyp_start.data[i]);
+        eng_gp_sub_path_free(NMO_ARRAY_DATA(sub_path_t *, &problem->hyp_start)[i]);
     }
     for (size_t i = 0; i < problem->hyp_end.count; i++) {
-        eng_gp_sub_path_free(problem->hyp_end.data[i]);
+        eng_gp_sub_path_free(NMO_ARRAY_DATA(sub_path_t *, &problem->hyp_end)[i]);
     }
-    eng_storage_free(problem->gp->storage, problem->hyp_start.data);
-    eng_storage_free(problem->gp->storage, problem->hyp_end.data);
-    eng_storage_free(problem->gp->storage, problem->open_linkers.items.data);
-    eng_storage_free(problem->gp->storage, problem->open_grid.items.data);
+    nmo_array_dispose(&problem->hyp_start);
+    nmo_array_dispose(&problem->hyp_end);
+    nmo_array_dispose(&problem->open_linkers.items);
+    nmo_array_dispose(&problem->open_grid.items);
     linker_free(problem->gp, problem->dyn_start);
     linker_free(problem->gp, problem->dyn_end);
     eng_gp_sub_path_free(problem->sub_start);
     eng_gp_sub_path_free(problem->sub_end);
     eng_gp_sub_path_free(problem->hyp_start_to_end);
     eng_gp_path_clear(&problem->path);
-    eng_storage_free(problem->gp->storage, problem->path.subs.data);
+    nmo_array_dispose(&problem->path.subs);
     nmo_free(problem->gp->allocator, problem);
 }
 
@@ -347,7 +347,7 @@ static void follow_free(follow_problem_t *follow)
 {
     if (follow != NULL) {
         eng_gp_path_clear(&follow->path);
-        eng_storage_free(follow->path.storage, follow->path.subs.data);
+        nmo_array_dispose(&follow->path.subs);
         eng_storage_free(follow->path.storage, follow);
     }
 }
@@ -356,7 +356,7 @@ void eng_gp_path_free(gp_path_t *path)
 {
     if (path != NULL) {
         eng_gp_path_clear(path);
-        eng_storage_free(path->storage, path->subs.data);
+        nmo_array_dispose(&path->subs);
         eng_storage_free(path->storage, path);
     }
 }
@@ -365,14 +365,14 @@ void eng_gp_path_free(gp_path_t *path)
 static void gp_reset(gp_t *gp)
 {
     for (size_t i = 0; i < gp->linkers.count; i++) {
-        linker_free(gp, gp->linkers.data[i]);
+        linker_free(gp, NMO_ARRAY_DATA(gp_linker_t *, &gp->linkers)[i]);
     }
     gp->linkers.count = 0;
     eng_storage_free(gp->storage, gp->layer_index);
     gp->layer_index = NULL;
     gp->layer_index_count = 0;
     for (size_t i = 0; i < gp->problems.count; i++) {
-        problem_free(gp->problems.data[i]);
+        problem_free(NMO_ARRAY_DATA(path_problem_t *, &gp->problems)[i]);
     }
     for (int32_t i = 0; i < gp->node_count; i++) {
         nmo_free(gp->allocator, gp->nodes[i].ctx);
@@ -382,16 +382,16 @@ static void gp_reset(gp_t *gp)
     gp->nodes = NULL;
     gp->node_count = 0;
     for (size_t i = 0; i < gp->infos.count; i++) {
-        eng_storage_free(gp->storage, gp->infos.data[i].linkers.data);
+        nmo_array_dispose(&NMO_ARRAY_DATA(grid_info_t, &gp->infos)[i].linkers);
     }
     gp->infos.count = 0;
     gp->free_paths.count = 0;
     for (size_t i = 0; i < gp->paths.count; i++) {
-        eng_gp_path_free(gp->paths.data[i].path);
+        eng_gp_path_free(NMO_ARRAY_DATA(path_entry_t, &gp->paths)[i].path);
     }
     gp->paths.count = 0;
     for (size_t i = 0; i < gp->follows.count; i++) {
-        follow_free(gp->follows.data[i]);
+        follow_free(NMO_ARRAY_DATA(follow_problem_t *, &gp->follows)[i]);
     }
     gp->problems.count = 0;
     gp->follows.count = 0;
@@ -406,15 +406,15 @@ static void gp_reset(gp_t *gp)
 static void gp_free(gp_t *gp)
 {
     gp_reset(gp);
-    nmo_free(gp->allocator, gp->target_contexts.data);
-    nmo_free(gp->allocator, gp->problems.data);
-    nmo_free(gp->allocator, gp->free_paths.data);
-    eng_storage_free(gp->storage, gp->paths.data);
-    eng_storage_free(gp->storage, gp->follow_contexts.data);
-    eng_storage_free(gp->storage, gp->follows.data);
-    eng_storage_free(gp->storage, gp->free_follows.data);
-    eng_storage_free(gp->storage, gp->linkers.data);
-    eng_storage_free(gp->storage, gp->infos.data);
+    nmo_array_dispose(&gp->target_contexts);
+    nmo_array_dispose(&gp->problems);
+    nmo_array_dispose(&gp->free_paths);
+    nmo_array_dispose(&gp->paths);
+    nmo_array_dispose(&gp->follow_contexts);
+    nmo_array_dispose(&gp->follows);
+    nmo_array_dispose(&gp->free_follows);
+    nmo_array_dispose(&gp->linkers);
+    nmo_array_dispose(&gp->infos);
 }
 
 /* GridPathManager::ResetArrayContextInfo */
@@ -433,7 +433,7 @@ void eng_gp_reset_grid_contexts(gp_t *gp, int32_t context, int32_t count)
 void eng_gp_reset_linker_contexts(gp_t *gp, int32_t context)
 {
     for (size_t i = 0; i < gp->linkers.count; i++) {
-        linker_ctx_t *ctx = &gp->linkers.data[i]->ctx[context];
+        linker_ctx_t *ctx = &NMO_ARRAY_DATA(gp_linker_t *, &gp->linkers)[i]->ctx[context];
         ctx->cost = 0.0f;
         ctx->layer_cost = 0.0f;
         ctx->closed = false;
@@ -480,7 +480,7 @@ static grid_ctx_t *cases_distance(gp_t *gp, nmo_engine_t *engine, nmo_object_id_
     gp->nodes[index].ctx[0].cost = 0.0f;
     gp->nodes[index].ctx[0].f = sqrtf((float)((sx - ex) * (sx - ex) + (sy - ey) * (sy - ey)));
     if (!eng_gp_open_push(&list, &gp->nodes[index])) {
-        nmo_free(engine->host_allocator, list.items.data);
+        nmo_array_dispose(&list.items);
         *out_oom = true;
         return NULL;
     }
@@ -494,7 +494,7 @@ static grid_ctx_t *cases_distance(gp_t *gp, nmo_engine_t *engine, nmo_object_id_
                     *max_layer_value = n->layer_value;
                 }
             }
-            nmo_free(engine->host_allocator, list.items.data);
+            nmo_array_dispose(&list.items);
             return &node->ctx[0];
         }
         fill_successor_grid(gp, engine, grid, node->case_index, layer);
@@ -514,7 +514,7 @@ static grid_ctx_t *cases_distance(gp_t *gp, nmo_engine_t *engine, nmo_object_id_
             cs->closed = false;
             if (!cs->in_open) {
                 if (!eng_gp_open_push(&list, succ)) {
-                    nmo_free(engine->host_allocator, list.items.data);
+                    nmo_array_dispose(&list.items);
                     *out_oom = true;
                     return NULL;
                 }
@@ -525,7 +525,7 @@ static grid_ctx_t *cases_distance(gp_t *gp, nmo_engine_t *engine, nmo_object_id_
         }
         node->ctx[0].closed = true;
     }
-    nmo_free(engine->host_allocator, list.items.data);
+    nmo_array_dispose(&list.items);
     return NULL;
 }
 
@@ -568,7 +568,7 @@ static bool construct_linkers(gp_t *gp, nmo_engine_t *engine, const int32_t *lay
             continue;
         }
         grid_info_t *info = NULL;
-        if (!ENG_STORAGE_PUSH(gp->storage, gp->infos, info)) {
+        if (!NMO_ARRAY_PUSH(&gp->infos, gp->storage, info)) {
             return false;
         }
         info->grid = grid->id;
@@ -609,12 +609,12 @@ static bool construct_linkers(gp_t *gp, nmo_engine_t *engine, const int32_t *lay
                         linker->pos = grid_position(engine, grid->id, x, y);
                         linker->has_pos = true;
                     }
-                    if (!ENG_STORAGE_PUSH(gp->storage, gp->linkers, slot)) {
+                    if (!NMO_ARRAY_PUSH(&gp->linkers, gp->storage, slot)) {
                         linker_free(gp, linker);
                         return false;
                     }
                     *slot = linker;
-                    if (!ENG_STORAGE_PUSH(gp->storage, info->linkers, slot)) {
+                    if (!NMO_ARRAY_PUSH(&info->linkers, gp->storage, slot)) {
                         return false;
                     }
                     *slot = linker;
@@ -642,9 +642,9 @@ static bool construct_linkers(gp_t *gp, nmo_engine_t *engine, const int32_t *lay
         if (!node_set(gp->allocator, &gp->nodes[i], i, num_grid)) return false;
     }
     for (size_t g = 0; g < gp->infos.count; g++) {
-        grid_info_t *info = &gp->infos.data[g];
+        grid_info_t *info = &NMO_ARRAY_DATA(grid_info_t, &gp->infos)[g];
         for (size_t k = 0; k < info->linkers.count; k++) {
-            gp_linker_t *node = info->linkers.data[k];
+            gp_linker_t *node = NMO_ARRAY_DATA(gp_linker_t *, &info->linkers)[k];
             int32_t index = node->y * grid_width(engine, node->grid) + node->x;
             if (index >= 0 && index < gp->node_count) {
                 gp->nodes[index].linker_obs[info->num] = node;
@@ -652,9 +652,9 @@ static bool construct_linkers(gp_t *gp, nmo_engine_t *engine, const int32_t *lay
         }
     }
     for (size_t a = 0; a < gp->linkers.count; a++) {
-        gp_linker_t *linker1 = gp->linkers.data[a];
+        gp_linker_t *linker1 = NMO_ARRAY_DATA(gp_linker_t *, &gp->linkers)[a];
         for (size_t b = 0; b < gp->linkers.count; b++) {
-            gp_linker_t *linker2 = gp->linkers.data[b];
+            gp_linker_t *linker2 = NMO_ARRAY_DATA(gp_linker_t *, &gp->linkers)[b];
             if (linker1 == linker2 || linker1->linker_id != linker2->linker_id) {
                 continue;
             }
@@ -662,7 +662,7 @@ static bool construct_linkers(gp_t *gp, nmo_engine_t *engine, const int32_t *lay
                 ((linker1->type == TC_TELE1 || linker1->type == TC_TELE3) &&
                  (linker2->type == TC_TELE2 || linker2->type == TC_TELE3))) {
                 gp_linker_t **slot = NULL;
-                if (!ENG_STORAGE_PUSH(gp->storage, linker1->connected, slot)) {
+                if (!NMO_ARRAY_PUSH(&linker1->connected, gp->storage, slot)) {
                     return false;
                 }
                 *slot = linker2;
@@ -671,7 +671,7 @@ static bool construct_linkers(gp_t *gp, nmo_engine_t *engine, const int32_t *lay
         int32_t num_layer = 0;
         for (int32_t li = 0; li < layer_count; li++) {
             for (size_t b = a; b < gp->linkers.count; b++) {
-                gp_linker_t *linker2 = gp->linkers.data[b];
+                gp_linker_t *linker2 = NMO_ARRAY_DATA(gp_linker_t *, &gp->linkers)[b];
                 if (linker1->linker_id == linker2->linker_id || linker1->grid != linker2->grid) {
                     continue;
                 }
@@ -756,22 +756,19 @@ static bool add_path_context(gp_t *gp)
     size_t needed = old + 1u;
     /* One mapping and one free-queue slot per problem make registration
      * and subsequent release allocation-free once the context is ready. */
-    if (!nmo_reserve_items(gp->allocator, (void **)&gp->problems.data, old,
-                           &gp->problems.capacity, needed, sizeof(*gp->problems.data)) ||
-        !nmo_reserve_items(gp->allocator, (void **)&gp->target_contexts.data, gp->target_contexts.count,
-                           &gp->target_contexts.capacity, needed, sizeof(*gp->target_contexts.data)) ||
-        !nmo_reserve_items(gp->allocator, (void **)&gp->free_paths.data, gp->free_paths.count,
-                           &gp->free_paths.capacity, needed, sizeof(*gp->free_paths.data))) {
+    if (!NMO_ARRAY_RESERVE(path_problem_t *, &gp->problems, needed, gp->allocator) ||
+        !NMO_ARRAY_RESERVE(id_index_t, &gp->target_contexts, needed, gp->allocator) ||
+        !NMO_ARRAY_RESERVE(int32_t, &gp->free_paths, needed, gp->allocator)) {
         return false;
     }
     for (size_t i = 0; i < old; ++i) {
-        path_problem_t *p = gp->problems.data[i];
+        path_problem_t *p = NMO_ARRAY_DATA(path_problem_t *, &gp->problems)[i];
         if (!grow_linker_contexts(gp, p->dyn_start) || !grow_linker_contexts(gp, p->dyn_end)) return false;
     }
     /* Graph construction already allocated context zero for its distance search. */
     if (old != 0) {
         for (size_t i = 0; i < gp->linkers.count; ++i) {
-            if (!grow_linker_contexts(gp, gp->linkers.data[i])) return false;
+            if (!grow_linker_contexts(gp, NMO_ARRAY_DATA(gp_linker_t *, &gp->linkers)[i])) return false;
         }
         for (int32_t i = 0; i < gp->node_count; ++i) {
             gp_node_t *node = &gp->nodes[i];
@@ -783,7 +780,7 @@ static bool add_path_context(gp_t *gp)
     path_problem_t *problem = problem_new(gp, (int32_t)old);
     if (problem == NULL) return false;
     problem->function = eng_gp_st_finish;
-    gp->problems.data[gp->problems.count++] = problem;
+    NMO_ARRAY_DATA(path_problem_t *, &gp->problems)[gp->problems.count++] = problem;
     return true;
 }
 
@@ -813,7 +810,7 @@ static bool construct_graph(gp_t *gp, nmo_engine_t *engine, const int32_t *layer
         ok = add_path_context(gp);
     }
     if (ok) {
-        gp->free_paths.data[gp->free_paths.count++] = 0;
+        NMO_ARRAY_DATA(int32_t, &gp->free_paths)[gp->free_paths.count++] = 0;
         gp->graph_done = true;
     } else {
         gp_reset(gp);
@@ -825,7 +822,7 @@ static bool construct_graph(gp_t *gp, nmo_engine_t *engine, const int32_t *layer
 static path_problem_t *problem_of(gp_t *gp, nmo_object_id_t target)
 {
     int32_t *context = eng_gp_index_of(gp->target_contexts.data, gp->target_contexts.count, (int32_t)target);
-    return context != NULL ? gp->problems.data[*context] : NULL;
+    return context != NULL ? NMO_ARRAY_DATA(path_problem_t *, &gp->problems)[*context] : NULL;
 }
 
 /* GetTargetStatus: 0 none, 1 searching, 2 found, 3 not found */
@@ -850,7 +847,7 @@ static bool register_problem(gp_t *gp, nmo_engine_t *engine, nmo_object_id_t tar
             return false;
         }
     }
-    path_problem_t *p = gp->problems.data[context];
+    path_problem_t *p = NMO_ARRAY_DATA(path_problem_t *, &gp->problems)[context];
     p->target = target;
     int32_t target_entity = entity_of(engine, target);
     p->target_pos = s->start;
@@ -873,7 +870,7 @@ static bool register_problem(gp_t *gp, nmo_engine_t *engine, nmo_object_id_t tar
     p->diagonal = s->diagonal;
     p->optimize = s->optimize;
     p->function = eng_gp_st_get_start_end;
-    gp->target_contexts.data[gp->target_contexts.count++] = (id_index_t){(int32_t)target, context};
+    NMO_ARRAY_DATA(id_index_t, &gp->target_contexts)[gp->target_contexts.count++] = (id_index_t){(int32_t)target, context};
     return true;
 }
 
@@ -891,16 +888,16 @@ static void problem_reset(path_problem_t *p)
     eng_gp_linker_clear_connected(p->dyn_end);
     eng_gp_linker_clear_dyn(p->dyn_end, p->gp->problems.count);
     for (size_t i = 0; i < p->path.subs.count; i++) {
-        eng_gp_sub_path_free(p->path.subs.data[i]);
+        eng_gp_sub_path_free(NMO_ARRAY_DATA(sub_path_t *, &p->path.subs)[i]);
     }
     p->path.subs.count = 0;
     p->path.cost = 0.0f;
     for (size_t i = 0; i < p->hyp_start.count; i++) {
-        eng_gp_sub_path_free(p->hyp_start.data[i]);
+        eng_gp_sub_path_free(NMO_ARRAY_DATA(sub_path_t *, &p->hyp_start)[i]);
     }
     p->hyp_start.count = 0;
     for (size_t i = 0; i < p->hyp_end.count; i++) {
-        eng_gp_sub_path_free(p->hyp_end.data[i]);
+        eng_gp_sub_path_free(NMO_ARRAY_DATA(sub_path_t *, &p->hyp_end)[i]);
     }
     p->hyp_end.count = 0;
     eng_gp_sub_path_free(p->sub_start);
@@ -921,7 +918,7 @@ bool eng_gp_unregister_problem(gp_t *gp, nmo_object_id_t target, bool give_to_fo
     }
     int32_t context = *found;
     eng_gp_index_remove(gp->target_contexts.data, &gp->target_contexts.count, (int32_t)target);
-    path_problem_t *p = gp->problems.data[context];
+    path_problem_t *p = NMO_ARRAY_DATA(path_problem_t *, &gp->problems)[context];
     if (give_to_follower) {
         gp_path_t *path = eng_storage_calloc(gp->storage, 1, sizeof(*path));
         if (path != NULL) {
@@ -929,14 +926,14 @@ bool eng_gp_unregister_problem(gp_t *gp, nmo_object_id_t target, bool give_to_fo
             path->obstacle_layer = p->obstacle_layer;
             path->obstacle_threshold = p->obstacle_threshold;
             for (size_t i = 0; i < path->subs.count; ++i) {
-                path->subs.data[i]->path_fid = p->follow_path_id;
+                NMO_ARRAY_DATA(sub_path_t *, &path->subs)[i]->path_fid = p->follow_path_id;
             }
             bool known = false;
             for (size_t i = 0; i < gp->paths.count && !known; i++) {
-                known = gp->paths.data[i].id == p->follow_path_id;
+                known = NMO_ARRAY_DATA(path_entry_t, &gp->paths)[i].id == p->follow_path_id;
             }
             path_entry_t *entry = NULL;
-            if (!known && ENG_STORAGE_PUSH(gp->storage, gp->paths, entry)) {
+            if (!known && NMO_ARRAY_PUSH(&gp->paths, gp->storage, entry)) {
                 entry->id = p->follow_path_id;
                 entry->path = path;
             } else {
@@ -946,9 +943,9 @@ bool eng_gp_unregister_problem(gp_t *gp, nmo_object_id_t target, bool give_to_fo
     }
     problem_reset(p);
     for (size_t i = 0; i < gp->linkers.count; i++) {
-        gp->linkers.data[i]->ctx[context].dynamic_link = NULL;
+        NMO_ARRAY_DATA(gp_linker_t *, &gp->linkers)[i]->ctx[context].dynamic_link = NULL;
     }
-    gp->free_paths.data[gp->free_paths.count++] = context;
+    NMO_ARRAY_DATA(int32_t, &gp->free_paths)[gp->free_paths.count++] = context;
     return true;
 }
 

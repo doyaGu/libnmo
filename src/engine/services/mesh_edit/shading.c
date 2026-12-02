@@ -513,8 +513,8 @@ void nmo_engine_remove_anisotropic_mapping(nmo_engine_t *engine, nmo_object_id_t
         return;
     }
     int32_t last = (int32_t)copy->channels.count - 1;
-    if (copy->channels.data[last].active) {
-        nmo_object_id_t material = copy->channels.data[last].material;
+    if (NMO_ARRAY_DATA(nmo_engine_channel_t, &copy->channels)[last].active) {
+        nmo_object_id_t material = NMO_ARRAY_DATA(nmo_engine_channel_t, &copy->channels)[last].material;
         nmo_object_id_t doomed[2] = {eng_material_texture(engine, material), material};
         eng_mesh_remove_channel(engine, copy, last);
         copy->version = eng_mesh_next_version(engine);

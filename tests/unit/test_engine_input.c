@@ -495,7 +495,7 @@ static void joystick_ready(joystick_fixture_t *g)
 static void joystick_received(joystick_fixture_t *g, nmo_object_id_t receiver, const char *const *names, size_t count)
 {
     ASSERT_EQ(count,g->f.engine->messages.received.count);
-    for (size_t i = 0; i < count; i++) { const eng_received_t *message = &g->f.engine->messages.received.data[i]; ASSERT_EQ(receiver,message->object); ASSERT_EQ(g->f.owner_id,message->sender); ASSERT_EQ(nmo_engine_message_type(g->f.engine,names[i]),message->type); }
+    for (size_t i = 0; i < count; i++) { const eng_received_t *message = &NMO_ARRAY_DATA(eng_received_t, &g->f.engine->messages.received)[i]; ASSERT_EQ(receiver,message->object); ASSERT_EQ(g->f.owner_id,message->sender); ASSERT_EQ(nmo_engine_message_type(g->f.engine,names[i]),message->type); }
 }
 
 TEST(engine_input, joystick_controller_repeats_six_buttons_then_directions_and_publishes_the_raw_position)
@@ -579,7 +579,7 @@ static void keyboard_ready(keyboard_fixture_t *g)
 static void keyboard_received(keyboard_fixture_t *g, nmo_object_id_t receiver, const char *const *names, size_t count)
 {
     ASSERT_EQ(count,g->f.engine->messages.received.count);
-    for (size_t i = 0; i < count; i++) { const eng_received_t *message = &g->f.engine->messages.received.data[i]; ASSERT_EQ(receiver,message->object); ASSERT_EQ(receiver,message->sender); ASSERT_EQ(nmo_engine_message_type(g->f.engine,names[i]),message->type); }
+    for (size_t i = 0; i < count; i++) { const eng_received_t *message = &NMO_ARRAY_DATA(eng_received_t, &g->f.engine->messages.received)[i]; ASSERT_EQ(receiver,message->object); ASSERT_EQ(receiver,message->sender); ASSERT_EQ(nmo_engine_message_type(g->f.engine,names[i]),message->type); }
 }
 
 static void mapper_record(uint8_t *record, uint32_t key, int32_t type, const char *name)
@@ -689,7 +689,7 @@ TEST(engine_input, keyboard_mapper_loads_named_bindings_and_repeats_duplicate_ke
 
 TEST(engine_input, keyboard_mapper_uses_the_behavior_owner_as_sender_when_targeting_a_group)
 {
-    keyboard_fixture_t g; mapper_begin(&g); uint8_t record[40]; mapper_record(record,KEY_C,-1,"Mapped"); mapper_saved(&g,record,sizeof(record),1); nmo_object_id_t owner = g.f.owner_id, group = fixture_create(&g.f,NMO_CID_GROUP,"Mapper Receiver"), input = 0; ASSERT_TRUE(group != 0); g.f.owner_id = group; ASSERT_TRUE(fixture_add_script(&g.f,"Receiver Script",&input) != 0); g.f.owner_id = owner; keyboard_ready(&g); nmo_engine_block_t block = {g.f.engine,eng_map_get(&g.f.engine->node_map,g.block)}; nmo_engine_block_set_waiting_for_messages(&block,group,true); ASSERT_EQ(NMO_OK,nmo_engine_set_param_value(g.f.engine,g.target_value,&group,sizeof(group))); nmo_engine_set_key(g.f.engine,KEY_C,true); ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,0)); ASSERT_EQ(1u,g.f.engine->messages.received.count); const eng_received_t *message = &g.f.engine->messages.received.data[0]; ASSERT_EQ(group,message->object); ASSERT_EQ(owner,message->sender); ASSERT_EQ(nmo_engine_message_type(g.f.engine,"Mapped"),message->type); fixture_end(&g.f);
+    keyboard_fixture_t g; mapper_begin(&g); uint8_t record[40]; mapper_record(record,KEY_C,-1,"Mapped"); mapper_saved(&g,record,sizeof(record),1); nmo_object_id_t owner = g.f.owner_id, group = fixture_create(&g.f,NMO_CID_GROUP,"Mapper Receiver"), input = 0; ASSERT_TRUE(group != 0); g.f.owner_id = group; ASSERT_TRUE(fixture_add_script(&g.f,"Receiver Script",&input) != 0); g.f.owner_id = owner; keyboard_ready(&g); nmo_engine_block_t block = {g.f.engine,eng_map_get(&g.f.engine->node_map,g.block)}; nmo_engine_block_set_waiting_for_messages(&block,group,true); ASSERT_EQ(NMO_OK,nmo_engine_set_param_value(g.f.engine,g.target_value,&group,sizeof(group))); nmo_engine_set_key(g.f.engine,KEY_C,true); ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,0)); ASSERT_EQ(1u,g.f.engine->messages.received.count); const eng_received_t *message = &NMO_ARRAY_DATA(eng_received_t, &g.f.engine->messages.received)[0]; ASSERT_EQ(group,message->object); ASSERT_EQ(owner,message->sender); ASSERT_EQ(nmo_engine_message_type(g.f.engine,"Mapped"),message->type); fixture_end(&g.f);
 }
 
 TEST(engine_input, keyboard_mapper_nonpositive_counts_are_idle_and_only_the_active_prefix_is_loaded)
@@ -938,7 +938,7 @@ TEST(engine_input, loaded_joystick_controllers_rebind_messages_and_copies_keep_s
 static void mapper_received(keyboard_fixture_t *g, nmo_object_id_t receiver, const char *const *names, size_t count)
 {
     ASSERT_EQ(count,g->f.engine->messages.received.count);
-    for (size_t i = 0; i < count; i++) { const eng_received_t *message = &g->f.engine->messages.received.data[i]; ASSERT_EQ(receiver,message->object); ASSERT_EQ(g->f.owner_id,message->sender); ASSERT_EQ(nmo_engine_message_type(g->f.engine,names[i]),message->type); }
+    for (size_t i = 0; i < count; i++) { const eng_received_t *message = &NMO_ARRAY_DATA(eng_received_t, &g->f.engine->messages.received)[i]; ASSERT_EQ(receiver,message->object); ASSERT_EQ(g->f.owner_id,message->sender); ASSERT_EQ(nmo_engine_message_type(g->f.engine,names[i]),message->type); }
 }
 
 TEST(engine_input, loaded_keyboard_mappers_rebind_names_while_copies_keep_cached_ids_counts_and_distinct_sender_targets)

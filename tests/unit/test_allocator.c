@@ -122,42 +122,39 @@ TEST(allocator, storage_helpers_heap_and_allocator) {
         nmo_allocator_t tracked = nmo_allocator_tracking_init(&tracking, nmo_allocator_default(), &stats);
         nmo_allocator_t *storage = mode == 0 ? NULL : &tracked;
 
-        NMO_VEC(int) vec = {0};
+        int *data = NULL;
+        size_t count = 0;
+        size_t capacity = 0;
         for (int i = 0; i < 20; i++) {
-            int *slot = NULL;
-            if (storage == NULL) {
-                ASSERT_TRUE(NMO_VEC_PUSH(vec, slot));
-            } else {
-                ASSERT_TRUE(NMO_STORAGE_PUSH(storage, vec, slot));
-            }
-            ASSERT_NOT_NULL(slot);
-            ASSERT_EQ(0, *slot);
-            *slot = i + 1;
+            ASSERT_TRUE(nmo_reserve_items(storage, (void **)&data, count, &capacity, count + 1u,
+                                          sizeof(*data)));
+            ASSERT_NOT_NULL(data);
+            data[count++] = i + 1;
         }
-        ASSERT_EQ(20u, vec.count);
-        ASSERT_TRUE(vec.capacity >= 20u);
+        ASSERT_EQ(20u, count);
+        ASSERT_TRUE(capacity >= 20u);
         for (int i = 0; i < 20; i++) {
-            ASSERT_EQ(i + 1, vec.data[i]);
+            ASSERT_EQ(i + 1, data[i]);
         }
 
-        size_t cap_before = vec.capacity;
-        ASSERT_TRUE(nmo_reserve_items(storage, (void **)&vec.data, vec.count, &vec.capacity, 5u, sizeof(int)));
-        ASSERT_EQ(cap_before, vec.capacity);
-        ASSERT_TRUE(nmo_storage_reserve(storage, (void **)&vec.data, &vec.capacity, cap_before + 10u, sizeof(int)));
-        ASSERT_TRUE(vec.capacity >= cap_before + 10u);
+        size_t cap_before = capacity;
+        ASSERT_TRUE(nmo_reserve_items(storage, (void **)&data, count, &capacity, 5u, sizeof(int)));
+        ASSERT_EQ(cap_before, capacity);
+        ASSERT_TRUE(nmo_storage_reserve(storage, (void **)&data, &capacity, cap_before + 10u, sizeof(int)));
+        ASSERT_TRUE(capacity >= cap_before + 10u);
         for (int i = 0; i < 20; i++) {
-            ASSERT_EQ(i + 1, vec.data[i]);
+            ASSERT_EQ(i + 1, data[i]);
         }
 
-        ASSERT_FALSE(nmo_storage_reserve(storage, NULL, &vec.capacity, 1u, sizeof(int)));
-        ASSERT_FALSE(nmo_storage_reserve(storage, (void **)&vec.data, NULL, 1u, sizeof(int)));
-        ASSERT_FALSE(nmo_storage_reserve(storage, (void **)&vec.data, &vec.capacity, 1u, 0u));
-        ASSERT_FALSE(nmo_storage_reserve(storage, (void **)&vec.data, &vec.capacity, SIZE_MAX, sizeof(int)));
-        ASSERT_FALSE(nmo_reserve_items(storage, NULL, vec.count, &vec.capacity, 1u, sizeof(int)));
-        ASSERT_FALSE(nmo_reserve_items(storage, (void **)&vec.data, vec.count, NULL, 1u, sizeof(int)));
-        ASSERT_FALSE(nmo_reserve_items(storage, (void **)&vec.data, vec.count, &vec.capacity, 1u, 0u));
-        ASSERT_FALSE(nmo_reserve_items(storage, (void **)&vec.data, vec.count, &vec.capacity, SIZE_MAX, sizeof(int)));
-        nmo_storage_free(storage, vec.data);
+        ASSERT_FALSE(nmo_storage_reserve(storage, NULL, &capacity, 1u, sizeof(int)));
+        ASSERT_FALSE(nmo_storage_reserve(storage, (void **)&data, NULL, 1u, sizeof(int)));
+        ASSERT_FALSE(nmo_storage_reserve(storage, (void **)&data, &capacity, 1u, 0u));
+        ASSERT_FALSE(nmo_storage_reserve(storage, (void **)&data, &capacity, SIZE_MAX, sizeof(int)));
+        ASSERT_FALSE(nmo_reserve_items(storage, NULL, count, &capacity, 1u, sizeof(int)));
+        ASSERT_FALSE(nmo_reserve_items(storage, (void **)&data, count, NULL, 1u, sizeof(int)));
+        ASSERT_FALSE(nmo_reserve_items(storage, (void **)&data, count, &capacity, 1u, 0u));
+        ASSERT_FALSE(nmo_reserve_items(storage, (void **)&data, count, &capacity, SIZE_MAX, sizeof(int)));
+        nmo_storage_free(storage, data);
 
         int *zeroed = nmo_storage_calloc(storage, 4u, sizeof(int));
         ASSERT_NOT_NULL(zeroed);

@@ -74,7 +74,7 @@ static bool has_external_state(const nmo_engine_t *engine) {
         files->list)
         return true;
     for (size_t i = 0; i < engine->blocks.count; ++i) {
-        const eng_block_entry_t *block = &engine->blocks.data[i];
+        const eng_block_entry_t *block = &NMO_ARRAY_DATA(eng_block_entry_t, &engine->blocks)[i];
         if (!(block->registration_flags & NMO_ENGINE_BLOCK_CHECKPOINT_SAFE) || block->callback_arg)
             return true;
     }
@@ -98,7 +98,7 @@ static bool collect_bindings(const nmo_engine_t *engine, eng_checkpoint_bindings
         .ready = true,
     };
     for (size_t i = 0; i < engine->managers.count; ++i) {
-        const eng_manager_t *manager = &engine->managers.data[i];
+        const eng_manager_t *manager = &NMO_ARRAY_DATA(eng_manager_t, &engine->managers)[i];
         if (!manager->active || !manager->desc->checkpoint_binding)
             continue;
         nmo_engine_checkpoint_binding_t binding =
@@ -190,7 +190,7 @@ nmo_status_t nmo_engine_checkpoint_status(const nmo_engine_t *engine, uint32_t f
 static bool retain_shares(const nmo_engine_t *engine, nmo_engine_checkpoint_t *image) {
     size_t count = 0;
     for (size_t i = 0; i < engine->managers.count; ++i)
-        if (engine->managers.data[i].active && engine->managers.data[i].desc->checkpoint_shared)
+        if (NMO_ARRAY_DATA(eng_manager_t, &engine->managers)[i].active && NMO_ARRAY_DATA(eng_manager_t, &engine->managers)[i].desc->checkpoint_shared)
             ++count;
     if (count == 0)
         return true;
@@ -198,7 +198,7 @@ static bool retain_shares(const nmo_engine_t *engine, nmo_engine_checkpoint_t *i
     if (!image->shares)
         return false;
     for (size_t i = 0; i < engine->managers.count; ++i) {
-        const eng_manager_t *manager = &engine->managers.data[i];
+        const eng_manager_t *manager = &NMO_ARRAY_DATA(eng_manager_t, &engine->managers)[i];
         if (!manager->active || !manager->desc->checkpoint_shared)
             continue;
         void *data = manager->desc->checkpoint_shared(engine, manager->state);

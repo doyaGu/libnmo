@@ -18,6 +18,8 @@
 #include "nmo_allocator.h"
 #include "nmo_container_lifecycle.h"
 
+#include <string.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -212,6 +214,52 @@ NMO_API nmo_status_t nmo_array_shrink_to_fit(nmo_array_t *array);
  */
 NMO_API nmo_status_t nmo_array_resize(nmo_array_t *array, size_t new_count);
 
+/**
+ * @brief Lazily initialize (if zero-initialized) and grow capacity to at least @p needed_capacity
+ */
+NMO_API nmo_status_t nmo_array_grow_capacity(nmo_array_t *array,
+                                             size_t element_size,
+                                             size_t needed_capacity,
+                                             const nmo_allocator_t *allocator);
+
+static inline nmo_status_t nmo_array_ensure_capacity(nmo_array_t *array,
+                                                     size_t element_size,
+                                                     size_t needed_capacity,
+                                                     const nmo_allocator_t *allocator) {
+    if (array != NULL && array->element_size == element_size &&
+        needed_capacity <= array->capacity &&
+        (array->data != NULL || allocator == NULL)) {
+        return NMO_OK;
+    }
+    return nmo_array_grow_capacity(array, element_size, needed_capacity, allocator);
+}
+
+static inline bool nmo_array_push_slot(nmo_array_t *array,
+                                       size_t element_size,
+                                       const nmo_allocator_t *allocator,
+                                       void **out_slot) {
+    if (array == NULL || out_slot == NULL || element_size == 0 ||
+        array->count == SIZE_MAX) {
+        if (out_slot != NULL) {
+            *out_slot = NULL;
+        }
+        return false;
+    }
+    if (array->element_size == element_size && array->lifecycle == NULL &&
+        array->count < array->capacity) {
+        uint8_t *slot = (uint8_t *)array->data + (array->count * element_size);
+        memset(slot, 0, element_size);
+        array->count++;
+        *out_slot = slot;
+        return true;
+    }
+    if (nmo_array_grow_capacity(array, element_size, array->count + 1u, allocator) != NMO_OK) {
+        *out_slot = NULL;
+        return false;
+    }
+    return nmo_array_extend(array, 1u, out_slot) == NMO_OK;
+}
+
 /* Convenience macros */
 #define NMO_ARRAY_GET(type, array_ptr, index) \
     ((type *)nmo_array_get(array_ptr, index))
@@ -237,6 +285,12 @@ NMO_API nmo_status_t nmo_array_resize(nmo_array_t *array, size_t new_count);
 
 #define NMO_ARRAY_EXTEND(array_ptr, count, out_ptr_var) \
     nmo_array_extend(array_ptr, count, (void **)&(out_ptr_var))
+
+#define NMO_ARRAY_RESERVE(type, array_ptr, needed_capacity, allocator_ptr) \
+    (nmo_array_ensure_capacity((array_ptr), sizeof(type), (needed_capacity), (allocator_ptr)) == NMO_OK)
+
+#define NMO_ARRAY_PUSH(array_ptr, allocator_ptr, out_ptr_var) \
+    nmo_array_push_slot((array_ptr), sizeof(*(out_ptr_var)), (allocator_ptr), (void **)&(out_ptr_var))
 
 #define NMO_ARRAY_POP(type, array_ptr, out_var)                  \
     do {                                                         \

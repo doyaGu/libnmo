@@ -228,7 +228,7 @@ static const eng_object_t *script_owner(nmo_engine_t *engine, nmo_object_id_t id
 static nmo_object_id_t owner_script(nmo_engine_t *engine, const eng_object_t *owner, uint32_t index)
 {
     int32_t node = *eng_index(engine, owner->first_script + index);
-    return engine->nodes.data[node].id;
+    return NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[node].id;
 }
 
 /* CKIntGetScriptCountBeObject: written only for an object there is. */

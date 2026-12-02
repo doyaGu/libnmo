@@ -36,7 +36,7 @@ struct nmo_engine {
 #endif
     nmo_context_t *context;
     uintptr_t owner_thread; /* immutable during the engine's lifetime */
-    ENG_VEC(eng_module_t) modules; /* the first is the document the engine was made for */
+    nmo_array_t /* eng_module_t */ modules; /* the first is the document the engine was made for */
     nmo_type_registry_t *types;
     /* Rollback-owned world data uses world_allocator (runtime_region when present,
      * host_allocator otherwise). Host/transient/derived caches use host_allocator. */
@@ -44,22 +44,22 @@ struct nmo_engine {
     nmo_allocator_t *host_allocator;
     nmo_type_retirement_listener_t *type_retirement;
     nmo_operation_registry_t *operations_registry;
-    ENG_VEC(eng_op_lookup_t) op_lookups;
+    nmo_array_t /* eng_op_lookup_t */ op_lookups;
     nmo_engine_options_t options;
     bool iteration_budget_override;
 
     /* The behavior graphs and their owners */
-    ENG_VEC(eng_node_t) nodes;
-    ENG_VEC(eng_io_t) ios;
-    ENG_VEC(eng_link_t) links;
-    ENG_VEC(eng_param_t) params;
-    ENG_VEC(nmo_engine_param_delete_hooks_t) param_delete_hooks;
-    ENG_VEC(eng_operation_t) operations;
-    ENG_VEC(int32_t) indexes;
+    nmo_array_t /* eng_node_t */ nodes;
+    nmo_array_t /* eng_io_t */ ios;
+    nmo_array_t /* eng_link_t */ links;
+    nmo_array_t /* eng_param_t */ params;
+    nmo_array_t /* nmo_engine_param_delete_hooks_t */ param_delete_hooks;
+    nmo_array_t /* eng_operation_t */ operations;
+    nmo_array_t /* int32_t */ indexes;
     uint32_t free_index_bins[32];
-    ENG_VEC(eng_block_entry_t) blocks;
-    ENG_VEC(nmo_object_id_t) listed; /* objects in the behavior manager's list, by priority */
-    ENG_VEC(int32_t) scratch_io; /* CheckIOsActivation's IO lists */
+    nmo_array_t /* eng_block_entry_t */ blocks;
+    nmo_array_t /* nmo_object_id_t */ listed; /* objects in the behavior manager's list, by priority */
+    nmo_array_t /* int32_t */ scratch_io; /* CheckIOsActivation's IO lists */
     eng_map_t node_map, io_map, param_map, operation_map;
     nmo_component_id_t beobject_cid;
     uint32_t next_object_order;
@@ -67,10 +67,10 @@ struct nmo_engine {
     /* The objects the engine models */
     nmo_component_id_t entity_cid;
     nmo_component_id_t entity_render_cid;
-    ENG_VEC(nmo_object_id_t) entity_ids;
-    ENG_VEC(eng_entity_t *) entity_ptrs;
-    ENG_VEC(eng_entity_render_t *) entity_render_ptrs;
-    ENG_VEC(int32_t) free_entity_slots;
+    nmo_array_t /* nmo_object_id_t */ entity_ids;
+    nmo_array_t /* eng_entity_t * */ entity_ptrs;
+    nmo_array_t /* eng_entity_render_t * */ entity_render_ptrs;
+    nmo_array_t /* int32_t */ free_entity_slots;
     uint32_t next_entity_instance;
     uint32_t entity_layout_version;
     eng_entity_t retired_entity_stub;
@@ -83,7 +83,7 @@ struct nmo_engine {
     nmo_component_id_t visibility_cid;
     bool has_level_scene;
     eng_scene_t level_scene;
-    ENG_VEC(eng_scene_t) additional_scenes;
+    nmo_array_t /* eng_scene_t */ additional_scenes;
     nmo_object_id_t level_id;
     nmo_object_id_t current_scene; /* 0 selects the embedded Level scene */
     /* CKLevel::SetNextActiveScene: launch at the next frame boundary. */
@@ -93,7 +93,7 @@ struct nmo_engine {
     struct {
         nmo_object_id_t previous, next;
     } scene_transition;
-    ENG_VEC(eng_ic_t) saved_states;
+    nmo_array_t /* eng_ic_t */ saved_states;
     eng_dynamic_t dynamic;
 
     bool started;
@@ -130,22 +130,22 @@ struct nmo_engine {
     /* The managers */
     eng_messages_t messages;
     eng_attributes_t attributes;
-    ENG_VEC(nmo_engine_missing_operation_t) missing_operations;
+    nmo_array_t /* nmo_engine_missing_operation_t */ missing_operations;
     eng_host_t host;
     /* The managers, in the order they were added: the engine's modules' (src/engine/modules.c),
        the kernel's and the block packs' */
-    ENG_VEC(eng_manager_t) managers;
+    nmo_array_t /* eng_manager_t */ managers;
     const eng_manager_desc_t *manager_slot_descs[ENG_MANAGER_MAX_SLOTS];
     uint32_t next_dynamic_slot;
-    ENG_VEC(uint32_t) engine_hook_order;
-    ENG_VEC(uint32_t) stage_begin_frame;
-    ENG_VEC(uint32_t) stage_after_pre;
-    ENG_VEC(uint32_t) stage_after_post;
-    ENG_VEC(uint32_t) stage_end_frame;
-    ENG_VEC(uint32_t) ck_pre_process_order;
-    ENG_VEC(uint32_t) ck_post_process_order;
+    nmo_array_t /* uint32_t */ engine_hook_order;
+    nmo_array_t /* uint32_t */ stage_begin_frame;
+    nmo_array_t /* uint32_t */ stage_after_pre;
+    nmo_array_t /* uint32_t */ stage_after_post;
+    nmo_array_t /* uint32_t */ stage_end_frame;
+    nmo_array_t /* uint32_t */ ck_pre_process_order;
+    nmo_array_t /* uint32_t */ ck_post_process_order;
     /* The object kinds the modules added, in order; fixed once the engine starts */
-    ENG_VEC(const eng_object_kind_t *) object_kinds;
+    nmo_array_t /* const eng_object_kind_t * */ object_kinds;
     uint64_t *object_kind_bits; /* cached per-class kind bitsets (kernel/object/object_kind.c) */
     uint8_t *object_kind_cached;
     uint32_t object_kind_words;
@@ -161,13 +161,6 @@ struct nmo_engine {
     size_t manager_inactive_sequence;
     bool manager_changing;
 };
-
-/* Growing engine-owned arrays carry their ownership at the call site. */
-#define ENG_RUNTIME_RESERVE(engine, v, needed) \
-    eng_storage_reserve((engine)->world_allocator, (void **)&(v).data, &(v).capacity, \
-                        (needed), sizeof(*(v).data))
-#define ENG_RUNTIME_PUSH(engine, v, slot) ENG_STORAGE_PUSH((engine)->world_allocator, v, slot)
-#define ENG_STORAGE_PUSH(storage, v, slot) NMO_STORAGE_PUSH(storage, v, slot)
 
 static inline bool eng_storage_reserve(nmo_allocator_t *storage, void **data, size_t *capacity,
                                        size_t needed, size_t item_size)
@@ -219,28 +212,29 @@ uint32_t eng_random_u15(nmo_engine_t *engine);
 
 static inline int32_t *eng_index(nmo_engine_t *engine, uint32_t at)
 {
-    return &engine->indexes.data[at];
+    return &NMO_ARRAY_DATA(int32_t, &engine->indexes)[at];
 }
 
 static inline eng_entity_t *eng_entity_at(const nmo_engine_t *engine, int32_t index)
 {
-    return engine->entity_ptrs.data[index];
+    return NMO_ARRAY_DATA(eng_entity_t *, &engine->entity_ptrs)[index];
 }
 
 static inline const eng_entity_t *eng_entity_const_at(const nmo_engine_t *engine, int32_t index)
 {
-    return (const eng_entity_t *)engine->entity_ptrs.data[index];
+    return (const eng_entity_t *)NMO_ARRAY_DATA(eng_entity_t *, &engine->entity_ptrs)[index];
 }
 
 static inline eng_entity_render_t *eng_entity_render_at(const nmo_engine_t *engine, int32_t index)
 {
-    return engine->entity_render_ptrs.data[index];
+    return NMO_ARRAY_DATA(eng_entity_render_t *, &engine->entity_render_ptrs)[index];
 }
 
 static inline const eng_entity_render_t *eng_entity_render_const_at(const nmo_engine_t *engine,
                                                                      int32_t index)
 {
-    return (const eng_entity_render_t *)engine->entity_render_ptrs.data[index];
+    return (const eng_entity_render_t *)
+        NMO_ARRAY_DATA(eng_entity_render_t *, &engine->entity_render_ptrs)[index];
 }
 
 static inline size_t eng_entity_count(const nmo_engine_t *engine)
@@ -299,7 +293,7 @@ static inline eng_attribute_t *eng_attr_iter_next_all(eng_attr_iter_t *it)
     while (it->holder_index < it->holder_count) {
         const eng_object_attributes_t *holder = &it->holders[it->holder_index];
         if (it->item_index < holder->items.count) {
-            return &holder->items.data[it->item_index++];
+            return &NMO_ARRAY_DATA(eng_attribute_t, &holder->items)[it->item_index++];
         }
         it->holder_index++;
         it->item_index = 0u;
@@ -316,7 +310,7 @@ static inline eng_attribute_t *eng_attr_iter_next(eng_attr_iter_t *it)
             continue;
         }
         if (it->item_index < holder->items.count) {
-            return &holder->items.data[it->item_index++];
+            return &NMO_ARRAY_DATA(eng_attribute_t, &holder->items)[it->item_index++];
         }
         it->holder_index++;
         it->item_index = 0u;
@@ -344,7 +338,7 @@ static inline eng_io_t *eng_node_io(nmo_engine_t *engine, const eng_node_t *node
         return NULL;
     }
     int32_t io = *eng_index(engine, (output ? node->first_output : node->first_input) + (uint32_t)pos);
-    return io >= 0 ? &engine->ios.data[io] : NULL;
+    return io >= 0 ? &NMO_ARRAY_DATA(eng_io_t, &engine->ios)[io] : NULL;
 }
 
 static inline eng_param_t *eng_node_param(nmo_engine_t *engine, uint32_t first, uint32_t count,
@@ -354,7 +348,7 @@ static inline eng_param_t *eng_node_param(nmo_engine_t *engine, uint32_t first, 
         return NULL;
     }
     int32_t param = *eng_index(engine, first + (uint32_t)pos);
-    return param >= 0 ? &engine->params.data[param] : NULL;
+    return param >= 0 ? &NMO_ARRAY_DATA(eng_param_t, &engine->params)[param] : NULL;
 }
 
 /* modules.c, the engine's composition: the one file that names the modules */

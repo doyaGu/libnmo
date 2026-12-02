@@ -8,7 +8,7 @@ typedef enum eng_secondary_phase {
 } eng_secondary_phase_t;
 typedef struct eng_secondary_gate {
     nmo_object_id_t animation;
-    ENG_VEC(nmo_object_id_t) bodies;
+    nmo_array_t /* nmo_object_id_t */ bodies;
 } eng_secondary_gate_t;
 typedef struct eng_secondary_animation {
     nmo_object_id_t id, warper, track;
@@ -28,8 +28,8 @@ typedef struct eng_character {
     float frame_dest;
     float frame_src;
     uint32_t transition_mode;
-    ENG_VEC(eng_secondary_animation_t) secondary;
-    ENG_VEC(nmo_object_id_t) secondary_warpers;
+    nmo_array_t /* eng_secondary_animation_t */ secondary;
+    nmo_array_t /* nmo_object_id_t */ secondary_warpers;
 } eng_character_t;
 
 /* The character module's state is managed via ENG_MANAGER_SLOT_CHARACTERS in animation_internal.h. */

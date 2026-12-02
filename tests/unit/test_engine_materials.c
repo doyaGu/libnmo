@@ -701,7 +701,7 @@ TEST(engine_materials, screen_mapping_without_perspective_draws_at_the_screen)
     ASSERT_NOT_NULL(active);
 #endif
     for (size_t i = 0; i < f.engine->nodes.count; i++) { /* CKM_BEHAVIORRESET */
-        if (f.engine->nodes.data[i].id == screen) {
+        if (NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[i].id == screen) {
             eng_block_callback(f.engine, (int32_t)i, NMO_ENGINE_MSG_RESET);
         }
     }

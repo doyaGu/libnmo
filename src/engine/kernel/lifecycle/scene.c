@@ -109,7 +109,7 @@ static bool save_local_value(nmo_engine_t *engine, eng_saved_local_t *entry,
 
 eng_behavior_snapshot_t *eng_capture_behavior(nmo_engine_t *engine, int32_t index)
 {
-    const eng_node_t node = engine->nodes.data[index];
+    const eng_node_t node = NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[index];
     eng_behavior_snapshot_t *saved = eng_storage_calloc(engine->world_allocator, 1, sizeof(*saved));
     if (saved == NULL) return NULL;
     saved->storage = engine->world_allocator;
@@ -133,7 +133,7 @@ eng_behavior_snapshot_t *eng_capture_behavior(nmo_engine_t *engine, int32_t inde
         for (uint32_t i = 0; i < node.local_count; ++i) {
             int32_t local = *eng_index(engine, node.first_local + i);
             if (local < 0) continue;
-            const eng_param_t *param = &engine->params.data[local];
+            const eng_param_t *param = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[local];
             if (eng_destroyed(engine, param->id)) continue;
             eng_saved_local_t *entry = &saved->locals[saved->local_count++];
             if (!save_local_value(engine, entry, param)) goto failed;
@@ -155,7 +155,7 @@ static void apply_custom_local(nmo_engine_t *engine, const eng_saved_local_t *sa
     if (manager == NULL || manager->deserialize == NULL || type == NULL || type->size == 0) return;
     uint8_t *bytes = nmo_alloc_zeroed_array(engine->host_allocator, 1, type->size, 0);
     if (bytes == NULL) return;
-    const eng_param_t *previous = &engine->params.data[index];
+    const eng_param_t *previous = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[index];
     if (eng_param_value(engine, previous)->size == type->size && nmo_guid_equals(previous->type, saved->type)) {
         memcpy(bytes, eng_param_value(engine, previous)->data, type->size);
     }
@@ -172,7 +172,7 @@ static void apply_custom_local(nmo_engine_t *engine, const eng_saved_local_t *sa
     if (status == NMO_OK && !engine->shutdown_requested &&
         !eng_destroyed(engine, saved->id) &&
         eng_map_get(&engine->param_map, saved->id) == index) {
-        eng_param_t *param = &engine->params.data[index];
+        eng_param_t *param = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[index];
         if (eng_param_resize(engine, param, type->size)) {
             memcpy(eng_param_value(engine, param)->data, bytes, type->size);
             param->type = saved->type;
@@ -197,14 +197,14 @@ static void eng_apply_behavior(nmo_engine_t *engine, nmo_object_id_t id,
         if (eng_destroyed(engine, entry->id)) continue;
         int32_t local = eng_map_get(&engine->param_map, entry->id);
         if (local < 0) continue;
-        eng_param_t *param = &engine->params.data[local];
+        eng_param_t *param = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[local];
         param->setting = entry->setting;
         param->disabled = false;
         param->message_delete_after_use = false;
         param->myself = entry->myself;
         if (param->myself) {
             int32_t owner = eng_map_get(&engine->node_map, param->myself_of);
-            eng_set_myself(engine, param, owner >= 0 ? engine->nodes.data[owner].owner : 0);
+            eng_set_myself(engine, param, owner >= 0 ? NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[owner].owner : 0);
         } else if (entry->custom != NULL) {
             apply_custom_local(engine, entry, local);
         } else if (entry->has_value && eng_param_resize(engine, param, entry->size)) {
@@ -241,9 +241,9 @@ static nmo_status_t eng_store_ic(eng_ics_t *ics, const eng_ic_t *value)
     int32_t index = eng_map_get(&ics->map, value->id);
     eng_ic_t *ic = NULL;
     if (index >= 0) {
-        ic = &ics->list.data[index];
+        ic = &NMO_ARRAY_DATA(eng_ic_t, &ics->list)[index];
         eng_release_ic(ics->map.allocator, ic);
-    } else if (ENG_STORAGE_PUSH(ics->map.allocator, ics->list, ic)) {
+    } else if (NMO_ARRAY_PUSH(&ics->list, ics->map.allocator, ic)) {
         if (!eng_map_put(&ics->map, value->id, (int32_t)(ics->list.count - 1u))) {
             ics->list.count--;
             return NMO_ERR_NOMEM;
@@ -259,7 +259,7 @@ nmo_status_t eng_move_scene_ic(eng_scene_t *source, eng_scene_t *target, nmo_obj
 {
     int32_t index = eng_map_get(&source->ics.map, id);
     if (index < 0) return NMO_OK;
-    eng_ic_t *value = &source->ics.list.data[index];
+    eng_ic_t *value = &NMO_ARRAY_DATA(eng_ic_t, &source->ics.list)[index];
     nmo_status_t status = eng_store_ic(&target->ics, value);
     if (status == NMO_OK) *value = (eng_ic_t){.id = id};
     return status;
@@ -299,7 +299,7 @@ nmo_status_t eng_remap_scene_ic(nmo_engine_t *engine, eng_scene_t *scene, nmo_ob
     if (from == 0 || to == 0 || from == to) return NMO_OK;
     int32_t index = eng_map_get(&scene->ics.map, id);
     if (index < 0) return NMO_OK;
-    eng_behavior_snapshot_t *snapshot = scene->ics.list.data[index].behavior;
+    eng_behavior_snapshot_t *snapshot = NMO_ARRAY_DATA(eng_ic_t, &scene->ics.list)[index].behavior;
     return snapshot != NULL ? remap_behavior_snapshot(engine, snapshot, from, to) : NMO_OK;
 }
 
@@ -308,8 +308,8 @@ bool eng_reserve_scene_ic(eng_scene_t *scene, nmo_object_id_t id)
     eng_ics_t *ics = &scene->ics;
     int32_t index = eng_map_get(&ics->map, id);
     return index >= 0 ||
-        (eng_storage_reserve(ics->map.allocator, (void **)&ics->list.data, &ics->list.capacity, ics->list.count + 1u,
-                          sizeof(*ics->list.data)) && eng_map_put(&ics->map, id, -1));
+        (NMO_ARRAY_RESERVE(eng_ic_t, &ics->list, ics->list.count + 1u, ics->map.allocator) &&
+         eng_map_put(&ics->map, id, -1));
 }
 
 bool eng_store_scene_behavior_ic(eng_scene_t *scene, nmo_object_id_t id,
@@ -681,7 +681,7 @@ void eng_remove_ic(eng_ics_t *ics, nmo_object_id_t id)
 {
     int32_t index = eng_map_get(&ics->map, id);
     if (index >= 0) {
-        eng_ic_t *ic = &ics->list.data[index];
+        eng_ic_t *ic = &NMO_ARRAY_DATA(eng_ic_t, &ics->list)[index];
         eng_release_ic(ics->map.allocator, ic);
         memset(ic, 0, sizeof(*ic));
     }
@@ -754,7 +754,7 @@ void eng_restore_ic(nmo_engine_t *engine, nmo_object_id_t id)
     const eng_scene_t *scene = eng_current_scene(engine);
     if (eng_in_scene(engine, id) && eng_has_scene_ic(scene, id)) {
         int32_t index = eng_map_get(&scene->ics.map, id);
-        eng_ic_t ic = scene->ics.list.data[index]; /* applying may store others */
+        eng_ic_t ic = NMO_ARRAY_DATA(eng_ic_t, &scene->ics.list)[index]; /* applying may store others */
         eng_apply_state(engine, id, &ic);
     }
 }
@@ -763,10 +763,10 @@ uint32_t eng_save_state(nmo_engine_t *engine, nmo_object_id_t id, uint32_t handl
 {
     eng_ic_t value;
     if (!eng_capture_state(engine, id, &value)) return 0;
-    eng_ic_t *slot = handle != 0 && handle <= engine->saved_states.count ? &engine->saved_states.data[handle - 1] : NULL;
+    eng_ic_t *slot = handle != 0 && handle <= engine->saved_states.count ? &NMO_ARRAY_DATA(eng_ic_t, &engine->saved_states)[handle - 1] : NULL;
     if (slot != NULL) {
         eng_release_ic(engine->world_allocator, slot);
-    } else if (ENG_RUNTIME_PUSH(engine, engine->saved_states, slot)) {
+    } else if (NMO_ARRAY_PUSH(&engine->saved_states, engine->world_allocator, slot)) {
         handle = (uint32_t)engine->saved_states.count;
     } else {
         eng_release_ic(engine->world_allocator, &value);
@@ -781,7 +781,7 @@ bool eng_read_state(nmo_engine_t *engine, nmo_object_id_t id, uint32_t handle)
     if (handle == 0 || handle > engine->saved_states.count) {
         return false;
     }
-    eng_ic_t state = engine->saved_states.data[handle - 1];
+    eng_ic_t state = NMO_ARRAY_DATA(eng_ic_t, &engine->saved_states)[handle - 1];
     eng_apply_state(engine, id, &state);
     return true;
 }
@@ -789,18 +789,18 @@ bool eng_read_state(nmo_engine_t *engine, nmo_object_id_t id, uint32_t handle)
 void eng_free_ics(eng_ics_t *ics)
 {
     for (size_t i = 0; i < ics->list.count; i++) {
-        eng_release_ic(ics->map.allocator, &ics->list.data[i]);
+        eng_release_ic(ics->map.allocator, &NMO_ARRAY_DATA(eng_ic_t, &ics->list)[i]);
     }
-    eng_storage_free(ics->map.allocator, ics->list.data);
+    nmo_array_dispose(&ics->list);
     eng_map_release(&ics->map);
 }
 
 void eng_free_saved_states(nmo_engine_t *engine)
 {
     for (size_t i = 0; i < engine->saved_states.count; i++) {
-        eng_release_ic(engine->world_allocator, &engine->saved_states.data[i]);
+        eng_release_ic(engine->world_allocator, &NMO_ARRAY_DATA(eng_ic_t, &engine->saved_states)[i]);
     }
-    eng_storage_free(engine->world_allocator, engine->saved_states.data);
+    nmo_array_dispose(&engine->saved_states);
 }
 
 void nmo_engine_save_initial_condition(nmo_engine_t *engine, nmo_object_id_t object)
@@ -858,7 +858,7 @@ static bool restore_hierarchy_class(int32_t class_id)
 static bool is_dynamic(const nmo_engine_t *engine, nmo_object_id_t id)
 {
     for (size_t i = 0; i < engine->dynamic.objects.count; i++) {
-        if (engine->dynamic.objects.data[i] == id) {
+        if (NMO_ARRAY_DATA(nmo_object_id_t, &engine->dynamic.objects)[i] == id) {
             return true;
         }
     }

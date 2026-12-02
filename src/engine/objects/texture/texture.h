@@ -39,12 +39,12 @@ typedef struct eng_texture {
     int32_t slot_count;
     bool movie;
     eng_movie_t *movie_reader; /* Movie Load's movie; NULL when it cannot be decoded */
-    ENG_VEC(char *) files; /* the file each slot was loaded from at run time (LoadImage); NULL: the file's */
+    nmo_array_t /* char * */ files; /* the file each slot was loaded from at run time (LoadImage); NULL: the file's */
     /* Each slot's image once a block wrote or sized it (rgba NULL: the file's) */
-    ENG_VEC(eng_surface_t) surfaces;
+    nmo_array_t /* eng_surface_t */ surfaces;
     /* The user mipmap levels blocks set (CKTexture::SetUserMipMapMode); the file's otherwise */
     bool user_levels;
-    ENG_VEC(eng_surface_t) levels;
+    nmo_array_t /* eng_surface_t */ levels;
     bool sprite; /* a CKSprite's bitmap, not a CKTexture's */
 } eng_texture_t;
 

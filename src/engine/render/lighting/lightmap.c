@@ -16,9 +16,9 @@
 
 void eng_lm_free_map(nmo_engine_t *engine, lm_map_t *map)
 {
-    eng_storage_free(engine->world_allocator, map->vertices.data);
-    eng_storage_free(engine->world_allocator, map->indices.data);
-    eng_storage_free(engine->world_allocator, map->original.data);
+    nmo_array_dispose(&map->vertices);
+    nmo_array_dispose(&map->indices);
+    nmo_array_dispose(&map->original);
     eng_storage_free(engine->world_allocator, map);
 }
 
@@ -33,14 +33,14 @@ void eng_lm_destroy_object(nmo_engine_t *engine, nmo_object_id_t id)
 void eng_lm_clean(nmo_engine_t *engine, lightmap_t *lm, bool textures)
 {
     for (size_t o = 0; o < lm->objects.count; o++) {
-        lm_object_t *object = lm->objects.data[o];
+        lm_object_t *object = NMO_ARRAY_DATA(lm_object_t *, &lm->objects)[o];
         for (size_t t = 0; t < object->maps.count; t++) {
             if (textures) {
-                eng_lm_destroy_object(engine, object->maps.data[t]->texture);
+                eng_lm_destroy_object(engine, NMO_ARRAY_DATA(lm_map_t *, &object->maps)[t]->texture);
             }
-            eng_lm_free_map(engine, object->maps.data[t]);
+            eng_lm_free_map(engine, NMO_ARRAY_DATA(lm_map_t *, &object->maps)[t]);
         }
-        eng_storage_free(engine->world_allocator, object->maps.data);
+        nmo_array_dispose(&object->maps);
         eng_storage_free(engine->world_allocator, object);
     }
     lm->objects.count = 0;
@@ -50,26 +50,26 @@ static void lightmap_destroy(nmo_engine_t *engine, void *state)
 {
     lightmap_state_t *s = (lightmap_state_t *)state;
     for (size_t i = 0; i < s->maps.count; i++) {
-        lightmap_t *lm = s->maps.data[i];
+        lightmap_t *lm = NMO_ARRAY_DATA(lightmap_t *, &s->maps)[i];
         for (size_t o = 0; o < lm->objects.count; o++) {
-            lm_object_t *object = lm->objects.data[o];
+            lm_object_t *object = NMO_ARRAY_DATA(lm_object_t *, &lm->objects)[o];
             for (size_t t = 0; t < object->maps.count; t++) {
-                eng_lm_free_map(engine, object->maps.data[t]);
+                eng_lm_free_map(engine, NMO_ARRAY_DATA(lm_map_t *, &object->maps)[t]);
             }
-            eng_storage_free(engine->world_allocator, object->maps.data);
+            nmo_array_dispose(&object->maps);
             eng_storage_free(engine->world_allocator, object);
         }
-        eng_storage_free(engine->world_allocator, lm->objects.data);
-        eng_storage_free(engine->world_allocator, lm->receivers.data);
-        eng_storage_free(engine->world_allocator, lm->occluders.data);
-        eng_storage_free(engine->world_allocator, lm->lights.data);
-        eng_storage_free(engine->world_allocator, lm->filtered_lights.data);
+        nmo_array_dispose(&lm->objects);
+        nmo_array_dispose(&lm->receivers);
+        nmo_array_dispose(&lm->occluders);
+        nmo_array_dispose(&lm->lights);
+        nmo_array_dispose(&lm->filtered_lights);
         for (int l = 0; l < LM_MAX_LIGHT; l++) {
-            eng_storage_free(engine->world_allocator, lm->filtered_occluders[l].data);
+            nmo_array_dispose(&lm->filtered_occluders[l]);
         }
         eng_storage_free(engine->world_allocator, lm);
     }
-    eng_storage_free(engine->world_allocator, s->maps.data);
+    nmo_array_dispose(&s->maps);
 }
 
 static const eng_manager_desc_t lightmap_manager = {
@@ -87,13 +87,13 @@ static lightmap_t *lm_of(nmo_engine_t *engine, int32_t node, bool create)
         return NULL;
     }
     for (size_t i = 0; i < s->maps.count; i++) {
-        if (s->maps.data[i]->node == node) {
-            return s->maps.data[i];
+        if (NMO_ARRAY_DATA(lightmap_t *, &s->maps)[i]->node == node) {
+            return NMO_ARRAY_DATA(lightmap_t *, &s->maps)[i];
         }
     }
     lightmap_t **slot = NULL;
     lightmap_t *lm = create ? eng_storage_calloc(engine->world_allocator, 1, sizeof(lightmap_t)) : NULL;
-    if (lm == NULL || !ENG_RUNTIME_PUSH(engine, s->maps, slot)) {
+    if (lm == NULL || !NMO_ARRAY_PUSH(&s->maps, engine->world_allocator, slot)) {
         eng_storage_free(engine->world_allocator, lm);
         return NULL;
     }
@@ -251,7 +251,7 @@ static void lm_load(nmo_engine_t *engine, lightmap_t *lm, nmo_object_id_t chunk_
     for (int32_t o = 0; o < count; o++) {
         lm_object_t *object = eng_storage_calloc(engine->world_allocator, 1, sizeof(lm_object_t));
         lm_object_t **slot = NULL;
-        if (object == NULL || !ENG_RUNTIME_PUSH(engine, lm->objects, slot)) {
+        if (object == NULL || !NMO_ARRAY_PUSH(&lm->objects, engine->world_allocator, slot)) {
             eng_storage_free(engine->world_allocator, object);
             break;
         }
@@ -270,13 +270,13 @@ static void lm_load(nmo_engine_t *engine, lightmap_t *lm, nmo_object_id_t chunk_
             nmo_chunk_read_object_id(chunk, &local);
             map->texture = local != 0 ? eng_module_id(module, local) : 0;
             nmo_chunk_read_int(chunk, &n);
-            if (n > 0 && eng_storage_reserve(engine->world_allocator, (void **)&map->indices.data, &map->indices.capacity, (size_t)n, sizeof(uint16_t))) {
+            if (n > 0 && NMO_ARRAY_RESERVE(uint16_t, &map->indices, (size_t)n, engine->world_allocator)) {
                 map->indices.count = (size_t)n;
                 nmo_chunk_read_and_fill_buffer_nosize_checked(chunk, map->indices.data, (size_t)n * sizeof(uint16_t));
             }
             n = 0;
             nmo_chunk_read_int(chunk, &n);
-            if (n > 0 && eng_storage_reserve(engine->world_allocator, (void **)&map->vertices.data, &map->vertices.capacity, (size_t)n, sizeof(lm_vertex_t))) {
+            if (n > 0 && NMO_ARRAY_RESERVE(lm_vertex_t, &map->vertices, (size_t)n, engine->world_allocator)) {
                 map->vertices.count = (size_t)n;
                 nmo_chunk_read_and_fill_buffer_nosize_checked(chunk, map->vertices.data, (size_t)n * sizeof(lm_vertex_t));
             }
@@ -305,9 +305,9 @@ static nmo_engine_draw_t *lm_primitive(nmo_engine_t *engine, nmo_object_id_t ent
 {
     int32_t first = (int32_t)eng_render_vertex_count(engine);
     for (size_t i = 0; i < map->indices.count; i++) {
-        uint16_t k = map->indices.data[i];
+        uint16_t k = NMO_ARRAY_DATA(uint16_t, &map->indices)[i];
         if (k < map->vertices.count) {
-            lm_push_vertex(engine, world, &map->vertices.data[k], map->vertices.data[k].diffuse);
+            lm_push_vertex(engine, world, &NMO_ARRAY_DATA(lm_vertex_t, &map->vertices)[k], NMO_ARRAY_DATA(lm_vertex_t, &map->vertices)[k].diffuse);
         }
     }
     int32_t count = (int32_t)eng_render_vertex_count(engine) - first;
@@ -344,15 +344,15 @@ static void lm_render(nmo_engine_t *engine, nmo_object_id_t entity, int32_t node
     }
     uint32_t seed = 1u;
     for (size_t o = 0; o < lm->objects.count;) {
-        lm_object_t *object = lm->objects.data[o];
+        lm_object_t *object = NMO_ARRAY_DATA(lm_object_t *, &lm->objects)[o];
         if (object->object == 0 || !nmo_world_has(engine->world, object->object)) {
             for (size_t t = 0; t < object->maps.count; t++) {
-                eng_lm_destroy_object(engine, object->maps.data[t]->texture);
-                eng_lm_free_map(engine, object->maps.data[t]);
+                eng_lm_destroy_object(engine, NMO_ARRAY_DATA(lm_map_t *, &object->maps)[t]->texture);
+                eng_lm_free_map(engine, NMO_ARRAY_DATA(lm_map_t *, &object->maps)[t]);
             }
-            eng_storage_free(engine->world_allocator, object->maps.data);
+            nmo_array_dispose(&object->maps);
             eng_storage_free(engine->world_allocator, object);
-            memmove(&lm->objects.data[o], &lm->objects.data[o + 1], (lm->objects.count - o - 1) * sizeof(lm_object_t *));
+            memmove(&NMO_ARRAY_DATA(lm_object_t *, &lm->objects)[o], &NMO_ARRAY_DATA(lm_object_t *, &lm->objects)[o + 1], (lm->objects.count - o - 1) * sizeof(lm_object_t *));
             lm->objects.count--;
             continue;
         }
@@ -361,7 +361,7 @@ static void lm_render(nmo_engine_t *engine, nmo_object_id_t entity, int32_t node
             continue;
         }
         for (size_t t = 0; t < object->maps.count; t++) {
-            lm_map_t *map = object->maps.data[t];
+            lm_map_t *map = NMO_ARRAY_DATA(lm_map_t *, &object->maps)[t];
             if (map->vertices.count == 0) {
                 continue;
             }
@@ -373,17 +373,17 @@ static void lm_render(nmo_engine_t *engine, nmo_object_id_t entity, int32_t node
                 const float c[4] = {r, g, b, 1.0f};
                 uint32_t unique = rgbaf_to_color(c);
                 for (size_t i = 0; i < map->vertices.count; i++) {
-                    map->vertices.data[i].diffuse = unique;
+                    NMO_ARRAY_DATA(lm_vertex_t, &map->vertices)[i].diffuse = unique;
                 }
                 lm_primitive(engine, entity, world, map, transparent); /* ONE, ZERO */
                 for (size_t i = 0; i < map->vertices.count; i++) {
-                    map->vertices.data[i].diffuse = 0xFFFFFFFFu;
+                    NMO_ARRAY_DATA(lm_vertex_t, &map->vertices)[i].diffuse = 0xFFFFFFFFu;
                 }
                 continue;
             }
-            if (map->vertices.data[0].diffuse != lm->opacity) {
+            if (NMO_ARRAY_DATA(lm_vertex_t, &map->vertices)[0].diffuse != lm->opacity) {
                 for (size_t i = 0; i < map->vertices.count; i++) {
-                    map->vertices.data[i].diffuse = lm->opacity;
+                    NMO_ARRAY_DATA(lm_vertex_t, &map->vertices)[i].diffuse = lm->opacity;
                 }
             }
             nmo_engine_draw_t *draw = lm_primitive(engine, entity, world, map, transparent);
@@ -403,7 +403,7 @@ static void lm_render(nmo_engine_t *engine, nmo_object_id_t entity, int32_t node
 static void lm_attach(nmo_engine_t *engine, lightmap_t *lm)
 {
     for (size_t o = 0; o < lm->objects.count; o++) {
-        nmo_object_id_t id = lm->objects.data[o]->object;
+        nmo_object_id_t id = NMO_ARRAY_DATA(lm_object_t *, &lm->objects)[o]->object;
         if (id != 0 && eng_entity_index(engine, id) >= 0) {
             eng_entity_callback_t callback = {id, ENG_ENTITY_POST_RENDER, lm_render, lm->node, true, NULL};
             eng_add_entity_callback(engine, &callback);
@@ -416,7 +416,7 @@ static void lm_attach(nmo_engine_t *engine, lightmap_t *lm)
 static void lm_generate_objects(nmo_engine_t *engine, lightmap_t *lm)
 {
     for (size_t o = 0; o < lm->objects.count; o++) {
-        lm_object_t *object = lm->objects.data[o];
+        lm_object_t *object = NMO_ARRAY_DATA(lm_object_t *, &lm->objects)[o];
         nmo_object_id_t id = object->object;
         int32_t index = eng_entity_index(engine, id);
         nmo_object_id_t mesh = index >= 0 ? eng_lm_entity_mesh(engine, id) : 0;
@@ -430,8 +430,8 @@ static void lm_generate_objects(nmo_engine_t *engine, lightmap_t *lm)
         nmo_object_id_t nent = entity_name != NULL ? eng_create_object(engine, NMO_CID_3DOBJECT, entity_name) : 0;
         int32_t vcount = 0, icount = 0;
         for (size_t t = 0; t < object->maps.count; t++) {
-            vcount += (int32_t)object->maps.data[t]->vertices.count;
-            icount += (int32_t)object->maps.data[t]->indices.count;
+            vcount += (int32_t)NMO_ARRAY_DATA(lm_map_t *, &object->maps)[t]->vertices.count;
+            icount += (int32_t)NMO_ARRAY_DATA(lm_map_t *, &object->maps)[t]->indices.count;
         }
         nmo_mesh_state_t *made = NULL;
         nmo_object_id_t nmesh = mesh_name != NULL ? eng_create_mesh(engine, mesh_name, vcount, icount / 3, &made) : 0;
@@ -449,14 +449,14 @@ static void lm_generate_objects(nmo_engine_t *engine, lightmap_t *lm)
         if (parent >= 0) {
             eng_entity_set_parent(engine, nindex, parent, true);
         }
-        eng_material_set_texture(engine, nmat, object->maps.data[0]->texture);
+        eng_material_set_texture(engine, nmat, NMO_ARRAY_DATA(lm_map_t *, &object->maps)[0]->texture);
         bool prelit = shape.prelit;
         const nmo_mesh_state_t *state = nmo_world_get(engine->world, mesh, NMO_CID_MESH);
         int32_t v = 0, f = 0, offset = 0;
         for (size_t t = 0; t < object->maps.count; t++) {
-            const lm_map_t *map = object->maps.data[t];
+            const lm_map_t *map = NMO_ARRAY_DATA(lm_map_t *, &object->maps)[t];
             for (size_t i = 0; i < map->vertices.count; i++, v++) {
-                uint32_t k = map->vertices.data[i].index;
+                uint32_t k = NMO_ARRAY_DATA(lm_vertex_t, &map->vertices)[i].index;
                 if (k >= (uint32_t)shape.vertex_count) {
                     continue;
                 }
@@ -475,7 +475,7 @@ static void lm_generate_objects(nmo_engine_t *engine, lightmap_t *lm)
             }
             for (size_t i = 0; i + 2 < map->indices.count; i += 3, f++) {
                 for (int c = 0; c < 3; c++) {
-                    made->face_vertex_indices[3 * f + c] = (uint16_t)(offset + map->indices.data[i + c]);
+                    made->face_vertex_indices[3 * f + c] = (uint16_t)(offset + NMO_ARRAY_DATA(uint16_t, &map->indices)[i + c]);
                 }
             }
             offset += (int32_t)map->vertices.count;
@@ -487,11 +487,11 @@ static void lm_generate_objects(nmo_engine_t *engine, lightmap_t *lm)
         }
         f = 0;
         for (size_t t = 0; t < object->maps.count; t++) {
-            const lm_map_t *map = object->maps.data[t];
+            const lm_map_t *map = NMO_ARRAY_DATA(lm_map_t *, &object->maps)[t];
             for (size_t face = 0; face < map->indices.count / 3; face++, f++) {
                 nmo_object_id_t face_material =
-                    face < map->original.count && shape.faces != NULL && map->original.data[face] < shape.face_count
-                        ? nmo_engine_mesh_material(engine, mesh, (int32_t)shape.faces[map->original.data[face]].material_group_idx)
+                    face < map->original.count && shape.faces != NULL && NMO_ARRAY_DATA(uint16_t, &map->original)[face] < shape.face_count
+                        ? nmo_engine_mesh_material(engine, mesh, (int32_t)shape.faces[NMO_ARRAY_DATA(uint16_t, &map->original)[face]].material_group_idx)
                         : 0;
                 eng_mesh_set_face_material(engine, nmesh, f, face_material);
             }
@@ -502,10 +502,10 @@ static void lm_generate_objects(nmo_engine_t *engine, lightmap_t *lm)
             float *uvs = vcount > 0 ? eng_mesh_channel_uvs_mut(engine, copy, channel) : NULL;
             int32_t u = 0;
             for (size_t t = 0; uvs != NULL && t < object->maps.count; t++) {
-                const lm_map_t *map = object->maps.data[t];
+                const lm_map_t *map = NMO_ARRAY_DATA(lm_map_t *, &object->maps)[t];
                 for (size_t i = 0; i < map->vertices.count; i++, u++) {
-                    uvs[2 * u] = map->vertices.data[i].u;
-                    uvs[2 * u + 1] = map->vertices.data[i].v;
+                    uvs[2 * u] = NMO_ARRAY_DATA(lm_vertex_t, &map->vertices)[i].u;
+                    uvs[2 * u + 1] = NMO_ARRAY_DATA(lm_vertex_t, &map->vertices)[i].v;
                 }
             }
             eng_mesh_channel_set_active(engine, copy, channel, true);
