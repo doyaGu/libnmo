@@ -632,7 +632,9 @@ nmo_status_t eng_world_module_model(nmo_engine_t *engine, int32_t index)
    one after every module's IDs; -1 on failure */
 static int32_t created_module(nmo_engine_t *engine)
 {
-    if (engine->modules.count > 0 && engine->modules.data[engine->modules.count - 1u].created) {
+    if (engine->modules.count > 0 &&
+        engine->modules.data[engine->modules.count - 1u].created &&
+        engine->modules.data[engine->modules.count - 1u].taken < ENG_CREATED_CAPACITY) {
         return (int32_t)engine->modules.count - 1;
     }
     nmo_object_id_t first = 0, expected = eng_next_engine_id(engine);
@@ -708,7 +710,7 @@ bool eng_discard_object(nmo_engine_t *engine, nmo_object_id_t id)
 
 bool eng_destroyed(const nmo_engine_t *engine, nmo_object_id_t id)
 {
-    return nmo_world_hidden(engine->world, id);
+    return nmo_world_class(engine->world, id) == 0;
 }
 
 void eng_set_hidden(nmo_engine_t *engine, nmo_object_id_t id, bool hidden)

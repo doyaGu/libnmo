@@ -7,6 +7,7 @@
 #endif
 
 #include "engine/nmo_engine_render.h"
+#include "engine/sdk/nmo_engine_object.h"
 #include "format/nmo_chunk.h"
 #include "format/nmo_chunk_api.h"
 #include "../../src/engine/kernel/entity3d/curve.h"
@@ -1932,7 +1933,74 @@ TEST(engine_transform, nodal_paths_are_loaded_searched_and_switched)
     fixture_end(&f);
 }
 
+TEST(engine_transform, entity_slot_recycling_and_order_preservation)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+    f.region_capacity = 4u * 1024u * 1024u;
+#endif
+    nmo_object_id_t a = fixture_create(&f, NMO_CID_3DENTITY, "A");
+    nmo_object_id_t b = fixture_create(&f, NMO_CID_3DENTITY, "B");
+    nmo_object_id_t c = fixture_create(&f, NMO_CID_3DENTITY, "C");
+    place_entity(&f, a, 1, 0, 0, 0);
+    place_entity(&f, b, 2, 0, 0, 0);
+    place_entity(&f, c, 3, 0, 0, 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    fixture_commit(&f, NULL);
+
+    int32_t b_slot = eng_entity_index(f.engine, b);
+    ASSERT_GE(b_slot, 0);
+    nmo_engine_entity_handle_t hb = {0};
+    ASSERT_TRUE(nmo_engine_entity_handle(f.engine, b, &hb));
+    ASSERT_EQ(b, nmo_engine_entity_resolve(f.engine, hb));
+
+    size_t initial_count = nmo_engine_entity_count(f.engine);
+    nmo_engine_destroy_object(f.engine, b);
+    ASSERT_EQ(0u, nmo_engine_entity_resolve(f.engine, hb));
+    ASSERT_EQ(initial_count, nmo_engine_entity_count(f.engine));
+
+    /* New runtime entity reuses B's execution slot while minting a higher instance counter. */
+    nmo_object_id_t d = nmo_engine_object_create(f.engine, NMO_CID_3DENTITY, "D", false);
+    ASSERT_NE(0u, d);
+    ASSERT_EQ(b_slot, eng_entity_index(f.engine, d));
+    ASSERT_EQ(initial_count, nmo_engine_entity_count(f.engine));
+    ASSERT_EQ(0u, nmo_engine_entity_resolve(f.engine, hb));
+    nmo_engine_entity_handle_t hd = {0};
+    ASSERT_TRUE(nmo_engine_entity_handle(f.engine, d, &hd));
+    ASSERT_EQ(d, nmo_engine_entity_resolve(f.engine, hd));
+    ASSERT_GT(eng_entity_const_at(f.engine, b_slot)->instance,
+              eng_entity_const_at(f.engine, eng_entity_index(f.engine, c))->instance);
+
+    /* Steady count across repeated create/destroy churn. */
+    for (int i = 0; i < 64; i++) {
+        nmo_object_id_t tmp = nmo_engine_object_create(f.engine, NMO_CID_3DENTITY, "Tmp", false);
+        ASSERT_NE(0u, tmp);
+        nmo_engine_destroy_object(f.engine, tmp);
+        ASSERT_EQ(initial_count, nmo_engine_entity_count(f.engine));
+    }
+
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_region_image_t *snap = nmo_region_image_create(f.engine->runtime_region);
+    ASSERT_NOT_NULL(snap);
+#endif
+    nmo_engine_destroy_object(f.engine, d);
+    nmo_engine_destroy_object(f.engine, c);
+    ASSERT_LT(nmo_engine_entity_count(f.engine), initial_count);
+    ASSERT_EQ(0u, nmo_engine_entity_resolve(f.engine, hd));
+#ifdef NMO_HAS_CHECKPOINTS
+    ASSERT_EQ(NMO_OK, nmo_memory_region_restore(f.engine->runtime_region, snap));
+    ASSERT_EQ(d, nmo_engine_entity_resolve(f.engine, hd));
+    ASSERT_EQ(0u, nmo_engine_entity_resolve(f.engine, hb));
+    nmo_region_image_destroy(snap);
+#endif
+
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
+REGISTER_TEST(engine_transform, entity_slot_recycling_and_order_preservation);
 REGISTER_TEST(engine_transform, entity_slots_remain_stable_after_deletion);
 REGISTER_TEST(engine_transform, loaded_children_keep_their_place_under_the_parent);
 REGISTER_TEST(engine_transform, set_position_and_set_parent);

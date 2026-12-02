@@ -294,7 +294,7 @@ void *nmo_world_buffer_mut(nmo_world_t *world, nmo_object_id_t id, nmo_component
     /* A size the reflection cannot give is 0: the backend hands out only buffers of its own */
     size_t bytes = 0;
     if (!buffer_bytes(world, layer, descriptor, state, data, &bytes)) bytes = 0;
-    return nmo_world_storage_buffer_mut(world, state + descriptor->offset, bytes);
+    return nmo_world_storage_buffer_mut(world, id, state + descriptor->offset, bytes);
 }
 
 void *nmo_world_sparse_ensure(nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c)

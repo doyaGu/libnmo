@@ -467,7 +467,7 @@ static void eng_walk_node(nmo_engine_t *engine, int32_t index, eng_scene_walk_t 
 static void eng_walk_nodes(nmo_engine_t *engine, int32_t parent, eng_scene_walk_t *walk, bool tested)
 {
     size_t count = 0, capacity = 0;
-    struct { int32_t index; uint32_t key; } *nodes = NULL;
+    struct { int32_t index; uint32_t key; uint32_t order; } *nodes = NULL;
     int32_t next = parent >= 0 ? eng_entity_at(engine, parent)->first_child : 0;
     while (parent >= 0 ? next >= 0 : (size_t)next < eng_entity_count(engine)) {
         int32_t index = next;
@@ -487,12 +487,19 @@ static void eng_walk_nodes(nmo_engine_t *engine, int32_t parent, eng_scene_walk_
         }
         nodes[count].index = index;
         nodes[count].key = eng_node_key(engine, index);
-        for (size_t at = count++; at > 0 && nodes[at - 1].key < nodes[at].key; at--) {
+        nodes[count].order = parent < 0 ? eng_entity_const_at(engine, index)->instance : (uint32_t)count;
+        for (size_t at = count++;
+             at > 0 &&
+             (nodes[at - 1].key < nodes[at].key ||
+              (nodes[at - 1].key == nodes[at].key && nodes[at - 1].order > nodes[at].order));
+             at--) {
             int32_t i = nodes[at].index;
             uint32_t k = nodes[at].key;
+            uint32_t o = nodes[at].order;
             nodes[at] = nodes[at - 1];
             nodes[at - 1].index = i;
             nodes[at - 1].key = k;
+            nodes[at - 1].order = o;
         }
     }
     for (size_t i = 0; i < count && walk->status == NMO_OK; i++) {

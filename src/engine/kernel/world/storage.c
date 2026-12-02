@@ -37,10 +37,17 @@
 
 typedef struct ws_table ws_table_t;
 
+typedef struct ws_detached {
+    struct ws_detached *next;
+    void *data;
+} ws_detached_t;
+
 typedef struct ws_record {
     const char *name; /* the world's own (owns_name), else a loaded document's */
     uint32_t flags;
     bool owns_name;
+    nmo_arena_t *state_arena;
+    ws_detached_t *detached;
 } ws_record_t;
 
 typedef struct ws_window {
@@ -51,7 +58,8 @@ typedef struct ws_segment {
     ws_table_t *table;
     ws_window_t window;
     bool stateless;               /* loaded rows of a class leaving states: no state column */
-    uint32_t count, capacity;
+    bool loaded;                  /* loaded document window; runtime segments compact dead rows */
+    uint32_t count, held_count, capacity;
     uint64_t *live;               /* one bit per row */
     nmo_object_id_t *ids;         /* rising */
     ws_record_t *records;
@@ -86,6 +94,8 @@ typedef struct ws_table_entry {
 /* An index of fixed-size entries by object ID, in pages made on first use */
 typedef struct ws_pages {
     void **pages;
+    uint16_t *counts;
+    uint16_t *removed;
     uint32_t count;
 } ws_pages_t;
 
@@ -409,14 +419,31 @@ static void *page_entry(const ws_pages_t *index, size_t size, nmo_object_id_t id
     return (uint8_t *)index->pages[page] + (size_t)(id & (WS_PAGE_SIZE - 1u)) * size;
 }
 
+static uint16_t page_capacity_of(uint32_t page)
+{
+    return (uint16_t)(page == 0 ? WS_PAGE_SIZE - 1u : WS_PAGE_SIZE);
+}
+
+static bool page_is_all_removed(const ws_pages_t *index, nmo_object_id_t id)
+{
+    uint32_t page = id >> WS_PAGE_BITS;
+    return page < index->count && index->removed != NULL && index->pages[page] == NULL &&
+           index->counts[page] == 0 && index->removed[page] >= page_capacity_of(page);
+}
+
 /* The same entry, its page made (zeroed) when missing; NULL out of memory */
 static void *page_make(const nmo_world_t *world, ws_pages_t *index, size_t size, size_t align,
-                       nmo_object_id_t id)
+                       nmo_object_id_t id, bool track_removed)
 {
     uint32_t page = id >> WS_PAGE_BITS;
     if (page >= index->count) {
         if (!ws_grow(world, &index->pages, sizeof(void *), _Alignof(void *), index->count,
-                     (size_t)page + 1u)) {
+                     (size_t)page + 1u) ||
+            !ws_grow(world, &index->counts, sizeof(*index->counts), _Alignof(uint16_t),
+                     index->count, (size_t)page + 1u) ||
+            (track_removed &&
+             !ws_grow(world, &index->removed, sizeof(*index->removed), _Alignof(uint16_t),
+                      index->count, (size_t)page + 1u))) {
             return NULL;
         }
         index->count = page + 1u;
@@ -432,6 +459,8 @@ static void free_pages(const nmo_world_t *world, ws_pages_t *index)
 {
     for (uint32_t p = 0; p < index->count; p++) ws_free(world, index->pages[p]);
     ws_free(world, index->pages);
+    ws_free(world, index->counts);
+    ws_free(world, index->removed);
 }
 
 /* The slot of an object the storage holds, hidden or not; NULL for none */
@@ -564,6 +593,7 @@ static uint32_t segment_index_for(const nmo_world_t *world, ws_storage_t *st, ws
     segment->table = table;
     segment->window = *window;
     segment->stateless = stateless;
+    segment->loaded = loaded;
     uint32_t index = st->segment_count++;
     st->segments[index] = segment;
     memmove(table->segments + at + 1u, table->segments + at, (table->segment_count - at) * entry);
@@ -573,9 +603,26 @@ static uint32_t segment_index_for(const nmo_world_t *world, ws_storage_t *st, ws
     return index;
 }
 
+static void drop_row_allocs(const nmo_world_t *world, ws_record_t *record)
+{
+    while (record->detached != NULL) {
+        ws_detached_t *node = record->detached;
+        record->detached = node->next;
+        ws_free(world, node->data);
+        ws_free(world, node);
+    }
+    if (record->state_arena != NULL) {
+        nmo_arena_destroy(record->state_arena);
+        record->state_arena = NULL;
+    }
+}
+
 static void free_segment(const nmo_world_t *world, ws_segment_t *segment)
 {
-    for (uint32_t row = 0; row < segment->count; row++) drop_name(world, &segment->records[row]);
+    for (uint32_t row = 0; row < segment->count; row++) {
+        drop_name(world, &segment->records[row]);
+        drop_row_allocs(world, &segment->records[row]);
+    }
     for (uint32_t c = 0; c < segment->table->column_count; c++) ws_free(world, segment->columns[c]);
     ws_free(world, segment->ids);
     ws_free(world, segment->records);
@@ -806,7 +853,8 @@ void *nmo_world_storage_sparse_ensure(nmo_world_t *world, nmo_object_id_t id, nm
     const uint32_t *existing = sparse_entry(component, id);
     if (existing != NULL) return sparse_data(component, *existing);
     if (st->hook_depth != 0) return NULL;
-    uint32_t *entry = page_make(world, &component->index, sizeof(uint32_t), _Alignof(uint32_t), id);
+    uint32_t *entry =
+        page_make(world, &component->index, sizeof(uint32_t), _Alignof(uint32_t), id, false);
     if (entry == NULL) return NULL;
     if (component->count == component->capacity) {
         uint32_t capacity = component->capacity;
@@ -819,6 +867,7 @@ void *nmo_world_storage_sparse_ensure(nmo_world_t *world, nmo_object_id_t id, nm
         component->capacity = capacity;
     }
     *entry = ++component->count;
+    component->index.counts[id >> WS_PAGE_BITS]++;
     component->owners[*entry - 1u] = id;
     void *data = sparse_data(component, *entry);
     memset(data, 0, component->stride);
@@ -841,6 +890,11 @@ static void sparse_take(nmo_world_t *world, ws_storage_t *st, ws_component_t *co
     }
     *entry = 0;
     component->count--;
+    uint32_t page = id >> WS_PAGE_BITS;
+    if (--component->index.counts[page] == 0) {
+        ws_free(world, component->index.pages[page]);
+        component->index.pages[page] = NULL;
+    }
 }
 
 nmo_status_t nmo_world_storage_sparse_remove(nmo_world_t *world, nmo_object_id_t id,
@@ -884,10 +938,11 @@ static nmo_status_t add_row(nmo_world_t *world, nmo_object_id_t id, nmo_class_id
     if (st->hook_depth != 0) return NMO_ERR_INVALID_STATE;
     const ws_window_t *window = window_of(st, id);
     if (window == NULL) return NMO_ERR_OUT_OF_BOUNDS;
+    if (page_is_all_removed(&st->index, id)) return NMO_ERR_ALREADY_EXISTS;
     const ws_slot_t *used = page_entry(&st->index, sizeof(ws_slot_t), id);
     if (used != NULL && used->segment != 0) return NMO_ERR_ALREADY_EXISTS; /* live or removed */
     /* Everything that can fail first; a failure takes back what it made */
-    ws_slot_t *slot = page_make(world, &st->index, sizeof(ws_slot_t), _Alignof(ws_slot_t), id);
+    ws_slot_t *slot = page_make(world, &st->index, sizeof(ws_slot_t), _Alignof(ws_slot_t), id, true);
     char *copy = borrowed ? NULL : ws_strdup(world, name);
     ws_name_node_t *name_node = NULL;
     if (name != NULL) {
@@ -934,6 +989,8 @@ static nmo_status_t add_row(nmo_world_t *world, nmo_object_id_t id, nmo_class_id
         if (has_column(segment, c)) memset(cell(segment, c, row), 0, table->strides[c]);
     }
     *slot = (ws_slot_t){segment_at + 1u, row};
+    segment->held_count++;
+    st->index.counts[id >> WS_PAGE_BITS]++;
     st->object_count++;
     run_column_hooks(world, st, segment, row, WS_HOOK_ADD);
     return NMO_OK;
@@ -945,7 +1002,49 @@ nmo_status_t nmo_world_storage_add(nmo_world_t *world, nmo_object_id_t id,
     return add_row(world, id, class_id, name, false, false);
 }
 
-static void release_state(const nmo_world_t *world, const ws_segment_t *segment, uint32_t row);
+static void compact_segment(ws_storage_t *st, ws_segment_t *segment)
+{
+    const ws_table_t *table = segment->table;
+    uint32_t dst = 0;
+    bool moved = false;
+    for (uint32_t src = 0; src < segment->count; src++) {
+        ws_slot_t *slot = slot_held(st, segment->ids[src]);
+        if (slot == NULL) continue;
+        if (dst != src) {
+            moved = true;
+            segment->ids[dst] = segment->ids[src];
+            segment->records[dst] = segment->records[src];
+            bit_set(segment->live, dst, bit_get(segment->live, src));
+            for (uint32_t c = 0; c < table->column_count; c++) {
+                if (!has_column(segment, c)) continue;
+                memcpy(cell(segment, c, dst), cell(segment, c, src), table->strides[c]);
+            }
+            slot->row = dst;
+        }
+        dst++;
+    }
+    segment->count = dst;
+    if (moved) st->layout_version++;
+}
+
+static void reclaim_segment(const nmo_world_t *world, ws_storage_t *st, ws_segment_t *segment)
+{
+    while (segment->count > 0 && slot_held(st, segment->ids[segment->count - 1u]) == NULL) {
+        segment->count--;
+    }
+    if (segment->loaded) return;
+    if (segment->count >= 16u && segment->held_count * 2u <= segment->count) {
+        compact_segment(st, segment);
+    }
+    uint32_t target = 16u;
+    uint32_t want = segment->count <= UINT32_MAX / 2u ? segment->count * 2u : UINT32_MAX;
+    while (target < want && target <= UINT32_MAX / 2u) target *= 2u;
+    if (target <= segment->capacity / 2u) {
+        (void)resize_rows(world, segment, target);
+    }
+}
+
+static void release_state(const nmo_world_t *world, ws_segment_t *segment, uint32_t row);
 
 nmo_status_t nmo_world_storage_remove(nmo_world_t *world, nmo_object_id_t id)
 {
@@ -968,7 +1067,16 @@ nmo_status_t nmo_world_storage_remove(nmo_world_t *world, nmo_object_id_t id)
     segment->records[row] = (ws_record_t){0};
     bit_set(segment->live, row, false);
     *slot = (ws_slot_t){WS_REMOVED, 0};
+    segment->held_count--;
     st->object_count--;
+    uint32_t page = id >> WS_PAGE_BITS;
+    st->index.counts[page]--;
+    st->index.removed[page]++;
+    if (st->index.counts[page] == 0 && st->index.removed[page] >= page_capacity_of(page)) {
+        ws_free(world, st->index.pages[page]);
+        st->index.pages[page] = NULL;
+    }
+    reclaim_segment(world, st, segment);
     return NMO_OK;
 }
 
@@ -1001,19 +1109,48 @@ static nmo_status_t ensure_arena(const nmo_world_t *world, ws_storage_t *st)
     return st->arena != NULL ? NMO_OK : NMO_ERR_NOMEM;
 }
 
-/* Free what a row's state holds outside the arena (its arrays), before the state goes or is
-   written over; the state's bytes are left zero */
-static void release_state(const nmo_world_t *world, const ws_segment_t *segment, uint32_t row)
+/* Free what a row's state holds outside the arena (its arrays), plus per-row detached CoW buffers
+   and runtime state arena, before the state goes or is written over; state bytes are left zero */
+static void release_state(const nmo_world_t *world, ws_segment_t *segment, uint32_t row)
 {
     const ws_table_t *table = segment->table;
-    if (table->column_count == 0 || table->column_component[0] != WS_NO_COMPONENT ||
-        segment->stateless) {
-        return;
+    if (table->column_count != 0 && table->column_component[0] == WS_NO_COMPONENT &&
+        !segment->stateless) {
+        void *state = cell(segment, 0, row);
+        nmo_object_t view = {
+            .class_id = table->class_id, .state = state, .state_size = table->strides[0],
+        };
+        nmo_object_state_release(world->types, &view);
+        memset(state, 0, table->strides[0]);
     }
-    void *state = cell(segment, 0, row);
-    nmo_object_t view = {.class_id = table->class_id, .state = state, .state_size = table->strides[0]};
-    nmo_object_state_release(world->types, &view);
-    memset(state, 0, table->strides[0]);
+    drop_row_allocs(world, &segment->records[row]);
+}
+
+static nmo_status_t acquire_row_arena(const nmo_world_t *world, ws_storage_t *st,
+                                      ws_segment_t *segment, uint32_t row, nmo_arena_t **out_arena)
+{
+    if (segment->loaded) {
+        nmo_status_t status = ensure_arena(world, st);
+        if (status == NMO_OK) *out_arena = st->arena;
+        return status;
+    }
+    ws_record_t *record = &segment->records[row];
+    if (record->state_arena == NULL) {
+        record->state_arena = nmo_object_state_arena_create(world->allocator, 1024u);
+        if (record->state_arena == NULL) return NMO_ERR_NOMEM;
+    }
+    *out_arena = record->state_arena;
+    return NMO_OK;
+}
+
+static void trim_row_arena(ws_segment_t *segment, uint32_t row)
+{
+    ws_record_t *record = &segment->records[row];
+    if (!segment->loaded && record->state_arena != NULL &&
+        nmo_arena_bytes_used(record->state_arena) == 0) {
+        nmo_arena_destroy(record->state_arena);
+        record->state_arena = NULL;
+    }
 }
 
 /* Copy a document object's state over object `id`'s, which it replaces */
@@ -1022,17 +1159,20 @@ static nmo_status_t copy_state(nmo_world_t *world, ws_storage_t *st, nmo_object_
 {
     const ws_slot_t *slot = slot_of(st, id);
     if (slot == NULL) return NMO_ERR_NOT_FOUND;
-    const ws_segment_t *segment = segment_of(st, slot);
+    ws_segment_t *segment = segment_of(st, slot);
     const ws_table_t *table = segment->table;
     bool has_state = table->column_count != 0 && table->column_component[0] == WS_NO_COMPONENT &&
                      !segment->stateless;
     if (!has_state || object->state == NULL) return NMO_OK;
-    nmo_status_t status = ensure_arena(world, st);
-    if (status != NMO_OK) return status;
     release_state(world, segment, slot->row);
+    nmo_arena_t *arena = NULL;
+    nmo_status_t status = acquire_row_arena(world, st, segment, slot->row, &arena);
+    if (status != NMO_OK) return status;
     void *state = cell(segment, 0, slot->row);
-    return nmo_object_state_copy(world->types, object, st->arena, map, user,
-                                 NMO_OBJECT_STATE_COPY_SHARE, state, table->strides[0]);
+    status = nmo_object_state_copy(world->types, object, arena, map, user,
+                                   NMO_OBJECT_STATE_COPY_SHARE, state, table->strides[0]);
+    trim_row_arena(segment, slot->row);
+    return status;
 }
 
 /* A row's state copied into another row of its table. The storage keeps no type of its own for
@@ -1046,23 +1186,27 @@ nmo_status_t nmo_world_storage_copy(nmo_world_t *world, nmo_object_id_t copy,
     if (st->hook_depth != 0) return NMO_ERR_INVALID_STATE;
     const ws_slot_t *from = slot_of(st, original), *to = slot_of(st, copy);
     if (from == NULL || to == NULL) return NMO_ERR_NOT_FOUND;
-    const ws_segment_t *source = segment_of(st, from), *target = segment_of(st, to);
+    const ws_segment_t *source = segment_of(st, from);
+    ws_segment_t *target = segment_of(st, to);
     const ws_table_t *table = source->table;
     if (target->table != table) return NMO_ERR_INVALID_ARGUMENT;
     /* A loaded row that keeps no state leaves the copy the state its own load gave it */
     bool has_state = table->column_count != 0 && table->column_component[0] == WS_NO_COMPONENT &&
                      !source->stateless && !target->stateless;
     if (!has_state || copy == original) return NMO_OK;
-    nmo_status_t status = ensure_arena(world, st);
-    if (status != NMO_OK) return status;
     nmo_object_t view = {
         .id = original, .class_id = table->class_id,
         .state = cell(source, 0, from->row), .state_size = table->strides[0],
     };
     release_state(world, target, to->row);
+    nmo_arena_t *arena = NULL;
+    nmo_status_t status = acquire_row_arena(world, st, target, to->row, &arena);
+    if (status != NMO_OK) return status;
     void *state = cell(target, 0, to->row);
-    return nmo_object_state_copy(world->types, &view, st->arena, map, user, 0, state,
-                                 table->strides[0]);
+    status = nmo_object_state_copy(world->types, &view, arena, map, user, 0, state,
+                                   table->strides[0]);
+    trim_row_arena(target, to->row);
+    return status;
 }
 
 nmo_status_t nmo_world_storage_leave_states(nmo_world_t *world, const nmo_class_id_t *classes,
@@ -1093,17 +1237,19 @@ nmo_status_t nmo_world_storage_create_state(nmo_world_t *world, nmo_object_id_t 
     if (st->hook_depth != 0) return NMO_ERR_INVALID_STATE;
     const ws_slot_t *slot = slot_of(st, id);
     if (slot == NULL) return NMO_ERR_NOT_FOUND;
-    const ws_segment_t *segment = segment_of(st, slot);
+    ws_segment_t *segment = segment_of(st, slot);
     const ws_table_t *table = segment->table;
     if (table->column_count == 0 || table->column_component[0] != WS_NO_COMPONENT ||
         segment->stateless) {
         return NMO_OK;
     }
-    nmo_status_t status = ensure_arena(world, st);
-    if (status != NMO_OK) return status;
     release_state(world, segment, slot->row);
-    status = nmo_object_state_create(world->types, table->class_id, st->arena,
+    nmo_arena_t *arena = NULL;
+    nmo_status_t status = acquire_row_arena(world, st, segment, slot->row, &arena);
+    if (status != NMO_OK) return status;
+    status = nmo_object_state_create(world->types, table->class_id, arena,
                                      cell(segment, 0, slot->row), table->strides[0]);
+    trim_row_arena(segment, slot->row);
     return status == NMO_ERR_NOT_FOUND ? NMO_OK : status;
 }
 
@@ -1204,18 +1350,36 @@ nmo_status_t nmo_world_storage_load(nmo_world_t *world, const nmo_world_load_des
 
 
 
-/* A buffer a load left in its document is copied into the arena before its first write; one it
-   cannot size is not handed out */
-void *nmo_world_storage_buffer_mut(nmo_world_t *world, void *slot, size_t bytes)
+/* A buffer a load left in its document is detached into the world's allocator before its first
+   write and freed when the row releases or removes; one it cannot size is not handed out */
+void *nmo_world_storage_buffer_mut(nmo_world_t *world, nmo_object_id_t id, void *slot,
+                                   size_t bytes)
 {
     ws_storage_t *st = storage_of(world);
+    const ws_slot_t *row_slot = slot_of(st, id);
+    if (row_slot == NULL) return NULL;
+    ws_record_t *record = &segment_of(st, row_slot)->records[row_slot->row];
     void *data = NULL;
     memcpy(&data, slot, sizeof(data));
-    if (nmo_arena_owns(st->arena, data)) return data;
-    if (bytes == 0 || ensure_arena(world, st) != NMO_OK) return NULL;
-    void *copy = nmo_arena_alloc(st->arena, bytes, _Alignof(max_align_t));
-    if (copy == NULL) return NULL;
+    if ((st->arena != NULL && nmo_arena_owns(st->arena, data)) ||
+        (record->state_arena != NULL && nmo_arena_owns(record->state_arena, data))) {
+        return data;
+    }
+    for (ws_detached_t *existing = record->detached; existing != NULL; existing = existing->next) {
+        if (existing->data == data) return data;
+    }
+    if (bytes == 0) return NULL;
+    void *copy = ws_alloc(world, bytes, _Alignof(max_align_t));
+    ws_detached_t *node = ws_alloc(world, sizeof(*node), _Alignof(ws_detached_t));
+    if (copy == NULL || node == NULL) {
+        ws_free(world, copy);
+        ws_free(world, node);
+        return NULL;
+    }
     memcpy(copy, data, bytes);
+    node->data = copy;
+    node->next = record->detached;
+    record->detached = node;
     memcpy(slot, &copy, sizeof(copy));
     return copy;
 }
@@ -1535,7 +1699,7 @@ void nmo_world_storage_destroy(nmo_world_t *world)
     ws_storage_t *st = storage_of(world);
     st->hook_depth++;
     for (uint32_t s = 0; s < st->segment_count; s++) {
-        const ws_segment_t *segment = st->segments[s];
+        ws_segment_t *segment = st->segments[s];
         for (uint32_t row = 0; row < segment->count; row++) {
             /* hidden objects too: a row whose ID's slot is this row */
             const ws_slot_t *slot = slot_held(st, segment->ids[row]);

@@ -27,7 +27,8 @@ typedef nmo_vector_t eng_vector_t;
  */
 typedef struct eng_entity {
     nmo_object_id_t id;
-    uint32_t slot; /* 1-based execution slot index; 0 if unbound */
+    uint32_t slot;     /* 1-based execution slot index; 0 if unbound */
+    uint32_t instance; /* monotonic non-zero handle/creation instance */
     eng_matrix_t world;
     eng_matrix_t local;
     uint32_t moveable_flags;
@@ -214,6 +215,7 @@ bool eng_curve_point_length(nmo_engine_t *engine, nmo_object_id_t point, float *
 
 /* A destroyed 3D entity leaves the hierarchy (its children keep where they are); the kernel
    lets go of it last, after the modules' pre-delete (kernel/lifecycle/run.c) */
+void eng_entities_sync(nmo_engine_t *engine);
 void eng_entity_pre_delete(nmo_engine_t *engine, nmo_object_id_t id);
 
 bool eng_entity_set_current_mesh(nmo_engine_t *engine, nmo_object_id_t entity, nmo_object_id_t mesh);

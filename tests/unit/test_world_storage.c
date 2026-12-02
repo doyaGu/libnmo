@@ -1810,7 +1810,111 @@ TEST(world_storage, name_index_handles_rehash_duplicates_hide_remove_and_restore
     nmo_context_release(ctx);
 }
 
+TEST(world_storage, reclaims_runtime_rows_index_pages_and_sparse_pages)
+{
+    nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
+    ASSERT_NOT_NULL(ctx);
+    counted_t heap = {.heap = nmo_allocator_default()};
+    nmo_allocator_t alloc = nmo_allocator_custom(counted_alloc, counted_free, &heap);
+    nmo_world_t *world = open_world(&ctx, &alloc);
+    ASSERT_NOT_NULL(world);
+
+    nmo_component_id_t tag_cid = 0;
+    const nmo_component_desc_t tag_desc = {
+        .kind = NMO_COMPONENT_SPARSE,
+        .size = sizeof(uint64_t),
+        .align = _Alignof(uint64_t),
+    };
+    ASSERT_EQ(NMO_OK, nmo_world_register_component(world, &tag_desc, &tag_cid));
+
+    /* Reserve IDs spanning multiple 4096-ID index pages. */
+    nmo_object_id_t first = 0;
+    ASSERT_EQ(NMO_OK, nmo_world_reserve(world, 9000u, &first));
+    ASSERT_LE(first, 100u);
+    for (nmo_object_id_t id = first; id < 8500u; id++) {
+        ASSERT_EQ(NMO_OK, nmo_world_add(world, id, NMO_CID_3DENTITY, NULL));
+        if (id >= 4096u && id < 8192u) {
+            uint64_t *tag = nmo_world_sparse_ensure(world, id, tag_cid);
+            ASSERT_NOT_NULL(tag);
+            *tag = (uint64_t)id * 3u;
+        }
+    }
+    uint64_t *keep_low = nmo_world_sparse_ensure(world, first, tag_cid);
+    uint64_t *keep_high = nmo_world_sparse_ensure(world, 8499u, tag_cid);
+    ASSERT_NOT_NULL(keep_low);
+    ASSERT_NOT_NULL(keep_high);
+    *keep_low = 111u;
+    *keep_high = 222u;
+
+    long peak_live = heap.live;
+    uint32_t v0 = nmo_world_layout_version(world);
+
+    /* Remove every ID in page 1 [4096, 8191] plus enough low rows to cross 50% occupancy:
+       frees primary page 1, sparse page 1, compacts segment rows, and shrinks buffers. */
+    for (nmo_object_id_t id = 4096u; id < 8192u; id++) {
+        ASSERT_EQ(NMO_OK, nmo_world_remove(world, id));
+    }
+    for (nmo_object_id_t id = first + 100u; id < first + 600u; id++) {
+        ASSERT_EQ(NMO_OK, nmo_world_remove(world, id));
+    }
+    ASSERT_LT(heap.live, peak_live);
+    ASSERT_GT(nmo_world_layout_version(world), v0);
+    ASSERT_EQ(NMO_ERR_ALREADY_EXISTS, nmo_world_add(world, 4096u, NMO_CID_3DENTITY, NULL));
+    ASSERT_EQ(NMO_ERR_ALREADY_EXISTS, nmo_world_add(world, 8191u, NMO_CID_3DENTITY, NULL));
+
+    /* Surviving rows before and after page 1 keep intact sparse values and queries. */
+    ASSERT_EQ(111u, *(const uint64_t *)nmo_world_get(world, first, tag_cid));
+    ASSERT_EQ(222u, *(const uint64_t *)nmo_world_get(world, 8499u, tag_cid));
+    nmo_world_iter_t it;
+    uint32_t seen = 0;
+    nmo_world_query_begin(world, &(nmo_world_query_desc_t){.class_id = NMO_CID_3DENTITY}, &it);
+    while (nmo_world_query_next(&it)) seen += it.count;
+    ASSERT_EQ((4096u - first - 500u) + (8500u - 8192u), seen);
+
+    nmo_world_destroy(world);
+    ASSERT_EQ(0, heap.live);
+    nmo_context_release(ctx);
+}
+
+TEST(world_storage, reclaims_detached_cow_buffers_on_remove)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    loaded_doc_t d = {0};
+    ASSERT_TRUE(open_doc(&d, NMO_TEST_DATA_FILE("Ballance/base.cmo")));
+    counted_t heap = {.heap = nmo_allocator_default()};
+    nmo_allocator_t alloc = nmo_allocator_custom(counted_alloc, counted_free, &heap);
+    nmo_world_t *world = world_for(&d, &alloc);
+    ASSERT_NOT_NULL(world);
+
+    nmo_world_load_desc_t desc = {.repository = d.repo, .first = 1, .last = d.highest};
+    nmo_object_id_t first = 0;
+    ASSERT_EQ(NMO_OK, nmo_world_load(world, &desc, &first));
+
+    const nmo_object_t *mesh = first_mesh(&d);
+    ASSERT_NOT_NULL(mesh);
+    nmo_object_id_t mesh_id = mesh->id + first - 1u;
+    const nmo_type_registry_t *types = nmo_context_get_type_registry(d.ctx);
+    uint16_t vertices = field_index(types, NMO_CID_MESH, "vertices");
+    ASSERT_NE(UINT16_MAX, vertices);
+
+    long before_cow = heap.live;
+    uint8_t *written = nmo_world_buffer_mut(world, mesh_id, NMO_CID_MESH, vertices);
+    ASSERT_NOT_NULL(written);
+    written[0] ^= 0x55u;
+    long after_cow = heap.live;
+    ASSERT_GT(after_cow, before_cow);
+
+    ASSERT_EQ(NMO_OK, nmo_world_remove(world, mesh_id));
+    ASSERT_LE(heap.live, before_cow + 1);
+
+    nmo_world_destroy(world);
+    ASSERT_EQ(0, heap.live);
+    close_doc(&d);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(world_storage, reclaims_runtime_rows_index_pages_and_sparse_pages);
+    REGISTER_TEST(world_storage, reclaims_detached_cow_buffers_on_remove);
     REGISTER_TEST(world_storage, name_index_handles_rehash_duplicates_hide_remove_and_restore);
     g_heap = nmo_allocator_default();
     REGISTER_TEST(world_storage, ids_stay_in_order_across_windows);

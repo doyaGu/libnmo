@@ -527,6 +527,7 @@ nmo_object_id_t eng_create_related_object_with_options(nmo_engine_t *engine, nmo
         eng_load_range(engine, range, id, id) != NMO_OK) {
         eng_destroy_object_now(engine, id);
         (void)eng_discard_object(engine, id);
+        eng_entities_sync(engine);
         return 0;
     }
     if (dynamic) eng_mark_dynamic(engine,id);
@@ -1124,6 +1125,7 @@ static void finish_deletions(copy_set_t *set, eng_array_shortcut_copy_t *shortcu
     for (size_t i = 0; i < set->ids.count; ++i) {
         eng_destroy_object_now(engine, set->ids.data[i]);
     }
+    eng_entities_sync(engine);
     if (set->ids.count != 0 || check_attributes) {
         eng_prune_deleted_parameter_refs(engine);
         eng_prune_deleted_array_refs(engine);

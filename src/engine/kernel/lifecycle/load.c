@@ -270,6 +270,7 @@ nmo_object_id_t eng_create_object(nmo_engine_t *engine, uint32_t class_id, const
          eng_add_entity(engine, id) != NMO_OK)) {
         eng_destroy_object_now(engine, id);
         (void)eng_discard_object(engine, id);
+        eng_entities_sync(engine);
         return 0;
     }
     eng_add_to_level_scene(engine, id);

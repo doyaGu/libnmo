@@ -132,7 +132,8 @@ nmo_status_t nmo_world_storage_load(nmo_world_t *world, const nmo_world_load_des
                                     nmo_object_id_t *out_first);
 nmo_status_t nmo_world_storage_copy(nmo_world_t *world, nmo_object_id_t copy,
                                     nmo_object_id_t original, nmo_object_id_map_fn map, void *user);
-void *nmo_world_storage_buffer_mut(nmo_world_t *world, void *slot, size_t bytes);
+void *nmo_world_storage_buffer_mut(nmo_world_t *world, nmo_object_id_t id, void *slot,
+                                   size_t bytes);
 void *nmo_world_storage_sparse_ensure(nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c);
 nmo_status_t nmo_world_storage_sparse_remove(nmo_world_t *world, nmo_object_id_t id,
                                              nmo_component_id_t c);

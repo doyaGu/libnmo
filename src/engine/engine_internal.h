@@ -70,6 +70,8 @@ struct nmo_engine {
     ENG_VEC(nmo_object_id_t) entity_ids;
     ENG_VEC(eng_entity_t *) entity_ptrs;
     ENG_VEC(eng_entity_render_t *) entity_render_ptrs;
+    ENG_VEC(int32_t) free_entity_slots;
+    uint32_t next_entity_instance;
     uint32_t entity_layout_version;
     eng_entity_t retired_entity_stub;
     eng_entity_render_t retired_entity_render_stub;

@@ -727,13 +727,15 @@ void eng_destroy_object_now(nmo_engine_t *engine, nmo_object_id_t id)
             object = eng_beobject_held(engine, id);
             if (object == NULL) break;
         }
-        eng_set_hidden(engine, id, true);
+        if (!eng_discard_object(engine, id)) eng_set_hidden(engine, id, true);
+        eng_entities_sync(engine);
         eng_forget_messages_for_object(engine, id);
         return;
     }
     int32_t node = eng_map_get(&engine->node_map, id);
     if (node >= 0) eng_retire_behavior(engine, node);
-    eng_set_hidden(engine, id, true);
+    if (!eng_discard_object(engine, id)) eng_set_hidden(engine, id, true);
+    eng_entities_sync(engine);
     eng_forget_messages_for_object(engine, id);
 }
 
@@ -794,6 +796,7 @@ static nmo_status_t step_frame(nmo_engine_t *engine, float raw_ms, float delta_m
         return NMO_ERR_VALIDATION_FAILED;
     }
     engine->stepping = true;
+    eng_entities_sync(engine);
     engine->delta = delta_ms;
     engine->raw_delta = raw_ms;
     /* CKTimeManager::PreProcess: the last frame's statistics become the profile's */
