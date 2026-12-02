@@ -398,6 +398,43 @@ TEST(chunk_residue, merge_duplicate_section_id_keeps_fragment_once)
     nmo_arena_destroy(arena);
 }
 
+TEST(chunk_residue, merge_translates_tracked_id_to_zero_file_index)
+{
+    nmo_arena_t *arena = nmo_arena_create(NULL, 65536);
+    ASSERT_NOT_NULL(arena);
+
+    nmo_chunk_t *original = begin(arena, 7);
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_identifier(original, SECTION_A));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_dword(original, 10));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_identifier(original, SECTION_X));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_dword(original, 0xCAFE1234u));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_object_id(original, 48u));
+    nmo_chunk_close(original);
+
+    nmo_chunk_t *canonical = begin(arena, 7);
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_identifier(canonical, SECTION_A));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_dword(canonical, 10));
+    nmo_chunk_close(canonical);
+
+    nmo_chunk_t *target = begin(arena, 7);
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_identifier(target, SECTION_A));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_dword(target, 99));
+    nmo_chunk_close(target);
+
+    nmo_id_remap_t *map = nmo_id_remap_create(arena);
+    ASSERT_NOT_NULL(map);
+    ASSERT_EQ(NMO_OK, nmo_id_remap_add(map, 48u, 0u));
+
+    nmo_chunk_residue_stats_t stats;
+    ASSERT_EQ(NMO_OK, nmo_chunk_merge_residue(target, original, canonical, map, arena, &stats));
+    ASSERT_EQ(1u, stats.sections_kept);
+    ASSERT_EQ(0u, stats.ids_unknown);
+    ASSERT_EQ(7u, target->data.count);
+    ASSERT_EQ(0xCAFE1234u, words(target)[5]);
+    ASSERT_EQ(0u, words(target)[6]);
+    nmo_arena_destroy(arena);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(chunk_residue, equivalent_ignores_id_values_and_padding);
     REGISTER_TEST(chunk_residue, merge_keeps_unknown_sections_and_tails);
@@ -407,4 +444,5 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(chunk_residue, merge_carries_sub_chunks_and_manager_values);
     REGISTER_TEST(chunk_residue, merge_does_nothing_across_data_versions);
     REGISTER_TEST(chunk_residue, merge_duplicate_section_id_keeps_fragment_once);
+    REGISTER_TEST(chunk_residue, merge_translates_tracked_id_to_zero_file_index);
 TEST_MAIN_END()

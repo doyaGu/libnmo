@@ -424,7 +424,7 @@ nmo_status_t nmo_chunk_translate_ids(
 static uint32_t translate_id(const nmo_id_remap_t *map, uint32_t value)
 {
     nmo_object_id_t mapped = 0;
-    if (map != NULL && nmo_id_remap_lookup_id(map, value, &mapped) == NMO_OK && mapped != 0) {
+    if (map != NULL && nmo_id_remap_lookup_id(map, value, &mapped) == NMO_OK) {
         return mapped;
     }
     return value;
