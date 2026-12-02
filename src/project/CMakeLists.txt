@@ -5,6 +5,8 @@
 
 set(NMO_PROJECT_SOURCES
     project_executor.c
+    project_report.c
+    project_report_populate.c
     project_plan.c
     project_plan_assets.c
     project_plan_objects.c
