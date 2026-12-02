@@ -56,7 +56,6 @@ src/edit/script_edit.c 1281
 src/edit/script_edit_interface.c 1184
 src/edit/script_edit_node.c 1297
 src/edit/script_edit_parameter.c 2165
-src/edit/semantic_validator.c 3849
 src/engine/io/audio/sound.c 1100
 src/engine/io/media/font.c 1140
 src/engine/kernel/entity3d/transform.c 1184

@@ -20,6 +20,11 @@ set(NMO_EDIT_SOURCES
     edit_plan_state.c
     probe_analyzer.c
     semantic_validator.c
+    semantic_validator_graph_ops.c
+    semantic_validator_managers.c
+    semantic_validator_param_ops.c
+    semantic_validator_refs.c
+    semantic_validator_types.c
     script_edit.c
     script_edit_interface.c
     script_edit_layout.c
