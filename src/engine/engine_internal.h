@@ -146,8 +146,10 @@ struct nmo_engine {
     ENG_VEC(uint32_t) ck_post_process_order;
     /* The object kinds the modules added, in order; fixed once the engine starts */
     ENG_VEC(const eng_object_kind_t *) object_kinds;
-    eng_map_t object_kind_masks; /* class -> the bits of its kinds (kernel/object/object_kind.c) */
-    uint32_t object_kind_inline[64]; /* cached (mask | 0x80000000u) for class_id < 64 */
+    uint64_t *object_kind_bits; /* cached per-class kind bitsets (kernel/object/object_kind.c) */
+    uint8_t *object_kind_cached;
+    uint32_t object_kind_words;
+    uint32_t object_kind_class_cap;
     /* The Parameter Operations the engine runs itself (services/operations/operations.h) */
     const struct eng_builtin_operations *builtin_operations;
     /* What the kernel's lower layers ask of its lifecycle layer (kernel/object/module.h) */

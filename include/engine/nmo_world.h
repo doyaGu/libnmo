@@ -49,15 +49,13 @@ extern "C" {
 
 typedef struct nmo_world nmo_world_t;
 
-/** A component ID: a class ID below NMO_WORLD_CLASS_LIMIT for a layer, else a registered one. */
-typedef uint16_t nmo_component_id_t;
+/** A component ID: a class ID for a layer, or (NMO_WORLD_REGISTERED_COMPONENT_BIT | index). */
+typedef uint32_t nmo_component_id_t;
 
-/** Classes below this have layer components; registered components take IDs from it up. */
-#define NMO_WORLD_CLASS_LIMIT 256u
-/** Component IDs are below this. */
-#define NMO_WORLD_COMPONENT_MAX 512u
+/** Bit set on component IDs returned by nmo_world_register_component(). */
+#define NMO_WORLD_REGISTERED_COMPONENT_BIT 0x80000000u
 /** In a row's column map: the object has no such component. */
-#define NMO_WORLD_NO_COLUMN 0xFFu
+#define NMO_WORLD_NO_COLUMN 0xFFFFu
 
 /* ---- worlds ---- */
 
@@ -265,11 +263,14 @@ NMO_API nmo_status_t nmo_world_object_source(const nmo_world_t *world, nmo_objec
 
 /** Where one object's components are. Valid as long as pointers are (see above). */
 typedef struct nmo_world_row {
-    void *const *columns;      /**< column bases */
-    const uint32_t *strides;   /**< bytes per row of each column */
-    const uint8_t *column_of;  /**< component -> column, NMO_WORLD_NO_COLUMN for none */
+    void *const *columns;                  /**< column bases */
+    const uint32_t *strides;               /**< bytes per row of each column */
+    const uint16_t *layer_column_of;       /**< layer class_id -> column, NMO_WORLD_NO_COLUMN */
+    const uint16_t *registered_column_of;  /**< registered index -> column, NMO_WORLD_NO_COLUMN */
+    uint32_t layer_limit;                  /**< layer class IDs stored are < layer_limit */
+    uint32_t registered_limit;             /**< registered indices stored are < registered_limit */
     uint32_t row;
-    nmo_class_id_t class_id;   /**< the object's class */
+    nmo_class_id_t class_id;               /**< the object's class */
 } nmo_world_row_t;
 
 /** Fill `out` for the object; false for no object, and then `out` has no components. */
@@ -278,8 +279,13 @@ NMO_API bool nmo_world_resolve(const nmo_world_t *world, nmo_object_id_t id, nmo
 /** The row's dense component `c` (a layer or a column), NULL when it has none. */
 static inline void *nmo_world_row_get(const nmo_world_row_t *row, nmo_component_id_t c)
 {
-    if (c >= NMO_WORLD_COMPONENT_MAX) return NULL;
-    const uint8_t column = row->column_of[c];
+    uint16_t column = NMO_WORLD_NO_COLUMN;
+    if ((c & NMO_WORLD_REGISTERED_COMPONENT_BIT) != 0u) {
+        uint32_t idx = c & ~NMO_WORLD_REGISTERED_COMPONENT_BIT;
+        if (idx < row->registered_limit) column = row->registered_column_of[idx];
+    } else if (c < row->layer_limit) {
+        column = row->layer_column_of[c];
+    }
     if (column == NMO_WORLD_NO_COLUMN) return NULL;
     return (uint8_t *)row->columns[column] + (size_t)row->row * row->strides[column];
 }

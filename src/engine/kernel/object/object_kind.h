@@ -96,9 +96,6 @@ typedef struct eng_saved_parts {
     uint32_t count;
 } eng_saved_parts_t;
 
-/* The most kinds an engine has */
-#define ENG_OBJECT_KIND_MAX 30
-
 /* Add a kind; only before the engine starts (NMO_ERR_INVALID_STATE after) */
 nmo_status_t eng_add_object_kind(nmo_engine_t *engine, const eng_object_kind_t *kind);
 /* Every kind of the class's capture, or read, into `out` (empty); on failure the parts made so

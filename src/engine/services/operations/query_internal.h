@@ -219,7 +219,7 @@ static inline nmo_status_t write_ids(nmo_engine_t *engine, eng_param_t *out, con
 static inline const void *param_state(nmo_engine_t *engine, const eng_param_t *param, nmo_class_id_t class_id)
 {
     nmo_object_id_t id = (nmo_object_id_t)param_u32(engine, param);
-    return id != 0 && class_id < NMO_WORLD_COMPONENT_MAX
+    return id != 0 && (class_id & NMO_WORLD_REGISTERED_COMPONENT_BIT) == 0u
         ? nmo_world_get(engine->world, id, (nmo_component_id_t)class_id) : NULL;
 }
 

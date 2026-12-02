@@ -30,8 +30,7 @@
 
 #define WS_PAGE_BITS 12u
 #define WS_PAGE_SIZE (1u << WS_PAGE_BITS)
-#define WS_COLUMNS_MAX 16u
-#define WS_NO_COMPONENT 0xFFFFu
+#define WS_NO_COMPONENT 0xFFFFFFFFu
 /* An index slot's segment once its object is removed */
 #define WS_REMOVED UINT32_MAX
 
@@ -63,23 +62,26 @@ typedef struct ws_segment {
     uint64_t *live;               /* one bit per row */
     nmo_object_id_t *ids;         /* rising */
     ws_record_t *records;
-    void *columns[WS_COLUMNS_MAX];
+    void **columns;               /* table->column_count bases */
 } ws_segment_t;
 
-/* A table's segment list entry, by window start */
+/* A table's segment list entry, by window start then stateless flag */
 typedef struct ws_segment_entry {
     nmo_object_id_t first;
+    bool stateless;
     uint32_t segment;             /* storage segment index */
 } ws_segment_entry_t;
 
 struct ws_table {
     nmo_class_id_t class_id;
-    uint32_t column_count;
-    uint32_t strides[WS_COLUMNS_MAX];
-    uint32_t aligns[WS_COLUMNS_MAX];
-    nmo_component_id_t column_component[WS_COLUMNS_MAX]; /* WS_NO_COMPONENT for the state */
-    uint8_t column_of[NMO_WORLD_COMPONENT_MAX];
-    uint8_t stateless_column_of[NMO_WORLD_COMPONENT_MAX]; /* a stateless segment's: no layers */
+    uint32_t column_count, column_capacity;
+    uint32_t *strides;
+    uint32_t *aligns;
+    nmo_component_id_t *column_component; /* WS_NO_COMPONENT for the state */
+    const uint16_t *layer_column_of;      /* points into world->rows; NULL if no layers */
+    uint32_t layer_limit;
+    uint16_t *registered_column_of;       /* registered component index -> column */
+    uint32_t registered_limit;
     bool leaves_state;            /* a class whose loaded rows keep no state */
     ws_segment_entry_t *segments;
     uint32_t segment_count, segment_capacity;
@@ -140,13 +142,14 @@ typedef struct ws_storage {
     uint32_t name_bucket_count;
     uint32_t name_entry_count;
     ws_name_node_t *free_name_nodes;
-    ws_component_t *components;   /* ID: NMO_WORLD_CLASS_LIMIT + index */
+    ws_component_t *components;   /* ID: NMO_WORLD_REGISTERED_COMPONENT_BIT | index */
     uint32_t component_count, column_component_count;
     uint32_t object_count;
     uint32_t layout_version;      /* incremented when any segment's rows move */
     uint32_t hook_depth;          /* hooks running: structure is refused */
     nmo_arena_t *arena;           /* loaded states' allocations; made by the first load */
-    uint64_t stateless[NMO_WORLD_CLASS_LIMIT / 64u]; /* classes whose loaded rows keep no state */
+    uint64_t *stateless;          /* bitset of classes whose loaded rows keep no state */
+    uint32_t stateless_words;
 } ws_storage_t;
 
 typedef enum ws_hook {
@@ -503,31 +506,78 @@ static ws_table_t *table_of_class(const ws_storage_t *st, nmo_class_id_t class_i
                                                                         : NULL;
 }
 
-static void add_column(ws_table_t *table, uint32_t size, uint32_t align, nmo_component_id_t c)
+static bool is_stateless_class(const ws_storage_t *st, nmo_class_id_t class_id)
 {
+    uint32_t word = class_id / 64u;
+    return word < st->stateless_words && ((st->stateless[word] >> (class_id % 64u)) & 1ull) != 0;
+}
+
+static bool add_column(const nmo_world_t *world, ws_table_t *table, uint32_t size, uint32_t align,
+                       nmo_component_id_t c)
+{
+    if (table->column_count >= NMO_WORLD_NO_COLUMN) return false;
+    if (table->column_count == table->column_capacity) {
+        uint32_t old_cap = table->column_capacity;
+        uint32_t new_cap = old_cap != 0 ? old_cap * 2u : 8u;
+        if (!ws_grow(world, &table->strides, sizeof(*table->strides), _Alignof(uint32_t), old_cap,
+                     new_cap) ||
+            !ws_grow(world, &table->aligns, sizeof(*table->aligns), _Alignof(uint32_t), old_cap,
+                     new_cap) ||
+            !ws_grow(world, &table->column_component, sizeof(*table->column_component),
+                     _Alignof(nmo_component_id_t), old_cap, new_cap)) {
+            return false;
+        }
+        table->column_capacity = new_cap;
+    }
     uint32_t column = table->column_count++;
     table->strides[column] = stride_of(size, align);
     table->aligns[column] = align;
     table->column_component[column] = c;
+    return true;
 }
 
-/* A new, empty table for the class, in the storage's list; NULL out of memory. Registration
-   keeps the columns below WS_COLUMNS_MAX. */
+static void free_table_fields(const nmo_world_t *world, ws_table_t *table)
+{
+    if (table == NULL) return;
+    ws_free(world, table->strides);
+    ws_free(world, table->aligns);
+    ws_free(world, table->column_component);
+    ws_free(world, table->registered_column_of);
+    ws_free(world, table->segments);
+    ws_free(world, table);
+}
+
+/* A new, empty table for the class, in the storage's list; NULL out of memory. */
 static ws_table_t *make_table(const nmo_world_t *world, ws_storage_t *st, nmo_class_id_t class_id)
 {
     ws_table_t *table = ws_alloc(world, sizeof(*table), _Alignof(ws_table_t));
     if (table == NULL) return NULL;
     table->class_id = class_id;
-    memset(table->column_of, NMO_WORLD_NO_COLUMN, sizeof(table->column_of));
+    if (st->component_count != 0) {
+        table->registered_column_of = ws_alloc(
+            world, sizeof(*table->registered_column_of) * st->component_count, _Alignof(uint16_t));
+        if (table->registered_column_of == NULL) {
+            free_table_fields(world, table);
+            return NULL;
+        }
+        table->registered_limit = st->component_count;
+        for (uint32_t i = 0; i < table->registered_limit; i++) {
+            table->registered_column_of[i] = NMO_WORLD_NO_COLUMN;
+        }
+    }
     /* The class's state struct, its own type's or its nearest registered ancestor's: column 0,
        every layer the class has. A class with no layer (a chunk-only object) has no state. */
     const nmo_type_descriptor_t *type =
-        class_id < NMO_WORLD_CLASS_LIMIT && world->row_of[class_id] != 0
+        class_id < world->class_limit && world->row_of[class_id] != 0
             ? nmo_type_registry_find_by_class_id_inherited(world->types, class_id) : NULL;
     if (type != NULL && type->size != 0) {
-        add_column(table, type->size, align_of(type->alignment), WS_NO_COMPONENT);
-        memcpy(table->column_of, nmo_world_class_columns(world, class_id), NMO_WORLD_CLASS_LIMIT);
-        table->leaves_state = (st->stateless[class_id / 64u] >> (class_id % 64u) & 1u) != 0;
+        if (!add_column(world, table, type->size, align_of(type->alignment), WS_NO_COMPONENT)) {
+            free_table_fields(world, table);
+            return NULL;
+        }
+        table->layer_column_of = nmo_world_class_columns(world, class_id);
+        table->layer_limit = table->layer_column_of != NULL ? world->class_limit : 0u;
+        table->leaves_state = is_stateless_class(st, class_id);
     }
     for (uint32_t i = 0; i < st->component_count; i++) {
         const ws_component_t *component = &st->components[i];
@@ -536,16 +586,17 @@ static ws_table_t *make_table(const nmo_world_t *world, ws_storage_t *st, nmo_cl
             carries = nmo_world_class_is_a(world, class_id, component->classes[k]);
         }
         if (carries) {
-            nmo_component_id_t c = (nmo_component_id_t)(NMO_WORLD_CLASS_LIMIT + i);
-            add_column(table, component->size, component->align, c);
-            table->column_of[c] = (uint8_t)(table->column_count - 1u);
+            nmo_component_id_t c = NMO_WORLD_REGISTERED_COMPONENT_BIT | i;
+            if (!add_column(world, table, component->size, component->align, c)) {
+                free_table_fields(world, table);
+                return NULL;
+            }
+            table->registered_column_of[i] = (uint16_t)(table->column_count - 1u);
         }
     }
-    memcpy(table->stateless_column_of, table->column_of, sizeof(table->column_of));
-    memset(table->stateless_column_of, NMO_WORLD_NO_COLUMN, NMO_WORLD_CLASS_LIMIT);
     if (!ws_room(world, &st->tables, sizeof(*st->tables), _Alignof(ws_table_entry_t),
                  st->table_count, &st->table_capacity, 16u)) {
-        ws_free(world, table);
+        free_table_fields(world, table);
         return NULL;
     }
     uint32_t at = first_at_least(st->tables, sizeof(*st->tables), st->table_count, class_id);
@@ -561,32 +612,34 @@ static void drop_table(const nmo_world_t *world, ws_storage_t *st, ws_table_t *t
     uint32_t at = first_at_least(st->tables, sizeof(*st->tables), st->table_count, table->class_id);
     st->table_count--;
     memmove(st->tables + at, st->tables + at + 1u, (st->table_count - at) * sizeof(*st->tables));
-    ws_free(world, table->segments);
-    ws_free(world, table);
+    free_table_fields(world, table);
 }
 
-/* A segment of a loaded window's rows (`loaded`) keeps no state for a class leaving states */
-#define WS_MIXED (UINT32_MAX - 1u)
-
-/* The storage index of the table's segment for the window, made (*made set) when missing, its
-   rows stateless when `loaded` rows of the class leave their states; UINT32_MAX out of memory,
-   WS_MIXED for a segment that keeps states the other way */
+/* The storage index of the table's segment for `(window, stateless)`, made (*made set) when
+   missing; UINT32_MAX out of memory. Sibling (!stateless, stateless) segments share a window. */
 static uint32_t segment_index_for(const nmo_world_t *world, ws_storage_t *st, ws_table_t *table,
                                   const ws_window_t *window, bool loaded, bool *made)
 {
     const size_t entry = sizeof(*table->segments);
     const bool stateless = loaded && table->leaves_state;
     uint32_t at = first_at_least(table->segments, entry, table->segment_count, window->first);
-    if (at < table->segment_count && table->segments[at].first == window->first) {
-        uint32_t index = table->segments[at].segment;
-        return st->segments[index]->stateless == stateless ? index : WS_MIXED;
+    while (at < table->segment_count && table->segments[at].first == window->first) {
+        if (table->segments[at].stateless == stateless) {
+            return table->segments[at].segment;
+        }
+        if (!stateless && table->segments[at].stateless) break;
+        at++;
     }
     ws_segment_t *segment = ws_alloc(world, sizeof(*segment), _Alignof(ws_segment_t));
-    if (segment == NULL ||
+    void **columns = table->column_count != 0
+                         ? ws_alloc(world, sizeof(*columns) * table->column_count, _Alignof(void *))
+                         : NULL;
+    if (segment == NULL || (table->column_count != 0 && columns == NULL) ||
         !ws_room(world, &table->segments, entry, _Alignof(ws_segment_entry_t),
                  table->segment_count, &table->segment_capacity, 4u) ||
         !ws_room(world, &st->segments, sizeof(*st->segments), _Alignof(ws_segment_t *),
                  st->segment_count, &st->segment_capacity, 16u)) {
+        ws_free(world, columns);
         ws_free(world, segment);
         return UINT32_MAX;
     }
@@ -594,10 +647,11 @@ static uint32_t segment_index_for(const nmo_world_t *world, ws_storage_t *st, ws
     segment->window = *window;
     segment->stateless = stateless;
     segment->loaded = loaded;
+    segment->columns = columns;
     uint32_t index = st->segment_count++;
     st->segments[index] = segment;
     memmove(table->segments + at + 1u, table->segments + at, (table->segment_count - at) * entry);
-    table->segments[at] = (ws_segment_entry_t){window->first, index};
+    table->segments[at] = (ws_segment_entry_t){window->first, stateless, index};
     table->segment_count++;
     *made = true;
     return index;
@@ -623,7 +677,10 @@ static void free_segment(const nmo_world_t *world, ws_segment_t *segment)
         drop_name(world, &segment->records[row]);
         drop_row_allocs(world, &segment->records[row]);
     }
-    for (uint32_t c = 0; c < segment->table->column_count; c++) ws_free(world, segment->columns[c]);
+    if (segment->columns != NULL) {
+        for (uint32_t c = 0; c < segment->table->column_count; c++) ws_free(world, segment->columns[c]);
+        ws_free(world, segment->columns);
+    }
     ws_free(world, segment->ids);
     ws_free(world, segment->records);
     ws_free(world, segment->live);
@@ -638,16 +695,17 @@ static void drop_segment(const nmo_world_t *world, ws_storage_t *st, uint32_t in
     const size_t entry = sizeof(*table->segments);
     uint32_t at = first_at_least(table->segments, entry, table->segment_count,
                                  segment->window.first);
+    while (at < table->segment_count && table->segments[at].segment != index) at++;
     table->segment_count--;
     memmove(table->segments + at, table->segments + at + 1u, (table->segment_count - at) * entry);
     st->segment_count--;
     free_segment(world, segment);
 }
 
-/* Whether the segment has column `c`: a stateless one has no state (column 0) */
+/* Whether the segment has column `c`: a stateless one has no state (WS_NO_COMPONENT) */
 static bool has_column(const ws_segment_t *segment, uint32_t c)
 {
-    return c != 0 || !segment->stateless;
+    return segment->table->column_component[c] != WS_NO_COMPONENT || !segment->stateless;
 }
 
 /* Room for `capacity` rows, at least the segment's count; every column, the IDs, records and
@@ -655,12 +713,14 @@ static bool has_column(const ws_segment_t *segment, uint32_t c)
 static bool resize_rows(const nmo_world_t *world, ws_segment_t *segment, uint32_t capacity)
 {
     const ws_table_t *table = segment->table;
-    void *columns[WS_COLUMNS_MAX] = {NULL};
+    void **columns =
+        table->column_count != 0 ? calloc(table->column_count, sizeof(*columns)) : NULL;
     nmo_object_id_t *ids = ws_alloc(world, sizeof(*ids) * capacity, _Alignof(nmo_object_id_t));
     ws_record_t *records = ws_alloc(world, sizeof(*records) * capacity, _Alignof(ws_record_t));
     size_t words = (capacity + 63u) / 64u;
     uint64_t *live = ws_alloc(world, sizeof(*live) * words, _Alignof(uint64_t));
-    bool ok = ids != NULL && records != NULL && live != NULL;
+    bool ok = (table->column_count == 0 || columns != NULL) && ids != NULL && records != NULL &&
+              live != NULL;
     for (uint32_t c = 0; ok && c < table->column_count; c++) {
         if (!has_column(segment, c)) continue;
         columns[c] = ws_alloc(world, (size_t)table->strides[c] * capacity, table->aligns[c]);
@@ -670,7 +730,10 @@ static bool resize_rows(const nmo_world_t *world, ws_segment_t *segment, uint32_
         ws_free(world, ids);
         ws_free(world, records);
         ws_free(world, live);
-        for (uint32_t c = 0; c < table->column_count; c++) ws_free(world, columns[c]);
+        if (columns != NULL) {
+            for (uint32_t c = 0; c < table->column_count; c++) ws_free(world, columns[c]);
+            free(columns);
+        }
         return false;
     }
     if (segment->count != 0) {
@@ -689,6 +752,7 @@ static bool resize_rows(const nmo_world_t *world, ws_segment_t *segment, uint32_
         ws_free(world, segment->columns[c]);
         segment->columns[c] = columns[c];
     }
+    free(columns);
     segment->ids = ids;
     segment->records = records;
     segment->live = live;
@@ -729,9 +793,14 @@ static nmo_world_row_t row_at(const ws_segment_t *segment, uint32_t row)
 {
     const ws_table_t *table = segment->table;
     return (nmo_world_row_t){
-        .columns = segment->columns, .strides = table->strides,
-        .column_of = segment->stateless ? table->stateless_column_of : table->column_of,
-        .row = row, .class_id = table->class_id,
+        .columns = segment->columns,
+        .strides = table->strides,
+        .layer_column_of = segment->stateless ? NULL : table->layer_column_of,
+        .registered_column_of = table->registered_column_of,
+        .layer_limit = segment->stateless ? 0u : table->layer_limit,
+        .registered_limit = table->registered_limit,
+        .row = row,
+        .class_id = table->class_id,
     };
 }
 
@@ -763,10 +832,9 @@ static void open_row(ws_storage_t *st, ws_segment_t *segment, uint32_t at)
 
 static ws_component_t *component_of(const ws_storage_t *st, nmo_component_id_t c)
 {
-    if (c < NMO_WORLD_CLASS_LIMIT || c - NMO_WORLD_CLASS_LIMIT >= st->component_count) {
-        return NULL;
-    }
-    return &st->components[c - NMO_WORLD_CLASS_LIMIT];
+    if ((c & NMO_WORLD_REGISTERED_COMPONENT_BIT) == 0u) return NULL;
+    uint32_t index = c & ~NMO_WORLD_REGISTERED_COMPONENT_BIT;
+    return index < st->component_count ? &st->components[index] : NULL;
 }
 
 /* Run one of the component's hooks with the world's structure locked */
@@ -816,9 +884,8 @@ nmo_status_t nmo_world_storage_register_component(nmo_world_t *world,
         (column && (desc->classes == NULL || desc->class_count == 0))) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    /* A table has at most the state and WS_COLUMNS_MAX - 1 column components */
-    if (NMO_WORLD_CLASS_LIMIT + st->component_count >= NMO_WORLD_COMPONENT_MAX ||
-        (column && st->column_component_count >= WS_COLUMNS_MAX - 1u)) {
+    if (st->component_count >= NMO_WORLD_REGISTERED_COMPONENT_BIT ||
+        (column && st->column_component_count >= NMO_WORLD_NO_COLUMN - 1u)) {
         return NMO_ERR_LIMIT_EXCEEDED;
     }
     nmo_class_id_t *classes = NULL;
@@ -839,7 +906,7 @@ nmo_status_t nmo_world_storage_register_component(nmo_world_t *world,
         .class_count = column ? desc->class_count : 0, .hooks = desc->hooks,
     };
     st->column_component_count += column;
-    *out = (nmo_component_id_t)(NMO_WORLD_CLASS_LIMIT + st->component_count++);
+    *out = NMO_WORLD_REGISTERED_COMPONENT_BIT | st->component_count++;
     return NMO_OK;
 }
 
@@ -965,11 +1032,6 @@ static nmo_status_t add_row(nmo_world_t *world, nmo_object_id_t id, nmo_class_id
         return NMO_ERR_NOMEM;
     }
     uint32_t segment_at = segment_index_for(world, st, table, window, loaded, &made_segment);
-    if (segment_at == WS_MIXED) {
-        ws_free_name_node(st, name_node);
-        ws_free(world, copy);
-        return NMO_ERR_INVALID_STATE;
-    }
     ws_segment_t *segment = segment_at != UINT32_MAX ? st->segments[segment_at] : NULL;
     if (segment == NULL || !reserve_rows(world, segment, segment->count + 1u)) {
         if (made_segment) drop_segment(world, st, segment_at);
@@ -1216,9 +1278,20 @@ nmo_status_t nmo_world_storage_leave_states(nmo_world_t *world, const nmo_class_
         return NMO_ERR_INVALID_ARGUMENT;
     }
     ws_storage_t *st = storage_of(world);
+    nmo_class_id_t max_cid = 0;
     for (size_t i = 0; i < count; i++) {
-        if (classes[i] >= NMO_WORLD_CLASS_LIMIT) return NMO_ERR_INVALID_ARGUMENT;
+        if (classes[i] == 0) return NMO_ERR_INVALID_ARGUMENT;
         if (table_of_class(st, classes[i]) != NULL) return NMO_ERR_INVALID_STATE;
+        if (classes[i] > max_cid) max_cid = classes[i];
+    }
+    if (count == 0) return NMO_OK;
+    uint32_t need_words = (max_cid / 64u) + 1u;
+    if (need_words > st->stateless_words) {
+        if (!ws_grow(world, &st->stateless, sizeof(*st->stateless), _Alignof(uint64_t),
+                     st->stateless_words, need_words)) {
+            return NMO_ERR_NOMEM;
+        }
+        st->stateless_words = need_words;
     }
     for (size_t i = 0; i < count; i++) st->stateless[classes[i] / 64u] |= 1ull << (classes[i] % 64u);
     return NMO_OK;
@@ -1266,34 +1339,58 @@ static nmo_status_t load_object(nmo_world_t *world, ws_storage_t *st, const nmo_
     return status;
 }
 
+static int by_class_id(const void *a, const void *b)
+{
+    nmo_class_id_t x = *(const nmo_class_id_t *)a, y = *(const nmo_class_id_t *)b;
+    return x < y ? -1 : x > y;
+}
+
 /* Room in the window's segment of each class for the objects a load adds, made at once: rows
    grown one doubling at a time leave every smaller copy behind in the world's allocator, and a
-   region image keeps those holes. Classes from NMO_WORLD_CLASS_LIMIT on grow as they go. */
+   region image keeps those holes. */
 static nmo_status_t presize_load(nmo_world_t *world, ws_storage_t *st, nmo_object_id_t first,
                                  const nmo_object_t *const *objects, size_t count)
 {
     const ws_window_t *window = window_of(st, first);
     if (window == NULL) return NMO_ERR_OUT_OF_BOUNDS;
-    uint32_t per_class[NMO_WORLD_CLASS_LIMIT] = {0};
+    if (count == 0) return NMO_OK;
+    nmo_class_id_t *class_ids = malloc(count * sizeof(*class_ids));
+    if (class_ids == NULL) return NMO_ERR_NOMEM;
     uint32_t named = 0u;
     for (size_t i = 0; i < count; i++) {
-        nmo_class_id_t class_id = objects[i]->class_id;
-        if (class_id < NMO_WORLD_CLASS_LIMIT) per_class[class_id]++;
+        class_ids[i] = objects[i]->class_id;
         if (nmo_object_get_name(objects[i]) != NULL) named++;
     }
-    if (named != 0u && !ws_name_reserve(world, st, named)) return NMO_ERR_NOMEM;
-    for (nmo_class_id_t class_id = 0; class_id < NMO_WORLD_CLASS_LIMIT; class_id++) {
-        if (per_class[class_id] == 0) continue;
+    if (named != 0u && !ws_name_reserve(world, st, named)) {
+        free(class_ids);
+        return NMO_ERR_NOMEM;
+    }
+    qsort(class_ids, count, sizeof(*class_ids), by_class_id);
+    for (size_t i = 0; i < count;) {
+        nmo_class_id_t class_id = class_ids[i];
+        size_t run = i + 1u;
+        while (run < count && class_ids[run] == class_id) run++;
+        uint32_t qty = (uint32_t)(run - i);
+        i = run;
         ws_table_t *table = table_of_class(st, class_id);
-        if (table == NULL && (table = make_table(world, st, class_id)) == NULL) return NMO_ERR_NOMEM;
+        if (table == NULL && (table = make_table(world, st, class_id)) == NULL) {
+            free(class_ids);
+            return NMO_ERR_NOMEM;
+        }
         bool made = false;
         uint32_t at = segment_index_for(world, st, table, window, true, &made);
-        if (at == WS_MIXED) return NMO_ERR_INVALID_STATE;
-        if (at == UINT32_MAX) return NMO_ERR_NOMEM;
+        if (at == UINT32_MAX) {
+            free(class_ids);
+            return NMO_ERR_NOMEM;
+        }
         ws_segment_t *segment = st->segments[at];
-        uint32_t needed = segment->count + per_class[class_id];
-        if (needed > segment->capacity && !resize_rows(world, segment, needed)) return NMO_ERR_NOMEM;
+        uint32_t needed = segment->count + qty;
+        if (needed > segment->capacity && !resize_rows(world, segment, needed)) {
+            free(class_ids);
+            return NMO_ERR_NOMEM;
+        }
     }
+    free(class_ids);
     return NMO_OK;
 }
 
@@ -1601,9 +1698,8 @@ static bool table_matches(const nmo_world_t *world, const ws_table_t *table,
     return nmo_world_class_is_a(world, table->class_id, desc->class_id);
 }
 
-/* In class order: cursor[0] the table (by class), cursor[1] its segment, cursor[2] the row. A
-   range is a run of live rows; the classes are in ascending ID and a table's segments in
-   window (so ID) order, which is engine order for a walk of one class. */
+/* In class order: cursor[0] the table (by class), cursor[1] its segment, cursor[2] the row (or
+   minimum ID watermark when merging two sibling segments of the same window). */
 static bool next_by_class(nmo_world_iter_t *it)
 {
     const nmo_world_t *world = it->world;
@@ -1614,13 +1710,56 @@ static bool next_by_class(nmo_world_iter_t *it)
         const ws_table_t *table = st->tables[it->cursor[0]].table;
         if (!table_matches(world, table, desc)) continue;
         for (; it->cursor[1] < table->segment_count; it->cursor[1]++, it->cursor[2] = 0) {
-            const ws_segment_t *segment = st->segments[table->segments[it->cursor[1]].segment];
+            size_t s = it->cursor[1];
+            const ws_segment_t *segment = st->segments[table->segments[s].segment];
+            if (ranged && (segment->window.first > desc->last_id ||
+                           segment->window.last < desc->first_id)) {
+                if (s + 1u < table->segment_count &&
+                    table->segments[s + 1u].first == table->segments[s].first) {
+                    it->cursor[1]++;
+                }
+                continue;
+            }
+            if (s + 1u < table->segment_count &&
+                table->segments[s + 1u].first == table->segments[s].first) {
+                const ws_segment_t *other = st->segments[table->segments[s + 1u].segment];
+                nmo_object_id_t lo = it->cursor[2] != 0
+                                         ? (nmo_object_id_t)it->cursor[2]
+                                         : (ranged && desc->first_id > 1u ? desc->first_id : 1u);
+                nmo_object_id_t hi =
+                    ranged && desc->last_id < segment->window.last ? desc->last_id
+                                                                   : segment->window.last;
+                if (lo <= hi) {
+                    uint32_t lim0 = row_after_id(segment, hi);
+                    uint32_t r0 = first_live_row(segment, row_of_id(segment, lo), lim0);
+                    uint32_t lim1 = row_after_id(other, hi);
+                    uint32_t r1 = first_live_row(other, row_of_id(other, lo), lim1);
+                    bool has0 = r0 < lim0, has1 = r1 < lim1;
+                    if (has0 || has1) {
+                        const ws_segment_t *winner =
+                            (!has1 || (has0 && segment->ids[r0] < other->ids[r1])) ? segment
+                                                                                    : other;
+                        uint32_t row = winner == segment ? r0 : r1;
+                        uint32_t limit = winner == segment ? lim0 : lim1;
+                        if (has0 && has1) {
+                            nmo_object_id_t other_id =
+                                winner == segment ? other->ids[r1] : segment->ids[r0];
+                            uint32_t stop = row_of_id(winner, other_id);
+                            if (stop < limit) limit = stop;
+                        }
+                        uint32_t end = first_dead_row(winner, row + 1u, limit);
+                        it->cursor[2] = (size_t)winner->ids[end - 1u] + 1u;
+                        it->ids = winner->ids + row;
+                        it->count = end - row;
+                        it->row = row_at(winner, row);
+                        return true;
+                    }
+                }
+                it->cursor[1]++;
+                continue;
+            }
             uint32_t from = (uint32_t)it->cursor[2], limit = segment->count;
             if (ranged) {
-                if (segment->window.first > desc->last_id ||
-                    segment->window.last < desc->first_id) {
-                    continue;
-                }
                 uint32_t first_row = row_of_id(segment, desc->first_id);
                 if (from < first_row) from = first_row;
                 limit = row_after_id(segment, desc->last_id);
@@ -1718,8 +1857,7 @@ void nmo_world_storage_destroy(nmo_world_t *world)
     }
     for (uint32_t s = 0; s < st->segment_count; s++) free_segment(world, st->segments[s]);
     for (uint32_t t = 0; t < st->table_count; t++) {
-        ws_free(world, st->tables[t].table->segments);
-        ws_free(world, st->tables[t].table);
+        free_table_fields(world, st->tables[t].table);
     }
     free_pages(world, &st->index);
     for (uint32_t i = 0; i < st->component_count; i++) {
@@ -1744,6 +1882,7 @@ void nmo_world_storage_destroy(nmo_world_t *world)
         st->free_name_nodes = next;
     }
     ws_free(world, st->name_buckets);
+    ws_free(world, st->stateless);
     ws_free(world, st->components);
     ws_free(world, st->segments);
     ws_free(world, st->tables);

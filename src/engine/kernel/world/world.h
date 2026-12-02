@@ -24,31 +24,28 @@ struct nmo_world {
     void *impl;
     const nmo_type_registry_t *types;
     nmo_allocator_t *allocator;
-    /* The column map of every class below NMO_WORLD_CLASS_LIMIT: rows[row_of[class]] holds,
-       per component, 0 where the class has that layer (it derives from that class, its own
-       type or its nearest registered ancestor's) or NMO_WORLD_NO_COLUMN. Row 0 has no
-       layers. A row is NMO_WORLD_COMPONENT_MAX bytes; registered components are never in it. */
-    uint8_t row_of[NMO_WORLD_CLASS_LIMIT];
-    uint8_t *rows;
+    /* Column map for every registered class ID < class_limit: rows[row_of[class] * class_limit + base]
+       holds 0 where `class` has `base`'s state layer or NMO_WORLD_NO_COLUMN. Row 0 has no layers. */
+    uint32_t class_limit;
+    uint32_t *row_of;
+    uint16_t *rows;
 };
 
-/* A row with no components, and the strides of a one-column row */
-extern const uint8_t nmo_world_no_columns[NMO_WORLD_COMPONENT_MAX];
-extern const uint32_t nmo_world_one_column_strides[1];
-
 /* The layer column map of `class_id` (one column, 0, for each layer it has) */
-static inline const uint8_t *nmo_world_class_columns(const nmo_world_t *world,
-                                                     nmo_class_id_t class_id)
+static inline const uint16_t *nmo_world_class_columns(const nmo_world_t *world,
+                                                      nmo_class_id_t class_id)
 {
-    size_t row = class_id < NMO_WORLD_CLASS_LIMIT ? world->row_of[class_id] : 0u;
-    return world->rows + row * NMO_WORLD_COMPONENT_MAX;
+    if (world->rows == NULL || world->class_limit == 0) return NULL;
+    size_t row = class_id < world->class_limit ? world->row_of[class_id] : 0u;
+    return world->rows + row * world->class_limit;
 }
 
 /* Whether objects of `class_id` have layer component `c` */
 static inline bool nmo_world_class_has(const nmo_world_t *world, nmo_class_id_t class_id,
                                        nmo_component_id_t c)
 {
-    return c < NMO_WORLD_CLASS_LIMIT && nmo_world_class_columns(world, class_id)[c] == 0;
+    return (c & NMO_WORLD_REGISTERED_COMPONENT_BIT) == 0u && c < world->class_limit &&
+           world->rows != NULL && nmo_world_class_columns(world, class_id)[c] == 0u;
 }
 
 /* Whether `class_id` is `base` or derives from it: the tables, else the registry */

@@ -180,7 +180,7 @@ bool eng_scene_insert(eng_scene_t *scene, nmo_object_id_t id, uint32_t flags)
 void eng_scene_remove(eng_scene_t *scene, nmo_object_id_t id)
 {
     if (eng_map_get(&scene->objects, id) < 0) return;
-    eng_map_put(&scene->objects, id, -1);
+    eng_map_remove(&scene->objects, id);
     eng_remove_ic(&scene->ics, id);
     eng_scene_member_t *member = eng_find_scene_member(scene, id);
     if (member != NULL) {
@@ -211,7 +211,7 @@ bool eng_reserve_script_scene_storage(nmo_engine_t *engine, nmo_object_id_t scri
         if (scene == NULL || !eng_scene_contains(scene, owner)) continue;
         if (!eng_storage_reserve(scene->objects.allocator, (void **)&scene->members.data, &scene->members.capacity,
                               scene->members.count + 1u, sizeof(*scene->members.data)) ||
-            !eng_map_put(&scene->objects, script, eng_map_get(&scene->objects, script)) ||
+            !eng_map_reserve(&scene->objects, 1u) ||
             (capture && !eng_reserve_scene_ic(scene, script))) {
             return false;
         }

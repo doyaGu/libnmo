@@ -9,8 +9,8 @@
 static const void *keyed_state(const nmo_engine_t *engine, nmo_object_id_t id, uint32_t class_id)
 {
     nmo_world_row_t row;
-    return class_id < NMO_WORLD_COMPONENT_MAX && nmo_world_resolve(engine->world, id, &row) &&
-                   row.class_id == class_id
+    return (class_id & NMO_WORLD_REGISTERED_COMPONENT_BIT) == 0u &&
+                   nmo_world_resolve(engine->world, id, &row) && row.class_id == class_id
                ? nmo_world_row_get(&row, (nmo_component_id_t)class_id)
                : NULL;
 }

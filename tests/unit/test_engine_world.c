@@ -9,7 +9,9 @@
 #include "engine/nmo_engine.h"
 #include "engine/nmo_world.h"
 #include "engine/sdk/nmo_engine_object.h"
+#include "engine/sdk/nmo_engine_block.h"
 #include "type/nmo_type_query.h"
+#include "type/nmo_type_system.h"
 #include "behavior/nmo_script_model.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/builtin/nmo_parameterlocal_schemas.h"
@@ -86,13 +88,26 @@ static size_t walk(const nmo_world_t *world, nmo_world_query_desc_t desc, nmo_ob
     return count;
 }
 
+static nmo_class_id_t max_registered_class(const nmo_type_registry_t *types)
+{
+    nmo_class_id_t max_cid = 0u;
+    for (size_t i = 0; i < types->types.count; i++) {
+        const nmo_type_descriptor_t *type = nmo_type_registry_get_by_id(types, (nmo_type_id_t)i);
+        if (type != NULL && type->class_id < 65536u && type->class_id > max_cid) {
+            max_cid = type->class_id;
+        }
+    }
+    return max_cid;
+}
+
 TEST(engine_world, exact_class_walks_match_objects_of_class)
 {
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
     world_fixture_t f = {0};
     ASSERT_TRUE(world_fixture_open(&f));
     size_t total = 0;
-    for (nmo_class_id_t cid = 1; cid < NMO_WORLD_COMPONENT_MAX; cid++) {
+    nmo_class_id_t max_cid = max_registered_class(f.engine->types);
+    for (nmo_class_id_t cid = 1; cid <= max_cid; cid++) {
         nmo_object_id_t *expected = NULL, *walked = NULL;
         size_t n = eng_objects_of_class(f.engine, (uint32_t)cid, &expected);
         size_t m = walk(f.world, (nmo_world_query_desc_t){.class_id = cid}, &walked);
@@ -116,7 +131,8 @@ TEST(engine_world, derived_class_walk_concatenates_classes_in_order)
     nmo_world_query_desc_t entities = {.class_id = NMO_CID_3DENTITY, .derived = true};
     size_t m = walk(f.world, entities, &walked);
     size_t at = 0;
-    for (nmo_class_id_t cid = 1; cid < NMO_WORLD_COMPONENT_MAX; cid++) {
+    nmo_class_id_t max_cid = max_registered_class(types);
+    for (nmo_class_id_t cid = 1; cid <= max_cid; cid++) {
         if (!class_registered(types, cid) ||
             !nmo_type_registry_is_class_derived_from(types, cid, NMO_CID_3DENTITY)) {
             continue;
@@ -163,7 +179,8 @@ TEST(engine_world, records_and_layers_match_object_lookups)
         const eng_module_t *module = NULL;
         bool in_document = eng_graph_state(f.engine, id, row.class_id, &module) != NULL;
         graph += in_document;
-        for (nmo_class_id_t cid = 1; cid < NMO_WORLD_COMPONENT_MAX; cid++) {
+        nmo_class_id_t max_cid = max_registered_class(types);
+        for (nmo_class_id_t cid = 1; cid <= max_cid; cid++) {
             if (!class_registered(types, cid)) continue;
             nmo_guid_t layer = nmo_type_query_find_by_class_id(types, cid)->guid;
             const void *expected = eng_object_typed_state(f.engine, id, layer);
@@ -1165,7 +1182,138 @@ TEST(engine_world, effective_name_index_covers_inheritance_hide_renames_deletion
     world_fixture_close(&f);
 }
 
+typedef struct custom_kind_counter {
+    int count;
+} custom_kind_counter_t;
+
+static uint32_t g_kind_hits[40];
+
+static bool custom_kind_prepare_create(nmo_engine_t *engine)
+{
+    (void)engine;
+    return true;
+}
+
+static bool custom_kind_auto(nmo_engine_t *engine, nmo_object_id_t id)
+{
+    (void)engine;
+    (void)id;
+    return false;
+}
+
+static void custom_kind_created_35(nmo_engine_t *engine, nmo_object_id_t id)
+{
+    (void)engine;
+    (void)id;
+    g_kind_hits[35]++;
+}
+
+TEST(engine_world, object_kinds_scale_past_thirty)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    world_fixture_t f = {0};
+    ASSERT_TRUE(world_fixture_open(&f));
+    eng_object_kind_t extra[36];
+    memset(extra, 0, sizeof(extra));
+    memset(g_kind_hits, 0, sizeof(g_kind_hits));
+    for (int i = 0; i < 36; i++) {
+        extra[i].class_id = NMO_CID_3DENTITY;
+        extra[i].prepare_create = custom_kind_prepare_create;
+        extra[i].automatic = custom_kind_auto;
+        if (i == 35) extra[i].created = custom_kind_created_35;
+        ASSERT_EQ(NMO_OK, eng_add_object_kind(f.engine, &extra[i]));
+    }
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    nmo_object_id_t e = nmo_engine_object_create(f.engine, NMO_CID_3DENTITY, "Kind36Entity", false);
+    ASSERT_NE(0u, e);
+    ASSERT_EQ(1u, g_kind_hits[35]);
+    world_fixture_close(&f);
+}
+
+#ifdef NMO_HAS_CHECKPOINTS
+TEST(engine_world, ten_thousand_cycle_churn_holds_steady_watermark)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    world_fixture_t f = {0};
+    f.ctx = nmo_context_create(&(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
+    ASSERT_NOT_NULL(f.ctx);
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(f.ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"),
+                                             NULL, &f.document));
+    ASSERT_EQ(NMO_OK, nmo_engine_create_with_region(f.document, NULL, 64u * 1024u * 1024u, &f.engine));
+    f.world = nmo_engine_world(f.engine);
+    ASSERT_NOT_NULL(f.world);
+    ASSERT_NOT_NULL(f.engine->runtime_region);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+
+    /* Find an existing mesh object for CoW mutation checks and create a host block for port slices. */
+    nmo_object_id_t mesh_id = 0u;
+    nmo_world_iter_t it;
+    nmo_world_query_begin(f.world, &(nmo_world_query_desc_t){.class_id = NMO_CID_MESH}, &it);
+    if (nmo_world_query_next(&it) && it.count > 0) mesh_id = it.ids[0];
+    ASSERT_NE(0u, mesh_id);
+    const nmo_type_descriptor_t *mesh_type =
+        nmo_type_query_find_by_class_id(f.engine->types, NMO_CID_MESH);
+    uint16_t vertices_field = UINT16_MAX;
+    if (mesh_type != NULL) {
+        for (size_t i = 0; i < mesh_type->field_count; i++) {
+            if (strcmp(mesh_type->fields[i].name, "vertices") == 0) {
+                vertices_field = (uint16_t)i;
+                break;
+            }
+        }
+    }
+    ASSERT_NE(UINT16_MAX, vertices_field);
+
+    size_t warmup_used = 0u, warmup_ckpt_bytes = 0u, final_ckpt_bytes = 0u;
+    for (int cycle = 0; cycle < 10000; cycle++) {
+        nmo_object_id_t parent = nmo_engine_object_create(f.engine, NMO_CID_3DENTITY, "ChurnP", false);
+        nmo_object_id_t child = nmo_engine_object_create(f.engine, NMO_CID_3DENTITY, "ChurnC", false);
+        nmo_object_id_t group = nmo_engine_object_create(f.engine, NMO_CID_GROUP, "ChurnG", false);
+        ASSERT_TRUE(parent != 0 && child != 0 && group != 0);
+        ASSERT_TRUE(eng_entity_set_parent(f.engine, eng_entity_index(f.engine, child),
+                                          eng_entity_index(f.engine, parent), false));
+        ASSERT_EQ(NMO_OK, nmo_engine_object_rename(f.engine, parent, "ChurnRenamed"));
+        ASSERT_EQ(parent, nmo_engine_object_named(f.engine, "ChurnRenamed", NMO_CID_3DENTITY));
+
+        uint32_t idx_slice = eng_alloc_indexes(f.engine, (uint32_t)(1u << (cycle % 5)));
+        ASSERT_NE(UINT32_MAX, idx_slice);
+        eng_free_indexes(f.engine, idx_slice);
+
+        nmo_engine_destroy_object(f.engine, child);
+        nmo_engine_destroy_object(f.engine, parent);
+        nmo_engine_destroy_object(f.engine, group);
+
+        if (cycle == 1500 || cycle == 5000 || cycle == 9999) {
+            uint8_t *verts = nmo_world_buffer_mut(f.world, mesh_id, NMO_CID_MESH, vertices_field);
+            if (verts != NULL) verts[0] ^= 1u;
+            nmo_engine_checkpoint_t *ckpt = NULL;
+            ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(f.engine, 0u, &ckpt));
+            ASSERT_NOT_NULL(ckpt);
+            nmo_engine_checkpoint_stats_t stats = nmo_engine_checkpoint_stats(ckpt);
+            ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, ckpt));
+            nmo_engine_checkpoint_destroy(ckpt);
+
+            size_t used = nmo_memory_region_used(f.engine->runtime_region);
+            if (cycle == 1500) {
+                warmup_used = used;
+                warmup_ckpt_bytes = stats.engine_bytes;
+            } else if (cycle == 9999) {
+                final_ckpt_bytes = stats.engine_bytes;
+                /* 10k churn cycles must hold flat page/segment/slot watermarks (<= 1 extra index page slack). */
+                ASSERT_LE(used, warmup_used + 64u * 1024u);
+                ASSERT_LE(final_ckpt_bytes, warmup_ckpt_bytes + 64u * 1024u);
+            }
+        }
+    }
+    world_fixture_close(&f);
+}
+#endif
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_world, object_kinds_scale_past_thirty);
+#ifdef NMO_HAS_CHECKPOINTS
+    REGISTER_TEST(engine_world, ten_thousand_cycle_churn_holds_steady_watermark);
+#endif
     REGISTER_TEST(engine_world, effective_name_index_covers_inheritance_hide_renames_deletion_and_checkpoints);
     REGISTER_TEST(engine_world, exact_class_walks_match_objects_of_class);
     REGISTER_TEST(engine_world, derived_class_walk_concatenates_classes_in_order);

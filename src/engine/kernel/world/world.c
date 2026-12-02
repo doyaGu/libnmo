@@ -8,23 +8,15 @@
 
 #include "type/nmo_reflection.h"
 #include "type/nmo_type_query.h"
+#include "type/nmo_type_system.h"
 
 #include <stdlib.h>
 #include <string.h>
 
-#define NMO_WORLD_NONE_2 NMO_WORLD_NO_COLUMN, NMO_WORLD_NO_COLUMN
-#define NMO_WORLD_NONE_8 NMO_WORLD_NONE_2, NMO_WORLD_NONE_2, NMO_WORLD_NONE_2, NMO_WORLD_NONE_2
-#define NMO_WORLD_NONE_64 NMO_WORLD_NONE_8, NMO_WORLD_NONE_8, NMO_WORLD_NONE_8, NMO_WORLD_NONE_8, \
-                          NMO_WORLD_NONE_8, NMO_WORLD_NONE_8, NMO_WORLD_NONE_8, NMO_WORLD_NONE_8
-const uint8_t nmo_world_no_columns[NMO_WORLD_COMPONENT_MAX] = {
-    NMO_WORLD_NONE_64, NMO_WORLD_NONE_64, NMO_WORLD_NONE_64, NMO_WORLD_NONE_64,
-    NMO_WORLD_NONE_64, NMO_WORLD_NONE_64, NMO_WORLD_NONE_64, NMO_WORLD_NONE_64,
-};
-#undef NMO_WORLD_NONE_64
-#undef NMO_WORLD_NONE_8
-#undef NMO_WORLD_NONE_2
-
-const uint32_t nmo_world_one_column_strides[1] = {0u};
+static void fill_no_columns(uint16_t *dst, uint32_t count)
+{
+    for (uint32_t i = 0; i < count; i++) dst[i] = NMO_WORLD_NO_COLUMN;
+}
 
 nmo_status_t nmo_world_create(const nmo_world_desc_t *desc, nmo_world_t **out)
 {
@@ -34,45 +26,103 @@ nmo_status_t nmo_world_create(const nmo_world_desc_t *desc, nmo_world_t **out)
     }
     const nmo_type_registry_t *types = desc->types;
     nmo_allocator_t *allocator = desc->allocator;
-    /* The layer components: the classes with a type of their own */
-    bool layer[NMO_WORLD_CLASS_LIMIT] = {false};
-    for (nmo_class_id_t cid = 1; cid < NMO_WORLD_CLASS_LIMIT; cid++) {
-        const nmo_type_descriptor_t *type = nmo_type_query_find_by_class_id(types, cid);
-        layer[cid] = type != NULL && type->class_id == cid;
+    size_t type_count = types->types.count;
+    uint32_t max_cid = 0;
+    for (size_t i = 0; i < type_count; i++) {
+        const nmo_type_descriptor_t *type = nmo_type_registry_get_by_id(types, (nmo_type_id_t)i);
+        if (type != NULL && type->class_id < 65536u && type->class_id > max_cid) {
+            max_cid = type->class_id;
+        }
     }
-    /* Build every class's row in scratch memory, then keep only the rows in use (row 0: none) */
-    const size_t row_bytes = NMO_WORLD_COMPONENT_MAX;
-    uint8_t *scratch = malloc((size_t)NMO_WORLD_CLASS_LIMIT * row_bytes);
-    if (scratch == NULL) return NMO_ERR_NOMEM;
-    uint8_t row_of[NMO_WORLD_CLASS_LIMIT] = {0};
-    memset(scratch, NMO_WORLD_NO_COLUMN, row_bytes);
-    size_t count = 1;
-    for (nmo_class_id_t cid = 1; cid < NMO_WORLD_CLASS_LIMIT; cid++) {
-        uint8_t *row = scratch + count * row_bytes;
-        memset(row, NMO_WORLD_NO_COLUMN, row_bytes);
+    uint32_t class_limit = max_cid + 1u;
+    bool *seen_layer = calloc(class_limit, sizeof(bool));
+    nmo_class_id_t *layers = type_count != 0 ? malloc(type_count * sizeof(*layers)) : NULL;
+    uint32_t *row_of = calloc(class_limit, sizeof(uint32_t));
+    uint16_t *tmp_row = malloc((size_t)class_limit * sizeof(uint16_t));
+    uint16_t *scratch = malloc((type_count + 1u) * (size_t)class_limit * sizeof(uint16_t));
+    if (seen_layer == NULL || (type_count != 0 && layers == NULL) || row_of == NULL ||
+        tmp_row == NULL || scratch == NULL) {
+        free(seen_layer);
+        free(layers);
+        free(row_of);
+        free(tmp_row);
+        free(scratch);
+        return NMO_ERR_NOMEM;
+    }
+    size_t layer_count = 0;
+    for (size_t i = 0; i < type_count; i++) {
+        const nmo_type_descriptor_t *type = nmo_type_registry_get_by_id(types, (nmo_type_id_t)i);
+        if (type == NULL || type->class_id == 0 || type->class_id >= class_limit ||
+            seen_layer[type->class_id]) {
+            continue;
+        }
+        const nmo_type_descriptor_t *by_cid = nmo_type_query_find_by_class_id(types, type->class_id);
+        if (by_cid != NULL && by_cid->class_id == type->class_id) {
+            seen_layer[type->class_id] = true;
+            layers[layer_count++] = type->class_id;
+        }
+    }
+    fill_no_columns(scratch, class_limit); /* row 0: no layers */
+    size_t row_count = 1u;
+    size_t row_bytes = (size_t)class_limit * sizeof(uint16_t);
+    for (size_t i = 0; i < type_count; i++) {
+        const nmo_type_descriptor_t *type = nmo_type_registry_get_by_id(types, (nmo_type_id_t)i);
+        if (type == NULL || type->class_id == 0 || type->class_id >= class_limit ||
+            row_of[type->class_id] != 0) {
+            continue;
+        }
+        fill_no_columns(tmp_row, class_limit);
         bool any = false;
-        for (nmo_class_id_t base = 1; base < NMO_WORLD_CLASS_LIMIT; base++) {
-            if (layer[base] && nmo_type_registry_is_class_derived_from(types, cid, base)) {
-                row[base] = 0;
+        for (size_t j = 0; j < layer_count; j++) {
+            nmo_class_id_t base = layers[j];
+            if (nmo_type_registry_is_class_derived_from(types, type->class_id, base)) {
+                tmp_row[base] = 0u;
                 any = true;
             }
         }
-        if (any) row_of[cid] = (uint8_t)count++;
+        if (!any) continue;
+        size_t match = 0;
+        for (size_t r = 1u; r < row_count; r++) {
+            if (memcmp(scratch + r * class_limit, tmp_row, row_bytes) == 0) {
+                match = r;
+                break;
+            }
+        }
+        if (match == 0) {
+            match = row_count++;
+            memcpy(scratch + match * class_limit, tmp_row, row_bytes);
+        }
+        row_of[type->class_id] = (uint32_t)match;
     }
     nmo_world_t *world = nmo_alloc(allocator, sizeof(*world), _Alignof(nmo_world_t));
-    uint8_t *rows = nmo_alloc(allocator, count * row_bytes, 1);
-    if (world == NULL || rows == NULL) {
+    uint32_t *world_row_of =
+        nmo_alloc(allocator, (size_t)class_limit * sizeof(uint32_t), _Alignof(uint32_t));
+    uint16_t *world_rows = nmo_alloc(allocator, row_count * row_bytes, _Alignof(uint16_t));
+    if (world == NULL || world_row_of == NULL || world_rows == NULL) {
+        free(seen_layer);
+        free(layers);
+        free(row_of);
+        free(tmp_row);
         free(scratch);
         nmo_free(allocator, world);
-        nmo_free(allocator, rows);
+        nmo_free(allocator, world_row_of);
+        nmo_free(allocator, world_rows);
         return NMO_ERR_NOMEM;
     }
-    memcpy(rows, scratch, count * row_bytes);
+    memcpy(world_row_of, row_of, (size_t)class_limit * sizeof(uint32_t));
+    memcpy(world_rows, scratch, row_count * row_bytes);
+    free(seen_layer);
+    free(layers);
+    free(row_of);
+    free(tmp_row);
     free(scratch);
     *world = (nmo_world_t){
-        .types = types, .allocator = allocator, .rows = rows,
+        .types = types,
+        .allocator = allocator,
+        .class_limit = class_limit,
+        .row_of = world_row_of,
+        .rows = world_rows,
     };
-    memcpy(world->row_of, row_of, sizeof(row_of));
     nmo_status_t status = nmo_world_storage_open(world);
     if (status != NMO_OK) {
         nmo_world_destroy(world);
@@ -87,6 +137,7 @@ void nmo_world_destroy(nmo_world_t *world)
     if (world == NULL) return;
     if (world->impl != NULL) nmo_world_storage_destroy(world);
     nmo_allocator_t *allocator = world->allocator;
+    nmo_free(allocator, world->row_of);
     nmo_free(allocator, world->rows);
     nmo_free(allocator, world);
 }
@@ -95,7 +146,7 @@ bool nmo_world_class_is_a(const nmo_world_t *world, nmo_class_id_t class_id, nmo
 {
     if (class_id == 0 || base == 0) return false;
     /* A layer class and a class inside the table: the table knows */
-    if (class_id < NMO_WORLD_CLASS_LIMIT && base < NMO_WORLD_CLASS_LIMIT &&
+    if (class_id < world->class_limit && base < world->class_limit &&
         nmo_world_class_has(world, base, (nmo_component_id_t)base)) {
         return nmo_world_class_has(world, class_id, (nmo_component_id_t)base);
     }
@@ -193,12 +244,7 @@ bool nmo_world_resolve(const nmo_world_t *world, nmo_object_id_t id, nmo_world_r
 {
     if (out == NULL) return false;
     if (world != NULL && id != 0 && nmo_world_storage_resolve(world, id, out)) return true;
-    /* A row with no components, so reading one gives NULL */
-    static void *const no_state = NULL;
-    *out = (nmo_world_row_t){
-        .columns = &no_state, .strides = nmo_world_one_column_strides,
-        .column_of = nmo_world_no_columns,
-    };
+    *out = (nmo_world_row_t){0};
     return false;
 }
 
@@ -278,7 +324,9 @@ static bool buffer_bytes(const nmo_world_t *world, const nmo_type_descriptor_t *
 void *nmo_world_buffer_mut(nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c,
                            uint16_t field)
 {
-    if (world == NULL || id == 0 || c == 0 || c >= NMO_WORLD_CLASS_LIMIT) return NULL;
+    if (world == NULL || id == 0 || c == 0 || (c & NMO_WORLD_REGISTERED_COMPONENT_BIT) != 0u) {
+        return NULL;
+    }
     const nmo_type_descriptor_t *layer = nmo_type_query_find_by_class_id(world->types, c);
     if (layer == NULL || layer->class_id != c || field >= layer->field_count) return NULL;
     const nmo_type_field_t *descriptor = &layer->fields[field];
@@ -326,8 +374,8 @@ static const void *source_state(void *user, nmo_object_id_t id)
 {
     nmo_world_row_t row;
     if (!nmo_world_resolve(source_world(user), id, &row)) return NULL;
-    for (nmo_component_id_t c = 1; c < NMO_WORLD_CLASS_LIMIT; c++) {
-        if (row.column_of[c] != NMO_WORLD_NO_COLUMN) return nmo_world_row_get(&row, c);
+    for (nmo_component_id_t c = 1; c < row.layer_limit; c++) {
+        if (row.layer_column_of[c] != NMO_WORLD_NO_COLUMN) return nmo_world_row_get(&row, c);
     }
     return NULL;
 }
@@ -335,7 +383,8 @@ static const void *source_state(void *user, nmo_object_id_t id)
 /* A layer is a component: the object has it when its class is or derives from the layer's */
 static const void *source_layer(void *user, nmo_object_id_t id, const nmo_type_descriptor_t *layer)
 {
-    if (layer == NULL || layer->class_id == 0 || layer->class_id >= NMO_WORLD_CLASS_LIMIT) {
+    if (layer == NULL || layer->class_id == 0 ||
+        (layer->class_id & NMO_WORLD_REGISTERED_COMPONENT_BIT) != 0u) {
         return NULL;
     }
     return nmo_world_get(source_world(user), id, (nmo_component_id_t)layer->class_id);

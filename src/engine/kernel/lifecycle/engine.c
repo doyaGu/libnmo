@@ -125,7 +125,6 @@ static nmo_status_t create_engine(nmo_document_t *document, nmo_context_t *ctx,
     engine->entity_map.allocator = engine->world_allocator;
     engine->level_scene.ics.map.allocator = engine->world_allocator;
     engine->level_scene.objects.allocator = engine->world_allocator;
-    engine->object_kind_masks.allocator = engine->world_allocator;
     engine->type_retirement = nmo_alloc_zeroed_array(engine->host_allocator, 1,
                                                      sizeof(*engine->type_retirement),
                                                      _Alignof(nmo_type_retirement_listener_t));

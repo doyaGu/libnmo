@@ -342,8 +342,8 @@ TEST(world_storage, registered_components_run_their_hooks)
     };
     ASSERT_EQ(NMO_OK, nmo_world_register_component(world, &velocity_desc, &column));
     ASSERT_EQ(NMO_OK, nmo_world_register_component(world, &tag_desc, &sparse));
-    ASSERT_EQ((nmo_component_id_t)NMO_WORLD_CLASS_LIMIT, column);
-    ASSERT_EQ((nmo_component_id_t)(NMO_WORLD_CLASS_LIMIT + 1), sparse);
+    ASSERT_EQ((nmo_component_id_t)(NMO_WORLD_REGISTERED_COMPONENT_BIT | 0u), column);
+    ASSERT_EQ((nmo_component_id_t)(NMO_WORLD_REGISTERED_COMPONENT_BIT | 1u), sparse);
     nmo_component_desc_t no_classes = {.kind = NMO_COMPONENT_COLUMN, .size = 4};
     ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_world_register_component(world, &no_classes, &column));
 
@@ -579,7 +579,7 @@ TEST(world_storage, failed_adds_leave_nothing_behind)
     nmo_context_release(ctx);
 }
 
-TEST(world_storage, column_components_are_limited)
+TEST(world_storage, column_components_grow_past_fifteen)
 {
     nmo_context_t *ctx = NULL;
     nmo_world_t *world = open_world(&ctx, &g_heap);
@@ -588,16 +588,19 @@ TEST(world_storage, column_components_are_limited)
     nmo_component_desc_t desc = {
         .kind = NMO_COMPONENT_COLUMN, .size = 4, .classes = carriers, .class_count = 1,
     };
-    nmo_component_id_t c = 0;
-    for (int i = 0; i < 15; i++) {
-        ASSERT_EQ(NMO_OK, nmo_world_register_component(world, &desc, &c));
+    nmo_component_id_t cols[24] = {0};
+    for (int i = 0; i < 24; i++) {
+        ASSERT_EQ(NMO_OK, nmo_world_register_component(world, &desc, &cols[i]));
     }
-    ASSERT_EQ(NMO_ERR_LIMIT_EXCEEDED, nmo_world_register_component(world, &desc, &c));
-    ASSERT_EQ(NMO_OK, register_sparse(world, 4, 0, &c)); /* sparse ones are not columns */
+    nmo_component_id_t sparse = 0;
+    ASSERT_EQ(NMO_OK, register_sparse(world, 4, 0, &sparse));
     nmo_object_id_t first = 0;
     ASSERT_EQ(NMO_OK, nmo_world_reserve(world, 2, &first));
     ASSERT_EQ(NMO_OK, nmo_world_add(world, 1, NMO_CID_3DOBJECT, NULL));
-    ASSERT_NOT_NULL(nmo_world_get(world, 1, (nmo_component_id_t)(NMO_WORLD_CLASS_LIMIT + 14)));
+    uint32_t *col23 = nmo_world_get_mut(world, 1, cols[23]);
+    ASSERT_NOT_NULL(col23);
+    *col23 = 0x12345678u;
+    ASSERT_EQ(0x12345678u, *(const uint32_t *)nmo_world_get(world, 1, cols[23]));
     nmo_world_destroy(world);
     nmo_context_release(ctx);
 }
@@ -1239,9 +1242,10 @@ TEST(world_storage, a_class_can_keep_no_state)
     }
     ASSERT_GT(behaviors, (size_t)0);
     ASSERT_GT(entities, (size_t)0);
-    const nmo_class_id_t beyond = NMO_WORLD_CLASS_LIMIT;
+    const nmo_class_id_t zero = 0u, high_cid = 300u;
     ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_world_storage_leave_states(world, &entity, 1));
-    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_world_storage_leave_states(world, &beyond, 1));
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_world_storage_leave_states(world, &zero, 1));
+    ASSERT_EQ(NMO_OK, nmo_world_storage_leave_states(world, &high_cid, 1));
     ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_world_storage_leave_states(NULL, &behavior, 1));
     nmo_world_destroy(world);
     close_doc(&d);
@@ -1316,18 +1320,47 @@ TEST(world_storage, only_loaded_rows_leave_their_states)
     ASSERT_EQ(saved->flags,
               ((const nmo_behavior_state_t *)nmo_world_get(world, window + 1u, NMO_CID_BEHAVIOR))->flags);
 
-    /* A window's behaviors go one way: a load into a window whose behaviors were added adds
-       nothing */
+    /* Sibling stateless (loaded) + stateful (added) segments coexist in one window and merge in ID order. */
     nmo_object_id_t split = 0, at = 0;
     nmo_object_id_t first_behavior = nmo_object_get_id(first);
     ASSERT_TRUE(first_behavior > 0 && first_behavior < d.highest);
     ASSERT_EQ(NMO_OK, nmo_world_reserve(world, d.highest, &split));
-    ASSERT_EQ(NMO_OK, nmo_world_add(world, split + d.highest - 1u, NMO_CID_BEHAVIOR, "in the way"));
+    nmo_object_id_t added_in_split = split + d.highest - 1u;
+    ASSERT_EQ(NMO_OK, nmo_world_add(world, added_in_split, NMO_CID_BEHAVIOR, "in the way"));
     size_t before = live_objects(world);
     nmo_world_load_desc_t head = {.repository = d.repo, .first = 1, .last = first_behavior, .at = split};
-    ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_world_load(world, &head, &at));
-    ASSERT_EQ(before, live_objects(world));
-    ASSERT_EQ(NMO_ERR_NOT_FOUND, nmo_world_storage_create_state(world, split));
+    ASSERT_EQ(NMO_OK, nmo_world_load(world, &head, &at));
+    ASSERT_EQ(split, at);
+    ASSERT_GT(live_objects(world), before);
+    nmo_object_id_t loaded_in_split = split + first_behavior - 1u;
+    ASSERT_NULL(nmo_world_get(world, loaded_in_split, NMO_CID_BEHAVIOR));
+    ASSERT_NOT_NULL(nmo_world_get(world, added_in_split, NMO_CID_BEHAVIOR));
+    nmo_world_iter_t it;
+    nmo_object_id_t prev_id = 0u;
+    bool saw_loaded = false, saw_added = false;
+    nmo_world_query_begin(world,
+                          &(nmo_world_query_desc_t){
+                              .class_id = NMO_CID_BEHAVIOR,
+                              .first_id = split,
+                              .last_id = added_in_split,
+                          },
+                          &it);
+    while (nmo_world_query_next(&it)) {
+        for (uint32_t i = 0; i < it.count; i++) {
+            ASSERT_GT(it.ids[i], prev_id);
+            prev_id = it.ids[i];
+            nmo_world_row_t r = nmo_world_iter_row(&it, i);
+            if (it.ids[i] == loaded_in_split) {
+                saw_loaded = true;
+                ASSERT_NULL(nmo_world_row_get(&r, NMO_CID_BEHAVIOR));
+            }
+            if (it.ids[i] == added_in_split) {
+                saw_added = true;
+                ASSERT_NOT_NULL(nmo_world_row_get(&r, NMO_CID_BEHAVIOR));
+            }
+        }
+    }
+    ASSERT_TRUE(saw_loaded && saw_added);
     nmo_world_destroy(world);
     close_doc(&d);
 }
@@ -1912,7 +1945,115 @@ TEST(world_storage, reclaims_detached_cow_buffers_on_remove)
     close_doc(&d);
 }
 
+static nmo_status_t dummy_serialize(const void *obj, struct nmo_chunk *chunk,
+                                    const nmo_type_descriptor_t *desc, void *ctx)
+{
+    (void)obj; (void)chunk; (void)desc; (void)ctx;
+    return NMO_OK;
+}
+
+static nmo_status_t dummy_deserialize(void *obj, struct nmo_chunk *chunk,
+                                      const nmo_type_descriptor_t *desc, void *ctx)
+{
+    (void)obj; (void)chunk; (void)desc; (void)ctx;
+    return NMO_OK;
+}
+
+TEST(world_storage, widened_abi_supports_high_classes_512plus_components_and_many_columns)
+{
+    static const nmo_type_vtable_t noop_vtable = {
+        .serialize = dummy_serialize,
+        .deserialize = dummy_deserialize,
+    };
+    nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
+    ASSERT_NOT_NULL(ctx);
+    nmo_type_registry_t *types = (nmo_type_registry_t *)nmo_context_get_type_registry(ctx);
+    const nmo_type_descriptor_t *entity_type = nmo_type_query_find_by_class_id(types, NMO_CID_3DENTITY);
+    ASSERT_NOT_NULL(entity_type);
+
+    nmo_type_descriptor_t custom_low = {
+        .guid = NMO_GUID(0x70010001u, 0x00010001u),
+        .id = NMO_TYPE_ID_INVALID,
+        .class_id = 210u,
+        .category = entity_type->category,
+        .name = "CustomLow210",
+        .base_type = entity_type->guid,
+        .base_type_id = NMO_TYPE_ID_INVALID,
+        .size = entity_type->size,
+        .alignment = entity_type->alignment,
+        .vtable = &noop_vtable,
+        .specialized_index = NMO_SPECIALIZED_INDEX_INVALID,
+        .valid = true,
+    };
+    nmo_type_descriptor_t custom_high = {
+        .guid = NMO_GUID(0x70010002u, 0x00010002u),
+        .id = NMO_TYPE_ID_INVALID,
+        .class_id = 300u,
+        .category = entity_type->category,
+        .name = "CustomHigh300",
+        .base_type = entity_type->guid,
+        .base_type_id = NMO_TYPE_ID_INVALID,
+        .size = entity_type->size,
+        .alignment = entity_type->alignment,
+        .vtable = &noop_vtable,
+        .specialized_index = NMO_SPECIALIZED_INDEX_INVALID,
+        .valid = true,
+    };
+    ASSERT_EQ(NMO_OK, nmo_type_registry_begin_update(types));
+    ASSERT_EQ(NMO_OK, nmo_type_registry_register(types, &custom_low));
+    ASSERT_EQ(NMO_OK, nmo_type_registry_register(types, &custom_high));
+    ASSERT_EQ(NMO_OK, nmo_type_registry_finalize(types));
+
+    nmo_world_t *world = NULL;
+    ASSERT_EQ(NMO_OK, nmo_world_create(&(nmo_world_desc_t){.allocator = &g_heap, .types = types},
+                                       &world));
+    ASSERT_NOT_NULL(world);
+
+    nmo_class_id_t carriers[] = {NMO_CID_3DENTITY};
+    nmo_component_desc_t col_desc = {
+        .kind = NMO_COMPONENT_COLUMN, .size = 8u, .align = 8u,
+        .classes = carriers, .class_count = 1u,
+    };
+    nmo_component_desc_t sparse_desc = {.kind = NMO_COMPONENT_SPARSE, .size = 8u, .align = 8u};
+    nmo_component_id_t dense_cols[20] = {0};
+    for (int i = 0; i < 20; i++) {
+        ASSERT_EQ(NMO_OK, nmo_world_register_component(world, &col_desc, &dense_cols[i]));
+    }
+    nmo_component_id_t sparse_last = 0;
+    for (int i = 0; i < 505; i++) {
+        ASSERT_EQ(NMO_OK, nmo_world_register_component(world, &sparse_desc, &sparse_last));
+    }
+    ASSERT_EQ(NMO_WORLD_REGISTERED_COMPONENT_BIT | 524u, sparse_last);
+
+    nmo_object_id_t first = 0;
+    ASSERT_EQ(NMO_OK, nmo_world_reserve(world, 4u, &first));
+    ASSERT_EQ(NMO_OK, nmo_world_add(world, first, 210u, "LowObj"));
+    ASSERT_EQ(NMO_OK, nmo_world_add(world, first + 1u, 300u, "HighObj"));
+
+    nmo_world_row_t row;
+    ASSERT_TRUE(nmo_world_resolve(world, first + 1u, &row));
+    ASSERT_EQ(300u, row.class_id);
+    ASSERT_NOT_NULL(nmo_world_row_get(&row, NMO_CID_3DENTITY));
+    ASSERT_NOT_NULL(nmo_world_row_get(&row, 300u));
+    ASSERT_NULL(nmo_world_row_get(&row, 210u));
+
+    uint64_t *d0 = nmo_world_row_get(&row, dense_cols[0]);
+    uint64_t *d19 = nmo_world_row_get(&row, dense_cols[19]);
+    ASSERT_TRUE(d0 != NULL && d19 != NULL && d0 != d19);
+    *d19 = 999u;
+    ASSERT_EQ(999u, *(const uint64_t *)nmo_world_get(world, first + 1u, dense_cols[19]));
+
+    uint64_t *sp = nmo_world_sparse_ensure(world, first + 1u, sparse_last);
+    ASSERT_NOT_NULL(sp);
+    *sp = 777u;
+    ASSERT_EQ(777u, *(const uint64_t *)nmo_world_get(world, first + 1u, sparse_last));
+
+    nmo_world_destroy(world);
+    nmo_context_release(ctx);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(world_storage, widened_abi_supports_high_classes_512plus_components_and_many_columns);
     REGISTER_TEST(world_storage, reclaims_runtime_rows_index_pages_and_sparse_pages);
     REGISTER_TEST(world_storage, reclaims_detached_cow_buffers_on_remove);
     REGISTER_TEST(world_storage, name_index_handles_rehash_duplicates_hide_remove_and_restore);
@@ -1925,7 +2066,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(world_storage, sparse_components_keep_their_alignment);
     REGISTER_TEST(world_storage, hooks_cannot_change_the_structure);
     REGISTER_TEST(world_storage, failed_adds_leave_nothing_behind);
-    REGISTER_TEST(world_storage, column_components_are_limited);
+    REGISTER_TEST(world_storage, column_components_grow_past_fifteen);
     REGISTER_TEST(world_storage, records_and_references);
     REGISTER_TEST(world_storage, stored_ids_are_world_ids);
     REGISTER_TEST(world_storage, arrays_go_in_the_worlds_arena);

@@ -15,8 +15,7 @@ const void *eng_state_source_ancestor(nmo_engine_t *engine, const eng_state_sour
     return nmo_type_query_object_get_ancestor_state_by_guid(engine->types, source->decoded, guid);
 }
 
-#define ENG_KIND_MASK_CACHED 0x80000000u
-#define ENG_KIND_INLINE_COUNT 64u
+#define ENG_KIND_CACHE_CLASS_LIMIT 4096u
 
 nmo_status_t eng_add_object_kind(nmo_engine_t *engine, const eng_object_kind_t *kind)
 {
@@ -26,45 +25,94 @@ nmo_status_t eng_add_object_kind(nmo_engine_t *engine, const eng_object_kind_t *
     for (size_t i = 0; i < engine->object_kinds.count; i++) {
         if (engine->object_kinds.data[i] == kind) return NMO_OK;
     }
-    if (engine->object_kinds.count >= ENG_OBJECT_KIND_MAX) return NMO_ERR_LIMIT_EXCEEDED;
     const eng_object_kind_t **slot = NULL;
     if (!ENG_RUNTIME_PUSH(engine, engine->object_kinds, slot)) return NMO_ERR_NOMEM;
     *slot = kind;
-    /* The classes' kinds change */
-    memset(engine->object_kind_inline, 0, sizeof(engine->object_kind_inline));
-    eng_map_release(&engine->object_kind_masks);
-    engine->object_kind_masks.allocator = engine->world_allocator;
+    /* Invalidate cached per-class bitsets; they grow cleanly on demand. */
+    if (engine->object_kind_cached != NULL) {
+        memset(engine->object_kind_cached, 0, engine->object_kind_class_cap);
+    }
     return NMO_OK;
 }
 
-/* The kinds of a class, one bit per kind in the order they were added; kept per class, since
-   the behavior manager asks for every object it processes each frame */
-static uint32_t class_kinds(nmo_engine_t *engine, nmo_class_id_t class_id)
+static void invalidate_kind_cache(nmo_engine_t *engine)
 {
-    if (class_id == 0) return 0;
-    if ((uint32_t)class_id < ENG_KIND_INLINE_COUNT) {
-        uint32_t entry = engine->object_kind_inline[class_id];
-        if ((entry & ENG_KIND_MASK_CACHED) != 0) return entry & ~ENG_KIND_MASK_CACHED;
-    } else {
-        int32_t cached = eng_map_get(&engine->object_kind_masks, class_id);
-        if (cached >= 0) return (uint32_t)cached;
+    eng_storage_free(engine->world_allocator, engine->object_kind_bits);
+    eng_storage_free(engine->world_allocator, engine->object_kind_cached);
+    engine->object_kind_bits = NULL;
+    engine->object_kind_cached = NULL;
+    engine->object_kind_words = 0u;
+    engine->object_kind_class_cap = 0u;
+}
+
+/* Cached bitset of object kinds applying to `class_id`, or NULL (fallback to direct predicate scan
+   when class_id >= ENG_KIND_CACHE_CLASS_LIMIT or out of memory). */
+static const uint64_t *class_kinds(nmo_engine_t *engine, nmo_class_id_t class_id, uint32_t *out_words)
+{
+    *out_words = 0u;
+    if (class_id == 0 || engine->object_kinds.count == 0) return NULL;
+    uint32_t need_words = (uint32_t)((engine->object_kinds.count + 63u) / 64u);
+    if ((uint32_t)class_id >= ENG_KIND_CACHE_CLASS_LIMIT) return NULL;
+    if (need_words > engine->object_kind_words) {
+        invalidate_kind_cache(engine);
     }
-    uint32_t mask = 0;
-    for (size_t i = 0; i < engine->object_kinds.count; i++) {
-        if (eng_is_child_class(engine, class_id, engine->object_kinds.data[i]->class_id)) mask |= 1u << i;
+    if ((uint32_t)class_id >= engine->object_kind_class_cap) {
+        uint32_t old_cap = engine->object_kind_class_cap;
+        uint32_t new_cap = old_cap != 0u ? old_cap : 64u;
+        while (new_cap <= (uint32_t)class_id) new_cap *= 2u;
+        if (new_cap > ENG_KIND_CACHE_CLASS_LIMIT) new_cap = ENG_KIND_CACHE_CLASS_LIMIT;
+        uint64_t *new_bits = eng_storage_calloc(
+            engine->world_allocator, (size_t)new_cap * need_words, sizeof(uint64_t));
+        uint8_t *new_cached = eng_storage_calloc(engine->world_allocator, new_cap, sizeof(uint8_t));
+        if (new_bits == NULL || new_cached == NULL) {
+            eng_storage_free(engine->world_allocator, new_bits);
+            eng_storage_free(engine->world_allocator, new_cached);
+            return NULL;
+        }
+        if (old_cap != 0u && engine->object_kind_bits != NULL && engine->object_kind_cached != NULL) {
+            memcpy(new_bits, engine->object_kind_bits,
+                   (size_t)old_cap * need_words * sizeof(uint64_t));
+            memcpy(new_cached, engine->object_kind_cached, old_cap * sizeof(uint8_t));
+        }
+        eng_storage_free(engine->world_allocator, engine->object_kind_bits);
+        eng_storage_free(engine->world_allocator, engine->object_kind_cached);
+        engine->object_kind_bits = new_bits;
+        engine->object_kind_cached = new_cached;
+        engine->object_kind_words = need_words;
+        engine->object_kind_class_cap = new_cap;
     }
-    if ((uint32_t)class_id < ENG_KIND_INLINE_COUNT) {
-        engine->object_kind_inline[class_id] = mask | ENG_KIND_MASK_CACHED;
-    } else {
-        (void)eng_map_put(&engine->object_kind_masks, class_id, (int32_t)mask); /* uncached when out of memory */
+    uint64_t *row = engine->object_kind_bits + (size_t)class_id * engine->object_kind_words;
+    if (engine->object_kind_cached[class_id] == 0u) {
+        memset(row, 0, (size_t)engine->object_kind_words * sizeof(uint64_t));
+        for (size_t i = 0; i < engine->object_kinds.count; i++) {
+            if (eng_is_child_class(engine, class_id, engine->object_kinds.data[i]->class_id)) {
+                row[i / 64u] |= 1ull << (i % 64u);
+            }
+        }
+        engine->object_kind_cached[class_id] = 1u;
     }
-    return mask;
+    *out_words = engine->object_kind_words;
+    return row;
+}
+
+static bool class_has_kind(nmo_engine_t *engine, nmo_class_id_t class_id, size_t index,
+                           const uint64_t *bits, uint32_t words)
+{
+    if (bits != NULL) {
+        uint32_t w = (uint32_t)(index / 64u);
+        return w < words && ((bits[w] >> (index % 64u)) & 1ull) != 0ull;
+    }
+    return class_id != 0 && eng_is_child_class(engine, class_id, engine->object_kinds.data[index]->class_id);
 }
 
 static bool kind_applies(nmo_engine_t *engine, const eng_object_kind_t *kind, nmo_class_id_t class_id)
 {
+    uint32_t words = 0u;
+    const uint64_t *bits = class_kinds(engine, class_id, &words);
     for (size_t i = 0; i < engine->object_kinds.count; i++) {
-        if (engine->object_kinds.data[i] == kind) return (class_kinds(engine, class_id) & (1u << i)) != 0;
+        if (engine->object_kinds.data[i] == kind) {
+            return class_has_kind(engine, class_id, i, bits, words);
+        }
     }
     return false;
 }
@@ -194,39 +242,54 @@ void eng_object_kinds_pre_delete(nmo_engine_t *engine, nmo_class_id_t class_id, 
 
 bool eng_object_kinds_prepare_create(nmo_engine_t *engine, nmo_class_id_t class_id)
 {
-    uint32_t mask = class_kinds(engine, class_id);
+    uint32_t words = 0u;
+    const uint64_t *bits = class_kinds(engine, class_id, &words);
     for (size_t i = 0; i < engine->object_kinds.count; i++) {
         const eng_object_kind_t *kind = engine->object_kinds.data[i];
-        if ((mask & (1u << i)) && kind->prepare_create != NULL && !kind->prepare_create(engine)) return false;
+        if (class_has_kind(engine, class_id, i, bits, words) && kind->prepare_create != NULL &&
+            !kind->prepare_create(engine)) {
+            return false;
+        }
     }
     return true;
 }
 
 void eng_object_kinds_created(nmo_engine_t *engine, nmo_class_id_t class_id, nmo_object_id_t id)
 {
-    uint32_t mask = class_kinds(engine, class_id);
+    uint32_t words = 0u;
+    const uint64_t *bits = class_kinds(engine, class_id, &words);
     for (size_t i = 0; i < engine->object_kinds.count; i++) {
         const eng_object_kind_t *kind = engine->object_kinds.data[i];
-        if ((mask & (1u << i)) && kind->created != NULL) kind->created(engine, id);
+        if (class_has_kind(engine, class_id, i, bits, words) && kind->created != NULL) {
+            kind->created(engine, id);
+        }
     }
 }
 
 bool eng_object_kinds_automatic(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    uint32_t mask = class_kinds(engine, eng_object_class(engine, id));
-    for (size_t i = 0; mask != 0 && i < engine->object_kinds.count; i++) {
+    nmo_class_id_t class_id = eng_object_class(engine, id);
+    uint32_t words = 0u;
+    const uint64_t *bits = class_kinds(engine, class_id, &words);
+    for (size_t i = 0; i < engine->object_kinds.count; i++) {
         const eng_object_kind_t *kind = engine->object_kinds.data[i];
-        if ((mask & (1u << i)) && kind->automatic != NULL && kind->automatic(engine, id)) return true;
+        if (class_has_kind(engine, class_id, i, bits, words) && kind->automatic != NULL &&
+            kind->automatic(engine, id)) {
+            return true;
+        }
     }
     return false;
 }
 
 nmo_status_t eng_object_kinds_process(nmo_engine_t *engine, nmo_object_id_t id, float delta)
 {
-    uint32_t mask = class_kinds(engine, eng_object_class(engine, id));
-    for (size_t i = 0; mask != 0 && i < engine->object_kinds.count; i++) {
+    nmo_class_id_t class_id = eng_object_class(engine, id);
+    uint32_t words = 0u;
+    const uint64_t *bits = class_kinds(engine, class_id, &words);
+    for (size_t i = 0; i < engine->object_kinds.count; i++) {
         const eng_object_kind_t *kind = engine->object_kinds.data[i];
-        if ((mask & (1u << i)) && kind->automatic != NULL && kind->process != NULL && kind->automatic(engine, id)) {
+        if (class_has_kind(engine, class_id, i, bits, words) && kind->automatic != NULL &&
+            kind->process != NULL && kind->automatic(engine, id)) {
             nmo_status_t status = kind->process(engine, id, delta);
             if (status != NMO_OK) return status;
         }
@@ -236,18 +299,22 @@ nmo_status_t eng_object_kinds_process(nmo_engine_t *engine, nmo_object_id_t id, 
 
 bool eng_object_kinds_local_box(nmo_engine_t *engine, nmo_object_id_t id, nmo_vector_t *min, nmo_vector_t *max)
 {
-    uint32_t mask = class_kinds(engine, eng_object_class(engine, id));
-    for (size_t i = 0; mask != 0 && i < engine->object_kinds.count; i++) {
+    nmo_class_id_t class_id = eng_object_class(engine, id);
+    uint32_t words = 0u;
+    const uint64_t *bits = class_kinds(engine, class_id, &words);
+    for (size_t i = 0; i < engine->object_kinds.count; i++) {
         const eng_object_kind_t *kind = engine->object_kinds.data[i];
-        if ((mask & (1u << i)) && kind->local_box != NULL && kind->local_box(engine, id, min, max)) return true;
+        if (class_has_kind(engine, class_id, i, bits, words) && kind->local_box != NULL &&
+            kind->local_box(engine, id, min, max)) {
+            return true;
+        }
     }
     return false;
 }
 
 void eng_free_object_kinds(nmo_engine_t *engine)
 {
-    memset(engine->object_kind_inline, 0, sizeof(engine->object_kind_inline));
-    eng_map_release(&engine->object_kind_masks);
+    invalidate_kind_cache(engine);
     eng_storage_free(engine->world_allocator, engine->object_kinds.data);
     engine->object_kinds.data = NULL;
     engine->object_kinds.count = 0;
