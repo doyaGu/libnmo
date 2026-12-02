@@ -1,7 +1,6 @@
 /** @file emission.c Particle emission, shape sampling and timed trails. */
 
 #include "particles_internal.h"
-#include "../../kernel/graph/block_util.h"
 
 #include "object/builtin/nmo_mesh_schemas.h"
 #include "type/nmo_object_guids.h"
@@ -9,15 +8,15 @@
 #include <math.h>
 
 /* A particle from the pool, while fewer than Maximum Number live; NULL when there is none */
-static eng_particle_t *new_particle(nmo_engine_block_t *b, eng_emitter_t *e, const nmo_engine_particle_settings_t *in, int limit_local)
+static eng_particle_t *new_particle(nmo_engine_t *engine, eng_emitter_t *e,
+    const nmo_engine_particle_settings_t *in, int32_t maximum)
 {
     int32_t limit = in->number;
-    int32_t maximum = get_local_int(b, limit_local, 100);
     if (maximum > 0 && limit > maximum) {
         limit = maximum;
     }
     eng_particle_t *p = NULL;
-    if ((int32_t)e->particles.count >= limit || !NMO_ARRAY_PUSH(&e->particles, b->engine->world_allocator, p)) {
+    if ((int32_t)e->particles.count >= limit || !NMO_ARRAY_PUSH(&e->particles, engine->world_allocator, p)) {
         return NULL;
     }
     memset(p, 0, sizeof(*p));
@@ -236,18 +235,17 @@ static bool initiate_shape(nmo_engine_t *engine, eng_emitter_t *e, const nmo_eng
 
 /* ParticleEmitter::AddParticles: up to Emission (plus variance) new particles, within Maximum
    Number, placed and aimed by the emitter's shape */
-void eng_particle_spawn(nmo_engine_block_t *b, eng_emitter_t *e,
-    const nmo_engine_particle_settings_t *in, nmo_engine_particle_shape_t shape, int limit_local)
+void eng_particle_spawn(nmo_engine_t *engine, eng_emitter_t *e,
+    const nmo_engine_particle_settings_t *in, nmo_engine_particle_shape_t shape, int32_t maximum)
 {
-    nmo_engine_t *engine = b->engine;
-    int32_t entity = target_entity(b);
+    int32_t entity = eng_entity_index(engine, e->entity);
     if (entity < 0) {
         return;
     }
     const eng_matrix_t *world = &eng_entity_at(engine, entity)->world;
     int emits = in->emission + (in->variances & NMO_ENGINE_PARTICLE_VARY_EMISSION ? (int)((float)in->emission_var * eng_particle_rand(e)) : 0);
     for (; emits > 0; emits--) {
-        eng_particle_t *p = new_particle(b, e, in, limit_local);
+        eng_particle_t *p = new_particle(engine, e, in, maximum);
         if (p == NULL) {
             return;
         }
@@ -264,18 +262,19 @@ void eng_particle_spawn(nmo_engine_block_t *b, eng_emitter_t *e,
  * second; once rate * time passes 0.9 that many are laid evenly from the entity back to where
  * it last emitted, so a moving emitter leaves a trail. The first call only marks the place.
  */
-void eng_particle_spawn_trail(nmo_engine_block_t *b, eng_emitter_t *e, const nmo_engine_particle_settings_t *in,
-    const nmo_engine_particle_emission_ports_t *ports, float delta)
+void eng_particle_spawn_trail(nmo_engine_t *engine, eng_emitter_t *e, const nmo_engine_particle_settings_t *in,
+    const nmo_engine_particle_emission_t *emission, float delta)
 {
-    nmo_engine_t *engine = b->engine;
-    int32_t entity = target_entity(b);
+    int32_t entity = eng_entity_index(engine, e->entity);
     if (entity < 0) {
         return;
     }
     const eng_matrix_t *world = &eng_entity_at(engine, entity)->world;
     eng_vector_t here = {world->m[3][0], world->m[3][1], world->m[3][2]};
     float time = (e->trail_time + delta) * 0.001f;
-    float rate = get_in_float(b, ports->delay, 0.0f);
+    float rate = emission->delay != NULL && emission->delay->read_delay != NULL
+        ? emission->delay->read_delay(emission->user)
+        : 0.0f;
     if (in->variances & NMO_ENGINE_PARTICLE_VARY_EMISSION) {
         rate += (float)in->emission_var * eng_particle_rand(e);
     }
@@ -297,7 +296,7 @@ void eng_particle_spawn_trail(nmo_engine_block_t *b, eng_emitter_t *e, const nmo
     }
     eng_vector_t pos = here;
     do {
-        eng_particle_t *p = new_particle(b, e, in, ports->limit);
+        eng_particle_t *p = new_particle(engine, e, in, emission->limit);
         if (p != NULL) {
             eng_vector_t dir;
             initiate_direction(e, in, world, &dir);

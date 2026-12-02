@@ -4,6 +4,10 @@
 #include "engine/sdk/nmo_engine_overlay.h"
 #include "engine/nmo_engine_render.h"
 
+#define SPRITE_INPUT_UV 1
+#define SPRITE_INPUT_SIZE 2
+#define SPRITE_INPUT_POSITION 4
+
 /*
  * TT Set_2DSprite and TT Set_2DSprite_old: the target 2D entity in
  * homogeneous coordinates, at Position and Size (each its own while not an
@@ -17,8 +21,36 @@ static int set_2d_sprite(nmo_engine_block_t *b, bool uv_pairs)
         bb_deactivate_input(b, 0);
         bb_activate_output(b, 0);
     }
+    nmo_engine_t *engine = nmo_engine_block_engine(b);
     nmo_object_id_t target = nmo_engine_block_target(b);
-    if (!nmo_engine_block_apply_sprite_rect(b, target, bb_local_int(b, 0, 0), uv_pairs)) {
+    if (!nmo_engine_entity2d_exists(engine, target)) {
+        return NMO_ENGINE_BR_OWNERERROR;
+    }
+    int32_t inputs = bb_local_int(b, 0, 0);
+    int pos = 0;
+    nmo_engine_sprite_rect_desc_t desc = {0};
+    if (inputs & SPRITE_INPUT_POSITION) {
+        desc.has_position = true;
+        nmo_engine_block_get_input_value(b, pos++, desc.position, sizeof(desc.position));
+    }
+    if (inputs & SPRITE_INPUT_SIZE) {
+        desc.has_size = true;
+        nmo_engine_block_get_input_value(b, pos++, desc.size, sizeof(desc.size));
+    }
+    if ((inputs & SPRITE_INPUT_UV) && uv_pairs) {
+        float left_right[2] = {0.0f, 0.0f}, top_bottom[2] = {0.0f, 0.0f};
+        nmo_engine_block_get_input_value(b, pos, left_right, sizeof(left_right));
+        nmo_engine_block_get_input_value(b, pos + 1, top_bottom, sizeof(top_bottom));
+        desc.has_uv = true;
+        desc.uv = (nmo_rect_t){left_right[0], top_bottom[0], left_right[1], top_bottom[1]};
+    } else if (inputs & SPRITE_INPUT_UV) {
+        nmo_rect_t source = {0};
+        nmo_engine_entity2d_source_rect(engine, target, &source);
+        nmo_engine_block_get_input_value(b, pos, &source, sizeof(source));
+        desc.has_uv = true;
+        desc.uv = source;
+    }
+    if (!nmo_engine_apply_sprite_rect(engine, target, &desc)) {
         return NMO_ENGINE_BR_OWNERERROR;
     }
     nmo_engine_block_emit_event(b, NMO_ENGINE_EVENT_EFFECT, target, 0);

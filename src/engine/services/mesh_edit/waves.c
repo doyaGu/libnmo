@@ -1,6 +1,5 @@
 /** @file mesh_waves.c Mesh construction and deformation from height maps, fields and waves. */
 
-#include "../../kernel/graph/block_util.h"
 #include "mesh_edit.h"
 #include "engine/sdk/nmo_engine_mesh_edit.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
@@ -9,7 +8,9 @@
 #include "type/nmo_type_guids.h"
 #include "type/nmo_object_guids.h"
 #include "type/nmo_type_query.h"
+#include <math.h>
 #include <stdlib.h>
+#include <string.h>
 
 /* The DLL's sine tables: sin of each whole degree */
 static float sine_degrees(int32_t degree)
@@ -29,52 +30,62 @@ eng_mesh_handle_t *eng_deformation_mesh(nmo_engine_t *engine, nmo_object_id_t en
     return eng_mesh_handle(engine, mesh);
 }
 
-/* The callbacks' copy of the mesh's positions into local `pos` (attach, load, edit) */
-void nmo_engine_block_save_mesh_positions(blk_t *b, int pos)
+/* Copy the entity's current mesh positions into a host-allocated buffer. */
+void *nmo_engine_save_mesh_positions(nmo_engine_t *engine, nmo_object_id_t entity, size_t *out_size)
 {
-    uint32_t count = 0;
-    eng_mesh_handle_t *copy = eng_deformation_mesh(b->engine, nmo_engine_block_target(b), &count);
-    if (copy == NULL || count == 0) {
-        return;
+    if (out_size != NULL) {
+        *out_size = 0;
     }
-    nmo_vector_t *saved =
-        (nmo_vector_t *)eng_storage_alloc(b->engine->host_allocator, count * sizeof(*saved));
+    if (engine == NULL) {
+        return NULL;
+    }
+    uint32_t count = 0;
+    eng_mesh_handle_t *copy = eng_deformation_mesh(engine, entity, &count);
+    if (copy == NULL || count == 0) {
+        return NULL;
+    }
+    size_t bytes = (size_t)count * sizeof(nmo_vector_t);
+    nmo_vector_t *saved = (nmo_vector_t *)eng_storage_alloc(engine->host_allocator, bytes);
     if (saved == NULL) {
-        return;
+        return NULL;
     }
     for (uint32_t v = 0; v < count; v++) {
         saved[v] = copy->vertices[v].position;
     }
-    nmo_engine_block_set_local_value(b, pos, saved, count * sizeof(*saved));
-    eng_storage_free(b->engine->host_allocator, saved);
+    if (out_size != NULL) {
+        *out_size = bytes;
+    }
+    return saved;
 }
 
-/* The positions local `pos` holds, back on the mesh (delete, detach, reset) */
-void nmo_engine_block_restore_mesh_positions(blk_t *b, int pos)
+/* Restore saved vertex positions onto the entity's mesh and rebuild normals. */
+void nmo_engine_restore_mesh_positions(nmo_engine_t *engine, nmo_object_id_t entity,
+                                       const void *data, size_t size)
 {
-    uint32_t count = 0;
-    eng_mesh_handle_t *copy = eng_deformation_mesh(b->engine, nmo_engine_block_target(b), &count);
-    const eng_param_t *saved = block_local(b, pos);
-    if (copy == NULL || saved == NULL || eng_param_value(b->engine, saved)->data == NULL || eng_param_value(b->engine, saved)->size < sizeof(nmo_vector_t)) {
+    if (engine == NULL || data == NULL || size < sizeof(nmo_vector_t)) {
         return;
     }
-    const nmo_vector_t *positions = (const nmo_vector_t *)eng_param_value(b->engine, saved)->data;
-    for (uint32_t v = 0; v < count && (v + 1) * sizeof(nmo_vector_t) <= eng_param_value(b->engine, saved)->size; v++) {
+    uint32_t count = 0;
+    eng_mesh_handle_t *copy = eng_deformation_mesh(engine, entity, &count);
+    if (copy == NULL) {
+        return;
+    }
+    const nmo_vector_t *positions = (const nmo_vector_t *)data;
+    for (uint32_t v = 0; v < count && (size_t)(v + 1) * sizeof(nmo_vector_t) <= size; v++) {
         copy->vertices[v].position = positions[v];
     }
-    eng_mesh_vertices_moved(b->engine, copy, true);
+    eng_mesh_vertices_moved(engine, copy, true);
 }
 
-/* The positions local `pos` holds, `count` at most; NULL for none */
-static const nmo_vector_t *saved_vertices(blk_t *b, int pos, uint32_t *count)
+/* Clamp `count` to the number of vectors held in `data`. */
+static const nmo_vector_t *saved_vertices(const void *data, size_t size, uint32_t *count)
 {
-    const eng_param_t *saved = block_local(b, pos);
-    if (saved == NULL || eng_param_value(b->engine, saved)->data == NULL) {
+    if (data == NULL) {
         return NULL;
     }
-    uint32_t held = (uint32_t)(eng_param_value(b->engine, saved)->size / sizeof(nmo_vector_t));
+    uint32_t held = (uint32_t)(size / sizeof(nmo_vector_t));
     *count = held < *count ? held : *count;
-    return (const nmo_vector_t *)eng_param_value(b->engine, saved)->data;
+    return (const nmo_vector_t *)data;
 }
 
 
@@ -120,20 +131,47 @@ bool nmo_engine_deformation_mesh_count(nmo_engine_t *engine, nmo_object_id_t ent
     return eng_deformation_mesh(engine, entity, count) != NULL;
 }
 
-bool nmo_engine_block_displace_alpha(nmo_engine_block_t *b, int32_t channel, int height_input)
+static eng_surface_t *alpha_surface(nmo_engine_t *engine, nmo_object_id_t entity, int32_t channel,
+                                    eng_mesh_handle_t **out_copy, uint32_t *out_count)
 {
-    nmo_engine_t *engine = b->engine;
+    if (engine == NULL) {
+        return NULL;
+    }
     uint32_t count = 0;
-    eng_mesh_handle_t *copy = eng_deformation_mesh(engine, nmo_engine_block_target(b), &count);
-    if (copy == NULL) return false;
+    eng_mesh_handle_t *copy = eng_deformation_mesh(engine, entity, &count);
+    if (copy == NULL) {
+        return NULL;
+    }
     nmo_object_id_t material = nmo_engine_mesh_material(engine, copy->mesh, channel + 1);
     nmo_object_id_t texture_id = eng_material_texture(engine, material);
     eng_texture_t *texture = texture_id != 0 ? eng_texture(engine, texture_id) : NULL;
     eng_surface_t *surface = texture != NULL ? eng_texture_surface(engine, texture, -1) : NULL;
     if (surface == NULL || surface->rgba == NULL) {
-        return false; /* the DLL calls through a missing material or texture */
+        return NULL; /* the DLL calls through a missing material or texture */
     }
-    float height = get_in_float(b, height_input, 1.0f);
+    if (out_copy != NULL) {
+        *out_copy = copy;
+    }
+    if (out_count != NULL) {
+        *out_count = count;
+    }
+    return surface;
+}
+
+bool nmo_engine_mesh_has_alpha_map(nmo_engine_t *engine, nmo_object_id_t entity, int32_t channel)
+{
+    return alpha_surface(engine, entity, channel, NULL, NULL) != NULL;
+}
+
+bool nmo_engine_displace_alpha(nmo_engine_t *engine, nmo_object_id_t entity,
+                               int32_t channel, float height)
+{
+    uint32_t count = 0;
+    eng_mesh_handle_t *copy = NULL;
+    eng_surface_t *surface = alpha_surface(engine, entity, channel, &copy, &count);
+    if (surface == NULL) {
+        return false;
+    }
     size_t stride = 0;
     int32_t uv_count = 0;
     const float *uvs = eng_mesh_uvs(engine, copy, -1, &stride, &uv_count);
@@ -150,14 +188,20 @@ bool nmo_engine_block_displace_alpha(nmo_engine_block_t *b, int32_t channel, int
     return true;
 }
 
-void nmo_engine_block_deform_magnet(nmo_engine_block_t *b, int rest_local, nmo_vector_t centre,
-    float radius, float max_distance, float min_distance, float strength, bool sinus, float time)
+void nmo_engine_deform_magnet(nmo_engine_t *engine, nmo_object_id_t entity,
+                              const void *rest_positions, size_t rest_size,
+                              nmo_vector_t centre, float radius, float max_distance,
+                              float min_distance, float strength, bool sinus, float time)
 {
-    nmo_engine_t *engine = b->engine;
+    if (engine == NULL) {
+        return;
+    }
     uint32_t count = 0;
-    eng_mesh_handle_t *copy = eng_deformation_mesh(engine, nmo_engine_block_target(b), &count);
-    if (copy == NULL) return;
-    const eng_vector_t *rest = saved_vertices(b, rest_local, &count);
+    eng_mesh_handle_t *copy = eng_deformation_mesh(engine, entity, &count);
+    if (copy == NULL) {
+        return;
+    }
+    const eng_vector_t *rest = saved_vertices(rest_positions, rest_size, &count);
     float slope = (float)(1.0 / (min_distance - max_distance) * strength);
     for (uint32_t v = 0; rest != NULL && v < count; v++) {
         eng_vector_t d = {centre.x - rest[v].x, centre.y - rest[v].y, centre.z - rest[v].z};
@@ -188,48 +232,59 @@ typedef struct sinus_wave {
 } sinus_wave_t;
 
 
-void nmo_engine_block_prepare_circular_waves(nmo_engine_block_t *b, int waves, int first, int waves_local)
+void *nmo_engine_prepare_circular_waves(nmo_engine_t *engine, nmo_object_id_t entity,
+                                        const nmo_engine_circular_wave_input_t *inputs,
+                                        int32_t waves, size_t *out_size)
 {
-    nmo_engine_t *engine = b->engine;
-    int32_t target = target_entity(b);
-    if (target < 0) return;
+    if (out_size != NULL) {
+        *out_size = 0;
+    }
+    if (engine == NULL || inputs == NULL || waves <= 0) {
+        return NULL;
+    }
+    int32_t target = eng_entity_index(engine, entity);
+    if (target < 0) {
+        return NULL;
+    }
     eng_vector_t min = {0, 0, 0}, max = {0, 0, 0};
     eng_entity_local_box(engine, target, &min, &max);
     float dy = min.y - max.y, dz = min.z - max.z, dx = min.x - max.x;
     float diagonal = (float)(sqrt((double)(dz * dz + dy * dy + dx * dx)) * 6.2800002);
-    sinus_wave_t *made =
-        waves > 0 ? (sinus_wave_t *)eng_storage_calloc(engine->host_allocator, (size_t)waves, sizeof(*made))
-                  : NULL;
-    for (int32_t i = 0; made != NULL && i < waves; i++) {
+    sinus_wave_t *made = (sinus_wave_t *)eng_storage_calloc(engine->host_allocator, (size_t)waves, sizeof(*made));
+    if (made == NULL) {
+        return NULL;
+    }
+    for (int32_t i = 0; i < waves; i++) {
         sinus_wave_t *w = &made[i];
-        w->speed = (float)(get_in_float(b, first + 4 * i, 0.0f) * 0.0099999998);
-        w->height = get_in_float(b, first + 4 * i + 1, 0.0f);
-        w->wavelength = get_in_float(b, first + 4 * i + 2, 0.0f);
+        w->speed = (float)(inputs[i].time_factor * 0.0099999998);
+        w->height = inputs[i].height;
+        w->wavelength = inputs[i].wavelength;
         w->k = diagonal / w->wavelength;
-        eng_vector_t at = get_in_vector(b, first + 4 * i + 3, 0.0f, 0.0f, 0.0f);
-        w->x = at.x;
-        w->z = at.z;
+        w->x = inputs[i].position.x;
+        w->z = inputs[i].position.z;
     }
-    if (made != NULL) {
-        nmo_engine_block_set_local_value(b, waves_local, made, (size_t)waves * sizeof(*made));
+    if (out_size != NULL) {
+        *out_size = (size_t)waves * sizeof(*made);
     }
-    eng_storage_free(engine->host_allocator, made);
+    return made;
 }
 
-bool nmo_engine_block_step_circular_waves(nmo_engine_block_t *b, int waves, int waves_local)
+bool nmo_engine_step_circular_waves(nmo_engine_t *engine, nmo_object_id_t entity,
+                                    int32_t waves, float delta,
+                                    void *waves_data, size_t waves_size)
 {
-    nmo_engine_t *engine = b->engine;
-    eng_param_t *param = block_local(b, waves_local);
-    sinus_wave_t *wave = param != NULL ? (sinus_wave_t *)eng_param_value(engine, param)->data : NULL;
-    int32_t held = param != NULL ? (int32_t)(eng_param_value(engine, param)->size / sizeof(sinus_wave_t)) : 0;
+    if (engine == NULL) {
+        return false;
+    }
+    sinus_wave_t *wave = (sinus_wave_t *)waves_data;
+    int32_t held = waves_data != NULL ? (int32_t)(waves_size / sizeof(sinus_wave_t)) : 0;
     waves = waves < held ? waves : held;
-    float delta = nmo_engine_block_delta_time(b);
     for (int32_t i = 0; i < waves; i++) {
         wave[i].time = wave[i].speed * delta + wave[i].time;
         wave[i].phase = wave[i].time * wave[i].k;
     }
     uint32_t count = 0;
-    eng_mesh_handle_t *copy = eng_deformation_mesh(engine, nmo_engine_block_target(b), &count);
+    eng_mesh_handle_t *copy = eng_deformation_mesh(engine, entity, &count);
     if (copy == NULL) {
         return false;
     }
@@ -277,21 +332,31 @@ static float pms_sine(float a)
 }
 
 
-void nmo_engine_block_prepare_spectral_waves(nmo_engine_block_t *b, int waves, int first_input,
-    float wind, float max_amplitude, const nmo_engine_mesh_wave_slots_t *slots)
+void nmo_engine_prepare_spectral_waves(nmo_engine_t *engine,
+                                       const nmo_engine_spectral_wave_input_t *inputs,
+                                       int32_t waves, float wind, float max_amplitude,
+                                       void **out_x_waves, size_t *out_x_size,
+                                       void **out_y_waves, size_t *out_y_size,
+                                       nmo_matrix_t *out_wind)
 {
-    nmo_engine_t *engine = b->engine;
+    if (out_x_waves != NULL) *out_x_waves = NULL;
+    if (out_x_size != NULL) *out_x_size = 0;
+    if (out_y_waves != NULL) *out_y_waves = NULL;
+    if (out_y_size != NULL) *out_y_size = 0;
+    if (engine == NULL) {
+        return;
+    }
     uint32_t seed = 10;
-    pms_wave_t *xs =
-        waves > 0 ? (pms_wave_t *)eng_storage_calloc(engine->host_allocator, (size_t)waves, sizeof(*xs))
-                  : NULL;
-    pms_wave_t *ys =
-        waves > 0 ? (pms_wave_t *)eng_storage_calloc(engine->host_allocator, (size_t)waves, sizeof(*ys))
-                  : NULL;
+    pms_wave_t *xs = waves > 0 && inputs != NULL
+        ? (pms_wave_t *)eng_storage_calloc(engine->host_allocator, (size_t)waves, sizeof(*xs))
+        : NULL;
+    pms_wave_t *ys = waves > 0 && inputs != NULL
+        ? (pms_wave_t *)eng_storage_calloc(engine->host_allocator, (size_t)waves, sizeof(*ys))
+        : NULL;
     const double pi2_4 = pow(6.283185482025146, 4.0);
     for (int32_t i = 0; xs != NULL && ys != NULL && i < waves; i++) {
         pms_wave_t *y = &ys[i], *x = &xs[i];
-        y->wavelength = get_in_float(b, first_input + 0 + 3 * i, 0.0f);
+        y->wavelength = inputs[i].y_wavelength;
         y->k = (float)(6.2831855 / y->wavelength);
         y->frequency = (float)(pow((double)y->k * 9.81, 0.5) * 0.1591549386630057);
         y->amplitude = (float)(0.7698888000000002 / (pow((double)y->frequency, 5.0) * pi2_4));
@@ -300,45 +365,59 @@ void nmo_engine_block_prepare_spectral_waves(nmo_engine_block_t *b, int waves, i
         y->amplitude = pms_random(&seed, -1.0f, 1.0f) * y->amplitude;
         y->phase = pms_random(&seed, 0.0f, 6.2831855f);
         y->speed = (float)(pow(9.81 / y->k, 0.5) * 5.0);
-        x->wavelength = get_in_float(b, first_input + 1 + 3 * i, 0.0f);
-        x->amplitude = get_in_float(b, first_input + 2 + 3 * i, 0.0f);
+        x->wavelength = inputs[i].x_wavelength;
+        x->amplitude = inputs[i].x_amplitude;
         x->k = x->wavelength == 0.0f ? 0.0f : (float)(6.2831855 / x->wavelength);
         x->phase = pms_random(&seed, 0.0f, 6.2831855f);
     }
     if (xs != NULL && ys != NULL) {
-        nmo_engine_block_set_local_value(b, slots->x_waves, xs, (size_t)waves * sizeof(*xs));
-        nmo_engine_block_set_local_value(b, slots->y_waves, ys, (size_t)waves * sizeof(*ys));
+        if (out_x_waves != NULL && out_x_size != NULL) {
+            *out_x_waves = xs;
+            *out_x_size = (size_t)waves * sizeof(*xs);
+            xs = NULL;
+        }
+        if (out_y_waves != NULL && out_y_size != NULL) {
+            *out_y_waves = ys;
+            *out_y_size = (size_t)waves * sizeof(*ys);
+            ys = NULL;
+        }
     }
     eng_storage_free(engine->host_allocator, xs);
     eng_storage_free(engine->host_allocator, ys);
-    eng_matrix_t matrix;
-    const eng_vector_t up = {0.0f, 1.0f, 0.0f};
-    eng_matrix_from_rotation(&matrix, &up, wind);
-    nmo_engine_block_set_local_value(b, slots->wind, &matrix, sizeof(matrix));
+    if (out_wind != NULL) {
+        eng_matrix_t matrix;
+        const eng_vector_t up = {0.0f, 1.0f, 0.0f};
+        eng_matrix_from_rotation(&matrix, &up, wind);
+        *out_wind = matrix;
+    }
 }
 
-bool nmo_engine_block_step_spectral_waves(nmo_engine_block_t *b, int waves,
-    float time_scale, float wave_scale, const nmo_engine_mesh_wave_slots_t *slots)
+bool nmo_engine_step_spectral_waves(nmo_engine_t *engine, nmo_object_id_t entity,
+                                    int32_t waves, float time, float wave_scale,
+                                    const void *x_waves, size_t x_size,
+                                    void *y_waves, size_t y_size,
+                                    const nmo_matrix_t *wind_matrix)
 {
-    nmo_engine_t *engine = b->engine;
-    nmo_object_id_t target = nmo_engine_block_target(b);
-    float time = (float)(time_scale * nmo_engine_block_delta_time(b) * 0.000099999997 +
-                         get_local_float(b, slots->time, 0.0f));
-    nmo_engine_block_set_local_value(b, slots->time, &time, sizeof(time));
-    eng_param_t *xp = block_local(b, slots->x_waves), *yp = block_local(b, slots->y_waves);
-    pms_wave_t *xs = xp != NULL ? (pms_wave_t *)eng_param_value(engine, xp)->data : NULL, *ys = yp != NULL ? (pms_wave_t *)eng_param_value(engine, yp)->data : NULL;
-    int32_t held_x = xp != NULL ? (int32_t)(eng_param_value(engine, xp)->size / sizeof(pms_wave_t)) : 0;
-    int32_t held_y = yp != NULL ? (int32_t)(eng_param_value(engine, yp)->size / sizeof(pms_wave_t)) : 0;
+    if (engine == NULL) {
+        return false;
+    }
+    const pms_wave_t *xs = (const pms_wave_t *)x_waves;
+    pms_wave_t *ys = (pms_wave_t *)y_waves;
+    int32_t held_x = x_waves != NULL ? (int32_t)(x_size / sizeof(pms_wave_t)) : 0;
+    int32_t held_y = y_waves != NULL ? (int32_t)(y_size / sizeof(pms_wave_t)) : 0;
     waves = waves < held_x ? waves : held_x;
     waves = waves < held_y ? waves : held_y;
     eng_matrix_t matrix;
-    memset(&matrix, 0, sizeof(matrix));
-    nmo_engine_block_get_local_value(b, slots->wind, &matrix, sizeof(matrix));
+    if (wind_matrix != NULL) {
+        matrix = *wind_matrix;
+    } else {
+        memset(&matrix, 0, sizeof(matrix));
+    }
     for (int32_t i = 0; i < waves; i++) {
         ys[i].moved_phase = (float)(ys[i].phase - (double)time * ys[i].k * ys[i].speed);
     }
     uint32_t count = 0;
-    eng_mesh_handle_t *copy = eng_deformation_mesh(engine, target, &count);
+    eng_mesh_handle_t *copy = eng_deformation_mesh(engine, entity, &count);
     if (copy == NULL) {
         return false;
     }
@@ -366,38 +445,60 @@ bool nmo_engine_block_step_spectral_waves(nmo_engine_block_t *b, int waves,
     return true;
 }
 
-void nmo_engine_block_prepare_ripple(nmo_engine_block_t *b, uint32_t count, int grid_local, int rest_local)
+bool nmo_engine_prepare_ripple(nmo_engine_t *engine, nmo_object_id_t entity, uint32_t count,
+                               void **out_grid, size_t *out_grid_size,
+                               void **out_rest, size_t *out_rest_size)
 {
-    nmo_engine_block_save_mesh_positions(b, rest_local);
-    float *grid = (float *)eng_storage_calloc(b->engine->host_allocator,
-                                              count > 0 ? (size_t)2u * count : 1u, sizeof(float));
-    if (grid != NULL) {
-        nmo_engine_block_set_local_value(b, grid_local, grid, 2u * count * sizeof(float));
+    if (out_grid != NULL) *out_grid = NULL;
+    if (out_grid_size != NULL) *out_grid_size = 0;
+    if (out_rest != NULL) *out_rest = NULL;
+    if (out_rest_size != NULL) *out_rest_size = 0;
+    if (engine == NULL) {
+        return false;
     }
-    eng_storage_free(b->engine->host_allocator, grid);
+    if (out_rest != NULL && out_rest_size != NULL) {
+        *out_rest = nmo_engine_save_mesh_positions(engine, entity, out_rest_size);
+    }
+    if (out_grid != NULL && out_grid_size != NULL) {
+        float *grid = (float *)eng_storage_calloc(engine->host_allocator,
+                                                  count > 0 ? (size_t)2u * count : 1u, sizeof(float));
+        if (grid != NULL) {
+            *out_grid = grid;
+            *out_grid_size = 2u * (size_t)count * sizeof(float);
+        }
+    }
+    return true;
 }
 
-bool nmo_engine_block_ripple_is_ready(nmo_engine_block_t *b, uint32_t count, int grid_local, int rest_local)
+bool nmo_engine_ripple_is_ready(uint32_t count, const void *grid, size_t grid_size,
+                                const void *rest, size_t rest_size)
 {
-    eng_param_t *gp = block_local(b, grid_local);
-    float *grid = gp != NULL && eng_param_value(b->engine, gp)->size >= 2u * count * sizeof(float) ? (float *)eng_param_value(b->engine, gp)->data : NULL;
+    const float *heights = grid != NULL && grid_size >= 2u * (size_t)count * sizeof(float) ? (const float *)grid : NULL;
     uint32_t saved_count = count;
-    const nmo_vector_t *saved = saved_vertices(b, rest_local, &saved_count);
-    return grid != NULL && saved != NULL && saved_count >= count;
+    const nmo_vector_t *saved = saved_vertices(rest, rest_size, &saved_count);
+    return heights != NULL && saved != NULL && saved_count >= count;
 }
 
-void nmo_engine_block_step_ripple(nmo_engine_block_t *b, uint32_t count, int32_t side,
-    int grid_local, int rest_local, bool dropping, float drop, float viscosity, float speed)
+bool nmo_engine_step_ripple(nmo_engine_t *engine, nmo_object_id_t entity,
+                            uint32_t count, int32_t side,
+                            void *grid_data, size_t grid_size,
+                            const void *rest_data, size_t rest_size,
+                            bool dropping, float drop, float viscosity, float speed)
 {
-    nmo_engine_t *engine = b->engine;
+    if (engine == NULL) {
+        return false;
+    }
     uint32_t live_count = 0;
-    eng_mesh_handle_t *copy = eng_deformation_mesh(engine, nmo_engine_block_target(b), &live_count);
-    if (copy == NULL || live_count != count) return;
-    eng_param_t *gp = block_local(b, grid_local);
-    float *grid = gp != NULL && eng_param_value(engine, gp)->size >= 2u * count * sizeof(float) ? (float *)eng_param_value(engine, gp)->data : NULL;
+    eng_mesh_handle_t *copy = eng_deformation_mesh(engine, entity, &live_count);
+    if (copy == NULL || live_count != count) {
+        return false;
+    }
+    float *grid = grid_data != NULL && grid_size >= 2u * (size_t)count * sizeof(float) ? (float *)grid_data : NULL;
     uint32_t saved_count = count;
-    const nmo_vector_t *saved = saved_vertices(b, rest_local, &saved_count);
-    if (grid == NULL || saved == NULL || saved_count < count) return;
+    const nmo_vector_t *saved = saved_vertices(rest_data, rest_size, &saved_count);
+    if (grid == NULL || saved == NULL || saved_count < count) {
+        return false;
+    }
     if (dropping) {
         float range = (float)(side - 1);
         int32_t column = (int32_t)(int64_t)((double)eng_random_u15(engine) * range * 0.000030518509 + 1.0);
@@ -437,4 +538,5 @@ void nmo_engine_block_step_ripple(nmo_engine_block_t *b, uint32_t count, int32_t
         copy->vertices[v].position = (nmo_vector_t){saved[v].x, height, saved[v].z};
     }
     eng_mesh_vertices_moved(engine, copy, true);
+    return true;
 }

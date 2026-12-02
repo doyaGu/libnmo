@@ -227,6 +227,9 @@ NMO_API void nmo_engine_block_remove_parameter(nmo_engine_block_t *block,
 /** Retype an existing parameter and optionally rename it, retaining its connections. */
 NMO_API bool nmo_engine_block_retype_parameter(nmo_engine_block_t *block,
     nmo_engine_block_parameter_role_t role, uint32_t position, nmo_guid_t type, const char *name);
+/** Retype an input parameter and propagate to owned immediate-parent sources. */
+NMO_API bool nmo_engine_block_retype_input_chain(nmo_engine_block_t *block,
+    uint32_t position, nmo_guid_t type, const char *name);
 
 /** Type GUID of a parameter; the null GUID when there is none at `pos`. */
 NMO_API nmo_guid_t nmo_engine_block_input_parameter_type(const nmo_engine_block_t *block, int pos);
@@ -381,9 +384,6 @@ NMO_API nmo_status_t nmo_engine_block_set_local_value(nmo_engine_block_t *block,
 
 /** The object input `pos` holds (GetInputParameterObject); 0 when none. */
 NMO_API nmo_object_id_t nmo_engine_block_get_input_object(nmo_engine_block_t *block, int pos);
-/** Set a material's texture from an active input. Evaluate only when the material is available. */
-NMO_API bool nmo_engine_block_set_material_texture(nmo_engine_block_t *block, nmo_object_id_t material,
-    int input);
 /**
  * The object the block acts on (CKBehavior::GetTarget): what its target
  * parameter holds, or the owner when it has none.

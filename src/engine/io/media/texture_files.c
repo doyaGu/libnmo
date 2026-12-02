@@ -1,6 +1,6 @@
 /** @file texture_files.c Texture residency, file listing and alpha export. */
 
-#include "../../kernel/graph/block_util.h"
+#include "../../engine_internal.h"
 #include "../../objects/material/material.h"
 #include "../../objects/texture/texture.h"
 #include "engine/sdk/nmo_engine_bitmap.h"
@@ -86,16 +86,17 @@ bool nmo_engine_texture_write_first_slot(nmo_engine_t *engine, nmo_object_id_t i
     return written;
 }
 
-void nmo_engine_block_set_mip_filters(nmo_engine_block_t *b, nmo_object_id_t id,
-    int levels, int min_filter, int mag_filter)
+void nmo_engine_material_set_mip_filters(nmo_engine_t *engine, nmo_object_id_t id,
+    int32_t levels, int32_t min_filter, int32_t mag_filter)
 {
-    nmo_object_id_t texture = eng_material_texture(b->engine, id);
+    if (engine == NULL) return;
+    nmo_object_id_t texture = eng_material_texture(engine, id);
     if (texture != 0) {
-        eng_texture_use_mipmap(b->engine, texture, get_in_int(b, levels, 1));
-        nmo_material_state_t *material = eng_material_mut(b->engine, id);
+        eng_texture_use_mipmap(engine, texture, levels);
+        nmo_material_state_t *material = eng_material_mut(engine, id);
         if (material != NULL) {
-            material->min_filter = get_in_int(b, min_filter, 7); /* VXTEXTUREFILTER_ANISOTROPIC */
-            material->mag_filter = get_in_int(b, mag_filter, 7);
+            material->min_filter = min_filter;
+            material->mag_filter = mag_filter;
         }
     }
- }
+}

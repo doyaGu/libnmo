@@ -18,9 +18,17 @@ typedef enum nmo_engine_text_edit_result {
     NMO_ENGINE_TEXT_ENDED
 } nmo_engine_text_edit_result_t;
 
+typedef struct nmo_engine_text_edit_options {
+    bool multiline;
+    uint32_t end_key;
+    int32_t disabled;
+    bool enter_ends;
+} nmo_engine_text_edit_options_t;
+
 /** Edit the string buffer, with room for max_size + 2 bytes including the caret and terminator. */
-NMO_API nmo_engine_text_edit_result_t nmo_engine_block_edit_text(nmo_engine_block_t *block,
-    char *text, int *caret, int *length, int max_size, int key_output, bool enter_ends);
+NMO_API nmo_engine_text_edit_result_t nmo_engine_edit_text(nmo_engine_t *engine,
+    char *text, int *caret, int *length, int max_size,
+    const nmo_engine_text_edit_options_t *options, uint32_t *out_key);
 NMO_API void nmo_engine_remove_text_caret(char *text, int *caret, int length);
 
 #ifdef __cplusplus

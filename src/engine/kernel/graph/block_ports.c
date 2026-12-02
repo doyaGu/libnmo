@@ -596,6 +596,12 @@ bool nmo_engine_block_retype_parameter(nmo_engine_block_t *block,
     return block != NULL && eng_block_retype_parameter(block, parameter_role(role), position, type, name);
 }
 
+bool nmo_engine_block_retype_input_chain(nmo_engine_block_t *block,
+    uint32_t position, nmo_guid_t type, const char *name)
+{
+    return block != NULL && eng_block_retype_input_chain(block, position, type, name);
+}
+
 void nmo_engine_block_set_local_setting(nmo_engine_block_t *block, int position, bool setting)
 {
     if (block == NULL) return;

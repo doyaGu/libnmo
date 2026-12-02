@@ -26,7 +26,8 @@ static int sky_callback(nmo_engine_block_t *block, uint32_t message, nmo_engine_
             for (int i = 0; i < 6; ++i) {
                 char name[24];
                 snprintf(name, sizeof(name), "%s-Cube Material %d", prefix, i);
-                nmo_engine_block_create_sky_face(block, i, name, i);
+                nmo_engine_block_create_sky_face(block, i, name,
+                                                 nmo_engine_block_get_input_object(block, i));
             }
         }
     } else if (message == NMO_ENGINE_MSG_PAUSE || message == NMO_ENGINE_MSG_RESET ||
@@ -51,6 +52,17 @@ static int cb_clouds_around(nmo_engine_block_t *block, uint32_t message)
 static int cb_sky_around_cubemap(nmo_engine_block_t *block, uint32_t message)
 {
     return sky_callback(block, message, NMO_ENGINE_SKY_CUBEMAP);
+}
+
+static void update_sky_textures(nmo_engine_block_t *block, const nmo_engine_sky_blend_t *blend)
+{
+    nmo_object_id_t textures[6] = {0};
+    for (int i = 0; i < 6; ++i) {
+        if (nmo_engine_block_sky_face_material(block, i) != 0) {
+            textures[i] = nmo_engine_block_get_input_object(block, i);
+        }
+    }
+    nmo_engine_block_update_sky_textures(block, textures, blend);
 }
 
 static void update_colors(nmo_engine_block_t *block, int input)
@@ -80,9 +92,11 @@ static int sky_block(nmo_engine_block_t *block, nmo_engine_sky_kind_t kind)
     }
     if (bb_input_active(block, 0)) {
         if (cubemap) {
-            nmo_engine_block_set_sky_material(block, 0);
+            if (nmo_engine_block_has_sky_cubemap_mesh(block)) {
+                nmo_engine_block_set_sky_material(block, nmo_engine_block_get_input_object(block, 0));
+            }
         } else if (!clouds) {
-            nmo_engine_block_update_sky_textures(block, 0, NULL);
+            update_sky_textures(block, NULL);
         }
         bb_deactivate_input(block, 0);
         bb_activate_output(block, 0);
@@ -95,7 +109,7 @@ static int sky_block(nmo_engine_block_t *block, nmo_engine_sky_kind_t kind)
         nmo_engine_sky_blend_t blend;
         blend.source = bb_input_int(block, 9, VXBLEND_SRCALPHA);
         blend.destination = bb_input_int(block, 10, VXBLEND_INVSRCALPHA);
-        nmo_engine_block_update_sky_textures(block, 0, &blend);
+        update_sky_textures(block, &blend);
     }
     update_colors(block, cubemap ? 3 : 7);
     if (cubemap) {

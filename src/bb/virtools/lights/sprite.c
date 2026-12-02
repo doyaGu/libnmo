@@ -7,6 +7,7 @@
 #include "lights.h"
 
 #include "engine/sdk/nmo_engine_light.h"
+#include "engine/sdk/nmo_engine_material.h"
 #include "engine/sdk/nmo_engine_overlay.h"
 #include "object/nmo_object_enum_defs.h"
 
@@ -49,7 +50,9 @@ static int bb_light_sprite(nmo_engine_block_t *block)
     if (bb_input_active(block, 0)) {
         bb_deactivate_input(block, 0);
         bb_activate_output(block, 0);
-        if (nmo_engine_block_set_material_texture(block, local.material, 0) &&
+        if (nmo_engine_material_prepare(engine, local.material) &&
+            nmo_engine_material_set_texture(engine, local.material,
+                                            nmo_engine_block_get_input_object(block, 0)) &&
             nmo_engine_light_get(engine, owner, &light)) {
             /* The material uses an opaque color quantized through packed ARGB. */
             light.color.a = 1.0f;

@@ -63,9 +63,12 @@ NMO_API void nmo_engine_bitmap_filter(nmo_engine_t *engine, nmo_object_id_t targ
 /** Blend current slots of equally sized bitmaps using CK's fixed-point weights. */
 NMO_API void nmo_engine_bitmap_blend(nmo_engine_t *engine, nmo_object_id_t target,
     nmo_object_id_t first, nmo_object_id_t second, float factor);
-/** Read filter and color inputs, combine color, then evaluate and apply the alpha input. */
-NMO_API void nmo_engine_block_combine_bitmap(nmo_engine_block_t *block, nmo_object_id_t target,
-    int color_input, int filter_input, int alpha_input);
+/** Combine `color` into the target's current slot using per-channel filter weights. */
+NMO_API void nmo_engine_bitmap_combine_color(nmo_engine_t *engine, nmo_object_id_t target,
+    nmo_object_id_t color, const float filter[4]);
+/** Copy the blue channel of `alpha`'s current slot into the target's alpha channel. */
+NMO_API void nmo_engine_bitmap_apply_alpha(nmo_engine_t *engine, nmo_object_id_t target,
+    nmo_object_id_t alpha);
 /** Advance the ripple simulation in the bitmap's two slots and swap them. */
 NMO_API void nmo_engine_bitmap_ripple(nmo_engine_t *engine, nmo_object_id_t target,
     int32_t damping, const float border_color[4]);

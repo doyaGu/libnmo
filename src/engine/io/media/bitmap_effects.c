@@ -1,7 +1,9 @@
 /** @file bitmap_effects.c Filtering, compositing and sampling runtime bitmaps. */
 
-#include "../../kernel/graph/block_util.h"
+#include "../../engine_internal.h"
 #include "../../objects/texture/texture.h"
+#include "../../render/context/context.h"
+#include "core/nmo_color.h"
 #include "engine/sdk/nmo_engine_bitmap.h"
 
 #include "object/builtin/nmo_bitmap_slots.h"
@@ -101,14 +103,11 @@ void nmo_engine_bitmap_blend(nmo_engine_t *engine, nmo_object_id_t target,
     eng_texture_changed(engine, target);
 }
 
-void nmo_engine_block_combine_bitmap(nmo_engine_block_t *b, nmo_object_id_t target,
-    int color_input, int filter_input, int alpha_input)
+void nmo_engine_bitmap_combine_color(nmo_engine_t *engine, nmo_object_id_t target,
+    nmo_object_id_t color, const float filter[4])
 {
-    nmo_engine_t *engine = b->engine;
+    if (engine == NULL || filter == NULL) return;
     eng_surface_t *out = texture_surface(engine, target, -1);
-    float filter[4] = {1.0f, 1.0f, 1.0f, 1.0f};
-    nmo_engine_block_get_input_value(b, filter_input, filter, sizeof(filter));
-    nmo_object_id_t color = nmo_engine_block_get_input_object(b, color_input);
     eng_texture_t *color_texture = color != 0 ? eng_texture(engine, color) : NULL;
     eng_surface_t *in = color_texture != NULL ? eng_texture_surface(engine, color_texture, -1) : NULL;
     if (out != NULL && in != NULL && in->rgba != NULL && in->width == out->width && in->height == out->height) {
@@ -125,7 +124,14 @@ void nmo_engine_block_combine_bitmap(nmo_engine_block_t *b, nmo_object_id_t targ
             }
         }
     }
-    nmo_object_id_t alpha = nmo_engine_block_get_input_object(b, alpha_input);
+    eng_texture_changed(engine, target);
+}
+
+void nmo_engine_bitmap_apply_alpha(nmo_engine_t *engine, nmo_object_id_t target,
+    nmo_object_id_t alpha)
+{
+    if (engine == NULL) return;
+    eng_surface_t *out = texture_surface(engine, target, -1);
     eng_surface_t *mask = alpha != 0 ? texture_surface(engine, alpha, -1) : NULL;
     if (out != NULL && mask != NULL && mask->width == out->width && mask->height == out->height) {
         size_t count = (size_t)out->width * (size_t)out->height;
@@ -168,7 +174,8 @@ void nmo_engine_bitmap_ripple(nmo_engine_t *engine, nmo_object_id_t target,
         now->height != older->height || now->width < 2 || now->height < 2) {
         return;
     }
-    uint32_t argb = rgbaf_to_color(border_color);
+    const nmo_color_t border_rgba = {border_color[0], border_color[1], border_color[2], border_color[3]};
+    uint32_t argb = nmo_color_to_argb32_fixed(&border_rgba);
     const int32_t border[4] = {(int32_t)((argb >> 16) & 0xFFu), (int32_t)((argb >> 8) & 0xFFu),
                                (int32_t)(argb & 0xFFu), (int32_t)(argb >> 24)};
     int32_t w = now->width, h = now->height;

@@ -151,29 +151,71 @@ NMO_API void nmo_engine_entity_follow_visible_bounds(nmo_engine_t *engine, nmo_o
 NMO_API void nmo_engine_generate_plane(nmo_engine_t *engine, nmo_vector_t position, nmo_vector_t scale,
     int32_t size_x, int32_t size_y);
 NMO_API bool nmo_engine_deformation_mesh_count(nmo_engine_t *engine, nmo_object_id_t entity, uint32_t *count);
-NMO_API void nmo_engine_block_save_mesh_positions(nmo_engine_block_t *block, int local);
-NMO_API void nmo_engine_block_restore_mesh_positions(nmo_engine_block_t *block, int local);
-NMO_API bool nmo_engine_block_displace_alpha(nmo_engine_block_t *block, int32_t material_channel, int height_input);
-NMO_API void nmo_engine_block_deform_magnet(nmo_engine_block_t *block, int rest_local, nmo_vector_t centre,
-    float radius, float max_distance, float min_distance, float strength, bool sinus, float time);
+/** Save the entity's current mesh positions into a host-allocated buffer.
+ * Free with nmo_free(nmo_engine_host_allocator(engine), ...). */
+NMO_API void *nmo_engine_save_mesh_positions(nmo_engine_t *engine, nmo_object_id_t entity,
+                                             size_t *out_size);
+/** Restore the entity's mesh positions from a saved buffer and rebuild normals. */
+NMO_API void nmo_engine_restore_mesh_positions(nmo_engine_t *engine, nmo_object_id_t entity,
+                                               const void *data, size_t size);
+/** Return whether the entity's mesh has a live RGBA texture on `material_channel + 1`. */
+NMO_API bool nmo_engine_mesh_has_alpha_map(nmo_engine_t *engine, nmo_object_id_t entity,
+                                           int32_t material_channel);
+NMO_API bool nmo_engine_displace_alpha(nmo_engine_t *engine, nmo_object_id_t entity,
+                                       int32_t material_channel, float height);
+NMO_API void nmo_engine_deform_magnet(nmo_engine_t *engine, nmo_object_id_t entity,
+                                      const void *rest_positions, size_t rest_size,
+                                      nmo_vector_t centre, float radius, float max_distance,
+                                      float min_distance, float strength, bool sinus, float time);
 
-NMO_API void nmo_engine_block_prepare_circular_waves(nmo_engine_block_t *block, int count,
-    int first_input, int waves_local);
-NMO_API bool nmo_engine_block_step_circular_waves(nmo_engine_block_t *block, int count, int waves_local);
+typedef struct nmo_engine_circular_wave_input {
+    float time_factor;
+    float height;
+    float wavelength;
+    nmo_vector_t position;
+} nmo_engine_circular_wave_input_t;
 
-typedef struct nmo_engine_mesh_wave_slots {
-    int x_waves, y_waves, wind, time;
-} nmo_engine_mesh_wave_slots_t;
+/** Prepare circular wave state into a host-allocated buffer.
+ * Free with nmo_free(nmo_engine_host_allocator(engine), ...). */
+NMO_API void *nmo_engine_prepare_circular_waves(nmo_engine_t *engine, nmo_object_id_t entity,
+                                                const nmo_engine_circular_wave_input_t *inputs,
+                                                int32_t count, size_t *out_size);
+NMO_API bool nmo_engine_step_circular_waves(nmo_engine_t *engine, nmo_object_id_t entity,
+                                            int32_t count, float delta,
+                                            void *waves_data, size_t waves_size);
 
-NMO_API void nmo_engine_block_prepare_spectral_waves(nmo_engine_block_t *block, int count, int first_input,
-    float wind, float max_amplitude, const nmo_engine_mesh_wave_slots_t *slots);
-NMO_API bool nmo_engine_block_step_spectral_waves(nmo_engine_block_t *block, int count,
-    float time_scale, float wave_scale, const nmo_engine_mesh_wave_slots_t *slots);
+typedef struct nmo_engine_spectral_wave_input {
+    float y_wavelength;
+    float x_wavelength;
+    float x_amplitude;
+} nmo_engine_spectral_wave_input_t;
 
-NMO_API void nmo_engine_block_prepare_ripple(nmo_engine_block_t *block, uint32_t count, int grid_local, int rest_local);
-NMO_API bool nmo_engine_block_ripple_is_ready(nmo_engine_block_t *block, uint32_t count, int grid_local, int rest_local);
-NMO_API void nmo_engine_block_step_ripple(nmo_engine_block_t *block, uint32_t count, int32_t side,
-    int grid_local, int rest_local, bool dropping, float drop, float viscosity, float speed);
+/** Prepare Pierson-Moskowitz wave buffers and wind rotation matrix.
+ * Free `*out_x_waves` and `*out_y_waves` with nmo_free(nmo_engine_host_allocator(engine), ...). */
+NMO_API void nmo_engine_prepare_spectral_waves(nmo_engine_t *engine,
+                                               const nmo_engine_spectral_wave_input_t *inputs,
+                                               int32_t count, float wind, float max_amplitude,
+                                               void **out_x_waves, size_t *out_x_size,
+                                               void **out_y_waves, size_t *out_y_size,
+                                               nmo_matrix_t *out_wind);
+NMO_API bool nmo_engine_step_spectral_waves(nmo_engine_t *engine, nmo_object_id_t entity,
+                                            int32_t count, float time, float wave_scale,
+                                            const void *x_waves, size_t x_size,
+                                            void *y_waves, size_t y_size,
+                                            const nmo_matrix_t *wind_matrix);
+
+/** Prepare ripple grid and rest-position buffers.
+ * Free `*out_grid` and `*out_rest` with nmo_free(nmo_engine_host_allocator(engine), ...). */
+NMO_API bool nmo_engine_prepare_ripple(nmo_engine_t *engine, nmo_object_id_t entity, uint32_t count,
+                                       void **out_grid, size_t *out_grid_size,
+                                       void **out_rest, size_t *out_rest_size);
+NMO_API bool nmo_engine_ripple_is_ready(uint32_t count, const void *grid, size_t grid_size,
+                                        const void *rest, size_t rest_size);
+NMO_API bool nmo_engine_step_ripple(nmo_engine_t *engine, nmo_object_id_t entity,
+                                    uint32_t count, int32_t side,
+                                    void *grid_data, size_t grid_size,
+                                    const void *rest_data, size_t rest_size,
+                                    bool dropping, float drop, float viscosity, float speed);
 
 #ifdef __cplusplus
 }

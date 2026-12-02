@@ -1,7 +1,8 @@
 /** @file input_text.c Scan-code translation and caret editing for text input. */
 
-#include "../../kernel/graph/block_util.h"
 #include "engine/sdk/nmo_engine_input_text.h"
+
+#include <string.h>
 
 #define IS_NO_NUMPAD 1
 
@@ -158,18 +159,20 @@ static void is_add(char c, char *str, int *caret, int *length, int size)
  * Return on several lines, and the characters the keys type. The End Key
  * on several lines ends the editing, and with `enter_ends` Enter on one.
  */
-nmo_engine_text_edit_result_t nmo_engine_block_edit_text(nmo_engine_block_t *b,
-    char *str, int *caret, int *length, int size, int key_pos, bool enter_ends)
+nmo_engine_text_edit_result_t nmo_engine_edit_text(nmo_engine_t *engine,
+    char *str, int *caret, int *length, int size,
+    const nmo_engine_text_edit_options_t *options, uint32_t *out_key)
 {
-    if (b == NULL || str == NULL || caret == NULL || length == NULL || size < 1 ||
+    if (out_key != NULL) *out_key = 0;
+    if (engine == NULL || str == NULL || caret == NULL || length == NULL || size < 1 ||
         *length < 0 || *length - 1 > size || *caret < 0 || *caret > *length ||
         (*length > size && *caret == *length)) {
         return NMO_ENGINE_TEXT_UNCHANGED;
     }
-    nmo_engine_t *engine = nmo_engine_block_engine(b);
-    bool multi = get_local_int(b, 2, 0) != 0;
-    uint32_t end_key = multi ? (uint32_t)get_in_int(b, 1, 0) : 0u;
-    int disabled = get_local_int(b, 3, 0);
+    bool multi = options != NULL && options->multiline;
+    uint32_t end_key = options != NULL ? options->end_key : 0u;
+    int disabled = options != NULL ? options->disabled : 0;
+    bool enter_ends = options != NULL && options->enter_ends;
     bool changed = false;
     int count = nmo_engine_key_buffer_count(engine);
     for (int i = 0; i < count; i++) {
@@ -178,7 +181,7 @@ nmo_engine_text_edit_result_t nmo_engine_block_edit_text(nmo_engine_block_t *b,
         if (!nmo_engine_key_buffer_get(engine, i, &key, &pressed) || !pressed) {
             continue;
         }
-        nmo_engine_block_set_output_value(b, key_pos, &key, sizeof(key));
+        if (out_key != NULL) *out_key = key;
         if (multi ? (end_key != 0 && key == end_key)
                   : (enter_ends && (key == 0x1C || key == 0x9C))) {
             return NMO_ENGINE_TEXT_ENDED;

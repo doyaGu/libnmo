@@ -97,29 +97,20 @@ void nmo_engine_material_set_power(nmo_engine_t *engine, nmo_object_id_t id, flo
     if (material != NULL) material->power = power;
 }
 
-int nmo_engine_block_edit_material_effect(nmo_engine_block_t *b, int32_t effect, uint32_t position)
+bool nmo_engine_material_effect_port(const nmo_engine_t *engine, int32_t effect,
+                                     nmo_engine_material_effect_port_t *out_port)
 {
-    const eng_effect_port_t *port = eng_material_effect_port(b->engine, effect);
-    if (port == NULL) return NMO_ENGINE_BR_PARAMETERERROR;
-    if (nmo_guid_is_null(port->type)) {
-        eng_block_remove_parameter(b, ENG_PARAM_INPUT, position);
-        return NMO_ENGINE_BR_OK;
+    const eng_effect_port_t *port = engine != NULL ? eng_material_effect_port(engine, effect) : NULL;
+    if (port == NULL) return false;
+    if (out_port != NULL) {
+        out_port->type = port->type;
+        out_port->name = port->name;
     }
-    bool ok = nmo_engine_block_input_parameter_count(b) > (int)position
-        ? eng_block_retype_input_chain(b, position, port->type, port->name)
-        : eng_block_append_parameter(b, ENG_PARAM_INPUT, port->type, port->name);
-    return ok ? NMO_ENGINE_BR_OK : NMO_ENGINE_BR_GENERICERROR;
+    return true;
 }
 
-void nmo_engine_block_apply_material_effect(nmo_engine_block_t *b, nmo_object_id_t target, int effect_input, int effect_parameter)
+bool nmo_engine_material_set_texgen(nmo_engine_t *engine, nmo_object_id_t material,
+                                    int32_t generation, nmo_object_id_t referential)
 {
-    if (eng_material(b->engine, target) == NULL) {
-        return;
-    }
-    int32_t effect = 0, generation = 0;
-    nmo_engine_block_get_input_value(b, effect_input, &effect, sizeof(effect));
-    if (effect == 1 /* VXEFFECT_TEXGEN */ && nmo_engine_block_input_parameter_count(b) > effect_parameter) {
-        nmo_engine_block_get_input_value(b, effect_parameter, &generation, sizeof(generation));
-    }
-    eng_material_set_texgen(b->engine, target, generation, 0);
+    return engine != NULL && eng_material_set_texgen(engine, material, generation, referential);
 }

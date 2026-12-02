@@ -1,7 +1,6 @@
 /** @file manager.c Emitter lifetime, seeded random streams and frame scheduling. */
 
 #include "particles_internal.h"
-#include "../../kernel/graph/block_util.h"
 
 static void particle_manager_destroy(nmo_engine_t *engine, void *state)
 {
@@ -199,11 +198,11 @@ bool nmo_engine_block_has_particles(const nmo_engine_block_t *block)
 }
 
 bool nmo_engine_block_step_particles(nmo_engine_block_t *block, nmo_engine_particle_shape_t shape,
-    const nmo_engine_particle_settings_t *settings, const nmo_engine_particle_emission_ports_t *ports,
+    const nmo_engine_particle_settings_t *settings, const nmo_engine_particle_emission_t *emission,
     float delta, bool emitting, float *emission_time)
 {
     eng_emitter_t *emitter = emitter_find(block);
-    if (emitter == NULL || settings == NULL || ports == NULL || emission_time == NULL) {
+    if (emitter == NULL || settings == NULL || emission == NULL || emission_time == NULL) {
         return false;
     }
     nmo_engine_t *engine = block->engine;
@@ -212,18 +211,22 @@ bool nmo_engine_block_step_particles(nmo_engine_block_t *block, nmo_engine_parti
     }
     emitter->updated = engine->frame + 1;
     if (emitting && shape == NMO_ENGINE_PARTICLE_TIME_POINT) {
-        eng_particle_spawn_trail(block, emitter, settings, ports, delta);
+        eng_particle_spawn_trail(engine, emitter, settings, emission, delta);
     } else if (emitting) {
-        float delay = get_in_float(block, ports->delay, 0.0f);
-        float variance = get_in_float(block, ports->delay_variance, 0.0f);
+        float delay = emission->delay != NULL && emission->delay->read_delay != NULL
+            ? emission->delay->read_delay(emission->user)
+            : 0.0f;
+        float variance = emission->delay != NULL && emission->delay->read_delay_variance != NULL
+            ? emission->delay->read_delay_variance(emission->user)
+            : 0.0f;
         delay += variance * eng_particle_rand(emitter);
         if (delay > 0.0f) {
             while (*emission_time >= delay) {
                 *emission_time -= delay;
-                eng_particle_spawn(block, emitter, settings, shape, ports->limit);
+                eng_particle_spawn(engine, emitter, settings, shape, emission->limit);
             }
         } else {
-            eng_particle_spawn(block, emitter, settings, shape, ports->limit);
+            eng_particle_spawn(engine, emitter, settings, shape, emission->limit);
         }
     }
     eng_particle_evolve(engine, emitter, settings, delta, shape == NMO_ENGINE_PARTICLE_WAVE);

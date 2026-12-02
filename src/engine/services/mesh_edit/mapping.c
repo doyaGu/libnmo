@@ -7,7 +7,6 @@
 #include "../../render/view/view.h"
 
 #include "engine/sdk/nmo_engine_mesh.h"
-#include "engine/sdk/nmo_engine_block.h"
 #include "object/builtin/nmo_mesh_schemas.h"
 #include "type/nmo_object_guids.h"
 
@@ -113,49 +112,60 @@ int32_t nmo_engine_mesh_authored_channel_count(const nmo_engine_t *engine, nmo_o
     return state != NULL ? (int32_t)state->material_channel_count : -1;
 }
 
-void nmo_engine_block_sway_saved_uv(nmo_engine_block_t *block, nmo_object_id_t mesh,
-    int32_t channel, int base_local, float time, float velocity, nmo_engine_uv_amplitude_fn amplitudes)
+bool nmo_engine_mesh_prepare_uv_channel(nmo_engine_t *engine, nmo_object_id_t mesh,
+                                        int32_t channel, int32_t *out_count)
 {
-    if (block == NULL || amplitudes == NULL) {
-        return;
+    if (engine == NULL) {
+        return false;
     }
-    nmo_engine_t *engine = nmo_engine_block_engine(block);
-    size_t size = 0;
-    const uint8_t *saved = nmo_engine_block_local_data(block, base_local, &size, NULL);
     eng_mesh_handle_t *copy = eng_mesh_handle(engine, mesh);
     nmo_engine_mesh_t desc;
-    if (saved == NULL || copy == NULL || !nmo_engine_mesh(engine, mesh, &desc)) {
+    if (copy == NULL || !nmo_engine_mesh(engine, mesh, &desc)) {
+        return false;
+    }
+    /* A channel uses its own coordinates even if it previously borrowed the base UVs. */
+    if (channel >= 0 && (size_t)channel < copy->channels.count &&
+        NMO_ARRAY_DATA(nmo_engine_channel_t, &copy->channels)[channel].uvs == NULL) {
+        eng_mesh_channel_uvs_mut(engine, copy, channel);
+    }
+    if (out_count != NULL) {
+        *out_count = desc.vertex_count;
+    }
+    return true;
+}
+
+void nmo_engine_mesh_sway_uv_precise(nmo_engine_t *engine, nmo_object_id_t mesh, int32_t channel,
+                                     const void *base_uv, size_t size,
+                                     const nmo_vector2_t *amplitude, float time, float velocity)
+{
+    if (engine == NULL || amplitude == NULL) {
         return;
     }
+    eng_mesh_handle_t *copy = eng_mesh_handle(engine, mesh);
+    nmo_engine_mesh_t desc;
+    if (copy == NULL || !nmo_engine_mesh(engine, mesh, &desc)) {
+        return;
+    }
+    if (channel >= 0 && (size_t)channel < copy->channels.count &&
+        NMO_ARRAY_DATA(nmo_engine_channel_t, &copy->channels)[channel].uvs == NULL) {
+        eng_mesh_channel_uvs_mut(engine, copy, channel);
+    }
+    const uv_stream_t stream = mesh_uvs(engine, copy, channel);
     int32_t count = desc.vertex_count;
     if ((size_t)count > size / (2u * sizeof(float))) {
         count = (int32_t)(size / (2u * sizeof(float)));
     }
-    /* A channel uses its own coordinates even if it previously borrowed the base UVs. */
-    if (channel >= 0 && (size_t)channel < copy->channels.count && NMO_ARRAY_DATA(nmo_engine_channel_t, &copy->channels)[channel].uvs == NULL) {
-        eng_mesh_channel_uvs_mut(engine, copy, channel);
-    }
-    const uv_stream_t stream = mesh_uvs(engine, copy, channel);
-    const nmo_vector2_t amplitude = amplitudes(block);
-    /* Active reads can publish back into the local, including replacing its buffer. */
-    saved = nmo_engine_block_local_data(block, base_local, &size, NULL);
-    if ((size_t)count > size / (2u * sizeof(float))) {
-        count = (int32_t)(size / (2u * sizeof(float)));
-    }
     const bool can_write = channel < 0 || stream.stride == 2u * sizeof(float);
-    for (int32_t v = 0; can_write && saved != NULL && stream.data != NULL && v < count; v++) {
+    for (int32_t v = 0; can_write && base_uv != NULL && stream.data != NULL && v < count; v++) {
         float u, w;
-        memcpy(&u, saved + (size_t)v * 8u, sizeof(u));
-        memcpy(&w, saved + (size_t)v * 8u + 4u, sizeof(w));
+        memcpy(&u, (const uint8_t *)base_uv + (size_t)v * 8u, sizeof(u));
+        memcpy(&w, (const uint8_t *)base_uv + (size_t)v * 8u + 4u, sizeof(w));
         double angle = ((double)v / (double)desc.vertex_count - 0.5) * 4.0 + time * velocity;
         float *uv = uv_at(&stream, v);
-        uv[0] = (float)(cos(angle) * (0.5 - u) * amplitude.x + u);
-        uv[1] = (float)(sin(angle) * (0.5 - w) * amplitude.y + w);
+        uv[0] = (float)(cos(angle) * (0.5 - u) * amplitude->x + u);
+        uv[1] = (float)(sin(angle) * (0.5 - w) * amplitude->y + w);
     }
-    copy = eng_mesh_handle_find(engine, mesh);
-    if (copy != NULL) {
-        copy->version = eng_mesh_next_version(engine);
-    }
+    copy->version = eng_mesh_next_version(engine);
 }
 
 static eng_matrix_t mapping_matrix(nmo_engine_t *engine, int32_t entity, int32_t referential)

@@ -127,7 +127,7 @@ int tt_toolbox_input_string(nmo_engine_block_t *block)
         bb_set_input_text(block, text, caret, bb_local_int(block, TEXT_USE_CARET, 0) != 0);
         bb_activate_output(block, 0);
     } else {
-        nmo_engine_text_edit_result_t edit = nmo_engine_block_edit_text(block, text, &caret, &length, size, 2, false);
+        nmo_engine_text_edit_result_t edit = bb_edit_text(block, text, &caret, &length, size, 2, false);
         ended = edit == NMO_ENGINE_TEXT_ENDED;
         if (!ended) {
             nmo_engine_block_set_local_value(block, TEXT_BUFFER, text, (size_t)size + 2u);

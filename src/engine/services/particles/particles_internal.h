@@ -79,10 +79,10 @@ static inline float eng_particle_rand(eng_emitter_t *e)
     return eng_particle_rand01(e) * 2.0f - 1.0f;
 }
 
-void eng_particle_spawn(nmo_engine_block_t *block, eng_emitter_t *emitter,
-    const nmo_engine_particle_settings_t *settings, nmo_engine_particle_shape_t shape, int limit_local);
-void eng_particle_spawn_trail(nmo_engine_block_t *block, eng_emitter_t *emitter,
-    const nmo_engine_particle_settings_t *settings, const nmo_engine_particle_emission_ports_t *ports, float delta);
+void eng_particle_spawn(nmo_engine_t *engine, eng_emitter_t *emitter,
+    const nmo_engine_particle_settings_t *settings, nmo_engine_particle_shape_t shape, int32_t limit);
+void eng_particle_spawn_trail(nmo_engine_t *engine, eng_emitter_t *emitter,
+    const nmo_engine_particle_settings_t *settings, const nmo_engine_particle_emission_t *emission, float delta);
 void eng_particle_apply_interactors(nmo_engine_t *engine, eng_emitter_t *emitter, int32_t flags, float delta);
 void eng_particle_apply_deflectors(nmo_engine_t *engine, eng_emitter_t *emitter,
     const nmo_engine_particle_settings_t *settings, float delta);

@@ -112,10 +112,17 @@ typedef struct nmo_engine_particle_impact {
     float uv[2];
 } nmo_engine_particle_impact_t;
 
-/* Slots read during spawning, after the per-frame and per-shape guards. */
-typedef struct nmo_engine_particle_emission_ports {
-    int delay, delay_variance, limit;
-} nmo_engine_particle_emission_ports_t;
+typedef struct nmo_engine_particle_delay_reader {
+    float (*read_delay)(void *user);
+    float (*read_delay_variance)(void *user);
+} nmo_engine_particle_delay_reader_t;
+
+/* Emission limit and lazy delay readers evaluated only when spawning particles. */
+typedef struct nmo_engine_particle_emission {
+    const nmo_engine_particle_delay_reader_t *delay;
+    void *user;
+    int32_t limit;
+} nmo_engine_particle_emission_t;
 
 /** Install the particle manager in render-manager order. */
 NMO_API nmo_status_t nmo_engine_particles_register(nmo_engine_t *engine);
@@ -132,7 +139,7 @@ NMO_API void nmo_engine_block_set_particle_appearance(nmo_engine_block_t *block,
  * update ran and the caller should store the returned emission time.
  */
 NMO_API bool nmo_engine_block_step_particles(nmo_engine_block_t *block, nmo_engine_particle_shape_t shape,
-    const nmo_engine_particle_settings_t *settings, const nmo_engine_particle_emission_ports_t *ports,
+    const nmo_engine_particle_settings_t *settings, const nmo_engine_particle_emission_t *emission,
     float delta, bool emitting, float *emission_time);
 /** Take the next impact in the order collisions recorded them. */
 NMO_API bool nmo_engine_block_next_particle_impact(nmo_engine_block_t *block, nmo_engine_particle_impact_t *impact);

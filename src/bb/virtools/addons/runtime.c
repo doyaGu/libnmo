@@ -155,13 +155,34 @@ int bb_addons_set_listener_properties(nmo_engine_block_t *b)
 int bb_addons_set_material_effect_callback(nmo_engine_block_t *b, uint32_t message)
 {
     if (message != NMO_ENGINE_MSG_EDITED) return NMO_ENGINE_BR_OK;
-    return nmo_engine_block_edit_material_effect(b, bb_input_int(b, 0, 0), 4);
+    nmo_engine_material_effect_port_t port;
+    if (!nmo_engine_material_effect_port(nmo_engine_block_engine(b), bb_input_int(b, 0, 0), &port)) {
+        return NMO_ENGINE_BR_PARAMETERERROR;
+    }
+    if (nmo_guid_is_null(port.type)) {
+        nmo_engine_block_remove_parameter(b, NMO_ENGINE_PARAMETER_INPUT, 4);
+        return NMO_ENGINE_BR_OK;
+    }
+    bool ok = nmo_engine_block_input_parameter_count(b) > 4
+        ? nmo_engine_block_retype_input_chain(b, 4, port.type, port.name)
+        : nmo_engine_block_insert_parameter(b, NMO_ENGINE_PARAMETER_INPUT, UINT32_MAX, port.type, port.name, false);
+    return ok ? NMO_ENGINE_BR_OK : NMO_ENGINE_BR_GENERICERROR;
 }
 
 int bb_addons_set_material_effect(nmo_engine_block_t *b)
 {
     bb_deactivate_input(b, 0);
     bb_activate_output(b, 0);
-    nmo_engine_block_apply_material_effect(b, nmo_engine_block_target(b), 0, 4);
+    nmo_engine_t *engine = nmo_engine_block_engine(b);
+    nmo_object_id_t target = nmo_engine_block_target(b);
+    if (!nmo_engine_material_prepare(engine, target)) {
+        return NMO_ENGINE_BR_OK;
+    }
+    int32_t effect = bb_input_int(b, 0, 0);
+    int32_t generation = 0;
+    if (effect == 1 /* VXEFFECT_TEXGEN */ && nmo_engine_block_input_parameter_count(b) > 4) {
+        generation = bb_input_int(b, 4, 0);
+    }
+    nmo_engine_material_set_texgen(engine, target, generation, 0);
     return NMO_ENGINE_BR_OK;
 }

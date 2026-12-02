@@ -473,7 +473,7 @@ static int bb_input_string(nmo_engine_block_t *b)
         bb_activate_output(b, 0);
         store = true;
     } else {
-        nmo_engine_text_edit_result_t edit = nmo_engine_block_edit_text(b, str, &caret, &length, size, 1, true);
+        nmo_engine_text_edit_result_t edit = bb_edit_text(b, str, &caret, &length, size, 1, true);
         if (edit == NMO_ENGINE_TEXT_ENDED) {
             bb_set_input_text(b, str, caret, false);
             nmo_engine_block_set_local_value(b, IS_CARET, &caret, sizeof(caret));

@@ -86,6 +86,21 @@ static void read_inputs(nmo_engine_block_t *b, nmo_engine_particle_settings_t *i
     }
 }
 
+static float read_particle_delay(void *user)
+{
+    return bb_input_float((nmo_engine_block_t *)user, PS_EMISSION_DELAY, 0.0f);
+}
+
+static float read_particle_delay_variance(void *user)
+{
+    return bb_input_float((nmo_engine_block_t *)user, PS_EMISSION_DELAY_VARIANCE, 0.0f);
+}
+
+static const nmo_engine_particle_delay_reader_t particle_delay_reader = {
+    .read_delay = read_particle_delay,
+    .read_delay_variance = read_particle_delay_variance,
+};
+
 int tt_particle_system(nmo_engine_block_t *b)
 {
     if (!nmo_engine_block_prepare_particles(b)) {
@@ -128,13 +143,13 @@ int tt_particle_system(nmo_engine_block_t *b)
         float emission_time = 0.0f;
         nmo_engine_block_get_local_value(b, 2, &emission_time, sizeof(emission_time));
         emission_time += delta;
-        static const nmo_engine_particle_emission_ports_t ports = {
-            .delay = PS_EMISSION_DELAY,
-            .delay_variance = PS_EMISSION_DELAY_VARIANCE,
-            .limit = PS_EMISSION_LIMIT_LOCAL,
+        const nmo_engine_particle_emission_t emission = {
+            .delay = &particle_delay_reader,
+            .user = b,
+            .limit = bb_local_int(b, PS_EMISSION_LIMIT_LOCAL, 100),
         };
         if (nmo_engine_block_step_particles(b, tt_particle_shape(nmo_engine_block_prototype(b)),
-                                            &in, &ports, delta, activity != 0, &emission_time)) {
+                                            &in, &emission, delta, activity != 0, &emission_time)) {
             nmo_engine_block_set_local_value(b, 2, &emission_time, sizeof(emission_time));
         }
     }

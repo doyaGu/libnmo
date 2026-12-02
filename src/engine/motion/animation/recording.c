@@ -1,6 +1,6 @@
 /** @file animation_recording.c Capture local transforms as linear animation keys. */
 
-#include "../../kernel/graph/block_util.h"
+#include "../../engine_internal.h"
 #include "animation.h"
 #include "animation_character.h"
 #include "engine/sdk/nmo_engine_animation.h"
@@ -30,17 +30,17 @@ typedef struct rec_entry {
     int32_t capacity;  /* the keys its controllers have room for */
 } rec_entry_t;
 
-static rec_header_t *rec_state(blk_t *b, int32_t count, bool resize)
+static rec_header_t *rec_state(void *state, size_t state_size)
 {
-    eng_param_t *param = block_local(b, 0);
-    size_t size = sizeof(rec_header_t) + (size_t)(count > 0 ? count : 0) * sizeof(rec_entry_t);
-    if (param == NULL || (resize && !eng_param_resize(b->engine, param, size))) {
+    if (state == NULL || state_size < sizeof(rec_header_t)) {
         return NULL;
     }
-    if (eng_param_value(b->engine, param)->data == NULL || eng_param_value(b->engine, param)->size < sizeof(rec_header_t)) {
+    rec_header_t *h = (rec_header_t *)state;
+    if (h->count < 0) {
         return NULL;
     }
-    return (rec_header_t *)eng_param_value(b->engine, param)->data;
+    size_t needed = sizeof(rec_header_t) + (size_t)h->count * sizeof(rec_entry_t);
+    return state_size >= needed ? h : NULL;
 }
 
 static rec_entry_t *rec_entries(rec_header_t *h)
@@ -134,17 +134,25 @@ static void rec_set_length(nmo_engine_t *engine, nmo_object_id_t animation, floa
     }
 }
 
-bool nmo_engine_block_begin_animation_recording(nmo_engine_block_t *b, nmo_object_id_t input,
-    bool grouped, int name_input)
+size_t nmo_engine_animation_recording_size(const nmo_engine_t *engine,
+    nmo_object_id_t input, bool grouped)
 {
-    nmo_engine_t *engine = b->engine;
+    if (engine == NULL) return 0;
     int32_t count = grouped ? nmo_engine_group_count(engine, input) : 1;
-    rec_header_t *h = rec_state(b, count, true);
-    if (h == NULL) {
+    return sizeof(rec_header_t) + (size_t)(count > 0 ? count : 0) * sizeof(rec_entry_t);
+}
+
+bool nmo_engine_animation_recording_begin(nmo_engine_t *engine, void *state,
+    size_t state_size, nmo_object_id_t input, bool grouped, const char *name)
+{
+    if (engine == NULL || state == NULL) return false;
+    int32_t count = grouped ? nmo_engine_group_count(engine, input) : 1;
+    size_t needed = sizeof(rec_header_t) + (size_t)(count > 0 ? count : 0) * sizeof(rec_entry_t);
+    if (state_size < needed) {
         return false;
     }
+    rec_header_t *h = (rec_header_t *)state;
     *h = (rec_header_t){count, -1.0f, 0, 0};
-    const char *name = input_string(b, name_input);
     name = name != NULL ? name : "";
     rec_entry_t *entries = rec_entries(h);
     memset(entries, 0, (size_t)count * sizeof(rec_entry_t));
@@ -194,15 +202,16 @@ bool nmo_engine_block_begin_animation_recording(nmo_engine_block_t *b, nmo_objec
     return true;
 }
 
-bool nmo_engine_block_has_animation_recording(nmo_engine_block_t *b)
+bool nmo_engine_animation_recording_active(const void *state, size_t state_size)
 {
-    return rec_state(b, 0, false) != NULL;
+    return state != NULL && state_size >= sizeof(rec_header_t);
 }
 
-bool nmo_engine_block_finish_animation_recording(nmo_engine_block_t *b, bool grouped, int result_output)
+bool nmo_engine_animation_recording_finish(nmo_engine_t *engine, void *state,
+    size_t state_size, bool grouped, nmo_object_id_t *out_animation)
 {
-    nmo_engine_t *engine = b->engine;
-    rec_header_t *h = rec_state(b, 0, false);
+    if (engine == NULL) return false;
+    rec_header_t *h = rec_state(state, state_size);
     if (h == NULL) return false;
     rec_entry_t *entries = rec_entries(h);
     nmo_object_id_t result = 0;
@@ -218,19 +227,19 @@ bool nmo_engine_block_finish_animation_recording(nmo_engine_block_t *b, bool gro
     } else {
         return false;
     }
-    set_out(b, result_output, &result, sizeof(result));
+    if (out_animation != NULL) *out_animation = result;
     h->count = 0;
     return true;
 }
 
-void nmo_engine_block_sample_animation_recording(nmo_engine_block_t *b, nmo_object_id_t input,
-    bool grouped, int step_input)
+void nmo_engine_animation_recording_sample(nmo_engine_t *engine, void *state,
+    size_t state_size, nmo_object_id_t input, bool grouped, int32_t step_interval)
 {
-    nmo_engine_t *engine = b->engine;
-    rec_header_t *h = rec_state(b, 0, false);
+    if (engine == NULL) return;
+    rec_header_t *h = rec_state(state, state_size);
     if (h == NULL) return;
     rec_entry_t *entries = rec_entries(h);
-    if (++h->step >= get_in_int(b, step_input, 1)) {
+    if (++h->step >= step_interval) {
         h->step = 0;
         h->frame += 1.0f;
         for (int32_t i = 0; i < h->count; i++) {

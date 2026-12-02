@@ -98,7 +98,10 @@ static int bb_set_texture(nmo_engine_block_t *b)
     bb_activate_output(b, 0);
     nmo_object_id_t material = target_material(b);
     if (material == 0) return NMO_ENGINE_BR_OWNERERROR;
-    if (nmo_engine_block_input_source(b, 0) != 0) nmo_engine_block_set_material_texture(b, material, 0);
+    if (nmo_engine_block_input_source(b, 0) != 0) {
+        nmo_engine_material_set_texture(nmo_engine_block_engine(b), material,
+                                        nmo_engine_block_get_input_object(b, 0));
+    }
     int32_t address = VXTEXTURE_ADDRESSWRAP;
     if (nmo_engine_block_get_input_value(b, 2, &address, sizeof(address)) == NMO_OK) {
         nmo_engine_material_set_property(nmo_engine_block_engine(b), material,

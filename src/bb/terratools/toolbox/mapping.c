@@ -1,6 +1,7 @@
 /** @file mapping.c TT Toolbox mapping blocks. */
 
 #include "blocks.h"
+#include "engine/sdk/nmo_engine_manager_sdk.h"
 #include "engine/sdk/nmo_engine_mesh.h"
 #include "engine/sdk/nmo_engine_mesh_edit.h"
 
@@ -23,8 +24,13 @@ int tt_toolbox_reflection_mapping(nmo_engine_block_t *b)
         bb_activate_output(b, 0);
         nmo_engine_block_emit_event(b, NMO_ENGINE_EVENT_EFFECT, target, 0);
     }
+    nmo_engine_t *engine = nmo_engine_block_engine(b);
     if (toolbox_entity(b, target) == 0) return NMO_ENGINE_BR_OWNERERROR;
-    return nmo_engine_block_reflect_mesh_uvs(b, target, 1) ? NMO_ENGINE_BR_ACTIVATENEXTFRAME : NMO_ENGINE_BR_OK;
+    if (!nmo_engine_mesh_prepare(engine, nmo_engine_entity_mesh_id(engine, target))) {
+        return NMO_ENGINE_BR_OK;
+    }
+    nmo_object_id_t camera = nmo_engine_block_get_input_object(b, 1);
+    return nmo_engine_reflect_mesh_uvs(engine, target, camera) ? NMO_ENGINE_BR_ACTIVATENEXTFRAME : NMO_ENGINE_BR_OK;
 }
 
 /*
@@ -36,6 +42,7 @@ int tt_toolbox_reflection_mapping(nmo_engine_block_t *b)
  */
 int tt_toolbox_set_mapping(nmo_engine_block_t *b)
 {
+    nmo_engine_t *engine = nmo_engine_block_engine(b);
     if (bb_input_active(b, 0)) {
         bb_deactivate_input(b, 0);
         bb_activate_output(b, 0);
@@ -50,7 +57,9 @@ int tt_toolbox_set_mapping(nmo_engine_block_t *b)
     float offset[2] = {0.0f, 0.0f}, tile[2] = {0.0f, 0.0f};
     nmo_engine_block_get_input_value(b, 3, offset, sizeof(offset));
     nmo_engine_block_get_input_value(b, 4, tile, sizeof(tile));
-    nmo_engine_block_map_mesh_uvs(b, channel, planar, rotate, offset, tile);
+    if (nmo_engine_map_mesh_uvs(engine, target, channel, planar, rotate, offset, tile)) {
+        nmo_engine_block_emit_event(b, NMO_ENGINE_EVENT_EFFECT, nmo_engine_entity_mesh_id(engine, target), 0);
+    }
     return NMO_ENGINE_BR_OK;
 }
 
@@ -62,6 +71,7 @@ int tt_toolbox_set_mapping(nmo_engine_block_t *b)
  */
 int tt_toolbox_refraction_mapping(nmo_engine_block_t *b)
 {
+    nmo_engine_t *engine = nmo_engine_block_engine(b);
     if (bb_input_active(b, 1)) {
         bb_deactivate_input(b, 1);
         bb_activate_output(b, 1);
@@ -81,8 +91,11 @@ int tt_toolbox_refraction_mapping(nmo_engine_block_t *b)
     if (camera == 0) {
         return NMO_ENGINE_BR_PARAMETERERROR; /* the DLL calls through a missing camera */
     }
-    return nmo_engine_block_refract_mesh_uvs(b, target, camera, channel, depth, factor)
-        ? NMO_ENGINE_BR_ACTIVATENEXTFRAME : NMO_ENGINE_BR_OK;
+    if (nmo_engine_refract_mesh_uvs(engine, target, camera, channel, depth, factor)) {
+        nmo_engine_block_emit_event(b, NMO_ENGINE_EVENT_EFFECT, nmo_engine_entity_mesh_id(engine, target), 0);
+        return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
+    }
+    return NMO_ENGINE_BR_OK;
 }
 
 /*
@@ -118,8 +131,19 @@ int tt_toolbox_bump_map(nmo_engine_block_t *b)
         bb_deactivate_input(b, 0);
         bb_activate_output(b, 0);
     }
+    size_t saved_size = 0;
+    const void *saved = capture ? NULL : nmo_engine_block_local_data(b, 0, &saved_size, NULL);
+    void *captured = NULL;
+    size_t captured_size = 0;
     nmo_vector_t at = {position[0], position[1], position[2]};
-    nmo_engine_block_bump_mesh_uvs(b, channel, at, emboss, capture, 0);
+    if (nmo_engine_bump_mesh_uvs(engine, target, channel, at, emboss, capture,
+                                 saved, saved_size, &captured, &captured_size)) {
+        if (captured != NULL) {
+            nmo_engine_block_set_local_value(b, 0, captured, captured_size);
+            nmo_free(nmo_engine_host_allocator(engine), captured);
+        }
+        nmo_engine_block_emit_event(b, NMO_ENGINE_EVENT_EFFECT, nmo_engine_entity_mesh_id(engine, target), 0);
+    }
     return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
 }
 
@@ -149,11 +173,22 @@ int tt_toolbox_cel_shading(nmo_engine_block_t *b)
     if (bb_input_active(b, 0)) {
         bb_deactivate_input(b, 0);
         bb_activate_output(b, 0);
-        channel = nmo_engine_block_prepare_cel_shading(b, color, 2, 0);
+        bool outline = bb_input_int(b, 2, 0) != 0;
+        void *normals = NULL;
+        size_t normals_size = 0;
+        channel = nmo_engine_prepare_cel_shading(engine, target, color, outline, &normals, &normals_size);
+        if (normals != NULL) {
+            nmo_engine_block_set_local_value(b, 0, normals, normals_size);
+            nmo_free(nmo_engine_host_allocator(engine), normals);
+        }
         if (channel < 0) return NMO_ENGINE_BR_PARAMETERERROR;
     }
+    size_t normals_size = 0;
+    const void *normals = nmo_engine_block_local_data(b, 0, &normals_size, NULL);
     nmo_vector_t at = {position[0], position[1], position[2]};
-    nmo_engine_block_map_cel_shading(b, channel, at, 0);
+    if (nmo_engine_map_cel_shading(engine, target, channel, at, normals, normals_size)) {
+        nmo_engine_block_emit_event(b, NMO_ENGINE_EVENT_EFFECT, nmo_engine_entity_mesh_id(engine, target), 0);
+    }
     return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
 }
 
@@ -190,12 +225,23 @@ int tt_toolbox_aniso_mapping(nmo_engine_block_t *b)
         bool metal = bb_input_int(b, 4, 0) != 0;
         int32_t mapping = bb_input_int(b, 5, 1);
         float scale = bb_input_float(b, 6, 1.0f);
-        nmo_status_t status = nmo_engine_block_prepare_anisotropic_mapping(b, size, color, metal, mapping, scale, 0);
+        void *base = NULL;
+        size_t base_size = 0;
+        nmo_status_t status = nmo_engine_prepare_anisotropic_mapping(
+            engine, target, size, color, metal, mapping, scale, &base, &base_size);
+        if (base != NULL) {
+            nmo_engine_block_set_local_value(b, 0, base, base_size);
+            nmo_free(nmo_engine_host_allocator(engine), base);
+        }
         if (status == NMO_ERR_NOT_FOUND) return NMO_ENGINE_BR_OK;
         if (status != NMO_OK) return NMO_ENGINE_BR_PARAMETERERROR;
     }
     if (light == 0 || camera == 0) return NMO_ENGINE_BR_PARAMETERERROR;
-    nmo_engine_block_map_anisotropic_shading(b, camera, light, 0);
+    size_t base_size = 0;
+    const void *base = nmo_engine_block_local_data(b, 0, &base_size, NULL);
+    if (nmo_engine_map_anisotropic_shading(engine, target, camera, light, base, base_size)) {
+        nmo_engine_block_emit_event(b, NMO_ENGINE_EVENT_EFFECT, nmo_engine_entity_mesh_id(engine, target), 0);
+    }
     return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
 }
 

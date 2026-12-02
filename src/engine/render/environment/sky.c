@@ -9,7 +9,6 @@
 #include "object/nmo_class_ids.h"
 #include "object/nmo_object_enum_defs.h"
 
-#include <limits.h>
 #include <math.h>
 #include <string.h>
 
@@ -197,14 +196,14 @@ nmo_status_t nmo_engine_block_create_sky(nmo_engine_block_t *block, nmo_engine_s
 }
 
 void nmo_engine_block_create_sky_face(nmo_engine_block_t *block, int face,
-    const char *name, int texture_input)
+    const char *name, nmo_object_id_t texture)
 {
     const sky_cube_t *cube = sky_cube(block);
     if (cube == NULL || cube->kind == NMO_ENGINE_SKY_CUBEMAP || face < 0 || face >= 6) return;
 
     nmo_engine_t *engine = block->engine;
     nmo_object_id_t id = nmo_engine_material_create(engine, name);
-    if (id == 0 || !nmo_engine_block_set_material_texture(block, id, texture_input)) return;
+    if (id == 0 || !eng_material_set_texture(engine, id, texture)) return;
     nmo_material_state_t *material = eng_material_mut(engine, id);
     sky_cube_t *destination = sky_cube(block);
     if (material == NULL || destination == NULL) return;
@@ -214,15 +213,24 @@ void nmo_engine_block_create_sky_face(nmo_engine_block_t *block, int face,
     eng_mesh_set_group_material(engine, destination->mesh, face, id);
 }
 
-void nmo_engine_block_update_sky_textures(nmo_engine_block_t *block, int first_input,
-    const nmo_engine_sky_blend_t *blend)
+nmo_object_id_t nmo_engine_block_sky_face_material(const nmo_engine_block_t *block, int face)
 {
-    if (first_input < 0 || first_input > INT_MAX - 5) return;
+    const sky_cube_t *cube = sky_cube(block);
+    if (cube == NULL || cube->kind == NMO_ENGINE_SKY_CUBEMAP || face < 0 || face >= 6) return 0;
+    nmo_object_id_t id = cube->materials[face];
+    return eng_material(block->engine, id) != NULL ? id : 0;
+}
+
+void nmo_engine_block_update_sky_textures(nmo_engine_block_t *block,
+    const nmo_object_id_t textures[6], const nmo_engine_sky_blend_t *blend)
+{
+    if (textures == NULL) return;
     for (int i = 0; i < 6; ++i) {
         const sky_cube_t *cube = sky_cube(block);
         if (cube == NULL || cube->kind == NMO_ENGINE_SKY_CUBEMAP) return;
         nmo_object_id_t id = cube->materials[i];
-        if (nmo_engine_block_set_material_texture(block, id, first_input + i) && blend != NULL) {
+        if (eng_material(block->engine, id) != NULL &&
+            eng_material_set_texture(block->engine, id, textures[i]) && blend != NULL) {
             nmo_material_state_t *material = eng_material_mut(block->engine, id);
             if (material != NULL) {
                 material->source_blend = blend->source;
@@ -232,14 +240,21 @@ void nmo_engine_block_update_sky_textures(nmo_engine_block_t *block, int first_i
     }
 }
 
-void nmo_engine_block_set_sky_material(nmo_engine_block_t *block, int input)
+bool nmo_engine_block_has_sky_cubemap_mesh(const nmo_engine_block_t *block)
+{
+    const sky_cube_t *cube = sky_cube(block);
+    return cube != NULL && cube->kind == NMO_ENGINE_SKY_CUBEMAP &&
+           eng_mesh_state(block->engine, cube->mesh) != NULL;
+}
+
+void nmo_engine_block_set_sky_material(nmo_engine_block_t *block, nmo_object_id_t material)
 {
     const sky_cube_t *cube = sky_cube(block);
     if (cube == NULL || cube->kind != NMO_ENGINE_SKY_CUBEMAP) return;
     nmo_engine_t *engine = block->engine;
     nmo_object_id_t id = cube->mesh;
     if (eng_mesh_state(engine, id) == NULL) return;
-    eng_mesh_set_group_material(engine, id, 0, nmo_engine_block_get_input_object(block, input));
+    eng_mesh_set_group_material(engine, id, 0, material);
 }
 
 bool nmo_engine_block_set_sky_distortion(nmo_engine_block_t *block, float distortion)

@@ -4,7 +4,6 @@
 #define NMO_ENGINE_MESH_H
 
 #include "engine/nmo_engine_render.h"
-#include "engine/sdk/nmo_engine_block.h"
 
 #define NMO_ENGINE_MESH_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_EXCLUDED
 #define NMO_ENGINE_MESH_API_TIER NMO_API_TIER_ADVANCED_C
@@ -57,14 +56,13 @@ NMO_API void nmo_engine_mesh_sway_uv(nmo_engine_t *engine, nmo_object_id_t mesh,
 /** Return the number of channels in the mesh object, or -1 when it is absent. */
 NMO_API int32_t nmo_engine_mesh_authored_channel_count(const nmo_engine_t *engine, nmo_object_id_t mesh);
 
-typedef nmo_vector2_t (*nmo_engine_uv_amplitude_fn)(nmo_engine_block_t *block);
-
-/**
- * Sway the available UVs saved in a block local, using double-precision phase
- * and trigonometry. Read amplitudes once the destination UV stream is prepared.
- */
-NMO_API void nmo_engine_block_sway_saved_uv(nmo_engine_block_t *block, nmo_object_id_t mesh,
-    int32_t channel, int base_local, float time, float velocity, nmo_engine_uv_amplitude_fn amplitudes);
+/** Prepare a mesh channel's UV stream for editing and return its vertex count. */
+NMO_API bool nmo_engine_mesh_prepare_uv_channel(nmo_engine_t *engine, nmo_object_id_t mesh,
+                                                int32_t channel, int32_t *out_count);
+/** Sway UVs from a saved buffer using double-precision phase and trigonometry. */
+NMO_API void nmo_engine_mesh_sway_uv_precise(nmo_engine_t *engine, nmo_object_id_t mesh, int32_t channel,
+                                             const void *base_uv, size_t size,
+                                             const nmo_vector2_t *amplitude, float time, float velocity);
 
 typedef enum nmo_engine_uv_mapping {
     NMO_ENGINE_UV_CYLINDRICAL,
@@ -94,21 +92,37 @@ NMO_API bool nmo_engine_mesh_has_single_material(nmo_engine_t *engine, nmo_objec
 NMO_API void nmo_engine_draw_screen_mapped_mesh(nmo_engine_t *engine, nmo_object_id_t entity,
                                                 const nmo_rect_t *rect, float rotation);
 
-NMO_API bool nmo_engine_block_reflect_mesh_uvs(nmo_engine_block_t *block, nmo_object_id_t entity, int camera_input);
-NMO_API void nmo_engine_block_map_mesh_uvs(nmo_engine_block_t *block, int32_t channel, bool planar,
-    float angle, const float offset[2], const float tile[2]);
-NMO_API bool nmo_engine_block_refract_mesh_uvs(nmo_engine_block_t *block, nmo_object_id_t entity,
-    nmo_object_id_t camera, int32_t channel, float depth, float factor);
-NMO_API void nmo_engine_block_bump_mesh_uvs(nmo_engine_block_t *block, int32_t channel, nmo_vector_t light_position,
-    float emboss, bool capture, int base_local);
-NMO_API int32_t nmo_engine_block_prepare_cel_shading(nmo_engine_block_t *block, const float color[4],
-    int outline_input, int normals_local);
-NMO_API void nmo_engine_block_map_cel_shading(nmo_engine_block_t *block, int32_t channel,
-    nmo_vector_t light_position, int normals_local);
-NMO_API nmo_status_t nmo_engine_block_prepare_anisotropic_mapping(nmo_engine_block_t *block,
-    int32_t size, const float color[4], bool metal, int32_t mapping, float scale, int base_local);
-NMO_API void nmo_engine_block_map_anisotropic_shading(nmo_engine_block_t *block, nmo_object_id_t camera,
-    nmo_object_id_t light, int base_local);
+NMO_API bool nmo_engine_reflect_mesh_uvs(nmo_engine_t *engine, nmo_object_id_t entity,
+                                         nmo_object_id_t camera);
+NMO_API bool nmo_engine_map_mesh_uvs(nmo_engine_t *engine, nmo_object_id_t entity, int32_t channel,
+                                     bool planar, float angle, const float offset[2],
+                                     const float tile[2]);
+NMO_API bool nmo_engine_refract_mesh_uvs(nmo_engine_t *engine, nmo_object_id_t entity,
+                                         nmo_object_id_t camera, int32_t channel, float depth,
+                                         float factor);
+/** Apply bump UVs from `saved_uvs` or, when `capture` is true, capture and return them.
+ * Free `*out_saved` with nmo_free(nmo_engine_host_allocator(engine), ...). */
+NMO_API bool nmo_engine_bump_mesh_uvs(nmo_engine_t *engine, nmo_object_id_t entity, int32_t channel,
+                                      nmo_vector_t light_position, float emboss, bool capture,
+                                      const void *saved_uvs, size_t saved_size,
+                                      void **out_saved, size_t *out_saved_size);
+/** Create the cel shading channel and compute smooth vertex normals.
+ * Free `*out_normals` with nmo_free(nmo_engine_host_allocator(engine), ...). */
+NMO_API int32_t nmo_engine_prepare_cel_shading(nmo_engine_t *engine, nmo_object_id_t entity,
+                                               const float color[4], bool outline,
+                                               void **out_normals, size_t *out_normals_size);
+NMO_API bool nmo_engine_map_cel_shading(nmo_engine_t *engine, nmo_object_id_t entity, int32_t channel,
+                                        nmo_vector_t light_position, const void *normals,
+                                        size_t normals_size);
+/** Create the anisotropic shading channel and compute per-vertex base UVs.
+ * Free `*out_base` with nmo_free(nmo_engine_host_allocator(engine), ...). */
+NMO_API nmo_status_t nmo_engine_prepare_anisotropic_mapping(nmo_engine_t *engine, nmo_object_id_t entity,
+                                                            int32_t size, const float color[4],
+                                                            bool metal, int32_t mapping, float scale,
+                                                            void **out_base, size_t *out_base_size);
+NMO_API bool nmo_engine_map_anisotropic_shading(nmo_engine_t *engine, nmo_object_id_t entity,
+                                                nmo_object_id_t camera, nmo_object_id_t light,
+                                                const void *base_uvs, size_t base_size);
 NMO_API void nmo_engine_remove_anisotropic_mapping(nmo_engine_t *engine, nmo_object_id_t entity);
 
 #ifdef __cplusplus

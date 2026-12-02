@@ -30,7 +30,14 @@ int tt_gravity_texture_sine(nmo_engine_block_t *b)
     nmo_engine_block_emit_event(b, NMO_ENGINE_EVENT_EFFECT, mesh, 0);
     float time = 0.0f;
     nmo_engine_block_get_local_value(b, 1, &time, sizeof(time));
-    nmo_engine_block_sway_saved_uv(b, mesh, channel, 0, time, velocity, read_amplitudes);
+    size_t size = 0;
+    int32_t uv_count = 0;
+    if (nmo_engine_block_local_data(b, 0, &size, NULL) != NULL &&
+        nmo_engine_mesh_prepare_uv_channel(engine, mesh, channel, &uv_count)) {
+        const nmo_vector2_t amp = read_amplitudes(b);
+        const void *saved = nmo_engine_block_local_data(b, 0, &size, NULL);
+        nmo_engine_mesh_sway_uv_precise(engine, mesh, channel, saved, size, &amp, time, velocity);
+    }
     time += nmo_engine_block_delta_time(b) * 0.001f;
     const float period = 6.28318530717958647692f;
     if (velocity != 0.0f && fabsf(time * velocity) > period) {

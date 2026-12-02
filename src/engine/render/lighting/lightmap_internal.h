@@ -6,7 +6,8 @@
 #ifndef ENG_RENDER_LIGHTING_LIGHTMAP_INTERNAL_H
 #define ENG_RENDER_LIGHTING_LIGHTMAP_INTERNAL_H
 
-#include "../../kernel/graph/block_util.h"
+#include "../../engine_internal.h"
+#include "core/nmo_color.h"
 #include "lighting.h"
 #include "../view/view.h"
 #include "../../objects/mesh/mesh.h"

@@ -92,9 +92,9 @@ static nmo_object_id_t sky_prism_make(nmo_engine_t *engine, const char *name,
     return id;
 }
 
-static scene_prism_t *sky_prism(nmo_engine_block_t *block)
+static scene_prism_t *sky_prism(const nmo_engine_block_t *block)
 {
-    scene_effects_t *effects = eng_scene_effects(block->engine);
+    scene_effects_t *effects = block != NULL ? eng_scene_effects(block->engine) : NULL;
     for (size_t i = 0; effects != NULL && i < effects->prisms.count; i++) {
         if (NMO_ARRAY_DATA(scene_prism_t, &effects->prisms)[i].node == block->node) {
             return &NMO_ARRAY_DATA(scene_prism_t, &effects->prisms)[i];
@@ -142,21 +142,50 @@ void nmo_engine_block_build_sky_prism(nmo_engine_block_t *block, const char *nam
 }
 
 /* The prism's mesh, 0 for none */
-static nmo_object_id_t sky_prism_mesh(nmo_engine_block_t *block)
+static nmo_object_id_t sky_prism_mesh(const nmo_engine_block_t *block)
 {
     const scene_prism_t *prism = sky_prism(block);
     return prism != NULL && eng_mesh_state(block->engine, prism->mesh) != NULL ? prism->mesh : 0;
 }
 
-bool nmo_engine_block_update_sky_prism_materials(nmo_engine_block_t *block, int first_input)
+bool nmo_engine_block_has_sky_prism_mesh(const nmo_engine_block_t *block)
+{
+    return sky_prism_mesh(block) != 0;
+}
+
+int32_t nmo_engine_block_sky_prism_material_count(const nmo_engine_block_t *block)
+{
+    nmo_object_id_t mesh = sky_prism_mesh(block);
+    const nmo_mesh_state_t *state = mesh != 0 ? eng_mesh_state(block->engine, mesh) : NULL;
+    return state != NULL ? (int32_t)state->material_group_count : 0;
+}
+
+bool nmo_engine_block_set_sky_prism_material(nmo_engine_block_t *block, int32_t index,
+    nmo_object_id_t material)
+{
+    nmo_object_id_t mesh = sky_prism_mesh(block);
+    const nmo_mesh_state_t *state = mesh != 0 ? eng_mesh_state(block->engine, mesh) : NULL;
+    if (state == NULL || index < 0 || (uint32_t)index >= state->material_group_count) {
+        return false;
+    }
+    eng_mesh_set_group_material(block->engine, mesh, index, material);
+    return true;
+}
+
+bool nmo_engine_block_update_sky_prism_materials(nmo_engine_block_t *block,
+    const nmo_object_id_t *materials, int32_t count)
 {
     nmo_object_id_t mesh = sky_prism_mesh(block);
     if (mesh == 0) {
         return false;
     }
-    const int32_t count = (int32_t)eng_mesh_state(block->engine, mesh)->material_group_count;
-    for (int32_t m = 0; m < count; m++) {
-        eng_mesh_set_group_material(block->engine, mesh, m, nmo_engine_block_get_input_object(block, first_input + m));
+    const int32_t group_count = (int32_t)eng_mesh_state(block->engine, mesh)->material_group_count;
+    int32_t limit = count < group_count ? count : group_count;
+    if (materials == NULL && limit > 0) {
+        return false;
+    }
+    for (int32_t m = 0; m < limit; m++) {
+        eng_mesh_set_group_material(block->engine, mesh, m, materials[m]);
     }
     return true;
 }

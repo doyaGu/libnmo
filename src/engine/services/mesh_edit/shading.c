@@ -1,8 +1,8 @@
 /** @file mesh_shading.c Reflection, refraction, bump, cel and anisotropic mapping. */
 
-#include "../../kernel/graph/block_util.h"
 #include "mesh_edit.h"
 #include "../../objects/material/material.h"
+#include "core/nmo_color.h"
 #include "engine/sdk/nmo_engine_mesh.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/builtin/nmo_mesh_schemas.h"
@@ -12,11 +12,13 @@
 #include "type/nmo_object_guids.h"
 #include "type/nmo_type_query.h"
 
-/* CKMesh::UVChanged: the copy's UVs are new */
-static void uvs_changed(blk_t *b, eng_mesh_handle_t *copy)
+#include <math.h>
+#include <string.h>
+
+static uint32_t vxcolor_to_color(const float c[4])
 {
-    copy->version = eng_mesh_next_version(b->engine);
-    eng_emit(b->engine, NMO_ENGINE_EVENT_EFFECT, b->node, copy->mesh, 0);
+    const nmo_color_t color = {c[0], c[1], c[2], c[3]};
+    return nmo_color_to_argb32_truncated(&color);
 }
 
 static float *uv_of(float *uvs, size_t stride, int32_t v)
@@ -130,9 +132,9 @@ static const nmo_mesh_state_t *mapped_mesh(nmo_engine_t *engine, nmo_object_id_t
     return mesh != 0 ? nmo_world_get(engine->world, mesh, NMO_CID_MESH) : NULL;
 }
 
-bool nmo_engine_block_reflect_mesh_uvs(nmo_engine_block_t *b, nmo_object_id_t target, int camera_input)
+bool nmo_engine_reflect_mesh_uvs(nmo_engine_t *engine, nmo_object_id_t target, nmo_object_id_t camera_id)
 {
-    nmo_engine_t *engine = b->engine;
+    if (engine == NULL) return false;
     int32_t entity = eng_entity_index(engine, target);
     if (entity < 0) return false;
     const nmo_3dentity_state_t *state =
@@ -143,7 +145,7 @@ bool nmo_engine_block_reflect_mesh_uvs(nmo_engine_block_t *b, nmo_object_id_t ta
     if (mesh == NULL || !nmo_engine_mesh(engine, mesh->mesh, &desc)) {
         return false;
     }
-    int32_t camera = input_entity(b, camera_input);
+    int32_t camera = eng_entity_index(engine, camera_id);
     eng_vector_t eye = camera >= 0 ? eng_entity_position(engine, camera, entity)
                                    : (eng_vector_t){0.0f, 0.0f, 0.0f};
     for (int32_t i = 0; i < desc.vertex_count; i++) {
@@ -160,22 +162,22 @@ bool nmo_engine_block_reflect_mesh_uvs(nmo_engine_block_t *b, nmo_object_id_t ta
     return true;
 }
 
-void nmo_engine_block_map_mesh_uvs(nmo_engine_block_t *b, int32_t channel, bool planar,
-    float rotate, const float offset[2], const float tile[2])
+bool nmo_engine_map_mesh_uvs(nmo_engine_t *engine, nmo_object_id_t entity, int32_t channel, bool planar,
+                             float rotate, const float offset[2], const float tile[2])
 {
-    nmo_engine_t *engine = b->engine;
-    int32_t target = target_entity(b);
-    if (target < 0) return;
+    if (engine == NULL || offset == NULL || tile == NULL) return false;
+    int32_t target = eng_entity_index(engine, entity);
+    if (target < 0) return false;
     uint32_t count = 0;
-    eng_mesh_handle_t *copy = eng_deformation_mesh(engine, nmo_engine_block_target(b), &count);
+    eng_mesh_handle_t *copy = eng_deformation_mesh(engine, entity, &count);
     if (copy == NULL) {
-        return;
+        return false;
     }
     size_t stride = 0;
     int32_t uv_count = 0;
     float *uvs = eng_mesh_uvs(engine, copy, channel, &stride, &uv_count);
     if (uvs == NULL) {
-        return; /* the DLL writes through a missing channel */
+        return false; /* the DLL writes through a missing channel */
     }
     int32_t n = (int32_t)count < uv_count ? (int32_t)count : uv_count;
     float umin = 0.0f, vmin = 0.0f, umax = 1.0f, vmax = 1.0f;
@@ -222,18 +224,19 @@ void nmo_engine_block_map_mesh_uvs(nmo_engine_block_t *b, int32_t channel, bool 
         uv[0] = offset[0] + uv[0];
         uv[1] = offset[1] + uv[1];
     }
-    uvs_changed(b, copy);
+    copy->version = eng_mesh_next_version(engine);
+    return true;
 }
 
-bool nmo_engine_block_refract_mesh_uvs(nmo_engine_block_t *b, nmo_object_id_t entity,
-    nmo_object_id_t camera_id, int32_t channel, float depth, float factor)
+bool nmo_engine_refract_mesh_uvs(nmo_engine_t *engine, nmo_object_id_t entity,
+                                 nmo_object_id_t camera_id, int32_t channel, float depth, float factor)
 {
-    nmo_engine_t *engine = b->engine;
+    if (engine == NULL) return false;
     int32_t target = eng_entity_index(engine, entity), camera = eng_entity_index(engine, camera_id);
     if (target < 0 || camera < 0) return false;
     eng_vector_t eye = eng_entity_position(engine, camera, target);
     uint32_t count = 0;
-    eng_mesh_handle_t *copy = eng_deformation_mesh(engine, nmo_engine_block_target(b), &count);
+    eng_mesh_handle_t *copy = eng_deformation_mesh(engine, entity, &count);
     if (copy == NULL) {
         return false;
     }
@@ -254,39 +257,48 @@ bool nmo_engine_block_refract_mesh_uvs(nmo_engine_block_t *b, nmo_object_id_t en
         uv[0] = (ray.x * t + p->x - min.x) * sx;
         uv[1] = (ray.z * t + p->z - min.z) * sz;
     }
-    uvs_changed(b, copy);
+    copy->version = eng_mesh_next_version(engine);
     return true;
 }
 
-void nmo_engine_block_bump_mesh_uvs(nmo_engine_block_t *b, int32_t channel, nmo_vector_t at,
-    float emboss, bool capture, int base_local)
+bool nmo_engine_bump_mesh_uvs(nmo_engine_t *engine, nmo_object_id_t entity, int32_t channel,
+                              nmo_vector_t at, float emboss, bool capture,
+                              const void *saved_uvs, size_t saved_size,
+                              void **out_saved, size_t *out_saved_size)
 {
-    nmo_engine_t *engine = b->engine;
-    nmo_object_id_t mesh = nmo_engine_entity_mesh_id(engine, nmo_engine_block_target(b));
+    if (out_saved != NULL) *out_saved = NULL;
+    if (out_saved_size != NULL) *out_saved_size = 0;
+    if (engine == NULL) return false;
+    nmo_object_id_t mesh = nmo_engine_entity_mesh_id(engine, entity);
     const nmo_mesh_state_t *state = mesh != 0 ? nmo_world_get(engine->world, mesh, NMO_CID_MESH) : NULL;
     eng_mesh_handle_t *copy = state != NULL ? eng_mesh_handle(engine, mesh) : NULL;
     if (copy == NULL) {
-        return;
+        return false;
     }
     size_t stride = 0;
     int32_t uv_count = 0;
     float *uvs = eng_mesh_uvs(engine, copy, channel, &stride, &uv_count);
+    float *captured = NULL;
+    const float *saved = (const float *)saved_uvs;
+    uint32_t held = saved_uvs != NULL ? (uint32_t)(saved_size / (2u * sizeof(float))) : 0;
     if (capture) {
-        float *saved = (float *)eng_storage_alloc(
+        captured = (float *)eng_storage_alloc(
             engine->host_allocator, (size_t)(uv_count > 0 ? uv_count : 1) * 2u * sizeof(float));
-        for (int32_t v = 0; saved != NULL && uvs != NULL && v < uv_count; v++) {
+        for (int32_t v = 0; captured != NULL && uvs != NULL && v < uv_count; v++) {
             const float *uv = uv_of(uvs, stride, v);
-            saved[2 * v] = uv[0];
-            saved[2 * v + 1] = uv[1];
+            captured[2 * v] = uv[0];
+            captured[2 * v + 1] = uv[1];
         }
-        if (saved != NULL && uvs != NULL) {
-            nmo_engine_block_set_local_value(b, base_local, saved, (size_t)uv_count * 2u * sizeof(float));
+        if (captured != NULL && uvs != NULL) {
+            saved = captured;
+            held = (uint32_t)uv_count;
+            if (out_saved != NULL && out_saved_size != NULL) {
+                *out_saved = captured;
+                *out_saved_size = (size_t)uv_count * 2u * sizeof(float);
+                captured = NULL;
+            }
         }
-        eng_storage_free(engine->host_allocator, saved);
     }
-    const eng_param_t *param = block_local(b, base_local);
-    const float *saved = param != NULL ? (const float *)eng_param_value(engine, param)->data : NULL;
-    uint32_t held = param != NULL ? (uint32_t)(eng_param_value(engine, param)->size / (2u * sizeof(float))) : 0;
     uint32_t vertices = state->vertex_count;
     for (uint32_t f = 0; uvs != NULL && saved != NULL && state->face_vertex_indices != NULL && f < state->face_count; f++) {
         const uint16_t *k = &state->face_vertex_indices[3u * f];
@@ -310,14 +322,19 @@ void nmo_engine_block_bump_mesh_uvs(nmo_engine_block_t *b, int32_t channel, nmo_
         uv[0] = dot3(&ca, &lc) * emboss + saved[2 * k[2]];
         uv[1] = dot3(&cb, &lc) * emboss + saved[2 * k[2] + 1];
     }
-    uvs_changed(b, copy);
+    eng_storage_free(engine->host_allocator, captured);
+    copy->version = eng_mesh_next_version(engine);
+    return true;
 }
 
-int32_t nmo_engine_block_prepare_cel_shading(nmo_engine_block_t *b, const float color[4],
-    int outline_input, int normals_local)
+int32_t nmo_engine_prepare_cel_shading(nmo_engine_t *engine, nmo_object_id_t entity,
+                                       const float color[4], bool outline,
+                                       void **out_normals, size_t *out_normals_size)
 {
-    nmo_engine_t *engine = b->engine;
-    nmo_object_id_t mesh = nmo_engine_entity_mesh_id(engine, nmo_engine_block_target(b));
+    if (out_normals != NULL) *out_normals = NULL;
+    if (out_normals_size != NULL) *out_normals_size = 0;
+    if (engine == NULL || color == NULL) return -1;
+    nmo_object_id_t mesh = nmo_engine_entity_mesh_id(engine, entity);
     const nmo_mesh_state_t *state = mapped_mesh(engine, mesh);
     eng_mesh_handle_t *copy = state != NULL ? eng_mesh_handle(engine, mesh) : NULL;
     if (copy == NULL) return -1;
@@ -367,28 +384,29 @@ int32_t nmo_engine_block_prepare_cel_shading(nmo_engine_block_t *b, const float 
         normals[v] = (nmo_vector_t){(float)(1.0 / length * sum[0]), (float)(1.0 / length * sum[1]),
                                     (float)(1.0 / length * sum[2])};
     }
-    if (normals != NULL) {
-        nmo_engine_block_set_local_value(b, normals_local, normals, count * sizeof(*normals));
+    if (normals != NULL && out_normals != NULL && out_normals_size != NULL) {
+        *out_normals = normals;
+        *out_normals_size = count * sizeof(*normals);
+        normals = NULL;
     }
     eng_storage_free(engine->host_allocator, normals);
     /* Outline: the target drawn again after it renders, from now on */
-    if (get_in_int(b, outline_input, 0) != 0) {
-        eng_entity_callback_t outline = {nmo_engine_block_target(b), ENG_ENTITY_POST_RENDER, cel_outline,
-                                         b->node, false, NULL};
-        eng_add_entity_callback(engine, &outline);
+    if (outline) {
+        eng_entity_callback_t cb = {entity, ENG_ENTITY_POST_RENDER, cel_outline, -1, false, NULL};
+        eng_add_entity_callback(engine, &cb);
     }
     return channel;
 }
 
-void nmo_engine_block_map_cel_shading(nmo_engine_block_t *b, int32_t channel, nmo_vector_t at, int normals_local)
+bool nmo_engine_map_cel_shading(nmo_engine_t *engine, nmo_object_id_t entity, int32_t channel,
+                                nmo_vector_t at, const void *normals_data, size_t normals_size)
 {
-    nmo_engine_t *engine = b->engine;
+    if (engine == NULL) return false;
     uint32_t count = 0;
-    eng_mesh_handle_t *copy = eng_deformation_mesh(engine, nmo_engine_block_target(b), &count);
-    if (copy == NULL) return;
-    const eng_param_t *param = block_local(b, normals_local);
-    const nmo_vector_t *normals = param != NULL ? (const nmo_vector_t *)eng_param_value(engine, param)->data : NULL;
-    uint32_t held = param != NULL ? (uint32_t)(eng_param_value(engine, param)->size / sizeof(nmo_vector_t)) : 0;
+    eng_mesh_handle_t *copy = eng_deformation_mesh(engine, entity, &count);
+    if (copy == NULL) return false;
+    const nmo_vector_t *normals = (const nmo_vector_t *)normals_data;
+    uint32_t held = normals_data != NULL ? (uint32_t)(normals_size / sizeof(nmo_vector_t)) : 0;
     size_t stride = 0;
     int32_t uv_count = 0;
     float *uvs = eng_mesh_uvs(engine, copy, channel, &stride, &uv_count);
@@ -404,16 +422,21 @@ void nmo_engine_block_map_cel_shading(nmo_engine_block_t *b, int32_t channel, nm
         uv[1] = 0.0f;
         uv[0] = 1.0f - facing;
     }
-    uvs_changed(b, copy);
+    copy->version = eng_mesh_next_version(engine);
+    return true;
 }
 
-nmo_status_t nmo_engine_block_prepare_anisotropic_mapping(nmo_engine_block_t *b,
-    int32_t size, const float color[4], bool metal, int32_t mapping, float scale, int base_local)
+nmo_status_t nmo_engine_prepare_anisotropic_mapping(nmo_engine_t *engine, nmo_object_id_t entity,
+                                                    int32_t size, const float color[4], bool metal,
+                                                    int32_t mapping, float scale,
+                                                    void **out_base, size_t *out_base_size)
 {
-    nmo_engine_t *engine = b->engine;
-    int32_t target = target_entity(b);
+    if (out_base != NULL) *out_base = NULL;
+    if (out_base_size != NULL) *out_base_size = 0;
+    if (engine == NULL || color == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    int32_t target = eng_entity_index(engine, entity);
     uint32_t count = 0;
-    eng_mesh_handle_t *copy = eng_deformation_mesh(engine, nmo_engine_block_target(b), &count);
+    eng_mesh_handle_t *copy = target >= 0 ? eng_deformation_mesh(engine, entity, &count) : NULL;
     if (copy == NULL) return NMO_ERR_NOT_FOUND;
     nmo_object_id_t material = shading_material(engine, "Mat AnisoMap");
     nmo_object_id_t texture = 0;
@@ -470,29 +493,32 @@ nmo_status_t nmo_engine_block_prepare_anisotropic_mapping(nmo_engine_block_t *b,
             base[2 * v] = base[2 * v + 1] = share * scale;
         }
     }
-    if (base != NULL) {
-        nmo_engine_block_set_local_value(b, base_local, base, count * 2u * sizeof(float));
+    if (base != NULL && out_base != NULL && out_base_size != NULL) {
+        *out_base = base;
+        *out_base_size = count * 2u * sizeof(float);
+        base = NULL;
     }
     eng_storage_free(engine->host_allocator, base);
     return NMO_OK;
 }
 
-void nmo_engine_block_map_anisotropic_shading(nmo_engine_block_t *b, nmo_object_id_t eye_id, nmo_object_id_t light_id, int base_local)
+bool nmo_engine_map_anisotropic_shading(nmo_engine_t *engine, nmo_object_id_t entity,
+                                        nmo_object_id_t eye_id, nmo_object_id_t light_id,
+                                        const void *base_uvs, size_t base_size)
 {
-    nmo_engine_t *engine = b->engine;
-    int32_t target = target_entity(b);
+    if (engine == NULL) return false;
+    int32_t target = eng_entity_index(engine, entity);
     int32_t camera = eng_entity_index(engine, eye_id), light = eng_entity_index(engine, light_id);
-    if (target < 0 || camera < 0 || light < 0) return;
+    if (target < 0 || camera < 0 || light < 0) return false;
     uint32_t count = 0;
-    eng_mesh_handle_t *copy = eng_deformation_mesh(engine, nmo_engine_block_target(b), &count);
-    if (copy == NULL) return;
+    eng_mesh_handle_t *copy = eng_deformation_mesh(engine, entity, &count);
+    if (copy == NULL) return false;
     eng_vector_t eye = eng_entity_position(engine, camera, target), lamp = eng_entity_position(engine, light, target);
     size_t stride = 0;
     int32_t uv_count = 0;
     float *uvs = eng_mesh_uvs(engine, copy, (int32_t)copy->channels.count - 1, &stride, &uv_count);
-    const eng_param_t *param = block_local(b, base_local);
-    const float *base = param != NULL ? (const float *)eng_param_value(engine, param)->data : NULL;
-    uint32_t held = param != NULL ? (uint32_t)(eng_param_value(engine, param)->size / (2u * sizeof(float))) : 0;
+    const float *base = (const float *)base_uvs;
+    uint32_t held = base_uvs != NULL ? (uint32_t)(base_size / (2u * sizeof(float))) : 0;
     for (uint32_t v = 0; uvs != NULL && base != NULL && v < count && v < held && (int32_t)v < uv_count; v++) {
         const nmo_vector_t *p = &copy->vertices[v].position;
         eng_vector_t to_eye = {eye.x - p->x, eye.y - p->y, eye.z - p->z};
@@ -504,7 +530,8 @@ void nmo_engine_block_map_anisotropic_shading(nmo_engine_block_t *b, nmo_object_
         uv[0] = base[2 * v] * to_lamp.x + base[2 * v + 1] * to_eye.x;
         uv[1] = base[2 * v] * to_lamp.y + base[2 * v + 1] * to_eye.y;
     }
-    uvs_changed(b, copy);
+    copy->version = eng_mesh_next_version(engine);
+    return true;
 }
 
 void nmo_engine_remove_anisotropic_mapping(nmo_engine_t *engine, nmo_object_id_t entity)

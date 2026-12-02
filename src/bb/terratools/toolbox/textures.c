@@ -14,8 +14,15 @@ int tt_toolbox_set_mip_mapping(nmo_engine_block_t *b)
         bb_deactivate_input(b, 0);
         bb_activate_output(b, 0);
     }
-    nmo_engine_block_set_mip_filters(b, nmo_engine_block_target(b), 2, 0, 1);
-    nmo_engine_block_emit_event(b, NMO_ENGINE_EVENT_EFFECT, nmo_engine_block_target(b), 0);
+    nmo_engine_t *engine = nmo_engine_block_engine(b);
+    nmo_object_id_t target = nmo_engine_block_target(b);
+    if (nmo_engine_material_texture(engine, target) != 0) {
+        int32_t levels = bb_input_int(b, 2, 1);
+        int32_t min_filter = bb_input_int(b, 0, 7); /* VXTEXTUREFILTER_ANISOTROPIC */
+        int32_t mag_filter = bb_input_int(b, 1, 7);
+        nmo_engine_material_set_mip_filters(engine, target, levels, min_filter, mag_filter);
+    }
+    nmo_engine_block_emit_event(b, NMO_ENGINE_EVENT_EFFECT, target, 0);
     return NMO_ENGINE_BR_OK;
 }
 

@@ -370,8 +370,8 @@ static void lm_render(nmo_engine_t *engine, nmo_object_id_t entity, int32_t node
                 float b = (float)lm_rand(&seed) * 0.000030518509f;
                 float g = (float)lm_rand(&seed) * 0.000030518509f;
                 float r = (float)lm_rand(&seed) * 0.000030518509f;
-                const float c[4] = {r, g, b, 1.0f};
-                uint32_t unique = rgbaf_to_color(c);
+                const nmo_color_t c = {r, g, b, 1.0f};
+                uint32_t unique = nmo_color_to_argb32_fixed(&c);
                 for (size_t i = 0; i < map->vertices.count; i++) {
                     NMO_ARRAY_DATA(lm_vertex_t, &map->vertices)[i].diffuse = unique;
                 }
@@ -534,33 +534,34 @@ bool nmo_engine_block_prepare_lightmap(nmo_engine_block_t *block)
 }
 
 void nmo_engine_block_bake_lightmap(nmo_engine_block_t *block,
-    float density, float threshold, int32_t samples, int32_t blur)
+    const nmo_engine_lightmap_bake_desc_t *desc)
 {
+    if (block == NULL || desc == NULL) return;
     nmo_engine_t *engine = block->engine;
     lightmap_t *lm = lm_of(engine, block->node, false);
     if (lm == NULL) return;
 
-    eng_lm_set_objects(engine, &lm->receivers, nmo_engine_block_get_input_object(block, 0));
-    eng_lm_set_objects(engine, &lm->occluders, nmo_engine_block_get_input_object(block, 1));
-    eng_lm_set_lights(engine, lm, nmo_engine_block_get_input_object(block, 2));
-    eng_lm_generate(engine, lm, density, threshold, samples < 1 ? 1 : samples, blur);
+    eng_lm_set_objects(engine, &lm->receivers, desc->receivers);
+    eng_lm_set_objects(engine, &lm->occluders, desc->occluders);
+    eng_lm_set_lights(engine, lm, desc->lights);
+    eng_lm_generate(engine, lm, desc->density, desc->threshold, desc->samples < 1 ? 1 : desc->samples, desc->blur);
 }
 
-void nmo_engine_block_load_lightmap(nmo_engine_block_t *block, int chunk_local)
+void nmo_engine_block_load_lightmap(nmo_engine_block_t *block, nmo_object_id_t chunk_param)
 {
+    if (block == NULL) return;
     lightmap_t *lm = lm_of(block->engine, block->node, true);
-    nmo_object_id_t chunk = nmo_engine_block_local_parameter_id(block, chunk_local);
-    if (lm != NULL && chunk != 0) lm_load(block->engine, lm, chunk);
+    if (lm != NULL && chunk_param != 0) lm_load(block->engine, lm, chunk_param);
 }
 
-void nmo_engine_block_draw_lightmap(nmo_engine_block_t *block, bool show_polygons, int opacity_input)
+void nmo_engine_block_draw_lightmap(nmo_engine_block_t *block, bool show_polygons, const nmo_color_t *opacity)
 {
+    if (block == NULL) return;
     lightmap_t *lm = lm_of(block->engine, block->node, false);
     if (lm == NULL) return;
     lm->show_polygons = show_polygons;
-    float opacity[4] = {1.0f, 1.0f, 1.0f, 1.0f};
-    nmo_engine_block_get_input_value(block, opacity_input, opacity, sizeof(opacity));
-    lm->opacity = vxcolor_to_color(opacity);
+    const nmo_color_t fallback = {1.0f, 1.0f, 1.0f, 1.0f};
+    lm->opacity = nmo_color_to_argb32_truncated(opacity != NULL ? opacity : &fallback);
     lm_attach(block->engine, lm);
 }
 

@@ -1,6 +1,7 @@
 /** @file mesh_effects.c Visuals blocks for floor shadows, trails, marks, and vertex sprites. */
 
 #include "visuals.h"
+#include "engine/sdk/nmo_engine_material.h"
 
 int visuals_simple_shadow(nmo_engine_block_t *b)
 {
@@ -178,7 +179,11 @@ int visuals_vertex_render(nmo_engine_block_t *b)
     if (bb_input_active(b, 0)) {
         bb_deactivate_input(b, 0);
         bb_activate_output(b, 0);
-        nmo_engine_block_set_material_texture(b, (nmo_object_id_t)bb_local_int(b, 1, 0), 0);
+        nmo_engine_t *engine = nmo_engine_block_engine(b);
+        nmo_object_id_t material = (nmo_object_id_t)bb_local_int(b, 1, 0);
+        if (nmo_engine_material_prepare(engine, material)) {
+            nmo_engine_material_set_texture(engine, material, nmo_engine_block_get_input_object(b, 0));
+        }
     }
     if (bb_input_active(b, 1)) {
         bb_deactivate_input(b, 1);
@@ -199,7 +204,9 @@ int visuals_vertex_render_callback(nmo_engine_block_t *b, uint32_t message)
             return NMO_ENGINE_BR_OK;
         }
         bb_set_local_int(b, 1, (int32_t)id);
-        nmo_engine_block_set_material_texture(b, id, 0);
+        if (nmo_engine_material_prepare(engine, id)) {
+            nmo_engine_material_set_texture(engine, id, nmo_engine_block_get_input_object(b, 0));
+        }
     } else if (message == NMO_ENGINE_MSG_PAUSE || message == NMO_ENGINE_MSG_RESET ||
                message == NMO_ENGINE_MSG_DEACTIVATESCRIPT) {
         nmo_object_id_t target = nmo_engine_block_target(b);

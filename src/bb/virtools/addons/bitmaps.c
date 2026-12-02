@@ -79,7 +79,13 @@ int bb_addons_combine_texture(nmo_engine_block_t *b)
     nmo_object_id_t target = nmo_engine_block_target(b);
     if (!nmo_engine_bitmap_exists(engine, target)) return NMO_ENGINE_BR_OWNERERROR;
 
-    nmo_engine_block_combine_bitmap(b, target, 0, 1, 2);
+    float filter[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+    nmo_engine_block_get_input_value(b, 1, filter, sizeof(filter));
+    nmo_object_id_t color = nmo_engine_block_get_input_object(b, 0);
+    nmo_engine_bitmap_combine_color(engine, target, color, filter);
+
+    nmo_object_id_t alpha = nmo_engine_block_get_input_object(b, 2);
+    nmo_engine_bitmap_apply_alpha(engine, target, alpha);
     return NMO_ENGINE_BR_OK;
 }
 

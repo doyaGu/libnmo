@@ -546,7 +546,8 @@ static void lumel_finish(const lightmap_t *lm, float lum[4], uint32_t *pixel)
         lum[k] = lum[k] * s + lm->ambient[k];
     }
     lum[3] = 1.0f;
-    *pixel = vxcolor_to_color(lum);
+    const nmo_color_t color = {lum[0], lum[1], lum[2], lum[3]};
+    *pixel = nmo_color_to_argb32_truncated(&color);
 }
 
 /* LightmapGenerator::ComputeLightmapFlat: the polygon's world quad sampled, off the border */
@@ -1146,8 +1147,8 @@ static void generate_polygon(nmo_engine_t *engine, lightmap_t *lm, lm_object_t *
         if (img == NULL) {
             return;
         }
-        const float purple[4] = {1.0f, 0.0f, 1.0f, 0.5f};
-        uint32_t fill = rgbaf_to_color(purple);
+        const nmo_color_t purple = {1.0f, 0.0f, 1.0f, 0.5f};
+        uint32_t fill = nmo_color_to_argb32_fixed(&purple);
         for (int32_t i = 0; i < w * h; i++) {
             img[i] = fill;
         }
@@ -1173,7 +1174,8 @@ static void generate_polygon(nmo_engine_t *engine, lightmap_t *lm, lm_object_t *
         }
         int32_t w = 0, h = 0;
         uint32_t *img = eng_lm_lock(engine, texture, &w, &h);
-        uint32_t color = vxcolor_to_color(lm->ambient);
+        const nmo_color_t ambient = {lm->ambient[0], lm->ambient[1], lm->ambient[2], lm->ambient[3]};
+        uint32_t color = nmo_color_to_argb32_truncated(&ambient);
         for (int32_t i = 0; img != NULL && i < w * h && i < 4; i++) {
             img[i] = color;
         }

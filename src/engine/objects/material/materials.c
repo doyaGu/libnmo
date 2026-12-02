@@ -7,7 +7,6 @@
 #include "../../engine_internal.h"
 #include "material.h"
 #include "../texture/texture.h"
-#include "../../kernel/graph/block_util.h"
 #include "engine/sdk/nmo_engine_material.h"
 #include "object/builtin/nmo_mesh_schemas.h"
 #include "type/nmo_type_query.h"
@@ -353,12 +352,10 @@ bool nmo_engine_material_set_blending(nmo_engine_t *engine, nmo_object_id_t id,
     return true;
 }
 
-bool nmo_engine_block_set_material_texture(nmo_engine_block_t *block, nmo_object_id_t id, int input)
+bool nmo_engine_material_set_texture(nmo_engine_t *engine, nmo_object_id_t material, nmo_object_id_t texture)
 {
-    if (block == NULL) return false;
-    nmo_engine_t *engine = nmo_engine_block_engine(block);
-    if (eng_material(engine, id) == NULL) return false;
-    return eng_material_set_texture(engine, id, nmo_engine_block_get_input_object(block, input));
+    if (engine == NULL) return false;
+    return eng_material_set_texture(engine, material, texture);
 }
 
 void nmo_engine_material_assign_texture(nmo_engine_t *engine, nmo_object_id_t id, nmo_object_id_t texture)

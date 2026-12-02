@@ -28,8 +28,12 @@ int tt_gravity_sky(nmo_engine_block_t *block)
         nmo_engine_block_build_sky_prism(block, "TT_Sky_Mesh", &geometry);
         nmo_engine_block_emit_event(block, NMO_ENGINE_EVENT_EFFECT, 0, 0);
     }
-    if (!nmo_engine_block_update_sky_prism_materials(block, 7)) {
+    if (!nmo_engine_block_has_sky_prism_mesh(block)) {
         return NMO_ENGINE_BR_PARAMETERERROR;
+    }
+    const int32_t material_count = nmo_engine_block_sky_prism_material_count(block);
+    for (int32_t m = 0; m < material_count; m++) {
+        nmo_engine_block_set_sky_prism_material(block, m, nmo_engine_block_get_input_object(block, 7 + m));
     }
     nmo_color_t color = {1.0f, 1.0f, 1.0f, 0.0f};
     nmo_engine_block_get_input_value(block, 1, &color, sizeof(color));

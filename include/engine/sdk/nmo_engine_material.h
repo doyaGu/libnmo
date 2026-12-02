@@ -51,15 +51,24 @@ NMO_API void nmo_engine_material_set_color(nmo_engine_t *engine, nmo_object_id_t
 NMO_API void nmo_engine_material_set_power(nmo_engine_t *engine, nmo_object_id_t material, float power);
 
 NMO_API bool nmo_engine_material_copy_values(nmo_engine_t *engine, nmo_object_id_t target, nmo_object_id_t source);
-/** Read mip count, then min and mag filters, when the material has a texture. */
-NMO_API void nmo_engine_block_set_mip_filters(nmo_engine_block_t *block, nmo_object_id_t material,
-    int mip_count, int min_filter, int mag_filter);
+/** Set the material's texture (its first slot); return false if the material or texture reference is invalid. */
+NMO_API bool nmo_engine_material_set_texture(nmo_engine_t *engine, nmo_object_id_t material,
+                                             nmo_object_id_t texture);
+/** Set mipmap level count and min/mag filters when the material has a texture. */
+NMO_API void nmo_engine_material_set_mip_filters(nmo_engine_t *engine, nmo_object_id_t material,
+    int32_t mip_count, int32_t min_filter, int32_t mag_filter);
 
-/** Add, remove or retype an effect parameter, retaining the reachable shared inputs. */
-NMO_API int nmo_engine_block_edit_material_effect(nmo_engine_block_t *block, int32_t effect, uint32_t position);
-/** Reset texture generation and apply the selected effect's parameters. */
-NMO_API void nmo_engine_block_apply_material_effect(nmo_engine_block_t *block, nmo_object_id_t target,
-    int effect_input, int effect_parameter);
+typedef struct nmo_engine_material_effect_port {
+    nmo_guid_t type;
+    const char *name;
+} nmo_engine_material_effect_port_t;
+
+/** Look up the parameter port specification for a material effect index. */
+NMO_API bool nmo_engine_material_effect_port(const nmo_engine_t *engine, int32_t effect,
+                                             nmo_engine_material_effect_port_t *out_port);
+/** Set the material's texture generation mode and optional referential (0 for none). */
+NMO_API bool nmo_engine_material_set_texgen(nmo_engine_t *engine, nmo_object_id_t material,
+                                            int32_t generation, nmo_object_id_t referential);
 
 #ifdef __cplusplus
 }

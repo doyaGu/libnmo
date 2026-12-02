@@ -31,14 +31,18 @@ NMO_API nmo_status_t nmo_engine_sky_register(nmo_engine_t *engine);
  */
 NMO_API nmo_status_t nmo_engine_block_create_sky(nmo_engine_block_t *block,
     nmo_engine_sky_kind_t kind, const char *mesh_name);
-/** Create one clamped face material and read its texture input if creation succeeds. */
+/** Create one clamped face material and assign its texture. */
 NMO_API void nmo_engine_block_create_sky_face(nmo_engine_block_t *block, int face,
-    const char *name, int texture_input);
+    const char *name, nmo_object_id_t texture);
+/** Return a sky cube face's live material ID, or 0 when absent or a cubemap sky. */
+NMO_API nmo_object_id_t nmo_engine_block_sky_face_material(const nmo_engine_block_t *block, int face);
 /** Refresh the six face textures in order. A null blend leaves the blend factors unchanged. */
-NMO_API void nmo_engine_block_update_sky_textures(nmo_engine_block_t *block, int first_input,
-    const nmo_engine_sky_blend_t *blend);
-/** Read an input material and assign it to the cube map mesh's single slot. */
-NMO_API void nmo_engine_block_set_sky_material(nmo_engine_block_t *block, int input);
+NMO_API void nmo_engine_block_update_sky_textures(nmo_engine_block_t *block,
+    const nmo_object_id_t textures[6], const nmo_engine_sky_blend_t *blend);
+/** True when the block has a cubemap sky with a live mesh. */
+NMO_API bool nmo_engine_block_has_sky_cubemap_mesh(const nmo_engine_block_t *block);
+/** Assign a material to the cube map mesh's single slot. */
+NMO_API void nmo_engine_block_set_sky_material(nmo_engine_block_t *block, nmo_object_id_t material);
 
 /** Set projection widening, capped at 1. Return false when the sky is absent. */
 NMO_API bool nmo_engine_block_set_sky_distortion(nmo_engine_block_t *block, float distortion);
@@ -71,8 +75,16 @@ NMO_API void nmo_engine_block_set_sky_prism_distortion(nmo_engine_block_t *block
 NMO_API void nmo_engine_block_set_sky_prism_orientation(nmo_engine_block_t *block, nmo_object_id_t orientation);
 NMO_API void nmo_engine_block_build_sky_prism(nmo_engine_block_t *block, const char *name,
     const nmo_engine_sky_prism_geometry_t *geometry);
-/** Read materials in face order. False when the prism cannot be drawn. */
-NMO_API bool nmo_engine_block_update_sky_prism_materials(nmo_engine_block_t *block, int first_input);
+/** True when the block has a prism sky with a live mesh. */
+NMO_API bool nmo_engine_block_has_sky_prism_mesh(const nmo_engine_block_t *block);
+/** Number of material groups on the prism sky mesh, or 0 when absent. */
+NMO_API int32_t nmo_engine_block_sky_prism_material_count(const nmo_engine_block_t *block);
+/** Assign one material group on the prism sky mesh. */
+NMO_API bool nmo_engine_block_set_sky_prism_material(nmo_engine_block_t *block, int32_t index,
+    nmo_object_id_t material);
+/** Assign materials in face order. False when the prism cannot be drawn. */
+NMO_API bool nmo_engine_block_update_sky_prism_materials(nmo_engine_block_t *block,
+    const nmo_object_id_t *materials, int32_t count);
 NMO_API void nmo_engine_block_color_sky_prism(nmo_engine_block_t *block, uint32_t color);
 NMO_API void nmo_engine_block_show_sky_prism(nmo_engine_block_t *block, bool shown);
 NMO_API void nmo_engine_block_forget_sky_prism(nmo_engine_block_t *block);
