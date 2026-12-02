@@ -235,8 +235,7 @@ TEST_MAIN_BEGIN()
 TEST_MAIN_END()
 
 #else
-int main(void) {
+TEST_MAIN_BEGIN()
     fprintf(stderr, "Skipping Windows-specific txn tests on this platform.\n");
-    return 0;
-}
+TEST_MAIN_END()
 #endif

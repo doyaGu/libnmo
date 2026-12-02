@@ -214,6 +214,15 @@ void test_format_error(char *buffer, size_t buffer_size, const char *format, ...
 #define TEST_ENTER_WORKING_DIR() ((void)0)
 #endif
 
+#ifdef NMO_UNIT_SUITE_ENTRY
+#define TEST_MAIN_BEGIN() \
+    void NMO_UNIT_SUITE_ENTRY(void); \
+    void NMO_UNIT_SUITE_ENTRY(void) { \
+        test_framework_init();
+
+#define TEST_MAIN_END() \
+    }
+#else
 #define TEST_MAIN_BEGIN() \
     int main(void) { \
         TEST_ENTER_WORKING_DIR(); \
@@ -222,6 +231,7 @@ void test_format_error(char *buffer, size_t buffer_size, const char *format, ...
 #define TEST_MAIN_END() \
         return test_framework_run(); \
     }
+#endif
 
 /* Skip macros. Use inside a TEST body or a setup function. */
 #define TEST_SKIP(reason)                                                      \
