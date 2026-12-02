@@ -610,6 +610,38 @@ if(raw_heap_violations)
         "${raw_heap_violations}"
         "Use engine->world_allocator or engine->host_allocator instead.\n")
 endif()
+
+# Neither src/engine/ nor src/bb/ may include private src/ headers from another layer.
+file(GLOB_RECURSE engine_bb_sources "${SOURCE_DIR}/src/engine/*.c" "${SOURCE_DIR}/src/engine/*.h"
+                                    "${SOURCE_DIR}/src/bb/*.c" "${SOURCE_DIR}/src/bb/*.h")
+set(cross_layer_src_violations "")
+foreach(source_file IN LISTS engine_bb_sources)
+    file(RELATIVE_PATH relative_path "${SOURCE_DIR}" "${source_file}")
+    if(relative_path MATCHES "^src/engine/")
+        set(own_root "src/engine/")
+    else()
+        set(own_root "src/bb/")
+    endif()
+    file(STRINGS "${source_file}" rel_includes REGEX "^[ \t]*#[ \t]*include[ \t]*\"[.].*\"")
+    foreach(inc_line IN LISTS rel_includes)
+        if(NOT inc_line MATCHES "\"([^\"]+)\"")
+            continue()
+        endif()
+        set(inc_path "${CMAKE_MATCH_1}")
+        get_filename_component(source_dir "${source_file}" DIRECTORY)
+        get_filename_component(resolved "${source_dir}/${inc_path}" ABSOLUTE)
+        file(RELATIVE_PATH rel_resolved "${SOURCE_DIR}" "${resolved}")
+        if(rel_resolved MATCHES "^src/" AND NOT rel_resolved MATCHES "^${own_root}")
+            string(APPEND cross_layer_src_violations "  ${relative_path}: #include \"${inc_path}\" -> ${rel_resolved}\n")
+        endif()
+    endforeach()
+endforeach()
+if(cross_layer_src_violations)
+    message(FATAL_ERROR
+        "Layering audit failed: cross-layer private src/ include(s) in engine or bb:\n"
+        "${cross_layer_src_violations}"
+        "Promote the needed interface under include/<layer>/ instead.\n")
+endif()
 set(stale_raw_heap "")
 foreach(entry IN LISTS engine_raw_heap_allowlist)
     list(FIND seen_raw_heap "${entry}" present)

@@ -2,8 +2,8 @@
 #include <string.h>
 
 #ifdef NMO_HAS_CHECKPOINTS
-#include "../../../region/memory_region_internal.h"
-#include "../../../platform/platform.h"
+#include "region/nmo_memory_region_checkpoint.h"
+#include "platform/nmo_platform.h"
 #include <stdlib.h>
 
 enum { ENG_CHECKPOINT_INLINE_CAP = 8 };

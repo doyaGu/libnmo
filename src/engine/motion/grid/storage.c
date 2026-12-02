@@ -18,7 +18,7 @@
 
 #include "../../engine_internal.h"
 #include "grid.h"
-#include "../../../core/allocator_util.h"
+#include "core/nmo_allocator_util.h"
 #include "object/builtin/nmo_grid_schemas.h"
 #include "object/builtin/nmo_layer_schemas.h"
 #include "object/nmo_class_ids.h"

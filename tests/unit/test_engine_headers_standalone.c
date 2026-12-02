@@ -1,0 +1,59 @@
+/**
+ * @file test_engine_headers_standalone.c
+ * @brief Compile gate verifying consumer, engine SDK, and promoted Advanced-C headers
+ *        build strictly from public include directories without src/ paths.
+ */
+
+#include "test_framework.h"
+#include "nmo.h"
+#include "nmo_engine.h"
+#include "engine/nmo_engine_checkpoint.h"
+#include "engine/nmo_engine_diagnostics.h"
+#include "engine/nmo_engine_host.h"
+#include "engine/sdk/nmo_engine_block.h"
+#include "engine/sdk/nmo_engine_manager_sdk.h"
+#include "core/nmo_allocator_util.h"
+#include "core/nmo_rotation.h"
+#include "platform/nmo_platform.h"
+#include "platform/nmo_threads.h"
+#include "type/nmo_builtin_operations.h"
+#include "type/nmo_parameter_math.h"
+#include "type/nmo_scalar_words.h"
+#ifdef NMO_HAS_CHECKPOINTS
+#include "region/nmo_memory_region_checkpoint.h"
+#endif
+
+TEST(engine_headers_standalone, promoted_headers_and_tier_macros_compile)
+{
+    ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_EXCLUDED, NMO_ALLOCATOR_UTIL_PUBLIC_HEADER_KIND);
+    ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_EXCLUDED, NMO_ROTATION_PUBLIC_HEADER_KIND);
+    ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_EXCLUDED, NMO_PLATFORM_PUBLIC_HEADER_KIND);
+    ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_EXCLUDED, NMO_THREADS_PUBLIC_HEADER_KIND);
+    ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_EXCLUDED, NMO_BUILTIN_OPERATIONS_PUBLIC_HEADER_KIND);
+    ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_EXCLUDED, NMO_PARAMETER_MATH_PUBLIC_HEADER_KIND);
+    ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_EXCLUDED, NMO_SCALAR_WORDS_PUBLIC_HEADER_KIND);
+#ifdef NMO_HAS_CHECKPOINTS
+    ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_EXCLUDED, NMO_MEMORY_REGION_CHECKPOINT_PUBLIC_HEADER_KIND);
+#endif
+
+    const float ident[3][3] = {
+        {1.0f, 0.0f, 0.0f},
+        {0.0f, 1.0f, 0.0f},
+        {0.0f, 0.0f, 1.0f},
+    };
+    float q[4] = {0};
+    nmo_quaternion_from_rotation_rows(ident, q);
+    ASSERT_FLOAT_EQ(1.0f, q[3], 1e-6f);
+    ASSERT_EQ(42u, trunc_low_word(42.9f));
+    ASSERT_FLOAT_EQ(5.0f, nmo_param_add(2.0f, 3.0f), 1e-6f);
+
+    nmo_platform_mutex_t mutex;
+    ASSERT_TRUE(nmo_platform_mutex_init(&mutex));
+    nmo_platform_mutex_lock(&mutex);
+    nmo_platform_mutex_unlock(&mutex);
+    nmo_platform_mutex_destroy(&mutex);
+}
+
+TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_headers_standalone, promoted_headers_and_tier_macros_compile);
+TEST_MAIN_END()

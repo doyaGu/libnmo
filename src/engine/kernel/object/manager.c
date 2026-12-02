@@ -5,7 +5,7 @@
  */
 
 #include "../../engine_internal.h"
-#include "../../../core/allocator_util.h"
+#include "core/nmo_allocator_util.h"
 
 #include <stddef.h>
 #include <stdlib.h>

@@ -2,7 +2,7 @@
 
 #include "blocks.h"
 #include "engine/sdk/nmo_engine_files.h"
-#include "../../../platform/platform.h"
+#include "platform/nmo_platform.h"
 
 /*
  * TT_Debug: with Enable, in debug mode, writes its text to the console and

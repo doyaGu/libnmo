@@ -1,0 +1,32 @@
+/** @file nmo_memory_region_checkpoint.h Two-phase and relative checkpoint image operations. */
+
+#ifndef NMO_MEMORY_REGION_CHECKPOINT_H
+#define NMO_MEMORY_REGION_CHECKPOINT_H
+
+#include "region/nmo_memory_region.h"
+
+#define NMO_MEMORY_REGION_CHECKPOINT_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_EXCLUDED
+#define NMO_MEMORY_REGION_CHECKPOINT_API_TIER NMO_API_TIER_ADVANCED_C
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#ifdef NMO_HAS_CHECKPOINTS
+NMO_API nmo_region_image_t *nmo_memory_region_capture_relative(nmo_memory_region_t *region,
+                                                               const nmo_region_image_t *root);
+NMO_API void nmo_region_image_track_root(nmo_region_image_t *root);
+NMO_API bool nmo_region_image_belongs(const nmo_region_image_t *image, const nmo_memory_region_t *region);
+NMO_API size_t nmo_region_image_bytes(const nmo_region_image_t *image);
+NMO_API size_t nmo_region_image_size(const nmo_region_image_t *image);
+NMO_API bool nmo_region_image_matches(nmo_memory_region_t *region, const nmo_region_image_t *image);
+NMO_API void nmo_memory_region_commit(nmo_memory_region_t *region, const nmo_region_image_t *image,
+                                      const nmo_region_image_t *source);
+NMO_API size_t nmo_memory_region_buffer_bytes(const nmo_memory_region_t *region);
+#endif
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* NMO_MEMORY_REGION_CHECKPOINT_H */

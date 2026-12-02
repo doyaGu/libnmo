@@ -10,7 +10,7 @@
 #include "object/builtin/nmo_texture_schemas.h"
 #include "object/nmo_class_ids.h"
 
-#include "../../../platform/platform.h"
+#include "platform/nmo_platform.h"
 
 #include <stdio.h>
 #include <stdlib.h>

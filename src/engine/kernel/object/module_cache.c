@@ -7,8 +7,8 @@
 #include "../../engine_internal.h"
 
 #ifdef NMO_HAS_CHECKPOINTS
-#include "../../../platform/platform.h"
-#include "../../../platform/threads.h"
+#include "platform/nmo_platform.h"
+#include "platform/nmo_threads.h"
 #include "core/nmo_hash.h"
 #include "document/nmo_document_load.h"
 #include "document/nmo_load_options.h"

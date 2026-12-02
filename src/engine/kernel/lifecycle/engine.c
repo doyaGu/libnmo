@@ -3,11 +3,11 @@
  * @brief Behavior engine lifecycle, queries and tracing.
  */
 
-#include "../../../platform/platform.h"
+#include "platform/nmo_platform.h"
 #include "../../engine_internal.h"
 
 #include "core/nmo_arena.h"
-#include "../../../core/allocator_util.h"
+#include "core/nmo_allocator_util.h"
 
 #include "behavior/nmo_script_model.h"
 #include "engine/nmo_engine_physics.h"

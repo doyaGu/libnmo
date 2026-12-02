@@ -25,7 +25,7 @@
 
 #include "region/nmo_memory_region.h"
 #include "engine/nmo_engine_checkpoint_provider.h"
-#include "../core/allocator_util.h"
+#include "core/nmo_allocator_util.h"
 
 struct nmo_engine {
     /* Must stay at offset 0 for O(1) inline eng_manager_slot_state() reads. */

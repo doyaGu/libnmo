@@ -43,7 +43,7 @@
 #include "object/nmo_ref.h"
 #include "type/nmo_object_guids.h"
 #include "type/nmo_type_query.h"
-#include "../../../core/allocator_util.h"
+#include "core/nmo_allocator_util.h"
 
 #include <ctype.h>
 #include <stdio.h>

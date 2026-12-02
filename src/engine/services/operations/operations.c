@@ -31,8 +31,8 @@
 #include "../../render/lighting/lighting.h"
 #include "../../motion/animation/animation.h"
 #include "../../motion/animation/animation_character.h"
-#include "../../../type/scalar_words.h"
-#include "../../../type/parameter_math.h"
+#include "type/nmo_scalar_words.h"
+#include "type/nmo_parameter_math.h"
 
 #include "engine/nmo_engine_render.h"
 #include "format/nmo_object.h"

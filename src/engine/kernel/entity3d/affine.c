@@ -9,7 +9,7 @@
  * A reflection is kept in the signed principal scales and the rotation is proper.
  */
 #include "transform.h"
-#include "../../../core/rotation.h"
+#include "core/nmo_rotation.h"
 
 #include <math.h>
 #include <string.h>

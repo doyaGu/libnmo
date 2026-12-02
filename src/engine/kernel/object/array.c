@@ -20,7 +20,7 @@
 #include "object/nmo_ref.h"
 #include "type/nmo_object_guids.h"
 #include "type/nmo_type_guids.h"
-#include "../../../core/allocator_util.h"
+#include "core/nmo_allocator_util.h"
 
 #include <math.h>
 #include <stdio.h>

@@ -6,7 +6,7 @@
 #include "../../engine_internal.h"
 #include "type/nmo_type_query.h"
 #include "../../services/operations/operations.h"
-#include "../../../type/builtin_operation_table.h"
+#include "type/nmo_builtin_operations.h"
 
 #include "type/nmo_object_guids.h"
 #include "type/nmo_operations.h"

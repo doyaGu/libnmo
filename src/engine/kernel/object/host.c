@@ -17,7 +17,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "../../../platform/platform.h"
+#include "platform/nmo_platform.h"
 
 nmo_status_t nmo_engine_set_monotonic_clock(nmo_engine_t *engine,
                                             nmo_engine_monotonic_clock_fn clock, void *user)

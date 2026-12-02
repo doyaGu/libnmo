@@ -4,7 +4,7 @@
  */
 
 #include "../../engine_internal.h"
-#include "../../../core/allocator_util.h"
+#include "core/nmo_allocator_util.h"
 
 #include "format/nmo_object.h"
 #include "type/nmo_object_guids.h"

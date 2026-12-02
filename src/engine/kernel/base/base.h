@@ -10,7 +10,7 @@
 #include "core/nmo_hash_table.h"
 #include "core/nmo_math.h"
 #include "core/nmo_utils.h"
-#include "../../../core/allocator_util.h"
+#include "core/nmo_allocator_util.h"
 #include "engine/nmo_engine.h"
 #include "engine/sdk/nmo_engine_block.h"
 

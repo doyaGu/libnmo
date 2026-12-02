@@ -2,7 +2,7 @@
 #include "../../engine_internal.h"
 #include "../graph/block_util.h"
 #include "engine/sdk/nmo_engine_files.h"
-#include "../../../platform/platform.h"
+#include "platform/nmo_platform.h"
 #include "object/nmo_object_enum_defs.h"
 
 #include <stdio.h>

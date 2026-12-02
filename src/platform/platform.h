@@ -16,23 +16,8 @@
 #ifndef NMO_PLATFORM_H
 #define NMO_PLATFORM_H
 
-/* MSVC's C17 front end uses the Windows storage-class spelling. */
-#if defined(_MSC_VER)
-#define NMO_THREAD_LOCAL __declspec(thread)
-#elif defined(__cplusplus)
-#define NMO_THREAD_LOCAL thread_local
-#else
-#define NMO_THREAD_LOCAL _Thread_local
-#endif
-
-#include <stdbool.h>
-#include <stddef.h>
-#include <stdint.h>
-#include <stdio.h>
-
+#include "platform/nmo_platform.h"
 #include "../../include/io/nmo_artifact_fs.h"
-
-bool nmo_platform_is_windows(void);
 
 /* ---- Memory ---- */
 
@@ -40,7 +25,6 @@ bool nmo_platform_is_windows(void);
 void *nmo_platform_aligned_alloc(size_t size, size_t alignment);
 /* Usable allocation sizes for checkpoint accounting. Use the matching allocator family. */
 size_t nmo_platform_aligned_heap_bytes(const void *ptr, size_t requested, size_t alignment);
-size_t nmo_platform_heap_bytes(const void *ptr, size_t requested);
 /* Free what nmo_platform_aligned_alloc() gave; NULL does nothing */
 void nmo_platform_aligned_free(void *ptr);
 
@@ -70,8 +54,6 @@ void nmo_platform_release_pages(void *address, size_t size);
 
 /* ---- Time and processes ---- */
 
-/* Monotonic elapsed time in nanoseconds from an arbitrary epoch. */
-bool nmo_platform_monotonic_ns(uint64_t *out);
 void nmo_platform_sleep_ms(unsigned milliseconds);
 /* A count of ticks in milliseconds */
 double nmo_platform_ticks_to_ms(uint64_t ticks);
@@ -127,8 +109,6 @@ bool nmo_platform_is_separator(char c);
 
 /* ---- Files read whole ---- */
 
-/* fopen with a UTF-8 path */
-FILE *nmo_platform_fopen(const char *path, const char *mode);
 /* fseek and ftell with 64-bit offsets */
 int nmo_platform_seek(FILE *file, int64_t offset, int whence);
 int64_t nmo_platform_tell(FILE *file);

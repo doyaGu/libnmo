@@ -10,7 +10,7 @@
 #include "grid.h"
 #include "../animation/animation_character.h"
 #include "../floor/floor.h"
-#include "../../../core/allocator_util.h"
+#include "core/nmo_allocator_util.h"
 #include "engine/sdk/nmo_engine_grid_path.h"
 
 #include "object/nmo_class_ids.h"

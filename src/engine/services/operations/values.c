@@ -15,9 +15,9 @@
  */
 
 #include "operations_internal.h"
-#include "../../../type/builtin_operation_table.h"
-#include "../../../type/scalar_words.h"
-#include "../../../type/parameter_math.h"
+#include "type/nmo_builtin_operations.h"
+#include "type/nmo_scalar_words.h"
+#include "type/nmo_parameter_math.h"
 
 #include "type/nmo_object_guids.h"
 #include "type/nmo_param_guids.h"

@@ -1,5 +1,5 @@
 /* The engine's owner thread and its trace of events (nmo_engine_set_trace()) */
-#include "../../../platform/platform.h"
+#include "platform/nmo_platform.h"
 #include "../../engine_internal.h"
 
 /* Each live thread has its own address. The engine never dereferences it. */
