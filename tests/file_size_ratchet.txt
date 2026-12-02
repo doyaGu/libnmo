@@ -100,7 +100,6 @@ src/object/object_type_common.c 1669
 src/physics_ivp/physics_ivp.c 1233
 src/render/gl3/render_gl3.c 1360
 src/render/gpu/render_gpu.c 1634
-src/type/builtin_type_values.c 2496
 src/type/operation_registry.c 1175
 src/type/type_registry_enum.c 1411
 src/type/type_registry_struct.c 1374

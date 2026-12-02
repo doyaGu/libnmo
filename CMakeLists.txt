@@ -402,6 +402,8 @@ set(NMO_TYPE_SOURCES
     src/type/type_string.c
     src/type/type_keyboard.c
     src/type/builtin_type_values.c
+    src/type/builtin_type_format.c
+    src/type/builtin_type_parse.c
     src/type/builtin_types.c
     src/type/builtin_operations.c
     src/type/builtin_arithmetic.c
