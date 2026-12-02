@@ -85,6 +85,19 @@ bool nmo_world_hidden(const nmo_world_t *world, nmo_object_id_t id);
    out of memory. */
 nmo_arena_t *nmo_world_arena(nmo_world_t *world, nmo_object_id_t id);
 
+/* ---- the world's own storage (kernel/world/storage.c) ---- */
+typedef struct nmo_world_staged_name {
+    nmo_object_id_t id;
+    char *copy;
+    void *node;
+} nmo_world_staged_name_t;
+
+bool nmo_world_storage_reserve_name_buckets(nmo_world_t *world, uint32_t additional);
+bool nmo_world_storage_stage_name(nmo_world_t *world, nmo_object_id_t id, const char *name,
+                                  nmo_world_staged_name_t *out);
+void nmo_world_storage_commit_name(nmo_world_t *world, nmo_world_staged_name_t *staged);
+void nmo_world_storage_abort_name(nmo_world_t *world, nmo_world_staged_name_t *staged);
+
 /* The world's own storage (kernel/world/storage.c) */
 nmo_status_t nmo_world_storage_open(nmo_world_t *world);
 void nmo_world_storage_destroy(nmo_world_t *world);

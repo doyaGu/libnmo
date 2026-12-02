@@ -270,7 +270,6 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     }
     for (size_t i = 0; i < engine->params.count; i++) {
         eng_param_release_data(engine, &engine->params.data[i]);
-        eng_storage_free(engine->world_allocator, engine->params.data[i].runtime_name);
     }
     for (size_t i = 0; i < engine->blocks.count; i++) {
         nmo_free(engine->host_allocator, engine->blocks.data[i].name);

@@ -301,7 +301,7 @@ TEST(engine_world, a_lookup_by_name_matches_a_walk)
     ASSERT_NOT_NULL(param);
     char saved[256];
     snprintf(saved, sizeof(saved), "%s", nmo_world_name(f.world, param->id));
-    param->runtime_name = eng_storage_strdup(f.engine->world_allocator, "Renamed by a behavior");
+    ASSERT_EQ(NMO_OK, nmo_world_set_name(f.world, param->id, "Renamed by a behavior"));
     ASSERT_EQ(param->id, nmo_engine_object_named(f.engine, "Renamed by a behavior", 0));
     ASSERT_EQ(walked_named(f.engine, saved, 0), nmo_engine_object_named(f.engine, saved, 0));
     ASSERT_NE(param->id, nmo_engine_object_named(f.engine, saved, 0));
@@ -1075,7 +1075,98 @@ TEST(engine_world, no_world_answers_nothing)
     ASSERT_NULL(ids);
 }
 
+TEST(engine_world, effective_name_index_covers_inheritance_hide_renames_deletion_and_checkpoints)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    world_fixture_t f = {0};
+#ifdef NMO_HAS_CHECKPOINTS
+    f.ctx = nmo_context_create(&(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
+    ASSERT_NOT_NULL(f.ctx);
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(f.ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"), NULL, &f.document));
+    ASSERT_EQ(NMO_OK, nmo_engine_create_with_region(f.document, NULL, 64u * 1024u * 1024u, &f.engine));
+    f.world = nmo_engine_world(f.engine);
+    ASSERT_NOT_NULL(f.world);
+#else
+    ASSERT_TRUE(world_fixture_open(&f));
+#endif
+
+    nmo_object_id_t param_id = f.engine->params.count > 0 ? f.engine->params.data[0].id : 0u;
+    int32_t target_node = -1;
+    for (size_t i = 0; i < f.engine->nodes.count; i++) {
+        if (f.engine->nodes.data[i].pin_count > 0) {
+            target_node = (int32_t)i;
+            break;
+        }
+    }
+    ASSERT_TRUE(param_id != 0 && target_node >= 0);
+    const eng_param_t *pin = eng_node_param(f.engine, f.engine->nodes.data[target_node].first_pin,
+                                            f.engine->nodes.data[target_node].pin_count, 0);
+    ASSERT_NOT_NULL(pin);
+    nmo_object_id_t pin_id = pin->id;
+
+    const char *shared = "EffectiveShared";
+    nmo_object_id_t g0 = eng_create_runtime_object(f.engine, NMO_CID_GROUP, shared);
+    nmo_object_id_t e0 = eng_create_runtime_object(f.engine, NMO_CID_3DENTITY, shared);
+    nmo_object_id_t o0 = eng_create_runtime_object(f.engine, NMO_CID_3DOBJECT, shared);
+    ASSERT_TRUE(g0 != 0 && e0 != 0 && o0 != 0);
+
+    ASSERT_EQ(g0, nmo_engine_object_named(f.engine, shared, 0));
+    ASSERT_EQ(g0, nmo_engine_object_named(f.engine, shared, NMO_CID_BEOBJECT));
+    ASSERT_EQ(e0, nmo_engine_object_named(f.engine, shared, NMO_CID_3DENTITY));
+    ASSERT_EQ(o0, nmo_engine_object_named(f.engine, shared, NMO_CID_3DOBJECT));
+
+    ASSERT_EQ(NMO_OK, nmo_world_set_hidden(f.world, g0, true));
+    ASSERT_EQ(e0, nmo_engine_object_named(f.engine, shared, 0));
+    ASSERT_EQ(e0, nmo_engine_object_named(f.engine, shared, NMO_CID_BEOBJECT));
+    ASSERT_EQ(NMO_OK, nmo_world_set_hidden(f.world, g0, false));
+    ASSERT_EQ(g0, nmo_engine_object_named(f.engine, shared, 0));
+
+    const eng_param_t *pin_source = eng_param_real_source(f.engine, (eng_param_t *)pin);
+    nmo_engine_block_t blk = {f.engine, target_node};
+    const char *pin_renamed = "BlockRenamedPin";
+    ASSERT_TRUE(nmo_engine_block_rename_input_sources(&blk, 1u, &pin_renamed));
+    if (pin_source != NULL && pin_source->id < pin_id && nmo_world_has(f.world, pin_source->id)) {
+        ASSERT_EQ(pin_source->id, nmo_engine_object_named(f.engine, pin_renamed, 0));
+    } else {
+        ASSERT_EQ(pin_id, nmo_engine_object_named(f.engine, pin_renamed, 0));
+    }
+    ASSERT_EQ(pin_id, nmo_engine_object_named(f.engine, pin_renamed, NMO_CID_PARAMETERIN));
+
+    ASSERT_EQ(NMO_OK, nmo_world_set_name(f.world, g0, "GroupMoved"));
+    ASSERT_EQ(e0, nmo_engine_object_named(f.engine, shared, 0));
+    ASSERT_EQ(g0, nmo_engine_object_named(f.engine, "GroupMoved", NMO_CID_GROUP));
+    ASSERT_EQ(NMO_OK, nmo_world_set_name(f.world, g0, shared));
+
+    ASSERT_EQ(NMO_OK, nmo_world_set_hidden(f.world, g0, true));
+    ASSERT_EQ(NMO_OK, nmo_world_remove(f.world, g0));
+    ASSERT_EQ(e0, nmo_engine_object_named(f.engine, shared, 0));
+    ASSERT_EQ(0u, nmo_engine_object_named(f.engine, shared, NMO_CID_GROUP));
+
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_region_image_t *snap = nmo_region_image_create(f.engine->runtime_region);
+    ASSERT_NOT_NULL(snap);
+    nmo_object_id_t o1 = eng_create_runtime_object(f.engine, NMO_CID_GROUP, "TempBranchGroup");
+    ASSERT_TRUE(o1 != 0);
+    ASSERT_EQ(o1, nmo_engine_object_named(f.engine, "TempBranchGroup", NMO_CID_GROUP));
+    ASSERT_EQ(NMO_OK, nmo_world_set_name(f.world, e0, "EntityTemp"));
+    ASSERT_EQ(o0, nmo_engine_object_named(f.engine, shared, 0));
+    ASSERT_EQ(NMO_OK, nmo_world_remove(f.world, o0));
+    ASSERT_EQ(0u, nmo_engine_object_named(f.engine, shared, 0));
+
+    ASSERT_EQ(NMO_OK, nmo_memory_region_restore(f.engine->runtime_region, snap));
+    ASSERT_EQ(e0, nmo_engine_object_named(f.engine, shared, 0));
+    ASSERT_EQ(o0, nmo_engine_object_named(f.engine, shared, NMO_CID_3DOBJECT));
+    ASSERT_EQ(0u, nmo_engine_object_named(f.engine, "TempBranchGroup", 0));
+    ASSERT_EQ(0u, nmo_engine_object_named(f.engine, "EntityTemp", 0));
+    ASSERT_EQ(pin_id, nmo_engine_object_named(f.engine, pin_renamed, NMO_CID_PARAMETERIN));
+    nmo_region_image_destroy(snap);
+#endif
+
+    world_fixture_close(&f);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_world, effective_name_index_covers_inheritance_hide_renames_deletion_and_checkpoints);
     REGISTER_TEST(engine_world, exact_class_walks_match_objects_of_class);
     REGISTER_TEST(engine_world, derived_class_walk_concatenates_classes_in_order);
     REGISTER_TEST(engine_world, records_and_layers_match_object_lookups);

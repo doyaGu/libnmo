@@ -511,49 +511,16 @@ const void *eng_object_typed_state(const nmo_engine_t *engine, nmo_object_id_t i
         ? nmo_type_query_object_get_ancestor_state_by_guid(engine->types, object, type) : NULL;
 }
 
-/* A parameter a behavior renamed keeps that name */
-static const char *runtime_name(const nmo_engine_t *engine, nmo_object_id_t id)
-{
-    int32_t param = eng_map_get(&engine->param_map, id);
-    return param >= 0 ? engine->params.data[param].runtime_name : NULL;
-}
-
 const char *eng_walk_object_name(const nmo_engine_t *engine, const nmo_world_iter_t *it, uint32_t i)
 {
-    const char *renamed = runtime_name(engine, it->ids[i]);
-    return renamed != NULL ? renamed : nmo_world_iter_name(it, i);
-}
-
-/* An object goes by its world name unless it is a parameter a behavior renamed */
-static bool not_renamed(void *user, nmo_object_id_t id)
-{
-    return runtime_name(user, id) == NULL;
+    (void)engine;
+    return nmo_world_iter_name(it, i);
 }
 
 nmo_object_id_t eng_object_named(const nmo_engine_t *engine, const char *name, uint32_t class_id)
 {
     if (engine == NULL || engine->ending || name == NULL) return 0;
-    bool renamed = false;
-    for (size_t i = 0; i < engine->params.count && !renamed; i++) {
-        const char *given = engine->params.data[i].runtime_name;
-        renamed = given != NULL && strcmp(given, name) == 0;
-    }
-    if (!renamed) {
-        return nmo_world_named(engine->world, name, class_id, not_renamed, (void *)(uintptr_t)engine);
-    }
-    /* A parameter a behavior renamed goes by `name` (rare): every object's own name, in order */
-    nmo_world_query_desc_t all = {.order = NMO_WORLD_ORDER_ENGINE};
-    nmo_world_iter_t it;
-    nmo_world_query_begin(engine->world, &all, &it);
-    while (nmo_world_query_next(&it)) {
-        for (uint32_t i = 0; i < it.count; i++) {
-            const char *own = eng_walk_object_name(engine, &it, i);
-            if (own == NULL || strcmp(own, name) != 0) continue;
-            nmo_world_row_t row = nmo_world_iter_row(&it, i);
-            if (class_id == 0 || nmo_world_class_is_a(engine->world, row.class_id, class_id)) return it.ids[i];
-        }
-    }
-    return 0;
+    return nmo_world_named(engine->world, name, (nmo_class_id_t)class_id, NULL, NULL);
 }
 
 /* The IDs the module of created objects keeps, after the files loaded before its first object */
@@ -891,8 +858,6 @@ nmo_object_id_t nmo_engine_loaded_object(const nmo_engine_t *engine, int32_t fil
 const char *nmo_engine_object_name(const nmo_engine_t *engine, nmo_object_id_t id)
 {
     if (engine == NULL || engine->ending) return NULL;
-    const char *renamed = runtime_name(engine, id);
-    if (renamed != NULL) return nmo_world_has(engine->world, id) ? renamed : NULL;
     return nmo_world_name(engine->world, id);
 }
 

@@ -1758,7 +1758,60 @@ TEST(world_storage, a_borrowed_array_written_after_a_checkpoint_comes_back)
 }
 #endif
 
+TEST(world_storage, name_index_handles_rehash_duplicates_hide_remove_and_restore)
+{
+    nmo_context_t *ctx = NULL;
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_memory_region_t *region = nmo_memory_region_create(16u * 1024u * 1024u);
+    ASSERT_NOT_NULL(region);
+    nmo_allocator_t *alloc = nmo_memory_region_get_allocator(region);
+#else
+    nmo_allocator_t *alloc = &g_heap;
+#endif
+    nmo_world_t *world = open_world(&ctx, alloc);
+    ASSERT_NOT_NULL(world);
+
+    nmo_object_id_t first = 0;
+    ASSERT_EQ(NMO_OK, nmo_world_reserve(world, 200u, &first));
+    char buf[32];
+    for (nmo_object_id_t i = 0; i < 120u; i++) {
+        snprintf(buf, sizeof(buf), "Obj_%u", i);
+        ASSERT_EQ(NMO_OK, nmo_world_add(world, first + i, (i & 1u) ? NMO_CID_3DENTITY : NMO_CID_GROUP, buf));
+    }
+    /* Out-of-ID-order duplicate insertion must still match lowest ascending ID */
+    ASSERT_EQ(NMO_OK, nmo_world_add(world, first + 150u, NMO_CID_3DENTITY, "DupKey"));
+    ASSERT_EQ(NMO_OK, nmo_world_add(world, first + 140u, NMO_CID_GROUP, "DupKey"));
+    ASSERT_EQ(first + 140u, nmo_world_named(world, "DupKey", 0, NULL, NULL));
+    ASSERT_EQ(first + 150u, nmo_world_named(world, "DupKey", NMO_CID_3DENTITY, NULL, NULL));
+    ASSERT_EQ(first + 77u, nmo_world_named(world, "Obj_77", 0, NULL, NULL));
+
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_region_image_t *snap = nmo_region_image_create(region);
+    ASSERT_NOT_NULL(snap);
+#endif
+    ASSERT_EQ(NMO_OK, nmo_world_set_hidden(world, first + 140u, true));
+    ASSERT_EQ(first + 150u, nmo_world_named(world, "DupKey", 0, NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_world_remove(world, first + 140u));
+    ASSERT_EQ(NMO_OK, nmo_world_set_name(world, first + 150u, "DupMoved"));
+    ASSERT_EQ(0u, nmo_world_named(world, "DupKey", 0, NULL, NULL));
+    ASSERT_EQ(first + 150u, nmo_world_named(world, "DupMoved", 0, NULL, NULL));
+
+#ifdef NMO_HAS_CHECKPOINTS
+    ASSERT_EQ(NMO_OK, nmo_memory_region_restore(region, snap));
+    ASSERT_EQ(first + 140u, nmo_world_named(world, "DupKey", 0, NULL, NULL));
+    ASSERT_EQ(0u, nmo_world_named(world, "DupMoved", 0, NULL, NULL));
+    nmo_region_image_destroy(snap);
+#endif
+
+    nmo_world_destroy(world);
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_memory_region_destroy(region);
+#endif
+    nmo_context_release(ctx);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(world_storage, name_index_handles_rehash_duplicates_hide_remove_and_restore);
     g_heap = nmo_allocator_default();
     REGISTER_TEST(world_storage, ids_stay_in_order_across_windows);
     REGISTER_TEST(world_storage, walks_follow_class_and_engine_order);

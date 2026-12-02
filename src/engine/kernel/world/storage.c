@@ -107,6 +107,16 @@ typedef struct ws_component {
     uint32_t count, capacity;
 } ws_component_t;
 
+typedef struct ws_name_node {
+    struct ws_name_node *next;
+    uint32_t hash;
+    nmo_object_id_t id;
+} ws_name_node_t;
+
+typedef struct ws_name_bucket {
+    ws_name_node_t *head, *tail;
+} ws_name_bucket_t;
+
 typedef struct ws_storage {
     nmo_object_id_t next_id;
     ws_window_t *windows;
@@ -116,6 +126,10 @@ typedef struct ws_storage {
     ws_segment_t **segments;
     uint32_t segment_count, segment_capacity;
     ws_pages_t index;             /* ws_slot_t by ID */
+    ws_name_bucket_t *name_buckets;
+    uint32_t name_bucket_count;
+    uint32_t name_entry_count;
+    ws_name_node_t *free_name_nodes;
     ws_component_t *components;   /* ID: NMO_WORLD_CLASS_LIMIT + index */
     uint32_t component_count, column_component_count;
     uint32_t object_count;
@@ -193,6 +207,119 @@ static void drop_name(const nmo_world_t *world, ws_record_t *record)
     if (record->owns_name) ws_free(world, (char *)record->name);
     record->name = NULL;
     record->owns_name = false;
+}
+
+static uint32_t ws_hash_name(const char *name)
+{
+    uint32_t h = 2166136261u;
+    for (const unsigned char *p = (const unsigned char *)name; *p != 0; p++) {
+        h ^= *p;
+        h *= 16777619u;
+    }
+    return h;
+}
+
+static ws_name_node_t *ws_alloc_name_node(const nmo_world_t *world, ws_storage_t *st)
+{
+    if (st->free_name_nodes != NULL) {
+        ws_name_node_t *node = st->free_name_nodes;
+        st->free_name_nodes = node->next;
+        *node = (ws_name_node_t){0};
+        return node;
+    }
+    return ws_alloc(world, sizeof(ws_name_node_t), _Alignof(ws_name_node_t));
+}
+
+static void ws_free_name_node(ws_storage_t *st, ws_name_node_t *node)
+{
+    if (node == NULL) return;
+    node->next = st->free_name_nodes;
+    st->free_name_nodes = node;
+}
+
+static bool ws_name_reserve(const nmo_world_t *world, ws_storage_t *st, uint32_t additional)
+{
+    if (additional == 0) return true;
+    if (additional > UINT32_MAX - st->name_entry_count) return false;
+    uint32_t total = st->name_entry_count + additional;
+    uint32_t cap = st->name_bucket_count;
+    if (cap != 0 && total <= cap - (cap >> 2)) return true;
+    uint32_t new_cap = cap != 0 ? cap : 64u;
+    while (total > new_cap - (new_cap >> 2)) {
+        if (new_cap > UINT32_MAX / 2u) return false;
+        new_cap *= 2u;
+    }
+    ws_name_bucket_t *buckets = ws_alloc(world, sizeof(*buckets) * new_cap, _Alignof(ws_name_bucket_t));
+    if (buckets == NULL) return false;
+    uint32_t mask = new_cap - 1u;
+    for (uint32_t b = 0; b < st->name_bucket_count; b++) {
+        ws_name_node_t *node = st->name_buckets[b].head;
+        while (node != NULL) {
+            ws_name_node_t *next = node->next;
+            node->next = NULL;
+            ws_name_bucket_t *dst = &buckets[node->hash & mask];
+            if (dst->tail != NULL) dst->tail->next = node;
+            else dst->head = node;
+            dst->tail = node;
+            node = next;
+        }
+    }
+    ws_free(world, st->name_buckets);
+    st->name_buckets = buckets;
+    st->name_bucket_count = new_cap;
+    return true;
+}
+
+static void ws_name_insert(ws_storage_t *st, ws_name_node_t *node, nmo_object_id_t id, uint32_t hash)
+{
+    ws_name_bucket_t *bucket = &st->name_buckets[hash & (st->name_bucket_count - 1u)];
+    node->id = id;
+    node->hash = hash;
+    node->next = NULL;
+    if (bucket->tail == NULL) {
+        bucket->head = bucket->tail = node;
+        st->name_entry_count++;
+        return;
+    }
+    if (id > bucket->tail->id) {
+        bucket->tail->next = node;
+        bucket->tail = node;
+        st->name_entry_count++;
+        return;
+    }
+    ws_name_node_t *prev = NULL, *cur = bucket->head;
+    while (cur != NULL && cur->id < id) {
+        prev = cur;
+        cur = cur->next;
+    }
+    if (cur != NULL && cur->id == id) {
+        cur->hash = hash;
+        ws_free_name_node(st, node);
+        return;
+    }
+    node->next = cur;
+    if (prev != NULL) prev->next = node;
+    else bucket->head = node;
+    if (cur == NULL) bucket->tail = node;
+    st->name_entry_count++;
+}
+
+static void ws_name_remove(ws_storage_t *st, nmo_object_id_t id, const char *name)
+{
+    if (name == NULL || st->name_bucket_count == 0) return;
+    uint32_t hash = ws_hash_name(name);
+    ws_name_bucket_t *bucket = &st->name_buckets[hash & (st->name_bucket_count - 1u)];
+    ws_name_node_t *prev = NULL, *cur = bucket->head;
+    while (cur != NULL && cur->id < id) {
+        prev = cur;
+        cur = cur->next;
+    }
+    if (cur == NULL || cur->id != id) return;
+    if (prev != NULL) prev->next = cur->next;
+    else bucket->head = cur->next;
+    if (bucket->tail == cur) bucket->tail = prev;
+    st->name_entry_count--;
+    ws_free_name_node(st, cur);
 }
 
 static uint32_t align_of(uint32_t align)
@@ -762,18 +889,29 @@ static nmo_status_t add_row(nmo_world_t *world, nmo_object_id_t id, nmo_class_id
     /* Everything that can fail first; a failure takes back what it made */
     ws_slot_t *slot = page_make(world, &st->index, sizeof(ws_slot_t), _Alignof(ws_slot_t), id);
     char *copy = borrowed ? NULL : ws_strdup(world, name);
+    ws_name_node_t *name_node = NULL;
+    if (name != NULL) {
+        if (!ws_name_reserve(world, st, 1u) ||
+            (name_node = ws_alloc_name_node(world, st)) == NULL) {
+            ws_free(world, copy);
+            return NMO_ERR_NOMEM;
+        }
+    }
     if (slot == NULL || (!borrowed && name != NULL && copy == NULL)) {
+        ws_free_name_node(st, name_node);
         ws_free(world, copy);
         return NMO_ERR_NOMEM;
     }
     ws_table_t *table = table_of_class(st, class_id);
     bool made_table = table == NULL, made_segment = false;
     if (made_table && (table = make_table(world, st, class_id)) == NULL) {
+        ws_free_name_node(st, name_node);
         ws_free(world, copy);
         return NMO_ERR_NOMEM;
     }
     uint32_t segment_at = segment_index_for(world, st, table, window, loaded, &made_segment);
     if (segment_at == WS_MIXED) {
+        ws_free_name_node(st, name_node);
         ws_free(world, copy);
         return NMO_ERR_INVALID_STATE;
     }
@@ -781,6 +919,7 @@ static nmo_status_t add_row(nmo_world_t *world, nmo_object_id_t id, nmo_class_id
     if (segment == NULL || !reserve_rows(world, segment, segment->count + 1u)) {
         if (made_segment) drop_segment(world, st, segment_at);
         if (made_table) drop_table(world, st, table);
+        ws_free_name_node(st, name_node);
         ws_free(world, copy);
         return NMO_ERR_NOMEM;
     }
@@ -789,6 +928,7 @@ static nmo_status_t add_row(nmo_world_t *world, nmo_object_id_t id, nmo_class_id
     segment->ids[row] = id;
     segment->records[row] = borrowed ? (ws_record_t){.name = name}
                                      : (ws_record_t){.name = copy, .owns_name = copy != NULL};
+    if (name_node != NULL) ws_name_insert(st, name_node, id, ws_hash_name(name));
     bit_set(segment->live, row, true);
     for (uint32_t c = 0; c < table->column_count; c++) {
         if (has_column(segment, c)) memset(cell(segment, c, row), 0, table->strides[c]);
@@ -823,6 +963,7 @@ nmo_status_t nmo_world_storage_remove(nmo_world_t *world, nmo_object_id_t id)
             component->kind == NMO_COMPONENT_SPARSE ? sparse_entry(component, id) : NULL;
         if (entry != NULL) sparse_take(world, st, component, entry, id);
     }
+    if (segment->records[row].name != NULL) ws_name_remove(st, id, segment->records[row].name);
     drop_name(world, &segment->records[row]);
     segment->records[row] = (ws_record_t){0};
     bit_set(segment->live, row, false);
@@ -988,10 +1129,13 @@ static nmo_status_t presize_load(nmo_world_t *world, ws_storage_t *st, nmo_objec
     const ws_window_t *window = window_of(st, first);
     if (window == NULL) return NMO_ERR_OUT_OF_BOUNDS;
     uint32_t per_class[NMO_WORLD_CLASS_LIMIT] = {0};
+    uint32_t named = 0u;
     for (size_t i = 0; i < count; i++) {
         nmo_class_id_t class_id = objects[i]->class_id;
         if (class_id < NMO_WORLD_CLASS_LIMIT) per_class[class_id]++;
+        if (nmo_object_get_name(objects[i]) != NULL) named++;
     }
+    if (named != 0u && !ws_name_reserve(world, st, named)) return NMO_ERR_NOMEM;
     for (nmo_class_id_t class_id = 0; class_id < NMO_WORLD_CLASS_LIMIT; class_id++) {
         if (per_class[class_id] == 0) continue;
         ws_table_t *table = table_of_class(st, class_id);
@@ -1106,22 +1250,27 @@ const char *nmo_world_storage_name(const nmo_world_t *world, nmo_object_id_t id)
     return record != NULL ? record->name : NULL;
 }
 
-/* Every object in ID order */
+/* O(1) bucket probe + O(k) same-name candidates in ascending engine ID order */
 nmo_object_id_t nmo_world_storage_named(const nmo_world_t *world, const char *name,
                                         nmo_class_id_t class_id, nmo_world_keep_fn keep, void *user)
 {
-    nmo_world_iter_t it = {.world = world, .desc = {.order = NMO_WORLD_ORDER_ENGINE}};
-    while (nmo_world_storage_query_next(&it)) {
-        for (uint32_t i = 0; i < it.count; i++) {
-            const char *stored = nmo_world_storage_name(world, it.ids[i]);
-            if (stored == NULL || strcmp(stored, name) != 0) continue;
-            if ((class_id == 0 || nmo_world_class_is_a(world, it.row.class_id, class_id)) &&
-                (keep == NULL || keep(user, it.ids[i]))) {
-                return it.ids[i];
-            }
+    const ws_storage_t *st = storage_of(world);
+    if (st->name_bucket_count == 0 || st->name_entry_count == 0) return 0u;
+    uint32_t hash = ws_hash_name(name);
+    for (const ws_name_node_t *node = st->name_buckets[hash & (st->name_bucket_count - 1u)].head;
+         node != NULL; node = node->next) {
+        if (node->hash != hash) continue;
+        const ws_slot_t *slot = slot_of(st, node->id);
+        if (slot == NULL) continue;
+        const ws_segment_t *segment = segment_of(st, slot);
+        const char *stored = segment->records[slot->row].name;
+        if (stored == NULL || strcmp(stored, name) != 0) continue;
+        if ((class_id == 0 || nmo_world_class_is_a(world, segment->table->class_id, class_id)) &&
+            (keep == NULL || keep(user, node->id))) {
+            return node->id;
         }
     }
-    return 0;
+    return 0u;
 }
 
 static void *storage_get_slot(const nmo_world_t *world, const ws_storage_t *st,
@@ -1200,14 +1349,73 @@ nmo_arena_t *nmo_world_storage_arena(nmo_world_t *world, nmo_object_id_t id)
     return slot_of(st, id) != NULL && ensure_arena(world, st) == NMO_OK ? st->arena : NULL;
 }
 
+bool nmo_world_storage_reserve_name_buckets(nmo_world_t *world, uint32_t additional)
+{
+    return world != NULL && world->impl != NULL && ws_name_reserve(world, storage_of(world), additional);
+}
+
+bool nmo_world_storage_stage_name(nmo_world_t *world, nmo_object_id_t id, const char *name,
+                                  nmo_world_staged_name_t *out)
+{
+    if (out == NULL) return false;
+    *out = (nmo_world_staged_name_t){.id = id};
+    if (world == NULL || world->impl == NULL) return false;
+    ws_storage_t *st = storage_of(world);
+    if (name == NULL) return true;
+    char *copy = ws_strdup(world, name);
+    ws_name_node_t *node = NULL;
+    if (copy == NULL || !ws_name_reserve(world, st, 1u) ||
+        (node = ws_alloc_name_node(world, st)) == NULL) {
+        ws_free(world, copy);
+        ws_free_name_node(st, node);
+        return false;
+    }
+    out->copy = copy;
+    out->node = node;
+    return true;
+}
+
+void nmo_world_storage_commit_name(nmo_world_t *world, nmo_world_staged_name_t *staged)
+{
+    if (staged == NULL || staged->id == 0) return;
+    ws_storage_t *st = storage_of(world);
+    ws_record_t *record = record_of(st, staged->id);
+    if (record == NULL) {
+        ws_free(world, staged->copy);
+        ws_free_name_node(st, (ws_name_node_t *)staged->node);
+        *staged = (nmo_world_staged_name_t){0};
+        return;
+    }
+    if (record->name != NULL) ws_name_remove(st, staged->id, record->name);
+    drop_name(world, record);
+    record->name = staged->copy;
+    record->owns_name = staged->copy != NULL;
+    if (staged->copy != NULL) {
+        ws_name_insert(st, (ws_name_node_t *)staged->node, staged->id, ws_hash_name(staged->copy));
+    } else {
+        ws_free_name_node(st, (ws_name_node_t *)staged->node);
+    }
+    *staged = (nmo_world_staged_name_t){0};
+}
+
+void nmo_world_storage_abort_name(nmo_world_t *world, nmo_world_staged_name_t *staged)
+{
+    if (staged == NULL) return;
+    if (world != NULL && world->impl != NULL) {
+        ws_free(world, staged->copy);
+        ws_free_name_node(storage_of(world), (ws_name_node_t *)staged->node);
+    }
+    *staged = (nmo_world_staged_name_t){0};
+}
+
 nmo_status_t nmo_world_storage_set_name(nmo_world_t *world, nmo_object_id_t id, const char *name)
 {
-    ws_record_t *record = record_of(storage_of(world), id);
+    ws_storage_t *st = storage_of(world);
+    ws_record_t *record = record_of(st, id);
     if (record == NULL) return NMO_ERR_NOT_FOUND;
-    char *copy = ws_strdup(world, name);
-    if (name != NULL && copy == NULL) return NMO_ERR_NOMEM;
-    drop_name(world, record);
-    *record = (ws_record_t){.name = copy, .flags = record->flags, .owns_name = copy != NULL};
+    nmo_world_staged_name_t staged = {0};
+    if (!nmo_world_storage_stage_name(world, id, name, &staged)) return NMO_ERR_NOMEM;
+    nmo_world_storage_commit_name(world, &staged);
     return NMO_OK;
 }
 
@@ -1358,6 +1566,20 @@ void nmo_world_storage_destroy(nmo_world_t *world)
         ws_free(world, component->classes);
     }
     if (st->arena != NULL) nmo_arena_destroy(st->arena);
+    for (uint32_t b = 0; b < st->name_bucket_count; b++) {
+        ws_name_node_t *node = st->name_buckets[b].head;
+        while (node != NULL) {
+            ws_name_node_t *next = node->next;
+            ws_free(world, node);
+            node = next;
+        }
+    }
+    while (st->free_name_nodes != NULL) {
+        ws_name_node_t *next = st->free_name_nodes->next;
+        ws_free(world, st->free_name_nodes);
+        st->free_name_nodes = next;
+    }
+    ws_free(world, st->name_buckets);
     ws_free(world, st->components);
     ws_free(world, st->segments);
     ws_free(world, st->tables);

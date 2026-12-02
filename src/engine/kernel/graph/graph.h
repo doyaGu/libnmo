@@ -36,7 +36,6 @@ typedef struct eng_param {
     eng_param_kind_t kind;
     nmo_guid_t type;
     const nmo_type_descriptor_t *type_desc;
-    char *runtime_name;         /* a parameter renamed by a behavior callback */
     eng_value_t value;          /* read and write it through eng_param_value() */
     struct eng_array_shortcut_copy *deletion_shortcuts;
     int32_t source;             /* input: the parameter it reads, an input when shared */
