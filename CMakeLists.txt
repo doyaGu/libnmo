@@ -399,6 +399,7 @@ set(NMO_TYPE_SOURCES
     src/type/type_registry_enum.c
     src/type/type_registry_enum_values.c
     src/type/type_registry_struct.c
+    src/type/type_registry_struct_builder.c
     src/type/type_registry_struct_values.c
     src/type/type_string.c
     src/type/type_keyboard.c
