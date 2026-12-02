@@ -17,6 +17,8 @@
 
 #define GUID_PHYSICALIZE NMO_GUID(0x7522370e, 0x37ec15ec)
 #define GUID_GLOBALS NMO_GUID(0x72af347c, 0x03da71e1)
+#define GUID_HINGE NMO_GUID(0x41cd3653, 0x0de60c1d)
+#define GUID_SPRING NMO_GUID(0x24a06a3a, 0x07100fce)
 #define GUID_BALL_JOINT NMO_GUID(0x5e624f0a, 0x35160450)
 #define GUID_FORCE NMO_GUID(0x56e20c57, 0x0b926068)
 #define GUID_IMPULSE NMO_GUID(0x0c7e39bb, 0x16db20d5)
@@ -27,6 +29,7 @@
 #define GUID_COLL_DETECTION NMO_GUID(0x7435488d, 0x201d1188)
 #define GUID_CONTINUOUS_CONTACT NMO_GUID(0x199e4cf1, 0x545a78fe)
 #define GUID_NOP NMO_GUID(0x302561c4, 0x0d282980)
+#define GUID_WAIT_MESSAGE NMO_GUID(0x4587ffee, 0x4587ffdd)
 
 /* A 3D object at (x, y, z) whose mesh is a box of half sizes `hx, hy, hz` */
 static nmo_object_id_t box(engine_fixture_t *f, const char *name, float x, float y, float z,
@@ -1318,6 +1321,318 @@ TEST(physics_ivp, shared_module_cache_dedups_renames_and_rolls_back)
     fixture_end(&source);
     ASSERT_EQ(0, remove(path));
 }
+
+static bool find_ivp_body(const nmo_physics_ivp_t *physics, nmo_object_id_t entity,
+                          nmo_physics_ivp_body_state_t *out)
+{
+    for (size_t i = 0; i < nmo_physics_ivp_body_count(physics); ++i) {
+        if (nmo_physics_ivp_body_state_at(physics, i, out) && out->entity == entity) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void assert_engine_diag_eq(const nmo_engine_diagnostic_summary_t *a,
+                                  const nmo_engine_diagnostic_summary_t *b)
+{
+    ASSERT_EQ(a->time_bits, b->time_bits);
+    ASSERT_EQ(a->random_state, b->random_state);
+    ASSERT_EQ(a->next_engine_id, b->next_engine_id);
+    ASSERT_EQ(a->live_object_count, b->live_object_count);
+    ASSERT_EQ(a->pending_message_count, b->pending_message_count);
+    ASSERT_EQ(a->pending_message_hash, b->pending_message_hash);
+    ASSERT_EQ(a->received_message_count, b->received_message_count);
+    ASSERT_EQ(a->received_message_hash, b->received_message_hash);
+    ASSERT_EQ(a->delayed_link_count, b->delayed_link_count);
+    ASSERT_EQ(a->delayed_link_hash, b->delayed_link_hash);
+    ASSERT_EQ(a->wait_count, b->wait_count);
+    ASSERT_EQ(a->wait_hash, b->wait_hash);
+    ASSERT_EQ(a->active_script_count, b->active_script_count);
+    ASSERT_EQ(a->active_behavior_count, b->active_behavior_count);
+    ASSERT_EQ(a->joint_count, b->joint_count);
+}
+
+static void assert_ivp_diag_eq(const nmo_physics_ivp_diagnostic_t *a,
+                               const nmo_physics_ivp_diagnostic_t *b)
+{
+    ASSERT_EQ(a->time_bits, b->time_bits);
+    ASSERT_EQ(a->next_psi_time_bits, b->next_psi_time_bits);
+    ASSERT_EQ(a->movement_check_countdown, b->movement_check_countdown);
+    ASSERT_EQ(a->joint_count, b->joint_count);
+    ASSERT_EQ(a->liquid_count, b->liquid_count);
+    ASSERT_EQ(a->has_env, b->has_env);
+}
+
+static void assert_ivp_body_eq(const nmo_physics_ivp_body_state_t *a,
+                               const nmo_physics_ivp_body_state_t *b)
+{
+    ASSERT_EQ(a->entity, b->entity);
+    ASSERT_EQ(a->present, b->present);
+    ASSERT_EQ(a->fixed, b->fixed);
+    ASSERT_EQ(a->movement, b->movement);
+    ASSERT_MEM_EQ(a->position, b->position, sizeof(a->position));
+    ASSERT_MEM_EQ(a->orientation, b->orientation, sizeof(a->orientation));
+    ASSERT_MEM_EQ(a->velocity, b->velocity, sizeof(a->velocity));
+    ASSERT_MEM_EQ(a->angular_velocity, b->angular_velocity, sizeof(a->angular_velocity));
+}
+
+TEST(physics_ivp, restoring_springs_and_hinge_constraints_replays_exact_motion)
+{
+    static const char *const msg_names[] = {"OnClick", "Cut"};
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    f.region_capacity = 4u * 1024u * 1024u;
+    fixture_install_messages(&f, msg_names, 2);
+
+    nmo_object_id_t anchor = box(&f, "Anchor", 0.0f, 10.0f, 0.0f, 0.5f, 0.5f, 0.5f);
+    nmo_object_id_t axis = box(&f, "HingeAxis", 0.0f, 10.0f, 0.0f, 0.1f, 0.1f, 0.1f);
+    nmo_object_id_t pendulum = box(&f, "Pendulum", 2.0f, 10.0f, 0.0f, 0.4f, 0.4f, 0.4f);
+    nmo_object_id_t spring_bob = box(&f, "SpringBob", 0.0f, 6.0f, 0.0f, 0.4f, 0.4f, 0.4f);
+    ASSERT_TRUE(anchor != 0 && axis != 0 && pendulum != 0 && spring_bob != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    ASSERT_TRUE(physicalize(&f, anchor, true, "Anchor") != 0);
+    ASSERT_TRUE(physicalize(&f, pendulum, false, "Pendulum") != 0);
+    ASSERT_TRUE(physicalize(&f, spring_bob, false, "SpringBob") != 0);
+
+    nmo_object_id_t hinge = fixture_block(&f, GUID_HINGE, "Hinge");
+    ASSERT_TRUE(hinge != 0 && fixture_target(&f, hinge) != 0);
+    fixture_input_int(&f, fixture_target(&f, hinge), (int32_t)anchor);
+    fixture_input_int(&f, BLOCK_PIN(&f, hinge, 0), (int32_t)pendulum);
+    fixture_input_int(&f, BLOCK_PIN(&f, hinge, 1), (int32_t)axis);
+    fixture_input_int(&f, BLOCK_PIN(&f, hinge, 2), 1);
+    const float lo = -60.0f, hi = 60.0f;
+    fixture_input_value(&f, BLOCK_PIN(&f, hinge, 3), &lo, sizeof(lo));
+    fixture_input_value(&f, BLOCK_PIN(&f, hinge, 4), &hi, sizeof(hi));
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, hinge, 0), 0);
+
+    nmo_object_id_t spring = fixture_block(&f, GUID_SPRING, "Spring");
+    ASSERT_TRUE(spring != 0 && fixture_target(&f, spring) != 0);
+    const float zero3[3] = {0.0f, 0.0f, 0.0f};
+    const float rest_len = 2.0f, stiffness = 25.0f, damp = 0.5f, gdamp = 0.1f;
+    fixture_input_int(&f, fixture_target(&f, spring), (int32_t)anchor);
+    fixture_input_int(&f, BLOCK_PIN(&f, spring, 0), (int32_t)spring_bob);
+    fixture_input_value(&f, BLOCK_PIN(&f, spring, 1), zero3, sizeof(zero3));
+    fixture_input_int(&f, BLOCK_PIN(&f, spring, 2), (int32_t)anchor);
+    fixture_input_value(&f, BLOCK_PIN(&f, spring, 3), zero3, sizeof(zero3));
+    fixture_input_int(&f, BLOCK_PIN(&f, spring, 4), (int32_t)spring_bob);
+    fixture_input_value(&f, BLOCK_PIN(&f, spring, 5), &rest_len, sizeof(rest_len));
+    fixture_input_value(&f, BLOCK_PIN(&f, spring, 6), &stiffness, sizeof(stiffness));
+    fixture_input_value(&f, BLOCK_PIN(&f, spring, 7), &damp, sizeof(damp));
+    fixture_input_value(&f, BLOCK_PIN(&f, spring, 8), &gdamp, sizeof(gdamp));
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, spring, 0), 0);
+
+    /* Message 1 ("Cut") tears down both constraints inside the destructive branch. */
+    nmo_object_id_t wait_cut = fixture_block(&f, GUID_WAIT_MESSAGE, "Wait Cut");
+    ASSERT_TRUE(wait_cut != 0);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, wait_cut, 0), 0);
+    fixture_input_int(&f, BLOCK_PIN(&f, wait_cut, 0), 1);
+    if (fixture_target(&f, wait_cut) != 0) {
+        fixture_input_int(&f, fixture_target(&f, wait_cut), (int32_t)f.owner_id);
+    }
+    fixture_link(&f, BLOCK_OUT(&f, wait_cut, 0), BLOCK_IN(&f, hinge, 1), 0);
+    fixture_link(&f, BLOCK_OUT(&f, wait_cut, 0), BLOCK_IN(&f, spring, 1), 0);
+    fixture_commit(&f, NULL);
+
+    nmo_physics_ivp_t *physics = NULL;
+    ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(f.engine, &physics));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    for (int frame = 0; frame < 20; ++frame) {
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1000.0f / 60.0f));
+    }
+    nmo_engine_diagnostic_summary_t mid_eng;
+    nmo_physics_ivp_diagnostic_t mid_ivp;
+    ASSERT_TRUE(nmo_engine_diagnostic_summary(f.engine, &mid_eng));
+    ASSERT_TRUE(nmo_physics_ivp_diagnostic(physics, &mid_ivp));
+    ASSERT_EQ(2u, mid_eng.joint_count);
+    ASSERT_EQ(2u, mid_ivp.joint_count);
+
+    nmo_engine_checkpoint_t *mid = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(
+        f.engine, NMO_ENGINE_CHECKPOINT_HOST_MANAGED, &mid));
+    ASSERT_NOT_NULL(mid);
+
+    enum { replay_frames = 45 };
+    nmo_physics_ivp_body_state_t baseline[replay_frames][2];
+    const nmo_object_id_t tracked[2] = {pendulum, spring_bob};
+    for (int pass = 0; pass < 3; ++pass) {
+        if (pass > 0) {
+            ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, mid));
+            nmo_engine_diagnostic_summary_t cur_eng;
+            nmo_physics_ivp_diagnostic_t cur_ivp;
+            ASSERT_TRUE(nmo_engine_diagnostic_summary(f.engine, &cur_eng));
+            ASSERT_TRUE(nmo_physics_ivp_diagnostic(physics, &cur_ivp));
+            assert_engine_diag_eq(&mid_eng, &cur_eng);
+            assert_ivp_diag_eq(&mid_ivp, &cur_ivp);
+        }
+        if (pass == 1) {
+            /* Destructive branch: cut both hinge and spring and let both crates fall freely. */
+            ASSERT_EQ(NMO_OK, nmo_engine_send_message(f.engine, 1, f.owner_id, 0));
+            for (int frame = 0; frame < 30; ++frame) {
+                ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1000.0f / 60.0f));
+            }
+            nmo_physics_ivp_diagnostic_t cut_ivp;
+            ASSERT_TRUE(nmo_physics_ivp_diagnostic(physics, &cut_ivp));
+            ASSERT_EQ(0u, cut_ivp.joint_count);
+            continue;
+        }
+        for (int frame = 0; frame < replay_frames; ++frame) {
+            ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1000.0f / 60.0f));
+            for (int b = 0; b < 2; ++b) {
+                nmo_physics_ivp_body_state_t st;
+                ASSERT_TRUE(find_ivp_body(physics, tracked[b], &st));
+                if (pass == 0) {
+                    baseline[frame][b] = st;
+                } else {
+                    assert_ivp_body_eq(&baseline[frame][b], &st);
+                }
+            }
+        }
+    }
+    /* Confirm both constrained bodies actually moved during the replayed window. */
+    ASSERT_TRUE(memcmp(baseline[0][0].position, baseline[replay_frames - 1][0].position,
+                       sizeof(baseline[0][0].position)) != 0);
+    ASSERT_TRUE(memcmp(baseline[0][1].position, baseline[replay_frames - 1][1].position,
+                       sizeof(baseline[0][1].position)) != 0);
+
+    nmo_engine_checkpoint_destroy(mid);
+    nmo_physics_ivp_detach(physics);
+    fixture_end(&f);
+}
+
+TEST(physics_ivp, restoring_buoyancy_and_sleeping_body_wake_edge_replays_exact_motion)
+{
+    static const char *const msg_names[] = {"OnClick", "WakeSleeper"};
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    f.region_capacity = 4u * 1024u * 1024u;
+    fixture_install_messages(&f, msg_names, 2);
+
+    /* Buoyancy pool + bobbing crate around x=0, plus isolated floor + resting crate at x=30. */
+    nmo_object_id_t pool = box(&f, "Pool", 0.0f, -5.0f, 0.0f, 8.0f, 5.0f, 8.0f);
+    nmo_object_id_t floater = box(&f, "Floater", 0.0f, 2.0f, 0.0f, 0.5f, 0.5f, 0.5f);
+    nmo_object_id_t p0 = box(&f, "P0", 0.0f, 0.0f, 0.0f, 0.1f, 0.1f, 0.1f);
+    nmo_object_id_t p1 = box(&f, "P1", 0.0f, 0.0f, 1.0f, 0.1f, 0.1f, 0.1f);
+    nmo_object_id_t p2 = box(&f, "P2", 1.0f, 0.0f, 0.0f, 0.1f, 0.1f, 0.1f);
+    nmo_object_id_t floor = box(&f, "RestFloor", 30.0f, 0.0f, 0.0f, 5.0f, 0.5f, 5.0f);
+    nmo_object_id_t sleeper = box(&f, "Sleeper", 30.0f, 1.01f, 0.0f, 0.5f, 0.5f, 0.5f);
+    ASSERT_TRUE(pool != 0 && floater != 0 && p0 != 0 && p1 != 0 && p2 != 0 &&
+                floor != 0 && sleeper != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    ASSERT_TRUE(physicalize(&f, pool, true, "Pool") != 0);
+    nmo_object_id_t floater_blk = physicalize(&f, floater, false, "Floater");
+    ASSERT_TRUE(floater_blk != 0);
+    const float float_mass = 100.0f;
+    fixture_input_value(&f, BLOCK_PIN(&f, floater_blk, 3), &float_mass, sizeof(float_mass));
+    ASSERT_TRUE(physicalize(&f, floor, true, "RestFloor") != 0);
+    ASSERT_TRUE(physicalize(&f, sleeper, false, "Sleeper") != 0);
+
+    nmo_object_id_t buoyancy = fixture_block(&f, GUID_BUOYANCY, "Buoyancy");
+    ASSERT_TRUE(buoyancy != 0 && fixture_target(&f, buoyancy) != 0);
+    fixture_input_int(&f, fixture_target(&f, buoyancy), (int32_t)pool);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, buoyancy, 0), 0);
+    const nmo_object_id_t pts[5] = {p0, p1, p2, p0, p2};
+    for (size_t i = 0; i < 5; ++i) {
+        fixture_input_int(&f, BLOCK_PIN(&f, buoyancy, i), (int32_t)pts[i]);
+    }
+    const float still = 0.0f;
+    fixture_input_value(&f, BLOCK_PIN(&f, buoyancy, 5), &still, sizeof(still));
+
+    nmo_object_id_t wait_wake = fixture_block(&f, GUID_WAIT_MESSAGE, "Wait Wake");
+    nmo_object_id_t impulse = fixture_block(&f, GUID_IMPULSE, "Wake Push");
+    ASSERT_TRUE(wait_wake != 0 && impulse != 0 && fixture_target(&f, impulse) != 0);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, wait_wake, 0), 0);
+    fixture_input_int(&f, BLOCK_PIN(&f, wait_wake, 0), 1);
+    if (fixture_target(&f, wait_wake) != 0) {
+        fixture_input_int(&f, fixture_target(&f, wait_wake), (int32_t)f.owner_id);
+    }
+    fixture_input_int(&f, fixture_target(&f, impulse), (int32_t)sleeper);
+    const float origin3[3] = {0.0f, 0.0f, 0.0f};
+    const float dir3[3] = {1.0f, 0.2f, 0.0f};
+    const float mag = 12.0f;
+    fixture_input_value(&f, BLOCK_PIN(&f, impulse, 0), origin3, sizeof(origin3));
+    fixture_input_int(&f, BLOCK_PIN(&f, impulse, 1), (int32_t)sleeper);
+    fixture_input_value(&f, BLOCK_PIN(&f, impulse, 2), dir3, sizeof(dir3));
+    fixture_input_value(&f, BLOCK_PIN(&f, impulse, 4), &mag, sizeof(mag));
+    fixture_link(&f, BLOCK_OUT(&f, wait_wake, 0), BLOCK_IN(&f, impulse, 0), 0);
+    fixture_commit(&f, NULL);
+
+    nmo_physics_ivp_t *physics = NULL;
+    ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(f.engine, &physics));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+
+    /* Advance until Sleeper settles into IVP_MT_NOT_SIM (0x08) while Floater bobs in water. */
+    bool asleep = false;
+    for (int frame = 0; frame < 360; ++frame) {
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1000.0f / 60.0f));
+        nmo_physics_ivp_body_state_t st;
+        if (find_ivp_body(physics, sleeper, &st) && st.movement >= 0x08u) {
+            asleep = true;
+            break;
+        }
+    }
+    ASSERT_TRUE(asleep);
+
+    nmo_physics_ivp_diagnostic_t mid_ivp;
+    ASSERT_TRUE(nmo_physics_ivp_diagnostic(physics, &mid_ivp));
+    ASSERT_EQ(1u, mid_ivp.liquid_count);
+    nmo_engine_checkpoint_t *mid = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(
+        f.engine, NMO_ENGINE_CHECKPOINT_HOST_MANAGED, &mid));
+    ASSERT_NOT_NULL(mid);
+
+    enum { sleep_wait = 10, wake_frames = 40, total_frames = sleep_wait + wake_frames };
+    nmo_physics_ivp_body_state_t baseline[total_frames][2];
+    const nmo_object_id_t tracked[2] = {floater, sleeper};
+    for (int pass = 0; pass < 3; ++pass) {
+        if (pass > 0) {
+            ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, mid));
+            nmo_physics_ivp_diagnostic_t cur_ivp;
+            ASSERT_TRUE(nmo_physics_ivp_diagnostic(physics, &cur_ivp));
+            assert_ivp_diag_eq(&mid_ivp, &cur_ivp);
+            nmo_physics_ivp_body_state_t restored_sleeper;
+            ASSERT_TRUE(find_ivp_body(physics, sleeper, &restored_sleeper));
+            ASSERT_TRUE(restored_sleeper.movement >= 0x08u);
+        }
+        if (pass == 1) {
+            /* Destructive branch: wake Sleeper immediately and push it away. */
+            ASSERT_EQ(NMO_OK, nmo_engine_send_message(f.engine, 1, f.owner_id, 0));
+            for (int frame = 0; frame < 35; ++frame) {
+                ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1000.0f / 60.0f));
+            }
+            nmo_physics_ivp_body_state_t moved;
+            ASSERT_TRUE(find_ivp_body(physics, sleeper, &moved));
+            ASSERT_TRUE(moved.position[0] > 30.5);
+            continue;
+        }
+        for (int frame = 0; frame < total_frames; ++frame) {
+            if (frame == sleep_wait) {
+                ASSERT_EQ(NMO_OK, nmo_engine_send_message(f.engine, 1, f.owner_id, 0));
+            }
+            ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1000.0f / 60.0f));
+            for (int b = 0; b < 2; ++b) {
+                nmo_physics_ivp_body_state_t st;
+                ASSERT_TRUE(find_ivp_body(physics, tracked[b], &st));
+                if (pass == 0) {
+                    baseline[frame][b] = st;
+                } else {
+                    assert_ivp_body_eq(&baseline[frame][b], &st);
+                }
+            }
+        }
+    }
+    /* Sleeper stayed asleep before the wake edge, then moved after it; Floater kept bobbing. */
+    ASSERT_TRUE(baseline[sleep_wait - 1][1].movement >= 0x08u);
+    ASSERT_TRUE(baseline[total_frames - 1][1].position[0] > 30.5);
+    ASSERT_TRUE(memcmp(baseline[0][0].position, baseline[total_frames - 1][0].position,
+                       sizeof(baseline[0][0].position)) != 0);
+
+    nmo_engine_checkpoint_destroy(mid);
+    nmo_physics_ivp_detach(physics);
+    fixture_end(&f);
+}
 #endif
 
 TEST(physics_ivp, a_moving_body_retains_its_initial_world_scale)
@@ -1734,6 +2049,8 @@ REGISTER_TEST(physics_ivp, removing_the_other_body_ends_a_continuous_contact);
     REGISTER_TEST(physics_ivp, restoring_both_regions_replays_the_falling_body_each_frame);
     REGISTER_TEST(physics_ivp, deferred_shutdown_retires_checkpoint_access_before_detach);
     REGISTER_TEST(physics_ivp, shared_module_cache_dedups_renames_and_rolls_back);
+    REGISTER_TEST(physics_ivp, restoring_springs_and_hinge_constraints_replays_exact_motion);
+    REGISTER_TEST(physics_ivp, restoring_buoyancy_and_sleeping_body_wake_edge_replays_exact_motion);
 #endif
 REGISTER_TEST(physics_ivp, both_offset_balls_collide_at_their_scaled_centers);
 REGISTER_TEST(physics_ivp, a_single_offset_ball_collides_at_its_scaled_center);

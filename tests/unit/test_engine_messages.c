@@ -2,6 +2,8 @@
 #include "../../src/engine/engine_internal.h"
 
 #include "object/builtin/nmo_group_schemas.h"
+#include "object/builtin/nmo_parameter_schemas.h"
+#include "object/nmo_object_edit.h"
 #include "object/nmo_ref.h"
 #include "type/nmo_type_guids.h"
 
@@ -939,6 +941,282 @@ TEST(engine_messages, restore_resumes_waits_with_the_captured_queue)
     nmo_region_image_destroy(root);
     fixture_end(&f);
 }
+
+#define GUID_TEST_NEXT_FRAME NMO_GUID(0x61a02c11, 0x4b93f802)
+
+static int bb_test_next_frame_countdown(nmo_engine_block_t *block)
+{
+    int32_t *ticks = (int32_t *)nmo_engine_block_state(block, sizeof(*ticks));
+    if (ticks == NULL) return NMO_ENGINE_BR_GENERICERROR;
+    if (nmo_engine_block_is_input_active(block, 0)) {
+        nmo_engine_block_activate_input(block, 0, false);
+        *ticks = 4;
+    }
+    if (*ticks > 1) {
+        (*ticks)--;
+        return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
+    }
+    *ticks = 0;
+    nmo_engine_block_activate_output(block, 0, true);
+    return NMO_ENGINE_BR_OK;
+}
+
+static void assert_engine_diag_eq(const nmo_engine_diagnostic_summary_t *a,
+                                  const nmo_engine_diagnostic_summary_t *b)
+{
+    ASSERT_EQ(a->time_bits, b->time_bits);
+    ASSERT_EQ(a->random_state, b->random_state);
+    ASSERT_EQ(a->next_engine_id, b->next_engine_id);
+    ASSERT_EQ(a->live_object_count, b->live_object_count);
+    ASSERT_EQ(a->pending_message_count, b->pending_message_count);
+    ASSERT_EQ(a->pending_message_hash, b->pending_message_hash);
+    ASSERT_EQ(a->received_message_count, b->received_message_count);
+    ASSERT_EQ(a->received_message_hash, b->received_message_hash);
+    ASSERT_EQ(a->delayed_link_count, b->delayed_link_count);
+    ASSERT_EQ(a->delayed_link_hash, b->delayed_link_hash);
+    ASSERT_EQ(a->wait_count, b->wait_count);
+    ASSERT_EQ(a->wait_hash, b->wait_hash);
+    ASSERT_EQ(a->active_script_count, b->active_script_count);
+    ASSERT_EQ(a->active_behavior_count, b->active_behavior_count);
+    ASSERT_EQ(a->joint_count, b->joint_count);
+}
+
+TEST(engine_messages, delayer_mid_delay_and_next_frame_block_follow_checkpoint_restore)
+{
+    engine_fixture_t f;
+    begin(&f);
+    f.region_capacity = 2u * 1024u * 1024u;
+    nmo_object_id_t delayer = fixture_block(&f, GUID_DELAYER, "Delayer");
+    nmo_object_id_t after_delayer = fixture_block(&f, GUID_NOP, "After Delayer");
+    nmo_object_id_t after_link = fixture_block(&f, GUID_NOP, "After Delayed Link");
+    nmo_object_id_t stepper = fixture_block(&f, GUID_NOP, "NextFrame Counter");
+    nmo_object_id_t after_stepper = fixture_block(&f, GUID_NOP, "After NextFrame");
+    ASSERT_TRUE(delayer != 0 && after_delayer != 0 && after_link != 0 &&
+                stepper != 0 && after_stepper != 0);
+    /* Retarget `stepper` to our custom BR_ACTIVATENEXTFRAME prototype. */
+    nmo_behavior_state_t *stepper_state = (nmo_behavior_state_t *)fixture_state(&f, stepper);
+    ASSERT_NOT_NULL(stepper_state);
+    stepper_state->block_guid = GUID_TEST_NEXT_FRAME;
+
+    float wait_ms = 75.0f;
+    fixture_input_value(&f, BLOCK_PIN(&f, delayer, 0), &wait_ms, sizeof(wait_ms));
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, delayer, 0), 0);
+    fixture_link(&f, BLOCK_OUT(&f, delayer, 0), BLOCK_IN(&f, after_delayer, 0), 0);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, after_link, 0), 3);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, stepper, 0), 0);
+    fixture_link(&f, BLOCK_OUT(&f, stepper, 0), BLOCK_IN(&f, after_stepper, 0), 0);
+    fixture_commit(&f, NULL);
+
+    const nmo_engine_block_desc_t custom = {
+        GUID_TEST_NEXT_FRAME, "NextFrame Counter", bb_test_next_frame_countdown, NULL, NULL
+    };
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &custom));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+
+    /* Step 1 frame (25 ms): Delayer mid-wait, delayed link in flight, custom block suspended. */
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 25.0f));
+    ASSERT_EQ(0u, runs(&f, after_delayer));
+    ASSERT_EQ(0u, runs(&f, after_link));
+    ASSERT_EQ(1u, runs(&f, stepper));
+    ASSERT_EQ(0u, runs(&f, after_stepper));
+    ASSERT_TRUE(nmo_engine_behavior_is_active(f.engine, delayer));
+    ASSERT_TRUE(nmo_engine_behavior_is_active(f.engine, stepper));
+
+    nmo_engine_diagnostic_summary_t mid_diag;
+    ASSERT_TRUE(nmo_engine_diagnostic_summary(f.engine, &mid_diag));
+    ASSERT_EQ(1u, mid_diag.delayed_link_count);
+    ASSERT_TRUE(mid_diag.active_behavior_count >= 3u);
+
+    nmo_region_image_t *mid = nmo_region_image_create(f.engine->runtime_region);
+    ASSERT_NOT_NULL(mid);
+
+    int expected_delayer_frame = -1, expected_link_frame = -1, expected_stepper_frame = -1;
+    nmo_engine_diagnostic_summary_t expected_end = {0};
+    for (int pass = 0; pass < 3; ++pass) {
+        if (pass > 0) {
+            ASSERT_EQ(NMO_OK, nmo_memory_region_restore(f.engine->runtime_region, mid));
+            nmo_engine_diagnostic_summary_t restored_diag;
+            ASSERT_TRUE(nmo_engine_diagnostic_summary(f.engine, &restored_diag));
+            assert_engine_diag_eq(&mid_diag, &restored_diag);
+        }
+        if (pass == 1) {
+            /* Destructive branch: advance past completion, add noise, deactivate script. */
+            ASSERT_EQ(3, nmo_engine_register_message_type(f.engine, "Noise"));
+            for (int k = 0; k < 10; ++k) {
+                ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 25.0f));
+            }
+            ASSERT_EQ(1u, runs(&f, after_delayer));
+            ASSERT_EQ(1u, runs(&f, after_link));
+            ASSERT_EQ(1u, runs(&f, after_stepper));
+            continue;
+        }
+        int df = -1, lf = -1, sf = -1;
+        for (int step = 0; step < 6; ++step) {
+            ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 25.0f));
+            if (df < 0 && runs(&f, after_delayer) == 1u) df = step;
+            if (lf < 0 && runs(&f, after_link) == 1u) lf = step;
+            if (sf < 0 && runs(&f, after_stepper) == 1u) sf = step;
+        }
+        ASSERT_TRUE(df >= 0 && lf >= 0 && sf >= 0);
+        ASSERT_EQ(4u, runs(&f, stepper));
+        nmo_engine_diagnostic_summary_t end_diag;
+        ASSERT_TRUE(nmo_engine_diagnostic_summary(f.engine, &end_diag));
+        ASSERT_EQ(0u, end_diag.delayed_link_count);
+        if (pass == 0) {
+            expected_delayer_frame = df;
+            expected_link_frame = lf;
+            expected_stepper_frame = sf;
+            expected_end = end_diag;
+        } else {
+            ASSERT_EQ(expected_delayer_frame, df);
+            ASSERT_EQ(expected_link_frame, lf);
+            ASSERT_EQ(expected_stepper_frame, sf);
+            assert_engine_diag_eq(&expected_end, &end_diag);
+        }
+    }
+    nmo_region_image_destroy(mid);
+    fixture_end(&f);
+}
+
+TEST(engine_messages, data_array_parameter_attribute_and_group_mutations_roll_back)
+{
+    engine_fixture_t f;
+    begin(&f);
+    f.region_capacity = 4u * 1024u * 1024u;
+    nmo_object_id_t nop = fixture_block(&f, GUID_NOP, "Holder");
+    ASSERT_TRUE(nop != 0);
+    nmo_object_id_t param = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(
+        f.tx, nop, NMO_SCRIPT_EDIT_PARAM_OUT, CKPGUID_STRING, "TextParam", &param));
+    ASSERT_TRUE(param != 0);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, nop, 0), 0);
+
+    nmo_manager_entry_create_options_t attr_opts = {
+        .enabled = true, .attribute_type_guid = CKPGUID_INT, .category = "Test",
+        .has_compatible_class_id = true, .compatible_class_id = NMO_CID_BEOBJECT,
+        .has_flags = true, .flags = 0u
+    };
+    uint32_t attr_a = UINT32_MAX, attr_b = UINT32_MAX;
+    ASSERT_EQ(NMO_OK, nmo_object_edit_ensure_attribute_manager_entry(
+        nmo_script_edit_document_edit(f.tx), "AttrA", &attr_opts, &attr_a));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_ensure_attribute_manager_entry(
+        nmo_script_edit_document_edit(f.tx), "AttrB", &attr_opts, &attr_b));
+    fixture_commit(&f, NULL);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, param, "short", 6u));
+
+    /* Set up runtime CKDataArray (INT, FLOAT, STRING, OBJECT), Attribute, and CKGroup. */
+    nmo_object_id_t arr = eng_create_object(f.engine, NMO_CID_DATAARRAY, "ScoreTable");
+    nmo_object_id_t grp = eng_create_object(f.engine, NMO_CID_GROUP, "ActiveGroup");
+    ASSERT_TRUE(arr != 0 && grp != 0);
+    ASSERT_EQ(NMO_OK, nmo_engine_array_insert_column(
+        f.engine, arr, -1, CKARRAYTYPE_INT, NMO_GUID(0, 0)));
+    ASSERT_EQ(NMO_OK, nmo_engine_array_insert_column(
+        f.engine, arr, -1, CKARRAYTYPE_FLOAT, NMO_GUID(0, 0)));
+    ASSERT_EQ(NMO_OK, nmo_engine_array_insert_column(
+        f.engine, arr, -1, CKARRAYTYPE_STRING, NMO_GUID(0, 0)));
+    ASSERT_EQ(NMO_OK, nmo_engine_array_insert_column(
+        f.engine, arr, -1, CKARRAYTYPE_OBJECT, NMO_GUID(0, 0)));
+    int32_t r0 = -1, r1 = -1;
+    ASSERT_EQ(NMO_OK, nmo_engine_array_insert_row(f.engine, arr, -1, &r0));
+    ASSERT_EQ(NMO_OK, nmo_engine_array_insert_row(f.engine, arr, -1, &r1));
+    float f0 = 1.5f, f1 = -3.25f;
+    uint32_t f0_bits = 0, f1_bits = 0;
+    memcpy(&f0_bits, &f0, 4);
+    memcpy(&f1_bits, &f1, 4);
+    ASSERT_EQ(NMO_OK, nmo_engine_array_set_cell(
+        f.engine, arr, r0, 0, &(nmo_engine_cell_t){.value = 10u}));
+    ASSERT_EQ(NMO_OK, nmo_engine_array_set_cell(
+        f.engine, arr, r0, 1, &(nmo_engine_cell_t){.value = f0_bits}));
+    ASSERT_EQ(NMO_OK, nmo_engine_array_set_cell(
+        f.engine, arr, r0, 2, &(nmo_engine_cell_t){.text = "alpha"}));
+    ASSERT_EQ(NMO_OK, nmo_engine_array_set_cell(
+        f.engine, arr, r0, 3, &(nmo_engine_cell_t){.value = f.owner_id}));
+    ASSERT_EQ(NMO_OK, nmo_engine_array_set_cell(
+        f.engine, arr, r1, 0, &(nmo_engine_cell_t){.value = 20u}));
+    ASSERT_EQ(NMO_OK, nmo_engine_array_set_cell(
+        f.engine, arr, r1, 1, &(nmo_engine_cell_t){.value = f1_bits}));
+    ASSERT_EQ(NMO_OK, nmo_engine_array_set_cell(
+        f.engine, arr, r1, 2, &(nmo_engine_cell_t){.text = "beta"}));
+    ASSERT_EQ(NMO_OK, nmo_engine_array_set_cell(
+        f.engine, arr, r1, 3, &(nmo_engine_cell_t){.value = grp}));
+
+    ASSERT_TRUE(nmo_engine_object_set_attribute(f.engine, f.owner_id, (int32_t)attr_a));
+    ASSERT_TRUE(eng_group_add(f.engine, grp, f.owner_id));
+
+    nmo_engine_diagnostic_summary_t root_diag;
+    ASSERT_TRUE(nmo_engine_diagnostic_summary(f.engine, &root_diag));
+    nmo_region_image_t *root = nmo_region_image_create(f.engine->runtime_region);
+    ASSERT_NOT_NULL(root);
+
+    for (int pass = 0; pass < 2; ++pass) {
+        /* Destructive branch mutations across DataArray, Parameter, Attribute, Group, RNG. */
+        int32_t r2 = -1;
+        ASSERT_EQ(NMO_OK, nmo_engine_array_insert_row(f.engine, arr, -1, &r2));
+        ASSERT_EQ(NMO_OK, nmo_engine_array_set_cell(
+            f.engine, arr, r2, 0, &(nmo_engine_cell_t){.value = 999u}));
+        ASSERT_EQ(NMO_OK, nmo_engine_array_set_cell(f.engine, arr, r0, 2,
+            &(nmo_engine_cell_t){.text = "mutated-very-long-string-for-realloc-check"}));
+        ASSERT_EQ(NMO_OK, nmo_engine_array_remove_row(f.engine, arr, r1));
+        ASSERT_EQ(2, nmo_engine_array_row_count(f.engine, arr));
+
+        char big[200];
+        memset(big, 'Z', sizeof(big) - 1u);
+        big[sizeof(big) - 1u] = '\0';
+        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, param, big, sizeof(big)));
+        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, param, "ok", 3u));
+
+        ASSERT_TRUE(nmo_engine_object_remove_attribute(f.engine, f.owner_id, (int32_t)attr_a));
+        ASSERT_TRUE(nmo_engine_object_set_attribute(f.engine, f.owner_id, (int32_t)attr_b));
+        nmo_object_id_t extra = eng_create_object(f.engine, NMO_CID_3DENTITY, "TempEntity");
+        ASSERT_TRUE(extra != 0);
+        ASSERT_TRUE(eng_group_add(f.engine, grp, extra));
+        ASSERT_TRUE(eng_group_remove(f.engine, grp, f.owner_id));
+        ASSERT_EQ(1, nmo_engine_group_count(f.engine, grp));
+        ASSERT_EQ(extra, nmo_engine_group_object(f.engine, grp, 0));
+        (void)eng_random_u15(f.engine);
+
+        nmo_engine_diagnostic_summary_t branch_diag;
+        ASSERT_TRUE(nmo_engine_diagnostic_summary(f.engine, &branch_diag));
+        ASSERT_NE(root_diag.random_state, branch_diag.random_state);
+        ASSERT_NE(root_diag.live_object_count, branch_diag.live_object_count);
+
+        /* Restore and verify every container and diagnostic counter matches root. */
+        ASSERT_EQ(NMO_OK, nmo_memory_region_restore(f.engine->runtime_region, root));
+        nmo_engine_diagnostic_summary_t restored_diag;
+        ASSERT_TRUE(nmo_engine_diagnostic_summary(f.engine, &restored_diag));
+        assert_engine_diag_eq(&root_diag, &restored_diag);
+
+        ASSERT_EQ(2, nmo_engine_array_row_count(f.engine, arr));
+        nmo_engine_cell_t cell;
+        ASSERT_EQ(NMO_OK, nmo_engine_array_get_cell(f.engine, arr, 0, 0, &cell));
+        ASSERT_EQ(10u, cell.value);
+        ASSERT_EQ(NMO_OK, nmo_engine_array_get_cell(f.engine, arr, 0, 1, &cell));
+        ASSERT_EQ(f0_bits, cell.value);
+        ASSERT_EQ(NMO_OK, nmo_engine_array_get_cell(f.engine, arr, 0, 2, &cell));
+        ASSERT_STR_EQ("alpha", cell.text);
+        ASSERT_EQ(NMO_OK, nmo_engine_array_get_cell(f.engine, arr, 1, 2, &cell));
+        ASSERT_STR_EQ("beta", cell.text);
+        ASSERT_EQ(NMO_OK, nmo_engine_array_get_cell(f.engine, arr, 1, 3, &cell));
+        ASSERT_EQ(grp, cell.value);
+
+        const void *pdata = NULL;
+        size_t psize = 0;
+        ASSERT_EQ(NMO_OK, nmo_engine_param_value(f.engine, param, &pdata, &psize, NULL));
+        ASSERT_EQ(6u, psize);
+        ASSERT_STR_EQ("short", (const char *)pdata);
+
+        ASSERT_TRUE(nmo_engine_object_has_attribute(f.engine, f.owner_id, (int32_t)attr_a));
+        ASSERT_FALSE(nmo_engine_object_has_attribute(f.engine, f.owner_id, (int32_t)attr_b));
+        ASSERT_EQ(1, nmo_engine_group_count(f.engine, grp));
+        ASSERT_EQ(f.owner_id, nmo_engine_group_object(f.engine, grp, 0));
+        ASSERT_EQ(0u, nmo_engine_object_class(f.engine, extra));
+    }
+
+    nmo_region_image_destroy(root);
+    fixture_end(&f);
+}
 #endif
 
 TEST_MAIN_BEGIN()
@@ -946,6 +1224,8 @@ TEST_MAIN_BEGIN()
 REGISTER_TEST(engine_messages, restored_gate_graph_clones_and_deletes_with_the_same_id);
 REGISTER_TEST(engine_messages, created_object_document_and_next_id_follow_the_branch);
 REGISTER_TEST(engine_messages, restore_resumes_waits_with_the_captured_queue);
+REGISTER_TEST(engine_messages, delayer_mid_delay_and_next_frame_block_follow_checkpoint_restore);
+REGISTER_TEST(engine_messages, data_array_parameter_attribute_and_group_mutations_roll_back);
 #endif
 REGISTER_TEST(engine_messages, gate_replay_preserves_delivery_order_and_copy_identity);
 REGISTER_TEST(engine_messages, resending_the_same_message_keeps_one_recipient_reference);

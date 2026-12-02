@@ -2,6 +2,10 @@
 
 #include "../../cli/nmo_cli_common.h"
 #include "../../src/platform/platform.h"
+#include "object/builtin/nmo_3dentity_schemas.h"
+#include "object/builtin/nmo_camera_schemas.h"
+#include "object/builtin/nmo_mesh_schemas.h"
+#include "object/nmo_ref.h"
 #include "yyjson.h"
 
 #ifndef _WIN32
@@ -1045,6 +1049,176 @@ TEST(cli_behavior_run, record_uses_names_activated_scripts)
     remove(path);
 }
 
+#ifdef NMO_HAS_CHECKPOINT_PROBE
+#define GUID_PHYSICALIZE NMO_GUID(0x7522370e, 0x37ec15ec)
+#define GUID_SET_AS_ACTIVE_CAMERA NMO_GUID(0x368f0ab1, 0x2d8957e4)
+
+static bool write_ivp_state_2_fixture(const char *path, nmo_object_id_t *out_body)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t body = fixture_create(&f, NMO_CID_3DOBJECT, "Box");
+    nmo_object_id_t mesh = fixture_create(&f, NMO_CID_MESH, "BoxMesh");
+    nmo_object_id_t cam = fixture_create(&f, NMO_CID_CAMERA, "MainCam");
+    if (body == 0 || mesh == 0 || cam == 0) {
+        fixture_end(&f);
+        return false;
+    }
+
+    nmo_3dentity_state_t *ent = (nmo_3dentity_state_t *)fixture_state(&f, body);
+    nmo_mesh_state_t *ms = (nmo_mesh_state_t *)fixture_state(&f, mesh);
+    nmo_camera_state_t *cs = (nmo_camera_state_t *)fixture_state(&f, cam);
+    if (ent == NULL || ms == NULL || cs == NULL) {
+        fixture_end(&f);
+        return false;
+    }
+    memset(ent->world_matrix, 0, sizeof(ent->world_matrix));
+    ent->world_matrix[0] = ent->world_matrix[5] = ent->world_matrix[10] = 1.0f;
+    ent->world_matrix[15] = 1.0f;
+    ent->world_matrix[13] = 4.0f;
+    ent->current_mesh = nmo_ref_from_id(mesh);
+
+    memset(cs->entity.world_matrix, 0, sizeof(cs->entity.world_matrix));
+    cs->entity.world_matrix[0] = cs->entity.world_matrix[5] = 1.0f;
+    cs->entity.world_matrix[10] = cs->entity.world_matrix[15] = 1.0f;
+    cs->entity.world_matrix[14] = -10.0f;
+    cs->entity.has_entityndata_chunk = 1;
+    cs->has_cameraonly_chunk = 1;
+    cs->projection_type = CK_PERSPECTIVEPROJECTION;
+    cs->fov = 1.0f;
+    cs->orthographic_zoom = 1.0f;
+    cs->aspect_width = 4;
+    cs->aspect_height = 3;
+    cs->near_plane = 1.0f;
+    cs->far_plane = 4000.0f;
+
+    nmo_arena_t *arena = nmo_document_internal_arena(f.document);
+    ms->vertices = (nmo_vertex_t *)nmo_arena_alloc(
+        arena, 8u * sizeof(nmo_vertex_t), _Alignof(nmo_vertex_t));
+    ms->vertex_colors = (uint32_t *)nmo_arena_alloc(
+        arena, 8u * sizeof(uint32_t), _Alignof(uint32_t));
+    ms->vertex_specular = (uint32_t *)nmo_arena_alloc(
+        arena, 8u * sizeof(uint32_t), _Alignof(uint32_t));
+    if (ms->vertices == NULL || ms->vertex_colors == NULL || ms->vertex_specular == NULL) {
+        fixture_end(&f);
+        return false;
+    }
+    memset(ms->vertices, 0, 8u * sizeof(nmo_vertex_t));
+    memset(ms->vertex_colors, 0, 8u * sizeof(uint32_t));
+    memset(ms->vertex_specular, 0, 8u * sizeof(uint32_t));
+    for (int i = 0; i < 8; ++i) {
+        ms->vertices[i].position = (nmo_vector_t){
+            (i & 1) ? 0.5f : -0.5f, (i & 2) ? 0.5f : -0.5f, (i & 4) ? 0.5f : -0.5f
+        };
+    }
+    ms->vertex_count = 8u;
+
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    nmo_object_id_t phys = fixture_block(&f, GUID_PHYSICALIZE, "Physicalize");
+    nmo_object_id_t set_cam = fixture_block(&f, GUID_SET_AS_ACTIVE_CAMERA, "Set Camera");
+    if (phys == 0 || fixture_target(&f, phys) == 0 ||
+        set_cam == 0 || fixture_target(&f, set_cam) == 0) {
+        fixture_end(&f);
+        return false;
+    }
+    char body_ref[32], mesh_ref[32], cam_ref[32];
+    snprintf(body_ref, sizeof(body_ref), "%u", (unsigned)body);
+    snprintf(mesh_ref, sizeof(mesh_ref), "%u", (unsigned)mesh);
+    snprintf(cam_ref, sizeof(cam_ref), "%u", (unsigned)cam);
+    int32_t fixed = 0;
+    set_saved_text(&f, fixture_target(&f, phys), body_ref);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, phys, 0), 0);
+    set_saved_input(&f, BLOCK_PIN(&f, phys, 0), &fixed, sizeof(fixed));
+    set_saved_text(&f, BLOCK_PIN(&f, phys, 10), "BoxSurf");
+    set_saved_text(&f, BLOCK_PIN(&f, phys, 11), mesh_ref);
+
+    set_saved_text(&f, fixture_target(&f, set_cam), cam_ref);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, set_cam, 0), 0);
+
+    fixture_commit_bare(&f, NULL);
+    nmo_status_t saved = nmo_document_internal_save_file(f.document, path, NULL, NULL);
+    *out_body = body;
+    fixture_end(&f);
+    return saved == NMO_OK;
+}
+
+TEST(cli_behavior_run, control_ivp_state_2_emits_bit_patterns_and_diagnostics)
+{
+    const char *scene = NMO_TEST_SCRATCH_FILE("ivp_state_2.cmo");
+    const char *input = NMO_TEST_SCRATCH_FILE("ivp_state_2.txt");
+    nmo_object_id_t body = 0;
+    ASSERT_TRUE(write_ivp_state_2_fixture(scene, &body));
+    write_text_file(input, "ivp-state 2\nstep 3 0\nquit\n");
+
+    char args[1024];
+    snprintf(args, sizeof(args), "behavior run --control --observe Box --start all "
+             "--physics ivp-region \"%s\" < \"%s\"", scene, input);
+    run_result_t result = run_cli(args);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+
+    size_t lines = 0;
+    bool saw_body_bits = false;
+    for (char *line = strtok(result.output, "\n"); line; line = strtok(NULL, "\n")) {
+        yyjson_doc *doc = yyjson_read(line, strlen(line), 0);
+        if (doc == NULL) continue;
+        yyjson_val *root = yyjson_doc_get_root(doc);
+        if (!yyjson_obj_get(root, "gameplay")) {
+            yyjson_doc_free(doc);
+            continue;
+        }
+        ++lines;
+        if (lines >= 2) {
+            ASSERT_NULL(yyjson_obj_get(root, "ivp"));
+            yyjson_val *ivp_bits = yyjson_obj_get(root, "ivp_bits");
+            ASSERT_TRUE(yyjson_is_arr(ivp_bits));
+            yyjson_val *diag = yyjson_obj_get(root, "diag");
+            ASSERT_TRUE(yyjson_is_obj(diag));
+            ASSERT_TRUE(yyjson_is_uint(yyjson_obj_get(diag, "engine_time_bits")));
+            ASSERT_TRUE(yyjson_is_bool(yyjson_obj_get(diag, "ivp_has_env")));
+            ASSERT_TRUE(yyjson_is_uint(yyjson_obj_get(diag, "ivp_time_bits")));
+            ASSERT_TRUE(yyjson_is_uint(yyjson_obj_get(diag, "ivp_next_psi_time_bits")));
+            ASSERT_TRUE(yyjson_is_int(yyjson_obj_get(diag, "ivp_movement_check_countdown")));
+            ASSERT_TRUE(yyjson_is_uint(yyjson_obj_get(diag, "engine_random_state")));
+            ASSERT_TRUE(yyjson_is_uint(yyjson_obj_get(diag, "next_engine_id")));
+            ASSERT_TRUE(yyjson_is_uint(yyjson_obj_get(diag, "live_objects")));
+            ASSERT_TRUE(yyjson_is_uint(yyjson_obj_get(diag, "pending_message_hash")));
+            ASSERT_TRUE(yyjson_is_uint(yyjson_obj_get(diag, "delayed_link_hash")));
+            ASSERT_TRUE(yyjson_is_uint(yyjson_obj_get(diag, "wait_hash")));
+            ASSERT_TRUE(yyjson_is_uint(yyjson_obj_get(diag, "active_scripts")));
+            ASSERT_TRUE(yyjson_is_uint(yyjson_obj_get(diag, "joint_count")));
+            yyjson_val *cam_bits = yyjson_obj_get(diag, "camera_matrix_bits");
+            ASSERT_TRUE(yyjson_is_arr(cam_bits));
+            ASSERT_EQ(16u, yyjson_arr_size(cam_bits));
+            if (lines == 3) {
+                ASSERT_TRUE(yyjson_get_bool(yyjson_obj_get(diag, "ivp_has_env")));
+                ASSERT_TRUE(yyjson_get_uint(yyjson_obj_get(diag, "engine_time_bits")) > 0u);
+                ASSERT_TRUE(yyjson_get_uint(yyjson_obj_get(diag, "ivp_time_bits")) > 0u);
+                ASSERT_TRUE(yyjson_get_uint(yyjson_arr_get(cam_bits, 14)) != 0u);
+                ASSERT_TRUE(yyjson_arr_size(ivp_bits) >= 1u);
+                yyjson_val *b0 = yyjson_arr_get_first(ivp_bits);
+                ASSERT_TRUE(yyjson_is_arr(b0));
+                ASSERT_EQ(17u, yyjson_arr_size(b0));
+                ASSERT_EQ(body, yyjson_get_uint(yyjson_arr_get(b0, 0)));
+                ASSERT_TRUE(yyjson_get_bool(yyjson_arr_get(b0, 1)));
+                ASSERT_TRUE(yyjson_is_uint(yyjson_arr_get(b0, 2)));
+                ASSERT_FALSE(yyjson_get_bool(yyjson_arr_get(b0, 3)));
+                for (size_t k = 4; k < 17; ++k) {
+                    ASSERT_TRUE(yyjson_is_uint(yyjson_arr_get(b0, k)));
+                }
+                ASSERT_TRUE(yyjson_get_uint(yyjson_arr_get(b0, 5)) != 0u);
+                saw_body_bits = true;
+            }
+        }
+        yyjson_doc_free(doc);
+    }
+    ASSERT_EQ(3u, lines);
+    ASSERT_TRUE(saw_body_bits);
+    remove(input);
+    remove(scene);
+}
+#endif
+
 TEST_MAIN_BEGIN()
 #ifdef NMO_HAS_CHECKPOINT_PROBE
 REGISTER_TEST(cli_behavior_run, pool_recovers_after_engine_step_failure);
@@ -1054,6 +1228,7 @@ REGISTER_TEST(cli_behavior_run, pool_lookahead_is_speculative_and_uses_legacy_pr
 REGISTER_TEST(cli_behavior_run, checkpoint_control_rejects_malformed_requests);
 REGISTER_TEST(cli_behavior_run, probes_load_their_own_copy_and_leave_the_parent_file_absent);
 REGISTER_TEST(cli_behavior_run, pool_scales_to_16_workers_and_supports_batch_ops);
+REGISTER_TEST(cli_behavior_run, control_ivp_state_2_emits_bit_patterns_and_diagnostics);
 #endif
 REGISTER_TEST(cli_behavior_run, strict_reports_failures_in_json_even_when_quiet);
 REGISTER_TEST(cli_behavior_run, default_unknown_policy_and_successful_strict_runs_still_succeed);
