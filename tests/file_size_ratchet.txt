@@ -79,7 +79,6 @@ src/export/export_gltf.c 1028
 src/extension/virtools_loader.c 1428
 src/format/chunk_bitmap.c 1369
 src/format/chunk_primitives.c 1027
-src/format/interface_chunk.c 2346
 src/lua/lua_bindings_object.c 1031
 src/lua/lua_bindings_script.c 1344
 src/object/builtin/ck3dentity_schemas.c 1282

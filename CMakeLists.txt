@@ -312,6 +312,8 @@ set(NMO_FORMAT_SOURCES
     src/format/nmo_plane_codec.c
     src/format/nmo_stb_adapter.c
     src/format/interface_chunk.c
+    src/format/interface_chunk_sections.c
+    src/format/interface_chunk_write.c
     src/format/interface_copy.c
     src/format/interface_edit.c
     src/format/obj_parser.c
