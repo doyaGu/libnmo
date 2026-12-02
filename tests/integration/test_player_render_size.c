@@ -23,7 +23,7 @@ static bool check_dimension(nmo_engine_t *engine, const char *output, const char
     int32_t poison = -1;
     CHECK(out && out->operation >= 0 && local);
     CHECK(nmo_engine_set_param_value(engine, local, &poison, sizeof(poison)) == NMO_OK);
-    CHECK(eng_operation_run(engine, &engine->operations.data[out->operation]) == NMO_OK);
+    CHECK(eng_operation_run(engine, &((eng_operation_t *)engine->operations.data)[out->operation]) == NMO_OK);
     const void *published = NULL;
     size_t size = 0;
     CHECK(nmo_engine_param_value(engine, local, &published, &size, NULL) == NMO_OK);
