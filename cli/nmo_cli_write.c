@@ -91,3 +91,75 @@ int nmo_cli_run_write_command(
 
     return nmo_cmd_ctx_done(&ctx, NMO_CLI_EXIT_SUCCESS);
 }
+
+int nmo_cli_write_finish_edit(
+    nmo_document_edit_t *edit,
+    nmo_status_t op_rc,
+    bool dry_run,
+    const char *action_desc)
+{
+    if (op_rc != NMO_OK) {
+        if (edit != NULL) {
+            nmo_document_edit_rollback(edit);
+        }
+        fprintf(stderr, "Error: Failed to %s: %s\n",
+                action_desc ? action_desc : "apply edit", nmo_error_string(op_rc));
+        return NMO_CLI_EXIT_INTERNAL_ERROR;
+    }
+    if (dry_run) {
+        if (edit != NULL) {
+            nmo_document_edit_rollback(edit);
+        }
+        return NMO_CLI_EXIT_SUCCESS;
+    }
+    nmo_status_t rc = nmo_document_edit_commit(edit);
+    if (rc != NMO_OK) {
+        fprintf(stderr, "Error: Failed to commit edit: %s\n", nmo_error_string(rc));
+        return NMO_CLI_EXIT_INTERNAL_ERROR;
+    }
+    return NMO_CLI_EXIT_SUCCESS;
+}
+
+int nmo_cli_prepare_write_selector(
+    const nmo_opt_val_t *id_val,
+    const nmo_opt_val_t *name_val,
+    const nmo_opt_result_t *r,
+    size_t positional_tail_count,
+    nmo_class_id_t required_base_class,
+    const char *selector_label,
+    const char *type_label,
+    const char *usage,
+    nmo_core_object_selector_t *out_selector,
+    int *out_value_offset,
+    const char **out_file_path)
+{
+    if (id_val == NULL || name_val == NULL || r == NULL ||
+        out_selector == NULL || out_file_path == NULL) {
+        return NMO_CLI_EXIT_ARG_ERROR;
+    }
+
+    bool has_selector_opt = id_val->present || name_val->present;
+    size_t min_pos = positional_tail_count + 1u + (has_selector_opt ? 0u : 1u);
+    if (r->pos_count < min_pos) {
+        if (usage != NULL) {
+            fprintf(stderr, "%s\n", usage);
+        }
+        return NMO_CLI_EXIT_ARG_ERROR;
+    }
+
+    const char *positional_id = has_selector_opt ? NULL : r->pos_args[0];
+    if (out_value_offset != NULL) {
+        *out_value_offset = has_selector_opt ? 0 : 1;
+    }
+    *out_file_path = r->pos_args[r->pos_count - 1];
+    *out_selector = (nmo_core_object_selector_t){
+        .has_id = id_val->present,
+        .id = nmo_opt_uint_or(id_val, 0),
+        .positional_id = positional_id,
+        .name = nmo_opt_str(name_val),
+        .required_base_class = required_base_class,
+        .selector_label = selector_label,
+        .type_label = type_label,
+    };
+    return NMO_CLI_EXIT_SUCCESS;
+}

@@ -62,20 +62,15 @@ static const char *iface_comment_command_name(iface_comment_op_t op)
 
 static int iface_comment_mutate(
     nmo_cmd_ctx_t *c,
+    nmo_object_t *beh_obj,
+    nmo_interface_data_t *idata,
     bool dry_run,
-    const char *output_path,
     void *user_data)
 {
-    (void)output_path;
+    (void)dry_run;
     iface_comment_args_t *args = (iface_comment_args_t *)user_data;
     if (args == NULL) {
         return NMO_CLI_EXIT_INTERNAL_ERROR;
-    }
-
-    nmo_object_t *beh_obj = NULL;
-    nmo_interface_data_t *idata = iface_edit_get_data(c, args->target_id, &beh_obj);
-    if (idata == NULL) {
-        return NMO_CLI_EXIT_ARG_ERROR;
     }
 
     uint32_t body_id = idata->script.behavior_id;
@@ -143,10 +138,7 @@ static int iface_comment_mutate(
         return NMO_CLI_EXIT_IO_ERROR;
     }
 
-    if (dry_run) {
-        return NMO_CLI_EXIT_SUCCESS;
-    }
-    return iface_mark_changed(c, args->target_id);
+    return NMO_CLI_EXIT_SUCCESS;
 }
 
 static int iface_comment_report(
@@ -203,151 +195,66 @@ static int iface_comment_report(
                              iface_comment_command_name(args->op));
 }
 
+static bool iface_comment_parse_index(const char *text, uint32_t *out_index) {
+    if (!nmo_tool_parse_u32(text, out_index)) {
+        fprintf(stderr, "Error: Invalid index '%s'\n", text);
+        return false;
+    }
+    return true;
+}
+
 int nmo_cmd_behavior_iface_add_comment(int argc, char **argv, const nmo_cli_global_opts_t *global) {
-    static const nmo_opt_def_t opts[] = {
-        NMO_OPT_DEF_OUTPUT,
-        {"--body",   NULL,    NMO_OPT_STRING, "Target behavior ID (default: script)"},
-        {"--text",   "-t",    NMO_OPT_STRING, "Comment text"},
-        {"--rect",   "-r",    NMO_OPT_STRING, "Rectangle L,T,R,B"},
-        NMO_OPT_DEF_DRY_RUN,
-        IFACE_OPT_DEFS_TARGET_SELECTOR,
+    static const nmo_opt_def_t extra[] = {
+        {"--body", NULL, NMO_OPT_STRING, "Target behavior ID (default: script)"},
+        {"--text", "-t", NMO_OPT_STRING, "Comment text"},
+        {"--rect", "-r", NMO_OPT_STRING, "Rectangle L,T,R,B"},
     };
-    enum { OPT_OUTPUT, OPT_BODY, OPT_TEXT, OPT_RECT, OPT_DRYRUN, OPT_TARGET_ID, OPT_TARGET_NAME, OPT_COUNT };
-    nmo_opt_val_t vals[OPT_COUNT];
-    const char *pos_arr[8];
-    nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos_arr);
-    nmo_cli_global_opts_t local_global = *global;
-    if (nmo_cli_parse_args(argc, argv, opts, OPT_COUNT, &r, &local_global) != NMO_CLI_EXIT_SUCCESS) {
+    const char *usage =
+        "Usage: nmo behavior interface add-comment [--id <id> | --name <name> | <id>] [--body <beh_id>] --text \"...\" --rect L,T,R,B <file> -o <out>";
+    nmo_opt_val_t ev[3];
+    iface_write_parsed_t p;
+    if (iface_parse_write_args(argc, argv, global, extra, 3, ev, -1, usage, &p) != NMO_CLI_EXIT_SUCCESS) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-
-    const char *output_path = nmo_opt_str(&vals[OPT_OUTPUT]);
-    bool dry_run = nmo_opt_flag(&vals[OPT_DRYRUN]);
-    if (!vals[OPT_TEXT].present) {
+    if (!ev[1].present) {
         fprintf(stderr, "Error: --text required\n");
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-    if (!vals[OPT_RECT].present) {
+    if (!ev[2].present) {
         fprintf(stderr, "Error: --rect required (L,T,R,B)\n");
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-    const char *usage =
-        "Usage: nmo behavior interface add-comment [--id <id> | --name <name> | <id>] [--body <beh_id>] --text \"...\" --rect L,T,R,B <file> -o <out>";
-
-    nmo_core_object_selector_t target_selector = {0};
-    int value_offset = 0;
-    const char *file_path = NULL;
-    int target_rc = iface_prepare_target_selector(
-        &vals[OPT_TARGET_ID], &vals[OPT_TARGET_NAME], &r, 0, usage,
-        &target_selector, &value_offset, &file_path);
-    if (target_rc != NMO_CLI_EXIT_SUCCESS) {
-        return target_rc;
-    }
-    (void)value_offset;
-
-    iface_comment_args_t args = {
-        .op = IFACE_COMMENT_ADD,
-        .text = vals[OPT_TEXT].val.str,
-    };
-    if (vals[OPT_BODY].present) {
-        if (!nmo_tool_parse_u32(vals[OPT_BODY].val.str, &args.body_id)) {
-            fprintf(stderr, "Error: Invalid --body ID '%s'\n", vals[OPT_BODY].val.str);
-            return NMO_CLI_EXIT_ARG_ERROR;
-        }
-        args.has_body_id = true;
-    }
-
-    float left = 0.0f, top = 0.0f, right = 0.0f, bottom = 0.0f;
-    if (!iface_parse_rect_arg(vals[OPT_RECT].val.str, &left, &top, &right, &bottom)) {
+    if (iface_prepare_parsed_selector(&p, 0, usage) != NMO_CLI_EXIT_SUCCESS) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-    args.left = left;
-    args.top = top;
-    args.right = right;
-    args.bottom = bottom;
 
-    const nmo_cli_write_spec_t spec = {
-        .command_name = "behavior.interface.add-comment",
-        .output_required_unless_dry_run = true,
-    };
-    return iface_run_resolved_write_command(
-        file_path,
-        output_path,
-        dry_run,
-        &local_global,
-        &spec,
-        &target_selector,
-        &args.target_id,
-        &args,
-        iface_comment_mutate,
-        iface_comment_report,
-        usage);
+    iface_comment_args_t args = {.op = IFACE_COMMENT_ADD, .text = ev[1].val.str};
+    if (!iface_parse_optional_body_opt(&ev[0], &args.has_body_id, &args.body_id) ||
+        !iface_parse_rect_arg(ev[2].val.str, &args.left, &args.top, &args.right, &args.bottom)) {
+        return NMO_CLI_EXIT_ARG_ERROR;
+    }
+    return iface_run_write(&p, "behavior.interface.add-comment", usage,
+                           &args.target_id, &args, iface_comment_mutate, iface_comment_report);
 }
 
 int nmo_cmd_behavior_iface_remove_comment(int argc, char **argv, const nmo_cli_global_opts_t *global) {
-    static const nmo_opt_def_t opts[] = {
-        NMO_OPT_DEF_OUTPUT,
-        {"--body",   NULL,    NMO_OPT_STRING, "Target behavior ID (default: script)"},
-        NMO_OPT_DEF_DRY_RUN,
-        IFACE_OPT_DEFS_TARGET_SELECTOR,
+    static const nmo_opt_def_t extra[] = {
+        {"--body", NULL, NMO_OPT_STRING, "Target behavior ID (default: script)"},
     };
-    enum { OPT_OUTPUT, OPT_BODY, OPT_DRYRUN, OPT_TARGET_ID, OPT_TARGET_NAME, OPT_COUNT };
-    nmo_opt_val_t vals[OPT_COUNT];
-    const char *pos_arr[8];
-    nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos_arr);
-    nmo_cli_global_opts_t local_global = *global;
-    if (nmo_cli_parse_args(argc, argv, opts, OPT_COUNT, &r, &local_global) != NMO_CLI_EXIT_SUCCESS) {
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-
-    const char *output_path = nmo_opt_str(&vals[OPT_OUTPUT]);
-    bool dry_run = nmo_opt_flag(&vals[OPT_DRYRUN]);
     const char *usage =
         "Usage: nmo behavior interface remove-comment [--id <id> | --name <name> | <id>] <index> [--body <beh_id>] <file> -o <out>";
-
-    nmo_core_object_selector_t target_selector = {0};
-    int value_offset = 0;
-    const char *file_path = NULL;
-    int target_rc = iface_prepare_target_selector(
-        &vals[OPT_TARGET_ID], &vals[OPT_TARGET_NAME], &r, 1, usage,
-        &target_selector, &value_offset, &file_path);
-    if (target_rc != NMO_CLI_EXIT_SUCCESS) {
-        return target_rc;
-    }
-
-    uint32_t index_val;
-    if (!nmo_tool_parse_u32(r.pos_args[value_offset], &index_val)) {
-        fprintf(stderr, "Error: Invalid index '%s'\n", r.pos_args[value_offset]);
+    nmo_opt_val_t ev[1];
+    iface_write_parsed_t p;
+    if (iface_parse_write_args(argc, argv, global, extra, 1, ev, 1, usage, &p) != NMO_CLI_EXIT_SUCCESS) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-
-    iface_comment_args_t args = {
-        .op = IFACE_COMMENT_REMOVE,
-        .index = index_val,
-    };
-    if (vals[OPT_BODY].present) {
-        if (!nmo_tool_parse_u32(vals[OPT_BODY].val.str, &args.body_id)) {
-            fprintf(stderr, "Error: Invalid --body ID '%s'\n", vals[OPT_BODY].val.str);
-            return NMO_CLI_EXIT_ARG_ERROR;
-        }
-        args.has_body_id = true;
+    iface_comment_args_t args = {.op = IFACE_COMMENT_REMOVE};
+    if (!iface_comment_parse_index(p.pos_args[p.value_offset], &args.index) ||
+        !iface_parse_optional_body_opt(&ev[0], &args.has_body_id, &args.body_id)) {
+        return NMO_CLI_EXIT_ARG_ERROR;
     }
-    const nmo_cli_write_spec_t spec = {
-        .command_name = "behavior.interface.remove-comment",
-        .output_required_unless_dry_run = true,
-    };
-    return iface_run_resolved_write_command(
-        file_path,
-        output_path,
-        dry_run,
-        &local_global,
-        &spec,
-        &target_selector,
-        &args.target_id,
-        &args,
-        iface_comment_mutate,
-        iface_comment_report,
-        usage);
+    return iface_run_write(&p, "behavior.interface.remove-comment", usage,
+                           &args.target_id, &args, iface_comment_mutate, iface_comment_report);
 }
 
 /* ================================================================
@@ -355,227 +262,92 @@ int nmo_cmd_behavior_iface_remove_comment(int argc, char **argv, const nmo_cli_g
  * ================================================================ */
 
 int nmo_cmd_behavior_iface_set_comment_text(int argc, char **argv, const nmo_cli_global_opts_t *global) {
-    static const nmo_opt_def_t opts[] = {
-        NMO_OPT_DEF_OUTPUT,
-        {"--body",   NULL,  NMO_OPT_STRING, "Target behavior ID (default: script)"},
-        {"--text",   "-t",  NMO_OPT_STRING, "New comment text"},
-        NMO_OPT_DEF_DRY_RUN,
-        IFACE_OPT_DEFS_TARGET_SELECTOR,
+    static const nmo_opt_def_t extra[] = {
+        {"--body", NULL, NMO_OPT_STRING, "Target behavior ID (default: script)"},
+        {"--text", "-t", NMO_OPT_STRING, "New comment text"},
     };
-    enum { OPT_OUTPUT, OPT_BODY, OPT_TEXT, OPT_DRYRUN, OPT_TARGET_ID, OPT_TARGET_NAME, OPT_COUNT };
-    nmo_opt_val_t vals[OPT_COUNT];
-    const char *pos_arr[8];
-    nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos_arr);
-    nmo_cli_global_opts_t local_global = *global;
-    if (nmo_cli_parse_args(argc, argv, opts, OPT_COUNT, &r, &local_global) != NMO_CLI_EXIT_SUCCESS) {
+    const char *usage =
+        "Usage: nmo behavior interface set-comment-text [--id <id> | --name <name> | <id>] <index> [--body <beh_id>] --text \"...\" <file> -o <out>";
+    nmo_opt_val_t ev[2];
+    iface_write_parsed_t p;
+    if (iface_parse_write_args(argc, argv, global, extra, 2, ev, -1, usage, &p) != NMO_CLI_EXIT_SUCCESS) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-
-    const char *output_path = nmo_opt_str(&vals[OPT_OUTPUT]);
-    bool dry_run = nmo_opt_flag(&vals[OPT_DRYRUN]);
-    if (!vals[OPT_TEXT].present) {
+    if (!ev[1].present) {
         fprintf(stderr, "Error: --text required\n");
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-    const char *usage =
-        "Usage: nmo behavior interface set-comment-text [--id <id> | --name <name> | <id>] <index> [--body <beh_id>] --text \"...\" <file> -o <out>";
-
-    nmo_core_object_selector_t target_selector = {0};
-    int value_offset = 0;
-    const char *file_path = NULL;
-    int target_rc = iface_prepare_target_selector(
-        &vals[OPT_TARGET_ID], &vals[OPT_TARGET_NAME], &r, 1, usage,
-        &target_selector, &value_offset, &file_path);
-    if (target_rc != NMO_CLI_EXIT_SUCCESS) {
-        return target_rc;
-    }
-    uint32_t index_val;
-    if (!nmo_tool_parse_u32(r.pos_args[value_offset], &index_val)) {
-        fprintf(stderr, "Error: Invalid index '%s'\n", r.pos_args[value_offset]);
+    if (iface_prepare_parsed_selector(&p, 1, usage) != NMO_CLI_EXIT_SUCCESS) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-
-    iface_comment_args_t args = {
-        .op = IFACE_COMMENT_SET_TEXT,
-        .index = index_val,
-        .text = vals[OPT_TEXT].val.str,
-    };
-    if (vals[OPT_BODY].present) {
-        if (!nmo_tool_parse_u32(vals[OPT_BODY].val.str, &args.body_id)) {
-            fprintf(stderr, "Error: Invalid --body ID '%s'\n", vals[OPT_BODY].val.str);
-            return NMO_CLI_EXIT_ARG_ERROR;
-        }
-        args.has_body_id = true;
+    iface_comment_args_t args = {.op = IFACE_COMMENT_SET_TEXT, .text = ev[1].val.str};
+    if (!iface_comment_parse_index(p.pos_args[p.value_offset], &args.index) ||
+        !iface_parse_optional_body_opt(&ev[0], &args.has_body_id, &args.body_id)) {
+        return NMO_CLI_EXIT_ARG_ERROR;
     }
-    const nmo_cli_write_spec_t spec = {
-        .command_name = "behavior.interface.set-comment-text",
-        .output_required_unless_dry_run = true,
-    };
-    return iface_run_resolved_write_command(
-        file_path,
-        output_path,
-        dry_run,
-        &local_global,
-        &spec,
-        &target_selector,
-        &args.target_id,
-        &args,
-        iface_comment_mutate,
-        iface_comment_report,
-        usage);
+    return iface_run_write(&p, "behavior.interface.set-comment-text", usage,
+                           &args.target_id, &args, iface_comment_mutate, iface_comment_report);
 }
 
 int nmo_cmd_behavior_iface_move_comment(int argc, char **argv, const nmo_cli_global_opts_t *global) {
-    static const nmo_opt_def_t opts[] = {
-        NMO_OPT_DEF_OUTPUT,
-        {"--body",   NULL,  NMO_OPT_STRING, "Target behavior ID (default: script)"},
-        {"--rect",   "-r",  NMO_OPT_STRING, "Rectangle L,T,R,B"},
-        NMO_OPT_DEF_DRY_RUN,
-        IFACE_OPT_DEFS_TARGET_SELECTOR,
+    static const nmo_opt_def_t extra[] = {
+        {"--body", NULL, NMO_OPT_STRING, "Target behavior ID (default: script)"},
+        {"--rect", "-r", NMO_OPT_STRING, "Rectangle L,T,R,B"},
     };
-    enum { OPT_OUTPUT, OPT_BODY, OPT_RECT, OPT_DRYRUN, OPT_TARGET_ID, OPT_TARGET_NAME, OPT_COUNT };
-    nmo_opt_val_t vals[OPT_COUNT];
-    const char *pos_arr[8];
-    nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos_arr);
-    nmo_cli_global_opts_t local_global = *global;
-    if (nmo_cli_parse_args(argc, argv, opts, OPT_COUNT, &r, &local_global) != NMO_CLI_EXIT_SUCCESS) {
+    const char *usage =
+        "Usage: nmo behavior interface move-comment [--id <id> | --name <name> | <id>] <index> [--body <beh_id>] --rect L,T,R,B <file> -o <out>";
+    nmo_opt_val_t ev[2];
+    iface_write_parsed_t p;
+    if (iface_parse_write_args(argc, argv, global, extra, 2, ev, -1, usage, &p) != NMO_CLI_EXIT_SUCCESS) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-
-    const char *output_path = nmo_opt_str(&vals[OPT_OUTPUT]);
-    bool dry_run = nmo_opt_flag(&vals[OPT_DRYRUN]);
-    if (!vals[OPT_RECT].present) {
+    if (!ev[1].present) {
         fprintf(stderr, "Error: --rect required (L,T,R,B)\n");
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-    const char *usage =
-        "Usage: nmo behavior interface move-comment [--id <id> | --name <name> | <id>] <index> [--body <beh_id>] --rect L,T,R,B <file> -o <out>";
-
-    nmo_core_object_selector_t target_selector = {0};
-    int value_offset = 0;
-    const char *file_path = NULL;
-    int target_rc = iface_prepare_target_selector(
-        &vals[OPT_TARGET_ID], &vals[OPT_TARGET_NAME], &r, 1, usage,
-        &target_selector, &value_offset, &file_path);
-    if (target_rc != NMO_CLI_EXIT_SUCCESS) {
-        return target_rc;
-    }
-    uint32_t index_val;
-    if (!nmo_tool_parse_u32(r.pos_args[value_offset], &index_val)) {
-        fprintf(stderr, "Error: Invalid index '%s'\n", r.pos_args[value_offset]);
+    if (iface_prepare_parsed_selector(&p, 1, usage) != NMO_CLI_EXIT_SUCCESS) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-
-    float left = 0.0f, top = 0.0f, right = 0.0f, bottom = 0.0f;
-    if (!iface_parse_rect_arg(vals[OPT_RECT].val.str, &left, &top, &right, &bottom)) {
+    iface_comment_args_t args = {.op = IFACE_COMMENT_MOVE};
+    if (!iface_comment_parse_index(p.pos_args[p.value_offset], &args.index) ||
+        !iface_parse_rect_arg(ev[1].val.str, &args.left, &args.top, &args.right, &args.bottom) ||
+        !iface_parse_optional_body_opt(&ev[0], &args.has_body_id, &args.body_id)) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-
-    iface_comment_args_t args = {
-        .op = IFACE_COMMENT_MOVE,
-        .index = index_val,
-        .left = left,
-        .top = top,
-        .right = right,
-        .bottom = bottom,
-    };
-    if (vals[OPT_BODY].present) {
-        if (!nmo_tool_parse_u32(vals[OPT_BODY].val.str, &args.body_id)) {
-            fprintf(stderr, "Error: Invalid --body ID '%s'\n", vals[OPT_BODY].val.str);
-            return NMO_CLI_EXIT_ARG_ERROR;
-        }
-        args.has_body_id = true;
-    }
-    const nmo_cli_write_spec_t spec = {
-        .command_name = "behavior.interface.move-comment",
-        .output_required_unless_dry_run = true,
-    };
-    return iface_run_resolved_write_command(
-        file_path,
-        output_path,
-        dry_run,
-        &local_global,
-        &spec,
-        &target_selector,
-        &args.target_id,
-        &args,
-        iface_comment_mutate,
-        iface_comment_report,
-        usage);
+    return iface_run_write(&p, "behavior.interface.move-comment", usage,
+                           &args.target_id, &args, iface_comment_mutate, iface_comment_report);
 }
 
 int nmo_cmd_behavior_iface_set_comment_style(int argc, char **argv, const nmo_cli_global_opts_t *global) {
-    static const nmo_opt_def_t opts[] = {
-        NMO_OPT_DEF_OUTPUT,
-        {"--body",   NULL,    NMO_OPT_STRING, "Target behavior ID (default: script)"},
-        {"--style",  "-s",    NMO_OPT_STRING, "Style flags value"},
-        NMO_OPT_DEF_DRY_RUN,
-        IFACE_OPT_DEFS_TARGET_SELECTOR,
+    static const nmo_opt_def_t extra[] = {
+        {"--body",  NULL, NMO_OPT_STRING, "Target behavior ID (default: script)"},
+        {"--style", "-s", NMO_OPT_STRING, "Style flags value"},
     };
-    enum { OPT_OUTPUT, OPT_BODY, OPT_STYLE, OPT_DRYRUN, OPT_TARGET_ID, OPT_TARGET_NAME, OPT_COUNT };
-    nmo_opt_val_t vals[OPT_COUNT];
-    const char *pos_arr[8];
-    nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos_arr);
-    nmo_cli_global_opts_t local_global = *global;
-    if (nmo_cli_parse_args(argc, argv, opts, OPT_COUNT, &r, &local_global) != NMO_CLI_EXIT_SUCCESS) {
+    const char *usage =
+        "Usage: nmo behavior interface set-comment-style [--id <id> | --name <name> | <id>] <index> [--body <beh_id>] --style <flags> <file> -o <out>";
+    nmo_opt_val_t ev[2];
+    iface_write_parsed_t p;
+    if (iface_parse_write_args(argc, argv, global, extra, 2, ev, -1, usage, &p) != NMO_CLI_EXIT_SUCCESS) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-
-    const char *output_path = nmo_opt_str(&vals[OPT_OUTPUT]);
-    bool dry_run = nmo_opt_flag(&vals[OPT_DRYRUN]);
-    if (!vals[OPT_STYLE].present) {
+    if (!ev[1].present) {
         fprintf(stderr, "Error: --style required\n");
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-    const char *usage =
-        "Usage: nmo behavior interface set-comment-style [--id <id> | --name <name> | <id>] <index> [--body <beh_id>] --style <flags> <file> -o <out>";
-
-    nmo_core_object_selector_t target_selector = {0};
-    int value_offset = 0;
-    const char *file_path = NULL;
-    int target_rc = iface_prepare_target_selector(
-        &vals[OPT_TARGET_ID], &vals[OPT_TARGET_NAME], &r, 1, usage,
-        &target_selector, &value_offset, &file_path);
-    if (target_rc != NMO_CLI_EXIT_SUCCESS) {
-        return target_rc;
-    }
-    uint32_t index_val;
-    if (!nmo_tool_parse_u32(r.pos_args[value_offset], &index_val)) {
-        fprintf(stderr, "Error: Invalid index '%s'\n", r.pos_args[value_offset]);
+    if (iface_prepare_parsed_selector(&p, 1, usage) != NMO_CLI_EXIT_SUCCESS) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-    uint32_t style;
-    if (!nmo_tool_parse_u32(vals[OPT_STYLE].val.str, &style)) {
-        fprintf(stderr, "Error: Invalid --style value '%s'\n", vals[OPT_STYLE].val.str);
+    iface_comment_args_t args = {.op = IFACE_COMMENT_SET_STYLE};
+    if (!iface_comment_parse_index(p.pos_args[p.value_offset], &args.index)) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-
-    iface_comment_args_t args = {
-        .op = IFACE_COMMENT_SET_STYLE,
-        .index = index_val,
-        .style = style,
-    };
-    if (vals[OPT_BODY].present) {
-        if (!nmo_tool_parse_u32(vals[OPT_BODY].val.str, &args.body_id)) {
-            fprintf(stderr, "Error: Invalid --body ID '%s'\n", vals[OPT_BODY].val.str);
-            return NMO_CLI_EXIT_ARG_ERROR;
-        }
-        args.has_body_id = true;
+    if (!nmo_tool_parse_u32(ev[1].val.str, &args.style)) {
+        fprintf(stderr, "Error: Invalid --style value '%s'\n", ev[1].val.str);
+        return NMO_CLI_EXIT_ARG_ERROR;
     }
-    const nmo_cli_write_spec_t spec = {
-        .command_name = "behavior.interface.set-comment-style",
-        .output_required_unless_dry_run = true,
-    };
-    return iface_run_resolved_write_command(
-        file_path,
-        output_path,
-        dry_run,
-        &local_global,
-        &spec,
-        &target_selector,
-        &args.target_id,
-        &args,
-        iface_comment_mutate,
-        iface_comment_report,
-        usage);
+    if (!iface_parse_optional_body_opt(&ev[0], &args.has_body_id, &args.body_id)) {
+        return NMO_CLI_EXIT_ARG_ERROR;
+    }
+    return iface_run_write(&p, "behavior.interface.set-comment-style", usage,
+                           &args.target_id, &args, iface_comment_mutate, iface_comment_report);
 }

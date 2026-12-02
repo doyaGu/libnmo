@@ -33,7 +33,7 @@ bool iface_color_is_present(const nmo_interface_data_t *idata) {
  */
 static nmo_script_edit_tx_t *iface_edit_tx;
 
-nmo_interface_data_t *iface_edit_get_data(
+static nmo_interface_data_t *iface_edit_get_data(
     nmo_cmd_ctx_t *c, uint32_t target_id,
     nmo_object_t **out_obj)
 {
@@ -89,7 +89,28 @@ bool iface_parse_f32_arg(const char *text, float *out_value)
     return true;
 }
 
-int iface_mark_changed(nmo_cmd_ctx_t *c, nmo_object_id_t target_id)
+bool iface_parse_optional_body_opt(const nmo_opt_val_t *body_val,
+                                   bool *out_has_body,
+                                   uint32_t *out_body_id)
+{
+    if (body_val == NULL || !body_val->present) {
+        return true;
+    }
+    uint32_t parsed = 0;
+    if (!nmo_tool_parse_u32(body_val->val.str, &parsed)) {
+        fprintf(stderr, "Error: Invalid --body ID '%s'\n", body_val->val.str);
+        return false;
+    }
+    if (out_has_body != NULL) {
+        *out_has_body = true;
+    }
+    if (out_body_id != NULL) {
+        *out_body_id = parsed;
+    }
+    return true;
+}
+
+static int iface_mark_changed(nmo_cmd_ctx_t *c, nmo_object_id_t target_id)
 {
     (void)c;
     nmo_status_t st = iface_edit_tx != NULL
@@ -139,7 +160,7 @@ int iface_report_emit(
     return nmo_cmd_ctx_emit_record(c, rec, command, 0, false);
 }
 
-int iface_prepare_target_selector(
+static int iface_prepare_target_selector(
     const nmo_opt_val_t *id_val,
     const nmo_opt_val_t *name_val,
     const nmo_opt_result_t *parse_result,
@@ -194,12 +215,13 @@ int iface_prepare_target_selector(
     return NMO_CLI_EXIT_SUCCESS;
 }
 
-int iface_resolve_then_mutate(
+static int iface_resolve_then_mutate(
     nmo_cmd_ctx_t *c,
     bool dry_run,
     const char *output_path,
     void *user_data)
 {
+    (void)output_path;
     iface_resolving_write_args_t *args =
         (iface_resolving_write_args_t *)user_data;
     if (args == NULL || args->selector == NULL || args->target_id == NULL ||
@@ -217,7 +239,6 @@ int iface_resolve_then_mutate(
         return rc;
     }
 
-    (void)target;
     *args->target_id = (uint32_t)target_id;
 
     if (nmo_tool_owner_ensure_behavior_acceleration(c->document) != NMO_OK) {
@@ -233,7 +254,19 @@ int iface_resolve_then_mutate(
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
 
-    rc = args->mutate(c, dry_run, output_path, args->payload);
+    nmo_object_t *beh_obj = NULL;
+    nmo_interface_data_t *idata = iface_edit_get_data(c, (uint32_t)target_id, &beh_obj);
+    if (idata == NULL) {
+        nmo_script_edit_tx_t *tx = iface_edit_tx;
+        iface_edit_tx = NULL;
+        nmo_script_edit_rollback(tx);
+        return NMO_CLI_EXIT_ARG_ERROR;
+    }
+
+    rc = args->mutate(c, beh_obj, idata, dry_run, args->payload);
+    if (rc == NMO_CLI_EXIT_SUCCESS && !dry_run) {
+        rc = iface_mark_changed(c, target_id);
+    }
     nmo_script_edit_tx_t *tx = iface_edit_tx;
     iface_edit_tx = NULL;
     if (rc != NMO_CLI_EXIT_SUCCESS || dry_run) {
@@ -250,7 +283,7 @@ int iface_resolve_then_mutate(
     return NMO_CLI_EXIT_SUCCESS;
 }
 
-int iface_resolved_report(
+static int iface_resolved_report(
     nmo_cmd_ctx_t *c,
     bool dry_run,
     const char *output_path,
@@ -264,21 +297,100 @@ int iface_resolved_report(
     return args->report(c, dry_run, output_path, args->payload);
 }
 
-int iface_run_resolved_write_command(
-    const char *file_path,
-    const char *output_path,
-    bool dry_run,
-    const nmo_cli_global_opts_t *global,
-    const nmo_cli_write_spec_t *spec,
-    const nmo_core_object_selector_t *selector,
-    uint32_t *target_id,
-    void *payload,
-    nmo_cli_write_mutate_fn mutate,
-    nmo_cli_write_report_fn report,
+int iface_prepare_parsed_selector(
+    iface_write_parsed_t *parsed,
+    int positional_tail_count,
     const char *usage)
 {
+    if (parsed == NULL) {
+        return NMO_CLI_EXIT_ARG_ERROR;
+    }
+    nmo_opt_result_t r = {
+        .pos_args = parsed->pos_args,
+        .pos_count = parsed->pos_count,
+        .pos_capacity = sizeof(parsed->pos_args) / sizeof(parsed->pos_args[0]),
+    };
+    return iface_prepare_target_selector(
+        &parsed->target_id_val, &parsed->target_name_val, &r,
+        positional_tail_count, usage,
+        &parsed->target_selector, &parsed->value_offset, &parsed->file_path);
+}
+
+int iface_parse_write_args(
+    int argc,
+    char **argv,
+    const nmo_cli_global_opts_t *global,
+    const nmo_opt_def_t *extra_opts,
+    size_t extra_opt_count,
+    nmo_opt_val_t *extra_vals,
+    int positional_tail_count,
+    const char *usage,
+    iface_write_parsed_t *out_parsed)
+{
+    if (global == NULL || out_parsed == NULL || extra_opt_count > 12u) {
+        return NMO_CLI_EXIT_ARG_ERROR;
+    }
+    *out_parsed = (iface_write_parsed_t){.global = *global};
+
+    nmo_opt_def_t all_opts[16];
+    nmo_opt_val_t vals[16];
+    size_t idx = 0;
+    all_opts[idx++] = (nmo_opt_def_t)NMO_OPT_DEF_OUTPUT;
+    size_t extra_start = idx;
+    for (size_t i = 0; i < extra_opt_count; ++i) {
+        all_opts[idx++] = extra_opts[i];
+    }
+    size_t dry_idx = idx;
+    all_opts[idx++] = (nmo_opt_def_t)NMO_OPT_DEF_DRY_RUN;
+    size_t id_idx = idx;
+    all_opts[idx++] = (nmo_opt_def_t){"--id", NULL, NMO_OPT_STRING, "Behavior object ID"};
+    size_t name_idx = idx;
+    all_opts[idx++] = (nmo_opt_def_t){"--name", "-n", NMO_OPT_STRING, "Behavior object name"};
+
+    nmo_opt_result_t r = {
+        .vals = vals,
+        .pos_args = out_parsed->pos_args,
+        .pos_capacity = sizeof(out_parsed->pos_args) / sizeof(out_parsed->pos_args[0]),
+    };
+    if (nmo_cli_parse_args(argc, argv, all_opts, idx, &r, &out_parsed->global) != NMO_CLI_EXIT_SUCCESS) {
+        return NMO_CLI_EXIT_ARG_ERROR;
+    }
+
+    out_parsed->output_path = nmo_opt_str(&vals[0]);
+    out_parsed->dry_run = nmo_opt_flag(&vals[dry_idx]);
+    out_parsed->target_id_val = vals[id_idx];
+    out_parsed->target_name_val = vals[name_idx];
+    out_parsed->pos_count = r.pos_count;
+    for (size_t i = 0; i < extra_opt_count; ++i) {
+        if (extra_vals != NULL) {
+            extra_vals[i] = vals[extra_start + i];
+        }
+    }
+
+    if (positional_tail_count >= 0) {
+        return iface_prepare_parsed_selector(out_parsed, positional_tail_count, usage);
+    }
+    return NMO_CLI_EXIT_SUCCESS;
+}
+
+int iface_run_write(
+    const iface_write_parsed_t *parsed,
+    const char *command_name,
+    const char *usage,
+    uint32_t *target_id,
+    void *payload,
+    iface_mutate_fn mutate,
+    nmo_cli_write_report_fn report)
+{
+    if (parsed == NULL) {
+        return NMO_CLI_EXIT_ARG_ERROR;
+    }
+    const nmo_cli_write_spec_t spec = {
+        .command_name = command_name,
+        .output_required_unless_dry_run = true,
+    };
     iface_resolving_write_args_t resolving_args = {
-        .selector = selector,
+        .selector = &parsed->target_selector,
         .target_id = target_id,
         .payload = payload,
         .mutate = mutate,
@@ -286,11 +398,11 @@ int iface_run_resolved_write_command(
         .usage = usage,
     };
     return nmo_cli_run_write_command(
-        file_path,
-        output_path,
-        dry_run,
-        global,
-        spec,
+        parsed->file_path,
+        parsed->output_path,
+        parsed->dry_run,
+        &parsed->global,
+        &spec,
         iface_resolve_then_mutate,
         report != NULL ? iface_resolved_report : NULL,
         &resolving_args);

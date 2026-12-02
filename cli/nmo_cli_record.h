@@ -160,6 +160,17 @@ bool nmo_cli_record_text_fmt(nmo_cli_record_t *record, const char *label,
  * presentation has a shape the typed adders cannot express.
  */
 bool nmo_cli_record_set_text(nmo_cli_record_t *record, const char *text);
+/** Emits `value` on both sides, falling back to "-" in text when empty. */
+static inline bool nmo_cli_record_str_dash(nmo_cli_record_t *record,
+                                           const char *key,
+                                           const char *label,
+                                           const char *value) {
+    bool ok = nmo_cli_record_str(record, key, label, value);
+    if (ok && (!value || !value[0])) {
+        ok = nmo_cli_record_set_text(record, "-");
+    }
+    return ok;
+}
 /** Like nmo_cli_record_set_text, formatted; the result may be any length. */
 bool nmo_cli_record_set_text_fmt(nmo_cli_record_t *record, const char *format, ...);
 /** Replace the text label of the most recently added field with a formatted one. */

@@ -40,14 +40,6 @@
 #include <stdlib.h>
 #include <errno.h>
 
-/* Records built while iterating objects, before the report around them. */
-typedef struct debug_item_list {
-    nmo_cli_record_t **items;
-    size_t count;
-    size_t capacity;
-    bool out_of_memory;
-} debug_item_list_t;
-
 typedef struct nmo_debug_probe_args {
     const char *kind;
     nmo_object_id_t behavior_id;
@@ -220,58 +212,6 @@ static bool debug_probe_edit_report_json(yyjson_mut_doc *doc,
         (const debug_probe_report_json_ctx_t *)data;
     nmo_cli_edit_report_add_schema_v2_json(doc, obj, ctx->report, ctx->dry_run);
     return true;
-}
-
-static void debug_item_list_push(debug_item_list_t *list,
-                                 nmo_cli_record_t *item,
-                                 bool ok)
-{
-    if (!ok) {
-        nmo_cli_record_free(item);
-        list->out_of_memory = true;
-        return;
-    }
-    if (list->count == list->capacity) {
-        size_t capacity = list->capacity ? list->capacity * 2u : 64u;
-        nmo_cli_record_t **grown = (nmo_cli_record_t **)realloc(
-            list->items, capacity * sizeof(*grown));
-        if (!grown) {
-            nmo_cli_record_free(item);
-            list->out_of_memory = true;
-            return;
-        }
-        list->items = grown;
-        list->capacity = capacity;
-    }
-    list->items[list->count++] = item;
-}
-
-/*
- * Move every item into a new `key` array on `rec`, printed in text as a table
- * with `columns`. The list is emptied either way; `rec` NULL just frees it.
- */
-static bool debug_item_list_to_array(debug_item_list_t *list,
-                                     nmo_cli_record_t *rec,
-                                     const char *key,
-                                     const nmo_cli_table_col_t *columns,
-                                     size_t column_count)
-{
-    nmo_cli_record_array_t *array =
-        rec ? nmo_cli_record_array(rec, key, NULL) : NULL;
-    bool ok = array != NULL && !list->out_of_memory;
-    if (ok && columns) {
-        ok = nmo_cli_record_array_set_table(array, columns, column_count);
-    }
-    for (size_t i = 0; i < list->count; ++i) {
-        if (ok) {
-            ok = nmo_cli_record_array_add(array, list->items[i]);
-        } else {
-            nmo_cli_record_free(list->items[i]);
-        }
-    }
-    free(list->items);
-    memset(list, 0, sizeof(*list));
-    return ok;
 }
 
 /* A present option's value as a u32; false (message printed) when invalid. */
@@ -1820,7 +1760,7 @@ static int debug_chunks_object(size_t index, nmo_object_t *obj,
 {
     (void)index;
 
-    debug_item_list_t *items = (debug_item_list_t *)user;
+    nmo_core_record_list_t *items = (nmo_core_record_list_t *)user;
     if (!items || !obj) {
         return 0;
     }
@@ -1855,14 +1795,14 @@ static int debug_chunks_object(size_t index, nmo_object_t *obj,
     }
     ok = ok && nmo_cli_record_str_opt(item, "name", NULL,
                                       nmo_object_get_name(obj), NULL);
-    debug_item_list_push(items, item, ok);
+    nmo_core_record_list_push(items, item, ok);
     return 0;
 }
 
 static int debug_objects_object(size_t index, nmo_object_t *obj,
                                 const nmo_cmd_ctx_t *c, void *user)
 {
-    debug_item_list_t *items = (debug_item_list_t *)user;
+    nmo_core_record_list_t *items = (nmo_core_record_list_t *)user;
     if (!items || !obj) {
         return 0;
     }
@@ -1894,12 +1834,12 @@ static int debug_objects_object(size_t index, nmo_object_t *obj,
     } else {
         ok = ok && nmo_cli_record_text(item, "Chunk", "-");
     }
-    debug_item_list_push(items, item, ok);
+    nmo_core_record_list_push(items, item, ok);
     return 0;
 }
 
 typedef struct nmo_debug_export_data {
-    debug_item_list_t items;
+    nmo_core_record_list_t items;
     bool include_data;
     size_t max_bytes;
 } nmo_debug_export_data_t;
@@ -1954,7 +1894,7 @@ static int debug_export_object(size_t index, nmo_object_t *obj,
         }
     }
 
-    debug_item_list_push(&data->items, item, ok);
+    nmo_core_record_list_push(&data->items, item, ok);
     return 0;
 }
 
@@ -2086,12 +2026,12 @@ static int debug_chunks_run_in_ctx(nmo_cmd_ctx_t *c, bool close_ctx)
         {"Options", NMO_CLI_ALIGN_LEFT, 8, 32},
     };
 
-    debug_item_list_t items = {0};
+    nmo_core_record_list_t items = {0};
     nmo_core_iter_result_t result = {0};
     int rc = nmo_core_object_query_run(c, NULL, debug_chunks_object,
                                        &items, &result);
     if (rc != NMO_CLI_EXIT_SUCCESS) {
-        (void)debug_item_list_to_array(&items, NULL, NULL, NULL, 0);
+        (void)nmo_core_record_list_to_array(&items, NULL, NULL, NULL, 0);
         fprintf(stderr, "Error: Failed to query objects\n");
         return close_ctx ? nmo_cmd_ctx_done(c, NMO_CLI_EXIT_INTERNAL_ERROR)
                          : NMO_CLI_EXIT_INTERNAL_ERROR;
@@ -2105,7 +2045,7 @@ static int debug_chunks_run_in_ctx(nmo_cmd_ctx_t *c, bool close_ctx)
     ok = ok && nmo_cli_record_uint(rec, "chunk_count", NULL, chunk_count);
     ok = ok && nmo_cli_record_raw_fmt(rec, "Chunks: %zu (from %zu objects)\n\n",
                                       chunk_count, result.matched);
-    ok = debug_item_list_to_array(&items, ok ? rec : NULL, "chunks", columns,
+    ok = nmo_core_record_list_to_array(&items, ok ? rec : NULL, "chunks", columns,
                                   sizeof(columns) / sizeof(columns[0]));
 
     rc = debug_emit(c, rec, ok, "debug.chunks", 0);
@@ -2145,12 +2085,12 @@ static int debug_objects_run_in_ctx(nmo_cmd_ctx_t *c, bool close_ctx)
         {"Chunk", NMO_CLI_ALIGN_RIGHT, 8, 0},
     };
 
-    debug_item_list_t items = {0};
+    nmo_core_record_list_t items = {0};
     nmo_core_iter_result_t result = {0};
     int rc = nmo_core_object_query_run(c, NULL, debug_objects_object,
                                        &items, &result);
     if (rc != NMO_CLI_EXIT_SUCCESS) {
-        (void)debug_item_list_to_array(&items, NULL, NULL, NULL, 0);
+        (void)nmo_core_record_list_to_array(&items, NULL, NULL, NULL, 0);
         fprintf(stderr, "Error: Failed to query objects\n");
         return close_ctx ? nmo_cmd_ctx_done(c, NMO_CLI_EXIT_INTERNAL_ERROR)
                          : NMO_CLI_EXIT_INTERNAL_ERROR;
@@ -2161,7 +2101,7 @@ static int debug_objects_run_in_ctx(nmo_cmd_ctx_t *c, bool close_ctx)
     ok = ok && nmo_cli_record_title(rec, "Object Debug Info");
     ok = ok && nmo_cli_record_uint(rec, "object_count", NULL, result.matched);
     ok = ok && nmo_cli_record_raw_fmt(rec, "Objects: %zu\n\n", result.matched);
-    ok = debug_item_list_to_array(&items, ok ? rec : NULL, "objects", columns,
+    ok = nmo_core_record_list_to_array(&items, ok ? rec : NULL, "objects", columns,
                                   sizeof(columns) / sizeof(columns[0]));
 
     rc = debug_emit(c, rec, ok, "debug.objects", 0);
@@ -2222,7 +2162,7 @@ static int debug_export_run_in_ctx(nmo_cmd_ctx_t *c,
     int rc = nmo_core_object_query_run(c, NULL, debug_export_object,
                                        &export_data, &result);
     if (rc != NMO_CLI_EXIT_SUCCESS) {
-        (void)debug_item_list_to_array(&export_data.items, NULL, NULL, NULL, 0);
+        (void)nmo_core_record_list_to_array(&export_data.items, NULL, NULL, NULL, 0);
         fprintf(stderr, "Error: Failed to query objects\n");
         return close_ctx ? nmo_cmd_ctx_done(c, NMO_CLI_EXIT_INTERNAL_ERROR)
                          : NMO_CLI_EXIT_INTERNAL_ERROR;
@@ -2234,7 +2174,7 @@ static int debug_export_run_in_ctx(nmo_cmd_ctx_t *c,
     ok = ok && nmo_cli_record_bool(rec, "include_data", NULL, include_data);
     ok = ok && nmo_cli_record_uint(rec, "max_bytes", NULL, max_bytes);
     ok = ok && nmo_cli_record_uint(rec, "object_count", NULL, result.matched);
-    ok = debug_item_list_to_array(&export_data.items, ok ? rec : NULL,
+    ok = nmo_core_record_list_to_array(&export_data.items, ok ? rec : NULL,
                                   "objects", NULL, 0);
 
     /* The snapshot is JSON in every output format. */

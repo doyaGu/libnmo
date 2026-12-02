@@ -124,16 +124,12 @@ static bool animation_query_predicate(const nmo_object_t *obj, void *user_data) 
  * animation list
  * ============================================================================ */
 
-typedef struct animation_list_data {
-    nmo_cli_record_t **items;
-    size_t count;
-    size_t capacity;
-} animation_list_data_t;
-
-static bool animation_list_build_record(const nmo_cmd_ctx_t *c,
-                                        nmo_object_t *obj,
-                                        nmo_cli_record_t *rec)
+static int animation_list_build_row(const nmo_cmd_ctx_t *c,
+                                    nmo_object_t *obj,
+                                    nmo_cli_record_t *rec,
+                                    void *user_data)
 {
+    (void)user_data;
     nmo_class_id_t cid = nmo_object_get_class_id(obj);
     const char *cls = nmo_core_class_name(c, cid);
     const char *name = nmo_object_get_name(obj);
@@ -141,10 +137,7 @@ static bool animation_list_build_record(const nmo_cmd_ctx_t *c,
     bool ok = nmo_cli_record_uint(rec, "id", "ID", nmo_object_get_id(obj));
     ok = ok && (cls ? nmo_cli_record_str(rec, "class", "Class", cls)
                     : nmo_cli_record_str_fmt(rec, "class", "Class", "Class#%u", (unsigned)cid));
-    ok = ok && nmo_cli_record_str(rec, "name", "Name", name);
-    if (ok && (!name || !name[0])) {
-        ok = nmo_cli_record_set_text(rec, "-");
-    }
+    ok = ok && nmo_cli_record_str_dash(rec, "name", "Name", name);
 
     if (cid == NMO_CID_OBJECTANIMATION) {
         nmo_objectanimation_state_t *st =
@@ -164,7 +157,7 @@ static bool animation_list_build_record(const nmo_cmd_ctx_t *c,
             } else {
                 ok = ok && nmo_cli_record_text(rec, "Target", "-");
             }
-            return ok;
+            return ok ? 1 : -1;
         }
     } else {
         nmo_animation_state_t *st =
@@ -190,45 +183,14 @@ static bool animation_list_build_record(const nmo_cmd_ctx_t *c,
             } else {
                 ok = ok && nmo_cli_record_text(rec, "Target", "-");
             }
-            return ok;
+            return ok ? 1 : -1;
         }
     }
     /* No deserialized state: text placeholders only. */
     ok = ok && nmo_cli_record_text(rec, "Length", "-");
     ok = ok && nmo_cli_record_text(rec, "FPS", "-");
     ok = ok && nmo_cli_record_text(rec, "Target", "-");
-    return ok;
-}
-
-static int animation_list_visitor(size_t index,
-                                  nmo_object_t *obj,
-                                  const nmo_cmd_ctx_t *c,
-                                  void *user)
-{
-    (void)index;
-    animation_list_data_t *data = (animation_list_data_t *)user;
-    if (obj == NULL || data == NULL) {
-        return 0;
-    }
-
-    nmo_cli_record_t *rec = nmo_cli_record_new();
-    bool ok = rec != NULL && animation_list_build_record(c, obj, rec);
-    if (ok && data->count == data->capacity) {
-        size_t capacity = data->capacity ? data->capacity * 2u : 16u;
-        nmo_cli_record_t **grown = (nmo_cli_record_t **)realloc(
-            data->items, capacity * sizeof(*grown));
-        ok = grown != NULL;
-        if (ok) {
-            data->items = grown;
-            data->capacity = capacity;
-        }
-    }
-    if (!ok) {
-        nmo_cli_record_free(rec);
-        return 0;
-    }
-    data->items[data->count++] = rec;
-    return 0;
+    return ok ? 1 : -1;
 }
 
 static const nmo_cli_table_col_t animation_list_columns[] = {
@@ -240,61 +202,20 @@ static const nmo_cli_table_col_t animation_list_columns[] = {
     {"Target", NMO_CLI_ALIGN_RIGHT, 8,  0},
 };
 
-/* Takes ownership of the collected items. */
-static nmo_cli_record_t *animation_list_record_new(animation_list_data_t *data)
-{
-    nmo_cli_record_t *rec = nmo_cli_record_new();
-    bool ok = rec != NULL &&
-              nmo_cli_record_uint(rec, "count", NULL, data->count) &&
-              nmo_cli_record_raw_fmt(rec, "Animations: %zu\n\n", data->count);
-    nmo_cli_record_array_t *animations =
-        ok ? nmo_cli_record_array(rec, "animations", NULL) : NULL;
-    ok = ok && animations != NULL &&
-         nmo_cli_record_array_set_table(
-             animations, animation_list_columns,
-             sizeof(animation_list_columns) / sizeof(animation_list_columns[0]));
-    for (size_t i = 0; i < data->count; ++i) {
-        if (ok) {
-            ok = nmo_cli_record_array_add(animations, data->items[i]);
-        } else {
-            nmo_cli_record_free(data->items[i]);
-        }
-    }
-    free(data->items);
-    data->items = NULL;
-    data->count = 0;
-    data->capacity = 0;
-    if (!ok) {
-        nmo_cli_record_free(rec);
-        return NULL;
-    }
-    return rec;
-}
-
 int nmo_cmd_animation_list(int argc, char **argv, const nmo_cli_global_opts_t *global) {
-    nmo_cmd_ctx_t c;
-    nmo_cmd_ctx_begin(&c, global);
-    int rc = nmo_cmd_ctx_open_without_args(&c, argc, argv, "nmo animation list <file>");
-    if (rc) return nmo_cmd_ctx_done(&c, rc);
-
     nmo_object_query_t query = {
         .predicate = animation_query_predicate,
-        .predicate_user_data = &c,
     };
-
-    animation_list_data_t ld = {0};
-    rc = nmo_core_object_query_run(&c, &query, animation_list_visitor, &ld, NULL);
-    if (rc != NMO_CLI_EXIT_SUCCESS) {
-        for (size_t i = 0; i < ld.count; ++i) {
-            nmo_cli_record_free(ld.items[i]);
-        }
-        free(ld.items);
-        return nmo_cmd_ctx_done(&c, rc);
-    }
-
-    rc = nmo_cmd_ctx_emit_record(&c, animation_list_record_new(&ld),
-                                 "animation.list", 0, c.colorize);
-    return nmo_cmd_ctx_done(&c, rc);
+    const nmo_core_object_list_spec_t spec = {
+        .command_name = "animation.list",
+        .title_prefix = "Animations",
+        .array_key = "animations",
+        .columns = animation_list_columns,
+        .column_count = sizeof(animation_list_columns) / sizeof(animation_list_columns[0]),
+        .build_row = animation_list_build_row,
+    };
+    return nmo_core_cmd_object_list(argc, argv, global, "nmo animation list <file>",
+                                    &query, &spec);
 }
 
 /* ============================================================================
@@ -446,33 +367,24 @@ static bool animation_show_build_record(const nmo_cmd_ctx_t *c,
 }
 
 int nmo_cmd_animation_show(int argc, char **argv, const nmo_cli_global_opts_t *global) {
-    static const nmo_opt_def_t opts[] = {
-        {"--id",   "-i", NMO_OPT_UINT,   "Animation object ID"},
-        {"--name", "-n", NMO_OPT_STRING, "Animation object name"},
-    };
-    enum { OPT_ID, OPT_NAME, OPT_COUNT };
-    nmo_opt_val_t vals[OPT_COUNT];
-    const char *pos[16];
-    nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
-    nmo_cmd_ctx_t c;
-    nmo_cmd_ctx_begin(&c, global);
-    int rc = nmo_cmd_ctx_parse_and_open(&c, argc, argv, opts, OPT_COUNT, &r);
-    if (rc) return nmo_cmd_ctx_done(&c, rc);
-
-    bool has_selector_opt = vals[OPT_ID].present || vals[OPT_NAME].present;
-    const char *positional_id = (!has_selector_opt && r.pos_count >= 2) ? r.pos_args[0] : NULL;
-
-    nmo_core_object_selector_t selector = {
-        .has_id = vals[OPT_ID].present,
-        .id = nmo_opt_uint_or(&vals[OPT_ID], 0),
-        .positional_id = positional_id,
-        .name = nmo_opt_str(&vals[OPT_NAME]),
+    static const nmo_core_show_selector_spec_t spec = {
+        .id_short = "-i",
+        .id_help = "Animation object ID",
+        .name_help = "Animation object name",
         .allowed_class_ids = animation_class_ids,
         .allowed_class_count = sizeof(animation_class_ids) /
                                sizeof(animation_class_ids[0]),
         .selector_label = "Animation",
         .type_label = "animation class",
     };
+    nmo_cmd_ctx_t c;
+    nmo_cmd_ctx_begin(&c, global);
+    nmo_core_object_selector_t selector = {0};
+    int rc = nmo_core_parse_show_selector(&c, argc, argv, false, &spec, &selector);
+    if (rc == NMO_CLI_EXIT_SUCCESS) {
+        rc = nmo_cmd_ctx_open(&c);
+    }
+    if (rc) return nmo_cmd_ctx_done(&c, rc);
     nmo_object_t *obj = NULL;
     nmo_object_id_t obj_id = 0;
     rc = nmo_core_resolve_one_object(&c, &selector, &obj, &obj_id);

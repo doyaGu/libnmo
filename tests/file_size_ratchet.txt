@@ -3,19 +3,19 @@
 # Legacy files above the default limit are capped here so they cannot grow.
 # Format: <repo-relative-path> <max-lines>
 
-cli/commands/nmo_cmd_animation.c 1597
+cli/commands/nmo_cmd_animation.c 1509
 cli/commands/nmo_cmd_behavior.c 1267
 cli/commands/nmo_cmd_behavior_graph.c 1653
-cli/commands/nmo_cmd_behavior_interface_layout.c 1742
+cli/commands/nmo_cmd_behavior_interface_layout.c 1128
 cli/commands/nmo_cmd_behavior_rewrite.c 2235
 cli/commands/nmo_cmd_behavior_run.c 3151
 cli/commands/nmo_cmd_convert.c 1157
-cli/commands/nmo_cmd_data.c 1266
-cli/commands/nmo_cmd_debug.c 2336
+cli/commands/nmo_cmd_data.c 1186
+cli/commands/nmo_cmd_debug.c 2276
 cli/commands/nmo_cmd_diff.c 1421
-cli/commands/nmo_cmd_entity.c 1301
+cli/commands/nmo_cmd_entity.c 1083
 cli/commands/nmo_cmd_file.c 1025
-cli/commands/nmo_cmd_mesh.c 1120
+cli/commands/nmo_cmd_mesh.c 1028
 cli/commands/nmo_cmd_object.c 1446
 cli/commands/nmo_cmd_object_refs.c 1107
 cli/commands/nmo_cmd_object_write.c 2213

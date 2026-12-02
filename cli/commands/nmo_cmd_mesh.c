@@ -62,13 +62,6 @@ int nmo_cmd_mesh_in_session(nmo_cmd_ctx_t *ctx, int argc, char **argv)
  * Helpers
  * ============================================================================ */
 
-static const char *resolve_name(const nmo_cmd_ctx_t *c, nmo_object_id_t id) {
-    if (id == 0) return NULL;
-    nmo_object_t *obj = nmo_core_find_by_id(c, id);
-    if (!obj) return NULL;
-    return nmo_object_get_name(obj);
-}
-
 /*
  * "<name>_<id>" with path separators, control characters, and spaces replaced
  * by '_' ("unnamed_<id>" when the mesh has no name), malloc'd to the exact
@@ -96,20 +89,16 @@ static char *mesh_export_basename_dup(const char *name, uint32_t id) {
     return base;
 }
 
-typedef struct mesh_list_data {
-    nmo_cli_record_t **items;
-    size_t count;
-    size_t capacity;
-} mesh_list_data_t;
-
-static bool mesh_list_build_record(nmo_object_t *obj, nmo_cli_record_t *rec)
+static int mesh_list_build_row(const nmo_cmd_ctx_t *c,
+                               nmo_object_t *obj,
+                               nmo_cli_record_t *rec,
+                               void *user_data)
 {
+    (void)c;
+    (void)user_data;
     const char *name = nmo_object_get_name(obj);
     bool ok = nmo_cli_record_uint(rec, "id", "ID", nmo_object_get_id(obj));
-    ok = ok && nmo_cli_record_str(rec, "name", "NAME", name);
-    if (ok && (!name || !name[0])) {
-        ok = nmo_cli_record_set_text(rec, "-");
-    }
+    ok = ok && nmo_cli_record_str_dash(rec, "name", "NAME", name);
 
     const nmo_mesh_state_t *ms =
         (const nmo_mesh_state_t *)nmo_object_get_state(obj);
@@ -123,39 +112,7 @@ static bool mesh_list_build_record(nmo_object_t *obj, nmo_cli_record_t *rec)
         ok = ok && nmo_cli_record_text(rec, "FACES", "-");
         ok = ok && nmo_cli_record_text(rec, "MATERIALS", "-");
     }
-    return ok;
-}
-
-static int mesh_list_visitor(size_t index,
-                             nmo_object_t *obj,
-                             const nmo_cmd_ctx_t *c,
-                             void *user)
-{
-    (void)index;
-    (void)c;
-    mesh_list_data_t *data = (mesh_list_data_t *)user;
-    if (obj == NULL || data == NULL) {
-        return 0;
-    }
-
-    nmo_cli_record_t *rec = nmo_cli_record_new();
-    bool ok = rec != NULL && mesh_list_build_record(obj, rec);
-    if (ok && data->count == data->capacity) {
-        size_t capacity = data->capacity ? data->capacity * 2u : 16u;
-        nmo_cli_record_t **grown = (nmo_cli_record_t **)realloc(
-            data->items, capacity * sizeof(*grown));
-        ok = grown != NULL;
-        if (ok) {
-            data->items = grown;
-            data->capacity = capacity;
-        }
-    }
-    if (!ok) {
-        nmo_cli_record_free(rec);
-        return 0;
-    }
-    data->items[data->count++] = rec;
-    return 0;
+    return ok ? 1 : -1;
 }
 
 static const nmo_cli_table_col_t mesh_list_columns[] = {
@@ -166,63 +123,23 @@ static const nmo_cli_table_col_t mesh_list_columns[] = {
     {"MATERIALS", NMO_CLI_ALIGN_RIGHT, 9,  0},
 };
 
-/* Takes ownership of the collected items. */
-static nmo_cli_record_t *mesh_list_record_new(mesh_list_data_t *data)
-{
-    nmo_cli_record_t *rec = nmo_cli_record_new();
-    bool ok = rec != NULL &&
-              nmo_cli_record_uint(rec, "count", NULL, data->count) &&
-              nmo_cli_record_raw_fmt(rec, "Meshes: %zu\n\n", data->count);
-    nmo_cli_record_array_t *meshes =
-        ok ? nmo_cli_record_array(rec, "meshes", NULL) : NULL;
-    ok = ok && meshes != NULL &&
-         nmo_cli_record_array_set_table(
-             meshes, mesh_list_columns,
-             sizeof(mesh_list_columns) / sizeof(mesh_list_columns[0]));
-    for (size_t i = 0; i < data->count; ++i) {
-        if (ok) {
-            ok = nmo_cli_record_array_add(meshes, data->items[i]);
-        } else {
-            nmo_cli_record_free(data->items[i]);
-        }
-    }
-    free(data->items);
-    data->items = NULL;
-    data->count = 0;
-    data->capacity = 0;
-    if (!ok) {
-        nmo_cli_record_free(rec);
-        return NULL;
-    }
-    return rec;
-}
-
 /* ============================================================================
  * mesh list
  * ============================================================================ */
 
 int nmo_cmd_mesh_list(int argc, char **argv, const nmo_cli_global_opts_t *global) {
-    nmo_cmd_ctx_t c;
-    nmo_cmd_ctx_begin(&c, global);
-    int rc = nmo_cmd_ctx_open_without_args(&c, argc, argv, "nmo mesh list <file>");
-    if (rc) return nmo_cmd_ctx_done(&c, rc);
-
     nmo_object_query_t query = {0};
     nmo_core_query_set_class_id(&query, NMO_CID_MESH, false);
-
-    mesh_list_data_t ld = {0};
-    rc = nmo_core_object_query_run(&c, &query, mesh_list_visitor, &ld, NULL);
-    if (rc != NMO_CLI_EXIT_SUCCESS) {
-        for (size_t i = 0; i < ld.count; ++i) {
-            nmo_cli_record_free(ld.items[i]);
-        }
-        free(ld.items);
-        return nmo_cmd_ctx_done(&c, rc);
-    }
-
-    rc = nmo_cmd_ctx_emit_record(&c, mesh_list_record_new(&ld), "mesh.list",
-                                 0, c.colorize);
-    return nmo_cmd_ctx_done(&c, rc);
+    const nmo_core_object_list_spec_t spec = {
+        .command_name = "mesh.list",
+        .title_prefix = "Meshes",
+        .array_key = "meshes",
+        .columns = mesh_list_columns,
+        .column_count = sizeof(mesh_list_columns) / sizeof(mesh_list_columns[0]),
+        .build_row = mesh_list_build_row,
+    };
+    return nmo_core_cmd_object_list(argc, argv, global, "nmo mesh list <file>",
+                                    &query, &spec);
 }
 
 /* ============================================================================
@@ -230,31 +147,22 @@ int nmo_cmd_mesh_list(int argc, char **argv, const nmo_cli_global_opts_t *global
  * ============================================================================ */
 
 int nmo_cmd_mesh_show(int argc, char **argv, const nmo_cli_global_opts_t *global) {
-    static const nmo_opt_def_t opts[] = {
-        {"--id",   "-i", NMO_OPT_UINT,   "Mesh object ID"},
-        {"--name", "-n", NMO_OPT_STRING, "Mesh object name"},
-    };
-    enum { OPT_ID, OPT_NAME, OPT_COUNT };
-    nmo_opt_val_t vals[OPT_COUNT];
-    const char *pos[16];
-    nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
-    nmo_cmd_ctx_t c;
-    nmo_cmd_ctx_begin(&c, global);
-    int rc = nmo_cmd_ctx_parse_and_open(&c, argc, argv, opts, OPT_COUNT, &r);
-    if (rc) return nmo_cmd_ctx_done(&c, rc);
-
-    bool has_selector_opt = vals[OPT_ID].present || vals[OPT_NAME].present;
-    const char *positional_id = (!has_selector_opt && r.pos_count >= 2) ? r.pos_args[0] : NULL;
-
-    nmo_core_object_selector_t selector = {
-        .has_id = vals[OPT_ID].present,
-        .id = nmo_opt_uint_or(&vals[OPT_ID], 0),
-        .positional_id = positional_id,
-        .name = nmo_opt_str(&vals[OPT_NAME]),
+    static const nmo_core_show_selector_spec_t spec = {
+        .id_short = "-i",
+        .id_help = "Mesh object ID",
+        .name_help = "Mesh object name",
         .required_base_class = NMO_CID_MESH,
         .selector_label = "Mesh",
         .type_label = "CKMesh",
     };
+    nmo_cmd_ctx_t c;
+    nmo_cmd_ctx_begin(&c, global);
+    nmo_core_object_selector_t selector = {0};
+    int rc = nmo_core_parse_show_selector(&c, argc, argv, false, &spec, &selector);
+    if (rc == NMO_CLI_EXIT_SUCCESS) {
+        rc = nmo_cmd_ctx_open(&c);
+    }
+    if (rc) return nmo_cmd_ctx_done(&c, rc);
     nmo_object_t *obj = NULL;
     nmo_object_id_t obj_id = 0;
     rc = nmo_core_resolve_one_object(&c, &selector, &obj, &obj_id);
@@ -311,7 +219,7 @@ int nmo_cmd_mesh_show(int argc, char **argv, const nmo_cli_global_opts_t *global
             for (uint32_t gi = 0; ok && gi < ms->material_group_count; ++gi) {
                 nmo_object_id_t mid =
                     nmo_ref_runtime_id(&ms->material_groups[gi].material);
-                const char *mname = resolve_name(&c, mid);
+                const char *mname = nmo_core_object_name(&c, mid);
                 nmo_cli_record_t *entry = nmo_cli_record_new();
                 ok = entry != NULL &&
                      nmo_cli_record_ref(entry, "material_id", "material_name",
@@ -470,7 +378,7 @@ static int write_obj_file(const nmo_cmd_ctx_t *c,
             if (ms->material_group_count > 0 && ms->material_groups) {
                 nmo_object_id_t mid =
                     nmo_ref_runtime_id(&ms->material_groups[gi].material);
-                const char *mname = resolve_name(c, mid);
+                const char *mname = nmo_core_object_name(c, mid);
                 if (mname && mname[0]) {
                     char *utf8_name = nmo_text_utf8_dup(mname);
                     if (!utf8_name) {

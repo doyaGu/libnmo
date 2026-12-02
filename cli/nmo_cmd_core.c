@@ -713,3 +713,195 @@ int nmo_core_field_set_report(nmo_cmd_ctx_t *c, const char *cmd_name,
     return nmo_cmd_ctx_emit_record(c, rec, cmd_name, 0, c->colorize);
 }
 
+const char *nmo_core_object_name(const nmo_cmd_ctx_t *c, nmo_object_id_t id) {
+    if (id == 0) {
+        return NULL;
+    }
+    nmo_object_t *obj = nmo_core_find_by_id(c, id);
+    return obj ? nmo_object_get_name(obj) : NULL;
+}
+
+void nmo_core_record_list_push(nmo_core_record_list_t *list,
+                               nmo_cli_record_t *item,
+                               bool ok)
+{
+    if (list == NULL) {
+        nmo_cli_record_free(item);
+        return;
+    }
+    if (!ok || item == NULL) {
+        nmo_cli_record_free(item);
+        list->out_of_memory = true;
+        return;
+    }
+    if (list->count == list->capacity) {
+        size_t cap = list->capacity ? list->capacity * 2u : 16u;
+        nmo_cli_record_t **grown = (nmo_cli_record_t **)realloc(
+            list->items, cap * sizeof(*grown));
+        if (!grown) {
+            nmo_cli_record_free(item);
+            list->out_of_memory = true;
+            return;
+        }
+        list->items = grown;
+        list->capacity = cap;
+    }
+    list->items[list->count++] = item;
+}
+
+void nmo_core_record_list_free(nmo_core_record_list_t *list) {
+    if (list == NULL) {
+        return;
+    }
+    for (size_t i = 0; i < list->count; ++i) {
+        nmo_cli_record_free(list->items[i]);
+    }
+    free(list->items);
+    memset(list, 0, sizeof(*list));
+}
+
+bool nmo_core_record_list_to_array(nmo_core_record_list_t *list,
+                                   nmo_cli_record_t *rec,
+                                   const char *key,
+                                   const nmo_cli_table_col_t *columns,
+                                   size_t column_count)
+{
+    if (list == NULL) {
+        return false;
+    }
+    nmo_cli_record_array_t *array =
+        rec ? nmo_cli_record_array(rec, key, NULL) : NULL;
+    bool ok = array != NULL && !list->out_of_memory;
+    if (ok && columns != NULL) {
+        ok = nmo_cli_record_array_set_table(array, columns, column_count);
+    }
+    for (size_t i = 0; i < list->count; ++i) {
+        if (ok) {
+            ok = nmo_cli_record_array_add(array, list->items[i]);
+        } else {
+            nmo_cli_record_free(list->items[i]);
+        }
+    }
+    free(list->items);
+    memset(list, 0, sizeof(*list));
+    return ok;
+}
+
+typedef struct core_object_list_state {
+    const nmo_core_object_list_spec_t *spec;
+    nmo_core_record_list_t list;
+} core_object_list_state_t;
+
+static int core_object_list_visitor(size_t index,
+                                    nmo_object_t *obj,
+                                    const nmo_cmd_ctx_t *c,
+                                    void *user)
+{
+    (void)index;
+    core_object_list_state_t *st = (core_object_list_state_t *)user;
+    if (obj == NULL || st == NULL || st->spec == NULL || st->spec->build_row == NULL) {
+        return 0;
+    }
+    nmo_cli_record_t *rec = nmo_cli_record_new();
+    if (rec == NULL) {
+        return 0;
+    }
+    int row_rc = st->spec->build_row(c, obj, rec, st->spec->user_data);
+    if (row_rc <= 0) {
+        nmo_cli_record_free(rec);
+        return 0;
+    }
+    nmo_core_record_list_push(&st->list, rec, true);
+    return 0;
+}
+
+int nmo_core_run_object_list(nmo_cmd_ctx_t *c,
+                             const nmo_object_query_t *query,
+                             const nmo_core_object_list_spec_t *spec)
+{
+    if (c == NULL || spec == NULL || spec->build_row == NULL) {
+        return NMO_CLI_EXIT_ARG_ERROR;
+    }
+    core_object_list_state_t st = {.spec = spec};
+    if (query != NULL) {
+        int rc = nmo_core_object_query_run(c, query, core_object_list_visitor, &st, NULL);
+        if (rc != NMO_CLI_EXIT_SUCCESS) {
+            nmo_core_record_list_free(&st.list);
+            return rc;
+        }
+    }
+    nmo_cli_record_t *rec = nmo_cli_record_new();
+    bool ok = rec != NULL &&
+              nmo_cli_record_uint(rec, "count", NULL, st.list.count) &&
+              nmo_cli_record_raw_fmt(rec, "%s: %zu\n\n", spec->title_prefix, st.list.count);
+    if (!nmo_core_record_list_to_array(&st.list, ok ? rec : NULL,
+                                       spec->array_key, spec->columns, spec->column_count)) {
+        nmo_cli_record_free(rec);
+        rec = NULL;
+    }
+    return nmo_cmd_ctx_emit_record(c, rec, spec->command_name, 0, c->colorize);
+}
+
+int nmo_core_cmd_object_list(int argc, char **argv,
+                             const nmo_cli_global_opts_t *global,
+                             const char *usage,
+                             const nmo_object_query_t *query,
+                             const nmo_core_object_list_spec_t *spec)
+{
+    nmo_cmd_ctx_t c;
+    nmo_cmd_ctx_begin(&c, global);
+    int rc = nmo_cmd_ctx_open_without_args(&c, argc, argv, usage);
+    if (rc == NMO_CLI_EXIT_SUCCESS) {
+        nmo_object_query_t effective = query ? *query : (nmo_object_query_t){0};
+        if (effective.predicate != NULL && effective.predicate_user_data == NULL) {
+            effective.predicate_user_data = &c;
+        }
+        rc = nmo_core_run_object_list(&c, query ? &effective : NULL, spec);
+    }
+    return nmo_cmd_ctx_done(&c, rc);
+}
+
+int nmo_core_parse_show_selector(nmo_cmd_ctx_t *c,
+                                 int argc,
+                                 char **argv,
+                                 bool in_session,
+                                 const nmo_core_show_selector_spec_t *spec,
+                                 nmo_core_object_selector_t *out_selector)
+{
+    if (c == NULL || spec == NULL || out_selector == NULL) {
+        return NMO_CLI_EXIT_ARG_ERROR;
+    }
+    const nmo_opt_def_t opts[] = {
+        {"--id", spec->id_short, NMO_OPT_UINT, spec->id_help},
+        {"--name", "-n", NMO_OPT_STRING, spec->name_help},
+    };
+    enum { OPT_ID, OPT_NAME, OPT_COUNT };
+    nmo_opt_val_t vals[OPT_COUNT];
+    const char *pos[16];
+    nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
+    int rc = nmo_cmd_ctx_parse(c, argc, argv, opts, OPT_COUNT, &r);
+    if (rc != NMO_CLI_EXIT_SUCCESS) {
+        return rc;
+    }
+    bool has_selector_opt = vals[OPT_ID].present || vals[OPT_NAME].present;
+    uint32_t min_pos = in_session ? 1u : 2u;
+    const char *positional_id =
+        (!has_selector_opt && r.pos_count >= min_pos) ? r.pos_args[0] : NULL;
+    if (in_session && !has_selector_opt && r.pos_count != 1) {
+        fprintf(stderr, "%s\n", spec->in_session_usage);
+        return NMO_CLI_EXIT_ARG_ERROR;
+    }
+    *out_selector = (nmo_core_object_selector_t){
+        .has_id = vals[OPT_ID].present,
+        .id = nmo_opt_uint_or(&vals[OPT_ID], 0),
+        .positional_id = positional_id,
+        .name = nmo_opt_str(&vals[OPT_NAME]),
+        .required_base_class = spec->required_base_class,
+        .allowed_class_ids = spec->allowed_class_ids,
+        .allowed_class_count = spec->allowed_class_count,
+        .selector_label = spec->selector_label,
+        .type_label = spec->type_label,
+    };
+    return NMO_CLI_EXIT_SUCCESS;
+}
+

@@ -108,6 +108,11 @@ bool nmo_core_class_derives(const nmo_cmd_ctx_t *c, nmo_class_id_t id,
 nmo_object_t *nmo_core_find_by_id(const nmo_cmd_ctx_t *c, nmo_object_id_t id);
 
 /**
+ * @brief Return object name by ID, or NULL when id == 0 or object missing.
+ */
+const char *nmo_core_object_name(const nmo_cmd_ctx_t *c, nmo_object_id_t id);
+
+/**
  * @brief Find the first object with an exact name match.
  */
 int nmo_core_find_by_name(const nmo_cmd_ctx_t *c,
@@ -237,6 +242,67 @@ int nmo_core_object_query_first(const nmo_cmd_ctx_t *c,
  * @brief Count session objects through the shared query runner.
  */
 int nmo_core_object_count(const nmo_cmd_ctx_t *c, size_t *out_count);
+
+typedef struct nmo_core_record_list {
+    nmo_cli_record_t **items;
+    size_t count;
+    size_t capacity;
+    bool out_of_memory;
+} nmo_core_record_list_t;
+
+void nmo_core_record_list_push(nmo_core_record_list_t *list,
+                               nmo_cli_record_t *item,
+                               bool ok);
+void nmo_core_record_list_free(nmo_core_record_list_t *list);
+bool nmo_core_record_list_to_array(nmo_core_record_list_t *list,
+                                   nmo_cli_record_t *rec,
+                                   const char *key,
+                                   const nmo_cli_table_col_t *columns,
+                                   size_t column_count);
+
+/* Returns > 0 to append row, 0 to skip object, < 0 on record build error. */
+typedef int (*nmo_core_list_row_fn)(const nmo_cmd_ctx_t *c,
+                                    nmo_object_t *obj,
+                                    nmo_cli_record_t *rec,
+                                    void *user_data);
+
+typedef struct nmo_core_object_list_spec {
+    const char *command_name;
+    const char *title_prefix;
+    const char *array_key;
+    const nmo_cli_table_col_t *columns;
+    size_t column_count;
+    nmo_core_list_row_fn build_row;
+    void *user_data;
+} nmo_core_object_list_spec_t;
+
+int nmo_core_run_object_list(nmo_cmd_ctx_t *c,
+                             const nmo_object_query_t *query,
+                             const nmo_core_object_list_spec_t *spec);
+int nmo_core_cmd_object_list(int argc, char **argv,
+                             const nmo_cli_global_opts_t *global,
+                             const char *usage,
+                             const nmo_object_query_t *query,
+                             const nmo_core_object_list_spec_t *spec);
+
+typedef struct nmo_core_show_selector_spec {
+    const char *id_short;
+    const char *id_help;
+    const char *name_help;
+    nmo_class_id_t required_base_class;
+    const nmo_class_id_t *allowed_class_ids;
+    size_t allowed_class_count;
+    const char *selector_label;
+    const char *type_label;
+    const char *in_session_usage;
+} nmo_core_show_selector_spec_t;
+
+int nmo_core_parse_show_selector(nmo_cmd_ctx_t *c,
+                                 int argc,
+                                 char **argv,
+                                 bool in_session,
+                                 const nmo_core_show_selector_spec_t *spec,
+                                 nmo_core_object_selector_t *out_selector);
 
 /* ============================================================================
  * 4. Reference iteration

@@ -116,19 +116,16 @@ static void translate_body(nmo_interface_body_t *body, float dx, float dy);
 
 static int iface_set_pos_mutate(
     nmo_cmd_ctx_t *c,
+    nmo_object_t *beh_obj,
+    nmo_interface_data_t *idata,
     bool dry_run,
-    const char *output_path,
     void *user_data)
 {
-    (void)output_path;
+    (void)beh_obj;
+    (void)dry_run;
     iface_set_pos_args_t *args = (iface_set_pos_args_t *)user_data;
     if (args == NULL) {
         return NMO_CLI_EXIT_INTERNAL_ERROR;
-    }
-
-    nmo_interface_data_t *idata = iface_edit_get_data(c, args->target_id, NULL);
-    if (idata == NULL) {
-        return NMO_CLI_EXIT_ARG_ERROR;
     }
 
     if (!iface_validate_behavior_id(c, args->beh_id)) {
@@ -148,10 +145,7 @@ static int iface_set_pos_mutate(
         sub->v_pos = args->v;
     }
 
-    if (dry_run) {
-        return NMO_CLI_EXIT_SUCCESS;
-    }
-    return iface_mark_changed(c, args->target_id);
+    return NMO_CLI_EXIT_SUCCESS;
 }
 
 static int iface_set_pos_report(
@@ -179,19 +173,16 @@ static int iface_set_pos_report(
 
 static int iface_fold_mutate(
     nmo_cmd_ctx_t *c,
+    nmo_object_t *beh_obj,
+    nmo_interface_data_t *idata,
     bool dry_run,
-    const char *output_path,
     void *user_data)
 {
-    (void)output_path;
+    (void)beh_obj;
+    (void)dry_run;
     iface_fold_args_t *args = (iface_fold_args_t *)user_data;
     if (args == NULL) {
         return NMO_CLI_EXIT_INTERNAL_ERROR;
-    }
-
-    nmo_interface_data_t *idata = iface_edit_get_data(c, args->target_id, NULL);
-    if (idata == NULL) {
-        return NMO_CLI_EXIT_ARG_ERROR;
     }
 
     if (!iface_validate_behavior_id(c, args->beh_id)) {
@@ -216,10 +207,7 @@ static int iface_fold_mutate(
         *flags &= ~NMO_INTERFACE_FLAG_FOLDED;
     }
 
-    if (dry_run) {
-        return NMO_CLI_EXIT_SUCCESS;
-    }
-    return iface_mark_changed(c, args->target_id);
+    return NMO_CLI_EXIT_SUCCESS;
 }
 
 static int iface_fold_report(
@@ -248,19 +236,17 @@ static int iface_fold_report(
 
 static int iface_set_color_mutate(
     nmo_cmd_ctx_t *c,
+    nmo_object_t *beh_obj,
+    nmo_interface_data_t *idata,
     bool dry_run,
-    const char *output_path,
     void *user_data)
 {
-    (void)output_path;
+    (void)c;
+    (void)beh_obj;
+    (void)dry_run;
     iface_set_color_args_t *args = (iface_set_color_args_t *)user_data;
     if (args == NULL) {
         return NMO_CLI_EXIT_INTERNAL_ERROR;
-    }
-
-    nmo_interface_data_t *idata = iface_edit_get_data(c, args->target_id, NULL);
-    if (idata == NULL) {
-        return NMO_CLI_EXIT_ARG_ERROR;
     }
 
     idata->script.color = args->color;
@@ -278,10 +264,7 @@ static int iface_set_color_mutate(
             : "color will not be written for interface versions below 0x14";
     }
 
-    if (dry_run) {
-        return NMO_CLI_EXIT_SUCCESS;
-    }
-    return iface_mark_changed(c, args->target_id);
+    return NMO_CLI_EXIT_SUCCESS;
 }
 
 static int iface_set_color_report(
@@ -313,19 +296,17 @@ static int iface_set_color_report(
 
 static int iface_canonicalize_mutate(
     nmo_cmd_ctx_t *c,
+    nmo_object_t *beh_obj,
+    nmo_interface_data_t *idata,
     bool dry_run,
-    const char *output_path,
     void *user_data)
 {
-    (void)output_path;
+    (void)c;
+    (void)beh_obj;
+    (void)dry_run;
     iface_canonicalize_args_t *args = (iface_canonicalize_args_t *)user_data;
     if (args == NULL) {
         return NMO_CLI_EXIT_INTERNAL_ERROR;
-    }
-
-    nmo_interface_data_t *idata = iface_edit_get_data(c, args->target_id, NULL);
-    if (idata == NULL) {
-        return NMO_CLI_EXIT_ARG_ERROR;
     }
 
     args->sectioned_layout = iface_is_sectioned(idata);
@@ -335,10 +316,7 @@ static int iface_canonicalize_mutate(
     args->color_persisted = iface_color_is_present(idata);
     args->root_kind = iface_root_kind_name(idata);
 
-    if (dry_run) {
-        return NMO_CLI_EXIT_SUCCESS;
-    }
-    return iface_mark_changed(c, args->target_id);
+    return NMO_CLI_EXIT_SUCCESS;
 }
 
 static int iface_canonicalize_report(
@@ -376,19 +354,17 @@ static int iface_canonicalize_report(
 
 static int iface_move_op_mutate(
     nmo_cmd_ctx_t *c,
+    nmo_object_t *beh_obj,
+    nmo_interface_data_t *idata,
     bool dry_run,
-    const char *output_path,
     void *user_data)
 {
-    (void)output_path;
+    (void)c;
+    (void)beh_obj;
+    (void)dry_run;
     iface_move_op_args_t *args = (iface_move_op_args_t *)user_data;
     if (args == NULL) {
         return NMO_CLI_EXIT_INTERNAL_ERROR;
-    }
-
-    nmo_interface_data_t *idata = iface_edit_get_data(c, args->target_id, NULL);
-    if (idata == NULL) {
-        return NMO_CLI_EXIT_ARG_ERROR;
     }
 
     nmo_interface_operation_t *op = nmo_interface_find_operation(idata, args->op_id);
@@ -400,10 +376,7 @@ static int iface_move_op_mutate(
     op->h_pos = args->h;
     op->v_pos = args->v;
 
-    if (dry_run) {
-        return NMO_CLI_EXIT_SUCCESS;
-    }
-    return iface_mark_changed(c, args->target_id);
+    return NMO_CLI_EXIT_SUCCESS;
 }
 
 static int iface_move_op_report(
@@ -440,19 +413,16 @@ static const char *iface_param_command_name(iface_param_op_t op)
 
 static int iface_param_mutate(
     nmo_cmd_ctx_t *c,
+    nmo_object_t *beh_obj,
+    nmo_interface_data_t *idata,
     bool dry_run,
-    const char *output_path,
     void *user_data)
 {
-    (void)output_path;
+    (void)beh_obj;
+    (void)dry_run;
     iface_param_args_t *args = (iface_param_args_t *)user_data;
     if (args == NULL) {
         return NMO_CLI_EXIT_INTERNAL_ERROR;
-    }
-
-    nmo_interface_data_t *idata = iface_edit_get_data(c, args->target_id, NULL);
-    if (idata == NULL) {
-        return NMO_CLI_EXIT_ARG_ERROR;
     }
 
     uint32_t body_id = idata->script.behavior_id;
@@ -498,10 +468,7 @@ static int iface_param_mutate(
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
 
-    if (dry_run) {
-        return NMO_CLI_EXIT_SUCCESS;
-    }
-    return iface_mark_changed(c, args->target_id);
+    return NMO_CLI_EXIT_SUCCESS;
 }
 
 static int iface_param_report(
@@ -550,19 +517,16 @@ static const char *iface_sub_size_command_name(iface_sub_size_op_t op)
 
 static int iface_sub_size_mutate(
     nmo_cmd_ctx_t *c,
+    nmo_object_t *beh_obj,
+    nmo_interface_data_t *idata,
     bool dry_run,
-    const char *output_path,
     void *user_data)
 {
-    (void)output_path;
+    (void)beh_obj;
+    (void)dry_run;
     iface_sub_size_args_t *args = (iface_sub_size_args_t *)user_data;
     if (args == NULL) {
         return NMO_CLI_EXIT_INTERNAL_ERROR;
-    }
-
-    nmo_interface_data_t *idata = iface_edit_get_data(c, args->target_id, NULL);
-    if (idata == NULL) {
-        return NMO_CLI_EXIT_ARG_ERROR;
     }
 
     if (!iface_validate_behavior_id(c, args->beh_id)) {
@@ -587,10 +551,7 @@ static int iface_sub_size_mutate(
         sub->v_expand_size = args->h;
     }
 
-    if (dry_run) {
-        return NMO_CLI_EXIT_SUCCESS;
-    }
-    return iface_mark_changed(c, args->target_id);
+    return NMO_CLI_EXIT_SUCCESS;
 }
 
 static int iface_sub_size_report(
@@ -628,19 +589,17 @@ static const char *iface_layout_command_name(iface_layout_op_t op)
 
 static int iface_layout_mutate(
     nmo_cmd_ctx_t *c,
+    nmo_object_t *beh_obj,
+    nmo_interface_data_t *idata,
     bool dry_run,
-    const char *output_path,
     void *user_data)
 {
-    (void)output_path;
+    (void)c;
+    (void)beh_obj;
+    (void)dry_run;
     iface_layout_args_t *args = (iface_layout_args_t *)user_data;
     if (args == NULL) {
         return NMO_CLI_EXIT_INTERNAL_ERROR;
-    }
-
-    nmo_interface_data_t *idata = iface_edit_get_data(c, args->target_id, NULL);
-    if (idata == NULL) {
-        return NMO_CLI_EXIT_ARG_ERROR;
     }
 
     if (args->op == IFACE_LAYOUT_SET_VIEWPORT) {
@@ -661,10 +620,7 @@ static int iface_layout_mutate(
         }
     }
 
-    if (dry_run) {
-        return NMO_CLI_EXIT_SUCCESS;
-    }
-    return iface_mark_changed(c, args->target_id);
+    return NMO_CLI_EXIT_SUCCESS;
 }
 
 static int iface_layout_report(
@@ -694,20 +650,15 @@ static int iface_layout_report(
 
 static int iface_graph_io_mutate(
     nmo_cmd_ctx_t *c,
+    nmo_object_t *beh_obj,
+    nmo_interface_data_t *idata,
     bool dry_run,
-    const char *output_path,
     void *user_data)
 {
-    (void)output_path;
+    (void)dry_run;
     iface_graph_io_args_t *args = (iface_graph_io_args_t *)user_data;
     if (args == NULL) {
         return NMO_CLI_EXIT_INTERNAL_ERROR;
-    }
-
-    nmo_object_t *beh_obj = NULL;
-    nmo_interface_data_t *idata = iface_edit_get_data(c, args->target_id, &beh_obj);
-    if (idata == NULL) {
-        return NMO_CLI_EXIT_ARG_ERROR;
     }
 
     uint32_t body_id = idata->script.behavior_id;
@@ -779,10 +730,7 @@ static int iface_graph_io_mutate(
         args->arrays_set++;
     }
 
-    if (dry_run) {
-        return NMO_CLI_EXIT_SUCCESS;
-    }
-    return iface_mark_changed(c, args->target_id);
+    return NMO_CLI_EXIT_SUCCESS;
 }
 
 static int iface_graph_io_report(
@@ -806,130 +754,44 @@ static int iface_graph_io_report(
     return iface_report_emit(c, rec, ok, dry_run, output_path,
                              "behavior.interface.set-graph-io");
 }
+static bool iface_layout_parse_u32_id(const char *text, const char *what, uint32_t *out) {
+    if (!nmo_tool_parse_u32(text, out)) {
+        fprintf(stderr, "Error: Invalid %s '%s'\n", what, text);
+        return false;
+    }
+    return true;
+}
+
 int nmo_cmd_behavior_iface_set_pos(int argc, char **argv, const nmo_cli_global_opts_t *global) {
-    static const nmo_opt_def_t opts[] = {
-        NMO_OPT_DEF_OUTPUT,
-        NMO_OPT_DEF_DRY_RUN,
-        IFACE_OPT_DEFS_TARGET_SELECTOR,
-    };
-    enum { OPT_OUTPUT, OPT_DRYRUN, OPT_TARGET_ID, OPT_TARGET_NAME, OPT_COUNT };
-    nmo_opt_val_t vals[OPT_COUNT];
-    const char *pos[8];
-    nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
-    nmo_cli_global_opts_t local_global = *global;
-    if (nmo_cli_parse_args(argc, argv, opts, OPT_COUNT, &r, &local_global) != NMO_CLI_EXIT_SUCCESS) {
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-
-    const char *output_path = nmo_opt_str(&vals[OPT_OUTPUT]);
-    bool dry_run = nmo_opt_flag(&vals[OPT_DRYRUN]);
     const char *usage = "Usage: nmo behavior interface set-pos [--id <id> | --name <name> | <id>] <beh_id> <h> <v> <file> -o <out>";
-
-    nmo_core_object_selector_t target_selector = {0};
-    int value_offset = 0;
-    const char *file_path = NULL;
-    int target_rc = iface_prepare_target_selector(
-        &vals[OPT_TARGET_ID], &vals[OPT_TARGET_NAME], &r, 3, usage,
-        &target_selector, &value_offset, &file_path);
-    if (target_rc != NMO_CLI_EXIT_SUCCESS) {
-        return target_rc;
-    }
-
-    uint32_t beh_id;
-    if (!nmo_tool_parse_u32(r.pos_args[value_offset], &beh_id)) {
-        fprintf(stderr, "Error: Invalid behavior ID '%s'\n", r.pos_args[value_offset]);
+    iface_write_parsed_t p;
+    if (iface_parse_write_args(argc, argv, global, NULL, 0, NULL, 3, usage, &p) != NMO_CLI_EXIT_SUCCESS) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-
-    float h = 0.0f;
-    if (!iface_parse_f32_arg(r.pos_args[value_offset + 1], &h)) {
+    iface_set_pos_args_t args = {0};
+    if (!iface_layout_parse_u32_id(p.pos_args[p.value_offset], "behavior ID", &args.beh_id) ||
+        !iface_parse_f32_arg(p.pos_args[p.value_offset + 1], &args.h) ||
+        !iface_parse_f32_arg(p.pos_args[p.value_offset + 2], &args.v)) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-    float v = 0.0f;
-    if (!iface_parse_f32_arg(r.pos_args[value_offset + 2], &v)) {
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-
-    iface_set_pos_args_t args = {
-        .beh_id = beh_id,
-        .h = h,
-        .v = v,
-    };
-    const nmo_cli_write_spec_t spec = {
-        .command_name = "behavior.interface.set-pos",
-        .output_required_unless_dry_run = true,
-    };
-    return iface_run_resolved_write_command(
-        file_path,
-        output_path,
-        dry_run,
-        &local_global,
-        &spec,
-        &target_selector,
-        &args.target_id,
-        &args,
-        iface_set_pos_mutate,
-        iface_set_pos_report,
-        usage);
+    return iface_run_write(&p, "behavior.interface.set-pos", usage,
+                           &args.target_id, &args, iface_set_pos_mutate, iface_set_pos_report);
 }
 
 static int iface_cmd_fold_impl(int argc, char **argv, const nmo_cli_global_opts_t *global, bool fold) {
-    static const nmo_opt_def_t opts[] = {
-        NMO_OPT_DEF_OUTPUT,
-        NMO_OPT_DEF_DRY_RUN,
-        IFACE_OPT_DEFS_TARGET_SELECTOR,
-    };
-    enum { OPT_OUTPUT, OPT_DRYRUN, OPT_TARGET_ID, OPT_TARGET_NAME, OPT_COUNT };
-    nmo_opt_val_t vals[OPT_COUNT];
-    const char *pos[8];
-    nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
-    nmo_cli_global_opts_t local_global = *global;
-    if (nmo_cli_parse_args(argc, argv, opts, OPT_COUNT, &r, &local_global) != NMO_CLI_EXIT_SUCCESS) {
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-
-    const char *output_path = nmo_opt_str(&vals[OPT_OUTPUT]);
-    bool dry_run = nmo_opt_flag(&vals[OPT_DRYRUN]);
     const char *usage = fold
         ? "Usage: nmo behavior interface fold [--id <id> | --name <name> | <id>] <beh_id> <file> -o <out>"
         : "Usage: nmo behavior interface unfold [--id <id> | --name <name> | <id>] <beh_id> <file> -o <out>";
-
-    nmo_core_object_selector_t target_selector = {0};
-    int value_offset = 0;
-    const char *file_path = NULL;
-    int target_rc = iface_prepare_target_selector(
-        &vals[OPT_TARGET_ID], &vals[OPT_TARGET_NAME], &r, 1, usage,
-        &target_selector, &value_offset, &file_path);
-    if (target_rc != NMO_CLI_EXIT_SUCCESS) {
-        return target_rc;
-    }
-
-    uint32_t beh_id;
-    if (!nmo_tool_parse_u32(r.pos_args[value_offset], &beh_id)) {
-        fprintf(stderr, "Error: Invalid behavior ID '%s'\n", r.pos_args[value_offset]);
+    iface_write_parsed_t p;
+    if (iface_parse_write_args(argc, argv, global, NULL, 0, NULL, 1, usage, &p) != NMO_CLI_EXIT_SUCCESS) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-
-    iface_fold_args_t args = {
-        .beh_id = beh_id,
-        .fold = fold,
-    };
-    const nmo_cli_write_spec_t spec = {
-        .command_name = fold ? "behavior.interface.fold" : "behavior.interface.unfold",
-        .output_required_unless_dry_run = true,
-    };
-    return iface_run_resolved_write_command(
-        file_path,
-        output_path,
-        dry_run,
-        &local_global,
-        &spec,
-        &target_selector,
-        &args.target_id,
-        &args,
-        iface_fold_mutate,
-        iface_fold_report,
-        usage);
+    iface_fold_args_t args = {.fold = fold};
+    if (!iface_layout_parse_u32_id(p.pos_args[p.value_offset], "behavior ID", &args.beh_id)) {
+        return NMO_CLI_EXIT_ARG_ERROR;
+    }
+    return iface_run_write(&p, fold ? "behavior.interface.fold" : "behavior.interface.unfold",
+                           usage, &args.target_id, &args, iface_fold_mutate, iface_fold_report);
 }
 
 int nmo_cmd_behavior_iface_fold(int argc, char **argv, const nmo_cli_global_opts_t *global) {
@@ -941,111 +803,31 @@ int nmo_cmd_behavior_iface_unfold(int argc, char **argv, const nmo_cli_global_op
 }
 
 int nmo_cmd_behavior_iface_set_color(int argc, char **argv, const nmo_cli_global_opts_t *global) {
-    static const nmo_opt_def_t opts[] = {
-        NMO_OPT_DEF_OUTPUT,
-        NMO_OPT_DEF_DRY_RUN,
-        IFACE_OPT_DEFS_TARGET_SELECTOR,
-    };
-    enum { OPT_OUTPUT, OPT_DRYRUN, OPT_TARGET_ID, OPT_TARGET_NAME, OPT_COUNT };
-    nmo_opt_val_t vals[OPT_COUNT];
-    const char *pos[8];
-    nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
-    nmo_cli_global_opts_t local_global = *global;
-    if (nmo_cli_parse_args(argc, argv, opts, OPT_COUNT, &r, &local_global) != NMO_CLI_EXIT_SUCCESS) {
+    const char *usage = "Usage: nmo behavior interface set-color [--id <id> | --name <name> | <id>] <color> <file> -o <out>";
+    iface_write_parsed_t p;
+    if (iface_parse_write_args(argc, argv, global, NULL, 0, NULL, 1, usage, &p) != NMO_CLI_EXIT_SUCCESS) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-
-    const char *output_path = nmo_opt_str(&vals[OPT_OUTPUT]);
-    bool dry_run = nmo_opt_flag(&vals[OPT_DRYRUN]);
-    const char *usage = "Usage: nmo behavior interface set-color [--id <id> | --name <name> | <id>] <color> <file> -o <out>";
-
-    nmo_core_object_selector_t target_selector = {0};
-    int value_offset = 0;
-    const char *file_path = NULL;
-    int target_rc = iface_prepare_target_selector(
-        &vals[OPT_TARGET_ID], &vals[OPT_TARGET_NAME], &r, 1, usage,
-        &target_selector, &value_offset, &file_path);
-    if (target_rc != NMO_CLI_EXIT_SUCCESS) {
-        return target_rc;
-    }
-
-    const char *color_str = r.pos_args[value_offset];
+    const char *color_str = p.pos_args[p.value_offset];
     uint32_t color_val = 0;
     if (nmo_parse_hex_color(color_str, &color_val) != NMO_OK || color_val > 0xFFFFFFu) {
         fprintf(stderr, "Error: Invalid color '%s' (expected RRGGBB or 0xRRGGBB)\n", color_str);
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-
-    iface_set_color_args_t args = {
-        .color = color_val,
-    };
-    const nmo_cli_write_spec_t spec = {
-        .command_name = "behavior.interface.set-color",
-        .output_required_unless_dry_run = true,
-    };
-    return iface_run_resolved_write_command(
-        file_path,
-        output_path,
-        dry_run,
-        &local_global,
-        &spec,
-        &target_selector,
-        &args.target_id,
-        &args,
-        iface_set_color_mutate,
-        iface_set_color_report,
-        usage);
+    iface_set_color_args_t args = {.color = color_val};
+    return iface_run_write(&p, "behavior.interface.set-color", usage,
+                           &args.target_id, &args, iface_set_color_mutate, iface_set_color_report);
 }
 
 int nmo_cmd_behavior_iface_canonicalize(int argc, char **argv, const nmo_cli_global_opts_t *global) {
-    static const nmo_opt_def_t opts[] = {
-        NMO_OPT_DEF_OUTPUT,
-        NMO_OPT_DEF_DRY_RUN,
-        IFACE_OPT_DEFS_TARGET_SELECTOR,
-    };
-    enum { OPT_OUTPUT, OPT_DRYRUN, OPT_TARGET_ID, OPT_TARGET_NAME, OPT_COUNT };
-    nmo_opt_val_t vals[OPT_COUNT];
-    const char *pos[4];
-    nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
-    nmo_cli_global_opts_t local_global = *global;
-    if (nmo_cli_parse_args(argc, argv, opts, OPT_COUNT, &r, &local_global) != NMO_CLI_EXIT_SUCCESS) {
+    const char *usage = "Usage: nmo behavior interface canonicalize [--id <id> | --name <name> | <id>] <file> -o <out>";
+    iface_write_parsed_t p;
+    if (iface_parse_write_args(argc, argv, global, NULL, 0, NULL, 0, usage, &p) != NMO_CLI_EXIT_SUCCESS) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-
-    const char *output_path = nmo_opt_str(&vals[OPT_OUTPUT]);
-    bool dry_run = nmo_opt_flag(&vals[OPT_DRYRUN]);
-    const char *usage = "Usage: nmo behavior interface canonicalize [--id <id> | --name <name> | <id>] <file> -o <out>";
-
-    nmo_core_object_selector_t target_selector = {0};
-    int value_offset = 0;
-    const char *file_path = NULL;
-    int target_rc = iface_prepare_target_selector(
-        &vals[OPT_TARGET_ID], &vals[OPT_TARGET_NAME], &r, 0, usage,
-        &target_selector, &value_offset, &file_path);
-    if (target_rc != NMO_CLI_EXIT_SUCCESS) {
-        return target_rc;
-    }
-    (void)value_offset;
-
-    iface_canonicalize_args_t args = {
-        .target_id = 0,
-    };
-    const nmo_cli_write_spec_t spec = {
-        .command_name = "behavior.interface.canonicalize",
-        .output_required_unless_dry_run = true,
-    };
-    return iface_run_resolved_write_command(
-        file_path,
-        output_path,
-        dry_run,
-        &local_global,
-        &spec,
-        &target_selector,
-        &args.target_id,
-        &args,
-        iface_canonicalize_mutate,
-        iface_canonicalize_report,
-        usage);
+    iface_canonicalize_args_t args = {.target_id = 0};
+    return iface_run_write(&p, "behavior.interface.canonicalize", usage,
+                           &args.target_id, &args, iface_canonicalize_mutate, iface_canonicalize_report);
 }
 
 /* ================================================================
@@ -1053,70 +835,20 @@ int nmo_cmd_behavior_iface_canonicalize(int argc, char **argv, const nmo_cli_glo
  * ================================================================ */
 
 int nmo_cmd_behavior_iface_move_op(int argc, char **argv, const nmo_cli_global_opts_t *global) {
-    static const nmo_opt_def_t opts[] = {
-        NMO_OPT_DEF_OUTPUT,
-        NMO_OPT_DEF_DRY_RUN,
-        IFACE_OPT_DEFS_TARGET_SELECTOR,
-    };
-    enum { OPT_OUTPUT, OPT_DRYRUN, OPT_TARGET_ID, OPT_TARGET_NAME, OPT_COUNT };
-    nmo_opt_val_t vals[OPT_COUNT];
-    const char *pos_arr[8];
-    nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos_arr);
-    nmo_cli_global_opts_t local_global = *global;
-    if (nmo_cli_parse_args(argc, argv, opts, OPT_COUNT, &r, &local_global) != NMO_CLI_EXIT_SUCCESS) {
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-
-    const char *output_path = nmo_opt_str(&vals[OPT_OUTPUT]);
-    bool dry_run = nmo_opt_flag(&vals[OPT_DRYRUN]);
     const char *usage =
         "Usage: nmo behavior interface move-op [--id <id> | --name <name> | <id>] <op_id> <h> <v> <file> -o <out>";
-
-    nmo_core_object_selector_t target_selector = {0};
-    int value_offset = 0;
-    const char *file_path = NULL;
-    int target_rc = iface_prepare_target_selector(
-        &vals[OPT_TARGET_ID], &vals[OPT_TARGET_NAME], &r, 3, usage,
-        &target_selector, &value_offset, &file_path);
-    if (target_rc != NMO_CLI_EXIT_SUCCESS) {
-        return target_rc;
-    }
-    uint32_t op_id;
-    if (!nmo_tool_parse_u32(r.pos_args[value_offset], &op_id)) {
-        fprintf(stderr, "Error: Invalid operation ID '%s'\n", r.pos_args[value_offset]);
+    iface_write_parsed_t p;
+    if (iface_parse_write_args(argc, argv, global, NULL, 0, NULL, 3, usage, &p) != NMO_CLI_EXIT_SUCCESS) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-
-    float h = 0.0f;
-    if (!iface_parse_f32_arg(r.pos_args[value_offset + 1], &h)) {
+    iface_move_op_args_t args = {0};
+    if (!iface_layout_parse_u32_id(p.pos_args[p.value_offset], "operation ID", &args.op_id) ||
+        !iface_parse_f32_arg(p.pos_args[p.value_offset + 1], &args.h) ||
+        !iface_parse_f32_arg(p.pos_args[p.value_offset + 2], &args.v)) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-    float v = 0.0f;
-    if (!iface_parse_f32_arg(r.pos_args[value_offset + 2], &v)) {
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-
-    iface_move_op_args_t args = {
-        .op_id = op_id,
-        .h = h,
-        .v = v,
-    };
-    const nmo_cli_write_spec_t spec = {
-        .command_name = "behavior.interface.move-op",
-        .output_required_unless_dry_run = true,
-    };
-    return iface_run_resolved_write_command(
-        file_path,
-        output_path,
-        dry_run,
-        &local_global,
-        &spec,
-        &target_selector,
-        &args.target_id,
-        &args,
-        iface_move_op_mutate,
-        iface_move_op_report,
-        usage);
+    return iface_run_write(&p, "behavior.interface.move-op", usage,
+                           &args.target_id, &args, iface_move_op_mutate, iface_move_op_report);
 }
 
 /* ================================================================
@@ -1124,309 +856,111 @@ int nmo_cmd_behavior_iface_move_op(int argc, char **argv, const nmo_cli_global_o
  * ================================================================ */
 
 int nmo_cmd_behavior_iface_move_param(int argc, char **argv, const nmo_cli_global_opts_t *global) {
-    static const nmo_opt_def_t opts[] = {
-        NMO_OPT_DEF_OUTPUT,
-        {"--body",        NULL,  NMO_OPT_STRING, "Target behavior ID (default: script)"},
-        {"--param-index", NULL,  NMO_OPT_UINT,   "Parameter index"},
-        {"--shared",      NULL,  NMO_OPT_FLAG,   "Target shared params instead of local"},
-        NMO_OPT_DEF_DRY_RUN,
-        IFACE_OPT_DEFS_TARGET_SELECTOR,
+    static const nmo_opt_def_t extra[] = {
+        {"--body",        NULL, NMO_OPT_STRING, "Target behavior ID (default: script)"},
+        {"--param-index", NULL, NMO_OPT_UINT,   "Parameter index"},
+        {"--shared",      NULL, NMO_OPT_FLAG,   "Target shared params instead of local"},
     };
-    enum { OPT_OUTPUT, OPT_BODY, OPT_PARAM_INDEX, OPT_SHARED, OPT_DRYRUN,
-           OPT_TARGET_ID, OPT_TARGET_NAME, OPT_COUNT };
-    nmo_opt_val_t vals[OPT_COUNT];
-    const char *pos_arr[8];
-    nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos_arr);
-    nmo_cli_global_opts_t local_global = *global;
-    if (nmo_cli_parse_args(argc, argv, opts, OPT_COUNT, &r, &local_global) != NMO_CLI_EXIT_SUCCESS) {
+    const char *usage =
+        "Usage: nmo behavior interface move-param [--id <id> | --name <name> | <id>] <h> <v> <file> --param-index <N> [--shared] -o <out>";
+    nmo_opt_val_t ev[3];
+    iface_write_parsed_t p;
+    if (iface_parse_write_args(argc, argv, global, extra, 3, ev, -1, usage, &p) != NMO_CLI_EXIT_SUCCESS) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-
-    const char *output_path = nmo_opt_str(&vals[OPT_OUTPUT]);
-    bool dry_run = nmo_opt_flag(&vals[OPT_DRYRUN]);
-    if (!vals[OPT_PARAM_INDEX].present) {
+    if (!ev[1].present) {
         fprintf(stderr, "Error: --param-index required\n");
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-    const char *usage =
-        "Usage: nmo behavior interface move-param [--id <id> | --name <name> | <id>] <h> <v> <file> --param-index <N> [--shared] -o <out>";
-
-    nmo_core_object_selector_t target_selector = {0};
-    int value_offset = 0;
-    const char *file_path = NULL;
-    int target_rc = iface_prepare_target_selector(
-        &vals[OPT_TARGET_ID], &vals[OPT_TARGET_NAME], &r, 2, usage,
-        &target_selector, &value_offset, &file_path);
-    if (target_rc != NMO_CLI_EXIT_SUCCESS) {
-        return target_rc;
-    }
-
-    int32_t h = 0;
-    if (!iface_parse_i32_arg(r.pos_args[value_offset], &h)) {
+    if (iface_prepare_parsed_selector(&p, 2, usage) != NMO_CLI_EXIT_SUCCESS) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-    int32_t v = 0;
-    if (!iface_parse_i32_arg(r.pos_args[value_offset + 1], &v)) {
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-
-    uint32_t param_index = vals[OPT_PARAM_INDEX].val.u;
-    bool shared = nmo_opt_flag(&vals[OPT_SHARED]);
-
     iface_param_args_t args = {
         .op = IFACE_PARAM_MOVE,
-        .param_index = param_index,
-        .shared = shared,
-        .h = h,
-        .v = v,
+        .param_index = ev[1].val.u,
+        .shared = nmo_opt_flag(&ev[2]),
     };
-    if (vals[OPT_BODY].present) {
-        if (!nmo_tool_parse_u32(vals[OPT_BODY].val.str, &args.body_id)) {
-            fprintf(stderr, "Error: Invalid --body ID '%s'\n", vals[OPT_BODY].val.str);
-            return NMO_CLI_EXIT_ARG_ERROR;
-        }
-        args.has_body_id = true;
+    if (!iface_parse_i32_arg(p.pos_args[p.value_offset], &args.h) ||
+        !iface_parse_i32_arg(p.pos_args[p.value_offset + 1], &args.v) ||
+        !iface_parse_optional_body_opt(&ev[0], &args.has_body_id, &args.body_id)) {
+        return NMO_CLI_EXIT_ARG_ERROR;
     }
-    const nmo_cli_write_spec_t spec = {
-        .command_name = "behavior.interface.move-param",
-        .output_required_unless_dry_run = true,
-    };
-    return iface_run_resolved_write_command(
-        file_path,
-        output_path,
-        dry_run,
-        &local_global,
-        &spec,
-        &target_selector,
-        &args.target_id,
-        &args,
-        iface_param_mutate,
-        iface_param_report,
-        usage);
+    return iface_run_write(&p, "behavior.interface.move-param", usage,
+                           &args.target_id, &args, iface_param_mutate, iface_param_report);
 }
 
 int nmo_cmd_behavior_iface_set_param_style(int argc, char **argv, const nmo_cli_global_opts_t *global) {
-    static const nmo_opt_def_t opts[] = {
-        NMO_OPT_DEF_OUTPUT,
-        {"--body",        NULL,  NMO_OPT_STRING, "Target behavior ID (default: script)"},
-        {"--param-index", NULL,  NMO_OPT_UINT,   "Parameter index"},
-        {"--shared",      NULL,  NMO_OPT_FLAG,   "Target shared params instead of local"},
-        {"--style",       "-s",  NMO_OPT_STRING, "Style value"},
-        NMO_OPT_DEF_DRY_RUN,
-        IFACE_OPT_DEFS_TARGET_SELECTOR,
+    static const nmo_opt_def_t extra[] = {
+        {"--body",        NULL, NMO_OPT_STRING, "Target behavior ID (default: script)"},
+        {"--param-index", NULL, NMO_OPT_UINT,   "Parameter index"},
+        {"--shared",      NULL, NMO_OPT_FLAG,   "Target shared params instead of local"},
+        {"--style",       "-s", NMO_OPT_STRING, "Style value"},
     };
-    enum { OPT_OUTPUT, OPT_BODY, OPT_PARAM_INDEX, OPT_SHARED, OPT_STYLE, OPT_DRYRUN,
-           OPT_TARGET_ID, OPT_TARGET_NAME, OPT_COUNT };
-    nmo_opt_val_t vals[OPT_COUNT];
-    const char *pos_arr[8];
-    nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos_arr);
-    nmo_cli_global_opts_t local_global = *global;
-    if (nmo_cli_parse_args(argc, argv, opts, OPT_COUNT, &r, &local_global) != NMO_CLI_EXIT_SUCCESS) {
+    const char *usage =
+        "Usage: nmo behavior interface set-param-style [--id <id> | --name <name> | <id>] <file> --param-index <N> --style <val> [--shared] -o <out>";
+    nmo_opt_val_t ev[4];
+    iface_write_parsed_t p;
+    if (iface_parse_write_args(argc, argv, global, extra, 4, ev, -1, usage, &p) != NMO_CLI_EXIT_SUCCESS) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-
-    const char *output_path = nmo_opt_str(&vals[OPT_OUTPUT]);
-    bool dry_run = nmo_opt_flag(&vals[OPT_DRYRUN]);
-    if (!vals[OPT_PARAM_INDEX].present) {
+    if (!ev[1].present) {
         fprintf(stderr, "Error: --param-index required\n");
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-    if (!vals[OPT_STYLE].present) {
+    if (!ev[3].present) {
         fprintf(stderr, "Error: --style required\n");
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-    const char *usage =
-        "Usage: nmo behavior interface set-param-style [--id <id> | --name <name> | <id>] <file> --param-index <N> --style <val> [--shared] -o <out>";
-
-    nmo_core_object_selector_t target_selector = {0};
-    int value_offset = 0;
-    const char *file_path = NULL;
-    int target_rc = iface_prepare_target_selector(
-        &vals[OPT_TARGET_ID], &vals[OPT_TARGET_NAME], &r, 0, usage,
-        &target_selector, &value_offset, &file_path);
-    if (target_rc != NMO_CLI_EXIT_SUCCESS) {
-        return target_rc;
-    }
-    (void)value_offset;
-
-    uint32_t style;
-    if (!nmo_tool_parse_u32(vals[OPT_STYLE].val.str, &style)) {
-        fprintf(stderr, "Error: Invalid --style value '%s'\n", vals[OPT_STYLE].val.str);
+    if (iface_prepare_parsed_selector(&p, 0, usage) != NMO_CLI_EXIT_SUCCESS) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-
-    uint32_t param_index = vals[OPT_PARAM_INDEX].val.u;
-    bool shared = nmo_opt_flag(&vals[OPT_SHARED]);
-
     iface_param_args_t args = {
         .op = IFACE_PARAM_SET_STYLE,
-        .param_index = param_index,
-        .shared = shared,
-        .style = style,
+        .param_index = ev[1].val.u,
+        .shared = nmo_opt_flag(&ev[2]),
     };
-    if (vals[OPT_BODY].present) {
-        if (!nmo_tool_parse_u32(vals[OPT_BODY].val.str, &args.body_id)) {
-            fprintf(stderr, "Error: Invalid --body ID '%s'\n", vals[OPT_BODY].val.str);
-            return NMO_CLI_EXIT_ARG_ERROR;
-        }
-        args.has_body_id = true;
+    if (!nmo_tool_parse_u32(ev[3].val.str, &args.style)) {
+        fprintf(stderr, "Error: Invalid --style value '%s'\n", ev[3].val.str);
+        return NMO_CLI_EXIT_ARG_ERROR;
     }
-    const nmo_cli_write_spec_t spec = {
-        .command_name = "behavior.interface.set-param-style",
-        .output_required_unless_dry_run = true,
-    };
-    return iface_run_resolved_write_command(
-        file_path,
-        output_path,
-        dry_run,
-        &local_global,
-        &spec,
-        &target_selector,
-        &args.target_id,
-        &args,
-        iface_param_mutate,
-        iface_param_report,
-        usage);
+    if (!iface_parse_optional_body_opt(&ev[0], &args.has_body_id, &args.body_id)) {
+        return NMO_CLI_EXIT_ARG_ERROR;
+    }
+    return iface_run_write(&p, "behavior.interface.set-param-style", usage,
+                           &args.target_id, &args, iface_param_mutate, iface_param_report);
 }
 
 /* ================================================================
  * Interface edit: sub-behavior size
  * ================================================================ */
 
+static int iface_cmd_sub_size_impl(int argc, char **argv,
+                                   const nmo_cli_global_opts_t *global,
+                                   iface_sub_size_op_t op)
+{
+    const char *usage = op == IFACE_SUB_RESIZE
+        ? "Usage: nmo behavior interface resize [--id <id> | --name <name> | <id>] <beh_id> <w> <h> <file> -o <out>"
+        : "Usage: nmo behavior interface set-expand [--id <id> | --name <name> | <id>] <beh_id> <w> <h> <file> -o <out>";
+    iface_write_parsed_t p;
+    if (iface_parse_write_args(argc, argv, global, NULL, 0, NULL, 3, usage, &p) != NMO_CLI_EXIT_SUCCESS) {
+        return NMO_CLI_EXIT_ARG_ERROR;
+    }
+    iface_sub_size_args_t args = {.op = op};
+    if (!iface_layout_parse_u32_id(p.pos_args[p.value_offset], "behavior ID", &args.beh_id) ||
+        !iface_parse_f32_arg(p.pos_args[p.value_offset + 1], &args.w) ||
+        !iface_parse_f32_arg(p.pos_args[p.value_offset + 2], &args.h)) {
+        return NMO_CLI_EXIT_ARG_ERROR;
+    }
+    return iface_run_write(&p, iface_sub_size_command_name(op), usage,
+                           &args.target_id, &args, iface_sub_size_mutate, iface_sub_size_report);
+}
+
 int nmo_cmd_behavior_iface_resize(int argc, char **argv, const nmo_cli_global_opts_t *global) {
-    static const nmo_opt_def_t opts[] = {
-        NMO_OPT_DEF_OUTPUT,
-        NMO_OPT_DEF_DRY_RUN,
-        IFACE_OPT_DEFS_TARGET_SELECTOR,
-    };
-    enum { OPT_OUTPUT, OPT_DRYRUN, OPT_TARGET_ID, OPT_TARGET_NAME, OPT_COUNT };
-    nmo_opt_val_t vals[OPT_COUNT];
-    const char *pos_arr[8];
-    nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos_arr);
-    nmo_cli_global_opts_t local_global = *global;
-    if (nmo_cli_parse_args(argc, argv, opts, OPT_COUNT, &r, &local_global) != NMO_CLI_EXIT_SUCCESS) {
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-
-    const char *output_path = nmo_opt_str(&vals[OPT_OUTPUT]);
-    bool dry_run = nmo_opt_flag(&vals[OPT_DRYRUN]);
-    const char *usage =
-        "Usage: nmo behavior interface resize [--id <id> | --name <name> | <id>] <beh_id> <w> <h> <file> -o <out>";
-
-    nmo_core_object_selector_t target_selector = {0};
-    int value_offset = 0;
-    const char *file_path = NULL;
-    int target_rc = iface_prepare_target_selector(
-        &vals[OPT_TARGET_ID], &vals[OPT_TARGET_NAME], &r, 3, usage,
-        &target_selector, &value_offset, &file_path);
-    if (target_rc != NMO_CLI_EXIT_SUCCESS) {
-        return target_rc;
-    }
-    uint32_t beh_id;
-    if (!nmo_tool_parse_u32(r.pos_args[value_offset], &beh_id)) {
-        fprintf(stderr, "Error: Invalid behavior ID '%s'\n", r.pos_args[value_offset]);
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-
-    float w = 0.0f;
-    if (!iface_parse_f32_arg(r.pos_args[value_offset + 1], &w)) {
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-    float h = 0.0f;
-    if (!iface_parse_f32_arg(r.pos_args[value_offset + 2], &h)) {
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-
-    iface_sub_size_args_t args = {
-        .op = IFACE_SUB_RESIZE,
-        .beh_id = beh_id,
-        .w = w,
-        .h = h,
-    };
-    const nmo_cli_write_spec_t spec = {
-        .command_name = "behavior.interface.resize",
-        .output_required_unless_dry_run = true,
-    };
-    return iface_run_resolved_write_command(
-        file_path,
-        output_path,
-        dry_run,
-        &local_global,
-        &spec,
-        &target_selector,
-        &args.target_id,
-        &args,
-        iface_sub_size_mutate,
-        iface_sub_size_report,
-        usage);
+    return iface_cmd_sub_size_impl(argc, argv, global, IFACE_SUB_RESIZE);
 }
 
 int nmo_cmd_behavior_iface_set_expand(int argc, char **argv, const nmo_cli_global_opts_t *global) {
-    static const nmo_opt_def_t opts[] = {
-        NMO_OPT_DEF_OUTPUT,
-        NMO_OPT_DEF_DRY_RUN,
-        IFACE_OPT_DEFS_TARGET_SELECTOR,
-    };
-    enum { OPT_OUTPUT, OPT_DRYRUN, OPT_TARGET_ID, OPT_TARGET_NAME, OPT_COUNT };
-    nmo_opt_val_t vals[OPT_COUNT];
-    const char *pos_arr[8];
-    nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos_arr);
-    nmo_cli_global_opts_t local_global = *global;
-    if (nmo_cli_parse_args(argc, argv, opts, OPT_COUNT, &r, &local_global) != NMO_CLI_EXIT_SUCCESS) {
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-
-    const char *output_path = nmo_opt_str(&vals[OPT_OUTPUT]);
-    bool dry_run = nmo_opt_flag(&vals[OPT_DRYRUN]);
-    const char *usage =
-        "Usage: nmo behavior interface set-expand [--id <id> | --name <name> | <id>] <beh_id> <w> <h> <file> -o <out>";
-
-    nmo_core_object_selector_t target_selector = {0};
-    int value_offset = 0;
-    const char *file_path = NULL;
-    int target_rc = iface_prepare_target_selector(
-        &vals[OPT_TARGET_ID], &vals[OPT_TARGET_NAME], &r, 3, usage,
-        &target_selector, &value_offset, &file_path);
-    if (target_rc != NMO_CLI_EXIT_SUCCESS) {
-        return target_rc;
-    }
-    uint32_t beh_id;
-    if (!nmo_tool_parse_u32(r.pos_args[value_offset], &beh_id)) {
-        fprintf(stderr, "Error: Invalid behavior ID '%s'\n", r.pos_args[value_offset]);
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-
-    float w = 0.0f;
-    if (!iface_parse_f32_arg(r.pos_args[value_offset + 1], &w)) {
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-    float h = 0.0f;
-    if (!iface_parse_f32_arg(r.pos_args[value_offset + 2], &h)) {
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-
-    iface_sub_size_args_t args = {
-        .op = IFACE_SUB_SET_EXPAND,
-        .beh_id = beh_id,
-        .w = w,
-        .h = h,
-    };
-    const nmo_cli_write_spec_t spec = {
-        .command_name = "behavior.interface.set-expand",
-        .output_required_unless_dry_run = true,
-    };
-    return iface_run_resolved_write_command(
-        file_path,
-        output_path,
-        dry_run,
-        &local_global,
-        &spec,
-        &target_selector,
-        &args.target_id,
-        &args,
-        iface_sub_size_mutate,
-        iface_sub_size_report,
-        usage);
+    return iface_cmd_sub_size_impl(argc, argv, global, IFACE_SUB_SET_EXPAND);
 }
 
 /* ================================================================
@@ -1434,70 +968,20 @@ int nmo_cmd_behavior_iface_set_expand(int argc, char **argv, const nmo_cli_globa
  * ================================================================ */
 
 int nmo_cmd_behavior_iface_set_viewport(int argc, char **argv, const nmo_cli_global_opts_t *global) {
-    static const nmo_opt_def_t opts[] = {
-        NMO_OPT_DEF_OUTPUT,
-        NMO_OPT_DEF_DRY_RUN,
-        IFACE_OPT_DEFS_TARGET_SELECTOR,
-    };
-    enum { OPT_OUTPUT, OPT_DRYRUN, OPT_TARGET_ID, OPT_TARGET_NAME, OPT_COUNT };
-    nmo_opt_val_t vals[OPT_COUNT];
-    const char *pos_arr[8];
-    nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos_arr);
-    nmo_cli_global_opts_t local_global = *global;
-    if (nmo_cli_parse_args(argc, argv, opts, OPT_COUNT, &r, &local_global) != NMO_CLI_EXIT_SUCCESS) {
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-
-    const char *output_path = nmo_opt_str(&vals[OPT_OUTPUT]);
-    bool dry_run = nmo_opt_flag(&vals[OPT_DRYRUN]);
     const char *usage =
         "Usage: nmo behavior interface set-viewport [--id <id> | --name <name> | <id>] <h> <v> <height> <file> -o <out>";
-
-    nmo_core_object_selector_t target_selector = {0};
-    int value_offset = 0;
-    const char *file_path = NULL;
-    int target_rc = iface_prepare_target_selector(
-        &vals[OPT_TARGET_ID], &vals[OPT_TARGET_NAME], &r, 3, usage,
-        &target_selector, &value_offset, &file_path);
-    if (target_rc != NMO_CLI_EXIT_SUCCESS) {
-        return target_rc;
-    }
-
-    float h = 0.0f;
-    if (!iface_parse_f32_arg(r.pos_args[value_offset], &h)) {
+    iface_write_parsed_t p;
+    if (iface_parse_write_args(argc, argv, global, NULL, 0, NULL, 3, usage, &p) != NMO_CLI_EXIT_SUCCESS) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-    float v = 0.0f;
-    if (!iface_parse_f32_arg(r.pos_args[value_offset + 1], &v)) {
+    iface_layout_args_t args = {.op = IFACE_LAYOUT_SET_VIEWPORT};
+    if (!iface_parse_f32_arg(p.pos_args[p.value_offset], &args.a) ||
+        !iface_parse_f32_arg(p.pos_args[p.value_offset + 1], &args.b) ||
+        !iface_parse_f32_arg(p.pos_args[p.value_offset + 2], &args.c)) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-    float height = 0.0f;
-    if (!iface_parse_f32_arg(r.pos_args[value_offset + 2], &height)) {
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-
-    iface_layout_args_t args = {
-        .op = IFACE_LAYOUT_SET_VIEWPORT,
-        .a = h,
-        .b = v,
-        .c = height,
-    };
-    const nmo_cli_write_spec_t spec = {
-        .command_name = "behavior.interface.set-viewport",
-        .output_required_unless_dry_run = true,
-    };
-    return iface_run_resolved_write_command(
-        file_path,
-        output_path,
-        dry_run,
-        &local_global,
-        &spec,
-        &target_selector,
-        &args.target_id,
-        &args,
-        iface_layout_mutate,
-        iface_layout_report,
-        usage);
+    return iface_run_write(&p, "behavior.interface.set-viewport", usage,
+                           &args.target_id, &args, iface_layout_mutate, iface_layout_report);
 }
 
 /* ================================================================
@@ -1549,108 +1033,56 @@ static bool parse_int32_list(const char *str, int32_t *out, size_t max_count, si
     return true;
 }
 
+static bool parse_optional_graph_io_list(const nmo_opt_val_t *val,
+                                         const char *opt_name,
+                                         bool *out_has,
+                                         int32_t *out_arr,
+                                         size_t *out_count)
+{
+    if (!val->present) {
+        return true;
+    }
+    *out_has = true;
+    if (!parse_int32_list(val->val.str, out_arr, 64, out_count)) {
+        fprintf(stderr, "Error: Invalid %s list '%s'\n", opt_name, val->val.str);
+        return false;
+    }
+    return true;
+}
+
 int nmo_cmd_behavior_iface_set_graph_io(int argc, char **argv, const nmo_cli_global_opts_t *global) {
-    static const nmo_opt_def_t opts[] = {
-        NMO_OPT_DEF_OUTPUT,
-        {"--body",    NULL,  NMO_OPT_STRING, "Target behavior ID (default: script)"},
-        {"--in-in",   NULL,  NMO_OPT_STRING, "Inward input array (comma-separated ints)"},
-        {"--in-out",  NULL,  NMO_OPT_STRING, "Inward output array (comma-separated ints)"},
-        {"--out-in",  NULL,  NMO_OPT_STRING, "Outward input array (comma-separated ints)"},
-        {"--out-out", NULL,  NMO_OPT_STRING, "Outward output array (comma-separated ints)"},
-        NMO_OPT_DEF_DRY_RUN,
-        IFACE_OPT_DEFS_TARGET_SELECTOR,
+    static const nmo_opt_def_t extra[] = {
+        {"--body",    NULL, NMO_OPT_STRING, "Target behavior ID (default: script)"},
+        {"--in-in",   NULL, NMO_OPT_STRING, "Inward input array (comma-separated ints)"},
+        {"--in-out",  NULL, NMO_OPT_STRING, "Inward output array (comma-separated ints)"},
+        {"--out-in",  NULL, NMO_OPT_STRING, "Outward input array (comma-separated ints)"},
+        {"--out-out", NULL, NMO_OPT_STRING, "Outward output array (comma-separated ints)"},
     };
-    enum { OPT_OUTPUT, OPT_BODY, OPT_IN_IN, OPT_IN_OUT, OPT_OUT_IN, OPT_OUT_OUT, OPT_DRYRUN,
-           OPT_TARGET_ID, OPT_TARGET_NAME, OPT_COUNT };
-    nmo_opt_val_t vals[OPT_COUNT];
-    const char *pos_arr[8];
-    nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos_arr);
-    nmo_cli_global_opts_t local_global = *global;
-    if (nmo_cli_parse_args(argc, argv, opts, OPT_COUNT, &r, &local_global) != NMO_CLI_EXIT_SUCCESS) {
+    const char *usage =
+        "Usage: nmo behavior interface set-graph-io [--id <id> | --name <name> | <id>] <file> [--body <beh_id>] [--in-in ...] [--in-out ...] [--out-in ...] [--out-out ...] -o <out>";
+    nmo_opt_val_t ev[5];
+    iface_write_parsed_t p;
+    if (iface_parse_write_args(argc, argv, global, extra, 5, ev, -1, usage, &p) != NMO_CLI_EXIT_SUCCESS) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-
-    const char *output_path = nmo_opt_str(&vals[OPT_OUTPUT]);
-    bool dry_run = nmo_opt_flag(&vals[OPT_DRYRUN]);
-    if (!vals[OPT_IN_IN].present && !vals[OPT_IN_OUT].present &&
-        !vals[OPT_OUT_IN].present && !vals[OPT_OUT_OUT].present) {
+    if (!ev[1].present && !ev[2].present && !ev[3].present && !ev[4].present) {
         fprintf(stderr, "Error: At least one of --in-in, --in-out, --out-in, --out-out required\n");
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-    const char *usage =
-        "Usage: nmo behavior interface set-graph-io [--id <id> | --name <name> | <id>] <file> [--body <beh_id>] [--in-in ...] [--in-out ...] [--out-in ...] [--out-out ...] -o <out>";
-
-    nmo_core_object_selector_t target_selector = {0};
-    int value_offset = 0;
-    const char *file_path = NULL;
-    int target_rc = iface_prepare_target_selector(
-        &vals[OPT_TARGET_ID], &vals[OPT_TARGET_NAME], &r, 0, usage,
-        &target_selector, &value_offset, &file_path);
-    if (target_rc != NMO_CLI_EXIT_SUCCESS) {
-        return target_rc;
-    }
-    (void)value_offset;
-
-    iface_graph_io_args_t args = {
-        .target_id = 0,
-    };
-    if (vals[OPT_BODY].present) {
-        if (!nmo_tool_parse_u32(vals[OPT_BODY].val.str, &args.body_id)) {
-            fprintf(stderr, "Error: Invalid --body ID '%s'\n", vals[OPT_BODY].val.str);
-            return NMO_CLI_EXIT_ARG_ERROR;
-        }
-        args.has_body_id = true;
+    if (iface_prepare_parsed_selector(&p, 0, usage) != NMO_CLI_EXIT_SUCCESS) {
+        return NMO_CLI_EXIT_ARG_ERROR;
     }
 
-    if (vals[OPT_IN_IN].present) {
-        args.has_inward_inputs = true;
-        if (!parse_int32_list(vals[OPT_IN_IN].val.str, args.inward_inputs, 64,
-                              &args.inward_input_count)) {
-            fprintf(stderr, "Error: Invalid --in-in list '%s'\n", vals[OPT_IN_IN].val.str);
-            return NMO_CLI_EXIT_ARG_ERROR;
-        }
+    iface_graph_io_args_t args = {.target_id = 0};
+    if (!iface_parse_optional_body_opt(&ev[0], &args.has_body_id, &args.body_id) ||
+        !parse_optional_graph_io_list(&ev[1], "--in-in", &args.has_inward_inputs, args.inward_inputs, &args.inward_input_count) ||
+        !parse_optional_graph_io_list(&ev[2], "--in-out", &args.has_inward_outputs, args.inward_outputs, &args.inward_output_count) ||
+        !parse_optional_graph_io_list(&ev[3], "--out-in", &args.has_outward_inputs, args.outward_inputs, &args.outward_input_count) ||
+        !parse_optional_graph_io_list(&ev[4], "--out-out", &args.has_outward_outputs, args.outward_outputs, &args.outward_output_count)) {
+        return NMO_CLI_EXIT_ARG_ERROR;
     }
-    if (vals[OPT_IN_OUT].present) {
-        args.has_inward_outputs = true;
-        if (!parse_int32_list(vals[OPT_IN_OUT].val.str, args.inward_outputs, 64,
-                              &args.inward_output_count)) {
-            fprintf(stderr, "Error: Invalid --in-out list '%s'\n", vals[OPT_IN_OUT].val.str);
-            return NMO_CLI_EXIT_ARG_ERROR;
-        }
-    }
-    if (vals[OPT_OUT_IN].present) {
-        args.has_outward_inputs = true;
-        if (!parse_int32_list(vals[OPT_OUT_IN].val.str, args.outward_inputs, 64,
-                              &args.outward_input_count)) {
-            fprintf(stderr, "Error: Invalid --out-in list '%s'\n", vals[OPT_OUT_IN].val.str);
-            return NMO_CLI_EXIT_ARG_ERROR;
-        }
-    }
-    if (vals[OPT_OUT_OUT].present) {
-        args.has_outward_outputs = true;
-        if (!parse_int32_list(vals[OPT_OUT_OUT].val.str, args.outward_outputs, 64,
-                              &args.outward_output_count)) {
-            fprintf(stderr, "Error: Invalid --out-out list '%s'\n", vals[OPT_OUT_OUT].val.str);
-            return NMO_CLI_EXIT_ARG_ERROR;
-        }
-    }
-
-    const nmo_cli_write_spec_t spec = {
-        .command_name = "behavior.interface.set-graph-io",
-        .output_required_unless_dry_run = true,
-    };
-    return iface_run_resolved_write_command(
-        file_path,
-        output_path,
-        dry_run,
-        &local_global,
-        &spec,
-        &target_selector,
-        &args.target_id,
-        &args,
-        iface_graph_io_mutate,
-        iface_graph_io_report,
-        usage);
+    return iface_run_write(&p, "behavior.interface.set-graph-io", usage,
+                           &args.target_id, &args, iface_graph_io_mutate, iface_graph_io_report);
 }
 
 /* ================================================================
@@ -1680,63 +1112,17 @@ static void translate_body(nmo_interface_body_t *body, float dx, float dy) {
 }
 
 int nmo_cmd_behavior_iface_translate(int argc, char **argv, const nmo_cli_global_opts_t *global) {
-    static const nmo_opt_def_t opts[] = {
-        NMO_OPT_DEF_OUTPUT,
-        NMO_OPT_DEF_DRY_RUN,
-        IFACE_OPT_DEFS_TARGET_SELECTOR,
-    };
-    enum { OPT_OUTPUT, OPT_DRYRUN, OPT_TARGET_ID, OPT_TARGET_NAME, OPT_COUNT };
-    nmo_opt_val_t vals[OPT_COUNT];
-    const char *pos_arr[8];
-    nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos_arr);
-    nmo_cli_global_opts_t local_global = *global;
-    if (nmo_cli_parse_args(argc, argv, opts, OPT_COUNT, &r, &local_global) != NMO_CLI_EXIT_SUCCESS) {
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-
-    const char *output_path = nmo_opt_str(&vals[OPT_OUTPUT]);
-    bool dry_run = nmo_opt_flag(&vals[OPT_DRYRUN]);
     const char *usage =
         "Usage: nmo behavior interface translate [--id <id> | --name <name> | <id>] <dx> <dy> <file> -o <out>";
-
-    nmo_core_object_selector_t target_selector = {0};
-    int value_offset = 0;
-    const char *file_path = NULL;
-    int target_rc = iface_prepare_target_selector(
-        &vals[OPT_TARGET_ID], &vals[OPT_TARGET_NAME], &r, 2, usage,
-        &target_selector, &value_offset, &file_path);
-    if (target_rc != NMO_CLI_EXIT_SUCCESS) {
-        return target_rc;
-    }
-
-    float dx = 0.0f;
-    if (!iface_parse_f32_arg(r.pos_args[value_offset], &dx)) {
+    iface_write_parsed_t p;
+    if (iface_parse_write_args(argc, argv, global, NULL, 0, NULL, 2, usage, &p) != NMO_CLI_EXIT_SUCCESS) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-    float dy = 0.0f;
-    if (!iface_parse_f32_arg(r.pos_args[value_offset + 1], &dy)) {
+    iface_layout_args_t args = {.op = IFACE_LAYOUT_TRANSLATE};
+    if (!iface_parse_f32_arg(p.pos_args[p.value_offset], &args.a) ||
+        !iface_parse_f32_arg(p.pos_args[p.value_offset + 1], &args.b)) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-
-    iface_layout_args_t args = {
-        .op = IFACE_LAYOUT_TRANSLATE,
-        .a = dx,
-        .b = dy,
-    };
-    const nmo_cli_write_spec_t spec = {
-        .command_name = "behavior.interface.translate",
-        .output_required_unless_dry_run = true,
-    };
-    return iface_run_resolved_write_command(
-        file_path,
-        output_path,
-        dry_run,
-        &local_global,
-        &spec,
-        &target_selector,
-        &args.target_id,
-        &args,
-        iface_layout_mutate,
-        iface_layout_report,
-        usage);
+    return iface_run_write(&p, "behavior.interface.translate", usage,
+                           &args.target_id, &args, iface_layout_mutate, iface_layout_report);
 }

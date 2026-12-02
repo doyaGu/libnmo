@@ -37,11 +37,31 @@
  * Interface edit: verb handlers (now public sub-action handlers)
  * ================================================================ */
 
+typedef int (*iface_mutate_fn)(
+    nmo_cmd_ctx_t *c,
+    nmo_object_t *beh_obj,
+    nmo_interface_data_t *idata,
+    bool dry_run,
+    void *payload);
+
+typedef struct iface_write_parsed {
+    nmo_cli_global_opts_t global;
+    const char *output_path;
+    bool dry_run;
+    nmo_opt_val_t target_id_val;
+    nmo_opt_val_t target_name_val;
+    nmo_core_object_selector_t target_selector;
+    const char *file_path;
+    const char *pos_args[16];
+    size_t pos_count;
+    int value_offset;
+} iface_write_parsed_t;
+
 typedef struct iface_resolving_write_args {
     const nmo_core_object_selector_t *selector;
     uint32_t *target_id;
     void *payload;
-    nmo_cli_write_mutate_fn mutate;
+    iface_mutate_fn mutate;
     nmo_cli_write_report_fn report;
     const char *usage;
 } iface_resolving_write_args_t;
@@ -54,12 +74,11 @@ typedef struct iface_resolving_write_args {
 const char *iface_root_kind_name(const nmo_interface_data_t *idata);
 bool iface_is_sectioned(const nmo_interface_data_t *idata);
 bool iface_color_is_present(const nmo_interface_data_t *idata);
-nmo_interface_data_t *iface_edit_get_data(
-    nmo_cmd_ctx_t *c, uint32_t target_id,
-    nmo_object_t **out_obj);
 bool iface_validate_behavior_id(nmo_cmd_ctx_t *c, uint32_t beh_id);
 bool iface_parse_f32_arg(const char *text, float *out_value);
-int iface_mark_changed(nmo_cmd_ctx_t *c, nmo_object_id_t target_id);
+bool iface_parse_optional_body_opt(const nmo_opt_val_t *body_val,
+                                   bool *out_has_body,
+                                   uint32_t *out_body_id);
 nmo_cli_record_t *iface_report_new(bool dry_run);
 int iface_report_emit(
     nmo_cmd_ctx_t *c,
@@ -68,37 +87,28 @@ int iface_report_emit(
     bool dry_run,
     const char *output_path,
     const char *command);
-int iface_prepare_target_selector(
-    const nmo_opt_val_t *id_val,
-    const nmo_opt_val_t *name_val,
-    const nmo_opt_result_t *parse_result,
+int iface_prepare_parsed_selector(
+    iface_write_parsed_t *parsed,
+    int positional_tail_count,
+    const char *usage);
+int iface_parse_write_args(
+    int argc,
+    char **argv,
+    const nmo_cli_global_opts_t *global,
+    const nmo_opt_def_t *extra_opts,
+    size_t extra_opt_count,
+    nmo_opt_val_t *extra_vals,
     int positional_tail_count,
     const char *usage,
-    nmo_core_object_selector_t *out_selector,
-    int *out_value_offset,
-    const char **out_file_path);
-int iface_resolve_then_mutate(
-    nmo_cmd_ctx_t *c,
-    bool dry_run,
-    const char *output_path,
-    void *user_data);
-int iface_resolved_report(
-    nmo_cmd_ctx_t *c,
-    bool dry_run,
-    const char *output_path,
-    void *user_data);
-int iface_run_resolved_write_command(
-    const char *file_path,
-    const char *output_path,
-    bool dry_run,
-    const nmo_cli_global_opts_t *global,
-    const nmo_cli_write_spec_t *spec,
-    const nmo_core_object_selector_t *selector,
+    iface_write_parsed_t *out_parsed);
+int iface_run_write(
+    const iface_write_parsed_t *parsed,
+    const char *command_name,
+    const char *usage,
     uint32_t *target_id,
     void *payload,
-    nmo_cli_write_mutate_fn mutate,
-    nmo_cli_write_report_fn report,
-    const char *usage);
+    iface_mutate_fn mutate,
+    nmo_cli_write_report_fn report);
 
 /* Sub-action handlers of the table in nmo_cmd_behavior_interface.c that
    nmo_cmd_behavior.h does not declare. */

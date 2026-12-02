@@ -26,13 +26,6 @@
  * Helpers
  * ============================================================================ */
 
-static const char *resolve_name(const nmo_cmd_ctx_t *c, nmo_object_id_t id) {
-    if (id == 0) return NULL;
-    nmo_object_t *obj = nmo_core_find_by_id(c, id);
-    if (!obj) return NULL;
-    return nmo_object_get_name(obj);
-}
-
 static const char *fog_mode_str(uint32_t mode) {
     switch (mode) {
     case 0: return "none";
@@ -42,12 +35,6 @@ static const char *fog_mode_str(uint32_t mode) {
     default: return "unknown";
     }
 }
-
-typedef struct scene_list_data {
-    nmo_cli_record_t **items;
-    size_t count;
-    size_t capacity;
-} scene_list_data_t;
 
 static bool scene_list_query_predicate(const nmo_object_t *object, void *user_data) {
     (void)user_data;
@@ -60,10 +47,12 @@ static bool scene_list_query_predicate(const nmo_object_t *object, void *user_da
 }
 
 /* One description of a scene/level row, rendered as JSON or as table cells. */
-static bool scene_list_build_record(const nmo_cmd_ctx_t *c,
-                                    nmo_object_t *obj,
-                                    nmo_cli_record_t *rec)
+static int scene_list_build_row(const nmo_cmd_ctx_t *c,
+                                nmo_object_t *obj,
+                                nmo_cli_record_t *rec,
+                                void *user_data)
 {
+    (void)user_data;
     nmo_object_id_t id = nmo_object_get_id(obj);
     nmo_class_id_t cid = nmo_object_get_class_id(obj);
     const char *class_name = nmo_core_class_name(c, cid);
@@ -71,10 +60,7 @@ static bool scene_list_build_record(const nmo_cmd_ctx_t *c,
 
     bool ok = nmo_cli_record_uint(rec, "id", "ID", id);
     ok = ok && nmo_cli_record_str_opt(rec, "class", "CLASS", class_name, "-");
-    ok = ok && nmo_cli_record_str(rec, "name", "NAME", name);
-    if (ok && (!name || !name[0])) {
-        ok = nmo_cli_record_set_text(rec, "-");
-    }
+    ok = ok && nmo_cli_record_str_dash(rec, "name", "NAME", name);
 
     if (cid == NMO_CID_SCENE) {
         const nmo_scene_state_t *ss =
@@ -86,7 +72,7 @@ static bool scene_list_build_record(const nmo_cmd_ctx_t *c,
                 nmo_ref_runtime_id(&ss->starting_camera);
             ok = ok && nmo_cli_record_ref_opt(
                 rec, "starting_camera_id", "starting_camera", "CAMERA",
-                starting_camera_id, resolve_name(c, starting_camera_id), "-");
+                starting_camera_id, nmo_core_object_name(c, starting_camera_id), "-");
         } else {
             ok = ok && nmo_cli_record_text(rec, "OBJECTS", "-");
             ok = ok && nmo_cli_record_text(rec, "CAMERA", "-");
@@ -102,38 +88,7 @@ static bool scene_list_build_record(const nmo_cmd_ctx_t *c,
         }
         ok = ok && nmo_cli_record_text(rec, "CAMERA", "-");
     }
-    return ok;
-}
-
-static int scene_list_visitor(size_t index,
-                              nmo_object_t *obj,
-                              const nmo_cmd_ctx_t *c,
-                              void *user)
-{
-    (void)index;
-    scene_list_data_t *data = (scene_list_data_t *)user;
-    if (obj == NULL || data == NULL) {
-        return 0;
-    }
-
-    nmo_cli_record_t *rec = nmo_cli_record_new();
-    bool ok = rec != NULL && scene_list_build_record(c, obj, rec);
-    if (ok && data->count == data->capacity) {
-        size_t capacity = data->capacity ? data->capacity * 2u : 16u;
-        nmo_cli_record_t **grown = (nmo_cli_record_t **)realloc(
-            data->items, capacity * sizeof(*grown));
-        ok = grown != NULL;
-        if (ok) {
-            data->items = grown;
-            data->capacity = capacity;
-        }
-    }
-    if (!ok) {
-        nmo_cli_record_free(rec);
-        return 0;
-    }
-    data->items[data->count++] = rec;
-    return 0;
+    return ok ? 1 : -1;
 }
 
 static const nmo_cli_table_col_t scene_list_columns[] = {
@@ -144,54 +99,20 @@ static const nmo_cli_table_col_t scene_list_columns[] = {
     {"CAMERA",  NMO_CLI_ALIGN_LEFT,  20, 40},
 };
 
-/* Takes ownership of the collected items. */
-static nmo_cli_record_t *scene_list_record_new(scene_list_data_t *data)
-{
-    nmo_cli_record_t *rec = nmo_cli_record_new();
-    bool ok = rec != NULL &&
-              nmo_cli_record_uint(rec, "count", NULL, data->count) &&
-              nmo_cli_record_raw_fmt(rec, "Scenes/Levels: %zu\n\n", data->count);
-    nmo_cli_record_array_t *scenes =
-        ok ? nmo_cli_record_array(rec, "scenes", NULL) : NULL;
-    ok = ok && scenes != NULL &&
-         nmo_cli_record_array_set_table(
-             scenes, scene_list_columns,
-             sizeof(scene_list_columns) / sizeof(scene_list_columns[0]));
-    for (size_t i = 0; i < data->count; ++i) {
-        if (ok) {
-            ok = nmo_cli_record_array_add(scenes, data->items[i]);
-        } else {
-            nmo_cli_record_free(data->items[i]);
-        }
-    }
-    free(data->items);
-    data->items = NULL;
-    data->count = 0;
-    data->capacity = 0;
-    if (!ok) {
-        nmo_cli_record_free(rec);
-        return NULL;
-    }
-    return rec;
-}
+static const nmo_core_object_list_spec_t scene_list_spec = {
+    .command_name = "scene.list",
+    .title_prefix = "Scenes/Levels",
+    .array_key = "scenes",
+    .columns = scene_list_columns,
+    .column_count = sizeof(scene_list_columns) / sizeof(scene_list_columns[0]),
+    .build_row = scene_list_build_row,
+};
 
 static int scene_list_run(nmo_cmd_ctx_t *c) {
     nmo_object_query_t query = {
         .predicate = scene_list_query_predicate,
     };
-
-    scene_list_data_t ld = {0};
-    int rc = nmo_core_object_query_run(c, &query, scene_list_visitor, &ld, NULL);
-    if (rc != NMO_CLI_EXIT_SUCCESS) {
-        for (size_t i = 0; i < ld.count; ++i) {
-            nmo_cli_record_free(ld.items[i]);
-        }
-        free(ld.items);
-        return rc;
-    }
-
-    return nmo_cmd_ctx_emit_record(c, scene_list_record_new(&ld), "scene.list",
-                                   0, c->colorize);
+    return nmo_core_run_object_list(c, &query, &scene_list_spec);
 }
 
 /* ============================================================================
@@ -199,13 +120,11 @@ static int scene_list_run(nmo_cmd_ctx_t *c) {
  * ============================================================================ */
 
 int nmo_cmd_scene_list(int argc, char **argv, const nmo_cli_global_opts_t *global) {
-    nmo_cmd_ctx_t c;
-    nmo_cmd_ctx_begin(&c, global);
-    int rc = nmo_cmd_ctx_open_without_args(&c, argc, argv, "nmo scene list <file>");
-    if (rc == NMO_CLI_EXIT_SUCCESS) {
-        rc = scene_list_run(&c);
-    }
-    return nmo_cmd_ctx_done(&c, rc);
+    nmo_object_query_t query = {
+        .predicate = scene_list_query_predicate,
+    };
+    return nmo_core_cmd_object_list(argc, argv, global, "nmo scene list <file>",
+                                    &query, &scene_list_spec);
 }
 
 /* ============================================================================
@@ -221,42 +140,22 @@ static int scene_show_parse(nmo_cmd_ctx_t *c,
                             char **argv,
                             bool in_session,
                             scene_show_args_t *args) {
-    static const nmo_opt_def_t opts[] = {
-        {"--id",   "-i", NMO_OPT_UINT,   "Scene object ID"},
-        {"--name", "-n", NMO_OPT_STRING, "Scene object name"},
-    };
-    enum { OPT_ID, OPT_NAME, OPT_COUNT };
-    nmo_opt_val_t vals[OPT_COUNT];
-    const char *pos[16];
-    nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
-    int rc = nmo_cmd_ctx_parse(c, argc, argv, opts, OPT_COUNT, &r);
-    if (rc != NMO_CLI_EXIT_SUCCESS) return rc;
-
-    bool has_selector_opt = vals[OPT_ID].present || vals[OPT_NAME].present;
     static const nmo_class_id_t scene_classes[] = {
         NMO_CID_SCENE,
         NMO_CID_LEVEL,
     };
-    const char *positional_id =
-        (!has_selector_opt && r.pos_count >= (in_session ? 1u : 2u)) ? r.pos_args[0] : NULL;
-    if (in_session && !has_selector_opt && r.pos_count != 1) {
-        fprintf(stderr, "Usage: scene show [--id <id> | --name <name> | <id>]\n");
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-
-    *args = (scene_show_args_t){
-        .selector = {
-            .has_id = vals[OPT_ID].present,
-            .id = nmo_opt_uint_or(&vals[OPT_ID], 0),
-            .positional_id = positional_id,
-            .name = nmo_opt_str(&vals[OPT_NAME]),
-            .allowed_class_ids = scene_classes,
-            .allowed_class_count = sizeof(scene_classes) / sizeof(scene_classes[0]),
-            .selector_label = "Scene",
-            .type_label = "CKScene or CKLevel",
-        },
+    static const nmo_core_show_selector_spec_t spec = {
+        .id_short = "-i",
+        .id_help = "Scene object ID",
+        .name_help = "Scene object name",
+        .allowed_class_ids = scene_classes,
+        .allowed_class_count = sizeof(scene_classes) / sizeof(scene_classes[0]),
+        .selector_label = "Scene",
+        .type_label = "CKScene or CKLevel",
+        .in_session_usage = "Usage: scene show [--id <id> | --name <name> | <id>]",
     };
-    return NMO_CLI_EXIT_SUCCESS;
+    return nmo_core_parse_show_selector(c, argc, argv, in_session, &spec,
+                                        &args->selector);
 }
 
 /* Fields shared by scene and level detail views. */
@@ -297,7 +196,7 @@ static bool scene_show_build_scene(const nmo_cmd_ctx_t *c,
         nmo_ref_runtime_id(&ss->starting_camera);
     ok = ok && nmo_cli_record_ref(rec, "starting_camera_id", "starting_camera",
                                   "Starting Camera", starting_camera_id,
-                                  resolve_name(c, starting_camera_id), "(none)");
+                                  nmo_core_object_name(c, starting_camera_id), "(none)");
 
     ok = ok && nmo_cli_record_uint(rec, "environment_settings", "Env Settings",
                                    ss->environment_settings);
@@ -315,13 +214,13 @@ static bool scene_show_build_level(const nmo_cmd_ctx_t *c,
         nmo_ref_runtime_id(&ls->current_scene);
     bool ok = nmo_cli_record_ref(rec, "current_scene_id", "current_scene",
                                  "Current Scene", current_scene_id,
-                                 resolve_name(c, current_scene_id), "(none)");
+                                 nmo_core_object_name(c, current_scene_id), "(none)");
 
     const nmo_object_id_t level_scene_id =
         nmo_ref_runtime_id(&ls->level_scene);
     ok = ok && nmo_cli_record_ref(rec, "level_scene_id", "level_scene",
                                   "Level Scene", level_scene_id,
-                                  resolve_name(c, level_scene_id), "(none)");
+                                  nmo_core_object_name(c, level_scene_id), "(none)");
 
     nmo_cli_record_array_t *scenes = nmo_cli_record_array(rec, "scenes", "Scenes");
     ok = ok && scenes != NULL;
@@ -330,7 +229,7 @@ static bool scene_show_build_level(const nmo_cmd_ctx_t *c,
         const nmo_object_id_t id = nmo_ref_runtime_id(&refs[i]);
         if (id == NMO_OBJECT_ID_NONE) continue;
         nmo_cli_record_t *entry = nmo_cli_record_new();
-        const char *sn = resolve_name(c, id);
+        const char *sn = nmo_core_object_name(c, id);
         ok = entry != NULL &&
              nmo_cli_record_uint(entry, "id", NULL, id) &&
              nmo_cli_record_str_opt(entry, "name", NULL, sn, NULL) &&
@@ -594,33 +493,19 @@ int nmo_cmd_scene_set(int argc, char **argv, const nmo_cli_global_opts_t *global
     const char *output = nmo_opt_str(&vals[OPT_OUTPUT]);
     bool dry_run = nmo_opt_flag(&vals[OPT_DRYRUN]);
 
-    bool has_selector_opt = vals[OPT_ID].present || vals[OPT_NAME].present;
-    const char *positional_id = NULL;
+    nmo_core_object_selector_t selector = {0};
     const char *file_path = NULL;
-    if (has_selector_opt) {
-        if (r.pos_count >= 1) {
-            file_path = r.pos_args[r.pos_count - 1];
-        }
-    } else if (r.pos_count >= 2) {
-        positional_id = r.pos_args[0];
-        file_path = r.pos_args[r.pos_count - 1];
-    }
-    if (file_path == NULL) {
-        fprintf(stderr, "Usage: nmo scene set [--id <id> | --name <name> | <id>] [options] <file> -o <output>\n");
+    if (nmo_cli_prepare_write_selector(
+            &vals[OPT_ID], &vals[OPT_NAME], &r, 0u,
+            NMO_CID_SCENE, "Scene", "CKScene",
+            "Usage: nmo scene set [--id <id> | --name <name> | <id>] [options] <file> -o <output>",
+            &selector, NULL, &file_path) != NMO_CLI_EXIT_SUCCESS) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
 
     /* Build field entries */
     scene_set_args_t args = {
-        .selector = {
-            .has_id = vals[OPT_ID].present,
-            .id = nmo_opt_uint_or(&vals[OPT_ID], 0),
-            .positional_id = positional_id,
-            .name = nmo_opt_str(&vals[OPT_NAME]),
-            .required_base_class = NMO_CID_SCENE,
-            .selector_label = "Scene",
-            .type_label = "CKScene",
-        },
+        .selector = selector,
         .entry_count = 0,
     };
 

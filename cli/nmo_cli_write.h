@@ -2,10 +2,14 @@
 #define NMO_CLI_WRITE_H
 
 #include "nmo_cli_common.h"
+#include "nmo_cmd_core.h"
+#include "nmo_opt.h"
 
+#include "document/nmo_document_edit.h"
 #include "document/nmo_document_save.h"
 
 #include <stdbool.h>
+#include <stddef.h>
 
 typedef struct nmo_cmd_ctx nmo_cmd_ctx_t;
 
@@ -51,5 +55,24 @@ int nmo_cli_save_document(
     nmo_document_t *document,
     const char *output_path,
     const nmo_save_options_t *save_opts);
+
+int nmo_cli_write_finish_edit(
+    nmo_document_edit_t *edit,
+    nmo_status_t op_rc,
+    bool dry_run,
+    const char *action_desc);
+
+int nmo_cli_prepare_write_selector(
+    const nmo_opt_val_t *id_val,
+    const nmo_opt_val_t *name_val,
+    const nmo_opt_result_t *r,
+    size_t positional_tail_count,
+    nmo_class_id_t required_base_class,
+    const char *selector_label,
+    const char *type_label,
+    const char *usage,
+    nmo_core_object_selector_t *out_selector,
+    int *out_value_offset,
+    const char **out_file_path);
 
 #endif /* NMO_CLI_WRITE_H */
