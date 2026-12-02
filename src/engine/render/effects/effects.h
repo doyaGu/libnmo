@@ -5,7 +5,4 @@
 
 #include "../../kernel/base/base.h"
 
-/* Register the render callbacks of the toolbox's render effects */
-nmo_status_t eng_toolbox_register_render(nmo_engine_t *engine);
-
 #endif /* ENG_RENDER_EFFECTS_EFFECTS_H */

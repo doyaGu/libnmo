@@ -100,6 +100,8 @@ NMO_API const char *nmo_engine_registry_root_value(const nmo_engine_t *engine,
                                                     const char *section, const char *name);
 /** Set the default TT GameInfo registry path for an unconnected Registry Path input. */
 NMO_API void nmo_engine_set_default_registry_path(nmo_engine_t *engine, const char *path);
+/** The default TT GameInfo registry path configured by the host, or an empty string. */
+NMO_API const char *nmo_engine_default_registry_path(const nmo_engine_t *engine);
 
 /**
  * Set an environment variable the TT blocks read (TT GetEnvironmentVariable)
@@ -172,6 +174,9 @@ NMO_API void nmo_engine_post_player_message(nmo_engine_t *engine, uint32_t messa
 typedef bool (*nmo_engine_player_command_fn)(void *user_data, const nmo_engine_player_message_t *command);
 NMO_API void nmo_engine_set_player_command_handler(nmo_engine_t *engine,
                                                    nmo_engine_player_command_fn handler, void *user_data);
+/** Deliver a synchronous player command to the host handler if one is installed. */
+NMO_API bool nmo_engine_send_player_command(nmo_engine_t *engine,
+                                            const nmo_engine_player_message_t *command);
 
 /*
  * The lines blocks wrote to the console during the last frame

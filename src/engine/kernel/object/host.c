@@ -531,6 +531,9 @@ void nmo_engine_set_player_command_handler(nmo_engine_t *engine,
 
 bool eng_send_player_command(nmo_engine_t *engine, const nmo_engine_player_message_t *command)
 {
+    if (engine == NULL || command == NULL) {
+        return false;
+    }
     const eng_host_t *host = &engine->host;
     if (host->player_command == NULL) {
         return false;
@@ -539,6 +542,11 @@ bool eng_send_player_command(nmo_engine_t *engine, const nmo_engine_player_messa
     bool accepted = host->player_command(host->player_command_user_data, command);
     eng_leave_callback_scope(engine);
     return accepted;
+}
+
+bool nmo_engine_send_player_command(nmo_engine_t *engine, const nmo_engine_player_message_t *command)
+{
+    return eng_send_player_command(engine, command);
 }
 
 void nmo_engine_set_window_activated(nmo_engine_t *engine)
@@ -605,6 +613,11 @@ nmo_status_t eng_host_write_file(nmo_engine_t *engine, const char *name, const v
 const char *eng_host_default_registry_path(const nmo_engine_t *engine)
 {
     return engine != NULL ? engine->host.default_registry_path : "";
+}
+
+const char *nmo_engine_default_registry_path(const nmo_engine_t *engine)
+{
+    return eng_host_default_registry_path(engine);
 }
 
 const eng_manager_desc_t eng_host_desc = {

@@ -4,7 +4,49 @@
 #define NMO_BB_TT_INTERFACE_MANAGER_H
 
 #include "../../block_util.h"
-#include "engine/sdk/nmo_engine_interface.h"
+#include "engine/nmo_engine_host.h"
+
+#define TT_GAME_INFO_NAME_SIZE 128
+
+typedef enum tt_game_info_field {
+    TT_GAME_SCORE,
+    TT_GAME_BONUS,
+    TT_GAME_ID,
+    TT_LEVEL_SCORE,
+    TT_LEVEL_BONUS,
+    TT_LEVEL_REACHED,
+    TT_LEVEL_ID,
+} tt_game_info_field_t;
+
+nmo_status_t tt_interface_register_manager(nmo_engine_t *runtime);
+nmo_status_t tt_game_info_create(nmo_engine_t *runtime, const char *registry_path, int32_t *out_handle);
+int32_t tt_game_info_handle(const nmo_engine_t *runtime);
+bool tt_game_info_delete(nmo_engine_t *runtime, int32_t handle);
+bool tt_game_info_read_field(const nmo_engine_t *runtime, int32_t handle,
+                             tt_game_info_field_t field, int32_t *out);
+void tt_game_info_write_field(nmo_engine_t *runtime, int32_t handle,
+                              tt_game_info_field_t field, int32_t value);
+bool tt_game_info_read_name(const nmo_engine_t *runtime, int32_t handle, bool level,
+                            void *out, size_t size);
+void tt_game_info_write_name(nmo_engine_t *runtime, int32_t handle, bool level,
+                             const void *bytes, size_t size);
+nmo_status_t tt_game_info_registry_key(const nmo_engine_t *runtime, const char *suffix,
+                                       char *out, size_t size);
+nmo_status_t tt_interface_load_cmo_request(nmo_engine_t *runtime, const char *name);
+void tt_interface_set_task_switch(nmo_engine_t *runtime, bool enabled);
+void tt_interface_set_rookie_flag(nmo_engine_t *runtime, bool enabled);
+bool tt_interface_get_rookie_flag(const nmo_engine_t *runtime);
+nmo_status_t tt_interface_install_array_entry(nmo_engine_t *runtime, nmo_object_id_t array,
+                                              const char *cmo);
+nmo_status_t tt_interface_uninstall_array_entry(nmo_engine_t *runtime, nmo_object_id_t array,
+                                                const char *cmo);
+nmo_status_t tt_interface_read_array_entry(nmo_engine_t *runtime, nmo_object_id_t array,
+                                           const char *cmo);
+nmo_status_t tt_interface_write_array_entry(nmo_engine_t *runtime, nmo_object_id_t array,
+                                            const char *cmo);
+bool tt_interface_drivers(nmo_engine_t *runtime, nmo_object_id_t array);
+bool tt_interface_screen_modes(nmo_engine_t *runtime, int32_t driver, nmo_object_id_t array);
+bool tt_interface_request_mode(nmo_engine_t *runtime, int32_t driver, int32_t mode);
 
 nmo_status_t bb_tt_register_interface_manager(nmo_engine_t *engine);
 

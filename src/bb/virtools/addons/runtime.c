@@ -114,7 +114,24 @@ int bb_addons_hardware_level(nmo_engine_block_t *b)
 
 int bb_addons_set_listener_properties(nmo_engine_block_t *b)
 {
-    if (!nmo_engine_block_update_listener(b, 0, 1, 2, 3)) return NMO_ENGINE_BR_OK;
+    nmo_engine_t *rt = nmo_engine_block_engine(b);
+    nmo_engine_sound_manager_handle_t manager;
+    if (!nmo_engine_sound_manager_capture(rt, &manager)) return NMO_ENGINE_BR_OK;
+    nmo_engine_sound_listener_settings_t settings = {0};
+    uint32_t mask = 0;
+    if (nmo_engine_block_get_input_value(b, 0, &settings.global_gain, sizeof(settings.global_gain)) == NMO_OK) {
+        mask |= NMO_ENGINE_SOUND_LISTENER_GAIN;
+    }
+    if (nmo_engine_block_get_input_value(b, 1, &settings.rolloff_factor, sizeof(settings.rolloff_factor)) == NMO_OK) {
+        mask |= NMO_ENGINE_SOUND_LISTENER_ROLLOFF;
+    }
+    if (nmo_engine_block_get_input_value(b, 2, &settings.doppler_factor, sizeof(settings.doppler_factor)) == NMO_OK) {
+        mask |= NMO_ENGINE_SOUND_LISTENER_DOPPLER;
+    }
+    if (nmo_engine_block_get_input_value(b, 3, &settings.distance_factor, sizeof(settings.distance_factor)) == NMO_OK) {
+        mask |= NMO_ENGINE_SOUND_LISTENER_DISTANCE;
+    }
+    if (!nmo_engine_update_sound_manager_listener(&manager, mask, &settings)) return NMO_ENGINE_BR_OK;
     bb_deactivate_input(b, 0);
     bb_activate_output(b, 0);
     return NMO_ENGINE_BR_OK;

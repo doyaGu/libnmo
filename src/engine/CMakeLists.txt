@@ -77,10 +77,6 @@ set(NMO_ENGINE_SOURCES
     kernel/object/host.c
     io/input/input.c
     io/input/text.c
-    services/interface/manager.c
-    services/interface/game_info.c
-    services/interface/arrays.c
-    services/interface/display.c
     kernel/object/manager.c
     motion/animation/animation.c
     motion/animation/keys.c
@@ -124,7 +120,6 @@ set(NMO_ENGINE_SOURCES
     io/media/bitmap_edit.c
     io/media/bitmap_effects.c
     objects/texture/texture_state.c
-    io/audio/motor_sound.c
     objects/texture/movie.c
     kernel/graph/message.c
     kernel/object/module.c
@@ -177,7 +172,6 @@ set(NMO_ENGINE_SOURCES
     kernel/graph/schedule.c
     kernel/graph/synchro.c
     kernel/graph/time.c
-    kernel/graph/toolbox_state.c
     kernel/entity3d/transform.c
     kernel/entity3d/frustum.c
     motion/animation/transition.c

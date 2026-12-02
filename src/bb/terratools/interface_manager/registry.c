@@ -98,7 +98,7 @@ static bool registry_key(nmo_engine_block_t *b, const char *suffix, char key[REG
                          bool writing)
 {
     nmo_engine_t *engine = nmo_engine_block_engine(b);
-    nmo_status_t status = nmo_engine_game_info_registry_key(engine, suffix, key, REGISTRY_PATH_SIZE);
+    nmo_status_t status = tt_game_info_registry_key(engine, suffix, key, REGISTRY_PATH_SIZE);
     if (status == NMO_ERR_NOT_FOUND) {
         char message[128];
         snprintf(message, sizeof(message), "TT_%s%sValue%sRegistry: System was not sent by the TT player",

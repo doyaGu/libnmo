@@ -4,8 +4,8 @@
 #define NMO_BB_TT_TOOLBOX_BLOCKS_H
 
 #include "../../block_util.h"
+#include "toolbox_manager.h"
 #include "core/nmo_math.h"
-#include "engine/sdk/nmo_engine_toolbox.h"
 #include "object/nmo_class_ids.h"
 #include "object/nmo_object_enum_defs.h"
 #include "type/nmo_type_guids.h"

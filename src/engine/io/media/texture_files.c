@@ -1,7 +1,6 @@
 /** @file texture_files.c Texture residency, file listing and alpha export. */
 
 #include "../../kernel/graph/block_util.h"
-#include "../../kernel/graph/toolbox.h"
 #include "../../objects/material/material.h"
 #include "../../objects/texture/texture.h"
 #include "engine/sdk/nmo_engine_bitmap.h"
@@ -11,48 +10,9 @@
 #include "object/nmo_class_ids.h"
 #include <stdlib.h>
 
-void nmo_engine_texture_residency(nmo_engine_t *engine, int32_t *total, int32_t *resident)
-{
-    if (eng_toolbox_state(engine) == NULL) {
-        *total = *resident = 0;
-        return;
-    }
-    nmo_object_id_t *ids = NULL;
-    nmo_world_query_desc_t of_class = {.class_id = NMO_CID_TEXTURE};
-    size_t count = nmo_world_collect(engine->world, &of_class, &ids);
-    int32_t in_video = 0;
-    for (size_t i = 0; i < count; i++) {
-        if (eng_map_get(&eng_toolbox_state(engine)->video_textures, ids[i]) >= 0) {
-            in_video++;
-        }
-    }
-    free(ids);
-    *total = (int32_t)count;
-    *resident = in_video;
-}
-
-int32_t nmo_engine_preload_textures(nmo_engine_t *engine)
-{
-    if (eng_toolbox_state(engine) == NULL) return 0;
-    nmo_object_id_t *ids = NULL;
-    nmo_world_query_desc_t of_class = {.class_id = NMO_CID_TEXTURE};
-    size_t count = nmo_world_collect(engine->world, &of_class, &ids);
-    int32_t moved = 0;
-    for (size_t i = 0; i < count; i++) {
-        if (eng_map_get(&eng_toolbox_state(engine)->video_textures, ids[i]) < 0 &&
-            eng_map_put(&eng_toolbox_state(engine)->video_textures, ids[i], 1)) {
-            moved++;
-        }
-    }
-    free(ids);
-    return moved;
-}
-
 void nmo_engine_flush_textures(nmo_engine_t *engine)
 {
     if (engine == NULL) return;
-    toolbox_state_t *state = eng_toolbox_state(engine);
-    if (state != NULL) eng_map_release(&state->video_textures);
     eng_textures_flushed(engine);
 }
 

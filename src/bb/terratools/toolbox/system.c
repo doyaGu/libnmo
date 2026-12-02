@@ -11,7 +11,7 @@
  */
 int tt_toolbox_debug(nmo_engine_block_t *b)
 {
-    if (bb_input_int(b, 3, 0) != 0 && nmo_engine_debug_mode(nmo_engine_block_engine(b))) {
+    if (bb_input_int(b, 3, 0) != 0 && tt_toolbox_debug_mode(nmo_engine_block_engine(b))) {
         bb_deactivate_input(b, 0);
         nmo_engine_block_emit_event(b, NMO_ENGINE_EVENT_EFFECT, 0, 0);
     }
@@ -22,7 +22,7 @@ int tt_toolbox_debug(nmo_engine_block_t *b)
 /* TT_DebugON: turns the debug manager's debug mode on. */
 int tt_toolbox_debug_on(nmo_engine_block_t *b)
 {
-    nmo_engine_set_debug_mode(nmo_engine_block_engine(b), true);
+    tt_toolbox_set_debug_mode(nmo_engine_block_engine(b), true);
     bb_deactivate_input(b, 0);
     bb_activate_output(b, 0);
     return NMO_ENGINE_BR_OK;
@@ -104,7 +104,7 @@ int tt_toolbox_get_memory_status(nmo_engine_block_t *b)
 /* TT_DebugOFF: out of debug mode */
 int tt_toolbox_debug_off(nmo_engine_block_t *b)
 {
-    nmo_engine_set_debug_mode(nmo_engine_block_engine(b), false);
+    tt_toolbox_set_debug_mode(nmo_engine_block_engine(b), false);
     bb_deactivate_input(b, 0);
     bb_activate_output(b, 0);
     return NMO_ENGINE_BR_OK;

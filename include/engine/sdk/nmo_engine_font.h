@@ -41,13 +41,23 @@ NMO_API void nmo_engine_font_set_glyph_coordinates(nmo_engine_t *engine, int32_t
 NMO_API void nmo_engine_font_set_glyph_coordinate_rows(nmo_engine_t *engine, int32_t font,
     nmo_object_id_t array, int32_t max_rows);
 
-typedef struct nmo_engine_font_property_ports {
-    int leading, scale, italic, start_color, end_color, shadow_color;
-    int shadow_angle, shadow_distance, shadow_scale, material, flags_local;
-} nmo_engine_font_property_ports_t;
-/** Apply connected values in property order, leaving missing optional values as they were. */
-NMO_API void nmo_engine_block_set_font_properties(nmo_engine_block_t *block, int32_t font,
-    const nmo_engine_font_property_ports_t *ports);
+typedef struct nmo_engine_font_properties {
+    float leading[2];
+    float scale[2];
+    float italic;
+    uint32_t start_color, end_color, shadow_color;
+    float shadow_offset[2];
+    float shadow_scale[2];
+    nmo_object_id_t material;
+    uint32_t properties;
+} nmo_engine_font_properties_t;
+
+/** Read a font's editable properties. Return false if `font` has not been created. */
+NMO_API bool nmo_engine_font_get_properties(const nmo_engine_t *engine, int32_t font,
+    nmo_engine_font_properties_t *out);
+/** Update a font's editable properties. Return false if `font` has not been created. */
+NMO_API bool nmo_engine_font_set_properties(nmo_engine_t *engine, int32_t font,
+    const nmo_engine_font_properties_t *props);
 
 typedef struct nmo_engine_text_ports {
     int font, string, alignment, margins, offset, indent, material, flags_local;

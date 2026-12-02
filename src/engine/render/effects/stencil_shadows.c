@@ -21,7 +21,7 @@
 #include <stdlib.h>
 
 /* The attribute type of that name; -1 for none */
-static int32_t attribute_type_named_tt(const nmo_engine_t *engine, const char *name)
+static int32_t attribute_type_named(const nmo_engine_t *engine, const char *name)
 {
     for (size_t t = 0; t < engine->attributes.types.count; t++) {
         const eng_attribute_type_t *type = &engine->attributes.types.data[t];
@@ -60,11 +60,11 @@ typedef struct stencil_block {
     int32_t caster_count;
 } stencil_block_t;
 
-/* The toolbox's render context post render callbacks of the frame (temporary ones) */
-typedef struct toolbox_render {
+/* Render context post-render callbacks for stencil shadow volumes */
+typedef struct stencil_shadows_state {
     ENG_VEC(stencil_block_t) stencil_blocks;
     ENG_VEC(int32_t) stencil_frame;
-} toolbox_render_t;
+} stencil_shadows_state_t;
 
 static void stencil_casters_free(nmo_engine_t *engine, stencil_block_t *block)
 {
@@ -77,9 +77,9 @@ static void stencil_casters_free(nmo_engine_t *engine, stencil_block_t *block)
     block->caster_count = 0;
 }
 
-static void toolbox_render_destroy(nmo_engine_t *engine, void *state)
+static void stencil_shadows_destroy(nmo_engine_t *engine, void *state)
 {
-    toolbox_render_t *tr = (toolbox_render_t *)state;
+    stencil_shadows_state_t *tr = (stencil_shadows_state_t *)state;
     for (size_t i = 0; i < tr->stencil_blocks.count; i++) {
         stencil_casters_free(engine, &tr->stencil_blocks.data[i]);
     }
@@ -89,10 +89,10 @@ static void toolbox_render_destroy(nmo_engine_t *engine, void *state)
 
 static void stencil_shadow_draw(nmo_engine_t *engine, stencil_block_t *block);
 
-static void toolbox_render_hook(nmo_engine_t *engine, void *state, eng_render_stage_t stage,
-                                const eng_render_args_t *args)
+static void stencil_shadows_render_hook(nmo_engine_t *engine, void *state, eng_render_stage_t stage,
+                                        const eng_render_args_t *args)
 {
-    toolbox_render_t *tr = (toolbox_render_t *)state;
+    stencil_shadows_state_t *tr = (stencil_shadows_state_t *)state;
     if (stage != ENG_RENDER_SCENE) {
         return;
     }
@@ -108,17 +108,18 @@ static void toolbox_render_hook(nmo_engine_t *engine, void *state, eng_render_st
     }
 }
 
-static const eng_manager_desc_t toolbox_render = {
-    .name = "TT Toolbox render callbacks",
-    .state_size = sizeof(toolbox_render_t),
-    .slot = ENG_MANAGER_SLOT_TT_RENDER,
-    .destroy = toolbox_render_destroy,
-    .render = toolbox_render_hook,
+static const eng_manager_desc_t stencil_shadows_manager = {
+    .name = "Stencil Shadow Volumes",
+    .state_size = sizeof(stencil_shadows_state_t),
+    .slot = ENG_MANAGER_SLOT_STENCIL_SHADOWS,
+    .destroy = stencil_shadows_destroy,
+    .render = stencil_shadows_render_hook,
 };
 
 static stencil_block_t *stencil_block(nmo_engine_t *engine, int32_t node, bool make)
 {
-    toolbox_render_t *tr = (toolbox_render_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_TT_RENDER);
+    stencil_shadows_state_t *tr =
+        (stencil_shadows_state_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_STENCIL_SHADOWS);
     for (size_t i = 0; tr != NULL && i < tr->stencil_blocks.count; i++) {
         if (tr->stencil_blocks.data[i].node == node) {
             return &tr->stencil_blocks.data[i];
@@ -449,9 +450,12 @@ static void stencil_shadow_draw(nmo_engine_t *engine, stencil_block_t *block)
 }
 
 
-nmo_status_t eng_toolbox_register_render(nmo_engine_t *engine)
+nmo_status_t nmo_engine_stencil_shadows_register(nmo_engine_t *engine)
 {
-    return eng_add_manager(engine, &toolbox_render, NULL);
+    if (eng_manager_slot_state(engine, ENG_MANAGER_SLOT_STENCIL_SHADOWS) != NULL) {
+        return NMO_OK;
+    }
+    return eng_add_manager(engine, &stencil_shadows_manager, NULL);
 }
 
 int32_t nmo_engine_block_queue_stencil_shadow(nmo_engine_block_t *b, nmo_object_id_t light_id, int matrix_local)
@@ -462,7 +466,8 @@ int32_t nmo_engine_block_queue_stencil_shadow(nmo_engine_block_t *b, nmo_object_
     const nmo_light_state_t *light_state = eng_light(engine, engine->entities.data[light].id);
     int32_t light_type = light_state != NULL ? (int32_t)light_state->light_data.type : VX_LIGHTPOINT;
     nmo_engine_block_set_local_value(b, matrix_local, &engine->entities.data[light].world, sizeof(eng_matrix_t));
-    toolbox_render_t *tr = (toolbox_render_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_TT_RENDER);
+    stencil_shadows_state_t *tr =
+        (stencil_shadows_state_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_STENCIL_SHADOWS);
     int32_t *queued = NULL;
     if (tr != NULL && ENG_RUNTIME_PUSH(engine, tr->stencil_frame, queued)) {
         *queued = b->node;
@@ -506,7 +511,7 @@ bool nmo_engine_block_prepare_stencil_shadow(nmo_engine_block_t *b, int color_in
     uint32_t ids[2] = {(uint32_t)block->sprite, (uint32_t)block->material};
     nmo_engine_block_set_local_value(b, slots->sprite, &ids[0], sizeof(ids[0]));
     nmo_engine_block_set_local_value(b, slots->material, &ids[1], sizeof(ids[1]));
-    int32_t type = attribute_type_named_tt(engine, "StencilShadow");
+    int32_t type = attribute_type_named(engine, "StencilShadow");
     if (type >= 0 && !stencil_casters_make(b, block, type, slots->caster_count)) {
         return false;
     }

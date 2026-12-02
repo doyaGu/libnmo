@@ -1,6 +1,5 @@
 #include "engine_fixture.h"
 #include "../../src/engine/io/media/media.h"
-#include "../../src/engine/kernel/graph/toolbox.h"
 #include "behavior/nmo_behavior_analyze.h"
 #include "engine/sdk/nmo_engine_files.h"
 
@@ -2073,9 +2072,9 @@ TEST(engine, manager_slots_provide_constant_time_lookup_for_builtin_and_dynamic_
     fixture_commit(&f, NULL);
 
     /* Built-in manager slots match descriptor lookup. */
-    ASSERT_NOT_NULL(eng_toolbox_state(f.engine));
-    ASSERT_TRUE(eng_manager_slot_state(f.engine, ENG_MANAGER_SLOT_TT_TOOLBOX) ==
-                eng_toolbox_state(f.engine));
+    ASSERT_NOT_NULL(eng_manager_slot_state(f.engine, ENG_MANAGER_SLOT_SOUNDS));
+    ASSERT_TRUE(eng_manager_slot_state(f.engine, ENG_MANAGER_SLOT_SOUNDS) ==
+                eng_manager_state(f.engine, &eng_sounds_desc));
     ASSERT_TRUE(eng_manager_slot_state(f.engine, ENG_MANAGER_SLOT_NONE) == NULL);
     ASSERT_TRUE(eng_manager_slot_state(f.engine, ENG_MANAGER_MAX_SLOTS) == NULL);
 

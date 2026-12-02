@@ -163,7 +163,7 @@ int tt_toolbox_sky_around_callback(nmo_engine_block_t *b, uint32_t message)
 int tt_toolbox_font_coordinates_to_data_array(nmo_engine_block_t *b)
 {
     const char *name = bb_input_c_string(b, 0);
-    nmo_object_id_t array = nmo_engine_block_create_font_table(b, name, 1);
+    nmo_object_id_t array = nmo_engine_create_font_table(nmo_engine_block_engine(b), name, bb_input_int(b, 1, 0));
     nmo_engine_block_set_output_value(b, 0, &array, sizeof(array));
     bb_deactivate_input(b, 0);
     bb_activate_output(b, 0);

@@ -28,7 +28,7 @@ int tt_toolbox_texture_info(nmo_engine_block_t *b)
 {
     bb_deactivate_input(b, 0);
     int32_t textures, in_video;
-    nmo_engine_texture_residency(nmo_engine_block_engine(b), &textures, &in_video);
+    tt_toolbox_texture_residency(nmo_engine_block_engine(b), &textures, &in_video);
     const int32_t max_video_memory = 0;
     const float no_memory = 0.0f;
     nmo_engine_block_set_output_value(b, 0, &max_video_memory, sizeof(max_video_memory));
@@ -48,7 +48,7 @@ int tt_toolbox_texture_info(nmo_engine_block_t *b)
 int tt_toolbox_preload_textures(nmo_engine_block_t *b)
 {
     bb_deactivate_input(b, 0);
-    int32_t moved = nmo_engine_preload_textures(nmo_engine_block_engine(b));
+    int32_t moved = tt_toolbox_preload_textures_rt(nmo_engine_block_engine(b));
     nmo_engine_block_set_output_value(b, 0, &moved, sizeof(moved));
     bb_activate_output(b, 0);
     return NMO_ENGINE_BR_OK;

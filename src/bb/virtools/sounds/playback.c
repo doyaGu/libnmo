@@ -174,7 +174,15 @@ static int bb_play_sound_instance(nmo_engine_block_t *block)
     placement.direction = (nmo_vector_t){.z = 1.0f};
     nmo_engine_block_get_input_value(block, 3, &placement.direction, sizeof(placement.direction));
     const float min_delay = bb_input_float(block, 4, 0.0f);
-    nmo_engine_block_play_sound_instance(block, sound, min_delay, &placement, 5);
+    nmo_engine_t *rt = nmo_engine_block_engine(block);
+    uint32_t key = 0;
+    const bool has_sound = nmo_engine_play_sound_instance(rt, sound, min_delay, &placement, &key);
+    nmo_engine_sound_manager_handle_t manager;
+    if (!nmo_engine_sound_manager_capture(rt, &manager)) return NMO_ENGINE_BR_OK;
+    float gain = 1.0f;
+    nmo_engine_block_get_input_value(block, 5, &gain, sizeof(gain));
+    nmo_engine_set_sound_manager_instance_gain(rt, &manager, key, gain);
+    if (has_sound) nmo_engine_block_emit_event(block, NMO_ENGINE_EVENT_EFFECT, sound, 0);
     return NMO_ENGINE_BR_OK;
 }
 

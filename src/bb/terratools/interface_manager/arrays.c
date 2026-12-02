@@ -30,20 +30,20 @@ static int array_operation(nmo_engine_block_t *b, array_operation_t operate, con
 
 int tt_interface_install_array(nmo_engine_block_t *b)
 {
-    return array_operation(b, nmo_engine_interface_install_array, "InstallArray", "installed to manager", 256);
+    return array_operation(b, tt_interface_install_array_entry, "InstallArray", "installed to manager", 256);
 }
 
 int tt_interface_uninstall_array(nmo_engine_block_t *b)
 {
-    return array_operation(b, nmo_engine_interface_uninstall_array, "UninstallArray", "uninstalled from manager", 256);
+    return array_operation(b, tt_interface_uninstall_array_entry, "UninstallArray", "uninstalled from manager", 256);
 }
 
 int tt_interface_read_array(nmo_engine_block_t *b)
 {
-    return array_operation(b, nmo_engine_interface_read_array, "ReadArray", "read from manager", 128);
+    return array_operation(b, tt_interface_read_array_entry, "ReadArray", "read from manager", 128);
 }
 
 int tt_interface_write_array(nmo_engine_block_t *b)
 {
-    return array_operation(b, nmo_engine_interface_write_array, "WriteArray", "written to manager", 256);
+    return array_operation(b, tt_interface_write_array_entry, "WriteArray", "written to manager", 256);
 }

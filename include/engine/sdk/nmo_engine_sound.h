@@ -16,6 +16,7 @@ typedef struct nmo_engine_sound_settings {
     float pitch, priority;
     float cone[3]; /* Inner angle, outer angle and outside gain. Angles are in degrees. */
     uint32_t type;
+    bool looped;
 } nmo_engine_sound_settings_t;
 
 /** Read wave sound settings. A null output checks whether the sound is available. */
@@ -68,27 +69,41 @@ typedef struct nmo_engine_sound_placement {
     nmo_vector_t position, direction;
 } nmo_engine_sound_placement_t;
 
-/**
- * Try to start an instance, then read its gain if a sound manager is active.
- * The manager receives a zero instance key when no instance could start.
- */
-NMO_API void nmo_engine_block_play_sound_instance(nmo_engine_block_t *block, nmo_object_id_t sound,
-    float min_delay, const nmo_engine_sound_placement_t *placement, int gain_input);
+typedef struct nmo_engine_sound_manager_handle {
+    const void *service;
+    void *state;
+} nmo_engine_sound_manager_handle_t;
 
-/** Read the listener input and update the selected manager. Skip the read if none is active. */
-NMO_API bool nmo_engine_block_set_sound_listener(nmo_engine_block_t *block, int input);
+/** Capture the sound manager currently active before evaluating block inputs. */
+NMO_API bool nmo_engine_sound_manager_capture(const nmo_engine_t *engine,
+    nmo_engine_sound_manager_handle_t *out);
+/** Start a wave sound instance without touching block ports. Return true if the sound exists. */
+NMO_API bool nmo_engine_play_sound_instance(nmo_engine_t *engine, nmo_object_id_t sound,
+    float min_delay, const nmo_engine_sound_placement_t *placement, uint32_t *out_instance_key);
+NMO_API void nmo_engine_set_sound_manager_instance_gain(nmo_engine_t *engine,
+    const nmo_engine_sound_manager_handle_t *manager, uint32_t instance_key, float gain);
+NMO_API bool nmo_engine_set_sound_manager_listener(const nmo_engine_sound_manager_handle_t *manager,
+    nmo_object_id_t listener);
+NMO_API void nmo_engine_set_sound_manager_source_tone(nmo_engine_t *engine,
+    const nmo_engine_sound_manager_handle_t *manager, float tone);
 
-typedef struct nmo_engine_sound_manager_ports {
-    int distance, rolloff, tone, gain, doppler;
-} nmo_engine_sound_manager_ports_t;
+enum {
+    NMO_ENGINE_SOUND_LISTENER_GAIN = 1u << 0,
+    NMO_ENGINE_SOUND_LISTENER_ROLLOFF = 1u << 1,
+    NMO_ENGINE_SOUND_LISTENER_DOPPLER = 1u << 2,
+    NMO_ENGINE_SOUND_LISTENER_DISTANCE = 1u << 3,
+};
 
-/**
- * Read the requested inputs and update the selected manager. Apply tone to
- * existing sources before reading gain and Doppler. Skip all reads when no
- * manager is active, and skip individual inputs whose indices are negative.
- */
-NMO_API bool nmo_engine_block_update_sound_manager(nmo_engine_block_t *block,
-    const nmo_engine_sound_manager_ports_t *ports);
+typedef struct nmo_engine_sound_listener_settings {
+    float global_gain;
+    float rolloff_factor;
+    float doppler_factor;
+    float distance_factor;
+} nmo_engine_sound_listener_settings_t;
+
+NMO_API bool nmo_engine_update_sound_manager_listener(
+    const nmo_engine_sound_manager_handle_t *manager, uint32_t mask,
+    const nmo_engine_sound_listener_settings_t *settings);
 
 typedef float (*nmo_engine_sound_gain_fn)(nmo_engine_block_t *block, void *data);
 
@@ -98,17 +113,6 @@ typedef float (*nmo_engine_sound_gain_fn)(nmo_engine_block_t *block, void *data)
  */
 NMO_API bool nmo_engine_block_update_sound_gain(nmo_engine_block_t *block,
     nmo_engine_sound_gain_fn gain, void *data);
-
-NMO_API float nmo_engine_linear_volume(float value);
-NMO_API bool nmo_engine_load_motor_settings(nmo_engine_t *engine, const char *name);
-NMO_API void nmo_engine_block_read_motor_gain(nmo_engine_block_t *block, int input);
-NMO_API void nmo_engine_block_start_motor_sounds(nmo_engine_block_t *block, const nmo_object_id_t sounds[3]);
-NMO_API void nmo_engine_block_update_motor_sounds(nmo_engine_block_t *block, const nmo_object_id_t sounds[3],
-    float speed, float pitch[3], float volume[3]);
-
-/** Update the selected listener in gain, rolloff, Doppler and distance order. */
-NMO_API bool nmo_engine_block_update_listener(nmo_engine_block_t *block, int gain, int rolloff,
-    int doppler, int distance);
 
 #ifdef __cplusplus
 }

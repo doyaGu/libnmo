@@ -87,16 +87,49 @@ static int bb_delete_font(nmo_engine_block_t *b)
     return NMO_ENGINE_BR_OK;
 }
 
+static uint32_t font_color_from_floats(const float c[4])
+{
+    const nmo_color_t color = {c[0], c[1], c[2], c[3]};
+    return nmo_color_to_argb32(&color);
+}
+
 static int bb_set_font_properties(nmo_engine_block_t *block)
 {
     bb_deactivate_input(block, 0);
     bb_activate_output(block, 0);
-    const nmo_engine_font_property_ports_t ports = {
-        .leading = 1, .scale = 2, .italic = 3, .start_color = 4, .end_color = 5,
-        .shadow_color = 6, .shadow_angle = 7, .shadow_distance = 8, .shadow_scale = 9,
-        .material = 10, .flags_local = 0,
-    };
-    nmo_engine_block_set_font_properties(block, bb_input_int(block, 0, 0), &ports);
+    nmo_engine_t *rt = nmo_engine_block_engine(block);
+    int32_t font_index = bb_input_int(block, 0, 0);
+    nmo_engine_font_properties_t props;
+    if (!nmo_engine_font_get_properties(rt, font_index, &props)) {
+        return NMO_ENGINE_BR_OK;
+    }
+    nmo_engine_block_get_input_value(block, 1, props.leading, sizeof(props.leading));
+    nmo_engine_block_get_input_value(block, 2, props.scale, sizeof(props.scale));
+    nmo_engine_block_get_input_value(block, 3, &props.italic, sizeof(props.italic));
+    float color[4];
+    if (nmo_engine_block_get_input_value(block, 4, color, sizeof(color)) == NMO_OK) {
+        props.start_color = font_color_from_floats(color);
+    }
+    if (nmo_engine_block_get_input_value(block, 5, color, sizeof(color)) == NMO_OK) {
+        props.end_color = font_color_from_floats(color);
+    }
+    if (nmo_engine_block_get_input_value(block, 6, color, sizeof(color)) == NMO_OK) {
+        props.shadow_color = font_color_from_floats(color);
+    }
+    float angle = 1.0f;
+    if (nmo_engine_block_get_input_value(block, 7, &angle, sizeof(angle)) == NMO_OK) {
+        /* Some files use the Shadow Distance slot for a non-scalar Shadow Size. */
+        float distance = 4.0f;
+        if (nmo_guid_equals(nmo_engine_block_input_parameter_type(block, 8), CKPGUID_FLOAT)) {
+            nmo_engine_block_get_input_value(block, 8, &distance, sizeof(distance));
+        }
+        props.shadow_offset[0] = -distance * cosf(angle);
+        props.shadow_offset[1] = distance * sinf(angle);
+    }
+    nmo_engine_block_get_input_value(block, 9, props.shadow_scale, sizeof(props.shadow_scale));
+    props.material = nmo_engine_block_get_input_object(block, 10);
+    props.properties = (uint32_t)bb_local_int(block, 0, 0);
+    nmo_engine_font_set_properties(rt, font_index, &props);
     return NMO_ENGINE_BR_OK;
 }
 

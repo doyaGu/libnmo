@@ -11,7 +11,6 @@
 #include "io/input/input.h"
 #include "kernel/entity3d/curve.h"
 #include "kernel/graph/synchro.h"
-#include "kernel/graph/toolbox.h"
 #include "motion/animation/animation.h"
 #include "motion/animation/animation_character.h"
 #include "motion/floor/floor.h"
@@ -29,7 +28,6 @@
 #include "render/view/view.h"
 #include "render/visibility/visibility.h"
 #include "services/operations/operations.h"
-#include "engine/sdk/nmo_engine_toolbox.h"
 
 /* Engine hooks run by their explicit eng_engine_hooks_t::order (input, sound, then MIDI;
    and forget_object, objects_loaded, post_copy in their declared stage order), independent of
@@ -102,10 +100,4 @@ nmo_status_t eng_modules_register(nmo_engine_t *engine)
     return status;
 }
 
-/* The TT toolbox (TT_Toolbox_RT): its state and timer, and the render effects its blocks draw */
-nmo_status_t nmo_engine_toolbox_register(nmo_engine_t *engine)
-{
-    nmo_status_t status = eng_register_toolbox(engine);
-    if (status == NMO_OK) status = eng_toolbox_register_render(engine);
-    return status;
-}
+/* Native toolbox block-pack registration lives cleanly in src/bb/terratools/ via the SDK. */

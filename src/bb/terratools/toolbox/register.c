@@ -3,6 +3,7 @@
 #include "blocks.h"
 #include "../../toolbox_registration.h"
 #include "../toolbox.h"
+#include "engine/sdk/nmo_engine_scene_effects.h"
 
 static const nmo_engine_block_desc_t toolbox_blocks[] = {
     {NMO_GUID_INIT(0x594a136e,0x58135ef9),"TT Joystick Waiter",tt_toolbox_joystick_waiter,NULL,NULL},
@@ -104,7 +105,8 @@ static const nmo_engine_block_desc_t toolbox_blocks[] = {
 
 nmo_status_t bb_tt_register_toolbox(nmo_engine_t *engine)
 {
-    nmo_status_t status = nmo_engine_toolbox_register(engine);
+    nmo_status_t status = tt_toolbox_register_manager(engine);
+    if (status == NMO_OK) status = nmo_engine_stencil_shadows_register(engine);
     if (status == NMO_OK) {
         status = bb_register_blocks(engine, toolbox_blocks, sizeof(toolbox_blocks) / sizeof(toolbox_blocks[0]));
     }

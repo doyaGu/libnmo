@@ -11,6 +11,7 @@
 #include "type/nmo_param_guids.h"
 #include "../../src/engine/engine_internal.h"
 #include "../../src/engine/io/media/media.h"
+#include "../../src/bb/terratools/toolbox/toolbox_manager.h"
 
 #include <math.h>
 
@@ -162,7 +163,7 @@ TEST(engine_toolbox, flush_evicts_resident_textures_and_checkpoint_restores_resi
     ASSERT_TRUE(bitmap != NULL && eng_texture_create(f.engine, bitmap, 2, 2, 0));
     nmo_engine_image_t original;
     ASSERT_TRUE(nmo_engine_texture_image(f.engine, texture, &original));
-    ASSERT_EQ(1, nmo_engine_preload_textures(f.engine));
+    ASSERT_EQ(1, tt_toolbox_preload_textures_rt(f.engine));
 #ifdef NMO_HAS_CHECKPOINTS
     ASSERT_TRUE(nmo_engine_at_checkpoint_boundary(f.engine));
     nmo_region_image_t *image = nmo_region_image_create(f.engine->runtime_region);
@@ -181,7 +182,7 @@ TEST(engine_toolbox, flush_evicts_resident_textures_and_checkpoint_restores_resi
     ASSERT_TRUE(nmo_engine_at_checkpoint_boundary(f.engine));
     ASSERT_EQ(NMO_OK, nmo_memory_region_restore(f.engine->runtime_region, image));
     ASSERT_EQ(0u, nmo_engine_texture_flush_generation(f.engine));
-    ASSERT_EQ(0, nmo_engine_preload_textures(f.engine));
+    ASSERT_EQ(0, tt_toolbox_preload_textures_rt(f.engine));
     step_script(&f, flush_script);
     read_value(&f, BLOCK_POUT(&f, preload, 0), &loaded, sizeof(loaded));
     ASSERT_EQ(1, loaded);

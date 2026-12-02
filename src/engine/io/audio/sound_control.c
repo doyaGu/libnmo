@@ -24,6 +24,7 @@ bool nmo_engine_sound_get_settings(nmo_engine_t *engine, nmo_object_id_t id,
             .priority = state->priority,
             .cone = {state->cone_in_angle, state->cone_out_angle, state->cone_out_gain},
             .type = eng_sound_type(state),
+            .looped = (state->state_flags & CK_WAVESOUND_LOOPED) != 0,
         };
     }
     return true;
@@ -142,28 +143,56 @@ void nmo_engine_sound_set_type(nmo_engine_t *engine, nmo_object_id_t id, uint32_
     }
 }
 
-void nmo_engine_block_play_sound_instance(nmo_engine_block_t *block, nmo_object_id_t id,
-    float min_delay, const nmo_engine_sound_placement_t *placement, int gain_input)
+bool nmo_engine_sound_manager_capture(const nmo_engine_t *engine,
+    nmo_engine_sound_manager_handle_t *out)
 {
-    if (block == NULL) return;
-    nmo_engine_t *engine = block->engine;
-    const eng_sound_t *sound = eng_sound(engine, id);
-    const bool has_sound = sound != NULL;
-    const uint32_t key = has_sound ? eng_sound_play_instance(engine, sound, min_delay, placement) : 0;
-    const eng_sound_manager_ref_t manager = eng_sound_manager(engine);
-    if (manager.service == NULL) return;
-    float gain = 1.0f;
-    nmo_engine_block_get_input_value(block, gain_input, &gain, sizeof(gain));
-    manager.service->set_instance_gain(engine, manager.state, key, gain);
-    if (has_sound) nmo_engine_block_emit_event(block, NMO_ENGINE_EVENT_EFFECT, id, 0);
+    if (out != NULL) *out = (nmo_engine_sound_manager_handle_t){0};
+    if (engine == NULL) return false;
+    const eng_sound_manager_ref_t mgr = eng_sound_manager(engine);
+    if (mgr.service == NULL) return false;
+    if (out != NULL) {
+        out->service = mgr.service;
+        out->state = mgr.state;
+    }
+    return true;
 }
 
-bool nmo_engine_block_set_sound_listener(nmo_engine_block_t *block, int input)
+bool nmo_engine_play_sound_instance(nmo_engine_t *engine, nmo_object_id_t id,
+    float min_delay, const nmo_engine_sound_placement_t *placement, uint32_t *out_instance_key)
 {
-    if (block == NULL) return false;
-    const eng_sound_manager_ref_t manager = eng_sound_manager(block->engine);
+    if (out_instance_key != NULL) *out_instance_key = 0;
+    if (engine == NULL) return false;
+    const eng_sound_t *sound = eng_sound(engine, id);
+    if (sound == NULL) return false;
+    uint32_t key = eng_sound_play_instance(engine, sound, min_delay, placement);
+    if (out_instance_key != NULL) *out_instance_key = key;
+    return true;
+}
+
+static eng_sound_manager_ref_t manager_ref_from_handle(const nmo_engine_sound_manager_handle_t *handle)
+{
+    if (handle == NULL || handle->service == NULL) {
+        return (eng_sound_manager_ref_t){0};
+    }
+    return (eng_sound_manager_ref_t){
+        .service = (const eng_sound_manager_interface_t *)handle->service,
+        .state = handle->state,
+    };
+}
+
+void nmo_engine_set_sound_manager_instance_gain(nmo_engine_t *engine,
+    const nmo_engine_sound_manager_handle_t *handle, uint32_t instance_key, float gain)
+{
+    const eng_sound_manager_ref_t manager = manager_ref_from_handle(handle);
+    if (engine == NULL || manager.service == NULL) return;
+    manager.service->set_instance_gain(engine, manager.state, instance_key, gain);
+}
+
+bool nmo_engine_set_sound_manager_listener(const nmo_engine_sound_manager_handle_t *handle,
+    nmo_object_id_t listener)
+{
+    const eng_sound_manager_ref_t manager = manager_ref_from_handle(handle);
     if (manager.service == NULL) return false;
-    nmo_object_id_t listener = nmo_engine_block_get_input_object(block, input);
     manager.service->set_listener(manager.state, listener);
     return true;
 }
@@ -184,27 +213,40 @@ static void set_source_tone(nmo_engine_t *engine, eng_sound_manager_ref_t manage
     free(ids);
 }
 
-static bool read_factor(nmo_engine_block_t *block, int input, float *value)
+void nmo_engine_set_sound_manager_source_tone(nmo_engine_t *engine,
+    const nmo_engine_sound_manager_handle_t *handle, float tone)
 {
-    return input >= 0 && nmo_engine_block_get_input_value(block, input, value, sizeof(*value)) == NMO_OK;
+    const eng_sound_manager_ref_t manager = manager_ref_from_handle(handle);
+    if (engine == NULL || manager.service == NULL) return;
+    set_source_tone(engine, manager, tone);
 }
 
-bool nmo_engine_block_update_sound_manager(nmo_engine_block_t *block,
-    const nmo_engine_sound_manager_ports_t *ports)
+bool nmo_engine_update_sound_manager_listener(const nmo_engine_sound_manager_handle_t *handle,
+    uint32_t mask, const nmo_engine_sound_listener_settings_t *settings)
 {
-    if (block == NULL || ports == NULL) return false;
-    const eng_sound_manager_ref_t manager = eng_sound_manager(block->engine);
+    const eng_sound_manager_ref_t manager = manager_ref_from_handle(handle);
     if (manager.service == NULL) return false;
+    if (settings == NULL || mask == 0) return true;
 
     eng_listener_settings_t values = {0};
-    unsigned mask = 0;
-    if (read_factor(block, ports->distance, &values.distance_factor)) mask |= ENG_LISTENER_DISTANCE;
-    if (read_factor(block, ports->rolloff, &values.rolloff_factor)) mask |= ENG_LISTENER_ROLLOFF;
-    float tone = 1.0f;
-    if (read_factor(block, ports->tone, &tone)) set_source_tone(block->engine, manager, tone);
-    if (read_factor(block, ports->gain, &values.global_gain)) mask |= ENG_LISTENER_GAIN;
-    if (read_factor(block, ports->doppler, &values.doppler_factor)) mask |= ENG_LISTENER_DOPPLER;
-    if (mask != 0) manager.service->update_listener(manager.state, mask, &values);
+    unsigned eng_mask = 0;
+    if ((mask & NMO_ENGINE_SOUND_LISTENER_DISTANCE) != 0) {
+        values.distance_factor = settings->distance_factor;
+        eng_mask |= ENG_LISTENER_DISTANCE;
+    }
+    if ((mask & NMO_ENGINE_SOUND_LISTENER_ROLLOFF) != 0) {
+        values.rolloff_factor = settings->rolloff_factor;
+        eng_mask |= ENG_LISTENER_ROLLOFF;
+    }
+    if ((mask & NMO_ENGINE_SOUND_LISTENER_GAIN) != 0) {
+        values.global_gain = settings->global_gain;
+        eng_mask |= ENG_LISTENER_GAIN;
+    }
+    if ((mask & NMO_ENGINE_SOUND_LISTENER_DOPPLER) != 0) {
+        values.doppler_factor = settings->doppler_factor;
+        eng_mask |= ENG_LISTENER_DOPPLER;
+    }
+    if (eng_mask != 0) manager.service->update_listener(manager.state, eng_mask, &values);
     return true;
 }
 
@@ -215,27 +257,5 @@ bool nmo_engine_block_update_sound_gain(nmo_engine_block_t *block, nmo_engine_so
     if (manager.service == NULL) return false;
     const eng_listener_settings_t values = {.global_gain = gain(block, data)};
     manager.service->update_listener(manager.state, ENG_LISTENER_GAIN, &values);
-    return true;
-}
-
-bool nmo_engine_block_update_listener(nmo_engine_block_t *b, int gain, int rolloff, int doppler, int distance)
-{
-    eng_sound_manager_ref_t manager = eng_sound_manager(b->engine);
-    if (manager.service == NULL) return false;
-    eng_listener_settings_t values = {0};
-    unsigned mask = 0;
-    if (read_factor(b, gain, &values.global_gain)) {
-        mask |= ENG_LISTENER_GAIN;
-    }
-    if (read_factor(b, rolloff, &values.rolloff_factor)) {
-        mask |= ENG_LISTENER_ROLLOFF;
-    }
-    if (read_factor(b, doppler, &values.doppler_factor)) {
-        mask |= ENG_LISTENER_DOPPLER;
-    }
-    if (read_factor(b, distance, &values.distance_factor)) {
-        mask |= ENG_LISTENER_DISTANCE;
-    }
-    if (mask != 0) manager.service->update_listener(manager.state, mask, &values);
     return true;
 }

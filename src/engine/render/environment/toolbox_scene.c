@@ -99,9 +99,9 @@ void nmo_engine_create_bitmap_text(nmo_engine_t *engine, nmo_object_id_t materia
     eng_add_to_level_scene(engine, entity);
 }
 
-nmo_object_id_t nmo_engine_block_create_font_table(nmo_engine_block_t *b, const char *name, int font_input)
+nmo_object_id_t nmo_engine_create_font_table(nmo_engine_t *engine, const char *name, int32_t font_index)
 {
-    nmo_engine_t *engine = b->engine;
+    if (engine == NULL) return 0;
     static const char *const columns[6] = {"ustart", "vstart", "uwidth",
                                            "uprewidth", "upostwidth", "vwidth"};
     nmo_object_id_t array = eng_create_object(engine, NMO_CID_DATAARRAY, name != NULL ? name : "");
@@ -112,7 +112,7 @@ nmo_object_id_t nmo_engine_block_create_font_table(nmo_engine_block_t *b, const 
         }
         eng_add_to_level_scene(engine, array);
         float (*glyphs)[6] = (float (*)[6])nmo_alloc(engine->host_allocator, 256u * sizeof(*glyphs), _Alignof(float));
-        if (glyphs != NULL && eng_font_coordinates(engine, get_in_int(b, font_input, 0), glyphs)) {
+        if (glyphs != NULL && eng_font_coordinates(engine, font_index, glyphs)) {
             for (int32_t row = 0; row < 255; row++) {
                 nmo_engine_array_insert_row(engine, array, -1, NULL);
                 for (int32_t c = 0; c < 6; c++) {

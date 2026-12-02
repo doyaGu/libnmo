@@ -17,7 +17,6 @@
 #include "../../src/engine/engine_internal.h"
 #include "../../src/engine/kernel/entity3d/curve.h"
 #include "../../src/engine/kernel/graph/synchro.h"
-#include "../../src/engine/kernel/graph/toolbox.h"
 #include "../../src/engine/objects/entity2d/entity2d.h"
 #include "../../src/engine/objects/material/material.h"
 #include "../../src/engine/objects/mesh/mesh.h"

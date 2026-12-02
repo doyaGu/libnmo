@@ -51,8 +51,6 @@ NMO_API void nmo_engine_bitmap_set_transparency(nmo_engine_t *engine, nmo_object
 /** Discard cached pixels so the next draw uses the current bitmap settings. */
 NMO_API void nmo_engine_bitmap_invalidate(nmo_engine_t *engine, nmo_object_id_t id);
 
-NMO_API void nmo_engine_texture_residency(nmo_engine_t *engine, int32_t *total, int32_t *resident);
-NMO_API int32_t nmo_engine_preload_textures(nmo_engine_t *engine);
 /** Evict video textures, preserving their system-memory images. */
 NMO_API void nmo_engine_flush_textures(nmo_engine_t *engine);
 NMO_API void nmo_engine_list_texture_files(nmo_engine_t *engine, nmo_object_id_t array);

@@ -52,19 +52,37 @@ static int bb_fade_out(nmo_engine_block_t *block)
 
 static int bb_set_listener(nmo_engine_block_t *block)
 {
-    if (nmo_engine_block_set_sound_listener(block, 0)) {
+    nmo_engine_t *rt = nmo_engine_block_engine(block);
+    nmo_engine_sound_manager_handle_t manager;
+    if (!nmo_engine_sound_manager_capture(rt, &manager)) return NMO_ENGINE_BR_OK;
+    nmo_object_id_t listener = nmo_engine_block_get_input_object(block, 0);
+    if (nmo_engine_set_sound_manager_listener(&manager, listener)) {
         bb_deactivate_input(block, 0);
         bb_activate_output(block, 0);
     }
     return NMO_ENGINE_BR_OK;
 }
 
+static bool read_sound_factor(nmo_engine_block_t *block, int input, float *value)
+{
+    return input >= 0 && nmo_engine_block_get_input_value(block, input, value, sizeof(*value)) == NMO_OK;
+}
+
 static int bb_sound_manager_setup(nmo_engine_block_t *block)
 {
-    static const nmo_engine_sound_manager_ports_t ports = {
-        .distance = 0, .rolloff = 1, .tone = 2, .gain = 3, .doppler = 4,
-    };
-    if (nmo_engine_block_update_sound_manager(block, &ports)) {
+    nmo_engine_t *rt = nmo_engine_block_engine(block);
+    nmo_engine_sound_manager_handle_t manager;
+    if (!nmo_engine_sound_manager_capture(rt, &manager)) return NMO_ENGINE_BR_OK;
+
+    nmo_engine_sound_listener_settings_t settings = {0};
+    uint32_t mask = 0;
+    if (read_sound_factor(block, 0, &settings.distance_factor)) mask |= NMO_ENGINE_SOUND_LISTENER_DISTANCE;
+    if (read_sound_factor(block, 1, &settings.rolloff_factor)) mask |= NMO_ENGINE_SOUND_LISTENER_ROLLOFF;
+    float tone = 1.0f;
+    if (read_sound_factor(block, 2, &tone)) nmo_engine_set_sound_manager_source_tone(rt, &manager, tone);
+    if (read_sound_factor(block, 3, &settings.global_gain)) mask |= NMO_ENGINE_SOUND_LISTENER_GAIN;
+    if (read_sound_factor(block, 4, &settings.doppler_factor)) mask |= NMO_ENGINE_SOUND_LISTENER_DOPPLER;
+    if (nmo_engine_update_sound_manager_listener(&manager, mask, &settings)) {
         bb_deactivate_input(block, 0);
         bb_activate_output(block, 0);
     }

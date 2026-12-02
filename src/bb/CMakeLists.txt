@@ -108,6 +108,7 @@ set(NMO_BB_TERRATOOLS_SOURCES
     terratools/gravity/speedometer.c
     terratools/gravity/texture_sine.c
     terratools/interface_manager/register.c
+    terratools/interface_manager/manager.c
     terratools/interface_manager/game_info.c
     terratools/interface_manager/player.c
     terratools/interface_manager/arrays.c
@@ -119,6 +120,7 @@ set(NMO_BB_TERRATOOLS_SOURCES
     terratools/toolbox/effects.c
     terratools/toolbox/files.c
     terratools/toolbox/geometry.c
+    terratools/toolbox/manager.c
     terratools/toolbox/mapping.c
     terratools/toolbox/motion.c
     terratools/toolbox/objects.c

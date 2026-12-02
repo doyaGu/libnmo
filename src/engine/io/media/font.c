@@ -392,44 +392,44 @@ void nmo_engine_font_set_glyph_coordinate_rows(nmo_engine_t *engine, int32_t fon
     }
 }
 
-static uint32_t font_color(const float c[4])
+bool nmo_engine_font_get_properties(const nmo_engine_t *engine, int32_t index,
+    nmo_engine_font_properties_t *out)
 {
-    const nmo_color_t color = {c[0], c[1], c[2], c[3]};
-    return nmo_color_to_argb32(&color);
+    const eng_font_t *font = font_get((nmo_engine_t *)engine, index);
+    if (font == NULL) return false;
+    if (out != NULL) {
+        *out = (nmo_engine_font_properties_t){
+            .leading = {font->leading[0], font->leading[1]},
+            .scale = {font->scale[0], font->scale[1]},
+            .italic = font->italic,
+            .start_color = font->start_color,
+            .end_color = font->end_color,
+            .shadow_color = font->shadow_color,
+            .shadow_offset = {font->shadow_offset[0], font->shadow_offset[1]},
+            .shadow_scale = {font->shadow_scale[0], font->shadow_scale[1]},
+            .material = font->material,
+            .properties = font->properties,
+        };
+    }
+    return true;
 }
 
-void nmo_engine_block_set_font_properties(nmo_engine_block_t *b, int32_t index,
-    const nmo_engine_font_property_ports_t *ports)
+bool nmo_engine_font_set_properties(nmo_engine_t *engine, int32_t index,
+    const nmo_engine_font_properties_t *props)
 {
-    if (b == NULL || ports == NULL) return;
-    eng_font_t *font = font_get(b->engine, index);
-    if (font == NULL) return;
-    nmo_engine_block_get_input_value(b, ports->leading, font->leading, sizeof(font->leading));
-    nmo_engine_block_get_input_value(b, ports->scale, font->scale, sizeof(font->scale));
-    nmo_engine_block_get_input_value(b, ports->italic, &font->italic, sizeof(font->italic));
-    float color[4];
-    if (nmo_engine_block_get_input_value(b, ports->start_color, color, sizeof(color)) == NMO_OK) {
-        font->start_color = font_color(color);
-    }
-    if (nmo_engine_block_get_input_value(b, ports->end_color, color, sizeof(color)) == NMO_OK) {
-        font->end_color = font_color(color);
-    }
-    if (nmo_engine_block_get_input_value(b, ports->shadow_color, color, sizeof(color)) == NMO_OK) {
-        font->shadow_color = font_color(color);
-    }
-    float angle = 1.0f;
-    if (nmo_engine_block_get_input_value(b, ports->shadow_angle, &angle, sizeof(angle)) == NMO_OK) {
-        /* Some files use the Shadow Distance slot for a non-scalar Shadow Size. */
-        float distance = 4.0f;
-        if (nmo_guid_equals(nmo_engine_block_input_parameter_type(b, ports->shadow_distance), CKPGUID_FLOAT)) {
-            nmo_engine_block_get_input_value(b, ports->shadow_distance, &distance, sizeof(distance));
-        }
-        font->shadow_offset[0] = -distance * cosf(angle);
-        font->shadow_offset[1] = distance * sinf(angle);
-    }
-    nmo_engine_block_get_input_value(b, ports->shadow_scale, font->shadow_scale, sizeof(font->shadow_scale));
-    font->material = nmo_engine_block_get_input_object(b, ports->material);
-    font->properties = (uint32_t)get_local_int(b, ports->flags_local, 0);
+    eng_font_t *font = props != NULL ? font_get(engine, index) : NULL;
+    if (font == NULL) return false;
+    memcpy(font->leading, props->leading, sizeof(font->leading));
+    memcpy(font->scale, props->scale, sizeof(font->scale));
+    font->italic = props->italic;
+    font->start_color = props->start_color;
+    font->end_color = props->end_color;
+    font->shadow_color = props->shadow_color;
+    memcpy(font->shadow_offset, props->shadow_offset, sizeof(font->shadow_offset));
+    memcpy(font->shadow_scale, props->shadow_scale, sizeof(font->shadow_scale));
+    font->material = props->material;
+    font->properties = props->properties;
+    return true;
 }
 
 /* ============================================================================

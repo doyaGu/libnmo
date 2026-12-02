@@ -58,7 +58,7 @@ static const nmo_engine_block_desc_t interface_blocks[] = {
 
 nmo_status_t bb_tt_register_interface_manager(nmo_engine_t *engine)
 {
-    nmo_status_t status = nmo_engine_interface_register(engine);
+    nmo_status_t status = tt_interface_register_manager(engine);
     return status == NMO_OK
         ? bb_register_blocks(engine, interface_blocks, sizeof(interface_blocks) / sizeof(interface_blocks[0]))
         : status;

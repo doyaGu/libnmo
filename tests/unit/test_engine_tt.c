@@ -22,7 +22,7 @@
 #include "object/nmo_ref.h"
 #include "type/nmo_operations.h"
 #include "../../src/engine/engine_internal.h"
-#include "../../src/engine/kernel/graph/time_internal.h"
+#include "../../src/bb/terratools/toolbox/toolbox_manager.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -1074,10 +1074,10 @@ typedef struct clock_recorder {
     size_t *count;
     char label;
     unsigned initializations;
-    eng_tt_clock_t clock;
+    tt_clock_t clock;
 } clock_recorder_t;
 
-static eng_tt_clock_t *recorded_clock(void *state)
+static tt_clock_t *recorded_clock(void *state)
 {
     clock_recorder_t *recorder = state;
     return &recorder->clock;
@@ -1088,7 +1088,7 @@ static void record_clock_hook(nmo_engine_t *engine, void *state, bool init)
     clock_recorder_t *recorder = state;
     if (recorder->events == NULL || *recorder->count >= 4) return;
     void *current;
-    eng_active_manager_interface(engine, (nmo_guid_t)ENG_TT_TIME_MANAGER_GUID, &current);
+    eng_active_manager_interface(engine, TT_TIME_MANAGER_GUID, &current);
     recorder->events[(*recorder->count)++] =
         current == state ? recorder->label + (init ? 0 : 'a' - 'A') : '?';
 }
@@ -1103,13 +1103,13 @@ static void clock_end(nmo_engine_t *engine, void *state) { record_clock_hook(eng
 
 TEST(engine_tt, replaced_time_manager_preserves_each_clock_and_routes_timer_outputs)
 {
-    static const eng_tt_time_interface_t service = {
-        .base = {ENG_TT_TIME_MANAGER_GUID}, .clock = recorded_clock,
+    static const tt_time_service_t service = {
+        .base = {TT_TIME_MANAGER_GUID_INIT}, .clock = recorded_clock,
     };
     static const eng_manager_desc_t descriptions[] = {
-        {.name = "Test Clock A", .guid = ENG_TT_TIME_MANAGER_GUID, .state_size = sizeof(clock_recorder_t),
+        {.name = "Test Clock A", .guid = TT_TIME_MANAGER_GUID_INIT, .state_size = sizeof(clock_recorder_t),
          .init = clock_init, .end = clock_end, .service = &service.base},
-        {.name = "Test Clock B", .guid = ENG_TT_TIME_MANAGER_GUID, .state_size = sizeof(clock_recorder_t),
+        {.name = "Test Clock B", .guid = TT_TIME_MANAGER_GUID_INIT, .state_size = sizeof(clock_recorder_t),
          .init = clock_init, .end = clock_end, .service = &service.base},
     };
     engine_fixture_t f;
@@ -1125,7 +1125,7 @@ TEST(engine_tt, replaced_time_manager_preserves_each_clock_and_routes_timer_outp
     ASSERT_EQ(NMO_ERR_ALREADY_EXISTS, eng_add_manager(f.engine, &descriptions[0], &state));
     clock_recorder_t *a = state;
     ASSERT_EQ(0u, a->initializations);
-    a->clock = (eng_tt_clock_t){.elapsed = 31.0f, .running = false};
+    a->clock = (tt_clock_t){.elapsed = 31.0f, .running = false};
     ASSERT_EQ(NMO_OK, eng_set_manager_active(f.engine, &descriptions[0], true));
     char events[5] = "";
     size_t count = 0;
