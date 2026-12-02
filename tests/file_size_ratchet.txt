@@ -101,7 +101,6 @@ src/physics_ivp/physics_ivp.c 1233
 src/render/gl3/render_gl3.c 1360
 src/render/gpu/render_gpu.c 1634
 src/type/operation_registry.c 1175
-src/type/type_registry_enum.c 1411
 src/type/type_registry_struct.c 1374
 tests/integration/test_cli_behavior_graph.c 2658
 tests/integration/test_cli_behavior_rewrite.c 1796

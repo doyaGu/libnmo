@@ -397,6 +397,7 @@ set(NMO_TYPE_SOURCES
     src/type/operation_registry.c
     src/type/type_parser.c
     src/type/type_registry_enum.c
+    src/type/type_registry_enum_values.c
     src/type/type_registry_struct.c
     src/type/type_registry_struct_values.c
     src/type/type_string.c
