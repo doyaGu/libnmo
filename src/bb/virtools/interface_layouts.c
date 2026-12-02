@@ -10,8 +10,8 @@
 #include "3dtransfo.h"
 #include "interface.h"
 
-#include "engine/nmo_engine_curve.h"
-#include "engine/nmo_engine_overlay.h"
+#include "engine/sdk/nmo_engine_curve.h"
+#include "engine/sdk/nmo_engine_overlay.h"
 
 #include "object/nmo_class_ids.h"
 #include "object/nmo_object_enum_defs.h"

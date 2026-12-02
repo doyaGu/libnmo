@@ -9,6 +9,11 @@
 #error "the umbrella header must not include document/nmo_object_source.h"
 #endif
 #include "nmo_project.h"
+#include "nmo_engine.h"
+#ifdef NMO_ENGINE_BLOCK_H
+#error "nmo_engine.h must not pull in block-pack SDK headers"
+#endif
+#include "engine/sdk/nmo_engine_block.h"
 #include "object/nmo_context.h"
 #include "document/nmo_document.h"
 #include "document/nmo_object_source.h"
@@ -419,6 +424,20 @@ TEST(public_api_smoke, public_api_tier_signals_are_declared) {
 
     ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_SINGLE_TIER, NMO_PROJECT_MANIFEST_JSON_PUBLIC_HEADER_KIND);
     ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_PROJECT_MANIFEST_JSON_API_TIER);
+
+    ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_SINGLE_TIER, NMO_ENGINE_PUBLIC_HEADER_KIND);
+    ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_ENGINE_API_TIER);
+
+    ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_SINGLE_TIER, NMO_ENGINE_CHECKPOINT_PUBLIC_HEADER_KIND);
+    ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_ENGINE_CHECKPOINT_API_TIER);
+
+    ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_SINGLE_TIER, NMO_ENGINE_HOST_PUBLIC_HEADER_KIND);
+    ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_ENGINE_HOST_API_TIER);
+
+    ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_SINGLE_TIER, NMO_ENGINE_DIAGNOSTICS_PUBLIC_HEADER_KIND);
+    ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_ENGINE_DIAGNOSTICS_API_TIER);
+
+    ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_EXCLUDED, NMO_ENGINE_BLOCK_PUBLIC_HEADER_KIND);
 }
 
 TEST(public_api_smoke, project_report_evidence_helpers_cover_dry_run_and_write_run) {

@@ -7,8 +7,8 @@
 #include "characters.h"
 
 #include "core/nmo_utils.h"
-#include "engine/nmo_engine_animation.h"
-#include "engine/nmo_engine_character.h"
+#include "engine/sdk/nmo_engine_animation.h"
+#include "engine/sdk/nmo_engine_character.h"
 #include "object/nmo_object_enum_defs.h"
 
 #include <math.h>

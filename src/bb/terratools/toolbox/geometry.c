@@ -1,7 +1,7 @@
 /** @file geometry.c TT Toolbox geometry blocks. */
 
 #include "blocks.h"
-#include "engine/nmo_engine_entity_queries.h"
+#include "engine/sdk/nmo_engine_entity_queries.h"
 
 #include <math.h>
 

@@ -1,7 +1,7 @@
 /** @file motor_sound.c Motor sound bands, settings and gains. */
 #include "../../kernel/graph/toolbox.h"
 #include "audio.h"
-#include "engine/nmo_engine_sound.h"
+#include "engine/sdk/nmo_engine_sound.h"
 
 #include <math.h>
 #include <stdlib.h>

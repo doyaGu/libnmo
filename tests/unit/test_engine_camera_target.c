@@ -1,7 +1,7 @@
 #include "engine_fixture.h"
 #include "../../src/engine/engine_internal.h"
 #include "engine/nmo_engine_render.h"
-#include "engine/nmo_engine_camera.h"
+#include "engine/sdk/nmo_engine_camera.h"
 #include "object/builtin/nmo_targetcamera_schemas.h"
 #include "object/builtin/nmo_parameterin_schemas.h"
 

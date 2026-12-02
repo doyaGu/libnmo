@@ -4,7 +4,7 @@
  */
 
 #include "environment_internal.h"
-#include "engine/nmo_engine_sky.h"
+#include "engine/sdk/nmo_engine_sky.h"
 
 #include "object/nmo_class_ids.h"
 #include "object/nmo_object_enum_defs.h"

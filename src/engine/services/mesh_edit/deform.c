@@ -1,7 +1,7 @@
 /** @file mesh_deform.c Runtime vertex deformation and texture sampling. */
 
 #include "mesh_edit.h"
-#include "engine/nmo_engine_mesh_edit.h"
+#include "engine/sdk/nmo_engine_mesh_edit.h"
 
 #include <math.h>
 

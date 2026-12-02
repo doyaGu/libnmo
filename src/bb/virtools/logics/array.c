@@ -10,8 +10,8 @@
 
 #include "../../block_util.h"
 #include "logics.h"
-#include "engine/nmo_engine_array.h"
-#include "engine/nmo_engine_files.h"
+#include "engine/sdk/nmo_engine_array.h"
+#include "engine/sdk/nmo_engine_files.h"
 
 #include "object/nmo_object_enum_defs.h"
 #include "type/nmo_type_guids.h"

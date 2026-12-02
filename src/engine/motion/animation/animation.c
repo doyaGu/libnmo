@@ -13,7 +13,7 @@
 #include "animation.h"
 #include "animation_character.h"
 #include "../../objects/mesh/mesh.h"
-#include "engine/nmo_engine_animation.h"
+#include "engine/sdk/nmo_engine_animation.h"
 
 #include "object/builtin/nmo_animation_schemas.h"
 #include "object/builtin/nmo_character_schemas.h"

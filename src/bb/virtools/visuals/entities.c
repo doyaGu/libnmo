@@ -2,7 +2,7 @@
 
 #include "visuals.h"
 
-#include "engine/nmo_engine_scene.h"
+#include "engine/sdk/nmo_engine_scene.h"
 
 static int show_or_hide(nmo_engine_block_t *b, int32_t show)
 {

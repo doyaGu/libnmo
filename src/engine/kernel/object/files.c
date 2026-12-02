@@ -1,7 +1,7 @@
 /** @file files.c Host filesystem operations and path handling. */
 #include "../../engine_internal.h"
 #include "../graph/block_util.h"
-#include "engine/nmo_engine_files.h"
+#include "engine/sdk/nmo_engine_files.h"
 #include "../../../platform/platform.h"
 #include "object/nmo_object_enum_defs.h"
 

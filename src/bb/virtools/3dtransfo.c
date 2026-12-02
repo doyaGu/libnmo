@@ -14,7 +14,7 @@
 #include "../block_util.h"
 #include "3dtransfo.h"
 
-#include "engine/nmo_engine_animation.h"
+#include "engine/sdk/nmo_engine_animation.h"
 #include "engine/nmo_engine_render.h"
 #include "object/nmo_class_ids.h"
 #include "type/nmo_type_guids.h"

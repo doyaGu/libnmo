@@ -6,7 +6,7 @@
 #include "../../block_util.h"
 #include "lights.h"
 
-#include "engine/nmo_engine_light.h"
+#include "engine/sdk/nmo_engine_light.h"
 #include "object/nmo_class_ids.h"
 
 static int finish_light_change(nmo_engine_block_t *block, nmo_object_id_t light)

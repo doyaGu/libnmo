@@ -3,7 +3,7 @@
 #ifndef NMO_BB_TEXT_INPUT_H
 #define NMO_BB_TEXT_INPUT_H
 
-#include "engine/nmo_engine_input_text.h"
+#include "engine/sdk/nmo_engine_input_text.h"
 #include <stdlib.h>
 #include <string.h>
 

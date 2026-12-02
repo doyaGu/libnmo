@@ -2,7 +2,7 @@
 
 #include "../../toolbox_registration.h"
 #include "blocks.h"
-#include "engine/nmo_engine_font.h"
+#include "engine/sdk/nmo_engine_font.h"
 
 static const nmo_engine_block_desc_t toolbox_legacy_blocks[] = {
     {NMO_GUID_INIT(0x3d4861f8, 0x2861703d), "TT LookAt", tt_toolbox_look_at, NULL, NULL},

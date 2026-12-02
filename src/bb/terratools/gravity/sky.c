@@ -2,7 +2,7 @@
 
 #include "gravity.h"
 #include "core/nmo_color.h"
-#include "engine/nmo_engine_sky.h"
+#include "engine/sdk/nmo_engine_sky.h"
 
 int tt_gravity_sky(nmo_engine_block_t *block)
 {

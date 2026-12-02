@@ -6,7 +6,7 @@
 #include "../../engine_internal.h"
 #include "floor.h"
 #include "../animation/animation_character.h"
-#include "engine/nmo_engine_character.h"
+#include "engine/sdk/nmo_engine_character.h"
 
 #include "object/builtin/nmo_parameter_schemas.h"
 #include "object/nmo_object_enum_defs.h"

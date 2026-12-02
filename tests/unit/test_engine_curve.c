@@ -1,4 +1,5 @@
 #include "engine_fixture.h"
+#include "engine/sdk/nmo_engine_curve.h"
 
 #include "object/builtin/nmo_parameter_schemas.h"
 

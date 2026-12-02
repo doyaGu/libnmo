@@ -6,7 +6,7 @@
 #include "../../engine_internal.h"
 #include "animation.h"
 #include "animation_character.h"
-#include "engine/nmo_engine_character.h"
+#include "engine/sdk/nmo_engine_character.h"
 
 #include "object/nmo_class_ids.h"
 

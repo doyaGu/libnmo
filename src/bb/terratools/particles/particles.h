@@ -4,7 +4,7 @@
 #define NMO_BB_TT_PARTICLES_H
 
 #include "../../block_util.h"
-#include "engine/nmo_engine_particles.h"
+#include "engine/sdk/nmo_engine_particles.h"
 
 nmo_status_t bb_tt_register_particles(nmo_engine_t *engine);
 nmo_engine_particle_shape_t tt_particle_shape(nmo_guid_t prototype);

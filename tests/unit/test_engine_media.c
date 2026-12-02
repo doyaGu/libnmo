@@ -1,5 +1,5 @@
 #include "engine_fixture.h"
-#include "engine/nmo_engine_midi.h"
+#include "engine/sdk/nmo_engine_midi.h"
 #include "../../src/engine/engine_internal.h"
 #include "../../src/engine/kernel/entity3d/transform.h"
 #include "../../src/engine/io/audio/audio_internal.h"

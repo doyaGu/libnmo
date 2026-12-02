@@ -2,7 +2,7 @@
 
 #include "../../block_util.h"
 #include "addons.h"
-#include "engine/nmo_engine_animation.h"
+#include "engine/sdk/nmo_engine_animation.h"
 
 int bb_addons_animation_recorder(nmo_engine_block_t *block)
 {

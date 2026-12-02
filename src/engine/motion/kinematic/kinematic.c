@@ -1,6 +1,6 @@
 /* CKKinematicChain's constrained Jacobian solver and native SVD cutoff. */
 #include "../../engine_internal.h"
-#include "engine/nmo_engine_kinematic.h"
+#include "engine/sdk/nmo_engine_kinematic.h"
 #include "object/builtin/nmo_character_schemas.h"
 #include "object/builtin/nmo_kinematicchain_schemas.h"
 #include "object/nmo_class_ids.h"

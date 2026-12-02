@@ -1,5 +1,5 @@
 #include "../../engine_internal.h"
-#include "engine/nmo_engine_curve.h"
+#include "engine/sdk/nmo_engine_curve.h"
 #include "object/builtin/nmo_curve_schemas.h"
 #include "type/nmo_object_guids.h"
 #include "type/nmo_type_query.h"

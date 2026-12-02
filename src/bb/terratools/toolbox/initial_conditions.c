@@ -1,7 +1,7 @@
 /** @file initial_conditions.c TT Toolbox scene initial-condition blocks. */
 
 #include "blocks.h"
-#include "engine/nmo_engine_scene.h"
+#include "engine/sdk/nmo_engine_scene.h"
 
 static int apply_initial_condition(nmo_engine_block_t *block, bool save)
 {

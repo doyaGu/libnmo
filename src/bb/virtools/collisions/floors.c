@@ -1,7 +1,7 @@
 /** @file floors.c Floor declaration, queries and motion blocks. */
 
 #include "collisions.h"
-#include "engine/nmo_engine_floor.h"
+#include "engine/sdk/nmo_engine_floor.h"
 #include "object/nmo_object_enum_defs.h"
 
 /*

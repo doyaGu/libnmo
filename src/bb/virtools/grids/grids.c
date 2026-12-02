@@ -1,7 +1,7 @@
 /** @file grids.c Grid layers, cell iteration and the Grids pack registration. */
 
 #include "grids.h"
-#include "engine/nmo_engine_grid.h"
+#include "engine/sdk/nmo_engine_grid.h"
 #include "object/nmo_object_enum_defs.h"
 
 #include <stdlib.h>

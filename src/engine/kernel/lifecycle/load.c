@@ -2,8 +2,8 @@
    files loaded into the level, and objects made in it at run time (CKContext::Load). The lookups
    on loaded modules are object/module.c's. */
 #include "../../engine_internal.h"
-#include "engine/nmo_engine_curve.h"
-#include "engine/nmo_engine_object.h"
+#include "engine/sdk/nmo_engine_curve.h"
+#include "engine/sdk/nmo_engine_object.h"
 #include "core/nmo_arena.h"
 #include "document/nmo_document_load.h"
 #include "document/nmo_load_options.h"

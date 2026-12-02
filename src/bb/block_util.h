@@ -3,7 +3,7 @@
 #ifndef NMO_BB_BLOCK_UTIL_H
 #define NMO_BB_BLOCK_UTIL_H
 
-#include "engine/nmo_engine_block.h"
+#include "engine/sdk/nmo_engine_block.h"
 
 #include <string.h>
 

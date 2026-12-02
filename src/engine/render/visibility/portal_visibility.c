@@ -3,7 +3,7 @@
 #include "../context/context.h"
 #include "../view/view.h"
 #include "../../objects/mesh/mesh.h"
-#include "engine/nmo_engine_portal.h"
+#include "engine/sdk/nmo_engine_portal.h"
 #include "object/nmo_class_ids.h"
 #include "object/nmo_object_enum_defs.h"
 

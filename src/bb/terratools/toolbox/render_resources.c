@@ -1,8 +1,8 @@
 /** @file render_resources.c TT Toolbox texture eviction and texture-font creation. */
 
 #include "blocks.h"
-#include "engine/nmo_engine_bitmap.h"
-#include "engine/nmo_engine_font.h"
+#include "engine/sdk/nmo_engine_bitmap.h"
+#include "engine/sdk/nmo_engine_font.h"
 #include "engine/nmo_engine_render.h"
 
 int tt_toolbox_flush_textures(nmo_engine_block_t *block)

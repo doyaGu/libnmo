@@ -10,7 +10,7 @@
 
 #include "../../block_util.h"
 #include "logics.h"
-#include "engine/nmo_engine_attribute.h"
+#include "engine/sdk/nmo_engine_attribute.h"
 
 /* ============================================================================
  * Logics/Attribute

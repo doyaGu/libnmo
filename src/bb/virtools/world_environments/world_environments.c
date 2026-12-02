@@ -2,7 +2,7 @@
 
 #include "world_environments.h"
 
-#include "engine/nmo_engine_sky.h"
+#include "engine/sdk/nmo_engine_sky.h"
 
 nmo_status_t bb_virtools_register_world_environments(nmo_engine_t *engine)
 {

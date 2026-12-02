@@ -1,7 +1,7 @@
 /** @file shadows.c TT Toolbox shadows blocks. */
 
 #include "blocks.h"
-#include "engine/nmo_engine_scene_effects.h"
+#include "engine/sdk/nmo_engine_scene_effects.h"
 
 enum { SHADOW_PLANE_CORNERS, SHADOW_MAP_DATA = 0, LENS_EACH_FRAME = 1 };
 

@@ -1,7 +1,7 @@
 /** @file shadows.c TT floor shadow controls and projected point outputs. */
 
 #include "gravity.h"
-#include "engine/nmo_engine_scene_effects.h"
+#include "engine/sdk/nmo_engine_scene_effects.h"
 #include "object/nmo_object_enum_defs.h"
 
 int tt_gravity_simple_shadow(nmo_engine_block_t *b)

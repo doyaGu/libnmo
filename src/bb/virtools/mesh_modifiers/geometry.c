@@ -2,7 +2,7 @@
 
 #include "mesh_modifiers.h"
 
-#include "engine/nmo_engine_curve.h"
+#include "engine/sdk/nmo_engine_curve.h"
 
 #include <stdlib.h>
 

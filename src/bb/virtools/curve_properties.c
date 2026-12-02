@@ -1,5 +1,5 @@
 #include "../block_util.h"
-#include "engine/nmo_engine_curve.h"
+#include "engine/sdk/nmo_engine_curve.h"
 #include "object/nmo_class_ids.h"
 
 static int bb_get_curve_properties(nmo_engine_block_t *b)

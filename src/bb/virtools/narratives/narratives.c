@@ -6,8 +6,8 @@
 #include "../../block_util.h"
 #include "narratives.h"
 
-#include "engine/nmo_engine_object.h"
-#include "engine/nmo_engine_scene.h"
+#include "engine/sdk/nmo_engine_object.h"
+#include "engine/sdk/nmo_engine_scene.h"
 #include "object/nmo_class_ids.h"
 #include "object/nmo_object_enum_defs.h"
 #include "type/nmo_type_guids.h"

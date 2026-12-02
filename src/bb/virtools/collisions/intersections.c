@@ -1,7 +1,7 @@
 /** @file intersections.c Bounding volume and mesh intersection blocks. */
 
 #include "collisions.h"
-#include "engine/nmo_engine_collision.h"
+#include "engine/sdk/nmo_engine_collision.h"
 
 static int bb_box_box_intersection(nmo_engine_block_t *b)
 {

@@ -1,6 +1,6 @@
 #include "engine_fixture.h"
-#include "engine/nmo_engine_material.h"
-#include "engine/nmo_engine_mesh_edit.h"
+#include "engine/sdk/nmo_engine_material.h"
+#include "engine/sdk/nmo_engine_mesh_edit.h"
 #include "../../src/engine/engine_internal.h"
 
 #ifdef NMO_TEST_PARAM_PLUGIN

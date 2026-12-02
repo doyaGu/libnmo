@@ -1,8 +1,8 @@
 /** @file textures.c TT Toolbox textures blocks. */
 
 #include "blocks.h"
-#include "engine/nmo_engine_bitmap.h"
-#include "engine/nmo_engine_material.h"
+#include "engine/sdk/nmo_engine_bitmap.h"
+#include "engine/sdk/nmo_engine_material.h"
 
 /*
  * TT_SetMipMapping: the target material's texture uses MipMap Count levels

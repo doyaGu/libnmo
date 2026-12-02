@@ -11,7 +11,7 @@
 #include "../../kernel/base/base.h"
 #include "../../kernel/object/manager.h"
 #include "../../kernel/entity3d/transform.h"
-#include "engine/nmo_engine_sound.h"
+#include "engine/sdk/nmo_engine_sound.h"
 #include "object/builtin/nmo_sound_schemas.h"
 
 typedef struct eng_listener_settings {

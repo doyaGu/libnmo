@@ -1,7 +1,7 @@
 /** @file files.c TT Toolbox files blocks. */
 
 #include "blocks.h"
-#include "engine/nmo_engine_files.h"
+#include "engine/sdk/nmo_engine_files.h"
 
 static const char *file_name_input(nmo_engine_block_t *b, int pos)
 {

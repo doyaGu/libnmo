@@ -4,7 +4,7 @@
 #define NMO_BB_TT_INTERFACE_MANAGER_H
 
 #include "../../block_util.h"
-#include "engine/nmo_engine_interface.h"
+#include "engine/sdk/nmo_engine_interface.h"
 
 nmo_status_t bb_tt_register_interface_manager(nmo_engine_t *engine);
 

@@ -8,7 +8,7 @@
 #include "material.h"
 #include "../texture/texture.h"
 #include "../../kernel/graph/block_util.h"
-#include "engine/nmo_engine_material.h"
+#include "engine/sdk/nmo_engine_material.h"
 #include "object/builtin/nmo_mesh_schemas.h"
 #include "type/nmo_type_query.h"
 

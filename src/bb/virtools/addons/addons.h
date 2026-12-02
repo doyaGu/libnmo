@@ -3,7 +3,7 @@
 #ifndef NMO_BB_VIRTOOLS_ADDONS_H
 #define NMO_BB_VIRTOOLS_ADDONS_H
 
-#include "engine/nmo_engine_block.h"
+#include "engine/sdk/nmo_engine_block.h"
 
 nmo_status_t bb_addons_register_lightmap(nmo_engine_t *engine);
 

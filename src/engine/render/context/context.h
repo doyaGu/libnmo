@@ -20,7 +20,7 @@
 
 #include "core/nmo_math.h"
 #include "engine/nmo_engine_render.h"
-#include "engine/nmo_engine_block.h"
+#include "engine/sdk/nmo_engine_block.h"
 #include "object/builtin/nmo_mesh_schemas.h"
 
 /* A screen mode of the engine's one render driver (4:3, in 16 and 32 bits) */

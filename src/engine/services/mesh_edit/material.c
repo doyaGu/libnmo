@@ -5,7 +5,7 @@
 #include "../../objects/material/material.h"
 #include "../../objects/sprite3d/sprite3d.h"
 
-#include "engine/nmo_engine_mesh.h"
+#include "engine/sdk/nmo_engine_mesh.h"
 #include "object/nmo_class_ids.h"
 
 bool nmo_engine_mesh_prepare(nmo_engine_t *engine, nmo_object_id_t mesh)

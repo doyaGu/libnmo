@@ -7,8 +7,8 @@
 #include "../../motion/animation/animation.h"
 #include "../../objects/mesh/mesh.h"
 #include "../../objects/material/material.h"
-#include "engine/nmo_engine_lod.h"
-#include "engine/nmo_engine_mesh_edit.h"
+#include "engine/sdk/nmo_engine_lod.h"
+#include "engine/sdk/nmo_engine_mesh_edit.h"
 #include "object/nmo_class_ids.h"
 
 #include <math.h>

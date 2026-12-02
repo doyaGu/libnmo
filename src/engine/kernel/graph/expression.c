@@ -1,6 +1,6 @@
 /** @file expression.c CK Calculator expression parsing and ordered operand evaluation. */
 
-#include "engine/nmo_engine_block.h"
+#include "engine/sdk/nmo_engine_block.h"
 #include "type/nmo_type_guids.h"
 
 #include <ctype.h>

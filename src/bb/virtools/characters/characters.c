@@ -6,9 +6,9 @@
 #include "../../block_util.h"
 #include "characters.h"
 
-#include "engine/nmo_engine_animation.h"
-#include "engine/nmo_engine_camera.h"
-#include "engine/nmo_engine_character.h"
+#include "engine/sdk/nmo_engine_animation.h"
+#include "engine/sdk/nmo_engine_camera.h"
+#include "engine/sdk/nmo_engine_character.h"
 #include "core/nmo_math.h"
 
 static int bb_add_animation(nmo_engine_block_t *b)

@@ -11,7 +11,7 @@
 #include "../../objects/sprite3d/sprite3d.h"
 #include "../../objects/texture/texture.h"
 #include "../../motion/floor/floor.h"
-#include "engine/nmo_engine_particles.h"
+#include "engine/sdk/nmo_engine_particles.h"
 #include "object/builtin/nmo_sprite3d_schemas.h"
 
 #include <string.h>

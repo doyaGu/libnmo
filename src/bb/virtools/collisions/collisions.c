@@ -1,7 +1,7 @@
 /** @file collisions.c Collisions.dll registration in catalogue order. */
 
 #include "collisions.h"
-#include "engine/nmo_engine_collision.h"
+#include "engine/sdk/nmo_engine_collision.h"
 
 nmo_status_t bb_virtools_register_collisions(nmo_engine_t *engine)
 {

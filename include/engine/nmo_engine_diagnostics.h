@@ -1,0 +1,111 @@
+/**
+ * @file nmo_engine_diagnostics.h
+ * @brief Execution tracing, failure reporting, missing operations and state summaries.
+ */
+
+#ifndef NMO_ENGINE_DIAGNOSTICS_H
+#define NMO_ENGINE_DIAGNOSTICS_H
+
+#include "engine/nmo_engine.h"
+
+#define NMO_ENGINE_DIAGNOSTICS_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
+#define NMO_ENGINE_DIAGNOSTICS_API_TIER NMO_API_TIER_ADVANCED_C
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef enum nmo_engine_event_kind {
+    NMO_ENGINE_EVENT_FRAME_BEGIN = 0,  /* frame, time */
+    NMO_ENGINE_EVENT_FRAME_END,        /* frame, time */
+    NMO_ENGINE_EVENT_ACTIVATE,         /* behavior: a script activated (value 1) or not (0) */
+    NMO_ENGINE_EVENT_EXECUTE,          /* behavior executed; result is its return value */
+    NMO_ENGINE_EVENT_LINK,             /* object: a link that activated its target now */
+    NMO_ENGINE_EVENT_LINK_DELAYED,     /* object: a link that entered its graph's delayed list */
+    NMO_ENGINE_EVENT_LINK_ARRIVED,     /* object: a delayed link whose delay ran out */
+    NMO_ENGINE_EVENT_OPERATION,        /* object: a parameter operation ran; result is its status */
+    NMO_ENGINE_EVENT_UNKNOWN_BLOCK,    /* behavior: a building block without a function executed */
+    NMO_ENGINE_EVENT_INFINITE_LOOP,    /* behavior: a graph reached the iteration limit */
+    NMO_ENGINE_EVENT_MESSAGE_SENT,     /* behavior: the sender block, if any; object: the
+                                          recipient (0 for a broadcast); result: the type */
+    NMO_ENGINE_EVENT_MESSAGE_RECEIVED, /* behavior: the block whose wait it ended;
+                                          object: the object it reached; result: the type */
+    NMO_ENGINE_EVENT_EFFECT,           /* behavior: a block whose effect (on the scene, a
+                                          sound, ...) the engine does not simulate;
+                                          object: its target */
+    NMO_ENGINE_EVENT_FILE_LOADED,      /* behavior: the block that loaded it, if any;
+                                          result: the loaded file (nmo_engine_load), or -1
+                                          when it could not be loaded */
+} nmo_engine_event_kind_t;
+
+typedef struct nmo_engine_event {
+    nmo_engine_event_kind_t kind;
+    uint64_t frame;
+    double time;                    /* engine time at the start of the frame, in ms */
+    nmo_object_id_t behavior_id;    /* the behavior involved, or the graph of a link */
+    nmo_object_id_t object_id;      /* the link or operation */
+    int32_t result;
+    uint32_t depth;                 /* nesting of the executing behavior, 0 for a script */
+} nmo_engine_event_t;
+
+typedef void (*nmo_engine_trace_fn)(const nmo_engine_event_t *event, void *user_data);
+
+/** Report what the engine does to `fn`; NULL stops reporting. */
+NMO_API void nmo_engine_set_trace(nmo_engine_t *engine, nmo_engine_trace_fn fn, void *user_data);
+
+/** Copy the first selected failure event; false when none (out_event may be NULL). */
+NMO_API bool nmo_engine_failure(const nmo_engine_t *engine, nmo_engine_event_t *out_event);
+
+/* ---- Operations without a function ---- */
+
+/**
+ * A parameter operation the engine was asked to run for types it has no
+ * function for (none of the plugins' registrations matches them or their
+ * parents): its output stays as it was, as CK's does. Names are the type
+ * registry's ("?" when it has none); the inputs' are NULL for none.
+ */
+typedef struct nmo_engine_missing_operation {
+    nmo_guid_t operation, result, input1, input2;
+    const char *operation_name, *result_name, *input1_name, *input2_name;
+    uint32_t count; /* the times it was asked for */
+} nmo_engine_missing_operation_t;
+
+/** Each signature asked for without a function since the engine was made, once. */
+NMO_API const nmo_engine_missing_operation_t *nmo_engine_missing_operations(const nmo_engine_t *engine,
+                                                                           size_t *out_count);
+
+/** "execute", "link", ... */
+NMO_API const char *nmo_engine_event_kind_name(nmo_engine_event_kind_t kind);
+
+/**
+ * Address-independent diagnostic summary of cross-frame engine state for
+ * dual-live divergence checks (clock, RNG, object/ID counters, pending and
+ * delayed scheduling queues, active scripts and physics joints).
+ */
+typedef struct nmo_engine_diagnostic_summary {
+    uint64_t time_bits;              /* IEEE-754 binary64 bit pattern of engine->time */
+    uint32_t random_state;           /* engine->random_state */
+    nmo_object_id_t next_engine_id;  /* next runtime object ID */
+    uint32_t live_object_count;      /* non-destroyed objects across loaded modules */
+    uint32_t pending_message_count;  /* messages queued for end-of-frame dispatch */
+    uint64_t pending_message_hash;   /* FNV-1a order hash of queued messages */
+    uint32_t received_message_count; /* messages delivered in the last dispatch */
+    uint64_t received_message_hash;  /* FNV-1a order hash of received messages */
+    uint32_t delayed_link_count;     /* active delayed links across behavior graphs */
+    uint64_t delayed_link_hash;      /* FNV-1a order hash of (graph_id, link_id, delay) */
+    uint32_t wait_count;             /* active message waits */
+    uint64_t wait_hash;              /* FNV-1a order hash of active waits */
+    uint32_t active_script_count;    /* active scripts (CKBEHAVIOR_SCRIPT | CKBEHAVIOR_ACTIVE) */
+    uint32_t active_behavior_count;  /* active behavior nodes */
+    uint32_t joint_count;            /* live physics constraints / springs / forces */
+} nmo_engine_diagnostic_summary_t;
+
+/** Populate an address-independent diagnostic summary of the engine's live state. */
+NMO_API bool nmo_engine_diagnostic_summary(const nmo_engine_t *engine,
+                                           nmo_engine_diagnostic_summary_t *out);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* NMO_ENGINE_DIAGNOSTICS_H */

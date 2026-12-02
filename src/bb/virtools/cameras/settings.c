@@ -6,7 +6,7 @@
 #include "../../block_util.h"
 #include "cameras.h"
 
-#include "engine/nmo_engine_camera.h"
+#include "engine/sdk/nmo_engine_camera.h"
 #include "object/nmo_class_ids.h"
 
 #include <math.h>

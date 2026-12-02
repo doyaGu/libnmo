@@ -12,7 +12,7 @@
 #include "core/nmo_utils.h"
 #include "../../../core/allocator_util.h"
 #include "engine/nmo_engine.h"
-#include "engine/nmo_engine_block.h"
+#include "engine/sdk/nmo_engine_block.h"
 
 #include <stdbool.h>
 #include <stddef.h>

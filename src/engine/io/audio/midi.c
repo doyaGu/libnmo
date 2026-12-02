@@ -6,7 +6,7 @@
  */
 
 #include "audio_internal.h"
-#include "engine/nmo_engine_midi.h"
+#include "engine/sdk/nmo_engine_midi.h"
 
 #include "object/builtin/nmo_sound_schemas.h"
 #include "object/nmo_class_ids.h"

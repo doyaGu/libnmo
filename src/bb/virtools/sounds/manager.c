@@ -6,7 +6,7 @@
 #include "../../block_util.h"
 #include "sounds.h"
 
-#include "engine/nmo_engine_sound.h"
+#include "engine/sdk/nmo_engine_sound.h"
 
 typedef struct sound_fade {
     bool increasing;

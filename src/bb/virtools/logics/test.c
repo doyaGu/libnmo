@@ -10,8 +10,8 @@
 
 #include "../../block_util.h"
 #include "logics.h"
-#include "engine/nmo_engine_collision.h"
-#include "engine/nmo_engine_entity_queries.h"
+#include "engine/sdk/nmo_engine_collision.h"
+#include "engine/sdk/nmo_engine_entity_queries.h"
 
 #include "engine/nmo_engine_render.h"
 #include "type/nmo_type_guids.h"

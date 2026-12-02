@@ -6,7 +6,7 @@
 #include "../../block_util.h"
 #include "lights.h"
 
-#include "engine/nmo_engine_light.h"
+#include "engine/sdk/nmo_engine_light.h"
 #include "type/nmo_param_guids.h"
 
 /* Sample the curve before advancing time. Keep the start color's alpha in all modes. */

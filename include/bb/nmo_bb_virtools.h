@@ -9,7 +9,7 @@
 #ifndef NMO_BB_VIRTOOLS_H
 #define NMO_BB_VIRTOOLS_H
 
-#include "engine/nmo_engine_font.h"
+#include "engine/nmo_engine.h"
 
 #define NMO_BB_VIRTOOLS_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
 #define NMO_BB_VIRTOOLS_API_TIER NMO_API_TIER_ADVANCED_C

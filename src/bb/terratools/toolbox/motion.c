@@ -1,7 +1,7 @@
 /** @file motion.c TT Toolbox motion blocks. */
 
 #include "blocks.h"
-#include "engine/nmo_engine_camera.h"
+#include "engine/sdk/nmo_engine_camera.h"
 
 #include <math.h>
 

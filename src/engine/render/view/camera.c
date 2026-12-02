@@ -7,7 +7,7 @@
 #include "format/nmo_chunk_api.h"
 #include "object/nmo_statesave_ids.h"
 #include "object/nmo_class_ids.h"
-#include "engine/nmo_engine_camera.h"
+#include "engine/sdk/nmo_engine_camera.h"
 
 #include "object/builtin/nmo_camera_schemas.h"
 #include "object/builtin/nmo_targetcamera_schemas.h"

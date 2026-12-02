@@ -2,7 +2,7 @@
 
 #include "mesh_modifiers.h"
 
-#include "engine/nmo_engine_bitmap.h"
+#include "engine/sdk/nmo_engine_bitmap.h"
 #include "type/nmo_type_guids.h"
 
 #include <math.h>

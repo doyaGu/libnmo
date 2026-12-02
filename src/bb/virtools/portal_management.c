@@ -1,7 +1,7 @@
 #include "../block_util.h"
 #include "3dtransfo.h"
 
-#include "engine/nmo_engine_portal.h"
+#include "engine/sdk/nmo_engine_portal.h"
 
 static int bb_portal_management(nmo_engine_block_t *block)
 {

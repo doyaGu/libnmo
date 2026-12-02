@@ -6,7 +6,7 @@
 
 #include "../../engine_internal.h"
 #include "synchro.h"
-#include "engine/nmo_engine_object.h"
+#include "engine/sdk/nmo_engine_object.h"
 
 #include "object/builtin/nmo_synchro_schemas.h"
 #include "object/nmo_ref.h"

@@ -17,7 +17,7 @@
 #include "../../objects/mesh/mesh.h"
 #include "../../objects/material/material.h"
 #include "../../objects/texture/texture.h"
-#include "engine/nmo_engine_lightmap.h"
+#include "engine/sdk/nmo_engine_lightmap.h"
 #include "core/nmo_arena.h"
 #include "format/nmo_chunk_api.h"
 #include "format/nmo_chunk.h"

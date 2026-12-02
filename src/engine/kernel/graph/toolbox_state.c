@@ -1,6 +1,6 @@
 /** @file toolbox_state.c Shared toolbox debug, timer, texture and motor state. */
 #include "toolbox.h"
-#include "engine/nmo_engine_toolbox.h"
+#include "engine/sdk/nmo_engine_toolbox.h"
 #include "time_internal.h"
 
 static void toolbox_manager_destroy(nmo_engine_t *engine, void *state)

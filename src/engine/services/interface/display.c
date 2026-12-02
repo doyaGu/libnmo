@@ -1,7 +1,7 @@
 /** @file display.c Driver and mode lists used by the player interface. */
 
 #include "../../engine_internal.h"
-#include "engine/nmo_engine_interface.h"
+#include "engine/sdk/nmo_engine_interface.h"
 
 #include "object/nmo_object_enum_defs.h"
 

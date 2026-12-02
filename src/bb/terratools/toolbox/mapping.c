@@ -1,8 +1,8 @@
 /** @file mapping.c TT Toolbox mapping blocks. */
 
 #include "blocks.h"
-#include "engine/nmo_engine_mesh.h"
-#include "engine/nmo_engine_mesh_edit.h"
+#include "engine/sdk/nmo_engine_mesh.h"
+#include "engine/sdk/nmo_engine_mesh_edit.h"
 
 /*
  * TT_ReflectionMapping: each frame the target's current mesh gets the UVs of

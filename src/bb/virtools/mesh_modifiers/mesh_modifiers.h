@@ -4,7 +4,7 @@
 #define NMO_BB_VIRTOOLS_MESH_MODIFIERS_H
 
 #include "../../block_util.h"
-#include "engine/nmo_engine_mesh_edit.h"
+#include "engine/sdk/nmo_engine_mesh_edit.h"
 #include "object/nmo_class_ids.h"
 
 #include <stdlib.h>

@@ -4,7 +4,7 @@
  */
 
 #include "texture_internal.h"
-#include "engine/nmo_engine_bitmap.h"
+#include "engine/sdk/nmo_engine_bitmap.h"
 
 #include "object/builtin/nmo_sprite_schemas.h"
 #include "object/builtin/nmo_texture_schemas.h"

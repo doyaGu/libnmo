@@ -2,7 +2,7 @@
 
 #include "collisions.h"
 
-#include "engine/nmo_engine_collision.h"
+#include "engine/sdk/nmo_engine_collision.h"
 #include "object/nmo_object_enum_defs.h"
 #include "type/nmo_param_guids.h"
 

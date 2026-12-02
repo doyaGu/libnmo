@@ -4,7 +4,7 @@
 #define ENG_SERVICES_INTERFACE_INTERFACE_INTERNAL_H
 
 #include "../../engine_internal.h"
-#include "engine/nmo_engine_interface.h"
+#include "engine/sdk/nmo_engine_interface.h"
 
 typedef struct game_info {
     int32_t handle;

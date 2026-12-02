@@ -3,7 +3,7 @@
 #include "../../engine_internal.h"
 #include "../../objects/texture/texture.h"
 
-#include "engine/nmo_engine_bitmap.h"
+#include "engine/sdk/nmo_engine_bitmap.h"
 
 #include <limits.h>
 #include <math.h>

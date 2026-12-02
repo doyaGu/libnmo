@@ -2,7 +2,7 @@
 
 #include "../../kernel/graph/block_util.h"
 #include "../../objects/texture/texture.h"
-#include "engine/nmo_engine_bitmap.h"
+#include "engine/sdk/nmo_engine_bitmap.h"
 
 #include "object/builtin/nmo_bitmap_slots.h"
 #include "object/nmo_object_enum_defs.h"

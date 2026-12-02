@@ -5,7 +5,7 @@
 #include "../animation/animation_character.h"
 #include "../../kernel/entity3d/curve.h"
 #include "core/nmo_arena.h"
-#include "engine/nmo_engine_nodal_path.h"
+#include "engine/sdk/nmo_engine_nodal_path.h"
 #include "format/nmo_chunk.h"
 #include "format/nmo_chunk_api.h"
 #include "object/builtin/nmo_parameter_schemas.h"

@@ -1,5 +1,6 @@
 #include "engine_fixture.h"
 #include "engine/nmo_engine_render.h"
+#include "engine/sdk/nmo_engine_font.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/builtin/nmo_group_schemas.h"
 #include "object/nmo_object_enum_defs.h"

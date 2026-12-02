@@ -1,7 +1,7 @@
 #ifndef NMO_BB_VIRTOOLS_3DTRANSFO_H
 #define NMO_BB_VIRTOOLS_3DTRANSFO_H
 
-#include "engine/nmo_engine_block.h"
+#include "engine/sdk/nmo_engine_block.h"
 
 nmo_status_t bb_virtools_register_3dtransfo(nmo_engine_t *engine);
 nmo_status_t bb_virtools_register_position(nmo_engine_t *engine);

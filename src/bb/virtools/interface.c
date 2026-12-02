@@ -8,8 +8,8 @@
 
 #include "core/nmo_allocator.h"
 #include "core/nmo_color.h"
-#include "engine/nmo_engine_font.h"
-#include "engine/nmo_engine_overlay.h"
+#include "engine/sdk/nmo_engine_font.h"
+#include "engine/sdk/nmo_engine_overlay.h"
 #include "object/nmo_object_enum_defs.h"
 #include "type/nmo_type_guids.h"
 

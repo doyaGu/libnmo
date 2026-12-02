@@ -9,7 +9,7 @@
 
 #include "../../block_util.h"
 #include "logics.h"
-#include "engine/nmo_engine_files.h"
+#include "engine/sdk/nmo_engine_files.h"
 
 #include "type/nmo_type_guids.h"
 

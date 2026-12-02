@@ -4,7 +4,7 @@
 #define ENG_SERVICES_DATABASE_DATABASE_INTERNAL_H
 
 #include "../../engine_internal.h"
-#include "engine/nmo_engine_database.h"
+#include "engine/sdk/nmo_engine_database.h"
 
 struct nmo_engine_database {
     nmo_engine_t *engine;

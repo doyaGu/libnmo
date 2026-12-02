@@ -6,8 +6,8 @@
 #include "../../engine_internal.h"
 #include "animation.h"
 #include "animation_character.h"
-#include "engine/nmo_engine_animation.h"
-#include "engine/nmo_engine_character.h"
+#include "engine/sdk/nmo_engine_animation.h"
+#include "engine/sdk/nmo_engine_character.h"
 
 bool nmo_engine_animation_exists(const nmo_engine_t *engine, nmo_object_id_t animation)
 {

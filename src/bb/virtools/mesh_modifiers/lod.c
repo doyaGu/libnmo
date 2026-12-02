@@ -2,7 +2,7 @@
 
 #include "mesh_modifiers.h"
 
-#include "engine/nmo_engine_lod.h"
+#include "engine/sdk/nmo_engine_lod.h"
 
 static const nmo_engine_lod_flag_t lod_flags[] = {NMO_ENGINE_LOD_MULTI_MESH, NMO_ENGINE_LOD_ANIMATION,
                                                   NMO_ENGINE_LOD_PATCH_MESH, NMO_ENGINE_LOD_ALPHA};

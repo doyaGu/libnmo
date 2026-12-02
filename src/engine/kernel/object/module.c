@@ -14,7 +14,7 @@
  */
 
 #include "../../engine_internal.h"
-#include "engine/nmo_engine_object.h"
+#include "engine/sdk/nmo_engine_object.h"
 
 #include "core/nmo_arena.h"
 #include "document/nmo_document_load.h"

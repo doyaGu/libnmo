@@ -12,7 +12,7 @@
 #include "../../objects/material/material.h"
 #include "../../objects/texture/texture.h"
 #include "../../motion/floor/floor.h"
-#include "engine/nmo_engine_scene_effects.h"
+#include "engine/sdk/nmo_engine_scene_effects.h"
 
 typedef struct scene_prism {
     int32_t node;

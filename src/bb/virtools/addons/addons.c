@@ -2,7 +2,7 @@
 
 #include "../../block_util.h"
 #include "addons.h"
-#include "engine/nmo_engine_render_effects.h"
+#include "engine/sdk/nmo_engine_render_effects.h"
 
 static const nmo_engine_block_desc_t addons_blocks[] = {
     {NMO_GUID_INIT(0x798e26a9, 0x34e4169e), "Movie Load", bb_addons_movie_load, NULL, NULL},

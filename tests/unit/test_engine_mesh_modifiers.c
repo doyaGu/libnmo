@@ -1,6 +1,6 @@
 #include "engine_fixture.h"
 #include "core/nmo_arena.h"
-#include "engine/nmo_engine_mesh_edit.h"
+#include "engine/sdk/nmo_engine_mesh_edit.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/builtin/nmo_material_schemas.h"
 #include "object/builtin/nmo_mesh_schemas.h"

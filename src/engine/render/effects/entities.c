@@ -9,7 +9,7 @@
 #include "../../objects/mesh/mesh.h"
 #include "../../objects/sprite3d/sprite3d.h"
 
-#include "engine/nmo_engine_render_effects.h"
+#include "engine/sdk/nmo_engine_render_effects.h"
 
 #include "../../motion/animation/animation_character.h"
 #include "object/builtin/nmo_3dentity_schemas.h"

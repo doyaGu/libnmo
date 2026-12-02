@@ -2,8 +2,8 @@
 
 #include "gravity.h"
 
-#include "engine/nmo_engine_object.h"
-#include "engine/nmo_engine_overlay.h"
+#include "engine/sdk/nmo_engine_object.h"
+#include "engine/sdk/nmo_engine_overlay.h"
 
 #include <math.h>
 #include <string.h>

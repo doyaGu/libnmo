@@ -7,7 +7,7 @@
 #include "cameras.h"
 
 #include "core/nmo_color.h"
-#include "engine/nmo_engine_overlay.h"
+#include "engine/sdk/nmo_engine_overlay.h"
 
 static nmo_engine_view_tint_t read_camera_filter(nmo_engine_block_t *block)
 {

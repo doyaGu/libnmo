@@ -9,7 +9,7 @@
 
 #include "../../kernel/base/base.h"
 #include "../../kernel/entity3d/transform.h"
-#include "engine/nmo_engine_floor.h"
+#include "engine/sdk/nmo_engine_floor.h"
 
 /* A floor's border edges in the world's XZ plane (FloorManager::GeomEdge) */
 typedef struct eng_floor_edge {

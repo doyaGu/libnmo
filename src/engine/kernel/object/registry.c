@@ -1,7 +1,7 @@
 /** @file registry.c Store scalar values and data arrays in the runtime registry. */
 
 #include "../../engine_internal.h"
-#include "engine/nmo_engine_registry.h"
+#include "engine/sdk/nmo_engine_registry.h"
 
 #include "object/nmo_object_enum_defs.h"
 #include "type/nmo_type_guids.h"

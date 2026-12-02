@@ -1,7 +1,7 @@
 #include "../../engine_internal.h"
 #include "visibility.h"
 #include "object/nmo_class_ids.h"
-#include "engine/nmo_engine_portal.h"
+#include "engine/sdk/nmo_engine_portal.h"
 #include "object/builtin/nmo_place_schemas.h"
 #include "object/nmo_object_enum_defs.h"
 #include "type/nmo_object_guids.h"

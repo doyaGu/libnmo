@@ -3,7 +3,7 @@
 #include "mesh_modifiers.h"
 
 #include "core/nmo_color.h"
-#include "engine/nmo_engine_lod.h"
+#include "engine/sdk/nmo_engine_lod.h"
 
 static int bb_select_mesh(nmo_engine_block_t *b)
 {

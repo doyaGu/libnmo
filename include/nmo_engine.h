@@ -13,8 +13,6 @@
 #include "nmo.h"
 
 #include "engine/nmo_engine.h"
-#include "engine/nmo_engine_block.h"
-#include "engine/nmo_engine_curve.h"
 #include "region/nmo_memory_region.h"
 
 #endif /* NMO_ENGINE_UMBRELLA_H */

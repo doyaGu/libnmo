@@ -4,9 +4,9 @@
 #include "materials.h"
 #include "../slot_playback.h"
 
-#include "engine/nmo_engine_bitmap.h"
-#include "engine/nmo_engine_material.h"
-#include "engine/nmo_engine_mesh.h"
+#include "engine/sdk/nmo_engine_bitmap.h"
+#include "engine/sdk/nmo_engine_material.h"
+#include "engine/sdk/nmo_engine_mesh.h"
 #include "object/nmo_class_ids.h"
 #include "object/nmo_object_enum_defs.h"
 

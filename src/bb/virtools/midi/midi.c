@@ -7,7 +7,7 @@
 
 #include "../../block_util.h"
 
-#include "engine/nmo_engine_midi.h"
+#include "engine/sdk/nmo_engine_midi.h"
 
 /* MidiManager::AddMidiBBref at CKM_BEHAVIORLOAD (the blocks that read the input port) */
 static int cb_midi_input(nmo_engine_block_t *b, uint32_t message)

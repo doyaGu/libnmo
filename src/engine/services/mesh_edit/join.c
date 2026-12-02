@@ -1,7 +1,7 @@
 /** @file mesh_join.c World-space matching and following of mesh vertices. */
 
 #include "mesh_edit.h"
-#include "engine/nmo_engine_mesh_edit.h"
+#include "engine/sdk/nmo_engine_mesh_edit.h"
 
 #include <stdlib.h>
 #include <string.h>

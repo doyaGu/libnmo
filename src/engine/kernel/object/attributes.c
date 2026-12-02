@@ -10,7 +10,7 @@
  */
 
 #include "../graph/block_util.h"
-#include "engine/nmo_engine_attribute.h"
+#include "engine/sdk/nmo_engine_attribute.h"
 
 #include "format/nmo_chunk_api.h"
 #include "object/builtin/nmo_beobject_schemas.h"

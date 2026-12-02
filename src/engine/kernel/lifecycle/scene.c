@@ -5,8 +5,8 @@
  */
 
 #include "../../engine_internal.h"
-#include "engine/nmo_engine_object.h"
-#include "engine/nmo_engine_scene.h"
+#include "engine/sdk/nmo_engine_object.h"
+#include "engine/sdk/nmo_engine_scene.h"
 #include "format/nmo_chunk.h"
 
 

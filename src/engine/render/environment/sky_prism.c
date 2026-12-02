@@ -1,7 +1,7 @@
 /** @file sky_prism.c Camera-centered prism geometry and draw state. */
 
 #include "environment_internal.h"
-#include "engine/nmo_engine_sky.h"
+#include "engine/sdk/nmo_engine_sky.h"
 
 #include <math.h>
 #include <string.h>

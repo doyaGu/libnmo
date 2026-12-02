@@ -8,7 +8,7 @@
 
 #include "object/builtin/nmo_light_schemas.h"
 #include "object/builtin/nmo_targetlight_schemas.h"
-#include "engine/nmo_engine_light.h"
+#include "engine/sdk/nmo_engine_light.h"
 #include "object/builtin/nmo_object_schemas.h"
 #include "object/builtin/nmo_parameter_schemas.h"
 #include "object/builtin/nmo_parameteroperation_schemas.h"

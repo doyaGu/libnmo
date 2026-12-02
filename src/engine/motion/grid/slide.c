@@ -3,7 +3,7 @@
 #include "../../engine_internal.h"
 #include "grid.h"
 #include "../../render/view/view.h"
-#include "engine/nmo_engine_grid.h"
+#include "engine/sdk/nmo_engine_grid.h"
 #include "object/nmo_class_ids.h"
 
 #include <math.h>

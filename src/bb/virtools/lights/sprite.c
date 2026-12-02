@@ -6,8 +6,8 @@
 #include "../../block_util.h"
 #include "lights.h"
 
-#include "engine/nmo_engine_light.h"
-#include "engine/nmo_engine_overlay.h"
+#include "engine/sdk/nmo_engine_light.h"
+#include "engine/sdk/nmo_engine_overlay.h"
 #include "object/nmo_object_enum_defs.h"
 
 #include <stddef.h>

@@ -3,7 +3,7 @@
 #include "../../engine_internal.h"
 #include "material.h"
 
-#include "engine/nmo_engine_material.h"
+#include "engine/sdk/nmo_engine_material.h"
 
 
 bool nmo_engine_material_prepare(nmo_engine_t *engine, nmo_object_id_t id)

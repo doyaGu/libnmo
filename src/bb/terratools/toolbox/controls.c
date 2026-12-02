@@ -1,8 +1,8 @@
 /** @file controls.c TT Toolbox controls blocks. */
 
 #include "blocks.h"
-#include "engine/nmo_engine_grid.h"
-#include "engine/nmo_engine_overlay.h"
+#include "engine/sdk/nmo_engine_grid.h"
+#include "engine/sdk/nmo_engine_overlay.h"
 
 /* TT PushButton2: the button state (local 0) and whether the left button was down (local 1) */
 /*

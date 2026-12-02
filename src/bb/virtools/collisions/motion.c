@@ -1,7 +1,7 @@
 /** @file motion.c Object slide, obstacle avoidance and homing blocks. */
 
 #include "collisions.h"
-#include "engine/nmo_engine_collision.h"
+#include "engine/sdk/nmo_engine_collision.h"
 
 static int bb_object_slider(nmo_engine_block_t *b)
 {

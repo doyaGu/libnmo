@@ -4,7 +4,7 @@
 #define ENG_MOTION_PHYSICS_RUNTIME_H
 
 #include "../../engine_internal.h"
-#include "engine/nmo_engine_physics_blocks.h"
+#include "engine/sdk/nmo_engine_physics_blocks.h"
 
 /* A physical object (Physicalize): its parameters and the provider's handle */
 typedef struct eng_physics_object {

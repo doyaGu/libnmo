@@ -1,7 +1,7 @@
 /** @file gravity.c TT_Gravity_RT.dll registration. */
 
 #include "gravity.h"
-#include "engine/nmo_engine_scene_effects.h"
+#include "engine/sdk/nmo_engine_scene_effects.h"
 
 static const nmo_engine_block_desc_t gravity_blocks[] = {
     {NMO_GUID_INIT(0x30fa6a70, 0x3b3f728a), "TT_GetSoundProperties", tt_gravity_get_sound_properties, NULL,

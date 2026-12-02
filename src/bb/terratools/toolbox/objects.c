@@ -1,7 +1,7 @@
 /** @file objects.c TT Toolbox objects blocks. */
 
 #include "blocks.h"
-#include "engine/nmo_engine_object.h"
+#include "engine/sdk/nmo_engine_object.h"
 #include "engine/nmo_engine_render.h"
 
 /* TT_GetZOrder: the target's rendering priority */

@@ -1,7 +1,7 @@
 /** @file sound.c TT Toolbox sound blocks. */
 
 #include "blocks.h"
-#include "engine/nmo_engine_sound.h"
+#include "engine/sdk/nmo_engine_sound.h"
 
 /*
  * TT_LinearVolume: a volume in [0, 1] made linear, 0.02 * 50^x: 1 above 1,

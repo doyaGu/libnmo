@@ -3,7 +3,7 @@
 #include "database.h"
 
 #include "../../block_util.h"
-#include "engine/nmo_engine_database.h"
+#include "engine/sdk/nmo_engine_database.h"
 
 /* TT Set Database Properties: the database file and whether it is scrambled. */
 static int bb_set_database_properties(nmo_engine_block_t *b)

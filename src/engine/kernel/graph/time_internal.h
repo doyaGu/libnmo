@@ -4,7 +4,7 @@
 #define ENG_KERNEL_GRAPH_TIME_INTERNAL_H
 
 #include "../../engine_internal.h"
-#include "engine/nmo_engine_time.h"
+#include "engine/sdk/nmo_engine_time.h"
 
 #define ENG_TT_TIME_MANAGER_GUID NMO_GUID_INIT(0x60632e28, 0x7d3b3c7d)
 

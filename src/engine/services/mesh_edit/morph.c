@@ -1,7 +1,7 @@
 /** @file mesh_morph.c Interpolating and accumulating live mesh positions. */
 
 #include "mesh_edit.h"
-#include "engine/nmo_engine_mesh_edit.h"
+#include "engine/sdk/nmo_engine_mesh_edit.h"
 
 bool nmo_engine_mesh_interpolate(nmo_engine_t *engine, nmo_object_id_t mesh, nmo_object_id_t start,
                                  nmo_object_id_t end, float effect, bool vertex_normals)

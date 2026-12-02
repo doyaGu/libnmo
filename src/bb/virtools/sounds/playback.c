@@ -6,7 +6,7 @@
 #include "../../block_util.h"
 #include "sounds.h"
 
-#include "engine/nmo_engine_sound.h"
+#include "engine/sdk/nmo_engine_sound.h"
 #include "type/nmo_object_guids.h"
 
 /* Play takes priority over Pause or Resume, which takes priority over Stop. */

@@ -9,7 +9,7 @@
  */
 
 #include "../../engine_internal.h"
-#include "engine/nmo_engine_registry.h"
+#include "engine/sdk/nmo_engine_registry.h"
 
 #include <ctype.h>
 #include <errno.h>

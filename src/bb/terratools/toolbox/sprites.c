@@ -1,7 +1,7 @@
 /** @file sprites.c TT Toolbox sprites blocks. */
 
 #include "blocks.h"
-#include "engine/nmo_engine_overlay.h"
+#include "engine/sdk/nmo_engine_overlay.h"
 #include "engine/nmo_engine_render.h"
 
 /*

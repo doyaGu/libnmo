@@ -1,7 +1,7 @@
 /** @file ray_query.c Ordered ray and line-segment queries against scene geometry. */
 
 #include "collision_internal.h"
-#include "engine/nmo_engine_collision.h"
+#include "engine/sdk/nmo_engine_collision.h"
 #include "engine/nmo_engine_render.h"
 #include "object/nmo_class_ids.h"
 

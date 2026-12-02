@@ -14,7 +14,7 @@
  */
 
 #include "../../engine_internal.h"
-#include "engine/nmo_engine_curve.h"
+#include "engine/sdk/nmo_engine_curve.h"
 
 #include "format/nmo_object.h"
 #include "object/builtin/nmo_3dentity_schemas.h"

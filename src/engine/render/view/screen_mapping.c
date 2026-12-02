@@ -6,7 +6,7 @@
 #include "../../objects/mesh/mesh.h"
 #include "../../objects/material/material.h"
 
-#include "engine/nmo_engine_mesh.h"
+#include "engine/sdk/nmo_engine_mesh.h"
 
 #include <math.h>
 #include <stdlib.h>

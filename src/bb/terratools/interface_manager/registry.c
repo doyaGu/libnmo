@@ -2,7 +2,7 @@
 
 #include "interface_manager.h"
 
-#include "engine/nmo_engine_registry.h"
+#include "engine/sdk/nmo_engine_registry.h"
 #include "type/nmo_type_guids.h"
 
 #include <stdio.h>

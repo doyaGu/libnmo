@@ -7,7 +7,7 @@
 #include "cameras.h"
 
 #include "core/nmo_math.h"
-#include "engine/nmo_engine_camera.h"
+#include "engine/sdk/nmo_engine_camera.h"
 
 #include <math.h>
 

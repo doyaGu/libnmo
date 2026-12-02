@@ -6,7 +6,7 @@
 #include "../../block_util.h"
 #include "sounds.h"
 
-#include "engine/nmo_engine_sound.h"
+#include "engine/sdk/nmo_engine_sound.h"
 
 static nmo_object_id_t sound_target(nmo_engine_block_t *block, nmo_engine_sound_settings_t *settings)
 {

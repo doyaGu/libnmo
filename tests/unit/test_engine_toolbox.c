@@ -1,8 +1,8 @@
 /** @file test_engine_toolbox.c Regressions for the seven legacy Toolbox bindings. */
 
 #include "engine_fixture.h"
-#include "engine/nmo_engine_bitmap.h"
-#include "engine/nmo_engine_font.h"
+#include "engine/sdk/nmo_engine_bitmap.h"
+#include "engine/sdk/nmo_engine_font.h"
 #include "engine/nmo_engine_render.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/builtin/nmo_parameteroperation_schemas.h"

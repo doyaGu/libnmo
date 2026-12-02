@@ -13,7 +13,7 @@
 #include "../../src/engine/kernel/object/manager.h"
 
 #include "core/nmo_arena.h"
-#include "engine/nmo_engine_overlay.h"
+#include "engine/sdk/nmo_engine_overlay.h"
 #include "engine/nmo_engine_render.h"
 #include "object/builtin/nmo_2dentity_schemas.h"
 #include "object/builtin/nmo_3dentity_schemas.h"

@@ -2,8 +2,8 @@
 
 #include "blocks.h"
 #include "core/nmo_color.h"
-#include "engine/nmo_engine_overlay.h"
-#include "engine/nmo_engine_scene_effects.h"
+#include "engine/sdk/nmo_engine_overlay.h"
+#include "engine/sdk/nmo_engine_scene_effects.h"
 
 /* TT_SetFSAA: the render context's antialiasing render state; its input stays active and no output
    fires, as in the DLL */

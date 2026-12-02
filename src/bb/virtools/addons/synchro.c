@@ -2,7 +2,7 @@
 
 #include "../../block_util.h"
 #include "addons.h"
-#include "engine/nmo_engine_object.h"
+#include "engine/sdk/nmo_engine_object.h"
 #include "object/nmo_class_ids.h"
 #include "object/nmo_object_enum_defs.h"
 

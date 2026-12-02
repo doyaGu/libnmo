@@ -2,9 +2,9 @@
 
 #include "collisions.h"
 
-#include "engine/nmo_engine_curve.h"
-#include "engine/nmo_engine_nodal_path.h"
-#include "engine/nmo_engine_object.h"
+#include "engine/sdk/nmo_engine_curve.h"
+#include "engine/sdk/nmo_engine_nodal_path.h"
+#include "engine/sdk/nmo_engine_object.h"
 #include "object/nmo_class_ids.h"
 
 #include <math.h>

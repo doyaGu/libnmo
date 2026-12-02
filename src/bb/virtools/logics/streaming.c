@@ -11,7 +11,7 @@
 #include "logics.h"
 
 #include "core/nmo_allocator.h"
-#include "engine/nmo_engine_object.h"
+#include "engine/sdk/nmo_engine_object.h"
 #include "type/nmo_type_guids.h"
 
 #include <stdio.h>

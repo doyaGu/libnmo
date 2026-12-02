@@ -7,9 +7,9 @@
 #include "characters.h"
 
 #include "core/nmo_math.h"
-#include "engine/nmo_engine_animation.h"
-#include "engine/nmo_engine_character.h"
-#include "engine/nmo_engine_curve.h"
+#include "engine/sdk/nmo_engine_animation.h"
+#include "engine/sdk/nmo_engine_character.h"
+#include "engine/sdk/nmo_engine_curve.h"
 #include "object/nmo_object_enum_defs.h"
 
 static void enhanced_orientation(nmo_engine_block_t *b, nmo_object_id_t actor, nmo_vector_t direction)

@@ -16,7 +16,7 @@
 
 #ifdef NMO_HAS_FLOW_ENGINE
 #include "bb/nmo_bb_virtools.h"
-#include "engine/nmo_engine_block.h"
+#include "engine/sdk/nmo_engine_block.h"
 #include "nmf/libnmo_engine.h"
 #include "nmo_engine.h"
 #endif

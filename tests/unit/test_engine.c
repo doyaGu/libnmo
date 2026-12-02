@@ -2,7 +2,7 @@
 #include "../../src/engine/io/media/media.h"
 #include "../../src/engine/kernel/graph/toolbox.h"
 #include "behavior/nmo_behavior_analyze.h"
-#include "engine/nmo_engine_files.h"
+#include "engine/sdk/nmo_engine_files.h"
 
 #include "object/builtin/nmo_parameterin_schemas.h"
 #include "object/builtin/nmo_parameteroperation_schemas.h"

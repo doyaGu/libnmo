@@ -2,10 +2,10 @@
 
 #include "../../block_util.h"
 #include "addons.h"
-#include "engine/nmo_engine_material.h"
-#include "engine/nmo_engine_object.h"
-#include "engine/nmo_engine_sound.h"
-#include "engine/nmo_engine_time.h"
+#include "engine/sdk/nmo_engine_material.h"
+#include "engine/sdk/nmo_engine_object.h"
+#include "engine/sdk/nmo_engine_sound.h"
+#include "engine/sdk/nmo_engine_time.h"
 #include "object/nmo_class_ids.h"
 #include "object/nmo_object_enum_defs.h"
 

@@ -2,7 +2,7 @@
 
 #include "../../block_util.h"
 #include "addons.h"
-#include "engine/nmo_engine_lightmap.h"
+#include "engine/sdk/nmo_engine_lightmap.h"
 
 #include <math.h>
 

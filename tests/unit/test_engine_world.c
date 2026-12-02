@@ -8,7 +8,7 @@
 #include "nmo.h"
 #include "engine/nmo_engine.h"
 #include "engine/nmo_world.h"
-#include "engine/nmo_engine_object.h"
+#include "engine/sdk/nmo_engine_object.h"
 #include "type/nmo_type_query.h"
 #include "behavior/nmo_script_model.h"
 #include "object/builtin/nmo_3dentity_schemas.h"

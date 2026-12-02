@@ -1,7 +1,7 @@
 /** @file texture_sine.c UV wave controls and phase tracking. */
 
 #include "gravity.h"
-#include "engine/nmo_engine_mesh.h"
+#include "engine/sdk/nmo_engine_mesh.h"
 
 #include <math.h>
 

@@ -1,7 +1,7 @@
 /** @file input_text.c Scan-code translation and caret editing for text input. */
 
 #include "../../kernel/graph/block_util.h"
-#include "engine/nmo_engine_input_text.h"
+#include "engine/sdk/nmo_engine_input_text.h"
 
 #define IS_NO_NUMPAD 1
 

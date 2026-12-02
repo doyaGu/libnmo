@@ -1,7 +1,7 @@
 /** @file path.c Grid route search and character following blocks. */
 
 #include "grids.h"
-#include "engine/nmo_engine_grid_path.h"
+#include "engine/sdk/nmo_engine_grid_path.h"
 
 #include <stdlib.h>
 

@@ -1,7 +1,7 @@
 /** @file entity_queries.c Entity and polyline geometry queries. */
 
 #include "../graph/block_util.h"
-#include "engine/nmo_engine_entity_queries.h"
+#include "engine/sdk/nmo_engine_entity_queries.h"
 #include "curve.h"
 #include "object/nmo_class_ids.h"
 #include <stdlib.h>

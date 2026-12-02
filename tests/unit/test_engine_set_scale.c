@@ -5,7 +5,7 @@
 #include "object/builtin/nmo_parameterin_schemas.h"
 #include "object/builtin/nmo_sprite3d_schemas.h"
 #include "object/nmo_serialize_context.h"
-#include "engine/nmo_engine_overlay.h"
+#include "engine/sdk/nmo_engine_overlay.h"
 
 #include <math.h>
 #include <stdio.h>

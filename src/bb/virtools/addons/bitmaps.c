@@ -2,8 +2,8 @@
 
 #include "../../block_util.h"
 #include "addons.h"
-#include "engine/nmo_engine_bitmap.h"
-#include "engine/nmo_engine_object.h"
+#include "engine/sdk/nmo_engine_bitmap.h"
+#include "engine/sdk/nmo_engine_object.h"
 #include "object/nmo_object_enum_defs.h"
 #include "type/nmo_param_guids.h"
 #include "type/nmo_type_guids.h"

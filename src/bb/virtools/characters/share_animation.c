@@ -6,7 +6,7 @@
 #include "../../block_util.h"
 #include "characters.h"
 
-#include "engine/nmo_engine_character.h"
+#include "engine/sdk/nmo_engine_character.h"
 
 static int share_edited(nmo_engine_block_t *b, uint32_t message)
 {

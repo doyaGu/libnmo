@@ -1,7 +1,7 @@
 /** @file sound.c Wave sound properties and proximity gain. */
 
 #include "gravity.h"
-#include "engine/nmo_engine_sound.h"
+#include "engine/sdk/nmo_engine_sound.h"
 
 #include <math.h>
 

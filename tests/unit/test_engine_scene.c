@@ -4,7 +4,7 @@
 #include "../../src/engine/render/context/context.h"
 #include "object/builtin/nmo_parameterlocal_schemas.h"
 
-#include "engine/nmo_engine_object.h"
+#include "engine/sdk/nmo_engine_object.h"
 #include "engine/nmo_engine_render.h"
 #include "document/nmo_document_load.h"
 #include "document/nmo_document_save.h"

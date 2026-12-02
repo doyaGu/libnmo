@@ -7,7 +7,7 @@
 #include "world_environments.h"
 
 #include "core/nmo_color.h"
-#include "engine/nmo_engine_environment.h"
+#include "engine/sdk/nmo_engine_environment.h"
 #include "object/nmo_object_enum_defs.h"
 
 static void advance_io(nmo_engine_block_t *block)

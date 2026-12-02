@@ -3,7 +3,7 @@
 #include "../../block_util.h"
 #include "materials.h"
 
-#include "engine/nmo_engine_mesh.h"
+#include "engine/sdk/nmo_engine_mesh.h"
 
 #include <stdlib.h>
 

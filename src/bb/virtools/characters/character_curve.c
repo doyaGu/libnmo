@@ -7,9 +7,9 @@
 #include "characters.h"
 
 #include "core/nmo_math.h"
-#include "engine/nmo_engine_animation.h"
-#include "engine/nmo_engine_character.h"
-#include "engine/nmo_engine_curve.h"
+#include "engine/sdk/nmo_engine_animation.h"
+#include "engine/sdk/nmo_engine_character.h"
+#include "engine/sdk/nmo_engine_curve.h"
 #include "object/nmo_object_enum_defs.h"
 
 static int curve_callback(nmo_engine_block_t *b, uint32_t message)

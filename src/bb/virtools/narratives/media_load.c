@@ -6,8 +6,8 @@
 #include "../../block_util.h"
 #include "narratives.h"
 
-#include "engine/nmo_engine_bitmap.h"
-#include "engine/nmo_engine_sound.h"
+#include "engine/sdk/nmo_engine_bitmap.h"
+#include "engine/sdk/nmo_engine_sound.h"
 #include "object/nmo_class_ids.h"
 
 /* Sound Load's asynchronous load: the result it reports the frame after */

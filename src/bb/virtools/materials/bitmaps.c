@@ -3,7 +3,7 @@
 #include "../../block_util.h"
 #include "materials.h"
 
-#include "engine/nmo_engine_bitmap.h"
+#include "engine/sdk/nmo_engine_bitmap.h"
 #include "type/nmo_type_guids.h"
 
 static int bb_write_in_texture(nmo_engine_block_t *b)

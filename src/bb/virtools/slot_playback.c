@@ -3,7 +3,7 @@
 #include "slot_playback.h"
 
 #include "../block_util.h"
-#include "engine/nmo_engine_bitmap.h"
+#include "engine/sdk/nmo_engine_bitmap.h"
 #include "type/nmo_type_guids.h"
 
 #include <stdlib.h>

@@ -6,8 +6,8 @@
 #include "../../render/context/context.h"
 #include "../../render/view/view.h"
 
-#include "engine/nmo_engine_mesh.h"
-#include "engine/nmo_engine_block.h"
+#include "engine/sdk/nmo_engine_mesh.h"
+#include "engine/sdk/nmo_engine_block.h"
 #include "object/builtin/nmo_mesh_schemas.h"
 #include "type/nmo_object_guids.h"
 

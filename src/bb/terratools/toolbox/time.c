@@ -1,7 +1,7 @@
 /** @file time.c TT Toolbox time blocks. */
 
 #include "blocks.h"
-#include "engine/nmo_engine_time.h"
+#include "engine/sdk/nmo_engine_time.h"
 
 /*
  * TT_Timer: the TT Time Manager's time, which every running timer advances

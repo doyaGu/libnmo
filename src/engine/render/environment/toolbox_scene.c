@@ -7,7 +7,7 @@
 #include "../../objects/mesh/mesh.h"
 #include "../../objects/texture/texture.h"
 #include "../../io/media/media.h"
-#include "engine/nmo_engine_scene_effects.h"
+#include "engine/sdk/nmo_engine_scene_effects.h"
 #include "object/builtin/nmo_mesh_schemas.h"
 #include "object/nmo_class_ids.h"
 #include "object/nmo_object_enum_defs.h"

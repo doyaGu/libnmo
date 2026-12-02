@@ -2,8 +2,8 @@
 
 #include "../../block_util.h"
 #include "addons.h"
-#include "engine/nmo_engine_overlay.h"
-#include "engine/nmo_engine_render_effects.h"
+#include "engine/sdk/nmo_engine_overlay.h"
+#include "engine/sdk/nmo_engine_render_effects.h"
 
 /*
  * Gauge (the DLL's, without the later Pause/Resume): On keeps the target 2D

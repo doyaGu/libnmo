@@ -1,7 +1,7 @@
 /** @file deform.c TT Toolbox deform blocks. */
 
 #include "blocks.h"
-#include "engine/nmo_engine_mesh_edit.h"
+#include "engine/sdk/nmo_engine_mesh_edit.h"
 
 #include <math.h>
 

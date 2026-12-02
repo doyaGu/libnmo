@@ -113,7 +113,7 @@ endif()
 # through public headers and knows no other pack: a file of src/bb/<pack>/
 # includes neither another pack's files nor its public header.
 set(pack_violations "")
-file(GLOB engine_headers "${SOURCE_DIR}/include/engine/*.h" "${SOURCE_DIR}/include/nmo_engine.h")
+file(GLOB_RECURSE engine_headers "${SOURCE_DIR}/include/engine/*.h" "${SOURCE_DIR}/include/nmo_engine.h")
 foreach(header IN LISTS engine_headers)
     file(RELATIVE_PATH relative_path "${SOURCE_DIR}" "${header}")
     file(STRINGS "${header}" include_lines REGEX "^[ \t]*#[ \t]*include[ \t]*\"bb/")
@@ -121,6 +121,30 @@ foreach(header IN LISTS engine_headers)
         string(APPEND pack_violations "${relative_path}: ${include_line}\n")
     endforeach()
 endforeach()
+# Block-pack extension headers under include/engine/sdk/ are reserved for the engine,
+# block packs, and optional block/graph bridges (src/ck2_bridge, src/flow).
+file(GLOB_RECURSE sdk_consumer_candidates
+    "${SOURCE_DIR}/include/*.h"
+    "${SOURCE_DIR}/src/*.c" "${SOURCE_DIR}/src/*.h" "${SOURCE_DIR}/src/*.cpp" "${SOURCE_DIR}/src/*.m"
+    "${SOURCE_DIR}/cli/*.c" "${SOURCE_DIR}/cli/*.h"
+    "${SOURCE_DIR}/apps/*.c" "${SOURCE_DIR}/apps/*.h")
+set(sdk_boundary_violations "")
+foreach(candidate IN LISTS sdk_consumer_candidates)
+    file(RELATIVE_PATH relative_path "${SOURCE_DIR}" "${candidate}")
+    if(relative_path MATCHES "^(include/engine/sdk|src/(engine|bb|ck2_bridge|flow))/")
+        continue()
+    endif()
+    file(STRINGS "${candidate}" sdk_includes
+        REGEX "^[ \t]*#[ \t]*include[ \t]*\"([^\"]*/)?engine/sdk/")
+    foreach(line IN LISTS sdk_includes)
+        string(APPEND sdk_boundary_violations "  ${relative_path}: ${line}\n")
+    endforeach()
+endforeach()
+if(sdk_boundary_violations)
+    message(FATAL_ERROR
+        "Engine SDK header boundary regression:\n${sdk_boundary_violations}"
+        "Only include/engine/sdk/, src/engine/, src/bb/, src/ck2_bridge/, and src/flow/ may include engine/sdk/ headers.\n")
+endif()
 file(GLOB pack_dirs LIST_DIRECTORIES true "${SOURCE_DIR}/src/bb/*")
 set(packs "")
 foreach(pack_dir IN LISTS pack_dirs)

@@ -29,7 +29,7 @@
 #include "render/view/view.h"
 #include "render/visibility/visibility.h"
 #include "services/operations/operations.h"
-#include "engine/nmo_engine_toolbox.h"
+#include "engine/sdk/nmo_engine_toolbox.h"
 
 /* Engine hooks run by their explicit eng_engine_hooks_t::order (input, sound, then MIDI;
    and forget_object, objects_loaded, post_copy in their declared stage order), independent of
