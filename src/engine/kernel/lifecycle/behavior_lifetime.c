@@ -36,8 +36,12 @@ void eng_retire_behavior(nmo_engine_t *engine, int32_t index)
     for (size_t i = 0; i < engine->ios.count; i++) {
         eng_io_t *io = &engine->ios.data[i];
         if (io->node != index) continue;
+        uint32_t first_link = io->first_link;
         io->active = false;
         io->node = -1;
+        io->first_link = 0u;
+        io->link_count = 0u;
+        eng_free_indexes(engine, first_link);
         for (size_t k = 0; k < engine->links.count; k++) {
             eng_link_t *link = &engine->links.data[k];
             if (link->source == (int32_t)i || link->target == (int32_t)i) {
@@ -59,6 +63,19 @@ void eng_retire_behavior(nmo_engine_t *engine, int32_t index)
         graph->delayed_count = kept;
     }
     eng_node_t *node = &engine->nodes.data[index];
+    eng_free_indexes(engine, node->first_input);
+    eng_free_indexes(engine, node->first_output);
+    eng_free_indexes(engine, node->first_pin);
+    eng_free_indexes(engine, node->first_pout);
+    eng_free_indexes(engine, node->first_local);
+    eng_free_indexes(engine, node->first_child);
+    eng_free_indexes(engine, node->first_stack);
+    eng_free_indexes(engine, node->first_delayed);
+    node->first_input = node->first_output = node->first_pin = node->first_pout = 0u;
+    node->first_local = node->first_child = node->first_stack = node->first_delayed = 0u;
+    node->input_count = node->output_count = node->pin_count = node->pout_count = 0u;
+    node->local_count = node->child_count = node->stack_count = node->delayed_count = 0u;
+    node->delayed_capacity = 0u;
     node->flags &= ~(uint32_t)(CKBEHAVIOR_ACTIVE | CKBEHAVIOR_WAITSFORMESSAGE | ENG_NEXT_FRAME_FLAGS);
     node->in_stack = false;
     node->scene_active = false;

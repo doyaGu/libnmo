@@ -39,14 +39,16 @@ bool eng_block_append_io(nmo_engine_block_t *block, bool output, const char *nam
     if (next == UINT32_MAX) return false;
     nmo_object_id_t id = eng_create_runtime_object(engine, NMO_CID_BEHAVIORIO, name);
     if (id == 0) {
-        engine->indexes.count = next;
+        eng_free_indexes(engine, next);
         return false;
     }
     int32_t index = (int32_t)engine->ios.count++;
     engine->ios.data[index] = (eng_io_t){.id = id, .node = block->node, .is_output = output};
     (void)eng_map_put(&engine->io_map, id, index); /* its slot was reserved above */
     engine->indexes.data[next + (*count)++] = index;
+    uint32_t old_first = *first;
     *first = next;
+    eng_free_indexes(engine, old_first);
     return true;
 }
 
@@ -78,7 +80,7 @@ bool nmo_engine_block_replace_outputs(nmo_engine_block_t *block, uint32_t count,
         nmo_object_id_t id = eng_create_runtime_object(engine, NMO_CID_BEHAVIORIO, name);
         if (id == 0) {
             while (i != 0) discard_staged_object(engine, engine->ios.data[base + --i].id);
-            engine->indexes.count = first;
+            eng_free_indexes(engine, first);
             return false;
         }
         engine->ios.data[base + i] = (eng_io_t){.id = id, .node = block->node, .is_output = true};
@@ -89,8 +91,10 @@ bool nmo_engine_block_replace_outputs(nmo_engine_block_t *block, uint32_t count,
         (void)eng_map_put(&engine->io_map, engine->ios.data[base + i].id, (int32_t)(base + i));
     }
     engine->ios.count = base + count;
+    uint32_t old_first = node->first_output;
     node->first_output = first;
     node->output_count = count;
+    eng_free_indexes(engine, old_first);
     return true;
 }
 
@@ -198,6 +202,16 @@ static void unlink_dead_delays(nmo_engine_t *engine)
 
 void eng_retire_graph_object(nmo_engine_t *engine, nmo_object_id_t id, uint32_t class_id)
 {
+    if (class_id == NMO_CID_PARAMETEROUT || class_id == NMO_CID_PARAMETERLOCAL || class_id == NMO_CID_PARAMETER) {
+        int32_t p = eng_map_get(&engine->param_map, id);
+        if (p >= 0) {
+            uint32_t first = engine->params.data[p].first_destination;
+            engine->params.data[p].first_destination = 0u;
+            engine->params.data[p].destination_count = 0u;
+            eng_free_indexes(engine, first);
+        }
+        return;
+    }
     if (class_id == NMO_CID_BEHAVIORLINK) {
         for (size_t i = 0; i < engine->links.count; i++) {
             eng_link_t *link = &engine->links.data[i];
@@ -221,8 +235,12 @@ void eng_retire_graph_object(nmo_engine_t *engine, nmo_object_id_t id, uint32_t 
             break;
         }
     }
+    uint32_t first_link = io->first_link;
     io->active = false;
     io->node = -1;
+    io->first_link = 0u;
+    io->link_count = 0u;
+    eng_free_indexes(engine, first_link);
     for (size_t i = 0; i < engine->links.count; i++) {
         eng_link_t *link = &engine->links.data[i];
         if (link->source == index || link->target == index) retire_link(link);
@@ -265,12 +283,16 @@ bool eng_block_insert_parameter(nmo_engine_block_t *block, eng_param_kind_t kind
 
     eng_param_t val = {.kind = kind, .type = type, .type_desc = desc,
                        .source = -1, .owner_node = block->node, .operation = -1};
-    if (kind != ENG_PARAM_INPUT && !eng_param_resize(engine, &val, desc->size)) return false;
+    if (kind != ENG_PARAM_INPUT && !eng_param_resize(engine, &val, desc->size)) {
+        eng_free_indexes(engine, next);
+        return false;
+    }
     val.id = eng_create_runtime_object(engine, class_id, name);
     eng_param_t *slot = NULL;
     if (val.id == 0 || !ENG_RUNTIME_PUSH(engine, engine->params, slot)) {
         eng_param_release_data(engine, &val);
         if (val.id != 0) engine->lifecycle->destroy_object_now(engine, val.id);
+        eng_free_indexes(engine, next);
         return false;
     }
     int32_t index = (int32_t)(engine->params.count - 1u);
@@ -278,6 +300,7 @@ bool eng_block_insert_parameter(nmo_engine_block_t *block, eng_param_kind_t kind
         engine->params.count--;
         eng_param_release_data(engine, &val);
         engine->lifecycle->destroy_object_now(engine, val.id);
+        eng_free_indexes(engine, next);
         return false;
     }
     *slot = val;
@@ -285,7 +308,9 @@ bool eng_block_insert_parameter(nmo_engine_block_t *block, eng_param_kind_t kind
     memmove(&list[pos + 1], &list[pos], (*count - pos) * sizeof(*list));
     list[pos] = index;
     (*count)++;
+    uint32_t old_first = *first;
     *first = next;
+    eng_free_indexes(engine, old_first);
     return true;
 }
 
@@ -319,6 +344,10 @@ void eng_block_remove_parameter(nmo_engine_block_t *block, eng_param_kind_t kind
         if (op->out == index) op->out = -1;
     }
     eng_param_t *param = &engine->params.data[index];
+    uint32_t first_dest = param->first_destination;
+    param->first_destination = 0u;
+    param->destination_count = 0u;
+    eng_free_indexes(engine, first_dest);
     engine->lifecycle->destroy_object_now(engine, param->id);
     eng_map_put(&engine->param_map, param->id, -1);
     eng_storage_free(engine->world_allocator, param->runtime_name);
@@ -364,7 +393,7 @@ bool nmo_engine_block_replace_input_tail(nmo_engine_block_t *block, uint32_t pre
         nmo_object_id_t id = desc != NULL ? eng_create_runtime_object(engine, NMO_CID_PARAMETERIN, name) : 0;
         if (id == 0) {
             while (i != 0) discard_staged_object(engine, engine->params.data[base + --i].id);
-            engine->indexes.count = first;
+            eng_free_indexes(engine, first);
             return false;
         }
         engine->params.data[base + i] = (eng_param_t){.id = id, .kind = ENG_PARAM_INPUT,
@@ -378,8 +407,10 @@ bool nmo_engine_block_replace_input_tail(nmo_engine_block_t *block, uint32_t pre
         (void)eng_map_put(&engine->param_map, engine->params.data[base + i].id, (int32_t)(base + i));
     }
     engine->params.count = base + count;
+    uint32_t old_first = node->first_pin;
     node->first_pin = first;
     node->pin_count = prefix + count;
+    eng_free_indexes(engine, old_first);
     return true;
 }
 

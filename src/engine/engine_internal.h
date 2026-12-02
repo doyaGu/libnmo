@@ -56,6 +56,7 @@ struct nmo_engine {
     ENG_VEC(nmo_engine_param_delete_hooks_t) param_delete_hooks;
     ENG_VEC(eng_operation_t) operations;
     ENG_VEC(int32_t) indexes;
+    uint32_t free_index_bins[32];
     ENG_VEC(eng_block_entry_t) blocks;
     ENG_VEC(nmo_object_id_t) listed; /* objects in the behavior manager's list, by priority */
     ENG_VEC(int32_t) scratch_io; /* CheckIOsActivation's IO lists */

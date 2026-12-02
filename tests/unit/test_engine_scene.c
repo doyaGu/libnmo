@@ -2963,7 +2963,108 @@ TEST(engine_scene, start_and_reset_propagate_object_listing_oom)
     fixture_end(&f);
 }
 
+static void cycle_output_name(uint32_t index, char *buf, size_t cap)
+{
+    snprintf(buf, cap, "Out%u", index);
+}
+
+TEST(engine_scene, recycled_index_slices_hold_steady_watermark_across_edits)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+    f.region_capacity = 4u * 1024u * 1024u;
+#endif
+    nmo_guid_t guid = NMO_GUID(0x302561c4, 0x0d282980);
+    nmo_object_id_t blk_id = fixture_block(&f, guid, "PortRecycler");
+    nmo_object_id_t other_owner = fixture_create(&f, NMO_CID_3DENTITY, "AltOwner");
+    ASSERT_TRUE(blk_id != 0 && other_owner != 0);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, blk_id, 0), 0);
+    fixture_commit(&f, NULL);
+
+    nmo_engine_block_desc_t desc = {guid, "PortRecycler", finish_function, NULL, NULL};
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &desc));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+
+    int32_t node_idx = eng_map_get(&f.engine->node_map, blk_id);
+    int32_t script_idx = eng_map_get(&f.engine->node_map, f.script_id);
+    ASSERT_TRUE(node_idx >= 0 && script_idx >= 0);
+    nmo_engine_block_t block = {f.engine, node_idx};
+
+    const char *one_in[] = {"In0"};
+    const char *two_in[] = {"In0", "In1"};
+    const char *one_out[] = {"Out0"};
+    const char *two_out[] = {"Out0", "Out1"};
+    nmo_engine_block_output_parameter_t metrics[2] = {
+        {.name = "M0", .type = CKPGUID_INT},
+        {.name = "M1", .type = CKPGUID_FLOAT},
+    };
+
+    /* Warm up delayed-link growth, port replacements, and script attachment migrations */
+    for (int i = 0; i < 40; i++) {
+        ASSERT_TRUE(eng_append_delayed_link(f.engine, &f.engine->nodes.data[script_idx], 0));
+    }
+    for (int round = 0; round < 30; round++) {
+        ASSERT_TRUE(nmo_engine_block_replace_ports(
+            &block,
+            (round & 1) ? one_in : two_in, (round & 1) ? 1u : 2u, (uint32_t)nmo_engine_block_input_count(&block),
+            (round & 1) ? one_out : two_out, (round & 1) ? 1u : 2u, (uint32_t)nmo_engine_block_output_count(&block),
+            (round & 1) ? NULL : metrics, (round & 1) ? 0u : 2u,
+            (uint32_t)nmo_engine_block_output_parameter_count(&block)));
+        ASSERT_TRUE(nmo_engine_block_replace_outputs(&block, (round & 1) ? 3u : 1u, cycle_output_name));
+        ASSERT_TRUE(eng_attach_script(f.engine, f.script_id, (round & 1) ? f.owner_id : other_owner));
+    }
+
+    size_t warmup_count = f.engine->indexes.count;
+
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_region_image_t *snap = nmo_region_image_create(f.engine->runtime_region);
+    ASSERT_NOT_NULL(snap);
+#endif
+
+    for (int round = 0; round < 40; round++) {
+        ASSERT_TRUE(nmo_engine_block_replace_ports(
+            &block,
+            (round & 1) ? one_in : two_in, (round & 1) ? 1u : 2u, (uint32_t)nmo_engine_block_input_count(&block),
+            (round & 1) ? one_out : two_out, (round & 1) ? 1u : 2u, (uint32_t)nmo_engine_block_output_count(&block),
+            (round & 1) ? NULL : metrics, (round & 1) ? 0u : 2u,
+            (uint32_t)nmo_engine_block_output_parameter_count(&block)));
+        ASSERT_TRUE(nmo_engine_block_replace_outputs(&block, (round & 1) ? 3u : 1u, cycle_output_name));
+        ASSERT_TRUE(eng_attach_script(f.engine, f.script_id, (round & 1) ? f.owner_id : other_owner));
+    }
+    ASSERT_EQ(warmup_count, f.engine->indexes.count);
+
+    /* Recycling slices freed during earlier growth reuses bins instead of bumping indexes.count */
+    uint32_t s1 = eng_alloc_indexes(f.engine, 2);
+    uint32_t s2 = eng_alloc_indexes(f.engine, 8);
+    ASSERT_TRUE(s1 != UINT32_MAX && s2 != UINT32_MAX);
+    ASSERT_EQ(warmup_count, f.engine->indexes.count);
+    eng_free_indexes(f.engine, s1);
+    eng_free_indexes(f.engine, s2);
+    ASSERT_TRUE(nmo_engine_block_replace_outputs(&block, 1u, cycle_output_name));
+    uint32_t s3 = eng_alloc_indexes(f.engine, 4);
+    ASSERT_TRUE(s3 != UINT32_MAX);
+    ASSERT_EQ(warmup_count, f.engine->indexes.count);
+    eng_free_indexes(f.engine, s3);
+
+#ifdef NMO_HAS_CHECKPOINTS
+    ASSERT_EQ(NMO_OK, nmo_memory_region_restore(f.engine->runtime_region, snap));
+    ASSERT_EQ(warmup_count, f.engine->indexes.count);
+    nmo_region_image_destroy(snap);
+#endif
+
+    /* Tail slice allocation followed by free trims engine->indexes.count back cleanly */
+    uint32_t tail = eng_alloc_indexes(f.engine, 64);
+    ASSERT_TRUE(tail != UINT32_MAX);
+    ASSERT_TRUE(f.engine->indexes.count > warmup_count);
+    eng_free_indexes(f.engine, tail);
+    ASSERT_EQ(warmup_count, f.engine->indexes.count);
+
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_scene, recycled_index_slices_hold_steady_watermark_across_edits);
     REGISTER_TEST(engine_scene, start_and_reset_propagate_object_listing_oom);
 #ifdef NMO_HAS_CHECKPOINTS
     REGISTER_TEST(engine_scene, checkpoints_restore_nested_behavior_saves_and_scene_initial_conditions);

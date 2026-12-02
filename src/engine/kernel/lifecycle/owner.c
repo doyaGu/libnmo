@@ -151,11 +151,14 @@ bool eng_install_copied_scripts(nmo_engine_t *engine, nmo_object_id_t owner,
         if (count == 0) return true;
         script_destination_t dest;
         if (!prepare_destination(engine, owner, &dest)) return false;
+        eng_free_indexes(engine, dest.first);
         object = eng_beobject_find(engine, owner);
         object->active = false;
     }
+    uint32_t old_first = object->first_script;
     object->first_script = first;
     object->script_count = count;
+    eng_free_indexes(engine, old_first);
     return true;
 }
 
@@ -186,14 +189,19 @@ static bool add_script(nmo_engine_t *engine, int32_t script, nmo_object_id_t own
     if (eng_set_behavior_owner(engine, script, owner_id) != NMO_ENGINE_BR_OK) {
         /* AddScript retries restoring the tree even if SetOwner already tried. */
         eng_set_behavior_owner(engine, script, previous_owner);
+        eng_free_indexes(engine, dest.first);
         return false;
     }
     /* A callback can have added another script to the same owner. */
     eng_object_t *object = eng_beobject_find(engine, dest.owner_id);
-    if (object->script_count >= dest.capacity &&
-        !prepare_destination(engine, owner_id, &dest)) {
-        abort_script_attach(engine, script, previous_owner);
-        return false;
+    if (object->script_count >= dest.capacity) {
+        uint32_t stale_dest = dest.first;
+        if (!prepare_destination(engine, owner_id, &dest)) {
+            eng_free_indexes(engine, stale_dest);
+            abort_script_attach(engine, script, previous_owner);
+            return false;
+        }
+        eng_free_indexes(engine, stale_dest);
     }
     object = eng_beobject_find(engine, dest.owner_id);
     uint32_t first = dest.first, count = object->script_count;
@@ -201,8 +209,10 @@ static bool add_script(nmo_engine_t *engine, int32_t script, nmo_object_id_t own
         memcpy(&engine->indexes.data[first], &engine->indexes.data[object->first_script], count * sizeof(int32_t));
     }
     engine->indexes.data[first + count] = script;
+    uint32_t old_first = object->first_script;
     object->first_script = first;
     object->script_count = count + 1u;
+    eng_free_indexes(engine, old_first);
     /* CKBeObject::AddScript sorts the whole array; equal priorities stay in order. */
     for (uint32_t s = 1; s <= count; s++) {
         int32_t moving = engine->indexes.data[first + s];
@@ -284,6 +294,8 @@ static bool migrate_script(nmo_engine_t *engine, nmo_object_id_t script_id, nmo_
         /* Attach Script attempts AddScript even when the separate RemoveScript failed. */
         if (can_add && (removed || (copied && !already_listed))) {
             added = add_script(engine, script, owner_id, dest);
+        } else {
+            eng_free_indexes(engine, dest.first);
         }
     }
     end_owner_change(engine, root);

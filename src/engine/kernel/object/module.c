@@ -412,9 +412,13 @@ static void beobject_add(void *user, nmo_world_t *world, nmo_object_id_t id, voi
 static void beobject_remove(void *user, nmo_world_t *world, nmo_object_id_t id, void *data)
 {
     (void)world;
-    (void)data;
     nmo_engine_t *engine = (nmo_engine_t *)user;
     if (engine->ending) return;
+    eng_object_t *object = (eng_object_t *)data;
+    uint32_t first_script = object->first_script;
+    object->first_script = 0u;
+    object->script_count = 0u;
+    eng_free_indexes(engine, first_script);
     for (size_t k = 0; k < engine->listed.count; k++) {
         if (engine->listed.data[k] == id) {
             memmove(&engine->listed.data[k], &engine->listed.data[k + 1],

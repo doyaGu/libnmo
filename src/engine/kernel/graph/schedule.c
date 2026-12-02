@@ -179,8 +179,10 @@ bool eng_append_delayed_link(nmo_engine_t *engine, eng_node_t *graph, int32_t li
             memcpy(eng_index(engine, first), eng_index(engine, graph->first_delayed),
                    graph->delayed_count * sizeof(int32_t));
         }
+        uint32_t old_first = graph->first_delayed;
         graph->first_delayed = first;
         graph->delayed_capacity = capacity;
+        eng_free_indexes(engine, old_first);
     }
     *eng_index(engine, graph->first_delayed + graph->delayed_count++) = link;
     return true;

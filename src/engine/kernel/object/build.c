@@ -60,19 +60,52 @@ typedef struct eng_builder {
 /* Whether an ID of the document is one the build takes */
 #define B_IN(b, id) ((id) >= (b)->first && (id) <= (b)->last)
 
-/* Reserve `count` index slots set to -1; returns the first, or UINT32_MAX on OOM. */
+/* Reserve `count` index slots set to -1 (`bin` header stored at `first - 1`);
+   returns 0 for count == 0, or UINT32_MAX on OOM / overflow. */
 uint32_t eng_alloc_indexes(nmo_engine_t *engine, size_t count)
 {
-    size_t first = engine->indexes.count;
-    if (first >= UINT32_MAX || count > UINT32_MAX - first) return UINT32_MAX;
-    if (!ENG_RUNTIME_RESERVE(engine, engine->indexes, first + count)) {
+    if (count == 0) return 0u;
+    uint32_t bin = 0;
+    size_t slot_cap = 1u;
+    while (slot_cap < count) {
+        if (++bin >= 31u) return UINT32_MAX;
+        slot_cap <<= 1u;
+    }
+    if (engine->free_index_bins[bin] != 0u) {
+        uint32_t first = engine->free_index_bins[bin];
+        engine->free_index_bins[bin] = (uint32_t)engine->indexes.data[first];
+        for (size_t i = 0; i < slot_cap; i++) {
+            engine->indexes.data[first + i] = -1;
+        }
+        return first;
+    }
+    size_t base = engine->indexes.count;
+    if (base >= UINT32_MAX || 1u + slot_cap > (size_t)UINT32_MAX - base) return UINT32_MAX;
+    if (!ENG_RUNTIME_RESERVE(engine, engine->indexes, base + 1u + slot_cap)) {
         return UINT32_MAX;
     }
-    for (size_t i = 0; i < count; i++) {
+    engine->indexes.data[base] = (int32_t)bin;
+    uint32_t first = (uint32_t)(base + 1u);
+    for (size_t i = 0; i < slot_cap; i++) {
         engine->indexes.data[first + i] = -1;
     }
-    engine->indexes.count += count;
-    return (uint32_t)first;
+    engine->indexes.count = base + 1u + slot_cap;
+    return first;
+}
+
+void eng_free_indexes(nmo_engine_t *engine, uint32_t first)
+{
+    if (engine == NULL || engine->ending || first == 0u || first == UINT32_MAX) return;
+    if ((size_t)first > engine->indexes.count) return;
+    int32_t bin = engine->indexes.data[first - 1u];
+    if (bin < 0 || bin >= 31) return;
+    size_t slot_cap = (size_t)1u << (uint32_t)bin;
+    if ((size_t)first + slot_cap == engine->indexes.count) {
+        engine->indexes.count = (size_t)first - 1u;
+        return;
+    }
+    engine->indexes.data[first] = (int32_t)engine->free_index_bins[bin];
+    engine->free_index_bins[bin] = first;
 }
 
 /* ============================================================================

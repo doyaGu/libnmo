@@ -92,6 +92,7 @@ void eng_lifecycle_notify(nmo_engine_t *engine, uint32_t message);
 nmo_status_t eng_register_builtin_block(nmo_engine_t *engine,
                                         const nmo_engine_block_desc_t *desc);
 uint32_t eng_alloc_indexes(nmo_engine_t *engine, size_t count);
+void eng_free_indexes(nmo_engine_t *engine, uint32_t first);
 bool eng_block_append_io(nmo_engine_block_t *block, bool output, const char *name);
 void eng_block_remove_io(nmo_engine_block_t *block, bool output, uint32_t pos, bool destroy);
 void eng_retire_graph_object(nmo_engine_t *engine, nmo_object_id_t id, uint32_t class_id);
