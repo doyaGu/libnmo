@@ -6,6 +6,9 @@
 set(NMO_PROJECT_SOURCES
     project_executor.c
     project_plan.c
+    project_plan_assets.c
+    project_plan_objects.c
+    project_plan_scripts.c
     scene_authoring.c
     asset_authoring.c
     script_authoring.c
