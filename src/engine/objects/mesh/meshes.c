@@ -49,7 +49,7 @@ typedef struct eng_mesh_view_cache {
 } eng_mesh_view_cache_t;
 
 typedef struct eng_meshes {
-    ENG_VEC(eng_mesh_handle_t) handles;
+    nmo_component_id_t handle_cid;
     uint32_t version; /* the last version a changed mesh took */
     eng_mesh_view_cache_t *views; /* C-heap read-only view cache, outside runtime_region */
 } eng_meshes_t;
@@ -193,16 +193,20 @@ const nmo_mesh_state_t *eng_mesh_state(const nmo_engine_t *engine, nmo_object_id
     return (const nmo_mesh_state_t *)nmo_world_get(engine->world, mesh, NMO_CID_MESH);
 }
 
+static void mesh_handle_remove(void *user, nmo_world_t *world, nmo_object_id_t id, void *data)
+{
+    (void)user;
+    (void)world;
+    (void)id;
+    eng_release_mesh_handle((eng_mesh_handle_t *)data);
+}
+
 eng_mesh_handle_t *eng_mesh_handle_find(const nmo_engine_t *engine, nmo_object_id_t mesh)
 {
     const eng_meshes_t *meshes = meshes_state(engine);
-    if (meshes == NULL) return NULL;
-    for (size_t i = 0; i < meshes->handles.count; i++) {
-        if (meshes->handles.data[i].mesh == mesh) {
-            return &meshes->handles.data[i];
-        }
-    }
-    return NULL;
+    return meshes != NULL && meshes->handle_cid != 0 && mesh != 0
+        ? (eng_mesh_handle_t *)nmo_world_get(engine->world, mesh, meshes->handle_cid)
+        : NULL;
 }
 
 /* The index of the mesh layer's field `name`, for nmo_world_buffer_mut() */
@@ -231,9 +235,11 @@ static eng_mesh_handle_t *eng_make_mesh_handle(nmo_engine_t *engine, nmo_object_
 {
     eng_meshes_t *meshes = meshes_state(engine);
     nmo_vertex_t *vertices = state->vertex_count > 0 ? mesh_vertices_mut(engine, mesh) : NULL;
-    eng_mesh_handle_t *copy = NULL;
-    if (meshes == NULL || (state->vertex_count > 0 && vertices == NULL) ||
-        !ENG_RUNTIME_PUSH(engine, meshes->handles, copy)) {
+    if (meshes == NULL || meshes->handle_cid == 0 || (state->vertex_count > 0 && vertices == NULL)) {
+        return NULL;
+    }
+    eng_mesh_handle_t *copy = nmo_world_sparse_ensure(engine->world, mesh, meshes->handle_cid);
+    if (copy == NULL) {
         return NULL;
     }
     state = eng_mesh_state(engine, mesh);
@@ -1282,17 +1288,22 @@ static nmo_status_t meshes_copy_values(nmo_engine_t *engine, nmo_object_id_t ori
 
 static void meshes_init(nmo_engine_t *engine, void *manager_state)
 {
-    (void)engine;
     eng_meshes_t *meshes = (eng_meshes_t *)manager_state;
+    const nmo_component_desc_t desc = {
+        .kind = NMO_COMPONENT_SPARSE,
+        .size = sizeof(eng_mesh_handle_t),
+        .align = _Alignof(eng_mesh_handle_t),
+        .hooks = {.remove = mesh_handle_remove},
+    };
+    (void)nmo_world_register_component(engine->world, &desc, &meshes->handle_cid);
     meshes->views = (eng_mesh_view_cache_t *)calloc(1, sizeof(eng_mesh_view_cache_t));
 }
 
 static void free_meshes(nmo_engine_t *engine, void *manager_state)
 {
+    (void)engine;
     eng_meshes_t *meshes = (eng_meshes_t *)manager_state;
     if (meshes == NULL) return;
-    for (size_t i = 0; i < meshes->handles.count; i++) eng_release_mesh_handle(&meshes->handles.data[i]);
-    eng_storage_free(engine->world_allocator, meshes->handles.data);
     if (meshes->views != NULL) {
         for (size_t i = 0; i < meshes->views->count; i++) {
             free(meshes->views->entries[i].vertices);
