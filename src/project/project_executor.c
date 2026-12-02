@@ -19,97 +19,112 @@
 #include <string.h>
 #include "../platform/platform.h"
 
-static char *project_executor_strdup(const char *src)
+static nmo_allocator_t *project_report_allocator(
+    const nmo_project_report_t *report,
+    nmo_allocator_t *fallback)
+{
+    if (report && report->allocator) {
+        return report->allocator;
+    }
+    *fallback = nmo_allocator_default();
+    return fallback;
+}
+
+static char *project_executor_strdup(nmo_allocator_t *alloc, const char *src)
 {
     if (!src) {
         return NULL;
     }
-
-    size_t len = strlen(src);
-    char *copy = (char *)malloc(len + 1u);
-    if (!copy) {
-        return NULL;
-    }
-    memcpy(copy, src, len + 1u);
-    return copy;
+    return nmo_strdup(alloc, src);
 }
 
-static void *project_report_grow_array(void *ptr, size_t count, size_t elem_size,
-                                       size_t *out_next_count)
+static void *project_report_grow_array(
+    nmo_allocator_t *alloc,
+    void *ptr,
+    size_t count,
+    size_t elem_size,
+    size_t *out_next_count)
 {
     size_t next_count = 0u;
     if (!nmo_array_checked_count(count, 1u, elem_size, &next_count)) {
         return NULL;
     }
-    void *next = realloc(ptr, next_count * elem_size);
+    void *next = nmo_realloc_copy(
+        alloc, ptr, count * elem_size, next_count * elem_size, 0u);
     if (next != NULL) {
         *out_next_count = next_count;
     }
     return next;
 }
 
-static void project_report_name_list_dispose(nmo_project_report_name_list_t *list)
+static void project_report_name_list_dispose(
+    nmo_allocator_t *alloc,
+    nmo_project_report_name_list_t *list)
 {
     if (!list) {
         return;
     }
     for (size_t i = 0u; i < list->count; ++i) {
-        free(list->names[i]);
+        nmo_free(alloc, list->names[i]);
     }
-    free(list->names);
+    nmo_free(alloc, list->names);
     memset(list, 0, sizeof(*list));
 }
 
-static void project_report_diff_dispose(nmo_project_report_diff_t *diff)
+static void project_report_diff_dispose(
+    nmo_allocator_t *alloc,
+    nmo_project_report_diff_t *diff)
 {
     if (!diff) {
         return;
     }
-    project_report_name_list_dispose(&diff->created);
+    project_report_name_list_dispose(alloc, &diff->created);
 }
 
-static void project_report_evidence_dispose(nmo_project_report_evidence_t *evidence)
+static void project_report_evidence_dispose(
+    nmo_allocator_t *alloc,
+    nmo_project_report_evidence_t *evidence)
 {
     if (!evidence) {
         return;
     }
     for (size_t i = 0u; i < evidence->object_count; ++i) {
-        free(evidence->objects[i].name);
+        nmo_free(alloc, evidence->objects[i].name);
     }
-    free(evidence->objects);
+    nmo_free(alloc, evidence->objects);
     for (size_t i = 0u; i < evidence->asset_binding_count; ++i) {
-        free(evidence->asset_bindings[i].owner_name);
-        free(evidence->asset_bindings[i].asset_name);
-        free(evidence->asset_bindings[i].kind);
+        nmo_free(alloc, evidence->asset_bindings[i].owner_name);
+        nmo_free(alloc, evidence->asset_bindings[i].asset_name);
+        nmo_free(alloc, evidence->asset_bindings[i].kind);
     }
-    free(evidence->asset_bindings);
+    nmo_free(alloc, evidence->asset_bindings);
     for (size_t i = 0u; i < evidence->material_texture_slot_count; ++i) {
-        free(evidence->material_texture_slots[i].material_name);
-        free(evidence->material_texture_slots[i].texture_name);
-        free(evidence->material_texture_slots[i].source_path);
+        nmo_free(alloc, evidence->material_texture_slots[i].material_name);
+        nmo_free(alloc, evidence->material_texture_slots[i].texture_name);
+        nmo_free(alloc, evidence->material_texture_slots[i].source_path);
     }
-    free(evidence->material_texture_slots);
+    nmo_free(alloc, evidence->material_texture_slots);
     for (size_t i = 0u; i < evidence->material_channel_count; ++i) {
-        free(evidence->material_channels[i].material_name);
+        nmo_free(alloc, evidence->material_channels[i].material_name);
     }
-    free(evidence->material_channels);
+    nmo_free(alloc, evidence->material_channels);
     for (size_t i = 0u; i < evidence->script_count; ++i) {
-        free(evidence->scripts[i].name);
+        nmo_free(alloc, evidence->scripts[i].name);
     }
-    free(evidence->scripts);
+    nmo_free(alloc, evidence->scripts);
     for (size_t i = 0u; i < evidence->sound_binding_count; ++i) {
-        free(evidence->sound_bindings[i].name);
-        free(evidence->sound_bindings[i].file);
-        free(evidence->sound_bindings[i].attached_object_name);
+        nmo_free(alloc, evidence->sound_bindings[i].name);
+        nmo_free(alloc, evidence->sound_bindings[i].file);
+        nmo_free(alloc, evidence->sound_bindings[i].attached_object_name);
     }
-    free(evidence->sound_bindings);
+    nmo_free(alloc, evidence->sound_bindings);
     for (size_t i = 0u; i < evidence->animation_binding_count; ++i) {
-        free(evidence->animation_bindings[i].name);
-        free(evidence->animation_bindings[i].target_name);
-        free(evidence->animation_bindings[i].controllers);
-        free(evidence->animation_bindings[i].morph_keys);
+        nmo_free(alloc, evidence->animation_bindings[i].name);
+        nmo_free(alloc, evidence->animation_bindings[i].target_name);
+        nmo_free(alloc, evidence->animation_bindings[i].controllers);
+        nmo_free(alloc, evidence->animation_bindings[i].morph_keys);
     }
-    free(evidence->animation_bindings);
+    nmo_free(alloc, evidence->animation_bindings);
     memset(evidence, 0, sizeof(*evidence));
 }
 
@@ -488,25 +503,28 @@ static void project_report_dispose_diffs(nmo_project_report_t *report)
     if (!report) {
         return;
     }
-    project_report_diff_dispose(&report->document_diff);
-    project_report_diff_dispose(&report->scene_diff);
-    project_report_diff_dispose(&report->object_diff);
-    project_report_diff_dispose(&report->asset_diff);
-    project_report_diff_dispose(&report->script_diff);
-    project_report_diff_dispose(&report->group_diff);
-    project_report_diff_dispose(&report->manager_diff);
+    nmo_allocator_t fallback;
+    nmo_allocator_t *alloc = project_report_allocator(report, &fallback);
+    project_report_diff_dispose(alloc, &report->document_diff);
+    project_report_diff_dispose(alloc, &report->scene_diff);
+    project_report_diff_dispose(alloc, &report->object_diff);
+    project_report_diff_dispose(alloc, &report->asset_diff);
+    project_report_diff_dispose(alloc, &report->script_diff);
+    project_report_diff_dispose(alloc, &report->group_diff);
+    project_report_diff_dispose(alloc, &report->manager_diff);
 }
 
 static nmo_status_t project_report_add_created(
+    nmo_allocator_t *alloc,
     nmo_project_report_diff_t *diff,
     const char *name)
 {
-    if (!diff || !name) {
+    if (!alloc || !diff || !name) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
                          "report diff and created name are required");
     }
 
-    char *copy = project_executor_strdup(name);
+    char *copy = project_executor_strdup(alloc, name);
     if (!copy) {
         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                          "failed to allocate project report name");
@@ -514,9 +532,9 @@ static nmo_status_t project_report_add_created(
 
     size_t next_count = 0u;
     char **next_names = (char **)project_report_grow_array(
-        diff->created.names, diff->created.count, sizeof(*next_names), &next_count);
+        alloc, diff->created.names, diff->created.count, sizeof(*next_names), &next_count);
     if (!next_names) {
-        free(copy);
+        nmo_free(alloc, copy);
         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                          "failed to allocate project report names");
     }
@@ -595,18 +613,19 @@ static nmo_status_t project_report_format_external_texture_name(
 }
 
 static nmo_status_t project_report_add_object_evidence(
+    nmo_allocator_t *alloc,
     nmo_project_report_evidence_t *evidence,
     uint32_t plan_handle,
     nmo_object_id_t object_id,
     nmo_class_id_t class_id,
     const char *name)
 {
-    if (!evidence || !name) {
+    if (!alloc || !evidence || !name) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
                          "object evidence and name are required");
     }
 
-    char *name_copy = project_executor_strdup(name);
+    char *name_copy = project_executor_strdup(alloc, name);
     if (!name_copy) {
         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                          "failed to allocate object evidence name");
@@ -615,9 +634,9 @@ static nmo_status_t project_report_add_object_evidence(
     size_t next_count = 0u;
     nmo_project_report_object_evidence_t *next_objects =
         (nmo_project_report_object_evidence_t *)project_report_grow_array(
-            evidence->objects, evidence->object_count, sizeof(*next_objects), &next_count);
+            alloc, evidence->objects, evidence->object_count, sizeof(*next_objects), &next_count);
     if (!next_objects) {
-        free(name_copy);
+        nmo_free(alloc, name_copy);
         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                          "failed to allocate object evidence");
     }
@@ -634,23 +653,24 @@ static nmo_status_t project_report_add_object_evidence(
 }
 
 static nmo_status_t project_report_add_asset_binding_evidence(
+    nmo_allocator_t *alloc,
     nmo_project_report_evidence_t *evidence,
     const char *owner_name,
     const char *asset_name,
     const char *kind)
 {
-    if (!evidence || !owner_name || !asset_name || !kind) {
+    if (!alloc || !evidence || !owner_name || !asset_name || !kind) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
                          "asset binding evidence fields are required");
     }
 
-    char *owner_copy = project_executor_strdup(owner_name);
-    char *asset_copy = project_executor_strdup(asset_name);
-    char *kind_copy = project_executor_strdup(kind);
+    char *owner_copy = project_executor_strdup(alloc, owner_name);
+    char *asset_copy = project_executor_strdup(alloc, asset_name);
+    char *kind_copy = project_executor_strdup(alloc, kind);
     if (!owner_copy || !asset_copy || !kind_copy) {
-        free(owner_copy);
-        free(asset_copy);
-        free(kind_copy);
+        nmo_free(alloc, owner_copy);
+        nmo_free(alloc, asset_copy);
+        nmo_free(alloc, kind_copy);
         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                          "failed to allocate asset binding evidence");
     }
@@ -658,14 +678,15 @@ static nmo_status_t project_report_add_asset_binding_evidence(
     size_t next_count = 0u;
     nmo_project_report_asset_binding_evidence_t *next_bindings =
         (nmo_project_report_asset_binding_evidence_t *)project_report_grow_array(
+            alloc,
             evidence->asset_bindings,
             evidence->asset_binding_count,
             sizeof(*next_bindings),
             &next_count);
     if (!next_bindings) {
-        free(owner_copy);
-        free(asset_copy);
-        free(kind_copy);
+        nmo_free(alloc, owner_copy);
+        nmo_free(alloc, asset_copy);
+        nmo_free(alloc, kind_copy);
         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                          "failed to allocate asset binding evidence");
     }
@@ -681,24 +702,25 @@ static nmo_status_t project_report_add_asset_binding_evidence(
 }
 
 static nmo_status_t project_report_add_material_texture_slot_evidence(
+    nmo_allocator_t *alloc,
     nmo_project_report_evidence_t *evidence,
     const char *material_name,
     uint32_t slot,
     const char *texture_name,
     const char *source_path)
 {
-    if (!evidence || !material_name || !texture_name) {
+    if (!alloc || !evidence || !material_name || !texture_name) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
                          "material texture slot evidence fields are required");
     }
 
-    char *material_copy = project_executor_strdup(material_name);
-    char *texture_copy = project_executor_strdup(texture_name);
-    char *source_copy = source_path ? project_executor_strdup(source_path) : NULL;
+    char *material_copy = project_executor_strdup(alloc, material_name);
+    char *texture_copy = project_executor_strdup(alloc, texture_name);
+    char *source_copy = source_path ? project_executor_strdup(alloc, source_path) : NULL;
     if (!material_copy || !texture_copy || (source_path && !source_copy)) {
-        free(material_copy);
-        free(texture_copy);
-        free(source_copy);
+        nmo_free(alloc, material_copy);
+        nmo_free(alloc, texture_copy);
+        nmo_free(alloc, source_copy);
         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                          "failed to allocate material texture slot evidence");
     }
@@ -706,14 +728,15 @@ static nmo_status_t project_report_add_material_texture_slot_evidence(
     size_t next_count = 0u;
     nmo_project_report_material_texture_slot_evidence_t *next_slots =
         (nmo_project_report_material_texture_slot_evidence_t *)project_report_grow_array(
+            alloc,
             evidence->material_texture_slots,
             evidence->material_texture_slot_count,
             sizeof(*next_slots),
             &next_count);
     if (!next_slots) {
-        free(material_copy);
-        free(texture_copy);
-        free(source_copy);
+        nmo_free(alloc, material_copy);
+        nmo_free(alloc, texture_copy);
+        nmo_free(alloc, source_copy);
         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                          "failed to allocate material texture slot evidence");
     }
@@ -730,6 +753,7 @@ static nmo_status_t project_report_add_material_texture_slot_evidence(
 }
 
 static nmo_status_t project_report_add_material_channel_evidence(
+    nmo_allocator_t *alloc,
     nmo_project_report_evidence_t *evidence,
     const char *material_name,
     bool has_diffuse,
@@ -738,12 +762,12 @@ static nmo_status_t project_report_add_material_channel_evidence(
     bool has_emissive,
     bool has_specular_power)
 {
-    if (!evidence || !material_name) {
+    if (!alloc || !evidence || !material_name) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
                          "material channel evidence fields are required");
     }
 
-    char *material_copy = project_executor_strdup(material_name);
+    char *material_copy = project_executor_strdup(alloc, material_name);
     if (!material_copy) {
         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                          "failed to allocate material channel evidence");
@@ -752,12 +776,13 @@ static nmo_status_t project_report_add_material_channel_evidence(
     size_t next_count = 0u;
     nmo_project_report_material_channel_evidence_t *next_channels =
         (nmo_project_report_material_channel_evidence_t *)project_report_grow_array(
+            alloc,
             evidence->material_channels,
             evidence->material_channel_count,
             sizeof(*next_channels),
             &next_count);
     if (!next_channels) {
-        free(material_copy);
+        nmo_free(alloc, material_copy);
         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                          "failed to allocate material channel evidence");
     }
@@ -776,17 +801,18 @@ static nmo_status_t project_report_add_material_channel_evidence(
 }
 
 static nmo_status_t project_report_add_script_evidence(
+    nmo_allocator_t *alloc,
     nmo_project_report_evidence_t *evidence,
     const char *name,
     size_t step_count,
     bool validation_ok)
 {
-    if (!evidence || !name) {
+    if (!alloc || !evidence || !name) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
                          "script evidence and name are required");
     }
 
-    char *name_copy = project_executor_strdup(name);
+    char *name_copy = project_executor_strdup(alloc, name);
     if (!name_copy) {
         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                          "failed to allocate script evidence name");
@@ -795,12 +821,13 @@ static nmo_status_t project_report_add_script_evidence(
     size_t next_count = 0u;
     nmo_project_report_script_evidence_t *next_scripts =
         (nmo_project_report_script_evidence_t *)project_report_grow_array(
+            alloc,
             evidence->scripts,
             evidence->script_count,
             sizeof(*next_scripts),
             &next_count);
     if (!next_scripts) {
-        free(name_copy);
+        nmo_free(alloc, name_copy);
         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                          "failed to allocate script evidence");
     }
@@ -816,26 +843,27 @@ static nmo_status_t project_report_add_script_evidence(
 }
 
 static nmo_status_t project_report_add_sound_binding_evidence(
+    nmo_allocator_t *alloc,
     nmo_project_report_evidence_t *evidence,
     const char *name,
     const char *file,
     const char *attached_object_name)
 {
-    if (!evidence || !name) {
+    if (!alloc || !evidence || !name) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
                          "sound binding evidence fields are required");
     }
 
-    char *name_copy = project_executor_strdup(name);
-    char *file_copy = file ? project_executor_strdup(file) : NULL;
+    char *name_copy = project_executor_strdup(alloc, name);
+    char *file_copy = file ? project_executor_strdup(alloc, file) : NULL;
     char *attached_copy = attached_object_name
-        ? project_executor_strdup(attached_object_name)
+        ? project_executor_strdup(alloc, attached_object_name)
         : NULL;
     if (!name_copy || (file && !file_copy) ||
         (attached_object_name && !attached_copy)) {
-        free(name_copy);
-        free(file_copy);
-        free(attached_copy);
+        nmo_free(alloc, name_copy);
+        nmo_free(alloc, file_copy);
+        nmo_free(alloc, attached_copy);
         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                          "failed to allocate sound binding evidence");
     }
@@ -843,14 +871,15 @@ static nmo_status_t project_report_add_sound_binding_evidence(
     size_t next_count = 0u;
     nmo_project_report_sound_binding_evidence_t *next_bindings =
         (nmo_project_report_sound_binding_evidence_t *)project_report_grow_array(
+            alloc,
             evidence->sound_bindings,
             evidence->sound_binding_count,
             sizeof(*next_bindings),
             &next_count);
     if (!next_bindings) {
-        free(name_copy);
-        free(file_copy);
-        free(attached_copy);
+        nmo_free(alloc, name_copy);
+        nmo_free(alloc, file_copy);
+        nmo_free(alloc, attached_copy);
         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                          "failed to allocate sound binding evidence");
     }
@@ -866,6 +895,7 @@ static nmo_status_t project_report_add_sound_binding_evidence(
 }
 
 static nmo_status_t project_report_add_animation_binding_evidence(
+    nmo_allocator_t *alloc,
     nmo_project_report_evidence_t *evidence,
     const char *name,
     const char *target_name,
@@ -877,30 +907,32 @@ static nmo_status_t project_report_add_animation_binding_evidence(
     const nmo_objanim_morph_key_t *morph_keys,
     size_t morph_key_count)
 {
-    if (!evidence || !name || !target_name) {
+    if (!alloc || !evidence || !name || !target_name) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
                          "animation binding evidence fields are required");
     }
 
-    char *name_copy = project_executor_strdup(name);
-    char *target_copy = project_executor_strdup(target_name);
+    char *name_copy = project_executor_strdup(alloc, name);
+    char *target_copy = project_executor_strdup(alloc, target_name);
     nmo_project_report_animation_controller_evidence_t *controller_copy = NULL;
     nmo_project_report_animation_morph_key_evidence_t *morph_key_copy = NULL;
     if (controller_count > 0u) {
         if (!controllers ||
             controller_count > SIZE_MAX / sizeof(*controller_copy)) {
-            free(name_copy);
-            free(target_copy);
+            nmo_free(alloc, name_copy);
+            nmo_free(alloc, target_copy);
             NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
                              "invalid animation controller evidence");
         }
         controller_copy =
-            (nmo_project_report_animation_controller_evidence_t *)calloc(
+            (nmo_project_report_animation_controller_evidence_t *)nmo_alloc_zeroed_array(
+                alloc,
                 controller_count,
-                sizeof(*controller_copy));
+                sizeof(*controller_copy),
+                0u);
         if (!controller_copy) {
-            free(name_copy);
-            free(target_copy);
+            nmo_free(alloc, name_copy);
+            nmo_free(alloc, target_copy);
             NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                              "failed to allocate animation controller evidence");
         }
@@ -912,20 +944,22 @@ static nmo_status_t project_report_add_animation_binding_evidence(
     if (morph_key_count > 0u) {
         if (!morph_keys ||
             morph_key_count > SIZE_MAX / sizeof(*morph_key_copy)) {
-            free(name_copy);
-            free(target_copy);
-            free(controller_copy);
+            nmo_free(alloc, name_copy);
+            nmo_free(alloc, target_copy);
+            nmo_free(alloc, controller_copy);
             NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
                              "invalid animation morph key evidence");
         }
         morph_key_copy =
-            (nmo_project_report_animation_morph_key_evidence_t *)calloc(
+            (nmo_project_report_animation_morph_key_evidence_t *)nmo_alloc_zeroed_array(
+                alloc,
                 morph_key_count,
-                sizeof(*morph_key_copy));
+                sizeof(*morph_key_copy),
+                0u);
         if (!morph_key_copy) {
-            free(name_copy);
-            free(target_copy);
-            free(controller_copy);
+            nmo_free(alloc, name_copy);
+            nmo_free(alloc, target_copy);
+            nmo_free(alloc, controller_copy);
             NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                              "failed to allocate animation morph key evidence");
         }
@@ -935,10 +969,10 @@ static nmo_status_t project_report_add_animation_binding_evidence(
         }
     }
     if (!name_copy || !target_copy) {
-        free(name_copy);
-        free(target_copy);
-        free(controller_copy);
-        free(morph_key_copy);
+        nmo_free(alloc, name_copy);
+        nmo_free(alloc, target_copy);
+        nmo_free(alloc, controller_copy);
+        nmo_free(alloc, morph_key_copy);
         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                          "failed to allocate animation binding evidence");
     }
@@ -946,15 +980,16 @@ static nmo_status_t project_report_add_animation_binding_evidence(
     size_t next_count = 0u;
     nmo_project_report_animation_binding_evidence_t *next_bindings =
         (nmo_project_report_animation_binding_evidence_t *)project_report_grow_array(
+            alloc,
             evidence->animation_bindings,
             evidence->animation_binding_count,
             sizeof(*next_bindings),
             &next_count);
     if (!next_bindings) {
-        free(name_copy);
-        free(target_copy);
-        free(controller_copy);
-        free(morph_key_copy);
+        nmo_free(alloc, name_copy);
+        nmo_free(alloc, target_copy);
+        nmo_free(alloc, controller_copy);
+        nmo_free(alloc, morph_key_copy);
         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                          "failed to allocate animation binding evidence");
     }
@@ -1038,13 +1073,15 @@ static nmo_status_t project_report_reset_for_execute(
                          "project report is required");
     }
 
+    nmo_allocator_t fallback;
+    nmo_allocator_t *alloc = project_report_allocator(report, &fallback);
     report->ok = false;
     report->dry_run = false;
     project_report_dispose_diffs(report);
-    project_report_evidence_dispose(&report->evidence);
+    project_report_evidence_dispose(alloc, &report->evidence);
     nmo_project_validation_report_dispose(&report->validation);
     nmo_project_validation_report_init(&report->validation);
-    free(report->output_path);
+    nmo_free(alloc, report->output_path);
     report->output_path = NULL;
     NMO_RETURN_OK();
 }
@@ -1053,9 +1090,12 @@ static nmo_status_t project_report_populate_diff(
     nmo_project_report_t *report,
     const nmo_project_plan_t *plan)
 {
+    nmo_allocator_t fallback;
+    nmo_allocator_t *alloc = project_report_allocator(report, &fallback);
     const char *document_name = nmo_project_plan_document_name(plan);
     if (document_name) {
         NMO_RETURN_IF_ERROR(project_report_add_created(
+            alloc,
             &report->document_diff,
             document_name));
     }
@@ -1065,6 +1105,7 @@ static nmo_status_t project_report_populate_diff(
             nmo_project_scene_desc_t scene = {0};
             NMO_RETURN_IF_ERROR(nmo_project_plan_get_scene(plan, i, &scene));
             NMO_RETURN_IF_ERROR(project_report_add_created(
+                alloc,
                 &report->scene_diff,
                 scene.name));
         }
@@ -1074,9 +1115,11 @@ static nmo_status_t project_report_populate_diff(
         nmo_project_object_desc_t object = {0};
         NMO_RETURN_IF_ERROR(nmo_project_plan_get_object(plan, i, &object));
         NMO_RETURN_IF_ERROR(project_report_add_created(
+            alloc,
             &report->object_diff,
             object.name));
         NMO_RETURN_IF_ERROR(project_report_add_object_evidence(
+            alloc,
             &report->evidence,
             object.handle,
             0u,
@@ -1093,6 +1136,7 @@ static nmo_status_t project_report_populate_diff(
                 attached_name = attached.name;
             }
             NMO_RETURN_IF_ERROR(project_report_add_sound_binding_evidence(
+                alloc,
                 &report->evidence,
                 object.name,
                 object.sound_file_path,
@@ -1108,6 +1152,7 @@ static nmo_status_t project_report_populate_diff(
                                  "animation target object handle not found");
             }
             NMO_RETURN_IF_ERROR(project_report_add_animation_binding_evidence(
+                alloc,
                 &report->evidence,
                 object.name,
                 target.name,
@@ -1125,9 +1170,11 @@ static nmo_status_t project_report_populate_diff(
         nmo_project_material_spec_t material = {0};
         NMO_RETURN_IF_ERROR(nmo_project_plan_get_shared_material(plan, i, &material));
         NMO_RETURN_IF_ERROR(project_report_add_created(
+            alloc,
             &report->asset_diff,
             material.obj_material_name));
         NMO_RETURN_IF_ERROR(project_report_add_material_channel_evidence(
+            alloc,
             &report->evidence,
             material.obj_material_name,
             material.has_color || material.has_diffuse,
@@ -1164,10 +1211,12 @@ static nmo_status_t project_report_populate_diff(
             }
             if (!project_report_created_contains(&report->asset_diff, texture_name)) {
                 NMO_RETURN_IF_ERROR(project_report_add_created(
+                    alloc,
                     &report->asset_diff,
                     texture_name));
             }
             NMO_RETURN_IF_ERROR(project_report_add_material_texture_slot_evidence(
+                alloc,
                 &report->evidence,
                 material.obj_material_name,
                 slot,
@@ -1202,9 +1251,11 @@ static nmo_status_t project_report_populate_diff(
                 asset_name,
                 sizeof(asset_name)));
             NMO_RETURN_IF_ERROR(project_report_add_created(
+                alloc,
                 &report->asset_diff,
                 asset_name));
             NMO_RETURN_IF_ERROR(project_report_add_asset_binding_evidence(
+                alloc,
                 &report->evidence,
                 object.name,
                 asset_name,
@@ -1224,14 +1275,17 @@ static nmo_status_t project_report_populate_diff(
                 asset_name,
                 sizeof(asset_name)));
             NMO_RETURN_IF_ERROR(project_report_add_created(
+                alloc,
                 &report->asset_diff,
                 asset_name));
             NMO_RETURN_IF_ERROR(project_report_add_asset_binding_evidence(
+                alloc,
                 &report->evidence,
                 object.name,
                 asset_name,
                 "material"));
             NMO_RETURN_IF_ERROR(project_report_add_material_channel_evidence(
+                alloc,
                 &report->evidence,
                 asset_name,
                 asset.has_material_color || asset.has_material_diffuse,
@@ -1275,15 +1329,18 @@ static nmo_status_t project_report_populate_diff(
                 }
                 if (!project_report_created_contains(&report->asset_diff, asset_name)) {
                     NMO_RETURN_IF_ERROR(project_report_add_created(
+                        alloc,
                         &report->asset_diff,
                         asset_name));
                 }
                 NMO_RETURN_IF_ERROR(project_report_add_asset_binding_evidence(
+                    alloc,
                     &report->evidence,
                     object.name,
                     asset_name,
                     "texture"));
                 NMO_RETURN_IF_ERROR(project_report_add_material_texture_slot_evidence(
+                    alloc,
                     &report->evidence,
                     material_name,
                     slot,
@@ -1309,14 +1366,17 @@ static nmo_status_t project_report_populate_diff(
                 asset_name,
                 sizeof(asset_name)));
             NMO_RETURN_IF_ERROR(project_report_add_created(
+                alloc,
                 &report->asset_diff,
                 asset_name));
             NMO_RETURN_IF_ERROR(project_report_add_asset_binding_evidence(
+                alloc,
                 &report->evidence,
                 object.name,
                 asset_name,
                 "obj_material"));
             NMO_RETURN_IF_ERROR(project_report_add_material_channel_evidence(
+                alloc,
                 &report->evidence,
                 asset_name,
                 material.has_color || material.has_diffuse,
@@ -1377,15 +1437,18 @@ static nmo_status_t project_report_populate_diff(
                     }
                     if (!project_report_created_contains(&report->asset_diff, asset_name)) {
                         NMO_RETURN_IF_ERROR(project_report_add_created(
+                            alloc,
                             &report->asset_diff,
                             asset_name));
                     }
                     NMO_RETURN_IF_ERROR(project_report_add_asset_binding_evidence(
+                        alloc,
                         &report->evidence,
                         object.name,
                         asset_name,
                         "obj_material_texture"));
                     NMO_RETURN_IF_ERROR(project_report_add_material_texture_slot_evidence(
+                        alloc,
                         &report->evidence,
                         material_name,
                         slot,
@@ -1400,9 +1463,11 @@ static nmo_status_t project_report_populate_diff(
         nmo_project_script_desc_t script = {0};
         NMO_RETURN_IF_ERROR(nmo_project_plan_get_script(plan, i, &script));
         NMO_RETURN_IF_ERROR(project_report_add_created(
+            alloc,
             &report->script_diff,
             script.name));
         NMO_RETURN_IF_ERROR(project_report_add_script_evidence(
+            alloc,
             &report->evidence,
             script.name,
             script.step_count,
@@ -1413,6 +1478,7 @@ static nmo_status_t project_report_populate_diff(
         nmo_project_group_desc_t group = {0};
         NMO_RETURN_IF_ERROR(nmo_project_plan_get_group(plan, i, &group));
         NMO_RETURN_IF_ERROR(project_report_add_created(
+            alloc,
             &report->group_diff,
             group.name));
     }
@@ -1431,16 +1497,31 @@ static nmo_status_t project_report_validate_and_populate(
     if (!report->validation.ok) {
         return NMO_ERR_VALIDATION_FAILED;
     }
-    return project_report_populate_diff(report, plan);
+    status = project_report_populate_diff(report, plan);
+    if (status != NMO_OK) {
+        nmo_allocator_t fallback;
+        nmo_allocator_t *alloc = project_report_allocator(report, &fallback);
+        project_report_dispose_diffs(report);
+        project_report_evidence_dispose(alloc, &report->evidence);
+    }
+    return status;
 }
 
 void nmo_project_report_init(nmo_project_report_t *report)
+{
+    nmo_project_report_init_with_allocator(report, NULL);
+}
+
+void nmo_project_report_init_with_allocator(
+    nmo_project_report_t *report,
+    nmo_allocator_t *allocator)
 {
     if (!report) {
         return;
     }
 
     memset(report, 0, sizeof(*report));
+    report->allocator = allocator;
     nmo_project_validation_report_init(&report->validation);
 }
 
@@ -1450,10 +1531,12 @@ void nmo_project_report_dispose(nmo_project_report_t *report)
         return;
     }
 
+    nmo_allocator_t fallback;
+    nmo_allocator_t *alloc = project_report_allocator(report, &fallback);
     project_report_dispose_diffs(report);
-    project_report_evidence_dispose(&report->evidence);
+    project_report_evidence_dispose(alloc, &report->evidence);
     nmo_project_validation_report_dispose(&report->validation);
-    free(report->output_path);
+    nmo_free(alloc, report->output_path);
     memset(report, 0, sizeof(*report));
 }
 
@@ -1537,7 +1620,11 @@ nmo_status_t nmo_project_executor_execute_to_file_in(
     }
 
     NMO_RETURN_IF_ERROR(project_report_reset_for_execute(report));
-    report->output_path = project_executor_strdup(output_path);
+    {
+        nmo_allocator_t fallback;
+        nmo_allocator_t *alloc = project_report_allocator(report, &fallback);
+        report->output_path = project_executor_strdup(alloc, output_path);
+    }
     if (!report->output_path) {
         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                          "failed to copy project output path");
@@ -1660,8 +1747,14 @@ nmo_status_t nmo_project_executor_execute_to_file_in(
         return status;
     }
 
+    nmo_allocator_t fallback;
+    nmo_allocator_t *ctx_alloc = nmo_context_get_allocator(ctx);
+    if (!ctx_alloc) {
+        fallback = nmo_allocator_default();
+        ctx_alloc = &fallback;
+    }
     size_t output_len = strlen(output_path);
-    char *temp_path = (char *)malloc(output_len + 5u);
+    char *temp_path = (char *)nmo_alloc(ctx_alloc, output_len + 5u, 0u);
     if (!temp_path) {
         project_report_clear_rolled_back_results(report);
         nmo_document_release(document);
@@ -1695,13 +1788,13 @@ nmo_status_t nmo_project_executor_execute_to_file_in(
         nmo_last_error_saved_t *error = nmo_last_error_save();
         (void)nmo_platform_remove(temp_path);
         project_report_clear_rolled_back_results(report);
-        free(temp_path);
+        nmo_free(ctx_alloc, temp_path);
         nmo_document_release(document);
         nmo_context_release(ctx);
         nmo_last_error_restore(error);
         return status;
     }
-    free(temp_path);
+    nmo_free(ctx_alloc, temp_path);
     nmo_document_release(document);
     nmo_context_release(ctx);
 

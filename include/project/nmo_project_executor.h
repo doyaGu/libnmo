@@ -1,6 +1,7 @@
 #ifndef NMO_PROJECT_EXECUTOR_H
 #define NMO_PROJECT_EXECUTOR_H
 
+#include "core/nmo_allocator.h"
 #include "core/nmo_error.h"
 #include "nmo_types.h"
 #include "object/nmo_context.h"
@@ -124,9 +125,13 @@ typedef struct nmo_project_report {
     nmo_project_validation_report_t validation;
     nmo_project_report_evidence_t evidence;
     char *output_path;
+    nmo_allocator_t *allocator;
 } nmo_project_report_t;
 
 NMO_API void nmo_project_report_init(nmo_project_report_t *report);
+NMO_API void nmo_project_report_init_with_allocator(
+    nmo_project_report_t *report,
+    nmo_allocator_t *allocator);
 NMO_API void nmo_project_report_dispose(nmo_project_report_t *report);
 
 NMO_API bool nmo_project_report_diff_has_created_scene(

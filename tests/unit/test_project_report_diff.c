@@ -233,6 +233,116 @@ TEST(project_report_diff, reports_created_scene_object_and_asset)
     remove(sound_path);
 }
 
+typedef struct report_oom_tracker {
+    size_t alloc_calls;
+    size_t fail_at;
+    size_t live_allocs;
+} report_oom_tracker_t;
+
+static void *report_oom_alloc(void *user_data, size_t size, size_t alignment)
+{
+    (void)alignment;
+    report_oom_tracker_t *tracker = (report_oom_tracker_t *)user_data;
+    tracker->alloc_calls++;
+    if (tracker->fail_at != 0u && tracker->alloc_calls == tracker->fail_at) {
+        return NULL;
+    }
+    void *ptr = malloc(size > 0u ? size : 1u);
+    if (ptr) {
+        tracker->live_allocs++;
+    }
+    return ptr;
+}
+
+static void report_oom_free(void *user_data, void *ptr)
+{
+    report_oom_tracker_t *tracker = (report_oom_tracker_t *)user_data;
+    if (ptr) {
+        ASSERT_TRUE(tracker->live_allocs > 0u);
+        tracker->live_allocs--;
+        free(ptr);
+    }
+}
+
+TEST(project_report_diff, project_report_oom_mid_loop_leaves_zero_leaks_and_clean_state)
+{
+    const char *sound_path = "test_project_report_oom_sound.wav";
+    remove(sound_path);
+    FILE *sound_file = fopen(sound_path, "wb");
+    ASSERT_NOT_NULL(sound_file);
+    fputs("RIFF", sound_file);
+    fclose(sound_file);
+
+    nmo_project_plan_t *plan = NULL;
+    uint32_t scene = 0u;
+    uint32_t cube = 0u;
+    uint32_t sound = 0u;
+    uint32_t animation = 0u;
+    float position_keys[] = {0.0f, 1.0f, 2.0f, 3.0f};
+    nmo_objanim_controller_t controllers[] = {
+        {.type = 1669088001u, .key_count = 1u, .data_size = sizeof(position_keys), .data = position_keys},
+    };
+    float morph_payload[] = {1.0f, 2.0f, 3.0f};
+    nmo_objanim_morph_key_t morph_keys[] = {
+        {.time_step = 0.5f, .data_size = sizeof(morph_payload), .data = morph_payload},
+    };
+
+    ASSERT_EQ(NMO_OK, nmo_project_plan_create(&plan));
+    ASSERT_EQ(NMO_OK, nmo_project_plan_set_document_name(plan, "OomDiff"));
+    ASSERT_EQ(NMO_OK, nmo_project_plan_add_scene(plan, "Level", &scene));
+    ASSERT_EQ(NMO_OK, nmo_project_plan_add_object(
+        plan,
+        &(nmo_project_object_spec_t){.scene_handle = scene, .class_id = NMO_CID_3DENTITY, .name = "Cube"},
+        &cube));
+    ASSERT_EQ(NMO_OK, nmo_project_plan_set_material_diffuse(plan, cube, 1.0f, 0.0f, 0.0f, 1.0f));
+    ASSERT_EQ(NMO_OK, nmo_project_plan_add_object(
+        plan, &(nmo_project_object_spec_t){.class_id = NMO_CID_WAVESOUND, .name = "Sound"}, &sound));
+    ASSERT_EQ(NMO_OK, nmo_project_plan_set_wavesound_file(plan, sound, sound_path));
+    ASSERT_EQ(NMO_OK, nmo_project_plan_set_wavesound_attached_object(plan, sound, cube));
+    ASSERT_EQ(NMO_OK, nmo_project_plan_add_object(
+        plan, &(nmo_project_object_spec_t){.class_id = NMO_CID_OBJECTANIMATION, .name = "Anim"}, &animation));
+    ASSERT_EQ(NMO_OK, nmo_project_plan_set_object_animation(
+        plan, animation, cube, CKOBJANIM_FORMAT_NEWDATA, false, 0.0f, 0.0f, 0.0f, false, 0u, true, 1.0f));
+    ASSERT_EQ(NMO_OK, nmo_project_plan_set_object_animation_controllers(plan, animation, controllers, 1u));
+    ASSERT_EQ(NMO_OK, nmo_project_plan_set_object_animation_morph_keys(plan, animation, morph_keys, 1u));
+
+    report_oom_tracker_t probe = {0u, 0u, 0u};
+    nmo_allocator_t probe_alloc = nmo_allocator_custom(report_oom_alloc, report_oom_free, &probe);
+    nmo_project_report_t report;
+    nmo_project_report_init_with_allocator(&report, &probe_alloc);
+    ASSERT_EQ(NMO_OK, nmo_project_executor_execute_dry_run(plan, &report));
+    ASSERT_TRUE(report.ok);
+    const size_t total_allocs = probe.alloc_calls;
+    ASSERT_TRUE(total_allocs > 10u);
+    nmo_project_report_dispose(&report);
+    ASSERT_EQ(0u, probe.live_allocs);
+
+    for (size_t fail_at = 1u; fail_at <= total_allocs; ++fail_at) {
+        report_oom_tracker_t tracker = {0u, fail_at, 0u};
+        nmo_allocator_t oom_alloc = nmo_allocator_custom(report_oom_alloc, report_oom_free, &tracker);
+        nmo_project_report_init_with_allocator(&report, &oom_alloc);
+        ASSERT_EQ(NMO_ERR_NOMEM, nmo_project_executor_execute_dry_run(plan, &report));
+        ASSERT_FALSE(report.ok);
+        ASSERT_EQ(0u, report.document_diff.created.count);
+        ASSERT_EQ(0u, report.scene_diff.created.count);
+        ASSERT_EQ(0u, report.object_diff.created.count);
+        ASSERT_EQ(0u, report.asset_diff.created.count);
+        ASSERT_EQ(0u, report.script_diff.created.count);
+        ASSERT_EQ(0u, report.group_diff.created.count);
+        ASSERT_EQ(0u, report.evidence.object_count);
+        ASSERT_EQ(0u, report.evidence.asset_binding_count);
+        ASSERT_EQ(0u, report.evidence.material_channel_count);
+        ASSERT_EQ(0u, report.evidence.sound_binding_count);
+        ASSERT_EQ(0u, report.evidence.animation_binding_count);
+        nmo_project_report_dispose(&report);
+        ASSERT_EQ(0u, tracker.live_allocs);
+    }
+
+    nmo_project_plan_destroy(plan);
+    remove(sound_path);
+}
+
 TEST_MAIN_BEGIN()
 REGISTER_TEST(project_report_diff, reports_created_scene_object_and_asset);
+REGISTER_TEST(project_report_diff, project_report_oom_mid_loop_leaves_zero_leaks_and_clean_state);
 TEST_MAIN_END()
