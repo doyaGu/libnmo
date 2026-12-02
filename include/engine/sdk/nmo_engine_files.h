@@ -3,7 +3,7 @@
 #ifndef NMO_ENGINE_FILES_H
 #define NMO_ENGINE_FILES_H
 
-#include "engine/sdk/nmo_engine_block.h"
+#include "engine/nmo_engine.h"
 
 #define NMO_ENGINE_FILES_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_EXCLUDED
 #define NMO_ENGINE_FILES_API_TIER NMO_API_TIER_ADVANCED_C
@@ -19,12 +19,16 @@ typedef enum nmo_engine_file_operation {
     NMO_ENGINE_DIRECTORY_CHANGE
 } nmo_engine_file_operation_t;
 
-/* File names are evaluated only when the host provides the requested operation. */
-NMO_API bool nmo_engine_block_copy_file(nmo_engine_block_t *block, int source, int destination, bool overwrite);
-NMO_API bool nmo_engine_block_apply_file_operation(nmo_engine_block_t *block,
-                                                   nmo_engine_file_operation_t operation, int input);
+NMO_API nmo_engine_file_system_t nmo_engine_file_system(const nmo_engine_t *engine);
+NMO_API bool nmo_engine_copy_file(nmo_engine_t *engine, const nmo_engine_file_system_t *fs,
+                                  const char *source, const char *destination, bool overwrite);
+NMO_API bool nmo_engine_has_file_operation(const nmo_engine_file_system_t *fs,
+                                           nmo_engine_file_operation_t operation);
+NMO_API bool nmo_engine_apply_file_operation(nmo_engine_t *engine, const nmo_engine_file_system_t *fs,
+                                             nmo_engine_file_operation_t operation, const char *name);
 NMO_API bool nmo_engine_file_exists(nmo_engine_t *engine, const char *name);
-NMO_API bool nmo_engine_block_list_directory(nmo_engine_block_t *block, int search, nmo_object_id_t array);
+NMO_API bool nmo_engine_list_directory(nmo_engine_t *engine, const nmo_engine_file_system_t *fs,
+                                       const char *pattern, nmo_object_id_t array);
 NMO_API const char *nmo_engine_environment_variable(nmo_engine_t *engine, const char *name);
 NMO_API const char *nmo_engine_current_directory(const nmo_engine_t *engine);
 NMO_API nmo_status_t nmo_engine_replace_path(nmo_engine_t *engine, int32_t category, const char *directory,

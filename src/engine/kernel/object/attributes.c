@@ -9,7 +9,8 @@
  * RemoveAttribute do; the document does not change.
  */
 
-#include "../graph/block_util.h"
+#include "../../engine_internal.h"
+#include "engine/sdk/nmo_engine_attribute.h"
 #include "engine/sdk/nmo_engine_attribute.h"
 
 #include "format/nmo_chunk_api.h"
@@ -610,26 +611,4 @@ nmo_object_id_t nmo_engine_attribute_holder(const nmo_engine_t *engine, int32_t 
         }
     }
     return 0;
-}
-
-void nmo_engine_block_read_attribute(nmo_engine_block_t *block, nmo_object_id_t object,
-    int32_t type, int output)
-{
-    if (block == NULL) return;
-    nmo_engine_t *engine = block->engine;
-    eng_param_t *value = eng_attribute_parameter(engine, eng_attribute_find(engine, object, type));
-    eng_param_t *destination = block_output(block, output);
-    if (destination != NULL && value != NULL) eng_param_copy(engine, destination, value, false);
-}
-
-void nmo_engine_block_write_attribute(nmo_engine_block_t *block, nmo_object_id_t object,
-    int32_t type, int input)
-{
-    if (block == NULL) return;
-    nmo_engine_t *engine = block->engine;
-    nmo_engine_object_set_attribute(engine, object, type);
-    eng_param_t *value = eng_attribute_parameter(engine, eng_attribute_find(engine, object, type));
-    if (value == NULL) return;
-    eng_param_t *source = input_source(block, input, false);
-    if (source != NULL) eng_param_copy(engine, value, source, true);
 }

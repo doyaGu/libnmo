@@ -420,7 +420,7 @@ TEST(engine_toolbox, create_font_ex_applies_only_the_dlls_first_255_rows)
     ASSERT_EQ(1, font);
     ASSERT_STR_EQ(name, nmo_engine_font_name(f.engine, font));
     float glyphs[256][6];
-    ASSERT_TRUE(eng_font_coordinates(f.engine, font, glyphs));
+    ASSERT_TRUE(nmo_engine_font_glyph_coordinates(f.engine, font, glyphs));
     for (int column = 0; column < 6; column++) {
         ASSERT_FLOAT_EQ((float)(column + 2) / 16.0f, glyphs[254][column], 0.0f);
     }

@@ -9,7 +9,6 @@
 #include "../material/material.h"
 #include "../texture/texture.h"
 #include "../../render/context/context.h"
-#include "../../kernel/graph/block_util.h"
 #include "object/builtin/nmo_mesh_schemas.h"
 
 #include "object/builtin/nmo_2dentity_schemas.h"

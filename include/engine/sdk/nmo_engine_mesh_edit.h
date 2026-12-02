@@ -23,6 +23,27 @@ NMO_API bool nmo_engine_entity_change_referential(nmo_engine_t *engine, nmo_obje
                                                   nmo_object_id_t referential);
 NMO_API void nmo_engine_entity_hide(nmo_engine_t *engine, nmo_object_id_t entity);
 
+typedef struct nmo_engine_mesh_vertex_init {
+    nmo_vector_t position;
+    nmo_vector_t normal;
+    nmo_vector2_t uv;
+    uint32_t color;
+    uint32_t specular;
+} nmo_engine_mesh_vertex_init_t;
+
+typedef struct nmo_engine_mesh_face_init {
+    uint16_t vertices[3];
+    nmo_vector_t normal;
+} nmo_engine_mesh_face_init_t;
+
+/** Create a mesh populated with initial vertices, indices, normals, colors and bounding volumes. */
+NMO_API nmo_object_id_t nmo_engine_mesh_create(nmo_engine_t *engine, const char *name,
+                                               const nmo_engine_mesh_vertex_init_t *vertices,
+                                               int32_t vertex_count,
+                                               const nmo_engine_mesh_face_init_t *faces,
+                                               int32_t face_count, bool has_colors,
+                                               bool has_specular, bool prelit);
+
 NMO_API bool nmo_engine_mesh_set_vertex_count(nmo_engine_t *engine, nmo_object_id_t mesh, int32_t count);
 NMO_API bool nmo_engine_mesh_set_face_count(nmo_engine_t *engine, nmo_object_id_t mesh, int32_t count);
 NMO_API void nmo_engine_mesh_invert_winding(nmo_engine_t *engine, nmo_object_id_t mesh);

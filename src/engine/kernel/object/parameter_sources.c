@@ -1,6 +1,6 @@
 /** @file parameter_sources.c Runtime parameter source lookup and rewiring. */
 
-#include "../graph/block_util.h"
+#include "../../engine_internal.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -74,23 +74,4 @@ bool nmo_engine_replace_named_input_sources(nmo_engine_t *engine, nmo_object_id_
     if (param == NULL) return false;
     replace_named_sources(engine, to, to_name, param);
     return true;
-}
-
-void nmo_engine_block_write_back(nmo_engine_block_t *b, int destination, int source_input)
-{
-    nmo_engine_t *engine = b->engine;
-    const eng_node_t *node = block_node(b);
-    eng_param_t *pin = eng_node_param(engine, node->first_pin, node->pin_count, destination);
-    if (pin != NULL && !pin->shared && pin->source >= 0) {
-        const int32_t dest_index = pin->source;
-        eng_param_t *dest = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[dest_index];
-        eng_param_t *source = input_source(b, source_input, false);
-        if (source != NULL && eng_types_compatible(engine, dest, source) &&
-            eng_types_compatible(engine, source, dest)) {
-            source = input_source(b, source_input, true);
-            if (source != NULL && eng_param_value(engine, source)->data != NULL && eng_param_value(engine, source)->size != 0) {
-                eng_param_write(engine, &NMO_ARRAY_DATA(eng_param_t, &engine->params)[dest_index], eng_param_value(engine, source)->data, eng_param_value(engine, source)->size);
-            }
-        }
-    }
 }

@@ -1,6 +1,6 @@
 /** @file files.c Host filesystem operations and path handling. */
 #include "../../engine_internal.h"
-#include "../graph/block_util.h"
+#include "engine/sdk/nmo_engine_array.h"
 #include "engine/sdk/nmo_engine_files.h"
 #include "platform/nmo_platform.h"
 #include "object/nmo_object_enum_defs.h"
@@ -21,36 +21,37 @@ static file_operation_fn file_operation(const nmo_engine_file_system_t *fs, nmo_
     }
 }
 
-static const char *file_name_input(nmo_engine_block_t *block, int pos)
+nmo_engine_file_system_t nmo_engine_file_system(const nmo_engine_t *engine)
 {
-    const char *name = input_string(block, pos);
-    return name != NULL ? name : "";
+    return engine != NULL ? engine->host.files : (nmo_engine_file_system_t){0};
 }
 
-bool nmo_engine_block_copy_file(nmo_engine_block_t *block, int source, int destination, bool overwrite)
+bool nmo_engine_copy_file(nmo_engine_t *engine, const nmo_engine_file_system_t *fs,
+                          const char *source, const char *destination, bool overwrite)
 {
-    if (block == NULL) return false;
-    const nmo_engine_file_system_t fs = block->engine->host.files;
-    if (fs.copy == NULL) return false;
-    const char *src_name = file_name_input(block, source);
-    const char *dst_name = file_name_input(block, destination);
-    eng_enter_callback_scope(block->engine);
-    bool copied = fs.copy(fs.user_data, src_name, dst_name, overwrite);
-    eng_leave_callback_scope(block->engine);
+    if (engine == NULL || fs == NULL || fs->copy == NULL) return false;
+    eng_enter_callback_scope(engine);
+    bool copied = fs->copy(fs->user_data, source != NULL ? source : "",
+                           destination != NULL ? destination : "", overwrite);
+    eng_leave_callback_scope(engine);
     return copied;
 }
 
-bool nmo_engine_block_apply_file_operation(nmo_engine_block_t *block,
-                                           nmo_engine_file_operation_t operation, int input)
+bool nmo_engine_has_file_operation(const nmo_engine_file_system_t *fs,
+                                   nmo_engine_file_operation_t operation)
 {
-    if (block == NULL) return false;
-    const nmo_engine_file_system_t fs = block->engine->host.files;
-    file_operation_fn fn = file_operation(&fs, operation);
+    return fs != NULL && file_operation(fs, operation) != NULL;
+}
+
+bool nmo_engine_apply_file_operation(nmo_engine_t *engine, const nmo_engine_file_system_t *fs,
+                                     nmo_engine_file_operation_t operation, const char *name)
+{
+    if (engine == NULL || fs == NULL) return false;
+    file_operation_fn fn = file_operation(fs, operation);
     if (fn == NULL) return false;
-    const char *name = file_name_input(block, input);
-    eng_enter_callback_scope(block->engine);
-    bool applied = fn(fs.user_data, name);
-    eng_leave_callback_scope(block->engine);
+    eng_enter_callback_scope(engine);
+    bool applied = fn(fs->user_data, name != NULL ? name : "");
+    eng_leave_callback_scope(engine);
     return applied;
 }
 
@@ -123,16 +124,14 @@ static void list_dir_found(void *context, const char *name)
     }
 }
 
-bool nmo_engine_block_list_directory(nmo_engine_block_t *block, int search, nmo_object_id_t array)
+bool nmo_engine_list_directory(nmo_engine_t *engine, const nmo_engine_file_system_t *fs,
+                               const char *pattern, nmo_object_id_t array)
 {
-    if (block == NULL) return false;
-    const nmo_engine_file_system_t fs = block->engine->host.files;
-    if (fs.list == NULL) return false;
-    const char *pattern = file_name_input(block, search);
-    list_dir_t list = {block->engine, array};
-    eng_enter_callback_scope(block->engine);
-    bool listed = fs.list(fs.user_data, pattern, list_dir_found, &list);
-    eng_leave_callback_scope(block->engine);
+    if (engine == NULL || fs == NULL || fs->list == NULL) return false;
+    list_dir_t list = {engine, array};
+    eng_enter_callback_scope(engine);
+    bool listed = fs->list(fs->user_data, pattern != NULL ? pattern : "", list_dir_found, &list);
+    eng_leave_callback_scope(engine);
     return listed;
 }
 

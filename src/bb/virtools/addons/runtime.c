@@ -11,9 +11,24 @@
 
 #include <stdlib.h>
 
+static bool connected_time_input(nmo_engine_block_t *b, int pos, void *out, size_t size)
+{
+    return nmo_engine_block_input_source(b, pos) != 0 &&
+           nmo_engine_block_get_input_value(b, pos, out, size) == NMO_OK;
+}
+
 int bb_addons_time_settings(nmo_engine_block_t *b)
 {
-    nmo_engine_block_apply_time_settings(b);
+    nmo_engine_time_settings_update_t update = {0};
+    update.has_frame = connected_time_input(b, 0, &update.frame, sizeof(update.frame));
+    update.has_frame_limit = connected_time_input(b, 1, &update.frame_limit, sizeof(update.frame_limit));
+    update.has_time_scale = connected_time_input(b, 2, &update.time_scale, sizeof(update.time_scale));
+    update.has_behavior_limit =
+        connected_time_input(b, 4, &update.behavior_limit, sizeof(update.behavior_limit));
+    update.has_min_delta = connected_time_input(b, 5, &update.min_delta, sizeof(update.min_delta));
+    update.has_max_delta = connected_time_input(b, 6, &update.max_delta, sizeof(update.max_delta));
+    update.has_behavior = connected_time_input(b, 3, &update.behavior, sizeof(update.behavior));
+    nmo_engine_apply_time_settings(nmo_engine_block_engine(b), &update);
     bb_deactivate_input(b, 0);
     bb_activate_output(b, 0);
     nmo_engine_block_emit_event(b, NMO_ENGINE_EVENT_EFFECT, 0, 0);

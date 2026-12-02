@@ -302,6 +302,49 @@ bool nmo_engine_mesh_position_box(nmo_engine_t *engine, nmo_object_id_t mesh, nm
     return true;
 }
 
+nmo_object_id_t nmo_engine_mesh_create(nmo_engine_t *engine, const char *name,
+                                       const nmo_engine_mesh_vertex_init_t *vertices,
+                                       int32_t vertex_count,
+                                       const nmo_engine_mesh_face_init_t *faces,
+                                       int32_t face_count, bool has_colors, bool has_specular,
+                                       bool prelit)
+{
+    if (engine == NULL || vertex_count < 0 || face_count < 0) {
+        return 0;
+    }
+    nmo_mesh_state_t *state = NULL;
+    nmo_object_id_t mesh = eng_create_mesh(engine, name, vertex_count, face_count, &state);
+    if (mesh == 0) {
+        return 0;
+    }
+    if (vertices != NULL && state->vertices != NULL) {
+        for (int32_t i = 0; i < vertex_count; i++) {
+            state->vertices[i].position = vertices[i].position;
+            state->vertices[i].normal = vertices[i].normal;
+            state->vertices[i].uv = vertices[i].uv;
+            if (has_colors && state->vertex_colors != NULL) {
+                state->vertex_colors[i] = vertices[i].color;
+            }
+            if (has_specular && state->vertex_specular != NULL) {
+                state->vertex_specular[i] = vertices[i].specular;
+            }
+        }
+    }
+    if (faces != NULL && state->faces != NULL && state->face_vertex_indices != NULL) {
+        for (int32_t f = 0; f < face_count; f++) {
+            state->faces[f].normal = faces[f].normal;
+            state->face_vertex_indices[3 * f] = faces[f].vertices[0];
+            state->face_vertex_indices[3 * f + 1] = faces[f].vertices[1];
+            state->face_vertex_indices[3 * f + 2] = faces[f].vertices[2];
+        }
+    }
+    if (prelit) {
+        state->flags |= VXMESH_PRELITMODE;
+    }
+    nmo_mesh_update_bounding_volumes(state);
+    return mesh;
+}
+
 bool nmo_engine_mesh_set_vertex_count(nmo_engine_t *engine, nmo_object_id_t mesh, int32_t count)
 {
     return engine != NULL && eng_mesh_set_vertex_count(engine, mesh, count);

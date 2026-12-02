@@ -40,6 +40,9 @@ NMO_API void nmo_engine_font_set_glyph_coordinates(nmo_engine_t *engine, int32_t
 /** Replace at most max_rows glyphs, leaving missing cells and subsequent glyphs untouched. */
 NMO_API void nmo_engine_font_set_glyph_coordinate_rows(nmo_engine_t *engine, int32_t font,
     nmo_object_id_t array, int32_t max_rows);
+/** Copy the 256 glyphs' [ustart, vstart, uwidth, uprewidth, upostwidth, vwidth] rows. */
+NMO_API bool nmo_engine_font_glyph_coordinates(nmo_engine_t *engine, int32_t font,
+    float out_glyphs[256][6]);
 
 typedef struct nmo_engine_font_properties {
     float leading[2];

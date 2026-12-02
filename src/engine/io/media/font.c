@@ -1127,3 +1127,8 @@ nmo_status_t nmo_engine_font_manager_register(nmo_engine_t *engine)
 {
     return eng_add_manager(engine, &font_manager, NULL);
 }
+
+bool nmo_engine_font_glyph_coordinates(nmo_engine_t *engine, int32_t font, float out_glyphs[256][6])
+{
+    return engine != NULL && out_glyphs != NULL && eng_font_coordinates(engine, font, out_glyphs);
+}

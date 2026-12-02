@@ -12,15 +12,25 @@ static const char *file_name_input(nmo_engine_block_t *b, int pos)
 /* TT_CopyFile: CopyFile(Source, Destination, fail if exists = !Overwrite); OK or Fail. */
 int tt_toolbox_copy_file(nmo_engine_block_t *b)
 {
+    nmo_engine_t *engine = nmo_engine_block_engine(b);
     bool overwrite = bb_input_int(b, 2, 0) != 0;
-    bool done = nmo_engine_block_copy_file(b, 0, 1, overwrite);
+    const nmo_engine_file_system_t fs = nmo_engine_file_system(engine);
+    bool done = false;
+    if (fs.copy != NULL) {
+        const char *source = file_name_input(b, 0);
+        const char *destination = file_name_input(b, 1);
+        done = nmo_engine_copy_file(engine, &fs, source, destination, overwrite);
+    }
     bb_activate_output(b, done ? 0 : 1);
     return NMO_ENGINE_BR_OK;
 }
 
 static int file_operation(nmo_engine_block_t *b, nmo_engine_file_operation_t operation)
 {
-    bool done = nmo_engine_block_apply_file_operation(b, operation, 0);
+    nmo_engine_t *engine = nmo_engine_block_engine(b);
+    const nmo_engine_file_system_t fs = nmo_engine_file_system(engine);
+    bool done = nmo_engine_has_file_operation(&fs, operation) &&
+                nmo_engine_apply_file_operation(engine, &fs, operation, file_name_input(b, 0));
     bb_activate_output(b, done ? 0 : 1);
     return NMO_ENGINE_BR_OK;
 }
@@ -70,5 +80,8 @@ int tt_toolbox_list_dir(nmo_engine_block_t *b)
     nmo_engine_t *engine = nmo_engine_block_engine(b);
     nmo_object_id_t array = nmo_engine_block_get_input_object(b, 1);
     if (!nmo_engine_array_exists(engine, array)) array = 0;
-    return nmo_engine_block_list_directory(b, 0, array) ? NMO_ENGINE_BR_OK : -1;
+    const nmo_engine_file_system_t fs = nmo_engine_file_system(engine);
+    bool listed = fs.list != NULL &&
+                  nmo_engine_list_directory(engine, &fs, file_name_input(b, 0), array);
+    return listed ? NMO_ENGINE_BR_OK : -1;
 }

@@ -24,7 +24,7 @@ static void scene_effects_render(nmo_engine_t *engine, void *state, eng_render_s
 }
 
 static const eng_manager_desc_t scene_effects_manager = {
-    .name = "TT Gravity Render",
+    .name = "Scene Effects",
     .state_size = sizeof(scene_effects_t),
     .slot = ENG_MANAGER_SLOT_SCENE_EFFECTS,
     .destroy = scene_effects_destroy,

@@ -1,9 +1,10 @@
 /** @file entity_queries.c Entity and polyline geometry queries. */
 
-#include "../graph/block_util.h"
+#include "../../engine_internal.h"
 #include "engine/sdk/nmo_engine_entity_queries.h"
 #include "curve.h"
 #include "object/nmo_class_ids.h"
+#include <math.h>
 #include <stdlib.h>
 
 /* The position Scaleable Proximity measures from: the barycenter, or the position. */

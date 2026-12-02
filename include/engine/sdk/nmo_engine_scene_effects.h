@@ -70,22 +70,8 @@ NMO_API void nmo_engine_block_project_floor_shadow(nmo_engine_block_t *block,
 NMO_API void nmo_engine_set_antialiasing(nmo_engine_t *engine, bool enabled);
 NMO_API void nmo_engine_clip_scene_visibility(nmo_engine_t *engine, nmo_object_id_t camera);
 NMO_API void nmo_engine_show_scene_entities(nmo_engine_t *engine);
-NMO_API void nmo_engine_create_bitmap_text(nmo_engine_t *engine, nmo_object_id_t material,
-    const float position[2], const float scale[2], const char *text, bool cursive);
-NMO_API nmo_object_id_t nmo_engine_create_font_table(nmo_engine_t *engine, const char *name, int32_t font_index);
 /** Register the scene stencil shadow volumes manager if not already installed. */
 NMO_API nmo_status_t nmo_engine_stencil_shadows_register(nmo_engine_t *engine);
-
-typedef struct nmo_engine_sky_ring_settings {
-    float radius, height, y;
-    int32_t sides;
-    uint32_t filtering, additional;
-    bool square, top, bottom;
-} nmo_engine_sky_ring_settings_t;
-
-NMO_API nmo_object_id_t nmo_engine_block_create_sky_ring(nmo_engine_block_t *block,
-    const nmo_engine_sky_ring_settings_t *settings, int first_material);
-NMO_API void nmo_engine_position_sky_ring(nmo_engine_t *engine, nmo_object_id_t entity, nmo_object_id_t orientation);
 
 /** Enable the floor-shadow pre-render callback using the shadow-plane block's ports and local corners. */
 NMO_API void nmo_engine_block_show_shadow_plane(nmo_engine_block_t *block, nmo_object_id_t entity, bool show);

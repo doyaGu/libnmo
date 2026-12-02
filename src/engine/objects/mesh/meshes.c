@@ -8,7 +8,6 @@
 #include "../../engine_internal.h"
 #include "mesh.h"
 #include "../material/material.h"
-#include "../../kernel/graph/block_util.h"
 #include "object/builtin/nmo_mesh_schemas.h"
 
 #include "core/nmo_arena.h"

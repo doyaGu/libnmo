@@ -5,7 +5,6 @@
  */
 
 #include "texture_internal.h"
-#include "../../kernel/graph/block_util.h"
 #include "object/builtin/nmo_mesh_schemas.h"
 
 #include "core/nmo_arena.h"

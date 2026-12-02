@@ -1,7 +1,10 @@
 /** Runtime port edits made by built-in callbacks. The authored behavior stays in the document. */
-#include "../../engine_internal.h"
+#include "block_util.h"
+#include "engine/sdk/nmo_engine_attribute.h"
 
 #include "object/nmo_class_ids.h"
+#include "type/nmo_param_guids.h"
+#include "type/nmo_type_guids.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -600,4 +603,200 @@ void nmo_engine_block_set_local_setting(nmo_engine_block_t *block, int position,
     const eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[block->node];
     eng_param_t *param = eng_node_param(engine, node->first_local, node->local_count, position);
     if (param != NULL) param->setting = setting;
+}
+
+void nmo_engine_block_read_attribute(nmo_engine_block_t *block, nmo_object_id_t object,
+    int32_t type, int output)
+{
+    if (block == NULL) return;
+    nmo_engine_t *engine = block->engine;
+    eng_param_t *value = eng_attribute_parameter(engine, eng_attribute_find(engine, object, type));
+    eng_param_t *destination = block_output(block, output);
+    if (destination != NULL && value != NULL) eng_param_copy(engine, destination, value, false);
+}
+
+void nmo_engine_block_write_attribute(nmo_engine_block_t *block, nmo_object_id_t object,
+    int32_t type, int input)
+{
+    if (block == NULL) return;
+    nmo_engine_t *engine = block->engine;
+    nmo_engine_object_set_attribute(engine, object, type);
+    eng_param_t *value = eng_attribute_parameter(engine, eng_attribute_find(engine, object, type));
+    if (value == NULL) return;
+    eng_param_t *source = input_source(block, input, false);
+    if (source != NULL) eng_param_copy(engine, value, source, true);
+}
+
+void nmo_engine_block_write_back(nmo_engine_block_t *b, int destination, int source_input)
+{
+    nmo_engine_t *engine = b->engine;
+    const eng_node_t *node = block_node(b);
+    eng_param_t *pin = eng_node_param(engine, node->first_pin, node->pin_count, destination);
+    if (pin != NULL && !pin->shared && pin->source >= 0) {
+        const int32_t dest_index = pin->source;
+        eng_param_t *dest = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[dest_index];
+        eng_param_t *source = input_source(b, source_input, false);
+        if (source != NULL && eng_types_compatible(engine, dest, source) &&
+            eng_types_compatible(engine, source, dest)) {
+            source = input_source(b, source_input, true);
+            if (source != NULL && eng_param_value(engine, source)->data != NULL &&
+                eng_param_value(engine, source)->size != 0) {
+                eng_param_write(engine, &NMO_ARRAY_DATA(eng_param_t, &engine->params)[dest_index],
+                                eng_param_value(engine, source)->data,
+                                eng_param_value(engine, source)->size);
+            }
+        }
+    }
+}
+
+char *nmo_engine_block_format_input(nmo_engine_block_t *block, int pos,
+    nmo_allocator_t *allocator)
+{
+    eng_param_t *source = block != NULL ? input_source(block, pos, true) : NULL;
+    if (source == NULL) return NULL;
+    if (nmo_guid_equals(source->type, CKPGUID_STRING)) {
+        const char *text = eng_param_value(block->engine, source)->data != NULL &&
+                                   eng_param_value(block->engine, source)->size > 0 &&
+                                   memchr(eng_param_value(block->engine, source)->data, '\0',
+                                          eng_param_value(block->engine, source)->size) != NULL
+                               ? (const char *)eng_param_value(block->engine, source)->data
+                               : "";
+        return nmo_strdup(allocator, text);
+    }
+    char *formatted = eng_param_text(block->engine, source);
+    char *copy = formatted != NULL ? nmo_strdup(allocator, formatted) : NULL;
+    eng_storage_free(block->engine->host_allocator, formatted);
+    return copy;
+}
+
+size_t nmo_engine_block_input_text(nmo_engine_block_t *block, int pos, char *buffer, size_t size)
+{
+    char *text = eng_param_text(block->engine, input_source(block, pos, false));
+    if (text == NULL) {
+        if (buffer != NULL && size > 0) {
+            buffer[0] = '\0';
+        }
+        return 0;
+    }
+    size_t length = strlen(text);
+    if (buffer != NULL && size > 0) {
+        size_t n = length < size - 1u ? length : size - 1u;
+        memcpy(buffer, text, n);
+        buffer[n] = '\0';
+    }
+    eng_storage_free(block->engine->host_allocator, text);
+    return length + 1u;
+}
+
+nmo_status_t nmo_engine_block_set_output_text(nmo_engine_block_t *block, int pos,
+                                              const char *text)
+{
+    eng_param_t *param = block_output(block, pos);
+    return param != NULL ? eng_param_set_text(block->engine, param, text) : NMO_ERR_NOT_FOUND;
+}
+
+static char format_conversion(const char *format)
+{
+    char conversion = 0;
+    for (const char *p = format; *p != '\0'; p++) {
+        if (*p != '%') {
+            continue;
+        }
+        if (p[1] == '%') {
+            p++;
+            continue;
+        }
+        if (conversion != 0) {
+            return 0;
+        }
+        p++;
+        while (*p != '\0' && strchr("-+ #0123456789.", *p) != NULL) {
+            p++;
+        }
+        while (*p == 'l' || *p == 'h') {
+            p++;
+        }
+        if (*p == '\0' || strchr("diouxXcfeEgGs", *p) == NULL) {
+            return 0;
+        }
+        conversion = *p;
+    }
+    return conversion;
+}
+
+char *nmo_engine_block_format_input_local(nmo_engine_block_t *b, int pos, int format_local)
+{
+    if (b == NULL) return NULL;
+    eng_param_t *source = input_source(b, pos, true);
+    if (source == NULL) {
+        return NULL;
+    }
+    const eng_node_t *node = block_node(b);
+    eng_param_t *local = eng_node_param(b->engine, node->first_local, node->local_count, format_local);
+    const char *format =
+        local != NULL && eng_param_value(b->engine, local)->data != NULL &&
+                eng_param_value(b->engine, local)->size > 0 &&
+                memchr(eng_param_value(b->engine, local)->data, '\0',
+                       eng_param_value(b->engine, local)->size) != NULL
+            ? (const char *)eng_param_value(b->engine, local)->data
+            : NULL;
+    if (format == NULL || format[0] == '\0') {
+        return eng_param_text(b->engine, source);
+    }
+    char conversion = format_conversion(format);
+    if (nmo_guid_equals(source->type, CKPGUID_INT)) {
+        if (conversion != 0 && strchr("diouxXc", conversion) != NULL) {
+            return nmo_alloc_printf(b->engine->host_allocator, format,
+                                    eng_param_read_int(b->engine, source));
+        }
+        return eng_param_text(b->engine, source);
+    }
+    if (nmo_guid_equals(source->type, CKPGUID_FLOAT)) {
+        float value = 0.0f;
+        eng_param_read_floats(b->engine, source, &value, 1);
+        if (conversion != 0 && strchr("feEgG", conversion) != NULL) {
+            return nmo_alloc_printf(b->engine->host_allocator, format, (double)value);
+        }
+        return eng_param_text(b->engine, source);
+    }
+    char *text = eng_param_text(b->engine, source);
+    if (text == NULL || format[strlen(format) - 1] != 's' || conversion != 's') {
+        return text;
+    }
+    char *formatted = nmo_alloc_printf(b->engine->host_allocator, format, text);
+    eng_storage_free(b->engine->host_allocator, text);
+    return formatted;
+}
+
+nmo_status_t nmo_engine_block_write_string_slice(nmo_engine_block_t *block, int output,
+    const char *text, size_t length)
+{
+    if (block == NULL || text == NULL || length == SIZE_MAX) return NMO_ERR_INVALID_ARGUMENT;
+    eng_param_t *dest = block_output(block, output);
+    if (dest == NULL) return NMO_ERR_NOT_FOUND;
+    if (length >= eng_param_value(block->engine, dest)->size &&
+        !eng_param_resize(block->engine, dest, length + 1u)) {
+        return NMO_ERR_NOMEM;
+    }
+    if (length != 0) memmove(eng_param_value(block->engine, dest)->data, text, length);
+    eng_param_value(block->engine, dest)->data[length] = '\0';
+    return eng_param_write(block->engine, dest, NULL, 0);
+}
+
+void nmo_engine_block_reverse_input_string(nmo_engine_block_t *block, int input)
+{
+    if (block == NULL) return;
+    eng_param_t *source = input_source(block, input, true);
+    if (source == NULL || eng_param_value(block->engine, source)->data == NULL ||
+        memchr(eng_param_value(block->engine, source)->data, '\0',
+               eng_param_value(block->engine, source)->size) == NULL) {
+        return;
+    }
+    char *text = (char *)eng_param_value(block->engine, source)->data;
+    size_t length = strlen(text);
+    for (size_t i = 0; i < length / 2u; i++) {
+        char value = text[i];
+        text[i] = text[length - 1u - i];
+        text[length - 1u - i] = value;
+    }
 }
