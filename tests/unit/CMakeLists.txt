@@ -241,6 +241,28 @@ nmo_add_unit_suite(test_suite_type_object
     LIBRARIES yyjson
     UNITS
         test_chunk_id_remap
+        schemas/test_schema_behavior
+        schemas/test_schema_managers
+        schemas/test_schema_material
+        schemas/test_schema_parameters
+        schemas/test_schema_parameter_ops
+        schemas/test_schema_camera_light
+        schemas/test_schema_grid_layer
+        schemas/test_schema_sprites
+        schemas/test_schema_textures
+        schemas/test_schema_curve
+        schemas/test_schema_sound
+        schemas/test_schema_entity3d
+        schemas/test_schema_entity2d
+        schemas/test_schema_beobject
+        schemas/test_schema_place_group
+        schemas/test_schema_level_scene
+        schemas/test_schema_synchro
+        schemas/test_schema_character
+        schemas/test_schema_mesh_legacy
+        schemas/test_schema_mesh_sections
+        schemas/test_schema_patchmesh
+        schemas/test_schema_animation
         test_operation_registry
         test_builtin_operations
         test_type_parser
