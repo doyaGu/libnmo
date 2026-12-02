@@ -38,7 +38,11 @@ struct nmo_engine_checkpoint {
     eng_checkpoint_provider_image_t *heap_providers;
     size_t provider_count;
     /* The managers' shared data (checkpoint_shared), retained */
-    struct eng_checkpoint_share { const eng_manager_desc_t *desc; void *data; } *shares;
+    struct eng_checkpoint_share {
+        const eng_manager_desc_t *desc;
+        void (*release_shared)(void *data);
+        void *data;
+    } *shares;
     size_t share_count;
     nmo_engine_module_cache_t *module_cache;
     nmo_region_image_t *engine;
@@ -200,14 +204,15 @@ static bool retain_shares(const nmo_engine_t *engine, nmo_engine_checkpoint_t *i
         void *data = manager->desc->checkpoint_shared(engine, manager->state);
         if (!manager->desc->retain_shared(data))
             return false;
-        image->shares[image->share_count++] = (struct eng_checkpoint_share){manager->desc, data};
+        image->shares[image->share_count++] =
+            (struct eng_checkpoint_share){manager->desc, manager->desc->release_shared, data};
     }
     return true;
 }
 
 static void release_shares(struct eng_checkpoint_share *shares, size_t count) {
     for (size_t i = 0; i < count; ++i)
-        shares[i].desc->release_shared(shares[i].data);
+        shares[i].release_shared(shares[i].data);
 }
 
 /* Retain the image's shares again for a restore; false (nothing retained) out of memory */
@@ -465,7 +470,8 @@ nmo_status_t nmo_engine_checkpoint_restore_timed(nmo_engine_t *engine,
     for (size_t i = 0; i < image->share_count; ++i) {
         const eng_manager_desc_t *desc = image->shares[i].desc;
         previous[i] = (struct eng_checkpoint_share){
-            desc, desc->checkpoint_shared(engine, eng_manager_state(engine, desc))};
+            desc, desc->release_shared,
+            desc->checkpoint_shared(engine, eng_manager_state(engine, desc))};
     }
     nmo_engine_module_cache_t *previous_modules = engine->module_cache;
     measured = measured && nmo_platform_monotonic_ns(&prepared);

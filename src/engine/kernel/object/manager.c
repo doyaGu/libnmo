@@ -217,13 +217,24 @@ static size_t active_guid(const nmo_engine_t *engine, nmo_guid_t guid)
     return SIZE_MAX;
 }
 
-nmo_status_t eng_add_manager_ex(nmo_engine_t *engine, const eng_manager_desc_t *desc,
-                                void **out_state, uint32_t *out_slot)
+static size_t sdk_manager_index(const nmo_engine_t *engine, const nmo_engine_manager_desc_t *desc)
+{
+    for (size_t i = 0; i < engine->managers.count; i++) {
+        if (engine->managers.data[i].sdk_desc == desc) return i;
+    }
+    return SIZE_MAX;
+}
+
+static nmo_status_t add_manager_entry(nmo_engine_t *engine, const eng_manager_desc_t *desc,
+                                      const nmo_engine_manager_desc_t *sdk_desc,
+                                      eng_manager_desc_t *sdk_adapter_desc,
+                                      eng_engine_hooks_t *sdk_adapter_hooks,
+                                      void **out_state, uint32_t *out_slot)
 {
     if (out_slot != NULL) *out_slot = ENG_MANAGER_SLOT_NONE;
     if (engine == NULL || desc == NULL) return NMO_ERR_INVALID_ARGUMENT;
     if (engine->ending) return NMO_ERR_INVALID_STATE;
-    size_t existing = manager_index(engine, desc);
+    size_t existing = sdk_desc != NULL ? sdk_manager_index(engine, sdk_desc) : manager_index(engine, desc);
     if (existing != SIZE_MAX) {
         if (out_state != NULL) *out_state = engine->managers.data[existing].state;
         if (out_slot != NULL) *out_slot = engine->managers.data[existing].slot;
@@ -258,9 +269,16 @@ nmo_status_t eng_add_manager_ex(nmo_engine_t *engine, const eng_manager_desc_t *
         return NMO_ERR_NOMEM;
     }
     size_t index = engine->managers.count++;
-    engine->managers.data[index] = (eng_manager_t){.desc = desc, .state = state,
-                                                  .tie_order = SIZE_MAX, .slot = slot, .active = active,
-                                                  .inactive_order = active ? 0 : ++engine->manager_inactive_sequence};
+    engine->managers.data[index] = (eng_manager_t){
+        .desc = desc,
+        .sdk_desc = sdk_desc,
+        .sdk_adapter_desc = sdk_adapter_desc,
+        .sdk_adapter_hooks = sdk_adapter_hooks,
+        .state = state,
+        .tie_order = SIZE_MAX,
+        .slot = slot,
+        .active = active,
+        .inactive_order = active ? 0 : ++engine->manager_inactive_sequence};
     if (slot != ENG_MANAGER_SLOT_NONE) {
         engine->manager_slots[slot] = state;
         engine->manager_slot_descs[slot] = desc;
@@ -271,6 +289,88 @@ nmo_status_t eng_add_manager_ex(nmo_engine_t *engine, const eng_manager_desc_t *
     if (out_state != NULL) *out_state = state;
     if (out_slot != NULL) *out_slot = slot;
     return active ? NMO_OK : NMO_ERR_ALREADY_EXISTS;
+}
+
+nmo_status_t eng_add_manager_ex(nmo_engine_t *engine, const eng_manager_desc_t *desc,
+                                void **out_state, uint32_t *out_slot)
+{
+    return add_manager_entry(engine, desc, NULL, NULL, NULL, out_state, out_slot);
+}
+
+nmo_status_t nmo_engine_register_manager(nmo_engine_t *engine,
+                                         const nmo_engine_manager_desc_t *desc,
+                                         uint32_t *out_slot,
+                                         void **out_state)
+{
+    if (out_slot != NULL) *out_slot = ENG_MANAGER_SLOT_NONE;
+    if (out_state != NULL) *out_state = NULL;
+    if (engine == NULL || desc == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    if (engine->ending) return NMO_ERR_INVALID_STATE;
+    size_t existing = sdk_manager_index(engine, desc);
+    if (existing != SIZE_MAX) {
+        if (out_state != NULL) *out_state = engine->managers.data[existing].state;
+        if (out_slot != NULL) *out_slot = engine->managers.data[existing].slot;
+        return engine->managers.data[existing].active ? NMO_OK : NMO_ERR_ALREADY_EXISTS;
+    }
+
+    nmo_allocator_t *allocator = engine->world_allocator;
+    eng_engine_hooks_t *hooks = NULL;
+    bool has_hooks = desc->stage_order != 0 || desc->forget_object != NULL ||
+                     desc->begin_frame != NULL || desc->after_pre_process != NULL ||
+                     desc->after_post_process != NULL || desc->end_frame != NULL;
+    if (has_hooks) {
+        hooks = nmo_alloc_zeroed_array(allocator, 1, sizeof(*hooks), _Alignof(eng_engine_hooks_t));
+        if (hooks == NULL) return NMO_ERR_NOMEM;
+        hooks->order = desc->stage_order;
+        hooks->forget_object = desc->forget_object;
+        hooks->begin_frame = desc->begin_frame;
+        hooks->after_pre_process = desc->after_pre_process;
+        hooks->after_post_process = desc->after_post_process;
+        hooks->end_frame = desc->end_frame;
+    }
+
+    eng_manager_desc_t *adapter = nmo_alloc_zeroed_array(allocator, 1, sizeof(*adapter),
+                                                         _Alignof(eng_manager_desc_t));
+    if (adapter == NULL) {
+        nmo_free(allocator, hooks);
+        return NMO_ERR_NOMEM;
+    }
+    adapter->name = desc->name;
+    adapter->guid = desc->guid;
+    adapter->state_size = desc->state_size;
+    adapter->slot = ENG_MANAGER_SLOT_NONE;
+    adapter->init = desc->init;
+    adapter->end = desc->end;
+    adapter->destroy = desc->destroy;
+    adapter->pre_process = desc->pre_process;
+    adapter->post_process = desc->post_process;
+    adapter->render = desc->render;
+    adapter->reset = desc->reset;
+    adapter->post_reset = desc->post_reset;
+    adapter->pause = desc->pause;
+    adapter->play = desc->play;
+    adapter->pre_launch_scene = desc->pre_launch_scene;
+    adapter->post_launch_scene = desc->post_launch_scene;
+    adapter->pre_save = desc->pre_save;
+    adapter->save_data = desc->save_data;
+    adapter->post_save = desc->post_save;
+    memcpy(adapter->lifecycle_priority, desc->lifecycle_priority, sizeof(adapter->lifecycle_priority));
+    adapter->sequence_to_be_deleted = desc->sequence_to_be_deleted;
+    adapter->service = desc->service;
+#ifdef NMO_HAS_CHECKPOINTS
+    adapter->checkpoint_shared = desc->checkpoint_shared;
+    adapter->retain_shared = desc->retain_shared;
+    adapter->release_shared = desc->release_shared;
+    adapter->shared_stats = desc->shared_stats;
+#endif
+    adapter->engine_hooks = hooks;
+
+    nmo_status_t status = add_manager_entry(engine, adapter, desc, adapter, hooks, out_state, out_slot);
+    if (status != NMO_OK && status != NMO_ERR_ALREADY_EXISTS) {
+        nmo_free(allocator, hooks);
+        nmo_free(allocator, adapter);
+    }
+    return status;
 }
 
 nmo_status_t eng_add_manager(nmo_engine_t *engine, const eng_manager_desc_t *desc, void **out_state)
@@ -364,6 +464,25 @@ const eng_manager_interface_t *eng_active_manager_interface(const nmo_engine_t *
     if (service == NULL || !nmo_guid_equals(service->guid, guid)) return NULL;
     if (out_state != NULL) *out_state = manager->state;
     return service;
+}
+
+void *nmo_engine_manager_state(const nmo_engine_t *engine,
+                               const nmo_engine_manager_desc_t *desc)
+{
+    if (engine == NULL || desc == NULL) return NULL;
+    size_t index = sdk_manager_index(engine, desc);
+    return index != SIZE_MAX ? engine->managers.data[index].state : NULL;
+}
+
+void *nmo_engine_manager_slot_state(const nmo_engine_t *engine, uint32_t slot)
+{
+    return eng_manager_slot_state(engine, slot);
+}
+
+const nmo_engine_manager_service_t *nmo_engine_active_manager_service(
+    const nmo_engine_t *engine, nmo_guid_t guid, void **out_state)
+{
+    return eng_active_manager_interface(engine, guid, out_state);
 }
 
 static eng_manager_hook_t lifecycle_hook(const eng_manager_desc_t *desc, eng_manager_phase_t phase)
@@ -504,6 +623,8 @@ void eng_free_managers(nmo_engine_t *engine)
             manager->desc->destroy(engine, manager->state);
         }
         nmo_free(engine->world_allocator, manager->state);
+        nmo_free(engine->world_allocator, manager->sdk_adapter_hooks);
+        nmo_free(engine->world_allocator, manager->sdk_adapter_desc);
     }
     eng_storage_free(engine->world_allocator, engine->managers.data);
     eng_storage_free(engine->world_allocator, engine->manager_buckets);

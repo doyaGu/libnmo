@@ -59,6 +59,16 @@ nmo_allocator_t *nmo_engine_get_allocator(const nmo_engine_t *engine)
     return engine != NULL ? engine->host_allocator : NULL;
 }
 
+nmo_allocator_t *nmo_engine_world_allocator(const nmo_engine_t *engine)
+{
+    return engine != NULL ? engine->world_allocator : NULL;
+}
+
+nmo_allocator_t *nmo_engine_host_allocator(const nmo_engine_t *engine)
+{
+    return engine != NULL ? engine->host_allocator : NULL;
+}
+
 static nmo_engine_t *allocate_engine(size_t region_capacity, nmo_allocator_t *host_allocator)
 {
 #ifdef NMO_HAS_CHECKPOINTS

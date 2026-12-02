@@ -13,6 +13,9 @@ extern "C" {
 #endif
 
 NMO_API int32_t nmo_engine_array_lowest_row(const nmo_engine_t *engine, nmo_object_id_t array_id, int32_t column);
+/** Create a runtime DataArray object, register it, and insert it into the current scene. */
+NMO_API nmo_object_id_t nmo_engine_array_create(nmo_engine_t *engine, const char *name,
+                                                uint32_t scene_flags);
 NMO_API int32_t nmo_engine_array_nearest_row(const nmo_engine_t *engine, nmo_object_id_t array_id,
                               int32_t column, const nmo_engine_cell_t *key);
 NMO_API void nmo_engine_array_columns_operate(nmo_engine_t *engine, nmo_object_id_t array_id, int32_t c1,

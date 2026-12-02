@@ -99,6 +99,7 @@ set(NMO_BB_PHYSICS_SOURCES
 set(NMO_BB_TERRATOOLS_SOURCES
     terratools/terratools.c
     terratools/database/database.c
+    terratools/database/manager.c
     terratools/gravity/gravity.c
     terratools/gravity/extra.c
     terratools/gravity/shadows.c

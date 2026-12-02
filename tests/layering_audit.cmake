@@ -276,7 +276,7 @@ set(engine_slot_owners
     ENVIRONMENT:render/environment SCENE_EFFECTS:render/environment SKY:render/environment
     FONT:io/media COLLISION:motion/collision PHYSICS:motion/physics
     TT_TIME:kernel/graph TT_TOOLBOX:kernel/graph TT_RENDER:render/effects
-    TT_DATABASE:services/database TT_INTERFACE:services/interface
+    TT_INTERFACE:services/interface
     PARTICLES:services/particles VISUALS:render/effects SCENE_DRAW_QUEUE:render/effects
     LIGHTMAP:render/lighting PORTAL_VISIBILITY:render/visibility LOD:render/visibility)
 foreach(entry IN LISTS engine_slot_owners)
@@ -350,7 +350,7 @@ endforeach()
 # a later one; the lifecycle layer hands the layers below it
 # eng_lifecycle_services_t.
 set(kernel_layers base world object entity3d graph lifecycle)
-set(engine_modules texture material mesh context sprite3d entity2d audio animation floor view lighting mesh_edit visibility media kinematic collision physics grid input database interface particles environment frame effects operations)
+set(engine_modules texture material mesh context sprite3d entity2d audio animation floor view lighting mesh_edit visibility media kinematic collision physics grid input interface particles environment frame effects operations)
 set(unlisted_engine_parts "")
 foreach(part IN LISTS engine_parts)
     get_filename_component(module "${part}" NAME)
@@ -573,7 +573,6 @@ set(engine_raw_heap_allowlist
     src/engine/render/lighting/lightmap.c
     src/engine/render/visibility/place_fit.c
     src/engine/render/visibility/portal_visibility.c
-    src/engine/services/database/tables.c
     src/engine/services/mesh_edit/join.c
     src/engine/services/mesh_edit/lighting.c
     src/engine/services/mesh_edit/mapping.c

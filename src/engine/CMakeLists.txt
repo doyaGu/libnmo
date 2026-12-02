@@ -70,8 +70,6 @@ set(NMO_ENGINE_SOURCES
     kernel/entity3d/curve_properties.c
     kernel/entity3d/curve_points.c
     kernel/entity3d/curvepoint_properties.c
-    services/database/manager.c
-    services/database/tables.c
     kernel/lifecycle/engine.c
     kernel/lifecycle/load.c
     kernel/entity3d/entity_queries.c

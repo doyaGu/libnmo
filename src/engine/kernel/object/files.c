@@ -178,6 +178,21 @@ nmo_status_t nmo_engine_replace_path(nmo_engine_t *engine, int32_t category, con
     return NMO_ERR_NOT_FOUND;
 }
 
+unsigned char *nmo_engine_read_file(nmo_engine_t *engine, const char *name, size_t *out_size)
+{
+    return engine != NULL && name != NULL && out_size != NULL
+        ? eng_read_file(engine, name, out_size) : NULL;
+}
+
+nmo_status_t nmo_engine_write_file(nmo_engine_t *engine, const char *name,
+                                   const void *data, size_t size)
+{
+    if (engine == NULL || name == NULL || (size > 0 && data == NULL)) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    return eng_host_write_file(engine, name, data, size);
+}
+
 unsigned char *nmo_engine_read_data_file(nmo_engine_t *engine, const char *name, size_t *size)
 {
     return engine != NULL && name != NULL && size != NULL

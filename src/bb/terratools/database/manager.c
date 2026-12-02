@@ -1,12 +1,131 @@
-/** @file tables.c Load and save data arrays in the Terratools database format. */
+/** @file manager.c TT Database manager lifetime and scrambled/plain table IO. */
 
-#include "database_internal.h"
+#include "database.h"
 
+#include "engine/sdk/nmo_engine_array.h"
+#include "engine/sdk/nmo_engine_files.h"
+#include "engine/sdk/nmo_engine_manager_sdk.h"
 #include "object/nmo_class_ids.h"
 #include "object/nmo_object_enum_defs.h"
 
 #include <stdlib.h>
 #include <string.h>
+
+#define TT_DATABASE_MANAGER_GUID NMO_GUID_INIT(0x4db6188e, 0x287e1410)
+
+typedef struct tt_database {
+    nmo_engine_t *runtime;
+    char *file;
+    bool crypted;
+    char **arrays;
+    size_t array_count;
+    size_t array_capacity;
+} tt_database_t;
+
+void tt_database_clear(tt_database_t *database)
+{
+    if (database == NULL || database->runtime == NULL) {
+        return;
+    }
+    nmo_allocator_t *storage = nmo_engine_world_allocator(database->runtime);
+    nmo_free(storage, database->file);
+    database->file = NULL;
+    for (size_t i = 0; i < database->array_count; i++) {
+        nmo_free(storage, database->arrays[i]);
+    }
+    nmo_free(storage, database->arrays);
+    database->arrays = NULL;
+    database->array_count = 0;
+    database->array_capacity = 0;
+}
+
+static void database_destroy(nmo_engine_t *runtime, void *state)
+{
+    (void)runtime;
+    tt_database_clear((tt_database_t *)state);
+}
+
+static const nmo_engine_manager_service_t database_service = {
+    .guid = TT_DATABASE_MANAGER_GUID,
+};
+
+static const nmo_engine_manager_desc_t database_manager_desc = {
+    .name = "TT Database Manager",
+    .guid = TT_DATABASE_MANAGER_GUID,
+    .state_size = sizeof(tt_database_t),
+    .destroy = database_destroy,
+    .service = &database_service,
+};
+
+nmo_status_t tt_database_register_manager(nmo_engine_t *runtime)
+{
+    void *state = NULL;
+    nmo_status_t status = nmo_engine_register_manager(runtime, &database_manager_desc, NULL, &state);
+    if (state != NULL && ((tt_database_t *)state)->runtime == NULL) {
+        tt_database_t *database = (tt_database_t *)state;
+        database->runtime = runtime;
+        database->crypted = status == NMO_OK;
+    }
+    return status;
+}
+
+tt_database_t *tt_database_active(nmo_engine_t *runtime)
+{
+    void *state = NULL;
+    const nmo_engine_manager_service_t *service =
+        nmo_engine_active_manager_service(runtime, database_manager_desc.guid, &state);
+    return service == &database_service ? (tt_database_t *)state : NULL;
+}
+
+nmo_status_t tt_database_set_file(tt_database_t *database, const char *name, bool scrambled)
+{
+    if (database == NULL || name == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    if (name[0] != '\0') {
+        nmo_allocator_t *storage = nmo_engine_world_allocator(database->runtime);
+        char *copy = nmo_strdup(storage, name);
+        if (copy == NULL) {
+            return NMO_ERR_NOMEM;
+        }
+        nmo_free(storage, database->file);
+        database->file = copy;
+        database->crypted = scrambled;
+    }
+    return NMO_OK;
+}
+
+nmo_status_t tt_database_register_array(tt_database_t *database, const char *name)
+{
+    if (database == NULL || name == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    for (size_t i = 0; i < database->array_count; i++) {
+        if (strcmp(database->arrays[i], name) == 0) {
+            return NMO_ERR_ALREADY_EXISTS;
+        }
+    }
+    nmo_allocator_t *storage = nmo_engine_world_allocator(database->runtime);
+    if (database->array_count == database->array_capacity) {
+        size_t next_cap = database->array_capacity > 0 ? database->array_capacity * 2u : 8u;
+        char **grown = (char **)nmo_alloc(storage, next_cap * sizeof(*grown), _Alignof(char *));
+        if (grown == NULL) {
+            return NMO_ERR_NOMEM;
+        }
+        if (database->array_count > 0) {
+            memcpy(grown, database->arrays, database->array_count * sizeof(*grown));
+        }
+        nmo_free(storage, database->arrays);
+        database->arrays = grown;
+        database->array_capacity = next_cap;
+    }
+    char *copy = nmo_strdup(storage, name);
+    if (copy == NULL) {
+        return NMO_ERR_NOMEM;
+    }
+    database->arrays[database->array_count++] = copy;
+    return NMO_OK;
+}
 
 static unsigned char rotl8(unsigned char value, int shift)
 {
@@ -22,39 +141,33 @@ static bool read_i32(const unsigned char *data, size_t size, size_t offset, int3
     return true;
 }
 
-/* Count bytes through the terminator. Return zero if it is missing. */
 static size_t string_size(const unsigned char *data, size_t size, size_t offset)
 {
     const unsigned char *end = offset < size ? memchr(data + offset, '\0', size - offset) : NULL;
     return end != NULL ? (size_t)(end - (data + offset)) + 1u : 0u;
 }
 
-/* Replace a matched array before checking the contents of its table. */
-static nmo_status_t load_table(nmo_engine_database_t *database, const char *array_name,
-                                bool auto_register, const unsigned char *table, size_t table_size)
+static nmo_status_t load_table(tt_database_t *database, const char *array_name,
+                               bool auto_register, const unsigned char *table, size_t table_size)
 {
-    nmo_engine_t *engine = database->engine;
-    nmo_object_id_t array = eng_object_named(engine, array_name, NMO_CID_DATAARRAY);
+    nmo_engine_t *rt = database->runtime;
+    nmo_object_id_t array = nmo_engine_object_named(rt, array_name, NMO_CID_DATAARRAY);
     if (array == 0) {
-        array = eng_create_runtime_object(engine, NMO_CID_DATAARRAY, array_name);
-        if (array == 0 || eng_add_array(engine, array) != NMO_OK ||
-            !eng_scene_insert(eng_current_scene(engine), array,
-                              CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET)) {
-            if (array != 0) {
-                nmo_engine_destroy_object(engine, array);
-            }
+        array = nmo_engine_array_create(rt, array_name,
+                                        CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET);
+        if (array == 0) {
             return NMO_ERR_INVALID_FORMAT;
         }
     }
-    nmo_engine_array_clear(engine, array);
-    while (nmo_engine_array_column_count(engine, array) > 0) {
-        int32_t last = nmo_engine_array_column_count(engine, array) - 1;
-        if (nmo_engine_array_remove_column(engine, array, last) != NMO_OK) {
+    nmo_engine_array_clear(rt, array);
+    while (nmo_engine_array_column_count(rt, array) > 0) {
+        int32_t last = nmo_engine_array_column_count(rt, array) - 1;
+        if (nmo_engine_array_remove_column(rt, array, last) != NMO_OK) {
             return NMO_ERR_INVALID_FORMAT;
         }
     }
     if (auto_register) {
-        nmo_engine_database_register_array(database, array_name);
+        tt_database_register_array(database, array_name);
     }
     int32_t columns = 0, rows = 0, key = 0;
     if (!read_i32(table, table_size, 0, &columns) || !read_i32(table, table_size, 4, &rows) ||
@@ -71,21 +184,20 @@ static nmo_status_t load_table(nmo_engine_database_t *database, const char *arra
              type != CKARRAYTYPE_STRING)) {
             return NMO_ERR_INVALID_FORMAT;
         }
-        if (nmo_engine_array_insert_column(engine, array, -1, type, NMO_GUID_NULL) != NMO_OK ||
-            nmo_engine_array_set_column_name(engine, array, c, (const char *)table + offset) != NMO_OK) {
+        if (nmo_engine_array_insert_column(rt, array, -1, type, NMO_GUID_NULL) != NMO_OK ||
+            nmo_engine_array_set_column_name(rt, array, c, (const char *)table + offset) != NMO_OK) {
             return NMO_ERR_INVALID_FORMAT;
         }
         offset += column_name + sizeof(int32_t);
     }
-    nmo_engine_array_set_key_column(engine, array, key);
+    nmo_engine_array_set_key_column(rt, array, key);
     for (int32_t r = 0; r < rows; r++) {
-        if (nmo_engine_array_insert_row(engine, array, -1, NULL) != NMO_OK) {
+        if (nmo_engine_array_insert_row(rt, array, -1, NULL) != NMO_OK) {
             return NMO_ERR_INVALID_FORMAT;
         }
     }
-    /* Read cells in column order. */
     for (int32_t c = 0; c < columns; c++) {
-        int32_t type = nmo_engine_array_column_type(engine, array, c);
+        int32_t type = nmo_engine_array_column_type(rt, array, c);
         for (int32_t r = 0; r < rows; r++) {
             nmo_engine_cell_t cell = {.type = type};
             if (type == CKARRAYTYPE_STRING) {
@@ -103,7 +215,7 @@ static nmo_status_t load_table(nmo_engine_database_t *database, const char *arra
                 cell.value = (uint32_t)value;
                 offset += sizeof(int32_t);
             }
-            if (nmo_engine_array_set_cell(engine, array, r, c, &cell) != NMO_OK) {
+            if (nmo_engine_array_set_cell(rt, array, r, c, &cell) != NMO_OK) {
                 return NMO_ERR_INVALID_FORMAT;
             }
         }
@@ -111,8 +223,8 @@ static nmo_status_t load_table(nmo_engine_database_t *database, const char *arra
     return NMO_OK;
 }
 
-nmo_status_t nmo_engine_database_load_array(nmo_engine_database_t *database,
-                                            const char *array_name, bool auto_register)
+nmo_status_t tt_database_load_array(tt_database_t *database, const char *array_name,
+                                    bool auto_register)
 {
     if (database == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
@@ -124,7 +236,7 @@ nmo_status_t nmo_engine_database_load_array(nmo_engine_database_t *database,
         return NMO_ERR_CANT_OPEN_FILE;
     }
     size_t size = 0;
-    unsigned char *data = eng_read_file(database->engine, database->file, &size);
+    unsigned char *data = nmo_engine_read_file(database->runtime, database->file, &size);
     if (data == NULL) {
         return NMO_ERR_CANT_OPEN_FILE;
     }
@@ -134,7 +246,6 @@ nmo_status_t nmo_engine_database_load_array(nmo_engine_database_t *database,
         }
     }
 
-    /* Each chunk contains a name, the table length and the table. */
     size_t pos = 0, name_size = 0;
     int32_t array_size = 0;
     bool found = false;
@@ -161,7 +272,6 @@ nmo_status_t nmo_engine_database_load_array(nmo_engine_database_t *database,
     return status;
 }
 
-/* The temporary buffers used to serialize tables and the file. */
 typedef struct database_bytes {
     unsigned char *data;
     size_t size, capacity;
@@ -199,42 +309,38 @@ static bool database_put_i32(database_bytes_t *out, int32_t value)
     return database_put(out, &value, sizeof(value));
 }
 
-/*
- * Encode the array shape followed by cells in column order. Integers and
- * floats use four bytes. Strings include their terminator.
- */
-nmo_status_t nmo_engine_database_save(const nmo_engine_database_t *database)
+nmo_status_t tt_database_save(const tt_database_t *database)
 {
     if (database == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    nmo_engine_t *engine = database->engine;
+    nmo_engine_t *rt = database->runtime;
     if (database->file == NULL || database->file[0] == '\0') {
         return NMO_ERR_CANT_WRITE_FILE;
     }
     database_bytes_t file = {NULL, 0u, 0u};
-    for (size_t n = 0; n < database->arrays.count; n++) {
-        const char *array_name = database->arrays.data[n];
-        nmo_object_id_t array = eng_object_named(engine, array_name, NMO_CID_DATAARRAY);
-        if (array == 0 || !nmo_engine_array_exists(engine, array)) {
+    for (size_t n = 0; n < database->array_count; n++) {
+        const char *array_name = database->arrays[n];
+        nmo_object_id_t array = nmo_engine_object_named(rt, array_name, NMO_CID_DATAARRAY);
+        if (array == 0 || !nmo_engine_array_exists(rt, array)) {
             free(file.data);
             return NMO_ERR_NOT_FOUND;
         }
-        int32_t columns = nmo_engine_array_column_count(engine, array);
-        int32_t rows = nmo_engine_array_row_count(engine, array);
+        int32_t columns = nmo_engine_array_column_count(rt, array);
+        int32_t rows = nmo_engine_array_row_count(rt, array);
         database_bytes_t table = {NULL, 0u, 0u};
         bool ok = database_put_i32(&table, columns) && database_put_i32(&table, rows) &&
-                  database_put_i32(&table, nmo_engine_array_key_column(engine, array));
+                  database_put_i32(&table, nmo_engine_array_key_column(rt, array));
         for (int32_t c = 0; ok && c < columns; c++) {
-            ok = database_put_text(&table, nmo_engine_array_column_name(engine, array, c)) &&
-                 database_put_i32(&table, nmo_engine_array_column_type(engine, array, c));
+            ok = database_put_text(&table, nmo_engine_array_column_name(rt, array, c)) &&
+                 database_put_i32(&table, nmo_engine_array_column_type(rt, array, c));
         }
         for (int32_t c = 0; ok && c < columns; c++) {
-            int32_t type = nmo_engine_array_column_type(engine, array, c);
+            int32_t type = nmo_engine_array_column_type(rt, array, c);
             for (int32_t r = 0; ok && r < rows; r++) {
                 nmo_engine_cell_t cell;
                 memset(&cell, 0, sizeof(cell));
-                nmo_engine_array_get_cell(engine, array, r, c, &cell);
+                nmo_engine_array_get_cell(rt, array, r, c, &cell);
                 if (type == CKARRAYTYPE_INT || type == CKARRAYTYPE_FLOAT) {
                     ok = database_put_i32(&table, (int32_t)cell.value);
                 } else if (type == CKARRAYTYPE_STRING) {
@@ -260,7 +366,7 @@ nmo_status_t nmo_engine_database_save(const nmo_engine_database_t *database)
             file.data[i] = (unsigned char)((x >> 3) | (x << 5));
         }
     }
-    nmo_status_t status = eng_host_write_file(engine, database->file, file.data, file.size);
+    nmo_status_t status = nmo_engine_write_file(rt, database->file, file.data, file.size);
     free(file.data);
     return status == NMO_OK ? NMO_OK : NMO_ERR_CANT_WRITE_FILE;
 }

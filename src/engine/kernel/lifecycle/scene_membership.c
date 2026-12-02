@@ -598,6 +598,20 @@ void nmo_engine_scene_set_membership(nmo_engine_t *engine, nmo_object_id_t scene
     if (!add) set_scene_member(engine, scene, id, false, false);
 }
 
+nmo_object_id_t nmo_engine_array_create(nmo_engine_t *engine, const char *name,
+                                        uint32_t scene_flags)
+{
+    if (engine == NULL) return 0;
+    nmo_object_id_t id = eng_create_runtime_object(engine, NMO_CID_DATAARRAY, name);
+    if (id == 0) return 0;
+    if (eng_add_array(engine, id) != NMO_OK ||
+        !eng_scene_insert(eng_current_scene(engine), id, scene_flags)) {
+        nmo_engine_destroy_object(engine, id);
+        return 0;
+    }
+    return id;
+}
+
 void nmo_engine_scene_set_start_activity(nmo_engine_t *engine, nmo_object_id_t scene_id,
     nmo_object_id_t id, int32_t activity)
 {

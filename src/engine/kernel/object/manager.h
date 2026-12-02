@@ -18,45 +18,37 @@
 
 #include "../base/base.h"
 #include "engine/nmo_engine_checkpoint_provider.h"
+#include "engine/sdk/nmo_engine_manager_sdk.h"
 #include <string.h>
 
-/* Where in nmo_engine_render_frame() a render hook runs */
-typedef enum eng_render_stage {
-    ENG_RENDER_PREPARE,    /* before the scene's draws are made: meshes a manager changes */
-    ENG_RENDER_BACKGROUND, /* after the background 2D entities, before the 3D entities */
-    ENG_RENDER_SCENE,      /* after the 3D entities */
-    ENG_RENDER_ENTITY_2D,  /* a 2D entity's post render callbacks; `entity` is the entity */
-    ENG_RENDER_OVERLAY,    /* after the foreground 2D entities (the post render callbacks) */
-    ENG_RENDER_POST,       /* the post sprite render callbacks, last */
-    ENG_RENDER_PASSES,     /* after PREPARE, before the frame's draws: the render passes to make */
-    ENG_RENDER_PRE         /* the render context's pre render callbacks: after the background 2D
-                              entities, before BACKGROUND (ExecuteManagersOnPreRender) */
-} eng_render_stage_t;
+typedef nmo_engine_render_stage_t eng_render_stage_t;
+#define ENG_RENDER_PREPARE    NMO_ENGINE_RENDER_PREPARE
+#define ENG_RENDER_BACKGROUND NMO_ENGINE_RENDER_BACKGROUND
+#define ENG_RENDER_SCENE      NMO_ENGINE_RENDER_SCENE
+#define ENG_RENDER_ENTITY_2D  NMO_ENGINE_RENDER_ENTITY_2D
+#define ENG_RENDER_OVERLAY    NMO_ENGINE_RENDER_OVERLAY
+#define ENG_RENDER_POST       NMO_ENGINE_RENDER_POST
+#define ENG_RENDER_PASSES     NMO_ENGINE_RENDER_PASSES
+#define ENG_RENDER_PRE        NMO_ENGINE_RENDER_PRE
 
-typedef struct eng_render_args {
-    const float *view;     /* the camera's matrix */
-    float width, height;   /* the render context's size */
-    nmo_object_id_t entity; /* ENG_RENDER_ENTITY_2D's entity, else 0 (the root) */
-    bool pass;             /* drawing a render pass: the temporary callbacks stay for the frame */
-} eng_render_args_t;
+typedef nmo_engine_render_args_t eng_render_args_t;
 
-typedef enum eng_manager_phase {
-    ENG_MANAGER_RESET,
-    ENG_MANAGER_POST_RESET,
-    ENG_MANAGER_PAUSE,
-    ENG_MANAGER_PLAY,
-    ENG_MANAGER_PRE_LAUNCH_SCENE,
-    ENG_MANAGER_POST_LAUNCH_SCENE,
-    ENG_MANAGER_PRE_PROCESS,
-    ENG_MANAGER_POST_PROCESS,
-    ENG_MANAGER_PRE_SAVE,
-    ENG_MANAGER_SAVE_DATA,
-    ENG_MANAGER_POST_SAVE,
-    ENG_MANAGER_END,
-    ENG_MANAGER_PHASE_COUNT
-} eng_manager_phase_t;
+typedef nmo_engine_manager_phase_t eng_manager_phase_t;
+#define ENG_MANAGER_RESET             NMO_ENGINE_MANAGER_RESET
+#define ENG_MANAGER_POST_RESET        NMO_ENGINE_MANAGER_POST_RESET
+#define ENG_MANAGER_PAUSE             NMO_ENGINE_MANAGER_PAUSE
+#define ENG_MANAGER_PLAY              NMO_ENGINE_MANAGER_PLAY
+#define ENG_MANAGER_PRE_LAUNCH_SCENE  NMO_ENGINE_MANAGER_PRE_LAUNCH_SCENE
+#define ENG_MANAGER_POST_LAUNCH_SCENE NMO_ENGINE_MANAGER_POST_LAUNCH_SCENE
+#define ENG_MANAGER_PRE_PROCESS       NMO_ENGINE_MANAGER_PRE_PROCESS
+#define ENG_MANAGER_POST_PROCESS      NMO_ENGINE_MANAGER_POST_PROCESS
+#define ENG_MANAGER_PRE_SAVE          NMO_ENGINE_MANAGER_PRE_SAVE
+#define ENG_MANAGER_SAVE_DATA         NMO_ENGINE_MANAGER_SAVE_DATA
+#define ENG_MANAGER_POST_SAVE         NMO_ENGINE_MANAGER_POST_SAVE
+#define ENG_MANAGER_END               NMO_ENGINE_MANAGER_END
+#define ENG_MANAGER_PHASE_COUNT       NMO_ENGINE_MANAGER_PHASE_COUNT
 
-typedef void (*eng_manager_hook_t)(nmo_engine_t *engine, void *state);
+typedef nmo_engine_manager_hook_fn eng_manager_hook_t;
 
 /* Built-in manager slots for O(1) lookup via eng_manager_slot_state(). */
 typedef enum eng_manager_slot {
@@ -89,7 +81,6 @@ typedef enum eng_manager_slot {
     ENG_MANAGER_SLOT_TT_TIME,
     ENG_MANAGER_SLOT_TT_TOOLBOX,
     ENG_MANAGER_SLOT_TT_RENDER,
-    ENG_MANAGER_SLOT_TT_DATABASE,
     ENG_MANAGER_SLOT_TT_INTERFACE,
     ENG_MANAGER_SLOT_PARTICLES,
     ENG_MANAGER_SLOT_VISUALS,
@@ -105,10 +96,7 @@ typedef enum eng_manager_slot {
 
 enum { ENG_MANAGER_MAX_SLOTS = 128 };
 
-/* The first member of a manager's optional service interface. */
-typedef struct eng_manager_interface {
-    nmo_guid_t guid;
-} eng_manager_interface_t;
+typedef nmo_engine_manager_service_t eng_manager_interface_t;
 
 #ifdef NMO_HAS_CHECKPOINTS
 typedef enum nmo_checkpoint_binding_kind {
@@ -224,6 +212,9 @@ typedef struct eng_engine_hooks {
 
 typedef struct eng_manager {
     const eng_manager_desc_t *desc;
+    const nmo_engine_manager_desc_t *sdk_desc;
+    eng_manager_desc_t *sdk_adapter_desc;
+    eng_engine_hooks_t *sdk_adapter_hooks;
     void *state;
     size_t bucket_next; /* manager index plus one, or zero */
     size_t tie_order;
