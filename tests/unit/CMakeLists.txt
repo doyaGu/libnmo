@@ -176,6 +176,8 @@ add_unit_test(test_entity_edit)
 # App layer tests (Phase 7)
 # Public API / umbrella header smoke test
 add_unit_test(test_public_api_smoke)
+add_executable(python_abi_observer python_abi_observer.c)
+target_include_directories(python_abi_observer PRIVATE "${PROJECT_SOURCE_DIR}/include")
 add_unit_test(test_project_plan)
 add_unit_test(test_project_validator)
 add_unit_test(test_project_manifest_json)

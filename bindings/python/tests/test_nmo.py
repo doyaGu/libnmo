@@ -11,8 +11,11 @@ Virtools samples are not (CI). libnmo's project layer made it from box.json:
 The Corpus cases also read Virtools samples under data/ when they are there.
 """
 
+import ctypes
+import json
 import os
 import struct
+import subprocess
 import tempfile
 import unittest
 
@@ -49,6 +52,36 @@ class NativeLayout(unittest.TestCase):
         gltf = _native.lib.nmo_gltf_export_options_default()
         self.assertTrue(gltf.embed_textures)
         self.assertTrue(gltf.apply_color_key)
+
+    def test_ctypes_struct_layouts_match_c_headers(self):
+        observer = os.environ.get("NMO_ABI_OBSERVER")
+        if not observer:
+            if os.environ.get("NMO_REQUIRE_ABI_OBSERVER") == "1":
+                self.fail("NMO_REQUIRE_ABI_OBSERVER=1 but NMO_ABI_OBSERVER is not set")
+            raise unittest.SkipTest("NMO_ABI_OBSERVER is not set")
+
+        raw = subprocess.check_output([observer], text=True)
+        specs = json.loads(raw)
+        bindings = {
+            "ContextDesc": _native.ContextDesc,
+            "LoadOptions": _native.LoadOptions,
+            "FileInfo": _native.FileInfo,
+            "GltfExportOptions": _native.GltfExportOptions,
+            "GltfExportStats": _native.GltfExportStats,
+        }
+        self.assertEqual(set(bindings), set(specs))
+
+        for name, struct_cls in bindings.items():
+            spec = specs[name]
+            with self.subTest(struct=name):
+                self.assertEqual(spec["size"], ctypes.sizeof(struct_cls))
+                py_fields = [field_name for field_name, _ in struct_cls._fields_]
+                c_fields = [field["name"] for field in spec["fields"]]
+                self.assertEqual(c_fields, py_fields)
+                for field in spec["fields"]:
+                    descriptor = getattr(struct_cls, field["name"])
+                    self.assertEqual(field["offset"], descriptor.offset)
+                    self.assertEqual(field["size"], descriptor.size)
 
     def test_version(self):
         self.assertRegex(nmo.version(), r"^\d+\.\d+\.\d+")

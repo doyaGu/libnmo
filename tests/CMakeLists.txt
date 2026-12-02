@@ -99,6 +99,8 @@ if(Python3_Interpreter_FOUND)
             COMMAND ${CMAKE_COMMAND} -E env
                     "NMO_LIBRARY=$<TARGET_FILE:nmo>"
                     "NMO_DATA_DIR=${PROJECT_SOURCE_DIR}/data"
+                    "NMO_ABI_OBSERVER=$<TARGET_FILE:python_abi_observer>"
+                    "NMO_REQUIRE_ABI_OBSERVER=1"
                     "PYTHONPATH=${PROJECT_SOURCE_DIR}/bindings/python"
                     "PYTHONDONTWRITEBYTECODE=1"
                     ${Python3_EXECUTABLE} -m unittest discover
