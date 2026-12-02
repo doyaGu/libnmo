@@ -388,6 +388,10 @@ set(NMO_TYPE_SOURCES
     src/type/object_ancestor_state.c
     src/type/interface_chunk_types.c
     src/type/type_registry.c
+    src/type/type_registry_vtable.c
+    src/type/type_registry_register.c
+    src/type/type_registry_hierarchy.c
+    src/type/type_registry_metadata.c
     src/type/type_runtime.c
     src/type/plugin_support.c
     src/type/operation_registry.c
