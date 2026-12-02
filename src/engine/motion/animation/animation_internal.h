@@ -21,15 +21,13 @@ typedef struct eng_keyed_animation {
 } eng_keyed_animation_t;
 
 typedef struct eng_animations {
-    ENG_VEC(eng_keyed_animation_t) keyed;
-    eng_map_t keyed_map;
-    eng_map_t parents;  /* ObjectAnimation ID -> parent keyed index */
-    eng_map_t consumed; /* Saved root vectors transferred from these objects */
+    nmo_component_id_t keyed_cid;  /* NMO_COMPONENT_SPARSE of eng_keyed_animation_t */
+    nmo_component_id_t parent_cid; /* NMO_COMPONENT_SPARSE of nmo_object_id_t */
+    eng_map_t consumed;            /* Saved root vectors transferred from these objects */
 } eng_animations_t;
 
 typedef struct eng_characters {
-    ENG_VEC(eng_character_t) entries;
-    eng_map_t map;
+    nmo_component_id_t character_cid; /* NMO_COMPONENT_COLUMN on NMO_CID_CHARACTER */
 } eng_characters_t;
 
 static inline eng_animations_t *eng_animations_state(const nmo_engine_t *engine)

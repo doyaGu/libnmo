@@ -99,9 +99,10 @@ static nmo_object_id_t merge_part(const nmo_engine_t *engine, nmo_object_id_t id
     const nmo_keyedanimation_state_t *state, uint32_t index)
 {
     const eng_animations_t *animations = eng_animations_state(engine);
-    int32_t runtime = animations != NULL ? eng_map_get(&animations->keyed_map, id) : -1;
-    if (runtime >= 0 && animations->keyed.data[runtime].sorted) {
-        const eng_keyed_animation_t *keyed = &animations->keyed.data[runtime];
+    const eng_keyed_animation_t *keyed = animations != NULL && animations->keyed_cid != 0
+        ? (const eng_keyed_animation_t *)nmo_world_get(engine->world, id, animations->keyed_cid)
+        : NULL;
+    if (keyed != NULL && keyed->sorted) {
         return index < keyed->order.count ? keyed->order.data[index].id : 0;
     }
     return state->animation_ids != NULL ? nmo_world_ref(engine->world,id,&state->animation_ids[index]) : 0;

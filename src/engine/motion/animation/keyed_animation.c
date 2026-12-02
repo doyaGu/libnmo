@@ -37,23 +37,38 @@ static void keyed_set_root_entity(nmo_engine_t *engine, nmo_object_id_t id, nmo_
     state->has_root_entity = 1;
 }
 
+static bool keyed_set_parent(nmo_engine_t *engine, eng_animations_t *animations,
+                             nmo_object_id_t part, nmo_object_id_t parent_id)
+{
+    if (part == 0 || animations == NULL || animations->parent_cid == 0) return false;
+    nmo_object_id_t *slot = (nmo_object_id_t *)nmo_world_sparse_ensure(
+        engine->world, part, animations->parent_cid);
+    if (slot == NULL) return false;
+    *slot = parent_id;
+    return true;
+}
+
+static void keyed_remove(void *user, nmo_world_t *world, nmo_object_id_t id, void *data)
+{
+    (void)world;
+    (void)id;
+    nmo_engine_t *engine = (nmo_engine_t *)user;
+    eng_keyed_animation_t *runtime = (eng_keyed_animation_t *)data;
+    eng_storage_free(engine->world_allocator, runtime->members.data);
+    eng_storage_free(engine->world_allocator, runtime->order.data);
+    *runtime = (eng_keyed_animation_t){0};
+}
+
 static eng_keyed_animation_t *keyed_runtime(nmo_engine_t *engine, nmo_object_id_t id)
 {
     eng_animations_t *animations = eng_animations_state(engine);
     const nmo_keyedanimation_state_t *state = keyed_state(engine, id, NMO_CID_KEYEDANIMATION);
-    if (animations == NULL || state == NULL ||
+    if (animations == NULL || animations->keyed_cid == 0 || state == NULL ||
         (state->animation_count != 0 && state->animation_ids == NULL)) return NULL;
-    int32_t index = eng_map_get(&animations->keyed_map, id);
-    eng_keyed_animation_t *runtime = NULL;
-    if (index < 0) {
-        index = (int32_t)animations->keyed.count;
-        if (!ENG_RUNTIME_PUSH(engine, animations->keyed, runtime)) return NULL;
-        runtime->id = id;
-        if (!eng_map_put(&animations->keyed_map, id, index)) {
-            animations->keyed.count--;
-            return NULL;
-        }
-    } else runtime = &animations->keyed.data[index];
+    eng_keyed_animation_t *runtime = (eng_keyed_animation_t *)nmo_world_sparse_ensure(
+        engine->world, id, animations->keyed_cid);
+    if (runtime == NULL) return NULL;
+    runtime->id = id;
     if (runtime->ready) return runtime;
     /* Native Load transfers each child's pending nonzero vector, in list order,
      * once. The transfer and parent links belong to this engine, not the file. */
@@ -61,7 +76,7 @@ static eng_keyed_animation_t *keyed_runtime(nmo_engine_t *engine, nmo_object_id_
         nmo_object_id_t part = nmo_world_ref(engine->world, id, &state->animation_ids[i]);
         const nmo_objectanimation_state_t *child = keyed_part(engine, part);
         if (child == NULL) continue;
-        if (!eng_map_put(&animations->parents, part, index)) return NULL;
+        if (!keyed_set_parent(engine, animations, part, id)) return NULL;
         if (eng_map_get(&animations->consumed, part) >= 0) continue;
         if (!eng_map_put(&animations->consumed, part, 0)) return NULL;
         nmo_vector_t vector = child->root_pos;
@@ -88,15 +103,9 @@ static nmo_status_t load_animations(nmo_engine_t *engine, void *manager_state, c
 
 static void free_animations(nmo_engine_t *engine, void *manager_state)
 {
+    (void)engine;
     eng_animations_t *animations = (eng_animations_t *)manager_state;
     if (animations == NULL) return;
-    for (size_t i = 0; i < animations->keyed.count; i++) {
-        eng_storage_free(engine->world_allocator, animations->keyed.data[i].members.data);
-        eng_storage_free(engine->world_allocator, animations->keyed.data[i].order.data);
-    }
-    eng_storage_free(engine->world_allocator, animations->keyed.data);
-    eng_map_release(&animations->keyed_map);
-    eng_map_release(&animations->parents);
     eng_map_release(&animations->consumed);
 }
 
@@ -107,13 +116,11 @@ void eng_copy_animation(nmo_engine_t *engine, nmo_object_id_t source, nmo_object
        the world's copy of the row, which maps the references to the copies */
     (void)originals; (void)copies; (void)count;
     eng_animations_t *animations = eng_animations_state(engine);
-    if (animations == NULL) return;
-    int32_t from = eng_map_get(&animations->keyed_map, source);
-    int32_t to = eng_map_get(&animations->keyed_map, target);
-    if (from < 0 || to < 0) return;
-    eng_keyed_animation_t snapshot = animations->keyed.data[from];
-    eng_keyed_animation_t *copy = &animations->keyed.data[to];
-    copy->offset = snapshot.offset;
+    if (animations == NULL || animations->keyed_cid == 0) return;
+    const eng_keyed_animation_t *from = nmo_world_get(engine->world, source, animations->keyed_cid);
+    eng_keyed_animation_t *copy = nmo_world_get_mut(engine->world, target, animations->keyed_cid);
+    if (from == NULL || copy == NULL) return;
+    copy->offset = from->offset;
     /* its root entity is the world's copy of the row; RCKKeyedAnimation::Copy invalidates the
        selected root channel */
     copy->root_animation = 0;
@@ -181,11 +188,11 @@ static nmo_object_id_t keyed_root(nmo_engine_t *engine, eng_keyed_animation_t *r
 bool eng_animation_root_offset(const nmo_engine_t *engine, nmo_object_id_t animation, nmo_vector_t *out)
 {
     const eng_animations_t *animations = eng_animations_state(engine);
-    if (animations == NULL) return false;
-    int32_t index = eng_map_get(&animations->parents, animation);
-    if (index < 0) return false;
-    const eng_keyed_animation_t *runtime = &animations->keyed.data[index];
-    if (runtime->root_animation != animation || !nmo_world_has(engine->world, runtime->id)) return false;
+    if (animations == NULL || animations->parent_cid == 0 || animations->keyed_cid == 0) return false;
+    const nmo_object_id_t *parent = nmo_world_get(engine->world, animation, animations->parent_cid);
+    if (parent == NULL || *parent == 0) return false;
+    const eng_keyed_animation_t *runtime = nmo_world_get(engine->world, *parent, animations->keyed_cid);
+    if (runtime == NULL || runtime->root_animation != animation || !nmo_world_has(engine->world, *parent)) return false;
     *out = runtime->offset;
     return true;
 }
@@ -197,7 +204,7 @@ nmo_object_id_t eng_keyed_animation_root(nmo_engine_t *engine, nmo_object_id_t a
     const nmo_keyedanimation_state_t *state = keyed_state(engine, animation, NMO_CID_KEYEDANIMATION);
     if (animations == NULL || runtime == NULL || state == NULL) return 0;
     nmo_object_id_t root = keyed_root(engine, runtime, state);
-    if (root != 0 && !eng_map_put(&animations->parents, root, (int32_t)(runtime - animations->keyed.data))) return 0;
+    if (root != 0 && !keyed_set_parent(engine, animations, root, animation)) return 0;
     return root;
 }
 
@@ -246,8 +253,7 @@ bool eng_keyed_animation_center(nmo_engine_t *engine, nmo_object_id_t animation,
     eng_animation_position(engine, root, frame, &position);
     if (!isfinite(position.x) || !isfinite(position.y) || !isfinite(position.z)) return false;
     eng_animations_t *animations = eng_animations_state(engine);
-    if (animations == NULL ||
-        !eng_map_put(&animations->parents, root, (int32_t)(runtime - animations->keyed.data))) return false;
+    if (!keyed_set_parent(engine, animations, root, animation)) return false;
     runtime->offset = (nmo_vector_t){-position.x,-position.y,-position.z};
     return true;
 }
@@ -346,11 +352,10 @@ static bool keyed_order(nmo_engine_t *engine, eng_keyed_animation_t *runtime,
 void eng_keyed_animation_refresh(nmo_engine_t *engine, nmo_object_id_t animation)
 {
     eng_animations_t *animations = eng_animations_state(engine);
-    if (animations == NULL) return;
-    int32_t index = eng_map_get(&animations->keyed_map,animation);
+    if (animations == NULL || animations->keyed_cid == 0) return;
+    eng_keyed_animation_t *runtime = nmo_world_get_mut(engine->world, animation, animations->keyed_cid);
     const nmo_keyedanimation_state_t *state = keyed_state(engine,animation,NMO_CID_KEYEDANIMATION);
-    if (index < 0 || state == NULL) return;
-    eng_keyed_animation_t *runtime = &animations->keyed.data[index];
+    if (runtime == NULL || state == NULL) return;
     runtime->root_animation = 0;
     runtime->sorted = runtime->ready = false;
 }
@@ -363,7 +368,7 @@ bool eng_keyed_animation_channels(nmo_engine_t *engine, nmo_object_id_t animatio
     const nmo_keyedanimation_state_t *state = keyed_state(engine, animation, NMO_CID_KEYEDANIMATION);
     if (animations == NULL || runtime == NULL || state == NULL) return false;
     nmo_object_id_t root = keyed_root(engine, runtime, state);
-    if (root != 0 && !eng_map_put(&animations->parents, root, (int32_t)(runtime - animations->keyed.data))) return false;
+    if (root != 0 && !keyed_set_parent(engine, animations, root, animation)) return false;
     nmo_object_id_t character = eng_animation_character(engine,animation);
     const nmo_character_state_t *actor = keyed_state(engine, character, NMO_CID_CHARACTER);
     if (actor == NULL) character = 0;
@@ -423,8 +428,19 @@ static void animations_end_frame(nmo_engine_t *engine, void *manager_state)
 static void animations_init(nmo_engine_t *engine, void *manager_state)
 {
     eng_animations_t *animations = (eng_animations_t *)manager_state;
-    animations->keyed_map.allocator = engine->world_allocator;
-    animations->parents.allocator = engine->world_allocator;
+    const nmo_component_desc_t keyed_desc = {
+        .kind = NMO_COMPONENT_SPARSE,
+        .size = sizeof(eng_keyed_animation_t),
+        .align = _Alignof(eng_keyed_animation_t),
+        .hooks = {.user = engine, .remove = keyed_remove},
+    };
+    const nmo_component_desc_t parent_desc = {
+        .kind = NMO_COMPONENT_SPARSE,
+        .size = sizeof(nmo_object_id_t),
+        .align = _Alignof(nmo_object_id_t),
+    };
+    (void)nmo_world_register_component(engine->world, &keyed_desc, &animations->keyed_cid);
+    (void)nmo_world_register_component(engine->world, &parent_desc, &animations->parent_cid);
     animations->consumed.allocator = engine->world_allocator;
 }
 

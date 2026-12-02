@@ -14,21 +14,38 @@ static const nmo_character_state_t *character_state(const nmo_engine_t *engine, 
     return nmo_world_resolve(engine->world, id, &row) && row.class_id == NMO_CID_CHARACTER ? nmo_world_row_get(&row, NMO_CID_CHARACTER) : NULL;
 }
 
+static void character_add(void *user, nmo_world_t *world, nmo_object_id_t id, void *data)
+{
+    (void)user;
+    (void)world;
+    eng_character_t *runtime = (eng_character_t *)data;
+    runtime->id = id;
+}
+
+static void character_remove(void *user, nmo_world_t *world, nmo_object_id_t id, void *data)
+{
+    (void)world;
+    (void)id;
+    nmo_engine_t *engine = (nmo_engine_t *)user;
+    eng_character_t *runtime = (eng_character_t *)data;
+    for (size_t j = 0; j < runtime->secondary.count; j++) {
+        eng_storage_free(engine->world_allocator, runtime->secondary.data[j].gate.bodies.data);
+        eng_storage_free(engine->world_allocator, runtime->secondary.data[j].warp_gate.bodies.data);
+    }
+    eng_storage_free(engine->world_allocator, runtime->secondary.data);
+    eng_storage_free(engine->world_allocator, runtime->secondary_warpers.data);
+    *runtime = (eng_character_t){0};
+}
+
 static eng_character_t *character_runtime(nmo_engine_t *engine, nmo_object_id_t id)
 {
     eng_characters_t *characters = eng_characters_state(engine);
-    const nmo_character_state_t *state = character_state(engine, id);
-    if (characters == NULL || state == NULL) return NULL;
-    int32_t index = eng_map_get(&characters->map, id);
-    if (index >= 0) return &characters->entries.data[index];
-    index = (int32_t)characters->entries.count;
-    eng_character_t *runtime = NULL;
-    if (!ENG_RUNTIME_PUSH(engine, characters->entries, runtime)) return NULL;
-    runtime->id = id;
-    if (!eng_map_put(&characters->map, id, index)) {
-        characters->entries.count--;
+    if (characters == NULL || characters->character_cid == 0 || character_state(engine, id) == NULL) {
         return NULL;
     }
+    eng_character_t *runtime = (eng_character_t *)nmo_world_get_mut(
+        engine->world, id, characters->character_cid);
+    if (runtime != NULL) runtime->id = id;
     return runtime;
 }
 
@@ -286,33 +303,19 @@ static nmo_status_t load_characters(nmo_engine_t *engine, void *manager_state, c
 
 static void free_characters(nmo_engine_t *engine, void *manager_state)
 {
-    eng_characters_t *characters = (eng_characters_t *)manager_state;
-    if (characters == NULL) return;
-    for (size_t i = 0; i < characters->entries.count; i++) {
-        eng_character_t *runtime = &characters->entries.data[i];
-        for (size_t j = 0; j < runtime->secondary.count; j++) {
-            eng_storage_free(engine->world_allocator, runtime->secondary.data[j].gate.bodies.data);
-            eng_storage_free(engine->world_allocator, runtime->secondary.data[j].warp_gate.bodies.data);
-        }
-        eng_storage_free(engine->world_allocator, runtime->secondary.data);
-        eng_storage_free(engine->world_allocator, runtime->secondary_warpers.data);
-    }
-    eng_storage_free(engine->world_allocator, characters->entries.data);
-    eng_map_release(&characters->map);
+    (void)engine;
+    (void)manager_state;
 }
 
 void eng_copy_character(nmo_engine_t *engine, nmo_object_id_t source, nmo_object_id_t target, bool copy_next)
 {
-    eng_characters_t *characters = eng_characters_state(engine);
-    if (characters == NULL) return;
-    int32_t from = eng_map_get(&characters->map, source), to = eng_map_get(&characters->map, target);
-    if (from < 0 || to < 0) return;
-    eng_character_t snapshot = characters->entries.data[from];
-    eng_character_t *copy = &characters->entries.data[to];
+    eng_character_t *from = character_runtime(engine, source);
+    eng_character_t *copy = character_runtime(engine, target);
+    if (from == NULL || copy == NULL) return;
     /* the world's copy of the row brings its references, mapped to the copies; a copy that does
        not take the next animation has none */
     if (!copy_next) ch_set(engine, copy, CH_NEXT, 0);
-    copy->frame_dest = snapshot.frame_dest;
+    copy->frame_dest = from->frame_dest;
 }
 
 nmo_object_id_t eng_character_active_animation(nmo_engine_t *engine, nmo_object_id_t character)
@@ -440,19 +443,25 @@ static nmo_status_t character_start_warp(nmo_engine_t *engine, eng_character_t *
     nmo_object_id_t warper = eng_character_warper(engine,runtime->id);
     if (warper == 0) return runtime->warper != 0 ? NMO_ERR_INVALID_ARGUMENT : NMO_ERR_NOMEM;
     /* Capture the old alignment so a failed builder leaves playback intact. */
-    eng_keyed_animation_root(engine,ch_active(engine, runtime));
+    nmo_object_id_t active_anim = ch_active(engine, runtime);
+    eng_keyed_animation_root(engine, active_anim);
     eng_animations_t *animations = eng_animations_state(engine);
-    int32_t index = animations != NULL ? eng_map_get(&animations->keyed_map,ch_active(engine, runtime)) : -1;
-    nmo_vector_t offset = index >= 0 ? animations->keyed.data[index].offset : (nmo_vector_t){0};
+    const eng_keyed_animation_t *active_keyed = animations != NULL && animations->keyed_cid != 0
+        ? nmo_world_get(engine->world, active_anim, animations->keyed_cid)
+        : NULL;
+    nmo_vector_t offset = active_keyed != NULL ? active_keyed->offset : (nmo_vector_t){0};
     int32_t actor = eng_entity_index(engine,runtime->id);
     eng_matrix_t world;
     if (actor >= 0) world = engine->entities.data[actor].world;
     character_align(engine,runtime);
     float entry = 0;
-    nmo_status_t status = eng_keyed_animation_transition(engine,warper,ch_active(engine, runtime),animation,mode,length,0,&entry);
+    nmo_status_t status = eng_keyed_animation_transition(engine,warper,active_anim,animation,mode,length,0,&entry);
     if (status != NMO_OK) {
         if (actor >= 0) eng_entity_set_world_matrix(engine,actor,&world,true);
-        if (index >= 0) animations->keyed.data[index].offset = offset;
+        eng_keyed_animation_t *active_keyed_mut = animations != NULL && animations->keyed_cid != 0
+            ? nmo_world_get_mut(engine->world, active_anim, animations->keyed_cid)
+            : NULL;
+        if (active_keyed_mut != NULL) active_keyed_mut->offset = offset;
         return status;
     }
     eng_keyed_animation_center(engine,warper,0);
@@ -1033,24 +1042,32 @@ static nmo_status_t characters_copy_state(nmo_engine_t *engine, nmo_object_id_t 
 /* A reset flushes every character's secondary animations */
 static void characters_reset_level(nmo_engine_t *engine, void *manager_state)
 {
-    eng_characters_t *characters = (eng_characters_t *)manager_state;
-    for (size_t i = 0; i < characters->entries.count; ++i) {
-        nmo_object_id_t id = characters->entries.data[i].id;
-        if (eng_object_class(engine, id) == NMO_CID_CHARACTER) eng_character_flush_secondary(engine, id);
+    (void)manager_state;
+    nmo_object_id_t *ids = NULL;
+    size_t count = nmo_world_collect(engine->world,
+        &(nmo_world_query_desc_t){.class_id = NMO_CID_CHARACTER, .derived = false}, &ids);
+    for (size_t i = 0; i < count; ++i) {
+        eng_character_flush_secondary(engine, ids[i]);
     }
+    free(ids);
 }
 
 /* The character a body part is of, 0 for none */
 nmo_object_id_t eng_character_of_bodypart(nmo_engine_t *engine, nmo_object_id_t bodypart)
 {
     const eng_characters_t *characters = eng_characters_state(engine);
-    if (characters == NULL) return 0;
-    for (size_t i = 0; i < characters->entries.count; i++) {
-        nmo_object_id_t character = characters->entries.data[i].id;
-        size_t count = eng_character_bodypart_count(engine, character);
-        for (size_t j = 0; j < count; j++) {
-            if (eng_character_bodypart(engine, character, j) == bodypart) {
-                return character;
+    if (characters == NULL || characters->character_cid == 0) return 0;
+    nmo_world_iter_t it;
+    nmo_world_query_begin(engine->world,
+        &(nmo_world_query_desc_t){.class_id = NMO_CID_CHARACTER, .derived = false}, &it);
+    while (nmo_world_query_next(&it)) {
+        for (uint32_t i = 0; i < it.count; i++) {
+            nmo_object_id_t character = it.ids[i];
+            size_t count = eng_character_bodypart_count(engine, character);
+            for (size_t j = 0; j < count; j++) {
+                if (eng_character_bodypart(engine, character, j) == bodypart) {
+                    return character;
+                }
             }
         }
     }
@@ -1060,7 +1077,16 @@ nmo_object_id_t eng_character_of_bodypart(nmo_engine_t *engine, nmo_object_id_t 
 static void characters_init(nmo_engine_t *engine, void *manager_state)
 {
     eng_characters_t *characters = (eng_characters_t *)manager_state;
-    characters->map.allocator = engine->world_allocator;
+    const nmo_class_id_t cls = NMO_CID_CHARACTER;
+    const nmo_component_desc_t desc = {
+        .kind = NMO_COMPONENT_COLUMN,
+        .size = sizeof(eng_character_t),
+        .align = _Alignof(eng_character_t),
+        .classes = &cls,
+        .class_count = 1u,
+        .hooks = {.user = engine, .add = character_add, .remove = character_remove},
+    };
+    (void)nmo_world_register_component(engine->world, &desc, &characters->character_cid);
 }
 
 static const eng_engine_hooks_t characters_engine_hooks = {
