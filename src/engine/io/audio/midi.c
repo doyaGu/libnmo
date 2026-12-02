@@ -21,7 +21,7 @@ typedef struct eng_midi {
     ENG_VEC(eng_midi_message_t) current;  /* listForBehaviors: this frame's */
     int32_t desired_port, current_port, device_count, block_refs;
     bool open;
-    ENG_VEC(eng_midi_sound_t) sounds;
+    nmo_component_id_t sound_cid;
     ENG_VEC(nmo_engine_midi_voice_t) voices;
 } eng_midi_t;
 
@@ -30,16 +30,38 @@ static inline eng_midi_t *midi_state(const nmo_engine_t *engine)
     return (eng_midi_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_MIDI);
 }
 
+static void midi_sound_remove(void *user, nmo_world_t *world, nmo_object_id_t id, void *data)
+{
+    (void)world;
+    (void)id;
+    nmo_engine_t *engine = (nmo_engine_t *)user;
+    eng_midi_sound_t *sound = (eng_midi_sound_t *)data;
+    eng_storage_free(engine->world_allocator, sound->file);
+    sound->file = NULL;
+    sound->id = 0;
+}
+
+static void midi_init(nmo_engine_t *engine, void *manager_state)
+{
+    eng_midi_t *midi = (eng_midi_t *)manager_state;
+    const nmo_class_id_t cls = NMO_CID_MIDISOUND;
+    const nmo_component_desc_t desc = {
+        .kind = NMO_COMPONENT_COLUMN,
+        .size = sizeof(eng_midi_sound_t),
+        .align = _Alignof(eng_midi_sound_t),
+        .classes = &cls,
+        .class_count = 1u,
+        .hooks = {.user = engine, .remove = midi_sound_remove},
+    };
+    (void)nmo_world_register_component(engine->world, &desc, &midi->sound_cid);
+}
+
 static void free_midi(nmo_engine_t *engine, void *manager_state)
 {
     eng_midi_t *midi = (eng_midi_t *)manager_state;
     if (midi == NULL) return;
     eng_storage_free(engine->world_allocator, midi->incoming.data);
     eng_storage_free(engine->world_allocator, midi->current.data);
-    for (size_t i = 0; i < midi->sounds.count; i++) {
-        eng_storage_free(engine->world_allocator, midi->sounds.data[i].file);
-    }
-    eng_storage_free(engine->world_allocator, midi->sounds.data);
     eng_storage_free(engine->world_allocator, midi->voices.data);
 }
 
@@ -259,15 +281,13 @@ static bool midi_file_opens(nmo_engine_t *engine, const char *name)
 eng_midi_sound_t *eng_midi_sound(nmo_engine_t *engine, nmo_object_id_t id)
 {
     eng_midi_t *midi = midi_state(engine);
-    if (midi == NULL) return NULL;
-    for (size_t i = 0; i < midi->sounds.count; i++) {
-        if (midi->sounds.data[i].id == id) {
-            return &midi->sounds.data[i];
-        }
+    if (midi == NULL || midi->sound_cid == 0 || id == 0) return NULL;
+    eng_midi_sound_t *existing = nmo_world_get_mut(engine->world, id, midi->sound_cid);
+    if (existing != NULL && existing->id == id) {
+        return existing;
     }
     nmo_world_row_t object_row;
-    nmo_world_resolve(engine->world, id, &object_row);
-    if (object_row.class_id != NMO_CID_MIDISOUND) {
+    if (!nmo_world_resolve(engine->world, id, &object_row) || object_row.class_id != NMO_CID_MIDISOUND) {
         return NULL;
     }
     const nmo_midisound_state_t *state = nmo_world_row_get(&object_row, NMO_CID_MIDISOUND);
@@ -275,20 +295,22 @@ eng_midi_sound_t *eng_midi_sound(nmo_engine_t *engine, nmo_object_id_t id)
     const char *name = state == NULL ? NULL
                        : state->has_midi_file_name && state->midi_file_name != NULL ? state->midi_file_name
                                                                                     : state->base.file_name;
-    const size_t index = midi->sounds.count;
-    eng_midi_sound_t *sound = NULL;
+    eng_midi_sound_t *sound = nmo_world_get_mut(engine->world, id, midi->sound_cid);
+    if (sound == NULL) {
+        return NULL;
+    }
     char *file = name ? eng_storage_strdup(engine->world_allocator, name) : NULL;
-    if ((name && !file) || !ENG_RUNTIME_PUSH(engine, midi->sounds, sound)) {
-        eng_storage_free(engine->world_allocator, file);
+    if (name && !file) {
         return NULL;
     }
     memset(sound, 0, sizeof(*sound));
     sound->id = id;
     sound->file = file;
     bool opened = midi_file_opens(engine, file);
-    /* The file resolver can prepare other sounds and grow the table. */
-    sound = &midi->sounds.data[index];
-    sound->state = opened ? ENG_MIDI_OPENED : ENG_MIDI_NOFILE;
+    sound = nmo_world_get_mut(engine->world, id, midi->sound_cid);
+    if (sound != NULL) {
+        sound->state = opened ? ENG_MIDI_OPENED : ENG_MIDI_NOFILE;
+    }
     return sound;
 }
 
@@ -359,10 +381,17 @@ bool nmo_engine_midi_sound_control(nmo_engine_t *engine, nmo_object_id_t id,
 static void midi_sounds_begin_frame(nmo_engine_t *engine, void *manager_state)
 {
     eng_midi_t *midi = (eng_midi_t *)manager_state;
-    for (size_t i = 0; i < midi->sounds.count; i++) {
-        eng_midi_sound_t *sound = &midi->sounds.data[i];
-        if (sound->state == ENG_MIDI_PLAYING) {
-            sound->position += engine->delta;
+    if (midi->sound_cid == 0) return;
+    nmo_world_iter_t it;
+    nmo_world_query_begin(engine->world,
+                          &(nmo_world_query_desc_t){.class_id = NMO_CID_MIDISOUND, .derived = false},
+                          &it);
+    while (nmo_world_query_next(&it)) {
+        for (uint32_t i = 0; i < it.count; i++) {
+            eng_midi_sound_t *sound = nmo_world_get_mut(engine->world, it.ids[i], midi->sound_cid);
+            if (sound != NULL && sound->id != 0 && sound->state == ENG_MIDI_PLAYING) {
+                sound->position += engine->delta;
+            }
         }
     }
 }
@@ -375,15 +404,24 @@ const nmo_engine_midi_voice_t *nmo_engine_midi_voices(nmo_engine_t *engine, size
         return NULL;
     }
     midi->voices.count = 0;
-    for (size_t i = 0; i < midi->sounds.count; i++) {
-        const eng_midi_sound_t *sound = &midi->sounds.data[i];
-        nmo_engine_midi_voice_t *voice = NULL;
-        if ((sound->state != ENG_MIDI_PLAYING && sound->state != ENG_MIDI_PAUSED) ||
-            !ENG_RUNTIME_PUSH(engine, midi->voices, voice)) {
-            continue;
+    if (midi->sound_cid != 0) {
+        nmo_world_iter_t it;
+        nmo_world_query_begin(engine->world,
+                              &(nmo_world_query_desc_t){.class_id = NMO_CID_MIDISOUND, .derived = false},
+                              &it);
+        while (nmo_world_query_next(&it)) {
+            for (uint32_t i = 0; i < it.count; i++) {
+                const eng_midi_sound_t *sound = nmo_world_get(engine->world, it.ids[i], midi->sound_cid);
+                nmo_engine_midi_voice_t *voice = NULL;
+                if (sound == NULL || sound->id == 0 ||
+                    (sound->state != ENG_MIDI_PLAYING && sound->state != ENG_MIDI_PAUSED) ||
+                    !ENG_RUNTIME_PUSH(engine, midi->voices, voice)) {
+                    continue;
+                }
+                *voice = (nmo_engine_midi_voice_t){sound->id, sound->file, sound->starts, sound->position,
+                                                   sound->state == ENG_MIDI_PAUSED};
+            }
         }
-        *voice = (nmo_engine_midi_voice_t){sound->id, sound->file, sound->starts, sound->position,
-                                           sound->state == ENG_MIDI_PAUSED};
     }
     if (out_count != NULL) {
         *out_count = midi->voices.count;
@@ -402,6 +440,7 @@ const eng_manager_desc_t eng_midi_desc = {
     .name = "midi",
     .state_size = sizeof(eng_midi_t),
     .slot = ENG_MANAGER_SLOT_MIDI,
+    .init = midi_init,
     .destroy = free_midi,
     .engine_hooks = &midi_engine_hooks,
 };

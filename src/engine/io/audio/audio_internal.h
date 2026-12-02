@@ -9,7 +9,7 @@
 
 typedef struct eng_audio {
     eng_wave_cache_t *waves;
-    ENG_VEC(eng_sound_t) sounds;
+    nmo_component_id_t sound_cid;
     ENG_VEC(eng_sound_instance_t) instances;
     bool instances_paused;
     bool sound_provider_active;

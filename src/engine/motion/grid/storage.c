@@ -30,14 +30,66 @@
 typedef struct eng_grids {
     ENG_VEC(char *) type_names; /* the layer types by number: 0 none, 1 "- default -" */
     ENG_VEC(nmo_guid_t) type_params; /* each type's associated parameter (GetAssociatedParam) */
-    ENG_VEC(eng_grid_t) grids;  /* in the order they were loaded */
-    ENG_VEC(eng_layer_t) layers;
+    nmo_component_id_t grid_cid;
+    nmo_component_id_t layer_cid;
+    ENG_VEC(nmo_object_id_t) grid_ids; /* in the order they were loaded */
     nmo_object_id_t synced;     /* the next engine ID when the objects were last read */
 } eng_grids_t;
 
 static inline eng_grids_t *grids_state(const nmo_engine_t *engine)
 {
     return (eng_grids_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_GRIDS);
+}
+
+static void grid_column_remove(void *user, nmo_world_t *world, nmo_object_id_t id, void *data)
+{
+    (void)world;
+    (void)id;
+    nmo_engine_t *engine = (nmo_engine_t *)user;
+    eng_grid_t *grid = (eng_grid_t *)data;
+    eng_storage_free(engine->world_allocator, grid->layers.data);
+    grid->layers.data = NULL;
+    grid->layers.count = 0;
+    grid->layers.capacity = 0;
+    grid->id = 0;
+}
+
+static void layer_column_remove(void *user, nmo_world_t *world, nmo_object_id_t id, void *data)
+{
+    (void)world;
+    (void)id;
+    nmo_engine_t *engine = (nmo_engine_t *)user;
+    eng_layer_t *layer = (eng_layer_t *)data;
+    nmo_free(engine->world_allocator, layer->squares);
+    layer->squares = NULL;
+    layer->count = 0;
+    layer->id = 0;
+}
+
+static void grids_manager_init(nmo_engine_t *engine, void *manager_state)
+{
+    eng_grids_t *grids = (eng_grids_t *)manager_state;
+    const nmo_class_id_t grid_cls = NMO_CID_GRID;
+    const nmo_component_desc_t grid_desc = {
+        .kind = NMO_COMPONENT_COLUMN,
+        .size = sizeof(eng_grid_t),
+        .align = _Alignof(eng_grid_t),
+        .classes = &grid_cls,
+        .class_count = 1u,
+        .hooks = {.user = engine, .remove = grid_column_remove},
+    };
+    (void)nmo_world_register_component(engine->world, &grid_desc, &grids->grid_cid);
+
+    const nmo_class_id_t layer_cls = NMO_CID_LAYER;
+    const nmo_component_desc_t layer_desc = {
+        .kind = NMO_COMPONENT_COLUMN,
+        .size = sizeof(eng_layer_t),
+        .align = _Alignof(eng_layer_t),
+        .classes = &layer_cls,
+        .class_count = 1u,
+        .hooks = {.user = engine, .remove = layer_column_remove},
+    };
+    (void)nmo_world_register_component(engine->world, &layer_desc, &grids->layer_cid);
 }
 
 static bool append_grid_type(nmo_engine_t *engine, const char *name, nmo_guid_t type)
@@ -70,14 +122,7 @@ static void free_grids(nmo_engine_t *engine, void *manager_state)
     }
     eng_storage_free(engine->world_allocator, grids->type_names.data);
     eng_storage_free(engine->world_allocator, grids->type_params.data);
-    for (size_t i = 0; i < grids->grids.count; i++) {
-        eng_storage_free(engine->world_allocator, grids->grids.data[i].layers.data);
-    }
-    eng_storage_free(engine->world_allocator, grids->grids.data);
-    for (size_t i = 0; i < grids->layers.count; i++) {
-        nmo_free(engine->world_allocator, grids->layers.data[i].squares);
-    }
-    eng_storage_free(engine->world_allocator, grids->layers.data);
+    eng_storage_free(engine->world_allocator, grids->grid_ids.data);
 }
 
 static void grids_sync(nmo_engine_t *engine);
@@ -146,38 +191,30 @@ nmo_guid_t eng_grid_type_param(nmo_engine_t *engine, int32_t type)
 static eng_layer_t *layer_of(nmo_engine_t *engine, nmo_object_id_t id)
 {
     eng_grids_t *grids = grids_state(engine);
-    if (grids == NULL) return NULL;
-    for (size_t i = 0; i < grids->layers.count; i++) {
-        if (grids->layers.data[i].id == id) {
-            return &grids->layers.data[i];
-        }
-    }
-    return NULL;
+    if (grids == NULL || grids->layer_cid == 0 || id == 0) return NULL;
+    eng_layer_t *layer = nmo_world_get_mut(engine->world, id, grids->layer_cid);
+    return layer != NULL && layer->id == id ? layer : NULL;
 }
 
 static eng_grid_t *grid_of(nmo_engine_t *engine, nmo_object_id_t id)
 {
     eng_grids_t *grids = grids_state(engine);
-    if (grids == NULL) return NULL;
-    for (size_t i = 0; i < grids->grids.count; i++) {
-        if (grids->grids.data[i].id == id) {
-            return &grids->grids.data[i];
-        }
-    }
-    return NULL;
+    if (grids == NULL || grids->grid_cid == 0 || id == 0) return NULL;
+    eng_grid_t *grid = nmo_world_get_mut(engine->world, id, grids->grid_cid);
+    return grid != NULL && grid->id == id ? grid : NULL;
 }
 
 /* CKLayer::Load: its type from its name, its grid and the squares it saved */
 static void add_layer(nmo_engine_t *engine, nmo_object_id_t id)
 {
     eng_grids_t *grids = grids_state(engine);
-    if (grids == NULL) return;
+    if (grids == NULL || grids->layer_cid == 0) return;
     nmo_world_row_t object_row;
     nmo_world_resolve(engine->world, id, &object_row);
     const nmo_layer_state_t *state =
         nmo_world_row_get(&object_row, NMO_CID_LAYER);
-    eng_layer_t *layer = NULL;
-    if (state == NULL || !ENG_RUNTIME_PUSH(engine, grids->layers, layer)) {
+    eng_layer_t *layer = nmo_world_get_mut(engine->world, id, grids->layer_cid);
+    if (state == NULL || layer == NULL) {
         return;
     }
     memset(layer, 0, sizeof(*layer));
@@ -207,15 +244,20 @@ static void add_layer(nmo_engine_t *engine, nmo_object_id_t id)
 static void add_grid(nmo_engine_t *engine, nmo_object_id_t id)
 {
     eng_grids_t *grids = grids_state(engine);
-    if (grids == NULL) return;
+    if (grids == NULL || grids->grid_cid == 0) return;
     nmo_world_row_t object_row;
     nmo_world_resolve(engine->world, id, &object_row);
     const nmo_grid_state_t *state =
         nmo_world_row_get(&object_row, NMO_CID_GRID);
-    eng_grid_t *grid = NULL;
-    if (state == NULL || !ENG_RUNTIME_PUSH(engine, grids->grids, grid)) {
+    eng_grid_t *grid = nmo_world_get_mut(engine->world, id, grids->grid_cid);
+    if (state == NULL || grid == NULL) {
         return;
     }
+    nmo_object_id_t *id_slot = NULL;
+    if (!ENG_RUNTIME_PUSH(engine, grids->grid_ids, id_slot)) {
+        return;
+    }
+    *id_slot = id;
     memset(grid, 0, sizeof(*grid));
     grid->id = id;
     grid->width = state->width;
@@ -280,21 +322,37 @@ static void grids_sync(nmo_engine_t *engine)
         }
     }
     free(ids);
-    for (size_t i = 0; i < grids->layers.count; i++) {
-        eng_layer_t *layer = &grids->layers.data[i];
-        const eng_grid_t *grid = layer->grid != 0 ? grid_of(engine, layer->grid) : NULL;
-        if (grid != NULL) {
-            fit_layer(engine->world_allocator, layer, grid);
+    if (grids->layer_cid != 0) {
+        nmo_world_iter_t it;
+        nmo_world_query_begin(engine->world,
+                              &(nmo_world_query_desc_t){.class_id = NMO_CID_LAYER, .derived = false},
+                              &it);
+        while (nmo_world_query_next(&it)) {
+            for (uint32_t i = 0; i < it.count; i++) {
+                eng_layer_t *layer = nmo_world_get_mut(engine->world, it.ids[i], grids->layer_cid);
+                const eng_grid_t *grid = layer != NULL && layer->id != 0 && layer->grid != 0
+                    ? grid_of(engine, layer->grid) : NULL;
+                if (grid != NULL) {
+                    fit_layer(engine->world_allocator, layer, grid);
+                }
+            }
         }
     }
+    size_t kept = 0u;
+    for (size_t i = 0; i < grids->grid_ids.count; i++) {
+        if (grid_of(engine, grids->grid_ids.data[i]) != NULL) {
+            grids->grid_ids.data[kept++] = grids->grid_ids.data[i];
+        }
+    }
+    grids->grid_ids.count = kept;
 }
 
 size_t eng_grid_count(nmo_engine_t *engine)
 {
-    const eng_grids_t *grids = grids_state(engine);
+    eng_grids_t *grids = grids_state(engine);
     if (grids == NULL) return 0u;
     grids_sync(engine);
-    return grids->grids.count;
+    return grids->grid_ids.count;
 }
 
 eng_grid_t *eng_grid_at(nmo_engine_t *engine, size_t index)
@@ -302,7 +360,7 @@ eng_grid_t *eng_grid_at(nmo_engine_t *engine, size_t index)
     eng_grids_t *grids = grids_state(engine);
     if (grids == NULL) return NULL;
     grids_sync(engine);
-    return index < grids->grids.count ? &grids->grids.data[index] : NULL;
+    return index < grids->grid_ids.count ? grid_of(engine, grids->grid_ids.data[index]) : NULL;
 }
 
 eng_grid_t *eng_grid(nmo_engine_t *engine, nmo_object_id_t id)
@@ -476,9 +534,9 @@ eng_grid_t *eng_grid_preferred(nmo_engine_t *engine, const eng_vector_t *positio
     grids_sync(engine);
     eng_grid_t *preferred = NULL;
     int32_t best = -100000000;
-    for (size_t i = 0; i < grids->grids.count; i++) {
-        eng_grid_t *grid = &grids->grids.data[i];
-        if (eng_grid_contains(engine, grid, position, ref) && grid->priority > best) {
+    for (size_t i = 0; i < grids->grid_ids.count; i++) {
+        eng_grid_t *grid = grid_of(engine, grids->grid_ids.data[i]);
+        if (grid != NULL && eng_grid_contains(engine, grid, position, ref) && grid->priority > best) {
             best = grid->priority;
             preferred = grid;
         }
@@ -525,6 +583,7 @@ const eng_manager_desc_t eng_grids_desc = {
     .name = "grids",
     .state_size = sizeof(eng_grids_t),
     .slot = ENG_MANAGER_SLOT_GRIDS,
+    .init = grids_manager_init,
     .destroy = free_grids,
 };
 

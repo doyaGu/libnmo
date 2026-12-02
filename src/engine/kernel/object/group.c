@@ -27,21 +27,30 @@ bool nmo_engine_group_is_derived_from(nmo_engine_t *engine, nmo_object_id_t grou
 /* A group the engine keeps: its objects by engine ID, from its load or creation on. */
 eng_group_t *eng_find_group(const nmo_engine_t *engine, nmo_object_id_t id)
 {
-    int32_t index = engine != NULL ? eng_map_get(&engine->group_map, id) : -1;
-    return index >= 0 ? &engine->groups.data[index] : NULL;
+    if (engine == NULL || id == 0 || engine->group_cid == 0) {
+        return NULL;
+    }
+    eng_group_t *group = (eng_group_t *)nmo_world_get_mut(engine->world, id, engine->group_cid);
+    return group != NULL && group->id != 0 ? group : NULL;
 }
 
 static nmo_status_t eng_load_group(nmo_engine_t *engine, nmo_object_id_t id,
                                    const nmo_group_state_t *state)
 {
+    eng_group_t *group =
+        engine != NULL && id != 0 && engine->group_cid != 0
+            ? (eng_group_t *)nmo_world_get_mut(engine->world, id, engine->group_cid)
+            : NULL;
+    if (group == NULL) {
+        return NMO_ERR_NOT_FOUND;
+    }
     size_t count = state != NULL ? state->object_ids.count : 0u;
     nmo_object_id_t *objects =
         eng_storage_calloc(engine->world_allocator, count > 0 ? count : 1u, sizeof(nmo_object_id_t));
-    eng_group_t *group = NULL;
-    if (objects == NULL || !ENG_RUNTIME_PUSH(engine, engine->groups, group)) {
-        eng_storage_free(engine->world_allocator, objects);
+    if (objects == NULL) {
         return NMO_ERR_NOMEM;
     }
+    eng_storage_free(engine->world_allocator, group->objects);
     group->id = id;
     group->objects = objects;
     group->count = 0;
@@ -51,9 +60,6 @@ static nmo_status_t eng_load_group(nmo_engine_t *engine, nmo_object_id_t id,
         if (member != 0) {
             objects[group->count++] = member;
         }
-    }
-    if (!eng_map_put(&engine->group_map, id, (int32_t)(engine->groups.count - 1u))) {
-        return NMO_ERR_NOMEM;
     }
     return NMO_OK;
 }
@@ -116,14 +122,22 @@ bool eng_group_add(nmo_engine_t *engine, nmo_object_id_t group_id, nmo_object_id
  */
 void eng_group_join(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy)
 {
-    for (size_t g = 0; g < engine->groups.count; g++) {
-        eng_group_t *group = &engine->groups.data[g];
-        for (size_t i = 0; i < group->count; i++) {
-            if (group->objects[i] == original) {
-                if (group->id != copy) {
-                    eng_group_push(engine, group, copy);
+    if (engine->group_cid == 0) return;
+    nmo_world_iter_t it;
+    nmo_world_query_begin(engine->world,
+                          &(nmo_world_query_desc_t){.class_id = NMO_CID_GROUP, .derived = false},
+                          &it);
+    while (nmo_world_query_next(&it)) {
+        for (uint32_t g = 0; g < it.count; g++) {
+            eng_group_t *group = nmo_world_get_mut(engine->world, it.ids[g], engine->group_cid);
+            if (group == NULL || group->id == 0) continue;
+            for (size_t i = 0; i < group->count; i++) {
+                if (group->objects[i] == original) {
+                    if (group->id != copy) {
+                        eng_group_push(engine, group, copy);
+                    }
+                    break;
                 }
-                break;
             }
         }
     }

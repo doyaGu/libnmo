@@ -124,8 +124,6 @@ static nmo_status_t create_engine(nmo_document_t *document, nmo_context_t *ctx,
     engine->operation_map.allocator = engine->world_allocator;
     engine->object_map.allocator = engine->world_allocator;
     engine->entity_map.allocator = engine->world_allocator;
-    engine->array_map.allocator = engine->world_allocator;
-    engine->group_map.allocator = engine->world_allocator;
     engine->level_scene.ics.map.allocator = engine->world_allocator;
     engine->level_scene.objects.allocator = engine->world_allocator;
     engine->object_kind_masks.allocator = engine->world_allocator;

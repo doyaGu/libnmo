@@ -74,20 +74,24 @@ bool eng_bitmap_view(const nmo_engine_t *engine, nmo_object_id_t id, nmo_bitmap_
 eng_texture_t *eng_texture(nmo_engine_t *engine, nmo_object_id_t id)
 {
     eng_textures_t *textures = eng_textures_state(engine);
-    if (textures == NULL) return NULL;
-    for (size_t i = 0; i < textures->textures.count; i++) {
-        if (textures->textures.data[i].id == id) {
-            return &textures->textures.data[i];
-        }
+    if (textures == NULL || textures->texture_cid == 0 || id == 0) return NULL;
+    eng_texture_t *existing = nmo_world_get_mut(engine->world, id, textures->texture_cid);
+    if (existing != NULL && existing->id == id) {
+        return existing;
     }
     nmo_world_row_t object_row;
-    nmo_world_resolve(engine->world, id, &object_row);
+    if (!nmo_world_resolve(engine->world, id, &object_row)) {
+        return NULL;
+    }
     uint32_t class_id = object_row.class_id;
     if (class_id == NMO_CID_SPRITE) {
         /* A sprite's bitmap, as its file or the sprite it shares it with left it */
         const nmo_sprite_state_t *sprite = eng_sprite_bitmap_state(engine, id);
-        eng_texture_t *texture = NULL;
-        if (sprite == NULL || !ENG_RUNTIME_PUSH(engine, textures->textures, texture)) {
+        if (sprite == NULL) {
+            return NULL;
+        }
+        eng_texture_t *texture = nmo_world_sparse_ensure(engine->world, id, textures->texture_cid);
+        if (texture == NULL) {
             return NULL;
         }
         texture->id = id;
@@ -99,8 +103,8 @@ eng_texture_t *eng_texture(nmo_engine_t *engine, nmo_object_id_t id)
         return NULL;
     }
     const nmo_texture_state_t *state = nmo_world_row_get(&object_row, NMO_CID_TEXTURE);
-    eng_texture_t *texture = NULL;
-    if (!ENG_RUNTIME_PUSH(engine, textures->textures, texture)) {
+    eng_texture_t *texture = nmo_world_sparse_ensure(engine->world, id, textures->texture_cid);
+    if (texture == NULL) {
         return NULL;
     }
     texture->id = id;
@@ -374,14 +378,11 @@ static bool copy_texture_surface(nmo_engine_t *engine, eng_surface_t *dest, cons
 bool eng_copy_texture(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy)
 {
     const eng_textures_t *textures = eng_textures_state(engine);
-    const eng_texture_t *source = NULL;
-    for (size_t i = 0; textures != NULL && i < textures->textures.count; i++) {
-        if (textures->textures.data[i].id == original) {
-            source = &textures->textures.data[i];
-            break;
-        }
-    }
-    if (source == NULL || source->movie) return true;
+    const eng_texture_t *source =
+        textures != NULL && textures->texture_cid != 0 && original != 0
+            ? (const eng_texture_t *)nmo_world_get(engine->world, original, textures->texture_cid)
+            : NULL;
+    if (source == NULL || source->id != original || source->movie) return true;
     eng_texture_t staged = {
         .id = copy, .slot_count = source->slot_count, .user_levels = source->user_levels,
         .sprite = source->sprite,
@@ -415,6 +416,27 @@ fail:
     return false;
 }
 
+static void texture_remove(void *user, nmo_world_t *world, nmo_object_id_t id, void *data)
+{
+    (void)world;
+    (void)id;
+    nmo_engine_t *engine = (nmo_engine_t *)user;
+    release_texture_data(engine, (eng_texture_t *)data);
+    memset(data, 0, sizeof(eng_texture_t));
+}
+
+static void textures_init(nmo_engine_t *engine, void *manager_state)
+{
+    eng_textures_t *textures = (eng_textures_t *)manager_state;
+    const nmo_component_desc_t desc = {
+        .kind = NMO_COMPONENT_SPARSE,
+        .size = sizeof(eng_texture_t),
+        .align = _Alignof(eng_texture_t),
+        .hooks = {.user = engine, .remove = texture_remove},
+    };
+    (void)nmo_world_register_component(engine->world, &desc, &textures->texture_cid);
+}
+
 static void free_textures(nmo_engine_t *engine, void *manager_state)
 {
     eng_textures_t *textures = (eng_textures_t *)manager_state;
@@ -425,10 +447,6 @@ static void free_textures(nmo_engine_t *engine, void *manager_state)
     eng_storage_free(engine->world_allocator, textures->user_mipmaps.data);
     for (size_t i = 0; i < textures->cube_faces.count; i++) eng_storage_free(engine->world_allocator, textures->cube_faces.data[i].rgba);
     eng_storage_free(engine->world_allocator, textures->cube_faces.data);
-    for (size_t i = 0; i < textures->textures.count; i++) {
-        release_texture_data(engine, &textures->textures.data[i]);
-    }
-    eng_storage_free(engine->world_allocator, textures->textures.data);
 }
 
 bool eng_media_file_exists(nmo_engine_t *engine, const char *name)
@@ -461,6 +479,7 @@ const eng_manager_desc_t eng_textures_desc = {
     .state_size = sizeof(eng_textures_t),
     .slot = ENG_MANAGER_SLOT_TEXTURES,
     .engine_hooks = &textures_engine_hooks,
+    .init = textures_init,
     .destroy = free_textures,
 };
 

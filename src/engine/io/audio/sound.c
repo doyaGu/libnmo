@@ -78,20 +78,18 @@ bool eng_sound_set_flag(nmo_engine_t *engine, nmo_object_id_t id, uint32_t flag,
 eng_sound_t *eng_sound(nmo_engine_t *engine, nmo_object_id_t id)
 {
     eng_audio_t *audio = eng_audio_state(engine);
-    if (audio == NULL || id == 0 || eng_destroyed(engine, id)) return NULL;
-    for (size_t i = 0; i < audio->sounds.count; i++) {
-        if (audio->sounds.data[i].id == id) {
-            return &audio->sounds.data[i];
-        }
+    if (audio == NULL || audio->sound_cid == 0 || id == 0 || eng_destroyed(engine, id)) return NULL;
+    eng_sound_t *existing = nmo_world_get_mut(engine->world, id, audio->sound_cid);
+    if (existing != NULL && existing->id == id) {
+        return existing;
     }
     nmo_world_row_t object_row;
-    nmo_world_resolve(engine->world, id, &object_row);
-    if (object_row.class_id != NMO_CID_WAVESOUND) {
+    if (!nmo_world_resolve(engine->world, id, &object_row) || object_row.class_id != NMO_CID_WAVESOUND) {
         return NULL;
     }
     const nmo_wavesound_state_t *state = nmo_world_row_get(&object_row, NMO_CID_WAVESOUND);
-    eng_sound_t *sound = NULL;
-    if (!ENG_RUNTIME_PUSH(engine, audio->sounds, sound)) {
+    eng_sound_t *sound = nmo_world_get_mut(engine->world, id, audio->sound_cid);
+    if (sound == NULL) {
         return NULL;
     }
     memset(sound, 0, sizeof(*sound));
@@ -178,7 +176,6 @@ static void free_sounds(nmo_engine_t *engine, void *manager_state)
 {
     eng_audio_t *audio = (eng_audio_t *)manager_state;
     if (audio == NULL) return;
-    eng_storage_free(engine->world_allocator, audio->sounds.data);
     free_sound_instances(engine, audio);
     eng_storage_free(engine->world_allocator, audio->instances.data);
     eng_storage_free(engine->world_allocator, audio->voices.data);
@@ -211,22 +208,30 @@ void eng_wave_cache_release(eng_wave_cache_t *cache)
 static void sounds_begin_frame(nmo_engine_t *engine, void *manager_state)
 {
     eng_audio_t *audio = (eng_audio_t *)manager_state;
-    for (size_t i = 0; i < audio->sounds.count; i++) {
-        eng_sound_t *sound = &audio->sounds.data[i];
-        if (!sound->playing || sound->paused) {
-            continue;
-        }
-        sound->position += engine->delta;
-        if (sound->fade_left > 0.0f) {
-            sound->fade_left -= engine->delta;
-            if (sound->fade_left <= 0.0f) {
-                sound->fade_left = 0.0f;
-                sound->playing = false;
+    if (audio->sound_cid != 0) {
+        nmo_world_iter_t it;
+        nmo_world_query_begin(engine->world,
+                              &(nmo_world_query_desc_t){.class_id = NMO_CID_WAVESOUND, .derived = false},
+                              &it);
+        while (nmo_world_query_next(&it)) {
+            for (uint32_t i = 0; i < it.count; i++) {
+                eng_sound_t *sound = nmo_world_get_mut(engine->world, it.ids[i], audio->sound_cid);
+                if (sound == NULL || sound->id == 0 || !sound->playing || sound->paused) {
+                    continue;
+                }
+                sound->position += engine->delta;
+                if (sound->fade_left > 0.0f) {
+                    sound->fade_left -= engine->delta;
+                    if (sound->fade_left <= 0.0f) {
+                        sound->fade_left = 0.0f;
+                        sound->playing = false;
+                    }
+                }
+                if (sound->position >= sound->length) {
+                    const nmo_wavesound_state_t *state = eng_sound_state(engine, sound->id);
+                    if (state == NULL || !(state->state_flags & CK_WAVESOUND_LOOPED)) sound->playing = false;
+                }
             }
-        }
-        if (sound->position >= sound->length) {
-            const nmo_wavesound_state_t *state = eng_sound_state(engine, sound->id);
-            if (state == NULL || !(state->state_flags & CK_WAVESOUND_LOOPED)) sound->playing = false;
         }
     }
     size_t kept = 0;
@@ -247,9 +252,17 @@ static void sounds_pause(nmo_engine_t *engine, void *state)
     (void)state;
     eng_audio_t *audio = eng_audio_state(engine);
     if (audio == NULL) return;
-    for (size_t i = 0; i < audio->sounds.count; i++) {
-        eng_sound_t *sound = &audio->sounds.data[i];
-        if (sound->playing) sound->paused = true;
+    if (audio->sound_cid != 0) {
+        nmo_world_iter_t it;
+        nmo_world_query_begin(engine->world,
+                              &(nmo_world_query_desc_t){.class_id = NMO_CID_WAVESOUND, .derived = false},
+                              &it);
+        while (nmo_world_query_next(&it)) {
+            for (uint32_t i = 0; i < it.count; i++) {
+                eng_sound_t *sound = nmo_world_get_mut(engine->world, it.ids[i], audio->sound_cid);
+                if (sound != NULL && sound->id != 0 && sound->playing) sound->paused = true;
+            }
+        }
     }
     audio->instances_paused = true;
 }
@@ -259,9 +272,17 @@ static void sounds_play(nmo_engine_t *engine, void *state)
     (void)state;
     eng_audio_t *audio = eng_audio_state(engine);
     if (audio == NULL) return;
-    for (size_t i = 0; i < audio->sounds.count; i++) {
-        eng_sound_t *sound = &audio->sounds.data[i];
-        if (sound->playing) sound->paused = false;
+    if (audio->sound_cid != 0) {
+        nmo_world_iter_t it;
+        nmo_world_query_begin(engine->world,
+                              &(nmo_world_query_desc_t){.class_id = NMO_CID_WAVESOUND, .derived = false},
+                              &it);
+        while (nmo_world_query_next(&it)) {
+            for (uint32_t i = 0; i < it.count; i++) {
+                eng_sound_t *sound = nmo_world_get_mut(engine->world, it.ids[i], audio->sound_cid);
+                if (sound != NULL && sound->id != 0 && sound->playing) sound->paused = false;
+            }
+        }
     }
     audio->instances_paused = false;
 }
@@ -271,10 +292,20 @@ static void sounds_reset(nmo_engine_t *engine, void *state)
     (void)state;
     eng_audio_t *audio = eng_audio_state(engine);
     if (audio == NULL) return;
-    for (size_t i = 0; i < audio->sounds.count; i++) {
-        eng_sound_t *sound = &audio->sounds.data[i];
-        eng_sound_stop(sound, 0);
-        sound->paused = false;
+    if (audio->sound_cid != 0) {
+        nmo_world_iter_t it;
+        nmo_world_query_begin(engine->world,
+                              &(nmo_world_query_desc_t){.class_id = NMO_CID_WAVESOUND, .derived = false},
+                              &it);
+        while (nmo_world_query_next(&it)) {
+            for (uint32_t i = 0; i < it.count; i++) {
+                eng_sound_t *sound = nmo_world_get_mut(engine->world, it.ids[i], audio->sound_cid);
+                if (sound != NULL && sound->id != 0) {
+                    eng_sound_stop(sound, 0);
+                    sound->paused = false;
+                }
+            }
+        }
     }
     free_sound_instances(engine, audio);
     audio->instances_paused = false;
@@ -313,9 +344,19 @@ static void sounds_pre_launch(nmo_engine_t *engine, void *state)
     eng_audio_t *audio = eng_audio_state(engine);
     const eng_scene_t *next = eng_scene_by_id(engine, engine->scene_transition.next);
     if (audio == NULL || next == NULL) return;
-    for (size_t i = 0; i < audio->sounds.count; i++) {
-        eng_sound_t *sound = &audio->sounds.data[i];
-        if (sound->playing && !eng_scene_contains(next, sound->id)) sound->paused = true;
+    if (audio->sound_cid != 0) {
+        nmo_world_iter_t it;
+        nmo_world_query_begin(engine->world,
+                              &(nmo_world_query_desc_t){.class_id = NMO_CID_WAVESOUND, .derived = false},
+                              &it);
+        while (nmo_world_query_next(&it)) {
+            for (uint32_t i = 0; i < it.count; i++) {
+                eng_sound_t *sound = nmo_world_get_mut(engine->world, it.ids[i], audio->sound_cid);
+                if (sound != NULL && sound->id != 0 && sound->playing && !eng_scene_contains(next, sound->id)) {
+                    sound->paused = true;
+                }
+            }
+        }
     }
     size_t kept = 0;
     for (size_t i = 0; i < audio->instances.count; i++) {
@@ -334,10 +375,8 @@ static void sound_pre_delete(nmo_engine_t *engine, nmo_object_id_t id)
 {
     eng_audio_t *audio = eng_audio_state(engine);
     if (audio == NULL) return;
-    for (size_t i = 0; i < audio->sounds.count; i++) {
-        eng_sound_t *sound = &audio->sounds.data[i];
-        if (sound->id == id) eng_sound_stop(sound, 0);
-    }
+    eng_sound_t *sound = audio->sound_cid != 0 ? nmo_world_get_mut(engine->world, id, audio->sound_cid) : NULL;
+    if (sound != NULL && sound->id != 0) eng_sound_stop(sound, 0);
     size_t kept = 0;
     for (size_t i = 0; i < audio->instances.count; i++) {
         eng_sound_instance_t instance = audio->instances.data[i];
@@ -546,26 +585,33 @@ static void sounds_end_frame(nmo_engine_t *engine, void *manager_state)
 {
     eng_audio_t *audio = (eng_audio_t *)manager_state;
     const float seconds = engine->delta * 0.001f;
-    for (size_t i = 0; i < audio->sounds.count; i++) {
-        eng_sound_t *sound = &audio->sounds.data[i];
-        if (!sound->playing || sound->paused) {
-            continue;
-        }
-        const nmo_wavesound_state_t *state = eng_sound_state(engine, sound->id);
-        if (state == NULL || (eng_sound_type(state) & 1u) != 0) {
-            continue;
-        }
-        eng_vector_t position = {state->position.x, state->position.y, state->position.z};
-        nmo_object_id_t attached_id = eng_sound_attached(engine, sound->id);
-        int32_t attached = attached_id != 0 ? eng_entity_index(engine, attached_id) : -1;
-        if (attached >= 0) {
-            eng_vector_t local = position;
-            eng_entity_transform(engine, attached, &position, &local, -1);
-        }
-        const float world[3] = {position.x, position.y, position.z};
-        for (int c = 0; c < 3; c++) {
-            sound->velocity[c] = seconds > 0.0f ? (world[c] - sound->old_place[c]) / seconds : 0.0f;
-            sound->old_place[c] = world[c];
+    if (audio->sound_cid == 0) return;
+    nmo_world_iter_t it;
+    nmo_world_query_begin(engine->world,
+                          &(nmo_world_query_desc_t){.class_id = NMO_CID_WAVESOUND, .derived = false},
+                          &it);
+    while (nmo_world_query_next(&it)) {
+        for (uint32_t i = 0; i < it.count; i++) {
+            eng_sound_t *sound = nmo_world_get_mut(engine->world, it.ids[i], audio->sound_cid);
+            if (sound == NULL || sound->id == 0 || !sound->playing || sound->paused) {
+                continue;
+            }
+            const nmo_wavesound_state_t *state = eng_sound_state(engine, sound->id);
+            if (state == NULL || (eng_sound_type(state) & 1u) != 0) {
+                continue;
+            }
+            eng_vector_t position = {state->position.x, state->position.y, state->position.z};
+            nmo_object_id_t attached_id = eng_sound_attached(engine, sound->id);
+            int32_t attached = attached_id != 0 ? eng_entity_index(engine, attached_id) : -1;
+            if (attached >= 0) {
+                eng_vector_t local = position;
+                eng_entity_transform(engine, attached, &position, &local, -1);
+            }
+            const float world[3] = {position.x, position.y, position.z};
+            for (int c = 0; c < 3; c++) {
+                sound->velocity[c] = seconds > 0.0f ? (world[c] - sound->old_place[c]) / seconds : 0.0f;
+                sound->old_place[c] = world[c];
+            }
         }
     }
 }
@@ -622,21 +668,29 @@ const nmo_engine_voice_t *nmo_engine_voices_with_tones(nmo_engine_t *engine, siz
     }
     audio->voices.count = 0;
     const float global_gain = eng_sound_listener_settings(engine)->global_gain;
-    for (size_t i = 0; i < audio->sounds.count; i++) {
-        const eng_sound_t *sound = &audio->sounds.data[i];
-        if (!sound->playing) continue;
-        const nmo_wavesound_state_t *state = eng_sound_state(engine, sound->id);
-        const char *file = state != NULL ? sound_state_file(state) : NULL;
-        if (file == NULL) continue;
-        nmo_engine_voice_t *voice = append_voice(engine, audio, out_tones != NULL, sound->equalization);
-        if (voice == NULL) continue;
-        *voice = (nmo_engine_voice_t){.key = sound->id, .sound = sound->id, .file = file,
-                                      .start = sound->starts, .position = sound->position,
-                                      .gain = eng_sound_gain(sound, state), .pitch = eng_sound_pitch(state),
-                                      .pan = state->pan,
-                                      .loop = (state->state_flags & CK_WAVESOUND_LOOPED) != 0,
-                                      .paused = sound->paused};
-        eng_voice_place(engine, sound, state, voice, global_gain);
+    if (audio->sound_cid != 0) {
+        nmo_world_iter_t it;
+        nmo_world_query_begin(engine->world,
+                              &(nmo_world_query_desc_t){.class_id = NMO_CID_WAVESOUND, .derived = false},
+                              &it);
+        while (nmo_world_query_next(&it)) {
+            for (uint32_t i = 0; i < it.count; i++) {
+                const eng_sound_t *sound = nmo_world_get(engine->world, it.ids[i], audio->sound_cid);
+                if (sound == NULL || sound->id == 0 || !sound->playing) continue;
+                const nmo_wavesound_state_t *state = eng_sound_state(engine, sound->id);
+                const char *file = state != NULL ? sound_state_file(state) : NULL;
+                if (file == NULL) continue;
+                nmo_engine_voice_t *voice = append_voice(engine, audio, out_tones != NULL, sound->equalization);
+                if (voice == NULL) continue;
+                *voice = (nmo_engine_voice_t){.key = sound->id, .sound = sound->id, .file = file,
+                                              .start = sound->starts, .position = sound->position,
+                                              .gain = eng_sound_gain(sound, state), .pitch = eng_sound_pitch(state),
+                                              .pan = state->pan,
+                                              .loop = (state->state_flags & CK_WAVESOUND_LOOPED) != 0,
+                                              .paused = sound->paused};
+                eng_voice_place(engine, sound, state, voice, global_gain);
+            }
+        }
     }
     for (size_t i = 0; i < audio->instances.count; i++) {
         const eng_sound_instance_t *instance = &audio->instances.data[i];
@@ -673,13 +727,9 @@ unsigned char *nmo_engine_read_sound_file(nmo_engine_t *engine, const char *name
 bool nmo_engine_sound_is_playing(const nmo_engine_t *engine, nmo_object_id_t sound_id)
 {
     const eng_audio_t *audio = eng_audio_state(engine);
-    for (size_t i = 0; audio != NULL && i < audio->sounds.count; i++) {
-        const eng_sound_t *sound = &audio->sounds.data[i];
-        if (sound->id == sound_id) {
-            return sound->playing && !sound->paused;
-        }
-    }
-    return false;
+    if (audio == NULL || audio->sound_cid == 0 || sound_id == 0) return false;
+    const eng_sound_t *sound = nmo_world_get(engine->world, sound_id, audio->sound_cid);
+    return sound != NULL && sound->id == sound_id && sound->playing && !sound->paused;
 }
 
 bool nmo_engine_sound_pcm(nmo_engine_t *engine, nmo_object_id_t sound_id,
@@ -912,8 +962,8 @@ eng_wave_cache_t *eng_audio_wave_cache(const nmo_engine_t *engine)
 
 bool eng_audio_reserve_sound(nmo_engine_t *engine)
 {
-    eng_audio_t *audio = eng_audio_state(engine);
-    return audio != NULL && ENG_RUNTIME_RESERVE(engine, audio->sounds, audio->sounds.count + 1u);
+    const eng_audio_t *audio = eng_audio_state(engine);
+    return audio != NULL && audio->sound_cid != 0;
 }
 
 bool eng_audio_has_active_provider(const nmo_engine_t *engine)
@@ -980,10 +1030,25 @@ static const eng_engine_hooks_t sounds_engine_hooks = {
     .objects_loaded = load_sounds,
 };
 
+static void sounds_init(nmo_engine_t *engine, void *manager_state)
+{
+    eng_audio_t *audio = (eng_audio_t *)manager_state;
+    const nmo_class_id_t cls = NMO_CID_WAVESOUND;
+    const nmo_component_desc_t desc = {
+        .kind = NMO_COMPONENT_COLUMN,
+        .size = sizeof(eng_sound_t),
+        .align = _Alignof(eng_sound_t),
+        .classes = &cls,
+        .class_count = 1u,
+    };
+    (void)nmo_world_register_component(engine->world, &desc, &audio->sound_cid);
+}
+
 const eng_manager_desc_t eng_sounds_desc = {
     .name = "sounds",
     .state_size = sizeof(eng_audio_t),
     .slot = ENG_MANAGER_SLOT_SOUNDS,
+    .init = sounds_init,
     .destroy = free_sounds,
     .engine_hooks = &sounds_engine_hooks,
 #ifdef NMO_HAS_CHECKPOINTS

@@ -416,6 +416,9 @@ nmo_status_t eng_world_open(nmo_engine_t *engine)
         };
         status = nmo_world_register_component(engine->world, &vis_desc, &engine->visibility_cid);
     }
+    if (status == NMO_OK) {
+        status = eng_register_array_components(engine);
+    }
     return status;
 }
 

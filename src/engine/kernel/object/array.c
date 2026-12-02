@@ -172,11 +172,15 @@ nmo_status_t eng_array_from_state(nmo_engine_t *engine, const eng_module_t *modu
 static nmo_status_t eng_load_array(nmo_engine_t *engine, const eng_module_t *module,
                                    nmo_object_id_t id, const nmo_dataarray_state_t *state)
 {
-    eng_array_t *array = NULL;
-    if (!ENG_RUNTIME_PUSH(engine, engine->arrays, array) ||
-        !eng_map_put(&engine->array_map, id, (int32_t)(engine->arrays.count - 1u))) {
-        return NMO_ERR_NOMEM;
+    eng_array_t *array =
+        engine != NULL && id != 0 && engine->array_cid != 0
+            ? (eng_array_t *)nmo_world_get_mut(engine->world, id, engine->array_cid)
+            : NULL;
+    if (array == NULL) {
+        return NMO_ERR_NOT_FOUND;
     }
+    eng_array_release(array);
+    memset(array, 0, sizeof(*array));
     return eng_array_from_state(engine, module, id, ENG_SAVED_REFS_LIVE, state, array);
 }
 
@@ -323,15 +327,22 @@ void eng_retire_array_in_batch(nmo_engine_t *engine, eng_array_t *array)
 
 void eng_notify_array_deletions(nmo_engine_t *engine)
 {
-    if (engine->param_delete_hooks.count == 0) return;
-    for (size_t a = 0; a < engine->arrays.count; a++) {
-        const eng_array_t *array = &engine->arrays.data[a];
-        for (uint32_t c = 0; c < array->column_count; c++) {
-            const eng_column_t *column = &array->columns[c];
-            if (column->type != CKARRAYTYPE_PARAMETER) continue;
-            for (size_t r = 0; r < array->row_count; r++) {
-                const eng_cell_t *cell = eng_array_cell(array, r, c);
-                if (cell->parameter == 0) eng_notify_value_delete(engine, cell->param_type, cell->data, cell->size);
+    if (engine->param_delete_hooks.count == 0 || engine->array_cid == 0) return;
+    nmo_world_iter_t it;
+    nmo_world_query_begin(engine->world,
+                          &(nmo_world_query_desc_t){.class_id = NMO_CID_DATAARRAY, .derived = false},
+                          &it);
+    while (nmo_world_query_next(&it)) {
+        for (uint32_t i = 0; i < it.count; i++) {
+            const eng_array_t *array = nmo_world_get(engine->world, it.ids[i], engine->array_cid);
+            if (array == NULL || array->id == 0) continue;
+            for (uint32_t c = 0; c < array->column_count; c++) {
+                const eng_column_t *column = &array->columns[c];
+                if (column->type != CKARRAYTYPE_PARAMETER) continue;
+                for (size_t r = 0; r < array->row_count; r++) {
+                    const eng_cell_t *cell = eng_array_cell(array, r, c);
+                    if (cell->parameter == 0) eng_notify_value_delete(engine, cell->param_type, cell->data, cell->size);
+                }
             }
         }
     }
@@ -357,24 +368,69 @@ nmo_status_t eng_add_array(nmo_engine_t *engine, nmo_object_id_t id)
     return eng_load_array(engine, NULL, id, &empty);
 }
 
+static void array_column_remove(void *user, nmo_world_t *world, nmo_object_id_t id, void *data)
+{
+    (void)user;
+    (void)world;
+    (void)id;
+    eng_array_t *array = (eng_array_t *)data;
+    if (array->id != 0) {
+        eng_array_release(array);
+        array->id = 0;
+    }
+}
+
+static void group_column_remove(void *user, nmo_world_t *world, nmo_object_id_t id, void *data)
+{
+    (void)world;
+    (void)id;
+    nmo_engine_t *engine = (nmo_engine_t *)user;
+    eng_group_t *group = (eng_group_t *)data;
+    eng_storage_free(engine->world_allocator, group->objects);
+    group->objects = NULL;
+    group->count = 0;
+    group->capacity = 0;
+    group->id = 0;
+}
+
+nmo_status_t eng_register_array_components(nmo_engine_t *engine)
+{
+    const nmo_class_id_t array_class = NMO_CID_DATAARRAY;
+    const nmo_component_desc_t array_desc = {
+        .kind = NMO_COMPONENT_COLUMN,
+        .size = sizeof(eng_array_t),
+        .align = _Alignof(eng_array_t),
+        .classes = &array_class,
+        .class_count = 1u,
+        .hooks = {.remove = array_column_remove},
+    };
+    nmo_status_t status = nmo_world_register_component(engine->world, &array_desc, &engine->array_cid);
+    if (status != NMO_OK) return status;
+
+    const nmo_class_id_t group_class = NMO_CID_GROUP;
+    const nmo_component_desc_t group_desc = {
+        .kind = NMO_COMPONENT_COLUMN,
+        .size = sizeof(eng_group_t),
+        .align = _Alignof(eng_group_t),
+        .classes = &group_class,
+        .class_count = 1u,
+        .hooks = {.user = engine, .remove = group_column_remove},
+    };
+    return nmo_world_register_component(engine->world, &group_desc, &engine->group_cid);
+}
+
 void eng_free_arrays(nmo_engine_t *engine)
 {
-    for (size_t i = 0; i < engine->arrays.count; i++) {
-        eng_array_release(&engine->arrays.data[i]);
-    }
-    eng_storage_free(engine->world_allocator, engine->arrays.data);
-    eng_map_release(&engine->array_map);
-    for (size_t i = 0; i < engine->groups.count; i++) {
-        eng_storage_free(engine->world_allocator, engine->groups.data[i].objects);
-    }
-    eng_storage_free(engine->world_allocator, engine->groups.data);
-    eng_map_release(&engine->group_map);
+    (void)engine;
 }
 
 eng_array_t *eng_find_array(const nmo_engine_t *engine, nmo_object_id_t id)
 {
-    int32_t index = engine != NULL ? eng_map_get(&engine->array_map, id) : -1;
-    return index >= 0 ? &engine->arrays.data[index] : NULL;
+    if (engine == NULL || id == 0 || engine->array_cid == 0) {
+        return NULL;
+    }
+    eng_array_t *array = (eng_array_t *)nmo_world_get_mut(engine->world, id, engine->array_cid);
+    return array != NULL && array->id != 0 ? array : NULL;
 }
 
 /* ============================================================================
@@ -1136,26 +1192,44 @@ nmo_status_t nmo_engine_array_remove_column(nmo_engine_t *engine, nmo_object_id_
 
 void eng_forget_object(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    for (size_t g = 0; g < engine->groups.count; g++) {
-        eng_group_t *group = &engine->groups.data[g];
-        size_t kept = 0;
-        for (size_t i = 0; i < group->count; i++) {
-            if (group->objects[i] != id) {
-                group->objects[kept++] = group->objects[i];
+    if (engine->group_cid != 0) {
+        nmo_world_iter_t it;
+        nmo_world_query_begin(engine->world,
+                              &(nmo_world_query_desc_t){.class_id = NMO_CID_GROUP, .derived = false},
+                              &it);
+        while (nmo_world_query_next(&it)) {
+            for (uint32_t g = 0; g < it.count; g++) {
+                eng_group_t *group = nmo_world_get_mut(engine->world, it.ids[g], engine->group_cid);
+                if (group == NULL || group->id == 0) continue;
+                size_t kept = 0;
+                for (size_t i = 0; i < group->count; i++) {
+                    if (group->objects[i] != id) {
+                        group->objects[kept++] = group->objects[i];
+                    }
+                }
+                group->count = kept;
             }
         }
-        group->count = kept;
     }
-    for (size_t a = 0; a < engine->arrays.count; a++) {
-        eng_array_t *array = &engine->arrays.data[a];
-        for (uint32_t c = 0; c < array->column_count; c++) {
-            if (array->columns[c].type != CKARRAYTYPE_OBJECT) {
-                continue;
-            }
-            for (size_t r = 0; r < array->row_count; r++) {
-                eng_cell_t *cell = eng_array_cell(array, r, c);
-                if (cell->value == id) {
-                    cell->value = 0;
+    if (engine->array_cid != 0) {
+        nmo_world_iter_t it;
+        nmo_world_query_begin(engine->world,
+                              &(nmo_world_query_desc_t){.class_id = NMO_CID_DATAARRAY, .derived = false},
+                              &it);
+        while (nmo_world_query_next(&it)) {
+            for (uint32_t a = 0; a < it.count; a++) {
+                eng_array_t *array = nmo_world_get_mut(engine->world, it.ids[a], engine->array_cid);
+                if (array == NULL || array->id == 0) continue;
+                for (uint32_t c = 0; c < array->column_count; c++) {
+                    if (array->columns[c].type != CKARRAYTYPE_OBJECT) {
+                        continue;
+                    }
+                    for (size_t r = 0; r < array->row_count; r++) {
+                        eng_cell_t *cell = eng_array_cell(array, r, c);
+                        if (cell->value == id) {
+                            cell->value = 0;
+                        }
+                    }
                 }
             }
         }
@@ -1165,17 +1239,24 @@ void eng_forget_object(nmo_engine_t *engine, nmo_object_id_t id)
 /* DataArray parameter cells have the same post-deletion checks as CKParameterOut. */
 void eng_prune_deleted_array_refs(nmo_engine_t *engine)
 {
-    for (size_t a = 0; a < engine->arrays.count; a++) {
-        eng_array_t *array = &engine->arrays.data[a];
-        if (eng_destroyed(engine, array->id)) continue;
-        for (uint32_t c = 0; c < array->column_count; c++) {
-            const eng_column_t *column = &array->columns[c];
-            if (column->type != CKARRAYTYPE_PARAMETER) continue;
-            for (size_t r = 0; r < array->row_count; r++) {
-                eng_cell_t *cell = eng_array_cell(array, r, c);
-                if (cell->parameter != 0) continue;
-                const nmo_type_descriptor_t *type = nmo_type_registry_find_by_guid(engine->types, cell->param_type);
-                eng_check_parameter_value(engine, 0, cell->param_type, type, cell->data, cell->size);
+    if (engine->array_cid == 0) return;
+    nmo_world_iter_t it;
+    nmo_world_query_begin(engine->world,
+                          &(nmo_world_query_desc_t){.class_id = NMO_CID_DATAARRAY, .derived = false},
+                          &it);
+    while (nmo_world_query_next(&it)) {
+        for (uint32_t a = 0; a < it.count; a++) {
+            eng_array_t *array = nmo_world_get_mut(engine->world, it.ids[a], engine->array_cid);
+            if (array == NULL || array->id == 0 || eng_destroyed(engine, array->id)) continue;
+            for (uint32_t c = 0; c < array->column_count; c++) {
+                const eng_column_t *column = &array->columns[c];
+                if (column->type != CKARRAYTYPE_PARAMETER) continue;
+                for (size_t r = 0; r < array->row_count; r++) {
+                    eng_cell_t *cell = eng_array_cell(array, r, c);
+                    if (cell->parameter != 0) continue;
+                    const nmo_type_descriptor_t *type = nmo_type_registry_find_by_guid(engine->types, cell->param_type);
+                    eng_check_parameter_value(engine, 0, cell->param_type, type, cell->data, cell->size);
+                }
             }
         }
     }
@@ -1248,24 +1329,33 @@ nmo_status_t eng_prepare_array_shortcuts(nmo_engine_t *engine, const eng_map_t *
     eng_array_shortcut_copy_t *copies = NULL;
     eng_array_shortcut_copy_t **tail = &copies;
     size_t count = 0;
-    for (size_t a = 0; a < engine->arrays.count; a++) {
-        const eng_array_t *array = &engine->arrays.data[a];
-        if (eng_map_get(deleting, array->id) >= 0 || eng_destroyed(engine, array->id)) continue;
-        size_t cells = array->row_count * array->column_count;
-        for (size_t i = 0; i < cells; i++) {
-            const eng_cell_t *cell = &array->cells[i];
-            if (cell->owns_parameter || cell->parameter == 0 || eng_map_get(deleting, cell->parameter) < 0) continue;
-            const eng_param_t *source = eng_live_value_parameter(engine, cell->parameter);
-            if (source == NULL) continue;
-            eng_array_shortcut_copy_t *copy = nmo_alloc(engine->world_allocator, sizeof(*copy),
-                                                        _Alignof(eng_array_shortcut_copy_t));
-            if (copy == NULL) goto failed;
-            *copy = (eng_array_shortcut_copy_t){.allocator = engine->world_allocator,
-                .array = array->id, .offset = i, .source = cell->parameter};
-            *tail = copy;
-            tail = &copy->next;
-            if (!eng_reserve_array_shortcut_values(copy, eng_param_value(engine, source)->size)) goto failed;
-            count++;
+    if (engine->array_cid != 0) {
+        nmo_world_iter_t it;
+        nmo_world_query_begin(engine->world,
+                              &(nmo_world_query_desc_t){.class_id = NMO_CID_DATAARRAY, .derived = false},
+                              &it);
+        while (nmo_world_query_next(&it)) {
+            for (uint32_t a = 0; a < it.count; a++) {
+                const eng_array_t *array = nmo_world_get(engine->world, it.ids[a], engine->array_cid);
+                if (array == NULL || array->id == 0 ||
+                    eng_map_get(deleting, array->id) >= 0 || eng_destroyed(engine, array->id)) continue;
+                size_t cells = array->row_count * array->column_count;
+                for (size_t i = 0; i < cells; i++) {
+                    const eng_cell_t *cell = &array->cells[i];
+                    if (cell->owns_parameter || cell->parameter == 0 || eng_map_get(deleting, cell->parameter) < 0) continue;
+                    const eng_param_t *source = eng_live_value_parameter(engine, cell->parameter);
+                    if (source == NULL) continue;
+                    eng_array_shortcut_copy_t *copy = nmo_alloc(engine->world_allocator, sizeof(*copy),
+                                                                _Alignof(eng_array_shortcut_copy_t));
+                    if (copy == NULL) goto failed;
+                    *copy = (eng_array_shortcut_copy_t){.allocator = engine->world_allocator,
+                        .array = array->id, .offset = i, .source = cell->parameter};
+                    *tail = copy;
+                    tail = &copy->next;
+                    if (!eng_reserve_array_shortcut_values(copy, eng_param_value(engine, source)->size)) goto failed;
+                    count++;
+                }
+            }
         }
     }
     if (engine->params.count > INT32_MAX || count > INT32_MAX - engine->params.count ||
@@ -1332,13 +1422,21 @@ void eng_apply_array_shortcuts(nmo_engine_t *engine, eng_array_shortcut_copy_t *
 
 void eng_retire_array_parameter_type(nmo_engine_t *engine, nmo_guid_t type)
 {
-    for (size_t a = 0; a < engine->arrays.count; a++) {
-        eng_array_t *array = &engine->arrays.data[a];
-        size_t count = array->row_count * array->column_count;
-        for (size_t c = 0; c < count; c++) {
-            eng_cell_t *cell = &array->cells[c];
-            if (cell->parameter == 0 && nmo_guid_equals(cell->param_type, type)) {
-                cell->param_type = NMO_GUID_NULL;
+    if (engine->array_cid == 0) return;
+    nmo_world_iter_t it;
+    nmo_world_query_begin(engine->world,
+                          &(nmo_world_query_desc_t){.class_id = NMO_CID_DATAARRAY, .derived = false},
+                          &it);
+    while (nmo_world_query_next(&it)) {
+        for (uint32_t a = 0; a < it.count; a++) {
+            eng_array_t *array = nmo_world_get_mut(engine->world, it.ids[a], engine->array_cid);
+            if (array == NULL || array->id == 0) continue;
+            size_t count = array->row_count * array->column_count;
+            for (size_t c = 0; c < count; c++) {
+                eng_cell_t *cell = &array->cells[c];
+                if (cell->parameter == 0 && nmo_guid_equals(cell->param_type, type)) {
+                    cell->param_type = NMO_GUID_NULL;
+                }
             }
         }
     }

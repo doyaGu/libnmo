@@ -63,11 +63,11 @@ struct nmo_engine {
     eng_map_t node_map, io_map, param_map, operation_map, object_map;
 
     /* The objects the engine models */
-    ENG_VEC(eng_array_t) arrays;
-    ENG_VEC(eng_group_t) groups;
     ENG_VEC(eng_entity_t) entities;
     eng_host_world_write_observer_t host_world_write_observer;
-    eng_map_t array_map, group_map, entity_map;
+    eng_map_t entity_map;
+    nmo_component_id_t array_cid;
+    nmo_component_id_t group_cid;
     /* CKObject::Show fallback sparse override for stateless graph objects */
     nmo_component_id_t visibility_cid;
     bool has_level_scene;

@@ -668,12 +668,9 @@ static const nmo_texture_state_t *eng_texture_state(const nmo_engine_t *engine,
 static const eng_texture_t *eng_texture_known(const nmo_engine_t *engine, nmo_object_id_t texture)
 {
     const eng_textures_t *textures = eng_textures_state(engine);
-    for (size_t i = 0; textures != NULL && i < textures->textures.count; i++) {
-        if (textures->textures.data[i].id == texture) {
-            return &textures->textures.data[i];
-        }
-    }
-    return NULL;
+    if (textures == NULL || textures->texture_cid == 0 || texture == 0) return NULL;
+    const eng_texture_t *t = nmo_world_get(engine->world, texture, textures->texture_cid);
+    return t != NULL && t->id == texture ? t : NULL;
 }
 
 /* User mipmap level `level` (from 1) the file saved, RGBA unkeyed (malloc'ed); NULL when unreadable */
