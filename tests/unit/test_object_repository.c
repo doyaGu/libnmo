@@ -491,6 +491,120 @@ TEST(object_repository, add_failure_keeps_caller_ownership) {
     nmo_object_repository_destroy(repo);
 }
 
+TEST(object_repository, lookup_instance_generation_invalidated_on_remove_take_clear_and_same_id_reinsert) {
+    nmo_allocator_t allocator = nmo_allocator_default();
+    nmo_object_repository_t *repo = nmo_object_repository_create(&allocator);
+    ASSERT_NOT_NULL(repo);
+
+    nmo_object_t *first = create_test_object(&allocator, 42u, "First42", 1100);
+    ASSERT_NOT_NULL(first);
+    ASSERT_EQ(NMO_OK, nmo_object_repository_add(repo, &first));
+    ASSERT_NULL(first);
+
+    uint64_t gen1 = 0u;
+    nmo_object_t *ptr1 = nmo_object_repository_lookup_instance(repo, 42u, &gen1);
+    ASSERT_NOT_NULL(ptr1);
+    ASSERT_NE(0u, gen1);
+    ASSERT_TRUE(ptr1 == nmo_object_repository_find_by_id(repo, 42u));
+
+    /* Repeated lookups preserve identical pointer and generation. */
+    uint64_t gen1_repeat = 0u;
+    ASSERT_TRUE(ptr1 == nmo_object_repository_lookup_instance(repo, 42u, &gen1_repeat));
+    ASSERT_EQ(gen1, gen1_repeat);
+
+    /* Remove ID 42: lookup yields NULL and generation 0. */
+    ASSERT_EQ(NMO_OK, nmo_object_repository_remove(repo, 42u));
+    uint64_t gen_missing = 123u;
+    ASSERT_NULL(nmo_object_repository_lookup_instance(repo, 42u, &gen_missing));
+    ASSERT_EQ(0u, gen_missing);
+
+    /* Reinsert a different object at same ID 42: generation must advance. */
+    nmo_object_t *second = create_test_object(&allocator, 42u, "Second42", 1100);
+    ASSERT_NOT_NULL(second);
+    ASSERT_EQ(NMO_OK, nmo_object_repository_add(repo, &second));
+    uint64_t gen2 = 0u;
+    nmo_object_t *ptr2 = nmo_object_repository_lookup_instance(repo, 42u, &gen2);
+    ASSERT_NOT_NULL(ptr2);
+    ASSERT_NE(0u, gen2);
+    ASSERT_NE(gen1, gen2);
+
+    /* Take ID 42 without destroying, confirm invalidation, then reinsert taken object. */
+    nmo_object_t *taken = NULL;
+    ASSERT_EQ(NMO_OK, nmo_object_repository_take(repo, 42u, &taken));
+    ASSERT_TRUE(taken == ptr2);
+    gen_missing = 123u;
+    ASSERT_NULL(nmo_object_repository_lookup_instance(repo, 42u, &gen_missing));
+    ASSERT_EQ(0u, gen_missing);
+
+    ASSERT_EQ(NMO_OK, nmo_object_repository_add(repo, &taken));
+    uint64_t gen3 = 0u;
+    ASSERT_TRUE(ptr2 == nmo_object_repository_lookup_instance(repo, 42u, &gen3));
+    ASSERT_NE(0u, gen3);
+    ASSERT_NE(gen1, gen3);
+    ASSERT_NE(gen2, gen3);
+
+    /* clear() invalidates generation even if ID 42 is added again afterward. */
+    nmo_object_repository_clear(repo);
+    gen_missing = 123u;
+    ASSERT_NULL(nmo_object_repository_lookup_instance(repo, 42u, &gen_missing));
+    ASSERT_EQ(0u, gen_missing);
+
+    nmo_object_t *third = create_test_object(&allocator, 42u, "Third42", 1100);
+    ASSERT_NOT_NULL(third);
+    ASSERT_EQ(NMO_OK, nmo_object_repository_add(repo, &third));
+    uint64_t gen4 = 0u;
+    ASSERT_NOT_NULL(nmo_object_repository_lookup_instance(repo, 42u, &gen4));
+    ASSERT_NE(0u, gen4);
+    ASSERT_NE(gen3, gen4);
+
+    nmo_object_repository_destroy(repo);
+}
+
+TEST(object_repository, borrowed_query_arrays_reflect_subsequent_queries_and_mutations) {
+    nmo_allocator_t allocator = nmo_allocator_default();
+    nmo_object_repository_t *repo = nmo_object_repository_create(&allocator);
+    ASSERT_NOT_NULL(repo);
+
+    nmo_object_t *c1 = create_test_object(&allocator, 100u, "CamA", 10);
+    nmo_object_t *c2 = create_test_object(&allocator, 101u, "CamB", 10);
+    nmo_object_t *l1 = create_test_object(&allocator, 102u, "LightA", 20);
+    ASSERT_NOT_NULL(c1);
+    ASSERT_NOT_NULL(c2);
+    ASSERT_NOT_NULL(l1);
+    ASSERT_EQ(NMO_OK, nmo_object_repository_add(repo, &c1));
+    ASSERT_EQ(NMO_OK, nmo_object_repository_add(repo, &c2));
+    ASSERT_EQ(NMO_OK, nmo_object_repository_add(repo, &l1));
+
+    size_t count = 0u;
+    nmo_object_t **cameras = nmo_object_repository_find_by_class(repo, 10, &count);
+    ASSERT_NOT_NULL(cameras);
+    ASSERT_EQ(2u, count);
+
+    /* Subsequent class query reuses repository scratch storage for class 20. */
+    nmo_object_t **lights = nmo_object_repository_find_by_class(repo, 20, &count);
+    ASSERT_NOT_NULL(lights);
+    ASSERT_EQ(1u, count);
+    ASSERT_EQ(102u, lights[0]->id);
+
+    size_t all_count = 0u;
+    nmo_object_t **all = nmo_object_repository_get_all(repo, &all_count);
+    ASSERT_NOT_NULL(all);
+    ASSERT_EQ(3u, all_count);
+
+    /* Mutating repository invalidates old query slices; fresh queries see updated membership. */
+    ASSERT_EQ(NMO_OK, nmo_object_repository_remove(repo, 100u));
+    cameras = nmo_object_repository_find_by_class(repo, 10, &count);
+    ASSERT_NOT_NULL(cameras);
+    ASSERT_EQ(1u, count);
+    ASSERT_EQ(101u, cameras[0]->id);
+
+    all = nmo_object_repository_get_all(repo, &all_count);
+    ASSERT_NOT_NULL(all);
+    ASSERT_EQ(2u, all_count);
+
+    nmo_object_repository_destroy(repo);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(object_repository, create_destroy);
     REGISTER_TEST(object_repository, auto_assign_ids);
@@ -508,4 +622,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(object_repository, renaming_older_duplicate_keeps_name_index_valid);
     REGISTER_TEST(object_repository, duplicate_id_handling);
     REGISTER_TEST(object_repository, add_failure_keeps_caller_ownership);
+    REGISTER_TEST(object_repository,
+                  lookup_instance_generation_invalidated_on_remove_take_clear_and_same_id_reinsert);
+    REGISTER_TEST(object_repository, borrowed_query_arrays_reflect_subsequent_queries_and_mutations);
 TEST_MAIN_END()

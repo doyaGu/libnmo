@@ -2603,6 +2603,121 @@ TEST(document_edit, snapshot_object_chunk_rollback_restores_null_chunk) {
     nmo_context_release(ctx);
 }
 
+TEST(document_edit, borrowed_pointers_and_generations_across_edit_lifecycle)
+{
+    nmo_context_t *ctx = nmo_context_create(NULL);
+    ASSERT_NOT_NULL(ctx);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
+
+    const nmo_object_repository_t *repo = nmo_document_get_repository(document);
+    ASSERT_NOT_NULL(repo);
+
+    document_edit_scope_t scope = {0};
+    nmo_document_edit_t *edit = NULL;
+    nmo_object_id_t id_a = 0u;
+    nmo_object_create_desc_t desc_a = {
+        .class_id = NMO_CID_3DENTITY,
+        .name = "OrigName",
+        .type_guid = NMO_GUID_NULL,
+    };
+    ASSERT_EQ(NMO_OK, begin_edit_scope(ctx, document, "create A", &scope, &edit));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_create(edit, &desc_a, &id_a));
+    ASSERT_EQ(NMO_OK, commit_document_edit_scope(&scope));
+
+    uint64_t gen_a = 0u;
+    nmo_object_t *ptr_a = nmo_object_repository_lookup_instance(repo, id_a, &gen_a);
+    ASSERT_NOT_NULL(ptr_a);
+    ASSERT_NE(0u, gen_a);
+    ASSERT_TRUE(ptr_a == nmo_object_repository_find_by_id(repo, id_a));
+    ASSERT_TRUE(ptr_a == nmo_object_repository_find_by_name(repo, "OrigName"));
+
+    /* Unrelated committed create leaves A's pointer and generation intact. */
+    nmo_object_id_t id_b = 0u;
+    nmo_object_create_desc_t desc_b = {
+        .class_id = NMO_CID_3DENTITY,
+        .name = "SiblingB",
+        .type_guid = NMO_GUID_NULL,
+    };
+    ASSERT_EQ(NMO_OK, begin_edit_scope(ctx, document, "create B", &scope, &edit));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_create(edit, &desc_b, &id_b));
+    ASSERT_EQ(NMO_OK, commit_document_edit_scope(&scope));
+
+    uint64_t gen_after_b = 0u;
+    ASSERT_TRUE(ptr_a == nmo_object_repository_lookup_instance(repo, id_a, &gen_after_b));
+    ASSERT_EQ(gen_a, gen_after_b);
+
+    /* Rolled-back rename keeps name lookup, pointer, and generation valid. */
+    ASSERT_EQ(NMO_OK, begin_edit_scope(ctx, document, "rename rollback", &scope, &edit));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_rename(edit, id_a, "TempName"));
+    ASSERT_TRUE(ptr_a == nmo_object_repository_find_by_name(repo, "TempName"));
+    rollback_document_edit_scope(&scope);
+
+    uint64_t gen_after_rename_rb = 0u;
+    ASSERT_TRUE(ptr_a == nmo_object_repository_find_by_name(repo, "OrigName"));
+    ASSERT_NULL(nmo_object_repository_find_by_name(repo, "TempName"));
+    ASSERT_TRUE(ptr_a == nmo_object_repository_lookup_instance(repo, id_a, &gen_after_rename_rb));
+    ASSERT_EQ(gen_a, gen_after_rename_rb);
+
+    /* Deferred deletion keeps A alive while uncommitted and after rollback. */
+    ASSERT_EQ(NMO_OK, begin_edit_scope(ctx, document, "delete rollback", &scope, &edit));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_destroy(edit, &id_a, 1u, NMO_RUNTIME_REQUEST_DEFAULT, NULL));
+    uint64_t gen_pending_del = 0u;
+    ASSERT_TRUE(ptr_a == nmo_object_repository_lookup_instance(repo, id_a, &gen_pending_del));
+    ASSERT_EQ(gen_a, gen_pending_del);
+    rollback_document_edit_scope(&scope);
+
+    uint64_t gen_after_del_rb = 0u;
+    ASSERT_TRUE(ptr_a == nmo_object_repository_lookup_instance(repo, id_a, &gen_after_del_rb));
+    ASSERT_EQ(gen_a, gen_after_del_rb);
+
+    /* Committed deletion invalidates find_by_id, find_by_name, and lookup_instance generation. */
+    ASSERT_EQ(NMO_OK, begin_edit_scope(ctx, document, "delete commit", &scope, &edit));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_destroy(edit, &id_a, 1u, NMO_RUNTIME_REQUEST_DEFAULT, NULL));
+    ASSERT_EQ(NMO_OK, commit_document_edit_scope(&scope));
+
+    uint64_t gen_deleted = 999u;
+    ASSERT_NULL(nmo_object_repository_find_by_id(repo, id_a));
+    ASSERT_NULL(nmo_object_repository_find_by_name(repo, "OrigName"));
+    ASSERT_NULL(nmo_object_repository_lookup_instance(repo, id_a, &gen_deleted));
+    ASSERT_EQ(0u, gen_deleted);
+
+    /* Rolled-back creation invalidates transient ID and generation; next create gets a fresh ID. */
+    nmo_object_id_t id_c = 0u;
+    nmo_object_create_desc_t desc_c = {
+        .class_id = NMO_CID_3DENTITY,
+        .name = "TransientC",
+        .type_guid = NMO_GUID_NULL,
+    };
+    ASSERT_EQ(NMO_OK, begin_edit_scope(ctx, document, "create C rollback", &scope, &edit));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_create(edit, &desc_c, &id_c));
+    uint64_t gen_c = 0u;
+    ASSERT_NOT_NULL(nmo_object_repository_lookup_instance(repo, id_c, &gen_c));
+    ASSERT_NE(0u, gen_c);
+    rollback_document_edit_scope(&scope);
+
+    uint64_t gen_c_after_rb = 999u;
+    ASSERT_NULL(nmo_object_repository_lookup_instance(repo, id_c, &gen_c_after_rb));
+    ASSERT_EQ(0u, gen_c_after_rb);
+
+    nmo_object_id_t id_d = 0u;
+    nmo_object_create_desc_t desc_d = {
+        .class_id = NMO_CID_3DENTITY,
+        .name = "FreshD",
+        .type_guid = NMO_GUID_NULL,
+    };
+    ASSERT_EQ(NMO_OK, begin_edit_scope(ctx, document, "create D", &scope, &edit));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_create(edit, &desc_d, &id_d));
+    ASSERT_EQ(NMO_OK, commit_document_edit_scope(&scope));
+    ASSERT_NE(id_c, id_d);
+    uint64_t gen_d = 0u;
+    ASSERT_NOT_NULL(nmo_object_repository_lookup_instance(repo, id_d, &gen_d));
+    ASSERT_NE(0u, gen_d);
+
+    nmo_document_release(document);
+    nmo_context_release(ctx);
+}
+
 TEST_MAIN_BEGIN()
 REGISTER_TEST(document_edit, begin_commit_roundtrip);
 REGISTER_TEST(document_edit, rollback_keeps_the_last_error);
@@ -2655,6 +2770,7 @@ REGISTER_TEST(document_edit, snapshot_bytes_rollback_restores_direct_state);
 REGISTER_TEST(document_edit, track_created_object_rollback_removes_and_commit_keeps);
 REGISTER_TEST(document_edit, snapshot_object_chunk_rollback_restores_previous_chunk);
 REGISTER_TEST(document_edit, snapshot_object_chunk_rollback_restores_null_chunk);
+REGISTER_TEST(document_edit, borrowed_pointers_and_generations_across_edit_lifecycle);
 TEST_MAIN_END()
 
 
