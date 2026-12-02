@@ -1,12 +1,15 @@
 # Fuzz tests
-macro(add_fuzz_test name)
-    add_executable(${name} ${name}.c)
-    target_link_libraries(${name} PRIVATE nmo test_framework)
-    add_test(NAME ${name} COMMAND ${name})
-    set_tests_properties(${name} PROPERTIES SKIP_RETURN_CODE 77)
-endmacro()
+add_executable(test_truncation_fuzz test_truncation_fuzz.c)
+target_link_libraries(test_truncation_fuzz PRIVATE nmo test_framework)
 
-add_fuzz_test(test_truncation_fuzz)
+# Unconditional generated-seed truncation check (never skips cleanly without corpus).
+add_test(NAME test_truncation_fuzz_generated
+         COMMAND test_truncation_fuzz --generated)
+
+# External Virtools sample corpus truncation scan (skips only when local corpus is absent).
+add_test(NAME test_truncation_fuzz
+         COMMAND test_truncation_fuzz --corpus)
+set_tests_properties(test_truncation_fuzz PROPERTIES SKIP_RETURN_CODE 77)
 
 # Fuzz harnesses
 #
@@ -65,8 +68,8 @@ foreach(harness IN LISTS NMO_FUZZ_HARNESSES)
     endif()
     add_test(NAME fuzz_${harness}_replay
              COMMAND fuzz_${harness}
-                     "${NMO_FUZZ_SEED_DIR}/${_seed_subdir}"
-                     "${CMAKE_CURRENT_SOURCE_DIR}/regressions/${harness}")
+                     "--source=generated_seeds:${NMO_FUZZ_SEED_DIR}/${_seed_subdir}"
+                     "--source=checked_in_regressions:${CMAKE_CURRENT_SOURCE_DIR}/regressions/${harness}")
     set_tests_properties(fuzz_${harness}_replay PROPERTIES
         FIXTURES_REQUIRED nmo_fuzz_seeds
         SKIP_RETURN_CODE 77)
@@ -80,5 +83,5 @@ endforeach()
 
 # The sample corpus is not in the repository; the test skips without it.
 add_test(NAME fuzz_load_corpus_replay
-         COMMAND fuzz_load "${PROJECT_SOURCE_DIR}/data/Ballance")
+         COMMAND fuzz_load "--source=external_corpus:${PROJECT_SOURCE_DIR}/data/Ballance")
 set_tests_properties(fuzz_load_corpus_replay PROPERTIES SKIP_RETURN_CODE 77)

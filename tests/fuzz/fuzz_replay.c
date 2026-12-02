@@ -25,6 +25,14 @@
 
 static size_t g_inputs = 0;
 
+typedef struct fuzz_provenance_stats {
+    size_t generated_seeds;
+    size_t checked_in_regressions;
+    size_t external_corpus;
+    size_t untagged;
+    size_t missing_sources;
+} fuzz_provenance_stats_t;
+
 static char *join_path(const char *dir, const char *name) {
     size_t dir_len = strlen(dir);
     size_t name_len = strlen(name);
@@ -146,18 +154,63 @@ static void run_directory(const char *dir) {
 
 #endif
 
+static void record_provenance(fuzz_provenance_stats_t *stats, const char *label, size_t count) {
+    if (strcmp(label, "generated_seeds") == 0) {
+        stats->generated_seeds += count;
+    } else if (strcmp(label, "checked_in_regressions") == 0) {
+        stats->checked_in_regressions += count;
+    } else if (strcmp(label, "external_corpus") == 0) {
+        stats->external_corpus += count;
+    } else {
+        stats->untagged += count;
+    }
+}
+
 int main(int argc, char **argv) {
+    fuzz_provenance_stats_t provenance = {0};
+
     for (int i = 1; i < argc; i++) {
-        if (!path_exists(argv[i])) {
-            printf("%s: not present, skipped\n", argv[i]);
+        const char *label = "untagged";
+        const char *path = argv[i];
+        char label_buf[64];
+
+        if (strncmp(argv[i], "--source=", 9) == 0) {
+            const char *spec = argv[i] + 9;
+            const char *colon = strchr(spec, ':');
+            if (colon != NULL && colon > spec && (size_t)(colon - spec) < sizeof(label_buf)) {
+                size_t len = (size_t)(colon - spec);
+                memcpy(label_buf, spec, len);
+                label_buf[len] = '\0';
+                label = label_buf;
+                path = colon + 1;
+            }
+        }
+
+        if (!path_exists(path)) {
+            printf("source[%s] %s: missing (skipped)\n", label, path);
+            provenance.missing_sources++;
             continue;
         }
-        if (is_directory(argv[i])) {
-            run_directory(argv[i]);
+
+        size_t before = g_inputs;
+        if (is_directory(path)) {
+            run_directory(path);
         } else {
-            run_file(argv[i]);
+            run_file(path);
         }
+        size_t ran = g_inputs - before;
+        record_provenance(&provenance, label, ran);
+        printf("source[%s] %s: executed (%zu inputs)\n", label, path, ran);
     }
+
+    printf("provenance: generated_seeds=%zu checked_in_regressions=%zu "
+           "external_corpus=%zu untagged=%zu missing_sources=%zu total_inputs=%zu\n",
+           provenance.generated_seeds,
+           provenance.checked_in_regressions,
+           provenance.external_corpus,
+           provenance.untagged,
+           provenance.missing_sources,
+           g_inputs);
     printf("%zu inputs\n", g_inputs);
     return g_inputs > 0 ? 0 : 77;
 }

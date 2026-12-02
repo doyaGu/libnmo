@@ -10,8 +10,12 @@
  */
 
 #include "../test_framework.h"
+#include "object/nmo_class_ids.h"
 #include "object/nmo_context.h"
+#include "object/nmo_object_edit.h"
+#include "document/nmo_document_edit.h"
 #include "document/nmo_document_load.h"
+#include "document/nmo_document_save.h"
 #include "../../src/document/document_internal.h"
 #include "core/nmo_error.h"
 #include <stdio.h>
@@ -253,9 +257,46 @@ static void collect_nmo_files(const char *dir, char ***out_files, size_t *out_co
 }
 #endif
 
+TEST(truncation_fuzz, fuzz_generated_seeds) {
+    g_files_tested = 0;
+    g_truncations_tested = 0;
+
+    const char *seed_path = NMO_TEST_SCRATCH_FILE("fuzz_trunc_seed.cmo");
+    remove(seed_path);
+
+    nmo_context_t *ctx = nmo_context_create(NULL);
+    ASSERT_NOT_NULL(ctx);
+    nmo_document_t *doc = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(doc);
+
+    nmo_document_edit_t *edit = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "seed", &edit));
+    nmo_object_id_t cam_id = 0u, entity_id = 0u, light_id = 0u;
+    ASSERT_EQ(NMO_OK, nmo_object_edit_create(
+        edit, &(nmo_object_create_desc_t){NMO_CID_CAMERA, "SeedCam", NMO_GUID_NULL}, &cam_id));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_create(
+        edit, &(nmo_object_create_desc_t){NMO_CID_3DENTITY, "SeedEntity", NMO_GUID_NULL}, &entity_id));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_create(
+        edit, &(nmo_object_create_desc_t){NMO_CID_LIGHT, "SeedLight", NMO_GUID_NULL}, &light_id));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
+    ASSERT_EQ(NMO_OK, nmo_document_save_file(doc, seed_path, NULL));
+    nmo_document_release(doc);
+    nmo_context_release(ctx);
+
+    ASSERT_EQ(1, fuzz_one_file(seed_path));
+    remove(seed_path);
+
+    printf("  provenance: source=generated_seeds files=%d truncations=%d\n",
+           g_files_tested, g_truncations_tested);
+    ASSERT_EQ(1, g_files_tested);
+    ASSERT_GE(g_truncations_tested, 7);
+}
+
 TEST(truncation_fuzz, fuzz_all_nmo_files) {
     /* Corpus scan: skip when the gitignored Virtools sample set is absent. */
     TEST_REQUIRE_FIXTURE("Ballance/Camera.nmo");
+    g_files_tested = 0;
+    g_truncations_tested = 0;
     const char *data_dir = NMO_TEST_DATA_DIR;
 
     char **files = NULL;
@@ -271,13 +312,24 @@ TEST(truncation_fuzz, fuzz_all_nmo_files) {
     }
     free(files);
 
-    printf("  Fuzzed %d files, %d truncation attempts, no crashes\n",
-           g_files_tested, g_truncations_tested);
+    printf("  provenance: source=external_corpus dir=%s files=%d truncations=%d\n",
+           data_dir, g_files_tested, g_truncations_tested);
     ASSERT_TRUE(g_files_tested >= 20);
     ASSERT_TRUE(g_truncations_tested >= 160);
 }
 
-TEST_MAIN_BEGIN()
+int main(int argc, char **argv) {
+    TEST_ENTER_WORKING_DIR();
+    test_framework_init();
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--generated") == 0) {
+            g_test_config.filter_test = "fuzz_generated_seeds";
+        } else if (strcmp(argv[i], "--corpus") == 0) {
+            g_test_config.filter_test = "fuzz_all_nmo_files";
+        }
+    }
+    REGISTER_TEST_WITH_TIMEOUT(truncation_fuzz, fuzz_generated_seeds, 60.0);
     REGISTER_TEST_WITH_TIMEOUT(truncation_fuzz, fuzz_all_nmo_files, 180.0);
-TEST_MAIN_END()
+    return test_framework_run();
+}
 
