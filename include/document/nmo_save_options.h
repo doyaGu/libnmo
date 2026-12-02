@@ -92,6 +92,7 @@ typedef enum nmo_save_flags {
     NMO_SAVE_REQUIRE_SCHEMA       = 0x0040, /**< Require schema serialization (no raw chunk reuse) */
     NMO_SAVE_CHANGED_OBJECTS_ONLY = 0x0080, /**< Re-serialize only changed_object_ids */
     NMO_SAVE_EDIT_DELTA           = 0x0100, /**< Complete ordered edit result; unchanged loaded objects keep their file indices/chunks */
+    NMO_SAVE_STRICT_FIDELITY      = 0x0200, /**< Fail save if opaque unmodeled residue references remapped object IDs */
 } nmo_save_flags_t;
 
 /**

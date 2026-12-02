@@ -1284,6 +1284,15 @@ static nmo_status_t save_serialize_objects(nmo_serializer_t *ctx) {
                     save_scratch(ctx), (uint32_t)i, (uint32_t)ctx->object_count,
                     &residue_ids_unknown);
                 if (residue_ids_unknown > 0) {
+                    if ((ctx->options.flags & NMO_SAVE_STRICT_FIDELITY) != 0) {
+                        obj->chunk = old_chunk;
+                        obj->fidelity_captured = was_captured;
+                        nmo_log(ctx->logger, NMO_LOG_ERROR,
+                                "    Object %u: strict fidelity rejected %zu piece(s) of opaque data referencing moved objects",
+                                obj->id, residue_ids_unknown);
+                        return SAVE_ERR(NMO_ERR_VALIDATION_FAILED,
+                                        "Strict fidelity rejected unmodeled object residue referencing moved objects");
+                    }
                     nmo_log(ctx->logger, NMO_LOG_WARN,
                             "    Object %u: %zu piece(s) of its original data may refer to objects that moved",
                             obj->id, residue_ids_unknown);

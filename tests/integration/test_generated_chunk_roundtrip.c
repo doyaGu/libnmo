@@ -27,6 +27,7 @@
 #include "project/nmo_script_authoring.h"
 #include "document/nmo_document.h"
 #include "document/nmo_document_save.h"
+#include "object/nmo_object_repository.h"
 #include "../../src/document/document_internal.h"
 
 #define ALL_CLASSES_FILE "generated_all_classes.cmo"
@@ -472,6 +473,117 @@ TEST(generated_chunk_roundtrip, edited_object_keeps_a_section_it_does_not_know)
     nmo_context_release(ctx);
 }
 
+static nmo_object_t *find_first_object_by_class(nmo_object_repository_t *repo, nmo_class_id_t class_id)
+{
+    for (size_t i = 0; i < nmo_object_repository_get_count(repo); i++) {
+        nmo_object_t *candidate = nmo_object_repository_get_by_index(repo, i);
+        if (candidate != NULL && candidate->class_id == class_id) {
+            return candidate;
+        }
+    }
+    return NULL;
+}
+
+TEST(generated_chunk_roundtrip, injected_fidelity_commit_failure_aborts_save_and_restores_chunk)
+{
+    nmo_context_t *ctx = make_context();
+    ASSERT_NOT_NULL(ctx);
+    generate_files(ctx, NULL, NULL);
+    remove(SCRATCH_FILE);
+
+    nmo_document_t *edited = load_document(ctx, FOREIGN_SECTION_FILE);
+    ASSERT_NOT_NULL(edited);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(edited);
+    nmo_object_t *material = find_first_object_by_class(repo, NMO_CID_MATERIAL);
+    ASSERT_NOT_NULL(material);
+    ASSERT_NOT_NULL(material->chunk);
+    ASSERT_EQ(1u, material->fidelity_captured);
+
+    /* Modify schema state so save takes the serialize + fidelity_commit path. */
+    nmo_material_state_t *state = (nmo_material_state_t *)nmo_object_get_state(material);
+    ASSERT_NOT_NULL(state);
+    state->power += 5.0f;
+
+    /* Inject a malformed sub-chunk ref inside the carried unknown section to fail fidelity_commit. */
+    const uint32_t *words = (const uint32_t *)material->chunk->data.data;
+    uint32_t bad_ref = UINT32_MAX;
+    for (size_t i = 0; i < material->chunk->data.count; i++) {
+        if (words[i] == UNKNOWN_SECTION_PAYLOAD) {
+            bad_ref = (uint32_t)i;
+            break;
+        }
+    }
+    ASSERT_NE(UINT32_MAX, bad_ref);
+    ASSERT_EQ(NMO_OK, nmo_chunk_array_append(
+        &material->chunk->chunk_refs, material->chunk->arena, sizeof(uint32_t), &bad_ref));
+
+    nmo_chunk_t *const before_chunk = material->chunk;
+    const uint8_t before_captured = material->fidelity_captured;
+
+    nmo_save_options_t options = nmo_save_options_default();
+    nmo_status_t save_status = nmo_document_internal_save_file(edited, SCRATCH_FILE, &options, NULL);
+    ASSERT_NE(NMO_OK, save_status);
+    ASSERT_TRUE(material->chunk == before_chunk);
+    ASSERT_EQ(before_captured, material->fidelity_captured);
+    ASSERT_TRUE(fopen(SCRATCH_FILE, "rb") == NULL);
+
+    nmo_document_release(edited);
+    remove_generated_files();
+    nmo_context_release(ctx);
+}
+
+TEST(generated_chunk_roundtrip, strict_fidelity_rejects_opaque_residue_under_reordering)
+{
+    nmo_context_t *ctx = make_context();
+    ASSERT_NOT_NULL(ctx);
+    generate_files(ctx, NULL, NULL);
+    remove(SCRATCH_FILE);
+
+    nmo_document_t *edited = load_document(ctx, FOREIGN_SECTION_FILE);
+    ASSERT_NOT_NULL(edited);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(edited);
+    nmo_object_t *material = find_first_object_by_class(repo, NMO_CID_MATERIAL);
+    ASSERT_NOT_NULL(material);
+    ASSERT_NOT_NULL(material->chunk);
+    ASSERT_EQ(1u, material->fidelity_captured);
+
+    /* Remove an unrelated earlier object so load-to-save ID mapping is non-identity. */
+    nmo_object_t *earlier = NULL;
+    for (size_t i = 0; i < nmo_object_repository_get_count(repo); i++) {
+        nmo_object_t *candidate = nmo_object_repository_get_by_index(repo, i);
+        if (candidate != NULL && candidate != material && candidate->file_id < material->file_id) {
+            earlier = candidate;
+            break;
+        }
+    }
+    ASSERT_NOT_NULL(earlier);
+    ASSERT_EQ(NMO_OK, nmo_object_repository_remove(repo, earlier->id));
+
+    nmo_material_state_t *state = (nmo_material_state_t *)nmo_object_get_state(material);
+    ASSERT_NOT_NULL(state);
+    state->power += 7.25f;
+
+    nmo_chunk_t *const before_chunk = material->chunk;
+    const uint8_t before_captured = material->fidelity_captured;
+
+    nmo_save_options_t strict_options = nmo_save_options_default();
+    strict_options.flags |= NMO_SAVE_STRICT_FIDELITY;
+    ASSERT_EQ(NMO_ERR_VALIDATION_FAILED,
+              nmo_document_internal_save_file(edited, SCRATCH_FILE, &strict_options, NULL));
+    ASSERT_TRUE(material->chunk == before_chunk);
+    ASSERT_EQ(before_captured, material->fidelity_captured);
+    ASSERT_TRUE(fopen(SCRATCH_FILE, "rb") == NULL);
+
+    /* Without NMO_SAVE_STRICT_FIDELITY, the default warning behavior still allows saving. */
+    nmo_save_options_t compat_options = nmo_save_options_default();
+    ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(edited, SCRATCH_FILE, &compat_options, NULL));
+
+    remove(SCRATCH_FILE);
+    nmo_document_release(edited);
+    remove_generated_files();
+    nmo_context_release(ctx);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(generated_chunk_roundtrip, the_files_cover_the_classes_and_carry_unmodeled_data);
     REGISTER_TEST(generated_chunk_roundtrip, every_object_chunk_survives_save_and_reload);
@@ -480,4 +592,6 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(generated_chunk_roundtrip, parsed_chunks_serialize_to_the_bytes_they_came_from);
     REGISTER_TEST(generated_chunk_roundtrip, edited_object_keeps_a_trailing_dword_it_does_not_model);
     REGISTER_TEST(generated_chunk_roundtrip, edited_object_keeps_a_section_it_does_not_know);
+    REGISTER_TEST(generated_chunk_roundtrip, injected_fidelity_commit_failure_aborts_save_and_restores_chunk);
+    REGISTER_TEST(generated_chunk_roundtrip, strict_fidelity_rejects_opaque_residue_under_reordering);
 TEST_MAIN_END()
