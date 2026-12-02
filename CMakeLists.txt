@@ -294,6 +294,9 @@ set(NMO_FORMAT_SOURCES
     src/format/object.c
     src/format/manager.c
     src/format/chunk.c
+    src/format/chunk_serialize.c
+    src/format/chunk_deserialize.c
+    src/format/chunk_stream.c
     src/format/chunk_primitives.c
     src/format/chunk_arrays.c
     src/format/chunk_subchunks.c

@@ -77,7 +77,6 @@ src/engine/services/operations/operations.c 1178
 src/engine/services/operations/values.c 1268
 src/export/export_gltf.c 1028
 src/extension/virtools_loader.c 1428
-src/format/chunk.c 2714
 src/format/chunk_bitmap.c 1369
 src/format/chunk_primitives.c 1027
 src/format/interface_chunk.c 2346
