@@ -15,12 +15,13 @@ checked against CK2's code and against files the tests build.
 - [Quick Start](#quick-start)
   - [CLI](#cli-quick-start)
   - [C API](#c-api-quick-start)
+  - [Python](#python-quick-start)
 - [Architecture](#architecture)
   - [Layer Stack](#layer-stack)
   - [Key Design Decisions](#key-design-decisions)
 - [Building](#building)
   - [Prerequisites](#prerequisites)
-  - [Recommended Build (Ninja)](#recommended-build-ninja)
+  - [Recommended Build (Ninja, out-of-tree)](#recommended-build-ninja-out-of-tree)
   - [Windows (MSVC)](#windows-msvc)
   - [Build Options](#build-options)
 - [Reference Documentation](#reference-documentation)
@@ -111,17 +112,18 @@ Library `nmo_lua` (`nmo_lua.h`).
 ### Rendering
 
 - `nmo_render` draws the frames of the behavior engine (`nmo_engine_render_frame()`) as CK2's
-  Direct3D 7 rasterizer does, through a backend interface with three backends: a software
-  rasterizer (built by default, no GPU or window needed), OpenGL 2.1, and SDL_GPU (Metal, Vulkan or
-  Direct3D 12)
-- `nmo_view` shows the frames in an SDL3 window with either GPU backend and plays the engine's
-  sounds (`nmo behavior run --window`); `--headless` draws shot frames in memory instead
+  Direct3D 7 rasterizer does, through a backend interface with four backends: a software
+  rasterizer (built by default, no GPU or window needed), OpenGL 2.1, OpenGL 3.3 / GLES 3.0 /
+  WebGL 2, and SDL_GPU (Metal, Vulkan or Direct3D 12)
+- `nmo_view` shows the frames in an SDL3 window with OpenGL (`gl` / `gl3`) or SDL_GPU (`gpu`)
+  and plays the engine's sounds (`nmo behavior run --window`); `--headless` draws shot frames in
+  memory instead
 
 ### CLI and Tooling
 
-- `nmo` command-line tool with a group/action interface and 23 groups: file,
+- `nmo` command-line tool with a group/action interface and 24 groups: file,
   chunk, object, behavior, patch, parameter, script, resource, texture, data,
-  scene, entity, material, mesh, animation, type, validate, convert, diff,
+  group, scene, entity, material, mesh, animation, type, validate, convert, diff,
   extension, completion, debug, and repl
 - Interactive REPL with tab completion and session persistence
 - JSON output with stable envelope (`schema_version`, `tool`, `command`)
@@ -223,9 +225,9 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    /* A document holds one loaded file. NULL options and descriptor: defaults. */
+    /* A document holds one loaded file. NULL options: defaults (use _ex() for a descriptor). */
     nmo_document_t *document = NULL;
-    if (nmo_document_load_file(ctx, argv[1], NULL, NULL, &document) != NMO_OK) {
+    if (nmo_document_load_file(ctx, argv[1], NULL, &document) != NMO_OK) {
         fprintf(stderr, "Failed to load: %s\n", argv[1]);
         nmo_context_release(ctx);
         return 1;
@@ -327,7 +329,7 @@ module calls no module after it) and that each engine-wide header declares one p
 `src/engine/<group>/<module>/<module>.h` and `<module>_<x>.h` only those of `src/engine/<group>/<module>/`,
 the others only the kernel's (`src/engine/kernel/`).
 It also keeps the system and the graphics APIs at the edges:
-- no source outside `src/platform/`, in `src/` or in `tools/`, includes an operating system's
+- no source outside `src/platform/`, in `src/`, `cli/`, or `tools/`, includes an operating system's
   headers, asks for its extensions (`_POSIX_C_SOURCE` and the like) or branches on which system
   it is built for;
 - nothing in `src/` opens, removes or renames a file by path but through the platform layer
@@ -345,14 +347,14 @@ It also keeps the system and the graphics APIs at the edges:
 | Extension | `src/extension/` | `include/extension/`  | Plugin registry, DLL loading, host ABI, diagnostics, Virtools loader, building block registry |
 | Object    | `src/object/`    | `include/object/`     | Context, CK class and manager schemas, vtable dispatch, repository, index, shadow storage |
 | Export    | `src/export/`    | `include/export/`     | DOT graph, JSON utilities, text export, ANSI, hex dump                          |
-| Document  | `src/document/`  | `include/document/`   | The document, the one handle on a loaded file: its state (sessions are its internal storage), load and save pipelines, deserializer, serializer, ID sanitizer, reference resolver, runtime kernel, delete, edit transactions, clones, object queries, hierarchy, imports and reference graphs, summaries, stats, comparison, object diff |
+| Document  | `src/document/`  | `include/document/`   | The document, the one handle on a loaded file: its state (formerly internal session/runtime layers), load and save pipelines, deserializer, serializer, ID sanitizer, reference resolver, runtime kernel, delete, edit transactions, clones, object queries, hierarchy, imports and reference graphs, summaries, stats, comparison, object diff |
 | Chunk     | `src/chunk/`     | `include/chunk/`      | Chunk index and chunk inspection utilities                                       |
 | Behavior  | `src/behavior/`  | `include/behavior/`   | Behavior graph traversal, behavior acceleration and interface views, parameter chains, script walker, script edit graph |
 | Region    | `src/region/`    | `include/region/`     | Fixed-address storage the engine's world lives in and its checkpoint images: patches, word encoding (`NMO_ENABLE_CHECKPOINTS`, compiled into `nmo_engine`) |
 | Engine    | `src/engine/`    | `include/engine/`     | Behavior engine: the CK2 runtime the graphs run in (behavior, message, render context, scenes, attributes, arrays), the `nmo_world` runtime store, and the `include/engine/sdk/` hooks block packs register through; it registers no blocks (library `nmo_engine`) |
 | Block packs | `src/bb/`      | `include/bb/`         | Building block ports, a pack per set of DLLs with the managers they keep: `virtools` (the stock DLLs, font manager), `physics` (physics_RT, the physics manager and the provider API), `terratools` (the TT_* DLLs); each reaches the engine only through the public `include/engine/` and `include/engine/sdk/` headers (libraries `nmo_bb_virtools`, `nmo_bb_physics`, `nmo_bb_terratools`) |
 | IVP adapter | `src/physics_ivp/` | `include/engine/nmo_physics_ivp.h` | Implements the physics provider and manages IVP checkpoint images and per-world decode buffers. |
-| Render    | `src/render/`    | `include/render/`     | The engine's frames drawn as Direct3D 7 draws them: the front end, the backend interface (`src/render/render_backend.h`) and the software, OpenGL and SDL_GPU backends (libraries `nmo_render`, `nmo_render_soft`, `nmo_render_gl`, `nmo_render_gpu`) |
+| Render    | `src/render/`    | `include/render/`     | The engine's frames drawn as Direct3D 7 draws them: the front end, the backend interface (`src/render/render_backend.h`) and the software, OpenGL 2.1, OpenGL 3.3 / GLES 3.0 / WebGL 2, and SDL_GPU backends (libraries `nmo_render`, `nmo_render_soft`, `nmo_render_gl`, `nmo_render_gl3`, `nmo_render_gpu`) |
 | View      | `src/view/`      | `include/engine/nmo_view.h` | An SDL3 window showing the frames with OpenGL or SDL_GPU, its input and the engine's sounds (library `nmo_view`, `NMO_VIEWER`) |
 | Edit      | `src/edit/`      | `include/edit/`       | Edit plans and their JSON form, script edits, behavior rewrites (replace, fold), semantic validator, probe analyzer, behavior execute (library `nmo_edit`) |
 | Lua       | `src/lua/`       | `include/lua/`        | Lua 5.5 runtime, module system, bindings for all layers, fold-map parser (library `nmo_lua`) |
@@ -393,8 +395,9 @@ and the viewer and are not installed:
 | `nmo_render`     | `NMO_RENDER`     | -            | The front end: the engine's frames turned into a backend's draws |
 | `nmo_render_soft`| `NMO_RENDER`     | -            | A software rasterizer drawing into memory (`nmo_render_soft_pixels()`) |
 | `nmo_render_gl`  | `NMO_RENDER_GL`  | OpenGL       | The OpenGL 2.1 backend, in the context current in the host; the functions past 1.1 come from the host's loader (`nmo_render_create_gl(engine, loader, &render)`, where SDL's is `SDL_GL_GetProcAddress`) |
+| `nmo_render_gl3` | `NMO_RENDER_GL3` | SDL3         | The OpenGL 3.3 core / OpenGL ES 3.0 / WebGL 2 backend (`nmo_render_create_gl3()`) |
 | `nmo_render_gpu` | `NMO_RENDER_GPU` | SDL3         | The SDL_GPU backend: a device on Metal, Vulkan or Direct3D 12, in a window or offscreen |
-| `nmo_view`       | `NMO_VIEWER`     | SDL3, OpenGL | The SDL3 window, drawing with either GPU backend (implies both)  |
+| `nmo_view`       | `NMO_VIEWER`     | SDL3, OpenGL | The SDL3 window, drawing with OpenGL (`gl` / `gl3`) or SDL_GPU (`gpu`) |
 
 The native checkpoint prototype changed before release. Rebuild clients of its region API.
 The region is part of the engine library: include `nmo_engine.h` (or `region/nmo_memory_region.h`)
@@ -424,7 +427,8 @@ it with `-DIVP_STABLE_INTERNAL_STATE=OFF`. The configuration output reports
 the selected stable-internal-state value.
 
 Tooling for one game lives under `apps/`, outside the libraries, which know nothing of it:
-`apps/ballance/` holds the Ballance level scripts (`scripts/`) and the data they read (`data/`);
+`apps/ballance/` holds the `ballance` Python package (`ballance/`, including `specs/*.json` and
+`python3 -m ballance`), the Ballance level scripts (`scripts/`), and the data they read (`data/`);
 [docs/ballance-level-builder.md](docs/ballance-level-builder.md) describes them.
 
 [`apps/ballance-editor/`](apps/ballance-editor/README.md) is a separate application
@@ -453,8 +457,8 @@ editor development is paused. The toolchain has no dependency on that applicatio
   including the file info and included files. The engine only reads the
   documents it runs: it borrows the host's document as it is and keeps what a
   run changes, and the objects it makes or copies, in its world
-  (`engine/nmo_world.h`). Sessions are the document's internal storage and have
-  no public header.
+  (`engine/nmo_world.h`). The former session and runtime layers are folded into the
+  document and have no separate public headers.
 - **Downward dependencies**: lower layers do not include headers from higher
   layers. `test_layering_audit` blocks new violations; the allowlist for
   existing ones (`tests/layering_allowlist.txt`) is empty.

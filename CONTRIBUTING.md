@@ -239,7 +239,7 @@ The layer stack, lowest to highest:
 
 ```
 platform -> core -> io -> format -> type -> extension -> object -> export -> document -> chunk
-         -> behavior -> engine -> bb -> physics_ivp -> render -> view -> edit -> lua -> project
+         -> behavior -> region -> engine -> bb -> physics_ivp -> render -> view -> edit -> lua -> project
 ```
 
 A source file may include headers from its own layer and from layers below it, never from a
@@ -248,7 +248,7 @@ higher one; a relative include of another layer's private header (`"../document/
 recorded in `tests/layering_allowlist.txt` as debt, and the file is empty; do not add to it to
 make a new dependency pass. Move the dependency down the stack instead, or give the lower layer an
 interface the higher one fills in (as `nmo_chunk_file_context_t.ref_tokens` and
-`nmo_session_t.behavior_index_destroy` do). The audit also fails when an allowlist entry is no
+`nmo_document_t`'s `behavior_index_destroy` hook do). The audit also fails when an allowlist entry is no
 longer needed.
 
 1. No circular dependencies: always depend downward in the layer hierarchy
@@ -258,8 +258,8 @@ longer needed.
     `nmo_last_error_*()` for detailed diagnostics when the API documents it
 5. Memory safety: bounds-check all array and buffer accesses
 6. Platform independence: use portable types (`uint32_t`, not `unsigned int`), and reach the
-    operating system only through `src/platform/platform.h`. No other source, in `src/` or in
-    `tools/`, includes a system header (`<windows.h>`, `<unistd.h>`, `<sys/...>`), defines a
+    operating system only through `src/platform/platform.h`. No other source, in `src/`, `cli/`,
+    or `tools/`, includes a system header (`<windows.h>`, `<unistd.h>`, `<sys/...>`), defines a
     feature macro (`_POSIX_C_SOURCE`) or branches on `_WIN32`, `__APPLE__` or `__linux__`; add
     what is missing to `platform.h` and implement it in `platform_posix.c` and
     `platform_windows.c`. Paths are UTF-8: the library opens, removes and renames files only with
@@ -285,14 +285,15 @@ with a lower rank.
 | 9    | `src/document/`  | Document    |
 | 10   | `src/chunk/`     | Chunk       |
 | 11   | `src/behavior/`  | Behavior    |
-| 12   | `src/engine/`    | Engine      |
-| 13   | `src/bb/`        | Block packs |
-| 14   | `src/physics_ivp/` | IVP adapter |
-| 15   | `src/render/`    | Render      |
-| 16   | `src/view/`      | View        |
-| 17   | `src/edit/`      | Edit        |
-| 18   | `src/lua/`       | Lua         |
-| 19   | `src/project/`   | Project     |
+| 12   | `src/region/`    | Region      |
+| 13   | `src/engine/`    | Engine      |
+| 14   | `src/bb/`        | Block packs |
+| 15   | `src/physics_ivp/` | IVP adapter |
+| 16   | `src/render/`    | Render      |
+| 17   | `src/view/`      | View        |
+| 18   | `src/edit/`      | Edit        |
+| 19   | `src/lua/`       | Lua         |
+| 20   | `src/project/`   | Project     |
 
 The Edit, Lua and Project layers build into their own libraries (`nmo_edit`, `nmo_lua`,
 `nmo_project`) on top of the core library `nmo`, and Lua and Project build on Edit. The Engine

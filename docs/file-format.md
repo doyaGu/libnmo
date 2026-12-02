@@ -303,5 +303,8 @@ then every object chunk in table order, then running the post-load steps
 
 A save writes the objects in the order of the new table, each chunk in file mode, then the
 managers' chunks, computes the plugin dependencies, and writes header, Header1, data section
-and included files. libnmo writes an unchanged object's loaded chunk back as it was and carries
-what a schema does not model into the chunk of a changed object.
+and included files. With `NMO_SAVE_DEFAULT`, libnmo writes an unchanged object's loaded chunk back
+as it was and preserves what a schema does not model in the chunk of a changed object (failing
+the save before writing if residue preservation fails); with `NMO_SAVE_REQUIRE_SCHEMA`, it
+refuses raw chunk reuse and serializes every object from schema. Equivalence is defined per chunk
+(modulo zeroed string dword padding), without promising whole-container byte identity.

@@ -45,12 +45,12 @@ nmo_context_release(ctx);                         // refcount = 0, freed
 caller synchronization.
 
 `nmo_document_t` is reference-counted too, but not atomically: its count lives
-in the document's own allocator (an engine's documents roll back with its
-checkpoint region), and a document belongs to one thread. Hold one with
-`nmo_document_retain()` only when it was made in an allocator you own, and let
-it go with `nmo_document_release()`; the last release frees it. To share a
-document's contents with another engine or thread, give it a
-`nmo_document_clone()`.
+in the document's own allocator, and a document belongs to one thread (a running
+engine borrows `nmo_document_t` read-only and keeps and rolls back mutable runtime
+state in `nmo_world_t`). Hold a document with `nmo_document_retain()` only when
+it was made in an allocator you own, and let it go with `nmo_document_release()`;
+the last release frees it. To share a document's contents with another thread
+or an independent editor, give it a `nmo_document_clone()`.
 
 ## Arena Lifetime
 
@@ -65,14 +65,15 @@ Do NOT free arena-allocated pointers individually.
 
 ## Document Ownership
 
-The session is the document's internal storage; it has no public header.
+`nmo_document_t` owns the loaded file's arena, object repository, file state,
+shadow storage, and lazy object index; the former session storage is folded
+directly into `nmo_document_t`.
 
 ```
 nmo_context_t (refcounted)
   |
   +-- nmo_document_t (refcounted in its own allocator, single-threaded)
         |
-        +-- session (internal)
         +-- nmo_arena_t (owned, document lifetime)
         +-- nmo_object_repository_t (owned)
         |     +-- nmo_object_t[] (arena-allocated, borrowed via get/find)

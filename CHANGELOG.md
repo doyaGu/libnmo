@@ -12,7 +12,8 @@ never tagged; the numbering restarted at 0.2.0.
 ### Changed - One document handle
 
 The data API has one handle, the reference-counted `nmo_document_t`; workspaces are gone
-and sessions are internal. Code written against earlier versions changes as follows.
+and the former session layer is folded into the document. Code written against earlier
+versions changes as follows.
 
 - **Workspaces removed.** `nmo_workspace_t`, `runtime/nmo_workspace.h` and
   `nmo_workspace_create()`, `nmo_workspace_destroy()` and `nmo_workspace_get_document()` are
@@ -32,7 +33,8 @@ and sessions are internal. Code written against earlier versions changes as foll
   `nmo_document_*_included_file*()` setters; a rollback restores all of it. A new document
   can still take its file info from `nmo_document_desc_t.file_info`.
 - **Documents** are created with `nmo_document_create(ctx, desc)` and loaded with
-  `nmo_document_load_file(ctx, path, options, desc, &document)`, held with
+  `nmo_document_load_file(ctx, path, options, &document)` (or
+  `nmo_document_load_file_ex(ctx, path, options, desc, &document)`), held with
   `nmo_document_retain()` and let go with `nmo_document_release()` (formerly
   `nmo_document_destroy()`); `nmo_document_clone()` copies the objects with their IDs.
   Objects live in the document's allocator (`nmo_load_options_t.allocator` is gone).
@@ -46,8 +48,9 @@ and sessions are internal. Code written against earlier versions changes as foll
   `document/nmo_document.h`. Lua's `nmo.object.create_object`, `copy_objects` and
   `destroy_objects` and the CLI's copy and delete commands run in an edit of their own, so
   they fail with `NMO_ERR_INVALID_STATE` while another edit of the document is open.
-- **Sessions are internal.** The `session/` headers (session, pipeline, runtime kernel,
-  serializer, deserializer, reference resolver, ID mapping) are no longer installed.
+- **Session headers removed.** The `session/` headers (session, pipeline, runtime kernel,
+  serializer, deserializer, reference resolver, ID mapping) are folded into the document
+  layer and are no longer installed.
   `nmo_interface_view_from_behavior()`, `nmo_interface_view_find_behavior()`,
   `nmo_chunk_index_collect_entries()` and `nmo_object_hierarchy_build()` take a document,
   `nmo_summary_output_t` has a `document` member in place of `session`, and the unused
@@ -161,19 +164,21 @@ The objects an engine runs live in a world, an entity-component store whose publ
 - **`nmo_engine_read_sound_file()` allocator and `core` utilities:**
   `nmo_engine_read_sound_file()` returns buffers allocated through
   `nmo_engine_get_allocator(engine)` (free with `nmo_free(nmo_engine_get_allocator(engine), ...)`
-  rather than C `free()`), and `core` adds `core/nmo_sha256.h`,
+  rather than C `free()`), and `core` adds SHA-256 helpers in `core/nmo_hash.h`
+  (`nmo_sha256_ctx_t`, `nmo_sha256_init()` / `_update()` / `_final()`, `nmo_sha256()`),
   `nmo_allocator_heap_counting()`, `nmo_hash_fnv1a64_update()` / `_u64()`, and
   `nmo_alloc_printf()` / `_vprintf()`.
-- **Memory (Level 12 pool baseline, macOS arm64 Release):** root image is `76.6 MB`
-  (`76,550,336 B`, down from `158.7 MB` earlier in this cycle) and 320-state peak RSS
-  across 96,000 frames is `179.3 MB` (`179,322,880 B`, down from `343.5 MB`).
+- **Memory (Level 12 pool baseline, macOS arm64 Release):** after full `nmo_world_t`
+  convergence, root image is `76.6 MB` (`76,550,336 B`, down from `158.7 MB` before world
+  migration) and 320-state peak RSS across 96,000 frames is `179.3 MB` (`179,322,880 B`,
+  down from `343.5 MB`); when `NMO_LOAD_DISCARD_CHUNKS` landed earlier in this cycle prior
+  to the subsequent world-column and index expansions, the same harness measured `72.0 MB`
+  root / `172.7 MB` RSS vs `91.4 MB` / `208.7 MB`.
 - **The engine's files keep no chunks.** The files an engine loads at run time and those a
   module cache shares are loaded with `NMO_LOAD_DISCARD_CHUNKS` and made with 16 KiB
   arena blocks (an engine without a region used the 1 MiB document default). The files a
   Level 12 run loads hold 48.3 MB instead of 97.8 MB (56.9 MB resident instead of
-  73.4 MB); a single-process run into Level 1 peaks at 301.6 MB instead of 324.0 MB, and a
-  Level 12 pool state's root image takes 72.0 MB instead of 91.4 MB (320-state peak RSS
-  172.7 MB instead of 208.7 MB; both against the current harness).
+  73.4 MB) and a single-process run into Level 1 peaks at 301.6 MB instead of 324.0 MB.
   `nmo_engine_file_options_t` (`arena_block_size`, `keep_chunks`) sets both, through
   `nmo_engine_options_t.files` for an engine's loads and **a new second parameter of
   `nmo_engine_module_cache_create()`** for a cache's (NULL: the defaults). `nmo behavior

@@ -17,7 +17,7 @@ and keeps its mutable runtime state in `nmo_world_t`.
 | `nmo_context_create()`            | Create a library context (owns registries)      | `include/object/nmo_context.h`      |
 | `nmo_context_release()`           | Release context (atomic refcount)               | `include/object/nmo_context.h`      |
 | `nmo_context_retain()`            | Retain context (atomic refcount)                | `include/object/nmo_context.h`      |
-| `nmo_document_create()`           | Create an empty document (`nmo_document_desc_t`: allocator, arena block size, initial file info) | `include/document/nmo_document.h`   |
+| `nmo_document_create()`           | Create an empty document (`nmo_document_desc_t`: allocator, arena block size, initial file info, `borrow_context`) | `include/document/nmo_document.h`   |
 | `nmo_document_retain()` / `_release()` | Hold a document / let it go; the last release frees it | `include/document/nmo_document.h`   |
 | `nmo_document_clone()`            | Copy a document's objects, keeping their IDs    | `include/document/nmo_document.h`   |
 | `nmo_document_load_file()` / `_file_ex()` / `_memory()` / `_memory_ex()` | Load a file or memory buffer into a new document | `include/document/nmo_document_load.h` |
@@ -27,6 +27,13 @@ and keeps its mutable runtime state in `nmo_world_t`.
 | `nmo_document_edit_begin()` / `_commit()` / `_rollback()` | Open, commit or discard an edit transaction | `include/document/nmo_document_edit.h` |
 | `nmo_document_edit_set_file_info()` and the `nmo_document_edit_*_included_file*()` functions | Change the file info and included files inside an edit | `include/document/nmo_document_edit.h` |
 | `nmo_object_state_create()` / `nmo_object_state_copy()` | A new object's state, or a copy of an object's with its references mapped, made outside a document | `include/document/nmo_object_state_copy.h` |
+
+Save modes (`include/document/nmo_save_options.h`): `NMO_SAVE_DEFAULT` reuses unchanged objects'
+loaded chunks as-is and carries unmodeled sections, tails, and manager ints onto edited objects
+(failing the save if unmodeled residue cannot be preserved); `NMO_SAVE_REQUIRE_SCHEMA` refuses raw
+chunk reuse and requires every object to serialize through its schema. Round-trip equivalence is
+defined per object chunk modulo trailing zeroed padding dwords after strings, without promising
+whole-container byte identity.
 
 ## Error Handling
 
@@ -117,8 +124,9 @@ schema. Consumers do not infer count fields from naming conventions.
 The `nmo_object_edit_*` functions take a `nmo_document_edit_t`. Open one with
 `nmo_document_edit_begin()` and finish it with `nmo_document_edit_commit()`
 (`include/document/nmo_document_edit.h`); `nmo_document_edit_rollback()` discards it. The
-repository a document gives out is const: objects change through an edit (or, for an engine,
-through live access), never by writing to the repository directly.
+repository a document gives out is const: objects change only through an edit, never by writing
+to the repository directly (a running engine keeps and mutates its runtime objects in
+`nmo_world_t` instead).
 
 ## Behavior and Script Layer
 
@@ -135,7 +143,7 @@ addition to `nmo`.
 | `nmo_behavior_analyze_dump_text()`  | Text dump of a full behavior tree          | `include/behavior/nmo_behavior_analyze.h`  |
 | `nmo_behavior_query_collect_scripts()` | Discover all scripts in a document      | `include/behavior/nmo_behavior_query.h`    |
 | `nmo_behavior_param_value_to_string()` | Decode a parameter value to text        | `include/behavior/nmo_behavior_view.h`     |
-| `nmo_behavior_registry_find()`      | Look up Building Block prototype by GUID   | `include/behavior/nmo_behavior_registry.h` |
+| `nmo_behavior_registry_find()`      | Look up Building Block prototype by GUID   | `include/extension/nmo_behavior_registry.h` |
 | `nmo_edit_plan_create()`            | Create a new behavior edit plan            | `include/edit/nmo_edit_plan.h`         |
 | `nmo_edit_plan_json_write()` / `nmo_edit_plan_json_read()` | Serialize / parse an edit plan as JSON | `include/edit/nmo_edit_plan_json.h` |
 | `nmo_edit_plan_manifest_json_write()` | Write a plan with its input and output paths | `include/edit/nmo_edit_plan_json.h` |
@@ -151,18 +159,19 @@ addition to `nmo`.
 | `nmo_edit_plan_add_graph()`         | Plan step: an empty graph; later steps name it by its `"node"` handle | `include/edit/nmo_edit_plan.h` |
 | `nmo_edit_plan_add_node_in()`, `_add_io_ex()`, `_add_behavior_link_ex()`, `_add_operation_ex()`, `_add_remove_io_ex()`, `_add_remove_parameter_ex()` | Plan steps whose graph, IO or parameter is an earlier step's handle | `include/edit/nmo_edit_plan.h` |
 | `nmo_edit_plan_add_copy_parameter_value()` | Plan step: copy a stored value  | `include/edit/nmo_edit_plan.h`         |
-| `nmo_edit_plan_add_copy_attributes()` / `nmo_script_edit_copy_attributes()` | Copy a behavior's flags, priority, class and version, or an input's enabled state | `include/edit/nmo_edit_plan.h` |
-| `nmo_edit_plan_add_copy_interface()` / `nmo_script_edit_copy_interface()` | Give a copied subtree its original's editor layout | `include/edit/nmo_edit_plan.h` |
-| `nmo_edit_plan_add_list_parameter()` / `nmo_script_edit_list_parameter()` | List a parameter among a behavior's own too (one a graph shows of a block's) | `include/edit/nmo_edit_plan.h` |
-| `nmo_edit_plan_add_move_node()` / `nmo_script_edit_move_node()` | Put a node before another in its graph's order | `include/edit/nmo_edit_plan.h` |
-| `nmo_edit_plan_add_set_parameter_object()` / `nmo_script_edit_set_parameter_object()` | Make a parameter that holds an object hold another, an id or an earlier step's handle | `include/edit/nmo_edit_plan.h` |
+| `nmo_edit_plan_add_copy_attributes()` / `nmo_script_edit_copy_attributes()` | Copy a behavior's flags, priority, class and version, or an input's enabled state | `include/edit/nmo_edit_plan.h`, `include/edit/nmo_script_edit.h` |
+| `nmo_edit_plan_add_copy_interface()` / `nmo_script_edit_copy_interface()` | Give a copied subtree its original's editor layout | `include/edit/nmo_edit_plan.h`, `include/edit/nmo_script_edit.h` |
+| `nmo_edit_plan_add_list_parameter()` / `nmo_script_edit_list_parameter()` | List a parameter among a behavior's own too (one a graph shows of a block's) | `include/edit/nmo_edit_plan.h`, `include/edit/nmo_script_edit.h` |
+| `nmo_edit_plan_add_move_node()` / `nmo_script_edit_move_node()` | Put a node before another in its graph's order | `include/edit/nmo_edit_plan.h`, `include/edit/nmo_script_edit.h` |
+| `nmo_edit_plan_add_set_parameter_object()` / `nmo_script_edit_set_parameter_object()` | Make a parameter that holds an object hold another, an id or an earlier step's handle | `include/edit/nmo_edit_plan.h`, `include/edit/nmo_script_edit.h` |
 | `nmo_chunk_remap_object_ids_or()` | Remap a chunk's object ids, ids the table lacks becoming a given one | `include/format/nmo_chunk_api.h` |
 | `nmo_interface_data_map_ids()` | Map every object id an editor layout names | `include/format/nmo_interface_chunk.h` |
 | `nmo_probe_analyze_selector()`      | Analyze a behavior graph and select probe candidates | `include/edit/nmo_probe_analyzer.h` |
 
-`nmo_behavior_execute()` is an edit pipeline, not a behavior runtime: it does not step CKBehavior
-graphs. Its action callback receives a `nmo_behavior_execution_t` that exposes the document and
-the script edit transaction. Optional components attach their own per-execution state with
+`nmo_behavior_execute()` executes an edit plan against a document, rather than running a Behavior
+graph frame by frame (see [Behavior Engine](#behavior-engine) to run a Behavior graph). Its action
+callback receives a `nmo_behavior_execution_t` that exposes the document and the script edit
+transaction. Optional components attach their own per-execution state with
 `nmo_behavior_execution_set_attachment()` / `_get_attachment()`; the Lua component uses this for
 the runtime returned by `nmo_behavior_execution_lua_runtime()`.
 
@@ -205,7 +214,11 @@ nmo_engine_destroy(engine);
 | `nmo_engine_behavior_path()`               | A behavior's path of names (`"Script/Graph/Get Cell(2)"`), the paths script models and patch anchors use |
 | `nmo_engine_behavior_target()` / `_behavior_input_parameter()` | A behavior's target parameter, and its input parameters by position |
 
-All are declared in `include/engine/nmo_engine.h`.
+All of these functions are exposed through `include/engine/nmo_engine.h`, which re-includes
+`include/engine/nmo_engine_diagnostics.h` (`nmo_engine_set_trace()`, `nmo_engine_failure()`),
+`include/engine/nmo_engine_host.h` (`nmo_engine_set_key()` and host callbacks), and
+`include/engine/nmo_engine_checkpoint.h`; direct runtime entity-component storage is declared in
+`include/engine/nmo_world.h`.
 
 ## Project and Authoring
 

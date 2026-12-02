@@ -141,7 +141,7 @@ macOS Release 的 328 项 CTest 中通过 327 项，跳过 1 项可选参考对�
 **M3 交付与验收边界（2026-11-27）**
 
 - 桌面 CLI 可用 `--control --physics ivp-region` 在一个世界中执行 `probe`。`NMO_BUILD_TESTS=OFF` 的 Release 产物已通过两关全程、9 个根和 549 个子节点的 1,674 个候选。每个候选独立持有控制进度和文件视图。Lua 逐帧脚本、窗口输入和截图渲染各自拥有宿主状态，启用这些选项的检查点世界会在分叉前拒绝 `probe`。[CLI 用法](../cli-reference.md#controlled-runs)
-- C 调用方在引擎启动并附加原生 IVP 后，通过 `nmo_engine_checkpoint_status` 查询能力，调用 `capture`、`restore` 和 `destroy` 管理不透明句柄。句柄绑定原世界和物理区。宿主保证借用资源有效、注册表定义稳定，并通过 `NMO_ENGINE_CHECKPOINT_HOST_MANAGED` 明确承担外部回调和私有数据的隔离。已覆盖跨世界、换提供者、文件解析回调重入、资源引用耗尽、先销毁世界再释放快照。失败路径检查当前帧和纹理内容，并继续推进世界。[公开接口](../../include/engine/nmo_engine.h) · [恢复事务](../../src/engine/kernel/lifecycle/checkpoint.c) · [回归用例](../../tests/unit/test_physics_ivp.c)
+- C 调用方在引擎启动并附加原生 IVP 后，通过 `nmo_engine_checkpoint_status` 查询能力，调用 `capture`、`restore` 和 `destroy` 管理不透明句柄。句柄绑定原世界和物理区。宿主保证借用资源有效、注册表定义稳定，并通过 `NMO_ENGINE_CHECKPOINT_HOST_MANAGED` 明确承担外部回调和私有数据的隔离。已覆盖跨世界、换提供者、文件解析回调重入、资源引用耗尽、先销毁世界再释放快照。失败路径检查当前帧和纹理内容，并继续推进世界。[公开接口](../../include/engine/nmo_engine_checkpoint.h) · [恢复事务](../../src/engine/kernel/lifecycle/checkpoint.c) · [回归用例](../../tests/unit/test_physics_ivp.c)
 - 合成场景以左键开启机关，复制资产并动态装载对象，装载成功才报告完成。按左、右、左试跑，只有两次左路触发完成；恢复后连续四个右键帧的完整 JSON 观察值逐帧等于新进程，同一文件可再次复制。另测在共享类型注册表的两个世界中销毁旧世界，再反复恢复新世界的门户与同步等待队列。[分支场景](../../tests/integration/test_cli_behavior_run.c) · [世界与资源生命周期](../../tests/unit/test_physics_ivp.c)
 - macOS Release 全量 328 项通过 327 项，跳过 1 项可选参考对齐测试。ASan/UBSan 的 10 组针对性测试通过。Windows x64 在 Wine 下通过物理、物理顺序、媒体及 CLI 共 93 例，两关另有 12 个候选与平台内独立重放匹配。原生 Windows 复跑同一短场景仍为验收待办。整节点容量与恢复延迟归 M4。
 

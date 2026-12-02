@@ -6,7 +6,7 @@ The `nmo` tool uses a group/action command structure:
 nmo [global-options] <group> <action> [options] [file]
 ```
 
-There are 23 groups. `nmo --help` lists them, `nmo <group> --help` lists a group's actions,
+There are 24 groups. `nmo --help` lists them, `nmo <group> --help` lists a group's actions,
 and `nmo <group> <action> --help` prints that action's usage. Most groups and actions also
 have a short alias (for example `nmo obj ls`).
 
@@ -83,9 +83,10 @@ This example assumes an existing probe directory and generated harness.
 `--physics ivp` requires a CLI built with libivp. `--window` opens the
 viewer when built with viewer support; `--shot FILE.png@FRAME,...` saves
 specified frames. `--headless` draws the shot frames in memory with the
-software renderer instead, with no window or GPU. `--renderer gl` (the
-default in a window) draws with OpenGL, and `--renderer gpu` with SDL_GPU,
-in the window or, with `--headless`, offscreen. `--write` is also searched before `--path` for loaded
+software renderer instead, with no window or GPU. `--renderer` selects the
+backend (`gl` for OpenGL 2.1, the default in a window; `gl3` for OpenGL 3.3 /
+GLES 3.0; `gpu` for SDL_GPU in a window or offscreen with `--headless`; `soft`
+for the software rasterizer). `--write` is also searched before `--path` for loaded
 files, allowing a local `Level_01.NMO` to override the installed level.
 
 `--steer` takes `X,Z[,Y[,F[,NAME,WX,WZ,REACH]]];...@FRAME[-FRAME]`.
@@ -150,7 +151,7 @@ IDs are unique unsigned integers within the session. Each save returns a metrics
 line followed by the usual snapshot. `node load ID` restores the engine, IVP,
 controls, camera reply and file view, then returns the usual snapshot. Subsequent
 writes are private to the active branch. Session exit releases all nodes.
-Omit `--window`, `--headless`, `--shots`, Lua callbacks, file logs and the use recorder
+Omit `--window`, `--headless`, `--shot`, Lua callbacks, file logs and the use recorder
 when retaining nodes. The `--headless` option enables the offscreen renderer. A session with retained nodes branches through `node load`.
 
 For validation, `node verify` compares both decoded regions with live bytes at
@@ -472,10 +473,14 @@ nmo validate structure [--fix] <file>  # File structure
 nmo validate references <file>       # Check reference integrity
 nmo validate resources <file>        # Embedded resources
 nmo validate orphans <file>          # Unreferenced objects
+nmo validate checksum [--strict] <file>  # File Adler-32 checksum (alias: crc)
 ```
 
-There is no signature or checksum check. The file signature is verified whenever a file is
-loaded, but the stored CRC is not compared against the contents.
+The `"Nemo Fi\0"` signature is checked whenever a file is loaded. On load, the stored Adler-32
+CRC is compared against the contents (`NMO_CRC_MISMATCH` is recorded in `nmo_file_info_t` and
+logged as a warning unless `NMO_LOAD_VERIFY_CRC` turns mismatches into an error);
+`nmo validate checksum` (alias `crc`) reports stored vs computed CRCs and fails under
+`--strict` when they differ.
 
 ## Editing
 

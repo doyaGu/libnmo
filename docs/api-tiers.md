@@ -34,10 +34,9 @@ the tiers decide how those changes are handled.
 
 ### Tier 2: advanced C
 
-- Public so that the CLI and other C tooling can drive indexes, executor live
-  access, and registries directly. Sessions, the load and save pipelines and
-  the runtime kernel are internal to the document layer and have no public
-  header.
+- Public so that the CLI and other C tooling can drive indexes, registries,
+  and worlds directly. The load and save pipelines and the runtime kernel are
+  internal to the document layer and have no public header.
 - May change in any minor release. Breaking changes are listed in
   `CHANGELOG.md`, but no deprecation period is guaranteed.
 - Not intended for bindings. Prefer a Tier 1 entry point where one exists.
@@ -108,7 +107,7 @@ grep -rn '_API_TIER NMO_API_TIER_' include
 | `behavior/nmo_behavior_query.h` | behavior and script queries |
 | `behavior/nmo_behavior_view.h` | behavior view read |
 | `edit/nmo_behavior_edit.h` | behavior edit |
-| `edit/nmo_behavior_execute.h` | behavior execution |
+| `edit/nmo_behavior_execute.h` | edit-plan execution pipeline |
 | `edit/nmo_script_edit.h` | script edit transactions |
 | `document/nmo_behavior_link_edit.h` | link and interface edit primitives |
 | `lua/nmo_lua_runtime.h` | Lua runtime |
@@ -117,4 +116,6 @@ grep -rn '_API_TIER NMO_API_TIER_' include
 | `lua/nmo_lua_handles.h` | Lua handles |
 | `lua/nmo_lua_behavior.h` | Lua runtime of a behavior execution |
 
-Any header not listed here is Tier 2 or Tier 3. Check its `_API_TIER` macros.
+Any non-excluded header not listed here is Tier 2 or Tier 3 (headers marked
+`NMO_PUBLIC_HEADER_KIND_EXCLUDED` are outside consumer tier scope; see above).
+Check its `_PUBLIC_HEADER_KIND` and `_API_TIER` macros.

@@ -628,5 +628,5 @@ end
   attribute the file edited lacks is not made; an object is found by name and class only (the
   first of several, with a warning).
 - A patch replays on its input file only.
-- `e:copy()` cannot copy a script (a graph with no parent) or a graph with a target.
+- `e:copy()` cannot copy a graph with a target (it can copy scripts, i.e. root graphs with no parent).
 - A parameter holding a message or an attribute cannot take an object type.

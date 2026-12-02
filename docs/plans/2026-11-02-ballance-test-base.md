@@ -57,6 +57,11 @@ is compiled into the harness; there is no runtime `--array` selector.
 
 The public commands use this setup automatically:
 
+```sh
+apps/ballance/scripts/ballance_verify_level.py <out> --sector 3 --play 12000 --game <GAME_ROOT>
+apps/ballance/scripts/ballance_play_level.py <out> --sector 3
+```
+
 ## Generating and Caching the Composition
 
 `harness.write()` creates a project manifest, fills its arrays with
