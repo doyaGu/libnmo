@@ -382,9 +382,9 @@ TEST(engine_character, idle_characters_stay_in_the_behavior_manager)
         for (int step = 0; step < 3; step++) {
             ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
         }
-        int32_t owner = eng_map_get(&f.engine->object_map, f.owner_id);
-        ASSERT_TRUE(owner >= 0);
-        ASSERT_EQ(is_character != 0, f.engine->objects.data[owner].listed);
+        const eng_object_t *owner = eng_beobject_find(f.engine, f.owner_id);
+        ASSERT_NOT_NULL(owner);
+        ASSERT_EQ(is_character != 0, owner->listed);
         ASSERT_EQ(1u, runs(&f, nop));
         fixture_end(&f);
     }

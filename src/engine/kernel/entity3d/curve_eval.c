@@ -82,7 +82,7 @@ static bool eng_curve_sample(nmo_engine_t *engine, nmo_object_id_t curve_id, flo
                                     nmo_world_get(engine->world, id, NMO_CID_CURVEPOINT)
                               : NULL;
         if (point >= 0) {
-            eng_vector_t world = eng_matrix_row(&engine->entities.data[point].world, 3);
+            eng_vector_t world = eng_matrix_row(&eng_entity_at(engine, point)->world, 3);
             eng_entity_inverse_transform(engine, curve, &points[i].position, &world, -1);
         }
         if (descs[i] != NULL) eng_curvepoint_get_properties(engine,id,&points[i].properties);
@@ -233,14 +233,14 @@ static bool eng_curve_sample(nmo_engine_t *engine, nmo_object_id_t curve_id, flo
     if (local) {
         *out = position;
     } else {
-        eng_vector_transform(out, &engine->entities.data[curve].world, &position);
+        eng_vector_transform(out, &eng_entity_at(engine, curve)->world, &position);
     }
     if (out_dir != NULL) {
         eng_vector_normalize(&dir);
         if (!local) {
             /* GetPos: rotated into the world and normalized again */
             eng_vector_t world_dir;
-            eng_vector_rotate(&world_dir, &engine->entities.data[curve].world, &dir);
+            eng_vector_rotate(&world_dir, &eng_entity_at(engine, curve)->world, &dir);
             dir = world_dir;
             eng_vector_normalize(&dir);
         }

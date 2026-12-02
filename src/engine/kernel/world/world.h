@@ -93,6 +93,8 @@ nmo_class_id_t nmo_world_storage_class_of(const nmo_world_t *world, nmo_object_i
 uint32_t nmo_world_storage_flags(const nmo_world_t *world, nmo_object_id_t id);
 const char *nmo_world_storage_name(const nmo_world_t *world, nmo_object_id_t id);
 void *nmo_world_storage_get(const nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c);
+void *nmo_world_storage_get_held(const nmo_world_t *world, nmo_object_id_t id,
+                                 nmo_component_id_t c);
 nmo_object_id_t nmo_world_storage_ref(const nmo_world_t *world, nmo_object_id_t holder,
                                       const nmo_ref_t *ref);
 bool nmo_world_storage_ref_to(const nmo_world_t *world, nmo_object_id_t holder,

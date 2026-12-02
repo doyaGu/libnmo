@@ -167,7 +167,7 @@ TEST(engine_translate, explicit_translation_ignores_target_parent_update_flags_b
         if (child_disabled) ((nmo_3dentity_state_t *)fixture_state(&g.f,g.child))->moveable_flags |= VX_MOVEABLE_DONTUPDATEFROMPARENT;
         commit(&g); ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,0)); position(&g,g.target,(eng_vector_t){4,6,8});
         position(&g,g.child,child_disabled ? (eng_vector_t){5,7,9} : (eng_vector_t){6,9,12}); position(&g,g.grandchild,child_disabled ? (eng_vector_t){6,9,12} : (eng_vector_t){7,11,15});
-        ASSERT_EQ(target_disabled != 0,(g.f.engine->entities.data[eng_entity_index(g.f.engine,g.target)].moveable_flags & VX_MOVEABLE_DONTUPDATEFROMPARENT) != 0); fixture_end(&g.f);
+        ASSERT_EQ(target_disabled != 0,(eng_entity_at(g.f.engine, eng_entity_index(g.f.engine,g.target))->moveable_flags & VX_MOVEABLE_DONTUPDATEFROMPARENT) != 0); fixture_end(&g.f);
     }
 }
 

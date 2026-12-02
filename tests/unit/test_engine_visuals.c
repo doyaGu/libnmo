@@ -148,7 +148,7 @@ TEST(engine_visuals, the_scene_graph_orders_children_priorities_and_transparent_
         index[i] = eng_entity_index(f.engine, objects[i]);
     }
     for (int i = 3; i < 6; i++) {
-        f.engine->entities.data[index[i]].moveable_flags |= VX_MOVEABLE_RENDERLAST;
+        eng_entity_at(f.engine, index[i])->moveable_flags |= VX_MOVEABLE_RENDERLAST;
     }
     /* C becomes A's child: the parent, its child, then the next root */
     ASSERT_TRUE(eng_entity_set_parent(f.engine, index[2], index[0], true));
@@ -167,8 +167,8 @@ TEST(engine_visuals, the_scene_graph_orders_children_priorities_and_transparent_
     ASSERT_TRUE(frame.draws[at[3]].transparent && !frame.draws[at[1]].transparent);
 
     /* B's higher Z order puts it before A; the nearest transparent one's puts it first of those */
-    f.engine->entities.data[index[1]].render_priority = 5;
-    f.engine->entities.data[index[3]].render_priority = 5;
+    eng_entity_at(f.engine, index[1])->render_priority = 5;
+    eng_entity_at(f.engine, index[3])->render_priority = 5;
     ASSERT_EQ(NMO_OK, nmo_engine_render_frame(f.engine, &frame));
     for (int i = 0; i < 6; i++) {
         at[i] = mesh_draw(&frame, objects[i]);
@@ -177,8 +177,8 @@ TEST(engine_visuals, the_scene_graph_orders_children_priorities_and_transparent_
     ASSERT_TRUE(at[2] < at[3] && at[3] < at[5] && at[5] < at[4]);
 
     /* Equal Z orders: a root whose child has a higher one goes first, here B before A */
-    f.engine->entities.data[index[1]].render_priority = 0;
-    f.engine->entities.data[index[2]].render_priority = 7;
+    eng_entity_at(f.engine, index[1])->render_priority = 0;
+    eng_entity_at(f.engine, index[2])->render_priority = 7;
     ASSERT_TRUE(eng_entity_set_parent(f.engine, index[2], index[1], true));
     ASSERT_EQ(NMO_OK, nmo_engine_render_frame(f.engine, &frame));
     for (int i = 0; i < 3; i++) {
@@ -248,13 +248,13 @@ TEST(engine_visuals, the_camera_culls_what_is_out_of_view_as_the_scene_graph_is_
 
     /* Render extents (GetRenderExtents): the face ahead, a little right of and above the middle
        of the 640 by 480 view; the one behind tested and left empty; the member never tested */
-    const nmo_rect_t *ahead = &f.engine->entities.data[index[0]].render_extents;
+    const nmo_rect_t *ahead = &eng_entity_render_const_at(f.engine, index[0])->render_extents;
     ASSERT_TRUE(ahead->left >= 320.0f && ahead->right > ahead->left && ahead->right < 640.0f);
     ASSERT_TRUE(ahead->bottom <= 240.0f && ahead->top < ahead->bottom && ahead->top > 0.0f);
-    const nmo_rect_t *behind = &f.engine->entities.data[index[1]].render_extents;
+    const nmo_rect_t *behind = &eng_entity_render_const_at(f.engine, index[1])->render_extents;
     ASSERT_FLOAT_EQ(1e8f, behind->left, 0.0f);
     ASSERT_FLOAT_EQ(-1e8f, behind->right, 0.0f);
-    const nmo_rect_t *member = &f.engine->entities.data[index[5]].render_extents;
+    const nmo_rect_t *member = &eng_entity_render_const_at(f.engine, index[5])->render_extents;
     ASSERT_TRUE(member->left == 0.0f && member->right == 0.0f);
     fixture_end(&f);
 }

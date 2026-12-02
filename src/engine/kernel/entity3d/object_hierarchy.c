@@ -11,8 +11,8 @@
 /* CK3dEntity::GetZOrder: its scene graph node's highest priority, its own or a descendant's */
 static int32_t hierarchy_z_order(const nmo_engine_t *engine, int32_t index)
 {
-    int32_t z = engine->entities.data[index].render_priority;
-    for (int32_t c = engine->entities.data[index].first_child; c >= 0; c = engine->entities.data[c].next_sibling) {
+    int32_t z = eng_entity_at(engine, index)->render_priority;
+    for (int32_t c = eng_entity_at(engine, index)->first_child; c >= 0; c = eng_entity_at(engine, c)->next_sibling) {
         int32_t child = hierarchy_z_order(engine, c);
         z = child > z ? child : z;
     }
@@ -30,7 +30,7 @@ int32_t nmo_engine_entity_immediate_child_count(const nmo_engine_t *engine, nmo_
     int32_t target = eng_entity_index(engine, id);
     if (target < 0) return 0;
     int32_t count = 0;
-    for (int32_t c = engine->entities.data[target].first_child; c >= 0; c = engine->entities.data[c].next_sibling) {
+    for (int32_t c = eng_entity_at(engine, target)->first_child; c >= 0; c = eng_entity_at(engine, c)->next_sibling) {
         count++;
     }
     return count;
@@ -40,10 +40,10 @@ nmo_object_id_t nmo_engine_entity_immediate_child(const nmo_engine_t *engine, nm
 {
     int32_t target = eng_entity_index(engine, id);
     if (target < 0 || index < 0) return 0;
-    int32_t child = engine->entities.data[target].first_child;
+    int32_t child = eng_entity_at(engine, target)->first_child;
     for (int32_t i = 0; child >= 0 && i < index; i++) {
-        child = engine->entities.data[child].next_sibling;
+        child = eng_entity_at(engine, child)->next_sibling;
     }
-    return child < 0 ? 0 : engine->entities.data[child].id;
+    return child < 0 ? 0 : eng_entity_at(engine, child)->id;
 }
 

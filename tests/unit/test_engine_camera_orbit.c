@@ -89,7 +89,7 @@ static void step(engine_fixture_t *f, int frames)
 
 static const eng_matrix_t *world_of(engine_fixture_t *f, nmo_object_id_t id)
 {
-    return &f->engine->entities.data[eng_entity_index(f->engine, id)].world;
+    return &eng_entity_at(f->engine, eng_entity_index(f->engine, id))->world;
 }
 
 TEST(engine_camera_orbit, camera_orbit_turns_about_the_target_keeping_its_distance)

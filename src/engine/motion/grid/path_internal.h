@@ -266,11 +266,11 @@ static inline bool has_attribute(const nmo_engine_t *engine, nmo_object_id_t obj
 
 static inline int32_t attribute_count(const nmo_engine_t *engine, nmo_object_id_t object)
 {
-    int32_t count = 0;
-    for (size_t i = 0; i < engine->attributes.values.count; i++) {
-        count += engine->attributes.values.data[i].object == object ? 1 : 0;
-    }
-    return count;
+    const eng_object_attributes_t *holder =
+        engine != NULL && object != 0 && engine->attributes.object_cid != 0
+            ? (const eng_object_attributes_t *)nmo_world_get(engine->world, object, engine->attributes.object_cid)
+            : NULL;
+    return holder != NULL ? (int32_t)holder->items.count : 0;
 }
 
 /* A field of a structure attribute (as its bits); false for none */

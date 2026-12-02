@@ -22,7 +22,7 @@
 static int32_t visible_floor(nmo_engine_t *engine, const eng_attribute_t *attribute, int32_t type)
 {
     int32_t floor = attribute->type == type ? eng_entity_index(engine, attribute->object) : -1;
-    if (floor < 0 || engine->entities.data[floor].destroyed ||
+    if (floor < 0 || eng_entity_at(engine, floor)->destroyed ||
         !nmo_engine_object_is_visible(engine, attribute->object) || eng_render_hidden_by_parent(engine, floor) ||
         eng_entity_all_outside_frustum(engine, floor)) {
         return -1;
@@ -48,7 +48,7 @@ static void shadow_plane_draw(nmo_engine_t *engine, nmo_object_id_t entity, int3
     eng_vector_t corners[4];
     for (int i = 0; i < 4; i++) {
         const eng_vector_t p = {local[3 * i], local[3 * i + 1], local[3 * i + 2]};
-        eng_vector_transform(&corners[i], &engine->entities.data[target].world, &p);
+        eng_vector_transform(&corners[i], &eng_entity_at(engine, target)->world, &p);
     }
     static const float uvs[4][2] = {{0.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 1.0f}, {0.0f, 1.0f}};
     const uint32_t white = 0xFFFFFFFFu;
@@ -90,19 +90,20 @@ void nmo_engine_block_project_shadow_plane(nmo_engine_block_t *b, nmo_object_id_
     }
     float *corners = (float *)eng_param_value(engine, param)->data;
     int32_t type = eng_floor_attribute(engine);
-    const eng_matrix_t *world = &engine->entities.data[target].world;
+    const eng_matrix_t *world = &eng_entity_at(engine, target)->world;
     eng_vector_t ray_from, ray_to;
     const eng_vector_t origin = {0.0f, 0.0f, 0.0f};
     eng_vector_transform(&ray_from, world, &from);
     eng_vector_transform(&ray_to, world, &origin);
-    for (size_t i = 0; type >= 0 && i < engine->attributes.values.count; i++) {
-        int32_t floor = visible_floor(engine, &engine->attributes.values.data[i], type);
+    eng_attr_iter_t it = eng_attr_iter_init(engine);
+    for (const eng_attribute_t *attr; type >= 0 && (attr = eng_attr_iter_next(&it)) != NULL;) {
+        int32_t floor = visible_floor(engine, attr, type);
         eng_ray_hit_t hit;
         if (floor < 0 || eng_entity_ray_intersection(engine, floor, &ray_from, &ray_to, &hit) <= 0) {
             continue;
         }
         eng_vector_t hit_world, hit_local;
-        eng_vector_transform(&hit_world, &engine->entities.data[floor].world, &hit.point);
+        eng_vector_transform(&hit_world, &eng_entity_at(engine, floor)->world, &hit.point);
         eng_entity_inverse_transform(engine, target, &hit_local, &hit_world, -1);
         float distance = (float)sqrt((double)distance_squared(&hit_local, &from));
         if (distance > 0.0f) {
@@ -162,10 +163,11 @@ static int32_t shadow_map_floors(blk_t *b, int32_t target, uint32_t *words, cons
     eng_entity_local_box(engine, target, &min, &max);
     const eng_vector_t box[4] = {{max.x * size[0], 0.0f, max.z * size[1]}, {min.x * size[0], 0.0f, max.z * size[1]},
                                  {min.x * size[0], 0.0f, min.z * size[1]}, {max.x * size[0], 0.0f, min.z * size[1]}};
-    float height = engine->entities.data[target].world.m[3][1];
+    float height = eng_entity_at(engine, target)->world.m[3][1];
     int32_t type = eng_floor_attribute(engine);
-    for (size_t i = 0; type >= 0 && i < engine->attributes.values.count; i++) {
-        int32_t floor = visible_floor(engine, &engine->attributes.values.data[i], type);
+    eng_attr_iter_t it = eng_attr_iter_init(engine);
+    for (const eng_attribute_t *attr; type >= 0 && (attr = eng_attr_iter_next(&it)) != NULL;) {
+        int32_t floor = visible_floor(engine, attr, type);
         if (floor < 0) {
             continue;
         }
@@ -182,7 +184,7 @@ static int32_t shadow_map_floors(blk_t *b, int32_t target, uint32_t *words, cons
             eng_vector_t p = {(float)((box[c].x - from.x) * k + from.x), at.y, (float)((box[c].z - from.z) * k + from.z)};
             if (!inside) {
                 eng_vector_t world, local;
-                eng_vector_transform(&world, &engine->entities.data[target].world, &p);
+                eng_vector_transform(&world, &eng_entity_at(engine, target)->world, &p);
                 eng_entity_inverse_transform(engine, floor, &local, &world, -1);
                 inside = local.x > fmin.x && local.x < fmax.x && local.z > fmin.z && local.z < fmax.z;
             }
@@ -194,7 +196,7 @@ static int32_t shadow_map_floors(blk_t *b, int32_t target, uint32_t *words, cons
         if (inside && count < SHADOW_MAP_FLOORS) {
             uint32_t *entry = shadow_map_entry(words, count++);
             const float rect[6] = {hi_x, 0.0f, hi_z, lo_x, 0.0f, lo_z};
-            entry[0] = (uint32_t)engine->attributes.values.data[i].object;
+            entry[0] = (uint32_t)attr->object;
             memcpy(&entry[1], rect, sizeof(rect));
         }
     }
@@ -402,7 +404,7 @@ static void lens_flare_draw(nmo_engine_t *engine, nmo_object_id_t entity, int32_
     float (*uvs)[2] = (float (*)[2])malloc((size_t)count * 4u * sizeof(*uvs));
     uint32_t *colors = (uint32_t *)malloc((size_t)count * sizeof(*colors));
     int32_t quads = 0;
-    const eng_matrix_t *eye = &engine->entities.data[camera].world;
+    const eng_matrix_t *eye = &eng_entity_at(engine, camera)->world;
     for (int32_t i = 0; corners != NULL && uvs != NULL && colors != NULL && i < count; i++) {
         lens_flare_t *f = &flares[i];
         if (f->state == 1) {

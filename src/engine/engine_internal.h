@@ -55,15 +55,23 @@ struct nmo_engine {
     ENG_VEC(eng_param_t) params;
     ENG_VEC(nmo_engine_param_delete_hooks_t) param_delete_hooks;
     ENG_VEC(eng_operation_t) operations;
-    ENG_VEC(eng_object_t) objects;
     ENG_VEC(int32_t) indexes;
     ENG_VEC(eng_block_entry_t) blocks;
-    ENG_VEC(int32_t) listed;     /* objects in the behavior manager's list, by priority */
+    ENG_VEC(nmo_object_id_t) listed; /* objects in the behavior manager's list, by priority */
     ENG_VEC(int32_t) scratch_io; /* CheckIOsActivation's IO lists */
-    eng_map_t node_map, io_map, param_map, operation_map, object_map;
+    eng_map_t node_map, io_map, param_map, operation_map;
+    nmo_component_id_t beobject_cid;
+    uint32_t next_object_order;
 
     /* The objects the engine models */
-    ENG_VEC(eng_entity_t) entities;
+    nmo_component_id_t entity_cid;
+    nmo_component_id_t entity_render_cid;
+    ENG_VEC(nmo_object_id_t) entity_ids;
+    ENG_VEC(eng_entity_t *) entity_ptrs;
+    ENG_VEC(eng_entity_render_t *) entity_render_ptrs;
+    uint32_t entity_layout_version;
+    eng_entity_t retired_entity_stub;
+    eng_entity_render_t retired_entity_render_stub;
     eng_host_world_write_observer_t host_world_write_observer;
     eng_map_t entity_map;
     nmo_component_id_t array_cid;
@@ -207,6 +215,120 @@ uint32_t eng_random_u15(nmo_engine_t *engine);
 static inline int32_t *eng_index(nmo_engine_t *engine, uint32_t at)
 {
     return &engine->indexes.data[at];
+}
+
+static inline eng_entity_t *eng_entity_at(const nmo_engine_t *engine, int32_t index)
+{
+    return engine->entity_ptrs.data[index];
+}
+
+static inline const eng_entity_t *eng_entity_const_at(const nmo_engine_t *engine, int32_t index)
+{
+    return (const eng_entity_t *)engine->entity_ptrs.data[index];
+}
+
+static inline eng_entity_render_t *eng_entity_render_at(const nmo_engine_t *engine, int32_t index)
+{
+    return engine->entity_render_ptrs.data[index];
+}
+
+static inline const eng_entity_render_t *eng_entity_render_const_at(const nmo_engine_t *engine,
+                                                                     int32_t index)
+{
+    return (const eng_entity_render_t *)engine->entity_render_ptrs.data[index];
+}
+
+static inline size_t eng_entity_count(const nmo_engine_t *engine)
+{
+    return engine->entity_ptrs.count;
+}
+
+static inline eng_object_t *eng_beobject_find(const nmo_engine_t *engine, nmo_object_id_t id)
+{
+    return engine != NULL && id != 0 && engine->beobject_cid != 0
+        ? (eng_object_t *)nmo_world_get_mut(engine->world, id, engine->beobject_cid)
+        : NULL;
+}
+
+static inline eng_object_t *eng_beobject_held(const nmo_engine_t *engine, nmo_object_id_t id)
+{
+    return engine != NULL && id != 0 && engine->beobject_cid != 0
+        ? (eng_object_t *)nmo_world_storage_get_held(engine->world, id, engine->beobject_cid)
+        : NULL;
+}
+
+static inline eng_object_t *eng_beobject_ensure(nmo_engine_t *engine, nmo_object_id_t id)
+{
+    return engine != NULL && id != 0 && engine->beobject_cid != 0
+        ? (eng_object_t *)nmo_world_sparse_ensure(engine->world, id, engine->beobject_cid)
+        : NULL;
+}
+
+static inline eng_object_t *eng_beobjects_slice(const nmo_engine_t *engine, uint32_t *out_count)
+{
+    void *data = NULL;
+    uint32_t count = engine != NULL && engine->beobject_cid != 0
+        ? nmo_world_sparse_slice(engine->world, engine->beobject_cid, &data, NULL, NULL)
+        : 0u;
+    if (out_count != NULL) *out_count = count;
+    return (eng_object_t *)data;
+}
+
+static inline eng_attr_iter_t eng_attr_iter_init(const nmo_engine_t *engine)
+{
+    void *data = NULL;
+    const nmo_object_id_t *owners = NULL;
+    uint32_t count = engine != NULL && engine->world != NULL && engine->attributes.object_cid != 0
+        ? nmo_world_sparse_slice(engine->world, engine->attributes.object_cid, &data, &owners, NULL)
+        : 0u;
+    return (eng_attr_iter_t){
+        .engine = engine,
+        .holders = (const eng_object_attributes_t *)data,
+        .owners = owners,
+        .holder_count = count,
+    };
+}
+
+static inline eng_attribute_t *eng_attr_iter_next_all(eng_attr_iter_t *it)
+{
+    while (it->holder_index < it->holder_count) {
+        const eng_object_attributes_t *holder = &it->holders[it->holder_index];
+        if (it->item_index < holder->items.count) {
+            return &holder->items.data[it->item_index++];
+        }
+        it->holder_index++;
+        it->item_index = 0u;
+    }
+    return NULL;
+}
+
+static inline eng_attribute_t *eng_attr_iter_next(eng_attr_iter_t *it)
+{
+    while (it->holder_index < it->holder_count) {
+        const eng_object_attributes_t *holder = &it->holders[it->holder_index];
+        if (it->item_index == 0u && !nmo_world_has(it->engine->world, it->owners[it->holder_index])) {
+            it->holder_index++;
+            continue;
+        }
+        if (it->item_index < holder->items.count) {
+            return &holder->items.data[it->item_index++];
+        }
+        it->holder_index++;
+        it->item_index = 0u;
+    }
+    return NULL;
+}
+
+static inline size_t eng_attributes_total_count(const nmo_engine_t *engine)
+{
+    eng_attr_iter_t it = eng_attr_iter_init(engine);
+    size_t total = 0;
+    for (uint32_t i = 0; i < it.holder_count; i++) {
+        if (nmo_world_has(engine->world, it.owners[i])) {
+            total += it.holders[i].items.count;
+        }
+    }
+    return total;
 }
 
 static inline eng_io_t *eng_node_io(nmo_engine_t *engine, const eng_node_t *node,

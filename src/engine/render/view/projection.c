@@ -29,7 +29,7 @@ bool eng_camera_view_projection(nmo_engine_t *engine, nmo_object_id_t camera,
         projection.m[0][0] = zoom; projection.m[1][1] = (float)(zoom*aspect);
         projection.m[2][2] = (float)(1/depth); projection.m[3][2] = (float)(-front/depth); projection.m[3][3] = 1;
     }
-    eng_matrix_inverse(&inverse,&engine->entities.data[entity].world);
+    eng_matrix_inverse(&inverse,&eng_entity_at(engine, entity)->world);
     eng_matrix_multiply4(out,&projection,&inverse);
     if (near_origin != NULL) eng_entity_transform(engine,entity,near_origin,&(eng_vector_t){0,0,front},-1);
     return true;

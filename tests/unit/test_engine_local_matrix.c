@@ -194,7 +194,7 @@ TEST(engine_local_matrix, composes_local_pose_with_scaled_parent_and_propagates_
         matrix_fixture_t g; begin(&g); fixture_input_int(&g.f,BLOCK_PIN(&g.f,g.block,1),hierarchy);
         eng_matrix_t matrix = requested(); matrix.m[0][3] = .25f; matrix.m[1][3] = .5f; matrix.m[2][3] = .75f; matrix.m[3][3] = 2; input(&g,&matrix); commit(&g);
         ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,0)); eng_matrix_t expected = expected_world(); world(&g,g.target,&expected);
-        same_matrix(g.f.engine->entities.data[eng_entity_index(g.f.engine,g.target)].local.m[0],&matrix);
+        same_matrix(eng_entity_at(g.f.engine, eng_entity_index(g.f.engine,g.target))->local.m[0],&matrix);
         position(&g,g.child,hierarchy ? (eng_vector_t){13,24,50} : (eng_vector_t){5,7,9});
         position(&g,g.grandchild,hierarchy ? (eng_vector_t){19.75f,25,50+16.0f/3} : (eng_vector_t){6,9,12});
         ASSERT_EQ(g.target,nmo_engine_entity_parent(g.f.engine,g.child)); ASSERT_EQ(g.child,nmo_engine_entity_parent(g.f.engine,g.grandchild));
@@ -215,7 +215,7 @@ TEST(engine_local_matrix, root_entities_copy_all_sixteen_values_including_shear_
     for (size_t i = 0; i < COUNT(matrices); i++) {
         matrix_fixture_t g; begin(&g); nmo_3dentity_state_t *target = fixture_state(&g.f,g.target); target->parent = nmo_ref_from_id(0);
         input(&g,&matrices[i]); commit(&g); ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,0)); world(&g,g.target,&matrices[i]);
-        same_matrix(g.f.engine->entities.data[eng_entity_index(g.f.engine,g.target)].local.m[0],&matrices[i]); fixture_end(&g.f);
+        same_matrix(eng_entity_at(g.f.engine, eng_entity_index(g.f.engine,g.target))->local.m[0],&matrices[i]); fixture_end(&g.f);
     }
 }
 
@@ -234,7 +234,7 @@ TEST(engine_local_matrix, reads_live_matrix_values_and_the_current_parent_even_w
     for (int disabled = 0; disabled < 2; disabled++) {
         matrix_fixture_t g; begin(&g); if (disabled) ((nmo_3dentity_state_t *)fixture_state(&g.f,g.target))->moveable_flags |= VX_MOVEABLE_DONTUPDATEFROMPARENT;
         commit(&g); ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,0)); position(&g,g.target,(eng_vector_t){4,22,42});
-        eng_matrix_t parent = g.f.engine->entities.data[eng_entity_index(g.f.engine,g.parent)].world;
+        eng_matrix_t parent = eng_entity_at(g.f.engine, eng_entity_index(g.f.engine,g.parent))->world;
         parent.m[3][0] = 20; eng_entity_set_world_matrix(g.f.engine,eng_entity_index(g.f.engine,g.parent),&parent,true); trigger(&g); position(&g,g.target,(eng_vector_t){14,22,42});
         eng_matrix_t changed = {.m={{-2,0,0,0},{0,3,0,0},{0,0,.5f,0},{-2,4,1,1}}};
         ASSERT_EQ(NMO_OK,nmo_engine_set_param_value(g.f.engine,g.matrix,changed.m,sizeof(changed.m))); trigger(&g);
@@ -249,10 +249,10 @@ TEST(engine_local_matrix, children_that_ignore_parent_updates_keep_world_and_loc
     for (int hierarchy = 0; hierarchy < 2; hierarchy++) {
         matrix_fixture_t g; begin(&g); fixture_input_int(&g.f,BLOCK_PIN(&g.f,g.block,1),hierarchy);
         ((nmo_3dentity_state_t *)fixture_state(&g.f,g.child))->moveable_flags |= VX_MOVEABLE_DONTUPDATEFROMPARENT; commit(&g);
-        int32_t child = eng_entity_index(g.f.engine,g.child); eng_matrix_t local = g.f.engine->entities.data[child].local;
+        int32_t child = eng_entity_index(g.f.engine,g.child); eng_matrix_t local = eng_entity_at(g.f.engine, child)->local;
         ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,0)); position(&g,g.child,(eng_vector_t){5,7,9}); position(&g,g.grandchild,(eng_vector_t){6,9,12});
-        same_matrix(g.f.engine->entities.data[child].local.m[0],&local);
-        g.f.engine->entities.data[child].moveable_flags &= ~VX_MOVEABLE_DONTUPDATEFROMPARENT;
+        same_matrix(eng_entity_at(g.f.engine, child)->local.m[0],&local);
+        eng_entity_at(g.f.engine, child)->moveable_flags &= ~VX_MOVEABLE_DONTUPDATEFROMPARENT;
         nmo_object_id_t source = nmo_parameterin_source_id(fixture_state(&g.f,BLOCK_PIN(&g.f,g.block,1))); int32_t yes = 1;
         ASSERT_EQ(NMO_OK,nmo_engine_set_param_value(g.f.engine,source,&yes,sizeof(yes))); trigger(&g);
         position(&g,g.child,(eng_vector_t){13,24,50}); position(&g,g.grandchild,(eng_vector_t){19.75f,25,50+16.0f/3}); fixture_end(&g.f);
@@ -322,7 +322,7 @@ TEST(engine_local_matrix, loaded_and_copied_graphs_keep_full_matrix_parameters_a
             for (size_t i = 0; i < COUNT(parameters); i++) ids[9+i] = eng_module_id(module,parameters[i]);
             ASSERT_TRUE(ids[3] != g.target); ASSERT_EQ(NMO_OK,nmo_engine_step(host.engine,0));
             matrix_fixture_t view = {.f.engine=host.engine}; eng_matrix_t expected = expected_world(); world(&view,ids[3],&expected);
-            same_matrix(host.engine->entities.data[eng_entity_index(host.engine,ids[3])].local.m[0],&matrix);
+            same_matrix(eng_entity_at(host.engine, eng_entity_index(host.engine,ids[3]))->local.m[0],&matrix);
             ASSERT_EQ(NMO_OK,nmo_engine_copy_objects(host.engine,ids,COUNT(ids),false,copies));
             ASSERT_EQ(copies[1],nmo_engine_entity_parent(host.engine,copies[3])); ASSERT_EQ(copies[3],nmo_engine_entity_parent(host.engine,copies[4]));
             ASSERT_EQ(copies[4],nmo_engine_entity_parent(host.engine,copies[5])); eng_matrix_t bytes;
@@ -332,7 +332,7 @@ TEST(engine_local_matrix, loaded_and_copied_graphs_keep_full_matrix_parameters_a
             world(&view,ids[3],&expected); expected.m[3][0] += 100; world(&view,copies[3],&expected);
             position(&view,copies[4],hierarchy ? (eng_vector_t){113,24,50} : (eng_vector_t){5,7,9});
             position(&view,copies[5],hierarchy ? (eng_vector_t){119.75f,25,50+16.0f/3} : (eng_vector_t){6,9,12});
-            same_matrix(host.engine->entities.data[eng_entity_index(host.engine,copies[3])].local.m[0],&matrix);
+            same_matrix(eng_entity_at(host.engine, eng_entity_index(host.engine,copies[3]))->local.m[0],&matrix);
             nmo_engine_destroy_object(host.engine,ids[3]); nmo_engine_destroy_object(host.engine,ids[1]); nmo_engine_destroy_object(host.engine,ids[2]);
             ASSERT_TRUE(eng_entity_set_parent(host.engine,eng_entity_index(host.engine,copies[3]),eng_entity_index(host.engine,copies[2]),true));
             eng_matrix_t changed = {.m={{-2,0,0,0},{0,3,0,0},{0,0,.5f,0},{-2,4,1,1}}};

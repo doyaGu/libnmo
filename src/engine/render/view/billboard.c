@@ -22,7 +22,7 @@ void eng_render_viewpoint(nmo_engine_t *engine, eng_matrix_t *out)
     eng_matrix_identity(out);
     /* a pass's eye, else the attached camera's */
     if (!eng_render_pass_eye(engine, &out->m[0][0]) && camera_state(engine) != NULL) {
-        *out = engine->entities.data[eng_entity_index(engine, eng_render_camera(engine))].world;
+        *out = eng_entity_at(engine, eng_entity_index(engine, eng_render_camera(engine)))->world;
     }
 }
 
@@ -70,7 +70,7 @@ void eng_entity_billboard_matrix(nmo_engine_t *engine, int32_t entity,
     dir = (eng_vector_t){-dir.x,-dir.y,-dir.z}; right = (eng_vector_t){-right.x,-right.y,-right.z};
     memcpy(view.m[0],&dir,sizeof(dir)); memcpy(view.m[1],&vu,sizeof(vu)); memcpy(view.m[2],&right,sizeof(right));
     eng_matrix_multiply(out,&view,&local);
-    memcpy(out->m[3],engine->entities.data[entity].world.m[3],3*sizeof(float));
+    memcpy(out->m[3],eng_entity_at(engine, entity)->world.m[3],3*sizeof(float));
     /* Ballance's 3DTransfo.dll applies this matrix without restoring mesh scale. */
 }
 

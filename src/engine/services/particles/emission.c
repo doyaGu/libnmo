@@ -121,7 +121,7 @@ static bool object_shape(nmo_engine_t *engine, nmo_object_id_t id, const nmo_ver
 static bool initiate_shape(nmo_engine_t *engine, eng_emitter_t *e, const nmo_engine_particle_settings_t *in, int32_t entity,
                            nmo_engine_particle_shape_t shape, eng_vector_t *pos, eng_vector_t *dir)
 {
-    const eng_matrix_t *world = &engine->entities.data[entity].world;
+    const eng_matrix_t *world = &eng_entity_at(engine, entity)->world;
     eng_vector_t r = {0.0f, 0.0f, 0.0f};
     switch (shape) {
     case NMO_ENGINE_PARTICLE_SPHERICAL:
@@ -244,7 +244,7 @@ void eng_particle_spawn(nmo_engine_block_t *b, eng_emitter_t *e,
     if (entity < 0) {
         return;
     }
-    const eng_matrix_t *world = &engine->entities.data[entity].world;
+    const eng_matrix_t *world = &eng_entity_at(engine, entity)->world;
     int emits = in->emission + (in->variances & NMO_ENGINE_PARTICLE_VARY_EMISSION ? (int)((float)in->emission_var * eng_particle_rand(e)) : 0);
     for (; emits > 0; emits--) {
         eng_particle_t *p = new_particle(b, e, in, limit_local);
@@ -272,7 +272,7 @@ void eng_particle_spawn_trail(nmo_engine_block_t *b, eng_emitter_t *e, const nmo
     if (entity < 0) {
         return;
     }
-    const eng_matrix_t *world = &engine->entities.data[entity].world;
+    const eng_matrix_t *world = &eng_entity_at(engine, entity)->world;
     eng_vector_t here = {world->m[3][0], world->m[3][1], world->m[3][2]};
     float time = (e->trail_time + delta) * 0.001f;
     float rate = get_in_float(b, ports->delay, 0.0f);

@@ -208,8 +208,8 @@ TEST(engine_mesh_modifiers, change_referential_moves_the_vertices_into_the_refer
     ASSERT_FLOAT_EQ(-5.0f, p.z, 1e-6f);
     int32_t index = eng_entity_index(f.engine, object);
     ASSERT_TRUE(index >= 0);
-    ASSERT_FLOAT_EQ(0.0f, f.engine->entities.data[index].world.m[3][0], 1e-6f);
-    ASSERT_FLOAT_EQ(5.0f, f.engine->entities.data[index].world.m[3][2], 1e-6f);
+    ASSERT_FLOAT_EQ(0.0f, eng_entity_at(f.engine, index)->world.m[3][0], 1e-6f);
+    ASSERT_FLOAT_EQ(5.0f, eng_entity_at(f.engine, index)->world.m[3][2], 1e-6f);
     fixture_end(&f);
 }
 
@@ -557,17 +557,17 @@ TEST(engine_mesh_modifiers, skin_join_makes_the_owner_follow_the_joined_vertices
     /* The skin all outside the last frame and the bone not: the skin takes the bone's world box
        (SetBoundingBox), which its next join takes back */
     int32_t skin_at = eng_entity_index(f.engine, skin), bone_at = eng_entity_index(f.engine, bone);
-    f.engine->entities.data[skin_at].frustum = ENG_FRUSTUM_OUTSIDE;
-    f.engine->entities.data[bone_at].frustum = ENG_FRUSTUM_INSIDE;
+    eng_entity_render_at(f.engine, skin_at)->frustum = ENG_FRUSTUM_OUTSIDE;
+    eng_entity_render_at(f.engine, bone_at)->frustum = ENG_FRUSTUM_INSIDE;
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
     eng_vector_t low, high, bone_low, bone_high;
-    ASSERT_TRUE(f.engine->entities.data[skin_at].user_box);
+    ASSERT_TRUE(eng_entity_const_at(f.engine, skin_at)->user_box);
     ASSERT_TRUE(eng_entity_world_box(f.engine, skin_at, &low, &high));
     ASSERT_TRUE(eng_entity_world_box(f.engine, bone_at, &bone_low, &bone_high));
     ASSERT_FLOAT_EQ(bone_low.y, low.y, 1e-5f);
     ASSERT_FLOAT_EQ(bone_high.x, high.x, 1e-5f);
     ASSERT_EQ(NMO_OK, nmo_engine_render_frame(f.engine, &frame));
-    ASSERT_FALSE(f.engine->entities.data[skin_at].user_box);
+    ASSERT_FALSE(eng_entity_const_at(f.engine, skin_at)->user_box);
 
     int32_t join_at = eng_map_get(&f.engine->node_map, join);
     ASSERT_TRUE(join_at >= 0);

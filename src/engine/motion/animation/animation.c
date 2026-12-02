@@ -1064,8 +1064,8 @@ bool eng_object_animation_apply_step(nmo_engine_t *engine, nmo_object_id_t anima
         return false; /* CKERR_NOTINITIALIZED */
     }
     if (keyed == NMO_OBJECT_ID_INVALID) keyed = 0; /* FORCESETSTEP bypasses IgnoreAnimations only. */
-    else if (engine->entities.data[entity].moveable_flags & CK_3DENTITY_IGNOREANIMATION) return true;
-    nmo_object_id_t exclusive = engine->entities.data[entity].exclusive_animation;
+    else if (eng_entity_at(engine, entity)->moveable_flags & CK_3DENTITY_IGNOREANIMATION) return true;
+    nmo_object_id_t exclusive = eng_entity_at(engine, entity)->exclusive_animation;
     if (exclusive != 0 && exclusive != keyed && eng_animation_state(engine, exclusive) != NULL) return true;
     float frame = step * source.length;
     anim_value_t axis, rotation, position, scaling;
@@ -1073,7 +1073,7 @@ bool eng_object_animation_apply_step(nmo_engine_t *engine, nmo_object_id_t anima
     bool has_rotation = anim_sample(engine, animation, ANIM_ROTATION, frame, &rotation);
     anim_quat_t scale_axis = has_axis ? axis.quaternion : (anim_quat_t){0, 0, 0, 1};
     bool use_axis = has_axis && (scale_axis.x != 0 || scale_axis.y != 0 || scale_axis.z != 0);
-    eng_matrix_t local = engine->entities.data[entity].local;
+    eng_matrix_t local = eng_entity_at(engine, entity)->local;
     eng_vector_t pos = {local.m[3][0], local.m[3][1], local.m[3][2]};
     eng_vector_t scale = {1.0f, 1.0f, 1.0f};
     bool has_position = anim_sample(engine, animation, ANIM_POSITION, frame, &position);
@@ -1087,7 +1087,7 @@ bool eng_object_animation_apply_step(nmo_engine_t *engine, nmo_object_id_t anima
     }
     if (has_scaling) scale = scaling.vector;
     if (!has_position && !has_scaling && !has_rotation && !has_axis) {
-        eng_animation_morph(engine, animation, engine->entities.data[entity].id, frame);
+        eng_animation_morph(engine, animation, eng_entity_at(engine, entity)->id, frame);
         return true;
     }
     if (has_rotation || has_scaling || has_axis) {
@@ -1134,7 +1134,7 @@ bool eng_object_animation_apply_step(nmo_engine_t *engine, nmo_object_id_t anima
     local.m[3][1] = pos.y;
     local.m[3][2] = pos.z;
     eng_entity_set_local_matrix(engine, entity, &local, false);
-    eng_animation_morph(engine, animation, engine->entities.data[entity].id, frame);
+    eng_animation_morph(engine, animation, eng_entity_at(engine, entity)->id, frame);
     return true;
 }
 

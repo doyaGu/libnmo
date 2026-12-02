@@ -214,13 +214,13 @@ static void slide_on_children(nmo_engine_t *engine, int32_t entity, int32_t ball
           max.y + radius >= ball_pos.y && min.z - radius <= ball_pos.z && max.z + radius >= ball_pos.z)) {
         return;
     }
-    for (int32_t child = engine->entities.data[entity].last_child; child >= 0;
-         child = engine->entities.data[child].prev_sibling) {
-        nmo_object_id_t id = engine->entities.data[child].id;
+    for (int32_t child = eng_entity_at(engine, entity)->last_child; child >= 0;
+         child = eng_entity_at(engine, child)->prev_sibling) {
+        nmo_object_id_t id = eng_entity_at(engine, child)->id;
         if (in_group(engine, group, id)) {
             slide_on_object(engine, id, ball, ball_pos, radius, steps, touched_group, touched);
         }
-        if (engine->entities.data[child].first_child >= 0) {
+        if (eng_entity_at(engine, child)->first_child >= 0) {
             slide_on_children(engine, child, ball, ball_pos, radius, steps, touched_group, touched, group);
         }
     }
@@ -260,9 +260,9 @@ bool nmo_engine_collision_slide(nmo_engine_t *engine, nmo_object_id_t id,
             eng_entity_set_position(engine, ball, &ball_pos, -1, false);
         }
         if (places) {
-            for (size_t i = 0; i < engine->entities.count; i++) {
-                if (!engine->entities.data[i].destroyed &&
-                    nmo_world_class(engine->world, engine->entities.data[i].id) == NMO_CID_PLACE) {
+            for (size_t i = 0; i < eng_entity_count(engine); i++) {
+                if (!eng_entity_at(engine, i)->destroyed &&
+                    nmo_world_class(engine->world, eng_entity_at(engine, i)->id) == NMO_CID_PLACE) {
                     slide_on_children(engine, (int32_t)i, ball, ball_pos, radius, &steps, touched_group,
                                       &touched, group);
                 }
@@ -282,11 +282,12 @@ bool nmo_engine_collision_slide(nmo_engine_t *engine, nmo_object_id_t id,
 static size_t obstacles_listed(nmo_engine_t *engine, nmo_object_id_t **out)
 {
     int32_t types[2] = {eng_collision_fixed_attribute(engine), eng_collision_moving_attribute(engine)};
-    *out = (nmo_object_id_t *)malloc((engine->attributes.values.count + 1) * sizeof(nmo_object_id_t));
+    size_t total = eng_attributes_total_count(engine);
+    *out = (nmo_object_id_t *)malloc((total + 1u) * sizeof(nmo_object_id_t));
     size_t count = 0;
     for (int t = 0; *out != NULL && t < 2; t++) {
-        for (size_t i = 0; types[t] >= 0 && i < engine->attributes.values.count; i++) {
-            const eng_attribute_t *attribute = &engine->attributes.values.data[i];
+        eng_attr_iter_t it = eng_attr_iter_init(engine);
+        for (const eng_attribute_t *attribute; types[t] >= 0 && (attribute = eng_attr_iter_next(&it)) != NULL;) {
             if (attribute->type == types[t] && eng_entity_index(engine, attribute->object) >= 0) {
                 (*out)[count++] = attribute->object;
             }

@@ -400,6 +400,31 @@ static const nmo_class_id_t graph_classes[] = {
     NMO_CID_PARAMETEROPERATION, NMO_CID_PARAMETERLOCAL, NMO_CID_PARAMETEROUT, NMO_CID_PARAMETER,
 };
 
+static void beobject_add(void *user, nmo_world_t *world, nmo_object_id_t id, void *data)
+{
+    (void)world;
+    nmo_engine_t *engine = (nmo_engine_t *)user;
+    eng_object_t *object = (eng_object_t *)data;
+    object->id = id;
+    object->order = engine->next_object_order++;
+}
+
+static void beobject_remove(void *user, nmo_world_t *world, nmo_object_id_t id, void *data)
+{
+    (void)world;
+    (void)data;
+    nmo_engine_t *engine = (nmo_engine_t *)user;
+    if (engine->ending) return;
+    for (size_t k = 0; k < engine->listed.count; k++) {
+        if (engine->listed.data[k] == id) {
+            memmove(&engine->listed.data[k], &engine->listed.data[k + 1],
+                    (engine->listed.count - k - 1u) * sizeof(nmo_object_id_t));
+            engine->listed.count--;
+            break;
+        }
+    }
+}
+
 nmo_status_t eng_world_open(nmo_engine_t *engine)
 {
     nmo_world_desc_t desc = {.allocator = engine->world_allocator, .types = engine->types};
@@ -417,7 +442,19 @@ nmo_status_t eng_world_open(nmo_engine_t *engine)
         status = nmo_world_register_component(engine->world, &vis_desc, &engine->visibility_cid);
     }
     if (status == NMO_OK) {
+        const nmo_component_desc_t beobject_desc = {
+            .kind = NMO_COMPONENT_SPARSE,
+            .size = sizeof(eng_object_t),
+            .align = _Alignof(eng_object_t),
+            .hooks = {.user = engine, .add = beobject_add, .remove = beobject_remove},
+        };
+        status = nmo_world_register_component(engine->world, &beobject_desc, &engine->beobject_cid);
+    }
+    if (status == NMO_OK) {
         status = eng_register_array_components(engine);
+    }
+    if (status == NMO_OK) {
+        status = eng_register_attribute_components(engine);
     }
     return status;
 }
@@ -685,11 +722,11 @@ nmo_object_id_t eng_create_runtime_object(nmo_engine_t *engine, uint32_t class_i
 
 nmo_object_id_t nmo_engine_object_script(const nmo_engine_t *engine, nmo_object_id_t id, uint32_t index)
 {
-    int32_t at = engine != NULL && id != 0 ? eng_map_get(&engine->object_map, id) : -1;
-    if (at < 0 || index >= engine->objects.data[at].script_count) {
+    const eng_object_t *object = eng_beobject_find(engine, id);
+    if (object == NULL || index >= object->script_count) {
         return 0;
     }
-    uint32_t script = engine->objects.data[at].first_script + index;
+    uint32_t script = object->first_script + index;
     return engine->nodes.data[engine->indexes.data[script]].id;
 }
 
@@ -883,8 +920,8 @@ int32_t nmo_engine_object_priority(const nmo_engine_t *engine, nmo_object_id_t t
 {
     if (engine == NULL) return 0;
     const nmo_beobject_state_t *state = nmo_world_get(engine->world, target, NMO_CID_BEOBJECT);
-    int32_t at = eng_map_get(&engine->object_map, target);
-    return at >= 0 ? engine->objects.data[at].priority : state != NULL ? state->priority : 0;
+    const eng_object_t *object = eng_beobject_find(engine, target);
+    return object != NULL ? object->priority : state != NULL ? state->priority : 0;
 }
 
 bool nmo_engine_class_is_derived_from(const nmo_engine_t *engine, nmo_class_id_t type,

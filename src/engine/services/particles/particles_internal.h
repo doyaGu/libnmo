@@ -130,10 +130,10 @@ static inline bool eng_particle_boxes_meet(const eng_vector_t *amin, const eng_v
 }
 
 /* Each object with the interactor's attribute, in the attribute list's order, with its entity */
-#define FOR_EACH_INTERACTOR(engine, type, attribute, at)                                                   \
-    for (size_t a_ = 0; (type) >= 0 && a_ < (engine)->attributes.values.count; a_++)                       \
-        for (const eng_attribute_t *attribute = &(engine)->attributes.values.data[a_]; attribute != NULL; \
-             attribute = NULL)                                                                             \
+#define FOR_EACH_INTERACTOR(engine, type, attribute, at)                                                     \
+    for (eng_attr_iter_t ait_ = eng_attr_iter_init(engine), *pait_ = &ait_; (type) >= 0 && pait_ != NULL;   \
+         pait_ = NULL)                                                                                       \
+        for (const eng_attribute_t *attribute; (attribute = eng_attr_iter_next(&ait_)) != NULL;)            \
             for (int32_t at = attribute->type == (type) ? eng_entity_index((engine), attribute->object) : -1; \
                  at >= 0; at = -1)
 

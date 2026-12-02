@@ -45,7 +45,6 @@ static inline void eng_matrix_set_row(eng_matrix_t *m, int row, const eng_vector
     m->m[row][2] = v->z;
 }
 
-eng_entity_t *eng_entity_at(nmo_engine_t *engine, int32_t index);
 eng_matrix_t eng_entity_inverse(nmo_engine_t *engine, int32_t index);
 void eng_entity_unlink(nmo_engine_t *engine, int32_t index);
 void eng_entity_link(nmo_engine_t *engine, int32_t index, int32_t parent_index);

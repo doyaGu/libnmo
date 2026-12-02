@@ -96,18 +96,17 @@ static bool eng_scene_starts_active(const eng_scene_t *scene, nmo_object_id_t id
     return entry != NULL && (entry->flags & CK_SCENEOBJECT_START_ACTIVATE) != 0;
 }
 
-static bool eng_list_object(nmo_engine_t *engine, int32_t object)
+static bool eng_list_object(nmo_engine_t *engine, eng_object_t *entry)
 {
-    eng_object_t *entry = &engine->objects.data[object];
     if (entry->listed) {
         return true;
     }
-    int32_t *slot = NULL;
+    nmo_object_id_t *slot = NULL;
     if (!ENG_RUNTIME_PUSH(engine, engine->listed, slot)) {
         return false;
     }
-    *slot = object;
-    engine->objects.data[object].listed = true;
+    *slot = entry->id;
+    entry->listed = true;
     return true;
 }
 
@@ -122,7 +121,9 @@ nmo_status_t nmo_engine_start(nmo_engine_t *engine, nmo_engine_start_mode_t mode
     if (!eng_engine_on_owner_thread(engine) || engine->started || engine->ending || engine->shutdown_requested) {
         return NMO_ERR_INVALID_STATE;
     }
-    if (engine->objects.count > 0 && !ENG_RUNTIME_RESERVE(engine, engine->listed, engine->objects.count)) {
+    uint32_t object_count = 0;
+    (void)eng_beobjects_slice(engine, &object_count);
+    if (object_count > 0 && !ENG_RUNTIME_RESERVE(engine, engine->listed, object_count)) {
         return NMO_ERR_NOMEM;
     }
     eng_enter_callback_scope(engine);
@@ -173,18 +174,20 @@ nmo_status_t nmo_engine_start(nmo_engine_t *engine, nmo_engine_start_mode_t mode
         eng_scene_apply_environment(engine, scene);
     }
     for (size_t i = 0; i < engine->listed.count; i++) {
-        engine->objects.data[engine->listed.data[i]].listed = false;
+        eng_object_t *entry = eng_beobject_held(engine, engine->listed.data[i]);
+        if (entry != NULL) entry->listed = false;
     }
     engine->listed.count = 0;
     for (size_t i = 0; i < scene->members.count; i++) eng_restore_ic(engine, scene->members.data[i].id);
     bool has_scene = mode == NMO_ENGINE_START_SCENE_DEFAULT && engine->has_level_scene;
-    for (size_t i = 0; i < engine->entities.count; i++) {
-        eng_entity_t *entity = &engine->entities.data[i];
+    for (size_t i = 0; i < eng_entity_count(engine); i++) {
+        eng_entity_t *entity = eng_entity_at(engine, i);
         entity->scene_active = mode != NMO_ENGINE_START_SCENE_DEFAULT ||
             (has_scene ? eng_scene_starts_active(scene, entity->id) : eng_object_starts_active(engine,entity->id));
     }
-    for (size_t o = 0; o < engine->objects.count; o++) {
-        eng_object_t *object = &engine->objects.data[o];
+    eng_object_t *objects = eng_beobjects_slice(engine, &object_count);
+    for (uint32_t o = 0; o < object_count; o++) {
+        eng_object_t *object = &objects[o];
         object->active = mode != NMO_ENGINE_START_SCENE_DEFAULT ||
                          (has_scene ? (scene->id != 0 && object->id == scene->id) ||
                                           eng_scene_starts_active(scene, object->id) ||
@@ -217,7 +220,7 @@ nmo_status_t nmo_engine_start(nmo_engine_t *engine, nmo_engine_start_mode_t mode
             }
         }
         if ((any_active || eng_object_kinds_automatic(engine, object->id)) && object->active) {
-            if (!eng_list_object(engine, (int32_t)o)) {
+            if (!eng_list_object(engine, object)) {
                 engine->started = false;
                 eng_leave_callback_scope(engine);
                 return NMO_ERR_NOMEM;
@@ -284,7 +287,9 @@ void nmo_engine_request_scene(nmo_engine_t *engine, nmo_object_id_t scene, int32
  * restores initial values, without structurally activating the scripts. */
 nmo_status_t eng_reset_current_scene(nmo_engine_t *engine)
 {
-    if (engine->objects.count > 0 && !ENG_RUNTIME_RESERVE(engine, engine->listed, engine->objects.count)) {
+    uint32_t object_count = 0;
+    (void)eng_beobjects_slice(engine, &object_count);
+    if (object_count > 0 && !ENG_RUNTIME_RESERVE(engine, engine->listed, object_count)) {
         return NMO_ERR_NOMEM;
     }
     engine->scene_launch = false;
@@ -307,12 +312,12 @@ nmo_status_t eng_reset_current_scene(nmo_engine_t *engine)
         bool active = (flags & CK_SCENEOBJECT_ACTIVE) != 0;
         int32_t node = eng_map_get(&engine->node_map, id);
         int32_t entity = eng_entity_index(engine, id);
-        int32_t object = eng_map_get(&engine->object_map, id);
+        eng_object_t *object = eng_beobject_find(engine, id);
         if (node >= 0) engine->nodes.data[node].scene_active = active;
-        if (entity >= 0) engine->entities.data[entity].scene_active = active;
-        if (object >= 0) {
-            engine->objects.data[object].active = active;
-            if (listed && engine->objects.data[object].script_count > 0 &&
+        if (entity >= 0) eng_entity_at(engine, entity)->scene_active = active;
+        if (object != NULL) {
+            object->active = active;
+            if (listed && object->script_count > 0 &&
                 !eng_list_object(engine, object)) {
                 return NMO_ERR_NOMEM;
             }
@@ -325,8 +330,10 @@ nmo_status_t eng_reset_current_scene(nmo_engine_t *engine)
 
 nmo_status_t eng_activate_level_scripts(nmo_engine_t *engine)
 {
-    for (size_t i = 0; i < engine->objects.count; ++i) {
-        const eng_object_t *owner = &engine->objects.data[i];
+    uint32_t object_count = 0;
+    eng_object_t *objects = eng_beobjects_slice(engine, &object_count);
+    for (uint32_t i = 0; i < object_count; ++i) {
+        const eng_object_t *owner = &objects[i];
         if (owner->destroyed) continue;
         if (owner->id != engine->level_id && !eng_scene_contains(&engine->level_scene, owner->id) &&
             eng_object_class(engine, owner->id) != NMO_CID_SCENE) continue;
@@ -350,9 +357,9 @@ nmo_status_t eng_activate_level_scripts(nmo_engine_t *engine)
  */
 static bool eng_list_scene_host(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    int32_t owner = eng_map_get(&engine->object_map, id);
-    if (owner >= 0 && !engine->objects.data[owner].destroyed && engine->objects.data[owner].script_count > 0) {
-        engine->objects.data[owner].active = true;
+    eng_object_t *owner = eng_beobject_find(engine, id);
+    if (owner != NULL && !owner->destroyed && owner->script_count > 0) {
+        owner->active = true;
         return eng_list_object(engine, owner);
     }
     return true;
@@ -365,7 +372,9 @@ static nmo_status_t eng_launch_pending_scene(nmo_engine_t *engine)
     if (scene == NULL) return NMO_OK; /* The requested scene was deleted before PreProcess. */
     nmo_status_t status = eng_scene_prepare_ics(engine, scene);
     if (status != NMO_OK) return status;
-    if (engine->objects.count > 0 && !ENG_RUNTIME_RESERVE(engine, engine->listed, engine->objects.count)) {
+    uint32_t object_count = 0;
+    (void)eng_beobjects_slice(engine, &object_count);
+    if (object_count > 0 && !ENG_RUNTIME_RESERVE(engine, engine->listed, object_count)) {
         return NMO_ERR_NOMEM;
     }
 
@@ -379,20 +388,22 @@ static nmo_status_t eng_launch_pending_scene(nmo_engine_t *engine)
     bool switching = scene != eng_current_scene(engine);
     engine->current_scene = scene == &engine->level_scene ? 0 : scene->id;
     for (size_t k = 0; k < engine->listed.count; k++) {
-        engine->objects.data[engine->listed.data[k]].listed = false;
+        eng_object_t *entry = eng_beobject_held(engine, engine->listed.data[k]);
+        if (entry != NULL) entry->listed = false;
     }
     engine->listed.count = 0;
     /* CKLevel::LaunchScene clears both the behavior list and pending object requests. */
-    for (size_t i = 0; i < engine->objects.count; i++) {
-        eng_object_t *object = &engine->objects.data[i];
+    eng_object_t *objects = eng_beobjects_slice(engine, &object_count);
+    for (uint32_t i = 0; i < object_count; i++) {
+        eng_object_t *object = &objects[i];
         object->next_frame = 0;
         object->next_frame_asked = false;
         if (switching && !eng_scene_contains(scene, object->id)) object->active = false;
     }
     if (switching) {
         for (size_t i = 0; i < engine->nodes.count; i++) engine->nodes.data[i].scene_active = false;
-        for (size_t i = 0; i < engine->entities.count; i++) {
-            eng_entity_t *entity = &engine->entities.data[i];
+        for (size_t i = 0; i < eng_entity_count(engine); i++) {
+            eng_entity_t *entity = eng_entity_at(engine, i);
             if (!eng_scene_contains(scene, entity->id)) entity->scene_active = false;
         }
     }
@@ -435,11 +446,11 @@ static nmo_status_t eng_launch_pending_scene(nmo_engine_t *engine)
             engine->nodes.data[node].scene_active = now_active;
         } else {
             int32_t entity = eng_entity_index(engine, id);
-            if (entity >= 0) engine->entities.data[entity].scene_active = now_active;
-            int32_t object = eng_map_get(&engine->object_map, id);
-            if (object >= 0) {
-                engine->objects.data[object].active = now_active;
-                if (now_active && engine->objects.data[object].script_count > 0 &&
+            if (entity >= 0) eng_entity_at(engine, entity)->scene_active = now_active;
+            eng_object_t *object = eng_beobject_find(engine, id);
+            if (object != NULL) {
+                object->active = now_active;
+                if (now_active && object->script_count > 0 &&
                     !eng_list_object(engine, object)) {
                     return NMO_ERR_NOMEM;
                 }
@@ -466,16 +477,16 @@ nmo_status_t nmo_engine_activate_script(nmo_engine_t *engine, nmo_object_id_t sc
     }
     if (!eng_in_scene(engine, script_id)) return NMO_OK;
     eng_node_t *node = &engine->nodes.data[index];
-    int32_t object = eng_map_get(&engine->object_map, node->owner);
+    const eng_object_t *object = eng_beobject_find(engine, node->owner);
     /*
      * CKScene::ActivateScript in the current scene: its owner joins if active
      * there; the script's blocks hear of it when its activity in the scene changes.
      */
     if (active) {
-        if (object >= 0 && (engine->objects.data[object].active ||
-                           eng_object_class(engine, node->owner) == NMO_CID_LEVEL) &&
-            !engine->objects.data[object].destroyed) {
-            eng_object_next_frame(engine, object, 1);
+        if (object != NULL && (object->active ||
+                               eng_object_class(engine, node->owner) == NMO_CID_LEVEL) &&
+            !object->destroyed) {
+            eng_object_next_frame(engine, node->owner, 1);
         }
         node->flags |= CKBEHAVIOR_ACTIVATENEXTFRAME;
         if (reset) {
@@ -499,11 +510,13 @@ nmo_status_t nmo_engine_activate_script(nmo_engine_t *engine, nmo_object_id_t sc
 
 void nmo_engine_activate_object_scripts(nmo_engine_t *engine, nmo_object_id_t id, bool reset)
 {
-    int32_t object = engine != NULL ? eng_map_get(&engine->object_map, id) : -1;
-    if (object < 0) return;
-    for (uint32_t i = 0; i < engine->objects.data[object].script_count; ++i) {
-        int32_t script = *eng_index(engine, engine->objects.data[object].first_script + i);
+    const eng_object_t *object = eng_beobject_find(engine, id);
+    if (object == NULL) return;
+    for (uint32_t i = 0; i < object->script_count; ++i) {
+        int32_t script = *eng_index(engine, object->first_script + i);
         nmo_engine_activate_script(engine, engine->nodes.data[script].id, true, reset);
+        object = eng_beobject_find(engine, id);
+        if (object == NULL) break;
     }
 }
 
@@ -521,25 +534,26 @@ nmo_status_t nmo_engine_activate_object_ex(nmo_engine_t *engine, nmo_object_id_t
     if (desc != NULL) desc->flags = active ? desc->flags | CK_SCENEOBJECT_ACTIVE
                                          : desc->flags & ~(uint32_t)CK_SCENEOBJECT_ACTIVE;
     int32_t entity = eng_entity_index(engine,object_id);
-    if (entity >= 0) engine->entities.data[entity].scene_active = active;
+    if (entity >= 0) eng_entity_at(engine, entity)->scene_active = active;
     if (active && !was_active && reset && desc != NULL &&
         (desc->flags & CK_SCENEOBJECT_START_RESET) != 0) {
         eng_restore_ic(engine, object_id);
     }
-    int32_t index = eng_map_get(&engine->object_map, object_id);
-    if (index < 0) {
+    eng_object_t *object = eng_beobject_find(engine, object_id);
+    if (object == NULL) {
         return NMO_OK; /* An entity without scripts still has scene activity. */
     }
     /* CKScene::ActivateBeObject in the current scene: its scripts' blocks hear of it */
-    eng_object_t *object = &engine->objects.data[index];
     if (object->active != active && !object->destroyed) {
         object->active = active;
-        eng_object_next_frame(engine, index, active ? 1 : -1);
-        for (uint32_t s = 0; s < engine->objects.data[index].script_count; s++) {
-            int32_t script = *eng_index(engine, engine->objects.data[index].first_script + s);
+        eng_object_next_frame(engine, object_id, active ? 1 : -1);
+        for (uint32_t s = 0; s < object->script_count; s++) {
+            int32_t script = *eng_index(engine, object->first_script + s);
             eng_graph_callback(engine, script,
                                active ? NMO_ENGINE_MSG_ACTIVATESCRIPT
                                       : NMO_ENGINE_MSG_DEACTIVATESCRIPT);
+            object = eng_beobject_find(engine, object_id);
+            if (object == NULL) break;
         }
     }
     return NMO_OK;
@@ -556,10 +570,10 @@ bool nmo_engine_object_is_active(const nmo_engine_t *engine, nmo_object_id_t obj
     if (engine->has_level_scene || engine->current_scene != 0)
         return eng_current_scene_object_is_active(engine, object_id);
 
-    int32_t index = eng_map_get(&engine->object_map, object_id);
-    if (index >= 0) return engine->objects.data[index].active;
+    const eng_object_t *object = eng_beobject_find(engine, object_id);
+    if (object != NULL) return object->active;
     int32_t entity = eng_entity_index(engine,object_id);
-    return entity < 0 || engine->entities.data[entity].scene_active;
+    return entity < 0 || eng_entity_at(engine, entity)->scene_active;
 }
 
 /* The activity flags an object or script was saved with; false when it has none. */
@@ -664,11 +678,10 @@ void eng_add_module_to_level(nmo_engine_t *engine, int32_t module)
             eng_capture_scene_ic(engine, &engine->level_scene, id);
         }
         if (engine->current_scene == 0) eng_add_to_scene(engine, id, false);
-        int32_t index = eng_map_get(&engine->object_map, id);
-        if (index < 0) {
+        const eng_object_t *object = eng_beobject_find(engine, id);
+        if (object == NULL) {
             continue; /* no script: nothing for the behavior manager */
         }
-        const eng_object_t *object = &engine->objects.data[index];
         for (uint32_t s = 0; s < object->script_count; s++) {
             int32_t script = *eng_index(engine, object->first_script + s);
             eng_add_to_scene(engine, engine->nodes.data[script].id, true);
@@ -701,17 +714,18 @@ void eng_destroy_object_now(nmo_engine_t *engine, nmo_object_id_t id)
     eng_retire_graph_object(engine, id, class_id);
     eng_forget_object(engine, id);
     eng_remove_scene_memberships(engine, id, 0);
-    int32_t index = eng_map_get(&engine->object_map, id);
-    if (index >= 0) {
-        eng_object_t *object = &engine->objects.data[index];
+    eng_object_t *object = eng_beobject_find(engine, id);
+    if (object != NULL) {
         if (object->listed) {
-            eng_object_next_frame(engine, index, -1);
+            eng_object_next_frame(engine, id, -1);
         }
         object->active = false;
         object->destroyed = true;
-        while (engine->objects.data[index].script_count > 0) {
-            int32_t script = *eng_index(engine, engine->objects.data[index].first_script);
+        while (object->script_count > 0) {
+            int32_t script = *eng_index(engine, object->first_script);
             eng_destroy_object_now(engine, engine->nodes.data[script].id);
+            object = eng_beobject_held(engine, id);
+            if (object == NULL) break;
         }
         eng_set_hidden(engine, id, true);
         eng_forget_messages_for_object(engine, id);

@@ -168,8 +168,8 @@ static void marks_add_band(nmo_engine_t *engine, visuals_marks_t *marks, eng_vec
     int32_t index = ref != 0 ? eng_entity_index(engine, ref) : -1;
     if (index >= 0) {
         eng_vector_t p = point, n = normal;
-        eng_vector_transform(&point, &engine->entities.data[index].world, &p);
-        eng_vector_rotate(&normal, &engine->entities.data[index].world, &n);
+        eng_vector_transform(&point, &eng_entity_at(engine, index)->world, &p);
+        eng_vector_rotate(&normal, &eng_entity_at(engine, index)->world, &n);
     }
     if (normal.x == 0.0f && normal.y == 0.0f && normal.z == 0.0f) {
         normal = vec_xyz(0.0f, 1.0f, 0.0f);
@@ -311,7 +311,7 @@ void eng_visuals_draw_marks(nmo_engine_t *engine, const visuals_callback_t *call
                 memcpy(corners, mark->positions, sizeof(corners));
                 if (mark->entity != 0) {
                     int32_t index = eng_entity_index(engine, mark->entity);
-                    if (index < 0 || engine->entities.data[index].destroyed) {
+                    if (index < 0 || eng_entity_at(engine, index)->destroyed) {
                         mark->lifespan = -1.0f; /* its referential was destroyed */
                         continue;
                     }
@@ -319,7 +319,7 @@ void eng_visuals_draw_marks(nmo_engine_t *engine, const visuals_callback_t *call
                         continue; /* its entity was not rendered */
                     }
                     for (int k = 0; k < 4; k++) {
-                        eng_vector_transform(&corners[k], &engine->entities.data[index].world,
+                        eng_vector_transform(&corners[k], &eng_entity_at(engine, index)->world,
                                              &mark->positions[k]);
                     }
                 }

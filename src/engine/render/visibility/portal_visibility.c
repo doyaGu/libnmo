@@ -46,9 +46,9 @@ static void append(nmo_engine_t *engine, portal_ids_t *ids, nmo_object_id_t id, 
 static void collect_places(nmo_engine_t *engine, portal_ids_t *ids)
 {
     ids->count = 0;
-    for (size_t i = 0; i < engine->entities.count; i++) {
-        nmo_object_id_t id = engine->entities.data[i].id;
-        if (!engine->entities.data[i].destroyed && nmo_world_class(engine->world, id) == NMO_CID_PLACE) append(engine, ids,id,false);
+    for (size_t i = 0; i < eng_entity_count(engine); i++) {
+        nmo_object_id_t id = eng_entity_at(engine, i)->id;
+        if (!eng_entity_at(engine, i)->destroyed && nmo_world_class(engine->world, id) == NMO_CID_PLACE) append(engine, ids,id,false);
     }
 }
 
@@ -145,7 +145,7 @@ static void visit(nmo_engine_t *engine, portal_manager_t *manager, nmo_object_id
             if (entity < 0 || !nmo_engine_object_is_active(engine,link.portal) || !eng_in_scene(engine,link.portal)) continue;
             eng_vector_t min = {-1,-1,-1}, max = {1,1,1};
             if (eng_entity_has_mesh(engine,entity)) eng_entity_local_box(engine,entity,&min,&max);
-            eng_matrix_t projection; eng_matrix_multiply4(&projection,&manager->projection,&engine->entities.data[entity].world);
+            eng_matrix_t projection; eng_matrix_multiply4(&projection,&manager->projection,&eng_entity_at(engine, entity)->world);
             if (!eng_project_box(&projection,&min,&max,&extents) || !clip(&extents,current->extents)) continue;
         }
         size_t level = current->level+1;
@@ -232,7 +232,7 @@ static void generate(nmo_engine_t *engine)
             const char *a = nmo_engine_object_name(engine,places.data[i]), *b = nmo_engine_object_name(engine,places.data[j]); char *name = nmo_text_printf("Portal %s-%s",a != NULL ? a : "",b != NULL ? b : "");
             nmo_object_id_t id = name != NULL ? eng_create_object(engine,NMO_CID_3DENTITY,name) : 0; free(name);
             int32_t entity = eng_entity_index(engine,id); if (entity < 0) continue;
-            engine->entities.data[entity].entity_flags |= CK_3DENTITY_PORTAL; eng_entity_set_world_matrix(engine,entity,&fit,false);
+            eng_entity_at(engine, entity)->entity_flags |= CK_3DENTITY_PORTAL; eng_entity_set_world_matrix(engine,entity,&fit,false);
             eng_place_add_portal(engine,places.data[i],places.data[j],id); nmo_engine_activate_object(engine,id,true);
         }
     }

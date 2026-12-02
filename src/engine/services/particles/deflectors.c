@@ -370,7 +370,7 @@ static bool hit_object(nmo_engine_t *engine, int32_t at, const float prev[3], co
     }
     eng_vector_t local_normal = ray.normal;
     if (!fields->smooth) {
-        nmo_object_id_t id = engine->entities.data[at].id;
+        nmo_object_id_t id = eng_entity_at(engine, at)->id;
         nmo_object_id_t mesh = nmo_engine_entity_mesh_id(engine, id);
         const nmo_mesh_state_t *mesh_state = mesh != 0 ? nmo_world_get(engine->world, mesh, NMO_CID_MESH) : NULL;
         const nmo_face_t *faces = mesh_state != NULL ? mesh_state->faces : NULL;

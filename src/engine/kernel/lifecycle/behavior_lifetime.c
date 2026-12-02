@@ -27,8 +27,10 @@ void eng_retire_behavior(nmo_engine_t *engine, int32_t index)
         remove_index(engine, graph->first_child, &graph->child_count, index);
         remove_index(engine, graph->first_stack, &graph->stack_count, index);
     }
-    for (size_t i = 0; i < engine->objects.count; i++) {
-        eng_object_t *owner = &engine->objects.data[i];
+    uint32_t object_count = 0;
+    eng_object_t *objects = eng_beobjects_slice(engine, &object_count);
+    for (uint32_t i = 0; i < object_count; i++) {
+        eng_object_t *owner = &objects[i];
         remove_index(engine, owner->first_script, &owner->script_count, index);
     }
     for (size_t i = 0; i < engine->ios.count; i++) {

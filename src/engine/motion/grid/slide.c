@@ -116,9 +116,9 @@ bool nmo_engine_grid_slide(nmo_engine_t *engine, nmo_engine_entity_handle_t hand
                     pos = eng_grid_local(engine, grid, &current, -1);
                     have_position = true;
                 }
-                const eng_matrix_t *world = &engine->entities.data[grid_entity].world;
+                const eng_matrix_t *world = &eng_entity_at(engine, grid_entity)->world;
                 if (!have_y) {
-                    has_parent = engine->entities.data[grid_entity].parent >= 0;
+                    has_parent = eng_entity_at(engine, grid_entity)->parent >= 0;
                     if (has_parent) {
                         is.y = row_length(world, 1);
                     } else {

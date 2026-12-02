@@ -36,7 +36,7 @@
 /* A target camera or light turned to its target */
 static void eng_prepare_camera(nmo_engine_t *engine, size_t i)
 {
-    const eng_entity_t *entity = &engine->entities.data[i];
+    const eng_entity_t *entity = eng_entity_at(engine, i);
     uint32_t class_id = entity->destroyed ? 0 : nmo_world_class(engine->world, entity->id);
     nmo_object_id_t target = 0;
     if (nmo_type_registry_is_class_derived_from(engine->types,class_id,NMO_CID_TARGETCAMERA)) {
@@ -55,7 +55,7 @@ static void eng_prepare_camera(nmo_engine_t *engine, size_t i)
 
 static void eng_prepare_cameras(nmo_engine_t *engine)
 {
-    for (size_t i = 0; i < engine->entities.count; i++) {
+    for (size_t i = 0; i < eng_entity_count(engine); i++) {
         eng_prepare_camera(engine, i);
     }
 }
@@ -87,7 +87,7 @@ static void eng_run_env_map(nmo_engine_t *engine, const eng_env_map_t *map, int3
         referential_id = eng_render_camera(engine);
         int32_t camera = referential_id != 0 ? eng_entity_index(engine, referential_id) : -1;
         if (camera >= 0) {
-            const float *y = engine->entities.data[camera].world.m[1];
+            const float *y = eng_entity_at(engine, camera)->world.m[1];
             up = (eng_vector_t){y[0], y[1], y[2]};
         }
     }
@@ -95,14 +95,14 @@ static void eng_run_env_map(nmo_engine_t *engine, const eng_env_map_t *map, int3
     if (referential < 0) {
         return;
     }
-    const eng_matrix_t *ref_world = &engine->entities.data[referential].world;
+    const eng_matrix_t *ref_world = &eng_entity_at(engine, referential)->world;
     if ((map->options & 4u) || map->old_version) {
         right = (eng_vector_t){ref_world->m[0][0], ref_world->m[0][1], ref_world->m[0][2]};
         up = (eng_vector_t){ref_world->m[1][0], ref_world->m[1][1], ref_world->m[1][2]};
         eng_normalize_vector(&right);
         eng_normalize_vector(&up);
     } else {
-        const float *at = engine->entities.data[entity].world.m[3], *from = ref_world->m[3];
+        const float *at = eng_entity_at(engine, entity)->world.m[3], *from = ref_world->m[3];
         eng_vector_t dir = {at[0] - from[0], at[1] - from[1], at[2] - from[2]};
         eng_normalize_vector(&dir);
         float along = eng_dot(&up, &dir);
@@ -167,12 +167,12 @@ static void eng_draw_portal_clips(nmo_engine_t *engine)
     for (size_t i = 0; i < render->draws.count; i++) {
         nmo_engine_draw_t *draw = &render->draws.data[i];
         int32_t entity = eng_entity_index(engine,draw->object);
-        for (size_t depth = 0; entity >= 0 && depth < engine->entities.count; depth++) {
-            nmo_rect_t clip = eng_place_viewport_clip(engine,engine->entities.data[entity].id);
+        for (size_t depth = 0; entity >= 0 && depth < eng_entity_count(engine); depth++) {
+            nmo_rect_t clip = eng_place_viewport_clip(engine,eng_entity_at(engine, entity)->id);
             if (clip.left != clip.right && clip.top != clip.bottom && (clip.left != 0 || clip.top != 0 || clip.right != 1 || clip.bottom != 1)) {
                 draw->clipped = true; draw->clip_rect[0] = clip.left; draw->clip_rect[1] = clip.top; draw->clip_rect[2] = clip.right; draw->clip_rect[3] = clip.bottom; break;
             }
-            entity = engine->entities.data[entity].parent;
+            entity = eng_entity_at(engine, entity)->parent;
         }
     }
 }
@@ -193,7 +193,7 @@ static void eng_frame_camera(nmo_engine_t *engine, nmo_object_id_t id, nmo_engin
     const nmo_camera_state_t *camera_state =
         camera >= 0 ? (const nmo_camera_state_t *)nmo_world_get(engine->world, id, NMO_CID_CAMERA) : NULL;
     if (camera_state != NULL) {
-        memcpy(out->view, engine->entities.data[camera].world.m, sizeof(out->view));
+        memcpy(out->view, eng_entity_at(engine, camera)->world.m, sizeof(out->view));
         uint32_t projection = camera_state->projection_type;
         eng_camera_projection_type(engine, id, &projection);
         out->orthographic = (projection & 1u) == 0;
@@ -209,7 +209,7 @@ static void eng_frame_camera(nmo_engine_t *engine, nmo_object_id_t id, nmo_engin
    child to parse */
 static bool eng_node_parsed(nmo_engine_t *engine, int32_t index)
 {
-    const eng_entity_t *entity = &engine->entities.data[index];
+    const eng_entity_t *entity = eng_entity_at(engine, index);
     if (entity->destroyed || !eng_in_scene(engine, entity->id)) {
         return false;
     }
@@ -220,7 +220,7 @@ static bool eng_node_parsed(nmo_engine_t *engine, int32_t index)
     if (flags & OBJECT_HIERARCHICAL_HIDE) {
         return false;
     }
-    for (int32_t child = entity->first_child; child >= 0; child = engine->entities.data[child].next_sibling) {
+    for (int32_t child = entity->first_child; child >= 0; child = eng_entity_at(engine, child)->next_sibling) {
         if (eng_node_parsed(engine, child)) {
             return true;
         }
@@ -230,8 +230,8 @@ static bool eng_node_parsed(nmo_engine_t *engine, int32_t index)
 
 static bool eng_node_has_parsed_child(nmo_engine_t *engine, int32_t index)
 {
-    for (int32_t child = engine->entities.data[index].first_child; child >= 0;
-         child = engine->entities.data[child].next_sibling) {
+    for (int32_t child = eng_entity_at(engine, index)->first_child; child >= 0;
+         child = eng_entity_at(engine, child)->next_sibling) {
         if (eng_node_parsed(engine, child)) {
             return true;
         }
@@ -242,7 +242,7 @@ static bool eng_node_has_parsed_child(nmo_engine_t *engine, int32_t index)
 /* RCK3dEntity::IsToBeRendered: shown, with a shown mesh (a sprite) or render callbacks */
 static bool eng_node_rendered(nmo_engine_t *engine, int32_t index)
 {
-    nmo_object_id_t id = engine->entities.data[index].id;
+    nmo_object_id_t id = eng_entity_at(engine, index)->id;
     return (eng_object_flags(engine, id) & OBJECT_VISIBLE) &&
            (eng_entity_current_mesh(engine, id) != 0 || eng_sprite3d(engine, id) != NULL ||
             eng_run_entity_callbacks(engine, id, (eng_entity_callback_kind_t)-1, false, false));
@@ -251,9 +251,10 @@ static bool eng_node_rendered(nmo_engine_t *engine, int32_t index)
 /* CKSceneGraphNode::ClearTransparentFlags: outside, with the children to parse */
 static void eng_frustum_set_outside(nmo_engine_t *engine, int32_t index)
 {
-    eng_entity_t *entity = &engine->entities.data[index];
-    entity->frustum = (uint8_t)((entity->frustum & ~ENG_FRUSTUM_INSIDE) | ENG_FRUSTUM_OUTSIDE);
-    for (int32_t child = entity->first_child; child >= 0; child = engine->entities.data[child].next_sibling) {
+    const eng_entity_t *entity = eng_entity_const_at(engine, index);
+    eng_entity_render_t *render = eng_entity_render_at(engine, index);
+    render->frustum = (uint8_t)((render->frustum & ~ENG_FRUSTUM_INSIDE) | ENG_FRUSTUM_OUTSIDE);
+    for (int32_t child = entity->first_child; child >= 0; child = eng_entity_const_at(engine, child)->next_sibling) {
         if (eng_node_parsed(engine, child)) {
             eng_frustum_set_outside(engine, child);
         }
@@ -309,9 +310,9 @@ static uint32_t eng_node_priority(const eng_entity_t *entity)
 static uint32_t eng_node_children_priority(const nmo_engine_t *engine, int32_t index)
 {
     uint32_t highest = 10000;
-    for (int32_t child = engine->entities.data[index].first_child; child >= 0;
-         child = engine->entities.data[child].next_sibling) {
-        uint32_t own = eng_node_priority(&engine->entities.data[child]);
+    for (int32_t child = eng_entity_at(engine, index)->first_child; child >= 0;
+         child = eng_entity_at(engine, child)->next_sibling) {
+        uint32_t own = eng_node_priority(eng_entity_at(engine, child));
         uint32_t below = eng_node_children_priority(engine, child);
         highest = own > highest ? own : highest;
         highest = below > highest ? below : highest;
@@ -322,14 +323,14 @@ static uint32_t eng_node_children_priority(const nmo_engine_t *engine, int32_t i
 /* SortNodes' key: the own priority, then the children's */
 static uint32_t eng_node_key(const nmo_engine_t *engine, int32_t index)
 {
-    return eng_node_priority(&engine->entities.data[index]) << 16 | eng_node_children_priority(engine, index);
+    return eng_node_priority(eng_entity_at(engine, index)) << 16 | eng_node_children_priority(engine, index);
 }
 
 /* RCK3dEntity::IsToBeRenderedLast (RCKSprite3D's: its material blended, never with RENDERFIRST) */
 static bool eng_node_last(nmo_engine_t *engine, int32_t index)
 {
-    nmo_object_id_t id = engine->entities.data[index].id;
-    uint32_t moveable = engine->entities.data[index].moveable_flags;
+    nmo_object_id_t id = eng_entity_at(engine, index)->id;
+    uint32_t moveable = eng_entity_at(engine, index)->moveable_flags;
     if (moveable & VX_MOVEABLE_RENDERFIRST) {
         return false;
     }
@@ -351,9 +352,9 @@ static nmo_status_t eng_render_entity(nmo_engine_t *engine, int32_t index, const
                                       bool last)
 {
     eng_render_t *render = eng_render_state(engine);
-    nmo_object_id_t id = engine->entities.data[index].id;
+    nmo_object_id_t id = eng_entity_at(engine, index)->id;
     if (nmo_world_get(engine->world, id, NMO_CID_SPRITE3D) != NULL) {
-        return eng_draw_sprite3d(engine, &engine->entities.data[index], frame->camera != 0 ? frame->view : NULL)
+        return eng_draw_sprite3d(engine, eng_entity_at(engine, index), frame->camera != 0 ? frame->view : NULL)
                    ? NMO_OK
                    : NMO_ERR_NOMEM;
     }
@@ -374,7 +375,7 @@ static nmo_status_t eng_render_entity(nmo_engine_t *engine, int32_t index, const
         eng_run_entity_callbacks(engine, id, ENG_ENTITY_POST_RENDER, last, true);
         return NMO_OK;
     }
-    if (eng_render_entity_mesh(engine, id, mesh, &engine->entities.data[index].world, last) == NULL) {
+    if (eng_render_entity_mesh(engine, id, mesh, &eng_entity_at(engine, index)->world, last) == NULL) {
         return NMO_ERR_NOMEM;
     }
     eng_run_entity_callbacks(engine, id, ENG_ENTITY_POST_RENDER, last, true);
@@ -398,12 +399,12 @@ static void eng_walk_nodes(nmo_engine_t *engine, int32_t parent, eng_scene_walk_
    RCKSprite3D's quad turned to the eye first (UpdateOrientation) */
 static bool eng_walk_in_view(nmo_engine_t *engine, int32_t index, const eng_scene_walk_t *walk)
 {
-    const nmo_sprite3d_state_t *sprite = eng_sprite3d(engine, engine->entities.data[index].id);
-    if (sprite == NULL || engine->entities.data[index].user_box) {
+    const nmo_sprite3d_state_t *sprite = eng_sprite3d(engine, eng_entity_at(engine, index)->id);
+    if (sprite == NULL || eng_entity_at(engine, index)->user_box) {
         return eng_entity_in_view_frustum(engine, index, walk->view, walk->frame->viewport, true);
     }
     float corners[4][3];
-    eng_sprite3d_corners(sprite, &engine->entities.data[index], walk->frame->camera != 0 ? walk->frame->view : NULL,
+    eng_sprite3d_corners(sprite, eng_entity_const_at(engine, index), walk->frame->camera != 0 ? walk->frame->view : NULL,
                          corners);
     double points[4][3];
     for (int k = 0; k < 4; k++) {
@@ -411,18 +412,18 @@ static bool eng_walk_in_view(nmo_engine_t *engine, int32_t index, const eng_scen
     }
     nmo_rect_t screen;
     int visibility = eng_points_visibility(walk->view, (const double (*)[3])points, 4, &screen);
-    eng_entity_t *entity = &engine->entities.data[index];
-    entity->render_extents = (nmo_rect_t){1e8f, 1e8f, -1e8f, -1e8f};
+    eng_entity_render_t *render = eng_entity_render_at(engine, index);
+    render->render_extents = (nmo_rect_t){1e8f, 1e8f, -1e8f, -1e8f};
     if (visibility == 0) {
-        entity->frustum |= ENG_FRUSTUM_OUTSIDE;
+        render->frustum |= ENG_FRUSTUM_OUTSIDE;
         return false;
     }
     const int32_t *v = walk->frame->viewport;
-    entity->render_extents = (nmo_rect_t){(float)v[0] + screen.left * (float)v[2], (float)v[1] + screen.top * (float)v[3],
+    render->render_extents = (nmo_rect_t){(float)v[0] + screen.left * (float)v[2], (float)v[1] + screen.top * (float)v[3],
                                           (float)v[0] + screen.right * (float)v[2],
                                           (float)v[1] + screen.bottom * (float)v[3]};
     if (visibility == 2) {
-        entity->frustum |= ENG_FRUSTUM_INSIDE;
+        render->frustum |= ENG_FRUSTUM_INSIDE;
     }
     return true;
 }
@@ -435,7 +436,7 @@ static void eng_walk_node(nmo_engine_t *engine, int32_t index, eng_scene_walk_t 
 {
     bool inside = tested;
     if (walk->view != NULL) {
-        engine->entities.data[index].frustum = tested ? ENG_FRUSTUM_INSIDE : 0; /* SetAsPotentiallyVisible */
+        eng_entity_render_at(engine, index)->frustum = tested ? ENG_FRUSTUM_INSIDE : 0; /* SetAsPotentiallyVisible */
         if (!tested && eng_node_has_parsed_child(engine, index)) {
             if (!eng_entity_in_view_frustum_hierarchic(engine, index, walk->view)) {
                 eng_frustum_set_outside(engine, index);
@@ -467,11 +468,11 @@ static void eng_walk_nodes(nmo_engine_t *engine, int32_t parent, eng_scene_walk_
 {
     size_t count = 0, capacity = 0;
     struct { int32_t index; uint32_t key; } *nodes = NULL;
-    int32_t next = parent >= 0 ? engine->entities.data[parent].first_child : 0;
-    while (parent >= 0 ? next >= 0 : (size_t)next < engine->entities.count) {
+    int32_t next = parent >= 0 ? eng_entity_at(engine, parent)->first_child : 0;
+    while (parent >= 0 ? next >= 0 : (size_t)next < eng_entity_count(engine)) {
         int32_t index = next;
-        next = parent >= 0 ? engine->entities.data[index].next_sibling : next + 1;
-        if ((parent < 0 && engine->entities.data[index].parent >= 0) || !eng_node_parsed(engine, index)) {
+        next = parent >= 0 ? eng_entity_at(engine, index)->next_sibling : next + 1;
+        if ((parent < 0 && eng_entity_at(engine, index)->parent >= 0) || !eng_node_parsed(engine, index)) {
             continue;
         }
         if (count == capacity) {
@@ -541,7 +542,7 @@ static void eng_transparent_extents(nmo_engine_t *engine, eng_transparent_t *obj
     const nmo_sprite3d_state_t *sprite = eng_sprite3d(engine, object->entity);
     if (sprite != NULL) {
         float corners[4][3];
-        eng_sprite3d_corners(sprite, &engine->entities.data[index], frame->camera != 0 ? frame->view : NULL,
+        eng_sprite3d_corners(sprite, eng_entity_at(engine, index), frame->camera != 0 ? frame->view : NULL,
                              corners);
         object->zmin = 1.0e10f;
         object->zmax = -1.0e10f;
@@ -558,7 +559,7 @@ static void eng_transparent_extents(nmo_engine_t *engine, eng_transparent_t *obj
     eng_vector_t min = {1.0f, 1.0f, 1.0f}, max = {0.0f, 0.0f, 0.0f};
     eng_entity_local_box(engine, index, &min, &max);
     eng_matrix_t matrix;
-    eng_matrix_multiply4(&matrix, view_projection, &engine->entities.data[index].world);
+    eng_matrix_multiply4(&matrix, view_projection, &eng_entity_at(engine, index)->world);
     eng_box_z_extents(&matrix, &min, &max, &object->zmin, &object->zmax);
 }
 
@@ -617,7 +618,7 @@ static int eng_transparent_classify(nmo_engine_t *engine, int32_t a, int32_t b, 
         row = 1;
     }
     /* VxPlane(row, position), Classify(eye) * Classify(b's box) */
-    const eng_matrix_t *w = &engine->entities.data[a].world;
+    const eng_matrix_t *w = &eng_entity_at(engine, a)->world;
     const float n[3] = {w->m[row][0], w->m[row][1], w->m[row][2]};
     const float d = (float)(-((double)n[0] * w->m[3][0] + (double)n[1] * w->m[3][1] + (double)n[2] * w->m[3][2]));
     float side = n[0] * eye->x + n[1] * eye->y + n[2] * eye->z + d;
@@ -645,8 +646,8 @@ static void eng_sort_transparents(nmo_engine_t *engine, eng_transparent_t *objec
         for (size_t k = count - 1; k >= i; k--) {
             eng_transparent_t *current = &objects[k], *prev = &objects[k - 1];
             int32_t ci = eng_entity_index(engine, current->entity), pi = eng_entity_index(engine, prev->entity);
-            uint32_t cp = eng_node_priority(&engine->entities.data[ci]);
-            uint32_t pp = eng_node_priority(&engine->entities.data[pi]);
+            uint32_t cp = eng_node_priority(eng_entity_at(engine, ci));
+            uint32_t pp = eng_node_priority(eng_entity_at(engine, pi));
             bool swap = false;
             if (cp > pp) {
                 swap = true;
@@ -688,7 +689,7 @@ static nmo_status_t eng_render_transparents(nmo_engine_t *engine, const nmo_engi
     if (!pass) {
         uint32_t serial = ++render->transparent_frame;
         for (size_t r = 0; r < reached_count; r++) {
-            nmo_object_id_t id = engine->entities.data[reached[r]].id;
+            nmo_object_id_t id = eng_entity_at(engine, reached[r])->id;
             size_t at = 0;
             while (at < render->transparents.count && render->transparents.data[at].entity != id) {
                 at++;
@@ -716,7 +717,7 @@ static nmo_status_t eng_render_transparents(nmo_engine_t *engine, const nmo_engi
             return NMO_ERR_NOMEM;
         }
         for (size_t r = 0; r < reached_count; r++) {
-            local[count++].entity = engine->entities.data[reached[r]].id;
+            local[count++].entity = eng_entity_at(engine, reached[r])->id;
         }
         objects = local;
     }
@@ -734,7 +735,7 @@ static nmo_status_t eng_render_transparents(nmo_engine_t *engine, const nmo_engi
     for (size_t i = 0; i < count && status == NMO_OK; i++) {
         nmo_object_id_t id = pass ? local[i].entity : render->transparents.data[i].entity;
         int32_t index = eng_entity_index(engine, id);
-        if (index >= 0 && !engine->entities.data[index].destroyed) {
+        if (index >= 0 && !eng_entity_at(engine, index)->destroyed) {
             status = eng_render_entity(engine, index, frame, true);
         }
     }
@@ -762,12 +763,12 @@ static nmo_status_t eng_draw_scene(nmo_engine_t *engine, const nmo_engine_frame_
     eng_managers_render(engine, ENG_RENDER_BACKGROUND, &args);
     /* Scene traversal sees a character even without a mesh of its own.
      * A plain Hide can leave its children traversable; hierarchy hide cannot. */
-    for (size_t i = 0; i < engine->entities.count; i++) {
-        const eng_entity_t *entity = &engine->entities.data[i];
+    for (size_t i = 0; i < eng_entity_count(engine); i++) {
+        const eng_entity_t *entity = eng_entity_at(engine, i);
         if (!entity->destroyed && eng_in_scene(engine, entity->id) && !eng_hidden_by_parent(engine, entity) &&
             !(eng_object_flags(engine, entity->id) & OBJECT_HIERARCHICAL_HIDE) &&
             nmo_world_class(engine->world, entity->id) == NMO_CID_CHARACTER) {
-            engine->entities.data[i].moveable_flags |= VX_MOVEABLE_CHARACTERRENDERED;
+            eng_entity_at(engine, i)->moveable_flags |= VX_MOVEABLE_CHARACTERRENDERED;
         }
     }
     eng_matrix_t view_projection;
@@ -1102,7 +1103,7 @@ bool nmo_engine_render_test_view(nmo_engine_t *engine, nmo_object_id_t object, b
                                : eng_entity_in_view_frustum(engine, entity, &view, viewport, false);
             *all_inside = eng_entity_all_inside_frustum(engine, entity);
         }
-        extents = engine->entities.data[entity].render_extents; /* GetRenderExtents */
+        extents = eng_entity_render_const_at(engine, entity)->render_extents; /* GetRenderExtents */
     } else if (object != 0 && eng_is_child_class(engine, class_id, NMO_CID_2DENTITY)) {
         const nmo_2dentity_state_t *flat = eng_2d(engine, object);
         if (flat == NULL) {

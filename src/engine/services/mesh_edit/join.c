@@ -25,7 +25,7 @@ void nmo_engine_mesh_follow_vertices(nmo_engine_t *engine, nmo_object_id_t entit
     }
     size_t objects = joined != NULL ? joined_size / sizeof(nmo_object_id_t) : 0;
     eng_matrix_t inverse;
-    eng_matrix_inverse(&inverse, &engine->entities.data[index].world);
+    eng_matrix_inverse(&inverse, &eng_entity_at(engine, index)->world);
     eng_matrix_t *into = objects > 0 ? (eng_matrix_t *)malloc(objects * sizeof(eng_matrix_t)) : NULL;
     nmo_object_id_t *meshes =
         objects > 0 ? (nmo_object_id_t *)calloc(objects, sizeof(nmo_object_id_t)) : NULL;
@@ -35,7 +35,7 @@ void nmo_engine_mesh_follow_vertices(nmo_engine_t *engine, nmo_object_id_t entit
         int32_t at = eng_entity_index(engine, object);
         eng_matrix_identity(&into[c]);
         if (at >= 0) {
-            eng_matrix_multiply(&into[c], &inverse, &engine->entities.data[at].world);
+            eng_matrix_multiply(&into[c], &inverse, &eng_entity_at(engine, at)->world);
             meshes[c] = nmo_engine_entity_mesh_id(engine, object);
         }
     }
@@ -93,7 +93,7 @@ void *nmo_engine_mesh_match_vertices(nmo_engine_t *engine, nmo_object_id_t owner
         int32_t index = eng_entity_index(engine, objects[o]);
         for (uint32_t i = 0; v != NULL && index >= 0 && i < vertices && at < total; i++, at++) {
             eng_vector_t p = v[i].position;
-            eng_vector_transform(&positions[at], &engine->entities.data[index].world, &p);
+            eng_vector_transform(&positions[at], &eng_entity_at(engine, index)->world, &p);
             of[at] = (mm_correspondence_t){(int32_t)o, (int32_t)i};
         }
     }
@@ -117,7 +117,7 @@ void *nmo_engine_mesh_match_vertices(nmo_engine_t *engine, nmo_object_id_t owner
     threshold *= threshold;
     for (uint32_t i = 0; table != NULL && i < mine; i++) {
         eng_vector_t p = own[i].position, world;
-        eng_vector_transform(&world, &engine->entities.data[owner_index].world, &p);
+        eng_vector_transform(&world, &eng_entity_at(engine, owner_index)->world, &p);
         float best = 66666666.0f;
         table[i] = (mm_correspondence_t){-1, -1};
         for (size_t j = 0; positions != NULL && j < at; j++) {

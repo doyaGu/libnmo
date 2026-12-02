@@ -202,7 +202,7 @@ void eng_scene_draw_prisms(nmo_engine_t *engine, const scene_effects_t *effects,
         }
         int32_t orientation = sky.orientation != 0 ? eng_entity_index(engine, sky.orientation) : -1;
         if (orientation >= 0) {
-            memcpy(draw->world, engine->entities.data[orientation].world.m, sizeof(draw->world));
+            memcpy(draw->world, eng_entity_at(engine, orientation)->world.m, sizeof(draw->world));
         } else {
             draw->world[0] = draw->world[5] = draw->world[10] = draw->world[15] = 1.0f;
         }

@@ -141,10 +141,10 @@ static void collect_projected_floors(nmo_engine_block_t *block, nmo_engine_floor
     const float offsets[4][2] = {{hx, hz}, {-hx, hz}, {-hx, -hz}, {hx, -hz}};
     int32_t count = 0;
     int32_t type = eng_floor_attribute(engine);
-    for (size_t i = 0; type >= 0 && i < engine->attributes.values.count; i++) {
-        const eng_attribute_t *attribute = &engine->attributes.values.data[i];
+    eng_attr_iter_t it = eng_attr_iter_init(engine);
+    for (const eng_attribute_t *attribute; type >= 0 && (attribute = eng_attr_iter_next(&it)) != NULL;) {
         int32_t floor = attribute->type == type ? eng_entity_index(engine, attribute->object) : -1;
-        if (floor < 0 || engine->entities.data[floor].destroyed || !nmo_engine_object_is_visible(engine, attribute->object) ||
+        if (floor < 0 || eng_entity_at(engine, floor)->destroyed || !nmo_engine_object_is_visible(engine, attribute->object) ||
             eng_entity_all_outside_frustum(engine, floor)) {
             continue;
         }
@@ -161,7 +161,7 @@ static void collect_projected_floors(nmo_engine_block_t *block, nmo_engine_floor
         eng_ray_hit_t hit;
         memset(&hit, 0, sizeof(hit));
         if (eng_entity_ray_intersection(engine, floor, &light, &pos, &hit) > 0) {
-            eng_vector_transform(&point, &engine->entities.data[floor].world, &hit.point);
+            eng_vector_transform(&point, &eng_entity_at(engine, floor)->world, &hit.point);
             y = point.y;
         } else {
             y = floor_position.y;

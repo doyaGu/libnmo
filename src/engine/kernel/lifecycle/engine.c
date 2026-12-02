@@ -122,7 +122,6 @@ static nmo_status_t create_engine(nmo_document_t *document, nmo_context_t *ctx,
     engine->io_map.allocator = engine->world_allocator;
     engine->param_map.allocator = engine->world_allocator;
     engine->operation_map.allocator = engine->world_allocator;
-    engine->object_map.allocator = engine->world_allocator;
     engine->entity_map.allocator = engine->world_allocator;
     engine->level_scene.ics.map.allocator = engine->world_allocator;
     engine->level_scene.objects.allocator = engine->world_allocator;
@@ -153,6 +152,14 @@ static nmo_status_t create_engine(nmo_document_t *document, nmo_context_t *ctx,
         engine->options.max_iterations = NMO_ENGINE_DEFAULT_MAX_ITERATIONS;
     }
     engine->random_state = engine->options.random_seed;
+    engine->retired_entity_stub = (eng_entity_t){
+        .destroyed = true,
+        .parent = -1,
+        .first_child = -1,
+        .last_child = -1,
+        .next_sibling = -1,
+        .prev_sibling = -1,
+    };
     /* CKTimeManager's constructor */
     engine->time_settings = (nmo_engine_time_settings_t){0x10u | 0x1u, 60.0f, 60.0f, 1.0f, 1.0f,
                                                          200.0f};
@@ -281,7 +288,6 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     eng_storage_free(engine->world_allocator, engine->params.data);
     eng_storage_free(engine->world_allocator, engine->param_delete_hooks.data);
     eng_storage_free(engine->world_allocator, engine->operations.data);
-    eng_storage_free(engine->world_allocator, engine->objects.data);
     eng_storage_free(engine->world_allocator, engine->indexes.data);
     nmo_free(engine->host_allocator, engine->blocks.data);
     eng_storage_free(engine->world_allocator, engine->listed.data);
@@ -294,7 +300,6 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     eng_map_release(&engine->io_map);
     eng_map_release(&engine->param_map);
     eng_map_release(&engine->operation_map);
-    eng_map_release(&engine->object_map);
     eng_free_scene_memberships(engine);
     eng_storage_free(engine->world_allocator, engine->dynamic.objects.data);
     eng_free_deferred_deletions(engine);

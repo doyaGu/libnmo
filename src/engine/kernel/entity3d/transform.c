@@ -20,41 +20,101 @@
  * Entities
  * ============================================================================ */
 
-eng_entity_t *eng_entity_at(nmo_engine_t *engine, int32_t index)
+static void eng_entities_sync(nmo_engine_t *engine)
 {
-    return &engine->entities.data[index];
+    uint32_t version = nmo_world_layout_version(engine->world);
+    if (engine->entity_layout_version == version) return;
+    for (size_t i = 0; i < engine->entity_ids.count; i++) {
+        nmo_object_id_t id = engine->entity_ids.data[i];
+        if (id == 0) continue;
+        eng_entity_t *entity = (eng_entity_t *)nmo_world_storage_get_held(
+            engine->world, id, engine->entity_cid);
+        eng_entity_render_t *render = (eng_entity_render_t *)nmo_world_storage_get_held(
+            engine->world, id, engine->entity_render_cid);
+        engine->entity_ptrs.data[i] = entity != NULL ? entity : &engine->retired_entity_stub;
+        engine->entity_render_ptrs.data[i] =
+            render != NULL ? render : &engine->retired_entity_render_stub;
+    }
+    engine->entity_layout_version = version;
+}
+
+static void entity_column_add(void *user, nmo_world_t *world, nmo_object_id_t id, void *data)
+{
+    (void)world;
+    nmo_engine_t *engine = (nmo_engine_t *)user;
+    eng_entities_sync(engine);
+    eng_entity_t *entity = (eng_entity_t *)data;
+    entity->id = id;
+}
+
+static void entity_column_remove(void *user, nmo_world_t *world, nmo_object_id_t id, void *data)
+{
+    (void)world;
+    (void)id;
+    nmo_engine_t *engine = (nmo_engine_t *)user;
+    eng_entity_t *entity = (eng_entity_t *)data;
+    if (entity->slot > 0 && (size_t)(entity->slot - 1u) < engine->entity_ids.count) {
+        size_t slot = (size_t)(entity->slot - 1u);
+        engine->entity_ids.data[slot] = 0u;
+        engine->entity_ptrs.data[slot] = &engine->retired_entity_stub;
+        engine->entity_render_ptrs.data[slot] = &engine->retired_entity_render_stub;
+        engine->retired_entity_stub.destroyed = true;
+    }
+    entity->slot = 0u;
+    entity->destroyed = true;
 }
 
 int32_t eng_entity_index(const nmo_engine_t *engine, nmo_object_id_t id)
 {
     int32_t index = id != 0 ? eng_map_get(&engine->entity_map, id) : -1;
-    return index >= 0 && !engine->entities.data[index].destroyed ? index : -1;
+    return index >= 0 && !eng_entity_const_at(engine, index)->destroyed ? index : -1;
 }
 
 static int32_t eng_entity_add(nmo_engine_t *engine, nmo_object_id_t id, const float *world,
                               uint32_t moveable_flags)
 {
-    eng_entity_t *entity = NULL;
-    if (engine->entities.count >= INT32_MAX || !ENG_RUNTIME_PUSH(engine, engine->entities, entity)) {
+    eng_entities_sync(engine);
+    eng_entity_t *entity = (eng_entity_t *)nmo_world_get_mut(engine->world, id, engine->entity_cid);
+    eng_entity_render_t *render =
+        (eng_entity_render_t *)nmo_world_get_mut(engine->world, id, engine->entity_render_cid);
+    if (entity == NULL || render == NULL || engine->entity_ids.count >= INT32_MAX) {
         return -1;
     }
-    int32_t index = (int32_t)engine->entities.count - 1;
+    size_t count = engine->entity_ids.count;
+    if (!ENG_RUNTIME_RESERVE(engine, engine->entity_ids, count + 1u) ||
+        !ENG_RUNTIME_RESERVE(engine, engine->entity_ptrs, count + 1u) ||
+        !ENG_RUNTIME_RESERVE(engine, engine->entity_render_ptrs, count + 1u)) {
+        return -1;
+    }
+    int32_t index = (int32_t)count;
     if (!eng_map_put(&engine->entity_map, id, index)) {
-        engine->entities.count--;
         return -1;
     }
-    entity->id = id;
-    entity->scene_active = true;
+    engine->entity_ids.data[count] = id;
+    engine->entity_ptrs.data[count] = entity;
+    engine->entity_render_ptrs.data[count] = render;
+    engine->entity_ids.count = count + 1u;
+    engine->entity_ptrs.count = count + 1u;
+    engine->entity_render_ptrs.count = count + 1u;
+    *entity = (eng_entity_t){
+        .id = id,
+        .slot = (uint32_t)index + 1u,
+        .moveable_flags = moveable_flags,
+        .animation_lod = 1,
+        .parent = -1,
+        .first_child = -1,
+        .last_child = -1,
+        .next_sibling = -1,
+        .prev_sibling = -1,
+        .scene_active = true,
+    };
     if (world != NULL) {
         memcpy(entity->world.m, world, sizeof(entity->world.m));
     } else {
         eng_matrix_identity(&entity->world);
     }
     entity->local = entity->world;
-    entity->moveable_flags = moveable_flags;
-    entity->animation_lod = 1;
-    entity->parent = entity->first_child = entity->last_child = -1;
-    entity->next_sibling = entity->prev_sibling = -1;
+    *render = (eng_entity_render_t){0};
     return index;
 }
 
@@ -100,7 +160,8 @@ void eng_entity_link(nmo_engine_t *engine, int32_t index, int32_t parent_index)
  */
 nmo_status_t eng_load_entities(nmo_engine_t *engine, const eng_range_t *range)
 {
-    size_t first = engine->entities.count;
+    eng_entities_sync(engine);
+    size_t first = eng_entity_count(engine);
     nmo_world_query_desc_t desc = eng_range_query(engine, range, NMO_CID_3DENTITY, true);
     nmo_world_iter_t it;
     nmo_world_query_begin(engine->world, &desc, &it);
@@ -112,12 +173,14 @@ nmo_status_t eng_load_entities(nmo_engine_t *engine, const eng_range_t *range)
                 continue;
             }
             nmo_object_id_t id = it.ids[i];
-            if (eng_entity_add(engine, id, state->world_matrix, state->moveable_flags) < 0) {
+            int32_t idx = eng_entity_add(engine, id, state->world_matrix, state->moveable_flags);
+            if (idx < 0) {
                 return NMO_ERR_NOMEM;
             }
-            engine->entities.data[engine->entities.count-1].entity_flags = state->entity_flags;
+            eng_entity_t *added = eng_entity_at(engine, idx);
+            added->entity_flags = state->entity_flags;
             /* RCK3dEntity::Load's SetPriority of a saved Z order */
-            engine->entities.data[engine->entities.count-1].render_priority = nmo_3dentity_effective_z_order(state);
+            added->render_priority = nmo_3dentity_effective_z_order(state);
         }
     }
     /* The parents, once every entity of the file is there */
@@ -137,7 +200,7 @@ nmo_status_t eng_load_entities(nmo_engine_t *engine, const eng_range_t *range)
             }
         }
     }
-    for (size_t i = first; i < engine->entities.count; i++) {
+    for (size_t i = first; i < eng_entity_count(engine); i++) {
         eng_entity_t *entity = eng_entity_at(engine, (int32_t)i);
         if (entity->parent >= 0) {
             eng_matrix_t inverse = eng_entity_at(engine, entity->parent)->world;
@@ -148,10 +211,44 @@ nmo_status_t eng_load_entities(nmo_engine_t *engine, const eng_range_t *range)
     return NMO_OK;
 }
 
+static void entities_init(nmo_engine_t *engine, void *manager_state)
+{
+    (void)manager_state;
+    const nmo_class_id_t cls = NMO_CID_3DENTITY;
+    const nmo_component_desc_t entity_desc = {
+        .kind = NMO_COMPONENT_COLUMN,
+        .size = sizeof(eng_entity_t),
+        .align = _Alignof(eng_entity_t),
+        .classes = &cls,
+        .class_count = 1u,
+        .hooks = {.user = engine, .add = entity_column_add, .remove = entity_column_remove},
+    };
+    const nmo_component_desc_t render_desc = {
+        .kind = NMO_COMPONENT_COLUMN,
+        .size = sizeof(eng_entity_render_t),
+        .align = _Alignof(eng_entity_render_t),
+        .classes = &cls,
+        .class_count = 1u,
+    };
+    (void)nmo_world_register_component(engine->world, &entity_desc, &engine->entity_cid);
+    (void)nmo_world_register_component(engine->world, &render_desc, &engine->entity_render_cid);
+}
+
 static void free_entities(nmo_engine_t *engine, void *manager_state)
 {
     (void)manager_state;
-    eng_storage_free(engine->world_allocator, engine->entities.data);
+    eng_storage_free(engine->world_allocator, engine->entity_ids.data);
+    eng_storage_free(engine->world_allocator, engine->entity_ptrs.data);
+    eng_storage_free(engine->world_allocator, engine->entity_render_ptrs.data);
+    engine->entity_ids.data = NULL;
+    engine->entity_ids.count = 0;
+    engine->entity_ids.capacity = 0;
+    engine->entity_ptrs.data = NULL;
+    engine->entity_ptrs.count = 0;
+    engine->entity_ptrs.capacity = 0;
+    engine->entity_render_ptrs.data = NULL;
+    engine->entity_render_ptrs.count = 0;
+    engine->entity_render_ptrs.capacity = 0;
     eng_map_release(&engine->entity_map);
 }
 
@@ -227,16 +324,17 @@ void eng_entity_local_changed(nmo_engine_t *engine, int32_t index, bool keep_chi
 void eng_entity_ignore_animations(nmo_engine_t *engine, int32_t index, bool ignore, bool hierarchy)
 {
     int32_t root = index;
-    for (size_t visited = 0; index >= 0 && visited < engine->entities.count; visited++) {
-        eng_entity_t *entity = &engine->entities.data[index];
+    size_t count = eng_entity_count(engine);
+    for (size_t visited = 0; index >= 0 && visited < count; visited++) {
+        eng_entity_t *entity = eng_entity_at(engine, index);
         if (ignore) entity->moveable_flags |= CK_3DENTITY_IGNOREANIMATION;
         else entity->moveable_flags &= ~CK_3DENTITY_IGNOREANIMATION;
         if (!hierarchy) break;
         if (entity->first_child >= 0) index = entity->first_child;
         else {
-            while (index != root && engine->entities.data[index].next_sibling < 0) index = engine->entities.data[index].parent;
+            while (index != root && eng_entity_const_at(engine, index)->next_sibling < 0) index = eng_entity_const_at(engine, index)->parent;
             if (index == root) break;
-            index = engine->entities.data[index].next_sibling;
+            index = eng_entity_const_at(engine, index)->next_sibling;
         }
     }
 }
@@ -305,22 +403,25 @@ void eng_entity_transform_vector(nmo_engine_t *engine, int32_t index, eng_vector
 
 void eng_entities_save_last_frame(nmo_engine_t *engine)
 {
-    for (size_t i = 0; i < engine->entities.count; i++) {
-        eng_entity_t *entity = &engine->entities.data[i];
+    size_t count = eng_entity_count(engine);
+    for (size_t i = 0; i < count; i++) {
+        const eng_entity_t *entity = eng_entity_const_at(engine, (int32_t)i);
+        eng_entity_render_t *render = eng_entity_render_at(engine, (int32_t)i);
         bool enabled = !entity->destroyed && (entity->entity_flags & CK_3DENTITY_UPDATELASTFRAME);
-        if (entity->has_last_frame != enabled) {
-            entity->has_last_frame = enabled;
+        if (render->has_last_frame != enabled) {
+            render->has_last_frame = enabled;
         }
-        if (enabled && memcmp(&entity->last_frame, &entity->world, sizeof(entity->world)) != 0) {
-            entity->last_frame = entity->world;
+        if (enabled && memcmp(&render->last_frame, &entity->world, sizeof(entity->world)) != 0) {
+            render->last_frame = entity->world;
         }
     }
 }
 
 const eng_matrix_t *eng_entity_last_frame_matrix(nmo_engine_t *engine, int32_t index)
 {
-    const eng_entity_t *entity = eng_entity_at(engine, index);
-    return entity->has_last_frame && (entity->entity_flags & CK_3DENTITY_UPDATELASTFRAME) != 0 ? &entity->last_frame
+    const eng_entity_t *entity = eng_entity_const_at(engine, index);
+    const eng_entity_render_t *render = eng_entity_render_const_at(engine, index);
+    return render->has_last_frame && (entity->entity_flags & CK_3DENTITY_UPDATELASTFRAME) != 0 ? &render->last_frame
                                                                                                : &entity->world;
 }
 
@@ -735,10 +836,10 @@ bool eng_entity_world_box(nmo_engine_t *engine, int32_t index, eng_vector_t *min
 void eng_entity_set_user_box(nmo_engine_t *engine, int32_t index, const eng_vector_t *min,
     const eng_vector_t *max, bool local)
 {
-    if (index < 0 || (size_t)index >= engine->entities.count) {
+    if (index < 0 || (size_t)index >= eng_entity_count(engine)) {
         return;
     }
-    eng_entity_t *entity = &engine->entities.data[index];
+    eng_entity_t *entity = eng_entity_at(engine, index);
     if (min == NULL) {
         entity->user_box = false;
         return;
@@ -757,7 +858,7 @@ void eng_entity_set_user_box(nmo_engine_t *engine, int32_t index, const eng_vect
 bool eng_entity_hierarchical_box(nmo_engine_t *engine, int32_t root, eng_vector_t *min,
     eng_vector_t *max)
 {
-    if (root < 0 || (size_t)root >= engine->entities.count || engine->entities.data[root].destroyed) return false;
+    if (root < 0 || (size_t)root >= eng_entity_count(engine) || eng_entity_const_at(engine, root)->destroyed) return false;
     bool valid = false;
     for (int32_t index = root; ; ) {
         eng_vector_t low, high;
@@ -768,23 +869,24 @@ bool eng_entity_hierarchical_box(nmo_engine_t *engine, int32_t root, eng_vector_
                 *max = (eng_vector_t){fmaxf(max->x,high.x),fmaxf(max->y,high.y),fmaxf(max->z,high.z)};
             }
         }
-        if (engine->entities.data[index].first_child >= 0) index = engine->entities.data[index].first_child;
+        const eng_entity_t *cur = eng_entity_const_at(engine, index);
+        if (cur->first_child >= 0) index = cur->first_child;
         else {
-            while (index != root && engine->entities.data[index].next_sibling < 0) index = engine->entities.data[index].parent;
+            while (index != root && eng_entity_const_at(engine, index)->next_sibling < 0) index = eng_entity_const_at(engine, index)->parent;
             if (index == root) break;
-            index = engine->entities.data[index].next_sibling;
+            index = eng_entity_const_at(engine, index)->next_sibling;
         }
     }
     return valid;
 }
 
 /* The mark ComputeBoxVisibility's answer leaves (none for a part in view); whether any is in view */
-static bool eng_frustum_mark(eng_entity_t *entity, int visibility)
+static bool eng_frustum_mark(eng_entity_render_t *render, int visibility)
 {
     if (visibility == 2) {
-        entity->frustum |= ENG_FRUSTUM_INSIDE;
+        render->frustum |= ENG_FRUSTUM_INSIDE;
     } else if (visibility == 0) {
-        entity->frustum |= ENG_FRUSTUM_OUTSIDE; /* SetAsOutsideFrustum leaves the inside bit */
+        render->frustum |= ENG_FRUSTUM_OUTSIDE; /* SetAsOutsideFrustum leaves the inside bit */
     }
     return visibility != 0;
 }
@@ -799,14 +901,16 @@ static nmo_rect_t eng_viewport_rect(const nmo_rect_t *n, const int32_t viewport[
 bool eng_entity_in_view_frustum(nmo_engine_t *engine, int32_t index,
     const eng_matrix_t *view_projection, const int32_t viewport[4], bool update)
 {
-    if (index < 0 || (size_t)index >= engine->entities.count || engine->entities.data[index].destroyed) {
+    if (index < 0 || (size_t)index >= eng_entity_count(engine) || eng_entity_const_at(engine, index)->destroyed) {
         return false;
     }
+    const eng_entity_t *entity = eng_entity_const_at(engine, index);
+    eng_entity_render_t *render = eng_entity_render_at(engine, index);
     if (update) {
-        engine->entities.data[index].render_extents = (nmo_rect_t){1e8f, 1e8f, -1e8f, -1e8f};
+        render->render_extents = (nmo_rect_t){1e8f, 1e8f, -1e8f, -1e8f};
     }
     eng_matrix_t matrix;
-    eng_matrix_multiply4(&matrix, view_projection, &engine->entities.data[index].world);
+    eng_matrix_multiply4(&matrix, view_projection, &entity->world);
     int visibility;
     nmo_rect_t screen = {0, 0, 0, 0};
     nmo_rect_t *extents = update ? &screen : NULL;
@@ -814,10 +918,9 @@ bool eng_entity_in_view_frustum(nmo_engine_t *engine, int32_t index,
     const nmo_mesh_state_t *mesh = eng_entity_mesh(engine, index, NULL, &runtime);
     eng_vector_t min, max;
     bool own_box = false;
-    if (engine->entities.data[index].user_box) {
-        visibility = eng_box_visibility(&matrix, &engine->entities.data[index].user_min,
-                                        &engine->entities.data[index].user_max, extents);
-    } else if ((own_box = eng_object_kinds_local_box(engine, engine->entities.data[index].id, &min, &max)) ||
+    if (entity->user_box) {
+        visibility = eng_box_visibility(&matrix, &entity->user_min, &entity->user_max, extents);
+    } else if ((own_box = eng_object_kinds_local_box(engine, entity->id, &min, &max)) ||
                mesh != NULL) {
         if (mesh != NULL && mesh->vertex_count == 0 && !own_box) {
             return false;
@@ -833,41 +936,42 @@ bool eng_entity_in_view_frustum(nmo_engine_t *engine, int32_t index,
             const double d = fabs(w);
             const nmo_rect_t n = {(float)(x / d * .5 + .5), (float)(y / d * -.5 + .5), 0, 0};
             nmo_rect_t pixel = eng_viewport_rect(&n, viewport);
-            engine->entities.data[index].render_extents = (nmo_rect_t){pixel.left, pixel.top, pixel.left + 1.0f,
-                                                                         pixel.top + 1.0f};
+            render->render_extents = (nmo_rect_t){pixel.left, pixel.top, pixel.left + 1.0f,
+                                                  pixel.top + 1.0f};
         }
         extents = NULL;
     }
     if (visibility != 0 && extents != NULL && viewport != NULL) {
-        engine->entities.data[index].render_extents = eng_viewport_rect(&screen, viewport);
+        render->render_extents = eng_viewport_rect(&screen, viewport);
     }
-    return eng_frustum_mark(&engine->entities.data[index], visibility);
+    return eng_frustum_mark(render, visibility);
 }
 
 bool eng_entity_in_view_frustum_hierarchic(nmo_engine_t *engine, int32_t index,
     const eng_matrix_t *view_projection)
 {
-    if (index < 0 || (size_t)index >= engine->entities.count || engine->entities.data[index].destroyed) {
+    if (index < 0 || (size_t)index >= eng_entity_count(engine) || eng_entity_const_at(engine, index)->destroyed) {
         return false;
     }
-    engine->entities.data[index].frustum = 0; /* SetAsPotentiallyVisible */
+    eng_entity_render_t *render = eng_entity_render_at(engine, index);
+    render->frustum = 0; /* SetAsPotentiallyVisible */
     eng_vector_t min, max;
     int visibility = eng_entity_hierarchical_box(engine, index, &min, &max)
                          ? eng_box_visibility(view_projection, &min, &max, NULL)
                          : 1;
-    return eng_frustum_mark(&engine->entities.data[index], visibility);
+    return eng_frustum_mark(render, visibility);
 }
 
 bool eng_entity_all_inside_frustum(const nmo_engine_t *engine, int32_t index)
 {
-    return index >= 0 && (size_t)index < engine->entities.count &&
-           (engine->entities.data[index].frustum & ENG_FRUSTUM_INSIDE) != 0;
+    return index >= 0 && (size_t)index < eng_entity_count(engine) &&
+           (eng_entity_render_const_at(engine, index)->frustum & ENG_FRUSTUM_INSIDE) != 0;
 }
 
 bool eng_entity_all_outside_frustum(const nmo_engine_t *engine, int32_t index)
 {
-    return index >= 0 && (size_t)index < engine->entities.count &&
-           (engine->entities.data[index].frustum & ENG_FRUSTUM_OUTSIDE) != 0;
+    return index >= 0 && (size_t)index < eng_entity_count(engine) &&
+           (eng_entity_render_const_at(engine, index)->frustum & ENG_FRUSTUM_OUTSIDE) != 0;
 }
 
 
@@ -939,15 +1043,15 @@ void eng_entity_pre_delete(nmo_engine_t *engine, nmo_object_id_t id)
 
 size_t nmo_engine_entity_count(const nmo_engine_t *engine)
 {
-    return engine != NULL ? engine->entities.count : 0;
+    return engine != NULL ? eng_entity_count(engine) : 0;
 }
 
 nmo_object_id_t nmo_engine_entity_id(const nmo_engine_t *engine, size_t index)
 {
-    if (engine == NULL || index >= engine->entities.count || engine->entities.data[index].destroyed) {
+    if (engine == NULL || index >= eng_entity_count(engine) || eng_entity_const_at(engine, (int32_t)index)->destroyed) {
         return 0;
     }
-    return engine->entities.data[index].id;
+    return eng_entity_const_at(engine, (int32_t)index)->id;
 }
 
 bool nmo_engine_entity_handle(const nmo_engine_t *engine, nmo_object_id_t id,
@@ -981,7 +1085,7 @@ bool nmo_engine_entity_world_matrix(const nmo_engine_t *engine, nmo_object_id_t 
     if (index < 0) {
         return false;
     }
-    memcpy(out_matrix, engine->entities.data[index].world.m, 16 * sizeof(float));
+    memcpy(out_matrix, eng_entity_const_at(engine, index)->world.m, 16 * sizeof(float));
     return true;
 }
 
@@ -992,31 +1096,31 @@ bool nmo_engine_entity_local_matrix(const nmo_engine_t *engine, nmo_object_id_t 
     if (index < 0) {
         return false;
     }
-    memcpy(out_matrix, engine->entities.data[index].local.m, 16 * sizeof(float));
+    memcpy(out_matrix, eng_entity_const_at(engine, index)->local.m, 16 * sizeof(float));
     return true;
 }
 
 nmo_object_id_t nmo_engine_entity_parent(const nmo_engine_t *engine, nmo_object_id_t entity_id)
 {
     int32_t index = engine != NULL ? eng_entity_index(engine, entity_id) : -1;
-    int32_t parent = index >= 0 ? engine->entities.data[index].parent : -1;
-    return parent >= 0 ? engine->entities.data[parent].id : 0;
+    int32_t parent = index >= 0 ? eng_entity_const_at(engine, index)->parent : -1;
+    return parent >= 0 ? eng_entity_const_at(engine, parent)->id : 0;
 }
 
 nmo_object_id_t nmo_engine_entity_first_child(const nmo_engine_t *engine,
                                               nmo_object_id_t entity_id)
 {
     int32_t index = engine != NULL ? eng_entity_index(engine, entity_id) : -1;
-    int32_t child = index >= 0 ? engine->entities.data[index].first_child : -1;
-    return child >= 0 ? engine->entities.data[child].id : 0;
+    int32_t child = index >= 0 ? eng_entity_const_at(engine, index)->first_child : -1;
+    return child >= 0 ? eng_entity_const_at(engine, child)->id : 0;
 }
 
 nmo_object_id_t nmo_engine_entity_next_sibling(const nmo_engine_t *engine,
                                                nmo_object_id_t entity_id)
 {
     int32_t index = engine != NULL ? eng_entity_index(engine, entity_id) : -1;
-    int32_t sibling = index >= 0 ? engine->entities.data[index].next_sibling : -1;
-    return sibling >= 0 ? engine->entities.data[sibling].id : 0;
+    int32_t sibling = index >= 0 ? eng_entity_const_at(engine, index)->next_sibling : -1;
+    return sibling >= 0 ? eng_entity_const_at(engine, sibling)->id : 0;
 }
 
 nmo_status_t nmo_engine_set_entity_world_matrix(nmo_engine_t *engine, nmo_object_id_t entity_id,
@@ -1041,5 +1145,6 @@ nmo_status_t nmo_engine_set_entity_world_matrix(nmo_engine_t *engine, nmo_object
 const eng_manager_desc_t eng_entities_desc = {
     .name = "entities",
     .slot = ENG_MANAGER_SLOT_ENTITIES,
+    .init = entities_init,
     .destroy = free_entities,
 };

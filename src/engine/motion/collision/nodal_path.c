@@ -517,7 +517,7 @@ nmo_object_id_t nmo_engine_nodal_driver(nmo_engine_t *engine, nmo_object_id_t se
             return 0;
         }
     }
-    nmo_object_id_t carac_id = engine->entities.data[carac].id;
+    nmo_object_id_t carac_id = eng_entity_at(engine, carac)->id;
     eng_vector_t carpos = eng_entity_position(engine, carac, -1);
     carpos.y = 0.0f;
     *position = carpos;

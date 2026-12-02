@@ -86,9 +86,9 @@ bool nmo_engine_mesh_raycast(nmo_engine_t *engine, nmo_vector_t origin, nmo_vect
         /* The context's 3D objects, then characters, then 3D sprites */
         static const uint32_t classes[3] = {NMO_CID_3DOBJECT, NMO_CID_CHARACTER, NMO_CID_SPRITE3D};
         for (int c = 0; c < 3; c++) {
-            for (size_t i = 0; i < engine->entities.count; i++) {
-                nmo_object_id_t id = engine->entities.data[i].id;
-                if (!engine->entities.data[i].destroyed && id != owner &&
+            for (size_t i = 0; i < eng_entity_count(engine); i++) {
+                nmo_object_id_t id = eng_entity_at(engine, i)->id;
+                if (!eng_entity_at(engine, i)->destroyed && id != owner &&
                     nmo_world_class(engine->world, id) == classes[c]) {
                     ray_test(engine, id, &ray);
                 }
@@ -203,7 +203,7 @@ nmo_status_t nmo_engine_box_raycast(nmo_engine_t *engine, nmo_vector_t origin, n
             continue;
         }
         eng_matrix_t inverse;
-        eng_matrix_inverse(&inverse, &engine->entities.data[entity].world);
+        eng_matrix_inverse(&inverse, &eng_entity_at(engine, entity)->world);
         eng_vector_t local_origin, local_direction, point, normal;
         eng_vector_transform(&local_origin, &inverse, &origin);
         eng_vector_rotate(&local_direction, &inverse, &direction);
@@ -216,7 +216,7 @@ nmo_status_t nmo_engine_box_raycast(nmo_engine_t *engine, nmo_vector_t origin, n
             return NMO_OK;
         }
         eng_vector_t world;
-        eng_vector_transform(&world, &engine->entities.data[entity].world, &point);
+        eng_vector_transform(&world, &eng_entity_at(engine, entity)->world, &point);
         eng_vector_t delta = {world.x - origin.x, world.y - origin.y, world.z - origin.z};
         float d = delta.x * delta.x + delta.y * delta.y + delta.z * delta.z;
         if (d < nearest) {
@@ -228,7 +228,7 @@ nmo_status_t nmo_engine_box_raycast(nmo_engine_t *engine, nmo_vector_t origin, n
     }
     if (found >= 0 && nearest < depth * depth) {
         *out = (nmo_engine_ray_point_t){
-            .object = engine->entities.data[found].id,
+            .object = eng_entity_at(engine, found)->id,
             .point = found_point, .normal = found_normal, .distance = sqrtf(nearest),
         };
     }
@@ -348,7 +348,7 @@ static bool object_between(nmo_engine_t *engine, int32_t entity, int32_t precisi
     eng_vector_t local_from, local_to;
     eng_entity_inverse_transform(engine, entity, &local_from, from, -1);
     eng_entity_inverse_transform(engine, entity, &local_to, to, -1);
-    nmo_object_id_t mesh_id = nmo_engine_entity_mesh_id(engine, engine->entities.data[entity].id);
+    nmo_object_id_t mesh_id = nmo_engine_entity_mesh_id(engine, eng_entity_at(engine, entity)->id);
     nmo_engine_mesh_t mesh;
     if (mesh_id == 0 || !nmo_engine_mesh(engine, mesh_id, &mesh)) {
         return false; /* no mesh: the next obstacle */
@@ -375,8 +375,8 @@ nmo_object_id_t nmo_engine_object_between(nmo_engine_t *engine, nmo_object_id_t 
     eng_vector_t to = e2 >= 0 ? eng_entity_position(engine, e2, -1) : (eng_vector_t){0, 0, 0};
     if (only_obstacles) {
         int32_t attribute = eng_collision_fixed_attribute(engine);
-        for (size_t a = 0; attribute >= 0 && a < engine->attributes.values.count; a++) {
-            const eng_attribute_t *holder = &engine->attributes.values.data[a];
+        eng_attr_iter_t it = eng_attr_iter_init(engine);
+        for (const eng_attribute_t *holder; attribute >= 0 && (holder = eng_attr_iter_next(&it)) != NULL;) {
             if (holder->type != attribute || !eng_in_scene(engine, holder->object) ||
                 holder->object == first || holder->object == second) {
                 continue;
@@ -387,8 +387,8 @@ nmo_object_id_t nmo_engine_object_between(nmo_engine_t *engine, nmo_object_id_t 
             }
         }
     } else {
-        for (size_t e = 0; e < engine->entities.count; e++) {
-            const eng_entity_t *entity = &engine->entities.data[e];
+        for (size_t e = 0; e < eng_entity_count(engine); e++) {
+            const eng_entity_t *entity = eng_entity_at(engine, e);
             if (entity->destroyed || entity->id == first || entity->id == second ||
                 !eng_is_child_class(engine, eng_object_class(engine, entity->id), NMO_CID_3DOBJECT)) {
                 continue;

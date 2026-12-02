@@ -75,9 +75,9 @@ void eng_floor_shadow_place(nmo_engine_t *engine, eng_floor_shadow_t *shadow, nm
     }
     eng_vector_t min, max, wmin, wmax;
     eng_entity_local_box(engine, entity, &min, &max);
-    eng_vector_t axis = {engine->entities.data[entity].world.m[0][0],
-                         engine->entities.data[entity].world.m[0][1],
-                         engine->entities.data[entity].world.m[0][2]};
+    eng_vector_t axis = {eng_entity_at(engine, entity)->world.m[0][0],
+                         eng_entity_at(engine, entity)->world.m[0][1],
+                         eng_entity_at(engine, entity)->world.m[0][2]};
     float width = (max.x - min.x) * nmo_vector_magnitude(&axis);
     if (zoom == 0.0f || width == 0.0f) {
         return;
@@ -91,10 +91,10 @@ void eng_floor_shadow_place(nmo_engine_t *engine, eng_floor_shadow_t *shadow, nm
     eng_vector_t positions[ENG_SHADOW_FLOORS], scales[ENG_SHADOW_FLOORS];
     int32_t count = 0;
     int32_t type = eng_floor_attribute(engine);
-    for (size_t i = 0; type >= 0 && i < engine->attributes.values.count; i++) {
-        const eng_attribute_t *attribute = &engine->attributes.values.data[i];
+    eng_attr_iter_t it = eng_attr_iter_init(engine);
+    for (const eng_attribute_t *attribute; type >= 0 && (attribute = eng_attr_iter_next(&it)) != NULL;) {
         int32_t floor = attribute->type == type ? eng_entity_index(engine, attribute->object) : -1;
-        if (floor < 0 || engine->entities.data[floor].destroyed ||
+        if (floor < 0 || eng_entity_at(engine, floor)->destroyed ||
             !nmo_engine_object_is_visible(engine, attribute->object) || eng_entity_all_outside_frustum(engine, floor)) {
             continue;
         }

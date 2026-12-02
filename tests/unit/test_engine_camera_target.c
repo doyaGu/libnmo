@@ -49,7 +49,7 @@ static void ready(target_fixture_t *g)
 
 static uint32_t flags(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    int32_t index = eng_entity_index(engine,id); return index >= 0 ? engine->entities.data[index].entity_flags : 0;
+    int32_t index = eng_entity_index(engine,id); return index >= 0 ? eng_entity_at(engine, index)->entity_flags : 0;
 }
 
 static void direction(target_fixture_t *g, eng_vector_t expected)
@@ -88,7 +88,7 @@ TEST(engine_camera_target, clearing_a_file_target_stays_cleared_and_repeating_th
     target_fixture_t g; begin(&g,true); ready(&g);
     ASSERT_TRUE(eng_set_camera_target(g.f.engine,g.camera,0)); ASSERT_EQ(0u,eng_camera_target(g.f.engine,g.camera));
     ASSERT_TRUE(eng_set_camera_target(g.f.engine,g.camera,g.first));
-    g.f.engine->entities.data[eng_entity_index(g.f.engine,g.first)].entity_flags = CK_3DENTITY_FRAME;
+    eng_entity_at(g.f.engine, eng_entity_index(g.f.engine,g.first))->entity_flags = CK_3DENTITY_FRAME;
     ASSERT_TRUE(eng_set_camera_target(g.f.engine,g.camera,g.first)); ASSERT_EQ(CK_3DENTITY_FRAME,flags(g.f.engine,g.first));
     fixture_end(&g.f);
 }
@@ -217,8 +217,8 @@ TEST(engine_camera_target, copies_without_target_dependencies_share_the_live_tar
 TEST(engine_camera_target, cleared_runtime_targets_are_not_resurrected_by_copying_or_used_as_dependencies)
 {
     target_fixture_t g; begin(&g,true); ready(&g); ASSERT_TRUE(eng_set_camera_target(g.f.engine,g.camera,0));
-    size_t before = g.f.engine->entities.count; nmo_object_id_t copy = 0; ASSERT_EQ(NMO_OK,nmo_engine_copy_objects(g.f.engine,&g.camera,1,false,&copy));
-    ASSERT_EQ(before+1,g.f.engine->entities.count); ASSERT_EQ(0u,eng_camera_target(g.f.engine,copy)); fixture_end(&g.f);
+    size_t before = eng_entity_count(g.f.engine); nmo_object_id_t copy = 0; ASSERT_EQ(NMO_OK,nmo_engine_copy_objects(g.f.engine,&g.camera,1,false,&copy));
+    ASSERT_EQ(before+1,eng_entity_count(g.f.engine)); ASSERT_EQ(0u,eng_camera_target(g.f.engine,copy)); fixture_end(&g.f);
 }
 
 TEST(engine_camera_target, custom_delete_dependencies_use_the_runtime_target_and_leave_the_file_target_alive)

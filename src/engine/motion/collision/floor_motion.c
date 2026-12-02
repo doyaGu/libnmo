@@ -254,7 +254,7 @@ static int keep_on_floor_point(nmo_engine_t *engine, int32_t entity, const nmo_e
            (the DLL's flag test is always true) */
         if (in->keep_in) {
             eng_vector_t newpos = v3((min.x + max.x) * 0.5f, min.y, (min.z + max.z) * 0.5f);
-            eng_matrix_t world = engine->entities.data[entity].world;
+            eng_matrix_t world = eng_entity_at(engine, entity)->world;
             eng_matrix_t last = *eng_entity_last_frame_matrix(engine, entity);
             eng_entity_set_world_matrix(engine, entity, &last, false);
             eng_vector_t lmin, lmax;
@@ -334,7 +334,7 @@ static int keep_on_floor_box(nmo_engine_t *engine, int32_t entity, const nmo_eng
 {
     eng_vector_t min, max, pts[8];
     eng_collision_local_bounding_box(engine, entity, &min, &max);
-    box_corners(min, max, &engine->entities.data[entity].world, pts);
+    box_corners(min, max, &eng_entity_at(engine, entity)->world, pts);
     int off = 0, floorn = CKFLOOR_NOFLOOR;
     bool up = false;
     float distmin = -1000000000.0f;
@@ -591,8 +591,8 @@ void nmo_engine_floor_declare(nmo_engine_t *engine, const char *key,
     if (engine == NULL || key == NULL || settings == NULL) {
         return;
     }
-    for (size_t i = 0; i < engine->entities.count; i++) {
-        const eng_entity_t *entity = &engine->entities.data[i];
+    for (size_t i = 0; i < eng_entity_count(engine); i++) {
+        const eng_entity_t *entity = eng_entity_at(engine, i);
         const char *name = entity->destroyed ? NULL : nmo_engine_object_name(engine, entity->id);
         if (name != NULL && strstr(name, key) != NULL) {
             eng_floor_add(engine, entity->id, settings);
@@ -687,7 +687,7 @@ void nmo_engine_floor_track_last_frame(nmo_engine_t *engine, nmo_object_id_t id)
 {
     int32_t entity = engine != NULL ? eng_entity_index(engine, id) : -1;
     if (entity >= 0) {
-        engine->entities.data[entity].entity_flags |= CK_3DENTITY_UPDATELASTFRAME;
+        eng_entity_at(engine, entity)->entity_flags |= CK_3DENTITY_UPDATELASTFRAME;
     }
 }
 

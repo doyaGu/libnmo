@@ -681,7 +681,7 @@ nmo_status_t eng_qop_get_render_extents(nmo_engine_t *engine, eng_param_t *src1,
     if (index < 0) {
         return NMO_OK;
     }
-    const nmo_rect_t *r = &engine->entities.data[index].render_extents;
+    const nmo_rect_t *r = &eng_entity_render_const_at(engine, index)->render_extents;
     const float rect[4] = {r->left, r->top, r->right, r->bottom};
     return write_floats(engine, out, rect, 4u);
 }

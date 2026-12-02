@@ -370,7 +370,8 @@ static nmo_status_t load_file(nmo_engine_t *engine, const char *name, file_place
     }
 
     size_t first_node = engine->nodes.count;
-    size_t first_object = engine->objects.count;
+    uint32_t first_object = 0;
+    (void)eng_beobjects_slice(engine, &first_object);
     int32_t module = -1;
     nmo_status_t status = module_load(engine, path, &module);
     if (status == NMO_OK) {
@@ -383,8 +384,10 @@ static nmo_status_t load_file(nmo_engine_t *engine, const char *name, file_place
     }
 
     /* A loaded object is in no scene until it is added to one */
-    for (size_t o = first_object; o < engine->objects.count; o++) {
-        engine->objects.data[o].active = false;
+    uint32_t object_count = 0;
+    eng_object_t *objects = eng_beobjects_slice(engine, &object_count);
+    for (uint32_t o = first_object; o < object_count; o++) {
+        objects[o].active = false;
     }
     if (dynamic) {
         int32_t count = nmo_engine_loaded_object_count(engine, module);

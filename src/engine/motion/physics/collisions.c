@@ -1054,7 +1054,7 @@ int nmo_engine_physics_create_body(nmo_engine_block_t *b, nmo_engine_physics_obj
             ext->apply_impulse == NULL && known_core_center(object)) {
             /* Physicalize samples the entity before any subsequent scene edits.
              * WakeUp only queues a revival before this frame's simulation. */
-            remember_initial_fallback_pose(object, &engine->entities.data[entity].world, engine->frame);
+            remember_initial_fallback_pose(object, &eng_entity_at(engine, entity)->world, engine->frame);
         }
         nmo_status_t status = provider->create_object(provider->user_data, &object->desc, &object->handle);
         if (status != NMO_OK) {
@@ -1220,7 +1220,7 @@ static void dispatch_impulse(nmo_engine_t *engine, const nmo_engine_physics_prov
             /* A creation pose or current publication outranks scene edits.
              * A missing publication after a step may hide movement. */
             const bool fresh = object->has_fallback_pose && object->fallback_pose_frame == engine->frame;
-            const eng_matrix_t *pose = fresh ? &object->fallback_pose : &engine->entities.data[entity].world;
+            const eng_matrix_t *pose = fresh ? &object->fallback_pose : &eng_entity_at(engine, entity)->world;
             known_core_point_world(pose, inputs->position, object->desc.shift_mass_center, at);
         }
     }

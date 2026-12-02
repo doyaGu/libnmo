@@ -23,9 +23,9 @@ typedef struct hierarchy_pair {
 static size_t child_count(const nmo_engine_t *engine, int32_t entity)
 {
     size_t count = 0;
-    for (int32_t child = engine->entities.data[entity].first_child; child >= 0;
-         child = engine->entities.data[child].next_sibling)
-        if (++count > engine->entities.count) return SIZE_MAX;
+    for (int32_t child = eng_entity_at(engine, entity)->first_child; child >= 0;
+         child = eng_entity_at(engine, child)->next_sibling)
+        if (++count > eng_entity_count(engine)) return SIZE_MAX;
     return count;
 }
 
@@ -47,8 +47,8 @@ static bool same_hierarchy(nmo_engine_t *engine, nmo_object_id_t first, nmo_obje
                 result = false;
                 done = true;
             } else {
-                pair->child = engine->entities.data[pair->first].first_child;
-                pair->candidate = engine->entities.data[pair->second].first_child;
+                pair->child = eng_entity_at(engine, pair->first)->first_child;
+                pair->candidate = eng_entity_at(engine, pair->second)->first_child;
                 pair->entered = true;
             }
         }
@@ -61,14 +61,14 @@ static bool same_hierarchy(nmo_engine_t *engine, nmo_object_id_t first, nmo_obje
             if (stack.count == 0) break;
             pair = &stack.data[stack.count - 1];
             if (result) {
-                pair->child = engine->entities.data[pair->child].next_sibling;
-                pair->candidate = engine->entities.data[pair->second]
+                pair->child = eng_entity_at(engine, pair->child)->next_sibling;
+                pair->candidate = (*eng_entity_at(engine, pair->second))
                                       .first_child; /* Original DLL permits reusing a matching subtree. */
             } else
-                pair->candidate = engine->entities.data[pair->candidate].next_sibling;
+                pair->candidate = eng_entity_at(engine, pair->candidate)->next_sibling;
         } else {
             hierarchy_pair_t next = {.first = pair->child, .second = pair->candidate};
-            if (stack.count >= engine->entities.count || !ENG_VEC_PUSH(stack, slot)) {
+            if (stack.count >= eng_entity_count(engine) || !ENG_VEC_PUSH(stack, slot)) {
                 result = false;
                 break;
             }

@@ -157,7 +157,7 @@ static void lod_pre_render(nmo_engine_t *engine, nmo_object_id_t entity, int32_t
         return;
     }
     float dx = max.x - min.x, dy = max.y - min.y, dz = max.z - min.z, square = dx * dx + dy * dy + dz * dz;
-    const eng_matrix_t *cam = &engine->entities.data[camera].world, *at = &engine->entities.data[index].world;
+    const eng_matrix_t *cam = &eng_entity_at(engine, camera)->world, *at = &eng_entity_at(engine, index)->world;
     float z = cam->m[2][0] * (at->m[3][0] - cam->m[3][0]) + cam->m[2][1] * (at->m[3][1] - cam->m[3][1]) +
               cam->m[2][2] * (at->m[3][2] - cam->m[3][2]);
     float width = 2.0f * tanf(0.5f * fov), inv_width2 = 1.0f / (width * width);
@@ -251,8 +251,8 @@ static void lod_attach_all(nmo_engine_t *engine, lod_state_t *lod, bool on)
         lod->entities.count = 0;
         return;
     }
-    for (size_t i = 0; type >= 0 && i < engine->attributes.values.count; i++) {
-        const eng_attribute_t *attribute = &engine->attributes.values.data[i];
+    eng_attr_iter_t it = eng_attr_iter_init(engine);
+    for (const eng_attribute_t *attribute; type >= 0 && (attribute = eng_attr_iter_next(&it)) != NULL;) {
         if (attribute->type == type && eng_entity_index(engine, attribute->object) >= 0) {
             lod_attach(engine, lod, attribute->object, true);
         }

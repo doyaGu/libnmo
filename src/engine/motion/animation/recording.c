@@ -239,7 +239,7 @@ void nmo_engine_block_sample_animation_recording(nmo_engine_block_t *b, nmo_obje
             if (index < 0 || entries[i].animation == 0) {
                 continue;
             }
-            const eng_matrix_t *local = &engine->entities.data[index].local;
+            const eng_matrix_t *local = &eng_entity_at(engine, index)->local;
             eng_matrix_t turn;
             eng_vector_t size = {1.0f, 1.0f, 1.0f};
             eng_matrix_identity(&turn);

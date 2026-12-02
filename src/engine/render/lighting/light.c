@@ -59,12 +59,12 @@ bool eng_set_light_target(nmo_engine_t *engine, nmo_object_id_t id, nmo_object_i
     nmo_object_id_t current = eng_light_target(engine, id);
     int32_t old = current != 0 ? eng_entity_index(engine, current) : -1;
     if (old >= 0) {
-        uint32_t *flags = &engine->entities.data[old].entity_flags;
+        uint32_t *flags = &eng_entity_at(engine, old)->entity_flags;
         *flags = (*flags & ~(uint32_t)CK_3DENTITY_TARGETLIGHT) | CK_3DENTITY_FRAME;
     }
     int32_t index = target != 0 ? eng_entity_index(engine, target) : -1;
     if (index >= 0) {
-        uint32_t *flags = &engine->entities.data[index].entity_flags;
+        uint32_t *flags = &eng_entity_at(engine, index)->entity_flags;
         *flags = (*flags | CK_3DENTITY_TARGETLIGHT) & ~(uint32_t)CK_3DENTITY_FRAME;
     }
     store_target(engine, id, index >= 0 ? target : 0);
@@ -141,8 +141,8 @@ void eng_frame_lights(nmo_engine_t *engine)
     eng_lights_t *lights = lights_state(engine);
     if (lights == NULL) return;
     lights->frame_lights.count = 0;
-    for (size_t i = 0; i < engine->entities.count; i++) {
-        const eng_entity_t *entity = &engine->entities.data[i];
+    for (size_t i = 0; i < eng_entity_count(engine); i++) {
+        const eng_entity_t *entity = eng_entity_at(engine, i);
         if (entity->destroyed || !eng_in_scene(engine, entity->id) ||
             eng_hidden_by_parent(engine, entity) ||
             (eng_object_flags(engine, entity->id) & OBJECT_VISIBLE) == 0) {
@@ -154,7 +154,7 @@ void eng_frame_lights(nmo_engine_t *engine)
             !ENG_RUNTIME_PUSH(engine, lights->frame_lights, out)) {
             continue;
         }
-        entity = &engine->entities.data[i];
+        entity = eng_entity_at(engine, i);
         const nmo_light_data_t *data = &light->light_data;
         out->id = entity->id;
         out->type = (int32_t)data->type;

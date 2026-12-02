@@ -694,7 +694,7 @@ TEST(engine_messages, scriptless_beobjects_own_their_listener_counts_and_message
                                                     CKPGUID_INT, "Owned", &value));
     fixture_commit(&f, NULL);
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
-    ASSERT_EQ(-1, eng_map_get(&f.engine->object_map, table));
+    ASSERT_NULL(eng_beobject_find(f.engine, table));
     nmo_engine_block_t observer = {.engine = f.engine};
     nmo_engine_block_set_waiting_for_messages(&observer, table, true);
     nmo_engine_block_set_waiting_for_messages(&observer, table, true);

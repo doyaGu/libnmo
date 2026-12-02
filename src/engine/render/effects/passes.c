@@ -37,7 +37,7 @@ bool nmo_engine_queue_texture_view(nmo_engine_t *engine, nmo_object_id_t target,
     eng_matrix_t eye;
     eng_matrix_identity(&eye);
     if (index >= 0) {
-        eye = engine->entities.data[index].world;
+        eye = eng_entity_at(engine, index)->world;
     }
     if (view->cube_faces && nmo_engine_texture_cube_map(engine, target)) {
         if (!view->explicit_camera) {
@@ -125,8 +125,8 @@ static visuals_caster_t *shadow_caster(nmo_engine_t *engine, blk_t *b)
 static void shadow_caster_remove(nmo_engine_t *engine, const visuals_caster_t *caster)
 {
     int32_t type = eng_visuals_attribute_type_named(engine, "Shadow Caster Receiver");
-    for (size_t i = 0; type >= 0 && i < engine->attributes.values.count; i++) {
-        const eng_attribute_t *attribute = &engine->attributes.values.data[i];
+    eng_attr_iter_t it = eng_attr_iter_init(engine);
+    for (const eng_attribute_t *attribute; type >= 0 && (attribute = eng_attr_iter_next(&it)) != NULL;) {
         eng_mesh_handle_t *copy = attribute->type == type
             ? eng_mesh_handle(engine, nmo_engine_entity_mesh_id(engine, attribute->object)) : NULL;
         int32_t channel = copy != NULL ? eng_mesh_channel(copy, caster->material) : -1;
@@ -182,8 +182,9 @@ void nmo_engine_block_update_projected_shadow(nmo_engine_block_t *b, nmo_object_
     }
     int32_t type = eng_visuals_attribute_type_named(engine, "Shadow Caster Receiver");
     size_t receivers = 0;
-    for (size_t i = 0; type >= 0 && i < engine->attributes.values.count; i++) {
-        receivers += engine->attributes.values.data[i].type == type;
+    eng_attr_iter_t it = eng_attr_iter_init(engine);
+    for (const eng_attribute_t *attribute; type >= 0 && (attribute = eng_attr_iter_next(&it)) != NULL;) {
+        receivers += attribute->type == type;
     }
     if (receivers == 0) {
         return;
@@ -207,7 +208,7 @@ void nmo_engine_block_update_projected_shadow(nmo_engine_block_t *b, nmo_object_
     eng_vector_t bmin = {0.0f, 0.0f, 0.0f}, bmax = {0.0f, 0.0f, 0.0f};
     eng_entity_hierarchical_box(engine, index, &bmin, &bmax);
     eng_vector_t center = vec_xyz((bmin.x + bmax.x) * 0.5f, (bmin.y + bmax.y) * 0.5f, (bmin.z + bmax.z) * 0.5f);
-    const eng_matrix_t *lw = &engine->entities.data[light].world;
+    const eng_matrix_t *lw = &eng_entity_at(engine, light)->world;
     eng_vector_t light_at = vec_xyz(lw->m[3][0], lw->m[3][1], lw->m[3][2]);
     eng_entity_set_position(engine, camera, &light_at, -1, false);
     eng_entity_look_at(engine, camera, &center, -1, false);
@@ -220,7 +221,7 @@ void nmo_engine_block_update_projected_shadow(nmo_engine_block_t *b, nmo_object_
     float delta = (distance - lmin) / (lmax - lmin);
     caster->delta = delta >= 0.0f ? (delta < 1.0f ? delta : 1.0f) : 0.0f;
     eng_matrix_t inverse;
-    eng_matrix_inverse(&inverse, &engine->entities.data[camera].world);
+    eng_matrix_inverse(&inverse, &eng_entity_at(engine, camera)->world);
     float minx = 0.0f, maxx = 0.0f, miny = 0.0f, maxy = 0.0f, minz = 0.0f;
     for (int k = 0; k < 8; k++) {
         eng_vector_t corner = vec_xyz((k & 1) ? bmax.x : bmin.x, (k & 2) ? bmax.y : bmin.y, (k & 4) ? bmax.z : bmin.z), p;
@@ -245,14 +246,14 @@ void nmo_engine_block_update_projected_shadow(nmo_engine_block_t *b, nmo_object_
     bool in_range = caster->render;
 
     /* The receivers: the channel and its UVs from the light */
-    const eng_matrix_t cam = engine->entities.data[camera].world;
+    const eng_matrix_t cam = eng_entity_at(engine, camera)->world;
     eng_matrix_inverse(&inverse, &cam);
     float near_plane = 1.0f, far_plane = 4000.0f;
     eng_camera_planes(engine, caster->camera, &near_plane, &far_plane);
     eng_vector_t bary_cam;
     eng_vector_transform(&bary_cam, &inverse, &barycenter);
-    for (size_t i = 0; i < engine->attributes.values.count; i++) {
-        const eng_attribute_t *attribute = &engine->attributes.values.data[i];
+    it = eng_attr_iter_init(engine);
+    for (const eng_attribute_t *attribute; (attribute = eng_attr_iter_next(&it)) != NULL;) {
         int32_t o = attribute->type == type ? eng_entity_index(engine, attribute->object) : -1;
         eng_mesh_handle_t *copy = o >= 0 ? eng_mesh_handle(engine, nmo_engine_entity_mesh_id(engine, attribute->object)) : NULL;
         nmo_engine_mesh_t mesh;
@@ -261,7 +262,7 @@ void nmo_engine_block_update_projected_shadow(nmo_engine_block_t *b, nmo_object_
         }
         int32_t channel = eng_mesh_channel(copy, caster->material);
         eng_matrix_t to_cam;
-        eng_matrix_multiply(&to_cam, &inverse, &engine->entities.data[o].world);
+        eng_matrix_multiply(&to_cam, &inverse, &eng_entity_at(engine, o)->world);
         bool outside = !in_range;
         if (!outside) { /* !VxIntersect::FrustumOBB, by the box's corners */
             eng_vector_t lmin_box, lmax_box;
@@ -354,20 +355,20 @@ void nmo_engine_block_update_projected_shadow(nmo_engine_block_t *b, nmo_object_
 
 static void shadow_caster_draw(nmo_engine_t *engine, int32_t index)
 {
-    nmo_object_id_t id = engine->entities.data[index].id;
+    nmo_object_id_t id = eng_entity_at(engine, index)->id;
     if (eng_object_visibility(engine, id) & 0x200) { /* IsHierarchicallyHide */
         return;
     }
     nmo_object_id_t mesh = nmo_engine_object_is_visible(engine, id) ? eng_visuals_shown_mesh(engine, id) : 0;
     if (mesh != 0) {
-        nmo_engine_draw_t *draw = eng_render_entity_mesh(engine, id, mesh, &engine->entities.data[index].world, false);
+        nmo_engine_draw_t *draw = eng_render_entity_mesh(engine, id, mesh, &eng_entity_at(engine, index)->world, false);
         if (draw != NULL) {
             draw->blackened = true;
             draw->no_z_test = true;
         }
     }
-    for (int32_t child = engine->entities.data[index].first_child; child >= 0;
-         child = engine->entities.data[child].next_sibling) {
+    for (int32_t child = eng_entity_at(engine, index)->first_child; child >= 0;
+         child = eng_entity_at(engine, child)->next_sibling) {
         shadow_caster_draw(engine, child);
     }
 }
@@ -402,7 +403,7 @@ void eng_visuals_shadow_caster_pass(nmo_engine_t *engine, int32_t node)
         return;
     }
     frame->camera = caster->camera;
-    memcpy(frame->view, engine->entities.data[camera].world.m, sizeof(frame->view));
+    memcpy(frame->view, eng_entity_at(engine, camera)->world.m, sizeof(frame->view));
     frame->orthographic = false;
     eng_camera_fov(engine, caster->camera, &frame->fov);
     eng_camera_planes(engine, caster->camera, &frame->near_plane, &frame->far_plane);

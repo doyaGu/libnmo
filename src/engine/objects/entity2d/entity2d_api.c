@@ -54,7 +54,7 @@ void nmo_engine_entity_set_pickable(nmo_engine_t *engine, nmo_object_id_t id, bo
     if (engine == NULL || id == 0) return;
     int32_t entity = eng_entity_index(engine, id);
     if (entity >= 0) {
-        uint32_t *flags = &engine->entities.data[entity].moveable_flags;
+        uint32_t *flags = &eng_entity_at(engine, entity)->moveable_flags;
         *flags = pickable ? (*flags | VX_MOVEABLE_PICKABLE) : (*flags & ~(uint32_t)VX_MOVEABLE_PICKABLE);
     } else {
         const nmo_2dentity_state_t *entity2d = eng_2d(engine, id);
@@ -130,9 +130,9 @@ static void show_hierarchy(nmo_engine_t *engine, nmo_object_id_t id, int32_t sho
     }
     int32_t entity = eng_entity_index(engine, id);
     if (entity >= 0) {
-        for (int32_t c = engine->entities.data[entity].first_child; c >= 0;
-             c = engine->entities.data[c].next_sibling) {
-            show_hierarchy(engine, engine->entities.data[c].id, show);
+        for (int32_t c = eng_entity_at(engine, entity)->first_child; c >= 0;
+             c = eng_entity_at(engine, c)->next_sibling) {
+            show_hierarchy(engine, eng_entity_at(engine, c)->id, show);
         }
         return;
     }

@@ -90,7 +90,7 @@ static void sky_render(nmo_engine_t *engine, void *state, eng_render_stage_t sta
         int32_t orientation = cube.orientation != 0 ? eng_entity_index(engine, cube.orientation) : -1;
         if (orientation >= 0) {
             /* Use the orientation entity's axes without its scale. */
-            const eng_matrix_t *m = &engine->entities.data[orientation].world;
+            const eng_matrix_t *m = &eng_entity_at(engine, orientation)->world;
             for (int r = 0; r < 3; r++) {
                 float length = sqrtf(m->m[r][0] * m->m[r][0] + m->m[r][1] * m->m[r][1] + m->m[r][2] * m->m[r][2]);
                 for (int c = 0; c < 3; c++) {

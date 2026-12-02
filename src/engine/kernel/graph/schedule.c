@@ -79,11 +79,12 @@ void eng_behavior_activate(nmo_engine_t *engine, int32_t index, bool active, boo
     }
 }
 
-void eng_object_next_frame(nmo_engine_t *engine, int32_t object, int32_t delta)
+void eng_object_next_frame(nmo_engine_t *engine, nmo_object_id_t id, int32_t delta)
 {
-    if (object >= 0) {
-        engine->objects.data[object].next_frame += delta;
-        engine->objects.data[object].next_frame_asked = true;
+    eng_object_t *object = eng_beobject_held(engine, id);
+    if (object != NULL) {
+        object->next_frame += delta;
+        object->next_frame_asked = true;
     }
 }
 
@@ -461,13 +462,13 @@ void nmo_engine_call_behavior(nmo_engine_t *engine, nmo_object_id_t behavior, bo
 /* CKBehaviorManager::SortObjects: higher priority first, document order otherwise. */
 void eng_sort_listed(nmo_engine_t *engine)
 {
-    int32_t *listed = engine->listed.data;
+    nmo_object_id_t *listed = engine->listed.data;
     for (size_t k = 1; k < engine->listed.count; k++) {
-        int32_t moving = listed[k];
-        const eng_object_t *m = &engine->objects.data[moving];
+        nmo_object_id_t moving = listed[k];
+        const eng_object_t *m = eng_beobject_held(engine, moving);
         size_t j = k;
         while (j > 0) {
-            const eng_object_t *prev = &engine->objects.data[listed[j - 1]];
+            const eng_object_t *prev = eng_beobject_held(engine, listed[j - 1]);
             if (prev->priority > m->priority ||
                 (prev->priority == m->priority && prev->order < m->order)) {
                 break;
@@ -483,33 +484,36 @@ void eng_sort_listed(nmo_engine_t *engine)
 static nmo_status_t eng_manage_objects(nmo_engine_t *engine)
 {
     bool changed = false;
-    for (size_t i = 0; i < engine->objects.count; i++) {
-        eng_object_t *object = &engine->objects.data[i];
+    uint32_t object_count = 0;
+    eng_object_t *objects = eng_beobjects_slice(engine, &object_count);
+    for (uint32_t i = 0; i < object_count; i++) {
+        eng_object_t *object = &objects[i];
         /* CKBehaviorManager::ManageObjectsActivity: an object asked for joins unless removes won */
         if (!object->next_frame_asked) {
             continue;
         }
         if (object->next_frame < 0 && object->listed) {
             object->listed = false;
+            nmo_object_id_t id = object->id;
             for (size_t k = 0; k < engine->listed.count; k++) {
-                if (engine->listed.data[k] == (int32_t)i) {
+                if (engine->listed.data[k] == id) {
                     memmove(&engine->listed.data[k], &engine->listed.data[k + 1],
-                            (engine->listed.count - k - 1u) * sizeof(int32_t));
+                            (engine->listed.count - k - 1u) * sizeof(nmo_object_id_t));
                     engine->listed.count--;
                     break;
                 }
             }
         } else if (object->next_frame >= 0 && !object->listed) {
-            int32_t *slot = NULL;
+            nmo_object_id_t *slot = NULL;
             if (!ENG_RUNTIME_PUSH(engine, engine->listed, slot)) {
                 return NMO_ERR_NOMEM;
             }
-            *slot = (int32_t)i;
-            engine->objects.data[i].listed = true;
+            *slot = object->id;
+            object->listed = true;
             changed = true;
         }
-        engine->objects.data[i].next_frame = 0;
-        engine->objects.data[i].next_frame_asked = false;
+        object->next_frame = 0;
+        object->next_frame_asked = false;
     }
     if (changed) {
         eng_sort_listed(engine);
@@ -532,9 +536,9 @@ nmo_status_t eng_manager_execute(nmo_engine_t *engine)
 
     /* Scripts asked to (de)activate take the change before anything executes */
     for (size_t k = 0; k < engine->listed.count; k++) {
-        int32_t object_index = engine->listed.data[k];
-        for (uint32_t s = 0; s < engine->objects.data[object_index].script_count; s++) {
-            const eng_object_t *object = &engine->objects.data[object_index];
+        nmo_object_id_t owner_id = engine->listed.data[k];
+        const eng_object_t *object = eng_beobject_held(engine, owner_id);
+        for (uint32_t s = 0; object != NULL && s < object->script_count; s++) {
             int32_t script = *eng_index(engine, object->first_script + s);
             eng_node_t *node = eng_node(engine, script);
             if ((node->flags & (CKBEHAVIOR_ACTIVATENEXTFRAME | CKBEHAVIOR_DEACTIVATENEXTFRAME)) ==
@@ -546,26 +550,27 @@ nmo_status_t eng_manager_execute(nmo_engine_t *engine)
             eng_behavior_activate(engine, script, active, reset);
             eng_node(engine, script)->flags &= ~(uint32_t)ENG_NEXT_FRAME_FLAGS;
             eng_emit(engine, NMO_ENGINE_EVENT_ACTIVATE, script, 0, active ? 1 : 0);
+            object = eng_beobject_held(engine, owner_id);
         }
     }
 
     for (size_t k = 0; k < engine->listed.count; k++) {
-        int32_t object_index = engine->listed.data[k];
-        if (engine->objects.data[object_index].destroyed) continue;
+        nmo_object_id_t owner = engine->listed.data[k];
+        const eng_object_t *cur = eng_beobject_held(engine, owner);
+        if (cur == NULL || cur->destroyed) continue;
         bool executed = false;
         if (engine->profile.enabled) {
             engine->profile.frame.active_objects_executed++; /* CKBeObject::ExecuteBehaviors */
         }
-        nmo_object_id_t owner = engine->objects.data[object_index].id;
         if (eng_object_kinds_automatic(engine, owner)) { /* a character's automatic processing */
             status = eng_object_kinds_process(engine, owner, engine->delta);
             if (status != NMO_OK) return status;
             executed = true;
         }
         /* Not a pointer to the object: a script that loads a file moves the objects */
-        for (uint32_t s = 0; s < engine->objects.data[object_index].script_count; s++) {
-            const eng_object_t *object = &engine->objects.data[object_index];
-            int32_t script = *eng_index(engine, object->first_script + s);
+        cur = eng_beobject_held(engine, owner);
+        for (uint32_t s = 0; cur != NULL && s < cur->script_count; s++) {
+            int32_t script = *eng_index(engine, cur->first_script + s);
             if ((eng_node(engine, script)->flags & CKBEHAVIOR_ACTIVE) != 0) {
                 executed = true;
                 eng_execute(engine, script);
@@ -574,9 +579,10 @@ nmo_status_t eng_manager_execute(nmo_engine_t *engine)
                     return NMO_ERR_VALIDATION_FAILED;
                 }
             }
+            cur = eng_beobject_held(engine, owner);
         }
         if (!executed && eng_object_class(engine, owner) != NMO_CID_CHARACTER) {
-            eng_object_next_frame(engine, object_index, -1);
+            eng_object_next_frame(engine, owner, -1);
         }
     }
     return NMO_OK;

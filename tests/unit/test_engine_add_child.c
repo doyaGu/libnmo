@@ -59,7 +59,7 @@ static void same_matrix(const eng_matrix_t *actual, const eng_matrix_t *expected
 
 static eng_matrix_t world(child_fixture_t *g, nmo_object_id_t id)
 {
-    return g->f.engine->entities.data[eng_entity_index(g->f.engine,id)].world;
+    return eng_entity_at(g->f.engine, eng_entity_index(g->f.engine,id))->world;
 }
 
 static void position(child_fixture_t *g, nmo_object_id_t id, eng_vector_t expected)
@@ -71,13 +71,13 @@ static void position(child_fixture_t *g, nmo_object_id_t id, eng_vector_t expect
 
 static void children(child_fixture_t *g, nmo_object_id_t id, const nmo_object_id_t *expected, size_t count)
 {
-    int32_t parent = eng_entity_index(g->f.engine,id), current = g->f.engine->entities.data[parent].first_child, previous = -1;
+    int32_t parent = eng_entity_index(g->f.engine,id), current = eng_entity_at(g->f.engine, parent)->first_child, previous = -1;
     for (size_t i = 0; i < count; i++) {
-        ASSERT_TRUE(current >= 0); const eng_entity_t *child = &g->f.engine->entities.data[current];
+        ASSERT_TRUE(current >= 0); const eng_entity_t *child = eng_entity_at(g->f.engine, current);
         ASSERT_EQ(expected[i],child->id); ASSERT_EQ(parent,child->parent); ASSERT_EQ(previous,child->prev_sibling);
         previous = current; current = child->next_sibling;
     }
-    ASSERT_EQ(-1,current); ASSERT_EQ(previous,g->f.engine->entities.data[parent].last_child);
+    ASSERT_EQ(-1,current); ASSERT_EQ(previous,eng_entity_at(g->f.engine, parent)->last_child);
 }
 
 static void trigger(child_fixture_t *g)
@@ -96,7 +96,7 @@ TEST(engine_add_child, reparents_without_changing_world_matrices_and_then_follow
     ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,0)); ASSERT_EQ(g.parent,nmo_engine_entity_parent(g.f.engine,g.child));
     eng_matrix_t actual = world(&g,g.child); same_matrix(&actual,&child); actual = world(&g,g.grandchild); same_matrix(&actual,&grand); actual = world(&g,g.parent); same_matrix(&actual,&parent);
     const eng_matrix_t local = {.m={{0,-2.0f/3,0,0},{1.5f,0,0,0},{0,0,1,0},{1,2,3,1}}};
-    same_matrix(&g.f.engine->entities.data[eng_entity_index(g.f.engine,g.child)].local,&local);
+    same_matrix(&eng_entity_at(g.f.engine, eng_entity_index(g.f.engine,g.child))->local,&local);
     children(&g,g.old_parent,&g.old_sibling,1); nmo_object_id_t expected[] = {g.sibling,g.child}; children(&g,g.parent,expected,COUNT(expected));
     set_parent_position(&g,g.parent,(eng_vector_t){110,20,30}); position(&g,g.child,(eng_vector_t){104,22,42}); position(&g,g.grandchild,(eng_vector_t){106,25,46});
     set_parent_position(&g,g.old_parent,(eng_vector_t){190,-20,-30}); position(&g,g.child,(eng_vector_t){104,22,42});
@@ -164,9 +164,9 @@ TEST(engine_add_child, preserves_the_child_parent_update_flag_and_recomputes_loc
 {
     child_fixture_t g; begin(&g); ((nmo_3dentity_state_t *)fixture_state(&g.f,g.child))->moveable_flags |= VX_MOVEABLE_DONTUPDATEFROMPARENT; commit(&g);
     ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,0)); int32_t child = eng_entity_index(g.f.engine,g.child);
-    ASSERT_TRUE((g.f.engine->entities.data[child].moveable_flags & VX_MOVEABLE_DONTUPDATEFROMPARENT) != 0);
+    ASSERT_TRUE((eng_entity_at(g.f.engine, child)->moveable_flags & VX_MOVEABLE_DONTUPDATEFROMPARENT) != 0);
     set_parent_position(&g,g.parent,(eng_vector_t){110,20,30}); position(&g,g.child,(eng_vector_t){4,22,42}); position(&g,g.grandchild,(eng_vector_t){6,25,46});
-    g.f.engine->entities.data[child].moveable_flags &= ~VX_MOVEABLE_DONTUPDATEFROMPARENT;
+    eng_entity_at(g.f.engine, child)->moveable_flags &= ~VX_MOVEABLE_DONTUPDATEFROMPARENT;
     set_parent_position(&g,g.parent,(eng_vector_t){210,20,30}); position(&g,g.child,(eng_vector_t){204,22,42}); position(&g,g.grandchild,(eng_vector_t){206,25,46}); fixture_end(&g.f);
 }
 
@@ -230,8 +230,8 @@ TEST(engine_add_child, loaded_and_copied_graphs_keep_parent_child_bindings_and_i
             ASSERT_EQ(NMO_OK,nmo_engine_step(host.engine,0)); ASSERT_EQ(ids[2],nmo_engine_entity_parent(host.engine,ids[3])); ASSERT_EQ(copies[1],nmo_engine_entity_parent(host.engine,copies[3]));
             children(&view,copies[2],&copies[5],1); nmo_object_id_t siblings[] = {copies[6],copies[3]}; children(&view,copies[1],siblings,COUNT(siblings));
             nmo_engine_destroy_object(host.engine,ids[3]); nmo_engine_destroy_object(host.engine,ids[2]); nmo_engine_destroy_object(host.engine,ids[1]);
-            int32_t child = eng_entity_index(host.engine,copies[3]); ASSERT_EQ(disabled != 0,(host.engine->entities.data[child].moveable_flags & VX_MOVEABLE_DONTUPDATEFROMPARENT) != 0);
-            host.engine->entities.data[child].moveable_flags &= ~VX_MOVEABLE_DONTUPDATEFROMPARENT;
+            int32_t child = eng_entity_index(host.engine,copies[3]); ASSERT_EQ(disabled != 0,(eng_entity_at(host.engine, child)->moveable_flags & VX_MOVEABLE_DONTUPDATEFROMPARENT) != 0);
+            eng_entity_at(host.engine, child)->moveable_flags &= ~VX_MOVEABLE_DONTUPDATEFROMPARENT;
             set_parent_position(&view,copies[1],(eng_vector_t){90,-20,-30});
             position(&view,copies[3],(eng_vector_t){disabled ? 104.0f : 304.0f,22,42}); position(&view,copies[4],(eng_vector_t){disabled ? 106.0f : 306.0f,25,46});
             ASSERT_EQ(2u,runs(&host,ids[8])); ASSERT_EQ(1u,runs(&host,copies[8])); ASSERT_EQ(NMO_OK,nmo_engine_step(host.engine,10)); ASSERT_EQ(1u,runs(&host,copies[8])); fixture_end(&host);

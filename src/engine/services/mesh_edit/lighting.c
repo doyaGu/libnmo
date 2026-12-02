@@ -146,7 +146,7 @@ bool nmo_engine_mesh_bake_lighting(nmo_engine_t *engine, nmo_object_id_t entity,
         if (light->light_data.type == VX_LIGHTPOINT) {
             prepared->direction = prepared->position;
         } else {
-            const eng_matrix_t *m = &engine->entities.data[at].world;
+            const eng_matrix_t *m = &eng_entity_at(engine, at)->world;
             eng_vector_t z = {m->m[2][0], m->m[2][1], m->m[2][2]};
             eng_entity_transform_vector(engine, index, &prepared->direction, &z, -1, true);
             eng_vector_normalize(&prepared->direction);

@@ -488,7 +488,7 @@ TEST(engine_media, particles_draw_where_their_render_last_emitter_sorts)
     const nmo_object_id_t owners[2] = {nearer, farther};
     for (int i = 0; i < 2; i++) {
         int32_t at = eng_entity_index(f.engine, owners[i]);
-        ASSERT_TRUE((f.engine->entities.data[at].moveable_flags & VX_MOVEABLE_RENDERLAST) != 0);
+        ASSERT_TRUE((eng_entity_at(f.engine, at)->moveable_flags & VX_MOVEABLE_RENDERLAST) != 0);
         eng_show(f.engine, owners[i], 1);
     }
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 25.0f));
@@ -505,10 +505,10 @@ TEST(engine_media, particles_draw_where_their_render_last_emitter_sorts)
 
     /* a launch of the level scene warns the blocks again */
     int32_t near_at = eng_entity_index(f.engine, nearer);
-    f.engine->entities.data[near_at].moveable_flags &= ~(uint32_t)VX_MOVEABLE_RENDERLAST;
+    eng_entity_at(f.engine, near_at)->moveable_flags &= ~(uint32_t)VX_MOVEABLE_RENDERLAST;
     eng_launch_level_scene(f.engine, 3, 2); /* do nothing, no reset */
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 25.0f));
-    ASSERT_TRUE((f.engine->entities.data[near_at].moveable_flags & VX_MOVEABLE_RENDERLAST) != 0);
+    ASSERT_TRUE((eng_entity_at(f.engine, near_at)->moveable_flags & VX_MOVEABLE_RENDERLAST) != 0);
     fixture_end(&f);
 }
 

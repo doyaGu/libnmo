@@ -113,7 +113,7 @@ static bool ik_rotate(nmo_engine_t *engine, ik_body_t *bodies, size_t count,
         eng_vector_t end = eng_entity_position(engine,bodies[count-1].entity,-1);
         bool any = false;
         for (size_t i = 0; i+1 < count; i++) {
-            const eng_matrix_t *world = &engine->entities.data[bodies[i].entity].world;
+            const eng_matrix_t *world = &eng_entity_at(engine, bodies[i].entity)->world;
             eng_vector_t arm = ik_difference(end,eng_entity_position(engine,bodies[i].entity,-1));
             for (int axis = 0; axis < 3; axis++) {
                 size_t d = 3*i+(size_t)axis;
@@ -141,7 +141,7 @@ static bool ik_rotate(nmo_engine_t *engine, ik_body_t *bodies, size_t count,
             if (!isfinite(sum)) return false;
             w->angles[i] = sum;
         }
-        for (size_t i = 0; i+1 < count; i++) bodies[i].trial = engine->entities.data[bodies[i].entity].local;
+        for (size_t i = 0; i+1 < count; i++) bodies[i].trial = eng_entity_at(engine, bodies[i].entity)->local;
         int constrained = -1;
         float largest = -10000;
         for (size_t i = 0; i+1 < count; i++) {
@@ -174,11 +174,11 @@ static bool ik_rotate(nmo_engine_t *engine, ik_body_t *bodies, size_t count,
 static bool ik_prepare_body(nmo_engine_t *engine, ik_body_t *body, int32_t entity)
 {
     nmo_world_row_t object_row;
-    nmo_world_resolve(engine->world, engine->entities.data[entity].id, &object_row);
+    nmo_world_resolve(engine->world, eng_entity_at(engine, entity)->id, &object_row);
     if (object_row.class_id != NMO_CID_BODYPART) return false;
     const nmo_bodypart_state_t *state = nmo_world_row_get(&object_row, NMO_CID_BODYPART);
     body->entity = entity; body->joint = state->rotation_joint;
-    body->original = engine->entities.data[entity].local;
+    body->original = eng_entity_at(engine, entity)->local;
     body->locked = (body->joint.flags & 7) == 0;
     float angles[3]; eng_matrix_to_euler(&body->original,&angles[0],&angles[1],&angles[2]);
     for (int axis = 0; axis < 3; axis++) {
@@ -219,12 +219,12 @@ bool eng_kinematic_set_position(nmo_engine_t *engine, nmo_object_id_t start,
     if (first < 0 || last < 0) return false;
     size_t count = 0;
     int32_t current = last;
-    while (current >= 0 && count < engine->entities.count) {
-        if (engine->entities.data[current].destroyed ||
-            nmo_world_class(engine->world, engine->entities.data[current].id) != NMO_CID_BODYPART) return false;
+    while (current >= 0 && count < eng_entity_count(engine)) {
+        if (eng_entity_at(engine, current)->destroyed ||
+            nmo_world_class(engine->world, eng_entity_at(engine, current)->id) != NMO_CID_BODYPART) return false;
         count++;
         if (current == first) break;
-        current = engine->entities.data[current].parent;
+        current = eng_entity_at(engine, current)->parent;
     }
     if (current != first || count < 2 || count > SIZE_MAX/sizeof(ik_body_t)) return false;
     ik_body_t *bodies = nmo_alloc_zeroed_array(engine->host_allocator, count, sizeof(*bodies), _Alignof(ik_body_t));
@@ -233,7 +233,7 @@ bool eng_kinematic_set_position(nmo_engine_t *engine, nmo_object_id_t start,
     current = last;
     for (size_t i = count; i-- > 0;) {
         if (!ik_prepare_body(engine,&bodies[i],current)) goto done;
-        current = engine->entities.data[current].parent;
+        current = eng_entity_at(engine, current)->parent;
     }
     eng_vector_t target = *position;
     float length = 0;

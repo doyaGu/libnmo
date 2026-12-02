@@ -240,7 +240,7 @@ nmo_engine_draw_t *eng_render_entity_mesh(nmo_engine_t *engine, nmo_object_id_t 
     if (index < 0 || !eng_push_draw(engine, &draw)) {
         return NULL;
     }
-    uint32_t moveable = engine->entities.data[index].moveable_flags;
+    uint32_t moveable = eng_entity_at(engine, index)->moveable_flags;
     draw->kind = NMO_ENGINE_DRAW_MESH;
     draw->object = entity;
     draw->mesh = mesh;
@@ -295,7 +295,7 @@ void eng_drop_temporary_callbacks(nmo_engine_t *engine)
 bool eng_hidden_by_parent(const nmo_engine_t *engine, const eng_entity_t *entity)
 {
     while (entity->parent >= 0) {
-        entity = &engine->entities.data[entity->parent];
+        entity = eng_entity_at(engine, entity->parent);
         if (eng_object_flags(engine, entity->id) & OBJECT_HIERARCHICAL_HIDE) {
             return true;
         }
@@ -305,7 +305,7 @@ bool eng_hidden_by_parent(const nmo_engine_t *engine, const eng_entity_t *entity
 
 bool eng_render_hidden_by_parent(const nmo_engine_t *engine, int32_t index)
 {
-    return index >= 0 && eng_hidden_by_parent(engine, &engine->entities.data[index]);
+    return index >= 0 && eng_hidden_by_parent(engine, eng_entity_at(engine, index));
 }
 
 bool eng_render_entity_drawn(nmo_engine_t *engine, nmo_object_id_t id)
@@ -314,7 +314,7 @@ bool eng_render_entity_drawn(nmo_engine_t *engine, nmo_object_id_t id)
     if (index < 0) {
         return false;
     }
-    const eng_entity_t *entity = &engine->entities.data[index];
+    const eng_entity_t *entity = eng_entity_at(engine, index);
     return !entity->destroyed && eng_in_scene(engine, id) && !eng_hidden_by_parent(engine, entity) &&
            (eng_object_flags(engine, id) & OBJECT_VISIBLE) != 0;
 }
@@ -442,7 +442,7 @@ void eng_render_copy_buffer(nmo_engine_t *engine, nmo_object_id_t texture, int32
 static uint32_t *moveable_flags(nmo_engine_t *engine, nmo_object_id_t id)
 {
     int32_t at = id != 0 ? eng_entity_index(engine, id) : -1;
-    return at >= 0 ? &engine->entities.data[at].moveable_flags : NULL;
+    return at >= 0 ? &eng_entity_at(engine, at)->moveable_flags : NULL;
 }
 
 bool nmo_engine_entity_render_flags(nmo_engine_t *engine, nmo_object_id_t id, uint32_t *flags)
@@ -467,7 +467,7 @@ void nmo_engine_entity_set_render_priority(nmo_engine_t *engine, nmo_object_id_t
 {
     const int32_t index = eng_entity_index(engine, id);
     if (index >= 0) {
-        engine->entities.data[index].render_priority = priority;
+        eng_entity_at(engine, index)->render_priority = priority;
     }
 }
 
@@ -515,20 +515,14 @@ void nmo_engine_render_set_depth_only(nmo_engine_t *engine, const char *attribut
 
         }
 
-        for (size_t i = 0; i < attributes->values.count; i++) {
-
-            uint32_t *flags = attributes->values.data[i].type == (int32_t)t
-
-                                  ? moveable_flags(engine, attributes->values.data[i].object)
-
+        eng_attr_iter_t it = eng_attr_iter_init(engine);
+        for (const eng_attribute_t *attribute; (attribute = eng_attr_iter_next(&it)) != NULL;) {
+            uint32_t *flags = attribute->type == (int32_t)t
+                                  ? moveable_flags(engine, attribute->object)
                                   : NULL;
-
             if (flags != NULL) {
-
                 *flags |= VX_MOVEABLE_ZBUFONLY | VX_MOVEABLE_RENDERFIRST;
-
             }
-
         }
 
     }

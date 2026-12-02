@@ -24,7 +24,7 @@ static void obb_from(nmo_engine_t *engine, int32_t entity, obb_t *out)
 {
     eng_vector_t min, max;
     eng_entity_local_box(engine, entity, &min, &max);
-    obb_create(min, max, &engine->entities.data[entity].world, out);
+    obb_create(min, max, &eng_entity_at(engine, entity)->world, out);
 }
 
 static double dot3(const float *a, const float *b)
@@ -451,12 +451,12 @@ static float eng_collision_segment_segment_square_distance(eng_vector_t o0, eng_
 static void add_child_boxes(nmo_engine_t *engine, int32_t parent, const eng_matrix_t *inverse, bool *any,
                             eng_vector_t *min, eng_vector_t *max)
 {
-    for (int32_t child = engine->entities.data[parent].first_child; child >= 0;
-         child = engine->entities.data[child].next_sibling) {
+    for (int32_t child = eng_entity_at(engine, parent)->first_child; child >= 0;
+         child = eng_entity_at(engine, child)->next_sibling) {
         eng_vector_t lmin, lmax, bmin, bmax;
         if (eng_entity_local_box(engine, child, &lmin, &lmax)) {
             eng_matrix_t to_root;
-            eng_matrix_multiply(&to_root, inverse, &engine->entities.data[child].world);
+            eng_matrix_multiply(&to_root, inverse, &eng_entity_at(engine, child)->world);
             eng_collision_box_transform_from(&bmin, &bmax, lmin, lmax, &to_root);
             if (!*any) {
                 *min = bmin;
@@ -477,7 +477,7 @@ bool eng_collision_local_hierarchical_box(nmo_engine_t *engine, int32_t root, en
 {
     bool any = eng_entity_local_box(engine, root, min, max);
     eng_matrix_t inverse;
-    eng_matrix_inverse(&inverse, &engine->entities.data[root].world);
+    eng_matrix_inverse(&inverse, &eng_entity_at(engine, root)->world);
     add_child_boxes(engine, root, &inverse, &any, min, max);
     return any;
 }
@@ -562,7 +562,7 @@ bool eng_collision_box_face_intersection(nmo_engine_t *engine, int32_t first, bo
     eng_matrix_t inverse;
     eng_matrix_identity(&inverse);
     eng_vector_t min, max;
-    nmo_object_id_t id = engine->entities.data[first].id;
+    nmo_object_id_t id = eng_entity_at(engine, first)->id;
     if (nmo_world_class(engine->world, id) == NMO_CID_CHARACTER) {
         int32_t root = eng_entity_index(engine, nmo_engine_character_root(engine, id));
         if (root < 0) {
@@ -572,7 +572,7 @@ bool eng_collision_box_face_intersection(nmo_engine_t *engine, int32_t first, bo
         hierarchy = true;
     }
     if (local) {
-        eng_matrix_inverse(&inverse, &engine->entities.data[first].world);
+        eng_matrix_inverse(&inverse, &eng_entity_at(engine, first)->world);
         if (hierarchy) {
             eng_collision_local_hierarchical_box(engine, first, &min, &max);
         } else {
@@ -588,12 +588,12 @@ bool eng_collision_box_face_intersection(nmo_engine_t *engine, int32_t first, bo
         pts[k] = v3((k & 4) ? max.x : min.x, (k & 2) ? max.y : min.y, (k & 1) ? max.z : min.z);
     }
     entity_faces_t faces;
-    if (!eng_collision_entity_faces(engine, engine->entities.data[second].id, &faces) ||
+    if (!eng_collision_entity_faces(engine, eng_entity_at(engine, second)->id, &faces) ||
         faces.vertices == faces.sprite || faces.face_count == 0) {
         return false;
     }
     eng_matrix_t m;
-    eng_matrix_multiply(&m, &inverse, &engine->entities.data[second].world);
+    eng_matrix_multiply(&m, &inverse, &eng_entity_at(engine, second)->world);
     eng_vector_t *av = (eng_vector_t *)malloc((size_t)faces.vertex_count * sizeof(eng_vector_t));
     uint32_t *flags = (uint32_t *)malloc((size_t)faces.vertex_count * sizeof(uint32_t));
     bool hit = false;
@@ -659,15 +659,15 @@ bool eng_collision_face_face_intersection(nmo_engine_t *engine, int32_t first, i
         return false;
     }
     entity_faces_t f1, f2;
-    if (!eng_collision_entity_faces(engine, engine->entities.data[first].id, &f1) ||
-        !eng_collision_entity_faces(engine, engine->entities.data[second].id, &f2)) {
+    if (!eng_collision_entity_faces(engine, eng_entity_at(engine, first)->id, &f1) ||
+        !eng_collision_entity_faces(engine, eng_entity_at(engine, second)->id, &f2)) {
         return false;
     }
     eng_matrix_t inv1, inv2, m21, m12;
-    eng_matrix_inverse(&inv1, &engine->entities.data[first].world);
-    eng_matrix_inverse(&inv2, &engine->entities.data[second].world);
-    eng_matrix_multiply(&m21, &inv1, &engine->entities.data[second].world);
-    eng_matrix_multiply(&m12, &inv2, &engine->entities.data[first].world);
+    eng_matrix_inverse(&inv1, &eng_entity_at(engine, first)->world);
+    eng_matrix_inverse(&inv2, &eng_entity_at(engine, second)->world);
+    eng_matrix_multiply(&m21, &inv1, &eng_entity_at(engine, second)->world);
+    eng_matrix_multiply(&m12, &inv2, &eng_entity_at(engine, first)->world);
     eng_vector_t lmin1, lmax1, lmin2, lmax2, imin1, imax1, imin2, imax2;
     eng_entity_local_box(engine, first, &lmin1, &lmax1);
     eng_entity_local_box(engine, second, &lmin2, &lmax2);
@@ -905,7 +905,7 @@ static void entity_sphere(nmo_engine_t *engine, int32_t index, bool hierarchy, e
 
 void eng_collision_bounding_box(nmo_engine_t *engine, int32_t index, eng_vector_t *min, eng_vector_t *max)
 {
-    bool valid = nmo_world_class(engine->world, engine->entities.data[index].id) == NMO_CID_CHARACTER
+    bool valid = nmo_world_class(engine->world, eng_entity_at(engine, index)->id) == NMO_CID_CHARACTER
                      ? eng_entity_hierarchical_box(engine, index, min, max)
                      : eng_entity_world_box(engine, index, min, max);
     if (!valid) {
@@ -916,7 +916,7 @@ void eng_collision_bounding_box(nmo_engine_t *engine, int32_t index, eng_vector_
 void eng_collision_local_bounding_box(nmo_engine_t *engine, int32_t index, eng_vector_t *min,
                                       eng_vector_t *max)
 {
-    bool valid = nmo_world_class(engine->world, engine->entities.data[index].id) == NMO_CID_CHARACTER
+    bool valid = nmo_world_class(engine->world, eng_entity_at(engine, index)->id) == NMO_CID_CHARACTER
                      ? eng_collision_local_hierarchical_box(engine, index, min, max)
                      : eng_entity_local_box(engine, index, min, max);
     if (!valid) {
@@ -933,7 +933,7 @@ bool eng_collision_boxes_meet(eng_vector_t amin, eng_vector_t amax, eng_vector_t
 static bool manager_box(nmo_engine_t *engine, int32_t *index, bool hierarchy, bool local, eng_vector_t *min,
                         eng_vector_t *max)
 {
-    nmo_object_id_t id = engine->entities.data[*index].id;
+    nmo_object_id_t id = eng_entity_at(engine, *index)->id;
     if (nmo_world_class(engine->world, id) == NMO_CID_CHARACTER) {
         *index = eng_entity_index(engine, nmo_engine_character_root(engine, id));
         if (*index < 0) {
@@ -1000,12 +1000,12 @@ bool eng_collision_manager_boxes(nmo_engine_t *engine, int32_t e1, bool h1, bool
     }
     obb_t a, b;
     if (l1) {
-        obb_create(min1, max1, &engine->entities.data[e1].world, &a);
+        obb_create(min1, max1, &eng_entity_at(engine, e1)->world, &a);
     } else {
         obb_aligned(min1, max1, &a);
     }
     if (l2) {
-        obb_create(min2, max2, &engine->entities.data[e2].world, &b);
+        obb_create(min2, max2, &eng_entity_at(engine, e2)->world, &b);
     } else {
         obb_aligned(min2, max2, &b);
     }
@@ -1015,7 +1015,7 @@ bool eng_collision_manager_boxes(nmo_engine_t *engine, int32_t e1, bool h1, bool
 int32_t eng_collision_nearest_vertex(nmo_engine_t *engine, int32_t index, eng_vector_t world)
 {
     entity_faces_t f;
-    if (!eng_collision_entity_faces(engine, engine->entities.data[index].id, &f) || f.vertices == f.sprite ||
+    if (!eng_collision_entity_faces(engine, eng_entity_at(engine, index)->id, &f) || f.vertices == f.sprite ||
         f.vertex_count == 0) {
         return -1;
     }
@@ -1133,7 +1133,7 @@ bool nmo_engine_collision_frustum(nmo_engine_t *engine, nmo_object_id_t camera, 
     } else {
         eng_entity_world_box(engine, ent, &min, &max);
     }
-    return frustum_obb(&frustum, min, max, local ? &engine->entities.data[ent].world : &identity);
+    return frustum_obb(&frustum, min, max, local ? &eng_entity_at(engine, ent)->world : &identity);
 }
 
 bool nmo_engine_collision_box_faces(nmo_engine_t *engine, nmo_object_id_t first, nmo_object_id_t second,

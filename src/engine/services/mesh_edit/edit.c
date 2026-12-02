@@ -78,10 +78,10 @@ bool nmo_engine_entity_change_referential(nmo_engine_t *engine, nmo_object_id_t 
         return false;
     }
     int32_t ref = eng_entity_index(engine, reference);
-    eng_entity_t *entity = &engine->entities.data[index];
+    eng_entity_t *entity = eng_entity_at(engine, index);
     eng_matrix_t change, inverse = {{{0.0f}}};
     if (ref >= 0) {
-        eng_matrix_inverse(&inverse, &engine->entities.data[ref].world);
+        eng_matrix_inverse(&inverse, &eng_entity_at(engine, ref)->world);
     }
     if (entity->moveable_flags & VX_MOVEABLE_WORLDALIGNED) {
         if (ref < 0) {
@@ -120,12 +120,12 @@ bool nmo_engine_entity_change_referential(nmo_engine_t *engine, nmo_object_id_t 
     }
     eng_matrix_t world;
     if (ref >= 0) {
-        world = engine->entities.data[ref].world;
+        world = eng_entity_at(engine, ref)->world;
     } else {
         eng_matrix_identity(&world);
     }
     eng_entity_set_world_matrix(engine, index, &world, true);
-    entity = &engine->entities.data[index];
+    entity = eng_entity_at(engine, index);
     if (ref >= 0) {
         entity->moveable_flags &= ~(uint32_t)VX_MOVEABLE_WORLDALIGNED;
     } else {

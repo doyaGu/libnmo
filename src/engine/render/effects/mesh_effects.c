@@ -82,8 +82,8 @@ static bool trail_ends(nmo_engine_t *engine, blk_t *b, eng_vector_t *a, eng_vect
     }
     const nmo_vector_t *p = &mesh.vertices[li].position, *q = &mesh.vertices[lj].position;
     eng_vector_t local_a = {p->x, p->y, p->z}, local_c = {q->x, q->y, q->z};
-    eng_vector_transform(a, &engine->entities.data[index].world, &local_a);
-    eng_vector_transform(c, &engine->entities.data[index].world, &local_c);
+    eng_vector_transform(a, &eng_entity_at(engine, index)->world, &local_a);
+    eng_vector_transform(c, &eng_entity_at(engine, index)->world, &local_c);
     return true;
 }
 
@@ -127,7 +127,7 @@ void nmo_engine_block_trail_create(nmo_engine_block_t *b)
             }
         }
     }
-    const eng_matrix_t *world = &engine->entities.data[index].world;
+    const eng_matrix_t *world = &eng_entity_at(engine, index)->world;
     eng_vector_t first = {0.0f, 0.0f, 0.0f}, second = {0.0f, 0.0f, 0.0f};
     if (source.vertex_count > 0) {
         const nmo_vector_t *p = &source.vertices[li].position, *q = &source.vertices[lj].position;
@@ -262,7 +262,7 @@ static void vertex_render_draw(nmo_engine_t *engine, nmo_object_id_t entity, int
             weights = state->vertex_weights;
         }
     }
-    const eng_matrix_t *world = &engine->entities.data[index].world;
+    const eng_matrix_t *world = &eng_entity_at(engine, index)->world;
     int32_t first = (int32_t)eng_render_vertex_count(engine);
     for (int32_t v = 0; v < mesh.vertex_count; v++) {
         const nmo_vector_t *p = &mesh.vertices[v].position;
@@ -363,7 +363,7 @@ static void motion_blur_draw(nmo_engine_t *engine, nmo_object_id_t entity, int32
     if (blur == NULL || index < 0 || mesh == 0) {
         return;
     }
-    const eng_matrix_t *at = &engine->entities.data[index].world;
+    const eng_matrix_t *at = &eng_entity_at(engine, index)->world;
     int32_t n = blur->n;
     if (memcmp(&blur->tab[0], &blur->tab[n - 1], sizeof(eng_matrix_t)) == 0) {
         eng_render_entity_mesh(engine, entity, mesh, at, transparent);
@@ -391,7 +391,7 @@ void nmo_engine_block_draw_motion_trail(nmo_engine_block_t *block, nmo_object_id
     if (!draw) {
         eng_remove_entity_callback(engine, target, ENG_ENTITY_RENDER, motion_blur_draw, block->node);
         if (index >= 0) {
-            engine->entities.data[index].moveable_flags &= ~(uint32_t)VX_MOVEABLE_RENDERLAST;
+            eng_entity_at(engine, index)->moveable_flags &= ~(uint32_t)VX_MOVEABLE_RENDERLAST;
         }
         return;
     }
@@ -401,9 +401,9 @@ void nmo_engine_block_draw_motion_trail(nmo_engine_block_t *block, nmo_object_id
     }
     blur->n = 10;
     for (int a = 0; a < BLUR_TRACKS; a++) {
-        blur->tab[a] = engine->entities.data[index].world;
+        blur->tab[a] = eng_entity_at(engine, index)->world;
     }
-    engine->entities.data[index].moveable_flags |= VX_MOVEABLE_RENDERLAST;
+    eng_entity_at(engine, index)->moveable_flags |= VX_MOVEABLE_RENDERLAST;
     eng_entity_callback_t callback = {target, ENG_ENTITY_RENDER, motion_blur_draw, block->node, false, NULL};
     eng_add_entity_callback(engine, &callback);
 }
@@ -421,7 +421,7 @@ void nmo_engine_block_sample_motion_trail(nmo_engine_block_t *block, nmo_object_
     for (int32_t a = n - 1; a > 0; a--) {
         blur->tab[a] = blur->tab[a - 1];
     }
-    blur->tab[0] = engine->entities.data[index].world;
+    blur->tab[0] = eng_entity_at(engine, index)->world;
 }
 
 int nmo_engine_block_apply_volumetric_fog(nmo_engine_block_t *b, nmo_object_id_t target)

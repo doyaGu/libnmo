@@ -1124,11 +1124,10 @@ nmo_object_id_t nmo_world_storage_named(const nmo_world_t *world, const char *na
     return 0;
 }
 
-void *nmo_world_storage_get(const nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c)
+static void *storage_get_slot(const nmo_world_t *world, const ws_storage_t *st,
+                              const ws_slot_t *slot, nmo_object_id_t id, nmo_component_id_t c)
 {
-    const ws_storage_t *st = storage_of(world);
-    const ws_slot_t *slot = slot_of(st, id);
-    if (slot == NULL) return NULL;
+    (void)world;
     const ws_component_t *component = component_of(st, c);
     if (component != NULL && component->kind == NMO_COMPONENT_SPARSE) {
         const uint32_t *entry = sparse_entry(component, id);
@@ -1136,6 +1135,21 @@ void *nmo_world_storage_get(const nmo_world_t *world, nmo_object_id_t id, nmo_co
     }
     nmo_world_row_t row = row_at(segment_of(st, slot), slot->row);
     return nmo_world_row_get(&row, c);
+}
+
+void *nmo_world_storage_get(const nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c)
+{
+    const ws_storage_t *st = storage_of(world);
+    const ws_slot_t *slot = slot_of(st, id);
+    return slot != NULL ? storage_get_slot(world, st, slot, id, c) : NULL;
+}
+
+void *nmo_world_storage_get_held(const nmo_world_t *world, nmo_object_id_t id,
+                                 nmo_component_id_t c)
+{
+    const ws_storage_t *st = storage_of(world);
+    const ws_slot_t *slot = slot_held(st, id);
+    return slot != NULL ? storage_get_slot(world, st, slot, id, c) : NULL;
 }
 
 /* References hold world IDs */

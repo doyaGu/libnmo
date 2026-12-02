@@ -103,7 +103,7 @@ static bool read_obstacle(nmo_engine_t *engine, nmo_object_id_t id, int32_t *pre
 /* The box the manager takes for an obstacle: its hierarchy's when it is a hierarchical one */
 static void obstacle_box(nmo_engine_t *engine, int32_t index, eng_vector_t *min, eng_vector_t *max)
 {
-    if (engine->entities.data[index].entity_flags & CK_3DENTITY_HIERARCHICALOBSTACLE) {
+    if (eng_entity_at(engine, index)->entity_flags & CK_3DENTITY_HIERARCHICALOBSTACLE) {
         if (!eng_entity_hierarchical_box(engine, index, min, max)) {
             *min = *max = eng_entity_position(engine, index, -1);
         }
@@ -151,8 +151,8 @@ static void cm_sync(nmo_engine_t *engine, collision_manager_t *cm)
         cm->obstacles.count = 0;
         for (int pass = 0; pass < 2; pass++) {
             int32_t type = pass == 0 ? fixed : moving;
-            for (size_t i = 0; type >= 0 && i < engine->attributes.values.count; i++) {
-                const eng_attribute_t *attribute = &engine->attributes.values.data[i];
+            eng_attr_iter_t it = eng_attr_iter_init(engine);
+            for (const eng_attribute_t *attribute; type >= 0 && (attribute = eng_attr_iter_next(&it)) != NULL;) {
                 int32_t index = attribute->type == type ? eng_entity_index(engine, attribute->object) : -1;
                 if (index < 0) {
                     continue;
@@ -162,9 +162,9 @@ static void cm_sync(nmo_engine_t *engine, collision_manager_t *cm)
                 int32_t precision = CKCOLLISION_BOX, hierarchy = 0;
                 read_obstacle(engine, id, &precision, &hierarchy);
                 if (hierarchy) {
-                    engine->entities.data[index].entity_flags |= CK_3DENTITY_HIERARCHICALOBSTACLE;
+                    eng_entity_at(engine, index)->entity_flags |= CK_3DENTITY_HIERARCHICALOBSTACLE;
                 } else {
-                    engine->entities.data[index].entity_flags &= ~(uint32_t)CK_3DENTITY_HIERARCHICALOBSTACLE;
+                    eng_entity_at(engine, index)->entity_flags &= ~(uint32_t)CK_3DENTITY_HIERARCHICALOBSTACLE;
                 }
             }
         }
@@ -180,8 +180,8 @@ static void cm_sync(nmo_engine_t *engine, collision_manager_t *cm)
             cm_remove_at(cm, i);
         }
     }
-    for (size_t i = 0; i < engine->attributes.values.count; i++) {
-        const eng_attribute_t *attribute = &engine->attributes.values.data[i];
+    eng_attr_iter_t it = eng_attr_iter_init(engine);
+    for (const eng_attribute_t *attribute; (attribute = eng_attr_iter_next(&it)) != NULL;) {
         if ((attribute->type == fixed || attribute->type == moving) && attribute->type >= 0) {
             cm_add(engine, cm, attribute->object, attribute->type == moving);
         }
@@ -247,15 +247,15 @@ static void cm_post_process(nmo_engine_t *engine, void *state)
     cm_sync(engine, cm);
     cm->movings.count = 0;
     int32_t moving = eng_collision_moving_attribute(engine);
-    for (size_t i = 0; moving >= 0 && i < engine->attributes.values.count; i++) {
-        const eng_attribute_t *attribute = &engine->attributes.values.data[i];
+    eng_attr_iter_t it = eng_attr_iter_init(engine);
+    for (const eng_attribute_t *attribute; moving >= 0 && (attribute = eng_attr_iter_next(&it)) != NULL;) {
         int32_t index = attribute->type == moving ? eng_entity_index(engine, attribute->object) : -1;
         saved_moving_t *saved = NULL;
         if (index < 0 || !ENG_RUNTIME_PUSH(engine, cm->movings, saved)) {
             continue;
         }
         saved->id = attribute->object;
-        saved->world = engine->entities.data[index].world;
+        saved->world = eng_entity_at(engine, index)->world;
         if (!eng_entity_hierarchical_box(engine, index, &saved->min, &saved->max)) {
             saved->min = saved->max = eng_entity_position(engine, index, -1);
         }
@@ -274,11 +274,11 @@ static void cm_reset(nmo_engine_t *engine, void *state)
 {
     (void)state;
     int32_t moving = eng_collision_moving_attribute(engine);
-    for (size_t i = 0; moving >= 0 && i < engine->attributes.values.count; i++) {
-        const eng_attribute_t *attribute = &engine->attributes.values.data[i];
+    eng_attr_iter_t it = eng_attr_iter_init(engine);
+    for (const eng_attribute_t *attribute; moving >= 0 && (attribute = eng_attr_iter_next(&it)) != NULL;) {
         int32_t index = attribute->type == moving ? eng_entity_index(engine, attribute->object) : -1;
         if (index >= 0) {
-            engine->entities.data[index].entity_flags |= CK_3DENTITY_UPDATELASTFRAME;
+            eng_entity_at(engine, index)->entity_flags |= CK_3DENTITY_UPDATELASTFRAME;
         }
     }
 }
@@ -346,7 +346,7 @@ static size_t cm_filter(nmo_engine_t *engine, const collision_manager_t *cm, int
 {
     eng_vector_t now, start, local;
     float radius = hierarchy_sphere(engine, entity, false, &now);
-    const saved_moving_t *saved = cm_saved(cm, engine->entities.data[entity].id);
+    const saved_moving_t *saved = cm_saved(cm, eng_entity_at(engine, entity)->id);
     if (saved == NULL) {
         start = now;
     } else {
@@ -405,7 +405,7 @@ static bool cm_in_collision(nmo_engine_t *engine, collision_manager_t *cm, int32
 /* The root to test of an entity: a character's root body part */
 static int32_t collision_root(nmo_engine_t *engine, int32_t index)
 {
-    nmo_object_id_t id = engine->entities.data[index].id;
+    nmo_object_id_t id = eng_entity_at(engine, index)->id;
     return nmo_world_class(engine->world, id) == NMO_CID_CHARACTER
                ? eng_entity_index(engine, nmo_engine_character_root(engine, id))
                : index;
@@ -423,8 +423,8 @@ static int32_t cm_with_hierarchy(nmo_engine_t *engine, collision_manager_t *cm, 
     if (cm_in_collision(engine, cm, e1, p1, e2, p2)) {
         return e2;
     }
-    for (int32_t child = engine->entities.data[e2].first_child; child >= 0;
-         child = engine->entities.data[child].next_sibling) {
+    for (int32_t child = eng_entity_at(engine, e2)->first_child; child >= 0;
+         child = eng_entity_at(engine, child)->next_sibling) {
         int32_t hit = cm_with_hierarchy(engine, cm, e1, p1, child, p2);
         if (hit >= 0) {
             return hit;
@@ -448,8 +448,8 @@ static bool cm_hierarchies(nmo_engine_t *engine, collision_manager_t *cm, int32_
         *sub2 = hit;
         return true;
     }
-    for (int32_t child = engine->entities.data[e1].first_child; child >= 0;
-         child = engine->entities.data[child].next_sibling) {
+    for (int32_t child = eng_entity_at(engine, e1)->first_child; child >= 0;
+         child = eng_entity_at(engine, child)->next_sibling) {
         if (cm_hierarchies(engine, cm, child, p1, e2, p2, sub1, sub2)) {
             return true;
         }
@@ -469,12 +469,12 @@ static void cm_fill_impact(nmo_engine_t *engine, const collision_manager_t *cm, 
                            nmo_engine_collision_impact_t *imp, int32_t ent, int32_t sub, int32_t ob,
                            int32_t subob, const eng_matrix_t *replacement)
 {
-    imp->entity = engine->entities.data[ent].id;
-    imp->obstacle = engine->entities.data[ob].id;
+    imp->entity = eng_entity_at(engine, ent)->id;
+    imp->obstacle = eng_entity_at(engine, ob)->id;
     if (flags & SUBOBSTACLETOUCHED) {
-        imp->sub_obstacle = subob >= 0 ? engine->entities.data[subob].id : 0;
+        imp->sub_obstacle = subob >= 0 ? eng_entity_at(engine, subob)->id : 0;
     } else if (flags & OWNERENTITY) {
-        imp->owner = sub >= 0 ? engine->entities.data[sub].id : 0;
+        imp->owner = sub >= 0 ? eng_entity_at(engine, sub)->id : 0;
     }
     int32_t obstacle = subob >= 0 ? subob : ob, entity = sub >= 0 ? sub : ent;
     eng_vector_t center;
@@ -493,10 +493,10 @@ static void cm_fill_impact(nmo_engine_t *engine, const collision_manager_t *cm, 
         imp->touching_face = cm->touching_face;
     }
     entity_faces_t of, ef;
-    bool has_of = eng_collision_entity_faces(engine, engine->entities.data[obstacle].id, &of) &&
+    bool has_of = eng_collision_entity_faces(engine, eng_entity_at(engine, obstacle)->id, &of) &&
                   of.vertices != of.sprite;
     bool has_ef =
-        eng_collision_entity_faces(engine, engine->entities.data[entity].id, &ef) && ef.vertices != ef.sprite;
+        eng_collision_entity_faces(engine, eng_entity_at(engine, entity)->id, &ef) && ef.vertices != ef.sprite;
     if ((flags & IMPACTPOINT) && imp->touched_face >= 0 && imp->touching_vertex >= 0 && has_of && has_ef &&
         imp->touched_face < of.face_count) {
         eng_vector_t world, pos, vertex = eng_collision_face_vertex(&ef, imp->touching_vertex);
@@ -523,8 +523,8 @@ static void cm_fill_impact(nmo_engine_t *engine, const collision_manager_t *cm, 
 static bool cm_test(nmo_engine_t *engine, collision_manager_t *cm, int32_t ent, int32_t enttype, int32_t ob,
                     int32_t colltype, int32_t *sub, int32_t *subob)
 {
-    bool ent_hierarchy = (engine->entities.data[ent].entity_flags & CK_3DENTITY_HIERARCHICALOBSTACLE) != 0;
-    bool ob_hierarchy = (engine->entities.data[ob].entity_flags & CK_3DENTITY_HIERARCHICALOBSTACLE) != 0;
+    bool ent_hierarchy = (eng_entity_at(engine, ent)->entity_flags & CK_3DENTITY_HIERARCHICALOBSTACLE) != 0;
+    bool ob_hierarchy = (eng_entity_at(engine, ob)->entity_flags & CK_3DENTITY_HIERARCHICALOBSTACLE) != 0;
     if (ent_hierarchy && ob_hierarchy) {
         return cm_hierarchies(engine, cm, ent, enttype, ob, colltype, sub, subob);
     }
@@ -593,8 +593,8 @@ static bool cm_detect(nmo_engine_t *engine, int32_t ent, int32_t precision, int3
     detecting = detecting < 0 ? 0 : detecting;
     replacing = replacing < 0 ? 0 : replacing;
     cm_update_end_movings(engine, cm);
-    nmo_object_id_t id = engine->entities.data[ent].id;
-    eng_matrix_t start, end = engine->entities.data[ent].world;
+    nmo_object_id_t id = eng_entity_at(engine, ent)->id;
+    eng_matrix_t start, end = eng_entity_at(engine, ent)->world;
     int32_t enttype = CKCOLLISION_BOX, enthierarchy = 0;
     nmo_object_id_t *candidates = NULL;
     size_t count = 0;
@@ -612,7 +612,7 @@ static bool cm_detect(nmo_engine_t *engine, int32_t ent, int32_t precision, int3
         enttype = CKCOLLISION_BOX;
         eng_vector_t min, max;
         eng_collision_bounding_box(engine, ent, &min, &max);
-        if (engine->entities.data[ent].entity_flags & CK_3DENTITY_UPDATELASTFRAME) {
+        if (eng_entity_at(engine, ent)->entity_flags & CK_3DENTITY_UPDATELASTFRAME) {
             start = *eng_entity_last_frame_matrix(engine, ent);
             eng_vector_t lmin, lmax, omin, omax;
             eng_collision_local_bounding_box(engine, ent, &lmin, &lmax);
@@ -641,7 +641,7 @@ static bool cm_detect(nmo_engine_t *engine, int32_t ent, int32_t precision, int3
         }
         int32_t subob = -1, colltype = CKCOLLISION_BOX, obhierarchy = 0;
         bool obmoving = has_attribute(engine, candidates[i], moving);
-        eng_matrix_t ob_start, ob_end = engine->entities.data[ob].world, current = start, ob_current = ob_end;
+        eng_matrix_t ob_start, ob_end = eng_entity_at(engine, ob)->world, current = start, ob_current = ob_end;
         if (obmoving) {
             const saved_moving_t *saved = cm_saved(cm, candidates[i]);
             ob_start = saved != NULL ? saved->world : ob_end;
@@ -827,8 +827,8 @@ static bool cm_test_pair(nmo_engine_t *engine, collision_manager_t *cm, int32_t 
 {
     int32_t p1 = precision, p2 = precision, h1 = 0, h2 = 0, sub1 = -1, sub2 = -1;
     if (precision == 0) {
-        read_obstacle(engine, engine->entities.data[e1].id, &p1, &h1);
-        read_obstacle(engine, engine->entities.data[e2].id, &p2, &h2);
+        read_obstacle(engine, eng_entity_at(engine, e1)->id, &p1, &h1);
+        read_obstacle(engine, eng_entity_at(engine, e2)->id, &p2, &h2);
     }
     bool collide;
     if (h1 && h2) {
@@ -903,8 +903,8 @@ void nmo_engine_collision_declare_obstacles(nmo_engine_t *engine, const char *ke
     if (engine == NULL || key == NULL) {
         return;
     }
-    for (size_t i = 0; i < engine->entities.count; i++) {
-        const eng_entity_t *entity = &engine->entities.data[i];
+    for (size_t i = 0; i < eng_entity_count(engine); i++) {
+        const eng_entity_t *entity = eng_entity_at(engine, i);
         const char *name = entity->destroyed ? NULL : nmo_engine_object_name(engine, entity->id);
         if (name != NULL && strstr(name, key) != NULL) {
             cm_add_obstacle(engine, entity->id, moving, precision, hierarchy);

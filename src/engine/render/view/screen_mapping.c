@@ -60,7 +60,7 @@ void nmo_engine_draw_screen_mapped_mesh(nmo_engine_t *engine, nmo_object_id_t en
     float inv_w = 1.0f / (right - left), inv_h = 1.0f / (bottom - top);
     bool turned = !(fabsf(rotation) <= 1.1920929e-07f);
     float c = cosf(rotation), sn = sinf(rotation);
-    const eng_matrix_t *world = &engine->entities.data[index].world;
+    const eng_matrix_t *world = &eng_entity_at(engine, index)->world;
     eng_vector_t *screen = (eng_vector_t *)nmo_alloc(
         engine->host_allocator, (size_t)mesh.vertex_count * sizeof(*screen), _Alignof(eng_vector_t));
     if (screen == NULL) {

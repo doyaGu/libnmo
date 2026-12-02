@@ -232,9 +232,8 @@ static void prepare_beobject(copy_set_t *set)
     }
     uint32_t mask = class_dependencies(set->deps, NMO_CID_BEOBJECT);
     if (set->deleting || (mask & 1u)) {
-        int32_t index = eng_map_get(&engine->object_map, set->holder);
-        if (index >= 0) {
-            const eng_object_t *entry = &engine->objects.data[index];
+        const eng_object_t *entry = eng_beobject_find(engine, set->holder);
+        if (entry != NULL) {
             for (uint32_t i = 0; i < entry->script_count; ++i) {
                 int32_t script = *eng_index(engine, entry->first_script + i);
                 const eng_node_t *node = &engine->nodes.data[script];
@@ -245,9 +244,12 @@ static void prepare_beobject(copy_set_t *set)
         }
     }
     if ((mask & 2u) || set->deleting) {
-        for (size_t a = 0; a < engine->attributes.values.count; a++) {
-            const eng_attribute_t *attribute = &engine->attributes.values.data[a];
-            if (attribute->object != set->holder || attribute->parameter == 0) continue;
+        const eng_object_attributes_t *holder = engine->attributes.object_cid != 0
+            ? (const eng_object_attributes_t *)nmo_world_get(engine->world, set->holder, engine->attributes.object_cid)
+            : NULL;
+        for (size_t a = 0; holder != NULL && a < holder->items.count; a++) {
+            const eng_attribute_t *attribute = &holder->items.data[a];
+            if (attribute->parameter == 0) continue;
             int32_t type = attribute->type;
             uint32_t flags = type >= 0 && (size_t)type < engine->attributes.types.count
                                  ? engine->attributes.types.data[type].flags
@@ -306,9 +308,9 @@ static void prepare_3dentity(copy_set_t *set, nmo_object_id_t id)
     }
     int32_t entity = eng_entity_index(engine, id);
     if (entity >= 0 && (mask & 2u)) {
-        for (int32_t c = engine->entities.data[entity].first_child; c >= 0;
-             c = engine->entities.data[c].next_sibling) {
-            prepare(set, engine->entities.data[c].id);
+        for (int32_t c = eng_entity_at(engine, entity)->first_child; c >= 0;
+             c = eng_entity_at(engine, c)->next_sibling) {
+            prepare(set, eng_entity_at(engine, c)->id);
         }
     }
     if (state != NULL && (mask & 4u)) {
@@ -608,20 +610,20 @@ static void copy_entity(nmo_engine_t *engine, const copy_set_t *set, const nmo_o
     if (from < 0 || to < 0) {
         return;
     }
-    int32_t parent = engine->entities.data[from].parent;
-    nmo_object_id_t parent_id = parent >= 0 ? engine->entities.data[parent].id : 0;
+    int32_t parent = eng_entity_at(engine, from)->parent;
+    nmo_object_id_t parent_id = parent >= 0 ? eng_entity_at(engine, parent)->id : 0;
     nmo_object_id_t parent_copy = copy_of(set, copies, parent_id);
     int32_t new_parent = eng_entity_index(engine, parent_copy != 0 ? parent_copy : parent_id);
     eng_entity_set_parent(engine, to, new_parent, true);
-    eng_matrix_t world = engine->entities.data[from].world;
-    engine->entities.data[to].animation_lod = engine->entities.data[from].animation_lod;
-    engine->entities.data[to].entity_flags = engine->entities.data[from].entity_flags;
-    engine->entities.data[to].scene_active = false; /* CopySession activates it when it joins its source's scene. */
-    engine->entities.data[to].moveable_flags = (engine->entities.data[to].moveable_flags & ~CK_3DENTITY_IGNOREANIMATION) |
-        (engine->entities.data[from].moveable_flags & CK_3DENTITY_IGNOREANIMATION);
-    nmo_object_id_t exclusive = engine->entities.data[from].exclusive_animation;
+    eng_matrix_t world = eng_entity_at(engine, from)->world;
+    eng_entity_at(engine, to)->animation_lod = eng_entity_at(engine, from)->animation_lod;
+    eng_entity_at(engine, to)->entity_flags = eng_entity_at(engine, from)->entity_flags;
+    eng_entity_at(engine, to)->scene_active = false; /* CopySession activates it when it joins its source's scene. */
+    eng_entity_at(engine, to)->moveable_flags = (eng_entity_at(engine, to)->moveable_flags & ~CK_3DENTITY_IGNOREANIMATION) |
+        (eng_entity_at(engine, from)->moveable_flags & CK_3DENTITY_IGNOREANIMATION);
+    nmo_object_id_t exclusive = eng_entity_at(engine, from)->exclusive_animation;
     nmo_object_id_t exclusive_copy = copy_of(set, copies, exclusive);
-    engine->entities.data[to].exclusive_animation = exclusive_copy != 0 ? exclusive_copy : exclusive;
+    eng_entity_at(engine, to)->exclusive_animation = exclusive_copy != 0 ? exclusive_copy : exclusive;
     eng_entity_set_world_matrix(engine, to, &world, true);
 }
 
@@ -843,21 +845,22 @@ static nmo_status_t load_batch(nmo_engine_t *engine, const copy_set_t *set,
 
 static nmo_status_t finish_copy(nmo_engine_t *engine, const copy_set_t *set,
                                 const nmo_object_id_t *copies, eng_array_t *arrays,
-                                size_t first_node, size_t first_object, size_t first_link, bool activate)
+                                size_t first_node, uint32_t first_object, size_t first_link, bool activate)
 {
     const size_t n = set->ids.count;
     const eng_dependencies_t *deps = set->deps;
     nmo_status_t status = NMO_OK;
     /* Copies are in no scene until added to one, as after a load */
-    for (size_t o = first_object; o < engine->objects.count; o++) {
-        engine->objects.data[o].active = false;
+    uint32_t object_count = 0;
+    eng_object_t *objects = eng_beobjects_slice(engine, &object_count);
+    for (uint32_t o = first_object; o < object_count; o++) {
+        objects[o].active = false;
     }
     eng_bind_blocks(engine, first_node);
 
     for (size_t i = 0; i < n; i++) {
-        int32_t owner = eng_map_get(&engine->object_map, set->ids.data[i]);
-        if (owner < 0) continue;
-        const eng_object_t *source = &engine->objects.data[owner];
+        const eng_object_t *source = eng_beobject_find(engine, set->ids.data[i]);
+        if (source == NULL) continue;
         uint32_t first = 0, count = 0;
         if (source->script_count != 0 && (class_dependencies(deps, NMO_CID_BEOBJECT) & 1u)) {
             first = eng_alloc_indexes(engine, source->script_count);
@@ -986,7 +989,9 @@ nmo_status_t eng_copy_objects(nmo_engine_t *engine, const nmo_object_id_t *ids, 
         }
         arrays[i].id = array->id;
     }
-    size_t first_node = engine->nodes.count, first_object = engine->objects.count;
+    size_t first_node = engine->nodes.count;
+    uint32_t first_object = 0;
+    (void)eng_beobjects_slice(engine, &first_object);
     size_t first_link = engine->links.count;
     batches = nmo_alloc_zeroed_array(allocator, n, sizeof(*batches), _Alignof(copy_batch_t));
     if (batches == NULL) {

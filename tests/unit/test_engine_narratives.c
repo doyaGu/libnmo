@@ -423,16 +423,17 @@ TEST(engine_narratives, attach_checks_owner_class_unless_a_target_is_used)
         ASSERT_EQ(mode != 0, eng_attach_script(f.engine, f.script_id, receiver));
         int32_t node = eng_map_get(&f.engine->node_map, f.script_id);
         ASSERT_EQ(mode ? receiver : f.owner_id, f.engine->nodes.data[node].owner);
-        int32_t original = eng_map_get(&f.engine->object_map, f.owner_id);
-        ASSERT_EQ(mode ? 0u : 1u, f.engine->objects.data[original].script_count);
-        int32_t destination = eng_map_get(&f.engine->object_map, receiver);
+        const eng_object_t *original = eng_beobject_find(f.engine, f.owner_id);
+        ASSERT_NOT_NULL(original);
+        ASSERT_EQ(mode ? 0u : 1u, original->script_count);
+        const eng_object_t *destination = eng_beobject_find(f.engine, receiver);
         if (mode) {
-            ASSERT_TRUE(destination >= 0);
-            ASSERT_EQ(1u, f.engine->objects.data[destination].script_count);
+            ASSERT_NOT_NULL(destination);
+            ASSERT_EQ(1u, destination->script_count);
             ASSERT_FALSE(eng_attach_script(f.engine, f.script_id, receiver));
-            ASSERT_EQ(1u, f.engine->objects.data[destination].script_count);
+            ASSERT_EQ(1u, destination->script_count);
         } else {
-            ASSERT_TRUE(destination < 0);
+            ASSERT_NULL(destination);
         }
         fixture_end(&f);
     }
@@ -522,8 +523,9 @@ TEST(engine_narratives, owner_callbacks_veto_and_roll_back_the_whole_behavior_tr
                 ASSERT_EQ(expected_owners[i], log.owners[i]);
             }
         }
-        int32_t original = eng_map_get(&f.engine->object_map, f.owner_id);
-        ASSERT_EQ(1u, f.engine->objects.data[original].script_count);
+        const eng_object_t *original = eng_beobject_find(f.engine, f.owner_id);
+        ASSERT_NOT_NULL(original);
+        ASSERT_EQ(1u, original->script_count);
         fixture_end(&f);
     }
 }
@@ -689,9 +691,10 @@ TEST(engine_narratives, attaching_sorts_by_priority_and_preserves_equal_order)
         .guid = GUID_NOP, .name = "Order", .function = log_script_order, .user_data = &log,
     };
     ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &desc));
-    int32_t owner = eng_map_get(&f.engine->object_map, original);
+    const eng_object_t *owner = eng_beobject_find(f.engine, original);
+    ASSERT_NOT_NULL(owner);
     /* Loading preserves the saved order, even when it is not sorted. */
-    ASSERT_EQ(ids[0], f.engine->nodes.data[f.engine->indexes.data[f.engine->objects.data[owner].first_script]].id);
+    ASSERT_EQ(ids[0], f.engine->nodes.data[f.engine->indexes.data[owner->first_script]].id);
     ASSERT_TRUE(eng_attach_script(f.engine, ids[3], original));
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
@@ -734,8 +737,9 @@ TEST(engine_narratives, attach_block_keeps_created_output_and_flow_when_class_is
     int32_t node = eng_map_get(&f.engine->node_map, copy);
     ASSERT_TRUE(node >= 0);
     ASSERT_EQ(template_owner, f.engine->nodes.data[node].owner);
-    int32_t owner = eng_map_get(&f.engine->object_map, main_owner);
-    ASSERT_EQ(1u, f.engine->objects.data[owner].script_count);
+    const eng_object_t *owner = eng_beobject_find(f.engine, main_owner);
+    ASSERT_NOT_NULL(owner);
+    ASSERT_EQ(1u, owner->script_count);
     ASSERT_EQ(1u, runs(&f, continued));
     fixture_end(&f);
 }

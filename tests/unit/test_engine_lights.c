@@ -65,7 +65,7 @@ static void step(engine_fixture_t *f, int frames)
 static uint32_t entity_flags(engine_fixture_t *f, nmo_object_id_t id)
 {
     int32_t index = eng_entity_index(f->engine, id);
-    return index >= 0 ? f->engine->entities.data[index].entity_flags : 0;
+    return index >= 0 ? eng_entity_at(f->engine, index)->entity_flags : 0;
 }
 
 /*

@@ -45,7 +45,7 @@ static void eng_camera_target_flags(nmo_engine_t *engine, nmo_object_id_t target
 {
     int32_t index = eng_entity_index(engine, target);
     if (index < 0) return;
-    uint32_t *flags = &engine->entities.data[index].entity_flags;
+    uint32_t *flags = &eng_entity_at(engine, index)->entity_flags;
     if (attached) {
         *flags = (*flags | CK_3DENTITY_TARGETCAMERA) & ~(uint32_t)CK_3DENTITY_FRAME;
     } else {
@@ -85,8 +85,8 @@ static void camera_forget_object(nmo_engine_t *engine, void *manager_state, nmo_
 {
     (void)manager_state;
     if (eng_entity_index(engine, id) < 0) return;
-    for (size_t i = 0; i < engine->entities.count; ++i) {
-        nmo_object_id_t camera = engine->entities.data[i].id;
+    for (size_t i = 0; i < eng_entity_count(engine); ++i) {
+        nmo_object_id_t camera = eng_entity_at(engine, i)->id;
         if (camera != id && eng_camera_target(engine, camera) == id) {
             eng_set_camera_target(engine, camera, 0);
         }

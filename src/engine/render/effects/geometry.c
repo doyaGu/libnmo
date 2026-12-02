@@ -274,7 +274,7 @@ void eng_visuals_draw_curve(nmo_engine_t *engine, const visuals_callback_t *call
     eng_curve_local_position(engine, callback->target, 0.0f, &start);
     eng_vector_t before = vec_sub(start, vec_normalized(vec_sub(ahead, start)));
 
-    const eng_entity_t *entity = &engine->entities.data[index];
+    const eng_entity_t *entity = eng_entity_at(engine, index);
     eng_matrix_t world = entity->world;
     eng_matrix_t eye;
     memcpy(eye.m, args->view, sizeof(eye.m));
@@ -295,7 +295,7 @@ void eng_visuals_draw_curve(nmo_engine_t *engine, const visuals_callback_t *call
     if (draw == NULL) {
         return;
     }
-    entity = &engine->entities.data[index];
+    entity = eng_entity_at(engine, index);
     draw->material = material;
     draw->lines = mode == CURVE_LINE;
     draw->lit = mode == CURVE_TUBE && in.lighting;
@@ -330,7 +330,7 @@ static void info_box(nmo_engine_t *engine, blk_t *b, int32_t index, eng_vector_t
 {
     const nmo_engine_object_info_ports_t *ports = &eng_visuals_state(engine)->ports.object_info;
     bool local = get_in_int(b, ports->local_box, 0) != 0, hierarchical = get_in_int(b, ports->hierarchical_box, 0) != 0;
-    const eng_matrix_t *world = &engine->entities.data[index].world;
+    const eng_matrix_t *world = &eng_entity_at(engine, index)->world;
     eng_vector_t min, max;
     bool valid;
     if (hierarchical) {
@@ -348,7 +348,7 @@ static void info_box(nmo_engine_t *engine, blk_t *b, int32_t index, eng_vector_t
         return;
     }
     eng_matrix_t identity = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
-    const eng_matrix_t *matrix = local ? &engine->entities.data[index].world : &identity;
+    const eng_matrix_t *matrix = local ? &eng_entity_at(engine, index)->world : &identity;
     uint32_t color = input_color(b, ports->box_color);
     const eng_vector_t corners[8] = {
         {min.x, min.y, min.z}, {max.x, min.y, min.z}, {max.x, max.y, min.z}, {min.x, max.y, min.z},
@@ -361,7 +361,7 @@ static void info_box(nmo_engine_t *engine, blk_t *b, int32_t index, eng_vector_t
             return;
         }
     }
-    nmo_engine_draw_t *draw = eng_visuals_push_primitive(engine, engine->entities.data[index].id, first, position);
+    nmo_engine_draw_t *draw = eng_visuals_push_primitive(engine, eng_entity_at(engine, index)->id, first, position);
     if (draw != NULL) {
         draw->lines = true;
         draw->post = true;
@@ -379,7 +379,7 @@ static void info_normals(nmo_engine_t *engine, blk_t *b, int32_t index, const nm
     if (material != 0 && !nmo_engine_material(engine, material, &m)) {
         material = 0;
     }
-    const eng_matrix_t *world = &engine->entities.data[index].world;
+    const eng_matrix_t *world = &eng_entity_at(engine, index)->world;
     int32_t count = faces ? mesh->face_count : mesh->vertex_count;
     int32_t first = (int32_t)eng_render_vertex_count(engine);
     for (int32_t i = 0; i < count; i++) {
@@ -407,7 +407,7 @@ static void info_normals(nmo_engine_t *engine, blk_t *b, int32_t index, const nm
             return;
         }
     }
-    nmo_engine_draw_t *draw = eng_visuals_push_primitive(engine, engine->entities.data[index].id, first, position);
+    nmo_engine_draw_t *draw = eng_visuals_push_primitive(engine, eng_entity_at(engine, index)->id, first, position);
     if (draw != NULL) {
         draw->lines = true;
         draw->post = true;
@@ -426,7 +426,7 @@ static void info_sphere(nmo_engine_t *engine, blk_t *b, int32_t index, nmo_objec
     }
     const nmo_engine_object_info_ports_t *ports = &eng_visuals_state(engine)->ports.object_info;
     uint32_t color = input_color(b, ports->sphere_color);
-    const eng_matrix_t *world = &engine->entities.data[index].world;
+    const eng_matrix_t *world = &eng_entity_at(engine, index)->world;
     const int count = 32;
     float delta = 3.1415927f * 2.0f / (float)(count - 1);
     int32_t first = (int32_t)eng_render_vertex_count(engine);
@@ -448,7 +448,7 @@ static void info_sphere(nmo_engine_t *engine, blk_t *b, int32_t index, nmo_objec
         axis0++;
         axis1 = axis1 == 2 ? 0 : axis1 + 1;
     }
-    nmo_engine_draw_t *draw = eng_visuals_push_primitive(engine, engine->entities.data[index].id, first, position);
+    nmo_engine_draw_t *draw = eng_visuals_push_primitive(engine, eng_entity_at(engine, index)->id, first, position);
     if (draw != NULL) {
         draw->lines = true;
         draw->post = true;
@@ -465,7 +465,7 @@ void eng_visuals_draw_info(nmo_engine_t *engine, int32_t node)
     if (index < 0) {
         return;
     }
-    const eng_matrix_t *world = &engine->entities.data[index].world;
+    const eng_matrix_t *world = &eng_entity_at(engine, index)->world;
     eng_vector_t position = {world->m[3][0], world->m[3][1], world->m[3][2]};
     if (get_in_int(b, ports->box, 1) != 0) {
         info_box(engine, b, index, position);

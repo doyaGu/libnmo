@@ -27,7 +27,7 @@ static bool bound(fit_bounds_t *box, eng_vector_t p)
 static bool collect(nmo_engine_t *engine, int32_t root, fit_points_t *points, fit_bounds_t *box)
 {
     for (int32_t index = root; ; ) {
-        nmo_object_id_t id = engine->entities.data[index].id;
+        nmo_object_id_t id = eng_entity_at(engine, index)->id;
         const nmo_3dentity_state_t *entity = nmo_world_get(engine->world, id, NMO_CID_3DENTITY);
         nmo_object_id_t mesh_id = entity != NULL ? nmo_world_ref(engine->world,id,&entity->current_mesh) : 0;
         nmo_engine_mesh_t mesh;
@@ -40,11 +40,11 @@ static bool collect(nmo_engine_t *engine, int32_t root, fit_points_t *points, fi
         }
         eng_vector_t min, max;
         if (eng_entity_world_box(engine,index,&min,&max) && (!bound(box,min) || !bound(box,max))) return false;
-        if (engine->entities.data[index].first_child >= 0) index = engine->entities.data[index].first_child;
+        if (eng_entity_at(engine, index)->first_child >= 0) index = eng_entity_at(engine, index)->first_child;
         else {
-            while (index != root && engine->entities.data[index].next_sibling < 0) index = engine->entities.data[index].parent;
+            while (index != root && eng_entity_at(engine, index)->next_sibling < 0) index = eng_entity_at(engine, index)->parent;
             if (index == root) break;
-            index = engine->entities.data[index].next_sibling;
+            index = eng_entity_at(engine, index)->next_sibling;
         }
     }
     return true;

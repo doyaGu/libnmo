@@ -230,7 +230,7 @@ static void manage_tunnel(nmo_engine_t *engine, eng_emitter_t *e, float dt)
         eng_particle_attribute_field(engine, attribute, 2, &shape, sizeof(shape));
         eng_particle_attribute_field(engine, attribute, 3, &speed_pull, sizeof(speed_pull));
         eng_particle_attribute_field(engine, attribute, 4, &dir_pull, sizeof(dir_pull));
-        const eng_matrix_t *m = &engine->entities.data[at].world;
+        const eng_matrix_t *m = &eng_entity_at(engine, at)->world;
         float z_length = sqrtf(m->m[2][0] * m->m[2][0] + m->m[2][1] * m->m[2][1] + m->m[2][2] * m->m[2][2]);
         float x_scale = 1.0f / sqrtf(m->m[0][0] * m->m[0][0] + m->m[0][1] * m->m[0][1] + m->m[0][2] * m->m[0][2]);
         const float axis[3] = {m->m[2][0] / z_length, m->m[2][1] / z_length, m->m[2][2] / z_length};
@@ -308,7 +308,7 @@ static void manage_projector(nmo_engine_t *engine, eng_emitter_t *e, float dt)
         projection.m[2][2] = far_plane / (far_plane - near_plane);
         projection.m[3][2] = -(projection.m[2][2] * near_plane);
         projection.m[2][3] = 1.0f;
-        frame = engine->entities.data[at].world;
+        frame = eng_entity_at(engine, at)->world;
         for (int c = 0; c < 3; c++) {
             frame.m[0][c] *= -size[0];
             frame.m[1][c] *= size[1];

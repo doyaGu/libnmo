@@ -229,13 +229,14 @@ static bool stencil_casters_make(blk_t *b, stencil_block_t *block, int32_t type,
     nmo_engine_t *engine = b->engine;
     stencil_casters_free(engine, block);
     int32_t holders = 0;
-    for (size_t i = 0; i < engine->attributes.values.count; i++) {
-        holders += engine->attributes.values.data[i].type == type ? 1 : 0;
+    eng_attr_iter_t it = eng_attr_iter_init(engine);
+    for (const eng_attribute_t *attribute; (attribute = eng_attr_iter_next(&it)) != NULL;) {
+        holders += attribute->type == type ? 1 : 0;
     }
     nmo_engine_block_set_local_value(b, count_local, &holders, sizeof(holders));
     block->casters = holders > 0 ? eng_storage_calloc(engine->world_allocator, (size_t)holders, sizeof(*block->casters)) : NULL;
-    for (size_t i = 0; block->casters != NULL && i < engine->attributes.values.count; i++) {
-        const eng_attribute_t *attribute = &engine->attributes.values.data[i];
+    it = eng_attr_iter_init(engine);
+    for (const eng_attribute_t *attribute; block->casters != NULL && (attribute = eng_attr_iter_next(&it)) != NULL;) {
         if (attribute->type != type || !nmo_engine_object_is_visible(engine, attribute->object)) {
             continue;
         }
@@ -303,7 +304,7 @@ static eng_vector_t stencil_light_direction(nmo_engine_t *engine, int32_t light,
                                             const eng_vector_t *at, int32_t type)
 {
     if (type == VX_LIGHTSPOT) {
-        nmo_object_id_t id = engine->entities.data[light].id;
+        nmo_object_id_t id = eng_entity_at(engine, light)->id;
         int32_t target = eng_light(engine, id) != NULL
                              ? eng_entity_index(engine, eng_light_target(engine, id)) : -1;
         if (target >= 0) {
@@ -409,7 +410,7 @@ static void stencil_shadow_draw(nmo_engine_t *engine, stencil_block_t *block)
                 continue;
             }
             nmo_engine_draw_t *draw = eng_render_entity_mesh(engine, caster->shadow_entity, caster->shadow_mesh,
-                                                             &engine->entities.data[object].world, false);
+                                                             &eng_entity_at(engine, object)->world, false);
             if (draw != NULL) {
                 draw->stencil_only = true;
                 draw->mirrored = pass == 1;
@@ -441,7 +442,7 @@ static void stencil_shadow_draw(nmo_engine_t *engine, stencil_block_t *block)
             continue;
         }
         nmo_engine_draw_t *draw = eng_render_entity_mesh(engine, caster->object, mesh,
-                                                         &engine->entities.data[object].world, false);
+                                                         &eng_entity_at(engine, object)->world, false);
         if (draw != NULL) {
             draw->no_z_test = true;
         }
@@ -463,9 +464,9 @@ int32_t nmo_engine_block_queue_stencil_shadow(nmo_engine_block_t *b, nmo_object_
     nmo_engine_t *engine = b->engine;
     int32_t light = eng_entity_index(engine, light_id);
     if (light < 0) return VX_LIGHTPOINT;
-    const nmo_light_state_t *light_state = eng_light(engine, engine->entities.data[light].id);
+    const nmo_light_state_t *light_state = eng_light(engine, eng_entity_at(engine, light)->id);
     int32_t light_type = light_state != NULL ? (int32_t)light_state->light_data.type : VX_LIGHTPOINT;
-    nmo_engine_block_set_local_value(b, matrix_local, &engine->entities.data[light].world, sizeof(eng_matrix_t));
+    nmo_engine_block_set_local_value(b, matrix_local, &eng_entity_at(engine, light)->world, sizeof(eng_matrix_t));
     stencil_shadows_state_t *tr =
         (stencil_shadows_state_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_STENCIL_SHADOWS);
     int32_t *queued = NULL;

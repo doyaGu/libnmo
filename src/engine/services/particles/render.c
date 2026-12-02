@@ -179,7 +179,7 @@ void eng_particle_draw(nmo_engine_t *engine, const eng_emitter_t *e, const float
                          e->source_blend == VXBLEND_ONE));
     }
     draw->transparent = true;
-    const float *center4 = engine->entities.data[entity].world.m[3];
+    const float *center4 = eng_entity_at(engine, entity)->world.m[3];
     eng_vector_t center = {center4[0], center4[1], center4[2]};
     draw->world[0] = draw->world[5] = draw->world[10] = draw->world[15] = 1.0f;
     draw->world[12] = center.x, draw->world[13] = center.y, draw->world[14] = center.z;

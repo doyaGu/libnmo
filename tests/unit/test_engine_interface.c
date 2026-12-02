@@ -555,7 +555,7 @@ TEST(engine_interface, screen_blocks_rectangles_and_cursor)
     ASSERT_EQ(160, output_int(&f, to_pixel, 0));
     ASSERT_EQ(240, output_int(&f, to_pixel, 1));
     int32_t index = eng_entity_index(f.engine, thing);
-    ASSERT_EQ(0u, f.engine->entities.data[index].moveable_flags & VX_MOVEABLE_PICKABLE);
+    ASSERT_EQ(0u, eng_entity_at(f.engine, index)->moveable_flags & VX_MOVEABLE_PICKABLE);
     ASSERT_EQ(2, nmo_engine_system_cursor(f.engine));
     const void *text = NULL;
     ASSERT_EQ(NMO_OK, nmo_engine_param_value(f.engine, BLOCK_POUT(&f, caret, 0), &text, NULL, NULL));

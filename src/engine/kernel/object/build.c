@@ -695,46 +695,46 @@ static nmo_status_t eng_build_objects(eng_builder_t *b)
     const nmo_behavior_script_view_t *list = (const nmo_behavior_script_view_t *)views.data;
 
     /* Objects in the order they first own a script; their scripts follow in order */
-    size_t first_object = engine->objects.count;
+    uint32_t first_object = 0;
+    (void)eng_beobjects_slice(engine, &first_object);
     for (size_t i = 0; i < views.count; i++) {
-        if (!B_IN(b, list[i].script_id) ||
-            eng_map_get(&engine->object_map, B_ID(b, list[i].owner_id)) >= 0) {
+        nmo_object_id_t owner_id = B_ID(b, list[i].owner_id);
+        if (!B_IN(b, list[i].script_id) || eng_beobject_find(engine, owner_id) != NULL) {
             continue;
         }
-        eng_object_t *object = NULL;
-        if (!ENG_RUNTIME_PUSH(engine, engine->objects, object) ||
-            !eng_map_put(&engine->object_map, B_ID(b, list[i].owner_id),
-                         (int32_t)(engine->objects.count - 1u))) {
+        eng_object_t *object = eng_beobject_ensure(engine, owner_id);
+        if (object == NULL) {
             nmo_array_dispose(&views);
             return NMO_ERR_NOMEM;
         }
-        object->id = B_ID(b, list[i].owner_id);
-        object->order = (uint32_t)(engine->objects.count - 1u);
         object->active = true;
-        const nmo_beobject_state_t *be = nmo_world_get(engine->world, object->id, NMO_CID_BEOBJECT);
+        const nmo_beobject_state_t *be = nmo_world_get(engine->world, owner_id, NMO_CID_BEOBJECT);
         object->priority = be != NULL ? be->priority : 0;
     }
-    for (size_t o = first_object; o < engine->objects.count; o++) {
-        eng_object_t *object = &engine->objects.data[o];
+    uint32_t object_count = 0;
+    eng_object_t *objects = eng_beobjects_slice(engine, &object_count);
+    for (uint32_t o = first_object; o < object_count; o++) {
+        nmo_object_id_t owner_id = objects[o].id;
         uint32_t count = 0;
         for (size_t i = 0; i < views.count; i++) {
-            count += B_IN(b, list[i].script_id) && B_ID(b, list[i].owner_id) == object->id;
+            count += B_IN(b, list[i].script_id) && B_ID(b, list[i].owner_id) == owner_id;
         }
         uint32_t first = eng_alloc_indexes(engine, count);
         if (first == UINT32_MAX) {
             nmo_array_dispose(&views);
             return NMO_ERR_NOMEM;
         }
-        object = &engine->objects.data[o];
+        objects = eng_beobjects_slice(engine, &object_count);
+        eng_object_t *object = &objects[o];
         object->first_script = first;
         for (size_t i = 0; i < views.count; i++) {
             if (!B_IN(b, list[i].script_id)) continue;
             int32_t node = eng_map_get(&engine->node_map, B_ID(b, list[i].script_id));
-            if (B_ID(b, list[i].owner_id) != object->id || node < 0) {
+            if (B_ID(b, list[i].owner_id) != owner_id || node < 0) {
                 continue;
             }
             engine->indexes.data[first + object->script_count++] = node;
-            engine->nodes.data[node].owner = object->id;
+            engine->nodes.data[node].owner = owner_id;
         }
     }
     nmo_array_dispose(&views);

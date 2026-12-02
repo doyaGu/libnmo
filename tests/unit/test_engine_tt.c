@@ -1747,7 +1747,7 @@ TEST(engine_tt, bounding_spheres_meet_and_the_missile_homes_in)
     ASSERT_EQ(4u, runs(&f, reach[1]));
     int32_t index = eng_entity_index(f.engine, missile);
     ASSERT_TRUE(index >= 0);
-    const eng_matrix_t *world = &f.engine->entities.data[index].world;
+    const eng_matrix_t *world = &eng_entity_at(f.engine, index)->world;
     ASSERT_FLOAT_EQ(10.0f, world->m[3][0], 1e-4f);
     ASSERT_FLOAT_EQ(20.0f, world->m[3][2], 1e-4f);
     ASSERT_FLOAT_EQ(1.0f, world->m[2][0], 1e-5f);  /* facing +X */
@@ -1793,9 +1793,9 @@ TEST(engine_tt, follow_camera_eases_the_camera_and_its_target)
     /* From where they stand (Init): halfway each frame to the ball and to 10 behind it */
     int32_t cam = eng_entity_index(f.engine, camera), target = eng_entity_index(f.engine, aim);
     ASSERT_TRUE(cam >= 0 && target >= 0);
-    ASSERT_FLOAT_EQ(-5.0f, f.engine->entities.data[cam].world.m[3][2], 1e-4f);
-    ASSERT_FLOAT_EQ(5.0f, f.engine->entities.data[cam].world.m[3][1], 1e-4f);
-    ASSERT_FLOAT_EQ(7.5f, f.engine->entities.data[target].world.m[3][2], 1e-4f);
+    ASSERT_FLOAT_EQ(-5.0f, eng_entity_at(f.engine, cam)->world.m[3][2], 1e-4f);
+    ASSERT_FLOAT_EQ(5.0f, eng_entity_at(f.engine, cam)->world.m[3][1], 1e-4f);
+    ASSERT_FLOAT_EQ(7.5f, eng_entity_at(f.engine, target)->world.m[3][2], 1e-4f);
     float now = 0.0f;
     ASSERT_TRUE(eng_camera_fov(f.engine, camera, &now));
     ASSERT_FLOAT_EQ(1.0f, now, 0.0f);
@@ -1875,7 +1875,7 @@ TEST(engine_tt, generate_plane_makes_its_entity_and_mesh)
     ASSERT_TRUE(entity != 0 && mesh != 0);
     int32_t index = eng_entity_index(f.engine, entity);
     ASSERT_TRUE(index >= 0);
-    ASSERT_FLOAT_EQ(3.0f, f.engine->entities.data[index].world.m[3][2], 0.0f);
+    ASSERT_FLOAT_EQ(3.0f, eng_entity_at(f.engine, index)->world.m[3][2], 0.0f);
     ASSERT_TRUE(eng_in_scene(f.engine, entity));
     nmo_engine_mesh_t out;
     ASSERT_TRUE(nmo_engine_mesh(f.engine, mesh, &out));
@@ -2352,8 +2352,8 @@ TEST(engine_tt, sky_around_follows_the_viewpoint)
     eng_render_viewpoint(f.engine, &eye);
     int32_t index = eng_entity_index(f.engine, ring);
     ASSERT_TRUE(index >= 0);
-    ASSERT_FLOAT_EQ(eye.m[3][0], f.engine->entities.data[index].world.m[3][0], 1e-5f);
-    ASSERT_FLOAT_EQ(eye.m[3][2], f.engine->entities.data[index].world.m[3][2], 1e-5f);
+    ASSERT_FLOAT_EQ(eye.m[3][0], eng_entity_at(f.engine, index)->world.m[3][0], 1e-5f);
+    ASSERT_FLOAT_EQ(eye.m[3][2], eng_entity_at(f.engine, index)->world.m[3][2], 1e-5f);
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
     ASSERT_TRUE((eng_object_visibility(f.engine, ring) & CK_OBJECT_VISIBLE) == 0); /* Off */

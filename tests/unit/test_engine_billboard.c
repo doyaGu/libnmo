@@ -51,11 +51,11 @@ static void matrix(const eng_matrix_t *actual, const eng_matrix_t *expected)
 
 TEST(engine_billboard, matrix_uses_raw_local_axes_and_preserves_position_without_mutating_entity)
 {
-    billboard_fixture_t g; begin(&g,NMO_CID_3DENTITY); commit(&g); eng_matrix_t actual, before = g.f.engine->entities.data[eng_entity_index(g.f.engine,g.target)].world;
+    billboard_fixture_t g; begin(&g,NMO_CID_3DENTITY); commit(&g); eng_matrix_t actual, before = eng_entity_at(g.f.engine, eng_entity_index(g.f.engine,g.target))->world;
     eng_entity_billboard_matrix(g.f.engine,eng_entity_index(g.f.engine,g.target),&(eng_vector_t){0,0,1},&(eng_vector_t){0,1,0},&actual);
     const eng_matrix_t expected = {{{-1,0,0,0},{0,1,0,0},{0,0,-1,0},{3,4,10,1}}}; matrix(&actual,&expected);
     eng_entity_billboard_matrix(g.f.engine,eng_entity_index(g.f.engine,g.target),&(eng_vector_t){1,2,3},&(eng_vector_t){4,5,6},&actual);
-    const eng_matrix_t raw = {{{-3,4,-1,0},{6,5,-2,0},{-3,6,-3,0},{3,4,10,1}}}; matrix(&actual,&raw); matrix(&g.f.engine->entities.data[eng_entity_index(g.f.engine,g.target)].world,&before); fixture_end(&g.f);
+    const eng_matrix_t raw = {{{-3,4,-1,0},{6,5,-2,0},{-3,6,-3,0},{3,4,10,1}}}; matrix(&actual,&raw); matrix(&eng_entity_at(g.f.engine, eng_entity_index(g.f.engine,g.target))->world,&before); fixture_end(&g.f);
 }
 
 TEST(engine_billboard, matrix_follows_normalized_live_camera_axes_and_uses_default_eye_after_deletion)
@@ -150,7 +150,7 @@ TEST(engine_billboard, default_block_applies_native_matrix_moves_children_and_pr
 {
     billboard_fixture_t g; graph_begin(&g,NMO_CID_3DENTITY); graph_commit(&g); eng_matrix_t sentinel; eng_matrix_identity(&sentinel); sentinel.m[3][0] = -99;
     ASSERT_EQ(NMO_OK,nmo_engine_set_param_value(g.f.engine,BLOCK_POUT(&g.f,g.block,0),&sentinel,sizeof(sentinel))); ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,0));
-    const eng_matrix_t expected = {{{-1,0,0,0},{0,1,0,0},{0,0,-1,0},{3,4,10,1}}}; matrix(&g.f.engine->entities.data[eng_entity_index(g.f.engine,g.target)].world,&expected); output_matrix(&g,&sentinel);
+    const eng_matrix_t expected = {{{-1,0,0,0},{0,1,0,0},{0,0,-1,0},{3,4,10,1}}}; matrix(&eng_entity_at(g.f.engine, eng_entity_index(g.f.engine,g.target))->world,&expected); output_matrix(&g,&sentinel);
     vector(eng_entity_position(g.f.engine,eng_entity_index(g.f.engine,g.child),-1),(eng_vector_t){2,5,9}); ASSERT_EQ(1u,runs(&g.f,g.out)); ASSERT_FALSE(nmo_engine_io_is_active(g.f.engine,BLOCK_IN(&g.f,g.block,0)));
     ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,100)); ASSERT_EQ(1u,runs(&g.f,g.block)); const nmo_3dentity_state_t *original = fixture_state(&g.f,g.target); ASSERT_FLOAT_EQ(2,original->world_matrix[0],0); fixture_end(&g.f);
 }
@@ -161,7 +161,7 @@ TEST(engine_billboard, output_only_uses_raw_axes_and_disconnected_defaults_witho
         billboard_fixture_t g; graph_begin(&g,NMO_CID_3DENTITY); fixture_input_int(&g.f,BLOCK_PIN(&g.f,g.block,4),0);
         if (disconnected) for (int i = 0; i < 4; i++) ASSERT_EQ(NMO_OK,nmo_script_edit_disconnect_parameter(g.f.tx,BLOCK_PIN(&g.f,g.block,i)));
         else { fixture_input_value(&g.f,BLOCK_PIN(&g.f,g.block,1),&(eng_vector_t){1,2,3},sizeof(eng_vector_t)); fixture_input_value(&g.f,BLOCK_PIN(&g.f,g.block,2),&(eng_vector_t){4,5,6},sizeof(eng_vector_t)); }
-        graph_commit(&g); eng_matrix_t before = g.f.engine->entities.data[eng_entity_index(g.f.engine,g.target)].world; ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,0)); matrix(&g.f.engine->entities.data[eng_entity_index(g.f.engine,g.target)].world,&before);
+        graph_commit(&g); eng_matrix_t before = eng_entity_at(g.f.engine, eng_entity_index(g.f.engine,g.target))->world; ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,0)); matrix(&eng_entity_at(g.f.engine, eng_entity_index(g.f.engine,g.target))->world,&before);
         const eng_matrix_t raw = {{{-3,4,-1,0},{6,5,-2,0},{-3,6,-3,0},{3,4,10,1}}}, fallback = {{{-1,0,0,0},{0,1,0,0},{0,0,-1,0},{3,4,10,1}}}; output_matrix(&g,disconnected ? &fallback : &raw);
         vector(eng_entity_position(g.f.engine,eng_entity_index(g.f.engine,g.child),-1),(eng_vector_t){5,7,14}); fixture_end(&g.f);
     }
@@ -186,9 +186,9 @@ TEST(engine_billboard, texture_motion_uses_actual_projected_geometry_and_only_ap
     for (int is_sprite = 0; is_sprite < 2; is_sprite++) for (int apply = 0; apply < 2; apply++) {
         billboard_fixture_t g; graph_begin(&g,is_sprite ? NMO_CID_SPRITE3D : NMO_CID_3DENTITY); if (is_sprite) sprite(&g); else { mesh(&g,true); fixture_input_int(&g.f,BLOCK_PIN(&g.f,g.block,0),0); }
         fixture_input_int(&g.f,BLOCK_PIN(&g.f,g.block,4),apply); fixture_input_int(&g.f,BLOCK_PIN(&g.f,g.block,5),0); fixture_input_value(&g.f,BLOCK_PIN(&g.f,g.block,3),&(float){.5f},sizeof(float)); graph_commit(&g);
-        eng_matrix_t before = g.f.engine->entities.data[eng_entity_index(g.f.engine,g.target)].world; ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,0)); float z = is_sprite ? (apply ? 60.0f : 180.0f) : (apply ? 20.0f : 60.0f);
+        eng_matrix_t before = eng_entity_at(g.f.engine, eng_entity_index(g.f.engine,g.target))->world; ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,0)); float z = is_sprite ? (apply ? 60.0f : 180.0f) : (apply ? 20.0f : 60.0f);
         eng_matrix_t expected = {{{-1,0,0,0},{0,1,0,0},{0,0,-1,0},{3,4,z,1}}};
-        if (apply) matrix(&g.f.engine->entities.data[eng_entity_index(g.f.engine,g.target)].world,&expected); else { matrix(&g.f.engine->entities.data[eng_entity_index(g.f.engine,g.target)].world,&before); output_matrix(&g,&expected); }
+        if (apply) matrix(&eng_entity_at(g.f.engine, eng_entity_index(g.f.engine,g.target))->world,&expected); else { matrix(&eng_entity_at(g.f.engine, eng_entity_index(g.f.engine,g.target))->world,&before); output_matrix(&g,&expected); }
         if (is_sprite) { const nmo_sprite3d_state_t *s = eng_sprite3d(g.f.engine,g.target); ASSERT_FLOAT_EQ(4,s->box_max.x-s->box_min.x,2e-4f); ASSERT_FLOAT_EQ(6,s->box_max.y-s->box_min.y,2e-4f); } fixture_end(&g.f);
     }
 }
@@ -196,16 +196,16 @@ TEST(engine_billboard, texture_motion_uses_actual_projected_geometry_and_only_ap
 TEST(engine_billboard, sprite_texture_scaling_preserves_offset_and_resizes_even_in_output_only_mode)
 {
     for (int apply = 0; apply < 2; apply++) {
-        billboard_fixture_t g; graph_begin(&g,NMO_CID_SPRITE3D); sprite(&g); fixture_input_int(&g.f,BLOCK_PIN(&g.f,g.block,4),apply); graph_commit(&g); eng_matrix_t before = g.f.engine->entities.data[eng_entity_index(g.f.engine,g.target)].world; ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,0));
+        billboard_fixture_t g; graph_begin(&g,NMO_CID_SPRITE3D); sprite(&g); fixture_input_int(&g.f,BLOCK_PIN(&g.f,g.block,4),apply); graph_commit(&g); eng_matrix_t before = eng_entity_at(g.f.engine, eng_entity_index(g.f.engine,g.target))->world; ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,0));
         const nmo_sprite3d_state_t *s = eng_sprite3d(g.f.engine,g.target); float divisor = apply ? 3.0f : 9.0f; ASSERT_FLOAT_EQ(4/divisor,s->box_max.x-s->box_min.x,2e-4f); ASSERT_FLOAT_EQ(6/divisor,s->box_max.y-s->box_min.y,2e-4f); ASSERT_FLOAT_EQ(.5f,s->offset.x,0); ASSERT_FLOAT_EQ(-.25f,s->offset.y,0); ASSERT_FLOAT_EQ(.2f,s->uv_rect.left,0);
-        if (!apply) { matrix(&g.f.engine->entities.data[eng_entity_index(g.f.engine,g.target)].world,&before); } vector(eng_entity_position(g.f.engine,eng_entity_index(g.f.engine,g.target),-1),(eng_vector_t){3,4,10}); fixture_end(&g.f);
+        if (!apply) { matrix(&eng_entity_at(g.f.engine, eng_entity_index(g.f.engine,g.target))->world,&before); } vector(eng_entity_position(g.f.engine,eng_entity_index(g.f.engine,g.target),-1),(eng_vector_t){3,4,10}); fixture_end(&g.f);
     }
 }
 
 TEST(engine_billboard, mesh_scale_instead_of_move_keeps_the_native_noop_for_texture_scaling)
 {
     billboard_fixture_t g; graph_begin(&g,NMO_CID_3DENTITY); mesh(&g,true); fixture_input_int(&g.f,BLOCK_PIN(&g.f,g.block,0),0); fixture_input_value(&g.f,BLOCK_PIN(&g.f,g.block,3),&(float){3},sizeof(float)); graph_commit(&g); ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,0));
-    const eng_matrix_t expected = {{{-1,0,0,0},{0,1,0,0},{0,0,-1,0},{3,4,10,1}}}; matrix(&g.f.engine->entities.data[eng_entity_index(g.f.engine,g.target)].world,&expected); nmo_engine_mesh_t desc; ASSERT_TRUE(nmo_engine_mesh(g.f.engine,g.mesh,&desc)); ASSERT_FLOAT_EQ(-1,desc.vertices[0].position.x,0); fixture_end(&g.f);
+    const eng_matrix_t expected = {{{-1,0,0,0},{0,1,0,0},{0,0,-1,0},{3,4,10,1}}}; matrix(&eng_entity_at(g.f.engine, eng_entity_index(g.f.engine,g.target))->world,&expected); nmo_engine_mesh_t desc; ASSERT_TRUE(nmo_engine_mesh(g.f.engine,g.mesh,&desc)); ASSERT_FLOAT_EQ(-1,desc.vertices[0].position.x,0); fixture_end(&g.f);
 }
 
 static void count_operations(const nmo_engine_event_t *event, void *data)
@@ -259,7 +259,7 @@ TEST(engine_billboard, output_matrix_links_apply_the_corrected_pose_and_render_i
     const float distances[] = {60,20,20};
     for (size_t i = 0; i < COUNT(distances); i++) {
         if (i == 0) ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,0)); else trigger(&g);
-        const eng_matrix_t expected = {{{-1,0,0,0},{0,1,0,0},{0,0,-1,0},{3,4,distances[i],1}}}; output_matrix(&g,&expected); matrix(&g.f.engine->entities.data[eng_entity_index(g.f.engine,g.target)].world,&expected);
+        const eng_matrix_t expected = {{{-1,0,0,0},{0,1,0,0},{0,0,-1,0},{3,4,distances[i],1}}}; output_matrix(&g,&expected); matrix(&eng_entity_at(g.f.engine, eng_entity_index(g.f.engine,g.target))->world,&expected);
         vector(eng_entity_position(g.f.engine,eng_entity_index(g.f.engine,g.child),-1),(eng_vector_t){2,5,distances[i]-1}); rendered_matrix(g.f.engine,g.target,&expected);
     }
     ASSERT_EQ(3u,runs(&g.f,setter)); ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,100)); ASSERT_EQ(3u,runs(&g.f,g.block)); fixture_end(&g.f);

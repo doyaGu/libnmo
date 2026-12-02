@@ -68,10 +68,10 @@ int eng_set_behavior_owner(nmo_engine_t *engine, int32_t node, nmo_object_id_t o
     return result;
 }
 
-static uint32_t script_position(const nmo_engine_t *engine, int32_t owner, int32_t script)
+static uint32_t script_position(const nmo_engine_t *engine, nmo_object_id_t owner, int32_t script)
 {
-    if (owner >= 0) {
-        const eng_object_t *object = &engine->objects.data[owner];
+    const eng_object_t *object = eng_beobject_find(engine, owner);
+    if (object != NULL) {
         for (uint32_t i = 0; i < object->script_count; i++) {
             if (engine->indexes.data[object->first_script + i] == script) return i;
         }
@@ -88,11 +88,11 @@ static bool can_host_script(nmo_engine_t *engine, int32_t script, nmo_object_id_
            (node->target >= 0 || eng_is_child_class(engine, class_id, (nmo_class_id_t)node->compatible_class_id));
 }
 
-static void remove_script_position(nmo_engine_t *engine, int32_t owner, int32_t script)
+static void remove_script_position(nmo_engine_t *engine, nmo_object_id_t owner, int32_t script)
 {
     uint32_t pos = script_position(engine, owner, script);
     if (pos == UINT32_MAX) return;
-    eng_object_t *object = &engine->objects.data[owner];
+    eng_object_t *object = eng_beobject_find(engine, owner);
     uint32_t first = object->first_script;
     memmove(&engine->indexes.data[first + pos], &engine->indexes.data[first + pos + 1u],
             (object->script_count - pos - 1u) * sizeof(int32_t));
@@ -102,44 +102,42 @@ static void remove_script_position(nmo_engine_t *engine, int32_t owner, int32_t 
 static bool remove_script(nmo_engine_t *engine, nmo_object_id_t owner_id, nmo_object_id_t script_id)
 {
     int32_t script = eng_map_get(&engine->node_map, script_id);
-    int32_t owner = eng_map_get(&engine->object_map, owner_id);
-    if (script < 0 || script_position(engine, owner, script) == UINT32_MAX) return false;
+    if (script < 0 || script_position(engine, owner_id, script) == UINT32_MAX) return false;
     if (!engine->started) eng_bind_blocks(engine, 0);
     if (eng_set_behavior_owner(engine, script, 0) != NMO_ENGINE_BR_OK) return false;
     if ((engine->nodes.data[script].flags & CKBEHAVIOR_SCRIPT) != 0) {
         eng_remove_scene_memberships(engine, script_id, owner_id);
     }
-    remove_script_position(engine, owner, script);
+    remove_script_position(engine, owner_id, script);
     return true;
 }
 
 typedef struct script_destination {
-    int32_t owner_index;
+    nmo_object_id_t owner_id;
     uint32_t first, capacity;
 } script_destination_t;
 
 static bool prepare_destination(nmo_engine_t *engine, nmo_object_id_t owner_id, script_destination_t *dest)
 {
-    int32_t index = eng_map_get(&engine->object_map, owner_id);
-    uint32_t count = index >= 0 ? engine->objects.data[index].script_count : 0;
-    if (index < 0 &&
-        (engine->objects.count >= INT32_MAX ||
-         !ENG_RUNTIME_RESERVE(engine, engine->objects, engine->objects.count + 1) ||
-         !eng_map_put(&engine->object_map, owner_id, -1))) {
-        return false;
-    }
-    uint32_t first = eng_alloc_indexes(engine, (size_t)count + 1);
-    if (first == UINT32_MAX) return false;
-    if (index < 0) {
+    eng_object_t *object = eng_beobject_find(engine, owner_id);
+    bool created = false;
+    if (object == NULL) {
         bool active = nmo_engine_object_is_active(engine, owner_id);
         const nmo_beobject_state_t *be = nmo_world_get(engine->world, owner_id, NMO_CID_BEOBJECT);
-        index = (int32_t)engine->objects.count++;
-        engine->objects.data[index] = (eng_object_t){.id = owner_id, .order = (uint32_t)index,
-                                                    .active = active, .priority = be != NULL ? be->priority : 0};
-        /* The placeholder above makes publishing this index allocation-free. */
-        eng_map_put(&engine->object_map, owner_id, index);
+        int32_t priority = be != NULL ? be->priority : 0;
+        object = eng_beobject_ensure(engine, owner_id);
+        if (object == NULL) return false;
+        object->active = active;
+        object->priority = priority;
+        created = true;
     }
-    *dest = (script_destination_t){index, first, count + 1u};
+    uint32_t count = object->script_count;
+    uint32_t first = eng_alloc_indexes(engine, (size_t)count + 1);
+    if (first == UINT32_MAX) {
+        if (created) (void)nmo_world_sparse_remove(engine->world, owner_id, engine->beobject_cid);
+        return false;
+    }
+    *dest = (script_destination_t){owner_id, first, count + 1u};
     return true;
 }
 
@@ -148,16 +146,16 @@ static bool prepare_destination(nmo_engine_t *engine, nmo_object_id_t owner_id, 
 bool eng_install_copied_scripts(nmo_engine_t *engine, nmo_object_id_t owner,
                                 uint32_t first, uint32_t count)
 {
-    int32_t index = eng_map_get(&engine->object_map, owner);
-    if (index < 0) {
+    eng_object_t *object = eng_beobject_find(engine, owner);
+    if (object == NULL) {
         if (count == 0) return true;
         script_destination_t dest;
         if (!prepare_destination(engine, owner, &dest)) return false;
-        index = dest.owner_index;
-        engine->objects.data[index].active = false;
+        object = eng_beobject_find(engine, owner);
+        object->active = false;
     }
-    engine->objects.data[index].first_script = first;
-    engine->objects.data[index].script_count = count;
+    object->first_script = first;
+    object->script_count = count;
     return true;
 }
 
@@ -191,12 +189,13 @@ static bool add_script(nmo_engine_t *engine, int32_t script, nmo_object_id_t own
         return false;
     }
     /* A callback can have added another script to the same owner. */
-    if (engine->objects.data[dest.owner_index].script_count >= dest.capacity &&
+    eng_object_t *object = eng_beobject_find(engine, dest.owner_id);
+    if (object->script_count >= dest.capacity &&
         !prepare_destination(engine, owner_id, &dest)) {
         abort_script_attach(engine, script, previous_owner);
         return false;
     }
-    eng_object_t *object = &engine->objects.data[dest.owner_index];
+    object = eng_beobject_find(engine, dest.owner_id);
     uint32_t first = dest.first, count = object->script_count;
     if (count != 0) {
         memcpy(&engine->indexes.data[first], &engine->indexes.data[object->first_script], count * sizeof(int32_t));
@@ -217,7 +216,7 @@ static bool add_script(nmo_engine_t *engine, int32_t script, nmo_object_id_t own
     }
     if (eng_inherit_script_scene(engine, engine->nodes.data[script].id, owner_id)) return true;
     abort_script_attach(engine, script, previous_owner);
-    remove_script_position(engine, dest.owner_index, script);
+    remove_script_position(engine, dest.owner_id, script);
     return false;
 }
 
@@ -254,7 +253,7 @@ bool eng_add_script(nmo_engine_t *engine, nmo_object_id_t script_id, nmo_object_
 {
     int32_t script = eng_map_get(&engine->node_map, script_id);
     if (script < 0 || eng_destroyed(engine, script_id) || !can_host_script(engine, script, owner_id) ||
-        script_position(engine, eng_map_get(&engine->object_map, owner_id), script) != UINT32_MAX) return false;
+        script_position(engine, owner_id, script) != UINT32_MAX) return false;
     int32_t root = begin_owner_change(engine, script);
     if (root < 0) return false;
     script_destination_t dest;
@@ -269,7 +268,7 @@ static bool migrate_script(nmo_engine_t *engine, nmo_object_id_t script_id, nmo_
     int32_t script = eng_map_get(&engine->node_map, script_id);
     if (script < 0 || eng_destroyed(engine, script_id)) return false;
     nmo_object_id_t previous_owner = engine->nodes.data[script].owner;
-    bool already_listed = script_position(engine, eng_map_get(&engine->object_map, owner_id), script) != UINT32_MAX;
+    bool already_listed = script_position(engine, owner_id, script) != UINT32_MAX;
     bool can_add = can_host_script(engine, script, owner_id) && (!already_listed || (copied && owner_id == previous_owner));
     if (!can_add && !copied) return false;
     int32_t root = begin_owner_change(engine, script);
@@ -280,8 +279,7 @@ static bool migrate_script(nmo_engine_t *engine, nmo_object_id_t script_id, nmo_
                               prepare_destination(engine, owner_id, &dest));
     bool added = false;
     if (ready) {
-        int32_t previous = eng_map_get(&engine->object_map, previous_owner);
-        bool removed = script_position(engine, previous, script) == UINT32_MAX ||
+        bool removed = script_position(engine, previous_owner, script) == UINT32_MAX ||
                        remove_script(engine, previous_owner, script_id);
         /* Attach Script attempts AddScript even when the separate RemoveScript failed. */
         if (can_add && (removed || (copied && !already_listed))) {

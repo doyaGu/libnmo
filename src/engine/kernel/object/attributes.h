@@ -34,10 +34,25 @@ typedef struct eng_attribute {
     uint32_t field_count;
 } eng_attribute_t;
 
+typedef struct eng_object_attributes {
+    ENG_VEC(eng_attribute_t) items;
+} eng_object_attributes_t;
+
 typedef struct eng_attributes {
     ENG_VEC(eng_attribute_type_t) types;
-    ENG_VEC(eng_attribute_t) values;
+    nmo_component_id_t object_cid;
 } eng_attributes_t;
+
+typedef struct eng_attr_iter {
+    const nmo_engine_t *engine;
+    const eng_object_attributes_t *holders;
+    const nmo_object_id_t *owners;
+    uint32_t holder_count;
+    uint32_t holder_index;
+    uint32_t item_index;
+} eng_attr_iter_t;
+
+nmo_status_t eng_register_attribute_components(nmo_engine_t *engine);
 
 nmo_status_t eng_load_attributes(nmo_engine_t *engine, const eng_range_t *range);
 /* Object `object`'s attributes from a BeObject state: its live state (ENG_SAVED_REFS_LIVE) or

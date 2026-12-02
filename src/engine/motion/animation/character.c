@@ -89,14 +89,14 @@ static void ch_set(nmo_engine_t *engine, const eng_character_t *runtime, charact
 static bool ch_automatic(const nmo_engine_t *engine, nmo_object_id_t id)
 {
     int32_t entity = eng_entity_index(engine, id);
-    return entity >= 0 && (engine->entities.data[entity].entity_flags & CK_3DENTITY_CHARACTERDOPROCESS) != 0;
+    return entity >= 0 && (eng_entity_at(engine, entity)->entity_flags & CK_3DENTITY_CHARACTERDOPROCESS) != 0;
 }
 
 static void ch_set_automatic(nmo_engine_t *engine, nmo_object_id_t id, bool automatic)
 {
     int32_t entity = eng_entity_index(engine, id);
     if (entity < 0) return;
-    uint32_t *flags = &engine->entities.data[entity].entity_flags;
+    uint32_t *flags = &eng_entity_at(engine, entity)->entity_flags;
     *flags = automatic ? (*flags | CK_3DENTITY_CHARACTERDOPROCESS) : (*flags & ~(uint32_t)CK_3DENTITY_CHARACTERDOPROCESS);
 }
 
@@ -223,24 +223,19 @@ bool eng_character_set_automatic(nmo_engine_t *engine, nmo_object_id_t character
 {
     eng_character_t *runtime = character_runtime(engine,character);
     if (runtime == NULL) return false;
-    int32_t index = eng_map_get(&engine->object_map,character);
-    if (automatic && index < 0) {
-        eng_object_t *entry = NULL;
-        index = (int32_t)engine->objects.count;
-        if (!ENG_RUNTIME_PUSH(engine, engine->objects, entry)) return false;
-        if (!eng_map_put(&engine->object_map, character, index)) {
-            engine->objects.count--;
-            return false;
-        }
-        entry->id = character;
-        entry->priority = ((const nmo_beobject_state_t *)character_state(engine,character))->priority;
-        entry->order = (uint32_t)index;
-        entry->active = engine->started && eng_in_scene(engine,character);
+    eng_object_t *entry = eng_beobject_find(engine, character);
+    if (automatic && entry == NULL) {
+        const nmo_character_state_t *st = character_state(engine, character);
+        int32_t priority = st != NULL ? ((const nmo_beobject_state_t *)st)->priority : 0;
+        entry = eng_beobject_ensure(engine, character);
+        if (entry == NULL) return false;
+        entry->priority = priority;
+        entry->active = engine->started && eng_in_scene(engine, character);
     }
     ch_set_automatic(engine, character, automatic);
-    if (automatic && engine->started && index >= 0 && engine->objects.data[index].active &&
-        !engine->objects.data[index].listed && !engine->objects.data[index].next_frame_asked)
-        eng_object_next_frame(engine,index,1);
+    if (automatic && engine->started && entry != NULL && entry->active &&
+        !entry->listed && !entry->next_frame_asked)
+        eng_object_next_frame(engine, character, 1);
     return true;
 }
 
@@ -274,27 +269,19 @@ static nmo_status_t load_characters(nmo_engine_t *engine, void *manager_state, c
         }
         /* RCKCharacter::Load: a character that stores no root body part takes its first child */
         int32_t entity = eng_entity_index(engine, runtime_id);
-        if (ch_root(engine, runtime) == 0 && entity >= 0 && engine->entities.data[entity].first_child >= 0) {
-            ch_set(engine, runtime, CH_ROOT, engine->entities.data[engine->entities.data[entity].first_child].id);
+        if (ch_root(engine, runtime) == 0 && entity >= 0 && eng_entity_at(engine, entity)->first_child >= 0) {
+            ch_set(engine, runtime, CH_ROOT, eng_entity_at(engine, eng_entity_at(engine, entity)->first_child)->id);
         }
         /* Automatic characters remain behavior-manager objects even without
          * scripts. Existing script owners retain their place and priority. */
-        if (ch_automatic(engine, runtime_id) && eng_map_get(&engine->object_map, runtime_id) < 0) {
+        if (ch_automatic(engine, runtime_id) && eng_beobject_find(engine, runtime_id) == NULL) {
             const nmo_beobject_state_t *state = nmo_world_get(engine->world, runtime_id, NMO_CID_BEOBJECT);
-            eng_object_t *entry = NULL;
-            int32_t index = (int32_t)engine->objects.count;
-            if (state == NULL || !ENG_RUNTIME_PUSH(engine, engine->objects, entry)) {
+            eng_object_t *entry = state != NULL ? eng_beobject_ensure(engine, runtime_id) : NULL;
+            if (entry == NULL) {
                 status = NMO_ERR_NOMEM;
                 break;
             }
-            if (!eng_map_put(&engine->object_map, runtime_id, index)) {
-                engine->objects.count--;
-                status = NMO_ERR_NOMEM;
-                break;
-            }
-            entry->id = runtime_id;
             entry->priority = state->priority;
-            entry->order = (uint32_t)index;
         }
     }
     free(ids);
@@ -339,7 +326,7 @@ static void character_root_position(nmo_engine_t *engine, const eng_character_t 
 {
     int32_t root = eng_entity_index(engine, ch_root(engine, runtime)), actor = eng_entity_index(engine, runtime->id);
     if (root < 0 || actor < 0) return;
-    const eng_matrix_t *world = &engine->entities.data[root].world;
+    const eng_matrix_t *world = &eng_entity_at(engine, root)->world;
     eng_vector_t position = {world->m[3][0],world->m[3][1],world->m[3][2]};
     eng_entity_set_position(engine, actor, &position, -1, true);
 }
@@ -355,8 +342,8 @@ static void character_align(nmo_engine_t *engine, eng_character_t *runtime)
     if (actor >= 0 && root >= 0 && state != NULL && (state->flags & CKANIMATION_ALIGNORIENTATION)) {
         eng_matrix_t turn, world;
         eng_animation_yaw(engine, eng_keyed_animation_root(engine, ch_active(engine, runtime)), frame, &turn);
-        eng_matrix_multiply(&world, &turn, &engine->entities.data[actor].world);
-        for (int c = 0; c < 3; c++) world.m[3][c] = engine->entities.data[root].world.m[3][c];
+        eng_matrix_multiply(&world, &turn, &eng_entity_at(engine, actor)->world);
+        for (int c = 0; c < 3; c++) world.m[3][c] = eng_entity_at(engine, root)->world.m[3][c];
         eng_entity_set_world_matrix(engine, actor, &world, true);
     } else character_root_position(engine, runtime);
     eng_keyed_animation_center(engine, ch_active(engine, runtime), frame);
@@ -452,7 +439,7 @@ static nmo_status_t character_start_warp(nmo_engine_t *engine, eng_character_t *
     nmo_vector_t offset = active_keyed != NULL ? active_keyed->offset : (nmo_vector_t){0};
     int32_t actor = eng_entity_index(engine,runtime->id);
     eng_matrix_t world;
-    if (actor >= 0) world = engine->entities.data[actor].world;
+    if (actor >= 0) world = eng_entity_at(engine, actor)->world;
     character_align(engine,runtime);
     float entry = 0;
     nmo_status_t status = eng_keyed_animation_transition(engine,warper,active_anim,animation,mode,length,0,&entry);
@@ -532,7 +519,7 @@ static void character_terminal(nmo_engine_t *engine, eng_character_t *runtime, f
     nmo_object_id_t channel = eng_keyed_animation_root(engine, ch_active(engine, runtime));
     int32_t root = eng_entity_index(engine, ch_root(engine, runtime)), actor = eng_entity_index(engine, runtime->id);
     if (channel != 0 && root >= 0 && actor >= 0) {
-        eng_vector_t position = {engine->entities.data[root].world.m[3][0],engine->entities.data[root].world.m[3][1],engine->entities.data[root].world.m[3][2]};
+        eng_vector_t position = {eng_entity_at(engine, root)->world.m[3][0],eng_entity_at(engine, root)->world.m[3][1],eng_entity_at(engine, root)->world.m[3][2]};
         nmo_vector_t from = {0}, to = {0};
         eng_animation_position(engine, channel, current, &from);
         eng_animation_position(engine, channel, endpoint, &to);
@@ -585,8 +572,8 @@ static void character_secondary_gate(nmo_engine_t *engine, const eng_secondary_g
     for (size_t i = 0; i < gate->bodies.count; i++) {
         int32_t body = eng_entity_index(engine, gate->bodies.data[i]);
         if (body < 0) continue;
-        if (claim || engine->entities.data[body].exclusive_animation == gate->animation) {
-            engine->entities.data[body].exclusive_animation = claim ? gate->animation : 0;
+        if (claim || eng_entity_at(engine, body)->exclusive_animation == gate->animation) {
+            eng_entity_at(engine, body)->exclusive_animation = claim ? gate->animation : 0;
         }
     }
 }
@@ -1025,7 +1012,7 @@ nmo_status_t eng_character_process(nmo_engine_t *engine, nmo_object_id_t charact
     nmo_status_t status = character_process_secondary(engine, runtime, delta);
     if (status != NMO_OK) return status;
     int32_t actor = eng_entity_index(engine, character);
-    if (actor >= 0) engine->entities.data[actor].moveable_flags &= ~VX_MOVEABLE_CHARACTERRENDERED;
+    if (actor >= 0) eng_entity_at(engine, actor)->moveable_flags &= ~VX_MOVEABLE_CHARACTERRENDERED;
     return NMO_OK;
 }
 

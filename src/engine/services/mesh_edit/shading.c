@@ -117,7 +117,7 @@ static void cel_outline(nmo_engine_t *engine, nmo_object_id_t entity, int32_t no
     int32_t index = eng_entity_index(engine, entity);
     nmo_object_id_t mesh = index >= 0 ? nmo_engine_entity_mesh_id(engine, entity) : 0;
     nmo_engine_draw_t *draw =
-        mesh != 0 ? eng_render_entity_mesh(engine, entity, mesh, &engine->entities.data[index].world, transparent)
+        mesh != 0 ? eng_render_entity_mesh(engine, entity, mesh, &eng_entity_at(engine, index)->world, transparent)
                   : NULL;
     if (draw != NULL) {
         draw->wireframe = true;

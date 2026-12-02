@@ -161,10 +161,10 @@ void nmo_engine_block_sway_saved_uv(nmo_engine_block_t *block, nmo_object_id_t m
 
 static eng_matrix_t mapping_matrix(nmo_engine_t *engine, int32_t entity, int32_t referential)
 {
-    eng_matrix_t m = engine->entities.data[entity].world;
+    eng_matrix_t m = eng_entity_at(engine, entity)->world;
     if (referential >= 0) {
         eng_matrix_t inverse;
-        eng_matrix_inverse(&inverse, &engine->entities.data[referential].world);
+        eng_matrix_inverse(&inverse, &eng_entity_at(engine, referential)->world);
         eng_matrix_multiply(&m, &inverse, &m);
     }
     return m;
@@ -291,7 +291,7 @@ bool nmo_engine_entity_uv_projection(nmo_engine_t *engine, nmo_object_id_t entit
     nmo_object_id_t camera = eng_render_camera(engine);
     eng_matrix_t view_projection;
     if (index < 0 || !eng_camera_view_projection(engine, camera, &view_projection, NULL)) return false;
-    eng_matrix_multiply4(&projection->transform, &view_projection, &engine->entities.data[index].world);
+    eng_matrix_multiply4(&projection->transform, &view_projection, &eng_entity_at(engine, index)->world);
     uint32_t type = 0;
     eng_camera_projection_type(engine, camera, &type);
     projection->perspective = type != 2u; /* CK_ORTHOGRAPHICPROJECTION */

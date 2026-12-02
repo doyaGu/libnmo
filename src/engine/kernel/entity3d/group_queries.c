@@ -89,8 +89,8 @@ void nmo_engine_group_combine(nmo_engine_t *engine, nmo_object_id_t group, int32
                 eng_group_add(engine, group, nmo_engine_group_object(engine, other, j));
             }
         } else {
-            for (size_t a = 0; a < engine->attributes.values.count; a++) {
-                const eng_attribute_t *holder = &engine->attributes.values.data[a];
+            eng_attr_iter_t it = eng_attr_iter_init(engine);
+            for (const eng_attribute_t *holder; (holder = eng_attr_iter_next(&it)) != NULL;) {
                 if (holder->type == attribute && eng_in_scene(engine, holder->object)) {
                     eng_group_add(engine, group, holder->object);
                 }

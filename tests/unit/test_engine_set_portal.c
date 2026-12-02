@@ -35,12 +35,12 @@ static void commit(portal_fixture_t *g)
 
 static uint32_t flags(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    int32_t index = eng_entity_index(engine,id); return index >= 0 ? engine->entities.data[index].entity_flags : 0;
+    int32_t index = eng_entity_index(engine,id); return index >= 0 ? eng_entity_at(engine, index)->entity_flags : 0;
 }
 
 static void mark(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    int32_t index = eng_entity_index(engine,id); ASSERT_TRUE(index >= 0); engine->entities.data[index].entity_flags |= CK_3DENTITY_PORTAL;
+    int32_t index = eng_entity_index(engine,id); ASSERT_TRUE(index >= 0); eng_entity_at(engine, index)->entity_flags |= CK_3DENTITY_PORTAL;
 }
 
 static void links(nmo_engine_t *engine, nmo_object_id_t id, const eng_portal_link_t *expected, size_t count)
@@ -102,7 +102,7 @@ TEST(engine_set_portal, initial_conditions_restore_entity_flags_while_place_conn
 {
     portal_fixture_t g; begin(&g); commit(&g); eng_save_ic(g.f.engine,g.portal); eng_save_ic(g.f.engine,g.places[0]); mark(g.f.engine,g.portal); ASSERT_TRUE(eng_place_add_portal(g.f.engine,g.places[0],g.places[1],g.portal));
     eng_restore_ic(g.f.engine,g.portal); ASSERT_EQ(CK_3DENTITY_DUMMY,flags(g.f.engine,g.portal)); eng_restore_ic(g.f.engine,g.places[0]); links(g.f.engine,g.places[0],(eng_portal_link_t[]){{g.places[1],g.portal}},1);
-    mark(g.f.engine,g.portal); eng_save_ic(g.f.engine,g.portal); g.f.engine->entities.data[eng_entity_index(g.f.engine,g.portal)].entity_flags = 0; eng_restore_ic(g.f.engine,g.portal); ASSERT_EQ(CK_3DENTITY_DUMMY | CK_3DENTITY_PORTAL,flags(g.f.engine,g.portal)); fixture_end(&g.f);
+    mark(g.f.engine,g.portal); eng_save_ic(g.f.engine,g.portal); eng_entity_at(g.f.engine, eng_entity_index(g.f.engine,g.portal))->entity_flags = 0; eng_restore_ic(g.f.engine,g.portal); ASSERT_EQ(CK_3DENTITY_DUMMY | CK_3DENTITY_PORTAL,flags(g.f.engine,g.portal)); fixture_end(&g.f);
 }
 
 static nmo_object_id_t geometry(portal_fixture_t *g, nmo_object_id_t place, const char *name, const eng_vector_t *points, size_t count, nmo_object_id_t *out_mesh)
@@ -215,7 +215,7 @@ TEST(engine_set_portal, block_sets_flags_adds_connections_and_switches_targets_w
 TEST(engine_set_portal, auto_fit_applies_native_bounds_moves_children_and_entity_ic_does_not_remove_connections)
 {
     portal_fixture_t g; graph_begin(&g); ASSERT_TRUE(geometry(&g,g.places[0],"Geometry A",face,4,NULL) != 0); ASSERT_TRUE(geometry(&g,g.places[1],"Geometry B",face,4,NULL) != 0); fixture_input_int(&g.f,BLOCK_PIN(&g.f,g.block,2),1); graph_commit(&g); eng_save_ic(g.f.engine,g.portal);
-    ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,0)); const eng_matrix_t expected = {{{2.1f,0,0,0},{0,1.1f,0,0},{0,0,.1f,0},{0,0,0,1}}}; matrix(&g.f.engine->entities.data[eng_entity_index(g.f.engine,g.portal)].world,&expected);
+    ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,0)); const eng_matrix_t expected = {{{2.1f,0,0,0},{0,1.1f,0,0},{0,0,.1f,0},{0,0,0,1}}}; matrix(&eng_entity_at(g.f.engine, eng_entity_index(g.f.engine,g.portal))->world,&expected);
     vector(eng_entity_position(g.f.engine,eng_entity_index(g.f.engine,g.child),-1),(eng_vector_t){2.1f,1.1f,.1f}); ASSERT_EQ(1u,runs(&g.f,g.out));
     eng_restore_ic(g.f.engine,g.portal); ASSERT_EQ(CK_3DENTITY_DUMMY,flags(g.f.engine,g.portal)); vector(eng_entity_position(g.f.engine,eng_entity_index(g.f.engine,g.portal),-1),(eng_vector_t){7,8,9}); links(g.f.engine,g.places[0],(eng_portal_link_t[]){{g.places[1],g.portal}},1); fixture_end(&g.f);
 }
@@ -225,7 +225,7 @@ TEST(engine_set_portal, failed_geometric_fit_still_completes_and_keeps_connectio
     for (int missing = 0; missing < 2; missing++) {
         portal_fixture_t g; graph_begin(&g);
         if (!missing) { eng_vector_t moved[4]; for (size_t i = 0; i < 4; i++) moved[i] = (eng_vector_t){face[i].x,face[i].y,4}; ASSERT_TRUE(geometry(&g,g.places[0],"Geometry A",face,4,NULL) != 0); ASSERT_TRUE(geometry(&g,g.places[1],"Geometry B",moved,4,NULL) != 0); }
-        fixture_input_int(&g.f,BLOCK_PIN(&g.f,g.block,2),1); graph_commit(&g); eng_matrix_t before = g.f.engine->entities.data[eng_entity_index(g.f.engine,g.portal)].world; ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,0)); matrix(&g.f.engine->entities.data[eng_entity_index(g.f.engine,g.portal)].world,&before);
+        fixture_input_int(&g.f,BLOCK_PIN(&g.f,g.block,2),1); graph_commit(&g); eng_matrix_t before = eng_entity_at(g.f.engine, eng_entity_index(g.f.engine,g.portal))->world; ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,0)); matrix(&eng_entity_at(g.f.engine, eng_entity_index(g.f.engine,g.portal))->world,&before);
         ASSERT_TRUE((flags(g.f.engine,g.portal) & CK_3DENTITY_PORTAL) != 0); links(g.f.engine,g.places[0],(eng_portal_link_t[]){{g.places[1],g.portal}},1); ASSERT_EQ(1u,runs(&g.f,g.out)); fixture_end(&g.f);
     }
 }
@@ -248,7 +248,7 @@ static void observe_fit_input(const nmo_engine_event_t *event, void *data)
     fit_observation_t *seen = data;
     if (event->kind != NMO_ENGINE_EVENT_OPERATION || event->result != NMO_OK) return;
     seen->operations++; portal_fixture_t *g = seen->g; const eng_portal_list_t *list = eng_place_portals(g->f.engine,g->places[0]);
-    seen->ordered = (flags(g->f.engine,g->portal) & CK_3DENTITY_PORTAL) != 0 && list != NULL && list->count == 1 && g->f.engine->entities.data[eng_entity_index(g->f.engine,g->portal)].world.m[3][0] == 7;
+    seen->ordered = (flags(g->f.engine,g->portal) & CK_3DENTITY_PORTAL) != 0 && list != NULL && list->count == 1 && eng_entity_at(g->f.engine, eng_entity_index(g->f.engine,g->portal))->world.m[3][0] == 7;
 }
 
 TEST(engine_set_portal, fit_input_runs_after_connection_creation_and_is_not_evaluated_after_earlier_errors)
@@ -283,9 +283,9 @@ TEST(engine_set_portal, fitted_bounds_drive_mimic_and_hierarchy_in_the_same_fram
     const nmo_behavior_state_t *mimic_state = fixture_state(&g.f,mimic); ASSERT_EQ(NMO_OK,nmo_script_edit_set_parameter_value(g.f.tx,nmo_behavior_ref_array_get_id(&mimic_state->local_parameters,0),"FALSE"));
     for (int i = 1; i < 7; i++) { if ((i & 1) != 0) fixture_input_int(&g.f,BLOCK_PIN(&g.f,mimic,i),1); else fixture_input_value(&g.f,BLOCK_PIN(&g.f,mimic,i),&(float){1},sizeof(float)); }
     fixture_link(&g.f,BLOCK_OUT(&g.f,g.out,0),BLOCK_IN(&g.f,mimic,0),0); graph_commit(&g); ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,0));
-    eng_matrix_t expected = {{{2.1f,0,0,0},{0,1.1f,0,0},{0,0,.1f,0},{0,0,0,1}}}; matrix(&g.f.engine->entities.data[eng_entity_index(g.f.engine,g.other)].world,&expected);
+    eng_matrix_t expected = {{{2.1f,0,0,0},{0,1.1f,0,0},{0,0,.1f,0},{0,0,0,1}}}; matrix(&eng_entity_at(g.f.engine, eng_entity_index(g.f.engine,g.other))->world,&expected);
     for (int i = 0; i < 2; i++) eng_entity_set_position(g.f.engine,eng_entity_index(g.f.engine,g.places[i]),&(eng_vector_t){10,20,30},-1,false);
-    trigger(&g); expected.m[3][0] = 10; expected.m[3][1] = 20; expected.m[3][2] = 30; matrix(&g.f.engine->entities.data[eng_entity_index(g.f.engine,g.other)].world,&expected); vector(eng_entity_position(g.f.engine,eng_entity_index(g.f.engine,g.child),-1),(eng_vector_t){12.1f,21.1f,30.1f});
+    trigger(&g); expected.m[3][0] = 10; expected.m[3][1] = 20; expected.m[3][2] = 30; matrix(&eng_entity_at(g.f.engine, eng_entity_index(g.f.engine,g.other))->world,&expected); vector(eng_entity_position(g.f.engine,eng_entity_index(g.f.engine,g.child),-1),(eng_vector_t){12.1f,21.1f,30.1f});
     links(g.f.engine,g.places[0],(eng_portal_link_t[]){{g.places[1],g.portal}},1); ASSERT_EQ(2u,runs(&g.f,mimic)); ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,100)); ASSERT_EQ(2u,runs(&g.f,g.block)); fixture_end(&g.f);
 }
 
@@ -326,15 +326,15 @@ TEST(engine_set_portal, loaded_and_copied_graphs_remap_live_connections_and_fit_
         const char *names[] = {"Owner","Place A","Place B","Portal","Portal Child","Portal Script","Set Portal","After Portal","Geometry A","Geometry B","Geometry A Mesh","Geometry B Mesh"}; nmo_object_id_t ids[16] = {0}, copies[16] = {0};
         for (size_t i = 0; i < COUNT(names); i++) { nmo_object_t *object = nmo_object_repository_find_by_name(module->repo,names[i]); ASSERT_NOT_NULL(object); ids[i] = eng_module_id(module,nmo_object_get_id(object)); ASSERT_TRUE(ids[i] != 0); }
         for (int pos = -1; pos < 3; pos++) { ids[13+pos] = runtime_source(host.engine,block,pos); ASSERT_TRUE(ids[13+pos] != 0); }
-        ASSERT_EQ(NMO_OK,nmo_engine_step(host.engine,0)); links(host.engine,ids[1],(eng_portal_link_t[]){{ids[2],ids[3]}},1); eng_matrix_t expected = {{{2.1f,0,0,0},{0,1.1f,0,0},{0,0,.1f,0},{0,0,0,1}}}; matrix(&host.engine->entities.data[eng_entity_index(host.engine,ids[3])].world,&expected);
+        ASSERT_EQ(NMO_OK,nmo_engine_step(host.engine,0)); links(host.engine,ids[1],(eng_portal_link_t[]){{ids[2],ids[3]}},1); eng_matrix_t expected = {{{2.1f,0,0,0},{0,1.1f,0,0},{0,0,.1f,0},{0,0,0,1}}}; matrix(&eng_entity_at(host.engine, eng_entity_index(host.engine,ids[3]))->world,&expected);
         eng_dependencies_t deps; eng_default_copy_dependencies(&deps); deps.classes[NMO_CID_PLACE] = 1; ASSERT_EQ(NMO_OK,eng_copy_objects(host.engine,ids,COUNT(ids),&deps,false,false,copies)); for (size_t i = 0; i < COUNT(copies); i++) ASSERT_TRUE(copies[i] != 0);
         links(host.engine,copies[1],(eng_portal_link_t[]){{copies[2],copies[3]}},1); links(host.engine,copies[2],(eng_portal_link_t[]){{copies[1],copies[3]}},1); ASSERT_TRUE((flags(host.engine,copies[3]) & CK_3DENTITY_PORTAL) != 0);
         for (int pos = 0; pos < 3; pos++) { nmo_object_id_t reference = 0; read_value(&host,copies[12+pos],&reference,sizeof(reference)); ASSERT_EQ(copies[pos == 0 ? 3 : pos],reference); }
         for (int i = 1; i < 3; i++) eng_entity_set_position(host.engine,eng_entity_index(host.engine,copies[i]),&(eng_vector_t){10,20,30},-1,false);
-        ASSERT_EQ(NMO_OK,nmo_engine_activate_script(host.engine,copies[5],true,true)); ASSERT_EQ(NMO_OK,nmo_engine_step(host.engine,0)); expected.m[3][0] = 10; expected.m[3][1] = 20; expected.m[3][2] = 30; matrix(&host.engine->entities.data[eng_entity_index(host.engine,copies[3])].world,&expected); vector(eng_entity_position(host.engine,eng_entity_index(host.engine,ids[3]),-1),(eng_vector_t){0,0,0});
+        ASSERT_EQ(NMO_OK,nmo_engine_activate_script(host.engine,copies[5],true,true)); ASSERT_EQ(NMO_OK,nmo_engine_step(host.engine,0)); expected.m[3][0] = 10; expected.m[3][1] = 20; expected.m[3][2] = 30; matrix(&eng_entity_at(host.engine, eng_entity_index(host.engine,copies[3]))->world,&expected); vector(eng_entity_position(host.engine,eng_entity_index(host.engine,ids[3]),-1),(eng_vector_t){0,0,0});
         for (size_t i = 0; i < 5; i++) { nmo_engine_destroy_object(host.engine,ids[i]); } for (size_t i = 8; i < 12; i++) nmo_engine_destroy_object(host.engine,ids[i]);
         for (int i = 1; i < 3; i++) eng_entity_set_position(host.engine,eng_entity_index(host.engine,copies[i]),&(eng_vector_t){-10,3,4},-1,false);
-        ASSERT_EQ(NMO_OK,nmo_engine_activate_script(host.engine,copies[5],true,true)); ASSERT_EQ(NMO_OK,nmo_engine_step(host.engine,0)); expected.m[3][0] = -10; expected.m[3][1] = 3; expected.m[3][2] = 4; matrix(&host.engine->entities.data[eng_entity_index(host.engine,copies[3])].world,&expected); vector(eng_entity_position(host.engine,eng_entity_index(host.engine,copies[4]),-1),(eng_vector_t){-7.9f,4.1f,4.1f});
+        ASSERT_EQ(NMO_OK,nmo_engine_activate_script(host.engine,copies[5],true,true)); ASSERT_EQ(NMO_OK,nmo_engine_step(host.engine,0)); expected.m[3][0] = -10; expected.m[3][1] = 3; expected.m[3][2] = 4; matrix(&eng_entity_at(host.engine, eng_entity_index(host.engine,copies[3]))->world,&expected); vector(eng_entity_position(host.engine,eng_entity_index(host.engine,copies[4]),-1),(eng_vector_t){-7.9f,4.1f,4.1f});
         links(host.engine,copies[1],(eng_portal_link_t[]){{copies[2],copies[3]}},1); ASSERT_EQ(2u,runs(&host,copies[7])); ASSERT_EQ(NMO_OK,nmo_engine_step(host.engine,100)); ASSERT_EQ(2u,runs(&host,copies[6])); fixture_end(&host);
     }
     ASSERT_EQ(CK_3DENTITY_DUMMY,((nmo_3dentity_state_t *)fixture_state(&g.f,g.portal))->entity_flags); fixture_end(&g.f); remove(file_path);

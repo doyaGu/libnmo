@@ -44,7 +44,7 @@ bool nmo_engine_portal_mark(nmo_engine_t *engine, nmo_object_id_t entity)
 {
     int32_t index = engine != NULL ? eng_entity_index(engine, entity) : -1;
     if (index < 0) return false;
-    engine->entities.data[index].entity_flags |= CK_3DENTITY_PORTAL;
+    eng_entity_at(engine, index)->entity_flags |= CK_3DENTITY_PORTAL;
     return true;
 }
 
@@ -101,7 +101,7 @@ void eng_place_set_viewport_clip(nmo_engine_t *engine, nmo_object_id_t place, nm
 bool eng_place_add_portal(nmo_engine_t *engine, nmo_object_id_t from, nmo_object_id_t to, nmo_object_id_t portal)
 {
     eng_portals_t *portals = portals_state(engine);
-    if (portals == NULL || portals->cid == 0 || from == to || (portal != 0 && (eng_entity_index(engine,portal) < 0 || (engine->entities.data[eng_entity_index(engine,portal)].entity_flags & CK_3DENTITY_PORTAL) == 0))) return false;
+    if (portals == NULL || portals->cid == 0 || from == to || (portal != 0 && (eng_entity_index(engine,portal) < 0 || (eng_entity_at(engine, eng_entity_index(engine,portal))->entity_flags & CK_3DENTITY_PORTAL) == 0))) return false;
     if (eng_place_portals(engine,from) == NULL || eng_place_portals(engine,to) == NULL) return false;
     eng_place_portals_t *pa = nmo_world_get_mut(engine->world, from, portals->cid);
     eng_place_portals_t *pb = nmo_world_get_mut(engine->world, to, portals->cid);

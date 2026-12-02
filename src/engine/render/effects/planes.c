@@ -46,21 +46,21 @@ static int32_t attribute_field(nmo_engine_t *engine, const eng_attribute_t *attr
 static int32_t hierarchy_next(const nmo_engine_t *engine, int32_t root, int32_t current)
 {
     if (current < 0) {
-        return engine->entities.data[root].first_child;
+        return eng_entity_at(engine, root)->first_child;
     }
-    if (engine->entities.data[current].first_child >= 0) {
-        return engine->entities.data[current].first_child;
+    if (eng_entity_at(engine, current)->first_child >= 0) {
+        return eng_entity_at(engine, current)->first_child;
     }
-    while (current != root && engine->entities.data[current].next_sibling < 0) {
-        current = engine->entities.data[current].parent;
+    while (current != root && eng_entity_at(engine, current)->next_sibling < 0) {
+        current = eng_entity_at(engine, current)->parent;
     }
-    return current == root || current < 0 ? -1 : engine->entities.data[current].next_sibling;
+    return current == root || current < 0 ? -1 : eng_entity_at(engine, current)->next_sibling;
 }
 
 /* IsVisible() && !IsHiddenByParent() */
 static bool entity_shown(nmo_engine_t *engine, int32_t index)
 {
-    return nmo_engine_object_is_visible(engine, engine->entities.data[index].id) &&
+    return nmo_engine_object_is_visible(engine, eng_entity_at(engine, index)->id) &&
            !eng_render_hidden_by_parent(engine, index);
 }
 
@@ -137,7 +137,7 @@ static void plane_edges(nmo_engine_t *engine, int32_t plane, eng_vector_t normal
             p[y] = lo[y];
         }
         eng_vector_t local = vec_xyz(p[0], p[1], p[2]);
-        eng_vector_transform(&corners[k], &engine->entities.data[plane].world, &local);
+        eng_vector_transform(&corners[k], &eng_entity_at(engine, plane)->world, &local);
     }
     out[0] = plane_through(corners[1], corners[0], from);
     out[1] = plane_through(corners[2], corners[1], from);
@@ -150,7 +150,7 @@ static eng_vector_t viewpoint_in(nmo_engine_t *engine, int32_t plane)
 {
     eng_matrix_t eye, inverse;
     eng_render_viewpoint(engine, &eye);
-    eng_matrix_inverse(&inverse, &engine->entities.data[plane].world);
+    eng_matrix_inverse(&inverse, &eng_entity_at(engine, plane)->world);
     eng_vector_t at = vec_xyz(eye.m[3][0], eye.m[3][1], eye.m[3][2]), out;
     eng_vector_transform(&out, &inverse, &at);
     return out;
@@ -183,7 +183,7 @@ static void planar_reflection_draw(nmo_engine_t *engine, nmo_object_id_t plane, 
     if (eye.x * local_normal.x + eye.y * local_normal.y + eye.z * local_normal.z < 0.0f) {
         return;
     }
-    const eng_matrix_t at = engine->entities.data[index].world;
+    const eng_matrix_t at = eng_entity_at(engine, index)->world;
     eng_vector_t n;
     eng_vector_rotate(&n, &at, &local_normal);
     n = vec_normalized(n);
@@ -223,16 +223,17 @@ static void planar_reflection_draw(nmo_engine_t *engine, nmo_object_id_t plane, 
         stencil->func = VXCMP_EQUAL;
     }
     int32_t type = eng_visuals_attribute_type_named(engine, "Reflected Object");
-    for (size_t i = 0; type >= 0 && i < engine->attributes.values.count; i++) {
-        eng_attribute_t attribute = engine->attributes.values.data[i];
+    eng_attr_iter_t it = eng_attr_iter_init(engine);
+    for (const eng_attribute_t *attr; type >= 0 && (attr = eng_attr_iter_next(&it)) != NULL;) {
+        eng_attribute_t attribute = *attr;
         int32_t entity = attribute.type == type ? eng_entity_index(engine, attribute.object) : -1;
-        if (entity < 0 || entity == index || engine->entities.data[entity].destroyed ||
+        if (entity < 0 || entity == index || eng_entity_at(engine, entity)->destroyed ||
             !(plane_flag & attribute_field(engine, &attribute, 0, 1))) {
             continue;
         }
         nmo_object_id_t mesh = (nmo_object_id_t)attribute_field(engine, &attribute, 1, 0);
         eng_matrix_t world;
-        eng_matrix_multiply(&world, &reflect, &engine->entities.data[entity].world);
+        eng_matrix_multiply(&world, &reflect, &eng_entity_at(engine, entity)->world);
         if (mesh != 0) {
             nmo_engine_draw_t *draw = eng_render_entity_mesh(engine, attribute.object, mesh, &world, transparent);
             if (draw != NULL) {
@@ -248,13 +249,13 @@ static void planar_reflection_draw(nmo_engine_t *engine, nmo_object_id_t plane, 
             }
         }
         for (int32_t child = hierarchy_next(engine, entity, -1); child >= 0; child = hierarchy_next(engine, entity, child)) {
-            nmo_object_id_t child_mesh = eng_visuals_shown_mesh(engine, engine->entities.data[child].id);
+            nmo_object_id_t child_mesh = eng_visuals_shown_mesh(engine, eng_entity_at(engine, child)->id);
             if (child_mesh == 0 || !entity_shown(engine, child)) {
                 continue;
             }
-            eng_matrix_multiply(&world, &reflect, &engine->entities.data[child].world);
+            eng_matrix_multiply(&world, &reflect, &eng_entity_at(engine, child)->world);
             nmo_engine_draw_t *draw =
-                eng_render_entity_mesh(engine, engine->entities.data[child].id, child_mesh, &world, transparent);
+                eng_render_entity_mesh(engine, eng_entity_at(engine, child)->id, child_mesh, &world, transparent);
             if (draw != NULL) {
                 draw->mirrored = !draw->mirrored;
             }
@@ -278,9 +279,9 @@ static void planar_shadow_mask(nmo_engine_t *engine, nmo_object_id_t plane, int3
     }
     bool was = stencil->enabled;
     if (was) {
-        engine->entities.data[index].entity_flags |= CK_3DENTITY_RESERVED0;
+        eng_entity_at(engine, index)->entity_flags |= CK_3DENTITY_RESERVED0;
     } else {
-        engine->entities.data[index].entity_flags &= ~(uint32_t)CK_3DENTITY_RESERVED0;
+        eng_entity_at(engine, index)->entity_flags &= ~(uint32_t)CK_3DENTITY_RESERVED0;
     }
     stencil->enabled = true;
     int32_t bit = eng_render_first_free_stencil_bit(engine);
@@ -303,12 +304,12 @@ static void planar_shadow_cast(nmo_engine_t *engine, int32_t plane, int32_t enti
     if (!nmo_engine_mesh(engine, mesh_id, &mesh) || mesh.face_count == 0) {
         return;
     }
-    const eng_matrix_t *at = &engine->entities.data[plane].world;
+    const eng_matrix_t *at = &eng_entity_at(engine, plane)->world;
     eng_matrix_t inverse, to_plane;
     eng_matrix_inverse(&inverse, at);
-    eng_matrix_multiply(&to_plane, &inverse, &engine->entities.data[entity].world);
+    eng_matrix_multiply(&to_plane, &inverse, &eng_entity_at(engine, entity)->world);
     eng_vector_t n = vec_normalized(local_normal);
-    const eng_matrix_t *lw = &engine->entities.data[light].world;
+    const eng_matrix_t *lw = &eng_entity_at(engine, light)->world;
     float s[4][4];
     if (directional) {
         eng_vector_t z = vec_xyz(lw->m[2][0], lw->m[2][1], lw->m[2][2]), l;
@@ -355,7 +356,7 @@ static void planar_shadow_cast(nmo_engine_t *engine, int32_t plane, int32_t enti
             eng_visuals_push_prim_vertex(engine, at, &vertex, color);
         }
     }
-    nmo_engine_draw_t *draw = eng_visuals_push_primitive(engine, engine->entities.data[plane].id, first,
+    nmo_engine_draw_t *draw = eng_visuals_push_primitive(engine, eng_entity_at(engine, plane)->id, first,
                                              vec_xyz(at->m[3][0], at->m[3][1], at->m[3][2]));
     if (draw != NULL) {
         draw->blend = true;
@@ -379,8 +380,8 @@ static void planar_shadow_draw(nmo_engine_t *engine, nmo_object_id_t plane_id, i
     }
     bool masked = get_local_int(b, ports->masked, 1) != 0;
     nmo_engine_stencil_t saved = (*eng_render_stencil(engine)); /* the Cleaner's */
-    bool was = (engine->entities.data[plane].entity_flags & CK_3DENTITY_RESERVED0) != 0;
-    engine->entities.data[plane].entity_flags &= ~(uint32_t)CK_3DENTITY_RESERVED0;
+    bool was = (eng_entity_at(engine, plane)->entity_flags & CK_3DENTITY_RESERVED0) != 0;
+    eng_entity_at(engine, plane)->entity_flags &= ~(uint32_t)CK_3DENTITY_RESERVED0;
     int32_t plane_flag = get_in_int(b, ports->group, 1);
     nmo_object_id_t light_id = nmo_engine_block_get_input_object(b, ports->light);
     int32_t light = eng_entity_index(engine, light_id);
@@ -392,7 +393,7 @@ static void planar_shadow_draw(nmo_engine_t *engine, nmo_object_id_t plane_id, i
     eng_vector_t eye = viewpoint_in(engine, plane);
     if (light >= 0 && eye.x * local_normal.x + eye.y * local_normal.y + eye.z * local_normal.z >= 0.0f) {
         bool directional = desc != NULL && desc->light_data.type == VX_LIGHTDIREC;
-        const eng_matrix_t *lw = &engine->entities.data[light].world;
+        const eng_matrix_t *lw = &eng_entity_at(engine, light)->world;
         visuals_plane_t edges[4];
         plane_edges(engine, plane, local_normal, vec_xyz(lw->m[3][0], lw->m[3][1], lw->m[3][2]), edges);
         if (masked) {
@@ -405,10 +406,11 @@ static void planar_shadow_draw(nmo_engine_t *engine, nmo_object_id_t plane_id, i
             stencil->func = VXCMP_EQUAL;
         }
         int32_t type = eng_visuals_attribute_type_named(engine, "Planar Shadow Object");
-        for (size_t i = 0; type >= 0 && i < engine->attributes.values.count; i++) {
-            eng_attribute_t attribute = engine->attributes.values.data[i];
+        eng_attr_iter_t it = eng_attr_iter_init(engine);
+        for (const eng_attribute_t *attr; type >= 0 && (attr = eng_attr_iter_next(&it)) != NULL;) {
+            eng_attribute_t attribute = *attr;
             int32_t entity = attribute.type == type ? eng_entity_index(engine, attribute.object) : -1;
-            if (entity < 0 || engine->entities.data[entity].destroyed || !entity_shown(engine, entity) ||
+            if (entity < 0 || eng_entity_at(engine, entity)->destroyed || !entity_shown(engine, entity) ||
                 !(plane_flag & attribute_field(engine, &attribute, 0, 1))) {
                 continue;
             }
@@ -423,7 +425,7 @@ static void planar_shadow_draw(nmo_engine_t *engine, nmo_object_id_t plane_id, i
                     eng_vector_t min, max;
                     eng_entity_local_box(engine, entity, &min, &max);
                     for (int e = 0; e < 4; e++) {
-                        culled = culled || plane_classify(&edges[e], min, max, &engine->entities.data[entity].world) < 0.0f;
+                        culled = culled || plane_classify(&edges[e], min, max, &eng_entity_at(engine, entity)->world) < 0.0f;
                     }
                 }
                 if (!culled) {
@@ -432,7 +434,7 @@ static void planar_shadow_draw(nmo_engine_t *engine, nmo_object_id_t plane_id, i
             }
             for (int32_t child = hierarchy ? hierarchy_next(engine, entity, -1) : -1; child >= 0;
                  child = hierarchy_next(engine, entity, child)) {
-                nmo_object_id_t child_mesh = entity_shown(engine, child) ? eng_visuals_shown_mesh(engine, engine->entities.data[child].id) : 0;
+                nmo_object_id_t child_mesh = entity_shown(engine, child) ? eng_visuals_shown_mesh(engine, eng_entity_at(engine, child)->id) : 0;
                 if (child_mesh == 0) {
                     continue;
                 }
@@ -441,7 +443,7 @@ static void planar_shadow_draw(nmo_engine_t *engine, nmo_object_id_t plane_id, i
                     eng_vector_t min, max;
                     eng_entity_local_box(engine, child, &min, &max);
                     for (int e = 0; e < 4; e++) {
-                        culled = culled || plane_classify(&edges[e], min, max, &engine->entities.data[child].world) < 0.0f;
+                        culled = culled || plane_classify(&edges[e], min, max, &eng_entity_at(engine, child)->world) < 0.0f;
                     }
                 }
                 if (!culled) {

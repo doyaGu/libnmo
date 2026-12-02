@@ -179,7 +179,7 @@ void nmo_engine_block_create_projected_decal(nmo_engine_block_t *b)
     const nmo_camera_state_t *lens = nmo_world_get(engine->world, camera_id, NMO_CID_CAMERA);
     int32_t aw = lens != NULL && lens->aspect_width > 0 ? lens->aspect_width : 4;
     int32_t ah = lens != NULL && lens->aspect_height > 0 ? lens->aspect_height : 3;
-    const eng_matrix_t *cm = &engine->entities.data[camera].world;
+    const eng_matrix_t *cm = &eng_entity_at(engine, camera)->world;
     eng_vector_t axes[3];
     for (int k = 0; k < 3; k++) {
         axes[k] = (eng_vector_t){cm->m[k][0], cm->m[k][1], cm->m[k][2]};
@@ -191,7 +191,7 @@ void nmo_engine_block_create_projected_decal(nmo_engine_block_t *b)
                             .dmin = near_plane, .dmax = far_plane};
     frustum_update(&frustum);
     eng_matrix_t inverse;
-    eng_matrix_inverse(&inverse, &engine->entities.data[index].world);
+    eng_matrix_inverse(&inverse, &eng_entity_at(engine, index)->world);
     frustum_transform(&frustum, &inverse);
     int32_t vcount = shape.vertex_count, fcount = shape.face_count;
     uint32_t *flags = vcount > 0 ? (uint32_t *)malloc((size_t)vcount * sizeof(uint32_t)) : NULL;
@@ -265,7 +265,7 @@ void nmo_engine_block_create_projected_decal(nmo_engine_block_t *b)
     eng_vector_t *world = total > 0 ? (eng_vector_t *)malloc((size_t)total * sizeof(eng_vector_t)) : NULL;
     uint16_t *indices = faces > 0 ? (uint16_t *)malloc((size_t)faces * 3u * sizeof(uint16_t)) : NULL;
     int32_t *weld = total > 0 ? (int32_t *)malloc((size_t)total * sizeof(int32_t)) : NULL;
-    const eng_matrix_t *placed = &engine->entities.data[index].world;
+    const eng_matrix_t *placed = &eng_entity_at(engine, index)->world;
     for (int32_t v = 0; world != NULL && v < total; v++) {
         const eng_vector_t *p = v < inside_count ? &inside[v] : &clipped[v - inside_count];
         eng_vector_transform(&world[v], placed, p);

@@ -211,7 +211,7 @@ static void fs_compute_dir(gp_t *gp, follow_problem_t *f)
     f->position = f->real_position;
     f->position.y = 0.0f;
     int32_t grid_entity = entity_of(engine, f->grid);
-    if (grid_entity >= 0 && (engine->entities.data[grid_entity].moveable_flags & VX_MOVEABLE_HASMOVED) != 0) {
+    if (grid_entity >= 0 && (eng_entity_at(engine, grid_entity)->moveable_flags & VX_MOVEABLE_HASMOVED) != 0) {
         point_and_dir(engine, f);
     }
     f->distance = magnitude(sub3(f->next_point, f->position));
@@ -404,8 +404,8 @@ static bool scan_entities(nmo_engine_t *engine, follow_problem_t *f, int32_t att
     if (f->collision_filter == 0) {
         return false;
     }
-    for (size_t i = 0; attribute >= 0 && i < engine->attributes.values.count; i++) {
-        const eng_attribute_t *value = &engine->attributes.values.data[i];
+    eng_attr_iter_t it = eng_attr_iter_init(engine);
+    for (const eng_attribute_t *value; attribute >= 0 && (value = eng_attr_iter_next(&it)) != NULL;) {
         nmo_object_id_t entity = value->object;
         if (value->type != attribute || entity == f->target || !eng_in_scene(engine, entity)) {
             continue;

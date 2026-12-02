@@ -420,13 +420,13 @@ int eng_floor_nearest(nmo_engine_t *engine, const eng_vector_t *position, eng_fl
     /* The fields read stay for the next floor whose attribute lacks one */
     eng_floor_settings_t settings = {CKFLOOR_FACES, 0, 0, 0, 0};
     int32_t face = 0;
-    for (size_t i = 0; type >= 0 && i < engine->attributes.values.count; i++) {
-        const eng_attribute_t *attribute = &engine->attributes.values.data[i];
+    eng_attr_iter_t it = eng_attr_iter_init(engine);
+    for (const eng_attribute_t *attribute; type >= 0 && (attribute = eng_attr_iter_next(&it)) != NULL;) {
         nmo_object_id_t object = attribute->object;
         int32_t floor = attribute->type == type && object != exclude ? eng_entity_index(engine, object) : -1;
         nmo_object_id_t mesh_id;
         nmo_engine_mesh_t mesh;
-        if (floor < 0 || engine->entities.data[floor].destroyed || !floor_mesh(engine, object, &mesh_id, &mesh) ||
+        if (floor < 0 || eng_entity_at(engine, floor)->destroyed || !floor_mesh(engine, object, &mesh_id, &mesh) ||
             floor_fast_rejection(engine, floor, &mesh, position, point->down_distance, point->up_distance)) {
             continue;
         }
@@ -487,7 +487,7 @@ static int32_t near_2_power(int32_t v)
    normals; in the order an XHashTable keyed by the edge (hashed a * b) gives them */
 static void compute_edges(nmo_engine_t *engine, int32_t floor, const nmo_engine_mesh_t *mesh, eng_floor_edges_t *out)
 {
-    const eng_matrix_t *world = &engine->entities.data[floor].world;
+    const eng_matrix_t *world = &eng_entity_at(engine, floor)->world;
     eng_vector_t dx = {world->m[0][0], world->m[0][1], world->m[0][2]};
     eng_vector_t dy = {world->m[1][0], world->m[1][1], world->m[1][2]};
     eng_vector_t cp = eng_vector_cross(&dx, &dy);

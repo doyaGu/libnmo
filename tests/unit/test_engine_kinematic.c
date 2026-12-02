@@ -55,7 +55,7 @@ static float distance(eng_vector_t a, eng_vector_t b)
 
 static eng_matrix_t local(ik_fixture_t *g, nmo_object_id_t id)
 {
-    return g->f.engine->entities.data[eng_entity_index(g->f.engine,id)].local;
+    return eng_entity_at(g->f.engine, eng_entity_index(g->f.engine,id))->local;
 }
 
 static void same_matrix(const eng_matrix_t *actual, const eng_matrix_t *expected)

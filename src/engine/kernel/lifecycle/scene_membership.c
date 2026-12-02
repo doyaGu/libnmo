@@ -327,9 +327,9 @@ static nmo_status_t join_loaded_object(nmo_engine_t *engine, nmo_object_id_t sce
 {
     if (owner == 0) return NMO_OK;
     nmo_status_t status = join_loaded_member(engine, scene, owner, false);
-    int32_t index = eng_map_get(&engine->object_map, owner);
-    for (uint32_t s = 0; status == NMO_OK && index >= 0 && s < engine->objects.data[index].script_count; s++) {
-        int32_t node = *eng_index(engine, engine->objects.data[index].first_script + s);
+    const eng_object_t *object = eng_beobject_find(engine, owner);
+    for (uint32_t s = 0; status == NMO_OK && object != NULL && s < object->script_count; s++) {
+        int32_t node = *eng_index(engine, object->first_script + s);
         if ((engine->nodes.data[node].flags & CKBEHAVIOR_SCRIPT) != 0) {
             status = join_loaded_member(engine, scene, engine->nodes.data[node].id, true);
         }
@@ -347,9 +347,8 @@ static nmo_status_t move_loaded_scripts(nmo_engine_t *engine, nmo_object_id_t so
                                         nmo_object_id_t target)
 {
     if (source == 0 || target == 0 || source == target || !nmo_world_has(engine->world, target)) return NMO_OK;
-    int32_t index = eng_map_get(&engine->object_map, source);
-    if (index < 0) return NMO_OK;
-    const eng_object_t *object = &engine->objects.data[index];
+    const eng_object_t *object = eng_beobject_find(engine, source);
+    if (object == NULL) return NMO_OK;
     size_t count = object->script_count;
     if (count == 0) return NMO_OK;
     nmo_object_id_t *scripts = malloc(count * sizeof(*scripts));
@@ -372,10 +371,10 @@ static nmo_status_t move_loaded_scripts(nmo_engine_t *engine, nmo_object_id_t so
 static void sync_merged_activity(nmo_engine_t *engine, const eng_scene_member_t *member)
 {
     bool active = (member->flags & CK_SCENEOBJECT_ACTIVE) != 0;
-    int32_t index = eng_map_get(&engine->object_map, member->id);
-    if (index >= 0) engine->objects.data[index].active = active;
-    index = eng_entity_index(engine, member->id);
-    if (index >= 0) engine->entities.data[index].scene_active = active;
+    eng_object_t *object = eng_beobject_find(engine, member->id);
+    if (object != NULL) object->active = active;
+    int32_t index = eng_entity_index(engine, member->id);
+    if (index >= 0) eng_entity_at(engine, index)->scene_active = active;
     index = eng_map_get(&engine->node_map, member->id);
     if (index >= 0) engine->nodes.data[index].scene_active = active;
 }
@@ -588,9 +587,9 @@ void nmo_engine_scene_set_membership(nmo_engine_t *engine, nmo_object_id_t scene
     eng_scene_t *scene = eng_scene_by_id(engine, scene_id != 0 ? scene_id : engine->current_scene);
     if (scene == NULL) return;
     if (add) set_scene_member(engine, scene, id, true, copy_activity);
-    int32_t object = eng_map_get(&engine->object_map, id);
-    for (uint32_t s = 0; object >= 0 && s < engine->objects.data[object].script_count; ++s) {
-        int32_t node = *eng_index(engine, engine->objects.data[object].first_script + s);
+    const eng_object_t *object = eng_beobject_find(engine, id);
+    for (uint32_t s = 0; object != NULL && s < object->script_count; ++s) {
+        int32_t node = *eng_index(engine, object->first_script + s);
         if ((engine->nodes.data[node].flags & CKBEHAVIOR_SCRIPT) != 0) {
             set_scene_member(engine, scene, engine->nodes.data[node].id, add, copy_activity);
         }

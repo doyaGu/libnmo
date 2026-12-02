@@ -143,10 +143,10 @@ static nmo_object_id_t keyed_hierarchy_root(nmo_engine_t *engine, nmo_object_id_
         entity = eng_entity_index(engine, keyed_entity(engine, part));
     }
     nmo_object_id_t character = eng_animation_character(engine,id);
-    for (size_t visited = 0; entity >= 0 && visited < engine->entities.count; visited++) {
-        const eng_entity_t *current = &engine->entities.data[entity];
+    for (size_t visited = 0; entity >= 0 && visited < eng_entity_count(engine); visited++) {
+        const eng_entity_t *current = eng_entity_at(engine, entity);
         int32_t parent = current->parent;
-        nmo_object_id_t parent_id = parent >= 0 ? engine->entities.data[parent].id : 0;
+        nmo_object_id_t parent_id = parent >= 0 ? eng_entity_at(engine, parent)->id : 0;
         if (parent_id == character || (parent_id != 0 && nmo_world_class(engine->world, parent_id) == NMO_CID_CHARACTER)) return current->id;
         entity = parent;
     }
@@ -276,21 +276,21 @@ float eng_character_animation_lod(const nmo_engine_t *engine, nmo_object_id_t ch
 {
     int32_t index = eng_entity_index(engine, character);
     return index >= 0 && nmo_world_class(engine->world, character) == NMO_CID_CHARACTER
-        ? engine->entities.data[index].animation_lod : 0;
+        ? eng_entity_at(engine, index)->animation_lod : 0;
 }
 
 bool eng_character_set_animation_lod(nmo_engine_t *engine, nmo_object_id_t character, float lod)
 {
     int32_t index = eng_entity_index(engine, character);
     if (index < 0 || nmo_world_class(engine->world, character) != NMO_CID_CHARACTER || !isfinite(lod)) return false;
-    engine->entities.data[index].animation_lod = lod;
+    eng_entity_at(engine, index)->animation_lod = lod;
     return true;
 }
 
 void eng_animations_end_frame(nmo_engine_t *engine)
 {
-    for (size_t i = 0; i < engine->entities.count; i++) {
-        eng_entity_t *entity = &engine->entities.data[i];
+    for (size_t i = 0; i < eng_entity_count(engine); i++) {
+        eng_entity_t *entity = eng_entity_at(engine, i);
         if (!entity->destroyed && nmo_world_class(engine->world, entity->id) == NMO_CID_CHARACTER) {
             entity->moveable_flags &= ~VX_MOVEABLE_CHARACTERRENDERED;
         }
@@ -393,7 +393,7 @@ bool eng_keyed_animation_set_step(nmo_engine_t *engine, nmo_object_id_t animatio
     int32_t character_index = eng_entity_index(engine, character);
     if (character_index >= 0 && count != 0) {
         size_t required = floor != 0 ? 2 : 1;
-        float lod = (engine->entities.data[character_index].moveable_flags & VX_MOVEABLE_CHARACTERRENDERED)
+        float lod = (eng_entity_at(engine, character_index)->moveable_flags & VX_MOVEABLE_CHARACTERRENDERED)
             ? eng_character_animation_lod(engine, character) : 0;
         if (count > required && lod < 1) {
             /* Preserve the native wide product before truncating. Negative

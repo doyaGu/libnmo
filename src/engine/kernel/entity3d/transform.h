@@ -27,6 +27,7 @@ typedef nmo_vector_t eng_vector_t;
  */
 typedef struct eng_entity {
     nmo_object_id_t id;
+    uint32_t slot; /* 1-based execution slot index; 0 if unbound */
     eng_matrix_t world;
     eng_matrix_t local;
     uint32_t moveable_flags;
@@ -39,18 +40,22 @@ typedef struct eng_entity {
     int32_t next_sibling, prev_sibling;
     bool scene_active; /* Scene activity also exists on entities without scripts. */
     bool destroyed;
+    /* CK3dEntity::SetBoundingBox (VX_MOVEABLE_USERBOX): the box set, in the entity's space */
+    bool user_box;
+    eng_vector_t user_min, user_max;
+} eng_entity_t;
+
+/* Derived render / frame-boundary state separated from authoritative transform columns. */
+typedef struct eng_entity_render {
     /* CKSceneGraphNode's frustum flags (ENG_FRUSTUM_*), as the last render or test left them */
     uint8_t frustum;
     /* CK3dEntity::GetRenderExtents: its rectangle in the render context's pixels, as the last
        render (or test that updates it) left it */
     nmo_rect_t render_extents;
-    /* CK3dEntity::SetBoundingBox (VX_MOVEABLE_USERBOX): the box set, in the entity's space */
-    bool user_box;
-    eng_vector_t user_min, user_max;
     /* The world matrix at the start of the frame, saved while CK_3DENTITY_UPDATELASTFRAME is set */
     bool has_last_frame;
     eng_matrix_t last_frame;
-} eng_entity_t;
+} eng_entity_render_t;
 
 /* CKSGN_INSIDEFRUSTUM: all of it was inside; CKSGN_OUTSIDEFRUSTUM: none of it was */
 #define ENG_FRUSTUM_INSIDE 1u

@@ -44,7 +44,7 @@ static eng_vector_t hierarchy_bottom(nmo_engine_t *engine, int32_t root)
 {
     eng_vector_t min = eng_entity_position(engine, root, -1), max = min;
     int32_t index = root;
-    for (size_t visited = 0; index >= 0 && visited < engine->entities.count; visited++) {
+    for (size_t visited = 0; index >= 0 && visited < eng_entity_count(engine); visited++) {
         eng_vector_t low, high;
         if (!eng_entity_world_box(engine, index, &low, &high))
             low = high = eng_entity_position(engine, index, -1);
@@ -54,13 +54,13 @@ static eng_vector_t hierarchy_bottom(nmo_engine_t *engine, int32_t root)
         max.x = fmaxf(max.x, high.x);
         max.y = fmaxf(max.y, high.y);
         max.z = fmaxf(max.z, high.z);
-        if (engine->entities.data[index].first_child >= 0)
-            index = engine->entities.data[index].first_child;
+        if (eng_entity_at(engine, index)->first_child >= 0)
+            index = eng_entity_at(engine, index)->first_child;
         else {
-            while (index != root && engine->entities.data[index].next_sibling < 0)
-                index = engine->entities.data[index].parent;
+            while (index != root && eng_entity_at(engine, index)->next_sibling < 0)
+                index = eng_entity_at(engine, index)->parent;
             if (index == root) break;
-            index = engine->entities.data[index].next_sibling;
+            index = eng_entity_at(engine, index)->next_sibling;
         }
     }
     return (eng_vector_t){(min.x + max.x) * .5f, min.y, (min.z + max.z) * .5f};
@@ -76,8 +76,8 @@ void nmo_engine_character_move_to_floor(nmo_engine_t *engine, nmo_object_id_t ow
     position.y += offset;
     if (!isfinite(position.x) || !isfinite(position.y) || !isfinite(position.z)) return;
     float above = INFINITY, below = -INFINITY;
-    for (size_t i = 0; i < engine->attributes.values.count; i++) {
-        const eng_attribute_t *attribute = &engine->attributes.values.data[i];
+    eng_attr_iter_t it = eng_attr_iter_init(engine);
+    for (const eng_attribute_t *attribute; (attribute = eng_attr_iter_next(&it)) != NULL;) {
         if (attribute->type < 0 || (size_t)attribute->type >= engine->attributes.types.count) continue;
         const eng_attribute_type_t *type = &engine->attributes.types.data[attribute->type];
         if (!type->present || type->name == NULL || strcmp(type->name, "Floor") != 0) continue;

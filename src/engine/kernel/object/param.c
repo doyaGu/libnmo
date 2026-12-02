@@ -69,8 +69,8 @@ void eng_remap_object_outputs(nmo_engine_t *engine, nmo_object_id_t from, nmo_ob
         }
     }
     /* The engine stores a CKBeObject attribute's parameter alongside the attribute. */
-    for (size_t i = 0; i < engine->attributes.values.count; i++) {
-        eng_attribute_t *attribute = &engine->attributes.values.data[i];
+    eng_attr_iter_t it = eng_attr_iter_init(engine);
+    for (eng_attribute_t *attribute; (attribute = eng_attr_iter_next(&it)) != NULL;) {
         if (attribute->has_value && attribute->parameter == 0 &&
             !eng_destroyed(engine, attribute->object)) {
             remap_object_value(engine, &attribute->value, from, to, class_id);
@@ -127,8 +127,8 @@ void eng_retire_parameter_type(const nmo_type_descriptor_t *type, void *user_dat
             param->type = NMO_GUID_NULL;
         }
     }
-    for (size_t i = 0; i < engine->attributes.values.count; i++) {
-        eng_attribute_t *attr = &engine->attributes.values.data[i];
+    eng_attr_iter_t it = eng_attr_iter_init(engine);
+    for (eng_attribute_t *attr; (attr = eng_attr_iter_next_all(&it)) != NULL;) {
         if (attr->has_value && attr->value.type_desc == type) {
             attr->value.type_desc = NULL;
             attr->value.type = NMO_GUID_NULL;
@@ -279,8 +279,8 @@ void eng_prune_deleted_parameter_refs(nmo_engine_t *engine)
             eng_check_parameter_value(engine, param->id, param->type, param->type_desc, eng_param_value(engine, param)->data, eng_param_value(engine, param)->size);
         }
     }
-    for (size_t i = 0; i < engine->attributes.values.count; i++) {
-        eng_attribute_t *attr = &engine->attributes.values.data[i];
+    eng_attr_iter_t it = eng_attr_iter_init(engine);
+    for (eng_attribute_t *attr; (attr = eng_attr_iter_next(&it)) != NULL;) {
         if (attr->has_value && attr->parameter == 0 && !eng_destroyed(engine, attr->object)) {
             eng_check_parameter_value(engine, 0, attr->value.type, attr->value.type_desc,
                                       eng_param_value(engine, &attr->value)->data, eng_param_value(engine, &attr->value)->size);

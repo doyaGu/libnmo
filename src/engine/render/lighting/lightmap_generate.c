@@ -328,7 +328,7 @@ void eng_lm_set_lights(nmo_engine_t *engine, lightmap_t *lm, nmo_object_id_t gro
 const eng_matrix_t *eng_lm_world(nmo_engine_t *engine, nmo_object_id_t id)
 {
     int32_t index = eng_entity_index(engine, id);
-    return index >= 0 ? &engine->entities.data[index].world : NULL;
+    return index >= 0 ? &eng_entity_at(engine, index)->world : NULL;
 }
 
 /* The face's material, as the occluder's current mesh has it */
@@ -563,7 +563,7 @@ static void compute_smooth(nmo_engine_t *engine, lightmap_t *lm, uint32_t *map, 
 {
     const lm_poly_t *p = lm->builder->polys.data[lm->poly];
     const nmo_engine_mesh_t *shape = &lm->shape;
-    const eng_matrix_t *world = &engine->entities.data[lm->entity_index].world;
+    const eng_matrix_t *world = &eng_entity_at(engine, lm->entity_index)->world;
     const int mx = lm->major_x, my = lm->major_y;
     eng_vector_t size = v_sub(p->max, p->min);
     float pvx = v_get(size, mx) / (float)(w - 2), pvy = v_get(size, my) / (float)(h - 2);
@@ -990,7 +990,7 @@ static void filter_world(nmo_engine_t *engine, lightmap_t *lm, bool smooth, eng_
             if (id == 0 || index < 0 || eng_lm_entity_mesh(engine, id) == 0 || !eng_entity_local_box(engine, index, &min, &max)) {
                 continue;
             }
-            const eng_matrix_t *m = &engine->entities.data[index].world;
+            const eng_matrix_t *m = &eng_entity_at(engine, index)->world;
             if (plane_classify_box(&lm->plane, min, max, m) < 0.0f) {
                 continue;
             }
@@ -1086,7 +1086,7 @@ static void generate_polygon(nmo_engine_t *engine, lightmap_t *lm, lm_object_t *
             }
         }
     }
-    const eng_matrix_t *world = &engine->entities.data[lm->entity_index].world;
+    const eng_matrix_t *world = &eng_entity_at(engine, lm->entity_index)->world;
     eng_vector_t pts[3] = {{0}};
     for (int c = 0; c < 3 && (size_t)c < map->indices.count; c++) {
         uint16_t k = map->indices.data[c];

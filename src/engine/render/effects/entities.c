@@ -28,7 +28,7 @@ int32_t nmo_engine_sprite3d_select_angle(nmo_engine_t *engine, nmo_object_id_t s
     }
     eng_matrix_t eye;
     eng_render_viewpoint(engine, &eye);
-    const float *position = engine->entities.data[at].world.m[3];
+    const float *position = eng_entity_at(engine, at)->world.m[3];
     float angle = (float)(atan2((double)(eye.m[3][2] - position[2]), (double)(eye.m[3][0] - position[0])) +
                           3.1415927);
     sprite->uv_rect = (nmo_rect_t){0.0f, 0.0f, 1.0f, 1.0f};
@@ -118,9 +118,9 @@ static void make_transparent_hierarchy(nmo_engine_t *engine, nmo_object_id_t id,
 {
     int32_t at = eng_entity_index(engine, id);
     if (depth < 256 && at >= 0) {
-        for (int32_t c = engine->entities.data[at].first_child; c >= 0;
-             c = engine->entities.data[c].next_sibling) {
-            make_transparent_hierarchy(engine, engine->entities.data[c].id, source, dest, alpha, depth + 1);
+        for (int32_t c = eng_entity_at(engine, at)->first_child; c >= 0;
+             c = eng_entity_at(engine, c)->next_sibling) {
+            make_transparent_hierarchy(engine, eng_entity_at(engine, c)->id, source, dest, alpha, depth + 1);
         }
     } else if (depth < 256 && eng_2d(engine, id) != NULL) {
         nmo_object_id_t *children = NULL;

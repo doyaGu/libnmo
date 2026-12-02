@@ -198,7 +198,7 @@ nmo_status_t nmo_engine_curve_nearest_polyline(nmo_engine_t *engine, nmo_object_
 
 static void hierarchy_local_box(nmo_engine_t *engine, int32_t index, eng_vector_t box[2])
 {
-    eng_matrix_t saved = engine->entities.data[index].world;
+    eng_matrix_t saved = eng_entity_at(engine, index)->world;
     const eng_vector_t dir = {0, 0, 1}, up = {0, 1, 0}, right = {1, 0, 0};
     eng_entity_set_orientation(engine, index, &dir, &up, &right, -1, false);
     eng_vector_t min, max;

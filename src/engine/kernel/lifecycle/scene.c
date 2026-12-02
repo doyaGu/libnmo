@@ -642,9 +642,9 @@ static bool eng_capture_state(nmo_engine_t *engine, nmo_object_id_t id, eng_ic_t
         memcpy(ic->world, world, sizeof(world));
         int32_t entity = eng_entity_index(engine, id);
         ic->has_entity_flags = !nmo_type_registry_is_class_derived_from(engine->types,class_id,NMO_CID_PLACE);
-        ic->entity_flags = engine->entities.data[entity].entity_flags;
-        int32_t parent = entity >= 0 ? engine->entities.data[entity].parent : -1;
-        ic->parent = parent >= 0 ? engine->entities.data[parent].id : 0;
+        ic->entity_flags = eng_entity_at(engine, entity)->entity_flags;
+        int32_t parent = entity >= 0 ? eng_entity_at(engine, entity)->parent : -1;
+        ic->parent = parent >= 0 ? eng_entity_at(engine, parent)->id : 0;
     }
     ic->visibility = eng_object_visibility(engine, id);
     if (eng_curve_get_properties(engine,id,&ic->curve_properties)) ic->curve_mask = ENG_CURVE_PROPERTIES_ALL;
@@ -717,7 +717,7 @@ static void eng_apply_state(nmo_engine_t *engine, nmo_object_id_t id, const eng_
     }
     eng_set_object_visibility(engine, id, ic->visibility);
     int32_t entity_flags_index = ic->has_entity_flags ? eng_entity_index(engine,id) : -1;
-    if (entity_flags_index >= 0) engine->entities.data[entity_flags_index].entity_flags = ic->entity_flags;
+    if (entity_flags_index >= 0) eng_entity_at(engine, entity_flags_index)->entity_flags = ic->entity_flags;
     if (ic->has_parent) {
         /* CK3dEntity::Load: the parent (keeping where it is), then the world matrix */
         int32_t entity = eng_entity_index(engine, id);
@@ -816,9 +816,9 @@ void nmo_engine_restore_initial_condition(nmo_engine_t *engine, nmo_object_id_t 
 /* Walk the hierarchy in depth-first order, without including the root. */
 static void apply_descendant_ics(nmo_engine_t *engine, int32_t entity, bool save)
 {
-    for (int32_t child = engine->entities.data[entity].first_child; child >= 0;
-         child = engine->entities.data[child].next_sibling) {
-        nmo_object_id_t id = engine->entities.data[child].id;
+    for (int32_t child = eng_entity_at(engine, entity)->first_child; child >= 0;
+         child = eng_entity_at(engine, child)->next_sibling) {
+        nmo_object_id_t id = eng_entity_at(engine, child)->id;
         if (save) nmo_engine_save_initial_condition(engine, id);
         else nmo_engine_restore_initial_condition(engine, id);
         apply_descendant_ics(engine, child, save);
@@ -897,15 +897,15 @@ void nmo_engine_restore_first_child_conditions(nmo_engine_t *engine, nmo_object_
     int32_t entity = eng_entity_index(engine, id);
     if (entity < 0) return;
     int32_t count = 0;
-    for (int32_t c = engine->entities.data[entity].first_child; c >= 0; c = engine->entities.data[c].next_sibling) {
+    for (int32_t c = eng_entity_at(engine, entity)->first_child; c >= 0; c = eng_entity_at(engine, c)->next_sibling) {
         count++;
     }
     for (int32_t i = 0; i < count; i++) {
-        int32_t first = engine->entities.data[entity].first_child;
+        int32_t first = eng_entity_at(engine, entity)->first_child;
         if (first < 0) {
             break;
         }
-        nmo_object_id_t child = engine->entities.data[first].id;
+        nmo_object_id_t child = eng_entity_at(engine, first)->id;
         bool dynamic = is_dynamic(engine, child);
         if (!restore_dynamic(engine, child, true)) {
             break;

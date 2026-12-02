@@ -222,8 +222,7 @@ static nmo_status_t op_get_object_by_name(nmo_engine_t *engine, eng_param_t *src
 /* The engine's scripts of a behavioral object; NULL when it has none. */
 static const eng_object_t *script_owner(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    int32_t index = eng_map_get(&engine->object_map, id);
-    return index >= 0 ? &engine->objects.data[index] : NULL;
+    return eng_beobject_find(engine, id);
 }
 
 static nmo_object_id_t owner_script(nmo_engine_t *engine, const eng_object_t *owner, uint32_t index)
@@ -662,10 +661,10 @@ static nmo_status_t op_get_euler_angles(nmo_engine_t *engine, eng_param_t *src1,
         return NMO_OK;
     }
     int32_t ref = src2 != NULL ? op_entity(engine, src2) : -1;
-    eng_matrix_t m = engine->entities.data[entity].world;
+    eng_matrix_t m = eng_entity_at(engine, entity)->world;
     if (ref >= 0) {
-        eng_matrix_t inverse = engine->entities.data[ref].world;
-        eng_matrix_inverse(&inverse, &engine->entities.data[ref].world);
+        eng_matrix_t inverse = eng_entity_at(engine, ref)->world;
+        eng_matrix_inverse(&inverse, &eng_entity_at(engine, ref)->world);
         eng_matrix_multiply(&m, &inverse, &m);
     }
     eng_vector_t angles;
@@ -679,7 +678,7 @@ static nmo_status_t op_get_world_matrix(nmo_engine_t *engine, eng_param_t *src1,
 {
     (void)src2;
     int32_t entity = op_entity(engine, src1);
-    return entity >= 0 ? eng_param_write(engine, out, engine->entities.data[entity].world.m,
+    return entity >= 0 ? eng_param_write(engine, out, eng_entity_at(engine, entity)->world.m,
                                          sizeof(eng_matrix_t))
                        : NMO_OK;
 }
@@ -689,7 +688,7 @@ static nmo_status_t op_get_local_matrix(nmo_engine_t *engine, eng_param_t *src1,
 {
     (void)src2;
     int32_t entity = op_entity(engine, src1);
-    return entity >= 0 ? eng_param_write(engine, out, engine->entities.data[entity].local.m,
+    return entity >= 0 ? eng_param_write(engine, out, eng_entity_at(engine, entity)->local.m,
                                          sizeof(eng_matrix_t))
                        : NMO_OK;
 }
@@ -702,9 +701,9 @@ static nmo_status_t op_is_child_of(nmo_engine_t *engine, eng_param_t *src1, eng_
     if (entity < 0 || ancestor < 0) {
         return NMO_OK;
     }
-    int32_t parent = engine->entities.data[entity].parent;
+    int32_t parent = eng_entity_at(engine, entity)->parent;
     while (parent >= 0 && parent != ancestor) {
-        parent = engine->entities.data[parent].parent;
+        parent = eng_entity_at(engine, parent)->parent;
     }
     return write_u32(engine, out, parent >= 0 ? 1u : 0u);
 }
@@ -725,8 +724,8 @@ static nmo_status_t op_get_children(nmo_engine_t *engine, eng_param_t *src1, eng
     (void)src2;
     int32_t entity = op_entity(engine, src1);
     size_t count = 0;
-    for (int32_t c = entity >= 0 ? engine->entities.data[entity].first_child : -1; c >= 0;
-         c = engine->entities.data[c].next_sibling) {
+    for (int32_t c = entity >= 0 ? eng_entity_at(engine, entity)->first_child : -1; c >= 0;
+         c = eng_entity_at(engine, c)->next_sibling) {
         count++;
     }
     uint32_t *ids = count > 0 ? (uint32_t *)malloc(count * sizeof(uint32_t)) : NULL;
@@ -734,9 +733,9 @@ static nmo_status_t op_get_children(nmo_engine_t *engine, eng_param_t *src1, eng
         return NMO_ERR_NOMEM;
     }
     size_t n = 0;
-    for (int32_t c = entity >= 0 ? engine->entities.data[entity].first_child : -1; c >= 0;
-         c = engine->entities.data[c].next_sibling) {
-        ids[n++] = (uint32_t)engine->entities.data[c].id;
+    for (int32_t c = entity >= 0 ? eng_entity_at(engine, entity)->first_child : -1; c >= 0;
+         c = eng_entity_at(engine, c)->next_sibling) {
+        ids[n++] = (uint32_t)eng_entity_at(engine, c)->id;
     }
     nmo_status_t status = eng_param_write(engine, out, ids, n * sizeof(uint32_t));
     free(ids);

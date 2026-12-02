@@ -27,9 +27,9 @@ void nmo_engine_clip_scene_visibility(nmo_engine_t *engine, nmo_object_id_t came
     }
     int32_t viewport[4];
     eng_render_viewport(engine, viewport);
-    for (size_t i = 0; i < engine->entities.count; i++) {
-        nmo_object_id_t id = engine->entities.data[i].id;
-        if (engine->entities.data[i].destroyed || !eng_in_scene(engine, id)) {
+    for (size_t i = 0; i < eng_entity_count(engine); i++) {
+        nmo_object_id_t id = eng_entity_at(engine, i)->id;
+        if (eng_entity_at(engine, i)->destroyed || !eng_in_scene(engine, id)) {
             continue;
         }
         /* IsInViewFrustrum(rc, 255): the render extents updated too */
@@ -39,8 +39,8 @@ void nmo_engine_clip_scene_visibility(nmo_engine_t *engine, nmo_object_id_t came
 
 void nmo_engine_show_scene_entities(nmo_engine_t *engine)
 {
-    for (size_t i = 0; i < engine->entities.count; i++) {
-        const eng_entity_t *entity = &engine->entities.data[i];
+    for (size_t i = 0; i < eng_entity_count(engine); i++) {
+        const eng_entity_t *entity = eng_entity_at(engine, i);
         if (!entity->destroyed && eng_in_scene(engine, entity->id)) {
             eng_show(engine, entity->id, 1);
         }
@@ -252,7 +252,7 @@ void nmo_engine_position_sky_ring(nmo_engine_t *engine, nmo_object_id_t entity, 
     int32_t orientation = eng_entity_index(engine, orientation_id);
     eng_matrix_t world;
     if (orientation >= 0) {
-        world = engine->entities.data[orientation].world;
+        world = eng_entity_at(engine, orientation)->world;
     } else {
         memset(&world, 0, sizeof(world));
         world.m[0][0] = world.m[1][1] = world.m[2][2] = world.m[3][3] = 1.0f;
