@@ -313,13 +313,18 @@ includes and for relative includes of another layer's private headers
 (`"../document/document_internal.h"`). No source file includes a header of a higher layer:
 `tests/layering_allowlist.txt`, where such an include would be listed as debt, is empty. A new
 upward include fails the test, and so does an allowlist entry that is no longer needed.
-The same test keeps the block packs apart: the engine's headers include no `bb/` header, and a
-pack (`src/bb/<pack>/`) includes neither another pack's files nor its public header.
+The same test keeps the block packs apart: the engine's headers include no `bb/` header, a
+pack (`src/bb/<pack>/`) includes neither another pack's files nor its public header, neither
+`src/engine/` nor `src/bb/` may include another layer's private `src/` headers, and
+`include/engine/sdk/` is restricted to `src/engine/`, `src/bb/`, and `src/ck2_bridge/`.
+Inside the engine, `tests/layering_audit.cmake` also confines `block_util.h` to
+`src/engine/kernel/graph/` and forbids raw C heap calls (`malloc`/`calloc`/`realloc`/`free`)
+as well as duplicate `ENG_VEC`/`NMO_VEC` container macros.
 `tests/layering_calls_audit.py` (`test_layering_calls_audit`) checks the same order on the
 functions a file calls, which an include check cannot see when a header pulls in another layer.
 Inside the engine it checks the order of its modules (`engine_modules` in the CMake audit: a
 module calls no module after it) and that each engine-wide header declares one part's functions:
-`src/engine/engine_<module>.h` and `engine_<module>_<x>.h` only those of `src/engine/<module>/`,
+`src/engine/<group>/<module>/<module>.h` and `<module>_<x>.h` only those of `src/engine/<group>/<module>/`,
 the others only the kernel's (`src/engine/kernel/`).
 It also keeps the system and the graphics APIs at the edges:
 - no source outside `src/platform/`, in `src/` or in `tools/`, includes an operating system's
@@ -332,7 +337,7 @@ It also keeps the system and the graphics APIs at the edges:
 
 | Layer     | Source           | Headers               | Responsibility                                                                   |
 |-----------|------------------|-----------------------|----------------------------------------------------------------------------------|
-| Platform  | `src/platform/`  | (internal)            | What the library takes from the operating system: memory, time, errors, UTF-8 paths and files, mapping, atomic replacement, directories, terminals, shared libraries |
+| Platform  | `src/platform/`  | `include/platform/`   | What the library takes from the operating system: memory, time, errors, UTF-8 paths and files, mapping, atomic replacement, directories, terminals, shared libraries (`NMO_PUBLIC_HEADER_KIND_EXCLUDED` cross-layer C headers) |
 | Core      | `src/core/`      | `include/core/`       | Arena, allocator, GUID, hash tables, containers, error, math, logging           |
 | IO        | `src/io/`        | `include/io/`         | File, memory, mmap and transactional IO                                          |
 | Format    | `src/format/`    | `include/format/`     | File header, chunks, ID remap, image codec, obj parser, file state types, load and save phase timing |
@@ -344,8 +349,8 @@ It also keeps the system and the graphics APIs at the edges:
 | Chunk     | `src/chunk/`     | `include/chunk/`      | Chunk index and chunk inspection utilities                                       |
 | Behavior  | `src/behavior/`  | `include/behavior/`   | Behavior graph traversal, behavior acceleration and interface views, parameter chains, script walker, script edit graph |
 | Region    | `src/region/`    | `include/region/`     | Fixed-address storage the engine's world lives in and its checkpoint images: patches, word encoding (`NMO_ENABLE_CHECKPOINTS`, compiled into `nmo_engine`) |
-| Engine    | `src/engine/`    | `include/engine/`     | Behavior engine: the CK2 runtime the graphs run in (behavior, message, render context, scenes, attributes, arrays) and the manager hooks block packs add theirs through; it registers no blocks (library `nmo_engine`) |
-| Block packs | `src/bb/`      | `include/bb/`         | Building block ports, a pack per set of DLLs with the managers they keep: `virtools` (the stock DLLs, font manager), `physics` (physics_RT, the physics manager and the provider API), `terratools` (the TT_* DLLs); each reaches the engine only through `src/bb/bb_sdk.h` (libraries `nmo_bb_virtools`, `nmo_bb_physics`, `nmo_bb_terratools`) |
+| Engine    | `src/engine/`    | `include/engine/`     | Behavior engine: the CK2 runtime the graphs run in (behavior, message, render context, scenes, attributes, arrays), the `nmo_world` runtime store, and the `include/engine/sdk/` hooks block packs register through; it registers no blocks (library `nmo_engine`) |
+| Block packs | `src/bb/`      | `include/bb/`         | Building block ports, a pack per set of DLLs with the managers they keep: `virtools` (the stock DLLs, font manager), `physics` (physics_RT, the physics manager and the provider API), `terratools` (the TT_* DLLs); each reaches the engine only through the public `include/engine/` and `include/engine/sdk/` headers (libraries `nmo_bb_virtools`, `nmo_bb_physics`, `nmo_bb_terratools`) |
 | IVP adapter | `src/physics_ivp/` | `include/engine/nmo_physics_ivp.h` | Implements the physics provider and manages IVP checkpoint images and per-world decode buffers. |
 | Render    | `src/render/`    | `include/render/`     | The engine's frames drawn as Direct3D 7 draws them: the front end, the backend interface (`src/render/render_backend.h`) and the software, OpenGL and SDL_GPU backends (libraries `nmo_render`, `nmo_render_soft`, `nmo_render_gl`, `nmo_render_gpu`) |
 | View      | `src/view/`      | `include/engine/nmo_view.h` | An SDL3 window showing the frames with OpenGL or SDL_GPU, its input and the engine's sounds (library `nmo_view`, `NMO_VIEWER`) |
@@ -365,7 +370,7 @@ the Edit library.
 | Library       | CMake target   | pkg-config       | Umbrella header | Contents                                  |
 |---------------|----------------|------------------|-----------------|-------------------------------------------|
 | `libnmo`      | `nmo::nmo`     | `libnmo`         | `nmo.h`         | Reading, writing, inspecting, and document edits: everything below the Edit layer |
-| `libnmo_engine` | `nmo::engine` | `libnmo-engine` | `nmo_engine.h`  | Behavior engine and its block API (`engine/nmo_engine_block.h`), render frames (`engine/nmo_engine_render.h`), the checkpoint region (`region/nmo_memory_region.h`, with `NMO_ENABLE_CHECKPOINTS`) |
+| `libnmo_engine` | `nmo::engine` | `libnmo-engine` | `nmo_engine.h`  | Behavior engine, `nmo_world` (`engine/nmo_world.h`), host/checkpoint/diagnostics APIs (`engine/nmo_engine_host.h`, `engine/nmo_engine_checkpoint.h`, `engine/nmo_engine_diagnostics.h`), pack/manager SDK (`engine/sdk/nmo_engine_block.h`, `engine/sdk/nmo_engine_manager_sdk.h`), render frames (`engine/nmo_engine_render.h`), and the checkpoint region (`region/nmo_memory_region.h`, with `NMO_ENABLE_CHECKPOINTS`) |
 | `libnmo_bb_virtools`, `libnmo_bb_physics`, `libnmo_bb_terratools` | `nmo::bb_virtools`, `nmo::bb_physics`, `nmo::bb_terratools` | `libnmo-bb` | `bb/nmo_bb_<pack>.h` | The block packs, each with its register function |
 | `libnmo_edit` | `nmo::edit`    | `libnmo-edit`    | `nmo_edit.h`    | Edit plans, script edits, behavior rewrites, semantic validator, probe analyzer, behavior execute |
 | `libnmo_lua`  | `nmo::lua`     | `libnmo-lua`     | `nmo_lua.h`     | Lua runtime, bindings, `nmo_behavior_execution_lua_runtime()` |

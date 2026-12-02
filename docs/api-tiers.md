@@ -68,8 +68,17 @@ Header kinds:
 - `NMO_PUBLIC_HEADER_KIND_MIXED_TIER`: the header holds families of different
   tiers. For example, `object/nmo_context.h` has Tier 1 lifecycle functions
   and Tier 2 registry access.
-- `NMO_PUBLIC_HEADER_KIND_EXCLUDED`: public, but deliberately outside binding
-  scope. No header uses this kind yet.
+- `NMO_PUBLIC_HEADER_KIND_EXCLUDED`: public, but deliberately outside consumer and binding
+  scope. Two groups use this kind:
+  - Block-pack and manager SDK headers under `include/engine/sdk/`
+    (`engine/sdk/nmo_engine_block.h`, `engine/sdk/nmo_engine_manager_sdk.h`, and the typed
+    engine-domain SDK headers), which `tests/layering_audit.cmake` restricts to
+    `src/engine/`, `src/bb/`, and `src/ck2_bridge/`.
+  - Cross-layer internal C headers promoted out of private `src/` directories so higher C
+    layers compile without cross-layer relative `src/` includes (`platform/nmo_platform.h`,
+    `platform/nmo_threads.h`, `core/nmo_allocator_util.h`, `core/nmo_rotation.h`,
+    `io/nmo_artifact_fs.h`, `type/nmo_builtin_operations.h`, `type/nmo_parameter_math.h`,
+    `type/nmo_scalar_words.h`, `region/nmo_memory_region_checkpoint.h`).
 
 `tests/unit/test_public_api_smoke.c` checks these declarations, so a tier
 change fails the test until someone updates it on purpose.

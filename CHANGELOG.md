@@ -126,8 +126,47 @@ The objects an engine runs live in a world, an entity-component store whose publ
 - **Removed:** `document/nmo_document_live.h` (`nmo_document_live_begin()`, `_end()`,
   `_repository()`, `_arena()`, `_create_object()`, `_copy_objects()`,
   `_discard_object()`), added earlier in this cycle for the engine's writes.
-- **Memory:** a Level 12 pool state's root image went from 158.7 MB to 143.4 MB and the
-  320-state peak RSS from 343.5 MB to 312.9 MB.
+- **World convergence and long-running reclamation:** runtime visibility, portals,
+  synchros, material texgens, mesh handles, groups, data arrays, texture slots,
+  wave/MIDI sounds, grids/layers, keyed animations, characters, 3D entities, BeObject
+  script bindings, and attributes now use `nmo_world_t` as their single source of truth,
+  while derived caches (`meshes.views`, decoded RGBA textures, `sprite_texts`, and
+  transient scratch buffers) live under `host_allocator` with zero raw C heap calls in
+  `src/engine/`. Dead runtime world rows, index pages, detached CoW buffers, and
+  `engine->indexes` slices recycle in place, and effective object/parameter names
+  (`nmo_world_set_name()` and runtime parameter renames) resolve through an amortized O(1)
+  hash index.
+- **`engine/nmo_world.h` ABI and allocator updates:** `nmo_world_register_component()` marks
+  registered component IDs with `NMO_WORLD_REGISTERED_COMPONENT_BIT` (`0x80000000u`);
+  `nmo_world_row_t` replaces the fixed byte `column_of` lookup with `uint16_t`
+  `layer_column_of` and `registered_column_of` arrays bounded by `layer_limit` and
+  `registered_limit` (using `NMO_WORLD_NO_COLUMN` / `0xFFFFu` as the absent sentinel) so
+  world classes and components grow dynamically; and `nmo_world_desc_t.scratch_allocator`
+  lets hosts supply the allocator used for transient world query buffers.
+- **Atomic multi-provider checkpoints (`engine/nmo_engine_checkpoint_provider.h`):**
+  replaces the single fallible `restore()` callback with explicit two-phase
+  `prepare()` / `abort()` / `commit()` callbacks (`commit()` is infallible), and
+  separates absent external providers (supported) from active external providers lacking
+  checkpoint support (`NMO_ERR_NOT_SUPPORTED` unless `NMO_ENGINE_CHECKPOINT_HOST_MANAGED`)
+  and checkpoint-capable providers (included).
+- **Engine header split and pack SDK isolation (`include/engine/`, `include/engine/sdk/`):**
+  `nmo_engine.h` moves checkpoint (`nmo_engine_checkpoint.h`), host
+  (`nmo_engine_host.h`), and diagnostics (`nmo_engine_diagnostics.h`) declarations into
+  dedicated headers (still re-included by `nmo_engine.h`); block-pack and manager SDK
+  headers (`engine/sdk/nmo_engine_block.h`, `engine/sdk/nmo_engine_manager_sdk.h`, and the
+  typed domain/callback headers) live under `include/engine/sdk/`
+  (`NMO_PUBLIC_HEADER_KIND_EXCLUDED`); and all Terratools (`TT_*`) managers and scene
+  helpers live in `nmo_bb_terratools` (`"TT Gravity Render"` renamed to `"Scene Effects"`),
+  so `nmo_engine` links standalone without Virtools or Terratools packs.
+- **`nmo_engine_read_sound_file()` allocator and `core` utilities:**
+  `nmo_engine_read_sound_file()` returns buffers allocated through
+  `nmo_engine_get_allocator(engine)` (free with `nmo_free(nmo_engine_get_allocator(engine), ...)`
+  rather than C `free()`), and `core` adds `core/nmo_sha256.h`,
+  `nmo_allocator_heap_counting()`, `nmo_hash_fnv1a64_update()` / `_u64()`, and
+  `nmo_alloc_printf()` / `_vprintf()`.
+- **Memory (Level 12 pool baseline, macOS arm64 Release):** root image is `76.6 MB`
+  (`76,550,336 B`, down from `158.7 MB` earlier in this cycle) and 320-state peak RSS
+  across 96,000 frames is `179.3 MB` (`179,322,880 B`, down from `343.5 MB`).
 - **The engine's files keep no chunks.** The files an engine loads at run time and those a
   module cache shares are loaded with `NMO_LOAD_DISCARD_CHUNKS` and made with 16 KiB
   arena blocks (an engine without a region used the 1 MiB document default). The files a
