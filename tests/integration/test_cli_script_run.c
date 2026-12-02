@@ -3424,6 +3424,90 @@ TEST(cli, script_run_failed_save_does_not_write_emit_patch)
     ASSERT_FALSE(file_exists(patch_path));
 }
 
+TEST(cli, script_analyze_unwritable_output_returns_io_error)
+{
+    TEST_REQUIRE_FIXTURE("Nop.cmo");
+    const char *input_path = NMO_TEST_DATA_FILE("Nop.cmo");
+    char args[2048];
+    snprintf(args, sizeof(args),
+             "-o \"test_cli_script_analyze_missing_dir/missing/out.txt\" script analyze messages \"%s\"",
+             input_path);
+    cli_run_result_t result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_IO_ERROR, result.exit_code);
+    free(result.output);
+}
+
+#if !defined(_WIN32)
+TEST(cli, script_analyze_closed_stdout_fd_returns_io_error)
+{
+    const char *err_path = NMO_TEST_SCRATCH_FILE("test_cli_analyze_ebadf.stderr");
+    remove_if_exists(err_path);
+
+    char cmd[4096];
+    snprintf(cmd, sizeof(cmd),
+             "\"%s\" script analyze --list 1>&- 2>\"%s\"",
+             NMO_CLI_PATH, err_path);
+    int raw = system(cmd);
+    int exit_code = normalize_cli_exit_code(raw);
+    ASSERT_EQ(NMO_CLI_EXIT_IO_ERROR, exit_code);
+
+    FILE *err_fp = fopen(err_path, "rb");
+    ASSERT_NOT_NULL(err_fp);
+    char buf[256] = {0};
+    size_t read_bytes = fread(buf, 1, sizeof(buf) - 1u, err_fp);
+    fclose(err_fp);
+    ASSERT_TRUE(read_bytes > 0u);
+    ASSERT_STR_CONTAINS(buf, "Failed to write output");
+
+    remove_if_exists(err_path);
+}
+
+TEST(cli, script_analyze_broken_pipe_exits_cleanly)
+{
+    TEST_REQUIRE_FIXTURE("Nop.cmo");
+    const char *input_path = NMO_TEST_DATA_FILE("Nop.cmo");
+    const char *lua_path = NMO_TEST_SCRATCH_FILE("test_cli_analyze_epipe.lua");
+    const char *err_path = NMO_TEST_SCRATCH_FILE("test_cli_analyze_epipe.stderr");
+    const char *rc_path = NMO_TEST_SCRATCH_FILE("test_cli_analyze_epipe.rc");
+    remove_if_exists(lua_path);
+    remove_if_exists(err_path);
+    remove_if_exists(rc_path);
+
+    FILE *lua_fp = fopen(lua_path, "wb");
+    ASSERT_NOT_NULL(lua_fp);
+    fputs("for i = 1, 2000 do\n"
+          "  print('line ' .. i .. ' abcdefghijklmnopqrstuvwxyz0123456789')\n"
+          "end\n",
+          lua_fp);
+    fclose(lua_fp);
+
+    char cmd[4096];
+    snprintf(cmd, sizeof(cmd),
+             "(\"%s\" script analyze \"%s\" \"%s\" 2>\"%s\"; echo $? >\"%s\") | head -n 1 >/dev/null",
+             NMO_CLI_PATH, lua_path, input_path, err_path, rc_path);
+    ASSERT_EQ(0, normalize_cli_exit_code(system(cmd)));
+
+    FILE *rc_fp = fopen(rc_path, "rb");
+    ASSERT_NOT_NULL(rc_fp);
+    int child_rc = -1;
+    ASSERT_EQ(1, fscanf(rc_fp, "%d", &child_rc));
+    fclose(rc_fp);
+    ASSERT_EQ(0, child_rc);
+
+    FILE *err_fp = fopen(err_path, "rb");
+    ASSERT_NOT_NULL(err_fp);
+    char err_buf[64] = {0};
+    size_t err_bytes = fread(err_buf, 1, sizeof(err_buf), err_fp);
+    fclose(err_fp);
+    ASSERT_EQ(0u, err_bytes);
+
+    remove_if_exists(lua_path);
+    remove_if_exists(err_path);
+    remove_if_exists(rc_path);
+}
+#endif
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(cli, script_run_dry_run_emits_frozen_json_contract);
     REGISTER_TEST(cli, script_run_applies_changes_through_executor);
@@ -3485,5 +3569,10 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(cli, script_run_manifest_script_starts_with_its_level);
     REGISTER_TEST(cli, script_run_values_go_in_as_they_print);
     REGISTER_TEST(cli, script_run_failed_save_does_not_write_emit_patch);
+    REGISTER_TEST(cli, script_analyze_unwritable_output_returns_io_error);
+#if !defined(_WIN32)
+    REGISTER_TEST(cli, script_analyze_closed_stdout_fd_returns_io_error);
+    REGISTER_TEST(cli, script_analyze_broken_pipe_exits_cleanly);
+#endif
 TEST_MAIN_END()
 

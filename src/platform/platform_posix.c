@@ -851,3 +851,11 @@ void nmo_platform_unlock_file(nmo_platform_lock_t *lock)
 {
     if(lock) {close(lock->fd);free(lock);}
 }
+void nmo_platform_ignore_sigpipe(void)
+{
+    (void)signal(SIGPIPE, SIG_IGN);
+}
+bool nmo_platform_is_broken_pipe_error(int errnum)
+{
+    return errnum == EPIPE;
+}

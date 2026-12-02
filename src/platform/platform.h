@@ -100,6 +100,10 @@ char *nmo_platform_read_line(FILE *stream);
 
 /* The system's message for the last failure, malloc'ed to its size; NULL when there is none */
 char *nmo_platform_error_message(void);
+/* Ignore SIGPIPE on POSIX so closed pipes report EPIPE instead of terminating the process. */
+void nmo_platform_ignore_sigpipe(void);
+/* Whether errnum (or platform last error) indicates a broken/closed pipe write. */
+bool nmo_platform_is_broken_pipe_error(int errnum);
 
 /* ---- Paths ---- */
 

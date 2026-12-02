@@ -8,6 +8,7 @@
 #include "../nmo_opt.h"
 #include "nmo_lua.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -90,21 +91,40 @@ static bool analyze_is_file(const char *path)
     return true;
 }
 
-/* print(), writing to the command output (upvalue 1) */
+/* print(), writing to the command output context (upvalue 1) */
 static int analyze_print(lua_State *L)
 {
-    FILE *out = (FILE *)lua_touserdata(L, lua_upvalueindex(1));
+    nmo_cmd_ctx_t *out = (nmo_cmd_ctx_t *)lua_touserdata(L, lua_upvalueindex(1));
+    if (out == NULL || out->out == NULL || out->write_errno != 0) {
+        return 0;
+    }
+    FILE *stream = out->out;
     int count = lua_gettop(L);
     for (int i = 1; i <= count; i++) {
         size_t length = 0;
         const char *text = luaL_tolstring(L, i, &length);
         if (i > 1) {
-            fputc('\t', out);
+            errno = 0;
+            if (fputc('\t', stream) == EOF) {
+                out->write_errno = errno != 0 ? errno : EIO;
+                lua_pop(L, 1);
+                return 0;
+            }
         }
-        fwrite(text, 1, length, out);
+        if (length > 0u) {
+            errno = 0;
+            if (fwrite(text, 1, length, stream) != length) {
+                out->write_errno = errno != 0 ? errno : EIO;
+                lua_pop(L, 1);
+                return 0;
+            }
+        }
         lua_pop(L, 1);
     }
-    fputc('\n', out);
+    errno = 0;
+    if (fputc('\n', stream) == EOF) {
+        out->write_errno = errno != 0 ? errno : EIO;
+    }
     return 0;
 }
 
@@ -165,7 +185,11 @@ static int analyze_list(const nmo_cli_global_opts_t *global)
         return rc;
     }
     for (size_t i = 0; i < sizeof(analyze_bundled) / sizeof(analyze_bundled[0]); i++) {
-        fprintf(c.out, "  %-14s %s\n", analyze_bundled[i].name, analyze_bundled[i].summary);
+        errno = 0;
+        if (fprintf(c.out, "  %-14s %s\n", analyze_bundled[i].name, analyze_bundled[i].summary) < 0) {
+            c.write_errno = errno != 0 ? errno : EIO;
+            break;
+        }
     }
     return nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_SUCCESS);
 }
@@ -225,7 +249,7 @@ int nmo_cmd_script_analyze(int argc, char **argv, const nmo_cli_global_opts_t *g
         return nmo_cmd_ctx_done(&out, NMO_CLI_EXIT_INTERNAL_ERROR);
     }
     lua_State *L = nmo_lua_runtime_state(runtime);
-    lua_pushlightuserdata(L, out.out);
+    lua_pushlightuserdata(L, &out);
     lua_pushcclosure(L, analyze_print, 1);
     lua_setglobal(L, "print");
 
@@ -237,7 +261,6 @@ int nmo_cmd_script_analyze(int argc, char **argv, const nmo_cli_global_opts_t *g
             ? nmo_lua_runtime_execute_buffer(runtime, bundled->name, bundled->text,
                                              bundled->size, script_args, script_arg_count)
             : nmo_lua_runtime_execute_file(runtime, script, script_args, script_arg_count);
-        fflush(out.out);
         if (status != NMO_OK) {
             const char *message = nmo_last_error_message();
             fprintf(stderr, "Error: %s\n", message != NULL ? message : nmo_error_string(status));

@@ -143,6 +143,23 @@ bool nmo_cli_should_colorize(const nmo_cli_global_opts_t *opts, FILE *stream);
  */
 FILE *nmo_cli_get_output_stream(const nmo_cli_global_opts_t *opts, char **out_error);
 
+typedef enum nmo_cli_stream_status {
+    NMO_CLI_STREAM_OK = 0,
+    NMO_CLI_STREAM_BROKEN_PIPE = 1,
+    NMO_CLI_STREAM_ERROR = 2
+} nmo_cli_stream_status_t;
+
+/**
+ * @brief Flush, close, and commit or discard output stream, classifying broken pipe on stdout.
+ * @param opts Global options
+ * @param stream Stream to flush and potentially close
+ * @param commit When true, atomically publish staged output; when false, discard temp output
+ * @return Stream status distinguishing OK, broken pipe on unnamed stdout, and write/publish error
+ */
+nmo_cli_stream_status_t nmo_cli_finish_output_stream_ex(const nmo_cli_global_opts_t *opts,
+                                                         FILE *stream,
+                                                         bool commit);
+
 /**
  * @brief Flush, close, and commit or discard output stream opened by nmo_cli_get_output_stream
  * @param opts Global options

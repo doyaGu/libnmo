@@ -17,6 +17,7 @@
 int main(int argc, char **argv) {
     /* Paths are printed as UTF-8, which a Windows console shows right only in its UTF-8 code page */
     nmo_platform_use_utf8_console();
+    nmo_platform_ignore_sigpipe();
 
     /* Handle no arguments */
     if (argc < 2) {

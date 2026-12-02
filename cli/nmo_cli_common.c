@@ -9,6 +9,7 @@
 #include "type/nmo_type_query.h"
 #include "io/nmo_artifact_fs.h"
 
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -390,12 +391,18 @@ FILE *nmo_cli_get_output_stream(const nmo_cli_global_opts_t *opts, char **out_er
     return fp;
 }
 
-bool nmo_cli_finish_output_stream(const nmo_cli_global_opts_t *opts, FILE *stream, bool commit) {
+nmo_cli_stream_status_t nmo_cli_finish_output_stream_ex(const nmo_cli_global_opts_t *opts,
+                                                         FILE *stream,
+                                                         bool commit) {
     if (!stream) {
-        return true;
+        return NMO_CLI_STREAM_OK;
     }
 
-    bool ok = fflush(stream) == 0 && !ferror(stream);
+    int prior_err = errno;
+    errno = 0;
+    int flush_rc = fflush(stream);
+    int flush_err = errno;
+    bool ok = (flush_rc == 0) && !ferror(stream);
     cli_staged_stream_t *staged = cli_take_staged_stream(stream);
     if (staged != NULL) {
         if (fclose(stream) != 0) {
@@ -412,15 +419,31 @@ bool nmo_cli_finish_output_stream(const nmo_cli_global_opts_t *opts, FILE *strea
         free(staged->temp_path);
         free(staged->final_path);
         free(staged);
-        return ok;
+        return ok ? NMO_CLI_STREAM_OK : NMO_CLI_STREAM_ERROR;
     }
 
     if (opts && opts->output_path && stream != stdout && stream != stderr) {
         if (fclose(stream) != 0) {
             ok = false;
         }
+        return ok ? NMO_CLI_STREAM_OK : NMO_CLI_STREAM_ERROR;
     }
-    return ok;
+
+    if (ok) {
+        return NMO_CLI_STREAM_OK;
+    }
+
+    int err = (flush_rc != 0 && flush_err != 0) ? flush_err : prior_err;
+    if (stream == stdout && (!opts || !opts->output_path) &&
+        nmo_platform_is_broken_pipe_error(err)) {
+        clearerr(stream);
+        return NMO_CLI_STREAM_BROKEN_PIPE;
+    }
+    return NMO_CLI_STREAM_ERROR;
+}
+
+bool nmo_cli_finish_output_stream(const nmo_cli_global_opts_t *opts, FILE *stream, bool commit) {
+    return nmo_cli_finish_output_stream_ex(opts, stream, commit) == NMO_CLI_STREAM_OK;
 }
 
 bool nmo_cli_close_output_stream(const nmo_cli_global_opts_t *opts, FILE *stream) {

@@ -63,6 +63,7 @@ typedef struct nmo_cmd_ctx {
     /* Output (opened by init, closed by done) */
     FILE *out;
     bool owns_output;
+    int write_errno;
     bool colorize;
     bool is_json;
 

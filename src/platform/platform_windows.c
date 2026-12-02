@@ -9,6 +9,7 @@
 
 #include "platform.h"
 
+#include <errno.h>
 #include <fcntl.h>
 #include <io.h>
 #include <malloc.h>
@@ -882,3 +883,12 @@ char *nmo_platform_canonical_path(const char *path) { (void)path;return NULL; }
 int nmo_platform_lock_file(const char *path,nmo_platform_lock_t **out)
 { (void)path;*out=NULL;SetLastError(ERROR_NOT_SUPPORTED);return -1; }
 void nmo_platform_unlock_file(nmo_platform_lock_t *lock) { (void)lock; }
+void nmo_platform_ignore_sigpipe(void) {}
+bool nmo_platform_is_broken_pipe_error(int errnum)
+{
+    if (errnum == EPIPE) {
+        return true;
+    }
+    DWORD err = GetLastError();
+    return err == ERROR_BROKEN_PIPE || err == ERROR_NO_DATA;
+}

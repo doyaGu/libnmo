@@ -13,6 +13,7 @@
 #include "object/nmo_context.h"
 
 #include <ctype.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -403,13 +404,21 @@ int nmo_cmd_ctx_done(nmo_cmd_ctx_t *c, int exit_code)
         bool commit_output = (exit_code == NMO_CLI_EXIT_SUCCESS ||
                               exit_code == NMO_CLI_EXIT_STRICT_FAILURE ||
                               exit_code == NMO_CLI_EXIT_WARNING);
-        if (!nmo_cli_finish_output_stream(c->global, c->out, commit_output) &&
-            exit_code == NMO_CLI_EXIT_SUCCESS) {
+        if (c->write_errno != 0) {
+            errno = c->write_errno;
+        }
+        nmo_cli_stream_status_t stream_status =
+            nmo_cli_finish_output_stream_ex(c->global, c->out, commit_output);
+        if (stream_status == NMO_CLI_STREAM_BROKEN_PIPE) {
+            /* Cleanly exit 0 with silent stderr when downstream consumer closes stdout pipe. */
+        } else if (stream_status == NMO_CLI_STREAM_ERROR &&
+                   exit_code == NMO_CLI_EXIT_SUCCESS) {
             fprintf(stderr, "Error: Failed to write output\n");
             exit_code = NMO_CLI_EXIT_IO_ERROR;
         }
         c->out = NULL;
         c->owns_output = false;
+        c->write_errno = 0;
     }
     if (c->owns_document) {
         nmo_tool_close_document(c->ctx, c->document);
@@ -431,8 +440,13 @@ int nmo_cmd_ctx_json_end(nmo_cmd_ctx_t *c, yyjson_mut_doc *doc,
 {
     bool pretty = c->global &&
                   c->global->format == NMO_CLI_FORMAT_JSON_PRETTY;
+    errno = 0;
     bool ok = nmo_cli_json_write_enveloped_and_free(
         doc, data, cmd_name, c->file_path, c->out, pretty);
+    if (!ok && c->out && ferror(c->out)) {
+        c->write_errno = errno != 0 ? errno : EIO;
+        return NMO_CLI_EXIT_SUCCESS;
+    }
     return ok ? NMO_CLI_EXIT_SUCCESS : NMO_CLI_EXIT_INTERNAL_ERROR;
 }
 
