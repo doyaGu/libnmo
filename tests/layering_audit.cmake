@@ -514,9 +514,9 @@ set(engine_raw_heap_allowlist
     src/engine/io/media/bitmap_effects.c
     src/engine/io/media/font.c
     src/engine/io/media/texture_files.c
+    src/engine/kernel/entity3d/curve_eval.c
     src/engine/kernel/entity3d/entity_queries.c
     src/engine/kernel/entity3d/group_queries.c
-    src/engine/kernel/entity3d/transform.c
     src/engine/kernel/graph/array_ports.c
     src/engine/kernel/graph/block_ports.c
     src/engine/kernel/graph/expression.c
@@ -524,6 +524,7 @@ set(engine_raw_heap_allowlist
     src/engine/kernel/lifecycle/checkpoint.c
     src/engine/kernel/lifecycle/scene_membership.c
     src/engine/kernel/object/array.c
+    src/engine/kernel/object/array_ops.c
     src/engine/kernel/object/attributes.c
     src/engine/kernel/object/build.c
     src/engine/kernel/object/curve2d.c
@@ -569,6 +570,7 @@ set(engine_raw_heap_allowlist
     src/engine/render/effects/scene_draw_queue.c
     src/engine/render/frame/frame.c
     src/engine/render/lighting/lightmap.c
+    src/engine/render/lighting/lightmap_generate.c
     src/engine/render/visibility/place_fit.c
     src/engine/render/visibility/portal_visibility.c
     src/engine/services/mesh_edit/join.c
@@ -578,6 +580,7 @@ set(engine_raw_heap_allowlist
     src/engine/services/mesh_edit/waves.c
     src/engine/services/operations/operations.c
     src/engine/services/operations/query.c
+    src/engine/services/operations/query_media.c
     src/engine/services/operations/values.c
 )
 set(raw_heap_violations "")

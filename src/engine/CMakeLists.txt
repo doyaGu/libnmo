@@ -35,6 +35,8 @@ set(NMO_ENGINE_SOURCES
     services/operations/dispatch.c
     services/operations/operations.c
     services/operations/query.c
+    services/operations/query_scene.c
+    services/operations/query_media.c
     services/operations/values.c
     objects/entity2d/entities2d.c
     objects/entity2d/entity2d_api.c
@@ -47,6 +49,8 @@ set(NMO_ENGINE_SOURCES
     objects/texture/textures.c
     kernel/entity3d/affine.c
     kernel/object/array.c
+    kernel/object/array_ops.c
+    kernel/object/group.c
     kernel/graph/array_ports.c
     kernel/entity3d/group_queries.c
     kernel/object/attributes.c
@@ -58,6 +62,7 @@ set(NMO_ENGINE_SOURCES
     render/view/camera.c
     render/lighting/light.c
     render/lighting/lightmap.c
+    render/lighting/lightmap_generate.c
     render/environment/environment.c
     render/environment/sky.c
     render/environment/manager.c
@@ -100,6 +105,8 @@ set(NMO_ENGINE_SOURCES
     motion/collision/nodal_path.c
     motion/grid/layers.c
     motion/grid/path.c
+    motion/grid/path_search.c
+    motion/grid/path_follower.c
     motion/grid/slide.c
     motion/grid/storage.c
     motion/kinematic/kinematic.c
@@ -139,6 +146,8 @@ set(NMO_ENGINE_SOURCES
     kernel/object/param_text.c
     kernel/object/parameter_sources.c
     motion/physics/runtime.c
+    motion/physics/calls.c
+    motion/physics/collisions.c
     render/visibility/portal.c
     render/visibility/portal_visibility.c
     render/visibility/place_fit.c
@@ -173,6 +182,9 @@ set(NMO_ENGINE_SOURCES
     kernel/graph/synchro.c
     kernel/graph/time.c
     kernel/entity3d/transform.c
+    kernel/entity3d/math3d.c
+    kernel/entity3d/raycast.c
+    kernel/entity3d/curve_eval.c
     kernel/entity3d/frustum.c
     motion/animation/transition.c
 )
