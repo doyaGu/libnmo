@@ -3,6 +3,7 @@
 #include "mesh_modifiers.h"
 
 #include "engine/sdk/nmo_engine_curve.h"
+#include "engine/sdk/nmo_engine_manager_sdk.h"
 
 #include <stdlib.h>
 
@@ -155,7 +156,7 @@ static void skin_join_edited(nmo_engine_block_t *b)
     if (table != NULL) {
         nmo_engine_block_set_local_value(b, 1, table, table_size);
     }
-    free(table);
+    nmo_free(nmo_engine_host_allocator(engine), table);
     free(objects);
 }
 

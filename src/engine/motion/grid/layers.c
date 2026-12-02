@@ -16,7 +16,7 @@ size_t nmo_engine_grid_scene_ids(nmo_engine_t *engine, nmo_object_id_t **out)
     size_t total = engine != NULL ? eng_grid_count(engine) : 0;
     size_t count = 0;
     nmo_object_id_t *ids =
-        total > 0 && total <= SIZE_MAX / sizeof(*ids) ? malloc(total * sizeof(*ids)) : NULL;
+        total > 0 ? (nmo_object_id_t *)eng_storage_calloc(engine->host_allocator, total, sizeof(*ids)) : NULL;
     for (size_t i = 0; ids != NULL && i < total; i++) {
         const eng_grid_t *grid = eng_grid_at(engine, i);
         if (grid != NULL && eng_in_scene(engine, grid->id)) {
@@ -88,6 +88,9 @@ void nmo_engine_grid_set_value(nmo_engine_t *engine, const nmo_engine_grid_cell_
 
 void nmo_engine_grid_fill_layer(nmo_engine_t *engine, int32_t type, int32_t value)
 {
+    if (engine == NULL) {
+        return;
+    }
     nmo_object_id_t *grids;
     size_t count = nmo_engine_grid_scene_ids(engine, &grids);
     for (size_t i = 0; i < count; i++) {
@@ -100,7 +103,7 @@ void nmo_engine_grid_fill_layer(nmo_engine_t *engine, int32_t type, int32_t valu
             }
         }
     }
-    free(grids);
+    eng_storage_free(engine->host_allocator, grids);
 }
 
 static bool compare_square(int32_t op, int32_t square, int32_t value)
@@ -143,7 +146,7 @@ bool nmo_engine_grid_find_value(nmo_engine_t *engine, int32_t type, int32_t valu
                         next->column = column + 1;
                         next->row = row;
                         next->grid_index = c;
-                        free(grids);
+                        eng_storage_free(engine->host_allocator, grids);
                         return true;
                     }
                 }
@@ -151,7 +154,7 @@ bool nmo_engine_grid_find_value(nmo_engine_t *engine, int32_t type, int32_t valu
         }
         column = row = 0;
     }
-    free(grids);
+    eng_storage_free(engine->host_allocator, grids);
     return false;
 }
 
@@ -285,7 +288,7 @@ static void fill_shape(nmo_engine_t *engine, int32_t entity, const nmo_object_id
             continue;
         }
         size_t cells = (size_t)rows * (size_t)(columns + 1) + 1u;
-        unsigned char *table = (unsigned char *)calloc(cells, 1u);
+        unsigned char *table = (unsigned char *)eng_storage_calloc(engine->host_allocator, cells, 1u);
         if (table == NULL) {
             continue;
         }
@@ -335,7 +338,7 @@ static void fill_shape(nmo_engine_t *engine, int32_t entity, const nmo_object_id
                 }
             }
         }
-        free(table);
+        eng_storage_free(engine->host_allocator, table);
     }
 }
 
@@ -358,5 +361,5 @@ void nmo_engine_grid_fill_entity(nmo_engine_t *engine, nmo_object_id_t object, i
     } else {
         fill_shape(engine, entity, grids, count, &min, &max, solid, shape, value);
     }
-    free(grids);
+    eng_storage_free(engine->host_allocator, grids);
 }

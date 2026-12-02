@@ -139,7 +139,7 @@ static void slide_on_object(nmo_engine_t *engine, nmo_object_id_t object, int32_
     bool hit = false;
     uint32_t *flags = NULL;
     if (f.vertex_count > 64) {
-        flags = (uint32_t *)malloc((size_t)f.vertex_count * sizeof(uint32_t));
+        flags = (uint32_t *)eng_storage_calloc(engine->host_allocator, (size_t)f.vertex_count, sizeof(uint32_t));
         eng_vector_t bmin = v3(local.x - radius, local.y - radius, local.z - radius);
         eng_vector_t bmax = v3(local.x + radius, local.y + radius, local.z + radius);
         uint32_t mask = V_ALL;
@@ -177,7 +177,7 @@ static void slide_on_object(nmo_engine_t *engine, nmo_object_id_t object, int32_
             hit = true;
         }
     }
-    free(flags);
+    eng_storage_free(engine->host_allocator, flags);
     if (hit) {
         if (touched_group != 0) {
             if (!*touched) {
@@ -283,7 +283,7 @@ static size_t obstacles_listed(nmo_engine_t *engine, nmo_object_id_t **out)
 {
     int32_t types[2] = {eng_collision_fixed_attribute(engine), eng_collision_moving_attribute(engine)};
     size_t total = eng_attributes_total_count(engine);
-    *out = (nmo_object_id_t *)malloc((total + 1u) * sizeof(nmo_object_id_t));
+    *out = (nmo_object_id_t *)eng_storage_calloc(engine->host_allocator, total + 1u, sizeof(nmo_object_id_t));
     size_t count = 0;
     for (int t = 0; *out != NULL && t < 2; t++) {
         eng_attr_iter_t it = eng_attr_iter_init(engine);
@@ -354,7 +354,7 @@ void nmo_engine_collision_avoid(nmo_engine_t *engine, nmo_object_id_t id, nmo_ob
             deviation.z += push.z;
         }
     }
-    free(obstacles);
+    eng_storage_free(engine->host_allocator, obstacles);
     eng_vector_normalize(&deviation);
     float rest = 1.0f - inertia;
     dir = v3(dir.x * inertia + deviation.x * rest, dir.y * inertia + deviation.y * rest,
@@ -414,7 +414,7 @@ nmo_engine_homing_result_t nmo_engine_collision_home(nmo_engine_t *engine, nmo_o
     eng_vector_t to_goal = vsub(next, goal);
     if (nmo_vector_magnitude(&to_goal) < eng_entity_radius(engine, target)) {
         *contact = target_id;
-        free(obstacles);
+        eng_storage_free(engine->host_allocator, obstacles);
         return NMO_ENGINE_HOMING_REACHED_TARGET;
     }
     for (size_t i = 0; i < count; i++) {
@@ -424,10 +424,10 @@ nmo_engine_homing_result_t nmo_engine_collision_home(nmo_engine_t *engine, nmo_o
         eng_vector_t d = vsub(next, oc);
         if (nmo_vector_magnitude(&d) < eng_entity_radius(engine, index)) {
             *contact = obstacles[i];
-            free(obstacles);
+            eng_storage_free(engine->host_allocator, obstacles);
             return NMO_ENGINE_HOMING_REACHED_OBSTACLE;
         }
     }
-    free(obstacles);
+    eng_storage_free(engine->host_allocator, obstacles);
     return NMO_ENGINE_HOMING_TRAVELING;
 }

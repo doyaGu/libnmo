@@ -128,7 +128,7 @@ static void graph_load(nmo_engine_t *engine, nodal_graph_t *graph, nmo_object_id
     if (value == NULL || value->mode != CKPARAM_MODE_SUBCHUNK || value->subchunk == NULL) {
         return;
     }
-    nmo_arena_t *arena = nmo_arena_create(NULL, 4096u);
+    nmo_arena_t *arena = nmo_arena_create(engine->host_allocator, 4096u);
     nmo_chunk_t *chunk = arena != NULL ? nmo_chunk_clone(value->subchunk, arena) : NULL;
     int32_t version = 0, count = 0;
     if (chunk != NULL && nmo_chunk_start_read(chunk) == NMO_OK &&
@@ -252,9 +252,9 @@ static float graph_distance(const nodal_graph_t *graph, int32_t a, int32_t b)
  * times its length. The path's nodes, start first, in `path` (when given);
  * the node to go to next, 0 when there is no way.
  */
-static nmo_object_id_t graph_find_path(nodal_graph_t *graph, nmo_object_id_t start, nmo_object_id_t goal,
-                                       nmo_object_id_t **path, int32_t *path_count, bool basic,
-                                       bool occupation)
+static nmo_object_id_t graph_find_path(const nmo_engine_t *engine, nodal_graph_t *graph, nmo_object_id_t start,
+                                       nmo_object_id_t goal, nmo_object_id_t **path, int32_t *path_count,
+                                       bool basic, bool occupation)
 {
     if (path != NULL) {
         *path = NULL;
@@ -265,8 +265,9 @@ static nmo_object_id_t graph_find_path(nodal_graph_t *graph, nmo_object_id_t sta
     if (s < 0 || g < 0) {
         return 0;
     }
-    int32_t *open = (int32_t *)malloc(((size_t)graph->count * 2 + 4) * sizeof(int32_t));
-    int32_t opened = 0, capacity = graph->count * 2 + 4;
+    size_t capacity = (size_t)graph->count * 2u + 4u;
+    int32_t *open = (int32_t *)eng_storage_calloc(engine->host_allocator, capacity, sizeof(int32_t));
+    int32_t opened = 0;
     if (open == NULL) {
         return 0;
     }
@@ -281,11 +282,10 @@ static nmo_object_id_t graph_find_path(nodal_graph_t *graph, nmo_object_id_t sta
         int32_t at_ = 0;                                                                                     \
         while (at_ < opened && !(states[n].f < states[open[at_]].f))                                         \
             at_++;                                                                                           \
-        if (opened == capacity) {                                                                            \
-            capacity *= 2;                                                                                   \
-            int32_t *grown_ = (int32_t *)realloc(open, (size_t)capacity * sizeof(int32_t));                  \
-            if (grown_ == NULL) break;                                                                       \
-            open = grown_;                                                                                   \
+        if ((size_t)opened == capacity &&                                                                    \
+            !eng_storage_reserve(engine->host_allocator, (void **)&open, &capacity, (size_t)opened + 1u,     \
+                                 sizeof(int32_t))) {                                                         \
+            break;                                                                                           \
         }                                                                                                    \
         memmove(&open[at_ + 1], &open[at_], (size_t)(opened - at_) * sizeof(int32_t));                       \
         open[at_] = (n);                                                                                     \
@@ -306,7 +306,8 @@ static nmo_object_id_t graph_find_path(nodal_graph_t *graph, nmo_object_id_t sta
                 count++;
             }
             if (path != NULL) {
-                *path = (nmo_object_id_t *)malloc(((size_t)count + 1) * sizeof(nmo_object_id_t));
+                *path = (nmo_object_id_t *)eng_storage_calloc(engine->host_allocator, (size_t)count + 1u,
+                                                              sizeof(nmo_object_id_t));
                 int32_t k = n, at = count;
                 while (*path != NULL && states[k].parent >= 0 && k != states[k].parent) {
                     (*path)[at--] = states[k].node;
@@ -355,7 +356,7 @@ static nmo_object_id_t graph_find_path(nodal_graph_t *graph, nmo_object_id_t sta
     for (int32_t i = 0; i < graph->count; i++) {
         states[i].flag = 0;
     }
-    free(open);
+    eng_storage_free(engine->host_allocator, open);
     return next;
 }
 
@@ -435,11 +436,11 @@ bool nmo_engine_nodal_route(nmo_engine_t *engine, nmo_object_id_t group, nmo_obj
     nmo_object_id_t *path = NULL;
     int32_t count = 0;
     eng_group_clear(engine, result);
-    graph_find_path(graph, from, to, &path, &count, false, false);
+    graph_find_path(engine, graph, from, to, &path, &count, false, false);
     for (int32_t i = 0; i < count; i++) {
         eng_group_add(engine, result, path[i]);
     }
-    free(path);
+    eng_storage_free(engine->host_allocator, path);
     return true;
 }
 
@@ -456,14 +457,14 @@ bool nmo_engine_nodal_curve(nmo_engine_t *engine, nmo_object_id_t group, nmo_obj
     const eng_curve_points_t *points = eng_curve_points(engine, curve);
     eng_curve_points_t old = {NULL, 0};
     if (points != NULL) {
-        eng_curve_clone_points(NULL, &old, points);
+        eng_curve_clone_points(engine->host_allocator, &old, points);
     }
     const eng_curve_points_t none = {NULL, 0};
     eng_curve_set_points(engine, curve, &none);
     for (size_t i = 0; i < old.count; i++) {
         nmo_engine_destroy_object(engine, old.ids[i]);
     }
-    free(old.ids);
+    eng_storage_free(engine->host_allocator, old.ids);
     for (int32_t i = 0; i < count; i++) {
         int32_t node = eng_entity_index(engine, nmo_engine_group_object(engine, group, i));
         nmo_object_id_t point =
@@ -543,7 +544,7 @@ nmo_object_id_t nmo_engine_nodal_nearest_reachable(nmo_engine_t *engine, nmo_obj
         eng_vector_t pos = eng_entity_position(engine, index, -1);
         float d2 = (carpos.x - pos.x) * (carpos.x - pos.x) + (carpos.z - pos.z) * (carpos.z - pos.z);
         if (d2 < least &&
-            (goal == node || graph_find_path(graph, node, goal, NULL, NULL, true, false) != 0)) {
+            (goal == node || graph_find_path(engine, graph, node, goal, NULL, NULL, true, false) != 0)) {
             least = d2;
             nearest = node;
         }
@@ -605,9 +606,9 @@ nmo_engine_nodal_progress_t nmo_engine_nodal_advance(nmo_engine_t *engine, nmo_o
                 return NMO_ENGINE_NODAL_BLOCKED;
             }
         }
-        nodetogo = graph_find_path(graph, oldnode, goal, NULL, NULL, false, false);
+        nodetogo = graph_find_path(engine, graph, oldnode, goal, NULL, NULL, false, false);
         if (nodetogo == 0) {
-            nodetogo = graph_find_path(graph, oldnode, goal, NULL, NULL, true, false);
+            nodetogo = graph_find_path(engine, graph, oldnode, goal, NULL, NULL, true, false);
             if (nodetogo == 0) {
                 return NMO_ENGINE_NODAL_BLOCKED;
             }
@@ -618,7 +619,7 @@ nmo_engine_nodal_progress_t nmo_engine_nodal_advance(nmo_engine_t *engine, nmo_o
         if (occupation) {
             nmo_object_id_t occ = graph_occupier(graph, nodetogo);
             if (occ != 0 && occ != self && nodetogo != goal) {
-                nodetogo = graph_find_path(graph, oldnode, goal, NULL, NULL, true, true);
+                nodetogo = graph_find_path(engine, graph, oldnode, goal, NULL, NULL, true, true);
                 if (nodetogo == 0 || !graph_edge_active(graph, oldnode, nodetogo)) {
                     nodetogo = oldnode;
                 }

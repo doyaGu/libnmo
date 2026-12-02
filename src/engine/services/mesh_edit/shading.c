@@ -11,7 +11,6 @@
 #include "type/nmo_type_guids.h"
 #include "type/nmo_object_guids.h"
 #include "type/nmo_type_query.h"
-#include <stdlib.h>
 
 /* CKMesh::UVChanged: the copy's UVs are new */
 static void uvs_changed(blk_t *b, eng_mesh_handle_t *copy)
@@ -273,7 +272,8 @@ void nmo_engine_block_bump_mesh_uvs(nmo_engine_block_t *b, int32_t channel, nmo_
     int32_t uv_count = 0;
     float *uvs = eng_mesh_uvs(engine, copy, channel, &stride, &uv_count);
     if (capture) {
-        float *saved = (float *)malloc((size_t)(uv_count > 0 ? uv_count : 1) * 2u * sizeof(float));
+        float *saved = (float *)eng_storage_alloc(
+            engine->host_allocator, (size_t)(uv_count > 0 ? uv_count : 1) * 2u * sizeof(float));
         for (int32_t v = 0; saved != NULL && uvs != NULL && v < uv_count; v++) {
             const float *uv = uv_of(uvs, stride, v);
             saved[2 * v] = uv[0];
@@ -282,7 +282,7 @@ void nmo_engine_block_bump_mesh_uvs(nmo_engine_block_t *b, int32_t channel, nmo_
         if (saved != NULL && uvs != NULL) {
             nmo_engine_block_set_local_value(b, base_local, saved, (size_t)uv_count * 2u * sizeof(float));
         }
-        free(saved);
+        eng_storage_free(engine->host_allocator, saved);
     }
     const eng_param_t *param = block_local(b, base_local);
     const float *saved = param != NULL ? (const float *)eng_param_value(engine, param)->data : NULL;
@@ -345,7 +345,8 @@ int32_t nmo_engine_block_prepare_cel_shading(nmo_engine_block_t *b, const float 
     eng_mesh_channel_set_lit(engine, copy, channel, true);
     /* Smooth normals: the face normals of the faces with a vertex at the same place */
     const nmo_face_t *faces = state->faces;
-    nmo_vector_t *normals = (nmo_vector_t *)calloc(count > 0 ? count : 1, sizeof(*normals));
+    nmo_vector_t *normals =
+        (nmo_vector_t *)eng_storage_calloc(engine->host_allocator, count > 0 ? count : 1, sizeof(*normals));
     for (uint32_t v = 0; normals != NULL && v < count; v++) {
         const nmo_vector_t *p = &copy->vertices[v].position;
         double sum[3] = {0.0, 0.0, 0.0};
@@ -369,7 +370,7 @@ int32_t nmo_engine_block_prepare_cel_shading(nmo_engine_block_t *b, const float 
     if (normals != NULL) {
         nmo_engine_block_set_local_value(b, normals_local, normals, count * sizeof(*normals));
     }
-    free(normals);
+    eng_storage_free(engine->host_allocator, normals);
     /* Outline: the target drawn again after it renders, from now on */
     if (get_in_int(b, outline_input, 0) != 0) {
         eng_entity_callback_t outline = {nmo_engine_block_target(b), ENG_ENTITY_POST_RENDER, cel_outline,
@@ -451,7 +452,8 @@ nmo_status_t nmo_engine_block_prepare_anisotropic_mapping(nmo_engine_block_t *b,
     eng_vector_t min = {0, 0, 0}, max = {0, 0, 0};
     eng_entity_local_box(engine, target, &min, &max);
     float reach = (float)sqrt((double)(min.x * min.x + min.z * min.z + min.y * min.y));
-    float *base = (float *)malloc((count > 0 ? count : 1) * 2u * sizeof(float));
+    float *base =
+        (float *)eng_storage_alloc(engine->host_allocator, (count > 0 ? count : 1) * 2u * sizeof(float));
     for (uint32_t v = 0; base != NULL && v < count; v++) {
         const nmo_vector_t *p = &copy->vertices[v].position;
         eng_vector_t dir = {0.0f, 0.0f, 0.0f};
@@ -471,7 +473,7 @@ nmo_status_t nmo_engine_block_prepare_anisotropic_mapping(nmo_engine_block_t *b,
     if (base != NULL) {
         nmo_engine_block_set_local_value(b, base_local, base, count * 2u * sizeof(float));
     }
-    free(base);
+    eng_storage_free(engine->host_allocator, base);
     return NMO_OK;
 }
 

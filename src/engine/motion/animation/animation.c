@@ -747,29 +747,29 @@ static void anim_bezier_tangents(nmo_objanim_bezier_key_t *keys, uint32_t count,
 }
 
 /* Decode into temporary keys: tangent computation must not alter the document. */
-static bool anim_bezier_vector(const nmo_objanim_controller_t *controller, float length,
-                                float time, eng_vector_t *out)
+static bool anim_bezier_vector(const nmo_engine_t *engine, const nmo_objanim_controller_t *controller,
+                               float length, float time, eng_vector_t *out)
 {
     uint32_t count = controller->key_count;
     if (count == 0 || controller->data == NULL || !isfinite(time) ||
-        count > controller->data_size / 20u ||
-        (uint64_t)count * sizeof(nmo_objanim_bezier_key_t) > SIZE_MAX) {
+        count > controller->data_size / 20u) {
         return false;
     }
-    nmo_objanim_bezier_key_t *keys = malloc((size_t)count * sizeof(*keys));
+    nmo_objanim_bezier_key_t *keys =
+        (nmo_objanim_bezier_key_t *)eng_storage_calloc(engine->host_allocator, count, sizeof(*keys));
     if (keys == NULL) return false;
     size_t offset = 0;
     for (uint32_t i = 0; i < count; i++) {
         size_t size = nmo_objanim_bezier_key_decode((const uint8_t *)controller->data + offset,
                                                     controller->data_size - offset, &keys[i]);
         if (size == 0 || !isfinite(keys[i].time) || (i > 0 && keys[i].time < keys[i - 1].time)) {
-            free(keys);
+            eng_storage_free(engine->host_allocator, keys);
             return false;
         }
         offset += size;
     }
     if (offset != controller->data_size) {
-        free(keys);
+        eng_storage_free(engine->host_allocator, keys);
         return false;
     }
     float value[3];
@@ -804,14 +804,14 @@ static bool anim_bezier_vector(const nmo_objanim_controller_t *controller, float
             }
         }
     }
-    free(keys);
+    eng_storage_free(engine->host_allocator, keys);
     *out = (eng_vector_t){value[0], value[1], value[2]};
     return true;
 }
 
 /* Evaluate one vector channel; a missing or malformed channel preserves its value. */
-static bool anim_vector(const nmo_objectanimation_state_t *state, bool scaling,
-                         float frame, eng_vector_t *out)
+static bool anim_vector(const nmo_engine_t *engine, const nmo_objectanimation_state_t *state,
+                        bool scaling, float frame, eng_vector_t *out)
 {
     const nmo_objanim_controller_t *controller = anim_controller(
         state, scaling ? ANIM_LINEAR_SCALE : ANIM_LINEAR_POSITION, 16);
@@ -827,7 +827,7 @@ static bool anim_vector(const nmo_objectanimation_state_t *state, bool scaling,
     uint32_t type = scaling ? ANIM_BEZIER_SCALE : ANIM_BEZIER_POSITION;
     for (uint32_t i = 0; i < state->controller_count; i++) {
         controller = &state->controllers[i];
-        if (controller->type == type && anim_bezier_vector(controller,
+        if (controller->type == type && anim_bezier_vector(engine, controller,
                 state->has_length ? state->length : 0, frame, out)) {
             return true;
         }
@@ -887,7 +887,7 @@ static bool anim_evaluate(nmo_engine_t *engine, nmo_object_id_t animation, anim_
     }
     if (source.keys == NULL) return false;
     if (channel == ANIM_POSITION || channel == ANIM_SCALE) {
-        return anim_vector(source.keys, channel == ANIM_SCALE, frame, &out->vector);
+        return anim_vector(engine, source.keys, channel == ANIM_SCALE, frame, &out->vector);
     }
     bool axis = channel == ANIM_AXIS;
     uint32_t stride = axis ? nmo_objanim_controller_format_key_size(ANIM_LINEAR_SCALE_AXIS, source.keys->format) : 20;

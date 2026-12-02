@@ -302,9 +302,9 @@ void nmo_engine_block_update_projected_shadow(nmo_engine_block_t *b, nmo_object_
         size_t stride = 2u * sizeof(float);
         int32_t count = uvs != NULL ? mesh.vertex_count : 0;
         nmo_face_t *faces = eng_mesh_faces_mut(engine, copy->mesh);
-        uint32_t *flags = count > 0 ? (uint32_t *)calloc((size_t)count, sizeof(uint32_t)) : NULL;
+        uint32_t *flags = count > 0 ? (uint32_t *)eng_storage_calloc(engine->host_allocator, (size_t)count, sizeof(uint32_t)) : NULL;
         if (uvs == NULL || flags == NULL) {
-            free(flags);
+            eng_storage_free(engine->host_allocator, flags);
             continue;
         }
         eng_vector_t camdir;
@@ -348,7 +348,7 @@ void nmo_engine_block_update_projected_shadow(nmo_engine_block_t *b, nmo_object_
                 faces[f].channel_mask &= (uint16_t)~bit;
             }
         }
-        free(flags);
+        eng_storage_free(engine->host_allocator, flags);
         copy->version = eng_mesh_next_version(engine);
     }
 }

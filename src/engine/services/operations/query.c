@@ -221,7 +221,10 @@ static nmo_status_t op_get_mesh_list(nmo_engine_t *engine, eng_param_t *src1, en
         return NMO_OK;
     }
     nmo_object_id_t owner = (nmo_object_id_t)param_u32(engine, src1);
-    uint32_t *ids = entity->mesh_count > 0 ? (uint32_t *)malloc(entity->mesh_count * sizeof(uint32_t)) : NULL;
+    uint32_t *ids =
+        entity->mesh_count > 0
+            ? (uint32_t *)eng_storage_alloc(engine->host_allocator, entity->mesh_count * sizeof(uint32_t))
+            : NULL;
     if (entity->mesh_count > 0 && ids == NULL) {
         return NMO_ERR_NOMEM;
     }
@@ -229,7 +232,7 @@ static nmo_status_t op_get_mesh_list(nmo_engine_t *engine, eng_param_t *src1, en
         ids[i] = (uint32_t)nmo_world_ref(engine->world, owner, &entity->mesh_ids[i]);
     }
     nmo_status_t status = write_ids(engine, out, ids, entity->mesh_count);
-    free(ids);
+    eng_storage_free(engine->host_allocator, ids);
     return status;
 }
 

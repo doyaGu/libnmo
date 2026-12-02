@@ -168,7 +168,7 @@ bool nmo_engine_block_begin_animation_recording(nmo_engine_block_t *b, nmo_objec
             }
             object_name = object_name != NULL ? object_name : "(null)";
             size_t a = strlen(object_name), c = strlen(name);
-            char *full = (char *)malloc(a + c + 2u);
+            char *full = (char *)eng_storage_alloc(engine->host_allocator, a + c + 2u);
             if (full == NULL) {
                 continue;
             }
@@ -176,7 +176,7 @@ bool nmo_engine_block_begin_animation_recording(nmo_engine_block_t *b, nmo_objec
             full[a] = '_';
             memcpy(full + a + 1, name, c + 1u);
             entries[j].animation = rec_animation(engine, full, object);
-            free(full);
+            eng_storage_free(engine->host_allocator, full);
             if (refs != NULL && entries[j].animation != 0 &&
                 nmo_world_ref_to(engine->world, h->keyed, entries[j].animation, &refs[held])) {
                 held++;

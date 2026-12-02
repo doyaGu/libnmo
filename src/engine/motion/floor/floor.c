@@ -498,11 +498,12 @@ static void compute_edges(nmo_engine_t *engine, int32_t floor, const nmo_engine_
     if (size < 16) {
         size = 16;
     }
-    int32_t *table = (int32_t *)malloc((size_t)size * sizeof(int32_t));
-    floor_hash_edge_t *pool = (floor_hash_edge_t *)malloc((size_t)(required > 0 ? required : 1) * sizeof(*pool));
+    int32_t *table = (int32_t *)eng_storage_calloc(engine->host_allocator, (size_t)size, sizeof(int32_t));
+    floor_hash_edge_t *pool = (floor_hash_edge_t *)eng_storage_calloc(
+        engine->host_allocator, (size_t)(required > 0 ? required : 1), sizeof(*pool));
     if (table == NULL || pool == NULL) {
-        free(table);
-        free(pool);
+        eng_storage_free(engine->host_allocator, table);
+        eng_storage_free(engine->host_allocator, pool);
         return;
     }
     for (int32_t i = 0; i < size; i++) {
@@ -560,8 +561,8 @@ static void compute_edges(nmo_engine_t *engine, int32_t floor, const nmo_engine_
             edge->d = -(edge->normal[0] * edge->a[0] + edge->normal[1] * edge->a[1]);
         }
     }
-    free(table);
-    free(pool);
+    eng_storage_free(engine->host_allocator, table);
+    eng_storage_free(engine->host_allocator, pool);
 }
 
 /* The floor's edges, computed once a mesh (FloorManager::m_FloorEdges) */

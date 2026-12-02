@@ -254,9 +254,9 @@ static void lens_flare_render(nmo_engine_t *engine, int32_t node)
         su = (float)(1.0 / (double)tw);
         sv = (float)(1.0 / (double)th);
     }
-    eng_vector_t *corners = (eng_vector_t *)malloc((size_t)count * 4u * sizeof(*corners));
-    float (*uvs)[2] = (float (*)[2])malloc((size_t)count * 4u * sizeof(*uvs));
-    uint32_t *colors = (uint32_t *)malloc((size_t)count * sizeof(*colors));
+    eng_vector_t *corners = (eng_vector_t *)eng_storage_calloc(engine->host_allocator, (size_t)count * 4u, sizeof(*corners));
+    float (*uvs)[2] = (float (*)[2])eng_storage_calloc(engine->host_allocator, (size_t)count * 4u, sizeof(*uvs));
+    uint32_t *colors = (uint32_t *)eng_storage_calloc(engine->host_allocator, (size_t)count, sizeof(*colors));
     int32_t quads = 0;
     float delta = engine->delta;
     const eng_matrix_t *view = &eng_entity_at(engine, camera)->world;
@@ -306,9 +306,9 @@ static void lens_flare_render(nmo_engine_t *engine, int32_t node)
         eng_render_push_quads(engine, target, corners, (const float (*)[2])uvs, colors, quads, texture,
                               VXBLEND_SRCALPHA, VXBLEND_ONE);
     }
-    free(corners);
-    free(uvs);
-    free(colors);
+    eng_storage_free(engine->host_allocator, corners);
+    eng_storage_free(engine->host_allocator, uvs);
+    eng_storage_free(engine->host_allocator, colors);
 }
 
 typedef struct stencil_edge_key {
@@ -342,14 +342,18 @@ static int stencil_vertex_cmp(const void *x, const void *y)
  * edge (vertices merged where they have the same position; an edge keeps the
  * first face that has it and the last; 0xFFFF for none).
  */
-static uint16_t *stencil_neighbours(const nmo_vertex_t *vertices, int32_t vcount, const uint16_t *indices, int32_t fcount)
+static uint16_t *stencil_neighbours(nmo_allocator_t *allocator, const nmo_vertex_t *vertices, int32_t vcount,
+                                    const uint16_t *indices, int32_t fcount)
 {
-    stencil_vertex_key_t *sorted = vcount > 0 ? (stencil_vertex_key_t *)malloc((size_t)vcount * sizeof(*sorted)) : NULL;
-    int32_t *merged = vcount > 0 ? (int32_t *)malloc((size_t)vcount * sizeof(int32_t)) : NULL;
-    stencil_edge_key_t *edges = fcount > 0 ? (stencil_edge_key_t *)malloc((size_t)fcount * 3u * sizeof(*edges)) : NULL;
-    uint16_t *neighbour = fcount > 0 ? (uint16_t *)malloc((size_t)fcount * 3u * sizeof(uint16_t)) : NULL;
+    stencil_vertex_key_t *sorted = vcount > 0 ? (stencil_vertex_key_t *)eng_storage_calloc(allocator, (size_t)vcount, sizeof(*sorted)) : NULL;
+    int32_t *merged = vcount > 0 ? (int32_t *)eng_storage_calloc(allocator, (size_t)vcount, sizeof(int32_t)) : NULL;
+    stencil_edge_key_t *edges = fcount > 0 ? (stencil_edge_key_t *)eng_storage_calloc(allocator, (size_t)fcount * 3u, sizeof(*edges)) : NULL;
+    uint16_t *neighbour = fcount > 0 ? (uint16_t *)eng_storage_calloc(allocator, (size_t)fcount * 3u, sizeof(uint16_t)) : NULL;
     if (sorted == NULL || merged == NULL || edges == NULL || neighbour == NULL) {
-        free(sorted), free(merged), free(edges), free(neighbour);
+        eng_storage_free(allocator, sorted);
+        eng_storage_free(allocator, merged);
+        eng_storage_free(allocator, edges);
+        eng_storage_free(allocator, neighbour);
         return NULL;
     }
     for (int32_t v = 0; v < vcount; v++) {
@@ -368,9 +372,12 @@ static uint16_t *stencil_neighbours(const nmo_vertex_t *vertices, int32_t vcount
             edges[3 * f + k] = (stencil_edge_key_t){i < j ? i : j, i < j ? j : i, f};
         }
     }
-    stencil_edge_key_t *order = (stencil_edge_key_t *)malloc((size_t)fcount * 3u * sizeof(*order));
+    stencil_edge_key_t *order = (stencil_edge_key_t *)eng_storage_calloc(allocator, (size_t)fcount * 3u, sizeof(*order));
     if (order == NULL) {
-        free(sorted), free(merged), free(edges), free(neighbour);
+        eng_storage_free(allocator, sorted);
+        eng_storage_free(allocator, merged);
+        eng_storage_free(allocator, edges);
+        eng_storage_free(allocator, neighbour);
         return NULL;
     }
     memcpy(order, edges, (size_t)fcount * 3u * sizeof(*order));
@@ -394,7 +401,10 @@ static uint16_t *stencil_neighbours(const nmo_vertex_t *vertices, int32_t vcount
             neighbour[3 * f + k] = (uint16_t)(first == f ? last : first);
         }
     }
-    free(order), free(sorted), free(merged), free(edges);
+    eng_storage_free(allocator, order);
+    eng_storage_free(allocator, sorted);
+    eng_storage_free(allocator, merged);
+    eng_storage_free(allocator, edges);
     return neighbour;
 }
 
@@ -521,12 +531,15 @@ static void shadow_stencil_render(nmo_engine_t *engine, int32_t node)
         if (mesh == 0 || !nmo_engine_mesh(engine, mesh, &shape) || shape.face_count <= 0 || shape.indices == NULL) {
             continue;
         }
-        uint16_t *neighbour = stencil_neighbours(shape.vertices, shape.vertex_count, shape.indices, shape.face_count);
-        uint8_t *front = (uint8_t *)malloc((size_t)shape.face_count);
-        eng_vector_t *pairs = (eng_vector_t *)malloc((size_t)shape.vertex_count * 2u * sizeof(eng_vector_t));
-        int32_t *placed = (int32_t *)malloc((size_t)shape.vertex_count * sizeof(int32_t));
+        uint16_t *neighbour = stencil_neighbours(engine->host_allocator, shape.vertices, shape.vertex_count, shape.indices, shape.face_count);
+        uint8_t *front = (uint8_t *)eng_storage_calloc(engine->host_allocator, (size_t)shape.face_count, 1u);
+        eng_vector_t *pairs = (eng_vector_t *)eng_storage_calloc(engine->host_allocator, (size_t)shape.vertex_count * 2u, sizeof(eng_vector_t));
+        int32_t *placed = (int32_t *)eng_storage_calloc(engine->host_allocator, (size_t)shape.vertex_count, sizeof(int32_t));
         if (neighbour == NULL || front == NULL || pairs == NULL || placed == NULL) {
-            free(neighbour), free(front), free(pairs), free(placed);
+            eng_storage_free(engine->host_allocator, neighbour);
+            eng_storage_free(engine->host_allocator, front);
+            eng_storage_free(engine->host_allocator, pairs);
+            eng_storage_free(engine->host_allocator, placed);
             continue;
         }
         eng_vector_t light_local;
@@ -595,7 +608,10 @@ static void shadow_stencil_render(nmo_engine_t *engine, int32_t node)
                 }
             }
         }
-        free(neighbour), free(front), free(pairs), free(placed);
+        eng_storage_free(engine->host_allocator, neighbour);
+        eng_storage_free(engine->host_allocator, front);
+        eng_storage_free(engine->host_allocator, pairs);
+        eng_storage_free(engine->host_allocator, placed);
     }
     nmo_array_dispose(&casters);
     if (show || camera < 0) {

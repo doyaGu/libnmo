@@ -133,7 +133,7 @@ bool eng_place_best_fit(nmo_engine_t *engine, nmo_object_id_t first, nmo_object_
      * per-coordinate match radius. A sorted sweep avoids its dense 3D allocation. */
     float cell = fminf(spans[axis],2)/20, tolerance = .1f*cell;
     if (!(cell > 0) || !isfinite(cell) || one.count > SIZE_MAX/sizeof(*keys)) goto done;
-    keys = malloc(one.count*sizeof(*keys)); if (keys == NULL) goto done;
+    keys = eng_storage_alloc(engine->host_allocator, one.count * sizeof(*keys)); if (keys == NULL) goto done;
     const eng_vector_t *one_pts = NMO_ARRAY_DATA(eng_vector_t, &one);
     const eng_vector_t *two_pts = NMO_ARRAY_DATA(eng_vector_t, &two);
     for (size_t i = 0; i < one.count; i++) keys[i] = (fit_key_t){coordinate(one_pts[i],axis),one_pts[i]};
@@ -151,5 +151,5 @@ bool eng_place_best_fit(nmo_engine_t *engine, nmo_object_id_t first, nmo_object_
     }
     result = fit_box(&common,out);
 done:
-    free(keys); nmo_array_dispose(&one); nmo_array_dispose(&two); nmo_array_dispose(&common); return result;
+    eng_storage_free(engine->host_allocator, keys); nmo_array_dispose(&one); nmo_array_dispose(&two); nmo_array_dispose(&common); return result;
 }

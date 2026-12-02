@@ -48,7 +48,6 @@
 
 #include <math.h>
 #include <stddef.h>
-#include <stdlib.h>
 #include <string.h>
 
 #define OP_ADDITION NMO_GUID_INIT(0x33cc6b49, 0x3589282b)
@@ -134,14 +133,14 @@ static nmo_status_t op_string_add(nmo_engine_t *engine, eng_param_t *src1, eng_p
     a = a != NULL ? a : "";
     b = b != NULL ? b : "";
     size_t la = strlen(a), lb = strlen(b);
-    char *joined = (char *)malloc(la + lb + 1u);
+    char *joined = (char *)eng_storage_alloc(engine->host_allocator, la + lb + 1u);
     if (joined == NULL) {
         return NMO_ERR_NOMEM;
     }
     memcpy(joined, a, la);
     memcpy(joined + la, b, lb + 1u);
     nmo_status_t status = eng_param_write(engine, out, joined, la + lb + 1u);
-    free(joined);
+    eng_storage_free(engine->host_allocator, joined);
     return status;
 }
 
@@ -728,7 +727,8 @@ static nmo_status_t op_get_children(nmo_engine_t *engine, eng_param_t *src1, eng
          c = eng_entity_at(engine, c)->next_sibling) {
         count++;
     }
-    uint32_t *ids = count > 0 ? (uint32_t *)malloc(count * sizeof(uint32_t)) : NULL;
+    uint32_t *ids =
+        count > 0 ? (uint32_t *)eng_storage_alloc(engine->host_allocator, count * sizeof(uint32_t)) : NULL;
     if (count > 0 && ids == NULL) {
         return NMO_ERR_NOMEM;
     }
@@ -738,7 +738,7 @@ static nmo_status_t op_get_children(nmo_engine_t *engine, eng_param_t *src1, eng
         ids[n++] = (uint32_t)eng_entity_at(engine, c)->id;
     }
     nmo_status_t status = eng_param_write(engine, out, ids, n * sizeof(uint32_t));
-    free(ids);
+    eng_storage_free(engine->host_allocator, ids);
     return status;
 }
 
@@ -851,7 +851,8 @@ static nmo_status_t op_get_material_list(nmo_engine_t *engine, eng_param_t *src1
         return NMO_OK;
     }
     size_t count = mesh.material_count > 1 ? (size_t)mesh.material_count - 1u : 0u;
-    uint32_t *ids = count > 0 ? (uint32_t *)malloc(count * sizeof(uint32_t)) : NULL;
+    uint32_t *ids =
+        count > 0 ? (uint32_t *)eng_storage_alloc(engine->host_allocator, count * sizeof(uint32_t)) : NULL;
     if (count > 0 && ids == NULL) {
         return NMO_ERR_NOMEM;
     }
@@ -859,7 +860,7 @@ static nmo_status_t op_get_material_list(nmo_engine_t *engine, eng_param_t *src1
         ids[i] = (uint32_t)nmo_engine_mesh_material(engine, mesh_id, (int32_t)i + 1);
     }
     nmo_status_t status = eng_param_write(engine, out, ids, count * sizeof(uint32_t));
-    free(ids);
+    eng_storage_free(engine->host_allocator, ids);
     return status;
 }
 

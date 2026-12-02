@@ -68,7 +68,7 @@ typedef struct curve_inputs {
 static void curve_plane(nmo_engine_t *engine, const eng_matrix_t *world, const eng_vector_t *points,
                         int32_t tc, eng_vector_t pos, const curve_inputs_t *in, uint32_t color)
 {
-    prim_vertex_t *v = (prim_vertex_t *)calloc((size_t)(tc + 1) * 2, sizeof(*v));
+    prim_vertex_t *v = (prim_vertex_t *)eng_storage_calloc(engine->host_allocator, (size_t)(tc + 1) * 2, sizeof(*v));
     if (v == NULL) {
         return;
     }
@@ -86,7 +86,7 @@ static void curve_plane(nmo_engine_t *engine, const eng_matrix_t *world, const e
         a += delta;
     }
     push_strip(engine, world, v, NULL, 2 * (tc + 1), color);
-    free(v);
+    eng_storage_free(engine->host_allocator, v);
 }
 
 /* RenderCross: a ribbon Size.x along the up axis, then one Size.y along the right axis, both
@@ -94,7 +94,7 @@ static void curve_plane(nmo_engine_t *engine, const eng_matrix_t *world, const e
 static void curve_cross(nmo_engine_t *engine, const eng_matrix_t *world, const eng_vector_t *points,
                         int32_t tc, eng_vector_t pos, const curve_inputs_t *in, uint32_t color)
 {
-    prim_vertex_t *v = (prim_vertex_t *)calloc((size_t)(tc + 1) * 4, sizeof(*v));
+    prim_vertex_t *v = (prim_vertex_t *)eng_storage_calloc(engine->host_allocator, (size_t)(tc + 1) * 4, sizeof(*v));
     if (v == NULL) {
         return;
     }
@@ -116,7 +116,7 @@ static void curve_cross(nmo_engine_t *engine, const eng_matrix_t *world, const e
     }
     push_strip(engine, world, v, NULL, 2 * (tc + 1), color);
     push_strip(engine, world, v2, NULL, 2 * (tc + 1), color);
-    free(v);
+    eng_storage_free(engine->host_allocator, v);
 }
 
 /* RenderTube: Tube Tesselation rings of the ellipse Size around the curve, a strip between each
@@ -125,11 +125,11 @@ static void curve_tube(nmo_engine_t *engine, const eng_matrix_t *world, const en
                        int32_t tc, eng_vector_t start, const curve_inputs_t *in, uint32_t color)
 {
     int32_t rtc = in->tesselation, n = tc + 1;
-    prim_vertex_t *v = (prim_vertex_t *)calloc((size_t)rtc * (size_t)n, sizeof(*v));
-    int32_t *indices = (int32_t *)malloc((size_t)rtc * 2u * (size_t)n * sizeof(int32_t));
+    prim_vertex_t *v = (prim_vertex_t *)eng_storage_calloc(engine->host_allocator, (size_t)rtc * (size_t)n, sizeof(*v));
+    int32_t *indices = (int32_t *)eng_storage_calloc(engine->host_allocator, (size_t)rtc * 2u * (size_t)n, sizeof(int32_t));
     if (v == NULL || indices == NULL) {
-        free(v);
-        free(indices);
+        eng_storage_free(engine->host_allocator, v);
+        eng_storage_free(engine->host_allocator, indices);
         return;
     }
     const float pi = 3.1415927f;
@@ -162,8 +162,8 @@ static void curve_tube(nmo_engine_t *engine, const eng_matrix_t *world, const en
         }
     }
     push_strip(engine, world, v, indices, count, color);
-    free(v);
-    free(indices);
+    eng_storage_free(engine->host_allocator, v);
+    eng_storage_free(engine->host_allocator, indices);
 }
 
 /* RenderTwoDim: in view space, a ribbon across the curve's projection Size.x wide at the
@@ -173,11 +173,11 @@ static void curve_two_dim(nmo_engine_t *engine, const eng_matrix_t *world, const
                           const eng_vector_t *points, int32_t tc, const curve_inputs_t *in,
                           uint32_t color, float width, float height)
 {
-    prim_vertex_t *v = (prim_vertex_t *)calloc((size_t)(tc + 1) * 2, sizeof(*v));
-    eng_vector_t *view_points = (eng_vector_t *)malloc((size_t)(tc + 1) * sizeof(eng_vector_t));
+    prim_vertex_t *v = (prim_vertex_t *)eng_storage_calloc(engine->host_allocator, (size_t)(tc + 1) * 2, sizeof(*v));
+    eng_vector_t *view_points = (eng_vector_t *)eng_storage_calloc(engine->host_allocator, (size_t)(tc + 1), sizeof(eng_vector_t));
     if (v == NULL || view_points == NULL) {
-        free(v);
-        free(view_points);
+        eng_storage_free(engine->host_allocator, v);
+        eng_storage_free(engine->host_allocator, view_points);
         return;
     }
     eng_matrix_t to_view;
@@ -207,8 +207,8 @@ static void curve_two_dim(nmo_engine_t *engine, const eng_matrix_t *world, const
         a += delta;
     }
     push_strip(engine, eye, v, NULL, 2 * (tc + 1), color);
-    free(v);
-    free(view_points);
+    eng_storage_free(engine->host_allocator, v);
+    eng_storage_free(engine->host_allocator, view_points);
 }
 
 /* RenderLine: the curve's line mesh in the material's color, unlit and untextured */

@@ -58,7 +58,8 @@ nmo_status_t eng_keyed_animation_transition(nmo_engine_t *engine, nmo_object_id_
     const eng_animation_channel_t *inputs, *outputs;
     size_t in_count, out_count;
     if (!eng_keyed_animation_channels(engine,from,&inputs,&in_count) || !eng_keyed_animation_channels(engine,to,&outputs,&out_count)) return NMO_ERR_NOMEM;
-    transition_pair_t *pairs = calloc(out_count != 0 ? out_count : 1,sizeof(*pairs));
+    transition_pair_t *pairs =
+        (transition_pair_t *)eng_storage_calloc(engine->host_allocator, out_count != 0 ? out_count : 1, sizeof(*pairs));
     if (pairs == NULL) return NMO_ERR_NOMEM;
     for (size_t i = 0; i < out_count; i++) {
         pairs[i].to = outputs[i].id;
@@ -74,7 +75,10 @@ nmo_status_t eng_keyed_animation_transition(nmo_engine_t *engine, nmo_object_id_
     nmo_status_t status = NMO_OK;
     if (mode & CK_TRANSITION_WARPTOBEST) {
         double samples = fmax(floor((double)out_length*.5),1);
-        if (samples > ENG_TRANSITION_MAX_SAMPLES) { free(pairs); return NMO_ERR_NOT_SUPPORTED; }
+        if (samples > ENG_TRANSITION_MAX_SAMPLES) {
+            eng_storage_free(engine->host_allocator, pairs);
+            return NMO_ERR_NOT_SUPPORTED;
+        }
         float best_error = 1e30f, best_frame = 0;
         for (uint32_t frame = 0; frame < (uint32_t)samples; frame++) {
             float error = 0;
@@ -87,13 +91,25 @@ nmo_status_t eng_keyed_animation_transition(nmo_engine_t *engine, nmo_object_id_
         step_to = out_length != 0 ? best_frame/out_length : 0;
     }
     nmo_arena_t *arena = nmo_world_arena(engine->world,result);
-    if (arena == NULL) { free(pairs); return NMO_ERR_NOMEM; }
+    if (arena == NULL) {
+        eng_storage_free(engine->host_allocator, pairs);
+        return NMO_ERR_NOMEM;
+    }
     const nmo_keyedanimation_state_t *old = nmo_world_get(engine->world, result, NMO_CID_KEYEDANIMATION);
     size_t capacity = old->animation_count > out_count ? old->animation_count : out_count;
-    nmo_object_id_t *ids = calloc(capacity != 0 ? capacity : 1,sizeof(*ids));
-    nmo_object_id_t *entities = calloc(capacity != 0 ? capacity : 1,sizeof(*entities));
-    nmo_objectanimation_state_t *states = calloc(capacity != 0 ? capacity : 1,sizeof(*states));
-    if (ids == NULL || states == NULL || entities == NULL) { free(ids); free(states); free(entities); free(pairs); return NMO_ERR_NOMEM; }
+    nmo_object_id_t *ids =
+        (nmo_object_id_t *)eng_storage_calloc(engine->host_allocator, capacity != 0 ? capacity : 1, sizeof(*ids));
+    nmo_object_id_t *entities =
+        (nmo_object_id_t *)eng_storage_calloc(engine->host_allocator, capacity != 0 ? capacity : 1, sizeof(*entities));
+    nmo_objectanimation_state_t *states =
+        (nmo_objectanimation_state_t *)eng_storage_calloc(engine->host_allocator, capacity != 0 ? capacity : 1, sizeof(*states));
+    if (ids == NULL || states == NULL || entities == NULL) {
+        eng_storage_free(engine->host_allocator, ids);
+        eng_storage_free(engine->host_allocator, states);
+        eng_storage_free(engine->host_allocator, entities);
+        eng_storage_free(engine->host_allocator, pairs);
+        return NMO_ERR_NOMEM;
+    }
     size_t count = 0, previous_count = 0;
     for (uint32_t i = 0; old->animation_ids != NULL && i < old->animation_count; i++) {
         nmo_object_id_t id = nmo_world_ref(engine->world,result,&old->animation_ids[i]);
@@ -155,6 +171,9 @@ nmo_status_t eng_keyed_animation_transition(nmo_engine_t *engine, nmo_object_id_
     } else {
         for (size_t i = previous_count; i < count; i++) nmo_engine_destroy_object(engine,ids[i]);
     }
-    free(ids); free(entities); free(states); free(pairs);
+    eng_storage_free(engine->host_allocator, ids);
+    eng_storage_free(engine->host_allocator, entities);
+    eng_storage_free(engine->host_allocator, states);
+    eng_storage_free(engine->host_allocator, pairs);
     return status;
 }

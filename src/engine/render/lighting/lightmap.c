@@ -123,7 +123,7 @@ uint32_t *eng_lm_lock(nmo_engine_t *engine, nmo_object_id_t id, int32_t *w, int3
         return NULL;
     }
     size_t n = (size_t)surface->width * (size_t)surface->height;
-    uint32_t *pixels = (uint32_t *)malloc(n * sizeof(uint32_t));
+    uint32_t *pixels = (uint32_t *)eng_storage_calloc(engine->host_allocator, n, sizeof(uint32_t));
     for (size_t i = 0; pixels != NULL && i < n; i++) {
         const uint8_t *p = &surface->rgba[4 * i];
         pixels[i] = rgbai(p[0], p[1], p[2], p[3]);
@@ -149,7 +149,7 @@ void eng_lm_unlock(nmo_engine_t *engine, nmo_object_id_t id, uint32_t *pixels)
         }
         eng_texture_changed(engine, id);
     }
-    free(pixels);
+    eng_storage_free(engine->host_allocator, pixels);
 }
 
 static int32_t clamp255(int32_t v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
@@ -193,9 +193,9 @@ void eng_lm_gaussian_blur(nmo_engine_t *engine, nmo_object_id_t id)
     const int32_t sum = 24;
     int32_t w = 0, h = 0;
     uint32_t *img = eng_lm_lock(engine, id, &w, &h);
-    uint32_t *out = img != NULL ? (uint32_t *)malloc((size_t)w * (size_t)h * sizeof(uint32_t)) : NULL;
+    uint32_t *out = img != NULL ? (uint32_t *)eng_storage_calloc(engine->host_allocator, (size_t)w * (size_t)h, sizeof(uint32_t)) : NULL;
     if (out == NULL) {
-        free(img);
+        eng_storage_free(engine->host_allocator, img);
         return;
     }
     for (int32_t i = 0; i < h; i++) {
@@ -219,7 +219,7 @@ void eng_lm_gaussian_blur(nmo_engine_t *engine, nmo_object_id_t id)
         }
     }
     memcpy(img, out, (size_t)w * (size_t)h * sizeof(uint32_t));
-    free(out);
+    eng_storage_free(engine->host_allocator, out);
     eng_lm_unlock(engine, id, img);
 }
 
@@ -240,7 +240,7 @@ static void lm_load(nmo_engine_t *engine, lightmap_t *lm, nmo_object_id_t chunk_
     if (value == NULL || value->mode != CKPARAM_MODE_SUBCHUNK || value->subchunk == NULL) {
         return;
     }
-    nmo_arena_t *arena = nmo_arena_create(NULL, 4096u);
+    nmo_arena_t *arena = nmo_arena_create(engine->host_allocator, 4096u);
     nmo_chunk_t *chunk = arena != NULL ? nmo_chunk_clone(value->subchunk, arena) : NULL;
     int32_t count = 0;
     if (chunk == NULL || module == NULL || nmo_chunk_start_read(chunk) != NMO_OK ||
@@ -425,8 +425,9 @@ static void lm_generate_objects(nmo_engine_t *engine, lightmap_t *lm)
             continue;
         }
         const char *name = nmo_engine_object_name(engine, id);
-        char *entity_name = eng_lm_name("LM %s", name, 0), *mesh_name = eng_lm_name("LM %s Mesh", name, 0);
-        char *material_name = eng_lm_name("LM %s Material", name, 0);
+        char *entity_name = eng_lm_name(engine->host_allocator, "LM %s", name, 0);
+        char *mesh_name = eng_lm_name(engine->host_allocator, "LM %s Mesh", name, 0);
+        char *material_name = eng_lm_name(engine->host_allocator, "LM %s Material", name, 0);
         nmo_object_id_t nent = entity_name != NULL ? eng_create_object(engine, NMO_CID_3DOBJECT, entity_name) : 0;
         int32_t vcount = 0, icount = 0;
         for (size_t t = 0; t < object->maps.count; t++) {
@@ -436,7 +437,9 @@ static void lm_generate_objects(nmo_engine_t *engine, lightmap_t *lm)
         nmo_mesh_state_t *made = NULL;
         nmo_object_id_t nmesh = mesh_name != NULL ? eng_create_mesh(engine, mesh_name, vcount, icount / 3, &made) : 0;
         nmo_object_id_t nmat = material_name != NULL ? eng_create_object(engine, NMO_CID_MATERIAL, material_name) : 0;
-        free(entity_name), free(mesh_name), free(material_name);
+        eng_storage_free(engine->host_allocator, entity_name);
+        eng_storage_free(engine->host_allocator, mesh_name);
+        eng_storage_free(engine->host_allocator, material_name);
         int32_t nindex = nent != 0 ? eng_entity_index(engine, nent) : -1;
         if (nindex < 0 || nmesh == 0 || made == NULL || nmat == 0) {
             continue;

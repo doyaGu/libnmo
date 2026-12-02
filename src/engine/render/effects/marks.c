@@ -296,9 +296,9 @@ void eng_visuals_draw_marks(nmo_engine_t *engine, const visuals_callback_t *call
     static const float single_uvs[8] = {0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f};
     float factor = get_in_float(b, ports->depth_bias, 0.2f);
     size_t capacity = (size_t)(marks->count > 0 ? marks->count : 1) * 4u;
-    prim_vertex_t *vertices = (prim_vertex_t *)malloc(capacity * sizeof(prim_vertex_t));
-    uint32_t *colors = (uint32_t *)malloc(capacity * sizeof(uint32_t));
-    int32_t *indices = (int32_t *)malloc(capacity / 4u * 6u * sizeof(int32_t));
+    prim_vertex_t *vertices = (prim_vertex_t *)eng_storage_calloc(engine->host_allocator, capacity, sizeof(prim_vertex_t));
+    uint32_t *colors = (uint32_t *)eng_storage_calloc(engine->host_allocator, capacity, sizeof(uint32_t));
+    int32_t *indices = (int32_t *)eng_storage_calloc(engine->host_allocator, capacity / 4u * 6u, sizeof(int32_t));
     eng_matrix_t identity;
     eng_matrix_identity(&identity);
     for (size_t l = 0; vertices != NULL && colors != NULL && indices != NULL && l < marks->lists.count; l++) {
@@ -380,9 +380,9 @@ void eng_visuals_draw_marks(nmo_engine_t *engine, const visuals_callback_t *call
             draw->transparent = transparent;
         }
     }
-    free(vertices);
-    free(colors);
-    free(indices);
+    eng_storage_free(engine->host_allocator, vertices);
+    eng_storage_free(engine->host_allocator, colors);
+    eng_storage_free(engine->host_allocator, indices);
 }
 
 static void draw_marks_after(nmo_engine_t *engine, nmo_object_id_t entity, int32_t node, bool transparent)

@@ -594,8 +594,10 @@ bool eng_collision_box_face_intersection(nmo_engine_t *engine, int32_t first, bo
     }
     eng_matrix_t m;
     eng_matrix_multiply(&m, &inverse, &eng_entity_at(engine, second)->world);
-    eng_vector_t *av = (eng_vector_t *)malloc((size_t)faces.vertex_count * sizeof(eng_vector_t));
-    uint32_t *flags = (uint32_t *)malloc((size_t)faces.vertex_count * sizeof(uint32_t));
+    eng_vector_t *av =
+        (eng_vector_t *)eng_storage_calloc(engine->host_allocator, (size_t)faces.vertex_count, sizeof(eng_vector_t));
+    uint32_t *flags =
+        (uint32_t *)eng_storage_calloc(engine->host_allocator, (size_t)faces.vertex_count, sizeof(uint32_t));
     bool hit = false;
     uint32_t all = V_ALL;
     for (int32_t v = 0; av != NULL && flags != NULL && v < faces.vertex_count; v++) {
@@ -639,8 +641,8 @@ bool eng_collision_box_face_intersection(nmo_engine_t *engine, int32_t first, bo
             hit = true;
         }
     }
-    free(av);
-    free(flags);
+    eng_storage_free(engine->host_allocator, av);
+    eng_storage_free(engine->host_allocator, flags);
     return hit;
 }
 
@@ -687,11 +689,12 @@ bool eng_collision_face_face_intersection(nmo_engine_t *engine, int32_t first, i
     eng_collision_box_transform_from(&imin2, &imax2, lmin2, lmax2, &m21);
     int32_t most = f1.vertex_count > f2.vertex_count ? f1.vertex_count : f2.vertex_count;
     /* One flag array for both: the original indexes the first's vertices and the second's alike */
-    uint32_t *flags = (uint32_t *)calloc((size_t)most, sizeof(uint32_t));
-    eng_vector_t *bv = (eng_vector_t *)malloc((size_t)f2.vertex_count * sizeof(eng_vector_t));
+    uint32_t *flags = (uint32_t *)eng_storage_calloc(engine->host_allocator, (size_t)most, sizeof(uint32_t));
+    eng_vector_t *bv =
+        (eng_vector_t *)eng_storage_calloc(engine->host_allocator, (size_t)f2.vertex_count, sizeof(eng_vector_t));
     if (flags == NULL || bv == NULL) {
-        free(flags);
-        free(bv);
+        eng_storage_free(engine->host_allocator, flags);
+        eng_storage_free(engine->host_allocator, bv);
         return false;
     }
     for (int32_t x = 0; x < f2.vertex_count; x++) {
@@ -792,8 +795,8 @@ bool eng_collision_face_face_intersection(nmo_engine_t *engine, int32_t first, i
             }
         }
     }
-    free(flags);
-    free(bv);
+    eng_storage_free(engine->host_allocator, flags);
+    eng_storage_free(engine->host_allocator, bv);
     return hit;
 }
 

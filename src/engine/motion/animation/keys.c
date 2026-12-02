@@ -106,10 +106,12 @@ static size_t key_sharers(nmo_engine_t *engine, nmo_object_id_t owner, nmo_objec
             nmo_object_id_t id = it.ids[i];
             if (id == owner || id == except || keys_owner(engine, id) != owner) continue;
             if (count == capacity) {
-                size_t grown = capacity != 0 ? capacity * 2 : 8;
-                nmo_object_id_t *ids = realloc(*out, grown * sizeof(*ids));
-                if (ids == NULL) { free(*out); *out = NULL; return SIZE_MAX; }
-                *out = ids; capacity = grown;
+                if (!eng_storage_reserve(engine->host_allocator, (void **)out, &capacity, count + 1u,
+                                         sizeof(**out))) {
+                    eng_storage_free(engine->host_allocator, *out);
+                    *out = NULL;
+                    return SIZE_MAX;
+                }
             }
             (*out)[count++] = id;
         }
@@ -131,7 +133,7 @@ static bool hand_keys(nmo_engine_t *engine, nmo_object_id_t owner, nmo_object_id
     }
     for (size_t i = 0; i < count; i++) point_at(engine, sharers[i], heir);
     point_at(engine, owner, heir);
-    free(sharers);
+    eng_storage_free(engine->host_allocator, sharers);
     return true;
 }
 
@@ -160,7 +162,7 @@ void eng_animation_keys_pre_delete(nmo_engine_t *engine, nmo_object_id_t animati
     nmo_object_id_t *sharers = NULL;
     size_t count = key_sharers(engine, animation, 0, &sharers);
     if (count != SIZE_MAX && count > 0) hand_keys(engine, animation, sharers[0]);
-    free(sharers);
+    eng_storage_free(engine->host_allocator, sharers);
 }
 
 bool eng_object_animation_share(nmo_engine_t *engine, nmo_object_id_t target, nmo_object_id_t source)
@@ -177,7 +179,7 @@ bool eng_object_animation_share(nmo_engine_t *engine, nmo_object_id_t target, nm
         size_t count = key_sharers(engine, target, 0, &sharers);
         if (count == SIZE_MAX) return false;
         bool handed = count == 0 || hand_keys(engine, target, sharers[0]);
-        free(sharers);
+        eng_storage_free(engine->host_allocator, sharers);
         if (!handed) return false;
     }
     if (source != 0) {

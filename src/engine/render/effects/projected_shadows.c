@@ -400,9 +400,9 @@ static void lens_flare_draw(nmo_engine_t *engine, nmo_object_id_t entity, int32_
         su = (float)(1.0 / (double)tw);
         sv = (float)(1.0 / (double)th);
     }
-    eng_vector_t *corners = (eng_vector_t *)malloc((size_t)count * 4u * sizeof(*corners));
-    float (*uvs)[2] = (float (*)[2])malloc((size_t)count * 4u * sizeof(*uvs));
-    uint32_t *colors = (uint32_t *)malloc((size_t)count * sizeof(*colors));
+    eng_vector_t *corners = (eng_vector_t *)eng_storage_calloc(engine->host_allocator, (size_t)count * 4u, sizeof(*corners));
+    float (*uvs)[2] = (float (*)[2])eng_storage_calloc(engine->host_allocator, (size_t)count * 4u, sizeof(*uvs));
+    uint32_t *colors = (uint32_t *)eng_storage_calloc(engine->host_allocator, (size_t)count, sizeof(*colors));
     int32_t quads = 0;
     const eng_matrix_t *eye = &eng_entity_at(engine, camera)->world;
     for (int32_t i = 0; corners != NULL && uvs != NULL && colors != NULL && i < count; i++) {
@@ -457,9 +457,9 @@ static void lens_flare_draw(nmo_engine_t *engine, nmo_object_id_t entity, int32_
         eng_render_push_quads(engine, entity, corners, (const float (*)[2])uvs, colors, quads, texture,
                               get_in_int(b, 3, VXBLEND_ONE), get_in_int(b, 4, VXBLEND_ZERO));
     }
-    free(corners);
-    free(uvs);
-    free(colors);
+    eng_storage_free(engine->host_allocator, corners);
+    eng_storage_free(engine->host_allocator, uvs);
+    eng_storage_free(engine->host_allocator, colors);
 }
 
 /* The flares read from Flares Array: a row each, the columns that have the expected types */
@@ -470,12 +470,12 @@ void nmo_engine_block_read_lens_flares(blk_t *b, nmo_object_id_t array)
     int32_t held = 0;
     lens_flares(b, &held);
     if (rows != held) {
-        lens_flare_t *made = rows > 0 ? (lens_flare_t *)malloc((size_t)rows * sizeof(*made)) : NULL;
+        lens_flare_t *made = rows > 0 ? (lens_flare_t *)eng_storage_calloc(engine->host_allocator, (size_t)rows, sizeof(*made)) : NULL;
         for (int32_t i = 0; made != NULL && i < rows; i++) {
             made[i] = lens_flare_default();
         }
         nmo_engine_block_set_local_value(b, LENS_FLARES, made, made != NULL ? (size_t)rows * sizeof(*made) : 0);
-        free(made);
+        eng_storage_free(engine->host_allocator, made);
     }
     int32_t count = 0;
     lens_flare_t *flares = lens_flares(b, &count);

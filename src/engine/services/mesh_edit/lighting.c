@@ -8,7 +8,6 @@
 #include "object/nmo_object_enum_defs.h"
 
 #include <math.h>
-#include <stdlib.h>
 #include <string.h>
 
 /* VxPreparedLight: a light as the vertices of the entity see it */
@@ -119,7 +118,8 @@ bool nmo_engine_mesh_bake_lighting(nmo_engine_t *engine, nmo_object_id_t entity,
     eng_mesh_sphere(engine, mesh, &center, &radius);
     nmo_object_id_t *ids = NULL;
     size_t total = nmo_world_collect(engine->world, &(nmo_world_query_desc_t){.class_id = NMO_CID_TARGETLIGHT}, &ids);
-    mm_light_t *lights = total > 0 ? (mm_light_t *)calloc(total, sizeof(mm_light_t)) : NULL;
+    mm_light_t *lights =
+        total > 0 ? (mm_light_t *)eng_storage_calloc(engine->host_allocator, total, sizeof(mm_light_t)) : NULL;
     size_t count = 0;
     eng_vector_t entity_position = eng_entity_position(engine, index, -1);
     for (size_t i = 0; lights != NULL && i < total; i++) {
@@ -179,7 +179,8 @@ bool nmo_engine_mesh_bake_lighting(nmo_engine_t *engine, nmo_object_id_t entity,
     nmo_engine_mesh_t shape;
     uint32_t *colors = eng_mesh_colors_mut(engine, copy);
     uint32_t vertices = eng_mesh_edit_vertex_count(engine, mesh);
-    bool *done = vertices > 0 ? (bool *)malloc(vertices * sizeof(bool)) : NULL;
+    bool *done =
+        vertices > 0 ? (bool *)eng_storage_alloc(engine->host_allocator, vertices * sizeof(bool)) : NULL;
     if (colors != NULL && done != NULL && nmo_engine_mesh(engine, mesh, &shape)) {
         float ambient[4] = {(float)((eng_render_ambient_light(engine) >> 16) & 0xFFu) / 255.0f,
                             (float)((eng_render_ambient_light(engine) >> 8) & 0xFFu) / 255.0f,
@@ -224,8 +225,8 @@ bool nmo_engine_mesh_bake_lighting(nmo_engine_t *engine, nmo_object_id_t entity,
             }
         }
     }
-    free(done);
-    free(lights);
+    eng_storage_free(engine->host_allocator, done);
+    eng_storage_free(engine->host_allocator, lights);
     if (!eng_mesh_prelit(engine, mesh)) {
         eng_mesh_set_lit_mode(engine, mesh, 0);
     }

@@ -37,7 +37,8 @@ void nmo_engine_block_save_mesh_positions(blk_t *b, int pos)
     if (copy == NULL || count == 0) {
         return;
     }
-    nmo_vector_t *saved = (nmo_vector_t *)malloc(count * sizeof(*saved));
+    nmo_vector_t *saved =
+        (nmo_vector_t *)eng_storage_alloc(b->engine->host_allocator, count * sizeof(*saved));
     if (saved == NULL) {
         return;
     }
@@ -45,7 +46,7 @@ void nmo_engine_block_save_mesh_positions(blk_t *b, int pos)
         saved[v] = copy->vertices[v].position;
     }
     nmo_engine_block_set_local_value(b, pos, saved, count * sizeof(*saved));
-    free(saved);
+    eng_storage_free(b->engine->host_allocator, saved);
 }
 
 /* The positions local `pos` holds, back on the mesh (delete, detach, reset) */
@@ -196,7 +197,9 @@ void nmo_engine_block_prepare_circular_waves(nmo_engine_block_t *b, int waves, i
     eng_entity_local_box(engine, target, &min, &max);
     float dy = min.y - max.y, dz = min.z - max.z, dx = min.x - max.x;
     float diagonal = (float)(sqrt((double)(dz * dz + dy * dy + dx * dx)) * 6.2800002);
-    sinus_wave_t *made = waves > 0 ? (sinus_wave_t *)calloc((size_t)waves, sizeof(*made)) : NULL;
+    sinus_wave_t *made =
+        waves > 0 ? (sinus_wave_t *)eng_storage_calloc(engine->host_allocator, (size_t)waves, sizeof(*made))
+                  : NULL;
     for (int32_t i = 0; made != NULL && i < waves; i++) {
         sinus_wave_t *w = &made[i];
         w->speed = (float)(get_in_float(b, first + 4 * i, 0.0f) * 0.0099999998);
@@ -210,7 +213,7 @@ void nmo_engine_block_prepare_circular_waves(nmo_engine_block_t *b, int waves, i
     if (made != NULL) {
         nmo_engine_block_set_local_value(b, waves_local, made, (size_t)waves * sizeof(*made));
     }
-    free(made);
+    eng_storage_free(engine->host_allocator, made);
 }
 
 bool nmo_engine_block_step_circular_waves(nmo_engine_block_t *b, int waves, int waves_local)
@@ -277,9 +280,14 @@ static float pms_sine(float a)
 void nmo_engine_block_prepare_spectral_waves(nmo_engine_block_t *b, int waves, int first_input,
     float wind, float max_amplitude, const nmo_engine_mesh_wave_slots_t *slots)
 {
+    nmo_engine_t *engine = b->engine;
     uint32_t seed = 10;
-    pms_wave_t *xs = waves > 0 ? (pms_wave_t *)calloc((size_t)waves, sizeof(*xs)) : NULL;
-    pms_wave_t *ys = waves > 0 ? (pms_wave_t *)calloc((size_t)waves, sizeof(*ys)) : NULL;
+    pms_wave_t *xs =
+        waves > 0 ? (pms_wave_t *)eng_storage_calloc(engine->host_allocator, (size_t)waves, sizeof(*xs))
+                  : NULL;
+    pms_wave_t *ys =
+        waves > 0 ? (pms_wave_t *)eng_storage_calloc(engine->host_allocator, (size_t)waves, sizeof(*ys))
+                  : NULL;
     const double pi2_4 = pow(6.283185482025146, 4.0);
     for (int32_t i = 0; xs != NULL && ys != NULL && i < waves; i++) {
         pms_wave_t *y = &ys[i], *x = &xs[i];
@@ -301,8 +309,8 @@ void nmo_engine_block_prepare_spectral_waves(nmo_engine_block_t *b, int waves, i
         nmo_engine_block_set_local_value(b, slots->x_waves, xs, (size_t)waves * sizeof(*xs));
         nmo_engine_block_set_local_value(b, slots->y_waves, ys, (size_t)waves * sizeof(*ys));
     }
-    free(xs);
-    free(ys);
+    eng_storage_free(engine->host_allocator, xs);
+    eng_storage_free(engine->host_allocator, ys);
     eng_matrix_t matrix;
     const eng_vector_t up = {0.0f, 1.0f, 0.0f};
     eng_matrix_from_rotation(&matrix, &up, wind);
@@ -361,11 +369,12 @@ bool nmo_engine_block_step_spectral_waves(nmo_engine_block_t *b, int waves,
 void nmo_engine_block_prepare_ripple(nmo_engine_block_t *b, uint32_t count, int grid_local, int rest_local)
 {
     nmo_engine_block_save_mesh_positions(b, rest_local);
-    float *grid = (float *)calloc(count > 0 ? 2u * count : 1u, sizeof(float));
+    float *grid = (float *)eng_storage_calloc(b->engine->host_allocator,
+                                              count > 0 ? (size_t)2u * count : 1u, sizeof(float));
     if (grid != NULL) {
         nmo_engine_block_set_local_value(b, grid_local, grid, 2u * count * sizeof(float));
     }
-    free(grid);
+    eng_storage_free(b->engine->host_allocator, grid);
 }
 
 bool nmo_engine_block_ripple_is_ready(nmo_engine_block_t *b, uint32_t count, int grid_local, int rest_local)

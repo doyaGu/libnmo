@@ -25,7 +25,6 @@
 
 #include <math.h>
 #include <stdint.h>
-#include <stdlib.h>
 #include <string.h>
 
 #define VO_ADDITION NMO_GUID_INIT(0x33cc6b49, 0x3589282b)
@@ -1040,7 +1039,8 @@ static nmo_status_t array_combine(nmo_engine_t *e, eng_param_t *a, eng_param_t *
                                   eng_param_t *o, int mode)
 {
     const id_list_t x = read_ids(e, a), y = read_ids(e, b);
-    uint32_t *ids = (uint32_t *)malloc((x.count + y.count + 1u) * sizeof(uint32_t));
+    uint32_t *ids =
+        (uint32_t *)eng_storage_alloc(e->host_allocator, (x.count + y.count + 1u) * sizeof(uint32_t));
     if (ids == NULL) {
         return NMO_ERR_NOMEM;
     }
@@ -1057,7 +1057,7 @@ static nmo_status_t array_combine(nmo_engine_t *e, eng_param_t *a, eng_param_t *
         }
     }
     nmo_status_t status = eng_param_write(e, o, ids, count * sizeof(uint32_t));
-    free(ids);
+    eng_storage_free(e->host_allocator, ids);
     return status;
 }
 
@@ -1093,7 +1093,7 @@ static nmo_status_t op_array_add_object(nmo_engine_t *e, eng_param_t *a, eng_par
     if (has_id(list, id)) {
         return write_dword(e, o, 0);
     }
-    uint32_t *ids = (uint32_t *)malloc((list.count + 1u) * sizeof(uint32_t));
+    uint32_t *ids = (uint32_t *)eng_storage_alloc(e->host_allocator, (list.count + 1u) * sizeof(uint32_t));
     if (ids == NULL) {
         return NMO_ERR_NOMEM;
     }
@@ -1102,7 +1102,7 @@ static nmo_status_t op_array_add_object(nmo_engine_t *e, eng_param_t *a, eng_par
     }
     ids[list.count] = id;
     nmo_status_t status = eng_param_write(e, a, ids, (list.count + 1u) * sizeof(uint32_t));
-    free(ids);
+    eng_storage_free(e->host_allocator, ids);
     return status != NMO_OK ? status : write_dword(e, o, 1);
 }
 
@@ -1114,7 +1114,7 @@ static nmo_status_t op_array_remove_object(nmo_engine_t *e, eng_param_t *a, eng_
     if (a == NULL || id == 0 || !nmo_world_has(e->world, id) || !has_id(list, id)) {
         return write_dword(e, o, 0);
     }
-    uint32_t *ids = (uint32_t *)malloc(list.count * sizeof(uint32_t));
+    uint32_t *ids = (uint32_t *)eng_storage_alloc(e->host_allocator, list.count * sizeof(uint32_t));
     if (ids == NULL) {
         return NMO_ERR_NOMEM;
     }
@@ -1129,7 +1129,7 @@ static nmo_status_t op_array_remove_object(nmo_engine_t *e, eng_param_t *a, eng_
         ids[count++] = value;
     }
     nmo_status_t status = eng_param_write(e, a, ids, count * sizeof(uint32_t));
-    free(ids);
+    eng_storage_free(e->host_allocator, ids);
     return status != NMO_OK ? status : write_dword(e, o, 1);
 }
 

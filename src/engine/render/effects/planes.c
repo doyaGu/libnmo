@@ -35,10 +35,10 @@ static int32_t attribute_field(nmo_engine_t *engine, const eng_attribute_t *attr
     uint8_t *bytes = NULL;
     uint32_t size = 0;
     /* an object parameter's bytes hold the engine ID, as a loaded parameter's do */
-    if (state != NULL && eng_parameter_state_bytes(NULL, module, holder, state, 4, &bytes, &size) && size >= 4) {
+    if (state != NULL && eng_parameter_state_bytes(engine->host_allocator, module, holder, state, 4, &bytes, &size) && size >= 4) {
         memcpy(&fallback, bytes, 4);
     }
-    free(bytes);
+    eng_storage_free(engine->host_allocator, bytes);
     return fallback;
 }
 

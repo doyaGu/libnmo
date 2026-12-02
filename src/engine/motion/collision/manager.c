@@ -314,7 +314,8 @@ static void cm_update_end_movings(nmo_engine_t *engine, collision_manager_t *cm)
 static size_t cm_overlapping(nmo_engine_t *engine, collision_manager_t *cm, nmo_object_id_t self,
                              eng_vector_t min, eng_vector_t max, nmo_object_id_t **out)
 {
-    *out = (nmo_object_id_t *)malloc((cm->obstacles.count + 1) * sizeof(nmo_object_id_t));
+    *out = (nmo_object_id_t *)eng_storage_calloc(engine->host_allocator, cm->obstacles.count + 1,
+                                                 sizeof(nmo_object_id_t));
     size_t count = 0;
     for (size_t i = 0; *out != NULL && i < cm->obstacles.count; i++) {
         const obstacle_t *o = &NMO_ARRAY_DATA(obstacle_t, &cm->obstacles)[i];
@@ -628,7 +629,7 @@ static bool cm_detect(nmo_engine_t *engine, int32_t ent, int32_t precision, int3
         enttype = precision;
     }
     if (count == 0) {
-        free(candidates);
+        eng_storage_free(engine->host_allocator, candidates);
         return false;
     }
     count = cm_filter(engine, cm, ent, candidates, count);
@@ -700,11 +701,11 @@ static bool cm_detect(nmo_engine_t *engine, int32_t ent, int32_t precision, int3
         if (obmoving) {
             set_world(engine, ob, &ob_end);
         }
-        free(candidates);
+        eng_storage_free(engine->host_allocator, candidates);
         return true;
     }
     set_world(engine, ent, &end);
-    free(candidates);
+    eng_storage_free(engine->host_allocator, candidates);
     return false;
 }
 
@@ -772,10 +773,12 @@ static size_t cm_pairs(nmo_engine_t *engine, collision_manager_t *cm, nmo_object
 {
     size_t n = cm->obstacles.count;
     *out = NULL;
-    uint8_t *marks = (uint8_t *)calloc(n * n + 1, 1);
-    sweep_bound_t *bounds = (sweep_bound_t *)malloc((2 * n + 1) * sizeof(sweep_bound_t));
-    int32_t *open = (int32_t *)malloc((n + 1) * sizeof(int32_t));
-    nmo_object_id_t *pairs = (nmo_object_id_t *)malloc((n * n + 1) * 2 * sizeof(nmo_object_id_t));
+    uint8_t *marks = (uint8_t *)eng_storage_calloc(engine->host_allocator, n * n + 1, 1);
+    sweep_bound_t *bounds =
+        (sweep_bound_t *)eng_storage_calloc(engine->host_allocator, 2 * n + 1, sizeof(sweep_bound_t));
+    int32_t *open = (int32_t *)eng_storage_calloc(engine->host_allocator, n + 1, sizeof(int32_t));
+    nmo_object_id_t *pairs =
+        (nmo_object_id_t *)eng_storage_calloc(engine->host_allocator, (n * n + 1) * 2, sizeof(nmo_object_id_t));
     size_t count = 0;
     for (int axis = 0; marks != NULL && bounds != NULL && open != NULL && pairs != NULL && axis < 3; axis++) {
         for (size_t i = 0; i < n; i++) {
@@ -814,9 +817,9 @@ static size_t cm_pairs(nmo_engine_t *engine, collision_manager_t *cm, nmo_object
             }
         }
     }
-    free(marks);
-    free(bounds);
-    free(open);
+    eng_storage_free(engine->host_allocator, marks);
+    eng_storage_free(engine->host_allocator, bounds);
+    eng_storage_free(engine->host_allocator, open);
     *out = pairs;
     return count;
 }
@@ -863,7 +866,7 @@ static void cm_detect_pairs(nmo_engine_t *engine, collision_manager_t *cm, int32
     size_t count = cm_pairs(engine, cm, &pairs);
     if (!pairs || !eng_storage_reserve(engine->world_allocator, (void **)&cm->impacts, &cm->impact_capacity,
                                        count + 1, sizeof(*cm->impacts))) {
-        free(pairs);
+        eng_storage_free(engine->host_allocator, pairs);
         return;
     }
     nmo_engine_collision_impact_t *impacts = cm->impacts;
@@ -876,7 +879,7 @@ static void cm_detect_pairs(nmo_engine_t *engine, collision_manager_t *cm, int32
         impacts[i].owner = pairs[i * 2];
         impacts[i].obstacle = pairs[i * 2 + 1];
     }
-    free(pairs);
+    eng_storage_free(engine->host_allocator, pairs);
 }
 
 nmo_status_t nmo_engine_collision_register(nmo_engine_t *engine)

@@ -476,14 +476,12 @@ static void eng_walk_nodes(nmo_engine_t *engine, int32_t parent, eng_scene_walk_
             continue;
         }
         if (count == capacity) {
-            capacity = capacity != 0 ? capacity * 2 : 8;
-            void *grown = realloc(nodes, capacity * sizeof(*nodes));
-            if (grown == NULL) {
-                free(nodes);
+            if (count == SIZE_MAX ||
+                !eng_storage_reserve(engine->host_allocator, (void **)&nodes, &capacity, count + 1u, sizeof(*nodes))) {
+                eng_storage_free(engine->host_allocator, nodes);
                 walk->status = NMO_ERR_NOMEM;
                 return;
             }
-            nodes = grown;
         }
         nodes[count].index = index;
         nodes[count].key = eng_node_key(engine, index);
@@ -505,7 +503,7 @@ static void eng_walk_nodes(nmo_engine_t *engine, int32_t parent, eng_scene_walk_
     for (size_t i = 0; i < count && walk->status == NMO_OK; i++) {
         eng_walk_node(engine, nodes[i].index, walk, tested);
     }
-    free(nodes);
+    eng_storage_free(engine->host_allocator, nodes);
 }
 
 /* ---- The transparent objects ---- */
@@ -719,7 +717,7 @@ static nmo_status_t eng_render_transparents(nmo_engine_t *engine, const nmo_engi
         render->transparents.count = count;
         objects = render->transparents.data;
     } else if (reached_count > 0) {
-        local = (eng_transparent_t *)calloc(reached_count, sizeof(*local));
+        local = (eng_transparent_t *)eng_storage_calloc(engine->host_allocator, reached_count, sizeof(*local));
         if (local == NULL) {
             return NMO_ERR_NOMEM;
         }
@@ -746,7 +744,7 @@ static nmo_status_t eng_render_transparents(nmo_engine_t *engine, const nmo_engi
             status = eng_render_entity(engine, index, frame, true);
         }
     }
-    free(local);
+    eng_storage_free(engine->host_allocator, local);
     return status;
 }
 

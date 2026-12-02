@@ -112,7 +112,8 @@ nmo_status_t eng_qop_get_bodyparts(nmo_engine_t *engine, eng_param_t *src1, eng_
         return NMO_OK;
     }
     size_t count = eng_character_bodypart_count(engine, character);
-    uint32_t *ids = count > 0 ? (uint32_t *)malloc(count * sizeof(uint32_t)) : NULL;
+    uint32_t *ids =
+        count > 0 ? (uint32_t *)eng_storage_alloc(engine->host_allocator, count * sizeof(uint32_t)) : NULL;
     if (count > 0 && ids == NULL) {
         return NMO_ERR_NOMEM;
     }
@@ -120,7 +121,7 @@ nmo_status_t eng_qop_get_bodyparts(nmo_engine_t *engine, eng_param_t *src1, eng_
         ids[i] = (uint32_t)eng_character_bodypart(engine, character, i);
     }
     nmo_status_t status = write_ids(engine, out, ids, count);
-    free(ids);
+    eng_storage_free(engine->host_allocator, ids);
     return status;
 }
 
@@ -166,7 +167,8 @@ nmo_status_t eng_qop_get_character_animations(nmo_engine_t *engine, eng_param_t 
         return NMO_OK;
     }
     size_t count = eng_character_animation_count(engine, character);
-    uint32_t *ids = count > 0 ? (uint32_t *)malloc(count * sizeof(uint32_t)) : NULL;
+    uint32_t *ids =
+        count > 0 ? (uint32_t *)eng_storage_alloc(engine->host_allocator, count * sizeof(uint32_t)) : NULL;
     if (count > 0 && ids == NULL) {
         return NMO_ERR_NOMEM;
     }
@@ -174,7 +176,7 @@ nmo_status_t eng_qop_get_character_animations(nmo_engine_t *engine, eng_param_t 
         ids[i] = (uint32_t)eng_character_animation(engine, character, i);
     }
     nmo_status_t status = write_ids(engine, out, ids, count);
-    free(ids);
+    eng_storage_free(engine->host_allocator, ids);
     return status;
 }
 
@@ -208,7 +210,10 @@ nmo_status_t eng_qop_get_portals(nmo_engine_t *engine, eng_param_t *src1, eng_pa
     if (links == NULL) {
         return write_ids(engine, out, NULL, 0u);
     }
-    uint32_t *ids = links->count > 0 ? (uint32_t *)malloc(links->count * sizeof(uint32_t)) : NULL;
+    uint32_t *ids =
+        links->count > 0
+            ? (uint32_t *)eng_storage_alloc(engine->host_allocator, links->count * sizeof(uint32_t))
+            : NULL;
     if (links->count > 0 && ids == NULL) {
         return NMO_ERR_NOMEM;
     }
@@ -216,7 +221,7 @@ nmo_status_t eng_qop_get_portals(nmo_engine_t *engine, eng_param_t *src1, eng_pa
         ids[i] = (uint32_t)NMO_ARRAY_DATA(eng_portal_link_t, links)[i].portal;
     }
     nmo_status_t status = write_ids(engine, out, ids, links->count);
-    free(ids);
+    eng_storage_free(engine->host_allocator, ids);
     return status;
 }
 
@@ -230,7 +235,10 @@ nmo_status_t eng_qop_get_portals_between(nmo_engine_t *engine, eng_param_t *src1
     if (links == NULL) {
         return write_ids(engine, out, NULL, 0u);
     }
-    uint32_t *ids = links->count > 0 ? (uint32_t *)malloc(links->count * sizeof(uint32_t)) : NULL;
+    uint32_t *ids =
+        links->count > 0
+            ? (uint32_t *)eng_storage_alloc(engine->host_allocator, links->count * sizeof(uint32_t))
+            : NULL;
     if (links->count > 0 && ids == NULL) {
         return NMO_ERR_NOMEM;
     }
@@ -241,7 +249,7 @@ nmo_status_t eng_qop_get_portals_between(nmo_engine_t *engine, eng_param_t *src1
         }
     }
     nmo_status_t status = write_ids(engine, out, ids, count);
-    free(ids);
+    eng_storage_free(engine->host_allocator, ids);
     return status;
 }
 

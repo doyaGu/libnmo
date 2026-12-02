@@ -505,71 +505,25 @@ if(path_violations)
 endif()
 
 # Engine sources must allocate through world_allocator or host_allocator rather than raw
-# C heap functions. Remaining unmigrated files are tracked
-# explicitly here so newly cleaned files stay clean and new raw C heap calls are rejected.
-set(engine_raw_heap_allowlist
-    src/engine/motion/animation/animation.c
-    src/engine/motion/animation/keys.c
-    src/engine/motion/animation/morph.c
-    src/engine/motion/animation/recording.c
-    src/engine/motion/animation/transition.c
-    src/engine/motion/collision/geometry.c
-    src/engine/motion/collision/manager.c
-    src/engine/motion/collision/motion.c
-    src/engine/motion/collision/nodal_path.c
-    src/engine/motion/floor/character_floor.c
-    src/engine/motion/floor/floor.c
-    src/engine/motion/grid/layers.c
-    src/engine/render/effects/geometry.c
-    src/engine/render/effects/marks.c
-    src/engine/render/effects/overlays.c
-    src/engine/render/effects/passes.c
-    src/engine/render/effects/planes.c
-    src/engine/render/effects/projected_decal.c
-    src/engine/render/effects/projected_shadows.c
-    src/engine/render/effects/scene_draw_queue.c
-    src/engine/render/frame/frame.c
-    src/engine/render/lighting/lightmap.c
-    src/engine/render/lighting/lightmap_generate.c
-    src/engine/render/visibility/place_fit.c
-    src/engine/render/visibility/portal_visibility.c
-    src/engine/services/mesh_edit/join.c
-    src/engine/services/mesh_edit/lighting.c
-    src/engine/services/mesh_edit/mapping.c
-    src/engine/services/mesh_edit/shading.c
-    src/engine/services/mesh_edit/waves.c
-    src/engine/services/operations/operations.c
-    src/engine/services/operations/query.c
-    src/engine/services/operations/query_media.c
-    src/engine/services/operations/values.c
-)
+# C heap functions.
 set(raw_heap_violations "")
-set(seen_raw_heap "")
 foreach(source IN LISTS engine_sources)
     if(NOT source MATCHES "^src/engine/" OR source STREQUAL "src/engine/kernel/base/base.h")
         continue()
     endif()
     file(STRINGS "${SOURCE_DIR}/${source}" heap_lines
         REGEX "(^|[^A-Za-z0-9_.>])(malloc|calloc|realloc|free)[ \t]*\\(")
-    set(has_raw_heap FALSE)
     foreach(line IN LISTS heap_lines)
         if(line MATCHES "^[ \t]*(/[/*]|\\*|#)")
             continue()
         endif()
-        set(has_raw_heap TRUE)
-        list(FIND engine_raw_heap_allowlist "${source}" raw_allowed)
-        if(raw_allowed EQUAL -1)
-            string(STRIP "${line}" clean_line)
-            string(APPEND raw_heap_violations "  ${source}: ${clean_line}\n")
-        endif()
+        string(STRIP "${line}" clean_line)
+        string(APPEND raw_heap_violations "  ${source}: ${clean_line}\n")
     endforeach()
-    if(has_raw_heap)
-        list(APPEND seen_raw_heap "${source}")
-    endif()
 endforeach()
 if(raw_heap_violations)
     message(FATAL_ERROR
-        "Engine allocator audit failed: raw C heap usage in non-allowlisted engine files\n"
+        "Engine allocator audit failed: raw C heap usage in engine files:\n"
         "${raw_heap_violations}"
         "Use engine->world_allocator or engine->host_allocator instead.\n")
 endif()
@@ -625,19 +579,6 @@ if(cross_layer_src_violations)
         "${cross_layer_src_violations}"
         "Promote the needed interface under include/<layer>/ instead.\n")
 endif()
-set(stale_raw_heap "")
-foreach(entry IN LISTS engine_raw_heap_allowlist)
-    list(FIND seen_raw_heap "${entry}" present)
-    if(present EQUAL -1)
-        string(APPEND stale_raw_heap "  ${entry}\n")
-    endif()
-endforeach()
-if(stale_raw_heap)
-    message(FATAL_ERROR
-        "Engine allocator audit: allowlist entries no longer use raw C heap, remove them from tests/layering_audit.cmake:\n"
-        "${stale_raw_heap}")
-endif()
-
 # Report allowlist entries that no longer exist so the list stays honest.
 set(stale "")
 foreach(entry IN LISTS allowlist)

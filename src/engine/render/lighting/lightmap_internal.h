@@ -83,6 +83,7 @@ struct lm_poly {
 
 /* PolyhedronConstructor (the edge method) */
 typedef struct lm_builder {
+    nmo_allocator_t *allocator;
     const nmo_engine_mesh_t *mesh;
     const eng_vector_t *face_normals;
     lm_edge_t *edges;        /* three a face at most */
@@ -295,7 +296,7 @@ nmo_object_id_t eng_lm_entity_mesh(nmo_engine_t *engine, nmo_object_id_t id);
 void eng_lm_set_objects(nmo_engine_t *engine, void *vec, nmo_object_id_t group);
 void eng_lm_set_lights(nmo_engine_t *engine, lightmap_t *lm, nmo_object_id_t group);
 const eng_matrix_t *eng_lm_world(nmo_engine_t *engine, nmo_object_id_t id);
-char *eng_lm_name(const char *format, const char *name, int32_t number);
+char *eng_lm_name(nmo_allocator_t *allocator, const char *format, const char *name, int32_t number);
 lm_map_t *eng_lm_object_add_map(nmo_engine_t *engine, lm_object_t *object);
 void eng_lm_generate(nmo_engine_t *engine, lightmap_t *lm, float density, float threshold,
                      int32_t super_sampling, int32_t blur);

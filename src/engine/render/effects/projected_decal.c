@@ -194,15 +194,20 @@ void nmo_engine_block_create_projected_decal(nmo_engine_block_t *b)
     eng_matrix_inverse(&inverse, &eng_entity_at(engine, index)->world);
     frustum_transform(&frustum, &inverse);
     int32_t vcount = shape.vertex_count, fcount = shape.face_count;
-    uint32_t *flags = vcount > 0 ? (uint32_t *)malloc((size_t)vcount * sizeof(uint32_t)) : NULL;
-    int32_t *map = vcount > 0 ? (int32_t *)malloc((size_t)vcount * sizeof(int32_t)) : NULL;
-    eng_vector_t *inside = vcount > 0 ? (eng_vector_t *)malloc((size_t)vcount * sizeof(eng_vector_t)) : NULL;
-    uint16_t *inside_faces = fcount > 0 ? (uint16_t *)malloc((size_t)fcount * 3u * sizeof(uint16_t)) : NULL;
-    eng_vector_t *clipped = fcount > 0 ? (eng_vector_t *)malloc((size_t)fcount * 9u * sizeof(eng_vector_t)) : NULL;
-    int32_t *sizes = fcount > 0 ? (int32_t *)malloc((size_t)fcount * sizeof(int32_t)) : NULL;
+    uint32_t *flags = vcount > 0 ? (uint32_t *)eng_storage_calloc(engine->host_allocator, (size_t)vcount, sizeof(uint32_t)) : NULL;
+    int32_t *map = vcount > 0 ? (int32_t *)eng_storage_calloc(engine->host_allocator, (size_t)vcount, sizeof(int32_t)) : NULL;
+    eng_vector_t *inside = vcount > 0 ? (eng_vector_t *)eng_storage_calloc(engine->host_allocator, (size_t)vcount, sizeof(eng_vector_t)) : NULL;
+    uint16_t *inside_faces = fcount > 0 ? (uint16_t *)eng_storage_calloc(engine->host_allocator, (size_t)fcount * 3u, sizeof(uint16_t)) : NULL;
+    eng_vector_t *clipped = fcount > 0 ? (eng_vector_t *)eng_storage_calloc(engine->host_allocator, (size_t)fcount * 9u, sizeof(eng_vector_t)) : NULL;
+    int32_t *sizes = fcount > 0 ? (int32_t *)eng_storage_calloc(engine->host_allocator, (size_t)fcount, sizeof(int32_t)) : NULL;
     if (vcount <= 0 || fcount <= 0 || flags == NULL || map == NULL || inside == NULL || inside_faces == NULL ||
         clipped == NULL || sizes == NULL) {
-        free(flags), free(map), free(inside), free(inside_faces), free(clipped), free(sizes);
+        eng_storage_free(engine->host_allocator, flags);
+        eng_storage_free(engine->host_allocator, map);
+        eng_storage_free(engine->host_allocator, inside);
+        eng_storage_free(engine->host_allocator, inside_faces);
+        eng_storage_free(engine->host_allocator, clipped);
+        eng_storage_free(engine->host_allocator, sizes);
         return;
     }
     for (int32_t v = 0; v < vcount; v++) {
@@ -262,9 +267,9 @@ void nmo_engine_block_create_projected_decal(nmo_engine_block_t *b)
     }
     /* the vertices in the world, then welded (the same position is one vertex) */
     int32_t total = inside_count + clipped_vertices, faces = inside_index / 3 + clipped_faces;
-    eng_vector_t *world = total > 0 ? (eng_vector_t *)malloc((size_t)total * sizeof(eng_vector_t)) : NULL;
-    uint16_t *indices = faces > 0 ? (uint16_t *)malloc((size_t)faces * 3u * sizeof(uint16_t)) : NULL;
-    int32_t *weld = total > 0 ? (int32_t *)malloc((size_t)total * sizeof(int32_t)) : NULL;
+    eng_vector_t *world = total > 0 ? (eng_vector_t *)eng_storage_calloc(engine->host_allocator, (size_t)total, sizeof(eng_vector_t)) : NULL;
+    uint16_t *indices = faces > 0 ? (uint16_t *)eng_storage_calloc(engine->host_allocator, (size_t)faces * 3u, sizeof(uint16_t)) : NULL;
+    int32_t *weld = total > 0 ? (int32_t *)eng_storage_calloc(engine->host_allocator, (size_t)total, sizeof(int32_t)) : NULL;
     const eng_matrix_t *placed = &eng_entity_at(engine, index)->world;
     for (int32_t v = 0; world != NULL && v < total; v++) {
         const eng_vector_t *p = v < inside_count ? &inside[v] : &clipped[v - inside_count];
@@ -300,14 +305,23 @@ void nmo_engine_block_create_projected_decal(nmo_engine_block_t *b)
     for (int32_t i = 0; indices != NULL && weld != NULL && i < faces * 3; i++) {
         indices[i] = (uint16_t)weld[indices[i]];
     }
-    free(flags), free(map), free(inside), free(inside_faces), free(clipped), free(sizes), free(weld);
+    eng_storage_free(engine->host_allocator, flags);
+    eng_storage_free(engine->host_allocator, map);
+    eng_storage_free(engine->host_allocator, inside);
+    eng_storage_free(engine->host_allocator, inside_faces);
+    eng_storage_free(engine->host_allocator, clipped);
+    eng_storage_free(engine->host_allocator, sizes);
+    eng_storage_free(engine->host_allocator, weld);
     if ((total > 0 && world == NULL) || (faces > 0 && indices == NULL)) {
-        free(world), free(indices);
+        eng_storage_free(engine->host_allocator, world);
+        eng_storage_free(engine->host_allocator, indices);
         return;
     }
     const char *name = nmo_engine_object_name(engine, target);
     size_t length = name != NULL ? strlen(name) : 0;
-    char *decal_name = (char *)malloc(length + sizeof("_DecalMesh"));
+    char *decal_name = length <= SIZE_MAX - sizeof("_DecalMesh")
+        ? (char *)eng_storage_alloc(engine->host_allocator, length + sizeof("_DecalMesh"))
+        : NULL;
     nmo_object_id_t decal = 0, decal_mesh = 0;
     nmo_mesh_state_t *made = NULL;
     if (decal_name != NULL) {
@@ -317,9 +331,10 @@ void nmo_engine_block_create_projected_decal(nmo_engine_block_t *b)
         memcpy(decal_name + length, "_DecalMesh", sizeof("_DecalMesh"));
         decal_mesh = decal != 0 ? eng_create_mesh(engine, decal_name, welded, faces, &made) : 0;
     }
-    free(decal_name);
+    eng_storage_free(engine->host_allocator, decal_name);
     if (decal == 0 || decal_mesh == 0 || made == NULL) {
-        free(world), free(indices);
+        eng_storage_free(engine->host_allocator, world);
+        eng_storage_free(engine->host_allocator, indices);
         return;
     }
     if (get_local_int(b, 0, 1) != 0) {
@@ -341,7 +356,8 @@ void nmo_engine_block_create_projected_decal(nmo_engine_block_t *b)
     if (faces > 0) {
         memcpy(made->face_vertex_indices, indices, (size_t)faces * 3u * sizeof(uint16_t));
     }
-    free(world), free(indices);
+    eng_storage_free(engine->host_allocator, world);
+    eng_storage_free(engine->host_allocator, indices);
     if (make_uvs && welded > 0) {
         eng_matrix_t total_matrix;
         if (eng_camera_view_projection(engine, camera_id, &total_matrix, NULL)) {
@@ -357,13 +373,13 @@ void nmo_engine_block_create_projected_decal(nmo_engine_block_t *b)
         }
     }
     /* BuildNormals, then each vertex pushed Offset along its normal */
-    nmo_vector_t *normals = welded > 0 ? (nmo_vector_t *)malloc((size_t)welded * sizeof(nmo_vector_t)) : NULL;
+    nmo_vector_t *normals = welded > 0 ? (nmo_vector_t *)eng_storage_calloc(engine->host_allocator, (size_t)welded, sizeof(nmo_vector_t)) : NULL;
     if (normals != NULL && nmo_mesh_build_vertex_normals(made, normals) == NMO_OK) {
         for (int32_t v = 0; v < welded; v++) {
             made->vertices[v].normal = normals[v];
         }
     }
-    free(normals);
+    eng_storage_free(engine->host_allocator, normals);
     for (int32_t f = 0; f < faces; f++) {
         const uint16_t *k = &made->face_vertex_indices[3 * f];
         eng_vector_t a = {made->vertices[k[0]].position.x, made->vertices[k[0]].position.y, made->vertices[k[0]].position.z};

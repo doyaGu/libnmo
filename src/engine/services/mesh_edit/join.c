@@ -3,7 +3,6 @@
 #include "mesh_edit.h"
 #include "engine/sdk/nmo_engine_mesh_edit.h"
 
-#include <stdlib.h>
 #include <string.h>
 
 /* A vertex of the owner's mesh takes vertex `iv` of joined object `ie` (-1: none) */
@@ -26,9 +25,16 @@ void nmo_engine_mesh_follow_vertices(nmo_engine_t *engine, nmo_object_id_t entit
     size_t objects = joined != NULL ? joined_size / sizeof(nmo_object_id_t) : 0;
     eng_matrix_t inverse;
     eng_matrix_inverse(&inverse, &eng_entity_at(engine, index)->world);
-    eng_matrix_t *into = objects > 0 ? (eng_matrix_t *)malloc(objects * sizeof(eng_matrix_t)) : NULL;
+    eng_matrix_t *into =
+        objects > 0 && objects <= SIZE_MAX / sizeof(eng_matrix_t)
+            ? (eng_matrix_t *)eng_storage_alloc(engine->host_allocator,
+                                                objects * sizeof(eng_matrix_t))
+            : NULL;
     nmo_object_id_t *meshes =
-        objects > 0 ? (nmo_object_id_t *)calloc(objects, sizeof(nmo_object_id_t)) : NULL;
+        objects > 0
+            ? (nmo_object_id_t *)eng_storage_calloc(engine->host_allocator, objects,
+                                                    sizeof(nmo_object_id_t))
+            : NULL;
     for (size_t c = 0; into != NULL && meshes != NULL && c < objects; c++) {
         nmo_object_id_t object = 0;
         memcpy(&object, (const uint8_t *)joined + c * sizeof(object), sizeof(object));
@@ -63,8 +69,8 @@ void nmo_engine_mesh_follow_vertices(nmo_engine_t *engine, nmo_object_id_t entit
         copy->vertices[i].position = at;
         copy->vertices[i].normal = (nmo_vector_t){tip.x, tip.y, tip.z};
     }
-    free(into);
-    free(meshes);
+    eng_storage_free(engine->host_allocator, into);
+    eng_storage_free(engine->host_allocator, meshes);
     eng_mesh_build_face_normals(engine, copy);
     eng_mesh_vertices_moved(engine, copy, false);
     eng_entity_set_user_box(engine, index, NULL, NULL, false); /* the box the block may have set */
@@ -82,9 +88,13 @@ void *nmo_engine_mesh_match_vertices(nmo_engine_t *engine, nmo_object_id_t owner
         return NULL;
     }
     eng_vector_t *positions =
-        total > 0 && total <= SIZE_MAX / sizeof(*positions) ? malloc(total * sizeof(*positions)) : NULL;
+        total > 0 && total <= SIZE_MAX / sizeof(*positions)
+            ? (eng_vector_t *)eng_storage_alloc(engine->host_allocator, total * sizeof(*positions))
+            : NULL;
     mm_correspondence_t *of =
-        total > 0 && total <= SIZE_MAX / sizeof(*of) ? malloc(total * sizeof(*of)) : NULL;
+        total > 0 && total <= SIZE_MAX / sizeof(*of)
+            ? (mm_correspondence_t *)eng_storage_alloc(engine->host_allocator, total * sizeof(*of))
+            : NULL;
     size_t at = 0;
     for (size_t o = 0; positions != NULL && of != NULL && o < count; o++) {
         uint32_t vertices = 0;
@@ -102,16 +112,18 @@ void *nmo_engine_mesh_match_vertices(nmo_engine_t *engine, nmo_object_id_t owner
     nmo_object_id_t mesh = nmo_engine_entity_mesh_id(engine, owner);
     uint32_t mine = 0;
     const nmo_vertex_t *own = eng_mesh_edit_vertices(engine, mesh, &mine);
-    mm_correspondence_t *table = own != NULL && mine > 0 && has_owner
-                                     ? (mm_correspondence_t *)malloc(mine * sizeof(mm_correspondence_t))
-                                     : NULL;
+    mm_correspondence_t *table =
+        own != NULL && mine > 0 && has_owner
+            ? (mm_correspondence_t *)eng_storage_alloc(engine->host_allocator,
+                                                       mine * sizeof(mm_correspondence_t))
+            : NULL;
     float threshold = read_threshold(user);
     int32_t owner_index =
         has_owner && nmo_engine_entity_resolve(engine, handle) != 0 ? eng_entity_index(engine, owner) : -1;
     uint32_t current_count;
     own = eng_mesh_edit_vertices(engine, mesh, &current_count);
     if (owner_index < 0 || own == NULL || current_count != mine) {
-        free(table);
+        eng_storage_free(engine->host_allocator, table);
         table = NULL;
     }
     threshold *= threshold;
@@ -129,8 +141,8 @@ void *nmo_engine_mesh_match_vertices(nmo_engine_t *engine, nmo_object_id_t owner
             }
         }
     }
-    free(positions);
-    free(of);
+    eng_storage_free(engine->host_allocator, positions);
+    eng_storage_free(engine->host_allocator, of);
     if (table != NULL && bytes != NULL) {
         *bytes = (size_t)mine * sizeof(*table);
     }

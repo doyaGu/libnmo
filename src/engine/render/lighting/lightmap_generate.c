@@ -11,24 +11,26 @@
 
 static void builder_free(lm_builder_t *b)
 {
+    nmo_allocator_t *allocator = b->allocator;
     lm_poly_t **all = NMO_ARRAY_DATA(lm_poly_t *, &b->all);
     for (size_t i = 0; i < b->all.count; i++) {
         lm_poly_t *p = all[i];
         nmo_array_dispose(&p->faces);
         nmo_array_dispose(&p->vertices);
         nmo_array_dispose(&p->edges);
-        free(p);
+        eng_storage_free(allocator, p);
     }
     nmo_array_dispose(&b->all);
     nmo_array_dispose(&b->polys);
-    free(b->edges), free(b->slots);
-    free(b);
+    eng_storage_free(allocator, b->edges);
+    eng_storage_free(allocator, b->slots);
+    eng_storage_free(allocator, b);
 }
 
-static bool push_int(nmo_array_t *v, int32_t value)
+static bool push_int(nmo_allocator_t *allocator, nmo_array_t *v, int32_t value)
 {
     int32_t *slot = NULL;
-    if (!NMO_ARRAY_PUSH(v, NULL, slot)) {
+    if (!NMO_ARRAY_PUSH(v, allocator, slot)) {
         return false;
     }
     *slot = value;
@@ -45,10 +47,10 @@ static bool contains_int(const int32_t *data, size_t count, int32_t value)
     return false;
 }
 
-static bool push_edge(lm_poly_t *p, lm_edge_t *e)
+static bool push_edge(nmo_allocator_t *allocator, lm_poly_t *p, lm_edge_t *e)
 {
     lm_edge_t **slot = NULL;
-    if (!NMO_ARRAY_PUSH(&p->edges, NULL, slot)) {
+    if (!NMO_ARRAY_PUSH(&p->edges, allocator, slot)) {
         return false;
     }
     *slot = e;
@@ -84,19 +86,21 @@ static void edge_take(lm_edge_t *e, lm_poly_t *p)
 }
 
 /* The constructor: a polyhedron a face, and the edges between them */
-static lm_builder_t *builder_create(const nmo_engine_mesh_t *mesh, const eng_vector_t *face_normals)
+static lm_builder_t *builder_create(nmo_allocator_t *allocator, const nmo_engine_mesh_t *mesh,
+                                    const eng_vector_t *face_normals)
 {
-    lm_builder_t *b = (lm_builder_t *)calloc(1, sizeof(lm_builder_t));
+    lm_builder_t *b = (lm_builder_t *)eng_storage_calloc(allocator, 1, sizeof(lm_builder_t));
     int32_t fcount = mesh->face_count;
     uint32_t slots = 16u;
     while (slots < (uint32_t)fcount * 6u) {
         slots *= 2u;
     }
     if (b != NULL) {
+        b->allocator = allocator;
         b->mesh = mesh;
         b->face_normals = face_normals;
-        b->edges = (lm_edge_t *)calloc((size_t)fcount * 3u + 1u, sizeof(lm_edge_t));
-        b->slots = (int32_t *)malloc(slots * sizeof(int32_t));
+        b->edges = (lm_edge_t *)eng_storage_calloc(allocator, (size_t)fcount * 3u + 1u, sizeof(lm_edge_t));
+        b->slots = (int32_t *)eng_storage_calloc(allocator, slots, sizeof(int32_t));
         b->slot_mask = slots - 1u;
     }
     if (b == NULL || b->edges == NULL || b->slots == NULL) {
@@ -107,15 +111,15 @@ static lm_builder_t *builder_create(const nmo_engine_mesh_t *mesh, const eng_vec
     }
     memset(b->slots, 0xFF, slots * sizeof(int32_t));
     for (int32_t i = 0; i < fcount; i++) {
-        lm_poly_t *p = (lm_poly_t *)calloc(1, sizeof(lm_poly_t));
+        lm_poly_t *p = (lm_poly_t *)eng_storage_calloc(allocator, 1, sizeof(lm_poly_t));
         lm_poly_t **slot = NULL, **all = NULL;
-        if (p == NULL || !NMO_ARRAY_PUSH(&b->all, NULL, all)) {
-            free(p);
+        if (p == NULL || !NMO_ARRAY_PUSH(&b->all, allocator, all)) {
+            eng_storage_free(allocator, p);
             builder_free(b);
             return NULL;
         }
         *all = p;
-        if (!NMO_ARRAY_PUSH(&b->polys, NULL, slot)) {
+        if (!NMO_ARRAY_PUSH(&b->polys, allocator, slot)) {
             builder_free(b);
             return NULL;
         }
@@ -135,7 +139,7 @@ static lm_builder_t *builder_create(const nmo_engine_mesh_t *mesh, const eng_vec
                 }
             }
         }
-        push_int(&p->faces, i);
+        push_int(allocator, &p->faces, i);
         int32_t x = k[0], y = k[1], z = k[2], lo, mid, hi;
         lo = x < y ? (x < z ? x : z) : (y < z ? y : z);
         hi = x > y ? (x > z ? x : z) : (y > z ? y : z);
@@ -147,14 +151,14 @@ static lm_builder_t *builder_create(const nmo_engine_mesh_t *mesh, const eng_vec
                 break;
             }
         }
-        push_int(&p->vertices, lo);
-        push_int(&p->vertices, mid);
-        push_int(&p->vertices, hi);
+        push_int(allocator, &p->vertices, lo);
+        push_int(allocator, &p->vertices, mid);
+        push_int(allocator, &p->vertices, hi);
         const int32_t pairs[3][2] = {{lo, mid}, {lo, hi}, {mid, hi}};
         for (int e = 0; e < 3; e++) {
             lm_edge_t *edge = builder_edge(b, pairs[e][0], pairs[e][1]);
             edge_take(edge, p);
-            push_edge(p, edge);
+            push_edge(allocator, p, edge);
         }
     }
     return b;
@@ -178,7 +182,7 @@ static void poly_remove(lm_builder_t *b, lm_poly_t *p)
 static void rsimplify(lm_builder_t *b, lm_poly_t *ref, lm_edge_t *from, lm_poly_t *p)
 {
     for (size_t i = 0; i < p->faces.count; i++) {
-        push_int(&ref->faces, NMO_ARRAY_DATA(int32_t, &p->faces)[i]);
+        push_int(b->allocator, &ref->faces, NMO_ARRAY_DATA(int32_t, &p->faces)[i]);
     }
     for (int a = 0; a < 3; a++) {
         if (v_get(p->max, a) > v_get(ref->max, a)) {
@@ -201,15 +205,15 @@ static void rsimplify(lm_builder_t *b, lm_poly_t *ref, lm_edge_t *from, lm_poly_
             continue; /* where we came from */
         }
         if (!contains_int(ref->vertices.data, ref->vertices.count, e->a)) {
-            push_int(&ref->vertices, e->a);
+            push_int(b->allocator, &ref->vertices, e->a);
         }
         if (!contains_int(ref->vertices.data, ref->vertices.count, e->b)) {
-            push_int(&ref->vertices, e->b);
+            push_int(b->allocator, &ref->vertices, e->b);
         }
         int side = ref == e->p[0] ? 1 : 0;
         lm_poly_t *next = e->p[side];
         if (next == NULL) {
-            push_edge(ref, e); /* a frontier */
+            push_edge(b->allocator, ref, e); /* a frontier */
             continue;
         }
         if (next != ref && poly_dot(next, ref) >= b->threshold) {
@@ -230,20 +234,20 @@ static bool builder_simplify(lm_builder_t *b, float threshold)
     b->threshold = threshold;
     nmo_array_t /* lm_poly_t * */ kept = {0};
     nmo_array_t /* lm_edge_t * */ temp = {0};
-    if (!NMO_ARRAY_RESERVE(lm_edge_t *, &temp, 0u, NULL)) {
+    if (!NMO_ARRAY_RESERVE(lm_edge_t *, &temp, 0u, b->allocator)) {
         return false;
     }
     while (b->polys.count > 0) {
         lm_poly_t *ref = NMO_ARRAY_DATA(lm_poly_t *, &b->polys)[--b->polys.count];
         lm_poly_t **slot = NULL;
-        if (!NMO_ARRAY_PUSH(&kept, NULL, slot)) {
+        if (!NMO_ARRAY_PUSH(&kept, b->allocator, slot)) {
             nmo_array_dispose(&kept);
             nmo_array_dispose(&temp);
             return false;
         }
         *slot = ref;
         /* tempedges.Swap(reference->m_Edges) */
-        if (!NMO_ARRAY_RESERVE(lm_edge_t *, &ref->edges, 0u, NULL)) {
+        if (!NMO_ARRAY_RESERVE(lm_edge_t *, &ref->edges, 0u, b->allocator)) {
             nmo_array_dispose(&kept);
             nmo_array_dispose(&temp);
             return false;
@@ -256,7 +260,7 @@ static bool builder_simplify(lm_builder_t *b, float threshold)
             int side = ref == e->p[0] ? 1 : 0;
             lm_poly_t *next = e->p[side];
             if (next == NULL) {
-                push_edge(ref, e); /* a frontier */
+                push_edge(b->allocator, ref, e); /* a frontier */
                 continue;
             }
             if (next != ref && poly_dot(next, ref) >= threshold) {
@@ -754,14 +758,9 @@ static int texture_sort(const lm_map_t *a, const lm_map_t *b, nmo_engine_t *e)
     return ((w2 << 8) + h2) - ((w1 << 8) + h1);
 }
 
-char *eng_lm_name(const char *format, const char *name, int32_t number)
+char *eng_lm_name(nmo_allocator_t *allocator, const char *format, const char *name, int32_t number)
 {
-    int length = snprintf(NULL, 0, format, name != NULL ? name : "(null)", number);
-    char *text = length >= 0 ? (char *)malloc((size_t)length + 1u) : NULL;
-    if (text != NULL) {
-        snprintf(text, (size_t)length + 1u, format, name != NULL ? name : "(null)", number);
-    }
-    return text;
+    return nmo_alloc_printf(allocator, format, name != NULL ? name : "(null)", number);
 }
 
 /* LightmapGenerator::PackTextures: the object's textures copied into one, from the larger ones,
@@ -783,24 +782,24 @@ static void pack_textures(nmo_engine_t *engine, lm_object_t *object)
         approximate *= 2;
     }
     int32_t fw = approximate > max_width ? approximate : max_width;
-    char *name = eng_lm_name("LightMap %s", nmo_engine_object_name(engine, object->object), 0);
+    char *name = eng_lm_name(engine->host_allocator, "LightMap %s", nmo_engine_object_name(engine, object->object), 0);
     nmo_object_id_t final_texture = name != NULL ? eng_create_object(engine, NMO_CID_TEXTURE, name) : 0;
-    free(name);
+    eng_storage_free(engine->host_allocator, name);
     lm_map_t *final_map = eng_storage_calloc(engine->world_allocator, 1, sizeof(lm_map_t));
-    uint32_t *dest = (uint32_t *)calloc((size_t)fw * (size_t)fw, sizeof(uint32_t));
+    uint32_t *dest = (uint32_t *)eng_storage_calloc(engine->host_allocator, (size_t)fw * (size_t)fw, sizeof(uint32_t));
     if (final_texture == 0 || final_map == NULL || dest == NULL || !eng_lm_texture_create(engine, final_texture, fw, fw)) {
         eng_storage_free(engine->world_allocator, final_map);
-        free(dest);
+        eng_storage_free(engine->host_allocator, dest);
         return;
     }
     final_map->texture = final_texture;
     lm_qsort(object->maps.data, object->maps.count, texture_sort, engine);
     nmo_array_t /* float */ free_positions = {0}; /* x, y pairs */
     float *fp_slot = NULL;
-    if (NMO_ARRAY_PUSH(&free_positions, NULL, fp_slot)) {
+    if (NMO_ARRAY_PUSH(&free_positions, engine->host_allocator, fp_slot)) {
         *fp_slot = 0.0f;
     }
-    if (NMO_ARRAY_PUSH(&free_positions, NULL, fp_slot)) {
+    if (NMO_ARRAY_PUSH(&free_positions, engine->host_allocator, fp_slot)) {
         *fp_slot = 0.0f;
     }
     int32_t last_x = 0, last_y = 0;
@@ -811,14 +810,14 @@ static void pack_textures(nmo_engine_t *engine, lm_object_t *object)
         int32_t w = 0, h = 0;
         uint32_t *src = eng_lm_lock(engine, map->texture, &w, &h);
         if (free_positions.count < 2) {
-            free(src);
+            eng_storage_free(engine->host_allocator, src);
             break;
         }
         float *fps = NMO_ARRAY_DATA(float, &free_positions);
         float fx = fps[free_positions.count - 2], fy = fps[free_positions.count - 1];
         free_positions.count -= 2;
         if (fx + (float)w > (float)fw || fy + (float)h > (float)fw) {
-            free(src);
+            eng_storage_free(engine->host_allocator, src);
             continue; /* the next free position for the same texture */
         }
         last_x = (int32_t)fx + w > last_x ? (int32_t)fx + w : last_x;
@@ -827,7 +826,7 @@ static void pack_textures(nmo_engine_t *engine, lm_object_t *object)
             memcpy(dest + (size_t)fw * (size_t)((int32_t)fy + i) + (int32_t)fx, src + (size_t)w * (size_t)i,
                    (size_t)w * sizeof(uint32_t));
         }
-        free(src);
+        eng_storage_free(engine->host_allocator, src);
         size_t offset = final_map->vertices.count;
         uint16_t *map_indices = NMO_ARRAY_DATA(uint16_t, &map->indices);
         for (size_t i = 0; i < map->indices.count; i++) {
@@ -862,26 +861,26 @@ static void pack_textures(nmo_engine_t *engine, lm_object_t *object)
             max_x = (int32_t)fps[i] < max_x ? (int32_t)fps[i] : max_x;
         }
         if (nx < (float)fw && nx < (float)max_x) {
-            if (NMO_ARRAY_PUSH(&free_positions, NULL, fp_slot)) *fp_slot = nx;
-            if (NMO_ARRAY_PUSH(&free_positions, NULL, fp_slot)) *fp_slot = ny;
+            if (NMO_ARRAY_PUSH(&free_positions, engine->host_allocator, fp_slot)) *fp_slot = nx;
+            if (NMO_ARRAY_PUSH(&free_positions, engine->host_allocator, fp_slot)) *fp_slot = ny;
         }
         nx = (float)(int32_t)fx;
         ny = (float)((int32_t)fy + h);
         if (ny < (float)fw) {
-            if (NMO_ARRAY_PUSH(&free_positions, NULL, fp_slot)) *fp_slot = nx;
-            if (NMO_ARRAY_PUSH(&free_positions, NULL, fp_slot)) *fp_slot = ny;
+            if (NMO_ARRAY_PUSH(&free_positions, engine->host_allocator, fp_slot)) *fp_slot = nx;
+            if (NMO_ARRAY_PUSH(&free_positions, engine->host_allocator, fp_slot)) *fp_slot = ny;
         }
         it++;
     }
     nmo_array_dispose(&free_positions);
     int32_t new_width = lm_power2(last_x), width = fw;
     if (new_width < fw) {
-        uint32_t *data = (uint32_t *)malloc((size_t)new_width * (size_t)fw * sizeof(uint32_t));
+        uint32_t *data = (uint32_t *)eng_storage_calloc(engine->host_allocator, (size_t)new_width * (size_t)fw, sizeof(uint32_t));
         for (int32_t i = 0; data != NULL && i < fw; i++) {
             memcpy(data + (size_t)new_width * i, dest + (size_t)fw * i, (size_t)new_width * sizeof(uint32_t));
         }
         if (data != NULL) {
-            free(dest);
+            eng_storage_free(engine->host_allocator, dest);
             dest = data;
             width = new_width;
             float factor = (float)fw / (float)new_width;
@@ -906,7 +905,7 @@ static void pack_textures(nmo_engine_t *engine, lm_object_t *object)
         }
         eng_lm_unlock(engine, final_texture, img);
     }
-    free(dest);
+    eng_storage_free(engine->host_allocator, dest);
     /* the packed ones destroyed; the ones left over kept apart */
     nmo_array_t /* lm_map_t * */ maps = {0};
     if (!NMO_ARRAY_RESERVE(lm_map_t *, &maps, 0u, engine->world_allocator)) {
@@ -936,9 +935,9 @@ static void pack_textures(nmo_engine_t *engine, lm_object_t *object)
 }
 
 /* The face normals CKMesh builds (BuildFaceNormals) */
-static eng_vector_t *face_normals_of(const nmo_engine_mesh_t *shape)
+static eng_vector_t *face_normals_of(nmo_allocator_t *allocator, const nmo_engine_mesh_t *shape)
 {
-    eng_vector_t *normals = (eng_vector_t *)calloc((size_t)shape->face_count + 1u, sizeof(eng_vector_t));
+    eng_vector_t *normals = (eng_vector_t *)eng_storage_calloc(allocator, (size_t)shape->face_count + 1u, sizeof(eng_vector_t));
     for (int32_t f = 0; normals != NULL && f < shape->face_count; f++) {
         const uint16_t *k = &shape->indices[3 * f];
         eng_vector_t a = v_of(&shape->vertices[k[0]].position);
@@ -1070,9 +1069,9 @@ static void generate_polygon(nmo_engine_t *engine, lightmap_t *lm, lm_object_t *
     int32_t th = lm_power2((int32_t)(int64_t)(v_get(size, y) * density));
     th = th < 4 ? 4 : th;
     float inv_w = 1.0f / (float)tw, inv_h = 1.0f / (float)th;
-    char *name = eng_lm_name("%s - face %d", nmo_engine_object_name(engine, lm->entity), pi);
+    char *name = eng_lm_name(engine->host_allocator, "%s - face %d", nmo_engine_object_name(engine, lm->entity), pi);
     nmo_object_id_t texture = name != NULL ? eng_create_object(engine, NMO_CID_TEXTURE, name) : 0;
-    free(name);
+    eng_storage_free(engine->host_allocator, name);
     lm_map_t *map = eng_lm_object_add_map(engine, object);
     if (map == NULL) {
         return;
@@ -1211,19 +1210,19 @@ void eng_lm_generate(nmo_engine_t *engine, lightmap_t *lm, float density, float 
         }
         *slot = object;
         object->object = id;
-        eng_vector_t *normals = face_normals_of(&lm->shape);
-        lm->builder = normals != NULL ? builder_create(&lm->shape, normals) : NULL;
+        eng_vector_t *normals = face_normals_of(engine->host_allocator, &lm->shape);
+        lm->builder = normals != NULL ? builder_create(engine->host_allocator, &lm->shape, normals) : NULL;
         if (lm->builder == NULL || !builder_simplify(lm->builder, threshold)) {
-            char *line = eng_lm_name("Lightmap does not support object : %s", nmo_engine_object_name(engine, id), 0);
+            char *line = eng_lm_name(engine->host_allocator, "Lightmap does not support object : %s", nmo_engine_object_name(engine, id), 0);
             if (line != NULL) {
                 eng_console(engine, line, false);
             }
-            free(line);
+            eng_storage_free(engine->host_allocator, line);
             if (lm->builder != NULL) {
                 builder_free(lm->builder);
             }
             lm->builder = NULL;
-            free(normals);
+            eng_storage_free(engine->host_allocator, normals);
             continue;
         }
         for (int32_t p = 0; p < (int32_t)lm->builder->polys.count; p++) {
@@ -1234,6 +1233,6 @@ void eng_lm_generate(nmo_engine_t *engine, lightmap_t *lm, float density, float 
         pack_textures(engine, object);
         builder_free(lm->builder);
         lm->builder = NULL;
-        free(normals);
+        eng_storage_free(engine->host_allocator, normals);
     }
 }

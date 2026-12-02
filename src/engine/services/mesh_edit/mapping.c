@@ -12,7 +12,6 @@
 #include "type/nmo_object_guids.h"
 
 #include <math.h>
-#include <stdlib.h>
 #include <string.h>
 
 typedef struct uv_stream {
@@ -223,7 +222,10 @@ static void map_planar_uv(nmo_engine_t *engine, eng_mesh_handle_t *copy, const u
     bool exclude = channel >= 0 && limit && channel_material != 0 &&
                    nmo_engine_material(engine, channel_material, &clamp) &&
                    clamp.address_mode == VXTEXTURE_ADDRESSCLAMP;
-    uint32_t *clips = exclude ? (uint32_t *)calloc((size_t)stream->count, sizeof(uint32_t)) : NULL;
+    uint32_t *clips =
+        exclude && stream->count > 0
+            ? (uint32_t *)eng_storage_calloc(engine->host_allocator, (size_t)stream->count, sizeof(uint32_t))
+            : NULL;
     for (int32_t v = 0; v < stream->count; v++) {
         const nmo_vector_t *position = &copy->vertices[v].position;
         eng_vector_t p, local = {position->x, position->y, position->z};
@@ -260,7 +262,7 @@ static void map_planar_uv(nmo_engine_t *engine, eng_mesh_handle_t *copy, const u
                 (uint16_t)(!outside && facing ? faces[f].channel_mask | bit : faces[f].channel_mask & ~bit);
         }
     }
-    free(clips);
+    eng_storage_free(engine->host_allocator, clips);
 }
 
 void nmo_engine_mesh_map_uv(nmo_engine_t *engine, nmo_object_id_t mesh, int32_t channel,

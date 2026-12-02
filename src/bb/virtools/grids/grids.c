@@ -2,9 +2,8 @@
 
 #include "grids.h"
 #include "engine/sdk/nmo_engine_grid.h"
+#include "engine/sdk/nmo_engine_manager_sdk.h"
 #include "object/nmo_object_enum_defs.h"
-
-#include <stdlib.h>
 
 static int32_t clamp_value(int32_t value)
 {
@@ -182,7 +181,7 @@ static int bb_layer_slider(nmo_engine_block_t *b)
     nmo_object_id_t *grids;
     size_t grid_count = nmo_engine_grid_scene_ids(engine, &grids);
     if (grid_count == 0) {
-        free(grids);
+        nmo_free(nmo_engine_host_allocator(engine), grids);
         bb_activate_output(b, 1);
         return NMO_ENGINE_BR_OK;
     }
@@ -196,7 +195,7 @@ static int bb_layer_slider(nmo_engine_block_t *b)
     nmo_vector_t reaction;
     bool contact = nmo_engine_grid_slide(engine, handle, grids, grid_count, &settings, slide_layer,
                                          slide_contact, b, &reaction);
-    free(grids);
+    nmo_free(nmo_engine_host_allocator(engine), grids);
     if (settings.accuracy > 0 && nmo_engine_entity_resolve(engine, handle) != 0 &&
         nmo_engine_block_entity_position(b, target, 0, position) == NMO_OK) {
         nmo_engine_block_set_local_value(b, SLIDER_OLD_POSITION, position, sizeof(position));

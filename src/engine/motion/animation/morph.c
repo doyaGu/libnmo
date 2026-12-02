@@ -227,8 +227,9 @@ static morph_result_t morph_merge(const nmo_engine_t *engine, const eng_animatio
         return failed;
     }
     if (count > a) return failed;
-    /* calloc refuses a count whose two buffers overflow size_t */
-    morph_vertex_t *buffers = calloc(count, 2 * sizeof(*buffers));
+    /* eng_storage_calloc refuses a count whose two buffers overflow size_t */
+    morph_vertex_t *buffers =
+        (morph_vertex_t *)eng_storage_calloc(engine->host_allocator, count, 2u * sizeof(*buffers));
     if (buffers == NULL) return failed;
     morph_vertex_t *left = buffers, *right = buffers + count;
     memcpy(left, out, (size_t)count * sizeof(*out));
@@ -248,7 +249,7 @@ static morph_result_t morph_merge(const nmo_engine_t *engine, const eng_animatio
         if (ra.normals && rb.normals) out[v].normal = morph_slerp(left[v].normal, right[v].normal, (int)coefficient);
         else if (ra.normals || rb.normals) out[v].normal = ra.normals ? left[v].normal : right[v].normal;
     }
-    free(buffers);
+    eng_storage_free(engine->host_allocator, buffers);
     return result;
 }
 
@@ -340,7 +341,8 @@ nmo_status_t eng_animation_transition_morph(nmo_engine_t *engine, nmo_object_id_
     uint32_t in_count = morph_count(engine,&a,NULL,&work);
     if (in_count != 0 && in_count != count) { morph_retain(previous,result); return NMO_OK; }
     if ((uint64_t)count*32+20 > UINT32_MAX) return NMO_ERR_NOMEM;
-    morph_vertex_t *samples = calloc((size_t)count*2,sizeof(*samples));
+    morph_vertex_t *samples =
+        (morph_vertex_t *)eng_storage_calloc(engine->host_allocator, (size_t)count * 2u, sizeof(*samples));
     if (samples == NULL) return NMO_ERR_NOMEM;
     morph_vertex_t *first = samples, *last = samples+count;
     work = ENG_ANIMATION_WORK_LIMIT;
@@ -354,7 +356,9 @@ nmo_status_t eng_animation_transition_morph(nmo_engine_t *engine, nmo_object_id_
         nmo_object_id_t mesh = target != NULL ? nmo_world_ref(engine->world,entity,&target->current_mesh) : 0;
         const nmo_mesh_state_t *original = morph_state(engine, mesh, NMO_CID_MESH);
         if (original == NULL || original->vertices == NULL || original->vertex_count > count) {
-            free(samples); morph_retain(previous,result); return NMO_OK;
+            eng_storage_free(engine->host_allocator, samples);
+            morph_retain(previous, result);
+            return NMO_OK;
         }
         const nmo_vertex_t *vertices = original->vertices; /* the world's, as blocks moved them */
         for (uint32_t v = 0; v < original->vertex_count; v++) {
@@ -363,11 +367,17 @@ nmo_status_t eng_animation_transition_morph(nmo_engine_t *engine, nmo_object_id_
         }
         ra = (morph_result_t){true,true,true};
     }
-    if (!ra.success || !rb.success) { free(samples); return NMO_ERR_VALIDATION_FAILED; }
+    if (!ra.success || !rb.success) {
+        eng_storage_free(engine->host_allocator, samples);
+        return NMO_ERR_VALIDATION_FAILED;
+    }
     bool normals = ra.normals && rb.normals;
     uint32_t bytes = 20+count*(normals ? 32u : 24u);
     uint8_t *data = nmo_arena_alloc(arena,bytes,_Alignof(uint32_t));
-    if (data == NULL) { free(samples); return NMO_ERR_NOMEM; }
+    if (data == NULL) {
+        eng_storage_free(engine->host_allocator, samples);
+        return NMO_ERR_NOMEM;
+    }
     uint32_t header[] = {2,count,normals};
     memcpy(data,header,sizeof(header));
     uint8_t *cursor = data+sizeof(header);
@@ -379,7 +389,7 @@ nmo_status_t eng_animation_transition_morph(nmo_engine_t *engine, nmo_object_id_
         if (normals) for (uint32_t v = 0; v < count; v++) { memcpy(cursor,&key[v].normal,4); cursor += 4; }
     }
     result->controllers[result->controller_count++] = (nmo_objanim_controller_t){NMO_OBJANIM_CONTROLLER_MORPH,0,bytes,data};
-    free(samples);
+    eng_storage_free(engine->host_allocator, samples);
     return NMO_OK;
 }
 
@@ -416,7 +426,8 @@ void eng_animation_morph(nmo_engine_t *engine, nmo_object_id_t animation,
     const nmo_mesh_state_t *original = (const nmo_mesh_state_t *)morph_state(engine, mesh, NMO_CID_MESH);
     if (original == NULL || original->vertices == NULL || original->vertex_count == 0 ||
         original->vertex_count > count) return;
-    morph_vertex_t *sample = malloc((size_t)original->vertex_count * sizeof(*sample));
+    morph_vertex_t *sample =
+        (morph_vertex_t *)eng_storage_calloc(engine->host_allocator, original->vertex_count, sizeof(*sample));
     if (sample == NULL) return;
     const nmo_vertex_t *vertices = original->vertices; /* the world's, as blocks moved them */
     for (uint32_t v = 0; v < original->vertex_count; v++) {
@@ -425,12 +436,22 @@ void eng_animation_morph(nmo_engine_t *engine, nmo_object_id_t animation,
     }
     work = ENG_ANIMATION_WORK_LIMIT;
     morph_result_t result = morph_evaluate(engine, &animation_source, frame, original->vertex_count, sample, NULL, &work);
-    if (!result.success || (!result.positions && !result.normals)) { free(sample); return; }
+    if (!result.success || (!result.positions && !result.normals)) {
+        eng_storage_free(engine->host_allocator, sample);
+        return;
+    }
     nmo_vector_t *rebuilt = result.positions && !result.normals
-        ? malloc((size_t)original->vertex_count * sizeof(*rebuilt)) : NULL;
-    if (result.positions && !result.normals && rebuilt == NULL) { free(sample); return; }
+        ? (nmo_vector_t *)eng_storage_calloc(engine->host_allocator, original->vertex_count, sizeof(*rebuilt)) : NULL;
+    if (result.positions && !result.normals && rebuilt == NULL) {
+        eng_storage_free(engine->host_allocator, sample);
+        return;
+    }
     eng_mesh_handle_t *copy = eng_mesh_handle(engine, mesh);
-    if (copy == NULL) { free(sample); free(rebuilt); return; }
+    if (copy == NULL) {
+        eng_storage_free(engine->host_allocator, sample);
+        eng_storage_free(engine->host_allocator, rebuilt);
+        return;
+    }
     for (uint32_t v = 0; v < original->vertex_count; v++) {
         if (result.positions) copy->vertices[v].position = sample[v].position;
         if (result.normals) copy->vertices[v].normal = morph_normal(sample[v].normal);
@@ -442,8 +463,8 @@ void eng_animation_morph(nmo_engine_t *engine, nmo_object_id_t animation,
             for (uint32_t v = 0; v < original->vertex_count; v++) copy->vertices[v].normal = rebuilt[v];
         }
     }
-    free(sample);
-    free(rebuilt);
+    eng_storage_free(engine->host_allocator, sample);
+    eng_storage_free(engine->host_allocator, rebuilt);
     if (result.positions) morph_bounds(engine, copy, original->vertex_count);
     copy->version = eng_mesh_next_version(engine);
 }
