@@ -151,6 +151,15 @@ def verify_cli(package_root: Path, sample: Path | None, forbidden_imports: list[
                 raise PackageError(f"{exe.name} imports {name}")
 
 
+def find_consumer_exe(consumer_dir: Path, base_name: str) -> Path:
+    name = f"{base_name}.exe" if os.name == "nt" else base_name
+    candidates = [consumer_dir / name, consumer_dir / "Release" / name]
+    exe = next((path for path in candidates if path.is_file()), None)
+    if exe is None:
+        raise PackageError(f"consumer executable {base_name} not found in {consumer_dir}")
+    return exe
+
+
 def verify_consumer(args: argparse.Namespace, package_root: Path, build_dir: Path) -> None:
     step("Build consumer against the package")
     consumer_dir = build_dir / "_package_consumer"
@@ -161,12 +170,11 @@ def verify_consumer(args: argparse.Namespace, package_root: Path, build_dir: Pat
         "-DCMAKE_BUILD_TYPE=Release", f"-DCMAKE_PREFIX_PATH={package_root.as_posix()}",
         *consumer_args)
     run("cmake", "--build", consumer_dir, "--config", "Release")
-    name = "package_consumer.exe" if os.name == "nt" else "package_consumer"
-    candidates = [consumer_dir / name, consumer_dir / "Release" / name]
-    exe = next((path for path in candidates if path.is_file()), None)
-    if exe is None:
-        raise PackageError(f"consumer executable not found in {consumer_dir}")
-    run(exe)
+    run(find_consumer_exe(consumer_dir, "package_consumer"))
+    run(find_consumer_exe(consumer_dir, "world_limits_consumer"))
+    edited_cmo = consumer_dir / "example_edited.cmo"
+    run(find_consumer_exe(consumer_dir, "example_edit_plan"), edited_cmo)
+    run(find_consumer_exe(consumer_dir, "example_behavior_engine"), edited_cmo)
 
 
 def archive(package_root: Path, dist_dir: Path, use_zip: bool) -> Path:
