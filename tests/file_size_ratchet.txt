@@ -50,7 +50,6 @@ src/document/serializer.c 2167
 src/edit/behavior_rewrite.c 1241
 src/edit/edit_plan.c 1395
 src/edit/edit_plan_executor.c 1981
-src/edit/edit_plan_json.c 2785
 src/edit/edit_plan_report.c 1560
 src/edit/probe_analyzer.c 1671
 src/edit/script_edit.c 1281
