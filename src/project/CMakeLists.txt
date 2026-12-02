@@ -13,6 +13,9 @@ set(NMO_PROJECT_SOURCES
     asset_authoring.c
     script_authoring.c
     project_manifest_json.c
+    project_manifest_json_materials.c
+    project_manifest_json_media.c
+    project_manifest_json_objects.c
     project_validator.c
 )
 list(TRANSFORM NMO_PROJECT_SOURCES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
