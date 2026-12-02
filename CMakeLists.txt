@@ -298,6 +298,7 @@ set(NMO_FORMAT_SOURCES
     src/format/chunk_deserialize.c
     src/format/chunk_stream.c
     src/format/chunk_primitives.c
+    src/format/chunk_buffers.c
     src/format/chunk_arrays.c
     src/format/chunk_subchunks.c
     src/format/chunk_compression.c
