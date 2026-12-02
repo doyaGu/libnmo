@@ -6,13 +6,14 @@
 #include "../../block_util.h"
 #include "narratives.h"
 
+#include "core/nmo_allocator_util.h"
+#include "engine/sdk/nmo_engine_manager_sdk.h"
 #include "engine/sdk/nmo_engine_object.h"
 #include "engine/sdk/nmo_engine_scene.h"
 #include "object/nmo_class_ids.h"
 #include "object/nmo_object_enum_defs.h"
 #include "type/nmo_type_guids.h"
 
-#include <stdlib.h>
 #include <string.h>
 
 /* The Dynamic setting of Object Load, Object Copy and Object Create (local 0, TRUE by default) */
@@ -51,8 +52,9 @@ static int bb_object_load(nmo_engine_block_t *b)
             return NMO_ENGINE_BR_OK;
         }
         bb_activate_output(b, 0);
+        nmo_allocator_t *alloc = nmo_engine_host_allocator(engine);
         int32_t count = nmo_engine_loaded_object_count(engine, file);
-        uint32_t *ids = (uint32_t *)calloc(count > 0 ? (size_t)count : 1u, sizeof(uint32_t));
+        uint32_t *ids = (uint32_t *)nmo_alloc_zeroed_array(alloc, count > 0 ? (size_t)count : 1u, sizeof(uint32_t), 0u);
         if (ids == NULL) {
             return NMO_ENGINE_BR_GENERICERROR;
         }
@@ -85,7 +87,7 @@ static int bb_object_load(nmo_engine_block_t *b)
         } else {
             nmo_engine_block_clear_output(b, 0);
         }
-        free(ids);
+        nmo_free(alloc, ids);
         uint32_t master_id = (uint32_t)master;
         nmo_engine_block_set_output_value(b, 1, &master_id, sizeof(master_id));
     }
@@ -161,14 +163,15 @@ static int bb_object_copy(nmo_engine_block_t *b)
     bb_deactivate_input(b, 0);
     bb_activate_output(b, 0);
     nmo_engine_t *engine = nmo_engine_block_engine(b);
+    nmo_allocator_t *alloc = nmo_engine_host_allocator(engine);
     int count = nmo_engine_block_input_parameter_count(b);
     nmo_object_id_t *originals =
-        count > 1 ? (nmo_object_id_t *)malloc((size_t)(count - 1) * sizeof(nmo_object_id_t)) : NULL;
+        count > 1 ? (nmo_object_id_t *)nmo_alloc(alloc, (size_t)(count - 1) * sizeof(nmo_object_id_t), 0u) : NULL;
     nmo_object_id_t *copies =
-        count > 1 ? (nmo_object_id_t *)malloc((size_t)(count - 1) * sizeof(nmo_object_id_t)) : NULL;
+        count > 1 ? (nmo_object_id_t *)nmo_alloc(alloc, (size_t)(count - 1) * sizeof(nmo_object_id_t), 0u) : NULL;
     if (count > 1 && (originals == NULL || copies == NULL)) {
-        free(originals);
-        free(copies);
+        nmo_free(alloc, originals);
+        nmo_free(alloc, copies);
         return NMO_ENGINE_BR_GENERICERROR;
     }
     int32_t n = 0;
@@ -191,8 +194,8 @@ static int bb_object_copy(nmo_engine_block_t *b)
             nmo_engine_block_set_output_value(b, i, &copy, sizeof(copy));
         }
     }
-    free(originals);
-    free(copies);
+    nmo_free(alloc, originals);
+    nmo_free(alloc, copies);
     return NMO_ENGINE_BR_OK;
 }
 

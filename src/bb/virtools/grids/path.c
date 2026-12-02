@@ -1,27 +1,28 @@
 /** @file path.c Grid route search and character following blocks. */
 
 #include "grids.h"
+#include "core/nmo_allocator_util.h"
 #include "engine/sdk/nmo_engine_grid_path.h"
-
-#include <stdlib.h>
+#include "engine/sdk/nmo_engine_manager_sdk.h"
 
 /* Grid Path Init: the graph for the Layer inputs (Out), or Error when there is no grid */
 static int bb_grid_path_init(nmo_engine_block_t *b)
 {
     nmo_engine_t *engine = nmo_engine_block_engine(b);
+    nmo_allocator_t *alloc = nmo_engine_host_allocator(engine);
     bool available = nmo_engine_grid_path_available(engine);
     bb_deactivate_input(b, 0);
     int count = nmo_engine_block_input_parameter_count(b);
-    int32_t *layers = (int32_t *)malloc((size_t)(count > 0 ? count : 1) * sizeof(int32_t));
+    int32_t *layers = (int32_t *)nmo_alloc(alloc, (size_t)(count > 0 ? count : 1) * sizeof(int32_t), 0u);
     if (!available || layers == NULL) {
-        free(layers);
+        nmo_free(alloc, layers);
         return NMO_ENGINE_BR_GENERICERROR;
     }
     for (int i = 0; i < count; i++) {
         layers[i] = bb_input_int(b, i, 0);
     }
     bb_activate_output(b, nmo_engine_grid_path_build(engine, layers, count) ? 0 : 1);
-    free(layers);
+    nmo_free(alloc, layers);
     return NMO_ENGINE_BR_OK;
 }
 

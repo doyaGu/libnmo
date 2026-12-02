@@ -10,7 +10,9 @@
 #include "3dtransfo.h"
 #include "interface.h"
 
+#include "core/nmo_allocator_util.h"
 #include "engine/sdk/nmo_engine_curve.h"
+#include "engine/sdk/nmo_engine_manager_sdk.h"
 #include "engine/sdk/nmo_engine_overlay.h"
 
 #include "object/nmo_class_ids.h"
@@ -18,7 +20,6 @@
 #include "type/nmo_type_guids.h"
 
 #include <math.h>
-#include <stdlib.h>
 #include <string.h>
 
 #define LAYOUT_LEFT 1
@@ -518,6 +519,7 @@ static int bb_grid_layout_2d(nmo_engine_block_t *b)
     place[1] += margins.top;
     float start_x = place[0];
     float cell[2] = {0.0f, 0.0f};
+    nmo_allocator_t *alloc = nmo_engine_host_allocator(engine);
     int32_t *widths = NULL, *heights = NULL;
     if (resize) {
         cell[0] = (float)(((double)size[0] - ((double)(hgap * (columns - 1)) + margins.right + margins.left)) /
@@ -525,11 +527,11 @@ static int bb_grid_layout_2d(nmo_engine_block_t *b)
         cell[1] = (float)(((double)size[1] - ((double)(vgap * (rows - 1)) + margins.bottom + margins.top)) /
                           (double)rows);
     } else {
-        widths = (int32_t *)calloc((size_t)(columns > 0 ? columns : 1), sizeof(int32_t));
-        heights = (int32_t *)calloc((size_t)rows, sizeof(int32_t));
+        widths = (int32_t *)nmo_alloc_zeroed_array(alloc, (size_t)(columns > 0 ? columns : 1), sizeof(int32_t), 0u);
+        heights = (int32_t *)nmo_alloc_zeroed_array(alloc, (size_t)(rows > 0 ? rows : 1), sizeof(int32_t), 0u);
         if (widths == NULL || heights == NULL) {
-            free(widths);
-            free(heights);
+            nmo_free(alloc, widths);
+            nmo_free(alloc, heights);
             return NMO_ENGINE_BR_GENERICERROR;
         }
         for (int32_t r = 0; r < rows; r++) {
@@ -566,8 +568,8 @@ static int bb_grid_layout_2d(nmo_engine_block_t *b)
         place[0] = start_x;
         place[1] = (float)((double)vgap + (resize ? cell[1] : (float)heights[r]) + place[1]);
     }
-    free(widths);
-    free(heights);
+    nmo_free(alloc, widths);
+    nmo_free(alloc, heights);
     bb_activate_output(b, 0);
     return NMO_ENGINE_BR_OK;
 }

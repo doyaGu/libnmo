@@ -2,11 +2,12 @@
 
 #include "interface_manager.h"
 
+#include "core/nmo_allocator_util.h"
+#include "engine/sdk/nmo_engine_manager_sdk.h"
 #include "engine/sdk/nmo_engine_registry.h"
 #include "type/nmo_type_guids.h"
 
 #include <stdio.h>
-#include <stdlib.h>
 
 enum { REGISTRY_PATH_SIZE = 512 };
 
@@ -136,11 +137,12 @@ static int registry_get(nmo_engine_block_t *b, int kind)
         } else {
             size_t size = nmo_engine_block_output_parameter_size(b, 0);
             if (size > 0) {
-                char *text = calloc(size, 1);
+                nmo_allocator_t *alloc = nmo_engine_host_allocator(nmo_engine_block_engine(b));
+                char *text = (char *)nmo_alloc_zeroed_array(alloc, size, 1u, 0u);
                 if (text != NULL) {
                     text[0] = ' ';
                     nmo_engine_block_set_output_value(b, 0, text, size);
-                    free(text);
+                    nmo_free(alloc, text);
                 }
             }
         }

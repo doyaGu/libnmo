@@ -2162,6 +2162,43 @@ TEST(engine, manager_slots_provide_constant_time_lookup_for_builtin_and_dynamic_
     fixture_end(&f);
 }
 
+TEST(engine, bb_host_allocations_use_engine_allocator_without_leaks)
+{
+    nmo_allocator_stats_t stats = {0};
+    nmo_allocator_tracking_t tracking = {0};
+    nmo_allocator_t alloc = nmo_allocator_tracking_init(&tracking, nmo_allocator_default(), &stats);
+
+    engine_fixture_t f;
+    fixture_begin_document_with_allocator(&f, &alloc);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    ASSERT_TRUE(f.script_id != 0);
+    fixture_begin_edit(&f);
+
+    /* "Set Caret Position" {0x0f760d6e, 0x7ce7589a} allocates output scratch via nmo_engine_host_allocator. */
+    nmo_object_id_t caret_bb = fixture_block(&f, NMO_GUID(0x0f760d6e, 0x7ce7589a), "SetCaret");
+    ASSERT_TRUE(caret_bb != 0);
+    int32_t caret_pos = 2;
+    fixture_input_value(&f, BLOCK_PIN(&f, caret_bb, 0), "hello", 6u);
+    fixture_input_value(&f, BLOCK_PIN(&f, caret_bb, 1), &caret_pos, sizeof(caret_pos));
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, caret_bb, 0), 0);
+    fixture_commit(&f, NULL);
+
+    ASSERT_EQ(NMO_OK, nmo_bb_virtools_register(f.engine));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+
+    const size_t allocs_before_step = stats.total_allocations;
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_TRUE(stats.total_allocations > allocs_before_step);
+
+    const void *text = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_param_value(f.engine, BLOCK_POUT(&f, caret_bb, 0), &text, NULL, NULL));
+    ASSERT_NOT_NULL(text);
+    ASSERT_STR_EQ("he\bllo", (const char *)text);
+
+    fixture_end(&f);
+    ASSERT_EQ(0u, stats.current_bytes);
+}
+
 TEST_MAIN_BEGIN()
 REGISTER_TEST(engine, script_start_runs_first_block_and_finishes);
 REGISTER_TEST(engine, frame_steps_reject_invalid_deltas_and_reentry);
@@ -2209,4 +2246,5 @@ REGISTER_TEST(engine, world_and_host_allocators_honor_tracking_context_without_l
 REGISTER_TEST(engine, font_service_resolves_and_supports_active_provider_replacement);
 REGISTER_TEST(engine, engine_stage_hooks_run_in_explicit_stage_order_regardless_of_registration_order);
 REGISTER_TEST(engine, manager_slots_provide_constant_time_lookup_for_builtin_and_dynamic_managers);
+REGISTER_TEST(engine, bb_host_allocations_use_engine_allocator_without_leaks);
 TEST_MAIN_END()

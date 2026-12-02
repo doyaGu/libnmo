@@ -14,8 +14,9 @@
 #include "type/nmo_type_guids.h"
 
 #include "core/nmo_allocator.h"
+#include "core/nmo_allocator_util.h"
+#include "engine/sdk/nmo_engine_manager_sdk.h"
 #include <math.h>
-#include <stdlib.h>
 #include <string.h>
 
 /* ---- Logics/Calculator ---- */
@@ -249,13 +250,14 @@ static int bb_variation(nmo_engine_block_t *b)
     if (!bb_input_active(b, 0)) {
         bb_deactivate_input(b, 1);
         if (old_size > 0) {
-            uint8_t *value = (uint8_t *)calloc(1, old_size);
+            nmo_allocator_t *alloc = nmo_engine_host_allocator(nmo_engine_block_engine(b));
+            uint8_t *value = (uint8_t *)nmo_alloc_zeroed_array(alloc, 1u, old_size, 0u);
             if (value == NULL) {
                 return NMO_ENGINE_BR_GENERICERROR;
             }
             nmo_engine_block_get_input_value(b, 1, value, old_size);
             nmo_engine_block_set_local_value(b, 0, value, old_size);
-            free(value);
+            nmo_free(alloc, value);
         }
         return NMO_ENGINE_BR_OK;
     }

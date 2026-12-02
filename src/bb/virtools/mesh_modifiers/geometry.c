@@ -5,8 +5,6 @@
 #include "engine/sdk/nmo_engine_curve.h"
 #include "engine/sdk/nmo_engine_manager_sdk.h"
 
-#include <stdlib.h>
-
 static int bb_set_vertex_count(nmo_engine_block_t *b)
 {
     bb_deactivate_input(b, 0);
@@ -135,8 +133,9 @@ static float skin_join_threshold(void *user)
 static void skin_join_edited(nmo_engine_block_t *b)
 {
     nmo_engine_t *engine = nmo_engine_block_engine(b);
+    nmo_allocator_t *alloc = nmo_engine_host_allocator(engine);
     int pins = nmo_engine_block_input_parameter_count(b);
-    nmo_object_id_t *objects = pins > 1 ? malloc((size_t)pins * sizeof(*objects)) : NULL;
+    nmo_object_id_t *objects = pins > 1 ? (nmo_object_id_t *)nmo_alloc(alloc, (size_t)pins * sizeof(*objects), 0u) : NULL;
     size_t count = 0, source_capacity = 0;
     for (int pin = 1; objects != NULL && pin < pins; pin++) {
         nmo_object_id_t object = nmo_engine_block_get_input_object(b, pin);
@@ -156,8 +155,8 @@ static void skin_join_edited(nmo_engine_block_t *b)
     if (table != NULL) {
         nmo_engine_block_set_local_value(b, 1, table, table_size);
     }
-    nmo_free(nmo_engine_host_allocator(engine), table);
-    free(objects);
+    nmo_free(alloc, table);
+    nmo_free(alloc, objects);
 }
 
 static int cb_skin_join(nmo_engine_block_t *b, uint32_t message)

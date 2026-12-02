@@ -7,14 +7,15 @@
 #include "interface.h"
 
 #include "core/nmo_allocator.h"
+#include "core/nmo_allocator_util.h"
 #include "core/nmo_color.h"
 #include "engine/sdk/nmo_engine_font.h"
+#include "engine/sdk/nmo_engine_manager_sdk.h"
 #include "engine/sdk/nmo_engine_overlay.h"
 #include "object/nmo_object_enum_defs.h"
 #include "type/nmo_type_guids.h"
 
 #include <math.h>
-#include <stdlib.h>
 #include <string.h>
 
 #define TEXT_BACKGROUND 2
@@ -278,29 +279,32 @@ static bool prepare_text_sprite(nmo_engine_block_t *block, nmo_object_id_t *obje
 /* Append non-empty formatted parameters with a space after each one. */
 static char *text_display_string(nmo_engine_block_t *block)
 {
-    char *text = malloc(1);
+    nmo_allocator_t *allocator = nmo_engine_host_allocator(nmo_engine_block_engine(block));
+    size_t cap = 1u;
+    char *text = (char *)nmo_alloc(allocator, cap, 0u);
     if (text == NULL) return NULL;
     text[0] = '\0';
     size_t length = 0;
-    nmo_allocator_t allocator = nmo_allocator_default();
     int count = nmo_engine_block_input_parameter_count(block);
     for (int i = 4; i < count; i++) {
-        char *part = nmo_engine_block_format_input(block, i, &allocator);
+        char *part = nmo_engine_block_format_input(block, i, allocator);
         if (part != NULL && part[0] != '\0') {
             size_t extra = strlen(part);
-            char *joined = realloc(text, length + extra + 2u);
+            size_t needed = length + extra + 2u;
+            char *joined = (char *)nmo_realloc_copy(allocator, text, cap, needed, 0u);
             if (joined == NULL) {
-                nmo_free(&allocator, part);
-                free(text);
+                nmo_free(allocator, part);
+                nmo_free(allocator, text);
                 return NULL;
             }
             text = joined;
+            cap = needed;
             memcpy(text + length, part, extra);
             length += extra;
             text[length++] = ' ';
             text[length] = '\0';
         }
-        nmo_free(&allocator, part);
+        nmo_free(allocator, part);
     }
     return text;
 }
@@ -308,6 +312,7 @@ static char *text_display_string(nmo_engine_block_t *block)
 static int bb_text_display(nmo_engine_block_t *block)
 {
     if (!prepare_text_sprite(block, NULL)) return NMO_ENGINE_BR_GENERICERROR;
+    nmo_allocator_t *allocator = nmo_engine_host_allocator(nmo_engine_block_engine(block));
     bool redraw = false;
     if (bb_input_active(block, 1)) {
         bb_deactivate_input(block, 1);
@@ -337,11 +342,11 @@ static int bb_text_display(nmo_engine_block_t *block)
         int32_t align = bb_input_int(block, 2, 2);
         int32_t size = bb_input_int(block, 3, 12);
         if (!nmo_engine_block_set_sprite_text(block, text, argb, align, size)) {
-            free(text);
+            nmo_free(allocator, text);
             return NMO_ENGINE_BR_GENERICERROR;
         }
     }
-    free(text);
+    nmo_free(allocator, text);
     return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
 }
 
@@ -675,9 +680,10 @@ static int bb_set_caret_position(nmo_engine_block_t *b)
     if (text == NULL) {
         return NMO_ENGINE_BR_OK;
     }
+    nmo_allocator_t *alloc = nmo_engine_host_allocator(nmo_engine_block_engine(b));
     int32_t caret = bb_input_int(b, 1, -1);
     size_t length = strlen(text);
-    char *out = (char *)malloc(length + 2u);
+    char *out = (char *)nmo_alloc(alloc, length + 2u, 0u);
     if (out == NULL) {
         return NMO_ENGINE_BR_GENERICERROR;
     }
@@ -694,7 +700,7 @@ static int bb_set_caret_position(nmo_engine_block_t *b)
         n++;
     }
     nmo_engine_block_set_output_value(b, 0, out, n + 1u);
-    free(out);
+    nmo_free(alloc, out);
     return NMO_ENGINE_BR_OK;
 }
 
@@ -896,7 +902,8 @@ static void draw_bitmap_text(nmo_engine_block_t *b, float width, float height)
     if (local == NULL || font == NULL) return;
     int32_t font_table[BITMAP_FONT_INTS];
     memcpy(font_table, font, sizeof(font_table));
-    char *text = malloc(text_size + 1u);
+    nmo_allocator_t *alloc = nmo_engine_host_allocator(engine);
+    char *text = (char *)nmo_alloc(alloc, text_size + 1u, 0u);
     if (text == NULL) return;
     memcpy(text, local, text_size);
     text[text_size] = '\0';
@@ -915,15 +922,17 @@ static void draw_bitmap_text(nmo_engine_block_t *b, float width, float height)
         position[1] = (float)((double)line_spacing + position[1]);
         line = next != NULL && *next != '\0' ? next : NULL;
     }
-    free(text);
+    nmo_free(alloc, text);
 }
 
 /* The text inputs from `first` as GetStringValue gives them, a space apart; '|' a new line
    when `lines` */
 static char *bitmap_text_inputs(nmo_engine_block_t *b, int first, bool lines)
 {
+    nmo_allocator_t *alloc = nmo_engine_host_allocator(nmo_engine_block_engine(b));
     char *all = NULL;
     size_t length = 0;
+    size_t cap = 0;
     int count = nmo_engine_block_input_parameter_count(b);
     for (int i = first; i < count; i++) {
         size_t size = nmo_engine_block_input_text(b, i, NULL, 0);
@@ -931,11 +940,13 @@ static char *bitmap_text_inputs(nmo_engine_block_t *b, int first, bool lines)
             continue;
         }
         size_t extra = (i != first ? 1u : 0u) + size;
-        char *grown = (char *)realloc(all, length + extra + 1u);
+        size_t needed = length + extra + 1u;
+        char *grown = (char *)nmo_realloc_copy(alloc, all, cap, needed, 0u);
         if (grown == NULL) {
             break;
         }
         all = grown;
+        cap = needed;
         if (i != first) {
             all[length++] = ' ';
         }
@@ -980,6 +991,7 @@ static int bb_bitmap_text_display(nmo_engine_block_t *b)
     } else if (bb_input_active(b, 2) || turned_on) {
         text = bitmap_text_inputs(b, 5, true);
     }
+    nmo_allocator_t *alloc = nmo_engine_host_allocator(nmo_engine_block_engine(b));
     const char *shown = text != NULL ? text : "";
     if (returns && bb_input_active(b, 2)) {
         bb_deactivate_input(b, 2);
@@ -991,7 +1003,7 @@ static int bb_bitmap_text_display(nmo_engine_block_t *b)
             const char *nul = memchr(previous, '\0', previous_size);
             size_t old = nul != NULL ? (size_t)(nul - (const char *)previous)
                                      : previous_size;
-            joined = (char *)malloc(old + strlen(shown) + 2u);
+            joined = (char *)nmo_alloc(alloc, old + strlen(shown) + 2u, 0u);
             if (joined != NULL) {
                 memcpy(joined, previous, old);
                 joined[old] = '\n';
@@ -1000,11 +1012,11 @@ static int bb_bitmap_text_display(nmo_engine_block_t *b)
         }
         const char *line = joined != NULL ? joined : shown;
         nmo_engine_block_set_local_value(b, 1, line, strlen(line) + 1u);
-        free(joined);
+        nmo_free(alloc, joined);
     } else if (turned_on) {
         nmo_engine_block_set_local_value(b, 1, shown, strlen(shown) + 1u);
     }
-    free(text);
+    nmo_free(alloc, text);
     return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
 }
 
@@ -1014,12 +1026,13 @@ static int bb_bitmap_text_display(nmo_engine_block_t *b)
 static int cb_bitmap_text_display(nmo_engine_block_t *b, uint32_t message)
 {
     nmo_engine_t *engine = nmo_engine_block_engine(b);
+    nmo_allocator_t *alloc = nmo_engine_host_allocator(engine);
     if (message == NMO_ENGINE_MSG_LOAD) {
         nmo_object_id_t sprite = 0;
         nmo_engine_block_get_local_value(b, 0, &sprite, sizeof(sprite));
         size_t local_size = 0;
         const void *local = nmo_engine_block_local_data(b, 2, &local_size, NULL);
-        int32_t *font = (int32_t *)calloc(BITMAP_FONT_INTS, sizeof(int32_t));
+        int32_t *font = (int32_t *)nmo_alloc_zeroed_array(alloc, BITMAP_FONT_INTS, sizeof(int32_t), 0u);
         if (font == NULL) {
             return NMO_ENGINE_BR_OK;
         }
@@ -1040,7 +1053,7 @@ static int cb_bitmap_text_display(nmo_engine_block_t *b, uint32_t message)
         }
         font[0] = (int32_t)sprite;
         nmo_engine_block_set_local_value(b, 2, font, BITMAP_FONT_SIZE);
-        free(font);
+        nmo_free(alloc, font);
         return NMO_ENGINE_BR_OK;
     }
     const int32_t *font = bitmap_font_of(b);

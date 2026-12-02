@@ -2,8 +2,6 @@
 
 #include "mesh_modifiers.h"
 
-#include <stdlib.h>
-
 static int cb_mesh_morpher(nmo_engine_block_t *b, uint32_t message)
 {
     if (message == NMO_ENGINE_MSG_LOAD) {
@@ -83,13 +81,14 @@ static int bb_multi_mesh_morpher(nmo_engine_block_t *b)
         nmo_engine_mesh_vertex_count(engine, first) != count) {
         return NMO_ENGINE_BR_PARAMETERERROR;
     }
+    nmo_allocator_t *alloc = nmo_engine_host_allocator(engine);
     size_t bytes = (size_t)count * sizeof(nmo_vector_t);
-    nmo_vector_t *base = count > 0 ? malloc(bytes) : NULL;
+    nmo_vector_t *base = count > 0 ? (nmo_vector_t *)nmo_alloc(alloc, bytes, 0u) : NULL;
     if (base == NULL) {
         return NMO_ENGINE_BR_OK;
     }
     if (!nmo_engine_mesh_read_positions(engine, first, base, (size_t)count)) {
-        free(base);
+        nmo_free(alloc, base);
         return NMO_ENGINE_BR_PARAMETERERROR;
     }
 
@@ -117,7 +116,7 @@ static int bb_multi_mesh_morpher(nmo_engine_block_t *b)
                                                  relative ? weight : weight * inverse);
         }
     }
-    free(base);
+    nmo_free(alloc, base);
     nmo_engine_mesh_positions_changed(engine, mesh, bb_local_int(b, 1, 1) != 0);
     return NMO_ENGINE_BR_OK;
 }

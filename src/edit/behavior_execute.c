@@ -1,4 +1,5 @@
 #include "edit/nmo_behavior_execute.h"
+#include "core/nmo_allocator_util.h"
 #include "document/nmo_document_file_state.h"
 #include "document/nmo_document_load.h"
 
@@ -17,6 +18,7 @@ typedef struct behavior_execute_attachment {
 
 struct nmo_behavior_execution {
     nmo_context_t *ctx;
+    nmo_allocator_t *allocator;
     nmo_document_t *document;
     behavior_execute_attachment_t *attachments;
     size_t attachment_count;
@@ -152,8 +154,27 @@ static void behavior_execute_set_final_status(
     }
 }
 
+static nmo_allocator_t *behavior_execute_allocator(
+    const nmo_behavior_execution_t *execution,
+    nmo_allocator_t *fallback)
+{
+    if (execution != NULL && execution->allocator != NULL) {
+        return execution->allocator;
+    }
+    if (execution != NULL && execution->ctx != NULL) {
+        nmo_allocator_t *ctx_alloc = nmo_context_get_allocator(execution->ctx);
+        if (ctx_alloc != NULL) {
+            return ctx_alloc;
+        }
+    }
+    *fallback = nmo_allocator_default();
+    return fallback;
+}
+
 static void behavior_execute_dispose_attachments(nmo_behavior_execution_t *execution)
 {
+    nmo_allocator_t fallback;
+    nmo_allocator_t *alloc = behavior_execute_allocator(execution, &fallback);
     while (execution->attachment_count > 0) {
         behavior_execute_attachment_t *attachment =
             &execution->attachments[--execution->attachment_count];
@@ -161,7 +182,7 @@ static void behavior_execute_dispose_attachments(nmo_behavior_execution_t *execu
             attachment->dispose(attachment->data);
         }
     }
-    free(execution->attachments);
+    nmo_free(alloc, execution->attachments);
     execution->attachments = NULL;
     execution->attachment_capacity = 0;
 }
@@ -172,6 +193,8 @@ static void behavior_execute_destroy(nmo_behavior_execution_t *execution)
         return;
     }
 
+    nmo_allocator_t fallback;
+    nmo_allocator_t *alloc = behavior_execute_allocator(execution, &fallback);
     if (execution->tx != NULL) {
         nmo_script_edit_rollback(execution->tx);
         execution->tx = NULL;
@@ -183,7 +206,7 @@ static void behavior_execute_destroy(nmo_behavior_execution_t *execution)
         execution->document = NULL;
     }
 
-    free(execution);
+    nmo_free(alloc, execution);
 }
 
 static behavior_execute_error_snapshot_t behavior_execute_capture_error(
@@ -323,11 +346,16 @@ NMO_API nmo_status_t nmo_behavior_execution_set_attachment(
         }
     }
     if (execution->attachment_count == execution->attachment_capacity) {
-        size_t capacity = execution->attachment_capacity == 0
-            ? 2u
-            : execution->attachment_capacity * 2u;
-        behavior_execute_attachment_t *grown = (behavior_execute_attachment_t *)realloc(
-            execution->attachments, capacity * sizeof(*grown));
+        nmo_allocator_t fallback;
+        nmo_allocator_t *alloc = behavior_execute_allocator(execution, &fallback);
+        size_t old_capacity = execution->attachment_capacity;
+        size_t capacity = old_capacity == 0 ? 2u : old_capacity * 2u;
+        behavior_execute_attachment_t *grown = (behavior_execute_attachment_t *)nmo_realloc_copy(
+            alloc,
+            execution->attachments,
+            old_capacity * sizeof(*grown),
+            capacity * sizeof(*grown),
+            0u);
         if (grown == NULL) {
             return NMO_ERR_NOMEM;
         }
@@ -454,13 +482,20 @@ static nmo_status_t nmo_behavior_execute_internal(
                          "Behavior execute requires output_path unless dry_run is enabled");
     }
 
-    execution = (nmo_behavior_execution_t *)calloc(1, sizeof(*execution));
+    nmo_allocator_t fallback;
+    nmo_allocator_t *alloc = nmo_context_get_allocator(ctx);
+    if (alloc == NULL) {
+        fallback = nmo_allocator_default();
+        alloc = &fallback;
+    }
+    execution = (nmo_behavior_execution_t *)nmo_alloc_zeroed_array(alloc, 1u, sizeof(*execution), 0u);
     if (execution == NULL) {
         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                          "Failed to allocate behavior execution");
     }
 
     execution->ctx = ctx;
+    execution->allocator = nmo_context_get_allocator(ctx);
     execution->options = resolved_options;
 
     if (create_empty) {

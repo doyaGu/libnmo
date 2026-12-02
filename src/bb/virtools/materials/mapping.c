@@ -3,9 +3,9 @@
 #include "../../block_util.h"
 #include "materials.h"
 
+#include "core/nmo_allocator_util.h"
+#include "engine/sdk/nmo_engine_manager_sdk.h"
 #include "engine/sdk/nmo_engine_mesh.h"
-
-#include <stdlib.h>
 
 static bool is_entity(nmo_engine_t *engine, nmo_object_id_t id)
 {
@@ -102,10 +102,11 @@ static int bb_texture_sine(nmo_engine_block_t *b)
     if (size / sizeof(nmo_vector2_t) < (size_t)count &&
         nmo_engine_block_get_local_value(b, 0, &unused, 0) == NMO_OK) {
         size_t bytes = (size_t)count * sizeof(nmo_vector2_t);
-        nmo_vector2_t *capture = malloc(bytes);
+        nmo_allocator_t *alloc = nmo_engine_host_allocator(engine);
+        nmo_vector2_t *capture = (nmo_vector2_t *)nmo_alloc(alloc, bytes, 0u);
         if (capture != NULL && nmo_engine_mesh_read_base_uv(engine, mesh, capture, (size_t)count))
             nmo_engine_block_set_local_value(b, 0, capture, bytes);
-        free(capture);
+        nmo_free(alloc, capture);
         saved = nmo_engine_block_local_data(b, 0, &size, NULL);
     }
     float time = bb_local_float(b, 1, 0.0f);

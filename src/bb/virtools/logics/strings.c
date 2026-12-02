@@ -9,12 +9,12 @@
 
 #include "../../block_util.h"
 #include "logics.h"
+#include "core/nmo_allocator_util.h"
 #include "engine/sdk/nmo_engine_files.h"
 #include "engine/sdk/nmo_engine_manager_sdk.h"
 
 #include "type/nmo_type_guids.h"
 
-#include <stdlib.h>
 #include <string.h>
 
 /* ============================================================================
@@ -87,7 +87,7 @@ static int bb_create_string(nmo_engine_block_t *b)
 
     nmo_allocator_t *host = nmo_engine_host_allocator(nmo_engine_block_engine(b));
     size_t length = 0, capacity = 1;
-    char *joined = (char *)calloc(1, capacity);
+    char *joined = (char *)nmo_alloc_zeroed_array(host, 1u, capacity, 0u);
     int count = nmo_engine_block_input_parameter_count(b);
     for (int i = 1; joined != NULL && i < count; i++) {
         if (nmo_engine_block_input_source(b, i) == 0) {
@@ -96,10 +96,11 @@ static int bb_create_string(nmo_engine_block_t *b)
         char *element = nmo_engine_block_format_input_local(b, i, i - 1);
         size_t add = (i != 1 ? strlen(delimiter) : 0u) + (element != NULL ? strlen(element) : 0u);
         if (length + add + 1u > capacity) {
+            size_t old_capacity = capacity;
             capacity = (length + add + 1u) * 2u;
-            char *grown = (char *)realloc(joined, capacity);
+            char *grown = (char *)nmo_realloc_copy(host, joined, old_capacity, capacity, 0u);
             if (grown == NULL) {
-                free(joined);
+                nmo_free(host, joined);
                 joined = NULL;
                 nmo_free(host, element);
                 break;
@@ -133,16 +134,16 @@ static int bb_create_string(nmo_engine_block_t *b)
         /* Without format locals (the old version), or after text, a new line first. */
         bool newline = nmo_engine_block_local_parameter_count(b) == 0 || current[0] != '\0';
         size_t prefix = newline ? strlen(current) : 0;
-        char *text = malloc(prefix + (newline ? 1u : 0u) + strlen(joined) + 1u);
+        char *text = (char *)nmo_alloc(host, prefix + (newline ? 1u : 0u) + strlen(joined) + 1u, 0u);
         if (text != NULL) {
             memcpy(text, current, prefix);
             if (newline) text[prefix++] = '\n';
             memcpy(text + prefix, joined, strlen(joined) + 1u);
             set_out_string(b, 0, text);
-            free(text);
+            nmo_free(host, text);
         }
     }
-    free(joined);
+    nmo_free(host, joined);
     return NMO_ENGINE_BR_OK;
 }
 
@@ -182,8 +183,9 @@ static int bb_scan_string(nmo_engine_block_t *b)
     if (input == NULL) {
         return NMO_ENGINE_BR_OK;
     }
+    nmo_allocator_t *host = nmo_engine_host_allocator(nmo_engine_block_engine(b));
     size_t size = strlen(input) + 1u;
-    char *string = malloc(size); /* an output may be the input */
+    char *string = (char *)nmo_alloc(host, size, 0u); /* an output may be the input */
     if (string != NULL) memcpy(string, input, size);
     const char *delimiter = bb_input_c_string(b, 1);
     if (delimiter == NULL || delimiter[0] == '\0') {
@@ -211,13 +213,13 @@ static int bb_scan_string(nmo_engine_block_t *b)
     if (str[0] != '\0') {
         elements++;
         if (!nmo_engine_block_has_parameter(b, NMO_ENGINE_PARAMETER_OUTPUT, (uint32_t)elements)) {
-            free(string);
+            nmo_free(host, string);
             return NMO_ENGINE_BR_OK;
         }
         nmo_engine_block_set_output_text(b, elements, str);
     }
     nmo_engine_block_set_output_value(b, 0, &elements, sizeof(elements));
-    free(string);
+    nmo_free(host, string);
     return NMO_ENGINE_BR_OK;
 }
 

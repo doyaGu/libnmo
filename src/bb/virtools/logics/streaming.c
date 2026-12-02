@@ -11,11 +11,12 @@
 #include "logics.h"
 
 #include "core/nmo_allocator.h"
+#include "core/nmo_allocator_util.h"
+#include "engine/sdk/nmo_engine_manager_sdk.h"
 #include "engine/sdk/nmo_engine_object.h"
 #include "type/nmo_type_guids.h"
 
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 /* ---- Logics/Streaming ---- */
@@ -558,14 +559,15 @@ static int cb_stack(nmo_engine_block_t *b, uint32_t message)
     if (message != NMO_ENGINE_MSG_LOAD) {
         return NMO_ENGINE_BR_OK;
     }
+    nmo_allocator_t *alloc = nmo_engine_host_allocator(nmo_engine_block_engine(b));
     bb_set_local_int(b, 1, 0);
     int32_t max_size = bb_local_int(b, 2, 8);
     size_t size = max_size > 0 ? (size_t)max_size * sizeof(int32_t) : 0u;
-    int32_t *zeros = size > 0 ? (int32_t *)calloc(1, size) : NULL;
+    int32_t *zeros = size > 0 ? (int32_t *)nmo_alloc_zeroed_array(alloc, 1u, size, 0u) : NULL;
     if (size == 0 || zeros != NULL) {
         nmo_engine_block_set_local_value(b, 0, zeros, size);
     }
-    free(zeros);
+    nmo_free(alloc, zeros);
     return NMO_ENGINE_BR_OK;
 }
 

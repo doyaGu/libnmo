@@ -4,13 +4,17 @@
 #define NMO_BB_TEXT_INPUT_H
 
 #include "block_util.h"
+#include "core/nmo_allocator_util.h"
 #include "engine/sdk/nmo_engine_input_text.h"
-#include <stdlib.h>
+#include "engine/sdk/nmo_engine_manager_sdk.h"
 #include <string.h>
 
-static inline char *bb_copy_input_text(const char *text, size_t length)
+static inline char *bb_copy_input_text(
+    nmo_allocator_t *alloc,
+    const char *text,
+    size_t length)
 {
-    char *copy = (char *)malloc(length + 1u);
+    char *copy = (char *)nmo_alloc(alloc, length + 1u, 0u);
     if (copy != NULL) {
         if (length > 0) {
             memcpy(copy, text, length);
@@ -23,8 +27,9 @@ static inline char *bb_copy_input_text(const char *text, size_t length)
 /* The String output: the text, without its caret unless Use Caret */
 static inline void bb_set_input_text(nmo_engine_block_t *b, const char *str, int caret, bool with_caret)
 {
+    nmo_allocator_t *alloc = nmo_engine_host_allocator(nmo_engine_block_engine(b));
     size_t length = strlen(str);
-    char *text = (char *)malloc(length + 1u);
+    char *text = (char *)nmo_alloc(alloc, length + 1u, 0u);
     if (text == NULL) {
         return;
     }
@@ -33,7 +38,7 @@ static inline void bb_set_input_text(nmo_engine_block_t *b, const char *str, int
         nmo_engine_remove_text_caret(text, &caret, (int)length);
     }
     nmo_engine_block_set_output_value(b, 0, text, strlen(text) + 1u);
-    free(text);
+    nmo_free(alloc, text);
 }
 
 static inline nmo_engine_text_edit_result_t bb_edit_text(nmo_engine_block_t *b,

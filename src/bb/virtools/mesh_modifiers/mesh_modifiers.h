@@ -4,10 +4,10 @@
 #define NMO_BB_VIRTOOLS_MESH_MODIFIERS_H
 
 #include "../../block_util.h"
+#include "core/nmo_allocator_util.h"
+#include "engine/sdk/nmo_engine_manager_sdk.h"
 #include "engine/sdk/nmo_engine_mesh_edit.h"
 #include "object/nmo_class_ids.h"
-
-#include <stdlib.h>
 
 static inline bool is_3d_entity(const nmo_engine_t *engine, nmo_object_id_t id)
 {
@@ -44,17 +44,18 @@ static inline bool bb_duplicate_mesh_with_suffix(nmo_engine_t *engine, nmo_objec
                                                  nmo_object_id_t mesh, const char *suffix,
                                                  nmo_object_id_t *duplicate)
 {
+    nmo_allocator_t *alloc = nmo_engine_host_allocator(engine);
     const char *name = nmo_engine_object_name(engine, mesh);
     size_t length = name != NULL ? strlen(name) : 0;
     size_t tail = strlen(suffix) + 1;
-    char *combined = malloc(length + tail);
+    char *combined = (char *)nmo_alloc(alloc, length + tail, 0u);
     if (combined == NULL) {
         return false;
     }
     memcpy(combined, name != NULL ? name : "", length);
     memcpy(combined + length, suffix, tail);
     *duplicate = nmo_engine_mesh_duplicate(engine, owner, mesh, combined);
-    free(combined);
+    nmo_free(alloc, combined);
     return true;
 }
 

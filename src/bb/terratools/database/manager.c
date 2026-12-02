@@ -2,13 +2,13 @@
 
 #include "database.h"
 
+#include "core/nmo_allocator_util.h"
 #include "engine/sdk/nmo_engine_array.h"
 #include "engine/sdk/nmo_engine_files.h"
 #include "engine/sdk/nmo_engine_manager_sdk.h"
 #include "object/nmo_class_ids.h"
 #include "object/nmo_object_enum_defs.h"
 
-#include <stdlib.h>
 #include <string.h>
 
 #define TT_DATABASE_MANAGER_GUID NMO_GUID_INIT(0x4db6188e, 0x287e1410)
@@ -273,6 +273,7 @@ nmo_status_t tt_database_load_array(tt_database_t *database, const char *array_n
 }
 
 typedef struct database_bytes {
+    nmo_allocator_t *alloc;
     unsigned char *data;
     size_t size, capacity;
 } database_bytes_t;
@@ -285,7 +286,8 @@ static bool database_put(database_bytes_t *out, const void *bytes, size_t size)
         while (capacity < needed) {
             capacity *= 2u;
         }
-        unsigned char *grown = (unsigned char *)realloc(out->data, capacity);
+        unsigned char *grown = (unsigned char *)nmo_realloc_copy(
+            out->alloc, out->data, out->capacity, capacity, 0u);
         if (grown == NULL) {
             return false;
         }
@@ -315,20 +317,21 @@ nmo_status_t tt_database_save(const tt_database_t *database)
         return NMO_ERR_INVALID_ARGUMENT;
     }
     nmo_engine_t *rt = database->runtime;
+    nmo_allocator_t *alloc = nmo_engine_host_allocator(rt);
     if (database->file == NULL || database->file[0] == '\0') {
         return NMO_ERR_CANT_WRITE_FILE;
     }
-    database_bytes_t file = {NULL, 0u, 0u};
+    database_bytes_t file = {alloc, NULL, 0u, 0u};
     for (size_t n = 0; n < database->array_count; n++) {
         const char *array_name = database->arrays[n];
         nmo_object_id_t array = nmo_engine_object_named(rt, array_name, NMO_CID_DATAARRAY);
         if (array == 0 || !nmo_engine_array_exists(rt, array)) {
-            free(file.data);
+            nmo_free(alloc, file.data);
             return NMO_ERR_NOT_FOUND;
         }
         int32_t columns = nmo_engine_array_column_count(rt, array);
         int32_t rows = nmo_engine_array_row_count(rt, array);
-        database_bytes_t table = {NULL, 0u, 0u};
+        database_bytes_t table = {alloc, NULL, 0u, 0u};
         bool ok = database_put_i32(&table, columns) && database_put_i32(&table, rows) &&
                   database_put_i32(&table, nmo_engine_array_key_column(rt, array));
         for (int32_t c = 0; ok && c < columns; c++) {
@@ -351,9 +354,9 @@ nmo_status_t tt_database_save(const tt_database_t *database)
         ok = ok && database_put_text(&file, array_name) &&
              database_put_i32(&file, (int32_t)table.size) &&
              database_put(&file, table.data, table.size);
-        free(table.data);
+        nmo_free(alloc, table.data);
         if (!ok) {
-            free(file.data);
+            nmo_free(alloc, file.data);
             return NMO_ERR_CANT_WRITE_FILE;
         }
     }
@@ -367,6 +370,6 @@ nmo_status_t tt_database_save(const tt_database_t *database)
         }
     }
     nmo_status_t status = nmo_engine_write_file(rt, database->file, file.data, file.size);
-    free(file.data);
+    nmo_free(alloc, file.data);
     return status == NMO_OK ? NMO_OK : NMO_ERR_CANT_WRITE_FILE;
 }

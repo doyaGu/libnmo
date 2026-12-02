@@ -10,10 +10,11 @@
 
 #include "../block_util.h"
 #include "../text_input.h"
+#include "core/nmo_allocator_util.h"
 #include "core/nmo_utils.h"
+#include "engine/sdk/nmo_engine_manager_sdk.h"
 #include "object/nmo_class_ids.h"
 
-#include <stdlib.h>
 #include <string.h>
 
 static bool key_down(nmo_engine_block_t *b, uint32_t key)
@@ -421,10 +422,11 @@ static int bb_get_mouse_displacement(nmo_engine_block_t *b)
  */
 static int bb_input_string(nmo_engine_block_t *b)
 {
+    nmo_allocator_t *alloc = nmo_engine_host_allocator(nmo_engine_block_engine(b));
     int size = bb_local_int(b, IS_MAX_SIZE, 32);
     size = size > 0 ? size : 1;
     int caret = bb_local_int(b, IS_CARET, 0);
-    char *saved = (char *)calloc((size_t)size + 3u, 1u);
+    char *saved = (char *)nmo_alloc_zeroed_array(alloc, (size_t)size + 3u, 1u, 0u);
     if (saved == NULL) {
         return NMO_ENGINE_BR_GENERICERROR;
     }
@@ -443,7 +445,7 @@ static int bb_input_string(nmo_engine_block_t *b)
         }
         bb_deactivate_input(b, 1);
         bb_activate_output(b, 1);
-        free(saved);
+        nmo_free(alloc, saved);
         return NMO_ENGINE_BR_OK;
     }
     if (bb_input_active(b, 0)) {
@@ -490,7 +492,7 @@ static int bb_input_string(nmo_engine_block_t *b)
     if (store) {
         nmo_engine_block_set_local_value(b, IS_TEXT, str, (size_t)size + 2u);
     }
-    free(saved);
+    nmo_free(alloc, saved);
     return result;
 }
 
@@ -498,15 +500,16 @@ static int bb_input_string(nmo_engine_block_t *b)
 static int cb_input_string(nmo_engine_block_t *b, uint32_t message)
 {
     if (message == NMO_ENGINE_MSG_LOAD || message == NMO_ENGINE_MSG_RESET) {
+        nmo_allocator_t *alloc = nmo_engine_host_allocator(nmo_engine_block_engine(b));
         int32_t zero = 0;
         nmo_engine_block_set_local_value(b, IS_ON, &zero, sizeof(zero));
         int size = bb_local_int(b, IS_MAX_SIZE, 32);
         size = size > 0 ? size : 1;
-        char *text = (char *)calloc((size_t)size + 2u, 1u);
+        char *text = (char *)nmo_alloc_zeroed_array(alloc, (size_t)size + 2u, 1u, 0u);
         if (text != NULL) {
             text[0] = '\b';
             nmo_engine_block_set_local_value(b, IS_TEXT, text, (size_t)size + 2u);
-            free(text);
+            nmo_free(alloc, text);
         }
         nmo_engine_block_set_local_value(b, IS_CARET, &zero, sizeof(zero));
     }

@@ -75,9 +75,10 @@ static int text_limit(nmo_engine_block_t *block)
 /* The On pulse publishes the untruncated reset value before the editable string. */
 static bool reset_text(nmo_engine_block_t *block, char *text, int size, int *caret)
 {
+    nmo_allocator_t *alloc = nmo_engine_host_allocator(nmo_engine_block_engine(block));
     const char *reset = bb_input_c_string(block, 0);
     size_t len = reset != NULL ? strlen(reset) : 0;
-    char *copy = bb_copy_input_text(reset, len);
+    char *copy = bb_copy_input_text(alloc, reset, len);
     if (copy == NULL) return false;
     nmo_engine_block_set_output_value(block, 1, copy, len + 1u);
     if (len >= (size_t)size) {
@@ -91,22 +92,23 @@ static bool reset_text(nmo_engine_block_t *block, char *text, int size, int *car
         text[len + 1] = '\0';
     }
     text[*caret] = '\b';
-    free(copy);
+    nmo_free(alloc, copy);
     return true;
 }
 
 int tt_toolbox_input_string(nmo_engine_block_t *block)
 {
+    nmo_engine_t *engine = nmo_engine_block_engine(block);
+    nmo_allocator_t *alloc = nmo_engine_host_allocator(engine);
     int size = text_limit(block);
     int caret = bb_local_int(block, TEXT_CARET, 0);
-    char *text = calloc((size_t)size + 3u, 1u);
+    char *text = (char *)nmo_alloc_zeroed_array(alloc, (size_t)size + 3u, 1u, 0u);
     if (text == NULL) return NMO_ENGINE_BR_GENERICERROR;
     nmo_engine_block_get_local_value(block, TEXT_BUFFER, text, (size_t)size + 2u);
     text[size + 1] = '\0';
     int length = (int)strlen(text);
     caret = caret < 0 ? 0 : caret > length ? length : caret;
 
-    nmo_engine_t *engine = nmo_engine_block_engine(block);
     int result = NMO_ENGINE_BR_ACTIVATENEXTFRAME;
     bool off = bb_input_active(block, 1);
     bool ended = off;
@@ -119,7 +121,7 @@ int tt_toolbox_input_string(nmo_engine_block_t *block)
         nmo_engine_set_keyboard_repetition(engine, bb_local_int(block, TEXT_REPETITION, 0) != 0);
         bb_deactivate_input(block, 0);
         if (!reset_text(block, text, size, &caret)) {
-            free(text);
+            nmo_free(alloc, text);
             return NMO_ENGINE_BR_GENERICERROR;
         }
         nmo_engine_block_set_local_value(block, TEXT_BUFFER, text, (size_t)size + 2u);
@@ -149,7 +151,7 @@ int tt_toolbox_input_string(nmo_engine_block_t *block)
         bb_activate_output(block, 1);
         result = NMO_ENGINE_BR_OK;
     }
-    free(text);
+    nmo_free(alloc, text);
     return result;
 }
 
@@ -161,11 +163,12 @@ int tt_toolbox_input_string_callback(nmo_engine_block_t *block, uint32_t message
     }
 
     nmo_engine_block_enable_input_parameter(block, 1, bb_local_int(block, TEXT_MULTILINE, 0) != 0);
+    nmo_allocator_t *alloc = nmo_engine_host_allocator(nmo_engine_block_engine(block));
     size_t bytes = (size_t)text_limit(block) + 2u;
-    char *text = calloc(bytes, 1u);
+    char *text = (char *)nmo_alloc_zeroed_array(alloc, bytes, 1u, 0u);
     if (text == NULL) return NMO_ENGINE_BR_GENERICERROR;
     nmo_engine_block_set_output_value(block, 0, text, bytes);
-    free(text);
+    nmo_free(alloc, text);
     int32_t zero = 0;
     nmo_engine_block_set_local_value(block, TEXT_CARET, &zero, sizeof(zero));
     return NMO_ENGINE_BR_OK;

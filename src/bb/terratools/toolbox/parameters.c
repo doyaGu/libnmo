@@ -1,9 +1,9 @@
 /** @file parameters.c TT Toolbox parameters blocks. */
 
 #include "blocks.h"
+#include "core/nmo_allocator_util.h"
+#include "engine/sdk/nmo_engine_manager_sdk.h"
 #include "type/nmo_object_guids.h"
-
-#include <stdlib.h>
 
 /*
  * TT_SplitString: the parts of Text between Delimiters (" " when none) into
@@ -11,6 +11,7 @@
  */
 int tt_toolbox_split_string(nmo_engine_block_t *b)
 {
+    nmo_allocator_t *alloc = nmo_engine_host_allocator(nmo_engine_block_engine(b));
     bb_deactivate_input(b, 0);
     bb_activate_output(b, 0);
     const char *text = bb_input_c_string(b, 0);
@@ -31,14 +32,14 @@ int tt_toolbox_split_string(nmo_engine_block_t *b)
                 break;
             }
             size_t length = (size_t)(p - rest);
-            char *token = (char *)malloc(length + 1u);
+            char *token = (char *)nmo_alloc(alloc, length + 1u, 0u);
             if (token == NULL) {
                 break;
             }
             memcpy(token, rest, length);
             token[length] = '\0';
             nmo_engine_block_set_output_text(b, elements, token);
-            free(token);
+            nmo_free(alloc, token);
         }
         rest = p + delimiter_length;
     }

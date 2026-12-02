@@ -6,9 +6,10 @@
  */
 
 #include "../block_util.h"
+#include "core/nmo_allocator_util.h"
+#include "engine/sdk/nmo_engine_manager_sdk.h"
 
 #include <stdint.h>
-#include <stdlib.h>
 #include <string.h>
 
 /* The plugin's tables: the window (1024 steps), a sine of period 1024 (the cosine a quarter on)
@@ -275,15 +276,15 @@ static void spectrum_transform(int32_t *re, int32_t *im, uint32_t n)
 }
 
 /* The levels of the first half's bins (bin 0 left at 0), stretched over `bands` */
-static void spectrum_bands(const int32_t *re, const int32_t *im, uint32_t n, uint8_t *out,
-                           uint32_t bands)
+static void spectrum_bands(nmo_allocator_t *alloc, const int32_t *re, const int32_t *im, uint32_t n,
+                           uint8_t *out, uint32_t bands)
 {
     const uint32_t half = n / 2u;
     if (bands < half) {
         return;
     }
     /* Room past the half: the line reads one level ahead of the last */
-    uint8_t *levels = (uint8_t *)calloc(half + 2u + bands, 1u);
+    uint8_t *levels = (uint8_t *)nmo_alloc_zeroed_array(alloc, (size_t)half + 2u + bands, 1u, 0u);
     if (levels == NULL) {
         return;
     }
@@ -297,7 +298,7 @@ static void spectrum_bands(const int32_t *re, const int32_t *im, uint32_t n, uin
     }
     if (half == bands) {
         memcpy(out, levels, half);
-        free(levels);
+        nmo_free(alloc, levels);
         return;
     }
     /* sub_247C2430: a line drawn from one level to the next across the bands */
@@ -323,21 +324,22 @@ static void spectrum_bands(const int32_t *re, const int32_t *im, uint32_t n, uin
     for (; written < (int32_t)bands; written++) {
         out[written] = written > 0 ? out[written - 1] : out[written];
     }
-    free(levels);
+    nmo_free(alloc, levels);
 }
 
 /* One channel's samples through the FFT into `bands` levels; false when the count is no power of two */
-static bool spectrum_channel(const int8_t *samples, uint32_t count, uint8_t *out, uint32_t bands)
+static bool spectrum_channel(nmo_allocator_t *alloc, const int8_t *samples, uint32_t count,
+                             uint8_t *out, uint32_t bands)
 {
-    int32_t *re = (int32_t *)calloc(count > 0 ? count : 1u, sizeof(int32_t));
-    int32_t *im = (int32_t *)calloc(count > 0 ? count : 1u, sizeof(int32_t));
+    int32_t *re = (int32_t *)nmo_alloc_zeroed_array(alloc, count > 0 ? count : 1u, sizeof(int32_t), 0u);
+    int32_t *im = (int32_t *)nmo_alloc_zeroed_array(alloc, count > 0 ? count : 1u, sizeof(int32_t), 0u);
     bool ok = re != NULL && im != NULL && count > 0 && spectrum_load(samples, count, re, im);
     if (ok) {
         spectrum_transform(re, im, count);
-        spectrum_bands(re, im, count, out, bands);
+        spectrum_bands(alloc, re, im, count, out, bands);
     }
-    free(re);
-    free(im);
+    nmo_free(alloc, re);
+    nmo_free(alloc, im);
     return ok;
 }
 
@@ -399,8 +401,9 @@ static int bb_get_sound_spectrum(nmo_engine_block_t *b)
             const size_t taken = lock < pcm.size ? lock : pcm.size;
             const uint32_t samples = (uint32_t)(taken / sample_bytes);
             const uint32_t frames = channels == 2 ? samples / 2u : samples;
-            int8_t *split = (int8_t *)calloc((size_t)samples + 1u, 1u);
-            uint8_t *levels = (uint8_t *)calloc((size_t)bands, 1u);
+            nmo_allocator_t *alloc = nmo_engine_host_allocator(engine);
+            int8_t *split = (int8_t *)nmo_alloc_zeroed_array(alloc, (size_t)samples + 1u, 1u, 0u);
+            uint8_t *levels = (uint8_t *)nmo_alloc_zeroed_array(alloc, (size_t)bands, 1u, 0u);
             if (split != NULL && levels != NULL) {
                 for (uint32_t i = 0; i < samples; i++) {
                     const size_t at = (cursor + (size_t)i * sample_bytes) % pcm.size;
@@ -409,23 +412,23 @@ static int bb_get_sound_spectrum(nmo_engine_block_t *b)
                     split[channels == 2 ? (i & 1u) * frames + i / 2u : i] = value;
                 }
                 if (channels == 1) {
-                    spectrum_channel(split, frames, levels, (uint32_t)bands);
+                    spectrum_channel(alloc, split, frames, levels, (uint32_t)bands);
                     nmo_engine_block_set_local_value(b, SPECTRUM_BANDS, levels, (size_t)bands);
                 } else {
-                    uint8_t *right = (uint8_t *)calloc((size_t)bands, 1u);
+                    uint8_t *right = (uint8_t *)nmo_alloc_zeroed_array(alloc, (size_t)bands, 1u, 0u);
                     if (right != NULL) {
-                        spectrum_channel(split, frames, levels, (uint32_t)bands);
-                        spectrum_channel(split + frames, frames, right, (uint32_t)bands);
+                        spectrum_channel(alloc, split, frames, levels, (uint32_t)bands);
+                        spectrum_channel(alloc, split + frames, frames, right, (uint32_t)bands);
                         for (int32_t i = 0; i < bands; i++) {
                             levels[i] = (uint8_t)((levels[i] + right[i]) >> 1);
                         }
                         nmo_engine_block_set_local_value(b, SPECTRUM_BANDS, levels, (size_t)bands);
                     }
-                    free(right);
+                    nmo_free(alloc, right);
                 }
             }
-            free(split);
-            free(levels);
+            nmo_free(alloc, split);
+            nmo_free(alloc, levels);
         }
     }
     /* A blank WaveSound still observes the frame tick. No spectrum is
@@ -434,7 +437,8 @@ static int bb_get_sound_spectrum(nmo_engine_block_t *b)
         bb_set_output_float(b, 0, 0.0f);
         return NMO_ENGINE_BR_OK;
     }
-    uint8_t *levels = (uint8_t *)calloc((size_t)bands + 1u, 1u);
+    nmo_allocator_t *alloc = nmo_engine_host_allocator(engine);
+    uint8_t *levels = (uint8_t *)nmo_alloc_zeroed_array(alloc, (size_t)bands + 1u, 1u, 0u);
     if (levels == NULL) {
         return NMO_ENGINE_BR_OK;
     }
@@ -454,7 +458,7 @@ static int bb_get_sound_spectrum(nmo_engine_block_t *b)
             sum = (float)((double)levels[i] * 0.0039215689 + sum);
         }
     }
-    free(levels);
+    nmo_free(alloc, levels);
     const float value = (float)(sum / (double)(last - first));
     nmo_engine_block_set_output_value(b, 0, &value, sizeof(value));
     return NMO_ENGINE_BR_OK;

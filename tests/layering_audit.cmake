@@ -504,11 +504,11 @@ if(path_violations)
         "Use nmo_platform_fopen, nmo_platform_remove or nmo_platform_replace (src/platform/platform.h).\n")
 endif()
 
-# Engine sources must allocate through world_allocator or host_allocator rather than raw
-# C heap functions.
+# Engine and building-block sources must allocate through world_allocator or
+# host_allocator rather than raw C heap functions.
 set(raw_heap_violations "")
 foreach(source IN LISTS engine_sources)
-    if(NOT source MATCHES "^src/engine/" OR source STREQUAL "src/engine/kernel/base/base.h")
+    if(NOT source MATCHES "^src/(engine|bb)/" OR source STREQUAL "src/engine/kernel/base/base.h")
         continue()
     endif()
     file(STRINGS "${SOURCE_DIR}/${source}" heap_lines
@@ -523,9 +523,9 @@ foreach(source IN LISTS engine_sources)
 endforeach()
 if(raw_heap_violations)
     message(FATAL_ERROR
-        "Engine allocator audit failed: raw C heap usage in engine files:\n"
+        "Engine allocator audit failed: raw C heap usage in engine/bb files:\n"
         "${raw_heap_violations}"
-        "Use engine->world_allocator or engine->host_allocator instead.\n")
+        "Use engine->world_allocator or nmo_engine_host_allocator instead.\n")
 endif()
 
 # Only kernel/graph/ owns block_util.h and inline block port helpers.
