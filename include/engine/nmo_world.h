@@ -112,8 +112,8 @@ typedef struct nmo_component_desc {
 
 /**
  * Register a component before the first nmo_world_add(); *out receives its ID.
- * NMO_ERR_INVALID_STATE after it, NMO_ERR_LIMIT_EXCEEDED past 256 components or
- * 15 column components.
+ * NMO_ERR_INVALID_STATE after it, NMO_ERR_LIMIT_EXCEEDED past 0x80000000
+ * registered components or 65,534 column components.
  */
 NMO_API nmo_status_t nmo_world_register_component(nmo_world_t *world,
                                                   const nmo_component_desc_t *desc,

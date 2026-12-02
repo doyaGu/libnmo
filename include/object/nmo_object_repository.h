@@ -147,7 +147,11 @@ NMO_API nmo_status_t nmo_object_repository_add(nmo_object_repository_t *reposito
 
 /**
  * @brief Find object by ID
- * @ownership borrowed (owned by repository)
+ * @ownership borrowed (owned by repository). Remains valid until the object is
+ *            removed or taken, a deferred deletion commits, an uncommitted
+ *            creation rolls back, nmo_object_repository_clear(), or repository
+ *            or document destruction. Use nmo_object_repository_lookup_instance()
+ *            when same-ID replacement must invalidate a handle.
  * @return Object or NULL if not found
  */
 NMO_API nmo_object_t *nmo_object_repository_find_by_id(const nmo_object_repository_t *repository,
@@ -161,7 +165,9 @@ NMO_API nmo_object_t *nmo_object_repository_lookup_instance(
 
 /**
  * @brief Find object by name
- * @ownership borrowed (owned by repository)
+ * @ownership borrowed (owned by repository; same invalidation rules as
+ *            nmo_object_repository_find_by_id(), plus object renames changing
+ *            name-index membership)
  * @return Object or NULL if not found
  */
 NMO_API nmo_object_t *nmo_object_repository_find_by_name(const nmo_object_repository_t *repository,
@@ -169,7 +175,8 @@ NMO_API nmo_object_t *nmo_object_repository_find_by_name(const nmo_object_reposi
 
 /**
  * @brief Find object by file ID (original CK_ID stored in file)
- * @ownership borrowed (owned by repository)
+ * @ownership borrowed (owned by repository; same invalidation rules as
+ *            nmo_object_repository_find_by_id())
  * @return Object or NULL if not found or file_id is 0
  */
 NMO_API nmo_object_t *nmo_object_repository_find_by_file_id(const nmo_object_repository_t *repository,

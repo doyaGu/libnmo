@@ -1353,6 +1353,24 @@ static int call_monotonic_clock_block(nmo_engine_block_t *block)
     return NMO_ENGINE_BR_OK;
 }
 
+static bool probe_pick(void *user_data, int32_t x, int32_t y, nmo_engine_pick_t *out)
+{
+    (void)x;
+    (void)y;
+    callback_reentry_probe_t *probe = (callback_reentry_probe_t *)user_data;
+    probe->called = true;
+#ifdef NMO_HAS_CHECKPOINTS
+    probe->checkpoint_status = nmo_engine_checkpoint_status(
+        probe->engine, NMO_ENGINE_CHECKPOINT_HOST_MANAGED);
+#endif
+    if (out != NULL) {
+        memset(out, 0, sizeof(*out));
+        out->object = 1u;
+    }
+    nmo_engine_destroy(probe->engine);
+    return true;
+}
+
 TEST(engine, host_callbacks_defer_destroy_and_guard_checkpoint_boundary)
 {
     {
@@ -1426,6 +1444,38 @@ TEST(engine, host_callbacks_defer_destroy_and_guard_checkpoint_boundary)
         ASSERT_EQ(NMO_ERR_INVALID_STATE, probe.checkpoint_status);
 #endif
         ASSERT_TRUE(nmo_engine_exit_requested(f.engine));
+        fixture_end(&f);
+    }
+
+    {
+        engine_fixture_t f;
+        fixture_begin(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+        f.region_capacity = 64u * 1024u * 1024u;
+#endif
+        fixture_commit(&f, NULL);
+#ifdef NMO_HAS_CHECKPOINTS
+        fixture_attach_stub_checkpoint_provider(&f);
+#endif
+
+        callback_reentry_probe_t probe = {
+            .engine = f.engine,
+            .called = false,
+#ifdef NMO_HAS_CHECKPOINTS
+            .checkpoint_status = NMO_OK,
+#endif
+        };
+        nmo_engine_set_picker(f.engine, probe_pick, &probe);
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+
+        nmo_engine_pick_t pick;
+        ASSERT_TRUE(nmo_engine_pick(f.engine, 10, 20, &pick));
+        ASSERT_TRUE(probe.called);
+#ifdef NMO_HAS_CHECKPOINTS
+        ASSERT_EQ(NMO_ERR_INVALID_STATE, probe.checkpoint_status);
+#endif
+        ASSERT_TRUE(nmo_engine_exit_requested(f.engine));
+        ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_engine_step(f.engine, 16.0f));
         fixture_end(&f);
     }
 }

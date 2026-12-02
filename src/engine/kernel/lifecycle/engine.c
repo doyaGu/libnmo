@@ -326,7 +326,7 @@ const nmo_script_model_t *nmo_engine_script_model(const nmo_engine_t *engine)
 
 void nmo_engine_set_trace(nmo_engine_t *engine, nmo_engine_trace_fn fn, void *user_data)
 {
-    if (engine != NULL) {
+    if (engine != NULL && eng_engine_on_owner_thread(engine)) {
         engine->trace = fn;
         engine->trace_user_data = user_data;
     }

@@ -158,7 +158,7 @@ jobs:
           UBSAN_OPTIONS: print_stacktrace=1
         run: >-
           ctest --test-dir build-checkpoints-no-ivp --output-on-failure --parallel 4
-          -R "region|checkpoint|morph|engine|x87|layering|public_api"
+          -R "region|checkpoint|morph|engine|x87|scalar|layering|public_api"
 
   # Every automatic variable starts as 0xAA bytes, so a struct that is used
   # without being cleared fails the same way on every platform instead of

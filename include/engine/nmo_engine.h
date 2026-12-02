@@ -52,7 +52,11 @@
  * engine's copy of each array, never the document's.
  *
  * Times are in milliseconds, as CKBehaviorContext::DeltaTime is.
- * Engine calls belong to the thread that creates the engine, including destruction.
+ * Engine calls belong to the thread that created the engine, including destruction.
+ * Lifecycle (nmo_engine_start(), _step(), _reset(), _destroy()), checkpoint
+ * (nmo_engine_checkpoint_*()), nmo_engine_set_monotonic_clock(), and
+ * nmo_engine_set_trace() enforce owner-thread affinity directly; query and
+ * state-mutation helpers require the caller to stay on the owner thread.
  */
 
 #ifdef __cplusplus

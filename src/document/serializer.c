@@ -1289,6 +1289,8 @@ static nmo_status_t save_serialize_objects(nmo_serializer_t *ctx) {
                             obj->id, residue_ids_unknown);
                 }
                 if (fidelity_status != NMO_OK) {
+                    obj->chunk = old_chunk;
+                    obj->fidelity_captured = was_captured;
                     nmo_log(ctx->logger, NMO_LOG_ERROR,
                             "    Could not keep the unmodeled content of object %u (code=%d)",
                             obj->id, fidelity_status);

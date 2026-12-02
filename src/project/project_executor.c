@@ -1,5 +1,6 @@
 #include "project/nmo_project_executor.h"
 
+#include "core/nmo_allocator_util.h"
 #include "document/nmo_document.h"
 #include "document/nmo_document_file_state.h"
 #include "document/nmo_document_load.h"
@@ -31,6 +32,20 @@ static char *project_executor_strdup(const char *src)
     }
     memcpy(copy, src, len + 1u);
     return copy;
+}
+
+static void *project_report_grow_array(void *ptr, size_t count, size_t elem_size,
+                                       size_t *out_next_count)
+{
+    size_t next_count = 0u;
+    if (!nmo_array_checked_count(count, 1u, elem_size, &next_count)) {
+        return NULL;
+    }
+    void *next = realloc(ptr, next_count * elem_size);
+    if (next != NULL) {
+        *out_next_count = next_count;
+    }
+    return next;
 }
 
 static void project_report_name_list_dispose(nmo_project_report_name_list_t *list)
@@ -497,9 +512,9 @@ static nmo_status_t project_report_add_created(
                          "failed to allocate project report name");
     }
 
-    size_t next_count = diff->created.count + 1u;
-    char **next_names =
-        (char **)realloc(diff->created.names, next_count * sizeof(*next_names));
+    size_t next_count = 0u;
+    char **next_names = (char **)project_report_grow_array(
+        diff->created.names, diff->created.count, sizeof(*next_names), &next_count);
     if (!next_names) {
         free(copy);
         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
@@ -597,11 +612,10 @@ static nmo_status_t project_report_add_object_evidence(
                          "failed to allocate object evidence name");
     }
 
-    size_t next_count = evidence->object_count + 1u;
+    size_t next_count = 0u;
     nmo_project_report_object_evidence_t *next_objects =
-        (nmo_project_report_object_evidence_t *)realloc(
-            evidence->objects,
-            next_count * sizeof(*next_objects));
+        (nmo_project_report_object_evidence_t *)project_report_grow_array(
+            evidence->objects, evidence->object_count, sizeof(*next_objects), &next_count);
     if (!next_objects) {
         free(name_copy);
         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
@@ -641,11 +655,13 @@ static nmo_status_t project_report_add_asset_binding_evidence(
                          "failed to allocate asset binding evidence");
     }
 
-    size_t next_count = evidence->asset_binding_count + 1u;
+    size_t next_count = 0u;
     nmo_project_report_asset_binding_evidence_t *next_bindings =
-        (nmo_project_report_asset_binding_evidence_t *)realloc(
+        (nmo_project_report_asset_binding_evidence_t *)project_report_grow_array(
             evidence->asset_bindings,
-            next_count * sizeof(*next_bindings));
+            evidence->asset_binding_count,
+            sizeof(*next_bindings),
+            &next_count);
     if (!next_bindings) {
         free(owner_copy);
         free(asset_copy);
@@ -687,11 +703,13 @@ static nmo_status_t project_report_add_material_texture_slot_evidence(
                          "failed to allocate material texture slot evidence");
     }
 
-    size_t next_count = evidence->material_texture_slot_count + 1u;
+    size_t next_count = 0u;
     nmo_project_report_material_texture_slot_evidence_t *next_slots =
-        (nmo_project_report_material_texture_slot_evidence_t *)realloc(
+        (nmo_project_report_material_texture_slot_evidence_t *)project_report_grow_array(
             evidence->material_texture_slots,
-            next_count * sizeof(*next_slots));
+            evidence->material_texture_slot_count,
+            sizeof(*next_slots),
+            &next_count);
     if (!next_slots) {
         free(material_copy);
         free(texture_copy);
@@ -731,11 +749,13 @@ static nmo_status_t project_report_add_material_channel_evidence(
                          "failed to allocate material channel evidence");
     }
 
-    size_t next_count = evidence->material_channel_count + 1u;
+    size_t next_count = 0u;
     nmo_project_report_material_channel_evidence_t *next_channels =
-        (nmo_project_report_material_channel_evidence_t *)realloc(
+        (nmo_project_report_material_channel_evidence_t *)project_report_grow_array(
             evidence->material_channels,
-            next_count * sizeof(*next_channels));
+            evidence->material_channel_count,
+            sizeof(*next_channels),
+            &next_count);
     if (!next_channels) {
         free(material_copy);
         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
@@ -772,11 +792,13 @@ static nmo_status_t project_report_add_script_evidence(
                          "failed to allocate script evidence name");
     }
 
-    size_t next_count = evidence->script_count + 1u;
+    size_t next_count = 0u;
     nmo_project_report_script_evidence_t *next_scripts =
-        (nmo_project_report_script_evidence_t *)realloc(
+        (nmo_project_report_script_evidence_t *)project_report_grow_array(
             evidence->scripts,
-            next_count * sizeof(*next_scripts));
+            evidence->script_count,
+            sizeof(*next_scripts),
+            &next_count);
     if (!next_scripts) {
         free(name_copy);
         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
@@ -818,11 +840,13 @@ static nmo_status_t project_report_add_sound_binding_evidence(
                          "failed to allocate sound binding evidence");
     }
 
-    size_t next_count = evidence->sound_binding_count + 1u;
+    size_t next_count = 0u;
     nmo_project_report_sound_binding_evidence_t *next_bindings =
-        (nmo_project_report_sound_binding_evidence_t *)realloc(
+        (nmo_project_report_sound_binding_evidence_t *)project_report_grow_array(
             evidence->sound_bindings,
-            next_count * sizeof(*next_bindings));
+            evidence->sound_binding_count,
+            sizeof(*next_bindings),
+            &next_count);
     if (!next_bindings) {
         free(name_copy);
         free(file_copy);
@@ -919,11 +943,13 @@ static nmo_status_t project_report_add_animation_binding_evidence(
                          "failed to allocate animation binding evidence");
     }
 
-    size_t next_count = evidence->animation_binding_count + 1u;
+    size_t next_count = 0u;
     nmo_project_report_animation_binding_evidence_t *next_bindings =
-        (nmo_project_report_animation_binding_evidence_t *)realloc(
+        (nmo_project_report_animation_binding_evidence_t *)project_report_grow_array(
             evidence->animation_bindings,
-            next_count * sizeof(*next_bindings));
+            evidence->animation_binding_count,
+            sizeof(*next_bindings),
+            &next_count);
     if (!next_bindings) {
         free(name_copy);
         free(target_copy);

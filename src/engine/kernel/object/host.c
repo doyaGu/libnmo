@@ -24,7 +24,7 @@ nmo_status_t nmo_engine_set_monotonic_clock(nmo_engine_t *engine,
 {
     if (engine == NULL)
         return NMO_ERR_INVALID_ARGUMENT;
-    if (engine->started)
+    if (!eng_engine_on_owner_thread(engine) || engine->started)
         return NMO_ERR_INVALID_STATE;
     engine->monotonic.read = clock;
     engine->monotonic.user = user;
@@ -585,7 +585,10 @@ bool eng_host_pick(nmo_engine_t *engine, int32_t x, int32_t y, nmo_engine_pick_t
     if (engine == NULL || out == NULL || engine->host.pick == NULL) {
         return false;
     }
-    return engine->host.pick(engine->host.pick_user_data, x, y, out);
+    eng_enter_callback_scope(engine);
+    bool hit = engine->host.pick(engine->host.pick_user_data, x, y, out);
+    eng_leave_callback_scope(engine);
+    return hit;
 }
 
 bool eng_host_has_file_writer(const nmo_engine_t *engine)
