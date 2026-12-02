@@ -1,10 +1,7 @@
 /**
  * @file kernel/world/world.h
- * @brief The world's internals: the backend that keeps the objects and the
- *        class tables that say which layer components a class has.
- *
- * The backend is the world's own storage (kernel/world/storage.c, made by
- * nmo_world_create).
+ * @brief The world's internals: its storage backend (kernel/world/storage.c)
+ *        and the class tables that say which layer components a class has.
  */
 
 #ifndef ENG_KERNEL_WORLD_WORLD_H
@@ -23,54 +20,7 @@ typedef struct nmo_arena nmo_arena_t;
 /* Whether a lookup by name keeps object `id` */
 typedef bool (*nmo_world_keep_fn)(void *user, nmo_object_id_t id);
 
-typedef struct nmo_world_backend {
-    /* Reads */
-    bool (*resolve)(const nmo_world_t *world, nmo_object_id_t id, nmo_world_row_t *out);
-    nmo_class_id_t (*class_of)(const nmo_world_t *world, nmo_object_id_t id);
-    uint32_t (*flags)(const nmo_world_t *world, nmo_object_id_t id);
-    const char *(*name)(const nmo_world_t *world, nmo_object_id_t id);
-    void *(*get)(const nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c);
-    nmo_object_id_t (*ref)(const nmo_world_t *world, nmo_object_id_t holder,
-                           const nmo_ref_t *ref);
-    bool (*ref_to)(const nmo_world_t *world, nmo_object_id_t holder, nmo_object_id_t target,
-                   nmo_ref_t *out);
-    /* The walk's next range; it->world, it->desc and zeroed cursors on the first call */
-    bool (*query_next)(nmo_world_iter_t *it);
-    /* The name of object `i` of the walk's current range */
-    const char *(*iter_name)(const nmo_world_iter_t *it, uint32_t i);
-    nmo_object_id_t (*named)(const nmo_world_t *world, const char *name, nmo_class_id_t class_id,
-                             nmo_world_keep_fn keep, void *user);
-    /* Writes. writable: whether the object's state can be changed in place; false for no
-       object. arena: where the arrays its state points to go */
-    bool (*writable)(nmo_world_t *world, nmo_object_id_t id);
-    bool (*hidden)(const nmo_world_t *world, nmo_object_id_t id);
-    nmo_status_t (*set_hidden)(nmo_world_t *world, nmo_object_id_t id, bool hidden);
-    nmo_arena_t *(*arena)(nmo_world_t *world, nmo_object_id_t id);
-    nmo_status_t (*set_name)(nmo_world_t *world, nmo_object_id_t id, const char *name);
-    nmo_status_t (*set_flags)(nmo_world_t *world, nmo_object_id_t id, uint32_t flags);
-    /* Structure; NULL where the backend cannot */
-    nmo_status_t (*register_component)(nmo_world_t *world, const nmo_component_desc_t *desc,
-                                       nmo_component_id_t *out);
-    nmo_status_t (*reserve)(nmo_world_t *world, nmo_object_id_t count, nmo_object_id_t *out_first);
-    nmo_status_t (*add)(nmo_world_t *world, nmo_object_id_t id, nmo_class_id_t class_id,
-                        const char *name);
-    nmo_status_t (*remove)(nmo_world_t *world, nmo_object_id_t id);
-    nmo_status_t (*load)(nmo_world_t *world, const nmo_world_load_desc_t *desc,
-                         nmo_object_id_t *out_first);
-    nmo_status_t (*copy_state)(nmo_world_t *world, nmo_object_id_t copy, nmo_object_id_t original,
-                               nmo_object_id_map_fn map, void *user);
-    /* The writable buffer of the pointer field whose bytes are at `slot` in an object's state,
-       `bytes` long (0: unknown), repointing the field if it must copy; NULL when it cannot hand
-       one out. A NULL op: a backend whose buffers are all its own */
-    void *(*buffer_mut)(nmo_world_t *world, void *slot, size_t bytes);
-    void *(*sparse_ensure)(nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c);
-    nmo_status_t (*sparse_remove)(nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c);
-    /* Free the backend's own data (not the world) */
-    void (*destroy)(nmo_world_t *world);
-} nmo_world_backend_t;
-
 struct nmo_world {
-    const nmo_world_backend_t *backend;
     void *impl;
     const nmo_type_registry_t *types;
     nmo_allocator_t *allocator;
@@ -85,11 +35,6 @@ struct nmo_world {
 /* A row with no components, and the strides of a one-column row */
 extern const uint8_t nmo_world_no_columns[NMO_WORLD_COMPONENT_MAX];
 extern const uint32_t nmo_world_one_column_strides[1];
-
-/* A world over `backend` and `impl`, its class tables built from `types` */
-nmo_status_t nmo_world_create_backed(const nmo_type_registry_t *types, nmo_allocator_t *allocator,
-                                     const nmo_world_backend_t *backend, void *impl,
-                                     nmo_world_t **out);
 
 /* The layer column map of `class_id` (one column, 0, for each layer it has) */
 static inline const uint8_t *nmo_world_class_columns(const nmo_world_t *world,
@@ -141,8 +86,44 @@ bool nmo_world_hidden(const nmo_world_t *world, nmo_object_id_t id);
 nmo_arena_t *nmo_world_arena(nmo_world_t *world, nmo_object_id_t id);
 
 /* The world's own storage (kernel/world/storage.c) */
-extern const nmo_world_backend_t nmo_world_storage_backend;
 nmo_status_t nmo_world_storage_open(nmo_world_t *world);
+void nmo_world_storage_destroy(nmo_world_t *world);
+bool nmo_world_storage_resolve(const nmo_world_t *world, nmo_object_id_t id, nmo_world_row_t *out);
+nmo_class_id_t nmo_world_storage_class_of(const nmo_world_t *world, nmo_object_id_t id);
+uint32_t nmo_world_storage_flags(const nmo_world_t *world, nmo_object_id_t id);
+const char *nmo_world_storage_name(const nmo_world_t *world, nmo_object_id_t id);
+void *nmo_world_storage_get(const nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c);
+nmo_object_id_t nmo_world_storage_ref(const nmo_world_t *world, nmo_object_id_t holder,
+                                      const nmo_ref_t *ref);
+bool nmo_world_storage_ref_to(const nmo_world_t *world, nmo_object_id_t holder,
+                              nmo_object_id_t target, nmo_ref_t *out);
+bool nmo_world_storage_query_next(nmo_world_iter_t *it);
+nmo_object_id_t nmo_world_storage_named(const nmo_world_t *world, const char *name,
+                                        nmo_class_id_t class_id, nmo_world_keep_fn keep, void *user);
+bool nmo_world_storage_hidden(const nmo_world_t *world, nmo_object_id_t id);
+nmo_status_t nmo_world_storage_set_hidden(nmo_world_t *world, nmo_object_id_t id, bool hidden);
+nmo_arena_t *nmo_world_storage_arena(nmo_world_t *world, nmo_object_id_t id);
+nmo_status_t nmo_world_storage_set_name(nmo_world_t *world, nmo_object_id_t id, const char *name);
+nmo_status_t nmo_world_storage_set_flags(nmo_world_t *world, nmo_object_id_t id, uint32_t flags);
+nmo_status_t nmo_world_storage_register_component(nmo_world_t *world,
+                                                  const nmo_component_desc_t *desc,
+                                                  nmo_component_id_t *out);
+nmo_status_t nmo_world_storage_reserve(nmo_world_t *world, nmo_object_id_t count,
+                                       nmo_object_id_t *out_first);
+nmo_status_t nmo_world_storage_add(nmo_world_t *world, nmo_object_id_t id,
+                                   nmo_class_id_t class_id, const char *name);
+nmo_status_t nmo_world_storage_remove(nmo_world_t *world, nmo_object_id_t id);
+nmo_status_t nmo_world_storage_load(nmo_world_t *world, const nmo_world_load_desc_t *desc,
+                                    nmo_object_id_t *out_first);
+nmo_status_t nmo_world_storage_copy(nmo_world_t *world, nmo_object_id_t copy,
+                                    nmo_object_id_t original, nmo_object_id_map_fn map, void *user);
+void *nmo_world_storage_buffer_mut(nmo_world_t *world, void *slot, size_t bytes);
+void *nmo_world_storage_sparse_ensure(nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c);
+nmo_status_t nmo_world_storage_sparse_remove(nmo_world_t *world, nmo_object_id_t id,
+                                             nmo_component_id_t c);
+uint32_t nmo_world_layout_version(const nmo_world_t *world);
+uint32_t nmo_world_sparse_slice(const nmo_world_t *world, nmo_component_id_t c, void **out_data,
+                                const nmo_object_id_t **out_owners, uint32_t *out_stride);
 /* Loaded rows of these classes keep no state: a read of any of their layers answers NULL, and a
    copy from one copies none. Rows added keep theirs. A window holds rows of a class one way: a
    load into a window where such rows were added, or an add into one where they were loaded,

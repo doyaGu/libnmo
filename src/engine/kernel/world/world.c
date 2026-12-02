@@ -26,13 +26,14 @@ const uint8_t nmo_world_no_columns[NMO_WORLD_COMPONENT_MAX] = {
 
 const uint32_t nmo_world_one_column_strides[1] = {0u};
 
-nmo_status_t nmo_world_create_backed(const nmo_type_registry_t *types, nmo_allocator_t *allocator,
-                                     const nmo_world_backend_t *backend, void *impl,
-                                     nmo_world_t **out)
+nmo_status_t nmo_world_create(const nmo_world_desc_t *desc, nmo_world_t **out)
 {
-    if (out == NULL) return NMO_ERR_INVALID_ARGUMENT;
-    *out = NULL;
-    if (types == NULL || backend == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    if (out != NULL) *out = NULL;
+    if (desc == NULL || desc->allocator == NULL || desc->types == NULL || out == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    const nmo_type_registry_t *types = desc->types;
+    nmo_allocator_t *allocator = desc->allocator;
     /* The layer components: the classes with a type of their own */
     bool layer[NMO_WORLD_CLASS_LIMIT] = {false};
     for (nmo_class_id_t cid = 1; cid < NMO_WORLD_CLASS_LIMIT; cid++) {
@@ -69,23 +70,10 @@ nmo_status_t nmo_world_create_backed(const nmo_type_registry_t *types, nmo_alloc
     memcpy(rows, scratch, count * row_bytes);
     free(scratch);
     *world = (nmo_world_t){
-        .backend = backend, .impl = impl, .types = types, .allocator = allocator, .rows = rows,
+        .types = types, .allocator = allocator, .rows = rows,
     };
     memcpy(world->row_of, row_of, sizeof(row_of));
-    *out = world;
-    return NMO_OK;
-}
-
-nmo_status_t nmo_world_create(const nmo_world_desc_t *desc, nmo_world_t **out)
-{
-    if (out != NULL) *out = NULL;
-    if (desc == NULL || desc->allocator == NULL || desc->types == NULL || out == NULL) {
-        return NMO_ERR_INVALID_ARGUMENT;
-    }
-    nmo_world_t *world = NULL;
-    nmo_status_t status = nmo_world_create_backed(desc->types, desc->allocator,
-                                                  &nmo_world_storage_backend, NULL, &world);
-    if (status == NMO_OK) status = nmo_world_storage_open(world);
+    nmo_status_t status = nmo_world_storage_open(world);
     if (status != NMO_OK) {
         nmo_world_destroy(world);
         return status;
@@ -97,7 +85,7 @@ nmo_status_t nmo_world_create(const nmo_world_desc_t *desc, nmo_world_t **out)
 void nmo_world_destroy(nmo_world_t *world)
 {
     if (world == NULL) return;
-    if (world->impl != NULL && world->backend->destroy != NULL) world->backend->destroy(world);
+    if (world->impl != NULL) nmo_world_storage_destroy(world);
     nmo_allocator_t *allocator = world->allocator;
     nmo_free(allocator, world->rows);
     nmo_free(allocator, world);
@@ -119,22 +107,22 @@ bool nmo_world_class_is_a(const nmo_world_t *world, nmo_class_id_t class_id, nmo
 
 bool nmo_world_has(const nmo_world_t *world, nmo_object_id_t id)
 {
-    return world != NULL && id != 0 && world->backend->class_of(world, id) != 0;
+    return world != NULL && id != 0 && nmo_world_storage_class_of(world, id) != 0;
 }
 
 nmo_class_id_t nmo_world_class(const nmo_world_t *world, nmo_object_id_t id)
 {
-    return world != NULL && id != 0 ? world->backend->class_of(world, id) : 0;
+    return world != NULL && id != 0 ? nmo_world_storage_class_of(world, id) : 0;
 }
 
 const char *nmo_world_name(const nmo_world_t *world, nmo_object_id_t id)
 {
-    return world != NULL && id != 0 ? world->backend->name(world, id) : NULL;
+    return world != NULL && id != 0 ? nmo_world_storage_name(world, id) : NULL;
 }
 
 uint32_t nmo_world_flags(const nmo_world_t *world, nmo_object_id_t id)
 {
-    return world != NULL && id != 0 ? world->backend->flags(world, id) : 0u;
+    return world != NULL && id != 0 ? nmo_world_storage_flags(world, id) : 0u;
 }
 
 bool nmo_world_is_a(const nmo_world_t *world, nmo_object_id_t id, nmo_class_id_t class_id)
@@ -145,68 +133,66 @@ bool nmo_world_is_a(const nmo_world_t *world, nmo_object_id_t id, nmo_class_id_t
 
 const void *nmo_world_get(const nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c)
 {
-    return world != NULL && id != 0 ? world->backend->get(world, id, c) : NULL;
+    return world != NULL && id != 0 ? nmo_world_storage_get(world, id, c) : NULL;
 }
 
 void *nmo_world_get_mut(nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c)
 {
-    if (world == NULL || id == 0 || !world->backend->writable(world, id)) return NULL;
-    return world->backend->get(world, id, c);
+    return world != NULL && id != 0 ? nmo_world_storage_get(world, id, c) : NULL;
 }
 
 nmo_object_id_t nmo_world_ref(const nmo_world_t *world, nmo_object_id_t holder,
                               const nmo_ref_t *ref)
 {
-    return world != NULL && ref != NULL ? world->backend->ref(world, holder, ref) : 0;
+    return world != NULL && ref != NULL ? nmo_world_storage_ref(world, holder, ref) : 0;
 }
 
 bool nmo_world_hidden(const nmo_world_t *world, nmo_object_id_t id)
 {
-    return world != NULL && id != 0 && world->backend->hidden(world, id);
+    return world != NULL && id != 0 && nmo_world_storage_hidden(world, id);
 }
 
 nmo_status_t nmo_world_set_hidden(nmo_world_t *world, nmo_object_id_t id, bool hidden)
 {
     if (world == NULL) return NMO_ERR_INVALID_ARGUMENT;
-    return id != 0 ? world->backend->set_hidden(world, id, hidden) : NMO_ERR_NOT_FOUND;
+    return id != 0 ? nmo_world_storage_set_hidden(world, id, hidden) : NMO_ERR_NOT_FOUND;
 }
 
 nmo_status_t nmo_world_copy_state(nmo_world_t *world, nmo_object_id_t copy, nmo_object_id_t original,
                                   nmo_object_id_map_fn map, void *user)
 {
     if (world == NULL || copy == 0 || original == 0 || map == NULL) return NMO_ERR_INVALID_ARGUMENT;
-    if (world->backend->copy_state == NULL) return NMO_ERR_NOT_SUPPORTED;
-    return world->backend->copy_state(world, copy, original, map, user);
+    return nmo_world_storage_copy(world, copy, original, map, user);
 }
 
 nmo_object_id_t nmo_world_named(const nmo_world_t *world, const char *name, nmo_class_id_t class_id,
                                 nmo_world_keep_fn keep, void *user)
 {
-    return world != NULL && name != NULL ? world->backend->named(world, name, class_id, keep, user) : 0;
+    return world != NULL && name != NULL ? nmo_world_storage_named(world, name, class_id, keep, user) : 0;
 }
 
 const char *nmo_world_iter_name(const nmo_world_iter_t *it, uint32_t i)
 {
-    return it != NULL && it->world != NULL && i < it->count ? it->world->backend->iter_name(it, i)
+    return it != NULL && it->world != NULL && i < it->count ? nmo_world_storage_name(it->world, it->ids[i])
                                                              : NULL;
 }
 
 nmo_arena_t *nmo_world_arena(nmo_world_t *world, nmo_object_id_t id)
 {
-    return world != NULL && id != 0 ? world->backend->arena(world, id) : NULL;
+    return world != NULL && id != 0 ? nmo_world_storage_arena(world, id) : NULL;
 }
 
 bool nmo_world_ref_to(const nmo_world_t *world, nmo_object_id_t holder, nmo_object_id_t target,
                       nmo_ref_t *out)
 {
     if (world == NULL || out == NULL) return false;
-    return world->backend->ref_to(world, holder, target, out);
+    return nmo_world_storage_ref_to(world, holder, target, out);
 }
 
 bool nmo_world_resolve(const nmo_world_t *world, nmo_object_id_t id, nmo_world_row_t *out)
 {
     if (out == NULL) return false;
-    if (world != NULL && id != 0 && world->backend->resolve(world, id, out)) return true;
+    if (world != NULL && id != 0 && nmo_world_storage_resolve(world, id, out)) return true;
     /* A row with no components, so reading one gives NULL */
     static void *const no_state = NULL;
     *out = (nmo_world_row_t){
@@ -222,14 +208,14 @@ nmo_status_t nmo_world_set_flags(nmo_world_t *world, nmo_object_id_t id, uint32_
 {
     if (world == NULL) return NMO_ERR_INVALID_ARGUMENT;
     if (id == 0) return NMO_ERR_NOT_FOUND;
-    return world->backend->set_flags(world, id, flags);
+    return nmo_world_storage_set_flags(world, id, flags);
 }
 
 nmo_status_t nmo_world_set_name(nmo_world_t *world, nmo_object_id_t id, const char *name)
 {
     if (world == NULL) return NMO_ERR_INVALID_ARGUMENT;
     if (id == 0) return NMO_ERR_NOT_FOUND;
-    return world->backend->set_name(world, id, name);
+    return nmo_world_storage_set_name(world, id, name);
 }
 
 /* ---- structure ---- */
@@ -238,31 +224,27 @@ nmo_status_t nmo_world_register_component(nmo_world_t *world, const nmo_componen
                                           nmo_component_id_t *out)
 {
     if (world == NULL || desc == NULL || out == NULL) return NMO_ERR_INVALID_ARGUMENT;
-    if (world->backend->register_component == NULL) return NMO_ERR_NOT_SUPPORTED;
-    return world->backend->register_component(world, desc, out);
+    return nmo_world_storage_register_component(world, desc, out);
 }
 
 nmo_status_t nmo_world_reserve(nmo_world_t *world, nmo_object_id_t count,
                                nmo_object_id_t *out_first)
 {
     if (world == NULL || count == 0 || out_first == NULL) return NMO_ERR_INVALID_ARGUMENT;
-    if (world->backend->reserve == NULL) return NMO_ERR_NOT_SUPPORTED;
-    return world->backend->reserve(world, count, out_first);
+    return nmo_world_storage_reserve(world, count, out_first);
 }
 
 nmo_status_t nmo_world_add(nmo_world_t *world, nmo_object_id_t id, nmo_class_id_t class_id,
                            const char *name)
 {
     if (world == NULL || id == 0 || class_id == 0) return NMO_ERR_INVALID_ARGUMENT;
-    if (world->backend->add == NULL) return NMO_ERR_NOT_SUPPORTED;
-    return world->backend->add(world, id, class_id, name);
+    return nmo_world_storage_add(world, id, class_id, name);
 }
 
 nmo_status_t nmo_world_remove(nmo_world_t *world, nmo_object_id_t id)
 {
     if (world == NULL) return NMO_ERR_INVALID_ARGUMENT;
-    if (world->backend->remove == NULL) return NMO_ERR_NOT_SUPPORTED;
-    return id != 0 ? world->backend->remove(world, id) : NMO_ERR_NOT_FOUND;
+    return id != 0 ? nmo_world_storage_remove(world, id) : NMO_ERR_NOT_FOUND;
 }
 
 nmo_status_t nmo_world_load(nmo_world_t *world, const nmo_world_load_desc_t *desc,
@@ -272,8 +254,7 @@ nmo_status_t nmo_world_load(nmo_world_t *world, const nmo_world_load_desc_t *des
         desc->first == 0 || desc->last < desc->first) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    if (world->backend->load == NULL) return NMO_ERR_NOT_SUPPORTED;
-    return world->backend->load(world, desc, out_first);
+    return nmo_world_storage_load(world, desc, out_first);
 }
 
 /* The byte length of the buffer a reflected pointer field of `state` points to */
@@ -309,24 +290,23 @@ void *nmo_world_buffer_mut(nmo_world_t *world, nmo_object_id_t id, nmo_component
     if (state == NULL) return NULL;
     void *data = NULL; /* the field holds a typed pointer: read and write it as bytes */
     memcpy(&data, state + descriptor->offset, sizeof(data));
-    if (data == NULL || world->backend->buffer_mut == NULL) return data;
+    if (data == NULL) return data;
     /* A size the reflection cannot give is 0: the backend hands out only buffers of its own */
     size_t bytes = 0;
     if (!buffer_bytes(world, layer, descriptor, state, data, &bytes)) bytes = 0;
-    return world->backend->buffer_mut(world, state + descriptor->offset, bytes);
+    return nmo_world_storage_buffer_mut(world, state + descriptor->offset, bytes);
 }
 
 void *nmo_world_sparse_ensure(nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c)
 {
-    if (world == NULL || id == 0 || world->backend->sparse_ensure == NULL) return NULL;
-    return world->backend->sparse_ensure(world, id, c);
+    if (world == NULL || id == 0) return NULL;
+    return nmo_world_storage_sparse_ensure(world, id, c);
 }
 
 nmo_status_t nmo_world_sparse_remove(nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c)
 {
     if (world == NULL) return NMO_ERR_INVALID_ARGUMENT;
-    if (world->backend->sparse_remove == NULL) return NMO_ERR_NOT_SUPPORTED;
-    return id != 0 ? world->backend->sparse_remove(world, id, c) : NMO_ERR_NOT_FOUND;
+    return id != 0 ? nmo_world_storage_sparse_remove(world, id, c) : NMO_ERR_NOT_FOUND;
 }
 
 /* ---- the world as an object source ---- */
@@ -397,7 +377,6 @@ nmo_status_t nmo_world_object_source(const nmo_world_t *world, nmo_object_id_t f
         (first_id == 0 && last_id != 0)) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    if (world->backend != &nmo_world_storage_backend) return NMO_ERR_NOT_SUPPORTED;
     *out = (nmo_world_source_t){
         .source = {
             .user = out,
@@ -463,5 +442,5 @@ void nmo_world_query_begin(const nmo_world_t *world, const nmo_world_query_desc_
 bool nmo_world_query_next(nmo_world_iter_t *it)
 {
     it->count = 0;
-    return it->world != NULL && it->world->backend->query_next(it);
+    return it->world != NULL && nmo_world_storage_query_next(it);
 }

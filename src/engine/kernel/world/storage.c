@@ -119,6 +119,7 @@ typedef struct ws_storage {
     ws_component_t *components;   /* ID: NMO_WORLD_CLASS_LIMIT + index */
     uint32_t component_count, column_component_count;
     uint32_t object_count;
+    uint32_t layout_version;      /* incremented when any segment's rows move */
     uint32_t hook_depth;          /* hooks running: structure is refused */
     nmo_arena_t *arena;           /* loaded states' allocations; made by the first load */
     uint64_t stateless[NMO_WORLD_CLASS_LIMIT / 64u]; /* classes whose loaded rows keep no state */
@@ -518,6 +519,7 @@ static bool resize_rows(const nmo_world_t *world, ws_segment_t *segment, uint32_
     segment->records = records;
     segment->live = live;
     segment->capacity = capacity;
+    if (segment->count != 0) storage_of(world)->layout_version++;
     return true;
 }
 
@@ -578,6 +580,7 @@ static void open_row(ws_storage_t *st, ws_segment_t *segment, uint32_t at)
             ws_slot_t *slot = slot_held(st, segment->ids[row]);
             if (slot != NULL) slot->row = row;
         }
+        st->layout_version++;
     }
     segment->count++;
 }
@@ -627,8 +630,9 @@ static void *sparse_data(const ws_component_t *component, uint32_t entry)
     return component->data + (size_t)(entry - 1u) * component->stride;
 }
 
-static nmo_status_t storage_register(nmo_world_t *world, const nmo_component_desc_t *desc,
-                                     nmo_component_id_t *out)
+nmo_status_t nmo_world_storage_register_component(nmo_world_t *world,
+                                                  const nmo_component_desc_t *desc,
+                                                  nmo_component_id_t *out)
 {
     ws_storage_t *st = storage_of(world);
     if (st->table_count != 0 || st->hook_depth != 0) return NMO_ERR_INVALID_STATE;
@@ -665,7 +669,7 @@ static nmo_status_t storage_register(nmo_world_t *world, const nmo_component_des
     return NMO_OK;
 }
 
-static void *storage_sparse_ensure(nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c)
+void *nmo_world_storage_sparse_ensure(nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c)
 {
     ws_storage_t *st = storage_of(world);
     ws_component_t *component = component_of(st, c);
@@ -712,8 +716,8 @@ static void sparse_take(nmo_world_t *world, ws_storage_t *st, ws_component_t *co
     component->count--;
 }
 
-static nmo_status_t storage_sparse_remove(nmo_world_t *world, nmo_object_id_t id,
-                                          nmo_component_id_t c)
+nmo_status_t nmo_world_storage_sparse_remove(nmo_world_t *world, nmo_object_id_t id,
+                                             nmo_component_id_t c)
 {
     ws_storage_t *st = storage_of(world);
     ws_component_t *component = component_of(st, c);
@@ -729,8 +733,8 @@ static nmo_status_t storage_sparse_remove(nmo_world_t *world, nmo_object_id_t id
 
 /* ---- objects ---- */
 
-static nmo_status_t storage_reserve(nmo_world_t *world, nmo_object_id_t count,
-                                    nmo_object_id_t *out_first)
+nmo_status_t nmo_world_storage_reserve(nmo_world_t *world, nmo_object_id_t count,
+                                       nmo_object_id_t *out_first)
 {
     ws_storage_t *st = storage_of(world);
     if (count > UINT32_MAX - st->next_id) return NMO_ERR_LIMIT_EXCEEDED;
@@ -795,15 +799,15 @@ static nmo_status_t add_row(nmo_world_t *world, nmo_object_id_t id, nmo_class_id
     return NMO_OK;
 }
 
-static nmo_status_t storage_add(nmo_world_t *world, nmo_object_id_t id, nmo_class_id_t class_id,
-                                const char *name)
+nmo_status_t nmo_world_storage_add(nmo_world_t *world, nmo_object_id_t id,
+                                   nmo_class_id_t class_id, const char *name)
 {
     return add_row(world, id, class_id, name, false, false);
 }
 
 static void release_state(const nmo_world_t *world, const ws_segment_t *segment, uint32_t row);
 
-static nmo_status_t storage_remove(nmo_world_t *world, nmo_object_id_t id)
+nmo_status_t nmo_world_storage_remove(nmo_world_t *world, nmo_object_id_t id)
 {
     ws_storage_t *st = storage_of(world);
     if (st->hook_depth != 0) return NMO_ERR_INVALID_STATE;
@@ -894,9 +898,8 @@ static nmo_status_t copy_state(nmo_world_t *world, ws_storage_t *st, nmo_object_
    an object: a state copies as its class's type, as every object the engine loads or makes has
    one. A deep copy: sharing an array the original already copied into the arena would let a
    write to the copy reach the original. */
-static nmo_status_t storage_copy_state(nmo_world_t *world, nmo_object_id_t copy,
-                                       nmo_object_id_t original, nmo_object_id_map_fn map,
-                                       void *user)
+nmo_status_t nmo_world_storage_copy(nmo_world_t *world, nmo_object_id_t copy,
+                                    nmo_object_id_t original, nmo_object_id_map_fn map, void *user)
 {
     ws_storage_t *st = storage_of(world);
     if (st->hook_depth != 0) return NMO_ERR_INVALID_STATE;
@@ -924,7 +927,7 @@ static nmo_status_t storage_copy_state(nmo_world_t *world, nmo_object_id_t copy,
 nmo_status_t nmo_world_storage_leave_states(nmo_world_t *world, const nmo_class_id_t *classes,
                                             size_t count)
 {
-    if (world == NULL || world->backend != &nmo_world_storage_backend || (count != 0 && classes == NULL)) {
+    if (world == NULL || world->impl == NULL || (count != 0 && classes == NULL)) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     ws_storage_t *st = storage_of(world);
@@ -972,7 +975,7 @@ static nmo_status_t load_object(nmo_world_t *world, ws_storage_t *st, const nmo_
     if (status != NMO_OK) return status;
     record_of(st, id)->flags = object->flags;
     status = copy_state(world, st, id, object, map, user);
-    if (status != NMO_OK) (void)storage_remove(world, id);
+    if (status != NMO_OK) (void)nmo_world_storage_remove(world, id);
     return status;
 }
 
@@ -1011,8 +1014,8 @@ static int by_object_id(const void *a, const void *b)
     return x < y ? -1 : x > y;
 }
 
-static nmo_status_t storage_load(nmo_world_t *world, const nmo_world_load_desc_t *desc,
-                                 nmo_object_id_t *out_first)
+nmo_status_t nmo_world_storage_load(nmo_world_t *world, const nmo_world_load_desc_t *desc,
+                                    nmo_object_id_t *out_first)
 {
     ws_storage_t *st = storage_of(world);
     if (st->hook_depth != 0) return NMO_ERR_INVALID_STATE;
@@ -1032,7 +1035,7 @@ static nmo_status_t storage_load(nmo_world_t *world, const nmo_world_load_desc_t
         if (id >= desc->first && id <= desc->last) objects[found++] = object;
     }
     if (found > 1) qsort(objects, found, sizeof(*objects), by_object_id);
-    nmo_status_t status = first == 0 ? storage_reserve(world, count, &first) : NMO_OK;
+    nmo_status_t status = first == 0 ? nmo_world_storage_reserve(world, count, &first) : NMO_OK;
     if (status == NMO_OK && found != 0) {
         status = presize_load(world, st, first, objects, found);
     }
@@ -1048,7 +1051,7 @@ static nmo_status_t storage_load(nmo_world_t *world, const nmo_world_load_desc_t
     }
     /* Take back what this load added, and only that */
     for (size_t k = 0; status != NMO_OK && k < added; k++) {
-        (void)storage_remove(world, first + (nmo_object_get_id(objects[k]) - desc->first));
+        (void)nmo_world_storage_remove(world, first + (nmo_object_get_id(objects[k]) - desc->first));
     }
     free(objects);
     if (status == NMO_OK) *out_first = first;
@@ -1059,7 +1062,7 @@ static nmo_status_t storage_load(nmo_world_t *world, const nmo_world_load_desc_t
 
 /* A buffer a load left in its document is copied into the arena before its first write; one it
    cannot size is not handed out */
-static void *storage_buffer_mut(nmo_world_t *world, void *slot, size_t bytes)
+void *nmo_world_storage_buffer_mut(nmo_world_t *world, void *slot, size_t bytes)
 {
     ws_storage_t *st = storage_of(world);
     void *data = NULL;
@@ -1075,7 +1078,7 @@ static void *storage_buffer_mut(nmo_world_t *world, void *slot, size_t bytes)
 
 /* ---- reads ---- */
 
-static bool storage_resolve(const nmo_world_t *world, nmo_object_id_t id, nmo_world_row_t *out)
+bool nmo_world_storage_resolve(const nmo_world_t *world, nmo_object_id_t id, nmo_world_row_t *out)
 {
     const ws_storage_t *st = storage_of(world);
     const ws_slot_t *slot = slot_of(st, id);
@@ -1084,40 +1087,33 @@ static bool storage_resolve(const nmo_world_t *world, nmo_object_id_t id, nmo_wo
     return true;
 }
 
-static nmo_class_id_t storage_class_of(const nmo_world_t *world, nmo_object_id_t id)
+nmo_class_id_t nmo_world_storage_class_of(const nmo_world_t *world, nmo_object_id_t id)
 {
     const ws_storage_t *st = storage_of(world);
     const ws_slot_t *slot = slot_of(st, id);
     return slot != NULL ? segment_of(st, slot)->table->class_id : 0;
 }
 
-static uint32_t storage_flags(const nmo_world_t *world, nmo_object_id_t id)
+uint32_t nmo_world_storage_flags(const nmo_world_t *world, nmo_object_id_t id)
 {
     const ws_record_t *record = record_of(storage_of(world), id);
     return record != NULL ? record->flags : 0u;
 }
 
-static const char *storage_name(const nmo_world_t *world, nmo_object_id_t id)
+const char *nmo_world_storage_name(const nmo_world_t *world, nmo_object_id_t id)
 {
     const ws_record_t *record = record_of(storage_of(world), id);
     return record != NULL ? record->name : NULL;
 }
 
-static const char *storage_iter_name(const nmo_world_iter_t *it, uint32_t i)
-{
-    return storage_name(it->world, it->ids[i]);
-}
-
-static bool storage_query_next(nmo_world_iter_t *it);
-
 /* Every object in ID order */
-static nmo_object_id_t storage_named(const nmo_world_t *world, const char *name,
-                                     nmo_class_id_t class_id, nmo_world_keep_fn keep, void *user)
+nmo_object_id_t nmo_world_storage_named(const nmo_world_t *world, const char *name,
+                                        nmo_class_id_t class_id, nmo_world_keep_fn keep, void *user)
 {
     nmo_world_iter_t it = {.world = world, .desc = {.order = NMO_WORLD_ORDER_ENGINE}};
-    while (storage_query_next(&it)) {
+    while (nmo_world_storage_query_next(&it)) {
         for (uint32_t i = 0; i < it.count; i++) {
-            const char *stored = storage_name(world, it.ids[i]);
+            const char *stored = nmo_world_storage_name(world, it.ids[i]);
             if (stored == NULL || strcmp(stored, name) != 0) continue;
             if ((class_id == 0 || nmo_world_class_is_a(world, it.row.class_id, class_id)) &&
                 (keep == NULL || keep(user, it.ids[i]))) {
@@ -1128,7 +1124,7 @@ static nmo_object_id_t storage_named(const nmo_world_t *world, const char *name,
     return 0;
 }
 
-static void *storage_get(const nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c)
+void *nmo_world_storage_get(const nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c)
 {
     const ws_storage_t *st = storage_of(world);
     const ws_slot_t *slot = slot_of(st, id);
@@ -1143,16 +1139,16 @@ static void *storage_get(const nmo_world_t *world, nmo_object_id_t id, nmo_compo
 }
 
 /* References hold world IDs */
-static nmo_object_id_t storage_ref(const nmo_world_t *world, nmo_object_id_t holder,
-                                   const nmo_ref_t *ref)
+nmo_object_id_t nmo_world_storage_ref(const nmo_world_t *world, nmo_object_id_t holder,
+                                      const nmo_ref_t *ref)
 {
     (void)holder;
     nmo_object_id_t id = ref->state == NMO_REF_RESOLVED ? ref->id : 0u;
     return id != 0 && slot_of(storage_of(world), id) != NULL ? id : 0u;
 }
 
-static bool storage_ref_to(const nmo_world_t *world, nmo_object_id_t holder,
-                           nmo_object_id_t target, nmo_ref_t *out)
+bool nmo_world_storage_ref_to(const nmo_world_t *world, nmo_object_id_t holder,
+                              nmo_object_id_t target, nmo_ref_t *out)
 {
     /* An object the engine hid can still be referenced */
     const ws_storage_t *st = storage_of(world);
@@ -1165,12 +1161,7 @@ static bool storage_ref_to(const nmo_world_t *world, nmo_object_id_t holder,
 
 /* ---- writes ---- */
 
-static bool storage_writable(nmo_world_t *world, nmo_object_id_t id)
-{
-    return slot_of(storage_of(world), id) != NULL;
-}
-
-static bool storage_hidden(const nmo_world_t *world, nmo_object_id_t id)
+bool nmo_world_storage_hidden(const nmo_world_t *world, nmo_object_id_t id)
 {
     const ws_storage_t *st = storage_of(world);
     const ws_slot_t *slot = slot_held(st, id);
@@ -1179,7 +1170,7 @@ static bool storage_hidden(const nmo_world_t *world, nmo_object_id_t id)
 
 /* A hidden object keeps its ID, record, row and state, and goes out of the reads and walks (its
    row's live bit clear) until shown again */
-static nmo_status_t storage_set_hidden(nmo_world_t *world, nmo_object_id_t id, bool hidden)
+nmo_status_t nmo_world_storage_set_hidden(nmo_world_t *world, nmo_object_id_t id, bool hidden)
 {
     ws_storage_t *st = storage_of(world);
     const ws_slot_t *slot = slot_held(st, id);
@@ -1189,13 +1180,13 @@ static nmo_status_t storage_set_hidden(nmo_world_t *world, nmo_object_id_t id, b
 }
 
 /* Every object's arrays go in the storage's arena */
-static nmo_arena_t *storage_arena(nmo_world_t *world, nmo_object_id_t id)
+nmo_arena_t *nmo_world_storage_arena(nmo_world_t *world, nmo_object_id_t id)
 {
     ws_storage_t *st = storage_of(world);
     return slot_of(st, id) != NULL && ensure_arena(world, st) == NMO_OK ? st->arena : NULL;
 }
 
-static nmo_status_t storage_set_name(nmo_world_t *world, nmo_object_id_t id, const char *name)
+nmo_status_t nmo_world_storage_set_name(nmo_world_t *world, nmo_object_id_t id, const char *name)
 {
     ws_record_t *record = record_of(storage_of(world), id);
     if (record == NULL) return NMO_ERR_NOT_FOUND;
@@ -1206,7 +1197,7 @@ static nmo_status_t storage_set_name(nmo_world_t *world, nmo_object_id_t id, con
     return NMO_OK;
 }
 
-static nmo_status_t storage_set_flags(nmo_world_t *world, nmo_object_id_t id, uint32_t flags)
+nmo_status_t nmo_world_storage_set_flags(nmo_world_t *world, nmo_object_id_t id, uint32_t flags)
 {
     ws_record_t *record = record_of(storage_of(world), id);
     if (record == NULL) return NMO_ERR_NOT_FOUND;
@@ -1306,7 +1297,7 @@ static bool next_by_id(nmo_world_iter_t *it)
 
 /* Every class (class 0) goes in engine order whatever the order asked, as the document
    backend walks it; one class takes the class path in either order */
-static bool storage_query_next(nmo_world_iter_t *it)
+bool nmo_world_storage_query_next(nmo_world_iter_t *it)
 {
     const nmo_world_query_desc_t *desc = &it->desc;
     bool by_class = desc->class_id != 0 && (!desc->derived || desc->order == NMO_WORLD_ORDER_CLASS);
@@ -1317,7 +1308,7 @@ static bool storage_query_next(nmo_world_iter_t *it)
 
 /* The objects still there lose their components as a removal takes them: hooks first, with
    the structure locked */
-static void storage_destroy(nmo_world_t *world)
+void nmo_world_storage_destroy(nmo_world_t *world)
 {
     ws_storage_t *st = storage_of(world);
     st->hook_depth++;
@@ -1366,35 +1357,28 @@ nmo_status_t nmo_world_storage_open(nmo_world_t *world)
     ws_storage_t *st = ws_alloc(world, sizeof(*st), _Alignof(ws_storage_t));
     if (st == NULL) return NMO_ERR_NOMEM;
     st->next_id = 1;
+    st->layout_version = 1;
     world->impl = st;
     return NMO_OK;
 }
 
-const nmo_world_backend_t nmo_world_storage_backend = {
-    .resolve = storage_resolve,
-    .class_of = storage_class_of,
-    .flags = storage_flags,
-    .name = storage_name,
-    .get = storage_get,
-    .ref = storage_ref,
-    .ref_to = storage_ref_to,
-    .query_next = storage_query_next,
-    .iter_name = storage_iter_name,
-    .named = storage_named,
-    .writable = storage_writable,
-    .hidden = storage_hidden,
-    .set_hidden = storage_set_hidden,
-    .arena = storage_arena,
-    .set_name = storage_set_name,
-    .set_flags = storage_set_flags,
-    .register_component = storage_register,
-    .reserve = storage_reserve,
-    .add = storage_add,
-    .remove = storage_remove,
-    .load = storage_load,
-    .copy_state = storage_copy_state,
-    .buffer_mut = storage_buffer_mut,
-    .sparse_ensure = storage_sparse_ensure,
-    .sparse_remove = storage_sparse_remove,
-    .destroy = storage_destroy,
-};
+uint32_t nmo_world_layout_version(const nmo_world_t *world)
+{
+    const ws_storage_t *st = world != NULL ? storage_of(world) : NULL;
+    return st != NULL ? st->layout_version : 0u;
+}
+
+uint32_t nmo_world_sparse_slice(const nmo_world_t *world, nmo_component_id_t c, void **out_data,
+                                const nmo_object_id_t **out_owners, uint32_t *out_stride)
+{
+    if (out_data != NULL) *out_data = NULL;
+    if (out_owners != NULL) *out_owners = NULL;
+    if (out_stride != NULL) *out_stride = 0u;
+    const ws_storage_t *st = world != NULL ? storage_of(world) : NULL;
+    const ws_component_t *component = st != NULL ? component_of(st, c) : NULL;
+    if (component == NULL || component->kind != NMO_COMPONENT_SPARSE) return 0u;
+    if (out_data != NULL) *out_data = component->data;
+    if (out_owners != NULL) *out_owners = component->owners;
+    if (out_stride != NULL) *out_stride = component->stride;
+    return component->count;
+}
