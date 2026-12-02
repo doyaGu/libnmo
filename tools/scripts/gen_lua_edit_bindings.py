@@ -142,6 +142,8 @@ BINDINGS = [
             ("id", "u32"), "Failed to set link delay"),
     Binding("tx", "nmo_lua_behavior_remove_link", "nmo_edit_plan_add_remove_behavior_link",
             ("id", "id"), "Failed to remove link"),
+    Binding("tx", "nmo_lua_behavior_remove_operation", "nmo_edit_plan_add_remove_operation",
+            ("id",), "Failed to remove operation"),
 ]
 
 

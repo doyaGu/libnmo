@@ -7,7 +7,10 @@ set(NMO_LUA_SOURCES
     lua_bindings_core.c
     lua_bindings_context.c
     lua_bindings_behavior.c
+    lua_bindings_behavior_edit.c
+    lua_bindings_behavior_graph.c
     lua_bindings_plan.c
+    lua_edit_options.c
     lua_bindings_document.c
     lua_bindings_format.c
     lua_bindings_object.c

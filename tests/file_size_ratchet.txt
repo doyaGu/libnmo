@@ -82,9 +82,7 @@ src/format/chunk.c 2714
 src/format/chunk_bitmap.c 1369
 src/format/chunk_primitives.c 1027
 src/format/interface_chunk.c 2346
-src/lua/lua_bindings_behavior.c 2727
 src/lua/lua_bindings_object.c 1031
-src/lua/lua_bindings_plan.c 1385
 src/lua/lua_bindings_script.c 1344
 src/object/builtin/ck3dentity_schemas.c 1282
 src/object/builtin/ckanimation_schemas.c 3358

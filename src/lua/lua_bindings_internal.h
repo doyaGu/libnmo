@@ -153,5 +153,20 @@ void nmo_lua_push_edit_report(lua_State *state, const nmo_edit_report_t *report)
 void nmo_lua_push_pending_edit_plan_report(lua_State *state,
                                            const nmo_edit_plan_t *plan);
 
+nmo_status_t nmo_lua_check_edit_plan_handle(lua_State *state,
+                                            int index,
+                                            nmo_edit_plan_t **out_plan);
+
+int nmo_lua_parse_manager_entry_options(lua_State *state,
+                                        int index,
+                                        nmo_manager_entry_options_t *out_options);
+int nmo_lua_parse_parameter_write_options(lua_State *state,
+                                          int index,
+                                          nmo_parameter_write_options_t *out_options,
+                                          bool *out_has_options);
+
+int nmo_lua_plan_fold(lua_State *state);
+int nmo_lua_plan_set_probe_selector_analysis(lua_State *state);
+
 #endif /* NMO_LUA_BINDINGS_INTERNAL_H */
 

@@ -1,4 +1,8 @@
 #include "lua/nmo_lua_fold_map_parser.h"
+#include "lua_bindings_internal.h"
+
+#include "core/nmo_guid.h"
+#include "lauxlib.h"
 
 #include <stdint.h>
 #include <stdlib.h>
@@ -177,4 +181,168 @@ bool nmo_lua_fold_map_parse(lua_State *state,
     *out_maps = maps;
     *out_count = count;
     return true;
+}
+
+static void nmo_lua_plan_free_fold_inputs(nmo_object_id_t *node_ids,
+                                          nmo_behavior_fold_map_t *input_maps,
+                                          size_t input_count,
+                                          nmo_behavior_fold_map_t *output_maps,
+                                          size_t output_count,
+                                          nmo_behavior_fold_map_t *parameter_maps,
+                                          size_t parameter_count)
+{
+    free(node_ids);
+    nmo_lua_fold_map_free(input_maps, input_count);
+    nmo_lua_fold_map_free(output_maps, output_count);
+    nmo_lua_fold_map_free(parameter_maps, parameter_count);
+}
+
+int nmo_lua_plan_fold(lua_State *state)
+{
+    nmo_edit_plan_t *plan = NULL;
+    nmo_status_t status = nmo_lua_check_edit_plan_handle(state, 1, &plan);
+    if (status != NMO_OK) {
+        return nmo_lua_raise_last_error(state, status, "Invalid edit plan handle");
+    }
+
+    nmo_behavior_fold_desc_t desc = {0};
+    nmo_behavior_fold_map_t *input_maps = NULL;
+    nmo_behavior_fold_map_t *output_maps = NULL;
+    nmo_behavior_fold_map_t *parameter_maps = NULL;
+    const char *error = NULL;
+    desc.parent_id = (nmo_object_id_t)luaL_checkinteger(state, 2);
+    luaL_checktype(state, 3, LUA_TTABLE);
+    size_t node_count = lua_rawlen(state, 3);
+    if (node_count == 0u) {
+        return luaL_error(state, "fold requires at least one node id");
+    }
+    const char *guid_text = luaL_checkstring(state, 4);
+    desc.block_guid = nmo_guid_parse(guid_text);
+    if (nmo_guid_is_null(desc.block_guid)) {
+        return luaL_error(state, "invalid building block GUID");
+    }
+    desc.name = luaL_checkstring(state, 5);
+    desc.block_version = 65536u;
+    desc.interface_mode = NMO_BEHAVIOR_FOLD_INTERFACE_PRESERVE;
+
+    nmo_object_id_t *node_ids =
+        (nmo_object_id_t *)calloc(node_count, sizeof(*node_ids));
+    if (node_ids == NULL) {
+        return nmo_lua_raise_last_error(state, NMO_ERR_NOMEM,
+                                        "Failed to allocate fold node ids");
+    }
+    for (size_t i = 0; i < node_count; ++i) {
+        lua_rawgeti(state, 3, (lua_Integer)i + 1);
+        if (!lua_isinteger(state, -1)) {
+            lua_pop(state, 1);
+            free(node_ids);
+            return luaL_error(state, "fold node ids must be integers");
+        }
+        lua_Integer node_id = lua_tointeger(state, -1);
+        lua_pop(state, 1);
+        if (node_id <= 0) {
+            free(node_ids);
+            return luaL_error(state, "fold node ids must be positive");
+        }
+        node_ids[i] = (nmo_object_id_t)node_id;
+    }
+    desc.node_ids = node_ids;
+    desc.node_count = node_count;
+
+    if (lua_istable(state, 6)) {
+        int options_index = lua_absindex(state, 6);
+        lua_getfield(state, 6, "anchor");
+        if (!lua_isnil(state, -1)) {
+            if (!lua_isinteger(state, -1)) {
+                lua_pop(state, 1);
+                free(node_ids);
+                return luaL_error(state, "fold anchor must be an integer");
+            }
+            desc.anchor_id = (nmo_object_id_t)lua_tointeger(state, -1);
+        }
+        lua_pop(state, 1);
+        lua_getfield(state, 6, "version");
+        if (!lua_isnil(state, -1)) {
+            if (!lua_isinteger(state, -1)) {
+                lua_pop(state, 1);
+                free(node_ids);
+                return luaL_error(state, "fold version must be an integer");
+            }
+            desc.block_version = (uint32_t)lua_tointeger(state, -1);
+        }
+        lua_pop(state, 1);
+        lua_getfield(state, 6, "preserve_boundary");
+        if (!lua_isnil(state, -1)) {
+            desc.preserve_boundary = lua_toboolean(state, -1) != 0;
+        }
+        lua_pop(state, 1);
+        lua_getfield(state, 6, "preserve_links");
+        if (!lua_isnil(state, -1)) {
+            desc.preserve_links = lua_toboolean(state, -1) != 0;
+        }
+        lua_pop(state, 1);
+        lua_getfield(state, 6, "preserve_params");
+        if (!lua_isnil(state, -1)) {
+            desc.preserve_params = lua_toboolean(state, -1) != 0;
+        }
+        lua_pop(state, 1);
+        lua_getfield(state, 6, "interface");
+        if (!lua_isnil(state, -1)) {
+            if (lua_type(state, -1) != LUA_TSTRING) {
+                lua_pop(state, 1);
+                free(node_ids);
+                return luaL_error(state, "fold interface mode must be a string");
+            }
+            const char *mode = lua_tostring(state, -1);
+            if (strcmp(mode, "preserve") == 0) {
+                desc.interface_mode = NMO_BEHAVIOR_FOLD_INTERFACE_PRESERVE;
+            } else if (strcmp(mode, "canonicalize") == 0) {
+                desc.interface_mode = NMO_BEHAVIOR_FOLD_INTERFACE_CANONICALIZE;
+            } else if (strcmp(mode, "remove") == 0) {
+                desc.interface_mode = NMO_BEHAVIOR_FOLD_INTERFACE_REMOVE;
+            } else {
+                lua_pop(state, 1);
+                free(node_ids);
+                return luaL_error(state, "invalid fold interface mode");
+            }
+        }
+        lua_pop(state, 1);
+        if (!nmo_lua_fold_map_parse(
+                state, options_index, "inputs", NMO_BEHAVIOR_FOLD_MAP_INPUT,
+                &input_maps, &desc.input_map_count, &error) ||
+            !nmo_lua_fold_map_parse(
+                state, options_index, "outputs", NMO_BEHAVIOR_FOLD_MAP_OUTPUT,
+                &output_maps, &desc.output_map_count, &error) ||
+            !nmo_lua_fold_map_parse(
+                state, options_index, "parameters",
+                NMO_BEHAVIOR_FOLD_MAP_PARAMETER, &parameter_maps,
+                &desc.parameter_map_count, &error)) {
+            nmo_lua_plan_free_fold_inputs(
+                node_ids,
+                input_maps, desc.input_map_count,
+                output_maps, desc.output_map_count,
+                parameter_maps, desc.parameter_map_count);
+            return luaL_error(state, "invalid fold map field '%s'",
+                              error != NULL ? error : "unknown");
+        }
+    }
+    if (desc.preserve_boundary) {
+        desc.preserve_links = true;
+        desc.preserve_params = true;
+    }
+    desc.input_maps = input_maps;
+    desc.output_maps = output_maps;
+    desc.parameter_maps = parameter_maps;
+
+    status = nmo_edit_plan_add_fold(plan, &desc);
+    nmo_lua_plan_free_fold_inputs(
+        node_ids,
+        input_maps, desc.input_map_count,
+        output_maps, desc.output_map_count,
+        parameter_maps, desc.parameter_map_count);
+    if (status != NMO_OK) {
+        return nmo_lua_raise_last_error(
+            state, status, "Failed to add fold op");
+    }
+    return 0;
 }

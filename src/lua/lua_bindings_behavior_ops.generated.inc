@@ -171,3 +171,22 @@ static int nmo_lua_behavior_remove_link(lua_State *state)
     }
     return 0;
 }
+
+static int nmo_lua_behavior_remove_operation(lua_State *state)
+{
+    nmo_lua_script_edit_tx_handle_data_t *handle = NULL;
+    nmo_status_t status = nmo_lua_behavior_check_active_edit_handle(state, 1, &handle);
+    if (status != NMO_OK) {
+        return nmo_lua_raise_last_error(state, status, "Invalid script edit handle");
+    }
+
+    nmo_object_id_t operation_id = (nmo_object_id_t)luaL_checkinteger(state, 2);
+
+    status = nmo_edit_plan_add_remove_operation(
+        handle->plan,
+        operation_id);
+    if (status != NMO_OK) {
+        return nmo_lua_raise_last_error(state, status, "Failed to remove operation");
+    }
+    return 0;
+}
