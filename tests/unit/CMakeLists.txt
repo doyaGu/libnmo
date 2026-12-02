@@ -61,6 +61,13 @@ add_unit_test(test_io_file)
 add_unit_test(test_txn)
 add_unit_test(test_txn_windows)
 add_unit_test(test_txn_utf8)
+add_executable(test_txn_faults test_txn_faults.c "${PROJECT_SOURCE_DIR}/src/io/txn.c")
+target_link_libraries(test_txn_faults PRIVATE test_framework)
+target_include_directories(test_txn_faults PRIVATE
+    "${PROJECT_SOURCE_DIR}/include"
+    "${PROJECT_SOURCE_DIR}/src"
+    "${PROJECT_SOURCE_DIR}/tests")
+add_test(NAME test_txn_faults COMMAND test_txn_faults)
 
 # Format layer tests
 add_unit_test(test_header)

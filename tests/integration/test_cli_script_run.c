@@ -6,15 +6,19 @@
 #include "behavior/nmo_behavior_view.h"
 #include "format/nmo_interface_view.h"
 #include "document/nmo_document_edit.h"
+#include "document/nmo_document_save.h"
 #include "object/nmo_context.h"
+#include "object/nmo_object_edit.h"
 #include "../../src/document/nmo_runtime_kernel.h"
 #include "../../src/document/document_internal.h"
 #include "yyjson.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #if !defined(_WIN32)
+#include <dirent.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #else
@@ -3508,6 +3512,229 @@ TEST(cli, script_analyze_broken_pipe_exits_cleanly)
 }
 #endif
 
+static void create_minimal_cmo_for_emit_patch(const char *path)
+{
+    nmo_context_t *ctx = nmo_context_create(NULL);
+    ASSERT_NOT_NULL(ctx);
+    nmo_document_t *doc = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(doc);
+
+    nmo_document_edit_t *edit = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "minimal", &edit));
+    nmo_object_id_t cam_id = 0;
+    nmo_object_create_desc_t desc = {
+        .class_id = NMO_CID_CAMERA,
+        .name = "EmitPatchCam",
+        .type_guid = NMO_GUID_NULL,
+    };
+    ASSERT_EQ(NMO_OK, nmo_object_edit_create(edit, &desc, &cam_id));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
+    ASSERT_EQ(NMO_OK, nmo_document_save_file(doc, path, NULL));
+
+    nmo_document_release(doc);
+    nmo_context_release(ctx);
+}
+
+static void write_scratch_text(const char *path, const char *text)
+{
+    FILE *fp = fopen(path, "wb");
+    ASSERT_NOT_NULL(fp);
+    size_t len = strlen(text);
+    ASSERT_EQ(len, fwrite(text, 1u, len, fp));
+    ASSERT_EQ(0, fclose(fp));
+}
+
+static void assert_scratch_bytes_equal(const char *path, const char *expected)
+{
+    FILE *fp = fopen(path, "rb");
+    ASSERT_NOT_NULL(fp);
+    char buf[512] = {0};
+    size_t expected_len = strlen(expected);
+    ASSERT_TRUE(expected_len < sizeof(buf));
+    size_t n = fread(buf, 1u, sizeof(buf), fp);
+    ASSERT_EQ(0, fclose(fp));
+    ASSERT_EQ(expected_len, n);
+    ASSERT_TRUE(memcmp(buf, expected, expected_len) == 0);
+}
+
+static int ensure_scratch_subdir(const char *dir)
+{
+#ifdef _WIN32
+    return (_mkdir(dir) == 0 || errno == EEXIST) ? 0 : -1;
+#else
+    return (mkdir(dir, 0755) == 0 || errno == EEXIST) ? 0 : -1;
+#endif
+}
+
+static int count_tmp_files_in_dir(const char *dir)
+{
+    int count = 0;
+#ifdef _WIN32
+    char pattern[512];
+    snprintf(pattern, sizeof(pattern), "%s\\*", dir);
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA(pattern, &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            size_t len = strlen(fd.cFileName);
+            if (len >= 4u && strcmp(fd.cFileName + len - 4u, ".tmp") == 0) {
+                count++;
+            }
+        } while (FindNextFileA(h, &fd));
+        FindClose(h);
+    }
+#else
+    DIR *d = opendir(dir);
+    if (d != NULL) {
+        struct dirent *entry;
+        while ((entry = readdir(d)) != NULL) {
+            size_t len = strlen(entry->d_name);
+            if (len >= 4u && strcmp(entry->d_name + len - 4u, ".tmp") == 0) {
+                count++;
+            }
+        }
+        closedir(d);
+    }
+#endif
+    return count;
+}
+
+TEST(cli, script_run_failed_script_preserves_existing_emit_patch)
+{
+    const char *input_path = NMO_TEST_SCRATCH_FILE("emit_patch_fail_script.cmo");
+    const char *lua_path = NMO_TEST_SCRATCH_FILE("emit_patch_fail_script.lua");
+    const char *patch_path = NMO_TEST_SCRATCH_FILE("emit_patch_fail_script.patch.json");
+    const char *sentinel = "{\"sentinel\":\"preserve-on-script-error\"}\n";
+
+    remove_if_exists(input_path);
+    remove_if_exists(lua_path);
+    remove_if_exists(patch_path);
+
+    create_minimal_cmo_for_emit_patch(input_path);
+    write_scratch_text(lua_path, "error('boom inside script')\n");
+    write_scratch_text(patch_path, sentinel);
+
+    char args[2048];
+    snprintf(args, sizeof(args),
+             "script run --dry-run --emit-patch \"%s\" \"%s\" \"%s\" -o unused.cmo",
+             patch_path, lua_path, input_path);
+    cli_run_result_t result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_NE(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    free(result.output);
+
+    assert_scratch_bytes_equal(patch_path, sentinel);
+
+    remove_if_exists(input_path);
+    remove_if_exists(lua_path);
+    remove_if_exists(patch_path);
+}
+
+TEST(cli, script_run_failed_save_preserves_existing_emit_patch)
+{
+    const char *input_path = NMO_TEST_SCRATCH_FILE("emit_patch_fail_save.cmo");
+    const char *lua_path = NMO_TEST_SCRATCH_FILE("emit_patch_fail_save.lua");
+    const char *patch_path = NMO_TEST_SCRATCH_FILE("emit_patch_fail_save.patch.json");
+    const char *missing_output = NMO_TEST_SCRATCH_FILE("missing_emit_dir/missing/out.cmo");
+    const char *sentinel = "{\"sentinel\":\"preserve-on-save-error\"}\n";
+
+    remove_if_exists(input_path);
+    remove_if_exists(lua_path);
+    remove_if_exists(patch_path);
+
+    create_minimal_cmo_for_emit_patch(input_path);
+    write_scratch_text(lua_path, "-- noop script\n");
+    write_scratch_text(patch_path, sentinel);
+
+    char args[2048];
+    snprintf(args, sizeof(args),
+             "script run --emit-patch \"%s\" \"%s\" \"%s\" -o \"%s\"",
+             patch_path, lua_path, input_path, missing_output);
+    cli_run_result_t result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_NE(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    free(result.output);
+
+    assert_scratch_bytes_equal(patch_path, sentinel);
+
+    remove_if_exists(input_path);
+    remove_if_exists(lua_path);
+    remove_if_exists(patch_path);
+}
+
+TEST(cli, script_run_unwritable_emit_patch_preserves_existing_file)
+{
+    const char *input_path = NMO_TEST_SCRATCH_FILE("emit_patch_unwritable.cmo");
+    const char *lua_path = NMO_TEST_SCRATCH_FILE("emit_patch_unwritable.lua");
+    const char *dir_path = NMO_TEST_SCRATCH_FILE("emit_patch_ro_dir");
+    const char *patch_path = NMO_TEST_SCRATCH_FILE("emit_patch_ro_dir/existing.patch.json");
+    const char *sentinel = "{\"sentinel\":\"preserve-on-unwritable-emit\"}\n";
+
+    remove_if_exists(input_path);
+    remove_if_exists(lua_path);
+#ifdef _WIN32
+    SetFileAttributesA(patch_path, FILE_ATTRIBUTE_NORMAL);
+#else
+    (void)chmod(dir_path, 0755);
+#endif
+    remove_if_exists(patch_path);
+    ASSERT_EQ(0, ensure_scratch_subdir(dir_path));
+
+    create_minimal_cmo_for_emit_patch(input_path);
+    write_scratch_text(lua_path, "-- noop script\n");
+    write_scratch_text(patch_path, sentinel);
+
+    /* Passing an existing directory as --emit-patch must fail without clobbering. */
+    char args[2048];
+    snprintf(args, sizeof(args),
+             "script run --dry-run --emit-patch \"%s\" \"%s\" \"%s\" -o unused.cmo",
+             dir_path, lua_path, input_path);
+    cli_run_result_t dir_result = run_cli_capture(args);
+    ASSERT_NOT_NULL(dir_result.output);
+    ASSERT_NE(NMO_CLI_EXIT_SUCCESS, dir_result.exit_code);
+    free(dir_result.output);
+
+    /* Make replacing patch_path fail on write/open/replace while sentinel exists. */
+#ifdef _WIN32
+    HANDLE lock_handle = CreateFileA(
+        patch_path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    ASSERT_TRUE(lock_handle != INVALID_HANDLE_VALUE);
+    snprintf(args, sizeof(args),
+             "script run --dry-run --emit-patch \"%s\" \"%s\" \"%s\" -o unused.cmo",
+             patch_path, lua_path, input_path);
+    cli_run_result_t lock_result = run_cli_capture(args);
+    CloseHandle(lock_handle);
+    ASSERT_NOT_NULL(lock_result.output);
+    ASSERT_NE(NMO_CLI_EXIT_SUCCESS, lock_result.exit_code);
+    free(lock_result.output);
+#else
+    if (geteuid() != 0) {
+        ASSERT_EQ(0, chmod(dir_path, 0555));
+        snprintf(args, sizeof(args),
+                 "script run --dry-run --emit-patch \"%s\" \"%s\" \"%s\" -o unused.cmo",
+                 patch_path, lua_path, input_path);
+        cli_run_result_t ro_result = run_cli_capture(args);
+        int chmod_rc = chmod(dir_path, 0755);
+        ASSERT_EQ(0, chmod_rc);
+        ASSERT_NOT_NULL(ro_result.output);
+        ASSERT_NE(NMO_CLI_EXIT_SUCCESS, ro_result.exit_code);
+        free(ro_result.output);
+    }
+#endif
+
+    assert_scratch_bytes_equal(patch_path, sentinel);
+    ASSERT_EQ(0, count_tmp_files_in_dir(dir_path));
+
+    remove_if_exists(patch_path);
+#ifdef _WIN32
+    _rmdir(dir_path);
+#else
+    rmdir(dir_path);
+#endif
+    remove_if_exists(input_path);
+    remove_if_exists(lua_path);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(cli, script_run_dry_run_emits_frozen_json_contract);
     REGISTER_TEST(cli, script_run_applies_changes_through_executor);
@@ -3569,6 +3796,9 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(cli, script_run_manifest_script_starts_with_its_level);
     REGISTER_TEST(cli, script_run_values_go_in_as_they_print);
     REGISTER_TEST(cli, script_run_failed_save_does_not_write_emit_patch);
+    REGISTER_TEST(cli, script_run_failed_script_preserves_existing_emit_patch);
+    REGISTER_TEST(cli, script_run_failed_save_preserves_existing_emit_patch);
+    REGISTER_TEST(cli, script_run_unwritable_emit_patch_preserves_existing_file);
     REGISTER_TEST(cli, script_analyze_unwritable_output_returns_io_error);
 #if !defined(_WIN32)
     REGISTER_TEST(cli, script_analyze_closed_stdout_fd_returns_io_error);
