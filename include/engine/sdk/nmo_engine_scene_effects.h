@@ -15,17 +15,23 @@ extern "C" {
 /** Install deferred floor projections and prism skies before using their block interfaces. */
 NMO_API nmo_status_t nmo_engine_scene_effects_register(nmo_engine_t *engine);
 
-typedef struct nmo_engine_floor_shadow_inputs {
-    int texture, zoom, max_height;
-} nmo_engine_floor_shadow_inputs_t;
+typedef struct nmo_engine_floor_shadow_params {
+    nmo_object_id_t texture;
+    float zoom, max_height;
+} nmo_engine_floor_shadow_params_t;
+
+typedef nmo_engine_floor_shadow_params_t (*nmo_engine_floor_shadow_read_fn)(nmo_engine_block_t *block);
 
 /** Replace the block's floor shadow and remove the previous floor channels. */
 NMO_API bool nmo_engine_block_create_rendered_floor_shadow(nmo_engine_block_t *block,
     const char *material_name);
 NMO_API void nmo_engine_block_clear_rendered_floor_shadow(nmo_engine_block_t *block);
-/** Refresh the shadow during rendering of the next frame. Inputs are resolved during the draw. */
+/**
+ * Refresh the shadow during rendering of the next frame.
+ * Keep the callback loaded while the engine or its checkpoints can invoke it.
+ */
 NMO_API void nmo_engine_block_request_floor_shadow(nmo_engine_block_t *block, nmo_object_id_t target,
-    nmo_engine_floor_shadow_inputs_t inputs);
+    nmo_engine_floor_shadow_read_fn read);
 
 typedef struct nmo_engine_floor_projection nmo_engine_floor_projection_t;
 typedef void (*nmo_engine_floor_projection_draw_fn)(nmo_engine_block_t *block);
@@ -73,31 +79,64 @@ NMO_API void nmo_engine_show_scene_entities(nmo_engine_t *engine);
 /** Register the scene stencil shadow volumes manager if not already installed. */
 NMO_API nmo_status_t nmo_engine_stencil_shadows_register(nmo_engine_t *engine);
 
-/** Enable the floor-shadow pre-render callback using the shadow-plane block's ports and local corners. */
-NMO_API void nmo_engine_block_show_shadow_plane(nmo_engine_block_t *block, nmo_object_id_t entity, bool show);
-NMO_API void nmo_engine_block_project_shadow_plane(nmo_engine_block_t *block, nmo_object_id_t entity,
-    nmo_object_id_t light, const float size[2]);
+typedef struct nmo_engine_shadow_plane_params {
+    nmo_object_id_t texture;
+    int32_t source_blend, dest_blend;
+} nmo_engine_shadow_plane_params_t;
 
-typedef struct nmo_engine_floor_projection_ports {
-    int data, light, texture, size, source_blend, dest_blend;
-} nmo_engine_floor_projection_ports_t;
+typedef nmo_engine_shadow_plane_params_t (*nmo_engine_shadow_plane_read_fn)(nmo_engine_block_t *block);
 
-NMO_API void nmo_engine_block_prepare_shadow_mapping(nmo_engine_block_t *block, int local);
-NMO_API void nmo_engine_block_remove_shadow_mapping(nmo_engine_block_t *block, int local);
-NMO_API void nmo_engine_block_update_shadow_mapping(nmo_engine_block_t *block, nmo_object_id_t entity,
-    const nmo_engine_floor_projection_ports_t *ports);
+/** Enable the floor-shadow pre-render callback using the shadow-plane block's reader and local corners. */
+NMO_API void nmo_engine_block_show_shadow_plane(nmo_engine_block_t *block, nmo_object_id_t entity, bool show,
+    nmo_engine_shadow_plane_read_fn read);
+NMO_API bool nmo_engine_project_shadow_plane(nmo_engine_t *engine, nmo_object_id_t entity,
+    nmo_object_id_t light, const float size[2], float corners[12]);
+
+#define NMO_ENGINE_SHADOW_MAP_WORDS 115
+
+typedef struct nmo_engine_shadow_mapping_state {
+    uint32_t words[NMO_ENGINE_SHADOW_MAP_WORDS];
+} nmo_engine_shadow_mapping_state_t;
+
+typedef struct nmo_engine_shadow_mapping_params {
+    nmo_object_id_t light, texture;
+    float size[2];
+    int32_t source_blend, dest_blend;
+} nmo_engine_shadow_mapping_params_t;
+
+NMO_API void nmo_engine_prepare_shadow_mapping(nmo_engine_t *engine, nmo_engine_shadow_mapping_state_t *state);
+NMO_API void nmo_engine_remove_shadow_mapping(nmo_engine_t *engine, const nmo_engine_shadow_mapping_state_t *state);
+NMO_API void nmo_engine_update_shadow_mapping(nmo_engine_t *engine, nmo_object_id_t entity,
+    const nmo_engine_shadow_mapping_params_t *params, nmo_engine_shadow_mapping_state_t *state);
+
+typedef struct nmo_engine_toolbox_lens_flare_params {
+    float multiplier[2];
+    nmo_object_id_t texture;
+} nmo_engine_toolbox_lens_flare_params_t;
+
+typedef struct nmo_engine_toolbox_lens_flare_blend {
+    int32_t source_blend, dest_blend;
+} nmo_engine_toolbox_lens_flare_blend_t;
+
+typedef struct nmo_engine_toolbox_lens_flare_callbacks {
+    nmo_engine_toolbox_lens_flare_params_t (*read_params)(nmo_engine_block_t *block);
+    nmo_engine_toolbox_lens_flare_blend_t (*read_blend)(nmo_engine_block_t *block);
+} nmo_engine_toolbox_lens_flare_callbacks_t;
 
 NMO_API void nmo_engine_block_prepare_lens_flare(nmo_engine_block_t *block);
-NMO_API void nmo_engine_block_show_lens_flare(nmo_engine_block_t *block, nmo_object_id_t entity, bool show);
+NMO_API void nmo_engine_block_show_lens_flare(nmo_engine_block_t *block, nmo_object_id_t entity, bool show,
+    const nmo_engine_toolbox_lens_flare_callbacks_t *callbacks);
 NMO_API void nmo_engine_block_read_lens_flares(nmo_engine_block_t *block, nmo_object_id_t array);
 
-typedef struct nmo_engine_stencil_shadow_slots {
-    int sprite, material, light_matrix, caster_count;
-} nmo_engine_stencil_shadow_slots_t;
+typedef struct nmo_engine_stencil_shadow_state {
+    nmo_object_id_t sprite, material;
+    int32_t caster_count;
+} nmo_engine_stencil_shadow_state_t;
 
-NMO_API int32_t nmo_engine_block_queue_stencil_shadow(nmo_engine_block_t *block, nmo_object_id_t light, int matrix_local);
-NMO_API bool nmo_engine_block_prepare_stencil_shadow(nmo_engine_block_t *block, int color_input,
-    const nmo_engine_stencil_shadow_slots_t *slots);
+NMO_API int32_t nmo_engine_block_queue_stencil_shadow(nmo_engine_block_t *block, nmo_object_id_t light,
+    float out_light_matrix[16]);
+NMO_API bool nmo_engine_block_prepare_stencil_shadow(nmo_engine_block_t *block, const float color[4],
+    nmo_engine_stencil_shadow_state_t *out_state);
 NMO_API void nmo_engine_block_update_stencil_shadow(nmo_engine_block_t *block, nmo_object_id_t light,
     int32_t light_type, bool include_fixed);
 

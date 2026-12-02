@@ -155,17 +155,51 @@ static void move(portal_fixture_t *g, nmo_object_id_t id, eng_vector_t position)
 }
 
 #ifdef NMO_HAS_CHECKPOINTS
+static nmo_object_id_t read_transparent_group(nmo_engine_block_t *block)
+{
+    return nmo_engine_block_get_input_object(block, 2);
+}
+
+static void write_normal_places(nmo_engine_block_t *block, nmo_engine_portal_output_t which,
+                                const nmo_object_id_t *ids, size_t count, bool notify)
+{
+    int pos = which == NMO_ENGINE_PORTAL_OUTPUT_CURRENT ? 0
+            : which == NMO_ENGINE_PORTAL_OUTPUT_RENDERED ? 1
+            : 2;
+    nmo_engine_portal_write_output(block, pos, ids, count, notify);
+}
+
+static void write_swapped_places(nmo_engine_block_t *block, nmo_engine_portal_output_t which,
+                                 const nmo_object_id_t *ids, size_t count, bool notify)
+{
+    int pos = which == NMO_ENGINE_PORTAL_OUTPUT_CURRENT ? 1
+            : which == NMO_ENGINE_PORTAL_OUTPUT_RENDERED ? 0
+            : 2;
+    nmo_engine_portal_write_output(block, pos, ids, count, notify);
+}
+
+static const nmo_engine_portal_callbacks_t normal_portal_callbacks = {
+    .transparent_group = read_transparent_group,
+    .write_places = write_normal_places,
+};
+
+static const nmo_engine_portal_callbacks_t swapped_portal_callbacks = {
+    .transparent_group = read_transparent_group,
+    .write_places = write_swapped_places,
+};
+
 static int bind_portal_outputs(nmo_engine_block_t *block)
 {
     int32_t depth = 0;
     nmo_engine_block_get_input_value(block, 1, &depth, sizeof(depth));
     bool swapped = depth < 0;
-    const nmo_engine_portal_ports_t ports = {
-        .cameras_input = 0, .depth_input = 1, .transparent_input = 2,
-        .current_output = swapped ? 1 : 0, .rendered_output = swapped ? 0 : 1,
-        .transparent_output = 2,
-    };
-    if (nmo_engine_portal_manager_bind(block, &ports) != NMO_OK) return NMO_ENGINE_BR_GENERICERROR;
+    nmo_object_id_t cameras = nmo_engine_block_get_input_object(block, 0);
+    nmo_engine_block_get_input_value(block, 1, &depth, sizeof(depth));
+    if (nmo_engine_portal_manager_bind(
+            block, cameras, depth,
+            swapped ? &swapped_portal_callbacks : &normal_portal_callbacks) != NMO_OK) {
+        return NMO_ENGINE_BR_GENERICERROR;
+    }
     nmo_engine_block_activate_input(block, 0, false);
     nmo_engine_portal_manager_set_enabled(nmo_engine_block_engine(block), true, false);
     return NMO_ENGINE_BR_OK;

@@ -36,22 +36,32 @@ int visuals_simple_shadow_callback(nmo_engine_block_t *b, uint32_t message)
     return NMO_ENGINE_BR_OK;
 }
 
+static nmo_engine_trail_state_t trail_state(const nmo_engine_block_t *b)
+{
+    return (nmo_engine_trail_state_t){
+        .entity = (nmo_object_id_t)bb_local_int(b, 0, 0),
+        .first_vertex = bb_local_int(b, 1, 0),
+        .second_vertex = bb_local_int(b, 2, 0),
+    };
+}
+
 int visuals_solid_trail(nmo_engine_block_t *b)
 {
     nmo_engine_t *engine = nmo_engine_block_engine(b);
-    nmo_object_id_t entity = (nmo_object_id_t)bb_local_int(b, 0, 0);
+    nmo_engine_trail_state_t state = trail_state(b);
+    nmo_object_id_t owner = nmo_engine_block_owner(b);
     if (bb_input_active(b, 1)) {
         bb_deactivate_input(b, 1);
         bb_activate_output(b, 1);
-        nmo_engine_object_set_visible(engine, entity, false);
+        nmo_engine_object_set_visible(engine, state.entity, false);
         bb_set_local_int(b, 4, 0);
         return NMO_ENGINE_BR_OK;
     }
     if (bb_input_active(b, 0)) {
-        nmo_engine_block_trail_reset(b);
+        nmo_engine_trail_reset(engine, owner, &state);
         bb_deactivate_input(b, 0);
         bb_activate_output(b, 0);
-        nmo_engine_object_set_visible(engine, entity, true);
+        nmo_engine_object_set_visible(engine, state.entity, true);
         bb_set_local_int(b, 4, 1);
     }
     int32_t count = bb_local_int(b, 3, 0);
@@ -64,34 +74,49 @@ int visuals_solid_trail(nmo_engine_block_t *b)
     float width = bb_input_float(b, 0, 0.02f), length = bb_input_float(b, 1, 0.9f);
     float color[4] = {1.0f, 0.0f, 0.0f, 0.0f};
     nmo_engine_block_get_input_value(b, 2, color, sizeof(color));
-    nmo_engine_block_trail_update(b, width, length, color);
+    bool has_material = false;
+    if (nmo_engine_trail_can_update(engine, owner, &state, &has_material)) {
+        nmo_object_id_t texture = has_material ? nmo_engine_block_get_input_object(b, 4) : 0;
+        nmo_engine_trail_update(engine, owner, &state, width, length, color, texture);
+    }
     return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
 }
 
 int visuals_solid_trail_callback(nmo_engine_block_t *b, uint32_t message)
 {
     nmo_engine_t *engine = nmo_engine_block_engine(b);
-    nmo_object_id_t entity = (nmo_object_id_t)bb_local_int(b, 0, 0);
+    nmo_engine_trail_state_t state = trail_state(b);
+    nmo_object_id_t owner = nmo_engine_block_owner(b);
     switch (message) {
     case NMO_ENGINE_MSG_LOAD:
-        nmo_engine_block_trail_create(b);
+        if (nmo_engine_trail_can_create(engine, owner)) {
+            float color[4] = {1.0f, 0.0f, 0.0f, 0.0f};
+            nmo_engine_block_get_input_value(b, 2, color, sizeof(color));
+            nmo_engine_trail_state_t created = {0};
+            if (nmo_engine_trail_create(engine, owner, color, &created)) {
+                bb_set_local_int(b, 0, (int32_t)created.entity);
+                bb_set_local_int(b, 1, created.first_vertex);
+                bb_set_local_int(b, 2, created.second_vertex);
+                bb_set_local_int(b, 4, 0);
+            }
+        }
         break;
     case NMO_ENGINE_MSG_PAUSE:
-        nmo_engine_object_set_visible(engine, entity, false);
+        nmo_engine_object_set_visible(engine, state.entity, false);
         break;
     case NMO_ENGINE_MSG_RESUME:
     case NMO_ENGINE_MSG_ACTIVATESCRIPT:
         if (bb_local_int(b, 4, 0) != 0) {
-            nmo_engine_object_set_visible(engine, entity, true);
+            nmo_engine_object_set_visible(engine, state.entity, true);
         }
-        nmo_engine_block_trail_reset(b);
+        nmo_engine_trail_reset(engine, owner, &state);
         break;
     case NMO_ENGINE_MSG_RESET:
-        nmo_engine_block_trail_reset(b);
+        nmo_engine_trail_reset(engine, owner, &state);
         break;
     case NMO_ENGINE_MSG_DEACTIVATESCRIPT:
         if (bb_local_int(b, 4, 0) != 0) {
-            nmo_engine_object_set_visible(engine, entity, false);
+            nmo_engine_object_set_visible(engine, state.entity, false);
         }
         break;
     default:

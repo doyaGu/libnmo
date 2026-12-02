@@ -59,12 +59,18 @@ typedef struct nmo_engine_grid_follow_settings {
     float teleporter_enter_ms, teleporter_travel_ms, teleporter_exit_ms;
 } nmo_engine_grid_follow_settings_t;
 
-/** Behavior outputs observed during route following. A negative index omits a port. */
-typedef struct nmo_engine_grid_follow_ports {
-    int collision, collision_entity;
-    int avoidance, avoidance_entity;
-    int entering_teleporter, traveling_teleporter, exiting_teleporter;
-} nmo_engine_grid_follow_ports_t;
+/** Behavior events emitted during route following. */
+typedef enum nmo_engine_grid_follow_event {
+    NMO_ENGINE_GRID_FOLLOW_EVENT_COLLISION,
+    NMO_ENGINE_GRID_FOLLOW_EVENT_AVOIDANCE,
+    NMO_ENGINE_GRID_FOLLOW_EVENT_ENTERING_TELEPORTER,
+    NMO_ENGINE_GRID_FOLLOW_EVENT_TRAVELING_TELEPORTER,
+    NMO_ENGINE_GRID_FOLLOW_EVENT_EXITING_TELEPORTER,
+} nmo_engine_grid_follow_event_t;
+
+typedef void (*nmo_engine_grid_follow_event_fn)(nmo_engine_block_t *block,
+                                                nmo_engine_grid_follow_event_t event,
+                                                nmo_object_id_t entity);
 
 typedef enum nmo_engine_grid_follow_status {
     NMO_ENGINE_GRID_FOLLOW_WAITING,
@@ -72,10 +78,10 @@ typedef enum nmo_engine_grid_follow_status {
     NMO_ENGINE_GRID_FOLLOW_TIMED_OUT,
 } nmo_engine_grid_follow_status_t;
 
-/** Take a route by ID and bind the behavior outputs for manager-frame notifications. */
+/** Take a route by ID and bind the behavior event callback for manager-frame notifications. */
 NMO_API bool nmo_engine_grid_follow_start(nmo_engine_block_t *block, nmo_object_id_t target, int32_t path_id,
                                           const nmo_engine_grid_follow_settings_t *settings,
-                                          const nmo_engine_grid_follow_ports_t *ports);
+                                          nmo_engine_grid_follow_event_fn on_event);
 /** Change an existing follower's pause state. Resume succeeds only for a paused follower. */
 NMO_API bool nmo_engine_grid_follow_set_paused(nmo_engine_t *engine, int32_t path_id, bool paused);
 NMO_API void nmo_engine_grid_follow_cancel(nmo_engine_t *engine, int32_t path_id);

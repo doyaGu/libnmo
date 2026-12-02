@@ -116,14 +116,15 @@ static void physics_destroy(nmo_engine_t *engine)
 }
 
 
-int32_t eng_physics_profiled_object(blk_t *b, nmo_object_id_t entity)
+int32_t eng_physics_profiled_object(nmo_engine_t *engine, nmo_object_id_t entity)
 {
-    eng_physics_t *physics = eng_physics_of(b->engine);
+    eng_physics_t *physics = eng_physics_of(engine);
     uint64_t before = 0, after = 0;
-    bool timed = nmo_engine_block_monotonic_ns(b, &before);
+    nmo_engine_block_t block = {engine, 0};
+    bool timed = nmo_engine_block_monotonic_ns(&block, &before);
     physics->has_physics_calls++;
-    int32_t index = eng_physics_live_object(b->engine, entity);
-    if (timed && nmo_engine_block_monotonic_ns(b, &after) && after >= before) {
+    int32_t index = eng_physics_live_object(engine, entity);
+    if (timed && nmo_engine_block_monotonic_ns(&block, &after) && after >= before) {
         float elapsed = (float)((double)(after - before) / 1000000.0);
         physics->dephysicalize_time = elapsed;
         if (elapsed > physics->has_physics_time) physics->has_physics_time = elapsed;

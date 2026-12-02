@@ -1,7 +1,8 @@
 /** @file render/effects/projected_shadows.c Floor projection and lens flare draw passes. */
 
-#include "../../kernel/graph/block_util.h"
+#include "../../engine_internal.h"
 #include "effects.h"
+#include "core/nmo_color.h"
 #include "../context/context.h"
 #include "../view/view.h"
 #include "../../motion/floor/floor.h"
@@ -15,6 +16,7 @@
 #include "object/nmo_object_enum_defs.h"
 #include "type/nmo_type_guids.h"
 #include "type/nmo_type_query.h"
+#include <math.h>
 #include <stdlib.h>
 
 /* A floor the shadow blocks look at: an object with the Floor attribute, shown, not hidden by a
@@ -38,22 +40,26 @@ static void shadow_plane_draw(nmo_engine_t *engine, nmo_object_id_t entity, int3
 {
     (void)transparent;
     nmo_engine_block_t handle = {engine, node};
-    blk_t *b = &handle;
     int32_t target = eng_entity_index(engine, entity);
-    const eng_param_t *param = block_local(b, SHADOW_PLANE_CORNERS);
-    if (target < 0 || param == NULL || eng_param_value(engine, param)->data == NULL || eng_param_value(engine, param)->size < 12u * sizeof(float)) {
+    size_t local_size = 0;
+    const float *local = (const float *)nmo_engine_block_local_data(&handle, SHADOW_PLANE_CORNERS, &local_size, NULL);
+    if (target < 0 || local == NULL || local_size < 12u * sizeof(float)) {
         return; /* "keine Geometriedaten" */
     }
-    const float *local = (const float *)eng_param_value(engine, param)->data;
+    const nmo_engine_shadow_plane_read_fn *slot = (const nmo_engine_shadow_plane_read_fn *)nmo_engine_block_state(&handle, 0);
+    if (slot == NULL || *slot == NULL) {
+        return;
+    }
     eng_vector_t corners[4];
     for (int i = 0; i < 4; i++) {
         const eng_vector_t p = {local[3 * i], local[3 * i + 1], local[3 * i + 2]};
         eng_vector_transform(&corners[i], &eng_entity_at(engine, target)->world, &p);
     }
+    const nmo_engine_shadow_plane_params_t params = (*slot)(&handle);
     static const float uvs[4][2] = {{0.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 1.0f}, {0.0f, 1.0f}};
     const uint32_t white = 0xFFFFFFFFu;
-    eng_render_push_quads(engine, entity, corners, uvs, &white, 1, nmo_engine_block_get_input_object(b, 1),
-                          get_in_int(b, 3, VXBLEND_ZERO), get_in_int(b, 4, VXBLEND_SRCCOLOR));
+    eng_render_push_quads(engine, entity, corners, uvs, &white, 1, params.texture,
+                          params.source_blend, params.dest_blend);
 }
 
 static float distance_squared(const nmo_vector_t *a, const nmo_vector_t *b)
@@ -62,10 +68,18 @@ static float distance_squared(const nmo_vector_t *a, const nmo_vector_t *b)
     return dz * dz + dy * dy + dx * dx;
 }
 
-void nmo_engine_block_show_shadow_plane(nmo_engine_block_t *b, nmo_object_id_t entity, bool show)
+void nmo_engine_block_show_shadow_plane(nmo_engine_block_t *b, nmo_object_id_t entity, bool show,
+                                        nmo_engine_shadow_plane_read_fn read)
 {
     nmo_engine_t *engine = b->engine;
     if (show) {
+        if (read == NULL) {
+            return;
+        }
+        nmo_engine_shadow_plane_read_fn *slot = (nmo_engine_shadow_plane_read_fn *)nmo_engine_block_state(b, sizeof(*slot));
+        if (slot != NULL) {
+            *slot = read;
+        }
         eng_entity_callback_t callback = {entity, ENG_ENTITY_PRE_RENDER, shadow_plane_draw, b->node, true, NULL};
         eng_add_entity_callback(engine, &callback);
     } else {
@@ -73,28 +87,23 @@ void nmo_engine_block_show_shadow_plane(nmo_engine_block_t *b, nmo_object_id_t e
     }
 }
 
-void nmo_engine_block_project_shadow_plane(nmo_engine_block_t *b, nmo_object_id_t entity,
-    nmo_object_id_t light_id, const float size[2])
+bool nmo_engine_project_shadow_plane(nmo_engine_t *engine, nmo_object_id_t entity,
+                                     nmo_object_id_t light_id, const float size[2], float corners[12])
 {
-    nmo_engine_t *engine = b->engine;
     int32_t target = eng_entity_index(engine, entity), light = eng_entity_index(engine, light_id);
-    if (target < 0 || light < 0) return;
+    if (target < 0 || light < 0 || size == NULL || corners == NULL) return false;
     eng_vector_t from = eng_entity_position(engine, light, target);
     eng_vector_t min = {0, 0, 0}, max = {0, 0, 0};
     eng_entity_local_box(engine, target, &min, &max);
     const eng_vector_t box[4] = {{max.x * size[0], 0.0f, max.z * size[1]}, {min.x * size[0], 0.0f, max.z * size[1]},
                                  {min.x * size[0], 0.0f, min.z * size[1]}, {max.x * size[0], 0.0f, min.z * size[1]}};
-    eng_param_t *param = block_local(b, SHADOW_PLANE_CORNERS);
-    if (param == NULL || eng_param_value(engine, param)->data == NULL || eng_param_value(engine, param)->size < 12u * sizeof(float)) {
-        return;
-    }
-    float *corners = (float *)eng_param_value(engine, param)->data;
     int32_t type = eng_floor_attribute(engine);
     const eng_matrix_t *world = &eng_entity_at(engine, target)->world;
     eng_vector_t ray_from, ray_to;
     const eng_vector_t origin = {0.0f, 0.0f, 0.0f};
     eng_vector_transform(&ray_from, world, &from);
     eng_vector_transform(&ray_to, world, &origin);
+    bool updated = false;
     eng_attr_iter_t it = eng_attr_iter_init(engine);
     for (const eng_attribute_t *attr; type >= 0 && (attr = eng_attr_iter_next(&it)) != NULL;) {
         int32_t floor = visible_floor(engine, attr, type);
@@ -117,9 +126,11 @@ void nmo_engine_block_project_shadow_plane(nmo_engine_block_t *b, nmo_object_id_
                 corners[3 * c + 1] = (float)(d.y * inv * scale) + from.y;
                 corners[3 * c + 2] = (float)(d.z * inv * scale) + from.z;
             }
+            updated = true;
         }
         break;
     }
+    return updated;
 }
 
 enum { SHADOW_MAP_FLOORS = 16, SHADOW_MAP_ENTRY = 7, SHADOW_MAP_WORDS = 115, SHADOW_MAP_COUNT = 114 };
@@ -149,16 +160,14 @@ static void shadow_map_off(nmo_engine_t *engine, nmo_object_id_t floor, nmo_obje
  * floor's box; each with the projected rectangle's bounds. As in the DLL,
  * the target's world height is tested against the floor's local box.
  */
-static int32_t shadow_map_floors(blk_t *b, int32_t target, uint32_t *words, const nmo_engine_floor_projection_ports_t *ports)
+static int32_t shadow_map_floors(nmo_engine_t *engine, int32_t target, uint32_t *words,
+                                   nmo_object_id_t light_id, const float size[2])
 {
-    nmo_engine_t *engine = b->engine;
-    int32_t light = input_entity(b, ports->light), count = 0;
+    int32_t light = eng_entity_index(engine, light_id), count = 0;
     if (light < 0) {
         return 0;
     }
     eng_vector_t from = eng_entity_position(engine, light, target);
-    float size[2] = {0.0f, 0.0f};
-    nmo_engine_block_get_input_value(b, ports->size, size, sizeof(size));
     eng_vector_t min = {0, 0, 0}, max = {0, 0, 0};
     eng_entity_local_box(engine, target, &min, &max);
     const eng_vector_t box[4] = {{max.x * size[0], 0.0f, max.z * size[1]}, {min.x * size[0], 0.0f, max.z * size[1]},
@@ -203,10 +212,10 @@ static int32_t shadow_map_floors(blk_t *b, int32_t target, uint32_t *words, cons
     return count;
 }
 
-void nmo_engine_block_prepare_shadow_mapping(nmo_engine_block_t *b, int local)
+void nmo_engine_prepare_shadow_mapping(nmo_engine_t *engine, nmo_engine_shadow_mapping_state_t *state)
 {
-    nmo_engine_t *engine = b->engine;
-    uint32_t words[SHADOW_MAP_WORDS] = {0};
+    if (state == NULL) return;
+    memset(state, 0, sizeof(*state));
     nmo_object_id_t id = eng_create_object(engine, NMO_CID_MATERIAL, "SimpleShadow Material");
     nmo_material_state_t *material = eng_material_mut(engine, id);
     if (material != NULL) {
@@ -218,41 +227,40 @@ void nmo_engine_block_prepare_shadow_mapping(nmo_engine_block_t *b, int local)
         material->address_mode = VXTEXTURE_ADDRESSCLAMP;
         material->texture_blend = VXTEXTUREBLEND_COPY;
     }
-    words[0] = (uint32_t)id;
-    words[1] = 0xFFFFFFFFu;
-    nmo_engine_block_set_local_value(b, local, words, sizeof(words));
+    state->words[0] = (uint32_t)id;
+    state->words[1] = 0xFFFFFFFFu;
 }
 
-void nmo_engine_block_remove_shadow_mapping(nmo_engine_block_t *b, int local)
+void nmo_engine_remove_shadow_mapping(nmo_engine_t *engine, const nmo_engine_shadow_mapping_state_t *state)
 {
-    uint32_t words[SHADOW_MAP_WORDS] = {0};
-    nmo_engine_block_get_local_value(b, local, words, sizeof(words));
+    if (state == NULL) return;
+    uint32_t words[SHADOW_MAP_WORDS];
+    memcpy(words, state->words, sizeof(words));
     int32_t count = (int32_t)words[SHADOW_MAP_COUNT];
     for (int32_t k = 0; k < count && k < SHADOW_MAP_FLOORS; k++) {
-        shadow_map_off(b->engine, (nmo_object_id_t)shadow_map_entry(words, k)[0], (nmo_object_id_t)words[0]);
+        shadow_map_off(engine, (nmo_object_id_t)shadow_map_entry(words, k)[0], (nmo_object_id_t)words[0]);
     }
 }
 
-void nmo_engine_block_update_shadow_mapping(nmo_engine_block_t *b, nmo_object_id_t entity,
-    const nmo_engine_floor_projection_ports_t *ports)
+void nmo_engine_update_shadow_mapping(nmo_engine_t *engine, nmo_object_id_t entity,
+                                      const nmo_engine_shadow_mapping_params_t *params,
+                                      nmo_engine_shadow_mapping_state_t *state)
 {
-    nmo_engine_t *engine = b->engine;
     int32_t target = eng_entity_index(engine, entity);
-    if (target < 0) return;
-    uint32_t words[SHADOW_MAP_WORDS], old[SHADOW_MAP_WORDS];
-    memset(words, 0, sizeof(words));
-    nmo_engine_block_get_local_value(b, ports->data, words, sizeof(words));
+    if (target < 0 || params == NULL || state == NULL) return;
+    uint32_t old[SHADOW_MAP_WORDS];
+    uint32_t *words = state->words;
     memcpy(old, words, sizeof(old));
     nmo_object_id_t material = (nmo_object_id_t)words[0];
     int32_t old_count = (int32_t)old[SHADOW_MAP_COUNT];
     old_count = old_count < 0 ? 0 : old_count > SHADOW_MAP_FLOORS ? SHADOW_MAP_FLOORS : old_count;
-    nmo_object_id_t texture = nmo_engine_block_get_input_object(b, ports->texture);
+    nmo_object_id_t texture = params->texture;
     if ((uint32_t)texture != words[1]) {
         words[1] = (uint32_t)texture;
         eng_material_set_texture(engine, material, texture);
     }
-    int32_t source_blend = get_in_int(b, ports->source_blend, VXBLEND_ZERO), dest_blend = get_in_int(b, ports->dest_blend, VXBLEND_SRCCOLOR);
-    int32_t count = shadow_map_floors(b, target, words, ports);
+    int32_t source_blend = params->source_blend, dest_blend = params->dest_blend;
+    int32_t count = shadow_map_floors(engine, target, words, params->light, params->size);
     words[SHADOW_MAP_COUNT] = (uint32_t)count;
     for (int32_t k = 0; k < old_count; k++) {
         nmo_object_id_t floor = (nmo_object_id_t)shadow_map_entry(old, k)[0];
@@ -296,7 +304,6 @@ void nmo_engine_block_update_shadow_mapping(nmo_engine_block_t *b, nmo_object_id
         }
         copy->version = eng_mesh_next_version(engine);
     }
-    nmo_engine_block_set_local_value(b, ports->data, words, sizeof(words));
 }
 /* A flare of TT_LensFlare, from a row of its Flares Array */
 typedef struct lens_flare {
@@ -324,9 +331,10 @@ static lens_flare_t lens_flare_default(void)
     return flare;
 }
 
-static lens_flare_t *lens_flares(blk_t *b, int32_t *count)
+static lens_flare_t *lens_flares(nmo_engine_block_t *b, int32_t *count)
 {
-    eng_param_t *param = block_local(b, LENS_FLARES);
+    const eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &b->engine->nodes)[b->node];
+    eng_param_t *param = eng_node_param(b->engine, node->first_local, node->local_count, LENS_FLARES);
     *count = param != NULL && eng_param_value(b->engine, param)->data != NULL ? (int32_t)(eng_param_value(b->engine, param)->size / sizeof(lens_flare_t)) : 0;
     return *count > 0 ? (lens_flare_t *)eng_param_value(b->engine, param)->data : NULL;
 }
@@ -337,7 +345,7 @@ static void lens_flare_draw(nmo_engine_t *engine, nmo_object_id_t entity, int32_
 {
     (void)transparent;
     nmo_engine_block_t handle = {engine, node};
-    blk_t *b = &handle;
+    nmo_engine_block_t *b = &handle;
     int32_t count = 0;
     lens_flare_t *flares = lens_flares(b, &count);
     int32_t light = eng_entity_index(engine, entity);
@@ -390,9 +398,14 @@ static void lens_flare_draw(nmo_engine_t *engine, nmo_object_id_t entity, int32_
             return;
         }
     }
-    float multiplier[2] = {1.0f, 1.0f};
-    nmo_engine_block_get_input_value(b, 2, multiplier, sizeof(multiplier));
-    nmo_object_id_t texture = nmo_engine_block_get_input_object(b, 1);
+    const nmo_engine_toolbox_lens_flare_callbacks_t *const *cb =
+        (const nmo_engine_toolbox_lens_flare_callbacks_t *const *)nmo_engine_block_state(b, 0);
+    if (cb == NULL || *cb == NULL) {
+        return;
+    }
+    const nmo_engine_toolbox_lens_flare_params_t params = (*cb)->read_params(b);
+    const float multiplier[2] = {params.multiplier[0], params.multiplier[1]};
+    nmo_object_id_t texture = params.texture;
     eng_texture_t *bitmap = texture != 0 ? eng_texture(engine, texture) : NULL;
     int32_t tw = 0, th = 0;
     float su = 1.0f, sv = 1.0f;
@@ -450,12 +463,13 @@ static void lens_flare_draw(nmo_engine_t *engine, nmo_object_id_t entity, int32_
         }
         const float quad_uv[4][2] = {{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}};
         memcpy(uvs[4 * quads], quad_uv, sizeof(quad_uv));
-        const float tone[4] = {f->color[0], f->color[1], f->color[2], f->alpha};
-        colors[quads++] = vxcolor_to_color(tone);
+        const nmo_color_t tone = {f->color[0], f->color[1], f->color[2], f->alpha};
+        colors[quads++] = nmo_color_to_argb32_truncated(&tone);
     }
     if (quads > 0) {
+        const nmo_engine_toolbox_lens_flare_blend_t blend = (*cb)->read_blend(b);
         eng_render_push_quads(engine, entity, corners, (const float (*)[2])uvs, colors, quads, texture,
-                              get_in_int(b, 3, VXBLEND_ONE), get_in_int(b, 4, VXBLEND_ZERO));
+                              blend.source_blend, blend.dest_blend);
     }
     eng_storage_free(engine->host_allocator, corners);
     eng_storage_free(engine->host_allocator, uvs);
@@ -463,7 +477,7 @@ static void lens_flare_draw(nmo_engine_t *engine, nmo_object_id_t entity, int32_
 }
 
 /* The flares read from Flares Array: a row each, the columns that have the expected types */
-void nmo_engine_block_read_lens_flares(blk_t *b, nmo_object_id_t array)
+void nmo_engine_block_read_lens_flares(nmo_engine_block_t *b, nmo_object_id_t array)
 {
     nmo_engine_t *engine = b->engine;
     int32_t rows = nmo_engine_array_row_count(engine, array);
@@ -532,10 +546,19 @@ void nmo_engine_block_prepare_lens_flare(nmo_engine_block_t *b)
     nmo_engine_block_set_local_value(b, LENS_FLARES, &flare, sizeof(flare));
 }
 
-void nmo_engine_block_show_lens_flare(nmo_engine_block_t *b, nmo_object_id_t entity, bool show)
+void nmo_engine_block_show_lens_flare(nmo_engine_block_t *b, nmo_object_id_t entity, bool show,
+                                      const nmo_engine_toolbox_lens_flare_callbacks_t *callbacks)
 {
     nmo_engine_t *engine = b->engine;
     if (show) {
+        if (callbacks == NULL || callbacks->read_params == NULL || callbacks->read_blend == NULL) {
+            return;
+        }
+        const nmo_engine_toolbox_lens_flare_callbacks_t **slot =
+            (const nmo_engine_toolbox_lens_flare_callbacks_t **)nmo_engine_block_state(b, sizeof(*slot));
+        if (slot != NULL) {
+            *slot = callbacks;
+        }
         eng_entity_callback_t callback = {entity, ENG_ENTITY_POST_RENDER, lens_flare_draw, b->node, true, NULL};
         eng_add_entity_callback(engine, &callback);
     } else {

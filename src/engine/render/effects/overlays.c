@@ -6,33 +6,30 @@ void eng_visuals_draw_filters(nmo_engine_t *engine, const visuals_t *visuals, fl
 {
     for (size_t i = 0; i < visuals->filters.count; i++) {
         nmo_engine_block_t handle = {engine, NMO_ARRAY_DATA(int32_t, &visuals->filters)[i]};
-        blk_t *b = &handle;
-        const nmo_engine_screen_filter_ports_t *ports = &eng_visuals_state(engine)->ports.screen_filter;
-        float color[4] = {1.0f, 1.0f, 1.0f, 0.5f};
-        nmo_engine_block_get_input_value(b, ports->tint, color, sizeof(color));
-        nmo_engine_draw_t *draw = NULL;
-        if (!((draw = eng_render_add_draw(engine)) != NULL)) {
+        nmo_engine_draw_t *draw = eng_render_add_draw(engine);
+        if (draw == NULL) {
             return;
         }
+        const nmo_engine_screen_filter_params_t params = visuals->callbacks->screen_filter(&handle);
         memset(draw, 0, sizeof(*draw));
         draw->kind = NMO_ENGINE_DRAW_QUAD;
         draw->rect[2] = width;
         draw->rect[3] = height;
         draw->uv[2] = draw->uv[3] = 1.0f;
-        draw->texture = nmo_engine_block_get_input_object(b, ports->texture);
+        draw->texture = params.texture;
         uint32_t argb = 0;
         for (int c = 0; c < 4; c++) {
-            float v = color[c] < 0.0f ? 0.0f : color[c] > 1.0f ? 1.0f : color[c];
+            float v = params.tint[c] < 0.0f ? 0.0f : params.tint[c] > 1.0f ? 1.0f : params.tint[c];
             argb |= (uint32_t)(v * 255.0f + 0.5f) << (c == 3 ? 24 : 16 - 8 * c);
         }
         draw->color = draw->color2 = argb;
-        float additional[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-        nmo_engine_block_get_input_value(b, ports->additional_color, additional, sizeof(additional));
-        draw->specular = vxcolor_to_color(additional);
+        const nmo_color_t additional = {params.additional_color[0], params.additional_color[1],
+                                        params.additional_color[2], params.additional_color[3]};
+        draw->specular = nmo_color_to_argb32_truncated(&additional);
         draw->blend = true;
-        draw->source_blend = get_in_int(b, ports->source_blend, 5); /* VXBLEND_SRCALPHA */
-        draw->dest_blend = get_in_int(b, ports->dest_blend, 6);   /* VXBLEND_INVSRCALPHA */
-        draw->nearest = get_in_int(b, ports->filter, 2) == 1; /* VXTEXTUREFILTER_NEAREST */
+        draw->source_blend = params.source_blend;
+        draw->dest_blend = params.dest_blend;
+        draw->nearest = params.nearest;
     }
 }
 
@@ -67,11 +64,10 @@ static void render_shown(nmo_engine_t *engine, nmo_object_id_t id, float width, 
 void eng_visuals_draw_bar(nmo_engine_t *engine, int32_t node, float width, float height)
 {
     nmo_engine_block_t handle = {engine, node};
-    blk_t *b = &handle;
-    const nmo_engine_progress_bar_ports_t *ports = &eng_visuals_state(engine)->ports.progress_bar;
-    nmo_object_id_t full = local_object(b, ports->full), empty = local_object(b, ports->empty);
-    int32_t x = get_in_int(b, ports->x, 0), y = get_in_int(b, ports->y, 0);
-    float p = get_in_float(b, ports->fraction, 0.0f);
+    const nmo_engine_progress_bar_params_t params = eng_visuals_state(engine)->callbacks->progress_bar(&handle);
+    nmo_object_id_t full = params.full, empty = params.empty;
+    int32_t x = params.x, y = params.y;
+    float p = params.fraction;
     p = p < 0.0f ? 0.0f : p > 1.0f ? 1.0f : p;
     eng_texture_t *bitmap = full != 0 ? eng_texture(engine, full) : NULL;
     if (bitmap != NULL) {
@@ -98,14 +94,13 @@ void eng_visuals_draw_bar(nmo_engine_t *engine, int32_t node, float width, float
 void eng_visuals_draw_score(nmo_engine_t *engine, int32_t node, float width, float height)
 {
     nmo_engine_block_t handle = {engine, node};
-    blk_t *b = &handle;
-    const nmo_engine_sprite_score_ports_t *ports = &eng_visuals_state(engine)->ports.sprite_score;
-    int32_t score = get_in_int(b, ports->score, 0);
-    score = score < 0 ? 0 : score;
-    int32_t x = get_in_int(b, ports->x, 0), y = get_in_int(b, ports->y, 0);
+    const nmo_engine_sprite_score_params_t params = eng_visuals_state(engine)->callbacks->sprite_score(&handle);
+    int32_t score = params.score < 0 ? 0 : params.score;
+    int32_t x = params.x, y = params.y;
     char *digits = nmo_alloc_printf(engine->host_allocator, "%d", score);
     for (size_t i = 0; digits != NULL && digits[i] != '\0'; i++) {
-        nmo_object_id_t sprite = local_object(b, ports->first_digit + digits[i] - '0');
+        int digit = digits[i] - '0';
+        nmo_object_id_t sprite = (digit >= 0 && digit < 10) ? params.digits[digit] : 0;
         if (eng_2d(engine, sprite) == NULL) {
             break;
         }
@@ -123,9 +118,7 @@ void eng_visuals_draw_score(nmo_engine_t *engine, int32_t node, float width, flo
 void eng_visuals_draw_global_blur(nmo_engine_t *engine, int32_t node, float width, float height)
 {
     nmo_engine_block_t handle = {engine, node};
-    blk_t *b = &handle;
-    const nmo_engine_background_blur_ports_t *ports = &eng_visuals_state(engine)->ports.background_blur;
-    nmo_object_id_t material_id = nmo_engine_block_get_input_object(b, ports->material);
+    nmo_object_id_t material_id = eng_visuals_state(engine)->callbacks->background_blur(&handle);
     const nmo_material_state_t *material = eng_material(engine, material_id);
     float color[4];
     nmo_object_id_t texture;
@@ -150,7 +143,8 @@ void eng_visuals_draw_global_blur(nmo_engine_t *engine, int32_t node, float widt
     draw->rect[3] = height;
     draw->uv[2] = draw->uv[3] = 1.0f;
     draw->texture = texture;
-    draw->color = draw->color2 = vxcolor_to_color(color);
+    const nmo_color_t tint = {color[0], color[1], color[2], color[3]};
+    draw->color = draw->color2 = nmo_color_to_argb32_truncated(&tint);
     draw->blend = true;
     draw->source_blend = VXBLEND_SRCALPHA;
     draw->dest_blend = VXBLEND_INVSRCALPHA;

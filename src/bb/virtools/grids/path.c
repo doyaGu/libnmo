@@ -107,6 +107,58 @@ static int bb_grid_path_solver(nmo_engine_block_t *b)
 
 #define FOLLOW_MANAGE_TELEPORTERS 0
 
+static void follow_emit_output(nmo_engine_block_t *block, int pos)
+{
+    if (pos >= 0 && pos < nmo_engine_block_output_count(block)) {
+        bb_activate_output(block, pos);
+    }
+}
+
+static void follow_on_event_impl(nmo_engine_block_t *block,
+                                 nmo_engine_grid_follow_event_t event,
+                                 nmo_object_id_t entity, bool teleports)
+{
+    switch (event) {
+    case NMO_ENGINE_GRID_FOLLOW_EVENT_COLLISION:
+        follow_emit_output(block, 2);
+        nmo_engine_block_set_output_value(block, 0, &entity, sizeof(entity));
+        break;
+    case NMO_ENGINE_GRID_FOLLOW_EVENT_AVOIDANCE:
+        follow_emit_output(block, 3);
+        nmo_engine_block_set_output_value(block, 1, &entity, sizeof(entity));
+        break;
+    case NMO_ENGINE_GRID_FOLLOW_EVENT_ENTERING_TELEPORTER:
+        if (teleports) {
+            follow_emit_output(block, 4);
+        }
+        break;
+    case NMO_ENGINE_GRID_FOLLOW_EVENT_TRAVELING_TELEPORTER:
+        if (teleports) {
+            follow_emit_output(block, 5);
+        }
+        break;
+    case NMO_ENGINE_GRID_FOLLOW_EVENT_EXITING_TELEPORTER:
+        if (teleports) {
+            follow_emit_output(block, 6);
+        }
+        break;
+    }
+}
+
+static void follow_on_event_basic(nmo_engine_block_t *block,
+                                  nmo_engine_grid_follow_event_t event,
+                                  nmo_object_id_t entity)
+{
+    follow_on_event_impl(block, event, entity, false);
+}
+
+static void follow_on_event_teleporters(nmo_engine_block_t *block,
+                                        nmo_engine_grid_follow_event_t event,
+                                        nmo_object_id_t entity)
+{
+    follow_on_event_impl(block, event, entity, true);
+}
+
 /*
  * Character Grid Path Follow: On follows the path of Path ID (one the
  * solver gave), or turns a follow that Off stopped back on; Out at its end,
@@ -143,16 +195,9 @@ static int bb_character_grid_path_follow(nmo_engine_block_t *b)
         s.max_blocked_ms = bb_input_float(b, 6, 10000.0f);
         s.distance_blocked = bb_input_float(b, 7, 0.0f);
         bool teleports = nmo_engine_block_output_count(b) == 7;
-        nmo_engine_grid_follow_ports_t ports = {
-            .collision = 2,
-            .collision_entity = 0,
-            .avoidance = 3,
-            .avoidance_entity = 1,
-            .entering_teleporter = teleports ? 4 : -1,
-            .traveling_teleporter = teleports ? 5 : -1,
-            .exiting_teleporter = teleports ? 6 : -1,
-        };
-        if (!nmo_engine_grid_follow_start(b, target, path_id, &s, &ports)) {
+        nmo_engine_grid_follow_event_fn on_event =
+            teleports ? follow_on_event_teleporters : follow_on_event_basic;
+        if (!nmo_engine_grid_follow_start(b, target, path_id, &s, on_event)) {
             bb_activate_output(b, 1);
             return NMO_ENGINE_BR_OK;
         }

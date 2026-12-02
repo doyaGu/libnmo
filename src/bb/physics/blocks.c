@@ -2,6 +2,7 @@
 
 #include "../block_util.h"
 #include "bb/nmo_bb_physics.h"
+#include "engine/sdk/nmo_engine_manager_sdk.h"
 #include "engine/sdk/nmo_engine_physics_blocks.h"
 #include "engine/nmo_engine_render.h"
 #include "object/nmo_class_ids.h"
@@ -74,13 +75,13 @@ static int bb_physicalize(nmo_engine_block_t *b)
         return NMO_ENGINE_BR_OWNERERROR;
     }
     if (!bb_input_active(b, 0)) {
-        nmo_engine_physics_profile_body_change(b, target, false);
+        nmo_engine_physics_profile_body_change(engine, target, false);
         bb_deactivate_input(b, 1);
         nmo_engine_physics_remove_body(engine, target);
         bb_activate_output(b, 1);
         return NMO_ENGINE_BR_OK;
     }
-    bool existing = nmo_engine_physics_profile_body_change(b, target, true);
+    bool existing = nmo_engine_physics_profile_body_change(engine, target, true);
     bb_deactivate_input(b, 0);
     if (existing) {
         bb_activate_output(b, 0);
@@ -106,11 +107,56 @@ static int bb_physicalize(nmo_engine_block_t *b)
     if (PHYSICALIZE_SHAPE_PIN + (int64_t)convex + 2 * (int64_t)balls + concave > INT32_MAX) {
         return NMO_ENGINE_BR_GENERICERROR;
     }
-    const nmo_engine_physics_shape_inputs_t shapes = {
-        .first_input = PHYSICALIZE_SHAPE_PIN, .center_local = 3,
-        .convex = convex, .balls = balls, .concave = concave,
+
+    nmo_object_id_t stack_meshes[16];
+    nmo_engine_physics_ball_t stack_balls[8];
+    const size_t mesh_count = (size_t)convex + (size_t)concave;
+    nmo_allocator_t *host = nmo_engine_host_allocator(engine);
+    nmo_object_id_t *meshes = mesh_count == 0 ? NULL
+        : mesh_count <= sizeof(stack_meshes) / sizeof(stack_meshes[0])
+            ? stack_meshes
+            : (nmo_object_id_t *)nmo_alloc(host, mesh_count * sizeof(*meshes),
+                                           _Alignof(nmo_object_id_t));
+    nmo_engine_physics_ball_t *spheres = balls == 0 ? NULL
+        : (size_t)balls <= sizeof(stack_balls) / sizeof(stack_balls[0])
+            ? stack_balls
+            : (nmo_engine_physics_ball_t *)nmo_alloc(host, (size_t)balls * sizeof(*spheres),
+                                                   _Alignof(nmo_engine_physics_ball_t));
+    if ((mesh_count > 0 && meshes == NULL) || (balls > 0 && spheres == NULL)) {
+        if (meshes != NULL && meshes != stack_meshes) nmo_free(host, meshes);
+        if (spheres != NULL && spheres != stack_balls) nmo_free(host, spheres);
+        return NMO_ENGINE_BR_GENERICERROR;
+    }
+
+    int pin = PHYSICALIZE_SHAPE_PIN;
+    for (int32_t i = 0; i < convex; i++) {
+        meshes[i] = nmo_engine_block_get_input_object(b, pin++);
+    }
+    for (int32_t i = 0; i < balls; i++) {
+        bb_input_vector(b, pin++, 0.0f, 0.0f, 0.0f, spheres[i].center);
+        spheres[i].radius = bb_input_float(b, pin++, 1.0f);
+    }
+    for (int32_t i = 0; i < concave; i++) {
+        meshes[convex + i] = nmo_engine_block_get_input_object(b, pin++);
+    }
+    nmo_vector_t shift = {0.0f, 0.0f, 0.0f};
+    nmo_engine_block_get_local_value(b, 3, &shift, sizeof(shift));
+    if (!desc.automatic_mass_center) {
+        desc.shift_mass_center[0] = shift.x;
+        desc.shift_mass_center[1] = shift.y;
+        desc.shift_mass_center[2] = shift.z;
+    }
+    const nmo_engine_physics_shapes_t shapes = {
+        .convex = convex > 0 ? meshes : NULL,
+        .convex_count = convex,
+        .balls = spheres,
+        .ball_count = balls,
+        .concave = concave > 0 ? meshes + convex : NULL,
+        .concave_count = concave,
     };
-    int result = nmo_engine_physics_create_body(b, desc, &shapes);
+    int result = nmo_engine_physics_create_body(engine, desc, &shapes);
+    if (meshes != NULL && meshes != stack_meshes) nmo_free(host, meshes);
+    if (spheres != NULL && spheres != stack_balls) nmo_free(host, spheres);
     bb_activate_output(b, 0);
     return result;
 }
@@ -207,7 +253,7 @@ static int cb_physics_continuous_contact(nmo_engine_block_t *b, uint32_t message
     }
 
     /* A successful edit retired the old links. Old contacts cannot pulse the new ports. */
-    nmo_engine_physics_stop_contact(b, !edited);
+    nmo_engine_physics_stop_contact(nmo_engine_block_engine(b), nmo_engine_block_id(b), !edited);
     return NMO_ENGINE_BR_OK;
 }
 
@@ -255,10 +301,31 @@ static int bb_physics_buoyancy(nmo_engine_block_t *b)
     return NMO_ENGINE_BR_OK;
 }
 
+static bool bb_is_buoyancy_installed(const nmo_engine_block_t *b, bool state_installed)
+{
+    nmo_guid_t type;
+    nmo_engine_block_local_data(b, 0, NULL, &type);
+    if (nmo_guid_equals(type, CKPGUID_BOOL)) {
+        return bb_local_int(b, 0, state_installed ? 1 : 0) != 0;
+    }
+    return state_installed;
+}
+
+static void bb_set_buoyancy_installed(nmo_engine_block_t *b, bool installed)
+{
+    nmo_guid_t type;
+    nmo_engine_block_local_data(b, 0, NULL, &type);
+    /* Authored CK files can carry the installed flag as a Boolean local. */
+    if (nmo_guid_equals(type, CKPGUID_BOOL)) {
+        bb_set_local_int(b, 0, installed ? 1 : 0);
+    }
+}
+
 static int cb_physics_buoyancy(nmo_engine_block_t *b, uint32_t message)
 {
     if (nmo_engine_physics_retire_binding(b, message)) {
-        nmo_engine_physics_stop_buoyancy(b);
+        bb_set_buoyancy_installed(b, false);
+        nmo_engine_physics_stop_buoyancy(nmo_engine_block_engine(b), nmo_engine_block_id(b));
     }
     return NMO_ENGINE_BR_OK;
 }
@@ -291,7 +358,13 @@ static int bb_get_profiler_values(nmo_engine_block_t *b)
         bb_activate_output(b, 1);
         return NMO_ENGINE_BR_OK;
     }
-    nmo_engine_physics_publish_profiler(b);
+    nmo_engine_physics_profiler_stats_t stats = {0};
+    nmo_engine_physics_read_profiler(nmo_engine_block_engine(b), &stats);
+    bb_set_output_int(b, 0, stats.has_physics_calls);
+    bb_set_output_int(b, 1, stats.physicalize_calls);
+    bb_set_output_int(b, 2, stats.dephysicalize_calls);
+    bb_set_output_float(b, 3, stats.has_physics_time);
+    bb_set_output_float(b, 4, stats.dephysicalize_time);
     bb_deactivate_input(b, 0);
     bb_activate_output(b, 0);
     return NMO_ENGINE_BR_OK;
@@ -319,6 +392,16 @@ static int bb_set_physics_globals(nmo_engine_block_t *b)
     return NMO_ENGINE_BR_OK;
 }
 
+static void bb_read_push_inputs(nmo_engine_block_t *b, nmo_engine_physics_push_t *inputs)
+{
+    *inputs = (nmo_engine_physics_push_t){0};
+    nmo_engine_block_get_input_value(b, 0, &inputs->position, sizeof(inputs->position));
+    inputs->referential = nmo_engine_block_get_input_object(b, 1);
+    nmo_engine_block_get_input_value(b, 2, &inputs->direction, sizeof(inputs->direction));
+    inputs->direction_ref = nmo_engine_block_get_input_object(b, 3);
+    inputs->magnitude = bb_input_float(b, 4, 10.0f);
+}
+
 /*
  * Physics Impulse reads its pins before looking up the target body and
  * wakes it before sampling either referential's transform.
@@ -329,13 +412,12 @@ static int bb_physics_impulse(nmo_engine_block_t *b)
     if (target == 0) return NMO_ENGINE_BR_OWNERERROR;
     const bool two_points = bb_local_int(b, 0, 0) != 0;
     const bool constant = bb_local_int(b, 1, 0) != 0;
-    nmo_engine_physics_push_t inputs = {0};
-    nmo_engine_block_get_input_value(b, 0, &inputs.position, sizeof(inputs.position));
-    inputs.referential = nmo_engine_block_get_input_object(b, 1);
-    nmo_engine_block_get_input_value(b, 2, &inputs.direction, sizeof(inputs.direction));
-    inputs.direction_ref = nmo_engine_block_get_input_object(b, 3);
-    inputs.magnitude = bb_input_float(b, 4, 10.0f);
-    if (!nmo_engine_physics_apply_impulse(b, target, &inputs, two_points, constant)) return NMO_ENGINE_BR_OK;
+    nmo_engine_physics_push_t inputs;
+    bb_read_push_inputs(b, &inputs);
+    if (!nmo_engine_physics_apply_impulse(nmo_engine_block_engine(b), target, &inputs,
+                                          two_points, constant)) {
+        return NMO_ENGINE_BR_OK;
+    }
     bb_deactivate_input(b, 0);
     bb_activate_output(b, 0);
     return NMO_ENGINE_BR_OK;
@@ -379,7 +461,7 @@ static int bb_physics_coll_detection(nmo_engine_block_t *b)
             if (target == 0) {
                 return NMO_ENGINE_BR_OWNERERROR;
             }
-            nmo_engine_physics_profile_lookup(b, target);
+            nmo_engine_physics_profile_lookup(nmo_engine_block_engine(b), target);
             nmo_engine_physics_request(b, NMO_ENGINE_PHYSICS_REQUEST_COLL_DETECTION);
         }
         bb_deactivate_input(b, 0);
@@ -412,11 +494,141 @@ static int bb_physics_continuous_contact(nmo_engine_block_t *b)
         bb_deactivate_input(b, 0);
     } else if (bb_input_active(b, 1)) {
         nmo_engine_physics_cancel_request(b);
-        nmo_engine_physics_stop_contact(b, true);
+        nmo_engine_physics_stop_contact(nmo_engine_block_engine(b), nmo_engine_block_id(b), true);
         bb_deactivate_input(b, 1);
         return NMO_ENGINE_BR_OK;
     }
     return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
+}
+
+static nmo_object_id_t bb_read_second_object(nmo_engine_block_t *b)
+{
+    return nmo_engine_block_get_input_object(b, 0);
+}
+
+static void bb_read_constraint_inputs(nmo_engine_block_t *b,
+                                      nmo_engine_physics_constraint_kind_t kind,
+                                      nmo_engine_physics_constraint_inputs_t *out)
+{
+    memset(out, 0, sizeof(*out));
+    if (kind == NMO_ENGINE_PHYSICS_FORCE) {
+        bb_read_push_inputs(b, &out->force);
+        return;
+    }
+    if (kind == NMO_ENGINE_PHYSICS_HINGE || kind == NMO_ENGINE_PHYSICS_SLIDER) {
+        const bool hinge = kind == NMO_ENGINE_PHYSICS_HINGE;
+        const bool slider = kind == NMO_ENGINE_PHYSICS_SLIDER;
+        nmo_engine_t *engine = nmo_engine_block_engine(b);
+        out->axis_start = nmo_engine_block_get_input_object(b, 1);
+        if (slider) out->axis_end = nmo_engine_block_get_input_object(b, 2);
+        out->valid_axes = nmo_engine_physics_can_physicalize(engine, out->axis_start) &&
+                          (!slider || nmo_engine_physics_can_physicalize(engine, out->axis_end));
+        if (!out->valid_axes) return;
+        int limit_pin = hinge ? 2 : 3;
+        out->limited = bb_input_int(b, limit_pin, 0) != 0;
+        out->lower = bb_input_float(b, limit_pin + 1, hinge ? -45.0f : -1.0f);
+        out->upper = bb_input_float(b, limit_pin + 2, hinge ? 45.0f : 1.0f);
+    }
+}
+
+static void bb_read_spring_inputs(nmo_engine_block_t *b, nmo_engine_physics_spring_inputs_t *out)
+{
+    float v1[3], v2[3];
+    bb_input_vector(b, 1, 0.0f, 0.0f, 0.0f, v1);
+    out->p1 = (nmo_vector_t){v1[0], v1[1], v1[2]};
+    out->ref1 = nmo_engine_block_get_input_object(b, 2);
+    bb_input_vector(b, 3, 0.0f, 0.0f, 0.0f, v2);
+    out->p2 = (nmo_vector_t){v2[0], v2[1], v2[2]};
+    out->ref2 = nmo_engine_block_get_input_object(b, 4);
+    out->length = bb_input_float(b, 5, 1.0f);
+    out->constant = bb_input_float(b, 6, 1.0f);
+    out->damping = bb_input_float(b, 7, 0.1f);
+    out->global_damping = bb_input_float(b, 8, 0.1f);
+}
+
+static void bb_read_ball_joint_inputs(nmo_engine_block_t *b,
+                                      nmo_engine_physics_ball_joint_inputs_t *out)
+{
+    memset(out, 0, sizeof(*out));
+    float v1[3];
+    bb_input_vector(b, 1, 0.0f, 0.0f, 0.0f, v1);
+    out->p1 = (nmo_vector_t){v1[0], v1[1], v1[2]};
+    out->ref1 = nmo_engine_block_get_input_object(b, 2);
+    if (bb_local_int(b, 1, 0) != 0 && nmo_engine_block_input_parameter_count(b) >= 5) {
+        float v2[3];
+        bb_input_vector(b, 3, 0.0f, 0.0f, 0.0f, v2);
+        out->p2 = (nmo_vector_t){v2[0], v2[1], v2[2]};
+        out->ref2 = nmo_engine_block_get_input_object(b, 4);
+        out->two_anchors = true;
+    }
+}
+
+static void bb_read_collision_settings(nmo_engine_block_t *b,
+                                       nmo_engine_physics_collision_settings_t *out)
+{
+    out->min_speed = bb_input_float(b, 0, 0.3f);
+    out->max_speed = bb_input_float(b, 1, 0.3f);
+    out->sleep = bb_input_float(b, 2, 0.5f);
+    out->collision_id = bb_input_int(b, 3, 1);
+}
+
+static bool bb_collision_use_id(const nmo_engine_block_t *b)
+{
+    return bb_local_int(b, 1, 0) != 0;
+}
+
+static bool bb_collision_output_active(const nmo_engine_block_t *b)
+{
+    return nmo_engine_block_is_output_active(b, 0);
+}
+
+static void bb_write_collision_output(nmo_engine_block_t *b,
+                                      const nmo_engine_physics_collision_report_t *report)
+{
+    uint32_t other = report->other;
+    nmo_engine_block_set_output_value(b, 0, &other, sizeof(other));
+    nmo_engine_block_set_output_value(b, 1, &report->speed, sizeof(report->speed));
+    nmo_engine_block_set_output_value(b, 2, report->normal, sizeof(report->normal));
+    nmo_engine_block_set_output_value(b, 3, report->position, sizeof(report->position));
+    bb_activate_output(b, 0);
+}
+
+static void bb_read_contact_settings(nmo_engine_block_t *b,
+                                     nmo_engine_physics_contact_settings_t *out)
+{
+    out->delay_start = bb_input_float(b, 0, 0.1f);
+    out->delay_end = bb_input_float(b, 1, 0.1f);
+    int32_t count = bb_local_int(b, 0, 0);
+    int32_t available = nmo_engine_block_output_count(b) / 2;
+    if (count < 0) count = 0;
+    if (count > available) count = available;
+    out->group_count = count;
+}
+
+static void bb_activate_output_port(nmo_engine_block_t *b, int pos)
+{
+    bb_activate_output(b, pos);
+}
+
+static bool bb_read_buoyancy_inputs(nmo_engine_block_t *b,
+                                    nmo_engine_physics_buoyancy_inputs_t *out)
+{
+    memset(out, 0, sizeof(*out));
+    nmo_engine_t *engine = nmo_engine_block_engine(b);
+    for (int i = 0; i < 5; i++) {
+        out->points[i] = nmo_engine_block_get_input_object(b, i);
+        if (!nmo_engine_physics_can_physicalize(engine, out->points[i])) {
+            return false;
+        }
+    }
+    out->strength = bb_input_float(b, 5, 1.0f);
+    out->density = bb_input_float(b, 6, 998.0f);
+    out->damp_factor = bb_input_float(b, 7, 1.0f);
+    out->friction_factor = bb_input_float(b, 8, 0.05f);
+    out->viscosity = bb_input_float(b, 9, 0.01f);
+    out->torque_factor = bb_input_float(b, 10, 0.0f);
+    out->suction_factor = bb_input_float(b, 11, 0.1f);
+    return true;
 }
 
 static const nmo_engine_block_desc_t physics_blocks[] = {
@@ -454,6 +666,19 @@ nmo_status_t nmo_bb_physics_register(nmo_engine_t *engine)
         .collision = cb_physics_coll_detection,
         .contact = cb_physics_continuous_contact,
         .buoyancy = cb_physics_buoyancy,
+        .read_second_object = bb_read_second_object,
+        .read_constraint_inputs = bb_read_constraint_inputs,
+        .read_spring_inputs = bb_read_spring_inputs,
+        .read_ball_joint_inputs = bb_read_ball_joint_inputs,
+        .read_collision_settings = bb_read_collision_settings,
+        .collision_use_id = bb_collision_use_id,
+        .collision_output_active = bb_collision_output_active,
+        .write_collision_output = bb_write_collision_output,
+        .read_contact_settings = bb_read_contact_settings,
+        .activate_output = bb_activate_output_port,
+        .read_buoyancy_inputs = bb_read_buoyancy_inputs,
+        .is_buoyancy_installed = bb_is_buoyancy_installed,
+        .set_buoyancy_installed = bb_set_buoyancy_installed,
     };
     nmo_status_t status = nmo_engine_physics_add_manager(engine, &callbacks);
     if (status != NMO_OK) return status;

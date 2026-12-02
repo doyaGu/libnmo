@@ -36,20 +36,14 @@ static void send_joy(nmo_engine_t *engine, follow_problem_t *f, int which)
     }
 }
 
-static void follow_output(nmo_engine_t *engine, follow_problem_t *f, int pos)
+static void follow_emit(nmo_engine_t *engine, follow_problem_t *f,
+                        nmo_engine_grid_follow_event_t event, nmo_object_id_t entity)
 {
-    nmo_engine_block_t handle = {engine, f->node};
-    if (pos >= 0 && pos < nmo_engine_block_output_count(&handle)) {
-        nmo_engine_block_activate_output(&handle, pos, true);
+    if (f->on_event == NULL) {
+        return;
     }
-}
-
-static void follow_output_object(nmo_engine_t *engine, follow_problem_t *f, int pos, nmo_object_id_t object)
-{
     nmo_engine_block_t handle = {engine, f->node};
-    if (pos >= 0) {
-        nmo_engine_block_set_output_value(&handle, pos, &object, sizeof(object));
-    }
+    f->on_event(&handle, event, entity);
 }
 
 static float follow_time(nmo_engine_t *engine, double since)
@@ -164,7 +158,7 @@ static void fs_enter_tele(gp_t *gp, follow_problem_t *f)
     eng_show(engine, f->target, 2); /* CKHIERARCHICALHIDE */
     f->invisible = true;
     f->time_tele = engine->time;
-    follow_output(engine, f, f->ports.traveling_teleporter);
+    follow_emit(engine, f, NMO_ENGINE_GRID_FOLLOW_EVENT_TRAVELING_TELEPORTER, 0);
     f->next_sub->linker_start->occupy = true;
 }
 
@@ -185,7 +179,7 @@ static void fs_travel_tele(gp_t *gp, follow_problem_t *f)
     eng_show(engine, f->target, 1);
     f->invisible = false;
     f->time_tele = engine->time;
-    follow_output(engine, f, f->ports.exiting_teleporter);
+    follow_emit(engine, f, NMO_ENGINE_GRID_FOLLOW_EVENT_EXITING_TELEPORTER, 0);
 }
 
 static void fs_exit_tele(gp_t *gp, follow_problem_t *f)
@@ -242,7 +236,7 @@ static void fs_compute_dir(gp_t *gp, follow_problem_t *f)
                 f->time_tele = engine->time;
                 f->state = FS_ENTERTELE;
                 f->function = fs_enter_tele;
-                follow_output(engine, f, f->ports.entering_teleporter);
+                follow_emit(engine, f, NMO_ENGINE_GRID_FOLLOW_EVENT_ENTERING_TELEPORTER, 0);
                 fs_enter_tele(gp, f);
                 return;
             }
@@ -510,14 +504,12 @@ static void correct_direction(gp_t *gp, follow_problem_t *f, int32_t obstacle_at
     }
     if (fp_collision != NULL) {
         reject_by(engine, f, fp_collision->position, fp_collision->radius_collision);
-        follow_output(engine, f, f->ports.collision);
-        follow_output_object(engine, f, f->ports.collision_entity, fp_collision->target);
+        follow_emit(engine, f, NMO_ENGINE_GRID_FOLLOW_EVENT_COLLISION, fp_collision->target);
     } else if (ent_collision != 0) {
         eng_vector_t pos = world_position(engine, ent_collision);
         pos.y = 0.0f;
         reject_by(engine, f, pos, ent_radius);
-        follow_output(engine, f, f->ports.collision);
-        follow_output_object(engine, f, f->ports.collision_entity, ent_collision);
+        follow_emit(engine, f, NMO_ENGINE_GRID_FOLLOW_EVENT_COLLISION, ent_collision);
     }
     if (fp_avoid != NULL) {
         int32_t pos, dir, speed;
@@ -527,8 +519,7 @@ static void correct_direction(gp_t *gp, follow_problem_t *f, int32_t obstacle_at
             f->test_turn_angle_count = 10;
             f->move = fs_turn_and_up2;
         }
-        follow_output(engine, f, f->ports.avoidance);
-        follow_output_object(engine, f, f->ports.avoidance_entity, fp_avoid->target);
+        follow_emit(engine, f, NMO_ENGINE_GRID_FOLLOW_EVENT_AVOIDANCE, fp_avoid->target);
     } else if (ent_avoid != 0) {
         eng_vector_t pos = world_position(engine, ent_avoid);
         pos.y = 0.0f;
@@ -538,8 +529,7 @@ static void correct_direction(gp_t *gp, follow_problem_t *f, int32_t obstacle_at
             f->test_turn_angle_count = 100;
             f->move = fs_turn_and_up2;
         }
-        follow_output(engine, f, f->ports.avoidance);
-        follow_output_object(engine, f, f->ports.avoidance_entity, ent_avoid);
+        follow_emit(engine, f, NMO_ENGINE_GRID_FOLLOW_EVENT_AVOIDANCE, ent_avoid);
     }
     reject_by_obstacle(gp, f);
     detect_blocked(engine, f);
@@ -633,10 +623,10 @@ static void fs_turn_and_up2(gp_t *gp, follow_problem_t *f)
 /* FollowProblem::Set */
 static void follow_set(nmo_engine_t *engine, follow_problem_t *f, int32_t node,
     nmo_object_id_t target, int32_t path_id, const nmo_engine_grid_follow_settings_t *s,
-    const nmo_engine_grid_follow_ports_t *ports, gp_path_t *path, int32_t attribute)
+    nmo_engine_grid_follow_event_fn on_event, gp_path_t *path, int32_t attribute)
 {
     f->node = node;
-    f->ports = *ports;
+    f->on_event = on_event;
     f->target = target;
     eng_gp_path_copy_and_erase(&f->path, path);
     f->path_id = path_id;
@@ -700,7 +690,7 @@ follow_problem_t *eng_gp_follow_of(gp_t *gp, int32_t path_id)
 
 /* RegisterFollowProblem: the path kept under its ID, followed */
 bool eng_gp_register_follow(gp_t *gp, nmo_engine_t *engine, int32_t node, nmo_object_id_t target, int32_t path_id,
-    const nmo_engine_grid_follow_settings_t *s, const nmo_engine_grid_follow_ports_t *ports, int32_t attribute)
+    const nmo_engine_grid_follow_settings_t *s, nmo_engine_grid_follow_event_fn on_event, int32_t attribute)
 {
     size_t at = 0;
     while (at < gp->paths.count && NMO_ARRAY_DATA(path_entry_t, &gp->paths)[at].id != path_id) {
@@ -736,7 +726,7 @@ bool eng_gp_register_follow(gp_t *gp, nmo_engine_t *engine, int32_t node, nmo_ob
     }
     ++gp->num_follow;
     follow_problem_t *f = NMO_ARRAY_DATA(follow_problem_t *, &gp->follows)[context];
-    follow_set(engine, f, node, target, path_id, s, ports, path, attribute);
+    follow_set(engine, f, node, target, path_id, s, on_event, path, attribute);
     eng_gp_path_free(path);
     first_orient(engine, f, 0);
     NMO_ARRAY_DATA(id_index_t, &gp->follow_contexts)[gp->follow_contexts.count++] = (id_index_t){path_id, context};

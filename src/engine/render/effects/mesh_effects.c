@@ -56,10 +56,12 @@ void nmo_engine_block_place_floor_shadow(nmo_engine_block_t *block, nmo_object_i
 
 #define TRAIL_TRACKS 40
 
-static eng_mesh_handle_t *trail_mesh(nmo_engine_t *engine, blk_t *b)
+static eng_mesh_handle_t *trail_mesh(nmo_engine_t *engine, const nmo_engine_trail_state_t *state)
 {
-    const nmo_engine_trail_ports_t *ports = &eng_visuals_state(engine)->ports.trail;
-    nmo_object_id_t mesh = nmo_engine_entity_mesh_id(engine, (nmo_object_id_t)get_local_int(b, ports->trail_entity, 0));
+    if (state == NULL) {
+        return NULL;
+    }
+    nmo_object_id_t mesh = nmo_engine_entity_mesh_id(engine, state->entity);
     eng_mesh_handle_t *copy = mesh != 0 ? eng_mesh_handle(engine, mesh) : NULL;
     nmo_engine_mesh_t desc;
     if (copy == NULL || !nmo_engine_mesh(engine, mesh, &desc) || desc.vertex_count != 2 + TRAIL_TRACKS * 2) {
@@ -69,13 +71,12 @@ static eng_mesh_handle_t *trail_mesh(nmo_engine_t *engine, blk_t *b)
     return copy;
 }
 
-static bool trail_ends(nmo_engine_t *engine, blk_t *b, eng_vector_t *a, eng_vector_t *c)
+static bool trail_ends(nmo_engine_t *engine, nmo_object_id_t owner, const nmo_engine_trail_state_t *state,
+                       eng_vector_t *a, eng_vector_t *c)
 {
-    const nmo_engine_trail_ports_t *ports = &eng_visuals_state(engine)->ports.trail;
-    nmo_object_id_t owner = nmo_engine_block_owner(b);
     int32_t index = eng_entity_index(engine, owner);
     nmo_engine_mesh_t mesh;
-    int32_t li = get_local_int(b, ports->first_vertex, 0), lj = get_local_int(b, ports->second_vertex, 0);
+    int32_t li = state->first_vertex, lj = state->second_vertex;
     if (index < 0 || !nmo_engine_mesh(engine, nmo_engine_entity_mesh_id(engine, owner), &mesh) || li < 0 ||
         lj < 0 || li >= mesh.vertex_count || lj >= mesh.vertex_count) {
         return false;
@@ -87,12 +88,11 @@ static bool trail_ends(nmo_engine_t *engine, blk_t *b, eng_vector_t *a, eng_vect
     return true;
 }
 
-void nmo_engine_block_trail_reset(nmo_engine_block_t *b)
+void nmo_engine_trail_reset(nmo_engine_t *engine, nmo_object_id_t owner, const nmo_engine_trail_state_t *state)
 {
-    nmo_engine_t *engine = b->engine;
-    eng_mesh_handle_t *copy = trail_mesh(engine, b);
+    eng_mesh_handle_t *copy = trail_mesh(engine, state);
     eng_vector_t a, c;
-    if (copy == NULL || !trail_ends(engine, b, &a, &c)) {
+    if (copy == NULL || !trail_ends(engine, owner, state, &a, &c)) {
         return;
     }
     for (int i = 0; i < TRAIL_TRACKS + 1; i++) {
@@ -102,15 +102,20 @@ void nmo_engine_block_trail_reset(nmo_engine_block_t *b)
     copy->version = eng_mesh_next_version(engine);
 }
 
-void nmo_engine_block_trail_create(nmo_engine_block_t *b)
+bool nmo_engine_trail_can_create(nmo_engine_t *engine, nmo_object_id_t owner)
 {
-    nmo_engine_t *engine = b->engine;
-    const nmo_engine_trail_ports_t *ports = &eng_visuals_state(engine)->ports.trail;
-    nmo_object_id_t owner = nmo_engine_block_owner(b);
+    nmo_engine_mesh_t source;
+    return eng_entity_index(engine, owner) >= 0 &&
+           nmo_engine_mesh(engine, nmo_engine_entity_mesh_id(engine, owner), &source);
+}
+
+bool nmo_engine_trail_create(nmo_engine_t *engine, nmo_object_id_t owner, const float color[4],
+                             nmo_engine_trail_state_t *out_state)
+{
     int32_t index = eng_entity_index(engine, owner);
     nmo_engine_mesh_t source;
-    if (index < 0 || !nmo_engine_mesh(engine, nmo_engine_entity_mesh_id(engine, owner), &source)) {
-        return;
+    if (out_state == NULL || index < 0 || !nmo_engine_mesh(engine, nmo_engine_entity_mesh_id(engine, owner), &source)) {
+        return false;
     }
     /* The two vertices farthest apart */
     float max = 0.0f;
@@ -138,10 +143,8 @@ void nmo_engine_block_trail_create(nmo_engine_block_t *b)
     nmo_mesh_state_t *mesh = NULL;
     nmo_object_id_t mesh_id = eng_create_mesh(engine, "STMesh", 2 + TRAIL_TRACKS * 2, TRAIL_TRACKS * 2, &mesh);
     if (mesh_id == 0) {
-        return;
+        return false;
     }
-    float color[4] = {1.0f, 0.0f, 0.0f, 0.0f};
-    nmo_engine_block_get_input_value(b, ports->color, color, sizeof(color));
     uint32_t argb = 0xFF000000u | ((uint32_t)((int)(255.0f * color[0]) & 0xFF) << 16) |
                     ((uint32_t)((int)(255.0f * color[1]) & 0xFF) << 8) | (uint32_t)((int)(255.0f * color[2]) & 0xFF);
     mesh->flags |= VXMESH_PRELITMODE | VXMESH_FORCETRANSPARENCY;
@@ -181,28 +184,46 @@ void nmo_engine_block_trail_create(nmo_engine_block_t *b)
     }
     nmo_object_id_t entity = eng_create_object(engine, NMO_CID_3DENTITY, "STEntity");
     if (entity == 0) {
-        return;
+        return false;
     }
     eng_entity_set_current_mesh(engine, entity, mesh_id);
-    set_local_int(b, ports->trail_entity, (int32_t)entity);
-    set_local_int(b, ports->first_vertex, li);
-    set_local_int(b, ports->second_vertex, lj);
-    set_local_int(b, ports->active, 0);
+    *out_state = (nmo_engine_trail_state_t){
+        .entity = entity,
+        .first_vertex = li,
+        .second_vertex = lj,
+    };
+    return true;
 }
 
-void nmo_engine_block_trail_update(nmo_engine_block_t *b, float width, float length, const float color[4])
+bool nmo_engine_trail_can_update(nmo_engine_t *engine, nmo_object_id_t owner, const nmo_engine_trail_state_t *state,
+                                 bool *out_has_material)
 {
-    nmo_engine_t *engine = b->engine;
-    const nmo_engine_trail_ports_t *ports = &eng_visuals_state(engine)->ports.trail;
-    eng_mesh_handle_t *copy = trail_mesh(engine, b);
+    eng_mesh_handle_t *copy = trail_mesh(engine, state);
     uint32_t *colors = copy != NULL ? eng_mesh_colors_mut(engine, copy) : NULL;
     eng_vector_t a, c;
-    if (colors == NULL || !trail_ends(engine, b, &a, &c)) {
+    if (colors == NULL || !trail_ends(engine, owner, state, &a, &c)) {
+        if (out_has_material != NULL) *out_has_material = false;
+        return false;
+    }
+    if (out_has_material != NULL) {
+        nmo_object_id_t material = nmo_engine_mesh_material(engine, copy->mesh, 0);
+        *out_has_material = eng_material(engine, material) != NULL;
+    }
+    return true;
+}
+
+void nmo_engine_trail_update(nmo_engine_t *engine, nmo_object_id_t owner, const nmo_engine_trail_state_t *state,
+                             float width, float length, const float color[4], nmo_object_id_t texture)
+{
+    eng_mesh_handle_t *copy = trail_mesh(engine, state);
+    uint32_t *colors = copy != NULL ? eng_mesh_colors_mut(engine, copy) : NULL;
+    eng_vector_t a, c;
+    if (colors == NULL || !trail_ends(engine, owner, state, &a, &c)) {
         return;
     }
     nmo_object_id_t material = nmo_engine_mesh_material(engine, copy->mesh, 0);
     if (eng_material(engine, material) != NULL) {
-        eng_material_set_texture(engine, material, nmo_engine_block_get_input_object(b, ports->texture));
+        eng_material_set_texture(engine, material, texture);
     }
     float la = 0.0f;
     for (int i = TRAIL_TRACKS; i > 0; i--) {
@@ -213,33 +234,33 @@ void nmo_engine_block_trail_update(nmo_engine_block_t *b, float width, float len
         copy->vertices[i * 2].position = (nmo_vector_t){first->x + fts.x, first->y + fts.y, first->z + fts.z};
         copy->vertices[i * 2 + 1].position =
             (nmo_vector_t){second->x - fts.x, second->y - fts.y, second->z - fts.z};
-        const float faded[4] = {color[0] * la, color[1] * la, color[2] * la, 1.0f};
-        colors[i * 2] = colors[i * 2 + 1] = rgbaf_to_color(faded);
+        const nmo_color_t faded = {color[0] * la, color[1] * la, color[2] * la, 1.0f};
+        colors[i * 2] = colors[i * 2 + 1] = nmo_color_to_argb32_fixed(&faded);
         if ((float)i < (float)TRAIL_TRACKS * length) {
             la += 1.0f / ((float)TRAIL_TRACKS * length);
         }
     }
-    const float front[4] = {color[0], color[1], color[2], 1.0f};
+    const nmo_color_t front = {color[0], color[1], color[2], 1.0f};
     copy->vertices[0].position = (nmo_vector_t){a.x, a.y, a.z};
     copy->vertices[1].position = (nmo_vector_t){c.x, c.y, c.z};
-    colors[0] = colors[1] = rgbaf_to_color(front);
+    colors[0] = colors[1] = nmo_color_to_argb32_fixed(&front);
     copy->version = eng_mesh_next_version(engine);
 }
 
 static void vertex_render_draw(nmo_engine_t *engine, nmo_object_id_t entity, int32_t node, bool transparent)
 {
     nmo_engine_block_t handle = {engine, node};
-    blk_t *b = &handle;
-    const nmo_engine_vertex_sprites_ports_t *ports = &eng_visuals_state(engine)->ports.vertex_sprites;
+    const nmo_engine_vertex_sprites_callbacks_t *cb = &eng_visuals_state(engine)->callbacks->vertex_sprites;
+    const nmo_engine_vertex_sprites_config_t cfg = cb->read_config(&handle);
     int32_t index = eng_entity_index(engine, entity);
     nmo_object_id_t mesh_id = nmo_engine_entity_mesh_id(engine, entity);
     nmo_engine_mesh_t mesh;
-    nmo_object_id_t material_id = (nmo_object_id_t)get_local_int(b, ports->material, 0);
+    nmo_object_id_t material_id = cfg.material;
     nmo_material_state_t *material = eng_material_mut(engine, material_id);
     if (index < 0 || !nmo_engine_mesh(engine, mesh_id, &mesh) || mesh.vertex_count == 0 || material == NULL) {
         return;
     }
-    bool use_color = get_local_int(b, ports->vertex_color, 0) != 0, use_weight = get_local_int(b, ports->vertex_weight, 0) != 0;
+    bool use_color = cfg.vertex_color, use_weight = cfg.vertex_weight;
     material->texture_blend = use_color ? VXTEXTUREBLEND_MODULATEALPHA : VXTEXTUREBLEND_DECAL;
     /* The camera's up and right in the entity's space */
     eng_matrix_t eye;
@@ -249,7 +270,7 @@ static void vertex_render_draw(nmo_engine_t *engine, nmo_object_id_t entity, int
     eng_vector_t up, right;
     eng_entity_transform_vector(engine, index, &up, &up_world, -1, true);
     eng_entity_transform_vector(engine, index, &right, &right_world, -1, true);
-    float half = get_in_float(b, ports->size, 1.0f) * 0.5f;
+    float half = cb->read_size(&handle) * 0.5f;
     up = vec_scale(vec_normalized(up), half);
     right = vec_scale(vec_normalized(right), half);
     const eng_vector_t offsets[4] = {vec_add(vec_scale(right, -1.0f), up), vec_add(right, up),
@@ -285,7 +306,7 @@ static void vertex_render_draw(nmo_engine_t *engine, nmo_object_id_t entity, int
     if (draw != NULL) {
         draw->material = material_id;
         draw->transparent = transparent;
-        draw->no_fog = get_in_int(b, ports->fog, 1) == 0;
+        draw->no_fog = !cb->read_fog(&handle);
     }
 }
 
@@ -424,16 +445,13 @@ void nmo_engine_block_sample_motion_trail(nmo_engine_block_t *block, nmo_object_
     blur->tab[0] = eng_entity_at(engine, index)->world;
 }
 
-int nmo_engine_block_apply_volumetric_fog(nmo_engine_block_t *b, nmo_object_id_t target)
+int nmo_engine_apply_volumetric_fog(nmo_engine_t *engine, nmo_object_id_t target, nmo_object_id_t material,
+                                    float density, nmo_object_id_t group)
 {
-    nmo_engine_t *engine = b->engine;
     int32_t fog = eng_entity_index(engine, target);
     if (fog < 0) {
         return NMO_ENGINE_BR_OWNERERROR;
     }
-    nmo_object_id_t material = nmo_engine_block_get_input_object(b, 0);
-    float density = get_in_float(b, 1, 0.0099999998f);
-    nmo_object_id_t group = nmo_engine_block_get_input_object(b, 2);
     int32_t count = group != 0 ? nmo_engine_group_count(engine, group) : 0;
     if (group == 0) {
         return NMO_ENGINE_BR_OK;

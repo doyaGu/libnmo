@@ -105,7 +105,8 @@ static void marks_add_new(visuals_marks_t *marks, visuals_mark_list_t *list, int
 static void marks_set_color(visuals_mark_t *mark, const float color[4], float fade_time)
 {
     memcpy(mark->color, color, sizeof(mark->color));
-    mark->packed = vxcolor_to_color(color);
+    const nmo_color_t c = {color[0], color[1], color[2], color[3]};
+    mark->packed = nmo_color_to_argb32_truncated(&c);
     mark->delta_alpha = -color[3] / fade_time;
 }
 
@@ -269,7 +270,8 @@ static void marks_update(visuals_marks_t *marks, float delta)
                 }
                 if (mark->lifespan < mark->fade_time) {
                     mark->color[3] += mark->delta_alpha * delta;
-                    mark->packed = vxcolor_to_color(mark->color);
+                    const nmo_color_t c = {mark->color[0], mark->color[1], mark->color[2], mark->color[3]};
+                    mark->packed = nmo_color_to_argb32_truncated(&c);
                 }
             }
             m = mark->next;
@@ -286,15 +288,13 @@ static void marks_update(visuals_marks_t *marks, float delta)
 void eng_visuals_draw_marks(nmo_engine_t *engine, const visuals_callback_t *callback, bool transparent)
 {
     nmo_engine_block_t handle = {engine, callback->node};
-    blk_t *b = &handle;
-    const nmo_engine_marks_ports_t *ports = &eng_visuals_state(engine)->ports.marks;
     visuals_marks_t *marks = mark_system(engine, callback->node);
     if (marks == NULL) {
         return;
     }
     marks_update(marks, engine->delta);
     static const float single_uvs[8] = {0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f};
-    float factor = get_in_float(b, ports->depth_bias, 0.2f);
+    float factor = eng_visuals_state(engine)->callbacks->marks_depth_bias(&handle);
     size_t capacity = (size_t)(marks->count > 0 ? marks->count : 1) * 4u;
     prim_vertex_t *vertices = (prim_vertex_t *)eng_storage_calloc(engine->host_allocator, capacity, sizeof(prim_vertex_t));
     uint32_t *colors = (uint32_t *)eng_storage_calloc(engine->host_allocator, capacity, sizeof(uint32_t));
@@ -342,7 +342,8 @@ void eng_visuals_draw_marks(nmo_engine_t *engine, const visuals_callback_t *call
                 }
                 vertex_count += 4;
             } else {
-                uint32_t color = vxcolor_to_color(mark->color);
+                const nmo_color_t c = {mark->color[0], mark->color[1], mark->color[2], mark->color[3]};
+                uint32_t color = nmo_color_to_argb32_truncated(&c);
                 for (int k = 0; k < 2; k++) {
                     prim_vertex_t *v = &vertices[vertex_count + k];
                     v->p = mark->positions[k];

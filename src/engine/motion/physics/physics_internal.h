@@ -7,7 +7,8 @@
 #define ENG_MOTION_PHYSICS_PHYSICS_INTERNAL_H
 
 #include "runtime.h"
-#include "../../kernel/graph/block_util.h"
+#include "../../engine_internal.h"
+#include "engine/sdk/nmo_engine_block.h"
 
 #include "format/nmo_object.h"
 #include "object/builtin/nmo_mesh_schemas.h"
@@ -75,11 +76,6 @@ static inline bool eng_physics_has_surface(const nmo_engine_t *engine, const cha
     return false;
 }
 
-static inline int32_t *eng_physics_block_constraint(blk_t *b)
-{
-    return (int32_t *)nmo_engine_block_state(b, sizeof(int32_t));
-}
-
 static inline int32_t eng_physics_entity_of(nmo_engine_t *engine, nmo_object_id_t id)
 {
     return id != 0 ? eng_entity_index(engine, id) : -1;
@@ -106,12 +102,12 @@ static inline void eng_physics_set3(float out[3], eng_vector_t v)
 void eng_physics_discard_calls(eng_physics_t *physics);
 void eng_physics_clear_calls(eng_physics_t *physics, nmo_object_id_t behavior);
 void eng_physics_free_object(eng_physics_t *physics, eng_physics_object_t *object);
-int32_t eng_physics_profiled_object(blk_t *b, nmo_object_id_t entity);
+int32_t eng_physics_profiled_object(nmo_engine_t *engine, nmo_object_id_t entity);
 
 void eng_physics_cancel_calls_on(nmo_engine_t *engine, eng_physics_t *physics, nmo_object_id_t entity);
 void eng_physics_release_constraint(eng_physics_constraint_t *record,
                                     const nmo_engine_physics_provider_t *provider);
-void eng_physics_clear_block_constraint(blk_t *b, int32_t *slot);
+void eng_physics_clear_block_constraint(nmo_engine_t *engine, int32_t *slot);
 bool eng_physics_call_constraint(nmo_engine_t *engine, eng_physics_call_t *call,
                                  nmo_engine_physics_constraint_kind_t kind);
 bool eng_physics_call_wake_up(nmo_engine_t *engine, int32_t node);

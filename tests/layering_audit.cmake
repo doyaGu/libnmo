@@ -528,6 +528,26 @@ if(raw_heap_violations)
         "Use engine->world_allocator or engine->host_allocator instead.\n")
 endif()
 
+# Only kernel/graph/ owns block_util.h and inline block port helpers.
+file(GLOB_RECURSE engine_only_sources RELATIVE "${SOURCE_DIR}"
+    "${SOURCE_DIR}/src/engine/*.c" "${SOURCE_DIR}/src/engine/*.h")
+set(block_util_violations "")
+foreach(source IN LISTS engine_only_sources)
+    if(source MATCHES "^src/engine/kernel/graph/")
+        continue()
+    endif()
+    file(STRINGS "${SOURCE_DIR}/${source}" bu_includes
+        REGEX "^[ \t]*#[ \t]*include[ \t]*\"[^\"]*block_util[.]h\"")
+    foreach(line IN LISTS bu_includes)
+        string(APPEND block_util_violations "  ${source}: ${line}\n")
+    endforeach()
+endforeach()
+if(block_util_violations)
+    message(FATAL_ERROR
+        "Engine block-port audit failed: block_util.h included outside src/engine/kernel/graph/:\n"
+        "${block_util_violations}")
+endif()
+
 # Forbid duplicate ENG_VEC / NMO_VEC container macros across src/ and include/.
 file(GLOB_RECURSE vec_check_sources
     "${SOURCE_DIR}/src/*.c" "${SOURCE_DIR}/src/*.h"

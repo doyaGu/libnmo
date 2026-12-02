@@ -133,14 +133,59 @@ static int bb_set_font_properties(nmo_engine_block_t *block)
     return NMO_ENGINE_BR_OK;
 }
 
+static int32_t text_read_font(nmo_engine_block_t *block)
+{
+    return bb_input_int(block, 0, 0);
+}
+
+static const char *text_read_string(nmo_engine_block_t *block)
+{
+    return input_string(block, 1);
+}
+
+static int32_t text_read_alignment(nmo_engine_block_t *block)
+{
+    return bb_input_int(block, 2, 0);
+}
+
+static void text_read_layout(nmo_engine_block_t *block, float margins[4], float offset[2],
+                             float indent[2], int32_t *flags)
+{
+    nmo_engine_block_get_input_value(block, 3, margins, sizeof(float) * 4u);
+    nmo_engine_block_get_input_value(block, 4, offset, sizeof(float) * 2u);
+    nmo_engine_block_get_input_value(block, 5, indent, sizeof(float) * 2u);
+    *flags = bb_local_int(block, 0, 0);
+}
+
+static nmo_object_id_t text_read_material(nmo_engine_block_t *block)
+{
+    return nmo_engine_block_get_input_object(block, 6);
+}
+
+static bool text_modern_alignment(nmo_engine_block_t *block)
+{
+    return nmo_engine_block_version(block) >= 0x00020000u;
+}
+
+static void text_write_metrics(nmo_engine_block_t *block, const nmo_rect_t *extents, int32_t lines)
+{
+    nmo_engine_block_set_output_value(block, 0, extents, sizeof(*extents));
+    nmo_engine_block_set_output_value(block, 1, &lines, sizeof(lines));
+}
+
+static const nmo_engine_text_callbacks_t text_2d_callbacks = {
+    .read_font = text_read_font,
+    .read_string = text_read_string,
+    .read_alignment = text_read_alignment,
+    .read_layout = text_read_layout,
+    .read_material = text_read_material,
+    .modern_alignment = text_modern_alignment,
+    .write_metrics = text_write_metrics,
+};
+
 static void queue_text(nmo_engine_block_t *block, bool multiple)
 {
-    const nmo_engine_text_ports_t ports = {
-        .font = 0, .string = 1, .alignment = 2, .margins = 3, .offset = 4, .indent = 5,
-        .material = 6, .flags_local = 0, .extents_output = 0, .lines_output = 1,
-        .modern_alignment_version = 0x00020000u,
-    };
-    nmo_engine_block_queue_text(block, nmo_engine_block_target(block), &ports, multiple);
+    nmo_engine_block_queue_text(block, nmo_engine_block_target(block), &text_2d_callbacks, multiple);
 }
 
 static int cb_text(nmo_engine_block_t *b, uint32_t message)

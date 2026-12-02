@@ -80,7 +80,7 @@ static int texture_render(nmo_engine_block_t *b, bool version_1)
 int visuals_shadow_caster(nmo_engine_block_t *b)
 {
     nmo_object_id_t target = nmo_engine_block_target(b);
-    if (!visuals_is_entity(b, target) || !nmo_engine_block_prepare_projected_shadow(b)) {
+    if (!visuals_is_entity(b, target) || !nmo_engine_block_prepare_projected_shadow(b, bb_local_int(b, 1, 64))) {
         return NMO_ENGINE_BR_OWNERERROR;
     }
     if (bb_input_active(b, 1)) {
@@ -93,14 +93,26 @@ int visuals_shadow_caster(nmo_engine_block_t *b)
         bb_deactivate_input(b, 0);
         bb_activate_output(b, 0);
     }
-    nmo_engine_block_update_projected_shadow(b, target);
+    nmo_engine_t *engine = nmo_engine_block_engine(b);
+    if (nmo_engine_projected_shadow_has_receivers(engine)) {
+        nmo_object_id_t light = nmo_engine_block_get_input_object(b, 0);
+        if (visuals_is_entity(b, light)) {
+            const nmo_engine_projected_shadow_params_t params = {
+                .light = light,
+                .min_distance = bb_input_float(b, 1, 5.0f),
+                .max_distance = bb_input_float(b, 2, 50.0f),
+                .soft = bb_input_int(b, 3, 0) != 0,
+            };
+            nmo_engine_block_update_projected_shadow(b, target, &params);
+        }
+    }
     return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
 }
 
 int visuals_shadow_caster_callback(nmo_engine_block_t *b, uint32_t message)
 {
     if (message == NMO_ENGINE_MSG_LOAD) {
-        nmo_engine_block_prepare_projected_shadow(b);
+        nmo_engine_block_prepare_projected_shadow(b, bb_local_int(b, 1, 64));
     } else if (message == NMO_ENGINE_MSG_PAUSE) {
         nmo_engine_block_remove_projected_shadow(b);
     }

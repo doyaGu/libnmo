@@ -1,7 +1,6 @@
 /** @file floor_projection.c Deferred floor shadows and projection of their receivers. */
 
 #include "environment_internal.h"
-#include "../../kernel/graph/block_util.h"
 #include "object/nmo_object_enum_defs.h"
 
 #include <string.h>
@@ -46,14 +45,14 @@ bool nmo_engine_block_create_rendered_floor_shadow(nmo_engine_block_t *block, co
 }
 
 void nmo_engine_block_request_floor_shadow(nmo_engine_block_t *block, nmo_object_id_t target,
-    nmo_engine_floor_shadow_inputs_t inputs)
+    nmo_engine_floor_shadow_read_fn read)
 {
     nmo_engine_t *engine = block->engine;
     scene_floor_shadow_t *shadow = floor_shadow(eng_scene_effects(engine), block->node);
     if (shadow != NULL) {
         shadow->entity = target;
         shadow->frame = engine->frame + 1;
-        shadow->inputs = inputs;
+        shadow->read = read;
     }
 }
 
@@ -61,14 +60,12 @@ static void update_floor_shadow(nmo_engine_t *engine, scene_floor_shadow_t *shad
 {
     nmo_engine_block_t handle = {engine, shadow->node};
     int32_t entity = eng_entity_index(engine, shadow->entity);
-    if (entity < 0 || eng_material(engine, shadow->floor.material) == NULL) {
+    if (entity < 0 || eng_material(engine, shadow->floor.material) == NULL || shadow->read == NULL) {
         return;
     }
-    eng_material_set_texture(engine, shadow->floor.material,
-        nmo_engine_block_get_input_object(&handle, shadow->inputs.texture));
-    eng_floor_shadow_place(engine, &shadow->floor, shadow->entity,
-        get_in_float(&handle, shadow->inputs.zoom, 2.0f),
-        get_in_float(&handle, shadow->inputs.max_height, 100.0f));
+    const nmo_engine_floor_shadow_params_t params = shadow->read(&handle);
+    eng_material_set_texture(engine, shadow->floor.material, params.texture);
+    eng_floor_shadow_place(engine, &shadow->floor, shadow->entity, params.zoom, params.max_height);
 }
 
 void eng_scene_update_floor_shadows(nmo_engine_t *engine, scene_effects_t *effects)

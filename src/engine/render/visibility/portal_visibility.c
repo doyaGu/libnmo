@@ -19,7 +19,7 @@ typedef struct portal_manager {
     bool active;
     int32_t depth;
     nmo_object_id_t behavior, cameras, trans_group;
-    nmo_engine_portal_ports_t ports;
+    const nmo_engine_portal_callbacks_t *callbacks;
     nmo_array_t /* nmo_object_id_t */ places, path, current, rendered, trans;
     nmo_array_t /* portal_visit_t */ visits;
     eng_matrix_t projection;
@@ -87,17 +87,15 @@ static bool clip(nmo_rect_t *rect, nmo_rect_t through)
 
 /* Mutating a Collection does not call DataChanged; the native manager only
  * notifies Current Places and Rendered Places, once after each camera. */
-static void output(nmo_engine_t *engine, portal_manager_t *manager, int pos, const nmo_array_t *ids, bool notify)
+static void output(nmo_engine_t *engine, portal_manager_t *manager,
+                   nmo_engine_portal_output_t which, const nmo_array_t *ids, bool notify)
 {
+    if (manager->callbacks == NULL || manager->callbacks->write_places == NULL) return;
     int32_t index = eng_map_get(&engine->node_map,manager->behavior);
     if (index < 0 || eng_destroyed(engine, manager->behavior)) return;
-    const eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[index];
-    const int outputs[] = {manager->ports.current_output, manager->ports.rendered_output,
-                           manager->ports.transparent_output};
-    eng_param_t *param = eng_node_param(engine, node->first_pout, node->pout_count, outputs[pos]);
-    if (param == NULL || !eng_param_resize(engine, param,ids->count*sizeof(nmo_object_id_t))) return;
-    if (ids->count != 0) memcpy(eng_param_value(engine, param)->data,ids->data,eng_param_value(engine, param)->size);
-    if (notify) eng_param_copy(engine,param,param,false);
+    nmo_engine_block_t block = {engine, index};
+    manager->callbacks->write_places(&block, which,
+        NMO_ARRAY_DATA(nmo_object_id_t, ids), ids->count, notify);
 }
 
 static void show_trans(nmo_engine_t *engine, portal_manager_t *manager, nmo_object_id_t place, nmo_rect_t extents)
@@ -169,7 +167,9 @@ static void camera(nmo_engine_t *engine, portal_manager_t *manager, nmo_object_i
         int32_t count = nmo_engine_group_count(engine,manager->trans_group);
         for (int32_t i = 0; i < count; i++) { nmo_object_id_t object = nmo_engine_group_object(engine,manager->trans_group,i); eng_show(engine,object,1); append(engine->world_allocator, &manager->trans,object,false); }
     }
-    output(engine,manager,0,&manager->current,true); output(engine,manager,1,&manager->rendered,true); output(engine,manager,2,&manager->trans,false);
+    output(engine,manager,NMO_ENGINE_PORTAL_OUTPUT_CURRENT,&manager->current,true);
+    output(engine,manager,NMO_ENGINE_PORTAL_OUTPUT_RENDERED,&manager->rendered,true);
+    output(engine,manager,NMO_ENGINE_PORTAL_OUTPUT_TRANSPARENT,&manager->trans,false);
 }
 
 static void render(nmo_engine_t *engine, void *data, eng_render_stage_t stage, const eng_render_args_t *args)
@@ -177,12 +177,12 @@ static void render(nmo_engine_t *engine, void *data, eng_render_stage_t stage, c
     (void)args; portal_manager_t *manager = data;
     if (stage != ENG_RENDER_PREPARE || !manager->active || !engine->started) return;
     manager->current.count = manager->rendered.count = manager->trans.count = manager->path.count = 0;
-    for (int i = 0; i < 3; i++) output(engine,manager,i,&manager->current,false);
+    for (int i = 0; i < 3; i++) output(engine,manager,(nmo_engine_portal_output_t)i,&manager->current,false);
     int32_t node = eng_map_get(&engine->node_map,manager->behavior); manager->trans_group = 0;
-    if (node >= 0 && !eng_destroyed(engine, manager->behavior)) {
+    if (node >= 0 && !eng_destroyed(engine, manager->behavior) &&
+        manager->callbacks != NULL && manager->callbacks->transparent_group != NULL) {
         nmo_engine_block_t block = {engine, node};
-        manager->trans_group = group(engine,
-            nmo_engine_block_get_input_object(&block, manager->ports.transparent_input));
+        manager->trans_group = group(engine, manager->callbacks->transparent_group(&block));
         int32_t count = nmo_engine_group_count(engine,manager->trans_group);
         for (int32_t i = 0; i < count; i++) if (eng_entity_index(engine,nmo_engine_group_object(engine,manager->trans_group,i)) < 0) { manager->trans_group = 0; break; }
     }
@@ -204,6 +204,7 @@ static void reset(nmo_engine_t *engine, void *data)
         show_group(engine,manager->trans_group,1);
     }
     manager->active = false; manager->depth = 0; manager->behavior = manager->cameras = manager->trans_group = 0;
+    manager->callbacks = NULL;
 }
 
 static void destroy(nmo_engine_t *engine, void *data)
@@ -247,19 +248,47 @@ nmo_status_t nmo_engine_portal_manager_register(nmo_engine_t *engine)
 }
 
 nmo_status_t nmo_engine_portal_manager_bind(nmo_engine_block_t *block,
-                                             const nmo_engine_portal_ports_t *ports)
+                                             nmo_object_id_t cameras,
+                                             int32_t depth,
+                                             const nmo_engine_portal_callbacks_t *callbacks)
 {
-    if (block == NULL || ports == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    if (block == NULL || callbacks == NULL) return NMO_ERR_INVALID_ARGUMENT;
     nmo_engine_t *engine = nmo_engine_block_engine(block);
     portal_manager_t *manager = eng_manager_slot_state(engine, ENG_MANAGER_SLOT_PORTAL_VISIBILITY);
     if (manager == NULL) return NMO_ERR_INVALID_STATE;
 
-    manager->cameras = group(engine, nmo_engine_block_get_input_object(block, ports->cameras_input));
+    manager->cameras = group(engine, cameras);
     manager->behavior = nmo_engine_block_id(block);
-    manager->ports = *ports;
-    int32_t depth = 0;
-    nmo_engine_block_get_input_value(block, ports->depth_input, &depth, sizeof(depth));
+    manager->callbacks = callbacks;
     manager->depth = depth;
+    return NMO_OK;
+}
+
+nmo_status_t nmo_engine_portal_write_output(nmo_engine_block_t *block, int pos,
+                                            const nmo_object_id_t *ids, size_t count,
+                                            bool notify)
+{
+    if (block == NULL || block->engine == NULL || (ids == NULL && count != 0)) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    nmo_engine_t *engine = block->engine;
+    if (block->node < 0 || (size_t)block->node >= engine->nodes.count) {
+        return NMO_ERR_NOT_FOUND;
+    }
+    const eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[block->node];
+    eng_param_t *param = eng_node_param(engine, node->first_pout, node->pout_count, pos);
+    if (param == NULL) {
+        return NMO_ERR_NOT_FOUND;
+    }
+    if (!eng_param_resize(engine, param, count * sizeof(nmo_object_id_t))) {
+        return NMO_ERR_NOMEM;
+    }
+    if (count != 0) {
+        memcpy(eng_param_value(engine, param)->data, ids, eng_param_value(engine, param)->size);
+    }
+    if (notify) {
+        return eng_param_copy(engine, param, param, false);
+    }
     return NMO_OK;
 }
 

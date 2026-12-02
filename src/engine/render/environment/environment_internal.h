@@ -26,7 +26,7 @@ typedef struct scene_floor_shadow {
     nmo_object_id_t entity;
     eng_floor_shadow_t floor;
     uint64_t frame;
-    nmo_engine_floor_shadow_inputs_t inputs;
+    nmo_engine_floor_shadow_read_fn read;
 } scene_floor_shadow_t;
 
 typedef struct scene_floor_projection_callback {

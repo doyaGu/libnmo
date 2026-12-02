@@ -4,94 +4,178 @@
 
 #include "../slot_playback.h"
 
-static const nmo_engine_render_effect_ports_t ports = {
-    .screen_filter = {
-        .tint = 0,
-        .texture = 2,
-        .additional_color = 1,
-        .source_blend = 3,
-        .dest_blend = 4,
-        .filter = 5,
-    },
-    .progress_bar = {
-        .empty = 0,
-        .full = 1,
-        .x = 0,
-        .y = 1,
-        .fraction = 2,
-    },
-    .sprite_score = {
-        .x = 0,
-        .y = 1,
-        .score = 2,
-        .first_digit = 0,
-    },
-    .background_blur = {
-        .material = 0,
-    },
-    .curve = {
-        .material = 0,
-        .size = 1,
-        .texture_scale = 2,
-        .offset = 3,
-        .up = 4,
-        .lighting = 5,
-        .tessellation = 6,
-        .mode = 0,
-    },
+static nmo_engine_screen_filter_params_t read_screen_filter(nmo_engine_block_t *b)
+{
+    nmo_engine_screen_filter_params_t params = {
+        .tint = {1.0f, 1.0f, 1.0f, 0.5f},
+        .additional_color = {0.0f, 0.0f, 0.0f, 0.0f},
+    };
+    nmo_engine_block_get_input_value(b, 0, params.tint, sizeof(params.tint));
+    params.texture = nmo_engine_block_get_input_object(b, 2);
+    nmo_engine_block_get_input_value(b, 1, params.additional_color, sizeof(params.additional_color));
+    params.source_blend = bb_input_int(b, 3, VXBLEND_SRCALPHA);
+    params.dest_blend = bb_input_int(b, 4, VXBLEND_INVSRCALPHA);
+    params.nearest = bb_input_int(b, 5, VXTEXTUREFILTER_LINEAR) == VXTEXTUREFILTER_NEAREST;
+    return params;
+}
+
+static nmo_engine_progress_bar_params_t read_progress_bar(nmo_engine_block_t *b)
+{
+    return (nmo_engine_progress_bar_params_t){
+        .empty = (nmo_object_id_t)bb_local_int(b, 0, 0),
+        .full = (nmo_object_id_t)bb_local_int(b, 1, 0),
+        .x = bb_input_int(b, 0, 0),
+        .y = bb_input_int(b, 1, 0),
+        .fraction = bb_input_float(b, 2, 0.0f),
+    };
+}
+
+static nmo_engine_sprite_score_params_t read_sprite_score(nmo_engine_block_t *b)
+{
+    nmo_engine_sprite_score_params_t params = {
+        .score = bb_input_int(b, 2, 0),
+        .x = bb_input_int(b, 0, 0),
+        .y = bb_input_int(b, 1, 0),
+    };
+    for (int i = 0; i < 10; i++) {
+        params.digits[i] = (nmo_object_id_t)bb_local_int(b, i, 0);
+    }
+    return params;
+}
+
+static nmo_object_id_t read_background_blur(nmo_engine_block_t *b)
+{
+    return nmo_engine_block_get_input_object(b, 0);
+}
+
+static nmo_engine_curve_params_t read_curve(nmo_engine_block_t *b)
+{
+    nmo_engine_curve_params_t params = {
+        .material = nmo_engine_block_get_input_object(b, 0),
+        .size = {1.0f, 1.0f},
+        .texture_scale = {1.0f, 1.0f},
+    };
+    nmo_engine_block_get_input_value(b, 1, params.size, sizeof(params.size));
+    nmo_engine_block_get_input_value(b, 2, params.texture_scale, sizeof(params.texture_scale));
+    params.offset = bb_input_float(b, 3, 0.0f);
+    params.up = visuals_input_vector(b, 4, 0.0f, 1.0f, 0.0f);
+    params.lighting = bb_input_int(b, 5, 0) != 0;
+    params.tessellation = bb_input_int(b, 6, 3);
+    params.mode = bb_local_int(b, 0, 1);
+    return params;
+}
+
+static bool info_show_box(nmo_engine_block_t *b)
+{
+    return bb_input_int(b, 0, 1) != 0;
+}
+
+static nmo_engine_object_info_box_params_t info_read_box(nmo_engine_block_t *b)
+{
+    return (nmo_engine_object_info_box_params_t){
+        .local = bb_input_int(b, 2, 0) != 0,
+        .hierarchical = bb_input_int(b, 3, 0) != 0,
+    };
+}
+
+static void info_read_box_color(nmo_engine_block_t *b, float color[4])
+{
+    nmo_engine_block_get_input_value(b, 1, color, 4u * sizeof(float));
+}
+
+static bool info_show_normals(nmo_engine_block_t *b, bool faces)
+{
+    return bb_input_int(b, faces ? 7 : 4, 0) != 0;
+}
+
+static nmo_engine_object_info_normals_params_t info_read_normals(nmo_engine_block_t *b, bool faces)
+{
+    nmo_engine_object_info_normals_params_t params = {.color = {0.0f, 0.0f, 0.0f, 0.0f}};
+    nmo_engine_block_get_input_value(b, faces ? 8 : 5, params.color, sizeof(params.color));
+    params.size = bb_input_float(b, faces ? 9 : 6, 1.0f);
+    params.material = (nmo_object_id_t)bb_local_int(b, faces ? 1 : 0, 0);
+    return params;
+}
+
+static bool info_show_sphere(nmo_engine_block_t *b)
+{
+    return bb_input_int(b, 10, 0) != 0;
+}
+
+static void info_read_sphere_color(nmo_engine_block_t *b, float color[4])
+{
+    nmo_engine_block_get_input_value(b, 11, color, 4u * sizeof(float));
+}
+
+static float read_marks_depth_bias(nmo_engine_block_t *b)
+{
+    return bb_input_float(b, 10, 0.2f);
+}
+
+static nmo_engine_vertex_sprites_config_t vs_read_config(nmo_engine_block_t *b)
+{
+    return (nmo_engine_vertex_sprites_config_t){
+        .material = (nmo_object_id_t)bb_local_int(b, 1, 0),
+        .vertex_color = bb_local_int(b, 3, 0) != 0,
+        .vertex_weight = bb_local_int(b, 4, 0) != 0,
+    };
+}
+
+static float vs_read_size(nmo_engine_block_t *b)
+{
+    return bb_input_float(b, 1, 1.0f);
+}
+
+static bool vs_read_fog(nmo_engine_block_t *b)
+{
+    return bb_input_int(b, 2, 1) != 0;
+}
+
+static nmo_engine_reflection_params_t read_reflection(nmo_engine_block_t *b)
+{
+    return (nmo_engine_reflection_params_t){
+        .group = bb_input_int(b, 0, 1),
+        .normal = visuals_input_vector(b, 1, 0.0f, 1.0f, 0.0f),
+        .masked = bb_local_int(b, 0, 1) != 0,
+    };
+}
+
+static nmo_engine_planar_shadow_params_t read_planar_shadow(nmo_engine_block_t *b)
+{
+    nmo_engine_planar_shadow_params_t params = {
+        .masked = bb_local_int(b, 0, 1) != 0,
+        .group = bb_input_int(b, 0, 1),
+        .light = nmo_engine_block_get_input_object(b, 1),
+        .color = {0.0f, 0.0f, 0.0f, 1.0f},
+    };
+    nmo_engine_block_get_input_value(b, 2, params.color, sizeof(params.color));
+    params.normal = visuals_input_vector(b, 3, 0.0f, 1.0f, 0.0f);
+    return params;
+}
+
+static const nmo_engine_render_effect_callbacks_t callbacks = {
+    .screen_filter = read_screen_filter,
+    .progress_bar = read_progress_bar,
+    .sprite_score = read_sprite_score,
+    .background_blur = read_background_blur,
+    .curve = read_curve,
     .object_info = {
-        .local_box = 2,
-        .hierarchical_box = 3,
-        .box_color = 1,
-        .box = 0,
-        .vertex_normals = 4,
-        .face_normals = 7,
-        .sphere = 10,
-        .vertex_color = 5,
-        .face_color = 8,
-        .vertex_size = 6,
-        .face_size = 9,
-        .vertex_material = 0,
-        .face_material = 1,
-        .sphere_color = 11,
+        .show_box = info_show_box,
+        .read_box = info_read_box,
+        .read_box_color = info_read_box_color,
+        .show_normals = info_show_normals,
+        .read_normals = info_read_normals,
+        .show_sphere = info_show_sphere,
+        .read_sphere_color = info_read_sphere_color,
     },
-    .trail = {
-        .trail_entity = 0,
-        .first_vertex = 1,
-        .second_vertex = 2,
-        .active = 4,
-        .color = 2,
-        .texture = 4,
-    },
-    .marks = {
-        .depth_bias = 10,
-    },
+    .marks_depth_bias = read_marks_depth_bias,
     .vertex_sprites = {
-        .material = 1,
-        .vertex_color = 3,
-        .vertex_weight = 4,
-        .size = 1,
-        .fog = 2,
+        .read_config = vs_read_config,
+        .read_size = vs_read_size,
+        .read_fog = vs_read_fog,
     },
-    .reflection = {
-        .group = 0,
-        .normal = 1,
-        .masked = 0,
-    },
-    .planar_shadow = {
-        .masked = 0,
-        .group = 0,
-        .light = 1,
-        .color = 2,
-        .normal = 3,
-    },
-    .projected_shadow = {
-        .light = 0,
-        .min_distance = 1,
-        .max_distance = 2,
-        .soft = 3,
-        .resolution = 1,
-    },
+    .reflection = read_reflection,
+    .planar_shadow = read_planar_shadow,
 };
 
 static const nmo_engine_block_desc_t visuals_blocks[] = {
@@ -142,7 +226,7 @@ static const nmo_engine_block_desc_t visuals_blocks[] = {
 
 nmo_status_t bb_virtools_register_visuals(nmo_engine_t *engine)
 {
-    nmo_status_t status = nmo_engine_render_effects_register(engine, &ports);
+    nmo_status_t status = nmo_engine_render_effects_register(engine, &callbacks);
     if (status != NMO_OK) {
         return status;
     }

@@ -1095,15 +1095,15 @@ bool nmo_engine_grid_path_take(nmo_engine_t *engine, nmo_object_id_t target, nmo
 
 bool nmo_engine_grid_follow_start(nmo_engine_block_t *block, nmo_object_id_t target, int32_t path_id,
                                   const nmo_engine_grid_follow_settings_t *settings,
-                                  const nmo_engine_grid_follow_ports_t *ports)
+                                  nmo_engine_grid_follow_event_fn on_event)
 {
     if (block == NULL) {
         return false;
     }
     nmo_engine_t *engine = nmo_engine_block_engine(block);
     gp_t *gp = gp_of(engine);
-    return gp != NULL && target != 0 && path_id >= 0 && settings != NULL && ports != NULL &&
-           eng_gp_register_follow(gp, engine, block->node, target, path_id, settings, ports,
+    return gp != NULL && target != 0 && path_id >= 0 && settings != NULL && on_event != NULL &&
+           eng_gp_register_follow(gp, engine, block->node, target, path_id, settings, on_event,
                            attribute_type_named(engine, "Path Finding Obstacle"));
 }
 

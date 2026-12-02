@@ -179,7 +179,7 @@ struct follow_problem {
     float radius_collision, radius_avoid;
     float enter_tele_time, travel_tele_time, exit_tele_time;
     int32_t node; /* the behavior's */
-    nmo_engine_grid_follow_ports_t ports;
+    nmo_engine_grid_follow_event_fn on_event;
     follow_state_t state;
     follow_fn function, align, move;
     bool invisible, linker_obs;
@@ -427,7 +427,7 @@ void eng_gp_manage_path_finding(gp_t *gp);
 void eng_gp_path_to_array(nmo_engine_t *engine, const gp_path_t *path, nmo_object_id_t array);
 void eng_gp_path_to_curve(nmo_engine_t *engine, const gp_path_t *path, nmo_object_id_t curve);
 follow_problem_t *eng_gp_follow_of(gp_t *gp, int32_t path_id);
-bool eng_gp_register_follow(gp_t *gp, nmo_engine_t *engine, int32_t node, nmo_object_id_t target, int32_t path_id, const nmo_engine_grid_follow_settings_t *s, const nmo_engine_grid_follow_ports_t *ports, int32_t attribute);
+bool eng_gp_register_follow(gp_t *gp, nmo_engine_t *engine, int32_t node, nmo_object_id_t target, int32_t path_id, const nmo_engine_grid_follow_settings_t *s, nmo_engine_grid_follow_event_fn on_event, int32_t attribute);
 bool eng_gp_unregister_follow(gp_t *gp, nmo_engine_t *engine, int32_t path_id);
 void eng_gp_manage_path_follow(gp_t *gp, nmo_engine_t *engine);
 void eng_gp_forget_destroyed(gp_t *gp, nmo_engine_t *engine);

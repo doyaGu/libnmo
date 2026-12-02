@@ -3,12 +3,13 @@
  * @brief Runtime fonts, styled text and post-sprite drawing queues.
  */
 
-#include "../../kernel/graph/block_util.h"
+#include "../../engine_internal.h"
 #include "media.h"
 #include "../../objects/texture/texture.h"
 #include "../../objects/material/material.h"
 #include "../../objects/entity2d/entity2d.h"
 #include "../../render/context/context.h"
+#include "core/nmo_color.h"
 #include "engine/sdk/nmo_engine_font.h"
 #include "engine/sdk/nmo_engine_overlay.h"
 #include "object/builtin/nmo_texture_schemas.h"
@@ -70,7 +71,7 @@ typedef struct eng_text {
     int32_t font, align, flags;
     char *string;
     nmo_rect_t zone;
-    nmo_engine_text_ports_t ports;
+    const nmo_engine_text_callbacks_t *callbacks;
 } eng_text_t;
 
 /* A CKSpriteText a Text Display block made: what it shows and where */
@@ -771,23 +772,24 @@ static void text_draw(nmo_engine_t *engine, eng_font_t *font, const char *string
 static void text_draw_block(nmo_engine_t *engine, const eng_text_t *text, float width,
                             float height)
 {
+    if (text->callbacks == NULL) {
+        return;
+    }
     nmo_engine_block_t handle = {engine, text->node};
-    blk_t *b = &handle;
     if (eng_2d(engine, text->entity) == NULL) {
         return;
     }
-    eng_font_t *font = font_get(engine, text->multiple ? text->font : get_in_int(b, text->ports.font, 0));
-    const char *string = text->multiple ? text->string : input_string(b, text->ports.string);
+    int32_t font_index = text->multiple ? text->font : text->callbacks->read_font(&handle);
+    eng_font_t *font = font_get(engine, font_index);
+    const char *string = text->multiple ? text->string : text->callbacks->read_string(&handle);
     if (font == NULL || string == NULL) {
         return;
     }
-    int32_t align = text->multiple ? text->align : get_in_int(b, text->ports.alignment, 0);
+    int32_t align = text->multiple ? text->align : text->callbacks->read_alignment(&handle);
     float margins[4] = {2.0f, 2.0f, 2.0f, 2.0f};
-    nmo_engine_block_get_input_value(b, text->ports.margins, margins, sizeof(margins));
     float offset[2] = {0.0f, 0.0f}, indent[2] = {0.0f, 0.0f};
-    nmo_engine_block_get_input_value(b, text->ports.offset, offset, sizeof(offset));
-    nmo_engine_block_get_input_value(b, text->ports.indent, indent, sizeof(indent));
-    int32_t flags = get_local_int(b, text->ports.flags_local, 0);
+    int32_t flags = 0;
+    text->callbacks->read_layout(&handle, margins, offset, indent, &flags);
     /* the block's inputs may have moved the entity: read it now */
     const nmo_2dentity_state_t *entity = eng_2d(engine, text->entity);
     if (entity == NULL) {
@@ -816,13 +818,12 @@ static void text_draw_block(nmo_engine_t *engine, const eng_text_t *text, float 
     }
     nmo_rect_t extents;
     int32_t lines = 0;
+    nmo_object_id_t material = text->callbacks->read_material(&handle);
+    bool modern_alignment = text->callbacks->modern_alignment(&handle);
     text_draw(engine, font, string, align, zone, flags, margins, offset, indent,
-              nmo_engine_block_get_input_object(b, text->ports.material),
-              nmo_engine_block_version(b) >= text->ports.modern_alignment_version,
-              &clip, width, height, &extents, &lines);
-    if (!text->multiple) {
-        nmo_engine_block_set_output_value(b, text->ports.extents_output, &extents, sizeof(extents));
-        nmo_engine_block_set_output_value(b, text->ports.lines_output, &lines, sizeof(lines));
+              material, modern_alignment, &clip, width, height, &extents, &lines);
+    if (!text->multiple && text->callbacks->write_metrics != NULL) {
+        text->callbacks->write_metrics(&handle, &extents, lines);
     }
 }
 
@@ -839,9 +840,14 @@ static void draw_texts(nmo_engine_t *engine, nmo_object_id_t entity, float width
 
 /* 2D Text's text this frame: a callback on its entity, or with Multiple, as it is now */
 void nmo_engine_block_queue_text(nmo_engine_block_t *b, nmo_object_id_t target,
-    const nmo_engine_text_ports_t *ports, bool multiple)
+    const nmo_engine_text_callbacks_t *callbacks, bool multiple)
 {
-    if (b == NULL || ports == NULL) return;
+    if (b == NULL || callbacks == NULL ||
+        callbacks->read_font == NULL || callbacks->read_string == NULL ||
+        callbacks->read_alignment == NULL || callbacks->read_layout == NULL ||
+        callbacks->read_material == NULL || callbacks->modern_alignment == NULL) {
+        return;
+    }
     nmo_engine_t *engine = b->engine;
     font_manager_t *fm = fonts_of(engine);
     if (fm == NULL) return;
@@ -851,7 +857,7 @@ void nmo_engine_block_queue_text(nmo_engine_block_t *b, nmo_object_id_t target,
     if (multiple && !nmo_engine_object_is_visible(engine, target)) {
         return;
     }
-    const char *string = multiple ? input_string(b, ports->string) : NULL;
+    const char *string = multiple ? callbacks->read_string(b) : NULL;
     if (multiple && string == NULL) {
         return;
     }
@@ -867,15 +873,15 @@ void nmo_engine_block_queue_text(nmo_engine_block_t *b, nmo_object_id_t target,
     text->node = b->node;
     text->entity = target;
     text->multiple = multiple;
-    text->ports = *ports;
+    text->callbacks = callbacks;
     if (multiple) {
         size_t length = strlen(string);
         text->string = eng_storage_calloc(engine->world_allocator, 1, length + 1);
         if (text->string != NULL) {
             memcpy(text->string, string, length + 1);
         }
-        text->font = get_in_int(b, ports->font, 0);
-        text->align = get_in_int(b, ports->alignment, 0);
+        text->font = callbacks->read_font(b);
+        text->align = callbacks->read_alignment(b);
         const nmo_2dentity_state_t *entity = eng_2d(engine, target);
         text->zone = entity != NULL ? entity->rect : (nmo_rect_t){0};
     }

@@ -3,8 +3,9 @@
 #ifndef ENG_RENDER_EFFECTS_EFFECTS_INTERNAL_H
 #define ENG_RENDER_EFFECTS_EFFECTS_INTERNAL_H
 
-#include "../../kernel/graph/block_util.h"
+#include "../../engine_internal.h"
 #include "effects.h"
+#include "core/nmo_color.h"
 #include "../context/context.h"
 #include "../view/view.h"
 #include "../lighting/lighting.h"
@@ -25,6 +26,7 @@
 #include "type/nmo_type_guids.h"
 #include "type/nmo_type_query.h"
 
+#include <math.h>
 #include <stdlib.h>
 
 typedef struct visuals_callback {
@@ -100,7 +102,7 @@ typedef struct visuals_shadow {
 
 /* Persistent effects and transient render queues owned by the engine region. */
 typedef struct visuals {
-    nmo_engine_render_effect_ports_t ports;
+    const nmo_engine_render_effect_callbacks_t *callbacks;
     nmo_array_t /* int32_t */ filters;
     nmo_array_t /* int32_t */ bars;
     nmo_array_t /* int32_t */ scores;
@@ -145,13 +147,6 @@ static inline eng_vector_t vec_cross_normalized(eng_vector_t a, eng_vector_t b)
 static inline eng_vector_t vec_xyz(float x, float y, float z)
 {
     return (eng_vector_t){x, y, z};
-}
-
-static inline nmo_object_id_t local_object(blk_t *b, int pos)
-{
-    nmo_object_id_t id = 0;
-    nmo_engine_block_get_local_value(b, pos, &id, sizeof(id));
-    return id;
 }
 
 /* A vertex of a block's VxDrawPrimitiveData, in the space of the matrix it is drawn with */

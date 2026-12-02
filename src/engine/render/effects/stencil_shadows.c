@@ -1,6 +1,6 @@
 /** @file render/effects/stencil_shadows.c Stencil shadow volumes and the frame render queue. */
 
-#include "../../kernel/graph/block_util.h"
+#include "../../engine_internal.h"
 #include "effects.h"
 #include "../context/context.h"
 #include "../lighting/lighting.h"
@@ -18,6 +18,7 @@
 #include "type/nmo_type_guids.h"
 #include "type/nmo_object_guids.h"
 #include "type/nmo_type_query.h"
+#include <math.h>
 #include <stdlib.h>
 
 /* The attribute type of that name; -1 for none */
@@ -224,16 +225,17 @@ static nmo_object_id_t entity_mesh_at(nmo_engine_t *engine, nmo_object_id_t enti
 }
 
 /* On: the casters' edges, and a shadow entity and mesh each (with room for every edge) */
-static bool stencil_casters_make(blk_t *b, stencil_block_t *block, int32_t type, int count_local)
+static bool stencil_casters_make(nmo_engine_t *engine, stencil_block_t *block, int32_t type, int32_t *out_holders)
 {
-    nmo_engine_t *engine = b->engine;
     stencil_casters_free(engine, block);
     int32_t holders = 0;
     eng_attr_iter_t it = eng_attr_iter_init(engine);
     for (const eng_attribute_t *attribute; (attribute = eng_attr_iter_next(&it)) != NULL;) {
         holders += attribute->type == type ? 1 : 0;
     }
-    nmo_engine_block_set_local_value(b, count_local, &holders, sizeof(holders));
+    if (out_holders != NULL) {
+        *out_holders = holders;
+    }
     block->casters = holders > 0 ? eng_storage_calloc(engine->world_allocator, (size_t)holders, sizeof(*block->casters)) : NULL;
     it = eng_attr_iter_init(engine);
     for (const eng_attribute_t *attribute; block->casters != NULL && (attribute = eng_attr_iter_next(&it)) != NULL;) {
@@ -459,14 +461,17 @@ nmo_status_t nmo_engine_stencil_shadows_register(nmo_engine_t *engine)
     return eng_add_manager(engine, &stencil_shadows_manager, NULL);
 }
 
-int32_t nmo_engine_block_queue_stencil_shadow(nmo_engine_block_t *b, nmo_object_id_t light_id, int matrix_local)
+int32_t nmo_engine_block_queue_stencil_shadow(nmo_engine_block_t *b, nmo_object_id_t light_id,
+                                              float out_light_matrix[16])
 {
     nmo_engine_t *engine = b->engine;
     int32_t light = eng_entity_index(engine, light_id);
     if (light < 0) return VX_LIGHTPOINT;
     const nmo_light_state_t *light_state = eng_light(engine, eng_entity_at(engine, light)->id);
     int32_t light_type = light_state != NULL ? (int32_t)light_state->light_data.type : VX_LIGHTPOINT;
-    nmo_engine_block_set_local_value(b, matrix_local, &eng_entity_at(engine, light)->world, sizeof(eng_matrix_t));
+    if (out_light_matrix != NULL) {
+        memcpy(out_light_matrix, &eng_entity_at(engine, light)->world, sizeof(eng_matrix_t));
+    }
     stencil_shadows_state_t *tr =
         (stencil_shadows_state_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_STENCIL_SHADOWS);
     int32_t *queued = NULL;
@@ -477,23 +482,22 @@ int32_t nmo_engine_block_queue_stencil_shadow(nmo_engine_block_t *b, nmo_object_
     return light_type;
 }
 
-bool nmo_engine_block_prepare_stencil_shadow(nmo_engine_block_t *b, int color_input,
-    const nmo_engine_stencil_shadow_slots_t *slots)
+bool nmo_engine_block_prepare_stencil_shadow(nmo_engine_block_t *b, const float color[4],
+                                             nmo_engine_stencil_shadow_state_t *out_state)
 {
     nmo_engine_t *engine = b->engine;
     stencil_block_t *block = stencil_block(engine, b->node, false);
-    if (block == NULL) return false;
+    if (block == NULL || color == NULL || out_state == NULL) return false;
+    memset(out_state, 0, sizeof(*out_state));
     block->sprite = eng_create_object(engine, NMO_CID_2DENTITY, "ShadowSprite");
     block->material = eng_create_object(engine, NMO_CID_MATERIAL, "ShadowMat");
     nmo_material_state_t *material = eng_material_mut(engine, block->material);
     if (block->sprite == 0 || material == NULL) {
         return false; /* "Sprite konnte nicht erstellt werden" */
     }
-    float color[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-    nmo_engine_block_get_input_value(b, color_input, color, sizeof(color));
     const float black[4] = {0.0f, 0.0f, 0.0f, 1.0f}, white[4] = {1.0f, 1.0f, 1.0f, 1.0f};
     memcpy(&material->ambient, black, sizeof(black));
-    memcpy(&material->diffuse, color, sizeof(color));
+    memcpy(&material->diffuse, color, 4u * sizeof(float));
     memcpy(&material->specular, black, sizeof(black));
     memcpy(&material->emissive, white, sizeof(white));
     material->alpha_blend = true;
@@ -509,11 +513,10 @@ bool nmo_engine_block_prepare_stencil_shadow(nmo_engine_block_t *b, int color_in
     eng_2d_set_position(engine, block->sprite, 0.0f, 0.0f, true, false, 0);
     eng_2d_set_size(engine, block->sprite, 1.0f, 1.0f, true, false);
     eng_show(engine, block->sprite, 0);
-    uint32_t ids[2] = {(uint32_t)block->sprite, (uint32_t)block->material};
-    nmo_engine_block_set_local_value(b, slots->sprite, &ids[0], sizeof(ids[0]));
-    nmo_engine_block_set_local_value(b, slots->material, &ids[1], sizeof(ids[1]));
+    out_state->sprite = block->sprite;
+    out_state->material = block->material;
     int32_t type = attribute_type_named(engine, "StencilShadow");
-    if (type >= 0 && !stencil_casters_make(b, block, type, slots->caster_count)) {
+    if (type >= 0 && !stencil_casters_make(engine, block, type, &out_state->caster_count)) {
         return false;
     }
     return true;

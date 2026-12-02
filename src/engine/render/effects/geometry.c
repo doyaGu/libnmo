@@ -237,14 +237,13 @@ void eng_visuals_draw_curve(nmo_engine_t *engine, const visuals_callback_t *call
                        const eng_render_args_t *args)
 {
     nmo_engine_block_t handle = {engine, callback->node};
-    blk_t *b = &handle;
-    const nmo_engine_curve_ports_t *ports = &eng_visuals_state(engine)->ports.curve;
     int32_t index = eng_entity_index(engine, callback->target);
     if (index < 0 || nmo_world_class(engine->world, callback->target) != NMO_CID_CURVE ||
         !eng_render_entity_drawn(engine, callback->target)) {
         return;
     }
-    nmo_object_id_t material = nmo_engine_block_get_input_object(b, ports->material);
+    const nmo_engine_curve_params_t params = eng_visuals_state(engine)->callbacks->curve(&handle);
+    nmo_object_id_t material = params.material;
     nmo_engine_material_t m;
     float diffuse[4] = {1.0f, 1.0f, 1.0f, 1.0f};
     if (material != 0 && nmo_engine_material(engine, material, &m)) {
@@ -252,16 +251,17 @@ void eng_visuals_draw_curve(nmo_engine_t *engine, const visuals_callback_t *call
     } else {
         material = 0;
     }
-    uint32_t color = rgbaf_to_color(diffuse);
-    curve_inputs_t in = {.size = {1.0f, 1.0f}, .texscale = {1.0f, 1.0f}};
-    nmo_engine_block_get_input_value(b, ports->size, in.size, sizeof(in.size));
-    nmo_engine_block_get_input_value(b, ports->texture_scale, in.texscale, sizeof(in.texscale));
-    in.offset = get_in_float(b, ports->offset, 0.0f);
-    in.up = get_in_vector(b, ports->up, 0.0f, 1.0f, 0.0f);
-    in.lighting = get_in_int(b, ports->lighting, 0) != 0;
-    in.tesselation = get_in_int(b, ports->tessellation, 3);
-    in.tesselation = in.tesselation < 3 ? 3 : in.tesselation;
-    int32_t mode = get_local_int(b, ports->mode, CURVE_CROSS);
+    const nmo_color_t diffuse_color = {diffuse[0], diffuse[1], diffuse[2], diffuse[3]};
+    uint32_t color = nmo_color_to_argb32_fixed(&diffuse_color);
+    curve_inputs_t in = {
+        .up = {params.up.x, params.up.y, params.up.z},
+        .size = {params.size[0], params.size[1]},
+        .texscale = {params.texture_scale[0], params.texture_scale[1]},
+        .offset = params.offset,
+        .tesselation = params.tessellation < 3 ? 3 : params.tessellation,
+        .lighting = params.lighting,
+    };
+    int32_t mode = params.mode;
 
     eng_vector_t *points = NULL;
     int32_t count = 0;
@@ -319,17 +319,17 @@ static void box_transform(eng_vector_t *min, eng_vector_t *max, const eng_matrix
     *max = (eng_vector_t){c.x + half[0], c.y + half[1], c.z + half[2]};
 }
 
-static uint32_t input_color(blk_t *b, int pos)
+static uint32_t pack_fixed_color(const float rgba[4])
 {
-    float color[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-    nmo_engine_block_get_input_value(b, pos, color, sizeof(color));
-    return rgbaf_to_color(color);
+    const nmo_color_t color = {rgba[0], rgba[1], rgba[2], rgba[3]};
+    return nmo_color_to_argb32_fixed(&color);
 }
 
-static void info_box(nmo_engine_t *engine, blk_t *b, int32_t index, eng_vector_t position)
+static void info_box(nmo_engine_t *engine, nmo_engine_block_t *b, const nmo_engine_object_info_callbacks_t *cb,
+                     int32_t index, eng_vector_t position)
 {
-    const nmo_engine_object_info_ports_t *ports = &eng_visuals_state(engine)->ports.object_info;
-    bool local = get_in_int(b, ports->local_box, 0) != 0, hierarchical = get_in_int(b, ports->hierarchical_box, 0) != 0;
+    const nmo_engine_object_info_box_params_t params = cb->read_box(b);
+    bool local = params.local, hierarchical = params.hierarchical;
     const eng_matrix_t *world = &eng_entity_at(engine, index)->world;
     eng_vector_t min, max;
     bool valid;
@@ -349,7 +349,9 @@ static void info_box(nmo_engine_t *engine, blk_t *b, int32_t index, eng_vector_t
     }
     eng_matrix_t identity = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
     const eng_matrix_t *matrix = local ? &eng_entity_at(engine, index)->world : &identity;
-    uint32_t color = input_color(b, ports->box_color);
+    float rgba[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    cb->read_box_color(b, rgba);
+    uint32_t color = pack_fixed_color(rgba);
     const eng_vector_t corners[8] = {
         {min.x, min.y, min.z}, {max.x, min.y, min.z}, {max.x, max.y, min.z}, {min.x, max.y, min.z},
         {min.x, min.y, max.z}, {max.x, min.y, max.z}, {max.x, max.y, max.z}, {min.x, max.y, max.z}};
@@ -368,13 +370,13 @@ static void info_box(nmo_engine_t *engine, blk_t *b, int32_t index, eng_vector_t
     }
 }
 
-static void info_normals(nmo_engine_t *engine, blk_t *b, int32_t index, const nmo_engine_mesh_t *mesh,
-                         bool faces, eng_vector_t position)
+static void info_normals(nmo_engine_t *engine, nmo_engine_block_t *b, const nmo_engine_object_info_callbacks_t *cb,
+                         int32_t index, const nmo_engine_mesh_t *mesh, bool faces, eng_vector_t position)
 {
-    const nmo_engine_object_info_ports_t *ports = &eng_visuals_state(engine)->ports.object_info;
-    uint32_t color = input_color(b, faces ? ports->face_color : ports->vertex_color);
-    float size = get_in_float(b, faces ? ports->face_size : ports->vertex_size, 1.0f);
-    nmo_object_id_t material = local_object(b, faces ? ports->face_material : ports->vertex_material);
+    const nmo_engine_object_info_normals_params_t params = cb->read_normals(b, faces);
+    uint32_t color = pack_fixed_color(params.color);
+    float size = params.size;
+    nmo_object_id_t material = params.material;
     nmo_engine_material_t m;
     if (material != 0 && !nmo_engine_material(engine, material, &m)) {
         material = 0;
@@ -416,16 +418,17 @@ static void info_normals(nmo_engine_t *engine, blk_t *b, int32_t index, const nm
     }
 }
 
-static void info_sphere(nmo_engine_t *engine, blk_t *b, int32_t index, nmo_object_id_t mesh,
-                        eng_vector_t position)
+static void info_sphere(nmo_engine_t *engine, nmo_engine_block_t *b, const nmo_engine_object_info_callbacks_t *cb,
+                        int32_t index, nmo_object_id_t mesh, eng_vector_t position)
 {
     eng_vector_t center;
     float radius = 0.0f;
     if (!eng_mesh_sphere(engine, mesh, &center, &radius)) {
         return;
     }
-    const nmo_engine_object_info_ports_t *ports = &eng_visuals_state(engine)->ports.object_info;
-    uint32_t color = input_color(b, ports->sphere_color);
+    float rgba[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    cb->read_sphere_color(b, rgba);
+    uint32_t color = pack_fixed_color(rgba);
     const eng_matrix_t *world = &eng_entity_at(engine, index)->world;
     const int count = 32;
     float delta = 3.1415927f * 2.0f / (float)(count - 1);
@@ -458,8 +461,8 @@ static void info_sphere(nmo_engine_t *engine, blk_t *b, int32_t index, nmo_objec
 void eng_visuals_draw_info(nmo_engine_t *engine, int32_t node)
 {
     nmo_engine_block_t handle = {engine, node};
-    blk_t *b = &handle;
-    const nmo_engine_object_info_ports_t *ports = &eng_visuals_state(engine)->ports.object_info;
+    nmo_engine_block_t *b = &handle;
+    const nmo_engine_object_info_callbacks_t *cb = &eng_visuals_state(engine)->callbacks->object_info;
     nmo_object_id_t target = nmo_engine_block_target(b);
     int32_t index = eng_entity_index(engine, target);
     if (index < 0) {
@@ -467,19 +470,19 @@ void eng_visuals_draw_info(nmo_engine_t *engine, int32_t node)
     }
     const eng_matrix_t *world = &eng_entity_at(engine, index)->world;
     eng_vector_t position = {world->m[3][0], world->m[3][1], world->m[3][2]};
-    if (get_in_int(b, ports->box, 1) != 0) {
-        info_box(engine, b, index, position);
+    if (cb->show_box(b)) {
+        info_box(engine, b, cb, index, position);
     }
     nmo_object_id_t mesh_id = nmo_engine_entity_mesh_id(engine, target);
     nmo_engine_mesh_t mesh = {0};
     bool has_mesh = mesh_id != 0 && nmo_engine_mesh(engine, mesh_id, &mesh);
-    if (has_mesh && get_in_int(b, ports->vertex_normals, 0) != 0) {
-        info_normals(engine, b, index, &mesh, false, position);
+    if (has_mesh && cb->show_normals(b, false)) {
+        info_normals(engine, b, cb, index, &mesh, false, position);
     }
-    if (has_mesh && get_in_int(b, ports->face_normals, 0) != 0) {
-        info_normals(engine, b, index, &mesh, true, position);
+    if (has_mesh && cb->show_normals(b, true)) {
+        info_normals(engine, b, cb, index, &mesh, true, position);
     }
-    if (has_mesh && get_in_int(b, ports->sphere, 0) != 0) {
-        info_sphere(engine, b, index, mesh_id, position);
+    if (has_mesh && cb->show_sphere(b)) {
+        info_sphere(engine, b, cb, index, mesh_id, position);
     }
 }

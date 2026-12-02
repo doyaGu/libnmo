@@ -7,16 +7,18 @@
  * ============================================================================ */
 
 /* A call's kind: a constraint kind, or one of these */
-static void cancel_waiting_calls_on(nmo_engine_t *engine, eng_physics_call_t *call,
-                                    nmo_object_id_t entity)
+static void cancel_waiting_calls_on(nmo_engine_t *engine, eng_physics_t *physics,
+                                    eng_physics_call_t *call, nmo_object_id_t entity)
 {
     for (; call != NULL; call = call->next) {
-        if (call->cancelled || call->kind == NMO_ENGINE_PHYSICS_REQUEST_WAKE_UP || call->kind == NMO_ENGINE_PHYSICS_REQUEST_DELETE_SURFACES ||
+        if (call->cancelled || call->kind == NMO_ENGINE_PHYSICS_REQUEST_WAKE_UP ||
+            call->kind == NMO_ENGINE_PHYSICS_REQUEST_DELETE_SURFACES ||
             !nmo_world_has(engine->world, call->behavior)) continue;
-        blk_t block = {engine, call->node};
+        nmo_engine_block_t block = {engine, call->node};
         if (nmo_engine_block_target(&block) == entity ||
             (!call->cancelled && call->kind >= 0 && call->kind != NMO_ENGINE_PHYSICS_FORCE &&
-             nmo_engine_block_get_input_object(&block, 0) == entity)) {
+             physics->callbacks.read_second_object != NULL &&
+             physics->callbacks.read_second_object(&block) == entity)) {
             call->cancelled = true;
         }
     }
@@ -31,8 +33,8 @@ void eng_physics_cancel_calls_on(nmo_engine_t *engine, eng_physics_t *physics, n
     }
     /* Resolving a pin may run a parameter operation that cancels calls itself. */
     physics->inspecting_calls++;
-    cancel_waiting_calls_on(engine, physics->calls.head, entity);
-    cancel_waiting_calls_on(engine, physics->call_batch.head, entity);
+    cancel_waiting_calls_on(engine, physics, physics->calls.head, entity);
+    cancel_waiting_calls_on(engine, physics, physics->call_batch.head, entity);
     physics->inspecting_calls--;
     eng_physics_discard_calls(physics);
 }
@@ -62,23 +64,13 @@ static void retire_constraint(nmo_engine_t *engine, eng_physics_constraint_t *re
     }
 }
 
-void eng_physics_clear_block_constraint(blk_t *b, int32_t *slot)
+void eng_physics_clear_block_constraint(nmo_engine_t *engine, int32_t *slot)
 {
     if (*slot == 0) return;
-    eng_physics_constraint_t *record = &NMO_ARRAY_DATA(eng_physics_constraint_t, &eng_physics_of(b->engine)->constraints)[*slot - 1];
+    eng_physics_constraint_t *record =
+        &NMO_ARRAY_DATA(eng_physics_constraint_t, &eng_physics_of(engine)->constraints)[*slot - 1];
     *slot = 0;
-    retire_constraint(b->engine, record);
-}
-
-static nmo_engine_physics_push_t read_push_inputs(blk_t *b)
-{
-    nmo_engine_physics_push_t inputs;
-    inputs.position = get_in_vector(b, 0, 0.0f, 0.0f, 0.0f);
-    inputs.referential = nmo_engine_block_get_input_object(b, 1);
-    inputs.direction = get_in_vector(b, 2, 0.0f, 0.0f, 0.0f);
-    inputs.direction_ref = nmo_engine_block_get_input_object(b, 3);
-    inputs.magnitude = get_in_float(b, 4, 10.0f);
-    return inputs;
+    retire_constraint(engine, record);
 }
 
 /*
@@ -91,12 +83,14 @@ static nmo_engine_physics_push_t read_push_inputs(blk_t *b)
 bool eng_physics_call_constraint(nmo_engine_t *engine, eng_physics_call_t *call,
                             nmo_engine_physics_constraint_kind_t kind)
 {
-    blk_t block = {engine, call->node};
-    blk_t *b = &block;
+    eng_physics_t *physics = eng_physics_of(engine);
+    nmo_engine_block_t block = {engine, call->node};
+    nmo_engine_block_t *b = &block;
     nmo_object_id_t target = nmo_engine_block_target(b);
     call->object1 = target;
     bool force = kind == NMO_ENGINE_PHYSICS_FORCE;
-    nmo_object_id_t object2 = force ? 0 : nmo_engine_block_get_input_object(b, 0);
+    nmo_object_id_t object2 = !force && physics->callbacks.read_second_object != NULL
+        ? physics->callbacks.read_second_object(b) : 0;
     call->object2 = object2;
     if (call->cancelled || target == 0) {
         return true;
@@ -109,26 +103,29 @@ bool eng_physics_call_constraint(nmo_engine_t *engine, eng_physics_call_t *call,
     bool hinge = kind == NMO_ENGINE_PHYSICS_HINGE;
     bool slider = kind == NMO_ENGINE_PHYSICS_SLIDER;
     int32_t axis_start = -1, axis_end = -1;
+    nmo_engine_physics_constraint_inputs_t pre_inputs = {0};
+    if ((hinge || slider || force) && physics->callbacks.read_constraint_inputs != NULL) {
+        physics->callbacks.read_constraint_inputs(b, kind, &pre_inputs);
+    }
     if (hinge || slider) {
         /* The original callbacks read the reference pins and limits before looking up bodies. */
-        axis_start = eng_physics_entity_of(engine, nmo_engine_block_get_input_object(b, 1));
-        if (slider) axis_end = eng_physics_entity_of(engine, nmo_engine_block_get_input_object(b, 2));
+        if (!pre_inputs.valid_axes) return true;
+        axis_start = eng_physics_entity_of(engine, pre_inputs.axis_start);
+        if (slider) axis_end = eng_physics_entity_of(engine, pre_inputs.axis_end);
         if (axis_start < 0 || (slider && axis_end < 0)) return true;
-        int limit_pin = hinge ? 2 : 3;
-        c.limited = get_in_int(b, limit_pin, 0) != 0;
-        c.lower = get_in_float(b, limit_pin + 1, hinge ? -45.0f : -1.0f);
-        c.upper = get_in_float(b, limit_pin + 2, hinge ? 45.0f : 1.0f);
+        c.limited = pre_inputs.limited;
+        c.lower = pre_inputs.lower;
+        c.upper = pre_inputs.upper;
         if (hinge) {
             c.lower = (float)(c.lower * 0.0174532925199433);
             c.upper = (float)(c.upper * 0.0174532925199433);
         }
     }
     /* Force evaluates its pins even while the body is still unavailable. */
-    nmo_engine_physics_push_t inputs = {0};
-    if (force) inputs = read_push_inputs(b);
+    const nmo_engine_physics_push_t inputs = pre_inputs.force;
     if (call->cancelled) return true;
-    int32_t first = eng_physics_profiled_object(b, target);
-    int32_t second = force || first < 0 ? -1 : eng_physics_profiled_object(b, object2);
+    int32_t first = eng_physics_profiled_object(engine, target);
+    int32_t second = force || first < 0 ? -1 : eng_physics_profiled_object(engine, object2);
     if (first < 0 || (!force && second < 0)) {
         return false; /* until both are physical */
     }
@@ -178,27 +175,30 @@ bool eng_physics_call_constraint(nmo_engine_t *engine, eng_physics_call_t *call,
         eng_physics_set3(c.axis, direction);
     } else if (kind == NMO_ENGINE_PHYSICS_SPRING) {
         /* Read the whole spring definition before transforming either anchor. */
-        eng_vector_t p1 = get_in_vector(b, 1, 0.0f, 0.0f, 0.0f);
-        nmo_object_id_t ref1 = nmo_engine_block_get_input_object(b, 2);
-        eng_vector_t p2 = get_in_vector(b, 3, 0.0f, 0.0f, 0.0f);
-        nmo_object_id_t ref2 = nmo_engine_block_get_input_object(b, 4);
-        c.length = get_in_float(b, 5, 1.0f);
-        c.constant = get_in_float(b, 6, 1.0f);
-        c.damping = get_in_float(b, 7, 0.1f);
-        c.global_damping = get_in_float(b, 8, 0.1f);
-        eng_physics_set3(c.anchor, eng_physics_to_world(engine, ref1, p1));
-        eng_physics_set3(c.anchor2, eng_physics_to_world(engine, ref2, p2));
+        nmo_engine_physics_spring_inputs_t spring = {
+            .length = 1.0f, .constant = 1.0f, .damping = 0.1f, .global_damping = 0.1f,
+        };
+        if (physics->callbacks.read_spring_inputs != NULL) {
+            physics->callbacks.read_spring_inputs(b, &spring);
+        }
+        c.length = spring.length;
+        c.constant = spring.constant;
+        c.damping = spring.damping;
+        c.global_damping = spring.global_damping;
+        eng_physics_set3(c.anchor, eng_physics_to_world(engine, spring.ref1, spring.p1));
+        eng_physics_set3(c.anchor2, eng_physics_to_world(engine, spring.ref2, spring.p2));
     } else {
         /* Ball Joint: each position uses its own referential. */
-        eng_vector_t p = get_in_vector(b, 1, 0.0f, 0.0f, 0.0f);
-        eng_physics_set3(c.anchor, eng_physics_to_world(engine, nmo_engine_block_get_input_object(b, 2), p));
-        if (get_local_int(b, 1, 0) != 0 && nmo_engine_block_input_parameter_count(b) >= 5) {
-            eng_vector_t p2 = get_in_vector(b, 3, 0.0f, 0.0f, 0.0f);
-            eng_physics_set3(c.anchor2, eng_physics_to_world(engine, nmo_engine_block_get_input_object(b, 4), p2));
+        nmo_engine_physics_ball_joint_inputs_t joint = {0};
+        if (physics->callbacks.read_ball_joint_inputs != NULL) {
+            physics->callbacks.read_ball_joint_inputs(b, &joint);
+        }
+        eng_physics_set3(c.anchor, eng_physics_to_world(engine, joint.ref1, joint.p1));
+        if (joint.two_anchors) {
+            eng_physics_set3(c.anchor2, eng_physics_to_world(engine, joint.ref2, joint.p2));
             c.kind = NMO_ENGINE_PHYSICS_BALL_JOINT_TWO_ANCHORS;
         }
     }
-    eng_physics_t *physics = eng_physics_of(engine);
     void *handle = NULL;
     nmo_status_t status = NMO_OK;
     const nmo_engine_physics_provider_t *provider = eng_physics_provider_of(engine);
@@ -208,7 +208,7 @@ bool eng_physics_call_constraint(nmo_engine_t *engine, eng_physics_call_t *call,
     }
     /* The provider can detach or delete the block while creating its handle. */
     int32_t *slot = status == NMO_OK && !call->cancelled && nmo_world_has(engine->world, call->behavior)
-                        ? eng_physics_block_constraint(b) : NULL;
+                        ? (int32_t *)nmo_engine_block_state(b, sizeof(int32_t)) : NULL;
     eng_physics_constraint_t *record = NULL;
     if (slot != NULL && *slot == 0 && NMO_ARRAY_PUSH(&physics->constraints, physics->allocator, record)) {
         *record = (eng_physics_constraint_t){.desc = c, .handle = handle, .node = call->node, .alive = true};
@@ -222,12 +222,12 @@ bool eng_physics_call_constraint(nmo_engine_t *engine, eng_physics_call_t *call,
 /* PhysicsWakeUpCall::Call: the target woken once it is physical */
 bool eng_physics_call_wake_up(nmo_engine_t *engine, int32_t node)
 {
-    blk_t block = {engine, node};
+    nmo_engine_block_t block = {engine, node};
     nmo_object_id_t target = nmo_engine_block_target(&block);
     if (target == 0) {
         return true;
     }
-    int32_t index = eng_physics_profiled_object(&block, target);
+    int32_t index = eng_physics_profiled_object(engine, target);
     if (index < 0) {
         return false;
     }

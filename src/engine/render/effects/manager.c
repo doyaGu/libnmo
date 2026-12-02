@@ -54,15 +54,24 @@ static void callback_drawn(nmo_engine_t *engine, nmo_array_t *list, int32_t node
     }
 }
 
-nmo_status_t nmo_engine_render_effects_register(nmo_engine_t *engine, const nmo_engine_render_effect_ports_t *ports)
+nmo_status_t nmo_engine_render_effects_register(nmo_engine_t *engine,
+    const nmo_engine_render_effect_callbacks_t *callbacks)
 {
-    if (ports == NULL) {
+    if (callbacks == NULL || callbacks->screen_filter == NULL || callbacks->progress_bar == NULL ||
+        callbacks->sprite_score == NULL || callbacks->background_blur == NULL || callbacks->curve == NULL ||
+        callbacks->object_info.show_box == NULL || callbacks->object_info.read_box == NULL ||
+        callbacks->object_info.read_box_color == NULL || callbacks->object_info.show_normals == NULL ||
+        callbacks->object_info.read_normals == NULL || callbacks->object_info.show_sphere == NULL ||
+        callbacks->object_info.read_sphere_color == NULL || callbacks->marks_depth_bias == NULL ||
+        callbacks->vertex_sprites.read_config == NULL || callbacks->vertex_sprites.read_size == NULL ||
+        callbacks->vertex_sprites.read_fog == NULL || callbacks->reflection == NULL ||
+        callbacks->planar_shadow == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     void *state = NULL;
     nmo_status_t status = eng_add_manager(engine, &visuals_manager, &state);
     if (status == NMO_OK) {
-        ((visuals_t *)state)->ports = *ports;
+        ((visuals_t *)state)->callbacks = callbacks;
     }
     return status;
 }

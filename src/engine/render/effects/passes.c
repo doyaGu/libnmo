@@ -80,14 +80,23 @@ bool nmo_engine_queue_texture_view(nmo_engine_t *engine, nmo_object_id_t target,
 
 #define SHADOW_FOV 0.2f
 
-static visuals_caster_t *shadow_caster(nmo_engine_t *engine, blk_t *b)
+static visuals_caster_t *find_shadow_caster(nmo_engine_t *engine, int32_t node)
 {
     visuals_t *visuals = eng_visuals_state(engine);
-    const nmo_engine_projected_shadow_ports_t *ports = &eng_visuals_state(engine)->ports.projected_shadow;
     for (size_t i = 0; i < visuals->casters.count; i++) {
-        if (NMO_ARRAY_DATA(struct visuals_caster, &visuals->casters)[i].node == b->node) {
+        if (NMO_ARRAY_DATA(struct visuals_caster, &visuals->casters)[i].node == node) {
             return &NMO_ARRAY_DATA(struct visuals_caster, &visuals->casters)[i];
         }
+    }
+    return NULL;
+}
+
+static visuals_caster_t *shadow_caster(nmo_engine_t *engine, int32_t node, int32_t resolution)
+{
+    visuals_t *visuals = eng_visuals_state(engine);
+    visuals_caster_t *existing = find_shadow_caster(engine, node);
+    if (existing != NULL) {
+        return existing;
     }
     nmo_object_id_t camera = eng_create_object(engine, NMO_CID_TARGETCAMERA, "ShadowCaster Camera");
     nmo_object_id_t texture = eng_create_object(engine, NMO_CID_TEXTURE, "ShadowCaster Texture");
@@ -99,7 +108,7 @@ static visuals_caster_t *shadow_caster(nmo_engine_t *engine, blk_t *b)
         return NULL;
     }
     memset(caster, 0, sizeof(*caster));
-    caster->node = b->node;
+    caster->node = node;
     caster->camera = camera;
     caster->texture = texture;
     caster->material = material;
@@ -114,7 +123,7 @@ static visuals_caster_t *shadow_caster(nmo_engine_t *engine, blk_t *b)
     shade->min_filter = shade->mag_filter = VXTEXTUREFILTER_LINEAR;
     shade->border_color = 0xFFFFFFFFu;
     eng_material_set_texture(engine, material, texture);
-    int32_t size = get_local_int(b, ports->resolution, 64), power = size & -size;
+    int32_t size = resolution, power = size & -size;
     while (power < size) {
         power <<= 1;
     }
@@ -158,25 +167,37 @@ static uint32_t shadow_classify(eng_vector_t p, float near_plane, float far_plan
     return flags;
 }
 
-bool nmo_engine_block_prepare_projected_shadow(nmo_engine_block_t *block)
+bool nmo_engine_block_prepare_projected_shadow(nmo_engine_block_t *block, int32_t resolution)
 {
-    return shadow_caster(block->engine, block) != NULL;
+    return shadow_caster(block->engine, block->node, resolution) != NULL;
 }
 
 void nmo_engine_block_remove_projected_shadow(nmo_engine_block_t *block)
 {
-    visuals_caster_t *caster = shadow_caster(block->engine, block);
+    visuals_caster_t *caster = find_shadow_caster(block->engine, block->node);
     if (caster != NULL) {
         shadow_caster_remove(block->engine, caster);
     }
 }
 
-void nmo_engine_block_update_projected_shadow(nmo_engine_block_t *b, nmo_object_id_t target)
+bool nmo_engine_projected_shadow_has_receivers(const nmo_engine_t *engine)
+{
+    int32_t type = eng_visuals_attribute_type_named(engine, "Shadow Caster Receiver");
+    eng_attr_iter_t it = eng_attr_iter_init(engine);
+    for (const eng_attribute_t *attribute; type >= 0 && (attribute = eng_attr_iter_next(&it)) != NULL;) {
+        if (attribute->type == type) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void nmo_engine_block_update_projected_shadow(nmo_engine_block_t *b, nmo_object_id_t target,
+    const nmo_engine_projected_shadow_params_t *params)
 {
     nmo_engine_t *engine = b->engine;
-    const nmo_engine_projected_shadow_ports_t *ports = &eng_visuals_state(engine)->ports.projected_shadow;
     int32_t index = eng_entity_index(engine, target);
-    visuals_caster_t *caster = index >= 0 ? shadow_caster(engine, b) : NULL;
+    visuals_caster_t *caster = (index >= 0 && params != NULL) ? find_shadow_caster(engine, b->node) : NULL;
     if (caster == NULL) {
         return;
     }
@@ -191,7 +212,7 @@ void nmo_engine_block_update_projected_shadow(nmo_engine_block_t *b, nmo_object_
     }
     eng_set_camera_fov(engine, caster->camera, SHADOW_FOV);
     float tanfov = tanf(SHADOW_FOV * 0.5f);
-    nmo_object_id_t light_id = nmo_engine_block_get_input_object(b, ports->light);
+    nmo_object_id_t light_id = params->light;
     int32_t light = light_id != 0 ? eng_entity_index(engine, light_id) : -1;
     const nmo_light_state_t *light_desc = light >= 0 ? eng_light(engine, light_id) : NULL;
     int32_t camera = eng_entity_index(engine, caster->camera);
@@ -201,8 +222,8 @@ void nmo_engine_block_update_projected_shadow(nmo_engine_block_t *b, nmo_object_
     bool perspective = light_desc == NULL || light_desc->light_data.type != VX_LIGHTDIREC;
     eng_vector_t barycenter;
     eng_entity_bary_center(engine, index, &barycenter);
-    float lmin = get_in_float(b, ports->min_distance, 5.0f), lmax = get_in_float(b, ports->max_distance, 50.0f);
-    caster->soft = get_in_int(b, ports->soft, 0) != 0;
+    float lmin = params->min_distance, lmax = params->max_distance;
+    caster->soft = params->soft;
 
     /* RenderObjectsToTexture: the camera at the light, aimed at the hierarchy, backed off to fit it */
     eng_vector_t bmin = {0.0f, 0.0f, 0.0f}, bmax = {0.0f, 0.0f, 0.0f};
@@ -381,8 +402,10 @@ static void shadow_caster_fill(nmo_engine_t *engine, const nmo_engine_frame_t *f
         draw->kind = NMO_ENGINE_DRAW_QUAD;
         draw->rect[2] = (float)frame->width;
         draw->rect[3] = (float)frame->height;
-        draw->color = vxcolor_to_color(top);
-        draw->color2 = vxcolor_to_color(bottom);
+        const nmo_color_t ct = {top[0], top[1], top[2], top[3]};
+        const nmo_color_t cb = {bottom[0], bottom[1], bottom[2], bottom[3]};
+        draw->color = nmo_color_to_argb32_truncated(&ct);
+        draw->color2 = nmo_color_to_argb32_truncated(&cb);
         draw->blend = true;
         draw->source_blend = draw->dest_blend = VXBLEND_ONE;
     }

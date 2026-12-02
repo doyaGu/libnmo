@@ -4,6 +4,15 @@
 #include "engine/sdk/nmo_engine_scene_effects.h"
 #include "object/nmo_object_enum_defs.h"
 
+static nmo_engine_floor_shadow_params_t read_floor_shadow(nmo_engine_block_t *b)
+{
+    return (nmo_engine_floor_shadow_params_t){
+        .texture = nmo_engine_block_get_input_object(b, 0),
+        .zoom = bb_input_float(b, 1, 2.0f),
+        .max_height = bb_input_float(b, 2, 100.0f),
+    };
+}
+
 int tt_gravity_simple_shadow(nmo_engine_block_t *b)
 {
     nmo_object_id_t target = nmo_engine_block_target(b);
@@ -25,8 +34,7 @@ int tt_gravity_simple_shadow(nmo_engine_block_t *b)
         }
         nmo_engine_block_emit_event(b, NMO_ENGINE_EVENT_EFFECT, target, 1);
     }
-    const nmo_engine_floor_shadow_inputs_t inputs = {.texture = 0, .zoom = 1, .max_height = 2};
-    nmo_engine_block_request_floor_shadow(b, target, inputs);
+    nmo_engine_block_request_floor_shadow(b, target, read_floor_shadow);
     return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
 }
 

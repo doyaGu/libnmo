@@ -10,14 +10,24 @@ typedef struct material_draw_swap {
     nmo_object_id_t from, to;
 } material_draw_swap_t;
 
+typedef struct queued_lens_flare {
+    int32_t node;
+    nmo_engine_lens_flare_read_fn read;
+} queued_lens_flare_t;
+
+typedef struct queued_stencil_volume {
+    int32_t node;
+    const nmo_engine_stencil_volume_callbacks_t *callbacks;
+} queued_stencil_volume_t;
+
 typedef struct scene_draw_queue {
     nmo_array_t /* material_draw_swap_t */ replaces;
-    nmo_array_t /* int32_t */ flares; /* Lens Flare blocks with this frame's post render callback */
-    nmo_array_t /* int32_t */ shadows; /* ShadowStencil blocks with this frame's post render callback */
+    nmo_array_t /* queued_lens_flare_t */ flares; /* Lens Flare blocks with this frame's post render callback */
+    nmo_array_t /* queued_stencil_volume_t */ shadows; /* ShadowStencil blocks with this frame's post render callback */
 } scene_draw_queue_t;
 
-static void lens_flare_render(nmo_engine_t *engine, int32_t node);
-static void shadow_stencil_render(nmo_engine_t *engine, int32_t node);
+static void lens_flare_render(nmo_engine_t *engine, queued_lens_flare_t item);
+static void shadow_stencil_render(nmo_engine_t *engine, queued_stencil_volume_t item);
 
 static void scene_draw_queue_destroy(nmo_engine_t *engine, void *state)
 {
@@ -50,11 +60,11 @@ static void scene_draw_queue_render(nmo_engine_t *engine, void *state, eng_rende
     }
     queue->replaces.count = 0;
     for (size_t f = 0; f < queue->flares.count; f++) {
-        lens_flare_render(engine, NMO_ARRAY_DATA(int32_t, &queue->flares)[f]);
+        lens_flare_render(engine, NMO_ARRAY_DATA(queued_lens_flare_t, &queue->flares)[f]);
     }
     queue->flares.count = 0;
     for (size_t i = 0; i < queue->shadows.count; i++) {
-        shadow_stencil_render(engine, NMO_ARRAY_DATA(int32_t, &queue->shadows)[i]);
+        shadow_stencil_render(engine, NMO_ARRAY_DATA(queued_stencil_volume_t, &queue->shadows)[i]);
     }
     queue->shadows.count = 0;
 }
@@ -72,19 +82,14 @@ nmo_status_t nmo_engine_register_scene_draw_queue(nmo_engine_t *engine)
     return eng_add_manager(engine, &scene_draw_queue_manager, NULL);
 }
 
-bool nmo_engine_block_queue_material_replacement(nmo_engine_block_t *b, nmo_object_id_t entity)
+bool nmo_engine_queue_material_replacement(nmo_engine_t *engine, nmo_object_id_t entity,
+                                           nmo_object_id_t mesh, nmo_object_id_t from_material,
+                                           nmo_object_id_t to_material)
 {
-    nmo_engine_t *engine = b->engine;
-    int32_t index = eng_entity_index(engine, entity);
-    if (index < 0) {
-        return false;
-    }
-    nmo_object_id_t mesh = nmo_engine_entity_mesh_id(engine, entity);
     scene_draw_queue_t *queue = (scene_draw_queue_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_SCENE_DRAW_QUEUE);
     material_draw_swap_t *swap = NULL;
     if (mesh != 0 && queue != NULL && NMO_ARRAY_PUSH(&queue->replaces, engine->world_allocator, swap)) {
-        *swap = (material_draw_swap_t){get_local_int(b, 0, 0) != 0 ? entity : 0, mesh,
-                                   nmo_engine_block_get_input_object(b, 0), nmo_engine_block_get_input_object(b, 1)};
+        *swap = (material_draw_swap_t){entity, mesh, from_material, to_material};
     }
     return true;
 }
@@ -105,10 +110,15 @@ typedef struct lens_flare {
 static const lens_flare_t lens_flare_default = {1.0f, 0.0f, {1.0f, 1.0f}, 100, 100, 0.0f, 0.0f, 0,
                                                     {1.0f, 1.0f, 1.0f, 1.0f}, {0.0f, 0.0f, 0.0f, 0.0f}};
 
-static lens_flare_t *flares_of(nmo_engine_t *engine, int32_t node, int32_t *count)
+static eng_param_t *flare_param(nmo_engine_t *engine, int32_t node)
 {
     const eng_node_t *block = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[node];
-    eng_param_t *param = eng_node_param(engine, block->first_local, block->local_count, 0);
+    return eng_node_param(engine, block->first_local, block->local_count, 0);
+}
+
+static lens_flare_t *flares_of(nmo_engine_t *engine, int32_t node, int32_t *count)
+{
+    eng_param_t *param = flare_param(engine, node);
     *count = param != NULL && eng_param_value(engine, param)->data != NULL ? (int32_t)(eng_param_value(engine, param)->size / sizeof(lens_flare_t)) : 0;
     return *count > 0 ? (lens_flare_t *)eng_param_value(engine, param)->data : NULL;
 }
@@ -120,7 +130,7 @@ void nmo_engine_block_load_lens_flare(nmo_engine_block_t *b, nmo_object_id_t arr
     nmo_engine_t *engine = b->engine;
     const eng_array_t *runtime = eng_find_array(engine, array);
     int32_t rows = nmo_engine_array_row_count(engine, array), count = 0;
-    eng_param_t *param = block_local(b, 0);
+    eng_param_t *param = flare_param(engine, b->node);
     if (runtime == NULL || param == NULL || rows < 0) {
         return;
     }
@@ -192,16 +202,16 @@ static void flare_fade_out(lens_flare_t *f)
 /* The render context's post render callback: the flares fade in while the light is seen (not
    picked behind something) within their cone, out otherwise, by the frame's time; then draw as
    quads on a plane twice the near plane in front of the eye, alpha blended additively */
-static void lens_flare_render(nmo_engine_t *engine, int32_t node)
+static void lens_flare_render(nmo_engine_t *engine, queued_lens_flare_t item)
 {
-    nmo_engine_block_t handle = {engine, node};
-    blk_t *b = &handle;
+    nmo_engine_block_t handle = {engine, item.node};
+    nmo_engine_block_t *b = &handle;
     int32_t count = 0;
-    lens_flare_t *flares = flares_of(engine, node, &count);
+    lens_flare_t *flares = flares_of(engine, item.node, &count);
     nmo_object_id_t target = nmo_engine_block_target(b);
     int32_t light = eng_entity_index(engine, target), camera = eng_entity_index(engine, eng_render_camera(engine));
     float near_plane = 0.0f, far_plane = 0.0f;
-    if (flares == NULL || light < 0 || camera < 0 ||
+    if (flares == NULL || light < 0 || camera < 0 || item.read == NULL ||
         !eng_camera_planes(engine, eng_render_camera(engine), &near_plane, &far_plane)) {
         return;
     }
@@ -244,9 +254,9 @@ static void lens_flare_render(nmo_engine_t *engine, int32_t node)
             return;
         }
     }
-    float multiplier[2] = {1.0f, 1.0f};
-    nmo_engine_block_get_input_value(b, 2, multiplier, sizeof(multiplier));
-    nmo_object_id_t texture = nmo_engine_block_get_input_object(b, 1);
+    const nmo_engine_lens_flare_params_t params = item.read(b);
+    const float multiplier[2] = {params.multiplier[0], params.multiplier[1]};
+    nmo_object_id_t texture = params.texture;
     eng_texture_t *bitmap = texture != 0 ? eng_texture(engine, texture) : NULL;
     int32_t tw = 0, th = 0;
     float su = 1.0f, sv = 1.0f;
@@ -299,8 +309,8 @@ static void lens_flare_render(nmo_engine_t *engine, int32_t node)
         }
         const float quad_uv[4][2] = {{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}};
         memcpy(uvs[4 * quads], quad_uv, sizeof(quad_uv));
-        const float tone[4] = {f->color[0], f->color[1], f->color[2], k * f->color[3]};
-        colors[quads++] = vxcolor_to_color(tone);
+        const nmo_color_t tone = {f->color[0], f->color[1], f->color[2], k * f->color[3]};
+        colors[quads++] = nmo_color_to_argb32_truncated(&tone);
     }
     if (quads > 0) {
         eng_render_push_quads(engine, target, corners, (const float (*)[2])uvs, colors, quads, texture,
@@ -445,10 +455,13 @@ static nmo_engine_draw_t *stencil_primitive(nmo_engine_t *engine, nmo_object_id_
  * Can Penetrate Shadow the stencil starts at the count of casters between the
  * light and the eye (Light Occluders Count).
  */
-static void shadow_stencil_render(nmo_engine_t *engine, int32_t node)
+static void shadow_stencil_render(nmo_engine_t *engine, queued_stencil_volume_t item)
 {
-    nmo_engine_block_t handle = {engine, node};
-    blk_t *b = &handle;
+    if (item.callbacks == NULL) {
+        return;
+    }
+    nmo_engine_block_t handle = {engine, item.node};
+    nmo_engine_block_t *b = &handle;
     int32_t type = -1;
     for (size_t t = 0; t < engine->attributes.types.count; t++) {
         const eng_attribute_type_t *desc = &NMO_ARRAY_DATA(eng_attribute_type_t, &engine->attributes.types)[t];
@@ -457,7 +470,7 @@ static void shadow_stencil_render(nmo_engine_t *engine, int32_t node)
         }
     }
     int32_t light = eng_entity_index(engine, nmo_engine_block_target(b));
-    nmo_object_id_t material = nmo_engine_block_get_input_object(b, 1);
+    nmo_object_id_t material = item.callbacks->read_material(b);
     if (type < 0 || light < 0 || material == 0) {
         return;
     }
@@ -487,8 +500,9 @@ static void shadow_stencil_render(nmo_engine_t *engine, int32_t node)
         eng_vector_normalize(&axis);
         eye.x += axis.x * near_plane, eye.y += axis.y * near_plane, eye.z += axis.z * near_plane;
     }
-    float range = get_in_float(b, 0, 1.0f);
-    bool show = get_in_int(b, 2, 0) != 0, penetrate = get_in_int(b, 3, 0) != 0;
+    const nmo_engine_stencil_volume_params_t params = item.callbacks->read_params(b);
+    float range = params.range;
+    bool show = params.show_volumes, penetrate = params.penetrate;
     int32_t occluders = 0;
     for (size_t c = 0; penetrate && c < casters.count; c++) {
         int32_t index = eng_entity_index(engine, caster_ids[c]);
@@ -503,7 +517,7 @@ static void shadow_stencil_render(nmo_engine_t *engine, int32_t node)
             occluders += to >= 0.0f && to <= seg; /* CKRAYINTERSECTION_SEGMENT */
         }
     }
-    set_out_int(b, 0, occluders);
+    item.callbacks->write_occluders(b, occluders);
     nmo_engine_stencil_t volume = {true, VXCMP_ALWAYS, VXSTENCILOP_KEEP, VXSTENCILOP_KEEP, VXSTENCILOP_INCR, 0u, 0xFFu, 0xFFu};
     if (!show) {
         int32_t first = (int32_t)eng_render_vertex_count(engine);
@@ -517,11 +531,11 @@ static void shadow_stencil_render(nmo_engine_t *engine, int32_t node)
         }
     }
     const nmo_material_state_t *shadow = eng_material(engine, material);
-    float diffuse[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+    nmo_color_t diffuse = {1.0f, 1.0f, 1.0f, 1.0f};
     if (shadow != NULL) {
-        memcpy(diffuse, &shadow->diffuse, sizeof(diffuse));
+        diffuse = shadow->diffuse;
     }
-    uint32_t color = rgbaf_to_color(diffuse);
+    uint32_t color = nmo_color_to_argb32_fixed(&diffuse);
     for (size_t c = 0; c < casters.count; c++) {
         nmo_object_id_t id = caster_ids[c];
         int32_t index = eng_entity_index(engine, id);
@@ -641,18 +655,25 @@ static void shadow_stencil_render(nmo_engine_t *engine, int32_t node)
     }
 }
 
-void nmo_engine_block_queue_lens_flare(nmo_engine_block_t *block)
+void nmo_engine_block_queue_lens_flare(nmo_engine_block_t *block, nmo_engine_lens_flare_read_fn read)
 {
     nmo_engine_t *engine = block->engine;
     scene_draw_queue_t *queue = eng_manager_slot_state(engine, ENG_MANAGER_SLOT_SCENE_DRAW_QUEUE);
-    int32_t *slot = NULL;
-    if (queue != NULL && NMO_ARRAY_PUSH(&queue->flares, engine->world_allocator, slot)) *slot = block->node;
+    queued_lens_flare_t *slot = NULL;
+    if (queue != NULL && read != NULL && NMO_ARRAY_PUSH(&queue->flares, engine->world_allocator, slot)) {
+        *slot = (queued_lens_flare_t){block->node, read};
+    }
 }
 
-void nmo_engine_block_queue_stencil_volume(nmo_engine_block_t *block)
+void nmo_engine_block_queue_stencil_volume(nmo_engine_block_t *block,
+    const nmo_engine_stencil_volume_callbacks_t *callbacks)
 {
     nmo_engine_t *engine = block->engine;
     scene_draw_queue_t *queue = eng_manager_slot_state(engine, ENG_MANAGER_SLOT_SCENE_DRAW_QUEUE);
-    int32_t *slot = NULL;
-    if (queue != NULL && NMO_ARRAY_PUSH(&queue->shadows, engine->world_allocator, slot)) *slot = block->node;
+    queued_stencil_volume_t *slot = NULL;
+    if (queue != NULL && callbacks != NULL &&
+        callbacks->read_material != NULL && callbacks->read_params != NULL && callbacks->write_occluders != NULL &&
+        NMO_ARRAY_PUSH(&queue->shadows, engine->world_allocator, slot)) {
+        *slot = (queued_stencil_volume_t){block->node, callbacks};
+    }
 }

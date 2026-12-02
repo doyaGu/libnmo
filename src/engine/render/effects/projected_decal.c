@@ -155,27 +155,26 @@ static int polygon_clip(decal_polygon_t *p, const vx_plane_t *plane, eng_vector_
  * with UVs from the camera's projection with Generate UVs, pushed Offset
  * along their normals, in Decal Material.
  */
-void nmo_engine_block_create_projected_decal(nmo_engine_block_t *b)
+nmo_object_id_t nmo_engine_create_projected_decal(nmo_engine_t *engine, nmo_object_id_t target,
+                                                const nmo_engine_projected_decal_params_t *params)
 {
-    nmo_engine_t *engine = b->engine;
-    nmo_object_id_t target = nmo_engine_block_target(b);
     int32_t index = eng_entity_index(engine, target);
     const nmo_3dentity_state_t *state = index >= 0 ? nmo_world_get(engine->world, target, NMO_CID_3DENTITY) : NULL;
     nmo_object_id_t mesh = state != NULL ? nmo_world_ref(engine->world, target, &state->current_mesh) : 0;
     nmo_engine_mesh_t shape;
-    if (mesh == 0 || !nmo_engine_mesh(engine, mesh, &shape)) {
-        return;
+    if (params == NULL || mesh == 0 || !nmo_engine_mesh(engine, mesh, &shape)) {
+        return 0;
     }
-    nmo_object_id_t camera_id = nmo_engine_block_get_input_object(b, 0);
+    nmo_object_id_t camera_id = params->camera;
     int32_t camera = eng_entity_index(engine, camera_id);
     float fov = 0.0f, near_plane = 1.0f, far_plane = 4000.0f;
     if (camera < 0 || !eng_camera_fov(engine, camera_id, &fov)) {
-        return;
+        return 0;
     }
     eng_camera_planes(engine, camera_id, &near_plane, &far_plane);
-    nmo_object_id_t material = nmo_engine_block_get_input_object(b, 1);
-    bool cull = get_in_int(b, 3, 0) != 0, prelit = get_in_int(b, 4, 1) != 0;
-    bool whole = get_in_int(b, 5, 0) != 0, make_uvs = get_in_int(b, 6, 0) != 0;
+    nmo_object_id_t material = params->material;
+    bool cull = params->cull, prelit = params->prelit;
+    bool whole = params->whole, make_uvs = params->make_uvs;
     const nmo_camera_state_t *lens = nmo_world_get(engine->world, camera_id, NMO_CID_CAMERA);
     int32_t aw = lens != NULL && lens->aspect_width > 0 ? lens->aspect_width : 4;
     int32_t ah = lens != NULL && lens->aspect_height > 0 ? lens->aspect_height : 3;
@@ -208,7 +207,7 @@ void nmo_engine_block_create_projected_decal(nmo_engine_block_t *b)
         eng_storage_free(engine->host_allocator, inside_faces);
         eng_storage_free(engine->host_allocator, clipped);
         eng_storage_free(engine->host_allocator, sizes);
-        return;
+        return 0;
     }
     for (int32_t v = 0; v < vcount; v++) {
         eng_vector_t p = {shape.vertices[v].position.x, shape.vertices[v].position.y, shape.vertices[v].position.z};
@@ -315,7 +314,7 @@ void nmo_engine_block_create_projected_decal(nmo_engine_block_t *b)
     if ((total > 0 && world == NULL) || (faces > 0 && indices == NULL)) {
         eng_storage_free(engine->host_allocator, world);
         eng_storage_free(engine->host_allocator, indices);
-        return;
+        return 0;
     }
     const char *name = nmo_engine_object_name(engine, target);
     size_t length = name != NULL ? strlen(name) : 0;
@@ -335,14 +334,12 @@ void nmo_engine_block_create_projected_decal(nmo_engine_block_t *b)
     if (decal == 0 || decal_mesh == 0 || made == NULL) {
         eng_storage_free(engine->host_allocator, world);
         eng_storage_free(engine->host_allocator, indices);
-        return;
+        return 0;
     }
-    if (get_local_int(b, 0, 1) != 0) {
+    if (params->dynamic) {
         eng_mark_dynamic(engine, decal);
         eng_mark_dynamic(engine, decal_mesh);
     }
-    nmo_object_id_t out = decal;
-    set_out(b, 0, &out, sizeof(out));
     float identity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
     nmo_engine_set_entity_world_matrix(engine, decal, identity, false);
     eng_entity_set_current_mesh(engine, decal, decal_mesh);
@@ -391,7 +388,7 @@ void nmo_engine_block_create_projected_decal(nmo_engine_block_t *b)
         eng_vector_normalize(&n);
         made->faces[f].normal = (nmo_vector_t){n.x, n.y, n.z};
     }
-    float offset = get_in_float(b, 2, 0.01f);
+    float offset = params->offset;
     if (offset != 0.0f) {
         for (int32_t v = 0; v < welded; v++) {
             nmo_vertex_t *vertex = &made->vertices[v];
@@ -402,4 +399,5 @@ void nmo_engine_block_create_projected_decal(nmo_engine_block_t *b)
     }
     nmo_mesh_update_bounding_volumes(made);
     eng_mesh_apply_material(engine, decal_mesh, material);
+    return decal;
 }

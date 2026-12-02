@@ -171,14 +171,13 @@ static eng_vector_t viewpoint_in(nmo_engine_t *engine, int32_t plane)
 static void planar_reflection_draw(nmo_engine_t *engine, nmo_object_id_t plane, int32_t node, bool transparent)
 {
     nmo_engine_block_t handle = {engine, node};
-    blk_t *b = &handle;
-    const nmo_engine_reflection_ports_t *ports = &eng_visuals_state(engine)->ports.reflection;
     int32_t index = eng_entity_index(engine, plane);
     if (index < 0) {
         return;
     }
-    int32_t plane_flag = get_in_int(b, ports->group, 1);
-    eng_vector_t local_normal = get_in_vector(b, ports->normal, 0.0f, 1.0f, 0.0f);
+    const nmo_engine_reflection_params_t params = eng_visuals_state(engine)->callbacks->reflection(&handle);
+    int32_t plane_flag = params.group;
+    eng_vector_t local_normal = {params.normal.x, params.normal.y, params.normal.z};
     eng_vector_t eye = viewpoint_in(engine, index);
     if (eye.x * local_normal.x + eye.y * local_normal.y + eye.z * local_normal.z < 0.0f) {
         return;
@@ -199,7 +198,7 @@ static void planar_reflection_draw(nmo_engine_t *engine, nmo_object_id_t plane, 
         reflect.m[3][i] = 2.0f * dp * nv[i];
     }
     nmo_engine_stencil_t saved = (*eng_render_stencil(engine));
-    bool masked = get_local_int(b, ports->masked, 1) != 0;
+    bool masked = params.masked;
     if (masked) {
         int32_t bit = eng_render_first_free_stencil_bit(engine);
         nmo_engine_stencil_t *stencil = eng_render_stencil(engine);
@@ -372,24 +371,22 @@ static void planar_shadow_cast(nmo_engine_t *engine, int32_t plane, int32_t enti
 static void planar_shadow_draw(nmo_engine_t *engine, nmo_object_id_t plane_id, int32_t node, bool transparent)
 {
     nmo_engine_block_t handle = {engine, node};
-    blk_t *b = &handle;
-    const nmo_engine_planar_shadow_ports_t *ports = &eng_visuals_state(engine)->ports.planar_shadow;
     int32_t plane = eng_entity_index(engine, plane_id);
     if (plane < 0) {
         return;
     }
-    bool masked = get_local_int(b, ports->masked, 1) != 0;
+    const nmo_engine_planar_shadow_params_t params = eng_visuals_state(engine)->callbacks->planar_shadow(&handle);
+    bool masked = params.masked;
     nmo_engine_stencil_t saved = (*eng_render_stencil(engine)); /* the Cleaner's */
     bool was = (eng_entity_at(engine, plane)->entity_flags & CK_3DENTITY_RESERVED0) != 0;
     eng_entity_at(engine, plane)->entity_flags &= ~(uint32_t)CK_3DENTITY_RESERVED0;
-    int32_t plane_flag = get_in_int(b, ports->group, 1);
-    nmo_object_id_t light_id = nmo_engine_block_get_input_object(b, ports->light);
+    int32_t plane_flag = params.group;
+    nmo_object_id_t light_id = params.light;
     int32_t light = eng_entity_index(engine, light_id);
     const nmo_light_state_t *desc = light >= 0 ? eng_light(engine, light_id) : NULL;
-    float color_in[4] = {0.0f, 0.0f, 0.0f, 1.0f};
-    nmo_engine_block_get_input_value(b, ports->color, color_in, sizeof(color_in));
-    uint32_t color = vxcolor_to_color(color_in);
-    eng_vector_t local_normal = get_in_vector(b, ports->normal, 0.0f, 1.0f, 0.0f);
+    const nmo_color_t c = {params.color[0], params.color[1], params.color[2], params.color[3]};
+    uint32_t color = nmo_color_to_argb32_truncated(&c);
+    eng_vector_t local_normal = {params.normal.x, params.normal.y, params.normal.z};
     eng_vector_t eye = viewpoint_in(engine, plane);
     if (light >= 0 && eye.x * local_normal.x + eye.y * local_normal.y + eye.z * local_normal.z >= 0.0f) {
         bool directional = desc != NULL && desc->light_data.type == VX_LIGHTDIREC;

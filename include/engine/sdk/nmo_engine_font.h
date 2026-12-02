@@ -62,11 +62,21 @@ NMO_API bool nmo_engine_font_get_properties(const nmo_engine_t *engine, int32_t 
 NMO_API bool nmo_engine_font_set_properties(nmo_engine_t *engine, int32_t font,
     const nmo_engine_font_properties_t *props);
 
-typedef struct nmo_engine_text_ports {
-    int font, string, alignment, margins, offset, indent, material, flags_local;
-    int extents_output, lines_output;
-    uint32_t modern_alignment_version;
-} nmo_engine_text_ports_t;
+/**
+ * Block parameter callbacks for queued 2D text rendering.
+ * The table pointer must remain valid for the engine and checkpoint lifetime
+ * (typically a static const table).
+ */
+typedef struct nmo_engine_text_callbacks {
+    int32_t (*read_font)(nmo_engine_block_t *block);
+    const char *(*read_string)(nmo_engine_block_t *block);
+    int32_t (*read_alignment)(nmo_engine_block_t *block);
+    void (*read_layout)(nmo_engine_block_t *block, float margins[4], float offset[2],
+                        float indent[2], int32_t *flags);
+    nmo_object_id_t (*read_material)(nmo_engine_block_t *block);
+    bool (*modern_alignment)(nmo_engine_block_t *block);
+    void (*write_metrics)(nmo_engine_block_t *block, const nmo_rect_t *extents, int32_t lines);
+} nmo_engine_text_callbacks_t;
 
 /**
  * Queue this frame's text. A snapshot captures the font, string, alignment
@@ -74,7 +84,7 @@ typedef struct nmo_engine_text_ports {
  * run once per rendered entity.
  */
 NMO_API void nmo_engine_block_queue_text(nmo_engine_block_t *block, nmo_object_id_t entity,
-    const nmo_engine_text_ports_t *ports, bool snapshot);
+    const nmo_engine_text_callbacks_t *callbacks, bool snapshot);
 
 typedef struct nmo_engine_sprite_text_style {
     float width, height;
