@@ -39,9 +39,10 @@ bool eng_curve_insert_point(nmo_engine_t *engine, nmo_object_id_t curve, nmo_obj
 /* The curve a point is on: the first live curve listing it, else the one it names; 0 for none */
 nmo_object_id_t eng_curve_of_point(nmo_engine_t *engine, nmo_object_id_t point);
 
-/* CK2dCurve::GetLength and GetPos on a 2D curve parameter value (curve.c); false for no curve */
+/* CK2dCurve::GetLength and GetPos on a 2D curve parameter value (curve2d.c); false for no curve */
 bool eng_curve2d_length(const void *curve, size_t size, float *out_length);
-bool eng_curve2d_pos(const void *curve, size_t size, float step, float out[2]);
+bool eng_curve2d_pos(nmo_allocator_t *scratch, const void *curve, size_t size, float step,
+                     float out[2]);
 
 /* The module's manager, which src/engine/modules.c adds to every engine */
 extern const eng_manager_desc_t eng_curves_desc;

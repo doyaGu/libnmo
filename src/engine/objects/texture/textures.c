@@ -133,10 +133,11 @@ static uint8_t *eng_decode_slot(nmo_engine_t *engine, const nmo_bitmap_slots_t *
                            ? state->slot_filenames[index]
                            : NULL;
     size_t size = 0;
-    unsigned char *file = name != NULL && name[0] != '\0' ? eng_read_path_file(engine, name, 0, &size) : NULL;
+    unsigned char *file =
+        name != NULL && name[0] != '\0' ? eng_read_path_file(engine, engine->host_allocator, name, 0, &size) : NULL;
     uint8_t *pixels =
         file != NULL ? nmo_stbi_load_from_memory(arena, file, (int)size, w, h, ch, 4) : NULL;
-    free(file);
+    eng_storage_free(engine->host_allocator, file);
     if (pixels != NULL) {
         *ch = 4;
     }
@@ -221,7 +222,7 @@ static void eng_slot_image(nmo_engine_t *engine, const nmo_bitmap_slots_t *state
         h = surface->height;
         image->rgba = eng_rgba_copy(engine, surface->rgba, w, h, 4);
     } else {
-        nmo_arena_t *arena = nmo_arena_create(NULL, 1u << 16);
+        nmo_arena_t *arena = nmo_arena_create(engine->host_allocator, 1u << 16);
         uint8_t *pixels = arena != NULL ? eng_decode_slot(engine, state, slots, slot, arena, &w, &h, &ch)
                                         : NULL;
         image->rgba = eng_rgba_copy(engine, pixels, w, h, ch);
@@ -349,7 +350,8 @@ eng_surface_t *eng_texture_surface(nmo_engine_t *engine, eng_texture_t *texture,
         return surface != NULL && surface->rgba != NULL ? surface : NULL;
     }
     nmo_bitmap_slots_t bitmap;
-    nmo_arena_t *arena = eng_bitmap_view(engine, texture->id, &bitmap) ? nmo_arena_create(NULL, 1u << 16) : NULL;
+    nmo_arena_t *arena =
+        eng_bitmap_view(engine, texture->id, &bitmap) ? nmo_arena_create(engine->host_allocator, 1u << 16) : NULL;
     int w = 0, h = 0, ch = 0;
     uint8_t *pixels = arena != NULL ? eng_decode_slot(engine, &bitmap, texture, slot, arena, &w, &h, &ch) : NULL;
     uint8_t *rgba = eng_rgba_copy(engine, pixels, w, h, ch);
@@ -554,15 +556,17 @@ static void eng_resize_line(const eng_resize_t *r, const uint32_t *src, uint32_t
     }
 }
 
-void eng_resize_image32(const uint32_t *src, int32_t w1, int32_t h1, uint32_t *dst, int32_t w2, int32_t h2)
+void eng_resize_image32(nmo_allocator_t *allocator, const uint32_t *src, int32_t w1, int32_t h1,
+                        uint32_t *dst, int32_t w2, int32_t h2)
 {
-    if (src == NULL || dst == NULL || w1 <= 0 || h1 <= 0 || w2 <= 0 || h2 <= 0) {
+    if (allocator == NULL || src == NULL || dst == NULL || w1 <= 0 || h1 <= 0 || w2 <= 0 || h2 <= 0) {
         return;
     }
     eng_resize_t r = {w1, w2, h1, (uint32_t)((w1 << 16) / w2), (uint32_t)((w2 << 16) / w1),
                       (uint32_t)((h2 << 16) / h1)};
     uint32_t hr1 = (uint32_t)((h1 << 16) / h2);
-    uint32_t *line = (uint32_t *)malloc(((size_t)w1 + 1u) * sizeof(uint32_t));
+    uint32_t *line = (uint32_t *)eng_storage_alloc(
+        allocator, ((size_t)w1 + 1u) * sizeof(uint32_t));
     if (line == NULL) {
         return;
     }
@@ -613,7 +617,7 @@ void eng_resize_image32(const uint32_t *src, int32_t w1, int32_t h1, uint32_t *d
             eng_resize_line(&r, &src[(size_t)(h1 - 1) * (size_t)w1], &dst[(size_t)y * (size_t)w2]);
         }
     }
-    free(line);
+    eng_storage_free(allocator, line);
 }
 
 bool eng_texture_resize(nmo_engine_t *engine, eng_texture_t *texture, int32_t width, int32_t height)
@@ -634,8 +638,8 @@ bool eng_texture_resize(nmo_engine_t *engine, eng_texture_t *texture, int32_t wi
             return false;
         }
         if (surface != NULL) {
-            eng_resize_image32((const uint32_t *)surface->rgba, surface->width, surface->height,
-                               (uint32_t *)rgba, width, height);
+            eng_resize_image32(engine->host_allocator, (const uint32_t *)surface->rgba, surface->width,
+                               surface->height, (uint32_t *)rgba, width, height);
             eng_storage_free(engine->world_allocator, surface->rgba);
         } else {
             for (size_t i = 0; i < count; i++) {
@@ -677,7 +681,7 @@ static const eng_texture_t *eng_texture_known(const nmo_engine_t *engine, nmo_ob
 static uint8_t *eng_decode_user_level(nmo_engine_t *engine, const nmo_texture_state_t *state, int32_t level, int32_t *w, int32_t *h)
 {
     const nmo_texture_raw_slot_t *rs = &state->user_mipmaps[level - 1];
-    nmo_arena_t *arena = nmo_arena_create(NULL, 1u << 16);
+    nmo_arena_t *arena = nmo_arena_create(engine->host_allocator, 1u << 16);
     uint8_t *pixels = NULL;
     int channels = 0;
     if (arena == NULL || (rs->compression & 0xFu) != 0 || rs->width <= 0 || rs->height <= 0 ||

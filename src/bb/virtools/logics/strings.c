@@ -10,6 +10,7 @@
 #include "../../block_util.h"
 #include "logics.h"
 #include "engine/sdk/nmo_engine_files.h"
+#include "engine/sdk/nmo_engine_manager_sdk.h"
 
 #include "type/nmo_type_guids.h"
 
@@ -84,6 +85,7 @@ static int bb_create_string(nmo_engine_block_t *b)
         }
     }
 
+    nmo_allocator_t *host = nmo_engine_host_allocator(nmo_engine_block_engine(b));
     size_t length = 0, capacity = 1;
     char *joined = (char *)calloc(1, capacity);
     int count = nmo_engine_block_input_parameter_count(b);
@@ -99,7 +101,7 @@ static int bb_create_string(nmo_engine_block_t *b)
             if (grown == NULL) {
                 free(joined);
                 joined = NULL;
-                free(element);
+                nmo_free(host, element);
                 break;
             }
             joined = grown;
@@ -112,7 +114,7 @@ static int bb_create_string(nmo_engine_block_t *b)
             strcpy(joined + length, element);
             length += strlen(element);
         }
-        free(element);
+        nmo_free(host, element);
     }
     if (joined == NULL) {
         return NMO_ENGINE_BR_GENERICERROR;
@@ -242,7 +244,7 @@ static int bb_load_string(nmo_engine_block_t *b)
     bb_activate_output(b, opened ? 0 : 1);
     if (text != NULL) {
         nmo_engine_block_set_output_text(b, 0, text);
-        free(text);
+        nmo_free(nmo_engine_host_allocator(engine), text);
     }
     return NMO_ENGINE_BR_OK;
 }

@@ -52,9 +52,10 @@ static bool visibility_group_listed(const nmo_object_id_t *groups, size_t count,
     return false;
 }
 
-static bool push_visibility_group(nmo_object_id_t *inline_groups, size_t inline_cap,
-                                  nmo_object_id_t **heap_groups, size_t *heap_cap,
-                                  nmo_object_id_t **groups, size_t *count, nmo_object_id_t id)
+static bool push_visibility_group(nmo_allocator_t *scratch, nmo_object_id_t *inline_groups,
+                                  size_t inline_cap, nmo_object_id_t **heap_groups,
+                                  size_t *heap_cap, nmo_object_id_t **groups, size_t *count,
+                                  nmo_object_id_t id)
 {
     if (*count < inline_cap && *heap_groups == NULL) {
         (*groups)[(*count)++] = id;
@@ -62,7 +63,8 @@ static bool push_visibility_group(nmo_object_id_t *inline_groups, size_t inline_
     }
     if (*heap_groups == NULL) {
         size_t next_cap = inline_cap * 2u;
-        nmo_object_id_t *grown = (nmo_object_id_t *)malloc(next_cap * sizeof(nmo_object_id_t));
+        nmo_object_id_t *grown = (nmo_object_id_t *)nmo_realloc_copy(
+            scratch, NULL, 0u, next_cap * sizeof(nmo_object_id_t), 0u);
         if (grown == NULL) {
             return false;
         }
@@ -75,8 +77,9 @@ static bool push_visibility_group(nmo_object_id_t *inline_groups, size_t inline_
             return false;
         }
         size_t next_cap = *heap_cap * 2u;
-        nmo_object_id_t *grown =
-            (nmo_object_id_t *)realloc(*heap_groups, next_cap * sizeof(nmo_object_id_t));
+        nmo_object_id_t *grown = (nmo_object_id_t *)nmo_realloc_copy(
+            scratch, *heap_groups, *heap_cap * sizeof(nmo_object_id_t),
+            next_cap * sizeof(nmo_object_id_t), 0u);
         if (grown == NULL) {
             return false;
         }
@@ -146,7 +149,8 @@ bool eng_show(nmo_engine_t *engine, nmo_object_id_t id, int32_t show)
                 ok = false;
                 goto cleanup;
             }
-            if (!push_visibility_group(inline_groups, sizeof(inline_groups) / sizeof(inline_groups[0]),
+            if (!push_visibility_group(engine->host_allocator, inline_groups,
+                                       sizeof(inline_groups) / sizeof(inline_groups[0]),
                                        &heap_groups, &heap_cap, &groups, &group_count, member)) {
                 ok = false;
                 goto cleanup;
@@ -173,7 +177,7 @@ bool eng_show(nmo_engine_t *engine, nmo_object_id_t id, int32_t show)
 
 cleanup:
     eng_map_release(&seen_groups);
-    free(heap_groups);
+    eng_storage_free(engine->host_allocator, heap_groups);
     return ok;
 }
 

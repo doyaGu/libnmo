@@ -66,6 +66,8 @@ typedef struct nmo_world_desc {
     /** The classes and their state structs. Borrowed: it must outlive the world, and every
         checkpoint image of it. */
     const nmo_type_registry_t *types;
+    /** Optional allocator for transient scratch buffers (defaults to nmo_allocator_default()). */
+    nmo_allocator_t *scratch_allocator;
 } nmo_world_desc_t;
 
 /** A world that keeps its objects itself, all of them in `desc->allocator`. */

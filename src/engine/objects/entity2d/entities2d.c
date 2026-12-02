@@ -120,7 +120,7 @@ size_t eng_2d_children(const nmo_engine_t *engine, nmo_object_id_t parent, nmo_o
         if (eng_2d(engine, ids[i]) != NULL && eng_2d_parent(engine, ids[i]) == parent) ids[kept++] = ids[i];
     }
     if (kept == 0) {
-        free(ids);
+        eng_storage_free(engine->host_allocator, ids);
         return 0;
     }
     *out = ids;
@@ -204,7 +204,7 @@ static void entity_2d_pre_delete(nmo_engine_t *engine, nmo_object_id_t id)
     nmo_object_id_t *children = NULL;
     size_t count = eng_2d_children(engine, id, &children);
     for (size_t i = 0; i < count; i++) eng_2d_set_parent(engine, children[i], parent);
-    free(children);
+    eng_storage_free(engine->host_allocator, children);
 }
 
 /* RCK2dEntity::GetHomogeneousRelativeRect: the parent's rect, or the render context's */
@@ -284,7 +284,7 @@ static void eng_2d_set_rect_at(nmo_engine_t *engine, nmo_object_id_t id, nmo_rec
         }
         eng_2d_set_rect_at(engine, children[i], next, false);
     }
-    free(children);
+    eng_storage_free(engine->host_allocator, children);
 }
 
 bool eng_2d_set_rect(nmo_engine_t *engine, nmo_object_id_t id, nmo_rect_t rect, bool keep_children)
@@ -391,7 +391,7 @@ static void eng_2d_hierarchy_background(nmo_engine_t *engine, nmo_object_id_t id
     nmo_object_id_t *children = NULL;
     size_t count = eng_2d_children(engine, id, &children);
     for (size_t i = 0; i < count; i++) eng_2d_hierarchy_background(engine, children[i], back, depth + 1);
-    free(children);
+    eng_storage_free(engine->host_allocator, children);
 }
 
 bool eng_2d_set_background(nmo_engine_t *engine, nmo_object_id_t id, bool back)
@@ -456,10 +456,15 @@ static bool collect_nodes(const nmo_engine_t *engine, render_nodes_t *out)
     nmo_object_id_t *ids = NULL;
     size_t count = nmo_world_collect(engine->world,
         &(nmo_world_query_desc_t){.class_id = NMO_CID_2DENTITY, .derived = true}, &ids);
-    if (count == 0) return true;
-    out->data = malloc(count * sizeof(*out->data));
+    if (count == 0) {
+        eng_storage_free(engine->host_allocator, ids);
+        return true;
+    }
+    out->data = count <= SIZE_MAX / sizeof(*out->data)
+        ? eng_storage_alloc(engine->host_allocator, count * sizeof(*out->data))
+        : NULL;
     if (out->data == NULL) {
-        free(ids);
+        eng_storage_free(engine->host_allocator, ids);
         return false;
     }
     for (size_t i = 0; i < count; i++) {
@@ -468,7 +473,7 @@ static bool collect_nodes(const nmo_engine_t *engine, render_nodes_t *out)
         out->data[out->count++] = (render_node_t){ids[i], eng_2d_parent(engine, ids[i]), state->z_order,
                                                   state->flags};
     }
-    free(ids);
+    eng_storage_free(engine->host_allocator, ids);
     return true;
 }
 
@@ -482,11 +487,13 @@ static int node_compare(const render_node_t *a, const render_node_t *b)
 
 /* The children of a 2D entity (or of a root, for 0), by Z order, as indices into the nodes, in a
    list the caller frees */
-static size_t *node_children(const render_nodes_t *nodes, nmo_object_id_t parent, bool background,
-                             size_t *out_count)
+static size_t *node_children(nmo_allocator_t *storage, const render_nodes_t *nodes,
+                             nmo_object_id_t parent, bool background, size_t *out_count)
 {
     *out_count = 0;
-    size_t *children = nodes->count > 0 ? malloc(nodes->count * sizeof(*children)) : NULL;
+    size_t *children = nodes->count > 0 && nodes->count <= SIZE_MAX / sizeof(*children)
+        ? eng_storage_alloc(storage, nodes->count * sizeof(*children))
+        : NULL;
     for (size_t i = 0; children != NULL && i < nodes->count; i++) {
         const render_node_t *node = &nodes->data[i];
         if (node->parent != parent ||
@@ -603,9 +610,9 @@ static void eng_render_2d(nmo_engine_t *engine, const render_nodes_t *nodes, siz
     }
     bool visible = (flags & OBJECT_VISIBLE) != 0 && eng_in_scene(engine, id);
     size_t child_count = 0;
-    size_t *children = node_children(nodes, id, false, &child_count);
+    size_t *children = node_children(engine->host_allocator, nodes, id, false, &child_count);
     if (!visible && child_count == 0) {
-        free(children);
+        eng_storage_free(engine->host_allocator, children);
         return;
     }
     /* A CKSprite draws its own bitmap (RCKSprite::Draw), its material unused */
@@ -667,7 +674,7 @@ static void eng_render_2d(nmo_engine_t *engine, const render_nodes_t *nodes, siz
             eng_render_2d(engine, nodes, children[i], width, height);
         }
     }
-    free(children);
+    eng_storage_free(engine->host_allocator, children);
     if (visible) {
         /* the post render callbacks */
         eng_render_args_t args = {NULL, width, height, id, false};
@@ -686,7 +693,7 @@ void eng_render_2d_entity(nmo_engine_t *engine, nmo_object_id_t id, float width,
             break;
         }
     }
-    free(nodes.data);
+    eng_storage_free(engine->host_allocator, nodes.data);
 }
 
 void eng_render_2d_root(nmo_engine_t *engine, bool background, float width, float height)
@@ -694,12 +701,12 @@ void eng_render_2d_root(nmo_engine_t *engine, bool background, float width, floa
     render_nodes_t nodes;
     if (!collect_nodes(engine, &nodes)) return;
     size_t count = 0;
-    size_t *roots = node_children(&nodes, 0, background, &count);
+    size_t *roots = node_children(engine->host_allocator, &nodes, 0, background, &count);
     for (size_t i = 0; i < count; i++) {
         eng_render_2d(engine, &nodes, roots[i], width, height);
     }
-    free(roots);
-    free(nodes.data);
+    eng_storage_free(engine->host_allocator, roots);
+    eng_storage_free(engine->host_allocator, nodes.data);
 }
 
 /* A 2D entity's run time members in a saved object state */
@@ -754,7 +761,7 @@ static void entity_2d_prepare_dependencies(nmo_engine_t *engine, eng_copy_prepar
         nmo_object_id_t *children = NULL;
         size_t count = eng_2d_children(engine, id, &children);
         for (size_t i = 0; i < count; i++) eng_copy_prepare_object(prepare, children[i]);
-        free(children);
+        eng_storage_free(engine->host_allocator, children);
     }
 }
 

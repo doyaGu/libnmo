@@ -252,7 +252,7 @@ static nmo_status_t textures_loaded(nmo_engine_t *engine, void *manager_state, c
         }
         nmo_sprite_state_t *written = nmo_world_get_mut(engine->world, ids[i], NMO_CID_SPRITE);
         if (written == NULL) {
-            free(ids);
+            eng_storage_free(engine->host_allocator, ids);
             return NMO_ERR_NOMEM;
         }
         written->has_transparency = has_transparency;
@@ -261,7 +261,7 @@ static nmo_status_t textures_loaded(nmo_engine_t *engine, void *manager_state, c
         written->has_slot = has_slot;
         written->current_slot = slot;
     }
-    free(ids);
+    eng_storage_free(engine->host_allocator, ids);
     nmo_world_query_desc_t textures = eng_range_query(engine, range, NMO_CID_TEXTURE, false);
     count = nmo_world_collect(engine->world, &textures, &ids);
     for (size_t i = 0; i < count; i++) {
@@ -271,13 +271,13 @@ static nmo_status_t textures_loaded(nmo_engine_t *engine, void *manager_state, c
         }
         nmo_texture_state_t *written = nmo_world_get_mut(engine->world, ids[i], NMO_CID_TEXTURE);
         if (written == NULL) {
-            free(ids);
+            eng_storage_free(engine->host_allocator, ids);
             return NMO_ERR_NOMEM;
         }
         written->mipmap_level = 0xFF;
         nmo_texture_state_settings_changed(written);
     }
-    free(ids);
+    eng_storage_free(engine->host_allocator, ids);
     return NMO_OK;
 }
 
@@ -310,11 +310,11 @@ int32_t eng_movie_frame_count(nmo_engine_t *engine, const char *name)
 bool eng_texture_load(nmo_engine_t *engine, eng_texture_t *texture, const char *name, int32_t slot)
 {
     size_t size = 0;
-    unsigned char *data = slot >= 0 ? eng_read_path_file(engine, name, 0, &size) : NULL;
+    unsigned char *data = slot >= 0 ? eng_read_path_file(engine, engine->host_allocator, name, 0, &size) : NULL;
     if (data == NULL) {
         return false;
     }
-    free(data);
+    eng_storage_free(engine->host_allocator, data);
     char *copy = eng_storage_strdup(engine->world_allocator, name);
     while (copy != NULL && texture->files.count <= (size_t)slot) {
         char **item = NULL;

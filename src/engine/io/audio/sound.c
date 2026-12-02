@@ -190,35 +190,34 @@ bool eng_wave_cache_retain(eng_wave_cache_t *cache)
     return true;
 }
 
-static void *wave_heap_alloc(void *user_data, size_t size, size_t alignment)
+static eng_wave_cache_t *wave_cache_create(void)
 {
-    (void)user_data;
-    (void)alignment;
-    return size ? malloc(size) : NULL;
+    size_t bytes = 0;
+    nmo_allocator_t alloc = nmo_allocator_heap_counting(&bytes);
+    eng_wave_cache_t *cache =
+        (eng_wave_cache_t *)eng_storage_calloc(&alloc, 1u, sizeof(*cache));
+    if (cache == NULL) {
+        return NULL;
+    }
+    cache->references = 1;
+    cache->bytes = bytes;
+    cache->allocator = nmo_allocator_heap_counting(&cache->bytes);
+    return cache;
 }
-
-static void wave_heap_free(void *user_data, void *ptr)
-{
-    (void)user_data;
-    free(ptr);
-}
-
-static const nmo_allocator_t wave_heap_allocator = {
-    .alloc = wave_heap_alloc,
-    .free = wave_heap_free,
-};
 
 void eng_wave_cache_release(eng_wave_cache_t *cache)
 {
     while (cache && --cache->references == 0) {
         eng_wave_cache_t *parent = cache->parent;
+        nmo_allocator_t alloc = cache->allocator;
+        alloc.user_data = NULL;
         eng_wave_t *entries = NMO_ARRAY_DATA(eng_wave_t, &cache->entries);
         for (size_t i = 0; i < cache->entries.count; ++i) {
-            free(entries[i].name);
-            free(entries[i].data);
+            nmo_free(&alloc, entries[i].name);
+            nmo_free(&alloc, entries[i].data);
         }
         nmo_array_dispose(&cache->entries);
-        free(cache);
+        nmo_free(&alloc, cache);
         cache = parent;
     }
 }
@@ -471,9 +470,8 @@ nmo_status_t eng_register_sound_lifecycle(nmo_engine_t *engine)
     };
     eng_audio_t *audio = eng_audio_state(engine);
     if (audio == NULL) return NMO_ERR_INVALID_STATE;
-    audio->waves = calloc(1, sizeof(*audio->waves));
+    audio->waves = wave_cache_create();
     if (audio->waves == NULL) return NMO_ERR_NOMEM;
-    audio->waves->references = 1;
     return eng_add_manager(engine, &sound_manager, NULL);
 }
 
@@ -740,7 +738,9 @@ const nmo_engine_voice_t *nmo_engine_voices_with_tones(nmo_engine_t *engine, siz
 unsigned char *nmo_engine_read_sound_file(nmo_engine_t *engine, const char *name,
                                           size_t *out_size)
 {
-    return engine != NULL && name != NULL ? eng_read_path_file(engine, name, 2, out_size) : NULL;
+    return engine != NULL && name != NULL
+               ? eng_read_path_file(engine, engine->host_allocator, name, 2, out_size)
+               : NULL;
 }
 
 bool nmo_engine_sound_is_playing(const nmo_engine_t *engine, nmo_object_id_t sound_id)
@@ -870,7 +870,8 @@ float eng_wave_length(nmo_engine_t *engine, const char *name)
 }
 
 /* The format and data chunks of a RIFF WAVE file read whole */
-static bool eng_wave_parse(const unsigned char *bytes, size_t size, eng_wave_t *wave)
+static bool eng_wave_parse(nmo_allocator_t *allocator, const unsigned char *bytes, size_t size,
+                           eng_wave_t *wave)
 {
     if (size < 12 || memcmp(bytes, "RIFF", 4) != 0 || memcmp(bytes + 8, "WAVE", 4) != 0) {
         return false;
@@ -890,7 +891,7 @@ static bool eng_wave_parse(const unsigned char *bytes, size_t size, eng_wave_t *
             has_format = true;
         } else if (memcmp(bytes + at, "data", 4) == 0) {
             wave->size = chunk < left ? chunk : left;
-            wave->data = (uint8_t *)malloc(wave->size > 0 ? wave->size : 1u);
+            wave->data = (uint8_t *)eng_storage_alloc(allocator, wave->size > 0 ? wave->size : 1u);
             if (wave->data == NULL) {
                 return false;
             }
@@ -923,11 +924,11 @@ const eng_wave_t *eng_wave(nmo_engine_t *engine, const char *name)
      * cannot invalidate wave or mutate the COW cache mid-populate. */
     eng_wave_t parsed = {0};
     size_t size = 0;
-    unsigned char *bytes = nmo_engine_read_sound_file(engine, name, &size);
-    parsed.valid = bytes != NULL && eng_wave_parse(bytes, size, &parsed);
-    free(bytes);
+    unsigned char *bytes = eng_read_path_file(engine, engine->host_allocator, name, 2, &size);
+    parsed.valid = bytes != NULL && eng_wave_parse(engine->host_allocator, bytes, size, &parsed);
+    eng_storage_free(engine->host_allocator, bytes);
     if (!parsed.valid) {
-        free(parsed.data);
+        eng_storage_free(engine->host_allocator, parsed.data);
         parsed.data = NULL;
         parsed.size = 0;
     }
@@ -937,27 +938,38 @@ const eng_wave_t *eng_wave(nmo_engine_t *engine, const char *name)
         for (size_t i = 0; i < layer->entries.count; ++i) {
             const eng_wave_t *existing = &NMO_ARRAY_DATA(eng_wave_t, &layer->entries)[i];
             if (strcmp(existing->name, name) == 0) {
-                free(parsed.data);
+                eng_storage_free(engine->host_allocator, parsed.data);
                 return existing->valid ? existing : NULL;
             }
         }
     }
 
     if (cache->references > 1) {
-        eng_wave_cache_t *child = calloc(1, sizeof(*child));
+        eng_wave_cache_t *child = wave_cache_create();
         if (!child) {
-            free(parsed.data);
+            eng_storage_free(engine->host_allocator, parsed.data);
             return NULL;
         }
-        child->references = 1;
         child->parent = cache; /* transfer the world's reference */
         audio->waves = cache = child;
     }
+    uint8_t *pcm = NULL;
+    if (parsed.valid) {
+        size_t alloc_size = parsed.size > 0 ? parsed.size : 1u;
+        pcm = (uint8_t *)eng_storage_alloc(&cache->allocator, alloc_size);
+        if (pcm == NULL) {
+            eng_storage_free(engine->host_allocator, parsed.data);
+            return NULL;
+        }
+        memcpy(pcm, parsed.data, parsed.size);
+        eng_storage_free(engine->host_allocator, parsed.data);
+        parsed.data = pcm;
+    }
     eng_wave_t *wave = NULL;
-    char *copy = nmo_text_copy(name, strlen(name));
-    if (copy == NULL || !NMO_ARRAY_PUSH(&cache->entries, &wave_heap_allocator, wave)) {
-        free(copy);
-        free(parsed.data);
+    char *copy = nmo_strdup(&cache->allocator, name);
+    if (copy == NULL || !NMO_ARRAY_PUSH(&cache->entries, &cache->allocator, wave)) {
+        nmo_free(&cache->allocator, copy);
+        nmo_free(&cache->allocator, pcm);
         return NULL;
     }
     *wave = parsed;
@@ -1030,13 +1042,7 @@ static void sounds_shared_stats(const void *data, const void *root, nmo_engine_c
 {
     size_t bytes = 0;
     for (const eng_wave_cache_t *cache = data; cache && cache != root; cache = cache->parent) {
-        bytes += nmo_platform_heap_bytes(cache, sizeof(*cache));
-        bytes += nmo_platform_heap_bytes(cache->entries.data, cache->entries.capacity * sizeof(eng_wave_t));
-        for (size_t i = 0; i < cache->entries.count; ++i) {
-            const eng_wave_t *wave = &NMO_ARRAY_DATA(eng_wave_t, &cache->entries)[i];
-            bytes += nmo_platform_heap_bytes(wave->name, strlen(wave->name) + 1);
-            bytes += nmo_platform_heap_bytes(wave->data, wave->size);
-        }
+        bytes += cache->bytes;
     }
     stats->wave_bytes += bytes;
 }

@@ -6,6 +6,7 @@
 
 #include "world.h"
 
+#include "core/nmo_allocator_util.h"
 #include "type/nmo_reflection.h"
 #include "type/nmo_type_query.h"
 #include "type/nmo_type_system.h"
@@ -26,6 +27,9 @@ nmo_status_t nmo_world_create(const nmo_world_desc_t *desc, nmo_world_t **out)
     }
     const nmo_type_registry_t *types = desc->types;
     nmo_allocator_t *allocator = desc->allocator;
+    nmo_allocator_t default_scratch = nmo_allocator_default();
+    nmo_allocator_t *tmp_alloc =
+        desc->scratch_allocator != NULL ? desc->scratch_allocator : &default_scratch;
     size_t type_count = types->types.count;
     uint32_t max_cid = 0;
     for (size_t i = 0; i < type_count; i++) {
@@ -35,18 +39,22 @@ nmo_status_t nmo_world_create(const nmo_world_desc_t *desc, nmo_world_t **out)
         }
     }
     uint32_t class_limit = max_cid + 1u;
-    bool *seen_layer = calloc(class_limit, sizeof(bool));
-    nmo_class_id_t *layers = type_count != 0 ? malloc(type_count * sizeof(*layers)) : NULL;
-    uint32_t *row_of = calloc(class_limit, sizeof(uint32_t));
-    uint16_t *tmp_row = malloc((size_t)class_limit * sizeof(uint16_t));
-    uint16_t *scratch = malloc((type_count + 1u) * (size_t)class_limit * sizeof(uint16_t));
+    bool *seen_layer = nmo_alloc_zeroed_array(tmp_alloc, class_limit, sizeof(bool), _Alignof(bool));
+    nmo_class_id_t *layers = type_count != 0
+        ? nmo_alloc(tmp_alloc, type_count * sizeof(*layers), _Alignof(nmo_class_id_t)) : NULL;
+    uint32_t *row_of =
+        nmo_alloc_zeroed_array(tmp_alloc, class_limit, sizeof(uint32_t), _Alignof(uint32_t));
+    uint16_t *tmp_row =
+        nmo_alloc(tmp_alloc, (size_t)class_limit * sizeof(uint16_t), _Alignof(uint16_t));
+    uint16_t *scratch = nmo_alloc(
+        tmp_alloc, (type_count + 1u) * (size_t)class_limit * sizeof(uint16_t), _Alignof(uint16_t));
     if (seen_layer == NULL || (type_count != 0 && layers == NULL) || row_of == NULL ||
         tmp_row == NULL || scratch == NULL) {
-        free(seen_layer);
-        free(layers);
-        free(row_of);
-        free(tmp_row);
-        free(scratch);
+        nmo_free(tmp_alloc, seen_layer);
+        nmo_free(tmp_alloc, layers);
+        nmo_free(tmp_alloc, row_of);
+        nmo_free(tmp_alloc, tmp_row);
+        nmo_free(tmp_alloc, scratch);
         return NMO_ERR_NOMEM;
     }
     size_t layer_count = 0;
@@ -99,11 +107,11 @@ nmo_status_t nmo_world_create(const nmo_world_desc_t *desc, nmo_world_t **out)
         nmo_alloc(allocator, (size_t)class_limit * sizeof(uint32_t), _Alignof(uint32_t));
     uint16_t *world_rows = nmo_alloc(allocator, row_count * row_bytes, _Alignof(uint16_t));
     if (world == NULL || world_row_of == NULL || world_rows == NULL) {
-        free(seen_layer);
-        free(layers);
-        free(row_of);
-        free(tmp_row);
-        free(scratch);
+        nmo_free(tmp_alloc, seen_layer);
+        nmo_free(tmp_alloc, layers);
+        nmo_free(tmp_alloc, row_of);
+        nmo_free(tmp_alloc, tmp_row);
+        nmo_free(tmp_alloc, scratch);
         nmo_free(allocator, world);
         nmo_free(allocator, world_row_of);
         nmo_free(allocator, world_rows);
@@ -111,18 +119,23 @@ nmo_status_t nmo_world_create(const nmo_world_desc_t *desc, nmo_world_t **out)
     }
     memcpy(world_row_of, row_of, (size_t)class_limit * sizeof(uint32_t));
     memcpy(world_rows, scratch, row_count * row_bytes);
-    free(seen_layer);
-    free(layers);
-    free(row_of);
-    free(tmp_row);
-    free(scratch);
+    nmo_free(tmp_alloc, seen_layer);
+    nmo_free(tmp_alloc, layers);
+    nmo_free(tmp_alloc, row_of);
+    nmo_free(tmp_alloc, tmp_row);
+    nmo_free(tmp_alloc, scratch);
     *world = (nmo_world_t){
         .types = types,
         .allocator = allocator,
+        .scratch_storage = default_scratch,
+        .scratch_allocator = desc->scratch_allocator,
         .class_limit = class_limit,
         .row_of = world_row_of,
         .rows = world_rows,
     };
+    if (world->scratch_allocator == NULL) {
+        world->scratch_allocator = &world->scratch_storage;
+    }
     nmo_status_t status = nmo_world_storage_open(world);
     if (status != NMO_OK) {
         nmo_world_destroy(world);
@@ -455,6 +468,8 @@ size_t nmo_world_collect(const nmo_world_t *world, const nmo_world_query_desc_t 
                          nmo_object_id_t **out_ids)
 {
     *out_ids = NULL;
+    if (world == NULL) return 0;
+    nmo_allocator_t *scratch = world->scratch_allocator;
     size_t count = 0, capacity = 0;
     nmo_object_id_t *ids = NULL;
     nmo_world_iter_t it;
@@ -463,9 +478,10 @@ size_t nmo_world_collect(const nmo_world_t *world, const nmo_world_query_desc_t 
         if (count + it.count > capacity) {
             size_t grown = capacity ? capacity * 2 : 16;
             while (grown < count + it.count) grown *= 2;
-            nmo_object_id_t *bigger = realloc(ids, grown * sizeof(*ids));
+            nmo_object_id_t *bigger = nmo_realloc_copy(
+                scratch, ids, capacity * sizeof(*ids), grown * sizeof(*ids), _Alignof(nmo_object_id_t));
             if (bigger == NULL) {
-                free(ids);
+                nmo_free(scratch, ids);
                 return 0;
             }
             ids = bigger;

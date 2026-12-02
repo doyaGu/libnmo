@@ -680,7 +680,7 @@ TEST(engine_transition, generated_warps_and_their_channels_follow_dynamic_charac
         ASSERT_TRUE(live[i] != generated);
         if (live[i] == kept) found_kept = true;
     }
-    free(live);
+    nmo_free(f.engine->host_allocator, live);
     ASSERT_TRUE(found_kept);
     fixture_end(&f);
 }

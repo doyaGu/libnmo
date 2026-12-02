@@ -309,7 +309,7 @@ static void grids_sync(nmo_engine_t *engine)
             add_layer(engine, ids[i]);
         }
     }
-    free(ids);
+    nmo_free(engine->host_allocator, ids);
     ids = NULL;
     of_class.class_id = NMO_CID_GRID;
     count = nmo_world_collect(engine->world, &of_class, &ids);
@@ -318,7 +318,7 @@ static void grids_sync(nmo_engine_t *engine)
             add_grid(engine, ids[i]);
         }
     }
-    free(ids);
+    nmo_free(engine->host_allocator, ids);
     if (grids->layer_cid != 0) {
         nmo_world_iter_t it;
         nmo_world_query_begin(engine->world,

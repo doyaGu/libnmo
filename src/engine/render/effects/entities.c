@@ -128,7 +128,7 @@ static void make_transparent_hierarchy(nmo_engine_t *engine, nmo_object_id_t id,
         for (size_t i = 0; i < count; i++) {
             make_transparent_hierarchy(engine, children[i], source, dest, alpha, depth + 1);
         }
-        free(children);
+        eng_storage_free(engine->host_allocator, children);
     }
     make_transparent(engine, id, source, dest, alpha);
 }

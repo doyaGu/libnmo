@@ -150,7 +150,7 @@ static void eng_material_texgen(const nmo_engine_t *engine, nmo_object_id_t id,
     if (value->mode != CKPARAM_MODE_SUBCHUNK || value->subchunk == NULL) {
         return;
     }
-    nmo_arena_t *arena = nmo_arena_create(NULL, 4096u);
+    nmo_arena_t *arena = nmo_arena_create(engine->host_allocator, 4096u);
     nmo_chunk_t *saved = arena != NULL ? nmo_chunk_clone(value->subchunk, arena) : NULL;
     int32_t count = 0;
     if (saved != NULL && nmo_chunk_start_read(saved) == NMO_OK &&

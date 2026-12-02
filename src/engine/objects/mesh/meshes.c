@@ -29,7 +29,7 @@
 #define VXCHANNEL_NOTLIT 0x01000000u
 
 /*
- * C-heap view cache for nmo_engine_mesh() read-only queries (outside runtime_region).
+ * Host-allocator view cache for nmo_engine_mesh() read-only queries (outside runtime_region).
  * Keeps derived normals and resolved channel arrays off nmo_world / runtime_region.
  */
 typedef struct eng_mesh_view_entry {
@@ -51,7 +51,7 @@ typedef struct eng_mesh_view_cache {
 typedef struct eng_meshes {
     nmo_component_id_t handle_cid;
     uint32_t version; /* the last version a changed mesh took */
-    eng_mesh_view_cache_t *views; /* C-heap read-only view cache, outside runtime_region */
+    eng_mesh_view_cache_t *views; /* Host-allocator read-only view cache, outside runtime_region */
 } eng_meshes_t;
 
 static inline eng_meshes_t *meshes_state(const nmo_engine_t *engine)
@@ -59,7 +59,8 @@ static inline eng_meshes_t *meshes_state(const nmo_engine_t *engine)
     return (eng_meshes_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_MESHES);
 }
 
-static eng_mesh_view_entry_t *mesh_view_find_or_add(eng_mesh_view_cache_t *cache,
+static eng_mesh_view_entry_t *mesh_view_find_or_add(nmo_allocator_t *allocator,
+                                                    eng_mesh_view_cache_t *cache,
                                                     nmo_object_id_t mesh)
 {
     if (cache == NULL) {
@@ -75,8 +76,9 @@ static eng_mesh_view_entry_t *mesh_view_find_or_add(eng_mesh_view_cache_t *cache
         if (new_cap < cache->capacity || new_cap > SIZE_MAX / sizeof(eng_mesh_view_entry_t)) {
             return NULL;
         }
-        eng_mesh_view_entry_t *grown = (eng_mesh_view_entry_t *)realloc(
-            cache->entries, new_cap * sizeof(eng_mesh_view_entry_t));
+        eng_mesh_view_entry_t *grown = (eng_mesh_view_entry_t *)nmo_realloc_copy(
+            allocator, cache->entries, cache->capacity * sizeof(eng_mesh_view_entry_t),
+            new_cap * sizeof(eng_mesh_view_entry_t), _Alignof(eng_mesh_view_entry_t));
         if (grown == NULL) {
             return NULL;
         }
@@ -89,7 +91,8 @@ static eng_mesh_view_entry_t *mesh_view_find_or_add(eng_mesh_view_cache_t *cache
     return entry;
 }
 
-static const nmo_vertex_t *mesh_view_derived_vertices(eng_mesh_view_entry_t *entry,
+static const nmo_vertex_t *mesh_view_derived_vertices(nmo_allocator_t *allocator,
+                                                      eng_mesh_view_entry_t *entry,
                                                       const nmo_mesh_state_t *state)
 {
     if (entry == NULL || state->vertex_count == 0 || state->vertices == NULL) {
@@ -99,8 +102,9 @@ static const nmo_vertex_t *mesh_view_derived_vertices(eng_mesh_view_entry_t *ent
         if ((size_t)state->vertex_count > SIZE_MAX / sizeof(nmo_vertex_t)) {
             return state->vertices;
         }
-        nmo_vertex_t *buf = (nmo_vertex_t *)realloc(
-            entry->vertices, (size_t)state->vertex_count * sizeof(nmo_vertex_t));
+        nmo_vertex_t *buf = (nmo_vertex_t *)nmo_realloc_copy(
+            allocator, entry->vertices, (size_t)entry->vertex_capacity * sizeof(nmo_vertex_t),
+            (size_t)state->vertex_count * sizeof(nmo_vertex_t), _Alignof(nmo_vertex_t));
         if (buf == NULL) {
             return state->vertices;
         }
@@ -109,8 +113,9 @@ static const nmo_vertex_t *mesh_view_derived_vertices(eng_mesh_view_entry_t *ent
     }
     if (entry->normal_capacity < state->vertex_count) {
         if ((size_t)state->vertex_count <= SIZE_MAX / sizeof(nmo_vector_t)) {
-            nmo_vector_t *nbuf = (nmo_vector_t *)realloc(
-                entry->normals, (size_t)state->vertex_count * sizeof(nmo_vector_t));
+            nmo_vector_t *nbuf = (nmo_vector_t *)nmo_realloc_copy(
+                allocator, entry->normals, (size_t)entry->normal_capacity * sizeof(nmo_vector_t),
+                (size_t)state->vertex_count * sizeof(nmo_vector_t), _Alignof(nmo_vector_t));
             if (nbuf != NULL) {
                 entry->normals = nbuf;
                 entry->normal_capacity = state->vertex_count;
@@ -145,8 +150,10 @@ static const nmo_engine_channel_t *mesh_view_channels(const nmo_engine_t *engine
             *out_count = 0;
             return NULL;
         }
-        nmo_engine_channel_t *buf = (nmo_engine_channel_t *)realloc(
-            entry->channels, (size_t)count * sizeof(nmo_engine_channel_t));
+        nmo_engine_channel_t *buf = (nmo_engine_channel_t *)nmo_realloc_copy(
+            engine->host_allocator, entry->channels,
+            (size_t)entry->channel_capacity * sizeof(nmo_engine_channel_t),
+            (size_t)count * sizeof(nmo_engine_channel_t), _Alignof(nmo_engine_channel_t));
         if (buf == NULL) {
             *out_count = 0;
             return NULL;
@@ -244,15 +251,16 @@ static eng_mesh_handle_t *eng_make_mesh_handle(nmo_engine_t *engine, nmo_object_
     }
     state = eng_mesh_state(engine, mesh);
     size_t count = state->vertex_count;
-    nmo_vector_t *normals = nmo_mesh_normals_are_derived(state)
-                                ? (nmo_vector_t *)malloc(count * sizeof(nmo_vector_t))
+    nmo_vector_t *normals = nmo_mesh_normals_are_derived(state) && count <= SIZE_MAX / sizeof(nmo_vector_t)
+                                ? (nmo_vector_t *)eng_storage_alloc(engine->host_allocator,
+                                                                    count * sizeof(nmo_vector_t))
                                 : NULL;
     if (normals != NULL && nmo_mesh_build_vertex_normals(state, normals) == NMO_OK) {
         for (size_t v = 0; v < count; v++) {
             vertices[v].normal = normals[v];
         }
     }
-    free(normals);
+    eng_storage_free(engine->host_allocator, normals);
     copy->storage = engine->world_allocator;
     copy->mesh = mesh;
     copy->vertices = vertices;
@@ -460,12 +468,12 @@ bool nmo_engine_mesh(const nmo_engine_t *engine, nmo_object_id_t mesh, nmo_engin
     bool need_channels = state->material_channel_count > 0 && state->material_channels != NULL;
     const eng_meshes_t *meshes = meshes_state(engine);
     eng_mesh_view_entry_t *view = (need_normals || need_channels) && meshes != NULL
-        ? mesh_view_find_or_add(meshes->views, mesh)
+        ? mesh_view_find_or_add(engine->host_allocator, meshes->views, mesh)
         : NULL;
 
     memset(out, 0, sizeof(*out));
     out->vertex_count = (int32_t)state->vertex_count;
-    out->vertices = need_normals ? mesh_view_derived_vertices(view, state) : state->vertices;
+    out->vertices = need_normals ? mesh_view_derived_vertices(engine->host_allocator, view, state) : state->vertices;
     out->colors = state->vertex_colors;
     out->speculars = state->vertex_specular;
     out->version = copy != NULL ? copy->version : 0;
@@ -526,18 +534,20 @@ bool eng_mesh_set_flags(nmo_engine_t *engine, nmo_object_id_t mesh, uint32_t set
 }
 
 /* The vertex normals from the faces (CKMesh::BuildNormals' vertex part) */
-static void eng_mesh_build_vertex_normals(const nmo_mesh_state_t *state, eng_mesh_handle_t *copy)
+static void eng_mesh_build_vertex_normals(nmo_allocator_t *storage, const nmo_mesh_state_t *state,
+                                          eng_mesh_handle_t *copy)
 {
     uint32_t count = state->vertex_count;
     nmo_mesh_state_t moved = *state;
     moved.vertices = copy->vertices;
-    nmo_vector_t *normals = count > 0 ? (nmo_vector_t *)malloc(count * sizeof(nmo_vector_t)) : NULL;
+    nmo_vector_t *normals =
+        count > 0 ? (nmo_vector_t *)eng_storage_calloc(storage, count, sizeof(nmo_vector_t)) : NULL;
     if (normals != NULL && nmo_mesh_build_vertex_normals(&moved, normals) == NMO_OK) {
         for (uint32_t v = 0; v < count; v++) {
             copy->vertices[v].normal = normals[v];
         }
     }
-    free(normals);
+    eng_storage_free(storage, normals);
 }
 
 void eng_mesh_build_face_normals(nmo_engine_t *engine, eng_mesh_handle_t *copy)
@@ -593,7 +603,7 @@ void eng_mesh_reset_vertices(nmo_engine_t *engine, eng_mesh_handle_t *copy)
     }
     memcpy(copy->vertices, file->vertices, count * sizeof(nmo_vertex_t));
     if (nmo_mesh_normals_are_derived(file)) {
-        eng_mesh_build_vertex_normals(state, copy);
+        eng_mesh_build_vertex_normals(engine->host_allocator, state, copy);
     }
     /* colors the world took from the file or made go back to the file's */
     if (state->vertex_colors != NULL && state->vertex_colors != file->vertex_colors) {
@@ -652,7 +662,9 @@ bool eng_mesh_remap_vertices(nmo_engine_t *engine, nmo_object_id_t mesh, const i
     /* the channels' UVs, made first so nothing changes on failure */
     bool ok = true;
     nmo_vector2_t **file_uvs = state->material_channel_count > 0
-        ? (nmo_vector2_t **)calloc(state->material_channel_count, sizeof(nmo_vector2_t *)) : NULL;
+        ? (nmo_vector2_t **)eng_storage_calloc(engine->host_allocator,
+                                               state->material_channel_count, sizeof(nmo_vector2_t *))
+        : NULL;
     ok = ok && (state->material_channel_count == 0 || file_uvs != NULL);
     for (uint32_t c = 0; ok && c < state->material_channel_count; c++) {
         if (state->material_channels[c].uv_coords != NULL) {
@@ -661,7 +673,7 @@ bool eng_mesh_remap_vertices(nmo_engine_t *engine, nmo_object_id_t mesh, const i
         }
     }
     if (!ok) {
-        free(file_uvs);
+        eng_storage_free(engine->host_allocator, file_uvs);
         return false;
     }
     for (size_t i = 0; i < n; i++) {
@@ -688,7 +700,7 @@ bool eng_mesh_remap_vertices(nmo_engine_t *engine, nmo_object_id_t mesh, const i
             state->material_channels[c].uv_count = (uint32_t)n;
         }
     }
-    free(file_uvs);
+    eng_storage_free(engine->host_allocator, file_uvs);
     state->vertices = vertices;
     state->vertex_colors = colors;
     state->vertex_specular = speculars;
@@ -798,11 +810,14 @@ bool eng_mesh_dissociate_faces(nmo_engine_t *engine, nmo_object_id_t mesh)
     }
     uint32_t old = state->vertex_count;
     size_t most = corners + 2u * (size_t)state->line_count;
-    int32_t *sources = (int32_t *)malloc(most * sizeof(int32_t));
-    int32_t *first = old > 0 ? (int32_t *)malloc(old * sizeof(int32_t)) : NULL;
+    int32_t *sources = most <= SIZE_MAX / sizeof(int32_t)
+        ? (int32_t *)eng_storage_alloc(engine->host_allocator, most * sizeof(int32_t))
+        : NULL;
+    int32_t *first =
+        old > 0 ? (int32_t *)eng_storage_calloc(engine->host_allocator, old, sizeof(int32_t)) : NULL;
     if (sources == NULL || (old > 0 && first == NULL)) {
-        free(sources);
-        free(first);
+        eng_storage_free(engine->host_allocator, sources);
+        eng_storage_free(engine->host_allocator, first);
         return false;
     }
     for (uint32_t v = 0; v < old; v++) {
@@ -824,8 +839,8 @@ bool eng_mesh_dissociate_faces(nmo_engine_t *engine, nmo_object_id_t mesh)
             continue;
         }
         if (count == 0x10000u) {
-            free(sources);
-            free(first);
+            eng_storage_free(engine->host_allocator, sources);
+            eng_storage_free(engine->host_allocator, first);
             return true;
         }
         first[from] = (int32_t)count;
@@ -843,8 +858,8 @@ bool eng_mesh_dissociate_faces(nmo_engine_t *engine, nmo_object_id_t mesh)
         }
         changed->has_progressive_mesh = false; /* DestroyPM */
     }
-    free(sources);
-    free(first);
+    eng_storage_free(engine->host_allocator, sources);
+    eng_storage_free(engine->host_allocator, first);
     return ok;
 }
 
@@ -919,7 +934,7 @@ void eng_mesh_vertices_moved(nmo_engine_t *engine, eng_mesh_handle_t *copy, bool
         return;
     }
     if (rebuild_normals) {
-        eng_mesh_build_vertex_normals(state, copy);
+        eng_mesh_build_vertex_normals(engine->host_allocator, state, copy);
         eng_mesh_build_face_normals(engine, copy);
     }
     double sum[3] = {0.0, 0.0, 0.0};
@@ -1296,22 +1311,22 @@ static void meshes_init(nmo_engine_t *engine, void *manager_state)
         .hooks = {.remove = mesh_handle_remove},
     };
     (void)nmo_world_register_component(engine->world, &desc, &meshes->handle_cid);
-    meshes->views = (eng_mesh_view_cache_t *)calloc(1, sizeof(eng_mesh_view_cache_t));
+    meshes->views = (eng_mesh_view_cache_t *)eng_storage_calloc(engine->host_allocator, 1,
+                                                                 sizeof(eng_mesh_view_cache_t));
 }
 
 static void free_meshes(nmo_engine_t *engine, void *manager_state)
 {
-    (void)engine;
     eng_meshes_t *meshes = (eng_meshes_t *)manager_state;
     if (meshes == NULL) return;
     if (meshes->views != NULL) {
         for (size_t i = 0; i < meshes->views->count; i++) {
-            free(meshes->views->entries[i].vertices);
-            free(meshes->views->entries[i].normals);
-            free(meshes->views->entries[i].channels);
+            eng_storage_free(engine->host_allocator, meshes->views->entries[i].vertices);
+            eng_storage_free(engine->host_allocator, meshes->views->entries[i].normals);
+            eng_storage_free(engine->host_allocator, meshes->views->entries[i].channels);
         }
-        free(meshes->views->entries);
-        free(meshes->views);
+        eng_storage_free(engine->host_allocator, meshes->views->entries);
+        eng_storage_free(engine->host_allocator, meshes->views);
         meshes->views = NULL;
     }
 }

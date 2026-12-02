@@ -185,13 +185,13 @@ static bool set_cell_from_parameter(nmo_engine_block_t *b, nmo_object_id_t array
         /* The size query uses the stored value, and the subsequent read requests an update. */
         char *text = eng_param_text(engine, source);
         if (text != NULL) {
-            free(text);
+            eng_storage_free(b->engine->host_allocator, text);
             eng_param_update(engine, source);
             text = eng_param_text(engine, source);
         }
         cell.text = text;
         nmo_engine_array_set_cell(engine, array, row, column, &cell);
-        free(text);
+        eng_storage_free(b->engine->host_allocator, text);
         break;
     }
     case CKARRAYTYPE_PARAMETER: {

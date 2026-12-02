@@ -341,14 +341,15 @@ size_t eng_objects_of_class(nmo_engine_t *engine, uint32_t class_id, nmo_object_
             nmo_object_id_t *made = NULL;
             size_t n = world_module_objects(engine, module, class_id, &made);
             for (size_t i = 0; i < n; i++) {
-                if (!nmo_storage_reserve(NULL, (void **)&ids, &capacity, count + 1u, sizeof(*ids))) {
-                    free(made);
-                    free(ids);
+                if (!eng_storage_reserve(engine->host_allocator, (void **)&ids, &capacity, count + 1u,
+                                         sizeof(*ids))) {
+                    eng_storage_free(engine->host_allocator, made);
+                    eng_storage_free(engine->host_allocator, ids);
                     return 0;
                 }
                 ids[count++] = made[i];
             }
-            free(made);
+            eng_storage_free(engine->host_allocator, made);
             continue;
         }
         size_t total = module->repo != NULL ? nmo_object_repository_get_count(module->repo) : 0u;
@@ -364,8 +365,9 @@ size_t eng_objects_of_class(nmo_engine_t *engine, uint32_t class_id, nmo_object_
             if (!nmo_world_has(engine->world, id)) {
                 continue;
             }
-            if (!nmo_storage_reserve(NULL, (void **)&ids, &capacity, count + 1u, sizeof(*ids))) {
-                free(ids);
+            if (!eng_storage_reserve(engine->host_allocator, (void **)&ids, &capacity, count + 1u,
+                                     sizeof(*ids))) {
+                eng_storage_free(engine->host_allocator, ids);
                 return 0;
             }
             ids[count++] = id;
@@ -431,7 +433,11 @@ static void beobject_remove(void *user, nmo_world_t *world, nmo_object_id_t id, 
 
 nmo_status_t eng_world_open(nmo_engine_t *engine)
 {
-    nmo_world_desc_t desc = {.allocator = engine->world_allocator, .types = engine->types};
+    nmo_world_desc_t desc = {
+        .allocator = engine->world_allocator,
+        .types = engine->types,
+        .scratch_allocator = engine->host_allocator,
+    };
     nmo_status_t status = nmo_world_create(&desc, &engine->world);
     if (status == NMO_OK) {
         status = nmo_world_storage_leave_states(engine->world, graph_classes,
@@ -820,7 +826,7 @@ static const eng_module_t *module_loaded(const nmo_engine_t *engine, int32_t fil
                                         sizeof(*module->loaded));
         if (kept && count != 0) memcpy(module->loaded, ids, count * sizeof(*ids));
         module->loaded_count = kept ? (int32_t)count : 0;
-        free(ids);
+        eng_storage_free(engine->host_allocator, ids);
         return kept ? module : NULL;
     }
     size_t total = nmo_object_repository_get_count(module->repo);
@@ -929,7 +935,7 @@ size_t nmo_engine_label(const nmo_engine_t *engine, nmo_object_id_t id, char *bu
     }
     /* The document's label ends in its ID: give the engine's instead */
     size_t length = nmo_script_model_label(module->model, local, NULL, 0);
-    char *label = (char *)malloc(length + 1u);
+    char *label = (char *)eng_storage_alloc(engine->host_allocator, length + 1u);
     if (label == NULL) {
         return 0u;
     }
@@ -939,7 +945,7 @@ size_t nmo_engine_label(const nmo_engine_t *engine, nmo_object_id_t id, char *bu
         *hash = '\0';
     }
     int written = snprintf(buffer, buffer_size, "%s#%u", label, (unsigned)id);
-    free(label);
+    eng_storage_free(engine->host_allocator, label);
     return written > 0 ? (size_t)written : 0u;
 }
 

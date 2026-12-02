@@ -44,7 +44,7 @@ NMO_API bool nmo_engine_grid_find_value(nmo_engine_t *engine, int32_t layer, int
 NMO_API void nmo_engine_grid_fill_entity(nmo_engine_t *engine, nmo_object_id_t entity, int32_t solid_layer,
                                          int32_t outline_layer, int32_t value, bool bounds_only);
 
-/** Copy the grid IDs in scene order, including inactive grids. Free the result with free(). */
+/** Copy the grid IDs in scene order, including inactive grids. Free with nmo_free(nmo_engine_host_allocator(engine), ...). */
 NMO_API size_t nmo_engine_grid_scene_ids(nmo_engine_t *engine, nmo_object_id_t **ids);
 
 typedef struct nmo_engine_grid_slide_settings {

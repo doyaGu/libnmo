@@ -668,7 +668,7 @@ nmo_status_t eng_qop_get_current_level(nmo_engine_t *engine, eng_param_t *src1,
     nmo_world_query_desc_t of_class = {.class_id = NMO_CID_LEVEL};
     size_t count = nmo_world_collect(engine->world, &of_class, &ids);
     nmo_object_id_t level = count > 0 ? ids[0] : 0;
-    free(ids);
+    nmo_free(engine->host_allocator, ids);
     return level != 0 ? write_u32(engine, out, level) : NMO_OK;
 }
 

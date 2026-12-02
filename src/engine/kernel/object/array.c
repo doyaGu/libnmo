@@ -735,7 +735,7 @@ size_t nmo_engine_array_cell_text(nmo_engine_t *engine, nmo_object_id_t id,
     size_t required = text != NULL ? strlen(text) + (shortcut ? 3u : 1u) : 0;
     if (text != NULL && buffer != NULL && size != 0)
         snprintf(buffer, size, shortcut ? "(%s)" : "%s", text);
-    free(owned);
+    eng_storage_free(engine->host_allocator, owned);
     return required;
 }
 
@@ -858,10 +858,10 @@ nmo_status_t nmo_engine_array_insert_column(nmo_engine_t *engine, nmo_object_id_
     uint32_t count = array->column_count + 1u;
     uint32_t at = column < 0 ? array->column_count : (uint32_t)column;
     eng_column_t *columns = eng_storage_calloc(array->storage, count, sizeof(eng_column_t));
-    int32_t *map = (int32_t *)malloc(count * sizeof(int32_t));
+    int32_t *map = (int32_t *)eng_storage_alloc(engine->host_allocator, count * sizeof(int32_t));
     if (columns == NULL || map == NULL) {
         eng_storage_free(array->storage, columns);
-        free(map);
+        eng_storage_free(engine->host_allocator, map);
         return NMO_ERR_NOMEM;
     }
     for (uint32_t c = 0; c < count; c++) {
@@ -876,7 +876,7 @@ nmo_status_t nmo_engine_array_insert_column(nmo_engine_t *engine, nmo_object_id_
         }
     }
     bool ok = eng_array_relayout(engine, array, columns, count, map, -1);
-    free(map);
+    eng_storage_free(engine->host_allocator, map);
     if (!ok) {
         eng_storage_free(array->storage, columns);
         return NMO_ERR_NOMEM;
@@ -1158,10 +1158,11 @@ nmo_status_t nmo_engine_array_remove_column(nmo_engine_t *engine, nmo_object_id_
     }
     uint32_t count = array->column_count - 1u;
     eng_column_t *columns = count > 0 ? eng_storage_calloc(array->storage, count, sizeof(eng_column_t)) : NULL;
-    int32_t *map = count > 0 ? (int32_t *)malloc(count * sizeof(int32_t)) : NULL;
+    int32_t *map =
+        count > 0 ? (int32_t *)eng_storage_alloc(engine->host_allocator, count * sizeof(int32_t)) : NULL;
     if (count > 0 && (columns == NULL || map == NULL)) {
         eng_storage_free(array->storage, columns);
-        free(map);
+        eng_storage_free(engine->host_allocator, map);
         return NMO_ERR_NOMEM;
     }
     for (uint32_t c = 0; c < count; c++) {
@@ -1171,7 +1172,7 @@ nmo_status_t nmo_engine_array_remove_column(nmo_engine_t *engine, nmo_object_id_
     }
     char *removed_name = array->columns[column].name;
     bool ok = eng_array_relayout(engine, array, columns, count, map, column);
-    free(map);
+    eng_storage_free(engine->host_allocator, map);
     if (!ok) {
         eng_storage_free(array->storage, columns);
         return NMO_ERR_NOMEM;

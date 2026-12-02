@@ -12,6 +12,7 @@
 #include "logics.h"
 #include "engine/sdk/nmo_engine_array.h"
 #include "engine/sdk/nmo_engine_files.h"
+#include "engine/sdk/nmo_engine_manager_sdk.h"
 
 #include "object/nmo_object_enum_defs.h"
 #include "type/nmo_type_guids.h"
@@ -762,7 +763,7 @@ static int bb_array_load(nmo_engine_block_t *b)
         return NMO_ENGINE_BR_OK;
     }
     nmo_engine_array_load_elements(engine, array, (const char *)text, size, append, column);
-    free(text);
+    nmo_free(nmo_engine_host_allocator(engine), text);
     bb_activate_output(b, 0);
     return NMO_ENGINE_BR_OK;
 }

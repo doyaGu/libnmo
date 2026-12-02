@@ -6,9 +6,11 @@
 #include "core/nmo_allocator.h"
 #include "core/nmo_utils.h"
 
+#include <stdarg.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -123,6 +125,35 @@ static inline char *nmo_storage_strdup(nmo_allocator_t *storage, const char *tex
 {
     if (text == NULL) return NULL;
     return storage ? nmo_strdup(storage, text) : nmo_text_copy(text, strlen(text));
+}
+
+static inline char *nmo_alloc_vprintf(nmo_allocator_t *allocator, const char *fmt, va_list ap)
+{
+    if (allocator == NULL || allocator->alloc == NULL || fmt == NULL) {
+        return NULL;
+    }
+    va_list measure;
+    va_copy(measure, ap);
+    int needed = vsnprintf(NULL, 0, fmt, measure);
+    va_end(measure);
+    if (needed < 0) {
+        return NULL;
+    }
+    size_t len = (size_t)needed;
+    char *buf = (char *)nmo_alloc(allocator, len + 1u, 1u);
+    if (buf != NULL) {
+        vsnprintf(buf, len + 1u, fmt, ap);
+    }
+    return buf;
+}
+
+static inline char *nmo_alloc_printf(nmo_allocator_t *allocator, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    char *buf = nmo_alloc_vprintf(allocator, fmt, ap);
+    va_end(ap);
+    return buf;
 }
 
 #ifdef __cplusplus

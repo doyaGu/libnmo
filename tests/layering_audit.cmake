@@ -508,37 +508,7 @@ endif()
 # C heap functions. Remaining unmigrated files are tracked
 # explicitly here so newly cleaned files stay clean and new raw C heap calls are rejected.
 set(engine_raw_heap_allowlist
-    src/engine/io/audio/midi.c
-    src/engine/io/audio/sound.c
-    src/engine/io/audio/sound_control.c
-    src/engine/io/media/bitmap_effects.c
-    src/engine/io/media/texture_files.c
-    src/engine/kernel/entity3d/curve_eval.c
-    src/engine/kernel/entity3d/entity_queries.c
-    src/engine/kernel/entity3d/group_queries.c
-    src/engine/kernel/graph/array_ports.c
-    src/engine/kernel/graph/block_ports.c
-    src/engine/kernel/graph/expression.c
-    src/engine/kernel/lifecycle/checkpoint.c
-    src/engine/kernel/lifecycle/scene_membership.c
-    src/engine/kernel/object/array.c
-    src/engine/kernel/object/array_ops.c
-    src/engine/kernel/object/attributes.c
-    src/engine/kernel/object/build.c
-    src/engine/kernel/object/curve2d.c
-    src/engine/kernel/object/files.c
-    src/engine/kernel/object/host.c
-    src/engine/kernel/object/module.c
-    src/engine/kernel/object/module_cache.c
-    src/engine/kernel/object/object_visibility.c
-    src/engine/kernel/object/param_text.c
-    src/engine/kernel/object/parameter_sources.c
-    src/engine/kernel/object/registry.c
-    src/engine/kernel/world/storage.c
-    src/engine/kernel/world/storage_query.c
-    src/engine/kernel/world/world.c
     src/engine/motion/animation/animation.c
-    src/engine/motion/animation/character.c
     src/engine/motion/animation/keys.c
     src/engine/motion/animation/morph.c
     src/engine/motion/animation/recording.c
@@ -550,14 +520,6 @@ set(engine_raw_heap_allowlist
     src/engine/motion/floor/character_floor.c
     src/engine/motion/floor/floor.c
     src/engine/motion/grid/layers.c
-    src/engine/motion/grid/storage.c
-    src/engine/objects/entity2d/entities2d.c
-    src/engine/objects/entity2d/entity2d_api.c
-    src/engine/objects/mesh/meshes.c
-    src/engine/objects/texture/movie.c
-    src/engine/objects/texture/texture_state.c
-    src/engine/objects/texture/textures.c
-    src/engine/render/effects/entities.c
     src/engine/render/effects/geometry.c
     src/engine/render/effects/marks.c
     src/engine/render/effects/overlays.c

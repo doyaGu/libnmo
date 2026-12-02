@@ -121,7 +121,9 @@ bool eng_collection_state_bytes(nmo_allocator_t *storage, const eng_module_t *mo
     size_t count = 0;
     bool file_ids = false;
     if (state->mode == CKPARAM_MODE_SUBCHUNK && state->subchunk != NULL) {
-        arena = nmo_arena_create(NULL, 4096);
+        nmo_allocator_t *arena_allocator =
+            storage != NULL ? storage : (module != NULL ? module->engine->host_allocator : NULL);
+        arena = nmo_arena_create(arena_allocator, 4096);
         nmo_chunk_t *chunk = arena != NULL ? nmo_chunk_clone(state->subchunk, arena) : NULL;
         if (chunk == NULL || nmo_chunk_start_read(chunk) != NMO_OK) goto failed;
         /* A custom non-file payload retains the IDs of the file that stored
@@ -441,7 +443,9 @@ static nmo_status_t eng_build_nodes(eng_builder_t *b)
         io->active = state != NULL && (state->old_flags & NMO_BEHAVIORIO_OLD_ACTIVE) != 0;
     }
     /* The engine index of each model link (a graph's links are built together) */
-    int32_t *link_index = link_count > 0 ? (int32_t *)malloc(link_count * sizeof(int32_t)) : NULL;
+    int32_t *link_index =
+        link_count > 0 ? (int32_t *)eng_storage_alloc(engine->host_allocator, link_count * sizeof(int32_t))
+                       : NULL;
     if (link_count > 0 && link_index == NULL) {
         return NMO_ERR_NOMEM;
     }
@@ -452,7 +456,7 @@ static nmo_status_t eng_build_nodes(eng_builder_t *b)
             continue;
         }
         if (!NMO_ARRAY_PUSH(&engine->links, engine->world_allocator, link)) {
-            free(link_index);
+            eng_storage_free(engine->host_allocator, link_index);
             return NMO_ERR_NOMEM;
         }
         link_index[i] = (int32_t)(engine->links.count - 1u);
@@ -586,7 +590,7 @@ static nmo_status_t eng_build_nodes(eng_builder_t *b)
         node->first_delayed = first_delayed;
         node->delayed_capacity = node->link_count;
     }
-    free(link_index);
+    eng_storage_free(engine->host_allocator, link_index);
     return status;
 }
 
@@ -620,7 +624,7 @@ static void eng_sort_children(nmo_engine_t *engine, size_t first_node)
 static nmo_status_t eng_build_io_links(const eng_builder_t *b)
 {
     nmo_engine_t *engine = b->engine;
-    eng_map_t links = {0};
+    eng_map_t links = {.allocator = engine->host_allocator};
     nmo_status_t status = NMO_OK;
     for (size_t i = b->link_base; i < engine->links.count; i++) {
         const eng_link_t *link = &NMO_ARRAY_DATA(eng_link_t, &engine->links)[i];
@@ -714,7 +718,8 @@ static nmo_status_t eng_build_objects(eng_builder_t *b)
 {
     nmo_engine_t *engine = b->engine;
     nmo_array_t views;
-    nmo_status_t status = nmo_array_init(&views, sizeof(nmo_behavior_script_view_t), 32, NULL);
+    nmo_status_t status =
+        nmo_array_init(&views, sizeof(nmo_behavior_script_view_t), 32, engine->host_allocator);
     if (status != NMO_OK) {
         return status;
     }

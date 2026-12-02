@@ -25,8 +25,9 @@
 
 enum { MODULE_CACHE_BUCKETS = 127 };
 
-static nmo_status_t read_and_hash_file_bytes(const char *path, uint8_t **out_bytes,
-                                             size_t *out_size, uint8_t digest[32])
+static nmo_status_t read_and_hash_file_bytes(nmo_allocator_t *scratch, const char *path,
+                                             uint8_t **out_bytes, size_t *out_size,
+                                             uint8_t digest[32])
 {
     *out_bytes = NULL;
     *out_size = 0;
@@ -46,7 +47,7 @@ static nmo_status_t read_and_hash_file_bytes(const char *path, uint8_t **out_byt
         }
     }
 
-    uint8_t *bytes = malloc(cap);
+    uint8_t *bytes = (uint8_t *)nmo_alloc(scratch, cap, 1u);
     if (!bytes) {
         fclose(fp);
         return NMO_ERR_NOMEM;
@@ -59,13 +60,13 @@ static nmo_status_t read_and_hash_file_bytes(const char *path, uint8_t **out_byt
         if (used == cap) {
             size_t next_cap = cap <= SIZE_MAX / 2u ? cap * 2u : SIZE_MAX;
             if (next_cap == cap) {
-                free(bytes);
+                nmo_free(scratch, bytes);
                 fclose(fp);
                 return NMO_ERR_NOMEM;
             }
-            uint8_t *grown = realloc(bytes, next_cap);
+            uint8_t *grown = (uint8_t *)nmo_realloc_copy(scratch, bytes, cap, next_cap, 1u);
             if (!grown) {
-                free(bytes);
+                nmo_free(scratch, bytes);
                 fclose(fp);
                 return NMO_ERR_NOMEM;
             }
@@ -81,7 +82,7 @@ static nmo_status_t read_and_hash_file_bytes(const char *path, uint8_t **out_byt
             bool err = ferror(fp) != 0;
             fclose(fp);
             if (err) {
-                free(bytes);
+                nmo_free(scratch, bytes);
                 return NMO_ERR_CANT_READ_FILE;
             }
             break;
@@ -90,7 +91,7 @@ static nmo_status_t read_and_hash_file_bytes(const char *path, uint8_t **out_byt
 
     nmo_sha256_final(&ctx, digest);
     if (used == 0) {
-        free(bytes);
+        nmo_free(scratch, bytes);
         bytes = NULL;
     }
     *out_bytes = bytes;
@@ -112,31 +113,35 @@ struct nmo_engine_module_cache {
  * Cache lifecycle and lookup
  * ============================================================================ */
 
-static void destroy_entry(eng_shared_module_t *entry)
+static void destroy_entry(nmo_engine_module_cache_t *cache, eng_shared_module_t *entry)
 {
     if (!entry) return;
     nmo_script_model_destroy(entry->model);
     if (entry->meta_arena) nmo_arena_destroy(entry->meta_arena);
     if (entry->document) nmo_document_release(entry->document);
-    free(entry);
+    nmo_free(&cache->allocator, entry);
 }
 
 nmo_engine_module_cache_t *nmo_engine_module_cache_create(nmo_context_t *context,
                                                           const nmo_engine_file_options_t *files)
 {
     if (!context) return NULL;
-    nmo_engine_module_cache_t *cache = calloc(1, sizeof(*cache));
+    size_t init_bytes = 0;
+    nmo_allocator_t boot = nmo_allocator_heap_counting(&init_bytes);
+    nmo_engine_module_cache_t *cache = (nmo_engine_module_cache_t *)nmo_alloc_zeroed_array(
+        &boot, 1u, sizeof(*cache), _Alignof(nmo_engine_module_cache_t));
     if (!cache) return NULL;
     if (!nmo_platform_mutex_init(&cache->mutex)) {
-        free(cache);
+        boot.user_data = NULL;
+        nmo_free(&boot, cache);
         return NULL;
     }
     nmo_context_retain(context);
     cache->context = context;
+    cache->bytes = init_bytes;
     cache->allocator = nmo_allocator_heap_counting(&cache->bytes);
     if (files != NULL) cache->files = *files;
     cache->refs = 1;
-    cache->bytes = nmo_platform_heap_bytes(cache, sizeof(*cache));
     return cache;
 }
 
@@ -161,13 +166,15 @@ void eng_module_cache_release(nmo_engine_module_cache_t *cache)
         eng_shared_module_t *entry = cache->buckets[i];
         while (entry) {
             eng_shared_module_t *next = entry->next;
-            destroy_entry(entry);
+            destroy_entry(cache, entry);
             entry = next;
         }
     }
     nmo_context_release(cache->context);
     nmo_platform_mutex_destroy(&cache->mutex);
-    free(cache);
+    nmo_allocator_t alloc = cache->allocator;
+    alloc.user_data = NULL;
+    nmo_free(&alloc, cache);
 }
 
 void nmo_engine_module_cache_destroy(nmo_engine_module_cache_t *cache)
@@ -203,13 +210,15 @@ static size_t digest_bucket(const uint8_t digest[32])
     return (size_t)(h % MODULE_CACHE_BUCKETS);
 }
 
-static nmo_status_t parse_behavior_budget(const nmo_document_t *document, bool *out_has, int32_t *out_budget)
+static nmo_status_t parse_behavior_budget(nmo_allocator_t *scratch_alloc,
+                                          const nmo_document_t *document, bool *out_has,
+                                          int32_t *out_budget)
 {
     *out_has = false;
     *out_budget = NMO_ENGINE_DEFAULT_MAX_ITERATIONS;
     const nmo_file_state_t *file = nmo_document_get_file_state(document);
     if (!file || !file->manager_data_count) return NMO_OK;
-    nmo_arena_t *scratch = nmo_arena_create(NULL, 4096u);
+    nmo_arena_t *scratch = nmo_arena_create(scratch_alloc, 4096u);
     if (!scratch) return NMO_ERR_NOMEM;
     nmo_status_t status = NMO_OK;
     for (uint32_t i = 0; i < file->manager_data_count; ++i) {
@@ -242,10 +251,11 @@ nmo_status_t eng_module_cache_load(nmo_engine_module_cache_t *cache, const char 
 {
     if (!cache || !path || !out_entry) return NMO_ERR_INVALID_ARGUMENT;
     *out_entry = NULL;
+    nmo_allocator_t *scratch = nmo_context_get_allocator(cache->context);
     uint8_t digest[32];
     uint8_t *bytes = NULL;
     size_t byte_size = 0;
-    nmo_status_t read_status = read_and_hash_file_bytes(path, &bytes, &byte_size, digest);
+    nmo_status_t read_status = read_and_hash_file_bytes(scratch, path, &bytes, &byte_size, digest);
     if (read_status != NMO_OK) {
         return read_status;
     }
@@ -256,7 +266,7 @@ nmo_status_t eng_module_cache_load(nmo_engine_module_cache_t *cache, const char 
         if (it->file_size == file_size && memcmp(it->digest, digest, sizeof(digest)) == 0) {
             *out_entry = it;
             nmo_platform_mutex_unlock(&cache->mutex);
-            free(bytes);
+            nmo_free(scratch, bytes);
             return NMO_OK;
         }
     }
@@ -267,13 +277,14 @@ nmo_status_t eng_module_cache_load(nmo_engine_module_cache_t *cache, const char 
     nmo_document_t *document = NULL;
     nmo_status_t load_status =
         nmo_document_load_memory_ex(cache->context, bytes, byte_size, &options, &desc, &document);
-    free(bytes);
+    nmo_free(scratch, bytes);
     if (load_status != NMO_OK) {
         nmo_platform_mutex_unlock(&cache->mutex);
         return load_status == NMO_ERR_NOMEM ? NMO_ERR_NOMEM : NMO_ERR_CANT_READ_FILE;
     }
 
-    eng_shared_module_t *entry = calloc(1, sizeof(*entry));
+    eng_shared_module_t *entry = (eng_shared_module_t *)nmo_alloc_zeroed_array(
+        &cache->allocator, 1u, sizeof(*entry), _Alignof(eng_shared_module_t));
     if (!entry) {
         nmo_document_release(document);
         nmo_platform_mutex_unlock(&cache->mutex);
@@ -284,7 +295,7 @@ nmo_status_t eng_module_cache_load(nmo_engine_module_cache_t *cache, const char 
     entry->document = document;
     entry->repo = (nmo_object_repository_t *)nmo_document_get_repository(document);
     if (!entry->repo) {
-        destroy_entry(entry);
+        destroy_entry(cache, entry);
         nmo_platform_mutex_unlock(&cache->mutex);
         return NMO_ERR_INVALID_STATE;
     }
@@ -315,16 +326,15 @@ nmo_status_t eng_module_cache_load(nmo_engine_module_cache_t *cache, const char 
         if (attr_st != NMO_OK && attr_st != NMO_ERR_NOT_FOUND) status = attr_st;
     }
     if (status == NMO_OK) {
-        status = parse_behavior_budget(document, &entry->has_behavior_budget,
+        status = parse_behavior_budget(scratch, document, &entry->has_behavior_budget,
                                        &entry->behavior_budget);
     }
     if (status != NMO_OK) {
-        destroy_entry(entry);
+        destroy_entry(cache, entry);
         nmo_platform_mutex_unlock(&cache->mutex);
         return status;
     }
 
-    cache->bytes += nmo_platform_heap_bytes(entry, sizeof(*entry));
     entry->next = cache->buckets[bucket];
     cache->buckets[bucket] = entry;
     *out_entry = entry;

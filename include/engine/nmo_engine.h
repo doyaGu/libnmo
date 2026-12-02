@@ -881,7 +881,7 @@ typedef struct nmo_engine_midi_voice {
 /** The midi sounds playing or paused, `*out_count` of them; valid until the next step. */
 NMO_API const nmo_engine_midi_voice_t *nmo_engine_midi_voices(nmo_engine_t *engine, size_t *out_count);
 
-/** The whole file a sound names, through the path manager's sound paths; free() it. */
+/** The whole file a sound names, through the path manager's sound paths; free with nmo_free(nmo_engine_get_allocator(engine), ...). */
 NMO_API unsigned char *nmo_engine_read_sound_file(nmo_engine_t *engine, const char *name,
                                                   size_t *out_size);
 /**

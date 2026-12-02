@@ -458,7 +458,7 @@ bool nmo_engine_block_rename_input_sources(nmo_engine_block_t *block, uint32_t c
     struct {
         eng_param_t *pin, *source;
         nmo_world_staged_name_t pin_name, source_name;
-    } *edits = calloc(count, sizeof(*edits));
+    } *edits = eng_storage_calloc(engine->host_allocator, count, sizeof(*edits));
     if (edits == NULL) return false;
 
     uint32_t i;
@@ -485,7 +485,7 @@ bool nmo_engine_block_rename_input_sources(nmo_engine_block_t *block, uint32_t c
             nmo_world_storage_abort_name(engine->world, &edits[i].source_name);
         }
     }
-    free(edits);
+    eng_storage_free(engine->host_allocator, edits);
     return complete;
 }
 

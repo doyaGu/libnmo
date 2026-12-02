@@ -326,14 +326,14 @@ bool tt_toolbox_load_motor_config(nmo_engine_t *runtime, const char *name)
     nmo_allocator_t *scratch = nmo_engine_host_allocator(runtime);
     char *text = data != NULL ? (char *)nmo_alloc(scratch, size + 1u, _Alignof(char)) : NULL;
     if (text == NULL) {
-        free(data);
+        nmo_free(scratch, data);
         return false;
     }
     if (size > 0) {
         memcpy(text, data, size);
     }
     text[size] = '\0';
-    free(data);
+    nmo_free(scratch, data);
     const char *p = text;
     float *volume[1] = {&tt->motor_volume};
     motor_scan(&p, "Volume:%f\n", volume);

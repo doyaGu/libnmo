@@ -407,8 +407,10 @@ static void drop_segment(const nmo_world_t *world, ws_storage_t *st, uint32_t in
 bool eng_ws_resize_rows(const nmo_world_t *world, ws_segment_t *segment, uint32_t capacity)
 {
     const ws_table_t *table = segment->table;
-    void **columns =
-        table->column_count != 0 ? calloc(table->column_count, sizeof(*columns)) : NULL;
+    void **columns = table->column_count != 0
+        ? nmo_alloc(world->scratch_allocator, table->column_count * sizeof(*columns), _Alignof(void *))
+        : NULL;
+    if (columns != NULL) memset(columns, 0, table->column_count * sizeof(*columns));
     nmo_object_id_t *ids = ws_alloc(world, sizeof(*ids) * capacity, _Alignof(nmo_object_id_t));
     ws_record_t *records = ws_alloc(world, sizeof(*records) * capacity, _Alignof(ws_record_t));
     size_t words = (capacity + 63u) / 64u;
@@ -426,7 +428,7 @@ bool eng_ws_resize_rows(const nmo_world_t *world, ws_segment_t *segment, uint32_
         ws_free(world, live);
         if (columns != NULL) {
             for (uint32_t c = 0; c < table->column_count; c++) ws_free(world, columns[c]);
-            free(columns);
+            nmo_free(world->scratch_allocator, columns);
         }
         return false;
     }
@@ -446,7 +448,7 @@ bool eng_ws_resize_rows(const nmo_world_t *world, ws_segment_t *segment, uint32_
         ws_free(world, segment->columns[c]);
         segment->columns[c] = columns[c];
     }
-    free(columns);
+    nmo_free(world->scratch_allocator, columns);
     segment->ids = ids;
     segment->records = records;
     segment->live = live;

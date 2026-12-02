@@ -144,7 +144,7 @@ static void show_hierarchy(nmo_engine_t *engine, nmo_object_id_t id, int32_t sho
     for (size_t i = 0; i < count; i++) {
         show_hierarchy(engine, children[i], show);
     }
-    free(children);
+    eng_storage_free(engine->host_allocator, children);
 }
 
 void nmo_engine_object_show_hierarchy(nmo_engine_t *engine, nmo_object_id_t object, bool visible)

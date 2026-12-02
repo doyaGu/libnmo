@@ -115,7 +115,8 @@ NMO_API void nmo_engine_mesh_set_progressive_option(nmo_engine_t *engine, nmo_ob
 
 typedef float (*nmo_engine_vertex_match_threshold_fn)(void *user);
 /** Sample at most `source_capacity` source vertices, then read the threshold and match owner vertices.
- * The returned byte buffer can be saved for nmo_engine_mesh_follow_vertices(). Free it with free(). */
+ * The returned byte buffer can be saved for nmo_engine_mesh_follow_vertices().
+ * Free with nmo_free(nmo_engine_host_allocator(engine), ...). */
 NMO_API void *nmo_engine_mesh_match_vertices(nmo_engine_t *engine, nmo_object_id_t owner,
                                              const nmo_object_id_t *objects, size_t count,
                                              size_t source_capacity,

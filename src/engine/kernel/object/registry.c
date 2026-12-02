@@ -12,40 +12,34 @@
 #include <string.h>
 
 /* Format into an exact-size temporary buffer. */
-static char *format_text(const char *format, ...)
+static char *format_text(nmo_allocator_t *allocator, const char *format, ...)
 {
     va_list args;
     va_start(args, format);
-    int length = vsnprintf(NULL, 0, format, args);
+    char *text = nmo_alloc_vprintf(allocator, format, args);
     va_end(args);
-    char *text = length >= 0 ? (char *)malloc((size_t)length + 1u) : NULL;
-    if (text != NULL) {
-        va_start(args, format);
-        vsnprintf(text, (size_t)length + 1u, format, args);
-        va_end(args);
-    }
     return text;
 }
 
 /* Preserve the decimal representations accepted by the registry readers. */
 void nmo_engine_registry_write_int(nmo_engine_t *engine, const char *key, const char *name, int32_t value)
 {
-    char *text = format_text("%d", (int)value);
-    if (text != NULL) {
+    char buf[64];
+    int length = snprintf(buf, sizeof(buf), "%d", (int)value);
+    if (length >= 0 && (size_t)length < sizeof(buf)) {
         nmo_engine_set_registry_root_value(engine, NMO_ENGINE_REGISTRY_CURRENT_USER,
-                                           key, name != NULL ? name : "", text);
+                                           key, name != NULL ? name : "", buf);
     }
-    free(text);
 }
 
 void nmo_engine_registry_write_float(nmo_engine_t *engine, const char *key, const char *name, float value)
 {
-    char *text = format_text("%.9g", (double)value);
-    if (text != NULL) {
+    char buf[64];
+    int length = snprintf(buf, sizeof(buf), "%.9g", (double)value);
+    if (length >= 0 && (size_t)length < sizeof(buf)) {
         eng_registry_set(engine, NMO_ENGINE_REGISTRY_CURRENT_USER,
-                         key, name != NULL ? name : "", text, true);
+                         key, name != NULL ? name : "", buf, true);
     }
-    free(text);
 }
 
 /* Array reads continue across misses, clearing scalars but preserving a missing BOOL. */
@@ -59,7 +53,7 @@ void nmo_engine_registry_read_array(nmo_engine_t *engine, const char *section,
     int32_t columns = nmo_engine_array_column_count(engine, array);
     int32_t rows = nmo_engine_array_row_count(engine, array);
     for (int32_t c = 0; c < columns; c++) {
-        char *key = format_text("%s\\%s\\%d\\", section, name, (int)c);
+        char *key = format_text(engine->host_allocator, "%s\\%s\\%d\\", section, name, (int)c);
         if (key == NULL) {
             break;
         }
@@ -109,7 +103,7 @@ void nmo_engine_registry_read_array(nmo_engine_t *engine, const char *section,
             }
             nmo_engine_array_set_cell(engine, array, r, c, &cell);
         }
-        free(key);
+        nmo_free(engine->host_allocator, key);
     }
     eng_leave_callback_scope(engine);
 }

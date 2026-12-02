@@ -101,7 +101,7 @@ nmo_status_t eng_read_level_scene(nmo_engine_t *engine, nmo_object_id_t level_id
     nmo_scene_state_t state = {0};
     nmo_status_t status = nmo_scene_vtable.create(&state, NULL, NULL);
     if (status != NMO_OK) return status;
-    nmo_arena_t *chunk_arena = nmo_arena_create(NULL, 4096u);
+    nmo_arena_t *chunk_arena = nmo_arena_create(engine->host_allocator, 4096u);
     nmo_chunk_t *read_chunk = chunk_arena != NULL ? nmo_chunk_clone(chunk, chunk_arena) : NULL;
     if (read_chunk == NULL) {
         nmo_arena_destroy(chunk_arena);
@@ -354,7 +354,8 @@ static nmo_status_t move_loaded_scripts(nmo_engine_t *engine, nmo_object_id_t so
     if (object == NULL) return NMO_OK;
     size_t count = object->script_count;
     if (count == 0) return NMO_OK;
-    nmo_object_id_t *scripts = malloc(count * sizeof(*scripts));
+    nmo_object_id_t *scripts =
+        (nmo_object_id_t *)eng_storage_alloc(engine->host_allocator, count * sizeof(*scripts));
     if (scripts == NULL) return NMO_ERR_NOMEM;
     for (size_t i = 0; i < count; i++) {
         int32_t node = *eng_index(engine, object->first_script + (uint32_t)i);
@@ -367,7 +368,7 @@ static nmo_status_t move_loaded_scripts(nmo_engine_t *engine, nmo_object_id_t so
             eng_add_script(engine, scripts[i], source);
         }
     }
-    free(scripts);
+    eng_storage_free(engine->host_allocator, scripts);
     return NMO_OK;
 }
 

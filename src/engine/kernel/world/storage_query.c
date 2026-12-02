@@ -186,7 +186,8 @@ static nmo_status_t presize_load(nmo_world_t *world, ws_storage_t *st, nmo_objec
     const ws_window_t *window = window_of(st, first);
     if (window == NULL) return NMO_ERR_OUT_OF_BOUNDS;
     if (count == 0) return NMO_OK;
-    nmo_class_id_t *class_ids = malloc(count * sizeof(*class_ids));
+    nmo_class_id_t *class_ids = nmo_alloc(
+        world->scratch_allocator, count * sizeof(*class_ids), _Alignof(nmo_class_id_t));
     if (class_ids == NULL) return NMO_ERR_NOMEM;
     uint32_t named = 0u;
     for (size_t i = 0; i < count; i++) {
@@ -194,7 +195,7 @@ static nmo_status_t presize_load(nmo_world_t *world, ws_storage_t *st, nmo_objec
         if (nmo_object_get_name(objects[i]) != NULL) named++;
     }
     if (named != 0u && !eng_ws_name_reserve(world, st, named)) {
-        free(class_ids);
+        nmo_free(world->scratch_allocator, class_ids);
         return NMO_ERR_NOMEM;
     }
     qsort(class_ids, count, sizeof(*class_ids), by_class_id);
@@ -206,23 +207,23 @@ static nmo_status_t presize_load(nmo_world_t *world, ws_storage_t *st, nmo_objec
         i = run;
         ws_table_t *table = table_of_class(st, class_id);
         if (table == NULL && (table = eng_ws_make_table(world, st, class_id)) == NULL) {
-            free(class_ids);
+            nmo_free(world->scratch_allocator, class_ids);
             return NMO_ERR_NOMEM;
         }
         bool made = false;
         uint32_t at = eng_ws_segment_index_for(world, st, table, window, true, &made);
         if (at == UINT32_MAX) {
-            free(class_ids);
+            nmo_free(world->scratch_allocator, class_ids);
             return NMO_ERR_NOMEM;
         }
         ws_segment_t *segment = st->segments[at];
         uint32_t needed = segment->count + qty;
         if (needed > segment->capacity && !eng_ws_resize_rows(world, segment, needed)) {
-            free(class_ids);
+            nmo_free(world->scratch_allocator, class_ids);
             return NMO_ERR_NOMEM;
         }
     }
-    free(class_ids);
+    nmo_free(world->scratch_allocator, class_ids);
     return NMO_OK;
 }
 
@@ -246,7 +247,9 @@ nmo_status_t nmo_world_storage_load(nmo_world_t *world, const nmo_world_load_des
     }
     /* The range's objects in ID order, so their rows are appended */
     size_t total = nmo_object_repository_get_count(desc->repository), found = 0;
-    const nmo_object_t **objects = total != 0 ? malloc(total * sizeof(*objects)) : NULL;
+    const nmo_object_t **objects = total != 0
+        ? nmo_alloc(world->scratch_allocator, total * sizeof(*objects), _Alignof(nmo_object_t *))
+        : NULL;
     if (total != 0 && objects == NULL) return NMO_ERR_NOMEM;
     for (size_t i = 0; i < total; i++) {
         const nmo_object_t *object = nmo_object_repository_get_by_index(desc->repository, i);
@@ -272,7 +275,7 @@ nmo_status_t nmo_world_storage_load(nmo_world_t *world, const nmo_world_load_des
     for (size_t k = 0; status != NMO_OK && k < added; k++) {
         (void)nmo_world_storage_remove(world, first + (nmo_object_get_id(objects[k]) - desc->first));
     }
-    free(objects);
+    nmo_free(world->scratch_allocator, objects);
     if (status == NMO_OK) *out_first = first;
     return status;
 }

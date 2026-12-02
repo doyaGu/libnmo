@@ -101,7 +101,8 @@ bool eng_texture_create(nmo_engine_t *engine, eng_texture_t *texture, int32_t wi
 bool eng_texture_resize(nmo_engine_t *engine, eng_texture_t *texture, int32_t width, int32_t height);
 /* VxResizeImage32: `src` (w1 x h1 pixels of 32 bits) scaled to `dst` (w2 x h2), averaging
    the pixels a smaller image covers and mixing neighbours for a larger one. */
-void eng_resize_image32(const uint32_t *src, int32_t w1, int32_t h1, uint32_t *dst, int32_t w2, int32_t h2);
+void eng_resize_image32(nmo_allocator_t *allocator, const uint32_t *src, int32_t w1, int32_t h1,
+                        uint32_t *dst, int32_t w2, int32_t h2);
 /* CKTexture::SetUserMipMapMode(TRUE): levels down to 1x1, clear, for a single slot texture of
    power of two sides; the file's levels when it has some. False when it cannot. */
 bool eng_texture_use_user_levels(nmo_engine_t *engine, eng_texture_t *texture);

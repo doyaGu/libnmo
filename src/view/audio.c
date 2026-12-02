@@ -155,7 +155,7 @@ static const audio_wave_t *audio_wave(view_audio_t *audio, nmo_engine_t *engine,
         }
         SDL_free(pcm);
     }
-    free(data);
+    nmo_free(nmo_engine_get_allocator(engine), data);
     return wave;
 }
 

@@ -117,7 +117,7 @@ void eng_dependencies_from_param(nmo_engine_t *engine, nmo_object_id_t param_id,
     if (source_chunk == NULL) {
         return;
     }
-    nmo_arena_t *chunk_arena = nmo_arena_create(NULL, 4096u);
+    nmo_arena_t *chunk_arena = nmo_arena_create(engine->host_allocator, 4096u);
     nmo_chunk_t *chunk = chunk_arena != NULL ? nmo_chunk_clone(source_chunk, chunk_arena) : NULL;
     if (chunk == NULL || nmo_chunk_start_read(chunk) != NMO_OK) {
         nmo_arena_destroy(chunk_arena);

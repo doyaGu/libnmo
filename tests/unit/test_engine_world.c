@@ -114,7 +114,7 @@ TEST(engine_world, exact_class_walks_match_objects_of_class)
         ASSERT_EQ(n, m);
         for (size_t i = 0; i < n; i++) ASSERT_EQ(expected[i], walked[i]);
         total += n;
-        free(expected);
+        nmo_free(f.engine->host_allocator, expected);
         free(walked);
     }
     ASSERT_GT(total, (size_t)1000);
@@ -143,7 +143,7 @@ TEST(engine_world, derived_class_walk_concatenates_classes_in_order)
             ASSERT_LT(at, m);
             ASSERT_EQ(expected[i], walked[at++]);
         }
-        free(expected);
+        nmo_free(f.engine->host_allocator, expected);
     }
     ASSERT_EQ(at, m);
     ASSERT_GT(m, (size_t)0);
@@ -1015,7 +1015,7 @@ TEST(engine_world, a_discard_leaves_the_world_only)
     nmo_object_id_t *ids = NULL;
     size_t n = eng_objects_of_class(f.engine, (uint32_t)cid, &ids);
     for (size_t i = 0; i < n; i++) ASSERT_TRUE(ids[i] != id);
-    free(ids);
+    nmo_free(f.engine->host_allocator, ids);
     ASSERT_EQ(listed, nmo_engine_loaded_object_count(f.engine, 0));
     ASSERT_FALSE(eng_discard_object(f.engine, id));
     ASSERT_EQ(NMO_ERR_NOT_FOUND, nmo_world_remove(f.world, 0));

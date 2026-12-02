@@ -91,7 +91,8 @@ const char *eng_resolve_file(nmo_engine_t *engine, const char *name)
 }
 
 /* The whole file a name resolves to; NULL when it is not there. */
-unsigned char *eng_read_file(nmo_engine_t *engine, const char *name, size_t *out_size)
+unsigned char *eng_read_file(nmo_engine_t *engine, nmo_allocator_t *allocator, const char *name,
+                             size_t *out_size)
 {
     const char *path = eng_resolve_file(engine, name);
     FILE *file = path != NULL ? nmo_platform_fopen(path, "rb") : NULL;
@@ -101,9 +102,9 @@ unsigned char *eng_read_file(nmo_engine_t *engine, const char *name, size_t *out
     unsigned char *data = NULL;
     long size = fseek(file, 0, SEEK_END) == 0 ? ftell(file) : -1;
     if (size > 0 && size < INT_MAX && fseek(file, 0, SEEK_SET) == 0) {
-        data = (unsigned char *)malloc((size_t)size);
+        data = (unsigned char *)nmo_alloc(allocator, (size_t)size, 1u);
         if (data != NULL && fread(data, 1, (size_t)size, file) != (size_t)size) {
-            free(data);
+            nmo_free(allocator, data);
             data = NULL;
         }
     }
@@ -116,10 +117,10 @@ unsigned char *eng_read_file(nmo_engine_t *engine, const char *name, size_t *out
  * CKPathManager::ResolveFileName: the name as it is, else its file name in
  * each path of the category, in order.
  */
-unsigned char *eng_read_path_file(nmo_engine_t *engine, const char *name, int32_t category,
-                                  size_t *out_size)
+unsigned char *eng_read_path_file(nmo_engine_t *engine, nmo_allocator_t *allocator, const char *name,
+                                  int32_t category, size_t *out_size)
 {
-    unsigned char *data = eng_read_file(engine, name, out_size);
+    unsigned char *data = eng_read_file(engine, allocator, name, out_size);
     if (data != NULL || category < 0 || category >= ENG_PATH_CATEGORIES) {
         return data;
     }
@@ -130,9 +131,10 @@ unsigned char *eng_read_path_file(nmo_engine_t *engine, const char *name, int32_
         }
     }
     for (size_t i = 0; data == NULL && i < engine->host.paths[category].count; i++) {
-        char *joined = nmo_text_printf("%s\\%s", NMO_ARRAY_DATA(char *, &engine->host.paths[category])[i], base);
-        data = joined != NULL ? eng_read_file(engine, joined, out_size) : NULL;
-        free(joined);
+        char *joined = nmo_alloc_printf(
+            engine->host_allocator, "%s\\%s", NMO_ARRAY_DATA(char *, &engine->host.paths[category])[i], base);
+        data = joined != NULL ? eng_read_file(engine, allocator, joined, out_size) : NULL;
+        nmo_free(engine->host_allocator, joined);
     }
     return data;
 }

@@ -175,7 +175,7 @@ bool nmo_engine_mesh_bake_lighting(nmo_engine_t *engine, nmo_object_id_t entity,
             eng_vector_normalize(&prepared->halfway);
         }
     }
-    free(ids);
+    nmo_free(engine->host_allocator, ids);
     nmo_engine_mesh_t shape;
     uint32_t *colors = eng_mesh_colors_mut(engine, copy);
     uint32_t vertices = eng_mesh_edit_vertex_count(engine, mesh);

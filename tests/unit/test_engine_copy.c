@@ -1291,7 +1291,7 @@ TEST(engine_copy, external_parameter_is_shared_until_a_deletion_splits_array_cel
 
     nmo_object_id_t *arrays = NULL;
     size_t array_count = eng_objects_of_class(f.engine, NMO_CID_DATAARRAY, &arrays);
-    free(arrays);
+    nmo_free(f.engine->host_allocator, arrays);
     nmo_object_id_t array_copy = 1;
     heap.armed = true;
     nmo_status_t copy_status = nmo_engine_copy_objects(f.engine, &array, 1, false, &array_copy);
@@ -1299,7 +1299,7 @@ TEST(engine_copy, external_parameter_is_shared_until_a_deletion_splits_array_cel
     ASSERT_EQ(NMO_ERR_NOMEM, copy_status);
     ASSERT_EQ(0u, array_copy);
     ASSERT_EQ(array_count, eng_objects_of_class(f.engine, NMO_CID_DATAARRAY, &arrays));
-    free(arrays);
+    nmo_free(f.engine->host_allocator, arrays);
     ASSERT_EQ(parameter, nmo_engine_array_cell_parameter(f.engine, array, 0, 0));
     ASSERT_EQ(0u, log.deleted_source);
     ASSERT_EQ(0u, log.checked_replacements);

@@ -42,7 +42,7 @@ void nmo_engine_group_fill_by_class(nmo_engine_t *engine, nmo_object_id_t group,
                 eng_group_add(engine, group, id);
             }
         }
-        free(ids);
+        nmo_free(engine->host_allocator, ids);
     }
 }
 

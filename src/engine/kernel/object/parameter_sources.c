@@ -46,11 +46,13 @@ static void replace_named_sources(nmo_engine_t *engine, int32_t node, const char
         }
         const char *format = "~* Replaced by: %s *~";
         int length = snprintf(NULL, 0, format, pname != NULL ? pname : "(null)");
-        char *renamed = length >= 0 ? (char *)malloc((size_t)length + 1) : NULL;
+        char *renamed =
+            length >= 0 ? (char *)eng_storage_alloc(engine->host_allocator, (size_t)length + 1)
+                        : NULL;
         if (renamed != NULL) {
             snprintf(renamed, (size_t)length + 1, format, pname != NULL ? pname : "(null)");
             (void)eng_set_object_name(engine, source->id, renamed);
-            free(renamed);
+            eng_storage_free(engine->host_allocator, renamed);
         }
         pin->source = (int32_t)(param - NMO_ARRAY_DATA(eng_param_t, &engine->params));
     }

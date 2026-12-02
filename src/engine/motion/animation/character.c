@@ -284,7 +284,7 @@ static nmo_status_t load_characters(nmo_engine_t *engine, void *manager_state, c
             entry->priority = state->priority;
         }
     }
-    free(ids);
+    nmo_free(engine->host_allocator, ids);
     return status;
 }
 
@@ -1037,7 +1037,7 @@ static void characters_reset_level(nmo_engine_t *engine, void *manager_state)
     for (size_t i = 0; i < count; ++i) {
         eng_character_flush_secondary(engine, ids[i]);
     }
-    free(ids);
+    nmo_free(engine->host_allocator, ids);
 }
 
 /* The character a body part is of, 0 for none */

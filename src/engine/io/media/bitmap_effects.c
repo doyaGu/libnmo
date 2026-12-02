@@ -47,7 +47,7 @@ void nmo_engine_bitmap_filter(nmo_engine_t *engine, nmo_object_id_t target,
         weight[i] = (int16_t)((matrix[i] << 8) / scale);
     }
     int32_t w = surface->width, h = surface->height;
-    uint8_t *source = (uint8_t *)malloc((size_t)w * (size_t)h * 4u);
+    uint8_t *source = (uint8_t *)eng_storage_alloc(engine->host_allocator, (size_t)w * (size_t)h * 4u);
     if (source == NULL) {
         return;
     }
@@ -72,7 +72,7 @@ void nmo_engine_bitmap_filter(nmo_engine_t *engine, nmo_object_id_t target,
             }
         }
     }
-    free(source);
+    eng_storage_free(engine->host_allocator, source);
     eng_texture_changed(engine, target);
 }
 

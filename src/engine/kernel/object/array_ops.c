@@ -154,7 +154,9 @@ void nmo_engine_array_sort(nmo_engine_t *engine, nmo_object_id_t array_id, int32
     /* Insertion sort of whole rows: stable, where CK's qsort leaves equal rows in any order */
     int32_t type = array->columns[column].type;
     size_t width = array->column_count;
-    eng_cell_t *moving = width > 0 ? (eng_cell_t *)malloc(width * sizeof(eng_cell_t)) : NULL;
+    eng_cell_t *moving =
+        width > 0 ? (eng_cell_t *)eng_storage_alloc(engine->host_allocator, width * sizeof(eng_cell_t))
+                  : NULL;
     if (moving == NULL) {
         return;
     }
@@ -172,7 +174,7 @@ void nmo_engine_array_sort(nmo_engine_t *engine, nmo_object_id_t array_id, int32
         }
         memcpy(eng_array_cell(array, at, 0), moving, width * sizeof(eng_cell_t));
     }
-    free(moving);
+    eng_storage_free(engine->host_allocator, moving);
     array->sorted = ascending;
     array->sort_column = column;
 }
@@ -482,13 +484,14 @@ void eng_array_unique(nmo_engine_t *engine, nmo_object_id_t array_id, int32_t co
 }
 
 /* XArray::Move of `count` items of `width` bytes: item `from` goes before item `to` (count: the end) */
-static void eng_move_item(uint8_t *items, size_t width, size_t count, size_t from, size_t to)
+static void eng_move_item(nmo_allocator_t *scratch, uint8_t *items, size_t width, size_t count,
+                          size_t from, size_t to)
 {
     size_t insert = to;
     if (from < to) {
         --insert;
     }
-    uint8_t *moving = (uint8_t *)malloc(width);
+    uint8_t *moving = (uint8_t *)eng_storage_alloc(scratch, width);
     if (moving == NULL) {
         return;
     }
@@ -496,7 +499,7 @@ static void eng_move_item(uint8_t *items, size_t width, size_t count, size_t fro
     memmove(items + from * width, items + (from + 1u) * width, (count - from - 1u) * width);
     memmove(items + (insert + 1u) * width, items + insert * width, (count - 1u - insert) * width);
     memcpy(items + insert * width, moving, width);
-    free(moving);
+    eng_storage_free(scratch, moving);
 }
 
 /* CKDataArray::MoveRow: row `from` goes before row `to`, or last for -1 */
@@ -508,8 +511,9 @@ void eng_array_move_row(nmo_engine_t *engine, nmo_object_id_t array_id, int32_t 
         array->column_count == 0) {
         return;
     }
-    eng_move_item((uint8_t *)array->cells, array->column_count * sizeof(eng_cell_t),
-                  (size_t)rows, (size_t)from, to < 0 ? (size_t)rows : (size_t)to);
+    eng_move_item(engine->host_allocator, (uint8_t *)array->cells,
+                  array->column_count * sizeof(eng_cell_t), (size_t)rows, (size_t)from,
+                  to < 0 ? (size_t)rows : (size_t)to);
 }
 
 /* CKDataArray::MoveColumn: column `from` goes before column `to`, or last for -1 */
@@ -522,11 +526,11 @@ void eng_array_move_column(nmo_engine_t *engine, nmo_object_id_t array_id, int32
         return;
     }
     size_t dest = to < 0 ? (size_t)columns : (size_t)to;
-    eng_move_item((uint8_t *)array->columns, sizeof(eng_column_t), (size_t)columns, (size_t)from,
-                  dest);
+    eng_move_item(engine->host_allocator, (uint8_t *)array->columns, sizeof(eng_column_t),
+                  (size_t)columns, (size_t)from, dest);
     for (size_t r = 0; r < array->row_count; r++) {
-        eng_move_item((uint8_t *)eng_array_cell(array, r, 0), sizeof(eng_cell_t),
-                      (size_t)columns, (size_t)from, dest);
+        eng_move_item(engine->host_allocator, (uint8_t *)eng_array_cell(array, r, 0),
+                      sizeof(eng_cell_t), (size_t)columns, (size_t)from, dest);
     }
     /* CK keeps the key column's index, whichever column is there now */
 }
@@ -639,10 +643,11 @@ void eng_array_load_elements(nmo_engine_t *engine, nmo_object_id_t array_id, con
 }
 
 /* Append `text` to a growing heap string; false out of memory */
-static bool eng_text_append(char **buffer, size_t *length, size_t *capacity, const char *text)
+static bool eng_text_append(nmo_allocator_t *scratch, char **buffer, size_t *length,
+                            size_t *capacity, const char *text)
 {
     size_t add = strlen(text);
-    if (!nmo_storage_reserve(NULL, (void **)buffer, capacity, *length + add + 1u, 1u)) {
+    if (!nmo_storage_reserve(scratch, (void **)buffer, capacity, *length + add + 1u, 1u)) {
         return false;
     }
     memcpy(*buffer + *length, text, add + 1u);
@@ -651,20 +656,12 @@ static bool eng_text_append(char **buffer, size_t *length, size_t *capacity, con
 }
 
 /* A formatted number as an exact-size heap string */
-static char *eng_number_text(bool real, uint32_t value)
+static char *eng_number_text(nmo_allocator_t *scratch, bool real, uint32_t value)
 {
     float f;
     memcpy(&f, &value, sizeof(f));
-    int needed = real ? snprintf(NULL, 0, "%g", (double)f) : snprintf(NULL, 0, "%d", (int32_t)value);
-    char *text = needed >= 0 ? (char *)malloc((size_t)needed + 1u) : NULL;
-    if (text != NULL) {
-        if (real) {
-            snprintf(text, (size_t)needed + 1u, "%g", (double)f);
-        } else {
-            snprintf(text, (size_t)needed + 1u, "%d", (int32_t)value);
-        }
-    }
-    return text;
+    return real ? nmo_alloc_printf(scratch, "%g", (double)f)
+                : nmo_alloc_printf(scratch, "%d", (int32_t)value);
 }
 
 /*
@@ -678,12 +675,13 @@ char *eng_array_write_elements(nmo_engine_t *engine, nmo_object_id_t array_id, i
     eng_array_t *array = eng_find_array(engine, array_id);
     char *buffer = NULL;
     size_t length = 0, capacity = 0;
-    if (!eng_text_append(&buffer, &length, &capacity, "")) {
+    if (!eng_text_append(engine->host_allocator, &buffer, &length, &capacity, "")) {
         return NULL;
     }
     for (size_t r = 0; array != NULL && r < array->row_count; r++) {
         for (int32_t c = column; c < column + number; c++) {
-            if (c > column && !eng_text_append(&buffer, &length, &capacity, "\t")) {
+            if (c > column &&
+                !eng_text_append(engine->host_allocator, &buffer, &length, &capacity, "\t")) {
                 goto fail;
             }
             if (c < 0 || (uint32_t)c >= array->column_count) {
@@ -695,7 +693,8 @@ char *eng_array_write_elements(nmo_engine_t *engine, nmo_object_id_t array_id, i
             switch (array->columns[c].type) {
             case CKARRAYTYPE_INT:
             case CKARRAYTYPE_FLOAT:
-                owned = eng_number_text(array->columns[c].type == CKARRAYTYPE_FLOAT, cell->value);
+                owned = eng_number_text(engine->host_allocator,
+                                        array->columns[c].type == CKARRAYTYPE_FLOAT, cell->value);
                 if (owned == NULL) {
                     goto fail;
                 }
@@ -717,21 +716,21 @@ char *eng_array_write_elements(nmo_engine_t *engine, nmo_object_id_t array_id, i
             default:
                 break;
             }
-            bool ok = eng_text_append(&buffer, &length, &capacity,
+            bool ok = eng_text_append(engine->host_allocator, &buffer, &length, &capacity,
                                       owned != NULL ? owned : text != NULL ? text : "");
-            free(owned);
+            eng_storage_free(engine->host_allocator, owned);
             if (!ok) {
                 goto fail;
             }
         }
-        if (!eng_text_append(&buffer, &length, &capacity, "\n")) {
+        if (!eng_text_append(engine->host_allocator, &buffer, &length, &capacity, "\n")) {
             goto fail;
         }
     }
     *out_size = length;
     return buffer;
 fail:
-    free(buffer);
+    eng_storage_free(engine->host_allocator, buffer);
     return NULL;
 }
 
@@ -765,12 +764,15 @@ bool nmo_engine_array_save_file(nmo_engine_t *engine, nmo_object_id_t array, con
     size_t size = 0;
     char *rows = eng_array_write_elements(engine, array, column, number, &size);
     size_t old_size = 0;
-    unsigned char *old = append && name != NULL ? eng_read_file(engine, name, &old_size) : NULL;
+    unsigned char *old =
+        append && name != NULL ? eng_read_file(engine, engine->host_allocator, name, &old_size) : NULL;
     size_t lines = 0;
     for (size_t i = 0; rows != NULL && i < size; i++) {
         lines += rows[i] == '\n';
     }
-    char *file = rows != NULL ? (char *)malloc(old_size + size + lines + 1u) : NULL;
+    char *file = rows != NULL
+        ? (char *)eng_storage_alloc(engine->host_allocator, old_size + size + lines + 1u)
+        : NULL;
     bool written = false;
     if (file != NULL && name != NULL && engine->host.write_file != NULL) {
         if (old_size > 0) {
@@ -787,9 +789,9 @@ bool nmo_engine_array_save_file(nmo_engine_t *engine, nmo_object_id_t array, con
         written = engine->host.write_file(engine->host.write_file_user_data, name, file, at) == NMO_OK;
         eng_leave_callback_scope(engine);
     }
-    free(file);
-    free(old);
-    free(rows);
+    eng_storage_free(engine->host_allocator, file);
+    eng_storage_free(engine->host_allocator, old);
+    eng_storage_free(engine->host_allocator, rows);
     return written;
 }
 

@@ -181,7 +181,7 @@ nmo_status_t nmo_engine_replace_path(nmo_engine_t *engine, int32_t category, con
 unsigned char *nmo_engine_read_file(nmo_engine_t *engine, const char *name, size_t *out_size)
 {
     return engine != NULL && name != NULL && out_size != NULL
-        ? eng_read_file(engine, name, out_size) : NULL;
+        ? eng_read_file(engine, engine->host_allocator, name, out_size) : NULL;
 }
 
 nmo_status_t nmo_engine_write_file(nmo_engine_t *engine, const char *name,
@@ -196,7 +196,7 @@ nmo_status_t nmo_engine_write_file(nmo_engine_t *engine, const char *name,
 unsigned char *nmo_engine_read_data_file(nmo_engine_t *engine, const char *name, size_t *size)
 {
     return engine != NULL && name != NULL && size != NULL
-        ? eng_read_path_file(engine, name, 1, size) : NULL;
+        ? eng_read_path_file(engine, engine->host_allocator, name, 1, size) : NULL;
 }
 
 bool nmo_engine_load_text_file(nmo_engine_t *engine, const char *name, char **out)
@@ -208,7 +208,9 @@ bool nmo_engine_load_text_file(nmo_engine_t *engine, const char *name, char **ou
     if (file == NULL) return false;
 
     long size = fseek(file, 0, SEEK_END) == 0 ? ftell(file) : 0;
-    char *text = size >= 0 && fseek(file, 0, SEEK_SET) == 0 ? malloc((size_t)size + 1u) : NULL;
+    char *text = size >= 0 && fseek(file, 0, SEEK_SET) == 0
+        ? (char *)eng_storage_alloc(engine->host_allocator, (size_t)size + 1u)
+        : NULL;
     if (text != NULL) {
         size_t read = fread(text, 1, (size_t)size, file);
         size_t length = 0;

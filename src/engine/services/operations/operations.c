@@ -152,7 +152,7 @@ static nmo_status_t op_string_from(nmo_engine_t *engine, eng_param_t *src1, eng_
     (void)src2;
     char *text = eng_param_text(engine, src1);
     nmo_status_t status = write_string(engine, out, text != NULL ? text : "");
-    free(text);
+    eng_storage_free(engine->host_allocator, text);
     return status;
 }
 

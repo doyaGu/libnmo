@@ -95,6 +95,8 @@ typedef struct eng_wave_cache {
     nmo_array_t /* eng_wave_t */ entries;
     struct eng_wave_cache *parent;
     size_t references;
+    size_t bytes;
+    nmo_allocator_t allocator;
 } eng_wave_cache_t;
 
 bool eng_wave_cache_retain(eng_wave_cache_t *cache);

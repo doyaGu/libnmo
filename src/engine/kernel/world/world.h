@@ -24,6 +24,8 @@ struct nmo_world {
     void *impl;
     const nmo_type_registry_t *types;
     nmo_allocator_t *allocator;
+    nmo_allocator_t scratch_storage;
+    nmo_allocator_t *scratch_allocator;
     /* Column map for every registered class ID < class_limit: rows[row_of[class] * class_limit + base]
        holds 0 where `class` has `base`'s state layer or NMO_WORLD_NO_COLUMN. Row 0 has no layers. */
     uint32_t class_limit;

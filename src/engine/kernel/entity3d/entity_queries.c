@@ -116,11 +116,13 @@ nmo_status_t nmo_engine_curve_nearest_polyline(nmo_engine_t *engine, nmo_object_
     if (count == 0) {
         return NMO_ERR_INVALID_ARGUMENT; /* the DLL reads a point it never found */
     }
-    nmo_object_id_t *ids = (nmo_object_id_t *)malloc(count * sizeof(*ids));
-    eng_vector_t *positions = (eng_vector_t *)malloc(count * sizeof(*positions));
+    nmo_object_id_t *ids =
+        (nmo_object_id_t *)eng_storage_alloc(engine->host_allocator, count * sizeof(*ids));
+    eng_vector_t *positions =
+        (eng_vector_t *)eng_storage_alloc(engine->host_allocator, count * sizeof(*positions));
     if (ids == NULL || positions == NULL) {
-        free(ids);
-        free(positions);
+        eng_storage_free(engine->host_allocator, ids);
+        eng_storage_free(engine->host_allocator, positions);
         return NMO_ERR_NOMEM;
     }
     memcpy(ids, view->ids, count * sizeof(*ids));
@@ -183,8 +185,8 @@ nmo_status_t nmo_engine_curve_nearest_polyline(nmo_engine_t *engine, nmo_object_
             }
         }
     }
-    free(ids);
-    free(positions);
+    eng_storage_free(engine->host_allocator, ids);
+    eng_storage_free(engine->host_allocator, positions);
     eng_vector_t near = found ? near_xz : near_3d, from = found ? from_xz : from_3d;
     nmo_object_id_t point = found ? point_xz : point_3d;
     float curve_length = 0.0f, point_length = 0.0f;
@@ -275,7 +277,8 @@ bool nmo_engine_curve_group_intersects(nmo_engine_t *engine, nmo_object_id_t id,
             continue;
         }
         size_t n = view->count;
-        nmo_object_id_t *ids = (nmo_object_id_t *)malloc(n * sizeof(*ids));
+        nmo_object_id_t *ids =
+            (nmo_object_id_t *)eng_storage_alloc(engine->host_allocator, n * sizeof(*ids));
         if (ids == NULL) {
             break;
         }
@@ -297,7 +300,7 @@ bool nmo_engine_curve_group_intersects(nmo_engine_t *engine, nmo_object_id_t id,
             eng_vector_t dir = {q.x - p.x, q.y - p.y, q.z - p.z};
             hit = segment_box(&p, &dir, box);
         }
-        free(ids);
+        eng_storage_free(engine->host_allocator, ids);
     }
     if (out_min_distance != NULL) *out_min_distance = min_distance;
     return hit;

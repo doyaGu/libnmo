@@ -59,7 +59,7 @@ static nmo_status_t module_map_message_list(nmo_engine_t *engine, eng_module_t *
 static nmo_status_t module_map_messages(nmo_engine_t *engine, eng_module_t *module,
                                         const nmo_document_t *file, bool first)
 {
-    nmo_arena_t *arena = nmo_arena_create(NULL, 4096u);
+    nmo_arena_t *arena = nmo_arena_create(engine->host_allocator, 4096u);
     if (arena == NULL) {
         return NMO_ERR_NOMEM;
     }
@@ -118,7 +118,7 @@ static nmo_status_t module_map_attributes(nmo_engine_t *engine, eng_module_t *mo
                                           const nmo_document_t *file, bool first)
 {
     /* A scratch arena: the types are copied out below, the document is only read. */
-    nmo_arena_t *arena = nmo_arena_create(NULL, 4096u);
+    nmo_arena_t *arena = nmo_arena_create(engine->host_allocator, 4096u);
     if (arena == NULL) return NMO_ERR_NOMEM;
     nmo_attributemanager_state_t types;
     nmo_status_t status = NMO_OK;
@@ -135,7 +135,7 @@ static nmo_status_t module_load_behavior_budget(nmo_engine_t *engine, const nmo_
     if (engine->iteration_budget_override) return NMO_OK;
     const nmo_file_state_t *file = nmo_document_get_file_state(document);
     if (file == NULL || file->manager_data_count == 0) return NMO_OK;
-    nmo_arena_t *scratch = nmo_arena_create(NULL, 4096u);
+    nmo_arena_t *scratch = nmo_arena_create(engine->host_allocator, 4096u);
     if (scratch == NULL) return NMO_ERR_NOMEM;
     nmo_status_t status = NMO_OK;
     for (uint32_t i = 0; i < file->manager_data_count; i++) {

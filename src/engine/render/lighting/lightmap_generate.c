@@ -309,7 +309,7 @@ void eng_lm_set_objects(nmo_engine_t *engine, void *vec, nmo_object_id_t group)
     for (size_t i = 0; i < count; i++) {
         push_id(engine, v, ids[i]);
     }
-    free(ids);
+    nmo_free(engine->host_allocator, ids);
 }
 
 /* SetLights: the group's lights, without one every light then every target light */
@@ -334,7 +334,7 @@ void eng_lm_set_lights(nmo_engine_t *engine, lightmap_t *lm, nmo_object_id_t gro
         for (size_t i = 0; i < count; i++) {
             push_id(engine, &lm->lights, ids[i]);
         }
-        free(ids);
+        nmo_free(engine->host_allocator, ids);
     }
 }
 

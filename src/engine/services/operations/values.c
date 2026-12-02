@@ -968,7 +968,8 @@ static nmo_status_t op_curve2d_pos(nmo_engine_t *e, eng_param_t *a, eng_param_t 
                                    eng_param_t *o)
 {
     float pos[2];
-    if (b == NULL || !eng_curve2d_pos(eng_param_value(e, b)->data, eng_param_value(e, b)->size, read_float(e, a), pos)) {
+    if (b == NULL || !eng_curve2d_pos(e->host_allocator, eng_param_value(e, b)->data,
+                                        eng_param_value(e, b)->size, read_float(e, a), pos)) {
         return NMO_OK;
     }
     return write_floats(e, o, pos, 2);

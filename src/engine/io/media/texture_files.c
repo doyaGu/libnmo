@@ -39,7 +39,7 @@ void nmo_engine_list_texture_files(nmo_engine_t *engine, nmo_object_id_t array)
                 nmo_engine_array_remove_row(engine, array, row);
         }
     }
-    free(ids);
+    eng_storage_free(engine->host_allocator, ids);
 }
 
 bool nmo_engine_texture_extract_alpha(nmo_engine_t *engine, nmo_object_id_t id)
@@ -70,7 +70,7 @@ bool nmo_engine_texture_write_first_slot(nmo_engine_t *engine, nmo_object_id_t i
     const nmo_image_codec_t *codec = dot != NULL ? nmo_image_codec_find_by_extension(dot + 1) : NULL;
     if (first != NULL && first->rgba != NULL && codec != NULL && codec->encode != NULL &&
         eng_host_has_file_writer(engine)) {
-        nmo_arena_t *arena = nmo_arena_create(NULL, 0);
+        nmo_arena_t *arena = nmo_arena_create(engine->host_allocator, 0);
         nmo_bitmap_properties_t props = {codec->format, 100, 0, true, dot + 1};
         uint8_t *data = NULL;
         size_t size = 0;

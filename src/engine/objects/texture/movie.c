@@ -96,13 +96,7 @@ eng_movie_t *eng_movie_open(nmo_engine_t *engine, const char *name)
     }
     movie->storage = engine->world_allocator;
     movie->decoded = -1;
-    movie->file = eng_read_path_file(engine, name, 0, &movie->size);
-    if (movie->storage && movie->file) {
-        unsigned char *source = movie->file;
-        movie->file = eng_storage_calloc(movie->storage, 1, movie->size);
-        if (movie->file) memcpy(movie->file, source, movie->size);
-        free(source);
-    }
+    movie->file = eng_read_path_file(engine, movie->storage, name, 0, &movie->size);
     bool ok = movie->file != NULL && movie->size >= 12 && memcmp(movie->file, "RIFF", 4) == 0 &&
               memcmp(movie->file + 8, "AVI ", 4) == 0 && movie_format(movie) &&
               movie_scan(movie, 12, movie->size) && movie->offsets.count > 0;

@@ -45,9 +45,9 @@ static void eng_hermite(eng_vector_t *out, const eng_vector_t *p0, const eng_vec
  * `local`, GetLocalPos: the position in the curve's space; with `mesh`,
  * UpdateMesh's line mesh vertices instead of a position.
  */
-static bool eng_curve_mesh_build(const eng_curve_point_t *points, int count, bool opened,
-                                 int32_t step_count, float length, eng_vector_t **out,
-                                 int32_t *out_count);
+static bool eng_curve_mesh_build(nmo_allocator_t *scratch, const eng_curve_point_t *points,
+                                 int count, bool opened, int32_t step_count, float length,
+                                 eng_vector_t **out, int32_t *out_count);
 
 /* With `length_point`, CKCurvePoint::GetLength: that point's length along the curve in
    `point_length` (false when it is not one of the curve's points). */
@@ -64,16 +64,21 @@ static bool eng_curve_sample(nmo_engine_t *engine, nmo_object_id_t curve_id, flo
         if (control_points != NULL && out_length != NULL) { *out_length = 0; return out == NULL; }
         return false;
     }
-    eng_curve_point_t *points = (eng_curve_point_t *)calloc((size_t)count, sizeof(*points));
+    eng_curve_point_t *points =
+        (eng_curve_point_t *)eng_storage_calloc(engine->host_allocator, (size_t)count, sizeof(*points));
     const nmo_curvepoint_state_t **descs =
-        (const nmo_curvepoint_state_t **)calloc((size_t)count, sizeof(*descs));
+        (const nmo_curvepoint_state_t **)eng_storage_calloc(engine->host_allocator, (size_t)count, sizeof(*descs));
     if (points == NULL || descs == NULL) {
-        free(points);
-        free(descs);
+        eng_storage_free(engine->host_allocator, points);
+        eng_storage_free(engine->host_allocator, descs);
         return false;
     }
     eng_curve_properties_t properties;
-    if (!eng_curve_get_properties(engine,curve_id,&properties)) { free(points); free(descs); return false; }
+    if (!eng_curve_get_properties(engine, curve_id, &properties)) {
+        eng_storage_free(engine->host_allocator, points);
+        eng_storage_free(engine->host_allocator, descs);
+        return false;
+    }
     bool opened = properties.opened != 0;
     for (int i = 0; i < count; i++) {
         nmo_object_id_t id = control_points->ids[i];
@@ -122,13 +127,14 @@ static bool eng_curve_sample(nmo_engine_t *engine, nmo_object_id_t curve_id, flo
                 found = true;
             }
         }
-        free(points);
-        free(descs);
+        eng_storage_free(engine->host_allocator, points);
+        eng_storage_free(engine->host_allocator, descs);
         return found;
     }
     /* The fitting pass moves each point toward its neighbours' middle */
     if (properties.fitting_coeff > 0.0f) {
-        eng_vector_t *reserved = (eng_vector_t *)malloc((size_t)count * sizeof(eng_vector_t));
+        eng_vector_t *reserved =
+            (eng_vector_t *)eng_storage_alloc(engine->host_allocator, (size_t)count * sizeof(eng_vector_t));
         for (int i = 0; reserved != NULL && i < count; i++) {
             reserved[i] = points[i].position;
         }
@@ -140,7 +146,7 @@ static bool eng_curve_sample(nmo_engine_t *engine, nmo_object_id_t curve_id, flo
             points[i].position.y += ((prev->y + next->y) * 0.5f - reserved[i].y) * k;
             points[i].position.z += ((prev->z + next->z) * 0.5f - reserved[i].z) * k;
         }
-        free(reserved);
+        eng_storage_free(engine->host_allocator, reserved);
     }
     float length = 0.0f;
     int segments = opened ? count - 1 : count;
@@ -176,18 +182,22 @@ static bool eng_curve_sample(nmo_engine_t *engine, nmo_object_id_t curve_id, flo
                 found = true;
             }
         }
-        free(points);
-        free(descs);
+        eng_storage_free(engine->host_allocator, points);
+        eng_storage_free(engine->host_allocator, descs);
         return found;
     }
     if (mesh != NULL) {
-        bool built = eng_curve_mesh_build(points, count, opened, properties.step_count, length, mesh,
-                                          mesh_count);
-        free(points);
-        free(descs);
+        bool built = eng_curve_mesh_build(engine->host_allocator, points, count, opened,
+                                          properties.step_count, length, mesh, mesh_count);
+        eng_storage_free(engine->host_allocator, points);
+        eng_storage_free(engine->host_allocator, descs);
         return built;
     }
-    if (out == NULL) { free(points); free(descs); return true; }
+    if (out == NULL) {
+        eng_storage_free(engine->host_allocator, points);
+        eng_storage_free(engine->host_allocator, descs);
+        return true;
+    }
     /* GetLocalPos */
     if (opened) {
         step = step > 1.0f ? 1.0f : step < 0.0f ? 0.0f : step;
@@ -246,8 +256,8 @@ static bool eng_curve_sample(nmo_engine_t *engine, nmo_object_id_t curve_id, flo
         }
         *out_dir = dir;
     }
-    free(points);
-    free(descs);
+    eng_storage_free(engine->host_allocator, points);
+    eng_storage_free(engine->host_allocator, descs);
     return true;
 }
 
@@ -257,9 +267,9 @@ static bool eng_curve_sample(nmo_engine_t *engine, nmo_object_id_t curve_id, flo
  * samples from its start, or only its start when it is linear; the last
  * vertex is the end (the first point of a closed curve).
  */
-static bool eng_curve_mesh_build(const eng_curve_point_t *points, int count, bool opened,
-                                 int32_t step_count, float length, eng_vector_t **out,
-                                 int32_t *out_count)
+static bool eng_curve_mesh_build(nmo_allocator_t *scratch, const eng_curve_point_t *points,
+                                 int count, bool opened, int32_t step_count, float length,
+                                 eng_vector_t **out, int32_t *out_count)
 {
     float inv_length = length != 0.0f ? 1.0f / length : 0.0f;
     float steps = (float)step_count;
@@ -271,7 +281,8 @@ static bool eng_curve_mesh_build(const eng_curve_point_t *points, int count, boo
         int32_t n = (int32_t)(steps * inv_length * (l1 - start->length));
         total += start->linear ? 1 : n < 1 ? 1 : n;
     }
-    eng_vector_t *vertices = (eng_vector_t *)malloc((size_t)(total + 1) * sizeof(eng_vector_t));
+    eng_vector_t *vertices =
+        (eng_vector_t *)eng_storage_alloc(scratch, (size_t)(total + 1) * sizeof(eng_vector_t));
     if (vertices == NULL) {
         return false;
     }

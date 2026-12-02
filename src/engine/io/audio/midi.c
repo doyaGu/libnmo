@@ -271,10 +271,12 @@ void eng_midi_play(nmo_engine_t *engine)
 static bool midi_file_opens(nmo_engine_t *engine, const char *name)
 {
     size_t size = 0;
-    unsigned char *bytes = name != NULL && name[0] != '\0' ? nmo_engine_read_sound_file(engine, name, &size)
-                                                         : NULL;
+    unsigned char *bytes =
+        name != NULL && name[0] != '\0'
+            ? eng_read_path_file(engine, engine->host_allocator, name, 2, &size)
+            : NULL;
     bool ok = bytes != NULL && size >= 4 && memcmp(bytes, "MThd", 4) == 0;
-    free(bytes);
+    eng_storage_free(engine->host_allocator, bytes);
     return ok;
 }
 

@@ -151,9 +151,10 @@ static int32_t read_int(nmo_chunk_t *chunk)
 }
 
 /* The points a CK2dCurve has before it reads: (0,0) and (1,1). */
-static curve_point_t *curve_default_points(uint32_t count)
+static curve_point_t *curve_default_points(nmo_allocator_t *scratch, uint32_t count)
 {
-    curve_point_t *points = (curve_point_t *)calloc(count > 2 ? count : 2, sizeof(*points));
+    curve_point_t *points =
+        (curve_point_t *)eng_storage_calloc(scratch, count > 2 ? count : 2, sizeof(*points));
     if (points != NULL) {
         points[1].x = 1.0f;
         points[1].y = 1.0f;
@@ -162,12 +163,15 @@ static curve_point_t *curve_default_points(uint32_t count)
 }
 
 /* Resize, as XArray::Resize does: the points kept stay, new ones start zeroed. */
-static curve_point_t *curve_resize(curve_point_t *points, uint32_t *count, uint32_t new_count)
+static curve_point_t *curve_resize(nmo_allocator_t *scratch, curve_point_t *points,
+                                   uint32_t *count, uint32_t new_count)
 {
-    curve_point_t *grown = (curve_point_t *)realloc(points, (new_count > 0 ? new_count : 1) *
-                                                                sizeof(*points));
+    size_t old_size = (size_t)*count * sizeof(*points);
+    size_t new_size = (new_count > 0 ? (size_t)new_count : 1u) * sizeof(*points);
+    curve_point_t *grown =
+        (curve_point_t *)nmo_realloc_copy(scratch, points, old_size, new_size, 0u);
     if (grown == NULL) {
-        free(points);
+        eng_storage_free(scratch, points);
         return NULL;
     }
     if (new_count > *count) {
@@ -204,17 +208,17 @@ static void curve_read_old_point(nmo_chunk_t *chunk, curve_point_t *point)
 }
 
 /* CK2dCurve::Read. Returns the points (count in *count), NULL when out of memory. */
-static curve_point_t *curve_read(nmo_chunk_t *chunk, uint32_t *count)
+static curve_point_t *curve_read(nmo_allocator_t *scratch, nmo_chunk_t *chunk, uint32_t *count)
 {
     *count = 2;
-    curve_point_t *points = curve_default_points(2);
+    curve_point_t *points = curve_default_points(scratch, 2);
     if (points == NULL || nmo_chunk_start_read(chunk) != NMO_OK) {
         return points;
     }
     if ((int16_t)nmo_chunk_get_data_version(chunk) < 1 &&
         nmo_chunk_seek_identifier(chunk, CURVE_ID_SAVE_POINTS) == NMO_OK) {
         int32_t saved = read_int(chunk);
-        points = curve_resize(points, count, saved > 0 ? (uint32_t)saved : 0u);
+        points = curve_resize(scratch, points, count, saved > 0 ? (uint32_t)saved : 0u);
         for (uint32_t i = 0; points != NULL && i < *count; i++) {
             nmo_object_id_t ignored = 0;
             nmo_chunk_t *sub = NULL;
@@ -234,7 +238,7 @@ static curve_point_t *curve_read(nmo_chunk_t *chunk, uint32_t *count)
             read_int(chunk);
         }
         read_float(chunk);
-        points = curve_resize(points, count, saved > 0 ? (uint32_t)saved : 0u);
+        points = curve_resize(scratch, points, count, saved > 0 ? (uint32_t)saved : 0u);
         uint32_t kept = 0;
         for (uint32_t i = 0; points != NULL && i < *count; i++) {
             uint32_t flags = (uint32_t)read_int(chunk);
@@ -256,7 +260,7 @@ static curve_point_t *curve_read(nmo_chunk_t *chunk, uint32_t *count)
             point->out_y = read_float(chunk);
         }
         if (points != NULL) {
-            points = curve_resize(points, count, kept);
+            points = curve_resize(scratch, points, count, kept);
         }
     }
     return points;
@@ -268,7 +272,7 @@ bool eng_curve_value(nmo_allocator_t *storage, const nmo_parameter_state_t *stat
     curve_point_t *points = NULL;
     if (state != NULL && state->mode == CKPARAM_MODE_SUBCHUNK && state->subchunk != NULL) {
         /* The 2D curve type's save function wraps the curve: identifier 0xE, then its chunk */
-        nmo_arena_t *arena = nmo_arena_create(NULL, 4096u);
+        nmo_arena_t *arena = nmo_arena_create(storage, 4096u);
         nmo_chunk_t *saved = arena != NULL ? nmo_chunk_clone(state->subchunk, arena) : NULL;
         nmo_chunk_t *chunk = NULL;
         if (saved == NULL) {
@@ -279,11 +283,12 @@ bool eng_curve_value(nmo_allocator_t *storage, const nmo_parameter_state_t *stat
             nmo_chunk_seek_identifier(saved, CURVE_ID_PARAMETER) == NMO_OK) {
             nmo_chunk_read_sub_chunk(saved, &chunk);
         }
-        points = chunk != NULL ? curve_read(chunk, &count) : curve_default_points(count);
+        points = chunk != NULL ? curve_read(storage, chunk, &count)
+                               : curve_default_points(storage, count);
         nmo_chunk_destroy(chunk);
         nmo_arena_destroy(arena);
     } else {
-        points = curve_default_points(count);
+        points = curve_default_points(storage, count);
     }
     if (points == NULL) {
         return false;
@@ -293,7 +298,7 @@ bool eng_curve_value(nmo_allocator_t *storage, const nmo_parameter_state_t *stat
     size_t size = sizeof(curve_header_t) + count * sizeof(curve_point_t);
     uint8_t *data = eng_storage_calloc(storage, 1, size);
     if (data == NULL) {
-        free(points);
+        eng_storage_free(storage, points);
         return false;
     }
     const curve_header_t header = {CURVE_MAGIC, count};
@@ -301,7 +306,7 @@ bool eng_curve_value(nmo_allocator_t *storage, const nmo_parameter_state_t *stat
     if (count > 0) {
         memcpy(data + sizeof(header), points, count * sizeof(curve_point_t));
     }
-    free(points);
+    eng_storage_free(storage, points);
     *out_data = data;
     *out_size = (uint32_t)size;
     return true;
@@ -413,12 +418,13 @@ bool eng_curve2d_length(const void *curve, size_t size, float *out_length)
     return true;
 }
 
-bool eng_curve2d_pos(const void *curve, size_t size, float step, float out[2])
+bool eng_curve2d_pos(nmo_allocator_t *scratch, const void *curve, size_t size, float step,
+                     float out[2])
 {
     uint32_t count = 0;
     const curve_point_t *points = curve_points(curve, size, &count);
     if (points == NULL || count < 2) return false;
-    float *lengths = malloc(count * sizeof(*lengths));
+    float *lengths = (float *)eng_storage_alloc(scratch, count * sizeof(*lengths));
     if (lengths == NULL) return false;
     float length = curve_lengths(points, count, lengths);
     float target = curve_unit(step) * length;
@@ -427,7 +433,7 @@ bool eng_curve2d_pos(const void *curve, size_t size, float step, float out[2])
     const curve_point_t *start = &points[segment], *end = &points[segment + 1];
     float span = lengths[segment + 1] - lengths[segment];
     float t = span > 0.0f ? (target - lengths[segment]) / span : 0.0f;
-    free(lengths);
+    nmo_free(scratch, lengths);
     nmo_vector2_t point;
     if ((start->flags & CURVE_POINT_LINEAR) != 0) {
         point.x = start->x + (end->x - start->x) * t;

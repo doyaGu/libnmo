@@ -143,7 +143,7 @@ static nmo_status_t apply_legacy_attribute_chunk(nmo_engine_t *engine, const eng
                                                 eng_saved_refs_t refs, eng_attribute_t *attribute,
                                                 const nmo_chunk_t *chunk, nmo_object_id_t parameter)
 {
-    nmo_arena_t *arena = nmo_arena_create(NULL, 4096);
+    nmo_arena_t *arena = nmo_arena_create(engine->host_allocator, 4096);
     if (arena == NULL) return NMO_ERR_NOMEM;
     nmo_chunk_t *read = nmo_chunk_clone(chunk, arena);
     nmo_parameter_state_t state = {0};
@@ -457,12 +457,13 @@ bool eng_struct_field_bytes(nmo_engine_t *engine, nmo_object_id_t holder, const 
     uint8_t *bytes = NULL;
     uint32_t count = 0;
     bool found = state != NULL &&
-                 eng_parameter_state_bytes(NULL, module, state_holder, state, out_size, &bytes, &count) &&
+                 eng_parameter_state_bytes(engine->host_allocator, module, state_holder, state,
+                                           out_size, &bytes, &count) &&
                  count >= out_size;
     if (found) {
         memcpy(out, bytes, out_size);
     }
-    free(bytes);
+    eng_storage_free(engine->host_allocator, bytes);
     return found;
 }
 

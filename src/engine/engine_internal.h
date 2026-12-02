@@ -168,14 +168,21 @@ static inline bool eng_storage_reserve(nmo_allocator_t *storage, void **data, si
     return nmo_storage_reserve(storage, data, capacity, needed, item_size);
 }
 
+static inline void *eng_storage_alloc(nmo_allocator_t *storage, size_t size)
+{
+    return size != 0 ? nmo_alloc(storage, size, 0u) : NULL;
+}
+
 static inline void eng_storage_free(nmo_allocator_t *storage, void *data)
 {
-    nmo_storage_free(storage, data);
+    if (data != NULL) {
+        nmo_free(storage, data);
+    }
 }
 
 static inline void *eng_storage_calloc(nmo_allocator_t *storage, size_t count, size_t size)
 {
-    return nmo_storage_calloc(storage, count, size);
+    return nmo_alloc_zeroed_array(storage, count, size, 0u);
 }
 
 static inline char *eng_storage_text(nmo_allocator_t *storage, const char *text, size_t length)

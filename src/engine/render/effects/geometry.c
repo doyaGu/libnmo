@@ -289,7 +289,7 @@ void eng_visuals_draw_curve(nmo_engine_t *engine, const visuals_callback_t *call
     case CURVE_LINE: curve_line(engine, &world, points, tc, color); break;
     default: break;
     }
-    free(points);
+    eng_storage_free(engine->host_allocator, points);
     eng_vector_t position = {world.m[3][0], world.m[3][1], world.m[3][2]};
     nmo_engine_draw_t *draw = eng_visuals_push_primitive(engine, callback->target, first, position);
     if (draw == NULL) {

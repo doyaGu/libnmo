@@ -210,7 +210,7 @@ static void set_source_tone(nmo_engine_t *engine, eng_sound_manager_ref_t manage
             manager.service->set_source_tone(engine, manager.state, ids[i], tone);
         }
     }
-    free(ids);
+    eng_storage_free(engine->host_allocator, ids);
 }
 
 void nmo_engine_set_sound_manager_source_tone(nmo_engine_t *engine,

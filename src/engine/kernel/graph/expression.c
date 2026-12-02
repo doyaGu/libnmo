@@ -1,5 +1,6 @@
 /** @file expression.c CK Calculator expression parsing and ordered operand evaluation. */
 
+#include "../../engine_internal.h"
 #include "engine/sdk/nmo_engine_block.h"
 #include "type/nmo_type_guids.h"
 
@@ -413,15 +414,16 @@ nmo_status_t nmo_engine_block_evaluate_expression(nmo_engine_block_t *b)
     memset(&c, 0, sizeof(c));
     c.b = b;
     c.cross_fixed = nmo_engine_block_version(b) >= 0x00020000u;
-    char *line = (char *)malloc(length + 1u);
-    c.token = (char *)malloc(length + 1u);
-    c.nodes = (calc_node_t *)malloc((2u * length + 1u) * sizeof(calc_node_t));
-    c.ops = (int *)malloc((length + 1u) * sizeof(int));
+    char *line = (char *)eng_storage_alloc(b->engine->host_allocator, length + 1u);
+    c.token = (char *)eng_storage_alloc(b->engine->host_allocator, length + 1u);
+    c.nodes = (calc_node_t *)eng_storage_alloc(b->engine->host_allocator,
+                                               (2u * length + 1u) * sizeof(calc_node_t));
+    c.ops = (int *)eng_storage_alloc(b->engine->host_allocator, (length + 1u) * sizeof(int));
     if (line == NULL || c.token == NULL || c.nodes == NULL || c.ops == NULL) {
-        free(line);
-        free(c.token);
-        free(c.nodes);
-        free(c.ops);
+        eng_storage_free(b->engine->host_allocator, line);
+        eng_storage_free(b->engine->host_allocator, c.token);
+        eng_storage_free(b->engine->host_allocator, c.nodes);
+        eng_storage_free(b->engine->host_allocator, c.ops);
         return NMO_ERR_NOMEM;
     }
     size_t n = 0;
@@ -438,9 +440,9 @@ nmo_status_t nmo_engine_block_evaluate_expression(nmo_engine_block_t *b)
         bool vector = nmo_guid_equals(nmo_engine_block_output_parameter_type(b, 0), CKPGUID_VECTOR);
         nmo_engine_block_set_output_value(b, 0, x, vector ? sizeof(x) : sizeof(x[0]));
     }
-    free(line);
-    free(c.token);
-    free(c.nodes);
-    free(c.ops);
+    eng_storage_free(b->engine->host_allocator, line);
+    eng_storage_free(b->engine->host_allocator, c.token);
+    eng_storage_free(b->engine->host_allocator, c.nodes);
+    eng_storage_free(b->engine->host_allocator, c.ops);
     return NMO_OK;
 }

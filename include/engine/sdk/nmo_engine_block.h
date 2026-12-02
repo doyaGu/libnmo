@@ -322,7 +322,7 @@ NMO_API size_t nmo_engine_block_input_text(nmo_engine_block_t *block,
 /** Evaluate an input once and format its value. Free the result with the same allocator. */
 NMO_API char *nmo_engine_block_format_input(nmo_engine_block_t *block, int pos,
     nmo_allocator_t *allocator);
-/** Demand the input, then format it using the given local. Free the result with free(). */
+/** Demand the input, then format it using the given local. Free with nmo_free(nmo_engine_host_allocator(...), ...). */
 NMO_API char *nmo_engine_block_format_input_local(nmo_engine_block_t *block, int pos, int format_local);
 /** Replace the prefix of an output's string storage and publish it without shrinking the buffer. */
 NMO_API nmo_status_t nmo_engine_block_write_string_slice(nmo_engine_block_t *block, int output,

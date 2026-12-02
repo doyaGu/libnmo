@@ -253,7 +253,7 @@ nmo_status_t tt_database_load_array(tt_database_t *database, const char *array_n
         name_size = string_size(data, size, pos);
         if (name_size == 0 || !read_i32(data, size, pos + name_size, &array_size) ||
             array_size < 0 || (size_t)array_size > size - pos - name_size - sizeof(int32_t)) {
-            free(data);
+            nmo_free(nmo_engine_host_allocator(database->runtime), data);
             return NMO_ERR_INVALID_FORMAT;
         }
         if (strcmp((const char *)data + pos, array_name) == 0) {
@@ -263,12 +263,12 @@ nmo_status_t tt_database_load_array(tt_database_t *database, const char *array_n
         pos += name_size + sizeof(int32_t) + (size_t)array_size;
     }
     if (!found) {
-        free(data);
+        nmo_free(nmo_engine_host_allocator(database->runtime), data);
         return NMO_ERR_NOT_FOUND;
     }
     const unsigned char *table = data + pos + name_size + sizeof(int32_t);
     nmo_status_t status = load_table(database, array_name, auto_register, table, (size_t)array_size);
-    free(data);
+    nmo_free(nmo_engine_host_allocator(database->runtime), data);
     return status;
 }
 

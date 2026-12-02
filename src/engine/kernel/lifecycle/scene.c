@@ -465,7 +465,7 @@ static nmo_status_t eng_decode_behavior_ic(nmo_engine_t *engine, const eng_modul
 static nmo_status_t eng_load_behavior_ic(nmo_engine_t *engine, eng_ics_t *ics, nmo_object_id_t id,
                                          const nmo_chunk_t *chunk)
 {
-    nmo_arena_t *arena = nmo_arena_create(NULL, 4096);
+    nmo_arena_t *arena = nmo_arena_create(engine->host_allocator, 4096);
     if (arena == NULL) return NMO_ERR_NOMEM;
     const eng_module_t *module = eng_module_of(engine, id, NULL);
     const nmo_type_runtime_t runtime = {.types = engine->types, .ops = engine->operations_registry};
