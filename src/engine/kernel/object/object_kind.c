@@ -17,24 +17,6 @@ const void *eng_state_source_ancestor(nmo_engine_t *engine, const eng_state_sour
 
 #define ENG_KIND_CACHE_CLASS_LIMIT 4096u
 
-nmo_status_t eng_add_object_kind(nmo_engine_t *engine, const eng_object_kind_t *kind)
-{
-    if (engine == NULL || kind == NULL) return NMO_ERR_INVALID_ARGUMENT;
-    if ((kind->capture != NULL || kind->read != NULL) && kind->saved_size == 0) return NMO_ERR_INVALID_ARGUMENT;
-    if (engine->started) return NMO_ERR_INVALID_STATE;
-    for (size_t i = 0; i < engine->object_kinds.count; i++) {
-        if (engine->object_kinds.data[i] == kind) return NMO_OK;
-    }
-    const eng_object_kind_t **slot = NULL;
-    if (!ENG_RUNTIME_PUSH(engine, engine->object_kinds, slot)) return NMO_ERR_NOMEM;
-    *slot = kind;
-    /* Invalidate cached per-class bitsets; they grow cleanly on demand. */
-    if (engine->object_kind_cached != NULL) {
-        memset(engine->object_kind_cached, 0, engine->object_kind_class_cap);
-    }
-    return NMO_OK;
-}
-
 static void invalidate_kind_cache(nmo_engine_t *engine)
 {
     eng_storage_free(engine->world_allocator, engine->object_kind_bits);
@@ -45,21 +27,16 @@ static void invalidate_kind_cache(nmo_engine_t *engine)
     engine->object_kind_class_cap = 0u;
 }
 
-/* Cached bitset of object kinds applying to `class_id`, or NULL (fallback to direct predicate scan
-   when class_id >= ENG_KIND_CACHE_CLASS_LIMIT or out of memory). */
-static const uint64_t *class_kinds(nmo_engine_t *engine, nmo_class_id_t class_id, uint32_t *out_words)
+static bool ensure_kind_cache(nmo_engine_t *engine, uint32_t need_words, uint32_t class_id)
 {
-    *out_words = 0u;
-    if (class_id == 0 || engine->object_kinds.count == 0) return NULL;
-    uint32_t need_words = (uint32_t)((engine->object_kinds.count + 63u) / 64u);
-    if ((uint32_t)class_id >= ENG_KIND_CACHE_CLASS_LIMIT) return NULL;
+    if (need_words == 0u || class_id >= ENG_KIND_CACHE_CLASS_LIMIT) return false;
     if (need_words > engine->object_kind_words) {
         invalidate_kind_cache(engine);
     }
-    if ((uint32_t)class_id >= engine->object_kind_class_cap) {
+    if (class_id >= engine->object_kind_class_cap) {
         uint32_t old_cap = engine->object_kind_class_cap;
-        uint32_t new_cap = old_cap != 0u ? old_cap : 64u;
-        while (new_cap <= (uint32_t)class_id) new_cap *= 2u;
+        uint32_t new_cap = old_cap != 0u ? old_cap : 128u;
+        while (new_cap <= class_id) new_cap *= 2u;
         if (new_cap > ENG_KIND_CACHE_CLASS_LIMIT) new_cap = ENG_KIND_CACHE_CLASS_LIMIT;
         uint64_t *new_bits = eng_storage_calloc(
             engine->world_allocator, (size_t)new_cap * need_words, sizeof(uint64_t));
@@ -67,7 +44,7 @@ static const uint64_t *class_kinds(nmo_engine_t *engine, nmo_class_id_t class_id
         if (new_bits == NULL || new_cached == NULL) {
             eng_storage_free(engine->world_allocator, new_bits);
             eng_storage_free(engine->world_allocator, new_cached);
-            return NULL;
+            return false;
         }
         if (old_cap != 0u && engine->object_kind_bits != NULL && engine->object_kind_cached != NULL) {
             memcpy(new_bits, engine->object_kind_bits,
@@ -81,6 +58,38 @@ static const uint64_t *class_kinds(nmo_engine_t *engine, nmo_class_id_t class_id
         engine->object_kind_words = need_words;
         engine->object_kind_class_cap = new_cap;
     }
+    return true;
+}
+
+nmo_status_t eng_add_object_kind(nmo_engine_t *engine, const eng_object_kind_t *kind)
+{
+    if (engine == NULL || kind == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    if ((kind->capture != NULL || kind->read != NULL) && kind->saved_size == 0) return NMO_ERR_INVALID_ARGUMENT;
+    if (engine->started) return NMO_ERR_INVALID_STATE;
+    for (size_t i = 0; i < engine->object_kinds.count; i++) {
+        if (engine->object_kinds.data[i] == kind) return NMO_OK;
+    }
+    const eng_object_kind_t **slot = NULL;
+    if (!ENG_RUNTIME_PUSH(engine, engine->object_kinds, slot)) return NMO_ERR_NOMEM;
+    *slot = kind;
+    /* Invalidate and pre-size per-class cache so steady execution avoids lazy cache growth. */
+    if (engine->object_kind_cached != NULL) {
+        memset(engine->object_kind_cached, 0, engine->object_kind_class_cap);
+    }
+    uint32_t need_words = (uint32_t)((engine->object_kinds.count + 63u) / 64u);
+    uint32_t warm_cid = kind->class_id < ENG_KIND_CACHE_CLASS_LIMIT ? (uint32_t)kind->class_id : 127u;
+    (void)ensure_kind_cache(engine, need_words, warm_cid);
+    return NMO_OK;
+}
+
+/* Cached bitset of object kinds applying to `class_id`, or NULL (fallback to direct predicate scan
+   when class_id >= ENG_KIND_CACHE_CLASS_LIMIT or out of memory). */
+static const uint64_t *class_kinds(nmo_engine_t *engine, nmo_class_id_t class_id, uint32_t *out_words)
+{
+    *out_words = 0u;
+    if (class_id == 0 || engine->object_kinds.count == 0) return NULL;
+    uint32_t need_words = (uint32_t)((engine->object_kinds.count + 63u) / 64u);
+    if (!ensure_kind_cache(engine, need_words, (uint32_t)class_id)) return NULL;
     uint64_t *row = engine->object_kind_bits + (size_t)class_id * engine->object_kind_words;
     if (engine->object_kind_cached[class_id] == 0u) {
         memset(row, 0, (size_t)engine->object_kind_words * sizeof(uint64_t));
