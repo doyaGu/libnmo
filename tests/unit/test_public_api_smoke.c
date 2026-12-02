@@ -46,6 +46,7 @@
 #include "export/nmo_ansi.h"
 #include "export/nmo_hexdump.h"
 #include "extension/nmo_extension_registry.h"
+#include "extension/nmo_virtools_loader.h"
 #include "format/nmo_chunk_api.h"
 #include "format/nmo_interface_chunk.h"
 #include "format/nmo_interface_edit.h"
@@ -403,6 +404,9 @@ TEST(public_api_smoke, public_api_tier_signals_are_declared) {
 
     ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_SINGLE_TIER, NMO_EXTENSION_REGISTRY_PUBLIC_HEADER_KIND);
     ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_EXTENSION_REGISTRY_API_TIER);
+
+    ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_SINGLE_TIER, NMO_VIRTOOLS_LOADER_PUBLIC_HEADER_KIND);
+    ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_VIRTOOLS_LOADER_API_TIER);
 
     ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_SINGLE_TIER, NMO_PROJECT_PLAN_PUBLIC_HEADER_KIND);
     ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_PROJECT_PLAN_API_TIER);

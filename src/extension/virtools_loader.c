@@ -18,6 +18,8 @@
 #include "core/nmo_guid.h"
 #include "core/nmo_error.h"
 #include "core/nmo_utils.h"
+#include "core/nmo_arena.h"
+#include "type/nmo_operations.h"
 
 #include "yyjson.h"
 
@@ -271,14 +273,55 @@ static yyjson_doc *virtools_read_json(const char *path, yyjson_read_err *err) {
     return doc;
 }
 
-nmo_status_t nmo_virtools_load_param_types(nmo_type_registry_t *registry, const char *path) {
+static yyjson_doc *virtools_open_json(
+    const char *path,
+    nmo_status_t *out_status,
+    bool *out_missing)
+{
+    if (out_missing) {
+        *out_missing = false;
+    }
+    yyjson_read_err err;
+    yyjson_doc *doc = virtools_read_json(path, &err);
+    if (!doc) {
+        if (err.code == YYJSON_READ_ERROR_FILE_OPEN) {
+            if (out_missing) {
+                *out_missing = true;
+            }
+            if (out_status) {
+                *out_status = NMO_ERR_NOT_FOUND;
+            }
+        } else if (out_status) {
+            *out_status = NMO_ERR_CANT_READ_FILE;
+        }
+        return NULL;
+    }
+    if (out_status) {
+        *out_status = NMO_OK;
+    }
+    return doc;
+}
+
+static nmo_status_t load_param_types_internal(
+    nmo_type_registry_t *registry,
+    const char *path,
+    bool *out_missing,
+    bool *out_mismatched)
+{
+    if (out_missing) {
+        *out_missing = false;
+    }
+    if (out_mismatched) {
+        *out_mismatched = false;
+    }
     if (!registry || !path)
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR, "null arg");
 
-    yyjson_read_err err;
-    yyjson_doc *doc = virtools_read_json(path, &err);
+    nmo_status_t open_status = NMO_OK;
+    yyjson_doc *doc = virtools_open_json(path, &open_status, out_missing);
     if (!doc)
-        NMO_RETURN_ERROR(NMO_ERR_CANT_READ_FILE, NMO_SEVERITY_ERROR, "JSON parse error: %s", err.msg);
+        NMO_RETURN_ERROR(open_status == NMO_ERR_NOT_FOUND ? NMO_ERR_NOT_FOUND : NMO_ERR_CANT_READ_FILE,
+                         NMO_SEVERITY_ERROR, "failed to read %s", path);
 
     yyjson_val *root = yyjson_doc_get_root(doc);
     if (!yyjson_is_arr(root)) {
@@ -286,12 +329,16 @@ nmo_status_t nmo_virtools_load_param_types(nmo_type_registry_t *registry, const 
         NMO_RETURN_ERROR(NMO_ERR_INVALID_FORMAT, NMO_SEVERITY_ERROR, "expected JSON array");
     }
 
+    size_t seen = yyjson_arr_size(root);
+    size_t valid = 0;
+
     yyjson_val *item;
     yyjson_arr_iter iter;
     yyjson_arr_iter_init(root, &iter);
     while ((item = yyjson_arr_iter_next(&iter)) != NULL) {
         nmo_guid_t guid = get_guid(item, "guid");
         if (nmo_guid_is_null(guid)) continue;
+        valid++;
 
         /* A type the library registered itself keeps its definition, but not
            its place in the derivation tree, which only the engine's table has:
@@ -406,25 +453,42 @@ nmo_status_t nmo_virtools_load_param_types(nmo_type_registry_t *registry, const 
     }
 
     yyjson_doc_free(doc);
+    if (out_mismatched && seen > 0 && valid == 0) {
+        *out_mismatched = true;
+    }
     return NMO_OK;
+}
+
+nmo_status_t nmo_virtools_load_param_types(nmo_type_registry_t *registry, const char *path) {
+    nmo_status_t status = load_param_types_internal(registry, path, NULL, NULL);
+    return status == NMO_ERR_NOT_FOUND ? NMO_ERR_CANT_READ_FILE : status;
 }
 
 /* ============================================================================
  * Operation types
  * ============================================================================ */
 
-nmo_status_t nmo_virtools_load_operations(
+static nmo_status_t load_operations_internal(
     nmo_type_registry_t *type_registry,
     nmo_operation_registry_t *op_registry,
-    const char *path)
+    const char *path,
+    bool *out_missing,
+    bool *out_mismatched)
 {
+    if (out_missing) {
+        *out_missing = false;
+    }
+    if (out_mismatched) {
+        *out_mismatched = false;
+    }
     if (!type_registry || !path)
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR, "null arg");
 
-    yyjson_read_err err;
-    yyjson_doc *doc = virtools_read_json(path, &err);
+    nmo_status_t open_status = NMO_OK;
+    yyjson_doc *doc = virtools_open_json(path, &open_status, out_missing);
     if (!doc)
-        NMO_RETURN_ERROR(NMO_ERR_CANT_READ_FILE, NMO_SEVERITY_ERROR, "JSON parse error: %s", err.msg);
+        NMO_RETURN_ERROR(open_status == NMO_ERR_NOT_FOUND ? NMO_ERR_NOT_FOUND : NMO_ERR_CANT_READ_FILE,
+                         NMO_SEVERITY_ERROR, "failed to read %s", path);
 
     yyjson_val *root = yyjson_doc_get_root(doc);
     if (!yyjson_is_arr(root)) {
@@ -432,12 +496,15 @@ nmo_status_t nmo_virtools_load_operations(
         NMO_RETURN_ERROR(NMO_ERR_INVALID_FORMAT, NMO_SEVERITY_ERROR, "expected JSON array");
     }
 
+    size_t seen = yyjson_arr_size(root);
+    size_t valid = 0;
     yyjson_val *item;
     yyjson_arr_iter iter;
     yyjson_arr_iter_init(root, &iter);
     while ((item = yyjson_arr_iter_next(&iter)) != NULL) {
         nmo_guid_t guid = get_guid(item, "guid");
         if (nmo_guid_is_null(guid)) continue;
+        valid++;
 
         const char *name = get_str(item, "name");
 
@@ -480,7 +547,20 @@ nmo_status_t nmo_virtools_load_operations(
     }
 
     yyjson_doc_free(doc);
+    if (out_mismatched && seen > 0 && valid == 0) {
+        *out_mismatched = true;
+    }
     return NMO_OK;
+}
+
+nmo_status_t nmo_virtools_load_operations(
+    nmo_type_registry_t *type_registry,
+    nmo_operation_registry_t *op_registry,
+    const char *path)
+{
+    nmo_status_t status = load_operations_internal(
+        type_registry, op_registry, path, NULL, NULL);
+    return status == NMO_ERR_NOT_FOUND ? NMO_ERR_CANT_READ_FILE : status;
 }
 
 /* "0xD1-0xD2" into a GUID; a JSON null or anything else is no GUID */
@@ -530,16 +610,26 @@ static nmo_status_t add_operation_function(nmo_type_registry_t *registry, nmo_ty
     return status;
 }
 
-nmo_status_t nmo_virtools_load_operation_functions(nmo_type_registry_t *type_registry,
-                                                   const char *path)
+static nmo_status_t load_operation_functions_internal(
+    nmo_type_registry_t *type_registry,
+    const char *path,
+    size_t *out_applied,
+    size_t *out_unmatched,
+    bool *out_missing,
+    bool *out_mismatched)
 {
+    if (out_applied) *out_applied = 0;
+    if (out_unmatched) *out_unmatched = 0;
+    if (out_missing) *out_missing = false;
+    if (out_mismatched) *out_mismatched = false;
     if (!type_registry || !path)
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR, "null arg");
 
-    yyjson_read_err err;
-    yyjson_doc *doc = virtools_read_json(path, &err);
+    nmo_status_t open_status = NMO_OK;
+    yyjson_doc *doc = virtools_open_json(path, &open_status, out_missing);
     if (!doc)
-        NMO_RETURN_ERROR(NMO_ERR_CANT_READ_FILE, NMO_SEVERITY_ERROR, "JSON parse error: %s", err.msg);
+        NMO_RETURN_ERROR(open_status == NMO_ERR_NOT_FOUND ? NMO_ERR_NOT_FOUND : NMO_ERR_CANT_READ_FILE,
+                         NMO_SEVERITY_ERROR, "failed to read %s", path);
 
     yyjson_val *list = yyjson_obj_get(yyjson_doc_get_root(doc), "functions");
     if (!yyjson_is_arr(list)) {
@@ -549,6 +639,8 @@ nmo_status_t nmo_virtools_load_operation_functions(nmo_type_registry_t *type_reg
     }
     const nmo_guid_t none = NMO_GUID(0x1CB10760u, 0x419F50C5u);
     nmo_status_t status = NMO_OK;
+    size_t applied = 0;
+    size_t unmatched = 0;
     yyjson_val *item;
     yyjson_arr_iter iter;
     yyjson_arr_iter_init(list, &iter);
@@ -556,6 +648,7 @@ nmo_status_t nmo_virtools_load_operation_functions(nmo_type_registry_t *type_reg
         nmo_type_id_t tid = nmo_type_registry_guid_to_type_id(
             type_registry, text_guid(yyjson_obj_get(item, "operation_guid")));
         if (tid == NMO_TYPE_ID_INVALID) {
+            unmatched++;
             continue;
         }
         nmo_type_engine_function_t function = {
@@ -569,9 +662,26 @@ nmo_status_t nmo_virtools_load_operation_functions(nmo_type_registry_t *type_reg
             function.input2 = none;
         }
         status = add_operation_function(type_registry, tid, &function);
+        if (status == NMO_OK) {
+            applied++;
+        }
     }
+    size_t entry_count = yyjson_arr_size(list);
     yyjson_doc_free(doc);
+    if (out_applied) *out_applied = applied;
+    if (out_unmatched) *out_unmatched = unmatched;
+    if (out_mismatched && applied == 0 && (unmatched > 0 || entry_count > 0)) {
+        *out_mismatched = true;
+    }
     return status;
+}
+
+nmo_status_t nmo_virtools_load_operation_functions(nmo_type_registry_t *type_registry,
+                                                   const char *path)
+{
+    nmo_status_t status = load_operation_functions_internal(
+        type_registry, path, NULL, NULL, NULL, NULL);
+    return status == NMO_ERR_NOT_FOUND ? NMO_ERR_CANT_READ_FILE : status;
 }
 
 /* ============================================================================
@@ -614,14 +724,22 @@ static uint32_t read_json_param_array(yyjson_val *arr, nmo_behavior_param_desc_t
     return n;
 }
 
-nmo_status_t nmo_virtools_load_building_blocks(nmo_behavior_registry_t *bb_registry, const char *path) {
+static nmo_status_t load_building_blocks_internal(
+    nmo_behavior_registry_t *bb_registry,
+    const char *path,
+    bool *out_missing,
+    bool *out_mismatched)
+{
+    if (out_missing) *out_missing = false;
+    if (out_mismatched) *out_mismatched = false;
     if (!bb_registry || !path)
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR, "null arg");
 
-    yyjson_read_err err;
-    yyjson_doc *doc = virtools_read_json(path, &err);
+    nmo_status_t open_status = NMO_OK;
+    yyjson_doc *doc = virtools_open_json(path, &open_status, out_missing);
     if (!doc)
-        NMO_RETURN_ERROR(NMO_ERR_CANT_READ_FILE, NMO_SEVERITY_ERROR, "JSON parse error: %s at %zu", err.msg, err.pos);
+        NMO_RETURN_ERROR(open_status == NMO_ERR_NOT_FOUND ? NMO_ERR_NOT_FOUND : NMO_ERR_CANT_READ_FILE,
+                         NMO_SEVERITY_ERROR, "failed to read %s", path);
 
     yyjson_val *root = yyjson_doc_get_root(doc);
     if (!yyjson_is_arr(root)) {
@@ -629,12 +747,15 @@ nmo_status_t nmo_virtools_load_building_blocks(nmo_behavior_registry_t *bb_regis
         NMO_RETURN_ERROR(NMO_ERR_INVALID_FORMAT, NMO_SEVERITY_ERROR, "expected JSON array");
     }
 
+    size_t seen = yyjson_arr_size(root);
+    size_t valid = 0;
     yyjson_val *item;
     yyjson_arr_iter iter;
     yyjson_arr_iter_init(root, &iter);
     while ((item = yyjson_arr_iter_next(&iter)) != NULL) {
         nmo_guid_t guid = get_guid(item, "guid");
         if (nmo_guid_is_null(guid)) continue;
+        valid++;
 
         /* Read IO names */
         const char **inputs = NULL, **outputs = NULL;
@@ -683,7 +804,15 @@ nmo_status_t nmo_virtools_load_building_blocks(nmo_behavior_registry_t *bb_regis
     }
 
     yyjson_doc_free(doc);
+    if (out_mismatched && seen > 0 && valid == 0) {
+        *out_mismatched = true;
+    }
     return NMO_OK;
+}
+
+nmo_status_t nmo_virtools_load_building_blocks(nmo_behavior_registry_t *bb_registry, const char *path) {
+    nmo_status_t status = load_building_blocks_internal(bb_registry, path, NULL, NULL);
+    return status == NMO_ERR_NOT_FOUND ? NMO_ERR_CANT_READ_FILE : status;
 }
 
 /*
@@ -693,14 +822,26 @@ nmo_status_t nmo_virtools_load_building_blocks(nmo_behavior_registry_t *bb_regis
  * locals in declaration order, each with "setting" true or false, and
  * replaces the registered prototype's locals and settings.
  */
-nmo_status_t nmo_virtools_load_building_block_layouts(nmo_behavior_registry_t *bb_registry, const char *path) {
+static nmo_status_t load_building_block_layouts_internal(
+    nmo_behavior_registry_t *bb_registry,
+    const char *path,
+    size_t *out_applied,
+    size_t *out_unmatched,
+    bool *out_missing,
+    bool *out_mismatched)
+{
+    if (out_applied) *out_applied = 0;
+    if (out_unmatched) *out_unmatched = 0;
+    if (out_missing) *out_missing = false;
+    if (out_mismatched) *out_mismatched = false;
     if (!bb_registry || !path)
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR, "null arg");
 
-    yyjson_read_err err;
-    yyjson_doc *doc = virtools_read_json(path, &err);
+    nmo_status_t open_status = NMO_OK;
+    yyjson_doc *doc = virtools_open_json(path, &open_status, out_missing);
     if (!doc)
-        NMO_RETURN_ERROR(NMO_ERR_CANT_READ_FILE, NMO_SEVERITY_ERROR, "JSON parse error: %s at %zu", err.msg, err.pos);
+        NMO_RETURN_ERROR(open_status == NMO_ERR_NOT_FOUND ? NMO_ERR_NOT_FOUND : NMO_ERR_CANT_READ_FILE,
+                         NMO_SEVERITY_ERROR, "failed to read %s", path);
     yyjson_val *root = yyjson_doc_get_root(doc);
     if (!yyjson_is_arr(root)) {
         yyjson_doc_free(doc);
@@ -708,13 +849,18 @@ nmo_status_t nmo_virtools_load_building_block_layouts(nmo_behavior_registry_t *b
     }
 
     nmo_status_t status = NMO_OK;
+    size_t applied = 0;
+    size_t unmatched = 0;
     yyjson_val *item;
     yyjson_arr_iter iter;
     yyjson_arr_iter_init(root, &iter);
     while (status == NMO_OK && (item = yyjson_arr_iter_next(&iter)) != NULL) {
         const nmo_behavior_proto_t *known = nmo_behavior_registry_find(bb_registry, get_guid(item, "guid"));
         yyjson_val *locals = yyjson_obj_get(item, "locals");
-        if (!known || !locals || !yyjson_is_arr(locals)) continue;
+        if (!known || !locals || !yyjson_is_arr(locals)) {
+            unmatched++;
+            continue;
+        }
 
         nmo_behavior_param_desc_t *all = NULL;
         uint32_t n = read_json_param_array(locals, &all);
@@ -739,6 +885,9 @@ nmo_status_t nmo_virtools_load_building_block_layouts(nmo_behavior_registry_t *b
             proto.local_order = order;
             proto.local_order_count = n;
             status = nmo_behavior_registry_add(bb_registry, &proto); /* deep-copies all data */
+            if (status == NMO_OK) {
+                applied++;
+            }
         }
         free(all);
         free(lp);
@@ -746,8 +895,20 @@ nmo_status_t nmo_virtools_load_building_block_layouts(nmo_behavior_registry_t *b
         free(order);
     }
 
+    size_t entry_count = yyjson_arr_size(root);
     yyjson_doc_free(doc);
+    if (out_applied) *out_applied = applied;
+    if (out_unmatched) *out_unmatched = unmatched;
+    if (out_mismatched && (unmatched > 0 || (applied == 0 && entry_count > 0))) {
+        *out_mismatched = true;
+    }
     return status;
+}
+
+nmo_status_t nmo_virtools_load_building_block_layouts(nmo_behavior_registry_t *bb_registry, const char *path) {
+    nmo_status_t status = load_building_block_layouts_internal(
+        bb_registry, path, NULL, NULL, NULL, NULL);
+    return status == NMO_ERR_NOT_FOUND ? NMO_ERR_CANT_READ_FILE : status;
 }
 
 /* ============================================================================
@@ -757,19 +918,21 @@ nmo_status_t nmo_virtools_load_building_block_layouts(nmo_behavior_registry_t *b
 typedef struct block_plugin_dll {
     const char *dll;
     nmo_guid_t plugin;
+    bool used;
 } block_plugin_dll_t;
 
 typedef struct block_plugin_scan {
-    const block_plugin_dll_t *dlls;
+    block_plugin_dll_t *dlls;
     size_t dll_count;
     nmo_guid_t *blocks;
     size_t block_count;
     size_t block_capacity;
+    size_t matched_blocks;
     bool failed;
 } block_plugin_scan_t;
 
-static const block_plugin_dll_t *block_plugin_find_dll(
-    const block_plugin_dll_t *dlls, size_t count, const char *dll) {
+static block_plugin_dll_t *block_plugin_find_dll(
+    block_plugin_dll_t *dlls, size_t count, const char *dll) {
     for (size_t i = 0; dll != NULL && i < count; i++) {
         if (strcmp(dlls[i].dll, dll) == 0) return &dlls[i];
     }
@@ -778,8 +941,11 @@ static const block_plugin_dll_t *block_plugin_find_dll(
 
 static int block_plugin_collect(const nmo_behavior_proto_t *proto, void *user_data) {
     block_plugin_scan_t *scan = (block_plugin_scan_t *)user_data;
-    const block_plugin_dll_t *owner = block_plugin_find_dll(scan->dlls, scan->dll_count, proto->dll);
-    if (owner == NULL || nmo_guid_equals(owner->plugin, proto->plugin_guid)) return 0;
+    block_plugin_dll_t *owner = block_plugin_find_dll(scan->dlls, scan->dll_count, proto->dll);
+    if (owner == NULL) return 0;
+    owner->used = true;
+    scan->matched_blocks++;
+    if (nmo_guid_equals(owner->plugin, proto->plugin_guid)) return 0;
     if (scan->block_count == scan->block_capacity) {
         size_t capacity = scan->block_capacity ? scan->block_capacity * 2 : 64;
         nmo_guid_t *grown = (nmo_guid_t *)realloc(scan->blocks, capacity * sizeof(*grown));
@@ -794,14 +960,26 @@ static int block_plugin_collect(const nmo_behavior_proto_t *proto, void *user_da
     return 0;
 }
 
-nmo_status_t nmo_virtools_load_building_block_plugins(nmo_behavior_registry_t *bb_registry, const char *path) {
+static nmo_status_t load_building_block_plugins_internal(
+    nmo_behavior_registry_t *bb_registry,
+    const char *path,
+    size_t *out_assigned,
+    size_t *out_unmatched_dlls,
+    bool *out_missing,
+    bool *out_mismatched)
+{
+    if (out_assigned) *out_assigned = 0;
+    if (out_unmatched_dlls) *out_unmatched_dlls = 0;
+    if (out_missing) *out_missing = false;
+    if (out_mismatched) *out_mismatched = false;
     if (!bb_registry || !path)
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR, "null arg");
 
-    yyjson_read_err err;
-    yyjson_doc *doc = virtools_read_json(path, &err);
+    nmo_status_t open_status = NMO_OK;
+    yyjson_doc *doc = virtools_open_json(path, &open_status, out_missing);
     if (!doc)
-        NMO_RETURN_ERROR(NMO_ERR_CANT_READ_FILE, NMO_SEVERITY_ERROR, "JSON parse error: %s at %zu", err.msg, err.pos);
+        NMO_RETURN_ERROR(open_status == NMO_ERR_NOT_FOUND ? NMO_ERR_NOT_FOUND : NMO_ERR_CANT_READ_FILE,
+                         NMO_SEVERITY_ERROR, "failed to read %s", path);
     yyjson_val *root = yyjson_doc_get_root(doc);
     if (!yyjson_is_arr(root)) {
         yyjson_doc_free(doc);
@@ -829,10 +1007,11 @@ nmo_status_t nmo_virtools_load_building_block_plugins(nmo_behavior_registry_t *b
         }
         dlls[dll_count].dll = dll;
         dlls[dll_count].plugin = guid;
+        dlls[dll_count].used = false;
         dll_count++;
     }
 
-    block_plugin_scan_t scan = {dlls, dll_count, NULL, 0, 0, false};
+    block_plugin_scan_t scan = {dlls, dll_count, NULL, 0, 0, 0, false};
     nmo_behavior_registry_foreach(bb_registry, block_plugin_collect, &scan);
     nmo_status_t status = scan.failed ? NMO_ERR_NOMEM : NMO_OK;
     for (size_t i = 0; status == NMO_OK && i < scan.block_count; i++) {
@@ -843,6 +1022,19 @@ nmo_status_t nmo_virtools_load_building_block_plugins(nmo_behavior_registry_t *b
         status = nmo_behavior_registry_add(bb_registry, &updated);
     }
 
+    size_t unmatched_dlls = 0;
+    for (size_t i = 0; i < dll_count; i++) {
+        if (!dlls[i].used) {
+            unmatched_dlls++;
+        }
+    }
+
+    if (out_assigned) *out_assigned = scan.matched_blocks;
+    if (out_unmatched_dlls) *out_unmatched_dlls = unmatched_dlls;
+    if (out_mismatched && entry_count > 0 && (dll_count == 0 || scan.matched_blocks == 0)) {
+        *out_mismatched = true;
+    }
+
     free(scan.blocks);
     free(dlls);
     yyjson_doc_free(doc);
@@ -851,14 +1043,30 @@ nmo_status_t nmo_virtools_load_building_block_plugins(nmo_behavior_registry_t *b
     return NMO_OK;
 }
 
-nmo_status_t nmo_virtools_load_plugins(nmo_extension_registry_t *ext_registry, const char *path) {
-    if (!ext_registry || !path)
+nmo_status_t nmo_virtools_load_building_block_plugins(nmo_behavior_registry_t *bb_registry, const char *path) {
+    nmo_status_t status = load_building_block_plugins_internal(
+        bb_registry, path, NULL, NULL, NULL, NULL);
+    return status == NMO_ERR_NOT_FOUND ? NMO_ERR_CANT_READ_FILE : status;
+}
+
+static nmo_status_t load_plugins_internal(
+    nmo_extension_registry_t *ext_registry,
+    const char *path,
+    size_t *out_count,
+    bool *out_missing,
+    bool *out_mismatched)
+{
+    if (out_count) *out_count = 0;
+    if (out_missing) *out_missing = false;
+    if (out_mismatched) *out_mismatched = false;
+    if (!path)
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR, "null arg");
 
-    yyjson_read_err err;
-    yyjson_doc *doc = virtools_read_json(path, &err);
+    nmo_status_t open_status = NMO_OK;
+    yyjson_doc *doc = virtools_open_json(path, &open_status, out_missing);
     if (!doc)
-        NMO_RETURN_ERROR(NMO_ERR_CANT_READ_FILE, NMO_SEVERITY_ERROR, "JSON parse error: %s at %zu", err.msg, err.pos);
+        NMO_RETURN_ERROR(open_status == NMO_ERR_NOT_FOUND ? NMO_ERR_NOT_FOUND : NMO_ERR_CANT_READ_FILE,
+                         NMO_SEVERITY_ERROR, "failed to read %s", path);
 
     yyjson_val *root = yyjson_doc_get_root(doc);
     if (!yyjson_is_arr(root)) {
@@ -866,14 +1074,18 @@ nmo_status_t nmo_virtools_load_plugins(nmo_extension_registry_t *ext_registry, c
         NMO_RETURN_ERROR(NMO_ERR_INVALID_FORMAT, NMO_SEVERITY_ERROR, "expected JSON array");
     }
 
+    size_t seen = yyjson_arr_size(root);
+    size_t valid = 0;
     yyjson_val *item;
     yyjson_arr_iter iter;
     yyjson_arr_iter_init(root, &iter);
     while ((item = yyjson_arr_iter_next(&iter)) != NULL) {
         nmo_guid_t guid = get_guid(item, "guid");
         if (nmo_guid_is_null(guid)) continue;
+        valid++;
 
-        if (nmo_extension_registry_find(ext_registry, guid) != NULL) {
+        if (ext_registry == NULL ||
+            nmo_extension_registry_find(ext_registry, guid) != NULL) {
             continue;
         }
 
@@ -905,12 +1117,37 @@ nmo_status_t nmo_virtools_load_plugins(nmo_extension_registry_t *ext_registry, c
     }
 
     yyjson_doc_free(doc);
+    if (out_count) *out_count = valid;
+    if (out_mismatched && seen > 0 && valid == 0) {
+        *out_mismatched = true;
+    }
     return NMO_OK;
+}
+
+nmo_status_t nmo_virtools_load_plugins(nmo_extension_registry_t *ext_registry, const char *path) {
+    if (!ext_registry || !path)
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR, "null arg");
+    nmo_status_t status = load_plugins_internal(ext_registry, path, NULL, NULL, NULL);
+    return status == NMO_ERR_NOT_FOUND ? NMO_ERR_CANT_READ_FILE : status;
 }
 
 /* ============================================================================
  * Load all from directory
  * ============================================================================ */
+
+const char *nmo_virtools_catalog_flag_name(nmo_virtools_catalog_flag_t flag) {
+    switch (flag) {
+    case NMO_VIRTOOLS_CATALOG_PARAM_TYPES:     return "parameter_types";
+    case NMO_VIRTOOLS_CATALOG_OPERATIONS:      return "operation_types";
+    case NMO_VIRTOOLS_CATALOG_OP_FUNCTIONS:    return "operation_functions";
+    case NMO_VIRTOOLS_CATALOG_BUILDING_BLOCKS: return "building_blocks";
+    case NMO_VIRTOOLS_CATALOG_BB_EXT:          return "building_blocks_ext";
+    case NMO_VIRTOOLS_CATALOG_BB_LAYOUTS:      return "building_block_layouts";
+    case NMO_VIRTOOLS_CATALOG_BB_PLUGINS:      return "building_block_plugins";
+    case NMO_VIRTOOLS_CATALOG_PLUGINS:         return "plugins";
+    default:                                   return "unknown";
+    }
+}
 
 nmo_status_t nmo_virtools_load_data_dir(
     nmo_type_registry_t *type_registry,
@@ -966,4 +1203,226 @@ nmo_status_t nmo_virtools_load_data_dir(
         NMO_RETURN_ERROR(NMO_ERR_NOT_FOUND, NMO_SEVERITY_WARNING, "no Virtools data files found in %s", data_dir);
 
     return NMO_OK;
+}
+
+static void record_catalog_result(
+    nmo_virtools_catalog_report_t *report,
+    uint32_t flag,
+    nmo_status_t status,
+    bool missing,
+    bool mismatched)
+{
+    if (status == NMO_OK) {
+        report->loaded_mask |= flag;
+        if (mismatched) {
+            report->mismatched_mask |= flag;
+            if (report->first_error == NMO_OK && (report->requested_mask & flag) != 0u) {
+                report->first_error = NMO_ERR_VALIDATION_FAILED;
+            }
+        }
+        return;
+    }
+    if (missing) {
+        report->missing_mask |= flag;
+        if (report->first_error == NMO_OK && (report->requested_mask & flag) != 0) {
+            report->first_error = status;
+        }
+    } else {
+        report->failed_mask |= flag;
+        if (report->first_error == NMO_OK) {
+            report->first_error = status;
+        }
+    }
+}
+
+nmo_status_t nmo_virtools_load_data_dir_strict(
+    nmo_type_registry_t *type_registry,
+    nmo_operation_registry_t *op_registry,
+    nmo_behavior_registry_t *bb_registry,
+    nmo_extension_registry_t *ext_registry,
+    const char *data_dir,
+    uint32_t required_mask,
+    nmo_virtools_catalog_report_t *out_report)
+{
+    nmo_virtools_catalog_report_t report;
+    memset(&report, 0, sizeof(report));
+
+    if (!data_dir) {
+        report.first_error = NMO_ERR_INVALID_ARGUMENT;
+        if (out_report) *out_report = report;
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR, "null data_dir");
+    }
+
+    uint32_t effective_mask = required_mask;
+    if (effective_mask == 0u) {
+        if (type_registry) {
+            effective_mask |= NMO_VIRTOOLS_CATALOG_PARAM_TYPES |
+                              NMO_VIRTOOLS_CATALOG_OPERATIONS |
+                              NMO_VIRTOOLS_CATALOG_OP_FUNCTIONS;
+        }
+        if (bb_registry) {
+            effective_mask |= NMO_VIRTOOLS_CATALOG_BUILDING_BLOCKS |
+                              NMO_VIRTOOLS_CATALOG_BB_EXT |
+                              NMO_VIRTOOLS_CATALOG_BB_LAYOUTS |
+                              NMO_VIRTOOLS_CATALOG_BB_PLUGINS;
+        }
+        if (ext_registry) {
+            effective_mask |= NMO_VIRTOOLS_CATALOG_PLUGINS;
+        }
+    }
+    if (effective_mask == 0u) {
+        report.first_error = NMO_ERR_INVALID_ARGUMENT;
+        if (out_report) *out_report = report;
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
+                         "no registries or catalog flags specified");
+    }
+    report.requested_mask = effective_mask;
+
+    size_t dir_len = strlen(data_dir);
+    size_t path_cap = dir_len + 64;
+    char *path = (char *)malloc(path_cap);
+    if (!path) {
+        report.failed_mask = effective_mask;
+        report.first_error = NMO_ERR_NOMEM;
+        if (out_report) *out_report = report;
+        NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR, "path alloc failed");
+    }
+
+    bool missing = false;
+    bool mismatched = false;
+    nmo_status_t st = NMO_OK;
+
+    if (type_registry) {
+        snprintf(path, path_cap, "%s/virtools_parameter_types.json", data_dir);
+        st = load_param_types_internal(type_registry, path, &missing, &mismatched);
+        record_catalog_result(&report, NMO_VIRTOOLS_CATALOG_PARAM_TYPES, st, missing, mismatched);
+
+        snprintf(path, path_cap, "%s/virtools_operation_types.json", data_dir);
+        st = load_operations_internal(type_registry, op_registry, path, &missing, &mismatched);
+        record_catalog_result(&report, NMO_VIRTOOLS_CATALOG_OPERATIONS, st, missing, mismatched);
+
+        snprintf(path, path_cap, "%s/virtools_operation_functions.json", data_dir);
+        st = load_operation_functions_internal(
+            type_registry, path, &report.operation_functions_applied,
+            &report.unmatched_operation_functions, &missing, &mismatched);
+        record_catalog_result(&report, NMO_VIRTOOLS_CATALOG_OP_FUNCTIONS, st, missing, mismatched);
+    } else {
+        uint32_t need_type = effective_mask &
+            (NMO_VIRTOOLS_CATALOG_PARAM_TYPES | NMO_VIRTOOLS_CATALOG_OPERATIONS |
+             NMO_VIRTOOLS_CATALOG_OP_FUNCTIONS);
+        if (need_type != 0u) {
+            report.failed_mask |= need_type;
+            if (report.first_error == NMO_OK) report.first_error = NMO_ERR_INVALID_ARGUMENT;
+        }
+    }
+
+    if (bb_registry) {
+        snprintf(path, path_cap, "%s/virtools_building_blocks.json", data_dir);
+        st = load_building_blocks_internal(bb_registry, path, &missing, &mismatched);
+        record_catalog_result(&report, NMO_VIRTOOLS_CATALOG_BUILDING_BLOCKS, st, missing, mismatched);
+
+        snprintf(path, path_cap, "%s/virtools_building_blocks_ext.json", data_dir);
+        st = load_building_blocks_internal(bb_registry, path, &missing, &mismatched);
+        record_catalog_result(&report, NMO_VIRTOOLS_CATALOG_BB_EXT, st, missing, mismatched);
+
+        snprintf(path, path_cap, "%s/virtools_building_block_layouts.json", data_dir);
+        st = load_building_block_layouts_internal(
+            bb_registry, path, &report.building_block_layouts_applied,
+            &report.unmatched_building_block_layouts, &missing, &mismatched);
+        record_catalog_result(&report, NMO_VIRTOOLS_CATALOG_BB_LAYOUTS, st, missing, mismatched);
+
+        snprintf(path, path_cap, "%s/virtools_plugins.json", data_dir);
+        st = load_building_block_plugins_internal(
+            bb_registry, path, &report.building_block_plugins_assigned,
+            &report.unmatched_building_block_plugin_dlls, &missing, &mismatched);
+        record_catalog_result(&report, NMO_VIRTOOLS_CATALOG_BB_PLUGINS, st, missing, mismatched);
+    } else {
+        uint32_t need_bb = effective_mask &
+            (NMO_VIRTOOLS_CATALOG_BUILDING_BLOCKS | NMO_VIRTOOLS_CATALOG_BB_EXT |
+             NMO_VIRTOOLS_CATALOG_BB_LAYOUTS | NMO_VIRTOOLS_CATALOG_BB_PLUGINS);
+        if (need_bb != 0u) {
+            report.failed_mask |= need_bb;
+            if (report.first_error == NMO_OK) report.first_error = NMO_ERR_INVALID_ARGUMENT;
+        }
+    }
+
+    if (ext_registry != NULL || (effective_mask & NMO_VIRTOOLS_CATALOG_PLUGINS) != 0u) {
+        snprintf(path, path_cap, "%s/virtools_plugins.json", data_dir);
+        st = load_plugins_internal(ext_registry, path, &report.plugins_registered, &missing, &mismatched);
+        record_catalog_result(&report, NMO_VIRTOOLS_CATALOG_PLUGINS, st, missing, mismatched);
+    }
+
+    free(path);
+
+    nmo_status_t final_status = NMO_OK;
+    if (report.failed_mask != 0u) {
+        final_status = report.first_error != NMO_OK ? report.first_error : NMO_ERR_CANT_READ_FILE;
+    } else if ((report.missing_mask & effective_mask) != 0u) {
+        final_status = NMO_ERR_NOT_FOUND;
+        if (report.first_error == NMO_OK) report.first_error = final_status;
+    } else if ((report.mismatched_mask & effective_mask) != 0u) {
+        final_status = NMO_ERR_VALIDATION_FAILED;
+        if (report.first_error == NMO_OK) report.first_error = final_status;
+    }
+
+    if (out_report) *out_report = report;
+    if (final_status != NMO_OK) {
+        NMO_RETURN_ERROR(final_status, NMO_SEVERITY_ERROR,
+                         "Virtools data catalog check failed (missing=0x%x failed=0x%x mismatched=0x%x)",
+                         report.missing_mask, report.failed_mask, report.mismatched_mask);
+    }
+    return NMO_OK;
+}
+
+nmo_status_t nmo_virtools_validate_data_dir(
+    const char *data_dir,
+    uint32_t required_mask,
+    nmo_virtools_catalog_report_t *out_report)
+{
+    nmo_virtools_catalog_report_t report;
+    memset(&report, 0, sizeof(report));
+
+    if (!data_dir) {
+        report.first_error = NMO_ERR_INVALID_ARGUMENT;
+        if (out_report) *out_report = report;
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR, "null data_dir");
+    }
+
+    uint32_t mask = required_mask != 0u ? required_mask : NMO_VIRTOOLS_CATALOG_ALL;
+    nmo_arena_t *arena = nmo_arena_create(NULL, 65536);
+    if (!arena) {
+        report.requested_mask = mask;
+        report.failed_mask = mask;
+        report.first_error = NMO_ERR_NOMEM;
+        if (out_report) *out_report = report;
+        NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR, "arena alloc failed");
+    }
+
+    nmo_type_registry_t *type_reg = nmo_type_registry_create(arena);
+    nmo_operation_registry_t *op_reg = nmo_operation_registry_create(arena);
+    nmo_behavior_registry_t *bb_reg = nmo_behavior_registry_create(arena);
+    nmo_status_t status = NMO_ERR_NOMEM;
+    if (type_reg && op_reg && bb_reg) {
+        status = nmo_register_builtin_types(type_reg);
+        if (status == NMO_OK) {
+            status = nmo_virtools_load_data_dir_strict(
+                type_reg, op_reg, bb_reg, NULL, data_dir, mask, &report);
+        } else {
+            report.requested_mask = mask;
+            report.failed_mask = mask;
+            report.first_error = status;
+        }
+    } else {
+        report.requested_mask = mask;
+        report.failed_mask = mask;
+        report.first_error = NMO_ERR_NOMEM;
+    }
+
+    if (bb_reg) nmo_behavior_registry_destroy(bb_reg);
+    if (op_reg) nmo_operation_registry_destroy(op_reg);
+    if (type_reg) nmo_type_registry_destroy(type_reg);
+    nmo_arena_destroy(arena);
+
+    if (out_report) *out_report = report;
+    return status;
 }

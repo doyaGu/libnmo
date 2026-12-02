@@ -5,6 +5,7 @@
 
 #include "../test_framework.h"
 #include "extension/nmo_virtools_loader.h"
+#include "extension/nmo_behavior_registry.h"
 #include "object/nmo_class_ids.h"
 #include "object/nmo_context.h"
 #include "type/nmo_operations.h"
@@ -16,6 +17,7 @@
 #include "type/nmo_param_guids.h"
 #include "core/nmo_arena.h"
 #include "core/nmo_guid.h"
+#include "io/nmo_artifact_fs.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -720,6 +722,154 @@ TEST(vt, engine_record_is_copied) {
     nmo_arena_destroy(arena);
 }
 
+static void write_text_file(const char *dir, const char *name, const char *text) {
+    char path[512];
+    snprintf(path, sizeof(path), "%s/%s", dir, name);
+    FILE *fp = fopen(path, "wb");
+    ASSERT_TRUE(fp != NULL);
+    fputs(text, fp);
+    fclose(fp);
+}
+
+static void remove_file_in_dir(const char *dir, const char *name) {
+    char path[512];
+    snprintf(path, sizeof(path), "%s/%s", dir, name);
+    (void)nmo_platform_remove(path);
+}
+
+TEST(vt, strict_validate_data_dir_checks_real_catalog_and_flags) {
+    nmo_virtools_catalog_report_t report;
+    ASSERT_EQ(NMO_OK, nmo_virtools_validate_data_dir("data", 0u, &report));
+    ASSERT_EQ((uint32_t)NMO_VIRTOOLS_CATALOG_ALL, report.requested_mask);
+    ASSERT_EQ((uint32_t)NMO_VIRTOOLS_CATALOG_ALL, report.loaded_mask);
+    ASSERT_EQ(0u, report.missing_mask);
+    ASSERT_EQ(0u, report.failed_mask);
+    ASSERT_EQ(0u, report.mismatched_mask);
+    ASSERT_EQ(NMO_OK, report.first_error);
+    ASSERT_TRUE(report.operation_functions_applied > 400u);
+    ASSERT_TRUE(report.building_block_layouts_applied > 0u);
+    ASSERT_EQ(0u, report.unmatched_building_block_layouts);
+    ASSERT_TRUE(report.building_block_plugins_assigned > 0u);
+    ASSERT_TRUE(report.plugins_registered > 0u);
+    ASSERT_STR_EQ("parameter_types",
+                  nmo_virtools_catalog_flag_name(NMO_VIRTOOLS_CATALOG_PARAM_TYPES));
+    ASSERT_STR_EQ("building_block_layouts",
+                  nmo_virtools_catalog_flag_name(NMO_VIRTOOLS_CATALOG_BB_LAYOUTS));
+}
+
+TEST(vt, strict_loader_detects_missing_secondary_while_compat_loader_allows_partial) {
+    char *dir = nmo_platform_make_temporary_directory("vt_strict_missing");
+    ASSERT_TRUE(dir != NULL);
+
+    write_text_file(
+        dir, "virtools_parameter_types.json",
+        "[{\"guid\":[1,2],\"name\":\"CustomInt\",\"size\":4,\"category\":\"scalar\"}]");
+    write_text_file(
+        dir, "virtools_building_blocks.json",
+        "[{\"guid\":[3,4],\"name\":\"CustomBB\",\"dll\":\"Custom.dll\","
+        "\"inputs\":[],\"outputs\":[],\"input_params\":[],"
+        "\"output_params\":[],\"local_params\":[],\"settings\":[]}]");
+
+    nmo_arena_t *arena = nmo_arena_create(NULL, 65536);
+    ASSERT_TRUE(arena != NULL);
+    nmo_type_registry_t *type_reg = nmo_type_registry_create(arena);
+    nmo_operation_registry_t *op_reg = nmo_operation_registry_create(arena);
+    nmo_behavior_registry_t *bb_reg = nmo_behavior_registry_create(arena);
+    ASSERT_TRUE(type_reg != NULL && op_reg != NULL && bb_reg != NULL);
+    ASSERT_EQ(NMO_OK, nmo_register_builtin_types(type_reg));
+
+    /* Backward-compatible loader continues to allow partial catalogs. */
+    ASSERT_EQ(NMO_OK, nmo_virtools_load_data_dir(type_reg, op_reg, bb_reg, dir));
+
+    /* Strict validation rejects missing secondary files with exact missing_mask. */
+    nmo_virtools_catalog_report_t report;
+    ASSERT_EQ(NMO_ERR_NOT_FOUND,
+              nmo_virtools_validate_data_dir(
+                  dir, NMO_VIRTOOLS_CATALOG_REQUIRED_DEFAULT, &report));
+    ASSERT_EQ((uint32_t)(NMO_VIRTOOLS_CATALOG_PARAM_TYPES |
+                         NMO_VIRTOOLS_CATALOG_BUILDING_BLOCKS),
+              report.loaded_mask);
+    ASSERT_EQ((uint32_t)(NMO_VIRTOOLS_CATALOG_OPERATIONS |
+                         NMO_VIRTOOLS_CATALOG_OP_FUNCTIONS |
+                         NMO_VIRTOOLS_CATALOG_BB_EXT |
+                         NMO_VIRTOOLS_CATALOG_BB_LAYOUTS |
+                         NMO_VIRTOOLS_CATALOG_BB_PLUGINS),
+              report.missing_mask);
+    ASSERT_EQ(0u, report.failed_mask);
+
+    remove_file_in_dir(dir, "virtools_parameter_types.json");
+    remove_file_in_dir(dir, "virtools_building_blocks.json");
+    (void)nmo_platform_remove_directory(dir);
+    free(dir);
+
+    nmo_behavior_registry_destroy(bb_reg);
+    nmo_operation_registry_destroy(op_reg);
+    nmo_type_registry_destroy(type_reg);
+    nmo_arena_destroy(arena);
+}
+
+TEST(vt, strict_loader_rejects_malformed_json_and_mismatched_cross_refs) {
+    char *dir = nmo_platform_make_temporary_directory("vt_strict_bad");
+    ASSERT_TRUE(dir != NULL);
+
+    write_text_file(
+        dir, "virtools_parameter_types.json",
+        "[{\"guid\":[10,11],\"name\":\"CustomScalar\",\"size\":4,\"category\":\"scalar\"}]");
+    write_text_file(
+        dir, "virtools_operation_types.json",
+        "{not valid json");
+    write_text_file(
+        dir, "virtools_operation_functions.json",
+        "{\"functions\":[{\"operation_guid\":\"0x99-0x88\","
+        "\"result_guid\":\"0x1-0x2\",\"input1_guid\":\"0x1-0x2\",\"input2_guid\":null}]}");
+    write_text_file(
+        dir, "virtools_building_blocks.json",
+        "[{\"guid\":[20,21],\"name\":\"BBOne\",\"dll\":\"BehOne.dll\","
+        "\"inputs\":[],\"outputs\":[],\"input_params\":[],"
+        "\"output_params\":[],\"local_params\":[],\"settings\":[]}]");
+    write_text_file(
+        dir, "virtools_building_blocks_ext.json",
+        "[{\"guid\":[22,23],\"name\":\"BBTwo\",\"dll\":\"BehOne.dll\","
+        "\"inputs\":[],\"outputs\":[],\"input_params\":[],"
+        "\"output_params\":[],\"local_params\":[],\"settings\":[]}]");
+    write_text_file(
+        dir, "virtools_building_block_layouts.json",
+        "[{\"guid\":[999,999],\"locals\":[]}]");
+    write_text_file(
+        dir, "virtools_plugins.json",
+        "[{\"guid\":[30,31],\"name\":\"OtherPlug\",\"dll\":\"Other.dll\",\"category\":4}]");
+
+    nmo_virtools_catalog_report_t report;
+    nmo_status_t st = nmo_virtools_validate_data_dir(dir, 0u, &report);
+    ASSERT_NE(NMO_OK, st);
+    ASSERT_TRUE((report.failed_mask & NMO_VIRTOOLS_CATALOG_OPERATIONS) != 0u);
+    ASSERT_TRUE((report.mismatched_mask & NMO_VIRTOOLS_CATALOG_OP_FUNCTIONS) != 0u);
+    ASSERT_TRUE((report.mismatched_mask & NMO_VIRTOOLS_CATALOG_BB_LAYOUTS) != 0u);
+    ASSERT_TRUE((report.mismatched_mask & NMO_VIRTOOLS_CATALOG_BB_PLUGINS) != 0u);
+    ASSERT_EQ(0u, report.operation_functions_applied);
+    ASSERT_EQ(1u, report.unmatched_operation_functions);
+    ASSERT_EQ(1u, report.unmatched_building_block_layouts);
+
+    /* Fix operation_types.json so validation isolation tests cross-ref NMO_ERR_VALIDATION_FAILED. */
+    write_text_file(
+        dir, "virtools_operation_types.json",
+        "[{\"guid\":[40,41],\"name\":\"OpOne\",\"signatures\":[]}]");
+    ASSERT_EQ(NMO_ERR_VALIDATION_FAILED,
+              nmo_virtools_validate_data_dir(dir, 0u, &report));
+    ASSERT_EQ(0u, report.failed_mask);
+    ASSERT_EQ(0u, report.missing_mask);
+
+    remove_file_in_dir(dir, "virtools_parameter_types.json");
+    remove_file_in_dir(dir, "virtools_operation_types.json");
+    remove_file_in_dir(dir, "virtools_operation_functions.json");
+    remove_file_in_dir(dir, "virtools_building_blocks.json");
+    remove_file_in_dir(dir, "virtools_building_blocks_ext.json");
+    remove_file_in_dir(dir, "virtools_building_block_layouts.json");
+    remove_file_in_dir(dir, "virtools_plugins.json");
+    (void)nmo_platform_remove_directory(dir);
+    free(dir);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(vt, operation_addition);
     REGISTER_TEST(vt, operation_functions);
@@ -745,5 +895,8 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(vt, json_struct_param_types_roundtrip_zero_values);
     REGISTER_TEST(vt, engine_record_comes_from_the_engine_table);
     REGISTER_TEST(vt, engine_record_is_copied);
+    REGISTER_TEST(vt, strict_validate_data_dir_checks_real_catalog_and_flags);
+    REGISTER_TEST(vt, strict_loader_detects_missing_secondary_while_compat_loader_allows_partial);
+    REGISTER_TEST(vt, strict_loader_rejects_malformed_json_and_mismatched_cross_refs);
 TEST_MAIN_END()
 
