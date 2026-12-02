@@ -408,6 +408,14 @@ nmo_status_t eng_world_open(nmo_engine_t *engine)
         status = nmo_world_storage_leave_states(engine->world, graph_classes,
                                                 sizeof(graph_classes) / sizeof(graph_classes[0]));
     }
+    if (status == NMO_OK) {
+        const nmo_component_desc_t vis_desc = {
+            .kind = NMO_COMPONENT_SPARSE,
+            .size = sizeof(uint8_t),
+            .align = 1u,
+        };
+        status = nmo_world_register_component(engine->world, &vis_desc, &engine->visibility_cid);
+    }
     return status;
 }
 

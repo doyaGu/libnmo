@@ -68,8 +68,8 @@ struct nmo_engine {
     ENG_VEC(eng_entity_t) entities;
     eng_host_world_write_observer_t host_world_write_observer;
     eng_map_t array_map, group_map, entity_map;
-    /* CKObject::Show at run time: object -> its CK_OBJECT_VISIBLE and HIERACHICALHIDE flags */
-    eng_map_t shown;
+    /* CKObject::Show fallback sparse override for stateless graph objects */
+    nmo_component_id_t visibility_cid;
     bool has_level_scene;
     eng_scene_t level_scene;
     ENG_VEC(eng_scene_t) additional_scenes;

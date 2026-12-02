@@ -7,22 +7,39 @@
 #define SHOW_SHOW 1
 #define SHOW_HIERARCHICAL_HIDE 2
 
+static inline int32_t vis_bits_to_flags(uint32_t bits)
+{
+    return ((bits & NMO_CKOBJECT_VISIBLE) ? OBJECT_VISIBLE : 0) |
+           ((bits & NMO_CKOBJECT_HIERARCHICAL) ? OBJECT_HIERARCHICAL_HIDE : 0);
+}
+
+static inline uint8_t flags_to_vis_bits(int32_t flags)
+{
+    return (uint8_t)(((flags & OBJECT_VISIBLE) ? NMO_CKOBJECT_VISIBLE : 0u) |
+                     ((flags & OBJECT_HIERARCHICAL_HIDE) ? NMO_CKOBJECT_HIERARCHICAL : 0u));
+}
+
 int32_t eng_object_flags(const nmo_engine_t *engine, nmo_object_id_t id)
 {
-    int32_t shown = eng_map_get(&engine->shown, id);
-    if (shown >= 0) {
-        return shown;
+    if (engine == NULL || id == 0) {
+        return OBJECT_VISIBLE;
     }
     const nmo_object_state_t *state = nmo_world_get(engine->world, id, NMO_CID_OBJECT);
+    if (state != NULL) {
+        return vis_bits_to_flags(state->visibility_flags);
+    }
+    if (engine->visibility_cid != 0) {
+        const uint8_t *sparse = nmo_world_get(engine->world, id, engine->visibility_cid);
+        if (sparse != NULL) {
+            return vis_bits_to_flags(*sparse);
+        }
+    }
     const eng_module_t *graph = NULL;
-    if (state == NULL) state = eng_graph_state(engine, id, NMO_CID_OBJECT, &graph);
+    state = eng_graph_state(engine, id, NMO_CID_OBJECT, &graph);
     if (state == NULL) {
         return OBJECT_VISIBLE;
     }
-    if (state->visibility_flags & NMO_CKOBJECT_HIERARCHICAL) {
-        return OBJECT_HIERARCHICAL_HIDE;
-    }
-    return (state->visibility_flags & NMO_CKOBJECT_VISIBLE) ? OBJECT_VISIBLE : 0;
+    return vis_bits_to_flags(state->visibility_flags);
 }
 
 static bool visibility_group_listed(const nmo_object_id_t *groups, size_t count, nmo_object_id_t id)
@@ -83,7 +100,7 @@ bool eng_show(nmo_engine_t *engine, nmo_object_id_t id, int32_t show)
                     : show == SHOW_HIERARCHICAL_HIDE ? OBJECT_HIERARCHICAL_HIDE
                                                      : 0;
     if (nmo_world_class(engine->world, id) != NMO_CID_GROUP) {
-        return eng_map_put(&engine->shown, id, flags);
+        return eng_set_object_visibility(engine, id, flags);
     }
 
     /* Iteratively collect reachable subgroups so cyclic CKGroups cannot overflow the stack. */
@@ -94,20 +111,14 @@ bool eng_show(nmo_engine_t *engine, nmo_object_id_t id, int32_t show)
     size_t group_count = 1u;
     groups[0] = id;
 
-    eng_map_t seen_groups = {0};
+    eng_map_t seen_groups = {.allocator = engine->host_allocator};
     bool ok = true;
-    size_t puts_needed = 1u;
     for (size_t g = 0; g < group_count; g++) {
         nmo_object_id_t group_id = groups[g];
         int32_t count = nmo_engine_group_count(engine, group_id);
         if (count <= 0) {
             continue;
         }
-        if ((size_t)count > SIZE_MAX - puts_needed) {
-            ok = false;
-            goto cleanup;
-        }
-        puts_needed += (size_t)count;
         for (int32_t i = 0; i < count; i++) {
             nmo_object_id_t member = nmo_engine_group_object(engine, group_id, i);
             if (member == 0 || nmo_world_class(engine->world, member) != NMO_CID_GROUP) {
@@ -143,11 +154,7 @@ bool eng_show(nmo_engine_t *engine, nmo_object_id_t id, int32_t show)
         }
     }
 
-    if (!eng_map_reserve(&engine->shown, puts_needed)) {
-        ok = false;
-        goto cleanup;
-    }
-    if (!eng_map_put(&engine->shown, id, flags)) {
+    if (!eng_set_object_visibility(engine, id, flags)) {
         ok = false;
         goto cleanup;
     }
@@ -156,7 +163,8 @@ bool eng_show(nmo_engine_t *engine, nmo_object_id_t id, int32_t show)
         int32_t count = nmo_engine_group_count(engine, group_id);
         for (int32_t i = 0; i < count; i++) {
             nmo_object_id_t member = nmo_engine_group_object(engine, group_id, i);
-            if (member != 0 && member != group_id && !eng_map_put(&engine->shown, member, flags)) {
+            if (member != 0 && member != group_id &&
+                !eng_set_object_visibility(engine, member, flags)) {
                 ok = false;
                 goto cleanup;
             }
@@ -176,10 +184,23 @@ int32_t eng_object_visibility(const nmo_engine_t *engine, nmo_object_id_t id)
 
 bool eng_set_object_visibility(nmo_engine_t *engine, nmo_object_id_t id, int32_t flags)
 {
-    if (engine == NULL) {
+    if (engine == NULL || id == 0) {
         return false;
     }
-    return eng_map_put(&engine->shown, id, flags & (OBJECT_VISIBLE | OBJECT_HIERARCHICAL_HIDE));
+    const uint8_t vis = flags_to_vis_bits(flags);
+    nmo_object_state_t *state = nmo_world_get_mut(engine->world, id, NMO_CID_OBJECT);
+    if (state != NULL) {
+        state->visibility_flags = vis;
+        return true;
+    }
+    if (engine->visibility_cid != 0 && nmo_world_has(engine->world, id)) {
+        uint8_t *sparse = nmo_world_sparse_ensure(engine->world, id, engine->visibility_cid);
+        if (sparse != NULL) {
+            *sparse = vis;
+            return true;
+        }
+    }
+    return false;
 }
 
 bool nmo_engine_object_is_visible(const nmo_engine_t *engine, nmo_object_id_t id)

@@ -1850,16 +1850,21 @@ TEST(engine_visuals, cyclic_group_visibility_avoids_recursion_and_propagates_oom
     ASSERT_TRUE(eng_group_add(f.engine, group_c, group_a));
 
     nmo_allocator_t fail_allocator = {.alloc = fail_shown_alloc, .free = fail_shown_free};
-    nmo_allocator_t *saved_allocator = f.engine->shown.allocator;
-    f.engine->shown.allocator = &fail_allocator;
-    ASSERT_FALSE(eng_show(f.engine, group_a, 0));
-    ASSERT_FALSE(eng_set_object_visibility(f.engine, entity_a, 0));
+    nmo_allocator_t *saved_allocator = f.engine->world->allocator;
+    f.engine->world->allocator = &fail_allocator;
+    /* Stateful objects store visibility inline on their world NMO_CID_OBJECT row without allocating,
+     * whereas stateless loaded graph objects allocate a sparse override from world->allocator. */
+    ASSERT_FALSE(eng_show(f.engine, f.script_id, 0));
+    ASSERT_FALSE(eng_set_object_visibility(f.engine, f.script_id, 0));
+    ASSERT_TRUE(nmo_engine_object_is_visible(f.engine, f.script_id));
     ASSERT_TRUE(nmo_engine_object_is_visible(f.engine, group_a));
     ASSERT_TRUE(nmo_engine_object_is_visible(f.engine, entity_a));
     ASSERT_TRUE(nmo_engine_object_is_visible(f.engine, entity_b));
     ASSERT_TRUE(nmo_engine_object_is_visible(f.engine, entity_c));
 
-    f.engine->shown.allocator = saved_allocator;
+    f.engine->world->allocator = saved_allocator;
+    ASSERT_TRUE(eng_show(f.engine, f.script_id, 0));
+    ASSERT_FALSE(nmo_engine_object_is_visible(f.engine, f.script_id));
     ASSERT_TRUE(eng_show(f.engine, group_a, 0));
     ASSERT_FALSE(nmo_engine_object_is_visible(f.engine, group_a));
     ASSERT_FALSE(nmo_engine_object_is_visible(f.engine, group_b));
