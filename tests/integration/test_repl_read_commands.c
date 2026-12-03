@@ -1161,8 +1161,8 @@ TEST(repl_read, lua_fold_maps_accept_patch_id_aliases) {
                            "\"old_parameter_id\"");
     assert_source_contains("src/lua/lua_fold_map_parser.c",
                            "\"new_parameter_id\"");
-    assert_source_contains("src/lua/lua_bindings_plan.c",
-                           "nmo_lua_fold_map_parse(");
+    assert_source_contains("src/lua/lua_bindings_plan.c", "{ \"fold\", nmo_lua_plan_fold }");
+    assert_source_contains("src/lua/lua_fold_map_parser.c", "nmo_lua_fold_map_parse(");
     /* script run's fold is nmo.plan's, which parses the maps */
     assert_source_contains("cli/commands/nmo_cmd_script_run.c", "'fold'");
     assert_source_not_contains("src/lua/lua_bindings_plan.c",
