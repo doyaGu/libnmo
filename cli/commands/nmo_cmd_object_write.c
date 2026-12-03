@@ -523,24 +523,24 @@ static int object_rename_single_report(
     return object_write_emit(c, rec, ok, "object.rename");
 }
 
+static const nmo_opt_def_t object_rename_opts[] = {
+    {"--name",    "-n", NMO_OPT_STRING, "Glob/regex pattern to match object names (batch mode)"},
+    {"--to",      NULL, NMO_OPT_STRING, "Rename template with {0},{1}..{N} placeholders"},
+    {"--regex",   NULL, NMO_OPT_FLAG,   "Treat --name as POSIX regex instead of glob"},
+    {"--class",   "-c", NMO_OPT_STRING, "Restrict to objects of this class"},
+    {"--dry-run", NULL, NMO_OPT_FLAG,   "Preview renames without saving"},
+    NMO_OPT_DEF_OUTPUT,
+};
+
 int nmo_cmd_object_rename(int argc, char **argv, const nmo_cli_global_opts_t *global)
 {
-    /* Unified option parsing for both single and batch modes */
-    static const nmo_opt_def_t opts[] = {
-        {"--name",    "-n", NMO_OPT_STRING, "Glob/regex pattern to match object names (batch mode)"},
-        {"--to",      NULL, NMO_OPT_STRING, "Rename template with {0},{1}..{N} placeholders"},
-        {"--regex",   NULL, NMO_OPT_FLAG,   "Treat --name as POSIX regex instead of glob"},
-        {"--class",   "-c", NMO_OPT_STRING, "Restrict to objects of this class"},
-        {"--dry-run", NULL, NMO_OPT_FLAG,   "Preview renames without saving"},
-        NMO_OPT_DEF_OUTPUT,
-    };
     enum { OPT_NAME, OPT_TO, OPT_REGEX, OPT_CLASS, OPT_DRY_RUN, OPT_OUTPUT, OPT_COUNT };
 
     nmo_cli_global_opts_t local_global = *global;
     nmo_opt_val_t vals[OPT_COUNT];
     const char *pos[16];
     nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
-    if (nmo_cli_parse_args(argc, argv, opts, OPT_COUNT, &r, &local_global) !=
+    if (nmo_cli_parse_args(argc, argv, object_rename_opts, OPT_COUNT, &r, &local_global) !=
         NMO_CLI_EXIT_SUCCESS)
         return NMO_CLI_EXIT_ARG_ERROR;
 
@@ -604,40 +604,59 @@ int nmo_cmd_object_rename(int argc, char **argv, const nmo_cli_global_opts_t *gl
     return rc;
 }
 
-int nmo_cmd_object_rename_in_session(nmo_cmd_ctx_t *ctx, int argc, char **argv,
-                                     nmo_cmd_in_session_result_t *result)
+static int object_in_session_parse(
+    int argc,
+    char **argv,
+    const nmo_opt_def_t *opts,
+    size_t opt_count,
+    nmo_opt_val_t *vals,
+    const char **pos,
+    size_t pos_cap,
+    size_t *out_pos_count,
+    size_t output_idx,
+    size_t dry_run_idx,
+    nmo_cmd_in_session_result_t *result,
+    bool *out_dry_run)
 {
-    static const nmo_opt_def_t opts[] = {
-        {"--name",    "-n", NMO_OPT_STRING, "Glob/regex pattern to match object names (batch mode)"},
-        {"--to",      NULL, NMO_OPT_STRING, "Rename template with {0},{1}..{N} placeholders"},
-        {"--regex",   NULL, NMO_OPT_FLAG,   "Treat --name as POSIX regex instead of glob"},
-        {"--class",   "-c", NMO_OPT_STRING, "Restrict to objects of this class"},
-        {"--dry-run", NULL, NMO_OPT_FLAG,   "Preview renames without saving"},
-        NMO_OPT_DEF_OUTPUT,
-    };
-    enum { OPT_NAME, OPT_TO, OPT_REGEX, OPT_CLASS, OPT_DRY_RUN, OPT_OUTPUT, OPT_COUNT };
-
     if (result != NULL) {
         memset(result, 0, sizeof(*result));
     }
+    nmo_opt_result_t r = {
+        .vals = vals,
+        .pos_args = pos,
+        .pos_capacity = pos_cap,
+    };
+    if (nmo_opt_parse(argc, argv, opts, opt_count, &r) < 0) {
+        return NMO_CLI_EXIT_ARG_ERROR;
+    }
+    if (reject_in_session_output_option(vals[output_idx].present) != NMO_CLI_EXIT_SUCCESS) {
+        return NMO_CLI_EXIT_ARG_ERROR;
+    }
+    *out_pos_count = r.pos_count;
+    *out_dry_run = nmo_opt_flag(&vals[dry_run_idx]);
+    if (result != NULL) {
+        result->dry_run = *out_dry_run;
+    }
+    return NMO_CLI_EXIT_SUCCESS;
+}
+
+int nmo_cmd_object_rename_in_session(nmo_cmd_ctx_t *ctx, int argc, char **argv,
+                                     nmo_cmd_in_session_result_t *result)
+{
+    enum { OPT_NAME, OPT_TO, OPT_REGEX, OPT_CLASS, OPT_DRY_RUN, OPT_OUTPUT, OPT_COUNT };
 
     nmo_opt_val_t vals[OPT_COUNT];
     const char *pos[16];
-    nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
-    if (nmo_opt_parse(argc, argv, opts, OPT_COUNT, &r) < 0) {
+    size_t pos_count = 0;
+    bool dry_run = false;
+    if (object_in_session_parse(argc, argv, object_rename_opts, OPT_COUNT,
+                                vals, pos, 16, &pos_count,
+                                OPT_OUTPUT, OPT_DRY_RUN, result, &dry_run) != NMO_CLI_EXIT_SUCCESS) {
         return NMO_CLI_EXIT_ARG_ERROR;
-    }
-    if (reject_in_session_output_option(vals[OPT_OUTPUT].present) != NMO_CLI_EXIT_SUCCESS) {
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-
-    bool dry_run = nmo_opt_flag(&vals[OPT_DRY_RUN]);
-    if (result != NULL) {
-        result->dry_run = dry_run;
     }
 
     if (vals[OPT_NAME].present) {
-        if (r.pos_count != 0) {
+        if (pos_count != 0) {
             fprintf(stderr, "Error: Unexpected positional argument for object rename batch mode\n");
             return NMO_CLI_EXIT_ARG_ERROR;
         }
@@ -663,20 +682,20 @@ int nmo_cmd_object_rename_in_session(nmo_cmd_ctx_t *ctx, int argc, char **argv,
         return rc;
     }
 
-    if (r.pos_count != 2) {
+    if (pos_count != 2) {
         fprintf(stderr, "Usage: object rename <id> <new_name>\n");
         return NMO_CLI_EXIT_ARG_ERROR;
     }
 
     uint32_t object_id = 0;
-    if (!nmo_tool_parse_u32(r.pos_args[0], &object_id)) {
-        fprintf(stderr, "Error: Invalid object ID '%s'\n", r.pos_args[0]);
+    if (!nmo_tool_parse_u32(pos[0], &object_id)) {
+        fprintf(stderr, "Error: Invalid object ID '%s'\n", pos[0]);
         return NMO_CLI_EXIT_ARG_ERROR;
     }
 
     object_rename_single_args_t args = {
         .object_id = object_id,
-        .new_name = r.pos_args[1],
+        .new_name = pos[1],
     };
     int rc = object_rename_single_mutate(ctx, dry_run, NULL, &args);
     if (rc == NMO_CLI_EXIT_SUCCESS) {
@@ -852,13 +871,26 @@ static void object_delete_args_cleanup(object_delete_args_t *args)
     args->expanded_count = 0;
 }
 
-static int object_delete_collect_targets(nmo_cmd_ctx_t *c, object_delete_args_t *args)
+static int object_collect_targets(
+    nmo_cmd_ctx_t *c,
+    bool use_filter,
+    const char *class_name,
+    const char *name_wildcard,
+    const char **id_args,
+    size_t id_arg_count,
+    bool strict,
+    const char *empty_usage,
+    nmo_object_id_t **out_ids,
+    size_t *out_count)
 {
-    if (args->use_filter) {
+    *out_ids = NULL;
+    *out_count = 0;
+
+    if (use_filter) {
         nmo_object_query_t query;
         nmo_core_query_build_options_t query_opts = {
-            .class_name = args->class_name,
-            .name_wildcard = args->name_wildcard,
+            .class_name = class_name,
+            .name_wildcard = name_wildcard,
             .include_derived_classes = true,
         };
         int rc = nmo_core_query_build(c, &query, &query_opts);
@@ -869,33 +901,34 @@ static int object_delete_collect_targets(nmo_cmd_ctx_t *c, object_delete_args_t 
         delete_id_collector_t col = {0};
         nmo_core_iter_result_t iter_result = {0};
         rc = nmo_core_object_query_run(c, &query, delete_collect_visitor, &col, &iter_result);
-
         if (rc < 0) {
             free(col.ids);
             fprintf(stderr, "Error: Failed to iterate objects\n");
             return NMO_CLI_EXIT_INTERNAL_ERROR;
         }
 
-        args->target_ids = col.ids;
-        args->target_count = col.count;
+        *out_ids = col.ids;
+        *out_count = col.count;
         return NMO_CLI_EXIT_SUCCESS;
     }
 
-    size_t max_ids = args->id_arg_count > 0 ? args->id_arg_count * 16 : 16;
-    args->target_ids = (nmo_object_id_t *)malloc(max_ids * sizeof(nmo_object_id_t));
-    if (args->target_ids == NULL) {
+    size_t max_ids = id_arg_count > 0 ? id_arg_count * 16 : 16;
+    nmo_object_id_t *ids = (nmo_object_id_t *)malloc(max_ids * sizeof(nmo_object_id_t));
+    if (ids == NULL) {
         fprintf(stderr, "Error: Out of memory\n");
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
 
-    for (size_t i = 0; i < args->id_arg_count; i++) {
-        const char *s = args->id_args[i];
+    size_t count = 0;
+    for (size_t i = 0; i < id_arg_count; i++) {
+        const char *s = id_args[i];
         while (*s) {
             const char *comma = strchr(s, ',');
             size_t tok_len = comma ? (size_t)(comma - s) : strlen(s);
             char *tok = nmo_tool_strdup_fmt("%.*s", (int)tok_len, s);
             if (tok == NULL) {
                 fprintf(stderr, "Error: Out of memory\n");
+                free(ids);
                 return NMO_CLI_EXIT_INTERNAL_ERROR;
             }
 
@@ -904,45 +937,59 @@ static int object_delete_collect_targets(nmo_cmd_ctx_t *c, object_delete_args_t 
             if (!valid) {
                 fprintf(stderr, "Error: Invalid object ID '%s'\n", tok);
                 free(tok);
+                free(ids);
                 return NMO_CLI_EXIT_ARG_ERROR;
             }
             free(tok);
 
-            if (args->target_count >= max_ids) {
+            if (count >= max_ids) {
                 max_ids *= 2;
                 nmo_object_id_t *tmp = (nmo_object_id_t *)realloc(
-                    args->target_ids, max_ids * sizeof(nmo_object_id_t));
+                    ids, max_ids * sizeof(nmo_object_id_t));
                 if (tmp == NULL) {
+                    free(ids);
                     return NMO_CLI_EXIT_INTERNAL_ERROR;
                 }
-                args->target_ids = tmp;
+                ids = tmp;
             }
-            args->target_ids[args->target_count++] = (nmo_object_id_t)id;
+            ids[count++] = (nmo_object_id_t)id;
 
-            if (comma) {
-                s = comma + 1;
-            } else {
+            if (!comma) {
                 break;
             }
+            s = comma + 1;
         }
     }
 
-    if (args->target_count == 0) {
+    if (count == 0) {
         fprintf(stderr, "Error: No valid object IDs specified\n");
-        fprintf(stderr, "Usage: nmo object delete <id>[,<id>,...] <file> -o <output>\n");
+        fprintf(stderr, "%s\n", empty_usage);
+        free(ids);
         return NMO_CLI_EXIT_ARG_ERROR;
     }
 
-    if (args->strict) {
-        for (size_t i = 0; i < args->target_count; i++) {
-            if (!nmo_core_find_by_id(c, args->target_ids[i])) {
-                fprintf(stderr, "Error: Object %u not found (--strict)\n", args->target_ids[i]);
+    if (strict) {
+        for (size_t i = 0; i < count; i++) {
+            if (!nmo_core_find_by_id(c, ids[i])) {
+                fprintf(stderr, "Error: Object %u not found (--strict)\n", ids[i]);
+                free(ids);
                 return NMO_CLI_EXIT_NOT_FOUND;
             }
         }
     }
 
+    *out_ids = ids;
+    *out_count = count;
     return NMO_CLI_EXIT_SUCCESS;
+}
+
+static int object_delete_collect_targets(nmo_cmd_ctx_t *c, object_delete_args_t *args)
+{
+    return object_collect_targets(
+        c, args->use_filter, args->class_name, args->name_wildcard,
+        args->id_args, args->id_arg_count, args->strict,
+        "Usage: nmo object delete <id>[,<id>,...] <file> -o <output>",
+        &args->target_ids, &args->target_count);
 }
 
 static int object_delete_collect_preview(
@@ -1152,16 +1199,17 @@ static int object_delete_report(
     return object_write_emit(c, rec, ok, "object.delete");
 }
 
+static const nmo_opt_def_t object_delete_opts[] = {
+    NMO_OPT_DEF_WRITE_OUTPUT,
+    {"--class",   "-c", NMO_OPT_STRING, "Filter by class (includes derived)"},
+    {"--name",    "-n", NMO_OPT_STRING, "Filter by name wildcard pattern"},
+    {"--cascade", NULL, NMO_OPT_FLAG,   "Delete dependents (default: safe-detach)"},
+    NMO_OPT_DEF_DRY_RUN,
+    {"--strict",  NULL, NMO_OPT_FLAG,   "Fail if any ID not found"},
+};
+
 int nmo_cmd_object_delete(int argc, char **argv, const nmo_cli_global_opts_t *global)
 {
-    static const nmo_opt_def_t opts[] = {
-        NMO_OPT_DEF_WRITE_OUTPUT,
-        {"--class",   "-c", NMO_OPT_STRING, "Filter by class (includes derived)"},
-        {"--name",    "-n", NMO_OPT_STRING, "Filter by name wildcard pattern"},
-        {"--cascade", NULL, NMO_OPT_FLAG,   "Delete dependents (default: safe-detach)"},
-        NMO_OPT_DEF_DRY_RUN,
-        {"--strict",  NULL, NMO_OPT_FLAG,   "Fail if any ID not found"},
-    };
     enum { OPT_OUTPUT, OPT_CLASS, OPT_NAME, OPT_CASCADE,
            OPT_DRYRUN, OPT_STRICT, OPT_COUNT };
 
@@ -1169,7 +1217,7 @@ int nmo_cmd_object_delete(int argc, char **argv, const nmo_cli_global_opts_t *gl
     nmo_opt_val_t vals[OPT_COUNT];
     const char *pos[16];
     nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
-    if (nmo_cli_parse_args(argc, argv, opts, OPT_COUNT, &r, &local_global) !=
+    if (nmo_cli_parse_args(argc, argv, object_delete_opts, OPT_COUNT, &r, &local_global) !=
         NMO_CLI_EXIT_SUCCESS)
         return NMO_CLI_EXIT_ARG_ERROR;
 
@@ -1240,46 +1288,30 @@ int nmo_cmd_object_delete(int argc, char **argv, const nmo_cli_global_opts_t *gl
 int nmo_cmd_object_delete_in_session(nmo_cmd_ctx_t *ctx, int argc, char **argv,
                                      nmo_cmd_in_session_result_t *result)
 {
-    static const nmo_opt_def_t opts[] = {
-        NMO_OPT_DEF_WRITE_OUTPUT,
-        {"--class",   "-c", NMO_OPT_STRING, "Filter by class (includes derived)"},
-        {"--name",    "-n", NMO_OPT_STRING, "Filter by name wildcard pattern"},
-        {"--cascade", NULL, NMO_OPT_FLAG,   "Delete dependents (default: safe-detach)"},
-        NMO_OPT_DEF_DRY_RUN,
-        {"--strict",  NULL, NMO_OPT_FLAG,   "Fail if any ID not found"},
-    };
     enum { OPT_OUTPUT, OPT_CLASS, OPT_NAME, OPT_CASCADE,
            OPT_DRYRUN, OPT_STRICT, OPT_COUNT };
 
-    if (result != NULL) {
-        memset(result, 0, sizeof(*result));
-    }
-
     nmo_opt_val_t vals[OPT_COUNT];
     const char *pos[16];
-    nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
-    if (nmo_opt_parse(argc, argv, opts, OPT_COUNT, &r) < 0) {
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-    if (reject_in_session_output_option(vals[OPT_OUTPUT].present) != NMO_CLI_EXIT_SUCCESS) {
+    size_t pos_count = 0;
+    bool dry_run = false;
+    if (object_in_session_parse(argc, argv, object_delete_opts, OPT_COUNT,
+                                vals, pos, 16, &pos_count,
+                                OPT_OUTPUT, OPT_DRYRUN, result, &dry_run) != NMO_CLI_EXIT_SUCCESS) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
 
-    bool dry_run = nmo_opt_flag(&vals[OPT_DRYRUN]);
     bool use_filter = vals[OPT_CLASS].present || vals[OPT_NAME].present;
-    if (!use_filter && r.pos_count == 0) {
+    if (!use_filter && pos_count == 0) {
         fprintf(stderr, "Usage: object delete [options] <id>[,<id>,...]\n");
         return NMO_CLI_EXIT_ARG_ERROR;
-    }
-    if (result != NULL) {
-        result->dry_run = dry_run;
     }
 
     object_delete_args_t args = {
         .class_name = nmo_opt_str(&vals[OPT_CLASS]),
         .name_wildcard = nmo_opt_str(&vals[OPT_NAME]),
-        .id_args = r.pos_args,
-        .id_arg_count = r.pos_count,
+        .id_args = pos,
+        .id_arg_count = pos_count,
         .use_filter = use_filter,
         .cascade = nmo_opt_flag(&vals[OPT_CASCADE]),
         .strict = nmo_opt_flag(&vals[OPT_STRICT]),
@@ -1432,22 +1464,23 @@ static int parse_object_type_guid_arg(const char *guid_str, nmo_guid_t *out_guid
     return NMO_CLI_EXIT_SUCCESS;
 }
 
+static const nmo_opt_def_t object_create_opts[] = {
+    NMO_OPT_DEF_WRITE_OUTPUT,
+    {"--class",     "-c", NMO_OPT_STRING, "Class name (required)"},
+    {"--name",      "-n", NMO_OPT_STRING, "Object name"},
+    {"--type-guid", NULL, NMO_OPT_STRING, "Type GUID (d1,d2 format)"},
+    NMO_OPT_DEF_DRY_RUN,
+};
+
 int nmo_cmd_object_create(int argc, char **argv, const nmo_cli_global_opts_t *global)
 {
-    static const nmo_opt_def_t opts[] = {
-        NMO_OPT_DEF_WRITE_OUTPUT,
-        {"--class",     "-c", NMO_OPT_STRING, "Class name (required)"},
-        {"--name",      "-n", NMO_OPT_STRING, "Object name"},
-        {"--type-guid", NULL, NMO_OPT_STRING, "Type GUID (d1,d2 format)"},
-        NMO_OPT_DEF_DRY_RUN,
-    };
     enum { OPT_OUTPUT, OPT_CLASS, OPT_NAME, OPT_TYPE_GUID, OPT_DRYRUN, OPT_COUNT };
 
     nmo_cli_global_opts_t local_global = *global;
     nmo_opt_val_t vals[OPT_COUNT];
     const char *pos[16];
     nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
-    if (nmo_cli_parse_args(argc, argv, opts, OPT_COUNT, &r, &local_global) !=
+    if (nmo_cli_parse_args(argc, argv, object_create_opts, OPT_COUNT, &r, &local_global) !=
         NMO_CLI_EXIT_SUCCESS)
         return NMO_CLI_EXIT_ARG_ERROR;
 
@@ -1471,23 +1504,12 @@ int nmo_cmd_object_create(int argc, char **argv, const nmo_cli_global_opts_t *gl
         return NMO_CLI_EXIT_ARG_ERROR;
     }
 
-    /* Parse type GUID if provided */
     nmo_guid_t type_guid = NMO_GUID_NULL;
-    if (vals[OPT_TYPE_GUID].present) {
-        const char *guid_str = vals[OPT_TYPE_GUID].val.str;
-        const char *comma = strchr(guid_str, ',');
-        if (comma != NULL) {
-            if (!parse_guid_hex_pair(guid_str, comma, &type_guid)) {
-                fprintf(stderr, "Error: Invalid GUID '%s'\n", guid_str);
-                return NMO_CLI_EXIT_ARG_ERROR;
-            }
-        } else {
-            type_guid = nmo_guid_parse(guid_str);
-            if (nmo_guid_is_null(type_guid)) {
-                fprintf(stderr, "Error: Invalid GUID '%s'\n", guid_str);
-                return NMO_CLI_EXIT_ARG_ERROR;
-            }
-        }
+    int guid_rc = parse_object_type_guid_arg(
+        nmo_opt_str(&vals[OPT_TYPE_GUID]),
+        &type_guid);
+    if (guid_rc != NMO_CLI_EXIT_SUCCESS) {
+        return guid_rc;
     }
 
     object_create_args_t args = {
@@ -1513,29 +1535,18 @@ int nmo_cmd_object_create(int argc, char **argv, const nmo_cli_global_opts_t *gl
 int nmo_cmd_object_create_in_session(nmo_cmd_ctx_t *ctx, int argc, char **argv,
                                      nmo_cmd_in_session_result_t *result)
 {
-    static const nmo_opt_def_t opts[] = {
-        NMO_OPT_DEF_WRITE_OUTPUT,
-        {"--class",     "-c", NMO_OPT_STRING, "Class name (required)"},
-        {"--name",      "-n", NMO_OPT_STRING, "Object name"},
-        {"--type-guid", NULL, NMO_OPT_STRING, "Type GUID (d1,d2 format)"},
-        NMO_OPT_DEF_DRY_RUN,
-    };
     enum { OPT_OUTPUT, OPT_CLASS, OPT_NAME, OPT_TYPE_GUID, OPT_DRYRUN, OPT_COUNT };
-
-    if (result != NULL) {
-        memset(result, 0, sizeof(*result));
-    }
 
     nmo_opt_val_t vals[OPT_COUNT];
     const char *pos[16];
-    nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
-    if (nmo_opt_parse(argc, argv, opts, OPT_COUNT, &r) < 0) {
+    size_t pos_count = 0;
+    bool dry_run = false;
+    if (object_in_session_parse(argc, argv, object_create_opts, OPT_COUNT,
+                                vals, pos, 16, &pos_count,
+                                OPT_OUTPUT, OPT_DRYRUN, result, &dry_run) != NMO_CLI_EXIT_SUCCESS) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-    if (reject_in_session_output_option(vals[OPT_OUTPUT].present) != NMO_CLI_EXIT_SUCCESS) {
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-    if (r.pos_count != 0) {
+    if (pos_count != 0) {
         fprintf(stderr, "Error: Unexpected positional argument for object create\n");
         return NMO_CLI_EXIT_ARG_ERROR;
     }
@@ -1552,11 +1563,6 @@ int nmo_cmd_object_create_in_session(nmo_cmd_ctx_t *ctx, int argc, char **argv,
         &type_guid);
     if (guid_rc != NMO_CLI_EXIT_SUCCESS) {
         return guid_rc;
-    }
-
-    bool dry_run = nmo_opt_flag(&vals[OPT_DRYRUN]);
-    if (result != NULL) {
-        result->dry_run = dry_run;
     }
 
     object_create_args_t args = {
@@ -1616,86 +1622,11 @@ static void object_copy_args_cleanup(object_copy_args_t *args)
 
 static int object_copy_collect_targets(nmo_cmd_ctx_t *c, object_copy_args_t *args)
 {
-    if (args->use_filter) {
-        nmo_object_query_t query;
-        nmo_core_query_build_options_t query_opts = {
-            .class_name = args->class_name,
-            .name_wildcard = args->name_wildcard,
-            .include_derived_classes = true,
-        };
-        int rc = nmo_core_query_build(c, &query, &query_opts);
-        if (rc != NMO_CLI_EXIT_SUCCESS) {
-            return rc;
-        }
-
-        delete_id_collector_t col = {0};
-        nmo_core_iter_result_t iter_result = {0};
-        rc = nmo_core_object_query_run(c, &query, delete_collect_visitor, &col, &iter_result);
-
-        if (rc < 0) {
-            free(col.ids);
-            fprintf(stderr, "Error: Failed to iterate objects\n");
-            return NMO_CLI_EXIT_INTERNAL_ERROR;
-        }
-
-        args->target_ids = col.ids;
-        args->target_count = col.count;
-        return NMO_CLI_EXIT_SUCCESS;
-    }
-
-    size_t max_ids = args->id_arg_count > 0 ? args->id_arg_count * 16 : 16;
-    args->target_ids = (nmo_object_id_t *)malloc(max_ids * sizeof(nmo_object_id_t));
-    if (args->target_ids == NULL) {
-        fprintf(stderr, "Error: Out of memory\n");
-        return NMO_CLI_EXIT_INTERNAL_ERROR;
-    }
-
-    for (size_t i = 0; i < args->id_arg_count; i++) {
-        const char *s = args->id_args[i];
-        while (*s) {
-            const char *comma = strchr(s, ',');
-            size_t tok_len = comma ? (size_t)(comma - s) : strlen(s);
-            char *tok = nmo_tool_strdup_fmt("%.*s", (int)tok_len, s);
-            if (tok == NULL) {
-                fprintf(stderr, "Error: Out of memory\n");
-                return NMO_CLI_EXIT_INTERNAL_ERROR;
-            }
-
-            uint32_t id;
-            bool valid = nmo_tool_parse_u32(tok, &id) && id != 0;
-            if (!valid) {
-                fprintf(stderr, "Error: Invalid object ID '%s'\n", tok);
-                free(tok);
-                return NMO_CLI_EXIT_ARG_ERROR;
-            }
-            free(tok);
-
-            if (args->target_count >= max_ids) {
-                max_ids *= 2;
-                nmo_object_id_t *tmp = (nmo_object_id_t *)realloc(
-                    args->target_ids, max_ids * sizeof(nmo_object_id_t));
-                if (tmp == NULL) {
-                    return NMO_CLI_EXIT_INTERNAL_ERROR;
-                }
-                args->target_ids = tmp;
-            }
-            args->target_ids[args->target_count++] = (nmo_object_id_t)id;
-
-            if (comma) {
-                s = comma + 1;
-            } else {
-                break;
-            }
-        }
-    }
-
-    if (args->target_count == 0) {
-        fprintf(stderr, "Error: No valid object IDs specified\n");
-        fprintf(stderr, "Usage: nmo object copy <id>[,<id>,...] <file> -o <output>\n");
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-
-    return NMO_CLI_EXIT_SUCCESS;
+    return object_collect_targets(
+        c, args->use_filter, args->class_name, args->name_wildcard,
+        args->id_args, args->id_arg_count, false,
+        "Usage: nmo object copy <id>[,<id>,...] <file> -o <output>",
+        &args->target_ids, &args->target_count);
 }
 
 static int object_copy_mutate(
@@ -1778,22 +1709,23 @@ static int object_copy_report(
     return object_write_emit(c, rec, ok, "object.copy");
 }
 
+static const nmo_opt_def_t object_copy_opts[] = {
+    NMO_OPT_DEF_WRITE_OUTPUT,
+    {"--class",   "-c", NMO_OPT_STRING, "Filter by class (includes derived)"},
+    {"--name",    "-n", NMO_OPT_STRING, "Filter by name wildcard pattern"},
+    {"--cascade", NULL, NMO_OPT_FLAG,   "Copy dependents"},
+    NMO_OPT_DEF_DRY_RUN,
+};
+
 int nmo_cmd_object_copy(int argc, char **argv, const nmo_cli_global_opts_t *global)
 {
-    static const nmo_opt_def_t opts[] = {
-        NMO_OPT_DEF_WRITE_OUTPUT,
-        {"--class",   "-c", NMO_OPT_STRING, "Filter by class (includes derived)"},
-        {"--name",    "-n", NMO_OPT_STRING, "Filter by name wildcard pattern"},
-        {"--cascade", NULL, NMO_OPT_FLAG,   "Copy dependents"},
-        NMO_OPT_DEF_DRY_RUN,
-    };
     enum { OPT_OUTPUT, OPT_CLASS, OPT_NAME, OPT_CASCADE, OPT_DRYRUN, OPT_COUNT };
 
     nmo_cli_global_opts_t local_global = *global;
     nmo_opt_val_t vals[OPT_COUNT];
     const char *pos[16];
     nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
-    if (nmo_cli_parse_args(argc, argv, opts, OPT_COUNT, &r, &local_global) !=
+    if (nmo_cli_parse_args(argc, argv, object_copy_opts, OPT_COUNT, &r, &local_global) !=
         NMO_CLI_EXIT_SUCCESS)
         return NMO_CLI_EXIT_ARG_ERROR;
 
@@ -1842,44 +1774,29 @@ int nmo_cmd_object_copy(int argc, char **argv, const nmo_cli_global_opts_t *glob
 int nmo_cmd_object_copy_in_session(nmo_cmd_ctx_t *ctx, int argc, char **argv,
                                    nmo_cmd_in_session_result_t *result)
 {
-    static const nmo_opt_def_t opts[] = {
-        NMO_OPT_DEF_WRITE_OUTPUT,
-        {"--class",   "-c", NMO_OPT_STRING, "Filter by class (includes derived)"},
-        {"--name",    "-n", NMO_OPT_STRING, "Filter by name wildcard pattern"},
-        {"--cascade", NULL, NMO_OPT_FLAG,   "Copy dependents"},
-        NMO_OPT_DEF_DRY_RUN,
-    };
     enum { OPT_OUTPUT, OPT_CLASS, OPT_NAME, OPT_CASCADE, OPT_DRYRUN, OPT_COUNT };
-
-    if (result != NULL) {
-        memset(result, 0, sizeof(*result));
-    }
 
     nmo_opt_val_t vals[OPT_COUNT];
     const char *pos[16];
-    nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
-    if (nmo_opt_parse(argc, argv, opts, OPT_COUNT, &r) < 0) {
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-    if (reject_in_session_output_option(vals[OPT_OUTPUT].present) != NMO_CLI_EXIT_SUCCESS) {
+    size_t pos_count = 0;
+    bool dry_run = false;
+    if (object_in_session_parse(argc, argv, object_copy_opts, OPT_COUNT,
+                                vals, pos, 16, &pos_count,
+                                OPT_OUTPUT, OPT_DRYRUN, result, &dry_run) != NMO_CLI_EXIT_SUCCESS) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
 
-    bool dry_run = nmo_opt_flag(&vals[OPT_DRYRUN]);
     bool use_filter = vals[OPT_CLASS].present || vals[OPT_NAME].present;
-    if (!use_filter && r.pos_count == 0) {
+    if (!use_filter && pos_count == 0) {
         fprintf(stderr, "Usage: object copy [options] <id>[,<id>,...]\n");
         return NMO_CLI_EXIT_ARG_ERROR;
-    }
-    if (result != NULL) {
-        result->dry_run = dry_run;
     }
 
     object_copy_args_t args = {
         .class_name = nmo_opt_str(&vals[OPT_CLASS]),
         .name_wildcard = nmo_opt_str(&vals[OPT_NAME]),
-        .id_args = r.pos_args,
-        .id_arg_count = r.pos_count,
+        .id_args = pos,
+        .id_arg_count = pos_count,
         .use_filter = use_filter,
         .cascade = nmo_opt_flag(&vals[OPT_CASCADE]),
     };
@@ -2025,28 +1942,23 @@ int nmo_cmd_object_import(int argc, char **argv, const nmo_cli_global_opts_t *gl
     const char *nmo_path = r.pos_args[r.pos_count - 1];
 
     /* Read JSON file */
-    FILE *f = fopen(json_path, "rb");
-    if (!f) {
+    uint8_t *json_bytes = NULL;
+    size_t json_size = 0;
+    nmo_tool_read_file_status_t read_st = nmo_tool_read_file_alloc(
+        json_path, 0u, false, true, &json_bytes, &json_size, NULL);
+    if (read_st != NMO_TOOL_READ_OK) {
+        if (read_st == NMO_TOOL_READ_EMPTY) {
+            fprintf(stderr, "Error: Empty JSON file\n");
+            return NMO_CLI_EXIT_ARG_ERROR;
+        }
+        if (read_st == NMO_TOOL_READ_NOMEM) {
+            fprintf(stderr, "Error: Out of memory\n");
+            return NMO_CLI_EXIT_INTERNAL_ERROR;
+        }
         fprintf(stderr, "Error: Cannot open JSON file '%s'\n", json_path);
         return NMO_CLI_EXIT_IO_ERROR;
     }
-    fseek(f, 0, SEEK_END);
-    long fsize = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    if (fsize <= 0) {
-        fclose(f);
-        fprintf(stderr, "Error: Empty JSON file\n");
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-    char *json_data = (char *)malloc((size_t)fsize + 1);
-    if (!json_data) {
-        fclose(f);
-        fprintf(stderr, "Error: Out of memory\n");
-        return NMO_CLI_EXIT_INTERNAL_ERROR;
-    }
-    size_t json_size = fread(json_data, 1, (size_t)fsize, f);
-    fclose(f);
-    json_data[json_size] = '\0';
+    char *json_data = (char *)json_bytes;
 
     uint32_t flags = 0;
     if (create) flags |= NMO_IMPORT_CREATE_MISSING;
@@ -2161,38 +2073,21 @@ int nmo_cmd_object_set_field(int argc, char **argv,
         fprintf(stderr, "Error: -o required (or use --dry-run)\n");
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-    bool has_selector_opt = vals[OPT_ID].present || vals[OPT_NAME].present;
-    const char *positional_id = NULL;
+    nmo_core_object_selector_t selector = {0};
     int field_index = 0;
-    if (has_selector_opt) {
-        if (r.pos_count < 3) {
-            fprintf(stderr, "Usage: nmo object set-field [--id <id> | --name <name> | <id>] <field> <value> <file> [-o output]\n");
-            return NMO_CLI_EXIT_ARG_ERROR;
-        }
-    } else {
-        if (r.pos_count < 4) {
-            fprintf(stderr, "Usage: nmo object set-field [--id <id> | --name <name> | <id>] <field> <value> <file> [-o output]\n");
-            return NMO_CLI_EXIT_ARG_ERROR;
-        }
-        positional_id = r.pos_args[0];
-        field_index = 1;
+    const char *file_path = NULL;
+    if (nmo_cli_prepare_write_selector(
+            &vals[OPT_ID], &vals[OPT_NAME], &r, 2u,
+            0, "Object", "object",
+            "Usage: nmo object set-field [--id <id> | --name <name> | <id>] <field> <value> <file> [-o output]",
+            &selector, &field_index, &file_path) != NMO_CLI_EXIT_SUCCESS) {
+        return NMO_CLI_EXIT_ARG_ERROR;
     }
 
-    const char *field_name = r.pos_args[field_index];
-    const char *value_str  = r.pos_args[field_index + 1];
-    const char *file_path  = r.pos_args[r.pos_count - 1];
-
     object_set_field_args_t args = {
-        .selector = {
-            .has_id = vals[OPT_ID].present,
-            .id = nmo_opt_uint_or(&vals[OPT_ID], 0),
-            .positional_id = positional_id,
-            .name = nmo_opt_str(&vals[OPT_NAME]),
-            .selector_label = "Object",
-            .type_label = "object",
-        },
-        .field_name = field_name,
-        .value_str = value_str,
+        .selector = selector,
+        .field_name = r.pos_args[field_index],
+        .value_str = r.pos_args[field_index + 1],
     };
     const nmo_cli_write_spec_t spec = {
         .command_name = "object.set-field",

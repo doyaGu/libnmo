@@ -456,36 +456,11 @@ static int export_single_mesh(const nmo_cmd_ctx_t *c,
     free(safe_name);
     char *obj_path = obj_fname ? nmo_tool_join_path(out_dir, obj_fname) : NULL;
     char *mtl_path = mtl_fname ? nmo_tool_join_path(out_dir, mtl_fname) : NULL;
-    if (!obj_path || !mtl_path) {
-        free(display_name);
-        free(obj_fname);
-        free(mtl_fname);
-        free(obj_path);
-        free(mtl_path);
-        return -1;
-    }
-
-    /* Write MTL if material groups exist */
-    if (ms->material_group_count > 0) {
-        if (write_mtl_file(c, ms, mtl_path) < 0) {
-            free(display_name);
-            free(obj_fname);
-            free(mtl_fname);
-            free(obj_path);
-            free(mtl_path);
-            return -1;
-        }
-    }
-
-    /* Write OBJ */
-    const char *mtl_ref = ms->material_group_count > 0 ? mtl_fname : NULL;
-    if (write_obj_file(c, ms, obj_path, mtl_ref) < 0) {
-        free(display_name);
-        free(obj_fname);
-        free(mtl_fname);
-        free(obj_path);
-        free(mtl_path);
-        return -1;
+    int result = -1;
+    if (!obj_path || !mtl_path ||
+        (ms->material_group_count > 0 && write_mtl_file(c, ms, mtl_path) < 0) ||
+        write_obj_file(c, ms, obj_path, ms->material_group_count > 0 ? mtl_fname : NULL) < 0) {
+        goto cleanup;
     }
 
     nmo_cli_record_t *e = nmo_cli_record_new();
@@ -503,13 +478,15 @@ static int export_single_mesh(const nmo_cmd_ctx_t *c,
     if (!ok) {
         nmo_cli_record_free(e);
     }
+    result = (ok && nmo_cli_record_array_add(entries, e)) ? 0 : -2;
 
+cleanup:
     free(display_name);
     free(obj_fname);
     free(mtl_fname);
     free(obj_path);
     free(mtl_path);
-    return ok && nmo_cli_record_array_add(entries, e) ? 0 : -2;
+    return result;
 }
 
 typedef struct mesh_export_data {
@@ -614,10 +591,7 @@ static int mesh_export_run(nmo_cmd_ctx_t *ctx, const mesh_export_args_t *args,
                            bool close_ctx, const char *usage) {
     nmo_cmd_ctx_t c = *ctx;
 
-    char *reason = NULL;
-    if (nmo_tool_ensure_directory(args->out_dir, &reason) != 0) {
-        fprintf(stderr, "Error: Cannot create directory '%s' (%s)\n", args->out_dir, reason);
-        free(reason);
+    if (!nmo_tool_ensure_directory_logged(args->out_dir, "Cannot create directory")) {
         return close_ctx ? nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_IO_ERROR)
                          : NMO_CLI_EXIT_IO_ERROR;
     }
@@ -724,24 +698,11 @@ static int nmo_cmd_mesh_export_in_session(nmo_cmd_ctx_t *ctx, int argc, char **a
  * mesh import - OBJ -> NMO mesh
  * ============================================================================ */
 
-static uint8_t *read_file_to_buffer(const char *path, size_t *out_size) {
-    FILE *f = fopen(path, "rb");
-    if (!f) return NULL;
-
-    fseek(f, 0, SEEK_END);
-    long sz = ftell(f);
-    if (sz < 0) { fclose(f); return NULL; }
-    fseek(f, 0, SEEK_SET);
-
-    uint8_t *buf = (uint8_t *)malloc((size_t)sz);
-    if (!buf) { fclose(f); return NULL; }
-
-    size_t rd = fread(buf, 1, (size_t)sz, f);
-    fclose(f);
-
-    if (rd != (size_t)sz) { free(buf); return NULL; }
-    *out_size = (size_t)sz;
-    return buf;
+static int mesh_import_fail(nmo_cmd_ctx_t *c, nmo_document_edit_t *edit, int exit_rc) {
+    if (edit != NULL) {
+        nmo_document_edit_rollback(edit);
+    }
+    return nmo_cmd_ctx_done(c, exit_rc);
 }
 
 int nmo_cmd_mesh_import(int argc, char **argv, const nmo_cli_global_opts_t *global) {
@@ -795,10 +756,12 @@ int nmo_cmd_mesh_import(int argc, char **argv, const nmo_cli_global_opts_t *glob
 
     /* Read OBJ file */
     size_t obj_size = 0;
-    uint8_t *obj_buf = read_file_to_buffer(obj_file_path, &obj_size);
-    if (!obj_buf) {
+    uint8_t *obj_buf = NULL;
+    int read_err = 0;
+    if (nmo_tool_read_file_alloc(obj_file_path, 0u, true, false,
+                                 &obj_buf, &obj_size, &read_err) != NMO_TOOL_READ_OK) {
         fprintf(stderr, "Error: Cannot read OBJ file '%s' (%s)\n",
-                obj_file_path, strerror(errno));
+                obj_file_path, strerror(read_err));
         return NMO_CLI_EXIT_IO_ERROR;
     }
 
@@ -910,9 +873,8 @@ int nmo_cmd_mesh_import(int argc, char **argv, const nmo_cli_global_opts_t *glob
             size_t namelen = dot ? (size_t)(dot - base) : blen;
             derived_name = nmo_tool_strdup_fmt("%.*s", (int)namelen, base);
             if (!derived_name) {
-                nmo_document_edit_rollback(edit);
                 fprintf(stderr, "Error: Out of memory\n");
-                return nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR);
+                return mesh_import_fail(&c, edit, NMO_CLI_EXIT_INTERNAL_ERROR);
             }
             create_name = derived_name;
         }
@@ -926,17 +888,15 @@ int nmo_cmd_mesh_import(int argc, char **argv, const nmo_cli_global_opts_t *glob
         nmo_status_t create_rc = nmo_object_edit_create(edit, &desc, &new_id);
         free(derived_name); /* the created object owns its own copy of the name */
         if (create_rc != NMO_OK) {
-            nmo_document_edit_rollback(edit);
             fprintf(stderr, "Error: Failed to create mesh object: %s\n",
                     nmo_error_string(create_rc));
-            return nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR);
+            return mesh_import_fail(&c, edit, NMO_CLI_EXIT_INTERNAL_ERROR);
         }
 
         mesh_obj = nmo_core_find_by_id(&c, new_id);
         if (!mesh_obj) {
-            nmo_document_edit_rollback(edit);
             fprintf(stderr, "Error: Created mesh object %u not found\n", new_id);
-            return nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR);
+            return mesh_import_fail(&c, edit, NMO_CLI_EXIT_INTERNAL_ERROR);
         }
     }
 
@@ -945,15 +905,13 @@ int nmo_cmd_mesh_import(int argc, char **argv, const nmo_cli_global_opts_t *glob
     if (!ms) {
         nmo_status_t alloc_rc = nmo_object_alloc_state(mesh_obj, sizeof(nmo_mesh_state_t));
         if (alloc_rc != NMO_OK) {
-            nmo_document_edit_rollback(edit);
             fprintf(stderr, "Error: Failed to allocate mesh state\n");
-            return nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR);
+            return mesh_import_fail(&c, edit, NMO_CLI_EXIT_INTERNAL_ERROR);
         }
         ms = (nmo_mesh_state_t *)nmo_object_get_state(mesh_obj);
         if (!ms) {
-            nmo_document_edit_rollback(edit);
             fprintf(stderr, "Error: Mesh state allocation failed\n");
-            return nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR);
+            return mesh_import_fail(&c, edit, NMO_CLI_EXIT_INTERNAL_ERROR);
         }
         memset(ms, 0, sizeof(*ms));
     }
@@ -967,20 +925,18 @@ int nmo_cmd_mesh_import(int argc, char **argv, const nmo_cli_global_opts_t *glob
         int exit_rc = edit_rc == NMO_ERR_INVALID_ARGUMENT
             ? NMO_CLI_EXIT_ARG_ERROR
             : NMO_CLI_EXIT_INTERNAL_ERROR;
-        nmo_document_edit_rollback(edit);
         fprintf(stderr, "Error: Failed to import mesh asset: %s\n",
                 nmo_error_string(edit_rc));
-        return nmo_cmd_ctx_done(&c, exit_rc);
+        return mesh_import_fail(&c, edit, exit_rc);
     }
 
     if (mesh_name) {
         edit_rc =
             nmo_object_edit_rename(edit, nmo_object_get_id(mesh_obj), mesh_name);
         if (edit_rc != NMO_OK) {
-            nmo_document_edit_rollback(edit);
             fprintf(stderr, "Error: Failed to rename mesh object: %s\n",
                     nmo_error_string(edit_rc));
-            return nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR);
+            return mesh_import_fail(&c, edit, NMO_CLI_EXIT_INTERNAL_ERROR);
         }
     }
 

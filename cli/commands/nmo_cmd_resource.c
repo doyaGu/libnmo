@@ -19,6 +19,7 @@
 #include "core/nmo_arena.h"
 #include "core/nmo_arena_array.h"
 #include "core/nmo_error.h"
+#include "core/nmo_path.h"
 #include "format/nmo_stb_adapter.h"
 #include "object/nmo_class_ids.h"
 
@@ -120,20 +121,6 @@ int nmo_cmd_resource_in_session(nmo_cmd_ctx_t *ctx, int argc, char **argv)
     return NMO_CLI_EXIT_ARG_ERROR;
 }
 
-/* Returns 0 when the directory exists or was created; otherwise -1 with a
- * malloc'd message in *out_error (free with free()). */
-static int ensure_dir_exists(const char *dir_path, char **out_error) {
-    char *reason = NULL;
-    if (nmo_tool_ensure_directory(dir_path, &reason) == 0) {
-        return 0;
-    }
-    if (out_error) {
-        *out_error = nmo_tool_strdup_fmt("Failed to create directory '%s' (%s)", dir_path ? dir_path : "", reason);
-    }
-    free(reason);
-    return -1;
-}
-
 static int ascii_lower(int ch) {
     return (ch >= 'A' && ch <= 'Z') ? ch + ('a' - 'A') : ch;
 }
@@ -200,16 +187,40 @@ static bool resource_name_matches_texture_object(const nmo_cmd_ctx_t *c, const c
     return nmo_core_class_derives(c, nmo_object_get_class_id(obj), NMO_CID_TEXTURE);
 }
 
-static bool file_exists(const char *path) {
-    if (!path || !*path) {
-        return false;
+static int resource_resolve_one(const nmo_included_file_t *files,
+                                uint32_t count,
+                                const char *index_str,
+                                const char *name_str,
+                                int not_found_exit,
+                                const nmo_included_file_t **out_res,
+                                uint32_t *out_index)
+{
+    if (index_str != NULL) {
+        uint32_t idx = 0;
+        if (!nmo_tool_parse_u32_dec(index_str, &idx)) {
+            fprintf(stderr, "Error: Invalid index '%s'\n", index_str);
+            return NMO_CLI_EXIT_ARG_ERROR;
+        }
+        if (idx >= count) {
+            fprintf(stderr, "Error: Index %u out of range (count=%u)\n", idx, count);
+            return not_found_exit;
+        }
+        *out_res = &files[idx];
+        *out_index = idx;
+        return NMO_CLI_EXIT_SUCCESS;
     }
-    FILE *f = fopen(path, "rb");
-    if (!f) {
-        return false;
+    if (name_str != NULL) {
+        for (uint32_t i = 0; i < count; ++i) {
+            if (files[i].name && strcmp(files[i].name, name_str) == 0) {
+                *out_res = &files[i];
+                *out_index = i;
+                return NMO_CLI_EXIT_SUCCESS;
+            }
+        }
+        fprintf(stderr, "Error: Resource '%s' not found\n", name_str);
+        return not_found_exit;
     }
-    fclose(f);
-    return true;
+    return NMO_CLI_EXIT_ARG_ERROR;
 }
 
 /*
@@ -403,34 +414,15 @@ int nmo_cmd_resource_show(int argc, char **argv, const nmo_cli_global_opts_t *gl
 
     const nmo_included_file_t *res = NULL;
     uint32_t res_index = 0;
-    if (index_str) {
-        uint32_t idx;
-        if (!nmo_tool_parse_u32_dec(index_str, &idx)) {
-            fprintf(stderr, "Error: Invalid index '%s'\n", index_str);
-            return nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_ARG_ERROR);
-        }
-        if (idx >= count) {
-            fprintf(stderr, "Error: Index %u out of range (count=%u)\n", idx, count);
-            return nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_ARG_ERROR);
-        }
-        res = &files[idx];
-        res_index = idx;
-    } else if (name_str) {
-        for (uint32_t i = 0; i < count; ++i) {
-            if (files[i].name && strcmp(files[i].name, name_str) == 0) {
-                res = &files[i];
-                res_index = i;
-                break;
-            }
-        }
-        if (!res) {
-            fprintf(stderr, "Error: Resource '%s' not found\n", name_str);
-            return nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_ARG_ERROR);
-        }
-    } else {
+    if (!index_str && !name_str) {
         fprintf(stderr, "Error: No resource specified\n");
         fprintf(stderr, "Usage: nmo resource show [--index <n> | --name <name>] <file>\n");
         return nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_ARG_ERROR);
+    }
+    rc = resource_resolve_one(files, count, index_str, name_str,
+                              NMO_CLI_EXIT_ARG_ERROR, &res, &res_index);
+    if (rc != NMO_CLI_EXIT_SUCCESS) {
+        return nmo_cmd_ctx_done(&c, rc);
     }
 
     /* The resource itself (nested under "resource" in JSON) and its owners
@@ -532,10 +524,7 @@ static int resource_extract_run(nmo_cmd_ctx_t *ctx,
                                 bool close_ctx) {
     nmo_cmd_ctx_t c = *ctx;
 
-    char *dir_error = NULL;
-    if (ensure_dir_exists(args->out_dir, &dir_error) != 0) {
-        fprintf(stderr, "Error: %s\n", dir_error ? dir_error : "Failed to create directory");
-        free(dir_error);
+    if (!nmo_tool_ensure_directory_logged(args->out_dir, "Failed to create directory")) {
         return close_ctx ? nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_IO_ERROR)
                          : NMO_CLI_EXIT_IO_ERROR;
     }
@@ -577,16 +566,7 @@ static int resource_extract_run(nmo_cmd_ctx_t *ctx,
     uint32_t errors = 0;
 
     /* Entries are collected first: JSON lists the totals ahead of them. */
-    nmo_cli_record_t **entries = NULL;
-    uint32_t entry_count = 0;
-    if (end > start) {
-        entries = (nmo_cli_record_t **)calloc(end - start, sizeof(*entries));
-        if (!entries) {
-            fprintf(stderr, "Error: Out of memory\n");
-            return close_ctx ? nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR)
-                             : NMO_CLI_EXIT_INTERNAL_ERROR;
-        }
-    }
+    nmo_core_record_list_t entry_list = {0};
 
     for (uint32_t i = start; i < end; ++i) {
         const nmo_included_file_t *res = &files[i];
@@ -594,7 +574,10 @@ static int resource_extract_run(nmo_cmd_ctx_t *ctx,
         const bool has_payload = (res->data != NULL && res->size > 0);
 
         nmo_cli_record_t *e = nmo_cli_record_new();
-        entries[entry_count++] = e;
+        if (!e) {
+            entry_list.out_of_memory = true;
+            break;
+        }
         nmo_cli_record_uint(e, "index", NULL, i);
         nmo_cli_record_str(e, "name", NULL, res->name ? res->name : "");
 
@@ -606,6 +589,7 @@ static int resource_extract_run(nmo_cmd_ctx_t *ctx,
             nmo_cli_record_bool(e, "extracted", NULL, false);
             nmo_cli_record_str(e, "reason", NULL, "out_of_memory");
             nmo_cli_record_set_summary_fmt(e, "  [%u] skipped: out of memory", i);
+            nmo_core_record_list_push(&entry_list, e, true);
             continue;
         }
 
@@ -617,7 +601,7 @@ static int resource_extract_run(nmo_cmd_ctx_t *ctx,
             skipped++;
             reason = is_meta_only ? "metadata_only" : "no_payload";
             nmo_cli_record_set_summary_fmt(e, "  [%u] %s -> skipped (%s)", i, safe_name, reason);
-        } else if (!args->overwrite && file_exists(path)) {
+        } else if (!args->overwrite && nmo_tool_file_exists(path)) {
             skipped++;
             reason = "exists";
             nmo_cli_record_set_summary_fmt(e, "  [%u] %s -> skipped (exists; use --overwrite)", i, safe_name);
@@ -644,8 +628,16 @@ static int resource_extract_run(nmo_cmd_ctx_t *ctx,
         if (reason) {
             nmo_cli_record_str(e, "reason", NULL, reason);
         }
+        nmo_core_record_list_push(&entry_list, e, true);
         free(path);
         free(safe_name);
+    }
+
+    if (entry_list.out_of_memory) {
+        nmo_core_record_list_free(&entry_list);
+        fprintf(stderr, "Error: Out of memory\n");
+        return close_ctx ? nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR)
+                         : NMO_CLI_EXIT_INTERNAL_ERROR;
     }
 
     int exit_code = (errors > 0) ? NMO_CLI_EXIT_IO_ERROR : NMO_CLI_EXIT_SUCCESS;
@@ -657,12 +649,12 @@ static int resource_extract_run(nmo_cmd_ctx_t *ctx,
     nmo_cli_record_uint(rec, "errors", NULL, errors);
     nmo_cli_record_array_t *arr = nmo_cli_record_array(rec, "entries", NULL);
     nmo_cli_record_array_omit_heading(arr);
-    for (uint32_t k = 0; k < entry_count; ++k) {
-        if (!nmo_cli_record_array_add(arr, entries[k])) {
-            nmo_cli_record_free(entries[k]);
+    for (size_t k = 0; k < entry_list.count; ++k) {
+        if (!nmo_cli_record_array_add(arr, entry_list.items[k])) {
+            nmo_cli_record_free(entry_list.items[k]);
         }
     }
-    free(entries);
+    free(entry_list.items);
     nmo_cli_record_raw_fmt(rec, "\nExtracted: %u, Skipped: %u, Errors: %u\n", extracted, skipped, errors);
 
     int emit_rc = nmo_cmd_ctx_emit_record(&c, rec, "resource.extract", 0, false);
@@ -702,61 +694,24 @@ static int nmo_cmd_resource_extract_in_session(nmo_cmd_ctx_t *ctx, int argc, cha
  * Helpers for write commands
  * ============================================================================ */
 
-static const char *path_basename(const char *path) {
-    const char *slash = strrchr(path, '/');
-    const char *bslash = strrchr(path, '\\');
-    const char *last = NULL;
-    if (slash && bslash) {
-        last = (slash > bslash) ? slash : bslash;
-    } else if (slash) {
-        last = slash;
-    } else if (bslash) {
-        last = bslash;
-    }
-    return last ? last + 1 : path;
-}
-
 static int read_file_to_memory(const char *path, uint8_t **out_data, uint32_t *out_size) {
-    FILE *f = fopen(path, "rb");
-    if (!f) {
-        fprintf(stderr, "Error: Cannot open '%s': %s\n", path, strerror(errno));
-        return -1;
+    size_t sz = 0;
+    int err = 0;
+    nmo_tool_read_file_status_t st = nmo_tool_read_file_alloc(
+        path, UINT32_MAX, true, false, out_data, &sz, &err);
+    if (st == NMO_TOOL_READ_OK) {
+        *out_size = (uint32_t)sz;
+        return 0;
     }
-    if (fseek(f, 0, SEEK_END) != 0) {
-        fprintf(stderr, "Error: Cannot seek in '%s': %s\n", path, strerror(errno));
-        fclose(f);
-        return -1;
-    }
-    long sz = ftell(f);
-    if (sz < 0) {
-        fprintf(stderr, "Error: Cannot get size of '%s': %s\n", path, strerror(errno));
-        fclose(f);
-        return -1;
-    }
-    if (fseek(f, 0, SEEK_SET) != 0) {
-        fprintf(stderr, "Error: Cannot rewind '%s': %s\n", path, strerror(errno));
-        fclose(f);
-        return -1;
-    }
-    uint8_t *data = (uint8_t *)malloc((size_t)sz);
-    if (!data) {
+    if (st == NMO_TOOL_READ_OPEN_FAILED) {
+        fprintf(stderr, "Error: Cannot open '%s': %s\n", path, strerror(err));
+    } else if (st == NMO_TOOL_READ_NOMEM) {
         fprintf(stderr, "Error: Out of memory reading '%s'\n", path);
-        fclose(f);
-        return -1;
+    } else {
+        fprintf(stderr, "Error: Failed reading '%s': %s\n",
+                path, err ? strerror(err) : "file too large or short read");
     }
-    if (sz > 0) {
-        size_t rd = fread(data, 1, (size_t)sz, f);
-        if (rd != (size_t)sz) {
-            fprintf(stderr, "Error: Short read on '%s'\n", path);
-            free(data);
-            fclose(f);
-            return -1;
-        }
-    }
-    fclose(f);
-    *out_data = data;
-    *out_size = (uint32_t)sz;
-    return 0;
+    return -1;
 }
 
 /* Name key/value; the text shows "-" for an unnamed resource. */
@@ -901,7 +856,7 @@ int nmo_cmd_resource_import(int argc, char **argv, const nmo_cli_global_opts_t *
     }
 
     /* Resource name */
-    const char *res_name = name_str ? name_str : path_basename(disk_file);
+    const char *res_name = name_str ? name_str : nmo_path_basename(disk_file);
 
     resource_import_args_t args = {
         .res_name = res_name,
@@ -987,31 +942,10 @@ static int resource_replace_mutate(
 
     uint32_t res_index = 0;
     const nmo_included_file_t *res = NULL;
-
-    if (args->index_str != NULL) {
-        uint32_t idx;
-        if (!nmo_tool_parse_u32_dec(args->index_str, &idx)) {
-            fprintf(stderr, "Error: Invalid index '%s'\n", args->index_str);
-            return NMO_CLI_EXIT_ARG_ERROR;
-        }
-        if (idx >= count) {
-            fprintf(stderr, "Error: Index %u out of range (count=%u)\n", idx, count);
-            return NMO_CLI_EXIT_NOT_FOUND;
-        }
-        res_index = idx;
-        res = &files[idx];
-    } else {
-        for (uint32_t i = 0; i < count; ++i) {
-            if (files[i].name && strcmp(files[i].name, args->name_str) == 0) {
-                res_index = i;
-                res = &files[i];
-                break;
-            }
-        }
-        if (res == NULL) {
-            fprintf(stderr, "Error: Resource '%s' not found\n", args->name_str);
-            return NMO_CLI_EXIT_NOT_FOUND;
-        }
+    int res_rc = resource_resolve_one(files, count, args->index_str, args->name_str,
+                                      NMO_CLI_EXIT_NOT_FOUND, &res, &res_index);
+    if (res_rc != NMO_CLI_EXIT_SUCCESS) {
+        return res_rc;
     }
 
     args->res_index = res_index;
@@ -1187,31 +1121,10 @@ static int resource_remove_mutate(
 
     uint32_t res_index = 0;
     const nmo_included_file_t *res = NULL;
-
-    if (args->index_str != NULL) {
-        uint32_t idx;
-        if (!nmo_tool_parse_u32_dec(args->index_str, &idx)) {
-            fprintf(stderr, "Error: Invalid index '%s'\n", args->index_str);
-            return NMO_CLI_EXIT_ARG_ERROR;
-        }
-        if (idx >= count) {
-            fprintf(stderr, "Error: Index %u out of range (count=%u)\n", idx, count);
-            return NMO_CLI_EXIT_NOT_FOUND;
-        }
-        res_index = idx;
-        res = &files[idx];
-    } else {
-        for (uint32_t i = 0; i < count; ++i) {
-            if (files[i].name && strcmp(files[i].name, args->name_str) == 0) {
-                res_index = i;
-                res = &files[i];
-                break;
-            }
-        }
-        if (res == NULL) {
-            fprintf(stderr, "Error: Resource '%s' not found\n", args->name_str);
-            return NMO_CLI_EXIT_NOT_FOUND;
-        }
+    int res_rc = resource_resolve_one(files, count, args->index_str, args->name_str,
+                                      NMO_CLI_EXIT_NOT_FOUND, &res, &res_index);
+    if (res_rc != NMO_CLI_EXIT_SUCCESS) {
+        return res_rc;
     }
 
     args->res_index = res_index;
@@ -1405,28 +1318,11 @@ int nmo_cmd_resource_info(int argc, char **argv, const nmo_cli_global_opts_t *gl
         nmo_included_file_t *files = resource_files_from_ctx(&c, &count);
         const nmo_included_file_t *res = NULL;
 
-        if (index_str) {
-            uint32_t idx;
-            if (!nmo_tool_parse_u32_dec(index_str, &idx)) {
-                fprintf(stderr, "Error: Invalid index '%s'\n", index_str);
-                return nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_ARG_ERROR);
-            }
-            if (idx >= count) {
-                fprintf(stderr, "Error: Index %u out of range (count=%u)\n", idx, count);
-                return nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_NOT_FOUND);
-            }
-            res = &files[idx];
-        } else {
-            for (uint32_t i = 0; i < count; ++i) {
-                if (files[i].name && strcmp(files[i].name, name_str) == 0) {
-                    res = &files[i];
-                    break;
-                }
-            }
-            if (!res) {
-                fprintf(stderr, "Error: Resource '%s' not found\n", name_str);
-                return nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_NOT_FOUND);
-            }
+        uint32_t res_index = 0;
+        int res_rc = resource_resolve_one(files, count, index_str, name_str,
+                                          NMO_CLI_EXIT_NOT_FOUND, &res, &res_index);
+        if (res_rc != NMO_CLI_EXIT_SUCCESS) {
+            return nmo_cmd_ctx_done(&c, res_rc);
         }
 
         payload = (const uint8_t *)res->data;
@@ -1447,7 +1343,7 @@ int nmo_cmd_resource_info(int argc, char **argv, const nmo_cli_global_opts_t *gl
         }
         payload = file_data;
         payload_size = fsize;
-        res_name = path_basename(disk_path);
+        res_name = nmo_path_basename(disk_path);
 
         /* Open a minimal context for output formatting */
         int rc = nmo_cmd_ctx_init_no_file(&c, &local_global);

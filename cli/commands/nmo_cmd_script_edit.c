@@ -91,12 +91,8 @@ static nmo_status_t script_node_add_execute(
             plan, args->parent_id, args->bb_guid, args->name,
             args->has_manager_entry ? &options : NULL);
     }
-    if (rc == NMO_OK) {
-        rc = script_execute_edit_plan(executor, &args->common, plan);
-    }
-    args->node_id = script_common_result_id(&args->common, 0);
-    nmo_edit_plan_destroy(plan);
-    return rc;
+    return script_exec_plan_and_destroy(executor, &args->common, plan, rc,
+                                        &args->node_id);
 }
 
 static int script_node_add_report(
@@ -156,11 +152,7 @@ static nmo_status_t script_node_remove_execute(
         rc = nmo_edit_plan_add_interface_policy(
             plan, args->parent_id, args->interface_mode);
     }
-    if (rc == NMO_OK) {
-        rc = script_execute_edit_plan(executor, &args->common, plan);
-    }
-    nmo_edit_plan_destroy(plan);
-    return rc;
+    return script_exec_plan_and_destroy(executor, &args->common, plan, rc, NULL);
 }
 
 static int script_node_remove_report(
@@ -203,12 +195,8 @@ static nmo_status_t script_io_add_execute(
         rc = nmo_edit_plan_add_io(
             plan, args->behavior_id, args->kind, args->name);
     }
-    if (rc == NMO_OK) {
-        rc = script_execute_edit_plan(executor, &args->common, plan);
-    }
-    args->io_id = script_common_result_id(&args->common, 0);
-    nmo_edit_plan_destroy(plan);
-    return rc;
+    return script_exec_plan_and_destroy(executor, &args->common, plan, rc,
+                                        &args->io_id);
 }
 
 static int script_io_add_report(
@@ -246,11 +234,7 @@ static nmo_status_t script_io_rename_execute(
     if (rc == NMO_OK) {
         rc = nmo_edit_plan_add_rename_io(plan, args->io_id, args->name);
     }
-    if (rc == NMO_OK) {
-        rc = script_execute_edit_plan(executor, &args->common, plan);
-    }
-    nmo_edit_plan_destroy(plan);
-    return rc;
+    return script_exec_plan_and_destroy(executor, &args->common, plan, rc, NULL);
 }
 
 static int script_io_rename_report(
@@ -302,11 +286,7 @@ static nmo_status_t script_io_remove_execute(
         rc = nmo_edit_plan_add_interface_policy(
             plan, interface_behavior_id, args->interface_mode);
     }
-    if (rc == NMO_OK) {
-        rc = script_execute_edit_plan(executor, &args->common, plan);
-    }
-    nmo_edit_plan_destroy(plan);
-    return rc;
+    return script_exec_plan_and_destroy(executor, &args->common, plan, rc, NULL);
 }
 
 static int script_io_remove_report(
@@ -353,12 +333,8 @@ static nmo_status_t script_link_add_execute(
             NULL,
             args->delay);
     }
-    if (rc == NMO_OK) {
-        rc = script_execute_edit_plan(executor, &args->common, plan);
-    }
-    args->link_id = script_common_result_id(&args->common, 0);
-    nmo_edit_plan_destroy(plan);
-    return rc;
+    return script_exec_plan_and_destroy(executor, &args->common, plan, rc,
+                                        &args->link_id);
 }
 
 static int script_link_add_report(
@@ -400,11 +376,7 @@ static nmo_status_t script_link_rewire_execute(
         rc = nmo_edit_plan_add_rewire_behavior_link(
             plan, args->link_id, args->from_id, args->to_id);
     }
-    if (rc == NMO_OK) {
-        rc = script_execute_edit_plan(executor, &args->common, plan);
-    }
-    nmo_edit_plan_destroy(plan);
-    return rc;
+    return script_exec_plan_and_destroy(executor, &args->common, plan, rc, NULL);
 }
 
 static int script_link_rewire_report(
@@ -448,11 +420,7 @@ static nmo_status_t script_link_set_delay_execute(
         rc = nmo_edit_plan_add_set_behavior_link_delay(
             plan, args->link_id, args->delay);
     }
-    if (rc == NMO_OK) {
-        rc = script_execute_edit_plan(executor, &args->common, plan);
-    }
-    nmo_edit_plan_destroy(plan);
-    return rc;
+    return script_exec_plan_and_destroy(executor, &args->common, plan, rc, NULL);
 }
 
 static int script_link_set_delay_report(
@@ -497,11 +465,7 @@ static nmo_status_t script_link_remove_execute(
         rc = nmo_edit_plan_add_interface_policy(
             plan, args->parent_id, args->interface_mode);
     }
-    if (rc == NMO_OK) {
-        rc = script_execute_edit_plan(executor, &args->common, plan);
-    }
-    nmo_edit_plan_destroy(plan);
-    return rc;
+    return script_exec_plan_and_destroy(executor, &args->common, plan, rc, NULL);
 }
 
 static int script_link_remove_report(
@@ -530,99 +494,36 @@ static int script_link_remove_report(
 
 int nmo_cmd_script_node(int argc, char **argv, const nmo_cli_global_opts_t *global)
 {
-    static const nmo_cli_write_spec_t spec = {
-        .command_name = "script.node",
-        .output_required_unless_dry_run = true,
-    };
     if (argc < 2 || !argv || !argv[1]) {
         return script_report_unknown_command("node", "add|remove", argc, argv);
     }
-    nmo_cli_global_opts_t local_global = *global;
 
     if (strcmp(argv[1], "add") == 0) {
         static const nmo_opt_def_t opts[] = {
             {"--parent", NULL, NMO_OPT_UINT, "Parent behavior ID"},
             {"--bb-guid", NULL, NMO_OPT_STRING, "Building block GUID"},
             {"--name", NULL, NMO_OPT_STRING, "Behavior name"},
-            {"--manager-entry", NULL, NMO_OPT_STRING,
-             "Manager entry policy: require-existing|create-missing"},
-            {"--manager-entry-schema", NULL, NMO_OPT_STRING,
-             "Manager entry schema: auto|message|attribute"},
-            {"--manager-entry-guid", NULL, NMO_OPT_STRING,
-             "Explicit manager GUID for manager entry lookup"},
-            {"--manager-entry-key", NULL, NMO_OPT_STRING,
-             "Manager entry lookup/create key"},
-            NMO_OPT_DEF_OUTPUT,
-            NMO_OPT_DEF_DRY_RUN,
+            SCRIPT_OPT_DEFS_MANAGER_ENTRY,
         };
-        enum {
-            OPT_PARENT,
-            OPT_BB_GUID,
-            OPT_NAME,
-            OPT_MANAGER_ENTRY_POLICY,
-            OPT_MANAGER_ENTRY_SCHEMA,
-            OPT_MANAGER_ENTRY_GUID,
-            OPT_MANAGER_ENTRY_KEY,
-            OPT_OUTPUT,
-            OPT_DRY_RUN,
-            OPT_COUNT
-        };
-        nmo_opt_val_t vals[OPT_COUNT];
-        const char *pos[16];
-        nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
+        nmo_opt_val_t vals[7];
+        script_write_parsed_t p;
         script_node_add_args_t args = {0};
-        if (nmo_cli_parse_args(argc - 1, argv + 1, opts, OPT_COUNT, &r,
-                               &local_global) != NMO_CLI_EXIT_SUCCESS ||
-            !vals[OPT_PARENT].present || !vals[OPT_BB_GUID].present ||
-            r.pos_count != 1) {
+        if (script_parse_write_args(argc, argv, global, opts, 7, vals,
+                                    (1u << 0) | (1u << 1), &p) != NMO_CLI_EXIT_SUCCESS ||
+            !script_parse_manager_entry_opts(&vals[3], &args.manager_entry,
+                                             &args.has_manager_entry)) {
             return NMO_CLI_EXIT_ARG_ERROR;
         }
-        args.parent_id = vals[OPT_PARENT].val.u;
-        args.bb_guid = nmo_guid_parse(vals[OPT_BB_GUID].val.str);
-        args.name = nmo_opt_str(&vals[OPT_NAME]);
-        args.manager_entry = nmo_manager_entry_options_default();
-        args.has_manager_entry =
-            vals[OPT_MANAGER_ENTRY_POLICY].present ||
-            vals[OPT_MANAGER_ENTRY_SCHEMA].present ||
-            vals[OPT_MANAGER_ENTRY_GUID].present ||
-            vals[OPT_MANAGER_ENTRY_KEY].present;
-        if (vals[OPT_MANAGER_ENTRY_POLICY].present &&
-            !script_parse_manager_entry_policy_cli(
-                vals[OPT_MANAGER_ENTRY_POLICY].val.str,
-                &args.manager_entry.policy)) {
-            return NMO_CLI_EXIT_ARG_ERROR;
-        }
-        if (vals[OPT_MANAGER_ENTRY_SCHEMA].present &&
-            !script_parse_manager_entry_schema_cli(
-                vals[OPT_MANAGER_ENTRY_SCHEMA].val.str,
-                &args.manager_entry.schema)) {
-            return NMO_CLI_EXIT_ARG_ERROR;
-        }
-        if (vals[OPT_MANAGER_ENTRY_GUID].present) {
-            args.manager_entry.manager_guid =
-                nmo_guid_parse(vals[OPT_MANAGER_ENTRY_GUID].val.str);
-            if (nmo_guid_is_null(args.manager_entry.manager_guid)) {
-                return NMO_CLI_EXIT_ARG_ERROR;
-            }
-        }
-        if (vals[OPT_MANAGER_ENTRY_KEY].present) {
-            args.manager_entry.key = vals[OPT_MANAGER_ENTRY_KEY].val.str;
-        }
+        args.parent_id = vals[0].val.u;
+        args.bb_guid = nmo_guid_parse(vals[1].val.str);
+        args.name = nmo_opt_str(&vals[2]);
         if (nmo_guid_is_null(args.bb_guid)) {
             return NMO_CLI_EXIT_ARG_ERROR;
         }
-        return behavior_execute_cli_run_write_command(
-            r.pos_args[0],
-            nmo_opt_str(&vals[OPT_OUTPUT]),
-            nmo_opt_flag(&vals[OPT_DRY_RUN]),
-            &local_global,
-            &spec,
-            "script node add",
+        return script_run_write_parsed(
+            &p, "script.node", "script node add",
             nmo_behavior_execute_options_default().validation_flags,
-            script_node_add_execute,
-            script_node_add_report,
-            &args,
-            &args.common);
+            script_node_add_execute, script_node_add_report, &args, &args.common);
     }
 
     if (strcmp(argv[1], "remove") == 0) {
@@ -631,41 +532,20 @@ int nmo_cmd_script_node(int argc, char **argv, const nmo_cli_global_opts_t *glob
             {"--node", NULL, NMO_OPT_UINT, "Node ID"},
             {"--interface", NULL, NMO_OPT_STRING,
              "Interface mode: preserve|canonicalize|remove"},
-            NMO_OPT_DEF_OUTPUT,
-            NMO_OPT_DEF_DRY_RUN,
         };
-        enum { OPT_PARENT, OPT_NODE, OPT_INTERFACE, OPT_OUTPUT, OPT_DRY_RUN, OPT_COUNT };
-        nmo_opt_val_t vals[OPT_COUNT];
-        const char *pos[16];
-        nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
-        script_node_remove_args_t args = {
-            .interface_mode = NMO_SCRIPT_EDIT_INTERFACE_PRESERVE
-        };
-        if (nmo_cli_parse_args(argc - 1, argv + 1, opts, OPT_COUNT, &r,
-                               &local_global) != NMO_CLI_EXIT_SUCCESS ||
-            !vals[OPT_PARENT].present || !vals[OPT_NODE].present ||
-            r.pos_count != 1) {
+        nmo_opt_val_t vals[3];
+        script_write_parsed_t p;
+        script_node_remove_args_t args = {0};
+        if (script_parse_write_args(argc, argv, global, opts, 3, vals,
+                                    (1u << 0) | (1u << 1), &p) != NMO_CLI_EXIT_SUCCESS ||
+            !script_parse_optional_interface_mode(&vals[2], &args.interface_mode)) {
             return NMO_CLI_EXIT_ARG_ERROR;
         }
-        args.parent_id = vals[OPT_PARENT].val.u;
-        args.node_id = vals[OPT_NODE].val.u;
-        if (vals[OPT_INTERFACE].present &&
-            !parse_script_interface_mode(vals[OPT_INTERFACE].val.str,
-                                         &args.interface_mode)) {
-            return NMO_CLI_EXIT_ARG_ERROR;
-        }
-        return behavior_execute_cli_run_write_command(
-            r.pos_args[0],
-            nmo_opt_str(&vals[OPT_OUTPUT]),
-            nmo_opt_flag(&vals[OPT_DRY_RUN]),
-            &local_global,
-            &spec,
-            "script node remove",
-            0u,
-            script_node_remove_execute,
-            script_node_remove_report,
-            &args,
-            &args.common);
+        args.parent_id = vals[0].val.u;
+        args.node_id = vals[1].val.u;
+        return script_run_write_parsed(
+            &p, "script.node", "script node remove", 0u,
+            script_node_remove_execute, script_node_remove_report, &args, &args.common);
     }
 
     return script_report_unknown_command("node", "add|remove", argc, argv);
@@ -673,85 +553,53 @@ int nmo_cmd_script_node(int argc, char **argv, const nmo_cli_global_opts_t *glob
 
 int nmo_cmd_script_io(int argc, char **argv, const nmo_cli_global_opts_t *global)
 {
-    static const nmo_cli_write_spec_t spec = {
-        .command_name = "script.io",
-        .output_required_unless_dry_run = true,
-    };
     if (argc < 2 || !argv || !argv[1]) {
         return script_report_unknown_command("io", "add|rename|remove", argc, argv);
     }
-    nmo_cli_global_opts_t local_global = *global;
+    const uint32_t default_flags = nmo_behavior_execute_options_default().validation_flags;
 
     if (strcmp(argv[1], "add") == 0) {
         static const nmo_opt_def_t opts[] = {
             {"--behavior", NULL, NMO_OPT_UINT, "Owner behavior ID"},
             {"--kind", NULL, NMO_OPT_STRING, "input|output"},
             {"--name", NULL, NMO_OPT_STRING, "IO name"},
-            NMO_OPT_DEF_OUTPUT,
-            NMO_OPT_DEF_DRY_RUN,
         };
-        enum { OPT_BEHAVIOR, OPT_KIND, OPT_NAME, OPT_OUTPUT, OPT_DRY_RUN, OPT_COUNT };
-        nmo_opt_val_t vals[OPT_COUNT];
-        const char *pos[16];
-        nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
-        script_io_add_args_t args = {0};
-        if (nmo_cli_parse_args(argc - 1, argv + 1, opts, OPT_COUNT, &r,
-                               &local_global) != NMO_CLI_EXIT_SUCCESS ||
-            !vals[OPT_BEHAVIOR].present || !vals[OPT_KIND].present ||
-            !vals[OPT_NAME].present || r.pos_count != 1) {
+        nmo_opt_val_t vals[3];
+        script_write_parsed_t p;
+        if (script_parse_write_args(argc, argv, global, opts, 3, vals,
+                                    (1u << 0) | (1u << 1) | (1u << 2), &p) != NMO_CLI_EXIT_SUCCESS) {
             return NMO_CLI_EXIT_ARG_ERROR;
         }
-        args.behavior_id = vals[OPT_BEHAVIOR].val.u;
-        args.kind = strcmp(vals[OPT_KIND].val.str, "output") == 0
-            ? NMO_SCRIPT_EDIT_IO_OUTPUT
-            : NMO_SCRIPT_EDIT_IO_INPUT;
-        args.name = vals[OPT_NAME].val.str;
-        return behavior_execute_cli_run_write_command(
-            r.pos_args[0],
-            nmo_opt_str(&vals[OPT_OUTPUT]),
-            nmo_opt_flag(&vals[OPT_DRY_RUN]),
-            &local_global,
-            &spec,
-            "script io add",
-            nmo_behavior_execute_options_default().validation_flags,
-            script_io_add_execute,
-            script_io_add_report,
-            &args,
-            &args.common);
+        script_io_add_args_t args = {
+            .behavior_id = vals[0].val.u,
+            .kind = strcmp(vals[1].val.str, "output") == 0
+                ? NMO_SCRIPT_EDIT_IO_OUTPUT
+                : NMO_SCRIPT_EDIT_IO_INPUT,
+            .name = vals[2].val.str,
+        };
+        return script_run_write_parsed(
+            &p, "script.io", "script io add", default_flags,
+            script_io_add_execute, script_io_add_report, &args, &args.common);
     }
 
     if (strcmp(argv[1], "rename") == 0) {
         static const nmo_opt_def_t opts[] = {
             {"--io", NULL, NMO_OPT_UINT, "IO ID"},
             {"--name", NULL, NMO_OPT_STRING, "New IO name"},
-            NMO_OPT_DEF_OUTPUT,
-            NMO_OPT_DEF_DRY_RUN,
         };
-        enum { OPT_IO, OPT_NAME, OPT_OUTPUT, OPT_DRY_RUN, OPT_COUNT };
-        nmo_opt_val_t vals[OPT_COUNT];
-        const char *pos[16];
-        nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
-        script_io_rename_args_t args = {0};
-        if (nmo_cli_parse_args(argc - 1, argv + 1, opts, OPT_COUNT, &r,
-                               &local_global) != NMO_CLI_EXIT_SUCCESS ||
-            !vals[OPT_IO].present || !vals[OPT_NAME].present ||
-            r.pos_count != 1) {
+        nmo_opt_val_t vals[2];
+        script_write_parsed_t p;
+        if (script_parse_write_args(argc, argv, global, opts, 2, vals,
+                                    (1u << 0) | (1u << 1), &p) != NMO_CLI_EXIT_SUCCESS) {
             return NMO_CLI_EXIT_ARG_ERROR;
         }
-        args.io_id = vals[OPT_IO].val.u;
-        args.name = vals[OPT_NAME].val.str;
-        return behavior_execute_cli_run_write_command(
-            r.pos_args[0],
-            nmo_opt_str(&vals[OPT_OUTPUT]),
-            nmo_opt_flag(&vals[OPT_DRY_RUN]),
-            &local_global,
-            &spec,
-            "script io rename",
-            nmo_behavior_execute_options_default().validation_flags,
-            script_io_rename_execute,
-            script_io_rename_report,
-            &args,
-            &args.common);
+        script_io_rename_args_t args = {
+            .io_id = vals[0].val.u,
+            .name = vals[1].val.str,
+        };
+        return script_run_write_parsed(
+            &p, "script.io", "script io rename", default_flags,
+            script_io_rename_execute, script_io_rename_report, &args, &args.common);
     }
 
     if (strcmp(argv[1], "remove") == 0) {
@@ -759,39 +607,19 @@ int nmo_cmd_script_io(int argc, char **argv, const nmo_cli_global_opts_t *global
             {"--io", NULL, NMO_OPT_UINT, "IO ID"},
             {"--interface", NULL, NMO_OPT_STRING,
              "Interface mode: preserve|canonicalize|remove"},
-            NMO_OPT_DEF_OUTPUT,
-            NMO_OPT_DEF_DRY_RUN,
         };
-        enum { OPT_IO, OPT_INTERFACE, OPT_OUTPUT, OPT_DRY_RUN, OPT_COUNT };
-        nmo_opt_val_t vals[OPT_COUNT];
-        const char *pos[16];
-        nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
-        script_io_remove_args_t args = {
-            .interface_mode = NMO_SCRIPT_EDIT_INTERFACE_PRESERVE
-        };
-        if (nmo_cli_parse_args(argc - 1, argv + 1, opts, OPT_COUNT, &r,
-                               &local_global) != NMO_CLI_EXIT_SUCCESS ||
-            !vals[OPT_IO].present || r.pos_count != 1) {
+        nmo_opt_val_t vals[2];
+        script_write_parsed_t p;
+        script_io_remove_args_t args = {0};
+        if (script_parse_write_args(argc, argv, global, opts, 2, vals,
+                                    (1u << 0), &p) != NMO_CLI_EXIT_SUCCESS ||
+            !script_parse_optional_interface_mode(&vals[1], &args.interface_mode)) {
             return NMO_CLI_EXIT_ARG_ERROR;
         }
-        if (vals[OPT_INTERFACE].present &&
-            !parse_script_interface_mode(vals[OPT_INTERFACE].val.str,
-                                         &args.interface_mode)) {
-            return NMO_CLI_EXIT_ARG_ERROR;
-        }
-        args.io_id = vals[OPT_IO].val.u;
-        return behavior_execute_cli_run_write_command(
-            r.pos_args[0],
-            nmo_opt_str(&vals[OPT_OUTPUT]),
-            nmo_opt_flag(&vals[OPT_DRY_RUN]),
-            &local_global,
-            &spec,
-            "script io remove",
-            0u,
-            script_io_remove_execute,
-            script_io_remove_report,
-            &args,
-            &args.common);
+        args.io_id = vals[0].val.u;
+        return script_run_write_parsed(
+            &p, "script.io", "script io remove", 0u,
+            script_io_remove_execute, script_io_remove_report, &args, &args.common);
     }
 
     return script_report_unknown_command("io", "add|rename|remove", argc, argv);
@@ -799,14 +627,9 @@ int nmo_cmd_script_io(int argc, char **argv, const nmo_cli_global_opts_t *global
 
 int nmo_cmd_script_link(int argc, char **argv, const nmo_cli_global_opts_t *global)
 {
-    static const nmo_cli_write_spec_t spec = {
-        .command_name = "script.link",
-        .output_required_unless_dry_run = true,
-    };
     if (argc < 2 || !argv || !argv[1]) {
         return script_report_unknown_command("link", "add|rewire|set-delay|remove", argc, argv);
     }
-    nmo_cli_global_opts_t local_global = *global;
 
     if (strcmp(argv[1], "add") == 0) {
         static const nmo_opt_def_t opts[] = {
@@ -814,39 +637,22 @@ int nmo_cmd_script_link(int argc, char **argv, const nmo_cli_global_opts_t *glob
             {"--from", NULL, NMO_OPT_UINT, "Source IO ID"},
             {"--to", NULL, NMO_OPT_UINT, "Target IO ID"},
             {"--delay", NULL, NMO_OPT_UINT, "Activation delay"},
-            NMO_OPT_DEF_OUTPUT,
-            NMO_OPT_DEF_DRY_RUN,
         };
-        enum {
-            OPT_PARENT, OPT_FROM, OPT_TO, OPT_DELAY, OPT_OUTPUT, OPT_DRY_RUN,
-            OPT_COUNT
-        };
-        nmo_opt_val_t vals[OPT_COUNT];
-        const char *pos[16];
-        nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
-        script_link_add_args_t args = {0};
-        if (nmo_cli_parse_args(argc - 1, argv + 1, opts, OPT_COUNT, &r,
-                               &local_global) != NMO_CLI_EXIT_SUCCESS ||
-            !vals[OPT_PARENT].present || !vals[OPT_FROM].present ||
-            !vals[OPT_TO].present || r.pos_count != 1) {
+        nmo_opt_val_t vals[4];
+        script_write_parsed_t p;
+        if (script_parse_write_args(argc, argv, global, opts, 4, vals,
+                                    (1u << 0) | (1u << 1) | (1u << 2), &p) != NMO_CLI_EXIT_SUCCESS) {
             return NMO_CLI_EXIT_ARG_ERROR;
         }
-        args.parent_id = vals[OPT_PARENT].val.u;
-        args.from_id = vals[OPT_FROM].val.u;
-        args.to_id = vals[OPT_TO].val.u;
-        args.delay = nmo_opt_uint_or(&vals[OPT_DELAY], 1u);
-        return behavior_execute_cli_run_write_command(
-            r.pos_args[0],
-            nmo_opt_str(&vals[OPT_OUTPUT]),
-            nmo_opt_flag(&vals[OPT_DRY_RUN]),
-            &local_global,
-            &spec,
-            "script link add",
-            0u,
-            script_link_add_execute,
-            script_link_add_report,
-            &args,
-            &args.common);
+        script_link_add_args_t args = {
+            .parent_id = vals[0].val.u,
+            .from_id = vals[1].val.u,
+            .to_id = vals[2].val.u,
+            .delay = nmo_opt_uint_or(&vals[3], 1u),
+        };
+        return script_run_write_parsed(
+            &p, "script.link", "script link add", 0u,
+            script_link_add_execute, script_link_add_report, &args, &args.common);
     }
 
     if (strcmp(argv[1], "rewire") == 0) {
@@ -854,70 +660,42 @@ int nmo_cmd_script_link(int argc, char **argv, const nmo_cli_global_opts_t *glob
             {"--link", NULL, NMO_OPT_UINT, "Link ID"},
             {"--from", NULL, NMO_OPT_UINT, "Source IO ID"},
             {"--to", NULL, NMO_OPT_UINT, "Target IO ID"},
-            NMO_OPT_DEF_OUTPUT,
-            NMO_OPT_DEF_DRY_RUN,
         };
-        enum { OPT_LINK, OPT_FROM, OPT_TO, OPT_OUTPUT, OPT_DRY_RUN, OPT_COUNT };
-        nmo_opt_val_t vals[OPT_COUNT];
-        const char *pos[16];
-        nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
-        script_link_rewire_args_t args = {0};
-        if (nmo_cli_parse_args(argc - 1, argv + 1, opts, OPT_COUNT, &r,
-                               &local_global) != NMO_CLI_EXIT_SUCCESS ||
-            !vals[OPT_LINK].present ||
-            (!vals[OPT_FROM].present && !vals[OPT_TO].present) ||
-            r.pos_count != 1) {
+        nmo_opt_val_t vals[3];
+        script_write_parsed_t p;
+        if (script_parse_write_args(argc, argv, global, opts, 3, vals,
+                                    (1u << 0), &p) != NMO_CLI_EXIT_SUCCESS ||
+            (!vals[1].present && !vals[2].present)) {
             return NMO_CLI_EXIT_ARG_ERROR;
         }
-        args.link_id = vals[OPT_LINK].val.u;
-        args.from_id = nmo_opt_uint_or(&vals[OPT_FROM], 0u);
-        args.to_id = nmo_opt_uint_or(&vals[OPT_TO], 0u);
-        return behavior_execute_cli_run_write_command(
-            r.pos_args[0],
-            nmo_opt_str(&vals[OPT_OUTPUT]),
-            nmo_opt_flag(&vals[OPT_DRY_RUN]),
-            &local_global,
-            &spec,
-            "script link rewire",
-            0u,
-            script_link_rewire_execute,
-            script_link_rewire_report,
-            &args,
-            &args.common);
+        script_link_rewire_args_t args = {
+            .link_id = vals[0].val.u,
+            .from_id = nmo_opt_uint_or(&vals[1], 0u),
+            .to_id = nmo_opt_uint_or(&vals[2], 0u),
+        };
+        return script_run_write_parsed(
+            &p, "script.link", "script link rewire", 0u,
+            script_link_rewire_execute, script_link_rewire_report, &args, &args.common);
     }
 
     if (strcmp(argv[1], "set-delay") == 0) {
         static const nmo_opt_def_t opts[] = {
             {"--link", NULL, NMO_OPT_UINT, "Link ID"},
             {"--delay", NULL, NMO_OPT_UINT, "Activation delay"},
-            NMO_OPT_DEF_OUTPUT,
-            NMO_OPT_DEF_DRY_RUN,
         };
-        enum { OPT_LINK, OPT_DELAY, OPT_OUTPUT, OPT_DRY_RUN, OPT_COUNT };
-        nmo_opt_val_t vals[OPT_COUNT];
-        const char *pos[16];
-        nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
-        script_link_set_delay_args_t args = {0};
-        if (nmo_cli_parse_args(argc - 1, argv + 1, opts, OPT_COUNT, &r,
-                               &local_global) != NMO_CLI_EXIT_SUCCESS ||
-            !vals[OPT_LINK].present || !vals[OPT_DELAY].present ||
-            r.pos_count != 1) {
+        nmo_opt_val_t vals[2];
+        script_write_parsed_t p;
+        if (script_parse_write_args(argc, argv, global, opts, 2, vals,
+                                    (1u << 0) | (1u << 1), &p) != NMO_CLI_EXIT_SUCCESS) {
             return NMO_CLI_EXIT_ARG_ERROR;
         }
-        args.link_id = vals[OPT_LINK].val.u;
-        args.delay = vals[OPT_DELAY].val.u;
-        return behavior_execute_cli_run_write_command(
-            r.pos_args[0],
-            nmo_opt_str(&vals[OPT_OUTPUT]),
-            nmo_opt_flag(&vals[OPT_DRY_RUN]),
-            &local_global,
-            &spec,
-            "script link set-delay",
-            0u,
-            script_link_set_delay_execute,
-            script_link_set_delay_report,
-            &args,
-            &args.common);
+        script_link_set_delay_args_t args = {
+            .link_id = vals[0].val.u,
+            .delay = vals[1].val.u,
+        };
+        return script_run_write_parsed(
+            &p, "script.link", "script link set-delay", 0u,
+            script_link_set_delay_execute, script_link_set_delay_report, &args, &args.common);
     }
 
     if (strcmp(argv[1], "remove") == 0) {
@@ -926,41 +704,20 @@ int nmo_cmd_script_link(int argc, char **argv, const nmo_cli_global_opts_t *glob
             {"--link", NULL, NMO_OPT_UINT, "Link ID"},
             {"--interface", NULL, NMO_OPT_STRING,
              "Interface mode: preserve|canonicalize|remove"},
-            NMO_OPT_DEF_OUTPUT,
-            NMO_OPT_DEF_DRY_RUN,
         };
-        enum { OPT_PARENT, OPT_LINK, OPT_INTERFACE, OPT_OUTPUT, OPT_DRY_RUN, OPT_COUNT };
-        nmo_opt_val_t vals[OPT_COUNT];
-        const char *pos[16];
-        nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
-        script_link_remove_args_t args = {
-            .interface_mode = NMO_SCRIPT_EDIT_INTERFACE_PRESERVE
-        };
-        if (nmo_cli_parse_args(argc - 1, argv + 1, opts, OPT_COUNT, &r,
-                               &local_global) != NMO_CLI_EXIT_SUCCESS ||
-            !vals[OPT_PARENT].present || !vals[OPT_LINK].present ||
-            r.pos_count != 1) {
+        nmo_opt_val_t vals[3];
+        script_write_parsed_t p;
+        script_link_remove_args_t args = {0};
+        if (script_parse_write_args(argc, argv, global, opts, 3, vals,
+                                    (1u << 0) | (1u << 1), &p) != NMO_CLI_EXIT_SUCCESS ||
+            !script_parse_optional_interface_mode(&vals[2], &args.interface_mode)) {
             return NMO_CLI_EXIT_ARG_ERROR;
         }
-        if (vals[OPT_INTERFACE].present &&
-            !parse_script_interface_mode(vals[OPT_INTERFACE].val.str,
-                                         &args.interface_mode)) {
-            return NMO_CLI_EXIT_ARG_ERROR;
-        }
-        args.parent_id = vals[OPT_PARENT].val.u;
-        args.link_id = vals[OPT_LINK].val.u;
-        return behavior_execute_cli_run_write_command(
-            r.pos_args[0],
-            nmo_opt_str(&vals[OPT_OUTPUT]),
-            nmo_opt_flag(&vals[OPT_DRY_RUN]),
-            &local_global,
-            &spec,
-            "script link remove",
-            0u,
-            script_link_remove_execute,
-            script_link_remove_report,
-            &args,
-            &args.common);
+        args.parent_id = vals[0].val.u;
+        args.link_id = vals[1].val.u;
+        return script_run_write_parsed(
+            &p, "script.link", "script link remove", 0u,
+            script_link_remove_execute, script_link_remove_report, &args, &args.common);
     }
 
     return script_report_unknown_command("link", "add|rewire|set-delay|remove", argc, argv);

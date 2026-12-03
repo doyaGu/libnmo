@@ -716,6 +716,23 @@ static bool data_set_cell_report_json(yyjson_mut_doc *doc, yyjson_mut_val *obj,
     return true;
 }
 
+static int data_write_report_emit(nmo_cmd_ctx_t *c, nmo_cli_record_t *rec,
+                                  bool ok, bool dry_run,
+                                  const char *output_path, const char *cmd_name)
+{
+    if (ok && dry_run) {
+        ok = nmo_cli_record_raw(rec, "  (dry run - not saved)\n");
+    } else if (ok && output_path) {
+        ok = nmo_cli_record_str(rec, "output", NULL, output_path) &&
+             nmo_cli_record_raw_fmt(rec, "Saved to: %s\n", output_path);
+    }
+    if (!ok) {
+        nmo_cli_record_free(rec);
+        rec = NULL;
+    }
+    return nmo_cmd_ctx_emit_record(c, rec, cmd_name, 0, c->colorize);
+}
+
 static int data_set_cell_report(
     nmo_cmd_ctx_t *c,
     bool dry_run,
@@ -753,17 +770,7 @@ static int data_set_cell_report(
                                      args->col_type_name) &&
               nmo_cli_record_raw_fmt(rec, "  Old:   %s\n", args->old_value) &&
               nmo_cli_record_raw_fmt(rec, "  New:   %s\n", args->new_value);
-    if (ok && dry_run) {
-        ok = nmo_cli_record_raw(rec, "  (dry run - not saved)\n");
-    } else if (ok && output_path) {
-        ok = nmo_cli_record_str(rec, "output", NULL, output_path) &&
-             nmo_cli_record_raw_fmt(rec, "Saved to: %s\n", output_path);
-    }
-    if (!ok) {
-        nmo_cli_record_free(rec);
-        rec = NULL;
-    }
-    return nmo_cmd_ctx_emit_record(c, rec, "data.set-cell", 0, c->colorize);
+    return data_write_report_emit(c, rec, ok, dry_run, output_path, "data.set-cell");
 }
 
 int nmo_cmd_data_set_cell(int argc, char **argv, const nmo_cli_global_opts_t *global) {
@@ -1114,17 +1121,7 @@ static int data_fill_report(nmo_cmd_ctx_t *c, bool dry_run, const char *output_p
               (named ? nmo_cli_record_raw_fmt(rec, " (%s)", args->name) : true) &&
               nmo_cli_record_raw_fmt(rec, ": %u columns, %u rows\n", args->column_count,
                                      args->row_count);
-    if (ok && dry_run) {
-        ok = nmo_cli_record_raw(rec, "  (dry run - not saved)\n");
-    } else if (ok && output_path) {
-        ok = nmo_cli_record_str(rec, "output", NULL, output_path) &&
-             nmo_cli_record_raw_fmt(rec, "Saved to: %s\n", output_path);
-    }
-    if (!ok) {
-        nmo_cli_record_free(rec);
-        rec = NULL;
-    }
-    return nmo_cmd_ctx_emit_record(c, rec, "data.fill", 0, c->colorize);
+    return data_write_report_emit(c, rec, ok, dry_run, output_path, "data.fill");
 }
 
 int nmo_cmd_data_fill(int argc, char **argv, const nmo_cli_global_opts_t *global)
@@ -1146,33 +1143,24 @@ int nmo_cmd_data_fill(int argc, char **argv, const nmo_cli_global_opts_t *global
     if (nmo_cli_parse_args(argc, argv, opts, OPT_COUNT, &r, &local_global) != NMO_CLI_EXIT_SUCCESS)
         return NMO_CLI_EXIT_ARG_ERROR;
 
-    bool has_selector_opt = vals[OPT_ID].present || vals[OPT_NAME].present;
-    const char *positional_id = NULL;
+    const char *usage =
+        "Usage: nmo data fill [--id <id> | --name <name> | <id>] --table <table.json> <file> -o <output>";
+    nmo_core_object_selector_t selector = {0};
     const char *file_path = NULL;
-    if (has_selector_opt) {
-        if (r.pos_count >= 1) {
-            file_path = r.pos_args[r.pos_count - 1];
-        }
-    } else if (r.pos_count >= 2) {
-        positional_id = r.pos_args[0];
-        file_path = r.pos_args[r.pos_count - 1];
-    }
     const char *table_path = nmo_opt_str(&vals[OPT_TABLE]);
-    if ((!has_selector_opt && positional_id == NULL) || table_path == NULL || file_path == NULL) {
-        fprintf(stderr, "Usage: nmo data fill [--id <id> | --name <name> | <id>] --table <table.json> <file> -o <output>\n");
+    if (nmo_cli_prepare_write_selector(
+            &vals[OPT_ID], &vals[OPT_NAME], &r, 0u,
+            NMO_CID_DATAARRAY, "Data array", "CKDataArray", usage,
+            &selector, NULL, &file_path) != NMO_CLI_EXIT_SUCCESS) {
+        return NMO_CLI_EXIT_ARG_ERROR;
+    }
+    if (table_path == NULL) {
+        fprintf(stderr, "%s\n", usage);
         return NMO_CLI_EXIT_ARG_ERROR;
     }
 
     data_fill_args_t args = {
-        .selector = {
-            .has_id = vals[OPT_ID].present,
-            .id = nmo_opt_uint_or(&vals[OPT_ID], 0),
-            .positional_id = positional_id,
-            .name = nmo_opt_str(&vals[OPT_NAME]),
-            .required_base_class = NMO_CID_DATAARRAY,
-            .selector_label = "Data array",
-            .type_label = "CKDataArray",
-        },
+        .selector = selector,
         .table_path = table_path,
         .append = nmo_opt_flag(&vals[OPT_APPEND]),
     };

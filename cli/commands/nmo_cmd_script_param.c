@@ -194,12 +194,8 @@ static nmo_status_t script_param_add_execute(
         rc = nmo_edit_plan_add_parameter(
             plan, args->owner_id, kind, type_guid, args->name);
     }
-    if (rc == NMO_OK) {
-        rc = script_execute_edit_plan(executor, &args->common, plan);
-    }
-    args->param_id = script_common_result_id(&args->common, 0);
-    nmo_edit_plan_destroy(plan);
-    return rc;
+    return script_exec_plan_and_destroy(executor, &args->common, plan, rc,
+                                        &args->param_id);
 }
 
 static int script_param_add_report(
@@ -255,10 +251,7 @@ static nmo_status_t script_param_set_execute(
             args->value_str,
             args->has_manager_entry ? &options : NULL);
     }
-    if (rc == NMO_OK) {
-        rc = script_execute_edit_plan(executor, &args->common, plan);
-    }
-    nmo_edit_plan_destroy(plan);
+    rc = script_exec_plan_and_destroy(executor, &args->common, plan, rc, NULL);
     if (rc != NMO_OK) {
         return rc;
     }
@@ -319,11 +312,7 @@ static nmo_status_t script_param_connect_execute(
         rc = nmo_edit_plan_add_connect_parameter(
             plan, args->source_id, args->target_id, NULL);
     }
-    if (rc == NMO_OK) {
-        rc = script_execute_edit_plan(executor, &args->common, plan);
-    }
-    nmo_edit_plan_destroy(plan);
-    return rc;
+    return script_exec_plan_and_destroy(executor, &args->common, plan, rc, NULL);
 }
 
 static int script_param_connect_report(
@@ -362,11 +351,7 @@ static nmo_status_t script_param_disconnect_execute(
     if (rc == NMO_OK) {
         rc = nmo_edit_plan_add_disconnect_parameter(plan, args->target_id);
     }
-    if (rc == NMO_OK) {
-        rc = script_execute_edit_plan(executor, &args->common, plan);
-    }
-    nmo_edit_plan_destroy(plan);
-    return rc;
+    return script_exec_plan_and_destroy(executor, &args->common, plan, rc, NULL);
 }
 
 static int script_param_disconnect_report(
@@ -396,19 +381,12 @@ static nmo_status_t script_param_remove_execute(
     nmo_document_t *document = NULL;
     nmo_edit_plan_t *plan = NULL;
     nmo_status_t rc = NMO_OK;
-    nmo_object_id_t interface_behavior_id = 0u;
 
     if (!args || executor == NULL) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
                          "Missing script param remove arguments");
     }
     document = nmo_behavior_execution_document(executor);
-    interface_behavior_id =
-        script_interface_root_for_object(document, args->param_id);
-    if (interface_behavior_id == 0u) {
-        NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR,
-                         "Failed to resolve script interface root");
-    }
 
     rc = nmo_edit_plan_create(&plan);
     if (rc == NMO_OK) {
@@ -416,14 +394,10 @@ static nmo_status_t script_param_remove_execute(
             plan, args->param_id, args->detach);
     }
     if (rc == NMO_OK) {
-        rc = nmo_edit_plan_add_interface_policy(
-            plan, interface_behavior_id, args->interface_mode);
+        rc = script_plan_add_interface_policy_for_object(
+            document, plan, args->param_id, args->interface_mode);
     }
-    if (rc == NMO_OK) {
-        rc = script_execute_edit_plan(executor, &args->common, plan);
-    }
-    nmo_edit_plan_destroy(plan);
-    return rc;
+    return script_exec_plan_and_destroy(executor, &args->common, plan, rc, NULL);
 }
 
 static int script_param_remove_report(
@@ -474,12 +448,8 @@ static nmo_status_t script_op_add_execute(
             args->out_id,
             NULL);
     }
-    if (rc == NMO_OK) {
-        rc = script_execute_edit_plan(executor, &args->common, plan);
-    }
-    args->op_id = script_common_result_id(&args->common, 0);
-    nmo_edit_plan_destroy(plan);
-    return rc;
+    return script_exec_plan_and_destroy(executor, &args->common, plan, rc,
+                                        &args->op_id);
 }
 
 static int script_op_add_report(
@@ -537,11 +507,7 @@ static nmo_status_t script_op_rewire_execute(
             args->out_id,
             NULL);
     }
-    if (rc == NMO_OK) {
-        rc = script_execute_edit_plan(executor, &args->common, plan);
-    }
-    nmo_edit_plan_destroy(plan);
-    return rc;
+    return script_exec_plan_and_destroy(executor, &args->common, plan, rc, NULL);
 }
 
 static int script_op_rewire_report(
@@ -579,32 +545,22 @@ static nmo_status_t script_op_remove_execute(
     nmo_document_t *document = NULL;
     nmo_edit_plan_t *plan = NULL;
     nmo_status_t rc = NMO_OK;
-    nmo_object_id_t interface_behavior_id = 0u;
 
     if (!args || executor == NULL) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
                          "Missing script op remove arguments");
     }
     document = nmo_behavior_execution_document(executor);
-    interface_behavior_id = script_interface_root_for_object(document, args->op_id);
-    if (interface_behavior_id == 0u) {
-        NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR,
-                         "Failed to resolve script interface root");
-    }
 
     rc = nmo_edit_plan_create(&plan);
     if (rc == NMO_OK) {
         rc = nmo_edit_plan_add_remove_operation(plan, args->op_id);
     }
     if (rc == NMO_OK) {
-        rc = nmo_edit_plan_add_interface_policy(
-            plan, interface_behavior_id, args->interface_mode);
+        rc = script_plan_add_interface_policy_for_object(
+            document, plan, args->op_id, args->interface_mode);
     }
-    if (rc == NMO_OK) {
-        rc = script_execute_edit_plan(executor, &args->common, plan);
-    }
-    nmo_edit_plan_destroy(plan);
-    return rc;
+    return script_exec_plan_and_destroy(executor, &args->common, plan, rc, NULL);
 }
 
 static int script_op_remove_report(
@@ -631,14 +587,9 @@ static int script_op_remove_report(
 
 int nmo_cmd_script_param(int argc, char **argv, const nmo_cli_global_opts_t *global)
 {
-    static const nmo_cli_write_spec_t spec = {
-        .command_name = "script.param",
-        .output_required_unless_dry_run = true,
-    };
     if (argc < 2 || !argv || !argv[1]) {
         return script_report_unknown_command("param", "add|set|connect|disconnect|remove", argc, argv);
     }
-    nmo_cli_global_opts_t local_global = *global;
 
     if (strcmp(argv[1], "add") == 0) {
         static const nmo_opt_def_t opts[] = {
@@ -646,185 +597,82 @@ int nmo_cmd_script_param(int argc, char **argv, const nmo_cli_global_opts_t *glo
             {"--kind", NULL, NMO_OPT_STRING, "in|out|local|shared"},
             {"--type", NULL, NMO_OPT_STRING, "Parameter type name or GUID"},
             {"--name", NULL, NMO_OPT_STRING, "Parameter name"},
-            NMO_OPT_DEF_OUTPUT,
-            NMO_OPT_DEF_DRY_RUN,
         };
-        enum { OPT_OWNER, OPT_KIND, OPT_TYPE, OPT_NAME, OPT_OUTPUT, OPT_DRY_RUN, OPT_COUNT };
-        nmo_opt_val_t vals[OPT_COUNT];
-        const char *pos[16];
-        nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
-        script_param_add_args_t args = {0};
-        if (nmo_cli_parse_args(argc - 1, argv + 1, opts, OPT_COUNT, &r,
-                               &local_global) != NMO_CLI_EXIT_SUCCESS ||
-            !vals[OPT_OWNER].present || !vals[OPT_KIND].present ||
-            !vals[OPT_TYPE].present || !vals[OPT_NAME].present ||
-            r.pos_count != 1) {
+        nmo_opt_val_t vals[4];
+        script_write_parsed_t p;
+        if (script_parse_write_args(argc, argv, global, opts, 4, vals,
+                                    (1u << 0) | (1u << 1) | (1u << 2) | (1u << 3), &p) != NMO_CLI_EXIT_SUCCESS) {
             return NMO_CLI_EXIT_ARG_ERROR;
         }
-        args.owner_id = vals[OPT_OWNER].val.u;
-        args.kind = vals[OPT_KIND].val.str;
-        args.type_name = vals[OPT_TYPE].val.str;
-        args.name = vals[OPT_NAME].val.str;
-        return behavior_execute_cli_run_write_command(
-            r.pos_args[0],
-            nmo_opt_str(&vals[OPT_OUTPUT]),
-            nmo_opt_flag(&vals[OPT_DRY_RUN]),
-            &local_global,
-            &spec,
-            "script param add",
-            0u,
-            script_param_add_execute,
-            script_param_add_report,
-            &args,
-            &args.common);
+        script_param_add_args_t args = {
+            .owner_id = vals[0].val.u,
+            .kind = vals[1].val.str,
+            .type_name = vals[2].val.str,
+            .name = vals[3].val.str,
+        };
+        return script_run_write_parsed(
+            &p, "script.param", "script param add", 0u,
+            script_param_add_execute, script_param_add_report, &args, &args.common);
     }
 
     if (strcmp(argv[1], "set") == 0) {
         static const nmo_opt_def_t opts[] = {
             {"--param", NULL, NMO_OPT_UINT, "Parameter ID"},
             {"--value", NULL, NMO_OPT_STRING, "Typed parameter value"},
-            {"--manager-entry", NULL, NMO_OPT_STRING,
-             "Manager entry policy: require-existing|create-missing"},
-            {"--manager-entry-schema", NULL, NMO_OPT_STRING,
-             "Manager entry schema: auto|message|attribute"},
-            {"--manager-entry-guid", NULL, NMO_OPT_STRING,
-             "Explicit manager GUID for manager entry lookup"},
-            {"--manager-entry-key", NULL, NMO_OPT_STRING,
-             "Manager entry lookup/create key"},
-            NMO_OPT_DEF_OUTPUT,
-            NMO_OPT_DEF_DRY_RUN,
+            SCRIPT_OPT_DEFS_MANAGER_ENTRY,
         };
-        enum {
-            OPT_PARAM,
-            OPT_VALUE,
-            OPT_MANAGER_ENTRY_POLICY,
-            OPT_MANAGER_ENTRY_SCHEMA,
-            OPT_MANAGER_ENTRY_GUID,
-            OPT_MANAGER_ENTRY_KEY,
-            OPT_OUTPUT,
-            OPT_DRY_RUN,
-            OPT_COUNT
-        };
-        nmo_opt_val_t vals[OPT_COUNT];
-        const char *pos[16];
-        nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
+        nmo_opt_val_t vals[6];
+        script_write_parsed_t p;
         script_param_set_args_t args = {0};
-        if (nmo_cli_parse_args(argc - 1, argv + 1, opts, OPT_COUNT, &r,
-                               &local_global) != NMO_CLI_EXIT_SUCCESS ||
-            !vals[OPT_PARAM].present || !vals[OPT_VALUE].present ||
-            r.pos_count != 1) {
+        if (script_parse_write_args(argc, argv, global, opts, 6, vals,
+                                    (1u << 0) | (1u << 1), &p) != NMO_CLI_EXIT_SUCCESS ||
+            !script_parse_manager_entry_opts(&vals[2], &args.manager_entry,
+                                             &args.has_manager_entry)) {
             return NMO_CLI_EXIT_ARG_ERROR;
         }
-        args.param_id = vals[OPT_PARAM].val.u;
-        args.value_str = vals[OPT_VALUE].val.str;
-        args.manager_entry = nmo_manager_entry_options_default();
-        args.has_manager_entry =
-            vals[OPT_MANAGER_ENTRY_POLICY].present ||
-            vals[OPT_MANAGER_ENTRY_SCHEMA].present ||
-            vals[OPT_MANAGER_ENTRY_GUID].present ||
-            vals[OPT_MANAGER_ENTRY_KEY].present;
-        if (vals[OPT_MANAGER_ENTRY_POLICY].present &&
-            !script_parse_manager_entry_policy_cli(
-                vals[OPT_MANAGER_ENTRY_POLICY].val.str,
-                &args.manager_entry.policy)) {
-            return NMO_CLI_EXIT_ARG_ERROR;
-        }
-        if (vals[OPT_MANAGER_ENTRY_SCHEMA].present &&
-            !script_parse_manager_entry_schema_cli(
-                vals[OPT_MANAGER_ENTRY_SCHEMA].val.str,
-                &args.manager_entry.schema)) {
-            return NMO_CLI_EXIT_ARG_ERROR;
-        }
-        if (vals[OPT_MANAGER_ENTRY_GUID].present) {
-            args.manager_entry.manager_guid =
-                nmo_guid_parse(vals[OPT_MANAGER_ENTRY_GUID].val.str);
-            if (nmo_guid_is_null(args.manager_entry.manager_guid)) {
-                return NMO_CLI_EXIT_ARG_ERROR;
-            }
-        }
-        if (vals[OPT_MANAGER_ENTRY_KEY].present) {
-            args.manager_entry.key = vals[OPT_MANAGER_ENTRY_KEY].val.str;
-        }
-        {
-            int rc = behavior_execute_cli_run_write_command(
-                r.pos_args[0],
-                nmo_opt_str(&vals[OPT_OUTPUT]),
-                nmo_opt_flag(&vals[OPT_DRY_RUN]),
-                &local_global,
-                &spec,
-                "script param set",
-                0u,
-                script_param_set_execute,
-                script_param_set_report,
-                &args,
-                &args.common);
-            script_param_set_args_cleanup(&args);
-            return rc;
-        }
+        args.param_id = vals[0].val.u;
+        args.value_str = vals[1].val.str;
+        int rc = script_run_write_parsed(
+            &p, "script.param", "script param set", 0u,
+            script_param_set_execute, script_param_set_report, &args, &args.common);
+        script_param_set_args_cleanup(&args);
+        return rc;
     }
 
     if (strcmp(argv[1], "connect") == 0) {
         static const nmo_opt_def_t opts[] = {
             {"--from", NULL, NMO_OPT_UINT, "Source parameter ID"},
             {"--to", NULL, NMO_OPT_UINT, "Target ParameterIn ID"},
-            NMO_OPT_DEF_OUTPUT,
-            NMO_OPT_DEF_DRY_RUN,
         };
-        enum { OPT_FROM, OPT_TO, OPT_OUTPUT, OPT_DRY_RUN, OPT_COUNT };
-        nmo_opt_val_t vals[OPT_COUNT];
-        const char *pos[16];
-        nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
-        script_param_connect_args_t args = {0};
-        if (nmo_cli_parse_args(argc - 1, argv + 1, opts, OPT_COUNT, &r,
-                               &local_global) != NMO_CLI_EXIT_SUCCESS ||
-            !vals[OPT_FROM].present || !vals[OPT_TO].present || r.pos_count != 1) {
+        nmo_opt_val_t vals[2];
+        script_write_parsed_t p;
+        if (script_parse_write_args(argc, argv, global, opts, 2, vals,
+                                    (1u << 0) | (1u << 1), &p) != NMO_CLI_EXIT_SUCCESS) {
             return NMO_CLI_EXIT_ARG_ERROR;
         }
-        args.source_id = vals[OPT_FROM].val.u;
-        args.target_id = vals[OPT_TO].val.u;
-        return behavior_execute_cli_run_write_command(
-            r.pos_args[0],
-            nmo_opt_str(&vals[OPT_OUTPUT]),
-            nmo_opt_flag(&vals[OPT_DRY_RUN]),
-            &local_global,
-            &spec,
-            "script param connect",
-            0u,
-            script_param_connect_execute,
-            script_param_connect_report,
-            &args,
-            &args.common);
+        script_param_connect_args_t args = {
+            .source_id = vals[0].val.u,
+            .target_id = vals[1].val.u,
+        };
+        return script_run_write_parsed(
+            &p, "script.param", "script param connect", 0u,
+            script_param_connect_execute, script_param_connect_report, &args, &args.common);
     }
 
     if (strcmp(argv[1], "disconnect") == 0) {
         static const nmo_opt_def_t opts[] = {
             {"--to", NULL, NMO_OPT_UINT, "Target ParameterIn ID"},
-            NMO_OPT_DEF_OUTPUT,
-            NMO_OPT_DEF_DRY_RUN,
         };
-        enum { OPT_TO, OPT_OUTPUT, OPT_DRY_RUN, OPT_COUNT };
-        nmo_opt_val_t vals[OPT_COUNT];
-        const char *pos[16];
-        nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
-        script_param_disconnect_args_t args = {0};
-        if (nmo_cli_parse_args(argc - 1, argv + 1, opts, OPT_COUNT, &r,
-                               &local_global) != NMO_CLI_EXIT_SUCCESS ||
-            !vals[OPT_TO].present || r.pos_count != 1) {
+        nmo_opt_val_t vals[1];
+        script_write_parsed_t p;
+        if (script_parse_write_args(argc, argv, global, opts, 1, vals,
+                                    (1u << 0), &p) != NMO_CLI_EXIT_SUCCESS) {
             return NMO_CLI_EXIT_ARG_ERROR;
         }
-        args.target_id = vals[OPT_TO].val.u;
-        return behavior_execute_cli_run_write_command(
-            r.pos_args[0],
-            nmo_opt_str(&vals[OPT_OUTPUT]),
-            nmo_opt_flag(&vals[OPT_DRY_RUN]),
-            &local_global,
-            &spec,
-            "script param disconnect",
-            0u,
-            script_param_disconnect_execute,
-            script_param_disconnect_report,
-            &args,
-            &args.common);
+        script_param_disconnect_args_t args = {.target_id = vals[0].val.u};
+        return script_run_write_parsed(
+            &p, "script.param", "script param disconnect", 0u,
+            script_param_disconnect_execute, script_param_disconnect_report, &args, &args.common);
     }
 
     if (strcmp(argv[1], "remove") == 0) {
@@ -833,40 +681,20 @@ int nmo_cmd_script_param(int argc, char **argv, const nmo_cli_global_opts_t *glo
             {"--detach", NULL, NMO_OPT_FLAG, "Detach data-flow references first"},
             {"--interface", NULL, NMO_OPT_STRING,
              "Interface mode: preserve|canonicalize|remove"},
-            NMO_OPT_DEF_OUTPUT,
-            NMO_OPT_DEF_DRY_RUN,
         };
-        enum { OPT_PARAM, OPT_DETACH, OPT_INTERFACE, OPT_OUTPUT, OPT_DRY_RUN, OPT_COUNT };
-        nmo_opt_val_t vals[OPT_COUNT];
-        const char *pos[16];
-        nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
-        script_param_remove_args_t args = {
-            .interface_mode = NMO_SCRIPT_EDIT_INTERFACE_PRESERVE
-        };
-        if (nmo_cli_parse_args(argc - 1, argv + 1, opts, OPT_COUNT, &r,
-                               &local_global) != NMO_CLI_EXIT_SUCCESS ||
-            !vals[OPT_PARAM].present || r.pos_count != 1) {
+        nmo_opt_val_t vals[3];
+        script_write_parsed_t p;
+        script_param_remove_args_t args = {0};
+        if (script_parse_write_args(argc, argv, global, opts, 3, vals,
+                                    (1u << 0), &p) != NMO_CLI_EXIT_SUCCESS ||
+            !script_parse_optional_interface_mode(&vals[2], &args.interface_mode)) {
             return NMO_CLI_EXIT_ARG_ERROR;
         }
-        if (vals[OPT_INTERFACE].present &&
-            !parse_script_interface_mode(vals[OPT_INTERFACE].val.str,
-                                         &args.interface_mode)) {
-            return NMO_CLI_EXIT_ARG_ERROR;
-        }
-        args.param_id = vals[OPT_PARAM].val.u;
-        args.detach = nmo_opt_flag(&vals[OPT_DETACH]);
-        return behavior_execute_cli_run_write_command(
-            r.pos_args[0],
-            nmo_opt_str(&vals[OPT_OUTPUT]),
-            nmo_opt_flag(&vals[OPT_DRY_RUN]),
-            &local_global,
-            &spec,
-            "script param remove",
-            0u,
-            script_param_remove_execute,
-            script_param_remove_report,
-            &args,
-            &args.common);
+        args.param_id = vals[0].val.u;
+        args.detach = nmo_opt_flag(&vals[1]);
+        return script_run_write_parsed(
+            &p, "script.param", "script param remove", 0u,
+            script_param_remove_execute, script_param_remove_report, &args, &args.common);
     }
 
     return script_report_unknown_command("param", "add|set|connect|disconnect|remove", argc, argv);
@@ -874,14 +702,9 @@ int nmo_cmd_script_param(int argc, char **argv, const nmo_cli_global_opts_t *glo
 
 int nmo_cmd_script_op(int argc, char **argv, const nmo_cli_global_opts_t *global)
 {
-    static const nmo_cli_write_spec_t spec = {
-        .command_name = "script.op",
-        .output_required_unless_dry_run = true,
-    };
     if (argc < 2 || !argv || !argv[1]) {
         return script_report_unknown_command("op", "add|rewire|remove", argc, argv);
     }
-    nmo_cli_global_opts_t local_global = *global;
 
     if (strcmp(argv[1], "add") == 0) {
         static const nmo_opt_def_t opts[] = {
@@ -890,40 +713,26 @@ int nmo_cmd_script_op(int argc, char **argv, const nmo_cli_global_opts_t *global
             {"--in1", NULL, NMO_OPT_UINT, "Input 1 parameter ID"},
             {"--in2", NULL, NMO_OPT_UINT, "Input 2 parameter ID"},
             {"--out", NULL, NMO_OPT_UINT, "Output parameter ID"},
-            NMO_OPT_DEF_OUTPUT,
-            NMO_OPT_DEF_DRY_RUN,
         };
-        enum { OPT_PARENT, OPT_OP_GUID, OPT_IN1, OPT_IN2, OPT_OUT, OPT_OUTPUT, OPT_DRY_RUN, OPT_COUNT };
-        nmo_opt_val_t vals[OPT_COUNT];
-        const char *pos[16];
-        nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
-        script_op_add_args_t args = {0};
-        if (nmo_cli_parse_args(argc - 1, argv + 1, opts, OPT_COUNT, &r,
-                               &local_global) != NMO_CLI_EXIT_SUCCESS ||
-            !vals[OPT_PARENT].present || !vals[OPT_OP_GUID].present ||
-            r.pos_count != 1) {
+        nmo_opt_val_t vals[5];
+        script_write_parsed_t p;
+        if (script_parse_write_args(argc, argv, global, opts, 5, vals,
+                                    (1u << 0) | (1u << 1), &p) != NMO_CLI_EXIT_SUCCESS) {
             return NMO_CLI_EXIT_ARG_ERROR;
         }
-        args.parent_id = vals[OPT_PARENT].val.u;
-        args.op_guid = nmo_guid_parse(vals[OPT_OP_GUID].val.str);
+        script_op_add_args_t args = {
+            .parent_id = vals[0].val.u,
+            .op_guid = nmo_guid_parse(vals[1].val.str),
+            .in1_id = nmo_opt_uint_or(&vals[2], 0u),
+            .in2_id = nmo_opt_uint_or(&vals[3], 0u),
+            .out_id = nmo_opt_uint_or(&vals[4], 0u),
+        };
         if (nmo_guid_is_null(args.op_guid)) {
             return NMO_CLI_EXIT_ARG_ERROR;
         }
-        args.in1_id = nmo_opt_uint_or(&vals[OPT_IN1], 0u);
-        args.in2_id = nmo_opt_uint_or(&vals[OPT_IN2], 0u);
-        args.out_id = nmo_opt_uint_or(&vals[OPT_OUT], 0u);
-        return behavior_execute_cli_run_write_command(
-            r.pos_args[0],
-            nmo_opt_str(&vals[OPT_OUTPUT]),
-            nmo_opt_flag(&vals[OPT_DRY_RUN]),
-            &local_global,
-            &spec,
-            "script op add",
-            0u,
-            script_op_add_execute,
-            script_op_add_report,
-            &args,
-            &args.common);
+        return script_run_write_parsed(
+            &p, "script.op", "script op add", 0u,
+            script_op_add_execute, script_op_add_report, &args, &args.common);
     }
 
     if (strcmp(argv[1], "rewire") == 0) {
@@ -932,46 +741,30 @@ int nmo_cmd_script_op(int argc, char **argv, const nmo_cli_global_opts_t *global
             {"--in1", NULL, NMO_OPT_UINT, "Input 1 parameter ID (0 clears)"},
             {"--in2", NULL, NMO_OPT_UINT, "Input 2 parameter ID (0 clears)"},
             {"--out", NULL, NMO_OPT_UINT, "Output parameter ID (0 clears)"},
-            NMO_OPT_DEF_OUTPUT,
-            NMO_OPT_DEF_DRY_RUN,
         };
-        enum { OPT_OP, OPT_IN1, OPT_IN2, OPT_OUT, OPT_OUTPUT, OPT_DRY_RUN, OPT_COUNT };
-        nmo_opt_val_t vals[OPT_COUNT];
-        const char *pos[16];
-        nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
-        script_op_rewire_args_t args = {0};
-        if (nmo_cli_parse_args(argc - 1, argv + 1, opts, OPT_COUNT, &r,
-                               &local_global) != NMO_CLI_EXIT_SUCCESS ||
-            !vals[OPT_OP].present ||
-            (!vals[OPT_IN1].present && !vals[OPT_IN2].present && !vals[OPT_OUT].present) ||
-            r.pos_count != 1) {
+        nmo_opt_val_t vals[4];
+        script_write_parsed_t p;
+        if (script_parse_write_args(argc, argv, global, opts, 4, vals,
+                                    (1u << 0), &p) != NMO_CLI_EXIT_SUCCESS ||
+            (!vals[1].present && !vals[2].present && !vals[3].present)) {
             return NMO_CLI_EXIT_ARG_ERROR;
         }
-        args.op_id = vals[OPT_OP].val.u;
-        if (vals[OPT_IN1].present) {
+        script_op_rewire_args_t args = {.op_id = vals[0].val.u};
+        if (vals[1].present) {
             args.slot_flags |= NMO_SCRIPT_EDIT_OP_SLOT_IN1;
-            args.in1_id = vals[OPT_IN1].val.u;
+            args.in1_id = vals[1].val.u;
         }
-        if (vals[OPT_IN2].present) {
+        if (vals[2].present) {
             args.slot_flags |= NMO_SCRIPT_EDIT_OP_SLOT_IN2;
-            args.in2_id = vals[OPT_IN2].val.u;
+            args.in2_id = vals[2].val.u;
         }
-        if (vals[OPT_OUT].present) {
+        if (vals[3].present) {
             args.slot_flags |= NMO_SCRIPT_EDIT_OP_SLOT_OUT;
-            args.out_id = vals[OPT_OUT].val.u;
+            args.out_id = vals[3].val.u;
         }
-        return behavior_execute_cli_run_write_command(
-            r.pos_args[0],
-            nmo_opt_str(&vals[OPT_OUTPUT]),
-            nmo_opt_flag(&vals[OPT_DRY_RUN]),
-            &local_global,
-            &spec,
-            "script op rewire",
-            0u,
-            script_op_rewire_execute,
-            script_op_rewire_report,
-            &args,
-            &args.common);
+        return script_run_write_parsed(
+            &p, "script.op", "script op rewire", 0u,
+            script_op_rewire_execute, script_op_rewire_report, &args, &args.common);
     }
 
     if (strcmp(argv[1], "remove") == 0) {
@@ -979,39 +772,19 @@ int nmo_cmd_script_op(int argc, char **argv, const nmo_cli_global_opts_t *global
             {"--op", NULL, NMO_OPT_UINT, "Operation ID"},
             {"--interface", NULL, NMO_OPT_STRING,
              "Interface mode: preserve|canonicalize|remove"},
-            NMO_OPT_DEF_OUTPUT,
-            NMO_OPT_DEF_DRY_RUN,
         };
-        enum { OPT_OP, OPT_INTERFACE, OPT_OUTPUT, OPT_DRY_RUN, OPT_COUNT };
-        nmo_opt_val_t vals[OPT_COUNT];
-        const char *pos[16];
-        nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
-        script_op_remove_args_t args = {
-            .interface_mode = NMO_SCRIPT_EDIT_INTERFACE_PRESERVE
-        };
-        if (nmo_cli_parse_args(argc - 1, argv + 1, opts, OPT_COUNT, &r,
-                               &local_global) != NMO_CLI_EXIT_SUCCESS ||
-            !vals[OPT_OP].present || r.pos_count != 1) {
+        nmo_opt_val_t vals[2];
+        script_write_parsed_t p;
+        script_op_remove_args_t args = {0};
+        if (script_parse_write_args(argc, argv, global, opts, 2, vals,
+                                    (1u << 0), &p) != NMO_CLI_EXIT_SUCCESS ||
+            !script_parse_optional_interface_mode(&vals[1], &args.interface_mode)) {
             return NMO_CLI_EXIT_ARG_ERROR;
         }
-        if (vals[OPT_INTERFACE].present &&
-            !parse_script_interface_mode(vals[OPT_INTERFACE].val.str,
-                                         &args.interface_mode)) {
-            return NMO_CLI_EXIT_ARG_ERROR;
-        }
-        args.op_id = vals[OPT_OP].val.u;
-        return behavior_execute_cli_run_write_command(
-            r.pos_args[0],
-            nmo_opt_str(&vals[OPT_OUTPUT]),
-            nmo_opt_flag(&vals[OPT_DRY_RUN]),
-            &local_global,
-            &spec,
-            "script op remove",
-            0u,
-            script_op_remove_execute,
-            script_op_remove_report,
-            &args,
-            &args.common);
+        args.op_id = vals[0].val.u;
+        return script_run_write_parsed(
+            &p, "script.op", "script op remove", 0u,
+            script_op_remove_execute, script_op_remove_report, &args, &args.common);
     }
 
     return script_report_unknown_command("op", "add|rewire|remove", argc, argv);

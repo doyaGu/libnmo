@@ -20,12 +20,41 @@ int nmo_tool_strnicmp(const char *a, const char *b, size_t n);
 /** "<dir><separator><file>", no separator added when `dir` is empty or ends with one; malloc'd. */
 char *nmo_tool_join_path(const char *dir, const char *file);
 
+/** Returns true if a readable regular file exists at `path`. */
+bool nmo_tool_file_exists(const char *path);
+
 /**
  * Make the directory at `path` unless something is there already. -1 when
  * it cannot be made, with the system's reason in *out_reason (malloc'd,
  * free with free()) when out_reason is not NULL.
  */
 int nmo_tool_ensure_directory(const char *path, char **out_reason);
+
+/** Ensure `dir_path` exists; logs `"Error: <err_verb> '<dir>' (<reason>)\n"` on failure. */
+bool nmo_tool_ensure_directory_logged(const char *dir_path, const char *err_verb);
+
+typedef enum nmo_tool_read_file_status {
+    NMO_TOOL_READ_OK = 0,
+    NMO_TOOL_READ_OPEN_FAILED,
+    NMO_TOOL_READ_EMPTY,
+    NMO_TOOL_READ_TOO_LARGE,
+    NMO_TOOL_READ_NOMEM,
+    NMO_TOOL_READ_IO_ERROR,
+} nmo_tool_read_file_status_t;
+
+/**
+ * Read a whole binary file into a malloc'd buffer (free with free()).
+ * On `NMO_TOOL_READ_TOO_LARGE`, `*out_size` still receives the observed size.
+ * On open/seek/stat failure, `*out_errno` receives the captured `errno`.
+ */
+nmo_tool_read_file_status_t nmo_tool_read_file_alloc(
+    const char *path,
+    size_t max_bytes,
+    bool allow_empty,
+    bool nul_terminate,
+    uint8_t **out_data,
+    size_t *out_size,
+    int *out_errno);
 
 /** Case-insensitive equality check (ASCII, locale-independent). */
 bool nmo_tool_streq_ci(const char *a, const char *b);

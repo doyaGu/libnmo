@@ -96,159 +96,122 @@ typedef struct iface_graph_io_args {
     uint32_t target_id;
     bool has_body_id;
     uint32_t body_id;
-    bool has_inward_inputs;
-    int32_t inward_inputs[64];
-    size_t inward_input_count;
-    bool has_inward_outputs;
-    int32_t inward_outputs[64];
-    size_t inward_output_count;
-    bool has_outward_inputs;
-    int32_t outward_inputs[64];
-    size_t outward_input_count;
-    bool has_outward_outputs;
-    int32_t outward_outputs[64];
-    size_t outward_output_count;
+    bool has_list[4];
+    int32_t lists[4][64];
+    size_t list_counts[4];
     int arrays_set;
     uint32_t resolved_body_id;
 } iface_graph_io_args_t;
 
 static void translate_body(nmo_interface_body_t *body, float dx, float dy);
 
-static int iface_set_pos_mutate(
+static nmo_interface_behavior_t *iface_find_sub_checked(
     nmo_cmd_ctx_t *c,
-    nmo_object_t *beh_obj,
     nmo_interface_data_t *idata,
-    bool dry_run,
-    void *user_data)
+    uint32_t beh_id)
+{
+    if (!iface_validate_behavior_id(c, beh_id)) {
+        return NULL;
+    }
+    nmo_interface_behavior_t *sub = nmo_interface_find_sub(idata, beh_id);
+    if (sub == NULL) {
+        fprintf(stderr, "Error: Behavior %u not found in interface data\n", beh_id);
+    }
+    return sub;
+}
+
+static bool iface_report_start(bool dry_run, uint32_t target_id, nmo_cli_record_t **out_rec)
+{
+    nmo_cli_record_t *rec = iface_report_new(dry_run);
+    *out_rec = rec;
+    return rec != NULL && nmo_cli_record_uint(rec, "target_id", NULL, target_id);
+}
+
+static int iface_set_pos_mutate(nmo_cmd_ctx_t *c, nmo_object_t *beh_obj,
+                                nmo_interface_data_t *idata, bool dry_run, void *user_data)
 {
     (void)beh_obj;
     (void)dry_run;
     iface_set_pos_args_t *args = (iface_set_pos_args_t *)user_data;
-    if (args == NULL) {
-        return NMO_CLI_EXIT_INTERNAL_ERROR;
-    }
-
-    if (!iface_validate_behavior_id(c, args->beh_id)) {
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-
     if (idata->script.behavior_id == args->beh_id) {
-        idata->script.h_pos = args->h;
-        idata->script.v_pos = args->v;
-    } else {
-        nmo_interface_behavior_t *sub = nmo_interface_find_sub(idata, args->beh_id);
-        if (sub == NULL) {
-            fprintf(stderr, "Error: Behavior %u not found in interface data\n", args->beh_id);
+        if (!iface_validate_behavior_id(c, args->beh_id)) {
             return NMO_CLI_EXIT_ARG_ERROR;
         }
-        sub->h_pos = args->h;
-        sub->v_pos = args->v;
+        idata->script.h_pos = args->h;
+        idata->script.v_pos = args->v;
+        return NMO_CLI_EXIT_SUCCESS;
     }
-
+    nmo_interface_behavior_t *sub = iface_find_sub_checked(c, idata, args->beh_id);
+    if (sub == NULL) {
+        return NMO_CLI_EXIT_ARG_ERROR;
+    }
+    sub->h_pos = args->h;
+    sub->v_pos = args->v;
     return NMO_CLI_EXIT_SUCCESS;
 }
 
-static int iface_set_pos_report(
-    nmo_cmd_ctx_t *c,
-    bool dry_run,
-    const char *output_path,
-    void *user_data)
+static int iface_set_pos_report(nmo_cmd_ctx_t *c, bool dry_run,
+                                const char *output_path, void *user_data)
 {
     iface_set_pos_args_t *args = (iface_set_pos_args_t *)user_data;
-    if (args == NULL) {
-        return NMO_CLI_EXIT_INTERNAL_ERROR;
-    }
-
-    nmo_cli_record_t *rec = iface_report_new(dry_run);
-    bool ok = rec != NULL;
-    ok = ok && nmo_cli_record_uint(rec, "target_id", NULL, args->target_id);
-    ok = ok && nmo_cli_record_uint(rec, "behavior_id", NULL, args->beh_id);
-    ok = ok && nmo_cli_record_real(rec, "h_pos", NULL, (double)args->h, NULL);
-    ok = ok && nmo_cli_record_real(rec, "v_pos", NULL, (double)args->v, NULL);
-    ok = ok && nmo_cli_record_raw_fmt(rec, "Moved behavior %u to (%.1f, %.1f)\n",
-                                      args->beh_id, (double)args->h, (double)args->v);
-    return iface_report_emit(c, rec, ok, dry_run, output_path,
-                             "behavior.interface.set-pos");
+    nmo_cli_record_t *rec = NULL;
+    bool ok = iface_report_start(dry_run, args->target_id, &rec) &&
+              nmo_cli_record_uint(rec, "behavior_id", NULL, args->beh_id) &&
+              nmo_cli_record_real(rec, "h_pos", NULL, (double)args->h, NULL) &&
+              nmo_cli_record_real(rec, "v_pos", NULL, (double)args->v, NULL) &&
+              nmo_cli_record_raw_fmt(rec, "Moved behavior %u to (%.1f, %.1f)\n",
+                                     args->beh_id, (double)args->h, (double)args->v);
+    return iface_report_emit(c, rec, ok, dry_run, output_path, "behavior.interface.set-pos");
 }
 
-static int iface_fold_mutate(
-    nmo_cmd_ctx_t *c,
-    nmo_object_t *beh_obj,
-    nmo_interface_data_t *idata,
-    bool dry_run,
-    void *user_data)
+static int iface_fold_mutate(nmo_cmd_ctx_t *c, nmo_object_t *beh_obj,
+                             nmo_interface_data_t *idata, bool dry_run, void *user_data)
 {
     (void)beh_obj;
     (void)dry_run;
     iface_fold_args_t *args = (iface_fold_args_t *)user_data;
-    if (args == NULL) {
-        return NMO_CLI_EXIT_INTERNAL_ERROR;
-    }
-
-    if (!iface_validate_behavior_id(c, args->beh_id)) {
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-
     uint32_t *flags = NULL;
     if (idata->script.behavior_id == args->beh_id) {
+        if (!iface_validate_behavior_id(c, args->beh_id)) {
+            return NMO_CLI_EXIT_ARG_ERROR;
+        }
         flags = &idata->script.flags;
     } else {
-        nmo_interface_behavior_t *sub = nmo_interface_find_sub(idata, args->beh_id);
+        nmo_interface_behavior_t *sub = iface_find_sub_checked(c, idata, args->beh_id);
         if (sub == NULL) {
-            fprintf(stderr, "Error: Behavior %u not found in interface data\n", args->beh_id);
             return NMO_CLI_EXIT_ARG_ERROR;
         }
         flags = &sub->flags;
     }
-
     if (args->fold) {
         *flags |= NMO_INTERFACE_FLAG_FOLDED;
     } else {
         *flags &= ~NMO_INTERFACE_FLAG_FOLDED;
     }
-
     return NMO_CLI_EXIT_SUCCESS;
 }
 
-static int iface_fold_report(
-    nmo_cmd_ctx_t *c,
-    bool dry_run,
-    const char *output_path,
-    void *user_data)
+static int iface_fold_report(nmo_cmd_ctx_t *c, bool dry_run,
+                             const char *output_path, void *user_data)
 {
     iface_fold_args_t *args = (iface_fold_args_t *)user_data;
-    if (args == NULL) {
-        return NMO_CLI_EXIT_INTERNAL_ERROR;
-    }
-
-    nmo_cli_record_t *rec = iface_report_new(dry_run);
-    bool ok = rec != NULL;
-    ok = ok && nmo_cli_record_bool(rec, "folded", NULL, args->fold);
-    ok = ok && nmo_cli_record_uint(rec, "target_id", NULL, args->target_id);
-    ok = ok && nmo_cli_record_uint(rec, "behavior_id", NULL, args->beh_id);
-    ok = ok && nmo_cli_record_raw_fmt(rec, "%s behavior %u\n",
-                                      args->fold ? "Folded" : "Unfolded",
-                                      args->beh_id);
+    nmo_cli_record_t *rec = NULL;
+    bool ok = iface_report_start(dry_run, args->target_id, &rec) &&
+              nmo_cli_record_bool(rec, "folded", NULL, args->fold) &&
+              nmo_cli_record_uint(rec, "behavior_id", NULL, args->beh_id) &&
+              nmo_cli_record_raw_fmt(rec, "%s behavior %u\n",
+                                     args->fold ? "Folded" : "Unfolded", args->beh_id);
     return iface_report_emit(c, rec, ok, dry_run, output_path,
-                             args->fold ? "behavior.interface.fold"
-                                        : "behavior.interface.unfold");
+                             args->fold ? "behavior.interface.fold" : "behavior.interface.unfold");
 }
 
-static int iface_set_color_mutate(
-    nmo_cmd_ctx_t *c,
-    nmo_object_t *beh_obj,
-    nmo_interface_data_t *idata,
-    bool dry_run,
-    void *user_data)
+static int iface_set_color_mutate(nmo_cmd_ctx_t *c, nmo_object_t *beh_obj,
+                                  nmo_interface_data_t *idata, bool dry_run, void *user_data)
 {
     (void)c;
     (void)beh_obj;
     (void)dry_run;
     iface_set_color_args_t *args = (iface_set_color_args_t *)user_data;
-    if (args == NULL) {
-        return NMO_CLI_EXIT_INTERNAL_ERROR;
-    }
-
     idata->script.color = args->color;
     args->color_persisted = (idata->version >= 0x14 && !iface_is_sectioned(idata));
     if (args->color_persisted) {
@@ -256,150 +219,93 @@ static int iface_set_color_mutate(
     } else {
         idata->format_flags &= ~NMO_INTERFACE_FORMAT_COLOR_PRESENT;
     }
-    args->warning = NULL;
-
-    if (!args->color_persisted) {
-        args->warning = iface_is_sectioned(idata)
-            ? "color will not be written for sectioned interface layout"
-            : "color will not be written for interface versions below 0x14";
-    }
-
+    args->warning = args->color_persisted ? NULL
+        : (iface_is_sectioned(idata)
+               ? "color will not be written for sectioned interface layout"
+               : "color will not be written for interface versions below 0x14");
     return NMO_CLI_EXIT_SUCCESS;
 }
 
-static int iface_set_color_report(
-    nmo_cmd_ctx_t *c,
-    bool dry_run,
-    const char *output_path,
-    void *user_data)
+static int iface_set_color_report(nmo_cmd_ctx_t *c, bool dry_run,
+                                  const char *output_path, void *user_data)
 {
     iface_set_color_args_t *args = (iface_set_color_args_t *)user_data;
-    if (args == NULL) {
-        return NMO_CLI_EXIT_INTERNAL_ERROR;
+    nmo_cli_record_t *rec = NULL;
+    bool ok = iface_report_start(dry_run, args->target_id, &rec) &&
+              nmo_cli_record_uint(rec, "color", NULL, args->color) &&
+              nmo_cli_record_bool(rec, "color_persisted", NULL, args->color_persisted) &&
+              nmo_cli_record_raw_fmt(rec, "Set script color to #%06X\n", (unsigned)args->color);
+    if (ok && args->warning != NULL) {
+        ok = nmo_cli_record_str(rec, "warning", NULL, args->warning) &&
+             nmo_cli_record_raw_fmt(rec, "Warning: %s\n", args->warning);
     }
-
-    nmo_cli_record_t *rec = iface_report_new(dry_run);
-    bool ok = rec != NULL;
-    ok = ok && nmo_cli_record_uint(rec, "target_id", NULL, args->target_id);
-    ok = ok && nmo_cli_record_uint(rec, "color", NULL, args->color);
-    ok = ok && nmo_cli_record_bool(rec, "color_persisted", NULL,
-                                   args->color_persisted);
-    ok = ok && nmo_cli_record_raw_fmt(rec, "Set script color to #%06X\n",
-                                      (unsigned)args->color);
-    if (args->warning != NULL) {
-        ok = ok && nmo_cli_record_str(rec, "warning", NULL, args->warning);
-        ok = ok && nmo_cli_record_raw_fmt(rec, "Warning: %s\n", args->warning);
-    }
-    return iface_report_emit(c, rec, ok, dry_run, output_path,
-                             "behavior.interface.set-color");
+    return iface_report_emit(c, rec, ok, dry_run, output_path, "behavior.interface.set-color");
 }
 
-static int iface_canonicalize_mutate(
-    nmo_cmd_ctx_t *c,
-    nmo_object_t *beh_obj,
-    nmo_interface_data_t *idata,
-    bool dry_run,
-    void *user_data)
+static int iface_canonicalize_mutate(nmo_cmd_ctx_t *c, nmo_object_t *beh_obj,
+                                     nmo_interface_data_t *idata, bool dry_run, void *user_data)
 {
     (void)c;
     (void)beh_obj;
     (void)dry_run;
     iface_canonicalize_args_t *args = (iface_canonicalize_args_t *)user_data;
-    if (args == NULL) {
-        return NMO_CLI_EXIT_INTERNAL_ERROR;
-    }
-
     args->sectioned_layout = iface_is_sectioned(idata);
     args->sectioned_root_is_graph =
-        args->sectioned_layout &&
-        (idata->format_flags & NMO_INTERFACE_FORMAT_ROOT_GRAPH) != 0u;
+        args->sectioned_layout && (idata->format_flags & NMO_INTERFACE_FORMAT_ROOT_GRAPH) != 0u;
     args->color_persisted = iface_color_is_present(idata);
     args->root_kind = iface_root_kind_name(idata);
-
     return NMO_CLI_EXIT_SUCCESS;
 }
 
-static int iface_canonicalize_report(
-    nmo_cmd_ctx_t *c,
-    bool dry_run,
-    const char *output_path,
-    void *user_data)
+static int iface_canonicalize_report(nmo_cmd_ctx_t *c, bool dry_run,
+                                     const char *output_path, void *user_data)
 {
     iface_canonicalize_args_t *args = (iface_canonicalize_args_t *)user_data;
-    if (args == NULL) {
-        return NMO_CLI_EXIT_INTERNAL_ERROR;
-    }
-
     const char *root_kind = args->root_kind ? args->root_kind : "script";
-    nmo_cli_record_t *rec = iface_report_new(dry_run);
-    bool ok = rec != NULL;
-    ok = ok && nmo_cli_record_uint(rec, "target_id", NULL, args->target_id);
-    ok = ok && nmo_cli_record_bool(rec, "canonicalized", NULL, true);
-    ok = ok && nmo_cli_record_bool(rec, "sectioned_layout", NULL,
-                                   args->sectioned_layout);
-    ok = ok && nmo_cli_record_bool(rec, "sectioned_root_is_graph", NULL,
-                                   args->sectioned_root_is_graph);
-    ok = ok && nmo_cli_record_str(rec, "root_kind", NULL, root_kind);
-    ok = ok && nmo_cli_record_bool(rec, "color_persisted", NULL,
-                                   args->color_persisted);
-    ok = ok && nmo_cli_record_raw_fmt(rec,
-                                      "Canonicalized interface chunk for behavior %u\n"
-                                      "Layout: %s  Root: %s\n",
-                                      args->target_id,
-                                      args->sectioned_layout ? "sectioned" : "inline",
-                                      root_kind);
-    return iface_report_emit(c, rec, ok, dry_run, output_path,
-                             "behavior.interface.canonicalize");
+    nmo_cli_record_t *rec = NULL;
+    bool ok = iface_report_start(dry_run, args->target_id, &rec) &&
+              nmo_cli_record_bool(rec, "canonicalized", NULL, true) &&
+              nmo_cli_record_bool(rec, "sectioned_layout", NULL, args->sectioned_layout) &&
+              nmo_cli_record_bool(rec, "sectioned_root_is_graph", NULL, args->sectioned_root_is_graph) &&
+              nmo_cli_record_str(rec, "root_kind", NULL, root_kind) &&
+              nmo_cli_record_bool(rec, "color_persisted", NULL, args->color_persisted) &&
+              nmo_cli_record_raw_fmt(rec, "Canonicalized interface chunk for behavior %u\n"
+                                          "Layout: %s  Root: %s\n",
+                                     args->target_id,
+                                     args->sectioned_layout ? "sectioned" : "inline",
+                                     root_kind);
+    return iface_report_emit(c, rec, ok, dry_run, output_path, "behavior.interface.canonicalize");
 }
 
-static int iface_move_op_mutate(
-    nmo_cmd_ctx_t *c,
-    nmo_object_t *beh_obj,
-    nmo_interface_data_t *idata,
-    bool dry_run,
-    void *user_data)
+static int iface_move_op_mutate(nmo_cmd_ctx_t *c, nmo_object_t *beh_obj,
+                                nmo_interface_data_t *idata, bool dry_run, void *user_data)
 {
     (void)c;
     (void)beh_obj;
     (void)dry_run;
     iface_move_op_args_t *args = (iface_move_op_args_t *)user_data;
-    if (args == NULL) {
-        return NMO_CLI_EXIT_INTERNAL_ERROR;
-    }
-
     nmo_interface_operation_t *op = nmo_interface_find_operation(idata, args->op_id);
     if (op == NULL) {
         fprintf(stderr, "Error: Operation %u not found in interface data\n", args->op_id);
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-
     op->h_pos = args->h;
     op->v_pos = args->v;
-
     return NMO_CLI_EXIT_SUCCESS;
 }
 
-static int iface_move_op_report(
-    nmo_cmd_ctx_t *c,
-    bool dry_run,
-    const char *output_path,
-    void *user_data)
+static int iface_move_op_report(nmo_cmd_ctx_t *c, bool dry_run,
+                                const char *output_path, void *user_data)
 {
     iface_move_op_args_t *args = (iface_move_op_args_t *)user_data;
-    if (args == NULL) {
-        return NMO_CLI_EXIT_INTERNAL_ERROR;
-    }
-
-    nmo_cli_record_t *rec = iface_report_new(dry_run);
-    bool ok = rec != NULL;
-    ok = ok && nmo_cli_record_uint(rec, "target_id", NULL, args->target_id);
-    ok = ok && nmo_cli_record_uint(rec, "operation_id", NULL, args->op_id);
-    ok = ok && nmo_cli_record_real(rec, "h", NULL, (double)args->h, NULL);
-    ok = ok && nmo_cli_record_real(rec, "v", NULL, (double)args->v, NULL);
-    ok = ok && nmo_cli_record_raw_fmt(rec, "Moved operation %u to (%.1f, %.1f)\n",
-                                      args->op_id, (double)args->h, (double)args->v);
-    return iface_report_emit(c, rec, ok, dry_run, output_path,
-                             "behavior.interface.move-op");
+    nmo_cli_record_t *rec = NULL;
+    bool ok = iface_report_start(dry_run, args->target_id, &rec) &&
+              nmo_cli_record_uint(rec, "operation_id", NULL, args->op_id) &&
+              nmo_cli_record_real(rec, "h", NULL, (double)args->h, NULL) &&
+              nmo_cli_record_real(rec, "v", NULL, (double)args->v, NULL) &&
+              nmo_cli_record_raw_fmt(rec, "Moved operation %u to (%.1f, %.1f)\n",
+                                     args->op_id, (double)args->h, (double)args->v);
+    return iface_report_emit(c, rec, ok, dry_run, output_path, "behavior.interface.move-op");
 }
 
 static const char *iface_param_command_name(iface_param_op_t op)
@@ -425,22 +331,12 @@ static int iface_param_mutate(
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
 
-    uint32_t body_id = idata->script.behavior_id;
-    if (args->has_body_id) {
-        body_id = args->body_id;
-        if (!iface_validate_behavior_id(c, body_id)) {
-            return NMO_CLI_EXIT_ARG_ERROR;
-        }
-    }
-    args->body_id = body_id;
-
-    nmo_interface_body_t *body = nmo_interface_find_body(idata, body_id);
+    nmo_interface_body_t *body = iface_resolve_body(c, idata, args->has_body_id, &args->body_id);
     if (body == NULL) {
-        fprintf(stderr, "Error: Behavior %u has no body (not found or header-only)\n", body_id);
         return NMO_CLI_EXIT_ARG_ERROR;
     }
     if (!body->has_params) {
-        fprintf(stderr, "Error: Behavior %u has no parameter data\n", body_id);
+        fprintf(stderr, "Error: Behavior %u has no parameter data\n", args->body_id);
         return NMO_CLI_EXIT_ARG_ERROR;
     }
 
@@ -515,34 +411,23 @@ static const char *iface_sub_size_command_name(iface_sub_size_op_t op)
         : "behavior.interface.set-expand";
 }
 
-static int iface_sub_size_mutate(
-    nmo_cmd_ctx_t *c,
-    nmo_object_t *beh_obj,
-    nmo_interface_data_t *idata,
-    bool dry_run,
-    void *user_data)
+static int iface_sub_size_mutate(nmo_cmd_ctx_t *c, nmo_object_t *beh_obj,
+                                 nmo_interface_data_t *idata, bool dry_run, void *user_data)
 {
     (void)beh_obj;
     (void)dry_run;
     iface_sub_size_args_t *args = (iface_sub_size_args_t *)user_data;
-    if (args == NULL) {
-        return NMO_CLI_EXIT_INTERNAL_ERROR;
-    }
-
-    if (!iface_validate_behavior_id(c, args->beh_id)) {
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
     if (args->beh_id == idata->script.behavior_id) {
+        if (!iface_validate_behavior_id(c, args->beh_id)) {
+            return NMO_CLI_EXIT_ARG_ERROR;
+        }
         fprintf(stderr, "Error: Cannot resize script behavior (no size fields)\n");
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-
-    nmo_interface_behavior_t *sub = nmo_interface_find_sub(idata, args->beh_id);
+    nmo_interface_behavior_t *sub = iface_find_sub_checked(c, idata, args->beh_id);
     if (sub == NULL) {
-        fprintf(stderr, "Error: Behavior %u not found in interface data\n", args->beh_id);
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-
     if (args->op == IFACE_SUB_RESIZE) {
         sub->h_size = args->w;
         sub->v_size = args->h;
@@ -550,34 +435,24 @@ static int iface_sub_size_mutate(
         sub->h_expand_size = args->w;
         sub->v_expand_size = args->h;
     }
-
     return NMO_CLI_EXIT_SUCCESS;
 }
 
-static int iface_sub_size_report(
-    nmo_cmd_ctx_t *c,
-    bool dry_run,
-    const char *output_path,
-    void *user_data)
+static int iface_sub_size_report(nmo_cmd_ctx_t *c, bool dry_run,
+                                 const char *output_path, void *user_data)
 {
     iface_sub_size_args_t *args = (iface_sub_size_args_t *)user_data;
-    if (args == NULL) {
-        return NMO_CLI_EXIT_INTERNAL_ERROR;
-    }
-
-    nmo_cli_record_t *rec = iface_report_new(dry_run);
-    bool ok = rec != NULL;
-    ok = ok && nmo_cli_record_uint(rec, "target_id", NULL, args->target_id);
-    ok = ok && nmo_cli_record_uint(rec, "behavior_id", NULL, args->beh_id);
-    ok = ok && nmo_cli_record_real(rec, "w", NULL, (double)args->w, NULL);
-    ok = ok && nmo_cli_record_real(rec, "h", NULL, (double)args->h, NULL);
-    ok = ok && nmo_cli_record_raw_fmt(rec,
-                                      args->op == IFACE_SUB_RESIZE
-                                          ? "Resized behavior %u to (%.1f, %.1f)\n"
-                                          : "Set behavior %u expand size to (%.1f, %.1f)\n",
-                                      args->beh_id, (double)args->w, (double)args->h);
-    return iface_report_emit(c, rec, ok, dry_run, output_path,
-                             iface_sub_size_command_name(args->op));
+    nmo_cli_record_t *rec = NULL;
+    bool ok = iface_report_start(dry_run, args->target_id, &rec) &&
+              nmo_cli_record_uint(rec, "behavior_id", NULL, args->beh_id) &&
+              nmo_cli_record_real(rec, "w", NULL, (double)args->w, NULL) &&
+              nmo_cli_record_real(rec, "h", NULL, (double)args->h, NULL) &&
+              nmo_cli_record_raw_fmt(rec,
+                                     args->op == IFACE_SUB_RESIZE
+                                         ? "Resized behavior %u to (%.1f, %.1f)\n"
+                                         : "Set behavior %u expand size to (%.1f, %.1f)\n",
+                                     args->beh_id, (double)args->w, (double)args->h);
+    return iface_report_emit(c, rec, ok, dry_run, output_path, iface_sub_size_command_name(args->op));
 }
 
 static const char *iface_layout_command_name(iface_layout_op_t op)
@@ -661,18 +536,10 @@ static int iface_graph_io_mutate(
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
 
-    uint32_t body_id = idata->script.behavior_id;
-    if (args->has_body_id) {
-        body_id = args->body_id;
-        if (!iface_validate_behavior_id(c, body_id)) {
-            return NMO_CLI_EXIT_ARG_ERROR;
-        }
-    }
-    args->resolved_body_id = body_id;
-
-    nmo_interface_body_t *body = nmo_interface_find_body(idata, body_id);
+    args->resolved_body_id = args->body_id;
+    nmo_interface_body_t *body = iface_resolve_body(
+        c, idata, args->has_body_id, &args->resolved_body_id);
     if (body == NULL) {
-        fprintf(stderr, "Error: Behavior %u has no body (not found or header-only)\n", body_id);
         return NMO_CLI_EXIT_ARG_ERROR;
     }
 
@@ -690,39 +557,24 @@ static int iface_graph_io_mutate(
     }
 
     nmo_interface_graph_io_t *gio = body->graph_io;
+    struct {
+        int32_t **ids;
+        int32_t **tags;
+        size_t *count;
+    } slots[4] = {
+        {&gio->inward_inputs, &gio->inward_input_tags, &gio->inward_input_count},
+        {&gio->inward_outputs, &gio->inward_output_tags, &gio->inward_output_count},
+        {&gio->outward_inputs, &gio->outward_input_tags, &gio->outward_input_count},
+        {&gio->outward_outputs, &gio->outward_output_tags, &gio->outward_output_count},
+    };
     args->arrays_set = 0;
-    nmo_status_t st = NMO_OK;
-
-    if (args->has_inward_inputs) {
-        st = nmo_interface_graph_io_set_array(&gio->inward_inputs, &gio->inward_input_tags, &gio->inward_input_count,
-                                              arena, args->inward_inputs, args->inward_input_count);
-        if (st != NMO_OK) {
-            fprintf(stderr, "Error: %s\n", nmo_error_string(st));
-            return NMO_CLI_EXIT_IO_ERROR;
+    for (size_t i = 0; i < 4u; ++i) {
+        if (!args->has_list[i]) {
+            continue;
         }
-        args->arrays_set++;
-    }
-    if (args->has_inward_outputs) {
-        st = nmo_interface_graph_io_set_array(&gio->inward_outputs, &gio->inward_output_tags, &gio->inward_output_count,
-                                              arena, args->inward_outputs, args->inward_output_count);
-        if (st != NMO_OK) {
-            fprintf(stderr, "Error: %s\n", nmo_error_string(st));
-            return NMO_CLI_EXIT_IO_ERROR;
-        }
-        args->arrays_set++;
-    }
-    if (args->has_outward_inputs) {
-        st = nmo_interface_graph_io_set_array(&gio->outward_inputs, &gio->outward_input_tags, &gio->outward_input_count,
-                                              arena, args->outward_inputs, args->outward_input_count);
-        if (st != NMO_OK) {
-            fprintf(stderr, "Error: %s\n", nmo_error_string(st));
-            return NMO_CLI_EXIT_IO_ERROR;
-        }
-        args->arrays_set++;
-    }
-    if (args->has_outward_outputs) {
-        st = nmo_interface_graph_io_set_array(&gio->outward_outputs, &gio->outward_output_tags, &gio->outward_output_count,
-                                              arena, args->outward_outputs, args->outward_output_count);
+        nmo_status_t st = nmo_interface_graph_io_set_array(
+            slots[i].ids, slots[i].tags, slots[i].count,
+            arena, args->lists[i], args->list_counts[i]);
         if (st != NMO_OK) {
             fprintf(stderr, "Error: %s\n", nmo_error_string(st));
             return NMO_CLI_EXIT_IO_ERROR;
@@ -762,16 +614,24 @@ static bool iface_layout_parse_u32_id(const char *text, const char *what, uint32
     return true;
 }
 
+static bool iface_parse_u32_f32_f32(
+    const iface_write_parsed_t *p,
+    const char *id_what,
+    uint32_t *out_id,
+    float *out_a,
+    float *out_b)
+{
+    return iface_layout_parse_u32_id(p->pos_args[p->value_offset], id_what, out_id) &&
+           iface_parse_f32_arg(p->pos_args[p->value_offset + 1], out_a) &&
+           iface_parse_f32_arg(p->pos_args[p->value_offset + 2], out_b);
+}
+
 int nmo_cmd_behavior_iface_set_pos(int argc, char **argv, const nmo_cli_global_opts_t *global) {
     const char *usage = "Usage: nmo behavior interface set-pos [--id <id> | --name <name> | <id>] <beh_id> <h> <v> <file> -o <out>";
     iface_write_parsed_t p;
-    if (iface_parse_write_args(argc, argv, global, NULL, 0, NULL, 3, usage, &p) != NMO_CLI_EXIT_SUCCESS) {
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
     iface_set_pos_args_t args = {0};
-    if (!iface_layout_parse_u32_id(p.pos_args[p.value_offset], "behavior ID", &args.beh_id) ||
-        !iface_parse_f32_arg(p.pos_args[p.value_offset + 1], &args.h) ||
-        !iface_parse_f32_arg(p.pos_args[p.value_offset + 2], &args.v)) {
+    if (iface_parse_write_args(argc, argv, global, NULL, 0, NULL, 3, usage, &p) != NMO_CLI_EXIT_SUCCESS ||
+        !iface_parse_u32_f32_f32(&p, "behavior ID", &args.beh_id, &args.h, &args.v)) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
     return iface_run_write(&p, "behavior.interface.set-pos", usage,
@@ -838,13 +698,9 @@ int nmo_cmd_behavior_iface_move_op(int argc, char **argv, const nmo_cli_global_o
     const char *usage =
         "Usage: nmo behavior interface move-op [--id <id> | --name <name> | <id>] <op_id> <h> <v> <file> -o <out>";
     iface_write_parsed_t p;
-    if (iface_parse_write_args(argc, argv, global, NULL, 0, NULL, 3, usage, &p) != NMO_CLI_EXIT_SUCCESS) {
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
     iface_move_op_args_t args = {0};
-    if (!iface_layout_parse_u32_id(p.pos_args[p.value_offset], "operation ID", &args.op_id) ||
-        !iface_parse_f32_arg(p.pos_args[p.value_offset + 1], &args.h) ||
-        !iface_parse_f32_arg(p.pos_args[p.value_offset + 2], &args.v)) {
+    if (iface_parse_write_args(argc, argv, global, NULL, 0, NULL, 3, usage, &p) != NMO_CLI_EXIT_SUCCESS ||
+        !iface_parse_u32_f32_f32(&p, "operation ID", &args.op_id, &args.h, &args.v)) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
     return iface_run_write(&p, "behavior.interface.move-op", usage,
@@ -855,79 +711,63 @@ int nmo_cmd_behavior_iface_move_op(int argc, char **argv, const nmo_cli_global_o
  * Interface edit: parameter operations
  * ================================================================ */
 
-int nmo_cmd_behavior_iface_move_param(int argc, char **argv, const nmo_cli_global_opts_t *global) {
-    static const nmo_opt_def_t extra[] = {
-        {"--body",        NULL, NMO_OPT_STRING, "Target behavior ID (default: script)"},
-        {"--param-index", NULL, NMO_OPT_UINT,   "Parameter index"},
-        {"--shared",      NULL, NMO_OPT_FLAG,   "Target shared params instead of local"},
-    };
-    const char *usage =
-        "Usage: nmo behavior interface move-param [--id <id> | --name <name> | <id>] <h> <v> <file> --param-index <N> [--shared] -o <out>";
-    nmo_opt_val_t ev[3];
-    iface_write_parsed_t p;
-    if (iface_parse_write_args(argc, argv, global, extra, 3, ev, -1, usage, &p) != NMO_CLI_EXIT_SUCCESS) {
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-    if (!ev[1].present) {
-        fprintf(stderr, "Error: --param-index required\n");
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-    if (iface_prepare_parsed_selector(&p, 2, usage) != NMO_CLI_EXIT_SUCCESS) {
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-    iface_param_args_t args = {
-        .op = IFACE_PARAM_MOVE,
-        .param_index = ev[1].val.u,
-        .shared = nmo_opt_flag(&ev[2]),
-    };
-    if (!iface_parse_i32_arg(p.pos_args[p.value_offset], &args.h) ||
-        !iface_parse_i32_arg(p.pos_args[p.value_offset + 1], &args.v) ||
-        !iface_parse_optional_body_opt(&ev[0], &args.has_body_id, &args.body_id)) {
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-    return iface_run_write(&p, "behavior.interface.move-param", usage,
-                           &args.target_id, &args, iface_param_mutate, iface_param_report);
-}
-
-int nmo_cmd_behavior_iface_set_param_style(int argc, char **argv, const nmo_cli_global_opts_t *global) {
+static int iface_cmd_param_impl(int argc, char **argv,
+                                const nmo_cli_global_opts_t *global,
+                                iface_param_op_t op)
+{
     static const nmo_opt_def_t extra[] = {
         {"--body",        NULL, NMO_OPT_STRING, "Target behavior ID (default: script)"},
         {"--param-index", NULL, NMO_OPT_UINT,   "Parameter index"},
         {"--shared",      NULL, NMO_OPT_FLAG,   "Target shared params instead of local"},
         {"--style",       "-s", NMO_OPT_STRING, "Style value"},
     };
-    const char *usage =
-        "Usage: nmo behavior interface set-param-style [--id <id> | --name <name> | <id>] <file> --param-index <N> --style <val> [--shared] -o <out>";
+    const bool is_move = (op == IFACE_PARAM_MOVE);
+    const char *usage = is_move
+        ? "Usage: nmo behavior interface move-param [--id <id> | --name <name> | <id>] <h> <v> <file> --param-index <N> [--shared] -o <out>"
+        : "Usage: nmo behavior interface set-param-style [--id <id> | --name <name> | <id>] <file> --param-index <N> --style <val> [--shared] -o <out>";
     nmo_opt_val_t ev[4];
     iface_write_parsed_t p;
-    if (iface_parse_write_args(argc, argv, global, extra, 4, ev, -1, usage, &p) != NMO_CLI_EXIT_SUCCESS) {
+    if (iface_parse_write_args(argc, argv, global, extra, is_move ? 3u : 4u, ev, -1, usage, &p) != NMO_CLI_EXIT_SUCCESS) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
     if (!ev[1].present) {
         fprintf(stderr, "Error: --param-index required\n");
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-    if (!ev[3].present) {
+    if (!is_move && !ev[3].present) {
         fprintf(stderr, "Error: --style required\n");
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-    if (iface_prepare_parsed_selector(&p, 0, usage) != NMO_CLI_EXIT_SUCCESS) {
+    if (iface_prepare_parsed_selector(&p, is_move ? 2 : 0, usage) != NMO_CLI_EXIT_SUCCESS) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
     iface_param_args_t args = {
-        .op = IFACE_PARAM_SET_STYLE,
+        .op = op,
         .param_index = ev[1].val.u,
         .shared = nmo_opt_flag(&ev[2]),
     };
-    if (!nmo_tool_parse_u32(ev[3].val.str, &args.style)) {
+    if (is_move) {
+        if (!iface_parse_i32_arg(p.pos_args[p.value_offset], &args.h) ||
+            !iface_parse_i32_arg(p.pos_args[p.value_offset + 1], &args.v)) {
+            return NMO_CLI_EXIT_ARG_ERROR;
+        }
+    } else if (!nmo_tool_parse_u32(ev[3].val.str, &args.style)) {
         fprintf(stderr, "Error: Invalid --style value '%s'\n", ev[3].val.str);
         return NMO_CLI_EXIT_ARG_ERROR;
     }
     if (!iface_parse_optional_body_opt(&ev[0], &args.has_body_id, &args.body_id)) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-    return iface_run_write(&p, "behavior.interface.set-param-style", usage,
+    return iface_run_write(&p, iface_param_command_name(op), usage,
                            &args.target_id, &args, iface_param_mutate, iface_param_report);
+}
+
+int nmo_cmd_behavior_iface_move_param(int argc, char **argv, const nmo_cli_global_opts_t *global) {
+    return iface_cmd_param_impl(argc, argv, global, IFACE_PARAM_MOVE);
+}
+
+int nmo_cmd_behavior_iface_set_param_style(int argc, char **argv, const nmo_cli_global_opts_t *global) {
+    return iface_cmd_param_impl(argc, argv, global, IFACE_PARAM_SET_STYLE);
 }
 
 /* ================================================================
@@ -942,13 +782,9 @@ static int iface_cmd_sub_size_impl(int argc, char **argv,
         ? "Usage: nmo behavior interface resize [--id <id> | --name <name> | <id>] <beh_id> <w> <h> <file> -o <out>"
         : "Usage: nmo behavior interface set-expand [--id <id> | --name <name> | <id>] <beh_id> <w> <h> <file> -o <out>";
     iface_write_parsed_t p;
-    if (iface_parse_write_args(argc, argv, global, NULL, 0, NULL, 3, usage, &p) != NMO_CLI_EXIT_SUCCESS) {
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
     iface_sub_size_args_t args = {.op = op};
-    if (!iface_layout_parse_u32_id(p.pos_args[p.value_offset], "behavior ID", &args.beh_id) ||
-        !iface_parse_f32_arg(p.pos_args[p.value_offset + 1], &args.w) ||
-        !iface_parse_f32_arg(p.pos_args[p.value_offset + 2], &args.h)) {
+    if (iface_parse_write_args(argc, argv, global, NULL, 0, NULL, 3, usage, &p) != NMO_CLI_EXIT_SUCCESS ||
+        !iface_parse_u32_f32_f32(&p, "behavior ID", &args.beh_id, &args.w, &args.h)) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
     return iface_run_write(&p, iface_sub_size_command_name(op), usage,
@@ -1074,12 +910,15 @@ int nmo_cmd_behavior_iface_set_graph_io(int argc, char **argv, const nmo_cli_glo
     }
 
     iface_graph_io_args_t args = {.target_id = 0};
-    if (!iface_parse_optional_body_opt(&ev[0], &args.has_body_id, &args.body_id) ||
-        !parse_optional_graph_io_list(&ev[1], "--in-in", &args.has_inward_inputs, args.inward_inputs, &args.inward_input_count) ||
-        !parse_optional_graph_io_list(&ev[2], "--in-out", &args.has_inward_outputs, args.inward_outputs, &args.inward_output_count) ||
-        !parse_optional_graph_io_list(&ev[3], "--out-in", &args.has_outward_inputs, args.outward_inputs, &args.outward_input_count) ||
-        !parse_optional_graph_io_list(&ev[4], "--out-out", &args.has_outward_outputs, args.outward_outputs, &args.outward_output_count)) {
+    if (!iface_parse_optional_body_opt(&ev[0], &args.has_body_id, &args.body_id)) {
         return NMO_CLI_EXIT_ARG_ERROR;
+    }
+    for (size_t i = 0; i < 4u; ++i) {
+        if (!parse_optional_graph_io_list(&ev[1u + i], extra[1u + i].long_name,
+                                          &args.has_list[i], args.lists[i],
+                                          &args.list_counts[i])) {
+            return NMO_CLI_EXIT_ARG_ERROR;
+        }
     }
     return iface_run_write(&p, "behavior.interface.set-graph-io", usage,
                            &args.target_id, &args, iface_graph_io_mutate, iface_graph_io_report);

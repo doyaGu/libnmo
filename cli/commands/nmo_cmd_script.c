@@ -495,3 +495,163 @@ nmo_object_id_t script_common_result_id(
     }
     return common->edit_report.operations[operation_index].result_id;
 }
+
+int script_parse_write_args(
+    int argc,
+    char **argv,
+    const nmo_cli_global_opts_t *global,
+    const nmo_opt_def_t *extra_opts,
+    size_t extra_opt_count,
+    nmo_opt_val_t *extra_vals,
+    uint32_t required_mask,
+    script_write_parsed_t *out_parsed)
+{
+    if (!global || !out_parsed || extra_opt_count > 14u ||
+        (extra_opt_count > 0u && !extra_opts)) {
+        return NMO_CLI_EXIT_ARG_ERROR;
+    }
+
+    *out_parsed = (script_write_parsed_t){.global = *global};
+
+    nmo_opt_def_t all_opts[16];
+    nmo_opt_val_t vals[16];
+    const char *pos[16];
+    size_t idx = 0u;
+    for (size_t i = 0u; i < extra_opt_count; ++i) {
+        all_opts[idx++] = extra_opts[i];
+    }
+    size_t out_idx = idx;
+    all_opts[idx++] = (nmo_opt_def_t)NMO_OPT_DEF_OUTPUT;
+    size_t dry_idx = idx;
+    all_opts[idx++] = (nmo_opt_def_t)NMO_OPT_DEF_DRY_RUN;
+
+    nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
+    if (nmo_cli_parse_args(argc - 1, argv + 1, all_opts, idx, &r,
+                           &out_parsed->global) != NMO_CLI_EXIT_SUCCESS ||
+        r.pos_count != 1u) {
+        return NMO_CLI_EXIT_ARG_ERROR;
+    }
+    for (size_t i = 0u; i < extra_opt_count; ++i) {
+        if ((required_mask & (1u << i)) != 0u && !vals[i].present) {
+            return NMO_CLI_EXIT_ARG_ERROR;
+        }
+        if (extra_vals != NULL) {
+            extra_vals[i] = vals[i];
+        }
+    }
+
+    out_parsed->file_path = r.pos_args[0];
+    out_parsed->output_path = nmo_opt_str(&vals[out_idx]);
+    out_parsed->dry_run = nmo_opt_flag(&vals[dry_idx]);
+    return NMO_CLI_EXIT_SUCCESS;
+}
+
+int script_run_write_parsed(
+    const script_write_parsed_t *parsed,
+    const char *command_name,
+    const char *label,
+    uint32_t validation_flags,
+    behavior_execute_cli_action_fn action,
+    nmo_cli_write_report_fn report,
+    void *user_data,
+    script_command_common_t *common)
+{
+    if (!parsed) {
+        return NMO_CLI_EXIT_ARG_ERROR;
+    }
+    const nmo_cli_write_spec_t spec = {
+        .command_name = command_name,
+        .output_required_unless_dry_run = true,
+    };
+    return behavior_execute_cli_run_write_command(
+        parsed->file_path,
+        parsed->output_path,
+        parsed->dry_run,
+        &parsed->global,
+        &spec,
+        label,
+        validation_flags,
+        action,
+        report,
+        user_data,
+        common);
+}
+
+bool script_parse_manager_entry_opts(
+    const nmo_opt_val_t vals[4],
+    nmo_manager_entry_options_t *out_opts,
+    bool *out_has_entry)
+{
+    if (!vals || !out_opts || !out_has_entry) {
+        return false;
+    }
+    *out_opts = nmo_manager_entry_options_default();
+    *out_has_entry =
+        vals[0].present || vals[1].present || vals[2].present || vals[3].present;
+    if (vals[0].present &&
+        !script_parse_manager_entry_policy_cli(vals[0].val.str, &out_opts->policy)) {
+        return false;
+    }
+    if (vals[1].present &&
+        !script_parse_manager_entry_schema_cli(vals[1].val.str, &out_opts->schema)) {
+        return false;
+    }
+    if (vals[2].present) {
+        out_opts->manager_guid = nmo_guid_parse(vals[2].val.str);
+        if (nmo_guid_is_null(out_opts->manager_guid)) {
+            return false;
+        }
+    }
+    if (vals[3].present) {
+        out_opts->key = vals[3].val.str;
+    }
+    return true;
+}
+
+bool script_parse_optional_interface_mode(
+    const nmo_opt_val_t *val,
+    nmo_script_edit_interface_mode_t *out_mode)
+{
+    if (!out_mode) {
+        return false;
+    }
+    *out_mode = NMO_SCRIPT_EDIT_INTERFACE_PRESERVE;
+    if (val != NULL && val->present &&
+        !parse_script_interface_mode(val->val.str, out_mode)) {
+        return false;
+    }
+    return true;
+}
+
+nmo_status_t script_exec_plan_and_destroy(
+    nmo_behavior_execution_t *executor,
+    script_command_common_t *common,
+    nmo_edit_plan_t *plan,
+    nmo_status_t build_rc,
+    nmo_object_id_t *out_result_id)
+{
+    nmo_status_t rc = build_rc;
+    if (rc == NMO_OK) {
+        rc = script_execute_edit_plan(executor, common, plan);
+    }
+    if (out_result_id != NULL) {
+        *out_result_id = script_common_result_id(common, 0u);
+    }
+    nmo_edit_plan_destroy(plan);
+    return rc;
+}
+
+nmo_status_t script_plan_add_interface_policy_for_object(
+    nmo_document_t *document,
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t object_id,
+    nmo_script_edit_interface_mode_t mode)
+{
+    nmo_object_id_t interface_behavior_id =
+        script_interface_root_for_object(document, object_id);
+    if (interface_behavior_id == 0u) {
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR,
+                         "Failed to resolve script interface root");
+    }
+    return nmo_edit_plan_add_interface_policy(plan, interface_behavior_id, mode);
+}

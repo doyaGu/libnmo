@@ -188,10 +188,7 @@ static int validate_all_object(size_t index, nmo_object_t *obj,
 typedef struct validate_structure_data {
     const nmo_cli_global_opts_t *global;
     bool suggest_fixes;
-    nmo_cli_record_t **issues; /* owned until moved into the report */
-    size_t issue_count;
-    size_t issue_capacity;
-    bool out_of_memory;
+    nmo_core_record_list_t issues; /* owned until moved into the report */
     size_t error_count;
     size_t warning_count;
     size_t checked_count;
@@ -201,23 +198,7 @@ typedef struct validate_structure_data {
 static void validate_structure_push(validate_structure_data_t *data,
                                     nmo_cli_record_t *item)
 {
-    if (!item) {
-        data->out_of_memory = true;
-        return;
-    }
-    if (data->issue_count == data->issue_capacity) {
-        size_t capacity = data->issue_capacity ? data->issue_capacity * 2u : 16u;
-        nmo_cli_record_t **grown = (nmo_cli_record_t **)realloc(
-            data->issues, capacity * sizeof(*grown));
-        if (!grown) {
-            nmo_cli_record_free(item);
-            data->out_of_memory = true;
-            return;
-        }
-        data->issues = grown;
-        data->issue_capacity = capacity;
-    }
-    data->issues[data->issue_count++] = item;
+    nmo_core_record_list_push(&data->issues, item, item != NULL);
 }
 
 static nmo_cli_record_t *validate_structure_issue_record(
@@ -542,14 +523,11 @@ static int nmo_cmd_validate_structure_in_session(nmo_cmd_ctx_t *c, int argc, cha
     rc = nmo_core_object_query_run(c, NULL, validate_structure_object,
                                    &structure_data, &query_result);
     nmo_cli_record_t *rec = NULL;
-    if (rc == NMO_CLI_EXIT_SUCCESS && !structure_data.out_of_memory) {
+    if (rc == NMO_CLI_EXIT_SUCCESS && !structure_data.issues.out_of_memory) {
         rec = nmo_cli_record_new();
     }
     if (!rec) {
-        for (size_t i = 0; i < structure_data.issue_count; ++i) {
-            nmo_cli_record_free(structure_data.issues[i]);
-        }
-        free(structure_data.issues);
+        nmo_core_record_list_free(&structure_data.issues);
         if (rc != NMO_CLI_EXIT_SUCCESS) {
             fprintf(stderr, "Error: Failed to query objects\n");
         }
@@ -574,10 +552,10 @@ static int nmo_cmd_validate_structure_in_session(nmo_cmd_ctx_t *c, int argc, cha
     nmo_cli_record_uint(rec, "warning_count", NULL, structure_data.warning_count);
     nmo_cli_record_array_t *issues = nmo_cli_record_array(rec, "issues", NULL);
     nmo_cli_record_array_omit_heading(issues);
-    for (size_t i = 0; i < structure_data.issue_count; ++i) {
-        nmo_cli_record_array_add(issues, structure_data.issues[i]);
+    for (size_t i = 0; i < structure_data.issues.count; ++i) {
+        nmo_cli_record_array_add(issues, structure_data.issues.items[i]);
     }
-    free(structure_data.issues);
+    free(structure_data.issues.items);
     nmo_cli_record_raw(rec, "\nSummary:\n");
     nmo_cli_record_text_fmt(rec, "Objects", "%zu", query_result.matched);
     nmo_cli_record_text_fmt(rec, "Chunks", "%zu", structure_data.checked_count);

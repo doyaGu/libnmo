@@ -66,15 +66,15 @@ typedef struct iface_resolving_write_args {
     const char *usage;
 } iface_resolving_write_args_t;
 
-/* Target behavior selector options; pair with OPT_TARGET_ID, OPT_TARGET_NAME */
-#define IFACE_OPT_DEFS_TARGET_SELECTOR                                         \
-    {"--id",   NULL, NMO_OPT_STRING, "Behavior object ID"},                    \
-    {"--name", "-n", NMO_OPT_STRING, "Behavior object name"}
-
 const char *iface_root_kind_name(const nmo_interface_data_t *idata);
 bool iface_is_sectioned(const nmo_interface_data_t *idata);
 bool iface_color_is_present(const nmo_interface_data_t *idata);
 bool iface_validate_behavior_id(nmo_cmd_ctx_t *c, uint32_t beh_id);
+nmo_interface_body_t *iface_resolve_body(
+    nmo_cmd_ctx_t *c,
+    nmo_interface_data_t *idata,
+    bool has_body_id,
+    uint32_t *io_body_id);
 bool iface_parse_f32_arg(const char *text, float *out_value);
 bool iface_parse_optional_body_opt(const nmo_opt_val_t *body_val,
                                    bool *out_has_body,

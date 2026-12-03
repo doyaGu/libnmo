@@ -55,6 +55,11 @@ static bool entity_record_color_rgba(nmo_cli_record_t *rec, const char *key,
                                   (double)color->b, (double)color->a);
 }
 
+static bool entity_record_real4(nmo_cli_record_t *rec, const char *key,
+                                const char *label, float value) {
+    return nmo_cli_record_real(rec, key, label, (double)value, "%.4f");
+}
+
 /* "(r, g, b, a)" or ARGB hex, through the color type's parser. */
 static nmo_status_t parse_color_rgba(const nmo_type_registry_t *registry,
                                      const char *text, nmo_color_t *out_color) {
@@ -175,28 +180,15 @@ int nmo_cmd_entity_list(int argc, char **argv, const nmo_cli_global_opts_t *glob
  * entity show
  * ============================================================================ */
 
-typedef struct entity_show_args {
-    nmo_core_object_selector_t selector;
-} entity_show_args_t;
-
-static int entity_show_parse(nmo_cmd_ctx_t *c,
-                             int argc,
-                             char **argv,
-                             bool in_session,
-                             entity_show_args_t *args)
-{
-    static const nmo_core_show_selector_spec_t spec = {
-        .id_short = "-i",
-        .id_help = "Entity object ID",
-        .name_help = "Entity object name",
-        .required_base_class = NMO_CID_3DENTITY,
-        .selector_label = "Entity",
-        .type_label = "CK3dEntity",
-        .in_session_usage = "Usage: entity show [--id <id> | --name <name> | <id>]",
-    };
-    return nmo_core_parse_show_selector(c, argc, argv, in_session, &spec,
-                                        &args->selector);
-}
+static const nmo_core_show_selector_spec_t entity_show_spec = {
+    .id_short = "-i",
+    .id_help = "Entity object ID",
+    .name_help = "Entity object name",
+    .required_base_class = NMO_CID_3DENTITY,
+    .selector_label = "Entity",
+    .type_label = "CK3dEntity",
+    .in_session_usage = "Usage: entity show [--id <id> | --name <name> | <id>]",
+};
 
 /* "\n<Heading> (<count>):\n" plus one "  [i] #id (name)" line per valid reference. */
 /* JSON: array of valid ids. Text: heading with the raw count and named lines. */
@@ -311,16 +303,13 @@ static bool entity_show_build_record(const nmo_cmd_ctx_t *c,
             ok = ok && nmo_cli_record_set_text_fmt(rec, "%.4f rad (%.1f deg)",
                                                    (double)cs->fov,
                                                    (double)(cs->fov * 180.0f / 3.14159265f));
-            ok = ok && nmo_cli_record_real(rec, "orthographic_zoom", "  Ortho Zoom",
-                                           (double)cs->orthographic_zoom, "%.4f");
-            ok = ok && nmo_cli_record_real(rec, "near_plane", "  Near Plane",
-                                           (double)cs->near_plane, "%.4f");
-            ok = ok && nmo_cli_record_real(rec, "far_plane", "  Far Plane",
-                                           (double)cs->far_plane, "%.4f");
-            ok = ok && nmo_cli_record_int(rec, "aspect_width", NULL, cs->aspect_width);
-            ok = ok && nmo_cli_record_int(rec, "aspect_height", NULL, cs->aspect_height);
-            ok = ok && nmo_cli_record_text_fmt(rec, "  Aspect", "%d:%d",
-                                               cs->aspect_width, cs->aspect_height);
+            ok = ok && entity_record_real4(rec, "orthographic_zoom", "  Ortho Zoom", cs->orthographic_zoom) &&
+                 entity_record_real4(rec, "near_plane", "  Near Plane", cs->near_plane) &&
+                 entity_record_real4(rec, "far_plane", "  Far Plane", cs->far_plane) &&
+                 nmo_cli_record_int(rec, "aspect_width", NULL, cs->aspect_width) &&
+                 nmo_cli_record_int(rec, "aspect_height", NULL, cs->aspect_height) &&
+                 nmo_cli_record_text_fmt(rec, "  Aspect", "%d:%d",
+                                         cs->aspect_width, cs->aspect_height);
         }
     }
 
@@ -328,53 +317,41 @@ static bool entity_show_build_record(const nmo_cmd_ctx_t *c,
         const nmo_light_state_t *ls =
             (const nmo_light_state_t *)nmo_object_get_state(obj);
         if (ls) {
-            ok = ok && nmo_cli_record_raw(rec, "\nLight:\n");
-            ok = ok && nmo_cli_record_str(rec, "light_type", "  Type",
-                                          light_type_str(ls->light_data.type));
-            ok = ok && entity_record_color_rgba(rec, "light_diffuse", "  Diffuse",
-                                                &ls->light_data.diffuse);
-            /* specular and ambient are runtime values of the engine, not
-             * stored in the file; the flags are what the file says. */
-            ok = ok && nmo_cli_record_bool(rec, "light_active", "  Active",
-                                           (ls->flags & NMO_LIGHT_FLAG_ACTIVE) != 0u);
-            ok = ok && nmo_cli_record_bool(rec, "light_specular_flag", "  Specular",
-                                           (ls->flags & NMO_LIGHT_FLAG_SPECULAR) != 0u);
-            ok = ok && nmo_cli_record_real(rec, "light_range", "  Range",
-                                           (double)ls->light_data.range, "%.4f");
-            ok = ok && nmo_cli_record_real(rec, "attenuation0", NULL,
-                                           (double)ls->light_data.attenuation0, NULL);
-            ok = ok && nmo_cli_record_real(rec, "attenuation1", NULL,
-                                           (double)ls->light_data.attenuation1, NULL);
-            ok = ok && nmo_cli_record_real(rec, "attenuation2", NULL,
-                                           (double)ls->light_data.attenuation2, NULL);
-            ok = ok && nmo_cli_record_text_fmt(rec, "  Attenuation", "(%.4f, %.4f, %.4f)",
-                                               (double)ls->light_data.attenuation0,
-                                               (double)ls->light_data.attenuation1,
-                                               (double)ls->light_data.attenuation2);
+            ok = ok && nmo_cli_record_raw(rec, "\nLight:\n") &&
+                 nmo_cli_record_str(rec, "light_type", "  Type", light_type_str(ls->light_data.type)) &&
+                 entity_record_color_rgba(rec, "light_diffuse", "  Diffuse", &ls->light_data.diffuse) &&
+                 /* specular and ambient are runtime values of the engine, not
+                  * stored in the file; the flags are what the file says. */
+                 nmo_cli_record_bool(rec, "light_active", "  Active", (ls->flags & NMO_LIGHT_FLAG_ACTIVE) != 0u) &&
+                 nmo_cli_record_bool(rec, "light_specular_flag", "  Specular", (ls->flags & NMO_LIGHT_FLAG_SPECULAR) != 0u) &&
+                 entity_record_real4(rec, "light_range", "  Range", ls->light_data.range) &&
+                 nmo_cli_record_real(rec, "attenuation0", NULL, (double)ls->light_data.attenuation0, NULL) &&
+                 nmo_cli_record_real(rec, "attenuation1", NULL, (double)ls->light_data.attenuation1, NULL) &&
+                 nmo_cli_record_real(rec, "attenuation2", NULL, (double)ls->light_data.attenuation2, NULL) &&
+                 nmo_cli_record_text_fmt(rec, "  Attenuation", "(%.4f, %.4f, %.4f)",
+                                         (double)ls->light_data.attenuation0,
+                                         (double)ls->light_data.attenuation1,
+                                         (double)ls->light_data.attenuation2);
             if (ls->light_data.type == VX_LIGHTSPOT) {
-                ok = ok && nmo_cli_record_real(rec, "light_inner_cone", "  Inner Cone",
-                                               (double)ls->light_data.inner_spot_cone, "%.4f");
-                ok = ok && nmo_cli_record_real(rec, "light_outer_cone", "  Outer Cone",
-                                               (double)ls->light_data.outer_spot_cone, "%.4f");
-                ok = ok && nmo_cli_record_real(rec, "light_falloff", "  Falloff",
-                                               (double)ls->light_data.falloff, "%.4f");
+                ok = ok && entity_record_real4(rec, "light_inner_cone", "  Inner Cone", ls->light_data.inner_spot_cone) &&
+                     entity_record_real4(rec, "light_outer_cone", "  Outer Cone", ls->light_data.outer_spot_cone) &&
+                     entity_record_real4(rec, "light_falloff", "  Falloff", ls->light_data.falloff);
             }
-            ok = ok && nmo_cli_record_real(rec, "light_power", "  Power",
-                                           (double)ls->light_power, "%.4f");
+            ok = ok && entity_record_real4(rec, "light_power", "  Power", ls->light_power);
         }
     }
     return ok;
 }
 
-static int entity_show_run(nmo_cmd_ctx_t *ctx, const entity_show_args_t *args)
+static int entity_show_run(nmo_cmd_ctx_t *ctx, const nmo_core_object_selector_t *selector)
 {
-    if (ctx == NULL || args == NULL) {
+    if (ctx == NULL || selector == NULL) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
 
     nmo_object_t *obj = NULL;
     nmo_object_id_t obj_id = 0;
-    int rc = nmo_core_resolve_one_object(ctx, &args->selector, &obj, &obj_id);
+    int rc = nmo_core_resolve_one_object(ctx, selector, &obj, &obj_id);
     if (rc != NMO_CLI_EXIT_SUCCESS) {
         fprintf(stderr, "Usage: nmo entity show [--id <id> | --name <name> | <id>] <file>\n");
         return rc;
@@ -393,13 +370,13 @@ static int entity_show_run(nmo_cmd_ctx_t *ctx, const entity_show_args_t *args)
 int nmo_cmd_entity_show(int argc, char **argv, const nmo_cli_global_opts_t *global) {
     nmo_cmd_ctx_t c;
     nmo_cmd_ctx_begin(&c, global);
-    entity_show_args_t args;
-    int rc = entity_show_parse(&c, argc, argv, false, &args);
+    nmo_core_object_selector_t selector = {0};
+    int rc = nmo_core_parse_show_selector(&c, argc, argv, false, &entity_show_spec, &selector);
     if (rc == NMO_CLI_EXIT_SUCCESS) {
         rc = nmo_cmd_ctx_open(&c);
     }
     if (rc == NMO_CLI_EXIT_SUCCESS) {
-        rc = entity_show_run(&c, &args);
+        rc = entity_show_run(&c, &selector);
     }
     return nmo_cmd_ctx_done(&c, rc);
 }
@@ -418,10 +395,10 @@ int nmo_cmd_entity_in_session(nmo_cmd_ctx_t *ctx, int argc, char **argv)
         return entity_list_run(ctx, class_filter);
     }
     if (strcmp(argv[0], "show") == 0 || strcmp(argv[0], "s") == 0) {
-        entity_show_args_t args;
-        int rc = entity_show_parse(ctx, argc, argv, true, &args);
+        nmo_core_object_selector_t selector = {0};
+        int rc = nmo_core_parse_show_selector(ctx, argc, argv, true, &entity_show_spec, &selector);
         if (rc != NMO_CLI_EXIT_SUCCESS) return rc;
-        return entity_show_run(ctx, &args);
+        return entity_show_run(ctx, &selector);
     }
 
     fprintf(stderr, "Unsupported entity read action in session: %s\n", argv[0]);
@@ -443,26 +420,135 @@ typedef struct entity_set_position_args {
     float old_z;
 } entity_set_position_args_t;
 
-static int entity_set_position_mutate(
+typedef struct entity_write_info {
+    size_t tail_count;
+    nmo_class_id_t required_class;
+    const char *selector_label;
+    const char *type_label;
+    const char *id_help;
+    const char *name_help;
+    const char *usage;
+    const char *command_name;
+} entity_write_info_t;
+
+static const entity_write_info_t ENTITY_WRITE_POS = {
+    3u, NMO_CID_3DENTITY, "Entity", "CK3dEntity",
+    "Entity object ID", "Entity object name",
+    "Usage: nmo entity set-position [--id <id> | --name <name> | <id>] <x> <y> <z> <file> -o <output>",
+    "entity.set-position",
+};
+static const entity_write_info_t ENTITY_WRITE_PARENT = {
+    1u, NMO_CID_3DENTITY, "Entity", "CK3dEntity",
+    "Entity object ID", "Entity object name",
+    "Usage: nmo entity set-parent [--id <id> | --name <name> | <id>] <parent-id> <file> -o <output>",
+    "entity.set-parent",
+};
+static const entity_write_info_t ENTITY_WRITE_FIELD_TARGETS[2] = {
+    {
+        0u, NMO_CID_CAMERA, "Camera", "CKCamera",
+        "Camera object ID", "Camera object name",
+        "Usage: nmo entity set-camera [--id <id> | --name <name> | <id>] [--fov <f>] [--near <f>] [--far <f>] <file> -o <output>",
+        "entity.set-camera",
+    },
+    {
+        0u, NMO_CID_LIGHT, "Light", "CKLight",
+        "Light object ID", "Light object name",
+        "Usage: nmo entity set-light [--id <id> | --name <name> | <id>] [--diffuse <color>] [--range <f>] <file> -o <output>",
+        "entity.set-light",
+    },
+};
+
+typedef struct entity_write_parsed {
+    nmo_cli_global_opts_t global;
+    const char *output;
+    bool dry_run;
+    nmo_core_object_selector_t selector;
+    const char *pos_args[16];
+    int value_offset;
+    const char *file_path;
+} entity_write_parsed_t;
+
+static int entity_parse_write_args(
+    int argc, char **argv, const nmo_cli_global_opts_t *global,
+    const nmo_opt_def_t *extra_opts, size_t extra_count, nmo_opt_val_t *extra_vals,
+    const entity_write_info_t *info, entity_write_parsed_t *out)
+{
+    *out = (entity_write_parsed_t){.global = *global};
+    nmo_opt_def_t opts[12];
+    nmo_opt_val_t vals[12];
+    size_t idx = 0u;
+    opts[idx++] = (nmo_opt_def_t)NMO_OPT_DEF_OUTPUT;
+    size_t extra_start = idx;
+    for (size_t i = 0u; i < extra_count; ++i) opts[idx++] = extra_opts[i];
+    size_t dry_idx = idx;
+    opts[idx++] = (nmo_opt_def_t)NMO_OPT_DEF_DRY_RUN;
+    size_t id_idx = idx;
+    opts[idx++] = (nmo_opt_def_t){"--id", NULL, NMO_OPT_UINT, info->id_help};
+    size_t name_idx = idx;
+    opts[idx++] = (nmo_opt_def_t){"--name", "-n", NMO_OPT_STRING, info->name_help};
+
+    nmo_opt_result_t r = {
+        .vals = vals,
+        .pos_args = out->pos_args,
+        .pos_capacity = sizeof(out->pos_args) / sizeof(out->pos_args[0]),
+    };
+    if (nmo_cli_parse_args(argc, argv, opts, idx, &r, &out->global) != NMO_CLI_EXIT_SUCCESS)
+        return NMO_CLI_EXIT_ARG_ERROR;
+    out->output = nmo_opt_str(&vals[0]);
+    out->dry_run = nmo_opt_flag(&vals[dry_idx]);
+    for (size_t i = 0u; i < extra_count; ++i) extra_vals[i] = vals[extra_start + i];
+    return nmo_cli_prepare_write_selector(
+        &vals[id_idx], &vals[name_idx], &r, info->tail_count,
+        info->required_class, info->selector_label, info->type_label, info->usage,
+        &out->selector, &out->value_offset, &out->file_path);
+}
+
+static int entity_run_write(
+    const entity_write_parsed_t *p,
+    const entity_write_info_t *info,
+    nmo_cli_write_mutate_fn mutate,
+    nmo_cli_write_report_fn report,
+    void *args)
+{
+    const nmo_cli_write_spec_t spec = {
+        .command_name = info->command_name,
+        .output_required_unless_dry_run = true,
+    };
+    return nmo_cli_run_write_command(
+        p->file_path, p->output, p->dry_run, &p->global, &spec,
+        mutate, report, args);
+}
+
+static int entity_resolve_write_target(
     nmo_cmd_ctx_t *c,
-    bool dry_run,
-    const char *output_path,
-    void *user_data)
+    const nmo_core_object_selector_t *selector,
+    const char *usage,
+    nmo_object_t **out_obj,
+    uint32_t *out_object_id)
+{
+    nmo_object_t *obj = NULL;
+    nmo_object_id_t object_id = 0;
+    int rc = nmo_core_resolve_one_object(c, selector, &obj, &object_id);
+    if (rc != NMO_CLI_EXIT_SUCCESS) {
+        fprintf(stderr, "%s\n", usage);
+        return rc;
+    }
+    *out_obj = obj;
+    *out_object_id = object_id;
+    return NMO_CLI_EXIT_SUCCESS;
+}
+
+static int entity_set_position_mutate(nmo_cmd_ctx_t *c, bool dry_run,
+                                      const char *output_path, void *user_data)
 {
     (void)output_path;
     entity_set_position_args_t *args = (entity_set_position_args_t *)user_data;
-    if (c == NULL || args == NULL) {
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
+    if (c == NULL || args == NULL) return NMO_CLI_EXIT_ARG_ERROR;
 
     nmo_object_t *obj = NULL;
-    nmo_object_id_t object_id = 0;
-    int resolve_rc = nmo_core_resolve_one_object(c, &args->selector, &obj, &object_id);
-    if (resolve_rc != NMO_CLI_EXIT_SUCCESS) {
-        fprintf(stderr, "Usage: nmo entity set-position [--id <id> | --name <name> | <id>] <x> <y> <z> <file> -o <output>\n");
-        return resolve_rc;
-    }
-    args->object_id = object_id;
+    int resolve_rc = entity_resolve_write_target(
+        c, &args->selector, ENTITY_WRITE_POS.usage, &obj, &args->object_id);
+    if (resolve_rc != NMO_CLI_EXIT_SUCCESS) return resolve_rc;
 
     nmo_3dentity_state_t *estate = (nmo_3dentity_state_t *)
         nmo_type_query_object_get_ancestor_state_by_guid(
@@ -518,64 +604,30 @@ static int entity_set_position_report(
 int nmo_cmd_entity_set_position(int argc, char **argv,
                                 const nmo_cli_global_opts_t *global)
 {
-    static const nmo_opt_def_t opts[] = {
-        NMO_OPT_DEF_OUTPUT,
-        NMO_OPT_DEF_DRY_RUN,
-        {"--id",      NULL, NMO_OPT_UINT,   "Entity object ID"},
-        {"--name",    "-n", NMO_OPT_STRING, "Entity object name"},
-    };
-    enum { OPT_OUTPUT, OPT_DRYRUN, OPT_ID, OPT_NAME, OPT_COUNT };
-
-    nmo_cli_global_opts_t local_global = *global;
-    nmo_opt_val_t vals[OPT_COUNT];
-    const char *pos[16];
-    nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
-    if (nmo_cli_parse_args(argc, argv, opts, OPT_COUNT, &r, &local_global) != NMO_CLI_EXIT_SUCCESS)
-        return NMO_CLI_EXIT_ARG_ERROR;
-
-    const char *output = nmo_opt_str(&vals[OPT_OUTPUT]);
-    bool dry_run = nmo_opt_flag(&vals[OPT_DRYRUN]);
-
-    nmo_core_object_selector_t selector = {0};
-    int value_offset = 0;
-    const char *file_path = NULL;
-    if (nmo_cli_prepare_write_selector(
-            &vals[OPT_ID], &vals[OPT_NAME], &r, 3u,
-            NMO_CID_3DENTITY, "Entity", "CK3dEntity",
-            "Usage: nmo entity set-position [--id <id> | --name <name> | <id>] <x> <y> <z> <file> -o <output>",
-            &selector, &value_offset, &file_path) != NMO_CLI_EXIT_SUCCESS) {
+    entity_write_parsed_t p;
+    if (entity_parse_write_args(argc, argv, global, NULL, 0u, NULL,
+                                &ENTITY_WRITE_POS, &p) != NMO_CLI_EXIT_SUCCESS) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
 
     float new_x = 0.0f;
     float new_y = 0.0f;
     float new_z = 0.0f;
-    if (nmo_parse_f32(r.pos_args[value_offset], &new_x) != NMO_OK ||
-        nmo_parse_f32(r.pos_args[value_offset + 1], &new_y) != NMO_OK ||
-        nmo_parse_f32(r.pos_args[value_offset + 2], &new_z) != NMO_OK) {
+    if (nmo_parse_f32(p.pos_args[p.value_offset], &new_x) != NMO_OK ||
+        nmo_parse_f32(p.pos_args[p.value_offset + 1], &new_y) != NMO_OK ||
+        nmo_parse_f32(p.pos_args[p.value_offset + 2], &new_z) != NMO_OK) {
         fprintf(stderr, "Error: Invalid position coordinates\n");
         return NMO_CLI_EXIT_ARG_ERROR;
     }
 
     entity_set_position_args_t args = {
-        .selector = selector,
+        .selector = p.selector,
         .new_x = new_x,
         .new_y = new_y,
         .new_z = new_z,
     };
-    const nmo_cli_write_spec_t spec = {
-        .command_name = "entity.set-position",
-        .output_required_unless_dry_run = true,
-    };
-    return nmo_cli_run_write_command(
-        file_path,
-        output,
-        dry_run,
-        &local_global,
-        &spec,
-        entity_set_position_mutate,
-        entity_set_position_report,
-        &args);
+    return entity_run_write(&p, &ENTITY_WRITE_POS,
+                            entity_set_position_mutate, entity_set_position_report, &args);
 }
 
 /* ============================================================================
@@ -588,26 +640,17 @@ typedef struct entity_set_parent_args {
     uint32_t parent_id;
 } entity_set_parent_args_t;
 
-static int entity_set_parent_mutate(
-    nmo_cmd_ctx_t *c,
-    bool dry_run,
-    const char *output_path,
-    void *user_data)
+static int entity_set_parent_mutate(nmo_cmd_ctx_t *c, bool dry_run,
+                                    const char *output_path, void *user_data)
 {
     (void)output_path;
     entity_set_parent_args_t *args = (entity_set_parent_args_t *)user_data;
-    if (c == NULL || args == NULL) {
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
+    if (c == NULL || args == NULL) return NMO_CLI_EXIT_ARG_ERROR;
 
     nmo_object_t *obj = NULL;
-    nmo_object_id_t object_id = 0;
-    int resolve_rc = nmo_core_resolve_one_object(c, &args->selector, &obj, &object_id);
-    if (resolve_rc != NMO_CLI_EXIT_SUCCESS) {
-        fprintf(stderr, "Usage: nmo entity set-parent [--id <id> | --name <name> | <id>] <parent-id> <file> -o <output>\n");
-        return resolve_rc;
-    }
-    args->object_id = object_id;
+    int resolve_rc = entity_resolve_write_target(
+        c, &args->selector, ENTITY_WRITE_PARENT.usage, &obj, &args->object_id);
+    if (resolve_rc != NMO_CLI_EXIT_SUCCESS) return resolve_rc;
 
     if (args->parent_id != 0) {
         if (args->parent_id == args->object_id) {
@@ -667,36 +710,13 @@ static int entity_set_parent_report(
 int nmo_cmd_entity_set_parent(int argc, char **argv,
                               const nmo_cli_global_opts_t *global)
 {
-    static const nmo_opt_def_t opts[] = {
-        NMO_OPT_DEF_OUTPUT,
-        NMO_OPT_DEF_DRY_RUN,
-        {"--id",      NULL, NMO_OPT_UINT,   "Entity object ID"},
-        {"--name",    "-n", NMO_OPT_STRING, "Entity object name"},
-    };
-    enum { OPT_OUTPUT, OPT_DRYRUN, OPT_ID, OPT_NAME, OPT_COUNT };
-
-    nmo_cli_global_opts_t local_global = *global;
-    nmo_opt_val_t vals[OPT_COUNT];
-    const char *pos[16];
-    nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
-    if (nmo_cli_parse_args(argc, argv, opts, OPT_COUNT, &r, &local_global) != NMO_CLI_EXIT_SUCCESS)
-        return NMO_CLI_EXIT_ARG_ERROR;
-
-    const char *output = nmo_opt_str(&vals[OPT_OUTPUT]);
-    bool dry_run = nmo_opt_flag(&vals[OPT_DRYRUN]);
-
-    nmo_core_object_selector_t selector = {0};
-    int parent_index = 0;
-    const char *file_path = NULL;
-    if (nmo_cli_prepare_write_selector(
-            &vals[OPT_ID], &vals[OPT_NAME], &r, 1u,
-            NMO_CID_3DENTITY, "Entity", "CK3dEntity",
-            "Usage: nmo entity set-parent [--id <id> | --name <name> | <id>] <parent-id> <file> -o <output>",
-            &selector, &parent_index, &file_path) != NMO_CLI_EXIT_SUCCESS) {
+    entity_write_parsed_t p;
+    if (entity_parse_write_args(argc, argv, global, NULL, 0u, NULL,
+                                &ENTITY_WRITE_PARENT, &p) != NMO_CLI_EXIT_SUCCESS) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
 
-    const char *parent_id_str = r.pos_args[parent_index];
+    const char *parent_id_str = p.pos_args[p.value_offset];
     uint32_t parent_id;
     if (!nmo_tool_parse_u32(parent_id_str, &parent_id)) {
         fprintf(stderr, "Error: Invalid parent ID '%s'\n", parent_id_str);
@@ -704,22 +724,11 @@ int nmo_cmd_entity_set_parent(int argc, char **argv,
     }
 
     entity_set_parent_args_t args = {
-        .selector = selector,
+        .selector = p.selector,
         .parent_id = parent_id,
     };
-    const nmo_cli_write_spec_t spec = {
-        .command_name = "entity.set-parent",
-        .output_required_unless_dry_run = true,
-    };
-    return nmo_cli_run_write_command(
-        file_path,
-        output,
-        dry_run,
-        &local_global,
-        &spec,
-        entity_set_parent_mutate,
-        entity_set_parent_report,
-        &args);
+    return entity_run_write(&p, &ENTITY_WRITE_PARENT,
+                            entity_set_parent_mutate, entity_set_parent_report, &args);
 }
 
 /* ============================================================================
@@ -844,18 +853,11 @@ static int entity_set_fields_mutate(
         return NMO_CLI_EXIT_ARG_ERROR;
     }
 
+    const entity_write_info_t *info = &ENTITY_WRITE_FIELD_TARGETS[args->target];
     nmo_object_t *obj = NULL;
-    nmo_object_id_t object_id = 0;
-    int resolve_rc = nmo_core_resolve_one_object(c, &args->selector, &obj, &object_id);
-    if (resolve_rc != NMO_CLI_EXIT_SUCCESS) {
-        if (args->target == ENTITY_FIELD_TARGET_CAMERA) {
-            fprintf(stderr, "Usage: nmo entity set-camera [--id <id> | --name <name> | <id>] [--fov <f>] [--near <f>] [--far <f>] <file> -o <output>\n");
-        } else {
-            fprintf(stderr, "Usage: nmo entity set-light [--id <id> | --name <name> | <id>] [--diffuse <color>] [--range <f>] <file> -o <output>\n");
-        }
-        return resolve_rc;
-    }
-    args->object_id = object_id;
+    int resolve_rc = entity_resolve_write_target(
+        c, &args->selector, info->usage, &obj, &args->object_id);
+    if (resolve_rc != NMO_CLI_EXIT_SUCCESS) return resolve_rc;
 
     nmo_class_id_t class_id = nmo_object_get_class_id(obj);
     void *state = nmo_object_get_state(obj);
@@ -864,21 +866,17 @@ static int entity_set_fields_mutate(
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
 
-    const char *label;
-    if (args->target == ENTITY_FIELD_TARGET_CAMERA) {
-        if (class_id != NMO_CID_CAMERA && class_id != NMO_CID_TARGETCAMERA) {
-            fprintf(stderr, "Error: Object #%u is not a CKCamera or CKTargetCamera (class %u)\n",
-                    args->object_id, class_id);
-            return NMO_CLI_EXIT_ARG_ERROR;
-        }
-        label = "Camera";
-    } else {
-        if (class_id != NMO_CID_LIGHT && class_id != NMO_CID_TARGETLIGHT) {
-            fprintf(stderr, "Error: Object #%u is not a CKLight or CKTargetLight (class %u)\n",
-                    args->object_id, class_id);
-            return NMO_CLI_EXIT_ARG_ERROR;
-        }
-        label = "Light";
+    const char *label = (args->target == ENTITY_FIELD_TARGET_CAMERA) ? "Camera" : "Light";
+    bool class_ok = (args->target == ENTITY_FIELD_TARGET_CAMERA)
+        ? (class_id == NMO_CID_CAMERA || class_id == NMO_CID_TARGETCAMERA)
+        : (class_id == NMO_CID_LIGHT || class_id == NMO_CID_TARGETLIGHT);
+    if (!class_ok) {
+        fprintf(stderr,
+                args->target == ENTITY_FIELD_TARGET_CAMERA
+                    ? "Error: Object #%u is not a CKCamera or CKTargetCamera (class %u)\n"
+                    : "Error: Object #%u is not a CKLight or CKTargetLight (class %u)\n",
+                args->object_id, class_id);
+        return NMO_CLI_EXIT_ARG_ERROR;
     }
 
     nmo_entity_camera_settings_t camera_settings;
@@ -936,148 +934,61 @@ static int entity_set_fields_report(
         args->object_id, &args->result, dry_run, output_path);
 }
 
-int nmo_cmd_entity_set_camera(int argc, char **argv,
-                              const nmo_cli_global_opts_t *global)
+static int entity_cmd_set_fields(int argc, char **argv,
+                                 const nmo_cli_global_opts_t *global,
+                                 entity_field_target_t target)
 {
-    static const nmo_opt_def_t opts[] = {
-        NMO_OPT_DEF_OUTPUT,
-        {"--fov",     NULL, NMO_OPT_STRING, "Field of view (radians)"},
-        {"--near",    NULL, NMO_OPT_STRING, "Near clipping plane"},
-        {"--far",     NULL, NMO_OPT_STRING, "Far clipping plane"},
-        NMO_OPT_DEF_DRY_RUN,
-        {"--id",      NULL, NMO_OPT_UINT,   "Camera object ID"},
-        {"--name",    "-n", NMO_OPT_STRING, "Camera object name"},
+    static const nmo_opt_def_t camera_opts[] = {
+        {"--fov",  NULL, NMO_OPT_STRING, "Field of view (radians)"},
+        {"--near", NULL, NMO_OPT_STRING, "Near clipping plane"},
+        {"--far",  NULL, NMO_OPT_STRING, "Far clipping plane"},
     };
-    enum { OPT_OUTPUT, OPT_FOV, OPT_NEAR, OPT_FAR, OPT_DRYRUN,
-           OPT_ID, OPT_NAME, OPT_COUNT };
+    static const char *const camera_fields[] = {"fov", "near_plane", "far_plane"};
+    static const nmo_opt_def_t light_opts[] = {
+        {"--diffuse", NULL, NMO_OPT_STRING, "Diffuse color (ARGB hex or (r, g, b, a))"},
+        {"--range",   NULL, NMO_OPT_STRING, "Light range"},
+    };
+    static const char *const light_fields[] = {"diffuse_color", "range"};
 
-    nmo_cli_global_opts_t local_global = *global;
-    nmo_opt_val_t vals[OPT_COUNT];
-    const char *pos[16];
-    nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
-    if (nmo_cli_parse_args(argc, argv, opts, OPT_COUNT, &r, &local_global) != NMO_CLI_EXIT_SUCCESS)
-        return NMO_CLI_EXIT_ARG_ERROR;
-
-    const char *output = nmo_opt_str(&vals[OPT_OUTPUT]);
-    bool dry_run = nmo_opt_flag(&vals[OPT_DRYRUN]);
-
-    nmo_core_object_selector_t selector = {0};
-    const char *file_path = NULL;
-    if (nmo_cli_prepare_write_selector(
-            &vals[OPT_ID], &vals[OPT_NAME], &r, 0u,
-            NMO_CID_CAMERA, "Camera", "CKCamera",
-            "Usage: nmo entity set-camera [--id <id> | --name <name> | <id>] [--fov <f>] [--near <f>] [--far <f>] <file> -o <output>",
-            &selector, NULL, &file_path) != NMO_CLI_EXIT_SUCCESS) {
+    const bool is_camera = (target == ENTITY_FIELD_TARGET_CAMERA);
+    const entity_write_info_t *info = &ENTITY_WRITE_FIELD_TARGETS[target];
+    nmo_opt_val_t extra_vals[3];
+    entity_write_parsed_t p;
+    if (entity_parse_write_args(
+            argc, argv, global,
+            is_camera ? camera_opts : light_opts, is_camera ? 3u : 2u, extra_vals,
+            info, &p) != NMO_CLI_EXIT_SUCCESS) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
 
-    entity_set_fields_args_t args = {
-        .selector = selector,
-        .target = ENTITY_FIELD_TARGET_CAMERA,
-        .entry_count = 0,
-    };
-
-    if (vals[OPT_FOV].present)
-        args.entries[args.entry_count++] =
-            (nmo_field_set_entry_t){"fov", vals[OPT_FOV].val.str};
-    if (vals[OPT_NEAR].present)
-        args.entries[args.entry_count++] =
-            (nmo_field_set_entry_t){"near_plane", vals[OPT_NEAR].val.str};
-    if (vals[OPT_FAR].present)
-        args.entries[args.entry_count++] =
-            (nmo_field_set_entry_t){"far_plane", vals[OPT_FAR].val.str};
-
-    if (args.entry_count == 0) {
-        fprintf(stderr, "Error: No camera properties specified. Use --fov, --near, or --far\n");
+    entity_set_fields_args_t args = {.selector = p.selector, .target = target};
+    const char *const *fields = is_camera ? camera_fields : light_fields;
+    for (size_t i = 0u; i < (is_camera ? 3u : 2u); ++i) {
+        if (extra_vals[i].present) {
+            args.entries[args.entry_count++] =
+                (nmo_field_set_entry_t){fields[i], extra_vals[i].val.str};
+        }
+    }
+    if (args.entry_count == 0u) {
+        fprintf(stderr, "%s\n", is_camera
+            ? "Error: No camera properties specified. Use --fov, --near, or --far"
+            : "Error: No light properties specified. Use --diffuse or --range");
         return NMO_CLI_EXIT_ARG_ERROR;
     }
 
-    const nmo_cli_write_spec_t spec = {
-        .command_name = "entity.set-camera",
-        .output_required_unless_dry_run = true,
-    };
-    int rc = nmo_cli_run_write_command(
-        file_path,
-        output,
-        dry_run,
-        &local_global,
-        &spec,
-        entity_set_fields_mutate,
-        entity_set_fields_report,
-        &args);
+    int rc = entity_run_write(&p, info, entity_set_fields_mutate, entity_set_fields_report, &args);
     nmo_field_set_result_free(&args.result);
     return rc;
 }
 
-/* ============================================================================
- * entity set-light - Set light fields (diffuse, range)
- * ============================================================================ */
+int nmo_cmd_entity_set_camera(int argc, char **argv,
+                              const nmo_cli_global_opts_t *global)
+{
+    return entity_cmd_set_fields(argc, argv, global, ENTITY_FIELD_TARGET_CAMERA);
+}
 
 int nmo_cmd_entity_set_light(int argc, char **argv,
                              const nmo_cli_global_opts_t *global)
 {
-    static const nmo_opt_def_t opts[] = {
-        NMO_OPT_DEF_OUTPUT,
-        {"--diffuse", NULL, NMO_OPT_STRING, "Diffuse color (ARGB hex or (r, g, b, a))"},
-        {"--range",   NULL, NMO_OPT_STRING, "Light range"},
-        NMO_OPT_DEF_DRY_RUN,
-        {"--id",      NULL, NMO_OPT_UINT,   "Light object ID"},
-        {"--name",    "-n", NMO_OPT_STRING, "Light object name"},
-    };
-    enum { OPT_OUTPUT, OPT_DIFFUSE, OPT_RANGE, OPT_DRYRUN,
-           OPT_ID, OPT_NAME, OPT_COUNT };
-
-    nmo_cli_global_opts_t local_global = *global;
-    nmo_opt_val_t vals[OPT_COUNT];
-    const char *pos[16];
-    nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
-    if (nmo_cli_parse_args(argc, argv, opts, OPT_COUNT, &r, &local_global) != NMO_CLI_EXIT_SUCCESS)
-        return NMO_CLI_EXIT_ARG_ERROR;
-
-    const char *output = nmo_opt_str(&vals[OPT_OUTPUT]);
-    bool dry_run = nmo_opt_flag(&vals[OPT_DRYRUN]);
-
-    nmo_core_object_selector_t selector = {0};
-    const char *file_path = NULL;
-    if (nmo_cli_prepare_write_selector(
-            &vals[OPT_ID], &vals[OPT_NAME], &r, 0u,
-            NMO_CID_LIGHT, "Light", "CKLight",
-            "Usage: nmo entity set-light [--id <id> | --name <name> | <id>] [--diffuse <color>] [--range <f>] <file> -o <output>",
-            &selector, NULL, &file_path) != NMO_CLI_EXIT_SUCCESS) {
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-
-    entity_set_fields_args_t args = {
-        .selector = selector,
-        .target = ENTITY_FIELD_TARGET_LIGHT,
-        .entry_count = 0,
-    };
-
-    if (vals[OPT_DIFFUSE].present)
-        args.entries[args.entry_count++] =
-            (nmo_field_set_entry_t){"diffuse_color", vals[OPT_DIFFUSE].val.str};
-    if (vals[OPT_RANGE].present)
-        args.entries[args.entry_count++] =
-            (nmo_field_set_entry_t){"range", vals[OPT_RANGE].val.str};
-
-    if (args.entry_count == 0) {
-        fprintf(stderr, "Error: No light properties specified. Use --diffuse or --range\n");
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-
-    const nmo_cli_write_spec_t spec = {
-        .command_name = "entity.set-light",
-        .output_required_unless_dry_run = true,
-    };
-    int rc = nmo_cli_run_write_command(
-        file_path,
-        output,
-        dry_run,
-        &local_global,
-        &spec,
-        entity_set_fields_mutate,
-        entity_set_fields_report,
-        &args);
-    nmo_field_set_result_free(&args.result);
-    return rc;
+    return entity_cmd_set_fields(argc, argv, global, ENTITY_FIELD_TARGET_LIGHT);
 }

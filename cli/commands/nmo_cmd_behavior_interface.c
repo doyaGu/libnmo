@@ -80,6 +80,25 @@ bool iface_validate_behavior_id(nmo_cmd_ctx_t *c, uint32_t beh_id) {
     return true;
 }
 
+nmo_interface_body_t *iface_resolve_body(
+    nmo_cmd_ctx_t *c,
+    nmo_interface_data_t *idata,
+    bool has_body_id,
+    uint32_t *io_body_id)
+{
+    uint32_t body_id = has_body_id ? *io_body_id : idata->script.behavior_id;
+    if (has_body_id && !iface_validate_behavior_id(c, body_id)) {
+        return NULL;
+    }
+    *io_body_id = body_id;
+    nmo_interface_body_t *body = nmo_interface_find_body(idata, body_id);
+    if (body == NULL) {
+        fprintf(stderr, "Error: Behavior %u has no body (not found or header-only)\n", body_id);
+        return NULL;
+    }
+    return body;
+}
+
 bool iface_parse_f32_arg(const char *text, float *out_value)
 {
     if (nmo_parse_f32(text, out_value) != NMO_OK) {

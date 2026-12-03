@@ -75,9 +75,7 @@ static bool cli_refs_build_record(const nmo_core_ref_info_t *info,
 
 /** Visitor data: the edge records of each direction, in visit order. */
 typedef struct {
-    nmo_cli_record_t **items[2]; /* [0] outgoing, [1] incoming */
-    size_t counts[2];
-    size_t caps[2];
+    nmo_core_record_list_t lists[2]; /* [0] outgoing, [1] incoming */
 } cli_refs_data_t;
 
 static int cli_refs_visitor(const nmo_core_ref_info_t *info,
@@ -87,22 +85,8 @@ static int cli_refs_visitor(const nmo_core_ref_info_t *info,
     const size_t dir = info->is_incoming ? 1u : 0u;
 
     nmo_cli_record_t *rec = nmo_cli_record_new();
-    if (!rec || !cli_refs_build_record(info, rec)) {
-        nmo_cli_record_free(rec);
-        return 0;
-    }
-    if (d->counts[dir] == d->caps[dir]) {
-        size_t cap = d->caps[dir] ? d->caps[dir] * 2u : 16u;
-        nmo_cli_record_t **grown = (nmo_cli_record_t **)realloc(
-            d->items[dir], cap * sizeof(*grown));
-        if (!grown) {
-            nmo_cli_record_free(rec);
-            return 0;
-        }
-        d->items[dir] = grown;
-        d->caps[dir] = cap;
-    }
-    d->items[dir][d->counts[dir]++] = rec;
+    nmo_core_record_list_push(&d->lists[dir], rec,
+                              rec != NULL && cli_refs_build_record(info, rec));
     return 0;
 }
 
@@ -161,12 +145,16 @@ static nmo_cli_record_t *object_refs_record_new(const nmo_cmd_ctx_t *c,
         ok = arr != NULL &&
              nmo_cli_record_array_set_table(arr, columns[dir], 5) &&
              nmo_cli_record_array_set_empty_text(arr, "  (none)");
-        for (size_t i = 0; i < refs->counts[dir]; ++i) {
-            ok = nmo_cli_record_array_add(ok ? arr : NULL, refs->items[dir][i]) && ok;
+        for (size_t i = 0; i < refs->lists[dir].count; ++i) {
+            if (ok) {
+                ok = nmo_cli_record_array_add(arr, refs->lists[dir].items[i]);
+            }
+            if (!ok) {
+                nmo_cli_record_free(refs->lists[dir].items[i]);
+            }
         }
-        free(refs->items[dir]);
-        refs->items[dir] = NULL;
-        refs->counts[dir] = 0;
+        free(refs->lists[dir].items);
+        memset(&refs->lists[dir], 0, sizeof(refs->lists[dir]));
         ok = ok && nmo_cli_record_uint(rec, count_keys[dir], NULL, (uint64_t)totals[dir]);
     }
     if (!ok) {

@@ -73,18 +73,8 @@ static int iface_comment_mutate(
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
 
-    uint32_t body_id = idata->script.behavior_id;
-    if (args->has_body_id) {
-        body_id = args->body_id;
-        if (!iface_validate_behavior_id(c, body_id)) {
-            return NMO_CLI_EXIT_ARG_ERROR;
-        }
-    }
-    args->body_id = body_id;
-
-    nmo_interface_body_t *body = nmo_interface_find_body(idata, body_id);
+    nmo_interface_body_t *body = iface_resolve_body(c, idata, args->has_body_id, &args->body_id);
     if (body == NULL) {
-        fprintf(stderr, "Error: Behavior %u has no body (not found or header-only)\n", body_id);
         return NMO_CLI_EXIT_ARG_ERROR;
     }
 

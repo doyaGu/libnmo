@@ -102,27 +102,6 @@ static const char *format_label(const nmo_texture_state_t *ts) {
     }
 }
 
-/* Returns 0 when the directory exists or was created; otherwise -1 with a
- * malloc'd message in *out_error (free with free()). */
-static int tex_ensure_dir(const char *dir_path, char **out_error) {
-    char *reason = NULL;
-    if (nmo_tool_ensure_directory(dir_path, &reason) == 0) return 0;
-    if (out_error) {
-        *out_error = nmo_tool_strdup_fmt("Failed to create directory '%s' (%s)",
-                                         dir_path ? dir_path : "", reason);
-    }
-    free(reason);
-    return -1;
-}
-
-static bool tex_file_exists(const char *path) {
-    if (!path || !*path) return false;
-    FILE *f = fopen(path, "rb");
-    if (!f) return false;
-    fclose(f);
-    return true;
-}
-
 /**
  * Output file name for a texture: "<name>_<id>.<ext>" with /\\:*?"<>| and
  * control characters replaced by '_', or "texture_<id>.<ext>" when unnamed.
@@ -558,32 +537,24 @@ static bool texture_show_build_record(const nmo_cmd_ctx_t *c,
  * ============================================================================ */
 
 int nmo_cmd_texture_show(int argc, char **argv, const nmo_cli_global_opts_t *global) {
-    static const nmo_opt_def_t opts[] = {
-        {"--id", NULL, NMO_OPT_UINT, "Texture object ID"},
-        {"--name", "-n", NMO_OPT_STRING, "Texture object name"},
-    };
-    enum { OPT_ID, OPT_NAME, OPT_COUNT };
-    nmo_opt_val_t vals[OPT_COUNT];
-    const char *pos[16];
-    nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
-    nmo_cmd_ctx_t c;
-    nmo_cmd_ctx_begin(&c, global);
-    int rc = nmo_cmd_ctx_parse_and_open(&c, argc, argv, opts, OPT_COUNT, &r);
-    if (rc) return nmo_cmd_ctx_done(&c, rc);
-
-    nmo_object_t *obj = NULL;
-    nmo_object_id_t object_id = 0;
-    nmo_core_object_selector_t selector = {
-        .has_id = vals[OPT_ID].present,
-        .id = nmo_opt_uint_or(&vals[OPT_ID], 0),
-        .positional_id = (!vals[OPT_ID].present && !vals[OPT_NAME].present && r.pos_count >= 1)
-            ? r.pos_args[0]
-            : NULL,
-        .name = nmo_opt_str(&vals[OPT_NAME]),
+    static const nmo_core_show_selector_spec_t spec = {
+        .id_help = "Texture object ID",
+        .name_help = "Texture object name",
         .required_base_class = NMO_CID_TEXTURE,
         .selector_label = "Texture",
         .type_label = "CKTexture",
     };
+    nmo_cmd_ctx_t c;
+    nmo_cmd_ctx_begin(&c, global);
+    nmo_core_object_selector_t selector = {0};
+    int rc = nmo_core_parse_show_selector(&c, argc, argv, false, &spec, &selector);
+    if (rc == NMO_CLI_EXIT_SUCCESS) {
+        rc = nmo_cmd_ctx_open(&c);
+    }
+    if (rc) return nmo_cmd_ctx_done(&c, rc);
+
+    nmo_object_t *obj = NULL;
+    nmo_object_id_t object_id = 0;
     rc = nmo_core_resolve_one_object(&c, &selector, &obj, &object_id);
     if (rc != NMO_CLI_EXIT_SUCCESS) {
         fprintf(stderr, "Usage: nmo texture show [--id <id> | --name <name> | <id>] <file>\n");
@@ -695,15 +666,40 @@ static void texture_extract_entry_status(nmo_cli_record_t *e, const char *status
     nmo_cli_record_str(e, "reason", NULL, reason);
 }
 
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((format(printf, 7, 8)))
+#endif
+static void texture_extract_push_status(
+    nmo_core_record_list_t *list,
+    nmo_object_id_t id,
+    const char *name,
+    const char *path,
+    const char *status,
+    const char *reason,
+    const char *summary_fmt,
+    ...)
+{
+    nmo_cli_record_t *e = texture_extract_entry_new(id, name, path);
+    if (!e) {
+        nmo_core_record_list_push(list, NULL, false);
+        return;
+    }
+    texture_extract_entry_status(e, status, reason);
+    char summary[512];
+    va_list ap;
+    va_start(ap, summary_fmt);
+    vsnprintf(summary, sizeof(summary), summary_fmt, ap);
+    va_end(ap);
+    nmo_cli_record_set_summary_fmt(e, "%s", summary);
+    nmo_core_record_list_push(list, e, true);
+}
+
 static int texture_extract_run(nmo_cmd_ctx_t *ctx,
                                const texture_extract_args_t *args,
                                bool close_ctx) {
     nmo_cmd_ctx_t c = *ctx;
 
-    char *dir_error = NULL;
-    if (tex_ensure_dir(args->out_dir, &dir_error) != 0) {
-        fprintf(stderr, "Error: %s\n", dir_error ? dir_error : "Failed to create directory");
-        free(dir_error);
+    if (!nmo_tool_ensure_directory_logged(args->out_dir, "Failed to create directory")) {
         return close_ctx ? nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_IO_ERROR)
                          : NMO_CLI_EXIT_IO_ERROR;
     }
@@ -738,15 +734,7 @@ static int texture_extract_run(nmo_cmd_ctx_t *ctx,
     uint32_t extracted = 0;
     uint32_t skipped = 0;
     uint32_t warnings = 0;
-
-    nmo_cli_record_t **entries =
-        (nmo_cli_record_t **)calloc(tl.count, sizeof(*entries));
-    if (!entries) {
-        fprintf(stderr, "Error: Out of memory\n");
-        free(tl.objects);
-        return close_ctx ? nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR)
-                         : NMO_CLI_EXIT_INTERNAL_ERROR;
-    }
+    nmo_core_record_list_t entry_list = {0};
 
     for (size_t ti = 0; ti < tl.count; ++ti) {
         nmo_object_t *obj = tl.objects[ti];
@@ -760,30 +748,24 @@ static int texture_extract_run(nmo_cmd_ctx_t *ctx,
         /* No state? */
         if (!ts) {
             skipped++;
-            nmo_cli_record_t *e = texture_extract_entry_new(id, name, NULL);
-            entries[ti] = e;
-            texture_extract_entry_status(e, "skip", "no_state");
-            nmo_cli_record_set_summary_fmt(e, "  [SKIP] %u %s -> no state", id, label);
+            texture_extract_push_status(&entry_list, id, name, NULL, "skip", "no_state",
+                                        "  [SKIP] %u %s -> no state", id, label);
             continue;
         }
 
         /* External textures */
         if (ts->bitmap_kind == CKTEXTURE_BITMAP_NONE && is_external_texture(ts)) {
             skipped++;
-            nmo_cli_record_t *e = texture_extract_entry_new(id, name, NULL);
-            entries[ti] = e;
-            texture_extract_entry_status(e, "skip", "external");
-            nmo_cli_record_set_summary_fmt(e, "  [SKIP] %u %s -> external texture", id, label);
+            texture_extract_push_status(&entry_list, id, name, NULL, "skip", "external",
+                                        "  [SKIP] %u %s -> external texture", id, label);
             continue;
         }
 
         /* No slots */
         if (ts->slot_count == 0) {
             skipped++;
-            nmo_cli_record_t *e = texture_extract_entry_new(id, name, NULL);
-            entries[ti] = e;
-            texture_extract_entry_status(e, "skip", "no_slots");
-            nmo_cli_record_set_summary_fmt(e, "  [SKIP] %u %s -> no slots", id, label);
+            texture_extract_push_status(&entry_list, id, name, NULL, "skip", "no_slots",
+                                        "  [SKIP] %u %s -> no slots", id, label);
             continue;
         }
 
@@ -797,11 +779,8 @@ static int texture_extract_run(nmo_cmd_ctx_t *ctx,
         if (!pixels || w <= 0 || h <= 0) {
             if (!skip_reason) skip_reason = "decode_failed";
             warnings++;
-            nmo_cli_record_t *e = texture_extract_entry_new(id, name, NULL);
-            entries[ti] = e;
-            texture_extract_entry_status(e, "warn", skip_reason);
-            nmo_cli_record_set_summary_fmt(e, "  [WARN] %u %s -> %s", id, label,
-                                           skip_reason);
+            texture_extract_push_status(&entry_list, id, name, NULL, "warn", skip_reason,
+                                        "  [WARN] %u %s -> %s", id, label, skip_reason);
             continue;
         }
 
@@ -812,10 +791,8 @@ static int texture_extract_run(nmo_cmd_ctx_t *ctx,
 
         if (!encoded || out_size == 0) {
             warnings++;
-            nmo_cli_record_t *e = texture_extract_entry_new(id, name, NULL);
-            entries[ti] = e;
-            texture_extract_entry_status(e, "warn", "encode_failed");
-            nmo_cli_record_set_summary_fmt(e, "  [WARN] %u %s -> encode failed", id, label);
+            texture_extract_push_status(&entry_list, id, name, NULL, "warn", "encode_failed",
+                                        "  [WARN] %u %s -> encode failed", id, label);
             continue;
         }
 
@@ -828,12 +805,10 @@ static int texture_extract_run(nmo_cmd_ctx_t *ctx,
             continue;
         }
 
-        if (!args->overwrite && tex_file_exists(path)) {
+        if (!args->overwrite && nmo_tool_file_exists(path)) {
             skipped++;
-            nmo_cli_record_t *e = texture_extract_entry_new(id, name, path);
-            entries[ti] = e;
-            texture_extract_entry_status(e, "skip", "exists");
-            nmo_cli_record_set_summary_fmt(e, "  [SKIP] %u %s -> exists (use --overwrite)", id, label);
+            texture_extract_push_status(&entry_list, id, name, path, "skip", "exists",
+                                        "  [SKIP] %u %s -> exists (use --overwrite)", id, label);
             free(path);
             free(fname);
             continue;
@@ -842,10 +817,8 @@ static int texture_extract_run(nmo_cmd_ctx_t *ctx,
         FILE *fp = fopen(path, "wb");
         if (!fp) {
             warnings++;
-            nmo_cli_record_t *e = texture_extract_entry_new(id, name, path);
-            entries[ti] = e;
-            texture_extract_entry_status(e, "warn", "open_failed");
-            nmo_cli_record_set_summary_fmt(e, "  [WARN] %u %s -> open failed (%s)", id, label, strerror(errno));
+            texture_extract_push_status(&entry_list, id, name, path, "warn", "open_failed",
+                                        "  [WARN] %u %s -> open failed (%s)", id, label, strerror(errno));
             free(path);
             free(fname);
             continue;
@@ -856,10 +829,8 @@ static int texture_extract_run(nmo_cmd_ctx_t *ctx,
 
         if (written != out_size) {
             warnings++;
-            nmo_cli_record_t *e = texture_extract_entry_new(id, name, path);
-            entries[ti] = e;
-            texture_extract_entry_status(e, "warn", "write_failed");
-            nmo_cli_record_set_summary_fmt(e, "  [WARN] %u %s -> write failed", id, label);
+            texture_extract_push_status(&entry_list, id, name, path, "warn", "write_failed",
+                                        "  [WARN] %u %s -> write failed", id, label);
             free(path);
             free(fname);
             continue;
@@ -867,15 +838,23 @@ static int texture_extract_run(nmo_cmd_ctx_t *ctx,
 
         extracted++;
         nmo_cli_record_t *e = texture_extract_entry_new(id, name, path);
-        entries[ti] = e;
         nmo_cli_record_int(e, "width", NULL, w);
         nmo_cli_record_int(e, "height", NULL, h);
         nmo_cli_record_uint(e, "file_size", NULL, (uint64_t)out_size);
         nmo_cli_record_str(e, "status", NULL, "ok");
         nmo_cli_record_set_summary_fmt(e, "  [OK]   %u %s -> %s (%dx%d, %zu bytes)",
                                        id, label, fname, w, h, out_size);
+        nmo_core_record_list_push(&entry_list, e, e != NULL);
         free(path);
         free(fname);
+    }
+
+    if (entry_list.out_of_memory) {
+        nmo_core_record_list_free(&entry_list);
+        fprintf(stderr, "Error: Out of memory\n");
+        free(tl.objects);
+        return close_ctx ? nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR)
+                         : NMO_CLI_EXIT_INTERNAL_ERROR;
     }
 
     int exit_code = (warnings > 0 && extracted == 0)
@@ -891,12 +870,12 @@ static int texture_extract_run(nmo_cmd_ctx_t *ctx,
     nmo_cli_record_uint(rec, "warnings", NULL, warnings);
     nmo_cli_record_array_t *arr = nmo_cli_record_array(rec, "entries", NULL);
     nmo_cli_record_array_omit_heading(arr);
-    for (size_t k = 0; k < tl.count; ++k) {
-        if (entries[k] && !nmo_cli_record_array_add(arr, entries[k])) {
-            nmo_cli_record_free(entries[k]);
+    for (size_t k = 0; k < entry_list.count; ++k) {
+        if (!nmo_cli_record_array_add(arr, entry_list.items[k])) {
+            nmo_cli_record_free(entry_list.items[k]);
         }
     }
-    free(entries);
+    free(entry_list.items);
     nmo_cli_record_raw_fmt(rec, "\nExtracted: %u, Skipped: %u, Warnings: %u\n",
                            extracted, skipped, warnings);
 
@@ -986,32 +965,28 @@ int nmo_cmd_texture_replace(int argc, char **argv, const nmo_cli_global_opts_t *
     }
 
     /* Read image file from disk */
-    FILE *img_fp = fopen(image_path, "rb");
-    if (!img_fp) {
-        fprintf(stderr, "Error: Cannot open image file '%s': %s\n",
-                image_path, strerror(errno));
-        return NMO_CLI_EXIT_IO_ERROR;
-    }
-    fseek(img_fp, 0, SEEK_END);
-    long img_file_size = ftell(img_fp);
-    fseek(img_fp, 0, SEEK_SET);
-    if (img_file_size <= 0 || img_file_size > (long)(256 * 1024 * 1024)) {
-        fprintf(stderr, "Error: Image file size invalid or too large (%ld bytes)\n",
-                img_file_size);
-        fclose(img_fp);
-        return NMO_CLI_EXIT_IO_ERROR;
-    }
-    uint8_t *img_data = (uint8_t *)malloc((size_t)img_file_size);
-    if (!img_data) {
-        fprintf(stderr, "Error: Out of memory\n");
-        fclose(img_fp);
-        return NMO_CLI_EXIT_INTERNAL_ERROR;
-    }
-    size_t read_bytes = fread(img_data, 1, (size_t)img_file_size, img_fp);
-    fclose(img_fp);
-    if (read_bytes != (size_t)img_file_size) {
+    uint8_t *img_data = NULL;
+    size_t img_file_size = 0;
+    int read_err = 0;
+    nmo_tool_read_file_status_t read_st = nmo_tool_read_file_alloc(
+        image_path, 256u * 1024u * 1024u, false, false,
+        &img_data, &img_file_size, &read_err);
+    if (read_st != NMO_TOOL_READ_OK) {
+        if (read_st == NMO_TOOL_READ_OPEN_FAILED) {
+            fprintf(stderr, "Error: Cannot open image file '%s': %s\n",
+                    image_path, strerror(read_err));
+            return NMO_CLI_EXIT_IO_ERROR;
+        }
+        if (read_st == NMO_TOOL_READ_EMPTY || read_st == NMO_TOOL_READ_TOO_LARGE) {
+            fprintf(stderr, "Error: Image file size invalid or too large (%zu bytes)\n",
+                    img_file_size);
+            return NMO_CLI_EXIT_IO_ERROR;
+        }
+        if (read_st == NMO_TOOL_READ_NOMEM) {
+            fprintf(stderr, "Error: Out of memory\n");
+            return NMO_CLI_EXIT_INTERNAL_ERROR;
+        }
         fprintf(stderr, "Error: Failed to read image file\n");
-        free(img_data);
         return NMO_CLI_EXIT_IO_ERROR;
     }
 

@@ -8,6 +8,7 @@
 #include "../src/platform/platform.h"
 
 #include <ctype.h>
+#include <errno.h>
 #include <limits.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -62,6 +63,18 @@ char *nmo_tool_join_path(const char *dir, const char *file) {
     return nmo_tool_strdup_fmt("%s%c%s", dir, nmo_platform_separator(), file);
 }
 
+bool nmo_tool_file_exists(const char *path) {
+    if (!path || !*path) {
+        return false;
+    }
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        return false;
+    }
+    fclose(f);
+    return true;
+}
+
 int nmo_tool_ensure_directory(const char *path, char **out_reason) {
     if (out_reason) {
         *out_reason = NULL;
@@ -74,6 +87,108 @@ int nmo_tool_ensure_directory(const char *path, char **out_reason) {
         *out_reason = reason ? reason : nmo_tool_strdup_fmt("%s", path && *path ? "unknown error" : "no path");
     }
     return -1;
+}
+
+bool nmo_tool_ensure_directory_logged(const char *dir_path, const char *err_verb) {
+    char *reason = NULL;
+    if (nmo_tool_ensure_directory(dir_path, &reason) == 0) {
+        return true;
+    }
+    fprintf(stderr, "Error: %s '%s' (%s)\n",
+            err_verb ? err_verb : "Failed to create directory",
+            dir_path ? dir_path : "",
+            reason ? reason : "unknown error");
+    free(reason);
+    return false;
+}
+
+nmo_tool_read_file_status_t nmo_tool_read_file_alloc(
+    const char *path,
+    size_t max_bytes,
+    bool allow_empty,
+    bool nul_terminate,
+    uint8_t **out_data,
+    size_t *out_size,
+    int *out_errno)
+{
+    if (out_data) {
+        *out_data = NULL;
+    }
+    if (out_size) {
+        *out_size = 0;
+    }
+    if (out_errno) {
+        *out_errno = 0;
+    }
+    if (!path || !out_data || !out_size) {
+        return NMO_TOOL_READ_IO_ERROR;
+    }
+
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        if (out_errno) {
+            *out_errno = errno;
+        }
+        return NMO_TOOL_READ_OPEN_FAILED;
+    }
+    if (fseek(f, 0, SEEK_END) != 0) {
+        if (out_errno) {
+            *out_errno = errno;
+        }
+        fclose(f);
+        return NMO_TOOL_READ_IO_ERROR;
+    }
+    long sz = ftell(f);
+    if (sz < 0) {
+        if (out_errno) {
+            *out_errno = errno;
+        }
+        fclose(f);
+        return NMO_TOOL_READ_IO_ERROR;
+    }
+    if (fseek(f, 0, SEEK_SET) != 0) {
+        if (out_errno) {
+            *out_errno = errno;
+        }
+        fclose(f);
+        return NMO_TOOL_READ_IO_ERROR;
+    }
+
+    if (sz == 0 && !allow_empty) {
+        fclose(f);
+        return NMO_TOOL_READ_EMPTY;
+    }
+    size_t size = (size_t)sz;
+    if (max_bytes > 0u && size > max_bytes) {
+        *out_size = size;
+        fclose(f);
+        return NMO_TOOL_READ_TOO_LARGE;
+    }
+
+    size_t alloc_size = size > 0u ? (size + (nul_terminate ? 1u : 0u)) : 1u;
+    uint8_t *buf = (uint8_t *)malloc(alloc_size);
+    if (!buf) {
+        fclose(f);
+        return NMO_TOOL_READ_NOMEM;
+    }
+    if (size > 0u) {
+        size_t rd = fread(buf, 1, size, f);
+        if (rd != size) {
+            if (out_errno) {
+                *out_errno = errno;
+            }
+            free(buf);
+            fclose(f);
+            return NMO_TOOL_READ_IO_ERROR;
+        }
+    }
+    if (nul_terminate) {
+        buf[size] = '\0';
+    }
+    fclose(f);
+    *out_data = buf;
+    *out_size = size;
+    return NMO_TOOL_READ_OK;
 }
 
 bool nmo_tool_match_wildcard_ci(const char *pattern, const char *value) {
