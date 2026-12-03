@@ -10,7 +10,69 @@
 #include "../../engine_internal.h"
 #include "document/nmo_document_build.h"
 
+typedef struct nmo_id_remap nmo_id_remap_t;
 typedef struct nmo_parameter_state nmo_parameter_state_t;
+
+#define ENG_EXPORT_BEHAVIOR_SERIALIZED_RUNTIME_FLAGS                                      \
+    ((uint32_t)(CKBEHAVIOR_ACTIVE | CKBEHAVIOR_EXECUTEDLASTFRAME |                        \
+                CKBEHAVIOR_DEACTIVATENEXTFRAME | CKBEHAVIOR_RESETNEXTFRAME |              \
+                CKBEHAVIOR_ACTIVATENEXTFRAME))
+
+#define ENG_EXPORT_BEHAVIOR_INTERNAL_FLAGS                                                \
+    ((uint32_t)(CKBEHAVIOR_PRIORITY | CKBEHAVIOR_COMPATIBLECLASSID |                      \
+                CKBEHAVIOR_LAUNCHEDONCE | CKBEHAVIOR_RESERVED0))
+
+#define ENG_EXPORT_BEHAVIOR_RUNTIME_FLAGS                                                 \
+    ((uint32_t)(ENG_EXPORT_BEHAVIOR_SERIALIZED_RUNTIME_FLAGS | CKBEHAVIOR_LAUNCHEDONCE |  \
+                CKBEHAVIOR_RESERVED0 | CKBEHAVIOR_WAITSFORMESSAGE))
+
+/** Source metadata carried from Pass A/B into M3 graph projection. */
+typedef struct eng_export_graph_source {
+    nmo_object_id_t document_id;
+    const eng_module_t *source_module;
+    const nmo_object_t *source_obj;
+    bool from_doc_state;
+    bool module_identity_preserved;
+    const nmo_id_remap_t *module_object_id_remap;
+} eng_export_graph_source_t;
+
+/** Read-only auxiliary index built in host memory for M3 graph projection. */
+typedef struct eng_export_graph_ctx {
+    const nmo_engine_t *engine;
+    const eng_export_context_t *exp;
+    eng_map_t link_map;
+    nmo_arena_t *scratch;
+    size_t unremappable_interface_chunks;
+    bool keep_runtime_flags;
+} eng_export_graph_ctx_t;
+
+nmo_object_id_t eng_export_resolve_module_local_id(
+    const nmo_engine_t *engine,
+    const eng_module_t *mod,
+    nmo_object_id_t local);
+
+nmo_status_t eng_export_graph_init(
+    const nmo_engine_t *engine,
+    const eng_export_context_t *exp,
+    bool keep_runtime_flags,
+    eng_export_graph_ctx_t *out_ctx);
+
+void eng_export_graph_dispose(eng_export_graph_ctx_t *gctx);
+
+uint32_t eng_export_graph_adjust_object_flags(
+    const nmo_engine_t *engine,
+    const eng_map_t *engine_to_export,
+    nmo_object_id_t engine_id,
+    nmo_class_id_t class_id,
+    uint32_t flags,
+    bool keep_runtime_flags);
+
+nmo_status_t eng_export_project_graph_object(
+    eng_export_graph_ctx_t *gctx,
+    nmo_object_id_t engine_id,
+    nmo_class_id_t class_id,
+    const eng_export_graph_source_t *source,
+    void *exported_state);
 
 /** Iterator visiting each non-world source document owner once. */
 typedef struct eng_export_module_iter {
