@@ -128,6 +128,43 @@ NMO_API nmo_status_t nmo_document_mesh_materials(
     nmo_object_id_t *out_material_ids,
     size_t count);
 
+/**
+ * @brief Read-only binary view of a CK3dEntity (or derived class such as CK3dObject).
+ */
+typedef struct nmo_document_entity3d_view {
+    float world_matrix[16];     /**< 4x4 row-major world transformation matrix */
+    uint32_t visibility_flags;  /**< CKObject visibility flags (NMO_CKOBJECT_VISIBLE, etc.) */
+    uint32_t entity_flags;      /**< CK_3DENTITY flags */
+    uint32_t moveable_flags;    /**< VX_MOVEABLE flags */
+    nmo_object_id_t current_mesh_id; /**< Runtime ID of current CKMesh (0 if none) */
+    nmo_object_id_t parent_id;       /**< Runtime ID of parent CK3dEntity (0 if none) */
+} nmo_document_entity3d_view_t;
+
+/**
+ * @brief Inspect a CK3dEntity (or derived class) transform, visibility, and mesh reference.
+ *
+ * Returns NMO_ERR_NOT_FOUND when id is absent, and NMO_ERR_INVALID_STATE when
+ * the object does not derive from CK3dEntity or has no loaded state.
+ */
+NMO_API nmo_status_t nmo_document_entity3d_view(
+    const nmo_document_t *document,
+    nmo_object_id_t id,
+    nmo_document_entity3d_view_t *out_view);
+
+/**
+ * @brief Copy a CKGroup's member runtime object IDs without JSON serialization.
+ *
+ * When `out_member_ids` is NULL, writes the member count to `out_total_count`
+ * (if non-NULL) and returns NMO_OK. Otherwise requires `count >= total`
+ * (returning NMO_ERR_BUFFER_OVERRUN if too small).
+ */
+NMO_API nmo_status_t nmo_document_group_members(
+    const nmo_document_t *document,
+    nmo_object_id_t id,
+    nmo_object_id_t *out_member_ids,
+    size_t count,
+    size_t *out_total_count);
+
 #ifdef __cplusplus
 }
 #endif

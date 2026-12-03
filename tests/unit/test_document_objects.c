@@ -248,9 +248,70 @@ TEST(document_objects, binary_mesh_view_and_materials)
     nmo_context_release(ctx);
 }
 
+TEST(document_objects, binary_entity3d_view_and_group_members)
+{
+    TEST_REQUIRE_FILE(BOX);
+    nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){ .data_dir = NMO_TEST_DATA_DIR });
+    ASSERT_NOT_NULL(ctx);
+    nmo_document_t *document = load(ctx, NMO_LOAD_PROFILE_FULL);
+    ASSERT_NOT_NULL(document);
+
+    nmo_object_id_t entity_id = NMO_OBJECT_ID_NONE;
+    nmo_object_id_t mesh_id = NMO_OBJECT_ID_NONE;
+    nmo_object_id_t group_id = NMO_OBJECT_ID_NONE;
+    const size_t count = nmo_document_object_count(document);
+    for (size_t i = 0; i < count; ++i) {
+        const nmo_object_id_t id = nmo_document_object_at(document, i);
+        const nmo_class_id_t cid = nmo_document_object_class(document, id);
+        if (cid == NMO_CID_3DOBJECT) entity_id = id;
+        if (cid == NMO_CID_MESH) mesh_id = id;
+        if (cid == NMO_CID_GROUP) group_id = id;
+    }
+    ASSERT_TRUE(entity_id != NMO_OBJECT_ID_NONE);
+    ASSERT_TRUE(mesh_id != NMO_OBJECT_ID_NONE);
+
+    nmo_document_entity3d_view_t eview;
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_document_entity3d_view(NULL, entity_id, &eview));
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_document_entity3d_view(document, entity_id, NULL));
+    ASSERT_EQ(NMO_ERR_NOT_FOUND, nmo_document_entity3d_view(document, 0x7FFFFFFFu, &eview));
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_document_entity3d_view(document, mesh_id, &eview));
+
+    ASSERT_EQ(NMO_OK, nmo_document_entity3d_view(document, entity_id, &eview));
+    ASSERT_EQ(mesh_id, eview.current_mesh_id);
+    for (int i = 0; i < 16; ++i) {
+        ASSERT_TRUE(isfinite(eview.world_matrix[i]));
+    }
+
+    size_t member_count = 99u;
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT,
+              nmo_document_group_members(NULL, entity_id, NULL, 0u, &member_count));
+    ASSERT_EQ(NMO_ERR_NOT_FOUND,
+              nmo_document_group_members(document, 0x7FFFFFFFu, NULL, 0u, &member_count));
+    ASSERT_EQ(NMO_ERR_INVALID_STATE,
+              nmo_document_group_members(document, entity_id, NULL, 0u, &member_count));
+
+    if (group_id != NMO_OBJECT_ID_NONE) {
+        ASSERT_EQ(NMO_OK, nmo_document_group_members(document, group_id, NULL, 0u, &member_count));
+        if (member_count > 0u) {
+            nmo_object_id_t *members =
+                (nmo_object_id_t *)calloc(member_count, sizeof(nmo_object_id_t));
+            ASSERT_NOT_NULL(members);
+            ASSERT_EQ(NMO_ERR_BUFFER_OVERRUN,
+                      nmo_document_group_members(document, group_id, members, member_count - 1u, NULL));
+            ASSERT_EQ(NMO_OK,
+                      nmo_document_group_members(document, group_id, members, member_count, &member_count));
+            free(members);
+        }
+    }
+
+    nmo_document_release(document);
+    nmo_context_release(ctx);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(document_objects, names_classes_fields_and_edits_by_id);
     REGISTER_TEST(document_objects, a_partial_document_is_not_edited);
     REGISTER_TEST(document_objects, latin1_object_name_exports_valid_json);
     REGISTER_TEST(document_objects, binary_mesh_view_and_materials);
+    REGISTER_TEST(document_objects, binary_entity3d_view_and_group_members);
 TEST_MAIN_END()

@@ -135,6 +135,8 @@
 #include "format/nmo_perf_stats.h"
 #include "document/nmo_document_stats.h"
 #include "document/nmo_document_compare.h"
+#include "document/nmo_scene_query.h"
+#include "document/nmo_scene_raster.h"
 #include "chunk/nmo_chunk_index.h"
 #include "chunk/nmo_chunk_inspect.h"
 #include "object/nmo_object_refs.h"

@@ -7,6 +7,8 @@
 #include "document_internal.h"
 #include "../export/export_json_util_internal.h"
 #include "format/nmo_object.h"
+#include "object/builtin/nmo_3dentity_schemas.h"
+#include "object/builtin/nmo_group_schemas.h"
 #include "object/builtin/nmo_mesh_schemas.h"
 #include "object/nmo_class_ids.h"
 #include "object/nmo_context.h"
@@ -234,6 +236,62 @@ nmo_status_t nmo_document_mesh_materials(
     if (count < mat_count) return NMO_ERR_BUFFER_OVERRUN;
     for (size_t i = 0; i < mat_count; ++i) {
         out_material_ids[i] = nmo_ref_runtime_id(&state->material_groups[i].material);
+    }
+    return NMO_OK;
+}
+
+nmo_status_t nmo_document_entity3d_view(
+    const nmo_document_t *document,
+    nmo_object_id_t id,
+    nmo_document_entity3d_view_t *out_view)
+{
+    if (out_view != NULL) memset(out_view, 0, sizeof(*out_view));
+    if (document == NULL || out_view == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    nmo_object_t *object = document_object(document, id);
+    if (object == NULL) return NMO_ERR_NOT_FOUND;
+    const nmo_class_id_t class_id = nmo_object_get_class_id(object);
+    if (class_id != NMO_CID_3DENTITY &&
+        !nmo_document_class_is_derived(document, class_id, NMO_CID_3DENTITY)) {
+        return NMO_ERR_INVALID_STATE;
+    }
+    const nmo_3dentity_state_t *state = (const nmo_3dentity_state_t *)nmo_object_get_state(object);
+    if (state == NULL) return NMO_ERR_INVALID_STATE;
+
+    memcpy(out_view->world_matrix, state->world_matrix, sizeof(out_view->world_matrix));
+    out_view->visibility_flags = state->base.base.base.base.visibility_flags;
+    out_view->entity_flags = state->entity_flags;
+    out_view->moveable_flags = state->moveable_flags;
+    out_view->current_mesh_id = nmo_ref_runtime_id(&state->current_mesh);
+    out_view->parent_id = nmo_ref_runtime_id(&state->parent);
+    return NMO_OK;
+}
+
+nmo_status_t nmo_document_group_members(
+    const nmo_document_t *document,
+    nmo_object_id_t id,
+    nmo_object_id_t *out_member_ids,
+    size_t count,
+    size_t *out_total_count)
+{
+    if (out_total_count != NULL) *out_total_count = 0u;
+    if (document == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    nmo_object_t *object = document_object(document, id);
+    if (object == NULL) return NMO_ERR_NOT_FOUND;
+    const nmo_class_id_t class_id = nmo_object_get_class_id(object);
+    if (class_id != NMO_CID_GROUP &&
+        !nmo_document_class_is_derived(document, class_id, NMO_CID_GROUP)) {
+        return NMO_ERR_INVALID_STATE;
+    }
+    const nmo_group_state_t *state = (const nmo_group_state_t *)nmo_object_get_state(object);
+    if (state == NULL) return NMO_ERR_INVALID_STATE;
+
+    const size_t total = state->object_ids.count;
+    if (out_total_count != NULL) *out_total_count = total;
+    if (out_member_ids == NULL || total == 0u) return NMO_OK;
+    if (count < total) return NMO_ERR_BUFFER_OVERRUN;
+    const nmo_ref_t *refs = (const nmo_ref_t *)state->object_ids.data;
+    for (size_t i = 0; i < total; ++i) {
+        out_member_ids[i] = refs != NULL ? nmo_ref_runtime_id(&refs[i]) : NMO_OBJECT_ID_NONE;
     }
     return NMO_OK;
 }

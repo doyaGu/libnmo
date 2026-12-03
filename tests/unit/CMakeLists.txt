@@ -330,6 +330,7 @@ nmo_add_unit_suite(test_suite_document
         test_document_clone
         test_document_build
         test_document_objects
+        test_scene_query_raster
         test_export_gltf
         test_runtime_kernel
         test_runtime_copy_delete

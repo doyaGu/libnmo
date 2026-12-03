@@ -482,6 +482,8 @@ set(NMO_DOCUMENT_SOURCES
     src/document/document_compare.c
     src/document/document_compare_result.c
     src/document/document_stats.c
+    src/document/scene_query.c
+    src/document/scene_raster.c
 )
 
 # Chunk layer sources
