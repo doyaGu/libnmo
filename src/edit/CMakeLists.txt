@@ -34,6 +34,7 @@ set(NMO_EDIT_SOURCES
     script_edit_node.c
     script_edit_operation.c
     script_edit_parameter.c
+    script_edit_parameter_wiring.c
 )
 list(TRANSFORM NMO_EDIT_SOURCES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
 

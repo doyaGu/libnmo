@@ -194,6 +194,10 @@ bool script_edit_parameter_has_live_connections(
     const nmo_script_edit_tx_t *tx,
     nmo_object_id_t parameter_id);
 
+nmo_status_t script_edit_detach_parameter_references(
+    nmo_script_edit_tx_t *tx,
+    nmo_object_id_t parameter_id);
+
 /* The behavior whose locals hold the values of inputs owned by
  * `input_owner_id` (a block: its graph; an operation: its graph), as
  * Virtools Dev keeps them. */

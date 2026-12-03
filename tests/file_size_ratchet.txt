@@ -14,7 +14,6 @@ src/document/deserializer.c 1722
 src/document/object_diff.c 2425
 src/document/object_summary.c 2318
 src/document/serializer.c 2167
-src/edit/script_edit_parameter.c 2165
 src/object/builtin/ckanimation_schemas.c 3358
 src/object/builtin/ckbehavior_schemas.c 2128
 src/object/builtin/ckmesh_schemas.c 2432
