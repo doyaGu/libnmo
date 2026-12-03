@@ -328,6 +328,7 @@ nmo_add_unit_suite(test_suite_document
         test_context_threadsafe
         test_load_options
         test_document_clone
+        test_document_build
         test_document_objects
         test_export_gltf
         test_runtime_kernel
@@ -345,7 +346,7 @@ nmo_add_unit_suite(test_suite_document
         test_orphan_reachability
 )
 foreach(_nmo_test IN ITEMS
-        test_nmo_baseline test_load_options test_document_clone
+        test_nmo_baseline test_load_options test_document_clone test_document_build
         test_document_objects test_export_gltf test_orphan_reachability)
     set_tests_properties(${_nmo_test} PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 endforeach()
@@ -496,6 +497,7 @@ if(TARGET nmo_engine)
         test_engine_mimic
         test_engine_quaternion
         test_engine_scene
+        test_engine_export
         test_engine_physics
     )
     if(NOT EMSCRIPTEN)
@@ -506,6 +508,7 @@ if(TARGET nmo_engine)
         LIBRARIES ${NMO_TEST_BB_PACKS} nmo_engine nmo_edit
         UNITS ${_engine_suite_units}
     )
+    set_tests_properties(test_engine_export PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 
     # Standalone engine tests (custom sources, defs, static link gates, plugins, render, physics)
     add_unit_test(test_engine_media)

@@ -13,34 +13,66 @@ void eng_lifecycle_notify(nmo_engine_t *engine, uint32_t message)
     }
 }
 
-nmo_status_t nmo_engine_save(nmo_engine_t *engine, const nmo_engine_save_callbacks_t *callbacks)
+nmo_status_t eng_engine_save_ex(
+    nmo_engine_t *engine,
+    const nmo_engine_save_callbacks_t *callbacks,
+    bool run_hooks)
 {
     if (engine == NULL || callbacks == NULL || callbacks->capture_objects == NULL ||
-        callbacks->write == NULL) return NMO_ERR_INVALID_ARGUMENT;
-    if (!eng_engine_on_owner_thread(engine) || !engine->started || engine->ending ||
-        engine->shutdown_requested || engine->resetting || engine->saving || engine->stepping ||
-        engine->owner_change_depth != 0) return NMO_ERR_INVALID_STATE;
+        callbacks->write == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    if (!eng_engine_on_owner_thread(engine) || engine->ending ||
+        engine->shutdown_requested || engine->resetting || engine->saving ||
+        engine->stepping || engine->callback_depth > 0u ||
+        engine->owner_change_depth != 0u || engine->dynamic.preparing_delete ||
+        engine->manager_changing) {
+        return NMO_ERR_INVALID_STATE;
+    }
+    if (run_hooks && (!engine->started || engine->failed)) {
+        return NMO_ERR_INVALID_STATE;
+    }
 
     const nmo_engine_save_callbacks_t stages = *callbacks;
     engine->saving = true;
     eng_enter_callback_scope(engine);
-    eng_managers_lifecycle(engine, ENG_MANAGER_PRE_SAVE);
+    if (run_hooks) {
+        eng_managers_lifecycle(engine, ENG_MANAGER_PRE_SAVE);
+    }
     nmo_status_t status = NMO_OK;
-    if (!engine->shutdown_requested && stages.prepare != NULL)
+    if (!engine->shutdown_requested && stages.prepare != NULL) {
         status = stages.prepare(engine, stages.user);
-    if (status == NMO_OK && !engine->shutdown_requested) {
-        eng_lifecycle_notify(engine, NMO_ENGINE_MSG_PRESAVE);
-        if (!engine->shutdown_requested) status = stages.capture_objects(engine, stages.user);
-        eng_lifecycle_notify(engine, NMO_ENGINE_MSG_POSTSAVE);
     }
     if (status == NMO_OK && !engine->shutdown_requested) {
-        eng_managers_lifecycle(engine, ENG_MANAGER_SAVE_DATA);
-        if (!engine->shutdown_requested) status = stages.write(engine, stages.user);
+        if (run_hooks) {
+            eng_lifecycle_notify(engine, NMO_ENGINE_MSG_PRESAVE);
+        }
+        if (!engine->shutdown_requested) {
+            status = stages.capture_objects(engine, stages.user);
+        }
+        if (run_hooks) {
+            eng_lifecycle_notify(engine, NMO_ENGINE_MSG_POSTSAVE);
+        }
     }
-    eng_managers_lifecycle(engine, ENG_MANAGER_POST_SAVE);
+    if (status == NMO_OK && !engine->shutdown_requested) {
+        if (run_hooks) {
+            eng_managers_lifecycle(engine, ENG_MANAGER_SAVE_DATA);
+        }
+        if (!engine->shutdown_requested) {
+            status = stages.write(engine, stages.user);
+        }
+    }
+    if (run_hooks) {
+        eng_managers_lifecycle(engine, ENG_MANAGER_POST_SAVE);
+    }
     engine->saving = false;
     eng_leave_callback_scope(engine);
     return engine->shutdown_requested ? NMO_ERR_INVALID_STATE : status;
+}
+
+nmo_status_t nmo_engine_save(nmo_engine_t *engine, const nmo_engine_save_callbacks_t *callbacks)
+{
+    return eng_engine_save_ex(engine, callbacks, true);
 }
 
 static void object_reset(nmo_engine_t *engine, void *state)

@@ -8,6 +8,9 @@
 #ifdef NMO_OBJECT_SOURCE_H
 #error "the umbrella header must not include document/nmo_object_source.h"
 #endif
+#ifdef NMO_DOCUMENT_BUILD_H
+#error "the umbrella header must not include document/nmo_document_build.h"
+#endif
 #include "nmo_project.h"
 #include "nmo_engine.h"
 #ifdef NMO_ENGINE_BLOCK_H
@@ -16,6 +19,7 @@
 #include "engine/sdk/nmo_engine_block.h"
 #include "object/nmo_context.h"
 #include "document/nmo_document.h"
+#include "document/nmo_document_build.h"
 #include "document/nmo_object_source.h"
 #include "document/nmo_object_state_copy.h"
 #include "document/nmo_document_load.h"
@@ -364,6 +368,9 @@ TEST(public_api_smoke, public_api_tier_signals_are_declared) {
     ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_SINGLE_TIER, NMO_DOCUMENT_FILE_STATE_PUBLIC_HEADER_KIND);
     ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_DOCUMENT_FILE_STATE_API_TIER);
 
+    ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_SINGLE_TIER, NMO_DOCUMENT_BUILD_PUBLIC_HEADER_KIND);
+    ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_DOCUMENT_BUILD_API_TIER);
+
     ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_SINGLE_TIER, NMO_SAVE_PUBLIC_HEADER_KIND);
     ASSERT_EQ(NMO_API_TIER_STABLE_CONSUMER, NMO_SAVE_WORKFLOW_API_TIER);
     ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_SINGLE_TIER, NMO_SAVE_OPTIONS_PUBLIC_HEADER_KIND);
@@ -440,6 +447,9 @@ TEST(public_api_smoke, public_api_tier_signals_are_declared) {
 
     ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_SINGLE_TIER, NMO_ENGINE_DIAGNOSTICS_PUBLIC_HEADER_KIND);
     ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_ENGINE_DIAGNOSTICS_API_TIER);
+
+    ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_SINGLE_TIER, NMO_ENGINE_EXPORT_PUBLIC_HEADER_KIND);
+    ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_ENGINE_EXPORT_API_TIER);
 
     ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_EXCLUDED, NMO_ENGINE_BLOCK_PUBLIC_HEADER_KIND);
 }

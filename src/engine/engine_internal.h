@@ -202,6 +202,10 @@ void eng_engine_take_thread(nmo_engine_t *engine);
 bool nmo_engine_at_checkpoint_boundary(const nmo_engine_t *engine);
 #endif
 void eng_engine_finish_shutdown(nmo_engine_t *engine);
+nmo_status_t eng_engine_save_ex(
+    nmo_engine_t *engine,
+    const nmo_engine_save_callbacks_t *callbacks,
+    bool run_hooks);
 
 static inline void eng_enter_callback_scope(nmo_engine_t *engine)
 {

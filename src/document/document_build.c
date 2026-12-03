@@ -1,0 +1,723 @@
+/**
+ * @file document_build.c
+ * @brief Incremental builder for standalone documents from states and raw chunks.
+ */
+
+#include "document/nmo_document_build.h"
+
+#include "document_internal.h"
+#include "../core/arena_internal.h"
+#include "core/nmo_allocator_util.h"
+#include "core/nmo_utils.h"
+#include "format/nmo_chunk_api.h"
+#include "format/nmo_data.h"
+#include "format/nmo_id_remap.h"
+#include "nmo_runtime_kernel.h"
+#include "object/nmo_object_index.h"
+#include "object/nmo_object_repository.h"
+
+#include <string.h>
+
+#define BUILDER_KNOWN_FLAGS ((uint32_t)NMO_DOCUMENT_BUILD_ALLOW_OPAQUE_CHUNK_SHIFT)
+#define BUILDER_DEFAULT_ARENA_BLOCK (64u * 1024u)
+#define BUILDER_SCRATCH_ARENA_BLOCK (16u * 1024u)
+
+typedef struct builder_manager_entry {
+    nmo_guid_t guid;
+    nmo_chunk_t *chunk;
+    uint32_t flags;
+    bool opaque_shifted;
+} builder_manager_entry_t;
+
+struct nmo_document_builder {
+    nmo_document_t *document;
+    nmo_allocator_t allocator;
+    nmo_arena_t *scratch;
+    uint32_t flags;
+    nmo_plugin_dep_t *plugin_deps;
+    size_t plugin_dep_count;
+    size_t plugin_dep_capacity;
+    builder_manager_entry_t *managers;
+    size_t manager_count;
+    size_t manager_capacity;
+    size_t state_objects;
+    size_t raw_chunk_objects;
+    size_t opaque_object_chunks;
+    bool finished;
+};
+
+static nmo_object_id_t identity_id_map(void *user, nmo_object_id_t id)
+{
+    (void)user;
+    return id;
+}
+
+static bool valid_chunk_mode(nmo_document_build_chunk_mode_t mode)
+{
+    return mode == NMO_DOCUMENT_BUILD_CHUNK_SELF_CONTAINED ||
+           mode == NMO_DOCUMENT_BUILD_CHUNK_SOURCE_SHIFTED;
+}
+
+static bool valid_manager_policy(nmo_document_build_manager_policy_t policy)
+{
+    return policy == NMO_DOCUMENT_BUILD_MANAGER_REPLACE ||
+           policy == NMO_DOCUMENT_BUILD_MANAGER_KEEP_EXISTING;
+}
+
+static nmo_status_t prepare_cloned_chunk(
+    nmo_document_builder_t *builder,
+    const nmo_chunk_t *source_chunk,
+    uint32_t remap_flags,
+    nmo_document_build_chunk_mode_t chunk_mode,
+    const nmo_document_build_chunk_remap_t *chunk_remap,
+    nmo_chunk_t **out_chunk,
+    bool *out_opaque_shifted)
+{
+    *out_chunk = NULL;
+    *out_opaque_shifted = false;
+
+    if (source_chunk == NULL || !valid_chunk_mode(chunk_mode)) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+
+    nmo_chunk_t *cloned = nmo_chunk_clone(source_chunk, builder->document->arena);
+    if (cloned == NULL) {
+        return NMO_ERR_NOMEM;
+    }
+    nmo_chunk_clear_file_context_recursive(cloned);
+
+    if (chunk_mode == NMO_DOCUMENT_BUILD_CHUNK_SOURCE_SHIFTED) {
+        nmo_chunk_remap_info_t info = {0};
+        nmo_status_t st = nmo_chunk_analyze_remap(cloned, remap_flags, &info);
+        if (st != NMO_OK) {
+            return st;
+        }
+        *out_opaque_shifted = info.has_opaque_file_data;
+        if (info.needs_file_index_remap &&
+            (chunk_remap == NULL || chunk_remap->file_index_remap == NULL)) {
+            return NMO_ERR_INVALID_ARGUMENT;
+        }
+        if (info.needs_object_id_remap &&
+            (chunk_remap == NULL || chunk_remap->object_id_remap == NULL)) {
+            return NMO_ERR_INVALID_ARGUMENT;
+        }
+        if (info.needs_file_index_remap || info.needs_object_id_remap) {
+            if (builder->scratch == NULL) {
+                builder->scratch = nmo_arena_create(
+                    &builder->allocator, BUILDER_SCRATCH_ARENA_BLOCK);
+                if (builder->scratch == NULL) {
+                    return NMO_ERR_NOMEM;
+                }
+            } else {
+                nmo_arena_reset(builder->scratch);
+            }
+            st = nmo_chunk_remap_mixed_ids(
+                cloned,
+                chunk_remap->file_index_remap,
+                chunk_remap->object_id_remap,
+                remap_flags,
+                builder->scratch);
+            if (st != NMO_OK) {
+                return st;
+            }
+            nmo_chunk_clear_file_context_recursive(cloned);
+        }
+    }
+
+    *out_chunk = cloned;
+    return NMO_OK;
+}
+
+static nmo_status_t validate_new_object_desc(
+    const nmo_document_builder_t *builder,
+    const nmo_document_build_object_desc_t *desc)
+{
+    if (builder == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    if (builder->finished || builder->document == NULL ||
+        builder->document->repository == NULL) {
+        return NMO_ERR_INVALID_STATE;
+    }
+    if (desc == NULL || desc->id == NMO_OBJECT_ID_NONE || desc->class_id == 0u) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    if (nmo_object_repository_find_by_id(builder->document->repository, desc->id) != NULL) {
+        return NMO_ERR_ALREADY_EXISTS;
+    }
+    return NMO_OK;
+}
+
+static nmo_object_t *create_object_shell(
+    nmo_document_t *doc,
+    const nmo_document_build_object_desc_t *desc,
+    nmo_status_t *out_status)
+{
+    nmo_object_t *obj = nmo_object_create(&doc->allocator, desc->id, desc->class_id);
+    if (obj == NULL) {
+        *out_status = NMO_ERR_NOMEM;
+        return NULL;
+    }
+    obj->flags = desc->flags;
+    obj->save_flags = desc->save_flags;
+    obj->creation_flags = desc->creation_flags;
+    obj->type_guid = desc->type_guid;
+    obj->file_id = desc->file_id;
+    if (desc->name != NULL) {
+        nmo_status_t st = nmo_object_set_name(obj, desc->name);
+        if (st != NMO_OK) {
+            nmo_object_destroy(obj);
+            *out_status = st;
+            return NULL;
+        }
+    }
+    *out_status = NMO_OK;
+    return obj;
+}
+
+nmo_status_t nmo_document_builder_create(
+    nmo_context_t *ctx,
+    const nmo_document_desc_t *desc,
+    uint32_t flags,
+    nmo_document_builder_t **out_builder)
+{
+    if (out_builder != NULL) {
+        *out_builder = NULL;
+    }
+    if (ctx == NULL || out_builder == NULL || (flags & ~BUILDER_KNOWN_FLAGS) != 0u) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+
+    nmo_document_desc_t resolved = desc != NULL ? *desc : (nmo_document_desc_t){0};
+    if (resolved.arena_block_size == 0) {
+        resolved.arena_block_size = BUILDER_DEFAULT_ARENA_BLOCK;
+    }
+
+    nmo_document_t *document = nmo_document_create(ctx, &resolved);
+    if (document == NULL) {
+        return NMO_ERR_NOMEM;
+    }
+    /* Always keep deep-copied resizable arrays inside this document's own
+     * allocator, even when desc->allocator was NULL (source arrays may live in
+     * an engine checkpoint region whose lifetime ends before the export). */
+    nmo_arena_use_destination_allocator_for_copies(document->arena);
+
+    nmo_document_builder_t *builder = (nmo_document_builder_t *)nmo_alloc_zeroed_array(
+        &document->allocator, 1u, sizeof(*builder), _Alignof(nmo_document_builder_t));
+    if (builder == NULL) {
+        nmo_document_release(document);
+        return NMO_ERR_NOMEM;
+    }
+
+    builder->document = document;
+    builder->allocator = document->allocator;
+    builder->flags = flags;
+    *out_builder = builder;
+    return NMO_OK;
+}
+
+void nmo_document_builder_destroy(nmo_document_builder_t *builder)
+{
+    if (builder == NULL) {
+        return;
+    }
+    nmo_allocator_t alloc = builder->allocator;
+    if (builder->scratch != NULL) {
+        nmo_arena_destroy(builder->scratch);
+    }
+    nmo_free(&alloc, builder->plugin_deps);
+    nmo_free(&alloc, builder->managers);
+    if (builder->document != NULL) {
+        nmo_document_release(builder->document);
+    }
+    nmo_free(&alloc, builder);
+}
+
+nmo_arena_t *nmo_document_builder_get_arena(nmo_document_builder_t *builder)
+{
+    if (builder == NULL || builder->finished || builder->document == NULL) {
+        return NULL;
+    }
+    return builder->document->arena;
+}
+
+nmo_status_t nmo_document_builder_reserve_objects(
+    nmo_document_builder_t *builder,
+    size_t count)
+{
+    if (builder == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    if (builder->finished || builder->document == NULL ||
+        builder->document->repository == NULL) {
+        return NMO_ERR_INVALID_STATE;
+    }
+    return nmo_object_repository_reserve(builder->document->repository, count);
+}
+
+nmo_status_t nmo_document_builder_set_file_info(
+    nmo_document_builder_t *builder,
+    const nmo_file_info_t *info)
+{
+    if (builder == NULL || info == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    if (builder->finished || builder->document == NULL) {
+        return NMO_ERR_INVALID_STATE;
+    }
+    return nmo_document_internal_set_file_info(builder->document, info);
+}
+
+nmo_status_t nmo_document_builder_add_plugin_dep(
+    nmo_document_builder_t *builder,
+    nmo_plugin_dep_t dep)
+{
+    if (builder == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    if (builder->finished || builder->document == NULL) {
+        return NMO_ERR_INVALID_STATE;
+    }
+    for (size_t i = 0; i < builder->plugin_dep_count; ++i) {
+        nmo_plugin_dep_t *existing = &builder->plugin_deps[i];
+        if (existing->category == dep.category && nmo_guid_equals(existing->guid, dep.guid)) {
+            if (dep.version > existing->version) {
+                existing->version = dep.version;
+            }
+            return NMO_OK;
+        }
+    }
+    if (!nmo_reserve_items(&builder->allocator, (void **)&builder->plugin_deps,
+                           builder->plugin_dep_count, &builder->plugin_dep_capacity,
+                           builder->plugin_dep_count + 1u, sizeof(*builder->plugin_deps))) {
+        return NMO_ERR_NOMEM;
+    }
+    builder->plugin_deps[builder->plugin_dep_count++] = dep;
+    return NMO_OK;
+}
+
+nmo_status_t nmo_document_builder_add_included_file(
+    nmo_document_builder_t *builder,
+    const char *name,
+    const void *data,
+    uint32_t size,
+    const nmo_included_file_metadata_t *meta)
+{
+    if (builder == NULL || name == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    if (builder->finished || builder->document == NULL) {
+        return NMO_ERR_INVALID_STATE;
+    }
+    nmo_included_file_metadata_t clean_meta;
+    const nmo_included_file_metadata_t *meta_ptr = NULL;
+    if (meta != NULL) {
+        clean_meta = *meta;
+        clean_meta.attributes &= ~NMO_INCLUDED_FILE_ATTR_BORROWED;
+        meta_ptr = &clean_meta;
+    }
+    return nmo_document_internal_add_included_file_ex(
+        builder->document, name, data, size, meta_ptr);
+}
+
+nmo_status_t nmo_document_builder_add_manager_chunk(
+    nmo_document_builder_t *builder,
+    nmo_guid_t guid,
+    const nmo_chunk_t *source_chunk,
+    uint32_t manager_flags,
+    nmo_document_build_manager_policy_t policy,
+    nmo_document_build_chunk_mode_t chunk_mode,
+    const nmo_document_build_chunk_remap_t *chunk_remap)
+{
+    if (builder == NULL || source_chunk == NULL ||
+        !valid_manager_policy(policy) || !valid_chunk_mode(chunk_mode)) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    if (builder->finished || builder->document == NULL) {
+        return NMO_ERR_INVALID_STATE;
+    }
+
+    bool found = false;
+    size_t existing_index = 0u;
+    for (size_t i = 0; i < builder->manager_count; ++i) {
+        if (nmo_guid_equals(builder->managers[i].guid, guid)) {
+            found = true;
+            existing_index = i;
+            break;
+        }
+    }
+    if (found && policy == NMO_DOCUMENT_BUILD_MANAGER_KEEP_EXISTING) {
+        return NMO_OK;
+    }
+
+    uint32_t remap_flags = (manager_flags & NMO_MANAGER_DATA_FLAG_ORIGINAL_NO_FILE) != 0u
+        ? NMO_CHUNK_REMAP_ORIGINAL_NO_FILE
+        : NMO_CHUNK_REMAP_DEFAULT;
+    nmo_chunk_t *cloned = NULL;
+    bool opaque_shifted = false;
+    nmo_status_t st = prepare_cloned_chunk(
+        builder, source_chunk, remap_flags, chunk_mode, chunk_remap,
+        &cloned, &opaque_shifted);
+    if (st != NMO_OK) {
+        return st;
+    }
+
+    uint32_t sanitized_flags = manager_flags & ~NMO_MANAGER_DATA_FLAG_DISPATCHED;
+    if (found) {
+        builder_manager_entry_t *entry = &builder->managers[existing_index];
+        entry->chunk = cloned;
+        entry->flags = sanitized_flags;
+        entry->opaque_shifted = opaque_shifted;
+        return NMO_OK;
+    }
+
+    if (!nmo_reserve_items(&builder->allocator, (void **)&builder->managers,
+                           builder->manager_count, &builder->manager_capacity,
+                           builder->manager_count + 1u, sizeof(*builder->managers))) {
+        return NMO_ERR_NOMEM;
+    }
+    builder->managers[builder->manager_count++] = (builder_manager_entry_t){
+        .guid = guid,
+        .chunk = cloned,
+        .flags = sanitized_flags,
+        .opaque_shifted = opaque_shifted,
+    };
+    return NMO_OK;
+}
+
+nmo_status_t nmo_document_builder_add_object(
+    nmo_document_builder_t *builder,
+    const nmo_document_build_object_desc_t *desc,
+    void **out_state,
+    size_t *out_state_size)
+{
+    if (out_state != NULL) {
+        *out_state = NULL;
+    }
+    if (out_state_size != NULL) {
+        *out_state_size = 0u;
+    }
+
+    nmo_status_t st = validate_new_object_desc(builder, desc);
+    if (st != NMO_OK) {
+        return st;
+    }
+
+    nmo_document_t *doc = builder->document;
+    const nmo_type_registry_t *types = nmo_document_internal_type_registry(doc);
+    nmo_object_t *obj = create_object_shell(doc, desc, &st);
+    if (obj == NULL) {
+        return st;
+    }
+
+    const nmo_type_descriptor_t *type =
+        types != NULL ? nmo_type_query_find_for_object(types, obj) : NULL;
+    size_t state_size = 0u;
+    if (type != NULL) {
+        state_size = (type->ext != NULL && type->ext->total_state_size > 0u)
+            ? type->ext->total_state_size
+            : type->size;
+    }
+
+    bool state_initialized = false;
+    if (state_size > 0u) {
+        if (state_size > UINT32_MAX) {
+            nmo_object_destroy(obj);
+            return NMO_ERR_LIMIT_EXCEEDED;
+        }
+        st = nmo_object_alloc_state(obj, (uint32_t)state_size);
+        if (st != NMO_OK) {
+            nmo_object_destroy(obj);
+            return st;
+        }
+        nmo_allocator_t storage;
+        st = nmo_arena_get_allocator(doc->arena, &storage);
+        if (st == NMO_OK) {
+            st = nmo_runtime_create_state(types, type, obj->state, doc->arena, &storage);
+        }
+        if (st != NMO_OK) {
+            nmo_object_destroy(obj);
+            return st;
+        }
+        state_initialized = true;
+    }
+
+    void *state_ptr = obj->state;
+    st = nmo_object_repository_add(doc->repository, &obj);
+    if (st != NMO_OK) {
+        if (obj != NULL) {
+            if (state_initialized) {
+                nmo_runtime_destroy_object_state(doc, obj);
+            }
+            nmo_object_destroy(obj);
+        }
+        return st;
+    }
+
+    if (state_initialized) {
+        builder->state_objects++;
+    }
+    if (out_state != NULL) {
+        *out_state = state_ptr;
+    }
+    if (out_state_size != NULL) {
+        *out_state_size = state_size;
+    }
+    return NMO_OK;
+}
+
+nmo_status_t nmo_document_builder_add_object_copy(
+    nmo_document_builder_t *builder,
+    const nmo_document_build_object_desc_t *desc,
+    const void *source_state,
+    size_t source_state_size,
+    nmo_object_id_map_fn id_map,
+    void *id_map_user,
+    void **out_state)
+{
+    if (out_state != NULL) {
+        *out_state = NULL;
+    }
+    nmo_status_t st = validate_new_object_desc(builder, desc);
+    if (st != NMO_OK) {
+        return st;
+    }
+    if (source_state == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+
+    nmo_document_t *doc = builder->document;
+    const nmo_type_registry_t *types = nmo_document_internal_type_registry(doc);
+    if (types == NULL) {
+        return NMO_ERR_INVALID_STATE;
+    }
+
+    nmo_object_t stub = {
+        .id = desc->id,
+        .class_id = desc->class_id,
+        .type_guid = desc->type_guid,
+    };
+    const nmo_type_descriptor_t *type = nmo_type_query_find_for_object(types, &stub);
+    if (type == NULL) {
+        return NMO_ERR_NOT_FOUND;
+    }
+
+    size_t schema_size = (type->ext != NULL && type->ext->total_state_size > 0u)
+        ? type->ext->total_state_size
+        : type->size;
+    if (schema_size == 0u) {
+        return NMO_ERR_NOT_FOUND;
+    }
+    if (schema_size > UINT32_MAX ||
+        (source_state_size != 0u && source_state_size < schema_size)) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+
+    stub.state = (void *)source_state;
+    stub.state_size = (uint32_t)schema_size;
+
+    nmo_object_t *obj = create_object_shell(doc, desc, &st);
+    if (obj == NULL) {
+        return st;
+    }
+    st = nmo_object_alloc_state(obj, (uint32_t)schema_size);
+    if (st != NMO_OK) {
+        nmo_object_destroy(obj);
+        return st;
+    }
+
+    st = nmo_object_state_copy(
+        types,
+        &stub,
+        doc->arena,
+        id_map != NULL ? id_map : identity_id_map,
+        id_map_user,
+        0u,
+        obj->state,
+        schema_size);
+    if (st != NMO_OK) {
+        nmo_runtime_destroy_object_state(doc, obj);
+        nmo_object_destroy(obj);
+        return st;
+    }
+
+    void *state_ptr = obj->state;
+    st = nmo_object_repository_add(doc->repository, &obj);
+    if (st != NMO_OK) {
+        if (obj != NULL) {
+            nmo_runtime_destroy_object_state(doc, obj);
+            nmo_object_destroy(obj);
+        }
+        return st;
+    }
+
+    builder->state_objects++;
+    if (out_state != NULL) {
+        *out_state = state_ptr;
+    }
+    return NMO_OK;
+}
+
+nmo_status_t nmo_document_builder_add_object_chunk(
+    nmo_document_builder_t *builder,
+    const nmo_document_build_object_desc_t *desc,
+    const nmo_chunk_t *source_chunk,
+    nmo_document_build_chunk_mode_t chunk_mode,
+    const nmo_document_build_chunk_remap_t *chunk_remap)
+{
+    nmo_status_t st = validate_new_object_desc(builder, desc);
+    if (st != NMO_OK) {
+        return st;
+    }
+    if (source_chunk == NULL || !valid_chunk_mode(chunk_mode)) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+
+    nmo_document_t *doc = builder->document;
+    nmo_chunk_t *cloned = NULL;
+    bool opaque_shifted = false;
+    st = prepare_cloned_chunk(
+        builder, source_chunk, NMO_CHUNK_REMAP_DEFAULT, chunk_mode, chunk_remap,
+        &cloned, &opaque_shifted);
+    if (st != NMO_OK) {
+        return st;
+    }
+
+    nmo_object_t *obj = create_object_shell(doc, desc, &st);
+    if (obj == NULL) {
+        return st;
+    }
+    obj->chunk = cloned;
+
+    st = nmo_object_repository_add(doc->repository, &obj);
+    if (st != NMO_OK) {
+        if (obj != NULL) {
+            nmo_object_destroy(obj);
+        }
+        return st;
+    }
+
+    builder->raw_chunk_objects++;
+    if (opaque_shifted) {
+        builder->opaque_object_chunks++;
+    }
+    return NMO_OK;
+}
+
+nmo_status_t nmo_document_builder_finish(
+    nmo_document_builder_t *builder,
+    nmo_document_t **out_document,
+    nmo_document_build_stats_t *out_stats)
+{
+    if (out_document != NULL) {
+        *out_document = NULL;
+    }
+    if (builder == NULL || out_document == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    if (builder->finished || builder->document == NULL) {
+        return NMO_ERR_INVALID_STATE;
+    }
+
+    nmo_document_t *doc = builder->document;
+    size_t obj_count = doc->repository != NULL
+        ? nmo_object_repository_get_count(doc->repository)
+        : 0u;
+    size_t unremappable = builder->opaque_object_chunks;
+    for (size_t i = 0; i < builder->manager_count; ++i) {
+        if (builder->managers[i].opaque_shifted) {
+            unremappable++;
+        }
+    }
+
+    uint32_t included_count = 0u;
+    (void)nmo_document_get_included_files(doc, &included_count);
+
+    nmo_document_build_stats_t stats = {
+        .object_count = obj_count,
+        .state_objects = builder->state_objects,
+        .raw_chunk_objects = builder->raw_chunk_objects,
+        .manager_chunks = builder->manager_count,
+        .plugin_deps = builder->plugin_dep_count,
+        .included_files = included_count,
+        .unremappable_raw_chunks = unremappable,
+    };
+    if (out_stats != NULL) {
+        *out_stats = stats;
+    }
+
+    if (unremappable > 0u &&
+        (builder->flags & NMO_DOCUMENT_BUILD_ALLOW_OPAQUE_CHUNK_SHIFT) == 0u) {
+        return NMO_ERR_VALIDATION_FAILED;
+    }
+
+    if (builder->plugin_dep_count > UINT32_MAX ||
+        builder->manager_count > UINT32_MAX ||
+        obj_count > UINT32_MAX) {
+        return NMO_ERR_LIMIT_EXCEEDED;
+    }
+
+    nmo_plugin_dep_t *doc_deps = NULL;
+    if (builder->plugin_dep_count > 0u) {
+        size_t deps_bytes = 0u;
+        if (!nmo_safe_mul_size(builder->plugin_dep_count, sizeof(*doc_deps), &deps_bytes)) {
+            return NMO_ERR_LIMIT_EXCEEDED;
+        }
+        doc_deps = (nmo_plugin_dep_t *)nmo_arena_alloc(
+            doc->arena, deps_bytes, _Alignof(nmo_plugin_dep_t));
+        if (doc_deps == NULL) {
+            return NMO_ERR_NOMEM;
+        }
+        memcpy(doc_deps, builder->plugin_deps, deps_bytes);
+    }
+
+    nmo_status_t st = nmo_document_internal_set_plugin_dependencies(
+        doc, doc_deps, (uint32_t)builder->plugin_dep_count);
+    if (st != NMO_OK) {
+        return st;
+    }
+
+    nmo_manager_data_t *doc_mgrs = NULL;
+    if (builder->manager_count > 0u) {
+        size_t mgrs_bytes = 0u;
+        if (!nmo_safe_mul_size(builder->manager_count, sizeof(*doc_mgrs), &mgrs_bytes)) {
+            return NMO_ERR_LIMIT_EXCEEDED;
+        }
+        doc_mgrs = (nmo_manager_data_t *)nmo_arena_alloc(
+            doc->arena, mgrs_bytes, _Alignof(nmo_manager_data_t));
+        if (doc_mgrs == NULL) {
+            return NMO_ERR_NOMEM;
+        }
+        memset(doc_mgrs, 0, mgrs_bytes);
+        for (size_t i = 0; i < builder->manager_count; ++i) {
+            doc_mgrs[i].guid = builder->managers[i].guid;
+            doc_mgrs[i].chunk = builder->managers[i].chunk;
+            doc_mgrs[i].data_size = 0u;
+            doc_mgrs[i].flags = builder->managers[i].flags;
+        }
+    }
+    nmo_document_internal_set_manager_data(
+        doc, doc_mgrs, (uint32_t)builder->manager_count);
+
+    doc->file_state.info.object_count = (uint32_t)obj_count;
+    doc->file_state.info.manager_count = (uint32_t)builder->manager_count;
+
+    for (size_t i = 0; i < obj_count; ++i) {
+        nmo_object_t *obj = nmo_object_repository_get_by_index(doc->repository, i);
+        if (obj != NULL) {
+            obj->fidelity_load_index = (uint32_t)i;
+            obj->fidelity_load_count = (uint32_t)obj_count;
+            obj->fidelity_captured = 0u;
+        }
+    }
+
+    st = nmo_document_internal_rebuild_indexes(doc, NMO_INDEX_BUILD_ALL);
+    if (st != NMO_OK) {
+        return st;
+    }
+
+    builder->finished = true;
+    builder->document = NULL;
+    *out_document = doc;
+    return NMO_OK;
+}

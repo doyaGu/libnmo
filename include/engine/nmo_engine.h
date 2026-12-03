@@ -910,7 +910,8 @@ NMO_API bool nmo_engine_mesh_face(const nmo_engine_t *engine, nmo_object_id_t me
 #endif
 
 #include "engine/nmo_engine_checkpoint.h"
-#include "engine/nmo_engine_host.h"
 #include "engine/nmo_engine_diagnostics.h"
+#include "engine/nmo_engine_export.h"
+#include "engine/nmo_engine_host.h"
 
 #endif /* NMO_ENGINE_H */

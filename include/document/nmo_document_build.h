@@ -1,0 +1,257 @@
+/**
+ * @file nmo_document_build.h
+ * @brief Incremental construction of standalone documents from states and raw chunks.
+ *
+ * Advanced C tier; not part of the umbrella header (nmo.h).
+ */
+
+#ifndef NMO_DOCUMENT_BUILD_H
+#define NMO_DOCUMENT_BUILD_H
+
+#include "nmo_types.h"
+#include "core/nmo_error.h"
+#include "core/nmo_guid.h"
+#include "document/nmo_document.h"
+#include "document/nmo_object_state_copy.h"
+#include "format/nmo_file_state.h"
+#include "format/nmo_header1.h"
+
+#include <stddef.h>
+#include <stdint.h>
+
+#define NMO_DOCUMENT_BUILD_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
+#define NMO_DOCUMENT_BUILD_API_TIER NMO_API_TIER_ADVANCED_C
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct nmo_document_builder nmo_document_builder_t;
+typedef struct nmo_chunk nmo_chunk_t;
+typedef struct nmo_id_remap nmo_id_remap_t;
+
+/** Flags controlling document builder validation and output rules. */
+typedef enum nmo_document_build_flags {
+    NMO_DOCUMENT_BUILD_DEFAULT = 0,
+    /** Allow finishing even when an opaque v4+ file-mode raw chunk could not keep
+     *  its source object indices unchanged. */
+    NMO_DOCUMENT_BUILD_ALLOW_OPAQUE_CHUNK_SHIFT = 1u << 0
+} nmo_document_build_flags_t;
+
+/** Conflict resolution policy when adding a manager chunk for an existing GUID. */
+typedef enum nmo_document_build_manager_policy {
+    NMO_DOCUMENT_BUILD_MANAGER_REPLACE = 0,
+    NMO_DOCUMENT_BUILD_MANAGER_KEEP_EXISTING = 1
+} nmo_document_build_manager_policy_t;
+
+/** Relationship between raw chunk object references and the output document layout. */
+typedef enum nmo_document_build_chunk_mode {
+    /** Source indices or runtime IDs are already aligned with the output document. */
+    NMO_DOCUMENT_BUILD_CHUNK_SELF_CONTAINED = 0,
+    /** Source file indices differ from the output document; remap trackable IDs or
+     *  flag opaque v4+ file-mode chunks. */
+    NMO_DOCUMENT_BUILD_CHUNK_SOURCE_SHIFTED = 1
+} nmo_document_build_chunk_mode_t;
+
+/** Dual remap tables for source-shifted chunks holding both file indices and 1-based IDs. */
+typedef struct nmo_document_build_chunk_remap {
+    const nmo_id_remap_t *file_index_remap; /**< 0-based source index -> destination index. */
+    const nmo_id_remap_t *object_id_remap;  /**< 1-based source file/object ID -> dest ID. */
+} nmo_document_build_chunk_remap_t;
+
+/** Descriptor of an object added to a document builder. */
+typedef struct nmo_document_build_object_desc {
+    nmo_object_id_t id;
+    nmo_class_id_t class_id;
+    const char *name;
+    uint32_t flags;
+    uint32_t save_flags;
+    uint32_t creation_flags;
+    nmo_guid_t type_guid;
+    nmo_object_id_t file_id;
+} nmo_document_build_object_desc_t;
+
+/** Summary statistics reported when finishing a document build. */
+typedef struct nmo_document_build_stats {
+    size_t object_count;
+    size_t state_objects;
+    size_t raw_chunk_objects;
+    size_t manager_chunks;
+    size_t plugin_deps;
+    size_t included_files;
+    size_t unremappable_raw_chunks;
+} nmo_document_build_stats_t;
+
+/**
+ * @brief Create an incremental builder over a fresh standalone document.
+ *
+ * @param ctx Runtime context supplying type schemas and allocator defaults.
+ * @param desc Optional document descriptor (NULL uses context defaults).
+ * @param flags Bitmask of nmo_document_build_flags_t values.
+ * @param out_builder Receives the created builder handle on success.
+ * @return NMO_OK on success, or an error code on invalid args or allocation failure.
+ */
+NMO_API nmo_status_t nmo_document_builder_create(
+    nmo_context_t *ctx,
+    const nmo_document_desc_t *desc,
+    uint32_t flags,
+    nmo_document_builder_t **out_builder);
+
+/**
+ * @brief Destroy a builder, releasing any unfinished document and scratch allocations.
+ *
+ * @param builder Builder to destroy (NULL-safe).
+ */
+NMO_API void nmo_document_builder_destroy(nmo_document_builder_t *builder);
+
+/**
+ * @brief Borrow the target document's arena for builder-owned allocations.
+ *
+ * @param builder Builder instance.
+ * @return Borrowed arena pointer, or NULL if @p builder is NULL or finished.
+ */
+NMO_API nmo_arena_t *nmo_document_builder_get_arena(nmo_document_builder_t *builder);
+
+/**
+ * @brief Pre-size the target repository before adding a known number of objects.
+ *
+ * @param builder Builder instance.
+ * @param count Expected object count.
+ * @return NMO_OK on success, or an error code on invalid state or allocation failure.
+ */
+NMO_API nmo_status_t nmo_document_builder_reserve_objects(
+    nmo_document_builder_t *builder,
+    size_t count);
+
+/**
+ * @brief Set the target document's file info header fields.
+ *
+ * @param builder Builder instance.
+ * @param info File header metadata to copy into the target document.
+ * @return NMO_OK on success, or an error code on invalid arguments or state.
+ */
+NMO_API nmo_status_t nmo_document_builder_set_file_info(
+    nmo_document_builder_t *builder,
+    const nmo_file_info_t *info);
+
+/**
+ * @brief Add a plugin dependency, deduplicating by (guid, category) with max version.
+ *
+ * @param builder Builder instance.
+ * @param dep Plugin dependency entry to record.
+ * @return NMO_OK on success, or an error code on invalid state or allocation failure.
+ */
+NMO_API nmo_status_t nmo_document_builder_add_plugin_dep(
+    nmo_document_builder_t *builder,
+    nmo_plugin_dep_t dep);
+
+/**
+ * @brief Append a deep copy of an included file and optional owner metadata.
+ *
+ * @param builder Builder instance.
+ * @param name File name or path recorded on the entry.
+ * @param data File payload bytes (copied into document storage).
+ * @param size Payload length in bytes.
+ * @param meta Optional owner metadata (NULL for unowned entry).
+ * @return NMO_OK on success, or an error code on invalid args or allocation failure.
+ */
+NMO_API nmo_status_t nmo_document_builder_add_included_file(
+    nmo_document_builder_t *builder,
+    const char *name,
+    const void *data,
+    uint32_t size,
+    const nmo_included_file_metadata_t *meta);
+
+/**
+ * @brief Clone and attach a manager chunk according to @p policy and @p chunk_mode.
+ *
+ * @param builder Builder instance.
+ * @param guid Target manager GUID.
+ * @param source_chunk Source chunk to clone and optionally remap.
+ * @param manager_flags Source manager flags (DISPATCHED bit is cleared).
+ * @param policy Replace vs keep-existing policy on duplicate @p guid.
+ * @param chunk_mode Whether references are self-contained or source-shifted.
+ * @param chunk_remap Remap tables used when @p chunk_mode is SOURCE_SHIFTED.
+ * @return NMO_OK on success, or an error code on invalid args or remap failure.
+ */
+NMO_API nmo_status_t nmo_document_builder_add_manager_chunk(
+    nmo_document_builder_t *builder,
+    nmo_guid_t guid,
+    const nmo_chunk_t *source_chunk,
+    uint32_t manager_flags,
+    nmo_document_build_manager_policy_t policy,
+    nmo_document_build_chunk_mode_t chunk_mode,
+    const nmo_document_build_chunk_remap_t *chunk_remap);
+
+/**
+ * @brief Create an object with default-initialized schema state if its class has one.
+ *
+ * @param builder Builder instance.
+ * @param desc Object metadata descriptor.
+ * @param out_state Optional output receiving the allocated state (or NULL if stateless).
+ * @param out_state_size Optional output receiving state byte size (0 if stateless).
+ * @return NMO_OK on success, or an error code on invalid args, duplicate ID, or OOM.
+ */
+NMO_API nmo_status_t nmo_document_builder_add_object(
+    nmo_document_builder_t *builder,
+    const nmo_document_build_object_desc_t *desc,
+    void **out_state,
+    size_t *out_state_size);
+
+/**
+ * @brief Create an object and deep-copy @p source_state into the document, remapping IDs.
+ *
+ * @param builder Builder instance.
+ * @param desc Object metadata descriptor.
+ * @param source_state Source schema state struct pointer.
+ * @param source_state_size Byte size of @p source_state, or 0 for exact schema size.
+ * @param id_map Optional reference-remapping callback (NULL keeps IDs unchanged).
+ * @param id_map_user Opaque context pointer passed to @p id_map.
+ * @param out_state Optional output receiving borrowed pointer to copied state.
+ * @return NMO_OK on success, or an error code on validation, copy, or OOM failure.
+ */
+NMO_API nmo_status_t nmo_document_builder_add_object_copy(
+    nmo_document_builder_t *builder,
+    const nmo_document_build_object_desc_t *desc,
+    const void *source_state,
+    size_t source_state_size,
+    nmo_object_id_map_fn id_map,
+    void *id_map_user,
+    void **out_state);
+
+/**
+ * @brief Create a chunk-backed object by cloning and optionally remapping @p source_chunk.
+ *
+ * @param builder Builder instance.
+ * @param desc Object metadata descriptor.
+ * @param source_chunk Source chunk to clone and attach to the new object.
+ * @param chunk_mode Whether references are self-contained or source-shifted.
+ * @param chunk_remap Remap tables used when @p chunk_mode is SOURCE_SHIFTED.
+ * @return NMO_OK on success, or an error code on invalid args or remap failure.
+ */
+NMO_API nmo_status_t nmo_document_builder_add_object_chunk(
+    nmo_document_builder_t *builder,
+    const nmo_document_build_object_desc_t *desc,
+    const nmo_chunk_t *source_chunk,
+    nmo_document_build_chunk_mode_t chunk_mode,
+    const nmo_document_build_chunk_remap_t *chunk_remap);
+
+/**
+ * @brief Finalize metadata, indexes, and opaque-chunk checks, transferring the document out.
+ *
+ * @param builder Builder instance (cannot be reused after success).
+ * @param out_document Receives the newly constructed caller-owned document.
+ * @param out_stats Optional output receiving build summary metrics.
+ * @return NMO_OK on success, or an error code (e.g. NMO_ERR_VALIDATION_FAILED on
+ *         unremappable opaque chunks without NMO_DOCUMENT_BUILD_ALLOW_OPAQUE_CHUNK_SHIFT).
+ */
+NMO_API nmo_status_t nmo_document_builder_finish(
+    nmo_document_builder_t *builder,
+    nmo_document_t **out_document,
+    nmo_document_build_stats_t *out_stats);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* NMO_DOCUMENT_BUILD_H */

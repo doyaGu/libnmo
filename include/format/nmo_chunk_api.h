@@ -1455,6 +1455,84 @@ NMO_API nmo_status_t nmo_chunk_remap_object_ids_or(nmo_chunk_t *chunk,
                                                    nmo_object_id_t unmapped,
                                                    nmo_arena_t *scratch);
 
+/**
+ * @brief Remap 0-based file object indices stored in a chunk.
+ *
+ * Unlike nmo_chunk_remap_object_ids_or(), index 0 is treated as a valid
+ * file-object index (allowing remap from/to 0) and NMO_OBJECT_ID_INVALID
+ * (0xFFFFFFFF) is preserved as the file-mode null sentinel.
+ *
+ * @param chunk Chunk whose ID references are rewritten in place.
+ * @param remap Remap table mapping old 0-based file indices to new indices.
+ * @param unmapped Replacement value for IDs absent from @p remap.
+ * @param scratch Optional scratch arena for rollback backup buffers (NULL uses
+ *                @p chunk->arena).
+ * @return NMO_OK on success, or an error code leaving @p chunk unmodified.
+ */
+NMO_API nmo_status_t nmo_chunk_remap_file_indices(nmo_chunk_t *chunk,
+                                                  const nmo_id_remap_t *remap,
+                                                  nmo_object_id_t unmapped,
+                                                  nmo_arena_t *scratch);
+
+/** Flags controlling chunk remap analysis and mixed-ID remapping. */
+typedef enum nmo_chunk_remap_flags {
+    NMO_CHUNK_REMAP_DEFAULT = 0u,
+    /** Top-level chunk was originally non-file-mode at load time
+     *  (NMO_MANAGER_DATA_FLAG_ORIGINAL_NO_FILE) and stores 1-based object IDs. */
+    NMO_CHUNK_REMAP_ORIGINAL_NO_FILE = 1u << 0
+} nmo_chunk_remap_flags_t;
+
+/** Classification of ID references and opacity across a chunk and its sub-chunks. */
+typedef struct nmo_chunk_remap_info {
+    bool has_opaque_file_data;
+    bool needs_file_index_remap;
+    bool needs_object_id_remap;
+} nmo_chunk_remap_info_t;
+
+/**
+ * @brief Clear borrowed file_context pointers across @p chunk and its sub-chunks.
+ *
+ * @param chunk Root chunk to detach from any source file context (NULL-safe).
+ */
+NMO_API void nmo_chunk_clear_file_context_recursive(nmo_chunk_t *chunk);
+
+/**
+ * @brief Inspect a chunk tree to classify embedded ID tables and opaque file data.
+ *
+ * Walks top-level chunk buffers, embedded sub-chunks in chunk_refs, and any
+ * attached chunk->chunks entries.
+ *
+ * @param chunk Root chunk to inspect.
+ * @param flags Bitmask of nmo_chunk_remap_flags_t values.
+ * @param out_info Output structure receiving classification flags.
+ * @return NMO_OK on success, or an error on invalid arguments or malformed layout.
+ */
+NMO_API nmo_status_t nmo_chunk_analyze_remap(const nmo_chunk_t *chunk,
+                                             uint32_t flags,
+                                             nmo_chunk_remap_info_t *out_info);
+
+/**
+ * @brief Remap both 0-based file indices and 1-based object IDs across a chunk tree.
+ *
+ * Dispatches per-chunk based on file-mode status and chunk version: v4+ file-mode
+ * chunks and embedded file_flag == 1 sub-chunks remap 0-based file indices using
+ * @p file_index_remap (preserving NMO_OBJECT_ID_INVALID), whereas non-file chunks
+ * (or NMO_CHUNK_REMAP_ORIGINAL_NO_FILE top-level chunks), legacy < v4 chunks, and
+ * embedded file_flag != 1 sub-chunks remap 1-based IDs using @p object_id_remap.
+ *
+ * @param chunk Chunk tree to rewrite in place.
+ * @param file_index_remap Table mapping 0-based file indices (NULL if none needed).
+ * @param object_id_remap Table mapping 1-based object/file IDs (NULL if none needed).
+ * @param flags Bitmask of nmo_chunk_remap_flags_t values for @p chunk.
+ * @param scratch Optional scratch arena for rollback backup buffers.
+ * @return NMO_OK on success, or an error leaving @p chunk unmodified.
+ */
+NMO_API nmo_status_t nmo_chunk_remap_mixed_ids(nmo_chunk_t *chunk,
+                                               const nmo_id_remap_t *file_index_remap,
+                                               const nmo_id_remap_t *object_id_remap,
+                                               uint32_t flags,
+                                               nmo_arena_t *scratch);
+
 // =============================================================================
 // BITMAP OPERATIONS
 // =============================================================================
