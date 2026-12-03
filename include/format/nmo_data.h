@@ -58,6 +58,8 @@ typedef struct nmo_manager_data {
 
 #define NMO_MANAGER_DATA_FLAG_DISPATCHED 0x00000001u
 #define NMO_MANAGER_DATA_FLAG_ERROR      0x00000002u
+/** The original compact chunk header omitted FILE, even though loading uses file context. */
+#define NMO_MANAGER_DATA_FLAG_ORIGINAL_NO_FILE 0x00000004u
 
 /**
  * @brief Object data from file

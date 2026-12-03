@@ -22,6 +22,7 @@ static void test_manager_guid_roundtrip(void);
 static void test_object_metadata_roundtrip(void);
 static void test_mixed_data_roundtrip(void);
 static void test_manager_with_chunk_data(void);
+static void test_manager_preserves_serialized_file_option(void);
 static void test_manager_chunk_with_data_size_unset(void);
 static void test_object_chunk_with_data_size_unset(void);
 static void test_parse_with_chunk_pool(void);
@@ -34,6 +35,8 @@ static void register_tests(void) {
     test_register("data_roundtrip", "object_metadata_roundtrip", test_object_metadata_roundtrip);
     test_register("data_roundtrip", "mixed_data_roundtrip", test_mixed_data_roundtrip);
     test_register("data_roundtrip", "manager_with_chunk_data", test_manager_with_chunk_data);
+    test_register("data_roundtrip", "manager_preserves_serialized_file_option",
+                  test_manager_preserves_serialized_file_option);
     test_register("data_roundtrip", "manager_chunk_with_data_size_unset", test_manager_chunk_with_data_size_unset);
     test_register("data_roundtrip", "object_chunk_with_data_size_unset", test_object_chunk_with_data_size_unset);
     test_register("data_roundtrip", "parse_with_chunk_pool", test_parse_with_chunk_pool);
@@ -315,6 +318,45 @@ static void test_manager_with_chunk_data(void) {
     ASSERT_EQ(read_result, NMO_OK);
     ASSERT_EQ(dword3, 0x12345678);
     
+    nmo_arena_destroy(arena);
+}
+
+static void test_manager_preserves_serialized_file_option(void)
+{
+    nmo_arena_t *arena = nmo_arena_create(NULL, 8192);
+    ASSERT_NOT_NULL(arena);
+
+    for (unsigned file = 0; file < 2; ++file) {
+        nmo_chunk_t *chunk = nmo_chunk_create(arena);
+        ASSERT_NOT_NULL(chunk);
+        ASSERT_EQ(NMO_OK, nmo_chunk_start_write(chunk));
+        if (file != 0) {
+            chunk->chunk_options |= NMO_CHUNK_OPTION_FILE;
+            ASSERT_EQ(NMO_OK, nmo_chunk_write_int(chunk, 42));
+        } else {
+            /* A standalone chunk can carry its own object-ID tracking table. */
+            ASSERT_EQ(NMO_OK, nmo_chunk_write_object_id(chunk, 42));
+            ASSERT_EQ(1u, chunk->ids.count);
+        }
+        nmo_chunk_close(chunk);
+        nmo_manager_data_t manager = {.guid = {0x12345678, 0x9abcdef0}, .chunk = chunk};
+        nmo_data_section_t source = {.manager_count = 1, .managers = &manager};
+        uint8_t before[64], after[64];
+        size_t before_size, after_size;
+        ASSERT_EQ(NMO_OK, nmo_data_section_serialize(
+            &source, 8, before, sizeof(before), &before_size, arena));
+        ASSERT_EQ(file != 0, (before[15] & NMO_CHUNK_OPTION_FILE) != 0);
+
+        nmo_data_section_t parsed = {.manager_count = 1};
+        ASSERT_EQ(NMO_OK, nmo_data_section_parse(before, before_size, 8, &parsed, NULL, arena));
+        ASSERT_NOT_NULL(parsed.managers[0].chunk);
+        ASSERT_TRUE((parsed.managers[0].chunk->chunk_options & NMO_CHUNK_OPTION_FILE) != 0);
+        ASSERT_EQ(NMO_OK, nmo_data_section_serialize(
+            &parsed, 8, after, sizeof(after), &after_size, arena));
+        ASSERT_EQ(before_size, after_size);
+        ASSERT_EQ(0, memcmp(before, after, before_size));
+        ASSERT_TRUE((parsed.managers[0].chunk->chunk_options & NMO_CHUNK_OPTION_FILE) != 0);
+    }
     nmo_arena_destroy(arena);
 }
 

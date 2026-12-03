@@ -136,6 +136,10 @@ static nmo_status_t parse_manager_data(
                                     (unsigned)i,
                                     (unsigned)mgr->data_size);
 
+            if (mgr->chunk->chunk_version >= NMO_CHUNK_VERSION3 &&
+                (mgr->chunk->chunk_options & NMO_CHUNK_OPTION_FILE) == 0) {
+                mgr->flags |= NMO_MANAGER_DATA_FLAG_ORIGINAL_NO_FILE;
+            }
             mgr->chunk->chunk_options |= NMO_CHUNK_OPTION_FILE;
             mgr->chunk->uncompressed_size = mgr->data_size;
 
@@ -143,8 +147,6 @@ static nmo_status_t parse_manager_data(
         } else {
             mgr->chunk = NULL;
         }
-
-        mgr->flags = 0;
     }
 
     NMO_RETURN_OK();
@@ -575,6 +577,20 @@ static nmo_status_t data_section_plan_add_entry_size(size_t *total_size, size_t 
     NMO_RETURN_OK();
 }
 
+static const nmo_chunk_t *manager_chunk_for_save(
+    const nmo_manager_data_t *manager, nmo_chunk_t *copy)
+{
+    const nmo_chunk_t *chunk = manager->chunk;
+    if (chunk == NULL || (manager->flags & NMO_MANAGER_DATA_FLAG_ORIGINAL_NO_FILE) == 0) {
+        return chunk;
+    }
+    /* Keep runtime file context on the original chunk. Serializing with FILE
+       would also discard any object-ID tracking table in the loaded chunk. */
+    *copy = *chunk;
+    copy->chunk_options &= ~NMO_CHUNK_OPTION_FILE;
+    return copy;
+}
+
 static nmo_status_t data_section_measure(const nmo_data_section_t *section,
                                          uint32_t file_version, size_t *out_size) {
     size_t total = data_section_leading_bytes(file_version);
@@ -586,9 +602,11 @@ static nmo_status_t data_section_measure(const nmo_data_section_t *section,
         return NMO_ERR_CORRUPT;
     }
     for (uint32_t i = 0u; i < managers; ++i) {
+        nmo_chunk_t copy;
+        const nmo_chunk_t *chunk = manager_chunk_for_save(&section->managers[i], &copy);
         size_t bytes = 0u;
-        if (section->managers[i].chunk != NULL) {
-            NMO_RETURN_IF_ERROR(nmo_chunk_measure_version1(section->managers[i].chunk, &bytes));
+        if (chunk != NULL) {
+            NMO_RETURN_IF_ERROR(nmo_chunk_measure_version1(chunk, &bytes));
         }
         NMO_RETURN_IF_ERROR(data_section_plan_add_entry_size(&total, 12u, bytes));
     }
@@ -641,9 +659,11 @@ nmo_status_t nmo_data_section_plan_build(
         for (uint32_t i = 0; i < data_section->manager_count; i++) {
             const nmo_manager_data_t *mgr = &data_section->managers[i];
             nmo_data_chunk_slice_t *slice = &staged.manager_slices[i];
-            NMO_RETURN_IF_ERROR_CTX(data_section_make_slice(mgr->chunk, arena, slice),
-                                    "Failed to plan manager data chunk (index=%u)",
-                                    (unsigned)i);
+            nmo_chunk_t copy;
+            NMO_RETURN_IF_ERROR_CTX(
+                data_section_make_slice(manager_chunk_for_save(mgr, &copy), arena, slice),
+                "Failed to plan manager data chunk (index=%u)",
+                (unsigned)i);
             NMO_RETURN_IF_ERROR(data_section_plan_add_entry_size(&staged.total_size, 12u, slice->size));
         }
     }
