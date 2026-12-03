@@ -168,5 +168,13 @@ int nmo_lua_parse_parameter_write_options(lua_State *state,
 int nmo_lua_plan_fold(lua_State *state);
 int nmo_lua_plan_set_probe_selector_analysis(lua_State *state);
 
+void nmo_lua_script_push_catalog(lua_State *state, nmo_context_t *ctx);
+int nmo_lua_script_paths(lua_State *state);
+int nmo_lua_script_objects_named(lua_State *state);
+int nmo_lua_script_attribute_types(lua_State *state);
+int nmo_lua_script_stored(lua_State *state);
+int nmo_lua_script_attributes(lua_State *state);
+int nmo_lua_script_layouts(lua_State *state);
+
 #endif /* NMO_LUA_BINDINGS_INTERNAL_H */
 

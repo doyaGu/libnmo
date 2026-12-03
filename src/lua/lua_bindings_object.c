@@ -85,28 +85,13 @@ static nmo_status_t nmo_lua_push_query_objects(lua_State *state,
     return NMO_OK;
 }
 
-static void nmo_lua_push_copy_result(lua_State *state,
-                                     const nmo_runtime_report_t *result)
+static void nmo_lua_push_object_edit_result(lua_State *state,
+                                            const char *count_field,
+                                            size_t count,
+                                            const nmo_runtime_report_t *result)
 {
     lua_createtable(state, 0, 4);
-    nmo_lua_set_integer_field(
-        state, "copied_count", (lua_Integer)result->copied_objects);
-    nmo_lua_set_integer_field(
-        state, "affected_count", (lua_Integer)result->affected_objects);
-    nmo_lua_set_integer_field(
-        state,
-        "manager_event_errors",
-        (lua_Integer)result->manager_event_errors);
-    nmo_lua_set_integer_field(
-        state, "object_hook_errors", (lua_Integer)result->object_hook_errors);
-}
-
-static void nmo_lua_push_destroy_result(lua_State *state,
-                                        const nmo_runtime_report_t *result)
-{
-    lua_createtable(state, 0, 4);
-    nmo_lua_set_integer_field(
-        state, "deleted_count", (lua_Integer)result->deleted_objects);
+    nmo_lua_set_integer_field(state, count_field, (lua_Integer)count);
     nmo_lua_set_integer_field(
         state, "affected_count", (lua_Integer)result->affected_objects);
     nmo_lua_set_integer_field(
@@ -418,51 +403,7 @@ static int nmo_lua_object_query_first(lua_State *state)
     return 1;
 }
 
-static int nmo_lua_object_query_collect(lua_State *state)
-{
-    nmo_document_t *document = NULL;
-    nmo_lua_handle_scope_t *document_scope = NULL;
-    nmo_object_query_context_t query_ctx = {0};
-    nmo_object_query_t query = {0};
-    char *owned_name = NULL;
-    nmo_arena_t *arena = NULL;
-    nmo_object_t **objects = NULL;
-    size_t count = 0u;
-    nmo_status_t status =
-        nmo_lua_check_document_handle(state, 1, &document, &document_scope);
-    if (status != NMO_OK) {
-        return nmo_lua_raise_last_error(state, status, "Invalid document handle");
-    }
-
-    status = nmo_lua_parse_object_query(state, 2, &query, &owned_name);
-    if (status != NMO_OK) {
-        return nmo_lua_raise_last_error(state, status, "Invalid object query");
-    }
-
-    arena = nmo_arena_create(NULL, 0);
-    if (arena == NULL) {
-        free(owned_name);
-        return nmo_lua_raise_last_error(state, NMO_ERR_NOMEM, "Failed to allocate query arena");
-    }
-
-    status = nmo_lua_object_make_query_context(document, &query_ctx);
-    if (status == NMO_OK) {
-        status = nmo_object_query_collect(
-            &query_ctx, &query, arena, &objects, &count, NULL);
-    }
-    free(owned_name);
-    if (status == NMO_OK) {
-        status = nmo_lua_push_query_objects(
-            state, document, document_scope, objects, count);
-    }
-    nmo_arena_destroy(arena);
-    if (status != NMO_OK) {
-        return nmo_lua_raise_last_error(state, status, "Failed to query document objects");
-    }
-    return 1;
-}
-
-static int nmo_lua_object_query_collect_info(lua_State *state)
+static int nmo_lua_object_query_collect_common(lua_State *state, bool with_info)
 {
     nmo_document_t *document = NULL;
     nmo_lua_handle_scope_t *document_scope = NULL;
@@ -487,32 +428,52 @@ static int nmo_lua_object_query_collect_info(lua_State *state)
     arena = nmo_arena_create(NULL, 0);
     if (arena == NULL) {
         free(owned_name);
-        return nmo_lua_raise_last_error(state, NMO_ERR_NOMEM, "Failed to allocate query arena");
+        return nmo_lua_raise_last_error(
+            state, NMO_ERR_NOMEM, "Failed to allocate query arena");
     }
 
     status = nmo_lua_object_make_query_context(document, &query_ctx);
     if (status == NMO_OK) {
         status = nmo_object_query_collect(
-            &query_ctx, &query, arena, &objects, &count, &result);
+            &query_ctx, &query, arena, &objects, &count,
+            with_info ? &result : NULL);
     }
     free(owned_name);
     if (status == NMO_OK) {
-        lua_createtable(state, 0, 5);
+        if (with_info) {
+            lua_createtable(state, 0, 5);
+        }
         status = nmo_lua_push_query_objects(
             state, document, document_scope, objects, count);
-        if (status == NMO_OK) {
+        if (with_info && status == NMO_OK) {
             lua_setfield(state, -2, "objects");
             nmo_lua_set_integer_field(state, "total", (lua_Integer)result.total);
-            nmo_lua_set_integer_field(state, "matched", (lua_Integer)result.matched);
-            nmo_lua_set_integer_field(state, "visited", (lua_Integer)result.visited);
-            nmo_lua_set_boolean_field(state, "stopped_early", result.stopped_early);
+            nmo_lua_set_integer_field(
+                state, "matched", (lua_Integer)result.matched);
+            nmo_lua_set_integer_field(
+                state, "visited", (lua_Integer)result.visited);
+            nmo_lua_set_boolean_field(
+                state, "stopped_early", result.stopped_early);
+        } else if (with_info) {
+            lua_pop(state, 1);
         }
     }
     nmo_arena_destroy(arena);
     if (status != NMO_OK) {
-        return nmo_lua_raise_last_error(state, status, "Failed to query document objects");
+        return nmo_lua_raise_last_error(
+            state, status, "Failed to query document objects");
     }
     return 1;
+}
+
+static int nmo_lua_object_query_collect(lua_State *state)
+{
+    return nmo_lua_object_query_collect_common(state, false);
+}
+
+static int nmo_lua_object_query_collect_info(lua_State *state)
+{
+    return nmo_lua_object_query_collect_common(state, true);
 }
 
 static int nmo_lua_object_find_object_by_name(lua_State *state)
@@ -545,24 +506,35 @@ static int nmo_lua_object_find_object_by_name(lua_State *state)
     return 1;
 }
 
-static int nmo_lua_object_total_edge_count(lua_State *state)
+static nmo_ref_graph_t *nmo_lua_check_ref_graph(lua_State *state, int index)
 {
     nmo_document_t *document = NULL;
-    nmo_ref_graph_t *graph = NULL;
+    nmo_status_t status =
+        nmo_lua_check_document_handle(state, index, &document, NULL);
+    if (status != NMO_OK) {
+        nmo_lua_raise_last_error(state, status, "Invalid document handle");
+        return NULL;
+    }
+
+    nmo_ref_graph_t *graph =
+        document != NULL ? nmo_document_internal_ref_graph(document) : NULL;
+    if (graph == NULL) {
+        nmo_lua_raise_last_error(
+            state, NMO_ERR_INVALID_STATE, "Reference graph is unavailable");
+        return NULL;
+    }
+    return graph;
+}
+
+static int nmo_lua_object_total_edge_count(lua_State *state)
+{
+    nmo_ref_graph_t *graph = nmo_lua_check_ref_graph(state, 1);
+    if (graph == NULL) {
+        return 0;
+    }
     nmo_ref_edge_t *edges = NULL;
     size_t count = 0u;
-    nmo_status_t status =
-        nmo_lua_check_document_handle(state, 1, &document, NULL);
-    if (status != NMO_OK) {
-        return nmo_lua_raise_last_error(state, status, "Invalid document handle");
-    }
-
-    graph = document != NULL ? nmo_document_internal_ref_graph(document) : NULL;
-    if (graph == NULL) {
-        return nmo_lua_raise_last_error(state, NMO_ERR_INVALID_STATE, "Reference graph is unavailable");
-    }
-
-    status = nmo_ref_graph_get_edges(graph, &edges, &count);
+    nmo_status_t status = nmo_ref_graph_get_edges(graph, &edges, &count);
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(state, status, "Reference query failed");
     }
@@ -572,22 +544,13 @@ static int nmo_lua_object_total_edge_count(lua_State *state)
 
 static int nmo_lua_object_broken_edge_count(lua_State *state)
 {
-    nmo_document_t *document = NULL;
-    nmo_ref_graph_t *graph = NULL;
+    nmo_ref_graph_t *graph = nmo_lua_check_ref_graph(state, 1);
+    if (graph == NULL) {
+        return 0;
+    }
     nmo_ref_edge_t *broken_edges = NULL;
     size_t count = 0u;
-    nmo_status_t status =
-        nmo_lua_check_document_handle(state, 1, &document, NULL);
-    if (status != NMO_OK) {
-        return nmo_lua_raise_last_error(state, status, "Invalid document handle");
-    }
-
-    graph = document != NULL ? nmo_document_internal_ref_graph(document) : NULL;
-    if (graph == NULL) {
-        return nmo_lua_raise_last_error(state, NMO_ERR_INVALID_STATE, "Reference graph is unavailable");
-    }
-
-    status = nmo_ref_graph_validate(graph, &broken_edges, &count);
+    nmo_status_t status = nmo_ref_graph_validate(graph, &broken_edges, &count);
     if (status == NMO_ERR_VALIDATION_FAILED) {
         status = NMO_OK;
     }
@@ -690,7 +653,8 @@ static int nmo_lua_object_collect_edge_list(lua_State *state,
     return 1;
 }
 
-static int nmo_lua_object_outgoing_edges(lua_State *state)
+static int nmo_lua_object_edges(lua_State *state,
+                                nmo_object_refs_direction_t direction)
 {
     nmo_lua_object_handle_data_t *handle = NULL;
     nmo_object_t *object = NULL;
@@ -703,25 +667,18 @@ static int nmo_lua_object_outgoing_edges(lua_State *state)
     return nmo_lua_object_collect_edge_list(state,
                                             handle->document,
                                             nmo_object_get_id(object),
-                                            NMO_OBJECT_REFS_OUTGOING,
+                                            direction,
                                             false);
+}
+
+static int nmo_lua_object_outgoing_edges(lua_State *state)
+{
+    return nmo_lua_object_edges(state, NMO_OBJECT_REFS_OUTGOING);
 }
 
 static int nmo_lua_object_incoming_edges(lua_State *state)
 {
-    nmo_lua_object_handle_data_t *handle = NULL;
-    nmo_object_t *object = NULL;
-    nmo_status_t status =
-        nmo_lua_check_object_handle(state, 1, &handle, &object);
-    if (status != NMO_OK) {
-        return nmo_lua_raise_last_error(state, status, "Invalid object handle");
-    }
-
-    return nmo_lua_object_collect_edge_list(state,
-                                            handle->document,
-                                            nmo_object_get_id(object),
-                                            NMO_OBJECT_REFS_INCOMING,
-                                            false);
+    return nmo_lua_object_edges(state, NMO_OBJECT_REFS_INCOMING);
 }
 
 static int nmo_lua_object_all_edges(lua_State *state)
@@ -839,7 +796,9 @@ static int nmo_lua_object_create_object(lua_State *state)
     return 1;
 }
 
-static int nmo_lua_object_copy_objects(lua_State *state)
+static int nmo_lua_object_batch_edit(lua_State *state,
+                                     bool destroy,
+                                     bool with_info)
 {
     nmo_document_t *document = NULL;
     nmo_arena_t *arena = NULL;
@@ -853,130 +812,53 @@ static int nmo_lua_object_copy_objects(lua_State *state)
         return nmo_lua_raise_last_error(state, status, "Invalid document handle");
     }
 
-
     arena = nmo_arena_create(NULL, 0);
     if (arena == NULL) {
-        return nmo_lua_raise_last_error(state, NMO_ERR_NOMEM, "Failed to allocate object id arena");
+        return nmo_lua_raise_last_error(
+            state, NMO_ERR_NOMEM, "Failed to allocate object id arena");
     }
     status = nmo_lua_collect_object_id_array(state, 2, document, arena, &ids, &count);
     if (status == NMO_OK) {
         status = nmo_lua_check_optional_flags_arg(state, 3, 0u, &flags);
     }
     if (status == NMO_OK) {
-        status = nmo_lua_object_edit_run(document, false, ids, count, flags, &report);
+        status = nmo_lua_object_edit_run(document, destroy, ids, count, flags, &report);
     }
     nmo_arena_destroy(arena);
     if (status != NMO_OK) {
-        return nmo_lua_raise_last_error(state, status, "Failed to copy objects");
+        return nmo_lua_raise_last_error(
+            state, status,
+            destroy ? "Failed to destroy objects" : "Failed to copy objects");
     }
 
-    lua_pushinteger(state, (lua_Integer)report.copied_objects);
+    size_t done_count = destroy ? report.deleted_objects : report.copied_objects;
+    if (with_info) {
+        nmo_lua_push_object_edit_result(
+            state, destroy ? "deleted_count" : "copied_count", done_count, &report);
+    } else {
+        lua_pushinteger(state, (lua_Integer)done_count);
+    }
     return 1;
+}
+
+static int nmo_lua_object_copy_objects(lua_State *state)
+{
+    return nmo_lua_object_batch_edit(state, false, false);
 }
 
 static int nmo_lua_object_copy_objects_info(lua_State *state)
 {
-    nmo_document_t *document = NULL;
-    nmo_arena_t *arena = NULL;
-    nmo_object_id_t *ids = NULL;
-    size_t count = 0u;
-    uint32_t flags = 0u;
-    nmo_runtime_report_t result = {0};
-    nmo_status_t status =
-        nmo_lua_check_document_handle(state, 1, &document, NULL);
-    if (status != NMO_OK) {
-        return nmo_lua_raise_last_error(state, status, "Invalid document handle");
-    }
-
-
-    arena = nmo_arena_create(NULL, 0);
-    if (arena == NULL) {
-        return nmo_lua_raise_last_error(state, NMO_ERR_NOMEM, "Failed to allocate object id arena");
-    }
-    status = nmo_lua_collect_object_id_array(state, 2, document, arena, &ids, &count);
-    if (status == NMO_OK) {
-        status = nmo_lua_check_optional_flags_arg(state, 3, 0u, &flags);
-    }
-    if (status == NMO_OK) {
-        status = nmo_lua_object_edit_run(document, false, ids, count, flags, &result);
-    }
-    nmo_arena_destroy(arena);
-    if (status != NMO_OK) {
-        return nmo_lua_raise_last_error(state, status, "Failed to copy objects");
-    }
-
-    nmo_lua_push_copy_result(state, &result);
-    return 1;
+    return nmo_lua_object_batch_edit(state, false, true);
 }
 
 static int nmo_lua_object_destroy_objects(lua_State *state)
 {
-    nmo_document_t *document = NULL;
-    nmo_arena_t *arena = NULL;
-    nmo_object_id_t *ids = NULL;
-    size_t count = 0u;
-    uint32_t flags = 0u;
-    nmo_runtime_report_t report = {0};
-    nmo_status_t status =
-        nmo_lua_check_document_handle(state, 1, &document, NULL);
-    if (status != NMO_OK) {
-        return nmo_lua_raise_last_error(state, status, "Invalid document handle");
-    }
-
-
-    arena = nmo_arena_create(NULL, 0);
-    if (arena == NULL) {
-        return nmo_lua_raise_last_error(state, NMO_ERR_NOMEM, "Failed to allocate object id arena");
-    }
-    status = nmo_lua_collect_object_id_array(state, 2, document, arena, &ids, &count);
-    if (status == NMO_OK) {
-        status = nmo_lua_check_optional_flags_arg(state, 3, 0u, &flags);
-    }
-    if (status == NMO_OK) {
-        status = nmo_lua_object_edit_run(document, true, ids, count, flags, &report);
-    }
-    nmo_arena_destroy(arena);
-    if (status != NMO_OK) {
-        return nmo_lua_raise_last_error(state, status, "Failed to destroy objects");
-    }
-
-    lua_pushinteger(state, (lua_Integer)report.deleted_objects);
-    return 1;
+    return nmo_lua_object_batch_edit(state, true, false);
 }
 
 static int nmo_lua_object_destroy_objects_info(lua_State *state)
 {
-    nmo_document_t *document = NULL;
-    nmo_arena_t *arena = NULL;
-    nmo_object_id_t *ids = NULL;
-    size_t count = 0u;
-    uint32_t flags = 0u;
-    nmo_runtime_report_t result = {0};
-    nmo_status_t status =
-        nmo_lua_check_document_handle(state, 1, &document, NULL);
-    if (status != NMO_OK) {
-        return nmo_lua_raise_last_error(state, status, "Invalid document handle");
-    }
-
-
-    arena = nmo_arena_create(NULL, 0);
-    if (arena == NULL) {
-        return nmo_lua_raise_last_error(state, NMO_ERR_NOMEM, "Failed to allocate object id arena");
-    }
-    status = nmo_lua_collect_object_id_array(state, 2, document, arena, &ids, &count);
-    if (status == NMO_OK) {
-        status = nmo_lua_check_optional_flags_arg(state, 3, 0u, &flags);
-    }
-    if (status == NMO_OK) {
-        status = nmo_lua_object_edit_run(document, true, ids, count, flags, &result);
-    }
-    nmo_arena_destroy(arena);
-    if (status != NMO_OK) {
-        return nmo_lua_raise_last_error(state, status, "Failed to destroy objects");
-    }
-
-    nmo_lua_push_destroy_result(state, &result);
-    return 1;
+    return nmo_lua_object_batch_edit(state, true, true);
 }
 
 static int nmo_lua_open_object_module(lua_State *state)

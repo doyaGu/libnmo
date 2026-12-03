@@ -21,8 +21,6 @@ cli/nmo_cli_record.c 1193
 cli/nmo_command_registry.c 1543
 cli/nmo_repl_commands.c 1684
 src/bb/virtools/interface.c 1185
-src/behavior/script_edit_graph.c 1808
-src/behavior/script_model.c 1425
 src/core/string.c 1206
 src/document/deserializer.c 1722
 src/document/document_compare.c 1149
@@ -67,8 +65,6 @@ src/engine/services/operations/operations.c 1178
 src/engine/services/operations/values.c 1268
 src/export/export_gltf.c 1028
 src/extension/virtools_loader.c 1428
-src/lua/lua_bindings_object.c 1031
-src/lua/lua_bindings_script.c 1344
 src/object/builtin/ck3dentity_schemas.c 1282
 src/object/builtin/ckanimation_schemas.c 3358
 src/object/builtin/ckbehavior_schemas.c 2128
