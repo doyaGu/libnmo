@@ -55,6 +55,12 @@ typedef struct eng_export_context {
         void *user,
         nmo_object_id_t doc_id,
         nmo_class_id_t *out_class_id);
+    nmo_status_t (*serialize_state_chunk)(
+        void *user,
+        nmo_class_id_t class_id,
+        const void *state,
+        uint32_t save_flags,
+        nmo_chunk_t **out_chunk);
     void *user;
 } eng_export_context_t;
 
@@ -109,6 +115,14 @@ struct eng_object_kind {
     nmo_status_t (*export_state)(const nmo_engine_t *engine, nmo_object_id_t id,
                                  nmo_class_id_t class_id, void *exported_state,
                                  const eng_export_context_t *ctx);
+
+    /* Project one captured IC part (`saved`) onto a temporary schema state (`dst_state`
+       of class `class_id`) and OR required memory-mode `CK_STATESAVE_*` flags into
+       `*io_save_flags`. Must NOT mutate `engine` or source documents. NULL if none. */
+    nmo_status_t (*export_ic)(const nmo_engine_t *engine, nmo_object_id_t id,
+                              nmo_class_id_t class_id, const void *saved,
+                              void *dst_state, uint32_t *io_save_flags,
+                              const eng_export_context_t *ctx);
 };
 
 /* One kind's part of a saved object state, and the parts of one state in the order the
@@ -152,6 +166,11 @@ bool eng_object_kinds_local_box(nmo_engine_t *engine, nmo_object_id_t id, nmo_ve
 nmo_status_t eng_object_kinds_export(const nmo_engine_t *engine, nmo_object_id_t id,
                                      nmo_class_id_t class_id, void *exported_state,
                                      const eng_export_context_t *ctx);
+/* Read-only IC projection for all captured parts on an eng_ic_t. */
+nmo_status_t eng_saved_parts_export_ic(const nmo_engine_t *engine, nmo_object_id_t id,
+                                       nmo_class_id_t class_id, const eng_saved_parts_t *parts,
+                                       void *dst_state, uint32_t *io_save_flags,
+                                       const eng_export_context_t *ctx);
 /* Filter and remap non-zero engine IDs into an nmo_ref_t nmo_array_t (`dst_refs`). */
 nmo_status_t eng_export_map_ref_array(const nmo_object_id_t *ids, size_t count,
                                       nmo_array_t *dst_refs,

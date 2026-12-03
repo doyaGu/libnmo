@@ -12,6 +12,7 @@
 #include "object/builtin/nmo_light_schemas.h"
 #include "object/builtin/nmo_targetlight_schemas.h"
 #include "object/nmo_object_enum_defs.h"
+#include "object/nmo_statesave_ids.h"
 #include "type/nmo_object_guids.h"
 
 #include <string.h>
@@ -269,6 +270,51 @@ static void light_remap_dependencies(nmo_engine_t *engine, nmo_object_id_t origi
     eng_set_light_target(engine, copy, target);
 }
 
+static nmo_status_t light_export_ic(
+    const nmo_engine_t *engine,
+    nmo_object_id_t id,
+    nmo_class_id_t class_id,
+    const void *data,
+    void *dst_state,
+    uint32_t *io_save_flags,
+    const eng_export_context_t *ctx)
+{
+    const light_saved_t *saved = (const light_saved_t *)data;
+    nmo_light_state_t *light = (nmo_light_state_t *)dst_state;
+    const nmo_light_state_t *live = eng_light(engine, id);
+    if (live != NULL) {
+        light->light_power = live->light_power;
+        light->has_light_power_chunk = live->has_light_power_chunk;
+    }
+    nmo_light_data_t *out = &light->light_data;
+    out->diffuse = (nmo_color_t){
+        saved->color[0], saved->color[1], saved->color[2], saved->color[3],
+    };
+    out->type = (VXLIGHT_TYPE)saved->type;
+    out->range = saved->range;
+    out->attenuation0 = saved->attenuation[0];
+    out->attenuation1 = saved->attenuation[1];
+    out->attenuation2 = saved->attenuation[2];
+    out->inner_spot_cone = saved->hot_spot;
+    out->outer_spot_cone = saved->fall_off;
+    out->falloff = saved->fall_off_shape;
+    light->flags = (saved->active ? NMO_LIGHT_FLAG_ACTIVE : 0u) |
+                   (saved->specular ? NMO_LIGHT_FLAG_SPECULAR : 0u);
+    light->has_light_data_chunk = 1u;
+    *io_save_flags |= CK_STATESAVE_LIGHTONLY;
+
+    if (eng_is_child_class(engine, class_id, NMO_CID_TARGETLIGHT)) {
+        nmo_targetlight_state_t *tlight = (nmo_targetlight_state_t *)dst_state;
+        nmo_object_id_t mapped = saved->target != 0u
+            ? ctx->map_id(ctx->user, saved->target)
+            : NMO_OBJECT_ID_NONE;
+        tlight->target = nmo_ref_from_id(mapped);
+        tlight->has_target = 1u;
+        *io_save_flags |= CK_STATESAVE_TLIGHTONLY;
+    }
+    return NMO_OK;
+}
+
 const eng_object_kind_t eng_light_kind = {
     .name = "light",
     .class_id = NMO_CID_LIGHT,
@@ -277,6 +323,7 @@ const eng_object_kind_t eng_light_kind = {
     .read = light_read,
     .apply = light_apply,
     .remap_dependencies = light_remap_dependencies,
+    .export_ic = light_export_ic,
 };
 
 static void free_lights(nmo_engine_t *engine, void *manager_state)

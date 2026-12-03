@@ -33,27 +33,6 @@
  * Initial conditions (CKScene::SetObjectInitialValue, GetObjectInitialValue)
  * ============================================================================ */
 
-typedef struct eng_saved_local {
-    nmo_object_id_t id;
-    nmo_guid_t type;
-    uint32_t size;
-    uint8_t *data;
-    nmo_chunk_t *custom;
-    bool myself;
-    bool setting;
-    bool has_value;
-} eng_saved_local_t;
-
-typedef struct eng_behavior_snapshot {
-    nmo_allocator_t *storage;
-    nmo_object_id_t id;
-    int32_t visibility;
-    unsigned refs;
-    uint32_t child_count, local_count;
-    struct eng_behavior_snapshot **children;
-    eng_saved_local_t *locals;
-} eng_behavior_snapshot_t;
-
 void eng_release_behavior_snapshot(eng_behavior_snapshot_t *saved)
 {
     if (saved == NULL || --saved->refs != 0) return;
@@ -216,12 +195,6 @@ static void eng_apply_behavior(nmo_engine_t *engine, nmo_object_id_t id,
     eng_block_callback(engine, node, NMO_ENGINE_MSG_READSTATE);
 }
 
-typedef struct eng_legacy_attribute_ic {
-    nmo_beobject_state_t state;
-    nmo_arena_t *arena;
-    eng_saved_refs_t refs;
-} eng_legacy_attribute_ic_t;
-
 static void eng_release_ic(nmo_allocator_t *storage, eng_ic_t *ic)
 {
     eng_release_behavior_snapshot(ic->behavior);
@@ -299,8 +272,12 @@ nmo_status_t eng_remap_scene_ic(nmo_engine_t *engine, eng_scene_t *scene, nmo_ob
     if (from == 0 || to == 0 || from == to) return NMO_OK;
     int32_t index = eng_map_get(&scene->ics.map, id);
     if (index < 0) return NMO_OK;
-    eng_behavior_snapshot_t *snapshot = NMO_ARRAY_DATA(eng_ic_t, &scene->ics.list)[index].behavior;
-    return snapshot != NULL ? remap_behavior_snapshot(engine, snapshot, from, to) : NMO_OK;
+    eng_ic_t *entry = &NMO_ARRAY_DATA(eng_ic_t, &scene->ics.list)[index];
+    eng_behavior_snapshot_t *snapshot = entry->behavior;
+    if (snapshot == NULL) return NMO_OK;
+    nmo_status_t status = remap_behavior_snapshot(engine, snapshot, from, to);
+    if (status == NMO_OK) entry->from_file = false;
+    return status;
 }
 
 bool eng_reserve_scene_ic(eng_scene_t *scene, nmo_object_id_t id)
@@ -471,7 +448,7 @@ static nmo_status_t eng_load_behavior_ic(nmo_engine_t *engine, eng_ics_t *ics, n
     const nmo_type_runtime_t runtime = {.types = engine->types, .ops = engine->operations_registry};
     nmo_deserialize_context_t context = nmo_deserialize_context_create(arena, chunk_repository(module), &runtime, 0);
     nmo_chunk_t *saved = nmo_chunk_clone(chunk, arena);
-    eng_ic_t ic = {.id = id};
+    eng_ic_t ic = {.id = id, .from_file = true};
     nmo_status_t status = saved != NULL
         ? eng_decode_behavior_ic(engine, module, id, saved, &context, &ic.behavior) : NMO_ERR_NOMEM;
     if (status == NMO_OK) status = eng_store_ic(ics, &ic);
@@ -523,7 +500,7 @@ nmo_status_t eng_load_scene_ic(nmo_engine_t *engine, eng_ics_t *ics, nmo_object_
     bool own_ids = saved != NULL && (saved->chunk_options & NMO_CHUNK_OPTION_FILE) == 0;
     if (status == NMO_OK) status = nmo_chunk_start_read(saved);
     if (status == NMO_OK) status = type->vtable->deserialize(decoded.state, saved, type, &context);
-    eng_ic_t ic = {.id = id, .attributes_only = attributes_only};
+    eng_ic_t ic = {.id = id, .from_file = true, .attributes_only = attributes_only};
     if (status == NMO_OK && own_ids) {
         nmo_beobject_state_t *be = attributes_only ? decoded.state :
             nmo_type_query_object_get_ancestor_state_by_guid(engine->types, &decoded, CKPGUID_BEOBJECT);

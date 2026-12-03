@@ -44,7 +44,10 @@ nmo_status_t eng_scene_import(eng_scene_t *scene, const nmo_scene_state_t *state
         if (id == 0 || eng_map_get(&scene->objects, id) >= 0) continue;
         if (!eng_map_put(&scene->objects, id, 1)) return NMO_ERR_NOMEM;
         members[scene->members.count++] = (eng_scene_member_t){
-            .id = id, .flags = descs[j].flags, .file_ic = descs[j].initial_value,
+            .id = id,
+            .flags = descs[j].flags,
+            .file_ic = descs[j].initial_value,
+            .had_file_ic = descs[j].initial_value != NULL,
         };
     }
     if (scene->members.count > 1) {
@@ -420,6 +423,10 @@ static nmo_status_t merge_loaded_level(nmo_engine_t *engine, nmo_object_id_t sou
            moving its host has already provisioned a destination descriptor. */
         if (existing != NULL) {
             existing->flags = member->flags;
+            if (eng_has_scene_ic(&incoming, member->id)) {
+                existing->file_ic = NULL;
+                existing->had_file_ic = false;
+            }
         } else {
             /* CKScene::Merge remaps descriptors it adds. CKMoveScript has
                already reserved the descriptors of scripts the Level moved. */

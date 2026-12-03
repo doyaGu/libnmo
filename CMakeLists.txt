@@ -354,6 +354,7 @@ set(NMO_OBJECT_SOURCES
     src/object/builtin/ckdataarray_schemas.c
     src/object/builtin/ckmessagemanager_schemas.c
     src/object/builtin/ckattributemanager_schemas.c
+    src/object/builtin/ckbehaviormanager_schemas.c
     src/object/builtin/cksynchro_schemas.c
     src/object/builtin/cksound_schemas.c
     src/object/builtin/ckgrid_schemas.c

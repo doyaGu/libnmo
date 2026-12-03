@@ -357,6 +357,58 @@ static void camera_pre_delete(nmo_engine_t *engine, nmo_object_id_t id)
     if (eng_entity_index(engine, id) >= 0) eng_set_camera_target(engine, id, 0);
 }
 
+static nmo_status_t camera_export_ic(
+    const nmo_engine_t *engine,
+    nmo_object_id_t id,
+    nmo_class_id_t class_id,
+    const void *data,
+    void *dst_state,
+    uint32_t *io_save_flags,
+    const eng_export_context_t *ctx)
+{
+    const camera_saved_t *saved = (const camera_saved_t *)data;
+    nmo_camera_state_t *cam = (nmo_camera_state_t *)dst_state;
+    const nmo_camera_state_t *live = eng_camera(engine, id);
+    if (live != NULL) {
+        cam->projection_type = live->projection_type;
+        cam->fov = live->fov;
+        cam->orthographic_zoom = live->orthographic_zoom;
+        cam->aspect_width = live->aspect_width;
+        cam->aspect_height = live->aspect_height;
+        cam->near_plane = live->near_plane;
+        cam->far_plane = live->far_plane;
+    }
+    if (saved->has_projection_type) {
+        cam->projection_type = saved->projection_type;
+    }
+    if (saved->has_orthographic_zoom) {
+        cam->orthographic_zoom = saved->orthographic_zoom;
+    }
+    if (saved->has_fov) {
+        cam->fov = saved->fov;
+    }
+    if (saved->has_planes) {
+        cam->near_plane = saved->near_plane;
+        cam->far_plane = saved->far_plane;
+    }
+    if (saved->has_projection_type || saved->has_orthographic_zoom ||
+        saved->has_fov || saved->has_planes) {
+        cam->has_cameraonly_chunk = 1u;
+        *io_save_flags |= CK_STATESAVE_CAMERAONLY;
+    }
+    if (saved->has_target &&
+        eng_is_child_class(engine, class_id, NMO_CID_TARGETCAMERA)) {
+        nmo_targetcamera_state_t *tcam = (nmo_targetcamera_state_t *)dst_state;
+        nmo_object_id_t mapped = saved->target != 0u
+            ? ctx->map_id(ctx->user, saved->target)
+            : NMO_OBJECT_ID_NONE;
+        tcam->target = nmo_ref_from_id(mapped);
+        tcam->has_target = 1u;
+        *io_save_flags |= CK_STATESAVE_TCAMERAONLY;
+    }
+    return NMO_OK;
+}
+
 const eng_object_kind_t eng_camera_kind = {
     .name = "camera",
     .class_id = NMO_CID_CAMERA,
@@ -366,4 +418,5 @@ const eng_object_kind_t eng_camera_kind = {
     .apply = camera_apply,
     .prepare_dependencies = camera_prepare_dependencies,
     .pre_delete = camera_pre_delete,
+    .export_ic = camera_export_ic,
 };

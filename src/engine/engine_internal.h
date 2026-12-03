@@ -101,6 +101,8 @@ struct nmo_engine {
     bool reset_pending;
     bool resetting;
     bool saving;
+    bool in_save_data;
+    struct eng_export_save_session *active_save_export;
     size_t owner_change_depth;
     bool ending;
     bool shutdown_requested;

@@ -363,6 +363,29 @@ nmo_status_t eng_object_kinds_export(const nmo_engine_t *engine, nmo_object_id_t
     return NMO_OK;
 }
 
+nmo_status_t eng_saved_parts_export_ic(const nmo_engine_t *engine, nmo_object_id_t id,
+                                       nmo_class_id_t class_id, const eng_saved_parts_t *parts,
+                                       void *dst_state, uint32_t *io_save_flags,
+                                       const eng_export_context_t *ctx)
+{
+    if (engine == NULL || parts == NULL || dst_state == NULL ||
+        io_save_flags == NULL || ctx == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    for (uint32_t i = 0u; i < parts->count; ++i) {
+        const eng_saved_part_t *part = &parts->data[i];
+        if (part->kind == NULL || part->kind->export_ic == NULL || part->data == NULL) {
+            continue;
+        }
+        nmo_status_t st = part->kind->export_ic(
+            engine, id, class_id, part->data, dst_state, io_save_flags, ctx);
+        if (st != NMO_OK) {
+            return st;
+        }
+    }
+    return NMO_OK;
+}
+
 nmo_status_t eng_export_map_ref_array(const nmo_object_id_t *ids, size_t count,
                                       nmo_array_t *dst_refs,
                                       const eng_export_context_t *ctx)

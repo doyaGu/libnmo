@@ -2,9 +2,9 @@ file(GLOB schema_files "${SOURCE_DIR}/src/object/builtin/*_schemas.c")
 set(failures "")
 
 list(LENGTH schema_files schema_file_count)
-if(NOT schema_file_count EQUAL 43)
+if(NOT schema_file_count EQUAL 44)
     string(APPEND failures
-        "expected 43 built-in schema implementations, found ${schema_file_count}\n")
+        "expected 44 built-in schema implementations, found ${schema_file_count}\n")
 endif()
 
 foreach(schema_file IN LISTS schema_files)

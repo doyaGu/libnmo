@@ -24,6 +24,7 @@
 #include "object/builtin/nmo_grid_schemas.h"
 #include "object/builtin/nmo_layer_schemas.h"
 #include "object/nmo_class_ids.h"
+#include "object/nmo_statesave_ids.h"
 #include "type/nmo_type_guids.h"
 
 #include <stdlib.h>
@@ -706,6 +707,89 @@ static nmo_status_t layer_export_state(
     return NMO_OK;
 }
 
+static nmo_status_t grid_export_ic(
+    const nmo_engine_t *engine,
+    nmo_object_id_t id,
+    nmo_class_id_t class_id,
+    const void *data,
+    void *dst_state,
+    uint32_t *io_save_flags,
+    const eng_export_context_t *ctx)
+{
+    (void)class_id;
+    const eng_grid_snapshot_t *snap = ((const grid_saved_t *)data)->snapshot;
+    if (snap == NULL || ctx->serialize_state_chunk == NULL) {
+        return NMO_OK;
+    }
+
+    nmo_grid_state_t *dst = (nmo_grid_state_t *)dst_state;
+    const nmo_grid_state_t *live = (const nmo_grid_state_t *)
+        nmo_world_get(engine->world, id, NMO_CID_GRID);
+    if (live != NULL) {
+        dst->orientation_mode = live->orientation_mode;
+        dst->reserved_value = live->reserved_value;
+    }
+    dst->width = snap->width;
+    dst->length = snap->length;
+    dst->priority = snap->priority;
+    dst->has_grid_data = 1u;
+
+    const nmo_object_id_t mapped_grid = ctx->map_id(ctx->user, id);
+    size_t mapped_count = 0u;
+    for (size_t i = 0u; i < snap->count; ++i) {
+        if (snap->layers[i].id != 0u && ctx->map_id(ctx->user, snap->layers[i].id) != 0u) {
+            mapped_count++;
+        }
+    }
+    nmo_status_t st = nmo_array_resize(&dst->layers, mapped_count);
+    if (st != NMO_OK) {
+        return st;
+    }
+    nmo_grid_layer_t *out_layers = NMO_ARRAY_DATA(nmo_grid_layer_t, &dst->layers);
+    size_t write_idx = 0u;
+    for (size_t i = 0u; i < snap->count; ++i) {
+        const eng_layer_t *sl = &snap->layers[i];
+        nmo_object_id_t mapped_layer =
+            sl->id != 0u ? ctx->map_id(ctx->user, sl->id) : NMO_OBJECT_ID_NONE;
+        if (mapped_layer == NMO_OBJECT_ID_NONE) {
+            continue;
+        }
+        size_t bytes = 0u;
+        if (sl->count > 0 && sl->squares != NULL) {
+            if (!nmo_safe_mul_size((size_t)sl->count, sizeof(int32_t), &bytes)) {
+                return NMO_ERR_LIMIT_EXCEEDED;
+            }
+        }
+        nmo_layer_state_t lstate;
+        memset(&lstate, 0, sizeof(lstate));
+        lstate.base.visibility_flags = NMO_CKOBJECT_VISIBLE;
+        lstate.grid = nmo_ref_from_id(mapped_grid);
+        lstate.type = sl->type;
+        lstate.has_type = 1u;
+        lstate.format = 0;
+        lstate.flags = 1u;
+        lstate.has_flags = 1u;
+        lstate.has_layer_data = 1u;
+        lstate.square_data = bytes > 0u ? sl->squares : NULL;
+        lstate.square_data_size = bytes;
+        lstate.has_square_data = bytes > 0u ? 1u : 0u;
+
+        nmo_chunk_t *layer_chunk = NULL;
+        st = ctx->serialize_state_chunk(
+            ctx->user, NMO_CID_LAYER, &lstate, CK_STATESAVE_LAYERDATA, &layer_chunk);
+        if (st != NMO_OK) {
+            return st;
+        }
+        out_layers[write_idx++] = (nmo_grid_layer_t){
+            .ref = nmo_ref_from_id(mapped_layer),
+            .chunk = layer_chunk,
+        };
+    }
+
+    *io_save_flags |= CK_STATESAVE_GRIDONLY;
+    return NMO_OK;
+}
+
 const eng_object_kind_t eng_grid_kind = {
     .name = "grid",
     .class_id = NMO_CID_GRID,
@@ -715,6 +799,7 @@ const eng_object_kind_t eng_grid_kind = {
     .release = grid_release,
     .copy = grids_copy_values,
     .export_state = grid_export_state,
+    .export_ic = grid_export_ic,
 };
 
 /* A grid's layer copies its values with it */

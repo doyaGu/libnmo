@@ -18,6 +18,8 @@
 extern "C" {
 #endif
 
+typedef struct nmo_chunk nmo_chunk_t;
+
 /** Frame render hook points invoked by nmo_engine_render_frame(). */
 typedef enum nmo_engine_render_stage {
     NMO_ENGINE_RENDER_PREPARE = 0,
@@ -125,6 +127,42 @@ NMO_API void *nmo_engine_manager_slot_state(const nmo_engine_t *engine, uint32_t
 /** Resolve the active manager service and state bound to `guid`, or NULL. */
 NMO_API const nmo_engine_manager_service_t *nmo_engine_active_manager_service(
     const nmo_engine_t *engine, nmo_guid_t guid, void **out_state);
+
+/**
+ * @brief Map an engine object ID to its exported document ID during SAVE_DATA.
+ *
+ * Valid only while executing an export/save session's SAVE_DATA lifecycle phase.
+ * Returns NMO_OBJECT_ID_NONE outside SAVE_DATA or when `engine_id` is not exported.
+ */
+NMO_API nmo_object_id_t nmo_engine_save_map_object_id(
+    const nmo_engine_t *engine, nmo_object_id_t engine_id);
+
+/**
+ * @brief Emit a manager data chunk into the active export document during SAVE_DATA.
+ *
+ * Replaces any previously carried or emitted manager chunk for `guid`. When
+ * `remap_engine_ids` is true, `chunk` must be a non-file chunk whose tracked object IDs
+ * are engine IDs; top-level tracked IDs are converted to exported file indices (matching
+ * Virtools CKFile manager chunks) and nested non-file subchunk IDs to exported document IDs.
+ */
+NMO_API nmo_status_t nmo_engine_save_emit_manager_chunk(
+    nmo_engine_t *engine,
+    nmo_guid_t guid,
+    const nmo_chunk_t *chunk,
+    uint32_t manager_flags,
+    bool remap_engine_ids);
+
+/**
+ * @brief Serialize and emit a typed manager state during SAVE_DATA.
+ *
+ * Looks up the registered schema for `guid`, serializes `manager_state`, and replaces
+ * any previously carried or emitted manager chunk for `guid`.
+ */
+NMO_API nmo_status_t nmo_engine_save_emit_manager_state(
+    nmo_engine_t *engine,
+    nmo_guid_t guid,
+    const void *manager_state,
+    uint32_t manager_flags);
 
 #ifdef __cplusplus
 }

@@ -268,6 +268,51 @@ NMO_API void *nmo_document_builder_find_object_state(
     nmo_class_id_t *out_class_id);
 
 /**
+ * @brief Serialize an object schema state struct into a memory-mode (non-file) chunk.
+ *
+ * Allocates a fresh chunk in the builder's document arena, serializes @p state using the
+ * type registered for @p class_id in non-file mode with @p save_flags, and marks
+ * @c NMO_CHUNK_OPTION_FILE_KEPT (with @c NMO_CHUNK_OPTION_FILE clear) so embedding the
+ * chunk inside a file-mode parent (such as @c CKScene::object_descs[].initial_value)
+ * preserves its memory-mode flag and tracked object IDs.
+ *
+ * @param builder    Builder instance.
+ * @param class_id   Class ID selecting the schema serializer.
+ * @param state      Non-NULL schema state matching @p class_id.
+ * @param save_flags Memory-mode @c CK_STATESAVE_* mask.
+ * @param out_chunk  Receives the arena-owned serialized chunk on success.
+ * @return NMO_OK on success, or an error code on invalid args, missing schema, or error.
+ */
+NMO_API nmo_status_t nmo_document_builder_serialize_state_chunk(
+    nmo_document_builder_t *builder,
+    nmo_class_id_t class_id,
+    const void *state,
+    uint32_t save_flags,
+    nmo_chunk_t **out_chunk);
+
+/**
+ * @brief Clone and optionally remap a source sub-chunk into the builder's document arena.
+ *
+ * Preserves memory-mode chunks via @c NMO_CHUNK_OPTION_FILE_KEPT so non-file sub-chunks
+ * stay non-file when embedded into file-mode objects.
+ *
+ * @param builder            Builder instance.
+ * @param source_chunk       Source chunk to clone.
+ * @param chunk_mode         Self-contained vs source-shifted remap mode.
+ * @param chunk_remap        Remap tables used when @p chunk_mode is SOURCE_SHIFTED.
+ * @param out_chunk          Receives the arena-owned cloned chunk on success.
+ * @param out_opaque_shifted Optional output set true if an opaque v4+ file-mode chunk shifted.
+ * @return NMO_OK on success, or an error code on invalid args, OOM, or remap error.
+ */
+NMO_API nmo_status_t nmo_document_builder_clone_chunk(
+    nmo_document_builder_t *builder,
+    const nmo_chunk_t *source_chunk,
+    nmo_document_build_chunk_mode_t chunk_mode,
+    const nmo_document_build_chunk_remap_t *chunk_remap,
+    nmo_chunk_t **out_chunk,
+    bool *out_opaque_shifted);
+
+/**
  * @brief Finalize metadata, indexes, and opaque-chunk checks, transferring the document out.
  *
  * @param builder Builder instance (cannot be reused after success).

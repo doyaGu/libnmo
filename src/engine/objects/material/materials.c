@@ -17,6 +17,7 @@
 #include "object/builtin/nmo_parameterlocal_schemas.h"
 #include "object/builtin/nmo_texture_schemas.h"
 #include "object/nmo_class_ids.h"
+#include "object/nmo_statesave_ids.h"
 #include "type/nmo_object_guids.h"
 #include "type/nmo_param_guids.h"
 
@@ -413,21 +414,14 @@ static void material_remap_dependencies(nmo_engine_t *engine, nmo_object_id_t or
     eng_material_set_texgen(engine, copy, generation, referential);
 }
 
-static nmo_status_t material_export_state(
-    const nmo_engine_t *engine,
-    nmo_object_id_t id,
-    nmo_class_id_t class_id,
-    void *exported_state,
+static nmo_status_t project_material_texgen_effect(
+    int32_t texgen,
+    nmo_object_id_t referential,
+    bool allow_reuse,
+    nmo_material_state_t *dst,
     const eng_export_context_t *ctx)
 {
-    (void)class_id;
-    const eng_material_texgen_t *tg = material_texgen(engine, id);
-    if (tg == NULL) {
-        return NMO_OK;
-    }
-
-    nmo_material_state_t *dst = (nmo_material_state_t *)exported_state;
-    if (tg->texgen == 0) {
+    if (texgen == 0) {
         if (dst->effect == VXEFFECT_TEXGEN || dst->effect == VXEFFECT_TEXGENREF) {
             dst->effect = 0u;
             dst->has_effect = 0u;
@@ -437,9 +431,9 @@ static nmo_status_t material_export_state(
         return NMO_OK;
     }
 
-    const uint32_t texgen_val = (uint32_t)tg->texgen;
-    const bool with_ref = tg->referential != 0u;
-    const bool reuse_existing =
+    const uint32_t texgen_val = (uint32_t)texgen;
+    const bool with_ref = referential != 0u;
+    const bool reuse_existing = allow_reuse &&
         (dst->effect == VXEFFECT_TEXGEN || dst->effect == VXEFFECT_TEXGENREF) &&
         dst->has_effect_param;
     nmo_object_id_t param_id = reuse_existing
@@ -479,7 +473,7 @@ static nmo_status_t material_export_state(
         memcpy(pstate->buffer_data.data, &texgen_val, sizeof(texgen_val));
         dst->effect = VXEFFECT_TEXGEN;
     } else {
-        const nmo_object_id_t mapped_ref = ctx->map_id(ctx->user, tg->referential);
+        const nmo_object_id_t mapped_ref = ctx->map_id(ctx->user, referential);
         const nmo_parameter_struct_member_t members[2] = {
             {
                 .type_guid = CKPGUID_TEXGENEFFECT,
@@ -506,6 +500,67 @@ static nmo_status_t material_export_state(
     return NMO_OK;
 }
 
+static nmo_status_t material_export_state(
+    const nmo_engine_t *engine,
+    nmo_object_id_t id,
+    nmo_class_id_t class_id,
+    void *exported_state,
+    const eng_export_context_t *ctx)
+{
+    (void)class_id;
+    const eng_material_texgen_t *tg = material_texgen(engine, id);
+    if (tg == NULL) {
+        return NMO_OK;
+    }
+    return project_material_texgen_effect(
+        tg->texgen, tg->referential, true, (nmo_material_state_t *)exported_state, ctx);
+}
+
+static nmo_status_t material_export_ic(
+    const nmo_engine_t *engine,
+    nmo_object_id_t id,
+    nmo_class_id_t class_id,
+    const void *saved_data,
+    void *dst_state,
+    uint32_t *io_save_flags,
+    const eng_export_context_t *ctx)
+{
+    (void)engine;
+    (void)id;
+    (void)class_id;
+    const nmo_engine_material_t *desc = (const nmo_engine_material_t *)saved_data;
+    nmo_material_state_t *dst = (nmo_material_state_t *)dst_state;
+    memcpy(&dst->diffuse, desc->diffuse, sizeof(desc->diffuse));
+    memcpy(&dst->ambient, desc->ambient, sizeof(desc->ambient));
+    memcpy(&dst->specular, desc->specular, sizeof(desc->specular));
+    memcpy(&dst->emissive, desc->emissive, sizeof(desc->emissive));
+    dst->power = desc->power;
+    dst->texture_blend = desc->texture_blend;
+    dst->min_filter = desc->min_filter;
+    dst->mag_filter = desc->mag_filter;
+    dst->source_blend = desc->source_blend;
+    dst->dest_blend = desc->dest_blend;
+    dst->shade_mode = desc->shade_mode;
+    dst->fill_mode = desc->fill_mode;
+    dst->address_mode = desc->address_mode;
+    dst->border_color = desc->border_color;
+    dst->two_sided = desc->two_sided ? 1u : 0u;
+    dst->z_write = desc->z_write ? 1u : 0u;
+    dst->alpha_blend = desc->alpha_blend ? 1u : 0u;
+    dst->alpha_test = desc->alpha_test ? 1u : 0u;
+    dst->z_func = desc->z_func;
+    dst->alpha_func = desc->alpha_func;
+    dst->alpha_ref = desc->alpha_ref;
+    nmo_object_id_t mapped_tex = desc->texture != 0u
+        ? ctx->map_id(ctx->user, desc->texture)
+        : NMO_OBJECT_ID_NONE;
+    dst->textures[0] = nmo_ref_from_id(mapped_tex);
+    dst->has_material_data = 1u;
+    *io_save_flags |= CK_STATESAVE_MATERIALONLY;
+    return project_material_texgen_effect(
+        desc->texgen, desc->texgen_referential, false, dst, ctx);
+}
+
 const eng_object_kind_t eng_material_kind = {
     .name = "material",
     .class_id = NMO_CID_MATERIAL,
@@ -516,4 +571,5 @@ const eng_object_kind_t eng_material_kind = {
     .prepare_dependencies = material_prepare_dependencies,
     .remap_dependencies = material_remap_dependencies,
     .export_state = material_export_state,
+    .export_ic = material_export_ic,
 };

@@ -500,6 +500,7 @@ if(TARGET nmo_engine)
         test_engine_scene
         test_engine_export
         test_engine_export_graph
+        test_engine_export_scene
         test_engine_export_sidecars
         test_engine_physics
     )
@@ -511,7 +512,8 @@ if(TARGET nmo_engine)
         LIBRARIES ${NMO_TEST_BB_PACKS} nmo_engine nmo_edit
         UNITS ${_engine_suite_units}
     )
-    set_tests_properties(test_engine_export test_engine_export_graph test_engine_export_sidecars
+    set_tests_properties(test_engine_export test_engine_export_graph test_engine_export_scene
+        test_engine_export_sidecars
         PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 
     # Standalone engine tests (custom sources, defs, static link gates, plugins, render, physics)

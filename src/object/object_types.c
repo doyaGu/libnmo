@@ -68,6 +68,7 @@
 #include "object/builtin/nmo_grid_schemas.h"
 #include "object/builtin/nmo_layer_schemas.h"
 #include "object/builtin/nmo_attributemanager_schemas.h"
+#include "object/builtin/nmo_behaviormanager_schemas.h"
 #include "object/builtin/nmo_messagemanager_schemas.h"
 
 #include <stddef.h>
@@ -331,6 +332,7 @@ nmo_status_t nmo_register_object_types(nmo_type_registry_t *registry) {
 
     /* File-manager schemas use manager GUIDs rather than CK class IDs. */
     NMO_RETURN_IF_ERROR(nmo_register_attributemanager_type(registry));
+    NMO_RETURN_IF_ERROR(nmo_register_behaviormanager_type(registry));
     NMO_RETURN_IF_ERROR(nmo_register_messagemanager_type(registry));
 
     NMO_RETURN_OK();

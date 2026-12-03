@@ -4,6 +4,7 @@
 #include "animation_internal.h"
 #include "animation_character.h"
 #include "object/nmo_class_ids.h"
+#include "object/nmo_statesave_ids.h"
 
 #include <math.h>
 
@@ -109,6 +110,26 @@ static void animation_apply(nmo_engine_t *engine, nmo_object_id_t id, const void
     eng_animation_set_current_step(engine, id, *(const float *)saved);
 }
 
+static nmo_status_t animation_export_ic(
+    const nmo_engine_t *engine,
+    nmo_object_id_t id,
+    nmo_class_id_t class_id,
+    const void *saved,
+    void *dst_state,
+    uint32_t *io_save_flags,
+    const eng_export_context_t *ctx)
+{
+    (void)engine;
+    (void)id;
+    (void)class_id;
+    (void)ctx;
+    nmo_animation_state_t *dst = (nmo_animation_state_t *)dst_state;
+    dst->current_step = *(const float *)saved;
+    dst->has_current_step = 1u;
+    *io_save_flags |= CK_STATESAVE_ANIMATIONCURRENTSTEP;
+    return NMO_OK;
+}
+
 const eng_object_kind_t eng_animation_kind = {
     .name = "animation",
     .class_id = NMO_CID_ANIMATION,
@@ -116,6 +137,7 @@ const eng_object_kind_t eng_animation_kind = {
     .capture = animation_capture,
     .apply = animation_apply,
     .copy = eng_animations_copy,
+    .export_ic = animation_export_ic,
 };
 
 /* An object animation (CKObjectAnimation is no CKAnimation) copies its binding, blend and keys

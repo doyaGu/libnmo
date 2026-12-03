@@ -713,6 +713,114 @@ void *nmo_document_builder_find_object_state(
     return nmo_object_get_state(obj);
 }
 
+nmo_status_t nmo_document_builder_serialize_state_chunk(
+    nmo_document_builder_t *builder,
+    nmo_class_id_t class_id,
+    const void *state,
+    uint32_t save_flags,
+    nmo_chunk_t **out_chunk)
+{
+    if (out_chunk != NULL) {
+        *out_chunk = NULL;
+    }
+    if (builder == NULL || class_id == 0u || state == NULL || out_chunk == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    if (builder->finished || builder->document == NULL) {
+        return NMO_ERR_INVALID_STATE;
+    }
+
+    const nmo_type_registry_t *types =
+        nmo_document_internal_type_registry(builder->document);
+    const nmo_type_descriptor_t *type =
+        types != NULL ? nmo_type_registry_find_by_class_id(types, class_id) : NULL;
+    if (type == NULL || type->vtable == NULL || type->vtable->serialize == NULL) {
+        return NMO_ERR_NOT_FOUND;
+    }
+
+    if (builder->scratch == NULL) {
+        builder->scratch = nmo_arena_create(
+            &builder->allocator, BUILDER_SCRATCH_ARENA_BLOCK);
+        if (builder->scratch == NULL) {
+            return NMO_ERR_NOMEM;
+        }
+    } else {
+        nmo_arena_reset(builder->scratch);
+    }
+
+    nmo_chunk_t *chunk = nmo_chunk_create(builder->document->arena);
+    if (chunk == NULL) {
+        return NMO_ERR_NOMEM;
+    }
+    chunk->class_id = class_id;
+    chunk->chunk_class_id = (uint8_t)(class_id & 0xFFu);
+    chunk->chunk_version = NMO_CHUNK_VERSION4;
+    chunk->data_version = NMO_CHUNK_DATA_VERSION_CURRENT;
+
+    nmo_serialize_context_t ser_ctx = nmo_serialize_context_create_with_scratch(
+        builder->document->arena,
+        builder->scratch,
+        builder->document->repository,
+        NMO_SERIALIZE_FLAG_NONE,
+        save_flags);
+    ser_ctx.type_registry = types;
+
+    nmo_status_t st = nmo_chunk_start_write(chunk);
+    if (st == NMO_OK) {
+        st = type->vtable->serialize(state, chunk, type, &ser_ctx);
+    }
+    if (st != NMO_OK) {
+        nmo_chunk_destroy(chunk);
+        return st;
+    }
+    nmo_chunk_close(chunk);
+    chunk->chunk_options =
+        (chunk->chunk_options & ~(uint32_t)NMO_CHUNK_OPTION_FILE) |
+        NMO_CHUNK_OPTION_FILE_KEPT;
+    *out_chunk = chunk;
+    return NMO_OK;
+}
+
+nmo_status_t nmo_document_builder_clone_chunk(
+    nmo_document_builder_t *builder,
+    const nmo_chunk_t *source_chunk,
+    nmo_document_build_chunk_mode_t chunk_mode,
+    const nmo_document_build_chunk_remap_t *chunk_remap,
+    nmo_chunk_t **out_chunk,
+    bool *out_opaque_shifted)
+{
+    if (out_chunk != NULL) {
+        *out_chunk = NULL;
+    }
+    if (out_opaque_shifted != NULL) {
+        *out_opaque_shifted = false;
+    }
+    if (builder == NULL || source_chunk == NULL || out_chunk == NULL ||
+        !valid_chunk_mode(chunk_mode)) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    if (builder->finished || builder->document == NULL) {
+        return NMO_ERR_INVALID_STATE;
+    }
+
+    nmo_chunk_t *cloned = NULL;
+    bool opaque_shifted = false;
+    nmo_status_t st = prepare_cloned_chunk(
+        builder, source_chunk, NMO_CHUNK_REMAP_DEFAULT, chunk_mode, chunk_remap,
+        &cloned, &opaque_shifted);
+    if (st != NMO_OK) {
+        return st;
+    }
+    if ((cloned->chunk_options & NMO_CHUNK_OPTION_FILE) == 0u) {
+        cloned->chunk_options |= NMO_CHUNK_OPTION_FILE_KEPT;
+    }
+    *out_chunk = cloned;
+    if (out_opaque_shifted != NULL) {
+        *out_opaque_shifted = opaque_shifted;
+    }
+    return NMO_OK;
+}
+
 nmo_status_t nmo_document_builder_finish(
     nmo_document_builder_t *builder,
     nmo_document_t **out_document,

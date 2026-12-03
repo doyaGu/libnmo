@@ -13,6 +13,7 @@
 
 #include "object/builtin/nmo_2dentity_schemas.h"
 #include "object/nmo_class_ids.h"
+#include "object/nmo_statesave_ids.h"
 #include "object/builtin/nmo_spritetext_schemas.h"
 #include "type/nmo_object_guids.h"
 #include "type/nmo_type_query.h"
@@ -780,6 +781,42 @@ static void entity_2d_remap_dependencies(nmo_engine_t *engine, nmo_object_id_t o
     store_ref(engine, copy, material, &entity->material, &entity->has_material);
 }
 
+static nmo_status_t entity_2d_export_ic(
+    const nmo_engine_t *engine,
+    nmo_object_id_t id,
+    nmo_class_id_t class_id,
+    const void *data,
+    void *dst_state,
+    uint32_t *io_save_flags,
+    const eng_export_context_t *ctx)
+{
+    (void)engine;
+    (void)id;
+    (void)class_id;
+    const entity_2d_saved_t *saved = (const entity_2d_saved_t *)data;
+    nmo_2dentity_state_t *dst = (nmo_2dentity_state_t *)dst_state;
+    dst->flags = saved->flags;
+    dst->rect = saved->rect;
+    dst->homogeneous_rect = saved->homogeneous;
+    dst->has_homogeneous_rect = true;
+    dst->source_rect = saved->source;
+    dst->has_source_rect = true;
+    dst->z_order = saved->z_order;
+    dst->has_z_order = true;
+    nmo_object_id_t mapped_mat = saved->material != 0u
+        ? ctx->map_id(ctx->user, saved->material)
+        : NMO_OBJECT_ID_NONE;
+    dst->material = nmo_ref_from_id(mapped_mat);
+    dst->has_material = mapped_mat != NMO_OBJECT_ID_NONE;
+    nmo_object_id_t mapped_parent = saved->parent != 0u
+        ? ctx->map_id(ctx->user, saved->parent)
+        : NMO_OBJECT_ID_NONE;
+    dst->parent = nmo_ref_from_id(mapped_parent);
+    dst->has_parent = mapped_parent != NMO_OBJECT_ID_NONE;
+    *io_save_flags |= CK_STATESAVE_2DENTITYONLY;
+    return NMO_OK;
+}
+
 const eng_object_kind_t eng_entity_2d_kind = {
     .name = "2d entity",
     .class_id = NMO_CID_2DENTITY,
@@ -789,6 +826,7 @@ const eng_object_kind_t eng_entity_2d_kind = {
     .prepare_dependencies = entity_2d_prepare_dependencies,
     .remap_dependencies = entity_2d_remap_dependencies,
     .pre_delete = entity_2d_pre_delete,
+    .export_ic = entity_2d_export_ic,
 };
 
 static void entities2d_init(nmo_engine_t *engine, void *manager_state)

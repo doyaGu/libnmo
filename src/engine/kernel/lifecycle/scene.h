@@ -12,8 +12,36 @@
 #include "../object/module.h"
 #include "../object/object_kind.h"
 #include "../../render/context/context.h"
+#include "object/builtin/nmo_beobject_schemas.h"
 #include "object/builtin/nmo_level_schemas.h"
 #include "object/builtin/nmo_scene_schemas.h"
+
+typedef struct eng_saved_local {
+    nmo_object_id_t id;
+    nmo_guid_t type;
+    uint32_t size;
+    uint8_t *data;
+    nmo_chunk_t *custom;
+    bool myself;
+    bool setting;
+    bool has_value;
+} eng_saved_local_t;
+
+typedef struct eng_behavior_snapshot {
+    nmo_allocator_t *storage;
+    nmo_object_id_t id;
+    int32_t visibility;
+    unsigned refs;
+    uint32_t child_count, local_count;
+    struct eng_behavior_snapshot **children;
+    eng_saved_local_t *locals;
+} eng_behavior_snapshot_t;
+
+typedef struct eng_legacy_attribute_ic {
+    nmo_beobject_state_t state;
+    nmo_arena_t *arena;
+    eng_saved_refs_t refs;
+} eng_legacy_attribute_ic_t;
 
 /*
  * An object's initial condition in the level scene (CKScene's object
@@ -22,8 +50,9 @@
  */
 typedef struct eng_ic {
     nmo_object_id_t id;
-    struct eng_behavior_snapshot *behavior;
-    struct eng_legacy_attribute_ic *legacy_attributes;
+    bool from_file;
+    eng_behavior_snapshot_t *behavior;
+    eng_legacy_attribute_ic_t *legacy_attributes;
     bool attributes_only;
     bool has_array;
     eng_array_t array;
@@ -53,6 +82,7 @@ typedef struct eng_scene_member {
     nmo_object_id_t id;
     uint32_t flags;
     const struct nmo_chunk *file_ic; /* owned by the scene's source module */
+    bool had_file_ic;
 } eng_scene_member_t;
 
 struct eng_scene {

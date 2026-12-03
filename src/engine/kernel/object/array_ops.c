@@ -856,3 +856,51 @@ void nmo_engine_array_create_group(nmo_engine_t *engine, nmo_object_id_t array_i
 {
     if (engine != NULL) eng_array_create_group(engine, array_id, mc, op, key, group_id, ec);
 }
+
+bool eng_cell_load_param_chunk(nmo_engine_t *engine, const eng_module_t *module,
+                               const eng_column_t *column, const nmo_chunk_t *src,
+                               eng_cell_t *cell, bool *out_loaded)
+{
+    *out_loaded = false;
+    nmo_arena_t *arena = nmo_arena_create(engine->host_allocator, 4096u);
+    if (arena == NULL) return false;
+    nmo_chunk_t *clone = nmo_chunk_clone(src, arena);
+    nmo_parameterout_state_t pout = {0};
+    bool ok = clone != NULL;
+    if (ok && nmo_parameterout_vtable.create(&pout, NULL, NULL) == NMO_OK) {
+        const nmo_type_runtime_t rt = {.types = engine->types, .ops = engine->operations_registry};
+        nmo_deserialize_context_t dctx = nmo_deserialize_context_create(arena, NULL, &rt, 0u);
+        bool own_ids = (clone->chunk_options & NMO_CHUNK_OPTION_FILE) == 0u;
+        if (nmo_chunk_start_read(clone) == NMO_OK &&
+            nmo_parameterout_deserialize(&pout, clone, NULL, &dctx) == NMO_OK) {
+            nmo_guid_t guid = !nmo_guid_is_null(pout.base.type_guid)
+                ? pout.base.type_guid : column->param_type;
+            uint8_t *data = NULL;
+            uint32_t size = 0u;
+            if (pout.base.mode == CKPARAM_MODE_OBJECT && own_ids) {
+                data = eng_storage_calloc(engine->world_allocator, 1u, sizeof(uint32_t));
+                ok = data != NULL;
+                if (ok) {
+                    nmo_object_id_t eid = eng_resolve_saved_ref(
+                        module, ENG_SAVED_REFS_EMBEDDED_FILE_ID, &pout.base.object_ref);
+                    uint32_t raw = (uint32_t)eid;
+                    memcpy(data, &raw, sizeof(raw));
+                    size = sizeof(raw);
+                }
+            } else if (nmo_guid_equals(guid, CKPGUID_2DCURVE)) {
+                ok = eng_curve_value(engine->world_allocator, &pout.base, &data, &size);
+            } else {
+                ok = eng_parameter_state_bytes(
+                    engine->world_allocator, module, 0u, &pout.base,
+                    eng_type_size(engine, guid), &data, &size);
+            }
+            if (ok) {
+                *cell = (eng_cell_t){.data = data, .size = size, .param_type = guid};
+                *out_loaded = true;
+            }
+        }
+        nmo_parameterout_vtable.destroy(&pout, NULL, NULL);
+    }
+    nmo_arena_destroy(arena);
+    return ok;
+}

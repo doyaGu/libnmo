@@ -5,6 +5,7 @@
 
 #include "../../engine_internal.h"
 #include "engine/nmo_engine_export.h"
+#include "engine/sdk/nmo_engine_manager_sdk.h"
 #include "export_internal.h"
 
 #include "core/nmo_path.h"
@@ -12,6 +13,7 @@
 #include "document/nmo_document_file_state.h"
 #include "document/nmo_document_load.h"
 #include "document/nmo_document_save.h"
+#include "format/nmo_chunk.h"
 #include "format/nmo_data.h"
 #include "format/nmo_id_remap.h"
 #include "object/builtin/nmo_behavior_schemas.h"
@@ -55,12 +57,6 @@ typedef struct export_id_map_ctx {
     const eng_map_t *engine_to_export;
 } export_id_map_ctx_t;
 
-typedef struct export_module_remap {
-    bool identity_preserved;
-    nmo_id_remap_t *file_index_remap;
-    nmo_id_remap_t *object_id_remap;
-} export_module_remap_t;
-
 typedef struct export_collect_ctx {
     const nmo_engine_t *engine;
     uint32_t export_flags;
@@ -72,12 +68,16 @@ typedef struct export_collect_ctx {
     nmo_status_t *status;
 } export_collect_ctx_t;
 
-typedef struct export_session {
+typedef struct eng_export_save_session {
     const nmo_engine_export_options_t *options;
     const nmo_save_options_t *save_options;
     const char *save_path;
     nmo_document_builder_t *builder;
     nmo_document_t *exported_doc;
+    eng_map_t engine_to_export;
+    nmo_arena_t *remap_scratch;
+    nmo_id_remap_t *engine_to_export_remap;
+    nmo_id_remap_t *engine_to_export_file_index_remap;
     nmo_engine_export_stats_t stats;
     size_t extra_unremappable_raw_chunks;
     bool has_build_stats;
@@ -391,7 +391,7 @@ static nmo_status_t build_module_remaps(
     const nmo_engine_t *engine,
     const eng_map_t *engine_to_export,
     nmo_arena_t *scratch,
-    export_module_remap_t *module_remaps)
+    eng_export_module_remap_t *module_remaps)
 {
     for (size_t m = 0u; m < engine->modules.count; ++m) {
         const eng_module_t *mod = &NMO_ARRAY_DATA(eng_module_t, &engine->modules)[m];
@@ -485,7 +485,7 @@ static nmo_status_t merge_module_file_states(
     const nmo_engine_t *engine,
     nmo_document_builder_t *builder,
     const eng_map_t *engine_to_export,
-    const export_module_remap_t *module_remaps)
+    const eng_export_module_remap_t *module_remaps)
 {
     if (engine->modules.count == 0u) {
         return NMO_OK;
@@ -521,7 +521,7 @@ static nmo_status_t merge_module_file_states(
                 break;
             }
 
-            const export_module_remap_t *mod_remap = &module_remaps[m];
+            const eng_export_module_remap_t *mod_remap = &module_remaps[m];
             for (uint32_t i = 0u; i < fstate->manager_data_count; ++i) {
                 const nmo_manager_data_t *mgr = &fstate->manager_data[i];
                 if (mgr->chunk == NULL) {
@@ -700,6 +700,24 @@ static void *proj_find_exported_state(
     return nmo_document_builder_find_object_state(pctx->builder, doc_id, out_class_id);
 }
 
+static nmo_status_t proj_serialize_state_chunk(
+    void *user,
+    nmo_class_id_t class_id,
+    const void *state,
+    uint32_t save_flags,
+    nmo_chunk_t **out_chunk)
+{
+    if (out_chunk != NULL) {
+        *out_chunk = NULL;
+    }
+    if (user == NULL || class_id == 0u || state == NULL || out_chunk == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    export_proj_ctx_t *pctx = (export_proj_ctx_t *)user;
+    return nmo_document_builder_serialize_state_chunk(
+        pctx->builder, class_id, state, save_flags, out_chunk);
+}
+
 static nmo_status_t export_stage_capture(const nmo_engine_t *engine, void *user)
 {
     export_session_t *session = (export_session_t *)user;
@@ -719,16 +737,17 @@ static nmo_status_t export_stage_capture(const nmo_engine_t *engine, void *user)
         return NMO_ERR_LIMIT_EXCEEDED;
     }
 
-    eng_map_t engine_to_export = {.allocator = engine->host_allocator};
+    session->engine_to_export.allocator = engine->host_allocator;
     eng_export_graph_ctx_t graph_ctx;
     memset(&graph_ctx, 0, sizeof(graph_ctx));
+    eng_export_scene_ctx_t scene_ctx;
+    memset(&scene_ctx, 0, sizeof(scene_ctx));
     nmo_engine_export_id_entry_t *id_entries = NULL;
     void **exported_states = NULL;
-    export_module_remap_t *module_remaps = NULL;
-    nmo_arena_t *remap_scratch = NULL;
+    eng_export_module_remap_t *module_remaps = NULL;
 
     if (count > 0u) {
-        if (!eng_map_reserve(&engine_to_export, count)) {
+        if (!eng_map_reserve(&session->engine_to_export, count)) {
             status = NMO_ERR_NOMEM;
             goto cleanup;
         }
@@ -743,7 +762,8 @@ static nmo_status_t export_stage_capture(const nmo_engine_t *engine, void *user)
         for (size_t i = 0u; i < count; ++i) {
             nmo_object_id_t doc_id = (nmo_object_id_t)(i + 1u);
             candidates[i].document_id = doc_id;
-            if (!eng_map_put(&engine_to_export, candidates[i].engine_id, (int32_t)doc_id)) {
+            if (!eng_map_put(&session->engine_to_export, candidates[i].engine_id,
+                             (int32_t)doc_id)) {
                 status = NMO_ERR_NOMEM;
                 goto cleanup;
             }
@@ -756,15 +776,40 @@ static nmo_status_t export_stage_capture(const nmo_engine_t *engine, void *user)
     }
 
     size_t mod_count = engine->modules.count > 0u ? engine->modules.count : 1u;
-    module_remaps = (export_module_remap_t *)eng_storage_calloc(
+    module_remaps = (eng_export_module_remap_t *)eng_storage_calloc(
         engine->host_allocator, mod_count, sizeof(*module_remaps));
-    remap_scratch = nmo_arena_create(engine->host_allocator, 8192u);
-    if (module_remaps == NULL || remap_scratch == NULL) {
+    session->remap_scratch = nmo_arena_create(engine->host_allocator, 8192u);
+    if (module_remaps == NULL || session->remap_scratch == NULL) {
         status = NMO_ERR_NOMEM;
         goto cleanup;
     }
 
-    status = build_module_remaps(engine, &engine_to_export, remap_scratch, module_remaps);
+    session->engine_to_export_remap = nmo_id_remap_create(session->remap_scratch);
+    session->engine_to_export_file_index_remap = nmo_id_remap_create(session->remap_scratch);
+    if (session->engine_to_export_remap == NULL ||
+        session->engine_to_export_file_index_remap == NULL) {
+        status = NMO_ERR_NOMEM;
+        goto cleanup;
+    }
+    for (size_t i = 0u; i < count; ++i) {
+        status = nmo_id_remap_add(
+            session->engine_to_export_remap,
+            candidates[i].engine_id,
+            candidates[i].document_id);
+        if (status != NMO_OK) {
+            goto cleanup;
+        }
+        status = nmo_id_remap_add(
+            session->engine_to_export_file_index_remap,
+            candidates[i].engine_id,
+            (nmo_object_id_t)(candidates[i].document_id - 1u));
+        if (status != NMO_OK) {
+            goto cleanup;
+        }
+    }
+
+    status = build_module_remaps(
+        engine, &session->engine_to_export, session->remap_scratch, module_remaps);
     if (status != NMO_OK) {
         goto cleanup;
     }
@@ -814,7 +859,7 @@ static nmo_status_t export_stage_capture(const nmo_engine_t *engine, void *user)
             cand->class_id,
             keep_runtime_flags);
         obj_flags = eng_export_graph_adjust_object_flags(
-            engine, &engine_to_export, cand->engine_id, cand->class_id,
+            engine, &session->engine_to_export, cand->engine_id, cand->class_id,
             obj_flags, keep_runtime_flags);
         nmo_document_build_object_desc_t obj_desc = {
             .id = cand->document_id,
@@ -832,7 +877,7 @@ static nmo_status_t export_stage_capture(const nmo_engine_t *engine, void *user)
             bool from_doc = cand->source_kind == EXPORT_SRC_DOC_STATE;
             export_id_map_ctx_t map_ctx = {
                 .source_module = from_doc ? mod : NULL,
-                .engine_to_export = &engine_to_export,
+                .engine_to_export = &session->engine_to_export,
             };
             const void *src_ptr = from_doc
                 ? nmo_object_get_state(cand->source_obj)
@@ -854,7 +899,7 @@ static nmo_status_t export_stage_capture(const nmo_engine_t *engine, void *user)
                 status = NMO_ERR_INVALID_STATE;
                 goto cleanup;
             }
-            const export_module_remap_t *mod_remap = &module_remaps[cand->module_index];
+            const eng_export_module_remap_t *mod_remap = &module_remaps[cand->module_index];
             nmo_document_build_chunk_mode_t mode = mod_remap->identity_preserved
                 ? NMO_DOCUMENT_BUILD_CHUNK_SELF_CONTAINED
                 : NMO_DOCUMENT_BUILD_CHUNK_SOURCE_SHIFTED;
@@ -871,13 +916,13 @@ static nmo_status_t export_stage_capture(const nmo_engine_t *engine, void *user)
         }
     }
 
-    /* Pass B: project live behavior graphs, kernel sidecars, and domain sidecars
-       onto exported states, appending synthetic parameter objects at count + 1..
-       without disturbing 1..count source alignment. */
+    /* Pass B: project live behavior graphs, kernel sidecars, domain sidecars, and
+       scenes/levels/ICs onto exported states, appending synthetic parameter objects
+       at count + 1.. without disturbing 1..count source alignment. */
     if (count > 0u) {
         export_proj_ctx_t proj_ctx = {
             .builder = session->builder,
-            .engine_to_export = &engine_to_export,
+            .engine_to_export = &session->engine_to_export,
             .next_synth_id = (nmo_object_id_t)(count + 1u),
             .keep_runtime_flags = keep_runtime_flags,
         };
@@ -886,9 +931,16 @@ static nmo_status_t export_stage_capture(const nmo_engine_t *engine, void *user)
             .map_id = proj_map_id,
             .add_synthetic_object = proj_add_synthetic_object,
             .find_exported_state = proj_find_exported_state,
+            .serialize_state_chunk = proj_serialize_state_chunk,
             .user = &proj_ctx,
         };
         status = eng_export_graph_init(engine, &exp_ctx, keep_runtime_flags, &graph_ctx);
+        if (status != NMO_OK) {
+            goto cleanup;
+        }
+        status = eng_export_scene_init(
+            engine, session->builder, &exp_ctx, module_remaps, mod_count,
+            session->engine_to_export_remap, &scene_ctx);
         if (status != NMO_OK) {
             goto cleanup;
         }
@@ -901,7 +953,7 @@ static nmo_status_t export_stage_capture(const nmo_engine_t *engine, void *user)
                 cand->module_index >= 0 && (size_t)cand->module_index < engine->modules.count
                     ? &NMO_ARRAY_DATA(eng_module_t, &engine->modules)[cand->module_index]
                     : NULL;
-            const export_module_remap_t *mod_remap =
+            const eng_export_module_remap_t *mod_remap =
                 cand->module_index >= 0 && (size_t)cand->module_index < mod_count
                     ? &module_remaps[cand->module_index]
                     : NULL;
@@ -934,34 +986,39 @@ static nmo_status_t export_stage_capture(const nmo_engine_t *engine, void *user)
             if (status != NMO_OK) {
                 goto cleanup;
             }
+            status = eng_export_project_scene_object(
+                &scene_ctx, cand->engine_id, cand->class_id, cand->module_index,
+                exported_states[i]);
+            if (status != NMO_OK) {
+                goto cleanup;
+            }
             if (!keep_runtime_flags) {
                 sanitize_exported_object_state(cand->class_id, exported_states[i]);
             }
         }
-        session->extra_unremappable_raw_chunks = graph_ctx.unremappable_interface_chunks;
+        session->extra_unremappable_raw_chunks =
+            graph_ctx.unremappable_interface_chunks + scene_ctx.unremappable_ic_chunks;
+        eng_export_scene_dispose(&scene_ctx);
         eng_export_graph_dispose(&graph_ctx);
     }
 
-    /* Pass C: carry module metadata and emit authoritative live attribute/message tables. */
+    /* Pass C: carry module metadata and emit authoritative live manager tables. */
     status = merge_module_file_states(
-        engine, session->builder, &engine_to_export, module_remaps);
+        engine, session->builder, &session->engine_to_export, module_remaps);
     if (status == NMO_OK) {
         status = eng_export_emit_authoritative_managers(engine, session->builder);
     }
 
 cleanup:
+    eng_export_scene_dispose(&scene_ctx);
     eng_export_graph_dispose(&graph_ctx);
     if (status != NMO_OK && session->builder != NULL) {
         nmo_document_builder_destroy(session->builder);
         session->builder = NULL;
     }
-    if (remap_scratch != NULL) {
-        nmo_arena_destroy(remap_scratch);
-    }
     eng_storage_free(engine->host_allocator, module_remaps);
     eng_storage_free(engine->host_allocator, (void *)exported_states);
     eng_storage_free(engine->host_allocator, id_entries);
-    eng_map_release(&engine_to_export);
     eng_storage_free(engine->host_allocator, candidates);
     return status;
 }
@@ -1058,12 +1115,28 @@ static nmo_status_t run_export_session(
         .user = &session,
     };
     const bool run_hooks = (resolved.flags & NMO_ENGINE_EXPORT_NO_SAVE_HOOKS) == 0u;
+    const bool bind_save_export =
+        run_hooks && eng_engine_on_owner_thread(engine) &&
+        engine->active_save_export == NULL && !engine->saving;
+    if (bind_save_export) {
+        engine->active_save_export = &session;
+    }
     status = eng_engine_save_ex(engine, &callbacks, run_hooks);
+    if (bind_save_export) {
+        engine->active_save_export = NULL;
+    }
 
     if (session.builder != NULL) {
         nmo_document_builder_destroy(session.builder);
         session.builder = NULL;
     }
+    if (session.remap_scratch != NULL) {
+        nmo_arena_destroy(session.remap_scratch);
+        session.remap_scratch = NULL;
+        session.engine_to_export_remap = NULL;
+        session.engine_to_export_file_index_remap = NULL;
+    }
+    eng_map_release(&session.engine_to_export);
 
     if (session.has_build_stats) {
         session.stats.exported_objects = session.build_stats.object_count;
@@ -1131,4 +1204,102 @@ nmo_status_t nmo_engine_save_file(
         return NMO_ERR_INVALID_ARGUMENT;
     }
     return run_export_session(engine, export_options, path, save_options, NULL, out_stats);
+}
+
+nmo_object_id_t nmo_engine_save_map_object_id(
+    const nmo_engine_t *engine,
+    nmo_object_id_t engine_id)
+{
+    if (engine == NULL || engine_id == NMO_OBJECT_ID_NONE ||
+        !eng_engine_on_owner_thread(engine) || !engine->in_save_data ||
+        engine->active_save_export == NULL) {
+        return NMO_OBJECT_ID_NONE;
+    }
+    int32_t mapped = eng_map_get(&engine->active_save_export->engine_to_export, engine_id);
+    return mapped > 0 ? (nmo_object_id_t)mapped : NMO_OBJECT_ID_NONE;
+}
+
+nmo_status_t nmo_engine_save_emit_manager_chunk(
+    nmo_engine_t *engine,
+    nmo_guid_t guid,
+    const nmo_chunk_t *chunk,
+    uint32_t manager_flags,
+    bool remap_engine_ids)
+{
+    if (engine == NULL || chunk == NULL || nmo_guid_is_null(guid)) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    if (!eng_engine_on_owner_thread(engine) || !engine->in_save_data ||
+        engine->active_save_export == NULL ||
+        engine->active_save_export->builder == NULL) {
+        return NMO_ERR_INVALID_STATE;
+    }
+    if (remap_engine_ids && (chunk->chunk_options & NMO_CHUNK_OPTION_FILE) != 0u) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+
+    export_session_t *session = engine->active_save_export;
+    if (!remap_engine_ids) {
+        return nmo_document_builder_add_manager_chunk(
+            session->builder,
+            guid,
+            chunk,
+            manager_flags,
+            NMO_DOCUMENT_BUILD_MANAGER_REPLACE,
+            NMO_DOCUMENT_BUILD_CHUNK_SELF_CONTAINED,
+            NULL);
+    }
+
+    nmo_arena_t *tmp = nmo_arena_create(engine->host_allocator, 4096u);
+    if (tmp == NULL) {
+        return NMO_ERR_NOMEM;
+    }
+    nmo_chunk_t *prepared = nmo_chunk_clone(chunk, tmp);
+    if (prepared == NULL) {
+        nmo_arena_destroy(tmp);
+        return NMO_ERR_NOMEM;
+    }
+    if (prepared->ids.count > 0u) {
+        prepared->chunk_options |= NMO_CHUNK_OPTION_FILE;
+    }
+
+    const nmo_document_build_chunk_remap_t remap = {
+        .file_index_remap = session->engine_to_export_file_index_remap,
+        .object_id_remap = session->engine_to_export_remap,
+    };
+    const uint32_t out_flags =
+        manager_flags & ~(uint32_t)NMO_MANAGER_DATA_FLAG_ORIGINAL_NO_FILE;
+    nmo_status_t st = nmo_document_builder_add_manager_chunk(
+        session->builder,
+        guid,
+        prepared,
+        out_flags,
+        NMO_DOCUMENT_BUILD_MANAGER_REPLACE,
+        NMO_DOCUMENT_BUILD_CHUNK_SOURCE_SHIFTED,
+        &remap);
+    nmo_arena_destroy(tmp);
+    return st;
+}
+
+nmo_status_t nmo_engine_save_emit_manager_state(
+    nmo_engine_t *engine,
+    nmo_guid_t guid,
+    const void *manager_state,
+    uint32_t manager_flags)
+{
+    if (engine == NULL || manager_state == NULL || nmo_guid_is_null(guid)) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    if (!eng_engine_on_owner_thread(engine) || !engine->in_save_data ||
+        engine->active_save_export == NULL ||
+        engine->active_save_export->builder == NULL) {
+        return NMO_ERR_INVALID_STATE;
+    }
+
+    return nmo_document_builder_add_manager_state(
+        engine->active_save_export->builder,
+        guid,
+        manager_state,
+        manager_flags,
+        NMO_DOCUMENT_BUILD_MANAGER_REPLACE);
 }

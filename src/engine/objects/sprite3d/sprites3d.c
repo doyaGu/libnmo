@@ -274,6 +274,35 @@ static bool sprite3d_local_box(nmo_engine_t *engine, nmo_object_id_t id, nmo_vec
     return true;
 }
 
+static nmo_status_t sprite3d_export_ic(
+    const nmo_engine_t *engine,
+    nmo_object_id_t id,
+    nmo_class_id_t class_id,
+    const void *data,
+    void *dst_state,
+    uint32_t *io_save_flags,
+    const eng_export_context_t *ctx)
+{
+    (void)engine;
+    (void)id;
+    (void)class_id;
+    const sprite3d_saved_t *saved = (const sprite3d_saved_t *)data;
+    nmo_sprite3d_state_t *dst = (nmo_sprite3d_state_t *)dst_state;
+    dst->mode = saved->mode;
+    dst->box_min = saved->box_min;
+    dst->box_max = saved->box_max;
+    dst->offset = saved->offset;
+    dst->uv_rect = saved->uv_rect;
+    dst->has_raw_half_size = 0u;
+    dst->has_data = 1u;
+    nmo_object_id_t mapped_mat = saved->material != 0u
+        ? ctx->map_id(ctx->user, saved->material)
+        : NMO_OBJECT_ID_NONE;
+    dst->material = nmo_ref_from_id(mapped_mat);
+    *io_save_flags |= CK_STATESAVE_SPRITE3DONLY;
+    return NMO_OK;
+}
+
 const eng_object_kind_t eng_sprite3d_kind = {
     .name = "3d sprite",
     .class_id = NMO_CID_SPRITE3D,
@@ -284,4 +313,5 @@ const eng_object_kind_t eng_sprite3d_kind = {
     .prepare_dependencies = sprite3d_prepare_dependencies,
     .remap_dependencies = sprite3d_remap_dependencies,
     .local_box = sprite3d_local_box,
+    .export_ic = sprite3d_export_ic,
 };

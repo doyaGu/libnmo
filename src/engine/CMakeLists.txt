@@ -80,6 +80,7 @@ set(NMO_ENGINE_SOURCES
     kernel/lifecycle/export_graph.c
     kernel/lifecycle/export_managers.c
     kernel/lifecycle/export_params.c
+    kernel/lifecycle/export_scene.c
     kernel/lifecycle/export_sidecars.c
     kernel/lifecycle/load.c
     kernel/entity3d/entity_queries.c

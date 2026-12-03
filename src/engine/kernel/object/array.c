@@ -85,6 +85,13 @@ static bool eng_cell_load(nmo_engine_t *engine, const eng_module_t *module, eng_
                 *cell = (eng_cell_t){.parameter = id};
                 return true;
             }
+        } else if (saved->parameter.chunk != NULL) {
+            bool loaded = false;
+            if (!eng_cell_load_param_chunk(engine, module, column, saved->parameter.chunk,
+                                           cell, &loaded)) {
+                return false;
+            }
+            if (loaded) return true;
         }
     }
     if (!eng_cell_init(engine, column, cell)) {

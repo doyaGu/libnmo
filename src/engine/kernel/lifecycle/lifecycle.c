@@ -56,7 +56,9 @@ nmo_status_t eng_engine_save_ex(
     }
     if (status == NMO_OK && !engine->shutdown_requested) {
         if (run_hooks) {
+            engine->in_save_data = true;
             eng_managers_lifecycle(engine, ENG_MANAGER_SAVE_DATA);
+            engine->in_save_data = false;
         }
         if (!engine->shutdown_requested) {
             status = stages.write(engine, stages.user);

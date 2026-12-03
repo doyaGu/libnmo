@@ -23,18 +23,22 @@
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/builtin/nmo_animation_schemas.h"
 #include "object/builtin/nmo_attributemanager_schemas.h"
+#include "object/builtin/nmo_behaviormanager_schemas.h"
 #include "object/builtin/nmo_beobject_schemas.h"
 #include "object/builtin/nmo_bitmap_slots.h"
 #include "object/builtin/nmo_group_schemas.h"
 #include "object/builtin/nmo_messagemanager_schemas.h"
 #include "object/builtin/nmo_parameter_schemas.h"
 #include "object/builtin/nmo_parameterlocal_schemas.h"
+#include "object/builtin/nmo_scene_schemas.h"
 #include "object/builtin/nmo_texture_schemas.h"
 #include "object/nmo_class_ids.h"
 #include "object/nmo_context.h"
 #include "object/nmo_manager_guids.h"
+#include "object/nmo_object_enum_defs.h"
 #include "object/nmo_object_repository.h"
 #include "object/nmo_ref.h"
+#include "object/nmo_statesave_ids.h"
 #include "type/nmo_object_guids.h"
 #include "type/nmo_param_guids.h"
 #include "type/nmo_type_guids.h"
@@ -1279,6 +1283,146 @@ TEST(document_build, parameter_remap_sequence_ids_and_compact_embedded_subchunk)
     nmo_arena_destroy(arena);
 }
 
+TEST(document_build, behaviormanager_schema_and_builder_state_chunk_file_kept)
+{
+    nmo_context_t *ctx = nmo_context_create(NULL);
+    ASSERT_NOT_NULL(ctx);
+
+    nmo_document_builder_t *builder = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_builder_create(ctx, NULL, 0u, &builder));
+
+    const nmo_document_build_object_desc_t parent_desc = {
+        .id = 1u, .class_id = NMO_CID_3DENTITY, .name = "ParentEnt", .file_id = 1u,
+    };
+    const nmo_document_build_object_desc_t child_desc = {
+        .id = 2u, .class_id = NMO_CID_3DENTITY, .name = "ChildEnt", .file_id = 2u,
+    };
+    const nmo_document_build_object_desc_t scene_desc = {
+        .id = 3u, .class_id = NMO_CID_SCENE, .name = "MainScene", .file_id = 3u,
+    };
+    void *scene_raw = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_builder_add_object(builder, &parent_desc, NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_builder_add_object(builder, &child_desc, NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_builder_add_object(builder, &scene_desc, &scene_raw, NULL));
+
+    nmo_3dentity_state_t ic_state;
+    memset(&ic_state, 0, sizeof(ic_state));
+    ASSERT_EQ(NMO_OK, nmo_3dentity_vtable.create(&ic_state, NULL, NULL));
+    ic_state.world_matrix[0] = 1.0f;
+    ic_state.world_matrix[5] = 1.0f;
+    ic_state.world_matrix[10] = 1.0f;
+    ic_state.world_matrix[15] = 1.0f;
+    ic_state.world_matrix[12] = 42.5f;
+    ic_state.parent = nmo_ref_from_id(1u);
+    ic_state.has_entityndata_chunk = 1u;
+
+    nmo_chunk_t *ic_chunk = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_builder_serialize_state_chunk(
+        builder, NMO_CID_3DENTITY, &ic_state, CK_STATESAVE_3DENTITYONLY, &ic_chunk));
+    ASSERT_NOT_NULL(ic_chunk);
+    ASSERT_EQ(0u, ic_chunk->chunk_options & NMO_CHUNK_OPTION_FILE);
+    ASSERT_NE(0u, ic_chunk->chunk_options & NMO_CHUNK_OPTION_FILE_KEPT);
+    nmo_3dentity_vtable.destroy(&ic_state, NULL, NULL);
+
+    nmo_arena_t *scratch = nmo_arena_create(NULL, 8192u);
+    ASSERT_NOT_NULL(scratch);
+    nmo_id_remap_t *remap = nmo_id_remap_create(scratch);
+    ASSERT_NOT_NULL(remap);
+    ASSERT_EQ(NMO_OK, nmo_id_remap_add(remap, 1u, 2u));
+
+    nmo_chunk_t *remapped_ic = NULL;
+    bool opaque = true;
+    const nmo_document_build_chunk_remap_t chunk_remap = {.object_id_remap = remap};
+    ASSERT_EQ(NMO_OK, nmo_document_builder_clone_chunk(
+        builder, ic_chunk, NMO_DOCUMENT_BUILD_CHUNK_SOURCE_SHIFTED,
+        &chunk_remap, &remapped_ic, &opaque));
+    ASSERT_NOT_NULL(remapped_ic);
+    ASSERT_FALSE(opaque);
+    ASSERT_EQ(0u, remapped_ic->chunk_options & NMO_CHUNK_OPTION_FILE);
+    ASSERT_NE(0u, remapped_ic->chunk_options & NMO_CHUNK_OPTION_FILE_KEPT);
+
+    nmo_scene_state_t *scene = (nmo_scene_state_t *)scene_raw;
+    nmo_scene_object_desc_t *descs = NULL;
+    ASSERT_EQ(NMO_OK, nmo_array_extend(&scene->object_descs, 2u, (void **)&descs));
+    descs[0] = (nmo_scene_object_desc_t){
+        .ref = nmo_ref_from_id(2u), .initial_value = ic_chunk,
+        .flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET,
+    };
+    descs[1] = (nmo_scene_object_desc_t){
+        .ref = nmo_ref_from_id(1u), .initial_value = remapped_ic,
+        .flags = CK_SCENEOBJECT_START_ACTIVATE,
+    };
+
+    const nmo_behaviormanager_state_t bm = {.max_iterations = 4321};
+    ASSERT_EQ(NMO_OK, nmo_document_builder_add_manager_state(
+        builder, NMO_MANAGER_GUID_BEHAVIOR, &bm, 0u, NMO_DOCUMENT_BUILD_MANAGER_REPLACE));
+
+    nmo_document_t *doc = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_builder_finish(builder, &doc, NULL));
+    nmo_document_builder_destroy(builder);
+
+    const char *save_path = NMO_TEST_SCRATCH_FILE("test_doc_build_bm_ic.nmo");
+    remove(save_path);
+    ASSERT_EQ(NMO_OK, nmo_document_save_file(doc, save_path, NULL));
+
+    nmo_document_t *reloaded = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, save_path, NULL, &reloaded));
+    const nmo_file_state_t *rfs = nmo_document_get_file_state(reloaded);
+    ASSERT_NOT_NULL(rfs);
+    bool found_bm = false;
+    for (uint32_t i = 0u; i < rfs->manager_data_count; ++i) {
+        if (nmo_guid_equals(rfs->manager_data[i].guid, NMO_MANAGER_GUID_BEHAVIOR)) {
+            nmo_chunk_t *mc = nmo_chunk_clone(rfs->manager_data[i].chunk, scratch);
+            ASSERT_NOT_NULL(mc);
+            ASSERT_EQ(NMO_OK, nmo_chunk_start_read(mc));
+            nmo_behaviormanager_state_t decoded_bm = {0};
+            ASSERT_EQ(NMO_OK, nmo_behaviormanager_deserialize(&decoded_bm, mc, NULL, NULL));
+            ASSERT_EQ(4321, decoded_bm.max_iterations);
+            found_bm = true;
+        }
+    }
+    ASSERT_TRUE(found_bm);
+
+    nmo_object_repository_t *rrepo = nmo_document_internal_repository(reloaded);
+    nmo_object_t *rparent = nmo_object_repository_find_by_name(rrepo, "ParentEnt");
+    nmo_object_t *rchild = nmo_object_repository_find_by_name(rrepo, "ChildEnt");
+    nmo_object_t *rscene_obj = nmo_object_repository_find_by_name(rrepo, "MainScene");
+    ASSERT_NOT_NULL(rparent);
+    ASSERT_NOT_NULL(rchild);
+    ASSERT_NOT_NULL(rscene_obj);
+    const nmo_scene_state_t *rscene = (const nmo_scene_state_t *)nmo_object_get_state(rscene_obj);
+    ASSERT_NOT_NULL(rscene);
+    ASSERT_EQ(2u, rscene->object_descs.count);
+    const nmo_scene_object_desc_t *rdescs =
+        NMO_ARRAY_DATA(nmo_scene_object_desc_t, &rscene->object_descs);
+    ASSERT_NOT_NULL(rdescs[0].initial_value);
+    ASSERT_EQ(0u, rdescs[0].initial_value->chunk_options & NMO_CHUNK_OPTION_FILE);
+    ASSERT_NOT_NULL(rdescs[1].initial_value);
+    ASSERT_EQ(0u, rdescs[1].initial_value->chunk_options & NMO_CHUNK_OPTION_FILE);
+
+    nmo_chunk_t *ic0 = nmo_chunk_clone(rdescs[0].initial_value, scratch);
+    nmo_chunk_t *ic1 = nmo_chunk_clone(rdescs[1].initial_value, scratch);
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_read(ic0));
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_read(ic1));
+    nmo_3dentity_state_t dec0 = {0}, dec1 = {0};
+    ASSERT_EQ(NMO_OK, nmo_3dentity_vtable.create(&dec0, NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_3dentity_vtable.create(&dec1, NULL, NULL));
+    nmo_deserialize_context_t dctx = nmo_deserialize_context_create(scratch, NULL, NULL, 0u);
+    ASSERT_EQ(NMO_OK, nmo_3dentity_deserialize(&dec0, ic0, NULL, &dctx));
+    ASSERT_EQ(NMO_OK, nmo_3dentity_deserialize(&dec1, ic1, NULL, &dctx));
+    ASSERT_FLOAT_EQ(42.5f, dec0.world_matrix[12], 1e-5f);
+    ASSERT_EQ(rparent->id, nmo_ref_runtime_id(&dec0.parent));
+    ASSERT_EQ(rchild->id, nmo_ref_runtime_id(&dec1.parent));
+    nmo_3dentity_vtable.destroy(&dec0, NULL, NULL);
+    nmo_3dentity_vtable.destroy(&dec1, NULL, NULL);
+
+    nmo_arena_destroy(scratch);
+    nmo_document_release(reloaded);
+    nmo_document_release(doc);
+    remove(save_path);
+    nmo_context_release(ctx);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(document_build, synthetic_roundtrip_metadata_and_dedup);
     REGISTER_TEST(document_build, copy_detaches_array_allocator_even_with_default_desc);
@@ -1291,4 +1435,5 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(document_build, struct_all_modes_nested_and_remap_detaches_source_doc);
     REGISTER_TEST(document_build, texture_raw_slot_copy_aliasing_and_legacy_promotions);
     REGISTER_TEST(document_build, parameter_remap_sequence_ids_and_compact_embedded_subchunk);
+    REGISTER_TEST(document_build, behaviormanager_schema_and_builder_state_chunk_file_kept);
 TEST_MAIN_END()

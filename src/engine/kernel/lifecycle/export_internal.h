@@ -138,8 +138,51 @@ nmo_status_t eng_export_project_kernel_sidecars(
     void *exported_state,
     const eng_export_context_t *ctx);
 
+/** Remap tables translating one loaded source module into exported document space. */
+typedef struct eng_export_module_remap {
+    bool identity_preserved;
+    nmo_id_remap_t *file_index_remap;
+    nmo_id_remap_t *object_id_remap;
+} eng_export_module_remap_t;
+
+/** Read-only context for M4 live scene, level, and IC export projection. */
+typedef struct eng_export_scene_ctx {
+    const nmo_engine_t *engine;
+    nmo_document_builder_t *builder;
+    const eng_export_context_t *exp;
+    const eng_export_module_remap_t *module_remaps;
+    size_t module_count;
+    const nmo_id_remap_t *engine_to_export_remap;
+    nmo_arena_t *scratch;
+    nmo_arena_t *level_src_arena;
+    void *level_src_ics;
+    size_t level_src_ic_count;
+    eng_map_t level_src_ic_map;
+    int32_t level_src_mod_index;
+    bool level_src_loaded;
+    size_t unremappable_ic_chunks;
+} eng_export_scene_ctx_t;
+
+nmo_status_t eng_export_scene_init(
+    const nmo_engine_t *engine,
+    nmo_document_builder_t *builder,
+    const eng_export_context_t *exp,
+    const eng_export_module_remap_t *module_remaps,
+    size_t module_count,
+    const nmo_id_remap_t *engine_to_export_remap,
+    eng_export_scene_ctx_t *out_ctx);
+
+void eng_export_scene_dispose(eng_export_scene_ctx_t *sctx);
+
+nmo_status_t eng_export_project_scene_object(
+    eng_export_scene_ctx_t *sctx,
+    nmo_object_id_t engine_id,
+    nmo_class_id_t class_id,
+    int32_t module_index,
+    void *exported_state);
+
 /**
- * @brief Emit authoritative merged CKAttributeManager and CKMessageManager chunks.
+ * @brief Emit authoritative live attribute, message, and behavior manager chunks.
  */
 nmo_status_t eng_export_emit_authoritative_managers(
     const nmo_engine_t *engine,

@@ -1,14 +1,17 @@
 /**
  * @file kernel/lifecycle/export_managers.c
  * @brief Module owner deduplication and authoritative CKAttributeManager /
- *        CKMessageManager emission for engine document export.
+ *        CKMessageManager / CKBehaviorManager emission for engine document export.
  */
 
 #include "export_internal.h"
 
 #include "core/nmo_utils.h"
 #include "document/nmo_document.h"
+#include "document/nmo_document_file_state.h"
+#include "format/nmo_data.h"
 #include "object/builtin/nmo_attributemanager_schemas.h"
+#include "object/builtin/nmo_behaviormanager_schemas.h"
 #include "object/builtin/nmo_messagemanager_schemas.h"
 #include "object/nmo_manager_guids.h"
 #include "object/nmo_object_enum_defs.h"
@@ -339,6 +342,46 @@ static nmo_status_t emit_message_manager(
     return st;
 }
 
+static nmo_status_t emit_behavior_manager(
+    const nmo_engine_t *engine,
+    nmo_document_builder_t *builder)
+{
+    bool should_emit = engine->iteration_budget_override ||
+                       engine->options.max_iterations != NMO_ENGINE_DEFAULT_MAX_ITERATIONS;
+    if (!should_emit) {
+        eng_export_module_iter_t mod_it;
+        if (!eng_export_module_iter_init(engine, &mod_it)) {
+            return NMO_ERR_NOMEM;
+        }
+        for (const eng_module_t *mod; (mod = eng_export_module_iter_next(&mod_it)) != NULL;) {
+            const nmo_file_state_t *fstate = nmo_document_get_file_state(mod->document);
+            if (fstate == NULL) {
+                continue;
+            }
+            for (uint32_t i = 0u; i < fstate->manager_data_count; ++i) {
+                if (nmo_guid_equals(fstate->manager_data[i].guid, NMO_MANAGER_GUID_BEHAVIOR)) {
+                    should_emit = true;
+                    break;
+                }
+            }
+            if (should_emit) {
+                break;
+            }
+        }
+        eng_export_module_iter_dispose(&mod_it);
+    }
+    if (!should_emit) {
+        return NMO_OK;
+    }
+
+    const nmo_behaviormanager_state_t bm_state = {
+        .max_iterations = engine->options.max_iterations,
+    };
+    return nmo_document_builder_add_manager_state(
+        builder, NMO_MANAGER_GUID_BEHAVIOR, &bm_state, 0u,
+        NMO_DOCUMENT_BUILD_MANAGER_REPLACE);
+}
+
 nmo_status_t eng_export_emit_authoritative_managers(
     const nmo_engine_t *engine,
     nmo_document_builder_t *builder)
@@ -350,5 +393,9 @@ nmo_status_t eng_export_emit_authoritative_managers(
     if (st != NMO_OK) {
         return st;
     }
-    return emit_message_manager(engine, builder);
+    st = emit_message_manager(engine, builder);
+    if (st != NMO_OK) {
+        return st;
+    }
+    return emit_behavior_manager(engine, builder);
 }
