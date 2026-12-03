@@ -473,3 +473,89 @@ int nmo_cmd_ctx_emit_record(nmo_cmd_ctx_t *c, nmo_cli_record_t *rec,
     nmo_cli_record_free(rec);
     return rc;
 }
+
+int nmo_cmd_ctx_emit_checked_record(nmo_cmd_ctx_t *c, nmo_cli_record_t *rec,
+                                    bool ok, const char *cmd_name,
+                                    int key_width, bool colorize)
+{
+    if (!ok) {
+        nmo_cli_record_free(rec);
+        rec = NULL;
+    }
+    return nmo_cmd_ctx_emit_record(c, rec, cmd_name, key_width, colorize);
+}
+
+typedef struct cmd_batch_record_spec {
+    int key_width;
+    nmo_cmd_batch_record_build_fn build_fn;
+    void *user_data;
+} cmd_batch_record_spec_t;
+
+static int cmd_batch_record_handler(const char *file_path,
+                                    const nmo_cli_global_opts_t *global,
+                                    void *user_data,
+                                    yyjson_mut_doc *doc,
+                                    yyjson_mut_val *data)
+{
+    const bool is_json = (doc != NULL && data != NULL);
+    const nmo_tool_text_output_ctx_t *text_ctx =
+        is_json ? NULL : (const nmo_tool_text_output_ctx_t *)user_data;
+    const cmd_batch_record_spec_t *spec =
+        (const cmd_batch_record_spec_t *)(text_ctx ? text_ctx->user_data : user_data);
+
+    nmo_context_t *ctx = NULL;
+    nmo_document_t *document = NULL;
+    char *open_error = NULL;
+    if (!nmo_tool_open_document(file_path, &ctx, &document, &open_error)) {
+        fprintf(stderr, "Error: %s\n", open_error ? open_error : "Failed to open file");
+        free(open_error);
+        return NMO_CLI_EXIT_IO_ERROR;
+    }
+
+    nmo_cmd_ctx_t cmd;
+    nmo_cmd_ctx_init_from_repl_document(
+        &cmd, ctx, document, text_ctx ? text_ctx->colorize : false);
+    cmd.is_json = is_json;
+    cmd.global = global;
+    cmd.file_path = file_path;
+
+    nmo_cli_record_t *rec = NULL;
+    int rc = spec->build_fn(&cmd, spec->user_data, &rec);
+    if (rc == NMO_CLI_EXIT_SUCCESS) {
+        if (rec == NULL) {
+            fprintf(stderr, "Error: Out of memory\n");
+            rc = NMO_CLI_EXIT_INTERNAL_ERROR;
+        } else if (is_json) {
+            if (!nmo_cli_record_to_json(rec, doc, data)) {
+                fprintf(stderr, "Error: Out of memory\n");
+                rc = NMO_CLI_EXIT_INTERNAL_ERROR;
+            }
+        } else {
+            FILE *out = (text_ctx && text_ctx->out) ? text_ctx->out : stdout;
+            nmo_cli_record_print_kv(
+                rec, out, spec->key_width, text_ctx ? text_ctx->colorize : false);
+        }
+    }
+    nmo_cli_record_free(rec);
+    nmo_tool_close_document(ctx, document);
+    return rc;
+}
+
+int nmo_cmd_batch_run_record_files(int argc, char **argv,
+                                   const nmo_cli_global_opts_t *global,
+                                   const char *usage, const char *cmd_name,
+                                   int key_width,
+                                   nmo_cmd_batch_record_build_fn build_fn,
+                                   void *user_data)
+{
+    if (build_fn == NULL) {
+        return NMO_CLI_EXIT_ARG_ERROR;
+    }
+    cmd_batch_record_spec_t spec = {
+        .key_width = key_width,
+        .build_fn = build_fn,
+        .user_data = user_data,
+    };
+    return nmo_cmd_batch_run_files(
+        argc, argv, global, usage, cmd_name, cmd_batch_record_handler, &spec);
+}

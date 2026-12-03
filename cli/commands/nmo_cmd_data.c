@@ -716,23 +716,6 @@ static bool data_set_cell_report_json(yyjson_mut_doc *doc, yyjson_mut_val *obj,
     return true;
 }
 
-static int data_write_report_emit(nmo_cmd_ctx_t *c, nmo_cli_record_t *rec,
-                                  bool ok, bool dry_run,
-                                  const char *output_path, const char *cmd_name)
-{
-    if (ok && dry_run) {
-        ok = nmo_cli_record_raw(rec, "  (dry run - not saved)\n");
-    } else if (ok && output_path) {
-        ok = nmo_cli_record_str(rec, "output", NULL, output_path) &&
-             nmo_cli_record_raw_fmt(rec, "Saved to: %s\n", output_path);
-    }
-    if (!ok) {
-        nmo_cli_record_free(rec);
-        rec = NULL;
-    }
-    return nmo_cmd_ctx_emit_record(c, rec, cmd_name, 0, c->colorize);
-}
-
 static int data_set_cell_report(
     nmo_cmd_ctx_t *c,
     bool dry_run,
@@ -770,7 +753,9 @@ static int data_set_cell_report(
                                      args->col_type_name) &&
               nmo_cli_record_raw_fmt(rec, "  Old:   %s\n", args->old_value) &&
               nmo_cli_record_raw_fmt(rec, "  New:   %s\n", args->new_value);
-    return data_write_report_emit(c, rec, ok, dry_run, output_path, "data.set-cell");
+    return nmo_cli_write_emit_record(
+        c, rec, ok, dry_run, "  (dry run - not saved)\n",
+        output_path, "data.set-cell", c->colorize);
 }
 
 int nmo_cmd_data_set_cell(int argc, char **argv, const nmo_cli_global_opts_t *global) {
@@ -1121,7 +1106,9 @@ static int data_fill_report(nmo_cmd_ctx_t *c, bool dry_run, const char *output_p
               (named ? nmo_cli_record_raw_fmt(rec, " (%s)", args->name) : true) &&
               nmo_cli_record_raw_fmt(rec, ": %u columns, %u rows\n", args->column_count,
                                      args->row_count);
-    return data_write_report_emit(c, rec, ok, dry_run, output_path, "data.fill");
+    return nmo_cli_write_emit_record(
+        c, rec, ok, dry_run, "  (dry run - not saved)\n",
+        output_path, "data.fill", c->colorize);
 }
 
 int nmo_cmd_data_fill(int argc, char **argv, const nmo_cli_global_opts_t *global)

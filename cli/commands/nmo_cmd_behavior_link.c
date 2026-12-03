@@ -24,33 +24,15 @@
 #include <stdio.h>
 #include <string.h>
 
-typedef struct behavior_add_link_args {
+typedef struct behavior_link_args {
     uint32_t parent_id;
     uint32_t from_id;
     uint32_t to_id;
     uint32_t delay;
     nmo_object_id_t link_id;
-    nmo_edit_plan_t *edit_plan;
     nmo_edit_report_t edit_report;
     bool edit_report_ready;
-} behavior_add_link_args_t;
-
-typedef struct behavior_remove_link_args {
-    uint32_t parent_id;
-    uint32_t link_id;
-    nmo_object_id_t from_id;
-    nmo_object_id_t to_id;
-    nmo_edit_plan_t *edit_plan;
-    nmo_edit_report_t edit_report;
-    bool edit_report_ready;
-} behavior_remove_link_args_t;
-
-static int behavior_link_exit_code(nmo_status_t status)
-{
-    return (status == NMO_ERR_INVALID_ARGUMENT || status == NMO_ERR_NOT_FOUND)
-        ? NMO_CLI_EXIT_ARG_ERROR
-        : NMO_CLI_EXIT_INTERNAL_ERROR;
-}
+} behavior_link_args_t;
 
 /* JSON splice for the edit report; `edit_report` NULL when it was not set up. */
 typedef struct behavior_link_report {
@@ -68,10 +50,7 @@ static bool behavior_link_report_json(yyjson_mut_doc *doc,
     return true;
 }
 
-/*
- * Start a link report: the edit report in JSON, then "[dry-run] " in text.
- * `report` is borrowed by the record and must outlive it.
- */
+/* Build a behavior-link report record with schema v2 JSON and dry-run text. */
 static nmo_cli_record_t *behavior_link_report_new(nmo_cmd_ctx_t *c,
                                                   behavior_link_report_t *report,
                                                   nmo_edit_report_t *edit_report,
@@ -97,23 +76,31 @@ static nmo_cli_record_t *behavior_link_report_new(nmo_cmd_ctx_t *c,
     return rec;
 }
 
-/* Finish with "output" / "Saved to:" and emit; frees `rec`. */
-static int behavior_link_report_emit(nmo_cmd_ctx_t *c,
-                                     nmo_cli_record_t *rec,
-                                     bool ok,
-                                     bool dry_run,
-                                     const char *output_path,
-                                     const char *cmd_name)
+static int behavior_link_run_plan(nmo_cmd_ctx_t *c,
+                                  behavior_link_args_t *args,
+                                  nmo_edit_plan_t *plan,
+                                  bool dry_run,
+                                  const char *init_label,
+                                  const char *fail_msg)
 {
-    if (!dry_run && output_path != NULL) {
-        ok = ok && nmo_cli_record_str(rec, "output", NULL, output_path) &&
-             nmo_cli_record_raw_fmt(rec, "Saved to: %s\n", output_path);
+    nmo_status_t rc = nmo_edit_report_init(&args->edit_report);
+    if (rc != NMO_OK) {
+        fprintf(stderr, "Error: Failed to initialize %s report: %s\n",
+                init_label, nmo_error_string(rc));
+        nmo_edit_plan_destroy(plan);
+        return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
-    if (!ok) {
-        nmo_cli_record_free(rec);
-        rec = NULL;
+    args->edit_report_ready = true;
+
+    nmo_edit_executor_options_t options = nmo_edit_executor_options_default();
+    options.dry_run = dry_run;
+    rc = nmo_edit_executor_execute(c->document, plan, &options, &args->edit_report);
+    nmo_edit_plan_destroy(plan);
+    if (rc != NMO_OK) {
+        fprintf(stderr, "Error: %s: %s\n", fail_msg, nmo_error_string(rc));
+        return nmo_cli_edit_status_to_exit_code(rc);
     }
-    return nmo_cmd_ctx_emit_record(c, rec, cmd_name, 0, false);
+    return NMO_CLI_EXIT_SUCCESS;
 }
 
 static int behavior_add_link_mutate(
@@ -122,56 +109,30 @@ static int behavior_add_link_mutate(
     const char *output_path,
     void *user_data)
 {
-    nmo_status_t add_rc = NMO_OK;
-
     (void)output_path;
-    behavior_add_link_args_t *args = (behavior_add_link_args_t *)user_data;
+    behavior_link_args_t *args = (behavior_link_args_t *)user_data;
     if (args == NULL) {
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
 
-    add_rc = nmo_edit_report_init(&args->edit_report);
-    if (add_rc != NMO_OK) {
-        fprintf(stderr, "Error: Failed to initialize behavior add-link report: %s\n",
-                nmo_error_string(add_rc));
-        return NMO_CLI_EXIT_INTERNAL_ERROR;
+    nmo_edit_plan_t *plan = NULL;
+    nmo_status_t status = nmo_edit_plan_create(&plan);
+    if (status == NMO_OK) {
+        status = nmo_edit_plan_add_behavior_link(
+            plan, args->parent_id, args->from_id, NULL, args->to_id, NULL, args->delay);
     }
-    args->edit_report_ready = true;
-
-    add_rc = nmo_edit_plan_create(&args->edit_plan);
-    if (add_rc == NMO_OK) {
-        add_rc = nmo_edit_plan_add_behavior_link(
-            args->edit_plan,
-            args->parent_id,
-            args->from_id,
-            NULL,
-            args->to_id,
-            NULL,
-            args->delay);
-    }
-    if (add_rc == NMO_OK) {
-        nmo_edit_executor_options_t options =
-            nmo_edit_executor_options_default();
-        options.dry_run = dry_run;
-        add_rc = nmo_edit_executor_execute(
-            c->document, args->edit_plan, &options, &args->edit_report);
-    }
-    if (add_rc != NMO_OK) {
-        fprintf(stderr, "Error: Failed to add link: %s\n",
-                nmo_error_string(add_rc));
-        nmo_edit_plan_destroy(args->edit_plan);
-        args->edit_plan = NULL;
-        nmo_edit_report_dispose(&args->edit_report);
-        args->edit_report_ready = false;
-        return behavior_link_exit_code(add_rc);
+    if (status != NMO_OK) {
+        nmo_edit_plan_destroy(plan);
+        fprintf(stderr, "Error: Failed to add link: %s\n", nmo_error_string(status));
+        return nmo_cli_edit_status_to_exit_code(status);
     }
 
-    if (args->edit_report.operation_count > 0u) {
+    int rc = behavior_link_run_plan(
+        c, args, plan, dry_run, "behavior add-link", "Failed to add link");
+    if (rc == NMO_CLI_EXIT_SUCCESS && args->edit_report.operation_count > 0u) {
         args->link_id = args->edit_report.operations[0].result_id;
     }
-    nmo_edit_plan_destroy(args->edit_plan);
-    args->edit_plan = NULL;
-    return NMO_CLI_EXIT_SUCCESS;
+    return rc;
 }
 
 static int behavior_add_link_report(
@@ -180,7 +141,7 @@ static int behavior_add_link_report(
     const char *output_path,
     void *user_data)
 {
-    behavior_add_link_args_t *args = (behavior_add_link_args_t *)user_data;
+    behavior_link_args_t *args = (behavior_link_args_t *)user_data;
     if (args == NULL) {
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
@@ -197,13 +158,8 @@ static int behavior_add_link_report(
                                      "Created link #%u: #%u -> #%u (delay: %u) in behavior #%u\n",
                                      args->link_id, args->from_id, args->to_id,
                                      args->delay, args->parent_id);
-    int rc = behavior_link_report_emit(c, rec, ok, dry_run, output_path,
-                                       "behavior.add-link");
-    if (args->edit_report_ready) {
-        nmo_edit_report_dispose(&args->edit_report);
-        args->edit_report_ready = false;
-    }
-    return rc;
+    return nmo_cli_write_emit_record(
+        c, rec, ok, dry_run, NULL, output_path, "behavior.add-link", false);
 }
 
 static int behavior_remove_link_mutate(
@@ -213,7 +169,7 @@ static int behavior_remove_link_mutate(
     void *user_data)
 {
     (void)output_path;
-    behavior_remove_link_args_t *args = (behavior_remove_link_args_t *)user_data;
+    behavior_link_args_t *args = (behavior_link_args_t *)user_data;
     if (args == NULL) {
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
@@ -229,41 +185,20 @@ static int behavior_remove_link_mutate(
         }
     }
 
-    nmo_status_t rm_rc = nmo_edit_report_init(&args->edit_report);
-    if (rm_rc != NMO_OK) {
-        fprintf(stderr, "Error: Failed to initialize behavior remove-link report: %s\n",
-                nmo_error_string(rm_rc));
-        return NMO_CLI_EXIT_INTERNAL_ERROR;
+    nmo_edit_plan_t *plan = NULL;
+    nmo_status_t status = nmo_edit_plan_create(&plan);
+    if (status == NMO_OK) {
+        status = nmo_edit_plan_add_remove_behavior_link(
+            plan, args->parent_id, args->link_id);
     }
-    args->edit_report_ready = true;
-
-    rm_rc = nmo_edit_plan_create(&args->edit_plan);
-    if (rm_rc == NMO_OK) {
-        rm_rc = nmo_edit_plan_add_remove_behavior_link(
-            args->edit_plan,
-            args->parent_id,
-            args->link_id);
-    }
-    if (rm_rc == NMO_OK) {
-        nmo_edit_executor_options_t options =
-            nmo_edit_executor_options_default();
-        options.dry_run = dry_run;
-        rm_rc = nmo_edit_executor_execute(
-            c->document, args->edit_plan, &options, &args->edit_report);
-    }
-    if (rm_rc != NMO_OK) {
-        fprintf(stderr, "Error: Failed to remove link: %s\n",
-                nmo_error_string(rm_rc));
-        nmo_edit_plan_destroy(args->edit_plan);
-        args->edit_plan = NULL;
-        nmo_edit_report_dispose(&args->edit_report);
-        args->edit_report_ready = false;
-        return behavior_link_exit_code(rm_rc);
+    if (status != NMO_OK) {
+        nmo_edit_plan_destroy(plan);
+        fprintf(stderr, "Error: Failed to remove link: %s\n", nmo_error_string(status));
+        return nmo_cli_edit_status_to_exit_code(status);
     }
 
-    nmo_edit_plan_destroy(args->edit_plan);
-    args->edit_plan = NULL;
-    return NMO_CLI_EXIT_SUCCESS;
+    return behavior_link_run_plan(
+        c, args, plan, dry_run, "behavior remove-link", "Failed to remove link");
 }
 
 static int behavior_remove_link_report(
@@ -272,7 +207,7 @@ static int behavior_remove_link_report(
     const char *output_path,
     void *user_data)
 {
-    behavior_remove_link_args_t *args = (behavior_remove_link_args_t *)user_data;
+    behavior_link_args_t *args = (behavior_link_args_t *)user_data;
     if (args == NULL) {
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
@@ -287,13 +222,8 @@ static int behavior_remove_link_report(
               nmo_cli_record_raw_fmt(rec, "Removed link #%u (#%u -> #%u) from behavior #%u\n",
                                      args->link_id, args->from_id, args->to_id,
                                      args->parent_id);
-    int rc = behavior_link_report_emit(c, rec, ok, dry_run, output_path,
-                                       "behavior.remove-link");
-    if (args->edit_report_ready) {
-        nmo_edit_report_dispose(&args->edit_report);
-        args->edit_report_ready = false;
-    }
-    return rc;
+    return nmo_cli_write_emit_record(
+        c, rec, ok, dry_run, NULL, output_path, "behavior.remove-link", false);
 }
 
 /* ============================================================================
@@ -349,26 +279,23 @@ int nmo_cmd_behavior_add_link(int argc, char **argv,
         return NMO_CLI_EXIT_ARG_ERROR;
     }
 
-    behavior_add_link_args_t args = {
+    behavior_link_args_t args = {
         .parent_id = parent_id,
         .from_id = from_id,
         .to_id = to_id,
         .delay = delay,
-        .link_id = 0,
     };
     const nmo_cli_write_spec_t spec = {
         .command_name = "behavior.add-link",
         .output_required_unless_dry_run = true,
     };
-    return nmo_cli_run_write_command(
-        file_path,
-        output_path,
-        dry_run,
-        &local_global,
-        &spec,
-        behavior_add_link_mutate,
-        behavior_add_link_report,
-        &args);
+    int rc = nmo_cli_run_write_command(
+        file_path, output_path, dry_run, &local_global, &spec,
+        behavior_add_link_mutate, behavior_add_link_report, &args);
+    if (args.edit_report_ready) {
+        nmo_edit_report_dispose(&args.edit_report);
+    }
+    return rc;
 }
 
 /* ============================================================================
@@ -418,23 +345,19 @@ int nmo_cmd_behavior_remove_link(int argc, char **argv,
 
     const char *file_path = r.pos_args[r.pos_count - 1];
 
-    behavior_remove_link_args_t args = {
+    behavior_link_args_t args = {
         .parent_id = parent_id,
         .link_id = link_id_val,
-        .from_id = 0,
-        .to_id = 0,
     };
     const nmo_cli_write_spec_t spec = {
         .command_name = "behavior.remove-link",
         .output_required_unless_dry_run = true,
     };
-    return nmo_cli_run_write_command(
-        file_path,
-        output_path,
-        dry_run,
-        &local_global,
-        &spec,
-        behavior_remove_link_mutate,
-        behavior_remove_link_report,
-        &args);
+    int rc = nmo_cli_run_write_command(
+        file_path, output_path, dry_run, &local_global, &spec,
+        behavior_remove_link_mutate, behavior_remove_link_report, &args);
+    if (args.edit_report_ready) {
+        nmo_edit_report_dispose(&args.edit_report);
+    }
+    return rc;
 }

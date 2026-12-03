@@ -163,3 +163,74 @@ int nmo_cli_prepare_write_selector(
     };
     return NMO_CLI_EXIT_SUCCESS;
 }
+
+int nmo_cli_reject_in_session_output_option(bool present)
+{
+    if (!present) {
+        return NMO_CLI_EXIT_SUCCESS;
+    }
+    fprintf(stderr,
+            "Error: REPL mutations update the loaded session; use 'save <path>' to write a file\n");
+    return NMO_CLI_EXIT_ARG_ERROR;
+}
+
+int nmo_cli_write_emit_record(
+    nmo_cmd_ctx_t *c,
+    nmo_cli_record_t *rec,
+    bool ok,
+    bool dry_run,
+    const char *dry_run_suffix,
+    const char *output_path,
+    const char *cmd_name,
+    bool colorize)
+{
+    if (!dry_run && output_path) {
+        ok = ok && nmo_cli_record_str(rec, "output", NULL, output_path);
+        ok = ok && nmo_cli_record_raw_fmt(rec, "Saved to: %s\n", output_path);
+    } else if (dry_run && dry_run_suffix && dry_run_suffix[0] != '\0') {
+        ok = ok && nmo_cli_record_raw_fmt(rec, "%s", dry_run_suffix);
+    }
+    return nmo_cmd_ctx_emit_checked_record(c, rec, ok, cmd_name, 0, colorize);
+}
+
+int nmo_cli_edit_status_to_exit_code(nmo_status_t status)
+{
+    return (status == NMO_ERR_INVALID_ARGUMENT || status == NMO_ERR_NOT_FOUND)
+        ? NMO_CLI_EXIT_ARG_ERROR
+        : NMO_CLI_EXIT_INTERNAL_ERROR;
+}
+
+void nmo_cli_print_edit_op_failure(
+    const char *prefix,
+    nmo_status_t status,
+    const nmo_edit_operation_result_t *failed_op)
+{
+    fprintf(stderr, "Error: %s: %s",
+            prefix ? prefix : "edit operation failed",
+            nmo_error_string(status));
+    if (failed_op && failed_op->diagnostic_code) {
+        fprintf(stderr, " (%s)", failed_op->diagnostic_code);
+    }
+    if (failed_op && failed_op->diagnostic_message) {
+        fprintf(stderr, ": %s", failed_op->diagnostic_message);
+    }
+    fputc('\n', stderr);
+}
+
+nmo_status_t nmo_cli_execute_edit_plan(
+    nmo_document_t *document,
+    const nmo_edit_plan_t *plan,
+    bool dry_run,
+    nmo_edit_report_t *out_report,
+    bool *out_report_ready)
+{
+    if (out_report != NULL) {
+        nmo_edit_report_init(out_report);
+        if (out_report_ready != NULL) {
+            *out_report_ready = true;
+        }
+    }
+    nmo_edit_executor_options_t options = nmo_edit_executor_options_default();
+    options.dry_run = dry_run;
+    return nmo_edit_executor_execute(document, plan, &options, out_report);
+}

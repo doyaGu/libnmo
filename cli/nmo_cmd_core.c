@@ -14,7 +14,6 @@
 #include "object/nmo_object_query.h"
 #include "object/nmo_object_refs.h"
 #include "object/nmo_context.h"
-#include "document/nmo_document.h"
 #include "type/nmo_type_string.h"
 #include "object/nmo_object_repository.h"
 #include "core/nmo_guid.h"
@@ -283,10 +282,7 @@ int nmo_core_object_query_first(const nmo_cmd_ctx_t *c,
     }
 
     nmo_status_t status = nmo_object_query_find_first(
-        c->document,
-        query,
-        out_object,
-        out_index);
+        c->document, query, out_object, out_index);
     if (status == NMO_ERR_NOT_FOUND) {
         return NMO_CLI_EXIT_NOT_FOUND;
     }
@@ -492,26 +488,24 @@ int nmo_core_set_fields(nmo_cmd_ctx_t *c, nmo_object_id_t object_id,
                         bool dry_run, nmo_field_set_result_t *out_result)
 {
     nmo_field_set_result_t result = {0};
+    if (out_result) *out_result = result;
 
     /* Resolve object -> state + type descriptor once */
     nmo_object_repository_t *repo = nmo_tool_owner_repository(c->document);
     if (!repo) {
         fprintf(stderr, "Error: No object repository\n");
-        if (out_result) *out_result = result;
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
 
     nmo_object_t *obj = nmo_object_repository_find_by_id(repo, object_id);
     if (!obj) {
         fprintf(stderr, "Error: Object #%u not found\n", object_id);
-        if (out_result) *out_result = result;
         return NMO_CLI_EXIT_NOT_FOUND;
     }
 
     void *state = nmo_object_get_state(obj);
     if (!state) {
         fprintf(stderr, "Error: Object #%u has no typed state\n", object_id);
-        if (out_result) *out_result = result;
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
 
@@ -520,7 +514,6 @@ int nmo_core_set_fields(nmo_cmd_ctx_t *c, nmo_object_id_t object_id,
             c->registry, nmo_object_get_class_id(obj));
     if (!type) {
         fprintf(stderr, "Error: No type descriptor for object #%u\n", object_id);
-        if (out_result) *out_result = result;
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
 
@@ -531,7 +524,6 @@ int nmo_core_set_fields(nmo_cmd_ctx_t *c, nmo_object_id_t object_id,
     if (begin_rc != NMO_OK) {
         fprintf(stderr, "Error: Failed to begin edit: %s\n",
                 nmo_error_string(begin_rc));
-        if (out_result) *out_result = result;
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
 
@@ -657,11 +649,7 @@ static nmo_cli_record_t *nmo_core_field_set_record(
              nmo_cli_record_raw_fmt(item, "  %s: %s -> %s%s\n",
                                     change->field_name, old_value, new_value,
                                     dry_run ? " (dry-run)" : "");
-        if (!ok) {
-            nmo_cli_record_free(item);
-        } else {
-            ok = nmo_cli_record_array_add(changes, item);
-        }
+        ok = nmo_cli_record_array_add(ok ? changes : NULL, item);
     }
     if (!ok) {
         nmo_cli_record_free(rec);
@@ -711,6 +699,83 @@ int nmo_core_field_set_report(nmo_cmd_ctx_t *c, const char *cmd_name,
         rec = NULL;
     }
     return nmo_cmd_ctx_emit_record(c, rec, cmd_name, 0, c->colorize);
+}
+
+void nmo_core_object_vec_free(nmo_core_object_vec_t *vec) {
+    if (vec) {
+        free(vec->objects);
+        memset(vec, 0, sizeof(*vec));
+    }
+}
+
+static int core_object_vec_visitor(size_t index, nmo_object_t *obj,
+                                   const nmo_cmd_ctx_t *c, void *user) {
+    (void)index;
+    (void)c;
+    nmo_core_object_vec_t *vec = (nmo_core_object_vec_t *)user;
+    if (!obj || !vec) return 0;
+    if (vec->count == vec->capacity) {
+        size_t cap = vec->capacity ? vec->capacity * 2u : 32u;
+        nmo_object_t **grown = (nmo_object_t **)realloc(vec->objects, cap * sizeof(*grown));
+        if (!grown) {
+            vec->out_of_memory = true;
+            return 1;
+        }
+        vec->objects = grown;
+        vec->capacity = cap;
+    }
+    vec->objects[vec->count++] = obj;
+    return 0;
+}
+
+int nmo_core_object_query_collect(const nmo_cmd_ctx_t *c,
+                                  const nmo_object_query_t *query,
+                                  nmo_core_object_vec_t *out_vec,
+                                  nmo_core_iter_result_t *out_result) {
+    if (!out_vec) return NMO_CLI_EXIT_ARG_ERROR;
+    memset(out_vec, 0, sizeof(*out_vec));
+    int rc = nmo_core_object_query_run(c, query, core_object_vec_visitor,
+                                       out_vec, out_result);
+    if (out_vec->out_of_memory) {
+        nmo_core_object_vec_free(out_vec);
+        fprintf(stderr, "Error: Out of memory\n");
+        return NMO_CLI_EXIT_INTERNAL_ERROR;
+    }
+    if (rc != NMO_CLI_EXIT_SUCCESS) {
+        nmo_core_object_vec_free(out_vec);
+    }
+    return rc;
+}
+
+nmo_object_id_t *nmo_core_object_vec_extract_ids(const nmo_core_object_vec_t *vec,
+                                                 size_t *out_count) {
+    if (out_count) *out_count = 0;
+    if (!vec || vec->count == 0) return NULL;
+    nmo_object_id_t *ids = (nmo_object_id_t *)malloc(vec->count * sizeof(*ids));
+    if (!ids) return NULL;
+    for (size_t i = 0; i < vec->count; ++i) {
+        ids[i] = nmo_object_get_id(vec->objects[i]);
+    }
+    if (out_count) *out_count = vec->count;
+    return ids;
+}
+
+int nmo_core_object_query_collect_ids(const nmo_cmd_ctx_t *c,
+                                      const nmo_object_query_t *query,
+                                      nmo_object_id_t **out_ids,
+                                      size_t *out_count) {
+    if (out_ids) *out_ids = NULL;
+    if (out_count) *out_count = 0;
+    if (!out_ids || !out_count) return NMO_CLI_EXIT_ARG_ERROR;
+    nmo_core_object_vec_t vec = {0};
+    int rc = nmo_core_object_query_collect(c, query, &vec, NULL);
+    if (rc != NMO_CLI_EXIT_SUCCESS) return rc;
+    if (vec.count > 0) {
+        *out_ids = nmo_core_object_vec_extract_ids(&vec, out_count);
+        if (!*out_ids) rc = NMO_CLI_EXIT_INTERNAL_ERROR;
+    }
+    nmo_core_object_vec_free(&vec);
+    return rc;
 }
 
 const char *nmo_core_object_name(const nmo_cmd_ctx_t *c, nmo_object_id_t id) {
@@ -804,10 +869,16 @@ static int core_object_list_visitor(size_t index,
     }
     nmo_cli_record_t *rec = nmo_cli_record_new();
     if (rec == NULL) {
-        return 0;
+        st->list.out_of_memory = true;
+        return 1;
     }
     int row_rc = st->spec->build_row(c, obj, rec, st->spec->user_data);
-    if (row_rc <= 0) {
+    if (row_rc < 0) {
+        nmo_cli_record_free(rec);
+        st->list.out_of_memory = true;
+        return 1;
+    }
+    if (row_rc == 0) {
         nmo_cli_record_free(rec);
         return 0;
     }
@@ -815,10 +886,15 @@ static int core_object_list_visitor(size_t index,
     return 0;
 }
 
-int nmo_core_run_object_list(nmo_cmd_ctx_t *c,
-                             const nmo_object_query_t *query,
-                             const nmo_core_object_list_spec_t *spec)
+int nmo_core_build_object_list_record(nmo_cmd_ctx_t *c,
+                                      const nmo_object_query_t *query,
+                                      const nmo_core_object_list_spec_t *spec,
+                                      nmo_cli_record_t **out_rec)
 {
+    if (out_rec == NULL) {
+        return NMO_CLI_EXIT_ARG_ERROR;
+    }
+    *out_rec = NULL;
     if (c == NULL || spec == NULL || spec->build_row == NULL) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
@@ -837,7 +913,20 @@ int nmo_core_run_object_list(nmo_cmd_ctx_t *c,
     if (!nmo_core_record_list_to_array(&st.list, ok ? rec : NULL,
                                        spec->array_key, spec->columns, spec->column_count)) {
         nmo_cli_record_free(rec);
-        rec = NULL;
+        return NMO_CLI_EXIT_INTERNAL_ERROR;
+    }
+    *out_rec = rec;
+    return NMO_CLI_EXIT_SUCCESS;
+}
+
+int nmo_core_run_object_list(nmo_cmd_ctx_t *c,
+                             const nmo_object_query_t *query,
+                             const nmo_core_object_list_spec_t *spec)
+{
+    nmo_cli_record_t *rec = NULL;
+    int rc = nmo_core_build_object_list_record(c, query, spec, &rec);
+    if (rc != NMO_CLI_EXIT_SUCCESS && rc != NMO_CLI_EXIT_INTERNAL_ERROR) {
+        return rc;
     }
     return nmo_cmd_ctx_emit_record(c, rec, spec->command_name, 0, c->colorize);
 }

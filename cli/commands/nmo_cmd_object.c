@@ -125,94 +125,6 @@ static void object_add_rows(const nmo_cmd_ctx_t *c, nmo_cli_record_t *rec,
 }
 
 /* ============================================================================
- * object list - sort infrastructure
- * ============================================================================ */
-
-/** Dynamic array for collecting objects */
-typedef struct {
-    nmo_object_t **objects;
-    size_t count;
-    size_t capacity;
-} obj_collect_t;
-
-static int obj_collect_visitor(size_t index, nmo_object_t *obj,
-                               const nmo_cmd_ctx_t *c, void *user) {
-    (void)index;
-    (void)c;
-    obj_collect_t *col = (obj_collect_t *)user;
-    if (col->count >= col->capacity) {
-        size_t new_cap = col->capacity ? col->capacity * 2 : 64;
-        nmo_object_t **tmp = (nmo_object_t **)realloc(col->objects, new_cap * sizeof(*tmp));
-        if (!tmp) return -1;
-        col->objects = tmp;
-        col->capacity = new_cap;
-    }
-    col->objects[col->count++] = obj;
-    return 0;
-}
-
-/** File-static sort context for qsort comparators */
-static const nmo_cmd_ctx_t *s_sort_ctx;
-static bool s_sort_reverse;
-
-static size_t obj_chunk_size(nmo_object_t *obj) {
-    nmo_chunk_t *chunk = nmo_object_get_chunk(obj);
-    return chunk ? nmo_chunk_get_data_size(chunk) : 0;
-}
-
-typedef int (*obj_compare_fn)(const void *, const void *);
-
-static int compare_obj_id(const void *a, const void *b) {
-    nmo_object_t *oa = *(nmo_object_t *const *)a;
-    nmo_object_t *ob = *(nmo_object_t *const *)b;
-    uint32_t ia = nmo_object_get_id(oa);
-    uint32_t ib = nmo_object_get_id(ob);
-    int cmp = (ia > ib) - (ia < ib);
-    return s_sort_reverse ? -cmp : cmp;
-}
-
-static int compare_obj_name(const void *a, const void *b) {
-    nmo_object_t *oa = *(nmo_object_t *const *)a;
-    nmo_object_t *ob = *(nmo_object_t *const *)b;
-    const char *na = nmo_object_get_name(oa);
-    const char *nb = nmo_object_get_name(ob);
-    if (!na) na = "";
-    if (!nb) nb = "";
-    int cmp = strcmp(na, nb);
-    return s_sort_reverse ? -cmp : cmp;
-}
-
-static int compare_obj_class(const void *a, const void *b) {
-    nmo_object_t *oa = *(nmo_object_t *const *)a;
-    nmo_object_t *ob = *(nmo_object_t *const *)b;
-    const char *ca = nmo_core_class_name(s_sort_ctx, nmo_object_get_class_id(oa));
-    const char *cb = nmo_core_class_name(s_sort_ctx, nmo_object_get_class_id(ob));
-    if (!ca) ca = "";
-    if (!cb) cb = "";
-    int cmp = strcmp(ca, cb);
-    return s_sort_reverse ? -cmp : cmp;
-}
-
-static int compare_obj_size(const void *a, const void *b) {
-    nmo_object_t *oa = *(nmo_object_t *const *)a;
-    nmo_object_t *ob = *(nmo_object_t *const *)b;
-    size_t sa = obj_chunk_size(oa);
-    size_t sb = obj_chunk_size(ob);
-    int cmp = (sa > sb) - (sa < sb);
-    return s_sort_reverse ? -cmp : cmp;
-}
-
-static obj_compare_fn obj_sort_comparator(nmo_cli_sort_key_t key) {
-    switch (key) {
-        case NMO_CLI_SORT_ID:    return compare_obj_id;
-        case NMO_CLI_SORT_NAME:  return compare_obj_name;
-        case NMO_CLI_SORT_CLASS: return compare_obj_class;
-        case NMO_CLI_SORT_SIZE:  return compare_obj_size;
-        default:                 return NULL;
-    }
-}
-
-/* ============================================================================
  * object list (single-file core + batch support)
  * ============================================================================ */
 
@@ -232,20 +144,22 @@ static nmo_cli_record_t *object_list_record_new(const nmo_cmd_ctx_t *c,
                                                 const object_list_opts_t *opts,
                                                 bool in_session)
 {
-    obj_collect_t col = {0};
+    nmo_core_object_vec_t col = {0};
     nmo_core_iter_result_t result = {0};
-    nmo_core_object_query_run(c, query, obj_collect_visitor, &col, &result);
+    nmo_core_object_query_collect(c, query, &col, &result);
 
     nmo_cli_sort_key_t sort_key = in_session
         ? NMO_CLI_SORT_NONE
         : nmo_cli_parse_sort_key(opts->sort_key_str);
     if (sort_key != NMO_CLI_SORT_NONE && col.count > 1) {
-        s_sort_ctx = c;
-        s_sort_reverse = opts->reverse;
-        obj_compare_fn cmp = obj_sort_comparator(sort_key);
-        if (cmp) {
-            qsort(col.objects, col.count, sizeof(nmo_object_t *), cmp);
-        }
+        nmo_cli_object_sort_opts_t sort_opts = {
+            .key = sort_key,
+            .reverse = opts->reverse,
+            .case_insensitive_name = false,
+            .stable = false,
+            .ctx = c,
+        };
+        nmo_cli_sort_objects(col.objects, col.count, &sort_opts);
     }
 
     size_t output_count = col.count;
@@ -266,7 +180,7 @@ static nmo_cli_record_t *object_list_record_new(const nmo_cmd_ctx_t *c,
                     sizeof(object_list_columns) / sizeof(object_list_columns[0]),
                     col.objects, output_count,
                     in_session ? col.count : output_count, object_list_row_new);
-    free(col.objects);
+    nmo_core_object_vec_free(&col);
     return rec;
 }
 
@@ -535,11 +449,11 @@ int nmo_cmd_object_tree(int argc, char **argv, const nmo_cli_global_opts_t *glob
     int rc = nmo_cmd_ctx_open_without_args(&c, argc, argv, "nmo object tree <file>");
     if (rc) return nmo_cmd_ctx_done(&c, rc);
 
-    obj_collect_t col = {0};
+    nmo_core_object_vec_t col = {0};
     nmo_core_iter_result_t iter_result = {0};
-    rc = nmo_core_object_query_run(&c, NULL, obj_collect_visitor, &col, &iter_result);
-    if (rc != NMO_CLI_EXIT_SUCCESS || col.count < iter_result.matched) {
-        free(col.objects);
+    rc = nmo_core_object_query_collect(&c, NULL, &col, &iter_result);
+    if (rc != NMO_CLI_EXIT_SUCCESS || col.out_of_memory || col.count < iter_result.matched) {
+        nmo_core_object_vec_free(&col);
         fprintf(stderr, "Error: Failed to collect objects\n");
         return nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR);
     }
@@ -548,7 +462,7 @@ int nmo_cmd_object_tree(int argc, char **argv, const nmo_cli_global_opts_t *glob
 
     nmo_object_hierarchy_t hierarchy;
     if (!nmo_tool_owner_build_hierarchy(c.ctx, c.document, &hierarchy)) {
-        free(col.objects);
+        nmo_core_object_vec_free(&col);
         fprintf(stderr, "Error: Failed to build object hierarchy\n");
         return nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR);
     }
@@ -559,7 +473,7 @@ int nmo_cmd_object_tree(int argc, char **argv, const nmo_cli_global_opts_t *glob
     nmo_cli_tree_node_t **node_map = (nmo_cli_tree_node_t **)calloc(map_size, sizeof(nmo_cli_tree_node_t *));
     if (!node_map) {
         nmo_object_hierarchy_free(&hierarchy);
-        free(col.objects);
+        nmo_core_object_vec_free(&col);
         fprintf(stderr, "Error: Out of memory\n");
         return nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR);
     }
@@ -611,7 +525,7 @@ int nmo_cmd_object_tree(int argc, char **argv, const nmo_cli_global_opts_t *glob
 
     nmo_object_hierarchy_free(&hierarchy);
     free(node_map);
-    free(col.objects);
+    nmo_core_object_vec_free(&col);
     rc = nmo_cmd_ctx_emit_record(&c, rec, "object.tree", 0, false);
     return nmo_cmd_ctx_done(&c, rc);
 }
@@ -915,9 +829,9 @@ static nmo_cli_record_t *object_find_record_new(const nmo_cmd_ctx_t *c,
                                                 const char *name_filter,
                                                 bool in_session)
 {
-    obj_collect_t col = {0};
+    nmo_core_object_vec_t col = {0};
     nmo_core_iter_result_t result = {0};
-    nmo_core_object_query_run(c, query, obj_collect_visitor, &col, &result);
+    nmo_core_object_query_collect(c, query, &col, &result);
 
     nmo_cli_record_t *rec = nmo_cli_record_new();
     if (!in_session) {
@@ -940,7 +854,7 @@ static nmo_cli_record_t *object_find_record_new(const nmo_cmd_ctx_t *c,
     object_add_rows(c, rec, "match_count", "matches", object_find_columns,
                     sizeof(object_find_columns) / sizeof(object_find_columns[0]),
                     col.objects, col.count, col.count, object_find_row_new);
-    free(col.objects);
+    nmo_core_object_vec_free(&col);
     return rec;
 }
 
@@ -1073,9 +987,9 @@ int nmo_cmd_object_export(int argc, char **argv, const nmo_cli_global_opts_t *gl
     }
 
     /* Collect matching objects */
-    obj_collect_t col = {0};
+    nmo_core_object_vec_t col = {0};
     nmo_core_iter_result_t iter_result = {0};
-    nmo_core_object_query_run(&c, &query, obj_collect_visitor, &col, &iter_result);
+    nmo_core_object_query_collect(&c, &query, &col, &iter_result);
 
     /* Summary config */
     nmo_summary_config_t cfg = nmo_summary_config_default();
@@ -1094,7 +1008,7 @@ int nmo_cmd_object_export(int argc, char **argv, const nmo_cli_global_opts_t *gl
     object_export_item_t *items =
         (object_export_item_t *)calloc(col.count ? col.count : 1u, sizeof(*items));
     if (!items) {
-        free(col.objects);
+        nmo_core_object_vec_free(&col);
         fprintf(stderr, "Error: Out of memory\n");
         return nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR);
     }
@@ -1137,7 +1051,7 @@ int nmo_cmd_object_export(int argc, char **argv, const nmo_cli_global_opts_t *gl
 
     rc = nmo_cmd_ctx_emit_record(&c, rec, "object.export", 0, false);
     free(items);
-    free(col.objects);
+    nmo_core_object_vec_free(&col);
     return nmo_cmd_ctx_done(&c, rc);
 }
 

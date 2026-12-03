@@ -23,41 +23,25 @@
 #include <string.h>
 #include <stdlib.h>
 
-static int nmo_cmd_file_info_in_session(nmo_cmd_ctx_t *c, int argc, char **argv);
-static int nmo_cmd_file_header_in_session(nmo_cmd_ctx_t *c, int argc, char **argv);
-static int nmo_cmd_file_stats_in_session(nmo_cmd_ctx_t *c, int argc, char **argv);
-static int nmo_cmd_file_classes_in_session(nmo_cmd_ctx_t *c, int argc, char **argv);
-static int nmo_cmd_file_plugins_in_session(nmo_cmd_ctx_t *c, int argc, char **argv);
-static int nmo_cmd_file_space_in_session(nmo_cmd_ctx_t *c, int argc, char **argv);
+static bool file_record_bytes(nmo_cli_record_t *rec, const char *key,
+                              const char *label, uint64_t bytes) {
+    return nmo_cli_record_uint(rec, key, label, bytes) &&
+           nmo_cli_record_set_text_fmt(rec, "%" PRIu64 " bytes", bytes);
+}
 
-int nmo_cmd_file_in_session(nmo_cmd_ctx_t *ctx, int argc, char **argv)
-{
-    if (!ctx || argc < 1 || !argv || !argv[0]) {
-        fprintf(stderr, "Usage: file info|header|stats|classes|plugins|space ...\n");
-        return NMO_CLI_EXIT_ARG_ERROR;
+static int file_run_cli(int argc, char **argv,
+                        const nmo_cli_global_opts_t *global,
+                        int (*fn)(nmo_cmd_ctx_t *, int, char **),
+                        bool has_profile, nmo_load_profile_t profile) {
+    nmo_load_options_t opts = nmo_load_options_default();
+    opts.profile = profile;
+    nmo_cmd_ctx_t c;
+    nmo_cmd_ctx_begin(&c, global);
+    if (has_profile) {
+        c.load_options = &opts;
     }
-
-    if (strcmp(argv[0], "info") == 0 || strcmp(argv[0], "i") == 0) {
-        return nmo_cmd_file_info_in_session(ctx, argc, argv);
-    }
-    if (strcmp(argv[0], "header") == 0 || strcmp(argv[0], "hdr") == 0) {
-        return nmo_cmd_file_header_in_session(ctx, argc, argv);
-    }
-    if (strcmp(argv[0], "stats") == 0 || strcmp(argv[0], "st") == 0) {
-        return nmo_cmd_file_stats_in_session(ctx, argc, argv);
-    }
-    if (strcmp(argv[0], "classes") == 0 || strcmp(argv[0], "cls") == 0) {
-        return nmo_cmd_file_classes_in_session(ctx, argc, argv);
-    }
-    if (strcmp(argv[0], "plugins") == 0 || strcmp(argv[0], "pl") == 0) {
-        return nmo_cmd_file_plugins_in_session(ctx, argc, argv);
-    }
-    if (strcmp(argv[0], "space") == 0 || strcmp(argv[0], "sp") == 0) {
-        return nmo_cmd_file_space_in_session(ctx, argc, argv);
-    }
-
-    fprintf(stderr, "Unsupported file read action in session: %s\n", argv[0]);
-    return NMO_CLI_EXIT_ARG_ERROR;
+    int rc = fn(&c, argc, argv);
+    return nmo_cmd_ctx_done(&c, rc);
 }
 
 /* ============================================================================
@@ -146,20 +130,13 @@ static int nmo_cmd_file_info_in_session(nmo_cmd_ctx_t *c, int argc, char **argv)
 }
 
 int nmo_cmd_file_info(int argc, char **argv, const nmo_cli_global_opts_t *global) {
-    /* Batch mode: every positional is a file */
     if (global->batch_mode) {
         return nmo_cmd_batch_run_files(argc, argv, global,
                                        "nmo --batch file info <file1> <file2> ...",
                                        "file.info", file_info_single, NULL);
     }
-
-    nmo_load_options_t opts = nmo_load_options_default();
-    opts.profile = NMO_LOAD_PROFILE_METADATA;
-    nmo_cmd_ctx_t c;
-    nmo_cmd_ctx_begin(&c, global);
-    c.load_options = &opts;
-    int rc = nmo_cmd_file_info_in_session(&c, argc, argv);
-    return nmo_cmd_ctx_done(&c, rc);
+    return file_run_cli(argc, argv, global, nmo_cmd_file_info_in_session,
+                        true, NMO_LOAD_PROFILE_METADATA);
 }
 
 /* ============================================================================
@@ -187,16 +164,16 @@ static bool file_header_build_record(const nmo_file_header_t *header,
          nmo_cli_record_set_text_fmt(rec, "0x%08X", header->crc);
     ok = ok && nmo_cli_record_uint(rec, "file_write_mode", "Write Mode", header->file_write_mode) &&
          nmo_cli_record_set_text_fmt(rec, "0x%X", header->file_write_mode);
-    ok = ok && nmo_cli_record_uint(rec, "hdr1_pack_size", "Header1 Packed", header->hdr1_pack_size) &&
-         nmo_cli_record_set_text_fmt(rec, "%u bytes", header->hdr1_pack_size);
+    ok = ok && file_record_bytes(rec, "hdr1_pack_size", "Header1 Packed",
+                                 header->hdr1_pack_size);
     if (!ok || header->file_version < 5) {
         return ok;
     }
 
-    ok = nmo_cli_record_uint(rec, "data_pack_size", "Data Packed", header->data_pack_size) &&
-         nmo_cli_record_set_text_fmt(rec, "%u bytes", header->data_pack_size);
-    ok = ok && nmo_cli_record_uint(rec, "data_unpack_size", "Data Unpacked", header->data_unpack_size) &&
-         nmo_cli_record_set_text_fmt(rec, "%u bytes", header->data_unpack_size);
+    ok = file_record_bytes(rec, "data_pack_size", "Data Packed",
+                           header->data_pack_size);
+    ok = ok && file_record_bytes(rec, "data_unpack_size", "Data Unpacked",
+                                 header->data_unpack_size);
     ok = ok && nmo_cli_record_uint(rec, "object_count", "Objects", header->object_count) &&
          nmo_cli_record_uint(rec, "manager_count", "Managers", header->manager_count) &&
          nmo_cli_record_uint(rec, "max_id_saved", "Max ID Saved", header->max_id_saved);
@@ -231,28 +208,8 @@ static int nmo_cmd_file_header_in_session(nmo_cmd_ctx_t *c, int argc, char **arg
 }
 
 int nmo_cmd_file_header(int argc, char **argv, const nmo_cli_global_opts_t *global) {
-    nmo_load_options_t opts = nmo_load_options_default();
-    opts.profile = NMO_LOAD_PROFILE_HEADER_ONLY;
-
-    nmo_cmd_ctx_t c;
-    nmo_cmd_ctx_begin(&c, global);
-    c.load_options = &opts;
-    int rc = nmo_cmd_file_header_in_session(&c, argc, argv);
-    return nmo_cmd_ctx_done(&c, rc);
-}
-
-/* Emit a finished record, or report INTERNAL_ERROR when building it failed. */
-static int file_emit(nmo_cmd_ctx_t *c,
-                     nmo_cli_record_t *rec,
-                     bool ok,
-                     const char *cmd_name,
-                     int key_width)
-{
-    if (!ok) {
-        nmo_cli_record_free(rec);
-        rec = NULL;
-    }
-    return nmo_cmd_ctx_emit_record(c, rec, cmd_name, key_width, c->colorize);
+    return file_run_cli(argc, argv, global, nmo_cmd_file_header_in_session,
+                        true, NMO_LOAD_PROFILE_HEADER_ONLY);
 }
 
 /* ============================================================================
@@ -299,22 +256,14 @@ static int nmo_cmd_file_stats_in_session(nmo_cmd_ctx_t *c, int argc, char **argv
     nmo_cli_record_t *memory = ok ? nmo_cli_record_object(rec, "memory") : NULL;
     ok = memory != NULL;
     ok = ok && nmo_cli_record_heading(memory, "Memory");
-    ok = ok && nmo_cli_record_uint(memory, "total_size", "Total Size",
-                                   stats.memory.total_size);
-    ok = ok && nmo_cli_record_set_text_fmt(memory, "%zu bytes",
-                                           stats.memory.total_size);
-    ok = ok && nmo_cli_record_uint(memory, "header_size", "Header Size",
-                                   stats.memory.header_size);
-    ok = ok && nmo_cli_record_set_text_fmt(memory, "%zu bytes",
-                                           stats.memory.header_size);
-    ok = ok && nmo_cli_record_uint(memory, "data_size", "Data Size",
-                                   stats.memory.data_size);
-    ok = ok && nmo_cli_record_set_text_fmt(memory, "%zu bytes",
-                                           stats.memory.data_size);
-    ok = ok && nmo_cli_record_uint(memory, "chunk_data_size", "Chunk Data",
-                                   stats.memory.chunk_data_size);
-    ok = ok && nmo_cli_record_set_text_fmt(memory, "%zu bytes",
-                                           stats.memory.chunk_data_size);
+    ok = ok && file_record_bytes(memory, "total_size", "Total Size",
+                                 stats.memory.total_size);
+    ok = ok && file_record_bytes(memory, "header_size", "Header Size",
+                                 stats.memory.header_size);
+    ok = ok && file_record_bytes(memory, "data_size", "Data Size",
+                                 stats.memory.data_size);
+    ok = ok && file_record_bytes(memory, "chunk_data_size", "Chunk Data",
+                                 stats.memory.chunk_data_size);
     ok = ok && nmo_cli_record_uint(memory, "chunk_overhead", NULL,
                                    stats.memory.chunk_overhead);
     ok = ok && nmo_cli_record_uint(memory, "compression_ratio", "Compression",
@@ -347,14 +296,12 @@ static int nmo_cmd_file_stats_in_session(nmo_cmd_ctx_t *c, int argc, char **argv
                                    verbose ? "Remap Time" : NULL,
                                    stats.performance.remap_time_ms, "%.2f ms");
 
-    return file_emit(c, rec, ok, "file.stats", 20);
+    return nmo_cmd_ctx_emit_checked_record(c, rec, ok, "file.stats", 20, c->colorize);
 }
 
 int nmo_cmd_file_stats(int argc, char **argv, const nmo_cli_global_opts_t *global) {
-    nmo_cmd_ctx_t c;
-    nmo_cmd_ctx_begin(&c, global);
-    int rc = nmo_cmd_file_stats_in_session(&c, argc, argv);
-    return nmo_cmd_ctx_done(&c, rc);
+    return file_run_cli(argc, argv, global, nmo_cmd_file_stats_in_session,
+                        false, (nmo_load_profile_t)0);
 }
 
 /* ============================================================================
@@ -367,62 +314,38 @@ typedef struct nmo_class_count_entry {
     size_t total_size;
 } nmo_class_count_entry_t;
 
-/* File-static registry pointer for name comparator (qsort can't take context) */
+/* File-static context for qsort comparator */
 static const nmo_type_registry_t *s_class_sort_registry;
+static nmo_cli_sort_key_t s_class_sort_key;
 
-static int compare_class_by_id(const void *a, const void *b) {
-    const nmo_class_count_entry_t *ea = (const nmo_class_count_entry_t *)a;
-    const nmo_class_count_entry_t *eb = (const nmo_class_count_entry_t *)b;
-    if (ea->class_id < eb->class_id) return -1;
-    if (ea->class_id > eb->class_id) return 1;
-    return 0;
+static const char *class_registry_name(const nmo_type_registry_t *registry,
+                                       uint32_t class_id) {
+    if (!registry) return NULL;
+    const nmo_type_descriptor_t *desc =
+        nmo_type_registry_find_by_class_id(registry, class_id);
+    return desc ? desc->name : NULL;
 }
 
-static int compare_class_by_size(const void *a, const void *b) {
+static int compare_class_entry(const void *a, const void *b) {
     const nmo_class_count_entry_t *ea = (const nmo_class_count_entry_t *)a;
     const nmo_class_count_entry_t *eb = (const nmo_class_count_entry_t *)b;
-    /* Descending */
-    if (ea->total_size > eb->total_size) return -1;
-    if (ea->total_size < eb->total_size) return 1;
-    return 0;
-}
-
-static int compare_class_by_count(const void *a, const void *b) {
-    const nmo_class_count_entry_t *ea = (const nmo_class_count_entry_t *)a;
-    const nmo_class_count_entry_t *eb = (const nmo_class_count_entry_t *)b;
-    /* Descending */
-    if (ea->count > eb->count) return -1;
-    if (ea->count < eb->count) return 1;
-    return 0;
-}
-
-static int compare_class_by_name(const void *a, const void *b) {
-    const nmo_class_count_entry_t *ea = (const nmo_class_count_entry_t *)a;
-    const nmo_class_count_entry_t *eb = (const nmo_class_count_entry_t *)b;
-    const char *na = NULL;
-    const char *nb = NULL;
-    if (s_class_sort_registry) {
-        const nmo_type_descriptor_t *da =
-            nmo_type_registry_find_by_class_id(s_class_sort_registry, ea->class_id);
-        const nmo_type_descriptor_t *db =
-            nmo_type_registry_find_by_class_id(s_class_sort_registry, eb->class_id);
-        if (da) na = da->name;
-        if (db) nb = db->name;
-    }
-    if (!na) na = "";
-    if (!nb) nb = "";
-    return strcmp(na, nb);
-}
-
-typedef int (*class_compare_fn)(const void *, const void *);
-
-static class_compare_fn class_sort_comparator(nmo_cli_sort_key_t key) {
-    switch (key) {
-        case NMO_CLI_SORT_ID:    return compare_class_by_id;
-        case NMO_CLI_SORT_SIZE:  return compare_class_by_size;
-        case NMO_CLI_SORT_COUNT: return compare_class_by_count;
-        case NMO_CLI_SORT_NAME:  return compare_class_by_name;
-        default:                 return compare_class_by_id;
+    switch (s_class_sort_key) {
+        case NMO_CLI_SORT_SIZE:
+            if (ea->total_size != eb->total_size)
+                return ea->total_size > eb->total_size ? -1 : 1;
+            return 0;
+        case NMO_CLI_SORT_COUNT:
+            if (ea->count != eb->count)
+                return ea->count > eb->count ? -1 : 1;
+            return 0;
+        case NMO_CLI_SORT_NAME: {
+            const char *na = class_registry_name(s_class_sort_registry, ea->class_id);
+            const char *nb = class_registry_name(s_class_sort_registry, eb->class_id);
+            return strcmp(na ? na : "", nb ? nb : "");
+        }
+        case NMO_CLI_SORT_ID:
+        default:
+            return (ea->class_id > eb->class_id) - (ea->class_id < eb->class_id);
     }
 }
 
@@ -521,8 +444,8 @@ static int nmo_cmd_file_classes_in_session(nmo_cmd_ctx_t *c, int argc, char **ar
     /* Sort entries */
     if (entry_count > 1) {
         s_class_sort_registry = c->registry;
-        class_compare_fn cmp = class_sort_comparator(sort_key);
-        qsort(entries, entry_count, sizeof(nmo_class_count_entry_t), cmp);
+        s_class_sort_key = sort_key;
+        qsort(entries, entry_count, sizeof(nmo_class_count_entry_t), compare_class_entry);
     }
 
     nmo_cli_record_t *rec = nmo_cli_record_new();
@@ -542,11 +465,7 @@ static int nmo_cmd_file_classes_in_session(nmo_cmd_ctx_t *c, int argc, char **ar
     }
     for (size_t i = 0; ok && i < entry_count; i++) {
         const nmo_class_count_entry_t *entry = &entries[i];
-        const nmo_type_descriptor_t *type_desc =
-            (c->registry != NULL)
-                ? nmo_type_registry_find_by_class_id(c->registry, entry->class_id)
-                : NULL;
-        const char *name = (type_desc != NULL) ? type_desc->name : NULL;
+        const char *name = class_registry_name(c->registry, entry->class_id);
         size_t avg = (entry->count > 0) ? entry->total_size / entry->count : 0;
         double pct = (grand_total_size > 0)
             ? (double)entry->total_size * 100.0 / (double)grand_total_size
@@ -566,25 +485,19 @@ static int nmo_cmd_file_classes_in_session(nmo_cmd_ctx_t *c, int argc, char **ar
             item, "0x%08X %-8zu %-12zu %-10zu %5.1f%% %s",
             entry->class_id, entry->count, entry->total_size, avg, pct,
             name != NULL ? name : "");
-        if (!ok) {
-            nmo_cli_record_free(item);
-        } else {
-            ok = nmo_cli_record_array_add(classes, item);
-        }
+        ok = nmo_cli_record_array_add(ok ? classes : NULL, item);
     }
     ok = ok && nmo_cli_record_uint(rec, "grand_total_size", NULL, grand_total_size);
     ok = ok && nmo_cli_record_raw_fmt(rec, "\nTotal data size: %zu bytes\n",
                                       grand_total_size);
 
     free(entries);
-    return file_emit(c, rec, ok, "file.classes", 8);
+    return nmo_cmd_ctx_emit_checked_record(c, rec, ok, "file.classes", 8, c->colorize);
 }
 
 int nmo_cmd_file_classes(int argc, char **argv, const nmo_cli_global_opts_t *global) {
-    nmo_cmd_ctx_t c;
-    nmo_cmd_ctx_begin(&c, global);
-    int rc = nmo_cmd_file_classes_in_session(&c, argc, argv);
-    return nmo_cmd_ctx_done(&c, rc);
+    return file_run_cli(argc, argv, global, nmo_cmd_file_classes_in_session,
+                        false, (nmo_load_profile_t)0);
 }
 
 /* ============================================================================
@@ -681,25 +594,15 @@ static int nmo_cmd_file_plugins_in_session(nmo_cmd_ctx_t *c, int argc, char **ar
                 guid_buf, category_name, e->required_version,
                 e->resolved_version, name_open, name, name_close);
         }
-        if (!ok) {
-            nmo_cli_record_free(item);
-        } else {
-            ok = nmo_cli_record_array_add(entries, item);
-        }
+        ok = nmo_cli_record_array_add(ok ? entries : NULL, item);
     }
 
-    return file_emit(c, rec, ok, "file.plugins", 18);
+    return nmo_cmd_ctx_emit_checked_record(c, rec, ok, "file.plugins", 18, c->colorize);
 }
 
 int nmo_cmd_file_plugins(int argc, char **argv, const nmo_cli_global_opts_t *global) {
-    nmo_load_options_t opts = nmo_load_options_default();
-    opts.profile = NMO_LOAD_PROFILE_METADATA;
-
-    nmo_cmd_ctx_t c;
-    nmo_cmd_ctx_begin(&c, global);
-    c.load_options = &opts;
-    int rc = nmo_cmd_file_plugins_in_session(&c, argc, argv);
-    return nmo_cmd_ctx_done(&c, rc);
+    return file_run_cli(argc, argv, global, nmo_cmd_file_plugins_in_session,
+                        true, NMO_LOAD_PROFILE_METADATA);
 }
 
 /* ============================================================================
@@ -889,13 +792,10 @@ static int nmo_cmd_file_space_in_session(nmo_cmd_ctx_t *c, int argc, char **argv
     nmo_cli_record_t *rec = nmo_cli_record_new();
     bool ok = rec != NULL;
     ok = ok && nmo_cli_record_title(rec, "Space Analysis");
-    ok = ok && nmo_cli_record_uint(rec, "file_size", "File Size", info.file_size);
-    ok = ok && nmo_cli_record_set_text_fmt(rec, "%zu bytes", info.file_size);
+    ok = ok && file_record_bytes(rec, "file_size", "File Size", info.file_size);
     ok = ok && nmo_cli_record_uint(rec, "object_count", "Objects", obj_count);
-    ok = ok && nmo_cli_record_uint(rec, "total_data_size", "Total Data", total_data);
-    ok = ok && nmo_cli_record_set_text_fmt(rec, "%" PRIu64 " bytes", total_data);
-    ok = ok && nmo_cli_record_uint(rec, "total_pack_size", "Total Packed", total_pack);
-    ok = ok && nmo_cli_record_set_text_fmt(rec, "%" PRIu64 " bytes", total_pack);
+    ok = ok && file_record_bytes(rec, "total_data_size", "Total Data", total_data);
+    ok = ok && file_record_bytes(rec, "total_pack_size", "Total Packed", total_pack);
     if (total_data > 0) {
         ok = ok && nmo_cli_record_text_fmt(
             rec, "Compression", "%.1f%%",
@@ -952,11 +852,7 @@ static int nmo_cmd_file_space_in_session(nmo_cmd_ctx_t *c, int argc, char **argv
             classes[i].data_size,
             classes[i].pack_size,
             pct, cum_pct, bar_len, bar_fill);
-        if (!ok) {
-            nmo_cli_record_free(item);
-        } else {
-            ok = nmo_cli_record_array_add(cls_arr, item);
-        }
+        ok = nmo_cli_record_array_add(ok ? cls_arr : NULL, item);
     }
 
     /* Top N objects (already sorted above) */
@@ -1004,22 +900,44 @@ static int nmo_cmd_file_space_in_session(nmo_cmd_ctx_t *c, int argc, char **argv
                 obj_entries[i].pack_sz,
                 ratio,
                 (nm && nm[0]) ? nm : "(unnamed)");
-            if (!ok) {
-                nmo_cli_record_free(item);
-            } else {
-                ok = nmo_cli_record_array_add(top_arr, item);
-            }
+            ok = nmo_cli_record_array_add(ok ? top_arr : NULL, item);
         }
     }
 
     free(obj_entries);
-    return file_emit(c, rec, ok, "file.space", 20);
+    return nmo_cmd_ctx_emit_checked_record(c, rec, ok, "file.space", 20, c->colorize);
 }
 
 int nmo_cmd_file_space(int argc, char **argv, const nmo_cli_global_opts_t *global) {
-    nmo_cmd_ctx_t c;
-    nmo_cmd_ctx_begin(&c, global);
-    int rc = nmo_cmd_file_space_in_session(&c, argc, argv);
-    return nmo_cmd_ctx_done(&c, rc);
+    return file_run_cli(argc, argv, global, nmo_cmd_file_space_in_session,
+                        false, (nmo_load_profile_t)0);
+}
+
+int nmo_cmd_file_in_session(nmo_cmd_ctx_t *ctx, int argc, char **argv)
+{
+    static const struct {
+        const char *name;
+        const char *alias;
+        int (*fn)(nmo_cmd_ctx_t *, int, char **);
+    } actions[] = {
+        {"info",    "i",   nmo_cmd_file_info_in_session},
+        {"header",  "hdr", nmo_cmd_file_header_in_session},
+        {"stats",   "st",  nmo_cmd_file_stats_in_session},
+        {"classes", "cls", nmo_cmd_file_classes_in_session},
+        {"plugins", "pl",  nmo_cmd_file_plugins_in_session},
+        {"space",   "sp",  nmo_cmd_file_space_in_session},
+    };
+    if (!ctx || argc < 1 || !argv || !argv[0]) {
+        fprintf(stderr, "Usage: file info|header|stats|classes|plugins|space ...\n");
+        return NMO_CLI_EXIT_ARG_ERROR;
+    }
+    for (size_t i = 0; i < sizeof(actions) / sizeof(actions[0]); i++) {
+        if (strcmp(argv[0], actions[i].name) == 0 ||
+            strcmp(argv[0], actions[i].alias) == 0) {
+            return actions[i].fn(ctx, argc, argv);
+        }
+    }
+    fprintf(stderr, "Unsupported file read action in session: %s\n", argv[0]);
+    return NMO_CLI_EXIT_ARG_ERROR;
 }
 

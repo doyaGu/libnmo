@@ -146,32 +146,24 @@ bool find_interface_position(const nmo_interface_data_t *idata,
         *out_y = idata->script.v_pos;
         return true;
     }
-    for (size_t i = 0; i < idata->sub_count; i++) {
-        if (idata->subs[i].behavior_id == behavior_id) {
-            *out_x = idata->subs[i].h_pos;
-            *out_y = idata->subs[i].v_pos;
-            return true;
-        }
-    }
-    return false;
+    const nmo_interface_behavior_t *sub = find_interface_sub(idata, behavior_id);
+    if (!sub) return false;
+    *out_x = sub->h_pos;
+    *out_y = sub->v_pos;
+    return true;
 }
 
 bool find_operation_position(const nmo_interface_data_t *idata,
                              nmo_object_id_t op_id,
                              float *out_x, float *out_y) {
     if (!idata) return false;
-    for (size_t i = 0; i < idata->script.body.operation_count; i++) {
-        if (idata->script.body.operations[i].id == op_id) {
-            *out_x = idata->script.body.operations[i].h_pos;
-            *out_y = idata->script.body.operations[i].v_pos;
-            return true;
-        }
-    }
-    for (size_t s = 0; s < idata->sub_count; s++) {
-        for (size_t i = 0; i < idata->subs[s].body.operation_count; i++) {
-            if (idata->subs[s].body.operations[i].id == op_id) {
-                *out_x = idata->subs[s].body.operations[i].h_pos;
-                *out_y = idata->subs[s].body.operations[i].v_pos;
+    for (size_t s = 0; s <= idata->sub_count; s++) {
+        const nmo_interface_body_t *body =
+            s == 0 ? &idata->script.body : &idata->subs[s - 1].body;
+        for (size_t i = 0; i < body->operation_count; i++) {
+            if (body->operations[i].id == op_id) {
+                *out_x = body->operations[i].h_pos;
+                *out_y = body->operations[i].v_pos;
                 return true;
             }
         }
@@ -183,14 +175,12 @@ const nmo_interface_link_t *find_interface_link(
     const nmo_interface_data_t *idata, nmo_object_id_t link_id)
 {
     if (!idata || link_id == 0) return NULL;
-    for (size_t i = 0; i < idata->script.body.link_count; i++) {
-        if (idata->script.body.links[i].link_id == link_id)
-            return &idata->script.body.links[i];
-    }
-    for (size_t s = 0; s < idata->sub_count; s++) {
-        for (size_t i = 0; i < idata->subs[s].body.link_count; i++) {
-            if (idata->subs[s].body.links[i].link_id == link_id)
-                return &idata->subs[s].body.links[i];
+    for (size_t s = 0; s <= idata->sub_count; s++) {
+        const nmo_interface_body_t *body =
+            s == 0 ? &idata->script.body : &idata->subs[s - 1].body;
+        for (size_t i = 0; i < body->link_count; i++) {
+            if (body->links[i].link_id == link_id)
+                return &body->links[i];
         }
     }
     return NULL;
@@ -313,24 +303,18 @@ void nmo_cmd_behavior_print_interface_diagnostics(
  * behavior list
  * ============================================================================ */
 
-typedef struct behavior_list_data {
-    nmo_object_t **items;
-    size_t count;
-    size_t capacity;
-    bool oom;
-} behavior_list_data_t;
-
 /*
  * One behavior: JSON id/class_id/class_name/name; text columns ID, TYPE, IO,
  * PIN, POUT, SUB, NAME.
  */
-static bool behavior_list_build_record(nmo_context_t *ctx, nmo_object_t *obj,
-                                       nmo_cli_record_t *rec)
+static int behavior_list_build_row(const nmo_cmd_ctx_t *c, nmo_object_t *obj,
+                                   nmo_cli_record_t *rec, void *user_data)
 {
+    (void)user_data;
     const nmo_behavior_state_t *bs =
         (const nmo_behavior_state_t *)nmo_object_get_state(obj);
     nmo_class_id_t class_id = nmo_object_get_class_id(obj);
-    const char *class_name = nmo_cli_class_name_from_id(ctx, class_id);
+    const char *class_name = nmo_cli_class_name_from_id(c->ctx, class_id);
     const char *name = nmo_object_get_name(obj);
 
     const char *type_str = "Graph";
@@ -351,40 +335,14 @@ static bool behavior_list_build_record(nmo_context_t *ctx, nmo_object_t *obj,
     if (ok && class_name) {
         ok = nmo_cli_record_str(rec, "class_name", NULL, class_name);
     }
-    return ok && nmo_cli_record_str_opt(rec, "name", "NAME", name, "-");
+    ok = ok && nmo_cli_record_str_opt(rec, "name", "NAME", name, "-");
+    return ok ? 1 : -1;
 }
 
-static int behavior_list_core_visitor(size_t index,
-                                      nmo_object_t *obj,
-                                      const nmo_cmd_ctx_t *c,
-                                      void *user)
+static int behavior_list_build_cb(nmo_cmd_ctx_t *c, void *user_data,
+                                  nmo_cli_record_t **out_rec)
 {
-    (void)index;
-    (void)c;
-
-    behavior_list_data_t *list = (behavior_list_data_t *)user;
-    if (list->count == list->capacity) {
-        size_t new_capacity = list->capacity ? list->capacity * 2u : 64u;
-        nmo_object_t **new_items =
-            (nmo_object_t **)realloc(list->items, new_capacity * sizeof(*new_items));
-        if (!new_items) {
-            list->oom = true;
-            return 1;
-        }
-        list->items = new_items;
-        list->capacity = new_capacity;
-    }
-
-    list->items[list->count++] = obj;
-    return 0;
-}
-
-/* "Behaviors: N" and a table of `objects`; JSON: count + objects. */
-static bool behavior_list_build(nmo_context_t *ctx,
-                                nmo_object_t *const *objects,
-                                size_t count,
-                                nmo_cli_record_t *rec)
-{
+    (void)user_data;
     static const nmo_cli_table_col_t columns[] = {
         {"ID",   NMO_CLI_ALIGN_RIGHT, 5, 0},
         {"TYPE", NMO_CLI_ALIGN_LEFT,  6, 0},
@@ -394,145 +352,52 @@ static bool behavior_list_build(nmo_context_t *ctx,
         {"SUB",  NMO_CLI_ALIGN_RIGHT, 4, 0},
         {"NAME", NMO_CLI_ALIGN_LEFT, 24, 50},
     };
-
-    bool ok = nmo_cli_record_uint(rec, "count", NULL, (uint64_t)count) &&
-              nmo_cli_record_raw_fmt(rec, "Behaviors: %zu\n\n", count);
-    nmo_cli_record_array_t *arr = ok ? nmo_cli_record_array(rec, "objects", NULL) : NULL;
-    ok = arr != NULL &&
-         nmo_cli_record_array_set_table(arr, columns, sizeof(columns) / sizeof(columns[0]));
-    for (size_t i = 0; ok && i < count; ++i) {
-        nmo_cli_record_t *item = nmo_cli_record_new();
-        ok = item != NULL && behavior_list_build_record(ctx, objects[i], item);
-        if (!ok) {
-            nmo_cli_record_free(item);
-            break;
-        }
-        ok = nmo_cli_record_array_add(arr, item);
-    }
-    return ok;
-}
-
-static int behavior_list_single(const char *file_path,
-                                const nmo_cli_global_opts_t *global,
-                                void *user_data,
-                                yyjson_mut_doc *doc,
-                                yyjson_mut_val *data)
-{
-    const nmo_tool_text_output_ctx_t *text_ctx =
-        (const nmo_tool_text_output_ctx_t *)user_data;
-
-    nmo_context_t *ctx = NULL;
-    nmo_document_t *document = NULL;
-    char *open_error = NULL;
-
-    if (!nmo_tool_open_document(file_path, &ctx, &document, &open_error)) {
-        fprintf(stderr, "Error: %s\n", open_error ? open_error : "Failed to open file");
-        free(open_error);
-        return NMO_CLI_EXIT_IO_ERROR;
-    }
-
-    const nmo_type_registry_t *registry = nmo_context_get_type_registry(ctx);
-    if (!registry) {
+    if (!c->registry) {
         fprintf(stderr, "Error: Type registry unavailable\n");
-        nmo_tool_close_document(ctx, document);
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
-
-    nmo_object_query_t query = {
-        .class_id = NMO_CID_BEHAVIOR,
-        .include_derived_classes = true,
+    nmo_object_query_t query = {0};
+    nmo_core_query_set_class_id(&query, NMO_CID_BEHAVIOR, true);
+    const nmo_core_object_list_spec_t spec = {
+        .command_name = "behavior.list",
+        .title_prefix = "Behaviors",
+        .array_key = "objects",
+        .columns = columns,
+        .column_count = sizeof(columns) / sizeof(columns[0]),
+        .build_row = behavior_list_build_row,
     };
-
-    nmo_cmd_ctx_t cmd;
-    nmo_cmd_ctx_init_from_repl_document(&cmd, ctx, document, false);
-
-    behavior_list_data_t list = {0};
-    if (nmo_core_object_query_run(&cmd, &query,
-                                  behavior_list_core_visitor, &list,
-                                  NULL) != NMO_CLI_EXIT_SUCCESS ||
-        list.oom) {
-        free(list.items);
-        fprintf(stderr, "Error: Failed to query objects\n");
-        nmo_tool_close_document(ctx, document);
-        return NMO_CLI_EXIT_INTERNAL_ERROR;
+    int rc = nmo_core_build_object_list_record(c, &query, &spec, out_rec);
+    if (rc != NMO_CLI_EXIT_SUCCESS) {
+        fprintf(stderr, "Error: %s\n",
+                rc == NMO_CLI_EXIT_INTERNAL_ERROR ? "Out of memory" : "Failed to query objects");
     }
-
-    nmo_cli_record_t *rec = nmo_cli_record_new();
-    bool ok = rec != NULL && behavior_list_build(ctx, list.items, list.count, rec);
-    free(list.items);
-    if (ok && doc && data) {
-        ok = nmo_cli_record_to_json(rec, doc, data);
-    } else if (ok) {
-        FILE *out = (text_ctx && text_ctx->out) ? text_ctx->out : stdout;
-        bool colorize = text_ctx ? text_ctx->colorize : false;
-        nmo_cli_record_print_kv(rec, out, 0, colorize);
-    }
-    nmo_cli_record_free(rec);
-
-    (void)global;
-    nmo_tool_close_document(ctx, document);
-    if (!ok) {
-        fprintf(stderr, "Error: Out of memory\n");
-        return NMO_CLI_EXIT_INTERNAL_ERROR;
-    }
-    return NMO_CLI_EXIT_SUCCESS;
+    return rc;
 }
 
 int nmo_cmd_behavior_list(int argc, char **argv, const nmo_cli_global_opts_t *global) {
-    /* Batch mode: every positional is a file */
     if (global->batch_mode) {
-        return nmo_cmd_batch_run_files(argc, argv, global,
-                                       "nmo --batch behavior list <file1> <file2> ...",
-                                       "behavior.list", behavior_list_single, NULL);
+        return nmo_cmd_batch_run_record_files(
+            argc, argv, global,
+            "nmo --batch behavior list <file1> <file2> ...",
+            "behavior.list", 0, behavior_list_build_cb, NULL);
     }
 
-    /* Single file mode */
     nmo_cmd_ctx_t c;
     nmo_cmd_ctx_begin(&c, global);
     int rc = nmo_cmd_ctx_open_without_args(&c, argc, argv, "nmo behavior list <file>");
-    if (rc) return nmo_cmd_ctx_done(&c, rc);
-
-    if (!c.registry) {
-        fprintf(stderr, "Error: Type registry unavailable\n");
-        return nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR);
+    if (rc == NMO_CLI_EXIT_SUCCESS) {
+        nmo_cli_record_t *rec = NULL;
+        rc = behavior_list_build_cb(&c, NULL, &rec);
+        if (rc == NMO_CLI_EXIT_SUCCESS) {
+            rc = nmo_cmd_ctx_emit_record(&c, rec, "behavior.list", 0, c.colorize);
+        }
     }
-
-    nmo_object_query_t query = {0};
-    nmo_core_query_set_class_id(&query, NMO_CID_BEHAVIOR, true);
-
-    behavior_list_data_t list = {0};
-    rc = nmo_core_object_query_run(&c, &query,
-                                   behavior_list_core_visitor, &list, NULL);
-    if (rc == NMO_CLI_EXIT_SUCCESS && list.oom) {
-        fprintf(stderr, "Error: Out of memory\n");
-        rc = NMO_CLI_EXIT_INTERNAL_ERROR;
-    }
-    if (rc != NMO_CLI_EXIT_SUCCESS) {
-        free(list.items);
-        return nmo_cmd_ctx_done(&c, rc);
-    }
-
-    nmo_cli_record_t *rec = nmo_cli_record_new();
-    bool ok = rec != NULL && behavior_list_build(c.ctx, list.items, list.count, rec);
-    free(list.items);
-    if (!ok) {
-        nmo_cli_record_free(rec);
-        rec = NULL;
-    }
-    rc = nmo_cmd_ctx_emit_record(&c, rec, "behavior.list", 0, c.colorize);
     return nmo_cmd_ctx_done(&c, rc);
 }
 
 /* ============================================================================
  * behavior stats
  * ============================================================================ */
-
-/* BB prototype count entry for stats */
-typedef struct {
-    nmo_guid_t guid;
-    const char *name; /* Borrowed from BB registry */
-    size_t count;
-} nmo_cli_bb_proto_count_t;
 
 typedef struct {
     nmo_guid_t guid;
@@ -541,20 +406,23 @@ typedef struct {
 } nmo_cli_guid_count_t;
 
 typedef struct {
+    nmo_cli_guid_count_t *items;
+    size_t count;
+    size_t cap;
+} guid_count_list_t;
+
+typedef struct {
+    uint32_t *items;
+    size_t count;
+    size_t cap;
+} u32_vec_t;
+
+typedef struct {
     size_t count;
     uint32_t max;
     uint32_t p95;
     double avg;
 } nmo_cli_u32_distribution_t;
-
-static int bb_proto_count_cmp_desc(const void *a, const void *b) {
-    const nmo_cli_bb_proto_count_t *aa = (const nmo_cli_bb_proto_count_t *)a;
-    const nmo_cli_bb_proto_count_t *bb = (const nmo_cli_bb_proto_count_t *)b;
-    if (aa->count != bb->count) {
-        return (aa->count < bb->count) ? 1 : -1;
-    }
-    return 0;
-}
 
 static int guid_count_cmp_desc(const void *a, const void *b) {
     const nmo_cli_guid_count_t *aa = (const nmo_cli_guid_count_t *)a;
@@ -619,21 +487,11 @@ typedef struct behavior_stats_data {
     size_t n_total_routing_points;
     size_t n_folded;
     size_t n_with_snapshot;
-    nmo_cli_bb_proto_count_t *protos;
-    size_t proto_count;
-    size_t proto_cap;
-    nmo_cli_guid_count_t *parameter_types;
-    size_t parameter_type_count;
-    size_t parameter_type_cap;
-    nmo_cli_guid_count_t *operation_types;
-    size_t operation_type_count;
-    size_t operation_type_cap;
-    nmo_object_id_t *script_ids;
-    size_t script_id_count;
-    size_t script_id_cap;
-    uint32_t *script_sub_counts;
-    size_t script_sub_count;
-    size_t script_sub_cap;
+    guid_count_list_t protos;
+    guid_count_list_t parameter_types;
+    guid_count_list_t operation_types;
+    u32_vec_t script_ids;
+    u32_vec_t script_sub_counts;
     size_t link_delay_zero;
     size_t link_delay_next_frame;
     size_t link_delay_multi_frame;
@@ -642,75 +500,22 @@ typedef struct behavior_stats_data {
     bool oom;
 } behavior_stats_data_t;
 
-static void behavior_stats_add_script_id(behavior_stats_data_t *stats,
-                                         nmo_object_id_t id)
+static void u32_vec_push(u32_vec_t *vec, uint32_t value, bool *oom)
 {
-    if (stats->script_id_count == stats->script_id_cap) {
-        size_t new_cap = (stats->script_id_cap == 0) ? 16 : (stats->script_id_cap * 2);
-        nmo_object_id_t *na = (nmo_object_id_t *)realloc(
-            stats->script_ids, new_cap * sizeof(*stats->script_ids));
+    if (vec->count == vec->cap) {
+        size_t new_cap = (vec->cap == 0) ? 16 : (vec->cap * 2);
+        uint32_t *na = (uint32_t *)realloc(vec->items, new_cap * sizeof(*na));
         if (!na) {
-            stats->oom = true;
+            *oom = true;
             return;
         }
-        stats->script_ids = na;
-        stats->script_id_cap = new_cap;
+        vec->items = na;
+        vec->cap = new_cap;
     }
-    stats->script_ids[stats->script_id_count++] = id;
+    vec->items[vec->count++] = value;
 }
 
-static void behavior_stats_add_script_sub_count(behavior_stats_data_t *stats,
-                                                uint32_t value)
-{
-    if (stats->script_sub_count == stats->script_sub_cap) {
-        size_t new_cap = (stats->script_sub_cap == 0) ? 16 : (stats->script_sub_cap * 2);
-        uint32_t *na = (uint32_t *)realloc(
-            stats->script_sub_counts, new_cap * sizeof(*stats->script_sub_counts));
-        if (!na) {
-            stats->oom = true;
-            return;
-        }
-        stats->script_sub_counts = na;
-        stats->script_sub_cap = new_cap;
-    }
-    stats->script_sub_counts[stats->script_sub_count++] = value;
-}
-
-static void behavior_stats_add_proto(behavior_stats_data_t *stats,
-                                     nmo_guid_t guid)
-{
-    for (size_t j = 0; j < stats->proto_count; j++) {
-        if (stats->protos[j].guid.d1 == guid.d1 &&
-            stats->protos[j].guid.d2 == guid.d2) {
-            stats->protos[j].count++;
-            return;
-        }
-    }
-
-    if (stats->proto_count == stats->proto_cap) {
-        size_t new_cap = (stats->proto_cap == 0) ? 64 : (stats->proto_cap * 2);
-        nmo_cli_bb_proto_count_t *na =
-            (nmo_cli_bb_proto_count_t *)realloc(
-                stats->protos, new_cap * sizeof(*stats->protos));
-        if (!na) {
-            stats->oom = true;
-            return;
-        }
-        stats->protos = na;
-        stats->proto_cap = new_cap;
-    }
-
-    stats->protos[stats->proto_count] = (nmo_cli_bb_proto_count_t){
-        .guid = guid,
-        .name = nmo_behavior_registry_get_name(stats->bb_reg, guid),
-        .count = 1,
-    };
-    stats->proto_count++;
-}
-
-static void behavior_stats_add_guid_count(nmo_cli_guid_count_t **items,
-                                          size_t *count,
-                                          size_t *cap,
+static void behavior_stats_add_guid_count(guid_count_list_t *list,
                                           nmo_guid_t guid,
                                           const char *name,
                                           bool *oom)
@@ -718,33 +523,31 @@ static void behavior_stats_add_guid_count(nmo_cli_guid_count_t **items,
     if (nmo_guid_is_null(guid)) {
         return;
     }
-    for (size_t i = 0; i < *count; i++) {
-        if ((*items)[i].guid.d1 == guid.d1 &&
-            (*items)[i].guid.d2 == guid.d2) {
-            (*items)[i].count++;
+    for (size_t i = 0; i < list->count; i++) {
+        if (list->items[i].guid.d1 == guid.d1 &&
+            list->items[i].guid.d2 == guid.d2) {
+            list->items[i].count++;
             return;
         }
     }
 
-    if (*count == *cap) {
-        size_t new_cap = (*cap == 0) ? 64 : (*cap * 2);
+    if (list->count == list->cap) {
+        size_t new_cap = (list->cap == 0) ? 64 : (list->cap * 2);
         nmo_cli_guid_count_t *na =
-            (nmo_cli_guid_count_t *)realloc(
-                *items, new_cap * sizeof(**items));
+            (nmo_cli_guid_count_t *)realloc(list->items, new_cap * sizeof(*na));
         if (!na) {
             *oom = true;
             return;
         }
-        *items = na;
-        *cap = new_cap;
+        list->items = na;
+        list->cap = new_cap;
     }
 
-    (*items)[*count] = (nmo_cli_guid_count_t){
+    list->items[list->count++] = (nmo_cli_guid_count_t){
         .guid = guid,
         .name = name,
         .count = 1,
     };
-    (*count)++;
 }
 
 static void behavior_stats_count_link_delay(behavior_stats_data_t *stats,
@@ -766,96 +569,52 @@ static void behavior_stats_count_link_delay(behavior_stats_data_t *stats,
     }
 }
 
-/*
- * The ten most frequent GUIDs. JSON: `array_key` items with name_key (the
- * name, or the bare GUID), guid_key and count. Text, when there are any: a
- * `heading` section with a two-column table.
- */
 static bool behavior_stats_add_guid_counts(nmo_cli_record_t *rec,
                                            const char *array_key,
                                            const char *heading,
-                                           const nmo_cli_table_col_t *columns,
+                                           const char *col_header,
                                            const char *name_key,
                                            const char *guid_key,
-                                           const nmo_cli_guid_count_t *items,
-                                           size_t count)
+                                           bool omit_null_json_name,
+                                           const guid_count_list_t *list)
 {
+    const nmo_cli_table_col_t columns[] = {
+        {col_header, NMO_CLI_ALIGN_LEFT, 28, 50},
+        {"Count", NMO_CLI_ALIGN_RIGHT, 6, 0},
+    };
     bool ok = true;
-    if (count > 0) {
+    if (list->count > 0) {
         ok = nmo_cli_record_heading(rec, heading) &&
              nmo_cli_record_raw(rec, "\n");
     }
     nmo_cli_record_array_t *arr = ok ? nmo_cli_record_array(rec, array_key, NULL) : NULL;
     ok = arr != NULL;
-    if (ok && count > 0) {
+    if (ok && list->count > 0) {
         ok = nmo_cli_record_array_set_table(arr, columns, 2);
     }
-    size_t top_n = count < 10 ? count : 10;
+    size_t top_n = list->count < 10 ? list->count : 10;
     for (size_t i = 0; ok && i < top_n; i++) {
+        const nmo_cli_guid_count_t *item_src = &list->items[i];
         nmo_cli_record_t *item = nmo_cli_record_new();
         ok = item != NULL;
-        if (ok && items[i].name && items[i].name[0]) {
-            ok = nmo_cli_record_str(item, name_key, columns[0].header, items[i].name);
+        bool has_name = omit_null_json_name
+            ? (item_src->name != NULL)
+            : (item_src->name != NULL && item_src->name[0] != '\0');
+        if (ok && has_name) {
+            ok = nmo_cli_record_str(item, name_key, col_header, item_src->name);
         } else if (ok) {
-            ok = nmo_cli_record_str_fmt(item, name_key, NULL, "%08X-%08X",
-                                        items[i].guid.d1, items[i].guid.d2) &&
-                 nmo_cli_record_text_fmt(item, columns[0].header, "{%08X-%08X}",
-                                         items[i].guid.d1, items[i].guid.d2);
+            if (!omit_null_json_name) {
+                ok = nmo_cli_record_str_fmt(item, name_key, NULL, "%08X-%08X",
+                                            item_src->guid.d1, item_src->guid.d2);
+            }
+            ok = ok && nmo_cli_record_text_fmt(item, col_header, "{%08X-%08X}",
+                                               item_src->guid.d1, item_src->guid.d2);
         }
         ok = ok &&
              nmo_cli_record_str_fmt(item, guid_key, NULL, "%08X-%08X",
-                                    items[i].guid.d1, items[i].guid.d2) &&
-             nmo_cli_record_uint(item, "count", "Count", (uint64_t)items[i].count);
-        if (!ok) {
-            nmo_cli_record_free(item);
-            break;
-        }
-        ok = nmo_cli_record_array_add(arr, item);
-    }
-    return ok;
-}
-
-/* The ten most used BB prototypes, like behavior_stats_add_guid_counts. */
-static bool behavior_stats_add_protos(nmo_cli_record_t *rec,
-                                      const nmo_cli_bb_proto_count_t *protos,
-                                      size_t count)
-{
-    static const nmo_cli_table_col_t columns[] = {
-        {"Name", NMO_CLI_ALIGN_LEFT, 28, 50},
-        {"Count", NMO_CLI_ALIGN_RIGHT, 6, 0},
-    };
-
-    bool ok = true;
-    if (count > 0) {
-        ok = nmo_cli_record_heading(rec, "Top BB Prototypes") &&
-             nmo_cli_record_raw(rec, "\n");
-    }
-    nmo_cli_record_array_t *arr =
-        ok ? nmo_cli_record_array(rec, "top_bb_prototypes", NULL) : NULL;
-    ok = arr != NULL;
-    if (ok && count > 0) {
-        ok = nmo_cli_record_array_set_table(arr, columns,
-                                            sizeof(columns) / sizeof(columns[0]));
-    }
-    size_t top_n = count < 10 ? count : 10;
-    for (size_t i = 0; ok && i < top_n; i++) {
-        nmo_cli_record_t *item = nmo_cli_record_new();
-        ok = item != NULL;
-        if (ok && protos[i].name) {
-            ok = nmo_cli_record_str(item, "name", "Name", protos[i].name);
-        } else if (ok) {
-            ok = nmo_cli_record_text_fmt(item, "Name", "{%08X-%08X}",
-                                         protos[i].guid.d1, protos[i].guid.d2);
-        }
-        ok = ok &&
-             nmo_cli_record_str_fmt(item, "guid", NULL, "%08X-%08X",
-                                    protos[i].guid.d1, protos[i].guid.d2) &&
-             nmo_cli_record_uint(item, "count", "Count", (uint64_t)protos[i].count);
-        if (!ok) {
-            nmo_cli_record_free(item);
-            break;
-        }
-        ok = nmo_cli_record_array_add(arr, item);
+                                    item_src->guid.d1, item_src->guid.d2) &&
+             nmo_cli_record_uint(item, "count", "Count", (uint64_t)item_src->count);
+        ok = nmo_cli_record_array_add(ok ? arr : NULL, item);
     }
     return ok;
 }
@@ -873,6 +632,20 @@ static bool behavior_stats_add_distribution(nmo_cli_record_t *rec,
            nmo_cli_record_uint(obj, "p95", NULL, (uint64_t)dist.p95);
 }
 
+static size_t count_broken_refs(nmo_object_repository_t *repo,
+                                const nmo_array_t *refs)
+{
+    size_t broken = 0;
+    if (!repo || !refs || !refs->data) return 0;
+    for (size_t i = 0; i < refs->count; i++) {
+        nmo_object_id_t id = nmo_behavior_ref_array_get_id(refs, i);
+        if (id == 0 || nmo_object_repository_find_by_id(repo, id) == NULL) {
+            broken++;
+        }
+    }
+    return broken;
+}
+
 static void behavior_stats_consume_object(behavior_stats_data_t *stats,
                                           nmo_object_t *obj)
 {
@@ -883,12 +656,8 @@ static void behavior_stats_consume_object(behavior_stats_data_t *stats,
         stats->n_parameters++;
         nmo_guid_t type_guid = get_param_type_guid(obj);
         behavior_stats_add_guid_count(
-            &stats->parameter_types,
-            &stats->parameter_type_count,
-            &stats->parameter_type_cap,
-            type_guid,
-            resolve_type(stats->registry, type_guid),
-            &stats->oom);
+            &stats->parameter_types, type_guid,
+            resolve_type(stats->registry, type_guid), &stats->oom);
         return;
     }
     if (cid == NMO_CID_BEHAVIORLINK) {
@@ -904,10 +673,7 @@ static void behavior_stats_consume_object(behavior_stats_data_t *stats,
             (const nmo_parameteroperation_state_t *)nmo_object_get_state(obj);
         if (op) {
             behavior_stats_add_guid_count(
-                &stats->operation_types,
-                &stats->operation_type_count,
-                &stats->operation_type_cap,
-                op->operation_guid,
+                &stats->operation_types, op->operation_guid,
                 nmo_type_registry_guid_to_name(stats->registry, op->operation_guid),
                 &stats->oom);
         }
@@ -925,53 +691,41 @@ static void behavior_stats_consume_object(behavior_stats_data_t *stats,
     if (bs->interface_data) {
         stats->n_with_interface++;
         const nmo_interface_data_t *id = bs->interface_data;
-        stats->n_total_comments += id->script.body.comment_count;
         if (id->script.has_snapshot) stats->n_with_snapshot++;
-        if (id->script.flags & NMO_INTERFACE_FLAG_FOLDED) stats->n_folded++;
-        for (size_t s = 0; s < id->sub_count; s++) {
-            stats->n_total_comments += id->subs[s].body.comment_count;
-            if (id->subs[s].flags & NMO_INTERFACE_FLAG_FOLDED) stats->n_folded++;
-            for (size_t l = 0; l < id->subs[s].body.link_count; l++)
-                stats->n_total_routing_points += id->subs[s].body.links[l].point_count;
+        for (size_t s = 0; s <= id->sub_count; s++) {
+            const nmo_interface_body_t *body =
+                s == 0 ? &id->script.body : &id->subs[s - 1].body;
+            uint32_t iflags =
+                s == 0 ? id->script.flags : id->subs[s - 1].flags;
+            stats->n_total_comments += body->comment_count;
+            if (iflags & NMO_INTERFACE_FLAG_FOLDED) stats->n_folded++;
+            for (size_t l = 0; l < body->link_count; l++) {
+                stats->n_total_routing_points += body->links[l].point_count;
+            }
         }
-        for (size_t l = 0; l < id->script.body.link_count; l++)
-            stats->n_total_routing_points += id->script.body.links[l].point_count;
     }
 
     if (bs->flags & CKBEHAVIOR_SCRIPT) {
         stats->n_scripts++;
-        behavior_stats_add_script_id(stats, nmo_object_get_id(obj));
-        behavior_stats_add_script_sub_count(stats,
-                                            (uint32_t)bs->sub_behaviors.count);
+        u32_vec_push(&stats->script_ids, nmo_object_get_id(obj), &stats->oom);
+        u32_vec_push(&stats->script_sub_counts,
+                     (uint32_t)bs->sub_behaviors.count, &stats->oom);
     } else if (bs->flags & CKBEHAVIOR_BUILDINGBLOCK) {
         stats->n_bbs++;
         if (!nmo_guid_is_null(bs->block_guid)) {
-            behavior_stats_add_proto(stats, bs->block_guid);
+            behavior_stats_add_guid_count(
+                &stats->protos, bs->block_guid,
+                nmo_behavior_registry_get_name(stats->bb_reg, bs->block_guid),
+                &stats->oom);
         }
     } else {
         stats->n_graphs++;
     }
 
-    if (stats->repo && bs->sub_behavior_links.data) {
-        for (size_t i = 0; i < bs->sub_behavior_links.count; i++) {
-            nmo_object_id_t id = nmo_behavior_ref_array_get_id(
-                &bs->sub_behavior_links, i);
-            if (id == 0 ||
-                nmo_object_repository_find_by_id(stats->repo, id) == NULL) {
-                stats->broken_behavior_links++;
-            }
-        }
-    }
-    if (stats->repo && bs->sub_behaviors.data) {
-        for (size_t i = 0; i < bs->sub_behaviors.count; i++) {
-            nmo_object_id_t id = nmo_behavior_ref_array_get_id(
-                &bs->sub_behaviors, i);
-            if (id == 0 ||
-                nmo_object_repository_find_by_id(stats->repo, id) == NULL) {
-                stats->broken_sub_behaviors++;
-            }
-        }
-    }
+    stats->broken_behavior_links +=
+        count_broken_refs(stats->repo, &bs->sub_behavior_links);
+    stats->broken_sub_behaviors +=
+        count_broken_refs(stats->repo, &bs->sub_behaviors);
 }
 
 static int behavior_stats_core_visitor(size_t index,
@@ -994,15 +748,11 @@ static uint32_t compute_tree_depth(nmo_object_repository_t *repo,
                                    uint32_t cur_depth) {
     if (cur_depth > 256) return cur_depth;
     nmo_object_t *obj = nmo_object_repository_find_by_id(repo, beh_id);
-    if (!obj) return cur_depth;
-    nmo_class_id_t cid = nmo_object_get_class_id(obj);
-    if (!registry || !nmo_type_registry_is_class_derived_from(
-            registry, (uint32_t)cid, (uint32_t)NMO_CID_BEHAVIOR))
+    if (!obj || !is_behavior_class(registry, nmo_object_get_class_id(obj)))
         return cur_depth;
     const nmo_behavior_state_t *bs =
         (const nmo_behavior_state_t *)nmo_object_get_state(obj);
-    if (!bs) return cur_depth;
-    if (bs->flags & CKBEHAVIOR_BUILDINGBLOCK) return cur_depth;
+    if (!bs || (bs->flags & CKBEHAVIOR_BUILDINGBLOCK)) return cur_depth;
 
     uint32_t max_d = cur_depth;
     if (bs->sub_behaviors.data) {
@@ -1010,8 +760,7 @@ static uint32_t compute_tree_depth(nmo_object_repository_t *repo,
             nmo_object_id_t id = nmo_behavior_ref_array_get_id(
                 &bs->sub_behaviors, i);
             if (id == 0) continue;
-            uint32_t d = compute_tree_depth(repo, registry, id,
-                                            cur_depth + 1);
+            uint32_t d = compute_tree_depth(repo, registry, id, cur_depth + 1);
             if (d > max_d) max_d = d;
         }
     }
@@ -1020,11 +769,11 @@ static uint32_t compute_tree_depth(nmo_object_repository_t *repo,
 
 static void behavior_stats_data_free(behavior_stats_data_t *stats)
 {
-    free(stats->protos);
-    free(stats->parameter_types);
-    free(stats->operation_types);
-    free(stats->script_ids);
-    free(stats->script_sub_counts);
+    free(stats->protos.items);
+    free(stats->parameter_types.items);
+    free(stats->operation_types.items);
+    free(stats->script_ids.items);
+    free(stats->script_sub_counts.items);
 }
 
 static bool behavior_stats_build(nmo_cli_record_t *rec,
@@ -1033,15 +782,6 @@ static bool behavior_stats_build(nmo_cli_record_t *rec,
                                  nmo_cli_u32_distribution_t script_sub_dist,
                                  nmo_document_t *document)
 {
-    static const nmo_cli_table_col_t type_columns[] = {
-        {"Type", NMO_CLI_ALIGN_LEFT, 28, 50},
-        {"Count", NMO_CLI_ALIGN_RIGHT, 6, 0},
-    };
-    static const nmo_cli_table_col_t operation_columns[] = {
-        {"Operation", NMO_CLI_ALIGN_LEFT, 28, 50},
-        {"Count", NMO_CLI_ALIGN_RIGHT, 6, 0},
-    };
-
     bool ok = nmo_cli_record_title(rec, "Behavior Statistics") &&
               nmo_cli_record_raw(rec, "\n") &&
               nmo_cli_record_uint(rec, "total", "Total behaviors",
@@ -1050,17 +790,17 @@ static bool behavior_stats_build(nmo_cli_record_t *rec,
               nmo_cli_record_uint(rec, "graphs", "Graphs", (uint64_t)stats->n_graphs) &&
               nmo_cli_record_uint(rec, "building_blocks", "Building Blocks",
                                   (uint64_t)stats->n_bbs) &&
-              behavior_stats_add_protos(rec, stats->protos, stats->proto_count) &&
+              behavior_stats_add_guid_counts(rec, "top_bb_prototypes",
+                                             "Top BB Prototypes", "Name",
+                                             "name", "guid", true, &stats->protos) &&
               behavior_stats_add_guid_counts(rec, "parameter_types_top",
-                                             "Top Parameter Types", type_columns,
-                                             "type_name", "type_guid",
-                                             stats->parameter_types,
-                                             stats->parameter_type_count) &&
+                                             "Top Parameter Types", "Type",
+                                             "type_name", "type_guid", false,
+                                             &stats->parameter_types) &&
               behavior_stats_add_guid_counts(rec, "operation_types_top",
-                                             "Top Operation Types", operation_columns,
-                                             "operation_name", "operation_guid",
-                                             stats->operation_types,
-                                             stats->operation_type_count) &&
+                                             "Top Operation Types", "Operation",
+                                             "operation_name", "operation_guid", false,
+                                             &stats->operation_types) &&
               nmo_cli_record_raw(rec, "\n") &&
               nmo_cli_record_uint(rec, "total_parameters", "Parameters",
                                   (uint64_t)stats->n_parameters) &&
@@ -1154,37 +894,33 @@ static int behavior_stats_run(nmo_cmd_ctx_t *c, nmo_cli_record_t **out_rec)
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
 
-    /* Sort prototypes by count descending */
-    if (stats.proto_count > 1) {
-        qsort(stats.protos, stats.proto_count, sizeof(*stats.protos),
-              bb_proto_count_cmp_desc);
-    }
-    if (stats.parameter_type_count > 1) {
-        qsort(stats.parameter_types, stats.parameter_type_count,
-              sizeof(*stats.parameter_types), guid_count_cmp_desc);
-    }
-    if (stats.operation_type_count > 1) {
-        qsort(stats.operation_types, stats.operation_type_count,
-              sizeof(*stats.operation_types), guid_count_cmp_desc);
+    guid_count_list_t *sort_lists[] = {
+        &stats.protos, &stats.parameter_types, &stats.operation_types,
+    };
+    for (size_t i = 0; i < sizeof(sort_lists) / sizeof(sort_lists[0]); i++) {
+        if (sort_lists[i]->count > 1) {
+            qsort(sort_lists[i]->items, sort_lists[i]->count,
+                  sizeof(sort_lists[i]->items[0]), guid_count_cmp_desc);
+        }
     }
 
     /* Compute max tree depth across all scripts */
     uint32_t *tree_depths = NULL;
-    if (stats.script_id_count > 0) {
-        tree_depths = (uint32_t *)malloc(stats.script_id_count * sizeof(*tree_depths));
+    if (stats.script_ids.count > 0) {
+        tree_depths = (uint32_t *)malloc(stats.script_ids.count * sizeof(*tree_depths));
         if (!tree_depths) {
             behavior_stats_data_free(&stats);
             fprintf(stderr, "Error: Out of memory\n");
             return NMO_CLI_EXIT_INTERNAL_ERROR;
         }
     }
-    for (size_t i = 0; i < stats.script_id_count; i++) {
-        tree_depths[i] = compute_tree_depth(repo, c->registry, stats.script_ids[i], 0);
+    for (size_t i = 0; i < stats.script_ids.count; i++) {
+        tree_depths[i] = compute_tree_depth(repo, c->registry, stats.script_ids.items[i], 0);
     }
     nmo_cli_u32_distribution_t tree_depth_dist =
-        compute_u32_distribution(tree_depths, stats.script_id_count);
+        compute_u32_distribution(tree_depths, stats.script_ids.count);
     nmo_cli_u32_distribution_t script_sub_dist =
-        compute_u32_distribution(stats.script_sub_counts, stats.script_sub_count);
+        compute_u32_distribution(stats.script_sub_counts.items, stats.script_sub_counts.count);
 
     nmo_cli_record_t *rec = nmo_cli_record_new();
     bool ok = rec != NULL &&
@@ -1201,67 +937,30 @@ static int behavior_stats_run(nmo_cmd_ctx_t *c, nmo_cli_record_t **out_rec)
     return NMO_CLI_EXIT_SUCCESS;
 }
 
-static int behavior_stats_single(const char *file_path,
-                                 const nmo_cli_global_opts_t *global,
-                                 void *user_data,
-                                 yyjson_mut_doc *doc,
-                                 yyjson_mut_val *data)
+static int behavior_stats_build_cb(nmo_cmd_ctx_t *c, void *user_data,
+                                   nmo_cli_record_t **out_rec)
 {
-    const nmo_tool_text_output_ctx_t *text_ctx =
-        (const nmo_tool_text_output_ctx_t *)user_data;
-
-    nmo_context_t *ctx = NULL;
-    nmo_document_t *document = NULL;
-    char *open_error = NULL;
-
-    if (!nmo_tool_open_document(file_path, &ctx, &document, &open_error)) {
-        fprintf(stderr, "Error: %s\n", open_error ? open_error : "Failed to open file");
-        free(open_error);
-        return NMO_CLI_EXIT_IO_ERROR;
-    }
-
-    nmo_cmd_ctx_t cmd;
-    nmo_cmd_ctx_init_from_repl_document(&cmd, ctx, document, false);
-
-    nmo_cli_record_t *rec = NULL;
-    int rc = behavior_stats_run(&cmd, &rec);
-    if (rc == NMO_CLI_EXIT_SUCCESS) {
-        if (doc && data) {
-            if (!nmo_cli_record_to_json(rec, doc, data)) {
-                fprintf(stderr, "Error: Out of memory\n");
-                rc = NMO_CLI_EXIT_INTERNAL_ERROR;
-            }
-        } else {
-            FILE *out = (text_ctx && text_ctx->out) ? text_ctx->out : stdout;
-            bool colorize = text_ctx ? text_ctx->colorize : false;
-            nmo_cli_record_print_kv(rec, out, 22, colorize);
-        }
-    }
-    nmo_cli_record_free(rec);
-
-    (void)global;
-    nmo_tool_close_document(ctx, document);
-    return rc;
+    (void)user_data;
+    return behavior_stats_run(c, out_rec);
 }
 
 int nmo_cmd_behavior_stats(int argc, char **argv, const nmo_cli_global_opts_t *global) {
-    /* Batch mode: every positional is a file */
     if (global->batch_mode) {
-        return nmo_cmd_batch_run_files(argc, argv, global,
-                                       "nmo --batch behavior stats <file1> <file2> ...",
-                                       "behavior.stats", behavior_stats_single, NULL);
+        return nmo_cmd_batch_run_record_files(
+            argc, argv, global,
+            "nmo --batch behavior stats <file1> <file2> ...",
+            "behavior.stats", 22, behavior_stats_build_cb, NULL);
     }
 
-    /* Single file mode */
     nmo_cmd_ctx_t c;
     nmo_cmd_ctx_begin(&c, global);
     int rc = nmo_cmd_ctx_open_without_args(&c, argc, argv, "nmo behavior stats <file>");
-    if (rc) return nmo_cmd_ctx_done(&c, rc);
-
-    nmo_cli_record_t *rec = NULL;
-    rc = behavior_stats_run(&c, &rec);
     if (rc == NMO_CLI_EXIT_SUCCESS) {
-        rc = nmo_cmd_ctx_emit_record(&c, rec, "behavior.stats", 22, c.colorize);
+        nmo_cli_record_t *rec = NULL;
+        rc = behavior_stats_run(&c, &rec);
+        if (rc == NMO_CLI_EXIT_SUCCESS) {
+            rc = nmo_cmd_ctx_emit_record(&c, rec, "behavior.stats", 22, c.colorize);
+        }
     }
     return nmo_cmd_ctx_done(&c, rc);
 }

@@ -191,6 +191,45 @@ nmo_tool_read_file_status_t nmo_tool_read_file_alloc(
     return NMO_TOOL_READ_OK;
 }
 
+int nmo_tool_read_file_logged(
+    const char *path,
+    size_t max_bytes,
+    bool allow_empty,
+    bool nul_terminate,
+    const char *label,
+    uint8_t **out_data,
+    size_t *out_size)
+{
+    const char *kind = label ? label : "file";
+    int read_err = 0;
+    size_t size = 0;
+    nmo_tool_read_file_status_t st = nmo_tool_read_file_alloc(
+        path, max_bytes, allow_empty, nul_terminate, out_data, &size, &read_err);
+    if (out_size) {
+        *out_size = size;
+    }
+    switch (st) {
+        case NMO_TOOL_READ_OK:
+            return NMO_CLI_EXIT_SUCCESS;
+        case NMO_TOOL_READ_OPEN_FAILED:
+            fprintf(stderr, "Error: Cannot open %s '%s': %s\n",
+                    kind, path ? path : "(null)", strerror(read_err));
+            return NMO_CLI_EXIT_IO_ERROR;
+        case NMO_TOOL_READ_EMPTY:
+        case NMO_TOOL_READ_TOO_LARGE:
+            fprintf(stderr, "Error: %s size invalid or too large (%zu bytes)\n",
+                    kind, size);
+            return NMO_CLI_EXIT_IO_ERROR;
+        case NMO_TOOL_READ_NOMEM:
+            fprintf(stderr, "Error: Out of memory\n");
+            return NMO_CLI_EXIT_INTERNAL_ERROR;
+        case NMO_TOOL_READ_IO_ERROR:
+        default:
+            fprintf(stderr, "Error: Failed to read %s\n", kind);
+            return NMO_CLI_EXIT_IO_ERROR;
+    }
+}
+
 bool nmo_tool_match_wildcard_ci(const char *pattern, const char *value) {
     if (!pattern || !*pattern) {
         return true;

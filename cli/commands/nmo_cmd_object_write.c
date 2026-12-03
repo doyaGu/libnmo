@@ -25,15 +25,6 @@
 #include <string.h>
 #include <stdlib.h>
 
-static int reject_in_session_output_option(bool present)
-{
-    if (present) {
-        fprintf(stderr, "Error: REPL mutations update the loaded session; use 'save <path>' to write a file\n");
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-    return NMO_CLI_EXIT_SUCCESS;
-}
-
 /* ============================================================================
  * object rename - Rename an object and save to new file
  *
@@ -629,7 +620,8 @@ static int object_in_session_parse(
     if (nmo_opt_parse(argc, argv, opts, opt_count, &r) < 0) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-    if (reject_in_session_output_option(vals[output_idx].present) != NMO_CLI_EXIT_SUCCESS) {
+    if (nmo_cli_reject_in_session_output_option(vals[output_idx].present) !=
+        NMO_CLI_EXIT_SUCCESS) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
     *out_pos_count = r.pos_count;
@@ -1944,19 +1936,10 @@ int nmo_cmd_object_import(int argc, char **argv, const nmo_cli_global_opts_t *gl
     /* Read JSON file */
     uint8_t *json_bytes = NULL;
     size_t json_size = 0;
-    nmo_tool_read_file_status_t read_st = nmo_tool_read_file_alloc(
-        json_path, 0u, false, true, &json_bytes, &json_size, NULL);
-    if (read_st != NMO_TOOL_READ_OK) {
-        if (read_st == NMO_TOOL_READ_EMPTY) {
-            fprintf(stderr, "Error: Empty JSON file\n");
-            return NMO_CLI_EXIT_ARG_ERROR;
-        }
-        if (read_st == NMO_TOOL_READ_NOMEM) {
-            fprintf(stderr, "Error: Out of memory\n");
-            return NMO_CLI_EXIT_INTERNAL_ERROR;
-        }
-        fprintf(stderr, "Error: Cannot open JSON file '%s'\n", json_path);
-        return NMO_CLI_EXIT_IO_ERROR;
+    int read_rc = nmo_tool_read_file_logged(json_path, 0u, false, true,
+                                            "JSON file", &json_bytes, &json_size);
+    if (read_rc != NMO_CLI_EXIT_SUCCESS) {
+        return read_rc;
     }
     char *json_data = (char *)json_bytes;
 

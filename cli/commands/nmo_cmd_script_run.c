@@ -39,14 +39,25 @@ static const char script_run_opened_key[] = "nmo.script_run.opened";
 
 static script_run_args_t *g_script_run_args = NULL;
 
+static void script_run_release_scope(nmo_lua_handle_scope_t **scope)
+{
+    if (*scope != NULL) {
+        nmo_lua_handle_scope_invalidate(*scope);
+        nmo_lua_handle_scope_release(*scope);
+        *scope = NULL;
+    }
+}
+
+static const char *script_run_lua_last_error(const char *fallback)
+{
+    const char *msg = nmo_last_error_message();
+    return msg != NULL ? msg : fallback;
+}
+
 /* The end of the run: its models' file handles go stale */
 static void script_run_end_files(script_run_args_t *args)
 {
-    if (args->file_scope != NULL) {
-        nmo_lua_handle_scope_invalidate(args->file_scope);
-        nmo_lua_handle_scope_release(args->file_scope);
-        args->file_scope = NULL;
-    }
+    script_run_release_scope(&args->file_scope);
 }
 
 /* The end of the command: exec.open()'s files close (after the run's error,
@@ -126,16 +137,12 @@ static int script_run_lua_root_script_id(lua_State *state)
 
     if (document == NULL) {
         return luaL_error(state, "%s",
-                          nmo_last_error_message() != NULL
-                              ? nmo_last_error_message()
-                              : "failed to resolve document");
+                          script_run_lua_last_error("failed to resolve document"));
     }
     status = nmo_behavior_query_script_at(document, 0u, &view);
     if (status != NMO_OK) {
         return luaL_error(state, "%s",
-                          nmo_last_error_message() != NULL
-                              ? nmo_last_error_message()
-                              : "failed to resolve root script");
+                          script_run_lua_last_error("failed to resolve root script"));
     }
 
     lua_pushinteger(state, (lua_Integer)view.script_id);
@@ -181,9 +188,7 @@ static int script_run_lua_model(lua_State *state)
         state, nmo_behavior_execution_document(args->execution), scope);
     if (status != NMO_OK) {
         return luaL_error(state, "%s",
-                          nmo_last_error_message() != NULL
-                              ? nmo_last_error_message()
-                              : "failed to build the script model");
+                          script_run_lua_last_error("failed to build the script model"));
     }
     script_run_set_model_path(state, args->input_path);
     return 1;
@@ -225,8 +230,7 @@ static int script_run_lua_open(lua_State *state)
     nmo_status_t status = nmo_lua_push_script_model_file(state, c->document, scope);
     if (status != NMO_OK) {
         return luaL_error(state, "%s: %s", path,
-                          nmo_last_error_message() != NULL ? nmo_last_error_message()
-                                                           : nmo_error_string(status));
+                          script_run_lua_last_error(nmo_error_string(status)));
     }
     script_run_set_model_path(state, path);
     lua_pushvalue(state, -1);
@@ -358,13 +362,14 @@ static nmo_status_t script_run_ensure_pending_plan(script_run_args_t *args)
     return nmo_edit_plan_create(&args->pending_plan);
 }
 
-/* --emit-patch: add the pending plan's steps to the patch, their references
+/* --emit-patch: add plan's steps to the patch, their references
  * to earlier steps moved past the steps of the passes before */
-static nmo_status_t script_run_patch_append(script_run_args_t *args)
+static nmo_status_t script_run_patch_append(script_run_args_t *args,
+                                            const nmo_edit_plan_t *plan)
 {
     char *json = NULL;
     nmo_status_t status = nmo_edit_plan_manifest_json_write(
-        args->pending_plan, args->input_path, args->output_path, &json);
+        plan, args->input_path, args->output_path, &json);
     if (status != NMO_OK) {
         return status;
     }
@@ -424,9 +429,7 @@ static nmo_status_t script_run_flush(script_run_args_t *args)
     }
     if (args->plan_scope != NULL) {
         /* the plan runs now; handles the script kept stop working */
-        nmo_lua_handle_scope_invalidate(args->plan_scope);
-        nmo_lua_handle_scope_release(args->plan_scope);
-        args->plan_scope = NULL;
+        script_run_release_scope(&args->plan_scope);
     }
     if (args->pending_plan == NULL || nmo_edit_plan_count(args->pending_plan) == 0u) {
         return NMO_OK;
@@ -438,7 +441,7 @@ static nmo_status_t script_run_flush(script_run_args_t *args)
             status = nmo_patch_anchor_base_capture(document, &args->anchor_base);
         }
         if (status == NMO_OK) {
-            status = script_run_patch_append(args);
+            status = script_run_patch_append(args, args->pending_plan);
         }
         if (status != NMO_OK) {
             return status;
@@ -513,8 +516,7 @@ static int script_run_lua_commit(lua_State *state)
     }
     if (status != NMO_OK) {
         return luaL_error(state, "%s",
-                          nmo_last_error_message() != NULL ? nmo_last_error_message()
-                                                           : nmo_error_string(status));
+                          script_run_lua_last_error(nmo_error_string(status)));
     }
     return 0;
 }
@@ -529,13 +531,7 @@ static int script_run_lua_remove_io(lua_State *state)
     nmo_object_id_t interface_behavior_id = 0u;
     nmo_status_t status = NMO_OK;
 
-    if (strcmp(mode_text, "preserve") == 0) {
-        mode = NMO_SCRIPT_EDIT_INTERFACE_PRESERVE;
-    } else if (strcmp(mode_text, "canonicalize") == 0) {
-        mode = NMO_SCRIPT_EDIT_INTERFACE_CANONICALIZE;
-    } else if (strcmp(mode_text, "remove") == 0) {
-        mode = NMO_SCRIPT_EDIT_INTERFACE_REMOVE;
-    } else {
+    if (!parse_script_interface_mode(mode_text, &mode)) {
         return luaL_error(state,
                           "interface mode must be 'preserve', 'canonicalize', or 'remove'");
     }
@@ -555,9 +551,7 @@ static int script_run_lua_remove_io(lua_State *state)
     }
     if (status != NMO_OK) {
         return luaL_error(state, "%s",
-                          nmo_last_error_message() != NULL
-                              ? nmo_last_error_message()
-                              : "failed to enqueue script io removal");
+                          script_run_lua_last_error("failed to enqueue script io removal"));
     }
 
     return 0;
@@ -574,13 +568,7 @@ static int script_run_lua_remove_node(lua_State *state)
     nmo_script_edit_interface_mode_t mode = NMO_SCRIPT_EDIT_INTERFACE_PRESERVE;
     nmo_status_t status = NMO_OK;
 
-    if (strcmp(mode_text, "preserve") == 0) {
-        mode = NMO_SCRIPT_EDIT_INTERFACE_PRESERVE;
-    } else if (strcmp(mode_text, "canonicalize") == 0) {
-        mode = NMO_SCRIPT_EDIT_INTERFACE_CANONICALIZE;
-    } else if (strcmp(mode_text, "remove") == 0) {
-        mode = NMO_SCRIPT_EDIT_INTERFACE_REMOVE;
-    } else {
+    if (!parse_script_interface_mode(mode_text, &mode)) {
         return luaL_error(state,
                           "interface mode must be 'preserve', 'canonicalize', or 'remove'");
     }
@@ -591,9 +579,7 @@ static int script_run_lua_remove_node(lua_State *state)
             "interface mode \"canonicalize\" to drop them, or \"remove\" to drop the interface") !=
             NMO_OK) {
         return luaL_error(state, "%s",
-                          nmo_last_error_message() != NULL
-                              ? nmo_last_error_message()
-                              : "Cannot preserve the script interface");
+                          script_run_lua_last_error("Cannot preserve the script interface"));
     }
 
     status = script_run_ensure_pending_plan(args);
@@ -607,54 +593,29 @@ static int script_run_lua_remove_node(lua_State *state)
     }
     if (status != NMO_OK) {
         return luaL_error(state, "%s",
-                          nmo_last_error_message() != NULL
-                              ? nmo_last_error_message()
-                              : "failed to enqueue script node removal");
+                          script_run_lua_last_error("failed to enqueue script node removal"));
     }
 
     return 0;
 }
 
-typedef struct script_run_lua_pending_ref {
-    nmo_object_id_t id;
-    size_t operation_index;
-    const char *handle_name;
-    bool has_ref;
-} script_run_lua_pending_ref_t;
-
 static int script_run_lua_open_executor_module(lua_State *state)
 {
+    static const luaL_Reg executor_funcs[] = {
+        {"model", script_run_lua_model},
+        {"open", script_run_lua_open},
+        {"plan", script_run_lua_plan},
+        {"edit", script_run_lua_edit},
+        {"commit", script_run_lua_commit},
+        {"root_script_id", script_run_lua_root_script_id},
+        {"io_at", script_run_lua_io_at},
+        {"interface_sub_at", script_run_lua_interface_sub_at},
+        {"remove_io", script_run_lua_remove_io},
+        {"remove_node", script_run_lua_remove_node},
+        {NULL, NULL},
+    };
     lua_createtable(state, 0, 32);
-
-    lua_pushcfunction(state, script_run_lua_model);
-    lua_setfield(state, -2, "model");
-
-    lua_pushcfunction(state, script_run_lua_open);
-    lua_setfield(state, -2, "open");
-
-    lua_pushcfunction(state, script_run_lua_plan);
-    lua_setfield(state, -2, "plan");
-
-    lua_pushcfunction(state, script_run_lua_edit);
-    lua_setfield(state, -2, "edit");
-
-    lua_pushcfunction(state, script_run_lua_commit);
-    lua_setfield(state, -2, "commit");
-
-    lua_pushcfunction(state, script_run_lua_root_script_id);
-    lua_setfield(state, -2, "root_script_id");
-
-    lua_pushcfunction(state, script_run_lua_io_at);
-    lua_setfield(state, -2, "io_at");
-
-    lua_pushcfunction(state, script_run_lua_interface_sub_at);
-    lua_setfield(state, -2, "interface_sub_at");
-
-    lua_pushcfunction(state, script_run_lua_remove_io);
-    lua_setfield(state, -2, "remove_io");
-
-    lua_pushcfunction(state, script_run_lua_remove_node);
-    lua_setfield(state, -2, "remove_node");
+    luaL_setfuncs(state, executor_funcs, 0);
 
     /* The steps: nmo.plan's builders on the run's plan, each returning its step number */
     static const char delegate[] =
@@ -721,22 +682,13 @@ static nmo_status_t script_run_patch_json(script_run_args_t *args, char **out_js
     if (args->patch_doc == NULL) {
         /* no step at all: an empty patch */
         nmo_edit_plan_t *empty_plan = NULL;
-        char *json = NULL;
         status = nmo_edit_plan_create(&empty_plan);
         if (status == NMO_OK) {
-            status = nmo_edit_plan_manifest_json_write(empty_plan, args->input_path,
-                                                       args->output_path, &json);
+            status = script_run_patch_append(args, empty_plan);
         }
         nmo_edit_plan_destroy(empty_plan);
         if (status != NMO_OK) {
             return status;
-        }
-        yyjson_doc *read = yyjson_read(json, strlen(json), YYJSON_READ_ALLOW_INVALID_UNICODE);
-        nmo_edit_plan_manifest_json_free(json);
-        args->patch_doc = read != NULL ? yyjson_doc_mut_copy(read, NULL) : NULL;
-        yyjson_doc_free(read);
-        if (args->patch_doc == NULL) {
-            return NMO_ERR_NOMEM;
         }
     }
     nmo_document_t *document = nmo_behavior_execution_document(args->execution);
@@ -822,9 +774,7 @@ static nmo_status_t script_run_executor_action(nmo_behavior_execution_t *executo
         /* the steps since the last exec.commit() */
         status = script_run_flush(args);
     } else if (args->plan_scope != NULL) {
-        nmo_lua_handle_scope_invalidate(args->plan_scope);
-        nmo_lua_handle_scope_release(args->plan_scope);
-        args->plan_scope = NULL;
+        script_run_release_scope(&args->plan_scope);
     }
     if (status == NMO_OK && args->emit_patch_path != NULL && args->edit_report.ok) {
         free(args->pending_patch_json);

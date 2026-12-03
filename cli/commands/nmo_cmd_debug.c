@@ -38,7 +38,6 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
-#include <errno.h>
 
 typedef struct nmo_debug_probe_args {
     const char *kind;
@@ -60,37 +59,10 @@ typedef struct nmo_debug_probe_args {
     bool has_delay;
     const char *name;
     const char *text;
-    const char *selector_mode;          /**< static name; NULL or "" when unset */
-    const char *selector_status;        /**< static name; NULL or "" when unset */
-    char *selector_rejection_code;      /**< malloc'd; NULL or "" when unset */
-    nmo_object_id_t selector_selected_node_id;
-    nmo_object_id_t selector_selected_link_id;
-    nmo_object_id_t selector_selected_operation_id;
-    struct debug_probe_selector_candidate {
-        nmo_object_id_t node_id;
-        nmo_object_id_t parent_id;
-        nmo_object_id_t boundary_behavior_id;
-        nmo_object_id_t link_id;
-        nmo_object_id_t operation_id;
-        nmo_object_id_t from_io_id;
-        nmo_object_id_t to_io_id;
-        bool has_delay;
-        uint32_t delay;
-        nmo_object_id_t source_parameter_id;
-        nmo_object_id_t value_parameter_id;
-        nmo_object_id_t dataarray_id;
-        nmo_guid_t column_type_guid;
-        double confidence;
-        nmo_guid_t bb_guid;
-        char *proto_name;               /**< malloc'd; NULL when unset */
-        const char *role;               /**< static role name */
-        char *rejection_code;           /**< malloc'd; NULL or "" when unset */
-    } selector_candidates[64];
-    size_t selector_candidate_count;
-    nmo_probe_safe_insertion_t selector_safe_insertion;
     bool has_selector_analysis;
     nmo_probe_selector_result_t selector_analysis;
     nmo_edit_report_t report;
+    bool report_ready;
 } nmo_debug_probe_args_t;
 
 typedef struct debug_probe_kind_spec {
@@ -101,6 +73,8 @@ typedef struct debug_probe_kind_spec {
     const char *text_handle;
     bool connects_parameter;
     bool logs_data_cell;
+    bool has_selector;
+    nmo_probe_selector_kind_t selector_kind;
 } debug_probe_kind_spec_t;
 
 static const debug_probe_kind_spec_t debug_probe_kind_specs[] = {
@@ -112,6 +86,8 @@ static const debug_probe_kind_spec_t debug_probe_kind_specs[] = {
         "input_param:Text",
         false,
         false,
+        false,
+        NMO_PROBE_SELECTOR_MESSAGE,
     },
     {
         "console",
@@ -121,6 +97,8 @@ static const debug_probe_kind_spec_t debug_probe_kind_specs[] = {
         "input_param:String",
         false,
         false,
+        false,
+        NMO_PROBE_SELECTOR_MESSAGE,
     },
     {
         "debug-output",
@@ -130,6 +108,8 @@ static const debug_probe_kind_spec_t debug_probe_kind_specs[] = {
         "input_param:String",
         false,
         false,
+        false,
+        NMO_PROBE_SELECTOR_MESSAGE,
     },
     {
         "message-logger",
@@ -139,6 +119,8 @@ static const debug_probe_kind_spec_t debug_probe_kind_specs[] = {
         "input_param:String",
         false,
         false,
+        true,
+        NMO_PROBE_SELECTOR_MESSAGE,
     },
     {
         "parameter-logger",
@@ -148,6 +130,8 @@ static const debug_probe_kind_spec_t debug_probe_kind_specs[] = {
         "input_param:String",
         true,
         false,
+        false,
+        NMO_PROBE_SELECTOR_MESSAGE,
     },
     {
         "data-cell-logger",
@@ -157,6 +141,8 @@ static const debug_probe_kind_spec_t debug_probe_kind_specs[] = {
         "input_param:String",
         false,
         true,
+        true,
+        NMO_PROBE_SELECTOR_DATA_CELL_WRITE,
     },
     {
         "control-marker",
@@ -166,11 +152,12 @@ static const debug_probe_kind_spec_t debug_probe_kind_specs[] = {
         NULL,
         false,
         false,
+        false,
+        NMO_PROBE_SELECTOR_MESSAGE,
     },
 };
 
 static const debug_probe_kind_spec_t *debug_probe_find_kind(const char *kind);
-static bool debug_probe_parse_u32_arg(const char *text, uint32_t *out_value);
 static nmo_status_t debug_probe_infer_removed_link_endpoints(
     nmo_cmd_ctx_t *ctx,
     nmo_debug_probe_args_t *args);
@@ -178,26 +165,6 @@ static nmo_status_t debug_probe_reconcile_saved_link_ids(
     nmo_cmd_ctx_t *ctx,
     const char *output_path,
     nmo_debug_probe_args_t *args);
-static bool debug_probe_add_selector_diagnostics(
-    nmo_cli_record_t *rec,
-    const nmo_debug_probe_args_t *args);
-
-/*
- * Emit a record built by this file. An incomplete record (`ok` false) is an
- * internal error.
- */
-static int debug_emit(nmo_cmd_ctx_t *c,
-                      nmo_cli_record_t *rec,
-                      bool ok,
-                      const char *cmd_name,
-                      int key_width)
-{
-    if (!ok) {
-        nmo_cli_record_free(rec);
-        rec = NULL;
-    }
-    return nmo_cmd_ctx_emit_record(c, rec, cmd_name, key_width, c->colorize);
-}
 
 typedef struct debug_probe_report_json_ctx {
     const nmo_edit_report_t *report;
@@ -214,7 +181,6 @@ static bool debug_probe_edit_report_json(yyjson_mut_doc *doc,
     return true;
 }
 
-/* A present option's value as a u32; false (message printed) when invalid. */
 static bool debug_probe_opt_u32(const nmo_opt_val_t *val,
                                 const char *option,
                                 uint32_t *out_value,
@@ -223,7 +189,7 @@ static bool debug_probe_opt_u32(const nmo_opt_val_t *val,
     if (!val->present) {
         return true;
     }
-    if (!debug_probe_parse_u32_arg(val->val.str, out_value)) {
+    if (!nmo_tool_parse_u32_dec(val->val.str, out_value)) {
         fprintf(stderr, "Error: Invalid %s '%s'\n", option, val->val.str);
         return false;
     }
@@ -302,33 +268,31 @@ static int debug_probe_parse(int argc,
         NMO_CLI_EXIT_SUCCESS) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-    if (!debug_probe_opt_u32(&vals[OPT_BEHAVIOR], "--behavior",
-                             &args->behavior_id, NULL) ||
-        !debug_probe_opt_u32(&vals[OPT_REMOVE_LINK], "--remove-link",
-                             &args->remove_link_id, NULL) ||
-        !debug_probe_opt_u32(&vals[OPT_FROM_IO], "--from-io",
-                             &args->from_io_id, NULL) ||
-        !debug_probe_opt_u32(&vals[OPT_TO_IO], "--to-io",
-                             &args->to_io_id, NULL) ||
-        !debug_probe_opt_u32(&vals[OPT_MESSAGE_NODE], "--message-node",
-                             &args->message_node_id, NULL) ||
-        !debug_probe_opt_u32(&vals[OPT_WRITE_NODE], "--write-node",
-                             &args->write_node_id, NULL) ||
-        !debug_probe_opt_u32(&vals[OPT_WRITE_OPERATION], "--write-operation",
-                             &args->write_operation_id, NULL) ||
-        !debug_probe_opt_u32(&vals[OPT_WRITE_LINK], "--write-link",
-                             &args->write_link_id, NULL) ||
-        !debug_probe_opt_u32(&vals[OPT_PARAMETER], "--parameter",
-                             &args->parameter_id, NULL) ||
-        !debug_probe_opt_u32(&vals[OPT_DATAARRAY], "--dataarray",
-                             &args->dataarray_id, NULL) ||
-        !debug_probe_opt_u32(&vals[OPT_ROW], "--row",
-                             &args->data_row, &args->has_data_row) ||
-        !debug_probe_opt_u32(&vals[OPT_COL], "--col",
-                             &args->data_col, &args->has_data_col) ||
-        !debug_probe_opt_u32(&vals[OPT_DELAY], "--delay",
-                             &args->delay, &args->has_delay)) {
-        return NMO_CLI_EXIT_ARG_ERROR;
+    const struct {
+        int opt;
+        uint32_t *dst;
+        bool *present;
+    } u32_fields[] = {
+        {OPT_BEHAVIOR,        &args->behavior_id,        NULL},
+        {OPT_REMOVE_LINK,     &args->remove_link_id,     NULL},
+        {OPT_FROM_IO,         &args->from_io_id,         NULL},
+        {OPT_TO_IO,           &args->to_io_id,           NULL},
+        {OPT_MESSAGE_NODE,    &args->message_node_id,    NULL},
+        {OPT_WRITE_NODE,      &args->write_node_id,      NULL},
+        {OPT_WRITE_OPERATION, &args->write_operation_id, NULL},
+        {OPT_WRITE_LINK,      &args->write_link_id,      NULL},
+        {OPT_PARAMETER,       &args->parameter_id,       NULL},
+        {OPT_DATAARRAY,       &args->dataarray_id,       NULL},
+        {OPT_ROW,             &args->data_row,           &args->has_data_row},
+        {OPT_COL,             &args->data_col,           &args->has_data_col},
+        {OPT_DELAY,           &args->delay,              &args->has_delay},
+    };
+    for (size_t i = 0; i < sizeof(u32_fields) / sizeof(u32_fields[0]); ++i) {
+        int opt = u32_fields[i].opt;
+        if (!debug_probe_opt_u32(&vals[opt], opts[opt].long_name,
+                                 u32_fields[i].dst, u32_fields[i].present)) {
+            return NMO_CLI_EXIT_ARG_ERROR;
+        }
     }
     if (vals[OPT_NAME].present) {
         args->name = vals[OPT_NAME].val.str;
@@ -353,7 +317,7 @@ static int debug_probe_parse(int argc,
         return NMO_CLI_EXIT_ARG_ERROR;
     }
     if (args->message_node_id != 0u &&
-        strcmp(args->kind, "message-logger") != 0) {
+        (!spec->has_selector || spec->selector_kind != NMO_PROBE_SELECTOR_MESSAGE)) {
         fprintf(stderr,
                 "Error: --message-node is only supported for message-logger probes\n");
         return NMO_CLI_EXIT_ARG_ERROR;
@@ -421,22 +385,6 @@ static int debug_probe_parse(int argc,
         return NMO_CLI_EXIT_ARG_ERROR;
     }
     return NMO_CLI_EXIT_SUCCESS;
-}
-
-static bool debug_probe_parse_u32_arg(const char *text, uint32_t *out_value)
-{
-    if (text == NULL || text[0] == '\0' || out_value == NULL) {
-        return false;
-    }
-    errno = 0;
-    char *end = NULL;
-    unsigned long value = strtoul(text, &end, 10);
-    if (end == text || *end != '\0' || errno == ERANGE ||
-        value > UINT32_MAX) {
-        return false;
-    }
-    *out_value = (uint32_t)value;
-    return true;
 }
 
 static const debug_probe_kind_spec_t *debug_probe_find_kind(const char *kind)
@@ -549,113 +497,6 @@ static bool debug_probe_is_message_behavior(
            strcmp(proto->category, "Logics/Message") == 0;
 }
 
-static const char *debug_probe_message_role(const nmo_behavior_state_t *state)
-{
-    if (state == NULL) {
-        return "message";
-    }
-    if ((state->flags & CKBEHAVIOR_MESSAGESENDER) != 0u) {
-        return "sender";
-    }
-    if ((state->flags & CKBEHAVIOR_WAITSFORMESSAGE) != 0u) {
-        return "waiter";
-    }
-    if ((state->flags & CKBEHAVIOR_MESSAGERECEIVER) != 0u) {
-        return "receiver";
-    }
-    return "message";
-}
-
-static bool debug_probe_has_text(const char *text)
-{
-    return text != NULL && text[0] != '\0';
-}
-
-/* Release the candidate strings and reset the candidate count. */
-static void debug_probe_selector_clear_candidates(nmo_debug_probe_args_t *args)
-{
-    for (size_t i = 0; i < args->selector_candidate_count; ++i) {
-        free(args->selector_candidates[i].proto_name);
-        args->selector_candidates[i].proto_name = NULL;
-        free(args->selector_candidates[i].rejection_code);
-        args->selector_candidates[i].rejection_code = NULL;
-        args->selector_candidates[i].role = NULL;
-    }
-    args->selector_candidate_count = 0u;
-}
-
-/* Release every string the selector diagnostics own. */
-static void debug_probe_selector_dispose_strings(nmo_debug_probe_args_t *args)
-{
-    if (args == NULL) {
-        return;
-    }
-    debug_probe_selector_clear_candidates(args);
-    free(args->selector_rejection_code);
-    args->selector_rejection_code = NULL;
-}
-
-/*
- * `mode` and `status` must be static strings (selector names or literals);
- * `rejection_code` is copied because it comes from a transient result.
- */
-static void debug_probe_selector_set_mode_status(
-    nmo_debug_probe_args_t *args,
-    const char *mode,
-    const char *status,
-    const char *rejection_code)
-{
-    if (args == NULL) {
-        return;
-    }
-    args->selector_mode = mode != NULL ? mode : "";
-    args->selector_status = status != NULL ? status : "";
-    char *copy = nmo_tool_strdup(rejection_code != NULL ? rejection_code : "");
-    if (copy != NULL) {
-        free(args->selector_rejection_code);
-        args->selector_rejection_code = copy;
-    }
-}
-
-static void debug_probe_selector_add_candidate(
-    const nmo_cmd_ctx_t *ctx,
-    nmo_debug_probe_args_t *args,
-    nmo_object_id_t parent_id,
-    nmo_object_id_t node_id,
-    const nmo_behavior_state_t *state,
-    const char *role_override)
-{
-    if (args == NULL ||
-        args->selector_candidate_count >=
-            sizeof(args->selector_candidates) /
-                sizeof(args->selector_candidates[0])) {
-        return;
-    }
-    const nmo_behavior_proto_t *proto =
-        ctx != NULL && ctx->ctx != NULL && state != NULL
-            ? nmo_behavior_registry_find(
-                  nmo_context_get_bb_registry(ctx->ctx),
-                  state->block_guid)
-            : NULL;
-    size_t index = args->selector_candidate_count++;
-    args->selector_candidates[index].node_id = node_id;
-    args->selector_candidates[index].parent_id = parent_id;
-    args->selector_candidates[index].bb_guid =
-        state != NULL ? state->block_guid : NMO_GUID_NULL;
-    free(args->selector_candidates[index].proto_name);
-    args->selector_candidates[index].proto_name = nmo_tool_strdup(
-        proto != NULL && proto->name != NULL ? proto->name : "");
-    args->selector_candidates[index].role =
-        role_override != NULL ? role_override : debug_probe_message_role(state);
-    free(args->selector_candidates[index].rejection_code);
-    args->selector_candidates[index].rejection_code = NULL;
-}
-
-static bool debug_probe_link_touches_behavior(
-    const nmo_behavior_state_t *behavior,
-    const nmo_behaviorlink_state_t *link,
-    bool to_io_only);
-
 static bool debug_probe_behavior_has_io(const nmo_behavior_state_t *state,
                                         nmo_object_id_t io_id)
 {
@@ -664,221 +505,43 @@ static bool debug_probe_behavior_has_io(const nmo_behavior_state_t *state,
             nmo_behavior_ref_array_find(&state->outputs, io_id, NULL));
 }
 
-typedef enum debug_probe_link_touch_mode {
-    DEBUG_PROBE_LINK_TOUCH_ANY,
-    DEBUG_PROBE_LINK_TOUCH_TO_IO_FIRST,
-} debug_probe_link_touch_mode_t;
-
-static bool debug_probe_link_touches_behavior(
-    const nmo_behavior_state_t *behavior,
-    const nmo_behaviorlink_state_t *link,
-    bool to_io_only)
-{
-    if (behavior == NULL || link == NULL) {
-        return false;
-    }
-    if (debug_probe_behavior_has_io(
-            behavior, nmo_behaviorlink_out_io_id(link))) {
-        return true;
-    }
-    return !to_io_only &&
-           debug_probe_behavior_has_io(
-               behavior, nmo_behaviorlink_in_io_id(link));
-}
-
-/*
- * Append ",<id>" (or "<id>" for the first entry) to the malloc'd list in
- * *list, growing it to the exact length. The list stays unchanged on OOM.
- */
-static void debug_probe_append_id(char **list, size_t index, nmo_object_id_t id)
-{
-    if (list == NULL) {
-        return;
-    }
-    char *grown = nmo_tool_strdup_fmt("%s%s%u",
-                                      *list != NULL ? *list : "",
-                                      index == 0u ? "" : ",",
-                                      (unsigned)id);
-    if (grown != NULL) {
-        free(*list);
-        *list = grown;
-    }
-}
-
-/*
- * `candidate_ids`, when non-NULL, receives a malloc'd comma-separated list of
- * the touching link IDs (NULL when there are none); the caller frees it.
- */
-static size_t debug_probe_collect_touching_links(
-    nmo_object_repository_t *repo,
-    const nmo_behavior_state_t *parent,
-    const nmo_behavior_state_t *target,
-    bool to_io_only,
-    nmo_object_id_t *out_selected_link_id,
-    const nmo_behaviorlink_state_t **out_selected_link,
-    char **candidate_ids)
-{
-    if (out_selected_link_id != NULL) {
-        *out_selected_link_id = 0u;
-    }
-    if (out_selected_link != NULL) {
-        *out_selected_link = NULL;
-    }
-    if (candidate_ids != NULL) {
-        free(*candidate_ids);
-        *candidate_ids = NULL;
-    }
-    if (repo == NULL || parent == NULL || target == NULL) {
-        return 0u;
-    }
-
-    size_t candidate_count = 0u;
-    for (size_t i = 0; i < parent->sub_behavior_links.count; ++i) {
-        nmo_object_id_t link_id = nmo_behavior_ref_array_get_id(
-            &parent->sub_behavior_links, i);
-        if (link_id == 0) continue;
-        nmo_object_t *link_obj =
-            nmo_object_repository_find_by_id(repo, link_id);
-        const nmo_behaviorlink_state_t *link =
-            link_obj != NULL &&
-                    nmo_object_get_class_id(link_obj) == NMO_CID_BEHAVIORLINK
-                ? (const nmo_behaviorlink_state_t *)nmo_object_get_state(
-                      link_obj)
-                : NULL;
-        if (!debug_probe_link_touches_behavior(target, link, to_io_only)) {
-            continue;
-        }
-        debug_probe_append_id(candidate_ids, candidate_count, link_id);
-        if (out_selected_link_id != NULL) {
-            *out_selected_link_id = link_id;
-        }
-        if (out_selected_link != NULL) {
-            *out_selected_link = link;
-        }
-        ++candidate_count;
-    }
-    return candidate_count;
-}
-
-static size_t debug_probe_select_touching_links(
-    nmo_object_repository_t *repo,
-    const nmo_behavior_state_t *parent,
-    const nmo_behavior_state_t *target,
-    debug_probe_link_touch_mode_t mode,
-    nmo_object_id_t *out_selected_link_id,
-    const nmo_behaviorlink_state_t **out_selected_link,
-    char **candidate_ids)
-{
-    size_t count = debug_probe_collect_touching_links(
-        repo,
-        parent,
-        target,
-        mode == DEBUG_PROBE_LINK_TOUCH_TO_IO_FIRST,
-        out_selected_link_id,
-        out_selected_link,
-        candidate_ids);
-    if (count == 0u && mode == DEBUG_PROBE_LINK_TOUCH_TO_IO_FIRST) {
-        count = debug_probe_collect_touching_links(
-            repo,
-            parent,
-            target,
-            false,
-            out_selected_link_id,
-            out_selected_link,
-            candidate_ids);
-    }
-    return count;
-}
-
 static void debug_probe_apply_selector_result(
     nmo_debug_probe_args_t *args,
-    const nmo_probe_selector_result_t *result)
+    nmo_probe_selector_result_t *result,
+    nmo_probe_selector_kind_t kind)
 {
     if (args == NULL || result == NULL) {
         return;
     }
-    debug_probe_selector_set_mode_status(
-        args,
-        nmo_probe_selector_mode_name(result->mode),
-        nmo_probe_selector_status_name(result->status),
-        result->rejection_code[0] != '\0' ? result->rejection_code : NULL);
-    args->selector_selected_node_id = result->selected_node_id;
-    args->selector_selected_link_id = result->selected_link_id;
-    args->selector_selected_operation_id = result->selected_operation_id;
-    args->selector_safe_insertion = result->safe_insertion;
     nmo_probe_analysis_dispose(&args->selector_analysis);
     args->selector_analysis = *result;
-    args->selector_analysis.candidates = NULL;
-    args->selector_analysis.candidate_count = 0u;
-    args->selector_analysis.candidate_capacity = 0u;
+    memset(result, 0, sizeof(*result));
     args->has_selector_analysis = true;
-    debug_probe_selector_clear_candidates(args);
-    for (size_t i = 0;
-         i < result->candidate_count &&
-         i < sizeof(args->selector_candidates) /
-                 sizeof(args->selector_candidates[0]);
-         ++i) {
-        (void)nmo_probe_selector_result_add_candidate(
-            &args->selector_analysis, &result->candidates[i]);
-        args->selector_candidates[i].node_id = result->candidates[i].node_id;
-        args->selector_candidates[i].parent_id =
-            result->candidates[i].parent_id;
-        args->selector_candidates[i].boundary_behavior_id =
-            result->candidates[i].boundary_behavior_id;
-        args->selector_candidates[i].link_id = result->candidates[i].link_id;
-        args->selector_candidates[i].operation_id =
-            result->candidates[i].operation_id;
-        args->selector_candidates[i].from_io_id =
-            result->candidates[i].from_io_id;
-        args->selector_candidates[i].to_io_id =
-            result->candidates[i].to_io_id;
-        args->selector_candidates[i].has_delay =
-            result->candidates[i].has_delay;
-        args->selector_candidates[i].delay = result->candidates[i].delay;
-        args->selector_candidates[i].source_parameter_id =
-            result->candidates[i].source_parameter_id;
-        args->selector_candidates[i].value_parameter_id =
-            result->candidates[i].value_parameter_id;
-        args->selector_candidates[i].dataarray_id =
-            result->candidates[i].dataarray_id;
-        args->selector_candidates[i].column_type_guid =
-            result->candidates[i].column_type_guid;
-        args->selector_candidates[i].confidence =
-            result->candidates[i].confidence;
-        args->selector_candidates[i].bb_guid = result->candidates[i].bb_guid;
-        args->selector_candidates[i].proto_name =
-            nmo_tool_strdup(result->candidates[i].proto_name);
-        args->selector_candidates[i].role =
-            nmo_probe_candidate_role_name(result->candidates[i].role);
-        args->selector_candidates[i].rejection_code =
-            nmo_tool_strdup(result->candidates[i].rejection_code);
-        ++args->selector_candidate_count;
+
+    const nmo_probe_selector_result_t *a = &args->selector_analysis;
+    if (a->selected_link_id != 0u && args->remove_link_id == 0u) {
+        args->remove_link_id = a->selected_link_id;
     }
-    if (result->selected_link_id != 0u && args->remove_link_id == 0u) {
-        args->remove_link_id = result->selected_link_id;
+    if (a->from_io_id != 0u && args->from_io_id == 0u) {
+        args->from_io_id = a->from_io_id;
     }
-    if (result->from_io_id != 0u && args->from_io_id == 0u) {
-        args->from_io_id = result->from_io_id;
+    if (a->to_io_id != 0u && args->to_io_id == 0u) {
+        args->to_io_id = a->to_io_id;
     }
-    if (result->to_io_id != 0u && args->to_io_id == 0u) {
-        args->to_io_id = result->to_io_id;
-    }
-    if (result->has_delay && !args->has_delay) {
-        args->delay = result->delay;
+    if (a->has_delay && !args->has_delay) {
+        args->delay = a->delay;
         args->has_delay = true;
     }
-    if (strcmp(args->kind, "message-logger") == 0 &&
-        result->selected_node_id != 0u &&
-        args->message_node_id == 0u) {
-        args->message_node_id = result->selected_node_id;
+    if (kind == NMO_PROBE_SELECTOR_MESSAGE &&
+        a->selected_node_id != 0u && args->message_node_id == 0u) {
+        args->message_node_id = a->selected_node_id;
     }
-    if (strcmp(args->kind, "data-cell-logger") == 0) {
-        if (result->selected_node_id != 0u && args->write_node_id == 0u) {
-            args->write_node_id = result->selected_node_id;
+    if (kind == NMO_PROBE_SELECTOR_DATA_CELL_WRITE) {
+        if (a->selected_node_id != 0u && args->write_node_id == 0u) {
+            args->write_node_id = a->selected_node_id;
         }
-        if (result->selected_operation_id != 0u &&
-            args->write_operation_id == 0u) {
-            args->write_operation_id = result->selected_operation_id;
+        if (a->selected_operation_id != 0u && args->write_operation_id == 0u) {
+            args->write_operation_id = a->selected_operation_id;
         }
     }
 }
@@ -913,7 +576,6 @@ static nmo_status_t debug_probe_analyze_core_selector(
 
     nmo_status_t status =
         nmo_probe_analyze_selector(ctx->document, &request, &result);
-    debug_probe_apply_selector_result(args, &result);
     if (status != NMO_OK) {
         char message[sizeof(result.message)];
         snprintf(message,
@@ -928,7 +590,7 @@ static nmo_status_t debug_probe_analyze_core_selector(
             "%s",
             message);
     }
-    nmo_probe_analysis_dispose(&result);
+    debug_probe_apply_selector_result(args, &result, kind);
     return NMO_OK;
 }
 
@@ -972,15 +634,6 @@ static nmo_status_t debug_probe_validate_targets(
     }
 
     if (args->message_node_id != 0u) {
-        if (!debug_probe_has_text(args->selector_mode)) {
-            debug_probe_selector_set_mode_status(
-                args,
-                args->remove_link_id != 0u ? "explicit_link" : "explicit_node",
-                "selected",
-                NULL);
-        } else if (!debug_probe_has_text(args->selector_status)) {
-            args->selector_status = "selected";
-        }
         nmo_object_t *message_node =
             nmo_object_repository_find_by_id(repo, args->message_node_id);
         if (message_node == NULL) {
@@ -1000,19 +653,6 @@ static nmo_status_t debug_probe_validate_targets(
                 NMO_ERR_INVALID_ARGUMENT,
                 NMO_SEVERITY_ERROR,
                 "debug probe message-node target is not a message behavior");
-        }
-        args->selector_selected_node_id = args->message_node_id;
-        if (args->remove_link_id != 0u) {
-            args->selector_selected_link_id = args->remove_link_id;
-        }
-        if (args->selector_candidate_count == 0u) {
-            debug_probe_selector_add_candidate(
-                ctx,
-                args,
-                args->behavior_id,
-                args->message_node_id,
-                message_state,
-                NULL);
         }
         if (args->remove_link_id != 0u) {
             nmo_object_t *link_obj =
@@ -1071,188 +711,6 @@ static nmo_status_t debug_probe_validate_targets(
     }
 
     NMO_RETURN_OK();
-}
-
-static nmo_status_t debug_probe_analyze_message_selector(
-    nmo_cmd_ctx_t *ctx,
-    nmo_debug_probe_args_t *args)
-{
-    if (ctx == NULL || args == NULL ||
-        strcmp(args->kind, "message-logger") != 0) {
-        return NMO_OK;
-    }
-    return debug_probe_analyze_core_selector(
-        ctx, args, NMO_PROBE_SELECTOR_MESSAGE);
-}
-
-static nmo_status_t debug_probe_analyze_data_cell_selector(
-    nmo_cmd_ctx_t *ctx,
-    nmo_debug_probe_args_t *args)
-{
-    if (ctx == NULL || args == NULL ||
-        strcmp(args->kind, "data-cell-logger") != 0) {
-        return NMO_OK;
-    }
-    return debug_probe_analyze_core_selector(
-        ctx, args, NMO_PROBE_SELECTOR_DATA_CELL_WRITE);
-}
-
-static nmo_status_t debug_probe_select_data_write_link(
-    nmo_cmd_ctx_t *ctx,
-    nmo_debug_probe_args_t *args)
-{
-    if (ctx == NULL || args == NULL ||
-        strcmp(args->kind, "data-cell-logger") != 0 ||
-        args->write_node_id == 0u ||
-        args->remove_link_id != 0u ||
-        args->from_io_id != 0u ||
-        args->to_io_id != 0u) {
-        return NMO_OK;
-    }
-
-    nmo_object_repository_t *repo = nmo_tool_owner_repository(ctx->document);
-    nmo_object_t *parent_obj = repo != NULL
-        ? nmo_object_repository_find_by_id(repo, args->behavior_id)
-        : NULL;
-    const nmo_behavior_state_t *parent =
-        parent_obj != NULL &&
-                nmo_object_get_class_id(parent_obj) == NMO_CID_BEHAVIOR
-            ? (const nmo_behavior_state_t *)nmo_object_get_state(parent_obj)
-            : NULL;
-    nmo_object_t *writer_obj = repo != NULL
-        ? nmo_object_repository_find_by_id(repo, args->write_node_id)
-        : NULL;
-    const nmo_behavior_state_t *writer =
-        writer_obj != NULL &&
-                nmo_object_get_class_id(writer_obj) == NMO_CID_BEHAVIOR
-            ? (const nmo_behavior_state_t *)nmo_object_get_state(writer_obj)
-            : NULL;
-    if (parent == NULL || writer == NULL) {
-        return NMO_OK;
-    }
-
-    char *candidate_ids = NULL;
-    nmo_object_id_t selected_link_id = 0u;
-    const nmo_behaviorlink_state_t *selected_link = NULL;
-    size_t candidate_count = debug_probe_select_touching_links(
-        repo,
-        parent,
-        writer,
-        DEBUG_PROBE_LINK_TOUCH_ANY,
-        &selected_link_id,
-        &selected_link,
-        &candidate_ids);
-
-    if (candidate_count != 1u || selected_link == NULL) {
-        debug_probe_selector_set_mode_status(
-            args, "explicit_node", "unsafe", "unsafe_probe_insertion");
-        nmo_last_error_setf(
-            NMO_ERR_INVALID_ARGUMENT,
-            NMO_SEVERITY_ERROR,
-            __FILE__,
-            __LINE__,
-            "unsafe_probe_insertion: debug probe automatic data write insertion is unsafe (candidate links: [%s])",
-            candidate_ids != NULL ? candidate_ids : "");
-        free(candidate_ids);
-        return NMO_ERR_INVALID_ARGUMENT;
-    }
-    free(candidate_ids);
-
-    args->remove_link_id = selected_link_id;
-    args->from_io_id = nmo_behaviorlink_in_io_id(selected_link);
-    args->to_io_id = nmo_behaviorlink_out_io_id(selected_link);
-    args->selector_selected_link_id = selected_link_id;
-    if (!args->has_delay && selected_link->activation_delay > 0) {
-        args->delay = (uint32_t)selected_link->activation_delay;
-        args->has_delay = true;
-    }
-    debug_probe_selector_set_mode_status(
-        args, "explicit_node", "selected", NULL);
-    return NMO_OK;
-}
-
-static nmo_status_t debug_probe_select_message_link(
-    nmo_cmd_ctx_t *ctx,
-    nmo_debug_probe_args_t *args)
-{
-    if (ctx == NULL || args == NULL ||
-        strcmp(args->kind, "message-logger") != 0 ||
-        args->message_node_id == 0u ||
-        args->remove_link_id != 0u ||
-        args->from_io_id != 0u ||
-        args->to_io_id != 0u) {
-        return NMO_OK;
-    }
-
-    nmo_object_repository_t *repo = nmo_tool_owner_repository(ctx->document);
-    nmo_object_t *parent_obj = repo != NULL
-        ? nmo_object_repository_find_by_id(repo, args->behavior_id)
-        : NULL;
-    const nmo_behavior_state_t *parent =
-        parent_obj != NULL &&
-                nmo_object_get_class_id(parent_obj) == NMO_CID_BEHAVIOR
-            ? (const nmo_behavior_state_t *)nmo_object_get_state(parent_obj)
-            : NULL;
-    nmo_object_t *message_obj = repo != NULL
-        ? nmo_object_repository_find_by_id(repo, args->message_node_id)
-        : NULL;
-    const nmo_behavior_state_t *message =
-        message_obj != NULL &&
-                nmo_object_get_class_id(message_obj) == NMO_CID_BEHAVIOR
-            ? (const nmo_behavior_state_t *)nmo_object_get_state(message_obj)
-            : NULL;
-    if (parent == NULL || message == NULL) {
-        return NMO_OK;
-    }
-
-    char *candidate_ids = NULL;
-    nmo_object_id_t selected_link_id = 0u;
-    const nmo_behaviorlink_state_t *selected_link = NULL;
-    size_t candidate_count = debug_probe_select_touching_links(
-        repo,
-        parent,
-        message,
-        DEBUG_PROBE_LINK_TOUCH_TO_IO_FIRST,
-        &selected_link_id,
-        &selected_link,
-        &candidate_ids);
-
-    if (candidate_count != 1u || selected_link == NULL) {
-        debug_probe_selector_set_mode_status(
-            args,
-            debug_probe_has_text(args->selector_mode)
-                ? args->selector_mode
-                : "explicit_node",
-            "unsafe",
-            "unsafe_probe_insertion");
-        nmo_last_error_setf(
-            NMO_ERR_INVALID_ARGUMENT,
-            NMO_SEVERITY_ERROR,
-            __FILE__,
-            __LINE__,
-            "debug probe automatic insertion is unsafe (candidate links: [%s])",
-            candidate_ids != NULL ? candidate_ids : "");
-        free(candidate_ids);
-        return NMO_ERR_INVALID_ARGUMENT;
-    }
-    free(candidate_ids);
-
-    args->remove_link_id = selected_link_id;
-    args->from_io_id = nmo_behaviorlink_in_io_id(selected_link);
-    args->to_io_id = nmo_behaviorlink_out_io_id(selected_link);
-    args->selector_selected_link_id = selected_link_id;
-    if (!args->has_delay && selected_link->activation_delay > 0) {
-        args->delay = (uint32_t)selected_link->activation_delay;
-        args->has_delay = true;
-    }
-    debug_probe_selector_set_mode_status(
-        args,
-        debug_probe_has_text(args->selector_mode)
-            ? args->selector_mode
-            : "explicit_node",
-        "selected",
-        NULL);
-    return NMO_OK;
 }
 
 static void debug_probe_replace_report_id(nmo_edit_report_t *report,
@@ -1330,6 +788,16 @@ static nmo_status_t debug_probe_reconcile_saved_link_ids(
     return NMO_OK;
 }
 
+static nmo_edit_handle_ref_t debug_probe_handle_ref(size_t op_index,
+                                                  const char *name)
+{
+    return (nmo_edit_handle_ref_t){
+        .has_ref = true,
+        .operation_index = op_index,
+        .handle_name = name,
+    };
+}
+
 static int debug_probe_mutate(nmo_cmd_ctx_t *ctx,
                               bool dry_run,
                               const char *output_path,
@@ -1352,21 +820,13 @@ static int debug_probe_mutate(nmo_cmd_ctx_t *ctx,
     }
 
     nmo_edit_report_init(&args->report);
+    args->report_ready = true;
     status = debug_probe_infer_removed_link_endpoints(ctx, args);
     if (status == NMO_OK) {
         status = debug_probe_validate_targets(ctx, args, spec);
     }
-    if (status == NMO_OK) {
-        status = debug_probe_analyze_message_selector(ctx, args);
-    }
-    if (status == NMO_OK) {
-        status = debug_probe_analyze_data_cell_selector(ctx, args);
-    }
-    if (status == NMO_OK) {
-        status = debug_probe_select_message_link(ctx, args);
-    }
-    if (status == NMO_OK) {
-        status = debug_probe_select_data_write_link(ctx, args);
+    if (status == NMO_OK && spec->has_selector) {
+        status = debug_probe_analyze_core_selector(ctx, args, spec->selector_kind);
     }
     if (status == NMO_OK && args->remove_link_id != 0u) {
         status = debug_probe_validate_targets(ctx, args, spec);
@@ -1384,8 +844,6 @@ static int debug_probe_mutate(nmo_cmd_ctx_t *ctx,
     }
     if (status == NMO_OK) {
         node_op_index = nmo_edit_plan_count(plan);
-    }
-    if (status == NMO_OK) {
         status = nmo_edit_plan_add_node(
             plan, args->behavior_id, spec->bb_guid, args->name);
     }
@@ -1401,52 +859,30 @@ static int debug_probe_mutate(nmo_cmd_ctx_t *ctx,
         probe_text = data_cell_text;
     }
     if (status == NMO_OK && probe_text != NULL && spec->text_handle != NULL) {
-        nmo_edit_handle_ref_t text_ref = {
-            .has_ref = true,
-            .operation_index = node_op_index,
-            .handle_name = spec->text_handle,
-        };
+        nmo_edit_handle_ref_t text_ref = debug_probe_handle_ref(
+            node_op_index, spec->text_handle);
         status = nmo_edit_plan_add_set_parameter_value(
             plan, 0u, &text_ref, probe_text, NULL);
     }
     if (status == NMO_OK && spec->connects_parameter &&
         args->parameter_id != 0u && spec->text_handle != NULL) {
-        nmo_edit_handle_ref_t text_ref = {
-            .has_ref = true,
-            .operation_index = node_op_index,
-            .handle_name = spec->text_handle,
-        };
+        nmo_edit_handle_ref_t text_ref = debug_probe_handle_ref(
+            node_op_index, spec->text_handle);
         status = nmo_edit_plan_add_connect_parameter(
             plan, args->parameter_id, 0u, &text_ref);
     }
     if (status == NMO_OK && args->from_io_id != 0u) {
-        nmo_edit_handle_ref_t input_ref = {
-            .has_ref = true,
-            .operation_index = node_op_index,
-            .handle_name = spec->input_handle,
-        };
+        nmo_edit_handle_ref_t input_ref = debug_probe_handle_ref(
+            node_op_index, spec->input_handle);
         status = nmo_edit_plan_add_behavior_link(
-            plan,
-            args->behavior_id,
-            args->from_io_id,
-            NULL,
-            0u,
-            &input_ref,
-            args->has_delay ? args->delay : 0u);
+            plan, args->behavior_id, args->from_io_id, NULL, 0u,
+            &input_ref, args->has_delay ? args->delay : 0u);
     }
     if (status == NMO_OK && args->to_io_id != 0u) {
-        nmo_edit_handle_ref_t output_ref = {
-            .has_ref = true,
-            .operation_index = node_op_index,
-            .handle_name = spec->output_handle,
-        };
+        nmo_edit_handle_ref_t output_ref = debug_probe_handle_ref(
+            node_op_index, spec->output_handle);
         status = nmo_edit_plan_add_behavior_link(
-            plan,
-            args->behavior_id,
-            0u,
-            &output_ref,
-            args->to_io_id,
-            NULL,
+            plan, args->behavior_id, 0u, &output_ref, args->to_io_id, NULL,
             (args->from_io_id == 0u && args->has_delay) ? args->delay : 0u);
     }
     if (status == NMO_OK) {
@@ -1464,11 +900,7 @@ static int debug_probe_mutate(nmo_cmd_ctx_t *ctx,
                 (message != NULL && message[0] != '\0')
                     ? message
                     : nmo_error_string(status));
-        nmo_probe_analysis_dispose(&args->selector_analysis);
-        debug_probe_selector_dispose_strings(args);
-        return status == NMO_ERR_INVALID_ARGUMENT || status == NMO_ERR_NOT_FOUND
-            ? NMO_CLI_EXIT_ARG_ERROR
-            : NMO_CLI_EXIT_INTERNAL_ERROR;
+        return nmo_cli_edit_status_to_exit_code(status);
     }
     return NMO_CLI_EXIT_SUCCESS;
 }
@@ -1514,9 +946,6 @@ static int debug_probe_report(nmo_cmd_ctx_t *ctx,
         ok = ok && nmo_cli_record_str(rec, "probe_selector", NULL,
                                       "data_cell_write");
     }
-    if (!args->report.has_probe_selector_analysis) {
-        ok = ok && debug_probe_add_selector_diagnostics(rec, args);
-    }
     ok = ok && nmo_cli_record_raw_fmt(
         rec, "%sInjected %zu debug probe operation(s)\n",
         dry_run ? "[dry-run] " : "", args->report.operation_count);
@@ -1524,127 +953,7 @@ static int debug_probe_report(nmo_cmd_ctx_t *ctx,
         ok = ok && nmo_cli_record_raw_fmt(rec, "Saved to: %s\n", output_path);
     }
 
-    int rc = debug_emit(ctx, rec, ok, "debug.probe", 0);
-    nmo_edit_report_dispose(&args->report);
-    nmo_probe_analysis_dispose(&args->selector_analysis);
-    debug_probe_selector_dispose_strings(args);
-    return rc;
-}
-/* Add `key` as an unsigned integer unless `value` is zero. */
-static bool debug_add_uint_nonzero(nmo_cli_record_t *rec, const char *key,
-                                   uint64_t value)
-{
-    return value == 0u || nmo_cli_record_uint(rec, key, NULL, value);
-}
-
-static bool debug_probe_add_selector_candidate(
-    nmo_cli_record_array_t *candidates,
-    const struct debug_probe_selector_candidate *candidate)
-{
-    nmo_cli_record_t *item = nmo_cli_record_new();
-    bool ok = item != NULL;
-    ok = ok && nmo_cli_record_uint(item, "node_id", NULL, candidate->node_id);
-    ok = ok && nmo_cli_record_uint(item, "parent_id", NULL,
-                                   candidate->parent_id);
-    ok = ok && nmo_cli_record_uint(item, "boundary_behavior_id", NULL,
-                                   candidate->boundary_behavior_id);
-    ok = ok && debug_add_uint_nonzero(item, "link_id", candidate->link_id);
-    ok = ok && debug_add_uint_nonzero(item, "operation_id",
-                                      candidate->operation_id);
-    ok = ok && debug_add_uint_nonzero(item, "from_io_id",
-                                      candidate->from_io_id);
-    ok = ok && debug_add_uint_nonzero(item, "to_io_id", candidate->to_io_id);
-    if (candidate->has_delay) {
-        ok = ok && nmo_cli_record_uint(item, "delay", NULL, candidate->delay);
-    }
-    ok = ok && debug_add_uint_nonzero(item, "source_parameter_id",
-                                      candidate->source_parameter_id);
-    ok = ok && debug_add_uint_nonzero(item, "value_parameter_id",
-                                      candidate->value_parameter_id);
-    ok = ok && debug_add_uint_nonzero(item, "dataarray_id",
-                                      candidate->dataarray_id);
-    if (!nmo_guid_is_null(candidate->column_type_guid)) {
-        ok = ok && nmo_cli_record_guid(item, "column_type_guid", NULL,
-                                       candidate->column_type_guid);
-    }
-    ok = ok && nmo_cli_record_real(item, "confidence", NULL,
-                                   candidate->confidence, NULL);
-    ok = ok && nmo_cli_record_guid(item, "bb_guid", NULL, candidate->bb_guid);
-    ok = ok && nmo_cli_record_str(item, "proto_name", NULL,
-                                  candidate->proto_name);
-    ok = ok && nmo_cli_record_str(item, "role", NULL, candidate->role);
-    if (debug_probe_has_text(candidate->rejection_code)) {
-        ok = ok && nmo_cli_record_str(item, "rejection_code", NULL,
-                                      candidate->rejection_code);
-    }
-    if (!ok) {
-        nmo_cli_record_free(item);
-        return false;
-    }
-    return nmo_cli_record_array_add(candidates, item);
-}
-
-static bool debug_probe_add_safe_insertion(
-    nmo_cli_record_t *diag,
-    const nmo_probe_safe_insertion_t *safe_insertion)
-{
-    nmo_cli_record_t *safe = nmo_cli_record_object(diag, "safe_insertion");
-    bool ok = safe != NULL;
-    ok = ok && nmo_cli_record_bool(safe, "selected", NULL, true);
-    ok = ok && debug_add_uint_nonzero(safe, "selected_node_id",
-                                      safe_insertion->selected_node_id);
-    ok = ok && debug_add_uint_nonzero(safe, "selected_link_id",
-                                      safe_insertion->selected_link_id);
-    ok = ok && debug_add_uint_nonzero(safe, "selected_operation_id",
-                                      safe_insertion->selected_operation_id);
-    ok = ok && debug_add_uint_nonzero(safe, "remove_link_id",
-                                      safe_insertion->remove_link_id);
-    ok = ok && debug_add_uint_nonzero(safe, "insert_from_io_id",
-                                      safe_insertion->insert_from_io_id);
-    ok = ok && debug_add_uint_nonzero(safe, "insert_to_io_id",
-                                      safe_insertion->insert_to_io_id);
-    if (safe_insertion->has_preserved_delay) {
-        ok = ok && nmo_cli_record_uint(safe, "preserved_delay", NULL,
-                                       safe_insertion->preserved_delay);
-    }
-    return ok;
-}
-
-/* JSON-only "probe_selector_diagnostics", when a selector mode was recorded. */
-static bool debug_probe_add_selector_diagnostics(
-    nmo_cli_record_t *rec,
-    const nmo_debug_probe_args_t *args)
-{
-    if (!debug_probe_has_text(args->selector_mode)) {
-        return true;
-    }
-    nmo_cli_record_t *diag =
-        nmo_cli_record_object(rec, "probe_selector_diagnostics");
-    bool ok = diag != NULL;
-    ok = ok && nmo_cli_record_str(diag, "mode", NULL, args->selector_mode);
-    ok = ok && nmo_cli_record_str(diag, "status", NULL, args->selector_status);
-    nmo_cli_record_array_t *candidates =
-        ok ? nmo_cli_record_array(diag, "candidates", NULL) : NULL;
-    ok = candidates != NULL;
-    for (size_t i = 0; ok && i < args->selector_candidate_count; ++i) {
-        ok = debug_probe_add_selector_candidate(
-            candidates, &args->selector_candidates[i]);
-    }
-    ok = ok && debug_add_uint_nonzero(diag, "selected_node_id",
-                                      args->selector_selected_node_id);
-    ok = ok && debug_add_uint_nonzero(diag, "selected_link_id",
-                                      args->selector_selected_link_id);
-    ok = ok && debug_add_uint_nonzero(diag, "selected_operation_id",
-                                      args->selector_selected_operation_id);
-    if (debug_probe_has_text(args->selector_rejection_code)) {
-        ok = ok && nmo_cli_record_str(diag, "rejection_code", NULL,
-                                      args->selector_rejection_code);
-    }
-    if (args->selector_safe_insertion.selected) {
-        ok = ok && debug_probe_add_safe_insertion(
-            diag, &args->selector_safe_insertion);
-    }
-    return ok;
+    return nmo_cmd_ctx_emit_checked_record(ctx, rec, ok, "debug.probe", 0, ctx->colorize);
 }
 static bool debug_add_load_phase_stats(nmo_cli_record_t *rec,
                                        const nmo_load_perf_stats_t *stats)
@@ -1691,42 +1000,40 @@ static bool debug_add_load_phase_stats(nmo_cli_record_t *rec,
     return ok;
 }
 
+typedef struct debug_load_profile_entry {
+    const char *arg;
+    const char *canonical;
+    nmo_load_profile_t profile;
+} debug_load_profile_entry_t;
+
+static const debug_load_profile_entry_t s_debug_load_profiles[] = {
+    {"full",        "full",        NMO_LOAD_PROFILE_FULL},
+    {"metadata",    "metadata",    NMO_LOAD_PROFILE_METADATA},
+    {"header",      "header-only", NMO_LOAD_PROFILE_HEADER_ONLY},
+    {"header-only", "header-only", NMO_LOAD_PROFILE_HEADER_ONLY},
+    {"objects",     "objects",     NMO_LOAD_PROFILE_OBJECTS},
+};
+
 static bool debug_load_profile_from_arg(const char *arg, nmo_load_profile_t *out_profile) {
     if (arg == NULL || out_profile == NULL) {
         return false;
     }
-    if (strcmp(arg, "full") == 0) {
-        *out_profile = NMO_LOAD_PROFILE_FULL;
-        return true;
-    }
-    if (strcmp(arg, "metadata") == 0) {
-        *out_profile = NMO_LOAD_PROFILE_METADATA;
-        return true;
-    }
-    if (strcmp(arg, "header") == 0 || strcmp(arg, "header-only") == 0) {
-        *out_profile = NMO_LOAD_PROFILE_HEADER_ONLY;
-        return true;
-    }
-    if (strcmp(arg, "objects") == 0) {
-        *out_profile = NMO_LOAD_PROFILE_OBJECTS;
-        return true;
+    for (size_t i = 0; i < sizeof(s_debug_load_profiles) / sizeof(s_debug_load_profiles[0]); ++i) {
+        if (strcmp(arg, s_debug_load_profiles[i].arg) == 0) {
+            *out_profile = s_debug_load_profiles[i].profile;
+            return true;
+        }
     }
     return false;
 }
 
 static const char *debug_load_profile_name(nmo_load_profile_t profile) {
-    switch (profile) {
-        case NMO_LOAD_PROFILE_FULL:
-            return "full";
-        case NMO_LOAD_PROFILE_METADATA:
-            return "metadata";
-        case NMO_LOAD_PROFILE_HEADER_ONLY:
-            return "header-only";
-        case NMO_LOAD_PROFILE_OBJECTS:
-            return "objects";
-        default:
-            return "unknown";
+    for (size_t i = 0; i < sizeof(s_debug_load_profiles) / sizeof(s_debug_load_profiles[0]); ++i) {
+        if (s_debug_load_profiles[i].profile == profile) {
+            return s_debug_load_profiles[i].canonical;
+        }
     }
+    return "unknown";
 }
 
 static int debug_parse_load_profile(nmo_cmd_ctx_t *c, int argc, char **argv,
@@ -1902,10 +1209,9 @@ static int debug_export_object(size_t index, nmo_object_t *obj,
  * debug load-phases
  * ============================================================================ */
 
-static int debug_load_phases_run_in_ctx(nmo_cmd_ctx_t *c,
-                                        nmo_load_profile_t profile,
-                                        const nmo_load_perf_stats_t *phase_stats,
-                                        bool close_ctx)
+static int debug_load_phases_run(nmo_cmd_ctx_t *c,
+                                 nmo_load_profile_t profile,
+                                 const nmo_load_perf_stats_t *phase_stats)
 {
     nmo_load_perf_stats_t empty_phase_stats;
     if (!phase_stats) {
@@ -1970,8 +1276,8 @@ static int debug_load_phases_run_in_ctx(nmo_cmd_ctx_t *c,
     }
     ok = ok && debug_add_load_phase_stats(rec, phase_stats);
 
-    int rc = debug_emit(c, rec, ok, "debug.load-phases", 16);
-    return close_ctx ? nmo_cmd_ctx_done(c, rc) : rc;
+    return nmo_cmd_ctx_emit_checked_record(
+        c, rec, ok, "debug.load-phases", 16, c->colorize);
 }
 
 int nmo_cmd_debug_load_phases(int argc, char **argv, const nmo_cli_global_opts_t *global) {
@@ -1994,28 +1300,31 @@ int nmo_cmd_debug_load_phases(int argc, char **argv, const nmo_cli_global_opts_t
 
     c.load_options = &load_opts;
     rc = nmo_cmd_ctx_open(&c);
-    if (rc) return nmo_cmd_ctx_done(&c, rc);
-    return debug_load_phases_run_in_ctx(&c, profile, &phase_stats, true);
+    if (rc == NMO_CLI_EXIT_SUCCESS) {
+        rc = debug_load_phases_run(&c, profile, &phase_stats);
+    }
+    return nmo_cmd_ctx_done(&c, rc);
 }
 
-static int nmo_cmd_debug_load_phases_in_session(nmo_cmd_ctx_t *ctx, int argc, char **argv)
+static int debug_run_cli_no_args(int argc, char **argv,
+                                 const nmo_cli_global_opts_t *global,
+                                 const char *usage,
+                                 int (*run_fn)(nmo_cmd_ctx_t *))
 {
-    if (!ctx) {
-        return NMO_CLI_EXIT_ARG_ERROR;
+    nmo_cmd_ctx_t c;
+    nmo_cmd_ctx_begin(&c, global);
+    int rc = nmo_cmd_ctx_open_without_args(&c, argc, argv, usage);
+    if (rc == NMO_CLI_EXIT_SUCCESS) {
+        rc = run_fn(&c);
     }
-    nmo_load_profile_t profile;
-    int rc = debug_parse_load_profile(ctx, argc, argv, &profile);
-    if (rc != NMO_CLI_EXIT_SUCCESS) {
-        return rc;
-    }
-    return debug_load_phases_run_in_ctx(ctx, profile, NULL, false);
+    return nmo_cmd_ctx_done(&c, rc);
 }
 
 /* ============================================================================
  * debug chunks - Iterate objects to list chunk debug info
  * ============================================================================ */
 
-static int debug_chunks_run_in_ctx(nmo_cmd_ctx_t *c, bool close_ctx)
+static int debug_chunks_run(nmo_cmd_ctx_t *c)
 {
     static const nmo_cli_table_col_t columns[] = {
         {"ObjectID", NMO_CLI_ALIGN_RIGHT, 5, 0},
@@ -2031,50 +1340,35 @@ static int debug_chunks_run_in_ctx(nmo_cmd_ctx_t *c, bool close_ctx)
     int rc = nmo_core_object_query_run(c, NULL, debug_chunks_object,
                                        &items, &result);
     if (rc != NMO_CLI_EXIT_SUCCESS) {
-        (void)nmo_core_record_list_to_array(&items, NULL, NULL, NULL, 0);
+        nmo_core_record_list_free(&items);
         fprintf(stderr, "Error: Failed to query objects\n");
-        return close_ctx ? nmo_cmd_ctx_done(c, NMO_CLI_EXIT_INTERNAL_ERROR)
-                         : NMO_CLI_EXIT_INTERNAL_ERROR;
+        return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
 
     size_t chunk_count = items.count;
     nmo_cli_record_t *rec = nmo_cli_record_new();
-    bool ok = rec != NULL;
-    ok = ok && nmo_cli_record_title(rec, "Chunk Debug Info");
-    ok = ok && nmo_cli_record_uint(rec, "object_count", NULL, result.matched);
-    ok = ok && nmo_cli_record_uint(rec, "chunk_count", NULL, chunk_count);
-    ok = ok && nmo_cli_record_raw_fmt(rec, "Chunks: %zu (from %zu objects)\n\n",
-                                      chunk_count, result.matched);
+    bool ok = rec != NULL &&
+              nmo_cli_record_title(rec, "Chunk Debug Info") &&
+              nmo_cli_record_uint(rec, "object_count", NULL, result.matched) &&
+              nmo_cli_record_uint(rec, "chunk_count", NULL, chunk_count) &&
+              nmo_cli_record_raw_fmt(rec, "Chunks: %zu (from %zu objects)\n\n",
+                                     chunk_count, result.matched);
     ok = nmo_core_record_list_to_array(&items, ok ? rec : NULL, "chunks", columns,
-                                  sizeof(columns) / sizeof(columns[0]));
-
-    rc = debug_emit(c, rec, ok, "debug.chunks", 0);
-    return close_ctx ? nmo_cmd_ctx_done(c, rc) : rc;
+                                       sizeof(columns) / sizeof(columns[0]));
+    return nmo_cmd_ctx_emit_checked_record(
+        c, rec, ok, "debug.chunks", 0, c->colorize);
 }
 
 int nmo_cmd_debug_chunks(int argc, char **argv, const nmo_cli_global_opts_t *global) {
-    nmo_cmd_ctx_t c;
-    nmo_cmd_ctx_begin(&c, global);
-    int rc = nmo_cmd_ctx_open_without_args(&c, argc, argv, "nmo debug chunks <file>");
-    if (rc) return nmo_cmd_ctx_done(&c, rc);
-    return debug_chunks_run_in_ctx(&c, true);
-}
-
-static int nmo_cmd_debug_chunks_in_session(nmo_cmd_ctx_t *ctx, int argc, char **argv)
-{
-    (void)argc;
-    (void)argv;
-    if (!ctx) {
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-    return debug_chunks_run_in_ctx(ctx, false);
+    return debug_run_cli_no_args(argc, argv, global,
+                                 "nmo debug chunks <file>", debug_chunks_run);
 }
 
 /* ============================================================================
  * debug objects
  * ============================================================================ */
 
-static int debug_objects_run_in_ctx(nmo_cmd_ctx_t *c, bool close_ctx)
+static int debug_objects_run(nmo_cmd_ctx_t *c)
 {
     static const nmo_cli_table_col_t columns[] = {
         {"Idx", NMO_CLI_ALIGN_RIGHT, 4, 0},
@@ -2090,40 +1384,25 @@ static int debug_objects_run_in_ctx(nmo_cmd_ctx_t *c, bool close_ctx)
     int rc = nmo_core_object_query_run(c, NULL, debug_objects_object,
                                        &items, &result);
     if (rc != NMO_CLI_EXIT_SUCCESS) {
-        (void)nmo_core_record_list_to_array(&items, NULL, NULL, NULL, 0);
+        nmo_core_record_list_free(&items);
         fprintf(stderr, "Error: Failed to query objects\n");
-        return close_ctx ? nmo_cmd_ctx_done(c, NMO_CLI_EXIT_INTERNAL_ERROR)
-                         : NMO_CLI_EXIT_INTERNAL_ERROR;
+        return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
 
     nmo_cli_record_t *rec = nmo_cli_record_new();
-    bool ok = rec != NULL;
-    ok = ok && nmo_cli_record_title(rec, "Object Debug Info");
-    ok = ok && nmo_cli_record_uint(rec, "object_count", NULL, result.matched);
-    ok = ok && nmo_cli_record_raw_fmt(rec, "Objects: %zu\n\n", result.matched);
+    bool ok = rec != NULL &&
+              nmo_cli_record_title(rec, "Object Debug Info") &&
+              nmo_cli_record_uint(rec, "object_count", NULL, result.matched) &&
+              nmo_cli_record_raw_fmt(rec, "Objects: %zu\n\n", result.matched);
     ok = nmo_core_record_list_to_array(&items, ok ? rec : NULL, "objects", columns,
-                                  sizeof(columns) / sizeof(columns[0]));
-
-    rc = debug_emit(c, rec, ok, "debug.objects", 0);
-    return close_ctx ? nmo_cmd_ctx_done(c, rc) : rc;
+                                       sizeof(columns) / sizeof(columns[0]));
+    return nmo_cmd_ctx_emit_checked_record(
+        c, rec, ok, "debug.objects", 0, c->colorize);
 }
 
 int nmo_cmd_debug_objects(int argc, char **argv, const nmo_cli_global_opts_t *global) {
-    nmo_cmd_ctx_t c;
-    nmo_cmd_ctx_begin(&c, global);
-    int rc = nmo_cmd_ctx_open_without_args(&c, argc, argv, "nmo debug objects <file>");
-    if (rc) return nmo_cmd_ctx_done(&c, rc);
-    return debug_objects_run_in_ctx(&c, true);
-}
-
-static int nmo_cmd_debug_objects_in_session(nmo_cmd_ctx_t *ctx, int argc, char **argv)
-{
-    (void)argc;
-    (void)argv;
-    if (!ctx) {
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-    return debug_objects_run_in_ctx(ctx, false);
+    return debug_run_cli_no_args(argc, argv, global,
+                                 "nmo debug objects <file>", debug_objects_run);
 }
 
 /* ============================================================================
@@ -2149,10 +1428,7 @@ static int debug_export_parse(nmo_cmd_ctx_t *c, int argc, char **argv,
     return NMO_CLI_EXIT_SUCCESS;
 }
 
-static int debug_export_run_in_ctx(nmo_cmd_ctx_t *c,
-                                   bool include_data,
-                                   size_t max_bytes,
-                                   bool close_ctx)
+static int debug_export_run(nmo_cmd_ctx_t *c, bool include_data, size_t max_bytes)
 {
     nmo_debug_export_data_t export_data = {
         .include_data = include_data,
@@ -2162,32 +1438,31 @@ static int debug_export_run_in_ctx(nmo_cmd_ctx_t *c,
     int rc = nmo_core_object_query_run(c, NULL, debug_export_object,
                                        &export_data, &result);
     if (rc != NMO_CLI_EXIT_SUCCESS) {
-        (void)nmo_core_record_list_to_array(&export_data.items, NULL, NULL, NULL, 0);
+        nmo_core_record_list_free(&export_data.items);
         fprintf(stderr, "Error: Failed to query objects\n");
-        return close_ctx ? nmo_cmd_ctx_done(c, NMO_CLI_EXIT_INTERNAL_ERROR)
-                         : NMO_CLI_EXIT_INTERNAL_ERROR;
+        return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
 
     nmo_cli_record_t *rec = nmo_cli_record_new();
-    bool ok = rec != NULL;
-    ok = ok && nmo_cli_record_str(rec, "file", NULL, c->file_path);
-    ok = ok && nmo_cli_record_bool(rec, "include_data", NULL, include_data);
-    ok = ok && nmo_cli_record_uint(rec, "max_bytes", NULL, max_bytes);
-    ok = ok && nmo_cli_record_uint(rec, "object_count", NULL, result.matched);
+    bool ok = rec != NULL &&
+              nmo_cli_record_str(rec, "file", NULL, c->file_path) &&
+              nmo_cli_record_bool(rec, "include_data", NULL, include_data) &&
+              nmo_cli_record_uint(rec, "max_bytes", NULL, max_bytes) &&
+              nmo_cli_record_uint(rec, "object_count", NULL, result.matched);
     ok = nmo_core_record_list_to_array(&export_data.items, ok ? rec : NULL,
-                                  "objects", NULL, 0);
+                                       "objects", NULL, 0);
 
     /* The snapshot is JSON in every output format. */
     nmo_cmd_ctx_t json_ctx = *c;
     json_ctx.is_json = true;
-    rc = debug_emit(&json_ctx, rec, ok, "debug.export", 0);
+    rc = nmo_cmd_ctx_emit_checked_record(
+        &json_ctx, rec, ok, "debug.export", 0, json_ctx.colorize);
 
     if (rc == NMO_CLI_EXIT_SUCCESS && !c->is_json && c->global &&
         c->global->output_path) {
         fprintf(stdout, "Exported %zu objects to %s\n", result.matched, c->global->output_path);
     }
-
-    return close_ctx ? nmo_cmd_ctx_done(c, rc) : rc;
+    return rc;
 }
 
 int nmo_cmd_debug_export(int argc, char **argv, const nmo_cli_global_opts_t *global) {
@@ -2201,8 +1476,10 @@ int nmo_cmd_debug_export(int argc, char **argv, const nmo_cli_global_opts_t *glo
     }
 
     rc = nmo_cmd_ctx_open(&c);
-    if (rc) return nmo_cmd_ctx_done(&c, rc);
-    return debug_export_run_in_ctx(&c, include_data, max_bytes, true);
+    if (rc == NMO_CLI_EXIT_SUCCESS) {
+        rc = debug_export_run(&c, include_data, max_bytes);
+    }
+    return nmo_cmd_ctx_done(&c, rc);
 }
 
 int nmo_cmd_debug_probe(int argc,
@@ -2223,31 +1500,15 @@ int nmo_cmd_debug_probe(int argc,
     const nmo_cli_write_spec_t spec = {
         .command_name = "debug.probe",
         .output_required_unless_dry_run = true,
-        .should_save = NULL,
     };
-    return nmo_cli_run_write_command(
-        input_path,
-        output_path,
-        dry_run,
-        &local_global,
-        &spec,
-        debug_probe_mutate,
-        debug_probe_report,
-        &args);
-}
-
-static int nmo_cmd_debug_export_in_session(nmo_cmd_ctx_t *ctx, int argc, char **argv)
-{
-    if (!ctx) {
-        return NMO_CLI_EXIT_ARG_ERROR;
+    rc = nmo_cli_run_write_command(
+        input_path, output_path, dry_run, &local_global, &spec,
+        debug_probe_mutate, debug_probe_report, &args);
+    if (args.report_ready) {
+        nmo_edit_report_dispose(&args.report);
     }
-    bool include_data = false;
-    size_t max_bytes = 4096;
-    int rc = debug_export_parse(ctx, argc, argv, &include_data, &max_bytes);
-    if (rc != NMO_CLI_EXIT_SUCCESS) {
-        return rc;
-    }
-    return debug_export_run_in_ctx(ctx, include_data, max_bytes, false);
+    nmo_probe_analysis_dispose(&args.selector_analysis);
+    return rc;
 }
 
 int nmo_cmd_debug_in_session(nmo_cmd_ctx_t *ctx, int argc, char **argv)
@@ -2258,16 +1519,25 @@ int nmo_cmd_debug_in_session(nmo_cmd_ctx_t *ctx, int argc, char **argv)
     }
 
     if (strcmp(argv[0], "load-phases") == 0 || strcmp(argv[0], "lp") == 0) {
-        return nmo_cmd_debug_load_phases_in_session(ctx, argc, argv);
+        nmo_load_profile_t profile;
+        int rc = debug_parse_load_profile(ctx, argc, argv, &profile);
+        return rc == NMO_CLI_EXIT_SUCCESS
+            ? debug_load_phases_run(ctx, profile, NULL)
+            : rc;
     }
     if (strcmp(argv[0], "chunks") == 0 || strcmp(argv[0], "ch") == 0) {
-        return nmo_cmd_debug_chunks_in_session(ctx, argc, argv);
+        return debug_chunks_run(ctx);
     }
     if (strcmp(argv[0], "objects") == 0 || strcmp(argv[0], "obj") == 0) {
-        return nmo_cmd_debug_objects_in_session(ctx, argc, argv);
+        return debug_objects_run(ctx);
     }
     if (strcmp(argv[0], "export") == 0 || strcmp(argv[0], "x") == 0) {
-        return nmo_cmd_debug_export_in_session(ctx, argc, argv);
+        bool include_data = false;
+        size_t max_bytes = 4096;
+        int rc = debug_export_parse(ctx, argc, argv, &include_data, &max_bytes);
+        return rc == NMO_CLI_EXIT_SUCCESS
+            ? debug_export_run(ctx, include_data, max_bytes)
+            : rc;
     }
 
     fprintf(stderr, "Unsupported debug read action in session: %s\n", argv[0]);

@@ -243,6 +243,29 @@ int nmo_core_object_query_first(const nmo_cmd_ctx_t *c,
  */
 int nmo_core_object_count(const nmo_cmd_ctx_t *c, size_t *out_count);
 
+typedef struct nmo_core_object_vec {
+    nmo_object_t **objects;
+    size_t count;
+    size_t capacity;
+    bool out_of_memory;
+} nmo_core_object_vec_t;
+
+void nmo_core_object_vec_free(nmo_core_object_vec_t *vec);
+
+int nmo_core_object_query_collect(const nmo_cmd_ctx_t *c,
+                                  const nmo_object_query_t *query,
+                                  nmo_core_object_vec_t *out_vec,
+                                  nmo_core_iter_result_t *out_result);
+
+nmo_object_id_t *nmo_core_object_vec_extract_ids(
+    const nmo_core_object_vec_t *vec,
+    size_t *out_count);
+
+int nmo_core_object_query_collect_ids(const nmo_cmd_ctx_t *c,
+                                      const nmo_object_query_t *query,
+                                      nmo_object_id_t **out_ids,
+                                      size_t *out_count);
+
 typedef struct nmo_core_record_list {
     nmo_cli_record_t **items;
     size_t count;
@@ -276,6 +299,10 @@ typedef struct nmo_core_object_list_spec {
     void *user_data;
 } nmo_core_object_list_spec_t;
 
+int nmo_core_build_object_list_record(nmo_cmd_ctx_t *c,
+                                      const nmo_object_query_t *query,
+                                      const nmo_core_object_list_spec_t *spec,
+                                      nmo_cli_record_t **out_rec);
 int nmo_core_run_object_list(nmo_cmd_ctx_t *c,
                              const nmo_object_query_t *query,
                              const nmo_core_object_list_spec_t *spec);

@@ -13,7 +13,6 @@
 #include "../nmo_opt.h"
 
 #include "behavior/nmo_behavior_analyze.h"
-#include "behavior/nmo_behavior_analyze.h"
 #include "edit/nmo_behavior_edit.h"
 #include "edit/nmo_edit_plan.h"
 #include "core/nmo_error.h"
@@ -36,7 +35,6 @@ static bool parse_graph_boundary_args(nmo_cmd_ctx_t *c,
                                       char **argv,
                                       bool expect_file_operand,
                                       nmo_core_object_selector_t *out_selector,
-                                      const char **out_file,
                                       uint32_t *out_depth) {
     static const nmo_opt_def_t opts[] = {
         NMO_OPT_DEF_DEPTH,
@@ -54,7 +52,6 @@ static bool parse_graph_boundary_args(nmo_cmd_ctx_t *c,
 
     bool has_selector_opt = vals[OPT_ID].present || vals[OPT_NAME].present;
     const char *positional_id = NULL;
-    const char *file_path = NULL;
 
     if (expect_file_operand) {
         if ((has_selector_opt && result.pos_count < 1) ||
@@ -62,7 +59,6 @@ static bool parse_graph_boundary_args(nmo_cmd_ctx_t *c,
             return false;
         }
         positional_id = has_selector_opt ? NULL : result.pos_args[0];
-        file_path = result.pos_args[result.pos_count - 1];
     } else if (has_selector_opt) {
         if (result.pos_count != 0) {
             return false;
@@ -84,9 +80,6 @@ static bool parse_graph_boundary_args(nmo_cmd_ctx_t *c,
             .selector_label = "Behavior",
             .type_label = "CKBehavior",
         };
-    }
-    if (out_file) {
-        *out_file = file_path;
     }
     if (out_depth) {
         *out_depth = nmo_opt_uint_or(&vals[OPT_DEPTH], UINT32_MAX);
@@ -232,22 +225,6 @@ static bool add_edit_report(nmo_cli_record_t *rec,
     return nmo_cli_record_json(rec, edit_report_json, report);
 }
 
-/*
- * Emit a record built by this file. The text side is written with raw lines,
- * matching the plain fprintf output these commands have always produced. An
- * incomplete record (`ok` false) is an internal error.
- */
-static int emit_record(nmo_cmd_ctx_t *ctx,
-                       nmo_cli_record_t *rec,
-                       bool ok,
-                       const char *cmd_name) {
-    if (!ok) {
-        nmo_cli_record_free(rec);
-        rec = NULL;
-    }
-    return nmo_cmd_ctx_emit_record(ctx, rec, cmd_name, 0, false);
-}
-
 static int graph_boundary_emit(nmo_cmd_ctx_t *ctx,
                                const nmo_behavior_boundary_t *boundary) {
     nmo_cli_record_t *rec = nmo_cli_record_new();
@@ -273,21 +250,20 @@ static int graph_boundary_emit(nmo_cmd_ctx_t *ctx,
         boundary->control_out_count,
         boundary->parameter_in_count,
         boundary->parameter_out_count);
-    return emit_record(ctx, rec, ok, "behavior.graph-boundary");
+    return nmo_cmd_ctx_emit_checked_record(
+        ctx, rec, ok, "behavior.graph-boundary", 0, false);
 }
 
-static int graph_boundary_run(nmo_cmd_ctx_t *ctx,
+static int graph_boundary_run(nmo_cmd_ctx_t *c,
                               const nmo_core_object_selector_t *selector,
                               uint32_t depth,
-                              bool close_ctx,
                               const char *usage) {
-    nmo_cmd_ctx_t c = *ctx;
     nmo_object_t *behavior = NULL;
     nmo_object_id_t behavior_id = 0;
     nmo_behavior_boundary_t boundary = {0};
     int exit_code = NMO_CLI_EXIT_SUCCESS;
 
-    int rc = nmo_core_resolve_one_object(&c, selector,
+    int rc = nmo_core_resolve_one_object(c, selector,
                                          &behavior, &behavior_id);
     (void)behavior;
     if (rc != NMO_CLI_EXIT_SUCCESS) {
@@ -296,74 +272,53 @@ static int graph_boundary_run(nmo_cmd_ctx_t *ctx,
         goto cleanup;
     }
 
-    if (!nmo_behavior_boundary_build(c.document,
+    if (!nmo_behavior_boundary_build(c->document,
                                      behavior_id, depth, &boundary)) {
         const char *detail = nmo_last_error_message();
         nmo_error_code_t code = nmo_last_error_code();
-        if (detail[0] != '\0') {
-            fprintf(stderr, "Error: %s\n", detail);
-        } else {
-            fprintf(stderr, "Error: Failed to build behavior boundary\n");
-        }
-        exit_code = (code == NMO_ERR_INVALID_ARGUMENT ||
-                     code == NMO_ERR_NOT_FOUND)
-            ? NMO_CLI_EXIT_ARG_ERROR
-            : NMO_CLI_EXIT_INTERNAL_ERROR;
+        fprintf(stderr, "Error: %s\n",
+                detail[0] != '\0' ? detail : "Failed to build behavior boundary");
+        exit_code = nmo_cli_edit_status_to_exit_code(code);
         goto cleanup;
     }
 
-    exit_code = graph_boundary_emit(&c, &boundary);
+    exit_code = graph_boundary_emit(c, &boundary);
 
 cleanup:
     nmo_behavior_boundary_free(&boundary);
-    return close_ctx ? nmo_cmd_ctx_done(&c, exit_code) : exit_code;
+    return exit_code;
+}
+
+static int graph_boundary_exec(nmo_cmd_ctx_t *c, int argc, char **argv,
+                               bool expect_file, const char *usage) {
+    nmo_core_object_selector_t selector = {0};
+    uint32_t depth = UINT32_MAX;
+    if (!parse_graph_boundary_args(c, argc, argv, expect_file, &selector, &depth)) {
+        fprintf(stderr, "Error: Missing or invalid arguments\n");
+        fprintf(stderr, "Usage: %s\n", usage);
+        return NMO_CLI_EXIT_ARG_ERROR;
+    }
+    int rc = nmo_cmd_ctx_open(c);
+    return rc ? rc : graph_boundary_run(c, &selector, depth, usage);
 }
 
 int nmo_cmd_behavior_graph_boundary(int argc,
                                     char **argv,
                                     const nmo_cli_global_opts_t *global) {
-    nmo_core_object_selector_t selector = {0};
-    const char *file_path = NULL;
-    uint32_t depth = UINT32_MAX;
-    const char *usage =
-        "nmo behavior graph-boundary [--depth N] [--id <id> | --name <name> | <id>] <file>";
-
     nmo_cmd_ctx_t c;
     nmo_cmd_ctx_begin(&c, global);
-    if (!parse_graph_boundary_args(&c, argc, argv, true, &selector,
-                                   &file_path, &depth)) {
-        fprintf(stderr, "Error: Missing or invalid arguments\n");
-        fprintf(stderr, "Usage: %s\n", usage);
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-    (void)file_path;
-
-    int rc = nmo_cmd_ctx_open(&c);
-    if (rc) {
-        return nmo_cmd_ctx_done(&c, rc);
-    }
-
-    return graph_boundary_run(&c, &selector, depth, true, usage);
+    int rc = graph_boundary_exec(
+        &c, argc, argv, true,
+        "nmo behavior graph-boundary [--depth N] [--id <id> | --name <name> | <id>] <file>");
+    return nmo_cmd_ctx_done(&c, rc);
 }
 
 int nmo_cmd_behavior_graph_boundary_in_session(nmo_cmd_ctx_t *ctx,
                                                int argc,
                                                char **argv) {
-    nmo_core_object_selector_t selector = {0};
-    const char *file_path = NULL;
-    uint32_t depth = UINT32_MAX;
-    const char *usage =
-        "behavior graph-boundary [--depth N] [--id <id> | --name <name> | <id>]";
-
-    if (!parse_graph_boundary_args(ctx, argc, argv, false, &selector,
-                                   &file_path, &depth)) {
-        fprintf(stderr, "Error: Missing or invalid arguments\n");
-        fprintf(stderr, "Usage: %s\n", usage);
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-    (void)file_path;
-
-    return graph_boundary_run(ctx, &selector, depth, false, usage);
+    return graph_boundary_exec(
+        ctx, argc, argv, false,
+        "behavior graph-boundary [--depth N] [--id <id> | --name <name> | <id>]");
 }
 
 typedef struct fold_candidates_args {
@@ -610,17 +565,23 @@ static bool fold_group_list_push_owned(fold_candidate_group_list_t *list,
     return true;
 }
 
-static bool fold_candidate_contains_id(const nmo_behavior_boundary_t *boundary,
-                                       nmo_object_id_t id) {
-    if (!boundary || id == 0) {
-        return false;
-    }
-    for (size_t i = 0; i < boundary->internal_node_count; ++i) {
-        if (boundary->internal_nodes[i] == id) {
-            return true;
-        }
-    }
-    return false;
+static bool fold_group_list_push_borrowed(fold_candidate_group_list_t *list,
+                                          nmo_cmd_ctx_t *ctx,
+                                          const char *kind,
+                                          nmo_object_id_t root_id,
+                                          const nmo_behavior_state_t *root_state,
+                                          const nmo_object_id_t *roots,
+                                          const nmo_behavior_boundary_t *boundary) {
+    fold_candidate_group_t group = {
+        .kind = kind,
+        .document = ctx->document,
+        .root_id = root_id,
+        .root_state = root_state,
+        .roots = roots,
+        .root_count = 1u,
+        .boundary = boundary,
+    };
+    return fold_group_list_push(list, &group);
 }
 
 static bool fold_id_in_list(const nmo_object_id_t *ids,
@@ -637,22 +598,15 @@ static bool fold_id_in_list(const nmo_object_id_t *ids,
     return false;
 }
 
-static size_t fold_candidate_find_child_index(const fold_candidate_child_t *children,
-                                              size_t child_count,
-                                              nmo_object_id_t id) {
+static size_t fold_candidate_find_index(const fold_candidate_child_t *children,
+                                        size_t child_count,
+                                        nmo_object_id_t id,
+                                        bool match_boundary) {
     for (size_t i = 0; children && i < child_count; ++i) {
-        if (fold_candidate_contains_id(&children[i].boundary, id)) {
-            return i;
-        }
-    }
-    return SIZE_MAX;
-}
-
-static size_t fold_candidate_find_root_index(const fold_candidate_child_t *children,
-                                             size_t child_count,
-                                             nmo_object_id_t id) {
-    for (size_t i = 0; children && i < child_count; ++i) {
-        if (children[i].root_id == id) {
+        if (match_boundary
+                ? fold_id_in_list(children[i].boundary.internal_nodes,
+                                  children[i].boundary.internal_node_count, id)
+                : children[i].root_id == id) {
             return i;
         }
     }
@@ -686,10 +640,8 @@ static bool fold_component_append_unique_id(nmo_object_id_t **ids,
     if (!ids || !count || id == 0) {
         return false;
     }
-    for (size_t i = 0; i < *count; ++i) {
-        if ((*ids)[i] == id) {
-            return true;
-        }
+    if (fold_id_in_list(*ids, *count, id)) {
+        return true;
     }
     nmo_object_id_t *next = (nmo_object_id_t *)realloc(
         *ids, (*count + 1u) * sizeof(**ids));
@@ -728,6 +680,43 @@ static bool fold_behavior_is_control_router_bridge(
            (state->flags & passthrough_flags) == passthrough_flags;
 }
 
+static bool fold_resolve_link_children(nmo_object_repository_t *repo,
+                                       const nmo_behavior_index_t *index,
+                                       nmo_object_id_t link_id,
+                                       const fold_candidate_child_t *children,
+                                       size_t child_count,
+                                       bool match_boundary,
+                                       size_t *out_from,
+                                       size_t *out_to) {
+    if (link_id == 0 || !index) {
+        return false;
+    }
+    nmo_object_t *link_obj = repo ? nmo_object_repository_find_by_id(repo, link_id) : NULL;
+    const nmo_behaviorlink_state_t *link_state =
+        link_obj && nmo_object_get_class_id(link_obj) == NMO_CID_BEHAVIORLINK
+            ? (const nmo_behaviorlink_state_t *)nmo_object_get_state(link_obj)
+            : NULL;
+    if (!link_state) {
+        return false;
+    }
+    const nmo_port_owner_t *src =
+        nmo_behavior_index_find(index, nmo_behaviorlink_in_io_id(link_state));
+    const nmo_port_owner_t *dst =
+        nmo_behavior_index_find(index, nmo_behaviorlink_out_io_id(link_state));
+    size_t from_index = src
+        ? fold_candidate_find_index(children, child_count, src->owner_id, match_boundary)
+        : SIZE_MAX;
+    size_t to_index = dst
+        ? fold_candidate_find_index(children, child_count, dst->owner_id, match_boundary)
+        : SIZE_MAX;
+    if (from_index == SIZE_MAX || to_index == SIZE_MAX) {
+        return false;
+    }
+    *out_from = from_index;
+    *out_to = to_index;
+    return true;
+}
+
 static void fold_candidates_union_connected_children(
     nmo_cmd_ctx_t *ctx,
     const nmo_behavior_state_t *parent,
@@ -741,62 +730,57 @@ static void fold_candidates_union_connected_children(
     const nmo_behavior_index_t *index =
         nmo_tool_owner_behavior_index(ctx->document);
     nmo_object_repository_t *repo = nmo_tool_owner_repository(ctx->document);
-    for (size_t i = 0; parent && i < parent->sub_behavior_links.count; ++i) {
-        nmo_object_id_t link_id = nmo_behavior_ref_array_get_id(
-            &parent->sub_behavior_links, i);
-        if (link_id == 0) continue;
-        nmo_object_t *link_obj =
-            repo ? nmo_object_repository_find_by_id(repo, link_id) : NULL;
-        const nmo_behaviorlink_state_t *link_state =
-            link_obj && nmo_object_get_class_id(link_obj) == NMO_CID_BEHAVIORLINK
-                ? (const nmo_behaviorlink_state_t *)nmo_object_get_state(link_obj)
-                : NULL;
-        if (!link_state || !index) {
-            continue;
+    for (size_t i = 0; i < parent->sub_behavior_links.count; ++i) {
+        size_t from_index = SIZE_MAX, to_index = SIZE_MAX;
+        if (fold_resolve_link_children(
+                repo, index, nmo_behavior_ref_array_get_id(&parent->sub_behavior_links, i),
+                children, child_count, true, &from_index, &to_index) &&
+            from_index != to_index) {
+            fold_component_union(parents, from_index, to_index);
         }
-        const nmo_port_owner_t *source_owner =
-            nmo_behavior_index_find(
-                index, nmo_behaviorlink_in_io_id(link_state));
-        const nmo_port_owner_t *target_owner =
-            nmo_behavior_index_find(
-                index, nmo_behaviorlink_out_io_id(link_state));
-        size_t from_index = source_owner
-            ? fold_candidate_find_child_index(children, child_count,
-                                              source_owner->owner_id)
-            : SIZE_MAX;
-        size_t to_index = target_owner
-            ? fold_candidate_find_child_index(children, child_count,
-                                              target_owner->owner_id)
-            : SIZE_MAX;
-        if (from_index == SIZE_MAX || to_index == SIZE_MAX ||
-            from_index == to_index) {
-            continue;
-        }
-        fold_component_union(parents, from_index, to_index);
     }
 }
 
-/* Heap boundary for `nodes` under `parent_id`; NULL with the error reported. */
-static nmo_behavior_boundary_t *fold_build_group_boundary(
+static int fold_group_list_push_with_boundary(
+    fold_candidate_group_list_t *groups,
     nmo_cmd_ctx_t *ctx,
+    const char *kind,
     nmo_object_id_t parent_id,
-    const nmo_object_id_t *nodes,
-    size_t node_count,
-    const char *failure) {
+    const fold_candidate_child_t *root,
+    nmo_object_id_t *ids,
+    size_t count,
+    const char *failure,
+    size_t min_control_out) {
+    if (count <= 1u) {
+        free(ids);
+        return NMO_CLI_EXIT_SUCCESS;
+    }
     nmo_behavior_boundary_t *boundary =
         (nmo_behavior_boundary_t *)calloc(1u, sizeof(*boundary));
     if (!boundary) {
+        free(ids);
         fprintf(stderr, "Error: Out of memory\n");
-        return NULL;
+        return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
     if (!nmo_behavior_boundary_build_for_nodes(
-            ctx->document, parent_id, nodes, node_count, boundary)) {
+            ctx->document, parent_id, ids, count, boundary)) {
         const char *detail = nmo_last_error_message();
         fprintf(stderr, "Error: %s\n", detail[0] != '\0' ? detail : failure);
         free(boundary);
-        return NULL;
+        free(ids);
+        return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
-    return boundary;
+    if (boundary->control_out_count < min_control_out) {
+        nmo_behavior_boundary_free(boundary);
+        free(boundary);
+        free(ids);
+        return NMO_CLI_EXIT_SUCCESS;
+    }
+    if (!fold_group_list_push_owned(groups, ctx, kind, root, ids, count, boundary)) {
+        fprintf(stderr, "Error: Out of memory\n");
+        return NMO_CLI_EXIT_INTERNAL_ERROR;
+    }
+    return NMO_CLI_EXIT_SUCCESS;
 }
 
 static int fold_candidates_collect_control_router_groups(
@@ -833,37 +817,11 @@ static int fold_candidates_collect_control_router_groups(
             for (size_t link_idx = 0;
                  link_idx < parent->sub_behavior_links.count;
                  ++link_idx) {
-                nmo_object_id_t link_id = nmo_behavior_ref_array_get_id(
-                    &parent->sub_behavior_links, link_idx);
-                if (link_id == 0) continue;
-                nmo_object_t *link_obj = repo
-                    ? nmo_object_repository_find_by_id(repo, link_id)
-                    : NULL;
-                const nmo_behaviorlink_state_t *link_state =
-                    link_obj &&
-                            nmo_object_get_class_id(link_obj) == NMO_CID_BEHAVIORLINK
-                        ? (const nmo_behaviorlink_state_t *)
-                              nmo_object_get_state(link_obj)
-                        : NULL;
-                if (!link_state || !index) {
-                    continue;
-                }
-
-                const nmo_port_owner_t *source_owner =
-                    nmo_behavior_index_find(
-                        index, nmo_behaviorlink_in_io_id(link_state));
-                const nmo_port_owner_t *target_owner =
-                    nmo_behavior_index_find(
-                        index, nmo_behaviorlink_out_io_id(link_state));
-                size_t from_index = source_owner
-                    ? fold_candidate_find_root_index(children, child_count,
-                                                     source_owner->owner_id)
-                    : SIZE_MAX;
-                size_t to_index = target_owner
-                    ? fold_candidate_find_root_index(children, child_count,
-                                                     target_owner->owner_id)
-                    : SIZE_MAX;
-                if (from_index == SIZE_MAX || to_index == SIZE_MAX) {
+                size_t from_index = SIZE_MAX, to_index = SIZE_MAX;
+                if (!fold_resolve_link_children(
+                        repo, index,
+                        nmo_behavior_ref_array_get_id(&parent->sub_behavior_links, link_idx),
+                        children, child_count, false, &from_index, &to_index)) {
                     continue;
                 }
 
@@ -891,28 +849,12 @@ static int fold_candidates_collect_control_router_groups(
             }
         }
 
-        if (router_count <= 1u) {
-            free(router_ids);
-            continue;
-        }
-        nmo_behavior_boundary_t *router_boundary = fold_build_group_boundary(
-            ctx, parent_id, router_ids, router_count,
-            "Failed to build control router boundary");
-        if (!router_boundary) {
-            free(router_ids);
-            return NMO_CLI_EXIT_INTERNAL_ERROR;
-        }
-        if (router_boundary->control_out_count <= 1u) {
-            nmo_behavior_boundary_free(router_boundary);
-            free(router_boundary);
-            free(router_ids);
-            continue;
-        }
-        if (!fold_group_list_push_owned(groups, ctx, "control_router",
-                                        &children[i], router_ids,
-                                        router_count, router_boundary)) {
-            fprintf(stderr, "Error: Out of memory\n");
-            return NMO_CLI_EXIT_INTERNAL_ERROR;
+        int rc = fold_group_list_push_with_boundary(
+            groups, ctx, "control_router", parent_id, &children[i],
+            router_ids, router_count,
+            "Failed to build control router boundary", 2u);
+        if (rc != NMO_CLI_EXIT_SUCCESS) {
+            return rc;
         }
     }
 
@@ -964,25 +906,11 @@ static int fold_candidates_collect_connected_components(
             exit_code = NMO_CLI_EXIT_INTERNAL_ERROR;
             break;
         }
-        if (component_root_count <= 1u) {
-            free(component_roots);
-            continue;
-        }
-
-        nmo_behavior_boundary_t *component_boundary = fold_build_group_boundary(
-            ctx, parent_id, component_roots, component_root_count,
-            "Failed to build component boundary");
-        if (!component_boundary) {
-            free(component_roots);
-            exit_code = NMO_CLI_EXIT_INTERNAL_ERROR;
-            break;
-        }
-        if (!fold_group_list_push_owned(groups, ctx, "connected_component",
-                                        &children[i], component_roots,
-                                        component_root_count,
-                                        component_boundary)) {
-            fprintf(stderr, "Error: Out of memory\n");
-            exit_code = NMO_CLI_EXIT_INTERNAL_ERROR;
+        exit_code = fold_group_list_push_with_boundary(
+            groups, ctx, "connected_component", parent_id, &children[i],
+            component_roots, component_root_count,
+            "Failed to build component boundary", 0u);
+        if (exit_code != NMO_CLI_EXIT_SUCCESS) {
             break;
         }
     }
@@ -1003,15 +931,23 @@ static const char *fold_map_kind_string(nmo_behavior_fold_map_kind_t kind) {
     return "unknown";
 }
 
+typedef struct fold_interface_mode_entry {
+    nmo_behavior_fold_interface_mode_t mode;
+    const char *name;
+} fold_interface_mode_entry_t;
+
+static const fold_interface_mode_entry_t s_fold_interface_modes[] = {
+    {NMO_BEHAVIOR_FOLD_INTERFACE_PRESERVE,     "preserve"},
+    {NMO_BEHAVIOR_FOLD_INTERFACE_CANONICALIZE, "canonicalize"},
+    {NMO_BEHAVIOR_FOLD_INTERFACE_REMOVE,       "remove"},
+};
+
 static const char *fold_interface_mode_string(
     nmo_behavior_fold_interface_mode_t mode) {
-    switch (mode) {
-    case NMO_BEHAVIOR_FOLD_INTERFACE_PRESERVE:
-        return "preserve";
-    case NMO_BEHAVIOR_FOLD_INTERFACE_CANONICALIZE:
-        return "canonicalize";
-    case NMO_BEHAVIOR_FOLD_INTERFACE_REMOVE:
-        return "remove";
+    for (size_t i = 0; i < sizeof(s_fold_interface_modes) / sizeof(s_fold_interface_modes[0]); ++i) {
+        if (s_fold_interface_modes[i].mode == mode) {
+            return s_fold_interface_modes[i].name;
+        }
     }
     return "unknown";
 }
@@ -1262,17 +1198,11 @@ static bool parse_fold_interface_mode(
     if (!text || !out_mode) {
         return false;
     }
-    if (strcmp(text, "preserve") == 0) {
-        *out_mode = NMO_BEHAVIOR_FOLD_INTERFACE_PRESERVE;
-        return true;
-    }
-    if (strcmp(text, "canonicalize") == 0) {
-        *out_mode = NMO_BEHAVIOR_FOLD_INTERFACE_CANONICALIZE;
-        return true;
-    }
-    if (strcmp(text, "remove") == 0) {
-        *out_mode = NMO_BEHAVIOR_FOLD_INTERFACE_REMOVE;
-        return true;
+    for (size_t i = 0; i < sizeof(s_fold_interface_modes) / sizeof(s_fold_interface_modes[0]); ++i) {
+        if (strcmp(text, s_fold_interface_modes[i].name) == 0) {
+            *out_mode = s_fold_interface_modes[i].mode;
+            return true;
+        }
     }
     return false;
 }
@@ -1281,8 +1211,7 @@ static bool parse_fold_candidates_args(nmo_cmd_ctx_t *c,
                                        int argc,
                                        char **argv,
                                        bool expect_file_operand,
-                                       fold_candidates_args_t *out_args,
-                                       const char **out_file) {
+                                       fold_candidates_args_t *out_args) {
     static const nmo_opt_def_t opts[] = {
         {"--parent", "-p", NMO_OPT_UINT, "Parent behavior ID"},
         NMO_OPT_DEF_DEPTH,
@@ -1296,45 +1225,21 @@ static bool parse_fold_candidates_args(nmo_cmd_ctx_t *c,
         return false;
     }
 
+    size_t expected_pos = (vals[OPT_PARENT].present ? 0u : 1u) + (expect_file_operand ? 1u : 0u);
+    if (result.pos_count != expected_pos) {
+        return false;
+    }
+
     nmo_object_id_t parent_id = 0;
-    const char *file_path = NULL;
     if (vals[OPT_PARENT].present) {
         parent_id = vals[OPT_PARENT].val.u;
-        if (expect_file_operand) {
-            if (result.pos_count != 1) {
-                return false;
-            }
-            file_path = result.pos_args[0];
-        } else if (result.pos_count != 0) {
-            return false;
-        }
-    } else {
-        if (expect_file_operand) {
-            if (result.pos_count != 2) {
-                return false;
-            }
-            if (nmo_parse_u32_range(result.pos_args[0], 1, UINT32_MAX,
-                                    &parent_id) != NMO_OK) {
-                return false;
-            }
-            file_path = result.pos_args[1];
-        } else {
-            if (result.pos_count != 1) {
-                return false;
-            }
-            if (nmo_parse_u32_range(result.pos_args[0], 1, UINT32_MAX,
-                                    &parent_id) != NMO_OK) {
-                return false;
-            }
-        }
+    } else if (nmo_parse_u32_range(result.pos_args[0], 1, UINT32_MAX, &parent_id) != NMO_OK) {
+        return false;
     }
 
     if (out_args) {
         out_args->parent_id = parent_id;
         out_args->depth = nmo_opt_uint_or(&vals[OPT_DEPTH], UINT32_MAX);
-    }
-    if (out_file) {
-        *out_file = file_path;
     }
     return parent_id != 0;
 }
@@ -1350,16 +1255,9 @@ static int fold_candidates_collect_groups(
     const fold_candidate_child_t *children,
     size_t child_count,
     fold_candidate_group_list_t *groups) {
-    fold_candidate_group_t parent_group = {
-        .kind = "parent_recursive",
-        .document = ctx->document,
-        .root_id = boundary->behavior_id,
-        .root_state = parent,
-        .roots = &boundary->behavior_id,
-        .root_count = 1u,
-        .boundary = boundary,
-    };
-    if (!fold_group_list_push(groups, &parent_group)) {
+    if (!fold_group_list_push_borrowed(
+            groups, ctx, "parent_recursive", boundary->behavior_id,
+            parent, &boundary->behavior_id, boundary)) {
         fprintf(stderr, "Error: Out of memory\n");
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
@@ -1370,18 +1268,10 @@ static int fold_candidates_collect_groups(
         exit_code = fold_candidates_collect_connected_components(
             ctx, boundary->behavior_id, parent, children, child_count, groups);
     }
-    for (size_t i = 0; exit_code == NMO_CLI_EXIT_SUCCESS && i < child_count;
-         ++i) {
-        fold_candidate_group_t child_group = {
-            .kind = "direct_child",
-            .document = ctx->document,
-            .root_id = children[i].root_id,
-            .root_state = children[i].root_state,
-            .roots = &children[i].root_id,
-            .root_count = 1u,
-            .boundary = &children[i].boundary,
-        };
-        if (!fold_group_list_push(groups, &child_group)) {
+    for (size_t i = 0; exit_code == NMO_CLI_EXIT_SUCCESS && i < child_count; ++i) {
+        if (!fold_group_list_push_borrowed(
+                groups, ctx, "direct_child", children[i].root_id,
+                children[i].root_state, &children[i].root_id, &children[i].boundary)) {
             fprintf(stderr, "Error: Out of memory\n");
             exit_code = NMO_CLI_EXIT_INTERNAL_ERROR;
         }
@@ -1469,7 +1359,8 @@ static int fold_candidates_emit(nmo_cmd_ctx_t *ctx,
         for (size_t i = 0; ok && i < groups.count; ++i) {
             ok = add_fold_candidate_group(group_arr, &groups.items[i]);
         }
-        exit_code = emit_record(ctx, rec, ok, "behavior.fold-candidates");
+        exit_code = nmo_cmd_ctx_emit_checked_record(
+            ctx, rec, ok, "behavior.fold-candidates", 0, false);
     }
 
     fold_group_list_free(&groups);
@@ -1480,15 +1371,13 @@ static int fold_candidates_emit(nmo_cmd_ctx_t *ctx,
     return exit_code;
 }
 
-static int fold_candidates_run(nmo_cmd_ctx_t *ctx,
+static int fold_candidates_run(nmo_cmd_ctx_t *c,
                                const fold_candidates_args_t *args,
-                               bool close_ctx,
                                const char *usage) {
-    nmo_cmd_ctx_t c = *ctx;
     int exit_code = NMO_CLI_EXIT_SUCCESS;
     nmo_behavior_boundary_t boundary = {0};
 
-    nmo_object_repository_t *repo = nmo_tool_owner_repository(c.document);
+    nmo_object_repository_t *repo = nmo_tool_owner_repository(c->document);
     nmo_object_t *object = repo
         ? nmo_object_repository_find_by_id(repo, args->parent_id)
         : NULL;
@@ -1508,7 +1397,7 @@ static int fold_candidates_run(nmo_cmd_ctx_t *ctx,
         goto cleanup;
     }
 
-    if (!nmo_behavior_boundary_build(c.document,
+    if (!nmo_behavior_boundary_build(c->document,
                                      args->parent_id,
                                      args->depth,
                                      &boundary)) {
@@ -1519,52 +1408,42 @@ static int fold_candidates_run(nmo_cmd_ctx_t *ctx,
         goto cleanup;
     }
 
-    exit_code = fold_candidates_emit(&c, parent, &boundary, args->depth);
+    exit_code = fold_candidates_emit(c, parent, &boundary, args->depth);
 
 cleanup:
     nmo_behavior_boundary_free(&boundary);
-    return close_ctx ? nmo_cmd_ctx_done(&c, exit_code) : exit_code;
+    return exit_code;
+}
+
+static int fold_candidates_exec(nmo_cmd_ctx_t *c, int argc, char **argv,
+                                bool expect_file, const char *usage) {
+    fold_candidates_args_t args = {0};
+    if (!parse_fold_candidates_args(c, argc, argv, expect_file, &args)) {
+        fprintf(stderr, "Error: Missing or invalid arguments\n");
+        fprintf(stderr, "Usage: %s\n", usage);
+        return NMO_CLI_EXIT_ARG_ERROR;
+    }
+    int rc = nmo_cmd_ctx_open(c);
+    return rc ? rc : fold_candidates_run(c, &args, usage);
 }
 
 int nmo_cmd_behavior_fold_candidates(int argc,
                                      char **argv,
                                      const nmo_cli_global_opts_t *global) {
-    fold_candidates_args_t args = {0};
-    const char *file_path = NULL;
-    const char *usage =
-        "nmo behavior fold-candidates --parent <id> <file>";
-
     nmo_cmd_ctx_t c;
     nmo_cmd_ctx_begin(&c, global);
-    if (!parse_fold_candidates_args(&c, argc, argv, true, &args, &file_path)) {
-        fprintf(stderr, "Error: Missing or invalid arguments\n");
-        fprintf(stderr, "Usage: %s\n", usage);
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-
-    int rc = nmo_cmd_ctx_open(&c);
-    if (rc) {
-        return nmo_cmd_ctx_done(&c, rc);
-    }
-    (void)file_path;
-    return fold_candidates_run(&c, &args, true, usage);
+    int rc = fold_candidates_exec(
+        &c, argc, argv, true,
+        "nmo behavior fold-candidates --parent <id> <file>");
+    return nmo_cmd_ctx_done(&c, rc);
 }
 
 int nmo_cmd_behavior_fold_candidates_in_session(nmo_cmd_ctx_t *ctx,
                                                 int argc,
                                                 char **argv) {
-    fold_candidates_args_t args = {0};
-    const char *file_path = NULL;
-    const char *usage =
-        "behavior fold-candidates --parent <id>";
-
-    if (!parse_fold_candidates_args(ctx, argc, argv, false, &args, &file_path)) {
-        fprintf(stderr, "Error: Missing or invalid arguments\n");
-        fprintf(stderr, "Usage: %s\n", usage);
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-    (void)file_path;
-    return fold_candidates_run(ctx, &args, false, usage);
+    return fold_candidates_exec(
+        ctx, argc, argv, false,
+        "behavior fold-candidates --parent <id>");
 }
 
 static bool parse_fold_args(int argc,
@@ -1635,22 +1514,23 @@ static bool parse_fold_args(int argc,
                            nmo_opt_flag(&vals[OPT_PRESERVE_PARAMS]);
     args.dry_run = nmo_opt_flag(&vals[OPT_DRY_RUN]);
     args.output_path = nmo_opt_str(&vals[OPT_OUTPUT]);
-    if (!parse_fold_maps_from_argv(
-            argc, argv, "--map-input", NMO_BEHAVIOR_FOLD_MAP_INPUT,
-            args.input_maps,
-            sizeof(args.input_maps) / sizeof(args.input_maps[0]),
-            &args.input_map_count) ||
-        !parse_fold_maps_from_argv(
-            argc, argv, "--map-output", NMO_BEHAVIOR_FOLD_MAP_OUTPUT,
-            args.output_maps,
-            sizeof(args.output_maps) / sizeof(args.output_maps[0]),
-            &args.output_map_count) ||
-        !parse_fold_maps_from_argv(
-            argc, argv, "--map-param", NMO_BEHAVIOR_FOLD_MAP_PARAMETER,
-            args.parameter_maps,
-            sizeof(args.parameter_maps) / sizeof(args.parameter_maps[0]),
-            &args.parameter_map_count)) {
-        return false;
+    const struct {
+        const char *flag;
+        nmo_behavior_fold_map_kind_t kind;
+        nmo_behavior_fold_map_t *maps;
+        size_t cap;
+        size_t *count;
+    } map_specs[] = {
+        {"--map-input",  NMO_BEHAVIOR_FOLD_MAP_INPUT,     args.input_maps,     sizeof(args.input_maps) / sizeof(args.input_maps[0]),         &args.input_map_count},
+        {"--map-output", NMO_BEHAVIOR_FOLD_MAP_OUTPUT,    args.output_maps,    sizeof(args.output_maps) / sizeof(args.output_maps[0]),       &args.output_map_count},
+        {"--map-param",  NMO_BEHAVIOR_FOLD_MAP_PARAMETER, args.parameter_maps, sizeof(args.parameter_maps) / sizeof(args.parameter_maps[0]), &args.parameter_map_count},
+    };
+    for (size_t i = 0; i < sizeof(map_specs) / sizeof(map_specs[0]); ++i) {
+        if (!parse_fold_maps_from_argv(argc, argv, map_specs[i].flag,
+                                       map_specs[i].kind, map_specs[i].maps,
+                                       map_specs[i].cap, map_specs[i].count)) {
+            return false;
+        }
     }
     if (vals[OPT_INTERFACE].present &&
         !parse_fold_interface_mode(vals[OPT_INTERFACE].val.str,
@@ -1833,7 +1713,7 @@ static int fold_emit_dry_run(nmo_cmd_ctx_t *ctx,
                                     message ? " - " : "",
                                     message ? message : "");
     }
-    return emit_record(ctx, rec, ok, "behavior.fold");
+    return nmo_cmd_ctx_emit_checked_record(ctx, rec, ok, "behavior.fold", 0, false);
 }
 
 static bool fold_report_semantic_risks_json(yyjson_mut_doc *doc,
@@ -1885,7 +1765,8 @@ static int fold_emit_rejection(nmo_cmd_ctx_t *ctx,
                                report->diagnostic_message);
     ok = ok && add_fold_all_maps(rec, report);
 
-    int json_rc = emit_record(ctx, rec, ok, "behavior.fold");
+    int json_rc = nmo_cmd_ctx_emit_checked_record(
+        ctx, rec, ok, "behavior.fold", 0, false);
     return json_rc == NMO_CLI_EXIT_SUCCESS ? exit_code : json_rc;
 }
 
@@ -1949,48 +1830,21 @@ int nmo_cmd_behavior_fold(int argc,
         .interface_mode = args.interface_mode,
     };
     nmo_document_t *document = c.document;
-    nmo_status_t fold_rc = NMO_OK;
-    if (args.dry_run) {
-        fold_rc = nmo_behavior_edit_fold_analyze(document, &desc, &report);
-        if (fold_rc == NMO_OK) {
-            fold_rc = nmo_edit_report_init(&edit_report);
-            if (fold_rc == NMO_OK) {
-                edit_report_ready = true;
-                fold_rc = nmo_edit_plan_create(&edit_plan);
-            }
-        }
-        if (fold_rc == NMO_OK) {
-            fold_rc = nmo_edit_plan_add_fold(edit_plan, &desc);
-        }
-        if (fold_rc == NMO_OK) {
-            nmo_edit_executor_options_t options =
-                nmo_edit_executor_options_default();
-            options.dry_run = true;
-            fold_rc = nmo_edit_executor_execute(
-                document, edit_plan, &options, &edit_report);
-        }
-    } else {
-        fold_rc = nmo_edit_report_init(&edit_report);
-        if (fold_rc == NMO_OK) {
-            edit_report_ready = true;
-            fold_rc = nmo_edit_plan_create(&edit_plan);
-        }
-        if (fold_rc == NMO_OK) {
-            fold_rc = nmo_edit_plan_add_fold(edit_plan, &desc);
-        }
-        if (fold_rc == NMO_OK) {
-            nmo_edit_executor_options_t options =
-                nmo_edit_executor_options_default();
-            options.dry_run = false;
-            fold_rc = nmo_edit_executor_execute(
-                document, edit_plan, &options, &edit_report);
-        }
+    nmo_status_t fold_rc = args.dry_run
+        ? nmo_behavior_edit_fold_analyze(document, &desc, &report)
+        : NMO_OK;
+    if (fold_rc == NMO_OK) {
+        fold_rc = nmo_edit_plan_create(&edit_plan);
+    }
+    if (fold_rc == NMO_OK) {
+        fold_rc = nmo_edit_plan_add_fold(edit_plan, &desc);
+    }
+    if (fold_rc == NMO_OK) {
+        fold_rc = nmo_cli_execute_edit_plan(
+            document, edit_plan, args.dry_run, &edit_report, &edit_report_ready);
     }
     if (fold_rc != NMO_OK) {
-        rc = (fold_rc == NMO_ERR_INVALID_ARGUMENT ||
-              fold_rc == NMO_ERR_NOT_FOUND)
-            ? NMO_CLI_EXIT_ARG_ERROR
-            : NMO_CLI_EXIT_INTERNAL_ERROR;
+        rc = nmo_cli_edit_status_to_exit_code(fold_rc);
         if (args.dry_run) {
             rc = fold_emit_rejection(&c, &report, rc);
         } else if (c.is_json) {
@@ -2003,21 +1857,14 @@ int nmo_cmd_behavior_fold(int argc,
                                            args.parent_id);
             ok = ok && nmo_cli_record_uint(rec, "anchor_id", NULL,
                                            args.anchor_id);
-            rc = emit_record(&c, rec, ok, "behavior.fold");
+            rc = nmo_cmd_ctx_emit_checked_record(
+                &c, rec, ok, "behavior.fold", 0, false);
         } else {
             const nmo_edit_operation_result_t *failed_op =
                 edit_report_ready && edit_report.operation_count > 0u
                     ? &edit_report.operations[0]
                     : NULL;
-            fprintf(stderr, "Error: behavior fold rejected: %s",
-                    nmo_error_string(fold_rc));
-            if (failed_op && failed_op->diagnostic_code) {
-                fprintf(stderr, " (%s)", failed_op->diagnostic_code);
-            }
-            if (failed_op && failed_op->diagnostic_message) {
-                fprintf(stderr, ": %s", failed_op->diagnostic_message);
-            }
-            fputc('\n', stderr);
+            nmo_cli_print_edit_op_failure("behavior fold rejected", fold_rc, failed_op);
         }
         goto cleanup;
     }
@@ -2033,17 +1880,15 @@ int nmo_cmd_behavior_fold(int argc,
                 ? edit_report.operations[0].result_id
                 : args.anchor_id;
             nmo_cli_record_t *rec = nmo_cli_record_new();
-            bool ok = rec != NULL;
-            ok = ok && add_edit_report(rec, &edit_report, args.output_path);
-            ok = ok && nmo_cli_record_bool(rec, "can_write", NULL, true);
-            ok = ok && nmo_cli_record_uint(rec, "parent_id", NULL,
-                                           args.parent_id);
-            ok = ok && nmo_cli_record_uint(rec, "anchor_id", NULL, anchor_id);
-            ok = ok && nmo_cli_record_str(rec, "output", NULL,
-                                          args.output_path);
-            ok = ok && nmo_cli_record_raw_fmt(rec, "Saved to: %s\n",
-                                              args.output_path);
-            rc = emit_record(&c, rec, ok, "behavior.fold");
+            bool ok = rec != NULL &&
+                      add_edit_report(rec, &edit_report, args.output_path) &&
+                      nmo_cli_record_bool(rec, "can_write", NULL, true) &&
+                      nmo_cli_record_uint(rec, "parent_id", NULL, args.parent_id) &&
+                      nmo_cli_record_uint(rec, "anchor_id", NULL, anchor_id) &&
+                      nmo_cli_record_str(rec, "output", NULL, args.output_path) &&
+                      nmo_cli_record_raw_fmt(rec, "Saved to: %s\n", args.output_path);
+            rc = nmo_cmd_ctx_emit_checked_record(
+                &c, rec, ok, "behavior.fold", 0, false);
         }
     }
 
@@ -2063,6 +1908,16 @@ typedef struct replace_bb_args {
     bool edit_report_ready;
 } replace_bb_args_t;
 
+static void replace_bb_args_cleanup(replace_bb_args_t *args) {
+    if (!args) return;
+    if (args->edit_report_ready) {
+        nmo_edit_report_dispose(&args->edit_report);
+        args->edit_report_ready = false;
+    }
+    nmo_edit_plan_destroy(args->edit_plan);
+    args->edit_plan = NULL;
+}
+
 static int replace_bb_mutate(nmo_cmd_ctx_t *c,
                              bool dry_run,
                              const char *output_path,
@@ -2073,45 +1928,23 @@ static int replace_bb_mutate(nmo_cmd_ctx_t *c,
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
 
-    nmo_document_t *document = c->document;
-    nmo_status_t rc = nmo_edit_report_init(&args->edit_report);
-    if (rc == NMO_OK) {
-        args->edit_report_ready = true;
-        rc = nmo_edit_plan_create(&args->edit_plan);
-    }
+    nmo_status_t rc = nmo_edit_plan_create(&args->edit_plan);
     if (rc == NMO_OK) {
         rc = nmo_edit_plan_add_replace_bb(args->edit_plan, &args->desc);
     }
     if (rc == NMO_OK) {
-        nmo_edit_executor_options_t options =
-            nmo_edit_executor_options_default();
-        options.dry_run = dry_run;
-        rc = nmo_edit_executor_execute(
-            document, args->edit_plan, &options, &args->edit_report);
+        rc = nmo_cli_execute_edit_plan(
+            c->document, args->edit_plan, dry_run,
+            &args->edit_report, &args->edit_report_ready);
     }
     if (rc != NMO_OK) {
         const nmo_edit_operation_result_t *failed_op =
             args->edit_report_ready && args->edit_report.operation_count > 0u
                 ? &args->edit_report.operations[0]
                 : NULL;
-        fprintf(stderr, "Error: behavior replace-bb failed: %s",
-                nmo_error_string(rc));
-        if (failed_op && failed_op->diagnostic_code) {
-            fprintf(stderr, " (%s)", failed_op->diagnostic_code);
-        }
-        if (failed_op && failed_op->diagnostic_message) {
-            fprintf(stderr, ": %s", failed_op->diagnostic_message);
-        }
-        fputc('\n', stderr);
-        if (args->edit_report_ready) {
-            nmo_edit_report_dispose(&args->edit_report);
-            nmo_edit_plan_destroy(args->edit_plan);
-            args->edit_plan = NULL;
-            args->edit_report_ready = false;
-        }
-        return (rc == NMO_ERR_INVALID_ARGUMENT || rc == NMO_ERR_NOT_FOUND)
-            ? NMO_CLI_EXIT_ARG_ERROR
-            : NMO_CLI_EXIT_INTERNAL_ERROR;
+        nmo_cli_print_edit_op_failure("behavior replace-bb failed", rc, failed_op);
+        replace_bb_args_cleanup(args);
+        return nmo_cli_edit_status_to_exit_code(rc);
     }
     return NMO_CLI_EXIT_SUCCESS;
 }
@@ -2126,10 +1959,10 @@ static int replace_bb_report(nmo_cmd_ctx_t *c,
     }
 
     nmo_cli_record_t *rec = nmo_cli_record_new();
-    bool ok = rec != NULL;
-    ok = ok && add_edit_report(rec, &args->edit_report, output_path);
-    if (output_path) {
-        ok = ok && nmo_cli_record_str(rec, "output", NULL, output_path);
+    bool ok = rec != NULL &&
+              add_edit_report(rec, &args->edit_report, output_path);
+    if (ok && output_path) {
+        ok = nmo_cli_record_str(rec, "output", NULL, output_path);
     }
     ok = ok && nmo_cli_record_raw_fmt(rec, "%sReplaced leaf BB #%u\n",
                                       dry_run ? "[dry-run] " : "",
@@ -2137,14 +1970,8 @@ static int replace_bb_report(nmo_cmd_ctx_t *c,
     if (!dry_run && output_path) {
         ok = ok && nmo_cli_record_raw_fmt(rec, "Saved to: %s\n", output_path);
     }
-    int rc = emit_record(c, rec, ok, "behavior.replace-bb");
-    if (args->edit_report_ready) {
-        nmo_edit_report_dispose(&args->edit_report);
-        nmo_edit_plan_destroy(args->edit_plan);
-        args->edit_plan = NULL;
-        args->edit_report_ready = false;
-    }
-    return rc;
+    return nmo_cmd_ctx_emit_checked_record(
+        c, rec, ok, "behavior.replace-bb", 0, false);
 }
 
 int nmo_cmd_behavior_replace_bb(int argc,
@@ -2223,13 +2050,9 @@ int nmo_cmd_behavior_replace_bb(int argc,
         .output_required_unless_dry_run = true,
     };
 
-    return nmo_cli_run_write_command(
-        file_path,
-        output_path,
-        dry_run,
-        &local_global,
-        &spec,
-        replace_bb_mutate,
-        replace_bb_report,
-        &args);
+    rc = nmo_cli_run_write_command(
+        file_path, output_path, dry_run, &local_global, &spec,
+        replace_bb_mutate, replace_bb_report, &args);
+    replace_bb_args_cleanup(&args);
+    return rc;
 }

@@ -11,7 +11,6 @@
 
 #include "../nmo_cmd_ctx.h"
 #include "../nmo_cmd_core.h"
-#include "../nmo_cli_output.h"
 #include "../nmo_cli_record.h"
 #include "../nmo_edit_report_json.h"
 #include "../nmo_cli_write.h"
@@ -23,7 +22,6 @@
 #include "edit/nmo_edit_plan.h"
 #include "object/nmo_context.h"
 #include "behavior/nmo_behavior_view.h"
-#include "document/nmo_document_edit.h"
 #include "object/nmo_object_types.h"
 #include "object/nmo_class_ids.h"
 #include "object/builtin/nmo_parameter_schemas.h"
@@ -58,72 +56,14 @@ static int is_parameter_class(const nmo_type_registry_t *registry, nmo_class_id_
            class_id == NMO_CID_PARAMETEROPERATION;
 }
 
-static int parameter_is_behavior_class(const nmo_type_registry_t *registry, nmo_class_id_t class_id) {
-    if (!registry) {
-        return class_id == NMO_CID_BEHAVIOR;
-    }
-
-    if (nmo_type_registry_is_class_derived_from(
-            registry, (uint32_t)class_id, (uint32_t)NMO_CID_BEHAVIOR)) {
-        return 1;
-    }
-
-    return class_id == NMO_CID_BEHAVIOR;
-}
-
-static bool parameter_query_predicate(const nmo_object_t *obj, void *user_data) {
-    const nmo_type_registry_t *registry = (const nmo_type_registry_t *)user_data;
-    if (!obj) return false;
-    return is_parameter_class(registry, nmo_object_get_class_id(obj)) != 0;
-}
-
-static nmo_object_t *find_behavior_parameter_by_name(
-    nmo_object_repository_t *repo,
-    nmo_object_t *behavior,
-    const char *name)
+static int parameter_list_build_row(const nmo_cmd_ctx_t *c,
+                                    nmo_object_t *obj,
+                                    nmo_cli_record_t *rec,
+                                    void *user_data)
 {
-    if (!repo || !behavior || !name) {
-        return NULL;
-    }
-
-    const nmo_behavior_state_t *bstate =
-        (const nmo_behavior_state_t *)nmo_object_get_state(behavior);
-    if (!bstate) {
-        return NULL;
-    }
-
-    const nmo_array_t *arrays[] = {
-        &bstate->in_parameters,
-        &bstate->out_parameters,
-        &bstate->local_parameters,
-    };
-
-    for (int array_index = 0; array_index < 3; array_index++) {
-        const nmo_array_t *arr = arrays[array_index];
-        if (!arr->data || arr->count == 0) continue;
-
-        for (size_t i = 0; i < arr->count; i++) {
-            nmo_object_id_t id = nmo_behavior_ref_array_get_id(arr, i);
-            nmo_object_t *param_obj =
-                nmo_object_repository_find_by_id(repo, id);
-            if (!param_obj) continue;
-
-            const char *param_obj_name = nmo_object_get_name(param_obj);
-            if (param_obj_name && strcmp(param_obj_name, name) == 0) {
-                return param_obj;
-            }
-        }
-    }
-
-    return NULL;
-}
-
-/* One parameter object: JSON id/class_id/class_name/name, text ID/Class/Name. */
-static bool parameter_list_build_record(nmo_context_t *ctx, nmo_object_t *obj,
-                                        nmo_cli_record_t *rec)
-{
+    (void)user_data;
     nmo_class_id_t class_id = nmo_object_get_class_id(obj);
-    const char *class_name = nmo_cli_class_name_from_id(ctx, class_id);
+    const char *class_name = nmo_cli_class_name_from_id(c->ctx, class_id);
     const char *name = nmo_object_get_name(obj);
 
     bool ok = nmo_cli_record_uint(rec, "id", "ID", nmo_object_get_id(obj)) &&
@@ -133,108 +73,9 @@ static bool parameter_list_build_record(nmo_context_t *ctx, nmo_object_t *obj,
     } else {
         ok = ok && nmo_cli_record_text(rec, "Class", "-");
     }
-    return ok && nmo_cli_record_str_opt(rec, "name", "Name", name, "-");
+    ok = ok && nmo_cli_record_str_opt(rec, "name", "Name", name, "-");
+    return ok ? 1 : -1;
 }
-
-typedef struct parameter_target_list {
-    nmo_object_t **items;
-    size_t count;
-    size_t capacity;
-    bool oom;
-} parameter_target_list_t;
-
-static int parameter_target_collect_visitor(size_t index,
-                                            nmo_object_t *obj,
-                                            const nmo_cmd_ctx_t *c,
-                                            void *user)
-{
-    (void)index;
-    (void)c;
-
-    parameter_target_list_t *list = (parameter_target_list_t *)user;
-    if (list->count == list->capacity) {
-        size_t new_capacity = list->capacity ? list->capacity * 2u : 64u;
-        nmo_object_t **new_items =
-            (nmo_object_t **)realloc(list->items, new_capacity * sizeof(*new_items));
-        if (!new_items) {
-            list->oom = true;
-            return 1;
-        }
-        list->items = new_items;
-        list->capacity = new_capacity;
-    }
-
-    list->items[list->count++] = obj;
-    return 0;
-}
-
-/* "Parameters: N" and a table of `objects`; JSON: count + objects. */
-static bool parameter_list_build(nmo_context_t *ctx,
-                                 nmo_object_t *const *objects,
-                                 size_t count,
-                                 nmo_cli_record_t *rec)
-{
-    static const nmo_cli_table_col_t columns[] = {
-        {"ID", NMO_CLI_ALIGN_RIGHT, 5, 0},
-        {"Class", NMO_CLI_ALIGN_LEFT, 20, 30},
-        {"Name", NMO_CLI_ALIGN_LEFT, 20, 50},
-    };
-
-    bool ok = nmo_cli_record_uint(rec, "count", NULL, (uint64_t)count) &&
-              nmo_cli_record_raw_fmt(rec, "Parameters: %zu\n\n", count);
-    nmo_cli_record_array_t *arr = ok ? nmo_cli_record_array(rec, "objects", NULL) : NULL;
-    ok = arr != NULL &&
-         nmo_cli_record_array_set_table(arr, columns,
-                                        sizeof(columns) / sizeof(columns[0]));
-    for (size_t i = 0; ok && i < count; ++i) {
-        nmo_cli_record_t *item = nmo_cli_record_new();
-        ok = item != NULL && parameter_list_build_record(ctx, objects[i], item);
-        if (!ok) {
-            nmo_cli_record_free(item);
-        } else {
-            ok = nmo_cli_record_array_add(arr, item);
-        }
-    }
-    return ok;
-}
-
-/* Emit a finished record, or report INTERNAL_ERROR when building it failed. */
-static int parameter_emit(nmo_cmd_ctx_t *c,
-                          nmo_cli_record_t *rec,
-                          bool ok,
-                          const char *cmd_name)
-{
-    if (!ok) {
-        nmo_cli_record_free(rec);
-        rec = NULL;
-    }
-    return nmo_cmd_ctx_emit_record(c, rec, cmd_name, 0, c->colorize);
-}
-
-/**
- * @brief Allocate and format a parameter value string with dynamic sizing
- * @return Allocated string (caller must free), or NULL on allocation failure
- */
-static char *format_parameter_value(const nmo_parameter_state_t *pstate,
-                                     nmo_type_registry_t *registry,
-                                     const nmo_document_t *document,
-                                     size_t *out_len) {
-    if (!pstate) {
-        return NULL;
-    }
-
-    char *buffer = NULL;
-    if (nmo_behavior_param_value_dup(pstate, registry, document, &buffer) != NMO_OK) {
-        return NULL;
-    }
-
-    if (out_len) {
-        *out_len = strlen(buffer);
-    }
-    return buffer;
-}
-
-/* Hex formatting is provided by nmo_format_hex() from core/nmo_string.h. */
 
 static const char *parameter_trace_step_type_name(nmo_behavior_trace_step_type_t type) {
     switch (type) {
@@ -337,8 +178,9 @@ static bool parameter_add_resolved_source(nmo_cli_record_t *rec,
 
     ok = nmo_cli_record_str(rec, "resolved_mode", NULL,
                             nmo_behavior_param_mode_to_string(pstate->mode));
-    char *value = format_parameter_value(
-        pstate, (nmo_type_registry_t *)registry, document, NULL);
+    char *value = registry
+        ? nmo_core_param_value_dup(pstate, registry, document)
+        : NULL;
     if (value) {
         ok = ok && nmo_cli_record_str_opt(rec, "resolved_value", NULL, value, NULL) &&
              nmo_cli_record_raw_fmt(rec, "Resolved: #%u %s = %s\n", resolved_id,
@@ -487,324 +329,265 @@ static bool parameter_add_parameterin_resolution(nmo_cli_record_t *rec,
     return ok;
 }
 
-/* ---- parameter list: per-file handler for batch mode ---- */
-
-static int parameter_list_single(const char *file_path,
-                                 const nmo_cli_global_opts_t *global,
-                                 void *user_data,
-                                 yyjson_mut_doc *doc,
-                                 yyjson_mut_val *data)
-{
-    const nmo_tool_text_output_ctx_t *text_ctx =
-        (const nmo_tool_text_output_ctx_t *)user_data;
-
-    nmo_context_t *ctx = NULL;
-    nmo_document_t *document = NULL;
-    char *open_error = NULL;
-
-    if (!nmo_tool_open_document(file_path, &ctx, &document, &open_error)) {
-        fprintf(stderr, "Error: %s\n", open_error ? open_error : "Failed to open file");
-        free(open_error);
-        return NMO_CLI_EXIT_IO_ERROR;
-    }
-
-    const nmo_type_registry_t *registry = nmo_context_get_type_registry(ctx);
-    if (!registry) {
-        fprintf(stderr, "Error: Type registry unavailable\n");
-        nmo_tool_close_document(ctx, document);
-        return NMO_CLI_EXIT_INTERNAL_ERROR;
-    }
-
-    nmo_object_query_t query = {
-        .predicate = parameter_query_predicate,
-        .predicate_user_data = (void *)registry,
-    };
-
-    nmo_cmd_ctx_t cmd;
-    nmo_cmd_ctx_init_from_repl_document(&cmd, ctx, document, false);
-
-    parameter_target_list_t list = {0};
-    if (nmo_core_object_query_run(&cmd, &query, parameter_target_collect_visitor,
-                                  &list, NULL) != NMO_CLI_EXIT_SUCCESS ||
-        list.oom) {
-        free(list.items);
-        fprintf(stderr, "Error: Failed to query objects\n");
-        nmo_tool_close_document(ctx, document);
-        return NMO_CLI_EXIT_INTERNAL_ERROR;
-    }
-
-    nmo_cli_record_t *rec = nmo_cli_record_new();
-    bool ok = rec != NULL && parameter_list_build(ctx, list.items, list.count, rec);
-    free(list.items);
-    if (ok && doc && data) {
-        ok = nmo_cli_record_to_json(rec, doc, data);
-    } else if (ok) {
-        FILE *out = (text_ctx && text_ctx->out) ? text_ctx->out : stdout;
-        bool colorize = text_ctx ? text_ctx->colorize : false;
-        nmo_cli_record_print_kv(rec, out, 0, colorize);
-    }
-    nmo_cli_record_free(rec);
-
-    (void)global;
-    nmo_tool_close_document(ctx, document);
-    if (!ok) {
-        fprintf(stderr, "Error: Out of memory\n");
-        return NMO_CLI_EXIT_INTERNAL_ERROR;
-    }
-    return NMO_CLI_EXIT_SUCCESS;
+static bool parameter_query_predicate(const nmo_object_t *obj, void *user_data) {
+    const nmo_type_registry_t *registry = (const nmo_type_registry_t *)user_data;
+    return obj && is_parameter_class(registry, nmo_object_get_class_id(obj)) != 0;
 }
 
-static int parameter_list_run(nmo_cmd_ctx_t *c) {
+static int parameter_list_build_cb(nmo_cmd_ctx_t *c, void *user_data,
+                                   nmo_cli_record_t **out_rec)
+{
+    (void)user_data;
+    static const nmo_cli_table_col_t columns[] = {
+        {"ID", NMO_CLI_ALIGN_RIGHT, 5, 0},
+        {"Class", NMO_CLI_ALIGN_LEFT, 20, 30},
+        {"Name", NMO_CLI_ALIGN_LEFT, 20, 50},
+    };
     if (!c->registry) {
         fprintf(stderr, "Error: Type registry unavailable\n");
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
-
     nmo_object_query_t query = {
         .predicate = parameter_query_predicate,
         .predicate_user_data = (void *)c->registry,
     };
-
-    parameter_target_list_t list = {0};
-    int rc = nmo_core_object_query_run(c, &query, parameter_target_collect_visitor,
-                                       &list, NULL);
-    if (rc == NMO_CLI_EXIT_SUCCESS && list.oom) {
-        fprintf(stderr, "Error: Out of memory\n");
-        rc = NMO_CLI_EXIT_INTERNAL_ERROR;
-    }
+    const nmo_core_object_list_spec_t spec = {
+        .command_name = "parameter.list",
+        .title_prefix = "Parameters",
+        .array_key = "objects",
+        .columns = columns,
+        .column_count = sizeof(columns) / sizeof(columns[0]),
+        .build_row = parameter_list_build_row,
+    };
+    int rc = nmo_core_build_object_list_record(c, &query, &spec, out_rec);
     if (rc != NMO_CLI_EXIT_SUCCESS) {
-        free(list.items);
-        return rc;
+        fprintf(stderr, "Error: %s\n",
+                rc == NMO_CLI_EXIT_INTERNAL_ERROR ? "Out of memory" : "Failed to query objects");
     }
-
-    nmo_cli_record_t *rec = nmo_cli_record_new();
-    bool ok = rec != NULL && parameter_list_build(c->ctx, list.items, list.count, rec);
-    free(list.items);
-    return parameter_emit(c, rec, ok, "parameter.list");
+    return rc;
 }
 
 int nmo_cmd_parameter_list(int argc, char **argv, const nmo_cli_global_opts_t *global) {
-    /* Batch mode: every positional is a file */
     if (global->batch_mode) {
-        return nmo_cmd_batch_run_files(argc, argv, global,
-                                       "nmo --batch parameter list <file1> <file2> ...",
-                                       "parameter.list", parameter_list_single, NULL);
+        return nmo_cmd_batch_run_record_files(
+            argc, argv, global,
+            "nmo --batch parameter list <file1> <file2> ...",
+            "parameter.list", 0, parameter_list_build_cb, NULL);
     }
 
-    /* Single file mode */
     nmo_cmd_ctx_t c;
     nmo_cmd_ctx_begin(&c, global);
     int rc = nmo_cmd_ctx_open_without_args(&c, argc, argv, "nmo parameter list <file>");
     if (rc == NMO_CLI_EXIT_SUCCESS) {
-        rc = parameter_list_run(&c);
+        nmo_cli_record_t *rec = NULL;
+        rc = parameter_list_build_cb(&c, NULL, &rec);
+        if (rc == NMO_CLI_EXIT_SUCCESS) {
+            rc = nmo_cmd_ctx_emit_record(&c, rec, "parameter.list", 0, c.colorize);
+        }
     }
     return nmo_cmd_ctx_done(&c, rc);
 }
 
-/*
- * "xx xx xx" for every byte (the callers only pass buffers under 64 bytes, so
- * nothing is elided), malloc'd to the exact length. NULL on OOM.
- */
-static char *parameter_hex_dump_dup(const void *data, size_t len)
+typedef struct parameter_inspect_info {
+    nmo_class_id_t class_id;
+    const nmo_parameter_state_t *pstate;
+    const nmo_parameteroperation_state_t *op_state;
+    nmo_guid_t type_guid;
+    nmo_object_id_t owner_id;
+    nmo_object_id_t source_id;
+    uint8_t is_shared;
+    uint32_t destination_count;
+} parameter_inspect_info_t;
+
+static const void *parameter_inspect_extract(nmo_object_t *obj,
+                                             parameter_inspect_info_t *info)
 {
-    const uint8_t *bytes = (const uint8_t *)data;
-    if (!bytes || len == 0) {
-        return NULL;
+    memset(info, 0, sizeof(*info));
+    info->type_guid = NMO_GUID_NULL;
+    info->class_id = nmo_object_get_class_id(obj);
+    const void *state = nmo_object_get_state(obj);
+    if (!state) return NULL;
+
+    if (info->class_id == NMO_CID_PARAMETERIN) {
+        const nmo_parameterin_state_t *pin = (const nmo_parameterin_state_t *)state;
+        info->type_guid = pin->type_guid;
+        info->owner_id = nmo_parameterin_owner_id(pin);
+        info->source_id = nmo_parameterin_source_id(pin);
+        info->is_shared = pin->is_shared;
+    } else if (info->class_id == NMO_CID_PARAMETEROPERATION) {
+        info->op_state = (const nmo_parameteroperation_state_t *)state;
+    } else {
+        info->pstate = (const nmo_parameter_state_t *)state;
+        info->type_guid = info->pstate->type_guid;
+        if (info->class_id == NMO_CID_PARAMETEROUT) {
+            const nmo_parameterout_state_t *pout = (const nmo_parameterout_state_t *)state;
+            info->owner_id = nmo_parameterout_owner_id(pout);
+            info->destination_count = nmo_parameterout_valid_destination_count(pout);
+        } else if (info->class_id == NMO_CID_PARAMETERLOCAL) {
+            info->owner_id = nmo_parameterlocal_owner_id(
+                (const nmo_parameterlocal_state_t *)state);
+        }
     }
-    /* "xx " per byte plus the terminator each snprintf writes; the last space becomes the NUL. */
-    char *text = (char *)malloc(len * 3u + 1u);
-    if (!text) {
-        return NULL;
-    }
-    for (size_t i = 0; i < len; ++i) {
-        snprintf(text + i * 3u, 4u, "%02x ", bytes[i]);
-    }
-    text[len * 3u - 1u] = '\0';
-    return text;
+    return state;
 }
 
-static int parameter_show_run(nmo_cmd_ctx_t *ctx, uint32_t object_id,
-                              int argc, char **argv,
-                              const nmo_cli_global_opts_t *global,
-                              bool close_ctx)
+static bool parameter_add_header(nmo_cli_record_t *rec,
+                                 const nmo_cmd_ctx_t *c,
+                                 nmo_object_t *obj,
+                                 const char *title_fmt,
+                                 const char *indent)
 {
-    nmo_cmd_ctx_t c = *ctx;
-    nmo_object_repository_t *repo = nmo_tool_owner_repository(c.document);
-    nmo_object_t *obj = repo ? nmo_object_repository_find_by_id(repo, object_id) : NULL;
-    if (!obj) {
-        fprintf(stderr, "Error: Object #%u not found\n", object_id);
-        return close_ctx ? nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_ARG_ERROR) : NMO_CLI_EXIT_ARG_ERROR;
-    }
-
-    nmo_class_id_t cid = nmo_object_get_class_id(obj);
-    if (!is_parameter_class(c.registry, cid)) {
-        /* Fall back to generic object show for non-parameter objects */
-        if (close_ctx) {
-            nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_SUCCESS);
-            return nmo_cmd_object_show(argc, argv, global);
-        }
-        return nmo_cmd_object_show_in_session(ctx, argc, argv);
-    }
-
+    nmo_object_id_t object_id = nmo_object_get_id(obj);
+    nmo_class_id_t class_id = nmo_object_get_class_id(obj);
+    const char *class_name = nmo_cli_class_name_from_id(c->ctx, class_id);
     const char *name = nmo_object_get_name(obj);
-    const char *class_name = nmo_cli_class_name_from_id(c.ctx, cid);
 
-    /* Get parameter base state (handles CKParameter/Out/Local hierarchy) */
-    const nmo_parameter_state_t *pstate = nmo_parameter_get_state(obj);
-
-    /* Dynamic value buffer - only for classes with valid Parameter state */
-    char *value_buf = NULL;
-    if (pstate && c.registry && cid != NMO_CID_PARAMETERIN) {
-        value_buf = format_parameter_value(
-            pstate, (nmo_type_registry_t *)c.registry, c.document, NULL);
-    }
-
-    /* Summary buffer with dynamic allocation */
-    size_t summary_size = 8192;
-    char *summary_buf = (char *)malloc(summary_size);
-    if (!summary_buf) {
-        free(value_buf);
-        fprintf(stderr, "Error: Memory allocation failed\n");
-        return close_ctx ? nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR)
-                         : NMO_CLI_EXIT_INTERNAL_ERROR;
-    }
-    summary_buf[0] = '\0';
-
-    if (pstate && c.registry && cid != NMO_CID_PARAMETERIN) {
-        nmo_behavior_param_format_summary(pstate, (nmo_type_registry_t *)c.registry, c.document,
-                                       summary_buf, summary_size);
-    }
-
-    /* Get owner and specialized info based on class */
-    nmo_object_id_t owner_id = 0;
-    nmo_object_id_t source_id = 0;
-    uint32_t destination_count = 0;
-    uint8_t is_shared = 0;
-    nmo_guid_t type_guid = NMO_GUID_NULL;
-
-    const void *state = nmo_object_get_state(obj);
-    if (state) {
-        if (cid == NMO_CID_PARAMETERIN) {
-            const nmo_parameterin_state_t *pin_state =
-                (const nmo_parameterin_state_t *)state;
-            owner_id = nmo_parameterin_owner_id(pin_state);
-            source_id = nmo_parameterin_source_id(pin_state);
-            is_shared = pin_state->is_shared;
-            type_guid = pin_state->type_guid;
-        } else if (cid == NMO_CID_PARAMETEROUT) {
-            const nmo_parameterout_state_t *pout_state =
-                (const nmo_parameterout_state_t *)state;
-            owner_id = nmo_parameterout_owner_id(pout_state);
-            destination_count =
-                nmo_parameterout_valid_destination_count(pout_state);
-            /* ParameterOut inherits from Parameter, so pstate is valid */
-        } else if (cid == NMO_CID_PARAMETERLOCAL) {
-            const nmo_parameterlocal_state_t *plocal_state =
-                (const nmo_parameterlocal_state_t *)state;
-            owner_id = nmo_parameterlocal_owner_id(plocal_state);
-            /* ParameterLocal inherits from Parameter, so pstate is valid */
-        }
-    }
-    const nmo_parameteroperation_state_t *op_state =
-        (cid == NMO_CID_PARAMETEROPERATION)
-            ? (const nmo_parameteroperation_state_t *)state
-            : NULL;
-
-    /* For ParameterIn, get the type from its GUID */
-    const char *type_name_override = NULL;
-    if (cid == NMO_CID_PARAMETERIN && c.registry && !nmo_guid_is_null(type_guid)) {
-        type_name_override = nmo_type_registry_guid_to_name((nmo_type_registry_t *)c.registry, type_guid);
-    }
-
-    /* Hex dump for small buffers */
-    char *hex_dump = NULL;
-    if (pstate && pstate->mode == CKPARAM_MODE_BUFFER &&
-        pstate->buffer_data.data != NULL &&
-        pstate->buffer_data.count > 0 && pstate->buffer_data.count < 64) {
-        hex_dump = parameter_hex_dump_dup(pstate->buffer_data.data,
-                                          pstate->buffer_data.count);
-    }
-
-    const char *type_name_display = type_name_override;
-    if (!type_name_display && pstate && cid != NMO_CID_PARAMETERLOCAL) {
-        type_name_display = nmo_behavior_param_type_name(pstate, (nmo_type_registry_t *)c.registry);
-    }
-
-    nmo_cli_record_t *rec = nmo_cli_record_new();
-    bool ok = rec != NULL &&
-              nmo_cli_record_raw_fmt(rec, "Parameter #%u\n", object_id) &&
-              nmo_cli_record_raw_fmt(rec, "  Class: %s (CID %u)\n",
-                                     class_name ? class_name : "?", cid) &&
+    bool ok = nmo_cli_record_raw_fmt(rec, title_fmt, object_id) &&
+              nmo_cli_record_raw_fmt(rec, "%sClass: %s (CID %u)\n", indent,
+                                     class_name ? class_name : "?", class_id) &&
               nmo_cli_record_uint(rec, "id", NULL, object_id) &&
-              nmo_cli_record_uint(rec, "class_id", NULL, cid);
+              nmo_cli_record_uint(rec, "class_id", NULL, class_id);
     if (class_name) {
         ok = ok && nmo_cli_record_str(rec, "class_name", NULL, class_name);
     }
     if (name && name[0]) {
         ok = ok && nmo_cli_record_str(rec, "name", NULL, name) &&
-             nmo_cli_record_raw_fmt(rec, "  Name:  %s\n", name);
+             nmo_cli_record_raw_fmt(rec, "%sName:  %s\n", indent, name);
     }
-    if (type_name_display) {
-        ok = ok && nmo_cli_record_str(rec, "type", NULL, type_name_display) &&
-             nmo_cli_record_raw_fmt(rec, "  Type:  %s\n", type_name_display);
-    }
+    return ok;
+}
 
-    if (pstate) {
-        const char *mode = nmo_behavior_param_mode_to_string(pstate->mode);
-        ok = ok && nmo_cli_record_str(rec, "mode", NULL, mode) &&
-             nmo_cli_record_raw_fmt(rec, "  Mode:  %s\n", mode) &&
-             nmo_cli_record_str_opt(rec, "value", NULL, value_buf, NULL);
-        if (pstate->buffer_data.data) {
-            ok = ok && nmo_cli_record_uint(rec, "buffer_size", NULL,
-                                           (uint64_t)pstate->buffer_data.count);
-        }
-        ok = ok && nmo_cli_record_str_opt(rec, "hex", NULL, hex_dump, NULL);
-    }
-
-    if (owner_id != 0) {
-        nmo_object_t *owner_obj = repo ? nmo_object_repository_find_by_id(repo, owner_id) : NULL;
+static bool parameter_add_relations(nmo_cli_record_t *rec,
+                                    const nmo_cmd_ctx_t *c,
+                                    nmo_object_repository_t *repo,
+                                    nmo_object_id_t object_id,
+                                    const parameter_inspect_info_t *info,
+                                    const char *indent)
+{
+    bool ok = true;
+    if (info->owner_id != 0) {
+        nmo_object_t *owner_obj = repo ? nmo_object_repository_find_by_id(repo, info->owner_id) : NULL;
         const char *owner_name = owner_obj ? nmo_object_get_name(owner_obj) : NULL;
         bool named = owner_name && owner_name[0];
-        ok = ok && nmo_cli_record_uint(rec, "owner_id", NULL, owner_id) &&
-             nmo_cli_record_raw_fmt(rec, "  Owner: #%u%s%s%s\n", owner_id,
-                                    named ? " (" : "", named ? owner_name : "",
-                                    named ? ")" : "");
+        ok = nmo_cli_record_uint(rec, "owner_id", NULL, info->owner_id) &&
+             nmo_cli_record_raw_fmt(rec, "%sOwner: #%u%s%s%s\n", indent,
+                                    info->owner_id, named ? " (" : "",
+                                    named ? owner_name : "", named ? ")" : "");
     }
-    if (source_id != 0) {
-        ok = ok && nmo_cli_record_uint(rec, "source_id", NULL, source_id) &&
-             nmo_cli_record_bool(rec, "is_shared", NULL, is_shared != 0) &&
-             nmo_cli_record_raw_fmt(rec, "  Source: #%u%s\n", source_id,
-                                    is_shared ? " (shared)" : " (direct)");
+    if (ok && info->source_id != 0) {
+        ok = nmo_cli_record_uint(rec, "source_id", NULL, info->source_id) &&
+             nmo_cli_record_bool(rec, "is_shared", NULL, info->is_shared != 0) &&
+             nmo_cli_record_raw_fmt(rec, "%sSource: #%u%s\n", indent, info->source_id,
+                                    info->is_shared ? " (shared)" : " (direct)");
     }
-    if (cid == NMO_CID_PARAMETERIN) {
-        ok = ok && parameter_add_parameterin_resolution(
-            rec, c.ctx, c.document, repo, c.registry, object_id);
+    if (ok && info->class_id == NMO_CID_PARAMETERIN) {
+        ok = parameter_add_parameterin_resolution(
+            rec, c->ctx, c->document, repo, c->registry, object_id);
     }
-    if (op_state) {
-        ok = ok && parameter_add_operation(rec, repo, c.registry, op_state);
+    if (ok && info->op_state != NULL) {
+        ok = parameter_add_operation(rec, repo, c->registry, info->op_state);
     }
-    if (destination_count > 0) {
-        ok = ok && nmo_cli_record_uint(rec, "destination_count", NULL, destination_count) &&
-             nmo_cli_record_raw_fmt(rec, "  Destinations: %u\n", destination_count);
+    if (ok && info->destination_count > 0) {
+        ok = nmo_cli_record_uint(rec, "destination_count", NULL, info->destination_count) &&
+             nmo_cli_record_raw_fmt(rec, "%sDestinations: %u\n", indent, info->destination_count);
+    }
+    return ok;
+}
+
+static int parameter_show_run(nmo_cmd_ctx_t *c, uint32_t object_id,
+                              int argc, char **argv,
+                              const nmo_cli_global_opts_t *global,
+                              bool from_cli)
+{
+    nmo_object_repository_t *repo = nmo_tool_owner_repository(c->document);
+    nmo_object_t *obj = repo ? nmo_object_repository_find_by_id(repo, object_id) : NULL;
+    if (!obj) {
+        fprintf(stderr, "Error: Object #%u not found\n", object_id);
+        return NMO_CLI_EXIT_ARG_ERROR;
     }
 
-    if (summary_buf[0]) {
-        ok = ok && nmo_cli_record_raw_fmt(rec, "  Value: %s\n", summary_buf);
-    }
-    if (pstate && pstate->buffer_data.data) {
-        ok = ok && nmo_cli_record_raw_fmt(rec, "  Buffer: %zu bytes\n",
-                                          pstate->buffer_data.count);
-    }
-    if (hex_dump && hex_dump[0]) {
-        ok = ok && nmo_cli_record_raw_fmt(rec, "  Hex:   %s\n", hex_dump);
+    nmo_class_id_t cid = nmo_object_get_class_id(obj);
+    if (!is_parameter_class(c->registry, cid)) {
+        if (from_cli) {
+            nmo_cmd_ctx_done(c, NMO_CLI_EXIT_SUCCESS);
+            return nmo_cmd_object_show(argc, argv, global);
+        }
+        return nmo_cmd_object_show_in_session(c, argc, argv);
     }
 
-    free(hex_dump);
+    parameter_inspect_info_t info;
+    parameter_inspect_extract(obj, &info);
+    const nmo_parameter_state_t *pstate = info.pstate;
+
+    char *value_buf = NULL;
+    if (pstate && c->registry) {
+        value_buf = nmo_core_param_value_dup(pstate, c->registry, c->document);
+    }
+
+    size_t summary_size = 8192;
+    char *summary_buf = (char *)malloc(summary_size);
+    if (!summary_buf) {
+        free(value_buf);
+        fprintf(stderr, "Error: Memory allocation failed\n");
+        return NMO_CLI_EXIT_INTERNAL_ERROR;
+    }
+    summary_buf[0] = '\0';
+    if (pstate && c->registry) {
+        nmo_behavior_param_format_summary(
+            pstate, (nmo_type_registry_t *)c->registry, c->document,
+            summary_buf, summary_size);
+    }
+
+    char hex_buf[256] = "";
+    if (pstate && pstate->mode == CKPARAM_MODE_BUFFER &&
+        pstate->buffer_data.data != NULL &&
+        pstate->buffer_data.count > 0 && pstate->buffer_data.count < 64) {
+        nmo_format_hex(pstate->buffer_data.data, pstate->buffer_data.count, 0,
+                       hex_buf, sizeof(hex_buf));
+    }
+
+    const char *type_name_display = NULL;
+    if (cid == NMO_CID_PARAMETERIN && c->registry && !nmo_guid_is_null(info.type_guid)) {
+        type_name_display = nmo_type_registry_guid_to_name(
+            (nmo_type_registry_t *)c->registry, info.type_guid);
+    } else if (pstate && cid != NMO_CID_PARAMETERLOCAL) {
+        type_name_display = nmo_behavior_param_type_name(
+            pstate, (nmo_type_registry_t *)c->registry);
+    }
+
+    nmo_cli_record_t *rec = nmo_cli_record_new();
+    bool ok = rec != NULL &&
+              parameter_add_header(rec, c, obj, "Parameter #%u\n", "  ");
+    if (ok && type_name_display) {
+        ok = nmo_cli_record_str(rec, "type", NULL, type_name_display) &&
+             nmo_cli_record_raw_fmt(rec, "  Type:  %s\n", type_name_display);
+    }
+    if (ok && pstate) {
+        const char *mode = nmo_behavior_param_mode_to_string(pstate->mode);
+        ok = nmo_cli_record_str(rec, "mode", NULL, mode) &&
+             nmo_cli_record_raw_fmt(rec, "  Mode:  %s\n", mode) &&
+             nmo_cli_record_str_opt(rec, "value", NULL, value_buf, NULL);
+        if (ok && pstate->buffer_data.data) {
+            ok = nmo_cli_record_uint(rec, "buffer_size", NULL,
+                                     (uint64_t)pstate->buffer_data.count);
+        }
+        ok = ok && nmo_cli_record_str_opt(rec, "hex", NULL, hex_buf[0] ? hex_buf : NULL, NULL);
+    }
+    ok = ok && parameter_add_relations(rec, c, repo, object_id, &info, "  ");
+    if (ok && summary_buf[0]) {
+        ok = nmo_cli_record_raw_fmt(rec, "  Value: %s\n", summary_buf);
+    }
+    if (ok && pstate && pstate->buffer_data.data) {
+        ok = nmo_cli_record_raw_fmt(rec, "  Buffer: %zu bytes\n",
+                                    pstate->buffer_data.count);
+    }
+    if (ok && hex_buf[0]) {
+        ok = nmo_cli_record_raw_fmt(rec, "  Hex:   %s\n", hex_buf);
+    }
+
     free(value_buf);
     free(summary_buf);
-
-    int rc = parameter_emit(&c, rec, ok, "parameter.show");
-    return close_ctx ? nmo_cmd_ctx_done(&c, rc) : rc;
+    return nmo_cmd_ctx_emit_checked_record(c, rec, ok, "parameter.show", 0, c->colorize);
 }
 
 static int parameter_show_parse_id(nmo_cmd_ctx_t *c, int argc, char **argv,
@@ -839,9 +622,10 @@ int nmo_cmd_parameter_show(int argc, char **argv, const nmo_cli_global_opts_t *g
     if (rc == NMO_CLI_EXIT_SUCCESS) {
         rc = nmo_cmd_ctx_open(&c);
     }
-    if (rc) return nmo_cmd_ctx_done(&c, rc);
-
-    return parameter_show_run(&c, object_id, argc, argv, global, true);
+    if (rc == NMO_CLI_EXIT_SUCCESS) {
+        rc = parameter_show_run(&c, object_id, argc, argv, global, true);
+    }
+    return nmo_cmd_ctx_done(&c, rc);
 }
 
 static int nmo_cmd_parameter_show_in_session(nmo_cmd_ctx_t *ctx, int argc, char **argv) {
@@ -865,10 +649,9 @@ static bool parameter_dump_add_hex(nmo_cli_record_t *rec, const uint8_t *data, s
     bool ok = nmo_cli_record_raw(rec, "Hex:   ");
     for (size_t row = 0; ok && row < display_len; row += 16) {
         size_t n = display_len - row < 16 ? display_len - row : 16;
-        char *line = parameter_hex_dump_dup(data + row, n);
-        ok = line != NULL &&
-             nmo_cli_record_raw_fmt(rec, "%s%s ", row ? "\n       " : "", line);
-        free(line);
+        char line[64];
+        nmo_format_hex(data + row, n, 0, line, sizeof(line));
+        ok = nmo_cli_record_raw_fmt(rec, "%s%s ", row ? "\n       " : "", line);
     }
     if (ok && size > 64) {
         ok = nmo_cli_record_raw_fmt(rec, "\n       ... (%zu bytes total)", size);
@@ -884,127 +667,59 @@ static bool parameter_dump_build_record(const nmo_cmd_ctx_t *c,
 {
     nmo_type_registry_t *registry = (nmo_type_registry_t *)c->registry;
     nmo_object_id_t object_id = nmo_object_get_id(obj);
-    nmo_class_id_t class_id = nmo_object_get_class_id(obj);
-    const char *class_name = nmo_cli_class_name_from_id(c->ctx, class_id);
-    const char *name = nmo_object_get_name(obj);
-
-    bool ok = nmo_cli_record_raw_fmt(rec, "=== Parameter #%u ===\n", object_id) &&
-              nmo_cli_record_raw_fmt(rec, "Class: %s (CID %u)\n",
-                                     class_name ? class_name : "?", class_id) &&
-              nmo_cli_record_uint(rec, "id", NULL, object_id) &&
-              nmo_cli_record_uint(rec, "class_id", NULL, class_id);
-    if (class_name) {
-        ok = ok && nmo_cli_record_str(rec, "class_name", NULL, class_name);
-    }
-    if (name && name[0]) {
-        ok = ok && nmo_cli_record_str(rec, "name", NULL, name) &&
-             nmo_cli_record_raw_fmt(rec, "Name:  %s\n", name);
-    }
-
-    const void *state = nmo_object_get_state(obj);
-    if (!state) {
+    parameter_inspect_info_t info;
+    bool ok = parameter_add_header(rec, c, obj, "=== Parameter #%u ===\n", "");
+    if (!parameter_inspect_extract(obj, &info)) {
         return ok && nmo_cli_record_raw(rec, "No state available\n\n");
     }
 
-    /* Parameter state is only valid for Parameter, ParameterLocal, ParameterOut */
-    const nmo_parameter_state_t *pstate = NULL;
-    nmo_guid_t type_guid = NMO_GUID_NULL;
-    nmo_object_id_t owner_id = 0;
-    nmo_object_id_t source_id = 0;
-    uint8_t is_shared = 0;
-    uint32_t destination_count = 0;
-
-    if (class_id == NMO_CID_PARAMETERIN) {
-        const nmo_parameterin_state_t *pin = (const nmo_parameterin_state_t *)state;
-        type_guid = pin->type_guid;
-        owner_id = nmo_parameterin_owner_id(pin);
-        source_id = nmo_parameterin_source_id(pin);
-        is_shared = pin->is_shared;
-    } else if (class_id != NMO_CID_PARAMETEROPERATION) {
-        pstate = (const nmo_parameter_state_t *)state;
-        type_guid = pstate->type_guid;
-        if (class_id == NMO_CID_PARAMETEROUT) {
-            const nmo_parameterout_state_t *pout = (const nmo_parameterout_state_t *)state;
-            owner_id = nmo_parameterout_owner_id(pout);
-            destination_count = nmo_parameterout_valid_destination_count(pout);
-        } else if (class_id == NMO_CID_PARAMETERLOCAL) {
-            owner_id = nmo_parameterlocal_owner_id((const nmo_parameterlocal_state_t *)state);
-        }
-    }
-
+    const nmo_parameter_state_t *pstate = info.pstate;
     const char *type_name = NULL;
-    if (class_id == NMO_CID_PARAMETERIN && !nmo_guid_is_null(type_guid)) {
-        type_name = nmo_type_registry_guid_to_name(registry, type_guid);
+    if (info.class_id == NMO_CID_PARAMETERIN && !nmo_guid_is_null(info.type_guid)) {
+        type_name = nmo_type_registry_guid_to_name(registry, info.type_guid);
     } else if (pstate) {
         type_name = nmo_behavior_param_type_name(pstate, registry);
     }
-    if (type_name) {
-        ok = ok && nmo_cli_record_str(rec, "type_name", NULL, type_name) &&
+    if (ok && type_name) {
+        ok = nmo_cli_record_str(rec, "type_name", NULL, type_name) &&
              nmo_cli_record_raw_fmt(rec, "Type:  %s\n", type_name);
     }
-    if (!nmo_guid_is_null(type_guid)) {
+    if (ok && !nmo_guid_is_null(info.type_guid)) {
         char guid_str[NMO_GUID_STRING_SIZE];
-        nmo_guid_format(type_guid, guid_str, sizeof(guid_str));
-        ok = ok && nmo_cli_record_guid(rec, "type_guid", NULL, type_guid) &&
+        nmo_guid_format(info.type_guid, guid_str, sizeof(guid_str));
+        ok = nmo_cli_record_guid(rec, "type_guid", NULL, info.type_guid) &&
              nmo_cli_record_raw_fmt(rec, "GUID:  %s\n", guid_str);
     }
 
     const char *mode = pstate ? nmo_behavior_param_mode_to_string(pstate->mode) : "none";
     ok = ok && nmo_cli_record_raw_fmt(rec, "Mode:  %s\n", mode);
     char *value = NULL;
-    if (pstate) {
-        value = format_parameter_value(pstate, registry, c->document, NULL);
-        ok = ok && nmo_cli_record_str(rec, "mode", NULL, mode);
-        if (value) {
-            ok = ok && nmo_cli_record_str(rec, "value", NULL, value);
+    if (ok && pstate) {
+        value = nmo_core_param_value_dup(pstate, c->registry, c->document);
+        ok = nmo_cli_record_str(rec, "mode", NULL, mode);
+        if (ok && value) {
+            ok = nmo_cli_record_str(rec, "value", NULL, value);
         }
-        if (pstate->buffer_data.data) {
-            ok = ok && nmo_cli_record_uint(rec, "buffer_size", NULL,
-                                           (uint64_t)pstate->buffer_data.count);
+        if (ok && pstate->buffer_data.data) {
+            ok = nmo_cli_record_uint(rec, "buffer_size", NULL,
+                                     (uint64_t)pstate->buffer_data.count);
         }
     }
 
-    if (owner_id != 0) {
-        nmo_object_t *owner_obj = repo ? nmo_object_repository_find_by_id(repo, owner_id) : NULL;
-        const char *owner_name = owner_obj ? nmo_object_get_name(owner_obj) : NULL;
-        bool named = owner_name && owner_name[0];
-        ok = ok && nmo_cli_record_uint(rec, "owner_id", NULL, owner_id) &&
-             nmo_cli_record_raw_fmt(rec, "Owner: #%u%s%s%s\n", owner_id,
-                                    named ? " (" : "", named ? owner_name : "",
-                                    named ? ")" : "");
-    }
-    if (source_id != 0) {
-        ok = ok && nmo_cli_record_uint(rec, "source_id", NULL, source_id) &&
-             nmo_cli_record_bool(rec, "is_shared", NULL, is_shared != 0) &&
-             nmo_cli_record_raw_fmt(rec, "Source: #%u%s\n", source_id,
-                                    is_shared ? " (shared)" : " (direct)");
-    }
-    if (class_id == NMO_CID_PARAMETERIN) {
-        ok = ok && parameter_add_parameterin_resolution(
-            rec, c->ctx, c->document, repo, registry, object_id);
-    }
-    if (class_id == NMO_CID_PARAMETEROPERATION) {
-        ok = ok && parameter_add_operation(
-            rec, repo, registry, (const nmo_parameteroperation_state_t *)state);
-    }
-    if (destination_count > 0) {
-        ok = ok && nmo_cli_record_uint(rec, "destination_count", NULL, destination_count) &&
-             nmo_cli_record_raw_fmt(rec, "Destinations: %u\n", destination_count);
-    }
+    ok = ok && parameter_add_relations(rec, c, repo, object_id, &info, "");
 
-    /* Decoded value - only available for Parameter-derived classes */
-    if (pstate) {
+    if (ok && pstate) {
         if (value) {
-            ok = ok && nmo_cli_record_raw_fmt(rec, "Value: %s\n", value);
+            ok = nmo_cli_record_raw_fmt(rec, "Value: %s\n", value);
         }
-        if (pstate->buffer_data.data) {
-            ok = ok && nmo_cli_record_raw_fmt(rec, "Buffer: %zu bytes\n",
-                                              pstate->buffer_data.count);
+        if (ok && pstate->buffer_data.data) {
+            ok = nmo_cli_record_raw_fmt(rec, "Buffer: %zu bytes\n",
+                                        pstate->buffer_data.count);
         }
-        if (pstate->mode == CKPARAM_MODE_BUFFER && pstate->buffer_data.data &&
+        if (ok && pstate->mode == CKPARAM_MODE_BUFFER && pstate->buffer_data.data &&
             pstate->buffer_data.count > 0) {
-            ok = ok && parameter_dump_add_hex(rec, (const uint8_t *)pstate->buffer_data.data,
-                                              pstate->buffer_data.count);
+            ok = parameter_dump_add_hex(rec, (const uint8_t *)pstate->buffer_data.data,
+                                        pstate->buffer_data.count);
         }
     }
     free(value);
@@ -1080,115 +795,96 @@ static int parameter_dump_parse(nmo_cmd_ctx_t *c, int argc, char **argv,
     return NMO_CLI_EXIT_SUCCESS;
 }
 
-static int parameter_dump_run(nmo_cmd_ctx_t *ctx, const parameter_dump_args_t *args,
-                              bool close_ctx)
+typedef struct parameter_dump_visit {
+    const nmo_cmd_ctx_t *c;
+    nmo_object_repository_t *repo;
+    bool has_filter;
+    nmo_guid_t filter_guid;
+    nmo_core_record_list_t list;
+} parameter_dump_visit_t;
+
+static int parameter_dump_visitor(size_t index, nmo_object_t *obj,
+                                  const nmo_cmd_ctx_t *c, void *user)
 {
-    nmo_cmd_ctx_t c = *ctx;
-    bool dump_all = args->dump_all;
-    bool has_filter = args->has_filter;
-    nmo_guid_t filter_guid = args->filter_guid;
-    uint32_t object_id = args->object_id;
-    int rc = NMO_CLI_EXIT_SUCCESS;
-    nmo_object_repository_t *repo = nmo_tool_owner_repository(c.document);
+    (void)index;
+    (void)c;
+    parameter_dump_visit_t *st = (parameter_dump_visit_t *)user;
+    if (st->has_filter) {
+        nmo_class_id_t class_id = nmo_object_get_class_id(obj);
+        const void *ptr = nmo_object_get_state(obj);
+        nmo_guid_t obj_type_guid = NMO_GUID_NULL;
+        if (class_id == NMO_CID_PARAMETERIN) {
+            const nmo_parameterin_state_t *pin = (const nmo_parameterin_state_t *)ptr;
+            if (pin) obj_type_guid = pin->type_guid;
+        } else if (ptr) {
+            obj_type_guid = ((const nmo_parameter_state_t *)ptr)->type_guid;
+        }
+        if (!nmo_guid_equals(obj_type_guid, st->filter_guid)) {
+            return 0;
+        }
+    }
+    nmo_cli_record_t *item = nmo_cli_record_new();
+    bool ok = item != NULL && parameter_dump_build_record(st->c, st->repo, obj, item);
+    nmo_core_record_list_push(&st->list, item, ok);
+    return st->list.out_of_memory ? 1 : 0;
+}
 
-    parameter_target_list_t all_targets = {0};
-    nmo_object_t *single_target = NULL;
-    nmo_object_t **targets = NULL;
-    size_t target_count = 0;
+static int parameter_dump_run(nmo_cmd_ctx_t *c, const parameter_dump_args_t *args)
+{
+    nmo_object_repository_t *repo = nmo_tool_owner_repository(c->document);
+    parameter_dump_visit_t st = {
+        .c = c,
+        .repo = repo,
+        .has_filter = args->has_filter,
+        .filter_guid = args->filter_guid,
+    };
 
-    if (dump_all) {
+    if (args->dump_all) {
         nmo_object_query_t query = {
             .predicate = parameter_query_predicate,
-            .predicate_user_data = (void *)c.registry,
+            .predicate_user_data = (void *)c->registry,
         };
-        rc = nmo_core_object_query_run(&c, &query,
-                                       parameter_target_collect_visitor,
-                                       &all_targets, NULL);
-        if (rc != NMO_CLI_EXIT_SUCCESS || all_targets.oom) {
-            free(all_targets.items);
+        int rc = nmo_core_object_query_run(c, &query, parameter_dump_visitor, &st, NULL);
+        if (rc != NMO_CLI_EXIT_SUCCESS || st.list.out_of_memory) {
+            nmo_core_record_list_free(&st.list);
             fprintf(stderr, "Error: Failed to collect parameters\n");
-            return close_ctx ? nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR)
-                             : NMO_CLI_EXIT_INTERNAL_ERROR;
+            return NMO_CLI_EXIT_INTERNAL_ERROR;
         }
-        targets = all_targets.items;
-        target_count = all_targets.count;
     } else {
-        single_target = repo ? nmo_object_repository_find_by_id(repo, object_id) : NULL;
-        if (!single_target) {
-            fprintf(stderr, "Error: Object #%u not found\n", object_id);
-            return close_ctx ? nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_ARG_ERROR)
-                             : NMO_CLI_EXIT_ARG_ERROR;
+        nmo_object_t *single = repo ? nmo_object_repository_find_by_id(repo, args->object_id) : NULL;
+        if (!single) {
+            fprintf(stderr, "Error: Object #%u not found\n", args->object_id);
+            return NMO_CLI_EXIT_ARG_ERROR;
         }
-
-        nmo_class_id_t cid = nmo_object_get_class_id(single_target);
-        if (!is_parameter_class(c.registry, cid)) {
-            fprintf(stderr, "Error: Object #%u is not a parameter (class %u)\n", object_id, cid);
-            return close_ctx ? nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_ARG_ERROR)
-                             : NMO_CLI_EXIT_ARG_ERROR;
+        nmo_class_id_t cid = nmo_object_get_class_id(single);
+        if (!is_parameter_class(c->registry, cid)) {
+            fprintf(stderr, "Error: Object #%u is not a parameter (class %u)\n", args->object_id, cid);
+            return NMO_CLI_EXIT_ARG_ERROR;
         }
-        targets = &single_target;
-        target_count = 1;
-    }
-
-    /* Keep the targets that pass the class and type filters. */
-    size_t dump_count = 0;
-    for (size_t i = 0; i < target_count; ++i) {
-        nmo_object_t *obj = targets[i];
-        nmo_class_id_t class_id = nmo_object_get_class_id(obj);
-
-        if (dump_all && !is_parameter_class(c.registry, class_id)) {
-            continue;
+        parameter_dump_visitor(0, single, c, &st);
+        if (st.list.out_of_memory) {
+            nmo_core_record_list_free(&st.list);
+            return NMO_CLI_EXIT_INTERNAL_ERROR;
         }
-
-        /* Apply type GUID filter if specified */
-        if (has_filter) {
-            const void *st = nmo_object_get_state(obj);
-            nmo_guid_t obj_type_guid = NMO_GUID_NULL;
-
-            if (class_id == NMO_CID_PARAMETERIN) {
-                const nmo_parameterin_state_t *pin = (const nmo_parameterin_state_t *)st;
-                if (pin) obj_type_guid = pin->type_guid;
-            } else if (st) {
-                const nmo_parameter_state_t *pst = (const nmo_parameter_state_t *)st;
-                obj_type_guid = pst->type_guid;
-            }
-
-            if (!nmo_guid_equals(obj_type_guid, filter_guid)) {
-                if (!dump_all) {
-                    fprintf(stderr, "Error: Parameter #%u type does not match filter\n", object_id);
-                    free(all_targets.items);
-                    return close_ctx ? nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_ARG_ERROR)
-                                     : NMO_CLI_EXIT_ARG_ERROR;
-                }
-                continue;
-            }
+        if (st.list.count == 0) {
+            fprintf(stderr, "Error: Parameter #%u type does not match filter\n", args->object_id);
+            return NMO_CLI_EXIT_ARG_ERROR;
         }
-
-        targets[dump_count++] = obj;
     }
 
     nmo_cli_record_t *rec = nmo_cli_record_new();
-    bool ok = rec != NULL &&
-              nmo_cli_record_uint(rec, "count", NULL, (uint64_t)dump_count);
+    bool ok = rec != NULL && nmo_cli_record_uint(rec, "count", NULL, (uint64_t)st.list.count);
     nmo_cli_record_array_t *params = ok ? nmo_cli_record_array(rec, "parameters", NULL) : NULL;
     ok = params != NULL;
     if (ok) {
         nmo_cli_record_array_omit_heading(params);
         nmo_cli_record_array_inline_items(params);
     }
-    for (size_t i = 0; ok && i < dump_count; ++i) {
-        nmo_cli_record_t *item = nmo_cli_record_new();
-        ok = item != NULL && parameter_dump_build_record(&c, repo, targets[i], item);
-        if (!ok) {
-            nmo_cli_record_free(item);
-        } else {
-            ok = nmo_cli_record_array_add(params, item);
-        }
+    for (size_t i = 0; i < st.list.count; ++i) {
+        ok = nmo_cli_record_array_add(ok ? params : NULL, st.list.items[i]);
     }
-
-    free(all_targets.items);
-    rc = parameter_emit(&c, rec, ok, "parameter.dump");
-    return close_ctx ? nmo_cmd_ctx_done(&c, rc) : rc;
+    free(st.list.items);
+    return nmo_cmd_ctx_emit_checked_record(c, rec, ok, "parameter.dump", 0, c->colorize);
 }
 
 int nmo_cmd_parameter_dump(int argc, char **argv, const nmo_cli_global_opts_t *global) {
@@ -1202,9 +898,10 @@ int nmo_cmd_parameter_dump(int argc, char **argv, const nmo_cli_global_opts_t *g
     if (rc == NMO_CLI_EXIT_SUCCESS) {
         rc = nmo_cmd_ctx_open(&c);
     }
-    if (rc) return nmo_cmd_ctx_done(&c, rc);
-
-    return parameter_dump_run(&c, &args, true);
+    if (rc == NMO_CLI_EXIT_SUCCESS) {
+        rc = parameter_dump_run(&c, &args);
+    }
+    return nmo_cmd_ctx_done(&c, rc);
 }
 
 static int nmo_cmd_parameter_dump_in_session(nmo_cmd_ctx_t *ctx, int argc, char **argv) {
@@ -1217,40 +914,36 @@ static int nmo_cmd_parameter_dump_in_session(nmo_cmd_ctx_t *ctx, int argc, char 
         return rc;
     }
 
-    return parameter_dump_run(ctx, &args, false);
+    return parameter_dump_run(ctx, &args);
 }
 
-/* ============================================================================
- * parameter set - Set a parameter value and save
- *
- *   nmo parameter set <param-id> <value> <file> -o <output>
- *   nmo parameter set --owner <beh-id> --name "Speed" <value> <file> -o <output>
- *   nmo parameter set --owner <beh-id> --index 2 <value> <file> -o <output>
- *   nmo parameter set --hex <param-id> <hex-value> <file> -o <output>
- *   nmo parameter set --dry-run <param-id> <value> <file>
- * ============================================================================ */
-
-/* get_mutable_pstate moved to library: nmo_parameter_get_mutable_state() */
-
-/**
- * @brief Find a settable parameter by owner behavior + name.
- *
- * Looks up the parameter in the owner's behavior arrays, then skips
- * ParameterIn (no buffer data).
- */
 static nmo_object_t *find_param_by_owner_name(
     nmo_object_repository_t *repo,
-    const nmo_type_registry_t *registry,
     nmo_object_t *owner_obj,
     const char *param_name)
 {
-    (void)registry;
-    nmo_object_t *pobj =
-        find_behavior_parameter_by_name(repo, owner_obj, param_name);
-    if (!pobj) return NULL;
-    /* ParameterIn has no buffer data -- skip it for set operations */
-    if (nmo_object_get_class_id(pobj) == NMO_CID_PARAMETERIN) return NULL;
-    return pobj;
+    if (!repo || !owner_obj || !param_name) return NULL;
+    const nmo_behavior_state_t *bstate =
+        (const nmo_behavior_state_t *)nmo_object_get_state(owner_obj);
+    if (!bstate) return NULL;
+
+    const nmo_array_t *arrays[] = {
+        &bstate->in_parameters, &bstate->out_parameters, &bstate->local_parameters,
+    };
+    for (int a = 0; a < 3; a++) {
+        const nmo_array_t *arr = arrays[a];
+        if (!arr->data || arr->count == 0) continue;
+        for (size_t i = 0; i < arr->count; i++) {
+            nmo_object_t *pobj = nmo_object_repository_find_by_id(
+                repo, nmo_behavior_ref_array_get_id(arr, i));
+            if (!pobj) continue;
+            const char *pname = nmo_object_get_name(pobj);
+            if (pname && strcmp(pname, param_name) == 0) {
+                return nmo_object_get_class_id(pobj) == NMO_CID_PARAMETERIN ? NULL : pobj;
+            }
+        }
+    }
+    return NULL;
 }
 
 /**
@@ -1297,6 +990,8 @@ static nmo_object_t *find_param_by_owner_index(
 }
 
 typedef struct parameter_set_args {
+    bool has_direct_id;
+    uint32_t direct_id;
     const char *id_str;
     const char *owner_str;
     const char *name_str;
@@ -1314,29 +1009,6 @@ typedef struct parameter_set_args {
     nmo_edit_report_t edit_report;
     bool edit_report_ready;
 } parameter_set_args_t;
-
-static int parameter_reject_in_session_output_option(bool present)
-{
-    if (present) {
-        fprintf(stderr, "Error: REPL mutations update the loaded session; use 'save <path>' to write a file\n");
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-    return NMO_CLI_EXIT_SUCCESS;
-}
-
-static char *parameter_strdup_malloc(const char *src)
-{
-    if (src == NULL) {
-        return NULL;
-    }
-    size_t len = strlen(src) + 1u;
-    char *copy = (char *)malloc(len);
-    if (copy == NULL) {
-        return NULL;
-    }
-    memcpy(copy, src, len);
-    return copy;
-}
 
 static void parameter_set_args_cleanup(parameter_set_args_t *args)
 {
@@ -1424,14 +1096,14 @@ static int parameter_set_mutate(
             return NMO_CLI_EXIT_NOT_FOUND;
         }
         nmo_class_id_t owner_cid = nmo_object_get_class_id(owner_obj);
-        if (!parameter_is_behavior_class(c->registry, owner_cid)) {
+        if (!is_behavior_class(c->registry, owner_cid) && owner_cid != NMO_CID_BEHAVIOR) {
             fprintf(stderr, "Error: Owner object #%u is not a CKBehavior (class %u)\n",
                     owner_id, owner_cid);
             return NMO_CLI_EXIT_ARG_ERROR;
         }
 
         if (args->name_str) {
-            param_obj = find_param_by_owner_name(repo, c->registry, owner_obj, args->name_str);
+            param_obj = find_param_by_owner_name(repo, owner_obj, args->name_str);
             if (!param_obj) {
                 fprintf(stderr, "Error: No parameter named '%s' in owner #%u\n",
                         args->name_str, owner_id);
@@ -1450,8 +1122,8 @@ static int parameter_set_mutate(
             return NMO_CLI_EXIT_ARG_ERROR;
         }
     } else {
-        uint32_t param_id;
-        if (!nmo_tool_parse_u32(args->id_str, &param_id)) {
+        uint32_t param_id = args->direct_id;
+        if (!args->has_direct_id && !nmo_tool_parse_u32(args->id_str, &param_id)) {
             fprintf(stderr, "Error: Invalid parameter ID '%s'\n", args->id_str);
             return NMO_CLI_EXIT_ARG_ERROR;
         }
@@ -1479,8 +1151,7 @@ static int parameter_set_mutate(
     }
 
     args->param_id = nmo_object_get_id(param_obj);
-    args->old_value_str = format_parameter_value(
-        pstate, (nmo_type_registry_t *)c->registry, c->document, NULL);
+    args->old_value_str = nmo_core_param_value_dup(pstate, c->registry, c->document);
     args->param_name = nmo_object_get_name(param_obj);
     args->type_name = nmo_behavior_param_type_name(pstate, (nmo_type_registry_t *)c->registry);
     args->mode_name = nmo_behavior_param_mode_to_string(pstate->mode);
@@ -1587,10 +1258,9 @@ static int parameter_set_mutate(
     }
 
     if (dry_run) {
-        args->new_value_str = parameter_strdup_malloc(args->value_str);
+        args->new_value_str = nmo_tool_strdup(args->value_str);
     } else {
-        args->new_value_str = format_parameter_value(
-            pstate, (nmo_type_registry_t *)c->registry, c->document, NULL);
+        args->new_value_str = nmo_core_param_value_dup(pstate, c->registry, c->document);
     }
     if (!args->new_value_str) {
         return NMO_CLI_EXIT_INTERNAL_ERROR;
@@ -1660,180 +1330,134 @@ static int parameter_set_report(
          nmo_cli_record_raw_fmt(rec, "  New:   %s\n",
                                 args->new_value_str ? args->new_value_str : "(none)");
 
-    if (dry_run) {
-        ok = ok && nmo_cli_record_raw(rec, "  (dry run - not saved)\n");
-    } else if (output_path) {
-        ok = ok && nmo_cli_record_str(rec, "output", NULL, output_path) &&
-             nmo_cli_record_raw_fmt(rec, "Saved to: %s\n", output_path);
-    }
-
-    return parameter_emit(c, rec, ok, "parameter.set");
+    return nmo_cli_write_emit_record(
+        c, rec, ok, dry_run, "  (dry run - not saved)\n", output_path,
+        "parameter.set", c->colorize);
 }
 
-int nmo_cmd_parameter_set(int argc, char **argv, const nmo_cli_global_opts_t *global) {
-    static const nmo_opt_def_t opts[] = {
-        NMO_OPT_DEF_WRITE_OUTPUT,
-        {"--owner",   "-b", NMO_OPT_STRING, "Owner behavior/object ID"},
-        {"--name",    "-n", NMO_OPT_STRING, "Parameter name within owner"},
-        {"--index",   "-i", NMO_OPT_UINT,   "Parameter index within owner"},
-        {"--hex",     NULL, NMO_OPT_FLAG,   "Value is raw hex bytes"},
-        {"--dry-run", NULL, NMO_OPT_FLAG,   "Show old/new without saving"},
-        {"--id",      NULL, NMO_OPT_UINT,   "Parameter object ID"},
-    };
-    enum { OPT_OUTPUT, OPT_OWNER, OPT_NAME, OPT_INDEX, OPT_HEX, OPT_DRYRUN,
-           OPT_ID, OPT_COUNT };
+static const nmo_opt_def_t s_parameter_set_opts[] = {
+    NMO_OPT_DEF_WRITE_OUTPUT,
+    {"--owner",   "-b", NMO_OPT_STRING, "Owner behavior/object ID"},
+    {"--name",    "-n", NMO_OPT_STRING, "Parameter name within owner"},
+    {"--index",   "-i", NMO_OPT_UINT,   "Parameter index within owner"},
+    {"--hex",     NULL, NMO_OPT_FLAG,   "Value is raw hex bytes"},
+    {"--dry-run", NULL, NMO_OPT_FLAG,   "Show old/new without saving"},
+    {"--id",      NULL, NMO_OPT_UINT,   "Parameter object ID"},
+};
+enum { PSET_OPT_OUTPUT, PSET_OPT_OWNER, PSET_OPT_NAME, PSET_OPT_INDEX,
+       PSET_OPT_HEX, PSET_OPT_DRYRUN, PSET_OPT_ID, PSET_OPT_COUNT };
 
-    nmo_cli_global_opts_t local_global = *global;
-    nmo_opt_val_t vals[OPT_COUNT];
+static int parameter_set_parse(int argc, char **argv,
+                               nmo_cli_global_opts_t *local_global,
+                               bool expect_file,
+                               parameter_set_args_t *out_args,
+                               const char **out_output_path,
+                               const char **out_file_path,
+                               bool *out_dry_run)
+{
+    nmo_opt_val_t vals[PSET_OPT_COUNT];
     const char *pos[16];
     nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
-    if (nmo_cli_parse_args(argc, argv, opts, OPT_COUNT, &r, &local_global) != NMO_CLI_EXIT_SUCCESS)
+    int parse_rc = expect_file
+        ? nmo_cli_parse_args(argc, argv, s_parameter_set_opts, PSET_OPT_COUNT, &r, local_global)
+        : (nmo_opt_parse(argc, argv, s_parameter_set_opts, PSET_OPT_COUNT, &r) < 0
+               ? NMO_CLI_EXIT_ARG_ERROR : NMO_CLI_EXIT_SUCCESS);
+    if (parse_rc != NMO_CLI_EXIT_SUCCESS) {
         return NMO_CLI_EXIT_ARG_ERROR;
+    }
+    if (!expect_file &&
+        nmo_cli_reject_in_session_output_option(vals[PSET_OPT_OUTPUT].present) != NMO_CLI_EXIT_SUCCESS) {
+        return NMO_CLI_EXIT_ARG_ERROR;
+    }
 
-    const char *output_path = nmo_opt_str(&vals[OPT_OUTPUT]);
-    const char *owner_str   = nmo_opt_str(&vals[OPT_OWNER]);
-    const char *name_str    = nmo_opt_str(&vals[OPT_NAME]);
-    bool has_index          = vals[OPT_INDEX].present;
-    uint32_t param_index    = has_index ? vals[OPT_INDEX].val.u : 0;
-    bool hex_mode           = nmo_opt_flag(&vals[OPT_HEX]);
-    bool dry_run            = nmo_opt_flag(&vals[OPT_DRYRUN]);
-    bool has_direct_id      = vals[OPT_ID].present;
-    char *direct_id = NULL; /* --id rendered as text for the shared id_str path */
+    bool dry_run = nmo_opt_flag(&vals[PSET_OPT_DRYRUN]);
+    *out_dry_run = dry_run;
+    if (out_output_path) *out_output_path = nmo_opt_str(&vals[PSET_OPT_OUTPUT]);
+    const char *owner_str = nmo_opt_str(&vals[PSET_OPT_OWNER]);
+    bool has_direct_id = vals[PSET_OPT_ID].present;
 
-    /* Determine positional args layout */
-    bool owner_mode = (owner_str != NULL);
     const char *id_str = NULL;
     const char *value_str = NULL;
-    const char *file_path = NULL;
-
-    if (owner_mode) {
-        /* --owner <beh-id> [--name|--index] <value> <file> */
-        if (r.pos_count < 2) {
-            fprintf(stderr, "Usage: nmo parameter set --owner <beh-id> "
-                    "[--name <name> | --index <n>] <value> <file> -o <output>\n");
+    if (owner_str != NULL) {
+        if ((expect_file && r.pos_count < 2) || (!expect_file && r.pos_count != 1)) {
+            fprintf(stderr, "Usage: %s\n",
+                    expect_file
+                        ? "nmo parameter set --owner <beh-id> [--name <name> | --index <n>] <value> <file> -o <output>"
+                        : "parameter set --owner <object-id> [--name <name> | --index <n>] <value>");
             return NMO_CLI_EXIT_ARG_ERROR;
         }
         value_str = r.pos_args[0];
-        file_path = r.pos_args[r.pos_count - 1];
     } else {
-        /* [--id <param-id> | <param-id>] <value> <file> */
-        if ((has_direct_id && r.pos_count < 2) || (!has_direct_id && r.pos_count < 3)) {
-            fprintf(stderr, "Usage: nmo parameter set [--id <param-id> | <param-id>] <value> <file> -o <output>\n");
+        size_t need = (has_direct_id ? 1u : 2u) + (expect_file ? 1u : 0u);
+        if ((expect_file && r.pos_count < need) || (!expect_file && r.pos_count != need)) {
+            fprintf(stderr, "Usage: %s\n",
+                    expect_file
+                        ? "nmo parameter set [--id <param-id> | <param-id>] <value> <file> -o <output>"
+                        : "parameter set [--id <param-id> | <param-id>] <value>");
             return NMO_CLI_EXIT_ARG_ERROR;
         }
-        if (has_direct_id) {
-            direct_id = nmo_tool_strdup_fmt("%u", vals[OPT_ID].val.u);
-            if (!direct_id) {
-                fprintf(stderr, "Error: Out of memory\n");
-                return NMO_CLI_EXIT_INTERNAL_ERROR;
-            }
-        }
-        id_str    = has_direct_id ? direct_id : r.pos_args[0];
+        if (!has_direct_id) id_str = r.pos_args[0];
         value_str = has_direct_id ? r.pos_args[0] : r.pos_args[1];
-        file_path = r.pos_args[r.pos_count - 1];
     }
-
-    parameter_set_args_t args = {
+    if (out_file_path) {
+        *out_file_path = r.pos_args[r.pos_count - 1];
+    }
+    *out_args = (parameter_set_args_t){
+        .has_direct_id = has_direct_id,
+        .direct_id = has_direct_id ? vals[PSET_OPT_ID].val.u : 0u,
         .id_str = id_str,
         .owner_str = owner_str,
-        .name_str = name_str,
+        .name_str = nmo_opt_str(&vals[PSET_OPT_NAME]),
         .value_str = value_str,
-        .param_index = param_index,
-        .has_index = has_index,
-        .hex_mode = hex_mode,
+        .param_index = nmo_opt_uint_or(&vals[PSET_OPT_INDEX], 0),
+        .has_index = vals[PSET_OPT_INDEX].present,
+        .hex_mode = nmo_opt_flag(&vals[PSET_OPT_HEX]),
     };
+    return NMO_CLI_EXIT_SUCCESS;
+}
+
+int nmo_cmd_parameter_set(int argc, char **argv, const nmo_cli_global_opts_t *global) {
+    nmo_cli_global_opts_t local_global = *global;
+    parameter_set_args_t args;
+    const char *output_path = NULL;
+    const char *file_path = NULL;
+    bool dry_run = false;
+    int rc = parameter_set_parse(argc, argv, &local_global, true, &args,
+                                 &output_path, &file_path, &dry_run);
+    if (rc != NMO_CLI_EXIT_SUCCESS) {
+        return rc;
+    }
+
     const nmo_cli_write_spec_t spec = {
         .command_name = "parameter.set",
         .output_required_unless_dry_run = true,
     };
-    int rc = nmo_cli_run_write_command(
-        file_path,
-        output_path,
-        dry_run,
-        &local_global,
-        &spec,
-        parameter_set_mutate,
-        parameter_set_report,
-        &args);
+    rc = nmo_cli_run_write_command(
+        file_path, output_path, dry_run, &local_global, &spec,
+        parameter_set_mutate, parameter_set_report, &args);
     parameter_set_args_cleanup(&args);
-    free(direct_id);
     return rc;
 }
 
 int nmo_cmd_parameter_set_in_session(nmo_cmd_ctx_t *ctx, int argc, char **argv,
                                      nmo_cmd_in_session_result_t *result)
 {
-    static const nmo_opt_def_t opts[] = {
-        NMO_OPT_DEF_WRITE_OUTPUT,
-        {"--owner",   "-b", NMO_OPT_STRING, "Owner behavior/object ID"},
-        {"--name",    "-n", NMO_OPT_STRING, "Parameter name within owner"},
-        {"--index",   "-i", NMO_OPT_UINT,   "Parameter index within owner"},
-        {"--hex",     NULL, NMO_OPT_FLAG,   "Value is raw hex bytes"},
-        {"--dry-run", NULL, NMO_OPT_FLAG,   "Show old/new without saving"},
-        {"--id",      NULL, NMO_OPT_UINT,   "Parameter object ID"},
-    };
-    enum { OPT_OUTPUT, OPT_OWNER, OPT_NAME, OPT_INDEX, OPT_HEX, OPT_DRYRUN,
-           OPT_ID, OPT_COUNT };
-
     if (result != NULL) {
         memset(result, 0, sizeof(*result));
     }
 
-    nmo_opt_val_t vals[OPT_COUNT];
-    const char *pos[16];
-    nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
-    if (nmo_opt_parse(argc, argv, opts, OPT_COUNT, &r) < 0) {
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-    if (parameter_reject_in_session_output_option(vals[OPT_OUTPUT].present) != NMO_CLI_EXIT_SUCCESS) {
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-
-    bool dry_run = nmo_opt_flag(&vals[OPT_DRYRUN]);
+    parameter_set_args_t args;
+    bool dry_run = false;
+    int rc = parameter_set_parse(argc, argv, NULL, false, &args,
+                                 NULL, NULL, &dry_run);
     if (result != NULL) {
         result->dry_run = dry_run;
     }
-
-    const char *owner_str = nmo_opt_str(&vals[OPT_OWNER]);
-    bool has_direct_id = vals[OPT_ID].present;
-    char *direct_id = NULL; /* --id rendered as text for the shared id_str path */
-
-    const char *id_str = NULL;
-    const char *value_str = NULL;
-    if (owner_str != NULL) {
-        if (r.pos_count != 1) {
-            fprintf(stderr, "Usage: parameter set --owner <object-id> "
-                    "[--name <name> | --index <n>] <value>\n");
-            return NMO_CLI_EXIT_ARG_ERROR;
-        }
-        value_str = r.pos_args[0];
-    } else {
-        if ((has_direct_id && r.pos_count != 1) ||
-            (!has_direct_id && r.pos_count != 2)) {
-            fprintf(stderr, "Usage: parameter set [--id <param-id> | <param-id>] <value>\n");
-            return NMO_CLI_EXIT_ARG_ERROR;
-        }
-        if (has_direct_id) {
-            direct_id = nmo_tool_strdup_fmt("%u", vals[OPT_ID].val.u);
-            if (!direct_id) {
-                fprintf(stderr, "Error: Out of memory\n");
-                return NMO_CLI_EXIT_INTERNAL_ERROR;
-            }
-        }
-        id_str = has_direct_id ? direct_id : r.pos_args[0];
-        value_str = has_direct_id ? r.pos_args[0] : r.pos_args[1];
+    if (rc != NMO_CLI_EXIT_SUCCESS) {
+        return rc;
     }
 
-    parameter_set_args_t args = {
-        .id_str = id_str,
-        .owner_str = owner_str,
-        .name_str = nmo_opt_str(&vals[OPT_NAME]),
-        .value_str = value_str,
-        .param_index = nmo_opt_uint_or(&vals[OPT_INDEX], 0),
-        .has_index = vals[OPT_INDEX].present,
-        .hex_mode = nmo_opt_flag(&vals[OPT_HEX]),
-    };
-    int rc = parameter_set_mutate(ctx, dry_run, NULL, &args);
+    rc = parameter_set_mutate(ctx, dry_run, NULL, &args);
     if (rc == NMO_CLI_EXIT_SUCCESS) {
         rc = parameter_set_report(ctx, dry_run, NULL, &args);
     }
@@ -1841,7 +1465,6 @@ int nmo_cmd_parameter_set_in_session(nmo_cmd_ctx_t *ctx, int argc, char **argv,
         result->changed = true;
     }
     parameter_set_args_cleanup(&args);
-    free(direct_id);
     return rc;
 }
 
@@ -1859,7 +1482,12 @@ int nmo_cmd_parameter_in_session(nmo_cmd_ctx_t *ctx, int argc, char **argv)
         return nmo_cmd_parameter_dump_in_session(ctx, argc, argv);
     }
     if (strcmp(argv[0], "list") == 0 || strcmp(argv[0], "ls") == 0) {
-        return parameter_list_run(ctx);
+        nmo_cli_record_t *rec = NULL;
+        int rc = parameter_list_build_cb(ctx, NULL, &rec);
+        if (rc == NMO_CLI_EXIT_SUCCESS) {
+            rc = nmo_cmd_ctx_emit_record(ctx, rec, "parameter.list", 0, ctx->colorize);
+        }
+        return rc;
     }
 
     fprintf(stderr, "Unsupported parameter read action in session: %s\n", argv[0]);

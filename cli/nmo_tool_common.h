@@ -56,6 +56,19 @@ nmo_tool_read_file_status_t nmo_tool_read_file_alloc(
     size_t *out_size,
     int *out_errno);
 
+/**
+ * Read a file via nmo_tool_read_file_alloc() and print standardized errors on failure.
+ * Returns `NMO_CLI_EXIT_SUCCESS`, `NMO_CLI_EXIT_IO_ERROR`, or `NMO_CLI_EXIT_INTERNAL_ERROR`.
+ */
+int nmo_tool_read_file_logged(
+    const char *path,
+    size_t max_bytes,
+    bool allow_empty,
+    bool nul_terminate,
+    const char *label,
+    uint8_t **out_data,
+    size_t *out_size);
+
 /** Case-insensitive equality check (ASCII, locale-independent). */
 bool nmo_tool_streq_ci(const char *a, const char *b);
 

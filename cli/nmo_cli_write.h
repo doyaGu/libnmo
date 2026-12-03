@@ -7,6 +7,7 @@
 
 #include "document/nmo_document_edit.h"
 #include "document/nmo_document_save.h"
+#include "edit/nmo_edit_plan.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -74,5 +75,31 @@ int nmo_cli_prepare_write_selector(
     nmo_core_object_selector_t *out_selector,
     int *out_value_offset,
     const char **out_file_path);
+
+int nmo_cli_reject_in_session_output_option(bool present);
+
+int nmo_cli_write_emit_record(
+    nmo_cmd_ctx_t *c,
+    nmo_cli_record_t *rec,
+    bool ok,
+    bool dry_run,
+    const char *dry_run_suffix,
+    const char *output_path,
+    const char *cmd_name,
+    bool colorize);
+
+int nmo_cli_edit_status_to_exit_code(nmo_status_t status);
+
+void nmo_cli_print_edit_op_failure(
+    const char *prefix,
+    nmo_status_t status,
+    const nmo_edit_operation_result_t *failed_op);
+
+nmo_status_t nmo_cli_execute_edit_plan(
+    nmo_document_t *document,
+    const nmo_edit_plan_t *plan,
+    bool dry_run,
+    nmo_edit_report_t *out_report,
+    bool *out_report_ready);
 
 #endif /* NMO_CLI_WRITE_H */

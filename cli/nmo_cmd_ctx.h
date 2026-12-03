@@ -277,6 +277,31 @@ int nmo_cmd_ctx_emit_record(nmo_cmd_ctx_t *c, nmo_cli_record_t *rec,
                             const char *cmd_name, int key_width,
                             bool colorize);
 
+/**
+ * @brief Emit @p rec when @p ok is true; otherwise free @p rec and report an internal error.
+ */
+int nmo_cmd_ctx_emit_checked_record(nmo_cmd_ctx_t *c, nmo_cli_record_t *rec,
+                                    bool ok, const char *cmd_name,
+                                    int key_width, bool colorize);
+
+/**
+ * @brief Callback building one record for nmo_cmd_batch_run_record_files().
+ * @return NMO_CLI_EXIT_SUCCESS with *out_rec set, or a non-zero NMO_CLI_EXIT_*.
+ */
+typedef int (*nmo_cmd_batch_record_build_fn)(nmo_cmd_ctx_t *c,
+                                             void *user_data,
+                                             nmo_cli_record_t **out_rec);
+
+/**
+ * @brief Batch runner over files when each file produces one nmo_cli_record_t.
+ */
+int nmo_cmd_batch_run_record_files(int argc, char **argv,
+                                   const nmo_cli_global_opts_t *global,
+                                   const char *usage, const char *cmd_name,
+                                   int key_width,
+                                   nmo_cmd_batch_record_build_fn build_fn,
+                                   void *user_data);
+
 #ifdef __cplusplus
 }
 #endif

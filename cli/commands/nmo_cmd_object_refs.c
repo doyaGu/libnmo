@@ -21,11 +21,46 @@
 #include "object/nmo_object_repository.h"
 #include "object/nmo_ref_graph.h"
 #include "export/nmo_export_dot.h"
-#include "nmo_tool_common.h"
 
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+
+static int object_parse_no_pos(nmo_cmd_ctx_t *c, int argc, char **argv,
+                               const nmo_opt_def_t *opts, size_t opt_count,
+                               nmo_opt_val_t *vals, bool expect_file_operand,
+                               const char *usage) {
+    const char *pos[16];
+    nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
+    int rc = nmo_cmd_ctx_parse(c, argc, argv, opts, opt_count, &r);
+    if (rc) return rc;
+    if (!expect_file_operand && r.pos_count != 0) {
+        fprintf(stderr, "Error: Unexpected argument '%s'\n", r.pos_args[0]);
+        fprintf(stderr, "Usage: %s\n", usage);
+        return NMO_CLI_EXIT_ARG_ERROR;
+    }
+    return expect_file_operand ? nmo_cmd_ctx_open(c) : NMO_CLI_EXIT_SUCCESS;
+}
+
+static int object_acquire_ref_graph(nmo_cmd_ctx_t *c, bool need_arena,
+                                    nmo_ref_graph_t **out_graph,
+                                    nmo_arena_t **out_arena) {
+    nmo_ref_graph_t *graph = nmo_tool_owner_ref_graph(c->document);
+    if (!graph) {
+        fprintf(stderr, "Error: Failed to create reference graph\n");
+        return NMO_CLI_EXIT_INTERNAL_ERROR;
+    }
+    if (need_arena) {
+        nmo_arena_t *arena = nmo_arena_create(NULL, 0);
+        if (!arena) {
+            fprintf(stderr, "Error: Failed to create arena\n");
+            return NMO_CLI_EXIT_INTERNAL_ERROR;
+        }
+        *out_arena = arena;
+    }
+    *out_graph = graph;
+    return NMO_CLI_EXIT_SUCCESS;
+}
 
 /* ============================================================================
  * object refs - visitor callbacks for nmo_core_iter_refs
@@ -146,12 +181,7 @@ static nmo_cli_record_t *object_refs_record_new(const nmo_cmd_ctx_t *c,
              nmo_cli_record_array_set_table(arr, columns[dir], 5) &&
              nmo_cli_record_array_set_empty_text(arr, "  (none)");
         for (size_t i = 0; i < refs->lists[dir].count; ++i) {
-            if (ok) {
-                ok = nmo_cli_record_array_add(arr, refs->lists[dir].items[i]);
-            }
-            if (!ok) {
-                nmo_cli_record_free(refs->lists[dir].items[i]);
-            }
+            ok = nmo_cli_record_array_add(ok ? arr : NULL, refs->lists[dir].items[i]);
         }
         free(refs->lists[dir].items);
         memset(&refs->lists[dir], 0, sizeof(refs->lists[dir]));
@@ -217,11 +247,10 @@ static int object_refs_parse(nmo_cmd_ctx_t *c, int argc, char **argv,
     return NMO_CLI_EXIT_SUCCESS;
 }
 
-static int object_refs_run(nmo_cmd_ctx_t *ctx, const object_refs_args_t *args,
-                           bool close_ctx, const char *usage)
+static int object_resolve_target(nmo_cmd_ctx_t *c, const object_refs_args_t *args,
+                                 const char *usage, nmo_object_t **out_obj,
+                                 nmo_object_id_t *out_id)
 {
-    nmo_cmd_ctx_t c = *ctx;
-
     nmo_core_object_selector_t selector = {
         .has_id = args->has_id,
         .id = args->id,
@@ -230,47 +259,66 @@ static int object_refs_run(nmo_cmd_ctx_t *ctx, const object_refs_args_t *args,
         .selector_label = "Object",
         .type_label = "object",
     };
-    nmo_object_t *obj = NULL;
-    nmo_object_id_t object_id = 0;
-    int rc = nmo_core_resolve_one_object(&c, &selector, &obj, &object_id);
+    int rc = nmo_core_resolve_one_object(c, &selector, out_obj, out_id);
     if (rc != NMO_CLI_EXIT_SUCCESS) {
         fprintf(stderr, "Usage: %s\n", usage);
-        return close_ctx ? nmo_cmd_ctx_done(&c, rc) : rc;
+    }
+    return rc;
+}
+
+static int object_refs_run(nmo_cmd_ctx_t *c, const object_refs_args_t *args,
+                           const char *usage)
+{
+    nmo_object_t *obj = NULL;
+    nmo_object_id_t object_id = 0;
+    int rc = object_resolve_target(c, args, usage, &obj, &object_id);
+    if (rc != NMO_CLI_EXIT_SUCCESS) {
+        return rc;
     }
 
     cli_refs_data_t refs = {0};
     nmo_core_ref_result_t ref_result = {0};
-    nmo_core_iter_refs(&c, object_id, NMO_CORE_REFS_BOTH,
+    nmo_core_iter_refs(c, object_id, NMO_CORE_REFS_BOTH,
                        cli_refs_visitor, &refs, &ref_result);
-    rc = nmo_cmd_ctx_emit_record(&c, object_refs_record_new(&c, obj, object_id,
+    return nmo_cmd_ctx_emit_record(c, object_refs_record_new(c, obj, object_id,
                                                             &refs, &ref_result),
-                                 "object.refs", 0, c.colorize);
-    return close_ctx ? nmo_cmd_ctx_done(&c, rc) : rc;
+                                   "object.refs", 0, c->colorize);
 }
 
-int nmo_cmd_object_refs(int argc, char **argv, const nmo_cli_global_opts_t *global) {
+static int object_impact_run(nmo_cmd_ctx_t *c, const object_refs_args_t *args,
+                             const char *usage);
+
+static int object_target_cli(int argc, char **argv,
+                             const nmo_cli_global_opts_t *global,
+                             const char *usage,
+                             int (*run)(nmo_cmd_ctx_t *, const object_refs_args_t *,
+                                        const char *))
+{
     object_refs_args_t args;
-    const char *usage = "nmo object refs [--id <id> | --name <name> | <id>] <file>";
     nmo_cmd_ctx_t c;
     nmo_cmd_ctx_begin(&c, global);
     int rc = object_refs_parse(&c, argc, argv, true, &args, usage);
     if (rc == NMO_CLI_EXIT_SUCCESS) {
         rc = nmo_cmd_ctx_open(&c);
     }
-    if (rc) return nmo_cmd_ctx_done(&c, rc);
+    if (rc == NMO_CLI_EXIT_SUCCESS) {
+        rc = run(&c, &args, usage);
+    }
+    return nmo_cmd_ctx_done(&c, rc);
+}
 
-    return object_refs_run(&c, &args, true, usage);
+int nmo_cmd_object_refs(int argc, char **argv, const nmo_cli_global_opts_t *global) {
+    return object_target_cli(
+        argc, argv, global,
+        "nmo object refs [--id <id> | --name <name> | <id>] <file>",
+        object_refs_run);
 }
 
 int nmo_cmd_object_refs_in_session(nmo_cmd_ctx_t *ctx, int argc, char **argv) {
     object_refs_args_t args;
     const char *usage = "object refs [--id <id> | --name <name> | <id>]";
     int rc = object_refs_parse(ctx, argc, argv, false, &args, usage);
-    if (rc != NMO_CLI_EXIT_SUCCESS) {
-        return rc;
-    }
-
-    return object_refs_run(ctx, &args, false, usage);
+    return rc ? rc : object_refs_run(ctx, &args, usage);
 }
 
 /* ============================================================================
@@ -308,16 +356,11 @@ static bool object_impact_build_record(const nmo_cmd_ctx_t *c, nmo_object_id_t i
     return ok;
 }
 
-static const nmo_cli_table_col_t object_impact_dep_columns[] = {
+static const nmo_cli_table_col_t object_id_class_name_cols[] = {
     {"ID",    NMO_CLI_ALIGN_RIGHT, 6, 0},
     {"Class", NMO_CLI_ALIGN_LEFT, 18, 0},
     {"Name",  NMO_CLI_ALIGN_LEFT, 24, 0},
     {"Kind",  NMO_CLI_ALIGN_LEFT, 15, 0},
-};
-static const nmo_cli_table_col_t object_impact_cascade_columns[] = {
-    {"ID",    NMO_CLI_ALIGN_RIGHT, 6, 0},
-    {"Class", NMO_CLI_ALIGN_LEFT, 18, 0},
-    {"Name",  NMO_CLI_ALIGN_LEFT, 24, 0},
 };
 
 /* Add one object_impact_build_record() item to `arr`. */
@@ -362,9 +405,7 @@ static nmo_cli_record_t *object_impact_record_new(const nmo_cmd_ctx_t *c,
     nmo_cli_record_array_t *deps =
         ok ? nmo_cli_record_array(rec, "direct_dependents", "Direct dependents") : NULL;
     ok = deps != NULL &&
-         nmo_cli_record_array_set_table(deps, object_impact_dep_columns,
-                                        sizeof(object_impact_dep_columns) /
-                                            sizeof(object_impact_dep_columns[0])) &&
+         nmo_cli_record_array_set_table(deps, object_id_class_name_cols, 4) &&
          nmo_cli_record_array_set_empty_text(deps, "  (none)");
     for (size_t i = 0; ok && i < in_count; ++i) {
         ok = object_impact_add(c, deps, in_edges[i].from,
@@ -377,9 +418,7 @@ static nmo_cli_record_t *object_impact_record_new(const nmo_cmd_ctx_t *c,
                                               cascade_count)
                         : NULL;
     ok = heading != NULL && nmo_cli_record_array_set_heading(cas, heading) &&
-         nmo_cli_record_array_set_table(cas, object_impact_cascade_columns,
-                                        sizeof(object_impact_cascade_columns) /
-                                            sizeof(object_impact_cascade_columns[0])) &&
+         nmo_cli_record_array_set_table(cas, object_id_class_name_cols, 3) &&
          nmo_cli_record_array_set_empty_text(cas, "  (none)");
     free(heading);
     for (size_t i = 0; ok && i < cascade_count; ++i) {
@@ -393,52 +432,31 @@ static nmo_cli_record_t *object_impact_record_new(const nmo_cmd_ctx_t *c,
     return rec;
 }
 
-static int object_impact_run(nmo_cmd_ctx_t *ctx, const object_refs_args_t *args,
-                             bool close_ctx, const char *usage) {
-    nmo_cmd_ctx_t c = *ctx;
-    nmo_core_object_selector_t selector = {
-        .has_id = args->has_id,
-        .id = args->id,
-        .positional_id = args->positional_id,
-        .name = args->name,
-        .selector_label = "Object",
-        .type_label = "object",
-    };
+static int object_impact_run(nmo_cmd_ctx_t *c, const object_refs_args_t *args,
+                             const char *usage) {
     nmo_object_t *obj = NULL;
     nmo_object_id_t object_id = 0;
-    int rc = nmo_core_resolve_one_object(&c, &selector, &obj, &object_id);
+    int rc = object_resolve_target(c, args, usage, &obj, &object_id);
     if (rc != NMO_CLI_EXIT_SUCCESS) {
-        fprintf(stderr, "Usage: %s\n", usage);
-        return close_ctx ? nmo_cmd_ctx_done(&c, rc) : rc;
+        return rc;
+    }
+
+    nmo_ref_graph_t *graph = NULL;
+    nmo_arena_t *arena = NULL;
+    rc = object_acquire_ref_graph(c, true, &graph, &arena);
+    if (rc != NMO_CLI_EXIT_SUCCESS) {
+        return rc;
     }
 
     const char *obj_name = nmo_object_get_name(obj);
     nmo_class_id_t obj_cid = nmo_object_get_class_id(obj);
-    const char *obj_class = nmo_core_class_name(&c, obj_cid);
+    const char *obj_class = nmo_core_class_name(c, obj_cid);
     char *obj_class_owned = obj_class ? NULL : nmo_tool_strdup_fmt("Class#%u", (unsigned)obj_cid);
     if (!obj_class) {
         obj_class = obj_class_owned ? obj_class_owned : "?";
     }
 
-    /* Get reference graph from session cache */
-    nmo_ref_graph_t *graph = nmo_tool_owner_ref_graph(c.document);
-    if (!graph) {
-        fprintf(stderr, "Error: Failed to create reference graph\n");
-        free(obj_class_owned);
-        return close_ctx ? nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR)
-                         : NMO_CLI_EXIT_INTERNAL_ERROR;
-    }
-
-    /* Arena for cascade preview */
-    nmo_arena_t *arena = nmo_arena_create(NULL, 0);
-    if (!arena) {
-        fprintf(stderr, "Error: Failed to create arena\n");
-        free(obj_class_owned);
-        return close_ctx ? nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR)
-                         : NMO_CLI_EXIT_INTERNAL_ERROR;
-    }
-
-    nmo_object_repository_t *repo = nmo_tool_owner_repository(c.document);
+    nmo_object_repository_t *repo = nmo_tool_owner_repository(c->document);
 
     /* Get direct dependents (incoming refs) */
     nmo_ref_edge_t *in_edges = NULL;
@@ -447,7 +465,7 @@ static int object_impact_run(nmo_cmd_ctx_t *ctx, const object_refs_args_t *args,
                                    &in_edges, &in_count);
 
     /* Preview cascade deletion */
-    const nmo_type_runtime_t *type_rt = nmo_context_get_type_runtime(c.ctx);
+    const nmo_type_runtime_t *type_rt = nmo_context_get_type_runtime(c->ctx);
     nmo_object_id_t *cascade_ids = NULL;
     size_t cascade_count = 0;
     int preview_rc = nmo_runtime_preview_delete(
@@ -462,68 +480,39 @@ static int object_impact_run(nmo_cmd_ctx_t *ctx, const object_refs_args_t *args,
         cascade_count = 0;
     }
 
-    rc = nmo_cmd_ctx_emit_record(&c, object_impact_record_new(&c, object_id, obj_name,
+    rc = nmo_cmd_ctx_emit_record(c, object_impact_record_new(c, object_id, obj_name,
                                                               obj_class, in_edges, in_count,
                                                               cascade_ids, cascade_count),
-                                 "object.impact", 0, c.colorize);
+                                 "object.impact", 0, c->colorize);
 
     nmo_arena_destroy(arena);
     free(obj_class_owned);
-    return close_ctx ? nmo_cmd_ctx_done(&c, rc) : rc;
+    return rc;
 }
 
 int nmo_cmd_object_impact(int argc, char **argv, const nmo_cli_global_opts_t *global) {
-    object_refs_args_t args;
-    const char *usage = "nmo object impact [--id <id> | --name <name> | <id>] <file>";
-    nmo_cmd_ctx_t c;
-    nmo_cmd_ctx_begin(&c, global);
-    int rc = object_refs_parse(&c, argc, argv, true, &args, usage);
-    if (rc == NMO_CLI_EXIT_SUCCESS) {
-        rc = nmo_cmd_ctx_open(&c);
-    }
-    if (rc) return nmo_cmd_ctx_done(&c, rc);
-
-    return object_impact_run(&c, &args, true, usage);
+    return object_target_cli(
+        argc, argv, global,
+        "nmo object impact [--id <id> | --name <name> | <id>] <file>",
+        object_impact_run);
 }
 
 /* ============================================================================
  * object orphans - Find unreachable objects
  * ============================================================================ */
 
-typedef struct object_orphans_args {
-    const char *class_filter_str;
-} object_orphans_args_t;
-
-static int object_orphans_parse(nmo_cmd_ctx_t *c, int argc, char **argv,
-                                bool expect_file_operand,
-                                object_orphans_args_t *args,
-                                const char *usage) {
-    memset(args, 0, sizeof(*args));
-
-    static const nmo_opt_def_t opts[] = {
-        NMO_OPT_DEF_CLASS_FILTER,
-    };
-    enum { OPT_CLASS };
-    nmo_opt_val_t vals[1];
-    const char *pos_arr[16];
-    nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos_arr);
-    int rc = nmo_cmd_ctx_parse(c, argc, argv, opts, 1, &r);
-    if (rc) return rc;
-
-    if (!expect_file_operand && r.pos_count != 0) {
-        fprintf(stderr, "Error: Unexpected argument '%s'\n", r.pos_args[0]);
-        fprintf(stderr, "Usage: %s\n", usage);
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-
-    args->class_filter_str = nmo_opt_str(&vals[OPT_CLASS]);
-    return NMO_CLI_EXIT_SUCCESS;
+static int object_refgraph_run_cli(int argc, char **argv,
+                                   const nmo_cli_global_opts_t *global,
+                                   int (*exec_fn)(nmo_cmd_ctx_t *, int, char **, bool)) {
+    nmo_cmd_ctx_t c;
+    nmo_cmd_ctx_begin(&c, global);
+    int rc = exec_fn(&c, argc, argv, true);
+    return nmo_cmd_ctx_done(&c, rc);
 }
 
 /* One unreachable object: JSON id/class_id/class_name/name, text ID/Class/Name. */
 static bool object_orphan_build_record(const nmo_cmd_ctx_t *c, nmo_object_id_t id,
-                                       nmo_object_t *o, nmo_cli_record_t *rec)
-{
+                                       nmo_object_t *o, nmo_cli_record_t *rec) {
     nmo_class_id_t cid = nmo_object_get_class_id(o);
     const char *cname = nmo_core_class_name(c, cid);
     const char *name = nmo_object_get_name(o);
@@ -534,77 +523,73 @@ static bool object_orphan_build_record(const nmo_cmd_ctx_t *c, nmo_object_id_t i
            nmo_cli_record_str_opt(rec, "name", "Name", name, "-");
 }
 
-static int object_orphans_run(nmo_cmd_ctx_t *ctx, const object_orphans_args_t *args,
-                              bool close_ctx) {
-    nmo_cmd_ctx_t c = *ctx;
+static int object_orphans_exec(nmo_cmd_ctx_t *c, int argc, char **argv,
+                               bool expect_file) {
+    static const nmo_opt_def_t opts[] = {
+        NMO_OPT_DEF_CLASS_FILTER,
+    };
+    nmo_opt_val_t vals[1];
+    int rc = object_parse_no_pos(
+        c, argc, argv, opts, 1, vals, expect_file,
+        expect_file ? "nmo object orphans [--class <name>] <file>"
+                    : "object orphans [--class <name>]");
+    if (rc != NMO_CLI_EXIT_SUCCESS) {
+        return rc;
+    }
+    const char *class_filter_str = nmo_opt_str(&vals[0]);
+
     nmo_object_query_t class_query = {0};
     nmo_core_query_build_options_t query_opts = {
-        .class_name = args->class_filter_str,
+        .class_name = class_filter_str,
         .include_derived_classes = true,
     };
-    int rc = nmo_core_query_build(&c, &class_query, &query_opts);
+    rc = nmo_core_query_build(c, &class_query, &query_opts);
     if (rc != NMO_CLI_EXIT_SUCCESS) {
-        return close_ctx ? nmo_cmd_ctx_done(&c, rc) : rc;
+        return rc;
     }
     const nmo_object_query_t *filter_query =
-        args->class_filter_str != NULL ? &class_query : NULL;
+        class_filter_str != NULL ? &class_query : NULL;
 
     nmo_core_iter_result_t object_query_result = {0};
-    rc = nmo_core_object_query_run(&c, NULL, NULL, NULL, &object_query_result);
+    rc = nmo_core_object_query_run(c, NULL, NULL, NULL, &object_query_result);
     if (rc != NMO_CLI_EXIT_SUCCESS) {
         fprintf(stderr, "Error: Failed to query objects\n");
-        return close_ctx ? nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR)
-                         : NMO_CLI_EXIT_INTERNAL_ERROR;
+        return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
     size_t object_count = object_query_result.matched;
 
-    /* Get reference graph from session cache */
-    nmo_ref_graph_t *graph = nmo_tool_owner_ref_graph(c.document);
-    if (!graph) {
-        fprintf(stderr, "Error: Failed to create reference graph\n");
-        return close_ctx ? nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR)
-                         : NMO_CLI_EXIT_INTERNAL_ERROR;
-    }
-
-    nmo_arena_t *arena = nmo_arena_create(NULL, 0);
-    if (!arena) {
-        fprintf(stderr, "Error: Failed to create arena\n");
-        return close_ctx ? nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR)
-                         : NMO_CLI_EXIT_INTERNAL_ERROR;
+    nmo_ref_graph_t *graph = NULL;
+    nmo_arena_t *arena = NULL;
+    rc = object_acquire_ref_graph(c, true, &graph, &arena);
+    if (rc != NMO_CLI_EXIT_SUCCESS) {
+        return rc;
     }
 
     /* Use library API for orphan detection */
-    nmo_object_repository_t *repo = nmo_tool_owner_repository(c.document);
+    nmo_object_repository_t *repo = nmo_tool_owner_repository(c->document);
     nmo_object_id_t *orphan_ids = NULL;
     size_t orphan_count = 0;
     nmo_status_t st = nmo_ref_graph_find_orphans(
-        graph, repo, c.registry, arena, &orphan_ids, &orphan_count);
+        graph, repo, c->registry, arena, &orphan_ids, &orphan_count);
     if (st != NMO_OK) {
         nmo_arena_destroy(arena);
         fprintf(stderr, "Error: Orphan detection failed\n");
-        return close_ctx ? nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR)
-                         : NMO_CLI_EXIT_INTERNAL_ERROR;
+        return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
 
     /* Apply optional class filter to the orphan list */
     size_t filtered_count = 0;
     for (size_t i = 0; i < orphan_count; ++i) {
         if (filter_query != NULL) {
-            nmo_object_t *o = nmo_core_find_by_id(&c, orphan_ids[i]);
+            nmo_object_t *o = nmo_core_find_by_id(c, orphan_ids[i]);
             if (!o) continue;
-            if (!nmo_core_query_matches_object(&c, filter_query, o)) {
+            if (!nmo_core_query_matches_object(c, filter_query, o)) {
                 continue;
             }
         }
         orphan_ids[filtered_count++] = orphan_ids[i];
     }
     orphan_count = filtered_count;
-
-    static const nmo_cli_table_col_t cols[] = {
-        {"ID",    NMO_CLI_ALIGN_RIGHT, 6, 0},
-        {"Class", NMO_CLI_ALIGN_LEFT, 18, 0},
-        {"Name",  NMO_CLI_ALIGN_LEFT, 24, 0},
-    };
 
     /* Text: a title line, then the table only when something is unreachable. */
     nmo_cli_record_t *rec = nmo_cli_record_new();
@@ -617,63 +602,29 @@ static int object_orphans_run(nmo_cmd_ctx_t *ctx, const object_orphans_args_t *a
     nmo_cli_record_array_t *arr = ok ? nmo_cli_record_array(rec, "orphans", NULL) : NULL;
     ok = arr != NULL;
     if (ok && orphan_count > 0) {
-        ok = nmo_cli_record_array_set_table(arr, cols, sizeof(cols) / sizeof(cols[0]));
+        ok = nmo_cli_record_array_set_table(arr, object_id_class_name_cols, 3);
     }
     for (size_t i = 0; ok && i < orphan_count; ++i) {
-        nmo_object_t *o = nmo_core_find_by_id(&c, orphan_ids[i]);
+        nmo_object_t *o = nmo_core_find_by_id(c, orphan_ids[i]);
         if (!o) continue;
         nmo_cli_record_t *item = nmo_cli_record_new();
-        if (item && object_orphan_build_record(&c, orphan_ids[i], o, item)) {
-            ok = nmo_cli_record_array_add(arr, item);
-        } else {
-            nmo_cli_record_free(item);
-        }
+        ok = nmo_cli_record_array_add(
+            (item && object_orphan_build_record(c, orphan_ids[i], o, item)) ? arr : NULL,
+            item);
     }
-    if (!ok) {
-        nmo_cli_record_free(rec);
-        rec = NULL;
-    }
-    rc = nmo_cmd_ctx_emit_record(&c, rec, "object.orphans", 0, c.colorize);
+    rc = nmo_cmd_ctx_emit_checked_record(c, rec, ok, "object.orphans", 0, c->colorize);
 
     nmo_arena_destroy(arena);
-    return close_ctx ? nmo_cmd_ctx_done(&c, rc) : rc;
+    return rc;
 }
 
 int nmo_cmd_object_orphans(int argc, char **argv, const nmo_cli_global_opts_t *global) {
-    object_orphans_args_t args;
-    const char *usage = "nmo object orphans [--class <name>] <file>";
-    nmo_cmd_ctx_t c;
-    nmo_cmd_ctx_begin(&c, global);
-    int rc = object_orphans_parse(&c, argc, argv, true, &args, usage);
-    if (rc == NMO_CLI_EXIT_SUCCESS) {
-        rc = nmo_cmd_ctx_open(&c);
-    }
-    if (rc) return nmo_cmd_ctx_done(&c, rc);
-
-    return object_orphans_run(&c, &args, true);
+    return object_refgraph_run_cli(argc, argv, global, object_orphans_exec);
 }
 
 /* ============================================================================
  * object cycles - Detect circular references
  * ============================================================================ */
-
-static int object_cycles_parse(nmo_cmd_ctx_t *c, int argc, char **argv,
-                               bool expect_file_operand,
-                               const char *usage) {
-    nmo_opt_val_t vals[1];
-    const char *pos[16];
-    nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
-    int rc = nmo_cmd_ctx_parse(c, argc, argv, NULL, 0, &r);
-    if (rc) return rc;
-
-    if (!expect_file_operand && r.pos_count != 0) {
-        fprintf(stderr, "Error: Unexpected argument '%s'\n", r.pos_args[0]);
-        fprintf(stderr, "Usage: %s\n", usage);
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-
-    return NMO_CLI_EXIT_SUCCESS;
-}
 
 /*
  * One cycle. JSON: length, objects [{id, name, class_name}], ref_kinds.
@@ -754,32 +705,29 @@ static nmo_cli_record_t *object_cycles_record_new(const nmo_cmd_ctx_t *c,
         ok = item != NULL && object_cycle_build_record(c, ci, &cycles[ci], item);
         ok = nmo_cli_record_array_add(ok ? arr : NULL, item) && ok;
     }
-    if (!ok) {
-        nmo_cli_record_free(rec);
-        return NULL;
-    }
+    if (!ok) { nmo_cli_record_free(rec); return NULL; }
     return rec;
 }
 
-static int object_cycles_run(nmo_cmd_ctx_t *ctx, bool close_ctx) {
-    nmo_cmd_ctx_t c = *ctx;
-    /* Get reference graph from session cache */
-    nmo_ref_graph_t *graph = nmo_tool_owner_ref_graph(c.document);
-    if (!graph) {
-        fprintf(stderr, "Error: Failed to create reference graph\n");
-        return close_ctx ? nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR)
-                         : NMO_CLI_EXIT_INTERNAL_ERROR;
+static int object_cycles_exec(nmo_cmd_ctx_t *c, int argc, char **argv,
+                              bool expect_file) {
+    nmo_opt_val_t vals[1];
+    int rc = object_parse_no_pos(c, argc, argv, NULL, 0, vals, expect_file,
+                                 expect_file ? "nmo object cycles <file>"
+                                             : "object cycles");
+    if (rc != NMO_CLI_EXIT_SUCCESS) {
+        return rc;
     }
 
-    nmo_arena_t *arena = nmo_arena_create(NULL, 0);
-    if (!arena) {
-        fprintf(stderr, "Error: Failed to create arena\n");
-        return close_ctx ? nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR)
-                         : NMO_CLI_EXIT_INTERNAL_ERROR;
+    nmo_ref_graph_t *graph = NULL;
+    nmo_arena_t *arena = NULL;
+    rc = object_acquire_ref_graph(c, true, &graph, &arena);
+    if (rc != NMO_CLI_EXIT_SUCCESS) {
+        return rc;
     }
 
     /* Use library API for cycle detection */
-    nmo_object_repository_t *repo = nmo_tool_owner_repository(c.document);
+    nmo_object_repository_t *repo = nmo_tool_owner_repository(c->document);
     nmo_ref_cycle_t *cycles = NULL;
     size_t cycle_count = 0;
     nmo_status_t st = nmo_ref_graph_find_cycles(graph, repo, arena,
@@ -787,27 +735,17 @@ static int object_cycles_run(nmo_cmd_ctx_t *ctx, bool close_ctx) {
     if (st != NMO_OK) {
         nmo_arena_destroy(arena);
         fprintf(stderr, "Error: Cycle detection failed\n");
-        return close_ctx ? nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR)
-                         : NMO_CLI_EXIT_INTERNAL_ERROR;
+        return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
 
-    int rc = nmo_cmd_ctx_emit_record(&c, object_cycles_record_new(&c, cycles, cycle_count),
-                                     "object.cycles", 0, false);
+    rc = nmo_cmd_ctx_emit_record(c, object_cycles_record_new(c, cycles, cycle_count),
+                                 "object.cycles", 0, false);
     nmo_arena_destroy(arena);
-    return close_ctx ? nmo_cmd_ctx_done(&c, rc) : rc;
+    return rc;
 }
 
 int nmo_cmd_object_cycles(int argc, char **argv, const nmo_cli_global_opts_t *global) {
-    const char *usage = "nmo object cycles <file>";
-    nmo_cmd_ctx_t c;
-    nmo_cmd_ctx_begin(&c, global);
-    int rc = object_cycles_parse(&c, argc, argv, true, usage);
-    if (rc == NMO_CLI_EXIT_SUCCESS) {
-        rc = nmo_cmd_ctx_open(&c);
-    }
-    if (rc) return nmo_cmd_ctx_done(&c, rc);
-
-    return object_cycles_run(&c, true);
+    return object_refgraph_run_cli(argc, argv, global, object_cycles_exec);
 }
 
 /* ============================================================================
@@ -842,39 +780,6 @@ static size_t graph_collect_nodes(const nmo_ref_edge_t *edges, size_t edge_count
         out[j] = key;
     }
     return count;
-}
-
-typedef struct object_graph_args {
-    bool dot_mode;
-    const char *kind_str;
-} object_graph_args_t;
-
-static int object_graph_parse(nmo_cmd_ctx_t *c, int argc, char **argv,
-                              bool expect_file_operand,
-                              object_graph_args_t *args,
-                              const char *usage) {
-    memset(args, 0, sizeof(*args));
-
-    static const nmo_opt_def_t opts[] = {
-        {"--dot",  NULL, NMO_OPT_FLAG,   "Output DOT digraph format"},
-        {"--kind", NULL, NMO_OPT_STRING, "Filter edges by ref kind name"},
-    };
-    enum { OPT_DOT, OPT_KIND };
-    nmo_opt_val_t vals[2];
-    const char *pos[16];
-    nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
-    int rc = nmo_cmd_ctx_parse(c, argc, argv, opts, 2, &r);
-    if (rc) return rc;
-
-    if (!expect_file_operand && r.pos_count != 0) {
-        fprintf(stderr, "Error: Unexpected argument '%s'\n", r.pos_args[0]);
-        fprintf(stderr, "Usage: %s\n", usage);
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-
-    args->dot_mode = nmo_opt_flag(&vals[OPT_DOT]);
-    args->kind_str = nmo_opt_str(&vals[OPT_KIND]);
-    return NMO_CLI_EXIT_SUCCESS;
 }
 
 /*
@@ -941,22 +846,31 @@ static nmo_cli_record_t *object_graph_record_new(const nmo_cmd_ctx_t *c,
     if (ok && !any_kind) {
         ok = nmo_cli_record_raw(summary, "  (none)\n");
     }
-    if (!ok) {
-        nmo_cli_record_free(rec);
-        return NULL;
-    }
+    if (!ok) { nmo_cli_record_free(rec); return NULL; }
     return rec;
 }
 
-static int object_graph_run(nmo_cmd_ctx_t *ctx, const object_graph_args_t *args,
-                            bool close_ctx) {
-    nmo_cmd_ctx_t c = *ctx;
-    /* Get reference graph from session cache */
-    nmo_ref_graph_t *graph = nmo_tool_owner_ref_graph(c.document);
-    if (!graph) {
-        fprintf(stderr, "Error: Failed to create reference graph\n");
-        return close_ctx ? nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR)
-                         : NMO_CLI_EXIT_INTERNAL_ERROR;
+static int object_graph_exec(nmo_cmd_ctx_t *c, int argc, char **argv,
+                             bool expect_file) {
+    static const nmo_opt_def_t opts[] = {
+        {"--dot",  NULL, NMO_OPT_FLAG,   "Output DOT digraph format"},
+        {"--kind", NULL, NMO_OPT_STRING, "Filter edges by ref kind name"},
+    };
+    nmo_opt_val_t vals[2];
+    int rc = object_parse_no_pos(
+        c, argc, argv, opts, 2, vals, expect_file,
+        expect_file ? "nmo object graph [--dot] [--kind <kind>] <file>"
+                    : "object graph [--dot] [--kind <kind>]");
+    if (rc != NMO_CLI_EXIT_SUCCESS) {
+        return rc;
+    }
+    bool dot_mode = nmo_opt_flag(&vals[0]);
+    const char *kind_str = nmo_opt_str(&vals[1]);
+
+    nmo_ref_graph_t *graph = NULL;
+    rc = object_acquire_ref_graph(c, false, &graph, NULL);
+    if (rc != NMO_CLI_EXIT_SUCCESS) {
+        return rc;
     }
 
     /* Get all edges */
@@ -964,8 +878,7 @@ static int object_graph_run(nmo_cmd_ctx_t *ctx, const object_graph_args_t *args,
     size_t all_count = 0;
     if (nmo_ref_graph_get_edges(graph, &all_edges, &all_count) != NMO_OK) {
         fprintf(stderr, "Error: Failed to get edges\n");
-        return close_ctx ? nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR)
-                         : NMO_CLI_EXIT_INTERNAL_ERROR;
+        return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
 
     /* Optional kind filter: build a filtered edge list */
@@ -973,17 +886,15 @@ static int object_graph_run(nmo_cmd_ctx_t *ctx, const object_graph_args_t *args,
     size_t edge_count = all_count;
     nmo_ref_edge_t *filtered = NULL;
 
-    if (args->kind_str) {
+    if (kind_str) {
         filtered = (nmo_ref_edge_t *)malloc(all_count * sizeof(nmo_ref_edge_t));
         if (!filtered) {
             fprintf(stderr, "Error: Allocation failed\n");
-            return close_ctx ? nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR)
-                             : NMO_CLI_EXIT_INTERNAL_ERROR;
+            return NMO_CLI_EXIT_INTERNAL_ERROR;
         }
         size_t fc = 0;
         for (size_t i = 0; i < all_count; ++i) {
-            if (nmo_tool_streq_ci(nmo_ref_kind_name(all_edges[i].kind),
-                                  args->kind_str)) {
+            if (nmo_tool_streq_ci(nmo_ref_kind_name(all_edges[i].kind), kind_str)) {
                 filtered[fc++] = all_edges[i];
             }
         }
@@ -1008,25 +919,23 @@ static int object_graph_run(nmo_cmd_ctx_t *ctx, const object_graph_args_t *args,
             kind_counts[edges[i].kind]++;
     }
 
-    int rc = NMO_CLI_EXIT_SUCCESS;
-    if (!c.is_json && args->dot_mode) {
+    if (!c->is_json && dot_mode) {
         /* ---- DOT output via library ---- */
         uint32_t kind_mask = 0;
-        if (args->kind_str) {
+        if (kind_str) {
             for (int k = 0; k < NMO_REF_KIND_MAX; ++k) {
-                if (nmo_tool_streq_ci(nmo_ref_kind_name((nmo_ref_kind_t)k),
-                                      args->kind_str)) {
+                if (nmo_tool_streq_ci(nmo_ref_kind_name((nmo_ref_kind_t)k), kind_str)) {
                     kind_mask |= (1u << (unsigned)k);
                     break;
                 }
             }
         }
-        nmo_object_repository_t *repo = nmo_tool_owner_repository(c.document);
+        nmo_object_repository_t *repo = nmo_tool_owner_repository(c->document);
         nmo_arena_t *dot_arena = nmo_arena_create(NULL, 0);
-        nmo_ref_graph_to_dot(graph, repo, c.registry, kind_mask, dot_arena, c.out);
+        nmo_ref_graph_to_dot(graph, repo, c->registry, kind_mask, dot_arena, c->out);
         nmo_arena_destroy(dot_arena);
     } else {
-        rc = nmo_cmd_ctx_emit_record(&c, object_graph_record_new(&c, node_ids, node_count,
+        rc = nmo_cmd_ctx_emit_record(c, object_graph_record_new(c, node_ids, node_count,
                                                                  edges, edge_count,
                                                                  kind_counts),
                                      "object.graph", 0, false);
@@ -1034,24 +943,23 @@ static int object_graph_run(nmo_cmd_ctx_t *ctx, const object_graph_args_t *args,
 
     free(node_ids);
     free(filtered);
-    return close_ctx ? nmo_cmd_ctx_done(&c, rc) : rc;
+    return rc;
 }
 
 int nmo_cmd_object_graph(int argc, char **argv, const nmo_cli_global_opts_t *global) {
-    object_graph_args_t args;
-    const char *usage = "nmo object graph [--dot] [--kind <kind>] <file>";
-    nmo_cmd_ctx_t c;
-    nmo_cmd_ctx_begin(&c, global);
-    int rc = object_graph_parse(&c, argc, argv, true, &args, usage);
-    if (rc == NMO_CLI_EXIT_SUCCESS) {
-        rc = nmo_cmd_ctx_open(&c);
-    }
-    if (rc) return nmo_cmd_ctx_done(&c, rc);
-
-    return object_graph_run(&c, &args, true);
+    return object_refgraph_run_cli(argc, argv, global, object_graph_exec);
 }
 
 int nmo_cmd_object_refgraph_in_session(nmo_cmd_ctx_t *ctx, int argc, char **argv) {
+    static const struct {
+        const char *name;
+        const char *alias;
+        int (*exec_fn)(nmo_cmd_ctx_t *, int, char **, bool);
+    } actions[] = {
+        {"orphans", "orp", object_orphans_exec},
+        {"cycles",  "cyc", object_cycles_exec},
+        {"graph",   "gr",  object_graph_exec},
+    };
     if (!ctx || argc < 1 || !argv || !argv[0]) {
         fprintf(stderr, "Usage: object impact|orphans|cycles|graph ...\n");
         return NMO_CLI_EXIT_ARG_ERROR;
@@ -1061,31 +969,14 @@ int nmo_cmd_object_refgraph_in_session(nmo_cmd_ctx_t *ctx, int argc, char **argv
         object_refs_args_t args;
         const char *usage = "object impact [--id <id> | --name <name> | <id>]";
         int rc = object_refs_parse(ctx, argc, argv, false, &args, usage);
-        if (rc != NMO_CLI_EXIT_SUCCESS) return rc;
-        return object_impact_run(ctx, &args, false, usage);
+        return rc ? rc : object_impact_run(ctx, &args, usage);
     }
 
-    if (strcmp(argv[0], "orphans") == 0 || strcmp(argv[0], "orp") == 0) {
-        object_orphans_args_t args;
-        const char *usage = "object orphans [--class <name>]";
-        int rc = object_orphans_parse(ctx, argc, argv, false, &args, usage);
-        if (rc != NMO_CLI_EXIT_SUCCESS) return rc;
-        return object_orphans_run(ctx, &args, false);
-    }
-
-    if (strcmp(argv[0], "cycles") == 0 || strcmp(argv[0], "cyc") == 0) {
-        const char *usage = "object cycles";
-        int rc = object_cycles_parse(ctx, argc, argv, false, usage);
-        if (rc != NMO_CLI_EXIT_SUCCESS) return rc;
-        return object_cycles_run(ctx, false);
-    }
-
-    if (strcmp(argv[0], "graph") == 0 || strcmp(argv[0], "gr") == 0) {
-        object_graph_args_t args;
-        const char *usage = "object graph [--dot] [--kind <kind>]";
-        int rc = object_graph_parse(ctx, argc, argv, false, &args, usage);
-        if (rc != NMO_CLI_EXIT_SUCCESS) return rc;
-        return object_graph_run(ctx, &args, false);
+    for (size_t i = 0; i < sizeof(actions) / sizeof(actions[0]); ++i) {
+        if (strcmp(argv[0], actions[i].name) == 0 ||
+            strcmp(argv[0], actions[i].alias) == 0) {
+            return actions[i].exec_fn(ctx, argc, argv, false);
+        }
     }
 
     fprintf(stderr, "Unsupported object reference graph action in session: %s\n",
