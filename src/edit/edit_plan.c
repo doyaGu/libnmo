@@ -79,6 +79,15 @@ static edit_plan_handle_ref_t edit_plan_ref_or_none(
     return ref != NULL ? *ref : edit_plan_no_handle_ref();
 }
 
+static nmo_status_t edit_op_clone_ref_or_dispose(
+    nmo_edit_op_t *op,
+    edit_plan_handle_ref_t *dst,
+    const edit_plan_handle_ref_t *src)
+{
+    edit_plan_handle_ref_clone_slot_t refs[] = {{dst, src}};
+    return edit_op_clone_handle_ref_slots_or_dispose(op, refs, 1u);
+}
+
 static nmo_status_t edit_plan_append_op(
     nmo_edit_plan_t *plan,
     nmo_edit_op_kind_t kind,
@@ -207,328 +216,32 @@ nmo_edit_plan_get_probe_selector_analysis(const nmo_edit_plan_t *plan)
         : NULL;
 }
 
-static nmo_status_t edit_plan_add_set_parameter_value_core(
-    nmo_edit_plan_t *plan,
-    nmo_object_id_t parameter_id,
-    edit_plan_handle_ref_t parameter_ref,
-    const char *value_str,
-    const nmo_parameter_write_options_t *options)
-{
-    nmo_edit_op_t *op = NULL;
-    if (plan == NULL || value_str == NULL ||
-        (parameter_id == 0u && !parameter_ref.has_ref)) {
-        return NMO_ERR_INVALID_ARGUMENT;
-    }
-    NMO_RETURN_IF_ERROR(edit_plan_append_op(
-        plan,
-        NMO_EDIT_OP_SET_PARAMETER_VALUE,
-        parameter_id,
-        parameter_ref.has_ref,
-        &op));
-    op->data.set_value.value = edit_plan_strdup(value_str);
-    if (op->data.set_value.value == NULL) {
-        edit_op_dispose(op);
-        return NMO_ERR_NOMEM;
-    }
-    edit_plan_handle_ref_clone_slot_t refs[] = {
-        {&op->data.set_value.parameter_ref, &parameter_ref},
-    };
-    nmo_status_t st = edit_op_clone_handle_ref_slots_or_dispose(
-        op, refs, sizeof(refs) / sizeof(refs[0]));
-    if (st != NMO_OK) {
-        return st;
-    }
-    st = edit_plan_copy_parameter_write_options(
-        &op->data.set_value.options,
-        &op->data.set_value.has_options,
-        options);
-    if (st != NMO_OK) {
-        edit_op_dispose(op);
-        return st;
-    }
-    plan->count++;
-    return NMO_OK;
-}
-
-static nmo_status_t edit_plan_add_set_parameter_bytes_core(
+static nmo_status_t edit_plan_add_copy(
     nmo_edit_plan_t *plan,
     nmo_edit_op_kind_t kind,
-    nmo_object_id_t parameter_id,
-    edit_plan_handle_ref_t parameter_ref,
-    const uint8_t *bytes,
-    size_t byte_count,
-    const nmo_parameter_write_options_t *options)
+    nmo_object_id_t target_id,
+    const nmo_edit_handle_ref_t *target_ref,
+    nmo_object_id_t source_id,
+    const nmo_edit_handle_ref_t *source_ref)
 {
     nmo_edit_op_t *op = NULL;
-    if (plan == NULL || (bytes == NULL && byte_count > 0u) ||
-        (parameter_id == 0u && !parameter_ref.has_ref)) {
+    edit_plan_handle_ref_t target = edit_plan_ref_or_none(target_ref);
+    edit_plan_handle_ref_t source = edit_plan_ref_or_none(source_ref);
+    if ((target_id == 0u && !target.has_ref) ||
+        (source_id == 0u && !source.has_ref)) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    NMO_RETURN_IF_ERROR(edit_plan_append_op(
-        plan,
-        kind,
-        parameter_id,
-        parameter_ref.has_ref,
-        &op));
-    nmo_status_t st = edit_plan_copy_bytes(
-        bytes, byte_count, &op->data.set_bytes.bytes);
-    if (st != NMO_OK) {
-        edit_op_dispose(op);
-        return st;
-    }
-    op->data.set_bytes.byte_count = byte_count;
+    NMO_RETURN_IF_ERROR(
+        edit_plan_append_op(plan, kind, target_id, target.has_ref, &op));
+    op->data.copy_value.source_id = source_id;
     edit_plan_handle_ref_clone_slot_t refs[] = {
-        {&op->data.set_bytes.parameter_ref, &parameter_ref},
+        {&op->data.copy_value.target_ref, &target},
+        {&op->data.copy_value.source_ref, &source},
     };
-    st = edit_op_clone_handle_ref_slots_or_dispose(
-        op, refs, sizeof(refs) / sizeof(refs[0]));
-    if (st != NMO_OK) {
-        return st;
-    }
-    st = edit_plan_copy_parameter_write_options(
-        &op->data.set_bytes.options,
-        &op->data.set_bytes.has_options,
-        options);
-    if (st != NMO_OK) {
-        edit_op_dispose(op);
-        return st;
-    }
+    NMO_RETURN_IF_ERROR(
+        edit_op_clone_handle_ref_slots_or_dispose(op, refs, 2u));
     plan->count++;
     return NMO_OK;
-}
-
-static nmo_status_t edit_plan_add_behavior_link_core(
-    nmo_edit_plan_t *plan,
-    nmo_object_id_t parent_behavior_id,
-    edit_plan_handle_ref_t parent_ref,
-    nmo_object_id_t from_io_id,
-    edit_plan_handle_ref_t from_ref,
-    nmo_object_id_t to_io_id,
-    edit_plan_handle_ref_t to_ref,
-    uint32_t activation_delay)
-{
-    nmo_edit_op_t *op = NULL;
-    if ((parent_behavior_id == 0u && !parent_ref.has_ref) ||
-        (from_io_id == 0u && !from_ref.has_ref) ||
-        (to_io_id == 0u && !to_ref.has_ref)) {
-        return NMO_ERR_INVALID_ARGUMENT;
-    }
-    NMO_RETURN_IF_ERROR(edit_plan_append_op(
-        plan, NMO_EDIT_OP_ADD_BEHAVIOR_LINK, parent_behavior_id, parent_ref.has_ref, &op));
-    op->data.add_link.parent_behavior_id = parent_behavior_id;
-    op->data.add_link.from_io_id = from_io_id;
-    op->data.add_link.to_io_id = to_io_id;
-    op->data.add_link.activation_delay = activation_delay;
-    edit_plan_handle_ref_clone_slot_t refs[] = {
-        {&op->data.add_link.from_io_ref, &from_ref},
-        {&op->data.add_link.to_io_ref, &to_ref},
-        {&op->data.add_link.parent_ref, &parent_ref},
-    };
-    nmo_status_t st = edit_op_clone_handle_ref_slots_or_dispose(
-        op, refs, sizeof(refs) / sizeof(refs[0]));
-    if (st != NMO_OK) {
-        return st;
-    }
-    plan->count++;
-    return NMO_OK;
-}
-
-static nmo_status_t edit_plan_add_connect_parameter_core(
-    nmo_edit_plan_t *plan,
-    nmo_object_id_t source_parameter_id,
-    edit_plan_handle_ref_t source_ref,
-    nmo_object_id_t target_parameter_id,
-    edit_plan_handle_ref_t target_ref)
-{
-    nmo_edit_op_t *op = NULL;
-    if ((source_parameter_id == 0u && !source_ref.has_ref) ||
-        (target_parameter_id == 0u && !target_ref.has_ref)) {
-        return NMO_ERR_INVALID_ARGUMENT;
-    }
-    nmo_object_id_t primary_id =
-        target_ref.has_ref ? source_parameter_id : target_parameter_id;
-    /* Both ends handles of earlier operations: no id is known yet */
-    NMO_RETURN_IF_ERROR(edit_plan_append_op(
-        plan, NMO_EDIT_OP_CONNECT_PARAMETER, primary_id,
-        target_ref.has_ref && source_ref.has_ref, &op));
-    op->data.connect_parameter.source_parameter_id = source_parameter_id;
-    op->data.connect_parameter.target_parameter_id = target_parameter_id;
-    edit_plan_handle_ref_clone_slot_t refs[] = {
-        {&op->data.connect_parameter.target_parameter_ref, &target_ref},
-        {&op->data.connect_parameter.source_parameter_ref, &source_ref},
-    };
-    nmo_status_t st = edit_op_clone_handle_ref_slots_or_dispose(
-        op, refs, sizeof(refs) / sizeof(refs[0]));
-    if (st != NMO_OK) {
-        return st;
-    }
-    plan->count++;
-    return NMO_OK;
-}
-
-static nmo_status_t edit_plan_add_operation_core(
-    nmo_edit_plan_t *plan,
-    nmo_object_id_t parent_behavior_id,
-    edit_plan_handle_ref_t parent_ref,
-    nmo_guid_t operation_guid,
-    nmo_guid_t result_type_guid,
-    nmo_guid_t in1_type_guid,
-    nmo_guid_t in2_type_guid,
-    nmo_object_id_t in1_parameter_id,
-    edit_plan_handle_ref_t in1_ref,
-    nmo_object_id_t in2_parameter_id,
-    edit_plan_handle_ref_t in2_ref,
-    nmo_object_id_t out_parameter_id,
-    edit_plan_handle_ref_t out_ref)
-{
-    nmo_edit_op_t *op = NULL;
-    if (nmo_guid_is_null(operation_guid)) {
-        return NMO_ERR_INVALID_ARGUMENT;
-    }
-    NMO_RETURN_IF_ERROR(edit_plan_append_op(
-        plan, NMO_EDIT_OP_ADD_OPERATION, parent_behavior_id, parent_ref.has_ref, &op));
-    op->data.add_operation.parent_behavior_id = parent_behavior_id;
-    op->data.add_operation.operation_guid = operation_guid;
-    op->data.add_operation.result_type_guid = result_type_guid;
-    op->data.add_operation.in1_type_guid = in1_type_guid;
-    op->data.add_operation.in2_type_guid = in2_type_guid;
-    op->data.add_operation.in1_parameter_id = in1_parameter_id;
-    op->data.add_operation.in2_parameter_id = in2_parameter_id;
-    op->data.add_operation.out_parameter_id = out_parameter_id;
-    edit_plan_handle_ref_clone_slot_t refs[] = {
-        {&op->data.add_operation.in1_parameter_ref, &in1_ref},
-        {&op->data.add_operation.in2_parameter_ref, &in2_ref},
-        {&op->data.add_operation.out_parameter_ref, &out_ref},
-        {&op->data.add_operation.parent_ref, &parent_ref},
-    };
-    nmo_status_t st = edit_op_clone_handle_ref_slots_or_dispose(
-        op, refs, sizeof(refs) / sizeof(refs[0]));
-    if (st != NMO_OK) {
-        return st;
-    }
-    plan->count++;
-    return NMO_OK;
-}
-
-static nmo_status_t edit_plan_add_rewire_operation_core(
-    nmo_edit_plan_t *plan,
-    nmo_object_id_t operation_id,
-    uint32_t slot_flags,
-    bool require_slot_flags,
-    nmo_object_id_t in1_parameter_id,
-    edit_plan_handle_ref_t in1_ref,
-    nmo_object_id_t in2_parameter_id,
-    edit_plan_handle_ref_t in2_ref,
-    nmo_object_id_t out_parameter_id,
-    edit_plan_handle_ref_t out_ref)
-{
-    nmo_edit_op_t *op = NULL;
-    if (operation_id == 0u || (require_slot_flags && slot_flags == 0u)) {
-        return NMO_ERR_INVALID_ARGUMENT;
-    }
-    NMO_RETURN_IF_ERROR(edit_plan_append_blank(
-        plan, NMO_EDIT_OP_REWIRE_OPERATION, operation_id, &op));
-    op->data.rewire_operation.operation_id = operation_id;
-    op->data.rewire_operation.slot_flags = slot_flags;
-    op->data.rewire_operation.in1_parameter_id = in1_parameter_id;
-    op->data.rewire_operation.in2_parameter_id = in2_parameter_id;
-    op->data.rewire_operation.out_parameter_id = out_parameter_id;
-    edit_plan_handle_ref_clone_slot_t refs[] = {
-        {&op->data.rewire_operation.in1_parameter_ref, &in1_ref},
-        {&op->data.rewire_operation.in2_parameter_ref, &in2_ref},
-        {&op->data.rewire_operation.out_parameter_ref, &out_ref},
-    };
-    nmo_status_t st = edit_op_clone_handle_ref_slots_or_dispose(
-        op, refs, sizeof(refs) / sizeof(refs[0]));
-    if (st != NMO_OK) {
-        return st;
-    }
-    if (in1_ref.has_ref) {
-        op->data.rewire_operation.slot_flags |= NMO_SCRIPT_EDIT_OP_SLOT_IN1;
-    }
-    if (in2_ref.has_ref) {
-        op->data.rewire_operation.slot_flags |= NMO_SCRIPT_EDIT_OP_SLOT_IN2;
-    }
-    if (out_ref.has_ref) {
-        op->data.rewire_operation.slot_flags |= NMO_SCRIPT_EDIT_OP_SLOT_OUT;
-    }
-    plan->count++;
-    return NMO_OK;
-}
-
-nmo_status_t nmo_edit_plan_add_set_parameter_value(
-    nmo_edit_plan_t *plan,
-    nmo_object_id_t parameter_id,
-    const nmo_edit_handle_ref_t *parameter_ref,
-    const char *value_str,
-    const nmo_parameter_write_options_t *options)
-{
-    return edit_plan_add_set_parameter_value_core(
-        plan,
-        parameter_id,
-        edit_plan_ref_or_none(parameter_ref),
-        value_str,
-        options);
-}
-
-nmo_status_t nmo_edit_plan_add_set_parameter_type(
-    nmo_edit_plan_t *plan,
-    nmo_object_id_t parameter_id,
-    const nmo_edit_handle_ref_t *parameter_ref,
-    nmo_guid_t type_guid)
-{
-    nmo_edit_op_t *op = NULL;
-    edit_plan_handle_ref_t ref = edit_plan_ref_or_none(parameter_ref);
-    if (plan == NULL || nmo_guid_is_null(type_guid) ||
-        (parameter_id == 0u && !ref.has_ref)) {
-        return NMO_ERR_INVALID_ARGUMENT;
-    }
-    NMO_RETURN_IF_ERROR(edit_plan_append_op(
-        plan, NMO_EDIT_OP_SET_PARAMETER_TYPE, parameter_id, ref.has_ref, &op));
-    op->data.set_type.type_guid = type_guid;
-    edit_plan_handle_ref_clone_slot_t refs[] = {
-        {&op->data.set_type.parameter_ref, &ref},
-    };
-    nmo_status_t st = edit_op_clone_handle_ref_slots_or_dispose(
-        op, refs, sizeof(refs) / sizeof(refs[0]));
-    if (st != NMO_OK) {
-        return st;
-    }
-    plan->count++;
-    return NMO_OK;
-}
-
-nmo_status_t nmo_edit_plan_add_set_parameter_bytes(
-    nmo_edit_plan_t *plan,
-    nmo_object_id_t parameter_id,
-    const nmo_edit_handle_ref_t *parameter_ref,
-    const uint8_t *bytes,
-    size_t byte_count,
-    const nmo_parameter_write_options_t *options)
-{
-    return edit_plan_add_set_parameter_bytes_core(
-        plan,
-        NMO_EDIT_OP_SET_PARAMETER_BYTES,
-        parameter_id,
-        edit_plan_ref_or_none(parameter_ref),
-        bytes,
-        byte_count,
-        options);
-}
-
-nmo_status_t nmo_edit_plan_add_set_parameter_subchunk(
-    nmo_edit_plan_t *plan,
-    nmo_object_id_t parameter_id,
-    const nmo_edit_handle_ref_t *parameter_ref,
-    const uint8_t *bytes,
-    size_t byte_count)
-{
-    if (bytes == NULL || byte_count == 0u) {
-        return NMO_ERR_INVALID_ARGUMENT;
-    }
-    return edit_plan_add_set_parameter_bytes_core(
-        plan, NMO_EDIT_OP_SET_PARAMETER_SUBCHUNK, parameter_id,
-        edit_plan_ref_or_none(parameter_ref), bytes, byte_count, NULL);
 }
 
 nmo_status_t nmo_edit_plan_add_set_attributes(
@@ -546,10 +259,8 @@ nmo_status_t nmo_edit_plan_add_set_attributes(
     NMO_RETURN_IF_ERROR(edit_plan_append_op(plan, NMO_EDIT_OP_SET_ATTRIBUTES, target_id,
                                             target.has_ref, &op));
     op->data.set_attributes.attributes = *attributes;
-    edit_plan_handle_ref_clone_slot_t refs[] = {
-        {&op->data.set_attributes.target_ref, &target},
-    };
-    NMO_RETURN_IF_ERROR(edit_op_clone_handle_ref_slots_or_dispose(op, refs, 1u));
+    NMO_RETURN_IF_ERROR(edit_op_clone_ref_or_dispose(
+        op, &op->data.set_attributes.target_ref, &target));
     plan->count++;
     return NMO_OK;
 }
@@ -581,31 +292,10 @@ nmo_status_t nmo_edit_plan_add_set_interface(
     memcpy(op->data.set_interface.labels, labels, label_count * sizeof(*labels));
     op->data.set_interface.layout_size = layout_size;
     op->data.set_interface.label_count = label_count;
-    edit_plan_handle_ref_clone_slot_t refs[] = {
-        {&op->data.set_interface.node_ref, &node},
-    };
-    NMO_RETURN_IF_ERROR(edit_op_clone_handle_ref_slots_or_dispose(op, refs, 1u));
+    NMO_RETURN_IF_ERROR(edit_op_clone_ref_or_dispose(
+        op, &op->data.set_interface.node_ref, &node));
     plan->count++;
     return NMO_OK;
-}
-
-static nmo_status_t edit_plan_add_copy(
-    nmo_edit_plan_t *plan,
-    nmo_edit_op_kind_t kind,
-    nmo_object_id_t target_id,
-    const nmo_edit_handle_ref_t *target_ref,
-    nmo_object_id_t source_id,
-    const nmo_edit_handle_ref_t *source_ref);
-
-nmo_status_t nmo_edit_plan_add_copy_parameter_value(
-    nmo_edit_plan_t *plan,
-    nmo_object_id_t target_id,
-    const nmo_edit_handle_ref_t *target_ref,
-    nmo_object_id_t source_id,
-    const nmo_edit_handle_ref_t *source_ref)
-{
-    return edit_plan_add_copy(plan, NMO_EDIT_OP_COPY_PARAMETER_VALUE, target_id, target_ref,
-                              source_id, source_ref);
 }
 
 nmo_status_t nmo_edit_plan_add_copy_attributes(
@@ -630,28 +320,6 @@ nmo_status_t nmo_edit_plan_add_move_node(
                               before_ref);
 }
 
-nmo_status_t nmo_edit_plan_add_set_parameter_object(
-    nmo_edit_plan_t *plan,
-    nmo_object_id_t parameter_id,
-    const nmo_edit_handle_ref_t *parameter_ref,
-    nmo_object_id_t object_id,
-    const nmo_edit_handle_ref_t *object_ref)
-{
-    return edit_plan_add_copy(plan, NMO_EDIT_OP_SET_PARAMETER_OBJECT, parameter_id,
-                              parameter_ref, object_id, object_ref);
-}
-
-nmo_status_t nmo_edit_plan_add_list_parameter(
-    nmo_edit_plan_t *plan,
-    nmo_object_id_t behavior_id,
-    const nmo_edit_handle_ref_t *behavior_ref,
-    nmo_object_id_t parameter_id,
-    const nmo_edit_handle_ref_t *parameter_ref)
-{
-    return edit_plan_add_copy(plan, NMO_EDIT_OP_LIST_PARAMETER, behavior_id, behavior_ref,
-                              parameter_id, parameter_ref);
-}
-
 nmo_status_t nmo_edit_plan_add_copy_interface(
     nmo_edit_plan_t *plan,
     nmo_object_id_t target_id,
@@ -661,31 +329,6 @@ nmo_status_t nmo_edit_plan_add_copy_interface(
 {
     return edit_plan_add_copy(plan, NMO_EDIT_OP_COPY_INTERFACE, target_id, target_ref, source_id,
                               source_ref);
-}
-
-static nmo_status_t edit_plan_add_copy(
-    nmo_edit_plan_t *plan,
-    nmo_edit_op_kind_t kind,
-    nmo_object_id_t target_id,
-    const nmo_edit_handle_ref_t *target_ref,
-    nmo_object_id_t source_id,
-    const nmo_edit_handle_ref_t *source_ref)
-{
-    nmo_edit_op_t *op = NULL;
-    edit_plan_handle_ref_t target = edit_plan_ref_or_none(target_ref);
-    edit_plan_handle_ref_t source = edit_plan_ref_or_none(source_ref);
-    if ((target_id == 0u && !target.has_ref) || (source_id == 0u && !source.has_ref)) {
-        return NMO_ERR_INVALID_ARGUMENT;
-    }
-    NMO_RETURN_IF_ERROR(edit_plan_append_op(plan, kind, target_id, target.has_ref, &op));
-    op->data.copy_value.source_id = source_id;
-    edit_plan_handle_ref_clone_slot_t refs[] = {
-        {&op->data.copy_value.target_ref, &target},
-        {&op->data.copy_value.source_ref, &source},
-    };
-    NMO_RETURN_IF_ERROR(edit_op_clone_handle_ref_slots_or_dispose(op, refs, 2u));
-    plan->count++;
-    return NMO_OK;
 }
 
 nmo_status_t nmo_edit_plan_add_node(
@@ -728,11 +371,8 @@ static nmo_status_t edit_plan_add_behavior(
     }
     NMO_RETURN_IF_ERROR(edit_plan_append_op(
         plan, kind, parent_behavior_id, parent.has_ref || kind == NMO_EDIT_OP_ADD_GRAPH, &op));
-    edit_plan_handle_ref_clone_slot_t refs[] = {
-        {&op->data.add_node.parent_ref, &parent},
-    };
-    NMO_RETURN_IF_ERROR(edit_op_clone_handle_ref_slots_or_dispose(
-        op, refs, sizeof(refs) / sizeof(refs[0])));
+    NMO_RETURN_IF_ERROR(edit_op_clone_ref_or_dispose(
+        op, &op->data.add_node.parent_ref, &parent));
     op->data.add_node.parent_behavior_id = parent_behavior_id;
     op->data.add_node.bb_guid = bb_guid;
     if (name != NULL) {
@@ -820,11 +460,8 @@ nmo_status_t nmo_edit_plan_add_io_ex(
     }
     NMO_RETURN_IF_ERROR(edit_plan_append_op(
         plan, NMO_EDIT_OP_ADD_IO, behavior_id, behavior.has_ref, &op));
-    edit_plan_handle_ref_clone_slot_t refs[] = {
-        {&op->data.add_io.behavior_ref, &behavior},
-    };
-    NMO_RETURN_IF_ERROR(edit_op_clone_handle_ref_slots_or_dispose(
-        op, refs, sizeof(refs) / sizeof(refs[0])));
+    NMO_RETURN_IF_ERROR(edit_op_clone_ref_or_dispose(
+        op, &op->data.add_io.behavior_ref, &behavior));
     op->data.add_io.behavior_id = behavior_id;
     op->data.add_io.kind = kind;
     op->data.add_io.name = edit_plan_strdup(name);
@@ -875,8 +512,8 @@ nmo_status_t nmo_edit_plan_add_remove_io_ex(
     edit_plan_handle_ref_t ref = edit_plan_ref_or_none(io_ref);
     NMO_RETURN_IF_ERROR(edit_plan_append_op(
         plan, NMO_EDIT_OP_REMOVE_IO, io_id, ref.has_ref, &op));
-    edit_plan_handle_ref_clone_slot_t refs[] = {{&op->data.remove_io.io_ref, &ref}};
-    NMO_RETURN_IF_ERROR(edit_op_clone_handle_ref_slots_or_dispose(op, refs, 1u));
+    NMO_RETURN_IF_ERROR(edit_op_clone_ref_or_dispose(
+        op, &op->data.remove_io.io_ref, &ref));
     op->data.remove_io.io_id = io_id;
     op->data.remove_io.detach_links = detach_links;
     plan->count++;
@@ -892,36 +529,51 @@ nmo_status_t nmo_edit_plan_add_behavior_link(
     const nmo_edit_handle_ref_t *to_io_ref,
     uint32_t activation_delay)
 {
-    return edit_plan_add_behavior_link_core(
+    return nmo_edit_plan_add_behavior_link_ex(
         plan,
         parent_behavior_id,
-        edit_plan_no_handle_ref(),
+        NULL,
         from_io_id,
-        edit_plan_ref_or_none(from_io_ref),
+        from_io_ref,
         to_io_id,
-        edit_plan_ref_or_none(to_io_ref),
+        to_io_ref,
         activation_delay);
 }
 
 nmo_status_t nmo_edit_plan_add_behavior_link_ex(
     nmo_edit_plan_t *plan,
     nmo_object_id_t parent_behavior_id,
-    const nmo_edit_handle_ref_t *parent_ref,
+    const nmo_edit_handle_ref_t *parent_ref_in,
     nmo_object_id_t from_io_id,
     const nmo_edit_handle_ref_t *from_io_ref,
     nmo_object_id_t to_io_id,
     const nmo_edit_handle_ref_t *to_io_ref,
     uint32_t activation_delay)
 {
-    return edit_plan_add_behavior_link_core(
-        plan,
-        parent_behavior_id,
-        edit_plan_ref_or_none(parent_ref),
-        from_io_id,
-        edit_plan_ref_or_none(from_io_ref),
-        to_io_id,
-        edit_plan_ref_or_none(to_io_ref),
-        activation_delay);
+    nmo_edit_op_t *op = NULL;
+    edit_plan_handle_ref_t parent_ref = edit_plan_ref_or_none(parent_ref_in);
+    edit_plan_handle_ref_t from_ref = edit_plan_ref_or_none(from_io_ref);
+    edit_plan_handle_ref_t to_ref = edit_plan_ref_or_none(to_io_ref);
+    if ((parent_behavior_id == 0u && !parent_ref.has_ref) ||
+        (from_io_id == 0u && !from_ref.has_ref) ||
+        (to_io_id == 0u && !to_ref.has_ref)) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    NMO_RETURN_IF_ERROR(edit_plan_append_op(
+        plan, NMO_EDIT_OP_ADD_BEHAVIOR_LINK, parent_behavior_id, parent_ref.has_ref, &op));
+    op->data.add_link.parent_behavior_id = parent_behavior_id;
+    op->data.add_link.from_io_id = from_io_id;
+    op->data.add_link.to_io_id = to_io_id;
+    op->data.add_link.activation_delay = activation_delay;
+    edit_plan_handle_ref_clone_slot_t refs[] = {
+        {&op->data.add_link.from_io_ref, &from_ref},
+        {&op->data.add_link.to_io_ref, &to_ref},
+        {&op->data.add_link.parent_ref, &parent_ref},
+    };
+    NMO_RETURN_IF_ERROR(edit_op_clone_handle_ref_slots_or_dispose(
+        op, refs, sizeof(refs) / sizeof(refs[0])));
+    plan->count++;
+    return NMO_OK;
 }
 
 nmo_status_t nmo_edit_plan_add_rewire_behavior_link(
@@ -993,231 +645,6 @@ nmo_status_t nmo_edit_plan_add_remove_behavior_link(
     return NMO_OK;
 }
 
-nmo_status_t nmo_edit_plan_add_parameter(
-    nmo_edit_plan_t *plan,
-    nmo_object_id_t owner_behavior_id,
-    nmo_script_edit_parameter_kind_t kind,
-    nmo_guid_t type_guid,
-    const char *name)
-{
-    return nmo_edit_plan_add_parameter_ex(
-        plan, owner_behavior_id, NULL, kind, type_guid, name);
-}
-
-nmo_status_t nmo_edit_plan_add_parameter_ex(
-    nmo_edit_plan_t *plan,
-    nmo_object_id_t owner_behavior_id,
-    const nmo_edit_handle_ref_t *owner_ref,
-    nmo_script_edit_parameter_kind_t kind,
-    nmo_guid_t type_guid,
-    const char *name)
-{
-    nmo_edit_op_t *op = NULL;
-    edit_plan_handle_ref_t owner = edit_plan_ref_or_none(owner_ref);
-    if ((nmo_guid_is_null(type_guid) && kind != NMO_SCRIPT_EDIT_PARAM_THIS) || name == NULL ||
-        (owner_behavior_id == 0u && !owner.has_ref)) {
-        return NMO_ERR_INVALID_ARGUMENT;
-    }
-    NMO_RETURN_IF_ERROR(edit_plan_append_op(
-        plan, NMO_EDIT_OP_ADD_PARAMETER, owner_behavior_id, owner.has_ref, &op));
-    op->data.add_parameter.owner_behavior_id = owner_behavior_id;
-    op->data.add_parameter.kind = kind;
-    op->data.add_parameter.type_guid = type_guid;
-    op->data.add_parameter.name = edit_plan_strdup(name);
-    if (op->data.add_parameter.name == NULL) {
-        edit_op_dispose(op);
-        return NMO_ERR_NOMEM;
-    }
-    edit_plan_handle_ref_clone_slot_t refs[] = {
-        {&op->data.add_parameter.owner_ref, &owner},
-    };
-    NMO_RETURN_IF_ERROR(edit_op_clone_handle_ref_slots_or_dispose(
-        op, refs, sizeof(refs) / sizeof(refs[0])));
-    plan->count++;
-    return NMO_OK;
-}
-
-nmo_status_t nmo_edit_plan_add_connect_parameter(
-    nmo_edit_plan_t *plan,
-    nmo_object_id_t source_parameter_id,
-    nmo_object_id_t target_parameter_id,
-    const nmo_edit_handle_ref_t *target_parameter_ref)
-{
-    return edit_plan_add_connect_parameter_core(
-        plan,
-        source_parameter_id,
-        edit_plan_ref_or_none(NULL),
-        target_parameter_id,
-        edit_plan_ref_or_none(target_parameter_ref));
-}
-
-nmo_status_t nmo_edit_plan_add_connect_parameter_ex(
-    nmo_edit_plan_t *plan,
-    nmo_object_id_t source_parameter_id,
-    const nmo_edit_handle_ref_t *source_parameter_ref,
-    nmo_object_id_t target_parameter_id,
-    const nmo_edit_handle_ref_t *target_parameter_ref)
-{
-    return edit_plan_add_connect_parameter_core(
-        plan,
-        source_parameter_id,
-        edit_plan_ref_or_none(source_parameter_ref),
-        target_parameter_id,
-        edit_plan_ref_or_none(target_parameter_ref));
-}
-
-nmo_status_t nmo_edit_plan_add_disconnect_parameter(
-    nmo_edit_plan_t *plan,
-    nmo_object_id_t target_parameter_id)
-{
-    return nmo_edit_plan_add_disconnect_parameter_ex(plan, target_parameter_id, NULL);
-}
-
-nmo_status_t nmo_edit_plan_add_disconnect_parameter_ex(
-    nmo_edit_plan_t *plan,
-    nmo_object_id_t target_parameter_id,
-    const nmo_edit_handle_ref_t *target_parameter_ref)
-{
-    nmo_edit_op_t *op = NULL;
-    edit_plan_handle_ref_t ref = edit_plan_ref_or_none(target_parameter_ref);
-    if (plan == NULL || (target_parameter_id == 0u && !ref.has_ref)) {
-        return NMO_ERR_INVALID_ARGUMENT;
-    }
-    NMO_RETURN_IF_ERROR(edit_plan_append_op(
-        plan, NMO_EDIT_OP_DISCONNECT_PARAMETER, target_parameter_id, ref.has_ref, &op));
-    op->data.disconnect_parameter.target_parameter_id = target_parameter_id;
-    edit_plan_handle_ref_clone_slot_t refs[] = {
-        {&op->data.disconnect_parameter.target_parameter_ref, &ref},
-    };
-    nmo_status_t st = edit_op_clone_handle_ref_slots_or_dispose(
-        op, refs, sizeof(refs) / sizeof(refs[0]));
-    if (st != NMO_OK) {
-        return st;
-    }
-    plan->count++;
-    return NMO_OK;
-}
-
-nmo_status_t nmo_edit_plan_add_remove_parameter(
-    nmo_edit_plan_t *plan,
-    nmo_object_id_t parameter_id,
-    bool detach)
-{
-    return nmo_edit_plan_add_remove_parameter_ex(plan, parameter_id, NULL, detach);
-}
-
-nmo_status_t nmo_edit_plan_add_remove_parameter_ex(
-    nmo_edit_plan_t *plan,
-    nmo_object_id_t parameter_id,
-    const nmo_edit_handle_ref_t *parameter_ref,
-    bool detach)
-{
-    nmo_edit_op_t *op = NULL;
-    edit_plan_handle_ref_t ref = edit_plan_ref_or_none(parameter_ref);
-    NMO_RETURN_IF_ERROR(edit_plan_append_op(
-        plan, NMO_EDIT_OP_REMOVE_PARAMETER, parameter_id, ref.has_ref, &op));
-    edit_plan_handle_ref_clone_slot_t refs[] = {{&op->data.remove_parameter.parameter_ref, &ref}};
-    NMO_RETURN_IF_ERROR(edit_op_clone_handle_ref_slots_or_dispose(op, refs, 1u));
-    op->data.remove_parameter.parameter_id = parameter_id;
-    op->data.remove_parameter.detach = detach;
-    plan->count++;
-    return NMO_OK;
-}
-
-nmo_status_t nmo_edit_plan_add_operation(
-    nmo_edit_plan_t *plan,
-    nmo_object_id_t parent_behavior_id,
-    nmo_guid_t operation_guid,
-    nmo_object_id_t in1_parameter_id,
-    const nmo_edit_handle_ref_t *in1_parameter_ref,
-    nmo_object_id_t in2_parameter_id,
-    const nmo_edit_handle_ref_t *in2_parameter_ref,
-    nmo_object_id_t out_parameter_id,
-    const nmo_edit_handle_ref_t *out_parameter_ref)
-{
-    return edit_plan_add_operation_core(
-        plan,
-        parent_behavior_id,
-        edit_plan_no_handle_ref(),
-        operation_guid,
-        NMO_GUID_NULL,
-        NMO_GUID_NULL,
-        NMO_GUID_NULL,
-        in1_parameter_id,
-        edit_plan_ref_or_none(in1_parameter_ref),
-        in2_parameter_id,
-        edit_plan_ref_or_none(in2_parameter_ref),
-        out_parameter_id,
-        edit_plan_ref_or_none(out_parameter_ref));
-}
-
-nmo_status_t nmo_edit_plan_add_operation_ex(
-    nmo_edit_plan_t *plan,
-    nmo_object_id_t parent_behavior_id,
-    const nmo_edit_handle_ref_t *parent_ref,
-    nmo_guid_t operation_guid,
-    nmo_guid_t result_type_guid,
-    nmo_guid_t in1_type_guid,
-    nmo_guid_t in2_type_guid,
-    nmo_object_id_t in1_parameter_id,
-    const nmo_edit_handle_ref_t *in1_parameter_ref,
-    nmo_object_id_t in2_parameter_id,
-    const nmo_edit_handle_ref_t *in2_parameter_ref,
-    nmo_object_id_t out_parameter_id,
-    const nmo_edit_handle_ref_t *out_parameter_ref)
-{
-    return edit_plan_add_operation_core(
-        plan,
-        parent_behavior_id,
-        edit_plan_ref_or_none(parent_ref),
-        operation_guid,
-        result_type_guid,
-        in1_type_guid,
-        in2_type_guid,
-        in1_parameter_id,
-        edit_plan_ref_or_none(in1_parameter_ref),
-        in2_parameter_id,
-        edit_plan_ref_or_none(in2_parameter_ref),
-        out_parameter_id,
-        edit_plan_ref_or_none(out_parameter_ref));
-}
-
-nmo_status_t nmo_edit_plan_add_rewire_operation(
-    nmo_edit_plan_t *plan,
-    nmo_object_id_t operation_id,
-    uint32_t slot_flags,
-    nmo_object_id_t in1_parameter_id,
-    const nmo_edit_handle_ref_t *in1_parameter_ref,
-    nmo_object_id_t in2_parameter_id,
-    const nmo_edit_handle_ref_t *in2_parameter_ref,
-    nmo_object_id_t out_parameter_id,
-    const nmo_edit_handle_ref_t *out_parameter_ref)
-{
-    return edit_plan_add_rewire_operation_core(
-        plan,
-        operation_id,
-        slot_flags,
-        false,
-        in1_parameter_id,
-        edit_plan_ref_or_none(in1_parameter_ref),
-        in2_parameter_id,
-        edit_plan_ref_or_none(in2_parameter_ref),
-        out_parameter_id,
-        edit_plan_ref_or_none(out_parameter_ref));
-}
-
-nmo_status_t nmo_edit_plan_add_remove_operation(
-    nmo_edit_plan_t *plan,
-    nmo_object_id_t operation_id)
-{
-    nmo_edit_op_t *op = NULL;
-    NMO_RETURN_IF_ERROR(edit_plan_append_blank(
-        plan, NMO_EDIT_OP_REMOVE_OPERATION, operation_id, &op));
-    op->data.remove_operation.operation_id = operation_id;
-    plan->count++;
-    return NMO_OK;
-}
-
 nmo_status_t nmo_edit_plan_add_interface_policy(
     nmo_edit_plan_t *plan,
     nmo_object_id_t behavior_id,
@@ -1232,31 +659,6 @@ nmo_status_t nmo_edit_plan_add_interface_policy(
     return NMO_OK;
 }
 
-nmo_status_t nmo_edit_plan_add_data_cell(
-    nmo_edit_plan_t *plan,
-    nmo_object_id_t dataarray_id,
-    uint32_t row,
-    uint32_t col,
-    const char *value)
-{
-    nmo_edit_op_t *op = NULL;
-    if (value == NULL) {
-        return NMO_ERR_INVALID_ARGUMENT;
-    }
-    NMO_RETURN_IF_ERROR(edit_plan_append_blank(
-        plan, NMO_EDIT_OP_SET_DATA_CELL, dataarray_id, &op));
-    op->data.data_cell.dataarray_id = dataarray_id;
-    op->data.data_cell.row = row;
-    op->data.data_cell.col = col;
-    op->data.data_cell.value = edit_plan_strdup(value);
-    if (op->data.data_cell.value == NULL) {
-        edit_op_dispose(op);
-        return NMO_ERR_NOMEM;
-    }
-    plan->count++;
-    return NMO_OK;
-}
-
 nmo_status_t nmo_edit_plan_add_fold(
     nmo_edit_plan_t *plan,
     const nmo_behavior_fold_desc_t *desc)
@@ -1267,42 +669,11 @@ nmo_status_t nmo_edit_plan_add_fold(
     }
     NMO_RETURN_IF_ERROR(edit_plan_append_blank(
         plan, NMO_EDIT_OP_FOLD, desc->parent_id, &op));
-    op->data.fold.desc = *desc;
-    op->data.fold.desc.name = edit_plan_strdup(desc->name);
-    if (desc->name && !op->data.fold.desc.name) {
-        edit_op_dispose(op);
-        return NMO_ERR_NOMEM;
-    }
-    nmo_status_t rc = edit_plan_dup_object_ids(
-        desc->node_ids, desc->node_count, &op->data.fold.node_ids);
+    nmo_status_t rc = edit_op_fold_init_from_desc(op, desc);
     if (rc != NMO_OK) {
         edit_op_dispose(op);
         return rc;
     }
-    op->data.fold.desc.node_ids = op->data.fold.node_ids;
-    rc = edit_plan_dup_fold_maps(
-        desc->input_maps, desc->input_map_count, &op->data.fold.input_maps);
-    if (rc != NMO_OK) {
-        edit_op_dispose(op);
-        return rc;
-    }
-    op->data.fold.desc.input_maps = op->data.fold.input_maps;
-    rc = edit_plan_dup_fold_maps(
-        desc->output_maps, desc->output_map_count, &op->data.fold.output_maps);
-    if (rc != NMO_OK) {
-        edit_op_dispose(op);
-        return rc;
-    }
-    op->data.fold.desc.output_maps = op->data.fold.output_maps;
-    rc = edit_plan_dup_fold_maps(
-        desc->parameter_maps,
-        desc->parameter_map_count,
-        &op->data.fold.parameter_maps);
-    if (rc != NMO_OK) {
-        edit_op_dispose(op);
-        return rc;
-    }
-    op->data.fold.desc.parameter_maps = op->data.fold.parameter_maps;
     plan->count++;
     return NMO_OK;
 }
@@ -1392,4 +763,487 @@ bool edit_plan_gives_node_input(const nmo_edit_plan_t *plan,
         }
     }
     return false;
+}
+
+static nmo_status_t edit_plan_add_set_parameter_bytes_core(
+    nmo_edit_plan_t *plan,
+    nmo_edit_op_kind_t kind,
+    nmo_object_id_t parameter_id,
+    edit_plan_handle_ref_t parameter_ref,
+    const uint8_t *bytes,
+    size_t byte_count,
+    const nmo_parameter_write_options_t *options)
+{
+    nmo_edit_op_t *op = NULL;
+    if (plan == NULL || (bytes == NULL && byte_count > 0u) ||
+        (parameter_id == 0u && !parameter_ref.has_ref)) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    NMO_RETURN_IF_ERROR(edit_plan_append_op(
+        plan,
+        kind,
+        parameter_id,
+        parameter_ref.has_ref,
+        &op));
+    nmo_status_t st = edit_plan_copy_bytes(
+        bytes, byte_count, &op->data.set_bytes.bytes);
+    if (st != NMO_OK) {
+        edit_op_dispose(op);
+        return st;
+    }
+    op->data.set_bytes.byte_count = byte_count;
+    NMO_RETURN_IF_ERROR(edit_op_clone_ref_or_dispose(
+        op, &op->data.set_bytes.parameter_ref, &parameter_ref));
+    st = edit_plan_copy_parameter_write_options(
+        &op->data.set_bytes.options,
+        &op->data.set_bytes.has_options,
+        options);
+    if (st != NMO_OK) {
+        edit_op_dispose(op);
+        return st;
+    }
+    plan->count++;
+    return NMO_OK;
+}
+
+nmo_status_t nmo_edit_plan_add_set_parameter_value(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t parameter_id,
+    const nmo_edit_handle_ref_t *parameter_ref,
+    const char *value_str,
+    const nmo_parameter_write_options_t *options)
+{
+    nmo_edit_op_t *op = NULL;
+    edit_plan_handle_ref_t ref = edit_plan_ref_or_none(parameter_ref);
+    if (plan == NULL || value_str == NULL ||
+        (parameter_id == 0u && !ref.has_ref)) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    NMO_RETURN_IF_ERROR(edit_plan_append_op(
+        plan,
+        NMO_EDIT_OP_SET_PARAMETER_VALUE,
+        parameter_id,
+        ref.has_ref,
+        &op));
+    op->data.set_value.value = edit_plan_strdup(value_str);
+    if (op->data.set_value.value == NULL) {
+        edit_op_dispose(op);
+        return NMO_ERR_NOMEM;
+    }
+    NMO_RETURN_IF_ERROR(edit_op_clone_ref_or_dispose(
+        op, &op->data.set_value.parameter_ref, &ref));
+    nmo_status_t st = edit_plan_copy_parameter_write_options(
+        &op->data.set_value.options,
+        &op->data.set_value.has_options,
+        options);
+    if (st != NMO_OK) {
+        edit_op_dispose(op);
+        return st;
+    }
+    plan->count++;
+    return NMO_OK;
+}
+
+nmo_status_t nmo_edit_plan_add_set_parameter_type(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t parameter_id,
+    const nmo_edit_handle_ref_t *parameter_ref,
+    nmo_guid_t type_guid)
+{
+    nmo_edit_op_t *op = NULL;
+    edit_plan_handle_ref_t ref = edit_plan_ref_or_none(parameter_ref);
+    if (plan == NULL || nmo_guid_is_null(type_guid) ||
+        (parameter_id == 0u && !ref.has_ref)) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    NMO_RETURN_IF_ERROR(edit_plan_append_op(
+        plan, NMO_EDIT_OP_SET_PARAMETER_TYPE, parameter_id, ref.has_ref, &op));
+    op->data.set_type.type_guid = type_guid;
+    NMO_RETURN_IF_ERROR(edit_op_clone_ref_or_dispose(
+        op, &op->data.set_type.parameter_ref, &ref));
+    plan->count++;
+    return NMO_OK;
+}
+
+nmo_status_t nmo_edit_plan_add_set_parameter_bytes(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t parameter_id,
+    const nmo_edit_handle_ref_t *parameter_ref,
+    const uint8_t *bytes,
+    size_t byte_count,
+    const nmo_parameter_write_options_t *options)
+{
+    return edit_plan_add_set_parameter_bytes_core(
+        plan,
+        NMO_EDIT_OP_SET_PARAMETER_BYTES,
+        parameter_id,
+        edit_plan_ref_or_none(parameter_ref),
+        bytes,
+        byte_count,
+        options);
+}
+
+nmo_status_t nmo_edit_plan_add_set_parameter_subchunk(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t parameter_id,
+    const nmo_edit_handle_ref_t *parameter_ref,
+    const uint8_t *bytes,
+    size_t byte_count)
+{
+    if (bytes == NULL || byte_count == 0u) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    return edit_plan_add_set_parameter_bytes_core(
+        plan,
+        NMO_EDIT_OP_SET_PARAMETER_SUBCHUNK,
+        parameter_id,
+        edit_plan_ref_or_none(parameter_ref),
+        bytes,
+        byte_count,
+        NULL);
+}
+
+nmo_status_t nmo_edit_plan_add_copy_parameter_value(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t target_id,
+    const nmo_edit_handle_ref_t *target_ref,
+    nmo_object_id_t source_id,
+    const nmo_edit_handle_ref_t *source_ref)
+{
+    return edit_plan_add_copy(
+        plan,
+        NMO_EDIT_OP_COPY_PARAMETER_VALUE,
+        target_id,
+        target_ref,
+        source_id,
+        source_ref);
+}
+
+nmo_status_t nmo_edit_plan_add_set_parameter_object(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t parameter_id,
+    const nmo_edit_handle_ref_t *parameter_ref,
+    nmo_object_id_t object_id,
+    const nmo_edit_handle_ref_t *object_ref)
+{
+    return edit_plan_add_copy(
+        plan,
+        NMO_EDIT_OP_SET_PARAMETER_OBJECT,
+        parameter_id,
+        parameter_ref,
+        object_id,
+        object_ref);
+}
+
+nmo_status_t nmo_edit_plan_add_list_parameter(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t behavior_id,
+    const nmo_edit_handle_ref_t *behavior_ref,
+    nmo_object_id_t parameter_id,
+    const nmo_edit_handle_ref_t *parameter_ref)
+{
+    return edit_plan_add_copy(
+        plan,
+        NMO_EDIT_OP_LIST_PARAMETER,
+        behavior_id,
+        behavior_ref,
+        parameter_id,
+        parameter_ref);
+}
+
+nmo_status_t nmo_edit_plan_add_parameter(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t owner_behavior_id,
+    nmo_script_edit_parameter_kind_t kind,
+    nmo_guid_t type_guid,
+    const char *name)
+{
+    return nmo_edit_plan_add_parameter_ex(
+        plan, owner_behavior_id, NULL, kind, type_guid, name);
+}
+
+nmo_status_t nmo_edit_plan_add_parameter_ex(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t owner_behavior_id,
+    const nmo_edit_handle_ref_t *owner_ref,
+    nmo_script_edit_parameter_kind_t kind,
+    nmo_guid_t type_guid,
+    const char *name)
+{
+    nmo_edit_op_t *op = NULL;
+    edit_plan_handle_ref_t owner = edit_plan_ref_or_none(owner_ref);
+    if ((nmo_guid_is_null(type_guid) && kind != NMO_SCRIPT_EDIT_PARAM_THIS) ||
+        name == NULL || (owner_behavior_id == 0u && !owner.has_ref)) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    NMO_RETURN_IF_ERROR(edit_plan_append_op(
+        plan, NMO_EDIT_OP_ADD_PARAMETER, owner_behavior_id, owner.has_ref, &op));
+    op->data.add_parameter.owner_behavior_id = owner_behavior_id;
+    op->data.add_parameter.kind = kind;
+    op->data.add_parameter.type_guid = type_guid;
+    op->data.add_parameter.name = edit_plan_strdup(name);
+    if (op->data.add_parameter.name == NULL) {
+        edit_op_dispose(op);
+        return NMO_ERR_NOMEM;
+    }
+    NMO_RETURN_IF_ERROR(edit_op_clone_ref_or_dispose(
+        op, &op->data.add_parameter.owner_ref, &owner));
+    plan->count++;
+    return NMO_OK;
+}
+
+nmo_status_t nmo_edit_plan_add_connect_parameter(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t source_parameter_id,
+    nmo_object_id_t target_parameter_id,
+    const nmo_edit_handle_ref_t *target_parameter_ref)
+{
+    return nmo_edit_plan_add_connect_parameter_ex(
+        plan, source_parameter_id, NULL, target_parameter_id, target_parameter_ref);
+}
+
+nmo_status_t nmo_edit_plan_add_connect_parameter_ex(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t source_parameter_id,
+    const nmo_edit_handle_ref_t *source_parameter_ref,
+    nmo_object_id_t target_parameter_id,
+    const nmo_edit_handle_ref_t *target_parameter_ref)
+{
+    nmo_edit_op_t *op = NULL;
+    edit_plan_handle_ref_t source_ref = edit_plan_ref_or_none(source_parameter_ref);
+    edit_plan_handle_ref_t target_ref = edit_plan_ref_or_none(target_parameter_ref);
+    if ((source_parameter_id == 0u && !source_ref.has_ref) ||
+        (target_parameter_id == 0u && !target_ref.has_ref)) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    nmo_object_id_t primary_id =
+        target_ref.has_ref ? source_parameter_id : target_parameter_id;
+    /* Both ends handles of earlier operations: no id is known yet */
+    NMO_RETURN_IF_ERROR(edit_plan_append_op(
+        plan,
+        NMO_EDIT_OP_CONNECT_PARAMETER,
+        primary_id,
+        target_ref.has_ref && source_ref.has_ref,
+        &op));
+    op->data.connect_parameter.source_parameter_id = source_parameter_id;
+    op->data.connect_parameter.target_parameter_id = target_parameter_id;
+    edit_plan_handle_ref_clone_slot_t refs[] = {
+        {&op->data.connect_parameter.target_parameter_ref, &target_ref},
+        {&op->data.connect_parameter.source_parameter_ref, &source_ref},
+    };
+    NMO_RETURN_IF_ERROR(edit_op_clone_handle_ref_slots_or_dispose(
+        op, refs, sizeof(refs) / sizeof(refs[0])));
+    plan->count++;
+    return NMO_OK;
+}
+
+nmo_status_t nmo_edit_plan_add_disconnect_parameter(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t target_parameter_id)
+{
+    return nmo_edit_plan_add_disconnect_parameter_ex(
+        plan, target_parameter_id, NULL);
+}
+
+nmo_status_t nmo_edit_plan_add_disconnect_parameter_ex(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t target_parameter_id,
+    const nmo_edit_handle_ref_t *target_parameter_ref)
+{
+    nmo_edit_op_t *op = NULL;
+    edit_plan_handle_ref_t ref = edit_plan_ref_or_none(target_parameter_ref);
+    if (plan == NULL || (target_parameter_id == 0u && !ref.has_ref)) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    NMO_RETURN_IF_ERROR(edit_plan_append_op(
+        plan, NMO_EDIT_OP_DISCONNECT_PARAMETER, target_parameter_id, ref.has_ref, &op));
+    op->data.disconnect_parameter.target_parameter_id = target_parameter_id;
+    NMO_RETURN_IF_ERROR(edit_op_clone_ref_or_dispose(
+        op, &op->data.disconnect_parameter.target_parameter_ref, &ref));
+    plan->count++;
+    return NMO_OK;
+}
+
+nmo_status_t nmo_edit_plan_add_remove_parameter(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t parameter_id,
+    bool detach)
+{
+    return nmo_edit_plan_add_remove_parameter_ex(plan, parameter_id, NULL, detach);
+}
+
+nmo_status_t nmo_edit_plan_add_remove_parameter_ex(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t parameter_id,
+    const nmo_edit_handle_ref_t *parameter_ref,
+    bool detach)
+{
+    nmo_edit_op_t *op = NULL;
+    edit_plan_handle_ref_t ref = edit_plan_ref_or_none(parameter_ref);
+    NMO_RETURN_IF_ERROR(edit_plan_append_op(
+        plan, NMO_EDIT_OP_REMOVE_PARAMETER, parameter_id, ref.has_ref, &op));
+    NMO_RETURN_IF_ERROR(edit_op_clone_ref_or_dispose(
+        op, &op->data.remove_parameter.parameter_ref, &ref));
+    op->data.remove_parameter.parameter_id = parameter_id;
+    op->data.remove_parameter.detach = detach;
+    plan->count++;
+    return NMO_OK;
+}
+
+nmo_status_t nmo_edit_plan_add_operation(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t parent_behavior_id,
+    nmo_guid_t operation_guid,
+    nmo_object_id_t in1_parameter_id,
+    const nmo_edit_handle_ref_t *in1_parameter_ref,
+    nmo_object_id_t in2_parameter_id,
+    const nmo_edit_handle_ref_t *in2_parameter_ref,
+    nmo_object_id_t out_parameter_id,
+    const nmo_edit_handle_ref_t *out_parameter_ref)
+{
+    return nmo_edit_plan_add_operation_ex(
+        plan,
+        parent_behavior_id,
+        NULL,
+        operation_guid,
+        NMO_GUID_NULL,
+        NMO_GUID_NULL,
+        NMO_GUID_NULL,
+        in1_parameter_id,
+        in1_parameter_ref,
+        in2_parameter_id,
+        in2_parameter_ref,
+        out_parameter_id,
+        out_parameter_ref);
+}
+
+nmo_status_t nmo_edit_plan_add_operation_ex(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t parent_behavior_id,
+    const nmo_edit_handle_ref_t *parent_ref_in,
+    nmo_guid_t operation_guid,
+    nmo_guid_t result_type_guid,
+    nmo_guid_t in1_type_guid,
+    nmo_guid_t in2_type_guid,
+    nmo_object_id_t in1_parameter_id,
+    const nmo_edit_handle_ref_t *in1_parameter_ref,
+    nmo_object_id_t in2_parameter_id,
+    const nmo_edit_handle_ref_t *in2_parameter_ref,
+    nmo_object_id_t out_parameter_id,
+    const nmo_edit_handle_ref_t *out_parameter_ref)
+{
+    nmo_edit_op_t *op = NULL;
+    if (nmo_guid_is_null(operation_guid)) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    edit_plan_handle_ref_t parent_ref = edit_plan_ref_or_none(parent_ref_in);
+    edit_plan_handle_ref_t in1_ref = edit_plan_ref_or_none(in1_parameter_ref);
+    edit_plan_handle_ref_t in2_ref = edit_plan_ref_or_none(in2_parameter_ref);
+    edit_plan_handle_ref_t out_ref = edit_plan_ref_or_none(out_parameter_ref);
+    NMO_RETURN_IF_ERROR(edit_plan_append_op(
+        plan,
+        NMO_EDIT_OP_ADD_OPERATION,
+        parent_behavior_id,
+        parent_ref.has_ref,
+        &op));
+    op->data.add_operation.parent_behavior_id = parent_behavior_id;
+    op->data.add_operation.operation_guid = operation_guid;
+    op->data.add_operation.result_type_guid = result_type_guid;
+    op->data.add_operation.in1_type_guid = in1_type_guid;
+    op->data.add_operation.in2_type_guid = in2_type_guid;
+    op->data.add_operation.in1_parameter_id = in1_parameter_id;
+    op->data.add_operation.in2_parameter_id = in2_parameter_id;
+    op->data.add_operation.out_parameter_id = out_parameter_id;
+    edit_plan_handle_ref_clone_slot_t refs[] = {
+        {&op->data.add_operation.in1_parameter_ref, &in1_ref},
+        {&op->data.add_operation.in2_parameter_ref, &in2_ref},
+        {&op->data.add_operation.out_parameter_ref, &out_ref},
+        {&op->data.add_operation.parent_ref, &parent_ref},
+    };
+    NMO_RETURN_IF_ERROR(edit_op_clone_handle_ref_slots_or_dispose(
+        op, refs, sizeof(refs) / sizeof(refs[0])));
+    plan->count++;
+    return NMO_OK;
+}
+
+nmo_status_t nmo_edit_plan_add_rewire_operation(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t operation_id,
+    uint32_t slot_flags,
+    nmo_object_id_t in1_parameter_id,
+    const nmo_edit_handle_ref_t *in1_parameter_ref,
+    nmo_object_id_t in2_parameter_id,
+    const nmo_edit_handle_ref_t *in2_parameter_ref,
+    nmo_object_id_t out_parameter_id,
+    const nmo_edit_handle_ref_t *out_parameter_ref)
+{
+    nmo_edit_op_t *op = NULL;
+    if (operation_id == 0u) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    NMO_RETURN_IF_ERROR(edit_plan_append_blank(
+        plan, NMO_EDIT_OP_REWIRE_OPERATION, operation_id, &op));
+    op->data.rewire_operation.operation_id = operation_id;
+    op->data.rewire_operation.slot_flags = slot_flags;
+    op->data.rewire_operation.in1_parameter_id = in1_parameter_id;
+    op->data.rewire_operation.in2_parameter_id = in2_parameter_id;
+    op->data.rewire_operation.out_parameter_id = out_parameter_id;
+    edit_plan_handle_ref_t in1_ref = edit_plan_ref_or_none(in1_parameter_ref);
+    edit_plan_handle_ref_t in2_ref = edit_plan_ref_or_none(in2_parameter_ref);
+    edit_plan_handle_ref_t out_ref = edit_plan_ref_or_none(out_parameter_ref);
+    edit_plan_handle_ref_clone_slot_t refs[] = {
+        {&op->data.rewire_operation.in1_parameter_ref, &in1_ref},
+        {&op->data.rewire_operation.in2_parameter_ref, &in2_ref},
+        {&op->data.rewire_operation.out_parameter_ref, &out_ref},
+    };
+    NMO_RETURN_IF_ERROR(edit_op_clone_handle_ref_slots_or_dispose(
+        op, refs, sizeof(refs) / sizeof(refs[0])));
+    if (in1_ref.has_ref) {
+        op->data.rewire_operation.slot_flags |= NMO_SCRIPT_EDIT_OP_SLOT_IN1;
+    }
+    if (in2_ref.has_ref) {
+        op->data.rewire_operation.slot_flags |= NMO_SCRIPT_EDIT_OP_SLOT_IN2;
+    }
+    if (out_ref.has_ref) {
+        op->data.rewire_operation.slot_flags |= NMO_SCRIPT_EDIT_OP_SLOT_OUT;
+    }
+    plan->count++;
+    return NMO_OK;
+}
+
+nmo_status_t nmo_edit_plan_add_remove_operation(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t operation_id)
+{
+    nmo_edit_op_t *op = NULL;
+    NMO_RETURN_IF_ERROR(edit_plan_append_blank(
+        plan, NMO_EDIT_OP_REMOVE_OPERATION, operation_id, &op));
+    op->data.remove_operation.operation_id = operation_id;
+    plan->count++;
+    return NMO_OK;
+}
+
+nmo_status_t nmo_edit_plan_add_data_cell(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t dataarray_id,
+    uint32_t row,
+    uint32_t col,
+    const char *value)
+{
+    nmo_edit_op_t *op = NULL;
+    if (value == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    NMO_RETURN_IF_ERROR(edit_plan_append_blank(
+        plan, NMO_EDIT_OP_SET_DATA_CELL, dataarray_id, &op));
+    op->data.data_cell.dataarray_id = dataarray_id;
+    op->data.data_cell.row = row;
+    op->data.data_cell.col = col;
+    op->data.data_cell.value = edit_plan_strdup(value);
+    if (op->data.data_cell.value == NULL) {
+        edit_op_dispose(op);
+        return NMO_ERR_NOMEM;
+    }
+    plan->count++;
+    return NMO_OK;
 }

@@ -152,12 +152,7 @@ static nmo_status_t rewrite_replace_bb_in_edit(
         report->preserved_local_parameters = state->local_parameters.count;
     }
 
-    bool is_bb = (state->flags & CKBEHAVIOR_BUILDINGBLOCK) != 0;
-    bool is_script = (state->flags & CKBEHAVIOR_SCRIPT) != 0;
-    bool is_leaf = is_bb && !is_script &&
-                   state->sub_behaviors.count == 0 &&
-                   state->sub_behavior_links.count == 0 &&
-                   state->operations.count == 0;
+    bool is_leaf = rewrite_behavior_state_is_leaf_bb(state);
     if (report) {
         report->eligible_leaf = is_leaf;
     }

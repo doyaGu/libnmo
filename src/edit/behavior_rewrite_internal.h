@@ -25,12 +25,19 @@ nmo_behavior_state_t *rewrite_behavior_state(
     nmo_context_t *ctx,
     nmo_object_t *object);
 
-nmo_status_t rewrite_fold_transform_anchor_in_tx(
+bool rewrite_behavior_state_is_leaf_bb(const nmo_behavior_state_t *state);
+
+bool rewrite_fold_report_is_single_anchor_only(
+    const nmo_behavior_fold_report_t *report);
+
+bool rewrite_fold_report_is_closed_graph_anchor(
+    const nmo_behavior_fold_report_t *report);
+
+bool rewrite_fold_selection_has_unselected_child(
     nmo_context_t *ctx,
-    nmo_script_edit_tx_t *tx,
-    const nmo_behavior_fold_desc_t *desc,
-    nmo_behavior_fold_report_t *report,
-    bool clear_graph_state);
+    nmo_object_repository_t *repo,
+    const nmo_behavior_fold_report_t *report,
+    nmo_object_id_t *out_missing_id);
 
 uint32_t rewrite_fold_mapped_new_index(
     const nmo_behavior_fold_map_t *maps,
@@ -53,18 +60,20 @@ nmo_status_t rewrite_fold_anchor_parameter_at(
     uint32_t index,
     nmo_object_id_t *out_parameter_id);
 
-nmo_status_t rewrite_fold_rewire_control_boundary_in_tx(
-    nmo_script_edit_tx_t *tx,
-    nmo_context_t *ctx,
-    nmo_behavior_fold_report_t *report);
-
-nmo_status_t rewrite_fold_rewire_parameter_boundary_in_tx(
-    nmo_script_edit_tx_t *tx,
-    nmo_context_t *ctx,
-    nmo_behavior_fold_report_t *report);
-
 void rewrite_fold_report_reject(nmo_behavior_fold_report_t *report,
-                                       const char *code,
-                                       const char *message);
+                                const char *code,
+                                const char *message);
+
+void rewrite_fold_report_reset_reject(nmo_behavior_fold_report_t *report,
+                                      const char *code,
+                                      const char *message);
+
+void rewrite_fold_report_mark_writable(nmo_behavior_fold_report_t *report);
+
+nmo_status_t rewrite_fold_analyze_document(
+    nmo_context_t *ctx,
+    nmo_document_t *document,
+    const nmo_behavior_fold_desc_t *desc,
+    nmo_behavior_fold_report_t *report);
 
 #endif /* NMO_BEHAVIOR_REWRITE_INTERNAL_H */

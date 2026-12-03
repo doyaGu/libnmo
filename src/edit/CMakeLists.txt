@@ -11,12 +11,15 @@ set(NMO_EDIT_SOURCES
     edit_op_kind.c
     edit_plan.c
     edit_plan_executor.c
+    edit_plan_executor_graph_ops.c
+    edit_plan_executor_param_ops.c
     edit_plan_json.c
     edit_plan_json_codecs.c
     edit_plan_json_meta.c
     edit_plan_json_write.c
     edit_plan_op.c
     edit_plan_report.c
+    edit_plan_report_impacts.c
     edit_plan_state.c
     probe_analyzer.c
     semantic_validator.c

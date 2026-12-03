@@ -112,11 +112,6 @@ nmo_status_t edit_plan_dup_object_ids(
     size_t count,
     nmo_object_id_t **out_ids);
 
-nmo_status_t edit_plan_dup_fold_maps(
-    const nmo_behavior_fold_map_t *maps,
-    size_t count,
-    nmo_behavior_fold_map_t **out_maps);
-
 nmo_status_t edit_plan_copy_parameter_write_options(
     nmo_parameter_write_options_t *out_options,
     bool *out_has_options,
@@ -137,6 +132,10 @@ nmo_status_t edit_op_clone_handle_ref_slots_or_dispose(
 nmo_status_t edit_op_copy(
     nmo_edit_op_t *dst,
     const nmo_edit_op_t *src);
+
+nmo_status_t edit_op_fold_init_from_desc(
+    nmo_edit_op_t *dst,
+    const nmo_behavior_fold_desc_t *desc);
 
 /* allocate must return storage that free() can release. */
 nmo_status_t edit_report_merge_with_alloc(nmo_edit_report_t *into, nmo_edit_report_t *from,

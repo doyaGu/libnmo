@@ -107,7 +107,7 @@ nmo_status_t edit_plan_dup_object_ids(
     return NMO_OK;
 }
 
-nmo_status_t edit_plan_dup_fold_maps(
+static nmo_status_t edit_plan_dup_fold_maps(
     const nmo_behavior_fold_map_t *maps,
     size_t count,
     nmo_behavior_fold_map_t **out_maps)
@@ -470,34 +470,28 @@ static void edit_op_fold_dispose(nmo_edit_op_t *op)
         op->data.fold.desc.parameter_map_count);
 }
 
-static nmo_status_t edit_op_fold_copy(
+nmo_status_t edit_op_fold_init_from_desc(
     nmo_edit_op_t *dst,
-    const nmo_edit_op_t *src)
+    const nmo_behavior_fold_desc_t *desc)
 {
-    dst->data.fold.desc = src->data.fold.desc;
+    dst->data.fold.desc = *desc;
     edit_op_fold_clear(dst);
-    dst->data.fold.desc.name = edit_plan_strdup(src->data.fold.desc.name);
-    if (src->data.fold.desc.name != NULL && dst->data.fold.desc.name == NULL) {
+    dst->data.fold.desc.name = edit_plan_strdup(desc->name);
+    if (desc->name != NULL && dst->data.fold.desc.name == NULL) {
         return NMO_ERR_NOMEM;
     }
     NMO_RETURN_IF_ERROR(edit_plan_dup_object_ids(
-        src->data.fold.node_ids,
-        src->data.fold.desc.node_count,
-        &dst->data.fold.node_ids));
+        desc->node_ids, desc->node_count, &dst->data.fold.node_ids));
     dst->data.fold.desc.node_ids = dst->data.fold.node_ids;
     NMO_RETURN_IF_ERROR(edit_plan_dup_fold_maps(
-        src->data.fold.input_maps,
-        src->data.fold.desc.input_map_count,
-        &dst->data.fold.input_maps));
+        desc->input_maps, desc->input_map_count, &dst->data.fold.input_maps));
     dst->data.fold.desc.input_maps = dst->data.fold.input_maps;
     NMO_RETURN_IF_ERROR(edit_plan_dup_fold_maps(
-        src->data.fold.output_maps,
-        src->data.fold.desc.output_map_count,
-        &dst->data.fold.output_maps));
+        desc->output_maps, desc->output_map_count, &dst->data.fold.output_maps));
     dst->data.fold.desc.output_maps = dst->data.fold.output_maps;
     NMO_RETURN_IF_ERROR(edit_plan_dup_fold_maps(
-        src->data.fold.parameter_maps,
-        src->data.fold.desc.parameter_map_count,
+        desc->parameter_maps,
+        desc->parameter_map_count,
         &dst->data.fold.parameter_maps));
     dst->data.fold.desc.parameter_maps = dst->data.fold.parameter_maps;
     return NMO_OK;
@@ -632,7 +626,7 @@ static nmo_status_t edit_op_copy_field(
             *(const size_t *)(src_base + field->aux_offset),
             (nmo_object_id_t **)(dst_base + field->offset));
     case EDIT_OP_OWNED_FOLD:
-        return edit_op_fold_copy(dst, src);
+        return edit_op_fold_init_from_desc(dst, &src->data.fold.desc);
     }
     return NMO_ERR_INVALID_ARGUMENT;
 }

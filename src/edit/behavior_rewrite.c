@@ -54,102 +54,27 @@ static bool rewrite_id_in_set(const nmo_object_id_t *ids,
     return false;
 }
 
-static nmo_status_t rewrite_copy_node_ids(nmo_object_id_t **out_ids,
-                                          size_t *out_count,
-                                          const nmo_object_id_t *ids,
-                                          size_t count) {
-    if (!out_ids || !out_count || (!ids && count > 0)) {
+static nmo_status_t rewrite_copy_array(void **out_items,
+                                       size_t *out_count,
+                                       const void *items,
+                                       size_t count,
+                                       size_t elem_size) {
+    if (!out_items || !out_count || (!items && count > 0)) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    *out_ids = NULL;
+    *out_items = NULL;
     *out_count = 0;
     if (count == 0) {
         return NMO_OK;
     }
 
-    nmo_object_id_t *copy =
-        (nmo_object_id_t *)malloc(count * sizeof(*copy));
+    void *copy = malloc(count * elem_size);
     if (!copy) {
         return NMO_ERR_NOMEM;
     }
-    memcpy(copy, ids, count * sizeof(*copy));
-    *out_ids = copy;
+    memcpy(copy, items, count * elem_size);
+    *out_items = copy;
     *out_count = count;
-    return NMO_OK;
-}
-
-static nmo_status_t rewrite_copy_fold_maps(
-    nmo_behavior_fold_map_t **out_maps,
-    size_t *out_count,
-    const nmo_behavior_fold_map_t *maps,
-    size_t count) {
-    if (!out_maps || !out_count || (!maps && count > 0)) {
-        return NMO_ERR_INVALID_ARGUMENT;
-    }
-    *out_maps = NULL;
-    *out_count = 0;
-    if (count == 0) {
-        return NMO_OK;
-    }
-
-    nmo_behavior_fold_map_t *copy =
-        (nmo_behavior_fold_map_t *)malloc(count * sizeof(*copy));
-    if (!copy) {
-        return NMO_ERR_NOMEM;
-    }
-    memcpy(copy, maps, count * sizeof(*copy));
-    *out_maps = copy;
-    *out_count = count;
-    return NMO_OK;
-}
-
-static nmo_status_t rewrite_add_unique_delete_id(nmo_object_id_t **ids,
-                                                 size_t *count,
-                                                 size_t *capacity,
-                                                 nmo_object_id_t id) {
-    if (!ids || !count || !capacity || id == 0) {
-        return NMO_OK;
-    }
-    for (size_t i = 0; i < *count; ++i) {
-        if ((*ids)[i] == id) {
-            return NMO_OK;
-        }
-    }
-    if (*count == *capacity) {
-        size_t next_capacity = *capacity ? *capacity * 2u : 16u;
-        nmo_object_id_t *next =
-            (nmo_object_id_t *)realloc(*ids,
-                                       next_capacity * sizeof(**ids));
-        if (!next) {
-            return NMO_ERR_NOMEM;
-        }
-        *ids = next;
-        *capacity = next_capacity;
-    }
-    (*ids)[(*count)++] = id;
-    return NMO_OK;
-}
-
-static nmo_status_t rewrite_add_array_delete_ids(nmo_object_id_t **ids,
-                                                 size_t *count,
-                                                 size_t *capacity,
-                                                 const nmo_array_t *array,
-                                                 nmo_object_id_t keep_id) {
-    if (!array || array->count == 0 || !array->data) {
-        return NMO_OK;
-    }
-    for (size_t i = 0; i < array->count; ++i) {
-        nmo_object_id_t id = nmo_behavior_ref_array_get_id(array, i);
-        if (id == 0 || id == keep_id) {
-            continue;
-        }
-        nmo_status_t rc = rewrite_add_unique_delete_id(ids, count,
-                                                       capacity,
-                                                       id);
-        if (rc != NMO_OK) {
-            return rc;
-        }
-    }
     return NMO_OK;
 }
 
@@ -312,59 +237,64 @@ static nmo_status_t rewrite_fold_validate_map_targets(
     return NMO_OK;
 }
 
+static nmo_status_t rewrite_fold_validate_map_group(
+    nmo_behavior_fold_report_t *report,
+    const nmo_behavior_fold_map_t *maps,
+    size_t map_count,
+    size_t edge_count,
+    const char *req_code,
+    const char *req_msg,
+    const char *invalid_code,
+    const char *index_msg,
+    uint32_t target_base,
+    size_t target_count,
+    const char *target_msg) {
+    if (edge_count > 1u && map_count < edge_count) {
+        rewrite_fold_report_reject(report, req_code, req_msg);
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    nmo_status_t rc = rewrite_fold_validate_map_indices(
+        report, maps, map_count, edge_count, invalid_code, index_msg);
+    if (rc != NMO_OK) {
+        return rc;
+    }
+    return rewrite_fold_validate_map_targets(
+        report, maps, map_count, target_base, target_count,
+        invalid_code, target_msg);
+}
+
 static nmo_status_t rewrite_fold_validate_explicit_maps(
     nmo_behavior_fold_report_t *report) {
     if (!report || !report->preserve_boundary) {
         return NMO_OK;
     }
 
-    if (report->boundary.control_in_count > 1 &&
-        report->input_map_count < report->boundary.control_in_count) {
-        rewrite_fold_report_reject(
-            report, "input_map_required",
-            "preserve-boundary has multiple boundary control inputs; "
-            "provide --map-input for each input edge");
-        return NMO_ERR_INVALID_ARGUMENT;
-    }
-    nmo_status_t rc = rewrite_fold_validate_map_indices(
+    nmo_status_t rc = rewrite_fold_validate_map_group(
         report, report->input_maps, report->input_map_count,
         report->boundary.control_in_count,
+        "input_map_required",
+        "preserve-boundary has multiple boundary control inputs; "
+        "provide --map-input for each input edge",
         "input_map_invalid",
         "preserve-boundary input maps must reference existing boundary "
-        "control input edges exactly once");
-    if (rc != NMO_OK) {
-        return rc;
-    }
-    rc = rewrite_fold_validate_map_targets(
-        report, report->input_maps, report->input_map_count, 0u,
-        report->boundary.control_in_count,
-        "input_map_invalid",
+        "control input edges exactly once",
+        0u, report->boundary.control_in_count,
         "preserve-boundary input maps must target distinct anchor "
         "control inputs");
     if (rc != NMO_OK) {
         return rc;
     }
-    if (report->boundary.control_out_count > 1 &&
-        report->output_map_count < report->boundary.control_out_count) {
-        rewrite_fold_report_reject(
-            report, "output_map_required",
-            "preserve-boundary has multiple boundary control outputs; "
-            "provide --map-output for each output edge");
-        return NMO_ERR_INVALID_ARGUMENT;
-    }
-    rc = rewrite_fold_validate_map_indices(
+
+    rc = rewrite_fold_validate_map_group(
         report, report->output_maps, report->output_map_count,
         report->boundary.control_out_count,
+        "output_map_required",
+        "preserve-boundary has multiple boundary control outputs; "
+        "provide --map-output for each output edge",
         "output_map_invalid",
         "preserve-boundary output maps must reference existing boundary "
-        "control output edges exactly once");
-    if (rc != NMO_OK) {
-        return rc;
-    }
-    rc = rewrite_fold_validate_map_targets(
-        report, report->output_maps, report->output_map_count, 0u,
-        report->boundary.control_out_count,
-        "output_map_invalid",
+        "control output edges exactly once",
+        0u, report->boundary.control_out_count,
         "preserve-boundary output maps must target distinct anchor "
         "control outputs");
     if (rc != NMO_OK) {
@@ -373,46 +303,31 @@ static nmo_status_t rewrite_fold_validate_explicit_maps(
 
     size_t parameter_edge_count = report->boundary.parameter_in_count +
                                   report->boundary.parameter_out_count;
-    if (parameter_edge_count > 1 &&
-        report->parameter_map_count < parameter_edge_count) {
-        rewrite_fold_report_reject(
-            report, "parameter_map_required",
-            "preserve-boundary has multiple boundary parameter edges; "
-            "provide --map-param for each parameter edge");
-        return NMO_ERR_INVALID_ARGUMENT;
-    }
-    rc = rewrite_fold_validate_map_indices(
+    rc = rewrite_fold_validate_map_group(
         report, report->parameter_maps, report->parameter_map_count,
         parameter_edge_count,
+        "parameter_map_required",
+        "preserve-boundary has multiple boundary parameter edges; "
+        "provide --map-param for each parameter edge",
         "parameter_map_invalid",
         "preserve-boundary parameter maps must reference existing boundary "
-        "parameter edges exactly once");
-    if (rc != NMO_OK) {
-        return rc;
-    }
-    rc = rewrite_fold_validate_map_targets(
-        report, report->parameter_maps, report->parameter_map_count, 0u,
-        report->boundary.parameter_in_count,
-        "parameter_map_invalid",
+        "parameter edges exactly once",
+        0u, report->boundary.parameter_in_count,
         "preserve-boundary parameter input maps must target distinct "
         "anchor input parameters");
     if (rc != NMO_OK) {
         return rc;
     }
-    rc = rewrite_fold_validate_map_targets(
+    return rewrite_fold_validate_map_targets(
         report, report->parameter_maps, report->parameter_map_count,
         (uint32_t)report->boundary.parameter_in_count,
         report->boundary.parameter_out_count,
         "parameter_map_invalid",
         "preserve-boundary parameter output maps must target distinct "
         "anchor output parameters");
-    if (rc != NMO_OK) {
-        return rc;
-    }
-    return NMO_OK;
 }
 
-static bool rewrite_fold_report_is_single_anchor_only(
+bool rewrite_fold_report_is_single_anchor_only(
     const nmo_behavior_fold_report_t *report) {
     return report &&
            report->selected_node_count == 1 &&
@@ -422,14 +337,14 @@ static bool rewrite_fold_report_is_single_anchor_only(
            report->boundary.parameter_out_count == 0;
 }
 
-static bool rewrite_fold_report_is_closed_graph_anchor(
+bool rewrite_fold_report_is_closed_graph_anchor(
     const nmo_behavior_fold_report_t *report) {
     return report &&
            report->selected_node_count > 1 &&
            report->nodes_to_delete_count > 0;
 }
 
-static bool rewrite_behavior_state_is_leaf_bb(
+bool rewrite_behavior_state_is_leaf_bb(
     const nmo_behavior_state_t *state) {
     return state &&
            (state->flags & CKBEHAVIOR_BUILDINGBLOCK) != 0u &&
@@ -439,26 +354,21 @@ static bool rewrite_behavior_state_is_leaf_bb(
            state->operations.count == 0;
 }
 
-static void rewrite_fold_report_clear_write_blockers(
-    nmo_behavior_fold_report_t *report) {
+void rewrite_fold_report_mark_writable(nmo_behavior_fold_report_t *report) {
     if (!report) {
         return;
     }
     free(report->write_blockers);
     report->write_blockers = NULL;
     report->write_blocker_count = 0;
+    report->analysis_only = false;
+    report->can_write = true;
 }
 
 static bool rewrite_fold_boundary_targets_are_writable(
     nmo_context_t *ctx,
     nmo_object_repository_t *repo,
     const nmo_behavior_fold_report_t *report);
-
-static bool rewrite_fold_selection_has_unselected_child(
-    nmo_context_t *ctx,
-    nmo_object_repository_t *repo,
-    const nmo_behavior_fold_report_t *report,
-    nmo_object_id_t *out_missing_id);
 
 static bool rewrite_fold_report_supports_single_anchor_write(
     nmo_context_t *ctx,
@@ -557,7 +467,7 @@ static bool rewrite_selected_behavior_has_unselected_child(
     return false;
 }
 
-static bool rewrite_fold_selection_has_unselected_child(
+bool rewrite_fold_selection_has_unselected_child(
     nmo_context_t *ctx,
     nmo_object_repository_t *repo,
     const nmo_behavior_fold_report_t *report,
@@ -583,98 +493,6 @@ static bool rewrite_fold_selection_has_unselected_child(
     return false;
 }
 
-static nmo_status_t rewrite_fold_collect_delete_ids(
-    nmo_context_t *ctx,
-    nmo_object_repository_t *repo,
-    const nmo_behavior_fold_report_t *report,
-    nmo_object_id_t **out_ids,
-    size_t *out_count) {
-    if (!ctx || !repo || !report || !out_ids || !out_count) {
-        return NMO_ERR_INVALID_ARGUMENT;
-    }
-    *out_ids = NULL;
-    *out_count = 0;
-
-    nmo_object_id_t *ids = NULL;
-    size_t count = 0;
-    size_t capacity = 0;
-
-    for (size_t i = 0; i < report->nodes_to_delete_count; ++i) {
-        nmo_status_t rc = rewrite_add_unique_delete_id(
-            &ids, &count, &capacity, report->nodes_to_delete[i]);
-        if (rc != NMO_OK) {
-            free(ids);
-            return rc;
-        }
-    }
-    for (size_t i = 0; i < report->control_links_to_delete_count; ++i) {
-        nmo_status_t rc = rewrite_add_unique_delete_id(
-            &ids, &count, &capacity,
-            report->control_links_to_delete[i].link_id);
-        if (rc != NMO_OK) {
-            free(ids);
-            return rc;
-        }
-    }
-
-    for (size_t i = 0; i < report->selected_node_count; ++i) {
-        nmo_object_id_t behavior_id = report->selected_nodes[i];
-        nmo_object_t *object =
-            nmo_object_repository_find_by_id(repo, behavior_id);
-        if (!object || !rewrite_is_behavior_object(ctx, object)) {
-            continue;
-        }
-        const nmo_behavior_state_t *state =
-            rewrite_behavior_state(ctx, object);
-        if (!state) {
-            continue;
-        }
-        nmo_status_t rc = NMO_OK;
-        if (behavior_id != report->anchor_id) {
-            rc = rewrite_add_array_delete_ids(
-                &ids, &count, &capacity, &state->inputs, report->anchor_id);
-            if (rc == NMO_OK) {
-                rc = rewrite_add_array_delete_ids(
-                    &ids, &count, &capacity, &state->outputs,
-                    report->anchor_id);
-            }
-            if (rc == NMO_OK) {
-                rc = rewrite_add_array_delete_ids(
-                    &ids, &count, &capacity, &state->in_parameters,
-                    report->anchor_id);
-            }
-            if (rc == NMO_OK) {
-                rc = rewrite_add_array_delete_ids(
-                    &ids, &count, &capacity, &state->out_parameters,
-                    report->anchor_id);
-            }
-        }
-        if (rc == NMO_OK) {
-            rc = rewrite_add_array_delete_ids(
-                &ids, &count, &capacity, &state->local_parameters,
-                report->anchor_id);
-        }
-        if (rc == NMO_OK) {
-            rc = rewrite_add_array_delete_ids(
-                &ids, &count, &capacity, &state->sub_behavior_links,
-                report->anchor_id);
-        }
-        if (rc == NMO_OK) {
-            rc = rewrite_add_array_delete_ids(
-                &ids, &count, &capacity, &state->operations,
-                report->anchor_id);
-        }
-        if (rc != NMO_OK) {
-            free(ids);
-            return rc;
-        }
-    }
-
-    *out_ids = ids;
-    *out_count = count;
-    return NMO_OK;
-}
-
 uint32_t rewrite_fold_mapped_new_index(
     const nmo_behavior_fold_map_t *maps,
     size_t map_count,
@@ -687,19 +505,19 @@ uint32_t rewrite_fold_mapped_new_index(
     return old_index;
 }
 
-nmo_status_t rewrite_fold_anchor_io_at(
+static nmo_status_t rewrite_fold_anchor_ref_at(
     nmo_context_t *ctx,
     nmo_object_repository_t *repo,
     nmo_object_id_t anchor_id,
+    bool is_parameter,
     bool input,
     uint32_t index,
-    nmo_object_id_t *out_io_id) {
-    if (!repo || !out_io_id) {
+    nmo_object_id_t *out_id) {
+    if (!repo || !out_id) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    *out_io_id = 0;
-    nmo_object_t *anchor =
-        repo ? nmo_object_repository_find_by_id(repo, anchor_id) : NULL;
+    *out_id = 0;
+    nmo_object_t *anchor = nmo_object_repository_find_by_id(repo, anchor_id);
     if (!anchor || !rewrite_is_behavior_object(ctx, anchor)) {
         return NMO_ERR_NOT_FOUND;
     }
@@ -707,13 +525,26 @@ nmo_status_t rewrite_fold_anchor_io_at(
     if (!state) {
         return NMO_ERR_INVALID_STATE;
     }
-    const nmo_array_t *ios = input ? &state->inputs : &state->outputs;
-    if (index >= ios->count || !ios->data) {
+    const nmo_array_t *refs = is_parameter
+        ? (input ? &state->in_parameters : &state->out_parameters)
+        : (input ? &state->inputs : &state->outputs);
+    if (index >= refs->count || !refs->data) {
         return NMO_ERR_NOT_FOUND;
     }
 
-    *out_io_id = nmo_behavior_ref_array_get_id(ios, index);
-    return *out_io_id != 0 ? NMO_OK : NMO_ERR_NOT_FOUND;
+    *out_id = nmo_behavior_ref_array_get_id(refs, index);
+    return *out_id != 0 ? NMO_OK : NMO_ERR_NOT_FOUND;
+}
+
+nmo_status_t rewrite_fold_anchor_io_at(
+    nmo_context_t *ctx,
+    nmo_object_repository_t *repo,
+    nmo_object_id_t anchor_id,
+    bool input,
+    uint32_t index,
+    nmo_object_id_t *out_io_id) {
+    return rewrite_fold_anchor_ref_at(
+        ctx, repo, anchor_id, false, input, index, out_io_id);
 }
 
 nmo_status_t rewrite_fold_anchor_parameter_at(
@@ -723,27 +554,8 @@ nmo_status_t rewrite_fold_anchor_parameter_at(
     bool input,
     uint32_t index,
     nmo_object_id_t *out_parameter_id) {
-    if (!repo || !out_parameter_id) {
-        return NMO_ERR_INVALID_ARGUMENT;
-    }
-    *out_parameter_id = 0;
-    nmo_object_t *anchor =
-        repo ? nmo_object_repository_find_by_id(repo, anchor_id) : NULL;
-    if (!anchor || !rewrite_is_behavior_object(ctx, anchor)) {
-        return NMO_ERR_NOT_FOUND;
-    }
-    const nmo_behavior_state_t *state = rewrite_behavior_state(ctx, anchor);
-    if (!state) {
-        return NMO_ERR_INVALID_STATE;
-    }
-    const nmo_array_t *parameters = input ? &state->in_parameters
-                                          : &state->out_parameters;
-    if (index >= parameters->count || !parameters->data) {
-        return NMO_ERR_NOT_FOUND;
-    }
-
-    *out_parameter_id = nmo_behavior_ref_array_get_id(parameters, index);
-    return *out_parameter_id != 0 ? NMO_OK : NMO_ERR_NOT_FOUND;
+    return rewrite_fold_anchor_ref_at(
+        ctx, repo, anchor_id, true, input, index, out_parameter_id);
 }
 
 static bool rewrite_fold_boundary_targets_are_writable(
@@ -805,14 +617,24 @@ static bool rewrite_fold_boundary_targets_are_writable(
 }
 
 void rewrite_fold_report_reject(nmo_behavior_fold_report_t *report,
-                                       const char *code,
-                                       const char *message) {
+                                const char *code,
+                                const char *message) {
     if (!report) {
         return;
     }
     report->rejected = true;
     report->diagnostic_code = code;
     report->diagnostic_message = message;
+}
+
+void rewrite_fold_report_reset_reject(nmo_behavior_fold_report_t *report,
+                                      const char *code,
+                                      const char *message) {
+    if (!report) {
+        return;
+    }
+    memset(report, 0, sizeof(*report));
+    rewrite_fold_report_reject(report, code, message);
 }
 
 static nmo_status_t rewrite_fold_add_write_blocker(
@@ -841,7 +663,7 @@ static nmo_status_t rewrite_fold_add_write_blocker(
     return NMO_OK;
 }
 
-static nmo_status_t rewrite_fold_analyze_document(
+nmo_status_t rewrite_fold_analyze_document(
     nmo_context_t *ctx,
     nmo_document_t *document,
     const nmo_behavior_fold_desc_t *desc,
@@ -896,40 +718,37 @@ static nmo_status_t rewrite_fold_analyze_document(
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    nmo_status_t rc = rewrite_copy_node_ids(&report->selected_nodes,
-                                            &report->selected_node_count,
-                                            desc->node_ids,
-                                            desc->node_count);
+    nmo_status_t rc = rewrite_copy_array(
+        (void **)&report->selected_nodes, &report->selected_node_count,
+        desc->node_ids, desc->node_count, sizeof(*desc->node_ids));
     if (rc != NMO_OK) {
         rewrite_fold_report_reject(report, "out_of_memory",
                                    "Failed to copy selected fold nodes");
         goto fail;
     }
 
-    rc = rewrite_copy_fold_maps(&report->input_maps,
-                                &report->input_map_count,
-                                desc->input_maps,
-                                desc->input_map_count);
+    rc = rewrite_copy_array(
+        (void **)&report->input_maps, &report->input_map_count,
+        desc->input_maps, desc->input_map_count, sizeof(*desc->input_maps));
     if (rc != NMO_OK) {
         rewrite_fold_report_reject(report, "out_of_memory",
                                    "Failed to copy fold input maps");
         goto fail;
     }
 
-    rc = rewrite_copy_fold_maps(&report->output_maps,
-                                &report->output_map_count,
-                                desc->output_maps,
-                                desc->output_map_count);
+    rc = rewrite_copy_array(
+        (void **)&report->output_maps, &report->output_map_count,
+        desc->output_maps, desc->output_map_count, sizeof(*desc->output_maps));
     if (rc != NMO_OK) {
         rewrite_fold_report_reject(report, "out_of_memory",
                                    "Failed to copy fold output maps");
         goto fail;
     }
 
-    rc = rewrite_copy_fold_maps(&report->parameter_maps,
-                                &report->parameter_map_count,
-                                desc->parameter_maps,
-                                desc->parameter_map_count);
+    rc = rewrite_copy_array(
+        (void **)&report->parameter_maps, &report->parameter_map_count,
+        desc->parameter_maps, desc->parameter_map_count,
+        sizeof(*desc->parameter_maps));
     if (rc != NMO_OK) {
         rewrite_fold_report_reject(report, "out_of_memory",
                                    "Failed to copy fold parameter maps");
@@ -985,16 +804,9 @@ static nmo_status_t rewrite_fold_analyze_document(
         goto fail;
     }
 
-    if (rewrite_fold_report_supports_single_anchor_write(ctx, repo,
-                                                         report)) {
-        rewrite_fold_report_clear_write_blockers(report);
-        report->analysis_only = false;
-        report->can_write = true;
-    } else if (rewrite_fold_report_supports_closed_graph_write(ctx, repo,
-                                                               report)) {
-        rewrite_fold_report_clear_write_blockers(report);
-        report->analysis_only = false;
-        report->can_write = true;
+    if (rewrite_fold_report_supports_single_anchor_write(ctx, repo, report) ||
+        rewrite_fold_report_supports_closed_graph_write(ctx, repo, report)) {
+        rewrite_fold_report_mark_writable(report);
     }
 
     return NMO_OK;
@@ -1004,160 +816,8 @@ fail:
     return rc;
 }
 
-static nmo_status_t rewrite_fold_apply_script_tx(
-    nmo_script_edit_tx_t *tx,
-    nmo_context_t *ctx,
-    nmo_document_t *document,
-    const nmo_behavior_fold_desc_t *desc,
-    nmo_behavior_fold_report_t *report);
-
-/* Document-level fold: one script edit transaction around the shared
- * transactional implementation, so every mutation path goes through
- * nmo_script_edit. */
-static nmo_status_t rewrite_fold_apply_document(
-    nmo_context_t *ctx,
-    nmo_document_t *document,
-    const nmo_behavior_fold_desc_t *desc,
+NMO_API void nmo_behavior_edit_fold_report_free(
     nmo_behavior_fold_report_t *report) {
-    nmo_script_edit_tx_t *tx = NULL;
-    nmo_status_t rc = nmo_script_edit_begin(document, "behavior fold", &tx);
-    if (rc != NMO_OK) {
-        if (report) {
-            memset(report, 0, sizeof(*report));
-        }
-        rewrite_fold_report_reject(report, "edit_begin_failed",
-                                   "Failed to begin behavior fold edit");
-        return rc;
-    }
-    rc = rewrite_fold_apply_script_tx(
-        tx, ctx, nmo_script_edit_document(tx), desc, report);
-    if (rc != NMO_OK) {
-        nmo_script_edit_rollback(tx);
-        return rc;
-    }
-    rc = nmo_script_edit_commit(tx);
-    if (rc != NMO_OK) {
-        rewrite_fold_report_reject(report, "commit_failed",
-                                   "Failed to commit behavior fold");
-    }
-    return rc;
-}
-
-static nmo_status_t rewrite_fold_apply_script_tx(
-    nmo_script_edit_tx_t *tx,
-    nmo_context_t *ctx,
-    nmo_document_t *document,
-    const nmo_behavior_fold_desc_t *desc,
-    nmo_behavior_fold_report_t *report) {
-    nmo_status_t rc = rewrite_fold_analyze_document(ctx, document, desc, report);
-    if (rc != NMO_OK) {
-        return rc;
-    }
-    if (!report->preserve_boundary) {
-        rewrite_fold_report_reject(
-            report, "preserve_boundary_required",
-            "Behavior fold write requires preserve-boundary");
-        return NMO_ERR_INVALID_ARGUMENT;
-    }
-    nmo_object_id_t missing_child_id = 0;
-    if (rewrite_fold_selection_has_unselected_child(
-            ctx, nmo_document_internal_repository(document), report,
-            &missing_child_id)) {
-        (void)missing_child_id;
-        rewrite_fold_report_reject(
-            report, "selection_not_closed",
-            "Selected graph fold must include child behavior from every "
-            "selected graph or script");
-        return NMO_ERR_INVALID_ARGUMENT;
-    }
-    if (rewrite_fold_report_is_single_anchor_only(report)) {
-        nmo_object_repository_t *repo =
-            nmo_document_internal_repository(document);
-        nmo_object_t *anchor =
-            repo ? nmo_object_repository_find_by_id(repo, report->anchor_id)
-                 : NULL;
-        if (!anchor || !rewrite_is_behavior_object(ctx, anchor)) {
-            rewrite_fold_report_reject(report, "anchor_not_found",
-                                       "Fold anchor behavior was not found");
-            return NMO_ERR_NOT_FOUND;
-        }
-        nmo_behavior_state_t *state = rewrite_behavior_state(ctx, anchor);
-        if (!rewrite_behavior_state_is_leaf_bb(state)) {
-            rewrite_fold_report_reject(
-                report, "anchor_not_leaf",
-                "Single-node fold requires a leaf BB anchor");
-            return NMO_ERR_INVALID_ARGUMENT;
-        }
-        rc = rewrite_fold_transform_anchor_in_tx(
-            ctx, tx, desc, report, false);
-        if (rc != NMO_OK) {
-            return rc;
-        }
-        rewrite_fold_report_clear_write_blockers(report);
-        report->analysis_only = false;
-        report->can_write = true;
-        return NMO_OK;
-    }
-    if (rewrite_fold_report_is_closed_graph_anchor(report) &&
-        report->can_write) {
-        rc = rewrite_fold_rewire_control_boundary_in_tx(tx, ctx, report);
-        if (rc != NMO_OK) {
-            return rc;
-        }
-        rc = rewrite_fold_rewire_parameter_boundary_in_tx(tx, ctx, report);
-        if (rc != NMO_OK) {
-            return rc;
-        }
-
-        nmo_object_id_t *delete_ids = NULL;
-        size_t delete_count = 0;
-        rc = rewrite_fold_collect_delete_ids(
-            ctx, nmo_document_internal_repository(document), report,
-            &delete_ids, &delete_count);
-        if (rc != NMO_OK) {
-            rewrite_fold_report_reject(report, "delete_plan_failed",
-                                       "Failed to build fold delete set");
-            return rc;
-        }
-        rc = nmo_script_edit_defer_destroy_objects(
-            tx, delete_ids, delete_count);
-        free(delete_ids);
-        if (rc != NMO_OK) {
-            rewrite_fold_report_reject(report, "delete_failed",
-                                       "Failed to defer folded graph objects");
-            return rc;
-        }
-
-        rc = rewrite_fold_transform_anchor_in_tx(
-            ctx, tx, desc, report, true);
-        if (rc != NMO_OK) {
-            return rc;
-        }
-
-        rewrite_fold_report_clear_write_blockers(report);
-        report->analysis_only = false;
-        report->can_write = true;
-        return NMO_OK;
-    }
-    if (!report->can_write) {
-        if (report->write_blocker_count > 0) {
-            rewrite_fold_report_reject(report,
-                                       report->write_blockers[0].code,
-                                       report->write_blockers[0].message);
-        } else {
-            rewrite_fold_report_reject(
-                report, "unsupported",
-                "Behavior fold write mode is not supported");
-        }
-        return NMO_ERR_INVALID_STATE;
-    }
-
-    rewrite_fold_report_reject(report, "unsupported",
-                               "Behavior fold write mode is not supported");
-    return NMO_ERR_NOT_IMPLEMENTED;
-}
-
-void nmo_behavior_edit_fold_report_free(nmo_behavior_fold_report_t *report) {
     if (!report) {
         return;
     }
@@ -1179,63 +839,10 @@ NMO_API nmo_status_t nmo_behavior_edit_fold_analyze(
     nmo_behavior_fold_report_t *report) {
     nmo_context_t *ctx = nmo_document_get_context(document);
     if (!document || !ctx) {
-        if (report) {
-            memset(report, 0, sizeof(*report));
-            rewrite_fold_report_reject(report, "invalid_argument",
-                                       "Invalid behavior fold analysis arguments");
-        }
+        rewrite_fold_report_reset_reject(
+            report, "invalid_argument",
+            "Invalid behavior fold analysis arguments");
         return NMO_ERR_INVALID_ARGUMENT;
     }
     return rewrite_fold_analyze_document(ctx, document, desc, report);
-}
-
-NMO_API nmo_status_t nmo_behavior_edit_fold_apply(
-    nmo_document_t *document,
-    const nmo_behavior_fold_desc_t *desc,
-    nmo_behavior_fold_report_t *report) {
-    nmo_context_t *ctx = nmo_document_get_context(document);
-    if (!document || !ctx) {
-        if (report) {
-            memset(report, 0, sizeof(*report));
-            rewrite_fold_report_reject(report, "invalid_argument",
-                                       "Invalid behavior fold analysis arguments");
-        }
-        return NMO_ERR_INVALID_ARGUMENT;
-    }
-    return rewrite_fold_apply_document(ctx, document, desc, report);
-}
-
-NMO_API nmo_status_t nmo_behavior_edit_fold(
-    nmo_document_t *document,
-    const nmo_behavior_fold_desc_t *desc,
-    nmo_behavior_fold_report_t *report) {
-    nmo_context_t *ctx = nmo_document_get_context(document);
-    if (!document || !ctx) {
-        if (report) {
-            memset(report, 0, sizeof(*report));
-            rewrite_fold_report_reject(report, "invalid_argument",
-                                       "Invalid behavior fold analysis arguments");
-        }
-        return NMO_ERR_INVALID_ARGUMENT;
-    }
-    return rewrite_fold_apply_document(ctx, document, desc, report);
-}
-
-NMO_API nmo_status_t nmo_behavior_edit_fold_in_script_tx(
-    nmo_script_edit_tx_t *tx,
-    const nmo_behavior_fold_desc_t *desc,
-    nmo_behavior_fold_report_t *report) {
-    nmo_document_t *document = nmo_script_edit_document(tx);
-    nmo_document_edit_t *edit = nmo_script_edit_document_edit(tx);
-    nmo_context_t *ctx = nmo_document_get_context(document);
-    if (!tx || !document || !edit || !ctx) {
-        if (report) {
-            memset(report, 0, sizeof(*report));
-            rewrite_fold_report_reject(
-                report, "invalid_argument",
-                "Invalid behavior fold transaction arguments");
-        }
-        return NMO_ERR_INVALID_ARGUMENT;
-    }
-    return rewrite_fold_apply_script_tx(tx, ctx, document, desc, report);
 }
