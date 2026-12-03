@@ -944,7 +944,8 @@ static const fold_interface_mode_entry_t s_fold_interface_modes[] = {
 
 static const char *fold_interface_mode_string(
     nmo_behavior_fold_interface_mode_t mode) {
-    for (size_t i = 0; i < sizeof(s_fold_interface_modes) / sizeof(s_fold_interface_modes[0]); ++i) {
+    size_t count = sizeof(s_fold_interface_modes) / sizeof(s_fold_interface_modes[0]);
+    for (size_t i = 0; i < count; ++i) {
         if (s_fold_interface_modes[i].mode == mode) {
             return s_fold_interface_modes[i].name;
         }
@@ -1198,7 +1199,8 @@ static bool parse_fold_interface_mode(
     if (!text || !out_mode) {
         return false;
     }
-    for (size_t i = 0; i < sizeof(s_fold_interface_modes) / sizeof(s_fold_interface_modes[0]); ++i) {
+    size_t count = sizeof(s_fold_interface_modes) / sizeof(s_fold_interface_modes[0]);
+    for (size_t i = 0; i < count; ++i) {
         if (strcmp(text, s_fold_interface_modes[i].name) == 0) {
             *out_mode = s_fold_interface_modes[i].mode;
             return true;
@@ -1521,9 +1523,12 @@ static bool parse_fold_args(int argc,
         size_t cap;
         size_t *count;
     } map_specs[] = {
-        {"--map-input",  NMO_BEHAVIOR_FOLD_MAP_INPUT,     args.input_maps,     sizeof(args.input_maps) / sizeof(args.input_maps[0]),         &args.input_map_count},
-        {"--map-output", NMO_BEHAVIOR_FOLD_MAP_OUTPUT,    args.output_maps,    sizeof(args.output_maps) / sizeof(args.output_maps[0]),       &args.output_map_count},
-        {"--map-param",  NMO_BEHAVIOR_FOLD_MAP_PARAMETER, args.parameter_maps, sizeof(args.parameter_maps) / sizeof(args.parameter_maps[0]), &args.parameter_map_count},
+        {"--map-input",  NMO_BEHAVIOR_FOLD_MAP_INPUT,     args.input_maps,
+         sizeof(args.input_maps) / sizeof(args.input_maps[0]),         &args.input_map_count},
+        {"--map-output", NMO_BEHAVIOR_FOLD_MAP_OUTPUT,    args.output_maps,
+         sizeof(args.output_maps) / sizeof(args.output_maps[0]),       &args.output_map_count},
+        {"--map-param",  NMO_BEHAVIOR_FOLD_MAP_PARAMETER, args.parameter_maps,
+         sizeof(args.parameter_maps) / sizeof(args.parameter_maps[0]), &args.parameter_map_count},
     };
     for (size_t i = 0; i < sizeof(map_specs) / sizeof(map_specs[0]); ++i) {
         if (!parse_fold_maps_from_argv(argc, argv, map_specs[i].flag,

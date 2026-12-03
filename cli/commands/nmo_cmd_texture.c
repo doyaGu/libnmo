@@ -208,13 +208,18 @@ int nmo_cmd_texture_list(int argc, char **argv, const nmo_cli_global_opts_t *glo
 
     nmo_core_object_vec_t tl = {0};
     nmo_core_iter_result_t iter_result = {0};
-    nmo_core_object_query_collect(&c, &query, &tl, &iter_result);
+    rc = nmo_core_object_query_collect(&c, &query, &tl, &iter_result);
+    if (rc != NMO_CLI_EXIT_SUCCESS) {
+        return nmo_cmd_ctx_done(&c, rc);
+    }
 
     /* Sort if requested */
     if (sort_by && tl.count > 1) {
-        nmo_cli_sort_key_t sk = nmo_cli_parse_sort_key(sort_by);
-        if (sk != NMO_CLI_SORT_NAME && sk != NMO_CLI_SORT_SIZE) {
-            sk = NMO_CLI_SORT_ID;
+        nmo_cli_sort_key_t sk = NMO_CLI_SORT_ID;
+        if (nmo_tool_streq_ci(sort_by, "name")) {
+            sk = NMO_CLI_SORT_NAME;
+        } else if (nmo_tool_streq_ci(sort_by, "size")) {
+            sk = NMO_CLI_SORT_SIZE;
         }
         nmo_cli_object_sort_opts_t sort_opts = {
             .key = sk,
@@ -498,65 +503,6 @@ int nmo_cmd_texture_show(int argc, char **argv, const nmo_cli_global_opts_t *glo
  * texture extract
  * ============================================================================ */
 
-typedef struct texture_extract_args {
-    const char *out_dir;
-    bool has_id;
-    uint32_t id;
-    const char *name_pat;
-    nmo_bitmap_format_t out_format;
-    const char *ext;
-    uint32_t quality;
-    bool overwrite;
-} texture_extract_args_t;
-
-static int texture_extract_parse(nmo_cmd_ctx_t *c, int argc, char **argv,
-                                 bool expect_file_operand,
-                                 texture_extract_args_t *args,
-                                 const char *usage) {
-    memset(args, 0, sizeof(*args));
-
-    static const nmo_opt_def_t opts[] = {
-        {"--out-dir",   "-d", NMO_OPT_STRING, "Output directory"},
-        {"--id",        NULL,  NMO_OPT_UINT,   "Extract single texture by ID"},
-        {"--name",      "-n", NMO_OPT_STRING, "Filter by name wildcard"},
-        {"--format",    "-f", NMO_OPT_STRING, "Output format: png, bmp, tga, jpg (default: png)"},
-        {"--quality",   "-q", NMO_OPT_UINT,   "JPEG quality (1-100, default: 90)"},
-        {"--overwrite", NULL,  NMO_OPT_FLAG,   "Overwrite existing files"},
-    };
-    nmo_opt_val_t vals[6];
-    const char *pos[16];
-    nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
-    int rc = nmo_cmd_ctx_parse(c, argc, argv, opts, 6, &r);
-    if (rc != NMO_CLI_EXIT_SUCCESS) return rc;
-
-    if (!expect_file_operand && r.pos_count != 0) {
-        fprintf(stderr, "Error: Unexpected argument '%s'\n", r.pos_args[0]);
-        fprintf(stderr, "Usage: %s\n", usage);
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-
-    args->out_dir = nmo_opt_str(&vals[0]);
-    args->has_id = vals[1].present;
-    args->id = nmo_opt_uint_or(&vals[1], 0);
-    args->name_pat = nmo_opt_str(&vals[2]);
-    const char *fmt_str   = nmo_opt_str(&vals[3]);
-    args->quality = nmo_opt_uint_or(&vals[4], 90);
-    args->overwrite = nmo_opt_flag(&vals[5]);
-
-    if (!args->out_dir || !*args->out_dir) {
-        fprintf(stderr, "Error: Missing --out-dir\n");
-        fprintf(stderr, "Usage: %s\n", usage);
-        return NMO_CLI_EXIT_ARG_ERROR;
-    }
-
-    resolve_output_format(fmt_str, &args->out_format, &args->ext);
-
-    if (args->quality < 1) args->quality = 1;
-    if (args->quality > 100) args->quality = 100;
-
-    return NMO_CLI_EXIT_SUCCESS;
-}
-
 /* Start an extract entry holding the id, name and (when known) output path. */
 static nmo_cli_record_t *texture_extract_entry_new(nmo_object_id_t id,
                                                    const char *name,
@@ -608,16 +554,54 @@ static void texture_extract_push_status(
 
 static int texture_extract_exec(nmo_cmd_ctx_t *c, int argc, char **argv,
                                 bool expect_file) {
-    texture_extract_args_t args;
+    static const nmo_opt_def_t opts[] = {
+        {"--out-dir",   "-d", NMO_OPT_STRING, "Output directory"},
+        {"--id",        NULL,  NMO_OPT_UINT,   "Extract single texture by ID"},
+        {"--name",      "-n", NMO_OPT_STRING, "Filter by name wildcard"},
+        {"--format",    "-f", NMO_OPT_STRING, "Output format: png, bmp, tga, jpg (default: png)"},
+        {"--quality",   "-q", NMO_OPT_UINT,   "JPEG quality (1-100, default: 90)"},
+        {"--overwrite", NULL,  NMO_OPT_FLAG,   "Overwrite existing files"},
+    };
     const char *usage = expect_file
         ? "nmo texture extract --out-dir <dir> [options] <file>"
         : "texture extract --out-dir <dir> [options]";
-    int rc = texture_extract_parse(c, argc, argv, expect_file, &args, usage);
-    if (rc == NMO_CLI_EXIT_SUCCESS && expect_file) {
-        rc = nmo_cmd_ctx_open(c);
+    nmo_opt_val_t vals[6];
+    const char *pos[16];
+    nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
+    int rc = nmo_cmd_ctx_parse(c, argc, argv, opts, 6, &r);
+    if (rc != NMO_CLI_EXIT_SUCCESS) return rc;
+    if (!expect_file && r.pos_count != 0) {
+        fprintf(stderr, "Error: Unexpected argument '%s'\nUsage: %s\n",
+                r.pos_args[0], usage);
+        return NMO_CLI_EXIT_ARG_ERROR;
     }
-    if (rc != NMO_CLI_EXIT_SUCCESS) {
-        return rc;
+    struct {
+        const char *out_dir;
+        bool has_id;
+        uint32_t id;
+        const char *name_pat;
+        nmo_bitmap_format_t out_format;
+        const char *ext;
+        uint32_t quality;
+        bool overwrite;
+    } args = {
+        .out_dir = nmo_opt_str(&vals[0]),
+        .has_id = vals[1].present,
+        .id = nmo_opt_uint_or(&vals[1], 0),
+        .name_pat = nmo_opt_str(&vals[2]),
+        .quality = nmo_opt_uint_or(&vals[4], 90),
+        .overwrite = nmo_opt_flag(&vals[5]),
+    };
+    if (!args.out_dir || !*args.out_dir) {
+        fprintf(stderr, "Error: Missing --out-dir\nUsage: %s\n", usage);
+        return NMO_CLI_EXIT_ARG_ERROR;
+    }
+    resolve_output_format(nmo_opt_str(&vals[3]), &args.out_format, &args.ext);
+    if (args.quality < 1) args.quality = 1;
+    if (args.quality > 100) args.quality = 100;
+    if (expect_file) {
+        rc = nmo_cmd_ctx_open(c);
+        if (rc != NMO_CLI_EXIT_SUCCESS) return rc;
     }
 
     if (!nmo_tool_ensure_directory_logged(args.out_dir, "Failed to create directory")) {
@@ -636,7 +620,10 @@ static int texture_extract_exec(nmo_cmd_ctx_t *c, int argc, char **argv,
 
     nmo_core_object_vec_t tl = {0};
     nmo_core_iter_result_t iter_result = {0};
-    nmo_core_object_query_collect(c, &query, &tl, &iter_result);
+    rc = nmo_core_object_query_collect(c, &query, &tl, &iter_result);
+    if (rc != NMO_CLI_EXIT_SUCCESS) {
+        return rc;
+    }
 
     if (tl.count == 0) {
         if (args.has_id) {
@@ -853,14 +840,16 @@ int nmo_cmd_texture_replace(int argc, char **argv, const nmo_cli_global_opts_t *
     const char *output_path = nmo_opt_str(&vals[OPT_OUTPUT]);
     bool dry_run            = nmo_opt_flag(&vals[OPT_DRYRUN]);
     static const char *const usage =
-        "Usage: nmo texture replace [--id <id> | --name <name> | <id>] --file <image> <nmo-file> -o <output>";
+        "Usage: nmo texture replace [--id <id> | --name <name> | <id>] "
+        "--file <image> <nmo-file> -o <output>";
 
     const char *file_path = NULL;
     nmo_core_object_selector_t selector;
     int rc = nmo_cli_prepare_write_selector(
         &vals[OPT_ID], &vals[OPT_NAME], &r, 0u, NMO_CID_TEXTURE,
-        "Texture", "CKTexture", usage, &selector, NULL, &file_path);
+        "Texture", "CKTexture", NULL, &selector, NULL, &file_path);
     if (rc != NMO_CLI_EXIT_SUCCESS) {
+        fprintf(stderr, "Error: Expected <nmo-file>\n%s\n", usage);
         return rc;
     }
     if (!image_path) {

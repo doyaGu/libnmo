@@ -225,7 +225,10 @@ nmo_status_t nmo_cli_execute_edit_plan(
     bool *out_report_ready)
 {
     if (out_report != NULL) {
-        nmo_edit_report_init(out_report);
+        nmo_status_t init_status = nmo_edit_report_init(out_report);
+        if (init_status != NMO_OK) {
+            return init_status;
+        }
         if (out_report_ready != NULL) {
             *out_report_ready = true;
         }

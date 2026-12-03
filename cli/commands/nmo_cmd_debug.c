@@ -819,8 +819,6 @@ static int debug_probe_mutate(nmo_cmd_ctx_t *ctx,
         return NMO_CLI_EXIT_ARG_ERROR;
     }
 
-    nmo_edit_report_init(&args->report);
-    args->report_ready = true;
     status = debug_probe_infer_removed_link_endpoints(ctx, args);
     if (status == NMO_OK) {
         status = debug_probe_validate_targets(ctx, args, spec);
@@ -886,11 +884,8 @@ static int debug_probe_mutate(nmo_cmd_ctx_t *ctx,
             (args->from_io_id == 0u && args->has_delay) ? args->delay : 0u);
     }
     if (status == NMO_OK) {
-        nmo_edit_executor_options_t options =
-            nmo_edit_executor_options_default();
-        options.dry_run = dry_run;
-        status = nmo_edit_executor_execute(
-            ctx->document, plan, &options, &args->report);
+        status = nmo_cli_execute_edit_plan(
+            ctx->document, plan, dry_run, &args->report, &args->report_ready);
     }
     nmo_edit_plan_destroy(plan);
     free(data_cell_text);

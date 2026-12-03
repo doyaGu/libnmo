@@ -466,7 +466,8 @@ static bool parameter_add_relations(nmo_cli_record_t *rec,
 {
     bool ok = true;
     if (info->owner_id != 0) {
-        nmo_object_t *owner_obj = repo ? nmo_object_repository_find_by_id(repo, info->owner_id) : NULL;
+        nmo_object_t *owner_obj = repo
+            ? nmo_object_repository_find_by_id(repo, info->owner_id) : NULL;
         const char *owner_name = owner_obj ? nmo_object_get_name(owner_obj) : NULL;
         bool named = owner_name && owner_name[0];
         ok = nmo_cli_record_uint(rec, "owner_id", NULL, info->owner_id) &&
@@ -851,14 +852,16 @@ static int parameter_dump_run(nmo_cmd_ctx_t *c, const parameter_dump_args_t *arg
             return NMO_CLI_EXIT_INTERNAL_ERROR;
         }
     } else {
-        nmo_object_t *single = repo ? nmo_object_repository_find_by_id(repo, args->object_id) : NULL;
+        nmo_object_t *single = repo
+            ? nmo_object_repository_find_by_id(repo, args->object_id) : NULL;
         if (!single) {
             fprintf(stderr, "Error: Object #%u not found\n", args->object_id);
             return NMO_CLI_EXIT_ARG_ERROR;
         }
         nmo_class_id_t cid = nmo_object_get_class_id(single);
         if (!is_parameter_class(c->registry, cid)) {
-            fprintf(stderr, "Error: Object #%u is not a parameter (class %u)\n", args->object_id, cid);
+            fprintf(stderr, "Error: Object #%u is not a parameter (class %u)\n",
+                    args->object_id, cid);
             return NMO_CLI_EXIT_ARG_ERROR;
         }
         parameter_dump_visitor(0, single, c, &st);
@@ -1366,7 +1369,8 @@ static int parameter_set_parse(int argc, char **argv,
         return NMO_CLI_EXIT_ARG_ERROR;
     }
     if (!expect_file &&
-        nmo_cli_reject_in_session_output_option(vals[PSET_OPT_OUTPUT].present) != NMO_CLI_EXIT_SUCCESS) {
+        nmo_cli_reject_in_session_output_option(vals[PSET_OPT_OUTPUT].present) !=
+            NMO_CLI_EXIT_SUCCESS) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
 
@@ -1382,8 +1386,10 @@ static int parameter_set_parse(int argc, char **argv,
         if ((expect_file && r.pos_count < 2) || (!expect_file && r.pos_count != 1)) {
             fprintf(stderr, "Usage: %s\n",
                     expect_file
-                        ? "nmo parameter set --owner <beh-id> [--name <name> | --index <n>] <value> <file> -o <output>"
-                        : "parameter set --owner <object-id> [--name <name> | --index <n>] <value>");
+                        ? "nmo parameter set --owner <beh-id> [--name <name> | "
+                          "--index <n>] <value> <file> -o <output>"
+                        : "parameter set --owner <object-id> [--name <name> | "
+                          "--index <n>] <value>");
             return NMO_CLI_EXIT_ARG_ERROR;
         }
         value_str = r.pos_args[0];
@@ -1392,7 +1398,8 @@ static int parameter_set_parse(int argc, char **argv,
         if ((expect_file && r.pos_count < need) || (!expect_file && r.pos_count != need)) {
             fprintf(stderr, "Usage: %s\n",
                     expect_file
-                        ? "nmo parameter set [--id <param-id> | <param-id>] <value> <file> -o <output>"
+                        ? "nmo parameter set [--id <param-id> | <param-id>] "
+                          "<value> <file> -o <output>"
                         : "parameter set [--id <param-id> | <param-id>] <value>");
             return NMO_CLI_EXIT_ARG_ERROR;
         }

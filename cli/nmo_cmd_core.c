@@ -708,17 +708,23 @@ void nmo_core_object_vec_free(nmo_core_object_vec_t *vec) {
     }
 }
 
+typedef struct core_vec_collect {
+    nmo_core_object_vec_t *vec;
+    bool oom;
+} core_vec_collect_t;
+
 static int core_object_vec_visitor(size_t index, nmo_object_t *obj,
                                    const nmo_cmd_ctx_t *c, void *user) {
     (void)index;
     (void)c;
-    nmo_core_object_vec_t *vec = (nmo_core_object_vec_t *)user;
-    if (!obj || !vec) return 0;
+    core_vec_collect_t *col = (core_vec_collect_t *)user;
+    if (!obj || !col || !col->vec) return 0;
+    nmo_core_object_vec_t *vec = col->vec;
     if (vec->count == vec->capacity) {
         size_t cap = vec->capacity ? vec->capacity * 2u : 32u;
         nmo_object_t **grown = (nmo_object_t **)realloc(vec->objects, cap * sizeof(*grown));
         if (!grown) {
-            vec->out_of_memory = true;
+            col->oom = true;
             return 1;
         }
         vec->objects = grown;
@@ -734,9 +740,10 @@ int nmo_core_object_query_collect(const nmo_cmd_ctx_t *c,
                                   nmo_core_iter_result_t *out_result) {
     if (!out_vec) return NMO_CLI_EXIT_ARG_ERROR;
     memset(out_vec, 0, sizeof(*out_vec));
+    core_vec_collect_t col = {.vec = out_vec};
     int rc = nmo_core_object_query_run(c, query, core_object_vec_visitor,
-                                       out_vec, out_result);
-    if (out_vec->out_of_memory) {
+                                       &col, out_result);
+    if (col.oom) {
         nmo_core_object_vec_free(out_vec);
         fprintf(stderr, "Error: Out of memory\n");
         return NMO_CLI_EXIT_INTERNAL_ERROR;
@@ -747,8 +754,8 @@ int nmo_core_object_query_collect(const nmo_cmd_ctx_t *c,
     return rc;
 }
 
-nmo_object_id_t *nmo_core_object_vec_extract_ids(const nmo_core_object_vec_t *vec,
-                                                 size_t *out_count) {
+nmo_object_id_t *nmo_core_object_vec_extract_ids_alloc(const nmo_core_object_vec_t *vec,
+                                                       size_t *out_count) {
     if (out_count) *out_count = 0;
     if (!vec || vec->count == 0) return NULL;
     nmo_object_id_t *ids = (nmo_object_id_t *)malloc(vec->count * sizeof(*ids));
@@ -771,7 +778,7 @@ int nmo_core_object_query_collect_ids(const nmo_cmd_ctx_t *c,
     int rc = nmo_core_object_query_collect(c, query, &vec, NULL);
     if (rc != NMO_CLI_EXIT_SUCCESS) return rc;
     if (vec.count > 0) {
-        *out_ids = nmo_core_object_vec_extract_ids(&vec, out_count);
+        *out_ids = nmo_core_object_vec_extract_ids_alloc(&vec, out_count);
         if (!*out_ids) rc = NMO_CLI_EXIT_INTERNAL_ERROR;
     }
     nmo_core_object_vec_free(&vec);
@@ -933,8 +940,7 @@ int nmo_core_run_object_list(nmo_cmd_ctx_t *c,
 
 int nmo_core_cmd_object_list(int argc, char **argv,
                              const nmo_cli_global_opts_t *global,
-                             const char *usage,
-                             const nmo_object_query_t *query,
+                             const char *usage, const nmo_object_query_t *query,
                              const nmo_core_object_list_spec_t *spec)
 {
     nmo_cmd_ctx_t c;
@@ -950,9 +956,7 @@ int nmo_core_cmd_object_list(int argc, char **argv,
     return nmo_cmd_ctx_done(&c, rc);
 }
 
-int nmo_core_parse_show_selector(nmo_cmd_ctx_t *c,
-                                 int argc,
-                                 char **argv,
+int nmo_core_parse_show_selector(nmo_cmd_ctx_t *c, int argc, char **argv,
                                  bool in_session,
                                  const nmo_core_show_selector_spec_t *spec,
                                  nmo_core_object_selector_t *out_selector)

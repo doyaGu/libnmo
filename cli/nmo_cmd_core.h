@@ -247,7 +247,6 @@ typedef struct nmo_core_object_vec {
     nmo_object_t **objects;
     size_t count;
     size_t capacity;
-    bool out_of_memory;
 } nmo_core_object_vec_t;
 
 void nmo_core_object_vec_free(nmo_core_object_vec_t *vec);
@@ -257,7 +256,11 @@ int nmo_core_object_query_collect(const nmo_cmd_ctx_t *c,
                                   nmo_core_object_vec_t *out_vec,
                                   nmo_core_iter_result_t *out_result);
 
-nmo_object_id_t *nmo_core_object_vec_extract_ids(
+/**
+ * @brief Allocate a malloc'd array of object IDs from @p vec; caller owns
+ * and must free() the returned buffer (or NULL when @p vec is empty / OOM).
+ */
+nmo_object_id_t *nmo_core_object_vec_extract_ids_alloc(
     const nmo_core_object_vec_t *vec,
     size_t *out_count);
 

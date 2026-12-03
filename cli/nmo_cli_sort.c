@@ -79,7 +79,11 @@ void nmo_cli_sort_objects(nmo_object_t **objects,
                           size_t count,
                           const nmo_cli_object_sort_opts_t *opts)
 {
-    if (!objects || count <= 1 || !opts || opts->key == NMO_CLI_SORT_NONE) {
+    if (!objects || count <= 1 || !opts) {
+        return;
+    }
+    if (opts->key != NMO_CLI_SORT_ID && opts->key != NMO_CLI_SORT_NAME &&
+        opts->key != NMO_CLI_SORT_CLASS && opts->key != NMO_CLI_SORT_SIZE) {
         return;
     }
     if (opts->stable) {
@@ -96,4 +100,5 @@ void nmo_cli_sort_objects(nmo_object_t **objects,
     }
     s_obj_sort_opts = opts;
     qsort(objects, count, sizeof(objects[0]), qsort_object_cmp);
+    s_obj_sort_opts = NULL;
 }

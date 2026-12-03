@@ -569,49 +569,64 @@ static void behavior_stats_count_link_delay(behavior_stats_data_t *stats,
     }
 }
 
+typedef struct behavior_stats_table_spec {
+    const char *array_key;
+    const char *heading;
+    const char *name_key;
+    const char *guid_key;
+    bool omit_null_json_name;
+    nmo_cli_table_col_t columns[2];
+} behavior_stats_table_spec_t;
+
+static const behavior_stats_table_spec_t s_proto_table_spec = {
+    "top_bb_prototypes", "Top BB Prototypes", "name", "guid", true,
+    {{"Name", NMO_CLI_ALIGN_LEFT, 28, 50}, {"Count", NMO_CLI_ALIGN_RIGHT, 6, 0}},
+};
+static const behavior_stats_table_spec_t s_param_table_spec = {
+    "parameter_types_top", "Top Parameter Types", "type_name", "type_guid", false,
+    {{"Type", NMO_CLI_ALIGN_LEFT, 28, 50}, {"Count", NMO_CLI_ALIGN_RIGHT, 6, 0}},
+};
+static const behavior_stats_table_spec_t s_op_table_spec = {
+    "operation_types_top", "Top Operation Types", "operation_name", "operation_guid", false,
+    {{"Operation", NMO_CLI_ALIGN_LEFT, 28, 50}, {"Count", NMO_CLI_ALIGN_RIGHT, 6, 0}},
+};
+
 static bool behavior_stats_add_guid_counts(nmo_cli_record_t *rec,
-                                           const char *array_key,
-                                           const char *heading,
-                                           const char *col_header,
-                                           const char *name_key,
-                                           const char *guid_key,
-                                           bool omit_null_json_name,
+                                           const behavior_stats_table_spec_t *spec,
                                            const guid_count_list_t *list)
 {
-    const nmo_cli_table_col_t columns[] = {
-        {col_header, NMO_CLI_ALIGN_LEFT, 28, 50},
-        {"Count", NMO_CLI_ALIGN_RIGHT, 6, 0},
-    };
+    const char *col_header = spec->columns[0].header;
     bool ok = true;
     if (list->count > 0) {
-        ok = nmo_cli_record_heading(rec, heading) &&
+        ok = nmo_cli_record_heading(rec, spec->heading) &&
              nmo_cli_record_raw(rec, "\n");
     }
-    nmo_cli_record_array_t *arr = ok ? nmo_cli_record_array(rec, array_key, NULL) : NULL;
+    nmo_cli_record_array_t *arr =
+        ok ? nmo_cli_record_array(rec, spec->array_key, NULL) : NULL;
     ok = arr != NULL;
     if (ok && list->count > 0) {
-        ok = nmo_cli_record_array_set_table(arr, columns, 2);
+        ok = nmo_cli_record_array_set_table(arr, spec->columns, 2);
     }
     size_t top_n = list->count < 10 ? list->count : 10;
     for (size_t i = 0; ok && i < top_n; i++) {
         const nmo_cli_guid_count_t *item_src = &list->items[i];
         nmo_cli_record_t *item = nmo_cli_record_new();
         ok = item != NULL;
-        bool has_name = omit_null_json_name
+        bool has_name = spec->omit_null_json_name
             ? (item_src->name != NULL)
             : (item_src->name != NULL && item_src->name[0] != '\0');
         if (ok && has_name) {
-            ok = nmo_cli_record_str(item, name_key, col_header, item_src->name);
+            ok = nmo_cli_record_str(item, spec->name_key, col_header, item_src->name);
         } else if (ok) {
-            if (!omit_null_json_name) {
-                ok = nmo_cli_record_str_fmt(item, name_key, NULL, "%08X-%08X",
+            if (!spec->omit_null_json_name) {
+                ok = nmo_cli_record_str_fmt(item, spec->name_key, NULL, "%08X-%08X",
                                             item_src->guid.d1, item_src->guid.d2);
             }
             ok = ok && nmo_cli_record_text_fmt(item, col_header, "{%08X-%08X}",
                                                item_src->guid.d1, item_src->guid.d2);
         }
         ok = ok &&
-             nmo_cli_record_str_fmt(item, guid_key, NULL, "%08X-%08X",
+             nmo_cli_record_str_fmt(item, spec->guid_key, NULL, "%08X-%08X",
                                     item_src->guid.d1, item_src->guid.d2) &&
              nmo_cli_record_uint(item, "count", "Count", (uint64_t)item_src->count);
         ok = nmo_cli_record_array_add(ok ? arr : NULL, item);
@@ -790,16 +805,10 @@ static bool behavior_stats_build(nmo_cli_record_t *rec,
               nmo_cli_record_uint(rec, "graphs", "Graphs", (uint64_t)stats->n_graphs) &&
               nmo_cli_record_uint(rec, "building_blocks", "Building Blocks",
                                   (uint64_t)stats->n_bbs) &&
-              behavior_stats_add_guid_counts(rec, "top_bb_prototypes",
-                                             "Top BB Prototypes", "Name",
-                                             "name", "guid", true, &stats->protos) &&
-              behavior_stats_add_guid_counts(rec, "parameter_types_top",
-                                             "Top Parameter Types", "Type",
-                                             "type_name", "type_guid", false,
+              behavior_stats_add_guid_counts(rec, &s_proto_table_spec, &stats->protos) &&
+              behavior_stats_add_guid_counts(rec, &s_param_table_spec,
                                              &stats->parameter_types) &&
-              behavior_stats_add_guid_counts(rec, "operation_types_top",
-                                             "Top Operation Types", "Operation",
-                                             "operation_name", "operation_guid", false,
+              behavior_stats_add_guid_counts(rec, &s_op_table_spec,
                                              &stats->operation_types) &&
               nmo_cli_record_raw(rec, "\n") &&
               nmo_cli_record_uint(rec, "total_parameters", "Parameters",
@@ -863,8 +872,10 @@ static bool behavior_stats_build(nmo_cli_record_t *rec,
 }
 
 /* Gather the statistics of c's document into a new record in *out_rec. */
-static int behavior_stats_run(nmo_cmd_ctx_t *c, nmo_cli_record_t **out_rec)
+static int behavior_stats_run(nmo_cmd_ctx_t *c, void *user_data,
+                              nmo_cli_record_t **out_rec)
 {
+    (void)user_data;
     *out_rec = NULL;
     if (!c->registry) {
         fprintf(stderr, "Error: Type registry unavailable\n");
@@ -937,19 +948,12 @@ static int behavior_stats_run(nmo_cmd_ctx_t *c, nmo_cli_record_t **out_rec)
     return NMO_CLI_EXIT_SUCCESS;
 }
 
-static int behavior_stats_build_cb(nmo_cmd_ctx_t *c, void *user_data,
-                                   nmo_cli_record_t **out_rec)
-{
-    (void)user_data;
-    return behavior_stats_run(c, out_rec);
-}
-
 int nmo_cmd_behavior_stats(int argc, char **argv, const nmo_cli_global_opts_t *global) {
     if (global->batch_mode) {
         return nmo_cmd_batch_run_record_files(
             argc, argv, global,
             "nmo --batch behavior stats <file1> <file2> ...",
-            "behavior.stats", 22, behavior_stats_build_cb, NULL);
+            "behavior.stats", 22, behavior_stats_run, NULL);
     }
 
     nmo_cmd_ctx_t c;
@@ -957,7 +961,7 @@ int nmo_cmd_behavior_stats(int argc, char **argv, const nmo_cli_global_opts_t *g
     int rc = nmo_cmd_ctx_open_without_args(&c, argc, argv, "nmo behavior stats <file>");
     if (rc == NMO_CLI_EXIT_SUCCESS) {
         nmo_cli_record_t *rec = NULL;
-        rc = behavior_stats_run(&c, &rec);
+        rc = behavior_stats_run(&c, NULL, &rec);
         if (rc == NMO_CLI_EXIT_SUCCESS) {
             rc = nmo_cmd_ctx_emit_record(&c, rec, "behavior.stats", 22, c.colorize);
         }

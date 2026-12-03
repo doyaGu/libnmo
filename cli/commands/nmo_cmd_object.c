@@ -146,7 +146,9 @@ static nmo_cli_record_t *object_list_record_new(const nmo_cmd_ctx_t *c,
 {
     nmo_core_object_vec_t col = {0};
     nmo_core_iter_result_t result = {0};
-    nmo_core_object_query_collect(c, query, &col, &result);
+    if (nmo_core_object_query_collect(c, query, &col, &result) != NMO_CLI_EXIT_SUCCESS) {
+        return NULL;
+    }
 
     nmo_cli_sort_key_t sort_key = in_session
         ? NMO_CLI_SORT_NONE
@@ -452,7 +454,7 @@ int nmo_cmd_object_tree(int argc, char **argv, const nmo_cli_global_opts_t *glob
     nmo_core_object_vec_t col = {0};
     nmo_core_iter_result_t iter_result = {0};
     rc = nmo_core_object_query_collect(&c, NULL, &col, &iter_result);
-    if (rc != NMO_CLI_EXIT_SUCCESS || col.out_of_memory || col.count < iter_result.matched) {
+    if (rc != NMO_CLI_EXIT_SUCCESS || col.count < iter_result.matched) {
         nmo_core_object_vec_free(&col);
         fprintf(stderr, "Error: Failed to collect objects\n");
         return nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR);
@@ -831,7 +833,9 @@ static nmo_cli_record_t *object_find_record_new(const nmo_cmd_ctx_t *c,
 {
     nmo_core_object_vec_t col = {0};
     nmo_core_iter_result_t result = {0};
-    nmo_core_object_query_collect(c, query, &col, &result);
+    if (nmo_core_object_query_collect(c, query, &col, &result) != NMO_CLI_EXIT_SUCCESS) {
+        return NULL;
+    }
 
     nmo_cli_record_t *rec = nmo_cli_record_new();
     if (!in_session) {
@@ -989,7 +993,10 @@ int nmo_cmd_object_export(int argc, char **argv, const nmo_cli_global_opts_t *gl
     /* Collect matching objects */
     nmo_core_object_vec_t col = {0};
     nmo_core_iter_result_t iter_result = {0};
-    nmo_core_object_query_collect(&c, &query, &col, &iter_result);
+    rc = nmo_core_object_query_collect(&c, &query, &col, &iter_result);
+    if (rc != NMO_CLI_EXIT_SUCCESS) {
+        return nmo_cmd_ctx_done(&c, rc);
+    }
 
     /* Summary config */
     nmo_summary_config_t cfg = nmo_summary_config_default();

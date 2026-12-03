@@ -44,15 +44,13 @@ static bool convert_strip_predicate(const nmo_object_t *obj, void *user)
             nmo_core_query_matches_object(f->c, f->name_filter, obj));
 }
 
-static bool convert_parse_compress(const char *str, nmo_save_options_t *opts,
-                                   int *out_level)
+static bool convert_parse_compress(const char *str, nmo_save_options_t *opts)
 {
     int32_t val = 0;
     if (nmo_parse_i32_range(str, 0, 9, &val) != NMO_OK) {
         fprintf(stderr, "Error: Invalid compression level '%s' (must be 0-9)\n", str);
         return false;
     }
-    if (out_level) *out_level = (int)val;
     if (opts) {
         opts->compression_level = (int)val;
         opts->flags |= NMO_SAVE_COMPRESSED;
@@ -67,7 +65,7 @@ static int convert_save_doc(nmo_document_t *doc, const char *output_path,
     if (fast_save) {
         save_opts->durability = NMO_SAVE_DURABILITY_FAST;
     }
-    if (compress_str && !convert_parse_compress(compress_str, save_opts, NULL)) {
+    if (compress_str && !convert_parse_compress(compress_str, save_opts)) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
     return nmo_cli_save_document(doc, output_path, save_opts);
@@ -300,15 +298,17 @@ int nmo_cmd_convert_version(int argc, char **argv, const nmo_cli_global_opts_t *
         upgraded.file_version = CONVERT_WRITTEN_FILE_VERSION;
         nmo_document_edit_t *edit = NULL;
         nmo_status_t set_rc = nmo_document_edit_begin(c.document, "convert version", &edit);
-        if (set_rc != NMO_OK) {
-            fprintf(stderr, "Error: Failed to begin version edit: %s\n",
-                    nmo_error_string(set_rc));
-            return nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR);
+        if (set_rc == NMO_OK) {
+            set_rc = nmo_document_edit_set_file_info(edit, &upgraded);
+            if (set_rc == NMO_OK) {
+                set_rc = nmo_document_edit_commit(edit);
+            } else {
+                nmo_document_edit_rollback(edit);
+            }
         }
-        set_rc = nmo_document_edit_set_file_info(edit, &upgraded);
-        rc = nmo_cli_write_finish_edit(edit, set_rc, false, "set file version");
-        if (rc != NMO_CLI_EXIT_SUCCESS) {
-            return nmo_cmd_ctx_done(&c, rc);
+        if (set_rc != NMO_OK) {
+            fprintf(stderr, "Error: cannot set the file version to write\n");
+            return nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR);
         }
     }
     nmo_save_options_t save_opts = nmo_tool_owner_save_options_default();
@@ -469,9 +469,9 @@ int nmo_cmd_convert_strip(int argc, char **argv, const nmo_cli_global_opts_t *gl
     size_t remove_count = 0;
 
     rc = nmo_core_object_query_collect(&c, &strip_query, &matched, NULL);
-    if (rc != NMO_CLI_EXIT_SUCCESS || matched.out_of_memory ||
+    if (rc != NMO_CLI_EXIT_SUCCESS ||
         (matched.count > 0 &&
-         !(ids_to_remove = nmo_core_object_vec_extract_ids(&matched, &remove_count)))) {
+         !(ids_to_remove = nmo_core_object_vec_extract_ids_alloc(&matched, &remove_count)))) {
         fprintf(stderr, "Error: Failed to collect removal list\n");
         rc = NMO_CLI_EXIT_INTERNAL_ERROR;
         goto cleanup;
@@ -786,8 +786,7 @@ int nmo_cmd_convert_export(int argc, char **argv, const nmo_cli_global_opts_t *g
     }
 
     /* Validate compression level early (before any destructive session ops) */
-    int compress_level = 0;
-    if (compress_str && !convert_parse_compress(compress_str, NULL, &compress_level)) {
+    if (compress_str && !convert_parse_compress(compress_str, NULL)) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
 
@@ -814,7 +813,10 @@ int nmo_cmd_convert_export(int argc, char **argv, const nmo_cli_global_opts_t *g
 
     /* Collect matching objects */
     nmo_core_iter_result_t iter_result = {0};
-    nmo_core_object_query_collect(&c, &query, &col, &iter_result);
+    rc = nmo_core_object_query_collect(&c, &query, &col, &iter_result);
+    if (rc != NMO_CLI_EXIT_SUCCESS) {
+        goto cleanup;
+    }
 
     if (col.count == 0) {
         fprintf(stderr, "No objects matched the filter.\n");
@@ -828,7 +830,7 @@ int nmo_cmd_convert_export(int argc, char **argv, const nmo_cli_global_opts_t *g
 
     if (include_deps) {
         nmo_object_repository_t *repo = nmo_tool_owner_repository(c.document);
-        seed_ids = nmo_core_object_vec_extract_ids(&col, &seed_count);
+        seed_ids = nmo_core_object_vec_extract_ids_alloc(&col, &seed_count);
         if (!seed_ids) {
             fprintf(stderr, "Error: Out of memory\n");
             rc = NMO_CLI_EXIT_INTERNAL_ERROR;
@@ -938,7 +940,7 @@ int nmo_cmd_convert_export(int argc, char **argv, const nmo_cli_global_opts_t *g
         .objects = final_objects,
         .count = final_count,
     };
-    include_ids = nmo_core_object_vec_extract_ids(&final_vec, NULL);
+    include_ids = nmo_core_object_vec_extract_ids_alloc(&final_vec, NULL);
     if (!include_ids) {
         rc = NMO_CLI_EXIT_INTERNAL_ERROR;
         goto cleanup;

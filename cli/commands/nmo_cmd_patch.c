@@ -510,12 +510,14 @@ static bool patch_describe_op(patch_describe_t *d, size_t index,
                                     op->data.data_cell.value ? op->data.data_cell.value : "");
         break;
     case NMO_EDIT_OP_MOVE_NODE:
-        ok = patch_describe_pair(d, "move ", op->primary_id, &op->data.copy_value.target_ref,
-                                 " before ", op->data.copy_value.source_id, &op->data.copy_value.source_ref);
+        ok = patch_describe_pair(
+            d, "move ", op->primary_id, &op->data.copy_value.target_ref,
+            " before ", op->data.copy_value.source_id, &op->data.copy_value.source_ref);
         break;
     case NMO_EDIT_OP_SET_PARAMETER_OBJECT:
-        ok = patch_describe_pair(d, "set ", op->primary_id, &op->data.copy_value.target_ref,
-                                 " = ", op->data.copy_value.source_id, &op->data.copy_value.source_ref);
+        ok = patch_describe_pair(
+            d, "set ", op->primary_id, &op->data.copy_value.target_ref,
+            " = ", op->data.copy_value.source_id, &op->data.copy_value.source_ref);
         break;
     case NMO_EDIT_OP_SET_PARAMETER_SUBCHUNK:
         ok = nmo_cli_record_raw(rec, "set ") &&
@@ -545,8 +547,9 @@ static bool patch_describe_op(patch_describe_t *d, size_t index,
                                     op->data.set_interface.label_count);
         break;
     case NMO_EDIT_OP_LIST_PARAMETER:
-        ok = patch_describe_pair(d, "list ", op->data.copy_value.source_id, &op->data.copy_value.source_ref,
-                                 " among the parameters of ", op->primary_id, &op->data.copy_value.target_ref);
+        ok = patch_describe_pair(
+            d, "list ", op->data.copy_value.source_id, &op->data.copy_value.source_ref,
+            " among the parameters of ", op->primary_id, &op->data.copy_value.target_ref);
         break;
     case NMO_EDIT_OP_COPY_ATTRIBUTES:
     case NMO_EDIT_OP_COPY_INTERFACE:
@@ -557,8 +560,9 @@ static bool patch_describe_op(patch_describe_t *d, size_t index,
                                  op->data.copy_value.source_id, &op->data.copy_value.source_ref);
         break;
     case NMO_EDIT_OP_COPY_PARAMETER_VALUE:
-        ok = patch_describe_pair(d, "set ", op->primary_id, &op->data.copy_value.target_ref,
-                                 " = the value of ", op->data.copy_value.source_id, &op->data.copy_value.source_ref);
+        ok = patch_describe_pair(
+            d, "set ", op->primary_id, &op->data.copy_value.target_ref,
+            " = the value of ", op->data.copy_value.source_id, &op->data.copy_value.source_ref);
         break;
     case NMO_EDIT_OP_SET_PARAMETER_TYPE:
         ok = nmo_cli_record_raw(rec, "retype ") &&
@@ -738,13 +742,16 @@ static int patch_read_file(const char *path, char **out_text, size_t *out_size)
     nmo_tool_read_file_status_t st = nmo_tool_read_file_alloc(
         path, 0u, true, true, &bytes, &size, NULL);
     if (st != NMO_TOOL_READ_OK) {
-        fprintf(stderr, "Error: %s\n",
-                st == NMO_TOOL_READ_NOMEM
-                    ? "Failed to allocate project manifest buffer"
-                    : "Failed to read project manifest");
-        return st == NMO_TOOL_READ_NOMEM
-            ? NMO_CLI_EXIT_INTERNAL_ERROR
-            : NMO_CLI_EXIT_IO_ERROR;
+        if (st == NMO_TOOL_READ_NOMEM) {
+            fprintf(stderr, "Error: Failed to allocate project manifest buffer\n");
+            return NMO_CLI_EXIT_INTERNAL_ERROR;
+        }
+        fprintf(stderr,
+                st == NMO_TOOL_READ_OPEN_FAILED
+                    ? "Error: Failed to open project manifest: %s\n"
+                    : "Error: Failed to read project manifest: %s\n",
+                path);
+        return NMO_CLI_EXIT_IO_ERROR;
     }
     *out_text = (char *)bytes;
     *out_size = size;
@@ -824,7 +831,8 @@ static nmo_status_t patch_resolve_project_manifest_paths(
         NMO_RETURN_IF_ERROR(nmo_project_plan_get_asset(manifest->plan, i, &asset));
         if (asset.has_external_mesh) {
             char *resolved = NULL;
-            NMO_RETURN_IF_ERROR(patch_resolve_rel_path(base_dir, asset.external_mesh_path, &resolved));
+            NMO_RETURN_IF_ERROR(patch_resolve_rel_path(
+                base_dir, asset.external_mesh_path, &resolved));
             if (resolved) {
                 nmo_status_t st = nmo_project_plan_set_external_mesh(
                     manifest->plan, asset.object_handle, resolved);
@@ -835,7 +843,8 @@ static nmo_status_t patch_resolve_project_manifest_paths(
         /* An external texture keeps the name the engine resolves. */
         if (asset.has_material_texture && !asset.material_texture_external) {
             char *resolved = NULL;
-            NMO_RETURN_IF_ERROR(patch_resolve_rel_path(base_dir, asset.material_texture_path, &resolved));
+            NMO_RETURN_IF_ERROR(patch_resolve_rel_path(
+                base_dir, asset.material_texture_path, &resolved));
             if (resolved) {
                 nmo_status_t st = nmo_project_plan_set_material_texture(
                     manifest->plan, asset.object_handle, resolved);
@@ -851,7 +860,8 @@ static nmo_status_t patch_resolve_project_manifest_paths(
                 manifest->plan, asset.object_handle, m, &material));
             if (material.has_texture && !material.texture_external) {
                 char *resolved = NULL;
-                NMO_RETURN_IF_ERROR(patch_resolve_rel_path(base_dir, material.texture_path, &resolved));
+                NMO_RETURN_IF_ERROR(patch_resolve_rel_path(
+                    base_dir, material.texture_path, &resolved));
                 if (resolved) {
                     nmo_status_t st = nmo_project_plan_set_obj_material_texture(
                         manifest->plan, asset.object_handle, m, resolved);
@@ -867,7 +877,8 @@ static nmo_status_t patch_resolve_project_manifest_paths(
         NMO_RETURN_IF_ERROR(nmo_project_plan_get_shared_material(manifest->plan, i, &material));
         if (material.has_texture && !material.texture_external) {
             char *resolved = NULL;
-            NMO_RETURN_IF_ERROR(patch_resolve_rel_path(base_dir, material.texture_path, &resolved));
+            NMO_RETURN_IF_ERROR(patch_resolve_rel_path(
+                base_dir, material.texture_path, &resolved));
             if (resolved) {
                 nmo_status_t st = nmo_project_plan_set_shared_material_texture(
                     manifest->plan, i, resolved);
@@ -882,7 +893,8 @@ static nmo_status_t patch_resolve_project_manifest_paths(
         NMO_RETURN_IF_ERROR(nmo_project_plan_get_object(manifest->plan, i, &object));
         if (object.has_sound) {
             char *resolved = NULL;
-            NMO_RETURN_IF_ERROR(patch_resolve_rel_path(base_dir, object.sound_file_path, &resolved));
+            NMO_RETURN_IF_ERROR(patch_resolve_rel_path(
+                base_dir, object.sound_file_path, &resolved));
             if (resolved) {
                 nmo_status_t st = nmo_project_plan_set_wavesound_file(
                     manifest->plan, object.handle, resolved);
@@ -995,7 +1007,8 @@ static void patch_add_project_evidence_json(
     }
     if ((arr = yyjson_mut_arr(doc)) != NULL) {
         for (size_t i = 0u; evidence && i < evidence->material_texture_slot_count; ++i) {
-            const nmo_project_report_material_texture_slot_evidence_t *s = &evidence->material_texture_slots[i];
+            const nmo_project_report_material_texture_slot_evidence_t *s =
+                &evidence->material_texture_slots[i];
             yyjson_mut_val *item = patch_append_item(doc, arr);
             if (!item) continue;
             nmo_cli_json_add_str_safe(doc, item, "material", s->material_name);
@@ -1007,7 +1020,8 @@ static void patch_add_project_evidence_json(
     }
     if ((arr = yyjson_mut_arr(doc)) != NULL) {
         for (size_t i = 0u; evidence && i < evidence->material_channel_count; ++i) {
-            const nmo_project_report_material_channel_evidence_t *c = &evidence->material_channels[i];
+            const nmo_project_report_material_channel_evidence_t *c =
+                &evidence->material_channels[i];
             yyjson_mut_val *item = patch_append_item(doc, arr);
             if (!item) continue;
             nmo_cli_json_add_str_safe(doc, item, "material", c->material_name);
@@ -1043,7 +1057,8 @@ static void patch_add_project_evidence_json(
     }
     if ((arr = yyjson_mut_arr(doc)) != NULL) {
         for (size_t i = 0u; evidence && i < evidence->animation_binding_count; ++i) {
-            const nmo_project_report_animation_binding_evidence_t *a = &evidence->animation_bindings[i];
+            const nmo_project_report_animation_binding_evidence_t *a =
+                &evidence->animation_bindings[i];
             yyjson_mut_val *item = patch_append_item(doc, arr);
             if (!item) continue;
             nmo_cli_json_add_str_safe(doc, item, "name", a->name);
@@ -1051,14 +1066,17 @@ static void patch_add_project_evidence_json(
             nmo_cli_json_add_uint_safe(doc, item, "format", (uint64_t)a->format);
             nmo_cli_json_add_bool_safe(doc, item, "has_length", a->has_length);
             if (a->has_length) nmo_cli_json_add_real_safe(doc, item, "length", a->length);
-            nmo_cli_json_add_uint_safe(doc, item, "controller_count", (uint64_t)a->controller_count);
+            nmo_cli_json_add_uint_safe(
+                doc, item, "controller_count", (uint64_t)a->controller_count);
             yyjson_mut_val *controllers = yyjson_mut_arr(doc);
             if (controllers) {
                 for (size_t ci = 0u; ci < a->controller_count; ++ci) {
                     yyjson_mut_val *ctrl = patch_append_item(doc, controllers);
                     if (!ctrl) continue;
-                    nmo_cli_json_add_uint_safe(doc, ctrl, "type", (uint64_t)a->controllers[ci].type);
-                    nmo_cli_json_add_uint_safe(doc, ctrl, "data_size", (uint64_t)a->controllers[ci].data_size);
+                    nmo_cli_json_add_uint_safe(
+                        doc, ctrl, "type", (uint64_t)a->controllers[ci].type);
+                    nmo_cli_json_add_uint_safe(
+                        doc, ctrl, "data_size", (uint64_t)a->controllers[ci].data_size);
                 }
                 nmo_cli_json_add_val_safe(doc, item, "controllers", controllers);
             }
@@ -1069,7 +1087,8 @@ static void patch_add_project_evidence_json(
                     yyjson_mut_val *mk = patch_append_item(doc, morphs);
                     if (!mk) continue;
                     nmo_cli_json_add_real_safe(doc, mk, "time", a->morph_keys[mi].time_step);
-                    nmo_cli_json_add_uint_safe(doc, mk, "data_size", (uint64_t)a->morph_keys[mi].data_size);
+                    nmo_cli_json_add_uint_safe(
+                        doc, mk, "data_size", (uint64_t)a->morph_keys[mi].data_size);
                 }
                 nmo_cli_json_add_val_safe(doc, item, "morph_keys", morphs);
             }

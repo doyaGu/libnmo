@@ -5,15 +5,15 @@
 
 cli/commands/nmo_cmd_animation.c 1509
 cli/commands/nmo_cmd_behavior_graph.c 1653
-cli/commands/nmo_cmd_behavior_rewrite.c 2058
+cli/commands/nmo_cmd_behavior_rewrite.c 2063
 cli/commands/nmo_cmd_behavior_run.c 3151
 cli/commands/nmo_cmd_data.c 1161
-cli/commands/nmo_cmd_debug.c 1546
+cli/commands/nmo_cmd_debug.c 1541
 cli/commands/nmo_cmd_diff.c 1421
-cli/commands/nmo_cmd_object.c 1360
-cli/commands/nmo_cmd_object_write.c 2091
-cli/commands/nmo_cmd_parameter.c 1495
-cli/commands/nmo_cmd_patch.c 1401
+cli/commands/nmo_cmd_object.c 1367
+cli/commands/nmo_cmd_object_write.c 2100
+cli/commands/nmo_cmd_parameter.c 1502
+cli/commands/nmo_cmd_patch.c 1420
 cli/commands/nmo_cmd_resource.c 1410
 cli/commands/nmo_cmd_validate.c 1922
 cli/commands/nmo_run_scheduler.c 1457
