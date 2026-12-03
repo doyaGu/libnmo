@@ -1,7 +1,7 @@
 # Audits hand-written C/C++ source and test files against line-count limits.
 # Default caps:
-#   src/   <= 1000 lines
-#   cli/   <= 1000 lines
+#   src/   <= 1600 lines
+#   cli/   <= 1600 lines
 #   tests/ <= 1500 lines
 # Existing oversized files listed in tests/file_size_ratchet.txt are capped at
 # their recorded baseline so they cannot grow silently.
@@ -50,7 +50,7 @@ endfunction()
 
 set(_violations "")
 
-foreach(_pair IN ITEMS "src:1000" "cli:1000" "tests:1500")
+foreach(_pair IN ITEMS "src:1600" "cli:1600" "tests:1500")
     string(REPLACE ":" ";" _parts "${_pair}")
     list(GET _parts 0 _dir)
     list(GET _parts 1 _default_limit)

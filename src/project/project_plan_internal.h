@@ -227,21 +227,12 @@ nmo_status_t project_plan_clone_animation_morph_keys(
     const nmo_objanim_morph_key_t *src_morph_keys,
     size_t morph_key_count,
     nmo_objanim_morph_key_t **out_morph_keys);
-void project_plan_free_script_steps(
-    project_script_step_record_t *steps,
-    size_t step_count);
 project_object_record_t *project_plan_find_object(
     nmo_project_plan_t *plan,
     uint32_t object_handle);
 bool project_plan_has_object_handle(
     const nmo_project_plan_t *plan,
     uint32_t object_handle);
-project_script_record_t *project_plan_find_script(
-    nmo_project_plan_t *plan,
-    uint32_t script_handle);
-const project_script_record_t *project_plan_find_script_const(
-    const nmo_project_plan_t *plan,
-    uint32_t script_handle);
 
 /* Assets & materials (project_plan_assets.c) */
 void project_plan_free_material_specs(

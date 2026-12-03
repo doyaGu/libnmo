@@ -6,11 +6,9 @@
 set(NMO_PROJECT_SOURCES
     project_executor.c
     project_report.c
-    project_report_populate.c
     project_plan.c
     project_plan_assets.c
     project_plan_objects.c
-    project_plan_scripts.c
     scene_authoring.c
     asset_authoring.c
     script_authoring.c
@@ -19,7 +17,6 @@ set(NMO_PROJECT_SOURCES
     project_manifest_json_media.c
     project_manifest_json_objects.c
     project_validator.c
-    project_validator_checks.c
 )
 list(TRANSFORM NMO_PROJECT_SOURCES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
 

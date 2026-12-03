@@ -65,48 +65,4 @@ uint64_t nmo_interface_snapshot_pixel_hash(
     const void *pixels,
     size_t size);
 
-nmo_status_t nmo_interface_optional_seek_identifier(
-    nmo_chunk_t *chunk,
-    uint32_t id,
-    bool *found);
-
-nmo_status_t nmo_interface_parse_parameters(
-    nmo_chunk_t *chunk,
-    nmo_arena_t *arena,
-    uint32_t version,
-    nmo_interface_param_set_t *params);
-
-nmo_status_t nmo_interface_parse_graph_io(
-    nmo_chunk_t *chunk,
-    nmo_arena_t *arena,
-    nmo_interface_graph_io_t *out);
-
-nmo_status_t nmo_interface_parse_graph_io_section(
-    nmo_chunk_t *chunk,
-    nmo_arena_t *arena,
-    bool outputs,
-    nmo_interface_graph_io_t *out);
-
-nmo_status_t nmo_interface_parse_links(
-    nmo_chunk_t *chunk,
-    nmo_arena_t *arena,
-    nmo_interface_body_t *body,
-    bool split_type_and_highlight);
-
-nmo_status_t nmo_interface_parse_operations(
-    nmo_chunk_t *chunk,
-    nmo_arena_t *arena,
-    nmo_interface_body_t *body);
-
-nmo_status_t nmo_interface_parse_comments(
-    nmo_chunk_t *chunk,
-    nmo_arena_t *arena,
-    uint32_t version,
-    nmo_interface_body_t *body);
-
-nmo_status_t nmo_interface_parse_extra_data(
-    nmo_chunk_t *chunk,
-    nmo_arena_t *arena,
-    nmo_interface_extra_t *out);
-
 #endif /* NMO_INTERFACE_CHUNK_INTERNAL_H */

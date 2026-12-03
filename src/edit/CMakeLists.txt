@@ -16,7 +16,6 @@ set(NMO_EDIT_SOURCES
     edit_plan_json.c
     edit_plan_json_codecs.c
     edit_plan_json_meta.c
-    edit_plan_json_write.c
     edit_plan_op.c
     edit_plan_report.c
     edit_plan_report_impacts.c

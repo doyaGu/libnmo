@@ -298,14 +298,12 @@ set(NMO_FORMAT_SOURCES
     src/format/chunk_deserialize.c
     src/format/chunk_stream.c
     src/format/chunk_primitives.c
-    src/format/chunk_buffers.c
     src/format/chunk_arrays.c
     src/format/chunk_subchunks.c
     src/format/chunk_compression.c
     src/format/chunk_remap.c
     src/format/chunk_residue.c
     src/format/chunk_bitmap.c
-    src/format/chunk_bitmap_read.c
     src/format/chunk_pool.c
     src/format/manager_registry.c
     src/format/nmo_id_remap.c
@@ -314,7 +312,6 @@ set(NMO_FORMAT_SOURCES
     src/format/nmo_plane_codec.c
     src/format/nmo_stb_adapter.c
     src/format/interface_chunk.c
-    src/format/interface_chunk_sections.c
     src/format/interface_chunk_write.c
     src/format/interface_copy.c
     src/format/interface_edit.c
@@ -402,12 +399,9 @@ set(NMO_TYPE_SOURCES
     src/type/type_runtime.c
     src/type/plugin_support.c
     src/type/operation_registry.c
-    src/type/operation_registry_lookup.c
     src/type/type_parser.c
     src/type/type_registry_enum.c
-    src/type/type_registry_enum_values.c
     src/type/type_registry_struct.c
-    src/type/type_registry_struct_builder.c
     src/type/type_registry_struct_values.c
     src/type/type_string.c
     src/type/type_keyboard.c
@@ -512,11 +506,9 @@ set(NMO_BEHAVIOR_SOURCES
     src/behavior/behavior_query.c
     src/behavior/behavior_view.c
     src/behavior/script_edit_graph.c
-    src/behavior/script_edit_graph_query.c
     src/behavior/script_index.c
     src/behavior/script_model.c
     src/behavior/script_model_path.c
-    src/behavior/script_model_query.c
     src/behavior/script_trace_view.c
     src/behavior/script_walker.c
     src/behavior/param_value.c
