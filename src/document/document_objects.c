@@ -5,17 +5,31 @@
 
 #include "document/nmo_document_objects.h"
 #include "document_internal.h"
+#include "../export/export_json_util_internal.h"
 #include "format/nmo_object.h"
+#include "object/builtin/nmo_mesh_schemas.h"
+#include "object/nmo_class_ids.h"
 #include "object/nmo_context.h"
 #include "object/nmo_object_edit.h"
 #include "object/nmo_object_repository.h"
 #include "object/nmo_object_summary.h"
+#include "object/nmo_ref.h"
 #include "document/nmo_document_edit.h"
 #include "type/nmo_type_query.h"
 #include "yyjson.h"
 
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
+
+_Static_assert(sizeof(nmo_vertex_t) == 8u * sizeof(float),
+               "nmo_vertex_t must pack 8 contiguous floats (pos3, normal3, uv2)");
+_Static_assert(offsetof(nmo_vertex_t, position) == 0u,
+               "nmo_vertex_t.position must start at offset 0");
+_Static_assert(offsetof(nmo_vertex_t, normal) == 3u * sizeof(float),
+               "nmo_vertex_t.normal must follow position");
+_Static_assert(offsetof(nmo_vertex_t, uv) == 6u * sizeof(float),
+               "nmo_vertex_t.uv must follow normal");
 
 static nmo_object_t *document_object(const nmo_document_t *document, nmo_object_id_t id)
 {
@@ -101,8 +115,14 @@ nmo_status_t nmo_document_object_json(
     const char *name = nmo_object_get_name(object);
     yyjson_mut_obj_add_uint(doc, root, "id", id);
     yyjson_mut_obj_add_uint(doc, root, "class_id", class_id);
-    if (class_name != NULL) yyjson_mut_obj_add_strcpy(doc, root, "class_name", class_name);
-    if (name != NULL) yyjson_mut_obj_add_strcpy(doc, root, "name", name);
+    if (class_name != NULL && !nmo_json_add_str_safe(doc, root, "class_name", class_name)) {
+        yyjson_mut_doc_free(doc);
+        return NMO_ERR_NOMEM;
+    }
+    if (name != NULL && !nmo_json_add_str_safe(doc, root, "name", name)) {
+        yyjson_mut_doc_free(doc);
+        return NMO_ERR_NOMEM;
+    }
 
     /* The fields as the object export writes them */
     nmo_summary_config_t config = nmo_summary_config_default();
@@ -125,11 +145,96 @@ nmo_status_t nmo_document_object_json(
     yyjson_mut_obj_add_val(doc, root, "fields", fields != NULL ? fields : yyjson_mut_arr(doc));
 
     size_t size = 0;
-    char *json = yyjson_mut_write(doc, 0, &size);
+    char *json = yyjson_mut_write(doc, YYJSON_WRITE_ALLOW_INVALID_UNICODE, &size);
     yyjson_mut_doc_free(doc);
     if (json == NULL) return NMO_ERR_NOMEM;
     *out_json = json;
     if (out_size != NULL) *out_size = size;
+    return NMO_OK;
+}
+
+static nmo_status_t document_mesh_state(
+    const nmo_document_t *document,
+    nmo_object_id_t id,
+    const nmo_mesh_state_t **out_state)
+{
+    *out_state = NULL;
+    if (document == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    nmo_object_t *object = document_object(document, id);
+    if (object == NULL) return NMO_ERR_NOT_FOUND;
+    const nmo_class_id_t class_id = nmo_object_get_class_id(object);
+    if (class_id != NMO_CID_MESH &&
+        !nmo_document_class_is_derived(document, class_id, NMO_CID_MESH)) {
+        return NMO_ERR_INVALID_STATE;
+    }
+    const nmo_mesh_state_t *state = (const nmo_mesh_state_t *)nmo_object_get_state(object);
+    if (state == NULL) return NMO_ERR_INVALID_STATE;
+    *out_state = state;
+    return NMO_OK;
+}
+
+nmo_status_t nmo_document_mesh_view(
+    const nmo_document_t *document,
+    nmo_object_id_t id,
+    nmo_document_mesh_view_t *out_view)
+{
+    if (out_view != NULL) memset(out_view, 0, sizeof(*out_view));
+    if (document == NULL || out_view == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    const nmo_mesh_state_t *state = NULL;
+    nmo_status_t status = document_mesh_state(document, id, &state);
+    if (status != NMO_OK) return status;
+
+    out_view->flags = state->flags;
+    out_view->vertex_count = state->vertices != NULL ? state->vertex_count : 0u;
+    out_view->face_count = state->face_vertex_indices != NULL ? state->face_count : 0u;
+    out_view->material_group_count =
+        state->material_groups != NULL ? state->material_group_count : 0u;
+    out_view->vertices =
+        out_view->vertex_count > 0u ? (const float *)(const void *)state->vertices : NULL;
+    out_view->face_indices =
+        out_view->face_count > 0u ? state->face_vertex_indices : NULL;
+    return NMO_OK;
+}
+
+nmo_status_t nmo_document_mesh_face_materials(
+    const nmo_document_t *document,
+    nmo_object_id_t id,
+    uint32_t *out_material_groups,
+    size_t count)
+{
+    if (document == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    const nmo_mesh_state_t *state = NULL;
+    nmo_status_t status = document_mesh_state(document, id, &state);
+    if (status != NMO_OK) return status;
+
+    const size_t face_count = state->face_vertex_indices != NULL ? state->face_count : 0u;
+    if (face_count == 0u) return NMO_OK;
+    if (out_material_groups == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    if (count < face_count) return NMO_ERR_BUFFER_OVERRUN;
+    for (size_t i = 0; i < face_count; ++i) {
+        out_material_groups[i] = state->faces != NULL ? state->faces[i].material_group_idx : 0u;
+    }
+    return NMO_OK;
+}
+
+nmo_status_t nmo_document_mesh_materials(
+    const nmo_document_t *document,
+    nmo_object_id_t id,
+    nmo_object_id_t *out_material_ids,
+    size_t count)
+{
+    if (document == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    const nmo_mesh_state_t *state = NULL;
+    nmo_status_t status = document_mesh_state(document, id, &state);
+    if (status != NMO_OK) return status;
+
+    const size_t mat_count = state->material_groups != NULL ? state->material_group_count : 0u;
+    if (mat_count == 0u) return NMO_OK;
+    if (out_material_ids == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    if (count < mat_count) return NMO_ERR_BUFFER_OVERRUN;
+    for (size_t i = 0; i < mat_count; ++i) {
+        out_material_ids[i] = nmo_ref_runtime_id(&state->material_groups[i].material);
+    }
     return NMO_OK;
 }
 

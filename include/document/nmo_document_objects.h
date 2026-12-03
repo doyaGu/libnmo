@@ -80,6 +80,54 @@ NMO_API nmo_status_t nmo_document_import_json(
 /** @brief Free text from nmo_document_object_json(). */
 NMO_API void nmo_document_free_json(char *json);
 
+/**
+ * @brief Borrowed read-only binary geometry view of a CKMesh object.
+ *
+ * Pointers remain valid while the document is alive and the mesh is unmodified.
+ * Each vertex packs 8 contiguous floats: position (x,y,z), normal (x,y,z), uv (u,v).
+ */
+typedef struct nmo_document_mesh_view {
+    uint32_t flags;
+    uint32_t vertex_count;
+    uint32_t face_count;
+    uint32_t material_group_count;
+    const float *vertices;          /**< vertex_count * 8 floats, or NULL when vertex_count == 0 */
+    const uint16_t *face_indices;   /**< face_count * 3 uint16_t indices, or NULL when face_count == 0 */
+} nmo_document_mesh_view_t;
+
+/**
+ * @brief Inspect a CKMesh object's vertex/index arrays without JSON serialization.
+ *
+ * Returns NMO_ERR_NOT_FOUND when id is absent, and NMO_ERR_INVALID_STATE when
+ * the object is not a CKMesh or has no loaded state.
+ */
+NMO_API nmo_status_t nmo_document_mesh_view(
+    const nmo_document_t *document,
+    nmo_object_id_t id,
+    nmo_document_mesh_view_t *out_view);
+
+/**
+ * @brief Copy each face's material-group index (0 when faces have no group array).
+ *
+ * Requires `count >= face_count` (returns NMO_ERR_BUFFER_OVERRUN if too small).
+ */
+NMO_API nmo_status_t nmo_document_mesh_face_materials(
+    const nmo_document_t *document,
+    nmo_object_id_t id,
+    uint32_t *out_material_groups,
+    size_t count);
+
+/**
+ * @brief Copy each material group's runtime CKMaterial object ID (0 for none).
+ *
+ * Requires `count >= material_group_count` (returns NMO_ERR_BUFFER_OVERRUN if too small).
+ */
+NMO_API nmo_status_t nmo_document_mesh_materials(
+    const nmo_document_t *document,
+    nmo_object_id_t id,
+    nmo_object_id_t *out_material_ids,
+    size_t count);
+
 #ifdef __cplusplus
 }
 #endif
