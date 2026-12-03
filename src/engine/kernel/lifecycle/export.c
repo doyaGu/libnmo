@@ -466,19 +466,6 @@ static nmo_status_t build_module_remaps(
     return NMO_OK;
 }
 
-static bool owner_list_contains(
-    const int32_t *owners,
-    size_t count,
-    int32_t target)
-{
-    for (size_t i = 0u; i < count; ++i) {
-        if (owners[i] == target) {
-            return true;
-        }
-    }
-    return false;
-}
-
 static bool included_name_seen(const char *const *names, size_t count, const char *name)
 {
     for (size_t i = 0u; i < count; ++i) {
@@ -499,12 +486,10 @@ static nmo_status_t merge_module_file_states(
         return NMO_OK;
     }
 
-    int32_t *seen_owners = (int32_t *)eng_storage_calloc(
-        engine->host_allocator, engine->modules.count, sizeof(*seen_owners));
-    if (seen_owners == NULL) {
+    eng_export_module_iter_t mod_it;
+    if (!eng_export_module_iter_init(engine, &mod_it)) {
         return NMO_ERR_NOMEM;
     }
-    size_t seen_owner_count = 0u;
 
     const char **seen_names = NULL;
     size_t seen_name_count = 0u;
@@ -513,16 +498,9 @@ static nmo_status_t merge_module_file_states(
     size_t owner_capacity = 0u;
     nmo_status_t status = NMO_OK;
 
-    for (size_t m = 0u; m < engine->modules.count && status == NMO_OK; ++m) {
-        const eng_module_t *mod = &NMO_ARRAY_DATA(eng_module_t, &engine->modules)[m];
-        if ((mod->flags & ENG_MODULE_WORLD) != 0u || mod->document == NULL) {
-            continue;
-        }
-        int32_t mod_owner = mod->owner >= 0 ? mod->owner : (int32_t)m;
-        if (owner_list_contains(seen_owners, seen_owner_count, mod_owner)) {
-            continue;
-        }
-        seen_owners[seen_owner_count++] = mod_owner;
+    for (const eng_module_t *mod;
+         status == NMO_OK && (mod = eng_export_module_iter_next(&mod_it)) != NULL;) {
+        const size_t m = mod_it.index - 1u;
 
         const nmo_document_t *doc = mod->document;
         const nmo_file_state_t *fstate = nmo_document_get_file_state(doc);
@@ -631,7 +609,7 @@ static nmo_status_t merge_module_file_states(
 
     eng_storage_free(engine->host_allocator, owner_buf);
     eng_storage_free(engine->host_allocator, (void *)seen_names);
-    eng_storage_free(engine->host_allocator, seen_owners);
+    eng_export_module_iter_dispose(&mod_it);
     return status;
 }
 
@@ -700,6 +678,21 @@ static nmo_status_t proj_add_synthetic_object(
     *out_doc_id = doc_id;
     *out_state = state;
     return NMO_OK;
+}
+
+static void *proj_find_exported_state(
+    void *user,
+    nmo_object_id_t doc_id,
+    nmo_class_id_t *out_class_id)
+{
+    if (out_class_id != NULL) {
+        *out_class_id = 0u;
+    }
+    if (user == NULL || doc_id == NMO_OBJECT_ID_NONE) {
+        return NULL;
+    }
+    export_proj_ctx_t *pctx = (export_proj_ctx_t *)user;
+    return nmo_document_builder_find_object_state(pctx->builder, doc_id, out_class_id);
 }
 
 static nmo_status_t export_stage_capture(const nmo_engine_t *engine, void *user)
@@ -881,6 +874,7 @@ static nmo_status_t export_stage_capture(const nmo_engine_t *engine, void *user)
             .arena = nmo_document_builder_get_arena(session->builder),
             .map_id = proj_map_id,
             .add_synthetic_object = proj_add_synthetic_object,
+            .find_exported_state = proj_find_exported_state,
             .user = &proj_ctx,
         };
         for (size_t i = 0u; i < count; ++i) {

@@ -74,6 +74,49 @@ static bool attribute_value_init(nmo_engine_t *engine, const eng_module_t *modul
     return size == 0 || eng_param_value(engine, value)->data != NULL;
 }
 
+static bool attribute_populate_struct_fields(
+    nmo_engine_t *engine,
+    const nmo_parameter_state_t *state,
+    eng_attribute_t *attribute)
+{
+    if (state == NULL || state->mode != CKPARAM_MODE_SUBCHUNK || state->subchunk == NULL) {
+        return true;
+    }
+    nmo_arena_t *scratch = nmo_arena_create(engine->host_allocator, 4096u);
+    if (scratch == NULL) {
+        return false;
+    }
+    nmo_parameter_struct_member_t *members = NULL;
+    size_t count = 0u;
+    nmo_status_t st = nmo_parameter_read_struct(state, scratch, &members, &count);
+    if (st == NMO_OK && count > 0u) {
+        bool all_scalar = true;
+        for (size_t i = 0u; i < count; ++i) {
+            if (members[i].mode != CKPARAM_MODE_BUFFER ||
+                members[i].buffer_data == NULL ||
+                members[i].buffer_size != sizeof(int32_t)) {
+                all_scalar = false;
+                break;
+            }
+        }
+        if (all_scalar) {
+            int32_t *fields = (int32_t *)eng_storage_calloc(
+                engine->world_allocator, count, sizeof(*fields));
+            if (fields == NULL) {
+                nmo_arena_destroy(scratch);
+                return false;
+            }
+            for (size_t i = 0u; i < count; ++i) {
+                memcpy(&fields[i], members[i].buffer_data, sizeof(fields[i]));
+            }
+            attribute->fields = fields;
+            attribute->field_count = (uint32_t)count;
+        }
+    }
+    nmo_arena_destroy(scratch);
+    return st != NMO_ERR_NOMEM;
+}
+
 static nmo_status_t attribute_add(nmo_engine_t *engine, const eng_module_t *module,
                                   nmo_object_id_t object, int32_t type, nmo_guid_t value_type,
                                   const nmo_parameter_state_t *state, nmo_object_id_t parameter)
@@ -98,6 +141,13 @@ static nmo_status_t attribute_add(nmo_engine_t *engine, const eng_module_t *modu
     attribute->has_value = parameter != 0 || !nmo_guid_is_null(value_type);
     if (parameter == 0 && attribute->has_value &&
         !attribute_value_init(engine, module, &attribute->value, value_type, state)) {
+        holder->items.count--;
+        return NMO_ERR_NOMEM;
+    }
+    if (attribute->has_value && !attribute_populate_struct_fields(engine, state, attribute)) {
+        if (parameter == 0) {
+            eng_param_release_data(engine, &attribute->value);
+        }
         holder->items.count--;
         return NMO_ERR_NOMEM;
     }

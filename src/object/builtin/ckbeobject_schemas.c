@@ -1328,6 +1328,19 @@ NMO_DEFINE_OBJECT_REGISTRATION_RUNTIME_FIELDS(
     &nmo_beobject_vtable,
     nmo_beobject_fields)
 
+void nmo_beobject_promote_for_modern_save(nmo_beobject_state_t *state)
+{
+    if (state == NULL) {
+        return;
+    }
+    state->scripts_use_legacy_identifier = 0u;
+    if (state->has_data_section && state->data_is_legacy) {
+        state->data_is_legacy = 0u;
+        state->data_flags = CK_DATAS_VERSION_FLAG;
+        memset(state->legacy_data_words, 0, sizeof(state->legacy_data_words));
+    }
+}
+
 void nmo_beobject_set_priority(
     nmo_beobject_state_t *state,
     int32_t priority)
@@ -1335,14 +1348,10 @@ void nmo_beobject_set_priority(
     if (state == NULL) {
         return;
     }
+    nmo_beobject_promote_for_modern_save(state);
     state->priority = priority;
-    if (priority != 0 && state->has_data_section && !state->data_is_legacy) {
+    if (priority != 0 && state->has_data_section) {
         state->data_flags |= CK_DATAS_VERSION_FLAG;
     }
 }
-
-
-
-
-
 

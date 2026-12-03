@@ -162,6 +162,9 @@ NMO_API nmo_status_t nmo_runtime_map_refs(
     void *instance,
     nmo_object_id_map_fn map,
     void *user);
+void nmo_runtime_clear_chunk_file_contexts(
+    const nmo_type_descriptor_t *type,
+    void *instance);
 NMO_API nmo_status_t nmo_runtime_remap_all_refs(
     nmo_object_repository_t *repo,
     const nmo_type_runtime_t *type_rt,

@@ -625,6 +625,7 @@ nmo_status_t nmo_document_builder_add_object_copy(
         nmo_object_destroy(obj);
         return st;
     }
+    nmo_runtime_clear_chunk_file_contexts(type, obj->state);
 
     void *state_ptr = obj->state;
     st = nmo_object_repository_add(doc->repository, &obj);
@@ -687,6 +688,29 @@ nmo_status_t nmo_document_builder_add_object_chunk(
         builder->opaque_object_chunks++;
     }
     return NMO_OK;
+}
+
+void *nmo_document_builder_find_object_state(
+    nmo_document_builder_t *builder,
+    nmo_object_id_t id,
+    nmo_class_id_t *out_class_id)
+{
+    if (out_class_id != NULL) {
+        *out_class_id = 0u;
+    }
+    if (builder == NULL || builder->finished || builder->document == NULL ||
+        builder->document->repository == NULL || id == NMO_OBJECT_ID_NONE) {
+        return NULL;
+    }
+    nmo_object_t *obj = nmo_object_repository_find_by_id(
+        builder->document->repository, id);
+    if (obj == NULL) {
+        return NULL;
+    }
+    if (out_class_id != NULL) {
+        *out_class_id = nmo_object_get_class_id(obj);
+    }
+    return nmo_object_get_state(obj);
 }
 
 nmo_status_t nmo_document_builder_finish(

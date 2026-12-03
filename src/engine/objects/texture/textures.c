@@ -376,7 +376,16 @@ eng_surface_t *eng_texture_surface(nmo_engine_t *engine, eng_texture_t *texture,
         eng_storage_free(engine->world_allocator, rgba);
         return NULL;
     }
-    *surface = (eng_surface_t){w, h, rgba};
+    *surface = (eng_surface_t){w, h, rgba, false};
+    return surface;
+}
+
+eng_surface_t *eng_texture_surface_mut(nmo_engine_t *engine, eng_texture_t *texture, int32_t slot)
+{
+    eng_surface_t *surface = eng_texture_surface(engine, texture, slot);
+    if (surface != NULL) {
+        surface->dirty = true;
+    }
     return surface;
 }
 
@@ -414,7 +423,7 @@ bool eng_texture_create(nmo_engine_t *engine, eng_texture_t *texture, int32_t wi
         rgba[i * 4 + 3] = 0xFF; /* opaque black */
     }
     eng_storage_free(engine->world_allocator, surface->rgba);
-    *surface = (eng_surface_t){width, height, rgba};
+    *surface = (eng_surface_t){width, height, rgba, true};
     if ((size_t)slot < texture->files.count) {
         eng_storage_free(engine->world_allocator, NMO_ARRAY_DATA(char *, &texture->files)[slot]); /* no file any more */
         NMO_ARRAY_DATA(char *, &texture->files)[slot] = NULL;
@@ -433,6 +442,7 @@ bool eng_texture_create(nmo_engine_t *engine, eng_texture_t *texture, int32_t wi
         }
         texture->levels.count = 0;
         texture->user_levels = false;
+        texture->levels_cleared = true;
     }
     eng_texture_changed(engine, texture->id);
     return true;
@@ -471,10 +481,11 @@ bool eng_texture_use_user_levels(nmo_engine_t *engine, eng_texture_t *texture)
         } else {
             w = w > 1 ? w >> 1 : 1;
             h = h > 1 ? h >> 1 : 1;
-            *level = (eng_surface_t){w, h, eng_storage_calloc(engine->world_allocator, (size_t)w * (size_t)h, 4u)};
+            *level = (eng_surface_t){w, h, eng_storage_calloc(engine->world_allocator, (size_t)w * (size_t)h, 4u), false};
         }
     }
     texture->user_levels = true;
+    texture->levels_cleared = false;
     eng_texture_changed(engine, texture->id);
     return true;
 }
@@ -665,7 +676,7 @@ bool eng_texture_resize(nmo_engine_t *engine, eng_texture_t *texture, int32_t wi
                 return false;
             }
         }
-        *surface = (eng_surface_t){width, height, rgba};
+        *surface = (eng_surface_t){width, height, rgba, true};
     }
     eng_texture_changed(engine, texture->id);
     return true;

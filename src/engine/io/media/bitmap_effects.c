@@ -23,11 +23,15 @@ static int32_t clamp_byte(int32_t v)
     return v < 0 ? 0 : v > 255 ? 255 : v;
 }
 
-/* A texture's image to write, its slot `slot` (-1 the current one); NULL for none */
-static eng_surface_t *texture_surface(nmo_engine_t *engine, nmo_object_id_t id, int32_t slot)
+/* A texture's image, its slot `slot` (-1 the current one); NULL for none. */
+static eng_surface_t *texture_surface(nmo_engine_t *engine, nmo_object_id_t id, int32_t slot,
+                                      bool writable)
 {
     eng_texture_t *texture = id != 0 ? eng_texture(engine, id) : NULL;
-    eng_surface_t *surface = texture != NULL ? eng_texture_surface(engine, texture, slot) : NULL;
+    eng_surface_t *surface = texture != NULL
+        ? (writable ? eng_texture_surface_mut(engine, texture, slot)
+                    : eng_texture_surface(engine, texture, slot))
+        : NULL;
     return surface != NULL && surface->rgba != NULL && surface->width > 0 && surface->height > 0 ? surface : NULL;
 }
 
@@ -40,7 +44,7 @@ void nmo_engine_bitmap_filter(nmo_engine_t *engine, nmo_object_id_t target,
         }
         scale = scale == 0 ? 1 : scale;
     }
-    eng_surface_t *surface = texture_surface(engine, target, -1);
+    eng_surface_t *surface = texture_surface(engine, target, -1, true);
     if (surface == NULL) {
         return;
     }
@@ -81,9 +85,9 @@ void nmo_engine_bitmap_filter(nmo_engine_t *engine, nmo_object_id_t target,
 void nmo_engine_bitmap_blend(nmo_engine_t *engine, nmo_object_id_t target,
     nmo_object_id_t first, nmo_object_id_t second, float factor)
 {
-    eng_surface_t *out = texture_surface(engine, target, -1);
-    eng_surface_t *one = first != 0 && second != 0 ? texture_surface(engine, first, -1) : NULL;
-    eng_surface_t *two = one != NULL ? texture_surface(engine, second, -1) : NULL;
+    eng_surface_t *out = texture_surface(engine, target, -1, true);
+    eng_surface_t *one = first != 0 && second != 0 ? texture_surface(engine, first, -1, false) : NULL;
+    eng_surface_t *two = one != NULL ? texture_surface(engine, second, -1, false) : NULL;
     if (out == NULL || two == NULL) {
         return;
     }
@@ -107,7 +111,7 @@ void nmo_engine_bitmap_combine_color(nmo_engine_t *engine, nmo_object_id_t targe
     nmo_object_id_t color, const float filter[4])
 {
     if (engine == NULL || filter == NULL) return;
-    eng_surface_t *out = texture_surface(engine, target, -1);
+    eng_surface_t *out = texture_surface(engine, target, -1, true);
     eng_texture_t *color_texture = color != 0 ? eng_texture(engine, color) : NULL;
     eng_surface_t *in = color_texture != NULL ? eng_texture_surface(engine, color_texture, -1) : NULL;
     if (out != NULL && in != NULL && in->rgba != NULL && in->width == out->width && in->height == out->height) {
@@ -131,8 +135,8 @@ void nmo_engine_bitmap_apply_alpha(nmo_engine_t *engine, nmo_object_id_t target,
     nmo_object_id_t alpha)
 {
     if (engine == NULL) return;
-    eng_surface_t *out = texture_surface(engine, target, -1);
-    eng_surface_t *mask = alpha != 0 ? texture_surface(engine, alpha, -1) : NULL;
+    eng_surface_t *out = texture_surface(engine, target, -1, true);
+    eng_surface_t *mask = alpha != 0 ? texture_surface(engine, alpha, -1, false) : NULL;
     if (out != NULL && mask != NULL && mask->width == out->width && mask->height == out->height) {
         size_t count = (size_t)out->width * (size_t)out->height;
         for (size_t i = 0; i < count; i++) {
@@ -174,6 +178,7 @@ void nmo_engine_bitmap_ripple(nmo_engine_t *engine, nmo_object_id_t target,
         now->height != older->height || now->width < 2 || now->height < 2) {
         return;
     }
+    older->dirty = true;
     const nmo_color_t border_rgba = {border_color[0], border_color[1], border_color[2], border_color[3]};
     uint32_t argb = nmo_color_to_argb32_fixed(&border_rgba);
     const int32_t border[4] = {(int32_t)((argb >> 16) & 0xFFu), (int32_t)((argb >> 8) & 0xFFu),

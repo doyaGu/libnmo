@@ -114,12 +114,13 @@ void eng_free_indexes(nmo_engine_t *engine, uint32_t first)
 
 /* CKCollectionSaver: identifier 0x50, then an XObjectArray object sequence. */
 bool eng_collection_state_bytes(nmo_allocator_t *storage, const eng_module_t *module, const nmo_parameter_state_t *state,
-                                  bool saved_ids, uint8_t **out_data, uint32_t *out_size)
+                                  bool saved_ids, bool world_state, uint8_t **out_data, uint32_t *out_size)
 {
     nmo_arena_t *arena = NULL;
     nmo_object_id_t *ids = NULL;
     size_t count = 0;
     bool file_ids = false;
+    bool already_mapped = false;
     if (state->mode == CKPARAM_MODE_SUBCHUNK && state->subchunk != NULL) {
         nmo_allocator_t *arena_allocator =
             storage != NULL ? storage : (module != NULL ? module->engine->host_allocator : NULL);
@@ -127,9 +128,12 @@ bool eng_collection_state_bytes(nmo_allocator_t *storage, const eng_module_t *mo
         nmo_chunk_t *chunk = arena != NULL ? nmo_chunk_clone(state->subchunk, arena) : NULL;
         if (chunk == NULL || nmo_chunk_start_read(chunk) != NMO_OK) goto failed;
         /* A custom non-file payload retains the IDs of the file that stored
-           the enclosing initial value, just like a non-file object local. */
+           the enclosing initial value, just like a non-file object local.
+           A subchunk already copied into engine->world via nmo_object_state_copy
+           already holds mapped engine IDs. */
+        already_mapped = world_state && !saved_ids;
         file_ids = saved_ids && (chunk->chunk_options & NMO_CHUNK_OPTION_FILE) == 0;
-        nmo_status_t status = nmo_chunk_seek_identifier(chunk, 0x50);
+        nmo_status_t status = nmo_chunk_seek_identifier(chunk, CK_PARAM_OBJARRAY_ID);
         if (status == NMO_OK) status = nmo_chunk_read_object_id_array(chunk, &ids, &count, arena);
         if (status != NMO_OK && status != NMO_ERR_NOT_FOUND) goto failed;
     } else if (state->mode == CKPARAM_MODE_BUFFER) {
@@ -144,7 +148,9 @@ bool eng_collection_state_bytes(nmo_allocator_t *storage, const eng_module_t *mo
         nmo_object_id_t local;
         if (ids != NULL) local = ids[i];
         else memcpy(&local, (const uint8_t *)state->buffer_data.data + offset, sizeof(local));
-        nmo_object_id_t id = file_ids ? eng_module_file_object(module, local) : eng_module_id(module, local);
+        nmo_object_id_t id = already_mapped
+            ? local
+            : (file_ids ? eng_module_file_object(module, local) : eng_module_id(module, local));
         memcpy(bytes + offset, &id, sizeof(id));
     }
     nmo_arena_destroy(arena);
@@ -161,7 +167,9 @@ bool eng_parameter_state_bytes(nmo_allocator_t *storage, const eng_module_t *mod
                                const nmo_parameter_state_t *state, size_t fallback_size,
                                uint8_t **out_data, uint32_t *out_size)
 {
-    if (nmo_guid_equals(state->type_guid,CKPGUID_OBJECTARRAY)) return eng_collection_state_bytes(storage, module, state, false, out_data, out_size);
+    if (nmo_guid_equals(state->type_guid, CKPGUID_OBJECTARRAY)) {
+        return eng_collection_state_bytes(storage, module, state, false, holder != 0u, out_data, out_size);
+    }
     const void *source = NULL;
     size_t size = fallback_size;
     uint32_t value = 0;

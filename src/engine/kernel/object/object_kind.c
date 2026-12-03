@@ -328,14 +328,30 @@ nmo_status_t eng_object_kinds_export(const nmo_engine_t *engine, nmo_object_id_t
     if (engine == NULL || class_id == 0u || exported_state == NULL || ctx == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
+    const uint64_t *bits = NULL;
+    uint32_t words = 0u;
+    if (class_id < engine->object_kind_class_cap &&
+        engine->object_kind_cached != NULL &&
+        engine->object_kind_cached[class_id] != 0u &&
+        engine->object_kind_bits != NULL &&
+        engine->object_kind_words > 0u) {
+        bits = engine->object_kind_bits + (size_t)class_id * engine->object_kind_words;
+        words = engine->object_kind_words;
+    }
     for (size_t i = 0; i < engine->object_kinds.count; i++) {
         const eng_object_kind_t *kind =
             NMO_ARRAY_DATA(const eng_object_kind_t *, &engine->object_kinds)[i];
         if (kind->export_state == NULL) {
             continue;
         }
-        bool matches = (class_id == kind->class_id) ||
-            nmo_type_registry_is_class_derived_from(engine->types, class_id, kind->class_id);
+        bool matches;
+        if (bits != NULL) {
+            uint32_t w = (uint32_t)(i / 64u);
+            matches = w < words && ((bits[w] >> (i % 64u)) & 1ull) != 0ull;
+        } else {
+            matches = (class_id == kind->class_id) ||
+                nmo_type_registry_is_class_derived_from(engine->types, class_id, kind->class_id);
+        }
         if (!matches) {
             continue;
         }

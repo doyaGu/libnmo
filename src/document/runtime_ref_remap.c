@@ -1,20 +1,27 @@
 #include "nmo_runtime_kernel.h"
 
+#include "format/nmo_chunk_api.h"
 #include "format/nmo_id_remap.h"
 #include "format/nmo_interface_chunk.h"
 #include "format/nmo_object.h"
 #include "object/nmo_object_repository.h"
 #include "object/nmo_class_ids.h"
 #include "../object/mutable_refs_internal.h"
+#include "object/builtin/nmo_animation_schemas.h"
 #include "object/builtin/nmo_behavior_schemas.h"
 #include "object/builtin/nmo_beobject_schemas.h"
+#include "object/builtin/nmo_character_schemas.h"
 #include "object/builtin/nmo_dataarray_schemas.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/builtin/nmo_grid_schemas.h"
+#include "object/builtin/nmo_interfaceobjectmanager_schemas.h"
+#include "object/builtin/nmo_level_schemas.h"
 #include "object/builtin/nmo_mesh_schemas.h"
 #include "object/builtin/nmo_parameter_schemas.h"
 #include "object/builtin/nmo_parameterin_schemas.h"
+#include "object/builtin/nmo_parameteroperation_schemas.h"
 #include "object/builtin/nmo_place_schemas.h"
+#include "object/builtin/nmo_scene_schemas.h"
 #include "type/nmo_object_guids.h"
 #include "type/nmo_param_guids.h"
 #include "type/nmo_reflection.h"
@@ -439,6 +446,20 @@ static nmo_status_t runtime_remap_dataarray_refs(
 
 /* ---- Public API ---------------------------------------------------------------------------------------------------- */
 
+/* Map a single ID for nmo_parameter_remap_subchunk via runtime_id_map_t. */
+static nmo_object_id_t runtime_remap_subchunk_id(void *user, nmo_object_id_t id)
+{
+    const runtime_id_map_t *remap = (const runtime_id_map_t *)user;
+    if (remap == NULL || id == NMO_OBJECT_ID_NONE) {
+        return id;
+    }
+    if (remap->map != NULL) {
+        return remap->map(remap->user, id);
+    }
+    nmo_object_id_t mapped = NMO_OBJECT_ID_NONE;
+    return runtime_lookup_mapping(remap, id, &mapped) ? mapped : id;
+}
+
 /* Every reference of the instance, its whole type hierarchy, through `remap` */
 static nmo_status_t runtime_remap_refs(
     const nmo_type_descriptor_t *type,
@@ -513,6 +534,14 @@ static nmo_status_t runtime_remap_refs(
             NMO_RETURN_IF_ERROR(runtime_remap_dataarray_refs(
                 (nmo_dataarray_state_t *)current_instance, remap));
         }
+        if (nmo_guid_equals(current->guid, CKPGUID_PARAMETER)) {
+            nmo_parameter_state_t *param = (nmo_parameter_state_t *)current_instance;
+            if (param->mode == CKPARAM_MODE_SUBCHUNK && param->subchunk != NULL) {
+                NMO_RETURN_IF_ERROR(nmo_parameter_remap_subchunk(
+                    param, param->subchunk->arena,
+                    runtime_remap_subchunk_id, (void *)remap));
+            }
+        }
 
     }
 
@@ -552,6 +581,124 @@ nmo_status_t nmo_runtime_map_refs(
     }
     const runtime_id_map_t function = {.map = map, .user = user};
     return runtime_remap_refs(type, instance, &function);
+}
+
+static void clear_behavior_ref_array_chunks(const nmo_array_t *arr)
+{
+    if (arr == NULL || arr->data == NULL) return;
+    const nmo_behavior_ref_t *items = (const nmo_behavior_ref_t *)arr->data;
+    for (size_t i = 0u; i < arr->count; ++i) {
+        nmo_chunk_clear_file_context_recursive(items[i].chunk);
+    }
+}
+
+void nmo_runtime_clear_chunk_file_contexts(
+    const nmo_type_descriptor_t *type,
+    void *instance)
+{
+    if (type == NULL || instance == NULL) {
+        return;
+    }
+    const nmo_type_descriptor_ext_t *layout = type->ext;
+    const bool has_layout = layout != NULL && layout->hierarchy != NULL &&
+                            layout->hierarchy_depth > 0;
+    const size_t level_count = has_layout ? layout->hierarchy_depth : 1u;
+
+    for (size_t level = level_count; level > 0; --level) {
+        const size_t index = level - 1u;
+        const nmo_type_descriptor_t *current =
+            has_layout ? layout->hierarchy[index] : type;
+        const uint32_t offset = has_layout && layout->state_offsets != NULL
+            ? layout->state_offsets[index]
+            : 0u;
+        void *cur = (uint8_t *)instance + offset;
+        if (current == NULL) continue;
+
+        if (nmo_guid_equals(current->guid, CKPGUID_PARAMETER)) {
+            nmo_chunk_clear_file_context_recursive(
+                ((nmo_parameter_state_t *)cur)->subchunk);
+        } else if (nmo_guid_equals(current->guid, CKPGUID_BEOBJECT)) {
+            const nmo_beobject_state_t *be = (const nmo_beobject_state_t *)cur;
+            if (be->attributes.data != NULL) {
+                const nmo_beobject_attribute_t *attrs =
+                    (const nmo_beobject_attribute_t *)be->attributes.data;
+                for (size_t i = 0u; i < be->attributes.count; ++i) {
+                    nmo_chunk_clear_file_context_recursive(attrs[i].chunk);
+                }
+            }
+            if (be->legacy_attributes.data != NULL) {
+                const nmo_beobject_legacy_attribute_t *lattrs =
+                    (const nmo_beobject_legacy_attribute_t *)be->legacy_attributes.data;
+                for (size_t i = 0u; i < be->legacy_attributes.count; ++i) {
+                    nmo_chunk_clear_file_context_recursive(lattrs[i].chunk);
+                }
+            }
+        } else if (nmo_guid_equals(current->guid, CKPGUID_BEHAVIOR)) {
+            const nmo_behavior_state_t *beh = (const nmo_behavior_state_t *)cur;
+            nmo_chunk_clear_file_context_recursive(beh->interface_chunk);
+            clear_behavior_ref_array_chunks(&beh->sub_behaviors);
+            clear_behavior_ref_array_chunks(&beh->sub_behavior_links);
+            clear_behavior_ref_array_chunks(&beh->operations);
+            clear_behavior_ref_array_chunks(&beh->in_parameters);
+            clear_behavior_ref_array_chunks(&beh->out_parameters);
+            clear_behavior_ref_array_chunks(&beh->local_parameters);
+            clear_behavior_ref_array_chunks(&beh->inputs);
+            clear_behavior_ref_array_chunks(&beh->outputs);
+        } else if (nmo_guid_equals(current->guid, CKPGUID_LEVEL)) {
+            nmo_chunk_clear_file_context_recursive(
+                ((const nmo_level_state_t *)cur)->level_scene_chunk);
+        } else if (nmo_guid_equals(current->guid, CKPGUID_SCENE)) {
+            const nmo_scene_state_t *sc = (const nmo_scene_state_t *)cur;
+            if (sc->object_descs.data != NULL) {
+                const nmo_scene_object_desc_t *descs =
+                    (const nmo_scene_object_desc_t *)sc->object_descs.data;
+                for (size_t i = 0u; i < sc->object_descs.count; ++i) {
+                    nmo_chunk_clear_file_context_recursive(descs[i].initial_value);
+                    nmo_chunk_clear_file_context_recursive(descs[i].reserved);
+                }
+            }
+        } else if (nmo_guid_equals(current->guid, CKPGUID_DATAARRAY)) {
+            const nmo_dataarray_state_t *da = (const nmo_dataarray_state_t *)cur;
+            for (uint32_t r = 0u; da->rows != NULL && r < da->row_count; ++r) {
+                const nmo_dataarray_row_t *row = &da->rows[r];
+                for (uint32_t c = 0u; row->cells != NULL && c < da->column_count; ++c) {
+                    if (da->column_formats != NULL &&
+                        da->column_formats[c].type == CKARRAYTYPE_PARAMETER) {
+                        nmo_chunk_clear_file_context_recursive(
+                            row->cells[c].parameter.chunk);
+                    }
+                }
+            }
+        } else if (nmo_guid_equals(current->guid, CKPGUID_GRID)) {
+            const nmo_grid_state_t *grid = (const nmo_grid_state_t *)cur;
+            const nmo_grid_layer_t *layers = NMO_ARRAY_DATA(nmo_grid_layer_t, &grid->layers);
+            for (size_t i = 0u; layers != NULL && i < grid->layers.count; ++i) {
+                nmo_chunk_clear_file_context_recursive(layers[i].chunk);
+            }
+        } else if (nmo_guid_equals(current->guid, CKPGUID_KEYEDANIMATION)) {
+            const nmo_keyedanimation_state_t *ka = (const nmo_keyedanimation_state_t *)cur;
+            for (uint32_t i = 0u; ka->subanims != NULL && i < ka->subanim_count; ++i) {
+                nmo_chunk_clear_file_context_recursive(ka->subanims[i].chunk);
+            }
+        } else if (nmo_guid_equals(current->guid, CKPGUID_PARAMETEROPERATION)) {
+            const nmo_parameteroperation_state_t *op = (const nmo_parameteroperation_state_t *)cur;
+            nmo_chunk_clear_file_context_recursive(op->in1.chunk);
+            nmo_chunk_clear_file_context_recursive(op->in2.chunk);
+            nmo_chunk_clear_file_context_recursive(op->out.chunk);
+        } else if (nmo_guid_equals(current->guid, CKPGUID_CHARACTER)) {
+            const nmo_character_state_t *ch = (const nmo_character_state_t *)cur;
+            const nmo_character_part_t *parts = NMO_ARRAY_DATA(nmo_character_part_t, &ch->body_parts);
+            for (size_t i = 0u; parts != NULL && i < ch->body_parts.count; ++i) {
+                nmo_chunk_clear_file_context_recursive(parts[i].chunk);
+            }
+        } else if (nmo_guid_equals(current->guid, CKPGUID_INTERFACEOBJECTMANAGER)) {
+            const nmo_interfaceobjectmanager_state_t *iom =
+                (const nmo_interfaceobjectmanager_state_t *)cur;
+            for (int32_t i = 0; iom->chunks != NULL && i < iom->chunk_count; ++i) {
+                nmo_chunk_clear_file_context_recursive(iom->chunks[i]);
+            }
+        }
+    }
 }
 
 nmo_status_t nmo_runtime_remap_all_refs(

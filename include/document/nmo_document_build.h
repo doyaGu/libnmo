@@ -257,6 +257,17 @@ NMO_API nmo_status_t nmo_document_builder_add_object_chunk(
     const nmo_document_build_chunk_remap_t *chunk_remap);
 
 /**
+ * @brief Look up the mutable schema state pointer of an already-added object.
+ *
+ * Returns NULL if @p builder is invalid/finished, @p id is not present, or the
+ * object was added with a stateless raw chunk rather than typed schema state.
+ */
+NMO_API void *nmo_document_builder_find_object_state(
+    nmo_document_builder_t *builder,
+    nmo_object_id_t id,
+    nmo_class_id_t *out_class_id);
+
+/**
  * @brief Finalize metadata, indexes, and opaque-chunk checks, transferring the document out.
  *
  * @param builder Builder instance (cannot be reused after success).

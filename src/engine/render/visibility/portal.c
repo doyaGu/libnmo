@@ -234,7 +234,8 @@ static nmo_status_t place_export_state(
     const eng_portal_link_t *links = NMO_ARRAY_DATA(eng_portal_link_t, &pp->links);
     size_t kept = 0u;
     for (size_t i = 0u; i < pp->links.count; ++i) {
-        if (links[i].place != 0u && ctx->map_id(ctx->user, links[i].place) != 0u) {
+        if (links[i].place != 0u && ctx->map_id(ctx->user, links[i].place) != 0u &&
+            (links[i].portal == 0u || ctx->map_id(ctx->user, links[i].portal) != 0u)) {
             kept++;
         }
     }
@@ -249,11 +250,11 @@ static nmo_status_t place_export_state(
     for (size_t i = 0u; i < pp->links.count; ++i) {
         nmo_object_id_t mapped_place =
             links[i].place != 0u ? ctx->map_id(ctx->user, links[i].place) : 0u;
-        if (mapped_place == 0u) {
-            continue;
-        }
         nmo_object_id_t mapped_portal =
             links[i].portal != 0u ? ctx->map_id(ctx->user, links[i].portal) : 0u;
+        if (mapped_place == 0u || (links[i].portal != 0u && mapped_portal == 0u)) {
+            continue;
+        }
         out_portals[write_idx++] = (nmo_place_portal_entry_t){
             .place = nmo_ref_from_id(mapped_place),
             .portal = nmo_ref_from_id(mapped_portal),

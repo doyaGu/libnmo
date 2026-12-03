@@ -113,6 +113,10 @@ bool eng_curve_remove_point(nmo_engine_t *engine, nmo_object_id_t curve, nmo_obj
         /* the view is the engine's scratch, so it can lose the point in place */
         memmove(&points->ids[i],&points->ids[i+1],(points->count-i-1)*sizeof(*points->ids));
         if (!store_points(engine,curve,points->ids,points->count-1)) return false;
+        nmo_curvepoint_state_t *pt = nmo_world_get_mut(engine->world, point, NMO_CID_CURVEPOINT);
+        if (pt != NULL && nmo_world_ref(engine->world, point, &pt->curve) == curve) {
+            pt->curve = nmo_ref_from_raw(NMO_OBJECT_ID_NONE);
+        }
         break;
     }
     /* CKCurvePoint::SetCurve(NULL) leaves its 3D parent and world matrix alone. */
@@ -147,6 +151,17 @@ bool eng_curve_insert_point(nmo_engine_t *engine, nmo_object_id_t curve, nmo_obj
     bool stored = store_points(engine,curve,saved.ids,saved.count);
     eng_storage_free(engine->world_allocator, saved.ids);
     if (!stored) return false;
+    nmo_curvepoint_state_t *pt = nmo_world_get_mut(engine->world, point, NMO_CID_CURVEPOINT);
+    if (pt != NULL) {
+        nmo_ref_t ref = nmo_ref_from_raw(NMO_OBJECT_ID_NONE);
+        if (nmo_world_ref_to(engine->world, point, curve, &ref)) {
+            pt->curve = ref;
+            if (!pt->has_default_data) {
+                pt->has_default_data = 1u;
+                pt->defaultdata_is_modern = 1u;
+            }
+        }
+    }
     /* SetCurve assigns the 3D parent with KeepWorld=TRUE. */
     eng_entity_set_parent(engine,eng_entity_index(engine,point),eng_entity_index(engine,curve),true);
     return true;

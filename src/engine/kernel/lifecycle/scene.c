@@ -397,7 +397,7 @@ static nmo_status_t eng_decode_ic_local(nmo_engine_t *engine, const eng_module_t
                 entry->has_value = status == NMO_OK;
             } else if (nmo_guid_equals(base->type_guid, CKPGUID_OBJECTARRAY) &&
                        (base->mode == CKPARAM_MODE_SUBCHUNK || base->mode == CKPARAM_MODE_BUFFER)) {
-                entry->has_value = eng_collection_state_bytes(engine->world_allocator, module, base, own_ids, &entry->data, &entry->size);
+                entry->has_value = eng_collection_state_bytes(engine->world_allocator, module, base, own_ids, false, &entry->data, &entry->size);
                 if (!entry->has_value) status = NMO_ERR_NOMEM;
             } else if (base->mode == CKPARAM_MODE_SUBCHUNK &&
                        nmo_type_registry_get_type_manager(engine->types, base->type_guid) != NULL) {

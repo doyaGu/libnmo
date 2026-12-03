@@ -18,6 +18,7 @@
 
 #include "object/nmo_deserialize_context.h"
 #include "object/nmo_serialize_context.h"
+#include "object/builtin/nmo_animation_schemas.h"
 
 #include "type/nmo_type_system.h"
 #include "type/nmo_type_query.h"
@@ -626,6 +627,10 @@ static nmo_chunk_t *object_system_serialize_impl(
     } else {
         new_chunk->chunk_version = NMO_CHUNK_VERSION4;
         new_chunk->data_version = NMO_CHUNK_DATA_VERSION_CURRENT;
+        if (obj->class_id == NMO_CID_OBJECTANIMATION &&
+            ((const nmo_objectanimation_state_t *)state)->format == CKOBJANIM_FORMAT_LEGACY) {
+            new_chunk->data_version = 0u;
+        }
         new_chunk->chunk_options |= NMO_CHUNK_OPTION_FILE;
     }
     if (file_ctx != NULL) {

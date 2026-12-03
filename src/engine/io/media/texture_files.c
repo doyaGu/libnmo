@@ -48,7 +48,7 @@ bool nmo_engine_texture_extract_alpha(nmo_engine_t *engine, nmo_object_id_t id)
     if (texture == NULL) {
         return false;
     }
-    eng_surface_t *surface = eng_texture_surface(engine, texture, -1);
+    eng_surface_t *surface = eng_texture_surface_mut(engine, texture, -1);
     if (surface != NULL && surface->rgba != NULL) {
         for (size_t i = 0; i < (size_t)surface->width * (size_t)surface->height; i++) {
             uint8_t *p = &surface->rgba[4 * i];

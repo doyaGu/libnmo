@@ -137,7 +137,7 @@ uint32_t *eng_lm_lock(nmo_engine_t *engine, nmo_object_id_t id, int32_t *w, int3
 void eng_lm_unlock(nmo_engine_t *engine, nmo_object_id_t id, uint32_t *pixels)
 {
     eng_texture_t *texture = id != 0 && pixels != NULL ? eng_texture(engine, id) : NULL;
-    eng_surface_t *surface = texture != NULL ? eng_texture_surface(engine, texture, -1) : NULL;
+    eng_surface_t *surface = texture != NULL ? eng_texture_surface_mut(engine, texture, -1) : NULL;
     if (surface != NULL && surface->rgba != NULL) {
         size_t n = (size_t)surface->width * (size_t)surface->height;
         for (size_t i = 0; i < n; i++) {

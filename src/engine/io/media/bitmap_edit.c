@@ -95,7 +95,7 @@ bool nmo_engine_bitmap_paint(nmo_engine_t *engine, nmo_object_id_t texture_id, c
 {
     eng_texture_t *texture = engine != NULL ? eng_texture(engine, texture_id) : NULL;
     if (texture == NULL || uv == NULL || color == NULL || !isfinite(uv->x) || !isfinite(uv->y)) return false;
-    eng_surface_t *surface = eng_texture_surface(engine, texture, -1);
+    eng_surface_t *surface = eng_texture_surface_mut(engine, texture, -1);
     if (surface == NULL) return false;
     int32_t w = surface->width, h = surface->height;
     int32_t x = (int32_t)((float)w * wrap_unit(uv->x)), y = (int32_t)((float)h * wrap_unit(uv->y));
@@ -105,7 +105,7 @@ bool nmo_engine_bitmap_paint(nmo_engine_t *engine, nmo_object_id_t texture_id, c
         const eng_surface_t *pen_surface = pen != NULL ? eng_texture_surface(engine, pen, -1) : NULL;
         /* the pen's state may have moved the target's */
         texture = eng_texture(engine, texture_id);
-        surface = texture != NULL ? eng_texture_surface(engine, texture, -1) : NULL;
+        surface = texture != NULL ? eng_texture_surface_mut(engine, texture, -1) : NULL;
         if (pen_surface != NULL && surface != NULL) {
             int32_t pw = pen_surface->width, ph = pen_surface->height;
             int32_t x0 = x - pw / 2, y0 = y - ph / 2, x1 = pw / 2 + x - 1, y1 = ph / 2 + y - 1;

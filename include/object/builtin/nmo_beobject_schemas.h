@@ -137,6 +137,12 @@ NMO_API nmo_object_id_t nmo_beobject_script_array_get_id(
     size_t index);
 
 /**
+ * @brief Promote legacy pre-v5 BeObject script/data section flags so the state
+ *        serializes validly in a modern v5+ file.
+ */
+NMO_API void nmo_beobject_promote_for_modern_save(nmo_beobject_state_t *state);
+
+/**
  * @brief Set the execution priority on `state` and ensure modern DATAS flags
  *        permit serializing a non-zero priority.
  */

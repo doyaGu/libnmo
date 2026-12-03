@@ -881,21 +881,7 @@ static const nmo_bitmap_slot_ids_t nmo_texture_slot_ids = {
 
 static nmo_bitmap_slots_t nmo_texture_bitmap_slots(const nmo_texture_state_t *state)
 {
-    nmo_bitmap_slots_t slots = {
-        .kind = state->bitmap_kind,
-        .slot_count = state->slot_count,
-        .reader_width = state->reader_width,
-        .reader_height = state->reader_height,
-        .reader_bpp = state->reader_bpp,
-        .reader_slots = state->reader_slots,
-        .raw_slots = state->raw_slots,
-        .bitmap2_slots = state->bitmap2_slots,
-        .has_slot_filenames = state->has_slot_filenames,
-        .slot_filenames = state->slot_filenames,
-        .has_movie_filename = state->has_movie_filename,
-        .movie_filename = state->movie_filename,
-    };
-    return slots;
+    return nmo_texture_get_bitmap_slots(state);
 }
 
 static void nmo_texture_store_bitmap_slots(

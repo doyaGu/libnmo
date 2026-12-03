@@ -25,14 +25,9 @@
 /* CK2dCurvePoint flags */
 #define CURVE_POINT_USE_TANGENTS 0x01u /* the saved tangents, not t,c,b ones */
 #define CURVE_POINT_LINEAR 0x02u       /* a straight segment to the next point */
-#define CURVE_POINT_SAVED 0x10000000u  /* the point's data follows its flags */
 
-/* Where a 2D curve parameter's saved chunk holds the curve */
-#define CURVE_ID_PARAMETER 0x0eu
-
-/* CK_STATESAVE_2DCURVE* identifiers */
+/* CK_STATESAVE_2DCURVE* identifiers (CK_PARAM_2DCURVE_* live in nmo_parameter_schemas.h) */
 #define CURVE_ID_FIT_COEFF 0x40u
-#define CURVE_ID_NEW_DATA 0x100u
 #define CURVE_ID_SAVE_POINTS 0x3f800u
 #define CURVE_POINT_ID_TCB 0x800u
 #define CURVE_POINT_ID_TANGENTS 0x1000u
@@ -45,6 +40,7 @@ typedef nmo_curve2d_point_t curve_point_t;
 typedef struct curve_header {
     uint32_t magic;
     uint32_t count;
+    float fitting_coeff;
 } curve_header_t;
 
 /* ============================================================================
@@ -202,45 +198,60 @@ static void curve_read_old_point(nmo_chunk_t *chunk, curve_point_t *point)
 }
 
 /* CK2dCurve::Read. Returns the points (count in *count), NULL when out of memory. */
-static curve_point_t *curve_read(nmo_allocator_t *scratch, nmo_chunk_t *chunk, uint32_t *count)
+static curve_point_t *curve_read(nmo_allocator_t *scratch, nmo_chunk_t *chunk,
+                                 uint32_t *count, float *out_fitting_coeff)
 {
     *count = 2;
+    if (out_fitting_coeff != NULL) {
+        *out_fitting_coeff = 10.0f;
+    }
     curve_point_t *points = curve_default_points(scratch, 2);
     if (points == NULL || nmo_chunk_start_read(chunk) != NMO_OK) {
         return points;
     }
-    if ((int16_t)nmo_chunk_get_data_version(chunk) < 1 &&
-        nmo_chunk_seek_identifier(chunk, CURVE_ID_SAVE_POINTS) == NMO_OK) {
-        int32_t saved = read_int(chunk);
-        points = curve_resize(scratch, points, count, saved > 0 ? (uint32_t)saved : 0u);
-        for (uint32_t i = 0; points != NULL && i < *count; i++) {
-            nmo_object_id_t ignored = 0;
-            nmo_chunk_t *sub = NULL;
-            nmo_chunk_read_object_id(chunk, &ignored);
-            if (nmo_chunk_read_sub_chunk(chunk, &sub) == NMO_OK && sub != NULL) {
-                if (nmo_chunk_start_read(sub) == NMO_OK) {
-                    curve_read_old_point(sub, &points[i]);
+    if ((int16_t)nmo_chunk_get_data_version(chunk) < 1) {
+        if (nmo_chunk_seek_identifier(chunk, CURVE_ID_FIT_COEFF) == NMO_OK &&
+            out_fitting_coeff != NULL) {
+            float coeff = read_float(chunk);
+            if (coeff > 0.0f) {
+                *out_fitting_coeff = coeff;
+            }
+        }
+        if (nmo_chunk_seek_identifier(chunk, CURVE_ID_SAVE_POINTS) == NMO_OK) {
+            int32_t saved = read_int(chunk);
+            points = curve_resize(scratch, points, count, saved > 0 ? (uint32_t)saved : 0u);
+            for (uint32_t i = 0; points != NULL && i < *count; i++) {
+                nmo_object_id_t ignored = 0;
+                nmo_chunk_t *sub = NULL;
+                nmo_chunk_read_object_id(chunk, &ignored);
+                if (nmo_chunk_read_sub_chunk(chunk, &sub) == NMO_OK && sub != NULL) {
+                    if (nmo_chunk_start_read(sub) == NMO_OK) {
+                        curve_read_old_point(sub, &points[i]);
+                    }
+                    nmo_chunk_destroy(sub);
                 }
-                nmo_chunk_destroy(sub);
             }
         }
     }
-    if (points != NULL && nmo_chunk_seek_identifier(chunk, CURVE_ID_NEW_DATA) == NMO_OK) {
+    if (points != NULL && nmo_chunk_seek_identifier(chunk, CK_PARAM_2DCURVE_NEW_DATA) == NMO_OK) {
         /* An object array (a count and one ID per point), then the fitting coefficient */
         int32_t saved = read_int(chunk);
         for (int32_t i = 0; i < saved; i++) {
             read_int(chunk);
         }
-        read_float(chunk);
+        float coeff = read_float(chunk);
+        if (out_fitting_coeff != NULL && coeff > 0.0f) {
+            *out_fitting_coeff = coeff;
+        }
         points = curve_resize(scratch, points, count, saved > 0 ? (uint32_t)saved : 0u);
         uint32_t kept = 0;
         for (uint32_t i = 0; points != NULL && i < *count; i++) {
             uint32_t flags = (uint32_t)read_int(chunk);
-            if ((flags & CURVE_POINT_SAVED) == 0) {
+            if ((flags & CK_PARAM_2DCURVE_PT_SAVED) == 0) {
                 continue;
             }
             curve_point_t *point = &points[kept++];
-            point->flags = flags & ~CURVE_POINT_SAVED;
+            point->flags = flags & ~CK_PARAM_2DCURVE_PT_SAVED;
             point->x = read_float(chunk);
             point->y = read_float(chunk);
             point->tension = read_float(chunk);
@@ -263,6 +274,7 @@ static curve_point_t *curve_read(nmo_allocator_t *scratch, nmo_chunk_t *chunk, u
 bool eng_curve_value(nmo_allocator_t *storage, const nmo_parameter_state_t *state, uint8_t **out_data, uint32_t *out_size)
 {
     uint32_t count = 2;
+    float fitting_coeff = 10.0f;
     curve_point_t *points = NULL;
     if (state != NULL && state->mode == CKPARAM_MODE_SUBCHUNK && state->subchunk != NULL) {
         /* The 2D curve type's save function wraps the curve: identifier 0xE, then its chunk */
@@ -274,10 +286,10 @@ bool eng_curve_value(nmo_allocator_t *storage, const nmo_parameter_state_t *stat
             return false;
         }
         if (nmo_chunk_start_read(saved) == NMO_OK &&
-            nmo_chunk_seek_identifier(saved, CURVE_ID_PARAMETER) == NMO_OK) {
+            nmo_chunk_seek_identifier(saved, CK_PARAM_2DCURVE_ID) == NMO_OK) {
             nmo_chunk_read_sub_chunk(saved, &chunk);
         }
-        points = chunk != NULL ? curve_read(storage, chunk, &count)
+        points = chunk != NULL ? curve_read(storage, chunk, &count, &fitting_coeff)
                                : curve_default_points(storage, count);
         nmo_chunk_destroy(chunk);
         nmo_arena_destroy(arena);
@@ -295,7 +307,7 @@ bool eng_curve_value(nmo_allocator_t *storage, const nmo_parameter_state_t *stat
         eng_storage_free(storage, points);
         return false;
     }
-    const curve_header_t header = {CURVE_MAGIC, count};
+    const curve_header_t header = {CURVE_MAGIC, count, fitting_coeff};
     memcpy(data, &header, sizeof(header));
     if (count > 0) {
         memcpy(data + sizeof(header), points, count * sizeof(curve_point_t));
@@ -380,20 +392,31 @@ float nmo_engine_curve_y(const void *curve, size_t size, float x)
 }
 
 bool eng_curve2d_points(const void *curve, size_t size,
-                        const nmo_curve2d_point_t **out_points, uint32_t *out_count)
+                        const nmo_curve2d_point_t **out_points, uint32_t *out_count,
+                        float *out_fitting_coeff)
 {
     if (out_points == NULL || out_count == NULL) {
         return false;
     }
     *out_points = NULL;
     *out_count = 0u;
-    uint32_t count = 0u;
-    const curve_point_t *points = curve_points(curve, size, &count);
-    if (points == NULL) {
+    if (out_fitting_coeff != NULL) {
+        *out_fitting_coeff = 10.0f;
+    }
+    curve_header_t header;
+    if (curve == NULL || size < sizeof(header)) {
         return false;
     }
-    *out_points = points;
-    *out_count = count;
+    memcpy(&header, curve, sizeof(header));
+    if (header.magic != CURVE_MAGIC ||
+        (size - sizeof(header)) / sizeof(curve_point_t) < header.count) {
+        return false;
+    }
+    *out_points = (const curve_point_t *)(const void *)((const uint8_t *)curve + sizeof(header));
+    *out_count = header.count;
+    if (out_fitting_coeff != NULL) {
+        *out_fitting_coeff = header.fitting_coeff > 0.0f ? header.fitting_coeff : 10.0f;
+    }
     return true;
 }
 

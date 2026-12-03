@@ -3,6 +3,7 @@
 #define ENG_OBJECTS_TEXTURE_TEXTURE_INTERNAL_H
 
 #include "../../engine_internal.h"
+#include "../../kernel/object/object_kind.h"
 #include "texture.h"
 
 typedef struct eng_textures {
@@ -22,5 +23,13 @@ static inline eng_textures_t *eng_textures_state(const nmo_engine_t *engine)
 /* Decode an embedded slot payload (reader / raw / bitmap2) strictly read-only. */
 uint8_t *eng_decode_embedded_slot(const nmo_bitmap_slots_t *state, uint32_t index,
                                   nmo_arena_t *arena, int *w, int *h, int *ch);
+
+nmo_status_t eng_texture_export_state(const nmo_engine_t *engine, nmo_object_id_t id,
+                                      nmo_class_id_t class_id, void *exported_state,
+                                      const eng_export_context_t *ctx);
+
+nmo_status_t eng_sprite_export_state(const nmo_engine_t *engine, nmo_object_id_t id,
+                                     nmo_class_id_t class_id, void *exported_state,
+                                     const eng_export_context_t *ctx);
 
 #endif /* ENG_OBJECTS_TEXTURE_TEXTURE_INTERNAL_H */

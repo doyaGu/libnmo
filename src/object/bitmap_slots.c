@@ -66,7 +66,8 @@ nmo_status_t nmo_texture_raw_slot_copy(
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    *dst = *src;
+    const nmo_texture_raw_slot_t src_copy = *src;
+    *dst = src_copy;
     dst->blue_data = NULL;
     dst->green_data = NULL;
     dst->red_data = NULL;
@@ -75,12 +76,13 @@ nmo_status_t nmo_texture_raw_slot_copy(
     const struct {
         const uint8_t *src;
         uint8_t **dst;
+        uint32_t *dst_size;
         uint32_t size;
     } planes[4] = {
-        {src->blue_data, &dst->blue_data, src->blue_size},
-        {src->green_data, &dst->green_data, src->green_size},
-        {src->red_data, &dst->red_data, src->red_size},
-        {src->alpha_data, &dst->alpha_data, src->alpha_size},
+        {src_copy.blue_data, &dst->blue_data, &dst->blue_size, src_copy.blue_size},
+        {src_copy.green_data, &dst->green_data, &dst->green_size, src_copy.green_size},
+        {src_copy.red_data, &dst->red_data, &dst->red_size, src_copy.red_size},
+        {src_copy.alpha_data, &dst->alpha_data, &dst->alpha_size, src_copy.alpha_size},
     };
     for (size_t i = 0u; i < 4u; ++i) {
         if (planes[i].src != NULL && planes[i].size > 0u) {
@@ -90,9 +92,65 @@ nmo_status_t nmo_texture_raw_slot_copy(
             }
             memcpy(copy, planes[i].src, planes[i].size);
             *planes[i].dst = copy;
+        } else {
+            *planes[i].dst_size = 0u;
         }
     }
     return NMO_OK;
+}
+
+nmo_bitmap_slots_t nmo_texture_get_bitmap_slots(
+    const nmo_texture_state_t *state)
+{
+    if (state == NULL) {
+        return (nmo_bitmap_slots_t){0};
+    }
+    return (nmo_bitmap_slots_t){
+        .kind = state->bitmap_kind,
+        .slot_count = state->slot_count,
+        .reader_width = state->reader_width,
+        .reader_height = state->reader_height,
+        .reader_bpp = state->reader_bpp,
+        .reader_slots = state->reader_slots,
+        .raw_slots = state->raw_slots,
+        .bitmap2_slots = state->bitmap2_slots,
+        .has_slot_filenames = state->has_slot_filenames,
+        .slot_filenames = state->slot_filenames,
+        .has_movie_filename = state->has_movie_filename,
+        .movie_filename = state->movie_filename,
+    };
+}
+
+void nmo_texture_promote_for_modern_save(nmo_texture_state_t *state)
+{
+    if (state == NULL) {
+        return;
+    }
+    const bool was_legacy =
+        state->has_legacy_video_format ||
+        state->has_legacy_save_format ||
+        (!state->has_oldtexonly &&
+         (state->has_transparent_color || state->is_transparent ||
+          state->has_current_slot));
+    if (state->has_legacy_video_format) {
+        state->has_legacy_video_format = 0u;
+        state->legacy_use_mipmap = 0;
+        state->legacy_video_format_data = NULL;
+        state->legacy_video_format_size = 0u;
+    }
+    if (state->has_legacy_save_format) {
+        state->has_legacy_save_format = 0u;
+        if (state->save_format_size > 0u && state->save_format_data != NULL) {
+            state->has_save_format = 1u;
+        } else {
+            state->save_format_data = NULL;
+            state->save_format_size = 0u;
+        }
+    }
+    if (was_legacy) {
+        state->has_oldtexonly = 1u;
+        nmo_texture_state_settings_changed(state);
+    }
 }
 
 void nmo_texture_apply_bitmap_slots(
@@ -114,29 +172,41 @@ void nmo_texture_apply_bitmap_slots(
     dst->reader_slots = slots->reader_slots;
     dst->raw_slots = slots->raw_slots;
     dst->bitmap2_slots = slots->bitmap2_slots;
+
+    if (slots->kind == CKTEXTURE_BITMAP_RAW ||
+        (slots->kind == CKTEXTURE_BITMAP_NONE && !slots->has_slot_filenames)) {
+        if (dst->save_options == NMO_CKTEXTURE_EXTERNAL ||
+            dst->save_options == NMO_CKTEXTURE_IMAGEFORMAT) {
+            dst->save_options = NMO_CKTEXTURE_RAWDATA;
+        }
+        dst->has_save_format = 0u;
+        dst->has_legacy_save_format = 0u;
+        dst->save_format_data = NULL;
+        dst->save_format_size = 0u;
+    }
+    nmo_texture_promote_for_modern_save(dst);
+    nmo_texture_state_settings_changed(dst);
 }
 
-void nmo_texture_set_user_mipmaps(
+nmo_status_t nmo_texture_set_user_mipmaps(
     nmo_texture_state_t *dst,
     nmo_texture_raw_slot_t *mipmaps,
     uint32_t count)
 {
-    if (dst == NULL) {
-        return;
+    if (dst == NULL || (count > 0u && mipmaps == NULL)) {
+        return NMO_ERR_INVALID_ARGUMENT;
     }
-    if (count > 0u && mipmaps != NULL) {
+    if (count > 0u) {
         dst->has_user_mipmaps = 1u;
         dst->user_mipmap_count = count;
         dst->user_mipmaps = mipmaps;
-        dst->has_legacy_video_format = 0u;
-        dst->legacy_use_mipmap = 0;
-        dst->legacy_video_format_data = NULL;
-        dst->legacy_video_format_size = 0u;
-        dst->has_legacy_save_format = 0u;
+        nmo_texture_promote_for_modern_save(dst);
         dst->has_oldtexonly = 1u;
+        nmo_texture_state_settings_changed(dst);
     } else {
         dst->has_user_mipmaps = 0u;
         dst->user_mipmap_count = 0u;
         dst->user_mipmaps = NULL;
     }
+    return NMO_OK;
 }

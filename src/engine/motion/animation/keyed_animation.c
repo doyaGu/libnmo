@@ -134,7 +134,7 @@ static nmo_object_id_t keyed_entity(const nmo_engine_t *engine, nmo_object_id_t 
 
 /* UpdateRootEntity walks from the first bound channel to the character, or
  * to a standalone hierarchy's top when no character is attached. */
-static nmo_object_id_t keyed_hierarchy_root(nmo_engine_t *engine, nmo_object_id_t id,
+static nmo_object_id_t keyed_hierarchy_root(const nmo_engine_t *engine, nmo_object_id_t id,
                                             const nmo_keyedanimation_state_t *state)
 {
     int32_t entity = -1;
@@ -450,6 +450,36 @@ static const eng_engine_hooks_t animations_engine_hooks = {
     .end_frame = animations_end_frame,
 };
 
+static nmo_object_id_t keyed_effective_root_const(
+    const nmo_engine_t *engine,
+    const eng_keyed_animation_t *ka)
+{
+    const nmo_keyedanimation_state_t *state =
+        (const nmo_keyedanimation_state_t *)keyed_state(engine, ka->id, NMO_CID_KEYEDANIMATION);
+    if (state == NULL) {
+        return ka->root_animation;
+    }
+    nmo_object_id_t root = keyed_root_entity(engine, ka->id);
+    if (eng_entity_index(engine, root) < 0) {
+        root = keyed_hierarchy_root(engine, ka->id, state);
+    }
+    if (root == 0u) {
+        return 0u;
+    }
+    if (ka->root_animation != 0u &&
+        keyed_contains(engine, state, ka->id, ka->root_animation) &&
+        keyed_entity(engine, ka->root_animation) == root) {
+        return ka->root_animation;
+    }
+    for (uint32_t i = 0u; i < state->animation_count; ++i) {
+        nmo_object_id_t part = nmo_world_ref(engine->world, ka->id, &state->animation_ids[i]);
+        if (keyed_entity(engine, part) == root) {
+            return part;
+        }
+    }
+    return 0u;
+}
+
 nmo_status_t eng_object_animation_export_state(
     const nmo_engine_t *engine,
     nmo_object_id_t id,
@@ -465,7 +495,9 @@ nmo_status_t eng_object_animation_export_state(
     }
     const nmo_object_id_t *parent_id =
         (const nmo_object_id_t *)nmo_world_get(engine->world, id, animations->parent_cid);
-    if (parent_id == NULL || *parent_id == 0u) {
+    if (parent_id == NULL || *parent_id == 0u ||
+        !nmo_world_has(engine->world, *parent_id) ||
+        eng_destroyed(engine, *parent_id)) {
         return NMO_OK;
     }
     const eng_keyed_animation_t *ka = (const eng_keyed_animation_t *)nmo_world_get(
@@ -475,12 +507,16 @@ nmo_status_t eng_object_animation_export_state(
     }
 
     nmo_objectanimation_state_t *dst = (nmo_objectanimation_state_t *)exported_state;
-    if (ka->root_animation == id) {
+    if (dst->format == CKOBJANIM_FORMAT_NONE) {
+        return NMO_OK;
+    }
+    const nmo_object_id_t root_anim = keyed_effective_root_const(engine, ka);
+    if (root_anim == id) {
         dst->root_pos = ka->offset;
         dst->has_root_pos = 1u;
-    } else if (ka->root_animation != 0u) {
+    } else if (root_anim != 0u) {
         dst->root_pos = (nmo_vector_t){0};
-        dst->has_root_pos = 0u;
+        dst->has_root_pos = (dst->format == CKOBJANIM_FORMAT_LEGACY) ? 0u : 1u;
     }
     return NMO_OK;
 }

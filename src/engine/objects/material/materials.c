@@ -12,8 +12,6 @@
 #include "type/nmo_type_query.h"
 
 #include "core/nmo_arena.h"
-#include "format/nmo_chunk.h"
-#include "format/nmo_chunk_api.h"
 #include "object/builtin/nmo_material_schemas.h"
 #include "object/builtin/nmo_parameter_schemas.h"
 #include "object/builtin/nmo_parameterlocal_schemas.h"
@@ -91,36 +89,6 @@ nmo_object_id_t nmo_engine_material_texture(nmo_engine_t *engine, nmo_object_id_
 
 #define VXEFFECT_TEXGEN 1
 #define VXEFFECT_TEXGENREF 2
-/* CKStructSaver's subchunk: this identifier, the member count, then a CKParameter chunk each */
-#define CK_STRUCT_IDENTIFIER 0x12348765u
-#define CK_PARAMETER_IDENTIFIER 0x40u
-
-/*
- * A member of a struct parameter's subchunk (CKParameter::Load): a buffer
- * (state 1) into `out_buffer`, or an object (state 2) into `out_object`, as
- * its file ID. False when it holds neither.
- */
-static bool eng_struct_member(nmo_chunk_t *member, uint32_t *out_buffer, nmo_object_id_t *out_object)
-{
-    nmo_guid_t guid;
-    uint32_t state = 0;
-    if (nmo_chunk_start_read(member) != NMO_OK ||
-        nmo_chunk_seek_identifier(member, CK_PARAMETER_IDENTIFIER) != NMO_OK ||
-        nmo_chunk_read_guid(member, &guid) != NMO_OK || nmo_chunk_read_dword(member, &state) != NMO_OK) {
-        return false;
-    }
-    if (state == 2) {
-        return nmo_chunk_read_object_id(member, out_object) == NMO_OK;
-    }
-    void *data = NULL;
-    size_t size = 0;
-    if (state != 1 || nmo_chunk_read_buffer(member, &data, &size) != NMO_OK || data == NULL ||
-        size < sizeof(*out_buffer)) {
-        return false;
-    }
-    memcpy(out_buffer, data, sizeof(*out_buffer));
-    return true;
-}
 
 /*
  * The texture coordinates generation a material's effect sets (ReadTexGenParameter,
@@ -147,32 +115,24 @@ static void eng_material_texgen(const nmo_engine_t *engine, nmo_object_id_t id,
         }
         return;
     }
-    if (value->mode != CKPARAM_MODE_SUBCHUNK || value->subchunk == NULL) {
+    nmo_arena_t *arena = nmo_arena_create(engine->host_allocator, 4096u);
+    if (arena == NULL) {
         return;
     }
-    nmo_arena_t *arena = nmo_arena_create(engine->host_allocator, 4096u);
-    nmo_chunk_t *saved = arena != NULL ? nmo_chunk_clone(value->subchunk, arena) : NULL;
-    int32_t count = 0;
-    if (saved != NULL && nmo_chunk_start_read(saved) == NMO_OK &&
-        nmo_chunk_seek_identifier(saved, CK_STRUCT_IDENTIFIER) == NMO_OK &&
-        nmo_chunk_read_int(saved, &count) == NMO_OK) {
-        for (int32_t i = 0; i < count && i < 2; i++) {
-            nmo_chunk_t *member = NULL;
-            if (nmo_chunk_read_sub_chunk(saved, &member) != NMO_OK || member == NULL) {
-                break;
-            }
+    nmo_parameter_struct_member_t *members = NULL;
+    size_t member_count = 0;
+    if (nmo_parameter_read_struct(value, arena, &members, &member_count) == NMO_OK) {
+        if (member_count >= 1u && members[0].mode == CKPARAM_MODE_BUFFER &&
+            members[0].buffer_data != NULL && members[0].buffer_size >= sizeof(uint32_t)) {
             uint32_t texgen = 0;
-            nmo_object_id_t referential = 0;
-            if (eng_struct_member(member, &texgen, &referential)) {
-                if (i == 0) {
-                    out->texgen = (int32_t)texgen;
-                } else {
-                    const eng_module_t *module = eng_module_of(engine, id, NULL);
-                    out->texgen_referential =
-                        module != NULL && referential != 0 ? eng_module_id(module, referential) : 0;
-                }
-            }
-            nmo_chunk_destroy(member);
+            memcpy(&texgen, members[0].buffer_data, sizeof(texgen));
+            out->texgen = (int32_t)texgen;
+        }
+        if (member_count >= 2u && members[1].mode == CKPARAM_MODE_OBJECT) {
+            const nmo_object_id_t referential = members[1].object_id;
+            out->texgen_referential = holder != 0
+                ? referential
+                : (param_module != NULL && referential != 0 ? eng_module_id(param_module, referential) : 0);
         }
     }
     nmo_arena_destroy(arena);
@@ -300,7 +260,11 @@ static void material_store(nmo_engine_t *engine, nmo_object_id_t id, const nmo_e
     state->alpha_func = desc->alpha_func;
     state->alpha_ref = desc->alpha_ref;
     eng_material_set_texture(engine, id, desc->texture);
-    if (texgen) eng_material_set_texgen(engine, id, desc->texgen, desc->texgen_referential);
+    if (texgen && (desc->texgen != 0 || desc->texgen_referential != 0 ||
+                   material_texgen(engine, id) != NULL ||
+                   state->effect == VXEFFECT_TEXGEN || state->effect == VXEFFECT_TEXGENREF)) {
+        eng_material_set_texgen(engine, id, desc->texgen, desc->texgen_referential);
+    }
 }
 
 bool eng_texture_keyed(const nmo_engine_t *engine, nmo_object_id_t texture)
@@ -463,30 +427,51 @@ static nmo_status_t material_export_state(
     }
 
     nmo_material_state_t *dst = (nmo_material_state_t *)exported_state;
-    if (tg->texgen == 0 && tg->referential == 0u) {
-        dst->effect = 0u;
-        dst->has_effect = 0u;
-        dst->has_effect_param = 0u;
-        dst->effect_parameter = nmo_ref_from_raw(NMO_OBJECT_ID_NONE);
+    if (tg->texgen == 0) {
+        if (dst->effect == VXEFFECT_TEXGEN || dst->effect == VXEFFECT_TEXGENREF) {
+            dst->effect = 0u;
+            dst->has_effect = 0u;
+            dst->has_effect_param = 0u;
+            dst->effect_parameter = nmo_ref_from_raw(NMO_OBJECT_ID_NONE);
+        }
         return NMO_OK;
     }
 
     const uint32_t texgen_val = (uint32_t)tg->texgen;
     const bool with_ref = tg->referential != 0u;
-    nmo_object_id_t param_id = NMO_OBJECT_ID_NONE;
-    void *raw_state = NULL;
-    nmo_status_t st = ctx->add_synthetic_object(
-        ctx->user, NMO_CID_PARAMETERLOCAL, with_ref ? "TexGen Params" : "TexGen Type",
-        0u, &param_id, &raw_state);
-    if (st != NMO_OK) {
-        return st;
+    const bool reuse_existing =
+        (dst->effect == VXEFFECT_TEXGEN || dst->effect == VXEFFECT_TEXGENREF) &&
+        dst->has_effect_param;
+    nmo_object_id_t param_id = reuse_existing
+        ? nmo_ref_runtime_id(&dst->effect_parameter)
+        : NMO_OBJECT_ID_NONE;
+    nmo_parameter_state_t *pstate = NULL;
+    if (param_id != NMO_OBJECT_ID_NONE && ctx->find_exported_state != NULL) {
+        nmo_class_id_t param_class = 0u;
+        void *existing_state = ctx->find_exported_state(ctx->user, param_id, &param_class);
+        pstate = nmo_parameter_state_from_raw(param_class, existing_state);
+    }
+    if (pstate == NULL) {
+        param_id = NMO_OBJECT_ID_NONE;
+        void *raw_state = NULL;
+        nmo_status_t st = ctx->add_synthetic_object(
+            ctx->user, NMO_CID_PARAMETERLOCAL, with_ref ? "TexGen Params" : "TexGen Type",
+            0u, &param_id, &raw_state);
+        if (st != NMO_OK) {
+            return st;
+        }
+        pstate = &((nmo_parameterlocal_state_t *)raw_state)->base;
     }
 
-    nmo_parameter_state_t *pstate = &((nmo_parameterlocal_state_t *)raw_state)->base;
+    nmo_status_t st = NMO_OK;
     if (!with_ref) {
         pstate->type_guid = CKPGUID_TEXGENEFFECT;
         pstate->mode = CKPARAM_MODE_BUFFER;
         pstate->has_state = true;
+        pstate->subchunk = NULL;
+        pstate->object_ref = nmo_ref_from_raw(NMO_OBJECT_ID_NONE);
+        pstate->manager_guid = NMO_GUID_NULL;
+        pstate->manager_value = 0;
         st = nmo_array_resize(&pstate->buffer_data, sizeof(texgen_val));
         if (st != NMO_OK) {
             return st;

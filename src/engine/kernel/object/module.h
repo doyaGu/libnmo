@@ -283,7 +283,7 @@ bool eng_parameter_state_bytes(nmo_allocator_t *storage, const eng_module_t *mod
                                uint8_t **out_data, uint32_t *out_size);
 
 bool eng_collection_state_bytes(nmo_allocator_t *storage, const eng_module_t *module, const nmo_parameter_state_t *state,
-                                  bool saved_ids, uint8_t **out_data, uint32_t *out_size);
+                                  bool saved_ids, bool world_state, uint8_t **out_data, uint32_t *out_size);
 
 /* kernel/object/classes.c */
 /* The class of object `id` in the document; 0 when there is none. */

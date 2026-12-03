@@ -77,6 +77,8 @@ set(NMO_ENGINE_SOURCES
     kernel/entity3d/curvepoint_properties.c
     kernel/lifecycle/engine.c
     kernel/lifecycle/export.c
+    kernel/lifecycle/export_managers.c
+    kernel/lifecycle/export_params.c
     kernel/lifecycle/export_sidecars.c
     kernel/lifecycle/load.c
     kernel/entity3d/entity_queries.c
@@ -129,6 +131,7 @@ set(NMO_ENGINE_SOURCES
     io/media/bitmap_edit.c
     io/media/bitmap_effects.c
     objects/texture/texture_state.c
+    objects/texture/texture_export.c
     objects/texture/movie.c
     kernel/graph/message.c
     kernel/object/module.c

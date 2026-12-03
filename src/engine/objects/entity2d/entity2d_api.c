@@ -65,17 +65,20 @@ void nmo_engine_entity_set_pickable(nmo_engine_t *engine, nmo_object_id_t id, bo
     }
 }
 
-static eng_surface_t *sprite_surface(nmo_engine_t *engine, nmo_object_id_t sprite)
+static eng_surface_t *sprite_surface(nmo_engine_t *engine, nmo_object_id_t sprite, bool writable)
 {
     eng_texture_t *bitmap = sprite != 0 ? eng_texture(engine, sprite) : NULL;
-    eng_surface_t *surface = bitmap != NULL ? eng_texture_surface(engine, bitmap, -1) : NULL;
+    eng_surface_t *surface = bitmap != NULL
+        ? (writable ? eng_texture_surface_mut(engine, bitmap, -1)
+                    : eng_texture_surface(engine, bitmap, -1))
+        : NULL;
     return surface != NULL && surface->rgba != NULL ? surface : NULL;
 }
 
 bool nmo_engine_sprite_image(nmo_engine_t *engine, nmo_object_id_t sprite, nmo_engine_image_t *out)
 {
     if (engine == NULL || out == NULL) return false;
-    eng_surface_t *surface = sprite_surface(engine, sprite);
+    eng_surface_t *surface = sprite_surface(engine, sprite, false);
     if (surface == NULL) return false;
     *out = (nmo_engine_image_t){.width = surface->width, .height = surface->height, .rgba = surface->rgba};
     return true;
@@ -85,7 +88,7 @@ void nmo_engine_sprite_paint_columns(nmo_engine_t *engine, nmo_object_id_t sprit
     const int32_t *columns, size_t count, int32_t height, uint32_t argb)
 {
     if (engine == NULL || columns == NULL) return;
-    eng_surface_t *surface = sprite_surface(engine, sprite);
+    eng_surface_t *surface = sprite_surface(engine, sprite, true);
     if (surface == NULL) return;
     const uint8_t rgba[] = {(uint8_t)(argb >> 16), (uint8_t)(argb >> 8),
                             (uint8_t)argb, (uint8_t)(argb >> 24)};
@@ -117,7 +120,7 @@ void nmo_engine_sprite_reset_region(nmo_engine_t *engine, nmo_object_id_t sprite
     if (entity == NULL) return;
     eng_2d_set_flags(engine, sprite, entity->flags & ~(uint32_t)CK_2DENTITY_USESRCRECT);
     eng_show(engine, sprite, 0);
-    eng_surface_t *surface = sprite_surface(engine, sprite);
+    eng_surface_t *surface = sprite_surface(engine, sprite, false);
     const nmo_rect_t full = {0.0f, 0.0f, surface != NULL ? (float)surface->width : 0.0f,
                              surface != NULL ? (float)surface->height : 0.0f};
     eng_2d_set_rect(engine, sprite, full, false);

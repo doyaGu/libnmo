@@ -30,6 +30,7 @@ typedef struct eng_movie eng_movie_t;
 typedef struct eng_surface {
     int32_t width, height;
     uint8_t *rgba;
+    bool dirty;
 } eng_surface_t;
 
 /* A texture's or sprite's bitmap as the module keeps it: its slots' run time images and files and
@@ -44,6 +45,7 @@ typedef struct eng_texture {
     nmo_array_t /* eng_surface_t */ surfaces;
     /* The user mipmap levels blocks set (CKTexture::SetUserMipMapMode); the file's otherwise */
     bool user_levels;
+    bool levels_cleared;
     nmo_array_t /* eng_surface_t */ levels;
     bool sprite; /* a CKSprite's bitmap, not a CKTexture's */
 } eng_texture_t;
@@ -86,10 +88,11 @@ bool eng_movie_frame(eng_movie_t *movie, int32_t frame, const uint8_t **out_rgba
 /* CKTexture::LoadImage: slot `slot` shows file `name` from now on; false when it cannot be read. */
 bool eng_texture_load(nmo_engine_t *engine, eng_texture_t *texture, const char *name, int32_t slot);
 bool eng_copy_texture(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy);
-/* CKBitmapData::LockSurfacePtr: slot `slot`'s image (-1 the current one) to write, read
-   from the file the first time; NULL when there is none (no image, a movie). Blocks call
-   eng_texture_changed once they wrote it. */
+/* CKBitmapData::LockSurfacePtr: slot `slot`'s image (-1 the current one) read-only, decoded
+   from the file the first time; NULL when there is none (no image, a movie). */
 eng_surface_t *eng_texture_surface(nmo_engine_t *engine, eng_texture_t *texture, int32_t slot);
+/* Mutable surface lookup that marks the returned slot dirty for export. */
+eng_surface_t *eng_texture_surface_mut(nmo_engine_t *engine, eng_texture_t *texture, int32_t slot);
 /* CKBitmapData::GetWidth/GetHeight: the size of the first slot with an image; false for none */
 bool eng_bitmap_size(nmo_engine_t *engine, eng_texture_t *texture, int32_t *w, int32_t *h);
 /* CKTexture::Create(width, height, 32, slot): an opaque black image; false (nothing done)

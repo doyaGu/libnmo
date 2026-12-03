@@ -21,11 +21,15 @@
 #include "format/nmo_header1.h"
 #include "format/nmo_id_remap.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
+#include "object/builtin/nmo_animation_schemas.h"
 #include "object/builtin/nmo_attributemanager_schemas.h"
+#include "object/builtin/nmo_beobject_schemas.h"
+#include "object/builtin/nmo_bitmap_slots.h"
 #include "object/builtin/nmo_group_schemas.h"
 #include "object/builtin/nmo_messagemanager_schemas.h"
 #include "object/builtin/nmo_parameter_schemas.h"
 #include "object/builtin/nmo_parameterlocal_schemas.h"
+#include "object/builtin/nmo_texture_schemas.h"
 #include "object/nmo_class_ids.h"
 #include "object/nmo_context.h"
 #include "object/nmo_manager_guids.h"
@@ -907,6 +911,292 @@ TEST(document_build, add_manager_state_policies_and_roundtrip)
     nmo_context_release(ctx);
 }
 
+static void assert_nested_5mode_struct(const nmo_parameter_state_t *state,
+                                       nmo_arena_t *arena,
+                                       nmo_object_id_t expected_outer_obj,
+                                       nmo_object_id_t expected_inner_obj)
+{
+    nmo_parameter_struct_member_t *members = NULL;
+    size_t count = 0u;
+    ASSERT_EQ(NMO_OK, nmo_parameter_read_struct(state, arena, &members, &count));
+    ASSERT_EQ(5u, count);
+
+    ASSERT_EQ(CKPARAM_MODE_BUFFER, members[0].mode);
+    ASSERT_EQ(sizeof(uint32_t), members[0].buffer_size);
+    uint32_t got_buf = 0u;
+    memcpy(&got_buf, members[0].buffer_data, sizeof(got_buf));
+    ASSERT_EQ(42u, got_buf);
+
+    ASSERT_EQ(CKPARAM_MODE_OBJECT, members[1].mode);
+    ASSERT_EQ(expected_outer_obj, members[1].object_id);
+
+    ASSERT_EQ(CKPARAM_MODE_MANAGER, members[2].mode);
+    ASSERT_TRUE(nmo_guid_equals(NMO_MANAGER_GUID_MESSAGE, members[2].manager_guid));
+    ASSERT_EQ(7u, members[2].manager_value);
+
+    ASSERT_EQ(CKPARAM_MODE_BUFFER, members[3].mode);
+    ASSERT_TRUE(nmo_guid_equals(CKPGUID_PARAMETERTYPE, members[3].type_guid));
+    ASSERT_EQ(sizeof(nmo_guid_t), members[3].buffer_size);
+    nmo_guid_t got_type_guid = NMO_GUID_NULL;
+    memcpy(&got_type_guid, members[3].buffer_data, sizeof(got_type_guid));
+    ASSERT_TRUE(nmo_guid_equals(CKPGUID_VECTOR, got_type_guid));
+
+    ASSERT_EQ(CKPARAM_MODE_SUBCHUNK, members[4].mode);
+    ASSERT_NOT_NULL(members[4].subchunk);
+    const nmo_parameter_state_t inner_view = {
+        .type_guid = members[4].type_guid,
+        .mode = CKPARAM_MODE_SUBCHUNK,
+        .has_state = true,
+        .subchunk = nmo_chunk_clone(members[4].subchunk, arena),
+    };
+    nmo_parameter_struct_member_t *inner = NULL;
+    size_t inner_count = 0u;
+    ASSERT_EQ(NMO_OK, nmo_parameter_read_struct(&inner_view, arena, &inner, &inner_count));
+    ASSERT_EQ(2u, inner_count);
+    ASSERT_EQ(CKPARAM_MODE_OBJECT, inner[0].mode);
+    ASSERT_EQ(expected_inner_obj, inner[0].object_id);
+    ASSERT_EQ(CKPARAM_MODE_BUFFER, inner[1].mode);
+    uint32_t got_inner_val = 0u;
+    memcpy(&got_inner_val, inner[1].buffer_data, sizeof(got_inner_val));
+    ASSERT_EQ(99u, got_inner_val);
+}
+
+TEST(document_build, struct_all_modes_nested_and_remap_detaches_source_doc)
+{
+    nmo_context_t *ctx = nmo_context_create(NULL);
+    ASSERT_NOT_NULL(ctx);
+
+    nmo_document_builder_t *src_builder = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_builder_create(ctx, NULL, 0u, &src_builder));
+    nmo_arena_t *src_arena = nmo_document_builder_get_arena(src_builder);
+
+    const nmo_document_build_object_desc_t e1 = {.id = 1u, .class_id = NMO_CID_3DENTITY, .name = "SrcE1"};
+    const nmo_document_build_object_desc_t e2 = {.id = 2u, .class_id = NMO_CID_3DENTITY, .name = "SrcE2"};
+    const nmo_document_build_object_desc_t p3 = {.id = 3u, .class_id = NMO_CID_PARAMETERLOCAL, .name = "NestedStruct"};
+    void *s_p3 = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_builder_add_object(src_builder, &e1, NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_builder_add_object(src_builder, &e2, NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_builder_add_object(src_builder, &p3, &s_p3, NULL));
+
+    const uint32_t inner_val = 99u;
+    const nmo_parameter_struct_member_t inner_members[2] = {
+        {.type_guid = CKPGUID_3DENTITY, .mode = CKPARAM_MODE_OBJECT, .object_id = 2u},
+        {.type_guid = CKPGUID_INT, .mode = CKPARAM_MODE_BUFFER,
+         .buffer_data = &inner_val, .buffer_size = sizeof(inner_val)},
+    };
+    nmo_parameter_state_t inner_state = {0};
+    ASSERT_EQ(NMO_OK, nmo_parameter_set_struct(
+        &inner_state, src_arena, CKPGUID_TEXGENREFEFFECT, inner_members, 2u));
+
+    const uint32_t outer_val = 42u;
+    const nmo_guid_t raw_type_guid = CKPGUID_VECTOR;
+    const nmo_parameter_struct_member_t outer_members[5] = {
+        {.type_guid = CKPGUID_INT, .mode = CKPARAM_MODE_BUFFER,
+         .buffer_data = &outer_val, .buffer_size = sizeof(outer_val)},
+        {.type_guid = CKPGUID_3DENTITY, .mode = CKPARAM_MODE_OBJECT, .object_id = 1u},
+        {.type_guid = CKPGUID_MESSAGE, .mode = CKPARAM_MODE_MANAGER,
+         .manager_guid = NMO_MANAGER_GUID_MESSAGE, .manager_value = 7u},
+        {.type_guid = CKPGUID_PARAMETERTYPE, .mode = CKPARAM_MODE_BUFFER,
+         .buffer_data = &raw_type_guid, .buffer_size = sizeof(raw_type_guid)},
+        {.type_guid = CKPGUID_TEXGENREFEFFECT, .mode = CKPARAM_MODE_SUBCHUNK,
+         .subchunk = inner_state.subchunk},
+    };
+    nmo_parameterlocal_state_t *pl = (nmo_parameterlocal_state_t *)s_p3;
+    ASSERT_EQ(NMO_OK, nmo_parameter_set_struct(
+        &pl->base, src_arena, CKPGUID_TEXGENREFEFFECT, outer_members, 5u));
+
+    nmo_document_t *src_doc = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_builder_finish(src_builder, &src_doc, NULL));
+    nmo_document_builder_destroy(src_builder);
+
+    nmo_arena_t *check_arena = nmo_arena_create(NULL, 16u * 1024u);
+    assert_nested_5mode_struct(&pl->base, check_arena, 1u, 2u);
+
+    const char *src_path = NMO_TEST_SCRATCH_FILE("test_doc_build_5mode_src.nmo");
+    remove(src_path);
+    ASSERT_EQ(NMO_OK, nmo_document_save_file(src_doc, src_path, NULL));
+    nmo_document_release(src_doc);
+
+    nmo_document_t *loaded_src = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, src_path, NULL, &loaded_src));
+    nmo_object_repository_t *lrepo = nmo_document_internal_repository(loaded_src);
+    nmo_object_t *l_p3 = nmo_object_repository_find_by_name(lrepo, "NestedStruct");
+    ASSERT_NOT_NULL(l_p3);
+    const nmo_parameter_state_t *loaded_ps = nmo_parameter_get_state(l_p3);
+    ASSERT_NOT_NULL(loaded_ps);
+    ASSERT_NOT_NULL(loaded_ps->subchunk);
+    ASSERT_NOT_NULL(loaded_ps->subchunk->file_context);
+
+    /* Standalone nmo_parameter_remap_subchunk detaches file_context and remaps nested IDs. */
+    nmo_parameter_state_t direct_remapped = *loaded_ps;
+    const id_remap_pair_t remap_pairs[3] = {{1u, 11u}, {2u, 22u}, {3u, 33u}};
+    const id_remap_list_t remap_list = {remap_pairs, 3u};
+    ASSERT_EQ(NMO_OK, nmo_parameter_remap_subchunk(
+        &direct_remapped, check_arena, remap_pair_fn, (void *)&remap_list));
+    ASSERT_NULL(direct_remapped.subchunk->file_context);
+
+    /* Copy into new builder, release loaded_src before saving dst_doc (ASan checks no UAF). */
+    nmo_document_builder_t *dst_builder = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_builder_create(ctx, NULL, 0u, &dst_builder));
+    nmo_object_t *l_e1 = nmo_object_repository_find_by_name(lrepo, "SrcE1");
+    nmo_object_t *l_e2 = nmo_object_repository_find_by_name(lrepo, "SrcE2");
+    ASSERT_NOT_NULL(l_e1);
+    ASSERT_NOT_NULL(l_e2);
+
+    const nmo_document_build_object_desc_t d_e1 = {
+        .id = 11u, .class_id = NMO_CID_3DENTITY, .name = "SrcE1", .file_id = 11u,
+    };
+    const nmo_document_build_object_desc_t d_e2 = {
+        .id = 22u, .class_id = NMO_CID_3DENTITY, .name = "SrcE2", .file_id = 22u,
+    };
+    const nmo_document_build_object_desc_t d_p3 = {
+        .id = 33u, .class_id = NMO_CID_PARAMETERLOCAL, .name = "NestedStruct", .file_id = 33u,
+    };
+    const id_remap_pair_t copy_pairs[3] = {
+        {l_e1->id, 11u}, {l_e2->id, 22u}, {l_p3->id, 33u},
+    };
+    const id_remap_list_t copy_list = {copy_pairs, 3u};
+    ASSERT_EQ(NMO_OK, nmo_document_builder_add_object_copy(
+        dst_builder, &d_e1, nmo_object_get_state(l_e1), l_e1->state_size,
+        remap_pair_fn, (void *)&copy_list, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_builder_add_object_copy(
+        dst_builder, &d_e2, nmo_object_get_state(l_e2), l_e2->state_size,
+        remap_pair_fn, (void *)&copy_list, NULL));
+    void *dst_p3_raw = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_builder_add_object_copy(
+        dst_builder, &d_p3, nmo_object_get_state(l_p3), l_p3->state_size,
+        remap_pair_fn, (void *)&copy_list, &dst_p3_raw));
+    nmo_document_t *dst_doc = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_builder_finish(dst_builder, &dst_doc, NULL));
+    nmo_document_builder_destroy(dst_builder);
+
+    nmo_document_release(loaded_src);
+    assert_nested_5mode_struct(&direct_remapped, check_arena, 11u, 22u);
+    assert_nested_5mode_struct(
+        nmo_parameter_state_from_raw(NMO_CID_PARAMETERLOCAL, dst_p3_raw),
+        check_arena, 11u, 22u);
+
+    const char *dst_path1 = NMO_TEST_SCRATCH_FILE("test_doc_build_5mode_dst1.nmo");
+    const char *dst_path2 = NMO_TEST_SCRATCH_FILE("test_doc_build_5mode_dst2.nmo");
+    remove(dst_path1);
+    remove(dst_path2);
+    ASSERT_EQ(NMO_OK, nmo_document_save_file(dst_doc, dst_path1, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_save_file(dst_doc, dst_path2, NULL));
+
+    nmo_document_t *reloaded_dst = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, dst_path2, NULL, &reloaded_dst));
+    nmo_object_repository_t *rrepo = nmo_document_internal_repository(reloaded_dst);
+    nmo_object_t *r_e1 = nmo_object_repository_find_by_name(rrepo, "SrcE1");
+    nmo_object_t *r_e2 = nmo_object_repository_find_by_name(rrepo, "SrcE2");
+    nmo_object_t *r_p3 = nmo_object_repository_find_by_name(rrepo, "NestedStruct");
+    ASSERT_NOT_NULL(r_e1);
+    ASSERT_NOT_NULL(r_e2);
+    ASSERT_NOT_NULL(r_p3);
+    assert_nested_5mode_struct(nmo_parameter_get_state(r_p3), check_arena, r_e1->id, r_e2->id);
+
+    nmo_arena_destroy(check_arena);
+    nmo_document_release(reloaded_dst);
+    nmo_document_release(dst_doc);
+    remove(src_path);
+    remove(dst_path1);
+    remove(dst_path2);
+    nmo_context_release(ctx);
+}
+
+TEST(document_build, texture_raw_slot_copy_aliasing_and_legacy_promotions)
+{
+    nmo_context_t *ctx = nmo_context_create(NULL);
+    ASSERT_NOT_NULL(ctx);
+    nmo_arena_t *tmp = nmo_arena_create(NULL, 16u * 1024u);
+
+    /* Self-copy & NULL-plane zeroing on nmo_texture_raw_slot_copy */
+    uint8_t px[16] = {10u, 20u, 30u, 255u, 40u, 50u, 60u, 255u, 0};
+    nmo_texture_raw_slot_t slot = {0};
+    ASSERT_EQ(NMO_OK, nmo_texture_raw_slot_from_rgba32(tmp, px, 2, 2, &slot));
+    const uint8_t *orig_blue = slot.blue_data;
+    slot.alpha_data = NULL;
+    slot.alpha_size = 999u; /* stale nonzero size on NULL plane must be zeroed */
+    ASSERT_EQ(NMO_OK, nmo_texture_raw_slot_copy(tmp, &slot, &slot));
+    ASSERT_TRUE(slot.blue_data != orig_blue);
+    ASSERT_NULL(slot.alpha_data);
+    ASSERT_EQ(0u, slot.alpha_size);
+    ASSERT_EQ(4u, slot.blue_size);
+
+    /* Invalid-argument check on nmo_texture_set_user_mipmaps */
+    nmo_texture_state_t bad_tx = {0};
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_texture_set_user_mipmaps(NULL, NULL, 0u));
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_texture_set_user_mipmaps(&bad_tx, NULL, 1u));
+
+    /* Legacy CKObjectAnimation, CKBeObject priority, and CKTexture promotion save/reload */
+    nmo_document_builder_t *builder = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_builder_create(ctx, NULL, 0u, &builder));
+    const nmo_document_build_object_desc_t oa_desc = {
+        .id = 1u, .class_id = NMO_CID_OBJECTANIMATION, .name = "LegacyAnim",
+    };
+    const nmo_document_build_object_desc_t be_desc = {
+        .id = 2u, .class_id = NMO_CID_BEOBJECT, .name = "LegacyBe",
+    };
+    const nmo_document_build_object_desc_t tx_desc = {
+        .id = 3u, .class_id = NMO_CID_TEXTURE, .name = "LegacyTex",
+    };
+    void *s_oa = NULL, *s_be = NULL, *s_tx = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_builder_add_object(builder, &oa_desc, &s_oa, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_builder_add_object(builder, &be_desc, &s_be, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_builder_add_object(builder, &tx_desc, &s_tx, NULL));
+
+    nmo_objectanimation_state_t *oa = (nmo_objectanimation_state_t *)s_oa;
+    oa->format = CKOBJANIM_FORMAT_LEGACY;
+    oa->has_root_pos = 1u;
+    oa->root_pos = (nmo_vector_t){3.0f, 4.0f, 5.0f};
+
+    nmo_beobject_state_t *be = (nmo_beobject_state_t *)s_be;
+    be->has_data_section = 1u;
+    be->data_is_legacy = 1u;
+    nmo_beobject_set_priority(be, 9);
+
+    nmo_texture_state_t *tx = (nmo_texture_state_t *)s_tx;
+    tx->has_oldtexonly = 0u;
+    tx->has_legacy_video_format = 1u;
+    tx->legacy_use_mipmap = 1;
+    tx->mipmap_level = UINT8_MAX;
+    tx->is_transparent = 1u;
+    tx->transparent_color = 0xFF112233u;
+    nmo_texture_promote_for_modern_save(tx);
+
+    nmo_document_t *doc = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_builder_finish(builder, &doc, NULL));
+    nmo_document_builder_destroy(builder);
+
+    const char *path = NMO_TEST_SCRATCH_FILE("test_doc_build_legacy_promo.nmo");
+    remove(path);
+    ASSERT_EQ(NMO_OK, nmo_document_save_file(doc, path, NULL));
+    nmo_document_release(doc);
+
+    nmo_document_t *reloaded = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, path, NULL, &reloaded));
+    nmo_object_repository_t *repo = nmo_document_internal_repository(reloaded);
+
+    const nmo_objectanimation_state_t *r_oa = (const nmo_objectanimation_state_t *)
+        nmo_object_get_state(nmo_object_repository_find_by_name(repo, "LegacyAnim"));
+    ASSERT_EQ(CKOBJANIM_FORMAT_LEGACY, r_oa->format);
+    ASSERT_FLOAT_EQ(3.0f, r_oa->root_pos.x, 1e-4f);
+
+    const nmo_beobject_state_t *r_be = (const nmo_beobject_state_t *)
+        nmo_object_get_state(nmo_object_repository_find_by_name(repo, "LegacyBe"));
+    ASSERT_EQ(9, r_be->priority);
+
+    const nmo_texture_state_t *r_tx = (const nmo_texture_state_t *)
+        nmo_object_get_state(nmo_object_repository_find_by_name(repo, "LegacyTex"));
+    ASSERT_EQ(1u, r_tx->is_transparent);
+    ASSERT_EQ(UINT8_MAX, r_tx->mipmap_level);
+    ASSERT_EQ(0xFF112233u, r_tx->transparent_color);
+
+    nmo_arena_destroy(tmp);
+    nmo_document_release(reloaded);
+    remove(path);
+    nmo_context_release(ctx);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(document_build, synthetic_roundtrip_metadata_and_dedup);
     REGISTER_TEST(document_build, copy_detaches_array_allocator_even_with_default_desc);
@@ -916,4 +1206,6 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(document_build, validates_duplicate_ids_and_bad_arguments);
     REGISTER_TEST(document_build, parameter_subchunk_setters_roundtrip_and_double_save);
     REGISTER_TEST(document_build, add_manager_state_policies_and_roundtrip);
+    REGISTER_TEST(document_build, struct_all_modes_nested_and_remap_detaches_source_doc);
+    REGISTER_TEST(document_build, texture_raw_slot_copy_aliasing_and_legacy_promotions);
 TEST_MAIN_END()

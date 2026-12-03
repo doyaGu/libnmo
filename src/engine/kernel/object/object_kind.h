@@ -51,6 +51,10 @@ typedef struct eng_export_context {
         uint32_t flags,
         nmo_object_id_t *out_doc_id,
         void **out_state);
+    void *(*find_exported_state)(
+        void *user,
+        nmo_object_id_t doc_id,
+        nmo_class_id_t *out_class_id);
     void *user;
 } eng_export_context_t;
 

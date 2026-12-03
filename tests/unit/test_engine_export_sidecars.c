@@ -6,6 +6,7 @@
 #include "engine_fixture.h"
 
 #include "../../src/engine/kernel/entity3d/transform.h"
+#include "../../src/engine/kernel/lifecycle/scene.h"
 #include "../../src/engine/kernel/object/array.h"
 #include "../../src/engine/kernel/object/attributes.h"
 #include "../../src/engine/motion/animation/animation_internal.h"
@@ -14,10 +15,14 @@
 #include "document/nmo_document_save.h"
 #include "engine/nmo_engine_export.h"
 #include "engine/nmo_engine_render.h"
+#include "engine/sdk/nmo_engine_bitmap.h"
+#include "engine/sdk/nmo_engine_curve.h"
 #include "engine/sdk/nmo_engine_object.h"
+#include "engine/sdk/nmo_engine_overlay.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/builtin/nmo_animation_schemas.h"
 #include "object/builtin/nmo_attributemanager_schemas.h"
+#include "object/builtin/nmo_curve_schemas.h"
 #include "object/builtin/nmo_dataarray_schemas.h"
 #include "object/builtin/nmo_grid_schemas.h"
 #include "object/builtin/nmo_group_schemas.h"
@@ -335,8 +340,10 @@ TEST(engine_export_sidecars, kernel_live_params_and_dataarray_columns)
     ASSERT_TRUE(crv_v != NULL && crv_v->size >= sizeof(nmo_curve2d_point_t) + 12u);
     const nmo_curve2d_point_t *ro_pts = NULL;
     uint32_t pt_cnt = 0u;
-    ASSERT_TRUE(eng_curve2d_points(crv_v->data, crv_v->size, &ro_pts, &pt_cnt));
+    float ro_coeff = 0.0f;
+    ASSERT_TRUE(eng_curve2d_points(crv_v->data, crv_v->size, &ro_pts, &pt_cnt, &ro_coeff));
     ASSERT_EQ(2u, pt_cnt);
+    ASSERT_FLOAT_EQ(10.0f, ro_coeff, 1e-4f);
     uint8_t *mut_bytes = (uint8_t *)eng_storage_alloc(f.engine->host_allocator, crv_v->size);
     memcpy(mut_bytes, crv_v->data, crv_v->size);
     nmo_curve2d_point_t patched = ro_pts[0];
@@ -631,6 +638,406 @@ TEST(engine_export_sidecars, domain_animation_material_texture_and_sprite_roundt
     fixture_end(&f);
 }
 
+TEST(engine_export_sidecars, polish_params_curve_type_change_struct_attr_and_donotsave)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t host_ent = fixture_create(&f, NMO_CID_3DENTITY, "AttrHost");
+    nmo_object_id_t p_switch = fixture_create(&f, NMO_CID_PARAMETERLOCAL, "PSwitch");
+    nmo_object_id_t p_curve_custom = fixture_create(&f, NMO_CID_PARAMETERLOCAL, "PCurveCustom");
+    nmo_object_id_t p_curve_clear = fixture_create(&f, NMO_CID_PARAMETERLOCAL, "PCurveClear");
+    nmo_object_id_t excl_param = fixture_create(&f, NMO_CID_PARAMETERLOCAL, "ExclAttrParam");
+
+    uint32_t floor_type = create_attr_type(
+        &f, "StructAttr", CKPGUID_TEXGENREFEFFECT, "StructCat", NMO_CID_3DENTITY);
+    uint32_t nosave_type = create_attr_type(
+        &f, "NoSaveAttr", CKPGUID_INT, "StructCat", NMO_CID_3DENTITY);
+    uint32_t excl_type = create_attr_type(
+        &f, "ExclObjAttr", CKPGUID_INT, "StructCat", NMO_CID_3DENTITY);
+    ASSERT_TRUE(floor_type != UINT32_MAX);
+    ASSERT_TRUE(nosave_type != UINT32_MAX);
+    ASSERT_TRUE(excl_type != UINT32_MAX);
+
+    nmo_arena_t *doc_arena = nmo_document_internal_arena(f.document);
+    ((nmo_parameterlocal_state_t *)fixture_state(&f, p_switch))->base.type_guid = CKPGUID_INT;
+
+    nmo_parameterlocal_state_t *pcc = (nmo_parameterlocal_state_t *)fixture_state(&f, p_curve_custom);
+    const nmo_curve2d_point_t init_pts[2] = {{.x = 0.0f, .y = 0.1f}, {.x = 1.0f, .y = 0.9f}};
+    ASSERT_EQ(NMO_OK, nmo_parameter_set_2d_curve(&pcc->base, doc_arena, init_pts, 2u, 27.5f));
+
+    nmo_parameterlocal_state_t *pcl = (nmo_parameterlocal_state_t *)fixture_state(&f, p_curve_clear);
+    ASSERT_EQ(NMO_OK, nmo_parameter_set_2d_curve(&pcl->base, doc_arena, init_pts, 2u, 15.0f));
+
+    nmo_parameterlocal_state_t *pex = (nmo_parameterlocal_state_t *)fixture_state(&f, excl_param);
+    pex->base.type_guid = CKPGUID_INT;
+    pex->base.mode = CKPARAM_MODE_BUFFER;
+    pex->base.has_state = true;
+    int32_t excl_v = 88;
+    ASSERT_EQ(NMO_OK, nmo_array_resize(&pex->base.buffer_data, sizeof(excl_v)));
+    memcpy(pex->base.buffer_data.data, &excl_v, sizeof(excl_v));
+    nmo_object_t *excl_doc_obj = nmo_object_repository_find_by_id(f.repo, excl_param);
+    ASSERT_NOT_NULL(excl_doc_obj);
+    excl_doc_obj->flags |= CK_OBJECT_NOTTOBESAVED;
+
+    /* Attach ExclObjAttr referencing excl_param directly on AttrHost before start. */
+    nmo_beobject_state_t *host_be = (nmo_beobject_state_t *)fixture_state(&f, host_ent);
+    ASSERT_EQ(NMO_OK, nmo_array_resize(&host_be->attributes, 1u));
+    NMO_ARRAY_DATA(nmo_beobject_attribute_t, &host_be->attributes)[0] = (nmo_beobject_attribute_t){
+        .type_id = excl_type,
+        .parameter = nmo_ref_from_id(excl_param),
+    };
+    host_be->has_attributes_section = 1u;
+
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+
+    /* Switch PSwitch from CKPGUID_INT to CKPGUID_FLOAT at runtime */
+    ASSERT_EQ(NMO_OK, eng_load_parameter_object(f.engine, p_switch));
+    eng_param_t *sw = eng_live_value_parameter(f.engine, p_switch);
+    ASSERT_NOT_NULL(sw);
+    sw->type = CKPGUID_FLOAT;
+    sw->type_desc = nmo_type_registry_find_by_guid(f.engine->types, CKPGUID_FLOAT);
+    float sw_f = 4.25f;
+    ASSERT_EQ(NMO_OK, eng_param_write(f.engine, sw, &sw_f, sizeof(sw_f)));
+
+    /* Clear PCurveClear points to 0 at runtime while leaving PCurveCustom at 27.5 */
+    ASSERT_EQ(NMO_OK, eng_load_parameter_object(f.engine, p_curve_custom));
+    ASSERT_EQ(NMO_OK, eng_load_parameter_object(f.engine, p_curve_clear));
+    eng_param_t *clr_p = eng_live_value_parameter(f.engine, p_curve_clear);
+    ASSERT_NOT_NULL(clr_p);
+    ASSERT_EQ(NMO_OK, eng_param_clear(f.engine, clr_p));
+
+    /* Add StructAttr with inline 2-int fields + NoSaveAttr marked DONOTSAVE */
+    ASSERT_TRUE(nmo_engine_object_set_attribute(f.engine, host_ent, (int32_t)floor_type));
+    ASSERT_TRUE(nmo_engine_object_set_attribute(f.engine, host_ent, (int32_t)nosave_type));
+    NMO_ARRAY_DATA(eng_attribute_type_t, &f.engine->attributes.types)[nosave_type].flags |=
+        CK_ATTRIBUT_DONOTSAVE;
+    eng_attribute_t *st_attr = eng_attribute_find(f.engine, host_ent, (int32_t)floor_type);
+    ASSERT_NOT_NULL(st_attr);
+    st_attr->fields = (int32_t *)eng_storage_calloc(f.engine->world_allocator, 2u, sizeof(int32_t));
+    ASSERT_NOT_NULL(st_attr->fields);
+    st_attr->fields[0] = 17;
+    st_attr->fields[1] = -31;
+    st_attr->field_count = 2u;
+
+    nmo_document_t *mem_doc = NULL, *file_doc = NULL;
+    export_save_and_reload(f.engine, f.ctx, "m2_polish_params.nmo", &mem_doc, &file_doc);
+
+    /* Excluded parameter must not be duplicated when ExclObjAttr references it. */
+    ASSERT_NULL(find_doc_obj(file_doc, "ExclAttrParam"));
+
+    const nmo_parameter_state_t *r_sw = nmo_parameter_get_state(find_doc_obj(file_doc, "PSwitch"));
+    ASSERT_TRUE(nmo_guid_equals(CKPGUID_FLOAT, r_sw->type_guid));
+    ASSERT_EQ(sizeof(float), r_sw->buffer_data.count);
+    float got_f = 0.0f;
+    memcpy(&got_f, r_sw->buffer_data.data, sizeof(got_f));
+    ASSERT_FLOAT_EQ(4.25f, got_f, 1e-4f);
+
+    nmo_engine_t *re = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_create(file_doc, NULL, &re));
+    ASSERT_EQ(NMO_OK, nmo_bb_virtools_register(re));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(re, NMO_ENGINE_START_ALL));
+
+    nmo_object_id_t r_cc_id = find_doc_obj(file_doc, "PCurveCustom")->id;
+    ASSERT_EQ(NMO_OK, eng_load_parameter_object(re, r_cc_id));
+    const eng_value_t *cc_v = eng_param_value(re, eng_live_value_parameter(re, r_cc_id));
+    const nmo_curve2d_point_t *ro_pts = NULL;
+    uint32_t pt_cnt = 0u;
+    float ro_coeff = 0.0f;
+    ASSERT_TRUE(eng_curve2d_points(cc_v->data, cc_v->size, &ro_pts, &pt_cnt, &ro_coeff));
+    ASSERT_EQ(2u, pt_cnt);
+    ASSERT_FLOAT_EQ(27.5f, ro_coeff, 1e-4f);
+
+    nmo_object_id_t r_cl_id = find_doc_obj(file_doc, "PCurveClear")->id;
+    ASSERT_EQ(NMO_OK, eng_load_parameter_object(re, r_cl_id));
+    const eng_value_t *cl_v = eng_param_value(re, eng_live_value_parameter(re, r_cl_id));
+    ASSERT_TRUE(eng_curve2d_points(cl_v->data, cl_v->size, &ro_pts, &pt_cnt, &ro_coeff));
+    ASSERT_EQ(0u, pt_cnt);
+
+    ASSERT_EQ(-1, find_attr_type_by_name(re, "NoSaveAttr"));
+    int32_t r_struct_t = find_attr_type_by_name(re, "StructAttr");
+    ASSERT_TRUE(r_struct_t >= 0);
+    nmo_object_t *r_host = find_doc_obj(file_doc, "AttrHost");
+    eng_attribute_t *r_st_attr = eng_attribute_find(re, r_host->id, r_struct_t);
+    ASSERT_NOT_NULL(r_st_attr);
+    ASSERT_EQ(2u, r_st_attr->field_count);
+    ASSERT_NOT_NULL(r_st_attr->fields);
+    ASSERT_EQ(17, r_st_attr->fields[0]);
+    ASSERT_EQ(-31, r_st_attr->fields[1]);
+
+    const nmo_beobject_state_t *r_host_be = (const nmo_beobject_state_t *)nmo_object_get_state(r_host);
+    /* Only StructAttr and ExclObjAttr (skipped param -> no synthetic) or StructAttr: check count <= 2 and no NoSaveAttr. */
+    int32_t r_excl_t = find_attr_type_by_name(re, "ExclObjAttr");
+    for (size_t i = 0u; i < r_host_be->attributes.count; ++i) {
+        uint32_t t = NMO_ARRAY_DATA(nmo_beobject_attribute_t, &r_host_be->attributes)[i].type_id;
+        ASSERT_TRUE(t == (uint32_t)r_struct_t || (r_excl_t >= 0 && t == (uint32_t)r_excl_t));
+    }
+
+    nmo_engine_destroy(re);
+    nmo_document_release(mem_doc);
+    nmo_document_release(file_doc);
+    fixture_end(&f);
+}
+
+TEST(engine_export_sidecars, polish_texture_growth_mipmaps_readonly_and_material_preserve)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t grow_tex = fixture_create(&f, NMO_CID_TEXTURE, "GrowTex");
+    nmo_object_id_t ro_tex = fixture_create(&f, NMO_CID_TEXTURE, "ReadOnlyTex");
+    nmo_object_id_t leg_tex = fixture_create(&f, NMO_CID_TEXTURE, "UntouchedLegacyTex");
+    nmo_object_id_t base_sp = fixture_create(&f, NMO_CID_SPRITE, "BaseSp2");
+    nmo_object_id_t shr_sp = fixture_create(&f, NMO_CID_SPRITE, "SharedSp2");
+    nmo_object_id_t bump_mat = fixture_create(&f, NMO_CID_MATERIAL, "BumpMat");
+    nmo_object_id_t bump_prm = fixture_create(&f, NMO_CID_PARAMETERLOCAL, "BumpParam");
+    nmo_object_id_t tg_mat = fixture_create(&f, NMO_CID_MATERIAL, "UpdateTexGenMat");
+    nmo_object_id_t tg_prm = fixture_create(&f, NMO_CID_PARAMETERLOCAL, "ExistingTexGenParam");
+
+    nmo_arena_t *doc_arena = nmo_document_internal_arena(f.document);
+    uint8_t px4[16] = {
+        11u, 22u, 33u, 255u, 44u, 55u, 66u, 255u,
+        77u, 88u, 99u, 255u, 111u, 122u, 133u, 255u,
+    };
+
+    /* ReadOnlyTex has raw pixels + filename keep_me.tga */
+    nmo_texture_state_t *ro_ts = (nmo_texture_state_t *)fixture_state(&f, ro_tex);
+    nmo_texture_raw_slot_t *ro_raw = (nmo_texture_raw_slot_t *)nmo_arena_alloc(
+        doc_arena, sizeof(*ro_raw), _Alignof(nmo_texture_raw_slot_t));
+    ASSERT_EQ(NMO_OK, nmo_texture_raw_slot_from_rgba32(doc_arena, px4, 2, 2, ro_raw));
+    char **ro_names = (char **)nmo_arena_alloc(doc_arena, sizeof(char *), _Alignof(char *));
+    ro_names[0] = (char *)nmo_arena_strdup(doc_arena, "keep_me.tga");
+    nmo_bitmap_slots_t ro_slots = {
+        .kind = CKTEXTURE_BITMAP_RAW,
+        .slot_count = 1u,
+        .raw_slots = ro_raw,
+        .has_slot_filenames = 1u,
+        .slot_filenames = ro_names,
+    };
+    nmo_texture_apply_bitmap_slots(ro_ts, &ro_slots);
+
+    /* GrowTex starts 2x2 with 1 slot + 1 user mipmap level (to be cleared when recreated 4x4) */
+    nmo_texture_state_t *gr_ts = (nmo_texture_state_t *)fixture_state(&f, grow_tex);
+    nmo_texture_raw_slot_t *gr_raw = (nmo_texture_raw_slot_t *)nmo_arena_alloc(
+        doc_arena, sizeof(*gr_raw), _Alignof(nmo_texture_raw_slot_t));
+    ASSERT_EQ(NMO_OK, nmo_texture_raw_slot_from_rgba32(doc_arena, px4, 2, 2, gr_raw));
+    nmo_bitmap_slots_t gr_slots = {.kind = CKTEXTURE_BITMAP_RAW, .slot_count = 1u, .raw_slots = gr_raw};
+    nmo_texture_apply_bitmap_slots(gr_ts, &gr_slots);
+    nmo_texture_raw_slot_t *gr_mip = (nmo_texture_raw_slot_t *)nmo_arena_alloc(
+        doc_arena, sizeof(*gr_mip), _Alignof(nmo_texture_raw_slot_t));
+    ASSERT_EQ(NMO_OK, nmo_texture_raw_slot_from_rgba32(doc_arena, px4, 1, 1, gr_mip));
+    ASSERT_EQ(NMO_OK, nmo_texture_set_user_mipmaps(gr_ts, gr_mip, 1u));
+
+    /* UntouchedLegacyTex has pre-v5 legacy flags and zero runtime edits */
+    nmo_texture_state_t *lg_ts = (nmo_texture_state_t *)fixture_state(&f, leg_tex);
+    lg_ts->has_oldtexonly = 0u;
+    lg_ts->has_legacy_video_format = 1u;
+    lg_ts->legacy_use_mipmap = 1;
+    lg_ts->mipmap_level = UINT8_MAX;
+    lg_ts->is_transparent = 1u;
+
+    /* BaseSp2 & SharedSp2 */
+    nmo_sprite_state_t *bsp = (nmo_sprite_state_t *)fixture_state(&f, base_sp);
+    nmo_texture_raw_slot_t *sp_raw = (nmo_texture_raw_slot_t *)nmo_arena_alloc(
+        doc_arena, sizeof(*sp_raw), _Alignof(nmo_texture_raw_slot_t));
+    ASSERT_EQ(NMO_OK, nmo_texture_raw_slot_from_rgba32(doc_arena, px4, 2, 2, sp_raw));
+    bsp->has_bitmap_data = true;
+    bsp->bitmap = (nmo_bitmap_slots_t){.kind = CKTEXTURE_BITMAP_RAW, .slot_count = 1u, .raw_slots = sp_raw};
+    nmo_sprite_state_t *ssp = (nmo_sprite_state_t *)fixture_state(&f, shr_sp);
+    ssp->has_sprite_ref = true;
+    ssp->sprite_ref = nmo_ref_from_id(base_sp);
+
+    /* Non-texgen BumpMat (effect=5) and existing TexGenMat (effect=1 -> updated to 2 + owner) */
+    nmo_parameterlocal_state_t *bp_s = (nmo_parameterlocal_state_t *)fixture_state(&f, bump_prm);
+    bp_s->base.type_guid = CKPGUID_INT;
+    bp_s->base.mode = CKPARAM_MODE_BUFFER;
+    bp_s->base.has_state = true;
+    int32_t bp_val = 5;
+    ASSERT_EQ(NMO_OK, nmo_array_resize(&bp_s->base.buffer_data, sizeof(bp_val)));
+    memcpy(bp_s->base.buffer_data.data, &bp_val, sizeof(bp_val));
+    nmo_material_state_t *bm_s = (nmo_material_state_t *)fixture_state(&f, bump_mat);
+    bm_s->has_effect = 1u;
+    bm_s->effect = 5u;
+    bm_s->has_effect_param = 1u;
+    bm_s->effect_parameter = nmo_ref_from_id(bump_prm);
+
+    nmo_parameterlocal_state_t *tgp_s = (nmo_parameterlocal_state_t *)fixture_state(&f, tg_prm);
+    tgp_s->base.type_guid = CKPGUID_TEXGENEFFECT;
+    tgp_s->base.mode = CKPARAM_MODE_BUFFER;
+    tgp_s->base.has_state = true;
+    uint32_t tg_v0 = 1u;
+    ASSERT_EQ(NMO_OK, nmo_array_resize(&tgp_s->base.buffer_data, sizeof(tg_v0)));
+    memcpy(tgp_s->base.buffer_data.data, &tg_v0, sizeof(tg_v0));
+    nmo_material_state_t *tgm_s = (nmo_material_state_t *)fixture_state(&f, tg_mat);
+    tgm_s->has_effect = 1u;
+    tgm_s->effect = 1u;
+    tgm_s->has_effect_param = 1u;
+    tgm_s->effect_parameter = nmo_ref_from_id(tg_prm);
+
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+
+    /* Grow GrowTex to 2 slots AND recreate at 4x4 (drops stale user mipmap level). */
+    eng_texture_t *gr_rt = eng_texture(f.engine, grow_tex);
+    ASSERT_NOT_NULL(gr_rt);
+    ASSERT_TRUE(eng_texture_create(f.engine, gr_rt, 4, 4, 0));
+    ASSERT_TRUE(eng_texture_create(f.engine, gr_rt, 4, 4, 1));
+    eng_surface_t *gr_s1 = eng_texture_surface_mut(f.engine, gr_rt, 1);
+    ASSERT_NOT_NULL(gr_s1);
+    gr_s1->rgba[0] = 222u;
+
+    /* Read-only queries must NOT dirty ReadOnlyTex or detach SharedSp2. */
+    const float uv[2] = {0.25f, 0.25f};
+    float sampled[4] = {0};
+    (void)nmo_engine_bitmap_sample(f.engine, ro_tex, 0, uv, true, VXTEXTURE_ADDRESSCLAMP, sampled);
+    nmo_engine_image_t sp_img = {0};
+    ASSERT_TRUE(nmo_engine_sprite_image(f.engine, shr_sp, &sp_img));
+
+    /* Capture/restore IC on BumpMat; update UpdateTexGenMat in place. */
+    eng_save_ic(f.engine, bump_mat);
+    eng_restore_ic(f.engine, bump_mat);
+    ASSERT_TRUE(eng_material_set_texgen(f.engine, tg_mat, 2, f.owner_id));
+
+    nmo_document_t *mem_doc = NULL, *file_doc = NULL;
+    export_save_and_reload(f.engine, f.ctx, "m2_polish_tex_mat.nmo", &mem_doc, &file_doc);
+
+    const nmo_texture_state_t *r_gr = (const nmo_texture_state_t *)find_doc_state(file_doc, "GrowTex");
+    ASSERT_EQ(2u, r_gr->slot_count);
+    ASSERT_EQ(4, r_gr->raw_slots[1].width);
+    ASSERT_EQ(0u, r_gr->has_user_mipmaps);
+
+    const nmo_texture_state_t *r_ro = (const nmo_texture_state_t *)find_doc_state(file_doc, "ReadOnlyTex");
+    ASSERT_TRUE(r_ro->has_slot_filenames);
+    ASSERT_STR_EQ("keep_me.tga", r_ro->slot_filenames[0]);
+
+    const nmo_texture_state_t *r_lg = (const nmo_texture_state_t *)find_doc_state(file_doc, "UntouchedLegacyTex");
+    ASSERT_EQ(0u, r_lg->has_legacy_video_format);
+    ASSERT_EQ(UINT8_MAX, r_lg->mipmap_level);
+    ASSERT_EQ(1u, r_lg->is_transparent);
+
+    const nmo_sprite_state_t *r_ssp = (const nmo_sprite_state_t *)find_doc_state(file_doc, "SharedSp2");
+    ASSERT_TRUE(r_ssp->has_sprite_ref);
+
+    const nmo_material_state_t *r_bm = (const nmo_material_state_t *)find_doc_state(file_doc, "BumpMat");
+    ASSERT_EQ(5u, r_bm->effect);
+    ASSERT_EQ(find_doc_obj(file_doc, "BumpParam")->id, nmo_ref_runtime_id(&r_bm->effect_parameter));
+
+    /* UpdateTexGenMat reused ExistingTexGenParam without duplicating TexGen Params */
+    ASSERT_NULL(find_doc_obj(file_doc, "TexGen Params"));
+    const nmo_material_state_t *r_tg = (const nmo_material_state_t *)find_doc_state(file_doc, "UpdateTexGenMat");
+    ASSERT_EQ(2u, r_tg->effect);
+    ASSERT_EQ(find_doc_obj(file_doc, "ExistingTexGenParam")->id,
+              nmo_ref_runtime_id(&r_tg->effect_parameter));
+
+    nmo_document_release(mem_doc);
+    nmo_document_release(file_doc);
+    fixture_end(&f);
+}
+
+TEST(engine_export_sidecars, polish_cold_keyed_anim_portal_filter_and_curvepoint_sync)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t ka_id = fixture_create(&f, NMO_CID_KEYEDANIMATION, "ColdKA");
+    nmo_object_id_t oa_root = fixture_create(&f, NMO_CID_OBJECTANIMATION, "ColdRootOA");
+    nmo_object_id_t oa_child = fixture_create(&f, NMO_CID_OBJECTANIMATION, "ColdChildOA");
+    nmo_object_id_t oa_none = fixture_create(&f, NMO_CID_OBJECTANIMATION, "ColdNoneOA");
+    nmo_object_id_t root_ent = fixture_create(&f, NMO_CID_3DENTITY, "KARootEnt");
+    nmo_object_id_t ch_ent = fixture_create(&f, NMO_CID_3DENTITY, "KAChildEnt");
+    nmo_object_id_t place_a = fixture_create(&f, NMO_CID_PLACE, "PlaceA");
+    nmo_object_id_t place_b = fixture_create(&f, NMO_CID_PLACE, "PlaceB");
+    nmo_object_id_t portal_excl = fixture_create(&f, NMO_CID_3DENTITY, "PortalExcl");
+    nmo_object_id_t curve = fixture_create(&f, NMO_CID_CURVE, "SyncCurve");
+    nmo_object_id_t cp1 = fixture_create(&f, NMO_CID_CURVEPOINT, "SyncCP1");
+    nmo_object_id_t cp2 = fixture_create(&f, NMO_CID_CURVEPOINT, "SyncCP2");
+
+    nmo_object_t *pexcl_doc = nmo_object_repository_find_by_id(f.repo, portal_excl);
+    ASSERT_NOT_NULL(pexcl_doc);
+    pexcl_doc->flags |= CK_OBJECT_NOTTOBESAVED;
+
+    nmo_arena_t *doc_arena = nmo_document_internal_arena(f.document);
+    nmo_3dentity_state_t *c3d = (nmo_3dentity_state_t *)fixture_state(&f, ch_ent);
+    c3d->parent = nmo_ref_from_id(root_ent);
+
+    nmo_objectanimation_state_t *oar_s = (nmo_objectanimation_state_t *)fixture_state(&f, oa_root);
+    oar_s->format = CKOBJANIM_FORMAT_CONTROLLERS;
+    oar_s->has_root_pos = 1u;
+    oar_s->entity = nmo_ref_from_id(root_ent);
+
+    nmo_objectanimation_state_t *oac_s = (nmo_objectanimation_state_t *)fixture_state(&f, oa_child);
+    oac_s->format = CKOBJANIM_FORMAT_CONTROLLERS;
+    oac_s->has_root_pos = 1u;
+    oac_s->entity = nmo_ref_from_id(ch_ent);
+
+    nmo_objectanimation_state_t *oan_s = (nmo_objectanimation_state_t *)fixture_state(&f, oa_none);
+    oan_s->format = CKOBJANIM_FORMAT_NONE;
+    oan_s->has_root_pos = 0u;
+    oan_s->entity = nmo_ref_from_id(ch_ent);
+
+    nmo_keyedanimation_state_t *ka_s = (nmo_keyedanimation_state_t *)fixture_state(&f, ka_id);
+    ka_s->base.has_root_entity = 1u;
+    ka_s->base.root_entity = nmo_ref_from_id(root_ent);
+    ka_s->animation_count = 3u;
+    ka_s->animation_ids = (nmo_ref_t *)nmo_arena_alloc(
+        doc_arena, 3u * sizeof(nmo_ref_t), _Alignof(nmo_ref_t));
+    ka_s->animation_ids[0] = nmo_ref_from_id(oa_root);
+    ka_s->animation_ids[1] = nmo_ref_from_id(oa_child);
+    ka_s->animation_ids[2] = nmo_ref_from_id(oa_none);
+
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+
+    eng_entity_at(f.engine, eng_entity_index(f.engine, portal_excl))->entity_flags |= CK_3DENTITY_PORTAL;
+    ASSERT_TRUE(eng_place_add_portal(f.engine, place_a, place_b, portal_excl));
+
+    /* Cold KeyedAnimation (root_animation == 0) */
+    const eng_animations_t *anims = eng_animations_state(f.engine);
+    eng_keyed_animation_t *ka_rt = (eng_keyed_animation_t *)nmo_world_get_mut(
+        f.engine->world, ka_id, anims->keyed_cid);
+    ASSERT_NOT_NULL(ka_rt);
+    ka_rt->root_animation = 0u;
+    ka_rt->offset = (nmo_vector_t){4.0f, 5.0f, 6.0f};
+
+    /* Curve point insert & remove sync */
+    ASSERT_TRUE(eng_curve_insert_point(f.engine, curve, 0u, cp1));
+    ASSERT_TRUE(eng_curve_insert_point(f.engine, curve, 0u, cp2));
+    ASSERT_TRUE(eng_curve_remove_point(f.engine, curve, cp2));
+
+    nmo_document_t *mem_doc = NULL, *file_doc = NULL;
+    export_save_and_reload(f.engine, f.ctx, "m2_polish_ka_portal_curve.nmo", &mem_doc, &file_doc);
+
+    const nmo_objectanimation_state_t *r_oar =
+        (const nmo_objectanimation_state_t *)find_doc_state(file_doc, "ColdRootOA");
+    ASSERT_EQ(1u, r_oar->has_root_pos);
+    ASSERT_FLOAT_EQ(4.0f, r_oar->root_pos.x, 1e-4f);
+
+    const nmo_objectanimation_state_t *r_oac =
+        (const nmo_objectanimation_state_t *)find_doc_state(file_doc, "ColdChildOA");
+    ASSERT_EQ(1u, r_oac->has_root_pos);
+    ASSERT_FLOAT_EQ(0.0f, r_oac->root_pos.x, 1e-4f);
+
+    const nmo_objectanimation_state_t *r_oan =
+        (const nmo_objectanimation_state_t *)find_doc_state(file_doc, "ColdNoneOA");
+    ASSERT_EQ(0u, r_oan->has_root_pos);
+
+    /* Portal link targeting excluded CKPortal was omitted rather than written with NULL portal. */
+    const nmo_place_state_t *r_pa =
+        (const nmo_place_state_t *)find_doc_state(file_doc, "PlaceA");
+    ASSERT_EQ(0u, r_pa->portals.count);
+    ASSERT_EQ(0u, r_pa->has_portals);
+
+    /* CurvePoint::curve synced */
+    const nmo_curvepoint_state_t *r_cp1 =
+        (const nmo_curvepoint_state_t *)find_doc_state(file_doc, "SyncCP1");
+    const nmo_curvepoint_state_t *r_cp2 =
+        (const nmo_curvepoint_state_t *)find_doc_state(file_doc, "SyncCP2");
+    ASSERT_EQ(find_doc_obj(file_doc, "SyncCurve")->id, nmo_ref_runtime_id(&r_cp1->curve));
+    ASSERT_EQ(NMO_OBJECT_ID_NONE, nmo_ref_runtime_id(&r_cp2->curve));
+
+    nmo_document_release(mem_doc);
+    nmo_document_release(file_doc);
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
 #ifdef NMO_HAS_CHECKPOINTS
     REGISTER_TEST(engine_export_sidecars, export_is_strictly_readonly_checkpoint_unchanged);
@@ -639,4 +1046,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_export_sidecars, kernel_live_params_and_dataarray_columns);
     REGISTER_TEST(engine_export_sidecars, domain_grid_layer_portal_and_synchro_roundtrip);
     REGISTER_TEST(engine_export_sidecars, domain_animation_material_texture_and_sprite_roundtrip);
+    REGISTER_TEST(engine_export_sidecars, polish_params_curve_type_change_struct_attr_and_donotsave);
+    REGISTER_TEST(engine_export_sidecars, polish_texture_growth_mipmaps_readonly_and_material_preserve);
+    REGISTER_TEST(engine_export_sidecars, polish_cold_keyed_anim_portal_filter_and_curvepoint_sync);
 TEST_MAIN_END()

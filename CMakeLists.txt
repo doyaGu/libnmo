@@ -325,6 +325,7 @@ set(NMO_OBJECT_SOURCES
     src/object/object_enums.c
     src/object/object_structs.c
     src/object/bitmap_slots.c
+    src/object/parameter_subchunks.c
     src/object/object_types.c
     src/object/object_repository.c
     src/object/ref.c

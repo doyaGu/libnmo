@@ -85,6 +85,13 @@ typedef struct nmo_parameter_state {
     nmo_chunk_t *subchunk;             /**< Sub-chunk payload */
 } nmo_parameter_state_t;
 
+#define CK_PARAM_IDENTIFIER         0x00000040u
+#define CK_PARAM_OBJARRAY_ID        0x00000050u
+#define CK_PARAM_2DCURVE_ID         0x0000000eu
+#define CK_PARAM_2DCURVE_NEW_DATA   0x00000100u
+#define CK_PARAM_2DCURVE_PT_SAVED   0x10000000u
+#define CK_PARAM_STRUCT_ID          0x12348765u
+
 /** Control point of a serializable CKPGUID_2DCURVE parameter payload. */
 typedef struct nmo_curve2d_point {
     float x;
@@ -102,11 +109,17 @@ typedef struct nmo_curve2d_point {
 /** Member entry encoded into a CKStructSaver parameter sub-chunk. */
 typedef struct nmo_parameter_struct_member {
     nmo_guid_t type_guid;
-    nmo_parameter_mode_t mode; /**< CKPARAM_MODE_BUFFER, CKPARAM_MODE_OBJECT, or CKPARAM_MODE_NONE. */
+    nmo_parameter_mode_t mode; /**< Any nmo_parameter_mode_t lane (BUFFER, OBJECT, NONE, MANAGER, SUBCHUNK). */
     const void *buffer_data;
     size_t buffer_size;
     nmo_object_id_t object_id;
+    nmo_guid_t manager_guid;
+    uint32_t manager_value;
+    const nmo_chunk_t *subchunk;
 } nmo_parameter_struct_member_t;
+
+/** Object ID mapping callback used when remapping parameter sub-chunks. */
+typedef nmo_object_id_t (*nmo_parameter_id_map_fn)(void *user, nmo_object_id_t id);
 
 static inline nmo_object_id_t nmo_parameter_object_id(
     const nmo_parameter_state_t *state)
@@ -154,6 +167,16 @@ NMO_DECLARE_OBJECT_SCHEMA(nmo_parameter_vtable, nmo_register_parameter_type)
 /* =============================================================================
  * PARAMETER STATE HELPERS
  * ============================================================================= */
+
+/**
+ * @brief Extract mutable base parameter state from a raw state pointer and class ID.
+ *
+ * Handles CKParameter, CKParameterOut, and CKParameterLocal class IDs.
+ * Returns NULL for other class IDs or NULL raw state.
+ */
+NMO_API nmo_parameter_state_t *nmo_parameter_state_from_raw(
+    nmo_class_id_t class_id,
+    void *raw_state);
 
 /**
  * @brief Get mutable parameter state from any parameter object class.
@@ -247,6 +270,32 @@ NMO_API nmo_status_t nmo_parameter_set_struct(
     nmo_guid_t struct_type_guid,
     const nmo_parameter_struct_member_t *members,
     size_t member_count);
+
+/**
+ * @brief Decode a CKStructSaver sub-chunk parameter into member descriptors.
+ *
+ * Allocates @p out_members and decoded payloads in @p arena without modifying
+ * @p state->subchunk. Returns @c NMO_ERR_NOT_FOUND when @p state does not carry
+ * a CKStructSaver sub-chunk.
+ */
+NMO_API nmo_status_t nmo_parameter_read_struct(
+    const nmo_parameter_state_t *state,
+    nmo_arena_t *arena,
+    nmo_parameter_struct_member_t **out_members,
+    size_t *out_count);
+
+/**
+ * @brief Remap object IDs and detach borrowed file contexts inside @p state->subchunk.
+ *
+ * Handles synthesized or file-loaded CKPGUID_OBJECTARRAY, CKStructSaver, and
+ * trackable runtime/file sub-chunks. No-op when @p state->mode != CKPARAM_MODE_SUBCHUNK
+ * or @p state->subchunk == NULL.
+ */
+NMO_API nmo_status_t nmo_parameter_remap_subchunk(
+    nmo_parameter_state_t *state,
+    nmo_arena_t *arena,
+    nmo_parameter_id_map_fn id_map,
+    void *id_map_user);
 
 #ifdef __cplusplus
 }

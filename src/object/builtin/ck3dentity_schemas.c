@@ -879,6 +879,18 @@ static bool nmo_3dentity_skin_has_legacy_words(
     return false;
 }
 
+static uint32_t nmo_3dentity_compute_valid_flags(const nmo_3dentity_state_t *state)
+{
+    uint32_t flags = state->entity_flags;
+    flags = (state->place.state != NMO_REF_NONE)
+        ? (flags | CK_3DENTITY_PLACEVALID) : (flags & ~(uint32_t)CK_3DENTITY_PLACEVALID);
+    flags = (state->parent.state != NMO_REF_NONE)
+        ? (flags | CK_3DENTITY_PARENTVALID) : (flags & ~(uint32_t)CK_3DENTITY_PARENTVALID);
+    flags = (state->z_order != 0)
+        ? (flags | CK_3DENTITY_ZORDERVALID) : (flags & ~(uint32_t)CK_3DENTITY_ZORDERVALID);
+    return flags;
+}
+
 /**
  * @brief Serialize CK3dEntity state to chunk
  * 
@@ -979,13 +991,7 @@ static nmo_status_t nmo_3dentity_serialize_internal(
         result = nmo_chunk_write_identifier(out_chunk, CK_STATESAVE_3DENTITYNDATA);
         if (result != NMO_OK) return result;
 
-        uint32_t flags = in_state->entity_flags;
-        flags = (in_state->place.state != NMO_REF_NONE)
-            ? (flags | CK_3DENTITY_PLACEVALID) : (flags & ~CK_3DENTITY_PLACEVALID);
-        flags = (in_state->parent.state != NMO_REF_NONE)
-            ? (flags | CK_3DENTITY_PARENTVALID) : (flags & ~CK_3DENTITY_PARENTVALID);
-        flags = (in_state->z_order != 0)
-            ? (flags | CK_3DENTITY_ZORDERVALID) : (flags & ~CK_3DENTITY_ZORDERVALID);
+        const uint32_t flags = nmo_3dentity_compute_valid_flags(in_state);
 
         result = nmo_chunk_write_dword(out_chunk, flags);
         if (result != NMO_OK) return result;
@@ -1278,14 +1284,7 @@ void nmo_3dentity_sync_flags_and_layout(nmo_3dentity_state_t *state)
         return;
     }
 
-    uint32_t flags = state->entity_flags;
-    flags = (state->place.state != NMO_REF_NONE)
-        ? (flags | CK_3DENTITY_PLACEVALID) : (flags & ~(uint32_t)CK_3DENTITY_PLACEVALID);
-    flags = (state->parent.state != NMO_REF_NONE)
-        ? (flags | CK_3DENTITY_PARENTVALID) : (flags & ~(uint32_t)CK_3DENTITY_PARENTVALID);
-    flags = (state->z_order != 0)
-        ? (flags | CK_3DENTITY_ZORDERVALID) : (flags & ~(uint32_t)CK_3DENTITY_ZORDERVALID);
-    state->entity_flags = flags;
+    state->entity_flags = nmo_3dentity_compute_valid_flags(state);
 
     const bool has_legacy = !state->has_entityndata_chunk &&
         (state->has_parent_chunk || state->has_flags_chunk || state->has_matrix_chunk);

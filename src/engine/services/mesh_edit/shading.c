@@ -78,7 +78,7 @@ static eng_surface_t *made_texture(nmo_engine_t *engine, const char *name, int32
     if (texture == NULL || !eng_texture_create(engine, texture, width, height, 0)) {
         return NULL;
     }
-    eng_surface_t *surface = eng_texture_surface(engine, texture, -1);
+    eng_surface_t *surface = eng_texture_surface_mut(engine, texture, -1);
     return surface != NULL && surface->rgba != NULL ? surface : NULL;
 }
 

@@ -1599,13 +1599,9 @@ nmo_status_t nmo_object_serialize_staged(
     nmo_type_validate_fn validate,
     nmo_type_serialize_fn serialize)
 {
-    if (instance == NULL || out_chunk == NULL || out_chunk->arena == NULL ||
-        serialize == NULL) {
+    if (instance == NULL || out_chunk == NULL || out_chunk->arena == NULL || serialize == NULL)
         return NMO_ERR_INVALID_ARGUMENT;
-    }
-    if (validate != NULL) {
-        NMO_RETURN_IF_ERROR(validate(instance, type, context));
-    }
+    if (validate != NULL) NMO_RETURN_IF_ERROR(validate(instance, type, context));
 
     nmo_chunk_t *staged = nmo_chunk_create(out_chunk->arena);
     if (staged == NULL) return NMO_ERR_NOMEM;
@@ -1615,6 +1611,7 @@ nmo_status_t nmo_object_serialize_staged(
     staged->chunk_class_id = out_chunk->chunk_class_id;
     staged->chunk_options = out_chunk->chunk_options;
     staged->file_context = out_chunk->file_context;
+    if (out_chunk->parser_state != NULL) NMO_RETURN_IF_ERROR(nmo_chunk_start_write(staged));
 
     nmo_status_t result = serialize(instance, staged, type, context);
     if (result != NMO_OK) return result;

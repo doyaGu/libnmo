@@ -22,6 +22,7 @@
 
 #include "nmo_types.h"
 #include "object/builtin/nmo_beobject_schemas.h"
+#include "object/builtin/nmo_bitmap_slots.h"
 #include "object/nmo_object_struct_defs.h"
 #include "object/nmo_object_type_common.h"
 #include "object/nmo_object_enum_defs.h"
@@ -35,7 +36,6 @@ extern "C" {
 /* Forward declarations */
 typedef struct nmo_arena nmo_arena_t;
 typedef struct nmo_chunk nmo_chunk_t;
-typedef struct nmo_bitmap_slots nmo_bitmap_slots_t;
 
 typedef struct nmo_type_descriptor nmo_type_descriptor_t;
 
@@ -280,20 +280,39 @@ NMO_API uint32_t nmo_texture_effective_desired_video_format(
 NMO_API void nmo_texture_state_settings_changed(nmo_texture_state_t *state);
 
 /**
+ * @brief Extract a unified bitmap-slots view from a @c nmo_texture_state_t.
+ */
+NMO_API nmo_bitmap_slots_t nmo_texture_get_bitmap_slots(
+    const nmo_texture_state_t *state);
+
+/**
+ * @brief Promote legacy pre-v5 texture layout descriptors for modern v5+ save.
+ *
+ * Clears @c has_legacy_video_format / @c has_legacy_save_format (converting
+ * non-empty legacy save format data to modern @c has_save_format) and updates
+ * packed OLDTEXONLY field presence flags via nmo_texture_state_settings_changed().
+ */
+NMO_API void nmo_texture_promote_for_modern_save(nmo_texture_state_t *state);
+
+/**
  * @brief Replace a texture state's bitmap slot fields from a bitmap-slots view.
  *
- * Clears inactive slot storage pointers and reader dimensions while applying
- * the active slot representation from `slots`.
+ * Clears inactive slot storage pointers and reader dimensions while reconciling
+ * @c save_options, promoting any legacy pre-v5 layout, and updating packed
+ * OLDTEXONLY flags via nmo_texture_state_settings_changed().
  */
 NMO_API void nmo_texture_apply_bitmap_slots(
     nmo_texture_state_t *dst,
     const nmo_bitmap_slots_t *slots);
 
 /**
- * @brief Install custom user mipmap slots on a texture state and clear legacy
+ * @brief Install custom user mipmap slots on a texture state and promote legacy
  *        pre-v5 descriptors so modern serialization invariants hold.
+ *
+ * @return NMO_OK on success, or NMO_ERR_INVALID_ARGUMENT if @p dst is NULL or
+ *         @p count > 0 with NULL @p mipmaps.
  */
-NMO_API void nmo_texture_set_user_mipmaps(
+NMO_API nmo_status_t nmo_texture_set_user_mipmaps(
     nmo_texture_state_t *dst,
     nmo_texture_raw_slot_t *mipmaps,
     uint32_t count);
