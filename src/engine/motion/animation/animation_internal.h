@@ -40,4 +40,11 @@ static inline eng_characters_t *eng_characters_state(const nmo_engine_t *engine)
     return (eng_characters_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_CHARACTERS);
 }
 
+nmo_status_t eng_object_animation_export_state(
+    const nmo_engine_t *engine,
+    nmo_object_id_t id,
+    nmo_class_id_t class_id,
+    void *exported_state,
+    const eng_export_context_t *ctx);
+
 #endif /* ENG_MOTION_ANIMATION_ANIMATION_INTERNAL_H */

@@ -4,6 +4,7 @@
  */
 
 #include "engine_fixture.h"
+#include "../../src/engine/kernel/entity3d/transform.h"
 
 #include "document/nmo_document_build.h"
 #include "document/nmo_document_file_state.h"
@@ -45,11 +46,13 @@ TEST(engine_export, roundtrip_world_mutations_and_guard_immutability)
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
     ASSERT_EQ(NMO_OK, eng_set_object_name(f.engine, f.owner_id, "MutatedOwner"));
 
-    nmo_3dentity_state_t *child_world =
-        (nmo_3dentity_state_t *)engine_state_mut(f.engine, child_id);
-    ASSERT_NOT_NULL(child_world);
-    child_world->world_matrix[12] = 77.25f;
-    child_world->parent = nmo_ref_from_id(f.owner_id);
+    float child_matrix[16];
+    ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, child_id, child_matrix));
+    child_matrix[12] = 77.25f;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, child_id, child_matrix, false));
+    ASSERT_TRUE(eng_entity_set_parent(
+        f.engine, eng_entity_index(f.engine, child_id),
+        eng_entity_index(f.engine, f.owner_id), true));
 
     /* Guard document stays untouched while engine holds live changes */
     ASSERT_STR_EQ("Owner", nmo_document_object_name(f.engine_document, f.owner_id));

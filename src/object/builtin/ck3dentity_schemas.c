@@ -980,21 +980,12 @@ static nmo_status_t nmo_3dentity_serialize_internal(
         if (result != NMO_OK) return result;
 
         uint32_t flags = in_state->entity_flags;
-        if (in_state->place.state != NMO_REF_NONE) {
-            flags |= CK_3DENTITY_PLACEVALID;
-        } else {
-            flags &= ~CK_3DENTITY_PLACEVALID;
-        }
-        if (in_state->parent.state != NMO_REF_NONE) {
-            flags |= CK_3DENTITY_PARENTVALID;
-        } else {
-            flags &= ~CK_3DENTITY_PARENTVALID;
-        }
-        if (in_state->z_order != 0) {
-            flags |= CK_3DENTITY_ZORDERVALID;
-        } else {
-            flags &= ~CK_3DENTITY_ZORDERVALID;
-        }
+        flags = (in_state->place.state != NMO_REF_NONE)
+            ? (flags | CK_3DENTITY_PLACEVALID) : (flags & ~CK_3DENTITY_PLACEVALID);
+        flags = (in_state->parent.state != NMO_REF_NONE)
+            ? (flags | CK_3DENTITY_PARENTVALID) : (flags & ~CK_3DENTITY_PARENTVALID);
+        flags = (in_state->z_order != 0)
+            ? (flags | CK_3DENTITY_ZORDERVALID) : (flags & ~CK_3DENTITY_ZORDERVALID);
 
         result = nmo_chunk_write_dword(out_chunk, flags);
         if (result != NMO_OK) return result;
@@ -1280,3 +1271,36 @@ NMO_DEFINE_OBJECT_REGISTRATION_RUNTIME_FIELDS(
     nmo_3dentity_state_t,
     &nmo_3dentity_vtable,
     nmo_3dentity_fields)
+
+void nmo_3dentity_sync_flags_and_layout(nmo_3dentity_state_t *state)
+{
+    if (state == NULL) {
+        return;
+    }
+
+    uint32_t flags = state->entity_flags;
+    flags = (state->place.state != NMO_REF_NONE)
+        ? (flags | CK_3DENTITY_PLACEVALID) : (flags & ~(uint32_t)CK_3DENTITY_PLACEVALID);
+    flags = (state->parent.state != NMO_REF_NONE)
+        ? (flags | CK_3DENTITY_PARENTVALID) : (flags & ~(uint32_t)CK_3DENTITY_PARENTVALID);
+    flags = (state->z_order != 0)
+        ? (flags | CK_3DENTITY_ZORDERVALID) : (flags & ~(uint32_t)CK_3DENTITY_ZORDERVALID);
+    state->entity_flags = flags;
+
+    const bool has_legacy = !state->has_entityndata_chunk &&
+        (state->has_parent_chunk || state->has_flags_chunk || state->has_matrix_chunk);
+    if (has_legacy) {
+        if (state->z_order != 0 || state->place.state != NMO_REF_NONE) {
+            state->has_entityndata_chunk = 1u;
+            state->has_parent_chunk = 0u;
+            state->has_flags_chunk = 0u;
+            state->has_matrix_chunk = 0u;
+        } else {
+            state->has_flags_chunk = 1u;
+            state->has_matrix_chunk = 1u;
+            state->has_parent_chunk = state->parent.state != NMO_REF_NONE ? 1u : 0u;
+        }
+    } else {
+        state->has_entityndata_chunk = 1u;
+    }
+}

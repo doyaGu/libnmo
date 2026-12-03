@@ -91,6 +91,12 @@ NMO_API nmo_status_t nmo_3dentity_remap_dependencies(
     const nmo_type_descriptor_t *type,
     void *context);
 
+/**
+ * @brief Synchronize CK_3DENTITY_*VALID flags and promote legacy pre-v5 layout
+ *        flags when modern fields (z_order or place) require NDATA emission.
+ */
+NMO_API void nmo_3dentity_sync_flags_and_layout(nmo_3dentity_state_t *state);
+
 /* ============================================================================
  * Inline position accessors
  * ============================================================================ */

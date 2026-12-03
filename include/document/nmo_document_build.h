@@ -184,6 +184,26 @@ NMO_API nmo_status_t nmo_document_builder_add_manager_chunk(
     const nmo_document_build_chunk_remap_t *chunk_remap);
 
 /**
+ * @brief Serialize a manager schema state struct into a chunk and attach it to @p builder.
+ *
+ * Looks up the manager's registered type descriptor for @p guid, serializes @p manager_state
+ * into a fresh chunk in the target document's arena, and attaches it under @p policy.
+ *
+ * @param builder       Builder instance.
+ * @param guid          Target manager GUID (e.g. @c NMO_MANAGER_GUID_ATTRIBUTE).
+ * @param manager_state Non-NULL schema state struct matching @p guid.
+ * @param manager_flags Source manager flags (DISPATCHED bit is cleared).
+ * @param policy        Replace vs keep-existing policy on duplicate @p guid.
+ * @return NMO_OK on success, or an error code on invalid args, missing schema, or serialize error.
+ */
+NMO_API nmo_status_t nmo_document_builder_add_manager_state(
+    nmo_document_builder_t *builder,
+    nmo_guid_t guid,
+    const void *manager_state,
+    uint32_t manager_flags,
+    nmo_document_build_manager_policy_t policy);
+
+/**
  * @brief Create an object with default-initialized schema state if its class has one.
  *
  * @param builder Builder instance.

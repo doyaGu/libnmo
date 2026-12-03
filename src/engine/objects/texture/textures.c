@@ -63,17 +63,16 @@ static uint8_t *eng_rgba_copy(nmo_engine_t *engine, const uint8_t *pixels, int w
     return rgba;
 }
 
-/* The pixels of a texture's or sprite's slot, as its reader, raw planes or file give them */
-static uint8_t *eng_decode_slot(nmo_engine_t *engine, const nmo_bitmap_slots_t *state,
-                                const eng_texture_t *texture, int32_t slot, nmo_arena_t *arena,
-                                int *w, int *h, int *ch)
+/* Decode an embedded slot payload (reader / raw / bitmap2) strictly read-only. */
+uint8_t *eng_decode_embedded_slot(const nmo_bitmap_slots_t *state, uint32_t index,
+                                  nmo_arena_t *arena, int *w, int *h, int *ch)
 {
-    uint32_t index = (uint32_t)slot;
-    const char *loaded = (size_t)slot < texture->files.count ? NMO_ARRAY_DATA(char *, &texture->files)[slot] : NULL;
-    switch (loaded != NULL ? CKTEXTURE_BITMAP_NONE : state->kind) {
+    if (state == NULL || arena == NULL || index >= state->slot_count) {
+        return NULL;
+    }
+    switch (state->kind) {
     case CKTEXTURE_BITMAP_READER:
-        if (state->reader_slots != NULL && index < state->slot_count &&
-            state->reader_slots[index].data != NULL) {
+        if (state->reader_slots != NULL && state->reader_slots[index].data != NULL) {
             const nmo_texture_reader_slot_t *rs = &state->reader_slots[index];
             uint8_t *pixels =
                 nmo_stbi_load_from_memory(arena, rs->data, (int)rs->data_size, w, h, ch, 4);
@@ -95,7 +94,7 @@ static uint8_t *eng_decode_slot(nmo_engine_t *engine, const nmo_bitmap_slots_t *
         }
         break;
     case CKTEXTURE_BITMAP_RAW:
-        if (state->raw_slots != NULL && index < state->slot_count) {
+        if (state->raw_slots != NULL) {
             const nmo_texture_raw_slot_t *rs = &state->raw_slots[index];
             uint8_t *pixels = NULL;
             if ((rs->compression & 0xFu) == 0 && rs->width > 0 && rs->height > 0 &&
@@ -111,8 +110,7 @@ static uint8_t *eng_decode_slot(nmo_engine_t *engine, const nmo_bitmap_slots_t *
         }
         break;
     case CKTEXTURE_BITMAP_BITMAP2:
-        if (state->bitmap2_slots != NULL && index < state->slot_count &&
-            state->bitmap2_slots[index].buffer != NULL) {
+        if (state->bitmap2_slots != NULL && state->bitmap2_slots[index].buffer != NULL) {
             const uint8_t *data = NULL;
             size_t size = 0;
             nmo_texture_bitmap2_image(&state->bitmap2_slots[index], &data, &size, NULL);
@@ -125,6 +123,22 @@ static uint8_t *eng_decode_slot(nmo_engine_t *engine, const nmo_bitmap_slots_t *
         break;
     default:
         break;
+    }
+    return NULL;
+}
+
+/* The pixels of a texture's or sprite's slot, as its reader, raw planes or file give them */
+static uint8_t *eng_decode_slot(nmo_engine_t *engine, const nmo_bitmap_slots_t *state,
+                                const eng_texture_t *texture, int32_t slot, nmo_arena_t *arena,
+                                int *w, int *h, int *ch)
+{
+    uint32_t index = (uint32_t)slot;
+    const char *loaded = (size_t)slot < texture->files.count ? NMO_ARRAY_DATA(char *, &texture->files)[slot] : NULL;
+    if (loaded == NULL) {
+        uint8_t *embedded = eng_decode_embedded_slot(state, index, arena, w, h, ch);
+        if (embedded != NULL) {
+            return embedded;
+        }
     }
     /* An external file: the slot's file name, read where the host finds it */
     const char *name = loaded != NULL ? loaded

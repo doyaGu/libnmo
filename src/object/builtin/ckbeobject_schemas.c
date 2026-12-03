@@ -1328,6 +1328,19 @@ NMO_DEFINE_OBJECT_REGISTRATION_RUNTIME_FIELDS(
     &nmo_beobject_vtable,
     nmo_beobject_fields)
 
+void nmo_beobject_set_priority(
+    nmo_beobject_state_t *state,
+    int32_t priority)
+{
+    if (state == NULL) {
+        return;
+    }
+    state->priority = priority;
+    if (priority != 0 && state->has_data_section && !state->data_is_legacy) {
+        state->data_flags |= CK_DATAS_VERSION_FLAG;
+    }
+}
+
 
 
 

@@ -40,13 +40,7 @@
 
 #define CURVE_EPSILON 0.000099999997f
 
-typedef struct curve_point {
-    float x, y;
-    float in_x, in_y;
-    float out_x, out_y;
-    float tension, continuity, bias;
-    uint32_t flags;
-} curve_point_t;
+typedef nmo_curve2d_point_t curve_point_t;
 
 typedef struct curve_header {
     uint32_t magic;
@@ -383,6 +377,24 @@ float nmo_engine_curve_y(const void *curve, size_t size, float x)
         t = (low + high) * 0.5f;
     }
     return curve_unit(point.y);
+}
+
+bool eng_curve2d_points(const void *curve, size_t size,
+                        const nmo_curve2d_point_t **out_points, uint32_t *out_count)
+{
+    if (out_points == NULL || out_count == NULL) {
+        return false;
+    }
+    *out_points = NULL;
+    *out_count = 0u;
+    uint32_t count = 0u;
+    const curve_point_t *points = curve_points(curve, size, &count);
+    if (points == NULL) {
+        return false;
+    }
+    *out_points = points;
+    *out_count = count;
+    return true;
 }
 
 /* CK2dCurve::Update: sum each segment's own straight line or 100 cubic chords. */

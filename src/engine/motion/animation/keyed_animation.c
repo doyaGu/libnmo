@@ -450,6 +450,41 @@ static const eng_engine_hooks_t animations_engine_hooks = {
     .end_frame = animations_end_frame,
 };
 
+nmo_status_t eng_object_animation_export_state(
+    const nmo_engine_t *engine,
+    nmo_object_id_t id,
+    nmo_class_id_t class_id,
+    void *exported_state,
+    const eng_export_context_t *ctx)
+{
+    (void)class_id;
+    (void)ctx;
+    const eng_animations_t *animations = eng_animations_state(engine);
+    if (animations == NULL || animations->parent_cid == 0u || animations->keyed_cid == 0u) {
+        return NMO_OK;
+    }
+    const nmo_object_id_t *parent_id =
+        (const nmo_object_id_t *)nmo_world_get(engine->world, id, animations->parent_cid);
+    if (parent_id == NULL || *parent_id == 0u) {
+        return NMO_OK;
+    }
+    const eng_keyed_animation_t *ka = (const eng_keyed_animation_t *)nmo_world_get(
+        engine->world, *parent_id, animations->keyed_cid);
+    if (ka == NULL || !ka->ready) {
+        return NMO_OK;
+    }
+
+    nmo_objectanimation_state_t *dst = (nmo_objectanimation_state_t *)exported_state;
+    if (ka->root_animation == id) {
+        dst->root_pos = ka->offset;
+        dst->has_root_pos = 1u;
+    } else if (ka->root_animation != 0u) {
+        dst->root_pos = (nmo_vector_t){0};
+        dst->has_root_pos = 0u;
+    }
+    return NMO_OK;
+}
+
 const eng_manager_desc_t eng_animations_desc = {
     .name = "animations",
     .state_size = sizeof(eng_animations_t),

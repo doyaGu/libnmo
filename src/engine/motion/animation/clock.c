@@ -1,6 +1,7 @@
 /* CKAnimation's clock and playback settings, the world's; SetCurrentStep does not apply a pose. */
 #include "../../engine_internal.h"
 #include "animation.h"
+#include "animation_internal.h"
 #include "animation_character.h"
 #include "object/nmo_class_ids.h"
 
@@ -124,4 +125,5 @@ const eng_object_kind_t eng_object_animation_kind = {
     .class_id = NMO_CID_OBJECTANIMATION,
     .copy = eng_animations_copy,
     .pre_delete = eng_animation_keys_pre_delete,
+    .export_state = eng_object_animation_export_state,
 };

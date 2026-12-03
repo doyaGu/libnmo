@@ -92,6 +92,25 @@ NMO_API uint32_t nmo_bitmap_slots_hash(
     uint32_t hash,
     const nmo_bitmap_slots_t *slots);
 
+/**
+ * @brief Encode a top-down RGBA32 image into a bottom-up 32-bit raw slot.
+ *
+ * Allocates separate R/G/B/A planes from `arena` via nmo_image_split_rgba_planes()
+ * and populates `out` with uncompressed RGBA32 metadata.
+ */
+NMO_API nmo_status_t nmo_texture_raw_slot_from_rgba32(
+    nmo_arena_t *arena,
+    const uint8_t *rgba,
+    int32_t width,
+    int32_t height,
+    nmo_texture_raw_slot_t *out);
+
+/** @brief Deep copy a raw slot and its non-empty plane buffers into `arena`. */
+NMO_API nmo_status_t nmo_texture_raw_slot_copy(
+    nmo_arena_t *arena,
+    const nmo_texture_raw_slot_t *src,
+    nmo_texture_raw_slot_t *dst);
+
 #ifdef __cplusplus
 }
 #endif

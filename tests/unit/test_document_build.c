@@ -21,11 +21,19 @@
 #include "format/nmo_header1.h"
 #include "format/nmo_id_remap.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
+#include "object/builtin/nmo_attributemanager_schemas.h"
 #include "object/builtin/nmo_group_schemas.h"
+#include "object/builtin/nmo_messagemanager_schemas.h"
+#include "object/builtin/nmo_parameter_schemas.h"
+#include "object/builtin/nmo_parameterlocal_schemas.h"
 #include "object/nmo_class_ids.h"
 #include "object/nmo_context.h"
+#include "object/nmo_manager_guids.h"
 #include "object/nmo_object_repository.h"
 #include "object/nmo_ref.h"
+#include "type/nmo_object_guids.h"
+#include "type/nmo_param_guids.h"
+#include "type/nmo_type_guids.h"
 #include "../../src/document/document_internal.h"
 
 #include <stdio.h>
@@ -612,6 +620,293 @@ TEST(document_build, validates_duplicate_ids_and_bad_arguments)
     nmo_context_release(ctx);
 }
 
+static void assert_subchunk_param_roundtrip(
+    const nmo_document_t *doc,
+    nmo_object_id_t first_id,
+    nmo_object_id_t second_id)
+{
+    nmo_arena_t *scratch = nmo_arena_create(NULL, 16u * 1024u);
+    ASSERT_NOT_NULL(scratch);
+    nmo_object_repository_t *repo = nmo_document_internal_repository((nmo_document_t *)doc);
+
+    /* 1. OBJECTARRAY parameter: [first_id, 0 (null), second_id] */
+    nmo_object_t *arr_obj = nmo_object_repository_find_by_name(repo, "ArrParam");
+    ASSERT_NOT_NULL(arr_obj);
+    const nmo_parameter_state_t *arr_p = nmo_parameter_get_state(arr_obj);
+    ASSERT_NOT_NULL(arr_p);
+    ASSERT_EQ(CKPARAM_MODE_SUBCHUNK, arr_p->mode);
+    ASSERT_NOT_NULL(arr_p->subchunk);
+
+    nmo_chunk_t *arr_c = nmo_chunk_clone(arr_p->subchunk, scratch);
+    ASSERT_NOT_NULL(arr_c);
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_read(arr_c));
+    ASSERT_EQ(NMO_OK, nmo_chunk_seek_identifier(arr_c, 0x50u));
+    nmo_object_id_t *read_ids = NULL;
+    size_t read_count = 0u;
+    ASSERT_EQ(NMO_OK, nmo_chunk_read_object_id_array(arr_c, &read_ids, &read_count, scratch));
+    ASSERT_EQ(3u, read_count);
+    ASSERT_EQ(first_id, read_ids[0]);
+    ASSERT_EQ(NMO_OBJECT_ID_NONE, read_ids[1]);
+    ASSERT_EQ(second_id, read_ids[2]);
+
+    /* 2. 2DCURVE parameter */
+    nmo_object_t *crv_obj = nmo_object_repository_find_by_name(repo, "CurveParam");
+    ASSERT_NOT_NULL(crv_obj);
+    const nmo_parameter_state_t *crv_p = nmo_parameter_get_state(crv_obj);
+    ASSERT_NOT_NULL(crv_p);
+    ASSERT_EQ(CKPARAM_MODE_SUBCHUNK, crv_p->mode);
+    ASSERT_NOT_NULL(crv_p->subchunk);
+
+    nmo_chunk_t *crv_wrap = nmo_chunk_clone(crv_p->subchunk, scratch);
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_read(crv_wrap));
+    ASSERT_EQ(NMO_OK, nmo_chunk_seek_identifier(crv_wrap, 0x0eu));
+    nmo_chunk_t *crv_inner = NULL;
+    ASSERT_EQ(NMO_OK, nmo_chunk_read_sub_chunk(crv_wrap, &crv_inner));
+    ASSERT_NOT_NULL(crv_inner);
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_read(crv_inner));
+    ASSERT_EQ(NMO_OK, nmo_chunk_seek_identifier(crv_inner, 0x100u));
+    int32_t pt_count = 0, dummy = 0;
+    float fitting = 0.0f;
+    ASSERT_EQ(NMO_OK, nmo_chunk_read_int(crv_inner, &pt_count));
+    ASSERT_EQ(2, pt_count);
+    for (int i = 0; i < pt_count; ++i) ASSERT_EQ(NMO_OK, nmo_chunk_read_int(crv_inner, &dummy));
+    ASSERT_EQ(NMO_OK, nmo_chunk_read_float(crv_inner, &fitting));
+    ASSERT_FLOAT_EQ(12.5f, fitting, 1e-5f);
+    int32_t flags = 0;
+    float px = 0.0f, py = 0.0f;
+    ASSERT_EQ(NMO_OK, nmo_chunk_read_int(crv_inner, &flags));
+    ASSERT_EQ(NMO_OK, nmo_chunk_read_float(crv_inner, &px));
+    ASSERT_EQ(NMO_OK, nmo_chunk_read_float(crv_inner, &py));
+    ASSERT_FLOAT_EQ(0.25f, px, 1e-5f);
+    ASSERT_FLOAT_EQ(0.75f, py, 1e-5f);
+
+    /* 3. Struct parameter: [buffer(texgen=7), object(first_id), object(0/null), none] */
+    nmo_object_t *str_obj = nmo_object_repository_find_by_name(repo, "StructParam");
+    ASSERT_NOT_NULL(str_obj);
+    const nmo_parameter_state_t *str_p = nmo_parameter_get_state(str_obj);
+    ASSERT_NOT_NULL(str_p);
+    ASSERT_EQ(CKPARAM_MODE_SUBCHUNK, str_p->mode);
+    ASSERT_NOT_NULL(str_p->subchunk);
+
+    nmo_chunk_t *str_c = nmo_chunk_clone(str_p->subchunk, scratch);
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_read(str_c));
+    ASSERT_EQ(NMO_OK, nmo_chunk_seek_identifier(str_c, 0x12348765u));
+    int32_t mcount = 0;
+    ASSERT_EQ(NMO_OK, nmo_chunk_read_int(str_c, &mcount));
+    ASSERT_EQ(4, mcount);
+
+    for (int i = 0; i < mcount; ++i) {
+        nmo_chunk_t *mc = NULL;
+        ASSERT_EQ(NMO_OK, nmo_chunk_read_sub_chunk(str_c, &mc));
+        ASSERT_NOT_NULL(mc);
+        ASSERT_EQ(NMO_OK, nmo_chunk_start_read(mc));
+        ASSERT_EQ(NMO_OK, nmo_chunk_seek_identifier(mc, 0x40u));
+        nmo_guid_t mg = NMO_GUID_NULL;
+        uint32_t mstate = 0u;
+        ASSERT_EQ(NMO_OK, nmo_chunk_read_guid(mc, &mg));
+        ASSERT_EQ(NMO_OK, nmo_chunk_read_dword(mc, &mstate));
+        if (i == 0) {
+            ASSERT_EQ(1u, mstate);
+            void *bptr = NULL;
+            size_t bsz = 0u;
+            ASSERT_EQ(NMO_OK, nmo_chunk_read_buffer(mc, &bptr, &bsz));
+            ASSERT_EQ(sizeof(uint32_t), bsz);
+            uint32_t v = 0u;
+            memcpy(&v, bptr, sizeof(v));
+            ASSERT_EQ(7u, v);
+        } else if (i == 1 || i == 2) {
+            ASSERT_EQ(2u, mstate);
+            nmo_object_id_t oid = 999u;
+            ASSERT_EQ(NMO_OK, nmo_chunk_read_object_id(mc, &oid));
+            ASSERT_EQ(i == 1 ? first_id : NMO_OBJECT_ID_NONE, oid);
+        } else {
+            ASSERT_EQ(3u, mstate);
+        }
+    }
+
+    nmo_arena_destroy(scratch);
+}
+
+TEST(document_build, parameter_subchunk_setters_roundtrip_and_double_save)
+{
+    nmo_context_t *ctx = nmo_context_create(NULL);
+    ASSERT_NOT_NULL(ctx);
+
+    nmo_document_builder_t *builder = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_builder_create(ctx, NULL, 0u, &builder));
+    nmo_arena_t *arena = nmo_document_builder_get_arena(builder);
+    ASSERT_NOT_NULL(arena);
+
+    const nmo_document_build_object_desc_t d1 = {.id = 1u, .class_id = NMO_CID_3DENTITY, .name = "FirstObj"};
+    const nmo_document_build_object_desc_t d2 = {.id = 2u, .class_id = NMO_CID_3DENTITY, .name = "SecondObj"};
+    const nmo_document_build_object_desc_t d3 = {.id = 3u, .class_id = NMO_CID_PARAMETERLOCAL, .name = "ArrParam"};
+    const nmo_document_build_object_desc_t d4 = {.id = 4u, .class_id = NMO_CID_PARAMETERLOCAL, .name = "CurveParam"};
+    const nmo_document_build_object_desc_t d5 = {.id = 5u, .class_id = NMO_CID_PARAMETERLOCAL, .name = "StructParam"};
+    void *s_arr = NULL, *s_crv = NULL, *s_str = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_builder_add_object(builder, &d1, NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_builder_add_object(builder, &d2, NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_builder_add_object(builder, &d3, &s_arr, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_builder_add_object(builder, &d4, &s_crv, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_builder_add_object(builder, &d5, &s_str, NULL));
+
+    const nmo_object_id_t arr_ids[3] = {1u, NMO_OBJECT_ID_NONE, 2u};
+    ASSERT_EQ(NMO_OK, nmo_parameter_set_object_array(
+        &((nmo_parameterlocal_state_t *)s_arr)->base, arena, arr_ids, 3u));
+
+    const nmo_curve2d_point_t pts[2] = {
+        {.x = 0.25f, .y = 0.75f},
+        {.x = 1.0f, .y = 0.5f},
+    };
+    ASSERT_EQ(NMO_OK, nmo_parameter_set_2d_curve(
+        &((nmo_parameterlocal_state_t *)s_crv)->base, arena, pts, 2u, 12.5f));
+
+    const uint32_t texgen_val = 7u;
+    const nmo_parameter_struct_member_t members[4] = {
+        {.type_guid = CKPGUID_TEXGENEFFECT, .mode = CKPARAM_MODE_BUFFER,
+         .buffer_data = &texgen_val, .buffer_size = sizeof(texgen_val)},
+        {.type_guid = CKPGUID_3DENTITY, .mode = CKPARAM_MODE_OBJECT, .object_id = 1u},
+        {.type_guid = CKPGUID_3DENTITY, .mode = CKPARAM_MODE_OBJECT, .object_id = 0u},
+        {.type_guid = CKPGUID_INT, .mode = CKPARAM_MODE_NONE},
+    };
+    ASSERT_EQ(NMO_OK, nmo_parameter_set_struct(
+        &((nmo_parameterlocal_state_t *)s_str)->base, arena,
+        CKPGUID_TEXGENREFEFFECT, members, 4u));
+
+    nmo_document_t *doc = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_builder_finish(builder, &doc, NULL));
+    nmo_document_builder_destroy(builder);
+
+    assert_subchunk_param_roundtrip(doc, 1u, 2u);
+
+    /* Double-save same document to guarantee serialize never mutates in_state->subchunk. */
+    const char *save1 = NMO_TEST_SCRATCH_FILE("test_doc_build_subchunk_1.nmo");
+    const char *save2 = NMO_TEST_SCRATCH_FILE("test_doc_build_subchunk_2.nmo");
+    remove(save1);
+    remove(save2);
+    ASSERT_EQ(NMO_OK, nmo_document_save_file(doc, save1, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_save_file(doc, save2, NULL));
+
+    nmo_document_t *reloaded = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, save2, NULL, &reloaded));
+    nmo_object_repository_t *rrepo = nmo_document_internal_repository(reloaded);
+    nmo_object_t *r1 = nmo_object_repository_find_by_name(rrepo, "FirstObj");
+    nmo_object_t *r2 = nmo_object_repository_find_by_name(rrepo, "SecondObj");
+    ASSERT_NOT_NULL(r1);
+    ASSERT_NOT_NULL(r2);
+    assert_subchunk_param_roundtrip(reloaded, r1->id, r2->id);
+
+    nmo_document_release(reloaded);
+    nmo_document_release(doc);
+    remove(save1);
+    remove(save2);
+    nmo_context_release(ctx);
+}
+
+TEST(document_build, add_manager_state_policies_and_roundtrip)
+{
+    nmo_context_t *ctx = nmo_context_create(NULL);
+    ASSERT_NOT_NULL(ctx);
+
+    nmo_document_builder_t *builder = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_builder_create(ctx, NULL, 0u, &builder));
+
+    nmo_messagemanager_state_t mm1 = {
+        .message_type_count = 1u,
+        .message_type_names = (const char *[]){"MsgOne"},
+    };
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_document_builder_add_manager_state(
+        NULL, NMO_MANAGER_GUID_MESSAGE, &mm1, 0u, NMO_DOCUMENT_BUILD_MANAGER_REPLACE));
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_document_builder_add_manager_state(
+        builder, NMO_GUID_NULL, &mm1, 0u, NMO_DOCUMENT_BUILD_MANAGER_REPLACE));
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_document_builder_add_manager_state(
+        builder, NMO_MANAGER_GUID_MESSAGE, NULL, 0u, NMO_DOCUMENT_BUILD_MANAGER_REPLACE));
+    ASSERT_EQ(NMO_ERR_NOT_FOUND, nmo_document_builder_add_manager_state(
+        builder, NMO_GUID(0xDEADBEEFu, 0xCAFEBABEu), &mm1, 0u, NMO_DOCUMENT_BUILD_MANAGER_REPLACE));
+
+    ASSERT_EQ(NMO_OK, nmo_document_builder_add_manager_state(
+        builder, NMO_MANAGER_GUID_MESSAGE, &mm1, 0u, NMO_DOCUMENT_BUILD_MANAGER_REPLACE));
+    nmo_messagemanager_state_t mm_ignored = {
+        .message_type_count = 1u,
+        .message_type_names = (const char *[]){"ShouldBeIgnored"},
+    };
+    ASSERT_EQ(NMO_OK, nmo_document_builder_add_manager_state(
+        builder, NMO_MANAGER_GUID_MESSAGE, &mm_ignored, 0u, NMO_DOCUMENT_BUILD_MANAGER_KEEP_EXISTING));
+
+    nmo_attribute_category_t cat1 = {.name = "CatOne", .flags = 1u, .present = true};
+    nmo_attribute_descriptor_t attr1 = {
+        .name = "AttrOne", .parameter_type_guid = CKPGUID_INT, .category_index = 0, .present = true,
+    };
+    nmo_attributemanager_state_t am1 = {
+        .category_count = 1u, .categories = &cat1,
+        .attribute_count = 1u, .attributes = &attr1,
+    };
+    nmo_attribute_category_t cat2 = {.name = "CatReplaced", .flags = 2u, .present = true};
+    nmo_attribute_descriptor_t attr2 = {
+        .name = "AttrReplaced", .parameter_type_guid = CKPGUID_FLOAT, .category_index = 0, .present = true,
+    };
+    nmo_attributemanager_state_t am2 = {
+        .category_count = 1u, .categories = &cat2,
+        .attribute_count = 1u, .attributes = &attr2,
+    };
+    ASSERT_EQ(NMO_OK, nmo_document_builder_add_manager_state(
+        builder, NMO_MANAGER_GUID_ATTRIBUTE, &am1, 0u, NMO_DOCUMENT_BUILD_MANAGER_REPLACE));
+    ASSERT_EQ(NMO_OK, nmo_document_builder_add_manager_state(
+        builder, NMO_MANAGER_GUID_ATTRIBUTE, &am2, 0u, NMO_DOCUMENT_BUILD_MANAGER_REPLACE));
+
+    const nmo_document_build_object_desc_t obj = {.id = 1u, .class_id = NMO_CID_3DENTITY, .name = "Anchor"};
+    ASSERT_EQ(NMO_OK, nmo_document_builder_add_object(builder, &obj, NULL, NULL));
+
+    nmo_document_t *doc = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_builder_finish(builder, &doc, NULL));
+    nmo_document_builder_destroy(builder);
+
+    const char *save_path = NMO_TEST_SCRATCH_FILE("test_doc_build_mgr_state.nmo");
+    remove(save_path);
+    ASSERT_EQ(NMO_OK, nmo_document_save_file(doc, save_path, NULL));
+
+    nmo_document_t *reloaded = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, save_path, NULL, &reloaded));
+    const nmo_file_state_t *rfs = nmo_document_get_file_state(reloaded);
+    ASSERT_NOT_NULL(rfs);
+    nmo_arena_t *scratch = nmo_arena_create(NULL, 16u * 1024u);
+    bool found_am = false, found_mm = false;
+    for (uint32_t i = 0u; i < rfs->manager_data_count; ++i) {
+        if (nmo_guid_equals(rfs->manager_data[i].guid, NMO_MANAGER_GUID_MESSAGE)) {
+            nmo_chunk_t *mc = nmo_chunk_clone(rfs->manager_data[i].chunk, scratch);
+            ASSERT_NOT_NULL(mc);
+            ASSERT_EQ(NMO_OK, nmo_chunk_start_read(mc));
+            nmo_messagemanager_state_t decoded_mm = {0};
+            nmo_deserialize_context_t dctx = nmo_deserialize_context_create(scratch, NULL, NULL, 0u);
+            ASSERT_EQ(NMO_OK, nmo_messagemanager_deserialize(
+                &decoded_mm, mc, NULL, &dctx));
+            ASSERT_EQ(1u, decoded_mm.message_type_count);
+            ASSERT_STR_EQ("MsgOne", decoded_mm.message_type_names[0]);
+            found_mm = true;
+        } else if (nmo_guid_equals(rfs->manager_data[i].guid, NMO_MANAGER_GUID_ATTRIBUTE)) {
+            nmo_chunk_t *ac = nmo_chunk_clone(rfs->manager_data[i].chunk, scratch);
+            ASSERT_NOT_NULL(ac);
+            ASSERT_EQ(NMO_OK, nmo_chunk_start_read(ac));
+            nmo_attributemanager_state_t decoded_am = {0};
+            nmo_deserialize_context_t dctx = nmo_deserialize_context_create(scratch, NULL, NULL, 0u);
+            ASSERT_EQ(NMO_OK, nmo_attributemanager_deserialize(
+                &decoded_am, ac, NULL, &dctx));
+            ASSERT_EQ(1u, decoded_am.category_count);
+            ASSERT_STR_EQ("CatReplaced", decoded_am.categories[0].name);
+            ASSERT_EQ(1u, decoded_am.attribute_count);
+            ASSERT_STR_EQ("AttrReplaced", decoded_am.attributes[0].name);
+            found_am = true;
+        }
+    }
+    ASSERT_TRUE(found_mm);
+    ASSERT_TRUE(found_am);
+
+    nmo_arena_destroy(scratch);
+    nmo_document_release(reloaded);
+    nmo_document_release(doc);
+    remove(save_path);
+    nmo_context_release(ctx);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(document_build, synthetic_roundtrip_metadata_and_dedup);
     REGISTER_TEST(document_build, copy_detaches_array_allocator_even_with_default_desc);
@@ -619,4 +914,6 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(document_build, handles_mixed_1based_ids_and_parsed_embedded_subchunks);
     REGISTER_TEST(document_build, manager_policies_keep_existing_and_replace);
     REGISTER_TEST(document_build, validates_duplicate_ids_and_bad_arguments);
+    REGISTER_TEST(document_build, parameter_subchunk_setters_roundtrip_and_double_save);
+    REGISTER_TEST(document_build, add_manager_state_policies_and_roundtrip);
 TEST_MAIN_END()

@@ -15,6 +15,8 @@
 #include "nmo_runtime_kernel.h"
 #include "object/nmo_object_index.h"
 #include "object/nmo_object_repository.h"
+#include "object/nmo_serialize_context.h"
+#include "type/nmo_type_system.h"
 
 #include <string.h>
 
@@ -320,6 +322,52 @@ nmo_status_t nmo_document_builder_add_included_file(
         builder->document, name, data, size, meta_ptr);
 }
 
+static bool find_manager_entry(
+    const nmo_document_builder_t *builder,
+    nmo_guid_t guid,
+    size_t *out_index)
+{
+    for (size_t i = 0; i < builder->manager_count; ++i) {
+        if (nmo_guid_equals(builder->managers[i].guid, guid)) {
+            *out_index = i;
+            return true;
+        }
+    }
+    return false;
+}
+
+static nmo_status_t store_manager_entry(
+    nmo_document_builder_t *builder,
+    nmo_guid_t guid,
+    nmo_chunk_t *chunk,
+    uint32_t manager_flags,
+    bool opaque_shifted,
+    bool found,
+    size_t existing_index)
+{
+    uint32_t sanitized_flags = manager_flags & ~NMO_MANAGER_DATA_FLAG_DISPATCHED;
+    if (found) {
+        builder_manager_entry_t *entry = &builder->managers[existing_index];
+        entry->chunk = chunk;
+        entry->flags = sanitized_flags;
+        entry->opaque_shifted = opaque_shifted;
+        return NMO_OK;
+    }
+
+    if (!nmo_reserve_items(&builder->allocator, (void **)&builder->managers,
+                           builder->manager_count, &builder->manager_capacity,
+                           builder->manager_count + 1u, sizeof(*builder->managers))) {
+        return NMO_ERR_NOMEM;
+    }
+    builder->managers[builder->manager_count++] = (builder_manager_entry_t){
+        .guid = guid,
+        .chunk = chunk,
+        .flags = sanitized_flags,
+        .opaque_shifted = opaque_shifted,
+    };
+    return NMO_OK;
+}
+
 nmo_status_t nmo_document_builder_add_manager_chunk(
     nmo_document_builder_t *builder,
     nmo_guid_t guid,
@@ -337,15 +385,8 @@ nmo_status_t nmo_document_builder_add_manager_chunk(
         return NMO_ERR_INVALID_STATE;
     }
 
-    bool found = false;
     size_t existing_index = 0u;
-    for (size_t i = 0; i < builder->manager_count; ++i) {
-        if (nmo_guid_equals(builder->managers[i].guid, guid)) {
-            found = true;
-            existing_index = i;
-            break;
-        }
-    }
+    bool found = find_manager_entry(builder, guid, &existing_index);
     if (found && policy == NMO_DOCUMENT_BUILD_MANAGER_KEEP_EXISTING) {
         return NMO_OK;
     }
@@ -362,27 +403,71 @@ nmo_status_t nmo_document_builder_add_manager_chunk(
         return st;
     }
 
-    uint32_t sanitized_flags = manager_flags & ~NMO_MANAGER_DATA_FLAG_DISPATCHED;
-    if (found) {
-        builder_manager_entry_t *entry = &builder->managers[existing_index];
-        entry->chunk = cloned;
-        entry->flags = sanitized_flags;
-        entry->opaque_shifted = opaque_shifted;
+    return store_manager_entry(
+        builder, guid, cloned, manager_flags, opaque_shifted, found, existing_index);
+}
+
+nmo_status_t nmo_document_builder_add_manager_state(
+    nmo_document_builder_t *builder,
+    nmo_guid_t guid,
+    const void *manager_state,
+    uint32_t manager_flags,
+    nmo_document_build_manager_policy_t policy)
+{
+    if (builder == NULL || manager_state == NULL ||
+        nmo_guid_is_null(guid) || !valid_manager_policy(policy)) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    if (builder->finished || builder->document == NULL) {
+        return NMO_ERR_INVALID_STATE;
+    }
+
+    size_t existing_index = 0u;
+    bool found = find_manager_entry(builder, guid, &existing_index);
+    if (found && policy == NMO_DOCUMENT_BUILD_MANAGER_KEEP_EXISTING) {
         return NMO_OK;
     }
 
-    if (!nmo_reserve_items(&builder->allocator, (void **)&builder->managers,
-                           builder->manager_count, &builder->manager_capacity,
-                           builder->manager_count + 1u, sizeof(*builder->managers))) {
+    const nmo_type_registry_t *types =
+        nmo_document_internal_type_registry(builder->document);
+    const nmo_type_descriptor_t *type =
+        types != NULL ? nmo_type_registry_find_by_guid(types, guid) : NULL;
+    if (type == NULL || type->vtable == NULL || type->vtable->serialize == NULL) {
+        return NMO_ERR_NOT_FOUND;
+    }
+
+    if (type->vtable->validate != NULL) {
+        nmo_status_t val_st = type->vtable->validate(manager_state, type, NULL);
+        if (val_st != NMO_OK) {
+            return val_st;
+        }
+    }
+
+    nmo_chunk_t *chunk = nmo_chunk_create(builder->document->arena);
+    if (chunk == NULL) {
         return NMO_ERR_NOMEM;
     }
-    builder->managers[builder->manager_count++] = (builder_manager_entry_t){
-        .guid = guid,
-        .chunk = cloned,
-        .flags = sanitized_flags,
-        .opaque_shifted = opaque_shifted,
-    };
-    return NMO_OK;
+
+    nmo_serialize_context_t ser_ctx = nmo_serialize_context_create_with_scratch(
+        builder->document->arena,
+        builder->scratch,
+        builder->document->repository,
+        NMO_SERIALIZE_FLAG_NONE,
+        0);
+    ser_ctx.type_registry = types;
+
+    nmo_status_t st = nmo_chunk_start_write(chunk);
+    if (st == NMO_OK) {
+        st = type->vtable->serialize(manager_state, chunk, type, &ser_ctx);
+    }
+    if (st != NMO_OK) {
+        nmo_chunk_destroy(chunk);
+        return st;
+    }
+    nmo_chunk_close(chunk);
+
+    return store_manager_entry(
+        builder, guid, chunk, manager_flags, false, found, existing_index);
 }
 
 nmo_status_t nmo_document_builder_add_object(

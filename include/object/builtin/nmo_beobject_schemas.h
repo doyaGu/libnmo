@@ -136,6 +136,14 @@ NMO_API nmo_object_id_t nmo_beobject_script_array_get_id(
     const nmo_array_t *scripts,
     size_t index);
 
+/**
+ * @brief Set the execution priority on `state` and ensure modern DATAS flags
+ *        permit serializing a non-zero priority.
+ */
+NMO_API void nmo_beobject_set_priority(
+    nmo_beobject_state_t *state,
+    int32_t priority);
+
 NMO_DECLARE_OBJECT_SCHEMA(nmo_beobject_vtable, nmo_register_beobject_type)
 
 #ifdef __cplusplus

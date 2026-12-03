@@ -321,6 +321,64 @@ bool eng_object_kinds_local_box(nmo_engine_t *engine, nmo_object_id_t id, nmo_ve
     return false;
 }
 
+nmo_status_t eng_object_kinds_export(const nmo_engine_t *engine, nmo_object_id_t id,
+                                     nmo_class_id_t class_id, void *exported_state,
+                                     const eng_export_context_t *ctx)
+{
+    if (engine == NULL || class_id == 0u || exported_state == NULL || ctx == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    for (size_t i = 0; i < engine->object_kinds.count; i++) {
+        const eng_object_kind_t *kind =
+            NMO_ARRAY_DATA(const eng_object_kind_t *, &engine->object_kinds)[i];
+        if (kind->export_state == NULL) {
+            continue;
+        }
+        bool matches = (class_id == kind->class_id) ||
+            nmo_type_registry_is_class_derived_from(engine->types, class_id, kind->class_id);
+        if (!matches) {
+            continue;
+        }
+        nmo_status_t status = kind->export_state(engine, id, class_id, exported_state, ctx);
+        if (status != NMO_OK) {
+            return status;
+        }
+    }
+    return NMO_OK;
+}
+
+nmo_status_t eng_export_map_ref_array(const nmo_object_id_t *ids, size_t count,
+                                      nmo_array_t *dst_refs,
+                                      const eng_export_context_t *ctx)
+{
+    if (dst_refs == NULL || ctx == NULL || ctx->map_id == NULL ||
+        (count > 0u && ids == NULL)) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+
+    size_t kept = 0u;
+    for (size_t i = 0u; i < count; ++i) {
+        if (ids[i] != 0u && ctx->map_id(ctx->user, ids[i]) != 0u) {
+            kept++;
+        }
+    }
+
+    nmo_status_t st = nmo_array_resize(dst_refs, kept);
+    if (st != NMO_OK) {
+        return st;
+    }
+
+    nmo_ref_t *out_refs = NMO_ARRAY_DATA(nmo_ref_t, dst_refs);
+    size_t write_idx = 0u;
+    for (size_t i = 0u; i < count; ++i) {
+        nmo_object_id_t mapped = ids[i] != 0u ? ctx->map_id(ctx->user, ids[i]) : 0u;
+        if (mapped != 0u) {
+            out_refs[write_idx++] = nmo_ref_from_id(mapped);
+        }
+    }
+    return NMO_OK;
+}
+
 void eng_free_object_kinds(nmo_engine_t *engine)
 {
     invalidate_kind_cache(engine);

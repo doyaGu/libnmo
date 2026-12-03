@@ -19,4 +19,8 @@ static inline eng_textures_t *eng_textures_state(const nmo_engine_t *engine)
     return (eng_textures_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_TEXTURES);
 }
 
+/* Decode an embedded slot payload (reader / raw / bitmap2) strictly read-only. */
+uint8_t *eng_decode_embedded_slot(const nmo_bitmap_slots_t *state, uint32_t index,
+                                  nmo_arena_t *arena, int *w, int *h, int *ch);
+
 #endif /* ENG_OBJECTS_TEXTURE_TEXTURE_INTERNAL_H */

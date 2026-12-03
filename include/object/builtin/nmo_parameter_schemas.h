@@ -85,6 +85,29 @@ typedef struct nmo_parameter_state {
     nmo_chunk_t *subchunk;             /**< Sub-chunk payload */
 } nmo_parameter_state_t;
 
+/** Control point of a serializable CKPGUID_2DCURVE parameter payload. */
+typedef struct nmo_curve2d_point {
+    float x;
+    float y;
+    float in_x;
+    float in_y;
+    float out_x;
+    float out_y;
+    float tension;
+    float continuity;
+    float bias;
+    uint32_t flags; /**< Bit 0 = use tangents, bit 1 = linear segment. */
+} nmo_curve2d_point_t;
+
+/** Member entry encoded into a CKStructSaver parameter sub-chunk. */
+typedef struct nmo_parameter_struct_member {
+    nmo_guid_t type_guid;
+    nmo_parameter_mode_t mode; /**< CKPARAM_MODE_BUFFER, CKPARAM_MODE_OBJECT, or CKPARAM_MODE_NONE. */
+    const void *buffer_data;
+    size_t buffer_size;
+    nmo_object_id_t object_id;
+} nmo_parameter_struct_member_t;
+
 static inline nmo_object_id_t nmo_parameter_object_id(
     const nmo_parameter_state_t *state)
 {
@@ -170,6 +193,60 @@ NMO_API nmo_status_t nmo_parameter_get_value(
     const nmo_type_registry_t *registry,
     char *out_buf,
     size_t buf_size);
+
+/**
+ * @brief Encode a CKPGUID_OBJECTARRAY ID list into @p state as a sub-chunk.
+ *
+ * Allocates the sub-chunk in @p arena and resets buffer/object/manager lanes.
+ *
+ * @param state Mutable parameter state to update.
+ * @param arena Arena owning the constructed sub-chunk.
+ * @param ids   Object ID array (may be NULL when @p count == 0).
+ * @param count Number of entries in @p ids.
+ * @return NMO_OK on success, or an error code on invalid args or allocation failure.
+ */
+NMO_API nmo_status_t nmo_parameter_set_object_array(
+    nmo_parameter_state_t *state,
+    nmo_arena_t *arena,
+    const nmo_object_id_t *ids,
+    size_t count);
+
+/**
+ * @brief Encode CK2dCurve control points into @p state as a sub-chunk.
+ *
+ * Allocates the wrapped sub-chunk pair in @p arena and sets @c type_guid to
+ * @c CKPGUID_2DCURVE.
+ *
+ * @param state         Mutable parameter state to update.
+ * @param arena         Arena owning the constructed sub-chunks.
+ * @param points        Control point array (may be NULL when @p count == 0).
+ * @param count         Number of control points.
+ * @param fitting_coeff Fitting coefficient (defaults to 10.0f when <= 0).
+ * @return NMO_OK on success, or an error code on invalid args or allocation failure.
+ */
+NMO_API nmo_status_t nmo_parameter_set_2d_curve(
+    nmo_parameter_state_t *state,
+    nmo_arena_t *arena,
+    const nmo_curve2d_point_t *points,
+    size_t count,
+    float fitting_coeff);
+
+/**
+ * @brief Encode a CKStructSaver member tuple into @p state as a sub-chunk.
+ *
+ * @param state            Mutable parameter state to update.
+ * @param arena            Arena owning the constructed sub-chunks.
+ * @param struct_type_guid Parameter type GUID assigned to @p state.
+ * @param members          Member descriptor array (may be NULL when @p member_count == 0).
+ * @param member_count     Number of entries in @p members.
+ * @return NMO_OK on success, or an error code on invalid args or allocation failure.
+ */
+NMO_API nmo_status_t nmo_parameter_set_struct(
+    nmo_parameter_state_t *state,
+    nmo_arena_t *arena,
+    nmo_guid_t struct_type_guid,
+    const nmo_parameter_struct_member_t *members,
+    size_t member_count);
 
 #ifdef __cplusplus
 }

@@ -341,6 +341,55 @@ nmo_status_t nmo_image_reconstruct_pixels(
     return NMO_OK;
 }
 
+nmo_status_t nmo_image_split_rgba_planes(
+    const uint8_t *rgba,
+    int32_t width,
+    int32_t height,
+    nmo_arena_t *arena,
+    uint8_t **out_red,
+    uint8_t **out_green,
+    uint8_t **out_blue,
+    uint8_t **out_alpha)
+{
+    if (rgba == NULL || width <= 0 || height <= 0 || arena == NULL ||
+        out_red == NULL || out_green == NULL || out_blue == NULL || out_alpha == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+
+    size_t pixel_count = 0u;
+    if (!nmo_safe_mul_size((size_t)width, (size_t)height, &pixel_count) ||
+        pixel_count > (size_t)UINT32_MAX / 4u) {
+        return NMO_ERR_LIMIT_EXCEEDED;
+    }
+
+    uint8_t *red = (uint8_t *)nmo_arena_alloc(arena, pixel_count, 1u);
+    uint8_t *green = (uint8_t *)nmo_arena_alloc(arena, pixel_count, 1u);
+    uint8_t *blue = (uint8_t *)nmo_arena_alloc(arena, pixel_count, 1u);
+    uint8_t *alpha = (uint8_t *)nmo_arena_alloc(arena, pixel_count, 1u);
+    if (red == NULL || green == NULL || blue == NULL || alpha == NULL) {
+        return NMO_ERR_NOMEM;
+    }
+
+    const size_t row_pixels = (size_t)width;
+    for (size_t y = 0u; y < (size_t)height; ++y) {
+        const size_t src_row = y * row_pixels;
+        const size_t dst_row = ((size_t)height - 1u - y) * row_pixels;
+        for (size_t x = 0u; x < row_pixels; ++x) {
+            const uint8_t *px = &rgba[(src_row + x) * 4u];
+            red[dst_row + x] = px[0];
+            green[dst_row + x] = px[1];
+            blue[dst_row + x] = px[2];
+            alpha[dst_row + x] = px[3];
+        }
+    }
+
+    *out_red = red;
+    *out_green = green;
+    *out_blue = blue;
+    *out_alpha = alpha;
+    return NMO_OK;
+}
+
 /* =========================================================================
  * DXT (S3TC) decompression
  * ========================================================================= */

@@ -5,6 +5,7 @@
 
 #include "../../engine_internal.h"
 #include "engine/nmo_engine_export.h"
+#include "export_internal.h"
 
 #include "core/nmo_path.h"
 #include "document/nmo_document_build.h"
@@ -644,6 +645,63 @@ static nmo_status_t export_stage_prepare(const nmo_engine_t *engine, void *user)
     return NMO_OK;
 }
 
+typedef struct export_proj_ctx {
+    nmo_document_builder_t *builder;
+    const eng_map_t *engine_to_export;
+    nmo_object_id_t next_synth_id;
+    bool keep_runtime_flags;
+} export_proj_ctx_t;
+
+static nmo_object_id_t proj_map_id(void *user, nmo_object_id_t engine_id)
+{
+    if (engine_id == NMO_OBJECT_ID_NONE) {
+        return NMO_OBJECT_ID_NONE;
+    }
+    const export_proj_ctx_t *pctx = (const export_proj_ctx_t *)user;
+    int32_t mapped = eng_map_get(pctx->engine_to_export, engine_id);
+    return mapped > 0 ? (nmo_object_id_t)mapped : NMO_OBJECT_ID_NONE;
+}
+
+static nmo_status_t proj_add_synthetic_object(
+    void *user,
+    nmo_class_id_t class_id,
+    const char *name,
+    uint32_t flags,
+    nmo_object_id_t *out_doc_id,
+    void **out_state)
+{
+    if (user == NULL || out_doc_id == NULL || out_state == NULL || class_id == 0u) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    *out_doc_id = NMO_OBJECT_ID_NONE;
+    *out_state = NULL;
+    export_proj_ctx_t *pctx = (export_proj_ctx_t *)user;
+    if (pctx->next_synth_id == 0u || pctx->next_synth_id > (nmo_object_id_t)INT32_MAX) {
+        return NMO_ERR_LIMIT_EXCEEDED;
+    }
+
+    const nmo_object_id_t doc_id = pctx->next_synth_id++;
+    const nmo_document_build_object_desc_t desc = {
+        .id = doc_id,
+        .class_id = class_id,
+        .name = name != NULL ? name : "",
+        .flags = sanitize_export_flags(flags, class_id, pctx->keep_runtime_flags),
+        .save_flags = 0u,
+        .creation_flags = 0u,
+        .type_guid = NMO_GUID_NULL,
+        .file_id = doc_id,
+    };
+    void *state = NULL;
+    nmo_status_t st = nmo_document_builder_add_object(
+        pctx->builder, &desc, &state, NULL);
+    if (st != NMO_OK) {
+        return st;
+    }
+    *out_doc_id = doc_id;
+    *out_state = state;
+    return NMO_OK;
+}
+
 static nmo_status_t export_stage_capture(const nmo_engine_t *engine, void *user)
 {
     export_session_t *session = (export_session_t *)user;
@@ -665,6 +723,7 @@ static nmo_status_t export_stage_capture(const nmo_engine_t *engine, void *user)
 
     eng_map_t engine_to_export = {.allocator = engine->host_allocator};
     nmo_engine_export_id_entry_t *id_entries = NULL;
+    void **exported_states = NULL;
     export_module_remap_t *module_remaps = NULL;
     nmo_arena_t *remap_scratch = NULL;
 
@@ -675,7 +734,9 @@ static nmo_status_t export_stage_capture(const nmo_engine_t *engine, void *user)
         }
         id_entries = (nmo_engine_export_id_entry_t *)eng_storage_calloc(
             engine->host_allocator, count, sizeof(*id_entries));
-        if (id_entries == NULL) {
+        exported_states = (void **)eng_storage_calloc(
+            engine->host_allocator, count, sizeof(*exported_states));
+        if (id_entries == NULL || exported_states == NULL) {
             status = NMO_ERR_NOMEM;
             goto cleanup;
         }
@@ -741,6 +802,7 @@ static nmo_status_t export_stage_capture(const nmo_engine_t *engine, void *user)
         }
     }
 
+    /* Pass A: materialize real engine objects at contiguous document IDs 1..count. */
     for (size_t i = 0u; i < count; ++i) {
         const export_candidate_t *cand = &candidates[i];
         const eng_module_t *mod =
@@ -779,6 +841,9 @@ static nmo_status_t export_stage_capture(const nmo_engine_t *engine, void *user)
             if (status == NMO_OK && !keep_runtime_flags && copied_state != NULL) {
                 sanitize_exported_object_state(cand->class_id, copied_state);
             }
+            if (status == NMO_OK) {
+                exported_states[i] = copied_state;
+            }
         } else {
             if (cand->module_index < 0 ||
                 (size_t)cand->module_index >= engine->modules.count) {
@@ -802,8 +867,49 @@ static nmo_status_t export_stage_capture(const nmo_engine_t *engine, void *user)
         }
     }
 
+    /* Pass B: project live kernel and domain sidecars onto exported states,
+       appending synthetic parameter objects at count + 1.. without disturbing
+       1..count source alignment. */
+    if (count > 0u) {
+        export_proj_ctx_t proj_ctx = {
+            .builder = session->builder,
+            .engine_to_export = &engine_to_export,
+            .next_synth_id = (nmo_object_id_t)(count + 1u),
+            .keep_runtime_flags = keep_runtime_flags,
+        };
+        const eng_export_context_t exp_ctx = {
+            .arena = nmo_document_builder_get_arena(session->builder),
+            .map_id = proj_map_id,
+            .add_synthetic_object = proj_add_synthetic_object,
+            .user = &proj_ctx,
+        };
+        for (size_t i = 0u; i < count; ++i) {
+            if (exported_states[i] == NULL) {
+                continue;
+            }
+            const export_candidate_t *cand = &candidates[i];
+            status = eng_export_project_kernel_sidecars(
+                engine, cand->engine_id, cand->class_id, exported_states[i], &exp_ctx);
+            if (status != NMO_OK) {
+                goto cleanup;
+            }
+            status = eng_object_kinds_export(
+                engine, cand->engine_id, cand->class_id, exported_states[i], &exp_ctx);
+            if (status != NMO_OK) {
+                goto cleanup;
+            }
+            if (!keep_runtime_flags) {
+                sanitize_exported_object_state(cand->class_id, exported_states[i]);
+            }
+        }
+    }
+
+    /* Pass C: carry module metadata and emit authoritative live attribute/message tables. */
     status = merge_module_file_states(
         engine, session->builder, &engine_to_export, module_remaps);
+    if (status == NMO_OK) {
+        status = eng_export_emit_authoritative_managers(engine, session->builder);
+    }
 
 cleanup:
     if (status != NMO_OK && session->builder != NULL) {
@@ -814,6 +920,7 @@ cleanup:
         nmo_arena_destroy(remap_scratch);
     }
     eng_storage_free(engine->host_allocator, module_remaps);
+    eng_storage_free(engine->host_allocator, (void *)exported_states);
     eng_storage_free(engine->host_allocator, id_entries);
     eng_map_release(&engine_to_export);
     eng_storage_free(engine->host_allocator, candidates);

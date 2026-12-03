@@ -333,6 +333,78 @@ static const eng_engine_hooks_t synchros_engine_hooks = {
     .reset_level = synchros_reset_level,
 };
 
+static const eng_synchro_t *synchro_find_readonly(const nmo_engine_t *engine, nmo_object_id_t id)
+{
+    const eng_synchros_t *synchros = synchros_state(engine);
+    if (synchros == NULL || synchros->cid == 0u || id == 0u) {
+        return NULL;
+    }
+    return (const eng_synchro_t *)nmo_world_get(engine->world, id, synchros->cid);
+}
+
+static nmo_status_t synchro_export_state(
+    const nmo_engine_t *engine,
+    nmo_object_id_t id,
+    nmo_class_id_t class_id,
+    void *exported_state,
+    const eng_export_context_t *ctx)
+{
+    (void)class_id;
+    const eng_synchro_t *s = synchro_find_readonly(engine, id);
+    if (s == NULL) {
+        return NMO_OK;
+    }
+
+    nmo_synchro_state_t *dst = (nmo_synchro_state_t *)exported_state;
+    dst->max_waiters = s->max_waiters;
+    nmo_status_t st = eng_export_map_ref_array(
+        NMO_ARRAY_DATA(nmo_object_id_t, &s->arrived), s->arrived.count, &dst->arrived_ids, ctx);
+    if (st != NMO_OK) {
+        return st;
+    }
+    return eng_export_map_ref_array(
+        NMO_ARRAY_DATA(nmo_object_id_t, &s->passed), s->passed.count, &dst->passed_ids, ctx);
+}
+
+static nmo_status_t criticalsection_export_state(
+    const nmo_engine_t *engine,
+    nmo_object_id_t id,
+    nmo_class_id_t class_id,
+    void *exported_state,
+    const eng_export_context_t *ctx)
+{
+    (void)class_id;
+    const eng_synchro_t *s = synchro_find_readonly(engine, id);
+    if (s == NULL) {
+        return NMO_OK;
+    }
+
+    nmo_criticalsection_state_t *dst = (nmo_criticalsection_state_t *)exported_state;
+    nmo_object_id_t mapped =
+        s->in_section != 0u ? ctx->map_id(ctx->user, s->in_section) : NMO_OBJECT_ID_NONE;
+    dst->object_in_section = nmo_ref_from_id(mapped);
+    return NMO_OK;
+}
+
+static nmo_status_t state_export_state(
+    const nmo_engine_t *engine,
+    nmo_object_id_t id,
+    nmo_class_id_t class_id,
+    void *exported_state,
+    const eng_export_context_t *ctx)
+{
+    (void)class_id;
+    (void)ctx;
+    const eng_synchro_t *s = synchro_find_readonly(engine, id);
+    if (s == NULL || !s->is_state) {
+        return NMO_OK;
+    }
+
+    nmo_state_state_t *dst = (nmo_state_state_t *)exported_state;
+    dst->event_flag = s->state_active ? 1 : 0;
+    return NMO_OK;
+}
+
 const eng_manager_desc_t eng_synchros_desc = {
     .name = "synchros",
     .state_size = sizeof(eng_synchros_t),
@@ -340,4 +412,22 @@ const eng_manager_desc_t eng_synchros_desc = {
     .init = synchros_init,
     .engine_hooks = &synchros_engine_hooks,
     .destroy = free_synchros,
+};
+
+const eng_object_kind_t eng_synchro_kind = {
+    .name = "synchro",
+    .class_id = NMO_CID_SYNCHRO,
+    .export_state = synchro_export_state,
+};
+
+const eng_object_kind_t eng_criticalsection_kind = {
+    .name = "critical section",
+    .class_id = NMO_CID_CRITICALSECTION,
+    .export_state = criticalsection_export_state,
+};
+
+const eng_object_kind_t eng_state_kind = {
+    .name = "state",
+    .class_id = NMO_CID_STATE,
+    .export_state = state_export_state,
 };

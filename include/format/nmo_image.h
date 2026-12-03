@@ -204,6 +204,32 @@ NMO_API nmo_status_t nmo_image_reconstruct_pixels(
     uint8_t **out_pixels, int *out_channels);
 
 /**
+ * @brief Split a top-down RGBA32 image into Virtools bottom-up channel planes.
+ *
+ * Inverse of nmo_image_reconstruct_pixels(): flips rows bottom-up and emits
+ * four separate width * height byte planes allocated from `arena`.
+ *
+ * @param rgba      Top-down interleaved RGBA32 pixels (width * height * 4 bytes)
+ * @param width     Positive image width
+ * @param height    Positive image height
+ * @param arena     Arena for plane allocations
+ * @param out_red   Receives bottom-up red plane
+ * @param out_green Receives bottom-up green plane
+ * @param out_blue  Receives bottom-up blue plane
+ * @param out_alpha Receives bottom-up alpha plane
+ * @return NMO_OK on success, or an error code
+ */
+NMO_API nmo_status_t nmo_image_split_rgba_planes(
+    const uint8_t *rgba,
+    int32_t width,
+    int32_t height,
+    nmo_arena_t *arena,
+    uint8_t **out_red,
+    uint8_t **out_green,
+    uint8_t **out_blue,
+    uint8_t **out_alpha);
+
+/**
  * @brief Decode one 8-bit plane of a raw bitmap stored with compression 1.
  *
  * CKStateChunk::ReadRawBitmap keeps the low four bits of the compression

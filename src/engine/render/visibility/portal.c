@@ -217,9 +217,56 @@ static void place_prepare_dependencies(nmo_engine_t *engine, eng_copy_prepare_t 
     }
 }
 
+static nmo_status_t place_export_state(
+    const nmo_engine_t *engine,
+    nmo_object_id_t id,
+    nmo_class_id_t class_id,
+    void *exported_state,
+    const eng_export_context_t *ctx)
+{
+    (void)class_id;
+    const eng_place_portals_t *pp = place_portals_find(engine, id);
+    if (pp == NULL) {
+        return NMO_OK;
+    }
+
+    nmo_place_state_t *dst = (nmo_place_state_t *)exported_state;
+    const eng_portal_link_t *links = NMO_ARRAY_DATA(eng_portal_link_t, &pp->links);
+    size_t kept = 0u;
+    for (size_t i = 0u; i < pp->links.count; ++i) {
+        if (links[i].place != 0u && ctx->map_id(ctx->user, links[i].place) != 0u) {
+            kept++;
+        }
+    }
+
+    nmo_status_t st = nmo_array_resize(&dst->portals, kept);
+    if (st != NMO_OK) {
+        return st;
+    }
+    nmo_place_portal_entry_t *out_portals =
+        NMO_ARRAY_DATA(nmo_place_portal_entry_t, &dst->portals);
+    size_t write_idx = 0u;
+    for (size_t i = 0u; i < pp->links.count; ++i) {
+        nmo_object_id_t mapped_place =
+            links[i].place != 0u ? ctx->map_id(ctx->user, links[i].place) : 0u;
+        if (mapped_place == 0u) {
+            continue;
+        }
+        nmo_object_id_t mapped_portal =
+            links[i].portal != 0u ? ctx->map_id(ctx->user, links[i].portal) : 0u;
+        out_portals[write_idx++] = (nmo_place_portal_entry_t){
+            .place = nmo_ref_from_id(mapped_place),
+            .portal = nmo_ref_from_id(mapped_portal),
+        };
+    }
+    dst->has_portals = kept > 0u ? 1u : 0u;
+    return NMO_OK;
+}
+
 const eng_object_kind_t eng_place_kind = {
     .name = "place",
     .class_id = NMO_CID_PLACE,
     .prepare_dependencies = place_prepare_dependencies,
     .copy = portals_copy_state,
+    .export_state = place_export_state,
 };

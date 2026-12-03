@@ -35,6 +35,7 @@ extern "C" {
 /* Forward declarations */
 typedef struct nmo_arena nmo_arena_t;
 typedef struct nmo_chunk nmo_chunk_t;
+typedef struct nmo_bitmap_slots nmo_bitmap_slots_t;
 
 typedef struct nmo_type_descriptor nmo_type_descriptor_t;
 
@@ -277,6 +278,25 @@ NMO_API uint32_t nmo_texture_effective_desired_video_format(
  * and current slot then written and the mipmap flag following the level.
  */
 NMO_API void nmo_texture_state_settings_changed(nmo_texture_state_t *state);
+
+/**
+ * @brief Replace a texture state's bitmap slot fields from a bitmap-slots view.
+ *
+ * Clears inactive slot storage pointers and reader dimensions while applying
+ * the active slot representation from `slots`.
+ */
+NMO_API void nmo_texture_apply_bitmap_slots(
+    nmo_texture_state_t *dst,
+    const nmo_bitmap_slots_t *slots);
+
+/**
+ * @brief Install custom user mipmap slots on a texture state and clear legacy
+ *        pre-v5 descriptors so modern serialization invariants hold.
+ */
+NMO_API void nmo_texture_set_user_mipmaps(
+    nmo_texture_state_t *dst,
+    nmo_texture_raw_slot_t *mipmaps,
+    uint32_t count);
 
 /**
  * @}

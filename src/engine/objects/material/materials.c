@@ -16,6 +16,7 @@
 #include "format/nmo_chunk_api.h"
 #include "object/builtin/nmo_material_schemas.h"
 #include "object/builtin/nmo_parameter_schemas.h"
+#include "object/builtin/nmo_parameterlocal_schemas.h"
 #include "object/builtin/nmo_texture_schemas.h"
 #include "object/nmo_class_ids.h"
 #include "type/nmo_object_guids.h"
@@ -448,6 +449,78 @@ static void material_remap_dependencies(nmo_engine_t *engine, nmo_object_id_t or
     eng_material_set_texgen(engine, copy, generation, referential);
 }
 
+static nmo_status_t material_export_state(
+    const nmo_engine_t *engine,
+    nmo_object_id_t id,
+    nmo_class_id_t class_id,
+    void *exported_state,
+    const eng_export_context_t *ctx)
+{
+    (void)class_id;
+    const eng_material_texgen_t *tg = material_texgen(engine, id);
+    if (tg == NULL) {
+        return NMO_OK;
+    }
+
+    nmo_material_state_t *dst = (nmo_material_state_t *)exported_state;
+    if (tg->texgen == 0 && tg->referential == 0u) {
+        dst->effect = 0u;
+        dst->has_effect = 0u;
+        dst->has_effect_param = 0u;
+        dst->effect_parameter = nmo_ref_from_raw(NMO_OBJECT_ID_NONE);
+        return NMO_OK;
+    }
+
+    const uint32_t texgen_val = (uint32_t)tg->texgen;
+    const bool with_ref = tg->referential != 0u;
+    nmo_object_id_t param_id = NMO_OBJECT_ID_NONE;
+    void *raw_state = NULL;
+    nmo_status_t st = ctx->add_synthetic_object(
+        ctx->user, NMO_CID_PARAMETERLOCAL, with_ref ? "TexGen Params" : "TexGen Type",
+        0u, &param_id, &raw_state);
+    if (st != NMO_OK) {
+        return st;
+    }
+
+    nmo_parameter_state_t *pstate = &((nmo_parameterlocal_state_t *)raw_state)->base;
+    if (!with_ref) {
+        pstate->type_guid = CKPGUID_TEXGENEFFECT;
+        pstate->mode = CKPARAM_MODE_BUFFER;
+        pstate->has_state = true;
+        st = nmo_array_resize(&pstate->buffer_data, sizeof(texgen_val));
+        if (st != NMO_OK) {
+            return st;
+        }
+        memcpy(pstate->buffer_data.data, &texgen_val, sizeof(texgen_val));
+        dst->effect = VXEFFECT_TEXGEN;
+    } else {
+        const nmo_object_id_t mapped_ref = ctx->map_id(ctx->user, tg->referential);
+        const nmo_parameter_struct_member_t members[2] = {
+            {
+                .type_guid = CKPGUID_TEXGENEFFECT,
+                .mode = CKPARAM_MODE_BUFFER,
+                .buffer_data = &texgen_val,
+                .buffer_size = sizeof(texgen_val),
+            },
+            {
+                .type_guid = CKPGUID_3DENTITY,
+                .mode = CKPARAM_MODE_OBJECT,
+                .object_id = mapped_ref,
+            },
+        };
+        st = nmo_parameter_set_struct(
+            pstate, ctx->arena, CKPGUID_TEXGENREFEFFECT, members, 2u);
+        if (st != NMO_OK) {
+            return st;
+        }
+        dst->effect = VXEFFECT_TEXGENREF;
+    }
+    dst->has_effect = 1u;
+    dst->has_effect_param = 1u;
+    dst->effect_parameter = nmo_ref_from_id(param_id);
+    return NMO_OK;
+}
+
 const eng_object_kind_t eng_material_kind = {
     .name = "material",
     .class_id = NMO_CID_MATERIAL,
@@ -457,4 +530,5 @@ const eng_object_kind_t eng_material_kind = {
     .apply = material_apply,
     .prepare_dependencies = material_prepare_dependencies,
     .remap_dependencies = material_remap_dependencies,
+    .export_state = material_export_state,
 };

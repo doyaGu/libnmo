@@ -19,6 +19,8 @@
 #include "../../engine_internal.h"
 #include "grid.h"
 #include "core/nmo_allocator_util.h"
+#include "core/nmo_arena.h"
+#include "core/nmo_utils.h"
 #include "object/builtin/nmo_grid_schemas.h"
 #include "object/builtin/nmo_layer_schemas.h"
 #include "object/nmo_class_ids.h"
@@ -606,6 +608,104 @@ static void grid_release(void *data)
     eng_grid_release_snapshot(((grid_saved_t *)data)->snapshot);
 }
 
+static nmo_status_t grid_export_state(
+    const nmo_engine_t *engine,
+    nmo_object_id_t id,
+    nmo_class_id_t class_id,
+    void *exported_state,
+    const eng_export_context_t *ctx)
+{
+    (void)class_id;
+    const eng_grids_t *grids = grids_state(engine);
+    const eng_grid_t *g = (grids != NULL && grids->grid_cid != 0u)
+        ? (const eng_grid_t *)nmo_world_get(engine->world, id, grids->grid_cid)
+        : NULL;
+    if (g == NULL || g->id != id) {
+        return NMO_OK;
+    }
+
+    nmo_grid_state_t *dst = (nmo_grid_state_t *)exported_state;
+    dst->width = g->width;
+    dst->length = g->length;
+    dst->priority = g->priority;
+    dst->has_grid_data = 1u;
+
+    size_t mapped_count = 0u;
+    const nmo_object_id_t *layer_ids = NMO_ARRAY_DATA(nmo_object_id_t, &g->layers);
+    for (size_t i = 0u; i < g->layers.count; ++i) {
+        if (layer_ids[i] != 0u && ctx->map_id(ctx->user, layer_ids[i]) != 0u) {
+            mapped_count++;
+        }
+    }
+    nmo_status_t st = nmo_array_resize(&dst->layers, mapped_count);
+    if (st != NMO_OK) {
+        return st;
+    }
+    nmo_grid_layer_t *out_layers = NMO_ARRAY_DATA(nmo_grid_layer_t, &dst->layers);
+    size_t write_idx = 0u;
+    for (size_t i = 0u; i < g->layers.count; ++i) {
+        nmo_object_id_t mapped =
+            layer_ids[i] != 0u ? ctx->map_id(ctx->user, layer_ids[i]) : 0u;
+        if (mapped != 0u) {
+            out_layers[write_idx++] = (nmo_grid_layer_t){
+                .ref = nmo_ref_from_id(mapped),
+                .chunk = NULL,
+            };
+        }
+    }
+    return NMO_OK;
+}
+
+static nmo_status_t layer_export_state(
+    const nmo_engine_t *engine,
+    nmo_object_id_t id,
+    nmo_class_id_t class_id,
+    void *exported_state,
+    const eng_export_context_t *ctx)
+{
+    (void)class_id;
+    const eng_grids_t *grids = grids_state(engine);
+    const eng_layer_t *l = (grids != NULL && grids->layer_cid != 0u)
+        ? (const eng_layer_t *)nmo_world_get(engine->world, id, grids->layer_cid)
+        : NULL;
+    if (l == NULL || l->id != id) {
+        return NMO_OK;
+    }
+
+    nmo_layer_state_t *dst = (nmo_layer_state_t *)exported_state;
+    nmo_object_id_t mapped_grid =
+        l->grid != 0u ? ctx->map_id(ctx->user, l->grid) : NMO_OBJECT_ID_NONE;
+    dst->grid = nmo_ref_from_id(mapped_grid);
+    dst->has_layer_data = 1u;
+    if (l->type > 0 && (size_t)l->type < grids->type_params.count) {
+        dst->param_guid = NMO_ARRAY_DATA(nmo_guid_t, &grids->type_params)[l->type];
+        dst->has_param_guid = 1u;
+        dst->has_version = 1u;
+        if (dst->version < 3) {
+            dst->version = 3;
+        }
+    }
+    if (l->squares != NULL && l->count > 0) {
+        size_t bytes = 0u;
+        if (!nmo_safe_mul_size((size_t)l->count, sizeof(int32_t), &bytes)) {
+            return NMO_ERR_LIMIT_EXCEEDED;
+        }
+        void *buf = nmo_arena_alloc(ctx->arena, bytes, _Alignof(int32_t));
+        if (buf == NULL) {
+            return NMO_ERR_NOMEM;
+        }
+        memcpy(buf, l->squares, bytes);
+        dst->square_data = buf;
+        dst->square_data_size = bytes;
+        dst->has_square_data = 1u;
+    } else {
+        dst->square_data = NULL;
+        dst->square_data_size = 0u;
+        dst->has_square_data = 0u;
+    }
+    return NMO_OK;
+}
+
 const eng_object_kind_t eng_grid_kind = {
     .name = "grid",
     .class_id = NMO_CID_GRID,
@@ -614,6 +714,7 @@ const eng_object_kind_t eng_grid_kind = {
     .apply = grid_apply,
     .release = grid_release,
     .copy = grids_copy_values,
+    .export_state = grid_export_state,
 };
 
 /* A grid's layer copies its values with it */
@@ -621,4 +722,5 @@ const eng_object_kind_t eng_layer_kind = {
     .name = "layer",
     .class_id = NMO_CID_LAYER,
     .copy = grids_copy_values,
+    .export_state = layer_export_state,
 };

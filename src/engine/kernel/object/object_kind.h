@@ -15,6 +15,7 @@
 #include "../base/base.h"
 
 typedef struct copy_set eng_copy_prepare_t;
+typedef struct nmo_arena nmo_arena_t;
 #include "module.h"
 #include "format/nmo_chunk.h"
 #include "format/nmo_object.h"
@@ -36,6 +37,22 @@ nmo_object_id_t eng_state_source_ref(const eng_state_source_t *source, const nmo
    from it; NULL otherwise */
 const void *eng_state_source_ancestor(nmo_engine_t *engine, const eng_state_source_t *source,
                                       nmo_guid_t guid);
+
+/* Read-only export context passed to eng_object_kind_t::export_state so sidecars
+   can remap engine IDs and synthesize inline parameter objects without mutating
+   the engine. */
+typedef struct eng_export_context {
+    nmo_arena_t *arena;
+    nmo_object_id_t (*map_id)(void *user, nmo_object_id_t engine_id);
+    nmo_status_t (*add_synthetic_object)(
+        void *user,
+        nmo_class_id_t class_id,
+        const char *name,
+        uint32_t flags,
+        nmo_object_id_t *out_doc_id,
+        void **out_state);
+    void *user;
+} eng_export_context_t;
 
 struct eng_object_kind {
     const char *name;
@@ -82,6 +99,12 @@ struct eng_object_kind {
     /* A box the object keeps itself, in its own space (a 3D sprite's quad); false for none,
        so the box of its mesh is used */
     bool (*local_box)(nmo_engine_t *engine, nmo_object_id_t id, nmo_vector_t *min, nmo_vector_t *max);
+
+    /* Project read-only runtime sidecar state onto `exported_state` (the newly copied
+       document state for `id`). Must NOT mutate `engine` or source documents. NULL if none. */
+    nmo_status_t (*export_state)(const nmo_engine_t *engine, nmo_object_id_t id,
+                                 nmo_class_id_t class_id, void *exported_state,
+                                 const eng_export_context_t *ctx);
 };
 
 /* One kind's part of a saved object state, and the parts of one state in the order the
@@ -121,6 +144,14 @@ void eng_object_kinds_created(nmo_engine_t *engine, nmo_class_id_t class_id, nmo
 bool eng_object_kinds_automatic(nmo_engine_t *engine, nmo_object_id_t id);
 nmo_status_t eng_object_kinds_process(nmo_engine_t *engine, nmo_object_id_t id, float delta);
 bool eng_object_kinds_local_box(nmo_engine_t *engine, nmo_object_id_t id, nmo_vector_t *min, nmo_vector_t *max);
+/* Read-only export projection for all kinds matching `class_id`. */
+nmo_status_t eng_object_kinds_export(const nmo_engine_t *engine, nmo_object_id_t id,
+                                     nmo_class_id_t class_id, void *exported_state,
+                                     const eng_export_context_t *ctx);
+/* Filter and remap non-zero engine IDs into an nmo_ref_t nmo_array_t (`dst_refs`). */
+nmo_status_t eng_export_map_ref_array(const nmo_object_id_t *ids, size_t count,
+                                      nmo_array_t *dst_refs,
+                                      const eng_export_context_t *ctx);
 /* The engine is destroyed */
 void eng_free_object_kinds(nmo_engine_t *engine);
 

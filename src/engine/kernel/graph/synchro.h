@@ -36,4 +36,9 @@ bool eng_critical_leave(eng_synchro_t *section, nmo_object_id_t asker);
 /* The module's manager, which src/engine/modules.c adds to every engine */
 extern const eng_manager_desc_t eng_synchros_desc;
 
+/* The module's object kinds, which src/engine/modules.c adds to every engine */
+extern const eng_object_kind_t eng_synchro_kind;
+extern const eng_object_kind_t eng_criticalsection_kind;
+extern const eng_object_kind_t eng_state_kind;
+
 #endif /* ENG_KERNEL_GRAPH_SYNCHRO_H */

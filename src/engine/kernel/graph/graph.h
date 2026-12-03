@@ -276,8 +276,12 @@ int32_t eng_param_read_int(const nmo_engine_t *engine, const eng_param_t *param)
 
 /* kernel/object/curve2d.c */
 typedef struct nmo_parameter_state nmo_parameter_state_t;
+typedef struct nmo_curve2d_point nmo_curve2d_point_t;
 /* A 2D curve parameter's value (CK2dCurve::Read): a sorted curve, or (0,0)-(1,1) when none is saved. */
 bool eng_curve_value(nmo_allocator_t *storage, const nmo_parameter_state_t *state, uint8_t **out_data, uint32_t *out_size);
+/* Read-only view of the control points inside flat engine curve bytes. */
+bool eng_curve2d_points(const void *curve, size_t size,
+                        const nmo_curve2d_point_t **out_points, uint32_t *out_count);
 
 /* kernel/graph/schedule.c */
 void eng_behavior_activate(nmo_engine_t *engine, int32_t node, bool active, bool reset);

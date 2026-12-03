@@ -32,9 +32,11 @@
 #include "format/nmo_object.h"
 #include "format/nmo_chunk.h"
 #include "format/nmo_chunk_api.h"
+#include "format/nmo_chunk_context.h"
 #include "core/nmo_error.h"
 #include "core/nmo_array.h"
 #include "core/nmo_arena.h"
+#include "core/nmo_utils.h"
 #include "type/nmo_type_guids.h"
 #include "type/nmo_type_string.h"
 #include "type/nmo_type_system.h"
@@ -70,7 +72,12 @@ static const nmo_type_field_t nmo_parameter_fields[] = {
  * ============================================================================= */
 
 /* From CKParameter.cpp */
-#define CK_PARAM_IDENTIFIER  0x00000040
+#define CK_PARAM_IDENTIFIER         0x00000040u
+#define CK_PARAM_OBJARRAY_ID        0x00000050u
+#define CK_PARAM_2DCURVE_ID         0x0000000eu
+#define CK_PARAM_2DCURVE_NEW_DATA   0x00000100u
+#define CK_PARAM_2DCURVE_PT_SAVED   0x10000000u
+#define CK_PARAM_STRUCT_ID          0x12348765u
 
 nmo_guid_t nmo_parameter_effective_type_guid(
     const nmo_parameter_state_t *state)
@@ -342,6 +349,282 @@ nmo_status_t nmo_parameter_deserialize(
  * CKParameter SERIALIZATION
  * ============================================================================= */
 
+static nmo_status_t parameter_build_object_array_chunk(
+    nmo_arena_t *arena,
+    nmo_class_id_t class_id,
+    uint32_t data_version,
+    const nmo_chunk_file_context_t *file_ctx,
+    const nmo_object_id_t *ids,
+    size_t count,
+    nmo_chunk_t **out_chunk)
+{
+    nmo_chunk_t *sub = nmo_chunk_create(arena);
+    if (sub == NULL) return NMO_ERR_NOMEM;
+    sub->class_id = class_id;
+    sub->data_version = data_version;
+    if (file_ctx != NULL) nmo_chunk_set_file_context(sub, file_ctx);
+
+    nmo_status_t result = nmo_chunk_start_write(sub);
+    if (result != NMO_OK) goto fail;
+    result = nmo_chunk_write_identifier(sub, CK_PARAM_OBJARRAY_ID);
+    if (result != NMO_OK) goto fail;
+    result = nmo_chunk_write_object_id_array(sub, ids, count);
+    if (result != NMO_OK) goto fail;
+
+    nmo_chunk_close(sub);
+    if (file_ctx != NULL) nmo_chunk_set_file_context(sub, NULL);
+    *out_chunk = sub;
+    return NMO_OK;
+
+fail:
+    nmo_chunk_set_file_context(sub, NULL);
+    nmo_chunk_destroy(sub);
+    return result;
+}
+
+static nmo_status_t parameter_write_struct_member(
+    nmo_chunk_t *member_chunk,
+    const nmo_chunk_file_context_t *file_ctx,
+    const nmo_parameter_struct_member_t *member)
+{
+    if (file_ctx != NULL) nmo_chunk_set_file_context(member_chunk, file_ctx);
+    nmo_status_t result = nmo_chunk_start_write(member_chunk);
+    NMO_RETURN_IF_ERROR(result);
+    result = nmo_chunk_write_identifier(member_chunk, CK_PARAM_IDENTIFIER);
+    NMO_RETURN_IF_ERROR(result);
+    result = nmo_chunk_write_guid(member_chunk, member->type_guid);
+    NMO_RETURN_IF_ERROR(result);
+
+    if (member->mode == CKPARAM_MODE_OBJECT) {
+        result = nmo_chunk_write_dword(member_chunk, 2u);
+        NMO_RETURN_IF_ERROR(result);
+        result = nmo_chunk_write_object_id(member_chunk, member->object_id);
+        NMO_RETURN_IF_ERROR(result);
+    } else if (member->mode == CKPARAM_MODE_BUFFER) {
+        if (member->buffer_size > 0u && member->buffer_data == NULL) {
+            return NMO_ERR_INVALID_ARGUMENT;
+        }
+        result = nmo_chunk_write_dword(member_chunk, 1u);
+        NMO_RETURN_IF_ERROR(result);
+        result = nmo_chunk_write_buffer(
+            member_chunk, member->buffer_data, member->buffer_size);
+        NMO_RETURN_IF_ERROR(result);
+    } else if (member->mode == CKPARAM_MODE_NONE) {
+        result = nmo_chunk_write_dword(member_chunk, 3u);
+        NMO_RETURN_IF_ERROR(result);
+    } else {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+
+    nmo_chunk_close(member_chunk);
+    if (file_ctx != NULL) nmo_chunk_set_file_context(member_chunk, NULL);
+    return NMO_OK;
+}
+
+static nmo_status_t parameter_build_struct_chunk(
+    nmo_arena_t *arena,
+    nmo_class_id_t class_id,
+    uint32_t data_version,
+    const nmo_chunk_file_context_t *file_ctx,
+    const nmo_parameter_struct_member_t *members,
+    size_t member_count,
+    nmo_chunk_t **out_chunk)
+{
+    nmo_chunk_t *struct_chunk = nmo_chunk_create(arena);
+    if (struct_chunk == NULL) return NMO_ERR_NOMEM;
+    struct_chunk->class_id = class_id;
+    struct_chunk->data_version = data_version;
+    if (file_ctx != NULL) nmo_chunk_set_file_context(struct_chunk, file_ctx);
+
+    nmo_status_t result = nmo_chunk_start_write(struct_chunk);
+    if (result != NMO_OK) {
+        nmo_chunk_set_file_context(struct_chunk, NULL);
+        nmo_chunk_destroy(struct_chunk);
+        return result;
+    }
+    result = nmo_chunk_write_identifier(struct_chunk, CK_PARAM_STRUCT_ID);
+    if (result != NMO_OK) {
+        nmo_chunk_set_file_context(struct_chunk, NULL);
+        nmo_chunk_destroy(struct_chunk);
+        return result;
+    }
+    result = nmo_chunk_write_int(struct_chunk, (int32_t)member_count);
+    if (result != NMO_OK) {
+        nmo_chunk_set_file_context(struct_chunk, NULL);
+        nmo_chunk_destroy(struct_chunk);
+        return result;
+    }
+
+    for (size_t i = 0u; i < member_count; ++i) {
+        nmo_chunk_t *member_chunk = nmo_chunk_create(arena);
+        if (member_chunk == NULL) {
+            nmo_chunk_set_file_context(struct_chunk, NULL);
+            nmo_chunk_destroy(struct_chunk);
+            return NMO_ERR_NOMEM;
+        }
+        result = parameter_write_struct_member(member_chunk, file_ctx, &members[i]);
+        if (result != NMO_OK) {
+            nmo_chunk_set_file_context(member_chunk, NULL);
+            nmo_chunk_destroy(member_chunk);
+            nmo_chunk_set_file_context(struct_chunk, NULL);
+            nmo_chunk_destroy(struct_chunk);
+            return result;
+        }
+        result = nmo_chunk_write_sub_chunk(struct_chunk, member_chunk);
+        if (result != NMO_OK) {
+            nmo_chunk_set_file_context(member_chunk, NULL);
+            nmo_chunk_destroy(member_chunk);
+            nmo_chunk_set_file_context(struct_chunk, NULL);
+            nmo_chunk_destroy(struct_chunk);
+            return result;
+        }
+    }
+
+    nmo_chunk_close(struct_chunk);
+    if (file_ctx != NULL) nmo_chunk_set_file_context(struct_chunk, NULL);
+    *out_chunk = struct_chunk;
+    return NMO_OK;
+}
+
+static nmo_status_t parameter_encode_object_array_for_file(
+    nmo_chunk_t *clone,
+    const nmo_chunk_t *src,
+    const nmo_chunk_file_context_t *file_ctx,
+    nmo_arena_t *out_arena,
+    nmo_arena_t *temp_arena,
+    nmo_chunk_t **out_sub)
+{
+    nmo_status_t result = nmo_chunk_start_read(clone);
+    if (result != NMO_OK) return result;
+
+    result = nmo_chunk_seek_identifier(clone, CK_PARAM_OBJARRAY_ID);
+    if (result != NMO_OK && result != NMO_ERR_NOT_FOUND) return result;
+
+    nmo_object_id_t *ids = NULL;
+    size_t count = 0u;
+    if (result == NMO_OK) {
+        result = nmo_chunk_read_object_id_array(clone, &ids, &count, temp_arena);
+        if (result != NMO_OK) return result;
+    }
+
+    return parameter_build_object_array_chunk(
+        out_arena, src->class_id, src->data_version, file_ctx, ids, count, out_sub);
+}
+
+static nmo_status_t parameter_read_struct_member(
+    nmo_chunk_t *src_member,
+    nmo_parameter_struct_member_t *out_member)
+{
+    memset(out_member, 0, sizeof(*out_member));
+    nmo_status_t result = nmo_chunk_start_read(src_member);
+    if (result != NMO_OK) return result;
+    result = nmo_chunk_seek_identifier(src_member, CK_PARAM_IDENTIFIER);
+    if (result != NMO_OK) return result;
+
+    result = nmo_chunk_read_guid(src_member, &out_member->type_guid);
+    if (result != NMO_OK) return result;
+
+    uint32_t member_state = 0u;
+    result = nmo_chunk_read_dword(src_member, &member_state);
+    if (result != NMO_OK) return result;
+
+    if (member_state == 2u) {
+        out_member->mode = CKPARAM_MODE_OBJECT;
+        result = nmo_chunk_read_object_id(src_member, &out_member->object_id);
+        return result;
+    }
+    if (member_state == 1u) {
+        void *buf_ptr = NULL;
+        out_member->mode = CKPARAM_MODE_BUFFER;
+        result = nmo_chunk_read_buffer(src_member, &buf_ptr, &out_member->buffer_size);
+        out_member->buffer_data = buf_ptr;
+        return result;
+    }
+    if (member_state == 3u) {
+        out_member->mode = CKPARAM_MODE_NONE;
+        return NMO_OK;
+    }
+    return NMO_ERR_INVALID_FORMAT;
+}
+
+static nmo_status_t parameter_encode_struct_for_file(
+    nmo_chunk_t *clone,
+    const nmo_chunk_t *src,
+    const nmo_chunk_file_context_t *file_ctx,
+    nmo_arena_t *out_arena,
+    nmo_arena_t *temp_arena,
+    nmo_chunk_t **out_sub)
+{
+    int32_t member_count = 0;
+    nmo_status_t result = nmo_chunk_read_int(clone, &member_count);
+    if (result != NMO_OK) return result;
+    if (member_count < 0) return NMO_ERR_INVALID_FORMAT;
+
+    nmo_parameter_struct_member_t *members = NULL;
+    if (member_count > 0) {
+        size_t bytes = 0u;
+        if (!nmo_safe_mul_size((size_t)member_count, sizeof(*members), &bytes)) {
+            return NMO_ERR_LIMIT_EXCEEDED;
+        }
+        members = (nmo_parameter_struct_member_t *)nmo_arena_alloc(
+            temp_arena, bytes, _Alignof(nmo_parameter_struct_member_t));
+        if (members == NULL) return NMO_ERR_NOMEM;
+    }
+
+    for (int32_t i = 0; i < member_count; ++i) {
+        nmo_chunk_t *src_member = NULL;
+        result = nmo_chunk_read_sub_chunk(clone, &src_member);
+        if (result != NMO_OK) return result;
+        if (src_member == NULL) return NMO_ERR_INVALID_FORMAT;
+
+        result = parameter_read_struct_member(src_member, &members[i]);
+        if (result != NMO_OK) return result;
+    }
+
+    return parameter_build_struct_chunk(
+        out_arena, src->class_id, src->data_version, file_ctx,
+        members, (size_t)member_count, out_sub);
+}
+
+static nmo_status_t parameter_encode_runtime_subchunk_for_file(
+    nmo_guid_t type_guid,
+    const nmo_chunk_t *src,
+    const nmo_chunk_file_context_t *file_ctx,
+    nmo_arena_t *out_arena,
+    nmo_arena_t *temp_arena,
+    nmo_chunk_t **out_sub)
+{
+    nmo_chunk_t *clone = nmo_chunk_clone(src, temp_arena);
+    if (clone == NULL) return NMO_ERR_NOMEM;
+
+    if (nmo_guid_equals(type_guid, CKPGUID_OBJECTARRAY)) {
+        return parameter_encode_object_array_for_file(
+            clone, src, file_ctx, out_arena, temp_arena, out_sub);
+    }
+
+    nmo_status_t result = nmo_chunk_start_read(clone);
+    if (result != NMO_OK) return result;
+    result = nmo_chunk_seek_identifier(clone, CK_PARAM_STRUCT_ID);
+    if (result != NMO_OK && result != NMO_ERR_NOT_FOUND) return result;
+    if (result == NMO_OK) {
+        return parameter_encode_struct_for_file(
+            clone, src, file_ctx, out_arena, temp_arena, out_sub);
+    }
+
+    nmo_chunk_t *file_copy = nmo_chunk_clone(src, out_arena);
+    if (file_copy == NULL) return NMO_ERR_NOMEM;
+    if (file_copy->ids.count > 0u) {
+        result = nmo_chunk_remap_file_indices(
+            file_copy, file_ctx->runtime_to_file, NMO_OBJECT_ID_INVALID, temp_arena);
+        if (result != NMO_OK) return result;
+        file_copy->ids.count = 0u;
+        file_copy->chunk_options &= ~NMO_CHUNK_OPTION_IDS;
+    }
+    file_copy->chunk_options |= NMO_CHUNK_OPTION_FILE;
+    *out_sub = file_copy;
+    return NMO_OK;
+}
+
 /**
  * @brief Serialize CKParameter state to chunk
  * 
@@ -404,12 +687,36 @@ static nmo_status_t nmo_parameter_serialize_internal(
             if (result != NMO_OK) return result;
             break;
 
-        case CKPARAM_MODE_SUBCHUNK:
+        case CKPARAM_MODE_SUBCHUNK: {
+            nmo_chunk_t *sub_to_write = in_state->subchunk;
+            if (sub_to_write != NULL &&
+                (sub_to_write->chunk_options &
+                 (NMO_CHUNK_OPTION_FILE_KEPT | NMO_CHUNK_OPTION_FILE)) == 0u &&
+                out_chunk->file_context != NULL &&
+                out_chunk->file_context->runtime_to_file != NULL) {
+                const nmo_serialize_context_t *ser_ctx =
+                    (const nmo_serialize_context_t *)context;
+                nmo_arena_t *temp_arena =
+                    (ser_ctx != NULL && ser_ctx->scratch != NULL)
+                        ? ser_ctx->scratch
+                        : out_chunk->arena;
+                nmo_chunk_t *encoded_sub = NULL;
+                result = parameter_encode_runtime_subchunk_for_file(
+                    in_state->type_guid,
+                    in_state->subchunk,
+                    out_chunk->file_context,
+                    out_chunk->arena,
+                    temp_arena,
+                    &encoded_sub);
+                if (result != NMO_OK) return result;
+                sub_to_write = encoded_sub;
+            }
             result = nmo_chunk_write_dword(out_chunk, 0);
             if (result != NMO_OK) return result;
-            result = nmo_chunk_write_sub_chunk(out_chunk, in_state->subchunk);
+            result = nmo_chunk_write_sub_chunk(out_chunk, sub_to_write);
             if (result != NMO_OK) return result;
             break;
+        }
 
         case CKPARAM_MODE_OBJECT:
             result = nmo_chunk_write_dword(out_chunk, 2);
@@ -612,6 +919,158 @@ nmo_status_t nmo_parameter_get_value(const nmo_object_t *obj,
 
     return nmo_type_value_to_string(pstate->buffer_data.data,
                                     type, registry, out_buf, buf_size);
+}
+
+static void parameter_assign_subchunk(
+    nmo_parameter_state_t *state,
+    nmo_guid_t type_guid,
+    nmo_chunk_t *subchunk)
+{
+    state->type_guid = type_guid;
+    state->mode = CKPARAM_MODE_SUBCHUNK;
+    state->has_state = true;
+    state->subchunk = subchunk;
+    state->object_ref = nmo_ref_from_raw(NMO_OBJECT_ID_NONE);
+    state->manager_guid = NMO_GUID_NULL;
+    state->manager_value = 0u;
+    nmo_array_clear(&state->buffer_data);
+}
+
+nmo_status_t nmo_parameter_set_object_array(
+    nmo_parameter_state_t *state,
+    nmo_arena_t *arena,
+    const nmo_object_id_t *ids,
+    size_t count)
+{
+    if (state == NULL || arena == NULL ||
+        (count > 0u && ids == NULL) || count > (size_t)INT32_MAX) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+
+    nmo_chunk_t *sub = NULL;
+    nmo_status_t result = parameter_build_object_array_chunk(
+        arena, NMO_CID_OBJECTARRAY, 0u, NULL, ids, count, &sub);
+    if (result != NMO_OK) return result;
+
+    parameter_assign_subchunk(state, CKPGUID_OBJECTARRAY, sub);
+    return NMO_OK;
+}
+
+static nmo_status_t parameter_write_2d_curve_payload(
+    nmo_chunk_t *curve_chunk,
+    const nmo_curve2d_point_t *points,
+    size_t count,
+    float fitting_coeff)
+{
+    curve_chunk->data_version = 1u;
+    nmo_status_t result = nmo_chunk_start_write(curve_chunk);
+    NMO_RETURN_IF_ERROR(result);
+    result = nmo_chunk_write_identifier(curve_chunk, CK_PARAM_2DCURVE_NEW_DATA);
+    NMO_RETURN_IF_ERROR(result);
+    result = nmo_chunk_write_int(curve_chunk, (int32_t)count);
+    NMO_RETURN_IF_ERROR(result);
+
+    for (size_t i = 0u; i < count; ++i) {
+        result = nmo_chunk_write_int(curve_chunk, 0);
+        NMO_RETURN_IF_ERROR(result);
+    }
+
+    const float coeff = fitting_coeff > 0.0f ? fitting_coeff : 10.0f;
+    result = nmo_chunk_write_float(curve_chunk, coeff);
+    NMO_RETURN_IF_ERROR(result);
+
+    for (size_t i = 0u; i < count; ++i) {
+        const nmo_curve2d_point_t *p = &points[i];
+        const int32_t encoded_flags =
+            (int32_t)(p->flags | CK_PARAM_2DCURVE_PT_SAVED);
+        const float values[11] = {
+            p->x, p->y, p->tension, p->continuity, p->bias,
+            0.0f, 0.0f, p->in_x, p->in_y, p->out_x, p->out_y,
+        };
+        result = nmo_chunk_write_int(curve_chunk, encoded_flags);
+        NMO_RETURN_IF_ERROR(result);
+        for (size_t k = 0u; k < sizeof(values) / sizeof(values[0]); ++k) {
+            result = nmo_chunk_write_float(curve_chunk, values[k]);
+            NMO_RETURN_IF_ERROR(result);
+        }
+    }
+
+    nmo_chunk_close(curve_chunk);
+    return NMO_OK;
+}
+
+nmo_status_t nmo_parameter_set_2d_curve(
+    nmo_parameter_state_t *state,
+    nmo_arena_t *arena,
+    const nmo_curve2d_point_t *points,
+    size_t count,
+    float fitting_coeff)
+{
+    if (state == NULL || arena == NULL ||
+        (count > 0u && points == NULL) || count > (size_t)INT32_MAX) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+
+    nmo_chunk_t *curve_chunk = nmo_chunk_create(arena);
+    nmo_chunk_t *param_subchunk = nmo_chunk_create(arena);
+    if (curve_chunk == NULL || param_subchunk == NULL) {
+        if (curve_chunk != NULL) nmo_chunk_destroy(curve_chunk);
+        if (param_subchunk != NULL) nmo_chunk_destroy(param_subchunk);
+        return NMO_ERR_NOMEM;
+    }
+
+    nmo_status_t result = parameter_write_2d_curve_payload(
+        curve_chunk, points, count, fitting_coeff);
+    if (result != NMO_OK) {
+        nmo_chunk_destroy(curve_chunk);
+        nmo_chunk_destroy(param_subchunk);
+        return result;
+    }
+
+    result = nmo_chunk_start_write(param_subchunk);
+    if (result != NMO_OK) {
+        nmo_chunk_destroy(curve_chunk);
+        nmo_chunk_destroy(param_subchunk);
+        return result;
+    }
+    result = nmo_chunk_write_identifier(param_subchunk, CK_PARAM_2DCURVE_ID);
+    if (result != NMO_OK) {
+        nmo_chunk_destroy(curve_chunk);
+        nmo_chunk_destroy(param_subchunk);
+        return result;
+    }
+    result = nmo_chunk_write_sub_chunk(param_subchunk, curve_chunk);
+    if (result != NMO_OK) {
+        nmo_chunk_destroy(curve_chunk);
+        nmo_chunk_destroy(param_subchunk);
+        return result;
+    }
+    nmo_chunk_close(param_subchunk);
+
+    parameter_assign_subchunk(state, CKPGUID_2DCURVE, param_subchunk);
+    return NMO_OK;
+}
+
+nmo_status_t nmo_parameter_set_struct(
+    nmo_parameter_state_t *state,
+    nmo_arena_t *arena,
+    nmo_guid_t struct_type_guid,
+    const nmo_parameter_struct_member_t *members,
+    size_t member_count)
+{
+    if (state == NULL || arena == NULL ||
+        (member_count > 0u && members == NULL) ||
+        member_count > (size_t)INT32_MAX) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+
+    nmo_chunk_t *struct_chunk = NULL;
+    nmo_status_t result = parameter_build_struct_chunk(
+        arena, 0u, 0u, NULL, members, member_count, &struct_chunk);
+    if (result != NMO_OK) return result;
+
+    parameter_assign_subchunk(state, struct_type_guid, struct_chunk);
+    return NMO_OK;
 }
 
 
