@@ -1197,6 +1197,88 @@ TEST(document_build, texture_raw_slot_copy_aliasing_and_legacy_promotions)
     nmo_context_release(ctx);
 }
 
+TEST(document_build, parameter_remap_sequence_ids_and_compact_embedded_subchunk)
+{
+    nmo_arena_t *arena = nmo_arena_create(NULL, 16u * 1024u);
+    ASSERT_NOT_NULL(arena);
+
+    /* Build a nested child subchunk holding an object-ID sequence with duplicate IDs. */
+    nmo_chunk_t *child = nmo_chunk_create(arena);
+    ASSERT_NOT_NULL(child);
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_write(child));
+    const nmo_object_id_t child_ids[3] = {10u, 20u, 10u};
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_object_id_array(child, child_ids, 3u));
+    nmo_chunk_close(child);
+
+    /* Build a top-level generic parameter subchunk with:
+     *  - a top-level object-ID sequence (0xFFFFFFFF marker in ids[]) with duplicate IDs
+     *  - a regular embedded subchunk (child)
+     *  - an old compact embedded subchunk (total_size >= 4 && data[pos + 2] == total_size - 4)
+     */
+    nmo_chunk_t *outer = nmo_chunk_create(arena);
+    ASSERT_NOT_NULL(outer);
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_write(outer));
+    const nmo_object_id_t top_ids[3] = {10u, 30u, 10u};
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_object_id_array(outer, top_ids, 3u));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_sub_chunk(outer, child));
+
+    /* Append an old compact embedded subchunk and record its chunk_ref offset. */
+    const uint32_t compact_pos = (uint32_t)outer->data.count;
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_dword(outer, 5u)); /* total_size */
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_dword(outer, 0u)); /* class/header word */
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_dword(outer, 1u)); /* == total_size - 4 => compact */
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_dword(outer, 0u));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_dword(outer, 0u));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_dword(outer, 0xABCD1234u));
+    ASSERT_EQ(NMO_OK, nmo_chunk_array_append(
+                          &outer->chunk_refs, outer->arena, sizeof(uint32_t), &compact_pos));
+    nmo_chunk_close(outer);
+
+    nmo_parameter_state_t pstate;
+    memset(&pstate, 0, sizeof(pstate));
+    pstate.has_state = true;
+    pstate.mode = CKPARAM_MODE_SUBCHUNK;
+    pstate.type_guid = (nmo_guid_t){0xCAFEBABEu, 0x00001234u};
+    pstate.subchunk = outer;
+
+    const id_remap_pair_t pairs[3] = {{10u, 101u}, {20u, 202u}, {30u, 303u}};
+    const id_remap_list_t list = {pairs, 3u};
+    ASSERT_EQ(NMO_OK, nmo_parameter_remap_subchunk(
+                          &pstate, arena, remap_pair_fn, (void *)&list));
+    ASSERT_NOT_NULL(pstate.subchunk);
+    ASSERT_TRUE(pstate.subchunk != outer);
+
+    /* Verify top-level sequence IDs and nested child sequence IDs were remapped,
+     * while the compact embedded subchunk stayed untouched. */
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_read(pstate.subchunk));
+    nmo_object_id_t *got_top = NULL;
+    size_t got_top_count = 0u;
+    ASSERT_EQ(NMO_OK, nmo_chunk_read_object_id_array(
+                          pstate.subchunk, &got_top, &got_top_count, arena));
+    ASSERT_EQ(3u, got_top_count);
+    ASSERT_EQ(101u, got_top[0]);
+    ASSERT_EQ(303u, got_top[1]);
+    ASSERT_EQ(101u, got_top[2]);
+
+    nmo_chunk_t *got_child = NULL;
+    ASSERT_EQ(NMO_OK, nmo_chunk_read_sub_chunk(pstate.subchunk, &got_child));
+    ASSERT_NOT_NULL(got_child);
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_read(got_child));
+    nmo_object_id_t *got_child_ids = NULL;
+    size_t got_child_count = 0u;
+    ASSERT_EQ(NMO_OK, nmo_chunk_read_object_id_array(
+                          got_child, &got_child_ids, &got_child_count, arena));
+    ASSERT_EQ(3u, got_child_count);
+    ASSERT_EQ(101u, got_child_ids[0]);
+    ASSERT_EQ(202u, got_child_ids[1]);
+    ASSERT_EQ(101u, got_child_ids[2]);
+
+    const uint32_t *remapped_dwords = (const uint32_t *)pstate.subchunk->data.data;
+    ASSERT_EQ(0xABCD1234u, remapped_dwords[compact_pos + 5u]);
+
+    nmo_arena_destroy(arena);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(document_build, synthetic_roundtrip_metadata_and_dedup);
     REGISTER_TEST(document_build, copy_detaches_array_allocator_even_with_default_desc);
@@ -1208,4 +1290,5 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(document_build, add_manager_state_policies_and_roundtrip);
     REGISTER_TEST(document_build, struct_all_modes_nested_and_remap_detaches_source_doc);
     REGISTER_TEST(document_build, texture_raw_slot_copy_aliasing_and_legacy_promotions);
+    REGISTER_TEST(document_build, parameter_remap_sequence_ids_and_compact_embedded_subchunk);
 TEST_MAIN_END()

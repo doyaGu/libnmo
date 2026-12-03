@@ -386,6 +386,104 @@ static nmo_status_t parameter_decode_struct_members(
     return NMO_OK;
 }
 
+typedef struct parameter_embedded_subchunk {
+    uint32_t child_chunk_version;
+    uint32_t data_size;
+    uint32_t file_flag;
+    uint32_t id_count;
+    uint32_t chunk_ref_count;
+    size_t data_start;
+    size_t ids_start;
+    size_t refs_start;
+} parameter_embedded_subchunk_t;
+
+static nmo_status_t parameter_parse_embedded_subchunk(
+    const uint32_t *parent_data,
+    size_t parent_dwords,
+    size_t header_pos,
+    uint32_t parent_chunk_version,
+    parameter_embedded_subchunk_t *out_view,
+    bool *out_skip)
+{
+    *out_skip = false;
+    if (header_pos >= parent_dwords) {
+        return NMO_ERR_CORRUPT;
+    }
+    const uint32_t total_size = parent_data[header_pos];
+    if (total_size == 0u) {
+        *out_skip = true;
+        return NMO_OK;
+    }
+    if (total_size > parent_dwords - header_pos - 1u) {
+        return NMO_ERR_CORRUPT;
+    }
+    /* Skip old compact embedded sub-chunks (no ID/chunk_ref tables), matching chunk_remap.c. */
+    if (total_size >= 4u && parent_data[header_pos + 2u] == total_size - 4u) {
+        *out_skip = true;
+        return NMO_OK;
+    }
+    const size_t header_dwords = parent_chunk_version > NMO_CHUNK_VERSION1 ? 8u : 7u;
+    const size_t header_body = header_dwords - 1u;
+    if (total_size < header_body) {
+        return NMO_ERR_CORRUPT;
+    }
+    const uint32_t child_chunk_version = (parent_data[header_pos + 2u] >> 16) & 0xFFFFu;
+    const uint32_t data_size = parent_data[header_pos + 3u];
+    const uint32_t file_flag = parent_data[header_pos + 4u];
+    const uint32_t id_count = parent_data[header_pos + 5u];
+    const uint32_t chunk_ref_count = parent_data[header_pos + 6u];
+    const uint32_t manager_count =
+        parent_chunk_version > NMO_CHUNK_VERSION1 ? parent_data[header_pos + 7u] : 0u;
+    if (data_size > total_size - header_body ||
+        id_count > total_size - header_body - data_size ||
+        chunk_ref_count > total_size - header_body - data_size - id_count ||
+        manager_count > total_size - header_body - data_size - id_count - chunk_ref_count) {
+        return NMO_ERR_CORRUPT;
+    }
+    const size_t data_start = header_pos + header_dwords;
+    const size_t ids_start = data_start + data_size;
+    *out_view = (parameter_embedded_subchunk_t){
+        .child_chunk_version = child_chunk_version,
+        .data_size = data_size,
+        .file_flag = file_flag,
+        .id_count = id_count,
+        .chunk_ref_count = chunk_ref_count,
+        .data_start = data_start,
+        .ids_start = ids_start,
+        .refs_start = ids_start + id_count,
+    };
+    return NMO_OK;
+}
+
+static nmo_status_t parameter_record_remap_entry(
+    nmo_object_id_t raw,
+    bool is_file_mode,
+    const nmo_id_remap_t *file_to_runtime,
+    nmo_parameter_id_map_fn id_map,
+    void *id_map_user,
+    nmo_id_remap_t *out_table)
+{
+    if ((is_file_mode && raw == NMO_OBJECT_ID_INVALID) ||
+        (!is_file_mode && raw == NMO_OBJECT_ID_NONE)) {
+        return NMO_OK;
+    }
+    nmo_object_id_t existing = NMO_OBJECT_ID_NONE;
+    if (nmo_id_remap_lookup_id(out_table, raw, &existing) == NMO_OK) {
+        return NMO_OK;
+    }
+    nmo_object_id_t rt = raw;
+    if (is_file_mode) {
+        rt = NMO_OBJECT_ID_NONE;
+        if (file_to_runtime != NULL &&
+            nmo_id_remap_lookup_id(file_to_runtime, raw, &rt) != NMO_OK) {
+            rt = NMO_OBJECT_ID_NONE;
+        }
+    }
+    const nmo_object_id_t mapped =
+        (id_map != NULL && rt != NMO_OBJECT_ID_NONE) ? id_map(id_map_user, rt) : rt;
+    return nmo_id_remap_add(out_table, raw, mapped);
+}
+
 static nmo_status_t parameter_collect_id_range(
     const uint32_t *data,
     size_t data_count,
@@ -398,29 +496,33 @@ static nmo_status_t parameter_collect_id_range(
     nmo_id_remap_t *out_table)
 {
     for (size_t i = 0u; i < id_count; ++i) {
-        const size_t pos = ids[i];
-        if (pos >= data_count) {
+        const uint32_t entry = ids[i];
+        if (entry == PARAMETER_LIST_SEQUENCE_MARKER) {
+            if (i + 1u >= id_count) {
+                return NMO_ERR_CORRUPT;
+            }
+            const size_t seq_pos = (size_t)ids[++i];
+            if (seq_pos >= data_count) {
+                return NMO_ERR_CORRUPT;
+            }
+            const uint32_t seq_count = data[seq_pos];
+            const size_t seq_start = seq_pos + 1u;
+            if ((size_t)seq_count > data_count - seq_start) {
+                return NMO_ERR_CORRUPT;
+            }
+            for (uint32_t k = 0u; k < seq_count; ++k) {
+                NMO_RETURN_IF_ERROR(parameter_record_remap_entry(
+                    (nmo_object_id_t)data[seq_start + k],
+                    is_file_mode, file_to_runtime, id_map, id_map_user, out_table));
+            }
+            continue;
+        }
+        if ((size_t)entry >= data_count) {
             return NMO_ERR_CORRUPT;
         }
-        const nmo_object_id_t raw = (nmo_object_id_t)data[pos];
-        if (is_file_mode) {
-            if (raw == NMO_OBJECT_ID_INVALID) {
-                continue;
-            }
-            nmo_object_id_t rt = NMO_OBJECT_ID_NONE;
-            if (file_to_runtime != NULL) {
-                if (nmo_id_remap_lookup_id(file_to_runtime, raw, &rt) != NMO_OK) {
-                    rt = NMO_OBJECT_ID_NONE;
-                }
-            }
-            const nmo_object_id_t mapped =
-                (id_map != NULL && rt != NMO_OBJECT_ID_NONE) ? id_map(id_map_user, rt) : rt;
-            NMO_RETURN_IF_ERROR(nmo_id_remap_add(out_table, raw, mapped));
-        } else if (raw != NMO_OBJECT_ID_NONE) {
-            const nmo_object_id_t mapped =
-                id_map != NULL ? id_map(id_map_user, raw) : raw;
-            NMO_RETURN_IF_ERROR(nmo_id_remap_add(out_table, raw, mapped));
-        }
+        NMO_RETURN_IF_ERROR(parameter_record_remap_entry(
+            (nmo_object_id_t)data[entry],
+            is_file_mode, file_to_runtime, id_map, id_map_user, out_table));
     }
     return NMO_OK;
 }
@@ -440,58 +542,42 @@ static nmo_status_t parameter_collect_chunk_remap(
     if (depth >= PARAMETER_SUBCHUNK_MAX_DEPTH) {
         return NMO_ERR_CORRUPT;
     }
-    if (header_pos >= parent_dwords) {
-        return NMO_ERR_CORRUPT;
-    }
-    const uint32_t total_size = parent_data[header_pos];
-    if (total_size == 0u) {
+    parameter_embedded_subchunk_t view;
+    bool skip = false;
+    NMO_RETURN_IF_ERROR(parameter_parse_embedded_subchunk(
+        parent_data, parent_dwords, header_pos, parent_chunk_version, &view, &skip));
+    if (skip) {
         return NMO_OK;
     }
-    if (total_size < 7u || total_size > parent_dwords - header_pos - 1u) {
-        return NMO_ERR_CORRUPT;
-    }
-    (void)parent_chunk_version;
-    const uint32_t data_size = parent_data[header_pos + 3u];
-    const uint32_t file_flag = parent_data[header_pos + 4u];
-    const uint32_t id_count = parent_data[header_pos + 5u];
-    const uint32_t chunk_ref_count = parent_data[header_pos + 6u];
-    const size_t data_start = header_pos + 8u;
-    if (data_size > total_size - 7u ||
-        id_count > total_size - 7u - data_size ||
-        chunk_ref_count > total_size - 7u - data_size - id_count) {
-        return NMO_ERR_CORRUPT;
-    }
-    const size_t ids_start = data_start + data_size;
-    const size_t refs_start = ids_start + id_count;
 
-    if (id_count > 0u) {
+    if (view.id_count > 0u) {
         NMO_RETURN_IF_ERROR(parameter_collect_id_range(
-            &parent_data[data_start], data_size,
-            &parent_data[ids_start], id_count,
-            file_flag == 1u, file_to_runtime, id_map, id_map_user,
-            file_flag == 1u ? file_table : object_table));
+            &parent_data[view.data_start], view.data_size,
+            &parent_data[view.ids_start], view.id_count,
+            view.file_flag == 1u, file_to_runtime, id_map, id_map_user,
+            view.file_flag == 1u ? file_table : object_table));
     }
 
-    for (size_t i = 0u; i < (size_t)chunk_ref_count; ++i) {
-        const uint32_t entry = parent_data[refs_start + i];
+    for (size_t i = 0u; i < (size_t)view.chunk_ref_count; ++i) {
+        const uint32_t entry = parent_data[view.refs_start + i];
         if (entry == PARAMETER_LIST_SEQUENCE_MARKER) {
-            if (i + 1u >= (size_t)chunk_ref_count) {
+            if (i + 1u >= (size_t)view.chunk_ref_count) {
                 return NMO_ERR_CORRUPT;
             }
-            const uint32_t seq_pos = parent_data[refs_start + (++i)];
-            const size_t seq_abs = data_start + (size_t)seq_pos;
-            if (seq_abs >= ids_start) {
+            const uint32_t seq_pos = parent_data[view.refs_start + (++i)];
+            const size_t seq_abs = view.data_start + (size_t)seq_pos;
+            if (seq_abs >= view.ids_start) {
                 return NMO_ERR_CORRUPT;
             }
             const uint32_t seq_count = parent_data[seq_abs];
             size_t cursor = seq_abs + 1u;
             for (uint32_t s = 0u; s < seq_count; ++s) {
-                if (cursor >= ids_start) {
+                if (cursor >= view.ids_start) {
                     return NMO_ERR_CORRUPT;
                 }
                 const uint32_t payload = parent_data[cursor];
                 NMO_RETURN_IF_ERROR(parameter_collect_chunk_remap(
-                    parent_data, ids_start, cursor, 0u,
+                    parent_data, view.ids_start, cursor, view.child_chunk_version,
                     file_to_runtime, id_map, id_map_user,
                     file_table, object_table, depth + 1u));
                 cursor += 1u + (size_t)payload;
@@ -499,8 +585,8 @@ static nmo_status_t parameter_collect_chunk_remap(
             continue;
         }
         NMO_RETURN_IF_ERROR(parameter_collect_chunk_remap(
-            parent_data, ids_start, data_start + (size_t)entry, 0u,
-            file_to_runtime, id_map, id_map_user,
+            parent_data, view.ids_start, view.data_start + (size_t)entry,
+            view.child_chunk_version, file_to_runtime, id_map, id_map_user,
             file_table, object_table, depth + 1u));
     }
     return NMO_OK;
@@ -510,61 +596,51 @@ static nmo_status_t parameter_mark_embedded_file_flags(
     uint32_t *parent_data,
     size_t parent_dwords,
     size_t header_pos,
+    uint32_t parent_chunk_version,
     uint32_t file_flag_value,
     uint32_t depth)
 {
     if (depth >= PARAMETER_SUBCHUNK_MAX_DEPTH) {
         return NMO_ERR_CORRUPT;
     }
-    if (header_pos >= parent_dwords) {
-        return NMO_ERR_CORRUPT;
-    }
-    const uint32_t total_size = parent_data[header_pos];
-    if (total_size == 0u) {
+    parameter_embedded_subchunk_t view;
+    bool skip = false;
+    NMO_RETURN_IF_ERROR(parameter_parse_embedded_subchunk(
+        parent_data, parent_dwords, header_pos, parent_chunk_version, &view, &skip));
+    if (skip) {
         return NMO_OK;
     }
-    if (total_size < 7u || total_size > parent_dwords - header_pos - 1u) {
-        return NMO_ERR_CORRUPT;
-    }
-    const uint32_t data_size = parent_data[header_pos + 3u];
-    const uint32_t id_count = parent_data[header_pos + 5u];
-    const uint32_t chunk_ref_count = parent_data[header_pos + 6u];
-    const size_t data_start = header_pos + 8u;
-    if (data_size > total_size - 7u ||
-        id_count > total_size - 7u - data_size ||
-        chunk_ref_count > total_size - 7u - data_size - id_count) {
-        return NMO_ERR_CORRUPT;
-    }
-    parent_data[header_pos + 4u] = file_flag_value;
-    const size_t ids_start = data_start + data_size;
-    const size_t refs_start = ids_start + id_count;
 
-    for (size_t i = 0u; i < (size_t)chunk_ref_count; ++i) {
-        const uint32_t entry = parent_data[refs_start + i];
+    parent_data[header_pos + 4u] = file_flag_value;
+
+    for (size_t i = 0u; i < (size_t)view.chunk_ref_count; ++i) {
+        const uint32_t entry = parent_data[view.refs_start + i];
         if (entry == PARAMETER_LIST_SEQUENCE_MARKER) {
-            if (i + 1u >= (size_t)chunk_ref_count) {
+            if (i + 1u >= (size_t)view.chunk_ref_count) {
                 return NMO_ERR_CORRUPT;
             }
-            const uint32_t seq_pos = parent_data[refs_start + (++i)];
-            const size_t seq_abs = data_start + (size_t)seq_pos;
-            if (seq_abs >= ids_start) {
+            const uint32_t seq_pos = parent_data[view.refs_start + (++i)];
+            const size_t seq_abs = view.data_start + (size_t)seq_pos;
+            if (seq_abs >= view.ids_start) {
                 return NMO_ERR_CORRUPT;
             }
             const uint32_t seq_count = parent_data[seq_abs];
             size_t cursor = seq_abs + 1u;
             for (uint32_t s = 0u; s < seq_count; ++s) {
-                if (cursor >= ids_start) {
+                if (cursor >= view.ids_start) {
                     return NMO_ERR_CORRUPT;
                 }
                 const uint32_t payload = parent_data[cursor];
                 NMO_RETURN_IF_ERROR(parameter_mark_embedded_file_flags(
-                    parent_data, ids_start, cursor, file_flag_value, depth + 1u));
+                    parent_data, view.ids_start, cursor, view.child_chunk_version,
+                    file_flag_value, depth + 1u));
                 cursor += 1u + (size_t)payload;
             }
             continue;
         }
         NMO_RETURN_IF_ERROR(parameter_mark_embedded_file_flags(
-            parent_data, ids_start, data_start + (size_t)entry, file_flag_value, depth + 1u));
+            parent_data, view.ids_start, view.data_start + (size_t)entry,
+            view.child_chunk_version, file_flag_value, depth + 1u));
     }
     return NMO_OK;
 }
@@ -596,13 +672,15 @@ static nmo_status_t parameter_mark_chunk_tree_file_flags(
                 }
                 const uint32_t payload = data[cursor];
                 NMO_RETURN_IF_ERROR(parameter_mark_embedded_file_flags(
-                    data, chunk->data.count, cursor, file_flag_value, 1u));
+                    data, chunk->data.count, cursor, chunk->chunk_version,
+                    file_flag_value, 1u));
                 cursor += 1u + (size_t)payload;
             }
             continue;
         }
         NMO_RETURN_IF_ERROR(parameter_mark_embedded_file_flags(
-            data, chunk->data.count, (size_t)entry, file_flag_value, 1u));
+            data, chunk->data.count, (size_t)entry, chunk->chunk_version,
+            file_flag_value, 1u));
     }
     return NMO_OK;
 }
