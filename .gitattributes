@@ -1,3 +1,6 @@
 # Generated shell completions are compared byte-for-byte with CLI output in
 # tests; keep them LF on every platform.
 cli/completions/** text eol=lf
+
+# The checkpoint manifest hashes the inventory's exact bytes.
+apps/ballance/tests/fixtures/checkpoint/nodes.csv text eol=lf

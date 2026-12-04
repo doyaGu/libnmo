@@ -1,6 +1,15 @@
 #include "extension/nmo_ck2_bridge.h"
 #include "core/nmo_shared_library.h"
+
+#if defined(__GNUC__) && !defined(__clang__)
+// The C API gives some functions and struct tags the same public name.
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wshadow"
+#endif
 #include "engine/nmo_engine.h"
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
 #include "CKAll.h"
 
@@ -9,6 +18,7 @@
 #include <memory>
 #include <new>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -49,9 +59,16 @@ nmo_status_t status(CKERROR result) {
 nmo_status_t resolve_path(const char *path, std::string &resolved) {
     if (!path || !*path) return NMO_ERR_INVALID_ARGUMENT;
     std::error_code error;
-    auto canonical = std::filesystem::canonical(std::filesystem::u8path(path), error);
+#if defined(__cpp_char8_t)
+    const std::string_view utf8(path);
+    const std::filesystem::path native_path(std::u8string(utf8.begin(), utf8.end()));
+#else
+    const std::filesystem::path native_path = std::filesystem::u8path(path);
+#endif
+    const auto canonical = std::filesystem::canonical(native_path, error);
     if (error || !std::filesystem::is_regular_file(canonical, error)) return NMO_ERR_FILE_NOT_FOUND;
-    resolved = canonical.u8string();
+    const auto canonical_utf8 = canonical.u8string();
+    resolved.assign(reinterpret_cast<const char *>(canonical_utf8.data()), canonical_utf8.size());
     return NMO_OK;
 }
 

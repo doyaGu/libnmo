@@ -92,6 +92,7 @@ def configure_build_test(args: argparse.Namespace, build_dir: Path) -> None:
         "-DNMO_BUILD_TOOLS=ON",
         "-DNMO_BUILD_EXAMPLES=OFF",
         "-DNMO_BUILD_SHARED=OFF",
+        f"-DPython3_EXECUTABLE={Path(sys.executable).as_posix()}",
         *args.cmake_args)
 
     step("Build")

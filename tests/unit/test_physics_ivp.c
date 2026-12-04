@@ -1039,7 +1039,7 @@ TEST(physics_ivp, decoded_siblings_survive_release_and_switch_roots)
     ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture_relative(f.engine, empty, &empty_child));
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
     ASSERT_EQ(1u, nmo_physics_ivp_body_count(physics));
-    nmo_engine_checkpoint_t *with_body = NULL, *large = NULL, *small = NULL;
+    nmo_engine_checkpoint_t *with_body = NULL, *large = NULL, *smaller = NULL;
     ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(f.engine, flags, &with_body));
     ASSERT_TRUE(nmo_engine_checkpoint_stats(with_body).physics_raw_bytes >
                 nmo_engine_checkpoint_stats(empty).physics_raw_bytes);
@@ -1049,9 +1049,9 @@ TEST(physics_ivp, decoded_siblings_survive_release_and_switch_roots)
     /* Make a sibling whose watermark lies below its encoding root, then drop its last
      * handle while its decode is the source for the next, larger sibling. */
     ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, empty));
-    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture_relative(f.engine, with_body, &small));
-    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, small));
-    nmo_engine_checkpoint_destroy(small);
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture_relative(f.engine, with_body, &smaller));
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, smaller));
+    nmo_engine_checkpoint_destroy(smaller);
     ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, large));
     ASSERT_TRUE(nmo_engine_checkpoint_matches(f.engine, large));
 

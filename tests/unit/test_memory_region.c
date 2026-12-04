@@ -24,9 +24,9 @@ TEST(memory_region, restores_allocations_and_free_list) {
     ASSERT_EQ((uintptr_t)first % 64, 0u);
     memset(first, 15, 63);
     nmo_free(a, hole);
-    nmo_region_image_t *small = nmo_region_image_create(r);
-    ASSERT_NOT_NULL(small);
-    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_memory_region_prepare(NULL, small));
+    nmo_region_image_t *before_reuse = nmo_region_image_create(r);
+    ASSERT_NOT_NULL(before_reuse);
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_memory_region_prepare(NULL, before_reuse));
     ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_memory_region_restore(r, NULL));
     unsigned char *reuse = nmo_alloc(a, 65, 16);
     ASSERT_EQ(reuse, hole);
@@ -46,7 +46,7 @@ TEST(memory_region, restores_allocations_and_free_list) {
     ASSERT_NULL(nmo_alloc(a, 16, 3));
     ASSERT_EQ(large[199999], 72);
     for (unsigned pass = 0; pass < 3; ++pass) {
-        ASSERT_EQ(NMO_OK, nmo_memory_region_restore(r, small));
+        ASSERT_EQ(NMO_OK, nmo_memory_region_restore(r, before_reuse));
         ASSERT_EQ(first[62], 15);
         ASSERT_EQ(nmo_alloc(a, 65, 16), reuse);
         ASSERT_EQ(reuse[64], 0);
@@ -64,7 +64,7 @@ TEST(memory_region, restores_allocations_and_free_list) {
     ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_memory_region_restore(r, big));
     ASSERT_EQ(nmo_memory_region_used(r), empty);
     nmo_region_image_destroy(big);
-    nmo_region_image_destroy(small);
+    nmo_region_image_destroy(before_reuse);
     nmo_memory_region_destroy(r);
     ASSERT_NULL(nmo_memory_region_create(SIZE_MAX));
 }
@@ -405,13 +405,13 @@ TEST(memory_region, tracking_a_small_root_releases_the_previous_overlay) {
     ASSERT_NOT_NULL(first);
     nmo_region_image_track_root(first);
     nmo_free(allocator, large);
-    nmo_region_image_t *small = nmo_region_image_create(region);
-    ASSERT_NOT_NULL(small);
-    nmo_region_image_track_root(small);
+    nmo_region_image_t *after_free = nmo_region_image_create(region);
+    ASSERT_NOT_NULL(after_free);
+    nmo_region_image_track_root(after_free);
     ASSERT_EQ(0u, nmo_memory_region_buffer_bytes(region));
     ASSERT_EQ(NMO_OK, nmo_memory_region_restore(region, first));
     ASSERT_EQ(17, large[mib]);
-    nmo_region_image_destroy(small);
+    nmo_region_image_destroy(after_free);
     nmo_region_image_destroy(first);
     nmo_memory_region_destroy(region);
 }
@@ -424,8 +424,8 @@ TEST(memory_region, large_blocks_start_on_a_patch_line) {
     ASSERT_NOT_NULL(r);
     nmo_allocator_t *a = nmo_memory_region_get_allocator(r);
     for (size_t shift = 0; shift < 8; ++shift) {
-        void *small = nmo_alloc(a, 24, 0);
-        ASSERT_NOT_NULL(small);
+        void *small_block = nmo_alloc(a, 24, 0);
+        ASSERT_NOT_NULL(small_block);
         unsigned char *large = nmo_alloc(a, 1024, 0);
         ASSERT_NOT_NULL(large);
         ASSERT_EQ((uintptr_t)large % NMO_REGION_PATCH_LINE, 0u);
@@ -435,9 +435,9 @@ TEST(memory_region, large_blocks_start_on_a_patch_line) {
     }
     size_t misaligned = 0;
     for (size_t i = 0; i < 16; ++i) {
-        void *small = nmo_alloc(a, 40, 0);
-        ASSERT_NOT_NULL(small);
-        if ((uintptr_t)small % NMO_REGION_PATCH_LINE != 0u)
+        void *small_block = nmo_alloc(a, 40, 0);
+        ASSERT_NOT_NULL(small_block);
+        if ((uintptr_t)small_block % NMO_REGION_PATCH_LINE != 0u)
             misaligned++;
     }
     ASSERT_TRUE(misaligned > 0u);
