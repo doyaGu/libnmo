@@ -28,16 +28,16 @@ jobs:
         with:
           submodules: recursive
       - uses: ./.github/actions/lua-source
-      # Pin the upstream base until its checked image interfaces are published together.
       - uses: actions/checkout@v7
         with:
           repository: doyaGu/libivp
-          ref: dac18b3e43774c67eba4b52b1386f8a779a338df
+          ref: b9d379720f3aba68005e9d3efd5bce110b152768
           path: libivp
           submodules: recursive
-      - name: Apply checked libivp image interfaces
+      - name: Apply the libivp Windows compatibility patch
+        if: runner.os == 'Windows'
         working-directory: libivp
-        run: git apply ../.github/patches/libivp-checked-images.patch
+        run: git apply ../.github/patches/libivp-windows-small.patch
       - uses: actions/setup-python@v7
         with:
           python-version: '3.x'
@@ -370,7 +370,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: doyaGu/libivp
-          ref: dac18b3e43774c67eba4b52b1386f8a779a338df
+          ref: b9d379720f3aba68005e9d3efd5bce110b152768
           path: libivp
           submodules: recursive
 
