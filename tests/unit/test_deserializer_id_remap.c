@@ -506,6 +506,58 @@ TEST(load_document_id_remap, load_document_end) {
     nmo_object_repository_destroy(repo);
 }
 
+TEST(load_document_id_remap, id_remap_plan_sparse_and_dense_ids) {
+    nmo_allocator_t allocator = nmo_allocator_default();
+    nmo_object_repository_t *repo = nmo_object_repository_create(&allocator);
+    ASSERT_NOT_NULL(repo);
+
+    /* Mix sparse preserved IDs well beyond the dense bitset window with dense and gap-filled IDs. */
+    const size_t count = 128;
+    nmo_object_t **objects = (nmo_object_t **)malloc(count * sizeof(nmo_object_t *));
+    ASSERT_NOT_NULL(objects);
+    for (size_t i = 0; i < count; i++) {
+        objects[i] = nmo_object_create(&allocator, (nmo_object_id_t)(1000u + i), 0x00000001);
+        ASSERT_NOT_NULL(objects[i]);
+        nmo_object_t *repo_obj = objects[i];
+        ASSERT_EQ(NMO_OK, nmo_object_repository_add(repo, &objects[i]));
+        objects[i] = repo_obj;
+    }
+
+    objects[0]->file_id = 1u;
+    objects[1]->file_id = 3u;
+    objects[2]->file_id = 5000000u;
+    objects[3]->file_id = 4000000000u;
+
+    nmo_save_id_remap_plan_t *plan = nmo_save_id_remap_plan_create(repo, objects, count);
+    ASSERT_NOT_NULL(plan);
+    ASSERT_EQ(count, nmo_save_id_remap_plan_get_remapped_count(plan));
+
+    nmo_id_remap_t *table = nmo_save_id_remap_plan_get_table(plan);
+    nmo_object_id_t fid = 0;
+    ASSERT_EQ(NMO_OK, nmo_id_remap_lookup_id(table, 1000u, &fid));
+    ASSERT_EQ(1u, fid);
+    ASSERT_EQ(NMO_OK, nmo_id_remap_lookup_id(table, 1001u, &fid));
+    ASSERT_EQ(3u, fid);
+    ASSERT_EQ(NMO_OK, nmo_id_remap_lookup_id(table, 1002u, &fid));
+    ASSERT_EQ(5000000u, fid);
+    ASSERT_EQ(NMO_OK, nmo_id_remap_lookup_id(table, 1003u, &fid));
+    ASSERT_EQ(4000000000u, fid);
+    /* First gap-filled object gets 2, next skips 3 and gets 4. */
+    ASSERT_EQ(NMO_OK, nmo_id_remap_lookup_id(table, 1004u, &fid));
+    ASSERT_EQ(2u, fid);
+    ASSERT_EQ(NMO_OK, nmo_id_remap_lookup_id(table, 1005u, &fid));
+    ASSERT_EQ(4u, fid);
+
+    nmo_save_id_remap_plan_destroy(plan);
+
+    /* Duplicate sparse preserved ID must be rejected. */
+    objects[4]->file_id = 4000000000u;
+    ASSERT_NULL(nmo_save_id_remap_plan_create(repo, objects, count));
+
+    free(objects);
+    nmo_object_repository_destroy(repo);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(load_document_id_remap, create_destroy);
     REGISTER_TEST(load_document_id_remap, with_existing_objects);
@@ -519,4 +571,5 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(load_document_id_remap, id_remap_plan_rejects_duplicate_preserved_ids);
     REGISTER_TEST(load_document_id_remap, remap_plan_large);
     REGISTER_TEST(load_document_id_remap, load_document_end);
+    REGISTER_TEST(load_document_id_remap, id_remap_plan_sparse_and_dense_ids);
 TEST_MAIN_END()
