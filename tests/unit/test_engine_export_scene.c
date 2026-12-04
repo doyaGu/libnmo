@@ -1626,9 +1626,67 @@ TEST(engine_export_scene, legacy_and_invalid_time_limits_preserve_current_settin
     check_loaded_time_limits(true);
 }
 
+static void set_reserved_word(nmo_scene_state_t *scene, nmo_arena_t *arena,
+                              nmo_object_id_t id, uint32_t word)
+{
+    nmo_scene_object_desc_t desc = {
+        .ref = nmo_ref_from_id(id), .flags = CK_SCENEOBJECT_START_ACTIVATE,
+        .reserved = nmo_chunk_create(arena),
+    };
+    ASSERT_NOT_NULL(desc.reserved);
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_write(desc.reserved));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_dword(desc.reserved, word));
+    nmo_chunk_close(desc.reserved);
+    ASSERT_EQ(NMO_OK, nmo_array_append(&scene->object_descs, &desc));
+}
+
+static void check_reserved_word(const nmo_scene_state_t *scene, nmo_object_id_t id, uint32_t expected)
+{
+    const nmo_scene_object_desc_t *desc = find_scene_desc(scene, id);
+    ASSERT_NOT_NULL(desc);
+    ASSERT_NOT_NULL(desc->reserved);
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_read(desc->reserved));
+    uint32_t word;
+    ASSERT_EQ(NMO_OK, nmo_chunk_read_dword(desc->reserved, &word));
+    ASSERT_EQ(expected, word);
+}
+
+TEST(engine_export_scene, embedded_and_standalone_scenes_keep_their_reserved_companions)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_arena_t *arena = nmo_document_internal_arena(f.document);
+    nmo_object_id_t id = fixture_create(&f, NMO_CID_SCENE, "Scene");
+    nmo_object_id_t level_id = fixture_create(&f, NMO_CID_LEVEL, "MainLevel");
+    nmo_level_state_t *level = fixture_state(&f, level_id);
+    level->level_scene = level->current_scene = nmo_ref_from_id(id);
+    set_reserved_word(fixture_state(&f, id), arena, f.owner_id, 0xaaaau);
+    nmo_scene_state_t embedded = {0};
+    ASSERT_EQ(NMO_OK, nmo_scene_vtable.create(&embedded, NULL, NULL));
+    set_reserved_word(&embedded, arena, f.owner_id, 0xbbbbu);
+    ASSERT_EQ(NMO_OK, nmo_level_scene_set(level, arena, &embedded));
+    nmo_scene_vtable.destroy(&embedded, NULL, NULL);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
+    nmo_document_t *mem = NULL, *file = NULL;
+    export_save_and_reload(f.engine, f.ctx, NULL, "reserved_companions.nmo", &mem, &file, NULL);
+    nmo_object_t *owner = find_obj(file, "Owner", 0);
+    nmo_object_t *scene = find_obj(file, "Scene", NMO_CID_SCENE);
+    ASSERT_NOT_NULL(owner);
+    ASSERT_NOT_NULL(scene);
+    check_reserved_word(scene->state, owner->id, 0xaaaau);
+    decode_level_scene_from_doc(file, arena, &embedded);
+    check_reserved_word(&embedded, owner->id, 0xbbbbu);
+    nmo_scene_vtable.destroy(&embedded, NULL, NULL);
+    nmo_document_release(file);
+    nmo_document_release(mem);
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_export_scene, malformed_attribute_categories_abort_export);
     REGISTER_TEST(engine_export_scene, legacy_and_invalid_time_limits_preserve_current_settings);
+    REGISTER_TEST(engine_export_scene, embedded_and_standalone_scenes_keep_their_reserved_companions);
     REGISTER_TEST(engine_export_scene,
                   live_scene_level_membership_flags_env_and_multi_scene_roundtrip);
     REGISTER_TEST(engine_export_scene, live_ic_capture_and_restore_parity_core_classes);

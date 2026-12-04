@@ -31,7 +31,6 @@
 #include <string.h>
 
 typedef struct level_src_ic_entry {
-    nmo_object_id_t engine_id;
     const nmo_chunk_t *file_ic;
     const nmo_chunk_t *reserved;
 } level_src_ic_entry_t;
@@ -210,18 +209,18 @@ static nmo_status_t ensure_level_source_ics(eng_export_scene_ctx_t *sctx)
                 continue;
             }
             nmo_object_id_t eid = eng_resolve_saved_ref(level_mod, refs, &descs[i].ref);
-            if (eid == NMO_OBJECT_ID_NONE || eng_map_get(&sctx->level_src_ic_map, eid) >= 0) {
+            nmo_object_id_t doc_id = sctx->exp->map_id(sctx->exp->user, eid);
+            if (doc_id == NMO_OBJECT_ID_NONE || eng_map_get(&sctx->level_src_ic_map, doc_id) >= 0) {
                 continue;
             }
             entries[write_idx] = (level_src_ic_entry_t){
-                .engine_id = eid,
                 .file_ic = descs[i].initial_value,
                 .reserved = descs[i].reserved,
             };
             /* Detach both arena-owned chunks before destroying the decoded descriptors. */
             descs[i].initial_value = NULL;
             descs[i].reserved = NULL;
-            if (!eng_map_put(&sctx->level_src_ic_map, eid, (int32_t)write_idx)) {
+            if (!eng_map_put(&sctx->level_src_ic_map, doc_id, (int32_t)write_idx)) {
                 nmo_scene_vtable.destroy(&decoded, NULL, &dctx);
                 return NMO_ERR_NOMEM;
             }
@@ -238,14 +237,14 @@ static nmo_status_t ensure_level_source_ics(eng_export_scene_ctx_t *sctx)
 
 static const level_src_ic_entry_t *find_level_source_entry(
     eng_export_scene_ctx_t *sctx,
-    nmo_object_id_t engine_id,
+    nmo_object_id_t doc_id,
     nmo_status_t *out_status)
 {
     *out_status = ensure_level_source_ics(sctx);
     if (*out_status != NMO_OK || sctx->level_src_ics == NULL) {
         return NULL;
     }
-    int32_t idx = eng_map_get(&sctx->level_src_ic_map, engine_id);
+    int32_t idx = eng_map_get(&sctx->level_src_ic_map, doc_id);
     if (idx < 0 || (size_t)idx >= sctx->level_src_ic_count) {
         return NULL;
     }
@@ -755,7 +754,7 @@ static nmo_chunk_t *take_preserved_reserved(
 static nmo_status_t project_scene_state(
     eng_export_scene_ctx_t *sctx,
     const eng_scene_t *scene,
-    int32_t scene_mod_idx,
+    int32_t scene_mod_idx, bool embedded,
     nmo_scene_state_t *dst)
 {
     const nmo_engine_t *engine = sctx->engine;
@@ -840,9 +839,9 @@ static nmo_status_t project_scene_state(
 
             nmo_chunk_t *reserved = take_preserved_reserved(preserved, preserved_count, doc_id);
             const level_src_ic_entry_t *source = NULL;
-            if (is_level_scene && (reserved == NULL || m->had_file_ic)) {
-                source = find_level_source_entry(sctx, m->id, &st);
-                if (st == NMO_OK && source != NULL && reserved == NULL) {
+            if (is_level_scene && (embedded || m->had_file_ic)) {
+                source = find_level_source_entry(sctx, doc_id, &st);
+                if (st == NMO_OK && source != NULL && embedded) {
                     st = clone_and_remap_source_chunk(
                         sctx, source->reserved, sctx->level_src_mod_index, &reserved);
                 }
@@ -1037,8 +1036,34 @@ static nmo_status_t project_level_state(
         void *raw_scene = sctx->exp->find_exported_state(
             sctx->exp->user, mapped_level_scene, &scene_cid);
         if (raw_scene != NULL && scene_cid == NMO_CID_SCENE) {
-            return nmo_level_scene_set(
-                dst, sctx->exp->arena, (const nmo_scene_state_t *)raw_scene);
+            /* The live scene projection already owns the ICs and any parameters
+               they created. Only the reserved companions belong to each wire copy. */
+            nmo_scene_state_t embedded = *(const nmo_scene_state_t *)raw_scene;
+            const nmo_level_state_t *source_level =
+                nmo_world_get(engine->world, level_engine_id, NMO_CID_LEVEL);
+            if (source_level != NULL && source_level->level_scene_chunk != NULL &&
+                embedded.object_descs.count != 0u) {
+                nmo_arena_t *scratch = ensure_scene_scratch(sctx);
+                if (scratch == NULL) return NMO_ERR_NOMEM;
+                size_t bytes;
+                if (!nmo_safe_mul_size(embedded.object_descs.count,
+                                       sizeof(nmo_scene_object_desc_t), &bytes)) return NMO_ERR_LIMIT_EXCEEDED;
+                nmo_scene_object_desc_t *descs = nmo_arena_alloc(
+                    scratch, bytes, _Alignof(nmo_scene_object_desc_t));
+                if (descs == NULL) return NMO_ERR_NOMEM;
+                memcpy(descs, embedded.object_descs.data, bytes);
+                embedded.object_descs.data = descs;
+                for (size_t i = 0; i < embedded.object_descs.count; ++i) {
+                    nmo_status_t st;
+                    const level_src_ic_entry_t *entry = find_level_source_entry(
+                        sctx, nmo_ref_runtime_id(&descs[i].ref), &st);
+                    if (st != NMO_OK) return st;
+                    NMO_RETURN_IF_ERROR(clone_and_remap_source_chunk(sctx,
+                        entry != NULL ? entry->reserved : NULL, sctx->level_src_mod_index,
+                        &descs[i].reserved));
+                }
+            }
+            return nmo_level_scene_set(dst, sctx->exp->arena, &embedded);
         }
     }
     nmo_scene_state_t level_scene_state;
@@ -1055,7 +1080,7 @@ static nmo_status_t project_level_state(
         int32_t ls_mod_idx = engine->level_scene.id != 0u
             ? module_index_of(engine, engine->level_scene.id)
             : module_index_of(engine, engine->level_id);
-        st = project_scene_state(sctx, &engine->level_scene, ls_mod_idx, &level_scene_state);
+        st = project_scene_state(sctx, &engine->level_scene, ls_mod_idx, true, &level_scene_state);
     }
     if (st == NMO_OK) {
         st = nmo_level_scene_set(dst, sctx->exp->arena, &level_scene_state);
@@ -1119,7 +1144,7 @@ nmo_status_t eng_export_project_scene_object(
             return NMO_OK;
         }
         return project_scene_state(
-            sctx, live_scene, module_index, (nmo_scene_state_t *)exported_state);
+            sctx, live_scene, module_index, false, (nmo_scene_state_t *)exported_state);
     }
     if (class_id == NMO_CID_LEVEL) {
         return project_level_state(sctx, engine_id, (nmo_level_state_t *)exported_state);
