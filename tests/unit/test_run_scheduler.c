@@ -1,3 +1,7 @@
+#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L /* fileno */
+#endif
+
 #include "test_framework.h"
 #include "../../cli/commands/nmo_run_scheduler.h"
 #include "../../cli/commands/nmo_run_pool_local.h"
