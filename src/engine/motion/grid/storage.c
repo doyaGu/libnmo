@@ -790,6 +790,62 @@ static nmo_status_t grid_export_ic(
     return NMO_OK;
 }
 
+static void grid_export_dependencies(
+    const nmo_engine_t *engine,
+    nmo_object_id_t id,
+    nmo_class_id_t class_id,
+    const eng_export_dep_collector_t *deps)
+{
+    (void)class_id;
+    if ((deps->class_mask(deps->user, NMO_CID_GRID) & 1u) == 0u) {
+        return;
+    }
+    const eng_grids_t *grids = grids_state(engine);
+    const eng_grid_t *g = (grids != NULL && grids->grid_cid != 0u)
+        ? (const eng_grid_t *)nmo_world_get(engine->world, id, grids->grid_cid)
+        : NULL;
+    if (g != NULL && g->id == id) {
+        const nmo_object_id_t *layer_ids = NMO_ARRAY_DATA(nmo_object_id_t, &g->layers);
+        for (size_t i = 0u; i < g->layers.count; ++i) {
+            deps->add_id(deps->user, layer_ids[i]);
+        }
+        return;
+    }
+    const nmo_grid_state_t *state =
+        (const nmo_grid_state_t *)nmo_world_get(engine->world, id, NMO_CID_GRID);
+    if (state != NULL) {
+        const nmo_grid_layer_t *entries = NMO_ARRAY_DATA(nmo_grid_layer_t, &state->layers);
+        for (size_t i = 0u; i < state->layers.count; ++i) {
+            deps->add_ref(deps->user, &entries[i].ref);
+        }
+    }
+}
+
+static void layer_export_dependencies(
+    const nmo_engine_t *engine,
+    nmo_object_id_t id,
+    nmo_class_id_t class_id,
+    const eng_export_dep_collector_t *deps)
+{
+    (void)class_id;
+    if ((deps->class_mask(deps->user, NMO_CID_LAYER) & 1u) == 0u) {
+        return;
+    }
+    const eng_grids_t *grids = grids_state(engine);
+    const eng_layer_t *l = (grids != NULL && grids->layer_cid != 0u)
+        ? (const eng_layer_t *)nmo_world_get(engine->world, id, grids->layer_cid)
+        : NULL;
+    if (l != NULL && l->id == id) {
+        deps->add_id(deps->user, l->grid);
+        return;
+    }
+    const nmo_layer_state_t *state =
+        (const nmo_layer_state_t *)nmo_world_get(engine->world, id, NMO_CID_LAYER);
+    if (state != NULL) {
+        deps->add_ref(deps->user, &state->grid);
+    }
+}
+
 const eng_object_kind_t eng_grid_kind = {
     .name = "grid",
     .class_id = NMO_CID_GRID,
@@ -800,6 +856,7 @@ const eng_object_kind_t eng_grid_kind = {
     .copy = grids_copy_values,
     .export_state = grid_export_state,
     .export_ic = grid_export_ic,
+    .export_dependencies = grid_export_dependencies,
 };
 
 /* A grid's layer copies its values with it */
@@ -808,4 +865,5 @@ const eng_object_kind_t eng_layer_kind = {
     .class_id = NMO_CID_LAYER,
     .copy = grids_copy_values,
     .export_state = layer_export_state,
+    .export_dependencies = layer_export_dependencies,
 };

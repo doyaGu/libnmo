@@ -228,6 +228,35 @@ static nmo_status_t project_3dentity(
 
     dst->z_order = ent->render_priority;
     dst->entity_flags = ent->entity_flags;
+
+    if (dst->mesh_ids != NULL && dst->mesh_count > 0u) {
+        uint32_t kept_meshes = 0u;
+        for (uint32_t i = 0u; i < dst->mesh_count; ++i) {
+            if (nmo_ref_runtime_id(&dst->mesh_ids[i]) != NMO_OBJECT_ID_NONE) {
+                dst->mesh_ids[kept_meshes++] = dst->mesh_ids[i];
+            }
+        }
+        dst->mesh_count = kept_meshes;
+        if (kept_meshes == 0u) {
+            dst->mesh_ids = NULL;
+            dst->current_mesh = nmo_ref_from_id(NMO_OBJECT_ID_NONE);
+            dst->has_mesh_chunk = 0u;
+        }
+    }
+    if (dst->animation_ids != NULL && dst->animation_count > 0u) {
+        uint32_t kept_anims = 0u;
+        for (uint32_t i = 0u; i < dst->animation_count; ++i) {
+            if (nmo_ref_runtime_id(&dst->animation_ids[i]) != NMO_OBJECT_ID_NONE) {
+                dst->animation_ids[kept_anims++] = dst->animation_ids[i];
+            }
+        }
+        dst->animation_count = kept_anims;
+        if (kept_anims == 0u) {
+            dst->animation_ids = NULL;
+            dst->has_animation_chunk = 0u;
+        }
+    }
+
     nmo_3dentity_sync_flags_and_layout(dst);
 
     return NMO_OK;

@@ -409,6 +409,25 @@ static nmo_status_t camera_export_ic(
     return NMO_OK;
 }
 
+static void camera_export_dependencies(
+    const nmo_engine_t *engine,
+    nmo_object_id_t id,
+    nmo_class_id_t class_id,
+    const eng_export_dep_collector_t *deps)
+{
+    if (!eng_is_child_class(engine, class_id, NMO_CID_TARGETCAMERA) ||
+        (deps->class_mask(deps->user, NMO_CID_TARGETCAMERA) & 1u) == 0u) {
+        return;
+    }
+    const nmo_targetcamera_state_t *state = eng_target_camera(engine, id);
+    if (state != NULL && state->has_target) {
+        nmo_object_id_t target = nmo_world_ref(engine->world, id, &state->target);
+        if (eng_entity_index(engine, target) >= 0) {
+            deps->add_id(deps->user, target);
+        }
+    }
+}
+
 const eng_object_kind_t eng_camera_kind = {
     .name = "camera",
     .class_id = NMO_CID_CAMERA,
@@ -419,4 +438,5 @@ const eng_object_kind_t eng_camera_kind = {
     .prepare_dependencies = camera_prepare_dependencies,
     .pre_delete = camera_pre_delete,
     .export_ic = camera_export_ic,
+    .export_dependencies = camera_export_dependencies,
 };

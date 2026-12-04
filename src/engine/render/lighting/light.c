@@ -315,6 +315,19 @@ static nmo_status_t light_export_ic(
     return NMO_OK;
 }
 
+static void light_export_dependencies(
+    const nmo_engine_t *engine,
+    nmo_object_id_t id,
+    nmo_class_id_t class_id,
+    const eng_export_dep_collector_t *deps)
+{
+    if (!eng_is_child_class(engine, class_id, NMO_CID_TARGETLIGHT) ||
+        (deps->class_mask(deps->user, NMO_CID_TARGETLIGHT) & 1u) == 0u) {
+        return;
+    }
+    deps->add_id(deps->user, eng_light_target(engine, id));
+}
+
 const eng_object_kind_t eng_light_kind = {
     .name = "light",
     .class_id = NMO_CID_LIGHT,
@@ -324,6 +337,7 @@ const eng_object_kind_t eng_light_kind = {
     .apply = light_apply,
     .remap_dependencies = light_remap_dependencies,
     .export_ic = light_export_ic,
+    .export_dependencies = light_export_dependencies,
 };
 
 static void free_lights(nmo_engine_t *engine, void *manager_state)

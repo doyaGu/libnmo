@@ -17,6 +17,7 @@
 #include "nmo_run_scheduler.h"
 #endif
 #include "nmo_cmd_behavior_run_lua.h"
+#include "nmo_cmd_behavior_run_save.h"
 #include "nmo_cmd_behavior_run_uses.h"
 
 #include "nmo_engine.h"
@@ -47,7 +48,6 @@
 #ifdef NMO_HAS_RENDER_GPU
 #include "render/nmo_render_gpu.h"
 #endif
-
 
 /* What draws a run's frames (--renderer) */
 typedef enum run_renderer {
@@ -98,6 +98,7 @@ typedef struct run_args {
     uint32_t pool;        /* number of worker-owned worlds, zero for normal runs */
     uint32_t pool_cache;  /* maximum resident children per parallel worker */
     bool real_time;       /* a window with no --delta or --shot: frames take the time that passed */
+    run_save_args_t save; /* --save and --save-* options */
 } run_args_t;
 
 /*
@@ -2480,15 +2481,9 @@ static int run_world(nmo_cmd_ctx_t *ctx, const run_args_t *args,
 #endif
         status = nmo_engine_create(ctx->document, &options, &engine);
     /* The block packs, as a player loads the building block DLLs */
-    if (status == NMO_OK) {
-        status = nmo_bb_virtools_register(engine);
-    }
-    if (status == NMO_OK) {
-        status = nmo_bb_physics_register(engine);
-    }
-    if (status == NMO_OK) {
-        status = nmo_bb_terratools_register(engine);
-    }
+    if (status == NMO_OK) status = nmo_bb_virtools_register(engine);
+    if (status == NMO_OK) status = nmo_bb_physics_register(engine);
+    if (status == NMO_OK) status = nmo_bb_terratools_register(engine);
     if (status != NMO_OK) {
         fprintf(stderr, "Error: Failed to create the behavior engine (%s)\n",
                 nmo_error_string(status));
@@ -2745,7 +2740,8 @@ static int run_world(nmo_cmd_ctx_t *ctx, const run_args_t *args,
         }
     }
     nmo_engine_set_trace(engine, NULL, NULL);
-
+    nmo_engine_export_stats_t save_stats = {0};
+    bool saved = run_save_execute(engine, &args->save, &save_stats, &exit_code);
     bool report = !args->pool && (exit_code == NMO_CLI_EXIT_SUCCESS || exit_code == NMO_CLI_EXIT_STRICT_FAILURE);
     bool ok = state.ok && report;
     ok = ok && nmo_cli_record_uint(rec, "frames", "Frames", nmo_engine_frame(engine));
@@ -2765,6 +2761,7 @@ static int run_world(nmo_cmd_ctx_t *ctx, const run_args_t *args,
     ok = ok && run_add_observed(rec, &state);
     ok = ok && run_add_observed_arrays(rec, &state);
     ok = ok && run_add_active_scripts(rec, engine);
+    ok = ok && run_save_add_record(rec, &args->save, &save_stats, saved);
 
     if (report) {
         if (!ok) {
@@ -2934,23 +2931,21 @@ static bool run_parse_args(nmo_cmd_ctx_t *c, int argc, char **argv, bool expect_
 
     nmo_opt_val_t vals[OPT_COUNT];
     const char *pos[8];
+    run_save_args_init(&out->save);
     nmo_opt_result_t result = NMO_OPT_RESULT(vals, pos);
+    result.fallback = run_save_parse_opt;
+    result.fallback_user = &out->save;
     /* the arguments after "--" are the --lua script's */
     int split = argc;
     for (int i = 1; i < argc; i++) {
-        if (strcmp(argv[i], "--") == 0) {
-            split = i;
-            break;
-        }
+        if (strcmp(argv[i], "--") == 0) { split = i; break; }
     }
     if (nmo_cmd_ctx_parse(c, split, argv, opts, OPT_COUNT, &result) != NMO_CLI_EXIT_SUCCESS) {
         return false;
     }
     out->lua_args = (const char *const *)&argv[split < argc ? split + 1 : argc];
     out->lua_arg_count = split < argc ? (size_t)(argc - split - 1) : 0u;
-    if (result.pos_count != (expect_file ? 1u : 0u)) {
-        return false;
-    }
+    if (result.pos_count != (expect_file ? 1u : 0u)) return false;
 
     out->frames = nmo_opt_uint_or(&vals[OPT_FRAMES], 1u);
     out->frames_given = vals[OPT_FRAMES].present;
@@ -3007,7 +3002,7 @@ static bool run_parse_args(nmo_cmd_ctx_t *c, int argc, char **argv, bool expect_
     out->script_id = nmo_opt_uint_or(&vals[OPT_SCRIPT], 0u);
     out->max_iterations = nmo_opt_uint_or(&vals[OPT_MAX_ITER], 0u);
     out->seed = nmo_opt_uint_or(&vals[OPT_SEED], 1u);
-    out->keep_chunks = nmo_opt_flag(&vals[OPT_KEEP_CHUNKS]);
+    out->keep_chunks = nmo_opt_flag(&vals[OPT_KEEP_CHUNKS]) || out->save.path != NULL;
     out->trace = nmo_opt_flag(&vals[OPT_TRACE]);
     out->strict = nmo_opt_flag(&vals[OPT_STRICT]) || (c->global != NULL && c->global->strict_mode);
     out->keys = nmo_opt_str(&vals[OPT_KEYS]);
@@ -3118,7 +3113,7 @@ static bool run_parse_args(nmo_cmd_ctx_t *c, int argc, char **argv, bool expect_
     } else {
         return false;
     }
-    return true;
+    return run_save_validate(&out->save, out->pool != 0u);
 }
 
 int nmo_cmd_behavior_run(int argc, char **argv, const nmo_cli_global_opts_t *global)
@@ -3128,24 +3123,25 @@ int nmo_cmd_behavior_run(int argc, char **argv, const nmo_cli_global_opts_t *glo
     nmo_cmd_ctx_t c;
     nmo_cmd_ctx_begin(&c, global);
     if (!run_parse_args(&c, argc, argv, true, &args)) {
-        fprintf(stderr, "Error: Missing or invalid arguments\n");
-        fprintf(stderr, "Usage: %s\n", usage);
+        run_save_args_dispose(&args.save);
+        fprintf(stderr, "Error: Missing or invalid arguments\nUsage: %s\n", usage);
         return NMO_CLI_EXIT_ARG_ERROR;
     }
     int rc = nmo_cmd_ctx_open(&c);
-    if (rc) {
-        return nmo_cmd_ctx_done(&c, rc);
-    }
-    return nmo_cmd_ctx_done(&c, run_execute(&c, &args));
+    if (rc == NMO_CLI_EXIT_SUCCESS) rc = run_execute(&c, &args);
+    run_save_args_dispose(&args.save);
+    return nmo_cmd_ctx_done(&c, rc);
 }
 
 int nmo_cmd_behavior_run_in_session(nmo_cmd_ctx_t *ctx, int argc, char **argv)
 {
     run_args_t args;
     if (!run_parse_args(ctx, argc, argv, false, &args)) {
-        fprintf(stderr, "Error: Missing or invalid arguments\n");
-        fprintf(stderr, "Usage: behavior run [options]\n");
+        run_save_args_dispose(&args.save);
+        fprintf(stderr, "Error: Missing or invalid arguments\nUsage: behavior run [options]\n");
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-    return run_execute(ctx, &args);
+    int rc = run_execute(ctx, &args);
+    run_save_args_dispose(&args.save);
+    return rc;
 }

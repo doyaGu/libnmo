@@ -77,6 +77,7 @@ set(NMO_ENGINE_SOURCES
     kernel/entity3d/curvepoint_properties.c
     kernel/lifecycle/engine.c
     kernel/lifecycle/export.c
+    kernel/lifecycle/export_deps.c
     kernel/lifecycle/export_graph.c
     kernel/lifecycle/export_managers.c
     kernel/lifecycle/export_params.c

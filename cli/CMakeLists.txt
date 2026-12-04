@@ -14,6 +14,7 @@ if(TARGET nmo_engine)
         "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_run_checkpoint.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_run_pool.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_cmd_behavior_run_lua.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_cmd_behavior_run_save.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_cmd_behavior_run_uses.c"
     )
     if(NMO_ENABLE_CHECKPOINTS AND TARGET nmo_physics_ivp)

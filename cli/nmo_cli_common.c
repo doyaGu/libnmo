@@ -297,15 +297,39 @@ int nmo_cli_parse_trailing_global_opt(int argc, char **argv, int index,
                             (nmo_cli_global_opts_t *)opts, true);
 }
 
+typedef struct cli_fallback_chain {
+    nmo_opt_fallback_fn inner;
+    void *inner_user;
+    nmo_cli_global_opts_t *global;
+} cli_fallback_chain_t;
+
+static int cli_fallback_dispatch(int argc, char **argv, int index, void *user) {
+    cli_fallback_chain_t *chain = (cli_fallback_chain_t *)user;
+    if (chain->inner != NULL) {
+        int consumed = chain->inner(argc, argv, index, chain->inner_user);
+        if (consumed != 0) {
+            return consumed;
+        }
+    }
+    return chain->global != NULL
+        ? nmo_cli_parse_trailing_global_opt(argc, argv, index, chain->global)
+        : 0;
+}
+
 int nmo_cli_parse_args(int argc, char **argv,
                        const nmo_opt_def_t *defs, size_t def_count,
                        nmo_opt_result_t *result,
                        nmo_cli_global_opts_t *global) {
-    result->fallback = global ? nmo_cli_parse_trailing_global_opt : NULL;
-    result->fallback_user = global;
+    cli_fallback_chain_t chain = {
+        .inner = result->fallback,
+        .inner_user = result->fallback_user,
+        .global = global,
+    };
+    result->fallback = (chain.inner || chain.global) ? cli_fallback_dispatch : NULL;
+    result->fallback_user = &chain;
     int rc = nmo_opt_parse(argc, argv, defs, def_count, result);
-    result->fallback = NULL;
-    result->fallback_user = NULL;
+    result->fallback = chain.inner;
+    result->fallback_user = chain.inner_user;
     return rc < 0 ? NMO_CLI_EXIT_ARG_ERROR : NMO_CLI_EXIT_SUCCESS;
 }
 

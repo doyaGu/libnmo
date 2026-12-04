@@ -9,6 +9,7 @@
 
 #include "../../engine_internal.h"
 #include "document/nmo_document_build.h"
+#include "engine/nmo_engine_export.h"
 
 typedef struct nmo_id_remap nmo_id_remap_t;
 typedef struct nmo_parameter_state nmo_parameter_state_t;
@@ -180,6 +181,17 @@ nmo_status_t eng_export_project_scene_object(
     nmo_class_id_t class_id,
     int32_t module_index,
     void *exported_state);
+
+/**
+ * @brief Expand caller-provided include_ids via Virtools CK_DEPENDENCIES_SAVE rules.
+ *
+ * Strictly read-only on @p engine. Populates @p out_allowed (initialized with
+ * engine->host_allocator) with every engine object ID permitted in the export.
+ */
+nmo_status_t eng_export_expand_include_set(
+    const nmo_engine_t *engine,
+    const nmo_engine_export_options_t *opts,
+    eng_map_t *out_allowed);
 
 /**
  * @brief Emit authoritative live attribute, message, and behavior manager chunks.

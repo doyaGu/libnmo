@@ -1388,9 +1388,33 @@ static void mesh_prepare_dependencies(nmo_engine_t *engine, eng_copy_prepare_t *
     }
 }
 
+static void mesh_export_dependencies(
+    const nmo_engine_t *engine,
+    nmo_object_id_t id,
+    nmo_class_id_t class_id,
+    const eng_export_dep_collector_t *deps)
+{
+    (void)class_id;
+    if ((deps->class_mask(deps->user, NMO_CID_MESH) & 1u) == 0u) {
+        return;
+    }
+    const nmo_mesh_state_t *state =
+        (const nmo_mesh_state_t *)nmo_world_get(engine->world, id, NMO_CID_MESH);
+    if (state == NULL) {
+        return;
+    }
+    for (uint32_t i = 0u; i < state->material_group_count; ++i) {
+        deps->add_ref(deps->user, &state->material_groups[i].material);
+    }
+    for (uint32_t i = 0u; i < state->material_channel_count; ++i) {
+        deps->add_ref(deps->user, &state->material_channels[i].material);
+    }
+}
+
 const eng_object_kind_t eng_mesh_kind = {
     .name = "mesh",
     .class_id = NMO_CID_MESH,
     .prepare_dependencies = mesh_prepare_dependencies,
     .copy = meshes_copy_values,
+    .export_dependencies = mesh_export_dependencies,
 };

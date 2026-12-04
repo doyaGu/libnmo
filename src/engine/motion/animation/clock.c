@@ -140,6 +140,30 @@ const eng_object_kind_t eng_animation_kind = {
     .export_ic = animation_export_ic,
 };
 
+static void object_animation_export_dependencies(
+    const nmo_engine_t *engine,
+    nmo_object_id_t id,
+    nmo_class_id_t class_id,
+    const eng_export_dep_collector_t *deps)
+{
+    (void)class_id;
+    const nmo_objectanimation_state_t *state = (const nmo_objectanimation_state_t *)
+        nmo_world_get(engine->world, id, NMO_CID_OBJECTANIMATION);
+    if (state == NULL) {
+        return;
+    }
+    if (state->has_shared_anim) {
+        deps->add_ref(deps->user, &state->shared_anim);
+    }
+    if (state->has_merge) {
+        deps->add_ref(deps->user, &state->anim1);
+        deps->add_ref(deps->user, &state->anim2);
+    }
+    if ((deps->class_mask(deps->user, NMO_CID_OBJECTANIMATION) & 1u) != 0u) {
+        deps->add_ref(deps->user, &state->entity);
+    }
+}
+
 /* An object animation (CKObjectAnimation is no CKAnimation) copies its binding, blend and keys
    the same way */
 const eng_object_kind_t eng_object_animation_kind = {
@@ -148,4 +172,5 @@ const eng_object_kind_t eng_object_animation_kind = {
     .copy = eng_animations_copy,
     .pre_delete = eng_animation_keys_pre_delete,
     .export_state = eng_object_animation_export_state,
+    .export_dependencies = object_animation_export_dependencies,
 };

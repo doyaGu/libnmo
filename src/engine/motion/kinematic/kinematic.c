@@ -566,9 +566,28 @@ bool nmo_engine_kinematic_set_position(nmo_engine_t *engine, nmo_object_id_t sta
     return engine != NULL && position != NULL && eng_kinematic_set_position(engine, start, end, position);
 }
 
+static void kinematic_chain_export_dependencies(
+    const nmo_engine_t *engine,
+    nmo_object_id_t id,
+    nmo_class_id_t class_id,
+    const eng_export_dep_collector_t *deps)
+{
+    (void)class_id;
+    if ((deps->class_mask(deps->user, NMO_CID_KINEMATICCHAIN) & 1u) == 0u) {
+        return;
+    }
+    nmo_object_id_t start = NMO_OBJECT_ID_NONE;
+    nmo_object_id_t end = NMO_OBJECT_ID_NONE;
+    if (eng_kinematic_effectors(engine, id, &start, &end)) {
+        deps->add_id(deps->user, start);
+        deps->add_id(deps->user, end);
+    }
+}
+
 /* The copy state of a kinematic chain (its kind's copy) */
 /* A chain's effectors are the world's; a copy takes them, remapped, with the world's copy of its row */
 const eng_object_kind_t eng_kinematic_chain_kind = {
     .name = "kinematic chain",
     .class_id = NMO_CID_KINEMATICCHAIN,
+    .export_dependencies = kinematic_chain_export_dependencies,
 };

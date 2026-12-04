@@ -502,6 +502,7 @@ if(TARGET nmo_engine)
         test_engine_export_graph
         test_engine_export_scene
         test_engine_export_sidecars
+        test_engine_export_subset
         test_engine_physics
     )
     if(NOT EMSCRIPTEN)
@@ -513,7 +514,7 @@ if(TARGET nmo_engine)
         UNITS ${_engine_suite_units}
     )
     set_tests_properties(test_engine_export test_engine_export_graph test_engine_export_scene
-        test_engine_export_sidecars
+        test_engine_export_sidecars test_engine_export_subset
         PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 
     # Standalone engine tests (custom sources, defs, static link gates, plugins, render, physics)

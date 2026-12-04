@@ -700,6 +700,14 @@ static void behavior_run_usage(FILE *out) {
     fprintf(out, "  -t, --trace               Show links, operations and graphs too\n");
     fprintf(out, "  -k, --keys <list>         Keys held down: KEY@FRAME[-FRAME],..., where KEY is\n");
     fprintf(out, "                            a name (Space, Enter, Up, F1, ...) or a scan code\n");
+    fprintf(out, "  --save <path>             Save live engine state to a .nmo/.cmo file\n");
+    fprintf(out, "  --save-include <ids>      Comma-separated engine IDs for subset save\n");
+    fprintf(out, "  --save-deps <mode>        Subset dependency closure: default, none, full\n");
+    fprintf(out, "  --save-include-dynamic    Include dynamic runtime objects in saved file\n");
+    fprintf(out, "  --save-runtime-flags      Preserve transient runtime flags in saved file\n");
+    fprintf(out, "  --save-no-hooks           Bypass save lifecycle hooks (snapshot mode)\n");
+    fprintf(out, "  --save-skip-unmodeled     Skip unmodeled objects without source chunks\n");
+    fprintf(out, "  --save-allow-opaque-shift Allow shifted opaque raw chunks in saved file\n");
 #endif
 }
 

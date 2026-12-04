@@ -303,6 +303,19 @@ static nmo_status_t sprite3d_export_ic(
     return NMO_OK;
 }
 
+static void sprite3d_export_dependencies(
+    const nmo_engine_t *engine,
+    nmo_object_id_t id,
+    nmo_class_id_t class_id,
+    const eng_export_dep_collector_t *deps)
+{
+    (void)class_id;
+    if ((deps->class_mask(deps->user, NMO_CID_SPRITE3D) & 1u) == 0u) {
+        return;
+    }
+    deps->add_id(deps->user, eng_sprite3d_material(engine, id));
+}
+
 const eng_object_kind_t eng_sprite3d_kind = {
     .name = "3d sprite",
     .class_id = NMO_CID_SPRITE3D,
@@ -314,4 +327,5 @@ const eng_object_kind_t eng_sprite3d_kind = {
     .remap_dependencies = sprite3d_remap_dependencies,
     .local_box = sprite3d_local_box,
     .export_ic = sprite3d_export_ic,
+    .export_dependencies = sprite3d_export_dependencies,
 };

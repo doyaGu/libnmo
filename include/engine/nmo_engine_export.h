@@ -54,6 +54,35 @@ typedef nmo_status_t (*nmo_engine_export_id_map_fn)(
     const nmo_engine_export_id_entry_t *entries,
     size_t count);
 
+/** Dependency expansion mode for subset exports (include_ids / include_count). */
+typedef enum nmo_engine_export_dependency_mode {
+    /** Virtools CK_DEPENDENCIES_SAVE default class dependency masks. */
+    NMO_ENGINE_EXPORT_DEPS_DEFAULT = 0,
+    /** No transitive dependency expansion: export only the requested include_ids. */
+    NMO_ENGINE_EXPORT_DEPS_NONE = 1,
+    /** Expand all modeled class dependencies transitively (0xFFFF per class). */
+    NMO_ENGINE_EXPORT_DEPS_FULL = 2,
+    /** Apply explicit per-class dependency mask overrides (optionally starting
+     *  from CK_DEPENDENCIES_SAVE defaults when start_from_defaults is true). */
+    NMO_ENGINE_EXPORT_DEPS_CUSTOM = 3
+} nmo_engine_export_dependency_mode_t;
+
+/** Per-class Virtools dependency bitmask override for CK_DEPENDENCIES_SAVE. */
+typedef struct nmo_engine_export_class_dep {
+    nmo_class_id_t class_id;
+    uint32_t mask;
+} nmo_engine_export_class_dep_t;
+
+/** Dependency closure configuration applied when include_ids is specified. */
+typedef struct nmo_engine_export_dependencies {
+    nmo_engine_export_dependency_mode_t mode;
+    /** In CUSTOM mode, start from CK_DEPENDENCIES_SAVE defaults before applying
+     *  overrides; when false, all unspecified classes start with mask 0. */
+    bool start_from_defaults;
+    const nmo_engine_export_class_dep_t *overrides;
+    size_t override_count;
+} nmo_engine_export_dependencies_t;
+
 /** Options for nmo_engine_export_document() and nmo_engine_save_file(). */
 typedef struct nmo_engine_export_options {
     size_t struct_size;
@@ -61,6 +90,14 @@ typedef struct nmo_engine_export_options {
     const nmo_document_desc_t *document_desc;
     nmo_engine_export_id_map_fn on_id_map;
     void *on_id_map_user_data;
+    /** Optional subset of engine object IDs to export. When NULL and
+     *  include_count == 0, all exportable engine objects are exported. When
+     *  non-NULL and include_count == 0, an empty document (0 objects) is exported. */
+    const nmo_object_id_t *include_ids;
+    size_t include_count;
+    /** Optional CKDependencies closure policy applied when include_ids is set.
+     *  NULL uses NMO_ENGINE_EXPORT_DEPS_DEFAULT (Virtools CK_DEPENDENCIES_SAVE). */
+    const nmo_engine_export_dependencies_t *dependencies;
 } nmo_engine_export_options_t;
 
 /** Summary metrics produced by engine export and save calls. */

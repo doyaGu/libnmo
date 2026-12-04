@@ -264,10 +264,39 @@ static nmo_status_t place_export_state(
     return NMO_OK;
 }
 
+static void place_export_dependencies(
+    const nmo_engine_t *engine,
+    nmo_object_id_t id,
+    nmo_class_id_t class_id,
+    const eng_export_dep_collector_t *deps)
+{
+    (void)class_id;
+    if ((deps->class_mask(deps->user, NMO_CID_PLACE) & 1u) == 0u) {
+        return;
+    }
+    const eng_place_portals_t *pp = place_portals_find(engine, id);
+    if (pp != NULL) {
+        const eng_portal_link_t *links = NMO_ARRAY_DATA(eng_portal_link_t, &pp->links);
+        for (size_t i = 0u; i < pp->links.count; ++i) {
+            deps->add_id(deps->user, links[i].portal);
+        }
+        return;
+    }
+    const nmo_place_state_t *state = place_state(engine, id);
+    if (state != NULL) {
+        const nmo_place_portal_entry_t *saved =
+            NMO_ARRAY_DATA(nmo_place_portal_entry_t, &state->portals);
+        for (size_t i = 0u; i < state->portals.count; ++i) {
+            deps->add_ref(deps->user, &saved[i].portal);
+        }
+    }
+}
+
 const eng_object_kind_t eng_place_kind = {
     .name = "place",
     .class_id = NMO_CID_PLACE,
     .prepare_dependencies = place_prepare_dependencies,
     .copy = portals_copy_state,
     .export_state = place_export_state,
+    .export_dependencies = place_export_dependencies,
 };

@@ -2,7 +2,10 @@
 
 #include "../../cli/nmo_cli_common.h"
 #include "../../src/platform/platform.h"
+#include "document/nmo_document_load.h"
+#include "document/nmo_document_objects.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
+#include "object/builtin/nmo_parameterlocal_schemas.h"
 #include "object/builtin/nmo_camera_schemas.h"
 #include "object/builtin/nmo_mesh_schemas.h"
 #include "object/nmo_ref.h"
@@ -22,6 +25,7 @@
 #define GUID_OP NMO_GUID(0x2d5d6d01, 0x6a353eb0)
 #define GUID_KEY_EVENT NMO_GUID(0x1af2274b, 0x6b8c1524)
 #define GUID_ACTIVATE_SCRIPT NMO_GUID(0x4c7e7bc3, 0x0b693155)
+#define GUID_SET_POSITION NMO_GUID(0xe456e78a, 0x456789aa)
 
 typedef enum run_fixture_kind {
     RUN_UNKNOWN, RUN_LOOP, RUN_OPERATION, RUN_OK
@@ -1219,6 +1223,152 @@ TEST(cli_behavior_run, control_ivp_state_2_emits_bit_patterns_and_diagnostics)
 }
 #endif
 
+static nmo_object_t *find_doc_object(nmo_document_t *doc, const char *name, nmo_class_id_t cid)
+{
+    nmo_object_repository_t *repo = nmo_document_internal_repository(doc);
+    size_t count = nmo_object_repository_get_count(repo);
+    for (size_t i = 0u; i < count; ++i) {
+        nmo_object_t *obj = nmo_object_repository_get_by_index(repo, i);
+        if (obj != NULL && (cid == 0u || obj->class_id == cid) &&
+            obj->name != NULL && strcmp(obj->name, name) == 0) {
+            return obj;
+        }
+    }
+    return NULL;
+}
+
+TEST(cli_behavior_run, save_exports_post_run_state_subset_deps_and_validates_flags)
+{
+    const char *input = NMO_TEST_SCRATCH_FILE("cli_behavior_run_save_in.cmo");
+    const char *out_full = NMO_TEST_SCRATCH_FILE("cli_behavior_run_save_full.nmo");
+    const char *out_default = NMO_TEST_SCRATCH_FILE("cli_behavior_run_save_def.nmo");
+    const char *out_none = NMO_TEST_SCRATCH_FILE("cli_behavior_run_save_none.nmo");
+    remove(out_full);
+    remove(out_default);
+    remove(out_none);
+
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_3dentity_state_t *owner_st = (nmo_3dentity_state_t *)fixture_state(&f, f.owner_id);
+    ASSERT_NOT_NULL(owner_st);
+    memset(owner_st->world_matrix, 0, sizeof(owner_st->world_matrix));
+    owner_st->world_matrix[0] = 1.0f;
+    owner_st->world_matrix[5] = 1.0f;
+    owner_st->world_matrix[10] = 1.0f;
+    owner_st->world_matrix[15] = 1.0f;
+    owner_st->moveable_flags = NMO_3DENTITY_CTOR_MOVEABLE_FLAGS;
+    owner_st->has_entityndata_chunk = 1u;
+    owner_st->has_matrix_chunk = 1u;
+
+    nmo_object_id_t mesh = fixture_create(&f, NMO_CID_MESH, "RunnerMesh");
+    nmo_object_id_t extra = fixture_create(&f, NMO_CID_3DENTITY, "Unrelated");
+    ASSERT_TRUE(mesh != 0u && extra != 0u);
+    nmo_arena_t *arena = nmo_document_internal_arena(f.document);
+    nmo_ref_t *mrefs = (nmo_ref_t *)nmo_arena_alloc(arena, sizeof(nmo_ref_t), _Alignof(nmo_ref_t));
+    ASSERT_NOT_NULL(mrefs);
+    mrefs[0] = nmo_ref_from_id(mesh);
+    owner_st->mesh_ids = mrefs;
+    owner_st->mesh_count = 1u;
+    owner_st->current_mesh = nmo_ref_from_id(mesh);
+    owner_st->has_mesh_chunk = 1u;
+
+    nmo_object_id_t move_bb = fixture_block(&f, GUID_SET_POSITION, "MoveOwner");
+    ASSERT_TRUE(move_bb != 0u);
+    nmo_object_id_t tgt_pin = fixture_target(&f, move_bb);
+    ASSERT_TRUE(tgt_pin != 0u);
+    nmo_object_id_t tgt_src = 0u;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_ensure_input_parameter_source(f.tx, tgt_pin, &tgt_src));
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, move_bb, 0), 0);
+    nmo_object_id_t pos_src = 0u;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_ensure_input_parameter_source(
+                          f.tx, BLOCK_PIN(&f, move_bb, 0), &pos_src));
+    const float target_pos[3] = {12.5f, 3.0f, -7.25f};
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_bytes(
+                          f.tx, pos_src, (const uint8_t *)target_pos, sizeof(target_pos)));
+    fixture_commit(&f, NULL);
+    nmo_parameterlocal_state_t *tgt_state =
+        (nmo_parameterlocal_state_t *)fixture_state(&f, tgt_src);
+    ASSERT_NOT_NULL(tgt_state);
+    tgt_state->base.mode = CKPARAM_MODE_OBJECT;
+    tgt_state->base.object_ref = nmo_ref_from_id(f.owner_id);
+    tgt_state->base.has_state = true;
+    ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(f.document, input, NULL, NULL));
+    const nmo_object_id_t owner_id = f.owner_id;
+
+    /* 1. Full save after stepping persists mutated world_matrix and emits JSON save stats. */
+    char args[2048];
+    snprintf(args, sizeof(args),
+             "-f json behavior run --quiet --start all --frames 2 --save \"%s\" \"%s\"",
+             out_full, input);
+    run_result_t result = run_cli(args);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    yyjson_doc *jdoc = yyjson_read(result.output, strlen(result.output), 0);
+    ASSERT_NOT_NULL(jdoc);
+    yyjson_val *save_obj = yyjson_obj_get(
+        yyjson_obj_get(yyjson_doc_get_root(jdoc), "data"), "save");
+    ASSERT_NOT_NULL(save_obj);
+    ASSERT_STR_EQ(out_full, yyjson_get_str(yyjson_obj_get(save_obj, "path")));
+    ASSERT_TRUE(yyjson_get_uint(yyjson_obj_get(save_obj, "exported_objects")) >= 4u);
+    yyjson_doc_free(jdoc);
+
+    nmo_document_t *reloaded = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(f.ctx, out_full, NULL, &reloaded));
+    nmo_object_t *re_owner = find_doc_object(reloaded, "Owner", NMO_CID_3DENTITY);
+    ASSERT_NOT_NULL(re_owner);
+    const nmo_3dentity_state_t *re_st =
+        (const nmo_3dentity_state_t *)nmo_object_get_state(re_owner);
+    ASSERT_NOT_NULL(re_st);
+    ASSERT_FLOAT_EQ(12.5f, re_st->world_matrix[12], 1e-4f);
+    ASSERT_FLOAT_EQ(3.0f, re_st->world_matrix[13], 1e-4f);
+    ASSERT_FLOAT_EQ(-7.25f, re_st->world_matrix[14], 1e-4f);
+    ASSERT_NOT_NULL(find_doc_object(reloaded, "Unrelated", NMO_CID_3DENTITY));
+    nmo_document_release(reloaded);
+
+    /* 2. Subset save with --save-deps default includes mesh & script, excludes Unrelated. */
+    snprintf(args, sizeof(args),
+             "-f json behavior run --quiet --start all --frames 2 --save \"%s\" "
+             "--save-include %u --save-deps default \"%s\"",
+             out_default, owner_id, input);
+    result = run_cli(args);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(f.ctx, out_default, NULL, &reloaded));
+    ASSERT_NOT_NULL(find_doc_object(reloaded, "Owner", NMO_CID_3DENTITY));
+    ASSERT_NOT_NULL(find_doc_object(reloaded, "RunnerMesh", NMO_CID_MESH));
+    ASSERT_NOT_NULL(find_doc_object(reloaded, "MoveOwner", NMO_CID_BEHAVIOR));
+    ASSERT_NULL(find_doc_object(reloaded, "Unrelated", NMO_CID_3DENTITY));
+    nmo_document_release(reloaded);
+
+    /* 3. Subset save with --save-deps none exports ONLY the requested Owner entity. */
+    snprintf(args, sizeof(args),
+             "-f json behavior run --quiet --start all --frames 2 --save \"%s\" "
+             "--save-include=%u --save-deps=none \"%s\"",
+             out_none, owner_id, input);
+    result = run_cli(args);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(f.ctx, out_none, NULL, &reloaded));
+    ASSERT_EQ(1u, nmo_document_object_count(reloaded));
+    ASSERT_NOT_NULL(find_doc_object(reloaded, "Owner", NMO_CID_3DENTITY));
+    nmo_document_release(reloaded);
+
+    /* 4. Flag validation and missing object ID error handling. */
+    snprintf(args, sizeof(args), "behavior run --quiet --save-deps none \"%s\"", input);
+    ASSERT_EQ(NMO_CLI_EXIT_ARG_ERROR, run_cli(args).exit_code);
+
+    snprintf(args, sizeof(args),
+             "behavior run --quiet --save \"%s\" --save-deps none \"%s\"", out_none, input);
+    ASSERT_EQ(NMO_CLI_EXIT_ARG_ERROR, run_cli(args).exit_code);
+
+    snprintf(args, sizeof(args),
+             "behavior run --quiet --save \"%s\" --save-include 999999 \"%s\"", out_none, input);
+    ASSERT_EQ(NMO_CLI_EXIT_NOT_FOUND, run_cli(args).exit_code);
+
+    fixture_end(&f);
+    remove(out_full);
+    remove(out_default);
+    remove(out_none);
+    remove(input);
+}
+
 TEST_MAIN_BEGIN()
 #ifdef NMO_HAS_CHECKPOINT_PROBE
 REGISTER_TEST(cli_behavior_run, pool_recovers_after_engine_step_failure);
@@ -1239,4 +1389,5 @@ REGISTER_TEST(cli_behavior_run, observe_array_reports_final_cells);
 REGISTER_TEST(cli_behavior_run, lua_script_watches_the_run_and_fails_it);
 REGISTER_TEST(cli_behavior_run, record_uses_match_the_script_model);
 REGISTER_TEST(cli_behavior_run, record_uses_names_activated_scripts);
+REGISTER_TEST(cli_behavior_run, save_exports_post_run_state_subset_deps_and_validates_flags);
 TEST_MAIN_END()

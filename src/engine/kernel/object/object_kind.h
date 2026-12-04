@@ -64,6 +64,15 @@ typedef struct eng_export_context {
     void *user;
 } eng_export_context_t;
 
+/* Read-only dependency collector passed to eng_object_kind_t::export_dependencies
+   during CK_DEPENDENCIES_SAVE subset expansion. Must not mutate `engine`. */
+typedef struct eng_export_dep_collector {
+    uint32_t (*class_mask)(const void *user, nmo_class_id_t class_id);
+    void (*add_id)(void *user, nmo_object_id_t engine_id);
+    void (*add_ref)(void *user, const nmo_ref_t *ref);
+    void *user;
+} eng_export_dep_collector_t;
+
 struct eng_object_kind {
     const char *name;
     nmo_class_id_t class_id; /* objects of this class and the classes derived from it */
@@ -123,6 +132,12 @@ struct eng_object_kind {
                               nmo_class_id_t class_id, const void *saved,
                               void *dst_state, uint32_t *io_save_flags,
                               const eng_export_context_t *ctx);
+
+    /* Read-only CKObject::PrepareDependencies for CK_DEPENDENCIES_SAVE subset export.
+       Must NOT mutate `engine` or source documents. NULL if none. */
+    void (*export_dependencies)(const nmo_engine_t *engine, nmo_object_id_t id,
+                                nmo_class_id_t class_id,
+                                const eng_export_dep_collector_t *deps);
 };
 
 /* One kind's part of a saved object state, and the parts of one state in the order the
@@ -166,6 +181,10 @@ bool eng_object_kinds_local_box(nmo_engine_t *engine, nmo_object_id_t id, nmo_ve
 nmo_status_t eng_object_kinds_export(const nmo_engine_t *engine, nmo_object_id_t id,
                                      nmo_class_id_t class_id, void *exported_state,
                                      const eng_export_context_t *ctx);
+/* Read-only CK_DEPENDENCIES_SAVE expansion for all kinds matching `class_id`. */
+void eng_object_kinds_export_dependencies(const nmo_engine_t *engine, nmo_object_id_t id,
+                                          nmo_class_id_t class_id,
+                                          const eng_export_dep_collector_t *deps);
 /* Read-only IC projection for all captured parts on an eng_ic_t. */
 nmo_status_t eng_saved_parts_export_ic(const nmo_engine_t *engine, nmo_object_id_t id,
                                        nmo_class_id_t class_id, const eng_saved_parts_t *parts,

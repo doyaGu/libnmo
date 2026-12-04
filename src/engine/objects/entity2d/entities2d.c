@@ -817,6 +817,30 @@ static nmo_status_t entity_2d_export_ic(
     return NMO_OK;
 }
 
+static void entity_2d_export_dependencies(
+    const nmo_engine_t *engine,
+    nmo_object_id_t id,
+    nmo_class_id_t class_id,
+    const eng_export_dep_collector_t *deps)
+{
+    (void)class_id;
+    if (eng_2d(engine, id) == NULL) {
+        return;
+    }
+    const uint32_t mask = deps->class_mask(deps->user, NMO_CID_2DENTITY);
+    if ((mask & 1u) != 0u) {
+        deps->add_id(deps->user, eng_2d_material(engine, id));
+    }
+    if ((mask & 2u) != 0u) {
+        nmo_object_id_t *children = NULL;
+        size_t count = eng_2d_children(engine, id, &children);
+        for (size_t i = 0u; i < count; ++i) {
+            deps->add_id(deps->user, children[i]);
+        }
+        eng_storage_free(engine->host_allocator, children);
+    }
+}
+
 const eng_object_kind_t eng_entity_2d_kind = {
     .name = "2d entity",
     .class_id = NMO_CID_2DENTITY,
@@ -827,6 +851,7 @@ const eng_object_kind_t eng_entity_2d_kind = {
     .remap_dependencies = entity_2d_remap_dependencies,
     .pre_delete = entity_2d_pre_delete,
     .export_ic = entity_2d_export_ic,
+    .export_dependencies = entity_2d_export_dependencies,
 };
 
 static void entities2d_init(nmo_engine_t *engine, void *manager_state)

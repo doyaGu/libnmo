@@ -561,6 +561,26 @@ static nmo_status_t material_export_ic(
         desc->texgen, desc->texgen_referential, false, dst, ctx);
 }
 
+static void material_export_dependencies(
+    const nmo_engine_t *engine,
+    nmo_object_id_t id,
+    nmo_class_id_t class_id,
+    const eng_export_dep_collector_t *deps)
+{
+    (void)class_id;
+    const nmo_material_state_t *state =
+        (const nmo_material_state_t *)nmo_world_get(engine->world, id, NMO_CID_MATERIAL);
+    if (state == NULL) {
+        return;
+    }
+    if ((deps->class_mask(deps->user, NMO_CID_MATERIAL) & 1u) != 0u) {
+        for (int i = 0; i < 4; ++i) {
+            deps->add_ref(deps->user, &state->textures[i]);
+        }
+    }
+    deps->add_ref(deps->user, &state->effect_parameter);
+}
+
 const eng_object_kind_t eng_material_kind = {
     .name = "material",
     .class_id = NMO_CID_MATERIAL,
@@ -572,4 +592,5 @@ const eng_object_kind_t eng_material_kind = {
     .remap_dependencies = material_remap_dependencies,
     .export_state = material_export_state,
     .export_ic = material_export_ic,
+    .export_dependencies = material_export_dependencies,
 };

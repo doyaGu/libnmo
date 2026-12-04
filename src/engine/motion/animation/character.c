@@ -1101,6 +1101,41 @@ static void character_prepare_dependencies(nmo_engine_t *engine, eng_copy_prepar
     }
 }
 
+static void character_export_dependencies(
+    const nmo_engine_t *engine,
+    nmo_object_id_t id,
+    nmo_class_id_t class_id,
+    const eng_export_dep_collector_t *deps)
+{
+    if (class_id != NMO_CID_CHARACTER) {
+        return;
+    }
+    const nmo_character_state_t *state = character_state(engine, id);
+    if (state == NULL) {
+        return;
+    }
+    const uint32_t mask = deps->class_mask(deps->user, NMO_CID_CHARACTER);
+    if ((mask & 1u) != 0u) {
+        const nmo_ref_t *anims = NMO_ARRAY_DATA(nmo_ref_t, &state->animations);
+        for (size_t i = 0u; i < state->animations.count; ++i) {
+            deps->add_ref(deps->user, &anims[i]);
+        }
+        deps->add_ref(deps->user, &state->active_animation);
+        deps->add_ref(deps->user, &state->anim_dest);
+    }
+    if ((mask & 2u) != 0u) {
+        const nmo_character_part_t *parts =
+            NMO_ARRAY_DATA(nmo_character_part_t, &state->body_parts);
+        for (size_t i = 0u; i < state->body_parts.count; ++i) {
+            deps->add_ref(deps->user, &parts[i].ref);
+        }
+        deps->add_ref(deps->user, &state->root_body_part);
+    }
+    if ((mask & 4u) != 0u) {
+        deps->add_ref(deps->user, &state->floor_ref);
+    }
+}
+
 const eng_object_kind_t eng_character_kind = {
     .name = "character",
     .class_id = NMO_CID_CHARACTER,
@@ -1108,4 +1143,5 @@ const eng_object_kind_t eng_character_kind = {
     .automatic = eng_character_automatic,
     .process = eng_character_process,
     .copy = characters_copy_state,
+    .export_dependencies = character_export_dependencies,
 };

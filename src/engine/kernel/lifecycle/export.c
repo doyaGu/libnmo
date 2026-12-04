@@ -60,6 +60,7 @@ typedef struct export_id_map_ctx {
 typedef struct export_collect_ctx {
     const nmo_engine_t *engine;
     uint32_t export_flags;
+    const eng_map_t *allowed;
     eng_map_t *seen;
     export_candidate_t **candidates;
     size_t *count;
@@ -243,6 +244,9 @@ static bool record_candidate(
     const nmo_object_t *source_obj)
 {
     const nmo_engine_t *engine = ctx->engine;
+    if (ctx->allowed != NULL && eng_map_get(ctx->allowed, eid) < 0) {
+        return true;
+    }
     if (eid == NMO_OBJECT_ID_NONE || !nmo_world_has(engine->world, eid) ||
         eng_map_get(ctx->seen, eid) >= 0) {
         return true;
@@ -316,13 +320,26 @@ static bool record_candidate(
 
 static nmo_status_t collect_export_candidates(
     const nmo_engine_t *engine,
-    uint32_t export_flags,
+    const nmo_engine_export_options_t *opts,
     export_candidate_t **out_candidates,
     size_t *out_count,
     nmo_engine_export_stats_t *stats)
 {
     *out_candidates = NULL;
     *out_count = 0u;
+
+    const bool has_subset = opts->include_ids != NULL || opts->include_count > 0u;
+    if (has_subset && opts->include_count == 0u) {
+        return NMO_OK;
+    }
+
+    eng_map_t allowed = {.allocator = engine->host_allocator};
+    if (has_subset) {
+        nmo_status_t dep_st = eng_export_expand_include_set(engine, opts, &allowed);
+        if (dep_st != NMO_OK) {
+            return dep_st;
+        }
+    }
 
     export_candidate_t *candidates = NULL;
     size_t count = 0u;
@@ -331,7 +348,8 @@ static nmo_status_t collect_export_candidates(
     nmo_status_t status = NMO_OK;
     export_collect_ctx_t ctx = {
         .engine = engine,
-        .export_flags = export_flags,
+        .export_flags = opts->flags,
+        .allowed = has_subset ? &allowed : NULL,
         .seen = &seen,
         .candidates = &candidates,
         .count = &count,
@@ -377,6 +395,7 @@ static nmo_status_t collect_export_candidates(
     }
 
     eng_map_release(&seen);
+    eng_map_release(&allowed);
     if (status != NMO_OK) {
         eng_storage_free(engine->host_allocator, candidates);
         return status;
@@ -728,7 +747,7 @@ static nmo_status_t export_stage_capture(const nmo_engine_t *engine, void *user)
     export_candidate_t *candidates = NULL;
     size_t count = 0u;
     nmo_status_t status = collect_export_candidates(
-        engine, opts->flags, &candidates, &count, &session->stats);
+        engine, opts, &candidates, &count, &session->stats);
     if (status != NMO_OK) {
         return status;
     }
@@ -1077,6 +1096,30 @@ static nmo_status_t resolve_export_options(
     out_resolved->struct_size = sizeof(*out_resolved);
     if ((out_resolved->flags & ~EXPORT_KNOWN_FLAGS) != 0u) {
         return NMO_ERR_INVALID_ARGUMENT;
+    }
+    if (out_resolved->include_count > 0u && out_resolved->include_ids == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    if (out_resolved->dependencies != NULL) {
+        const nmo_engine_export_dependencies_t *deps = out_resolved->dependencies;
+        switch (deps->mode) {
+        case NMO_ENGINE_EXPORT_DEPS_DEFAULT:
+        case NMO_ENGINE_EXPORT_DEPS_NONE:
+        case NMO_ENGINE_EXPORT_DEPS_FULL:
+        case NMO_ENGINE_EXPORT_DEPS_CUSTOM:
+            break;
+        default:
+            return NMO_ERR_INVALID_ARGUMENT;
+        }
+        if (deps->override_count > 0u &&
+            (deps->overrides == NULL || deps->mode != NMO_ENGINE_EXPORT_DEPS_CUSTOM)) {
+            return NMO_ERR_INVALID_ARGUMENT;
+        }
+        for (size_t i = 0u; i < deps->override_count; ++i) {
+            if (deps->overrides[i].class_id == 0u) {
+                return NMO_ERR_INVALID_ARGUMENT;
+            }
+        }
     }
     return NMO_OK;
 }
