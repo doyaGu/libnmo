@@ -57,7 +57,7 @@ nmo_status_t nmo_id_remap_add(nmo_id_remap_t *remap, nmo_object_id_t old_id, nmo
     remap->entries[remap->count].new_id = new_id;
     remap->count++;
 
-    // Maintain direct-mapped lookup table (store new_id+1; 0 = unmapped)
+    // Store the one-based entry index so every target, including UINT32_MAX, is representable.
     size_t slot = (size_t)old_id;
     if (slot >= remap->lookup_capacity) {
         size_t new_cap = slot + 256;
@@ -75,10 +75,10 @@ nmo_status_t nmo_id_remap_add(nmo_id_remap_t *remap, nmo_object_id_t old_id, nmo
             remap->lookup_capacity = new_cap;
         }
     }
-    if (remap->lookup != NULL && slot < remap->lookup_capacity && new_id + 1 != 0) {
-        remap->lookup[slot] = new_id + 1;
+    if (remap->lookup != NULL && slot < remap->lookup_capacity && remap->count <= UINT32_MAX) {
+        remap->lookup[slot] = (uint32_t)remap->count;
     } else {
-        /* A target of UINT32_MAX encodes as zero, or the table could not be grown. */
+        /* The direct index could not be grown or represented. */
         remap->needs_scan = 1;
     }
 
@@ -90,16 +90,14 @@ nmo_status_t nmo_id_remap_lookup_id(const nmo_id_remap_t *remap, nmo_object_id_t
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR, "Invalid arguments");
     }
 
-    /* O(1) direct-mapped lookup (stored as new_id+1; 0 = unmapped) */
+    /* Zero denotes an unmapped slot. */
     size_t slot = (size_t)old_id;
     if (remap->lookup != NULL && slot < remap->lookup_capacity) {
         nmo_object_id_t stored = remap->lookup[slot];
         if (stored != 0) {
-            *out_new_id = stored - 1;
+            *out_new_id = remap->entries[stored - 1u].new_id;
             NMO_RETURN_OK();
         }
-        /* A mapped UINT32_MAX target also encodes as zero after the +1
-         * direct-table transform. Fall back to the authoritative entries. */
     }
 
     /* A miss in the direct table is final unless some entry is not in it. */
@@ -126,6 +124,17 @@ bool nmo_id_remap_is_identity(const nmo_id_remap_t *remap) {
         if (remap->entries[i].old_id != remap->entries[i].new_id) return false;
     }
     return true;
+}
+
+nmo_status_t nmo_id_remap_mark_missing_indices(nmo_id_remap_t *remap, uint32_t original_count) {
+    if (remap == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    for (uint32_t i = 0; i < original_count; ++i) {
+        nmo_object_id_t target;
+        if (nmo_id_remap_lookup_id(remap, i, &target) != NMO_OK) {
+            NMO_RETURN_IF_ERROR(nmo_id_remap_add(remap, i, NMO_OBJECT_ID_INVALID));
+        }
+    }
+    return NMO_OK;
 }
 
 void nmo_id_remap_clear(nmo_id_remap_t *remap) {

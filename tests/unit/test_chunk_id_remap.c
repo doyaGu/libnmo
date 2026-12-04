@@ -45,6 +45,15 @@ TEST(chunk_id_remap, id_remap_preserves_maximum_target) {
     nmo_object_id_t mapped = 0;
     ASSERT_EQ(NMO_OK, nmo_id_remap_lookup_id(remap, 7u, &mapped));
     ASSERT_EQ(NMO_OBJECT_ID_INVALID, mapped);
+    ASSERT_EQ(NMO_OK, nmo_id_remap_add(remap, 42u, 0u));
+    ASSERT_EQ(NMO_OK, nmo_id_remap_mark_missing_indices(remap, 8192u));
+    ASSERT_EQ(8192u, nmo_id_remap_get_count(remap));
+    ASSERT_FALSE(remap->needs_scan);
+    ASSERT_EQ(NMO_OK, nmo_id_remap_lookup_id(remap, 42u, &mapped));
+    ASSERT_EQ(0u, mapped);
+    ASSERT_EQ(NMO_OK, nmo_id_remap_lookup_id(remap, 8191u, &mapped));
+    ASSERT_EQ(NMO_OBJECT_ID_INVALID, mapped);
+    ASSERT_EQ(NMO_ERR_NOT_FOUND, nmo_id_remap_lookup_id(remap, 8192u, &mapped));
 
     nmo_arena_destroy(arena);
 }

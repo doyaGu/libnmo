@@ -38,7 +38,7 @@ typedef struct nmo_id_remap {
     size_t count;                  /**< Number of entries */
     size_t capacity;               /**< Allocated capacity */
     nmo_arena_t *arena;            /**< Memory arena for allocations */
-    nmo_object_id_t *lookup;       /**< Direct-mapped lookup: lookup[old_id] = new_id+1 (0=unmapped) */
+    nmo_object_id_t *lookup;       /**< Direct-mapped lookup: lookup[old_id] = entry index + 1 (0=unmapped) */
     size_t lookup_capacity;        /**< Number of slots in lookup table */
     int needs_scan;                /**< Some entry is not in the lookup table (a miss must scan) */
 } nmo_id_remap_t;
@@ -93,6 +93,9 @@ size_t nmo_id_remap_get_count(const nmo_id_remap_t *remap);
  * @return true when no id moves
  */
 bool nmo_id_remap_is_identity(const nmo_id_remap_t *remap);
+
+/** Map every absent original file slot to the null file index. */
+nmo_status_t nmo_id_remap_mark_missing_indices(nmo_id_remap_t *remap, uint32_t original_count);
 
 /**
  * @brief Clear all mappings
