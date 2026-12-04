@@ -15,9 +15,9 @@ nmo_status_t nmo_timemanager_read(nmo_chunk_t *chunk, nmo_timemanager_state_t *s
     NMO_RETURN_IF_ERROR(nmo_chunk_read_float(chunk, &value.max_delta_rate));
     NMO_RETURN_IF_ERROR(nmo_chunk_read_float(chunk, &value.time_scale));
     NMO_RETURN_IF_ERROR(nmo_chunk_read_dword(chunk, &value.limit_options));
-    if (words > 5u) {
+    value.has_min_delta = words > 5u;
+    if (value.has_min_delta) {
         NMO_RETURN_IF_ERROR(nmo_chunk_read_float(chunk, &value.min_delta));
-        value.has_min_delta = true;
     }
     *state = value;
     return NMO_OK;

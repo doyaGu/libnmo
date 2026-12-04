@@ -1560,7 +1560,7 @@ TEST(engine_export_scene, malformed_attribute_categories_abort_export)
     fixture_end(&f);
 }
 
-TEST(engine_export_scene, five_word_time_settings_preserve_world_minimum_on_module_load)
+static void check_loaded_time_limits(bool invalid_limits)
 {
     engine_fixture_t f;
     fixture_begin_document(&f);
@@ -1569,11 +1569,12 @@ TEST(engine_export_scene, five_word_time_settings_preserve_world_minimum_on_modu
     ASSERT_NOT_NULL(chunk);
     ASSERT_EQ(NMO_OK, nmo_chunk_start_write(chunk));
     ASSERT_EQ(NMO_OK, nmo_chunk_write_identifier(chunk, 0x80u));
-    ASSERT_EQ(NMO_OK, nmo_chunk_write_float(chunk, 50));
-    ASSERT_EQ(NMO_OK, nmo_chunk_write_float(chunk, 20));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_float(chunk, invalid_limits ? 0.0f : 50.0f));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_float(chunk, invalid_limits ? -20.0f : 20.0f));
     ASSERT_EQ(NMO_OK, nmo_chunk_write_float(chunk, 10));
     ASSERT_EQ(NMO_OK, nmo_chunk_write_float(chunk, 0.5f));
     ASSERT_EQ(NMO_OK, nmo_chunk_write_dword(chunk, 0x44u));
+    if (invalid_limits) ASSERT_EQ(NMO_OK, nmo_chunk_write_float(chunk, NAN));
     nmo_chunk_close(chunk);
     nmo_manager_data_t manager = {.guid = NMO_MANAGER_GUID_TIME, .chunk = chunk};
     nmo_document_internal_set_manager_data(f.document, &manager, 1);
@@ -1599,9 +1600,13 @@ TEST(engine_export_scene, five_word_time_settings_preserve_world_minimum_on_modu
         nmo_engine_apply_time_settings(engine, &(nmo_engine_time_settings_update_t){
             .has_min_delta = true, .min_delta = 7,
         });
+        nmo_engine_time_settings_t before;
+        nmo_engine_time_settings(engine, &before);
         ASSERT_EQ(NMO_OK, nmo_engine_load(engine, "time", false, NULL));
         nmo_engine_time_settings_t settings;
         nmo_engine_time_settings(engine, &settings);
+        ASSERT_FLOAT_EQ(invalid_limits ? before.frame_rate_limit : 50.0f, settings.frame_rate_limit, 1e-5f);
+        ASSERT_FLOAT_EQ(invalid_limits ? before.behavior_rate_limit : 20.0f, settings.behavior_rate_limit, 1e-5f);
         ASSERT_FLOAT_EQ(7, settings.min_delta, 1e-5f);
         ASSERT_FLOAT_EQ(100, settings.max_delta, 1e-5f);
         ASSERT_FLOAT_EQ(0.5f, settings.time_scale, 1e-5f);
@@ -1615,9 +1620,15 @@ TEST(engine_export_scene, five_word_time_settings_preserve_world_minimum_on_modu
     fixture_end(&f);
 }
 
+TEST(engine_export_scene, legacy_and_invalid_time_limits_preserve_current_settings)
+{
+    check_loaded_time_limits(false);
+    check_loaded_time_limits(true);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_export_scene, malformed_attribute_categories_abort_export);
-    REGISTER_TEST(engine_export_scene, five_word_time_settings_preserve_world_minimum_on_module_load);
+    REGISTER_TEST(engine_export_scene, legacy_and_invalid_time_limits_preserve_current_settings);
     REGISTER_TEST(engine_export_scene,
                   live_scene_level_membership_flags_env_and_multi_scene_roundtrip);
     REGISTER_TEST(engine_export_scene, live_ic_capture_and_restore_parity_core_classes);

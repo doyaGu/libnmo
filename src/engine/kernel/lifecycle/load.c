@@ -184,12 +184,15 @@ static void module_apply_settings(nmo_engine_t *engine, const eng_module_setting
     if (settings->has_time) {
         const nmo_timemanager_state_t *saved = &settings->time;
         nmo_engine_time_settings_t *time = &engine->time_settings;
-        time->frame_rate_limit = saved->frame_rate;
-        time->behavior_rate_limit = saved->behavior_rate;
-        if (saved->max_delta_rate > 0) time->max_delta = 1000.0f / saved->max_delta_rate;
+        if (saved->frame_rate > 0) time->frame_rate_limit = saved->frame_rate;
+        if (saved->behavior_rate > 0) time->behavior_rate_limit = saved->behavior_rate;
+        if (saved->max_delta_rate > 0) {
+            float delta = 1000.0f / saved->max_delta_rate;
+            if (delta > 0) time->max_delta = delta;
+        }
         time->time_scale = saved->time_scale;
         time->limit_options = saved->limit_options;
-        if (saved->has_min_delta) time->min_delta = saved->min_delta;
+        if (saved->has_min_delta && saved->min_delta > 0) time->min_delta = saved->min_delta;
     }
 }
 
