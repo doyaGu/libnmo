@@ -130,7 +130,7 @@ static nmo_object_id_t map_exported_id(void *user, nmo_object_id_t id)
 
 static bool manager_guid_has_no_object_ids(nmo_guid_t guid)
 {
-    static const nmo_guid_t metadata_managers[] = {
+    const nmo_guid_t metadata_managers[] = {
         NMO_MANAGER_GUID_MESSAGE,
         NMO_MANAGER_GUID_ATTRIBUTE,
         NMO_MANAGER_GUID_BEHAVIOR,

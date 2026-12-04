@@ -286,15 +286,13 @@ static void position_sky_ring(nmo_engine_t *engine, nmo_object_id_t entity, nmo_
     nmo_engine_object_set_visible(engine, entity, true);
     nmo_matrix_t eye;
     nmo_engine_render_viewpoint(engine, &eye);
-    nmo_matrix_t world;
-    if (orientation_id == 0 || !nmo_engine_entity_world_matrix(engine, orientation_id, &world.m[0][0])) {
-        memset(&world, 0, sizeof(world));
-        world.m[0][0] = world.m[1][1] = world.m[2][2] = world.m[3][3] = 1.0f;
+    float world[16];
+    if (orientation_id == 0 || !nmo_engine_entity_world_matrix(engine, orientation_id, world)) {
+        memset(world, 0, sizeof(world));
+        world[0] = world[5] = world[10] = world[15] = 1.0f;
     }
-    world.m[3][0] = eye.m[3][0];
-    world.m[3][1] = eye.m[3][1];
-    world.m[3][2] = eye.m[3][2];
-    nmo_engine_set_entity_world_matrix(engine, entity, &world.m[0][0], false);
+    memcpy(&world[12], eye.m[3], 3 * sizeof(float));
+    nmo_engine_set_entity_world_matrix(engine, entity, world, false);
 }
 
 enum { SKY_STATE, SKY_SIDES, SKY_TOP, SKY_BOTTOM };

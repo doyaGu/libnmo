@@ -150,7 +150,7 @@ void eng_ws_name_remove(ws_storage_t *st, nmo_object_id_t id, const char *name)
 
 static uint32_t align_of(uint32_t align)
 {
-    return align != 0 ? align : (uint32_t)_Alignof(max_align_t);
+    return align != 0 ? align : (uint32_t)NMO_MAX_ALIGN;
 }
 
 static uint32_t stride_of(uint32_t size, uint32_t align)

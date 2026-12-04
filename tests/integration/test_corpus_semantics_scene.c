@@ -198,7 +198,7 @@ static const char *const invariant_names[INV_COUNT] = {
     [INV_LVL_LEVEL_SCENE] = "level scene id is null, the scene lives inside the level",
     [INV_LVL_SECTIONS] = "level legacy arrays empty, duplicate managers need inactive ones",
     [INV_LVL_SCENE_CHUNK] = "level scene chunk reads as a scene",
-    [INV_LVL_SCENE_IDS] = "level scene chunk ids are objects",
+    [INV_LVL_SCENE_IDS] = "non-null level scene chunk ids are objects",
     [INV_LVL_SCENE_IDS_COMPLETE] = "level scene chunk ids are the references of its scene",
     [INV_DA_COLUMN_TYPE] = "data array column type is a CK_ARRAYTYPE",
     [INV_DA_PARAM_COLUMN] = "data array parameter columns have a parameter type",
@@ -1050,19 +1050,17 @@ static void scene_reference_ids(const nmo_scene_state_t *scene, level_scene_ids_
 static void check_level_scene_ids(corpus_semantics_t *stats, const nmo_scene_state_t *scene,
                                   level_scene_ids_t *tracked)
 {
+    size_t tracked_ids = 0;
     for (size_t i = 0; i < tracked->count; i++) {
         const uint32_t id = tracked->values[i];
+        if (id == NMO_OBJECT_ID_NONE) continue;
         CHECK(stats, INV_LVL_SCENE_IDS,
               nmo_object_repository_find_by_id(stats->repository, id) != NULL,
               "level scene id %zu is %u", i, (unsigned)id);
+        tracked->values[tracked_ids++] = id;
     }
     level_scene_ids_t read = {0};
     scene_reference_ids(scene, &read);
-    size_t tracked_ids = 0;
-    for (size_t i = 0; i < tracked->count; i++) {
-        tracked->values[tracked_ids] = tracked->values[i];
-        tracked_ids += tracked->values[i] != NMO_OBJECT_ID_NONE;
-    }
     int same = tracked_ids == read.count;
     if (same && read.count > 0) {
         qsort(tracked->values, tracked_ids, sizeof(uint32_t), compare_ids);

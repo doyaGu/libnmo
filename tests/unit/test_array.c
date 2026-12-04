@@ -404,12 +404,12 @@ TEST(nmo_array, zero_initialized_reserve_push_and_reuse) {
     nmo_array_t oom_arr = {0};
     ASSERT_FALSE(NMO_ARRAY_RESERVE(uint32_t, &oom_arr, 4u, &fail_alloc));
     ASSERT_EQ(0u, oom_arr.element_size);
-    ASSERT_NULL(oom_arr.allocator.alloc);
+    ASSERT_TRUE(oom_arr.allocator.alloc == NULL);
     uint32_t *oom_slot = NULL;
     ASSERT_FALSE(NMO_ARRAY_PUSH(&oom_arr, &fail_alloc, oom_slot));
     ASSERT_NULL(oom_slot);
     ASSERT_EQ(0u, oom_arr.element_size);
-    ASSERT_NULL(oom_arr.allocator.alloc);
+    ASSERT_TRUE(oom_arr.allocator.alloc == NULL);
     ASSERT_TRUE(NMO_ARRAY_PUSH(&oom_arr, &tracked, oom_slot));
     ASSERT_NOT_NULL(oom_slot);
     *oom_slot = 99u;

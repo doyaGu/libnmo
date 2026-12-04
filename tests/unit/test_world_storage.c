@@ -438,7 +438,7 @@ TEST(world_storage, sparse_components_keep_their_alignment)
             ASSERT_NULL(b);
         } else {
             ASSERT_NOT_NULL(b);
-            ASSERT_EQ((uintptr_t)0, (uintptr_t)b % _Alignof(max_align_t));
+            ASSERT_EQ((uintptr_t)0, (uintptr_t)b % NMO_MAX_ALIGN);
             ASSERT_EQ(id, b[2]);
         }
     }
@@ -1297,7 +1297,7 @@ TEST(world_storage, only_loaded_rows_leave_their_states)
     ASSERT_EQ(0u, added->flags);
     ASSERT_EQ(NMO_OK, nmo_world_storage_create_state(world, window));
     const nmo_type_descriptor_t *type = nmo_type_registry_find_by_class_id_inherited(types, NMO_CID_BEHAVIOR);
-    size_t size = type->ext != NULL && type->ext->total_state_size > 0 ? type->ext->total_state_size : type->size;
+    uint32_t size = type->ext != NULL && type->ext->total_state_size > 0 ? type->ext->total_state_size : type->size;
     nmo_arena_t *arena = nmo_object_state_arena_create(NULL, 0);
     void *made = calloc(1, size);
     ASSERT_NOT_NULL(made);

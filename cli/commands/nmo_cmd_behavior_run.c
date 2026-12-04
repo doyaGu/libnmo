@@ -2680,8 +2680,7 @@ static int run_world(nmo_cmd_ctx_t *ctx, const run_args_t *args,
             run_control_end_frame(engine, &control, &steer, &before, &state.progress.gameplay);
         } else if (steer.route.points != NULL && state.progress.gameplay.finished &&
                    steer.route.last > f) {
-            /* Stop steering once the level finishes so arrow keys release cleanly
-             * on the next frame instead of driving a post-finish respawn. */
+            /* Release steering keys on the frame after the level finishes. */
             steer.route.last = f;
         }
         if (status == NMO_OK && physics_log != NULL && !run_log_physics(physics_log, engine)) {

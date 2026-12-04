@@ -11,6 +11,7 @@
 #include "object/builtin/nmo_mesh_schemas.h"
 
 #include "core/nmo_arena.h"
+#include "core/nmo_utils.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/builtin/nmo_material_schemas.h"
 #include "object/builtin/nmo_mesh_schemas.h"
@@ -97,33 +98,34 @@ static const nmo_vertex_t *mesh_view_derived_vertices(nmo_allocator_t *allocator
     if (entry == NULL || state->vertex_count == 0 || state->vertices == NULL) {
         return state->vertices;
     }
+    size_t vertex_bytes;
+    if (!nmo_safe_mul_size(state->vertex_count, sizeof(nmo_vertex_t), &vertex_bytes)) {
+        return state->vertices;
+    }
     if (entry->vertex_capacity < state->vertex_count) {
-        if ((size_t)state->vertex_count > SIZE_MAX / sizeof(nmo_vertex_t)) {
-            return state->vertices;
-        }
         nmo_vertex_t *buf = (nmo_vertex_t *)nmo_realloc_copy(
             allocator, entry->vertices, (size_t)entry->vertex_capacity * sizeof(nmo_vertex_t),
-            (size_t)state->vertex_count * sizeof(nmo_vertex_t), _Alignof(nmo_vertex_t));
+            vertex_bytes, _Alignof(nmo_vertex_t));
         if (buf == NULL) {
             return state->vertices;
         }
         entry->vertices = buf;
         entry->vertex_capacity = state->vertex_count;
     }
-    if (entry->normal_capacity < state->vertex_count) {
-        if ((size_t)state->vertex_count <= SIZE_MAX / sizeof(nmo_vector_t)) {
-            nmo_vector_t *nbuf = (nmo_vector_t *)nmo_realloc_copy(
-                allocator, entry->normals, (size_t)entry->normal_capacity * sizeof(nmo_vector_t),
-                (size_t)state->vertex_count * sizeof(nmo_vector_t), _Alignof(nmo_vector_t));
-            if (nbuf != NULL) {
-                entry->normals = nbuf;
-                entry->normal_capacity = state->vertex_count;
-            }
+    size_t normal_bytes;
+    if (entry->normal_capacity < state->vertex_count &&
+        nmo_safe_mul_size(state->vertex_count, sizeof(nmo_vector_t), &normal_bytes)) {
+        nmo_vector_t *nbuf = (nmo_vector_t *)nmo_realloc_copy(
+            allocator, entry->normals, (size_t)entry->normal_capacity * sizeof(nmo_vector_t),
+            normal_bytes, _Alignof(nmo_vector_t));
+        if (nbuf != NULL) {
+            entry->normals = nbuf;
+            entry->normal_capacity = state->vertex_count;
         }
     }
     /* Always rebuild from live state->vertices so in-place nmo_world_buffer_mut edits
        and checkpoint restores at the same address are immediately visible to queries. */
-    memcpy(entry->vertices, state->vertices, (size_t)state->vertex_count * sizeof(nmo_vertex_t));
+    memcpy(entry->vertices, state->vertices, vertex_bytes);
     if (entry->normals != NULL && entry->normal_capacity >= state->vertex_count &&
         nmo_mesh_build_vertex_normals(state, entry->normals) == NMO_OK) {
         for (uint32_t v = 0; v < state->vertex_count; v++) {
@@ -145,14 +147,15 @@ static const nmo_engine_channel_t *mesh_view_channels(const nmo_engine_t *engine
         return NULL;
     }
     if (entry->channel_capacity < count) {
-        if ((size_t)count > SIZE_MAX / sizeof(nmo_engine_channel_t)) {
+        size_t channel_bytes;
+        if (!nmo_safe_mul_size(count, sizeof(nmo_engine_channel_t), &channel_bytes)) {
             *out_count = 0;
             return NULL;
         }
         nmo_engine_channel_t *buf = (nmo_engine_channel_t *)nmo_realloc_copy(
             engine->host_allocator, entry->channels,
             (size_t)entry->channel_capacity * sizeof(nmo_engine_channel_t),
-            (size_t)count * sizeof(nmo_engine_channel_t), _Alignof(nmo_engine_channel_t));
+            channel_bytes, _Alignof(nmo_engine_channel_t));
         if (buf == NULL) {
             *out_count = 0;
             return NULL;

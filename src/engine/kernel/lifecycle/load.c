@@ -7,12 +7,8 @@
 #include "core/nmo_arena.h"
 #include "document/nmo_document_load.h"
 #include "document/nmo_load_options.h"
-#include "format/nmo_file_state.h"
 #include "format/nmo_object.h"
-#include "format/nmo_chunk_api.h"
 #include "format/nmo_data.h"
-#include "object/nmo_manager_guids.h"
-#include "object/builtin/nmo_timemanager_schemas.h"
 #include "object/builtin/nmo_2dentity_schemas.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/builtin/nmo_beobject_schemas.h"
@@ -130,52 +126,6 @@ static nmo_status_t module_map_attributes(nmo_engine_t *engine, eng_module_t *mo
     nmo_arena_destroy(arena);
     return status;
 }
-/* CKFile calls LoadData only for manager records actually present in the file. */
-nmo_status_t eng_module_read_settings(nmo_allocator_t *allocator, const nmo_document_t *document,
-                                      bool read_behavior, eng_module_settings_t *settings)
-{
-    *settings = (eng_module_settings_t){0};
-    const nmo_file_state_t *file = nmo_document_get_file_state(document);
-    if (file == NULL || file->manager_data_count == 0) return NMO_OK;
-    nmo_arena_t *scratch = nmo_arena_create(allocator, 4096u);
-    if (scratch == NULL) return NMO_ERR_NOMEM;
-    nmo_status_t status = NMO_OK;
-    for (uint32_t i = 0; i < file->manager_data_count; ++i) {
-        const nmo_manager_data_t *manager = &file->manager_data[i];
-        const bool is_time = nmo_guid_equals(manager->guid, NMO_MANAGER_GUID_TIME);
-        if (!is_time && !(read_behavior && nmo_guid_equals(manager->guid, NMO_MANAGER_GUID_BEHAVIOR))) {
-            continue;
-        }
-        nmo_chunk_t *chunk = NULL;
-        if (manager->chunk != NULL) {
-            nmo_arena_reset(scratch);
-            chunk = nmo_chunk_clone(manager->chunk, scratch);
-            status = chunk != NULL ? nmo_chunk_start_read(chunk) : NMO_ERR_NOMEM;
-            if (status != NMO_OK) break;
-        }
-        if (is_time) {
-            if (chunk == NULL) continue;
-            status = nmo_timemanager_read(chunk, &settings->time);
-            if (status == NMO_ERR_NOT_FOUND) {
-                status = NMO_OK;
-                continue;
-            }
-            if (status != NMO_OK) break;
-            settings->has_time = true;
-        } else {
-            settings->behavior_budget = NMO_ENGINE_DEFAULT_MAX_ITERATIONS;
-            if (chunk != NULL && (nmo_chunk_seek_identifier(chunk, 0x58d621aeu) != NMO_OK ||
-                                  nmo_chunk_read_int(chunk, &settings->behavior_budget) != NMO_OK)) {
-                status = NMO_ERR_INVALID_FORMAT;
-                break;
-            }
-            settings->has_behavior_budget = true;
-        }
-    }
-    nmo_arena_destroy(scratch);
-    return status;
-}
-
 static void module_apply_settings(nmo_engine_t *engine, const eng_module_settings_t *settings)
 {
     if (settings->has_behavior_budget && !engine->iteration_budget_override) {

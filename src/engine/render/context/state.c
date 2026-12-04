@@ -598,11 +598,11 @@ const float *eng_render_scene_view(const nmo_engine_t *engine)
     return render != NULL ? render->scene_view : NULL;
 }
 
-bool eng_render_pass_eye(const nmo_engine_t *engine, float out[16])
+bool eng_render_pass_eye(const nmo_engine_t *engine, eng_matrix_t *out)
 {
     const eng_render_t *render = eng_render_state(engine);
     if (render == NULL || !render->pass_eye_set) return false;
-    memcpy(out, render->pass_eye, sizeof(render->pass_eye));
+    memcpy(out->m, render->pass_eye, sizeof(out->m));
     return true;
 }
 

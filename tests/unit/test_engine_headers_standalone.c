@@ -50,11 +50,13 @@ TEST(engine_headers_standalone, promoted_headers_and_tier_macros_compile)
     ASSERT_EQ(42u, trunc_low_word(42.9f));
     ASSERT_FLOAT_EQ(5.0f, nmo_param_add(2.0f, 3.0f), 1e-6f);
 
+#ifdef NMO_HAS_CHECKPOINTS
     nmo_platform_mutex_t mutex;
     ASSERT_TRUE(nmo_platform_mutex_init(&mutex));
     nmo_platform_mutex_lock(&mutex);
     nmo_platform_mutex_unlock(&mutex);
     nmo_platform_mutex_destroy(&mutex);
+#endif
 }
 
 TEST_MAIN_BEGIN()

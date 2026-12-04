@@ -966,8 +966,7 @@ static nmo_status_t save_build_remap_plan(nmo_serializer_t *ctx) {
         }
         NMO_RETURN_IF_ERROR(nmo_id_remap_mark_missing_indices(ctx->load_to_file, original_count));
     }
-    /* Saving a different object order must not rebase the document's source chunks.
-       Later saves still use the original file indices, including after a rejected save. */
+    /* Keep the document's source chunks in their original index space for later saves. */
     ctx->object_chunk_arena = ctx->arena;
     if (ctx->load_to_file != NULL || ctx->options.include_ids != NULL ||
         (original_count != 0 && original_count != ctx->object_count)) {
@@ -1282,8 +1281,7 @@ static nmo_status_t save_serialize_objects(nmo_serializer_t *ctx) {
                 size_t residue_ids_unknown = 0;
                 nmo_status_t fidelity_status = nmo_object_system_fidelity_commit(
                     obj, obj->chunk, old_chunk, fidelity_current,
-                    ctx->load_to_file,
-                    save_scratch(ctx), (uint32_t)i, (uint32_t)ctx->object_count,
+                    ctx->load_to_file, save_scratch(ctx), (uint32_t)i, (uint32_t)ctx->object_count,
                     &residue_ids_unknown);
                 if (residue_ids_unknown > 0) {
                     if ((ctx->options.flags & NMO_SAVE_STRICT_FIDELITY) != 0) {

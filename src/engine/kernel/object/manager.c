@@ -259,7 +259,7 @@ static nmo_status_t add_manager_entry(nmo_engine_t *engine, const eng_manager_de
     bool active = active_guid(engine, desc->guid) == SIZE_MAX;
     nmo_allocator_t *allocator = engine->world_allocator;
     void *state = desc->state_size != 0
-        ? nmo_alloc_zeroed_array(allocator, 1, desc->state_size, _Alignof(max_align_t))
+        ? nmo_alloc_zeroed_array(allocator, 1, desc->state_size, NMO_MAX_ALIGN)
         : NULL;
     if (desc->state_size != 0 && state == NULL) return NMO_ERR_NOMEM;
     if (!NMO_ARRAY_RESERVE(eng_manager_t, &engine->managers, engine->managers.count + 1, engine->world_allocator) ||
@@ -636,7 +636,9 @@ void eng_free_managers(nmo_engine_t *engine)
     nmo_array_dispose(&engine->ck_pre_process_order);
     nmo_array_dispose(&engine->ck_post_process_order);
     memset(engine->manager_slots, 0, sizeof(engine->manager_slots));
-    memset(engine->manager_slot_descs, 0, sizeof(engine->manager_slot_descs));
+    for (size_t slot = 0; slot < ENG_MANAGER_MAX_SLOTS; ++slot) {
+        engine->manager_slot_descs[slot] = NULL;
+    }
     engine->next_dynamic_slot = 0;
     engine->managers.data = NULL;
     engine->managers.count = 0;

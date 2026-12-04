@@ -225,7 +225,7 @@ nmo_engine_draw_t *eng_render_add_draw(nmo_engine_t *engine);
 nmo_engine_stencil_t *eng_render_stencil(nmo_engine_t *engine);
 int32_t eng_render_screen_mode(const nmo_engine_t *engine);
 const float *eng_render_scene_view(const nmo_engine_t *engine);
-bool eng_render_pass_eye(const nmo_engine_t *engine, float out[16]);
+bool eng_render_pass_eye(const nmo_engine_t *engine, eng_matrix_t *out);
 uint32_t eng_render_ambient_light(const nmo_engine_t *engine);
 void eng_render_background(const nmo_engine_t *engine, uint32_t *argb, nmo_object_id_t *texture);
 

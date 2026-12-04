@@ -741,7 +741,7 @@ static int32_t ref_mm_rand(uint32_t *seed)
     return (int32_t)((*seed >> 16) & 0x7fffu);
 }
 
-static float ref_perlin_noise3(const int32_t p[514], const float g3[514][3], const float vec[3])
+static float ref_perlin_noise3(const int32_t p[514], float g3[514][3], const float vec[3])
 {
     int32_t b0[3], b1[3];
     float r0[3], r1[3];

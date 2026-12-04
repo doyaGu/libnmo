@@ -332,7 +332,7 @@ NMO_API nmo_status_t nmo_scene_raster_ortho(
 }
 
 static uint32_t clip_near_triangle(
-    const float in_c[3][3],
+    float in_c[3][3],
     float near_z,
     float out_tris[2][3][3]) {
     float poly[4][3];

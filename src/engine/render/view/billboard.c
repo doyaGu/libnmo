@@ -21,7 +21,7 @@ void eng_render_viewpoint(nmo_engine_t *engine, eng_matrix_t *out)
 {
     eng_matrix_identity(out);
     /* a pass's eye, else the attached camera's */
-    if (!eng_render_pass_eye(engine, &out->m[0][0]) && camera_state(engine) != NULL) {
+    if (!eng_render_pass_eye(engine, out) && camera_state(engine) != NULL) {
         *out = eng_entity_at(engine, eng_entity_index(engine, eng_render_camera(engine)))->world;
     }
 }

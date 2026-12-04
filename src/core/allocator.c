@@ -8,6 +8,12 @@
 #include <stdint.h>
 #include <stdalign.h>
 
+#if defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 10
+/* Heap accounting reads allocator metadata without inspecting the uninitialized payload. */
+NMO_API size_t nmo_platform_heap_bytes(const void *ptr, size_t requested)
+    __attribute__((access(none, 1)));
+#endif
+
 // Default allocator: the platform's aligned allocation
 static void *default_alloc(void *user_data, size_t size, size_t alignment) {
     (void) user_data;

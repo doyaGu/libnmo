@@ -205,7 +205,7 @@ static int cb_text(nmo_engine_block_t *b, uint32_t message)
     static const char *const two_in[] = {"On", "Off"};
     static const char *const two_out[] = {"Exit On", "Exit Off"};
     static const nmo_engine_block_output_parameter_t metrics[] = {
-        {CKPGUID_RECT, "Text Extents"}, {CKPGUID_INT, "Line Count"},
+        {CKPGUID_RECT_INIT, "Text Extents"}, {CKPGUID_INT_INIT, "Line Count"},
     };
     bool replaced = multiple
         ? nmo_engine_block_replace_ports(b, one_in, 1, 2, one_out, 1, 2, NULL, 0, 2)

@@ -3,6 +3,7 @@
  * @brief Flat binned-SAH BVH and batch Möller-Trumbore ray-triangle intersector.
  */
 
+#include "core/nmo_utils.h"
 #include "document/nmo_scene_query.h"
 #include "document/nmo_document_objects.h"
 #include "document_internal.h"
@@ -274,15 +275,18 @@ NMO_API nmo_status_t nmo_scene_bvh_create(
     }
 
     /* Full binary tree over N leaves has at most 2*N - 1 nodes. */
-    if ((size_t)triangle_count > (SIZE_MAX / 2u) / sizeof(nmo_bvh_node_t)) {
+    size_t node_bytes, triangle_bytes, item_bytes;
+    if (triangle_count > UINT32_MAX / 2u ||
+        !nmo_safe_mul_size(triangle_count * 2u, sizeof(nmo_bvh_node_t), &node_bytes) ||
+        !nmo_safe_mul_size(triangle_count, sizeof(nmo_bvh_tri_t), &triangle_bytes) ||
+        !nmo_safe_mul_size(triangle_count, sizeof(nmo_bvh_build_tri_t), &item_bytes)) {
         free(bvh);
         return NMO_ERR_NOMEM;
     }
     uint32_t node_cap = triangle_count * 2u;
-    bvh->nodes = (nmo_bvh_node_t *)malloc((size_t)node_cap * sizeof(nmo_bvh_node_t));
-    bvh->tris = (nmo_bvh_tri_t *)malloc((size_t)triangle_count * sizeof(nmo_bvh_tri_t));
-    nmo_bvh_build_tri_t *items =
-        (nmo_bvh_build_tri_t *)malloc((size_t)triangle_count * sizeof(nmo_bvh_build_tri_t));
+    bvh->nodes = (nmo_bvh_node_t *)malloc(node_bytes);
+    bvh->tris = (nmo_bvh_tri_t *)malloc(triangle_bytes);
+    nmo_bvh_build_tri_t *items = (nmo_bvh_build_tri_t *)malloc(item_bytes);
     if (!bvh->nodes || !bvh->tris || !items) {
         free(items);
         nmo_scene_bvh_destroy(bvh);

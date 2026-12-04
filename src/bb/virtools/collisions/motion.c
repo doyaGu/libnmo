@@ -57,8 +57,10 @@ static int bb_avoid_obstacles(nmo_engine_block_t *b)
     }
     nmo_vector_t dir = collision_input_vector(b, 0, 0.0f, 0.0f, 1.0f);
     nmo_object_id_t ref = collision_input_entity(b, 1);
-    nmo_matrix_t world;
-    if (ref != 0 && nmo_engine_entity_world_matrix(engine, ref, &world.m[0][0])) {
+    float matrix[16];
+    if (ref != 0 && nmo_engine_entity_world_matrix(engine, ref, matrix)) {
+        nmo_matrix_t world;
+        memcpy(world.m, matrix, sizeof(matrix));
         nmo_vector_transform_direction(&dir, &world, &dir);
     }
     nmo_vector_normalize(&dir);

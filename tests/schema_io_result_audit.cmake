@@ -2,19 +2,25 @@ file(GLOB schema_files "${SOURCE_DIR}/src/object/builtin/*_schemas.c")
 set(failures "")
 
 list(LENGTH schema_files schema_file_count)
-if(NOT schema_file_count EQUAL 44)
+if(NOT schema_file_count EQUAL 45)
     string(APPEND failures
-        "expected 44 built-in schema implementations, found ${schema_file_count}\n")
+        "expected 45 built-in schema implementations, found ${schema_file_count}\n")
 endif()
 
 foreach(schema_file IN LISTS schema_files)
     file(READ "${schema_file}" schema_contents)
-    if(NOT schema_contents MATCHES "_deserialize[ 	\r\n]*\\(" AND
+    set(deserialize_pattern "_deserialize")
+    set(serialize_pattern "_serialize")
+    if(schema_file MATCHES "/cktimemanager_schemas[.]c$")
+        set(deserialize_pattern "nmo_timemanager_read")
+        set(serialize_pattern "nmo_timemanager_write")
+    endif()
+    if(NOT schema_contents MATCHES "${deserialize_pattern}[ 	\r\n]*\\(" AND
        NOT schema_contents MATCHES "NMO_DEFINE_OBJECT_LAYOUT_SERDE[ 	]*\\(")
         string(APPEND failures
             "${schema_file}: missing deserialize implementation\n")
     endif()
-    if(NOT schema_contents MATCHES "_serialize[ 	\r\n]*\\(" AND
+    if(NOT schema_contents MATCHES "${serialize_pattern}[ 	\r\n]*\\(" AND
        NOT schema_contents MATCHES "NMO_DEFINE_OBJECT_STAGED_SERIALIZE(_VALIDATED|_STATE)?[ 	]*\\(" AND
        NOT schema_contents MATCHES "NMO_DEFINE_OBJECT_LAYOUT_SERDE[ 	]*\\(")
         string(APPEND failures

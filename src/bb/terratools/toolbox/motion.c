@@ -189,12 +189,11 @@ int tt_toolbox_follow_camera(nmo_engine_block_t *b)
     float cam_att = bb_input_float(b, 4, 1.0f);
     float fov = bb_input_float(b, 5, 0.0f);
     float back_att = bb_input_float(b, 6, 0.25f);
-    nmo_matrix_t world;
-    nmo_engine_entity_world_matrix(engine, camera, &world.m[0][0]);
-    if (world.m[0][0] < 0.0f) {
-        world.m[0][0] = fabsf(world.m[0][0]);
-        world.m[1][1] = fabsf(world.m[1][1]);
-        nmo_engine_block_set_entity_matrix(b, camera, &world.m[0][0], false, false);
+    float world[16];
+    if (nmo_engine_entity_world_matrix(engine, camera, world) && world[0] < 0.0f) {
+        world[0] = fabsf(world[0]);
+        world[5] = fabsf(world[5]);
+        nmo_engine_block_set_entity_matrix(b, camera, world, false, false);
     }
     nmo_engine_camera_set_fov(engine, camera_id, fov);
     if (entity == 0) {

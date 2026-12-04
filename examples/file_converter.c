@@ -84,7 +84,7 @@ int main(int argc, char *argv[]) {
 
     nmo_document_t *document = NULL;
     nmo_status_t load_result =
-        nmo_document_load_file(ctx, input_file, &load_opts, NULL, &document);
+        nmo_document_load_file(ctx, input_file, &load_opts, &document);
 
     if (load_result != NMO_OK) {
         fprintf(stderr, "Error loading file (%s)\n",

@@ -299,7 +299,7 @@ void *nmo_world_storage_buffer_mut(nmo_world_t *world, nmo_object_id_t id, void 
         if (existing->data == data) return data;
     }
     if (bytes == 0) return NULL;
-    void *copy = ws_alloc(world, bytes, _Alignof(max_align_t));
+    void *copy = ws_alloc(world, bytes, NMO_MAX_ALIGN);
     ws_detached_t *node = ws_alloc(world, sizeof(*node), _Alignof(ws_detached_t));
     if (copy == NULL || node == NULL) {
         ws_free(world, copy);

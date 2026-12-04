@@ -229,7 +229,7 @@ static inline int32_t *eng_index(nmo_engine_t *engine, uint32_t at)
     return &NMO_ARRAY_DATA(int32_t, &engine->indexes)[at];
 }
 
-static inline eng_entity_t *eng_entity_at(const nmo_engine_t *engine, int32_t index)
+static inline eng_entity_t *eng_entity_at(const nmo_engine_t *engine, size_t index)
 {
     return NMO_ARRAY_DATA(eng_entity_t *, &engine->entity_ptrs)[index];
 }

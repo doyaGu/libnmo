@@ -206,15 +206,18 @@ static int bb_interpolator_orientation(nmo_engine_block_t *b)
 {
     bool unit = bb_local_int(b, 0, 0) != 0;
     float m[4][4];
+    float matrix[16];
     nmo_matrix_t world;
     nmo_engine_t *engine = nmo_engine_block_engine(b);
     nmo_object_id_t ea = nmo_engine_block_get_input_object(b, 0);
-    if (!nmo_engine_entity_world_matrix(engine, ea, &world.m[0][0]))
+    if (!nmo_engine_entity_world_matrix(engine, ea, matrix))
         return NMO_ENGINE_BR_PARAMETERERROR;
+    memcpy(world.m, matrix, sizeof(matrix));
     nmo_quaternion_t qa = nmo_matrix_rotation_quaternion(&world, unit);
     nmo_object_id_t ec = nmo_engine_block_get_input_object(b, 1);
-    if (!nmo_engine_entity_world_matrix(engine, ec, &world.m[0][0]))
+    if (!nmo_engine_entity_world_matrix(engine, ec, matrix))
         return NMO_ENGINE_BR_PARAMETERERROR;
+    memcpy(world.m, matrix, sizeof(matrix));
     nmo_quaternion_t qc = nmo_matrix_rotation_quaternion(&world, unit);
     nmo_quaternion_t q = nmo_quaternion_slerp(bb_input_float(b, 2, 0.0f), qa, qc);
     float rotation[4];

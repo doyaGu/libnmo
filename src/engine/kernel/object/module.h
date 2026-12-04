@@ -299,7 +299,7 @@ bool eng_collection_state_bytes(nmo_allocator_t *storage, const eng_module_t *mo
 /* The class of object `id` in the document; 0 when there is none. */
 nmo_class_id_t eng_object_class(nmo_engine_t *engine, nmo_object_id_t id);
 /* CKIsChildClassOf for class ids. */
-bool eng_is_child_class(nmo_engine_t *engine, nmo_class_id_t class_id, nmo_class_id_t base);
+bool eng_is_child_class(const nmo_engine_t *engine, nmo_class_id_t class_id, nmo_class_id_t base);
 
 /* How a file the engine or a module cache loads is read, by `files`: its document's description,
    in `storage` when not NULL (a world region, so that a restore to before the load takes it back,

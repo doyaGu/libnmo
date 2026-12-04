@@ -419,15 +419,15 @@ TEST(context_document, document_uses_its_descriptor_allocator) {
     nmo_document_t *document = nmo_document_create(
         ctx, &(nmo_document_desc_t){.allocator = &allocator, .arena_block_size = 4096});
     ASSERT_NOT_NULL(document);
-    const size_t small = stats.current_bytes;
-    ASSERT_TRUE(small > 0);
+    const size_t small_allocated = stats.current_bytes;
+    ASSERT_TRUE(small_allocated > 0);
     nmo_document_release(document);
     ASSERT_EQ(0u, stats.current_bytes);
 
     /* The default arena block is far larger than the one asked for above. */
     document = nmo_document_create(ctx, &(nmo_document_desc_t){.allocator = &allocator});
     ASSERT_NOT_NULL(document);
-    ASSERT_TRUE(stats.current_bytes > small + 512u * 1024u);
+    ASSERT_TRUE(stats.current_bytes > small_allocated + 512u * 1024u);
     nmo_document_release(document);
     ASSERT_EQ(0u, stats.current_bytes);
     nmo_context_release(ctx);

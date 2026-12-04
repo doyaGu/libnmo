@@ -148,7 +148,7 @@ TEST(engine_toolbox, flush_evicts_resident_textures_and_checkpoint_restores_resi
 #endif
     nmo_object_id_t texture = fixture_create(&f, NMO_CID_TEXTURE, "Texture");
     ASSERT_TRUE(texture != 0);
-    nmo_object_id_t flush_in;
+    nmo_object_id_t flush_in = 0;
     nmo_object_id_t flush_script = fixture_add_script(&f, "Flush", &flush_in);
     fixture_begin_edit(&f);
     nmo_object_id_t flush = fixture_block_in(&f, flush_script, GUID_FLUSH, "Flush");
@@ -208,7 +208,7 @@ TEST(engine_toolbox, save_and_restore_ic_follow_the_hierarchy_flag)
     nmo_3dentity_state_t *state = fixture_state(&f, child);
     ASSERT_NOT_NULL(state);
     state->parent = nmo_ref_from_id(f.owner_id);
-    nmo_object_id_t save_in, restore_in;
+    nmo_object_id_t save_in = 0, restore_in = 0;
     nmo_object_id_t save_script = fixture_add_script(&f, "Save", &save_in);
     nmo_object_id_t restore_script = fixture_add_script(&f, "Restore", &restore_in);
     fixture_begin_edit(&f);

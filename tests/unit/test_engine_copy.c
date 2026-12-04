@@ -1220,8 +1220,7 @@ static void bind_saved_parameter_cells(engine_fixture_t *f, nmo_object_id_t arra
     for (uint32_t r = 0; r < table->row_count; r++) {
         nmo_dataarray_cell_t *cell = nmo_arena_alloc(arena, sizeof(*cell), _Alignof(nmo_dataarray_cell_t));
         ASSERT_NOT_NULL(cell);
-        *cell = (nmo_dataarray_cell_t){0};
-        cell->parameter.ref = nmo_ref_from_id(parameter);
+        *cell = (nmo_dataarray_cell_t){.parameter = {.ref = nmo_ref_from_id(parameter)}};
         table->rows[r] = (nmo_dataarray_row_t){.column_count = 1, .cells = cell};
     }
 }
