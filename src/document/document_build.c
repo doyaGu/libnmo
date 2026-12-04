@@ -1015,12 +1015,12 @@ nmo_status_t nmo_document_builder_preserve_object_residue(
     nmo_chunk_t *canonical = nmo_object_system_serialize_object_state(
         &view, types, builder->scratch, builder->scratch, doc->repository, NULL, &st);
     if (canonical == NULL) return st != NMO_OK ? st : NMO_ERR_NOT_SUPPORTED;
-    if (has_tail) {
-        NMO_RETURN_IF_ERROR(nmo_shadow_capture_chunk_tail(doc->shadow_storage, id, tail, tail_size));
-    }
+    /* Read the tail by its source key. Publish it only after the new chunk
+       and its fidelity metadata have both been prepared successfully. */
+    view.id = source_id;
     nmo_chunk_t *encoded = nmo_object_system_serialize_object_chunk(
-        &view, types, doc->arena, builder->scratch, doc->repository, NULL,
-        doc->shadow_storage, builder->file_context, &st);
+        &view, types, builder->scratch, builder->scratch, doc->repository, NULL,
+        has_tail ? source->shadow_storage : NULL, builder->file_context, &st);
     if (encoded == NULL || encoded == src->chunk) return st != NMO_OK ? st : NMO_ERR_NOT_SUPPORTED;
     if (!has_tail) {
         if (strict && (encoded->data_version != src->chunk->data_version ||
@@ -1036,11 +1036,36 @@ nmo_status_t nmo_document_builder_preserve_object_residue(
     }
     nmo_object_id_t index;
     NMO_RETURN_IF_ERROR(nmo_id_remap_lookup_id(builder->file_context->runtime_to_file, id, &index));
+    /* Schema writers may cache borrowed sub-chunks. Give every published child
+       document storage and the file context for the indices it now contains. */
+    const void *previous_context = nmo_arena_clone_file_context(doc->arena);
+    nmo_arena_set_clone_file_context(doc->arena, builder->file_context);
+    encoded = nmo_chunk_clone(encoded, doc->arena);
+    nmo_arena_set_clone_file_context(doc->arena, previous_context);
+    if (encoded == NULL) return NMO_ERR_NOMEM;
+    view = *dst;
+    view.storage_arena = nmo_object_get_storage_arena(dst);
+    if (view.storage_arena == NULL) return NMO_ERR_NOMEM;
     NMO_RETURN_IF_ERROR(nmo_object_system_fidelity_commit(
-        dst, encoded, NULL, canonical, NULL, doc->arena, index,
+        &view, encoded, NULL, canonical, NULL, doc->arena, index,
         (uint32_t)builder->mapped_object_count, NULL));
-    dst->chunk = encoded;
+    if (has_tail) {
+        NMO_RETURN_IF_ERROR(nmo_shadow_capture_chunk_tail(doc->shadow_storage, id, tail, tail_size));
+    }
+    view.chunk = encoded;
+    *dst = view;
     return NMO_OK;
+}
+
+static void bind_file_chunk_tree(nmo_chunk_t *chunk, const nmo_chunk_file_context_t *context)
+{
+    if (chunk == NULL) return;
+    if ((chunk->chunk_options & NMO_CHUNK_OPTION_FILE) == 0u) context = NULL;
+    nmo_chunk_set_file_context(chunk, context);
+    nmo_chunk_t **children = NMO_ARENA_ARRAY_DATA(nmo_chunk_t *, &chunk->chunks);
+    for (size_t i = 0; i < chunk->chunks.count; ++i) {
+        bind_file_chunk_tree(children[i], context);
+    }
 }
 
 nmo_status_t nmo_document_builder_finish(
@@ -1133,7 +1158,7 @@ nmo_status_t nmo_document_builder_finish(
             nmo_chunk_t *mchunk = builder->managers[i].chunk;
             if (mchunk != NULL && (mchunk->chunk_options & NMO_CHUNK_OPTION_FILE) != 0u) {
                 NMO_RETURN_IF_ERROR(builder_ensure_file_context(builder));
-                nmo_chunk_set_file_context(mchunk, builder->file_context);
+                bind_file_chunk_tree(mchunk, builder->file_context);
             }
             doc_mgrs[i].guid = builder->managers[i].guid;
             doc_mgrs[i].chunk = mchunk;
@@ -1154,7 +1179,7 @@ nmo_status_t nmo_document_builder_finish(
             obj->fidelity_load_count = (uint32_t)obj_count;
             if (obj->chunk != NULL && (obj->chunk->chunk_options & NMO_CHUNK_OPTION_FILE)) {
                 NMO_RETURN_IF_ERROR(builder_ensure_file_context(builder));
-                nmo_chunk_set_file_context(obj->chunk, builder->file_context);
+                bind_file_chunk_tree(obj->chunk, builder->file_context);
             }
         }
     }
