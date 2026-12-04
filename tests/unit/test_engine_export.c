@@ -13,6 +13,9 @@
 #include "document/nmo_document_save.h"
 #include "engine/nmo_engine_export.h"
 #include "engine/sdk/nmo_engine_material.h"
+#include "engine/sdk/nmo_engine_time.h"
+#include "object/builtin/nmo_timemanager_schemas.h"
+#include "object/nmo_manager_guids.h"
 #include "object/builtin/nmo_material_schemas.h"
 #include "object/nmo_object_system.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
@@ -304,6 +307,9 @@ static int hook_block_cb(nmo_engine_block_t *block, uint32_t message)
         tr->events[tr->count++] = 2u;
     } else if (message == NMO_ENGINE_MSG_POSTSAVE) {
         tr->events[tr->count++] = 4u;
+        nmo_engine_apply_time_settings(tr->engine, &(nmo_engine_time_settings_update_t){
+            .has_time_scale = true, .time_scale = 2.0f,
+        });
     }
     return NMO_ENGINE_BR_OK;
 }
@@ -354,6 +360,7 @@ TEST(engine_export, preserves_save_hook_order_on_id_map_and_no_save_hooks_snapsh
     engine_fixture_t f;
     fixture_begin(&f);
     hook_trace_t tr = {0};
+    fixture_create(&f, NMO_CID_LEVEL, "Level");
     ASSERT_TRUE(fixture_block(&f, EXPORT_GUID_NOP, "HookBlock") != 0u);
     fixture_commit(&f, NULL);
 
@@ -405,6 +412,19 @@ TEST(engine_export, preserves_save_hook_order_on_id_map_and_no_save_hooks_snapsh
     const uint32_t expected[] = {1u, 2u, 3u, 4u, 5u, 6u};
     ASSERT_EQ(sizeof(expected) / sizeof(*expected), tr.count);
     ASSERT_EQ(0, memcmp(expected, tr.events, sizeof(expected)));
+    const nmo_file_state_t *fs = nmo_document_get_file_state(doc);
+    nmo_chunk_t *time = NULL;
+    for (uint32_t i = 0; i < fs->manager_data_count; ++i) {
+        if (nmo_guid_equals(fs->manager_data[i].guid, NMO_MANAGER_GUID_TIME)) {
+            time = fs->manager_data[i].chunk;
+        }
+    }
+    ASSERT_NOT_NULL(time);
+    ASSERT_EQ(NMO_CID_OBJECT, time->class_id);
+    nmo_timemanager_state_t settings = {0};
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_read(time));
+    ASSERT_EQ(NMO_OK, nmo_timemanager_read(time, &settings));
+    ASSERT_FLOAT_EQ(2.0f, settings.time_scale, 1e-6f);
     nmo_document_release(doc);
     doc = NULL;
 

@@ -16,6 +16,7 @@ void eng_lifecycle_notify(nmo_engine_t *engine, uint32_t message)
 nmo_status_t eng_engine_save_ex(
     nmo_engine_t *engine,
     const nmo_engine_save_callbacks_t *callbacks,
+    nmo_engine_save_stage_fn capture_managers,
     bool run_hooks)
 {
     if (engine == NULL || callbacks == NULL || callbacks->capture_objects == NULL ||
@@ -54,6 +55,9 @@ nmo_status_t eng_engine_save_ex(
             eng_lifecycle_notify(engine, NMO_ENGINE_MSG_POSTSAVE);
         }
     }
+    if (status == NMO_OK && !engine->shutdown_requested && capture_managers != NULL) {
+        status = capture_managers(engine, stages.user);
+    }
     if (status == NMO_OK && !engine->shutdown_requested) {
         if (run_hooks) {
             engine->in_save_data = true;
@@ -74,7 +78,7 @@ nmo_status_t eng_engine_save_ex(
 
 nmo_status_t nmo_engine_save(nmo_engine_t *engine, const nmo_engine_save_callbacks_t *callbacks)
 {
-    return eng_engine_save_ex(engine, callbacks, true);
+    return eng_engine_save_ex(engine, callbacks, NULL, true);
 }
 
 static void object_reset(nmo_engine_t *engine, void *state)

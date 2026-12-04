@@ -207,6 +207,7 @@ void eng_engine_finish_shutdown(nmo_engine_t *engine);
 nmo_status_t eng_engine_save_ex(
     nmo_engine_t *engine,
     const nmo_engine_save_callbacks_t *callbacks,
+    nmo_engine_save_stage_fn capture_managers,
     bool run_hooks);
 
 static inline void eng_enter_callback_scope(nmo_engine_t *engine)

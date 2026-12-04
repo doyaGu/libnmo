@@ -398,7 +398,11 @@ static nmo_status_t emit_time_manager(const nmo_engine_t *engine, nmo_document_b
     if (scratch == NULL) return NMO_ERR_NOMEM;
     nmo_chunk_t *chunk = NULL;
     nmo_status_t st = nmo_document_builder_begin_manager_chunk(builder, scratch, &chunk);
-    if (st == NMO_OK) st = nmo_timemanager_write(chunk, &settings);
+    if (st == NMO_OK) {
+        chunk->class_id = NMO_CID_OBJECT;
+        chunk->chunk_class_id = NMO_CID_OBJECT;
+        st = nmo_timemanager_write(chunk, &settings);
+    }
     if (st == NMO_OK) {
         nmo_chunk_close(chunk);
         st = nmo_document_builder_add_manager_chunk(

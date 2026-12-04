@@ -84,6 +84,7 @@ typedef struct eng_export_save_session {
     size_t extra_unremappable_raw_chunks;
     nmo_status_t manager_error;
     bool has_build_stats;
+    bool has_level;
     nmo_document_build_stats_t build_stats;
 } export_session_t;
 
@@ -764,10 +765,21 @@ static nmo_status_t export_stage_capture(const nmo_engine_t *engine, void *user)
     if (status != NMO_OK) {
         return status;
     }
-    bool has_level = false;
     if (count > (size_t)INT32_MAX) {
         eng_storage_free(engine->host_allocator, candidates);
         return NMO_ERR_LIMIT_EXCEEDED;
+    }
+
+    /* The serializer filter names document IDs, assigned consecutively from one. */
+    const nmo_save_options_t *save = session->save_options;
+    bool filtered = save != NULL && save->include_ids != NULL && save->include_count > 0;
+    size_t selected_count = filtered ? save->include_count : count;
+    for (size_t i = 0; i < selected_count; ++i) {
+        size_t slot = filtered ? (size_t)save->include_ids[i] - 1u : i;
+        if (slot < count && candidates[slot].class_id == NMO_CID_LEVEL) {
+            session->has_level = true;
+            break;
+        }
     }
 
     session->engine_to_export.allocator = engine->host_allocator;
@@ -795,7 +807,6 @@ static nmo_status_t export_stage_capture(const nmo_engine_t *engine, void *user)
         for (size_t i = 0u; i < count; ++i) {
             nmo_object_id_t doc_id = (nmo_object_id_t)(i + 1u);
             candidates[i].document_id = doc_id;
-            if (candidates[i].class_id == NMO_CID_LEVEL) has_level = true;
             if (!eng_map_put(&session->engine_to_export, candidates[i].engine_id,
                              (int32_t)doc_id)) {
                 status = NMO_ERR_NOMEM;
@@ -1070,12 +1081,9 @@ static nmo_status_t export_stage_capture(const nmo_engine_t *engine, void *user)
         if (status != NMO_OK) goto cleanup;
     }
 
-    /* Pass C: carry module metadata and emit authoritative live manager tables. */
+    /* Carry source metadata before manager SaveData replaces its records. */
     status = merge_module_file_states(
         engine, session->builder, &session->engine_to_export, module_remaps);
-    if (status == NMO_OK) {
-        status = eng_export_emit_authoritative_managers(engine, session->builder, has_level);
-    }
 
 cleanup:
     eng_export_scene_dispose(&scene_ctx);
@@ -1089,6 +1097,12 @@ cleanup:
     eng_storage_free(engine->host_allocator, id_entries);
     eng_storage_free(engine->host_allocator, candidates);
     return status;
+}
+
+static nmo_status_t export_stage_managers(const nmo_engine_t *engine, void *user)
+{
+    export_session_t *session = user;
+    return eng_export_emit_authoritative_managers(engine, session->builder, session->has_level);
 }
 
 static nmo_status_t export_stage_write(const nmo_engine_t *engine, void *user)
@@ -1214,7 +1228,7 @@ static nmo_status_t run_export_session(
     if (bind_save_export) {
         engine->active_save_export = &session;
     }
-    status = eng_engine_save_ex(engine, &callbacks, run_hooks);
+    status = eng_engine_save_ex(engine, &callbacks, export_stage_managers, run_hooks);
     if (bind_save_export) {
         engine->active_save_export = NULL;
     }
