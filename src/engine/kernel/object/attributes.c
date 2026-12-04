@@ -31,8 +31,10 @@ static void object_attributes_remove(void *user, nmo_world_t *world, nmo_object_
     nmo_engine_t *engine = (nmo_engine_t *)user;
     eng_object_attributes_t *holder = (eng_object_attributes_t *)data;
     for (size_t i = 0; i < holder->items.count; i++) {
-        eng_param_release_data(engine, &NMO_ARRAY_DATA(eng_attribute_t, &holder->items)[i].value);
-        eng_storage_free(engine->world_allocator, NMO_ARRAY_DATA(eng_attribute_t, &holder->items)[i].fields);
+        eng_attribute_t *item = &NMO_ARRAY_DATA(eng_attribute_t, &holder->items)[i];
+        eng_param_release_data(engine, &item->value);
+        eng_storage_free(engine->world_allocator, item->fields);
+        eng_storage_free(engine->world_allocator, item->field_types);
     }
     nmo_array_dispose(&holder->items);
     *holder = (eng_object_attributes_t){0};
@@ -102,14 +104,20 @@ static bool attribute_populate_struct_fields(
         if (all_scalar) {
             int32_t *fields = (int32_t *)eng_storage_calloc(
                 engine->world_allocator, count, sizeof(*fields));
-            if (fields == NULL) {
+            nmo_guid_t *field_types = (nmo_guid_t *)eng_storage_calloc(
+                engine->world_allocator, count, sizeof(*field_types));
+            if (fields == NULL || field_types == NULL) {
+                eng_storage_free(engine->world_allocator, fields);
+                eng_storage_free(engine->world_allocator, field_types);
                 nmo_arena_destroy(scratch);
                 return false;
             }
             for (size_t i = 0u; i < count; ++i) {
                 memcpy(&fields[i], members[i].buffer_data, sizeof(fields[i]));
+                field_types[i] = members[i].type_guid;
             }
             attribute->fields = fields;
+            attribute->field_types = field_types;
             attribute->field_count = (uint32_t)count;
         }
     }
@@ -137,6 +145,7 @@ static nmo_status_t attribute_add(nmo_engine_t *engine, const eng_module_t *modu
     attribute->type = type;
     attribute->parameter = parameter;
     attribute->fields = NULL;
+    attribute->field_types = NULL;
     attribute->field_count = 0;
     attribute->has_value = parameter != 0 || !nmo_guid_is_null(value_type);
     if (parameter == 0 && attribute->has_value &&
@@ -394,10 +403,20 @@ static void copy_attribute_value(nmo_engine_t *engine, nmo_object_id_t from, siz
         eng_param_copy(engine, &copy->value, source, false);
     }
     if (original->fields != NULL) {
-        copy->fields = eng_storage_calloc(engine->world_allocator, original->field_count, sizeof(*copy->fields));
+        copy->fields = eng_storage_calloc(
+            engine->world_allocator, original->field_count, sizeof(*copy->fields));
         if (copy->fields != NULL) {
-            memcpy(copy->fields, original->fields, original->field_count * sizeof(*copy->fields));
+            memcpy(copy->fields, original->fields,
+                   original->field_count * sizeof(*copy->fields));
             copy->field_count = original->field_count;
+            if (original->field_types != NULL) {
+                copy->field_types = eng_storage_calloc(
+                    engine->world_allocator, original->field_count, sizeof(*copy->field_types));
+                if (copy->field_types != NULL) {
+                    memcpy(copy->field_types, original->field_types,
+                           original->field_count * sizeof(*copy->field_types));
+                }
+            }
         }
     }
 }
@@ -621,6 +640,7 @@ static bool remove_attribute(nmo_engine_t *engine, eng_object_attributes_t *hold
         engine->lifecycle->check_after_attribute_deletion(engine);
     }
     eng_storage_free(engine->world_allocator, removed.fields);
+    eng_storage_free(engine->world_allocator, removed.field_types);
     return true;
 }
 

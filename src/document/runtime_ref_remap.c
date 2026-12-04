@@ -687,7 +687,8 @@ void nmo_runtime_clear_chunk_file_contexts(
             nmo_chunk_clear_file_context_recursive(op->out.chunk);
         } else if (nmo_guid_equals(current->guid, CKPGUID_CHARACTER)) {
             const nmo_character_state_t *ch = (const nmo_character_state_t *)cur;
-            const nmo_character_part_t *parts = NMO_ARRAY_DATA(nmo_character_part_t, &ch->body_parts);
+            const nmo_character_part_t *parts =
+                NMO_ARRAY_DATA(nmo_character_part_t, &ch->body_parts);
             for (size_t i = 0u; parts != NULL && i < ch->body_parts.count; ++i) {
                 nmo_chunk_clear_file_context_recursive(parts[i].chunk);
             }

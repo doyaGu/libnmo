@@ -1038,6 +1038,109 @@ TEST(engine_export_sidecars, polish_cold_keyed_anim_portal_filter_and_curvepoint
     fixture_end(&f);
 }
 
+TEST(engine_export_sidecars, struct_attribute_preserves_non_int_scalar_member_guids)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_arena_t *doc_arena = nmo_document_internal_arena(f.document);
+
+    nmo_object_id_t host = fixture_create(&f, NMO_CID_3DENTITY, "TypedStructHost");
+    nmo_object_id_t cloned = fixture_create(&f, NMO_CID_3DENTITY, "TypedStructClone");
+    nmo_object_id_t prm = fixture_create(&f, NMO_CID_PARAMETERLOCAL, "TypedStructParam");
+    ASSERT_TRUE(host && cloned && prm);
+
+    uint32_t attr_t = create_attr_type(
+        &f, "TypedStructAttr", CKPGUID_TEXGENREFEFFECT, "TypedCat", NMO_CID_3DENTITY);
+    ASSERT_TRUE(attr_t != UINT32_MAX);
+
+    const float fval = 3.25f;
+    const uint32_t bval = 1u;
+    const nmo_parameter_struct_member_t init_m[2] = {
+        {
+            .type_guid = CKPGUID_FLOAT,
+            .mode = CKPARAM_MODE_BUFFER,
+            .buffer_data = &fval,
+            .buffer_size = sizeof(fval),
+        },
+        {
+            .type_guid = CKPGUID_BOOL,
+            .mode = CKPARAM_MODE_BUFFER,
+            .buffer_data = &bval,
+            .buffer_size = sizeof(bval),
+        },
+    };
+    nmo_parameterlocal_state_t *ps = (nmo_parameterlocal_state_t *)fixture_state(&f, prm);
+    ASSERT_EQ(NMO_OK, nmo_parameter_set_struct(
+        &ps->base, doc_arena, CKPGUID_TEXGENREFEFFECT, init_m, 2u));
+
+    nmo_beobject_state_t *hbe = (nmo_beobject_state_t *)fixture_state(&f, host);
+    ASSERT_EQ(NMO_OK, nmo_array_resize(&hbe->attributes, 1u));
+    NMO_ARRAY_DATA(nmo_beobject_attribute_t, &hbe->attributes)[0] = (nmo_beobject_attribute_t){
+        .type_id = attr_t,
+        .parameter = nmo_ref_from_id(prm),
+    };
+    hbe->has_attributes_section = 1u;
+
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+
+    eng_attribute_t *live_attr = eng_attribute_find(f.engine, host, (int32_t)attr_t);
+    ASSERT_NOT_NULL(live_attr);
+    ASSERT_NOT_NULL(live_attr->fields);
+    ASSERT_NOT_NULL(live_attr->field_types);
+    ASSERT_EQ(2u, live_attr->field_count);
+
+    /* Copy attribute to another entity to verify field_types also propagate across copies. */
+    eng_merge_attributes(f.engine, host, cloned);
+
+    nmo_document_t *mem_doc = NULL, *file_doc = NULL;
+    export_save_and_reload(
+        f.engine, f.ctx, "m2_struct_attr_member_guids.nmo", &mem_doc, &file_doc);
+
+    nmo_arena_t *scratch = nmo_arena_create(NULL, 8192u);
+    ASSERT_NOT_NULL(scratch);
+
+    const nmo_parameter_state_t *r_prm = nmo_parameter_get_state(
+        find_doc_obj(file_doc, "TypedStructParam"));
+    ASSERT_NOT_NULL(r_prm);
+    nmo_parameter_struct_member_t *got = NULL;
+    size_t got_count = 0u;
+    ASSERT_EQ(NMO_OK, nmo_parameter_read_struct(r_prm, scratch, &got, &got_count));
+    ASSERT_EQ(2u, got_count);
+    ASSERT_TRUE(nmo_guid_equals(CKPGUID_FLOAT, got[0].type_guid));
+    ASSERT_EQ(sizeof(float), got[0].buffer_size);
+    float got_f = 0.0f;
+    memcpy(&got_f, got[0].buffer_data, sizeof(got_f));
+    ASSERT_FLOAT_EQ(3.25f, got_f, 1e-5f);
+    ASSERT_TRUE(nmo_guid_equals(CKPGUID_BOOL, got[1].type_guid));
+    ASSERT_EQ(sizeof(uint32_t), got[1].buffer_size);
+    uint32_t got_b = 0u;
+    memcpy(&got_b, got[1].buffer_data, sizeof(got_b));
+    ASSERT_EQ(1u, got_b);
+
+    const nmo_beobject_state_t *r_clone_be =
+        (const nmo_beobject_state_t *)find_doc_state(file_doc, "TypedStructClone");
+    ASSERT_NOT_NULL(r_clone_be);
+    ASSERT_EQ(1u, r_clone_be->attributes.count);
+    nmo_object_id_t clone_param_id = nmo_ref_runtime_id(
+        &NMO_ARRAY_DATA(nmo_beobject_attribute_t, &r_clone_be->attributes)[0].parameter);
+    nmo_object_t *clone_param_obj = nmo_object_repository_find_by_id(
+        nmo_document_internal_repository(file_doc), clone_param_id);
+    ASSERT_NOT_NULL(clone_param_obj);
+    got = NULL;
+    got_count = 0u;
+    ASSERT_EQ(NMO_OK, nmo_parameter_read_struct(
+        nmo_parameter_get_state(clone_param_obj), scratch, &got, &got_count));
+    ASSERT_EQ(2u, got_count);
+    ASSERT_TRUE(nmo_guid_equals(CKPGUID_FLOAT, got[0].type_guid));
+    ASSERT_TRUE(nmo_guid_equals(CKPGUID_BOOL, got[1].type_guid));
+
+    nmo_arena_destroy(scratch);
+    nmo_document_release(mem_doc);
+    nmo_document_release(file_doc);
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
 #ifdef NMO_HAS_CHECKPOINTS
     REGISTER_TEST(engine_export_sidecars, export_is_strictly_readonly_checkpoint_unchanged);
@@ -1049,4 +1152,5 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_export_sidecars, polish_params_curve_type_change_struct_attr_and_donotsave);
     REGISTER_TEST(engine_export_sidecars, polish_texture_growth_mipmaps_readonly_and_material_preserve);
     REGISTER_TEST(engine_export_sidecars, polish_cold_keyed_anim_portal_filter_and_curvepoint_sync);
+    REGISTER_TEST(engine_export_sidecars, struct_attribute_preserves_non_int_scalar_member_guids);
 TEST_MAIN_END()

@@ -6,6 +6,7 @@
 #ifndef NMO_ENGINE_MANAGER_SDK_H
 #define NMO_ENGINE_MANAGER_SDK_H
 
+#include "core/nmo_arena.h"
 #include "engine/nmo_engine.h"
 #ifdef NMO_HAS_CHECKPOINTS
 #include "engine/nmo_engine_checkpoint_provider.h"
@@ -138,12 +139,28 @@ NMO_API nmo_object_id_t nmo_engine_save_map_object_id(
     const nmo_engine_t *engine, nmo_object_id_t engine_id);
 
 /**
+ * @brief Create a write-started file-mode chunk for custom manager serialization during SAVE_DATA.
+ *
+ * Equivalent to Virtools @c CreateCKStateChunk(0, SavedFile). Pass document IDs returned by
+ * @c nmo_engine_save_map_object_id() (or @c NMO_OBJECT_ID_NONE for NULL / unexported refs) to
+ * @c nmo_chunk_write_object_id() and @c nmo_chunk_write_object_id_array(); exported IDs are
+ * encoded as 0-based file indices and NULL references as @c 0xFFFFFFFF. Close the chunk and
+ * emit it with @c nmo_engine_save_emit_manager_chunk(..., remap_engine_ids = false).
+ */
+NMO_API nmo_status_t nmo_engine_save_begin_manager_chunk(
+    nmo_engine_t *engine,
+    nmo_arena_t *arena,
+    nmo_chunk_t **out_chunk);
+
+/**
  * @brief Emit a manager data chunk into the active export document during SAVE_DATA.
  *
- * Replaces any previously carried or emitted manager chunk for `guid`. When
- * `remap_engine_ids` is true, `chunk` must be a non-file chunk whose tracked object IDs
- * are engine IDs; top-level tracked IDs are converted to exported file indices (matching
- * Virtools CKFile manager chunks) and nested non-file subchunk IDs to exported document IDs.
+ * Replaces any previously carried or emitted manager chunk for `guid`. Prefer creating the
+ * chunk via @c nmo_engine_save_begin_manager_chunk() and emitting with `remap_engine_ids = false`
+ * when writing nullable or array object references. When `remap_engine_ids` is true, `chunk`
+ * must be a non-file chunk whose tracked non-zero object IDs are engine IDs; top-level tracked
+ * IDs are converted to exported file indices and nested non-file subchunk IDs to exported
+ * document IDs (untracked literal zero object IDs are not converted).
  */
 NMO_API nmo_status_t nmo_engine_save_emit_manager_chunk(
     nmo_engine_t *engine,

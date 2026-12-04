@@ -14,8 +14,10 @@
 #include "object/builtin/nmo_object_schemas.h"
 #include "object/builtin/nmo_parameter_schemas.h"
 #include "object/builtin/nmo_parameterlocal_schemas.h"
+#include "object/builtin/nmo_parameterout_schemas.h"
 #include "object/nmo_class_ids.h"
 #include "object/nmo_object_enum_defs.h"
+#include "object/nmo_statesave_ids.h"
 #include "type/nmo_type_system.h"
 
 #include <limits.h>
@@ -288,6 +290,8 @@ static nmo_status_t project_dataarray_cell(
     const nmo_engine_t *engine,
     const eng_column_t *col,
     const eng_cell_t *src_cell,
+    nmo_arena_t *arena,
+    bool embed_param_chunks,
     nmo_dataarray_cell_t *dst_cell,
     const eng_export_context_t *ctx)
 {
@@ -300,7 +304,7 @@ static nmo_status_t project_dataarray_cell(
         return NMO_OK;
     case CKARRAYTYPE_STRING:
         if (src_cell->text != NULL) {
-            dst_cell->string_value = nmo_arena_strdup(ctx->arena, src_cell->text);
+            dst_cell->string_value = nmo_arena_strdup(arena, src_cell->text);
             if (dst_cell->string_value == NULL) {
                 return NMO_ERR_NOMEM;
             }
@@ -315,6 +319,39 @@ static nmo_status_t project_dataarray_cell(
         return NMO_OK;
     }
     case CKARRAYTYPE_PARAMETER: {
+        if (embed_param_chunks) {
+            nmo_guid_t pguid = !nmo_guid_is_null(src_cell->param_type)
+                ? src_cell->param_type
+                : col->param_type;
+            const nmo_type_descriptor_t *tdesc = NULL;
+            const uint8_t *pdata = src_cell->data;
+            uint32_t psize = src_cell->size;
+            if (src_cell->parameter != 0u) {
+                const eng_param_t *p = eng_live_value_parameter(engine, src_cell->parameter);
+                if (p != NULL) {
+                    const eng_value_t *v = eng_param_value(engine, p);
+                    pguid = p->type;
+                    tdesc = p->type_desc;
+                    pdata = v->data;
+                    psize = v->size;
+                }
+            }
+            nmo_parameterout_state_t pout;
+            memset(&pout, 0, sizeof(pout));
+            nmo_status_t st = nmo_parameterout_vtable.create(&pout, NULL, NULL);
+            if (st != NMO_OK) {
+                return st;
+            }
+            st = eng_export_project_param_value(
+                engine, pguid, tdesc, pdata, psize, false, &pout.base, ctx);
+            if (st == NMO_OK) {
+                st = ctx->serialize_state_chunk(
+                    ctx->user, NMO_CID_PARAMETEROUT, &pout,
+                    CK_STATESAVE_PARAMETEROUT_ALL, &dst_cell->parameter.chunk);
+            }
+            nmo_parameterout_vtable.destroy(&pout, NULL, NULL);
+            return st;
+        }
         dst_cell->parameter.chunk = NULL;
         if (src_cell->parameter != 0u) {
             nmo_object_id_t mapped = ctx->map_id(ctx->user, src_cell->parameter);
@@ -374,19 +411,14 @@ static nmo_status_t project_dataarray_cell(
     }
 }
 
-static nmo_status_t project_dataarray(
+nmo_status_t eng_export_populate_dataarray(
     const nmo_engine_t *engine,
-    nmo_object_id_t engine_id,
+    const eng_array_t *arr,
+    nmo_arena_t *arena,
+    bool embed_param_chunks,
     nmo_dataarray_state_t *dst,
     const eng_export_context_t *ctx)
 {
-    const eng_array_t *arr = engine->array_cid != 0u
-        ? (const eng_array_t *)nmo_world_get(
-              engine->world, engine_id, engine->array_cid)
-        : NULL;
-    if (arr == NULL || arr->id != engine_id) {
-        return NMO_OK;
-    }
     if (arr->row_count > (size_t)INT32_MAX || arr->column_count > (uint32_t)INT32_MAX) {
         return NMO_ERR_LIMIT_EXCEEDED;
     }
@@ -405,7 +437,7 @@ static nmo_status_t project_dataarray(
             return NMO_ERR_LIMIT_EXCEEDED;
         }
         dst->column_formats = (nmo_dataarray_column_format_t *)nmo_arena_alloc(
-            ctx->arena, col_bytes, _Alignof(nmo_dataarray_column_format_t));
+            arena, col_bytes, _Alignof(nmo_dataarray_column_format_t));
         if (dst->column_formats == NULL) {
             return NMO_ERR_NOMEM;
         }
@@ -414,7 +446,7 @@ static nmo_status_t project_dataarray(
             const eng_column_t *sc = &arr->columns[c];
             nmo_dataarray_column_format_t *dc = &dst->column_formats[c];
             if (sc->name != NULL) {
-                dc->name = nmo_arena_strdup(ctx->arena, sc->name);
+                dc->name = nmo_arena_strdup(arena, sc->name);
                 if (dc->name == NULL) {
                     return NMO_ERR_NOMEM;
                 }
@@ -431,7 +463,7 @@ static nmo_status_t project_dataarray(
             return NMO_ERR_LIMIT_EXCEEDED;
         }
         dst->rows = (nmo_dataarray_row_t *)nmo_arena_alloc(
-            ctx->arena, row_bytes, _Alignof(nmo_dataarray_row_t));
+            arena, row_bytes, _Alignof(nmo_dataarray_row_t));
         if (dst->rows == NULL) {
             return NMO_ERR_NOMEM;
         }
@@ -451,7 +483,7 @@ static nmo_status_t project_dataarray(
                 continue;
             }
             dr->cells = (nmo_dataarray_cell_t *)nmo_arena_alloc(
-                ctx->arena, cells_bytes, _Alignof(nmo_dataarray_cell_t));
+                arena, cells_bytes, _Alignof(nmo_dataarray_cell_t));
             if (dr->cells == NULL) {
                 return NMO_ERR_NOMEM;
             }
@@ -459,7 +491,8 @@ static nmo_status_t project_dataarray(
             for (uint32_t c = 0u; c < arr->column_count; ++c) {
                 const eng_cell_t *sc = &arr->cells[r * (size_t)arr->column_count + c];
                 nmo_status_t st = project_dataarray_cell(
-                    engine, &arr->columns[c], sc, &dr->cells[c], ctx);
+                    engine, &arr->columns[c], sc, arena, embed_param_chunks,
+                    &dr->cells[c], ctx);
                 if (st != NMO_OK) {
                     return st;
                 }
@@ -468,6 +501,22 @@ static nmo_status_t project_dataarray(
     }
 
     return NMO_OK;
+}
+
+static nmo_status_t project_dataarray(
+    const nmo_engine_t *engine,
+    nmo_object_id_t engine_id,
+    nmo_dataarray_state_t *dst,
+    const eng_export_context_t *ctx)
+{
+    const eng_array_t *arr = engine->array_cid != 0u
+        ? (const eng_array_t *)nmo_world_get(
+              engine->world, engine_id, engine->array_cid)
+        : NULL;
+    if (arr == NULL || arr->id != engine_id) {
+        return NMO_OK;
+    }
+    return eng_export_populate_dataarray(engine, arr, ctx->arena, false, dst, ctx);
 }
 
 nmo_status_t eng_export_project_kernel_sidecars(

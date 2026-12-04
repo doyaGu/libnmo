@@ -707,7 +707,7 @@ static void behavior_run_usage(FILE *out) {
     fprintf(out, "  --save-runtime-flags      Preserve transient runtime flags in saved file\n");
     fprintf(out, "  --save-no-hooks           Bypass save lifecycle hooks (snapshot mode)\n");
     fprintf(out, "  --save-skip-unmodeled     Skip unmodeled objects without source chunks\n");
-    fprintf(out, "  --save-allow-opaque-shift Allow shifted opaque raw chunks in saved file\n");
+    fprintf(out, "  --save-allow-opaque-shift  Allow shifted opaque raw chunks in saved file\n");
 #endif
 }
 

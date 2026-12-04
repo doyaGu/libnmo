@@ -66,6 +66,77 @@ static bool valid_manager_policy(nmo_document_build_manager_policy_t policy)
            policy == NMO_DOCUMENT_BUILD_MANAGER_KEEP_EXISTING;
 }
 
+static nmo_status_t builder_ensure_scratch(nmo_document_builder_t *builder)
+{
+    if (builder->scratch == NULL) {
+        builder->scratch = nmo_arena_create(
+            &builder->allocator, BUILDER_SCRATCH_ARENA_BLOCK);
+        if (builder->scratch == NULL) {
+            return NMO_ERR_NOMEM;
+        }
+    } else {
+        nmo_arena_reset(builder->scratch);
+    }
+    return NMO_OK;
+}
+
+static nmo_status_t builder_build_object_remaps(
+    const nmo_document_t *doc,
+    nmo_arena_t *arena,
+    nmo_id_remap_t **out_rt_to_file,
+    nmo_id_remap_t **out_file_to_rt)
+{
+    nmo_id_remap_t *rt_to_file = NULL;
+    nmo_id_remap_t *file_to_rt = NULL;
+    if (out_rt_to_file != NULL) {
+        *out_rt_to_file = NULL;
+        rt_to_file = nmo_id_remap_create(arena);
+        if (rt_to_file == NULL) {
+            return NMO_ERR_NOMEM;
+        }
+    }
+    if (out_file_to_rt != NULL) {
+        *out_file_to_rt = NULL;
+        file_to_rt = nmo_id_remap_create(arena);
+        if (file_to_rt == NULL) {
+            return NMO_ERR_NOMEM;
+        }
+    }
+    if (doc != NULL && doc->repository != NULL) {
+        size_t obj_count = nmo_object_repository_get_count(doc->repository);
+        for (size_t i = 0u; i < obj_count; ++i) {
+            const nmo_object_t *obj =
+                nmo_object_repository_get_by_index(doc->repository, i);
+            if (obj == NULL) {
+                continue;
+            }
+            nmo_object_id_t doc_id = nmo_object_get_id(obj);
+            if (doc_id == NMO_OBJECT_ID_NONE) {
+                continue;
+            }
+            if (rt_to_file != NULL) {
+                nmo_status_t st = nmo_id_remap_add(rt_to_file, doc_id, (nmo_object_id_t)i);
+                if (st != NMO_OK) {
+                    return st;
+                }
+            }
+            if (file_to_rt != NULL) {
+                nmo_status_t st = nmo_id_remap_add(file_to_rt, (nmo_object_id_t)i, doc_id);
+                if (st != NMO_OK) {
+                    return st;
+                }
+            }
+        }
+    }
+    if (out_rt_to_file != NULL) {
+        *out_rt_to_file = rt_to_file;
+    }
+    if (out_file_to_rt != NULL) {
+        *out_file_to_rt = file_to_rt;
+    }
+    return NMO_OK;
+}
+
 static nmo_status_t prepare_cloned_chunk(
     nmo_document_builder_t *builder,
     const nmo_chunk_t *source_chunk,
@@ -104,14 +175,9 @@ static nmo_status_t prepare_cloned_chunk(
             return NMO_ERR_INVALID_ARGUMENT;
         }
         if (info.needs_file_index_remap || info.needs_object_id_remap) {
-            if (builder->scratch == NULL) {
-                builder->scratch = nmo_arena_create(
-                    &builder->allocator, BUILDER_SCRATCH_ARENA_BLOCK);
-                if (builder->scratch == NULL) {
-                    return NMO_ERR_NOMEM;
-                }
-            } else {
-                nmo_arena_reset(builder->scratch);
+            st = builder_ensure_scratch(builder);
+            if (st != NMO_OK) {
+                return st;
             }
             st = nmo_chunk_remap_mixed_ids(
                 cloned,
@@ -443,10 +509,29 @@ nmo_status_t nmo_document_builder_add_manager_state(
         }
     }
 
+    nmo_status_t st = builder_ensure_scratch(builder);
+    if (st != NMO_OK) {
+        return st;
+    }
+
+    nmo_id_remap_t *rt_to_file = NULL;
+    st = builder_build_object_remaps(
+        builder->document, builder->scratch, &rt_to_file, NULL);
+    if (st != NMO_OK) {
+        return st;
+    }
+
     nmo_chunk_t *chunk = nmo_chunk_create(builder->document->arena);
     if (chunk == NULL) {
         return NMO_ERR_NOMEM;
     }
+    chunk->chunk_options |= NMO_CHUNK_OPTION_FILE;
+    const nmo_chunk_file_context_t file_ctx = {
+        .file_to_runtime = NULL,
+        .runtime_to_file = rt_to_file,
+        .ref_tokens = NULL,
+    };
+    nmo_chunk_set_file_context(chunk, &file_ctx);
 
     nmo_serialize_context_t ser_ctx = nmo_serialize_context_create_with_scratch(
         builder->document->arena,
@@ -456,18 +541,69 @@ nmo_status_t nmo_document_builder_add_manager_state(
         0);
     ser_ctx.type_registry = types;
 
-    nmo_status_t st = nmo_chunk_start_write(chunk);
+    st = nmo_chunk_start_write(chunk);
     if (st == NMO_OK) {
         st = type->vtable->serialize(manager_state, chunk, type, &ser_ctx);
     }
+    nmo_chunk_clear_file_context_recursive(chunk);
     if (st != NMO_OK) {
         nmo_chunk_destroy(chunk);
         return st;
     }
     nmo_chunk_close(chunk);
 
+    const uint32_t out_flags =
+        manager_flags & ~(uint32_t)NMO_MANAGER_DATA_FLAG_ORIGINAL_NO_FILE;
     return store_manager_entry(
-        builder, guid, chunk, manager_flags, false, found, existing_index);
+        builder, guid, chunk, out_flags, false, found, existing_index);
+}
+
+nmo_status_t nmo_document_builder_begin_manager_chunk(
+    nmo_document_builder_t *builder,
+    nmo_arena_t *arena,
+    nmo_chunk_t **out_chunk)
+{
+    if (out_chunk != NULL) {
+        *out_chunk = NULL;
+    }
+    if (builder == NULL || arena == NULL || out_chunk == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    if (builder->finished || builder->document == NULL) {
+        return NMO_ERR_INVALID_STATE;
+    }
+
+    nmo_id_remap_t *rt_to_file = NULL;
+    nmo_status_t st = builder_build_object_remaps(
+        builder->document, arena, &rt_to_file, NULL);
+    if (st != NMO_OK) {
+        return st;
+    }
+
+    nmo_chunk_file_context_t *file_ctx = (nmo_chunk_file_context_t *)nmo_arena_alloc(
+        arena, sizeof(*file_ctx), _Alignof(nmo_chunk_file_context_t));
+    if (file_ctx == NULL) {
+        return NMO_ERR_NOMEM;
+    }
+    memset(file_ctx, 0, sizeof(*file_ctx));
+    file_ctx->runtime_to_file = rt_to_file;
+
+    nmo_chunk_t *chunk = nmo_chunk_create(arena);
+    if (chunk == NULL) {
+        return NMO_ERR_NOMEM;
+    }
+    chunk->chunk_options |= NMO_CHUNK_OPTION_FILE;
+    nmo_chunk_set_file_context(chunk, file_ctx);
+
+    st = nmo_chunk_start_write(chunk);
+    if (st != NMO_OK) {
+        nmo_chunk_clear_file_context_recursive(chunk);
+        nmo_chunk_destroy(chunk);
+        return st;
+    }
+
+    *out_chunk = chunk;
+    return NMO_OK;
 }
 
 nmo_status_t nmo_document_builder_add_object(
@@ -738,14 +874,9 @@ nmo_status_t nmo_document_builder_serialize_state_chunk(
         return NMO_ERR_NOT_FOUND;
     }
 
-    if (builder->scratch == NULL) {
-        builder->scratch = nmo_arena_create(
-            &builder->allocator, BUILDER_SCRATCH_ARENA_BLOCK);
-        if (builder->scratch == NULL) {
-            return NMO_ERR_NOMEM;
-        }
-    } else {
-        nmo_arena_reset(builder->scratch);
+    nmo_status_t scratch_st = builder_ensure_scratch(builder);
+    if (scratch_st != NMO_OK) {
+        return scratch_st;
     }
 
     nmo_chunk_t *chunk = nmo_chunk_create(builder->document->arena);
@@ -906,9 +1037,34 @@ nmo_status_t nmo_document_builder_finish(
             return NMO_ERR_NOMEM;
         }
         memset(doc_mgrs, 0, mgrs_bytes);
+
+        nmo_chunk_file_context_t *mgr_file_ctx = NULL;
         for (size_t i = 0; i < builder->manager_count; ++i) {
+            nmo_chunk_t *mchunk = builder->managers[i].chunk;
+            if (mchunk != NULL && (mchunk->chunk_options & NMO_CHUNK_OPTION_FILE) != 0u) {
+                if (mgr_file_ctx == NULL) {
+                    nmo_id_remap_t *file_to_rt = NULL;
+                    st = builder_build_object_remaps(doc, doc->arena, NULL, &file_to_rt);
+                    if (st != NMO_OK) {
+                        return st;
+                    }
+                    mgr_file_ctx = (nmo_chunk_file_context_t *)nmo_arena_alloc(
+                        doc->arena, sizeof(*mgr_file_ctx),
+                        _Alignof(nmo_chunk_file_context_t));
+                    if (mgr_file_ctx == NULL) {
+                        return NMO_ERR_NOMEM;
+                    }
+                    memset(mgr_file_ctx, 0, sizeof(*mgr_file_ctx));
+                    mgr_file_ctx->file_to_runtime = file_to_rt;
+                    mgr_file_ctx->ref_tokens =
+                        doc->repository != NULL
+                            ? nmo_object_repository_ref_tokens(doc->repository)
+                            : NULL;
+                }
+                nmo_chunk_set_file_context(mchunk, mgr_file_ctx);
+            }
             doc_mgrs[i].guid = builder->managers[i].guid;
-            doc_mgrs[i].chunk = builder->managers[i].chunk;
+            doc_mgrs[i].chunk = mchunk;
             doc_mgrs[i].data_size = 0u;
             doc_mgrs[i].flags = builder->managers[i].flags;
         }

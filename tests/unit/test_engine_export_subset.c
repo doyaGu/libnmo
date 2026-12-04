@@ -16,11 +16,13 @@
 #include "engine/sdk/nmo_engine_curve.h"
 #include "engine/sdk/nmo_engine_light.h"
 #include "engine/sdk/nmo_engine_material.h"
+#include "engine/sdk/nmo_engine_object.h"
 #include "engine/sdk/nmo_engine_overlay.h"
 #include "engine/sdk/nmo_engine_scene.h"
 #include "object/builtin/nmo_2dentity_schemas.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/builtin/nmo_behavior_schemas.h"
+#include "object/builtin/nmo_beobject_schemas.h"
 #include "object/builtin/nmo_camera_schemas.h"
 #include "object/builtin/nmo_curve_schemas.h"
 #include "object/builtin/nmo_dataarray_schemas.h"
@@ -31,6 +33,7 @@
 #include "object/builtin/nmo_light_schemas.h"
 #include "object/builtin/nmo_material_schemas.h"
 #include "object/builtin/nmo_mesh_schemas.h"
+#include "object/builtin/nmo_parameter_schemas.h"
 #include "object/builtin/nmo_parameterlocal_schemas.h"
 #include "object/builtin/nmo_scene_schemas.h"
 #include "object/builtin/nmo_sprite3d_schemas.h"
@@ -776,6 +779,159 @@ TEST(engine_export_subset, subset_closure_is_bitwise_readonly_on_checkpoint_engi
 }
 #endif
 
+TEST(engine_export_subset, review_regressions_attr_fields_texgen_subset_and_level_scene_mask)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_arena_t *doc_arena = nmo_document_internal_arena(f.document);
+
+    /* 1. Struct attribute scalar field whose int32 value equals a live parameter's engine ID
+       must NOT be treated as a parameter ID during dependency expansion. */
+    nmo_object_id_t holder = fixture_create(&f, NMO_CID_3DENTITY, "AttrFieldHolder");
+    nmo_object_id_t victim_ent = fixture_create(&f, NMO_CID_3DENTITY, "AttrFieldVictimEnt");
+    nmo_object_id_t victim_param = fixture_create(&f, NMO_CID_PARAMETERLOCAL, "AttrFieldVictimP");
+    nmo_object_id_t struct_param = fixture_create(&f, NMO_CID_PARAMETERLOCAL, "AttrFieldStructP");
+    ASSERT_TRUE(holder && victim_ent && victim_param && struct_param);
+
+    nmo_parameterlocal_state_t *vp = (nmo_parameterlocal_state_t *)fixture_state(&f, victim_param);
+    vp->base.type_guid = CKPGUID_3DENTITY;
+    vp->base.mode = CKPARAM_MODE_OBJECT;
+    vp->base.object_ref = nmo_ref_from_id(victim_ent);
+    vp->base.has_state = true;
+
+    int32_t colliding_scalar = (int32_t)victim_param;
+    const nmo_parameter_struct_member_t struct_m[1] = {{
+        .type_guid = CKPGUID_INT,
+        .mode = CKPARAM_MODE_BUFFER,
+        .buffer_data = &colliding_scalar,
+        .buffer_size = sizeof(colliding_scalar),
+    }};
+    nmo_parameterlocal_state_t *sp = (nmo_parameterlocal_state_t *)fixture_state(&f, struct_param);
+    ASSERT_EQ(NMO_OK, nmo_parameter_set_struct(
+        &sp->base, doc_arena, CKPGUID_TEXGENREFEFFECT, struct_m, 1u));
+
+    nmo_manager_entry_create_options_t attr_opt = {
+        .enabled = true,
+        .attribute_type_guid = CKPGUID_TEXGENREFEFFECT,
+        .category = "SubsetCat",
+        .has_compatible_class_id = true,
+        .compatible_class_id = NMO_CID_3DENTITY,
+        .has_flags = true,
+        .flags = 0u,
+    };
+    uint32_t attr_type = UINT32_MAX;
+    ASSERT_EQ(NMO_OK, nmo_object_edit_ensure_attribute_manager_entry(
+        nmo_script_edit_document_edit(f.tx), "FakeIdStruct", &attr_opt, &attr_type));
+    nmo_beobject_state_t *hbe = (nmo_beobject_state_t *)fixture_state(&f, holder);
+    ASSERT_EQ(NMO_OK, nmo_array_resize(&hbe->attributes, 1u));
+    NMO_ARRAY_DATA(nmo_beobject_attribute_t, &hbe->attributes)[0] = (nmo_beobject_attribute_t){
+        .type_id = attr_type,
+        .parameter = nmo_ref_from_id(struct_param),
+    };
+    hbe->has_attributes_section = 1u;
+
+    /* 2. Material with real effect_parameter exported under DEPS_NONE must NOT synthesize one. */
+    nmo_object_id_t mat = fixture_create(&f, NMO_CID_MATERIAL, "SubsetTexGenMat");
+    nmo_object_id_t mat_param = fixture_create(&f, NMO_CID_PARAMETERLOCAL, "SubsetTexGenParam");
+    ASSERT_TRUE(mat && mat_param);
+    nmo_parameterlocal_state_t *mp = (nmo_parameterlocal_state_t *)fixture_state(&f, mat_param);
+    mp->base.type_guid = CKPGUID_TEXGENEFFECT;
+    mp->base.mode = CKPARAM_MODE_BUFFER;
+    mp->base.has_state = true;
+    uint32_t init_tg = 1u;
+    ASSERT_EQ(NMO_OK, nmo_array_resize(&mp->base.buffer_data, sizeof(init_tg)));
+    memcpy(mp->base.buffer_data.data, &init_tg, sizeof(init_tg));
+    nmo_material_state_t *ms = (nmo_material_state_t *)fixture_state(&f, mat);
+    ms->has_effect = 1u;
+    ms->effect = 1u; /* VXEFFECT_TEXGEN */
+    ms->has_effect_param = 1u;
+    ms->effect_parameter = nmo_ref_from_id(mat_param);
+
+    /* 3. Level with embedded-only level_scene (id == 0) respects NMO_CID_SCENE mask. */
+    nmo_object_id_t emb_member = fixture_create(&f, NMO_CID_3DENTITY, "EmbSceneMember");
+    nmo_object_id_t lvl = fixture_create(&f, NMO_CID_LEVEL, "EmbLevel");
+    ASSERT_TRUE(emb_member && lvl);
+    nmo_scene_state_t emb_scene = {0};
+    ASSERT_EQ(NMO_OK, nmo_scene_vtable.create(&emb_scene, NULL, NULL));
+    nmo_scene_object_desc_t *ed = NULL;
+    ASSERT_EQ(NMO_OK, nmo_array_extend(&emb_scene.object_descs, 1u, (void **)&ed));
+    *ed = (nmo_scene_object_desc_t){
+        .ref = nmo_ref_from_id(emb_member),
+        .flags = CK_SCENEOBJECT_START_ACTIVATE,
+    };
+    nmo_level_state_t *ls = (nmo_level_state_t *)fixture_state(&f, lvl);
+    ls->level_scene = nmo_ref_from_raw(NMO_OBJECT_ID_NONE);
+    ls->current_scene = nmo_ref_from_raw(NMO_OBJECT_ID_NONE);
+    ASSERT_EQ(NMO_OK, nmo_level_scene_set(ls, doc_arena, &emb_scene));
+    nmo_scene_vtable.destroy(&emb_scene, NULL, NULL);
+
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+
+    /* Load victim_param into live engine->params so buggy attr->fields scan would match it. */
+    ASSERT_EQ(NMO_OK, eng_load_parameter_object(f.engine, victim_param));
+    ASSERT_TRUE(nmo_engine_material_set_texgen(f.engine, mat, 2, 0u));
+
+    /* Check 1: DEPS_FULL on holder does NOT pull AttrFieldVictimEnt. */
+    const nmo_engine_export_dependencies_t full_deps = {.mode = NMO_ENGINE_EXPORT_DEPS_FULL};
+    nmo_engine_export_options_t opts = nmo_engine_export_options_default();
+    opts.include_ids = &holder;
+    opts.include_count = 1u;
+    opts.dependencies = &full_deps;
+    nmo_document_t *doc = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_export_document(f.engine, &opts, &doc, NULL));
+    ASSERT_NOT_NULL(find_obj(doc, "AttrFieldHolder", NMO_CID_3DENTITY));
+    ASSERT_NOT_NULL(find_obj(doc, "AttrFieldStructP", NMO_CID_PARAMETERLOCAL));
+    ASSERT_NULL(find_obj(doc, "AttrFieldVictimEnt", NMO_CID_3DENTITY));
+    nmo_document_release(doc);
+
+    /* Check 2: DEPS_NONE on mat exports ONLY 1 object (no synthetic TexGen param). */
+    const nmo_engine_export_dependencies_t none_deps = {.mode = NMO_ENGINE_EXPORT_DEPS_NONE};
+    opts = nmo_engine_export_options_default();
+    opts.include_ids = &mat;
+    opts.include_count = 1u;
+    opts.dependencies = &none_deps;
+    nmo_engine_export_stats_t stats = {0};
+    ASSERT_EQ(NMO_OK, nmo_engine_export_document(f.engine, &opts, &doc, &stats));
+    ASSERT_EQ(1u, stats.exported_objects);
+    ASSERT_NOT_NULL(find_obj(doc, "SubsetTexGenMat", NMO_CID_MATERIAL));
+    nmo_document_release(doc);
+
+    /* Check 3: Embedded level_scene follows NMO_CID_SCENE mask (0 excludes, 1 includes). */
+    const nmo_engine_export_class_dep_t ov_no_scene[2] = {
+        {.class_id = NMO_CID_LEVEL, .mask = 1u},
+        {.class_id = NMO_CID_SCENE, .mask = 0u},
+    };
+    const nmo_engine_export_dependencies_t deps_no_scene = {
+        .mode = NMO_ENGINE_EXPORT_DEPS_CUSTOM,
+        .overrides = ov_no_scene,
+        .override_count = 2u,
+    };
+    opts = nmo_engine_export_options_default();
+    opts.include_ids = &lvl;
+    opts.include_count = 1u;
+    opts.dependencies = &deps_no_scene;
+    ASSERT_EQ(NMO_OK, nmo_engine_export_document(f.engine, &opts, &doc, NULL));
+    ASSERT_NULL(find_obj(doc, "EmbSceneMember", NMO_CID_3DENTITY));
+    nmo_document_release(doc);
+
+    const nmo_engine_export_class_dep_t ov_with_scene[2] = {
+        {.class_id = NMO_CID_LEVEL, .mask = 1u},
+        {.class_id = NMO_CID_SCENE, .mask = 1u},
+    };
+    const nmo_engine_export_dependencies_t deps_with_scene = {
+        .mode = NMO_ENGINE_EXPORT_DEPS_CUSTOM,
+        .overrides = ov_with_scene,
+        .override_count = 2u,
+    };
+    opts.dependencies = &deps_with_scene;
+    ASSERT_EQ(NMO_OK, nmo_engine_export_document(f.engine, &opts, &doc, NULL));
+    ASSERT_NOT_NULL(find_obj(doc, "EmbSceneMember", NMO_CID_3DENTITY));
+    nmo_document_release(doc);
+
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_export_subset, deps_none_exports_exact_ids_and_clears_dangling_refs);
     REGISTER_TEST(engine_export_subset, deps_default_custom_and_full_control_closure);
@@ -785,4 +941,6 @@ TEST_MAIN_BEGIN()
 #ifdef NMO_HAS_CHECKPOINTS
     REGISTER_TEST(engine_export_subset, subset_closure_is_bitwise_readonly_on_checkpoint_engine);
 #endif
+    REGISTER_TEST(engine_export_subset,
+                  review_regressions_attr_fields_texgen_subset_and_level_scene_mask);
 TEST_MAIN_END()

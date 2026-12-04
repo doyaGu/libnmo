@@ -1324,6 +1324,9 @@ TEST(cli_behavior_run, save_exports_post_run_state_subset_deps_and_validates_fla
     ASSERT_NOT_NULL(find_doc_object(reloaded, "Unrelated", NMO_CID_3DENTITY));
     nmo_document_release(reloaded);
 
+    snprintf(args, sizeof(args), "validate all \"%s\"", out_full);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, run_cli(args).exit_code);
+
     /* 2. Subset save with --save-deps default includes mesh & script, excludes Unrelated. */
     snprintf(args, sizeof(args),
              "-f json behavior run --quiet --start all --frames 2 --save \"%s\" "
@@ -1338,6 +1341,9 @@ TEST(cli_behavior_run, save_exports_post_run_state_subset_deps_and_validates_fla
     ASSERT_NULL(find_doc_object(reloaded, "Unrelated", NMO_CID_3DENTITY));
     nmo_document_release(reloaded);
 
+    snprintf(args, sizeof(args), "validate all \"%s\"", out_default);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, run_cli(args).exit_code);
+
     /* 3. Subset save with --save-deps none exports ONLY the requested Owner entity. */
     snprintf(args, sizeof(args),
              "-f json behavior run --quiet --start all --frames 2 --save \"%s\" "
@@ -1349,6 +1355,9 @@ TEST(cli_behavior_run, save_exports_post_run_state_subset_deps_and_validates_fla
     ASSERT_EQ(1u, nmo_document_object_count(reloaded));
     ASSERT_NOT_NULL(find_doc_object(reloaded, "Owner", NMO_CID_3DENTITY));
     nmo_document_release(reloaded);
+
+    snprintf(args, sizeof(args), "validate all \"%s\"", out_none);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, run_cli(args).exit_code);
 
     /* 4. Flag validation and missing object ID error handling. */
     snprintf(args, sizeof(args), "behavior run --quiet --save-deps none \"%s\"", input);

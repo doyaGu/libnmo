@@ -234,26 +234,6 @@ nmo_status_t eng_export_project_attribute_struct(
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    size_t members_bytes = 0u;
-    if (!nmo_safe_mul_size(attr->field_count, sizeof(nmo_parameter_struct_member_t),
-                           &members_bytes)) {
-        return NMO_ERR_LIMIT_EXCEEDED;
-    }
-    nmo_parameter_struct_member_t *members = (nmo_parameter_struct_member_t *)eng_storage_alloc(
-        engine->host_allocator, members_bytes);
-    if (members == NULL) {
-        return NMO_ERR_NOMEM;
-    }
-    memset(members, 0, members_bytes);
-    for (uint32_t k = 0u; k < attr->field_count; ++k) {
-        members[k] = (nmo_parameter_struct_member_t){
-            .type_guid = CKPGUID_INT,
-            .mode = CKPARAM_MODE_BUFFER,
-            .buffer_data = &attr->fields[k],
-            .buffer_size = sizeof(attr->fields[k]),
-        };
-    }
-
     const eng_param_t *p = eng_attribute_read_parameter(engine, attr);
     nmo_guid_t type_guid = p != NULL ? p->type : attr->value.type;
     if (nmo_guid_is_null(type_guid) && attr->type >= 0 &&
@@ -269,6 +249,60 @@ nmo_status_t eng_export_project_attribute_struct(
         void *raw = ctx->find_exported_state(ctx->user, target_id, &target_cid);
         pstate = nmo_parameter_state_from_raw(target_cid, raw);
     }
+
+    size_t members_bytes = 0u;
+    if (!nmo_safe_mul_size(attr->field_count, sizeof(nmo_parameter_struct_member_t),
+                           &members_bytes)) {
+        return NMO_ERR_LIMIT_EXCEEDED;
+    }
+    nmo_parameter_struct_member_t *members = (nmo_parameter_struct_member_t *)eng_storage_alloc(
+        engine->host_allocator, members_bytes);
+    if (members == NULL) {
+        return NMO_ERR_NOMEM;
+    }
+    memset(members, 0, members_bytes);
+
+    nmo_arena_t *scratch = NULL;
+    nmo_parameter_struct_member_t *existing_members = NULL;
+    size_t existing_count = 0u;
+    if (attr->field_types == NULL && pstate != NULL &&
+        pstate->mode == CKPARAM_MODE_SUBCHUNK && pstate->subchunk != NULL) {
+        scratch = nmo_arena_create(engine->host_allocator, 4096u);
+        if (scratch == NULL) {
+            eng_storage_free(engine->host_allocator, members);
+            return NMO_ERR_NOMEM;
+        }
+        nmo_status_t read_st = nmo_parameter_read_struct(
+            pstate, scratch, &existing_members, &existing_count);
+        if (read_st == NMO_ERR_NOMEM) {
+            nmo_arena_destroy(scratch);
+            eng_storage_free(engine->host_allocator, members);
+            return read_st;
+        }
+        if (read_st != NMO_OK || existing_count != attr->field_count) {
+            existing_members = NULL;
+            existing_count = 0u;
+        }
+    }
+
+    for (uint32_t k = 0u; k < attr->field_count; ++k) {
+        nmo_guid_t member_type = CKPGUID_INT;
+        if (attr->field_types != NULL && !nmo_guid_is_null(attr->field_types[k])) {
+            member_type = attr->field_types[k];
+        } else if (existing_members != NULL && !nmo_guid_is_null(existing_members[k].type_guid)) {
+            member_type = existing_members[k].type_guid;
+        }
+        members[k] = (nmo_parameter_struct_member_t){
+            .type_guid = member_type,
+            .mode = CKPARAM_MODE_BUFFER,
+            .buffer_data = &attr->fields[k],
+            .buffer_size = sizeof(attr->fields[k]),
+        };
+    }
+    if (scratch != NULL) {
+        nmo_arena_destroy(scratch);
+    }
+
     nmo_status_t st = NMO_OK;
     if (pstate == NULL) {
         void *raw_state = NULL;

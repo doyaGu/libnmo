@@ -1005,14 +1005,30 @@ static nmo_status_t export_stage_capture(const nmo_engine_t *engine, void *user)
             if (status != NMO_OK) {
                 goto cleanup;
             }
+            if (cand->class_id != NMO_CID_LEVEL) {
+                status = eng_export_project_scene_object(
+                    &scene_ctx, cand->engine_id, cand->class_id, cand->module_index,
+                    exported_states[i]);
+                if (status != NMO_OK) {
+                    goto cleanup;
+                }
+            }
+            if (!keep_runtime_flags) {
+                sanitize_exported_object_state(cand->class_id, exported_states[i]);
+            }
+        }
+        /* Project CKLevel after CKScene so embedded level_scene mirrors the already
+           projected exported CKScene state without duplicating synthetic objects. */
+        for (size_t i = 0u; i < count; ++i) {
+            if (exported_states[i] == NULL || candidates[i].class_id != NMO_CID_LEVEL) {
+                continue;
+            }
+            const export_candidate_t *cand = &candidates[i];
             status = eng_export_project_scene_object(
                 &scene_ctx, cand->engine_id, cand->class_id, cand->module_index,
                 exported_states[i]);
             if (status != NMO_OK) {
                 goto cleanup;
-            }
-            if (!keep_runtime_flags) {
-                sanitize_exported_object_state(cand->class_id, exported_states[i]);
             }
         }
         session->extra_unremappable_raw_chunks =
@@ -1262,6 +1278,26 @@ nmo_object_id_t nmo_engine_save_map_object_id(
     return mapped > 0 ? (nmo_object_id_t)mapped : NMO_OBJECT_ID_NONE;
 }
 
+nmo_status_t nmo_engine_save_begin_manager_chunk(
+    nmo_engine_t *engine,
+    nmo_arena_t *arena,
+    nmo_chunk_t **out_chunk)
+{
+    if (out_chunk != NULL) {
+        *out_chunk = NULL;
+    }
+    if (engine == NULL || arena == NULL || out_chunk == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    if (!eng_engine_on_owner_thread(engine) || !engine->in_save_data ||
+        engine->active_save_export == NULL ||
+        engine->active_save_export->builder == NULL) {
+        return NMO_ERR_INVALID_STATE;
+    }
+    return nmo_document_builder_begin_manager_chunk(
+        engine->active_save_export->builder, arena, out_chunk);
+}
+
 nmo_status_t nmo_engine_save_emit_manager_chunk(
     nmo_engine_t *engine,
     nmo_guid_t guid,
@@ -1283,11 +1319,14 @@ nmo_status_t nmo_engine_save_emit_manager_chunk(
 
     export_session_t *session = engine->active_save_export;
     if (!remap_engine_ids) {
+        const uint32_t out_flags = (chunk->chunk_options & NMO_CHUNK_OPTION_FILE) != 0u
+            ? (manager_flags & ~(uint32_t)NMO_MANAGER_DATA_FLAG_ORIGINAL_NO_FILE)
+            : manager_flags;
         return nmo_document_builder_add_manager_chunk(
             session->builder,
             guid,
             chunk,
-            manager_flags,
+            out_flags,
             NMO_DOCUMENT_BUILD_MANAGER_REPLACE,
             NMO_DOCUMENT_BUILD_CHUNK_SELF_CONTAINED,
             NULL);
@@ -1302,9 +1341,7 @@ nmo_status_t nmo_engine_save_emit_manager_chunk(
         nmo_arena_destroy(tmp);
         return NMO_ERR_NOMEM;
     }
-    if (prepared->ids.count > 0u) {
-        prepared->chunk_options |= NMO_CHUNK_OPTION_FILE;
-    }
+    prepared->chunk_options |= NMO_CHUNK_OPTION_FILE;
 
     const nmo_document_build_chunk_remap_t remap = {
         .file_index_remap = session->engine_to_export_file_index_remap,

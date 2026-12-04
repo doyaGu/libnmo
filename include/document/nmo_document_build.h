@@ -184,15 +184,17 @@ NMO_API nmo_status_t nmo_document_builder_add_manager_chunk(
     const nmo_document_build_chunk_remap_t *chunk_remap);
 
 /**
- * @brief Serialize a manager schema state struct into a chunk and attach it to @p builder.
+ * @brief Serialize a manager schema state struct into a file-mode chunk and attach it.
  *
  * Looks up the manager's registered type descriptor for @p guid, serializes @p manager_state
- * into a fresh chunk in the target document's arena, and attaches it under @p policy.
+ * into a fresh file-mode chunk in the target document's arena (mapping document object IDs
+ * added so far to 0-based file indices and NULL references to @c 0xFFFFFFFF), and attaches
+ * it under @p policy. Any referenced objects should be added to @p builder before calling.
  *
  * @param builder       Builder instance.
  * @param guid          Target manager GUID (e.g. @c NMO_MANAGER_GUID_ATTRIBUTE).
  * @param manager_state Non-NULL schema state struct matching @p guid.
- * @param manager_flags Source manager flags (DISPATCHED bit is cleared).
+ * @param manager_flags Source manager flags (DISPATCHED and ORIGINAL_NO_FILE bits are cleared).
  * @param policy        Replace vs keep-existing policy on duplicate @p guid.
  * @return NMO_OK on success, or an error code on invalid args, missing schema, or serialize error.
  */
@@ -202,6 +204,26 @@ NMO_API nmo_status_t nmo_document_builder_add_manager_state(
     const void *manager_state,
     uint32_t manager_flags,
     nmo_document_build_manager_policy_t policy);
+
+/**
+ * @brief Create a write-started file-mode chunk for custom manager serialization.
+ *
+ * Allocates a chunk and its file-index mapping context in @p arena using the objects
+ * currently registered in @p builder. Writing document object IDs via
+ * @c nmo_chunk_write_object_id() encodes exported IDs as 0-based file indices and
+ * @c NMO_OBJECT_ID_NONE as @c 0xFFFFFFFF, matching Virtools @c CreateCKStateChunk(0, SavedFile).
+ * Close the chunk and attach it with @c nmo_document_builder_add_manager_chunk() in
+ * @c NMO_DOCUMENT_BUILD_CHUNK_SELF_CONTAINED mode.
+ *
+ * @param builder   Builder instance.
+ * @param arena     Caller-owned arena for the chunk and its transient file context.
+ * @param out_chunk Output receiving the write-started file-mode chunk.
+ * @return NMO_OK on success, or an error code on invalid args/state or allocation failure.
+ */
+NMO_API nmo_status_t nmo_document_builder_begin_manager_chunk(
+    nmo_document_builder_t *builder,
+    nmo_arena_t *arena,
+    nmo_chunk_t **out_chunk);
 
 /**
  * @brief Create an object with default-initialized schema state if its class has one.

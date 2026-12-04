@@ -13,6 +13,7 @@
 
 typedef struct nmo_id_remap nmo_id_remap_t;
 typedef struct nmo_parameter_state nmo_parameter_state_t;
+typedef struct nmo_dataarray_state nmo_dataarray_state_t;
 
 #define ENG_EXPORT_BEHAVIOR_SERIALIZED_RUNTIME_FLAGS                                      \
     ((uint32_t)(CKBEHAVIOR_ACTIVE | CKBEHAVIOR_EXECUTEDLASTFRAME |                        \
@@ -125,6 +126,14 @@ void eng_export_project_uncached_manager_param(
     const nmo_engine_t *engine,
     nmo_object_id_t engine_id,
     nmo_parameter_state_t *pstate);
+
+nmo_status_t eng_export_populate_dataarray(
+    const nmo_engine_t *engine,
+    const eng_array_t *arr,
+    nmo_arena_t *arena,
+    bool embed_param_chunks,
+    nmo_dataarray_state_t *dst,
+    const eng_export_context_t *ctx);
 
 /**
  * @brief Project kernel runtime sidecars and live parameter values onto @p exported_state.

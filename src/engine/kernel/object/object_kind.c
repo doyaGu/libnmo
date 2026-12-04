@@ -321,6 +321,39 @@ bool eng_object_kinds_local_box(nmo_engine_t *engine, nmo_object_id_t id, nmo_ve
     return false;
 }
 
+static const uint64_t *read_only_class_kinds(
+    const nmo_engine_t *engine,
+    nmo_class_id_t class_id,
+    uint32_t *out_words)
+{
+    *out_words = 0u;
+    if (class_id < engine->object_kind_class_cap &&
+        engine->object_kind_cached != NULL &&
+        engine->object_kind_cached[class_id] != 0u &&
+        engine->object_kind_bits != NULL &&
+        engine->object_kind_words > 0u) {
+        *out_words = engine->object_kind_words;
+        return engine->object_kind_bits + (size_t)class_id * engine->object_kind_words;
+    }
+    return NULL;
+}
+
+static bool read_only_kind_matches(
+    const nmo_engine_t *engine,
+    nmo_class_id_t class_id,
+    const eng_object_kind_t *kind,
+    size_t index,
+    const uint64_t *bits,
+    uint32_t words)
+{
+    if (bits != NULL) {
+        uint32_t w = (uint32_t)(index / 64u);
+        return w < words && ((bits[w] >> (index % 64u)) & 1ull) != 0ull;
+    }
+    return class_id == kind->class_id ||
+           nmo_type_registry_is_class_derived_from(engine->types, class_id, kind->class_id);
+}
+
 nmo_status_t eng_object_kinds_export(const nmo_engine_t *engine, nmo_object_id_t id,
                                      nmo_class_id_t class_id, void *exported_state,
                                      const eng_export_context_t *ctx)
@@ -328,31 +361,13 @@ nmo_status_t eng_object_kinds_export(const nmo_engine_t *engine, nmo_object_id_t
     if (engine == NULL || class_id == 0u || exported_state == NULL || ctx == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    const uint64_t *bits = NULL;
     uint32_t words = 0u;
-    if (class_id < engine->object_kind_class_cap &&
-        engine->object_kind_cached != NULL &&
-        engine->object_kind_cached[class_id] != 0u &&
-        engine->object_kind_bits != NULL &&
-        engine->object_kind_words > 0u) {
-        bits = engine->object_kind_bits + (size_t)class_id * engine->object_kind_words;
-        words = engine->object_kind_words;
-    }
+    const uint64_t *bits = read_only_class_kinds(engine, class_id, &words);
     for (size_t i = 0; i < engine->object_kinds.count; i++) {
         const eng_object_kind_t *kind =
             NMO_ARRAY_DATA(const eng_object_kind_t *, &engine->object_kinds)[i];
-        if (kind->export_state == NULL) {
-            continue;
-        }
-        bool matches;
-        if (bits != NULL) {
-            uint32_t w = (uint32_t)(i / 64u);
-            matches = w < words && ((bits[w] >> (i % 64u)) & 1ull) != 0ull;
-        } else {
-            matches = (class_id == kind->class_id) ||
-                nmo_type_registry_is_class_derived_from(engine->types, class_id, kind->class_id);
-        }
-        if (!matches) {
+        if (kind->export_state == NULL ||
+            !read_only_kind_matches(engine, class_id, kind, i, bits, words)) {
             continue;
         }
         nmo_status_t status = kind->export_state(engine, id, class_id, exported_state, ctx);
@@ -370,31 +385,13 @@ void eng_object_kinds_export_dependencies(const nmo_engine_t *engine, nmo_object
     if (engine == NULL || class_id == 0u || deps == NULL) {
         return;
     }
-    const uint64_t *bits = NULL;
     uint32_t words = 0u;
-    if (class_id < engine->object_kind_class_cap &&
-        engine->object_kind_cached != NULL &&
-        engine->object_kind_cached[class_id] != 0u &&
-        engine->object_kind_bits != NULL &&
-        engine->object_kind_words > 0u) {
-        bits = engine->object_kind_bits + (size_t)class_id * engine->object_kind_words;
-        words = engine->object_kind_words;
-    }
+    const uint64_t *bits = read_only_class_kinds(engine, class_id, &words);
     for (size_t i = 0; i < engine->object_kinds.count; i++) {
         const eng_object_kind_t *kind =
             NMO_ARRAY_DATA(const eng_object_kind_t *, &engine->object_kinds)[i];
-        if (kind->export_dependencies == NULL) {
-            continue;
-        }
-        bool matches;
-        if (bits != NULL) {
-            uint32_t w = (uint32_t)(i / 64u);
-            matches = w < words && ((bits[w] >> (i % 64u)) & 1ull) != 0ull;
-        } else {
-            matches = (class_id == kind->class_id) ||
-                nmo_type_registry_is_class_derived_from(engine->types, class_id, kind->class_id);
-        }
-        if (matches) {
+        if (kind->export_dependencies != NULL &&
+            read_only_kind_matches(engine, class_id, kind, i, bits, words)) {
             kind->export_dependencies(engine, id, class_id, deps);
         }
     }

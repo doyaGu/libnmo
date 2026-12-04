@@ -409,7 +409,8 @@ static nmo_status_t try_parse_source_interface_chunk(
         st = NMO_ERR_INVALID_FORMAT;
     }
 
-    if (st != NMO_OK && !dst->interface_ids_are_runtime && src_file_ctx != NULL) {
+    if (st != NMO_OK && st != NMO_ERR_NOMEM &&
+        !dst->interface_ids_are_runtime && src_file_ctx != NULL) {
         nmo_chunk_set_file_context(chunk, NULL);
         chunk->chunk_options = saved_opts;
         nmo_arena_reset(scratch);
@@ -424,6 +425,9 @@ static nmo_status_t try_parse_source_interface_chunk(
 
     nmo_chunk_set_file_context(chunk, NULL);
     chunk->chunk_options = saved_opts;
+    if (st == NMO_ERR_NOMEM) {
+        return st;
+    }
     if (st != NMO_OK) {
         return NMO_OK;
     }

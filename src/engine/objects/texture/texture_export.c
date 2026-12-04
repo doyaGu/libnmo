@@ -167,7 +167,9 @@ static nmo_status_t export_bitmap_slots(
                     uint8_t *rgba = eng_decode_embedded_slot(src_slots, s, scratch, &w, &h, &ch);
                     if (rgba == NULL && src_texture != NULL) {
                         nmo_texture_image_t decoded;
-                        if (nmo_texture_decode_slot(src_texture, s, scratch, &decoded, NULL) == NMO_OK &&
+                        nmo_status_t dec_st = nmo_texture_decode_slot(
+                            src_texture, s, scratch, &decoded, NULL);
+                        if (dec_st == NMO_OK &&
                             decoded.rgba != NULL && decoded.width > 0 && decoded.height > 0) {
                             rgba = decoded.rgba;
                             w = decoded.width;

@@ -44,12 +44,14 @@
 #include "object/builtin/nmo_mesh_schemas.h"
 #include "object/builtin/nmo_messagemanager_schemas.h"
 #include "object/builtin/nmo_parameterlocal_schemas.h"
+#include "object/builtin/nmo_parameterout_schemas.h"
 #include "object/builtin/nmo_scene_schemas.h"
 #include "object/builtin/nmo_sprite3d_schemas.h"
 #include "object/nmo_class_ids.h"
 #include "object/nmo_manager_guids.h"
 #include "object/nmo_object_enum_defs.h"
 #include "object/nmo_statesave_ids.h"
+#include "type/nmo_object_guids.h"
 #include "type/nmo_param_guids.h"
 #include "type/nmo_type_guids.h"
 
@@ -1233,6 +1235,200 @@ TEST(engine_export_scene, export_scene_is_strictly_readonly_checkpoint_identical
 }
 #endif
 
+#define CUSTOM_FILE_MGR_GUID NMO_GUID(0x7c44a202u, 0x11bb22ccu)
+#define CUSTOM_FILE_MGR_ID 0x7c44a202u
+
+typedef struct custom_file_mgr_state {
+    nmo_object_id_t first_engine_id;
+    nmo_object_id_t target_engine_id;
+    nmo_object_id_t dead_engine_id;
+    nmo_status_t begin_status;
+    nmo_status_t emit_status;
+} custom_file_mgr_state_t;
+
+static void custom_file_mgr_save_hook(nmo_engine_t *engine, void *raw_state)
+{
+    custom_file_mgr_state_t *st = (custom_file_mgr_state_t *)raw_state;
+    nmo_arena_t *arena = nmo_arena_create(nmo_engine_host_allocator(engine), 4096u);
+    if (arena == NULL) {
+        st->begin_status = NMO_ERR_NOMEM;
+        return;
+    }
+    nmo_chunk_t *chunk = NULL;
+    st->begin_status = nmo_engine_save_begin_manager_chunk(engine, arena, &chunk);
+    if (st->begin_status == NMO_OK && chunk != NULL) {
+        if (nmo_chunk_write_identifier(chunk, CUSTOM_FILE_MGR_ID) == NMO_OK &&
+            nmo_chunk_write_object_id(
+                chunk, nmo_engine_save_map_object_id(engine, st->first_engine_id)) == NMO_OK &&
+            nmo_chunk_write_object_id(chunk, NMO_OBJECT_ID_NONE) == NMO_OK &&
+            nmo_chunk_write_object_id(
+                chunk, nmo_engine_save_map_object_id(engine, st->target_engine_id)) == NMO_OK &&
+            nmo_chunk_write_object_id(
+                chunk, nmo_engine_save_map_object_id(engine, st->dead_engine_id)) == NMO_OK) {
+            nmo_chunk_close(chunk);
+            st->emit_status = nmo_engine_save_emit_manager_chunk(
+                engine, CUSTOM_FILE_MGR_GUID, chunk, 0u, false);
+        } else {
+            st->emit_status = NMO_ERR_NOMEM;
+        }
+    }
+    nmo_arena_destroy(arena);
+}
+
+static void assert_file_mgr_ids(
+    nmo_document_t *doc,
+    nmo_arena_t *scratch,
+    nmo_object_id_t expected_target)
+{
+    const nmo_file_state_t *fs = nmo_document_get_file_state(doc);
+    ASSERT_NOT_NULL(fs);
+    bool found = false;
+    for (uint32_t i = 0u; i < fs->manager_data_count; ++i) {
+        if (!nmo_guid_equals(fs->manager_data[i].guid, CUSTOM_FILE_MGR_GUID)) {
+            continue;
+        }
+        nmo_chunk_t *c = nmo_chunk_clone(fs->manager_data[i].chunk, scratch);
+        ASSERT_NOT_NULL(c);
+        ASSERT_EQ(NMO_OK, nmo_chunk_start_read(c));
+        ASSERT_EQ(NMO_OK, nmo_chunk_seek_identifier(c, CUSTOM_FILE_MGR_ID));
+        nmo_object_id_t got0 = 99u, got_null = 99u, got_tgt = 99u, got_dead = 99u;
+        ASSERT_EQ(NMO_OK, nmo_chunk_read_object_id(c, &got0));
+        ASSERT_EQ(NMO_OK, nmo_chunk_read_object_id(c, &got_null));
+        ASSERT_EQ(NMO_OK, nmo_chunk_read_object_id(c, &got_tgt));
+        ASSERT_EQ(NMO_OK, nmo_chunk_read_object_id(c, &got_dead));
+        ASSERT_EQ(1u, got0);
+        ASSERT_EQ(NMO_OBJECT_ID_NONE, got_null);
+        ASSERT_EQ(expected_target, got_tgt);
+        ASSERT_EQ(NMO_OBJECT_ID_NONE, got_dead);
+        found = true;
+    }
+    ASSERT_TRUE(found);
+}
+
+TEST(engine_export_scene, review_regressions_begin_mgr_chunk_level_scene_dedup_and_objarray_ic)
+{
+    static const nmo_engine_manager_desc_t mgr_desc = {
+        .name = "CustomFileMgr",
+        .guid = CUSTOM_FILE_MGR_GUID,
+        .state_size = sizeof(custom_file_mgr_state_t),
+        .save_data = custom_file_mgr_save_hook,
+    };
+
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_arena_t *doc_arena = nmo_document_internal_arena(f.document);
+
+    nmo_object_id_t spacer = fixture_create(&f, NMO_CID_3DENTITY, "RegSpacer");
+    nmo_object_id_t target = fixture_create(&f, NMO_CID_3DENTITY, "RegTarget");
+    nmo_object_id_t mat = fixture_create(&f, NMO_CID_MATERIAL, "DedupTexGenMat");
+    nmo_object_id_t arr = fixture_create(&f, NMO_CID_DATAARRAY, "ObjArrIC");
+    nmo_object_id_t level_scene = fixture_create(&f, NMO_CID_SCENE, "LevelScene");
+
+    /* Give RegTarget a distinct file_id != runtime id to exercise CKPGUID_OBJECTARRAY IC load. */
+    nmo_object_t *target_obj = nmo_object_repository_find_by_id(f.repo, target);
+    ASSERT_NOT_NULL(target_obj);
+    target_obj->file_id = 42u;
+
+    /* Build a non-file DataArray IC whose CKPGUID_OBJECTARRAY parameter cell stores file_id 42. */
+    nmo_dataarray_state_t arr_ic = {0};
+    ASSERT_EQ(NMO_OK, nmo_dataarray_vtable.create(&arr_ic, NULL, NULL));
+    arr_ic.column_count = 1u;
+    arr_ic.row_count = 1u;
+    arr_ic.column_formats = (nmo_dataarray_column_format_t *)nmo_arena_alloc(
+        doc_arena, sizeof(*arr_ic.column_formats), _Alignof(nmo_dataarray_column_format_t));
+    arr_ic.column_formats[0] = (nmo_dataarray_column_format_t){
+        .name = "Objs", .type = CKARRAYTYPE_PARAMETER, .parameter_type_guid = CKPGUID_OBJECTARRAY,
+    };
+    arr_ic.rows = (nmo_dataarray_row_t *)nmo_arena_alloc(
+        doc_arena, sizeof(*arr_ic.rows), _Alignof(nmo_dataarray_row_t));
+    arr_ic.rows[0].column_count = 1u;
+    arr_ic.rows[0].cells = (nmo_dataarray_cell_t *)nmo_arena_alloc(
+        doc_arena, sizeof(nmo_dataarray_cell_t), _Alignof(nmo_dataarray_cell_t));
+    memset(arr_ic.rows[0].cells, 0, sizeof(nmo_dataarray_cell_t));
+
+    nmo_parameterout_state_t cell_p = {0};
+    ASSERT_EQ(NMO_OK, nmo_parameterout_vtable.create(&cell_p, NULL, NULL));
+    const nmo_object_id_t file_ids[1] = {42u};
+    ASSERT_EQ(NMO_OK, nmo_parameter_set_object_array(&cell_p.base, doc_arena, file_ids, 1u));
+    nmo_chunk_t *cell_chunk = NULL;
+    make_nonfile_ic(&f, NMO_CID_PARAMETEROUT, &cell_p, &nmo_parameterout_vtable, &cell_chunk);
+    nmo_parameterout_vtable.destroy(&cell_p, NULL, NULL);
+    arr_ic.rows[0].cells[0].parameter.chunk = cell_chunk;
+
+    nmo_chunk_t *arr_ic_chunk = NULL;
+    make_nonfile_ic(&f, NMO_CID_DATAARRAY, &arr_ic, &nmo_dataarray_vtable, &arr_ic_chunk);
+    nmo_dataarray_vtable.destroy(&arr_ic, NULL, NULL);
+
+    const nmo_object_id_t members[] = {spacer, target, mat, arr};
+    nmo_chunk_t *const ics[] = {NULL, NULL, NULL, arr_ic_chunk};
+    install_level_with_scenes(&f, level_scene, members, ics, NULL, 4u, NULL, 0u, NULL);
+
+    fixture_commit(&f, NULL);
+
+    void *mgr_raw = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_register_manager(f.engine, &mgr_desc, NULL, &mgr_raw));
+    custom_file_mgr_state_t *mst = (custom_file_mgr_state_t *)mgr_raw;
+    mst->first_engine_id = f.owner_id;
+    mst->target_engine_id = target;
+    mst->dead_engine_id = spacer;
+
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
+
+    /* Outside SAVE_DATA, nmo_engine_save_begin_manager_chunk returns NMO_ERR_INVALID_STATE. */
+    nmo_arena_t *scratch = nmo_arena_create(NULL, 8192u);
+    nmo_chunk_t *bad_begin = NULL;
+    ASSERT_EQ(NMO_ERR_INVALID_STATE,
+              nmo_engine_save_begin_manager_chunk(f.engine, scratch, &bad_begin));
+
+    /* Spec #6: Restore DataArray IC and verify CKPGUID_OBJECTARRAY resolves file_id 42. */
+    nmo_engine_restore_initial_condition(f.engine, arr);
+    const eng_array_t *live_arr = (const eng_array_t *)nmo_world_get(
+        f.engine->world, arr, f.engine->array_cid);
+    ASSERT_NOT_NULL(live_arr);
+    ASSERT_EQ(1u, live_arr->row_count);
+    ASSERT_EQ(sizeof(nmo_object_id_t), live_arr->cells[0].size);
+    nmo_object_id_t loaded_ref = 0u;
+    memcpy(&loaded_ref, live_arr->cells[0].data, sizeof(loaded_ref));
+    ASSERT_EQ(target, loaded_ref);
+
+    /* Spec #5: Capture live texgen IC on DedupTexGenMat, then clear live texgen. */
+    ASSERT_TRUE(nmo_engine_material_set_texgen(f.engine, mat, 1, 0u));
+    nmo_engine_save_initial_condition(f.engine, mat);
+    ASSERT_TRUE(nmo_engine_material_set_texgen(f.engine, mat, 0, 0u));
+
+    /* Delete spacer so target ID shifts before export. */
+    nmo_engine_destroy_object(f.engine, spacer);
+
+    nmo_document_t *mem_doc = NULL, *file_doc = NULL;
+    export_save_and_reload(
+        f.engine, f.ctx, NULL, "test_engine_export_scene_review_regs.nmo",
+        &mem_doc, &file_doc, NULL);
+    ASSERT_EQ(NMO_OK, mst->begin_status);
+    ASSERT_EQ(NMO_OK, mst->emit_status);
+
+    nmo_object_t *r_target = find_obj(file_doc, "RegTarget", NMO_CID_3DENTITY);
+    ASSERT_NOT_NULL(r_target);
+    assert_file_mgr_ids(mem_doc, scratch, r_target->id);
+    assert_file_mgr_ids(file_doc, scratch, r_target->id);
+
+    /* Spec #5: Exactly one synthetic CKParameterLocal for DedupTexGenMat IC (not duplicated). */
+    size_t local_param_count = 0u;
+    nmo_object_repository_t *rrepo = nmo_document_internal_repository(file_doc);
+    for (size_t i = 0u; i < nmo_object_repository_get_count(rrepo); ++i) {
+        nmo_object_t *obj = nmo_object_repository_get_by_index(rrepo, i);
+        if (obj != NULL && obj->class_id == NMO_CID_PARAMETERLOCAL &&
+            obj->name != NULL && strcmp(obj->name, "TexGen Type") == 0) {
+            local_param_count++;
+        }
+    }
+    ASSERT_EQ(1u, local_param_count);
+
+    nmo_arena_destroy(scratch);
+    nmo_document_release(file_doc);
+    nmo_document_release(mem_doc);
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_export_scene,
                   live_scene_level_membership_flags_env_and_multi_scene_roundtrip);
@@ -1245,4 +1441,6 @@ TEST_MAIN_BEGIN()
 #ifdef NMO_HAS_CHECKPOINTS
     REGISTER_TEST(engine_export_scene, export_scene_is_strictly_readonly_checkpoint_identical);
 #endif
+    REGISTER_TEST(engine_export_scene,
+                  review_regressions_begin_mgr_chunk_level_scene_dedup_and_objarray_ic);
 TEST_MAIN_END()

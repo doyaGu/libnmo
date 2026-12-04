@@ -512,8 +512,24 @@ static nmo_status_t material_export_state(
     if (tg == NULL) {
         return NMO_OK;
     }
+    nmo_material_state_t *dst = (nmo_material_state_t *)exported_state;
+    if (tg->texgen != 0) {
+        const nmo_material_state_t *live = (const nmo_material_state_t *)
+            nmo_world_get(engine->world, id, NMO_CID_MATERIAL);
+        if (live != NULL && live->has_effect_param &&
+            (live->effect == VXEFFECT_TEXGEN || live->effect == VXEFFECT_TEXGENREF)) {
+            const nmo_object_id_t live_param = nmo_ref_runtime_id(&live->effect_parameter);
+            if (live_param != NMO_OBJECT_ID_NONE &&
+                nmo_world_has(engine->world, live_param) &&
+                ctx->map_id(ctx->user, live_param) == NMO_OBJECT_ID_NONE) {
+                dst->has_effect_param = 0u;
+                dst->effect_parameter = nmo_ref_from_raw(NMO_OBJECT_ID_NONE);
+                return NMO_OK;
+            }
+        }
+    }
     return project_material_texgen_effect(
-        tg->texgen, tg->referential, true, (nmo_material_state_t *)exported_state, ctx);
+        tg->texgen, tg->referential, true, dst, ctx);
 }
 
 static nmo_status_t material_export_ic(

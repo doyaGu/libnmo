@@ -179,7 +179,7 @@ static nmo_status_t ensure_level_source_ics(eng_export_scene_ctx_t *sctx)
     }
     if (st != NMO_OK) {
         nmo_scene_vtable.destroy(&decoded, NULL, &dctx);
-        return NMO_OK;
+        return st == NMO_ERR_NOMEM ? st : NMO_OK;
     }
 
     const eng_saved_refs_t refs = (read_chunk->chunk_options & NMO_CHUNK_OPTION_FILE) == 0u
@@ -448,137 +448,8 @@ static nmo_status_t populate_dataarray_ic(
     nmo_dataarray_state_t *dst,
     nmo_arena_t *scratch)
 {
-    const nmo_engine_t *engine = sctx->engine;
-    dst->order = arr->sorted ? 1 : 0;
-    dst->column_index = (uint32_t)(arr->sort_column >= 0 ? arr->sort_column : 0);
-    dst->key_column = arr->key_column;
-    dst->column_count = arr->column_count;
-    dst->row_count = arr->row_count;
-    dst->column_formats = NULL;
-    dst->rows = NULL;
-
-    if (arr->column_count > 0u) {
-        size_t col_bytes = 0u;
-        if (!nmo_safe_mul_size(arr->column_count, sizeof(*dst->column_formats), &col_bytes)) {
-            return NMO_ERR_LIMIT_EXCEEDED;
-        }
-        dst->column_formats = (nmo_dataarray_column_format_t *)nmo_arena_alloc(
-            scratch, col_bytes, _Alignof(nmo_dataarray_column_format_t));
-        if (dst->column_formats == NULL) {
-            return NMO_ERR_NOMEM;
-        }
-        memset(dst->column_formats, 0, col_bytes);
-        for (uint32_t c = 0u; c < arr->column_count; ++c) {
-            const eng_column_t *sc = &arr->columns[c];
-            dst->column_formats[c].type = (uint32_t)sc->type;
-            dst->column_formats[c].parameter_type_guid = sc->param_type;
-            if (sc->name != NULL) {
-                dst->column_formats[c].name = nmo_arena_strdup(scratch, sc->name);
-                if (dst->column_formats[c].name == NULL) {
-                    return NMO_ERR_NOMEM;
-                }
-            }
-        }
-    }
-
-    if (arr->row_count > 0u) {
-        size_t row_bytes = 0u;
-        if (!nmo_safe_mul_size(arr->row_count, sizeof(*dst->rows), &row_bytes)) {
-            return NMO_ERR_LIMIT_EXCEEDED;
-        }
-        dst->rows = (nmo_dataarray_row_t *)nmo_arena_alloc(
-            scratch, row_bytes, _Alignof(nmo_dataarray_row_t));
-        if (dst->rows == NULL) {
-            return NMO_ERR_NOMEM;
-        }
-        memset(dst->rows, 0, row_bytes);
-
-        size_t cell_row_bytes = 0u;
-        if (arr->column_count > 0u &&
-            !nmo_safe_mul_size(arr->column_count, sizeof(nmo_dataarray_cell_t), &cell_row_bytes)) {
-            return NMO_ERR_LIMIT_EXCEEDED;
-        }
-        for (uint32_t r = 0u; r < arr->row_count; ++r) {
-            dst->rows[r].column_count = arr->column_count;
-            if (arr->column_count == 0u) {
-                continue;
-            }
-            dst->rows[r].cells = (nmo_dataarray_cell_t *)nmo_arena_alloc(
-                scratch, cell_row_bytes, _Alignof(nmo_dataarray_cell_t));
-            if (dst->rows[r].cells == NULL) {
-                return NMO_ERR_NOMEM;
-            }
-            memset(dst->rows[r].cells, 0, cell_row_bytes);
-
-            for (uint32_t c = 0u; c < arr->column_count; ++c) {
-                const eng_column_t *col = &arr->columns[c];
-                const eng_cell_t *sc = &arr->cells[(size_t)r * arr->column_count + c];
-                nmo_dataarray_cell_t *dc = &dst->rows[r].cells[c];
-                switch (col->type) {
-                case CKARRAYTYPE_INT:
-                    dc->int_value = (int32_t)sc->value;
-                    break;
-                case CKARRAYTYPE_FLOAT:
-                    memcpy(&dc->float_value, &sc->value, sizeof(dc->float_value));
-                    break;
-                case CKARRAYTYPE_STRING:
-                    if (sc->text != NULL) {
-                        dc->string_value = nmo_arena_strdup(scratch, sc->text);
-                        if (dc->string_value == NULL) {
-                            return NMO_ERR_NOMEM;
-                        }
-                    }
-                    break;
-                case CKARRAYTYPE_OBJECT: {
-                    nmo_object_id_t raw = (nmo_object_id_t)sc->value;
-                    nmo_object_id_t mapped =
-                        raw != 0u ? sctx->exp->map_id(sctx->exp->user, raw) : 0u;
-                    dc->object_ref = nmo_ref_from_id(mapped);
-                    break;
-                }
-                case CKARRAYTYPE_PARAMETER: {
-                    nmo_guid_t pguid = !nmo_guid_is_null(sc->param_type)
-                        ? sc->param_type
-                        : col->param_type;
-                    const nmo_type_descriptor_t *tdesc = NULL;
-                    const uint8_t *pdata = sc->data;
-                    uint32_t psize = sc->size;
-                    if (sc->parameter != 0u) {
-                        const eng_param_t *p = eng_live_value_parameter(engine, sc->parameter);
-                        if (p != NULL) {
-                            const eng_value_t *v = eng_param_value(engine, p);
-                            pguid = p->type;
-                            tdesc = p->type_desc;
-                            pdata = v->data;
-                            psize = v->size;
-                        }
-                    }
-                    nmo_parameterout_state_t pout;
-                    memset(&pout, 0, sizeof(pout));
-                    nmo_status_t st = nmo_parameterout_vtable.create(&pout, NULL, NULL);
-                    if (st != NMO_OK) {
-                        return st;
-                    }
-                    st = eng_export_project_param_value(
-                        engine, pguid, tdesc, pdata, psize, false, &pout.base, sctx->exp);
-                    if (st == NMO_OK) {
-                        st = nmo_document_builder_serialize_state_chunk(
-                            sctx->builder, NMO_CID_PARAMETEROUT, &pout,
-                            CK_STATESAVE_PARAMETEROUT_ALL, &dc->parameter.chunk);
-                    }
-                    nmo_parameterout_vtable.destroy(&pout, NULL, NULL);
-                    if (st != NMO_OK) {
-                        return st;
-                    }
-                    break;
-                }
-                default:
-                    return NMO_ERR_INVALID_STATE;
-                }
-            }
-        }
-    }
-    return NMO_OK;
+    return eng_export_populate_dataarray(
+        sctx->engine, arr, scratch, true, dst, sctx->exp);
 }
 
 static nmo_class_id_t select_ic_serialize_class(
@@ -1152,6 +1023,15 @@ static nmo_status_t project_level_state(
         ((dst->level_scene_chunk->chunk_options & NMO_CHUNK_OPTION_FILE) == 0u ||
          dst->level_scene_chunk->data_version < 8u)) {
         dst->level_scene_chunk = NULL;
+    }
+    if (mapped_level_scene != NMO_OBJECT_ID_NONE && sctx->exp->find_exported_state != NULL) {
+        nmo_class_id_t scene_cid = 0u;
+        void *raw_scene = sctx->exp->find_exported_state(
+            sctx->exp->user, mapped_level_scene, &scene_cid);
+        if (raw_scene != NULL && scene_cid == NMO_CID_SCENE) {
+            return nmo_level_scene_set(
+                dst, sctx->exp->arena, (const nmo_scene_state_t *)raw_scene);
+        }
     }
     nmo_scene_state_t level_scene_state;
     memset(&level_scene_state, 0, sizeof(level_scene_state));

@@ -889,6 +889,9 @@ bool eng_cell_load_param_chunk(nmo_engine_t *engine, const eng_module_t *module,
                 }
             } else if (nmo_guid_equals(guid, CKPGUID_2DCURVE)) {
                 ok = eng_curve_value(engine->world_allocator, &pout.base, &data, &size);
+            } else if (nmo_guid_equals(guid, CKPGUID_OBJECTARRAY)) {
+                ok = eng_collection_state_bytes(
+                    engine->world_allocator, module, &pout.base, own_ids, false, &data, &size);
             } else {
                 ok = eng_parameter_state_bytes(
                     engine->world_allocator, module, 0u, &pout.base,

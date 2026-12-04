@@ -506,28 +506,15 @@ static void expand_beobject(export_dep_ctx_t *ctx, nmo_object_id_t id)
                 if (attr->parameter != NMO_OBJECT_ID_NONE) {
                     dep_add_id(ctx, attr->parameter);
                 }
-                if (scan_param_refs && attr->has_value) {
-                    if (attr->fields != NULL && attr->field_count > 0u) {
-                        for (uint32_t f = 0u; f < attr->field_count; ++f) {
-                            const eng_param_t *fp =
-                                eng_live_value_parameter(engine, attr->fields[f]);
-                            if (fp != NULL && !fp->myself) {
-                                const eng_value_t *val = eng_param_value(engine, fp);
-                                if (val != NULL) {
-                                    dep_scan_value_bytes(
-                                        ctx, fp->type, fp->type_desc, val->data, val->size);
-                                }
-                            }
-                        }
-                    } else if (attr->parameter == NMO_OBJECT_ID_NONE ||
-                               !object_is_live(engine, attr->parameter)) {
-                        const eng_param_t *p = eng_attribute_read_parameter(engine, attr);
-                        if (p != NULL && !p->myself) {
-                            const eng_value_t *val = eng_param_value(engine, p);
-                            if (val != NULL) {
-                                dep_scan_value_bytes(
-                                    ctx, p->type, p->type_desc, val->data, val->size);
-                            }
+                if (scan_param_refs && attr->has_value && attr->fields == NULL &&
+                    (attr->parameter == NMO_OBJECT_ID_NONE ||
+                     !object_is_live(engine, attr->parameter))) {
+                    const eng_param_t *p = eng_attribute_read_parameter(engine, attr);
+                    if (p != NULL && !p->myself) {
+                        const eng_value_t *val = eng_param_value(engine, p);
+                        if (val != NULL) {
+                            dep_scan_value_bytes(
+                                ctx, p->type, p->type_desc, val->data, val->size);
                         }
                     }
                 }
@@ -591,9 +578,10 @@ static void expand_level(export_dep_ctx_t *ctx, nmo_object_id_t id)
     }
     const nmo_engine_t *engine = ctx->engine;
     if (engine->has_level_scene && id == engine->level_id) {
-        if (engine->level_scene.id != NMO_OBJECT_ID_NONE) {
+        if (engine->level_scene.id != NMO_OBJECT_ID_NONE &&
+            object_is_exportable(engine, engine->level_scene.id, ctx->include_dynamic)) {
             dep_add_id(ctx, engine->level_scene.id);
-        } else {
+        } else if ((dep_class_mask(ctx, NMO_CID_SCENE) & 1u) != 0u) {
             expand_scene_members(ctx, &engine->level_scene);
         }
         dep_add_id(ctx, eng_current_scene_id(engine));

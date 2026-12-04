@@ -31,6 +31,7 @@ typedef struct eng_attribute {
     /* A structure value's fields set at run time (a manager's SetValue on its
        sub-parameters, which the engine does not make): read in place of them; NULL when none */
     int32_t *fields;
+    nmo_guid_t *field_types; /* Per-field parameter type GUIDs when captured from a struct */
     uint32_t field_count;
 } eng_attribute_t;
 

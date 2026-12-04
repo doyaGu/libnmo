@@ -109,7 +109,8 @@ typedef struct nmo_curve2d_point {
 /** Member entry encoded into a CKStructSaver parameter sub-chunk. */
 typedef struct nmo_parameter_struct_member {
     nmo_guid_t type_guid;
-    nmo_parameter_mode_t mode; /**< Any nmo_parameter_mode_t lane (BUFFER, OBJECT, NONE, MANAGER, SUBCHUNK). */
+    /** Any nmo_parameter_mode_t lane (BUFFER, OBJECT, NONE, MANAGER, SUBCHUNK). */
+    nmo_parameter_mode_t mode;
     const void *buffer_data;
     size_t buffer_size;
     nmo_object_id_t object_id;
