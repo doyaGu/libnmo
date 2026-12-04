@@ -14,6 +14,7 @@
 #include "document/nmo_document_objects.h"
 #include "document/nmo_document_save.h"
 #include "engine/nmo_engine_export.h"
+#include "engine/sdk/nmo_engine_material.h"
 #include "engine/nmo_engine_render.h"
 #include "engine/sdk/nmo_engine_bitmap.h"
 #include "engine/sdk/nmo_engine_curve.h"
@@ -940,6 +941,17 @@ TEST(engine_export_sidecars, polish_texture_growth_mipmaps_readonly_and_material
     ASSERT_TRUE(nmo_engine_material(reloaded, find_doc_obj(file_doc, "OtherTexGenMat")->id, &view));
     ASSERT_EQ(3, view.texgen);
     ASSERT_EQ(0u, view.texgen_referential);
+    /* Reapplying both saved overrides keeps their existing parameters. */
+    ASSERT_TRUE(nmo_engine_material_set_texgen(reloaded,
+        find_doc_obj(file_doc, "OtherTexGenMat")->id, 3, 0));
+    ASSERT_TRUE(nmo_engine_material_set_texgen(reloaded,
+        find_doc_obj(file_doc, "UpdateTexGenMat")->id, 2, find_doc_obj(file_doc, "Owner")->id));
+    nmo_engine_export_options_t snapshot = nmo_engine_export_options_default();
+    snapshot.flags = NMO_ENGINE_EXPORT_NO_SAVE_HOOKS;
+    nmo_document_t *again = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_export_document(reloaded, &snapshot, &again, NULL));
+    ASSERT_EQ(nmo_document_object_count(file_doc), nmo_document_object_count(again));
+    nmo_document_release(again);
     nmo_engine_destroy(reloaded);
 
     nmo_document_release(mem_doc);

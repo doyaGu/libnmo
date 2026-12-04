@@ -1015,6 +1015,12 @@ static nmo_status_t export_stage_capture(const nmo_engine_t *engine, void *user)
             if (status != NMO_OK) {
                 goto cleanup;
             }
+        }
+        /* Material effects can refer to parameters that follow them in the file.
+           Compare against their final projected values regardless of candidate order. */
+        for (size_t i = 0; i < count; ++i) {
+            if (exported_states[i] == NULL) continue;
+            const export_candidate_t *cand = &candidates[i];
             status = eng_object_kinds_export(
                 engine, cand->engine_id, cand->class_id, exported_states[i], &exp_ctx);
             if (status != NMO_OK) {

@@ -414,6 +414,43 @@ static void material_remap_dependencies(nmo_engine_t *engine, nmo_object_id_t or
     eng_material_set_texgen(engine, copy, generation, referential);
 }
 
+static nmo_status_t match_texgen_parameter(
+    const nmo_material_state_t *material, uint32_t texgen, bool with_ref,
+    nmo_object_id_t mapped_ref, const eng_export_context_t *ctx, bool *matches)
+{
+    *matches = false;
+    if (!material->has_effect_param || ctx->find_exported_state == NULL) return NMO_OK;
+    nmo_class_id_t class_id;
+    void *raw = ctx->find_exported_state(
+        ctx->user, nmo_ref_runtime_id(&material->effect_parameter), &class_id);
+    const nmo_parameter_state_t *param = nmo_parameter_state_from_raw(class_id, raw);
+    if (param == NULL || !param->has_state ||
+        (class_id == NMO_CID_PARAMETERLOCAL && ((nmo_parameterlocal_state_t *)raw)->is_myself)) {
+        return NMO_OK;
+    }
+    if (!with_ref) {
+        *matches = nmo_guid_equals(param->type_guid, CKPGUID_TEXGENEFFECT) &&
+            param->mode == CKPARAM_MODE_BUFFER && param->buffer_data.count == sizeof(texgen) &&
+            memcmp(param->buffer_data.data, &texgen, sizeof(texgen)) == 0;
+        return NMO_OK;
+    }
+    if (!nmo_guid_equals(param->type_guid, CKPGUID_TEXGENREFEFFECT) ||
+        param->mode != CKPARAM_MODE_SUBCHUNK) return NMO_OK;
+    nmo_arena_t *scratch = nmo_arena_create(NULL, 4096u);
+    if (scratch == NULL) return NMO_ERR_NOMEM;
+    nmo_parameter_struct_member_t *members;
+    size_t count;
+    nmo_status_t st = nmo_parameter_read_struct(param, scratch, &members, &count);
+    *matches = st == NMO_OK && count == 2u &&
+        nmo_guid_equals(members[0].type_guid, CKPGUID_TEXGENEFFECT) &&
+        members[0].mode == CKPARAM_MODE_BUFFER && members[0].buffer_size == sizeof(texgen) &&
+        memcmp(members[0].buffer_data, &texgen, sizeof(texgen)) == 0 &&
+        nmo_guid_equals(members[1].type_guid, CKPGUID_3DENTITY) &&
+        members[1].mode == CKPARAM_MODE_OBJECT && members[1].object_id == mapped_ref;
+    nmo_arena_destroy(scratch);
+    return st == NMO_ERR_NOMEM ? st : NMO_OK;
+}
+
 static nmo_status_t project_material_texgen_effect(
     int32_t texgen,
     nmo_object_id_t referential,
@@ -432,6 +469,14 @@ static nmo_status_t project_material_texgen_effect(
 
     const uint32_t texgen_val = (uint32_t)texgen;
     const bool with_ref = referential != 0u;
+    const nmo_object_id_t mapped_ref = with_ref ? ctx->map_id(ctx->user, referential) : 0u;
+    bool matches;
+    NMO_RETURN_IF_ERROR(match_texgen_parameter(dst, texgen_val, with_ref, mapped_ref, ctx, &matches));
+    if (matches) {
+        dst->effect = with_ref ? VXEFFECT_TEXGENREF : VXEFFECT_TEXGEN;
+        dst->has_effect = 1u;
+        return NMO_OK;
+    }
     /* The override belongs to the material. Its original parameter is an
        independently addressable object, including when a graph also uses it. */
     nmo_object_id_t param_id = NMO_OBJECT_ID_NONE;
@@ -456,7 +501,6 @@ static nmo_status_t project_material_texgen_effect(
         memcpy(pstate->buffer_data.data, &texgen_val, sizeof(texgen_val));
         dst->effect = VXEFFECT_TEXGEN;
     } else {
-        const nmo_object_id_t mapped_ref = ctx->map_id(ctx->user, referential);
         const nmo_parameter_struct_member_t members[2] = {
             {
                 .type_guid = CKPGUID_TEXGENEFFECT,
@@ -501,7 +545,7 @@ static nmo_status_t material_export_state(
             nmo_world_get(engine->world, id, NMO_CID_MATERIAL);
         if (live != NULL && live->has_effect_param &&
             (live->effect == VXEFFECT_TEXGEN || live->effect == VXEFFECT_TEXGENREF)) {
-            const nmo_object_id_t live_param = nmo_ref_runtime_id(&live->effect_parameter);
+            const nmo_object_id_t live_param = nmo_world_ref(engine->world, id, &live->effect_parameter);
             if (live_param != NMO_OBJECT_ID_NONE &&
                 nmo_world_has(engine->world, live_param) &&
                 ctx->map_id(ctx->user, live_param) == NMO_OBJECT_ID_NONE) {
