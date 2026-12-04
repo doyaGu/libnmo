@@ -12,6 +12,9 @@
 #include "document/nmo_document_objects.h"
 #include "document/nmo_document_save.h"
 #include "engine/nmo_engine_export.h"
+#include "engine/sdk/nmo_engine_material.h"
+#include "object/builtin/nmo_material_schemas.h"
+#include "object/nmo_object_system.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/builtin/nmo_group_schemas.h"
 #include "object/builtin/nmo_parameter_schemas.h"
@@ -875,7 +878,85 @@ TEST(engine_export, deduplicates_included_files_by_basename_across_modules)
     nmo_context_release(ctx);
 }
 
+static void *reject_world_query_alloc(void *user, size_t size, size_t align)
+{
+    (void)user;
+    (void)size;
+    (void)align;
+    return NULL;
+}
+
+TEST(engine_export, world_query_failure_cannot_publish_partial_document)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    ASSERT_NE(0u, eng_create_runtime_object(f.engine, NMO_CID_3DENTITY, "NewEntity"));
+    nmo_engine_export_options_t options = nmo_engine_export_options_default();
+    options.flags = NMO_ENGINE_EXPORT_NO_SAVE_HOOKS;
+    nmo_allocator_t *previous = f.engine->world->scratch_allocator;
+    nmo_allocator_t failing = *previous;
+    failing.alloc = reject_world_query_alloc;
+    f.engine->world->scratch_allocator = &failing;
+    nmo_document_t *doc = NULL;
+    nmo_status_t status = nmo_engine_export_document(f.engine, &options, &doc, NULL);
+    f.engine->world->scratch_allocator = previous;
+    ASSERT_EQ(NMO_ERR_NOMEM, status);
+    ASSERT_NULL(doc);
+    ASSERT_EQ(NMO_OK, nmo_engine_export_document(f.engine, &options, &doc, NULL));
+    ASSERT_NOT_NULL(nmo_object_repository_find_by_name(nmo_document_internal_repository(doc), "NewEntity"));
+    nmo_document_release(doc);
+    fixture_end(&f);
+}
+
+TEST(engine_export, modeled_material_keeps_source_tail_across_live_edits)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    fixture_create(&f, NMO_CID_MATERIAL, "Coated");
+    const char *path = NMO_TEST_SCRATCH_FILE("engine_fidelity_material.nmo");
+    ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(f.document, path, NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(f.ctx, path, NULL, &f.engine_document));
+    nmo_object_repository_t *repo = nmo_document_internal_repository(f.engine_document);
+    nmo_object_t *material = nmo_object_repository_find_by_name(repo, "Coated");
+    ASSERT_NOT_NULL(material);
+    const uint32_t tail = 0xdecafbad;
+    ASSERT_EQ(NMO_OK, nmo_chunk_array_append(&material->chunk->data, material->chunk->arena,
+                                             sizeof(tail), &tail));
+    ASSERT_EQ(NMO_OK, nmo_object_system_capture_fidelity(
+        repo, nmo_context_get_type_runtime(f.ctx), NULL, NULL));
+    ASSERT_NOT_NULL(material->fidelity_canonical);
+    ASSERT_EQ(NMO_OK, nmo_engine_create(f.engine_document, NULL, &f.engine));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    nmo_engine_material_set_power(f.engine, material->id, 12.5f);
+    nmo_save_options_t strict = nmo_save_options_default();
+    strict.flags |= NMO_SAVE_STRICT_FIDELITY;
+    ASSERT_EQ(NMO_OK, nmo_engine_save_file(f.engine, path, NULL, &strict, NULL));
+
+    /* Moving the material to slot zero makes its opaque tail ambiguous. */
+    nmo_engine_export_options_t subset = nmo_engine_export_options_default();
+    subset.include_ids = &material->id;
+    subset.include_count = 1;
+    ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_engine_save_file(f.engine, path, &subset, &strict, NULL));
+    nmo_document_t *saved = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(f.ctx, path, NULL, &saved));
+    repo = nmo_document_internal_repository(saved);
+    ASSERT_NOT_NULL(nmo_object_repository_find_by_name(repo, "Owner"));
+    nmo_object_t *output = nmo_object_repository_find_by_name(repo, "Coated");
+    ASSERT_NOT_NULL(output);
+    ASSERT_FLOAT_EQ(12.5f, ((nmo_material_state_t *)output->state)->power, 1e-6f);
+    ASSERT_EQ(material->chunk->data.count, output->chunk->data.count);
+    const uint32_t *words = output->chunk->data.data;
+    ASSERT_EQ(tail, words[output->chunk->data.count - 1]);
+    nmo_document_release(saved);
+    remove(path);
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_export, world_query_failure_cannot_publish_partial_document);
+    REGISTER_TEST(engine_export, modeled_material_keeps_source_tail_across_live_edits);
     REGISTER_TEST(engine_export, roundtrip_world_mutations_and_guard_immutability);
     REGISTER_TEST(engine_export, filters_dynamic_objects_by_default_and_includes_on_flag);
     REGISTER_TEST(engine_export, merges_multiple_modules_preserving_deps_and_included_files);

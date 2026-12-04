@@ -380,6 +380,12 @@ TEST(document_build, remaps_trackable_chunks_and_gates_opaque_file_chunks)
     ASSERT_EQ(2u * sizeof(uint32_t), dwords_bytes);
     ASSERT_EQ(0u, words[0]);
     ASSERT_EQ(NMO_OBJECT_ID_INVALID, words[1]);
+    nmo_object_id_t resolved = 0;
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_read(remapped_obj->chunk));
+    ASSERT_EQ(NMO_OK, nmo_chunk_read_object_id(remapped_obj->chunk, &resolved));
+    ASSERT_EQ(remapped_obj->id, resolved);
+    ASSERT_EQ(NMO_OK, nmo_chunk_read_object_id(remapped_obj->chunk, &resolved));
+    ASSERT_EQ(NMO_OBJECT_ID_NONE, resolved);
 
     nmo_document_release(doc);
     nmo_arena_destroy(chunk_arena);

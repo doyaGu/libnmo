@@ -792,6 +792,7 @@ TEST(engine_export_sidecars, polish_texture_growth_mipmaps_readonly_and_material
     nmo_object_id_t bump_prm = fixture_create(&f, NMO_CID_PARAMETERLOCAL, "BumpParam");
     nmo_object_id_t tg_mat = fixture_create(&f, NMO_CID_MATERIAL, "UpdateTexGenMat");
     nmo_object_id_t tg_prm = fixture_create(&f, NMO_CID_PARAMETERLOCAL, "ExistingTexGenParam");
+    nmo_object_id_t tg_peer = fixture_create(&f, NMO_CID_MATERIAL, "OtherTexGenMat");
 
     nmo_arena_t *doc_arena = nmo_document_internal_arena(f.document);
     uint8_t px4[16] = {
@@ -872,6 +873,10 @@ TEST(engine_export_sidecars, polish_texture_growth_mipmaps_readonly_and_material
     tgm_s->effect = 1u;
     tgm_s->has_effect_param = 1u;
     tgm_s->effect_parameter = nmo_ref_from_id(tg_prm);
+    nmo_material_state_t *peer = fixture_state(&f, tg_peer);
+    peer->has_effect = peer->has_effect_param = 1;
+    peer->effect = 1;
+    peer->effect_parameter = nmo_ref_from_id(tg_prm);
 
     fixture_commit(&f, NULL);
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
@@ -892,10 +897,11 @@ TEST(engine_export_sidecars, polish_texture_growth_mipmaps_readonly_and_material
     nmo_engine_image_t sp_img = {0};
     ASSERT_TRUE(nmo_engine_sprite_image(f.engine, shr_sp, &sp_img));
 
-    /* Capture/restore IC on BumpMat; update UpdateTexGenMat in place. */
+    /* Two overrides on one shared source parameter. */
     eng_save_ic(f.engine, bump_mat);
     eng_restore_ic(f.engine, bump_mat);
     ASSERT_TRUE(eng_material_set_texgen(f.engine, tg_mat, 2, f.owner_id));
+    ASSERT_TRUE(eng_material_set_texgen(f.engine, tg_peer, 3, 0));
 
     nmo_document_t *mem_doc = NULL, *file_doc = NULL;
     export_save_and_reload(f.engine, f.ctx, "m2_polish_tex_mat.nmo", &mem_doc, &file_doc);
@@ -921,12 +927,20 @@ TEST(engine_export_sidecars, polish_texture_growth_mipmaps_readonly_and_material
     ASSERT_EQ(5u, r_bm->effect);
     ASSERT_EQ(find_doc_obj(file_doc, "BumpParam")->id, nmo_ref_runtime_id(&r_bm->effect_parameter));
 
-    /* UpdateTexGenMat reused ExistingTexGenParam without duplicating TexGen Params */
-    ASSERT_NULL(find_doc_obj(file_doc, "TexGen Params"));
-    const nmo_material_state_t *r_tg = (const nmo_material_state_t *)find_doc_state(file_doc, "UpdateTexGenMat");
-    ASSERT_EQ(2u, r_tg->effect);
-    ASSERT_EQ(find_doc_obj(file_doc, "ExistingTexGenParam")->id,
-              nmo_ref_runtime_id(&r_tg->effect_parameter));
+    const nmo_parameterlocal_state_t *original = find_doc_state(file_doc, "ExistingTexGenParam");
+    ASSERT_EQ(sizeof(tg_v0), original->base.buffer_data.count);
+    ASSERT_MEM_EQ(&tg_v0, original->base.buffer_data.data, sizeof(tg_v0));
+
+    nmo_engine_t *reloaded = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_create(file_doc, NULL, &reloaded));
+    nmo_engine_material_t view;
+    ASSERT_TRUE(nmo_engine_material(reloaded, find_doc_obj(file_doc, "UpdateTexGenMat")->id, &view));
+    ASSERT_EQ(2, view.texgen);
+    ASSERT_EQ(find_doc_obj(file_doc, "Owner")->id, view.texgen_referential);
+    ASSERT_TRUE(nmo_engine_material(reloaded, find_doc_obj(file_doc, "OtherTexGenMat")->id, &view));
+    ASSERT_EQ(3, view.texgen);
+    ASSERT_EQ(0u, view.texgen_referential);
+    nmo_engine_destroy(reloaded);
 
     nmo_document_release(mem_doc);
     nmo_document_release(file_doc);
@@ -1141,7 +1155,33 @@ TEST(engine_export_sidecars, struct_attribute_preserves_non_int_scalar_member_gu
     fixture_end(&f);
 }
 
+TEST(engine_export_sidecars, raw_slot_rebuild_reports_undecodable_neighbor)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t id = fixture_create(&f, NMO_CID_TEXTURE, "EncodedTexture");
+    nmo_texture_state_t *texture = fixture_state(&f, id);
+    uint8_t encoded[] = {1, 2, 3};
+    nmo_texture_reader_slot_t slots[2] = {{.format_type = 1, .data = encoded, .data_size = sizeof(encoded)}};
+    nmo_texture_apply_bitmap_slots(texture, &(nmo_bitmap_slots_t){
+        .kind = CKTEXTURE_BITMAP_READER, .slot_count = 2, .reader_slots = slots,
+        .reader_width = 2, .reader_height = 2, .reader_bpp = 32,
+    });
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    eng_texture_t *runtime = eng_texture(f.engine, id);
+    ASSERT_TRUE(eng_texture_create(f.engine, runtime, 2, 2, 1));
+    nmo_document_t *doc = NULL;
+    ASSERT_EQ(NMO_ERR_INVALID_FORMAT, nmo_engine_export_document(f.engine, NULL, &doc, NULL));
+    ASSERT_NULL(doc);
+    ASSERT_TRUE(eng_texture_create(f.engine, runtime, 2, 2, 0));
+    ASSERT_EQ(NMO_OK, nmo_engine_export_document(f.engine, NULL, &doc, NULL));
+    nmo_document_release(doc);
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_export_sidecars, raw_slot_rebuild_reports_undecodable_neighbor);
 #ifdef NMO_HAS_CHECKPOINTS
     REGISTER_TEST(engine_export_sidecars, export_is_strictly_readonly_checkpoint_unchanged);
 #endif

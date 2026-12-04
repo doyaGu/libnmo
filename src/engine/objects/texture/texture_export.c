@@ -165,16 +165,28 @@ static nmo_status_t export_bitmap_slots(
                     }
                     int w = 0, h = 0, ch = 0;
                     uint8_t *rgba = eng_decode_embedded_slot(src_slots, s, scratch, &w, &h, &ch);
+                    nmo_status_t decode_status = NMO_ERR_NOT_SUPPORTED;
                     if (rgba == NULL && src_texture != NULL) {
                         nmo_texture_image_t decoded;
-                        nmo_status_t dec_st = nmo_texture_decode_slot(
+                        decode_status = nmo_texture_decode_slot(
                             src_texture, s, scratch, &decoded, NULL);
-                        if (dec_st == NMO_OK &&
+                        if (decode_status == NMO_OK &&
                             decoded.rgba != NULL && decoded.width > 0 && decoded.height > 0) {
                             rgba = decoded.rgba;
                             w = decoded.width;
                             h = decoded.height;
                         }
+                    }
+                    const bool has_payload =
+                        (src_slots->kind == CKTEXTURE_BITMAP_READER && src_slots->reader_slots != NULL &&
+                         (src_slots->reader_slots[s].format_type != 0u ||
+                          src_slots->reader_slots[s].data_size != 0u ||
+                          src_slots->reader_slots[s].alpha_plane_size != 0u)) ||
+                        (src_slots->kind == CKTEXTURE_BITMAP_BITMAP2 && src_slots->bitmap2_slots != NULL &&
+                         src_slots->bitmap2_slots[s].buffer_size != 0u);
+                    if (has_payload && (rgba == NULL || w <= 0 || h <= 0)) {
+                        nmo_arena_destroy(scratch);
+                        return decode_status != NMO_OK ? decode_status : NMO_ERR_INVALID_FORMAT;
                     }
                     if (rgba != NULL && w > 0 && h > 0) {
                         nmo_status_t st = nmo_texture_raw_slot_from_rgba32(

@@ -85,6 +85,21 @@ static nmo_status_t ensure_level_scene_object(nmo_engine_t *engine, nmo_object_i
     return scene->id != 0 ? NMO_OK : NMO_ERR_NOMEM;
 }
 
+eng_saved_refs_t eng_level_scene_refs(const nmo_level_state_t *level)
+{
+    const nmo_chunk_t *chunk = level->level_scene_chunk;
+    if ((chunk->chunk_options & NMO_CHUNK_OPTION_FILE) == 0u) {
+        return ENG_SAVED_REFS_EMBEDDED_FILE_ID;
+    }
+    /* A loaded chunk whose layout could not be normalized still contains
+       file indices. nmo_ref_read has decoded those through the file context. */
+    if (level->level_scene_id_count == 0u &&
+        (chunk->chunk_options & NMO_CHUNK_OPTION_FILE_KEPT) != 0u) {
+        return ENG_SAVED_REFS_DOCUMENT;
+    }
+    return ENG_SAVED_REFS_EMBEDDED_RUNTIME;
+}
+
 nmo_status_t eng_read_level_scene(nmo_engine_t *engine, nmo_object_id_t level_id,
                                   const nmo_level_state_t *level, eng_scene_t *scene)
 {
@@ -113,8 +128,7 @@ nmo_status_t eng_read_level_scene(nmo_engine_t *engine, nmo_object_id_t level_id
     }
     status = nmo_chunk_start_read(read_chunk);
     if (status == NMO_OK) status = nmo_scene_deserialize(&state, read_chunk, NULL, NULL);
-    eng_saved_refs_t refs = (read_chunk->chunk_options & NMO_CHUNK_OPTION_FILE) == 0
-        ? ENG_SAVED_REFS_EMBEDDED_FILE_ID : ENG_SAVED_REFS_EMBEDDED_RUNTIME;
+    const eng_saved_refs_t refs = eng_level_scene_refs(level);
     if (status == NMO_OK) {
         status = eng_scene_import(scene, &state, module, refs);
     }

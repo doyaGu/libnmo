@@ -42,6 +42,7 @@
 #include "object/builtin/nmo_texture_schemas.h"
 #include "object/nmo_class_ids.h"
 #include "object/nmo_object_enum_defs.h"
+#include "object/nmo_statesave_ids.h"
 #include "type/nmo_param_guids.h"
 #include "type/nmo_type_guids.h"
 
@@ -859,6 +860,11 @@ TEST(engine_export_subset, review_regressions_attr_fields_texgen_subset_and_leve
         .ref = nmo_ref_from_id(emb_member),
         .flags = CK_SCENEOBJECT_START_ACTIVATE,
     };
+    ed->reserved = nmo_chunk_create(doc_arena);
+    ASSERT_NOT_NULL(ed->reserved);
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_write(ed->reserved));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_dword(ed->reserved, 0x1234abcdu));
+    nmo_chunk_close(ed->reserved);
     nmo_level_state_t *ls = (nmo_level_state_t *)fixture_state(&f, lvl);
     ls->level_scene = nmo_ref_from_raw(NMO_OBJECT_ID_NONE);
     ls->current_scene = nmo_ref_from_raw(NMO_OBJECT_ID_NONE);
@@ -926,13 +932,112 @@ TEST(engine_export_subset, review_regressions_attr_fields_texgen_subset_and_leve
     };
     opts.dependencies = &deps_with_scene;
     ASSERT_EQ(NMO_OK, nmo_engine_export_document(f.engine, &opts, &doc, NULL));
-    ASSERT_NOT_NULL(find_obj(doc, "EmbSceneMember", NMO_CID_3DENTITY));
+    nmo_object_t *member = find_obj(doc, "EmbSceneMember", NMO_CID_3DENTITY);
+    ASSERT_NOT_NULL(member);
+    const nmo_level_state_t *out_level = find_obj(doc, "EmbLevel", NMO_CID_LEVEL)->state;
+    nmo_chunk_t *scene_chunk = nmo_chunk_clone(out_level->level_scene_chunk, doc_arena);
+    ASSERT_NOT_NULL(scene_chunk);
+    scene_chunk->chunk_options &= ~(uint32_t)NMO_CHUNK_OPTION_FILE;
+    nmo_chunk_set_file_context(scene_chunk, NULL);
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_read(scene_chunk));
+    nmo_scene_state_t scene = {0};
+    ASSERT_EQ(NMO_OK, nmo_scene_vtable.create(&scene, NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_scene_deserialize(&scene, scene_chunk, NULL, NULL));
+    const nmo_scene_object_desc_t *saved = NULL;
+    for (size_t i = 0; i < scene.object_descs.count; ++i) {
+        const nmo_scene_object_desc_t *entry = nmo_array_get(&scene.object_descs, i);
+        if (nmo_ref_runtime_id(&entry->ref) == member->id) saved = entry;
+    }
+    ASSERT_NOT_NULL(saved);
+    ASSERT_NOT_NULL(saved->reserved);
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_read(saved->reserved));
+    uint32_t word;
+    ASSERT_EQ(NMO_OK, nmo_chunk_read_dword(saved->reserved, &word));
+    ASSERT_EQ(0x1234abcdu, word);
+    nmo_scene_vtable.destroy(&scene, NULL, NULL);
     nmo_document_release(doc);
+
+    const char *path = NMO_TEST_SCRATCH_FILE("embedded_scene_indices.nmo");
+    ASSERT_EQ(NMO_OK, nmo_engine_save_file(f.engine, path, &opts, NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(f.ctx, path, NULL, &doc));
+    nmo_object_t *file_level = find_obj(doc, "EmbLevel", NMO_CID_LEVEL);
+    member = find_obj(doc, "EmbSceneMember", NMO_CID_3DENTITY);
+    ASSERT_NOT_NULL(file_level);
+    ASSERT_NOT_NULL(member);
+    nmo_chunk_t *wire = nmo_chunk_clone(file_level->chunk, doc_arena);
+    ASSERT_NOT_NULL(wire);
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_read(wire));
+    ASSERT_EQ(NMO_OK, nmo_chunk_seek_identifier(wire, CK_STATESAVE_LEVELSCENE));
+    ASSERT_EQ(NMO_OK, nmo_chunk_skip(wire, 2u));
+    ASSERT_EQ(NMO_OK, nmo_chunk_read_sub_chunk(wire, &scene_chunk));
+    ASSERT_NOT_NULL(scene_chunk);
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_read(scene_chunk));
+    ASSERT_EQ(NMO_OK, nmo_scene_vtable.create(&scene, NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_scene_deserialize(&scene, scene_chunk, NULL, NULL));
+    ASSERT_EQ(NMO_OBJECT_ID_INVALID, scene.background_texture.raw_id);
+    ASSERT_EQ(NMO_OBJECT_ID_INVALID, scene.starting_camera.raw_id);
+    bool found_member = false;
+    for (size_t i = 0; i < scene.object_descs.count; ++i) {
+        const nmo_scene_object_desc_t *entry = nmo_array_get(&scene.object_descs, i);
+        if (nmo_ref_runtime_id(&entry->ref) == member->id) found_member = true;
+    }
+    ASSERT_TRUE(found_member);
+    nmo_scene_vtable.destroy(&scene, NULL, NULL);
+    nmo_document_release(doc);
+    remove(path);
 
     fixture_end(&f);
 }
 
+TEST(engine_export_subset, follows_skin_bones_and_live_material_referential)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t bone = fixture_create(&f, NMO_CID_3DENTITY, "Bone");
+    nmo_object_id_t owner = fixture_create(&f, NMO_CID_3DENTITY, "Skinned");
+    nmo_object_id_t mat = fixture_create(&f, NMO_CID_MATERIAL, "ProjectedMaterial");
+    nmo_arena_t *arena = nmo_document_internal_arena(f.document);
+    nmo_3dentity_state_t *entity = fixture_state(&f, owner);
+    entity->skin = nmo_arena_alloc(arena, sizeof(*entity->skin), _Alignof(nmo_3dentity_skin_t));
+    ASSERT_NOT_NULL(entity->skin);
+    *entity->skin = (nmo_3dentity_skin_t){.bone_count = 1};
+    entity->skin->bones = nmo_arena_alloc(arena, sizeof(*entity->skin->bones),
+                                          _Alignof(nmo_3dentity_skin_bone_t));
+    ASSERT_NOT_NULL(entity->skin->bones);
+    *entity->skin->bones = (nmo_3dentity_skin_bone_t){.bone = nmo_ref_from_id(bone)};
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    ASSERT_TRUE(nmo_engine_material_set_texgen(f.engine, mat, 2, bone));
+    nmo_engine_export_options_t opts = nmo_engine_export_options_default();
+    opts.include_ids = &owner;
+    opts.include_count = 1;
+    nmo_document_t *doc = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_export_document(f.engine, &opts, &doc, NULL));
+    nmo_object_t *saved_bone = find_obj(doc, "Bone", NMO_CID_3DENTITY);
+    ASSERT_NOT_NULL(saved_bone);
+    const nmo_3dentity_state_t *saved_entity = find_obj(doc, "Skinned", NMO_CID_3DENTITY)->state;
+    ASSERT_EQ(1u, saved_entity->skin->bone_count);
+    ASSERT_EQ(saved_bone->id, nmo_ref_runtime_id(&saved_entity->skin->bones[0].bone));
+    nmo_document_release(doc);
+
+    const nmo_engine_export_dependencies_t full = {.mode = NMO_ENGINE_EXPORT_DEPS_FULL};
+    opts.include_ids = &mat;
+    opts.dependencies = &full;
+    ASSERT_EQ(NMO_OK, nmo_engine_export_document(f.engine, &opts, &doc, NULL));
+    saved_bone = find_obj(doc, "Bone", NMO_CID_3DENTITY);
+    ASSERT_NOT_NULL(saved_bone);
+    nmo_engine_t *re = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_create(doc, NULL, &re));
+    nmo_engine_material_t material;
+    ASSERT_TRUE(nmo_engine_material(re, find_obj(doc, "ProjectedMaterial", NMO_CID_MATERIAL)->id, &material));
+    ASSERT_EQ(saved_bone->id, material.texgen_referential);
+    nmo_engine_destroy(re);
+    nmo_document_release(doc);
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_export_subset, follows_skin_bones_and_live_material_referential);
     REGISTER_TEST(engine_export_subset, deps_none_exports_exact_ids_and_clears_dangling_refs);
     REGISTER_TEST(engine_export_subset, deps_default_custom_and_full_control_closure);
     REGISTER_TEST(engine_export_subset,

@@ -683,7 +683,38 @@ TEST(chunk_id_remap, legacy_unresolved_id_preserves_raw_id) {
     nmo_arena_destroy(arena);
 }
 
+TEST(chunk_id_remap, null_child_at_end_of_sequence)
+{
+    nmo_arena_t *arena = nmo_arena_create(NULL, 4096);
+    ASSERT_NOT_NULL(arena);
+    nmo_chunk_t *parent = nmo_chunk_create(arena);
+    ASSERT_NOT_NULL(parent);
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_write(parent));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_object_id(parent, 4));
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_sub_chunk_sequence(parent, 1));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_sub_chunk_sequence(parent, NULL));
+    nmo_chunk_close(parent);
+    nmo_chunk_remap_info_t info;
+    ASSERT_EQ(NMO_OK, nmo_chunk_analyze_remap(parent, NMO_CHUNK_REMAP_DEFAULT, &info));
+    nmo_id_remap_t *remap = nmo_id_remap_create(arena);
+    ASSERT_NOT_NULL(remap);
+    ASSERT_EQ(NMO_OK, nmo_id_remap_add(remap, 4, 9));
+    ASSERT_EQ(NMO_OK, nmo_chunk_remap_object_ids(parent, remap));
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_read(parent));
+    nmo_object_id_t id;
+    ASSERT_EQ(NMO_OK, nmo_chunk_read_object_id(parent, &id));
+    ASSERT_EQ(9u, id);
+    size_t count = 0;
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_read_sub_chunk_sequence(parent, &count));
+    ASSERT_EQ(1u, count);
+    nmo_chunk_t *child = NULL;
+    ASSERT_EQ(NMO_OK, nmo_chunk_read_sub_chunk(parent, &child));
+    ASSERT_NULL(child);
+    nmo_arena_destroy(arena);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(chunk_id_remap, null_child_at_end_of_sequence);
     REGISTER_TEST(chunk_id_remap, id_remap_basic);
     REGISTER_TEST(chunk_id_remap, id_remap_preserves_maximum_target);
     REGISTER_TEST(chunk_id_remap, id_remap_identity_until_an_id_moves);

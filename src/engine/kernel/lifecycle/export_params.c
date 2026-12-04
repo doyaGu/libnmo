@@ -151,7 +151,11 @@ nmo_status_t eng_export_project_param_value(
         nmo_guid_t target_guid = target != NULL ? target->guid : NMO_GUID_NULL;
         if (target == NULL && same_type && dst->mode == CKPARAM_MODE_BUFFER &&
             dst->buffer_data.count == sizeof(target_guid) && dst->buffer_data.data != NULL) {
-            memcpy(&target_guid, dst->buffer_data.data, sizeof(target_guid));
+            nmo_guid_t original;
+            memcpy(&original, dst->buffer_data.data, sizeof(original));
+            if (tid == UINT32_MAX && nmo_type_registry_find_by_guid(engine->types, original) == NULL) {
+                target_guid = original;
+            }
         }
         reset_param_non_buffer_lanes(dst);
         dst->mode = CKPARAM_MODE_BUFFER;

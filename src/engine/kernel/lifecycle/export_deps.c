@@ -619,6 +619,11 @@ static void expand_3dentity(export_dep_ctx_t *ctx, nmo_object_id_t id)
             dep_add_ref(ctx, &state->mesh_ids[i]);
         }
     }
+    if (state != NULL && state->skin != NULL && state->skin->bones != NULL) {
+        for (uint32_t i = 0; i < state->skin->bone_count; ++i) {
+            dep_add_ref(ctx, &state->skin->bones[i].bone);
+        }
+    }
     if ((mask & 2u) != 0u) {
         int32_t entity = eng_entity_index(engine, id);
         if (entity >= 0) {

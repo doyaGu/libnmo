@@ -207,6 +207,6 @@ nmo_status_t eng_export_expand_include_set(
  */
 nmo_status_t eng_export_emit_authoritative_managers(
     const nmo_engine_t *engine,
-    nmo_document_builder_t *builder);
+    nmo_document_builder_t *builder, bool has_level);
 
 #endif /* ENG_KERNEL_LIFECYCLE_EXPORT_INTERNAL_H */

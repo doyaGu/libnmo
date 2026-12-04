@@ -193,6 +193,7 @@ eng_scene_member_t *eng_find_scene_member(const eng_scene_t *scene, nmo_object_i
 nmo_status_t eng_scene_import(eng_scene_t *scene, const nmo_scene_state_t *state,
                               const eng_module_t *module, eng_saved_refs_t refs);
 nmo_status_t eng_scene_prepare_ics(nmo_engine_t *engine, eng_scene_t *scene);
+eng_saved_refs_t eng_level_scene_refs(const nmo_level_state_t *level);
 nmo_status_t eng_read_level_scene(nmo_engine_t *engine, nmo_object_id_t level_id,
                                   const nmo_level_state_t *level, eng_scene_t *scene);
 void eng_scene_apply_environment(nmo_engine_t *engine, const eng_scene_t *scene);

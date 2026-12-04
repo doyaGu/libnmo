@@ -129,6 +129,11 @@ NMO_API void *nmo_engine_manager_slot_state(const nmo_engine_t *engine, uint32_t
 NMO_API const nmo_engine_manager_service_t *nmo_engine_active_manager_service(
     const nmo_engine_t *engine, nmo_guid_t guid, void **out_state);
 
+/** Abort the active export from a SAVE_DATA hook with the given error.
+ * Use this when a manager cannot prepare its data. Builder allocation and
+ * serialization errors from the export helpers already abort the session. */
+NMO_API nmo_status_t nmo_engine_save_abort(nmo_engine_t *engine, nmo_status_t reason);
+
 /**
  * @brief Map an engine object ID to its exported document ID during SAVE_DATA.
  *

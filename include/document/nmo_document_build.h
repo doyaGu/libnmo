@@ -261,6 +261,15 @@ NMO_API nmo_status_t nmo_document_builder_add_object_copy(
     void *id_map_user,
     void **out_state);
 
+/** Merge the source object's unmodeled sections and tail into the projected
+ * state after all object IDs and values are final. Map source file indices to
+ * output indices (NULL for identity). Strict mode rejects ambiguous residue.
+ * Source storage is borrowed only during this call. */
+NMO_API nmo_status_t nmo_document_builder_preserve_object_residue(
+    nmo_document_builder_t *builder, nmo_object_id_t id,
+    const nmo_document_t *source, nmo_object_id_t source_id,
+    const nmo_id_remap_t *source_to_file, bool strict);
+
 /**
  * @brief Create a chunk-backed object by cloning and optionally remapping @p source_chunk.
  *

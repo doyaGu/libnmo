@@ -59,6 +59,9 @@ bool nmo_world_class_is_a(const nmo_world_t *world, nmo_class_id_t class_id, nmo
 size_t nmo_world_collect(const nmo_world_t *world, const nmo_world_query_desc_t *desc,
                          nmo_object_id_t **out_ids);
 
+nmo_status_t nmo_world_collect_checked(const nmo_world_t *world, const nmo_world_query_desc_t *desc,
+                                       nmo_object_id_t **out_ids, size_t *out_count);
+
 /* What object `holder`'s state stores to reference object `target` (0: none), into *out; false,
    *out untouched, when the world holds no such holder or target. A state stores world IDs. */
 bool nmo_world_ref_to(const nmo_world_t *world, nmo_object_id_t holder, nmo_object_id_t target,

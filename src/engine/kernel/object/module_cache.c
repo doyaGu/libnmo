@@ -12,11 +12,7 @@
 #include "core/nmo_hash.h"
 #include "document/nmo_document_load.h"
 #include "document/nmo_load_options.h"
-#include "format/nmo_chunk_api.h"
-#include "format/nmo_data.h"
-#include "format/nmo_file_state.h"
 #include "object/nmo_context.h"
-#include "object/nmo_manager_guids.h"
 #include "object/nmo_object_repository.h"
 
 #include <stdio.h>
@@ -210,42 +206,6 @@ static size_t digest_bucket(const uint8_t digest[32])
     return (size_t)(h % MODULE_CACHE_BUCKETS);
 }
 
-static nmo_status_t parse_behavior_budget(nmo_allocator_t *scratch_alloc,
-                                          const nmo_document_t *document, bool *out_has,
-                                          int32_t *out_budget)
-{
-    *out_has = false;
-    *out_budget = NMO_ENGINE_DEFAULT_MAX_ITERATIONS;
-    const nmo_file_state_t *file = nmo_document_get_file_state(document);
-    if (!file || !file->manager_data_count) return NMO_OK;
-    nmo_arena_t *scratch = nmo_arena_create(scratch_alloc, 4096u);
-    if (!scratch) return NMO_ERR_NOMEM;
-    nmo_status_t status = NMO_OK;
-    for (uint32_t i = 0; i < file->manager_data_count; ++i) {
-        const nmo_manager_data_t *manager = &file->manager_data[i];
-        if (!nmo_guid_equals(manager->guid, NMO_MANAGER_GUID_BEHAVIOR)) continue;
-        int32_t budget = NMO_ENGINE_DEFAULT_MAX_ITERATIONS;
-        if (manager->chunk != NULL) {
-            nmo_arena_reset(scratch);
-            nmo_chunk_t *chunk = nmo_chunk_clone(manager->chunk, scratch);
-            if (!chunk) {
-                status = NMO_ERR_NOMEM;
-                break;
-            }
-            if (nmo_chunk_start_read(chunk) != NMO_OK ||
-                nmo_chunk_seek_identifier(chunk, 0x58d621aeu) != NMO_OK ||
-                nmo_chunk_read_int(chunk, &budget) != NMO_OK) {
-                status = NMO_ERR_INVALID_FORMAT;
-                break;
-            }
-        }
-        *out_has = true;
-        *out_budget = budget;
-    }
-    nmo_arena_destroy(scratch);
-    return status;
-}
-
 nmo_status_t eng_module_cache_load(nmo_engine_module_cache_t *cache, const char *path,
                                    eng_shared_module_t **out_entry)
 {
@@ -326,8 +286,7 @@ nmo_status_t eng_module_cache_load(nmo_engine_module_cache_t *cache, const char 
         if (attr_st != NMO_OK && attr_st != NMO_ERR_NOT_FOUND) status = attr_st;
     }
     if (status == NMO_OK) {
-        status = parse_behavior_budget(scratch, document, &entry->has_behavior_budget,
-                                       &entry->behavior_budget);
+        status = eng_module_read_settings(scratch, document, true, &entry->settings);
     }
     if (status != NMO_OK) {
         destroy_entry(cache, entry);

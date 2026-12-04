@@ -933,8 +933,9 @@ nmo_status_t nmo_chunk_write_object_id(nmo_chunk_t *chunk, nmo_object_id_t id) {
     result = encode_object_id(chunk, id, &encoded_value);
     NMO_RETURN_IF_ERROR(result);
 
-    // Track position if ID is non-zero (internal remap list)
-    if (id != 0 && !in_file_context) {
+    /* A file-mode probe writes runtime IDs until its file map is available.
+       Record nulls too, so they become -1 when index zero is a real object. */
+    if (!in_file_context && (id != 0 || (chunk->chunk_options & NMO_CHUNK_OPTION_FILE) != 0u)) {
         if (state->current_pos > UINT32_MAX) {
             NMO_CHUNK_RETURN_INVALID_ARGUMENT(
                 "Object ID position does not fit the 32-bit format");

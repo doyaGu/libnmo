@@ -556,7 +556,12 @@ static nmo_status_t project_behavior(
     }
     dst->priority = node->priority;
     dst->compatible_class_id = (int32_t)node->compatible_class_id;
-    dst->behavior_type = (dst->flags & CKBEHAVIOR_SCRIPT) != 0u ? 1u : 0u;
+    const bool is_bb = (dst->flags & CKBEHAVIOR_BUILDINGBLOCK) != 0u;
+    if ((dst->flags & CKBEHAVIOR_SCRIPT) != 0u) {
+        dst->behavior_type = CKBEHAVIORTYPE_SCRIPT;
+    } else {
+        dst->behavior_type = is_bb ? CKBEHAVIORTYPE_BASE : CKBEHAVIORTYPE_BEHAVIOR;
+    }
 
     const nmo_object_id_t mapped_owner =
         node->owner != 0u && !eng_destroyed(engine, node->owner)
@@ -564,7 +569,6 @@ static nmo_status_t project_behavior(
             : NMO_OBJECT_ID_NONE;
     nmo_behavior_set_owner_id(dst, mapped_owner);
 
-    const bool is_bb = (dst->flags & CKBEHAVIOR_BUILDINGBLOCK) != 0u;
     if (is_bb) {
         if (!nmo_guid_is_null(node->prototype)) {
             dst->block_guid = node->prototype;

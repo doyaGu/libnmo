@@ -25,6 +25,7 @@
 #include "engine/sdk/nmo_engine_material.h"
 #include "engine/sdk/nmo_engine_overlay.h"
 #include "engine/sdk/nmo_engine_scene.h"
+#include "engine/sdk/nmo_engine_time.h"
 #include "format/nmo_chunk.h"
 #include "format/nmo_chunk_api.h"
 #include "format/nmo_data.h"
@@ -358,10 +359,28 @@ TEST(engine_export_scene, live_ic_capture_and_restore_parity_core_classes)
     nmo_object_id_t loc_self = fixture_create(&f, NMO_CID_PARAMETERLOCAL, "MyselfLocal");
     nmo_object_id_t level_scene = fixture_create(&f, NMO_CID_SCENE, "LevelScene");
 
+    nmo_object_id_t loc_curve = fixture_create(&f, NMO_CID_PARAMETERLOCAL, "LocalCurve");
+    nmo_object_id_t loc_type = fixture_create(&f, NMO_CID_PARAMETERLOCAL, "LocalType");
+    nmo_curve2d_point_t points[] = {{.x = 0, .y = 0.25f}, {.x = 1, .y = 1}};
+    nmo_parameterlocal_state_t *curve_param = fixture_state(&f, loc_curve);
+    nmo_parameterlocal_set_owner_id(curve_param, sub_beh);
+    ASSERT_EQ(NMO_OK, nmo_parameter_set_2d_curve(&curve_param->base, doc_arena, points, 2, 10));
+    nmo_parameterlocal_state_t *type_param = fixture_state(&f, loc_type);
+    nmo_parameterlocal_set_owner_id(type_param, sub_beh);
+    type_param->base.type_guid = CKPGUID_PARAMETERTYPE;
+    type_param->base.mode = CKPARAM_MODE_BUFFER;
+    type_param->base.has_state = true;
+    const nmo_guid_t float_guid = CKPGUID_FLOAT;
+    ASSERT_EQ(NMO_OK, nmo_array_resize(&type_param->base.buffer_data, sizeof(float_guid)));
+    memcpy(type_param->base.buffer_data.data, &float_guid, sizeof(float_guid));
+
     /* Wire SubGraph and its locals under f.script_id. */
     nmo_behavior_state_t *root_beh = (nmo_behavior_state_t *)fixture_state(&f, f.script_id);
     nmo_behavior_state_t *sub_s = (nmo_behavior_state_t *)fixture_state(&f, sub_beh);
     sub_s->flags = 0u;
+    sub_s->behavior_type = CKBEHAVIORTYPE_BEHAVIOR;
+    ASSERT_EQ(NMO_OK, nmo_behavior_ref_array_append(&sub_s->local_parameters, loc_curve, NULL));
+    ASSERT_EQ(NMO_OK, nmo_behavior_ref_array_append(&sub_s->local_parameters, loc_type, NULL));
     ASSERT_EQ(NMO_OK, nmo_behavior_ref_array_append(&root_beh->sub_behaviors, sub_beh, NULL));
 
     nmo_parameterlocal_state_t *pl_int = (nmo_parameterlocal_state_t *)fixture_state(&f, loc_int);
@@ -489,6 +508,16 @@ TEST(engine_export_scene, live_ic_capture_and_restore_parity_core_classes)
     nmo_engine_save_initial_condition(f.engine, pt0);
 
     /* Mutate all live values away from their captured ICs before exporting. */
+    const uint32_t invalid_type = UINT32_MAX;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, loc_type, &invalid_type, sizeof(invalid_type)));
+    points[0].y = 0.75f;
+    nmo_parameter_state_t changed_curve = {0};
+    ASSERT_EQ(NMO_OK, nmo_parameter_set_2d_curve(&changed_curve, doc_arena, points, 2, 10));
+    uint8_t *curve_value = NULL;
+    uint32_t curve_size = 0;
+    ASSERT_TRUE(eng_curve_value(f.engine->host_allocator, &changed_curve, &curve_value, &curve_size));
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, loc_curve, curve_value, curve_size));
+
     float live_mat[16];
     set_identity_at_x(live_mat, 999.0f);
     ASSERT_TRUE(eng_entity_set_parent(
@@ -575,9 +604,33 @@ TEST(engine_export_scene, live_ic_capture_and_restore_parity_core_classes)
     memcpy(&got_pcell, out_c.data, sizeof(got_pcell));
     ASSERT_EQ(555, got_pcell);
 
-    nmo_engine_restore_initial_condition(re, r_script);
+    const nmo_behavior_state_t *projected_sub = find_obj(mem_doc, "SubGraph", NMO_CID_BEHAVIOR)->state;
+    ASSERT_EQ(CKBEHAVIORTYPE_BEHAVIOR, projected_sub->behavior_type);
+    /* Modern files encode a graph's kind in the flags. Older files store behavior_type. */
+    const nmo_behavior_state_t *saved_sub = find_obj(file_doc, "SubGraph", NMO_CID_BEHAVIOR)->state;
+    ASSERT_EQ(0u, saved_sub->flags & (CKBEHAVIOR_SCRIPT | CKBEHAVIOR_BUILDINGBLOCK));
+    const nmo_parameterlocal_state_t *saved_type = find_obj(file_doc, "LocalType", NMO_CID_PARAMETERLOCAL)->state;
+    nmo_guid_t exported_guid;
+    ASSERT_EQ(sizeof(exported_guid), saved_type->base.buffer_data.count);
+    memcpy(&exported_guid, saved_type->base.buffer_data.data, sizeof(exported_guid));
+    ASSERT_TRUE(nmo_guid_is_null(exported_guid));
+
     const void *pdata = NULL;
     size_t psize = 0u;
+    nmo_object_id_t r_curve_param = nmo_engine_object_named(re, "LocalCurve", NMO_CID_PARAMETERLOCAL);
+    const nmo_curve2d_point_t *saved_points = NULL;
+    uint32_t saved_count = 0;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(re, r_curve_param, curve_value, curve_size));
+    eng_storage_free(f.engine->host_allocator, curve_value);
+    ASSERT_EQ(NMO_OK, nmo_engine_param_value(re, r_curve_param, &pdata, &psize, NULL));
+    ASSERT_TRUE(eng_curve2d_points(pdata, psize, &saved_points, &saved_count, NULL));
+    ASSERT_EQ(2u, saved_count);
+    ASSERT_FLOAT_EQ(0.75f, saved_points[0].y, 1e-5f);
+    nmo_engine_restore_initial_condition(re, r_script);
+    ASSERT_EQ(NMO_OK, nmo_engine_param_value(re, r_curve_param, &pdata, &psize, NULL));
+    ASSERT_TRUE(eng_curve2d_points(pdata, psize, &saved_points, &saved_count, NULL));
+    ASSERT_EQ(2u, saved_count);
+    ASSERT_FLOAT_EQ(0.25f, saved_points[0].y, 1e-5f);
     int32_t got_li = 0;
     float got_lf = 0.0f;
     ASSERT_EQ(NMO_OK, nmo_engine_param_value(re, r_loc_i, &pdata, &psize, NULL));
@@ -1000,12 +1053,22 @@ typedef struct custom_save_mgr_state {
     nmo_status_t file_mode_reject_status;
     nmo_status_t state_status;
     uint32_t save_data_calls;
+    bool abort_save;
+    bool unknown_schema;
 } custom_save_mgr_state_t;
 
 static void custom_save_mgr_hook(nmo_engine_t *engine, void *raw_state)
 {
     custom_save_mgr_state_t *st = (custom_save_mgr_state_t *)raw_state;
     st->save_data_calls++;
+    if (st->abort_save) {
+        st->chunk_status = nmo_engine_save_abort(engine, NMO_ERR_CANT_WRITE_FILE);
+        return;
+    }
+    if (st->unknown_schema) {
+        st->state_status = nmo_engine_save_emit_manager_state(engine, CUSTOM_CHUNK_MGR_GUID, st, 0);
+        return;
+    }
     st->last_mapped_id = nmo_engine_save_map_object_id(engine, st->target_engine_id);
 
     nmo_arena_t *arena = nmo_arena_create(nmo_engine_host_allocator(engine), 4096u);
@@ -1093,6 +1156,14 @@ TEST(engine_export_scene, manager_save_data_behaviormanager_custom_sdk_and_no_sa
     /* Delete MgrSpacer to force ID shift before export. */
     nmo_engine_destroy_object(f.engine, spacer);
 
+    const nmo_engine_time_settings_update_t update = {
+        .has_frame = true, .has_frame_limit = true, .frame_limit = 45,
+        .has_behavior = true, .has_behavior_limit = true, .behavior_limit = 30,
+        .has_time_scale = true, .time_scale = 0.75f,
+        .has_min_delta = true, .min_delta = 3, .has_max_delta = true, .max_delta = 80,
+    };
+    nmo_engine_apply_time_settings(f.engine, &update);
+
     /* 1. Normal export invokes custom SAVE_DATA hook and emits CKBehaviorManager. */
     nmo_document_t *mem_doc = NULL, *file_doc = NULL;
     export_save_and_reload(
@@ -1155,6 +1226,14 @@ TEST(engine_export_scene, manager_save_data_behaviormanager_custom_sdk_and_no_sa
     nmo_engine_t *re = NULL;
     ASSERT_EQ(NMO_OK, nmo_engine_create(file_doc, NULL, &re));
     ASSERT_EQ(1234, re->options.max_iterations);
+    nmo_engine_time_settings_t saved_time;
+    nmo_engine_time_settings(re, &saved_time);
+    ASSERT_EQ(0x44u, saved_time.limit_options);
+    ASSERT_FLOAT_EQ(45, saved_time.frame_rate_limit, 1e-5f);
+    ASSERT_FLOAT_EQ(30, saved_time.behavior_rate_limit, 1e-5f);
+    ASSERT_FLOAT_EQ(0.75f, saved_time.time_scale, 1e-5f);
+    ASSERT_FLOAT_EQ(3, saved_time.min_delta, 1e-5f);
+    ASSERT_FLOAT_EQ(80, saved_time.max_delta, 1e-5f);
     nmo_engine_destroy(re);
 
     /* 2. NO_SAVE_HOOKS skips custom SAVE_DATA hook but still emits CKBehaviorManager. */
@@ -1178,6 +1257,30 @@ TEST(engine_export_scene, manager_save_data_behaviormanager_custom_sdk_and_no_sa
     }
     ASSERT_TRUE(nh_bm);
     ASSERT_FALSE(nh_custom);
+
+    const char *path = NMO_TEST_SCRATCH_FILE("export_abort_existing.nmo");
+    FILE *fp = fopen(path, "wb");
+    ASSERT_NOT_NULL(fp);
+    ASSERT_EQ(4u, fwrite("keep", 1, 4, fp));
+    fclose(fp);
+    mst->abort_save = true;
+    ASSERT_EQ(NMO_ERR_CANT_WRITE_FILE, nmo_engine_save_file(f.engine, path, NULL, NULL, NULL));
+    ASSERT_EQ(NMO_ERR_CANT_WRITE_FILE, mst->chunk_status);
+    fp = fopen(path, "rb");
+    ASSERT_NOT_NULL(fp);
+    char bytes[5] = {0};
+    ASSERT_EQ(4u, fread(bytes, 1, sizeof(bytes), fp));
+    fclose(fp);
+    ASSERT_STR_EQ("keep", bytes);
+    mst->abort_save = false;
+    mst->unknown_schema = true;
+    nmo_document_t *rejected = NULL;
+    ASSERT_EQ(NMO_ERR_NOT_FOUND, nmo_engine_export_document(f.engine, NULL, &rejected, NULL));
+    ASSERT_NULL(rejected);
+    ASSERT_EQ(NMO_ERR_NOT_FOUND, mst->state_status);
+    mst->unknown_schema = false;
+    ASSERT_EQ(NMO_OK, nmo_engine_save_file(f.engine, path, NULL, NULL, NULL));
+    remove(path);
 
     nmo_arena_destroy(scratch);
     nmo_document_release(nh_file);
@@ -1429,7 +1532,92 @@ TEST(engine_export_scene, review_regressions_begin_mgr_chunk_level_scene_dedup_a
     fixture_end(&f);
 }
 
+static const char *resolve_manager_fixture(void *data, const char *name)
+{
+    (void)name;
+    return data;
+}
+
+TEST(engine_export_scene, malformed_attribute_categories_abort_export)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_arena_t *arena = nmo_document_internal_arena(f.document);
+    nmo_chunk_t *chunk = nmo_chunk_create(arena);
+    ASSERT_NOT_NULL(chunk);
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_write(chunk));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_identifier(chunk, 0x52u));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_int(chunk, -1));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_int(chunk, 0));
+    nmo_chunk_close(chunk);
+    nmo_manager_data_t manager = {.guid = NMO_MANAGER_GUID_ATTRIBUTE, .chunk = chunk};
+    nmo_document_internal_set_manager_data(f.document, &manager, 1);
+    ASSERT_EQ(NMO_OK, nmo_engine_create(f.document, NULL, &f.engine));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    nmo_document_t *out = NULL;
+    ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_engine_export_document(f.engine, NULL, &out, NULL));
+    ASSERT_NULL(out);
+    fixture_end(&f);
+}
+
+TEST(engine_export_scene, five_word_time_settings_preserve_world_minimum_on_module_load)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_arena_t *arena = nmo_document_internal_arena(f.document);
+    nmo_chunk_t *chunk = nmo_chunk_create(arena);
+    ASSERT_NOT_NULL(chunk);
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_write(chunk));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_identifier(chunk, 0x80u));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_float(chunk, 50));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_float(chunk, 20));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_float(chunk, 10));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_float(chunk, 0.5f));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_dword(chunk, 0x44u));
+    nmo_chunk_close(chunk);
+    nmo_manager_data_t manager = {.guid = NMO_MANAGER_GUID_TIME, .chunk = chunk};
+    nmo_document_internal_set_manager_data(f.document, &manager, 1);
+    char path[] = NMO_TEST_SCRATCH_FILE("legacy_time_manager.nmo");
+    ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(f.document, path, NULL, NULL));
+    nmo_document_t *empty = nmo_document_create(f.ctx, NULL);
+    ASSERT_NOT_NULL(empty);
+    unsigned runs = 1;
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_engine_module_cache_t *cache = nmo_engine_module_cache_create(f.ctx, NULL);
+    ASSERT_NOT_NULL(cache);
+    runs++;
+#endif
+    for (unsigned i = 0; i < runs; ++i) {
+        nmo_engine_t *engine = NULL;
+        nmo_engine_options_t opts = nmo_engine_options_default();
+        opts.max_iterations = 750;
+        ASSERT_EQ(NMO_OK, nmo_engine_create(empty, &opts, &engine));
+#ifdef NMO_HAS_CHECKPOINTS
+        if (i == 1) ASSERT_EQ(NMO_OK, nmo_engine_set_module_cache(engine, cache));
+#endif
+        nmo_engine_set_file_resolver(engine, resolve_manager_fixture, path);
+        nmo_engine_apply_time_settings(engine, &(nmo_engine_time_settings_update_t){
+            .has_min_delta = true, .min_delta = 7,
+        });
+        ASSERT_EQ(NMO_OK, nmo_engine_load(engine, "time", false, NULL));
+        nmo_engine_time_settings_t settings;
+        nmo_engine_time_settings(engine, &settings);
+        ASSERT_FLOAT_EQ(7, settings.min_delta, 1e-5f);
+        ASSERT_FLOAT_EQ(100, settings.max_delta, 1e-5f);
+        ASSERT_FLOAT_EQ(0.5f, settings.time_scale, 1e-5f);
+        nmo_engine_destroy(engine);
+    }
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_engine_module_cache_destroy(cache);
+#endif
+    nmo_document_release(empty);
+    remove(path);
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_export_scene, malformed_attribute_categories_abort_export);
+    REGISTER_TEST(engine_export_scene, five_word_time_settings_preserve_world_minimum_on_module_load);
     REGISTER_TEST(engine_export_scene,
                   live_scene_level_membership_flags_env_and_multi_scene_roundtrip);
     REGISTER_TEST(engine_export_scene, live_ic_capture_and_restore_parity_core_classes);

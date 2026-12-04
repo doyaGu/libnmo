@@ -12,9 +12,20 @@
 
 #include "behavior/nmo_script_model.h"
 #include "object/builtin/nmo_attributemanager_schemas.h"
+#include "object/builtin/nmo_timemanager_schemas.h"
 #include "object/nmo_object_repository.h"
 #include "document/nmo_document.h"
 #include "document/nmo_document_load.h"
+
+typedef struct eng_module_settings {
+    bool has_behavior_budget;
+    int32_t behavior_budget;
+    bool has_time;
+    nmo_timemanager_state_t time;
+} eng_module_settings_t;
+
+nmo_status_t eng_module_read_settings(nmo_allocator_t *allocator, const nmo_document_t *document,
+                                      bool read_behavior, eng_module_settings_t *settings);
 
 /* Immutable parsed file shared across worker engines via nmo_engine_module_cache_t. */
 typedef struct eng_shared_module {
@@ -27,8 +38,7 @@ typedef struct eng_shared_module {
     const char **message_names;
     uint32_t message_name_count;
     nmo_attributemanager_state_t attributes;
-    bool has_behavior_budget;
-    int32_t behavior_budget;
+    eng_module_settings_t settings;
     nmo_object_id_t highest_id;
     struct eng_shared_module *next;
 } eng_shared_module_t;

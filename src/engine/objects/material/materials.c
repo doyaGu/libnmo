@@ -417,7 +417,6 @@ static void material_remap_dependencies(nmo_engine_t *engine, nmo_object_id_t or
 static nmo_status_t project_material_texgen_effect(
     int32_t texgen,
     nmo_object_id_t referential,
-    bool allow_reuse,
     nmo_material_state_t *dst,
     const eng_export_context_t *ctx)
 {
@@ -433,30 +432,14 @@ static nmo_status_t project_material_texgen_effect(
 
     const uint32_t texgen_val = (uint32_t)texgen;
     const bool with_ref = referential != 0u;
-    const bool reuse_existing = allow_reuse &&
-        (dst->effect == VXEFFECT_TEXGEN || dst->effect == VXEFFECT_TEXGENREF) &&
-        dst->has_effect_param;
-    nmo_object_id_t param_id = reuse_existing
-        ? nmo_ref_runtime_id(&dst->effect_parameter)
-        : NMO_OBJECT_ID_NONE;
-    nmo_parameter_state_t *pstate = NULL;
-    if (param_id != NMO_OBJECT_ID_NONE && ctx->find_exported_state != NULL) {
-        nmo_class_id_t param_class = 0u;
-        void *existing_state = ctx->find_exported_state(ctx->user, param_id, &param_class);
-        pstate = nmo_parameter_state_from_raw(param_class, existing_state);
-    }
-    if (pstate == NULL) {
-        param_id = NMO_OBJECT_ID_NONE;
-        void *raw_state = NULL;
-        nmo_status_t st = ctx->add_synthetic_object(
-            ctx->user, NMO_CID_PARAMETERLOCAL, with_ref ? "TexGen Params" : "TexGen Type",
-            0u, &param_id, &raw_state);
-        if (st != NMO_OK) {
-            return st;
-        }
-        pstate = &((nmo_parameterlocal_state_t *)raw_state)->base;
-    }
-
+    /* The override belongs to the material. Its original parameter is an
+       independently addressable object, including when a graph also uses it. */
+    nmo_object_id_t param_id = NMO_OBJECT_ID_NONE;
+    void *raw_state = NULL;
+    NMO_RETURN_IF_ERROR(ctx->add_synthetic_object(
+        ctx->user, NMO_CID_PARAMETERLOCAL, with_ref ? "TexGen Params" : "TexGen Type",
+        0u, &param_id, &raw_state));
+    nmo_parameter_state_t *pstate = &((nmo_parameterlocal_state_t *)raw_state)->base;
     nmo_status_t st = NMO_OK;
     if (!with_ref) {
         pstate->type_guid = CKPGUID_TEXGENEFFECT;
@@ -529,7 +512,7 @@ static nmo_status_t material_export_state(
         }
     }
     return project_material_texgen_effect(
-        tg->texgen, tg->referential, true, dst, ctx);
+        tg->texgen, tg->referential, dst, ctx);
 }
 
 static nmo_status_t material_export_ic(
@@ -574,7 +557,7 @@ static nmo_status_t material_export_ic(
     dst->has_material_data = 1u;
     *io_save_flags |= CK_STATESAVE_MATERIALONLY;
     return project_material_texgen_effect(
-        desc->texgen, desc->texgen_referential, false, dst, ctx);
+        desc->texgen, desc->texgen_referential, dst, ctx);
 }
 
 static void material_export_dependencies(
@@ -595,6 +578,10 @@ static void material_export_dependencies(
         }
     }
     deps->add_ref(deps->user, &state->effect_parameter);
+    const eng_material_texgen_t *override = material_texgen(engine, id);
+    if (override != NULL && override->texgen != 0) {
+        deps->add_id(deps->user, override->referential);
+    }
 }
 
 const eng_object_kind_t eng_material_kind = {

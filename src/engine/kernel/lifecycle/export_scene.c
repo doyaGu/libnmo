@@ -33,6 +33,7 @@
 typedef struct level_src_ic_entry {
     nmo_object_id_t engine_id;
     const nmo_chunk_t *file_ic;
+    const nmo_chunk_t *reserved;
 } level_src_ic_entry_t;
 
 typedef struct preserved_reserved_entry {
@@ -182,14 +183,12 @@ static nmo_status_t ensure_level_source_ics(eng_export_scene_ctx_t *sctx)
         return st == NMO_ERR_NOMEM ? st : NMO_OK;
     }
 
-    const eng_saved_refs_t refs = (read_chunk->chunk_options & NMO_CHUNK_OPTION_FILE) == 0u
-        ? ENG_SAVED_REFS_EMBEDDED_FILE_ID
-        : ENG_SAVED_REFS_EMBEDDED_RUNTIME;
-    const nmo_scene_object_desc_t *descs =
+    const eng_saved_refs_t refs = eng_level_scene_refs(level);
+    nmo_scene_object_desc_t *descs =
         NMO_ARRAY_DATA(nmo_scene_object_desc_t, &decoded.object_descs);
     size_t ic_count = 0u;
     for (size_t i = 0u; i < decoded.object_descs.count; ++i) {
-        if (descs[i].initial_value != NULL) {
+        if (descs[i].initial_value != NULL || descs[i].reserved != NULL) {
             ic_count++;
         }
     }
@@ -207,22 +206,21 @@ static nmo_status_t ensure_level_source_ics(eng_export_scene_ctx_t *sctx)
         }
         size_t write_idx = 0u;
         for (size_t i = 0u; i < decoded.object_descs.count; ++i) {
-            if (descs[i].initial_value == NULL) {
+            if (descs[i].initial_value == NULL && descs[i].reserved == NULL) {
                 continue;
             }
             nmo_object_id_t eid = eng_resolve_saved_ref(level_mod, refs, &descs[i].ref);
             if (eid == NMO_OBJECT_ID_NONE || eng_map_get(&sctx->level_src_ic_map, eid) >= 0) {
                 continue;
             }
-            nmo_chunk_t *kept = nmo_chunk_clone(descs[i].initial_value, sctx->level_src_arena);
-            if (kept == NULL) {
-                nmo_scene_vtable.destroy(&decoded, NULL, &dctx);
-                return NMO_ERR_NOMEM;
-            }
             entries[write_idx] = (level_src_ic_entry_t){
                 .engine_id = eid,
-                .file_ic = kept,
+                .file_ic = descs[i].initial_value,
+                .reserved = descs[i].reserved,
             };
+            /* Detach both arena-owned chunks before destroying the decoded descriptors. */
+            descs[i].initial_value = NULL;
+            descs[i].reserved = NULL;
             if (!eng_map_put(&sctx->level_src_ic_map, eid, (int32_t)write_idx)) {
                 nmo_scene_vtable.destroy(&decoded, NULL, &dctx);
                 return NMO_ERR_NOMEM;
@@ -238,7 +236,7 @@ static nmo_status_t ensure_level_source_ics(eng_export_scene_ctx_t *sctx)
     return NMO_OK;
 }
 
-static const nmo_chunk_t *find_level_source_ic(
+static const level_src_ic_entry_t *find_level_source_entry(
     eng_export_scene_ctx_t *sctx,
     nmo_object_id_t engine_id,
     nmo_status_t *out_status)
@@ -252,7 +250,7 @@ static const nmo_chunk_t *find_level_source_ic(
         return NULL;
     }
     const level_src_ic_entry_t *entries = (const level_src_ic_entry_t *)sctx->level_src_ics;
-    return entries[idx].file_ic;
+    return &entries[idx];
 }
 
 static nmo_status_t serialize_behavior_ic(
@@ -840,6 +838,16 @@ static nmo_status_t project_scene_state(
                 continue;
             }
 
+            nmo_chunk_t *reserved = take_preserved_reserved(preserved, preserved_count, doc_id);
+            const level_src_ic_entry_t *source = NULL;
+            if (is_level_scene && (reserved == NULL || m->had_file_ic)) {
+                source = find_level_source_entry(sctx, m->id, &st);
+                if (st == NMO_OK && source != NULL && reserved == NULL) {
+                    st = clone_and_remap_source_chunk(
+                        sctx, source->reserved, sctx->level_src_mod_index, &reserved);
+                }
+                if (st != NMO_OK) break;
+            }
             nmo_chunk_t *ic_chunk = NULL;
             const eng_ic_t *ic = find_scene_ic(scene, m->id);
             if (ic != NULL && !ic->from_file) {
@@ -847,7 +855,7 @@ static nmo_status_t project_scene_state(
             } else if (m->file_ic != NULL) {
                 st = clone_and_remap_source_chunk(sctx, m->file_ic, scene_mod_idx, &ic_chunk);
             } else if (m->had_file_ic && is_level_scene) {
-                const nmo_chunk_t *src_ic = find_level_source_ic(sctx, m->id, &st);
+                const nmo_chunk_t *src_ic = source != NULL ? source->file_ic : NULL;
                 if (st == NMO_OK && src_ic != NULL) {
                     st = clone_and_remap_source_chunk(
                         sctx, src_ic, sctx->level_src_mod_index, &ic_chunk);
@@ -864,7 +872,7 @@ static nmo_status_t project_scene_state(
             out_descs[write_idx++] = (nmo_scene_object_desc_t){
                 .ref = nmo_ref_from_id(doc_id),
                 .initial_value = ic_chunk,
-                .reserved = take_preserved_reserved(preserved, preserved_count, doc_id),
+                .reserved = reserved,
                 .flags = m->flags & ~(uint32_t)CK_SCENEOBJECT_INTERNAL_IC,
             };
         }

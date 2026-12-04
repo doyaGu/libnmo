@@ -10,11 +10,14 @@
 #include "core/nmo_allocator_util.h"
 #include "core/nmo_utils.h"
 #include "format/nmo_chunk_api.h"
+#include "format/nmo_chunk_residue.h"
 #include "format/nmo_data.h"
 #include "format/nmo_id_remap.h"
 #include "nmo_runtime_kernel.h"
 #include "object/nmo_object_index.h"
 #include "object/nmo_object_repository.h"
+#include "object/nmo_object_system.h"
+#include "object/nmo_shadow_storage.h"
 #include "object/nmo_serialize_context.h"
 #include "type/nmo_type_system.h"
 
@@ -45,6 +48,8 @@ struct nmo_document_builder {
     size_t state_objects;
     size_t raw_chunk_objects;
     size_t opaque_object_chunks;
+    nmo_chunk_file_context_t *file_context;
+    size_t mapped_object_count;
     bool finished;
 };
 
@@ -134,6 +139,28 @@ static nmo_status_t builder_build_object_remaps(
     if (out_file_to_rt != NULL) {
         *out_file_to_rt = file_to_rt;
     }
+    return NMO_OK;
+}
+
+/* Object order is append-only. A context published on a finished chunk must
+   outlive the builder, including when another object is added later. */
+static nmo_status_t builder_ensure_file_context(nmo_document_builder_t *builder)
+{
+    nmo_document_t *doc = builder->document;
+    size_t count = nmo_object_repository_get_count(doc->repository);
+    if (builder->file_context != NULL && builder->mapped_object_count == count) return NMO_OK;
+    nmo_chunk_file_context_t *ctx = nmo_arena_alloc(
+        doc->arena, sizeof(*ctx), _Alignof(nmo_chunk_file_context_t));
+    if (ctx == NULL) return NMO_ERR_NOMEM;
+    nmo_id_remap_t *to_file, *from_file;
+    NMO_RETURN_IF_ERROR(builder_build_object_remaps(doc, doc->arena, &to_file, &from_file));
+    *ctx = (nmo_chunk_file_context_t){
+        .runtime_to_file = to_file,
+        .file_to_runtime = from_file,
+        .ref_tokens = nmo_object_repository_ref_tokens(doc->repository),
+    };
+    builder->file_context = ctx;
+    builder->mapped_object_count = count;
     return NMO_OK;
 }
 
@@ -952,6 +979,70 @@ nmo_status_t nmo_document_builder_clone_chunk(
     return NMO_OK;
 }
 
+nmo_status_t nmo_document_builder_preserve_object_residue(
+    nmo_document_builder_t *builder, nmo_object_id_t id,
+    const nmo_document_t *source, nmo_object_id_t source_id,
+    const nmo_id_remap_t *source_to_file, bool strict)
+{
+    if (builder == NULL || source == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    if (builder->finished || builder->document == NULL) return NMO_ERR_INVALID_STATE;
+    nmo_document_t *doc = builder->document;
+    const nmo_object_t *src = nmo_object_repository_find_by_id(source->repository, source_id);
+    nmo_object_t *dst = nmo_object_repository_find_by_id(doc->repository, id);
+    if (src == NULL || dst == NULL) return NMO_ERR_NOT_FOUND;
+    if (dst->state == NULL || dst->class_id != src->class_id) return NMO_ERR_INVALID_ARGUMENT;
+
+    size_t tail_size = 0;
+    const void *tail = nmo_shadow_get_chunk_tail(source->shadow_storage, source_id, &tail_size);
+    /* A deserializer can finish in any section. Its remaining bytes may
+       include sections the schema already writes. Prefer the section-aware
+       comparison whenever the source has a canonical baseline. */
+    const bool has_tail = !src->fidelity_captured && tail != NULL && tail_size > 0;
+    if (strict && (src->fidelity_unserializable ||
+                   (has_tail && !nmo_id_remap_is_identity(source_to_file)))) {
+        return NMO_ERR_VALIDATION_FAILED;
+    }
+    if (!has_tail && (src->chunk == NULL || src->fidelity_canonical == NULL)) return NMO_OK;
+    NMO_RETURN_IF_ERROR(builder_ensure_file_context(builder));
+    NMO_RETURN_IF_ERROR(builder_ensure_scratch(builder));
+
+    const nmo_type_runtime_t *types = nmo_context_get_type_runtime(doc->context);
+    nmo_object_t view = *dst;
+    /* Preserve the source wire version when comparing its sections. The
+       encoder reads the header from this chunk and writes a fresh chunk. */
+    view.chunk = src->chunk;
+    nmo_status_t st = NMO_OK;
+    nmo_chunk_t *canonical = nmo_object_system_serialize_object_state(
+        &view, types, builder->scratch, builder->scratch, doc->repository, NULL, &st);
+    if (canonical == NULL) return st != NMO_OK ? st : NMO_ERR_NOT_SUPPORTED;
+    if (has_tail) {
+        NMO_RETURN_IF_ERROR(nmo_shadow_capture_chunk_tail(doc->shadow_storage, id, tail, tail_size));
+    }
+    nmo_chunk_t *encoded = nmo_object_system_serialize_object_chunk(
+        &view, types, doc->arena, builder->scratch, doc->repository, NULL,
+        doc->shadow_storage, builder->file_context, &st);
+    if (encoded == NULL || encoded == src->chunk) return st != NMO_OK ? st : NMO_ERR_NOT_SUPPORTED;
+    if (!has_tail) {
+        if (strict && (encoded->data_version != src->chunk->data_version ||
+                       src->fidelity_canonical->data_version != src->chunk->data_version ||
+                       encoded->chunk_version != src->chunk->chunk_version ||
+                       src->fidelity_canonical->chunk_version != src->chunk->chunk_version)) {
+            return NMO_ERR_VALIDATION_FAILED;
+        }
+        nmo_chunk_residue_stats_t stats;
+        NMO_RETURN_IF_ERROR(nmo_chunk_merge_residue(
+            encoded, src->chunk, src->fidelity_canonical, source_to_file, builder->scratch, &stats));
+        if (strict && stats.ids_unknown != 0) return NMO_ERR_VALIDATION_FAILED;
+    }
+    nmo_object_id_t index;
+    NMO_RETURN_IF_ERROR(nmo_id_remap_lookup_id(builder->file_context->runtime_to_file, id, &index));
+    NMO_RETURN_IF_ERROR(nmo_object_system_fidelity_commit(
+        dst, encoded, NULL, canonical, NULL, doc->arena, index,
+        (uint32_t)builder->mapped_object_count, NULL));
+    dst->chunk = encoded;
+    return NMO_OK;
+}
+
 nmo_status_t nmo_document_builder_finish(
     nmo_document_builder_t *builder,
     nmo_document_t **out_document,
@@ -1038,30 +1129,11 @@ nmo_status_t nmo_document_builder_finish(
         }
         memset(doc_mgrs, 0, mgrs_bytes);
 
-        nmo_chunk_file_context_t *mgr_file_ctx = NULL;
         for (size_t i = 0; i < builder->manager_count; ++i) {
             nmo_chunk_t *mchunk = builder->managers[i].chunk;
             if (mchunk != NULL && (mchunk->chunk_options & NMO_CHUNK_OPTION_FILE) != 0u) {
-                if (mgr_file_ctx == NULL) {
-                    nmo_id_remap_t *file_to_rt = NULL;
-                    st = builder_build_object_remaps(doc, doc->arena, NULL, &file_to_rt);
-                    if (st != NMO_OK) {
-                        return st;
-                    }
-                    mgr_file_ctx = (nmo_chunk_file_context_t *)nmo_arena_alloc(
-                        doc->arena, sizeof(*mgr_file_ctx),
-                        _Alignof(nmo_chunk_file_context_t));
-                    if (mgr_file_ctx == NULL) {
-                        return NMO_ERR_NOMEM;
-                    }
-                    memset(mgr_file_ctx, 0, sizeof(*mgr_file_ctx));
-                    mgr_file_ctx->file_to_runtime = file_to_rt;
-                    mgr_file_ctx->ref_tokens =
-                        doc->repository != NULL
-                            ? nmo_object_repository_ref_tokens(doc->repository)
-                            : NULL;
-                }
-                nmo_chunk_set_file_context(mchunk, mgr_file_ctx);
+                NMO_RETURN_IF_ERROR(builder_ensure_file_context(builder));
+                nmo_chunk_set_file_context(mchunk, builder->file_context);
             }
             doc_mgrs[i].guid = builder->managers[i].guid;
             doc_mgrs[i].chunk = mchunk;
@@ -1080,7 +1152,10 @@ nmo_status_t nmo_document_builder_finish(
         if (obj != NULL) {
             obj->fidelity_load_index = (uint32_t)i;
             obj->fidelity_load_count = (uint32_t)obj_count;
-            obj->fidelity_captured = 0u;
+            if (obj->chunk != NULL && (obj->chunk->chunk_options & NMO_CHUNK_OPTION_FILE)) {
+                NMO_RETURN_IF_ERROR(builder_ensure_file_context(builder));
+                nmo_chunk_set_file_context(obj->chunk, builder->file_context);
+            }
         }
     }
 

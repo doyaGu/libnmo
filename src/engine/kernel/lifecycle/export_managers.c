@@ -7,6 +7,8 @@
 #include "export_internal.h"
 
 #include "core/nmo_utils.h"
+#include "format/nmo_chunk_api.h"
+#include "object/builtin/nmo_timemanager_schemas.h"
 #include "document/nmo_document.h"
 #include "document/nmo_document_file_state.h"
 #include "format/nmo_data.h"
@@ -156,8 +158,9 @@ static nmo_status_t collect_module_attr_categories(
     for (const eng_module_t *mod;
          st == NMO_OK && (mod = eng_export_module_iter_next(&mod_it)) != NULL;) {
         nmo_attributemanager_state_t src_state = {0};
-        if (nmo_document_attribute_types(mod->document, scratch, &src_state) != NMO_OK) {
-            continue;
+        st = nmo_document_attribute_types(mod->document, scratch, &src_state);
+        if (st != NMO_OK) {
+            break;
         }
 
         for (uint32_t c = 0u; c < src_state.category_count; ++c) {
@@ -227,9 +230,6 @@ static nmo_status_t emit_attribute_manager(
     nmo_document_builder_t *builder)
 {
     size_t type_count = engine->attributes.types.count;
-    if (type_count == 0u) {
-        return NMO_OK;
-    }
     if (type_count > (size_t)INT32_MAX) {
         return NMO_ERR_LIMIT_EXCEEDED;
     }
@@ -248,7 +248,7 @@ static nmo_status_t emit_attribute_manager(
 
     size_t attr_bytes = 0u;
     nmo_attribute_descriptor_t *descs = NULL;
-    if (st == NMO_OK) {
+    if (st == NMO_OK && type_count > 0u) {
         if (!nmo_safe_mul_size(type_count, sizeof(*descs), &attr_bytes)) {
             st = NMO_ERR_LIMIT_EXCEEDED;
         } else {
@@ -260,8 +260,8 @@ static nmo_status_t emit_attribute_manager(
         }
     }
 
-    if (st == NMO_OK) {
-        memset(descs, 0, attr_bytes);
+    if (st == NMO_OK && (type_count > 0u || cat_count > 0u)) {
+        if (descs != NULL) memset(descs, 0, attr_bytes);
         const eng_attribute_type_t *types =
             NMO_ARRAY_DATA(eng_attribute_type_t, &engine->attributes.types);
         for (size_t i = 0u; i < type_count; ++i) {
@@ -382,9 +382,36 @@ static nmo_status_t emit_behavior_manager(
         NMO_DOCUMENT_BUILD_MANAGER_REPLACE);
 }
 
+static nmo_status_t emit_time_manager(const nmo_engine_t *engine, nmo_document_builder_t *builder)
+{
+    const nmo_engine_time_settings_t *time = &engine->time_settings;
+    const nmo_timemanager_state_t settings = {
+        .frame_rate = time->frame_rate_limit,
+        .behavior_rate = time->behavior_rate_limit,
+        .max_delta_rate = time->max_delta > 0 ? 1000.0f / time->max_delta : 0,
+        .time_scale = time->time_scale,
+        .limit_options = time->limit_options,
+        .min_delta = time->min_delta,
+        .has_min_delta = true,
+    };
+    nmo_arena_t *scratch = nmo_arena_create(engine->host_allocator, 4096u);
+    if (scratch == NULL) return NMO_ERR_NOMEM;
+    nmo_chunk_t *chunk = NULL;
+    nmo_status_t st = nmo_document_builder_begin_manager_chunk(builder, scratch, &chunk);
+    if (st == NMO_OK) st = nmo_timemanager_write(chunk, &settings);
+    if (st == NMO_OK) {
+        nmo_chunk_close(chunk);
+        st = nmo_document_builder_add_manager_chunk(
+            builder, NMO_MANAGER_GUID_TIME, chunk, 0u, NMO_DOCUMENT_BUILD_MANAGER_REPLACE,
+            NMO_DOCUMENT_BUILD_CHUNK_SELF_CONTAINED, NULL);
+    }
+    nmo_arena_destroy(scratch);
+    return st;
+}
+
 nmo_status_t eng_export_emit_authoritative_managers(
     const nmo_engine_t *engine,
-    nmo_document_builder_t *builder)
+    nmo_document_builder_t *builder, bool has_level)
 {
     if (engine == NULL || builder == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
@@ -397,5 +424,6 @@ nmo_status_t eng_export_emit_authoritative_managers(
     if (st != NMO_OK) {
         return st;
     }
-    return emit_behavior_manager(engine, builder);
+    NMO_RETURN_IF_ERROR(emit_behavior_manager(engine, builder));
+    return has_level ? emit_time_manager(engine, builder) : NMO_OK;
 }

@@ -464,34 +464,42 @@ static int compare_ids(const void *a, const void *b)
     return x < y ? -1 : x > y;
 }
 
-size_t nmo_world_collect(const nmo_world_t *world, const nmo_world_query_desc_t *desc,
-                         nmo_object_id_t **out_ids)
+nmo_status_t nmo_world_collect_checked(const nmo_world_t *world, const nmo_world_query_desc_t *desc,
+                                       nmo_object_id_t **out_ids, size_t *out_count)
 {
+    if (out_ids == NULL || out_count == NULL) return NMO_ERR_INVALID_ARGUMENT;
     *out_ids = NULL;
-    if (world == NULL) return 0;
+    *out_count = 0;
+    if (world == NULL) return NMO_ERR_INVALID_ARGUMENT;
     nmo_allocator_t *scratch = world->scratch_allocator;
     size_t count = 0, capacity = 0;
     nmo_object_id_t *ids = NULL;
     nmo_world_iter_t it;
     nmo_world_query_begin(world, desc, &it);
     while (nmo_world_query_next(&it)) {
-        if (count + it.count > capacity) {
-            size_t grown = capacity ? capacity * 2 : 16;
-            while (grown < count + it.count) grown *= 2;
-            nmo_object_id_t *bigger = nmo_realloc_copy(
-                scratch, ids, capacity * sizeof(*ids), grown * sizeof(*ids), _Alignof(nmo_object_id_t));
-            if (bigger == NULL) {
-                nmo_free(scratch, ids);
-                return 0;
-            }
-            ids = bigger;
-            capacity = grown;
+        size_t needed;
+        if (!nmo_array_checked_count(count, it.count, sizeof(*ids), &needed)) {
+            nmo_free(scratch, ids);
+            return NMO_ERR_LIMIT_EXCEEDED;
+        }
+        if (!nmo_reserve_items(scratch, (void **)&ids, count, &capacity, needed, sizeof(*ids))) {
+            nmo_free(scratch, ids);
+            return NMO_ERR_NOMEM;
         }
         memcpy(ids + count, it.ids, it.count * sizeof(*ids));
         count += it.count;
     }
     if (count > 1) qsort(ids, count, sizeof(*ids), compare_ids);
     *out_ids = ids;
+    *out_count = count;
+    return NMO_OK;
+}
+
+size_t nmo_world_collect(const nmo_world_t *world, const nmo_world_query_desc_t *desc,
+                         nmo_object_id_t **out_ids)
+{
+    size_t count = 0;
+    (void)nmo_world_collect_checked(world, desc, out_ids, &count);
     return count;
 }
 

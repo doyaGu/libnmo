@@ -227,11 +227,12 @@ static nmo_status_t parse_embedded_subchunk(const uint32_t *parent_data,
 
     /* CKStateChunk::IterateAndDo skips the old compact embedded layout.
      * Its payload has no reference tables, even when it contains legacy markers. */
-    if (payload_dwords >= 4 && parent_data[header_pos + 2] == payload_dwords - 4) {
+    if (payload_dwords == 0u ||
+        (payload_dwords >= 4 && parent_data[header_pos + 2] == payload_dwords - 4)) {
         *out_is_compact = true;
         NMO_RETURN_OK();
     }
-    if (!dword_range_fits(header_pos, header_dwords, parent_dwords)) {
+    if (total_dwords < header_dwords) {
         NMO_RETURN_ERROR(NMO_ERR_TRUNCATED_CHUNK, NMO_SEVERITY_ERROR,
                          "Sub-chunk header out of bounds");
     }
