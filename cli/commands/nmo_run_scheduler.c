@@ -538,9 +538,11 @@ static uint64_t command_cost(char *const *commands, size_t count) {
     uint64_t frames = EDGE_COST;
     for (size_t i = 0; i < count; ++i) {
         const char *s = strchr(commands[i], ' ');
-        char *end;
-        unsigned long long hold = s ? strtoull(s + 1, &end, 10) : 0, after = 0;
-        if (s && !strncmp(commands[i], "lookahead ", 10) && *end == ' ')
+        if (!s)
+            continue;
+        char *end = NULL;
+        unsigned long long hold = strtoull(s + 1, &end, 10), after = 0;
+        if (!strncmp(commands[i], "lookahead ", 10) && *end == ' ')
             after = strtoull(end + 1, NULL, 10);
         frames += (uint64_t)hold + (uint64_t)after;
     }
