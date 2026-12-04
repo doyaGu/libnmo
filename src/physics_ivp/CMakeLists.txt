@@ -35,6 +35,9 @@ endif()
 # libnmo owns this option when it embeds libivp, including reconfigured build trees.
 set(IVP_ENABLE_CHECKPOINTS ${NMO_ENABLE_CHECKPOINTS})
 add_subdirectory("${NMO_IVP_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/libivp" EXCLUDE_FROM_ALL)
+# libnmo consumers treat the libivp headers as external.
+set_property(TARGET ivp APPEND PROPERTY INTERFACE_SYSTEM_INCLUDE_DIRECTORIES
+    "$<BUILD_INTERFACE:${NMO_IVP_SOURCE_DIR}/include>")
 # ...and its warnings stay warnings: a newer compiler than libivp's own CI
 # (Emscripten's) must not stop libnmo's build
 foreach(_nmo_ivp_target IN ITEMS ivp ivp_qhull)

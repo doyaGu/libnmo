@@ -1845,8 +1845,7 @@ TEST(world_storage, name_index_handles_rehash_duplicates_hide_remove_and_restore
 
 TEST(world_storage, reclaims_runtime_rows_index_pages_and_sparse_pages)
 {
-    nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
-    ASSERT_NOT_NULL(ctx);
+    nmo_context_t *ctx = NULL;
     counted_t heap = {.heap = nmo_allocator_default()};
     nmo_allocator_t alloc = nmo_allocator_custom(counted_alloc, counted_free, &heap);
     nmo_world_t *world = open_world(&ctx, &alloc);

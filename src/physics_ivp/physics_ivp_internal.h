@@ -53,6 +53,12 @@ typedef struct ivp_liquid {
     ivp_buoyancy_attacher_t *attacher;
 } ivp_liquid_t;
 
+#ifdef _MSC_VER
+/* The IVP state and vectors require the padding in these records. */
+#pragma warning(push)
+#pragma warning(disable: 4324)
+#endif
+
 /* A constraint, spring or force: its IVP state and controller */
 typedef struct ivp_joint {
     nmo_engine_physics_constraint_kind_t kind;
@@ -94,6 +100,10 @@ struct nmo_physics_ivp {
     ivp_liquid_t **liquids;
     size_t liquid_count, liquid_capacity;
 };
+
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
 
 enum { IVP_STORAGE_ALIGNMENT = 16 };
 
