@@ -1170,7 +1170,48 @@ TEST(chunk_id_remap, behaviorlink_refs_round_trip_and_failure_is_atomic) {
     nmo_arena_destroy(arena);
 }
 
+TEST(chunk_id_remap, serialized_behavior_owns_its_remapped_interface)
+{
+    nmo_arena_t *output = nmo_arena_create(NULL, 4096);
+    nmo_arena_t *scratch = nmo_arena_create(NULL, 4096);
+    ASSERT_NOT_NULL(output);
+    ASSERT_NOT_NULL(scratch);
+    nmo_id_remap_t *map = nmo_id_remap_create(output);
+    ASSERT_NOT_NULL(map);
+    ASSERT_EQ(NMO_OK, nmo_id_remap_add(map, 19u, 0u));
+    const nmo_chunk_file_context_t file = {.runtime_to_file = map};
+    nmo_behavior_state_t state;
+    ASSERT_EQ(NMO_OK, nmo_behavior_vtable.create(&state, NULL, NULL));
+    state.interface_chunk = nmo_chunk_create(output);
+    ASSERT_NOT_NULL(state.interface_chunk);
+    state.interface_ids_are_runtime = true;
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_write(state.interface_chunk));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_object_id(state.interface_chunk, 19u));
+    nmo_chunk_close(state.interface_chunk);
+    nmo_chunk_t *chunk = nmo_chunk_create(output);
+    ASSERT_NOT_NULL(chunk);
+    chunk->class_id = NMO_CID_BEHAVIOR;
+    chunk->data_version = 7;
+    nmo_chunk_set_file_context(chunk, &file);
+    nmo_serialize_context_t ctx = nmo_serialize_context_create_with_scratch(
+        output, scratch, NULL, NMO_SERIALIZE_FLAG_FILE_MODE, 0);
+    ASSERT_EQ(NMO_OK, nmo_behavior_serialize(&state, chunk, NULL, &ctx));
+    nmo_chunk_t *child = nmo_chunk_get_sub_chunk(chunk, 0);
+    ASSERT_NOT_NULL(child);
+    ASSERT_EQ(output, child->arena);
+    ASSERT_NE(state.interface_chunk, child);
+    ASSERT_EQ(1u, state.interface_chunk->ids.count);
+    ASSERT_EQ(0u, child->ids.count);
+    ASSERT_EQ(&file, child->file_context);
+    ASSERT_EQ(1u, child->data.count);
+    ASSERT_EQ(0u, NMO_ARENA_ARRAY_DATA(uint32_t, &child->data)[0]);
+    nmo_behavior_vtable.destroy(&state, NULL, NULL);
+    nmo_arena_destroy(scratch);
+    nmo_arena_destroy(output);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(chunk_id_remap, serialized_behavior_owns_its_remapped_interface);
     REGISTER_TEST(chunk_id_remap, behavior_unresolved_ref_round_trips_raw_id);
     REGISTER_TEST(chunk_id_remap, behavior_owner_requires_beobject_class);
     REGISTER_TEST(chunk_id_remap, behavior_legacy_file_layout_round_trips);

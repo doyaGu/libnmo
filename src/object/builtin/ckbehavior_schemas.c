@@ -1258,6 +1258,9 @@ static nmo_status_t nmo_behavior_serialize_internal(
                                                interface_data,
                                                NULL);
             if (result != NMO_OK) return result;
+            /* The private translation table only applies while writing. The cached
+               child now contains output-file indices like its parent. */
+            nmo_chunk_set_file_context(interface_out, out_chunk->file_context);
             result = nmo_chunk_write_sub_chunk(out_chunk, interface_out);
             if (result != NMO_OK) return result;
         } else if (in_state->interface_chunk && in_state->interface_ids_are_runtime &&
@@ -1267,18 +1270,23 @@ static nmo_status_t nmo_behavior_serialize_internal(
                file indices, as a chunk of the file */
             nmo_arena_t *temp_arena = (ser_ctx && ser_ctx->scratch)
                 ? ser_ctx->scratch : out_chunk->arena;
-            nmo_chunk_t *layout = nmo_chunk_clone(in_state->interface_chunk, temp_arena);
+            nmo_chunk_t *layout = nmo_chunk_clone(in_state->interface_chunk, out_chunk->arena);
             if (!layout) {
                 NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                                  "Cannot copy InterfaceChunk for output");
             }
             /* a layout naming an object since removed drops it, as a
                stale layout entry of Virtools Dev's is harmless */
-            result = nmo_chunk_remap_object_ids_or(layout, out_chunk->file_context->runtime_to_file,
-                                                   NMO_OBJECT_ID_INVALID, temp_arena);
+            /* Slot zero is a valid destination. An absent runtime ID becomes
+               the null file index, including a null in a tracked sequence. */
+            result = nmo_chunk_remap_file_indices(layout, out_chunk->file_context->runtime_to_file,
+                                                  NMO_OBJECT_ID_INVALID, temp_arena);
             if (result != NMO_OK) return result;
-            nmo_chunk_set_file_context(layout, NULL);
-            layout->chunk_options |= NMO_CHUNK_OPTION_FILE;
+            /* A saved interface with an ID table denotes legacy raw CK_IDs.
+               The translated layout uses ordinary file indices. */
+            layout->ids.count = 0;
+            layout->chunk_options &= ~(uint32_t)NMO_CHUNK_OPTION_IDS;
+            nmo_chunk_set_file_context(layout, out_chunk->file_context);
             result = nmo_chunk_write_sub_chunk(out_chunk, layout);
             if (result != NMO_OK) return result;
         } else if (in_state->interface_chunk) {
