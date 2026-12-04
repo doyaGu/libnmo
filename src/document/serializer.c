@@ -139,8 +139,8 @@ struct nmo_serializer {
     nmo_save_id_remap_plan_t *remap_plan;
     nmo_id_remap_t *file_index_remap;
     nmo_id_remap_t *load_to_file;   /**< index in the loaded file -> index in this file; NULL if none moved */
-    int fidelity_enabled;           /**< reuse original chunks and keep residue */
     nmo_chunk_file_context_t *chunk_file_ctx;
+    nmo_arena_t *object_chunk_arena;
 
     /* Phase 1 outputs: Manager info */
     nmo_manager_data_t *manager_entries;
@@ -942,51 +942,49 @@ static nmo_status_t save_build_remap_plan(nmo_serializer_t *ctx) {
         NMO_RETURN_IF_ERROR(nmo_id_remap_add(ctx->file_index_remap, obj->id, file_object_index));
     }
 
-    /* Objects that were loaded keep the ids of their original chunks in the
-       index space of the loaded file. A save that keeps every object in
-       place can reuse those chunks; one that filters or drops objects cannot
-       tell which of their references are still valid. */
+    /* Only the object table determines whether original file indices are valid. */
+    uint32_t original_count = 0;
+    size_t surviving = 0;
+    bool moved = false;
+    for (size_t i = 0; i < ctx->object_count; ++i) {
+        const nmo_object_t *obj = ctx->objects[i];
+        if (obj->fidelity_load_count == 0) continue;
+        if (original_count < obj->fidelity_load_count) original_count = obj->fidelity_load_count;
+        surviving++;
+        if (obj->fidelity_load_index != i) moved = true;
+    }
     ctx->load_to_file = NULL;
-    ctx->fidelity_enabled =
-        ctx->options.include_ids == NULL &&
-        (ctx->options.flags & (NMO_SAVE_AS_OBJECTS | NMO_SAVE_STRIP_INCLUDED_FILES)) == 0u;
-    if (ctx->fidelity_enabled) {
-        bool any_moved = false;
-        for (size_t i = 0; i < ctx->object_count; i++) {
+    if (moved || surviving != original_count) {
+        ctx->load_to_file = nmo_id_remap_create(save_scratch(ctx));
+        if (ctx->load_to_file == NULL) return NMO_ERR_NOMEM;
+        for (size_t i = 0; i < ctx->object_count; ++i) {
             const nmo_object_t *obj = ctx->objects[i];
-            if (obj != NULL && obj->fidelity_load_count != 0u && obj->fidelity_load_index != (uint32_t)i) {
-                any_moved = true;
-                break;
+            if (obj->fidelity_load_count != 0) {
+                NMO_RETURN_IF_ERROR(nmo_id_remap_add(ctx->load_to_file,
+                    obj->fidelity_load_index, (nmo_object_id_t)i));
             }
         }
-        /* A chunk that refers to an object that is gone has no image for that
-           id; the table has an entry for every loaded object that is left. */
-        bool any_missing = false;
-        if (!any_moved) {
-            uint32_t load_count = 0;
-            size_t present = 0;
-            for (size_t i = 0; i < ctx->object_count; i++) {
-                const nmo_object_t *obj = ctx->objects[i];
-                if (obj != NULL && obj->fidelity_load_count != 0u) {
-                    load_count = obj->fidelity_load_count;
-                    present++;
-                }
-            }
-            any_missing = present != load_count && load_count != 0;
+        NMO_RETURN_IF_ERROR(nmo_id_remap_mark_missing_indices(ctx->load_to_file, original_count));
+    }
+    /* Saving a different object order must not rebase the document's source chunks.
+       Later saves still use the original file indices, including after a rejected save. */
+    ctx->object_chunk_arena = ctx->arena;
+    if (ctx->load_to_file != NULL || ctx->options.include_ids != NULL ||
+        (original_count != 0 && original_count != ctx->object_count)) {
+        ctx->object_chunk_arena = save_scratch(ctx);
+        size_t object_bytes;
+        if (!nmo_safe_mul_size(ctx->object_count, sizeof(nmo_object_t), &object_bytes))
+            return NMO_ERR_LIMIT_EXCEEDED;
+        nmo_object_t *copies = nmo_arena_alloc(save_scratch(ctx), object_bytes, alignof(nmo_object_t));
+        nmo_object_t **views = nmo_arena_alloc(save_scratch(ctx),
+            ctx->object_count * sizeof(*views), alignof(nmo_object_t *));
+        if (copies == NULL || views == NULL) return NMO_ERR_NOMEM;
+        for (size_t i = 0; i < ctx->object_count; ++i) {
+            copies[i] = *ctx->objects[i];
+            copies[i].storage_arena = save_scratch(ctx);
+            views[i] = &copies[i];
         }
-        if (any_moved || any_missing) {
-            ctx->load_to_file = nmo_id_remap_create(save_scratch(ctx));
-            if (ctx->load_to_file == NULL) {
-                return SAVE_ERR(NMO_ERR_NOMEM, "Load index remap allocation failed");
-            }
-            for (size_t i = 0; i < ctx->object_count; i++) {
-                const nmo_object_t *obj = ctx->objects[i];
-                if (obj != NULL && obj->fidelity_load_count != 0u) {
-                    NMO_RETURN_IF_ERROR(nmo_id_remap_add(ctx->load_to_file, obj->fidelity_load_index,
-                                                        (nmo_object_id_t)i));
-                }
-            }
-        }
+        ctx->objects = views;
     }
 
     ctx->chunk_file_ctx = (nmo_chunk_file_context_t *)nmo_arena_alloc(
@@ -1177,13 +1175,13 @@ static nmo_status_t save_serialize_objects(nmo_serializer_t *ctx) {
 
         nmo_chunk_t *old_chunk = obj->chunk;
         nmo_chunk_t *fidelity_current = NULL;
-        if (ctx->fidelity_enabled && obj->fidelity_captured && old_chunk != NULL) {
+        if (obj->fidelity_captured && old_chunk != NULL) {
             nmo_fidelity_outcome_t outcome = nmo_object_system_fidelity_inspect(
                 obj, ctx->type_rt, save_scratch(ctx), save_scratch(ctx), ctx->repo,
                 ctx->logger, &fidelity_current);
             if (outcome == NMO_FIDELITY_UNCHANGED && !require_schema) {
                 nmo_chunk_t *reused = nmo_object_system_fidelity_reuse(
-                    obj, fidelity_current, ctx->load_to_file, ctx->arena, (uint32_t)i,
+                    obj, fidelity_current, ctx->load_to_file, ctx->object_chunk_arena, (uint32_t)i,
                     (uint32_t)ctx->object_count);
                 if (reused != NULL) {
                     obj->chunk = reused;
@@ -1194,16 +1192,26 @@ static nmo_status_t save_serialize_objects(nmo_serializer_t *ctx) {
                 }
             }
         }
+        if (ctx->load_to_file != NULL && (ctx->options.flags & NMO_SAVE_STRICT_FIDELITY) &&
+            fidelity_current == NULL) {
+            size_t tail_size = 0;
+            nmo_shadow_get_chunk_tail(shadow_storage, obj->id, &tail_size);
+            if (tail_size != 0u || obj->fidelity_unserializable) {
+                return SAVE_ERR(NMO_ERR_VALIDATION_FAILED,
+                                "Strict fidelity cannot translate the original object data");
+            }
+        }
         /* The chunk is about to be replaced; until the state is committed the
            old digest and canonical no longer describe it. */
         const uint8_t was_captured = obj->fidelity_captured;
         obj->fidelity_captured = 0;
         nmo_status_t serialize_status = NMO_OK;
         obj->chunk = serialize_object_with_schema(
-            obj, ctx->type_rt, ctx->arena, save_scratch(ctx), ctx->repo, ctx->logger,
-            shadow_storage, ctx->chunk_file_ctx, require_schema, &serialize_status);
+            obj, ctx->type_rt, ctx->object_chunk_arena, save_scratch(ctx), ctx->repo, ctx->logger,
+            fidelity_current != NULL && obj->fidelity_canonical != NULL ? NULL : shadow_storage,
+            ctx->chunk_file_ctx, require_schema, &serialize_status);
 
-        if (obj->chunk == NULL && obj->fidelity_unserializable && ctx->fidelity_enabled &&
+        if (obj->chunk == NULL && obj->fidelity_unserializable &&
             old_chunk != NULL && ctx->load_to_file == NULL && !require_schema) {
             /* The state was never writable (the schema's checks are stricter than
                the engine's); the chunk it was loaded from still is. */
@@ -1271,15 +1279,9 @@ static nmo_status_t save_serialize_objects(nmo_serializer_t *ctx) {
             /* Carry what the schema does not model from the old chunk into the
                new one, and remember what the state serializes to. */
             if (fidelity_current != NULL) {
-                /* The shadow tail is already part of the new chunk. */
-                size_t shadow_tail_size = 0;
                 size_t residue_ids_unknown = 0;
-                const bool has_shadow_tail =
-                    shadow_storage != NULL &&
-                    nmo_shadow_get_chunk_tail(shadow_storage, obj->id, &shadow_tail_size) != NULL &&
-                    shadow_tail_size > 0;
                 nmo_status_t fidelity_status = nmo_object_system_fidelity_commit(
-                    obj, obj->chunk, has_shadow_tail ? NULL : old_chunk, fidelity_current,
+                    obj, obj->chunk, old_chunk, fidelity_current,
                     ctx->load_to_file,
                     save_scratch(ctx), (uint32_t)i, (uint32_t)ctx->object_count,
                     &residue_ids_unknown);

@@ -915,13 +915,16 @@ TEST(engine_export, modeled_material_keeps_source_tail_across_live_edits)
     engine_fixture_t f;
     fixture_begin_document(&f);
     fixture_create(&f, NMO_CID_MATERIAL, "Coated");
+    fixture_create(&f, NMO_CID_GROUP, "Last");
     const char *path = NMO_TEST_SCRATCH_FILE("engine_fidelity_material.nmo");
     ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(f.document, path, NULL, NULL));
     ASSERT_EQ(NMO_OK, nmo_document_load_file(f.ctx, path, NULL, &f.engine_document));
     nmo_object_repository_t *repo = nmo_document_internal_repository(f.engine_document);
     nmo_object_t *material = nmo_object_repository_find_by_name(repo, "Coated");
     ASSERT_NOT_NULL(material);
-    const uint32_t tail = 0xdecafbad;
+    nmo_object_t *last = nmo_object_repository_find_by_name(repo, "Last");
+    ASSERT_NOT_NULL(last);
+    const uint32_t tail = last->fidelity_load_index;
     ASSERT_EQ(NMO_OK, nmo_chunk_array_append(&material->chunk->data, material->chunk->arena,
                                              sizeof(tail), &tail));
     ASSERT_EQ(NMO_OK, nmo_object_system_capture_fidelity(
@@ -931,13 +934,39 @@ TEST(engine_export, modeled_material_keeps_source_tail_across_live_edits)
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
     nmo_engine_material_set_power(f.engine, material->id, 12.5f);
     nmo_save_options_t strict = nmo_save_options_default();
-    strict.flags |= NMO_SAVE_STRICT_FIDELITY;
+    strict.flags |= NMO_SAVE_STRICT_FIDELITY | NMO_SAVE_STRIP_INCLUDED_FILES;
     ASSERT_EQ(NMO_OK, nmo_engine_save_file(f.engine, path, NULL, &strict, NULL));
 
     /* Moving the material to slot zero makes its opaque tail ambiguous. */
     nmo_engine_export_options_t subset = nmo_engine_export_options_default();
     subset.include_ids = &material->id;
     subset.include_count = 1;
+    ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_engine_save_file(f.engine, path, &subset, &strict, NULL));
+    const nmo_object_id_t prefix[] = {f.owner_id, material->id};
+    strict.include_ids = prefix;
+    strict.include_count = 2;
+    ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_engine_save_file(f.engine, path, NULL, &strict, NULL));
+    /* A best-effort subset must not change the file indices used by subsequent strict saves. */
+    nmo_save_options_t compatible = strict;
+    compatible.flags &= ~(uint32_t)NMO_SAVE_STRICT_FIDELITY;
+    const char *partial_path = NMO_TEST_SCRATCH_FILE("engine_fidelity_subset.nmo");
+    ASSERT_EQ(NMO_OK, nmo_document_save_file(f.engine_document, partial_path, &compatible));
+    ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_document_save_file(f.engine_document, partial_path, &strict));
+    strict.include_ids = NULL;
+    strict.include_count = 0;
+    nmo_engine_destroy(f.engine);
+    f.engine = NULL;
+    /* Appending a new object leaves every original slot in place on both saves. */
+    nmo_object_id_t appended;
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(f.engine_document, NMO_CID_GROUP,
+        "Appended", NMO_GUID_NULL, &appended, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_save_file(f.engine_document, partial_path, &strict));
+    ASSERT_EQ(NMO_OK, nmo_document_save_file(f.engine_document, partial_path, &strict));
+    remove(partial_path);
+    ASSERT_EQ(NMO_OK, nmo_object_repository_remove(repo, last->id));
+    ASSERT_EQ(NMO_OK, nmo_engine_create(f.engine_document, NULL, &f.engine));
+    subset = nmo_engine_export_options_default();
+    subset.flags = NMO_ENGINE_EXPORT_NO_SAVE_HOOKS;
     ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_engine_save_file(f.engine, path, &subset, &strict, NULL));
     nmo_document_t *saved = NULL;
     ASSERT_EQ(NMO_OK, nmo_document_load_file(f.ctx, path, NULL, &saved));

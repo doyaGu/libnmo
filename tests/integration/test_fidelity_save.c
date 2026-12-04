@@ -253,8 +253,7 @@ TEST(fidelity_save, level_scene_follows_the_objects_when_indices_change)
     nmo_context_release(ctx);
 }
 
-/* A save that does not use the original chunks replaces them with its own; the
- * next save must not take those for the ones the object was loaded with. */
+/* Attachment stripping and a subsequent full save both retain the original object chunks. */
 TEST(fidelity_save, full_save_after_a_strip_save_is_unchanged)
 {
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
@@ -270,24 +269,23 @@ TEST(fidelity_save, full_save_after_a_strip_save_is_unchanged)
     ASSERT_NOT_NULL(plain);
     ASSERT_NOT_NULL(subset);
 
-    /* A save that turns the fidelity mechanism off still replaces the chunks
-     * (here with the same flag the tools use to strip included files). */
     nmo_save_options_t partial = nmo_save_options_default();
     partial.flags |= NMO_SAVE_STRIP_INCLUDED_FILES;
     ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(subset, SCRATCH_FILE, &partial, NULL));
-
-    /* That save replaced the chunk of every object that has a state, so none of
-     * them may still claim the digest of the chunk it was loaded with. */
-    nmo_object_repository_t *subset_repo = nmo_document_internal_repository(subset);
-    size_t still_captured = 0;
-    for (size_t i = 0; i < nmo_object_repository_get_count(subset_repo); i++) {
-        const nmo_object_t *candidate = nmo_object_repository_get_by_index(subset_repo, i);
-        if (candidate != NULL && candidate->fidelity_captured &&
-            nmo_object_get_state(candidate) != NULL) {
-            still_captured++;
+    nmo_document_t *stripped = load_document(ctx, SCRATCH_FILE);
+    ASSERT_NOT_NULL(stripped);
+    nmo_object_repository_t *loaded = nmo_document_internal_repository(plain);
+    nmo_object_repository_t *saved = nmo_document_internal_repository(stripped);
+    ASSERT_EQ(nmo_object_repository_get_count(loaded), nmo_object_repository_get_count(saved));
+    for (size_t i = 0; i < nmo_object_repository_get_count(loaded); ++i) {
+        const nmo_object_t *original = nmo_object_repository_get_by_index(loaded, i);
+        const nmo_object_t *output = nmo_object_repository_get_by_index(saved, i);
+        if (original->fidelity_captured) {
+            ASSERT_NOT_NULL(output->chunk);
+            ASSERT_TRUE(nmo_chunk_equivalent(original->chunk, output->chunk));
         }
     }
-    ASSERT_EQ(0u, still_captured);
+    nmo_document_release(stripped);
 
     nmo_save_options_t full = nmo_save_options_default();
     ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(plain, "fidelity_plain.tmp", &full, NULL));

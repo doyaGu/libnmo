@@ -423,6 +423,8 @@ static nmo_status_t build_module_remaps(
         }
 
         size_t total = nmo_object_repository_get_count(mod->repo);
+        uint32_t original_count = nmo_document_get_file_info(mod->document).object_count;
+        size_t surviving = 0;
         bool identical = true;
         for (size_t i = 0u; i < total; ++i) {
             const nmo_object_t *obj = nmo_object_repository_get_by_index(mod->repo, i);
@@ -432,19 +434,23 @@ static nmo_status_t build_module_remaps(
             int32_t export_id = eid != NMO_OBJECT_ID_NONE
                 ? eng_map_get(engine_to_export, eid)
                 : -1;
-            nmo_object_id_t src_file_idx = (obj != NULL && obj->fidelity_load_count != 0u)
+            nmo_object_id_t src_file_idx = obj->fidelity_load_count != 0u
                 ? obj->fidelity_load_index
                 : (nmo_object_id_t)i;
-            nmo_object_id_t src_file_id = (obj != NULL && obj->file_id != NMO_OBJECT_ID_NONE)
+            nmo_object_id_t src_file_id = obj->file_id != NMO_OBJECT_ID_NONE
                 ? obj->file_id
                 : local;
-            if (obj == NULL || export_id <= 0 ||
+            if (obj->fidelity_load_count != 0u) {
+                surviving++;
+                if (original_count < obj->fidelity_load_count) original_count = obj->fidelity_load_count;
+            }
+            if (export_id <= 0 ||
                 (nmo_object_id_t)(export_id - 1) != src_file_idx ||
                 (nmo_object_id_t)export_id != src_file_id) {
                 identical = false;
-                break;
             }
         }
+        if (original_count != 0u && surviving != original_count) identical = false;
         module_remaps[m].identity_preserved = identical;
         if (identical) {
             continue;
@@ -470,7 +476,9 @@ static nmo_status_t build_module_remaps(
                 ? obj->file_id
                 : local;
             nmo_object_id_t existing = 0u;
-            if (nmo_id_remap_lookup_id(file_index_remap, src_file_idx, &existing) != NMO_OK) {
+            /* New objects in an edited document never occupy a slot in the source file. */
+            if ((original_count == 0u || obj->fidelity_load_count != 0u) &&
+                nmo_id_remap_lookup_id(file_index_remap, src_file_idx, &existing) != NMO_OK) {
                 nmo_status_t st = nmo_id_remap_add(
                     file_index_remap, src_file_idx,
                     export_id > 0 ? (nmo_object_id_t)(export_id - 1) : NMO_OBJECT_ID_INVALID);
@@ -487,6 +495,7 @@ static nmo_status_t build_module_remaps(
                 }
             }
         }
+        NMO_RETURN_IF_ERROR(nmo_id_remap_mark_missing_indices(file_index_remap, original_count));
         module_remaps[m].file_index_remap = file_index_remap;
         module_remaps[m].object_id_remap = object_id_remap;
     }
