@@ -522,6 +522,69 @@ TEST(comparison, compare_null_result) {
     nmo_context_release(ctx);
 }
 
+TEST(comparison, indexed_matcher_tiers_and_ambiguity) {
+    nmo_context_t *ctx = create_test_context();
+    ASSERT_NOT_NULL(ctx);
+
+    nmo_document_t *document1 = nmo_document_create(ctx, NULL);
+    nmo_document_t *document2 = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document1);
+    ASSERT_NOT_NULL(document2);
+
+    nmo_object_repository_t *repo1 = nmo_document_internal_repository(document1);
+    nmo_object_repository_t *repo2 = nmo_document_internal_repository(document2);
+    const nmo_allocator_t *allocator = nmo_context_get_allocator(ctx);
+
+    /* Case 1: duplicate file_id in doc2 disambiguated by file_index (score 7 > 6). */
+    nmo_object_t *a1 = create_test_object(allocator, 10, 41, "UniqueFileIdx");
+    nmo_object_t *a2_wrong = create_test_object(allocator, 20, 41, "Other");
+    nmo_object_t *a2_right = create_test_object(allocator, 21, 41, "UniqueFileIdx");
+    ASSERT_NOT_NULL(a1);
+    ASSERT_NOT_NULL(a2_wrong);
+    ASSERT_NOT_NULL(a2_right);
+    a1->file_id = 77; a1->file_index = 2;
+    a2_wrong->file_id = 77; a2_wrong->file_index = 1;
+    a2_right->file_id = 77; a2_right->file_index = 2;
+
+    /* Case 2: fallback to (class_id, name) when file_id and id differ, plus ambiguity. */
+    nmo_object_t *n1 = create_test_object(allocator, 11, 42, "UniqueByName");
+    nmo_object_t *n2 = create_test_object(allocator, 22, 42, "UniqueByName");
+    nmo_object_t *amb1 = create_test_object(allocator, 12, 43, "DupName");
+    nmo_object_t *amb2a = create_test_object(allocator, 23, 43, "DupName");
+    nmo_object_t *amb2b = create_test_object(allocator, 24, 43, "DupName");
+    ASSERT_NOT_NULL(n1);
+    ASSERT_NOT_NULL(n2);
+    ASSERT_NOT_NULL(amb1);
+    ASSERT_NOT_NULL(amb2a);
+    ASSERT_NOT_NULL(amb2b);
+
+    ASSERT_EQ(NMO_OK, nmo_object_repository_add(repo1, &a1));
+    ASSERT_EQ(NMO_OK, nmo_object_repository_add(repo1, &n1));
+    ASSERT_EQ(NMO_OK, nmo_object_repository_add(repo1, &amb1));
+
+    ASSERT_EQ(NMO_OK, nmo_object_repository_add(repo2, &a2_wrong));
+    ASSERT_EQ(NMO_OK, nmo_object_repository_add(repo2, &a2_right));
+    ASSERT_EQ(NMO_OK, nmo_object_repository_add(repo2, &n2));
+    ASSERT_EQ(NMO_OK, nmo_object_repository_add(repo2, &amb2a));
+    ASSERT_EQ(NMO_OK, nmo_object_repository_add(repo2, &amb2b));
+
+    nmo_comparison_result_t result;
+    nmo_comparison_result_init(&result);
+    ASSERT_EQ(NMO_OK, compare_documents(
+        document1, document2,
+        NMO_COMPARE_NAMES | NMO_COMPARE_CLASS_IDS | NMO_COMPARE_IGNORE_ORDER,
+        &result));
+
+    /* a1 matched a2_right (name matches), n1 matched n2 (name matches), amb1 reported ambiguous. */
+    ASSERT_EQ(result.match, 0);
+    ASSERT_EQ(result.objects_matched, 2u);
+    ASSERT_TRUE(has_diff_type(&result, NMO_DIFF_OBJECT_MISSING));
+
+    nmo_document_release(document1);
+    nmo_document_release(document2);
+    nmo_context_release(ctx);
+}
+
 /* ============================================================================
  * Test Registration
  * ============================================================================ */
@@ -555,5 +618,6 @@ TEST_MAIN_BEGIN()
     /* Null safety */
     REGISTER_TEST(comparison, compare_null_documents);
     REGISTER_TEST(comparison, compare_null_result);
+    REGISTER_TEST(comparison, indexed_matcher_tiers_and_ambiguity);
 TEST_MAIN_END()
 

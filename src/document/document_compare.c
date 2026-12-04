@@ -23,6 +23,10 @@
 #include "format/nmo_header1.h"
 #include "core/nmo_guid.h"
 #include "core/nmo_arena.h"
+#include "core/nmo_hash.h"
+#include <stdalign.h>
+#include <stdbool.h>
+#include <stdint.h>
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -89,6 +93,307 @@ static nmo_object_id_t remap_or_identity(const nmo_id_remap_t *remap, nmo_object
         return mapped;
     }
     return id;
+}
+
+typedef struct doc_u32_slot {
+    uint32_t key;
+    int32_t head;
+} doc_u32_slot_t;
+
+typedef struct doc_name_slot {
+    nmo_class_id_t class_id;
+    const char *name;
+    uint64_t hash;
+    int32_t head;
+} doc_name_slot_t;
+
+typedef struct doc_match_index {
+    nmo_object_t **objects;
+    size_t count;
+    doc_u32_slot_t *fid_slots;
+    size_t fid_cap;
+    int32_t *fid_next;
+    doc_u32_slot_t *id_slots;
+    size_t id_cap;
+    int32_t *id_next;
+    doc_name_slot_t *name_slots;
+    size_t name_cap;
+    int32_t *name_next;
+} doc_match_index_t;
+
+static size_t doc_next_pow2(size_t n) {
+    size_t cap = 16u;
+    while (cap < n && cap <= (SIZE_MAX >> 1)) {
+        cap <<= 1;
+    }
+    return cap;
+}
+
+static uint32_t doc_hash_u32(uint32_t x) {
+    x ^= x >> 16;
+    x *= 0x7feb352du;
+    x ^= x >> 15;
+    x *= 0x846ca68bu;
+    x ^= x >> 16;
+    return x;
+}
+
+static uint64_t doc_hash_class_name(nmo_class_id_t class_id, const char *name) {
+    uint64_t h = (uint64_t)nmo_hash_fnv1a(name, strlen(name));
+    uint64_t c = (uint64_t)class_id * 0x9e3779b97f4a7c15ull;
+    h ^= c + (h << 6) + (h >> 2);
+    return h;
+}
+
+static doc_u32_slot_t *doc_u32_slot_find_or_insert(doc_u32_slot_t *slots,
+                                                   size_t cap,
+                                                   uint32_t key,
+                                                   bool insert) {
+    size_t mask = cap - 1u;
+    size_t pos = (size_t)doc_hash_u32(key) & mask;
+    for (;;) {
+        uint32_t cur = slots[pos].key;
+        if (cur == key) {
+            return &slots[pos];
+        }
+        if (cur == 0u) {
+            if (!insert) {
+                return NULL;
+            }
+            slots[pos].key = key;
+            slots[pos].head = -1;
+            return &slots[pos];
+        }
+        pos = (pos + 1u) & mask;
+    }
+}
+
+static doc_name_slot_t *doc_name_slot_find_or_insert(doc_name_slot_t *slots,
+                                                     size_t cap,
+                                                     nmo_class_id_t class_id,
+                                                     const char *name,
+                                                     uint64_t hash,
+                                                     bool insert) {
+    size_t mask = cap - 1u;
+    size_t pos = (size_t)hash & mask;
+    for (;;) {
+        const char *cur = slots[pos].name;
+        if (cur == NULL) {
+            if (!insert) {
+                return NULL;
+            }
+            slots[pos].class_id = class_id;
+            slots[pos].name = name;
+            slots[pos].hash = hash;
+            slots[pos].head = -1;
+            return &slots[pos];
+        }
+        if (slots[pos].hash == hash &&
+            slots[pos].class_id == class_id &&
+            strcmp(cur, name) == 0) {
+            return &slots[pos];
+        }
+        pos = (pos + 1u) & mask;
+    }
+}
+
+static bool doc_match_index_build(doc_match_index_t *idx,
+                                  nmo_object_t **objects,
+                                  size_t count,
+                                  nmo_arena_t *arena) {
+    memset(idx, 0, sizeof(*idx));
+    idx->objects = objects;
+    idx->count = count;
+    if (objects == NULL || count == 0 || arena == NULL || count > (size_t)INT32_MAX) {
+        return count == 0;
+    }
+
+    size_t fid_count = 0;
+    size_t id_count = 0;
+    size_t name_count = 0;
+    for (size_t j = 0; j < count; j++) {
+        const nmo_object_t *obj = objects[j];
+        if (obj == NULL) {
+            continue;
+        }
+        if (obj->file_id != 0) fid_count++;
+        if (obj->id != 0) id_count++;
+        if (obj->name != NULL && obj->name[0] != '\0') name_count++;
+    }
+
+    if (fid_count > 0) {
+        idx->fid_cap = doc_next_pow2(fid_count * 2u + 1u);
+        idx->fid_slots = (doc_u32_slot_t *)nmo_arena_alloc(
+            arena, idx->fid_cap * sizeof(doc_u32_slot_t), alignof(doc_u32_slot_t));
+        idx->fid_next = (int32_t *)nmo_arena_alloc(
+            arena, count * sizeof(int32_t), alignof(int32_t));
+        if (idx->fid_slots == NULL || idx->fid_next == NULL) {
+            return false;
+        }
+        memset(idx->fid_slots, 0, idx->fid_cap * sizeof(doc_u32_slot_t));
+    }
+
+    if (id_count > 0) {
+        idx->id_cap = doc_next_pow2(id_count * 2u + 1u);
+        idx->id_slots = (doc_u32_slot_t *)nmo_arena_alloc(
+            arena, idx->id_cap * sizeof(doc_u32_slot_t), alignof(doc_u32_slot_t));
+        idx->id_next = (int32_t *)nmo_arena_alloc(
+            arena, count * sizeof(int32_t), alignof(int32_t));
+        if (idx->id_slots == NULL || idx->id_next == NULL) {
+            return false;
+        }
+        memset(idx->id_slots, 0, idx->id_cap * sizeof(doc_u32_slot_t));
+    }
+
+    if (name_count > 0) {
+        idx->name_cap = doc_next_pow2(name_count * 2u + 1u);
+        idx->name_slots = (doc_name_slot_t *)nmo_arena_alloc(
+            arena, idx->name_cap * sizeof(doc_name_slot_t), alignof(doc_name_slot_t));
+        idx->name_next = (int32_t *)nmo_arena_alloc(
+            arena, count * sizeof(int32_t), alignof(int32_t));
+        if (idx->name_slots == NULL || idx->name_next == NULL) {
+            return false;
+        }
+        memset(idx->name_slots, 0, idx->name_cap * sizeof(doc_name_slot_t));
+    }
+
+    /* Insert from high index to low index so each bucket list iterates in ascending index order. */
+    for (size_t j = count; j-- > 0;) {
+        const nmo_object_t *obj = objects[j];
+        if (obj == NULL) {
+            continue;
+        }
+        if (idx->fid_cap > 0 && obj->file_id != 0) {
+            doc_u32_slot_t *slot = doc_u32_slot_find_or_insert(
+                idx->fid_slots, idx->fid_cap, obj->file_id, true);
+            idx->fid_next[j] = slot->head;
+            slot->head = (int32_t)j;
+        }
+        if (idx->id_cap > 0 && obj->id != 0) {
+            doc_u32_slot_t *slot = doc_u32_slot_find_or_insert(
+                idx->id_slots, idx->id_cap, obj->id, true);
+            idx->id_next[j] = slot->head;
+            slot->head = (int32_t)j;
+        }
+        if (idx->name_cap > 0 && obj->name != NULL && obj->name[0] != '\0') {
+            uint64_t h = doc_hash_class_name(obj->class_id, obj->name);
+            doc_name_slot_t *slot = doc_name_slot_find_or_insert(
+                idx->name_slots, idx->name_cap, obj->class_id, obj->name, h, true);
+            idx->name_next[j] = slot->head;
+            slot->head = (int32_t)j;
+        }
+    }
+
+    return true;
+}
+
+static int find_best_object_match_indexed(doc_match_index_t *idx,
+                                          const nmo_object_t *obj1,
+                                          const uint8_t *used2) {
+    if (idx == NULL || obj1 == NULL || idx->count == 0) {
+        return -1;
+    }
+
+    /* Tier 1: matching file_id yields score 5..7, strictly above id (3..4) and name (2). */
+    if (obj1->file_id != 0 && idx->fid_cap > 0) {
+        doc_u32_slot_t *slot = doc_u32_slot_find_or_insert(
+            idx->fid_slots, idx->fid_cap, obj1->file_id, false);
+        if (slot != NULL) {
+            int best_index = -1;
+            int best_score = 0;
+            int best_ambiguous = 0;
+            int32_t *link = &slot->head;
+            while (*link >= 0) {
+                int32_t j = *link;
+                if (used2 != NULL && used2[j]) {
+                    *link = idx->fid_next[j];
+                    continue;
+                }
+                const nmo_object_t *obj2 = idx->objects[j];
+                int score = (obj1->class_id == obj2->class_id) ? 6 : 5;
+                if (obj1->file_index != 0 && obj2->file_index != 0 &&
+                    obj1->file_index == obj2->file_index) {
+                    score++;
+                }
+                if (score > best_score) {
+                    best_score = score;
+                    best_index = (int)j;
+                    best_ambiguous = 0;
+                } else if (score == best_score) {
+                    best_ambiguous = 1;
+                    if (best_score == 7) {
+                        return -2;
+                    }
+                }
+                link = &idx->fid_next[j];
+            }
+            if (best_index >= 0) {
+                return best_ambiguous ? -2 : best_index;
+            }
+        }
+    }
+
+    /* Tier 2: matching runtime id yields score 3..4, strictly above name (2). */
+    if (obj1->id != 0 && idx->id_cap > 0) {
+        doc_u32_slot_t *slot = doc_u32_slot_find_or_insert(
+            idx->id_slots, idx->id_cap, obj1->id, false);
+        if (slot != NULL) {
+            int best_index = -1;
+            int best_score = 0;
+            int best_ambiguous = 0;
+            int32_t *link = &slot->head;
+            while (*link >= 0) {
+                int32_t j = *link;
+                if (used2 != NULL && used2[j]) {
+                    *link = idx->id_next[j];
+                    continue;
+                }
+                const nmo_object_t *obj2 = idx->objects[j];
+                int score = (obj1->class_id == obj2->class_id) ? 4 : 3;
+                if (score > best_score) {
+                    best_score = score;
+                    best_index = (int)j;
+                    best_ambiguous = 0;
+                } else if (score == best_score) {
+                    best_ambiguous = 1;
+                    if (best_score == 4) {
+                        return -2;
+                    }
+                }
+                link = &idx->id_next[j];
+            }
+            if (best_index >= 0) {
+                return best_ambiguous ? -2 : best_index;
+            }
+        }
+    }
+
+    /* Tier 3: matching (class_id, non-empty name) yields score 2; any second unused match is ambiguous. */
+    if (obj1->name != NULL && obj1->name[0] != '\0' && idx->name_cap > 0) {
+        uint64_t h = doc_hash_class_name(obj1->class_id, obj1->name);
+        doc_name_slot_t *slot = doc_name_slot_find_or_insert(
+            idx->name_slots, idx->name_cap, obj1->class_id, obj1->name, h, false);
+        if (slot != NULL) {
+            int best_index = -1;
+            int32_t *link = &slot->head;
+            while (*link >= 0) {
+                int32_t j = *link;
+                if (used2 != NULL && used2[j]) {
+                    *link = idx->name_next[j];
+                    continue;
+                }
+                if (best_index < 0) {
+                    best_index = (int)j;
+                } else {
+                    return -2;
+                }
+                link = &idx->name_next[j];
+            }
+            return best_index;
+        }
+    }
+
+    return -1;
 }
 
 static int object_match_score(const nmo_object_t *obj1, const nmo_object_t *obj2) {
@@ -302,13 +607,19 @@ static nmo_id_remap_t *build_id_remap_by_file_id(nmo_object_t **objects1,
         return NULL;
     }
 
-    uint8_t *used1 = NULL;
-    if (count1 > 0) {
-        used1 = (uint8_t *)calloc(count1, sizeof(uint8_t));
-        if (used1 == NULL) {
-            return remap;
-        }
+    if (count1 == 0 || count2 == 0) {
+        return remap;
     }
+
+    uint8_t *used1 = (uint8_t *)calloc(count1, sizeof(uint8_t));
+    if (used1 == NULL) {
+        return remap;
+    }
+
+    nmo_arena_t *index_arena = nmo_arena_create(NULL, 0);
+    doc_match_index_t index1;
+    bool use_index = (index_arena != NULL) &&
+                     doc_match_index_build(&index1, objects1, count1, index_arena);
 
     for (size_t i = 0; i < count2; i++) {
         nmo_object_t *obj2 = objects2[i];
@@ -316,7 +627,9 @@ static nmo_id_remap_t *build_id_remap_by_file_id(nmo_object_t **objects1,
             continue;
         }
 
-        int best_index = find_best_object_match(obj2, objects1, count1, used1);
+        int best_index = use_index
+            ? find_best_object_match_indexed(&index1, obj2, used1)
+            : find_best_object_match(obj2, objects1, count1, used1);
         if (best_index < 0) {
             continue;
         }
@@ -327,11 +640,12 @@ static nmo_id_remap_t *build_id_remap_by_file_id(nmo_object_t **objects1,
         }
 
         (void)nmo_id_remap_add(remap, obj2->id, obj1->id);
-        if (used1 != NULL) {
-            used1[(size_t)best_index] = 1;
-        }
+        used1[(size_t)best_index] = 1;
     }
 
+    if (index_arena != NULL) {
+        nmo_arena_destroy(index_arena);
+    }
     free(used1);
 
     return remap;
@@ -340,7 +654,7 @@ static nmo_id_remap_t *build_id_remap_by_file_id(nmo_object_t **objects1,
 static int compare_chunks_normalized(const nmo_chunk_t *chunk1,
                                      const nmo_chunk_t *chunk2,
                                      const nmo_id_remap_t *remap,
-                                     nmo_arena_t *arena,
+                                     nmo_arena_t *chunk_arena,
                                      const nmo_object_t *obj1,
                                      const nmo_object_t *obj2,
                                      nmo_object_id_t object_id,
@@ -362,8 +676,9 @@ static int compare_chunks_normalized(const nmo_chunk_t *chunk1,
 
     const nmo_chunk_t *compare_chunk2 = chunk2;
     nmo_chunk_t *clone2 = NULL;
-    if (remap != NULL && arena != NULL) {
-        clone2 = nmo_chunk_clone(chunk2, arena);
+    if (remap != NULL && chunk_arena != NULL) {
+        nmo_arena_reset(chunk_arena);
+        clone2 = nmo_chunk_clone(chunk2, chunk_arena);
         if (clone2 != NULL) {
             (void)nmo_chunk_remap_object_ids(clone2, remap);
             compare_chunk2 = clone2;
@@ -533,10 +848,19 @@ int nmo_document_compare_objects(const nmo_document_t *document1,
         nmo_comparison_add_diff(result, NMO_DIFF_OBJECT_COUNT, 0, ctx);
     }
     
-    nmo_arena_t *arena = nmo_arena_create(NULL, 0);
+    nmo_arena_t *arena = NULL;
+    nmo_arena_t *chunk_arena = NULL;
     nmo_id_remap_t *remap = NULL;
-    if (arena != NULL) {
-        remap = build_id_remap_by_file_id(objects1, count1, objects2, count2, arena);
+    const nmo_id_remap_t *active_remap = NULL;
+    if ((flags & NMO_COMPARE_CHUNKS) != 0 && count1 > 0 && count2 > 0) {
+        arena = nmo_arena_create(NULL, 0);
+        if (arena != NULL) {
+            remap = build_id_remap_by_file_id(objects1, count1, objects2, count2, arena);
+            if (remap != NULL && !nmo_id_remap_is_identity(remap)) {
+                active_remap = remap;
+                chunk_arena = nmo_arena_create(NULL, 0);
+            }
+        }
     }
 
     /* Compare objects by semantic identity first, then optionally enforce order. */
@@ -546,6 +870,9 @@ int nmo_document_compare_objects(const nmo_document_t *document1,
     if (count2 > 0) {
         used2 = (uint8_t *)calloc(count2, sizeof(uint8_t));
         if (used2 == NULL) {
+            if (chunk_arena) {
+                nmo_arena_destroy(chunk_arena);
+            }
             if (arena) {
                 nmo_arena_destroy(arena);
             }
@@ -553,13 +880,20 @@ int nmo_document_compare_objects(const nmo_document_t *document1,
         }
     }
 
+    nmo_arena_t *index_arena = (count2 > 0) ? nmo_arena_create(NULL, 0) : NULL;
+    doc_match_index_t index2;
+    bool use_index = (index_arena != NULL) &&
+                     doc_match_index_build(&index2, objects2, count2, index_arena);
+
     for (size_t i = 0; i < count1; i++) {
         nmo_object_t *obj1 = objects1[i];
         if (obj1 == NULL) {
             continue;
         }
 
-        int match_index = find_best_object_match(obj1, objects2, count2, used2);
+        int match_index = use_index
+            ? find_best_object_match_indexed(&index2, obj1, used2)
+            : find_best_object_match(obj1, objects2, count2, used2);
         if (match_index == -2) {
             char ctx[NMO_DIFF_CONTEXT_MAX];
             char obj_ctx[NMO_DIFF_CONTEXT_MAX];
@@ -590,7 +924,7 @@ int nmo_document_compare_objects(const nmo_document_t *document1,
             all_match = 0;
         }
 
-        if (compare_objects(obj1, objects2[matched_index], flags, remap, arena, result)) {
+        if (compare_objects(obj1, objects2[matched_index], flags, active_remap, chunk_arena, result)) {
             result->objects_matched++;
         } else {
             all_match = 0;
@@ -615,8 +949,12 @@ int nmo_document_compare_objects(const nmo_document_t *document1,
         all_match = 0;
     }
 
+    if (index_arena != NULL) {
+        nmo_arena_destroy(index_arena);
+    }
     free(used2);
 
+    if (chunk_arena) nmo_arena_destroy(chunk_arena);
     if (arena) nmo_arena_destroy(arena);
     return all_match;
 }
@@ -725,17 +1063,24 @@ static int nmo_document_compare_managers(const nmo_document_t *document1,
         }
     }
 
-    nmo_arena_t *arena = nmo_arena_create(NULL, 0);
+    nmo_arena_t *arena = NULL;
     nmo_id_remap_t *remap2to1 = NULL;
-    if (arena != NULL) {
-        nmo_object_repository_t *repo1 = nmo_document_internal_repository(document1);
-        nmo_object_repository_t *repo2 = nmo_document_internal_repository(document2);
-        if (repo1 != NULL && repo2 != NULL) {
-            size_t object_count1 = 0;
-            size_t object_count2 = 0;
-            nmo_object_t **objects1 = nmo_object_repository_get_all(repo1, &object_count1);
-            nmo_object_t **objects2 = nmo_object_repository_get_all(repo2, &object_count2);
-            remap2to1 = build_id_remap_by_file_id(objects1, object_count1, objects2, object_count2, arena);
+    const nmo_id_remap_t *active_remap2to1 = NULL;
+    if (count1 > 0 && count2 > 0) {
+        arena = nmo_arena_create(NULL, 0);
+        if (arena != NULL) {
+            nmo_object_repository_t *repo1 = nmo_document_internal_repository(document1);
+            nmo_object_repository_t *repo2 = nmo_document_internal_repository(document2);
+            if (repo1 != NULL && repo2 != NULL) {
+                size_t object_count1 = 0;
+                size_t object_count2 = 0;
+                nmo_object_t **objects1 = nmo_object_repository_get_all(repo1, &object_count1);
+                nmo_object_t **objects2 = nmo_object_repository_get_all(repo2, &object_count2);
+                remap2to1 = build_id_remap_by_file_id(objects1, object_count1, objects2, object_count2, arena);
+                if (remap2to1 != NULL && !nmo_id_remap_is_identity(remap2to1)) {
+                    active_remap2to1 = remap2to1;
+                }
+            }
         }
     }
 
@@ -801,7 +1146,7 @@ static int nmo_document_compare_managers(const nmo_document_t *document1,
             used2[(size_t)match_index] = 1;
         }
 
-        if (compare_manager_chunks(mgr1, &managers2[match_index], remap2to1, arena, result)) {
+        if (compare_manager_chunks(mgr1, &managers2[match_index], active_remap2to1, arena, result)) {
             result->managers_matched++;
         } else {
             all_match = 0;
@@ -949,6 +1294,19 @@ static int nmo_document_compare_shadow(const nmo_document_t *document1,
         }
     }
 
+    size_t tails1 = nmo_shadow_chunk_tail_count(shadow1);
+    size_t tails2 = nmo_shadow_chunk_tail_count(shadow2);
+    if (tails1 != tails2) {
+        char ctx[NMO_DIFF_CONTEXT_MAX];
+        snprintf(ctx, sizeof(ctx), "shadow chunk tail count mismatch: %zu vs %zu", tails1, tails2);
+        nmo_comparison_add_diff(result, NMO_DIFF_SHADOW_DATA, 0, ctx);
+        all_match = 0;
+    }
+
+    if (tails1 == 0 && tails2 == 0) {
+        return all_match;
+    }
+
     nmo_arena_t *arena = nmo_arena_create(NULL, 0);
     const nmo_id_remap_t *remap1to2 = NULL;
     const nmo_id_remap_t *remap2to1 = NULL;
@@ -960,18 +1318,13 @@ static int nmo_document_compare_shadow(const nmo_document_t *document1,
             size_t object_count2 = 0;
             nmo_object_t **objects1 = nmo_object_repository_get_all(repo1, &object_count1);
             nmo_object_t **objects2 = nmo_object_repository_get_all(repo2, &object_count2);
-            remap2to1 = build_id_remap_by_file_id(objects1, object_count1, objects2, object_count2, arena);
-            remap1to2 = build_id_remap_by_file_id(objects2, object_count2, objects1, object_count1, arena);
+            if (tails2 > 0) {
+                remap2to1 = build_id_remap_by_file_id(objects1, object_count1, objects2, object_count2, arena);
+            }
+            if (tails1 > 0) {
+                remap1to2 = build_id_remap_by_file_id(objects2, object_count2, objects1, object_count1, arena);
+            }
         }
-    }
-
-    size_t tails1 = nmo_shadow_chunk_tail_count(shadow1);
-    size_t tails2 = nmo_shadow_chunk_tail_count(shadow2);
-    if (tails1 != tails2) {
-        char ctx[NMO_DIFF_CONTEXT_MAX];
-        snprintf(ctx, sizeof(ctx), "shadow chunk tail count mismatch: %zu vs %zu", tails1, tails2);
-        nmo_comparison_add_diff(result, NMO_DIFF_SHADOW_DATA, 0, ctx);
-        all_match = 0;
     }
 
     nmo_shadow_compare_iter_ctx_t ctx12 = {
