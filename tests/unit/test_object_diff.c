@@ -800,6 +800,44 @@ TEST(object_diff, format_path_prefers_explicit_type_view_name) {
     fixture_destroy(&fx);
 }
 
+TEST(object_diff, deduplicated_duplicate_bucket_with_high_degree_hub) {
+    diff_fixture_t fx;
+    ASSERT_TRUE(fixture_init(&fx));
+
+    /* Hub with > 64 incoming edges exercises fallback flooding mixed with grouped <= 64 edges,
+       plus equivalence-class deduplication over many identical duplicate-named nodes. */
+    nmo_object_t *hub1 = add_object(fx.ctx, fx.doc1, 1, CID_OWNER, "Hub", sizeof(owner_state_t));
+    nmo_object_t *hub2 = add_object(fx.ctx, fx.doc2, 501, CID_OWNER, "Hub", sizeof(owner_state_t));
+    ASSERT_NOT_NULL(hub1);
+    ASSERT_NOT_NULL(hub2);
+    ((owner_state_t *)nmo_object_get_state(hub1))->tag = 99;
+    ((owner_state_t *)nmo_object_get_state(hub2))->tag = 99;
+
+    for (uint32_t k = 0; k < 72u; k++) {
+        nmo_object_t *n1 = add_object(fx.ctx, fx.doc1, 10u + k, CID_NODE, "Leaf", sizeof(node_state_t));
+        nmo_object_t *n2 = add_object(fx.ctx, fx.doc2, 600u + k, CID_NODE, "Leaf", sizeof(node_state_t));
+        ASSERT_NOT_NULL(n1);
+        ASSERT_NOT_NULL(n2);
+        node_state_t *st1 = (node_state_t *)nmo_object_get_state(n1);
+        node_state_t *st2 = (node_state_t *)nmo_object_get_state(n2);
+        st1->parent = 1u;
+        st2->parent = 501u;
+        st1->value = (int32_t)(k % 4u);
+        st2->value = (int32_t)(k % 4u);
+    }
+
+    nmo_diff_result_t diff;
+    ASSERT_EQ(NMO_OK, run_diff(&fx, NULL, &diff));
+    ASSERT_EQ(73u, diff.identical_count);
+    ASSERT_EQ(0u, diff.changed_count);
+    ASSERT_EQ(0u, diff.renamed_count);
+    ASSERT_EQ(0u, diff.added_count);
+    ASSERT_EQ(0u, diff.removed_count);
+    nmo_diff_result_destroy(&diff);
+
+    fixture_destroy(&fx);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(object_diff, pure_rename_not_add_remove_not_identical);
     REGISTER_TEST(object_diff, rename_and_changed_both_reported);
@@ -813,5 +851,6 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(object_diff, min_similarity_rejects_low_pairs);
     REGISTER_TEST(object_diff, result_stable_across_repeated_runs);
     REGISTER_TEST(object_diff, format_path_prefers_explicit_type_view_name);
+    REGISTER_TEST(object_diff, deduplicated_duplicate_bucket_with_high_degree_hub);
 TEST_MAIN_END()
 

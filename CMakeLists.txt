@@ -476,6 +476,8 @@ set(NMO_RUNTIME_SOURCES
 # Document layer sources
 set(NMO_DOCUMENT_SOURCES
     src/document/object_diff.c
+    src/document/object_diff_match.c
+    src/document/object_diff_solve.c
     src/document/document_file_state.c
     src/document/document_export.c
     src/document/document_load.c

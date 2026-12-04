@@ -1,5 +1,6 @@
 #include "object/nmo_object_diff.h"
 
+#include "object_diff_internal.h"
 #include "document_internal.h"
 #include "core/nmo_allocator.h"
 #include "core/nmo_arena.h"
@@ -26,102 +27,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-typedef struct {
-    nmo_context_t *ctx;
-    nmo_type_registry_t *registry;
-    nmo_object_repository_t *repo;
-} diff_side_t;
-
-typedef struct {
-    nmo_allocator_t *allocator;
-    nmo_object_id_t *ids1;
-    nmo_object_id_t *ids2;
-    size_t count;
-} match_lookup_t;
-
-typedef struct {
-    uint32_t other;
-    nmo_class_id_t other_class;
-    nmo_ref_kind_t kind;
-} topo_edge_t;
-
-typedef struct {
-    nmo_object_t *obj;
-    nmo_object_id_t id;
-    nmo_class_id_t cid;
-    const char *name;
-    uint64_t sig;
-    size_t out_start;
-    size_t out_count;
-    size_t in_start;
-    size_t in_count;
-} diff_node_t;
-
-typedef struct {
-    diff_side_t side;
-    nmo_allocator_t *allocator;
-    diff_node_t *nodes;
-    size_t count;
-    topo_edge_t *out_edges;
-    topo_edge_t *in_edges;
-} graph_side_t;
-
-typedef struct {
-    nmo_allocator_t *allocator;
-    int *to2_by1;
-    int *to1_by2;
-    float *sim_by1;
-    uint8_t *anchor_by1;
-    size_t n1;
-    size_t n2;
-} match_state_t;
-
-typedef struct {
-    nmo_class_id_t cid;
-    uint32_t *idx1;
-    size_t count1;
-    size_t cap1;
-    uint32_t *idx2;
-    size_t count2;
-    size_t cap2;
-} class_bucket_t;
-
-typedef struct {
-    nmo_allocator_t *allocator;
-    class_bucket_t *items;
-    size_t count;
-    size_t cap;
-} class_bucket_array_t;
-
-typedef struct {
-    nmo_class_id_t cid;
-    uint32_t *u1;
-    size_t n1;
-    uint32_t *u2;
-    size_t n2;
-    float *s0;
-    float *s;
-    float *tmp;
-} class_matrix_t;
-
-typedef struct {
-    nmo_allocator_t *allocator;
-    class_matrix_t *items;
-    size_t count;
-    size_t cap;
-} class_matrix_array_t;
-
-typedef struct {
-    const graph_side_t *g1;
-    const graph_side_t *g2;
-    const match_state_t *match;
-    const class_matrix_array_t *mats;
-    int *slot1;
-    int *slot2;
-    int *pos1;
-    int *pos2;
-} flood_env_t;
 
 typedef struct {
     void *raw;
@@ -270,9 +175,19 @@ static void match_lookup_reset(match_lookup_t *lookup)
 
 static nmo_object_id_t match_lookup_map_left(const match_lookup_t *lookup, nmo_object_id_t id1)
 {
-    if (!lookup || id1 == 0) return 0;
-    for (size_t i = 0; i < lookup->count; i++) {
-        if (lookup->ids1[i] == id1) return lookup->ids2[i];
+    if (!lookup || id1 == 0 || lookup->count == 0) return 0;
+    size_t lo = 0;
+    size_t hi = lookup->count;
+    while (lo < hi) {
+        size_t mid = lo + ((hi - lo) >> 1);
+        if (lookup->ids1[mid] < id1) {
+            lo = mid + 1u;
+        } else {
+            hi = mid;
+        }
+    }
+    if (lo < lookup->count && lookup->ids1[lo] == id1) {
+        return lookup->ids2[lo];
     }
     return 0;
 }
@@ -1032,761 +947,6 @@ static uint64_t compute_signature(const nmo_object_t *obj, const nmo_type_regist
     return ((uint64_t)nmo_object_get_class_id(obj) << 32) | (uint64_t)sig;
 }
 
-static bool build_graph_side(const diff_side_t *src, nmo_allocator_t *allocator, graph_side_t *dst)
-{
-    memset(dst, 0, sizeof(*dst));
-    dst->side = *src;
-    dst->allocator = allocator;
-
-    size_t n = nmo_object_repository_get_count(src->repo);
-    if (!n) return true;
-
-    dst->nodes = (diff_node_t *)diff_alloc_array(
-        allocator, n, sizeof(diff_node_t), _Alignof(diff_node_t), true);
-    if (!dst->nodes) return false;
-    dst->count = n;
-    for (size_t i = 0; i < n; i++) {
-        nmo_object_t *obj = nmo_object_repository_get_by_index(src->repo, i);
-        if (obj == NULL) {
-            continue;
-        }
-        dst->nodes[i].obj = obj;
-        dst->nodes[i].id = nmo_object_get_id(obj);
-        dst->nodes[i].cid = nmo_object_get_class_id(obj);
-        dst->nodes[i].name = nmo_object_get_name(obj);
-        dst->nodes[i].sig = compute_signature(obj, src->registry);
-    }
-
-    if (!src->registry) return true;
-    nmo_arena_t *a = nmo_arena_create(allocator, 64 * 1024);
-    if (!a) return true;
-    nmo_ref_graph_t *g = nmo_ref_graph_create(src->repo, src->registry, a);
-    if (!g) {
-        nmo_arena_destroy(a);
-        return true;
-    }
-
-    nmo_ref_edge_t *edges = NULL;
-    size_t edge_count = 0;
-    if (nmo_ref_graph_get_edges(g, &edges, &edge_count) != NMO_OK || !edges || !edge_count) {
-        nmo_ref_graph_destroy(g);
-        nmo_arena_destroy(a);
-        return true;
-    }
-
-    size_t *out_count = (size_t *)diff_alloc_array(
-        allocator, n, sizeof(size_t), _Alignof(size_t), true);
-    size_t *in_count = (size_t *)diff_alloc_array(
-        allocator, n, sizeof(size_t), _Alignof(size_t), true);
-    int *fi = (int *)diff_alloc_array(
-        allocator, edge_count, sizeof(int), _Alignof(int), false);
-    int *ti = (int *)diff_alloc_array(
-        allocator, edge_count, sizeof(int), _Alignof(int), false);
-    if (!out_count || !in_count || !fi || !ti) {
-        diff_free(allocator, out_count);
-        diff_free(allocator, in_count);
-        diff_free(allocator, fi);
-        diff_free(allocator, ti);
-        nmo_ref_graph_destroy(g);
-        nmo_arena_destroy(a);
-        return false;
-    }
-
-    for (size_t e = 0; e < edge_count; e++) {
-        fi[e] = -1;
-        ti[e] = -1;
-        for (size_t i = 0; i < n; i++) {
-            if (dst->nodes[i].id == edges[e].from) fi[e] = (int)i;
-            if (dst->nodes[i].id == edges[e].to) ti[e] = (int)i;
-        }
-        if (fi[e] >= 0 && ti[e] >= 0) {
-            out_count[(size_t)fi[e]]++;
-            in_count[(size_t)ti[e]]++;
-        }
-    }
-
-    size_t out_total = 0, in_total = 0;
-    for (size_t i = 0; i < n; i++) {
-        dst->nodes[i].out_start = out_total;
-        dst->nodes[i].out_count = out_count[i];
-        out_total += out_count[i];
-        dst->nodes[i].in_start = in_total;
-        dst->nodes[i].in_count = in_count[i];
-        in_total += in_count[i];
-    }
-
-    if (out_total) {
-        dst->out_edges = (topo_edge_t *)diff_alloc_array(
-            allocator, out_total, sizeof(topo_edge_t), _Alignof(topo_edge_t), true);
-    }
-    if (in_total) {
-        dst->in_edges = (topo_edge_t *)diff_alloc_array(
-            allocator, in_total, sizeof(topo_edge_t), _Alignof(topo_edge_t), true);
-    }
-    if ((out_total && !dst->out_edges) || (in_total && !dst->in_edges)) {
-        diff_free(allocator, out_count);
-        diff_free(allocator, in_count);
-        diff_free(allocator, fi);
-        diff_free(allocator, ti);
-        nmo_ref_graph_destroy(g);
-        nmo_arena_destroy(a);
-        return false;
-    }
-
-    size_t *oc = (size_t *)diff_alloc_array(
-        allocator, n, sizeof(size_t), _Alignof(size_t), true);
-    size_t *ic = (size_t *)diff_alloc_array(
-        allocator, n, sizeof(size_t), _Alignof(size_t), true);
-    if (!oc || !ic) {
-        diff_free(allocator, oc);
-        diff_free(allocator, ic);
-        diff_free(allocator, out_count);
-        diff_free(allocator, in_count);
-        diff_free(allocator, fi);
-        diff_free(allocator, ti);
-        nmo_ref_graph_destroy(g);
-        nmo_arena_destroy(a);
-        return false;
-    }
-
-    for (size_t e = 0; e < edge_count; e++) {
-        if (fi[e] < 0 || ti[e] < 0) continue;
-        size_t from = (size_t)fi[e], to = (size_t)ti[e];
-        size_t op = dst->nodes[from].out_start + oc[from]++;
-        size_t ip = dst->nodes[to].in_start + ic[to]++;
-        dst->out_edges[op].other = (uint32_t)to;
-        dst->out_edges[op].other_class = dst->nodes[to].cid;
-        dst->out_edges[op].kind = edges[e].kind;
-        dst->in_edges[ip].other = (uint32_t)from;
-        dst->in_edges[ip].other_class = dst->nodes[from].cid;
-        dst->in_edges[ip].kind = edges[e].kind;
-    }
-
-    diff_free(allocator, oc);
-    diff_free(allocator, ic);
-    diff_free(allocator, out_count);
-    diff_free(allocator, in_count);
-    diff_free(allocator, fi);
-    diff_free(allocator, ti);
-    nmo_ref_graph_destroy(g);
-    nmo_arena_destroy(a);
-    return true;
-}
-
-static void graph_side_destroy(graph_side_t *g)
-{
-    if (!g) return;
-    diff_free(g->allocator, g->nodes);
-    diff_free(g->allocator, g->out_edges);
-    diff_free(g->allocator, g->in_edges);
-    memset(g, 0, sizeof(*g));
-}
-
-static class_bucket_t *bucket_find(class_bucket_array_t *arr, nmo_class_id_t cid)
-{
-    for (size_t i = 0; i < arr->count; i++) if (arr->items[i].cid == cid) return &arr->items[i];
-    return NULL;
-}
-
-static bool bucket_push(nmo_allocator_t *allocator,
-                        uint32_t **arr, size_t *count, size_t *cap, uint32_t idx)
-{
-    if (*count >= *cap) {
-        size_t nc = *cap < 8 ? 8 : *cap * 2;
-        uint32_t *ni = (uint32_t *)diff_realloc_array(
-            allocator, *arr, nc, sizeof(uint32_t), _Alignof(uint32_t));
-        if (!ni) return false;
-        *arr = ni;
-        *cap = nc;
-    }
-    (*arr)[(*count)++] = idx;
-    return true;
-}
-
-static bool build_buckets(const graph_side_t *g1, const graph_side_t *g2, class_bucket_array_t *out)
-{
-    memset(out, 0, sizeof(*out));
-    out->allocator = g1 ? g1->allocator : NULL;
-    for (size_t i = 0; i < g1->count; i++) {
-        class_bucket_t *b = bucket_find(out, g1->nodes[i].cid);
-        if (!b) {
-            if (out->count >= out->cap) {
-                size_t nc = out->cap < 16 ? 16 : out->cap * 2;
-                class_bucket_t *ni = (class_bucket_t *)diff_realloc_array(
-                    out->allocator, out->items, nc, sizeof(class_bucket_t), _Alignof(class_bucket_t));
-                if (!ni) return false;
-                out->items = ni;
-                out->cap = nc;
-            }
-            b = &out->items[out->count++];
-            memset(b, 0, sizeof(*b));
-            b->cid = g1->nodes[i].cid;
-        }
-        if (!bucket_push(out->allocator, &b->idx1, &b->count1, &b->cap1, (uint32_t)i)) return false;
-    }
-    for (size_t i = 0; i < g2->count; i++) {
-        class_bucket_t *b = bucket_find(out, g2->nodes[i].cid);
-        if (!b) {
-            if (out->count >= out->cap) {
-                size_t nc = out->cap < 16 ? 16 : out->cap * 2;
-                class_bucket_t *ni = (class_bucket_t *)diff_realloc_array(
-                    out->allocator, out->items, nc, sizeof(class_bucket_t), _Alignof(class_bucket_t));
-                if (!ni) return false;
-                out->items = ni;
-                out->cap = nc;
-            }
-            b = &out->items[out->count++];
-            memset(b, 0, sizeof(*b));
-            b->cid = g2->nodes[i].cid;
-        }
-        if (!bucket_push(out->allocator, &b->idx2, &b->count2, &b->cap2, (uint32_t)i)) return false;
-    }
-    return true;
-}
-
-static void buckets_destroy(class_bucket_array_t *b)
-{
-    if (!b) return;
-    for (size_t i = 0; i < b->count; i++) {
-        diff_free(b->allocator, b->items[i].idx1);
-        diff_free(b->allocator, b->items[i].idx2);
-    }
-    diff_free(b->allocator, b->items);
-    memset(b, 0, sizeof(*b));
-}
-
-static bool match_init(match_state_t *m, size_t n1, size_t n2, nmo_allocator_t *allocator)
-{
-    memset(m, 0, sizeof(*m));
-    m->allocator = allocator;
-    m->n1 = n1; m->n2 = n2;
-    m->to2_by1 = (int *)diff_alloc_array(allocator, n1, sizeof(int), _Alignof(int), false);
-    m->to1_by2 = (int *)diff_alloc_array(allocator, n2, sizeof(int), _Alignof(int), false);
-    m->sim_by1 = (float *)diff_alloc_array(allocator, n1, sizeof(float), _Alignof(float), true);
-    m->anchor_by1 = (uint8_t *)diff_alloc_array(allocator, n1, sizeof(uint8_t), _Alignof(uint8_t), true);
-
-    if ((n1 && (!m->to2_by1 || !m->sim_by1 || !m->anchor_by1)) || (n2 && !m->to1_by2)) {
-        diff_free(allocator, m->to2_by1);
-        diff_free(allocator, m->to1_by2);
-        diff_free(allocator, m->sim_by1);
-        diff_free(allocator, m->anchor_by1);
-        memset(m, 0, sizeof(*m));
-        return false;
-    }
-    for (size_t i = 0; i < n1; i++) m->to2_by1[i] = -1;
-    for (size_t j = 0; j < n2; j++) m->to1_by2[j] = -1;
-    return true;
-}
-
-static void match_destroy(match_state_t *m)
-{
-    if (!m) return;
-    diff_free(m->allocator, m->to2_by1);
-    diff_free(m->allocator, m->to1_by2);
-    diff_free(m->allocator, m->sim_by1);
-    diff_free(m->allocator, m->anchor_by1);
-    memset(m, 0, sizeof(*m));
-}
-
-static bool match_add(match_state_t *m, uint32_t i, uint32_t j, float sim, bool anchor)
-{
-    if (!m || i >= m->n1 || j >= m->n2) return false;
-    if (m->to2_by1[i] >= 0 || m->to1_by2[j] >= 0) return false;
-    m->to2_by1[i] = (int)j;
-    m->to1_by2[j] = (int)i;
-    m->sim_by1[i] = sim;
-    m->anchor_by1[i] = anchor ? 1u : 0u;
-    return true;
-}
-
-static size_t count_name(const class_bucket_t *b, const graph_side_t *g, bool left,
-                         const match_state_t *m, const char *name)
-{
-    size_t c = 0;
-    if (left) {
-        for (size_t i = 0; i < b->count1; i++) {
-            uint32_t idx = b->idx1[i];
-            if (m->to2_by1[idx] >= 0) continue;
-            if (strcmp(norm_name(g->nodes[idx].name), name) == 0) c++;
-        }
-    } else {
-        for (size_t i = 0; i < b->count2; i++) {
-            uint32_t idx = b->idx2[i];
-            if (m->to1_by2[idx] >= 0) continue;
-            if (strcmp(norm_name(g->nodes[idx].name), name) == 0) c++;
-        }
-    }
-    return c;
-}
-
-static int find_name(const class_bucket_t *b, const graph_side_t *g, bool left,
-                     const match_state_t *m, const char *name)
-{
-    if (left) {
-        for (size_t i = 0; i < b->count1; i++) {
-            uint32_t idx = b->idx1[i];
-            if (m->to2_by1[idx] >= 0) continue;
-            if (strcmp(norm_name(g->nodes[idx].name), name) == 0) return (int)idx;
-        }
-    } else {
-        for (size_t i = 0; i < b->count2; i++) {
-            uint32_t idx = b->idx2[i];
-            if (m->to1_by2[idx] >= 0) continue;
-            if (strcmp(norm_name(g->nodes[idx].name), name) == 0) return (int)idx;
-        }
-    }
-    return -1;
-}
-
-static size_t count_sig(const class_bucket_t *b, const graph_side_t *g, bool left,
-                        const match_state_t *m, uint64_t sig)
-{
-    size_t c = 0;
-    if (left) {
-        for (size_t i = 0; i < b->count1; i++) {
-            uint32_t idx = b->idx1[i];
-            if (m->to2_by1[idx] >= 0) continue;
-            if (g->nodes[idx].sig == sig) c++;
-        }
-    } else {
-        for (size_t i = 0; i < b->count2; i++) {
-            uint32_t idx = b->idx2[i];
-            if (m->to1_by2[idx] >= 0) continue;
-            if (g->nodes[idx].sig == sig) c++;
-        }
-    }
-    return c;
-}
-
-static int find_sig(const class_bucket_t *b, const graph_side_t *g, bool left,
-                    const match_state_t *m, uint64_t sig)
-{
-    if (left) {
-        for (size_t i = 0; i < b->count1; i++) {
-            uint32_t idx = b->idx1[i];
-            if (m->to2_by1[idx] >= 0) continue;
-            if (g->nodes[idx].sig == sig) return (int)idx;
-        }
-    } else {
-        for (size_t i = 0; i < b->count2; i++) {
-            uint32_t idx = b->idx2[i];
-            if (m->to1_by2[idx] >= 0) continue;
-            if (g->nodes[idx].sig == sig) return (int)idx;
-        }
-    }
-    return -1;
-}
-
-static void anchor_bucket(const class_bucket_t *b,
-                          const graph_side_t *g1,
-                          const graph_side_t *g2,
-                          const diff_side_t *s1,
-                          const diff_side_t *s2,
-                          match_state_t *m)
-{
-    for (size_t i = 0; i < b->count1; i++) {
-        uint32_t idx1 = b->idx1[i];
-        if (m->to2_by1[idx1] >= 0) continue;
-        const char *name = norm_name(g1->nodes[idx1].name);
-        if (!name[0]) continue;
-        if (count_name(b, g1, true, m, name) != 1) continue;
-        if (count_name(b, g2, false, m, name) != 1) continue;
-        int idx2 = find_name(b, g2, false, m, name);
-        if (idx2 < 0) continue;
-        float sim = initial_pair_similarity(g1->nodes[idx1].obj, g2->nodes[idx2].obj, s1, s2);
-        (void)match_add(m, idx1, (uint32_t)idx2, sim, true);
-    }
-    for (size_t i = 0; i < b->count1; i++) {
-        uint32_t idx1 = b->idx1[i];
-        if (m->to2_by1[idx1] >= 0) continue;
-        uint64_t sig = g1->nodes[idx1].sig;
-        if (count_sig(b, g1, true, m, sig) != 1) continue;
-        if (count_sig(b, g2, false, m, sig) != 1) continue;
-        int idx2 = find_sig(b, g2, false, m, sig);
-        if (idx2 < 0) continue;
-        float sim = initial_pair_similarity(g1->nodes[idx1].obj, g2->nodes[idx2].obj, s1, s2);
-        (void)match_add(m, idx1, (uint32_t)idx2, sim, true);
-    }
-}
-
-static void sort_indices_by_id(uint32_t *arr, size_t n, const graph_side_t *g)
-{
-    if (!arr || !g || n < 2) return;
-    for (size_t i = 1; i < n; i++) {
-        uint32_t key = arr[i];
-        nmo_object_id_t key_id = g->nodes[key].id;
-        size_t j = i;
-        while (j > 0) {
-            uint32_t prev = arr[j - 1];
-            nmo_object_id_t prev_id = g->nodes[prev].id;
-            if (prev_id < key_id) break;
-            if (prev_id == key_id && prev < key) break;
-            arr[j] = prev;
-            j--;
-        }
-        arr[j] = key;
-    }
-}
-
-static class_matrix_t *mat_add(class_matrix_array_t *arr,
-                               nmo_class_id_t cid,
-                               size_t n1,
-                               size_t n2)
-{
-    if (!arr || !n1 || !n2) return NULL;
-    if (arr->count >= arr->cap) {
-        size_t nc = arr->cap < 8 ? 8 : arr->cap * 2;
-        class_matrix_t *ni = (class_matrix_t *)diff_realloc_array(
-            arr->allocator, arr->items, nc, sizeof(class_matrix_t), _Alignof(class_matrix_t));
-        if (!ni) return NULL;
-        arr->items = ni;
-        arr->cap = nc;
-    }
-    class_matrix_t *m = &arr->items[arr->count++];
-    memset(m, 0, sizeof(*m));
-    m->cid = cid;
-    m->n1 = n1;
-    m->n2 = n2;
-    m->u1 = (uint32_t *)diff_alloc_array(arr->allocator, n1, sizeof(uint32_t), _Alignof(uint32_t), false);
-    m->u2 = (uint32_t *)diff_alloc_array(arr->allocator, n2, sizeof(uint32_t), _Alignof(uint32_t), false);
-    m->s0 = (float *)diff_alloc_array(arr->allocator, n1 * n2, sizeof(float), _Alignof(float), true);
-    m->s = (float *)diff_alloc_array(arr->allocator, n1 * n2, sizeof(float), _Alignof(float), true);
-    m->tmp = (float *)diff_alloc_array(arr->allocator, n1 * n2, sizeof(float), _Alignof(float), true);
-    if (!m->u1 || !m->u2 || !m->s0 || !m->s || !m->tmp) return NULL;
-    return m;
-}
-
-static void mats_destroy(class_matrix_array_t *mats)
-{
-    if (!mats) return;
-    for (size_t i = 0; i < mats->count; i++) {
-        diff_free(mats->allocator, mats->items[i].u1);
-        diff_free(mats->allocator, mats->items[i].u2);
-        diff_free(mats->allocator, mats->items[i].s0);
-        diff_free(mats->allocator, mats->items[i].s);
-        diff_free(mats->allocator, mats->items[i].tmp);
-    }
-    diff_free(mats->allocator, mats->items);
-    memset(mats, 0, sizeof(*mats));
-}
-
-static bool build_unmatched_matrices(const class_bucket_array_t *buckets,
-                                     const graph_side_t *g1,
-                                     const graph_side_t *g2,
-                                     const diff_side_t *s1,
-                                     const diff_side_t *s2,
-                                     const match_state_t *match,
-                                     class_matrix_array_t *out)
-{
-    memset(out, 0, sizeof(*out));
-    out->allocator = g1 ? g1->allocator : NULL;
-    for (size_t bi = 0; bi < buckets->count; bi++) {
-        const class_bucket_t *b = &buckets->items[bi];
-        size_t n1 = 0, n2 = 0;
-        for (size_t i = 0; i < b->count1; i++) {
-            if (match->to2_by1[b->idx1[i]] < 0) n1++;
-        }
-        for (size_t j = 0; j < b->count2; j++) {
-            if (match->to1_by2[b->idx2[j]] < 0) n2++;
-        }
-        if (!n1 || !n2) continue;
-
-        class_matrix_t *m = mat_add(out, b->cid, n1, n2);
-        if (!m) return false;
-
-        size_t w = 0;
-        for (size_t i = 0; i < b->count1; i++) {
-            uint32_t idx = b->idx1[i];
-            if (match->to2_by1[idx] < 0) m->u1[w++] = idx;
-        }
-        w = 0;
-        for (size_t j = 0; j < b->count2; j++) {
-            uint32_t idx = b->idx2[j];
-            if (match->to1_by2[idx] < 0) m->u2[w++] = idx;
-        }
-        sort_indices_by_id(m->u1, m->n1, g1);
-        sort_indices_by_id(m->u2, m->n2, g2);
-
-        for (size_t i = 0; i < m->n1; i++) {
-            nmo_object_t *o1 = g1->nodes[m->u1[i]].obj;
-            for (size_t j = 0; j < m->n2; j++) {
-                nmo_object_t *o2 = g2->nodes[m->u2[j]].obj;
-                float init = initial_pair_similarity(o1, o2, s1, s2);
-                m->s0[i * m->n2 + j] = init;
-                m->s[i * m->n2 + j] = init;
-            }
-        }
-    }
-    return true;
-}
-
-static float lookup_score(const flood_env_t *env, uint32_t idx1, uint32_t idx2)
-{
-    if (!env || idx1 >= env->g1->count || idx2 >= env->g2->count) return 0.0f;
-    int j = env->match->to2_by1[idx1];
-    if (j >= 0) return ((uint32_t)j == idx2) ? 1.0f : 0.0f;
-    if (env->match->to1_by2[idx2] >= 0) return 0.0f;
-
-    int s1 = env->slot1[idx1];
-    int s2 = env->slot2[idx2];
-    if (s1 < 0 || s2 < 0 || s1 != s2) return 0.0f;
-    int p1 = env->pos1[idx1];
-    int p2 = env->pos2[idx2];
-    if (p1 < 0 || p2 < 0) return 0.0f;
-    const class_matrix_t *m = &env->mats->items[(size_t)s1];
-    if ((size_t)p1 >= m->n1 || (size_t)p2 >= m->n2) return 0.0f;
-    return m->s[(size_t)p1 * m->n2 + (size_t)p2];
-}
-
-static float edge_ctx(const flood_env_t *env,
-                      const topo_edge_t *a, size_t na,
-                      const topo_edge_t *b, size_t nb)
-{
-    if (!na || !nb || !a || !b) return 0.0f;
-
-    float sum_a = 0.0f;
-    for (size_t i = 0; i < na; i++) {
-        float best = 0.0f;
-        for (size_t j = 0; j < nb; j++) {
-            if (a[i].kind != b[j].kind) continue;
-            if (a[i].other_class != b[j].other_class) continue;
-            float s = lookup_score(env, a[i].other, b[j].other);
-            if (s > best) best = s;
-        }
-        sum_a += best;
-    }
-
-    float sum_b = 0.0f;
-    for (size_t j = 0; j < nb; j++) {
-        float best = 0.0f;
-        for (size_t i = 0; i < na; i++) {
-            if (a[i].kind != b[j].kind) continue;
-            if (a[i].other_class != b[j].other_class) continue;
-            float s = lookup_score(env, a[i].other, b[j].other);
-            if (s > best) best = s;
-        }
-        sum_b += best;
-    }
-
-    float avg_a = sum_a / (float)na;
-    float avg_b = sum_b / (float)nb;
-    return 0.5f * (avg_a + avg_b);
-}
-
-static bool run_flood(const graph_side_t *g1,
-                      const graph_side_t *g2,
-                      const match_state_t *match,
-                      class_matrix_array_t *mats)
-{
-    if (!g1 || !g2 || !match || !mats) return false;
-    if (!mats->count) return true;
-
-    flood_env_t env;
-    memset(&env, 0, sizeof(env));
-    env.g1 = g1;
-    env.g2 = g2;
-    env.match = match;
-    env.mats = mats;
-    nmo_allocator_t *allocator = mats->allocator;
-    env.slot1 = (int *)diff_alloc_array(allocator, g1->count, sizeof(int), _Alignof(int), false);
-    env.slot2 = (int *)diff_alloc_array(allocator, g2->count, sizeof(int), _Alignof(int), false);
-    env.pos1 = (int *)diff_alloc_array(allocator, g1->count, sizeof(int), _Alignof(int), false);
-    env.pos2 = (int *)diff_alloc_array(allocator, g2->count, sizeof(int), _Alignof(int), false);
-    if ((g1->count && (!env.slot1 || !env.pos1)) || (g2->count && (!env.slot2 || !env.pos2))) {
-        diff_free(allocator, env.slot1);
-        diff_free(allocator, env.slot2);
-        diff_free(allocator, env.pos1);
-        diff_free(allocator, env.pos2);
-        return false;
-    }
-    for (size_t i = 0; i < g1->count; i++) env.slot1[i] = env.pos1[i] = -1;
-    for (size_t j = 0; j < g2->count; j++) env.slot2[j] = env.pos2[j] = -1;
-    for (size_t mi = 0; mi < mats->count; mi++) {
-        class_matrix_t *m = &mats->items[mi];
-        for (size_t i = 0; i < m->n1; i++) {
-            env.slot1[m->u1[i]] = (int)mi;
-            env.pos1[m->u1[i]] = (int)i;
-        }
-        for (size_t j = 0; j < m->n2; j++) {
-            env.slot2[m->u2[j]] = (int)mi;
-            env.pos2[m->u2[j]] = (int)j;
-        }
-    }
-
-    const int kMaxIter = 6;
-    const float kEps = 1e-3f;
-    for (int iter = 0; iter < kMaxIter; iter++) {
-        float max_delta = 0.0f;
-        for (size_t mi = 0; mi < mats->count; mi++) {
-            class_matrix_t *m = &mats->items[mi];
-            for (size_t i = 0; i < m->n1; i++) {
-                uint32_t gi = m->u1[i];
-                const diff_node_t *n1 = &g1->nodes[gi];
-                const topo_edge_t *o1 = n1->out_count ? &g1->out_edges[n1->out_start] : NULL;
-                const topo_edge_t *in1 = n1->in_count ? &g1->in_edges[n1->in_start] : NULL;
-                for (size_t j = 0; j < m->n2; j++) {
-                    uint32_t gj = m->u2[j];
-                    const diff_node_t *n2 = &g2->nodes[gj];
-                    const topo_edge_t *o2 = n2->out_count ? &g2->out_edges[n2->out_start] : NULL;
-                    const topo_edge_t *in2 = n2->in_count ? &g2->in_edges[n2->in_start] : NULL;
-                    float out_ctx = edge_ctx(&env, o1, n1->out_count, o2, n2->out_count);
-                    float in_ctx = edge_ctx(&env, in1, n1->in_count, in2, n2->in_count);
-                    float s0 = m->s0[i * m->n2 + j];
-                    float ns = 0.6f * s0 + 0.25f * out_ctx + 0.15f * in_ctx;
-                    if (ns < 0.0f) ns = 0.0f;
-                    if (ns > 1.0f) ns = 1.0f;
-                    m->tmp[i * m->n2 + j] = ns;
-                }
-            }
-            for (size_t k = 0; k < m->n1 * m->n2; k++) {
-                float d = fabsf(m->tmp[k] - m->s[k]);
-                if (d > max_delta) max_delta = d;
-                m->s[k] = m->tmp[k];
-            }
-        }
-        if (max_delta < kEps) break;
-    }
-
-    diff_free(allocator, env.slot1);
-    diff_free(allocator, env.slot2);
-    diff_free(allocator, env.pos1);
-    diff_free(allocator, env.pos2);
-    return true;
-}
-
-static bool hungarian_min(const float *cost, size_t n, int *assign, nmo_allocator_t *allocator)
-{
-    if (!cost || !assign || !n) return false;
-    size_t np1 = n + 1;
-    double *u = (double *)diff_alloc_array(allocator, np1, sizeof(double), _Alignof(double), true);
-    double *v = (double *)diff_alloc_array(allocator, np1, sizeof(double), _Alignof(double), true);
-    int *p = (int *)diff_alloc_array(allocator, np1, sizeof(int), _Alignof(int), true);
-    int *way = (int *)diff_alloc_array(allocator, np1, sizeof(int), _Alignof(int), true);
-    double *minv = (double *)diff_alloc_array(allocator, np1, sizeof(double), _Alignof(double), true);
-    uint8_t *used = (uint8_t *)diff_alloc_array(allocator, np1, sizeof(uint8_t), _Alignof(uint8_t), true);
-    if (!u || !v || !p || !way || !minv || !used) {
-        diff_free(allocator, u);
-        diff_free(allocator, v);
-        diff_free(allocator, p);
-        diff_free(allocator, way);
-        diff_free(allocator, minv);
-        diff_free(allocator, used);
-        return false;
-    }
-
-    for (size_t i = 0; i < n; i++) assign[i] = -1;
-    const double INF = 1e18;
-    for (size_t i = 1; i <= n; i++) {
-        p[0] = (int)i;
-        int j0 = 0;
-        for (size_t j = 0; j <= n; j++) {
-            minv[j] = INF;
-            used[j] = 0;
-        }
-        do {
-            used[j0] = 1;
-            int i0 = p[j0];
-            double delta = INF;
-            int j1 = 0;
-            for (size_t j = 1; j <= n; j++) {
-                if (used[j]) continue;
-                double cur = (double)cost[((size_t)(i0 - 1)) * n + (j - 1)] - u[i0] - v[j];
-                if (cur < minv[j] - 1e-12) {
-                    minv[j] = cur;
-                    way[j] = j0;
-                }
-                if (minv[j] < delta - 1e-12 ||
-                    (fabs(minv[j] - delta) <= 1e-12 && (int)j < j1)) {
-                    delta = minv[j];
-                    j1 = (int)j;
-                }
-            }
-            for (size_t j = 0; j <= n; j++) {
-                if (used[j]) {
-                    u[p[j]] += delta;
-                    v[j] -= delta;
-                } else {
-                    minv[j] -= delta;
-                }
-            }
-            j0 = j1;
-        } while (p[j0] != 0);
-
-        do {
-            int j1 = way[j0];
-            p[j0] = p[j1];
-            j0 = j1;
-        } while (j0 != 0);
-    }
-
-    for (size_t j = 1; j <= n; j++) {
-        if (p[j] > 0) assign[(size_t)(p[j] - 1)] = (int)(j - 1);
-    }
-    diff_free(allocator, u);
-    diff_free(allocator, v);
-    diff_free(allocator, p);
-    diff_free(allocator, way);
-    diff_free(allocator, minv);
-    diff_free(allocator, used);
-    return true;
-}
-
-static bool apply_hungarian(class_matrix_array_t *mats,
-                            match_state_t *match,
-                            float min_similarity)
-{
-    if (!mats || !match) return false;
-    if (min_similarity < 0.0f) min_similarity = 0.0f;
-    if (min_similarity > 1.0f) min_similarity = 1.0f;
-    float dummy_cost = 1.0f - min_similarity;
-
-    for (size_t mi = 0; mi < mats->count; mi++) {
-        class_matrix_t *m = &mats->items[mi];
-        size_t n = m->n1 > m->n2 ? m->n1 : m->n2;
-        if (!n) continue;
-        float *cost = (float *)diff_alloc_array(
-            mats->allocator, n * n, sizeof(float), _Alignof(float), true);
-        int *assign = (int *)diff_alloc_array(
-            mats->allocator, n, sizeof(int), _Alignof(int), false);
-        if (!cost || !assign) {
-            diff_free(mats->allocator, cost);
-            diff_free(mats->allocator, assign);
-            return false;
-        }
-
-        for (size_t i = 0; i < m->n1; i++) {
-            for (size_t j = 0; j < m->n2; j++) {
-                cost[i * n + j] = 1.0f - m->s[i * m->n2 + j];
-            }
-            for (size_t j = m->n2; j < n; j++) {
-                cost[i * n + j] = dummy_cost;
-            }
-        }
-        for (size_t i = m->n1; i < n; i++) {
-            for (size_t j = 0; j < m->n2; j++) {
-                cost[i * n + j] = dummy_cost;
-            }
-        }
-
-        if (!hungarian_min(cost, n, assign, mats->allocator)) {
-            diff_free(mats->allocator, cost);
-            diff_free(mats->allocator, assign);
-            return false;
-        }
-
-        for (size_t i = 0; i < m->n1; i++) {
-            int j = assign[i];
-            if (j < 0 || (size_t)j >= m->n2) continue;
-            float sim = m->s[i * m->n2 + (size_t)j];
-            if (sim + 1e-6f < min_similarity) continue;
-            (void)match_add(match, m->u1[i], m->u2[(size_t)j], sim, false);
-        }
-        diff_free(mats->allocator, cost);
-        diff_free(mats->allocator, assign);
-    }
-    return true;
-}
-
 static void format_field_value(char *buf, size_t buf_size,
                                const nmo_type_descriptor_t *owner_type,
                                const void *owner_instance,
@@ -2037,75 +1197,6 @@ static bool build_field_diffs(const nmo_object_t *obj1,
     return true;
 }
 
-typedef struct {
-    uint32_t idx1;
-    uint32_t idx2;
-    float sim;
-} pair_match_t;
-
-static void sort_pairs(pair_match_t *pairs, size_t n, const graph_side_t *g1, const graph_side_t *g2)
-{
-    if (!pairs || n < 2) return;
-    for (size_t i = 1; i < n; i++) {
-        pair_match_t key = pairs[i];
-        nmo_object_id_t key1 = g1->nodes[key.idx1].id;
-        nmo_object_id_t key2 = g2->nodes[key.idx2].id;
-        size_t j = i;
-        while (j > 0) {
-            nmo_object_id_t p1 = g1->nodes[pairs[j - 1].idx1].id;
-            nmo_object_id_t p2 = g2->nodes[pairs[j - 1].idx2].id;
-            if (p1 < key1) break;
-            if (p1 == key1 && p2 <= key2) break;
-            pairs[j] = pairs[j - 1];
-            j--;
-        }
-        pairs[j] = key;
-    }
-}
-
-static bool build_lookup(const graph_side_t *g1,
-                         const graph_side_t *g2,
-                         const match_state_t *match,
-                         nmo_allocator_t *allocator,
-                         match_lookup_t *lookup)
-{
-    memset(lookup, 0, sizeof(*lookup));
-    lookup->allocator = allocator;
-    size_t count = 0;
-    for (size_t i = 0; i < g1->count; i++) if (match->to2_by1[i] >= 0) count++;
-    if (!count) return true;
-    lookup->ids1 = (nmo_object_id_t *)diff_alloc_array(
-        allocator, count, sizeof(nmo_object_id_t), _Alignof(nmo_object_id_t), false);
-    lookup->ids2 = (nmo_object_id_t *)diff_alloc_array(
-        allocator, count, sizeof(nmo_object_id_t), _Alignof(nmo_object_id_t), false);
-    if (!lookup->ids1 || !lookup->ids2) {
-        match_lookup_reset(lookup);
-        return false;
-    }
-    lookup->count = count;
-    size_t w = 0;
-    for (size_t i = 0; i < g1->count; i++) {
-        int j = match->to2_by1[i];
-        if (j < 0) continue;
-        lookup->ids1[w] = g1->nodes[i].id;
-        lookup->ids2[w] = g2->nodes[(size_t)j].id;
-        w++;
-    }
-    for (size_t i = 1; i < lookup->count; i++) {
-        nmo_object_id_t k1 = lookup->ids1[i];
-        nmo_object_id_t k2 = lookup->ids2[i];
-        size_t j = i;
-        while (j > 0 && lookup->ids1[j - 1] > k1) {
-            lookup->ids1[j] = lookup->ids1[j - 1];
-            lookup->ids2[j] = lookup->ids2[j - 1];
-            j--;
-        }
-        lookup->ids1[j] = k1;
-        lookup->ids2[j] = k2;
-    }
-    return true;
-}
-
 static bool document_lacks_needed_chunks_for_diff(
     const nmo_document_t *document,
     const nmo_object_repository_t *repo,
@@ -2190,9 +1281,10 @@ nmo_status_t nmo_diff_objects(
 
     graph_side_t g1 = {0};
     graph_side_t g2 = {0};
-    if (!build_graph_side(&s1, allocator, &g1) || !build_graph_side(&s2, allocator, &g2)) {
-        graph_side_destroy(&g1);
-        graph_side_destroy(&g2);
+    if (!nmo_object_diff_build_graph_side(&s1, allocator, &g1) ||
+        !nmo_object_diff_build_graph_side(&s2, allocator, &g2)) {
+        nmo_object_diff_graph_side_destroy(&g1);
+        nmo_object_diff_graph_side_destroy(&g2);
         nmo_diff_result_destroy(result);
         return NMO_ERR_NOMEM;
     }
@@ -2200,36 +1292,36 @@ nmo_status_t nmo_diff_objects(
     result->total_objects2 = g2.count;
 
     class_bucket_array_t buckets = {0};
-    if (!build_buckets(&g1, &g2, &buckets)) {
-        buckets_destroy(&buckets);
-        graph_side_destroy(&g1);
-        graph_side_destroy(&g2);
+    if (!nmo_object_diff_build_buckets(&g1, &g2, &buckets)) {
+        nmo_object_diff_buckets_destroy(&buckets);
+        nmo_object_diff_graph_side_destroy(&g1);
+        nmo_object_diff_graph_side_destroy(&g2);
         nmo_diff_result_destroy(result);
         return NMO_ERR_NOMEM;
     }
 
     match_state_t match;
-    if (!match_init(&match, g1.count, g2.count, allocator)) {
-        buckets_destroy(&buckets);
-        graph_side_destroy(&g1);
-        graph_side_destroy(&g2);
+    if (!nmo_object_diff_match_init(&match, g1.count, g2.count, allocator)) {
+        nmo_object_diff_buckets_destroy(&buckets);
+        nmo_object_diff_graph_side_destroy(&g1);
+        nmo_object_diff_graph_side_destroy(&g2);
         nmo_diff_result_destroy(result);
         return NMO_ERR_NOMEM;
     }
 
     for (size_t i = 0; i < buckets.count; i++) {
-        anchor_bucket(&buckets.items[i], &g1, &g2, &s1, &s2, &match);
+        nmo_object_diff_anchor_bucket(&buckets.items[i], &g1, &g2, &s1, &s2, &match);
     }
 
     class_matrix_array_t mats;
-    if (!build_unmatched_matrices(&buckets, &g1, &g2, &s1, &s2, &match, &mats) ||
-        !run_flood(&g1, &g2, &match, &mats) ||
-        !apply_hungarian(&mats, &match, cfg.min_similarity)) {
-        mats_destroy(&mats);
-        match_destroy(&match);
-        buckets_destroy(&buckets);
-        graph_side_destroy(&g1);
-        graph_side_destroy(&g2);
+    if (!nmo_object_diff_build_unmatched_matrices(&buckets, &g1, &g2, &s1, &s2, &match, &mats) ||
+        !nmo_object_diff_run_flood(&g1, &g2, &match, &mats) ||
+        !nmo_object_diff_apply_hungarian(&mats, &match, cfg.min_similarity)) {
+        nmo_object_diff_mats_destroy(&mats);
+        nmo_object_diff_match_destroy(&match);
+        nmo_object_diff_buckets_destroy(&buckets);
+        nmo_object_diff_graph_side_destroy(&g1);
+        nmo_object_diff_graph_side_destroy(&g2);
         nmo_diff_result_destroy(result);
         return NMO_ERR_NOMEM;
     }
@@ -2239,11 +1331,11 @@ nmo_status_t nmo_diff_objects(
     pair_match_t *pairs = (pair_match_t *)diff_alloc_array(
         allocator, matched_count, sizeof(pair_match_t), _Alignof(pair_match_t), false);
     if (matched_count && !pairs) {
-        mats_destroy(&mats);
-        match_destroy(&match);
-        buckets_destroy(&buckets);
-        graph_side_destroy(&g1);
-        graph_side_destroy(&g2);
+        nmo_object_diff_mats_destroy(&mats);
+        nmo_object_diff_match_destroy(&match);
+        nmo_object_diff_buckets_destroy(&buckets);
+        nmo_object_diff_graph_side_destroy(&g1);
+        nmo_object_diff_graph_side_destroy(&g2);
         nmo_diff_result_destroy(result);
         return NMO_ERR_NOMEM;
     }
@@ -2256,16 +1348,16 @@ nmo_status_t nmo_diff_objects(
         pairs[pw].sim = match.sim_by1[i];
         pw++;
     }
-    sort_pairs(pairs, matched_count, &g1, &g2);
+    nmo_object_diff_sort_pairs(pairs, matched_count, &g1, &g2);
 
     match_lookup_t lookup;
-    if (!build_lookup(&g1, &g2, &match, allocator, &lookup)) {
+    if (!nmo_object_diff_build_lookup(&g1, &g2, &match, allocator, &lookup)) {
         diff_free(allocator, pairs);
-        mats_destroy(&mats);
-        match_destroy(&match);
-        buckets_destroy(&buckets);
-        graph_side_destroy(&g1);
-        graph_side_destroy(&g2);
+        nmo_object_diff_mats_destroy(&mats);
+        nmo_object_diff_match_destroy(&match);
+        nmo_object_diff_buckets_destroy(&buckets);
+        nmo_object_diff_graph_side_destroy(&g1);
+        nmo_object_diff_graph_side_destroy(&g2);
         nmo_diff_result_destroy(result);
         return NMO_ERR_NOMEM;
     }
@@ -2278,11 +1370,11 @@ nmo_status_t nmo_diff_objects(
         if (!result->changed) {
             match_lookup_reset(&lookup);
             diff_free(allocator, pairs);
-            mats_destroy(&mats);
-            match_destroy(&match);
-            buckets_destroy(&buckets);
-            graph_side_destroy(&g1);
-            graph_side_destroy(&g2);
+            nmo_object_diff_mats_destroy(&mats);
+            nmo_object_diff_match_destroy(&match);
+            nmo_object_diff_buckets_destroy(&buckets);
+            nmo_object_diff_graph_side_destroy(&g1);
+            nmo_object_diff_graph_side_destroy(&g2);
             nmo_diff_result_destroy(result);
             return NMO_ERR_NOMEM;
         }
@@ -2294,11 +1386,11 @@ nmo_status_t nmo_diff_objects(
         if (!result->renamed) {
             match_lookup_reset(&lookup);
             diff_free(allocator, pairs);
-            mats_destroy(&mats);
-            match_destroy(&match);
-            buckets_destroy(&buckets);
-            graph_side_destroy(&g1);
-            graph_side_destroy(&g2);
+            nmo_object_diff_mats_destroy(&mats);
+            nmo_object_diff_match_destroy(&match);
+            nmo_object_diff_buckets_destroy(&buckets);
+            nmo_object_diff_graph_side_destroy(&g1);
+            nmo_object_diff_graph_side_destroy(&g2);
             nmo_diff_result_destroy(result);
             return NMO_ERR_NOMEM;
         }
@@ -2310,11 +1402,11 @@ nmo_status_t nmo_diff_objects(
         if (!result->removed) {
             match_lookup_reset(&lookup);
             diff_free(allocator, pairs);
-            mats_destroy(&mats);
-            match_destroy(&match);
-            buckets_destroy(&buckets);
-            graph_side_destroy(&g1);
-            graph_side_destroy(&g2);
+            nmo_object_diff_mats_destroy(&mats);
+            nmo_object_diff_match_destroy(&match);
+            nmo_object_diff_buckets_destroy(&buckets);
+            nmo_object_diff_graph_side_destroy(&g1);
+            nmo_object_diff_graph_side_destroy(&g2);
             nmo_diff_result_destroy(result);
             return NMO_ERR_NOMEM;
         }
@@ -2325,11 +1417,11 @@ nmo_status_t nmo_diff_objects(
         if (!result->added) {
             match_lookup_reset(&lookup);
             diff_free(allocator, pairs);
-            mats_destroy(&mats);
-            match_destroy(&match);
-            buckets_destroy(&buckets);
-            graph_side_destroy(&g1);
-            graph_side_destroy(&g2);
+            nmo_object_diff_mats_destroy(&mats);
+            nmo_object_diff_match_destroy(&match);
+            nmo_object_diff_buckets_destroy(&buckets);
+            nmo_object_diff_graph_side_destroy(&g1);
+            nmo_object_diff_graph_side_destroy(&g2);
             nmo_diff_result_destroy(result);
             return NMO_ERR_NOMEM;
         }
@@ -2356,11 +1448,11 @@ nmo_status_t nmo_diff_objects(
             if (!rd->before_name || !rd->after_name) {
                 match_lookup_reset(&lookup);
                 diff_free(allocator, pairs);
-                mats_destroy(&mats);
-                match_destroy(&match);
-                buckets_destroy(&buckets);
-                graph_side_destroy(&g1);
-                graph_side_destroy(&g2);
+                nmo_object_diff_mats_destroy(&mats);
+                nmo_object_diff_match_destroy(&match);
+                nmo_object_diff_buckets_destroy(&buckets);
+                nmo_object_diff_graph_side_destroy(&g1);
+                nmo_object_diff_graph_side_destroy(&g2);
                 nmo_diff_result_destroy(result);
                 return NMO_ERR_NOMEM;
             }
@@ -2372,11 +1464,11 @@ nmo_status_t nmo_diff_objects(
                                arena, &fds, &fd_count, &fd_total)) {
             match_lookup_reset(&lookup);
             diff_free(allocator, pairs);
-            mats_destroy(&mats);
-            match_destroy(&match);
-            buckets_destroy(&buckets);
-            graph_side_destroy(&g1);
-            graph_side_destroy(&g2);
+            nmo_object_diff_mats_destroy(&mats);
+            nmo_object_diff_match_destroy(&match);
+            nmo_object_diff_buckets_destroy(&buckets);
+            nmo_object_diff_graph_side_destroy(&g1);
+            nmo_object_diff_graph_side_destroy(&g2);
             nmo_diff_result_destroy(result);
             return NMO_ERR_NOMEM;
         }
@@ -2409,12 +1501,109 @@ nmo_status_t nmo_diff_objects(
 
     match_lookup_reset(&lookup);
     diff_free(allocator, pairs);
-    mats_destroy(&mats);
-    match_destroy(&match);
-    buckets_destroy(&buckets);
-    graph_side_destroy(&g1);
-    graph_side_destroy(&g2);
+    nmo_object_diff_mats_destroy(&mats);
+    nmo_object_diff_match_destroy(&match);
+    nmo_object_diff_buckets_destroy(&buckets);
+    nmo_object_diff_graph_side_destroy(&g1);
+    nmo_object_diff_graph_side_destroy(&g2);
     return NMO_OK;
+}
+
+bool nmo_object_diff_mul_size(size_t a, size_t b, size_t *out)
+{
+    return diff_mul_size(a, b, out);
+}
+
+void *nmo_object_diff_alloc_array(nmo_allocator_t *allocator,
+                                  size_t count,
+                                  size_t elem_size,
+                                  size_t alignment,
+                                  bool zeroed)
+{
+    return diff_alloc_array(allocator, count, elem_size, alignment, zeroed);
+}
+
+void nmo_object_diff_free(nmo_allocator_t *allocator, void *ptr)
+{
+    diff_free(allocator, ptr);
+}
+
+void *nmo_object_diff_realloc_array(nmo_allocator_t *allocator,
+                                    void *ptr,
+                                    size_t count,
+                                    size_t elem_size,
+                                    size_t alignment)
+{
+    return diff_realloc_array(allocator, ptr, count, elem_size, alignment);
+}
+
+const char *nmo_object_diff_norm_name(const char *name)
+{
+    return norm_name(name);
+}
+
+const nmo_type_descriptor_t *nmo_object_diff_resolve_type(
+    const nmo_type_registry_t *registry,
+    const nmo_object_t *obj)
+{
+    return resolve_object_type(registry, obj);
+}
+
+bool nmo_object_diff_is_object_ref(const nmo_type_field_t *field)
+{
+    return is_object_ref(field);
+}
+
+bool nmo_object_diff_chunk_value_equal(const nmo_chunk_t *chunk1,
+                                       const nmo_chunk_t *chunk2)
+{
+    return diff_chunk_value_equal(chunk1, chunk2);
+}
+
+bool nmo_object_diff_schema_instance_equal(const nmo_type_descriptor_t *t1,
+                                           const void *instance1,
+                                           const nmo_type_descriptor_t *t2,
+                                           const void *instance2)
+{
+    return schema_instance_equal(t1, instance1, t2, instance2);
+}
+
+bool nmo_object_diff_repeated_equal(const nmo_type_descriptor_t *t1,
+                                    const void *instance1,
+                                    const nmo_type_field_t *f1,
+                                    const nmo_type_registry_t *registry1,
+                                    const nmo_type_descriptor_t *t2,
+                                    const void *instance2,
+                                    const nmo_type_field_t *f2,
+                                    const nmo_type_registry_t *registry2,
+                                    const nmo_object_repository_t *repo1,
+                                    const nmo_object_repository_t *repo2,
+                                    const match_lookup_t *lookup,
+                                    bool use_refs,
+                                    unsigned depth)
+{
+    return repeated_equal(t1, instance1, f1, registry1,
+                          t2, instance2, f2, registry2,
+                          repo1, repo2, lookup, use_refs, depth);
+}
+
+float nmo_object_diff_initial_pair_similarity(const nmo_object_t *obj1,
+                                              const nmo_object_t *obj2,
+                                              const diff_side_t *s1,
+                                              const diff_side_t *s2)
+{
+    return initial_pair_similarity(obj1, obj2, s1, s2);
+}
+
+uint64_t nmo_object_diff_compute_signature(const nmo_object_t *obj,
+                                           const nmo_type_registry_t *reg)
+{
+    return compute_signature(obj, reg);
+}
+
+void nmo_object_diff_match_lookup_reset(match_lookup_t *lookup)
+{
+    match_lookup_reset(lookup);
 }
 
 void nmo_diff_result_destroy(nmo_diff_result_t *result)
