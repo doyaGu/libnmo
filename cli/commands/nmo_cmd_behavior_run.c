@@ -837,7 +837,7 @@ static void run_trace(const nmo_engine_event_t *event, void *user_data)
 {
     run_state_t *state = (run_state_t *)user_data;
     run_uses_event(state->uses, state->engine, event);
-    if (state->args->control) run_gameplay_trace(event, state);
+    if (state->args->control || state->args->steer != NULL) run_gameplay_trace(event, state);
     const nmo_script_node_t *node =
         event->behavior_id != 0 ? nmo_engine_script_node(state->engine, event->behavior_id)
                                 : NULL;
@@ -2678,6 +2678,11 @@ static int run_world(nmo_cmd_ctx_t *ctx, const run_args_t *args,
          * where its steering was to take the object. */
         if (args->control) {
             run_control_end_frame(engine, &control, &steer, &before, &state.progress.gameplay);
+        } else if (steer.route.points != NULL && state.progress.gameplay.finished &&
+                   steer.route.last > f) {
+            /* Stop steering once the level finishes so arrow keys release cleanly
+             * on the next frame instead of driving a post-finish respawn. */
+            steer.route.last = f;
         }
         if (status == NMO_OK && physics_log != NULL && !run_log_physics(physics_log, engine)) {
             status = NMO_ERR_INVALID_ARGUMENT;
