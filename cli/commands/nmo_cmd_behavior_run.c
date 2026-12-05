@@ -838,11 +838,11 @@ static void run_trace(const nmo_engine_event_t *event, void *user_data)
     run_state_t *state = (run_state_t *)user_data;
     run_uses_event(state->uses, state->engine, event);
     if (state->args->control || state->args->steer != NULL) run_gameplay_trace(event, state);
+    const bool need_node = !state->args->quiet || event->kind == NMO_ENGINE_EVENT_EXECUTE ||
+                           event->kind == NMO_ENGINE_EVENT_UNKNOWN_BLOCK;
     const nmo_script_node_t *node =
-        event->behavior_id != 0 ? nmo_engine_script_node(state->engine, event->behavior_id)
-                                : NULL;
-    if (event->kind == NMO_ENGINE_EVENT_EXECUTE && node != NULL &&
-        node->kind == NMO_SCRIPT_NODE_BUILDING_BLOCK) {
+        (need_node && event->behavior_id != 0) ? nmo_engine_script_node(state->engine, event->behavior_id) : NULL;
+    if (event->kind == NMO_ENGINE_EVENT_EXECUTE && node != NULL && node->kind == NMO_SCRIPT_NODE_BUILDING_BLOCK) {
         state->progress.executions++;
     }
     if (event->kind == NMO_ENGINE_EVENT_UNKNOWN_BLOCK) {
@@ -857,38 +857,31 @@ static void run_trace(const nmo_engine_event_t *event, void *user_data)
         state->progress.op_behavior = event->behavior_id;
         state->progress.op_status = event->result;
     }
+    if (!state->ok || state->args->quiet || !run_event_shown(state->args, event, node)) {
+        if (event->kind == NMO_ENGINE_EVENT_EXECUTE) {
+            if (event->behavior_id == state->progress.effect_behavior) state->progress.effect_behavior = 0;
+            else { state->progress.last_unknown = 0; state->progress.op_behavior = 0; }
+        }
+        return;
+    }
     /* What an execute line notes about the block, from the events just before it */
     const char *note = "";
     char *effect_note = NULL;
     if (event->kind == NMO_ENGINE_EVENT_EXECUTE && event->behavior_id == state->progress.effect_behavior) {
-        char *target = state->progress.effect_target != 0
-                           ? run_label_dup(state->engine, state->progress.effect_target)
-                           : NULL;
+        char *target = state->progress.effect_target != 0 ? run_label_dup(state->engine, state->progress.effect_target) : NULL;
         const char *shown = target != NULL ? target : "the scene";
         size_t length = strlen(" (effect on )") + strlen(shown) + 1u;
         effect_note = (char *)malloc(length);
-        if (effect_note != NULL) {
-            snprintf(effect_note, length, " (effect on %s)", shown);
-            note = effect_note;
-        }
+        if (effect_note != NULL) { snprintf(effect_note, length, " (effect on %s)", shown); note = effect_note; }
         free(target);
         state->progress.effect_behavior = 0;
     } else if (event->kind == NMO_ENGINE_EVENT_EXECUTE) {
-        if (event->behavior_id == state->progress.last_unknown) {
-            note = " (no function)";
-        } else if (event->behavior_id == state->progress.op_behavior && state->progress.op_status != 0) {
-            note = " (operation not supported)";
-        } else if (event->result == NMO_ENGINE_BR_ACTIVATENEXTFRAME) {
-            note = " (stays active)";
-        } else if (event->result != NMO_ENGINE_BR_OK) {
-            note = " (error)";
-        }
+        if (event->behavior_id == state->progress.last_unknown) note = " (no function)";
+        else if (event->behavior_id == state->progress.op_behavior && state->progress.op_status != 0) note = " (operation not supported)";
+        else if (event->result == NMO_ENGINE_BR_ACTIVATENEXTFRAME) note = " (stays active)";
+        else if (event->result != NMO_ENGINE_BR_OK) note = " (error)";
         state->progress.last_unknown = 0;
         state->progress.op_behavior = 0;
-    }
-    if (!state->ok || state->args->quiet || !run_event_shown(state->args, event, node)) {
-        free(effect_note);
-        return;
     }
 
     const char *kind = nmo_engine_event_kind_name(event->kind);
