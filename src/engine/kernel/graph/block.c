@@ -60,7 +60,8 @@ static nmo_status_t register_block(nmo_engine_t *engine, const nmo_engine_block_
             return NMO_ERR_NOMEM;
         }
     }
-    if (engine->block_map == NULL) {
+    /* After index allocation fails, keep using the complete registration array. */
+    if (engine->block_map == NULL && engine->blocks.count == 0u) {
         engine->block_map = nmo_hash_table_create(
             engine->host_allocator, sizeof(nmo_guid_t), sizeof(size_t), 64u, NULL, NULL);
     }

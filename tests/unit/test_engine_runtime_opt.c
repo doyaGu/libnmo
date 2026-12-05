@@ -1,4 +1,5 @@
 #include "engine_fixture.h"
+#include "fail_once_allocator.h"
 
 #include "../../src/engine/kernel/entity3d/transform.h"
 #include "../../src/engine/motion/collision/collision_internal.h"
@@ -752,7 +753,27 @@ TEST(engine_runtime_opt, entity_cached_state_hidden_and_script_node_fast_path)
     fixture_end(&f);
 }
 
+TEST(engine_runtime_opt, block_lookup_after_index_allocation_failure)
+{
+    fail_once_state_t fault = {.fail_at = 1};
+    nmo_allocator_t allocator = fail_once_allocator(&fault);
+    nmo_engine_t engine = {.host_allocator = &allocator};
+    nmo_engine_block_desc_t desc = {.guid = GUID_CUSTOM_OPT_BLOCK, .function = custom_opt_block_fn};
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block(&engine, &desc));
+    ASSERT_NULL(engine.block_map);
+    desc.guid = GUID_NOP;
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block(&engine, &desc));
+    ASSERT_TRUE(nmo_engine_has_block(&engine, GUID_NOP));
+    ASSERT_TRUE(nmo_engine_has_block(&engine, GUID_CUSTOM_OPT_BLOCK));
+    desc.guid = GUID_CUSTOM_OPT_BLOCK;
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block_ex(&engine, &desc, NMO_ENGINE_BLOCK_CHECKPOINT_SAFE));
+    ASSERT_EQ(2u, engine.blocks.count);
+    ASSERT_EQ(1u, engine.unsafe_block_count);
+    nmo_array_dispose(&engine.blocks);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_runtime_opt, block_lookup_after_index_allocation_failure);
     REGISTER_TEST(engine_runtime_opt, dynamic_objects_compaction_module_bsearch_and_rollback);
     REGISTER_TEST(engine_runtime_opt, mesh_local_box_cache_invalidation_and_rollback);
     REGISTER_TEST(engine_runtime_opt, collision_sync_dirty_tracking_moving_boxes_and_rollback);
