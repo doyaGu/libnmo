@@ -830,8 +830,6 @@ static bool diff_field_plan_build(diff_field_plan_t *plan,
                                   nmo_allocator_t *allocator)
 {
     diff_field_plan_reset(plan);
-    plan->t1 = t1;
-    plan->t2 = t2;
     plan->allocator = allocator;
     if (!t1 || !t2 || !nmo_type_has_reflection(t1) || !nmo_type_has_reflection(t2)) {
         return false;
@@ -911,6 +909,8 @@ static bool diff_field_plan_build(diff_field_plan_t *plan,
         }
     }
 
+    plan->t1 = t1;
+    plan->t2 = t2;
     return true;
 }
 

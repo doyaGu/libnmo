@@ -1,4 +1,6 @@
 #include "test_framework.h"
+#include "fail_once_allocator.h"
+#include "../../src/document/object_diff_internal.h"
 
 #include "document/nmo_document.h"
 #include "object/nmo_context.h"
@@ -363,6 +365,52 @@ static nmo_status_t run_diff(diff_fixture_t *fx,
                              const nmo_diff_config_t *cfg,
                              nmo_diff_result_t *out) {
     return nmo_diff_objects(fx->doc1, fx->doc2, cfg, out);
+}
+
+TEST(object_diff, field_plan_allocation_failure_preserves_pair_scores) {
+    diff_fixture_t fx;
+    ASSERT_TRUE(fixture_init(&fx));
+    fail_once_state_t fault = {0};
+    nmo_allocator_t allocator = fail_once_allocator(&fault);
+    diff_node_t left[2] = {0}, right[2] = {0};
+    diff_side_t side = {.registry = nmo_context_get_type_registry(fx.ctx)};
+    graph_side_t g1 = {.allocator = &allocator, .nodes = left, .count = 2};
+    graph_side_t g2 = {.allocator = &allocator, .nodes = right, .count = 2};
+    for (uint32_t i = 0; i < 2; ++i) {
+        left[i].id = 1u + i;
+        right[i].id = 101u + i;
+        left[i].obj = add_object(fx.ctx, fx.doc1, left[i].id, CID_PAIR, NULL, sizeof(pair_state_t));
+        right[i].obj = add_object(fx.ctx, fx.doc2, right[i].id, CID_PAIR, NULL, sizeof(pair_state_t));
+        ASSERT_NOT_NULL(left[i].obj);
+        ASSERT_NOT_NULL(right[i].obj);
+        *(pair_state_t *)nmo_object_get_state(left[i].obj) = (pair_state_t){(int)i, 0};
+        *(pair_state_t *)nmo_object_get_state(right[i].obj) = (pair_state_t){(int)i, 1};
+    }
+    uint32_t indices[] = {0, 1};
+    int unmatched[] = {-1, -1};
+    match_state_t match = {.to2_by1 = unmatched, .to1_by2 = unmatched};
+    class_bucket_t bucket = {.cid = CID_PAIR, .idx1 = indices, .count1 = 2, .idx2 = indices, .count2 = 2};
+    class_bucket_array_t buckets = {.items = &bucket, .count = 1};
+    size_t allocations = 0;
+    /* Fail each individual allocation, including the first field plan. Any
+     * successful fallback must score every cell just like a normal build. */
+    for (size_t failure = 0; failure <= allocations; ++failure) {
+        fault = (fail_once_state_t){.fail_at = failure};
+        class_matrix_array_t matrices;
+        bool ok = nmo_object_diff_build_unmatched_matrices(&buckets, &g1, &g2, &side, &side, &match, &matrices);
+        if (failure == 0) {
+            ASSERT_TRUE(ok);
+            allocations = fault.calls;
+        }
+        if (ok) {
+            ASSERT_EQ(1u, matrices.count);
+            const float expected[] = {0.55f, 0.1f, 0.1f, 0.55f};
+            for (size_t i = 0; i < 4; ++i)
+                ASSERT_FLOAT_EQ(expected[i], matrices.items[0].s0[i], 1e-6f);
+        }
+        nmo_object_diff_mats_destroy(&matrices);
+    }
+    fixture_destroy(&fx);
 }
 
 TEST(object_diff, pure_rename_not_add_remove_not_identical) {
@@ -917,6 +965,7 @@ TEST(object_diff, sparse_anchored_index_and_parallel_deg2_flood) {
 }
 
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(object_diff, field_plan_allocation_failure_preserves_pair_scores);
     REGISTER_TEST(object_diff, pure_rename_not_add_remove_not_identical);
     REGISTER_TEST(object_diff, rename_and_changed_both_reported);
     REGISTER_TEST(object_diff, topology_disambiguates_unnamed_nodes);
