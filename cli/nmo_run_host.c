@@ -17,6 +17,8 @@
 
 /* ---- Keys held down by frame ---- */
 
+const uint32_t nmo_run_arrow_keys[4] = {0xC8u, 0xD0u, 0xCBu, 0xCDu};
+
 /* A key: a name nmo_behavior_keyboard_key_name() spells, or a scan code. */
 uint32_t nmo_run_key_code(const char *name, size_t length)
 {

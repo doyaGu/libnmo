@@ -71,6 +71,9 @@ bool nmo_run_set_registry(nmo_engine_t *engine, const char *text);
  */
 bool nmo_run_add_paths(nmo_engine_t *engine);
 
+/* Scan codes in control-protocol mask order: Up, Down, Left, Right. */
+extern const uint32_t nmo_run_arrow_keys[4];
+
 /* A key: a name nmo_behavior_keyboard_key_name() spells, or a scan code; 0 for none */
 uint32_t nmo_run_key_code(const char *name, size_t length);
 /* A frame number at `*text`, which moves past it; false when there is none */

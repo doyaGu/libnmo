@@ -260,6 +260,10 @@ TEST(run_host, keys_are_held_for_their_frames)
     ASSERT_EQ(-1L, nmo_run_parse_keys("Enter", NULL));
     ASSERT_EQ(-1L, nmo_run_parse_keys("Enter@9-3", NULL));
     ASSERT_EQ(-1L, nmo_run_parse_keys("NoSuchKey@3", NULL));
+    const char *const directions[] = {"Up", "Down", "Left", "Right"};
+    for (size_t i = 0; i < 4; ++i) {
+        ASSERT_EQ(nmo_run_key_code(directions[i], strlen(directions[i])), nmo_run_arrow_keys[i]);
+    }
     nmo_run_key_t keys[3];
     ASSERT_EQ(3L, nmo_run_parse_keys("Enter@800-805,Up@3200,0x1C@900", keys));
     ASSERT_EQ(keys[0].key, keys[2].key);
