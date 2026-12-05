@@ -699,7 +699,12 @@ static void eng_apply_state(nmo_engine_t *engine, nmo_object_id_t id, const eng_
     }
     eng_set_object_visibility(engine, id, ic->visibility);
     int32_t entity_flags_index = ic->has_entity_flags ? eng_entity_index(engine,id) : -1;
-    if (entity_flags_index >= 0) eng_entity_at(engine, entity_flags_index)->entity_flags = ic->entity_flags;
+    if (entity_flags_index >= 0) {
+        eng_entity_at(engine, entity_flags_index)->entity_flags = ic->entity_flags;
+        if ((ic->entity_flags & CK_3DENTITY_UPDATELASTFRAME) != 0u) {
+            eng_entity_note_last_frame(engine, entity_flags_index);
+        }
+    }
     if (ic->has_parent) {
         /* CK3dEntity::Load: the parent (keeping where it is), then the world matrix */
         int32_t entity = eng_entity_index(engine, id);

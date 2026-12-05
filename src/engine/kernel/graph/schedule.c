@@ -393,7 +393,11 @@ static int eng_execute(nmo_engine_t *engine, int32_t index)
         return NMO_ENGINE_BR_BEHAVIORERROR;
     }
     eng_node_t *node = eng_node(engine, index);
-    node->flags |= CKBEHAVIOR_EXECUTEDLASTFRAME;
+    if ((node->flags & CKBEHAVIOR_EXECUTEDLASTFRAME) == 0u) {
+        node->flags |= CKBEHAVIOR_EXECUTEDLASTFRAME;
+        node->next_executed_last_frame = engine->first_executed_last_frame;
+        engine->first_executed_last_frame = index;
+    }
     node->executions++;
     engine->profile.frame.behaviors_executed++;
 
@@ -529,10 +533,15 @@ static nmo_status_t eng_manage_objects(nmo_engine_t *engine)
 
 nmo_status_t eng_manager_execute(nmo_engine_t *engine)
 {
-    for (size_t i = 0; i < engine->nodes.count; i++) {
-        eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[i];
-        if (node->flags & CKBEHAVIOR_EXECUTEDLASTFRAME) {
-            node->flags &= ~(uint32_t)CKBEHAVIOR_EXECUTEDLASTFRAME;
+    int32_t ran = engine->first_executed_last_frame;
+    engine->first_executed_last_frame = -1;
+    if (ran >= 0) {
+        eng_node_t *nodes = NMO_ARRAY_DATA(eng_node_t, &engine->nodes);
+        while (ran >= 0 && (size_t)ran < engine->nodes.count) {
+            int32_t next = nodes[ran].next_executed_last_frame;
+            nodes[ran].next_executed_last_frame = -1;
+            nodes[ran].flags &= ~(uint32_t)CKBEHAVIOR_EXECUTEDLASTFRAME;
+            ran = next;
         }
     }
     nmo_status_t status = eng_manage_objects(engine);

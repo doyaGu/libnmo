@@ -135,6 +135,9 @@ typedef struct eng_node {
     uint32_t first_output, output_count;   /* ios */
     int32_t first_owned_io;                /* intrusive list head in engine->ios (-1 = none) */
     nmo_object_id_t script_host;           /* BEObject holding this script (0 = none, UINT32_MAX = multi) */
+    uint32_t model_module;                 /* index in engine->modules (UINT32_MAX = unset) */
+    uint32_t model_node_index;             /* index in module->model nodes array */
+    int32_t next_executed_last_frame;      /* intrusive list in engine->first_executed_last_frame (-1 = none) */
     uint32_t first_pin, pin_count;         /* params */
     uint32_t first_pout, pout_count;       /* params */
     uint32_t first_local, local_count;     /* params */

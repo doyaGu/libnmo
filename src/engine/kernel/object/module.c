@@ -783,7 +783,7 @@ nmo_object_id_t nmo_engine_object_script(const nmo_engine_t *engine, nmo_object_
 bool eng_discard_object(nmo_engine_t *engine, nmo_object_id_t id)
 {
     eng_unmark_dynamic(engine, id);
-    if (engine->mesh_box_dirty.table != NULL) {
+    if (engine->mesh_box_dirty.count != 0u) {
         eng_map_remove(&engine->mesh_box_dirty, id);
     }
     bool removed = nmo_world_remove(engine->world, id) == NMO_OK;
@@ -801,6 +801,13 @@ bool eng_destroyed(const nmo_engine_t *engine, nmo_object_id_t id)
 void eng_set_hidden(nmo_engine_t *engine, nmo_object_id_t id, bool hidden)
 {
     if (nmo_world_set_hidden(engine->world, id, hidden) == NMO_OK) {
+        int32_t eidx = eng_map_get(&engine->entity_map, id);
+        if (eidx >= 0 && (size_t)eidx < engine->entity_ptrs.count) {
+            eng_entity_t *entity = NMO_ARRAY_DATA(eng_entity_t *, &engine->entity_ptrs)[eidx];
+            if (!entity->destroyed) {
+                entity->hidden = hidden;
+            }
+        }
         engine->entity_membership_version++;
         engine->attributes.version++;
     }
@@ -1050,6 +1057,22 @@ bool nmo_engine_object_is_derived_from(const nmo_engine_t *engine, nmo_object_id
 
 const nmo_script_node_t *nmo_engine_script_node(const nmo_engine_t *engine, nmo_object_id_t id)
 {
+    if (engine == NULL || id == 0u) {
+        return NULL;
+    }
+    int32_t idx = eng_map_get(&engine->node_map, id);
+    if (idx >= 0 && (size_t)idx < engine->nodes.count) {
+        const eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[idx];
+        if (node->model_module < engine->modules.count) {
+            const eng_module_t *mod = &NMO_ARRAY_DATA(eng_module_t, &engine->modules)[node->model_module];
+            size_t count = 0u;
+            const nmo_script_node_t *nodes =
+                mod->model != NULL ? nmo_script_model_nodes(mod->model, &count) : NULL;
+            if (nodes != NULL && node->model_node_index < count) {
+                return &nodes[node->model_node_index];
+            }
+        }
+    }
     nmo_object_id_t local = 0;
     const eng_module_t *module = eng_module_of(engine, id, &local);
     return module != NULL ? nmo_script_model_find_node(module->model, local) : NULL;

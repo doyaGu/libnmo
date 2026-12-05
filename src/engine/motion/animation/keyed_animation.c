@@ -289,10 +289,18 @@ bool eng_character_set_animation_lod(nmo_engine_t *engine, nmo_object_id_t chara
 
 void eng_animations_end_frame(nmo_engine_t *engine)
 {
-    for (size_t i = 0; i < eng_entity_count(engine); i++) {
-        eng_entity_t *entity = eng_entity_at(engine, i);
-        if (!entity->destroyed && nmo_world_class(engine->world, entity->id) == NMO_CID_CHARACTER) {
-            entity->moveable_flags &= ~VX_MOVEABLE_CHARACTERRENDERED;
+    nmo_world_query_desc_t desc = {.class_id = NMO_CID_CHARACTER};
+    nmo_world_iter_t it;
+    nmo_world_query_begin(engine->world, &desc, &it);
+    while (nmo_world_query_next(&it)) {
+        for (uint32_t i = 0; i < it.count; i++) {
+            int32_t index = eng_entity_index(engine, it.ids[i]);
+            if (index >= 0) {
+                eng_entity_t *entity = eng_entity_at(engine, index);
+                if (entity->moveable_flags & VX_MOVEABLE_CHARACTERRENDERED) {
+                    entity->moveable_flags &= ~VX_MOVEABLE_CHARACTERRENDERED;
+                }
+            }
         }
     }
 }

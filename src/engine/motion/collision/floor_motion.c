@@ -688,6 +688,7 @@ void nmo_engine_floor_track_last_frame(nmo_engine_t *engine, nmo_object_id_t id)
     int32_t entity = engine != NULL ? eng_entity_index(engine, id) : -1;
     if (entity >= 0) {
         eng_entity_at(engine, entity)->entity_flags |= CK_3DENTITY_UPDATELASTFRAME;
+        eng_entity_note_last_frame(engine, entity);
     }
 }
 

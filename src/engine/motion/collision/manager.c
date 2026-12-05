@@ -358,6 +358,7 @@ static void cm_reset(nmo_engine_t *engine, void *state)
         int32_t index = attribute->type == moving ? eng_entity_index(engine, attribute->object) : -1;
         if (index >= 0) {
             eng_entity_at(engine, index)->entity_flags |= CK_3DENTITY_UPDATELASTFRAME;
+            eng_entity_note_last_frame(engine, index);
         }
     }
 }

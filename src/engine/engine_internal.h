@@ -61,6 +61,7 @@ struct nmo_engine {
     struct nmo_hash_table *block_map; /* host-allocator GUID -> index in blocks */
     uint32_t unsafe_block_count;      /* blocks lacking CHECKPOINT_SAFE or with callback_arg */
     nmo_array_t /* nmo_object_id_t */ listed; /* objects in the behavior manager's list, by priority */
+    int32_t first_executed_last_frame; /* intrusive list head in engine->nodes (-1 = none) */
     nmo_array_t /* int32_t */ scratch_io; /* CheckIOsActivation's IO lists */
     eng_map_t node_map, io_map, link_map, param_map, operation_map;
     nmo_component_id_t beobject_cid;
@@ -73,6 +74,8 @@ struct nmo_engine {
     nmo_array_t /* eng_entity_t * */ entity_ptrs;
     nmo_array_t /* eng_entity_render_t * */ entity_render_ptrs;
     nmo_array_t /* int32_t */ free_entity_slots;
+    nmo_array_t /* nmo_object_id_t */ last_frame_entities; /* entities tracking CK_3DENTITY_UPDATELASTFRAME */
+    bool last_frame_overflow;
     uint32_t next_entity_instance;
     uint32_t entity_layout_version;
     uint64_t entity_membership_version;
@@ -157,6 +160,8 @@ struct nmo_engine {
     uint32_t object_kind_words;
     uint32_t object_kind_class_cap;
     uint64_t object_kind_local_box_mask;
+    uint64_t object_kind_local_box_classes; /* bit c set if class c (<64) has a local_box kind */
+    bool object_kind_has_local_box;
     uint64_t object_kind_automatic_mask;
     uint64_t object_kind_process_mask;
     uint64_t object_kind_created_mask;

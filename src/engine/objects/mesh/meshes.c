@@ -455,7 +455,7 @@ bool eng_copy_mesh_values(nmo_engine_t *engine, nmo_object_id_t original, nmo_ob
     eng_mesh_handle_t *dest = eng_mesh_handle(engine, copy);
     if (dest == NULL) return false;
     dest->version = eng_mesh_next_version(engine);
-    if (engine->mesh_box_dirty.table != NULL &&
+    if (engine->mesh_box_dirty.count != 0u &&
         eng_map_get(&engine->mesh_box_dirty, original) >= 0) {
         eng_mesh_mark_box_dirty(engine, copy);
     }
@@ -938,7 +938,7 @@ void eng_mesh_vertices_moved(nmo_engine_t *engine, eng_mesh_handle_t *copy, bool
     const nmo_mesh_state_t *state = eng_mesh_state(engine, copy->mesh);
     uint32_t count = state != NULL ? state->vertex_count : 0;
     if (count == 0) {
-        if (engine->mesh_box_dirty.table != NULL) {
+        if (engine->mesh_box_dirty.count != 0u) {
             eng_map_remove(&engine->mesh_box_dirty, copy->mesh);
         }
         return;
@@ -1268,7 +1268,7 @@ void eng_mesh_set_bounds(nmo_engine_t *engine, nmo_object_id_t mesh, nmo_vector_
         state->local_box_min = box_min;
         state->local_box_max = box_max;
     }
-    if (engine != NULL && engine->mesh_box_dirty.table != NULL) {
+    if (engine != NULL && engine->mesh_box_dirty.count != 0u) {
         eng_map_remove(&engine->mesh_box_dirty, mesh);
     }
 }

@@ -73,6 +73,14 @@ nmo_status_t eng_add_object_kind(nmo_engine_t *engine, const eng_object_kind_t *
     if (!NMO_ARRAY_PUSH(&engine->object_kinds, engine->world_allocator, slot)) return NMO_ERR_NOMEM;
     *slot = kind;
     size_t idx = engine->object_kinds.count - 1u;
+    if (kind->local_box != NULL) {
+        engine->object_kind_has_local_box = true;
+        for (uint32_t c = 1u; c < 64u; c++) {
+            if (eng_is_child_class(engine, (nmo_class_id_t)c, kind->class_id)) {
+                engine->object_kind_local_box_classes |= (1ull << c);
+            }
+        }
+    }
     if (idx < 64u) {
         uint64_t bit = 1ull << idx;
         if (kind->local_box != NULL) engine->object_kind_local_box_mask |= bit;

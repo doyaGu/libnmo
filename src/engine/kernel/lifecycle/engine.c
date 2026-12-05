@@ -120,6 +120,7 @@ static nmo_status_t create_engine(nmo_document_t *document, nmo_context_t *ctx,
         engine->runtime_region ? nmo_memory_region_get_allocator(engine->runtime_region) :
 #endif
         engine->host_allocator;
+    engine->first_executed_last_frame = -1;
     engine->node_map.allocator = engine->world_allocator;
     engine->io_map.allocator = engine->world_allocator;
     engine->link_map.allocator = engine->world_allocator;

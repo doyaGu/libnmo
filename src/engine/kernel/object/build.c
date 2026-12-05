@@ -414,6 +414,8 @@ static nmo_status_t eng_build_nodes(eng_builder_t *b)
     const nmo_object_id_t *children = nmo_script_model_children(model, &child_count);
 
     /* Nodes, IOs, links and operations keep the model's order, after the engine's */
+    const uint32_t module_index =
+        (uint32_t)(b->module - NMO_ARRAY_DATA(eng_module_t, &engine->modules));
     for (size_t i = 0; i < node_count; i++) {
         eng_node_t *node = NULL;
         if (!B_IN(b, nodes[i].id)) {
@@ -430,6 +432,9 @@ static nmo_status_t eng_build_nodes(eng_builder_t *b)
         node->parent = -1;
         node->first_owned_io = -1;
         node->script_host = 0u;
+        node->model_module = module_index;
+        node->model_node_index = (uint32_t)i;
+        node->next_executed_last_frame = -1;
         node->uses_function = (nodes[i].flags & CKBEHAVIOR_USEFUNCTION) != 0;
         node->prototype = nodes[i].prototype_guid;
         node->op_guid = nodes[i].operation_guid;

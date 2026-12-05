@@ -21,14 +21,18 @@ typedef struct eng_host_world_write_observer {
 
 typedef nmo_vector_t eng_vector_t;
 
+struct nmo_3dentity_state;
+
 /*
  * A CK3dEntity's matrices and place in the hierarchy: its parent and its
  * children, in order (indexes into the engine's entities, -1 for none).
  */
 typedef struct eng_entity {
     nmo_object_id_t id;
+    nmo_class_id_t class_id; /* immutable object class ID set at eng_entity_add */
     uint32_t slot;     /* 1-based execution slot index; 0 if unbound */
     uint32_t instance; /* monotonic non-zero handle/creation instance */
+    const struct nmo_3dentity_state *state_ptr; /* layout-synced NMO_CID_3DENTITY layer pointer */
     eng_matrix_t world;
     eng_matrix_t local;
     uint32_t moveable_flags;
@@ -41,6 +45,8 @@ typedef struct eng_entity {
     int32_t next_sibling, prev_sibling;
     bool scene_active; /* Scene activity also exists on entities without scripts. */
     bool destroyed;
+    bool hidden; /* mirrored from eng_set_hidden / eng_entities_sync */
+    bool in_last_frame_list; /* registered in engine->last_frame_entities */
     /* CK3dEntity::SetBoundingBox (VX_MOVEABLE_USERBOX): the box set, in the entity's space */
     bool user_box;
     eng_vector_t user_min, user_max;
@@ -123,6 +129,7 @@ void eng_entity_rotate(nmo_engine_t *engine, int32_t index, const eng_vector_t *
                        int32_t ref, bool keep_children);
 /* CKRenderManager::PreProcess: the world matrices of the entities with CK_3DENTITY_UPDATELASTFRAME,
    saved for the frame (an entity without the flag drops its saved one) */
+void eng_entity_note_last_frame(nmo_engine_t *engine, int32_t index);
 void eng_entities_save_last_frame(nmo_engine_t *engine);
 /* CK3dEntity::GetLastFrameMatrix: the matrix saved this frame, else the world matrix */
 const eng_matrix_t *eng_entity_last_frame_matrix(nmo_engine_t *engine, int32_t index);

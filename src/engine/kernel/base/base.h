@@ -34,18 +34,53 @@ typedef struct eng_scene eng_scene_t;
 typedef struct eng_dependencies eng_dependencies_t;
 typedef struct eng_lifecycle_services eng_lifecycle_services_t;
 
-/* Object ID -> index, backed lazily by nmo_hash_table_t (kernel/base/map.c) */
+typedef struct eng_map_entry {
+    nmo_object_id_t key; /* 0 = empty */
+    int32_t value;
+} eng_map_entry_t;
+
+/* Object ID -> index, backed lazily by a flat open-addressed table (kernel/base/map.c) */
 typedef struct eng_map {
-    nmo_hash_table_t *table;
+    eng_map_entry_t *entries;
+    uint32_t capacity; /* power of 2, or 0 */
+    uint32_t count;    /* live entries */
     nmo_allocator_t *allocator;
 } eng_map_t;
 
-static inline size_t eng_map_count(const eng_map_t *map)
+static inline uint32_t eng_map_hash(nmo_object_id_t key)
 {
-    return map != NULL && map->table != NULL ? nmo_hash_table_get_count(map->table) : 0u;
+    uint32_t h = (uint32_t)key;
+    h ^= h >> 16;
+    h *= 0x7feb352du;
+    h ^= h >> 15;
+    return h;
 }
 
-int32_t eng_map_get(const eng_map_t *map, nmo_object_id_t key);
+static inline size_t eng_map_count(const eng_map_t *map)
+{
+    return map != NULL ? (size_t)map->count : 0u;
+}
+
+static inline int32_t eng_map_get(const eng_map_t *map, nmo_object_id_t key)
+{
+    if (map == NULL || map->entries == NULL || key == 0u) {
+        return -1;
+    }
+    const uint32_t mask = map->capacity - 1u;
+    uint32_t idx = eng_map_hash(key) & mask;
+    const eng_map_entry_t *entries = map->entries;
+    for (;;) {
+        const nmo_object_id_t k = entries[idx].key;
+        if (k == key) {
+            return entries[idx].value;
+        }
+        if (k == 0u) {
+            return -1;
+        }
+        idx = (idx + 1u) & mask;
+    }
+}
+
 bool eng_map_reserve(eng_map_t *map, size_t additional);
 void eng_map_release(eng_map_t *map);
 bool eng_map_put(eng_map_t *map, nmo_object_id_t key, int32_t value);

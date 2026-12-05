@@ -617,6 +617,9 @@ static void copy_entity(nmo_engine_t *engine, const copy_set_t *set, const nmo_o
     eng_matrix_t world = eng_entity_at(engine, from)->world;
     eng_entity_at(engine, to)->animation_lod = eng_entity_at(engine, from)->animation_lod;
     eng_entity_at(engine, to)->entity_flags = eng_entity_at(engine, from)->entity_flags;
+    if ((eng_entity_at(engine, to)->entity_flags & CK_3DENTITY_UPDATELASTFRAME) != 0u) {
+        eng_entity_note_last_frame(engine, to);
+    }
     eng_entity_at(engine, to)->scene_active = false; /* CopySession activates it when it joins its source's scene. */
     eng_entity_at(engine, to)->moveable_flags = (eng_entity_at(engine, to)->moveable_flags & ~CK_3DENTITY_IGNOREANIMATION) |
         (eng_entity_at(engine, from)->moveable_flags & CK_3DENTITY_IGNOREANIMATION);

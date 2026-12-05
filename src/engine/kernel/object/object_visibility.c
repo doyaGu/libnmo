@@ -133,7 +133,7 @@ bool eng_show(nmo_engine_t *engine, nmo_object_id_t id, int32_t show)
             if (already) {
                 continue;
             }
-            if (group_count == 32u && seen_groups.table == NULL) {
+            if (group_count == 32u && seen_groups.entries == NULL) {
                 if (!eng_map_reserve(&seen_groups, group_count + 16u)) {
                     ok = false;
                     goto cleanup;
@@ -145,7 +145,7 @@ bool eng_show(nmo_engine_t *engine, nmo_object_id_t id, int32_t show)
                     }
                 }
             }
-            if (seen_groups.table != NULL && !eng_map_put(&seen_groups, member, 1)) {
+            if (seen_groups.entries != NULL && !eng_map_put(&seen_groups, member, 1)) {
                 ok = false;
                 goto cleanup;
             }

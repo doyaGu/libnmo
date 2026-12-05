@@ -519,10 +519,228 @@ TEST(engine_runtime_opt, scene_sorted_insert_and_block_registry_safety)
     fixture_end(&f);
 }
 
+/* Flat open-addressed eng_map_t: reserve, churn, backward-shift deletion, and checkpoint rollback. */
+TEST(engine_runtime_opt, eng_map_flat_table_churn_backward_shift_and_rollback)
+{
+    /* 1. Default heap allocator (allocator == NULL): insert 1000, remove odd, reinsert, high keys. */
+    eng_map_t heap_map = {0};
+    ASSERT_EQ(0u, eng_map_count(&heap_map));
+    ASSERT_EQ(-1, eng_map_get(&heap_map, 1u));
+    ASSERT_TRUE(eng_map_put(&heap_map, 0u, 99)); /* key 0 is a no-op */
+    ASSERT_EQ(0u, eng_map_count(&heap_map));
+
+    ASSERT_TRUE(eng_map_reserve(&heap_map, 64u));
+    for (uint32_t k = 1u; k <= 1000u; k++) {
+        ASSERT_TRUE(eng_map_put(&heap_map, k, (int32_t)(k * 3u)));
+    }
+    ASSERT_TRUE(eng_map_put(&heap_map, UINT32_MAX - 1u, 777));
+    ASSERT_EQ(1001u, eng_map_count(&heap_map));
+    ASSERT_EQ(777, eng_map_get(&heap_map, UINT32_MAX - 1u));
+
+    /* Remove all 500 odd keys via backward-shift deletion and verify every even key survives. */
+    for (uint32_t k = 1u; k <= 1000u; k += 2u) {
+        eng_map_remove(&heap_map, k);
+    }
+    ASSERT_EQ(501u, eng_map_count(&heap_map));
+    for (uint32_t k = 1u; k <= 1000u; k++) {
+        if ((k & 1u) != 0u) {
+            ASSERT_EQ(-1, eng_map_get(&heap_map, k));
+        } else {
+            ASSERT_EQ((int32_t)(k * 3u), eng_map_get(&heap_map, k));
+        }
+    }
+    ASSERT_EQ(777, eng_map_get(&heap_map, UINT32_MAX - 1u));
+
+    /* Overwrite even keys and re-insert odd keys to verify zero probe corruption. */
+    for (uint32_t k = 2u; k <= 1000u; k += 2u) {
+        ASSERT_TRUE(eng_map_put(&heap_map, k, (int32_t)k));
+    }
+    for (uint32_t k = 1u; k <= 1000u; k += 2u) {
+        ASSERT_TRUE(eng_map_put(&heap_map, k, -(int32_t)k));
+    }
+    ASSERT_EQ(1001u, eng_map_count(&heap_map));
+    for (uint32_t k = 1u; k <= 1000u; k++) {
+        ASSERT_EQ((k & 1u) != 0u ? -(int32_t)k : (int32_t)k, eng_map_get(&heap_map, k));
+    }
+    eng_map_release(&heap_map);
+    ASSERT_EQ(0u, eng_map_count(&heap_map));
+
+    /* 2. World-allocator map inside engine runtime_region rolls back cleanly on checkpoint restore. */
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    fixture_begin_edit(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+    f.region_capacity = 8u * 1024u * 1024u;
+#endif
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+
+    nmo_object_id_t e1 = nmo_engine_object_create(f.engine, NMO_CID_3DENTITY, "MapE1", false);
+    nmo_object_id_t e2 = nmo_engine_object_create(f.engine, NMO_CID_3DENTITY, "MapE2", false);
+    ASSERT_TRUE(e1 != 0u && e2 != 0u);
+    int32_t idx1 = eng_map_get(&f.engine->entity_map, e1);
+    int32_t idx2 = eng_map_get(&f.engine->entity_map, e2);
+    ASSERT_TRUE(idx1 >= 0 && idx2 >= 0);
+
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_engine_checkpoint_t *cp = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(f.engine, 0u, &cp));
+    ASSERT_NOT_NULL(cp);
+
+    nmo_engine_destroy_object(f.engine, e1);
+    nmo_object_id_t e3 = nmo_engine_object_create(f.engine, NMO_CID_3DENTITY, "MapE3", false);
+    ASSERT_NE(0u, e3);
+    ASSERT_EQ(-1, eng_map_get(&f.engine->entity_map, e1));
+    ASSERT_TRUE(eng_map_get(&f.engine->entity_map, e3) >= 0);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, cp));
+    ASSERT_EQ(idx1, eng_map_get(&f.engine->entity_map, e1));
+    ASSERT_EQ(idx2, eng_map_get(&f.engine->entity_map, e2));
+    ASSERT_EQ(-1, eng_map_get(&f.engine->entity_map, e3));
+    nmo_engine_checkpoint_destroy(cp);
+#endif
+    fixture_end(&f);
+}
+
+/* Per-frame executed_last_frame and last_frame_entities dirty lists with checkpoint rollback. */
+TEST(engine_runtime_opt, executed_last_frame_and_last_frame_entities_rollback)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    f.script_id = fixture_add_script(&f, "ExecScript", &f.script_in);
+    nmo_object_id_t mesh = make_box_mesh(&f, "LfBox", -1.0f, -1.0f, -1.0f, 1.0f, 1.0f, 1.0f);
+    nmo_object_id_t ent = make_entity_with_mesh(&f, "LfEntity", mesh, 5.0f, 0.0f, 0.0f);
+    ASSERT_TRUE(mesh != 0u && ent != 0u);
+
+    fixture_begin_edit(&f);
+    nmo_object_id_t blk = fixture_block(&f, GUID_NOP, "NopOnce");
+    ASSERT_NE(0u, blk);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, blk, 0), 0);
+#ifdef NMO_HAS_CHECKPOINTS
+    f.region_capacity = 8u * 1024u * 1024u;
+#endif
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+
+    int32_t bnode = eng_map_get(&f.engine->node_map, blk);
+    int32_t eidx = eng_entity_index(f.engine, ent);
+    ASSERT_TRUE(bnode >= 0 && eidx >= 0);
+
+    /* Enable CK_3DENTITY_UPDATELASTFRAME and register with eng_entity_note_last_frame. */
+    eng_entity_at(f.engine, eidx)->entity_flags |= CK_3DENTITY_UPDATELASTFRAME;
+    eng_entity_note_last_frame(f.engine, eidx);
+    ASSERT_EQ(1u, f.engine->last_frame_entities.count);
+
+    /* Frame 1: blk executes (CKBEHAVIOR_EXECUTEDLASTFRAME set), last_frame matrix saves x=5. */
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_TRUE((NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[bnode].flags & CKBEHAVIOR_EXECUTEDLASTFRAME) != 0u);
+    ASSERT_TRUE(f.engine->first_executed_last_frame >= 0);
+    eng_vector_t p12 = {12.0f, 0.0f, 0.0f};
+    eng_entity_set_position(f.engine, eidx, &p12, -1, false);
+    ASSERT_FLOAT_EQ(5.0f, eng_entity_last_frame_matrix(f.engine, eidx)->m[3][0], 1e-5f);
+
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_engine_checkpoint_t *cp = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(f.engine, 0u, &cp));
+    ASSERT_NOT_NULL(cp);
+
+    /* Branch: clear UPDATELASTFRAME and step -> list compacts to 0 and EXECUTEDLASTFRAME clears. */
+    eng_entity_at(f.engine, eidx)->entity_flags &= ~(uint32_t)CK_3DENTITY_UPDATELASTFRAME;
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_EQ(0u, f.engine->last_frame_entities.count);
+    ASSERT_FALSE(eng_entity_at(f.engine, eidx)->in_last_frame_list);
+    ASSERT_EQ(0u, NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[bnode].flags & CKBEHAVIOR_EXECUTEDLASTFRAME);
+
+    /* Restore: tracking list, EXECUTEDLASTFRAME, and saved x=5 last-frame matrix all return. */
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, cp));
+    ASSERT_EQ(1u, f.engine->last_frame_entities.count);
+    ASSERT_TRUE(eng_entity_at(f.engine, eidx)->in_last_frame_list);
+    ASSERT_FLOAT_EQ(5.0f, eng_entity_last_frame_matrix(f.engine, eidx)->m[3][0], 1e-5f);
+    ASSERT_TRUE((NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[bnode].flags & CKBEHAVIOR_EXECUTEDLASTFRAME) != 0u);
+
+    /* Frame 2 after restore: last_frame matrix updates to x=12, EXECUTEDLASTFRAME clears. */
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_FLOAT_EQ(12.0f, eng_entity_last_frame_matrix(f.engine, eidx)->m[3][0], 1e-5f);
+    ASSERT_EQ(0u, NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[bnode].flags & CKBEHAVIOR_EXECUTEDLASTFRAME);
+    nmo_engine_checkpoint_destroy(cp);
+#endif
+    fixture_end(&f);
+}
+
+/* Cached entity class_id/state_ptr/hidden mirroring, local_box class bitmask, and script_node fast path. */
+TEST(engine_runtime_opt, entity_cached_state_hidden_and_script_node_fast_path)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    f.script_id = fixture_add_script(&f, "NodeScript", &f.script_in);
+    nmo_object_id_t mesh = make_box_mesh(&f, "FastMesh", -2.0f, -3.0f, -4.0f, 2.0f, 3.0f, 4.0f);
+    nmo_object_id_t ent = make_entity_with_mesh(&f, "FastEnt", mesh, 0.0f, 0.0f, 0.0f);
+    ASSERT_TRUE(mesh != 0u && ent != 0u);
+
+    fixture_begin_edit(&f);
+    nmo_object_id_t blk = fixture_block(&f, GUID_NOP, "FastBlock");
+    ASSERT_NE(0u, blk);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, blk, 0), 0);
+#ifdef NMO_HAS_CHECKPOINTS
+    f.region_capacity = 8u * 1024u * 1024u;
+#endif
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+
+    int32_t eidx = eng_entity_index(f.engine, ent);
+    ASSERT_TRUE(eidx >= 0);
+    const eng_entity_t *e = eng_entity_const_at(f.engine, eidx);
+    ASSERT_EQ((nmo_class_id_t)NMO_CID_3DOBJECT, e->class_id);
+    ASSERT_NOT_NULL(e->state_ptr);
+    ASSERT_FALSE(e->hidden);
+    /* NMO_CID_3DOBJECT has no custom local_box kind; NMO_CID_SPRITE3D does. */
+    ASSERT_EQ(0ull, f.engine->object_kind_local_box_classes & (1ull << NMO_CID_3DOBJECT));
+    ASSERT_NE(0ull, f.engine->object_kind_local_box_classes & (1ull << NMO_CID_SPRITE3D));
+
+    /* Hide mirrors into entity->hidden so eng_entity_local_box returns false while hidden. */
+    eng_vector_t bmin, bmax;
+    ASSERT_TRUE(eng_entity_local_box(f.engine, eidx, &bmin, &bmax));
+    ASSERT_FLOAT_EQ(-2.0f, bmin.x, 1e-5f);
+    eng_set_hidden(f.engine, ent, true);
+    ASSERT_TRUE(eng_entity_const_at(f.engine, eidx)->hidden);
+    ASSERT_FALSE(eng_entity_local_box(f.engine, eidx, &bmin, &bmax));
+    eng_set_hidden(f.engine, ent, false);
+    ASSERT_FALSE(eng_entity_const_at(f.engine, eidx)->hidden);
+    ASSERT_TRUE(eng_entity_local_box(f.engine, eidx, &bmin, &bmax));
+    ASSERT_FLOAT_EQ(4.0f, bmax.z, 1e-5f);
+
+    /* nmo_engine_script_node direct index fast path matches building block & script metadata. */
+    const nmo_script_node_t *snode = nmo_engine_script_node(f.engine, f.script_id);
+    const nmo_script_node_t *bnode = nmo_engine_script_node(f.engine, blk);
+    ASSERT_NOT_NULL(snode);
+    ASSERT_NOT_NULL(bnode);
+    ASSERT_EQ(NMO_SCRIPT_NODE_SCRIPT, snode->kind);
+    ASSERT_EQ(NMO_SCRIPT_NODE_BUILDING_BLOCK, bnode->kind);
+    ASSERT_NULL(nmo_engine_script_node(f.engine, 0u));
+
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_engine_checkpoint_t *cp = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(f.engine, 0u, &cp));
+    ASSERT_NOT_NULL(cp);
+    eng_set_hidden(f.engine, ent, true);
+    ASSERT_FALSE(eng_entity_local_box(f.engine, eidx, &bmin, &bmax));
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, cp));
+    ASSERT_FALSE(eng_entity_const_at(f.engine, eidx)->hidden);
+    ASSERT_TRUE(eng_entity_local_box(f.engine, eidx, &bmin, &bmax));
+    ASSERT_FLOAT_EQ(4.0f, bmax.z, 1e-5f);
+    ASSERT_EQ(bnode, nmo_engine_script_node(f.engine, blk));
+    nmo_engine_checkpoint_destroy(cp);
+#endif
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_runtime_opt, dynamic_objects_compaction_module_bsearch_and_rollback);
     REGISTER_TEST(engine_runtime_opt, mesh_local_box_cache_invalidation_and_rollback);
     REGISTER_TEST(engine_runtime_opt, collision_sync_dirty_tracking_moving_boxes_and_rollback);
     REGISTER_TEST(engine_runtime_opt, graph_retire_intrusive_links_delayed_and_rollback);
     REGISTER_TEST(engine_runtime_opt, scene_sorted_insert_and_block_registry_safety);
+    REGISTER_TEST(engine_runtime_opt, eng_map_flat_table_churn_backward_shift_and_rollback);
+    REGISTER_TEST(engine_runtime_opt, executed_last_frame_and_last_frame_entities_rollback);
+    REGISTER_TEST(engine_runtime_opt, entity_cached_state_hidden_and_script_node_fast_path);
 TEST_MAIN_END()
