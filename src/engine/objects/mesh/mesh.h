@@ -146,6 +146,9 @@ bool eng_entity_add_mesh(nmo_engine_t *engine, nmo_object_id_t entity, nmo_objec
 bool eng_entity_remove_mesh(nmo_engine_t *engine, nmo_object_id_t entity, nmo_object_id_t mesh);
 /* CKMesh::GetBaryCenter and GetRadius, in the mesh's space; false for no mesh */
 void eng_mesh_set_sphere(nmo_engine_t *engine, nmo_object_id_t mesh, nmo_vector_t center, float radius);
+void eng_mesh_set_bounds(nmo_engine_t *engine, nmo_object_id_t mesh, nmo_vector_t center, float radius,
+                         nmo_vector_t box_min, nmo_vector_t box_max);
+void eng_mesh_mark_box_dirty(nmo_engine_t *engine, nmo_object_id_t mesh);
 bool eng_mesh_sphere(nmo_engine_t *engine, nmo_object_id_t mesh, nmo_vector_t *center, float *radius);
 
 /* The module's manager, which src/engine/modules.c adds to every engine */

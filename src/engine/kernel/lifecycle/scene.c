@@ -839,12 +839,7 @@ static bool restore_hierarchy_class(int32_t class_id)
 
 static bool is_dynamic(const nmo_engine_t *engine, nmo_object_id_t id)
 {
-    for (size_t i = 0; i < engine->dynamic.objects.count; i++) {
-        if (NMO_ARRAY_DATA(nmo_object_id_t, &engine->dynamic.objects)[i] == id) {
-            return true;
-        }
-    }
-    return false;
+    return eng_map_get(&engine->dynamic.object_map, id) >= 0;
 }
 
 static nmo_object_id_t current_mesh_of(nmo_engine_t *engine, nmo_object_id_t id)

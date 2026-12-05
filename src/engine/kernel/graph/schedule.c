@@ -43,7 +43,9 @@ void eng_behavior_reset(nmo_engine_t *engine, int32_t index)
             link->delay = link->initial_delay;
         }
         for (uint32_t i = 0; i < node->delayed_count; i++) {
-            NMO_ARRAY_DATA(eng_link_t, &engine->links)[*eng_index(engine, node->first_delayed + i)].in_delayed_list = false;
+            eng_link_t *dlink = &NMO_ARRAY_DATA(eng_link_t, &engine->links)[*eng_index(engine, node->first_delayed + i)];
+            dlink->in_delayed_list = false;
+            dlink->delayed_graph = -1;
         }
         node->delayed_count = 0;
         for (uint32_t i = 0; i < node->child_count; i++) {
@@ -185,6 +187,8 @@ bool eng_append_delayed_link(nmo_engine_t *engine, eng_node_t *graph, int32_t li
         eng_free_indexes(engine, old_first);
     }
     *eng_index(engine, graph->first_delayed + graph->delayed_count++) = link;
+    int32_t graph_idx = (int32_t)(graph - NMO_ARRAY_DATA(eng_node_t, &engine->nodes));
+    NMO_ARRAY_DATA(eng_link_t, &engine->links)[link].delayed_graph = graph_idx;
     return true;
 }
 

@@ -75,10 +75,8 @@ static bool has_external_state(const nmo_engine_t *engine) {
         files->create_directory || files->remove_directory || files->set_current_directory ||
         files->list)
         return true;
-    for (size_t i = 0; i < engine->blocks.count; ++i) {
-        const eng_block_entry_t *block = &NMO_ARRAY_DATA(eng_block_entry_t, &engine->blocks)[i];
-        if (!(block->registration_flags & NMO_ENGINE_BLOCK_CHECKPOINT_SAFE) || block->callback_arg)
-            return true;
+    if (engine->unsafe_block_count != 0u) {
+        return true;
     }
     return false;
 }

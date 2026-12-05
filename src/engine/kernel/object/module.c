@@ -152,16 +152,15 @@ void eng_module_guard_check(const nmo_engine_t *engine, const eng_module_t *modu
 }
 #endif
 
-/* The engine ID after every module's: where a new module's IDs start. */
+/* The engine ID after every module's: where a new module's IDs start.
+ * Modules are appended with non-decreasing `limit`, so the last entry holds the high-water mark. */
 nmo_object_id_t eng_next_engine_id(const nmo_engine_t *engine)
 {
-    nmo_object_id_t last = 0;
-    for (size_t i = 0; i < engine->modules.count; i++) {
-        if (NMO_ARRAY_DATA(eng_module_t, &engine->modules)[i].limit > last) {
-            last = NMO_ARRAY_DATA(eng_module_t, &engine->modules)[i].limit;
-        }
+    if (engine == NULL || engine->modules.count == 0u) {
+        return 1u;
     }
-    return last + 1u;
+    const eng_module_t *modules = NMO_ARRAY_DATA(eng_module_t, &engine->modules);
+    return modules[engine->modules.count - 1u].limit + 1u;
 }
 
 static void free_world_model(nmo_engine_t *engine, eng_module_t *module);
@@ -195,8 +194,26 @@ int32_t eng_module_owner_index(const nmo_engine_t *engine, const eng_module_t *m
 const eng_module_t *eng_module_of(const nmo_engine_t *engine, nmo_object_id_t id,
                                   nmo_object_id_t *out_local)
 {
-    for (size_t i = 0; engine != NULL && id != 0 && i < engine->modules.count; i++) {
-        const eng_module_t *module = &NMO_ARRAY_DATA(eng_module_t, &engine->modules)[i];
+    if (engine == NULL || id == 0u || engine->modules.count == 0u) {
+        return NULL;
+    }
+    /* Modules are appended with monotonically non-decreasing `limit` and disjoint
+     * non-empty windows [offset + first_local, limit]. Lower bound on `limit >= id`
+     * lands directly on the first module that can own `id` (skipping any trailing
+     * empty modules that share the previous module's limit). */
+    const eng_module_t *modules = NMO_ARRAY_DATA(eng_module_t, &engine->modules);
+    size_t lo = 0u;
+    size_t hi = engine->modules.count;
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2u;
+        if (modules[mid].limit < id) {
+            lo = mid + 1u;
+        } else {
+            hi = mid;
+        }
+    }
+    if (lo < engine->modules.count) {
+        const eng_module_t *module = &modules[lo];
         nmo_object_id_t local = id - module->offset;
         if (eng_module_has(module, local)) {
             if (out_local != NULL) {
@@ -465,6 +482,13 @@ static void beobject_remove(void *user, nmo_world_t *world, nmo_object_id_t id, 
     if (engine->ending) return;
     eng_object_t *object = (eng_object_t *)data;
     uint32_t first_script = object->first_script;
+    for (uint32_t s = 0; s < object->script_count; s++) {
+        int32_t script = NMO_ARRAY_DATA(int32_t, &engine->indexes)[first_script + s];
+        eng_node_t *snode = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[script];
+        if (snode->script_host == id) {
+            snode->script_host = 0u;
+        }
+    }
     object->first_script = 0u;
     object->script_count = 0u;
     eng_free_indexes(engine, first_script);
@@ -758,7 +782,15 @@ nmo_object_id_t nmo_engine_object_script(const nmo_engine_t *engine, nmo_object_
 
 bool eng_discard_object(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    return nmo_world_remove(engine->world, id) == NMO_OK;
+    eng_unmark_dynamic(engine, id);
+    if (engine->mesh_box_dirty.table != NULL) {
+        eng_map_remove(&engine->mesh_box_dirty, id);
+    }
+    bool removed = nmo_world_remove(engine->world, id) == NMO_OK;
+    if (removed) {
+        engine->entity_membership_version++;
+    }
+    return removed;
 }
 
 bool eng_destroyed(const nmo_engine_t *engine, nmo_object_id_t id)
@@ -768,7 +800,10 @@ bool eng_destroyed(const nmo_engine_t *engine, nmo_object_id_t id)
 
 void eng_set_hidden(nmo_engine_t *engine, nmo_object_id_t id, bool hidden)
 {
-    (void)nmo_world_set_hidden(engine->world, id, hidden);
+    if (nmo_world_set_hidden(engine->world, id, hidden) == NMO_OK) {
+        engine->entity_membership_version++;
+        engine->attributes.version++;
+    }
 }
 
 nmo_status_t eng_set_object_name(nmo_engine_t *engine, nmo_object_id_t id, const char *name)
@@ -790,23 +825,72 @@ bool nmo_engine_object_has_root_placement(const nmo_engine_t *engine, nmo_object
     return overlay != NULL && (!overlay->has_parent || nmo_ref_runtime_id(&overlay->parent) == 0);
 }
 
+static void dynamic_compact(nmo_engine_t *engine)
+{
+    nmo_object_id_t *ids = NMO_ARRAY_DATA(nmo_object_id_t, &engine->dynamic.objects);
+    size_t count = engine->dynamic.objects.count;
+    size_t write = 0u;
+    for (size_t i = 0u; i < count; i++) {
+        nmo_object_id_t id = ids[i];
+        if (id == 0u) continue;
+        ids[write] = id;
+        (void)eng_map_put(&engine->dynamic.object_map, id, (int32_t)write);
+        write++;
+    }
+    engine->dynamic.objects.count = write;
+    engine->dynamic.dead_count = 0u;
+}
+
 void eng_mark_dynamic(nmo_engine_t *engine, nmo_object_id_t id)
 {
+    if (engine == NULL || id == 0u) {
+        return;
+    }
+    if (eng_map_get(&engine->dynamic.object_map, id) >= 0) {
+        return;
+    }
+    if (engine->dynamic.objects.count > (size_t)INT32_MAX) {
+        return;
+    }
     nmo_object_id_t *slot = NULL;
-    if (id != 0 && NMO_ARRAY_PUSH(&engine->dynamic.objects, engine->world_allocator, slot)) {
-        *slot = id;
+    if (!NMO_ARRAY_PUSH(&engine->dynamic.objects, engine->world_allocator, slot)) {
+        return;
+    }
+    *slot = id;
+    int32_t idx = (int32_t)(engine->dynamic.objects.count - 1u);
+    if (!eng_map_put(&engine->dynamic.object_map, id, idx)) {
+        engine->dynamic.objects.count--;
+    }
+}
+
+void eng_unmark_dynamic(nmo_engine_t *engine, nmo_object_id_t id)
+{
+    if (engine == NULL || id == 0u) {
+        return;
+    }
+    int32_t pos = eng_map_get(&engine->dynamic.object_map, id);
+    if (pos < 0) {
+        return;
+    }
+    nmo_object_id_t *ids = NMO_ARRAY_DATA(nmo_object_id_t, &engine->dynamic.objects);
+    if ((size_t)pos < engine->dynamic.objects.count && ids[pos] == id) {
+        ids[pos] = 0u;
+        engine->dynamic.dead_count++;
+    }
+    eng_map_remove(&engine->dynamic.object_map, id);
+    if (engine->dynamic.objects.count >= 64u &&
+        engine->dynamic.dead_count * 2u >= engine->dynamic.objects.count) {
+        dynamic_compact(engine);
     }
 }
 
 bool eng_is_dynamic(const nmo_engine_t *engine, nmo_object_id_t id)
 {
-    for (size_t i = 0; i < engine->dynamic.objects.count; i++) {
-        if (NMO_ARRAY_DATA(nmo_object_id_t, &engine->dynamic.objects)[i] == id) return true;
+    if (engine == NULL || id == 0u) {
+        return false;
     }
-    for (size_t i = 0; i < engine->dynamic.deleting_count; i++) {
-        if (engine->dynamic.deleting_ids[i] == id) return true;
-    }
-    return false;
+    return eng_map_get(&engine->dynamic.object_map, id) >= 0 ||
+           eng_map_get(&engine->dynamic.deleting_map, id) >= 0;
 }
 
 int32_t eng_module_message_type(const eng_module_t *module, int32_t type)

@@ -180,19 +180,32 @@ nmo_status_t eng_load_scene_memberships(nmo_engine_t *engine, const eng_range_t 
 
 bool eng_scene_insert(eng_scene_t *scene, nmo_object_id_t id, uint32_t flags)
 {
-    if (eng_find_scene_member(scene, id) != NULL) return true;
-    if (!NMO_ARRAY_RESERVE(eng_scene_member_t, &scene->members, scene->members.count + 1u,
+    if (eng_map_get(&scene->objects, id) >= 0) return true;
+    size_t count = scene->members.count;
+    if (!NMO_ARRAY_RESERVE(eng_scene_member_t, &scene->members, count + 1u,
                            scene->objects.allocator)) {
         return false;
     }
-    eng_scene_member_t *members = NMO_ARRAY_DATA(eng_scene_member_t, &scene->members);
-    eng_scene_member_t *slot = &members[scene->members.count++];
     if (!eng_map_put(&scene->objects, id, 1)) {
-        scene->members.count--;
         return false;
     }
-    *slot = (eng_scene_member_t){.id = id, .flags = flags};
-    qsort(members, scene->members.count, sizeof(*slot), eng_compare_scene_members);
+    eng_scene_member_t *members = NMO_ARRAY_DATA(eng_scene_member_t, &scene->members);
+    size_t pos = count;
+    if (count > 0u && members[count - 1u].id > id) {
+        size_t lo = 0u, hi = count;
+        while (lo < hi) {
+            size_t mid = lo + (hi - lo) / 2u;
+            if (members[mid].id < id) {
+                lo = mid + 1u;
+            } else {
+                hi = mid;
+            }
+        }
+        pos = lo;
+        memmove(&members[pos + 1u], &members[pos], (count - pos) * sizeof(*members));
+    }
+    members[pos] = (eng_scene_member_t){.id = id, .flags = flags};
+    scene->members.count = count + 1u;
     return true;
 }
 

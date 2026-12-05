@@ -1,0 +1,528 @@
+#include "engine_fixture.h"
+
+#include "../../src/engine/kernel/entity3d/transform.h"
+#include "../../src/engine/motion/collision/collision_internal.h"
+#include "engine/sdk/nmo_engine_attribute.h"
+#include "engine/sdk/nmo_engine_block.h"
+#include "engine/sdk/nmo_engine_collision.h"
+#include "engine/sdk/nmo_engine_mesh_edit.h"
+#include "engine/sdk/nmo_engine_object.h"
+#include "object/builtin/nmo_3dentity_schemas.h"
+#include "object/builtin/nmo_mesh_schemas.h"
+#include "object/nmo_object_edit.h"
+#include "type/nmo_param_guids.h"
+#include "type/nmo_type_guids.h"
+
+#include <string.h>
+
+#define GUID_NOP NMO_GUID(0x302561c4, 0x0d282980)
+#define GUID_CUSTOM_OPT_BLOCK NMO_GUID(0x51a7c201, 0x7b93e402)
+
+static nmo_object_id_t make_box_mesh(engine_fixture_t *f, const char *name,
+                                     float x0, float y0, float z0,
+                                     float x1, float y1, float z1)
+{
+    nmo_object_id_t mesh = fixture_create(f, NMO_CID_MESH, name);
+    nmo_mesh_state_t *state = mesh != 0 ? (nmo_mesh_state_t *)fixture_state(f, mesh) : NULL;
+    if (state == NULL) {
+        return 0;
+    }
+    nmo_arena_t *arena = nmo_document_internal_arena(f->document);
+    state->vertices = (nmo_vertex_t *)nmo_arena_alloc(arena, 8u * sizeof(nmo_vertex_t), _Alignof(nmo_vertex_t));
+    state->faces = (nmo_face_t *)nmo_arena_alloc(arena, 2u * sizeof(nmo_face_t), _Alignof(nmo_face_t));
+    state->face_vertex_indices = (uint16_t *)nmo_arena_alloc(arena, 6u * sizeof(uint16_t), _Alignof(uint16_t));
+    if (state->vertices == NULL || state->faces == NULL || state->face_vertex_indices == NULL) {
+        return 0;
+    }
+    memset(state->vertices, 0, 8u * sizeof(nmo_vertex_t));
+    memset(state->faces, 0, 2u * sizeof(nmo_face_t));
+    const nmo_vector_t corners[8] = {
+        {x0, y0, z0}, {x1, y0, z0}, {x1, y1, z0}, {x0, y1, z0},
+        {x0, y0, z1}, {x1, y0, z1}, {x1, y1, z1}, {x0, y1, z1},
+    };
+    for (uint32_t i = 0; i < 8u; i++) {
+        state->vertices[i].position = corners[i];
+        state->vertices[i].normal = (nmo_vector_t){0.0f, 1.0f, 0.0f};
+    }
+    const uint16_t idx[6] = {0, 1, 2, 0, 2, 3};
+    memcpy(state->face_vertex_indices, idx, sizeof(idx));
+    state->faces[0].normal = state->faces[1].normal = (nmo_vector_t){0.0f, 0.0f, 1.0f};
+    state->vertex_count = 8u;
+    state->face_count = 2u;
+    nmo_mesh_update_bounding_volumes(state);
+    return mesh;
+}
+
+static nmo_object_id_t make_entity_with_mesh(engine_fixture_t *f, const char *name,
+                                             nmo_object_id_t mesh, float x, float y, float z)
+{
+    nmo_object_id_t entity = fixture_create(f, NMO_CID_3DOBJECT, name);
+    nmo_3dentity_state_t *state = entity != 0 ? (nmo_3dentity_state_t *)fixture_state(f, entity) : NULL;
+    if (state == NULL) {
+        return 0;
+    }
+    memset(state->world_matrix, 0, sizeof(state->world_matrix));
+    state->world_matrix[0] = state->world_matrix[5] = state->world_matrix[10] = state->world_matrix[15] = 1.0f;
+    state->world_matrix[12] = x;
+    state->world_matrix[13] = y;
+    state->world_matrix[14] = z;
+    if (mesh != 0) {
+        nmo_arena_t *arena = nmo_document_internal_arena(f->document);
+        state->current_mesh = nmo_ref_from_id(mesh);
+        state->mesh_ids = (nmo_ref_t *)nmo_arena_alloc(arena, sizeof(nmo_ref_t), _Alignof(nmo_ref_t));
+        if (state->mesh_ids != NULL) {
+            state->mesh_ids[0] = nmo_ref_from_id(mesh);
+            state->mesh_count = 1u;
+        }
+    }
+    return entity;
+}
+
+static uint32_t ensure_attr_type(engine_fixture_t *f, const char *name, uint32_t class_id)
+{
+    nmo_manager_entry_create_options_t create = {
+        .enabled = true,
+        .attribute_type_guid = CKPGUID_OBSTACLE,
+        .category = "Collision",
+        .has_compatible_class_id = true,
+        .compatible_class_id = class_id,
+        .has_flags = true,
+        .flags = 0u,
+    };
+    uint32_t type = UINT32_MAX;
+    nmo_status_t status = nmo_object_edit_ensure_attribute_manager_entry(
+        nmo_script_edit_document_edit(f->tx), name, &create, &type);
+    return status == NMO_OK ? type : UINT32_MAX;
+}
+
+static int custom_opt_block_fn(nmo_engine_block_t *block)
+{
+    (void)block;
+    return NMO_ENGINE_BR_OK;
+}
+
+/* Dynamic object O(1) map, lazy tombstone compaction, module binary search, and checkpoint rollback. */
+TEST(engine_runtime_opt, dynamic_objects_compaction_module_bsearch_and_rollback)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    fixture_begin_edit(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+    f.region_capacity = 8u * 1024u * 1024u;
+#endif
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+
+    nmo_object_id_t dyn[100];
+    nmo_object_id_t keep_static[4];
+    for (size_t i = 0; i < 4; i++) {
+        keep_static[i] = nmo_engine_object_create(f.engine, NMO_CID_3DENTITY, "Static", false);
+        ASSERT_NE(0u, keep_static[i]);
+        ASSERT_FALSE(eng_is_dynamic(f.engine, keep_static[i]));
+    }
+    for (size_t i = 0; i < 100; i++) {
+        dyn[i] = nmo_engine_object_create(f.engine, NMO_CID_3DENTITY, "Dyn", true);
+        ASSERT_NE(0u, dyn[i]);
+        ASSERT_TRUE(eng_is_dynamic(f.engine, dyn[i]));
+    }
+
+    /* Destroy 50 of 100 dynamic objects -> objects.count >= 64 && dead_count * 2 >= count triggers compaction. */
+    for (size_t i = 0; i < 50; i++) {
+        nmo_engine_destroy_object(f.engine, dyn[i]);
+    }
+    ASSERT_EQ(0u, f.engine->dynamic.dead_count);
+    ASSERT_EQ(50u, f.engine->dynamic.objects.count);
+    /* Destroy 25 more -> leaves 25 tombstones for eng_destroy_dynamic_objects to compact. */
+    for (size_t i = 50; i < 75; i++) {
+        nmo_engine_destroy_object(f.engine, dyn[i]);
+    }
+    ASSERT_EQ(25u, f.engine->dynamic.dead_count);
+    ASSERT_EQ(50u, f.engine->dynamic.objects.count);
+    for (size_t i = 0; i < 75; i++) {
+        ASSERT_FALSE(eng_is_dynamic(f.engine, dyn[i]));
+    }
+    for (size_t i = 75; i < 100; i++) {
+        ASSERT_TRUE(eng_is_dynamic(f.engine, dyn[i]));
+    }
+    for (size_t i = 0; i < 4; i++) {
+        ASSERT_FALSE(eng_is_dynamic(f.engine, keep_static[i]));
+    }
+
+    /* Module binary search boundaries: 0, owner_id (module 0), runtime IDs, and past-end IDs. */
+    ASSERT_NULL(eng_module_of(f.engine, 0u, NULL));
+    nmo_object_id_t local_id = 0u;
+    const eng_module_t *owner_mod = eng_module_of(f.engine, f.owner_id, &local_id);
+    ASSERT_NOT_NULL(owner_mod);
+    ASSERT_TRUE(f.owner_id > owner_mod->offset && f.owner_id <= owner_mod->limit);
+    ASSERT_EQ(f.owner_id - owner_mod->offset, local_id);
+    const eng_module_t *last_mod = &NMO_ARRAY_DATA(eng_module_t, &f.engine->modules)[f.engine->modules.count - 1u];
+    ASSERT_NULL(eng_module_of(f.engine, last_mod->limit + 1u, NULL));
+    ASSERT_EQ(last_mod->limit + 1u, eng_next_engine_id(f.engine));
+
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_engine_checkpoint_t *cp = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(f.engine, 0u, &cp));
+    ASSERT_NOT_NULL(cp);
+
+    /* Branch creates more dynamic objects, then deletes all dynamic objects. */
+    nmo_object_id_t branch_dyn[16];
+    for (size_t i = 0; i < 16; i++) {
+        branch_dyn[i] = nmo_engine_object_create(f.engine, NMO_CID_3DENTITY, "BranchDyn", true);
+        ASSERT_NE(0u, branch_dyn[i]);
+        ASSERT_TRUE(eng_is_dynamic(f.engine, branch_dyn[i]));
+    }
+    ASSERT_EQ(NMO_OK, eng_destroy_dynamic_objects(f.engine));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_EQ(0u, f.engine->dynamic.objects.count);
+    for (size_t i = 75; i < 100; i++) {
+        ASSERT_FALSE(eng_is_dynamic(f.engine, dyn[i]));
+    }
+    for (size_t i = 0; i < 16; i++) {
+        ASSERT_FALSE(eng_is_dynamic(f.engine, branch_dyn[i]));
+    }
+
+    /* Restore checkpoint: all 25 pre-branch dynamic objects (plus 25 tombstones) must return intact. */
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, cp));
+    ASSERT_EQ(25u, f.engine->dynamic.dead_count);
+    ASSERT_EQ(50u, f.engine->dynamic.objects.count);
+    for (size_t i = 0; i < 75; i++) {
+        ASSERT_FALSE(eng_is_dynamic(f.engine, dyn[i]));
+    }
+    for (size_t i = 75; i < 100; i++) {
+        ASSERT_TRUE(eng_is_dynamic(f.engine, dyn[i]));
+    }
+    for (size_t i = 0; i < 16; i++) {
+        ASSERT_FALSE(eng_is_dynamic(f.engine, branch_dyn[i]));
+    }
+    ASSERT_EQ(NMO_OK, eng_destroy_dynamic_objects(f.engine));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    for (size_t i = 75; i < 100; i++) {
+        ASSERT_FALSE(eng_is_dynamic(f.engine, dyn[i]));
+    }
+    nmo_engine_checkpoint_destroy(cp);
+#endif
+    fixture_end(&f);
+}
+
+/* Cached mesh local bounding box, dirty invalidation on vertex writes, and checkpoint rollback. */
+TEST(engine_runtime_opt, mesh_local_box_cache_invalidation_and_rollback)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t mesh = make_box_mesh(&f, "BoxMesh", -1.0f, -2.0f, -3.0f, 4.0f, 5.0f, 6.0f);
+    ASSERT_NE(0u, mesh);
+    nmo_object_id_t entity = make_entity_with_mesh(&f, "BoxEntity", mesh, 0.0f, 0.0f, 0.0f);
+    ASSERT_NE(0u, entity);
+
+    nmo_object_id_t empty_mesh = fixture_create(&f, NMO_CID_MESH, "EmptyMesh");
+    ASSERT_NE(0u, empty_mesh);
+    nmo_object_id_t empty_entity = make_entity_with_mesh(&f, "EmptyEntity", empty_mesh, 0.0f, 0.0f, 0.0f);
+    ASSERT_NE(0u, empty_entity);
+
+    fixture_begin_edit(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+    f.region_capacity = 8u * 1024u * 1024u;
+#endif
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+
+    int32_t eidx = eng_entity_index(f.engine, entity);
+    int32_t empty_idx = eng_entity_index(f.engine, empty_entity);
+    ASSERT_TRUE(eidx >= 0 && empty_idx >= 0);
+
+    eng_vector_t bmin, bmax;
+    ASSERT_TRUE(eng_entity_local_box(f.engine, eidx, &bmin, &bmax));
+    ASSERT_FLOAT_EQ(-1.0f, bmin.x, 1e-5f);
+    ASSERT_FLOAT_EQ(-2.0f, bmin.y, 1e-5f);
+    ASSERT_FLOAT_EQ(-3.0f, bmin.z, 1e-5f);
+    ASSERT_FLOAT_EQ(4.0f, bmax.x, 1e-5f);
+    ASSERT_FLOAT_EQ(5.0f, bmax.y, 1e-5f);
+    ASSERT_FLOAT_EQ(6.0f, bmax.z, 1e-5f);
+    ASSERT_TRUE(eng_map_get(&f.engine->mesh_box_dirty, mesh) < 0);
+
+    /* 0-vertex mesh yields all-zero valid box. */
+    ASSERT_TRUE(eng_entity_local_box(f.engine, empty_idx, &bmin, &bmax));
+    ASSERT_FLOAT_EQ(0.0f, bmin.x, 1e-5f);
+    ASSERT_FLOAT_EQ(0.0f, bmax.z, 1e-5f);
+
+    /* Direct vertex write marks mesh dirty and eng_entity_local_box reflects the edit immediately. */
+    const nmo_vector_t p1 = {10.0f, 20.0f, 30.0f};
+    nmo_engine_mesh_set_vertex_position(f.engine, mesh, 0, &p1);
+    ASSERT_TRUE(eng_map_get(&f.engine->mesh_box_dirty, mesh) >= 0);
+    ASSERT_TRUE(eng_entity_local_box(f.engine, eidx, &bmin, &bmax));
+    ASSERT_FLOAT_EQ(10.0f, bmax.x, 1e-5f);
+    ASSERT_FLOAT_EQ(20.0f, bmax.y, 1e-5f);
+    ASSERT_FLOAT_EQ(30.0f, bmax.z, 1e-5f);
+
+    /* Finalizing vertex moves refreshes the cached local box and clears the dirty entry. */
+    nmo_engine_mesh_positions_changed(f.engine, mesh, false);
+    ASSERT_TRUE(eng_map_get(&f.engine->mesh_box_dirty, mesh) < 0);
+    ASSERT_TRUE(eng_entity_local_box(f.engine, eidx, &bmin, &bmax));
+    ASSERT_FLOAT_EQ(10.0f, bmax.x, 1e-5f);
+    ASSERT_FLOAT_EQ(20.0f, bmax.y, 1e-5f);
+    ASSERT_FLOAT_EQ(30.0f, bmax.z, 1e-5f);
+
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_engine_checkpoint_t *cp = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(f.engine, 0u, &cp));
+    ASSERT_NOT_NULL(cp);
+
+    /* Branch 1: unfinalized dirty vertex edit, then restore. */
+    const nmo_vector_t p2 = {50.0f, 60.0f, 70.0f};
+    nmo_engine_mesh_set_vertex_position(f.engine, mesh, 1, &p2);
+    ASSERT_TRUE(eng_map_get(&f.engine->mesh_box_dirty, mesh) >= 0);
+    ASSERT_TRUE(eng_entity_local_box(f.engine, eidx, &bmin, &bmax));
+    ASSERT_FLOAT_EQ(50.0f, bmax.x, 1e-5f);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, cp));
+    ASSERT_TRUE(eng_map_get(&f.engine->mesh_box_dirty, mesh) < 0);
+    ASSERT_TRUE(eng_entity_local_box(f.engine, eidx, &bmin, &bmax));
+    ASSERT_FLOAT_EQ(10.0f, bmax.x, 1e-5f);
+    ASSERT_FLOAT_EQ(20.0f, bmax.y, 1e-5f);
+    ASSERT_FLOAT_EQ(30.0f, bmax.z, 1e-5f);
+
+    /* Branch 2: finalized vertex edit, then restore. */
+    const nmo_vector_t p3 = {-99.0f, -88.0f, -77.0f};
+    nmo_engine_mesh_set_vertex_position(f.engine, mesh, 2, &p3);
+    nmo_engine_mesh_positions_changed(f.engine, mesh, false);
+    ASSERT_TRUE(eng_entity_local_box(f.engine, eidx, &bmin, &bmax));
+    ASSERT_FLOAT_EQ(-99.0f, bmin.x, 1e-5f);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, cp));
+    ASSERT_TRUE(eng_entity_local_box(f.engine, eidx, &bmin, &bmax));
+    ASSERT_FLOAT_EQ(-1.0f, bmin.x, 1e-5f);
+    ASSERT_FLOAT_EQ(10.0f, bmax.x, 1e-5f);
+    nmo_engine_checkpoint_destroy(cp);
+#endif
+    fixture_end(&f);
+}
+
+/* Collision manager cm_sync version gating, single-pass moving box update, and checkpoint rollback. */
+TEST(engine_runtime_opt, collision_sync_dirty_tracking_moving_boxes_and_rollback)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t mesh = make_box_mesh(&f, "UnitBox", -1.0f, -1.0f, -1.0f, 1.0f, 1.0f, 1.0f);
+    ASSERT_NE(0u, mesh);
+    nmo_object_id_t fixed_e = make_entity_with_mesh(&f, "FixedBox", mesh, 0.0f, 0.0f, 0.0f);
+    nmo_object_id_t moving_e = make_entity_with_mesh(&f, "MovingBox", mesh, 5.0f, 0.0f, 0.0f);
+    nmo_object_id_t extra_e = make_entity_with_mesh(&f, "ExtraBox", mesh, 10.0f, 0.0f, 0.0f);
+    ASSERT_TRUE(fixed_e != 0u && moving_e != 0u && extra_e != 0u);
+
+    fixture_begin_edit(&f);
+    uint32_t fixed_attr = ensure_attr_type(&f, "Fixed Obstacle", NMO_CID_3DENTITY);
+    uint32_t moving_attr = ensure_attr_type(&f, "Moving Obstacle", NMO_CID_3DENTITY);
+    ASSERT_TRUE(fixed_attr != UINT32_MAX && moving_attr != UINT32_MAX);
+#ifdef NMO_HAS_CHECKPOINTS
+    f.region_capacity = 8u * 1024u * 1024u;
+#endif
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+
+    nmo_engine_collision_add_obstacle(f.engine, fixed_e, false, CKCOLLISION_BOX, 1);
+    nmo_engine_collision_add_obstacle(f.engine, moving_e, true, CKCOLLISION_BOX, 1);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+
+    collision_manager_t *cm = eng_collision_manager(f.engine);
+    ASSERT_NOT_NULL(cm);
+    ASSERT_TRUE(cm->launched);
+    ASSERT_EQ(2u, cm->obstacles.count);
+    ASSERT_EQ(1u, cm->moving_ids.count);
+    ASSERT_EQ(1u, cm->movings.count);
+    ASSERT_EQ(f.engine->attributes.version, cm->synced_attr_version);
+    ASSERT_EQ(f.engine->entity_membership_version, cm->synced_entity_version);
+
+    /* Moving obstacle's bounds match the saved moving hierarchy box on post-process. */
+    int32_t mov_obs_idx = eng_map_get(&cm->obstacle_map, moving_e);
+    ASSERT_TRUE(mov_obs_idx >= 0);
+    const obstacle_t *mov_obs = &NMO_ARRAY_DATA(obstacle_t, &cm->obstacles)[mov_obs_idx];
+    const saved_moving_t *saved = &NMO_ARRAY_DATA(saved_moving_t, &cm->movings)[0];
+    ASSERT_FLOAT_EQ(4.0f, mov_obs->min.x, 1e-4f);
+    ASSERT_FLOAT_EQ(6.0f, mov_obs->max.x, 1e-4f);
+    ASSERT_FLOAT_EQ(saved->min.x, mov_obs->min.x, 1e-6f);
+    ASSERT_FLOAT_EQ(saved->max.x, mov_obs->max.x, 1e-6f);
+
+    /* Translating moving_e updates moving bounds on the next step even when attr/entity versions are unchanged. */
+    int32_t mov_eidx = eng_entity_index(f.engine, moving_e);
+    ASSERT_TRUE(mov_eidx >= 0);
+    eng_vector_t new_pos = {20.0f, 0.0f, 0.0f};
+    eng_entity_set_position(f.engine, mov_eidx, &new_pos, -1, false);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    mov_obs_idx = eng_map_get(&cm->obstacle_map, moving_e);
+    ASSERT_TRUE(mov_obs_idx >= 0);
+    mov_obs = &NMO_ARRAY_DATA(obstacle_t, &cm->obstacles)[mov_obs_idx];
+    ASSERT_FLOAT_EQ(19.0f, mov_obs->min.x, 1e-4f);
+    ASSERT_FLOAT_EQ(21.0f, mov_obs->max.x, 1e-4f);
+
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_engine_checkpoint_t *cp = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(f.engine, 0u, &cp));
+    ASSERT_NOT_NULL(cp);
+
+    /* Branch: remove Moving Obstacle from moving_e, add Fixed Obstacle to extra_e. */
+    ASSERT_TRUE(nmo_engine_object_remove_attribute(f.engine, moving_e, (int32_t)moving_attr));
+    nmo_engine_collision_add_obstacle(f.engine, extra_e, false, CKCOLLISION_BOX, 1);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_EQ(2u, cm->obstacles.count);
+    ASSERT_EQ(0u, cm->moving_ids.count);
+    ASSERT_TRUE(eng_map_get(&cm->obstacle_map, moving_e) < 0);
+    ASSERT_TRUE(eng_map_get(&cm->obstacle_map, extra_e) >= 0);
+
+    /* Restore: moving_e is back in obstacle_map and moving_ids; extra_e is gone. */
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, cp));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_EQ(2u, cm->obstacles.count);
+    ASSERT_EQ(1u, cm->moving_ids.count);
+    ASSERT_TRUE(eng_map_get(&cm->obstacle_map, moving_e) >= 0);
+    ASSERT_TRUE(eng_map_get(&cm->obstacle_map, extra_e) < 0);
+    nmo_engine_checkpoint_destroy(cp);
+#endif
+    fixture_end(&f);
+}
+
+/* Intrusive IO/link retirement, delayed-link cleanup, script_host removal, and checkpoint rollback. */
+TEST(engine_runtime_opt, graph_retire_intrusive_links_delayed_and_rollback)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    f.script_id = fixture_add_script(&f, "DelayScript", &f.script_in);
+    fixture_begin_edit(&f);
+
+    nmo_object_id_t first = fixture_block(&f, GUID_NOP, "First");
+    nmo_object_id_t second = fixture_block(&f, GUID_NOP, "Second");
+    ASSERT_TRUE(first != 0u && second != 0u);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, first, 0), 0);
+    fixture_link(&f, BLOCK_OUT(&f, first, 0), BLOCK_IN(&f, second, 0), 2);
+
+#ifdef NMO_HAS_CHECKPOINTS
+    f.region_capacity = 8u * 1024u * 1024u;
+#endif
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+
+    int32_t script_node = eng_map_get(&f.engine->node_map, f.script_id);
+    ASSERT_TRUE(script_node >= 0);
+    const eng_node_t *snode = &NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[script_node];
+    nmo_object_id_t delayed_link = 0u;
+    for (uint32_t i = 0; i < snode->link_count; i++) {
+        const eng_link_t *lnk = &NMO_ARRAY_DATA(eng_link_t, &f.engine->links)[snode->first_link + i];
+        if (lnk->initial_delay == 2) {
+            delayed_link = lnk->id;
+            break;
+        }
+    }
+    ASSERT_NE(0u, delayed_link);
+    ASSERT_TRUE(eng_map_get(&f.engine->link_map, delayed_link) >= 0);
+    ASSERT_EQ(f.owner_id, snode->script_host);
+
+    /* Frame 1: First runs and enqueues the delayed link (delay 2 -> 1). */
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_EQ(1u, runs(&f, first));
+    ASSERT_EQ(0u, runs(&f, second));
+    ASSERT_EQ(1u, NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[script_node].delayed_count);
+
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_engine_checkpoint_t *cp = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(f.engine, 0u, &cp));
+    ASSERT_NOT_NULL(cp);
+
+    /* Branch: retire the delayed link mid-flight and step 2 frames -> Second must never run. */
+    nmo_engine_destroy_object(f.engine, delayed_link);
+    ASSERT_TRUE(eng_map_get(&f.engine->link_map, delayed_link) < 0);
+    ASSERT_EQ(0u, NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[script_node].delayed_count);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_EQ(0u, runs(&f, second));
+
+    /* Restore: delayed link is back in link_map and delayed list, and fires Second cleanly. */
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, cp));
+    ASSERT_TRUE(eng_map_get(&f.engine->link_map, delayed_link) >= 0);
+    ASSERT_EQ(1u, NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[script_node].delayed_count);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_EQ(1u, runs(&f, second));
+    nmo_engine_checkpoint_destroy(cp);
+#endif
+
+    /* Copy the owner + script dynamically, then destroy the copy to exercise eng_retire_behavior. */
+    nmo_object_id_t copied_owner = 0;
+    ASSERT_EQ(NMO_OK, nmo_engine_copy_objects_with_options(f.engine, &f.owner_id, 1, 0u, true, true, &copied_owner));
+    ASSERT_NE(0u, copied_owner);
+    ASSERT_TRUE(eng_is_dynamic(f.engine, copied_owner));
+    nmo_engine_destroy_object(f.engine, copied_owner);
+    ASSERT_FALSE(eng_is_dynamic(f.engine, copied_owner));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    fixture_end(&f);
+}
+
+/* Scene sorted binary insert and block registry hash lookup / unsafe_block_count tracking. */
+TEST(engine_runtime_opt, scene_sorted_insert_and_block_registry_safety)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    fixture_begin_edit(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+    f.region_capacity = 8u * 1024u * 1024u;
+#endif
+    fixture_commit(&f, NULL);
+
+    /* 1. Out-of-order and duplicate eng_scene_insert keeps scene->members sorted by ascending id. */
+    eng_scene_t scene = {0};
+    scene.objects.allocator = f.engine->world_allocator;
+    scene.ics.map.allocator = f.engine->world_allocator;
+    const nmo_object_id_t input_ids[] = {500u, 100u, 300u, 200u, 400u, 300u, 100u};
+    for (size_t i = 0; i < sizeof(input_ids) / sizeof(input_ids[0]); i++) {
+        ASSERT_TRUE(eng_scene_insert(&scene, input_ids[i], (uint32_t)(i + 1u)));
+    }
+    ASSERT_EQ(5u, scene.members.count);
+    const nmo_object_id_t expected_ids[] = {100u, 200u, 300u, 400u, 500u};
+    const eng_scene_member_t *actual = NMO_ARRAY_DATA(eng_scene_member_t, &scene.members);
+    for (size_t i = 0; i < 5u; i++) {
+        ASSERT_EQ(expected_ids[i], actual[i].id);
+        ASSERT_TRUE(eng_scene_contains(&scene, expected_ids[i]));
+        ASSERT_NOT_NULL(eng_find_scene_member(&scene, expected_ids[i]));
+    }
+    eng_free_scene(&scene);
+
+    /* 2. Block registry O(1) lookup and unsafe_block_count tracking across register/overwrite. */
+    const uint32_t initial_unsafe = f.engine->unsafe_block_count;
+    ASSERT_EQ(0u, initial_unsafe);
+    ASSERT_NOT_NULL(f.engine->block_map);
+
+    const nmo_engine_block_desc_t safe_desc = {
+        .guid = GUID_CUSTOM_OPT_BLOCK,
+        .name = "CustomOptSafe",
+        .function = custom_opt_block_fn,
+    };
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block_ex(f.engine, &safe_desc, NMO_ENGINE_BLOCK_CHECKPOINT_SAFE));
+    ASSERT_EQ(0u, f.engine->unsafe_block_count);
+
+    /* Overwriting same GUID without CHECKPOINT_SAFE increments unsafe_block_count. */
+    const nmo_engine_block_desc_t unsafe_desc = {
+        .guid = GUID_CUSTOM_OPT_BLOCK,
+        .name = "CustomOptUnsafe",
+        .function = custom_opt_block_fn,
+    };
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block_ex(f.engine, &unsafe_desc, 0u));
+    ASSERT_EQ(1u, f.engine->unsafe_block_count);
+
+    /* Overwriting back with CHECKPOINT_SAFE decrements unsafe_block_count back to 0. */
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block_ex(f.engine, &safe_desc, NMO_ENGINE_BLOCK_CHECKPOINT_SAFE));
+    ASSERT_EQ(0u, f.engine->unsafe_block_count);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+#ifdef NMO_HAS_CHECKPOINTS
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_status(f.engine, 0u));
+#endif
+    fixture_end(&f);
+}
+
+TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_runtime_opt, dynamic_objects_compaction_module_bsearch_and_rollback);
+    REGISTER_TEST(engine_runtime_opt, mesh_local_box_cache_invalidation_and_rollback);
+    REGISTER_TEST(engine_runtime_opt, collision_sync_dirty_tracking_moving_boxes_and_rollback);
+    REGISTER_TEST(engine_runtime_opt, graph_retire_intrusive_links_delayed_and_rollback);
+    REGISTER_TEST(engine_runtime_opt, scene_sorted_insert_and_block_registry_safety);
+TEST_MAIN_END()

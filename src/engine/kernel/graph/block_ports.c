@@ -46,7 +46,16 @@ bool eng_block_append_io(nmo_engine_block_t *block, bool output, const char *nam
         return false;
     }
     int32_t index = (int32_t)engine->ios.count++;
-    NMO_ARRAY_DATA(eng_io_t, &engine->ios)[index] = (eng_io_t){.id = id, .node = block->node, .is_output = output};
+    node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[block->node];
+    NMO_ARRAY_DATA(eng_io_t, &engine->ios)[index] = (eng_io_t){
+        .id = id,
+        .node = block->node,
+        .is_output = output,
+        .first_out_link = -1,
+        .first_in_link = -1,
+        .next_owned_io = node->first_owned_io,
+    };
+    node->first_owned_io = index;
     (void)eng_map_put(&engine->io_map, id, index); /* its slot was reserved above */
     NMO_ARRAY_DATA(int32_t, &engine->indexes)[next + (*count)++] = index;
     uint32_t old_first = *first;
@@ -86,12 +95,24 @@ bool nmo_engine_block_replace_outputs(nmo_engine_block_t *block, uint32_t count,
             eng_free_indexes(engine, first);
             return false;
         }
-        NMO_ARRAY_DATA(eng_io_t, &engine->ios)[base + i] = (eng_io_t){.id = id, .node = block->node, .is_output = true};
+        NMO_ARRAY_DATA(eng_io_t, &engine->ios)[base + i] = (eng_io_t){
+            .id = id,
+            .node = block->node,
+            .is_output = true,
+            .first_out_link = -1,
+            .first_in_link = -1,
+            .next_owned_io = -1,
+        };
         NMO_ARRAY_DATA(int32_t, &engine->indexes)[first + i] = (int32_t)(base + i);
     }
     while (node->output_count > 0) eng_block_remove_io(block, true, 0, true);
+    node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[block->node];
     for (uint32_t i = 0; i < count; i++) {
-        (void)eng_map_put(&engine->io_map, NMO_ARRAY_DATA(eng_io_t, &engine->ios)[base + i].id, (int32_t)(base + i));
+        int32_t io_idx = (int32_t)(base + i);
+        eng_io_t *io = &NMO_ARRAY_DATA(eng_io_t, &engine->ios)[io_idx];
+        io->next_owned_io = node->first_owned_io;
+        node->first_owned_io = io_idx;
+        (void)eng_map_put(&engine->io_map, io->id, io_idx);
     }
     engine->ios.count = base + count;
     uint32_t old_first = node->first_output;
@@ -181,25 +202,67 @@ rollback:
     return false;
 }
 
-static void retire_link(eng_link_t *link)
+static void unlink_graph_dead_delays(nmo_engine_t *engine, int32_t graph_idx)
 {
+    if (graph_idx < 0 || (size_t)graph_idx >= engine->nodes.count) return;
+    eng_node_t *graph = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[graph_idx];
+    if (graph->delayed_count == 0u) return;
+    uint32_t kept = 0;
+    for (uint32_t j = 0; j < graph->delayed_count; j++) {
+        int32_t link = NMO_ARRAY_DATA(int32_t, &engine->indexes)[graph->first_delayed + j];
+        if (NMO_ARRAY_DATA(eng_link_t, &engine->links)[link].source >= 0 &&
+            NMO_ARRAY_DATA(eng_link_t, &engine->links)[link].target >= 0) {
+            NMO_ARRAY_DATA(int32_t, &engine->indexes)[graph->first_delayed + kept++] = link;
+        }
+    }
+    graph->delayed_count = kept;
+}
+
+static void retire_link_at(nmo_engine_t *engine, int32_t link_idx)
+{
+    eng_link_t *link = &NMO_ARRAY_DATA(eng_link_t, &engine->links)[link_idx];
+    int32_t delayed_graph = link->delayed_graph;
+    nmo_object_id_t lid = link->id;
     link->source = link->target = -1;
     link->delay = 0;
     link->in_delayed_list = false;
+    link->delayed_graph = -1;
+    if (lid != 0u) {
+        eng_map_remove(&engine->link_map, lid);
+    }
+    if (delayed_graph >= 0) {
+        unlink_graph_dead_delays(engine, delayed_graph);
+    }
 }
 
-static void unlink_dead_delays(nmo_engine_t *engine)
+void eng_retire_io_links(nmo_engine_t *engine, int32_t io_index)
 {
-    for (size_t i = 0; i < engine->nodes.count; i++) {
-        eng_node_t *graph = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[i];
-        uint32_t kept = 0;
-        for (uint32_t j = 0; j < graph->delayed_count; j++) {
-            int32_t link = NMO_ARRAY_DATA(int32_t, &engine->indexes)[graph->first_delayed + j];
-            if (NMO_ARRAY_DATA(eng_link_t, &engine->links)[link].source >= 0 && NMO_ARRAY_DATA(eng_link_t, &engine->links)[link].target >= 0) {
-                NMO_ARRAY_DATA(int32_t, &engine->indexes)[graph->first_delayed + kept++] = link;
-            }
+    eng_io_t *io = &NMO_ARRAY_DATA(eng_io_t, &engine->ios)[io_index];
+    uint32_t first_link = io->first_link;
+    int32_t out_link = io->first_out_link;
+    int32_t in_link = io->first_in_link;
+    io->active = false;
+    io->node = -1;
+    io->first_link = 0u;
+    io->link_count = 0u;
+    io->first_out_link = -1;
+    io->first_in_link = -1;
+    eng_free_indexes(engine, first_link);
+    for (int32_t li = out_link; li >= 0; ) {
+        const eng_link_t *link = &NMO_ARRAY_DATA(eng_link_t, &engine->links)[li];
+        int32_t next = link->next_out_link;
+        if (link->source == io_index) {
+            retire_link_at(engine, li);
         }
-        graph->delayed_count = kept;
+        li = next;
+    }
+    for (int32_t li = in_link; li >= 0; ) {
+        const eng_link_t *link = &NMO_ARRAY_DATA(eng_link_t, &engine->links)[li];
+        int32_t next = link->next_in_link;
+        if (link->target == io_index) {
+            retire_link_at(engine, li);
+        }
+        li = next;
     }
 }
 
@@ -216,13 +279,11 @@ void eng_retire_graph_object(nmo_engine_t *engine, nmo_object_id_t id, uint32_t 
         return;
     }
     if (class_id == NMO_CID_BEHAVIORLINK) {
-        for (size_t i = 0; i < engine->links.count; i++) {
-            eng_link_t *link = &NMO_ARRAY_DATA(eng_link_t, &engine->links)[i];
-            if (link->id != id) continue;
-            retire_link(link);
-            unlink_dead_delays(engine);
-            return;
+        int32_t li = eng_map_get(&engine->link_map, id);
+        if (li >= 0) {
+            retire_link_at(engine, li);
         }
+        return;
     }
     if (class_id != NMO_CID_BEHAVIORIO) return;
     int32_t index = eng_map_get(&engine->io_map, id);
@@ -238,18 +299,8 @@ void eng_retire_graph_object(nmo_engine_t *engine, nmo_object_id_t id, uint32_t 
             break;
         }
     }
-    uint32_t first_link = io->first_link;
-    io->active = false;
-    io->node = -1;
-    io->first_link = 0u;
-    io->link_count = 0u;
-    eng_free_indexes(engine, first_link);
-    for (size_t i = 0; i < engine->links.count; i++) {
-        eng_link_t *link = &NMO_ARRAY_DATA(eng_link_t, &engine->links)[i];
-        if (link->source == index || link->target == index) retire_link(link);
-    }
-    unlink_dead_delays(engine);
-    eng_map_put(&engine->io_map, id, -1);
+    eng_retire_io_links(engine, index);
+    eng_map_remove(&engine->io_map, id);
 }
 
 static uint32_t parameter_range(eng_node_t *node, eng_param_kind_t kind, uint32_t **first, uint32_t **count)

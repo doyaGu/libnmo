@@ -9,6 +9,7 @@
 #include "core/nmo_arena.h"
 #include "core/nmo_allocator_util.h"
 #include "core/nmo_hash.h"
+#include "core/nmo_hash_table.h"
 
 #include "behavior/nmo_script_model.h"
 #include "engine/nmo_engine_physics.h"
@@ -121,11 +122,15 @@ static nmo_status_t create_engine(nmo_document_t *document, nmo_context_t *ctx,
         engine->host_allocator;
     engine->node_map.allocator = engine->world_allocator;
     engine->io_map.allocator = engine->world_allocator;
+    engine->link_map.allocator = engine->world_allocator;
     engine->param_map.allocator = engine->world_allocator;
     engine->operation_map.allocator = engine->world_allocator;
     engine->entity_map.allocator = engine->world_allocator;
+    engine->mesh_box_dirty.allocator = engine->world_allocator;
     engine->level_scene.ics.map.allocator = engine->world_allocator;
     engine->level_scene.objects.allocator = engine->world_allocator;
+    engine->dynamic.object_map.allocator = engine->world_allocator;
+    engine->dynamic.deleting_map.allocator = engine->world_allocator;
     engine->type_retirement = nmo_alloc_zeroed_array(engine->host_allocator, 1,
                                                      sizeof(*engine->type_retirement),
                                                      _Alignof(nmo_type_retirement_listener_t));
@@ -288,6 +293,8 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     nmo_array_dispose(&engine->param_delete_hooks);
     nmo_array_dispose(&engine->operations);
     nmo_array_dispose(&engine->indexes);
+    nmo_hash_table_destroy(engine->block_map);
+    engine->block_map = NULL;
     nmo_array_dispose(&engine->blocks);
     nmo_array_dispose(&engine->listed);
     nmo_array_dispose(&engine->scratch_io);
@@ -297,9 +304,13 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     eng_free_attributes(engine);
     eng_map_release(&engine->node_map);
     eng_map_release(&engine->io_map);
+    eng_map_release(&engine->link_map);
     eng_map_release(&engine->param_map);
     eng_map_release(&engine->operation_map);
+    eng_map_release(&engine->mesh_box_dirty);
     eng_free_scene_memberships(engine);
+    eng_map_release(&engine->dynamic.object_map);
+    eng_map_release(&engine->dynamic.deleting_map);
     nmo_array_dispose(&engine->dynamic.objects);
     eng_free_deferred_deletions(engine);
     eng_free_modules(engine);

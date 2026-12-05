@@ -535,8 +535,7 @@ nmo_object_id_t eng_create_related_object_with_options(nmo_engine_t *engine, nmo
 
 nmo_object_id_t eng_create_related_object(nmo_engine_t *engine, nmo_object_id_t model, uint32_t class_id)
 {
-    bool dynamic = false;
-    for (size_t i = 0; i < engine->dynamic.objects.count; i++) if (NMO_ARRAY_DATA(nmo_object_id_t, &engine->dynamic.objects)[i] == model) { dynamic = true; break; }
+    bool dynamic = eng_is_dynamic(engine, model);
     return eng_create_related_object_with_options(engine,model,class_id,"",dynamic);
 }
 
@@ -653,24 +652,20 @@ static nmo_status_t copy_links(nmo_engine_t *engine, const copy_set_t *set,
                                const nmo_object_id_t *copies, size_t first_link)
 {
     if (first_link == engine->links.count) return NMO_OK;
-    eng_map_t links = {0};
-    nmo_status_t status = NMO_OK;
-    for (size_t i = first_link; i < engine->links.count; i++) {
-        if (eng_map_put(&links, NMO_ARRAY_DATA(eng_link_t, &engine->links)[i].id, (int32_t)i)) continue;
-        status = NMO_ERR_NOMEM;
-        goto done;
-    }
-    for (size_t l = 0; l < first_link; l++) {
-        const eng_link_t *original = &NMO_ARRAY_DATA(eng_link_t, &engine->links)[l];
-        nmo_object_id_t copy_id = copy_of(set, copies, original->id);
-        int32_t copied = eng_map_get(&links, copy_id);
-        if (copied >= 0) {
-            NMO_ARRAY_DATA(eng_link_t, &engine->links)[copied].delay = original->delay;
-            NMO_ARRAY_DATA(eng_link_t, &engine->links)[copied].in_delayed_list = false;
+    const nmo_object_id_t *src_ids = NMO_ARRAY_DATA(nmo_object_id_t, &set->ids);
+    for (size_t i = 0; i < set->ids.count; i++) {
+        int32_t orig_idx = eng_map_get(&engine->link_map, src_ids[i]);
+        if (orig_idx < 0 || (size_t)orig_idx >= first_link) continue;
+        int32_t copied = eng_map_get(&engine->link_map, copies[i]);
+        if (copied >= 0 && (size_t)copied >= first_link) {
+            eng_link_t *dst = &NMO_ARRAY_DATA(eng_link_t, &engine->links)[copied];
+            dst->delay = NMO_ARRAY_DATA(eng_link_t, &engine->links)[orig_idx].delay;
+            dst->in_delayed_list = false;
+            dst->delayed_graph = -1;
         }
     }
     for (size_t i = 0; i < set->ids.count; i++) {
-        int32_t from = eng_map_get(&engine->node_map, NMO_ARRAY_DATA(nmo_object_id_t, &set->ids)[i]);
+        int32_t from = eng_map_get(&engine->node_map, src_ids[i]);
         int32_t to = eng_map_get(&engine->node_map, copies[i]);
         if (from < 0 || to < 0) continue;
         const eng_node_t *original = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[from];
@@ -678,16 +673,14 @@ static nmo_status_t copy_links(nmo_engine_t *engine, const copy_set_t *set,
         for (uint32_t q = 0; q < original->delayed_count; q++) {
             int32_t pending = *eng_index(engine, original->first_delayed + q);
             nmo_object_id_t id = NMO_ARRAY_DATA(eng_link_t, &engine->links)[pending].id;
-            int32_t copied = eng_map_get(&links, copy_of(set, copies, id));
-            if (copied >= 0 && !eng_append_delayed_link(engine, graph, copied)) {
-                status = NMO_ERR_NOMEM;
-                goto done;
+            int32_t copied = eng_map_get(&engine->link_map, copy_of(set, copies, id));
+            if (copied >= 0 && (size_t)copied >= first_link &&
+                !eng_append_delayed_link(engine, graph, copied)) {
+                return NMO_ERR_NOMEM;
             }
         }
     }
-done:
-    eng_map_release(&links);
-    return status;
+    return NMO_OK;
 }
 
 /* Whether a script is active in the scene: running, or to run from the next frame. */

@@ -396,9 +396,22 @@ nmo_status_t eng_animation_transition_morph(nmo_engine_t *engine, nmo_object_id_
 static void morph_bounds(nmo_engine_t *engine, eng_mesh_handle_t *copy, uint32_t count)
 {
     double sum[3] = {0};
+    float low[3] = {0.0f, 0.0f, 0.0f}, high[3] = {0.0f, 0.0f, 0.0f};
     for (uint32_t v = 0; v < count; v++) {
         const nmo_vector_t *p = &copy->vertices[v].position;
         sum[0] += p->x, sum[1] += p->y, sum[2] += p->z;
+        if (v == 0u) {
+            low[0] = high[0] = p->x;
+            low[1] = high[1] = p->y;
+            low[2] = high[2] = p->z;
+        } else {
+            if (p->x < low[0]) low[0] = p->x;
+            if (p->y < low[1]) low[1] = p->y;
+            if (p->z < low[2]) low[2] = p->z;
+            if (p->x > high[0]) high[0] = p->x;
+            if (p->y > high[1]) high[1] = p->y;
+            if (p->z > high[2]) high[2] = p->z;
+        }
     }
     const nmo_vector_t center = {(float)(sum[0] / count), (float)(sum[1] / count), (float)(sum[2] / count)};
     double squared = 0;
@@ -408,7 +421,9 @@ static void morph_bounds(nmo_engine_t *engine, eng_mesh_handle_t *copy, uint32_t
         double z = (double)p->z - center.z;
         squared = fmax(squared, x*x + y*y + z*z);
     }
-    eng_mesh_set_sphere(engine, copy->mesh, center, (float)sqrt(squared));
+    eng_mesh_set_bounds(engine, copy->mesh, center, (float)sqrt(squared),
+                        (nmo_vector_t){low[0], low[1], low[2]},
+                        (nmo_vector_t){high[0], high[1], high[2]});
 }
 
 void eng_animation_morph(nmo_engine_t *engine, nmo_object_id_t animation,

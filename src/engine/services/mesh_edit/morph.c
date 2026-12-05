@@ -58,6 +58,7 @@ void nmo_engine_mesh_scale_positions(nmo_engine_t *engine, nmo_object_id_t mesh,
         copy->vertices[i].position =
             (nmo_vector_t){weight * base[i].x, weight * base[i].y, weight * base[i].z};
     }
+    eng_mesh_mark_box_dirty(engine, mesh);
 }
 
 void nmo_engine_mesh_accumulate_positions(nmo_engine_t *engine, nmo_object_id_t mesh, nmo_object_id_t source,
@@ -84,4 +85,5 @@ void nmo_engine_mesh_accumulate_positions(nmo_engine_t *engine, nmo_object_id_t 
         copy->vertices[i].position.y += weight * value.y;
         copy->vertices[i].position.z += weight * value.z;
     }
+    eng_mesh_mark_box_dirty(engine, mesh);
 }

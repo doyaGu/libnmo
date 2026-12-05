@@ -190,6 +190,7 @@ void nmo_engine_mesh_set_vertex_position(nmo_engine_t *engine, nmo_object_id_t m
     nmo_vertex_t *value = vertex_at(engine, mesh, vertex);
     if (value != NULL && position != NULL) {
         value->position = *position;
+        eng_mesh_mark_box_dirty(engine, mesh);
     }
 }
 

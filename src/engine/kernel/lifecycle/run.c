@@ -728,6 +728,7 @@ void eng_destroy_object_now(nmo_engine_t *engine, nmo_object_id_t id)
             if (object == NULL) break;
         }
         if (!eng_discard_object(engine, id)) eng_set_hidden(engine, id, true);
+        eng_unmark_dynamic(engine, id);
         eng_entities_sync(engine);
         eng_forget_messages_for_object(engine, id);
         return;
@@ -735,6 +736,7 @@ void eng_destroy_object_now(nmo_engine_t *engine, nmo_object_id_t id)
     int32_t node = eng_map_get(&engine->node_map, id);
     if (node >= 0) eng_retire_behavior(engine, node);
     if (!eng_discard_object(engine, id)) eng_set_hidden(engine, id, true);
+    eng_unmark_dynamic(engine, id);
     eng_entities_sync(engine);
     eng_forget_messages_for_object(engine, id);
 }
@@ -761,17 +763,47 @@ nmo_status_t eng_destroy_dynamic_objects(nmo_engine_t *engine)
     if (eng_should_defer_deletion(engine)) return NMO_ERR_INVALID_STATE;
     nmo_status_t status = NMO_OK;
     nmo_array_t batch = engine->dynamic.objects;
+    eng_map_t batch_map = engine->dynamic.object_map;
+    size_t batch_dead = engine->dynamic.dead_count;
     engine->dynamic.objects = (nmo_array_t){0};
+    engine->dynamic.object_map = (eng_map_t){.allocator = engine->world_allocator};
+    engine->dynamic.dead_count = 0u;
     nmo_object_id_t *ids = NMO_ARRAY_DATA(nmo_object_id_t, &batch);
+    if (batch_dead > 0u) {
+        size_t write = 0u;
+        for (size_t i = 0u; i < batch.count; i++) {
+            if (ids[i] != 0u) {
+                ids[write] = ids[i];
+                (void)eng_map_put(&batch_map, ids[i], (int32_t)write);
+                write++;
+            }
+        }
+        batch.count = write;
+    }
+    engine->dynamic.deleting_map = batch_map;
     engine->dynamic.deleting_ids = ids;
     engine->dynamic.deleting_count = batch.count;
     if (batch.count != 0) status = eng_destroy_objects(engine, ids, (int32_t)batch.count, NULL);
+    batch_map = engine->dynamic.deleting_map;
+    engine->dynamic.deleting_map = (eng_map_t){.allocator = engine->world_allocator};
     engine->dynamic.deleting_ids = NULL;
     engine->dynamic.deleting_count = 0;
     if (status != NMO_OK) {
-        engine->dynamic.objects = batch;
+        if (engine->dynamic.objects.count == 0u) {
+            eng_map_release(&engine->dynamic.object_map);
+            engine->dynamic.objects = batch;
+            engine->dynamic.object_map = batch_map;
+            engine->dynamic.dead_count = 0u;
+        } else {
+            for (size_t i = 0u; i < batch.count; i++) {
+                eng_mark_dynamic(engine, ids[i]);
+            }
+            eng_map_release(&batch_map);
+            nmo_array_dispose(&batch);
+        }
         return status;
     }
+    eng_map_release(&batch_map);
     nmo_array_dispose(&batch);
     return NMO_OK;
 }

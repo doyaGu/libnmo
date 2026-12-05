@@ -428,6 +428,8 @@ static nmo_status_t eng_build_nodes(eng_builder_t *b)
         node->depth = nodes[i].depth;
         node->compatible_class_id = nodes[i].compatible_class_id;
         node->parent = -1;
+        node->first_owned_io = -1;
+        node->script_host = 0u;
         node->uses_function = (nodes[i].flags & CKBEHAVIOR_USEFUNCTION) != 0;
         node->prototype = nodes[i].prototype_guid;
         node->op_guid = nodes[i].operation_guid;
@@ -437,13 +439,22 @@ static nmo_status_t eng_build_nodes(eng_builder_t *b)
         if (!B_IN(b, ios[i].id)) {
             continue;
         }
+        int32_t io_idx = (int32_t)engine->ios.count;
         if (!NMO_ARRAY_PUSH(&engine->ios, engine->world_allocator, io) ||
-            !eng_map_put(&engine->io_map, B_ID(b, ios[i].id), (int32_t)(engine->ios.count - 1u))) {
+            !eng_map_put(&engine->io_map, B_ID(b, ios[i].id), io_idx)) {
             return NMO_ERR_NOMEM;
         }
         io->id = B_ID(b, ios[i].id);
         io->node = eng_map_get(&engine->node_map, B_ID(b, ios[i].node_id));
         io->is_output = ios[i].is_output;
+        io->first_out_link = -1;
+        io->first_in_link = -1;
+        io->next_owned_io = -1;
+        if (io->node >= 0) {
+            eng_node_t *owner_node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[io->node];
+            io->next_owned_io = owner_node->first_owned_io;
+            owner_node->first_owned_io = io_idx;
+        }
         const eng_module_t *graph = NULL;
         const nmo_behaviorio_state_t *state =
             nmo_world_class(engine->world, io->id) == NMO_CID_BEHAVIORIO
@@ -463,17 +474,33 @@ static nmo_status_t eng_build_nodes(eng_builder_t *b)
         if (!B_IN(b, links[i].id)) {
             continue;
         }
-        if (!NMO_ARRAY_PUSH(&engine->links, engine->world_allocator, link)) {
+        int32_t li = (int32_t)engine->links.count;
+        nmo_object_id_t lid = B_ID(b, links[i].id);
+        if (!NMO_ARRAY_PUSH(&engine->links, engine->world_allocator, link) ||
+            !eng_map_put(&engine->link_map, lid, li)) {
             eng_storage_free(engine->host_allocator, link_index);
             return NMO_ERR_NOMEM;
         }
-        link_index[i] = (int32_t)(engine->links.count - 1u);
-        link->id = B_ID(b, links[i].id);
+        link_index[i] = li;
+        link->id = lid;
         link->graph = eng_map_get(&engine->node_map, B_ID(b, links[i].graph_id));
         link->source = eng_map_get(&engine->io_map, B_ID(b, links[i].source_io_id));
         link->target = eng_map_get(&engine->io_map, B_ID(b, links[i].target_io_id));
         link->delay = links[i].activation_delay;
         link->initial_delay = links[i].initial_activation_delay;
+        link->delayed_graph = -1;
+        link->next_out_link = -1;
+        link->next_in_link = -1;
+        if (link->source >= 0) {
+            eng_io_t *src_io = &NMO_ARRAY_DATA(eng_io_t, &engine->ios)[link->source];
+            link->next_out_link = src_io->first_out_link;
+            src_io->first_out_link = li;
+        }
+        if (link->target >= 0) {
+            eng_io_t *dst_io = &NMO_ARRAY_DATA(eng_io_t, &engine->ios)[link->target];
+            link->next_in_link = dst_io->first_in_link;
+            dst_io->first_in_link = li;
+        }
     }
     nmo_status_t status = NMO_OK;
     for (size_t i = 0; i < op_count && status == NMO_OK; i++) {
@@ -780,7 +807,13 @@ static nmo_status_t eng_build_objects(eng_builder_t *b)
                 continue;
             }
             NMO_ARRAY_DATA(int32_t, &engine->indexes)[first + object->script_count++] = node;
-            NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[node].owner = owner_id;
+            eng_node_t *script_node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[node];
+            script_node->owner = owner_id;
+            if (script_node->script_host == 0u || script_node->script_host == owner_id) {
+                script_node->script_host = owner_id;
+            } else {
+                script_node->script_host = UINT32_MAX;
+            }
         }
     }
     nmo_array_dispose(&views);

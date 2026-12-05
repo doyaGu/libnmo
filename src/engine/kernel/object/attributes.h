@@ -42,6 +42,8 @@ typedef struct eng_object_attributes {
 typedef struct eng_attributes {
     nmo_array_t /* eng_attribute_type_t */ types;
     nmo_component_id_t object_cid;
+    uint64_t version;      /* bumped on any attribute membership or type change */
+    uint64_t type_version; /* bumped when an attribute type is added/updated */
 } eng_attributes_t;
 
 typedef struct eng_attr_iter {

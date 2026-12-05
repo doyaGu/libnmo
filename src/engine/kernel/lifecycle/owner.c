@@ -88,6 +88,15 @@ static bool can_host_script(nmo_engine_t *engine, int32_t script, nmo_object_id_
            (node->target >= 0 || eng_is_child_class(engine, class_id, (nmo_class_id_t)node->compatible_class_id));
 }
 
+static void note_script_host(eng_node_t *node, nmo_object_id_t owner_id)
+{
+    if (node->script_host == 0u || node->script_host == owner_id) {
+        node->script_host = owner_id;
+    } else {
+        node->script_host = UINT32_MAX;
+    }
+}
+
 static void remove_script_position(nmo_engine_t *engine, nmo_object_id_t owner, int32_t script)
 {
     uint32_t pos = script_position(engine, owner, script);
@@ -97,6 +106,10 @@ static void remove_script_position(nmo_engine_t *engine, nmo_object_id_t owner, 
     memmove(&NMO_ARRAY_DATA(int32_t, &engine->indexes)[first + pos], &NMO_ARRAY_DATA(int32_t, &engine->indexes)[first + pos + 1u],
             (object->script_count - pos - 1u) * sizeof(int32_t));
     object->script_count--;
+    eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[script];
+    if (node->script_host == owner) {
+        node->script_host = 0u;
+    }
 }
 
 static bool remove_script(nmo_engine_t *engine, nmo_object_id_t owner_id, nmo_object_id_t script_id)
@@ -155,9 +168,20 @@ bool eng_install_copied_scripts(nmo_engine_t *engine, nmo_object_id_t owner,
         object = eng_beobject_find(engine, owner);
         object->active = false;
     }
+    for (uint32_t s = 0; s < object->script_count; s++) {
+        int32_t old_script = NMO_ARRAY_DATA(int32_t, &engine->indexes)[object->first_script + s];
+        eng_node_t *old_node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[old_script];
+        if (old_node->script_host == owner) {
+            old_node->script_host = 0u;
+        }
+    }
     uint32_t old_first = object->first_script;
     object->first_script = first;
     object->script_count = count;
+    for (uint32_t s = 0; s < count; s++) {
+        int32_t new_script = NMO_ARRAY_DATA(int32_t, &engine->indexes)[first + s];
+        note_script_host(&NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[new_script], owner);
+    }
     eng_free_indexes(engine, old_first);
     return true;
 }
@@ -212,6 +236,7 @@ static bool add_script(nmo_engine_t *engine, int32_t script, nmo_object_id_t own
     uint32_t old_first = object->first_script;
     object->first_script = first;
     object->script_count = count + 1u;
+    note_script_host(&NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[script], owner_id);
     eng_free_indexes(engine, old_first);
     /* CKBeObject::AddScript sorts the whole array; equal priorities stay in order. */
     for (uint32_t s = 1; s <= count; s++) {

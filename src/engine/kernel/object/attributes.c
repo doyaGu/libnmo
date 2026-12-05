@@ -36,6 +36,9 @@ static void object_attributes_remove(void *user, nmo_world_t *world, nmo_object_
         eng_storage_free(engine->world_allocator, item->fields);
         eng_storage_free(engine->world_allocator, item->field_types);
     }
+    if (holder->items.count > 0u) {
+        engine->attributes.version++;
+    }
     nmo_array_dispose(&holder->items);
     *holder = (eng_object_attributes_t){0};
 }
@@ -160,6 +163,7 @@ static nmo_status_t attribute_add(nmo_engine_t *engine, const eng_module_t *modu
         holder->items.count--;
         return NMO_ERR_NOMEM;
     }
+    engine->attributes.version++;
     return NMO_OK;
 }
 
@@ -196,6 +200,8 @@ static int32_t register_legacy_attribute(nmo_engine_t *engine,
     eng_storage_free(engine->world_allocator, type->name);
     *type = (eng_attribute_type_t){.present = true, .flags = CK_ATTRIBUT_USER, .name = copy,
         .parameter_type = saved->parameter_guid, .compatible_class_id = compatible};
+    engine->attributes.type_version++;
+    engine->attributes.version++;
     return (int32_t)slot;
 }
 
@@ -620,6 +626,7 @@ static bool remove_attribute(nmo_engine_t *engine, eng_object_attributes_t *hold
     memmove(&NMO_ARRAY_DATA(eng_attribute_t, &holder->items)[index], &NMO_ARRAY_DATA(eng_attribute_t, &holder->items)[index + 1u],
             (holder->items.count - index - 1u) * sizeof(eng_attribute_t));
     holder->items.count--;
+    engine->attributes.version++;
     if (removed.has_value && removed.parameter == 0) {
         eng_retire_parameter_storage(engine, removed.value.type, eng_param_value(engine, &removed.value)->data, eng_param_value(engine, &removed.value)->size,
                                      false);
@@ -633,6 +640,7 @@ static bool remove_attribute(nmo_engine_t *engine, eng_object_attributes_t *hold
                         (holder->items.count - index) * sizeof(eng_attribute_t));
                 NMO_ARRAY_DATA(eng_attribute_t, &holder->items)[index] = removed;
                 holder->items.count++;
+                engine->attributes.version++;
             }
             return false;
         }

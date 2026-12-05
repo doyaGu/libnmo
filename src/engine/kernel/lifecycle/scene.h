@@ -144,8 +144,12 @@ typedef struct eng_retired_parameter_value {
 
 /* CKObjectManager's dynamic objects and deferred deletions */
 typedef struct eng_dynamic {
-    /* The objects created or loaded as dynamic (CK_OBJECTCREATION_DYNAMIC), in that order */
+    /* The objects created or loaded as dynamic (CK_OBJECTCREATION_DYNAMIC), in that order.
+     * Destroyed objects leave 0 tombstones and are compacted lazily to preserve insertion order. */
     nmo_array_t /* nmo_object_id_t */ objects;
+    eng_map_t object_map;   /* id -> index in objects (O(1) membership & unmark) */
+    size_t dead_count;      /* 0 tombstones currently in objects */
+    eng_map_t deleting_map; /* active batch during eng_destroy_dynamic_objects */
     const nmo_object_id_t *deleting_ids;
     size_t deleting_count;
     bool delete_all; /* DeleteAllDynamicObjects, done at the end of the frame */
@@ -248,6 +252,7 @@ nmo_status_t eng_finish_context_reset(nmo_engine_t *engine);
 /* kernel/object/module.c */
 /* Count `id` among the dynamic objects (CK_OBJECTCREATION_DYNAMIC) */
 void eng_mark_dynamic(nmo_engine_t *engine, nmo_object_id_t id);
+void eng_unmark_dynamic(nmo_engine_t *engine, nmo_object_id_t id);
 bool eng_is_dynamic(const nmo_engine_t *engine, nmo_object_id_t id);
 
 /* kernel/lifecycle/copy.c */

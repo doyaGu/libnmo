@@ -5,6 +5,7 @@
 
 #include "../../engine_internal.h"
 #include "core/nmo_allocator_util.h"
+#include "core/nmo_hash_table.h"
 
 #include "format/nmo_object.h"
 #include "type/nmo_object_guids.h"
@@ -19,8 +20,21 @@
  * Registry
  * ============================================================================ */
 
+static inline bool block_is_checkpoint_unsafe(const eng_block_entry_t *entry)
+{
+    return !(entry->registration_flags & NMO_ENGINE_BLOCK_CHECKPOINT_SAFE) ||
+           entry->callback_arg != NULL;
+}
+
 static eng_block_entry_t *eng_find_block(const nmo_engine_t *engine, nmo_guid_t guid)
 {
+    if (engine->block_map != NULL) {
+        size_t idx = 0u;
+        if (nmo_hash_table_lookup(engine->block_map, &guid, &idx) && idx < engine->blocks.count) {
+            return &NMO_ARRAY_DATA(eng_block_entry_t, &engine->blocks)[idx];
+        }
+        return NULL;
+    }
     for (size_t i = 0; i < engine->blocks.count; i++) {
         if (nmo_guid_equals(NMO_ARRAY_DATA(eng_block_entry_t, &engine->blocks)[i].desc.guid, guid)) {
             return &NMO_ARRAY_DATA(eng_block_entry_t, &engine->blocks)[i];
@@ -46,10 +60,24 @@ static nmo_status_t register_block(nmo_engine_t *engine, const nmo_engine_block_
             return NMO_ERR_NOMEM;
         }
     }
+    if (engine->block_map == NULL) {
+        engine->block_map = nmo_hash_table_create(
+            engine->host_allocator, sizeof(nmo_guid_t), sizeof(size_t), 64u, NULL, NULL);
+    }
     eng_block_entry_t *entry = eng_find_block(engine, desc->guid);
-    if (entry == NULL && !NMO_ARRAY_PUSH(&engine->blocks, engine->host_allocator, entry)) {
-        nmo_free(engine->host_allocator, name);
-        return NMO_ERR_NOMEM;
+    bool existed = entry != NULL;
+    bool was_unsafe = existed && block_is_checkpoint_unsafe(entry);
+    if (!existed) {
+        if (!NMO_ARRAY_PUSH(&engine->blocks, engine->host_allocator, entry)) {
+            nmo_free(engine->host_allocator, name);
+            return NMO_ERR_NOMEM;
+        }
+        size_t idx = engine->blocks.count - 1u;
+        if (engine->block_map != NULL &&
+            nmo_hash_table_insert(engine->block_map, &desc->guid, &idx) != NMO_OK) {
+            nmo_hash_table_destroy(engine->block_map);
+            engine->block_map = NULL;
+        }
     }
     nmo_free(engine->host_allocator, entry->name);
     entry->registration_flags = flags;
@@ -58,6 +86,9 @@ static nmo_status_t register_block(nmo_engine_t *engine, const nmo_engine_block_
     entry->desc.name = name;
     entry->callback_mask = NMO_ENGINE_CB_ALL;
     entry->callback_arg = NULL;
+    bool now_unsafe = block_is_checkpoint_unsafe(entry);
+    if (was_unsafe && !now_unsafe) engine->unsafe_block_count--;
+    else if (!was_unsafe && now_unsafe) engine->unsafe_block_count++;
     return NMO_OK;
 }
 
@@ -86,8 +117,12 @@ nmo_status_t nmo_engine_configure_block_callback(nmo_engine_t *engine, nmo_guid_
     if (engine->started) return NMO_ERR_INVALID_STATE;
     eng_block_entry_t *entry = eng_find_block(engine, guid);
     if (entry == NULL) return NMO_ERR_NOT_FOUND;
+    bool was_unsafe = block_is_checkpoint_unsafe(entry);
     entry->callback_mask = mask;
     entry->callback_arg = callback_arg;
+    bool now_unsafe = block_is_checkpoint_unsafe(entry);
+    if (was_unsafe && !now_unsafe) engine->unsafe_block_count--;
+    else if (!was_unsafe && now_unsafe) engine->unsafe_block_count++;
     return NMO_OK;
 }
 

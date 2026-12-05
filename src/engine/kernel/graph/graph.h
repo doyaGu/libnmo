@@ -60,6 +60,9 @@ typedef struct eng_io {
     bool active;
     uint32_t first_link; /* the links leaving it, in engine->indexes */
     uint32_t link_count;
+    int32_t first_out_link; /* intrusive list head in engine->links (-1 = none) */
+    int32_t first_in_link;  /* intrusive list head in engine->links (-1 = none) */
+    int32_t next_owned_io;  /* intrusive list in node->first_owned_io (-1 = none) */
 } eng_io_t;
 
 typedef struct eng_link {
@@ -70,6 +73,9 @@ typedef struct eng_link {
     int32_t delay;
     int32_t initial_delay;
     bool in_delayed_list;
+    int32_t delayed_graph; /* graph whose delayed list holds this link (-1 = none) */
+    int32_t next_out_link; /* intrusive list in source IO's first_out_link (-1 = none) */
+    int32_t next_in_link;  /* intrusive list in target IO's first_in_link (-1 = none) */
 } eng_link_t;
 
 typedef struct eng_operation {
@@ -95,6 +101,7 @@ void eng_free_indexes(nmo_engine_t *engine, uint32_t first);
 bool eng_block_append_io(nmo_engine_block_t *block, bool output, const char *name);
 void eng_block_remove_io(nmo_engine_block_t *block, bool output, uint32_t pos, bool destroy);
 void eng_retire_graph_object(nmo_engine_t *engine, nmo_object_id_t id, uint32_t class_id);
+void eng_retire_io_links(nmo_engine_t *engine, int32_t io_index);
 bool eng_block_append_parameter(nmo_engine_block_t *block, eng_param_kind_t kind,
                                 nmo_guid_t type, const char *name);
 bool eng_block_insert_parameter(nmo_engine_block_t *block, eng_param_kind_t kind, uint32_t pos,
@@ -126,6 +133,8 @@ typedef struct eng_node {
     /* Ranges of engine->indexes, by position; a missing item is -1. */
     uint32_t first_input, input_count;     /* ios */
     uint32_t first_output, output_count;   /* ios */
+    int32_t first_owned_io;                /* intrusive list head in engine->ios (-1 = none) */
+    nmo_object_id_t script_host;           /* BEObject holding this script (0 = none, UINT32_MAX = multi) */
     uint32_t first_pin, pin_count;         /* params */
     uint32_t first_pout, pout_count;       /* params */
     uint32_t first_local, local_count;     /* params */

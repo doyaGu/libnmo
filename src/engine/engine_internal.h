@@ -58,9 +58,11 @@ struct nmo_engine {
     nmo_array_t /* int32_t */ indexes;
     uint32_t free_index_bins[32];
     nmo_array_t /* eng_block_entry_t */ blocks;
+    struct nmo_hash_table *block_map; /* host-allocator GUID -> index in blocks */
+    uint32_t unsafe_block_count;      /* blocks lacking CHECKPOINT_SAFE or with callback_arg */
     nmo_array_t /* nmo_object_id_t */ listed; /* objects in the behavior manager's list, by priority */
     nmo_array_t /* int32_t */ scratch_io; /* CheckIOsActivation's IO lists */
-    eng_map_t node_map, io_map, param_map, operation_map;
+    eng_map_t node_map, io_map, link_map, param_map, operation_map;
     nmo_component_id_t beobject_cid;
     uint32_t next_object_order;
 
@@ -73,10 +75,12 @@ struct nmo_engine {
     nmo_array_t /* int32_t */ free_entity_slots;
     uint32_t next_entity_instance;
     uint32_t entity_layout_version;
+    uint64_t entity_membership_version;
     eng_entity_t retired_entity_stub;
     eng_entity_render_t retired_entity_render_stub;
     eng_host_world_write_observer_t host_world_write_observer;
     eng_map_t entity_map;
+    eng_map_t mesh_box_dirty; /* meshes with unfinalized vertex position writes */
     nmo_component_id_t array_cid;
     nmo_component_id_t group_cid;
     /* CKObject::Show fallback sparse override for stateless graph objects */
@@ -152,6 +156,11 @@ struct nmo_engine {
     uint8_t *object_kind_cached;
     uint32_t object_kind_words;
     uint32_t object_kind_class_cap;
+    uint64_t object_kind_local_box_mask;
+    uint64_t object_kind_automatic_mask;
+    uint64_t object_kind_process_mask;
+    uint64_t object_kind_created_mask;
+    uint64_t object_kind_prepare_create_mask;
     /* The Parameter Operations the engine runs itself (services/operations/operations.h) */
     const struct eng_builtin_operations *builtin_operations;
     /* What the kernel's lower layers ask of its lifecycle layer (kernel/object/module.h) */

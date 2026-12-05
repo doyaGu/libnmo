@@ -22,45 +22,37 @@ void eng_retire_behavior(nmo_engine_t *engine, int32_t index)
         int32_t child = NMO_ARRAY_DATA(int32_t, &engine->indexes)[NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[index].first_child];
         eng_destroy_object_now(engine, NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[child].id);
     }
-    for (size_t i = 0; i < engine->nodes.count; i++) {
-        eng_node_t *graph = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[i];
+    int32_t parent_idx = NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[index].parent;
+    if (parent_idx >= 0 && (size_t)parent_idx < engine->nodes.count) {
+        eng_node_t *graph = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[parent_idx];
         remove_index(engine, graph->first_child, &graph->child_count, index);
         remove_index(engine, graph->first_stack, &graph->stack_count, index);
     }
-    uint32_t object_count = 0;
-    eng_object_t *objects = eng_beobjects_slice(engine, &object_count);
-    for (uint32_t i = 0; i < object_count; i++) {
-        eng_object_t *owner = &objects[i];
-        remove_index(engine, owner->first_script, &owner->script_count, index);
-    }
-    for (size_t i = 0; i < engine->ios.count; i++) {
-        eng_io_t *io = &NMO_ARRAY_DATA(eng_io_t, &engine->ios)[i];
-        if (io->node != index) continue;
-        uint32_t first_link = io->first_link;
-        io->active = false;
-        io->node = -1;
-        io->first_link = 0u;
-        io->link_count = 0u;
-        eng_free_indexes(engine, first_link);
-        for (size_t k = 0; k < engine->links.count; k++) {
-            eng_link_t *link = &NMO_ARRAY_DATA(eng_link_t, &engine->links)[k];
-            if (link->source == (int32_t)i || link->target == (int32_t)i) {
-                link->source = link->target = -1;
-                link->delay = 0;
-                link->in_delayed_list = false;
-            }
+    nmo_object_id_t host_id = NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[index].script_host;
+    NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[index].script_host = 0u;
+    if (host_id == UINT32_MAX) {
+        uint32_t object_count = 0;
+        eng_object_t *objects = eng_beobjects_slice(engine, &object_count);
+        for (uint32_t i = 0; i < object_count; i++) {
+            eng_object_t *owner = &objects[i];
+            remove_index(engine, owner->first_script, &owner->script_count, index);
+        }
+    } else if (host_id != 0u) {
+        eng_object_t *owner = eng_beobject_find(engine, host_id);
+        if (owner != NULL) {
+            remove_index(engine, owner->first_script, &owner->script_count, index);
         }
     }
-    for (size_t i = 0; i < engine->nodes.count; i++) {
-        eng_node_t *graph = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[i];
-        uint32_t kept = 0;
-        for (uint32_t k = 0; k < graph->delayed_count; k++) {
-            int32_t link = NMO_ARRAY_DATA(int32_t, &engine->indexes)[graph->first_delayed + k];
-            if (NMO_ARRAY_DATA(eng_link_t, &engine->links)[link].in_delayed_list) {
-                NMO_ARRAY_DATA(int32_t, &engine->indexes)[graph->first_delayed + kept++] = link;
-            }
+    int32_t io_idx = NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[index].first_owned_io;
+    NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[index].first_owned_io = -1;
+    while (io_idx >= 0) {
+        eng_io_t *io = &NMO_ARRAY_DATA(eng_io_t, &engine->ios)[io_idx];
+        int32_t next_io = io->next_owned_io;
+        io->next_owned_io = -1;
+        if (io->node == index) {
+            eng_retire_io_links(engine, io_idx);
         }
-        graph->delayed_count = kept;
+        io_idx = next_io;
     }
     eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[index];
     eng_free_indexes(engine, node->first_input);

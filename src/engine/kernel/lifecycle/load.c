@@ -105,6 +105,8 @@ static nmo_status_t module_map_attribute_state(nmo_engine_t *engine, eng_module_
             slot->parameter_type = desc->parameter_type_guid;
             slot->compatible_class_id = desc->compatible_class_id;
             type = (int32_t)engine->attributes.types.count - 1;
+            engine->attributes.type_version++;
+            engine->attributes.version++;
         }
         module->attribute_types[i] = type;
     }

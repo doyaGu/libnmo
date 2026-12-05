@@ -48,7 +48,15 @@ typedef struct saved_moving {
 
 typedef struct collision_manager {
     bool launched;
+    bool attr_ids_cached;
+    int32_t fixed_attr;
+    int32_t moving_attr;
+    uint64_t cached_attr_type_version;
+    uint64_t synced_attr_version;
+    uint64_t synced_entity_version;
+    eng_map_t obstacle_map; /* obstacle id -> 1 (O(1) dedup in cm_add) */
     nmo_array_t /* obstacle_t */ obstacles;
+    nmo_array_t /* nmo_object_id_t */ moving_ids; /* live entities with Moving Obstacle */
     nmo_array_t /* saved_moving_t */ movings;
     int32_t touched_face, touching_face;    /* the faces a face test met */
     nmo_engine_collision_impact_t *impacts; /* the impact array (GetImpactArray) and its size */

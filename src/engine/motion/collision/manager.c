@@ -48,13 +48,39 @@ static int32_t attribute_named(const nmo_engine_t *engine, const char *name)
     return -1;
 }
 
+static void cm_refresh_attr_ids(const nmo_engine_t *engine, collision_manager_t *cm)
+{
+    if (cm == NULL) {
+        return;
+    }
+    if (cm->attr_ids_cached && cm->cached_attr_type_version == engine->attributes.type_version) {
+        return;
+    }
+    cm->fixed_attr = attribute_named(engine, "Fixed Obstacle");
+    cm->moving_attr = attribute_named(engine, "Moving Obstacle");
+    cm->cached_attr_type_version = engine->attributes.type_version;
+    cm->attr_ids_cached = true;
+}
+
 int32_t eng_collision_fixed_attribute(const nmo_engine_t *engine)
 {
+    const collision_manager_t *cm =
+        (const collision_manager_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_COLLISION);
+    if (cm != NULL && cm->attr_ids_cached &&
+        cm->cached_attr_type_version == engine->attributes.type_version) {
+        return cm->fixed_attr;
+    }
     return attribute_named(engine, "Fixed Obstacle");
 }
 
 int32_t eng_collision_moving_attribute(const nmo_engine_t *engine)
 {
+    const collision_manager_t *cm =
+        (const collision_manager_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_COLLISION);
+    if (cm != NULL && cm->attr_ids_cached &&
+        cm->cached_attr_type_version == engine->attributes.type_version) {
+        return cm->moving_attr;
+    }
     return attribute_named(engine, "Moving Obstacle");
 }
 
@@ -116,13 +142,22 @@ static void obstacle_box(nmo_engine_t *engine, int32_t index, eng_vector_t *min,
 static void cm_add(nmo_engine_t *engine, collision_manager_t *cm, nmo_object_id_t id, bool moving)
 {
     int32_t index = eng_entity_index(engine, id);
-    for (size_t i = 0; i < cm->obstacles.count; i++) {
-        if (NMO_ARRAY_DATA(obstacle_t, &cm->obstacles)[i].id == id) {
-            return;
-        }
+    if (index < 0) {
+        return;
     }
+    if (cm->obstacle_map.allocator == NULL) {
+        cm->obstacle_map.allocator = engine->world_allocator;
+    }
+    if (eng_map_get(&cm->obstacle_map, id) >= 0) {
+        return;
+    }
+    size_t slot_index = cm->obstacles.count;
     obstacle_t *obstacle = NULL;
-    if (index < 0 || !NMO_ARRAY_PUSH(&cm->obstacles, engine->world_allocator, obstacle)) {
+    if (!NMO_ARRAY_PUSH(&cm->obstacles, engine->world_allocator, obstacle)) {
+        return;
+    }
+    if (!eng_map_put(&cm->obstacle_map, id, (int32_t)slot_index)) {
+        cm->obstacles.count--;
         return;
     }
     obstacle->id = id;
@@ -132,9 +167,14 @@ static void cm_add(nmo_engine_t *engine, collision_manager_t *cm, nmo_object_id_
 
 static void cm_remove_at(collision_manager_t *cm, size_t i)
 {
-    memmove(&NMO_ARRAY_DATA(obstacle_t, &cm->obstacles)[i], &NMO_ARRAY_DATA(obstacle_t, &cm->obstacles)[i + 1],
-            (cm->obstacles.count - i - 1) * sizeof(obstacle_t));
+    obstacle_t *items = NMO_ARRAY_DATA(obstacle_t, &cm->obstacles);
+    nmo_object_id_t removed_id = items[i].id;
+    eng_map_remove(&cm->obstacle_map, removed_id);
+    memmove(&items[i], &items[i + 1], (cm->obstacles.count - i - 1) * sizeof(obstacle_t));
     cm->obstacles.count--;
+    for (size_t j = i; j < cm->obstacles.count; j++) {
+        (void)eng_map_put(&cm->obstacle_map, items[j].id, (int32_t)j);
+    }
 }
 
 /*
@@ -145,10 +185,20 @@ static void cm_remove_at(collision_manager_t *cm, size_t i)
  */
 static void cm_sync(nmo_engine_t *engine, collision_manager_t *cm)
 {
-    int32_t fixed = eng_collision_fixed_attribute(engine), moving = eng_collision_moving_attribute(engine);
+    cm_refresh_attr_ids(engine, cm);
+    if (cm->launched &&
+        cm->synced_attr_version == engine->attributes.version &&
+        cm->synced_entity_version == engine->entity_membership_version) {
+        return;
+    }
+    int32_t fixed = cm->fixed_attr;
+    int32_t moving = cm->moving_attr;
+    cm->moving_ids.count = 0;
     if (!cm->launched) {
         cm->launched = true;
         cm->obstacles.count = 0;
+        eng_map_release(&cm->obstacle_map);
+        cm->obstacle_map.allocator = engine->world_allocator;
         for (int pass = 0; pass < 2; pass++) {
             int32_t type = pass == 0 ? fixed : moving;
             eng_attr_iter_t it = eng_attr_iter_init(engine);
@@ -158,6 +208,12 @@ static void cm_sync(nmo_engine_t *engine, collision_manager_t *cm)
                     continue;
                 }
                 nmo_object_id_t id = attribute->object;
+                if (pass == 1) {
+                    nmo_object_id_t *mslot = NULL;
+                    if (NMO_ARRAY_PUSH(&cm->moving_ids, engine->world_allocator, mslot)) {
+                        *mslot = id;
+                    }
+                }
                 cm_add(engine, cm, id, pass == 1);
                 int32_t precision = CKCOLLISION_BOX, hierarchy = 0;
                 read_obstacle(engine, id, &precision, &hierarchy);
@@ -168,6 +224,8 @@ static void cm_sync(nmo_engine_t *engine, collision_manager_t *cm)
                 }
             }
         }
+        cm->synced_attr_version = engine->attributes.version;
+        cm->synced_entity_version = engine->entity_membership_version;
         return;
     }
     for (size_t i = 0; i < cm->obstacles.count;) {
@@ -180,12 +238,23 @@ static void cm_sync(nmo_engine_t *engine, collision_manager_t *cm)
             cm_remove_at(cm, i);
         }
     }
-    eng_attr_iter_t it = eng_attr_iter_init(engine);
-    for (const eng_attribute_t *attribute; (attribute = eng_attr_iter_next(&it)) != NULL;) {
-        if ((attribute->type == fixed || attribute->type == moving) && attribute->type >= 0) {
-            cm_add(engine, cm, attribute->object, attribute->type == moving);
+    if (fixed >= 0 || moving >= 0) {
+        eng_attr_iter_t it = eng_attr_iter_init(engine);
+        for (const eng_attribute_t *attribute; (attribute = eng_attr_iter_next(&it)) != NULL;) {
+            if (attribute->type >= 0 && (attribute->type == fixed || attribute->type == moving)) {
+                bool is_moving = (attribute->type == moving);
+                if (is_moving && eng_entity_index(engine, attribute->object) >= 0) {
+                    nmo_object_id_t *mslot = NULL;
+                    if (NMO_ARRAY_PUSH(&cm->moving_ids, engine->world_allocator, mslot)) {
+                        *mslot = attribute->object;
+                    }
+                }
+                cm_add(engine, cm, attribute->object, is_moving);
+            }
         }
     }
+    cm->synced_attr_version = engine->attributes.version;
+    cm->synced_entity_version = engine->entity_membership_version;
 }
 
 /* AddObstacle: the attribute (the other one removed, as its callback does), then its fields */
@@ -225,7 +294,9 @@ static void cm_add_obstacle(nmo_engine_t *engine, nmo_object_id_t id, bool movin
 static void cm_destroy(nmo_engine_t *engine, void *state)
 {
     collision_manager_t *cm = (collision_manager_t *)state;
+    eng_map_release(&cm->obstacle_map);
     nmo_array_dispose(&cm->obstacles);
+    nmo_array_dispose(&cm->moving_ids);
     nmo_array_dispose(&cm->movings);
     eng_storage_free(engine->world_allocator, cm->impacts);
     for (size_t i = 0; i < cm->graphs.count; i++) {
@@ -246,25 +317,33 @@ static void cm_post_process(nmo_engine_t *engine, void *state)
     collision_manager_t *cm = (collision_manager_t *)state;
     cm_sync(engine, cm);
     cm->movings.count = 0;
-    int32_t moving = eng_collision_moving_attribute(engine);
-    eng_attr_iter_t it = eng_attr_iter_init(engine);
-    for (const eng_attribute_t *attribute; moving >= 0 && (attribute = eng_attr_iter_next(&it)) != NULL;) {
-        int32_t index = attribute->type == moving ? eng_entity_index(engine, attribute->object) : -1;
-        saved_moving_t *saved = NULL;
-        if (index < 0 || !NMO_ARRAY_PUSH(&cm->movings, engine->world_allocator, saved)) {
+    const nmo_object_id_t *moving_ids = NMO_ARRAY_DATA(nmo_object_id_t, &cm->moving_ids);
+    obstacle_t *obstacles = NMO_ARRAY_DATA(obstacle_t, &cm->obstacles);
+    for (size_t i = 0; i < cm->moving_ids.count; i++) {
+        nmo_object_id_t id = moving_ids[i];
+        int32_t index = eng_entity_index(engine, id);
+        if (index < 0) {
             continue;
         }
-        saved->id = attribute->object;
-        saved->world = eng_entity_at(engine, index)->world;
-        if (!eng_entity_hierarchical_box(engine, index, &saved->min, &saved->max)) {
-            saved->min = saved->max = eng_entity_position(engine, index, -1);
+        eng_vector_t hmin, hmax;
+        if (!eng_entity_hierarchical_box(engine, index, &hmin, &hmax)) {
+            hmin = hmax = eng_entity_position(engine, index, -1);
         }
-    }
-    for (size_t i = 0; i < cm->obstacles.count; i++) {
-        obstacle_t *obstacle = &NMO_ARRAY_DATA(obstacle_t, &cm->obstacles)[i];
-        int32_t index = eng_entity_index(engine, obstacle->id);
-        if (obstacle->moving && index >= 0) {
-            obstacle_box(engine, index, &obstacle->min, &obstacle->max);
+        saved_moving_t *saved = NULL;
+        if (NMO_ARRAY_PUSH(&cm->movings, engine->world_allocator, saved)) {
+            saved->id = id;
+            saved->world = eng_entity_at(engine, index)->world;
+            saved->min = hmin;
+            saved->max = hmax;
+        }
+        int32_t obs_idx = eng_map_get(&cm->obstacle_map, id);
+        if (obs_idx >= 0 && (size_t)obs_idx < cm->obstacles.count && obstacles[obs_idx].moving) {
+            if (eng_entity_at(engine, index)->entity_flags & CK_3DENTITY_HIERARCHICALOBSTACLE) {
+                obstacles[obs_idx].min = hmin;
+                obstacles[obs_idx].max = hmax;
+            } else {
+                eng_collision_bounding_box(engine, index, &obstacles[obs_idx].min, &obstacles[obs_idx].max);
+            }
         }
     }
 }
@@ -272,7 +351,7 @@ static void cm_post_process(nmo_engine_t *engine, void *state)
 /* OnCKReset: the moving obstacles keep their last frame's matrix */
 static void cm_reset(nmo_engine_t *engine, void *state)
 {
-    (void)state;
+    cm_refresh_attr_ids(engine, (collision_manager_t *)state);
     int32_t moving = eng_collision_moving_attribute(engine);
     eng_attr_iter_t it = eng_attr_iter_init(engine);
     for (const eng_attribute_t *attribute; moving >= 0 && (attribute = eng_attr_iter_next(&it)) != NULL;) {

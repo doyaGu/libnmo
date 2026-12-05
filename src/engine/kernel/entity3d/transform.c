@@ -87,6 +87,7 @@ static void entity_column_remove(void *user, nmo_world_t *world, nmo_object_id_t
     }
     entity->slot = 0u;
     entity->destroyed = true;
+    engine->entity_membership_version++;
 }
 
 int32_t eng_entity_index(const nmo_engine_t *engine, nmo_object_id_t id)
@@ -153,6 +154,7 @@ static int32_t eng_entity_add(nmo_engine_t *engine, nmo_object_id_t id, const fl
     }
     entity->local = entity->world;
     *render = (eng_entity_render_t){0};
+    engine->entity_membership_version++;
     return index;
 }
 
@@ -809,11 +811,31 @@ bool eng_entity_local_box(nmo_engine_t *engine, int32_t index, eng_vector_t *min
         *max = entity->user_max;
         return true;
     }
-    if (eng_object_kinds_local_box(engine, eng_entity_at(engine, index)->id, min, max)) return true; /* a 3D sprite's */
-    nmo_mesh_state_t runtime;
-    const nmo_mesh_state_t *mesh = eng_entity_mesh(engine, index, NULL, &runtime);
+    if (eng_object_kinds_local_box(engine, entity->id, min, max)) return true; /* a 3D sprite's */
+    nmo_object_id_t mesh_id = 0u;
+    const nmo_mesh_state_t *mesh = eng_entity_mesh(engine, index, &mesh_id, NULL);
+    if (mesh == NULL) {
+        *min = (eng_vector_t){0.0f, 0.0f, 0.0f};
+        *max = (eng_vector_t){0.0f, 0.0f, 0.0f};
+        return false;
+    }
+    if (mesh->vertex_count == 0u || mesh->vertices == NULL) {
+        *min = (eng_vector_t){0.0f, 0.0f, 0.0f};
+        *max = (eng_vector_t){0.0f, 0.0f, 0.0f};
+        return true;
+    }
+    const bool dirty = engine->mesh_box_dirty.table != NULL &&
+                       eng_map_get(&engine->mesh_box_dirty, mesh_id) >= 0;
+    const bool has_box =
+        mesh->local_box_min.x != 0.0f || mesh->local_box_min.y != 0.0f || mesh->local_box_min.z != 0.0f ||
+        mesh->local_box_max.x != 0.0f || mesh->local_box_max.y != 0.0f || mesh->local_box_max.z != 0.0f;
+    if (!dirty && has_box) {
+        *min = mesh->local_box_min;
+        *max = mesh->local_box_max;
+        return true;
+    }
     float low[3] = {0.0f, 0.0f, 0.0f}, high[3] = {0.0f, 0.0f, 0.0f};
-    for (uint32_t i = 0; mesh != NULL && i < mesh->vertex_count; i++) {
+    for (uint32_t i = 0; i < mesh->vertex_count; i++) {
         const float p[3] = {mesh->vertices[i].position.x, mesh->vertices[i].position.y,
                             mesh->vertices[i].position.z};
         for (int k = 0; k < 3; k++) {
@@ -827,7 +849,7 @@ bool eng_entity_local_box(nmo_engine_t *engine, int32_t index, eng_vector_t *min
     }
     *min = (eng_vector_t){low[0], low[1], low[2]};
     *max = (eng_vector_t){high[0], high[1], high[2]};
-    return mesh != NULL;
+    return true;
 }
 
 /* VxBbox::TransformFrom: the box's centre through `m`, its half extents through |m| (an inverted

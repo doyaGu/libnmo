@@ -72,6 +72,17 @@ nmo_status_t eng_add_object_kind(nmo_engine_t *engine, const eng_object_kind_t *
     const eng_object_kind_t **slot = NULL;
     if (!NMO_ARRAY_PUSH(&engine->object_kinds, engine->world_allocator, slot)) return NMO_ERR_NOMEM;
     *slot = kind;
+    size_t idx = engine->object_kinds.count - 1u;
+    if (idx < 64u) {
+        uint64_t bit = 1ull << idx;
+        if (kind->local_box != NULL) engine->object_kind_local_box_mask |= bit;
+        if (kind->automatic != NULL) {
+            engine->object_kind_automatic_mask |= bit;
+            if (kind->process != NULL) engine->object_kind_process_mask |= bit;
+        }
+        if (kind->created != NULL) engine->object_kind_created_mask |= bit;
+        if (kind->prepare_create != NULL) engine->object_kind_prepare_create_mask |= bit;
+    }
     /* Invalidate and pre-size per-class cache so steady execution avoids lazy cache growth. */
     if (engine->object_kind_cached != NULL) {
         memset(engine->object_kind_cached, 0, engine->object_kind_class_cap);
@@ -82,10 +93,31 @@ nmo_status_t eng_add_object_kind(nmo_engine_t *engine, const eng_object_kind_t *
     return NMO_OK;
 }
 
+static inline uint32_t kind_lowest_bit(uint64_t word)
+{
+#if defined(__GNUC__) || defined(__clang__)
+    return (uint32_t)__builtin_ctzll(word);
+#else
+    uint32_t i = 0u;
+    while ((word & 1ull) == 0ull) {
+        i++;
+        word >>= 1;
+    }
+    return i;
+#endif
+}
+
 /* Cached bitset of object kinds applying to `class_id`, or NULL (fallback to direct predicate scan
    when class_id >= ENG_KIND_CACHE_CLASS_LIMIT or out of memory). */
 static const uint64_t *class_kinds(nmo_engine_t *engine, nmo_class_id_t class_id, uint32_t *out_words)
 {
+    if (class_id != 0u &&
+        class_id < engine->object_kind_class_cap &&
+        engine->object_kind_cached != NULL &&
+        engine->object_kind_cached[class_id] != 0u) {
+        *out_words = engine->object_kind_words;
+        return engine->object_kind_bits + (size_t)class_id * engine->object_kind_words;
+    }
     *out_words = 0u;
     if (class_id == 0 || engine->object_kinds.count == 0) return NULL;
     uint32_t need_words = (uint32_t)((engine->object_kinds.count + 63u) / 64u);
@@ -253,8 +285,19 @@ bool eng_object_kinds_prepare_create(nmo_engine_t *engine, nmo_class_id_t class_
 {
     uint32_t words = 0u;
     const uint64_t *bits = class_kinds(engine, class_id, &words);
+    const eng_object_kind_t *const *kinds =
+        NMO_ARRAY_DATA(const eng_object_kind_t *, &engine->object_kinds);
+    if (bits != NULL && engine->object_kinds.count <= 64u) {
+        uint64_t active = bits[0] & engine->object_kind_prepare_create_mask;
+        while (active != 0ull) {
+            uint32_t bit = kind_lowest_bit(active);
+            active &= active - 1ull;
+            if (!kinds[bit]->prepare_create(engine)) return false;
+        }
+        return true;
+    }
     for (size_t i = 0; i < engine->object_kinds.count; i++) {
-        const eng_object_kind_t *kind = NMO_ARRAY_DATA(const eng_object_kind_t *, &engine->object_kinds)[i];
+        const eng_object_kind_t *kind = kinds[i];
         if (class_has_kind(engine, class_id, i, bits, words) && kind->prepare_create != NULL &&
             !kind->prepare_create(engine)) {
             return false;
@@ -267,8 +310,19 @@ void eng_object_kinds_created(nmo_engine_t *engine, nmo_class_id_t class_id, nmo
 {
     uint32_t words = 0u;
     const uint64_t *bits = class_kinds(engine, class_id, &words);
+    const eng_object_kind_t *const *kinds =
+        NMO_ARRAY_DATA(const eng_object_kind_t *, &engine->object_kinds);
+    if (bits != NULL && engine->object_kinds.count <= 64u) {
+        uint64_t active = bits[0] & engine->object_kind_created_mask;
+        while (active != 0ull) {
+            uint32_t bit = kind_lowest_bit(active);
+            active &= active - 1ull;
+            kinds[bit]->created(engine, id);
+        }
+        return;
+    }
     for (size_t i = 0; i < engine->object_kinds.count; i++) {
-        const eng_object_kind_t *kind = NMO_ARRAY_DATA(const eng_object_kind_t *, &engine->object_kinds)[i];
+        const eng_object_kind_t *kind = kinds[i];
         if (class_has_kind(engine, class_id, i, bits, words) && kind->created != NULL) {
             kind->created(engine, id);
         }
@@ -280,8 +334,19 @@ bool eng_object_kinds_automatic(nmo_engine_t *engine, nmo_object_id_t id)
     nmo_class_id_t class_id = eng_object_class(engine, id);
     uint32_t words = 0u;
     const uint64_t *bits = class_kinds(engine, class_id, &words);
+    const eng_object_kind_t *const *kinds =
+        NMO_ARRAY_DATA(const eng_object_kind_t *, &engine->object_kinds);
+    if (bits != NULL && engine->object_kinds.count <= 64u) {
+        uint64_t active = bits[0] & engine->object_kind_automatic_mask;
+        while (active != 0ull) {
+            uint32_t bit = kind_lowest_bit(active);
+            active &= active - 1ull;
+            if (kinds[bit]->automatic(engine, id)) return true;
+        }
+        return false;
+    }
     for (size_t i = 0; i < engine->object_kinds.count; i++) {
-        const eng_object_kind_t *kind = NMO_ARRAY_DATA(const eng_object_kind_t *, &engine->object_kinds)[i];
+        const eng_object_kind_t *kind = kinds[i];
         if (class_has_kind(engine, class_id, i, bits, words) && kind->automatic != NULL &&
             kind->automatic(engine, id)) {
             return true;
@@ -295,8 +360,23 @@ nmo_status_t eng_object_kinds_process(nmo_engine_t *engine, nmo_object_id_t id, 
     nmo_class_id_t class_id = eng_object_class(engine, id);
     uint32_t words = 0u;
     const uint64_t *bits = class_kinds(engine, class_id, &words);
+    const eng_object_kind_t *const *kinds =
+        NMO_ARRAY_DATA(const eng_object_kind_t *, &engine->object_kinds);
+    if (bits != NULL && engine->object_kinds.count <= 64u) {
+        uint64_t active = bits[0] & engine->object_kind_process_mask;
+        while (active != 0ull) {
+            uint32_t bit = kind_lowest_bit(active);
+            active &= active - 1ull;
+            const eng_object_kind_t *kind = kinds[bit];
+            if (kind->automatic(engine, id)) {
+                nmo_status_t status = kind->process(engine, id, delta);
+                if (status != NMO_OK) return status;
+            }
+        }
+        return NMO_OK;
+    }
     for (size_t i = 0; i < engine->object_kinds.count; i++) {
-        const eng_object_kind_t *kind = NMO_ARRAY_DATA(const eng_object_kind_t *, &engine->object_kinds)[i];
+        const eng_object_kind_t *kind = kinds[i];
         if (class_has_kind(engine, class_id, i, bits, words) && kind->automatic != NULL &&
             kind->process != NULL && kind->automatic(engine, id)) {
             nmo_status_t status = kind->process(engine, id, delta);
@@ -311,8 +391,19 @@ bool eng_object_kinds_local_box(nmo_engine_t *engine, nmo_object_id_t id, nmo_ve
     nmo_class_id_t class_id = eng_object_class(engine, id);
     uint32_t words = 0u;
     const uint64_t *bits = class_kinds(engine, class_id, &words);
+    const eng_object_kind_t *const *kinds =
+        NMO_ARRAY_DATA(const eng_object_kind_t *, &engine->object_kinds);
+    if (bits != NULL && engine->object_kinds.count <= 64u) {
+        uint64_t active = bits[0] & engine->object_kind_local_box_mask;
+        while (active != 0ull) {
+            uint32_t bit = kind_lowest_bit(active);
+            active &= active - 1ull;
+            if (kinds[bit]->local_box(engine, id, min, max)) return true;
+        }
+        return false;
+    }
     for (size_t i = 0; i < engine->object_kinds.count; i++) {
-        const eng_object_kind_t *kind = NMO_ARRAY_DATA(const eng_object_kind_t *, &engine->object_kinds)[i];
+        const eng_object_kind_t *kind = kinds[i];
         if (class_has_kind(engine, class_id, i, bits, words) && kind->local_box != NULL &&
             kind->local_box(engine, id, min, max)) {
             return true;

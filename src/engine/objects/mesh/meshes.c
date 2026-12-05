@@ -455,6 +455,10 @@ bool eng_copy_mesh_values(nmo_engine_t *engine, nmo_object_id_t original, nmo_ob
     eng_mesh_handle_t *dest = eng_mesh_handle(engine, copy);
     if (dest == NULL) return false;
     dest->version = eng_mesh_next_version(engine);
+    if (engine->mesh_box_dirty.table != NULL &&
+        eng_map_get(&engine->mesh_box_dirty, original) >= 0) {
+        eng_mesh_mark_box_dirty(engine, copy);
+    }
     return true;
 }
 
@@ -604,6 +608,7 @@ void eng_mesh_reset_vertices(nmo_engine_t *engine, eng_mesh_handle_t *copy)
         return;
     }
     memcpy(copy->vertices, file->vertices, count * sizeof(nmo_vertex_t));
+    eng_mesh_mark_box_dirty(engine, copy->mesh);
     if (nmo_mesh_normals_are_derived(file)) {
         eng_mesh_build_vertex_normals(engine->host_allocator, state, copy);
     }
@@ -933,6 +938,9 @@ void eng_mesh_vertices_moved(nmo_engine_t *engine, eng_mesh_handle_t *copy, bool
     const nmo_mesh_state_t *state = eng_mesh_state(engine, copy->mesh);
     uint32_t count = state != NULL ? state->vertex_count : 0;
     if (count == 0) {
+        if (engine->mesh_box_dirty.table != NULL) {
+            eng_map_remove(&engine->mesh_box_dirty, copy->mesh);
+        }
         return;
     }
     if (rebuild_normals) {
@@ -940,9 +948,22 @@ void eng_mesh_vertices_moved(nmo_engine_t *engine, eng_mesh_handle_t *copy, bool
         eng_mesh_build_face_normals(engine, copy);
     }
     double sum[3] = {0.0, 0.0, 0.0};
+    float low[3], high[3];
     for (uint32_t v = 0; v < count; v++) {
         const nmo_vector_t *p = &copy->vertices[v].position;
         sum[0] += p->x, sum[1] += p->y, sum[2] += p->z;
+        if (v == 0u) {
+            low[0] = high[0] = p->x;
+            low[1] = high[1] = p->y;
+            low[2] = high[2] = p->z;
+        } else {
+            if (p->x < low[0]) low[0] = p->x;
+            if (p->y < low[1]) low[1] = p->y;
+            if (p->z < low[2]) low[2] = p->z;
+            if (p->x > high[0]) high[0] = p->x;
+            if (p->y > high[1]) high[1] = p->y;
+            if (p->z > high[2]) high[2] = p->z;
+        }
     }
     const nmo_vector_t center = {(float)(sum[0] / count), (float)(sum[1] / count), (float)(sum[2] / count)};
     double squared = 0.0;
@@ -952,7 +973,9 @@ void eng_mesh_vertices_moved(nmo_engine_t *engine, eng_mesh_handle_t *copy, bool
         double z = (double)p->z - center.z;
         squared = fmax(squared, x * x + y * y + z * z);
     }
-    eng_mesh_set_sphere(engine, copy->mesh, center, (float)sqrt(squared));
+    eng_mesh_set_bounds(engine, copy->mesh, center, (float)sqrt(squared),
+                        (nmo_vector_t){low[0], low[1], low[2]},
+                        (nmo_vector_t){high[0], high[1], high[2]});
     copy->version = eng_mesh_next_version(engine);
 }
 
@@ -1232,6 +1255,28 @@ void eng_mesh_set_sphere(nmo_engine_t *engine, nmo_object_id_t mesh, nmo_vector_
     if (state != NULL) {
         state->bary_center = center;
         state->radius = radius;
+    }
+}
+
+void eng_mesh_set_bounds(nmo_engine_t *engine, nmo_object_id_t mesh, nmo_vector_t center, float radius,
+                         nmo_vector_t box_min, nmo_vector_t box_max)
+{
+    nmo_mesh_state_t *state = eng_mesh_state_mut(engine, mesh, NULL);
+    if (state != NULL) {
+        state->bary_center = center;
+        state->radius = radius;
+        state->local_box_min = box_min;
+        state->local_box_max = box_max;
+    }
+    if (engine != NULL && engine->mesh_box_dirty.table != NULL) {
+        eng_map_remove(&engine->mesh_box_dirty, mesh);
+    }
+}
+
+void eng_mesh_mark_box_dirty(nmo_engine_t *engine, nmo_object_id_t mesh)
+{
+    if (engine != NULL && mesh != 0u) {
+        (void)eng_map_put(&engine->mesh_box_dirty, mesh, 1);
     }
 }
 
