@@ -296,7 +296,7 @@ static int object_target_cli(int argc, char **argv,
 {
     object_refs_args_t args;
     nmo_cmd_ctx_t c;
-    nmo_cmd_ctx_begin(&c, global);
+    nmo_cmd_ctx_begin_readonly(&c, global);
     int rc = object_refs_parse(&c, argc, argv, true, &args, usage);
     if (rc == NMO_CLI_EXIT_SUCCESS) {
         rc = nmo_cmd_ctx_open(&c);
@@ -505,7 +505,7 @@ static int object_refgraph_run_cli(int argc, char **argv,
                                    const nmo_cli_global_opts_t *global,
                                    int (*exec_fn)(nmo_cmd_ctx_t *, int, char **, bool)) {
     nmo_cmd_ctx_t c;
-    nmo_cmd_ctx_begin(&c, global);
+    nmo_cmd_ctx_begin_readonly(&c, global);
     int rc = exec_fn(&c, argc, argv, true);
     return nmo_cmd_ctx_done(&c, rc);
 }
@@ -752,44 +752,110 @@ int nmo_cmd_object_cycles(int argc, char **argv, const nmo_cli_global_opts_t *gl
  * object graph - Export full reference graph
  * ============================================================================ */
 
+static int compare_object_id_asc(const void *a, const void *b) {
+    nmo_object_id_t ia = *(const nmo_object_id_t *)a;
+    nmo_object_id_t ib = *(const nmo_object_id_t *)b;
+    return (ia > ib) - (ia < ib);
+}
+
 /** Collect unique node IDs from edges into a sorted array */
 static size_t graph_collect_nodes(const nmo_ref_edge_t *edges, size_t edge_count,
                                   nmo_object_id_t *out, size_t cap) {
-    size_t count = 0;
-    for (size_t i = 0; i < edge_count; ++i) {
-        nmo_object_id_t ids[2] = { edges[i].from, edges[i].to };
-        for (int k = 0; k < 2; ++k) {
-            /* Linear search for existing */
-            bool found = false;
-            for (size_t j = 0; j < count; ++j) {
-                if (out[j] == ids[k]) { found = true; break; }
-            }
-            if (!found && count < cap) {
-                out[count++] = ids[k];
-            }
+    size_t n = 0;
+    for (size_t i = 0; i < edge_count && n < cap; ++i) {
+        out[n++] = edges[i].from;
+        if (n < cap) {
+            out[n++] = edges[i].to;
         }
     }
-    /* Simple insertion sort */
-    for (size_t i = 1; i < count; ++i) {
-        nmo_object_id_t key = out[i];
-        size_t j = i;
-        while (j > 0 && out[j - 1] > key) {
-            out[j] = out[j - 1];
-            --j;
-        }
-        out[j] = key;
+    if (n <= 1) {
+        return n;
     }
-    return count;
+    qsort(out, n, sizeof(nmo_object_id_t), compare_object_id_asc);
+    size_t unique = 1;
+    for (size_t i = 1; i < n; ++i) {
+        if (out[i] != out[unique - 1]) {
+            out[unique++] = out[i];
+        }
+    }
+    return unique;
+}
+
+static int object_graph_emit_json(nmo_cmd_ctx_t *c,
+                                  const nmo_object_id_t *node_ids,
+                                  size_t node_count,
+                                  const nmo_ref_edge_t *edges,
+                                  size_t edge_count,
+                                  const size_t *kind_counts)
+{
+    yyjson_mut_doc *doc = nmo_cmd_ctx_json_begin(c);
+    yyjson_mut_val *data = doc ? yyjson_mut_obj(doc) : NULL;
+    bool ok = doc != NULL && data != NULL &&
+              yyjson_mut_obj_add_uint(doc, data, "node_count", (uint64_t)node_count) &&
+              yyjson_mut_obj_add_uint(doc, data, "edge_count", (uint64_t)edge_count);
+
+    yyjson_mut_val *nodes = ok ? yyjson_mut_arr(doc) : NULL;
+    ok = ok && nodes != NULL && yyjson_mut_obj_add_val(doc, data, "nodes", nodes);
+    for (size_t i = 0; ok && i < node_count; ++i) {
+        yyjson_mut_val *node = yyjson_mut_obj(doc);
+        ok = node != NULL &&
+             yyjson_mut_obj_add_uint(doc, node, "id", (uint64_t)node_ids[i]);
+        nmo_object_t *obj = ok ? nmo_core_find_by_id(c, node_ids[i]) : NULL;
+        if (obj) {
+            nmo_class_id_t cid = nmo_object_get_class_id(obj);
+            const char *cls = nmo_core_class_name(c, cid);
+            if (cls != NULL) {
+                ok = yyjson_mut_obj_add_str(doc, node, "class_name", cls);
+            } else {
+                char cls_buf[32];
+                snprintf(cls_buf, sizeof(cls_buf), "Class#%u", (unsigned)cid);
+                ok = yyjson_mut_obj_add_strcpy(doc, node, "class_name", cls_buf);
+            }
+            const char *name = nmo_object_get_name(obj);
+            if (ok && name && name[0]) {
+                ok = yyjson_mut_obj_add_str(doc, node, "name", name);
+            }
+        }
+        ok = ok && yyjson_mut_arr_append(nodes, node);
+    }
+
+    yyjson_mut_val *arr = ok ? yyjson_mut_arr(doc) : NULL;
+    ok = ok && arr != NULL && yyjson_mut_obj_add_val(doc, data, "edges", arr);
+    for (size_t i = 0; ok && i < edge_count; ++i) {
+        yyjson_mut_val *edge = yyjson_mut_obj(doc);
+        ok = edge != NULL &&
+             yyjson_mut_obj_add_uint(doc, edge, "from", (uint64_t)edges[i].from) &&
+             yyjson_mut_obj_add_uint(doc, edge, "to", (uint64_t)edges[i].to) &&
+             yyjson_mut_obj_add_str(doc, edge, "kind", nmo_ref_kind_name(edges[i].kind)) &&
+             yyjson_mut_obj_add_str(doc, edge, "field",
+                                    edges[i].field_path ? edges[i].field_path : "unknown") &&
+             yyjson_mut_arr_append(arr, edge);
+    }
+
+    yyjson_mut_val *summary = ok ? yyjson_mut_obj(doc) : NULL;
+    ok = ok && summary != NULL && yyjson_mut_obj_add_val(doc, data, "kind_summary", summary);
+    for (int k = 0; ok && k < NMO_REF_KIND_MAX; ++k) {
+        if (kind_counts[k] > 0) {
+            ok = yyjson_mut_obj_add_uint(
+                doc, summary, nmo_ref_kind_name((nmo_ref_kind_t)k), (uint64_t)kind_counts[k]);
+        }
+    }
+
+    if (!ok) {
+        if (doc) {
+            yyjson_mut_doc_free(doc);
+        }
+        fprintf(stderr, "Error: Out of memory\n");
+        return NMO_CLI_EXIT_INTERNAL_ERROR;
+    }
+    return nmo_cmd_ctx_json_end(c, doc, data, "object.graph");
 }
 
 /*
- * object graph report. JSON: node_count, edge_count, nodes, edges and a
- * per-kind edge count object. Text: the counts and the per-kind lines.
+ * object graph report. Text: the counts and the per-kind lines.
+ * (JSON mode emits directly via object_graph_emit_json.)
  */
-static nmo_cli_record_t *object_graph_record_new(const nmo_cmd_ctx_t *c,
-                                                 const nmo_object_id_t *node_ids,
-                                                 size_t node_count,
-                                                 const nmo_ref_edge_t *edges,
+static nmo_cli_record_t *object_graph_record_new(size_t node_count,
                                                  size_t edge_count,
                                                  const size_t *kind_counts)
 {
@@ -800,37 +866,6 @@ static nmo_cli_record_t *object_graph_record_new(const nmo_cmd_ctx_t *c,
               nmo_cli_record_raw_fmt(rec, "Reference Graph: %zu nodes, %zu edges\n\n"
                                           "Edges by kind:\n",
                                      node_count, edge_count);
-
-    nmo_cli_record_array_t *nodes = ok ? nmo_cli_record_array(rec, "nodes", NULL) : NULL;
-    ok = nodes != NULL;
-    for (size_t i = 0; ok && i < node_count; ++i) {
-        nmo_cli_record_t *node = nmo_cli_record_new();
-        ok = node != NULL && nmo_cli_record_uint(node, "id", NULL, node_ids[i]);
-        nmo_object_t *obj = ok ? nmo_core_find_by_id(c, node_ids[i]) : NULL;
-        if (obj) {
-            char *cls = nmo_core_class_name_dup(c, nmo_object_get_class_id(obj));
-            ok = nmo_cli_record_str(node, "class_name", NULL, cls ? cls : "?");
-            free(cls);
-            const char *name = nmo_object_get_name(obj);
-            if (ok && name && name[0]) {
-                ok = nmo_cli_record_str(node, "name", NULL, name);
-            }
-        }
-        ok = nmo_cli_record_array_add(ok ? nodes : NULL, node) && ok;
-    }
-
-    nmo_cli_record_array_t *arr = ok ? nmo_cli_record_array(rec, "edges", NULL) : NULL;
-    ok = arr != NULL;
-    for (size_t i = 0; ok && i < edge_count; ++i) {
-        nmo_cli_record_t *edge = nmo_cli_record_new();
-        ok = edge != NULL &&
-             nmo_cli_record_uint(edge, "from", NULL, edges[i].from) &&
-             nmo_cli_record_uint(edge, "to", NULL, edges[i].to) &&
-             nmo_cli_record_str(edge, "kind", NULL, nmo_ref_kind_name(edges[i].kind)) &&
-             nmo_cli_record_str(edge, "field", NULL,
-                                edges[i].field_path ? edges[i].field_path : "unknown");
-        ok = nmo_cli_record_array_add(ok ? arr : NULL, edge) && ok;
-    }
 
     nmo_cli_record_t *summary = ok ? nmo_cli_record_object(rec, "kind_summary") : NULL;
     ok = summary != NULL;
@@ -934,9 +969,12 @@ static int object_graph_exec(nmo_cmd_ctx_t *c, int argc, char **argv,
         nmo_arena_t *dot_arena = nmo_arena_create(NULL, 0);
         nmo_ref_graph_to_dot(graph, repo, c->registry, kind_mask, dot_arena, c->out);
         nmo_arena_destroy(dot_arena);
+    } else if (c->is_json) {
+        rc = object_graph_emit_json(c, node_ids, node_count, edges, edge_count,
+                                    kind_counts);
     } else {
-        rc = nmo_cmd_ctx_emit_record(c, object_graph_record_new(c, node_ids, node_count,
-                                                                 edges, edge_count,
+        rc = nmo_cmd_ctx_emit_record(c, object_graph_record_new(node_count,
+                                                                 edge_count,
                                                                  kind_counts),
                                      "object.graph", 0, false);
     }

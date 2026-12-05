@@ -156,7 +156,7 @@ int nmo_cmd_mesh_show(int argc, char **argv, const nmo_cli_global_opts_t *global
         .type_label = "CKMesh",
     };
     nmo_cmd_ctx_t c;
-    nmo_cmd_ctx_begin(&c, global);
+    nmo_cmd_ctx_begin_readonly(&c, global);
     nmo_core_object_selector_t selector = {0};
     int rc = nmo_core_parse_show_selector(&c, argc, argv, false, &spec, &selector);
     if (rc == NMO_CLI_EXIT_SUCCESS) {
@@ -675,7 +675,7 @@ int nmo_cmd_mesh_export(int argc, char **argv, const nmo_cli_global_opts_t *glob
     mesh_export_args_t args;
     const char *usage = "nmo mesh export --out-dir <dir> [--all | --id <id> | --name <name> | <id>] <file>";
     nmo_cmd_ctx_t c;
-    nmo_cmd_ctx_begin(&c, global);
+    nmo_cmd_ctx_begin_readonly(&c, global);
     int rc = mesh_export_parse(&c, argc, argv, true, &args, usage);
     if (rc == NMO_CLI_EXIT_SUCCESS) {
         rc = nmo_cmd_ctx_open(&c);

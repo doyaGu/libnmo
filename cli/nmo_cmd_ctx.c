@@ -225,6 +225,12 @@ void nmo_cmd_ctx_begin(nmo_cmd_ctx_t *c, const nmo_cli_global_opts_t *global)
     begin_common(c, global, NMO_CMD_CTX_PENDING_FILE);
 }
 
+void nmo_cmd_ctx_begin_readonly(nmo_cmd_ctx_t *c, const nmo_cli_global_opts_t *global)
+{
+    begin_common(c, global, NMO_CMD_CTX_PENDING_FILE);
+    c->discard_chunks = true;
+}
+
 void nmo_cmd_ctx_begin_no_file(nmo_cmd_ctx_t *c,
                                const nmo_cli_global_opts_t *global)
 {
@@ -273,7 +279,15 @@ int nmo_cmd_ctx_open(nmo_cmd_ctx_t *c)
         fprintf(stderr, "Error: No file specified\n");
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-    return open_document(c, c->load_options);
+    if (c->load_options != NULL) {
+        return open_document(c, c->load_options);
+    }
+    if (c->discard_chunks) {
+        nmo_load_options_t ro_opts = nmo_load_options_default();
+        ro_opts.flags |= NMO_LOAD_DISCARD_CHUNKS;
+        return open_document(c, &ro_opts);
+    }
+    return open_document(c, NULL);
 }
 
 int nmo_cmd_ctx_parse_and_open(nmo_cmd_ctx_t *c, int argc, char **argv,

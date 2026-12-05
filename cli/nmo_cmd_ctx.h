@@ -54,6 +54,7 @@ typedef struct nmo_cmd_ctx {
     nmo_cmd_ctx_state_t state;
     nmo_cli_global_opts_t global_opts; /**< Copy that trailing global options update */
     const nmo_load_options_t *load_options; /**< Used by nmo_cmd_ctx_open (may be NULL) */
+    bool discard_chunks; /**< Set by nmo_cmd_ctx_begin_readonly() */
 
     /* Document (opened by init, closed by done) */
     nmo_context_t *ctx;
@@ -107,6 +108,16 @@ typedef struct nmo_cmd_source {
  * @param global Global options parsed before the group (may be NULL)
  */
 void nmo_cmd_ctx_begin(nmo_cmd_ctx_t *c, const nmo_cli_global_opts_t *global);
+
+/**
+ * @brief Begin a read-only CLI command that inspects only decoded object states.
+ *
+ * Behaves like nmo_cmd_ctx_begin(), except that when c->load_options is NULL,
+ * nmo_cmd_ctx_open() loads with NMO_LOAD_DISCARD_CHUNKS so raw object chunks
+ * are released after decoding and eager save-fidelity re-serialization is skipped.
+ * Only use for commands that never save the document and never read obj->chunk.
+ */
+void nmo_cmd_ctx_begin_readonly(nmo_cmd_ctx_t *c, const nmo_cli_global_opts_t *global);
 
 /**
  * @brief Begin a CLI command that opens no document (output stream only).

@@ -383,7 +383,7 @@ int nmo_cmd_behavior_list(int argc, char **argv, const nmo_cli_global_opts_t *gl
     }
 
     nmo_cmd_ctx_t c;
-    nmo_cmd_ctx_begin(&c, global);
+    nmo_cmd_ctx_begin_readonly(&c, global);
     int rc = nmo_cmd_ctx_open_without_args(&c, argc, argv, "nmo behavior list <file>");
     if (rc == NMO_CLI_EXIT_SUCCESS) {
         nmo_cli_record_t *rec = NULL;
@@ -957,7 +957,7 @@ int nmo_cmd_behavior_stats(int argc, char **argv, const nmo_cli_global_opts_t *g
     }
 
     nmo_cmd_ctx_t c;
-    nmo_cmd_ctx_begin(&c, global);
+    nmo_cmd_ctx_begin_readonly(&c, global);
     int rc = nmo_cmd_ctx_open_without_args(&c, argc, argv, "nmo behavior stats <file>");
     if (rc == NMO_CLI_EXIT_SUCCESS) {
         nmo_cli_record_t *rec = NULL;

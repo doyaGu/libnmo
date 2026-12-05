@@ -24,6 +24,7 @@
 #include "type/nmo_type_string.h"
 #include "type/nmo_reflection.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -135,6 +136,74 @@ typedef struct {
     bool reverse;
     uint32_t top_n;
 } object_list_opts_t;
+
+static int object_list_emit_text(nmo_cmd_ctx_t *c,
+                                 const nmo_object_query_t *query,
+                                 const object_list_opts_t *opts)
+{
+    nmo_core_object_vec_t col = {0};
+    nmo_core_iter_result_t result = {0};
+    int rc = nmo_core_object_query_collect(c, query, &col, &result);
+    if (rc != NMO_CLI_EXIT_SUCCESS) {
+        return rc;
+    }
+
+    nmo_cli_sort_key_t sort_key = nmo_cli_parse_sort_key(opts->sort_key_str);
+    if (sort_key != NMO_CLI_SORT_NONE && col.count > 1) {
+        nmo_cli_object_sort_opts_t sort_opts = {
+            .key = sort_key,
+            .reverse = opts->reverse,
+            .case_insensitive_name = false,
+            .stable = false,
+            .ctx = c,
+        };
+        nmo_cli_sort_objects(col.objects, col.count, &sort_opts);
+    }
+
+    size_t output_count = col.count;
+    if (opts->top_n > 0 && (size_t)opts->top_n < output_count) {
+        output_count = (size_t)opts->top_n;
+    }
+
+    fprintf(c->out, "Objects: %zu", result.matched);
+    if (opts->class_filter_str) {
+        fprintf(c->out, " (filtered by class: %s)", opts->class_filter_str);
+    }
+    if (opts->top_n > 0) {
+        fprintf(c->out, " (showing top %u)", opts->top_n);
+    }
+    fputs("\n\n", c->out);
+
+    nmo_cli_table_t table;
+    nmo_cli_table_init(&table, object_list_columns,
+                       sizeof(object_list_columns) / sizeof(object_list_columns[0]));
+    for (size_t i = 0; i < output_count; ++i) {
+        nmo_object_t *obj = col.objects[i];
+        nmo_class_id_t class_id = nmo_object_get_class_id(obj);
+        const char *class_name = nmo_core_class_name(c, class_id);
+        nmo_chunk_t *chunk = nmo_object_get_chunk(obj);
+        const char *name = nmo_object_get_name(obj);
+        char id_buf[24];
+        char size_buf[24];
+        snprintf(id_buf, sizeof(id_buf), "%u", nmo_object_get_id(obj));
+        snprintf(size_buf, sizeof(size_buf), "%llu",
+                 (unsigned long long)(chunk ? nmo_chunk_get_data_size(chunk) : 0u));
+        const char *cells[4] = {
+            id_buf,
+            class_name ? class_name : "-",
+            size_buf,
+            (name && name[0]) ? name : "-"
+        };
+        (void)nmo_cli_table_add_row(&table, cells, 4u);
+    }
+    nmo_cli_table_print(&table, c->out, c->colorize);
+    nmo_cli_table_free(&table);
+    nmo_core_object_vec_free(&col);
+    if (ferror(c->out)) {
+        c->write_errno = errno != 0 ? errno : EIO;
+    }
+    return NMO_CLI_EXIT_SUCCESS;
+}
 
 /* The object list report of what `query` matches, sorted and cut to --top
  * when requested. In a session --sort and the class filter note are left
@@ -338,8 +407,12 @@ int nmo_cmd_object_list(int argc, char **argv, const nmo_cli_global_opts_t *glob
         return nmo_cmd_ctx_done(&c, rc);
     }
 
-    nmo_cli_record_t *rec = object_list_record_new(&c, &query, &list_opts, false);
-    rc = nmo_cmd_ctx_emit_record(&c, rec, "object.list", 0, c.colorize);
+    if (!c.is_json) {
+        rc = object_list_emit_text(&c, &query, &list_opts);
+    } else {
+        nmo_cli_record_t *rec = object_list_record_new(&c, &query, &list_opts, false);
+        rc = nmo_cmd_ctx_emit_record(&c, rec, "object.list", 0, c.colorize);
+    }
     return nmo_cmd_ctx_done(&c, rc);
 }
 
@@ -365,15 +438,76 @@ static nmo_cli_tree_node_t *create_tree_node(nmo_object_t *obj, nmo_arena_t *are
     return node;
 }
 
-/** Append a child node to a parent (at end of sibling list) */
-static void tree_node_add_child(nmo_cli_tree_node_t *parent, nmo_cli_tree_node_t *child) {
+/** Append a child node to a parent in O(1) using an external tail pointer */
+static void tree_node_add_child_tail(nmo_cli_tree_node_t *parent,
+                                     nmo_cli_tree_node_t **tail_slot,
+                                     nmo_cli_tree_node_t *child) {
     if (!parent->first_child) {
         parent->first_child = child;
     } else {
-        nmo_cli_tree_node_t *last = parent->first_child;
-        while (last->next_sibling) last = last->next_sibling;
-        last->next_sibling = child;
+        (*tail_slot)->next_sibling = child;
     }
+    *tail_slot = child;
+}
+
+static bool object_tree_print_text(nmo_context_t *ctx,
+                                   FILE *out,
+                                   const nmo_cli_tree_node_t *node,
+                                   const char *prefix,
+                                   size_t prefix_len,
+                                   bool is_last,
+                                   bool colorize)
+{
+    nmo_object_t *obj = (nmo_object_t *)node->user_data;
+    nmo_object_id_t id = nmo_object_get_id(obj);
+    nmo_class_id_t class_id = nmo_object_get_class_id(obj);
+    const char *class_name = nmo_cli_class_name_from_id(ctx, class_id);
+    const char *name = nmo_object_get_name(obj);
+
+    if (fprintf(out, "%s%s%s%u: %s [%s]%s\n",
+                prefix ? prefix : "",
+                prefix ? (is_last ? "`-- " : "|-- ") : "",
+                colorize ? NMO_CLI_COLOR_CYAN : "",
+                id, (name && name[0]) ? name : "(unnamed)",
+                class_name ? class_name : "?",
+                colorize ? NMO_CLI_COLOR_RESET : "") < 0) {
+        return false;
+    }
+
+    if (!node->first_child) {
+        return true;
+    }
+
+    char stack_buf[512];
+    char *child_prefix = NULL;
+    size_t child_len = 0u;
+    if (prefix) {
+        child_len = prefix_len + 4u;
+        if (child_len + 1u <= sizeof(stack_buf)) {
+            child_prefix = stack_buf;
+        } else {
+            child_prefix = (char *)malloc(child_len + 1u);
+            if (!child_prefix) {
+                return false;
+            }
+        }
+        memcpy(child_prefix, prefix, prefix_len);
+        memcpy(child_prefix + prefix_len, is_last ? "    " : "|   ", 5u);
+    }
+
+    bool ok = true;
+    for (const nmo_cli_tree_node_t *ch = node->first_child; ch && ok; ch = ch->next_sibling) {
+        ok = object_tree_print_text(ctx, out, ch,
+                                    child_prefix ? child_prefix : "",
+                                    child_prefix ? child_len : 0u,
+                                    ch->next_sibling == NULL,
+                                    colorize);
+    }
+
+    if (child_prefix && child_prefix != stack_buf) {
+        free(child_prefix);
+    }
+    return ok;
 }
 
 /*
@@ -447,7 +581,7 @@ static nmo_cli_record_t *object_tree_node_new(nmo_context_t *ctx,
 
 int nmo_cmd_object_tree(int argc, char **argv, const nmo_cli_global_opts_t *global) {
     nmo_cmd_ctx_t c;
-    nmo_cmd_ctx_begin(&c, global);
+    nmo_cmd_ctx_begin_readonly(&c, global);
     int rc = nmo_cmd_ctx_open_without_args(&c, argc, argv, "nmo object tree <file>");
     if (rc) return nmo_cmd_ctx_done(&c, rc);
 
@@ -473,7 +607,10 @@ int nmo_cmd_object_tree(int argc, char **argv, const nmo_cli_global_opts_t *glob
     nmo_object_id_t *parent_of = hierarchy.parent_of;
 
     nmo_cli_tree_node_t **node_map = (nmo_cli_tree_node_t **)calloc(map_size, sizeof(nmo_cli_tree_node_t *));
-    if (!node_map) {
+    nmo_cli_tree_node_t **tail_map = (nmo_cli_tree_node_t **)calloc(map_size, sizeof(nmo_cli_tree_node_t *));
+    if (!node_map || !tail_map) {
+        free(node_map);
+        free(tail_map);
         nmo_object_hierarchy_free(&hierarchy);
         nmo_core_object_vec_free(&col);
         fprintf(stderr, "Error: Out of memory\n");
@@ -497,13 +634,33 @@ int nmo_cmd_object_tree(int argc, char **argv, const nmo_cli_global_opts_t *glob
 
         nmo_object_id_t pid = parent_of[id];
         if (pid > 0 && pid < map_size && node_map[pid]) {
-            tree_node_add_child(node_map[pid], node_map[id]);
+            tree_node_add_child_tail(node_map[pid], &tail_map[pid], node_map[id]);
         } else {
             root_count++;
         }
     }
 
     /* ---- Phase 4: Output ---- */
+    if (!c.is_json) {
+        bool ok = fprintf(c.out, "Object Tree: %zu objects (%zu roots)\n\n",
+                          object_count, root_count) >= 0;
+        for (size_t i = 0; ok && i < object_count; ++i) {
+            nmo_object_id_t id = nmo_object_get_id(objects[i]);
+            if (id == 0 || id >= map_size || !node_map[id]) continue;
+            if (parent_of[id] > 0 && parent_of[id] < map_size && node_map[parent_of[id]]) continue;
+            ok = object_tree_print_text(c.ctx, c.out, node_map[id], NULL, 0u, true, c.colorize) &&
+                 fputc('\n', c.out) != EOF;
+        }
+        if (!ok && ferror(c.out)) {
+            c.write_errno = errno != 0 ? errno : EIO;
+        }
+        nmo_object_hierarchy_free(&hierarchy);
+        free(node_map);
+        free(tail_map);
+        nmo_core_object_vec_free(&col);
+        return nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_SUCCESS);
+    }
+
     nmo_cli_record_t *rec = nmo_cli_record_new();
     nmo_cli_record_uint(rec, "total_objects", NULL, (uint64_t)object_count);
     nmo_cli_record_uint(rec, "root_objects", NULL, (uint64_t)root_count);
@@ -527,6 +684,7 @@ int nmo_cmd_object_tree(int argc, char **argv, const nmo_cli_global_opts_t *glob
 
     nmo_object_hierarchy_free(&hierarchy);
     free(node_map);
+    free(tail_map);
     nmo_core_object_vec_free(&col);
     rc = nmo_cmd_ctx_emit_record(&c, rec, "object.tree", 0, false);
     return nmo_cmd_ctx_done(&c, rc);

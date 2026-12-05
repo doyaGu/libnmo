@@ -452,7 +452,7 @@ int nmo_cmd_script_xref(int argc, char **argv, const nmo_cli_global_opts_t *glob
 {
     xref_opts_t o;
     nmo_cmd_ctx_t c;
-    nmo_cmd_ctx_begin(&c, global);
+    nmo_cmd_ctx_begin_readonly(&c, global);
     int rc = xref_parse(&c, argc, argv, true, &o);
     if (rc) return rc;
     rc = nmo_cmd_ctx_open(&c);
@@ -928,7 +928,7 @@ int nmo_cmd_script_view(int argc, char **argv, const nmo_cli_global_opts_t *glob
 {
     view_opts_t o;
     nmo_cmd_ctx_t c;
-    nmo_cmd_ctx_begin(&c, global);
+    nmo_cmd_ctx_begin_readonly(&c, global);
     int rc = view_parse(&c, argc, argv, true, &o);
     if (rc) return rc;
     rc = nmo_cmd_ctx_open(&c);

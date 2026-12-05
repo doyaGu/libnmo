@@ -378,7 +378,7 @@ int nmo_cmd_animation_show(int argc, char **argv, const nmo_cli_global_opts_t *g
         .type_label = "animation class",
     };
     nmo_cmd_ctx_t c;
-    nmo_cmd_ctx_begin(&c, global);
+    nmo_cmd_ctx_begin_readonly(&c, global);
     nmo_core_object_selector_t selector = {0};
     int rc = nmo_core_parse_show_selector(&c, argc, argv, false, &spec, &selector);
     if (rc == NMO_CLI_EXIT_SUCCESS) {
@@ -721,7 +721,7 @@ int nmo_cmd_animation_keys(int argc, char **argv, const nmo_cli_global_opts_t *g
     const char *pos[16];
     nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
     nmo_cmd_ctx_t c;
-    nmo_cmd_ctx_begin(&c, global);
+    nmo_cmd_ctx_begin_readonly(&c, global);
     int rc = nmo_cmd_ctx_parse_and_open(&c, argc, argv, opts, OPT_COUNT, &r);
     if (rc) return nmo_cmd_ctx_done(&c, rc);
 
@@ -1023,7 +1023,7 @@ int nmo_cmd_animation_export(int argc, char **argv, const nmo_cli_global_opts_t 
     animation_export_args_t args;
     const char *usage = "nmo animation export [--all | --id <id> | --name <name> | <id>] --out-dir <dir> <file>";
     nmo_cmd_ctx_t c;
-    nmo_cmd_ctx_begin(&c, global);
+    nmo_cmd_ctx_begin_readonly(&c, global);
     int rc = animation_export_parse(&c, argc, argv, true, &args, usage);
     if (rc == NMO_CLI_EXIT_SUCCESS) {
         rc = nmo_cmd_ctx_open(&c);

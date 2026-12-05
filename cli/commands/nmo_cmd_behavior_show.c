@@ -792,7 +792,7 @@ int nmo_cmd_behavior_show(int argc, char **argv, const nmo_cli_global_opts_t *gl
     const char *pos[8];
     nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
     nmo_cmd_ctx_t c;
-    nmo_cmd_ctx_begin(&c, global);
+    nmo_cmd_ctx_begin_readonly(&c, global);
     int rc = nmo_cmd_ctx_parse(&c, argc, argv, opts, OPT_COUNT, &r);
     if (rc) return rc;
 

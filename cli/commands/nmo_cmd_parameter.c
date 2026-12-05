@@ -376,7 +376,7 @@ int nmo_cmd_parameter_list(int argc, char **argv, const nmo_cli_global_opts_t *g
     }
 
     nmo_cmd_ctx_t c;
-    nmo_cmd_ctx_begin(&c, global);
+    nmo_cmd_ctx_begin_readonly(&c, global);
     int rc = nmo_cmd_ctx_open_without_args(&c, argc, argv, "nmo parameter list <file>");
     if (rc == NMO_CLI_EXIT_SUCCESS) {
         nmo_cli_record_t *rec = NULL;
@@ -618,7 +618,7 @@ int nmo_cmd_parameter_show(int argc, char **argv, const nmo_cli_global_opts_t *g
     const char *usage = "nmo parameter show <id> <file>";
     uint32_t object_id = 0;
     nmo_cmd_ctx_t c;
-    nmo_cmd_ctx_begin(&c, global);
+    nmo_cmd_ctx_begin_readonly(&c, global);
     int rc = parameter_show_parse_id(&c, argc, argv, true, &object_id, usage);
     if (rc == NMO_CLI_EXIT_SUCCESS) {
         rc = nmo_cmd_ctx_open(&c);
@@ -896,7 +896,7 @@ int nmo_cmd_parameter_dump(int argc, char **argv, const nmo_cli_global_opts_t *g
         "       nmo parameter dump --all [--type <guid>] <file>";
     parameter_dump_args_t args;
     nmo_cmd_ctx_t c;
-    nmo_cmd_ctx_begin(&c, global);
+    nmo_cmd_ctx_begin_readonly(&c, global);
     int rc = parameter_dump_parse(&c, argc, argv, true, &args, usage);
     if (rc == NMO_CLI_EXIT_SUCCESS) {
         rc = nmo_cmd_ctx_open(&c);

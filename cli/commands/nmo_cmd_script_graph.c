@@ -374,7 +374,7 @@ int nmo_cmd_script_graph(int argc, char **argv, const nmo_cli_global_opts_t *glo
     nmo_cmd_ctx_t ctx;
     int rc = 0;
 
-    nmo_cmd_ctx_begin(&ctx, global);
+    nmo_cmd_ctx_begin_readonly(&ctx, global);
     if (!parse_script_graph_args(&ctx, argc, argv, true, &selector, &file_path,
                                  &emit_dot, &depth)) {
         fprintf(stderr, "Error: Missing or invalid arguments\n");

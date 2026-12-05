@@ -944,7 +944,7 @@ int nmo_core_cmd_object_list(int argc, char **argv,
                              const nmo_core_object_list_spec_t *spec)
 {
     nmo_cmd_ctx_t c;
-    nmo_cmd_ctx_begin(&c, global);
+    nmo_cmd_ctx_begin_readonly(&c, global);
     int rc = nmo_cmd_ctx_open_without_args(&c, argc, argv, usage);
     if (rc == NMO_CLI_EXIT_SUCCESS) {
         nmo_object_query_t effective = query ? *query : (nmo_object_query_t){0};

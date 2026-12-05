@@ -287,7 +287,7 @@ static int scene_show_run(nmo_cmd_ctx_t *c, const scene_show_args_t *args) {
 
 int nmo_cmd_scene_show(int argc, char **argv, const nmo_cli_global_opts_t *global) {
     nmo_cmd_ctx_t c;
-    nmo_cmd_ctx_begin(&c, global);
+    nmo_cmd_ctx_begin_readonly(&c, global);
     scene_show_args_t args;
     int rc = scene_show_parse(&c, argc, argv, false, &args);
     if (rc == NMO_CLI_EXIT_SUCCESS) {
@@ -375,7 +375,7 @@ static int scene_export_run(nmo_cmd_ctx_t *c, const scene_export_args_t *args)
 
 int nmo_cmd_scene_export(int argc, char **argv, const nmo_cli_global_opts_t *global) {
     nmo_cmd_ctx_t c;
-    nmo_cmd_ctx_begin(&c, global);
+    nmo_cmd_ctx_begin_readonly(&c, global);
     scene_export_args_t args;
     int rc = scene_export_parse(&c, argc, argv, true, &args);
     if (rc == NMO_CLI_EXIT_SUCCESS) rc = nmo_cmd_ctx_open(&c);
