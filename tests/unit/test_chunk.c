@@ -277,6 +277,69 @@ TEST(chunk, clone_rejects_excessive_subchunk_depth) {
     nmo_arena_destroy(arena);
 }
 
+TEST(chunk, large_chunk_compression_roundtrip_and_determinism) {
+    const size_t dword_count = 160u * 1024u; /* 640 KiB: exercises multi-block deflate */
+    const int levels[] = {0, 1, 6, 9};
+
+    for (size_t li = 0; li < sizeof(levels) / sizeof(levels[0]); ++li) {
+        nmo_arena_t *arena = nmo_arena_create(NULL, 2u * 1024u * 1024u);
+        ASSERT_NOT_NULL(arena);
+
+        nmo_chunk_t *c1 = nmo_chunk_create(arena);
+        nmo_chunk_t *c2 = nmo_chunk_create(arena);
+        ASSERT_NOT_NULL(c1);
+        ASSERT_NOT_NULL(c2);
+        ASSERT_EQ(NMO_OK, nmo_chunk_start_write(c1));
+        ASSERT_EQ(NMO_OK, nmo_chunk_start_write(c2));
+
+        uint32_t state = 0x12345678u;
+        for (size_t i = 0; i < dword_count; ++i) {
+            /* Mix structured repeats and pseudo-random values across 32 KiB boundaries. */
+            state = state * 1664525u + 1013904223u;
+            uint32_t v = ((i & 7u) < 5u) ? (uint32_t)((i / 64u) ^ 0xA5A50000u) : state;
+            ASSERT_EQ(NMO_OK, nmo_chunk_write_dword(c1, v));
+            ASSERT_EQ(NMO_OK, nmo_chunk_write_dword(c2, v));
+        }
+
+        uint32_t crc_zero = 0u, crc_one = 0u;
+        ASSERT_EQ(NMO_OK, nmo_chunk_compute_crc(c1, 0u, &crc_zero));
+        ASSERT_EQ(NMO_OK, nmo_chunk_compute_crc(c1, 1u, &crc_one));
+        ASSERT_NE(crc_zero, crc_one);
+
+        ASSERT_EQ(NMO_OK, nmo_chunk_compress(c1, levels[li]));
+        ASSERT_EQ(NMO_OK, nmo_chunk_compress(c2, levels[li]));
+        ASSERT_TRUE(nmo_chunk_is_compressed(c1));
+        ASSERT_TRUE(nmo_chunk_is_compressed(c2));
+
+        /* Compressed output must be byte-for-byte deterministic across runs. */
+        ASSERT_EQ(c1->compressed_size, c2->compressed_size);
+        ASSERT_EQ(c1->data.count, c2->data.count);
+        ASSERT_EQ(0, memcmp(c1->data.data, c2->data.data, c1->compressed_size));
+
+        ASSERT_EQ(NMO_OK, nmo_chunk_decompress(c1));
+        ASSERT_FALSE(nmo_chunk_is_compressed(c1));
+        ASSERT_EQ(dword_count * sizeof(uint32_t), nmo_chunk_get_data_size(c1));
+
+        uint32_t crc_zero_after = 0u, crc_one_after = 0u;
+        ASSERT_EQ(NMO_OK, nmo_chunk_compute_crc(c1, 0u, &crc_zero_after));
+        ASSERT_EQ(NMO_OK, nmo_chunk_compute_crc(c1, 1u, &crc_one_after));
+        ASSERT_EQ(crc_zero, crc_zero_after);
+        ASSERT_EQ(crc_one, crc_one_after);
+
+        ASSERT_EQ(NMO_OK, nmo_chunk_start_read(c1));
+        state = 0x12345678u;
+        for (size_t i = 0; i < dword_count; ++i) {
+            state = state * 1664525u + 1013904223u;
+            uint32_t expected = ((i & 7u) < 5u) ? (uint32_t)((i / 64u) ^ 0xA5A50000u) : state;
+            uint32_t actual = 0u;
+            ASSERT_EQ(NMO_OK, nmo_chunk_read_dword(c1, &actual));
+            ASSERT_EQ(expected, actual);
+        }
+
+        nmo_arena_destroy(arena);
+    }
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(chunk, create);
     REGISTER_TEST(chunk, get_id);
@@ -291,4 +354,5 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(chunk, start_write_discards_previous_tracking_state);
     REGISTER_TEST(chunk, clone_preserves_compression_state);
     REGISTER_TEST(chunk, clone_rejects_excessive_subchunk_depth);
+    REGISTER_TEST(chunk, large_chunk_compression_roundtrip_and_determinism);
 TEST_MAIN_END()

@@ -49,7 +49,7 @@
 
 #include "load_diagnostics_internal.h"
 
-#include "miniz.h"
+#include "../format/zlib_codec.h"
 
 #define NMO_PARSER_MAX_HEADER1_SIZE (64u * 1024u * 1024u)
 
@@ -755,20 +755,20 @@ nmo_status_t nmo_deserializer_parse_header(nmo_deserializer_t *ds)
                 return NMO_ERR_NOMEM;
             }
 
-            mz_ulong dest_len = ds->header.hdr1_unpack_size;
+            size_t dest_len = ds->header.hdr1_unpack_size;
             uint64_t inflate_start = load_perf_begin(ds);
-            int uncompress_result = mz_uncompress((unsigned char *) hdr1_data, &dest_len,
-                                                  (const unsigned char *) packed_hdr1,
-                                                  ds->header.hdr1_pack_size);
+            int uncompress_result = nmo_zlib_uncompress((uint8_t *)hdr1_data, &dest_len,
+                                                        (const uint8_t *)packed_hdr1,
+                                                        ds->header.hdr1_pack_size);
             load_perf_end(ds, NMO_LOAD_PERF_HEADER1_INFLATE, inflate_start);
-            if (uncompress_result != MZ_OK) {
+            if (uncompress_result != 0) {
                 nmo_log(logger, NMO_LOG_ERROR, "Failed to decompress header1: %d",
                         uncompress_result);
                 return NMO_ERR_DECOMPRESSION_FAILED;
             }
 
             if (dest_len != ds->header.hdr1_unpack_size) {
-                nmo_log(logger, NMO_LOG_ERROR, "Header1 decompression size mismatch: expected %u, got %lu",
+                nmo_log(logger, NMO_LOG_ERROR, "Header1 decompression size mismatch: expected %u, got %zu",
                         ds->header.hdr1_unpack_size, dest_len);
                 return NMO_ERR_DECOMPRESSION_FAILED;
             }
@@ -1240,13 +1240,13 @@ nmo_status_t nmo_deserializer_parse_objects(nmo_deserializer_t *ds)
                 return NMO_ERR_NOMEM;
             }
 
-            mz_ulong dest_len = ds->header.data_unpack_size;
+            size_t dest_len = ds->header.data_unpack_size;
             uint64_t data_inflate_start = load_perf_begin(ds);
-            int uncompress_result = mz_uncompress((unsigned char *) data_buffer, &dest_len,
-                                                  (const unsigned char *) packed_buffer,
-                                                  ds->header.data_pack_size);
+            int uncompress_result = nmo_zlib_uncompress((uint8_t *)data_buffer, &dest_len,
+                                                        (const uint8_t *)packed_buffer,
+                                                        ds->header.data_pack_size);
             load_perf_end(ds, NMO_LOAD_PERF_DATA_INFLATE, data_inflate_start);
-            if (uncompress_result != MZ_OK &&
+            if (uncompress_result != 0 &&
                 ds->header.data_pack_size != ds->header.data_unpack_size) {
                 nmo_log(logger, NMO_LOG_ERROR, "Failed to decompress data section: %d",
                         uncompress_result);
@@ -1255,14 +1255,14 @@ nmo_status_t nmo_deserializer_parse_objects(nmo_deserializer_t *ds)
                 return NMO_ERR_DECOMPRESSION_FAILED;
             }
 
-            if (uncompress_result != MZ_OK) {
+            if (uncompress_result != 0) {
                 /* CKFile first tries flagged compression even when sizes are
                  * equal, and only falls back to raw bytes if unpacking fails. */
                 data_buffer = packed_buffer;
                 data_size = packed_size;
                 nmo_log(logger, NMO_LOG_INFO, "  Equal-size data uses the raw fallback");
             } else if (dest_len != ds->header.data_unpack_size) {
-                nmo_log(logger, NMO_LOG_ERROR, "Data decompression size mismatch: expected %u, got %lu",
+                nmo_log(logger, NMO_LOG_ERROR, "Data decompression size mismatch: expected %u, got %zu",
                         ds->header.data_unpack_size, dest_len);
                 nmo_id_mapping_destroy(id_map);
                 ds->id_mapping = NULL;

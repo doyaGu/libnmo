@@ -4,7 +4,7 @@
 #include "format/nmo_chunk.h"
 #include "core/nmo_allocator.h"
 #include "core/nmo_utils.h"
-#include <miniz.h>
+#include "zlib_codec.h"
 #include <string.h>
 #include <stdlib.h>
 
@@ -13,7 +13,7 @@
 // =============================================================================
 
 static int compression_level_is_valid(int level) {
-    return level >= MZ_DEFAULT_COMPRESSION && level <= MZ_BEST_COMPRESSION;
+    return level >= -1 && level <= 9;
 }
 
 static nmo_status_t chunk_generate_compressed_bytes(nmo_chunk_t *chunk,
@@ -35,24 +35,27 @@ static nmo_status_t chunk_generate_compressed_bytes(nmo_chunk_t *chunk,
 
     const uint32_t *src_data = NMO_ARENA_ARRAY_DATA(uint32_t, &chunk->data);
 
-    mz_ulong dest_capacity = mz_compressBound((mz_ulong)src_size);
+    size_t dest_capacity = nmo_zlib_compress_bound(src_size);
+    if (dest_capacity == 0) {
+        NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR, "Compression buffer size overflow");
+    }
     nmo_allocator_t alloc = nmo_allocator_default();
-    uint8_t *buffer = (uint8_t *)nmo_alloc(&alloc, (size_t)dest_capacity, 16);
+    uint8_t *buffer = (uint8_t *)nmo_alloc(&alloc, dest_capacity, 16);
     if (buffer == NULL) {
         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR, "Failed to allocate compression scratch buffer");
     }
 
-    mz_ulong dest_size = dest_capacity;
-    int mz_result = mz_compress2(buffer, &dest_size,
-                                 (const unsigned char *)src_data, (mz_ulong)src_size,
-                                 compression_level);
-    if (mz_result != MZ_OK) {
+    size_t dest_size = dest_capacity;
+    int z_result = nmo_zlib_compress(buffer, &dest_size,
+                                     (const uint8_t *)src_data, src_size,
+                                     compression_level);
+    if (z_result != 0) {
         nmo_free(&alloc, buffer);
         NMO_RETURN_ERROR(NMO_ERR_INTERNAL, NMO_SEVERITY_ERROR, "Compression failed");
     }
 
     *out_bytes = buffer;
-    *out_size = (size_t)dest_size;
+    *out_size = dest_size;
     NMO_RETURN_OK();
 }
 
@@ -199,8 +202,6 @@ nmo_status_t nmo_chunk_decompress(nmo_chunk_t *chunk) {
     if (used_bytes > available_bytes) {
         NMO_RETURN_ERROR(NMO_ERR_CORRUPT, NMO_SEVERITY_ERROR, "Compressed size exceeds buffer");
     }
-    mz_ulong src_len = (mz_ulong) used_bytes;
-
     size_t dest_len_check;
     if (!nmo_safe_mul_size(chunk->unpack_size, sizeof(uint32_t), &dest_len_check)) {
         NMO_RETURN_ERROR(NMO_ERR_CORRUPT, NMO_SEVERITY_ERROR, "Decompression buffer size overflow");
@@ -209,7 +210,7 @@ nmo_status_t nmo_chunk_decompress(nmo_chunk_t *chunk) {
         NMO_RETURN_ERROR(NMO_ERR_CORRUPT, NMO_SEVERITY_ERROR,
                          "%zu packed bytes cannot inflate to %zu bytes", used_bytes, dest_len_check);
     }
-    mz_ulong dest_len = (mz_ulong)dest_len_check;
+    size_t dest_len = dest_len_check;
     uint32_t *decompressed = (uint32_t *) nmo_arena_alloc(chunk->arena,
                                                           dest_len, sizeof(uint32_t));
     if (!decompressed) {
@@ -217,15 +218,15 @@ nmo_status_t nmo_chunk_decompress(nmo_chunk_t *chunk) {
     }
 
     // Decompress
-    int result = mz_uncompress((unsigned char *) decompressed, &dest_len,
-                               (const unsigned char *) src_data, src_len);
+    int result = nmo_zlib_uncompress((uint8_t *)decompressed, &dest_len,
+                                     (const uint8_t *)src_data, used_bytes);
 
-    if (result != MZ_OK) {
+    if (result != 0) {
         NMO_RETURN_ERROR(NMO_ERR_DECOMPRESSION_FAILED, NMO_SEVERITY_ERROR, "Decompression failed");
     }
 
     // Verify decompressed size
-    if (dest_len != (mz_ulong)dest_len_check) {
+    if (dest_len != dest_len_check) {
         NMO_RETURN_ERROR(NMO_ERR_CORRUPT, NMO_SEVERITY_ERROR, "Decompressed size mismatch");
     }
 
@@ -259,10 +260,10 @@ nmo_status_t nmo_chunk_compute_crc(nmo_chunk_t *chunk,
 
     size_t byte_size = chunk->data.count * sizeof(uint32_t);
     const uint32_t *data = NMO_ARENA_ARRAY_DATA(uint32_t, &chunk->data);
-    mz_ulong crc = mz_adler32(initial_crc,
-                             (const unsigned char *)data,
-                             byte_size);
+    uint32_t crc = nmo_zlib_adler32(initial_crc,
+                                    (const uint8_t *)data,
+                                    byte_size);
 
-    *out_crc = (uint32_t)crc;
+    *out_crc = crc;
     NMO_RETURN_OK();
 }

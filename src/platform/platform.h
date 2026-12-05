@@ -54,6 +54,9 @@ void nmo_platform_release_pages(void *address, size_t size);
 
 /* ---- Time and processes ---- */
 
+/* Number of logical CPU cores available (at least 1). */
+unsigned nmo_platform_cpu_count(void);
+
 void nmo_platform_sleep_ms(unsigned milliseconds);
 /* A count of ticks in milliseconds */
 double nmo_platform_ticks_to_ms(uint64_t ticks);

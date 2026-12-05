@@ -161,6 +161,18 @@ void nmo_platform_aligned_free(void *ptr)
 
 /* ---- Time and processes ---- */
 
+unsigned nmo_platform_cpu_count(void)
+{
+#if defined(__EMSCRIPTEN__)
+    return 1u;
+#elif defined(_SC_NPROCESSORS_ONLN)
+    long n = sysconf(_SC_NPROCESSORS_ONLN);
+    return n > 0 ? (unsigned)n : 1u;
+#else
+    return 1u;
+#endif
+}
+
 bool nmo_platform_monotonic_ns(uint64_t *out)
 {
     struct timespec ts;

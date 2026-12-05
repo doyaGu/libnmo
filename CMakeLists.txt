@@ -47,6 +47,7 @@ if(NMO_ENABLE_CHECKPOINTS AND NOT NMO_BUILD_ENGINE)
 endif()
 option(NMO_ENABLE_X87_EMULATION "Match historical CK2 parameter floating-point results" OFF)
 option(NMO_ENABLE_SIMD "Enable SIMD optimizations" OFF)
+option(NMO_USE_SYSTEM_ZLIB "Use system zlib when available (falls back to bundled miniz)" ON)
 option(NMO_BUILD_SHARED "Build shared library" OFF)
 option(NMO_USE_CCACHE "Use ccache as compiler launcher when available" ON)
 option(NMO_MINGW_STATIC_RUNTIME "Link MinGW CLI executables with the static runtime" OFF)
@@ -220,8 +221,18 @@ endif()
 # Find bundled third-party dependencies through one shared entrypoint.
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/deps" "${CMAKE_CURRENT_BINARY_DIR}/deps" EXCLUDE_FROM_ALL)
 
-set(ZLIB_FOUND TRUE)
-set(ZLIB_INCLUDE_DIRS "${NMO_MINIZ_DIR}" "${NMO_MINIZ_EXPORT_DIR}")
+set(NMO_HAS_SYSTEM_ZLIB FALSE)
+if(NMO_USE_SYSTEM_ZLIB AND NOT EMSCRIPTEN)
+    find_package(ZLIB QUIET)
+    if(ZLIB_FOUND AND TARGET ZLIB::ZLIB)
+        set(NMO_HAS_SYSTEM_ZLIB TRUE)
+        message(STATUS "Using system zlib: ${ZLIB_LIBRARIES} (version ${ZLIB_VERSION_STRING})")
+    endif()
+endif()
+if(NOT NMO_HAS_SYSTEM_ZLIB)
+    set(ZLIB_FOUND TRUE)
+endif()
+set(NMO_MINIZ_INCLUDE_DIRS "${NMO_MINIZ_DIR}" "${NMO_MINIZ_EXPORT_DIR}")
 
 set(YYJSON_FOUND TRUE)
 set(YYJSON_INCLUDE_DIRS "${NMO_YYJSON_DIR}/src")
@@ -229,8 +240,8 @@ set(YYJSON_LIBRARIES yyjson)
 
 # Include directories
 include_directories(${PROJECT_SOURCE_DIR}/include)
-if(ZLIB_INCLUDE_DIRS)
-    include_directories(SYSTEM ${ZLIB_INCLUDE_DIRS})
+if(NMO_MINIZ_INCLUDE_DIRS)
+    include_directories(SYSTEM ${NMO_MINIZ_INCLUDE_DIRS})
 endif()
 # yyjson include dirs are provided to targets that include yyjson directly (e.g. nmo_cli).
 
@@ -292,6 +303,7 @@ set(NMO_IO_SOURCES
 # Format layer sources
 set(NMO_FORMAT_SOURCES
     src/format/perf_stats.c
+    src/format/zlib_codec.c
     src/format/header.c
     src/format/header1.c
     src/format/nmo_data.c
@@ -564,8 +576,15 @@ if(NMO_ENABLE_CHECKPOINTS)
 endif()
 target_compile_definitions(nmo PUBLIC $<$<CONFIG:Debug>:NMO_ENABLE_DEBUG_ASSERTS>)
 
-# Link dependencies: miniz is compiled into the library itself.
-target_sources(nmo PRIVATE $<TARGET_OBJECTS:nmo_miniz_objects>)
+# Link dependencies: use system zlib when enabled and found, else compile bundled miniz.
+if(NMO_HAS_SYSTEM_ZLIB)
+    target_compile_definitions(nmo PRIVATE NMO_HAS_SYSTEM_ZLIB=1)
+    target_link_libraries(nmo PRIVATE ZLIB::ZLIB)
+    set(NMO_CONFIG_FIND_ZLIB "find_dependency(ZLIB)")
+else()
+    target_sources(nmo PRIVATE $<TARGET_OBJECTS:nmo_miniz_objects>)
+    set(NMO_CONFIG_FIND_ZLIB "")
+endif()
 
 target_include_directories(nmo
     PRIVATE
@@ -711,6 +730,9 @@ endif()
 if(UNIX)
     list(APPEND _nmo_pc_system_libs -lm)
 endif()
+if(NMO_HAS_SYSTEM_ZLIB)
+    list(APPEND _nmo_pc_system_libs -lz)
+endif()
 string(REPLACE ";" " " _nmo_pc_system_libs "${_nmo_pc_system_libs}")
 if(NMO_BUILD_SHARED)
     set(NMO_PC_LIBS "")
@@ -848,6 +870,10 @@ if(NMO_NEMOFLOW_SOURCE_DIR)
 endif()
 message(STATUS "  API reference: ${DOXYGEN_FOUND} (target nmo_docs)")
 message(STATUS "  MinGW static runtime: ${NMO_MINGW_STATIC_RUNTIME}")
-message(STATUS "  ZLIB found:    ${ZLIB_FOUND}")
+if(NMO_HAS_SYSTEM_ZLIB)
+    message(STATUS "  ZLIB backend:  system zlib (${ZLIB_VERSION_STRING})")
+else()
+    message(STATUS "  ZLIB backend:  bundled miniz")
+endif()
 message(STATUS "  yyjson found:  ${YYJSON_FOUND}")
 message(STATUS "")

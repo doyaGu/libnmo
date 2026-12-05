@@ -9,7 +9,7 @@
 #include "format/nmo_chunk_pool.h"
 #include "chunk_serialization_internal.h"
 #include "core/nmo_utils.h"
-#include "miniz.h"
+#include "zlib_codec.h"
 #include <string.h>
 #include <stdalign.h>
 
@@ -225,8 +225,8 @@ static nmo_status_t parse_object_entry_v2(
             NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                              "Failed to allocate object entry %u", (unsigned)index);
         }
-        mz_ulong unpacked_size = obj->data_size;
-        if (mz_uncompress(unpacked, &unpacked_size, stored, stored_size) != MZ_OK ||
+        size_t unpacked_size = obj->data_size;
+        if (nmo_zlib_uncompress(unpacked, &unpacked_size, stored, stored_size) != 0 ||
             (unpacked_size & 3u) != 0u) {
             NMO_RETURN_ERROR(NMO_ERR_DECOMPRESSION_FAILED, NMO_SEVERITY_ERROR,
                              "Failed to unpack object entry %u", (unsigned)index);

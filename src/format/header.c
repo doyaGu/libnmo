@@ -5,7 +5,7 @@
 
 #include "format/nmo_header.h"
 #include "core/nmo_allocator.h"
-#include <miniz.h>
+#include "zlib_codec.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -233,15 +233,15 @@ uint32_t nmo_file_header_compute_crc(const nmo_file_header_t *header,
     crc_header.crc = 0;
 
     uint32_t crc = 0;
-    crc = (uint32_t)mz_adler32(crc, (const uint8_t *)&crc_header, 32);
+    crc = nmo_zlib_adler32(crc, (const uint8_t *)&crc_header, 32);
     if (crc_header.file_version >= 5) {
-        crc = (uint32_t)mz_adler32(crc, (const uint8_t *)&crc_header.data_pack_size, 32);
+        crc = nmo_zlib_adler32(crc, (const uint8_t *)&crc_header.data_pack_size, 32);
     }
     if (header1_pack_size > 0) {
-        crc = (uint32_t)mz_adler32(crc, header1_packed, header1_pack_size);
+        crc = nmo_zlib_adler32(crc, header1_packed, header1_pack_size);
     }
     if (data_pack_size > 0) {
-        crc = (uint32_t)mz_adler32(crc, data_packed, data_pack_size);
+        crc = nmo_zlib_adler32(crc, data_packed, data_pack_size);
     }
     return crc;
 }
@@ -250,7 +250,7 @@ uint32_t nmo_file_data_crc(const uint8_t *data, size_t size) {
     if (size == 0 || data == NULL) {
         return 0;
     }
-    return (uint32_t)mz_adler32(0, data, (size_t)size);
+    return nmo_zlib_adler32(0, data, size);
 }
 
 uint32_t nmo_file_crc_for_version(const nmo_file_header_t *header,

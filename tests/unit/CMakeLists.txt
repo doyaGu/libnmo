@@ -236,6 +236,9 @@ nmo_add_unit_suite(test_suite_core_format
         test_stb_adapter
         test_mesh_normals
 )
+if(NMO_HAS_SYSTEM_ZLIB)
+    target_sources(test_suite_core_format PRIVATE $<TARGET_OBJECTS:nmo_miniz_objects>)
+endif()
 
 nmo_add_unit_suite(test_suite_type_object
     LIBRARIES yyjson
@@ -346,6 +349,9 @@ nmo_add_unit_suite(test_suite_document
         test_object_diff
         test_orphan_reachability
 )
+if(NMO_HAS_SYSTEM_ZLIB)
+    target_sources(test_suite_document PRIVATE $<TARGET_OBJECTS:nmo_miniz_objects>)
+endif()
 foreach(_nmo_test IN ITEMS
         test_nmo_baseline test_load_options test_document_clone test_document_build
         test_document_objects test_export_gltf test_orphan_reachability)

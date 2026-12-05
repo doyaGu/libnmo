@@ -58,7 +58,7 @@
 #include <stdalign.h>
 #include <limits.h>
 #include <stdio.h>
-#include "miniz.h"
+#include "../format/zlib_codec.h"
 
 #define DEFAULT_COMPRESSION_LEVEL 6
 #define DEFAULT_BUFFER_CAPACITY (64 * 1024)  /* 64 KB initial */
@@ -1737,28 +1737,28 @@ static nmo_status_t save_compress_sections(nmo_serializer_t *ctx) {
 
     /* Compress Header1 if requested */
     if (ctx->options.compress_header && ctx->header1_unpack_size > 0) {
-        mz_ulong bound = mz_compressBound((mz_ulong)ctx->header1_unpack_size);
-        void *compressed = nmo_arena_alloc(save_scratch(ctx), bound, 16);
+        size_t bound = nmo_zlib_compress_bound(ctx->header1_unpack_size);
+        void *compressed = bound > 0 ? nmo_arena_alloc(save_scratch(ctx), bound, 16) : NULL;
         if (compressed == NULL) {
             return SAVE_ERR(NMO_ERR_NOMEM, "Header1 compression buffer allocation failed");
         }
 
-        mz_ulong dest_len = bound;
+        size_t dest_len = bound;
         uint64_t header_compress_start = save_perf_begin(ctx);
-        int comp_result = mz_compress2(
-            (unsigned char *)compressed,
+        int comp_result = nmo_zlib_compress(
+            (uint8_t *)compressed,
             &dest_len,
-            (const unsigned char *)ctx->header1_buffer,
-            (mz_ulong)ctx->header1_unpack_size,
+            (const uint8_t *)ctx->header1_buffer,
+            ctx->header1_unpack_size,
             compression_level);
         save_perf_end(ctx, NMO_SAVE_PERF_HEADER1_COMPRESS, header_compress_start);
 
-        if (comp_result != MZ_OK) {
+        if (comp_result != 0) {
             return SAVE_ERR(NMO_ERR_INTERNAL, "Header1 compression failed");
         }
 
         /* Only use compressed if smaller */
-        if (dest_len < (mz_ulong)ctx->header1_unpack_size) {
+        if (dest_len < ctx->header1_unpack_size) {
             ctx->header1_packed = compressed;
             ctx->header1_pack_size = (uint32_t)dest_len;
             ctx->stats.header_compressed = true;
@@ -1775,28 +1775,28 @@ static nmo_status_t save_compress_sections(nmo_serializer_t *ctx) {
 
     /* Compress Data section if requested */
     if (ctx->options.compress_data && ctx->data_unpack_size > 0) {
-        mz_ulong bound = mz_compressBound((mz_ulong)ctx->data_unpack_size);
-        void *compressed = nmo_arena_alloc(save_scratch(ctx), bound, 16);
+        size_t bound = nmo_zlib_compress_bound(ctx->data_unpack_size);
+        void *compressed = bound > 0 ? nmo_arena_alloc(save_scratch(ctx), bound, 16) : NULL;
         if (compressed == NULL) {
             return SAVE_ERR(NMO_ERR_NOMEM, "Data compression buffer allocation failed");
         }
 
-        mz_ulong dest_len = bound;
+        size_t dest_len = bound;
         uint64_t data_compress_start = save_perf_begin(ctx);
-        int comp_result = mz_compress2(
-            (unsigned char *)compressed,
+        int comp_result = nmo_zlib_compress(
+            (uint8_t *)compressed,
             &dest_len,
-            (const unsigned char *)ctx->data_buffer,
-            (mz_ulong)ctx->data_unpack_size,
+            (const uint8_t *)ctx->data_buffer,
+            ctx->data_unpack_size,
             compression_level);
         save_perf_end(ctx, NMO_SAVE_PERF_DATA_COMPRESS, data_compress_start);
 
-        if (comp_result != MZ_OK) {
+        if (comp_result != 0) {
             return SAVE_ERR(NMO_ERR_INTERNAL, "Data compression failed");
         }
 
         /* Only use compressed if smaller */
-        if (dest_len < (mz_ulong)ctx->data_unpack_size) {
+        if (dest_len < ctx->data_unpack_size) {
             ctx->data_packed = compressed;
             ctx->data_pack_size = (uint32_t)dest_len;
             ctx->stats.data_compressed = true;

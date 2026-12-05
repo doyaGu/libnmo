@@ -29,6 +29,13 @@ size_t nmo_platform_heap_bytes(const void *ptr, size_t requested)
     return ptr ? _msize((void *)ptr) : 0;
 }
 
+unsigned nmo_platform_cpu_count(void)
+{
+    SYSTEM_INFO info;
+    GetSystemInfo(&info);
+    return info.dwNumberOfProcessors > 0 ? (unsigned)info.dwNumberOfProcessors : 1u;
+}
+
 #ifdef NMO_HAS_CHECKPOINTS
 size_t nmo_platform_page_size(void)
 {
