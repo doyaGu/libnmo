@@ -413,6 +413,34 @@ TEST(object_diff, field_plan_allocation_failure_preserves_pair_scores) {
     fixture_destroy(&fx);
 }
 
+TEST(object_diff, mixed_state_matching_uses_each_original_chunk) {
+    diff_fixture_t fx;
+    ASSERT_TRUE(fixture_init(&fx));
+    nmo_object_t *objects[] = {
+        add_object(fx.ctx, fx.doc1, 1, CID_PAIR, NULL, sizeof(pair_state_t)),
+        add_object(fx.ctx, fx.doc1, 2, CID_PAIR, NULL, sizeof(pair_state_t)),
+        add_object(fx.ctx, fx.doc2, 3, CID_PAIR, NULL, 0),
+    };
+    for (size_t i = 0; i < 3; ++i) {
+        ASSERT_NOT_NULL(objects[i]);
+        nmo_document_t *doc = i == 2 ? fx.doc2 : fx.doc1;
+        nmo_chunk_t *chunk = nmo_chunk_create(nmo_document_internal_arena(doc));
+        ASSERT_NOT_NULL(chunk);
+        ASSERT_EQ(NMO_OK, nmo_chunk_start_write(chunk));
+        ASSERT_EQ(NMO_OK, nmo_chunk_write_dword(chunk, i == 0 ? 0u : UINT32_MAX));
+        nmo_chunk_close(chunk);
+        objects[i]->chunk = chunk;
+    }
+    nmo_diff_config_t config = {.min_similarity = 0.5f};
+    nmo_diff_result_t diff;
+    ASSERT_EQ(NMO_OK, run_diff(&fx, &config, &diff));
+    ASSERT_EQ(0u, diff.added_count);
+    ASSERT_EQ(1u, diff.removed_count);
+    ASSERT_EQ(objects[0], diff.removed[0]);
+    nmo_diff_result_destroy(&diff);
+    fixture_destroy(&fx);
+}
+
 TEST(object_diff, pure_rename_not_add_remove_not_identical) {
     diff_fixture_t fx;
     ASSERT_TRUE(fixture_init(&fx));
@@ -966,6 +994,7 @@ TEST(object_diff, sparse_anchored_index_and_parallel_deg2_flood) {
 
 TEST_MAIN_BEGIN()
     REGISTER_TEST(object_diff, field_plan_allocation_failure_preserves_pair_scores);
+    REGISTER_TEST(object_diff, mixed_state_matching_uses_each_original_chunk);
     REGISTER_TEST(object_diff, pure_rename_not_add_remove_not_identical);
     REGISTER_TEST(object_diff, rename_and_changed_both_reported);
     REGISTER_TEST(object_diff, topology_disambiguates_unnamed_nodes);

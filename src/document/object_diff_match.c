@@ -982,12 +982,13 @@ typedef struct {
     int32_t head;
 } equiv_bucket_t;
 
-static void fill_mat_items(mat_item_t *items,
+static bool fill_mat_items(mat_item_t *items,
                            const uint32_t *u,
                            size_t n,
                            const graph_side_t *g,
                            const diff_side_t *s)
 {
+    bool all_reflected = true;
     for (size_t i = 0; i < n; i++) {
         uint32_t gi = u[i];
         nmo_object_t *obj = g->nodes[gi].obj;
@@ -1007,8 +1008,9 @@ static void fill_mat_items(mat_item_t *items,
 
         items[i].obj = obj;
         items[i].type = t;
+        if (st == NULL || t == NULL || !nmo_type_has_reflection(t)) all_reflected = false;
         items[i].state = st;
-        items[i].chunk = st == NULL ? nmo_object_get_chunk(obj) : NULL;
+        items[i].chunk = nmo_object_get_chunk(obj);
         items[i].name = name;
         items[i].name_len = name_len;
         items[i].name_hash = nh;
@@ -1017,11 +1019,12 @@ static void fill_mat_items(mat_item_t *items,
         items[i].vtable_hash = vh;
         items[i].has_vtable_hash = has_vh;
     }
+    return all_reflected;
 }
 
 static bool same_side_equiv(const mat_item_t *a,
                             const mat_item_t *b,
-                            const diff_side_t *side,
+                            const diff_side_t *side, bool compare_chunks,
                             diff_field_plan_t *self_plan,
                             nmo_allocator_t *allocator)
 {
@@ -1031,9 +1034,9 @@ static bool same_side_equiv(const mat_item_t *a,
     if (a->name_len > 0 && memcmp(a->name, b->name, a->name_len) != 0) return false;
     if ((a->state == NULL) != (b->state == NULL)) return false;
 
-    if (a->state == NULL) {
-        return nmo_object_diff_chunk_value_equal(a->chunk, b->chunk);
-    }
+    /* Pair scoring can fall back to raw bytes if the other side lacks state. */
+    if (compare_chunks && !nmo_object_diff_chunk_value_equal(a->chunk, b->chunk)) return false;
+    if (a->state == NULL) return true;
 
     if (a->type != NULL && nmo_type_has_reflection(a->type)) {
         if (self_plan->t1 != a->type || self_plan->t2 != a->type) {
@@ -1059,7 +1062,7 @@ static bool same_side_equiv(const mat_item_t *a,
 
 static bool deduplicate_side(const mat_item_t *items,
                              size_t n,
-                             const diff_side_t *side,
+                             const diff_side_t *side, bool compare_chunks,
                              nmo_allocator_t *allocator,
                              uint32_t **out_rep_of,
                              uint32_t **out_unique_idx,
@@ -1099,7 +1102,7 @@ static bool deduplicate_side(const mat_item_t *items,
         }
         int32_t found = -1;
         for (int32_t r = buckets[pos].head; r >= 0; r = next_rep[r]) {
-            if (same_side_equiv(&items[i], &items[unique_idx[r]], side, &self_plan, allocator)) {
+            if (same_side_equiv(&items[i], &items[unique_idx[r]], side, compare_chunks, &self_plan, allocator)) {
                 found = r;
                 break;
             }
@@ -1259,15 +1262,16 @@ bool nmo_object_diff_build_unmatched_matrices(const class_bucket_array_t *bucket
             nmo_object_diff_free(allocator, items2);
             return false;
         }
-        fill_mat_items(items1, m->u1, m->n1, g1, s1);
-        fill_mat_items(items2, m->u2, m->n2, g2, s2);
+        bool reflected1 = fill_mat_items(items1, m->u1, m->n1, g1, s1);
+        bool reflected2 = fill_mat_items(items2, m->u2, m->n2, g2, s2);
 
         uint32_t *rep1 = NULL, *uniq1 = NULL;
         uint32_t *rep2 = NULL, *uniq2 = NULL;
         size_t k1 = 0, k2 = 0;
+        bool compare_chunks = !(reflected1 && reflected2);
         bool dedup_ok =
-            deduplicate_side(items1, m->n1, s1, allocator, &rep1, &uniq1, &k1) &&
-            deduplicate_side(items2, m->n2, s2, allocator, &rep2, &uniq2, &k2);
+            deduplicate_side(items1, m->n1, s1, compare_chunks, allocator, &rep1, &uniq1, &k1) &&
+            deduplicate_side(items2, m->n2, s2, compare_chunks, allocator, &rep2, &uniq2, &k2);
 
         diff_field_plan_t plan;
         memset(&plan, 0, sizeof(plan));
