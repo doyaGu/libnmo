@@ -219,16 +219,36 @@ jobs:
   memory-sanitizer:
     name: ubuntu-clang-msan
     runs-on: ubuntu-latest
+    env:
+      MSAN_C_FLAGS: -O1 -fsanitize=memory -fsanitize-memory-track-origins=2 -fno-omit-frame-pointer
     steps:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
+
+      - uses: actions/checkout@v7
+        with:
+          repository: madler/zlib
+          ref: 51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf # v1.3.1
+          path: zlib-msan-src
+          persist-credentials: false
 
       - name: Get the Lua sources
         uses: ./.github/actions/lua-source
 
       - name: Install Ninja
         run: sudo apt-get update && sudo apt-get install -y ninja-build
+
+      # Instrument zlib so MSan tracks the bytes it writes during compression and inflation.
+      - name: Build instrumented zlib
+        env:
+          CC: clang
+        run: |
+          cmake -S zlib-msan-src -B "$RUNNER_TEMP/zlib-msan-build" -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo -DZLIB_BUILD_EXAMPLES=OFF \
+            -DCMAKE_C_FLAGS="$MSAN_C_FLAGS" -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/zlib-msan"
+          cmake --build "$RUNNER_TEMP/zlib-msan-build" --parallel
+          cmake --install "$RUNNER_TEMP/zlib-msan-build"
 
       - uses: actions/setup-python@v7
         with:
@@ -243,8 +263,10 @@ jobs:
         run: >
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
           -DNMO_ENABLE_SANITIZERS=OFF
-          "-DCMAKE_C_FLAGS=-O1 -fsanitize=memory -fsanitize-memory-track-origins=2 -fno-omit-frame-pointer"
+          -DCMAKE_C_FLAGS="$MSAN_C_FLAGS"
           -DCMAKE_EXE_LINKER_FLAGS=-fsanitize=memory
+          -DZLIB_LIBRARY="$RUNNER_TEMP/zlib-msan/lib/libz.a"
+          -DZLIB_INCLUDE_DIR="$RUNNER_TEMP/zlib-msan/include"
 
       - name: Build
         run: cmake --build build --parallel -- -k 0
