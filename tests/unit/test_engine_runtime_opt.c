@@ -7,6 +7,7 @@
 #include "engine/sdk/nmo_engine_collision.h"
 #include "engine/sdk/nmo_engine_mesh_edit.h"
 #include "engine/sdk/nmo_engine_object.h"
+#include "engine/sdk/nmo_engine_scene.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/builtin/nmo_mesh_schemas.h"
 #include "object/nmo_object_edit.h"
@@ -467,6 +468,15 @@ TEST(engine_runtime_opt, scene_sorted_insert_and_block_registry_safety)
     f.region_capacity = 8u * 1024u * 1024u;
 #endif
     fixture_commit(&f, NULL);
+
+    ASSERT_FALSE(f.engine->has_level_scene);
+    nmo_object_id_t created = nmo_engine_object_create(f.engine, NMO_CID_3DENTITY, "Member", false);
+    ASSERT_NE(0u, created);
+    nmo_engine_scene_add_created_object(f.engine, created);
+    ASSERT_TRUE(eng_scene_contains(&f.engine->level_scene, created));
+    ASSERT_NULL(eng_find_scene_member(&f.engine->level_scene, created));
+    nmo_engine_scene_set_membership(f.engine, 0u, created, true, true);
+    ASSERT_NOT_NULL(eng_find_scene_member(&f.engine->level_scene, created));
 
     /* 1. Out-of-order and duplicate eng_scene_insert keeps scene->members sorted by ascending id. */
     eng_scene_t scene = {0};

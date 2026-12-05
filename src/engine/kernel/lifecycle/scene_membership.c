@@ -180,7 +180,10 @@ nmo_status_t eng_load_scene_memberships(nmo_engine_t *engine, const eng_range_t 
 
 bool eng_scene_insert(eng_scene_t *scene, nmo_object_id_t id, uint32_t flags)
 {
-    if (eng_map_get(&scene->objects, id) >= 0) return true;
+    /* The implicit Level scene can already index an object without a descriptor. */
+    if (eng_map_get(&scene->objects, id) >= 0 && eng_find_scene_member(scene, id) != NULL) {
+        return true;
+    }
     size_t count = scene->members.count;
     if (!NMO_ARRAY_RESERVE(eng_scene_member_t, &scene->members, count + 1u,
                            scene->objects.allocator)) {
