@@ -112,7 +112,7 @@ void *nmo_arena_alloc(nmo_arena_t *arena, size_t size, size_t align) {
 
 `apps/ballance` holds the Python harness for the engine's checkpoint and
 simulation-pool checks; the Ballance map toolchain and editor are maintained
-in the separate BallanceToolkit repository. The harness has a `ruff.toml` and
+in the separate [BallanceToolkit](https://github.com/doyaGu/BallanceToolkit) repository. The harness has a `ruff.toml` and
 a pinned `requirements-dev.txt`. Use four-space indentation, a 100-character
 line limit and single-quoted strings. CLI and test entry points may adjust
 `sys.path` before importing the package.

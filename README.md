@@ -427,7 +427,7 @@ it with `-DIVP_STABLE_INTERNAL_STATE=OFF`. The configuration output reports
 the selected stable-internal-state value.
 
 The tools for building, checking, playing and solving Ballance levels, and
-the browser level editor, live in a separate repository, BallanceToolkit,
+the browser level editor, live in a separate repository, [BallanceToolkit](https://github.com/doyaGu/BallanceToolkit),
 which reaches libnmo through the `nmo` CLI, the shared library and `data/`.
 `apps/ballance/` keeps only the checkpoint and simulation-pool harness that
 libnmo's engine checks run (see [Runtime checkpoints](AGENTS.md#runtime-checkpoints-and-simulation-pool)).
