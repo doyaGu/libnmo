@@ -1068,7 +1068,9 @@ const nmo_script_node_t *nmo_engine_script_node(const nmo_engine_t *engine, nmo_
             size_t count = 0u;
             const nmo_script_node_t *nodes =
                 mod->model != NULL ? nmo_script_model_nodes(mod->model, &count) : NULL;
-            if (nodes != NULL && node->model_node_index < count) {
+            /* Created modules rebuild their model when their object window changes. */
+            if (nodes != NULL && node->model_node_index < count &&
+                nodes[node->model_node_index].id == id - mod->offset) {
                 return &nodes[node->model_node_index];
             }
         }

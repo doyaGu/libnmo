@@ -772,8 +772,32 @@ TEST(engine_runtime_opt, block_lookup_after_index_allocation_failure)
     nmo_array_dispose(&engine.blocks);
 }
 
+TEST(engine_runtime_opt, script_node_after_created_module_rebuild)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    fixture_begin_edit(&f);
+    fixture_commit(&f, NULL);
+    nmo_object_id_t owner = nmo_engine_object_create(f.engine, NMO_CID_3DENTITY, "Owner", false);
+    ASSERT_NE(0u, owner);
+    nmo_object_id_t first = eng_create_related_object_with_options(f.engine, owner, NMO_CID_BEHAVIOR, "First", false);
+    nmo_object_id_t second = eng_create_related_object_with_options(f.engine, owner, NMO_CID_BEHAVIOR, "Second", false);
+    ASSERT_NE(0u, first);
+    ASSERT_NE(0u, second);
+    const nmo_script_node_t *node = nmo_engine_script_node(f.engine, second);
+    ASSERT_NOT_NULL(node);
+    ASSERT_EQ(second, node->id);
+    nmo_engine_destroy_object(f.engine, first);
+    ASSERT_NE(0u, eng_create_related_object_with_options(f.engine, owner, NMO_CID_BEHAVIOR, "Third", false));
+    node = nmo_engine_script_node(f.engine, second);
+    ASSERT_NOT_NULL(node);
+    ASSERT_EQ(second, node->id);
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_runtime_opt, block_lookup_after_index_allocation_failure);
+    REGISTER_TEST(engine_runtime_opt, script_node_after_created_module_rebuild);
     REGISTER_TEST(engine_runtime_opt, dynamic_objects_compaction_module_bsearch_and_rollback);
     REGISTER_TEST(engine_runtime_opt, mesh_local_box_cache_invalidation_and_rollback);
     REGISTER_TEST(engine_runtime_opt, collision_sync_dirty_tracking_moving_boxes_and_rollback);
