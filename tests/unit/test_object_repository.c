@@ -605,6 +605,80 @@ TEST(object_repository, borrowed_query_arrays_reflect_subsequent_queries_and_mut
     nmo_object_repository_destroy(repo);
 }
 
+TEST(object_repository, duplicate_name_and_file_id_bulk_remove_and_rename) {
+    nmo_allocator_t allocator = nmo_allocator_default();
+    nmo_object_repository_t *repo = nmo_object_repository_create(&allocator);
+    ASSERT_NOT_NULL(repo);
+
+    /* Add 5 groups x 16 objects sharing duplicate names and duplicate file_ids. */
+    for (uint32_t g = 0u; g < 5u; g++) {
+        char name[32];
+        snprintf(name, sizeof(name), "DupGroup_%u", g);
+        for (uint32_t k = 0u; k < 16u; k++) {
+            nmo_object_id_t id = (nmo_object_id_t)(100u + g * 100u + k);
+            nmo_object_t *obj = create_test_object(&allocator, id, name, 1000u + g);
+            ASSERT_NOT_NULL(obj);
+            obj->file_id = 500u + g;
+            ASSERT_EQ(NMO_OK, nmo_object_repository_add(repo, &obj));
+            ASSERT_NULL(obj);
+        }
+    }
+    ASSERT_EQ(80u, nmo_object_repository_get_count(repo));
+
+    /* For group 0: remove primary (last added), middle extra, oldest extra,
+     * then drain the entire group and verify lookup returns NULL at the end. */
+    nmo_object_t *cur = nmo_object_repository_find_by_name(repo, "DupGroup_0");
+    ASSERT_NOT_NULL(cur);
+    ASSERT_EQ(115u, cur->id);
+    cur = nmo_object_repository_find_by_file_id(repo, 500u);
+    ASSERT_NOT_NULL(cur);
+    ASSERT_EQ(115u, cur->id);
+
+    ASSERT_EQ(NMO_OK, nmo_object_repository_remove(repo, 115u)); /* primary */
+    ASSERT_EQ(NMO_OK, nmo_object_repository_remove(repo, 107u)); /* middle extra */
+    ASSERT_EQ(NMO_OK, nmo_object_repository_remove(repo, 100u)); /* oldest extra */
+    ASSERT_NOT_NULL(nmo_object_repository_find_by_name(repo, "DupGroup_0"));
+    ASSERT_NOT_NULL(nmo_object_repository_find_by_file_id(repo, 500u));
+
+    for (uint32_t k = 0u; k < 16u; k++) {
+        nmo_object_id_t id = 100u + k;
+        if (id == 100u || id == 107u || id == 115u) continue;
+        ASSERT_EQ(NMO_OK, nmo_object_repository_remove(repo, id));
+    }
+    ASSERT_NULL(nmo_object_repository_find_by_name(repo, "DupGroup_0"));
+    ASSERT_NULL(nmo_object_repository_find_by_file_id(repo, 500u));
+
+    /* Rename primary of group 1 into group 2, and a non-primary extra of group 1 to unique. */
+    ASSERT_EQ(NMO_OK, nmo_object_repository_rename(repo, 215u, "DupGroup_2"));
+    cur = nmo_object_repository_find_by_name(repo, "DupGroup_2");
+    ASSERT_NOT_NULL(cur);
+    ASSERT_EQ(215u, cur->id);
+    cur = nmo_object_repository_find_by_name(repo, "DupGroup_1");
+    ASSERT_NOT_NULL(cur);
+    ASSERT_NE(215u, cur->id);
+
+    ASSERT_EQ(NMO_OK, nmo_object_repository_rename(repo, 203u, "UniqueRenamed"));
+    cur = nmo_object_repository_find_by_name(repo, "UniqueRenamed");
+    ASSERT_NOT_NULL(cur);
+    ASSERT_EQ(203u, cur->id);
+
+    /* Clear while duplicate buckets still hold overflow arrays (ASan leak check). */
+    ASSERT_EQ(NMO_OK, nmo_object_repository_clear(repo));
+    ASSERT_EQ(0u, nmo_object_repository_get_count(repo));
+    ASSERT_NULL(nmo_object_repository_find_by_name(repo, "DupGroup_2"));
+    ASSERT_NULL(nmo_object_repository_find_by_file_id(repo, 502u));
+
+    /* Repopulate duplicates and destroy directly (ASan leak check on destroy). */
+    for (uint32_t k = 0u; k < 10u; k++) {
+        nmo_object_t *obj = create_test_object(&allocator, 900u + k, "LeftoverDup", 2000u);
+        ASSERT_NOT_NULL(obj);
+        obj->file_id = 777u;
+        ASSERT_EQ(NMO_OK, nmo_object_repository_add(repo, &obj));
+    }
+
+    nmo_object_repository_destroy(repo);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(object_repository, create_destroy);
     REGISTER_TEST(object_repository, auto_assign_ids);
@@ -625,4 +699,5 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(object_repository,
                   lookup_instance_generation_invalidated_on_remove_take_clear_and_same_id_reinsert);
     REGISTER_TEST(object_repository, borrowed_query_arrays_reflect_subsequent_queries_and_mutations);
+    REGISTER_TEST(object_repository, duplicate_name_and_file_id_bulk_remove_and_rename);
 TEST_MAIN_END()

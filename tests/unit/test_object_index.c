@@ -563,6 +563,63 @@ TEST(object_index, rebuild) {
     teardown_fixture(f);
 }
 
+TEST(object_index, high_cardinality_remove_readd_and_repo_find_by_class) {
+    test_fixture_t *f = setup_fixture();
+    ASSERT_NOT_NULL(f);
+
+    nmo_guid_t shared_guid = {0xCAFEBABEu, 0x12345678u};
+    for (uint32_t i = 1u; i <= 128u; i++) {
+        nmo_object_t *obj = create_test_object(f, i, 777u, "SharedHotName");
+        ASSERT_NOT_NULL(obj);
+        obj->type_guid = shared_guid;
+    }
+
+    ASSERT_EQ(NMO_OK, nmo_object_index_build(f->index, NMO_INDEX_BUILD_ALL));
+    nmo_object_repository_set_index(f->repo, f->index);
+
+    /* Query via repo find_by_class (delegates to attached class index into scratch_class),
+     * then remove half the objects while iterating the returned snapshot slice. */
+    size_t class_count = 0u;
+    nmo_object_t **objs = nmo_object_repository_find_by_class(f->repo, 777u, &class_count);
+    ASSERT_NOT_NULL(objs);
+    ASSERT_EQ(128u, class_count);
+
+    for (size_t i = 0u; i < class_count; i += 2u) {
+        ASSERT_EQ(NMO_OK, nmo_object_repository_remove(f->repo, objs[i]->id));
+    }
+    ASSERT_EQ(64u, nmo_object_index_count_by_class(f->index, 777u));
+
+    /* Rename remaining objects: only name index updates, class & GUID indexes stay intact. */
+    ASSERT_EQ(NMO_OK, nmo_object_repository_rename(f->repo, 2u, "RenamedOne"));
+    ASSERT_EQ(64u, nmo_object_index_count_by_class(f->index, 777u));
+    size_t guid_count = 0u;
+    ASSERT_NOT_NULL(nmo_object_index_get_by_guid_all(f->index, shared_guid, &guid_count));
+    ASSERT_EQ(64u, guid_count);
+    ASSERT_NOT_NULL(nmo_object_index_find_by_name(f->index, "RenamedOne", 777u));
+
+    /* Re-add 32 objects while pos_map is active, then remove everything. */
+    for (uint32_t i = 200u; i < 232u; i++) {
+        nmo_object_t *obj = create_test_object(f, i, 777u, "SharedHotName");
+        ASSERT_NOT_NULL(obj);
+        ASSERT_EQ(NMO_OK, nmo_object_repository_set_type_guid(f->repo, i, shared_guid));
+    }
+    ASSERT_EQ(96u, nmo_object_index_count_by_class(f->index, 777u));
+
+    objs = nmo_object_repository_find_by_class(f->repo, 777u, &class_count);
+    ASSERT_NOT_NULL(objs);
+    ASSERT_EQ(96u, class_count);
+    for (size_t i = 0u; i < class_count; i++) {
+        ASSERT_EQ(NMO_OK, nmo_object_repository_remove(f->repo, objs[i]->id));
+    }
+    ASSERT_EQ(0u, nmo_object_index_count_by_class(f->index, 777u));
+    ASSERT_NULL(nmo_object_repository_find_by_class(f->repo, 777u, &class_count));
+    ASSERT_EQ(0u, class_count);
+    ASSERT_NULL(nmo_object_index_find_by_name(f->index, "SharedHotName", 0));
+    ASSERT_NULL(nmo_object_index_find_by_guid(f->index, shared_guid));
+
+    teardown_fixture(f);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(object_index, create_destroy);
     REGISTER_TEST(object_index, class_index);
@@ -577,4 +634,5 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(object_index, active_flags);
     REGISTER_TEST(object_index, repository_add_rolls_back_partial_index_update);
     REGISTER_TEST(object_index, rebuild);
+    REGISTER_TEST(object_index, high_cardinality_remove_readd_and_repo_find_by_class);
 TEST_MAIN_END()

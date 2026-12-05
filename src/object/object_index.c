@@ -31,6 +31,7 @@ typedef struct object_array {
     size_t count;
     size_t capacity;
     char *name; /**< Key of a name index entry, owned by the entry; NULL in the other indexes */
+    nmo_hash_table_t *pos_map; /**< Lazy object ID -> slot index built on remove when count >= 32 */
 } object_array_t;
 
 /**
@@ -71,6 +72,9 @@ static void object_array_dispose(void *element, void *user_data) {
     if (alloc == NULL) {
         fallback = nmo_allocator_default();
         alloc = &fallback;
+    }
+    if (arr->pos_map != NULL) {
+        nmo_hash_table_destroy(arr->pos_map);
     }
     nmo_free(alloc, arr->objects);
     nmo_free(alloc, arr->name);
@@ -127,6 +131,7 @@ static object_array_t *object_array_create(size_t initial_capacity, nmo_allocato
 
     arr->count = 0;
     arr->name = NULL;
+    arr->pos_map = NULL;
     return arr;
 }
 
@@ -150,19 +155,83 @@ static int object_array_add(object_array_t *arr, nmo_object_t *obj, nmo_allocato
         arr->capacity = new_capacity;
     }
 
+    size_t slot = arr->count;
     arr->objects[arr->count++] = obj;
+    if (arr->pos_map != NULL) {
+        if (nmo_hash_table_insert(arr->pos_map, &obj->id, &slot) != NMO_OK) {
+            nmo_hash_table_destroy(arr->pos_map);
+            arr->pos_map = NULL;
+        }
+    }
     return NMO_OK;
+}
+
+static void object_array_build_pos_map(object_array_t *arr, nmo_allocator_t *alloc) {
+    if (arr == NULL || arr->pos_map != NULL || arr->count < 32u) {
+        return;
+    }
+    if (arr->count > SIZE_MAX / 2u) {
+        return;
+    }
+    nmo_hash_table_t *map = nmo_hash_table_create(
+        alloc,
+        sizeof(nmo_object_id_t),
+        sizeof(size_t),
+        arr->count * 2u,
+        nmo_hash_uint32,
+        NULL);
+    if (map == NULL) {
+        return;
+    }
+    for (size_t i = 0u; i < arr->count; i++) {
+        if (nmo_hash_table_insert(map, &arr->objects[i]->id, &i) != NMO_OK) {
+            nmo_hash_table_destroy(map);
+            return;
+        }
+    }
+    arr->pos_map = map;
 }
 
 /**
  * Remove object from array by ID
  */
-static int object_array_remove(object_array_t *arr, nmo_object_id_t id) {
-    for (size_t i = 0; i < arr->count; i++) {
+static int object_array_remove(object_array_t *arr, nmo_object_id_t id, nmo_allocator_t *alloc) {
+    if (arr == NULL || arr->count == 0u) {
+        return NMO_ERR_NOT_FOUND;
+    }
+
+    if (arr->pos_map == NULL && arr->count >= 32u) {
+        object_array_build_pos_map(arr, alloc);
+    }
+
+    if (arr->pos_map != NULL) {
+        size_t idx = 0u;
+        if (!nmo_hash_table_lookup(arr->pos_map, &id, &idx)) {
+            return NMO_ERR_NOT_FOUND;
+        }
+        if (idx < arr->count && arr->objects[idx]->id == id) {
+            (void)nmo_hash_table_remove(arr->pos_map, &id);
+            size_t last = arr->count - 1u;
+            if (idx != last) {
+                nmo_object_t *moved = arr->objects[last];
+                arr->objects[idx] = moved;
+                if (nmo_hash_table_insert(arr->pos_map, &moved->id, &idx) != NMO_OK) {
+                    nmo_hash_table_destroy(arr->pos_map);
+                    arr->pos_map = NULL;
+                }
+            }
+            arr->count = last;
+            return NMO_OK;
+        }
+        nmo_hash_table_destroy(arr->pos_map);
+        arr->pos_map = NULL;
+    }
+
+    for (size_t i = 0u; i < arr->count; i++) {
         if (arr->objects[i]->id == id) {
             /* Shift remaining elements */
-            memmove(&arr->objects[i], &arr->objects[i + 1],
-                    (arr->count - i - 1) * sizeof(nmo_object_t *));
+            memmove(&arr->objects[i], &arr->objects[i + 1u],
+                    (arr->count - i - 1u) * sizeof(nmo_object_t *));
             arr->count--;
             return NMO_OK;
         }
@@ -321,7 +390,7 @@ static void object_index_remove_object_from_tables(
         object_array_t *arr = NULL;
         if (nmo_hash_table_lookup(
                 index->class_index, &object->class_id, &arr)) {
-            (void)object_array_remove(arr, object->id);
+            (void)object_array_remove(arr, object->id, &index->allocator);
             if (arr != NULL && arr->count == 0) {
                 (void)nmo_hash_table_remove(index->class_index, &object->class_id);
             }
@@ -333,7 +402,7 @@ static void object_index_remove_object_from_tables(
         if (name != NULL && name[0] != '\0') {
             object_array_t *arr = NULL;
             if (nmo_hash_table_lookup(index->name_index, &name, &arr)) {
-                (void)object_array_remove(arr, object->id);
+                (void)object_array_remove(arr, object->id, &index->allocator);
                 if (arr != NULL && arr->count == 0) {
                     (void)nmo_hash_table_remove(index->name_index, &name);
                 }
@@ -346,7 +415,7 @@ static void object_index_remove_object_from_tables(
         object_array_t *arr = NULL;
         if (nmo_hash_table_lookup(
                 index->guid_index, &object->type_guid, &arr)) {
-            (void)object_array_remove(arr, object->id);
+            (void)object_array_remove(arr, object->id, &index->allocator);
             if (arr != NULL && arr->count == 0) {
                 (void)nmo_hash_table_remove(index->guid_index, &object->type_guid);
             }

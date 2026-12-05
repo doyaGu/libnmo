@@ -28,6 +28,13 @@ typedef struct repository_entry {
     uint64_t generation;
 } repository_entry_t;
 
+typedef struct repo_obj_bucket {
+    nmo_object_t *primary;
+    nmo_object_t **extras;
+    size_t extra_count;
+    size_t extra_capacity;
+} repo_obj_bucket_t;
+
 /**
  * Object repository structure
  */
@@ -42,10 +49,10 @@ typedef struct nmo_object_repository {
     uint64_t last_generation; /* survives clear and runtime ID reuse */
 
     /* Name hash table (for name lookup only) */
-    nmo_hash_table_t *name_table; /* const char* -> nmo_object_t* */
+    nmo_hash_table_t *name_table; /* const char* -> repo_obj_bucket_t */
 
     /* File ID hash table (for original CK_ID lookup) */
-    nmo_hash_table_t *file_id_table; /* nmo_object_id_t -> nmo_object_t* */
+    nmo_hash_table_t *file_id_table; /* nmo_object_id_t -> repo_obj_bucket_t */
 
     /* Lossless unresolved-reference tokens. */
     nmo_hash_table_t *unresolved_raw_to_token; /* raw file ID -> runtime token */
@@ -197,6 +204,169 @@ static int nmo_object_repository_notify_remove(
     return nmo_object_index_remove_object(repo->attached_index, id, flags);
 }
 
+static int repo_bucket_free_extra_cb(const void *key, void *value, void *user_data) {
+    (void)key;
+    nmo_object_repository_t *repo = (nmo_object_repository_t *)user_data;
+    repo_obj_bucket_t *bucket = (repo_obj_bucket_t *)value;
+    if (bucket != NULL && bucket->extras != NULL) {
+        nmo_free(&repo->allocator, bucket->extras);
+        bucket->extras = NULL;
+        bucket->extra_count = 0u;
+        bucket->extra_capacity = 0u;
+    }
+    return 1;
+}
+
+static void repo_bucket_table_free_extras(nmo_object_repository_t *repo,
+                                          nmo_hash_table_t *table) {
+    if (repo == NULL || table == NULL) {
+        return;
+    }
+    nmo_hash_table_iterate(table, repo_bucket_free_extra_cb, repo);
+}
+
+static nmo_status_t repo_bucket_link(nmo_object_repository_t *repo,
+                                     nmo_hash_table_t *table,
+                                     const void *key,
+                                     nmo_object_t *obj,
+                                     bool replace_key) {
+    repo_obj_bucket_t bucket;
+    memset(&bucket, 0, sizeof(bucket));
+    if (!nmo_hash_table_lookup(table, key, &bucket)) {
+        bucket.primary = obj;
+        return replace_key
+            ? nmo_hash_table_replace(table, key, &bucket)
+            : nmo_hash_table_insert(table, key, &bucket);
+    }
+
+    if (bucket.primary == obj) {
+        return NMO_OK;
+    }
+
+    nmo_object_t **old_extras = bucket.extras;
+    nmo_object_t **new_extras = NULL;
+    if (bucket.extra_count >= bucket.extra_capacity) {
+        size_t new_cap = bucket.extra_capacity > 0u ? bucket.extra_capacity * 2u : 4u;
+        if (new_cap <= bucket.extra_capacity ||
+            new_cap > SIZE_MAX / sizeof(nmo_object_t *)) {
+            return NMO_ERR_NOMEM;
+        }
+        new_extras = (nmo_object_t **)nmo_alloc(
+            &repo->allocator,
+            new_cap * sizeof(nmo_object_t *),
+            _Alignof(nmo_object_t *));
+        if (new_extras == NULL) {
+            return NMO_ERR_NOMEM;
+        }
+        if (old_extras != NULL && bucket.extra_count > 0u) {
+            memcpy(new_extras, old_extras, bucket.extra_count * sizeof(nmo_object_t *));
+        }
+        bucket.extras = new_extras;
+        bucket.extra_capacity = new_cap;
+    }
+
+    bucket.extras[bucket.extra_count++] = bucket.primary;
+    bucket.primary = obj;
+
+    nmo_status_t st = replace_key
+        ? nmo_hash_table_replace(table, key, &bucket)
+        : nmo_hash_table_insert(table, key, &bucket);
+    if (st != NMO_OK) {
+        if (new_extras != NULL) {
+            nmo_free(&repo->allocator, new_extras);
+        }
+        return st;
+    }
+
+    if (new_extras != NULL && old_extras != NULL) {
+        nmo_free(&repo->allocator, old_extras);
+    }
+    return NMO_OK;
+}
+
+static void repo_bucket_unlink(nmo_object_repository_t *repo,
+                               nmo_hash_table_t *table,
+                               const void *key,
+                               nmo_object_t *obj,
+                               bool is_name_key) {
+    repo_obj_bucket_t bucket;
+    if (!nmo_hash_table_lookup(table, key, &bucket)) {
+        return;
+    }
+
+    if (bucket.primary == obj) {
+        nmo_object_t *replacement = NULL;
+        while (bucket.extra_count > 0u) {
+            nmo_object_t *cand = bucket.extras[--bucket.extra_count];
+            if (cand != NULL && cand != obj) {
+                replacement = cand;
+                break;
+            }
+        }
+        if (replacement == NULL) {
+            if (bucket.extras != NULL) {
+                nmo_free(&repo->allocator, bucket.extras);
+            }
+            (void)nmo_hash_table_remove(table, key);
+            return;
+        }
+
+        nmo_object_t **extras_to_free = NULL;
+        if (bucket.extra_count == 0u && bucket.extras != NULL) {
+            extras_to_free = bucket.extras;
+            bucket.extras = NULL;
+            bucket.extra_capacity = 0u;
+        }
+        bucket.primary = replacement;
+
+        const void *new_key = is_name_key
+            ? (const void *)&replacement->name
+            : (const void *)&replacement->file_id;
+        nmo_status_t st = is_name_key
+            ? nmo_hash_table_replace(table, new_key, &bucket)
+            : nmo_hash_table_insert(table, new_key, &bucket);
+        if (st == NMO_OK) {
+            if (extras_to_free != NULL) {
+                nmo_free(&repo->allocator, extras_to_free);
+            }
+        } else {
+            if (extras_to_free != NULL) {
+                nmo_free(&repo->allocator, extras_to_free);
+            } else if (bucket.extras != NULL) {
+                nmo_free(&repo->allocator, bucket.extras);
+            }
+            (void)nmo_hash_table_remove(table, key);
+        }
+        return;
+    }
+
+    for (size_t i = 0u; i < bucket.extra_count; i++) {
+        if (bucket.extras[i] == obj) {
+            size_t last = bucket.extra_count - 1u;
+            bucket.extras[i] = bucket.extras[last];
+            bucket.extras[last] = NULL;
+            bucket.extra_count = last;
+
+            nmo_object_t **extras_to_free = NULL;
+            if (bucket.extra_count == 0u && bucket.extras != NULL) {
+                extras_to_free = bucket.extras;
+                bucket.extras = NULL;
+                bucket.extra_capacity = 0u;
+            }
+            const void *primary_key = is_name_key
+                ? (const void *)&bucket.primary->name
+                : (const void *)&bucket.primary->file_id;
+            nmo_status_t st = is_name_key
+                ? nmo_hash_table_replace(table, primary_key, &bucket)
+                : nmo_hash_table_insert(table, primary_key, &bucket);
+            if (st == NMO_OK && extras_to_free != NULL) {
+                nmo_free(&repo->allocator, extras_to_free);
+            }
+            return;
+        }
+    }
+}
+
 static nmo_status_t nmo_object_repository_link_name(
     nmo_object_repository_t *repo,
     nmo_object_t *obj
@@ -206,9 +376,9 @@ static nmo_status_t nmo_object_repository_link_name(
     }
 
     /* A name finds the newest object that has it, and the entry points to
-     * that object's own copy of the name. A failure (only to grow, for a name
-     * not there yet) leaves the table as it was. */
-    return nmo_hash_table_replace(repo->name_table, &obj->name, &obj);
+     * that object's own copy of the name. Duplicates are kept in the bucket's
+     * overflow list so unlinking promotes a survivor in O(1) without scanning. */
+    return repo_bucket_link(repo, repo->name_table, &obj->name, obj, true);
 }
 
 static void nmo_object_repository_unlink_name(
@@ -219,31 +389,18 @@ static void nmo_object_repository_unlink_name(
         return;
     }
 
-    nmo_object_t *mapped = NULL;
-    if (!nmo_hash_table_lookup(repo->name_table, &obj->name, &mapped) ||
-        mapped != obj) {
-        return;
+    repo_bucket_unlink(repo, repo->name_table, &obj->name, obj, true);
+}
+
+static nmo_status_t nmo_object_repository_link_file_id(
+    nmo_object_repository_t *repo,
+    nmo_object_t *obj
+) {
+    if (repo == NULL || obj == NULL || obj->file_id == 0) {
+        return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    nmo_object_t *replacement = NULL;
-    size_t total_count = nmo_indexed_map_get_count(repo->id_map);
-    for (size_t i = 0; i < total_count; i++) {
-        nmo_object_t *candidate = nmo_object_repository_get_by_index(repo, i);
-        if (candidate != NULL &&
-            candidate != obj &&
-            candidate->name != NULL &&
-            strcmp(candidate->name, obj->name) == 0) {
-            replacement = candidate;
-            break;
-        }
-    }
-
-    if (nmo_hash_table_remove(repo->name_table, &obj->name) != NMO_OK) {
-        return;
-    }
-    if (replacement != NULL) {
-        (void)nmo_object_repository_link_name(repo, replacement);
-    }
+    return repo_bucket_link(repo, repo->file_id_table, &obj->file_id, obj, false);
 }
 
 /**
@@ -290,7 +447,7 @@ nmo_object_repository_t *nmo_object_repository_create(const nmo_allocator_t *all
     repo->name_table = nmo_hash_table_create(
         &repo->allocator,
         sizeof(const char *),
-        sizeof(nmo_object_t *),
+        sizeof(repo_obj_bucket_t),
         INITIAL_CAPACITY,
         nmo_hash_string,
         nmo_compare_string
@@ -302,7 +459,7 @@ nmo_object_repository_t *nmo_object_repository_create(const nmo_allocator_t *all
     repo->file_id_table = nmo_hash_table_create(
         &repo->allocator,
         sizeof(nmo_object_id_t),
-        sizeof(nmo_object_t *),
+        sizeof(repo_obj_bucket_t),
         INITIAL_CAPACITY,
         nmo_hash_uint32,
         NULL
@@ -345,30 +502,7 @@ static void nmo_object_repository_unlink_file_id(
         return;
     }
 
-    nmo_object_t *mapped = NULL;
-    if (!nmo_hash_table_lookup(
-            repo->file_id_table, &obj->file_id, &mapped) ||
-        mapped != obj) {
-        return;
-    }
-
-    nmo_object_t *replacement = NULL;
-    size_t total_count = nmo_indexed_map_get_count(repo->id_map);
-    for (size_t i = 0; i < total_count; ++i) {
-        nmo_object_t *candidate = nmo_object_repository_get_by_index(repo, i);
-        if (candidate != NULL &&
-            candidate != obj && candidate->file_id == obj->file_id) {
-            replacement = candidate;
-            break;
-        }
-    }
-
-    if (replacement != NULL) {
-        (void)nmo_hash_table_insert(
-            repo->file_id_table, &replacement->file_id, &replacement);
-    } else {
-        (void)nmo_hash_table_remove(repo->file_id_table, &obj->file_id);
-    }
+    repo_bucket_unlink(repo, repo->file_id_table, &obj->file_id, obj, false);
 }
 
 /**
@@ -376,6 +510,8 @@ static void nmo_object_repository_unlink_file_id(
  */
 void nmo_object_repository_destroy(nmo_object_repository_t *repo) {
     if (repo != NULL) {
+        repo_bucket_table_free_extras(repo, repo->name_table);
+        repo_bucket_table_free_extras(repo, repo->file_id_table);
         nmo_indexed_map_destroy(repo->id_map);
         nmo_arena_destroy(repo->id_arena);
         nmo_hash_table_destroy(repo->name_table);
@@ -593,8 +729,8 @@ nmo_status_t nmo_object_repository_add(nmo_object_repository_t *repo, nmo_object
 
     /* Add to file ID table if object has a file ID */
     if (obj->file_id != 0) {
-        nmo_status_t file_id_result = nmo_hash_table_insert(
-            repo->file_id_table, &obj->file_id, &obj);
+        nmo_status_t file_id_result =
+            nmo_object_repository_link_file_id(repo, obj);
         if (file_id_result != NMO_OK) {
             nmo_object_repository_unlink_name(repo, obj);
             nmo_status_t rollback_result =
@@ -656,9 +792,9 @@ nmo_object_t *nmo_object_repository_find_by_name(const nmo_object_repository_t *
         return NULL;
     }
 
-    nmo_object_t *obj = NULL;
-    if (nmo_hash_table_lookup(repo->name_table, &name, &obj)) {
-        return obj;
+    repo_obj_bucket_t bucket;
+    if (nmo_hash_table_lookup(repo->name_table, &name, &bucket)) {
+        return bucket.primary;
     }
 
     return NULL;
@@ -673,9 +809,9 @@ nmo_object_t *nmo_object_repository_find_by_file_id(const nmo_object_repository_
         return NULL;
     }
 
-    nmo_object_t *obj = NULL;
-    if (nmo_hash_table_lookup(repo->file_id_table, &file_id, &obj)) {
-        return obj;
+    repo_obj_bucket_t bucket;
+    if (nmo_hash_table_lookup(repo->file_id_table, &file_id, &bucket)) {
+        return bucket.primary;
     }
 
     return NULL;
@@ -762,12 +898,17 @@ nmo_status_t nmo_object_repository_rename(nmo_object_repository_t *repo,
         memcpy(new_copy, new_name, name_len + 1u);
     }
 
-    int index_result = nmo_object_repository_notify_remove(repo, id);
-    if (index_result != NMO_OK) {
-        if (new_copy != NULL) {
-            nmo_free(&obj->allocator, new_copy);
+    uint32_t name_index_flags =
+        nmo_object_repository_get_active_index_flags(repo) & NMO_INDEX_BUILD_NAME;
+    if (name_index_flags != 0u) {
+        int index_result = nmo_object_index_remove_object(
+            repo->attached_index, id, name_index_flags);
+        if (index_result != NMO_OK) {
+            if (new_copy != NULL) {
+                nmo_free(&obj->allocator, new_copy);
+            }
+            return index_result;
         }
-        return index_result;
     }
 
     const char *old_name = obj->name;
@@ -789,25 +930,32 @@ nmo_status_t nmo_object_repository_rename(nmo_object_repository_t *repo,
             if (old_name != NULL && old_name[0] != '\0') {
                 (void)nmo_object_repository_link_name(repo, obj);
             }
-            (void)nmo_object_repository_notify_add(repo, obj);
+            if (name_index_flags != 0u) {
+                (void)nmo_object_index_add_object(
+                    repo->attached_index, obj, name_index_flags);
+            }
             return ins;
         }
     }
 
-    int add_result = nmo_object_repository_notify_add(repo, obj);
-    if (add_result != NMO_OK) {
-        if (new_copy != NULL && new_copy[0] != '\0') {
-            nmo_object_repository_unlink_name(repo, obj);
+    if (name_index_flags != 0u) {
+        int add_result = nmo_object_index_add_object(
+            repo->attached_index, obj, name_index_flags);
+        if (add_result != NMO_OK) {
+            if (new_copy != NULL && new_copy[0] != '\0') {
+                nmo_object_repository_unlink_name(repo, obj);
+            }
+            obj->name = old_name;
+            if (new_copy != NULL) {
+                nmo_free(&obj->allocator, new_copy);
+            }
+            if (old_name != NULL && old_name[0] != '\0') {
+                (void)nmo_object_repository_link_name(repo, obj);
+            }
+            (void)nmo_object_index_add_object(
+                repo->attached_index, obj, name_index_flags);
+            return add_result;
         }
-        obj->name = old_name;
-        if (new_copy != NULL) {
-            nmo_free(&obj->allocator, new_copy);
-        }
-        if (old_name != NULL && old_name[0] != '\0') {
-            (void)nmo_object_repository_link_name(repo, obj);
-        }
-        (void)nmo_object_repository_notify_add(repo, obj);
-        return add_result;
     }
 
     if (old_name != NULL) {
@@ -982,6 +1130,8 @@ nmo_status_t nmo_object_repository_clear(nmo_object_repository_t *repo) {
         }
     }
 
+    repo_bucket_table_free_extras(repo, repo->name_table);
+    repo_bucket_table_free_extras(repo, repo->file_id_table);
     nmo_indexed_map_clear(repo->id_map);
     nmo_hash_table_clear(repo->name_table);
     nmo_hash_table_clear(repo->file_id_table);
@@ -1010,6 +1160,29 @@ nmo_object_t **nmo_object_repository_find_by_class(nmo_object_repository_t *repo
     if (total_count == 0) {
         *out_count = 0;
         return NULL;
+    }
+
+    if (repo->attached_index != NULL &&
+        (nmo_object_index_get_active_flags(repo->attached_index) & NMO_INDEX_BUILD_CLASS) != 0u) {
+        size_t indexed_count = 0u;
+        nmo_object_t **indexed = nmo_object_index_get_by_class(
+            repo->attached_index, class_id, &indexed_count);
+        if (indexed == NULL || indexed_count == 0u) {
+            *out_count = 0;
+            return NULL;
+        }
+        if (nmo_object_repository_scratch_reserve(
+                repo,
+                &repo->scratch_class,
+                &repo->scratch_class_capacity,
+                indexed_count
+            ) != NMO_OK) {
+            *out_count = 0;
+            return NULL;
+        }
+        memcpy(repo->scratch_class, indexed, indexed_count * sizeof(nmo_object_t *));
+        *out_count = indexed_count;
+        return repo->scratch_class;
     }
 
     // First pass: count matching objects
