@@ -152,9 +152,62 @@ TEST(chunk_serialize, parse_rejects_overflowing_sequence_count) {
     nmo_arena_destroy(arena);
 }
 
+TEST(chunk_serialize, buffer_writes_zero_trailing_padding_and_grow_geometrically) {
+    nmo_arena_t *arena = nmo_arena_create(NULL, 65536);
+    ASSERT_NOT_NULL(arena);
+    nmo_chunk_t *chunk = nmo_chunk_create(arena);
+    ASSERT_NOT_NULL(chunk);
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_write(chunk));
+
+    /* Pre-dirty the chunk data buffer to verify trailing padding bytes are zeroed. */
+    ASSERT_EQ(NMO_OK, nmo_chunk_array_reserve(&chunk->data, arena, sizeof(uint32_t), 128u));
+    memset(chunk->data.data, 0xCC, 128u * sizeof(uint32_t));
+
+    const size_t lengths[] = { 1u, 2u, 3u, 4u, 5u, 17u };
+    uint8_t src[32];
+    for (size_t i = 0; i < sizeof(src); ++i) src[i] = (uint8_t)(0x41u + i);
+
+    for (size_t k = 0; k < sizeof(lengths) / sizeof(lengths[0]); ++k) {
+        const size_t len = lengths[k];
+        const size_t before_dwords = chunk->data.count;
+        ASSERT_EQ(NMO_OK, nmo_chunk_write_buffer(chunk, src, len));
+        const size_t payload_dwords = (len + 3u) / 4u;
+        ASSERT_EQ(before_dwords + 1u + payload_dwords, chunk->data.count);
+        const uint8_t *raw = (const uint8_t *)((const uint32_t *)chunk->data.data + before_dwords + 1u);
+        ASSERT_MEM_EQ(src, raw, len);
+        for (size_t pad = len; pad < payload_dwords * 4u; ++pad) {
+            ASSERT_EQ(0u, raw[pad]);
+        }
+    }
+
+    /* Also exercise nmo_chunk_write_buffer_no_size + geometric growth past 4096 dwords. */
+    for (size_t k = 0; k < sizeof(lengths) / sizeof(lengths[0]); ++k) {
+        const size_t len = lengths[k];
+        const size_t before_dwords = chunk->data.count;
+        ASSERT_EQ(NMO_OK, nmo_chunk_write_buffer_no_size(chunk, src, len));
+        const size_t payload_dwords = (len + 3u) / 4u;
+        const uint8_t *raw = (const uint8_t *)((const uint32_t *)chunk->data.data + before_dwords);
+        ASSERT_MEM_EQ(src, raw, len);
+        for (size_t pad = len; pad < payload_dwords * 4u; ++pad) {
+            ASSERT_EQ(0u, raw[pad]);
+        }
+    }
+    for (uint32_t i = 0; i < 5000u; ++i) {
+        ASSERT_EQ(NMO_OK, nmo_chunk_write_dword(chunk, 0xA0000000u + i));
+    }
+    nmo_chunk_close(chunk);
+    const uint32_t *dwords = (const uint32_t *)chunk->data.data;
+    const size_t tail_start = chunk->data.count - 5000u;
+    ASSERT_EQ(0xA0000000u, dwords[tail_start]);
+    ASSERT_EQ(0xA0000000u + 4999u, dwords[tail_start + 4999u]);
+
+    nmo_arena_destroy(arena);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(chunk_serialize, serialize_and_deserialize);
     REGISTER_TEST(chunk_serialize, empty_chunk);
     REGISTER_TEST(chunk_serialize, parse_failure_preserves_chunk_state);
     REGISTER_TEST(chunk_serialize, parse_rejects_overflowing_sequence_count);
+    REGISTER_TEST(chunk_serialize, buffer_writes_zero_trailing_padding_and_grow_geometrically);
 TEST_MAIN_END()

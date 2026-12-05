@@ -462,6 +462,188 @@ nmo_status_t nmo_chunk_measure_version1(const nmo_chunk_t *chunk, size_t *out_si
  *   ...    |      | [if CHN] chunk_count + chunk_count entries
  *   ...    |      | [if MAN] manager_count + manager_count entries
  */
+static nmo_status_t chunk_write_version1_bytes(const nmo_chunk_t *chunk,
+                                               uint32_t option_flags,
+                                               uint8_t *dst) {
+    size_t pos = 0; /* Position in bytes */
+    uint32_t chunk_version = chunk->chunk_version;
+    const size_t data_count = chunk->data.count;
+    const size_t id_count = (option_flags & NMO_CHUNK_OPTION_IDS) ? chunk->ids.count : 0;
+    const size_t chunk_ref_count = chunk->chunk_refs.count;
+    const size_t manager_count = chunk->managers.count;
+    const uint32_t *data_u32 = NMO_ARENA_ARRAY_DATA(uint32_t, &chunk->data);
+    const uint32_t *ids_u32 = NMO_ARENA_ARRAY_DATA(uint32_t, &chunk->ids);
+    const uint32_t *refs_u32 = NMO_ARENA_ARRAY_DATA(uint32_t, &chunk->chunk_refs);
+    const uint32_t *mgrs_u32 = NMO_ARENA_ARRAY_DATA(uint32_t, &chunk->managers);
+
+    if (chunk_version < NMO_CHUNK_VERSION1) {
+        chunk_version = NMO_CHUNK_VERSION1;
+    } else if (chunk_version > NMO_CHUNK_VERSION4) {
+        chunk_version = NMO_CHUNK_VERSION4;
+    }
+
+    if (chunk_version < NMO_CHUNK_VERSION2) {
+        uint32_t version_info = (chunk->data_version & 0xFFFFu) |
+                                ((chunk_version & 0xFFFFu) << 16);
+        nmo_write_u32_le(dst + pos, version_info); pos += 4;
+        nmo_write_u32_le(dst + pos, chunk->class_id); pos += 4;
+        nmo_write_u32_le(dst + pos, (uint32_t) data_count); pos += 4;
+        nmo_write_u32_le(dst + pos, 0u); pos += 4;
+        nmo_write_u32_le(dst + pos, (uint32_t) id_count); pos += 4;
+        nmo_write_u32_le(dst + pos, (uint32_t) chunk_ref_count); pos += 4;
+
+        if (data_count > 0) {
+            if (!data_u32) {
+                NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR, "Chunk has data_size but no data");
+            }
+            memcpy(dst + pos, data_u32, data_count * sizeof(uint32_t));
+            pos += data_count * sizeof(uint32_t);
+        }
+
+        if (id_count > 0) {
+            if (!ids_u32) {
+                NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR, "Chunk has ID count but no ID list");
+            }
+            memcpy(dst + pos, ids_u32, id_count * sizeof(uint32_t));
+            pos += id_count * sizeof(uint32_t);
+        }
+
+        if (chunk_ref_count > 0) {
+            if (!refs_u32) {
+                NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR, "Chunk has chunk references but no data");
+            }
+            memcpy(dst + pos, refs_u32, chunk_ref_count * sizeof(uint32_t));
+            pos += chunk_ref_count * sizeof(uint32_t);
+        }
+    } else if (chunk_version == NMO_CHUNK_VERSION2) {
+        uint32_t version_info = (chunk->data_version & 0xFFFFu) |
+                                ((chunk_version & 0xFFFFu) << 16);
+        nmo_write_u32_le(dst + pos, version_info); pos += 4;
+        nmo_write_u32_le(dst + pos, (uint32_t) chunk->class_id); pos += 4;
+        nmo_write_u32_le(dst + pos, (uint32_t) data_count); pos += 4;
+        nmo_write_u32_le(dst + pos, 0u); pos += 4;
+        nmo_write_u32_le(dst + pos, (uint32_t) id_count); pos += 4;
+        nmo_write_u32_le(dst + pos, (uint32_t) chunk_ref_count); pos += 4;
+        nmo_write_u32_le(dst + pos, (uint32_t) manager_count); pos += 4;
+
+        if (data_count > 0) {
+            if (!data_u32) {
+                NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR, "Chunk has data_size but no data");
+            }
+            memcpy(dst + pos, data_u32, data_count * sizeof(uint32_t));
+            pos += data_count * sizeof(uint32_t);
+        }
+
+        if (id_count > 0) {
+            if (!ids_u32) {
+                NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR, "Chunk has ID count but no ID list");
+            }
+            memcpy(dst + pos, ids_u32, id_count * sizeof(uint32_t));
+            pos += id_count * sizeof(uint32_t);
+        }
+
+        if (chunk_ref_count > 0) {
+            if (!refs_u32) {
+                NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR, "Chunk has chunk references but no data");
+            }
+            memcpy(dst + pos, refs_u32, chunk_ref_count * sizeof(uint32_t));
+            pos += chunk_ref_count * sizeof(uint32_t);
+        }
+
+        if (manager_count > 0) {
+            if (!mgrs_u32) {
+                NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR, "Chunk has manager count but no manager data");
+            }
+            memcpy(dst + pos, mgrs_u32, manager_count * sizeof(uint32_t));
+            pos += manager_count * sizeof(uint32_t);
+        }
+    } else {
+        uint8_t chunk_options = (uint8_t) (option_flags & 0xFFu);
+        uint8_t data_version = (uint8_t) (chunk->data_version & 0xFFu);
+        uint8_t class_id_byte = (chunk->chunk_class_id != 0) ?
+                                chunk->chunk_class_id :
+                                (uint8_t) (chunk->class_id & 0xFFu);
+
+        uint16_t data_packed = (uint16_t) (data_version | (class_id_byte << 8));
+        uint16_t chunk_packed = (uint16_t) ((chunk_version & 0xFFu) | (chunk_options << 8));
+        uint32_t version_info = (uint32_t) data_packed | ((uint32_t) chunk_packed << 16);
+        nmo_write_u32_le(dst + pos, version_info); pos += 4;
+        nmo_write_u32_le(dst + pos, (uint32_t) data_count); pos += 4;
+
+        if (data_count > 0) {
+            if (!data_u32) {
+                NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR, "Chunk has data_size but no data");
+            }
+            memcpy(dst + pos, data_u32, data_count * sizeof(uint32_t));
+            pos += data_count * sizeof(uint32_t);
+        }
+
+        if (option_flags & NMO_CHUNK_OPTION_IDS) {
+            nmo_write_u32_le(dst + pos, (uint32_t) id_count); pos += 4;
+            if (id_count > 0) {
+                if (!ids_u32) {
+                    NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR, "Chunk has ID count but no ID list");
+                }
+                memcpy(dst + pos, ids_u32, id_count * sizeof(uint32_t));
+                pos += id_count * sizeof(uint32_t);
+            }
+        }
+
+        if (option_flags & NMO_CHUNK_OPTION_CHN) {
+            nmo_write_u32_le(dst + pos, (uint32_t) chunk_ref_count); pos += 4;
+            if (chunk_ref_count > 0) {
+                if (!refs_u32) {
+                    NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR, "Chunk has chunk references but no data");
+                }
+                memcpy(dst + pos, refs_u32, chunk_ref_count * sizeof(uint32_t));
+                pos += chunk_ref_count * sizeof(uint32_t);
+            }
+        }
+
+        if (option_flags & NMO_CHUNK_OPTION_MAN) {
+            nmo_write_u32_le(dst + pos, (uint32_t) manager_count); pos += 4;
+            if (manager_count > 0) {
+                if (!mgrs_u32) {
+                    NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR, "Chunk has manager count but no manager data");
+                }
+                memcpy(dst + pos, mgrs_u32, manager_count * sizeof(uint32_t));
+                pos += manager_count * sizeof(uint32_t);
+            }
+        }
+    }
+
+    NMO_RETURN_OK();
+}
+
+nmo_status_t nmo_chunk_write_version1_into(const nmo_chunk_t *chunk,
+                                           uint8_t *dst,
+                                           size_t dst_size,
+                                           size_t *out_written) {
+    if (out_written != NULL) {
+        *out_written = 0;
+    }
+    if (!chunk || (!dst && dst_size > 0)) {
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
+                         "Invalid arguments to chunk_write_version1_into");
+    }
+
+    const uint32_t option_flags = nmo_chunk_compute_option_flags(chunk);
+    NMO_RETURN_IF_ERROR(chunk_validate_serializable(chunk, option_flags));
+
+    size_t total_size = 0;
+    NMO_RETURN_IF_ERROR(chunk_calc_size_version1(chunk, &total_size));
+    if (total_size > dst_size) {
+        NMO_RETURN_ERROR(NMO_ERR_BUFFER_OVERRUN, NMO_SEVERITY_ERROR,
+                         "Output buffer too small for VERSION1 chunk");
+    }
+
+    NMO_RETURN_IF_ERROR(chunk_write_version1_bytes(chunk, option_flags, dst));
+    if (out_written != NULL) {
+        *out_written = total_size;
+    }
+    NMO_RETURN_OK();
+}
+
 nmo_status_t nmo_chunk_serialize_version1(const nmo_chunk_t *chunk,
                                           void **out_data,
                                           size_t *out_size,
@@ -489,161 +671,13 @@ nmo_status_t nmo_chunk_serialize_version1(const nmo_chunk_t *chunk,
     NMO_RETURN_IF_ERROR(result);
 
     /* Allocate output buffer */
-    uint32_t *buffer = (uint32_t *) nmo_arena_alloc(arena, total_size, sizeof(uint32_t));
+    uint8_t *buffer = (uint8_t *) nmo_arena_alloc(arena, total_size, sizeof(uint32_t));
     if (!buffer) {
         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR, "Failed to allocate output buffer");
     }
 
-    size_t pos = 0; /* Position in DWORDs */
-    uint32_t chunk_version = chunk->chunk_version;
-    const size_t data_count = chunk->data.count;
-    const uint32_t option_flags = nmo_chunk_compute_option_flags(chunk);
-    const size_t id_count = (option_flags & NMO_CHUNK_OPTION_IDS) ? chunk->ids.count : 0;
-    const size_t chunk_ref_count = chunk->chunk_refs.count;
-    const size_t manager_count = chunk->managers.count;
-    const uint32_t *data_u32 = NMO_ARENA_ARRAY_DATA(uint32_t, &chunk->data);
-    const uint32_t *ids_u32 = NMO_ARENA_ARRAY_DATA(uint32_t, &chunk->ids);
-    const uint32_t *refs_u32 = NMO_ARENA_ARRAY_DATA(uint32_t, &chunk->chunk_refs);
-    const uint32_t *mgrs_u32 = NMO_ARENA_ARRAY_DATA(uint32_t, &chunk->managers);
-
-    if (chunk_version < NMO_CHUNK_VERSION1) {
-        chunk_version = NMO_CHUNK_VERSION1;
-    } else if (chunk_version > NMO_CHUNK_VERSION4) {
-        chunk_version = NMO_CHUNK_VERSION4;
-    }
-
-    if (chunk_version < NMO_CHUNK_VERSION2) {
-        /* VERSION1 layout (24-byte header) */
-        uint32_t version_info = (chunk->data_version & 0xFFFFu) |
-                                ((chunk_version & 0xFFFFu) << 16);
-        buffer[pos++] = version_info;
-        buffer[pos++] = chunk->class_id;
-        buffer[pos++] = (uint32_t) data_count;
-        buffer[pos++] = 0u; /* Reserved */
-        buffer[pos++] = (uint32_t) id_count;
-        buffer[pos++] = (uint32_t) chunk_ref_count;
-
-        if (data_count > 0) {
-            if (!data_u32) {
-                NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR, "Chunk has data_size but no data");
-            }
-            memcpy(&buffer[pos], data_u32, data_count * sizeof(uint32_t));
-            pos += data_count;
-        }
-
-        if (id_count > 0) {
-            if (!ids_u32) {
-                NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR, "Chunk has ID count but no ID list");
-            }
-            memcpy(&buffer[pos], ids_u32, id_count * sizeof(uint32_t));
-            pos += id_count;
-        }
-
-        if (chunk_ref_count > 0) {
-            if (!refs_u32) {
-                NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR, "Chunk has chunk references but no data");
-            }
-            memcpy(&buffer[pos], refs_u32, chunk_ref_count * sizeof(uint32_t));
-            pos += chunk_ref_count;
-        }
-    } else if (chunk_version == NMO_CHUNK_VERSION2) {
-        /* VERSION2 layout adds manager count */
-        uint32_t version_info = (chunk->data_version & 0xFFFFu) |
-                                ((chunk_version & 0xFFFFu) << 16);
-        buffer[pos++] = version_info;
-        buffer[pos++] = (uint32_t) chunk->class_id;
-        buffer[pos++] = (uint32_t) data_count;
-        buffer[pos++] = 0u;
-        buffer[pos++] = (uint32_t) id_count;
-        buffer[pos++] = (uint32_t) chunk_ref_count;
-        buffer[pos++] = (uint32_t) manager_count;
-
-        if (data_count > 0) {
-            if (!data_u32) {
-                NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR, "Chunk has data_size but no data");
-            }
-            memcpy(&buffer[pos], data_u32, data_count * sizeof(uint32_t));
-            pos += data_count;
-        }
-
-        if (id_count > 0) {
-            if (!ids_u32) {
-                NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR, "Chunk has ID count but no ID list");
-            }
-            memcpy(&buffer[pos], ids_u32, id_count * sizeof(uint32_t));
-            pos += id_count;
-        }
-
-        if (chunk_ref_count > 0) {
-            if (!refs_u32) {
-                NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR, "Chunk has chunk references but no data");
-            }
-            memcpy(&buffer[pos], refs_u32, chunk_ref_count * sizeof(uint32_t));
-            pos += chunk_ref_count;
-        }
-
-        if (manager_count > 0) {
-            if (!mgrs_u32) {
-                NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR, "Chunk has manager count but no manager data");
-            }
-            memcpy(&buffer[pos], mgrs_u32, manager_count * sizeof(uint32_t));
-            pos += manager_count;
-        }
-    } else {
-        /* VERSION3/VERSION4 compact layout */
-        uint8_t chunk_options = (uint8_t) (option_flags & 0xFFu);
-        uint8_t data_version = (uint8_t) (chunk->data_version & 0xFFu);
-        uint8_t class_id_byte = (chunk->chunk_class_id != 0) ?
-                                chunk->chunk_class_id :
-                                (uint8_t) (chunk->class_id & 0xFFu);
-
-        uint16_t data_packed = (uint16_t) (data_version | (class_id_byte << 8));
-        uint16_t chunk_packed = (uint16_t) ((chunk_version & 0xFFu) | (chunk_options << 8));
-        uint32_t version_info = (uint32_t) data_packed | ((uint32_t) chunk_packed << 16);
-        buffer[pos++] = version_info;
-        buffer[pos++] = (uint32_t) data_count;
-
-        if (data_count > 0) {
-            if (!data_u32) {
-                NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR, "Chunk has data_size but no data");
-            }
-            memcpy(&buffer[pos], data_u32, data_count * sizeof(uint32_t));
-            pos += data_count;
-        }
-
-        if (option_flags & NMO_CHUNK_OPTION_IDS) {
-            buffer[pos++] = (uint32_t) id_count;
-            if (id_count > 0) {
-                if (!ids_u32) {
-                    NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR, "Chunk has ID count but no ID list");
-                }
-                memcpy(&buffer[pos], ids_u32, id_count * sizeof(uint32_t));
-                pos += id_count;
-            }
-        }
-
-        if (option_flags & NMO_CHUNK_OPTION_CHN) {
-            buffer[pos++] = (uint32_t) chunk_ref_count;
-            if (chunk_ref_count > 0) {
-                if (!refs_u32) {
-                    NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR, "Chunk has chunk references but no data");
-                }
-                memcpy(&buffer[pos], refs_u32, chunk_ref_count * sizeof(uint32_t));
-                pos += chunk_ref_count;
-            }
-        }
-
-        if (option_flags & NMO_CHUNK_OPTION_MAN) {
-            buffer[pos++] = (uint32_t) manager_count;
-            if (manager_count > 0) {
-                if (!mgrs_u32) {
-                    NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR, "Chunk has manager count but no manager data");
-                }
-                memcpy(&buffer[pos], mgrs_u32, manager_count * sizeof(uint32_t));
-                pos += manager_count;
-            }
-        }
-    }
+    result = chunk_write_version1_bytes(chunk, serialized_options, buffer);
+    NMO_RETURN_IF_ERROR(result);
 
     *out_data = buffer;
     *out_size = total_size;

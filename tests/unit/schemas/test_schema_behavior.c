@@ -44,7 +44,7 @@ TEST(chunk_id_remap, behavior_unresolved_ref_round_trips_raw_id) {
 
     fail_after_allocator_state_t copy_allocator_state = {
         .allocation_count = 0,
-        .allowed_allocations = 2,
+        .allowed_allocations = 1,
     };
     nmo_allocator_t copy_allocator = nmo_allocator_custom(
         fail_after_alloc, fail_after_free, &copy_allocator_state);

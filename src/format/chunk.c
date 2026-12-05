@@ -193,32 +193,37 @@ static nmo_chunk_t *chunk_clone_recursive(const nmo_chunk_t *src,
     clone->unpack_size = src->unpack_size;
 
     if (src->data.count > 0) {
-        nmo_status_t result = nmo_chunk_array_resize(&clone->data, clone->arena, sizeof(uint32_t), src->data.count);
+        nmo_status_t result = nmo_chunk_array_reserve(&clone->data, clone->arena, sizeof(uint32_t), src->data.count);
         NMO_RETURN_NULL_IF_ERROR(result);
+        clone->data.count = src->data.count;
         memcpy(clone->data.data, src->data.data, src->data.count * sizeof(uint32_t));
     }
 
     if (src->ids.count > 0) {
-        nmo_status_t result = nmo_chunk_array_resize(&clone->ids, clone->arena, sizeof(uint32_t), src->ids.count);
+        nmo_status_t result = nmo_chunk_array_reserve(&clone->ids, clone->arena, sizeof(uint32_t), src->ids.count);
         NMO_RETURN_NULL_IF_ERROR(result);
+        clone->ids.count = src->ids.count;
         memcpy(clone->ids.data, src->ids.data, src->ids.count * sizeof(uint32_t));
     }
 
     if (src->chunk_refs.count > 0) {
-        nmo_status_t result = nmo_chunk_array_resize(&clone->chunk_refs, clone->arena, sizeof(uint32_t), src->chunk_refs.count);
+        nmo_status_t result = nmo_chunk_array_reserve(&clone->chunk_refs, clone->arena, sizeof(uint32_t), src->chunk_refs.count);
         NMO_RETURN_NULL_IF_ERROR(result);
+        clone->chunk_refs.count = src->chunk_refs.count;
         memcpy(clone->chunk_refs.data, src->chunk_refs.data, src->chunk_refs.count * sizeof(uint32_t));
     }
 
     if (src->managers.count > 0) {
-        nmo_status_t result = nmo_chunk_array_resize(&clone->managers, clone->arena, sizeof(uint32_t), src->managers.count);
+        nmo_status_t result = nmo_chunk_array_reserve(&clone->managers, clone->arena, sizeof(uint32_t), src->managers.count);
         NMO_RETURN_NULL_IF_ERROR(result);
+        clone->managers.count = src->managers.count;
         memcpy(clone->managers.data, src->managers.data, src->managers.count * sizeof(uint32_t));
     }
 
     if (src->chunks.count > 0) {
-        nmo_status_t result = nmo_chunk_array_resize(&clone->chunks, clone->arena, sizeof(nmo_chunk_t *), src->chunks.count);
+        nmo_status_t result = nmo_chunk_array_reserve(&clone->chunks, clone->arena, sizeof(nmo_chunk_t *), src->chunks.count);
         NMO_RETURN_NULL_IF_ERROR(result);
+        clone->chunks.count = src->chunks.count;
 
         nmo_chunk_t **src_chunks = NMO_ARENA_ARRAY_DATA(nmo_chunk_t*, &src->chunks);
         nmo_chunk_t **dst_chunks = NMO_ARENA_ARRAY_DATA(nmo_chunk_t*, &clone->chunks);
@@ -231,6 +236,130 @@ static nmo_chunk_t *chunk_clone_recursive(const nmo_chunk_t *src,
                 }
             } else {
                 dst_chunks[i] = NULL;
+            }
+        }
+    }
+
+    return clone;
+}
+
+static bool encode_file_mode_id(const nmo_chunk_file_context_t *file_ctx,
+                                uint32_t raw,
+                                uint32_t *out_encoded) {
+    if (raw == 0u) {
+        *out_encoded = NMO_OBJECT_ID_INVALID;
+        return true;
+    }
+    nmo_object_id_t unresolved_raw = NMO_OBJECT_ID_NONE;
+    if (file_ctx->ref_tokens != NULL &&
+        file_ctx->ref_tokens->get_raw(file_ctx->ref_tokens->owner, (nmo_object_id_t)raw, &unresolved_raw)) {
+        *out_encoded = (uint32_t)unresolved_raw;
+        return true;
+    }
+    nmo_object_id_t file_id = 0;
+    if (nmo_id_remap_lookup_id(file_ctx->runtime_to_file, (nmo_object_id_t)raw, &file_id) != NMO_OK) {
+        return false;
+    }
+    *out_encoded = (uint32_t)file_id;
+    return true;
+}
+
+nmo_chunk_t *nmo_chunk_clone_to_file_mode(const nmo_chunk_t *canonical,
+                                          const struct nmo_chunk_file_context *file_ctx,
+                                          nmo_arena_t *arena) {
+    if (canonical == NULL || file_ctx == NULL || file_ctx->runtime_to_file == NULL || arena == NULL) {
+        return NULL;
+    }
+    if (canonical->chunk_version < NMO_CHUNK_VERSION1 ||
+        (canonical->chunk_options & NMO_CHUNK_OPTION_FILE) == 0u ||
+        canonical->chunks.count != 0u ||
+        canonical->chunk_refs.count != 0u ||
+        canonical->managers.count != 0u ||
+        canonical->parser_state == NULL ||
+        (canonical->chunk_options & NMO_CHUNK_DONTDELETE_PARSER) != 0u) {
+        return NULL;
+    }
+    const nmo_chunk_parser_state_ext_t *ext =
+        (const nmo_chunk_parser_state_ext_t *)canonical->parser_state;
+    if ((ext->write_flags & NMO_CHUNK_WRITE_FLAG_NON_ID_FILE_CTX) != 0u) {
+        return NULL;
+    }
+    if (!nmo_chunk_array_state_is_valid(&canonical->data, sizeof(uint32_t)) ||
+        !nmo_chunk_array_state_is_valid(&canonical->ids, sizeof(uint32_t))) {
+        return NULL;
+    }
+
+    const size_t data_count = canonical->data.count;
+    const size_t ids_count = canonical->ids.count;
+    const uint32_t *src_data = data_count > 0 ? NMO_ARENA_ARRAY_DATA(uint32_t, &canonical->data) : NULL;
+    const uint32_t *src_ids = ids_count > 0 ? NMO_ARENA_ARRAY_DATA(uint32_t, &canonical->ids) : NULL;
+
+    /* Validate all ID entries are in-bounds, strictly non-overlapping, and mappable
+       before allocating in the destination arena. */
+    size_t prev_end = 0;
+    for (size_t i = 0; i < ids_count; ++i) {
+        uint32_t entry = src_ids[i];
+        if (entry != 0xFFFFFFFFu) {
+            if ((size_t)entry >= data_count || (size_t)entry < prev_end) {
+                return NULL;
+            }
+            uint32_t encoded = 0;
+            if (!encode_file_mode_id(file_ctx, src_data[entry], &encoded)) {
+                return NULL;
+            }
+            prev_end = (size_t)entry + 1u;
+        } else {
+            if (++i >= ids_count) return NULL;
+            size_t header = src_ids[i];
+            if (header >= data_count || header < prev_end) return NULL;
+            size_t seq_count = src_data[header];
+            if (seq_count > data_count - header - 1u) return NULL;
+            for (size_t k = 0; k < seq_count; ++k) {
+                uint32_t encoded = 0;
+                if (!encode_file_mode_id(file_ctx, src_data[header + 1u + k], &encoded)) {
+                    return NULL;
+                }
+            }
+            prev_end = header + 1u + seq_count;
+        }
+    }
+
+    nmo_chunk_t *clone = nmo_chunk_create(arena);
+    if (clone == NULL) return NULL;
+
+    clone->class_id = canonical->class_id;
+    clone->data_version = canonical->data_version;
+    clone->chunk_version = canonical->chunk_version;
+    clone->chunk_class_id = canonical->chunk_class_id;
+    clone->chunk_options = (canonical->chunk_options | NMO_CHUNK_OPTION_FILE) &
+                           ~(uint32_t)NMO_CHUNK_OPTION_IDS;
+    clone->file_context = NULL;
+    clone->uncompressed_size = canonical->uncompressed_size;
+    clone->compressed_size = canonical->compressed_size;
+    clone->is_compressed = canonical->is_compressed;
+    clone->unpack_size = canonical->unpack_size;
+
+    if (data_count > 0) {
+        if (nmo_chunk_array_reserve(&clone->data, arena, sizeof(uint32_t), data_count) != NMO_OK) {
+            return NULL;
+        }
+        clone->data.count = data_count;
+        memcpy(clone->data.data, src_data, data_count * sizeof(uint32_t));
+        uint32_t *dst_data = (uint32_t *)clone->data.data;
+        for (size_t i = 0; i < ids_count; ++i) {
+            uint32_t entry = src_ids[i];
+            if (entry != 0xFFFFFFFFu) {
+                uint32_t encoded = 0;
+                (void)encode_file_mode_id(file_ctx, dst_data[entry], &encoded);
+                dst_data[entry] = encoded;
+            } else {
+                size_t header = src_ids[++i];
+                size_t seq_count = dst_data[header];
+                for (size_t k = 0; k < seq_count; ++k) {
+                    uint32_t encoded = 0;
+                    (void)encode_file_mode_id(file_ctx, dst_data[header + 1u + k], &encoded);
+                    dst_data[header + 1u + k] = encoded;
+                }
             }
         }
     }
@@ -321,10 +450,10 @@ static nmo_chunk_parser_state_t *get_parser_state(nmo_chunk_t *chunk) {
         }
 
         chunk->parser_state = nmo_arena_alloc(chunk->arena,
-                                              sizeof(nmo_chunk_parser_state_t),
-                                              _Alignof(nmo_chunk_parser_state_t));
+                                              sizeof(nmo_chunk_parser_state_ext_t),
+                                              _Alignof(nmo_chunk_parser_state_ext_t));
         if (!chunk->parser_state) return NULL;
-        memset(chunk->parser_state, 0, sizeof(nmo_chunk_parser_state_t));
+        memset(chunk->parser_state, 0, sizeof(nmo_chunk_parser_state_ext_t));
     }
 
     return (nmo_chunk_parser_state_t *) chunk->parser_state;
@@ -363,6 +492,9 @@ nmo_status_t nmo_chunk_start_write(nmo_chunk_t *chunk) {
     state->prev_identifier_pos = 0;
     state->data_size = 0;
     state->writing = 1;
+    if ((chunk->chunk_options & NMO_CHUNK_DONTDELETE_PARSER) == 0u) {
+        ((nmo_chunk_parser_state_ext_t *)state)->write_flags = 0u;
+    }
 
     /* Reset logical size; keep capacity */
     chunk->data.count = 0;

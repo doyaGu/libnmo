@@ -14,6 +14,23 @@
 
 #define ALIGN_4(x) nmo_align_dword(x)
 
+#define NMO_CHUNK_WRITE_FLAG_NON_ID_FILE_CTX 0x01u
+
+/* Extended parser state allocated by get_parser_state(). The public
+ * nmo_chunk_parser_state_t MUST stay first so public casts remain ABI-identical. */
+typedef struct nmo_chunk_parser_state_ext {
+    nmo_chunk_parser_state_t pub;
+    uint8_t write_flags;
+} nmo_chunk_parser_state_ext_t;
+
+static inline void nmo_chunk_mark_non_id_file_ctx(nmo_chunk_t *chunk) {
+    if (chunk != NULL && chunk->parser_state != NULL &&
+        (chunk->chunk_options & NMO_CHUNK_DONTDELETE_PARSER) == 0u) {
+        ((nmo_chunk_parser_state_ext_t *)chunk->parser_state)->write_flags |=
+            NMO_CHUNK_WRITE_FLAG_NON_ID_FILE_CTX;
+    }
+}
+
 static inline uint32_t *nmo_chunk_get_data_u32(nmo_chunk_t *chunk) {
     return NMO_ARENA_ARRAY_DATA(uint32_t, &chunk->data);
 }

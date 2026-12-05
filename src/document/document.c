@@ -131,6 +131,9 @@ nmo_status_t nmo_document_clone(nmo_context_t *ctx, const nmo_document_t *source
     nmo_status_t status = NMO_OK;
     const size_t count = nmo_object_repository_get_count(from);
     if (count > 0) {
+        status = nmo_object_repository_reserve(document->repository, count);
+    }
+    if (count > 0 && status == NMO_OK) {
         nmo_id_remap_t *remap = nmo_id_remap_create(document->arena);
         nmo_chunk_file_context_t *file_ctx = (nmo_chunk_file_context_t *)nmo_arena_alloc(
             document->arena, sizeof(nmo_chunk_file_context_t), _Alignof(nmo_chunk_file_context_t));

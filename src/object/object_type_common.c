@@ -932,16 +932,19 @@ static nmo_status_t layout_copy_members_into(
 
 static void layout_dispose_staged(
     const nmo_object_state_layout_t *layout,
-    layout_owned_t *staged)
+    layout_owned_t *staged,
+    size_t copied_owned,
+    bool heap_allocated)
 {
-    for (size_t i = 0; i < layout->member_count; ++i) {
-        if (layout_member_owns_array(&layout->members[i])) {
-            nmo_array_dispose(&staged[i].array);
-        } else if (layout->members[i].kind == NMO_OBJECT_STATE_MEMBER_CUSTOM) {
-            free(staged[i].pointer);
-        }
+    if (staged == NULL) return;
+    size_t k = 0;
+    for (size_t i = 0; i < layout->member_count && k < copied_owned; ++i) {
+        if (layout->members[i].kind == NMO_OBJECT_STATE_MEMBER_VALUE) continue;
+        if (layout_member_owns_array(&layout->members[i])) nmo_array_dispose(&staged[k].array);
+        else if (layout->members[i].kind == NMO_OBJECT_STATE_MEMBER_CUSTOM) free(staged[k].pointer);
+        ++k;
     }
-    free(staged);
+    if (heap_allocated) free(staged);
 }
 
 nmo_status_t nmo_object_layout_copy(
@@ -950,72 +953,64 @@ nmo_status_t nmo_object_layout_copy(
     void *dst,
     nmo_arena_t *arena)
 {
-    if (layout == NULL || src == NULL || dst == NULL) {
-        return NMO_ERR_INVALID_ARGUMENT;
-    }
-    if (layout->validate != NULL) {
-        NMO_RETURN_IF_ERROR(layout->validate(src, NULL, NULL));
-    }
+    if (layout == NULL || src == NULL || dst == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    if (layout->validate != NULL) NMO_RETURN_IF_ERROR(layout->validate(src, NULL, NULL));
 
-    /* Clone owned members first and copy the base in place, which each
-     * base vtable does atomically, so a failure leaves dst untouched. */
+    /* Clone owned members first and copy the base in place so failure leaves dst untouched. */
+    layout_owned_t stack_staged[16];
     layout_owned_t *staged = NULL;
-    bool owns_members = false;
+    size_t owned_count = 0;
     for (size_t i = 0; i < layout->member_count; ++i) {
-        owns_members = owns_members ||
-            layout->members[i].kind != NMO_OBJECT_STATE_MEMBER_VALUE;
+        owned_count += (layout->members[i].kind != NMO_OBJECT_STATE_MEMBER_VALUE);
     }
-    if (owns_members) {
-        staged = calloc(layout->member_count, sizeof(*staged));
+    if (owned_count > 0) {
+        staged = owned_count <= 16u ? stack_staged : malloc(owned_count * sizeof(*staged));
         if (staged == NULL) return NMO_ERR_NOMEM;
     }
     nmo_status_t result = NMO_OK;
+    size_t copied_owned = 0;
     for (size_t i = 0; result == NMO_OK && i < layout->member_count; ++i) {
         if (layout->members[i].kind == NMO_OBJECT_STATE_MEMBER_VALUE) continue;
-        result = layout_copy_owned(
-            &layout->members[i], src, arena, &staged[i]);
+        memset(&staged[copied_owned], 0, sizeof(staged[copied_owned]));
+        result = layout_copy_owned(&layout->members[i], src, arena, &staged[copied_owned]);
+        if (result == NMO_OK) ++copied_owned;
     }
     if (result == NMO_OK && layout->base_vtable != NULL) {
-        const nmo_type_descriptor_t base_type = {
-            .size = (uint32_t)layout->base_size,
-        };
-        result = layout->base_vtable->copy(
-            src, dst, layout->base_size != 0 ? &base_type : NULL, arena);
+        const nmo_type_descriptor_t base_type = { .size = (uint32_t)layout->base_size };
+        result = layout->base_vtable->copy(src, dst, layout->base_size != 0 ? &base_type : NULL, arena);
     }
     if (result != NMO_OK) {
-        layout_dispose_staged(layout, staged);
+        layout_dispose_staged(layout, staged, copied_owned, staged != stack_staged);
         return result;
     }
 
+    size_t k = 0;
     for (size_t i = 0; i < layout->member_count; ++i) {
         const nmo_object_state_member_t *member = &layout->members[i];
         void *to = layout_member_ptr(dst, member->offset);
-        switch (member->kind) {
-        case NMO_OBJECT_STATE_MEMBER_VALUE:
-            memmove(to, layout_member_ptr_const(src, member->offset),
-                    member->size);
-            break;
-        case NMO_OBJECT_STATE_MEMBER_ARRAY:
-        case NMO_OBJECT_STATE_MEMBER_RECORDS: {
+        if (member->kind == NMO_OBJECT_STATE_MEMBER_VALUE) {
+            const void *from_p = layout_member_ptr_const(src, member->offset);
+            if (member->size == 4u) { uint32_t v; memcpy(&v, from_p, 4u); memcpy(to, &v, 4u); }
+            else if (member->size == 1u) { *(uint8_t *)to = *(const uint8_t *)from_p; }
+            else if (member->size == 8u) { uint64_t v; memcpy(&v, from_p, 8u); memcpy(to, &v, 8u); }
+            else if (member->size == 2u) { uint16_t v; memcpy(&v, from_p, 2u); memcpy(to, &v, 2u); }
+            else { memmove(to, from_p, member->size); }
+            continue;
+        }
+        if (layout_member_owns_array(member)) {
             nmo_array_t *array = to;
-            const nmo_array_t *from =
-                layout_member_ptr_const(src, member->offset);
-            if (array->data != from->data) {
-                nmo_array_dispose(array);
-            }
-            *array = staged[i].array;
-            break;
+            const nmo_array_t *from = layout_member_ptr_const(src, member->offset);
+            if (array->data != from->data) nmo_array_dispose(array);
+            *array = staged[k].array;
+        } else if (member->kind == NMO_OBJECT_STATE_MEMBER_CUSTOM) {
+            memcpy(to, staged[k].pointer, member->size);
+            free(staged[k].pointer);
+        } else {
+            memcpy(to, &staged[k].pointer, sizeof(staged[k].pointer));
         }
-        case NMO_OBJECT_STATE_MEMBER_CUSTOM:
-            memcpy(to, staged[i].pointer, member->size);
-            free(staged[i].pointer);
-            break;
-        default:
-            memcpy(to, &staged[i].pointer, sizeof(staged[i].pointer));
-            break;
-        }
+        ++k;
     }
-    free(staged);
+    if (staged != stack_staged) free(staged);
     return NMO_OK;
 }
 
@@ -1611,7 +1606,14 @@ nmo_status_t nmo_object_serialize_staged(
     staged->chunk_class_id = out_chunk->chunk_class_id;
     staged->chunk_options = out_chunk->chunk_options;
     staged->file_context = out_chunk->file_context;
-    if (out_chunk->parser_state != NULL) NMO_RETURN_IF_ERROR(nmo_chunk_start_write(staged));
+    if (out_chunk->data.count == 0 && out_chunk->data.capacity > 0 && out_chunk->data.data != NULL) {
+        staged->data.data = out_chunk->data.data;
+        staged->data.capacity = out_chunk->data.capacity;
+    }
+    if (out_chunk->parser_state != NULL) {
+        NMO_RETURN_IF_ERROR(nmo_chunk_start_write(staged));
+        ((nmo_chunk_parser_state_t *)staged->parser_state)->data_size = staged->data.capacity;
+    }
 
     nmo_status_t result = serialize(instance, staged, type, context);
     if (result != NMO_OK) return result;

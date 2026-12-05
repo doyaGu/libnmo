@@ -1,6 +1,7 @@
 // chunk_subchunks.c - Sub-chunk operations
 // Implements: write_sub_chunk, read_sub_chunk, start_sub_chunk_sequence
 
+#include "chunk_internal.h"
 #include "format/nmo_chunk_api.h"
 #include "format/nmo_chunk.h"
 #include "format/nmo_chunk_context.h"
@@ -139,6 +140,7 @@ static nmo_status_t write_sub_chunk_payload(nmo_chunk_t *chunk, const nmo_chunk_
 
 nmo_status_t nmo_chunk_write_sub_chunk(nmo_chunk_t *chunk, nmo_chunk_t *sub) {
     NMO_CHUNK_CHECK_ARG(chunk, "Invalid chunk argument");
+    nmo_chunk_mark_non_id_file_ctx(chunk);
 
     if (sub == NULL) {
         return nmo_chunk_write_dword(chunk, 0u);
@@ -197,6 +199,7 @@ nmo_status_t nmo_chunk_write_sub_chunk(nmo_chunk_t *chunk, nmo_chunk_t *sub) {
 
 nmo_status_t nmo_chunk_write_sub_chunk_sequence(nmo_chunk_t *chunk, nmo_chunk_t *sub) {
     NMO_CHUNK_CHECK_ARG(chunk, "Invalid chunk argument");
+    nmo_chunk_mark_non_id_file_ctx(chunk);
 
     if (sub == NULL) {
         return nmo_chunk_write_dword(chunk, 0u);

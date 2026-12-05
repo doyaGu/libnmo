@@ -435,6 +435,90 @@ TEST(chunk_residue, merge_translates_tracked_id_to_zero_file_index)
     nmo_arena_destroy(arena);
 }
 
+TEST(chunk_residue, digest_sensitive_to_every_single_dword_across_lanes_and_tails)
+{
+    nmo_arena_t *arena = nmo_arena_create(NULL, 65536);
+    ASSERT_NOT_NULL(arena);
+
+    /* 37 dwords = 4 full 8-dword 4-lane blocks + 2-dword tail + 1-dword tail */
+    enum { COUNT = 37 };
+    nmo_chunk_t *base = begin(arena, 7);
+    for (uint32_t i = 0; i < COUNT; ++i) {
+        ASSERT_EQ(NMO_OK, nmo_chunk_write_dword(base, 0x10203040u ^ (i * 0x01010101u)));
+    }
+    nmo_chunk_close(base);
+    const uint64_t base_digest = nmo_chunk_digest(base);
+
+    uint32_t *data = (uint32_t *)base->data.data;
+    for (size_t i = 0; i < COUNT; ++i) {
+        const uint32_t orig = data[i];
+        data[i] = orig ^ 1u;
+        ASSERT_NE(base_digest, nmo_chunk_digest(base));
+        data[i] = orig ^ 0x80000000u;
+        ASSERT_NE(base_digest, nmo_chunk_digest(base));
+        data[i] = orig;
+    }
+    ASSERT_EQ(base_digest, nmo_chunk_digest(base));
+    nmo_arena_destroy(arena);
+}
+
+TEST(chunk_residue, equivalent_multi_block_spans_and_padding)
+{
+    nmo_arena_t *arena = nmo_arena_create(NULL, 128 * 1024);
+    ASSERT_NOT_NULL(arena);
+
+    /* > 2500 dwords spans multiple 1024-dword memcmp blocks. */
+    enum { N = 2600 };
+    nmo_chunk_t *tracked = begin(arena, 7);
+    for (uint32_t i = 0; i < N; ++i) {
+        if (i == 10u || i == 1300u || i == 2550u) {
+            ASSERT_EQ(NMO_OK, nmo_chunk_write_object_id(tracked, 100u + i));
+        } else {
+            ASSERT_EQ(NMO_OK, nmo_chunk_write_dword(tracked, i == 5u || i == 2200u ? 0x00000041u : (0x50000000u + i)));
+        }
+    }
+    nmo_chunk_close(tracked);
+
+    nmo_chunk_t *untracked = nmo_chunk_clone(tracked, arena);
+    ASSERT_NOT_NULL(untracked);
+    untracked->ids.count = 0;
+    uint32_t *ud = (uint32_t *)untracked->data.data;
+    /* Different ID values and upper-byte padding garbage in early + late blocks. */
+    ud[10] = 1u;
+    ud[1300] = 2u;
+    ud[2550] = 3u;
+    ud[5] = 0xDEAD0041u;
+    ud[2200] = 0xBEEF0041u;
+    ASSERT_TRUE(nmo_chunk_equivalent_to_tracked(untracked, tracked));
+
+    /* A real difference in block 0, block 1, or block 2 must be caught. */
+    const size_t probe_offsets[] = { 100u, 1500u, 2500u };
+    for (size_t k = 0; k < sizeof(probe_offsets) / sizeof(probe_offsets[0]); ++k) {
+        const size_t pos = probe_offsets[k];
+        const uint32_t saved = ud[pos];
+        ud[pos] = saved ^ 0x00000001u;
+        ASSERT_FALSE(nmo_chunk_equivalent_to_tracked(untracked, tracked));
+        ud[pos] = saved;
+    }
+    ASSERT_TRUE(nmo_chunk_equivalent_to_tracked(untracked, tracked));
+
+    /* Also exercise the zero-ID multi-block path (ids.count == 0). */
+    nmo_chunk_t *no_ids_a = begin(arena, 7);
+    for (uint32_t i = 0; i < N; ++i) {
+        ASSERT_EQ(NMO_OK, nmo_chunk_write_dword(no_ids_a, i == 3u ? 0x0000005Au : (0x60000000u + i)));
+    }
+    nmo_chunk_close(no_ids_a);
+    nmo_chunk_t *no_ids_b = nmo_chunk_clone(no_ids_a, arena);
+    ASSERT_NOT_NULL(no_ids_b);
+    uint32_t *bd = (uint32_t *)no_ids_b->data.data;
+    bd[3] = 0xCAFE005Au;
+    ASSERT_TRUE(nmo_chunk_equivalent_to_tracked(no_ids_b, no_ids_a));
+    bd[2400] ^= 1u;
+    ASSERT_FALSE(nmo_chunk_equivalent_to_tracked(no_ids_b, no_ids_a));
+
+    nmo_arena_destroy(arena);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(chunk_residue, equivalent_ignores_id_values_and_padding);
     REGISTER_TEST(chunk_residue, merge_keeps_unknown_sections_and_tails);
@@ -445,4 +529,6 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(chunk_residue, merge_does_nothing_across_data_versions);
     REGISTER_TEST(chunk_residue, merge_duplicate_section_id_keeps_fragment_once);
     REGISTER_TEST(chunk_residue, merge_translates_tracked_id_to_zero_file_index);
+    REGISTER_TEST(chunk_residue, digest_sensitive_to_every_single_dword_across_lanes_and_tails);
+    REGISTER_TEST(chunk_residue, equivalent_multi_block_spans_and_padding);
 TEST_MAIN_END()

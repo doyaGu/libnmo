@@ -412,6 +412,13 @@ static bool objanim_controller_canonical_type(
     }
 }
 
+enum {
+    OBJANIM_BEZIER_BASE_KEY_SIZE = 20,
+    OBJANIM_BEZIER_TANGENT_SIZE = 12,
+    OBJANIM_BEZIER_FLAGS_OFFSET = 16,
+    OBJANIM_BEZIER_TANGENT_FLAG = 0x20,
+};
+
 static bool objanim_controller_key_payload_valid(
     uint32_t canonical_type,
     const void *keys,
@@ -419,38 +426,40 @@ static bool objanim_controller_key_payload_valid(
     uint32_t key_count,
     size_t *out_size)
 {
-    size_t keys_size = 0u;
-    if (!nmo_objanim_controller_keys_size(
-            canonical_type, CKOBJANIM_FORMAT_CONTROLLERS,
-            keys, available, key_count, &keys_size)) {
-        return false;
+    const uint8_t *bytes = (const uint8_t *)keys;
+    float previous_time = 0.0f;
+
+    if (nmo_objanim_controller_is_bezier(canonical_type)) {
+        if (key_count > 0u && bytes == NULL) return false;
+        size_t offset = 0u;
+        for (uint32_t i = 0; i < key_count; ++i) {
+            if (available - offset < OBJANIM_BEZIER_BASE_KEY_SIZE) return false;
+            float time = 0.0f;
+            uint32_t flags = 0u;
+            memcpy(&time, bytes + offset, sizeof(time));
+            memcpy(&flags, bytes + offset + OBJANIM_BEZIER_FLAGS_OFFSET, sizeof(flags));
+            if (!isfinite(time) || (i > 0u && time < previous_time)) return false;
+            previous_time = time;
+            size_t key_size = OBJANIM_BEZIER_BASE_KEY_SIZE;
+            if (((flags & 0xFFFFu) & OBJANIM_BEZIER_TANGENT_FLAG) != 0u) key_size += OBJANIM_BEZIER_TANGENT_SIZE;
+            if ((((flags >> 16u) & 0xFFFFu) & OBJANIM_BEZIER_TANGENT_FLAG) != 0u) key_size += OBJANIM_BEZIER_TANGENT_SIZE;
+            if (available - offset < key_size) return false;
+            offset += key_size;
+        }
+        if (out_size != NULL) *out_size = offset;
+        return true;
     }
 
-    float previous_time = 0.0f;
-    size_t offset = 0u;
-    for (uint32_t i = 0; i < key_count; ++i) {
+    const uint32_t key_size = nmo_objanim_controller_key_size(canonical_type);
+    size_t keys_size = 0u;
+    if (key_size == 0u || !nmo_safe_mul_size(key_count, key_size, &keys_size) ||
+        keys_size > available || (key_count > 0u && bytes == NULL)) return false;
+    for (uint32_t i = 0; i < key_count; ++i, bytes += key_size) {
         float time = 0.0f;
-        if (nmo_objanim_controller_is_bezier(canonical_type)) {
-            nmo_objanim_bezier_key_t key;
-            const size_t key_size = nmo_objanim_bezier_key_decode(
-                (const uint8_t *)keys + offset,
-                available - offset, &key);
-            if (key_size == 0u) return false;
-            time = key.time;
-            offset += key_size;
-        } else {
-            const uint32_t key_size = nmo_objanim_controller_key_size(
-                canonical_type);
-            if (key_size == 0u || keys == NULL) return false;
-            memcpy(&time, (const uint8_t *)keys + offset, sizeof(time));
-            offset += key_size;
-        }
-        if (!isfinite(time) || (i > 0u && time < previous_time)) {
-            return false;
-        }
+        memcpy(&time, bytes, sizeof(time));
+        if (!isfinite(time) || (i > 0u && time < previous_time)) return false;
         previous_time = time;
     }
-
     if (out_size != NULL) *out_size = keys_size;
     return true;
 }
@@ -1247,18 +1256,7 @@ uint32_t nmo_objanim_controller_format_key_size(
     return nmo_objanim_controller_key_size(type);
 }
 
-/*
- * Bezier keys are packed on disk: a 20-byte base (time, xyz and a dword with
- * two 16-bit flag words) followed by a 12-byte tangent for each flag word that
- * has bit 0x20 set. The engine's 44-byte key is its in-memory layout only.
- */
-enum {
-    OBJANIM_BEZIER_BASE_KEY_SIZE = 20,
-    OBJANIM_BEZIER_TANGENT_SIZE = 12,
-    OBJANIM_BEZIER_FLAGS_OFFSET = 16,
-    OBJANIM_BEZIER_TANGENT_FLAG = 0x20,
-};
-
+/* Bezier keys are packed on disk: 20-byte base + optional 12-byte tangents (0x20). */
 bool nmo_objanim_controller_is_bezier(uint32_t type)
 {
     return type == CKANIMATION_BEZIERPOS_CONTROL ||
@@ -1328,33 +1326,33 @@ size_t nmo_objanim_bezier_key_decode(
     size_t available,
     nmo_objanim_bezier_key_t *out)
 {
-    if (key == NULL || available < OBJANIM_BEZIER_BASE_KEY_SIZE) {
-        return 0u;
-    }
+    if (key == NULL || available < OBJANIM_BEZIER_BASE_KEY_SIZE) return 0u;
     const uint8_t *bytes = (const uint8_t *)key;
+    uint32_t flags = 0u;
+    memcpy(&flags, bytes + OBJANIM_BEZIER_FLAGS_OFFSET, sizeof(flags));
+    if (out == NULL) {
+        size_t size = OBJANIM_BEZIER_BASE_KEY_SIZE;
+        if (((flags & 0xFFFFu) & OBJANIM_BEZIER_TANGENT_FLAG) != 0u) size += OBJANIM_BEZIER_TANGENT_SIZE;
+        if ((((flags >> 16u) & 0xFFFFu) & OBJANIM_BEZIER_TANGENT_FLAG) != 0u) size += OBJANIM_BEZIER_TANGENT_SIZE;
+        return size <= available ? size : 0u;
+    }
+
     nmo_objanim_bezier_key_t decoded;
     memset(&decoded, 0, sizeof(decoded));
     memcpy(&decoded.time, bytes, sizeof(float));
     memcpy(decoded.position, bytes + sizeof(float), sizeof(decoded.position));
-    memcpy(&decoded.flags, bytes + OBJANIM_BEZIER_FLAGS_OFFSET,
-           sizeof(decoded.flags));
+    decoded.flags = flags;
 
     size_t size = OBJANIM_BEZIER_BASE_KEY_SIZE;
     for (size_t i = 0; i < 2u; ++i) {
         const uint32_t word = (decoded.flags >> (16u * i)) & 0xFFFFu;
-        if ((word & OBJANIM_BEZIER_TANGENT_FLAG) == 0u) {
-            continue;
-        }
-        if (available - size < OBJANIM_BEZIER_TANGENT_SIZE) {
-            return 0u;
-        }
+        if ((word & OBJANIM_BEZIER_TANGENT_FLAG) == 0u) continue;
+        if (available - size < OBJANIM_BEZIER_TANGENT_SIZE) return 0u;
         decoded.has_tangent[i] = true;
         memcpy(decoded.tangent[i], bytes + size, OBJANIM_BEZIER_TANGENT_SIZE);
         size += OBJANIM_BEZIER_TANGENT_SIZE;
     }
-    if (out != NULL) {
-        *out = decoded;
-    }
+    *out = decoded;
     return size;
 }
 

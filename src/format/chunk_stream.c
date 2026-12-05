@@ -171,6 +171,9 @@ nmo_status_t nmo_chunk_check_size(nmo_chunk_t *chunk, size_t needed_bytes) {
         if (grow <= SIZE_MAX - state->current_pos) {
             new_size = state->current_pos + grow;
         }
+        if (new_size > UINT32_MAX) {
+            new_size = required_size;
+        }
 
         /* Ensure reserve preserves everything up to the current cursor. */
         if (chunk->data.count < state->current_pos) {
@@ -178,11 +181,21 @@ nmo_status_t nmo_chunk_check_size(nmo_chunk_t *chunk, size_t needed_bytes) {
         }
 
         if (new_size > chunk->data.capacity) {
-            nmo_status_t reserve_result = nmo_chunk_array_reserve(&chunk->data, chunk->arena, sizeof(uint32_t), new_size);
+            size_t reserve_cap = new_size;
+            if (chunk->data.capacity > 0) {
+                size_t doubled = chunk->data.capacity <= (size_t)UINT32_MAX / 2u
+                    ? chunk->data.capacity * 2u
+                    : (size_t)UINT32_MAX;
+                if (doubled > reserve_cap) {
+                    reserve_cap = doubled;
+                }
+            }
+            nmo_status_t reserve_result = nmo_chunk_array_reserve(
+                &chunk->data, chunk->arena, sizeof(uint32_t), reserve_cap);
             NMO_RETURN_IF_ERROR(reserve_result);
         }
 
-        state->data_size = new_size;
+        state->data_size = chunk->data.capacity;
     }
 
     NMO_RETURN_OK();
@@ -652,6 +665,7 @@ nmo_status_t nmo_chunk_write_raw_object_sequence_item(
     nmo_chunk_t *chunk,
     nmo_object_id_t raw_id)
 {
+    nmo_chunk_mark_non_id_file_ctx(chunk);
     return nmo_chunk_write_int(chunk, (int32_t)raw_id);
 }
 

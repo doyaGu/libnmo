@@ -32,7 +32,7 @@ static const uint32_t *array_words(const nmo_chunk_array_t *array)
  * of the value, so two inputs that differ in one value at the same place never
  * end with the same digest: a state that changed is never taken for one that
  * did not because of a single changed dword. */
-static uint64_t digest_mix(uint64_t hash, uint64_t value)
+static inline uint64_t digest_mix(uint64_t hash, uint64_t value)
 {
     hash ^= value;
     hash *= 0x9E3779B97F4A7C15ull;
@@ -40,18 +40,39 @@ static uint64_t digest_mix(uint64_t hash, uint64_t value)
     return hash;
 }
 
-/* Two dwords a step: a digest is taken of every object at load and save. */
+/* Eight dwords a step in four independent lanes, then two-dword and single-dword
+ * tails: every lane step and the final fold are bijections in each operand, so
+ * a single changed dword at any index still changes the final digest. */
 static uint64_t digest_array(uint64_t hash, const nmo_chunk_array_t *array)
 {
-    hash = digest_mix(hash, (uint64_t)array->count);
-    const uint32_t *words = array->count > 0 ? (const uint32_t *)array->data : NULL;
+    const size_t count = array->count;
+    hash = digest_mix(hash, (uint64_t)count);
+    const uint32_t *words = count > 0 ? (const uint32_t *)array->data : NULL;
     size_t i = 0;
-    for (; i + 1 < array->count; i += 2) {
+    if (count >= 8) {
+        uint64_t h0 = hash;
+        uint64_t h1 = digest_mix(hash, 0xA0761D6478BD642Full);
+        uint64_t h2 = digest_mix(hash, 0xE7037ED1A0B428DBull);
+        uint64_t h3 = digest_mix(hash, 0x8EBC6AF09C88C6E3ull);
+        for (; i + 7 < count; i += 8) {
+            uint64_t p0, p1, p2, p3;
+            memcpy(&p0, words + i, sizeof(p0));
+            memcpy(&p1, words + i + 2, sizeof(p1));
+            memcpy(&p2, words + i + 4, sizeof(p2));
+            memcpy(&p3, words + i + 6, sizeof(p3));
+            h0 = digest_mix(h0, p0);
+            h1 = digest_mix(h1, p1);
+            h2 = digest_mix(h2, p2);
+            h3 = digest_mix(h3, p3);
+        }
+        hash = digest_mix(digest_mix(digest_mix(h0, h1), h2), h3);
+    }
+    for (; i + 1 < count; i += 2) {
         uint64_t pair;
         memcpy(&pair, words + i, sizeof(pair));
         hash = digest_mix(hash, pair);
     }
-    if (i < array->count) {
+    if (i < count) {
         hash = digest_mix(hash, words[i]);
     }
     return hash;
@@ -174,6 +195,34 @@ static bool arrays_equal(const nmo_chunk_array_t *a, const nmo_chunk_array_t *b)
         (a->count == 0 || memcmp(a->data, b->data, a->count * sizeof(uint32_t)) == 0);
 }
 
+static bool span_equivalent(const uint32_t *da, const uint32_t *db,
+                            size_t start, size_t end, bool whole_already_differed)
+{
+    if (start >= end) return true;
+    if (!whole_already_differed &&
+        memcmp(da + start, db + start, (end - start) * sizeof(uint32_t)) == 0) {
+        return true;
+    }
+    /* Scan in 4 KB blocks so one padding-byte difference near the start of a
+     * multi-megabyte payload still skips the rest at memcmp speed. */
+    size_t i = start;
+    while (i < end) {
+        size_t block = end - i;
+        if (block > 1024u) block = 1024u;
+        if (memcmp(da + i, db + i, block * sizeof(uint32_t)) == 0) {
+            i += block;
+            continue;
+        }
+        const size_t block_end = i + block;
+        for (; i < block_end; ++i) {
+            if (da[i] != db[i] && !same_dword(da[i], db[i])) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 static bool equivalent_impl(const nmo_chunk_t *a, const nmo_chunk_t *b, bool a_untracked)
 {
     if (a == NULL || b == NULL) return a == b;
@@ -196,14 +245,19 @@ static bool equivalent_impl(const nmo_chunk_t *a, const nmo_chunk_t *b, bool a_u
     if (equal && count > 0 && memcmp(da, db, count * sizeof(uint32_t)) != 0) {
         /* The dwords that differ must be ids, whose values are not compared,
          * or the same value written another way. */
-        if (id_ranges_ordered(id_owner)) {
+        if (id_owner->ids.count == 0) {
+            equal = span_equivalent(da, db, 0, count, true);
+        } else if (id_ranges_ordered(id_owner)) {
             id_range_cursor_t ids = {id_owner, 0, 0, 0};
-            bool in_list = id_range_next(&ids);
-            for (size_t i = 0; i < count && equal; ++i) {
-                if (da[i] == db[i]) continue;
-                while (in_list && ids.hi <= i) in_list = id_range_next(&ids);
-                if (in_list && i >= ids.lo) continue;
-                equal = same_dword(da[i], db[i]);
+            size_t pos = 0;
+            while (equal && id_range_next(&ids)) {
+                if (ids.lo > pos) {
+                    equal = span_equivalent(da, db, pos, ids.lo, false);
+                }
+                if (ids.hi > pos) pos = ids.hi;
+            }
+            if (equal && pos < count) {
+                equal = span_equivalent(da, db, pos, count, pos == 0);
             }
         } else {
             uint8_t *marks = (uint8_t *)calloc(count, 1);

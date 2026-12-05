@@ -591,8 +591,15 @@ static const nmo_chunk_t *manager_chunk_for_save(
     return copy;
 }
 
-static nmo_status_t data_section_measure(const nmo_data_section_t *section,
-                                         uint32_t file_version, size_t *out_size) {
+nmo_status_t nmo_data_section_measure_entries(const nmo_data_section_t *section,
+                                              uint32_t file_version,
+                                              size_t *out_manager_sizes,
+                                              size_t *out_object_sizes,
+                                              size_t *out_total_size) {
+    if (section == NULL || out_total_size == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    NMO_RETURN_IF_ERROR(data_section_validate_storage(section));
     size_t total = data_section_leading_bytes(file_version);
     const uint32_t managers = data_section_has_manager_block(file_version)
         ? section->manager_count : 0u;
@@ -608,6 +615,9 @@ static nmo_status_t data_section_measure(const nmo_data_section_t *section,
         if (chunk != NULL) {
             NMO_RETURN_IF_ERROR(nmo_chunk_measure_version1(chunk, &bytes));
         }
+        if (out_manager_sizes != NULL) {
+            out_manager_sizes[i] = bytes;
+        }
         NMO_RETURN_IF_ERROR(data_section_plan_add_entry_size(&total, 12u, bytes));
     }
     for (uint32_t i = 0u; i < section->object_count; ++i) {
@@ -616,10 +626,103 @@ static nmo_status_t data_section_measure(const nmo_data_section_t *section,
         if (section->objects[i].chunk != NULL) {
             NMO_RETURN_IF_ERROR(nmo_chunk_measure_version1(section->objects[i].chunk, &bytes));
         }
+        if (out_object_sizes != NULL) {
+            out_object_sizes[i] = bytes;
+        }
         NMO_RETURN_IF_ERROR(data_section_plan_add_entry_size(&total, object_header, bytes));
     }
-    *out_size = total;
+    *out_total_size = total;
     return NMO_OK;
+}
+
+static nmo_status_t data_section_measure(const nmo_data_section_t *section,
+                                         uint32_t file_version, size_t *out_size) {
+    return nmo_data_section_measure_entries(section, file_version, NULL, NULL, out_size);
+}
+
+nmo_status_t nmo_data_section_write_direct(const nmo_data_section_t *section,
+                                           uint32_t file_version,
+                                           const size_t *manager_sizes,
+                                           const size_t *object_sizes,
+                                           uint8_t *output,
+                                           size_t output_size) {
+    if (section == NULL || (output == NULL && output_size > 0)) {
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
+                         "Invalid arguments to nmo_data_section_write_direct");
+    }
+    NMO_RETURN_IF_ERROR(data_section_validate_storage(section));
+
+    size_t pos = 0u;
+    if (data_section_has_leading_counts(file_version)) {
+        if (output_size < 8u) {
+            NMO_RETURN_ERROR(NMO_ERR_BUFFER_OVERRUN, NMO_SEVERITY_ERROR,
+                             "Data section output buffer too small for header");
+        }
+        nmo_write_u32_le(output + pos, section->save_id_max);
+        pos += 4u;
+        nmo_write_u32_le(output + pos, section->object_count);
+        pos += 4u;
+    }
+
+    const uint32_t managers = data_section_has_manager_block(file_version)
+        ? section->manager_count : 0u;
+    for (uint32_t i = 0u; i < managers; ++i) {
+        const nmo_manager_data_t *mgr = &section->managers[i];
+        nmo_chunk_t copy;
+        const nmo_chunk_t *chunk = manager_chunk_for_save(mgr, &copy);
+        size_t expected = 0u;
+        if (manager_sizes != NULL) {
+            expected = manager_sizes[i];
+        } else if (chunk != NULL) {
+            NMO_RETURN_IF_ERROR(nmo_chunk_measure_version1(chunk, &expected));
+        }
+        if (pos > output_size || 12u > output_size - pos || expected > output_size - pos - 12u) {
+            NMO_RETURN_ERROR(NMO_ERR_BUFFER_OVERRUN, NMO_SEVERITY_ERROR,
+                             "Data section output buffer too small for manager chunk");
+        }
+        nmo_write_u32_le(output + pos, mgr->guid.d1); pos += 4u;
+        nmo_write_u32_le(output + pos, mgr->guid.d2); pos += 4u;
+        nmo_write_u32_le(output + pos, (uint32_t)expected); pos += 4u;
+        if (chunk != NULL && expected > 0u) {
+            size_t written = 0u;
+            NMO_RETURN_IF_ERROR(nmo_chunk_write_version1_into(chunk, output + pos, expected, &written));
+            if (written != expected) return NMO_ERR_INVALID_STATE;
+            pos += written;
+        }
+    }
+
+    const size_t obj_hdr = (file_version < 7u) ? 8u : 4u;
+    for (uint32_t i = 0u; i < section->object_count; ++i) {
+        const nmo_object_data_t *obj = &section->objects[i];
+        if (file_version < 7u && obj->object_id == 0u) {
+            NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR,
+                             "Missing object ID for legacy data section (index=%u)", (unsigned)i);
+        }
+        size_t expected = 0u;
+        if (object_sizes != NULL) {
+            expected = object_sizes[i];
+        } else if (obj->chunk != NULL) {
+            NMO_RETURN_IF_ERROR(nmo_chunk_measure_version1(obj->chunk, &expected));
+        }
+        if (pos > output_size || obj_hdr > output_size - pos || expected > output_size - pos - obj_hdr) {
+            NMO_RETURN_ERROR(NMO_ERR_BUFFER_OVERRUN, NMO_SEVERITY_ERROR,
+                             "Data section output buffer too small for object chunk");
+        }
+        if (file_version < 7u) {
+            nmo_write_u32_le(output + pos, obj->object_id);
+            pos += 4u;
+        }
+        nmo_write_u32_le(output + pos, (uint32_t)expected);
+        pos += 4u;
+        if (obj->chunk != NULL && expected > 0u) {
+            size_t written = 0u;
+            NMO_RETURN_IF_ERROR(nmo_chunk_write_version1_into(obj->chunk, output + pos, expected, &written));
+            if (written != expected) return NMO_ERR_INVALID_STATE;
+            pos += written;
+        }
+    }
+
+    NMO_RETURN_OK();
 }
 
 nmo_status_t nmo_data_section_plan_build(

@@ -607,7 +607,9 @@ nmo_status_t nmo_chunk_write_buffer(nmo_chunk_t *chunk,
 
     // Write data
     if (size > 0 && data) {
-        memset(&data_dwords[state->current_pos], 0, dwords * sizeof(uint32_t));
+        if ((size & 3u) != 0u) {
+            data_dwords[state->current_pos + dwords - 1u] = 0u;
+        }
         memcpy(&data_dwords[state->current_pos], data, size);
         state->current_pos += dwords;
     }
@@ -643,7 +645,9 @@ nmo_status_t nmo_chunk_write_buffer_no_size(nmo_chunk_t *chunk,
 
     nmo_chunk_parser_state_t *state = nmo_chunk_get_parser_state(chunk);
     uint32_t *data_dwords = nmo_chunk_get_data_u32(chunk);
-    memset(&data_dwords[state->current_pos], 0, dwords * sizeof(uint32_t));
+    if ((size & 3u) != 0u) {
+        data_dwords[state->current_pos + dwords - 1u] = 0u;
+    }
     memcpy(&data_dwords[state->current_pos], data, size);
     state->current_pos += dwords;
 

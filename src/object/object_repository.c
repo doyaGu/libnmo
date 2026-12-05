@@ -677,12 +677,17 @@ nmo_status_t nmo_object_repository_reserve(nmo_object_repository_t *repo, size_t
     if (result != NMO_OK) {
         return result;
     }
-    /* Every loaded object has a file id; the table keeps under 70% of its
-     * slots full. The name table holds each name once and grows as it needs. */
+    /* Every loaded object has a file id and usually a name; keep tables under
+     * 70% load to avoid rehashing during document load and clone. */
     if (count > SIZE_MAX / 2) {
         return NMO_ERR_NOMEM;
     }
-    return nmo_hash_table_reserve(repo->file_id_table, count + count / 2 + 1u);
+    const size_t table_cap = count + count / 2 + 1u;
+    result = nmo_hash_table_reserve(repo->file_id_table, table_cap);
+    if (result != NMO_OK) {
+        return result;
+    }
+    return nmo_hash_table_reserve(repo->name_table, table_cap);
 }
 
 nmo_status_t nmo_object_repository_add(nmo_object_repository_t *repo, nmo_object_t **obj_ref) {

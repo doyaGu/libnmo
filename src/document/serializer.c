@@ -42,6 +42,7 @@
 #include "object/nmo_serialize_context.h"
 #include "object/nmo_object_repository.h"
 #include "object/nmo_object_system.h"
+#include "../object/object_system_internal.h"
 #include "format/nmo_chunk_residue.h"
 #include "object/nmo_shadow_storage.h"
 #include "format/nmo_chunk_context.h"
@@ -141,6 +142,7 @@ struct nmo_serializer {
     nmo_id_remap_t *load_to_file;   /**< index in the loaded file -> index in this file; NULL if none moved */
     nmo_chunk_file_context_t *chunk_file_ctx;
     nmo_arena_t *object_chunk_arena;
+    size_t *object_chunk_sizes;
 
     /* Phase 1 outputs: Manager info */
     nmo_manager_data_t *manager_entries;
@@ -364,28 +366,20 @@ static nmo_status_t save_fill_file_indices(nmo_serializer_t *ctx,
     for (size_t i = 0; i < ctx->object_count; i++) {
         nmo_object_t *obj = ctx->objects[i];
         size_t chunk_size = 0;
-        if (obj != NULL) {
+        if (ctx->object_chunk_sizes != NULL) {
+            chunk_size = ctx->object_chunk_sizes[i];
+        } else if (obj != NULL) {
             NMO_RETURN_IF_ERROR(save_get_chunk_size(obj->chunk, save_scratch(ctx), &chunk_size));
         }
-
         if (offset > UINT32_MAX) {
             NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR, "File index exceeds 32-bit range");
         }
-
         ctx->obj_descs[i].file_index = (nmo_object_id_t)offset;
-        if (obj != NULL) {
-            obj->file_index = ctx->obj_descs[i].file_index;
-        }
-
+        if (obj != NULL) obj->file_index = ctx->obj_descs[i].file_index;
         size_t entry_size = 0;
-        size_t size_field_bytes = 4u;
-        if (file_version < 7) {
-            size_field_bytes += 4u; /* legacy object_id field */
-        }
-        if (!nmo_safe_add_size(size_field_bytes, chunk_size, &entry_size)) {
-            NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR, "File index entry size overflow");
-        }
-        if (!nmo_safe_add_size(offset, entry_size, &offset)) {
+        const size_t size_field_bytes = (file_version < 7) ? 8u : 4u;
+        if (!nmo_safe_add_size(size_field_bytes, chunk_size, &entry_size) ||
+            !nmo_safe_add_size(offset, entry_size, &offset)) {
             NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR, "File index overflow");
         }
     }
@@ -1174,10 +1168,11 @@ static nmo_status_t save_serialize_objects(nmo_serializer_t *ctx) {
 
         nmo_chunk_t *old_chunk = obj->chunk;
         nmo_chunk_t *fidelity_current = NULL;
+        uint64_t fidelity_digest = 0u;
         if (obj->fidelity_captured && old_chunk != NULL) {
-            nmo_fidelity_outcome_t outcome = nmo_object_system_fidelity_inspect(
+            nmo_fidelity_outcome_t outcome = nmo_object_system_fidelity_inspect_ex(
                 obj, ctx->type_rt, save_scratch(ctx), save_scratch(ctx), ctx->repo,
-                ctx->logger, &fidelity_current);
+                ctx->logger, &fidelity_current, &fidelity_digest);
             if (outcome == NMO_FIDELITY_UNCHANGED && !require_schema) {
                 nmo_chunk_t *reused = nmo_object_system_fidelity_reuse(
                     obj, fidelity_current, ctx->load_to_file, ctx->object_chunk_arena, (uint32_t)i,
@@ -1205,10 +1200,17 @@ static nmo_status_t save_serialize_objects(nmo_serializer_t *ctx) {
         const uint8_t was_captured = obj->fidelity_captured;
         obj->fidelity_captured = 0;
         nmo_status_t serialize_status = NMO_OK;
-        obj->chunk = serialize_object_with_schema(
+        const nmo_shadow_storage_t *tail_shadow =
+            fidelity_current != NULL && obj->fidelity_canonical != NULL ? NULL : shadow_storage;
+        size_t tail_size = 0u;
+        if (tail_shadow != NULL) (void)nmo_shadow_get_chunk_tail(tail_shadow, obj->id, &tail_size);
+        nmo_chunk_t *cloned_chunk = (fidelity_current != NULL && tail_size == 0u && ctx->chunk_file_ctx != NULL)
+            ? nmo_chunk_clone_to_file_mode(fidelity_current, ctx->chunk_file_ctx, ctx->object_chunk_arena)
+            : NULL;
+        const bool cloned_from_fidelity = (cloned_chunk != NULL);
+        obj->chunk = cloned_from_fidelity ? cloned_chunk : serialize_object_with_schema(
             obj, ctx->type_rt, ctx->object_chunk_arena, save_scratch(ctx), ctx->repo, ctx->logger,
-            fidelity_current != NULL && obj->fidelity_canonical != NULL ? NULL : shadow_storage,
-            ctx->chunk_file_ctx, require_schema, &serialize_status);
+            tail_shadow, ctx->chunk_file_ctx, require_schema, &serialize_status);
 
         if (obj->chunk == NULL && obj->fidelity_unserializable &&
             old_chunk != NULL && ctx->load_to_file == NULL && !require_schema) {
@@ -1267,7 +1269,7 @@ static nmo_status_t save_serialize_objects(nmo_serializer_t *ctx) {
             reused_count++;
             save_record_chunk_source(ctx, i, NMO_SAVE_CHUNK_REUSED);
         } else {
-            if (obj->chunk != NULL && remap_table != NULL) {
+            if (!cloned_from_fidelity && obj->chunk != NULL && remap_table != NULL) {
                 nmo_status_t remap_result = nmo_chunk_remap_object_ids_ex(obj->chunk, remap_table, save_scratch(ctx));
                 if (remap_result != NMO_OK) {
                     nmo_log(ctx->logger, NMO_LOG_WARN,
@@ -1279,8 +1281,9 @@ static nmo_status_t save_serialize_objects(nmo_serializer_t *ctx) {
                new one, and remember what the state serializes to. */
             if (fidelity_current != NULL) {
                 size_t residue_ids_unknown = 0;
-                nmo_status_t fidelity_status = nmo_object_system_fidelity_commit(
-                    obj, obj->chunk, old_chunk, fidelity_current,
+                nmo_status_t fidelity_status = nmo_object_system_fidelity_commit_with_digest(
+                    obj, obj->chunk, old_chunk, fidelity_current, fidelity_digest,
+                    cloned_from_fidelity && obj->fidelity_canonical == NULL,
                     ctx->load_to_file, save_scratch(ctx), (uint32_t)i, (uint32_t)ctx->object_count,
                     &residue_ids_unknown);
                 if (residue_ids_unknown > 0) {
@@ -1400,45 +1403,35 @@ static nmo_status_t save_build_data_section(nmo_serializer_t *ctx) {
         data_sect.save_id_max = highest_file_id;
     }
 
-    /* Build data section plan and serialize generated chunks once. */
-    nmo_data_section_plan_t data_plan = {0};
+    /* Measure entry sizes once and write chunks directly into data_buffer. */
+    size_t *mgr_sizes = data_sect.manager_count > 0 ? (size_t *)nmo_arena_alloc(
+        save_scratch(ctx), sizeof(size_t) * data_sect.manager_count, alignof(size_t)) : NULL;
+    size_t *obj_sizes = data_sect.object_count > 0 ? (size_t *)nmo_arena_alloc(
+        save_scratch(ctx), sizeof(size_t) * data_sect.object_count, alignof(size_t)) : NULL;
+    if ((data_sect.manager_count > 0 && mgr_sizes == NULL) ||
+        (data_sect.object_count > 0 && obj_sizes == NULL)) {
+        return SAVE_ERR(NMO_ERR_NOMEM, "Data section size array allocation failed");
+    }
+    size_t data_size = 0;
     uint64_t data_plan_start = save_perf_begin(ctx);
-    nmo_status_t result = nmo_data_section_plan_build(&data_sect, file_version, save_scratch(ctx), &data_plan);
+    nmo_status_t result = nmo_data_section_measure_entries(
+        &data_sect, file_version, mgr_sizes, obj_sizes, &data_size);
     save_perf_end(ctx, NMO_SAVE_PERF_DATA_PLAN, data_plan_start);
-    if (result != NMO_OK) {
-        return result;
-    }
-
-    size_t data_size = data_plan.total_size;
+    if (result != NMO_OK) return result;
+    ctx->object_chunk_sizes = obj_sizes;
     nmo_log(ctx->logger, NMO_LOG_INFO, "  Data section unpack size: %zu bytes", data_size);
-    if (ctx->perf_stats != NULL) {
-        ctx->perf_stats->planned_chunk_bytes = data_size;
-    }
-
-    /* Allocate buffer */
+    if (ctx->perf_stats != NULL) ctx->perf_stats->planned_chunk_bytes = data_size;
     ctx->data_buffer = nmo_arena_alloc(save_scratch(ctx), data_size, 16);
-    if (ctx->data_buffer == NULL) {
-        return SAVE_ERR(NMO_ERR_NOMEM, "Data buffer allocation failed");
-    }
-
-    /* Serialize data section */
+    if (ctx->data_buffer == NULL) return SAVE_ERR(NMO_ERR_NOMEM, "Data buffer allocation failed");
     uint64_t data_write_start = save_perf_begin(ctx);
-    result = nmo_data_section_plan_write(
-        &data_sect, &data_plan, file_version, (uint8_t *)ctx->data_buffer, data_size);
+    result = nmo_data_section_write_direct(
+        &data_sect, file_version, mgr_sizes, obj_sizes, (uint8_t *)ctx->data_buffer, data_size);
     save_perf_end(ctx, NMO_SAVE_PERF_DATA_WRITE, data_write_start);
-
-    if (result != NMO_OK) {
-        return result;
-    }
-
+    if (result != NMO_OK) return result;
     ctx->data_unpack_size = data_size;
     ctx->stats.data_unpack_size = data_size;
-    if (ctx->perf_stats != NULL) {
-        ctx->perf_stats->data_unpacked_bytes = data_size;
-    }
-
+    if (ctx->perf_stats != NULL) ctx->perf_stats->data_unpacked_bytes = data_size;
     nmo_log(ctx->logger, NMO_LOG_INFO, "  Data section serialized: %zu bytes", data_size);
-
     NMO_RETURN_OK();
 }
 

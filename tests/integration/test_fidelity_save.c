@@ -458,6 +458,67 @@ TEST(fidelity_save, resizing_only_the_grid_rewrites_the_layer_buffer)
     nmo_context_release(ctx);
 }
 
+/* NMO_SAVE_REQUIRE_SCHEMA commits accurate fidelity digests/equivalences so a
+ * subsequent normal save reuses every unchanged object and yields matching chunks. */
+TEST(fidelity_save, require_schema_save_commits_fidelity_for_subsequent_save)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+
+    nmo_context_desc_t desc = {0};
+    desc.data_dir = NMO_TEST_DATA_DIR;
+    nmo_context_t *ctx = nmo_context_create(&desc);
+    ASSERT_NOT_NULL(ctx);
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/Ballance/base.cmo", NMO_TEST_DATA_DIR);
+    nmo_document_t *doc = load_document(ctx, path);
+    ASSERT_NOT_NULL(doc);
+
+    nmo_save_options_t schema_opt = nmo_save_options_default();
+    schema_opt.flags |= NMO_SAVE_REQUIRE_SCHEMA;
+    schema_opt.durability = NMO_SAVE_DURABILITY_FAST;
+    ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(doc, "fidelity_schema1.tmp", &schema_opt, NULL));
+
+    nmo_object_repository_t *repo = nmo_document_internal_repository(doc);
+    size_t captured_count = 0;
+    for (size_t i = 0; i < nmo_object_repository_get_count(repo); ++i) {
+        nmo_object_t *obj = nmo_object_repository_get_by_index(repo, i);
+        if (obj != NULL && obj->fidelity_captured) {
+            captured_count++;
+        }
+    }
+    ASSERT_TRUE(captured_count > 0u);
+
+    nmo_save_options_t plain_opt = nmo_save_options_default();
+    plain_opt.durability = NMO_SAVE_DURABILITY_FAST;
+    ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(doc, "fidelity_schema2.tmp", &plain_opt, NULL));
+
+    nmo_document_t *d1 = load_document(ctx, "fidelity_schema1.tmp");
+    nmo_document_t *d2 = load_document(ctx, "fidelity_schema2.tmp");
+    ASSERT_NOT_NULL(d1);
+    ASSERT_NOT_NULL(d2);
+    nmo_object_repository_t *r1 = nmo_document_internal_repository(d1);
+    nmo_object_repository_t *r2 = nmo_document_internal_repository(d2);
+    ASSERT_EQ(nmo_object_repository_get_count(r1), nmo_object_repository_get_count(r2));
+    for (size_t i = 0; i < nmo_object_repository_get_count(r1); ++i) {
+        const nmo_chunk_t *c1 = nmo_object_repository_get_by_index(r1, i)->chunk;
+        const nmo_chunk_t *c2 = nmo_object_repository_get_by_index(r2, i)->chunk;
+        if (c1 == NULL && c2 == NULL) continue;
+        ASSERT_NOT_NULL(c1);
+        ASSERT_NOT_NULL(c2);
+        ASSERT_EQ(c1->data.count, c2->data.count);
+        if (c1->data.count > 0) {
+            ASSERT_MEM_EQ(c1->data.data, c2->data.data, c1->data.count * sizeof(uint32_t));
+        }
+    }
+
+    remove("fidelity_schema1.tmp");
+    remove("fidelity_schema2.tmp");
+    nmo_document_release(d2);
+    nmo_document_release(d1);
+    nmo_document_release(doc);
+    nmo_context_release(ctx);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(fidelity_save, resizing_only_the_grid_rewrites_the_layer_buffer);
     REGISTER_TEST(fidelity_save, enum_and_flags_types_derive_from_integer);
@@ -465,4 +526,5 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(fidelity_save, full_save_after_a_strip_save_is_unchanged);
     REGISTER_TEST(fidelity_save, level_scene_follows_the_objects_when_indices_change);
     REGISTER_TEST(fidelity_save, edited_material_keeps_trailing_dwords);
+    REGISTER_TEST(fidelity_save, require_schema_save_commits_fidelity_for_subsequent_save);
 TEST_MAIN_END()

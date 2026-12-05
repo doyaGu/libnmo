@@ -674,9 +674,6 @@ static nmo_status_t chunk_remap_object_ids(nmo_chunk_t *chunk,
     }
 
     void *data_backup = NULL;
-    void *ids_backup = NULL;
-    void *refs_backup = NULL;
-    void *mgrs_backup = NULL;
     size_t data_bytes = 0;
     size_t ids_bytes = 0;
     size_t refs_bytes = 0;
@@ -691,6 +688,13 @@ static nmo_status_t chunk_remap_object_ids(nmo_chunk_t *chunk,
     result = validate_remap_array(&chunk->managers, "managers", &mgrs_bytes);
     NMO_RETURN_IF_ERROR(result);
 
+    /* Modern chunks with no tracked IDs and no embedded sub-chunks cannot be
+       modified by remap; avoid copying their entire payload into backup. */
+    if (chunk->chunk_version >= NMO_CHUNK_VERSION1 &&
+        chunk->ids.count == 0 && chunk->chunk_refs.count == 0) {
+        NMO_RETURN_OK();
+    }
+
     if (data_bytes > 0) {
         data_backup = nmo_arena_alloc(backup_arena, data_bytes, 8);
         if (data_backup == NULL) {
@@ -699,45 +703,10 @@ static nmo_status_t chunk_remap_object_ids(nmo_chunk_t *chunk,
         memcpy(data_backup, chunk->data.data, data_bytes);
     }
 
-    if (ids_bytes > 0) {
-        ids_backup = nmo_arena_alloc(backup_arena, ids_bytes, 8);
-        if (ids_backup == NULL) {
-            NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR, "Failed to allocate chunk ids backup");
-        }
-        memcpy(ids_backup, chunk->ids.data, ids_bytes);
-    }
-
-    if (refs_bytes > 0) {
-        refs_backup = nmo_arena_alloc(backup_arena, refs_bytes, 8);
-        if (refs_backup == NULL) {
-            NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR, "Failed to allocate chunk refs backup");
-        }
-        memcpy(refs_backup, chunk->chunk_refs.data, refs_bytes);
-    }
-
-    if (mgrs_bytes > 0) {
-        mgrs_backup = nmo_arena_alloc(backup_arena, mgrs_bytes, 8);
-        if (mgrs_backup == NULL) {
-            NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR, "Failed to allocate chunk managers backup");
-        }
-        memcpy(mgrs_backup, chunk->managers.data, mgrs_bytes);
-    }
-
     int remapped_count = 0;
     result = remap_object_ids_recursive(chunk, remap, &remapped_count);
-    if (result != NMO_OK) {
-        if (data_backup != NULL && chunk->data.data != NULL) {
-            memcpy(chunk->data.data, data_backup, data_bytes);
-        }
-        if (ids_backup != NULL && chunk->ids.data != NULL) {
-            memcpy(chunk->ids.data, ids_backup, ids_bytes);
-        }
-        if (refs_backup != NULL && chunk->chunk_refs.data != NULL) {
-            memcpy(chunk->chunk_refs.data, refs_backup, refs_bytes);
-        }
-        if (mgrs_backup != NULL && chunk->managers.data != NULL) {
-            memcpy(chunk->managers.data, mgrs_backup, mgrs_bytes);
-        }
+    if (result != NMO_OK && data_backup != NULL && chunk->data.data != NULL) {
+        memcpy(chunk->data.data, data_backup, data_bytes);
     }
 
     return result;

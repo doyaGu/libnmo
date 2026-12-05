@@ -5,6 +5,7 @@
 
 #include "object_storage_internal.h"
 #include "object/nmo_object_system.h"
+#include "object_system_internal.h"
 
 #include "object/nmo_object_repository.h"
 #include "object/nmo_class_ids.h"
@@ -649,6 +650,20 @@ static nmo_chunk_t *object_system_serialize_impl(
         return NULL;
     }
 
+    if (old_chunk != NULL && old_chunk->data.count > 0) {
+        result = nmo_chunk_array_reserve(
+            &new_chunk->data, arena, sizeof(uint32_t), old_chunk->data.count);
+        if (result != NMO_OK) {
+            nmo_chunk_set_file_context(new_chunk, NULL);
+            if (out_status != NULL) {
+                *out_status = result;
+            }
+            return NULL;
+        }
+        ((nmo_chunk_parser_state_t *)new_chunk->parser_state)->data_size =
+            new_chunk->data.capacity;
+    }
+
     nmo_serialize_context_t ser_ctx = nmo_serialize_context_create_with_scratch(
         arena, scratch, repo, NMO_SERIALIZE_FLAG_FILE_MODE, 0);
     ser_ctx.type_registry = type_rt->types;
@@ -809,16 +824,18 @@ nmo_status_t nmo_object_system_capture_fidelity(
     return NMO_OK;
 }
 
-nmo_fidelity_outcome_t nmo_object_system_fidelity_inspect(
+nmo_fidelity_outcome_t nmo_object_system_fidelity_inspect_ex(
     nmo_object_t *obj,
     const nmo_type_runtime_t *type_rt,
     nmo_arena_t *arena,
     nmo_arena_t *scratch,
     nmo_object_repository_t *repo,
     nmo_logger_t *logger,
-    nmo_chunk_t **out_current)
+    nmo_chunk_t **out_current,
+    uint64_t *out_digest)
 {
     if (out_current != NULL) *out_current = NULL;
+    if (out_digest != NULL) *out_digest = 0u;
     if (obj == NULL || !obj->fidelity_captured || obj->chunk == NULL) {
         return NMO_FIDELITY_UNKNOWN;
     }
@@ -828,9 +845,24 @@ nmo_fidelity_outcome_t nmo_object_system_fidelity_inspect(
     if (current == NULL) {
         return NMO_FIDELITY_UNKNOWN;
     }
+    const uint64_t digest = nmo_chunk_digest(current);
     if (out_current != NULL) *out_current = current;
-    return nmo_chunk_digest(current) == obj->fidelity_digest
+    if (out_digest != NULL) *out_digest = digest;
+    return digest == obj->fidelity_digest
         ? NMO_FIDELITY_UNCHANGED : NMO_FIDELITY_CHANGED;
+}
+
+nmo_fidelity_outcome_t nmo_object_system_fidelity_inspect(
+    nmo_object_t *obj,
+    const nmo_type_runtime_t *type_rt,
+    nmo_arena_t *arena,
+    nmo_arena_t *scratch,
+    nmo_object_repository_t *repo,
+    nmo_logger_t *logger,
+    nmo_chunk_t **out_current)
+{
+    return nmo_object_system_fidelity_inspect_ex(
+        obj, type_rt, arena, scratch, repo, logger, out_current, NULL);
 }
 
 nmo_chunk_t *nmo_object_system_fidelity_reuse(
@@ -866,11 +898,13 @@ nmo_chunk_t *nmo_object_system_fidelity_reuse(
     return chunk;
 }
 
-nmo_status_t nmo_object_system_fidelity_commit(
+nmo_status_t nmo_object_system_fidelity_commit_with_digest(
     nmo_object_t *obj,
     nmo_chunk_t *chunk,
     const nmo_chunk_t *original,
     const nmo_chunk_t *current,
+    uint64_t current_digest,
+    bool known_equivalent,
     const nmo_id_remap_t *load_to_file,
     nmo_arena_t *arena,
     uint32_t file_index,
@@ -882,6 +916,7 @@ nmo_status_t nmo_object_system_fidelity_commit(
         return NMO_ERR_INVALID_ARGUMENT;
     }
     if (obj->fidelity_canonical != NULL && original != NULL) {
+        known_equivalent = false;
         nmo_chunk_residue_stats_t stats;
         nmo_status_t status = nmo_chunk_merge_residue(
             chunk, original, obj->fidelity_canonical, load_to_file, arena, &stats);
@@ -892,7 +927,7 @@ nmo_status_t nmo_object_system_fidelity_commit(
     nmo_arena_t *storage = nmo_object_get_storage_arena(obj);
     nmo_chunk_t *previous = obj->fidelity_canonical;
     nmo_chunk_t *canonical = NULL;
-    if (storage != NULL && !nmo_chunk_equivalent_to_tracked(chunk, current)) {
+    if (!known_equivalent && storage != NULL && !nmo_chunk_equivalent_to_tracked(chunk, current)) {
         /* Saving again without touching the object must not pile up copies. */
         canonical =
             previous != NULL && nmo_chunk_equivalent(previous, current)
@@ -903,9 +938,29 @@ nmo_status_t nmo_object_system_fidelity_commit(
         }
     }
     obj->fidelity_canonical = canonical;
-    obj->fidelity_digest = nmo_chunk_digest(current);
+    obj->fidelity_digest = current_digest;
     obj->fidelity_captured = 1;
     obj->fidelity_load_index = file_index;
     obj->fidelity_load_count = file_count;
     return NMO_OK;
+}
+
+nmo_status_t nmo_object_system_fidelity_commit(
+    nmo_object_t *obj,
+    nmo_chunk_t *chunk,
+    const nmo_chunk_t *original,
+    const nmo_chunk_t *current,
+    const nmo_id_remap_t *load_to_file,
+    nmo_arena_t *arena,
+    uint32_t file_index,
+    uint32_t file_count,
+    size_t *out_ids_unknown)
+{
+    if (current == NULL) {
+        if (out_ids_unknown != NULL) *out_ids_unknown = 0;
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    return nmo_object_system_fidelity_commit_with_digest(
+        obj, chunk, original, current, nmo_chunk_digest(current), false,
+        load_to_file, arena, file_index, file_count, out_ids_unknown);
 }
