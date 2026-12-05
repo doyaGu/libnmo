@@ -7,6 +7,10 @@
 #include "object_diff_internal.h"
 
 #include "core/nmo_hash.h"
+#include "../platform/platform.h"
+#ifdef NMO_HAS_THREADS
+#include "platform/nmo_threads.h"
+#endif
 
 #include <math.h>
 #include <stdalign.h>
@@ -52,7 +56,8 @@ typedef struct {
     uint32_t active_count;
     uint64_t tag_mask;
     uint64_t list_hash;
-    bool grouped; /* true iff orig_count <= 64 and edges sorted by (tag, dense_rank) */
+    bool grouped;      /* true iff orig_count <= 64 and edges sorted by (tag, dense_rank) */
+    bool all_anchored; /* true iff active_count > 0 and every active edge has anchored_other >= 0 */
 } flood_node_slice_t;
 
 typedef struct {
@@ -115,6 +120,7 @@ static bool flood_edge_store_build(const graph_side_t *g,
 
         uint32_t ac = 0;
         uint64_t mask = 0ull;
+        bool all_anc = true;
         for (size_t k = 0; k < count; k++) {
             const topo_edge_t *te = &src_edges[start + k];
             uint32_t o = te->other;
@@ -128,12 +134,14 @@ static bool flood_edge_store_build(const graph_side_t *g,
             fe->other = o;
             fe->dense_rank = (uint16_t)ac;
             fe->pad_ = 0u;
+            if (anchored[o] < 0) all_anc = false;
             mask |= 1ull << (solve_hash_u64(tag) & 63u);
             ac++;
         }
         sl->active_count = ac;
         sl->tag_mask = mask;
         sl->grouped = (count <= 64u);
+        sl->all_anchored = (ac > 0u && all_anc);
 
         if (sl->grouped && ac > 1u) {
             flood_edge_t *arr = &out->edges[sl->active_start];
@@ -336,6 +344,19 @@ static float flood_edge_ctx_grouped_body(const flood_edge_t *a,
     return 0.5f * ((sum_a / (float)orig_na) + (sum_b / (float)orig_nb));
 }
 
+static inline float flood_edge_score_fast(const flood_edge_t *a,
+                                          const float *a_row,
+                                          const flood_edge_t *b)
+{
+    if (a->anchored_other >= 0) {
+        return ((uint32_t)a->anchored_other == b->other) ? 1.0f : 0.0f;
+    }
+    if (b->anchored_other >= 0 || a_row == NULL) {
+        return 0.0f;
+    }
+    return a_row[b->mat_pos];
+}
+
 static float flood_edge_ctx_grouped(const flood_edge_t *a,
                                     const float *const *a_rows,
                                     uint32_t na,
@@ -344,17 +365,49 @@ static float flood_edge_ctx_grouped(const flood_edge_t *a,
                                     uint32_t nb,
                                     uint32_t orig_nb)
 {
-    if (na == 1u && nb == 1u) {
-        if (a[0].tag != b[0].tag) return 0.0f;
-        float s;
-        if (a[0].anchored_other >= 0) {
-            s = ((uint32_t)a[0].anchored_other == b[0].other) ? 1.0f : 0.0f;
-        } else if (b[0].anchored_other >= 0 || a_rows[0] == NULL) {
-            s = 0.0f;
-        } else {
-            s = a_rows[0][b[0].mat_pos];
+    if (na == 1u) {
+        if (nb == 1u) {
+            if (a[0].tag != b[0].tag) return 0.0f;
+            float s = flood_edge_score_fast(&a[0], a_rows[0], &b[0]);
+            return 0.5f * ((s / (float)orig_na) + (s / (float)orig_nb));
         }
-        return 0.5f * ((s / (float)orig_na) + (s / (float)orig_nb));
+        uint64_t ta = a[0].tag;
+        float ba = 0.0f;
+        float sum_b = 0.0f;
+        for (uint32_t j = 0u; j < nb; j++) {
+            uint64_t tb = b[j].tag;
+            if (tb < ta) continue;
+            if (tb > ta) break;
+            float s = flood_edge_score_fast(&a[0], a_rows[0], &b[j]);
+            if (s > ba) ba = s;
+            sum_b += s;
+        }
+        return 0.5f * ((ba / (float)orig_na) + (sum_b / (float)orig_nb));
+    }
+
+    if (na == 2u && nb == 2u) {
+        uint64_t ta0 = a[0].tag;
+        uint64_t ta1 = a[1].tag;
+        uint64_t tb0 = b[0].tag;
+        uint64_t tb1 = b[1].tag;
+        if (ta0 < ta1) {
+            if (tb0 == ta0 && tb1 == ta1) {
+                float s0 = flood_edge_score_fast(&a[0], a_rows[0], &b[0]);
+                float s1 = flood_edge_score_fast(&a[1], a_rows[1], &b[1]);
+                float sum = s0 + s1;
+                return 0.5f * ((sum / (float)orig_na) + (sum / (float)orig_nb));
+            }
+        } else if (tb0 == ta0 && tb1 == ta0) {
+            float s00 = flood_edge_score_fast(&a[0], a_rows[0], &b[0]);
+            float s01 = flood_edge_score_fast(&a[0], a_rows[0], &b[1]);
+            float s10 = flood_edge_score_fast(&a[1], a_rows[1], &b[0]);
+            float s11 = flood_edge_score_fast(&a[1], a_rows[1], &b[1]);
+            float ba0 = s00 > s01 ? s00 : s01;
+            float ba1 = s10 > s11 ? s10 : s11;
+            float bb0 = s00 > s10 ? s00 : s10;
+            float bb1 = s01 > s11 ? s01 : s11;
+            return 0.5f * (((ba0 + ba1) / (float)orig_na) + ((bb0 + bb1) / (float)orig_nb));
+        }
     }
 
     /* Fixed-size stack zero-inits stay inline as SIMD stores instead of PLT bzero calls. */
@@ -435,12 +488,156 @@ static float flood_edge_ctx_fallback(const class_matrix_array_t *mats,
     return 0.5f * ((sum_a / (float)orig_na) + (sum_b / (float)orig_nb));
 }
 
+typedef struct {
+    uint64_t tag;
+    uint32_t other;
+    uint32_t start;
+    uint32_t count;
+    uint32_t last_b;
+    uint8_t used;
+} anc_slot_t;
+
+typedef struct {
+    anc_slot_t *slots;
+    size_t slot_cap;
+    uint32_t *postings;
+} anchored_index_t;
+
+static void anc_index_destroy(nmo_allocator_t *allocator, anchored_index_t *idx)
+{
+    if (!idx) return;
+    nmo_object_diff_free(allocator, idx->slots);
+    nmo_object_diff_free(allocator, idx->postings);
+    memset(idx, 0, sizeof(*idx));
+}
+
+static inline size_t anc_key_hash(uint64_t tag, uint32_t other)
+{
+    return (size_t)solve_hash_u64(tag ^ solve_hash_u64((uint64_t)other + 0x9e3779b97f4a7c15ull));
+}
+
+static void anc_index_build(const flood_edge_store_t *store2,
+                            const uint32_t *uniq_g2,
+                            size_t k2,
+                            nmo_allocator_t *allocator,
+                            anchored_index_t *out)
+{
+    memset(out, 0, sizeof(*out));
+    if (k2 < 32u) return;
+
+    size_t anc_edges = 0;
+    for (size_t b_idx = 0; b_idx < k2; b_idx++) {
+        const flood_node_slice_t *s2 = &store2->slices[uniq_g2[b_idx]];
+        const flood_edge_t *b = &store2->edges[s2->active_start];
+        for (uint32_t j = 0u; j < s2->active_count; j++) {
+            if (b[j].anchored_other >= 0) anc_edges++;
+        }
+    }
+    if (anc_edges == 0u) return;
+
+    size_t cap = solve_next_pow2(anc_edges * 2u + 1u);
+    anc_slot_t *slots = (anc_slot_t *)nmo_object_diff_alloc_array(
+        allocator, cap, sizeof(anc_slot_t), _Alignof(anc_slot_t), true);
+    if (!slots) return;
+
+    size_t mask = cap - 1u;
+    size_t total_postings = 0;
+    for (size_t b_idx = 0; b_idx < k2; b_idx++) {
+        const flood_node_slice_t *s2 = &store2->slices[uniq_g2[b_idx]];
+        const flood_edge_t *b = &store2->edges[s2->active_start];
+        uint32_t bi = (uint32_t)b_idx;
+        for (uint32_t j = 0u; j < s2->active_count; j++) {
+            if (b[j].anchored_other < 0) continue;
+            uint64_t tag = b[j].tag;
+            uint32_t other = b[j].other;
+            size_t pos = anc_key_hash(tag, other) & mask;
+            while (slots[pos].used && (slots[pos].tag != tag || slots[pos].other != other)) {
+                pos = (pos + 1u) & mask;
+            }
+            if (!slots[pos].used) {
+                slots[pos].used = 1u;
+                slots[pos].tag = tag;
+                slots[pos].other = other;
+                slots[pos].count = 1u;
+                slots[pos].last_b = bi;
+                total_postings++;
+            } else if (slots[pos].last_b != bi) {
+                slots[pos].count++;
+                slots[pos].last_b = bi;
+                total_postings++;
+            }
+        }
+    }
+
+    uint32_t *postings = (uint32_t *)nmo_object_diff_alloc_array(
+        allocator, total_postings, sizeof(uint32_t), _Alignof(uint32_t), false);
+    if (!postings) {
+        nmo_object_diff_free(allocator, slots);
+        return;
+    }
+
+    uint32_t offset = 0u;
+    for (size_t pos = 0; pos < cap; pos++) {
+        if (slots[pos].used) {
+            slots[pos].start = offset;
+            offset += slots[pos].count;
+            slots[pos].count = 0u;
+            slots[pos].last_b = UINT32_MAX;
+        }
+    }
+
+    for (size_t b_idx = 0; b_idx < k2; b_idx++) {
+        const flood_node_slice_t *s2 = &store2->slices[uniq_g2[b_idx]];
+        const flood_edge_t *b = &store2->edges[s2->active_start];
+        uint32_t bi = (uint32_t)b_idx;
+        for (uint32_t j = 0u; j < s2->active_count; j++) {
+            if (b[j].anchored_other < 0) continue;
+            uint64_t tag = b[j].tag;
+            uint32_t other = b[j].other;
+            size_t pos = anc_key_hash(tag, other) & mask;
+            while (slots[pos].tag != tag || slots[pos].other != other) {
+                pos = (pos + 1u) & mask;
+            }
+            if (slots[pos].last_b != bi) {
+                postings[slots[pos].start + slots[pos].count++] = bi;
+                slots[pos].last_b = bi;
+            }
+        }
+    }
+
+    out->slots = slots;
+    out->slot_cap = cap;
+    out->postings = postings;
+}
+
+static inline bool anc_index_find(const anchored_index_t *idx,
+                                  uint64_t tag,
+                                  uint32_t other,
+                                  uint32_t *out_start,
+                                  uint32_t *out_count)
+{
+    size_t mask = idx->slot_cap - 1u;
+    size_t pos = anc_key_hash(tag, other) & mask;
+    while (idx->slots[pos].used) {
+        if (idx->slots[pos].tag == tag && idx->slots[pos].other == other) {
+            *out_start = idx->slots[pos].start;
+            *out_count = idx->slots[pos].count;
+            return true;
+        }
+        pos = (pos + 1u) & mask;
+    }
+    return false;
+}
+
 static void compute_ctx_row(const class_matrix_array_t *mats,
                             const flood_edge_store_t *store1,
                             const flood_edge_store_t *store2,
+                            const anchored_index_t *anc_idx,
                             uint32_t g1_node,
                             const uint32_t *uniq_g2,
                             size_t k2,
+                            uint32_t *seen_stamp,
+                            uint32_t *stamp_cur,
                             float *dst_row)
 {
     const flood_node_slice_t *s1 = &store1->slices[g1_node];
@@ -466,6 +663,58 @@ static void compute_ctx_row(const class_matrix_array_t *mats,
         }
     }
 
+    /* Sparse path: when all active edges of g1_node point to anchored nodes,
+     * only side-2 nodes sharing at least one (tag, anchored_other) can score > 0. */
+    if (s1->all_anchored && anc_idx != NULL && anc_idx->slot_cap > 0u) {
+        memset(dst_row, 0, k2 * sizeof(float));
+        if (na == 1u) {
+            uint32_t p_start = 0u, p_count = 0u;
+            if (anc_index_find(anc_idx, a[0].tag, (uint32_t)a[0].anchored_other, &p_start, &p_count)) {
+                for (uint32_t pi = 0u; pi < p_count; pi++) {
+                    uint32_t b_idx = anc_idx->postings[p_start + pi];
+                    const flood_node_slice_t *s2 = &store2->slices[uniq_g2[b_idx]];
+                    const flood_edge_t *b = &store2->edges[s2->active_start];
+                    if (s1->grouped && s2->grouped) {
+                        dst_row[b_idx] = flood_edge_ctx_grouped(
+                            a, a_rows, na, orig_na, b, s2->active_count, s2->orig_count);
+                    } else {
+                        dst_row[b_idx] = flood_edge_ctx_fallback(
+                            mats, a, na, orig_na, s1->grouped, b, s2->active_count, s2->orig_count, s2->grouped);
+                    }
+                }
+            }
+            return;
+        }
+        if (seen_stamp != NULL && stamp_cur != NULL) {
+            uint32_t stamp = ++(*stamp_cur);
+            if (stamp == 0u) {
+                memset(seen_stamp, 0, k2 * sizeof(uint32_t));
+                stamp = ++(*stamp_cur);
+            }
+            for (uint32_t p = 0u; p < na; p++) {
+                uint32_t p_start = 0u, p_count = 0u;
+                if (!anc_index_find(anc_idx, a[p].tag, (uint32_t)a[p].anchored_other, &p_start, &p_count)) {
+                    continue;
+                }
+                for (uint32_t pi = 0u; pi < p_count; pi++) {
+                    uint32_t b_idx = anc_idx->postings[p_start + pi];
+                    if (seen_stamp[b_idx] == stamp) continue;
+                    seen_stamp[b_idx] = stamp;
+                    const flood_node_slice_t *s2 = &store2->slices[uniq_g2[b_idx]];
+                    const flood_edge_t *b = &store2->edges[s2->active_start];
+                    if (s1->grouped && s2->grouped) {
+                        dst_row[b_idx] = flood_edge_ctx_grouped(
+                            a, a_rows, na, orig_na, b, s2->active_count, s2->orig_count);
+                    } else {
+                        dst_row[b_idx] = flood_edge_ctx_fallback(
+                            mats, a, na, orig_na, s1->grouped, b, s2->active_count, s2->orig_count, s2->grouped);
+                    }
+                }
+            }
+            return;
+        }
+    }
+
     for (size_t b_idx = 0; b_idx < k2; b_idx++) {
         const flood_node_slice_t *s2 = &store2->slices[uniq_g2[b_idx]];
         if (s2->active_count == 0u || (mask1 & s2->tag_mask) == 0ull) {
@@ -488,7 +737,238 @@ typedef struct {
     edge_dedup_t out2;
     edge_dedup_t in1;
     edge_dedup_t in2;
+    anchored_index_t out2_anc;
+    anchored_index_t in2_anc;
 } mat_flood_dedup_t;
+
+#define FLOOD_MAX_WORKERS 8u
+#define FLOOD_PAR_MIN_CELLS (65536u)
+#define FLOOD_ROW_CHUNK 16u
+
+typedef struct {
+    float *row_out;
+    float *row_in;
+    uint32_t *seen_stamp;
+    uint32_t stamp_cur;
+    float max_delta;
+} flood_worker_scratch_t;
+
+typedef struct {
+    const class_matrix_array_t *mats;
+    const flood_edge_store_t *store1;
+    const flood_edge_store_t *store2;
+    const anchored_index_t *anc_idx;
+    const uint32_t *uniq_g1;
+    const uint32_t *uniq_g2;
+    size_t k1;
+    size_t k2;
+    float *table;
+    size_t next_row;
+    flood_worker_scratch_t *scratches;
+    size_t next_worker_id;
+#ifdef NMO_HAS_THREADS
+    nmo_platform_mutex_t lock;
+    bool use_lock;
+#endif
+} flood_table_job_t;
+
+static void flood_table_worker(void *arg)
+{
+    flood_table_job_t *job = (flood_table_job_t *)arg;
+    size_t wid = 0;
+#ifdef NMO_HAS_THREADS
+    if (job->use_lock) {
+        nmo_platform_mutex_lock(&job->lock);
+        wid = job->next_worker_id++;
+        nmo_platform_mutex_unlock(&job->lock);
+    }
+#endif
+    flood_worker_scratch_t *sc = &job->scratches[wid];
+    for (;;) {
+        size_t r0 = job->k1, r1 = job->k1;
+#ifdef NMO_HAS_THREADS
+        if (job->use_lock) {
+            nmo_platform_mutex_lock(&job->lock);
+            r0 = job->next_row;
+            r1 = r0 + FLOOD_ROW_CHUNK;
+            if (r1 > job->k1) r1 = job->k1;
+            job->next_row = r1;
+            nmo_platform_mutex_unlock(&job->lock);
+        } else
+#endif
+        {
+            r0 = job->next_row;
+            r1 = job->k1;
+            job->next_row = r1;
+        }
+        if (r0 >= job->k1) break;
+        for (size_t a = r0; a < r1; a++) {
+            compute_ctx_row(job->mats, job->store1, job->store2, job->anc_idx,
+                            job->uniq_g1[a], job->uniq_g2, job->k2,
+                            sc->seen_stamp, &sc->stamp_cur,
+                            &job->table[a * job->k2]);
+        }
+    }
+}
+
+static void fill_ctx_table(const class_matrix_array_t *mats,
+                           const flood_edge_store_t *store1,
+                           const flood_edge_store_t *store2,
+                           const anchored_index_t *anc_idx,
+                           const edge_dedup_t *d1,
+                           const edge_dedup_t *d2,
+                           float *table,
+                           flood_worker_scratch_t *scratches,
+                           size_t max_workers)
+{
+    size_t k1 = d1->unique_count;
+    size_t k2 = d2->unique_count;
+    if (k1 == 0u || k2 == 0u) return;
+
+    flood_table_job_t job;
+    memset(&job, 0, sizeof(job));
+    job.mats = mats;
+    job.store1 = store1;
+    job.store2 = store2;
+    job.anc_idx = anc_idx;
+    job.uniq_g1 = d1->unique_g;
+    job.uniq_g2 = d2->unique_g;
+    job.k1 = k1;
+    job.k2 = k2;
+    job.table = table;
+    job.scratches = scratches;
+
+#ifdef NMO_HAS_THREADS
+    size_t workers = max_workers;
+    if (k1 < 16u || k1 * k2 < FLOOD_PAR_MIN_CELLS) workers = 1u;
+    if (workers > k1 / 8u) workers = k1 / 8u;
+    if (workers > 1u && nmo_platform_mutex_init(&job.lock)) {
+        job.use_lock = true;
+        nmo_platform_thread_t threads[FLOOD_MAX_WORKERS];
+        size_t started = 0u;
+        for (size_t t = 1u; t < workers; t++) {
+            if (nmo_platform_thread_start(&threads[started], flood_table_worker, &job)) {
+                started++;
+            }
+        }
+        flood_table_worker(&job);
+        for (size_t t = 0u; t < started; t++) {
+            nmo_platform_thread_join(&threads[t]);
+        }
+        nmo_platform_mutex_destroy(&job.lock);
+        return;
+    }
+#else
+    (void)max_workers;
+#endif
+    flood_table_worker(&job);
+}
+
+typedef struct {
+    const class_matrix_array_t *mats;
+    class_matrix_t *m;
+    const mat_flood_dedup_t *d;
+    const flood_edge_store_t *out1_store;
+    const flood_edge_store_t *out2_store;
+    const flood_edge_store_t *in1_store;
+    const flood_edge_store_t *in2_store;
+    const float *out_table;
+    const float *in_table;
+    size_t next_row;
+    flood_worker_scratch_t *scratches;
+    size_t next_worker_id;
+#ifdef NMO_HAS_THREADS
+    nmo_platform_mutex_t lock;
+    bool use_lock;
+#endif
+} flood_rows_job_t;
+
+static void flood_rows_worker(void *arg)
+{
+    flood_rows_job_t *job = (flood_rows_job_t *)arg;
+    size_t wid = 0;
+#ifdef NMO_HAS_THREADS
+    if (job->use_lock) {
+        nmo_platform_mutex_lock(&job->lock);
+        wid = job->next_worker_id++;
+        nmo_platform_mutex_unlock(&job->lock);
+    }
+#endif
+    flood_worker_scratch_t *sc = &job->scratches[wid];
+    class_matrix_t *m = job->m;
+    const mat_flood_dedup_t *d = job->d;
+    size_t ko2 = d->out2.unique_count;
+    size_t ki2 = d->in2.unique_count;
+    const uint32_t *rep_out2 = d->out2.rep_of;
+    const uint32_t *rep_in2 = d->in2.rep_of;
+    uint32_t prev_ro = UINT32_MAX;
+    uint32_t prev_ri = UINT32_MAX;
+    float local_max = 0.0f;
+
+    for (;;) {
+        size_t r0 = m->n1, r1 = m->n1;
+#ifdef NMO_HAS_THREADS
+        if (job->use_lock) {
+            nmo_platform_mutex_lock(&job->lock);
+            r0 = job->next_row;
+            r1 = r0 + FLOOD_ROW_CHUNK;
+            if (r1 > m->n1) r1 = m->n1;
+            job->next_row = r1;
+            nmo_platform_mutex_unlock(&job->lock);
+        } else
+#endif
+        {
+            r0 = job->next_row;
+            r1 = m->n1;
+            job->next_row = r1;
+        }
+        if (r0 >= m->n1) break;
+
+        for (size_t i = r0; i < r1; i++) {
+            uint32_t ro = d->out1.rep_of[i];
+            uint32_t ri = d->in1.rep_of[i];
+            const float *orow;
+            const float *irow;
+
+            if (job->out_table != NULL) {
+                orow = &job->out_table[(size_t)ro * ko2];
+            } else {
+                if (ro != prev_ro) {
+                    compute_ctx_row(job->mats, job->out1_store, job->out2_store, &d->out2_anc,
+                                    d->out1.unique_g[ro], d->out2.unique_g, ko2,
+                                    sc->seen_stamp, &sc->stamp_cur, sc->row_out);
+                    prev_ro = ro;
+                }
+                orow = sc->row_out;
+            }
+
+            if (job->in_table != NULL) {
+                irow = &job->in_table[(size_t)ri * ki2];
+            } else {
+                if (ri != prev_ri) {
+                    compute_ctx_row(job->mats, job->in1_store, job->in2_store, &d->in2_anc,
+                                    d->in1.unique_g[ri], d->in2.unique_g, ki2,
+                                    sc->seen_stamp, &sc->stamp_cur, sc->row_in);
+                    prev_ri = ri;
+                }
+                irow = sc->row_in;
+            }
+
+            const float *s0_row = &m->s0[i * m->n2];
+            const float *s_row = &m->s[i * m->n2];
+            float *tmp_row = &m->tmp[i * m->n2];
+            for (size_t j = 0; j < m->n2; j++) {
+                float ns = 0.6f * s0_row[j] + 0.25f * orow[rep_out2[j]] + 0.15f * irow[rep_in2[j]];
+                if (ns < 0.0f) ns = 0.0f;
+                if (ns > 1.0f) ns = 1.0f;
+                tmp_row[j] = ns;
+                float delta = fabsf(ns - s_row[j]);
+                if (delta > local_max) local_max = delta;
+            }
+        }
+    }
+    sc->max_delta = local_max;
+}
 
 bool nmo_object_diff_run_flood(const graph_side_t *g1,
                                const graph_side_t *g2,
@@ -537,6 +1017,7 @@ bool nmo_object_diff_run_flood(const graph_side_t *g1,
 
     mat_flood_dedup_t *dedups = NULL;
     size_t max_k2 = 0;
+    size_t max_cells = 0;
     if (ok) {
         dedups = (mat_flood_dedup_t *)nmo_object_diff_alloc_array(
             allocator, mats->count, sizeof(mat_flood_dedup_t), _Alignof(mat_flood_dedup_t), true);
@@ -549,17 +1030,45 @@ bool nmo_object_diff_run_flood(const graph_side_t *g1,
              edge_dedup_build(m->u1, m->n1, &in1_store, allocator, &dedups[mi].in1) &&
              edge_dedup_build(m->u2, m->n2, &in2_store, allocator, &dedups[mi].in2);
         if (ok) {
+            anc_index_build(&out2_store, dedups[mi].out2.unique_g, dedups[mi].out2.unique_count,
+                            allocator, &dedups[mi].out2_anc);
+            anc_index_build(&in2_store, dedups[mi].in2.unique_g, dedups[mi].in2.unique_count,
+                            allocator, &dedups[mi].in2_anc);
             if (dedups[mi].out2.unique_count > max_k2) max_k2 = dedups[mi].out2.unique_count;
             if (dedups[mi].in2.unique_count > max_k2) max_k2 = dedups[mi].in2.unique_count;
+            size_t cells = m->n1 * m->n2;
+            if (cells > max_cells) max_cells = cells;
         }
     }
 
-    float *row_out_buf = NULL;
-    float *row_in_buf = NULL;
+    size_t max_workers = 1u;
+#ifdef NMO_HAS_THREADS
+    if (max_cells >= FLOOD_PAR_MIN_CELLS) {
+        unsigned cpus = nmo_platform_cpu_count();
+        max_workers = cpus > FLOOD_MAX_WORKERS ? FLOOD_MAX_WORKERS : (size_t)cpus;
+        if (max_workers < 1u) max_workers = 1u;
+    }
+#endif
+
+    flood_worker_scratch_t scratches[FLOOD_MAX_WORKERS];
+    memset(scratches, 0, sizeof(scratches));
     if (ok && max_k2 > 0) {
-        row_out_buf = (float *)nmo_object_diff_alloc_array(allocator, max_k2, sizeof(float), _Alignof(float), false);
-        row_in_buf = (float *)nmo_object_diff_alloc_array(allocator, max_k2, sizeof(float), _Alignof(float), false);
-        if (!row_out_buf || !row_in_buf) ok = false;
+        for (size_t w = 0; w < max_workers; w++) {
+            scratches[w].row_out = (float *)nmo_object_diff_alloc_array(
+                allocator, max_k2, sizeof(float), _Alignof(float), false);
+            scratches[w].row_in = (float *)nmo_object_diff_alloc_array(
+                allocator, max_k2, sizeof(float), _Alignof(float), false);
+            scratches[w].seen_stamp = (uint32_t *)nmo_object_diff_alloc_array(
+                allocator, max_k2, sizeof(uint32_t), _Alignof(uint32_t), true);
+            if (!scratches[w].row_out || !scratches[w].row_in || !scratches[w].seen_stamp) {
+                if (w == 0u) {
+                    ok = false;
+                } else {
+                    max_workers = w;
+                }
+                break;
+            }
+        }
     }
 
     const size_t kMaxCacheEntries = 4u * 1024u * 1024u;
@@ -585,11 +1094,8 @@ bool nmo_object_diff_run_flood(const graph_side_t *g1,
                 out_table = (float *)nmo_object_diff_alloc_array(
                     allocator, out_entries, sizeof(float), _Alignof(float), false);
                 if (out_table != NULL) {
-                    for (size_t a = 0; a < ko1; a++) {
-                        compute_ctx_row(mats, &out1_store, &out2_store,
-                                        d->out1.unique_g[a], d->out2.unique_g, ko2,
-                                        &out_table[a * ko2]);
-                    }
+                    fill_ctx_table(mats, &out1_store, &out2_store, &d->out2_anc,
+                                   &d->out1, &d->out2, out_table, scratches, max_workers);
                 }
             }
             if (ki1 < m->n1 && ki1 > 0 && ki2 > 0 &&
@@ -598,73 +1104,77 @@ bool nmo_object_diff_run_flood(const graph_side_t *g1,
                 in_table = (float *)nmo_object_diff_alloc_array(
                     allocator, in_entries, sizeof(float), _Alignof(float), false);
                 if (in_table != NULL) {
-                    for (size_t a = 0; a < ki1; a++) {
-                        compute_ctx_row(mats, &in1_store, &in2_store,
-                                        d->in1.unique_g[a], d->in2.unique_g, ki2,
-                                        &in_table[a * ki2]);
-                    }
+                    fill_ctx_table(mats, &in1_store, &in2_store, &d->in2_anc,
+                                   &d->in1, &d->in2, in_table, scratches, max_workers);
                 }
             }
 
-            uint32_t prev_ro = UINT32_MAX;
-            uint32_t prev_ri = UINT32_MAX;
-            const uint32_t *rep_out2 = d->out2.rep_of;
-            const uint32_t *rep_in2 = d->in2.rep_of;
+            flood_rows_job_t rjob;
+            memset(&rjob, 0, sizeof(rjob));
+            rjob.mats = mats;
+            rjob.m = m;
+            rjob.d = d;
+            rjob.out1_store = &out1_store;
+            rjob.out2_store = &out2_store;
+            rjob.in1_store = &in1_store;
+            rjob.in2_store = &in2_store;
+            rjob.out_table = out_table;
+            rjob.in_table = in_table;
+            rjob.scratches = scratches;
 
-            for (size_t i = 0; i < m->n1; i++) {
-                uint32_t ro = d->out1.rep_of[i];
-                uint32_t ri = d->in1.rep_of[i];
-                const float *orow;
-                const float *irow;
-
-                if (out_table != NULL) {
-                    orow = &out_table[(size_t)ro * ko2];
-                } else {
-                    if (ro != prev_ro) {
-                        compute_ctx_row(mats, &out1_store, &out2_store,
-                                        d->out1.unique_g[ro], d->out2.unique_g, ko2, row_out_buf);
-                        prev_ro = ro;
+            size_t used_workers = 1u;
+            scratches[0].max_delta = 0.0f;
+#ifdef NMO_HAS_THREADS
+            size_t workers = max_workers;
+            if (m->n1 < 16u || m->n1 * m->n2 < FLOOD_PAR_MIN_CELLS) workers = 1u;
+            if (workers > m->n1 / 8u) workers = m->n1 / 8u;
+            if (workers > 1u && nmo_platform_mutex_init(&rjob.lock)) {
+                rjob.use_lock = true;
+                for (size_t w = 0; w < workers; w++) scratches[w].max_delta = 0.0f;
+                nmo_platform_thread_t threads[FLOOD_MAX_WORKERS];
+                size_t started = 0u;
+                for (size_t t = 1u; t < workers; t++) {
+                    if (nmo_platform_thread_start(&threads[started], flood_rows_worker, &rjob)) {
+                        started++;
                     }
-                    orow = row_out_buf;
                 }
-
-                if (in_table != NULL) {
-                    irow = &in_table[(size_t)ri * ki2];
-                } else {
-                    if (ri != prev_ri) {
-                        compute_ctx_row(mats, &in1_store, &in2_store,
-                                        d->in1.unique_g[ri], d->in2.unique_g, ki2, row_in_buf);
-                        prev_ri = ri;
-                    }
-                    irow = row_in_buf;
+                used_workers = started + 1u;
+                flood_rows_worker(&rjob);
+                for (size_t t = 0u; t < started; t++) {
+                    nmo_platform_thread_join(&threads[t]);
                 }
+                nmo_platform_mutex_destroy(&rjob.lock);
+            } else
+#endif
+            {
+                flood_rows_worker(&rjob);
+            }
 
-                const float *s0_row = &m->s0[i * m->n2];
-                float *tmp_row = &m->tmp[i * m->n2];
-                for (size_t j = 0; j < m->n2; j++) {
-                    float ns = 0.6f * s0_row[j] + 0.25f * orow[rep_out2[j]] + 0.15f * irow[rep_in2[j]];
-                    if (ns < 0.0f) ns = 0.0f;
-                    if (ns > 1.0f) ns = 1.0f;
-                    tmp_row[j] = ns;
+            for (size_t w = 0; w < used_workers; w++) {
+                if (scratches[w].max_delta > max_delta) {
+                    max_delta = scratches[w].max_delta;
                 }
             }
 
             nmo_object_diff_free(allocator, out_table);
             nmo_object_diff_free(allocator, in_table);
 
-            for (size_t k = 0; k < m->n1 * m->n2; k++) {
-                float delta = fabsf(m->tmp[k] - m->s[k]);
-                if (delta > max_delta) max_delta = delta;
-                m->s[k] = m->tmp[k];
+            if (m->n1 * m->n2 > 0u) {
+                memcpy(m->s, m->tmp, m->n1 * m->n2 * sizeof(float));
             }
         }
         if (max_delta < kEps) break;
     }
 
-    nmo_object_diff_free(allocator, row_out_buf);
-    nmo_object_diff_free(allocator, row_in_buf);
+    for (size_t w = 0; w < FLOOD_MAX_WORKERS; w++) {
+        nmo_object_diff_free(allocator, scratches[w].row_out);
+        nmo_object_diff_free(allocator, scratches[w].row_in);
+        nmo_object_diff_free(allocator, scratches[w].seen_stamp);
+    }
     if (dedups != NULL) {
         for (size_t mi = 0; mi < mats->count; mi++) {
+            anc_index_destroy(allocator, &dedups[mi].out2_anc);
+            anc_index_destroy(allocator, &dedups[mi].in2_anc);
             edge_dedup_destroy(allocator, &dedups[mi].out1);
             edge_dedup_destroy(allocator, &dedups[mi].out2);
             edge_dedup_destroy(allocator, &dedups[mi].in1);

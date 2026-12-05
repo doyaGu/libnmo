@@ -838,6 +838,84 @@ TEST(object_diff, deduplicated_duplicate_bucket_with_high_degree_hub) {
     fixture_destroy(&fx);
 }
 
+TEST(object_diff, sparse_anchored_index_and_parallel_deg2_flood) {
+    diff_fixture_t fx;
+    ASSERT_TRUE(fixture_init(&fx));
+
+    /* N = 260 triggers k2 >= 32 (anchored inverted index), na == 1 & na == 2
+     * sparse rows, na == 2 && nb == 2 same-tag grouped fast path, and multi-thread
+     * row flooding (260 * 260 = 67,600 >= FLOOD_PAR_MIN_CELLS). */
+    enum { N = 260 };
+    nmo_ref_t *refs1 = (nmo_ref_t *)calloc((size_t)N * 2u, sizeof(nmo_ref_t));
+    nmo_ref_t *refs2 = (nmo_ref_t *)calloc((size_t)N * 2u, sizeof(nmo_ref_t));
+    ASSERT_NOT_NULL(refs1);
+    ASSERT_NOT_NULL(refs2);
+
+    for (uint32_t k = 0u; k < (uint32_t)N; k++) {
+        char oname[32];
+        snprintf(oname, sizeof(oname), "Anchor_%03u", k);
+        uint32_t k2 = (uint32_t)(N - 1u) - k;
+
+        nmo_object_t *o1 = add_object(fx.ctx, fx.doc1, 1u + k, CID_OWNER, oname, sizeof(owner_state_t));
+        nmo_object_t *o2 = add_object(fx.ctx, fx.doc2, 5001u + k2, CID_OWNER, oname, sizeof(owner_state_t));
+        ASSERT_NOT_NULL(o1);
+        ASSERT_NOT_NULL(o2);
+        ((owner_state_t *)nmo_object_get_state(o1))->child = 1001u + k;
+        ((owner_state_t *)nmo_object_get_state(o1))->tag = (int32_t)k;
+        ((owner_state_t *)nmo_object_get_state(o2))->child = 6001u + k2;
+        ((owner_state_t *)nmo_object_get_state(o2))->tag = (int32_t)k;
+
+        nmo_object_t *n1 = add_object(fx.ctx, fx.doc1, 1001u + k, CID_NODE, "Node", sizeof(node_state_t));
+        nmo_object_t *n2 = add_object(fx.ctx, fx.doc2, 6001u + k2, CID_NODE, "Node", sizeof(node_state_t));
+        ASSERT_NOT_NULL(n1);
+        ASSERT_NOT_NULL(n2);
+        ((node_state_t *)nmo_object_get_state(n1))->parent = 1u + k;
+        ((node_state_t *)nmo_object_get_state(n1))->value = 77;
+        ((node_state_t *)nmo_object_get_state(n2))->parent = 5001u + k2;
+        ((node_state_t *)nmo_object_get_state(n2))->value = 77;
+
+        nmo_object_t *r1 = add_object(fx.ctx, fx.doc1, 2001u + k, CID_REFARRAY, "Pair", sizeof(ref_array_state_t));
+        nmo_object_t *r2 = add_object(fx.ctx, fx.doc2, 7001u + k2, CID_REFARRAY, "Pair", sizeof(ref_array_state_t));
+        ASSERT_NOT_NULL(r1);
+        ASSERT_NOT_NULL(r2);
+
+        uint32_t next_k = (k + 1u) % (uint32_t)N;
+        uint32_t next_k2 = (uint32_t)(N - 1u) - next_k;
+        refs1[k * 2u + 0u] = nmo_ref_from_id(1u + k);
+        refs1[k * 2u + 1u] = nmo_ref_from_id(1u + next_k);
+        refs2[k * 2u + 0u] = nmo_ref_from_id(5001u + k2);
+        refs2[k * 2u + 1u] = nmo_ref_from_id(5001u + next_k2);
+
+        ref_array_state_t *rs1 = (ref_array_state_t *)nmo_object_get_state(r1);
+        ref_array_state_t *rs2 = (ref_array_state_t *)nmo_object_get_state(r2);
+        rs1->targets = (nmo_array_t){
+            .data = &refs1[k * 2u],
+            .count = 2u,
+            .capacity = 2u,
+            .element_size = sizeof(nmo_ref_t),
+        };
+        rs2->targets = (nmo_array_t){
+            .data = &refs2[k * 2u],
+            .count = 2u,
+            .capacity = 2u,
+            .element_size = sizeof(nmo_ref_t),
+        };
+    }
+
+    nmo_diff_result_t diff;
+    ASSERT_EQ(NMO_OK, run_diff(&fx, NULL, &diff));
+    ASSERT_EQ((size_t)(N * 3), diff.identical_count);
+    ASSERT_EQ(0u, diff.changed_count);
+    ASSERT_EQ(0u, diff.renamed_count);
+    ASSERT_EQ(0u, diff.added_count);
+    ASSERT_EQ(0u, diff.removed_count);
+    nmo_diff_result_destroy(&diff);
+
+    fixture_destroy(&fx);
+    free(refs1);
+    free(refs2);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(object_diff, pure_rename_not_add_remove_not_identical);
     REGISTER_TEST(object_diff, rename_and_changed_both_reported);
@@ -852,5 +930,6 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(object_diff, result_stable_across_repeated_runs);
     REGISTER_TEST(object_diff, format_path_prefers_explicit_type_view_name);
     REGISTER_TEST(object_diff, deduplicated_duplicate_bucket_with_high_degree_hub);
+    REGISTER_TEST(object_diff, sparse_anchored_index_and_parallel_deg2_flood);
 TEST_MAIN_END()
 

@@ -569,6 +569,9 @@ else()
 endif()
 
 target_compile_definitions(nmo PRIVATE NMO_BUILDING_CORE=1)
+if(NOT EMSCRIPTEN)
+    target_compile_definitions(nmo PRIVATE NMO_HAS_THREADS=1)
+endif()
 
 if(NMO_ENABLE_CHECKPOINTS)
     target_compile_definitions(nmo PUBLIC NMO_HAS_CHECKPOINTS=1)
