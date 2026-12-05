@@ -99,6 +99,8 @@ static void error_worker_fn(void *arg) {
             return;
         }
     }
+    /* Exit with a pending error. The next worker must start clean. */
+    nmo_last_error_setf(NMO_ERR_NOT_FOUND, NMO_SEVERITY_INFO, __FILE__, 1, "worker exit");
     ctx->ok = 1;
 }
 
@@ -108,10 +110,11 @@ TEST(error, last_error_multithread_isolation) {
 
     error_thread_ctx_t ctx = {0};
     nmo_platform_thread_t thread;
-    ASSERT_TRUE(nmo_platform_thread_start(&thread, error_worker_fn, &ctx));
-    nmo_platform_thread_join(&thread);
-
-    ASSERT_EQ(1, ctx.ok);
+    for (int i = 0; i < 2; ++i) {
+        ASSERT_TRUE(nmo_platform_thread_start(&thread, error_worker_fn, &ctx));
+        nmo_platform_thread_join(&thread);
+        ASSERT_EQ(1, ctx.ok);
+    }
     ASSERT_EQ(NMO_ERR_INVALID_FORMAT, nmo_last_error_code());
     ASSERT_EQ(77, nmo_last_error_line());
     ASSERT_STR_EQ("main thread error", nmo_last_error_message());
