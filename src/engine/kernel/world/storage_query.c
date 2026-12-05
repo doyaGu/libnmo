@@ -367,24 +367,52 @@ nmo_object_id_t nmo_world_storage_named(const nmo_world_t *world, const char *na
     return 0u;
 }
 
-static void *storage_get_slot(const nmo_world_t *world, const ws_storage_t *st,
-                              const ws_slot_t *slot, nmo_object_id_t id, nmo_component_id_t c)
+static inline void *storage_get_from_segment(const ws_storage_t *st, const ws_segment_t *seg,
+                                             uint32_t row_idx, nmo_object_id_t id,
+                                             nmo_component_id_t c)
 {
-    (void)world;
+    uint16_t column = NMO_WORLD_NO_COLUMN;
+    if ((c & NMO_WORLD_REGISTERED_COMPONENT_BIT) == 0u) {
+        if (seg->stateless) {
+            return NULL;
+        }
+        const ws_table_t *table = seg->table;
+        if (c < table->layer_limit) {
+            column = table->layer_column_of[c];
+        }
+        if (column == NMO_WORLD_NO_COLUMN) {
+            return NULL;
+        }
+        return (uint8_t *)seg->columns[column] + (size_t)row_idx * table->strides[column];
+    }
     const ws_component_t *component = component_of(st, c);
     if (component != NULL && component->kind == NMO_COMPONENT_SPARSE) {
         const uint32_t *entry = sparse_entry(component, id);
         return entry != NULL ? sparse_data(component, *entry) : NULL;
     }
-    nmo_world_row_t row = row_at(segment_of(st, slot), slot->row);
-    return nmo_world_row_get(&row, c);
+    const ws_table_t *table = seg->table;
+    uint32_t idx = c & ~NMO_WORLD_REGISTERED_COMPONENT_BIT;
+    if (idx < table->registered_limit) {
+        column = table->registered_column_of[idx];
+    }
+    if (column == NMO_WORLD_NO_COLUMN) {
+        return NULL;
+    }
+    return (uint8_t *)seg->columns[column] + (size_t)row_idx * table->strides[column];
 }
 
 void *nmo_world_storage_get(const nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c)
 {
     const ws_storage_t *st = storage_of(world);
-    const ws_slot_t *slot = slot_of(st, id);
-    return slot != NULL ? storage_get_slot(world, st, slot, id, c) : NULL;
+    const ws_slot_t *slot = slot_held(st, id);
+    if (slot == NULL) {
+        return NULL;
+    }
+    const ws_segment_t *seg = segment_of(st, slot);
+    if (!bit_get(seg->live, slot->row)) {
+        return NULL;
+    }
+    return storage_get_from_segment(st, seg, slot->row, id, c);
 }
 
 void *nmo_world_storage_get_held(const nmo_world_t *world, nmo_object_id_t id,
@@ -392,7 +420,10 @@ void *nmo_world_storage_get_held(const nmo_world_t *world, nmo_object_id_t id,
 {
     const ws_storage_t *st = storage_of(world);
     const ws_slot_t *slot = slot_held(st, id);
-    return slot != NULL ? storage_get_slot(world, st, slot, id, c) : NULL;
+    if (slot == NULL) {
+        return NULL;
+    }
+    return storage_get_from_segment(st, segment_of(st, slot), slot->row, id, c);
 }
 
 /* References hold world IDs */
