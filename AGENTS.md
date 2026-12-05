@@ -35,7 +35,7 @@ Apply these rules to cross-frame state in the engine, building blocks, IVP adapt
 
 ### Checkpoint validation
 
-The scripts below live in `apps/ballance/scripts/`. Pass `--nmo` the checkpoint-enabled CLI and `--game` the Ballance installation. Give each benchmark its own `--output` path.
+The scripts below live in `apps/ballance/scripts/`, the checkpoint harness that stays in libnmo; the Ballance map toolchain is the separate BallanceToolkit repository. Pass `--nmo` the checkpoint-enabled CLI and `--game` the Ballance installation. Give each benchmark its own `--output` path.
 
 - For behavior changes, run `ballance_verify_checkpoints.py --probe-replay` to exercise checkpoint probes against independent runs on the same platform and check the parent continuation. The default invocation only replays the short Level 1 trace on the ordinary backend. Exercise checkpoint-disabled, Web and no-IVP configurations affected by changes to shared code or build guards.
 - For bitwise fixture comparisons, match the macOS arm64 Release and IVP arithmetic settings in `apps/ballance/tests/fixtures/checkpoint/manifest.json`. Use `--region` for the short trace, add `--evidence pre-M1-evidence.zip` for the full Level 1/6 traces, and use `--region --nodes probe --probe-reference "$LEGACY_NMO"` for the POSIX fork comparison. Investigate the first differing frame, entity and field before updating a reference.

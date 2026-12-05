@@ -94,9 +94,8 @@ files, allowing a local `Level_01.NMO` to override the installed level.
 accelerates across a jump, `precision` tracks narrow beams, and `push:N`
 heads for a target for at most N frames. The final four values can wait for
 a named moving object near a location. A finite end frame releases the
-arrow keys to the window user. See the
-[Ballance steering points](ballance-level-builder.md#the-autopilots-points)
-for the JSON representation used by the route builder.
+arrow keys to the window user. BallanceToolkit's level builder guide gives
+the JSON representation its route builder uses for these points.
 
 `--steer-log` requires steering and records the selected ball's trajectory,
 target, keys and runtime identity. `--physics-log` records every movable
@@ -105,7 +104,7 @@ physical body's pose after each simulation step as CSV:
 nonphysical objects are absent. Opening, writing or closing a trace can
 fail the run; a missing trace is not a successful observation.
 
-The [Ballance native motion guide](ballance-native-resources.md) explains
+BallanceToolkit's native motion guide explains
 how these poses are checked against per-body contracts. Sampled poses do
 not cover all positions between frames.
 

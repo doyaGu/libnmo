@@ -426,14 +426,11 @@ To switch an existing build to the new reference-compatible default, reconfigure
 it with `-DIVP_STABLE_INTERNAL_STATE=OFF`. The configuration output reports
 the selected stable-internal-state value.
 
-Tooling for one game lives under `apps/`, outside the libraries, which know nothing of it:
-`apps/ballance/` holds the `ballance` Python package (`ballance/`, including `specs/*.json` and
-`python3 -m ballance`), the Ballance level scripts (`scripts/`), and the data they read (`data/`);
-[docs/ballance-level-builder.md](docs/ballance-level-builder.md) describes them.
-
-[`apps/ballance-editor/`](apps/ballance-editor/README.md) is a separate application
-that consumes the toolchain. It has its own launcher, browser assets and tests;
-editor development is paused. The toolchain has no dependency on that application.
+The tools for building, checking, playing and solving Ballance levels, and
+the browser level editor, live in a separate repository, BallanceToolkit,
+which reaches libnmo through the `nmo` CLI, the shared library and `data/`.
+`apps/ballance/` keeps only the checkpoint and simulation-pool harness that
+libnmo's engine checks run (see [Runtime checkpoints](AGENTS.md#runtime-checkpoints-and-simulation-pool)).
 
 ### Key Design Decisions
 
@@ -625,18 +622,6 @@ cc app.c $(pkg-config --cflags libnmo-lua libnmo-project) $(pkg-config --static 
   in a headless run of the game.
 - [API Tiers](docs/api-tiers.md): which public APIs are stable and what
   each tier promises.
-- [Ballance Level Format](docs/ballance-level-format.md): what a Ballance
-  level file holds, measured on the 13 original levels.
-- [Ballance Level Builder](docs/ballance-level-builder.md): building,
-  checking and playing levels with `apps/ballance`.
-- [Free-form Ballance Geometry](docs/ballance-freeform.md): rail and floor
-  paths, connectors, holed platforms, scenery attachments and route templates.
-- [Ballance Native Resources and Motion](docs/ballance-native-resources.md):
-  extraction provenance, placement entries, motion contracts and original-level probes.
-- [Ballance Passage and Landing Constraints](docs/ballance-spatial-constraints.md):
-  floor support, ball clearance, cross-layer arrivals and passage motion rules.
-- [Ballance Actions and Replayable Scenarios](docs/ballance-gameplay-scenarios.md):
-  native action conditions, bounded negative cases and checkpoint recovery.
 - [Ballance Test Base](docs/plans/2026-11-02-ballance-test-base.md): implemented
   native gameplay loading, sector starts and local contact probes.
 
