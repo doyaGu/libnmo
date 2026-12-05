@@ -15,11 +15,13 @@
 #include "format/nmo_chunk.h"
 #include "format/nmo_chunk_api.h"
 #include "format/nmo_chunk_context.h"
+#include "../format/chunk_internal.h"
 #include "format/nmo_chunk_residue.h"
 
 #include "object/nmo_deserialize_context.h"
 #include "object/nmo_serialize_context.h"
 #include "object/builtin/nmo_animation_schemas.h"
+#include "object/builtin/nmo_mesh_schemas.h"
 
 #include "type/nmo_type_system.h"
 #include "type/nmo_type_query.h"
@@ -710,6 +712,12 @@ static nmo_chunk_t *object_system_serialize_impl(
         }
     }
 
+    /* Only these writers encode every file-dependent scalar as a tracked ID.
+     * Other writers may use the file context directly, including extensions. */
+    if (state_only && schema_type->vtable->serialize != nmo_mesh_serialize &&
+        schema_type->vtable->serialize != nmo_objectanimation_serialize) {
+        nmo_chunk_mark_non_id_file_ctx(new_chunk);
+    }
     nmo_chunk_close(new_chunk);
 
     if (logger) {

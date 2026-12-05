@@ -519,7 +519,85 @@ TEST(fidelity_save, require_schema_save_commits_fidelity_for_subsequent_save)
     nmo_context_release(ctx);
 }
 
+/* A schema can embed a file index in an ordinary dword without recording it
+ * in the chunk's ID list. Its writer needs the actual save context. */
+static nmo_status_t write_custom_reference(const void *state, nmo_chunk_t *chunk,
+                                          const nmo_type_descriptor_t *type, void *context)
+{
+    (void)type;
+    (void)context;
+    uint32_t encoded;
+    nmo_status_t status = nmo_chunk_encode_object_id(chunk, *(const nmo_object_id_t *)state, &encoded);
+    if (status == NMO_OK) status = nmo_chunk_write_identifier(chunk, 0x1234u);
+    if (status == NMO_OK) status = nmo_chunk_write_dword(chunk, encoded);
+    return status;
+}
+
+static nmo_status_t read_custom_reference(void *state, nmo_chunk_t *chunk,
+                                          const nmo_type_descriptor_t *type, void *context)
+{
+    (void)type;
+    (void)context;
+    nmo_status_t status = nmo_chunk_seek_identifier(chunk, 0x1234u);
+    return status == NMO_OK ? nmo_chunk_read_object_id(chunk, state) : status;
+}
+
+TEST(fidelity_save, custom_writer_receives_file_index_mapping)
+{
+    nmo_context_desc_t desc = {0};
+    nmo_context_t *ctx = nmo_context_create(&desc);
+    ASSERT_NOT_NULL(ctx);
+    static const nmo_type_vtable_t vtable = {
+        .serialize = write_custom_reference, .deserialize = read_custom_reference,
+    };
+    nmo_type_descriptor_t type = {
+        .guid = NMO_GUID(0xab010000u, 1u), .class_id = 210u, .name = "CustomReference",
+        .category = NMO_TYPE_CATEGORY_STRUCT, .flags = NMO_TYPE_FLAG_POD,
+        .size = sizeof(nmo_object_id_t), .alignment = _Alignof(nmo_object_id_t), .vtable = &vtable,
+    };
+    nmo_type_registry_t *registry = nmo_context_get_type_registry(ctx);
+    ASSERT_EQ(NMO_OK, nmo_type_registry_begin_update(registry));
+    ASSERT_EQ(NMO_OK, nmo_type_registry_register(registry, &type));
+    ASSERT_EQ(NMO_OK, nmo_type_registry_finalize(registry));
+
+    nmo_document_t *doc = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(doc);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(doc);
+    nmo_object_t *obj = nmo_object_create(nmo_context_get_allocator(ctx), 42u, type.class_id);
+    ASSERT_NOT_NULL(obj);
+    ASSERT_EQ(NMO_OK, nmo_object_set_type_guid(obj, type.guid));
+    ASSERT_EQ(NMO_OK, nmo_object_alloc_state(obj, sizeof(nmo_object_id_t)));
+    *(nmo_object_id_t *)nmo_object_get_state(obj) = 42u;
+    ASSERT_EQ(NMO_OK, nmo_object_repository_add(repo, &obj));
+    obj = nmo_object_repository_find_by_id(repo, 42u);
+    nmo_arena_t *arena = nmo_document_internal_arena(doc);
+    const nmo_type_runtime_t *runtime = nmo_context_get_type_runtime(ctx);
+    obj->chunk = nmo_object_system_serialize_object_state(obj, runtime, arena, arena, repo, NULL, NULL);
+    ASSERT_NOT_NULL(obj->chunk);
+    ASSERT_EQ(NMO_OK, nmo_object_system_capture_fidelity(repo, runtime, NULL, NULL));
+    ASSERT_TRUE(obj->fidelity_captured);
+
+    nmo_save_options_t options = nmo_save_options_default();
+    options.flags |= NMO_SAVE_REQUIRE_SCHEMA;
+    ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(doc, SCRATCH_FILE, &options, NULL));
+    nmo_document_t *saved = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(saved);
+    nmo_load_options_t load = nmo_load_options_default();
+    load.profile = NMO_LOAD_PROFILE_OBJECTS;
+    ASSERT_EQ(NMO_OK, nmo_document_internal_load_file(saved, SCRATCH_FILE, &load, NULL));
+    obj = nmo_object_repository_get_by_index(nmo_document_internal_repository(saved), 0);
+    ASSERT_NOT_NULL(obj);
+    ASSERT_NOT_NULL(obj->chunk);
+    ASSERT_EQ(3u, obj->chunk->data.count);
+    ASSERT_EQ(0u, ((const uint32_t *)obj->chunk->data.data)[2]);
+    remove(SCRATCH_FILE);
+    nmo_document_release(saved);
+    nmo_document_release(doc);
+    nmo_context_release(ctx);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(fidelity_save, custom_writer_receives_file_index_mapping);
     REGISTER_TEST(fidelity_save, resizing_only_the_grid_rewrites_the_layer_buffer);
     REGISTER_TEST(fidelity_save, enum_and_flags_types_derive_from_integer);
     REGISTER_TEST(fidelity_save, state_the_schema_refuses_keeps_its_loaded_chunk);
