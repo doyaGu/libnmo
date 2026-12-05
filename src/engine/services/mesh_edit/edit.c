@@ -274,6 +274,9 @@ void nmo_engine_mesh_restore_positions(nmo_engine_t *engine, nmo_object_id_t mes
         return;
     }
     uint32_t count = eng_mesh_edit_vertex_count(engine, mesh);
+    if (count != 0 && size >= sizeof(nmo_vector_t)) {
+        eng_mesh_mark_box_dirty(engine, mesh);
+    }
     for (uint32_t i = 0; i < count && i < size / sizeof(nmo_vector_t); ++i) {
         memcpy(&copy->vertices[i].position, (const uint8_t *)data + (size_t)i * sizeof(nmo_vector_t),
                sizeof(nmo_vector_t));

@@ -246,6 +246,14 @@ TEST(engine_runtime_opt, mesh_local_box_cache_invalidation_and_rollback)
     ASSERT_FLOAT_EQ(0.0f, bmin.x, 1e-5f);
     ASSERT_FLOAT_EQ(0.0f, bmax.z, 1e-5f);
 
+    const nmo_vector_t restored = {8.0f, 9.0f, 10.0f};
+    nmo_engine_mesh_restore_positions(f.engine, mesh, &restored, sizeof(restored));
+    ASSERT_TRUE(eng_entity_local_box(f.engine, eidx, &bmin, &bmax));
+    ASSERT_FLOAT_EQ(8.0f, bmax.x, 1e-5f);
+    ASSERT_FLOAT_EQ(9.0f, bmax.y, 1e-5f);
+    ASSERT_FLOAT_EQ(10.0f, bmax.z, 1e-5f);
+    nmo_engine_mesh_positions_changed(f.engine, mesh, false);
+
     /* Direct vertex write marks mesh dirty and eng_entity_local_box reflects the edit immediately. */
     const nmo_vector_t p1 = {10.0f, 20.0f, 30.0f};
     nmo_engine_mesh_set_vertex_position(f.engine, mesh, 0, &p1);
