@@ -427,7 +427,7 @@ static nmo_status_t nmo_chunk_require_valid_identifier_entry(
         NMO_CHUNK_RETURN_ERROR(NMO_ERR_INVALID_FORMAT, NMO_SEVERITY_ERROR,
                                "Invalid next identifier position");
     }
-    NMO_RETURN_OK();
+    return NMO_OK;
 }
 
 nmo_status_t nmo_chunk_seek_identifier(nmo_chunk_t *chunk, uint32_t id) {

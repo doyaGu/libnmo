@@ -275,8 +275,10 @@ static nmo_status_t object_index_add_to_table(
 {
     object_array_t *arr = NULL;
     bool created_entry = false;
-    nmo_status_t lookup_result = nmo_hash_table_get(table, key, &arr);
-    if (lookup_result == NMO_ERR_NOT_FOUND) {
+    if (table == NULL || key == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    if (!nmo_hash_table_lookup(table, key, &arr)) {
         arr = object_array_create(initial_capacity, allocator);
         if (arr == NULL) {
             return NMO_ERR_NOMEM;
@@ -301,8 +303,6 @@ static nmo_status_t object_index_add_to_table(
             return insert_result;
         }
         created_entry = true;
-    } else if (lookup_result != NMO_OK) {
-        return lookup_result;
     }
 
     nmo_status_t add_result = object_array_add(arr, object, allocator);
@@ -319,8 +319,8 @@ static void object_index_remove_object_from_tables(
 {
     if ((flags & NMO_INDEX_BUILD_CLASS) != 0u && index->class_index != NULL) {
         object_array_t *arr = NULL;
-        if (nmo_hash_table_get(
-                index->class_index, &object->class_id, &arr) == NMO_OK) {
+        if (nmo_hash_table_lookup(
+                index->class_index, &object->class_id, &arr)) {
             (void)object_array_remove(arr, object->id);
             if (arr != NULL && arr->count == 0) {
                 (void)nmo_hash_table_remove(index->class_index, &object->class_id);
@@ -332,7 +332,7 @@ static void object_index_remove_object_from_tables(
         const char *name = nmo_object_get_name(object);
         if (name != NULL && name[0] != '\0') {
             object_array_t *arr = NULL;
-            if (nmo_hash_table_get(index->name_index, &name, &arr) == NMO_OK) {
+            if (nmo_hash_table_lookup(index->name_index, &name, &arr)) {
                 (void)object_array_remove(arr, object->id);
                 if (arr != NULL && arr->count == 0) {
                     (void)nmo_hash_table_remove(index->name_index, &name);
@@ -344,8 +344,8 @@ static void object_index_remove_object_from_tables(
     if ((flags & NMO_INDEX_BUILD_GUID) != 0u && index->guid_index != NULL &&
         !nmo_guid_is_null(object->type_guid)) {
         object_array_t *arr = NULL;
-        if (nmo_hash_table_get(
-                index->guid_index, &object->type_guid, &arr) == NMO_OK) {
+        if (nmo_hash_table_lookup(
+                index->guid_index, &object->type_guid, &arr)) {
             (void)object_array_remove(arr, object->id);
             if (arr != NULL && arr->count == 0) {
                 (void)nmo_hash_table_remove(index->guid_index, &object->type_guid);
@@ -619,7 +619,7 @@ nmo_object_t **nmo_object_index_get_by_class(
     /* Use index if available */
     if (index->class_index != NULL) {
         object_array_t *arr = NULL;
-        if (nmo_hash_table_get(index->class_index, &class_id, &arr) == NMO_OK) {
+        if (nmo_hash_table_lookup(index->class_index, &class_id, &arr)) {
             *out_count = arr->count;
             return arr->objects;
         }
@@ -659,7 +659,7 @@ nmo_object_t *nmo_object_index_find_by_name(
     /* Use index if available */
     if (index->name_index != NULL) {
         object_array_t *arr = NULL;
-        if (nmo_hash_table_get(index->name_index, &name, &arr) == NMO_OK) {
+        if (nmo_hash_table_lookup(index->name_index, &name, &arr)) {
             /* Filter by class if specified */
             if (class_id != 0) {
                 for (size_t i = 0; i < arr->count; i++) {
@@ -696,7 +696,7 @@ nmo_object_t **nmo_object_index_get_by_name_all(
 
     if (index->name_index != NULL) {
         object_array_t *arr = NULL;
-        if (nmo_hash_table_get(index->name_index, &name, &arr) == NMO_OK) {
+        if (nmo_hash_table_lookup(index->name_index, &name, &arr)) {
             /* No class filter */
             if (class_id == 0) {
                 *out_count = arr->count;
@@ -796,7 +796,7 @@ nmo_object_t *nmo_object_index_find_by_guid(
     /* Use index if available */
     if (index->guid_index != NULL) {
         object_array_t *arr = NULL;
-        if (nmo_hash_table_get(index->guid_index, &guid, &arr) == NMO_OK) {
+        if (nmo_hash_table_lookup(index->guid_index, &guid, &arr)) {
             return arr->count > 0 ? arr->objects[0] : NULL;
         }
         return NULL;
@@ -835,7 +835,7 @@ nmo_object_t **nmo_object_index_get_by_guid_all(
 
     if (index->guid_index != NULL) {
         object_array_t *arr = NULL;
-        if (nmo_hash_table_get(index->guid_index, &guid, &arr) == NMO_OK) {
+        if (nmo_hash_table_lookup(index->guid_index, &guid, &arr)) {
             *out_count = arr->count;
             return arr->objects;
         }

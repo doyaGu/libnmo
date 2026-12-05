@@ -6,6 +6,9 @@
 #include <string.h>
 #include <stdarg.h>
 #include <stdio.h>
+#if defined(_MSC_VER) && !defined(__GNUC__) && !defined(__clang__)
+#include <intrin.h>
+#endif
 
 // Error message table
 static const char *error_messages[] = {
@@ -68,26 +71,77 @@ typedef struct nmo_last_error_state {
     nmo_severity_t severity;
     const char *file;
     int line;
+    uint8_t dirty;
     char message[NMO_LAST_ERROR_MESSAGE_SIZE];
 } nmo_last_error_state_t;
+
+#if defined(__GNUC__) || defined(__clang__)
+NMO_LAST_ERROR_DIRTY_VIS_ int32_t nmo_last_error_dirty_threads_ = 0;
+
+static inline int32_t nmo_dirty_load(void) {
+    return __atomic_load_n(&nmo_last_error_dirty_threads_, __ATOMIC_RELAXED);
+}
+
+static inline void nmo_dirty_inc(void) {
+    __atomic_fetch_add(&nmo_last_error_dirty_threads_, 1, __ATOMIC_RELAXED);
+}
+
+static inline void nmo_dirty_dec(void) {
+    __atomic_fetch_sub(&nmo_last_error_dirty_threads_, 1, __ATOMIC_RELAXED);
+}
+#elif defined(_MSC_VER)
+volatile long nmo_last_error_dirty_threads_ = 0;
+
+static inline long nmo_dirty_load(void) {
+    return nmo_last_error_dirty_threads_;
+}
+
+static inline void nmo_dirty_inc(void) {
+    _InterlockedIncrement(&nmo_last_error_dirty_threads_);
+}
+
+static inline void nmo_dirty_dec(void) {
+    _InterlockedDecrement(&nmo_last_error_dirty_threads_);
+}
+#else
+static int32_t nmo_last_error_dirty_threads_ = 0;
+
+static inline int32_t nmo_dirty_load(void) {
+    return nmo_last_error_dirty_threads_;
+}
+
+static inline void nmo_dirty_inc(void) {
+    nmo_last_error_dirty_threads_++;
+}
+
+static inline void nmo_dirty_dec(void) {
+    nmo_last_error_dirty_threads_--;
+}
+#endif
 
 static NMO_THREAD_LOCAL nmo_last_error_state_t tls_last_error = {0};
 
 void nmo_last_error_clear(void) {
     /* Every successful return clears it: leave a clear state untouched. */
-    if (tls_last_error.code == NMO_OK && tls_last_error.message[0] == '\0' &&
-        tls_last_error.file == NULL && tls_last_error.line == 0 &&
-        tls_last_error.severity == NMO_SEVERITY_DEBUG) {
+    if (nmo_dirty_load() == 0) {
         return;
     }
+    if (!tls_last_error.dirty) {
+        return;
+    }
+    tls_last_error.dirty = 0;
     tls_last_error.code = NMO_OK;
     tls_last_error.severity = NMO_SEVERITY_DEBUG;
     tls_last_error.file = NULL;
     tls_last_error.line = 0;
     tls_last_error.message[0] = '\0';
+    nmo_dirty_dec();
 }
 
 nmo_last_error_saved_t *nmo_last_error_save(void) {
+    if (nmo_dirty_load() == 0 || !tls_last_error.dirty) {
+        return NULL;
+    }
     if (tls_last_error.code == NMO_OK && tls_last_error.message[0] == '\0') {
         return NULL;
     }
@@ -102,31 +156,59 @@ void nmo_last_error_restore(nmo_last_error_saved_t *saved) {
     if (saved == NULL) {
         return;
     }
+    const uint8_t was_dirty = tls_last_error.dirty;
+    const uint8_t now_dirty = saved->dirty;
     tls_last_error = *saved;
+    if (!was_dirty && now_dirty) {
+        nmo_dirty_inc();
+    } else if (was_dirty && !now_dirty) {
+        nmo_dirty_dec();
+    }
     free(saved);
 }
 
 nmo_error_code_t nmo_last_error_code(void) {
+    if (nmo_dirty_load() == 0) {
+        return NMO_OK;
+    }
     return tls_last_error.code;
 }
 
 nmo_severity_t nmo_last_error_severity(void) {
+    if (nmo_dirty_load() == 0) {
+        return NMO_SEVERITY_DEBUG;
+    }
     return tls_last_error.severity;
 }
 
 const char *nmo_last_error_file(void) {
+    if (nmo_dirty_load() == 0) {
+        return NULL;
+    }
     return tls_last_error.file;
 }
 
 int nmo_last_error_line(void) {
+    if (nmo_dirty_load() == 0) {
+        return 0;
+    }
     return tls_last_error.line;
 }
 
 const char *nmo_last_error_message(void) {
+    if (nmo_dirty_load() == 0) {
+        return "";
+    }
     return tls_last_error.message;
 }
 
 size_t nmo_last_error_message_copy(char *dst, size_t cap) {
+    if (nmo_dirty_load() == 0) {
+        if (cap > 0 && dst != NULL) {
+            dst[0] = '\0';
+        }
+        return 0;
+    }
     size_t len = strlen(tls_last_error.message);
     if (cap > 0 && dst != NULL) {
         size_t copy_len = (len < cap - 1) ? len : cap - 1;
@@ -187,15 +269,26 @@ static void nmo_last_error_set_v(nmo_error_code_t code,
         }
         memmove(tls_last_error.message, text, len);
         tls_last_error.message[len] = '\0';
-        return;
+    } else {
+        va_list args_copy;
+        va_copy(args_copy, args);
+        int msg_len = vsnprintf(tls_last_error.message, NMO_LAST_ERROR_MESSAGE_SIZE, fmt, args_copy);
+        va_end(args_copy);
+        if (msg_len < 0) {
+            tls_last_error.message[0] = '\0';
+        }
     }
 
-    va_list args_copy;
-    va_copy(args_copy, args);
-    int msg_len = vsnprintf(tls_last_error.message, NMO_LAST_ERROR_MESSAGE_SIZE, fmt, args_copy);
-    va_end(args_copy);
-    if (msg_len < 0) {
-        tls_last_error.message[0] = '\0';
+    const uint8_t now_dirty =
+        (tls_last_error.code != NMO_OK || tls_last_error.message[0] != '\0' ||
+         tls_last_error.file != NULL || tls_last_error.line != 0 ||
+         tls_last_error.severity != NMO_SEVERITY_DEBUG) ? 1u : 0u;
+    if (!tls_last_error.dirty && now_dirty) {
+        tls_last_error.dirty = 1u;
+        nmo_dirty_inc();
+    } else if (tls_last_error.dirty && !now_dirty) {
+        tls_last_error.dirty = 0u;
+        nmo_dirty_dec();
     }
 }
 

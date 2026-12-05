@@ -659,7 +659,7 @@ const nmo_type_descriptor_t* nmo_type_registry_find_by_guid(
     if (!registry) return NULL;
 
     nmo_type_id_t type_id;
-    if (nmo_hash_table_get(registry->guid_map, &guid, &type_id) != NMO_OK) {
+    if (!nmo_hash_table_lookup(registry->guid_map, &guid, &type_id)) {
         return NULL;
     }
 
@@ -676,7 +676,7 @@ const nmo_type_descriptor_t* nmo_type_registry_find_by_name(
     if (!registry || !name) return NULL;
 
     nmo_type_id_t type_id;
-    if (nmo_hash_table_get(registry->name_map, &name, &type_id) == NMO_OK) {
+    if (nmo_hash_table_lookup(registry->name_map, &name, &type_id)) {
         if (type_id < 0 || (size_t)type_id >= registry->types.count) return NULL;
         nmo_type_descriptor_t *type = *(nmo_type_descriptor_t **)nmo_arena_array_get(
             (nmo_arena_array_t*)&registry->types, type_id);

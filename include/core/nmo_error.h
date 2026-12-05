@@ -190,12 +190,44 @@ NMO_API void nmo_last_error_setf(nmo_error_code_t code,
         return (nmo_status_t)(code); \
     } while (0)
 
+#if defined(NMO_BUILDING_CORE) && !defined(__cplusplus)
+#if defined(__GNUC__) || defined(__clang__)
+#if !defined(_WIN32)
+#define NMO_LAST_ERROR_DIRTY_VIS_ __attribute__((visibility("hidden")))
+#else
+#define NMO_LAST_ERROR_DIRTY_VIS_
+#endif
+NMO_LAST_ERROR_DIRTY_VIS_ extern int32_t nmo_last_error_dirty_threads_;
+#define NMO_LAST_ERROR_CLEAR_FAST_() \
+    do { \
+        if (__builtin_expect(__atomic_load_n(&nmo_last_error_dirty_threads_, __ATOMIC_RELAXED) != 0, 0)) { \
+            nmo_last_error_clear(); \
+        } \
+    } while (0)
+#elif defined(_MSC_VER)
+#define NMO_LAST_ERROR_DIRTY_VIS_
+extern volatile long nmo_last_error_dirty_threads_;
+#define NMO_LAST_ERROR_CLEAR_FAST_() \
+    do { \
+        if (nmo_last_error_dirty_threads_ != 0) { \
+            nmo_last_error_clear(); \
+        } \
+    } while (0)
+#else
+#define NMO_LAST_ERROR_DIRTY_VIS_
+#define NMO_LAST_ERROR_CLEAR_FAST_() nmo_last_error_clear()
+#endif
+#else
+#define NMO_LAST_ERROR_DIRTY_VIS_
+#define NMO_LAST_ERROR_CLEAR_FAST_() nmo_last_error_clear()
+#endif
+
 /**
  * @brief Clear last-error and return NMO_OK
  */
 #define NMO_RETURN_OK() \
     do { \
-        nmo_last_error_clear(); \
+        NMO_LAST_ERROR_CLEAR_FAST_(); \
         return NMO_OK; \
     } while (0)
 

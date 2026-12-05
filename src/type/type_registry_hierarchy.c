@@ -140,7 +140,7 @@ const nmo_type_descriptor_t* nmo_type_registry_find_by_class_id(
     if (!registry || class_id == 0) return NULL;
 
     nmo_type_id_t type_id;
-    if (nmo_hash_table_get(registry->class_id_map, &class_id, &type_id) != NMO_OK) {
+    if (!nmo_hash_table_lookup(registry->class_id_map, &class_id, &type_id)) {
         return NULL;
     }
 
@@ -169,7 +169,7 @@ const nmo_type_descriptor_t* nmo_type_registry_find_by_class_id_inherited(
 
     nmo_type_id_t cached_id = NMO_TYPE_ID_INVALID;
     if (mutable_registry->class_id_inherited_map &&
-        nmo_hash_table_get(mutable_registry->class_id_inherited_map, &class_id, &cached_id) == NMO_OK) {
+        nmo_hash_table_lookup(mutable_registry->class_id_inherited_map, &class_id, &cached_id)) {
         if (class_id < NMO_TYPE_CLASS_ID_FAST_LIMIT && cached_id >= 0) {
             mutable_registry->class_id_inherited_fast[class_id] = (uint32_t)cached_id + 1u;
         }

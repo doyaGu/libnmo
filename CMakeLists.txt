@@ -267,13 +267,17 @@ set(NMO_CORE_SOURCES
     src/core/shared_library.c
 )
 
+if(NOT EMSCRIPTEN)
+    list(APPEND NMO_CORE_SOURCES src/platform/threads.c)
+endif()
+
 if(NMO_ENABLE_CHECKPOINTS)
     add_library(nmo_lz4_objects OBJECT deps/lz4/lz4.c)
     set_target_properties(nmo_lz4_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
     target_compile_options(nmo_lz4_objects PRIVATE $<IF:$<C_COMPILER_ID:MSVC>,/WX-,-Wno-error>)
-    # The page tracking and threads the checkpoint region builds on. The region
+    # The page tracking the checkpoint region builds on. The region
     # itself (src/region) and lz4 compile into nmo_engine.
-    list(APPEND NMO_CORE_SOURCES src/platform/checkpoint_pages.c src/platform/threads.c)
+    list(APPEND NMO_CORE_SOURCES src/platform/checkpoint_pages.c)
 endif()
 
 # IO layer sources
@@ -551,6 +555,8 @@ if(NMO_BUILD_SHARED)
 else()
     add_library(nmo STATIC ${NMO_SOURCES})
 endif()
+
+target_compile_definitions(nmo PRIVATE NMO_BUILDING_CORE=1)
 
 if(NMO_ENABLE_CHECKPOINTS)
     target_compile_definitions(nmo PUBLIC NMO_HAS_CHECKPOINTS=1)

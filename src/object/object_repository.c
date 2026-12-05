@@ -220,7 +220,7 @@ static void nmo_object_repository_unlink_name(
     }
 
     nmo_object_t *mapped = NULL;
-    if (nmo_hash_table_get(repo->name_table, &obj->name, &mapped) != NMO_OK ||
+    if (!nmo_hash_table_lookup(repo->name_table, &obj->name, &mapped) ||
         mapped != obj) {
         return;
     }
@@ -346,8 +346,8 @@ static void nmo_object_repository_unlink_file_id(
     }
 
     nmo_object_t *mapped = NULL;
-    if (nmo_hash_table_get(
-            repo->file_id_table, &obj->file_id, &mapped) != NMO_OK ||
+    if (!nmo_hash_table_lookup(
+            repo->file_id_table, &obj->file_id, &mapped) ||
         mapped != obj) {
         return;
     }
@@ -400,7 +400,7 @@ nmo_status_t nmo_object_repository_intern_unresolved_ref(
     }
 
     nmo_object_id_t token = NMO_OBJECT_ID_NONE;
-    if (nmo_hash_table_get(repo->unresolved_raw_to_token, &raw_id, &token) == NMO_OK) {
+    if (nmo_hash_table_lookup(repo->unresolved_raw_to_token, &raw_id, &token)) {
         *out_token = token;
         return NMO_OK;
     }
@@ -657,7 +657,7 @@ nmo_object_t *nmo_object_repository_find_by_name(const nmo_object_repository_t *
     }
 
     nmo_object_t *obj = NULL;
-    if (nmo_hash_table_get(repo->name_table, &name, &obj) == NMO_OK) {
+    if (nmo_hash_table_lookup(repo->name_table, &name, &obj)) {
         return obj;
     }
 
@@ -674,7 +674,7 @@ nmo_object_t *nmo_object_repository_find_by_file_id(const nmo_object_repository_
     }
 
     nmo_object_t *obj = NULL;
-    if (nmo_hash_table_get(repo->file_id_table, &file_id, &obj) == NMO_OK) {
+    if (nmo_hash_table_lookup(repo->file_id_table, &file_id, &obj)) {
         return obj;
     }
 

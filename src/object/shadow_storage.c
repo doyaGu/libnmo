@@ -268,7 +268,7 @@ const void *nmo_shadow_get_chunk_tail(const nmo_shadow_storage_t *storage,
     }
 
     shadow_entry_t entry;
-    if (nmo_hash_table_get(storage->chunk_tails, &chunk_id, &entry) == NMO_OK) {
+    if (nmo_hash_table_lookup(storage->chunk_tails, &chunk_id, &entry)) {
         if (out_size) *out_size = entry.size;
         return entry.data;
     }
