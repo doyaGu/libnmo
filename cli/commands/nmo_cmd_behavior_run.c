@@ -512,12 +512,21 @@ static bool run_steer_waited(const nmo_engine_t *engine, const run_steer_t *stee
            hypotf(m[12] - at[0], m[14] - at[1]) <= at[2];
 }
 
+static uint32_t run_arrow_key_code(int index)
+{
+    static uint32_t cached[4] = {0};
+    if (cached[0] == 0u) {
+        static const char *const names[4] = {"Up", "Down", "Left", "Right"};
+        for (int i = 0; i < 4; i++) cached[i] = nmo_run_key_code(names[i], strlen(names[i]));
+    }
+    return cached[index];
+}
+
 static void run_steer_frame(nmo_engine_t *engine, run_steer_t *steer, uint32_t frame, FILE *log)
 {
     if (frame < steer->route.first || frame > steer->route.last) {
         return;
     }
-    static const char *const arrows[] = {"Up", "Down", "Left", "Right"};
     bool down[4] = {false, false, false, false};
     nmo_object_id_t steered = frame >= steer->route.first && frame <= steer->route.last
                                   ? run_steer_object(engine, steer)
@@ -635,7 +644,7 @@ static void run_steer_frame(nmo_engine_t *engine, run_steer_t *steer, uint32_t f
     if (frame >= steer->route.first) {
         unsigned mask = 0;
         for (int k = 0; k < 4; k++) {
-            nmo_engine_set_key(engine, nmo_run_key_code(arrows[k], strlen(arrows[k])), down[k]);
+            nmo_engine_set_key(engine, run_arrow_key_code(k), down[k]);
             if (down[k]) {
                 mask |= 1u << k;
             }
@@ -1654,10 +1663,8 @@ static bool run_control_fork(const char *in, const char *out)
    keys its keyboard does not hold */
 static void run_control_keys(nmo_engine_t *engine, const run_control_t *control)
 {
-    const char *arrows[] = {"Up", "Down", "Left", "Right"};
     for (int k = 0; k < 4; k++) {
-        uint32_t key = nmo_run_key_code(arrows[k], strlen(arrows[k]));
-        nmo_engine_set_key(engine, key, (control->keys & (1u << k)) != 0);
+        nmo_engine_set_key(engine, run_arrow_key_code(k), (control->keys & (1u << k)) != 0);
     }
 }
 
@@ -2654,9 +2661,8 @@ static int run_world(nmo_cmd_ctx_t *ctx, const run_args_t *args,
         /* Release steering once, before collecting this frame's player
            input. Later frames must leave the player's arrow keys alone. */
         if (steer.route.points != NULL && f > steer.route.last && f - steer.route.last == 1) {
-            const char *const arrows[] = {"Up", "Down", "Left", "Right"};
             for (int k = 0; k < 4; k++) {
-                nmo_engine_set_key(engine, nmo_run_key_code(arrows[k], strlen(arrows[k])), false);
+                nmo_engine_set_key(engine, run_arrow_key_code(k), false);
             }
         }
         if (window != NULL && !run_window_poll(window)) {

@@ -20,7 +20,8 @@
 /* A key: a name nmo_behavior_keyboard_key_name() spells, or a scan code. */
 uint32_t nmo_run_key_code(const char *name, size_t length)
 {
-    char *copy = (char *)malloc(length + 1u);
+    char stack_buf[64];
+    char *copy = length < sizeof(stack_buf) ? stack_buf : (char *)malloc(length + 1u);
     if (copy == NULL) {
         return 0;
     }
@@ -32,7 +33,9 @@ uint32_t nmo_run_key_code(const char *name, size_t length)
         unsigned long code = strtoul(copy, &end, 0);
         key = (end != NULL && *end == '\0' && code > 0 && code < 256) ? (uint32_t)code : 0u;
     }
-    free(copy);
+    if (copy != stack_buf) {
+        free(copy);
+    }
     return key;
 }
 
