@@ -4,6 +4,7 @@ from contextlib import contextmanager
 import json
 import os
 import sys
+import time
 from time import perf_counter_ns
 
 from ballance.autoplay.pool import PoolConnection
@@ -125,3 +126,82 @@ def migrate_inventory(nmo, game, folder, workers, cache):
     if not all(any(s['stats'][k] for s in sectors) for k in ('replayed_edges', 'evictions')):
         raise ValueError(f'{workers} workers: the inventory did not exercise replay and eviction')
     return dict(workers=workers, cache_capacity=cache, bytes=sizes, sectors=sectors)
+
+
+def reclaimed_stats(client):
+    deadline = time.monotonic() + 10
+    while True:
+        stats = client.request('stats')
+        if not stats['pending_reclaims']:
+            return stats
+        if time.monotonic() > deadline:
+            pending = stats['pending_reclaims']
+            raise ValueError(f'physical node reclamation stalled with {pending} nodes pending')
+        time.sleep(0.01)
+
+
+def lifecycle(nmo, game, folder, level, sector, workers, cache):
+    with sector_worker(nmo, game, folder, level, sector, workers, cache) as client:
+        client.request('setup', command='ivp-state 1', observe=False)
+        root = client.request('root')['node']
+        baseline = client.request('stats')
+        phases = {}
+        for cancel in (False, True):
+            leaf = client.request('advance', node=root, commands=['step 1 1'], worker=0)['node']
+            job = client.request(
+                'submit',
+                action='advance',
+                node=leaf,
+                commands=['step 1 0'],
+                worker=1,
+                held=True,
+            )['job']
+            client.request('release', node=leaf)
+            client.request('restore', node=leaf, expected_error='stale_node')
+            held = client.request('stats')
+            if (held['handles'], held['logical_nodes'], held['jobs'], held['held']) != (
+                baseline['handles'],
+                baseline['logical_nodes'] + 1,
+                baseline['jobs'] + 1,
+                1,
+            ):
+                raise ValueError('held job did not retain its released source')
+            if cancel:
+                client.request('cancel', job=job)
+                client.request('wait', job=job, expected_error='stale_job')
+            else:
+                client.request('start', job=job)
+                result = client.request('wait', job=job)
+                expected = client.request(
+                    'probe',
+                    node=root,
+                    commands=['step 1 1', 'step 1 0'],
+                    worker=0,
+                )
+                if result['state'] != expected['state']:
+                    raise ValueError('accepted job lost its released source')
+                client.request('release', node=result['node'])
+            final = reclaimed_stats(client)
+            for key in (
+                'handles',
+                'logical_nodes',
+                'jobs',
+                'held',
+                'queued',
+                'running',
+                'completed',
+                'cache_bytes',
+                'cached_nodes',
+            ):
+                if final[key] != baseline[key]:
+                    raise ValueError(f'{key} not reclaimed after {"cancel" if cancel else "wait"}')
+            phases['cancel' if cancel else 'complete'] = dict(held=held, reclaimed=final)
+        if final['cancelled'] != baseline['cancelled'] + 1:
+            raise ValueError('cancelled job was not counted')
+        client.request('release', node=root)
+        released = client.request('stats')
+        if released['handles'] != 0:
+            raise ValueError('session still owns caller handles')
+    return dict(
+        baseline=baseline, phases=phases, released=released, peak_process_bytes=client.peak_rss
+    )

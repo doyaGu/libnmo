@@ -1,6 +1,5 @@
 """The dimensions measured on the original levels that a generated level
-follows (docs/ballance-level-format.md).  The floors' own grid (cell, rise,
-wall) is the kit's (ballance.kit.floors)."""
+follows (BallanceToolkit's docs/ballance-level-format.md)."""
 
 from __future__ import annotations
 

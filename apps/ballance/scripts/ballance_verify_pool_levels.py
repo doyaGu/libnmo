@@ -17,11 +17,11 @@ from time import perf_counter
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from ballance.autoplay.level import START_BALLS
 from ballance.autoplay.sim import Sim
 from ballance.core.nmo import Nmo, add_nmo_argument
 from ballance.verify.checkpoint import observation_digest
-from ballance.verify import harness
+from ballance.runtime import harness
+from ballance.runtime.run_input import RETAIL_START_BALLS
 
 
 def digest(path):
@@ -32,7 +32,7 @@ def independent_replay(nmo, game, level, work, route):
     commands = route.read_text(encoding='utf-8').splitlines()
     if not commands or commands.pop() != 'step 300 0':
         raise ValueError('expected the seek route to end with the viewing delay')
-    sim = Sim.open(nmo, game, level, work, ball=START_BALLS.get(level, 'Wood'))
+    sim = Sim.open(nmo, game, level, work, ball=RETAIL_START_BALLS.get(level, 'Wood'))
     checkpoints = []
     observations = []
     try:

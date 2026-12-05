@@ -59,11 +59,7 @@ def tools_identity() -> dict:
         *root.joinpath('ballance').rglob('*.py'),
         *root.joinpath('ballance').rglob('*.json'),
         *root.joinpath('scripts').glob('*.py'),
-        root / 'data/base_ballance_bb_manifest.json',
-        root / 'data/level_materials.json',
-        root / 'data/motion_catalog.json',
         root / 'data/resource_catalog.json',
-        root / 'data/mechanism_parameters.json',
     ]
     return {path.relative_to(root).as_posix(): digest(path) for path in sorted(set(files)) if path.is_file()}
 
@@ -375,23 +371,7 @@ def pack_release(
         notes = 0
         findings: list[dict] = []
         if check:
-            from ..extract.check import check as check_level
-
-            report = check_level(staged, nmo)
-            errors = report.count('error')
-            warnings = report.count('warning')
-            notes = report.count('info')
-            findings = report.items
-            blocked_set = set(block_codes)
-            blocked = [item for item in findings if item['code'] in blocked_set]
-            if errors or (strict and warnings) or blocked:
-                lines = [
-                    f"{item['severity']:7s} {item['code']}: {item['message']}" for item in findings
-                ]
-                raise ValueError(
-                    f'level check failed ({errors} errors, {warnings} warnings, '
-                    f'{len(blocked)} blocked):\n' + '\n'.join(lines)
-                )
+            raise ValueError('level checks are part of BallanceToolkit; pack with check=False')
         if build_id is not None and inspect(folder) != inspected:
             raise ValueError('project changed while packing the release')
         packed_digest = digest(staged)

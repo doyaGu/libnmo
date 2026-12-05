@@ -17,7 +17,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from .terrain import Point3
+Point3 = tuple[float, float, float]
 
 TOLERANCE = 0.4
 

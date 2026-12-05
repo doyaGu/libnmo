@@ -34,7 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from ballance.autoplay.sim import Sim
 from ballance.core.nmo import Nmo, add_nmo_argument
 from ballance.verify.checkpoint_benchmark import distribution
-from ballance.verify.play import steer_from
+from ballance.runtime.control import steer_from
 
 MODES = {'ivp': False, 'ivp-region': True}
 FRAME_METRICS = ('idle_ns_per_frame', 'active_ns_per_frame')
