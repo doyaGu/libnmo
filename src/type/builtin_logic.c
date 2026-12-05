@@ -734,3 +734,32 @@ nmo_status_t nmo_register_comparison_operations(
                                         sizeof(operations) / sizeof(operations[0]),
                                         type_registry);
 }
+
+/* This signature describes a pull protocol; eager callers cannot run it. */
+static nmo_status_t lazy_only(const void *a, const nmo_type_descriptor_t *a_type,
+                              const void *b, const nmo_type_descriptor_t *b_type,
+                              void *out, const nmo_type_descriptor_t *out_type, void *user)
+{
+    (void)a; (void)a_type; (void)b; (void)b_type; (void)out; (void)out_type; (void)user;
+    return NMO_ERR_NOT_SUPPORTED;
+}
+
+nmo_status_t nmo_register_lazy_selection_operations(nmo_operation_registry_t *operations,
+                                                    const nmo_type_registry_t *types)
+{
+    const nmo_guid_t scalars[] = {CKPGUID_INT, CKPGUID_BOOL};
+    for (size_t i = 0; i < sizeof(scalars) / sizeof(*scalars); i++) {
+        const nmo_guid_t type = scalars[i];
+        const nmo_operation_desc_t functions[] = {
+            NMO_OP_ROW_BINARY(NMO_OP_GUID_LAZY_CHOICES, "Lazy Choices", "Two deferred scalar operands",
+                              type, 100, lazy_only),
+            {.operation_guid = NMO_OP_GUID_LAZY_SELECT, .p1_type_guid = CKPGUID_BOOL,
+             .p2_type_guid = type, .result_type_guid = type, .function = lazy_only,
+             .flags = NMO_OP_BINARY, .priority = 100, .name = "Lazy Select"},
+        };
+        nmo_status_t status = nmo_register_operation_table(operations, functions, 2, types);
+        if (status != NMO_OK)
+            return status;
+    }
+    return NMO_OK;
+}

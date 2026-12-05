@@ -49,6 +49,13 @@ extern "C" {
 #define NMO_OP_GUID_EQUAL      NMO_GUID(0x6C62476B, 0x7A922973) /* Equal */
 #define NMO_OP_GUID_NOT_EQUAL  NMO_GUID(0xCF50ABBB, 0x0B50A0C8) /* Not Equal */
 
+/* Optional lazy selection on saved ParameterOperations. The second input
+ * of Select must be connected to the output of a Choices operation. */
+#define NMO_OP_GUID_LAZY_CHOICES NMO_GUID(0x6FED1C04, 0x00000001)
+#define NMO_OP_GUID_LAZY_SELECT  NMO_GUID(0x6FED1C04, 0x00000002)
+NMO_API nmo_status_t nmo_register_lazy_selection_operations(
+    nmo_operation_registry_t *operations, const nmo_type_registry_t *types);
+
 /* Comparison operations — Virtools GUIDs */
 #define NMO_OP_GUID_LESS       NMO_GUID(0x74A36EF4, 0x61262B24) /* Inferior */
 #define NMO_OP_GUID_LESS_EQ    NMO_GUID(0x287F6201, 0x7FC624CA) /* Inferior or Equal */

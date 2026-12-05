@@ -780,6 +780,36 @@ static nmo_status_t eng_parameter_extremum(nmo_engine_t *engine, eng_param_t *le
     return eng_publish_word(engine, out, bits);
 }
 
+static nmo_status_t eng_lazy_select(nmo_engine_t *engine, eng_param_t *condition,
+                                    eng_param_t *choices, eng_param_t *out)
+{
+    if (!condition || !choices || choices->operation < 0 ||
+        !nmo_guid_equals(condition->type, CKPGUID_BOOL) || !nmo_guid_equals(choices->type, out->type))
+        return NMO_ERR_INVALID_STATE;
+    eng_operation_t *operations = NMO_ARRAY_DATA(eng_operation_t, &engine->operations);
+    const eng_operation_t *pair = &operations[choices->operation];
+    if (!nmo_guid_equals(pair->guid, NMO_OP_GUID_LAZY_CHOICES) || pair->in1 < 0 || pair->in2 < 0)
+        return NMO_ERR_INVALID_STATE;
+    if (condition->operation >= 0) {
+        nmo_status_t status = eng_operation_run(engine, &operations[condition->operation]);
+        if (status != NMO_OK)
+            return status;
+    }
+    if (engine->failed)
+        return NMO_ERR_VALIDATION_FAILED;
+    const int32_t selected = eng_param_bool_byte(engine, condition) ? pair->in1 : pair->in2;
+    eng_param_t *pin = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[selected];
+    eng_param_t *source = eng_param_real_source(engine, pin);
+    if (!source || !nmo_guid_equals(source->type, out->type))
+        return NMO_ERR_INVALID_STATE;
+    if (source->operation >= 0) {
+        nmo_status_t status = eng_operation_run(engine, &operations[source->operation]);
+        if (status != NMO_OK)
+            return status;
+    }
+    return engine->failed ? NMO_ERR_VALIDATION_FAILED : eng_param_copy(engine, out, source, false);
+}
+
 nmo_status_t eng_operation_execute(nmo_engine_t *engine, nmo_guid_t guid, eng_param_t *in1,
                                    eng_param_t *in2, eng_param_t *out, bool parameter_operation)
 {
@@ -806,6 +836,11 @@ nmo_status_t eng_operation_execute(nmo_engine_t *engine, nmo_guid_t guid, eng_pa
     /* The operands are the values the inputs read, brought up to date */
     eng_param_t *src1 = eng_is_none_type(in1) ? NULL : eng_param_real_source(engine, in1);
     eng_param_t *src2 = eng_is_none_type(in2) ? NULL : eng_param_real_source(engine, in2);
+    if (nmo_guid_equals(guid, NMO_OP_GUID_LAZY_CHOICES))
+        return NMO_ERR_NOT_SUPPORTED;
+    if (nmo_guid_equals(guid, NMO_OP_GUID_LAZY_SELECT))
+        return parameter_operation && binding.cell && !binding.swap
+            ? eng_lazy_select(engine, src1, src2, out) : NMO_ERR_NOT_SUPPORTED;
     if (parameter_operation &&
         ((!eng_is_none_type(in1) && src1 == NULL) || (!eng_is_none_type(in2) && src2 == NULL))) {
         return eng_missing_operand(engine, &binding, src1, src2, out);

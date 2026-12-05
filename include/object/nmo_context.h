@@ -44,6 +44,8 @@ typedef struct nmo_context_desc {
 } nmo_context_desc_t;
 
 NMO_API nmo_context_t *nmo_context_create(const nmo_context_desc_t *desc);
+/** Create a context with the optional lazy scalar selection operations. */
+NMO_API nmo_context_t *nmo_context_create_with_lazy_selection(const nmo_context_desc_t *desc);
 NMO_API void nmo_context_retain(nmo_context_t *ctx);
 NMO_API void nmo_context_release(nmo_context_t *ctx);
 NMO_API nmo_type_registry_t *nmo_context_get_type_registry(const nmo_context_t *ctx);

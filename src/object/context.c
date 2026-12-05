@@ -76,7 +76,7 @@ typedef struct nmo_context {
 /**
  * Create context
  */
-nmo_context_t *nmo_context_create(const nmo_context_desc_t *desc) {
+static nmo_context_t *create_context(const nmo_context_desc_t *desc, bool lazy_selection) {
     nmo_allocator_t effective_allocator =
         (desc != NULL && desc->allocator != NULL)
             ? *desc->allocator
@@ -213,6 +213,8 @@ nmo_context_t *nmo_context_create(const nmo_context_desc_t *desc) {
     nmo_status_t op_result = nmo_register_builtin_operations(
         ctx->operation_registry,
         ctx->type_registry);
+    if (op_result == NMO_OK && lazy_selection)
+        op_result = nmo_register_lazy_selection_operations(ctx->operation_registry, ctx->type_registry);
     if (op_result != NMO_OK) {
         nmo_extension_registry_destroy(ctx->extension_registry);
         nmo_manager_registry_destroy(ctx->manager_registry);
@@ -243,6 +245,16 @@ nmo_context_t *nmo_context_create(const nmo_context_desc_t *desc) {
 
     ctx->thread_pool_size = (desc != NULL) ? desc->thread_pool_size : 0;
     return ctx;
+}
+
+nmo_context_t *nmo_context_create(const nmo_context_desc_t *desc)
+{
+    return create_context(desc, false);
+}
+
+nmo_context_t *nmo_context_create_with_lazy_selection(const nmo_context_desc_t *desc)
+{
+    return create_context(desc, true);
 }
 
 /**
