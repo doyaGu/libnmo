@@ -454,15 +454,7 @@ nmo_status_t nmo_chunk_seek_identifier(nmo_chunk_t *chunk, uint32_t id) {
 
     /* CK2 behavior: Creates parser if NULL */
     if (!chunk->parser_state) {
-        chunk->parser_state = nmo_arena_alloc(chunk->arena,
-                                               sizeof(nmo_chunk_parser_state_t),
-                                               _Alignof(nmo_chunk_parser_state_t));
-        if (!chunk->parser_state) {
-            NMO_CHUNK_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
-                                   "Failed to allocate parser state");
-        }
-        memset(chunk->parser_state, 0, sizeof(nmo_chunk_parser_state_t));
-        ((nmo_chunk_parser_state_t *)chunk->parser_state)->data_size = chunk->data.count;
+        NMO_RETURN_IF_ERROR(nmo_chunk_start_read(chunk));
     }
 
     nmo_chunk_parser_state_t *state = nmo_chunk_get_parser_state(chunk);

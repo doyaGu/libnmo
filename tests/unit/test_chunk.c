@@ -340,7 +340,29 @@ TEST(chunk, large_chunk_compression_roundtrip_and_determinism) {
     }
 }
 
+TEST(chunk, seek_allocates_a_full_parser) {
+    nmo_arena_t *arena = nmo_arena_create(NULL, 4096u);
+    ASSERT_NOT_NULL(arena);
+    nmo_chunk_t *original = nmo_chunk_create(arena);
+    ASSERT_NOT_NULL(original);
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_identifier(original, 42u));
+    nmo_chunk_close(original);
+    nmo_chunk_t *reader = nmo_chunk_clone(original, arena);
+    nmo_chunk_t *seeker = nmo_chunk_clone(original, arena);
+    ASSERT_NOT_NULL(reader);
+    ASSERT_NOT_NULL(seeker);
+    size_t before = nmo_arena_bytes_used(arena);
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_read(reader));
+    size_t after_read = nmo_arena_bytes_used(arena);
+    ASSERT_EQ(NMO_OK, nmo_chunk_seek_identifier(seeker, 42u));
+    ASSERT_EQ(after_read - before, nmo_arena_bytes_used(arena) - after_read);
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_write(seeker));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_identifier(seeker, 43u));
+    nmo_arena_destroy(arena);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(chunk, seek_allocates_a_full_parser);
     REGISTER_TEST(chunk, create);
     REGISTER_TEST(chunk, get_id);
     REGISTER_TEST(chunk, serialization);
