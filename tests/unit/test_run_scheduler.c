@@ -128,7 +128,8 @@ static int mock_command(void *ctx, run_node_world_t *world, const char *line) {
 static bool mock_snapshot(void *ctx, const run_node_world_t *world, yyjson_mut_doc *doc,
                           yyjson_mut_val *out) {
     (void)ctx;
-    return yyjson_mut_obj_add_uint(doc, out, "frame", world->engine->frame);
+    yyjson_mut_val *bodies = yyjson_mut_obj_add_arr(doc, out, "bodies");
+    return bodies != NULL && yyjson_mut_obj_add_uint(doc, out, "frame", world->engine->frame);
 }
 
 static bool mock_full_snapshot(void *ctx, const run_node_world_t *world, yyjson_mut_doc *doc,
@@ -338,7 +339,41 @@ TEST(run_scheduler, retire_roots_preserves_live_intermediate_branch_then_prunes)
     free(output);
 }
 
+TEST(run_scheduler, bodies_false_omits_wire_bodies_while_keeping_replay_proof) {
+    static const char *const script[] = {
+        "{\"id\":1,\"op\":\"root\"}",
+        "{\"id\":2,\"op\":\"advance\",\"worker\":0,\"node\":1,\"commands\":[\"step 2 0\"],\"bodies\":false}",
+        "{\"id\":3,\"op\":\"submit_batch\",\"items\":[{\"action\":\"probe\",\"worker\":1,\"node\":2,\"commands\":[\"step 3 1\"],\"bodies\":false},{\"action\":\"advance\",\"worker\":1,\"node\":2,\"commands\":[\"step 1 0\"],\"bodies\":true}]}",
+        "{\"id\":4,\"op\":\"wait_any\",\"jobs\":[1,2]}",
+        "{\"id\":5,\"op\":\"advance\",\"node\":1,\"commands\":[\"step 1 0\"],\"bodies\":123}",
+        "{\"id\":6,\"op\":\"close\"}",
+    };
+
+    char *output = NULL;
+    ASSERT_TRUE(run_script_and_capture(2u, 4u, script, sizeof(script) / sizeof(script[0]),
+                                       "test_run_scheduler_bodies_false.jsonl", &output));
+
+    yyjson_doc *r2 = find_reply_by_id(output, 2u);
+    ASSERT_NOT_NULL(r2);
+    yyjson_val *r2_root = yyjson_doc_get_root(r2);
+    ASSERT_TRUE(yyjson_get_bool(yyjson_obj_get(r2_root, "ok")));
+    yyjson_val *r2_state = yyjson_obj_get(r2_root, "state");
+    ASSERT_EQ(2u, yyjson_get_uint(yyjson_obj_get(r2_state, "frame")));
+    ASSERT_NULL(yyjson_obj_get(r2_state, "bodies"));
+    yyjson_doc_free(r2);
+
+    yyjson_doc *r5 = find_reply_by_id(output, 5u);
+    ASSERT_NOT_NULL(r5);
+    yyjson_val *r5_root = yyjson_doc_get_root(r5);
+    ASSERT_FALSE(yyjson_get_bool(yyjson_obj_get(r5_root, "ok")));
+    ASSERT_STR_EQ("invalid_request", yyjson_get_str(yyjson_obj_get(r5_root, "error")));
+    yyjson_doc_free(r5);
+
+    free(output);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(run_scheduler, rebase_prunes_obsolete_ancestor_chain);
     REGISTER_TEST(run_scheduler, retire_roots_preserves_live_intermediate_branch_then_prunes);
+    REGISTER_TEST(run_scheduler, bodies_false_omits_wire_bodies_while_keeping_replay_proof);
 TEST_MAIN_END()

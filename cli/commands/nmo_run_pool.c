@@ -127,11 +127,26 @@ static const char *string_value(yyjson_val *v) {
     return s && strlen(s) == yyjson_get_len(v) ? s : NULL;
 }
 
-static bool snapshot(pool_t *pool, yyjson_mut_doc *doc, yyjson_mut_val *out, bool observe) {
+static bool snapshot(pool_t *pool, yyjson_mut_doc *doc, yyjson_mut_val *out, bool observe,
+                     bool omit_bodies) {
     if (!observe)
         return true;
     yyjson_mut_val *state = yyjson_mut_obj_add_obj(doc, out, "state");
-    return state && pool->worker->snapshot(pool->worker->context, &pool->worker->world, doc, state);
+    if (!state)
+        return false;
+    run_pool_worker_t *w = pool->worker;
+    bool ok;
+    if (omit_bodies && w->world.control && w->world.control->bodies) {
+        uint8_t saved_bodies = w->world.control->bodies;
+        w->world.control->bodies = 0;
+        ok = w->snapshot(w->context, &w->world, doc, state);
+        w->world.control->bodies = saved_bodies;
+    } else {
+        ok = w->snapshot(w->context, &w->world, doc, state);
+    }
+    if (ok && omit_bodies)
+        (void)yyjson_mut_obj_remove_key(state, "bodies");
+    return ok;
 }
 
 static const char *timed_restore(pool_t *pool, uint32_t serial, bool rollback, yyjson_mut_doc *doc,
@@ -166,9 +181,11 @@ static const char *dispatch(pool_t *pool, yyjson_val *req, yyjson_mut_doc *doc,
     yyjson_val *node = yyjson_obj_get(req, "node");
     yyjson_val *commands = yyjson_obj_get(req, "commands");
     yyjson_val *observe = yyjson_obj_get(req, "observe");
+    yyjson_val *bodies = yyjson_obj_get(req, "bodies");
     bool want_state = !observe || yyjson_get_bool(observe);
+    bool omit_bodies = bodies && !yyjson_get_bool(bodies);
     run_pool_worker_t *w = pool->worker;
-    if (!op || (observe && !yyjson_is_bool(observe)))
+    if (!op || (observe && !yyjson_is_bool(observe)) || (bodies && !yyjson_is_bool(bodies)))
         return "invalid_request";
     bool advance = !strcmp(op, "advance"), probe = !strcmp(op, "probe");
     bool clone = !strcmp(op, "clone") || !strcmp(op, "fork");
@@ -176,7 +193,9 @@ static const char *dispatch(pool_t *pool, yyjson_val *req, yyjson_mut_doc *doc,
     if (!advance && !probe && !clone && !batch_release && strcmp(op, "restore") &&
         strcmp(op, "release") && strcmp(op, "setup") && strcmp(op, "close") && strcmp(op, "root"))
         return "unknown_operation";
-    if ((commands && !advance && !probe) || (yyjson_obj_get(req, "command") && strcmp(op, "setup")) ||
+    if ((commands && !advance && !probe) ||
+        (bodies && !advance && !probe && strcmp(op, "restore")) ||
+        (yyjson_obj_get(req, "command") && strcmp(op, "setup")) ||
         (yyjson_obj_get(req, "nodes") && !batch_release) ||
         (batch_release && (node || observe)))
         return "invalid_request";
@@ -202,12 +221,12 @@ static const char *dispatch(pool_t *pool, yyjson_val *req, yyjson_mut_doc *doc,
             if (result <= 0)
                 return "command_failed";
         }
-        return snapshot(pool, doc, out, want_state) ? NULL : "snapshot_failed";
+        return snapshot(pool, doc, out, want_state, false) ? NULL : "snapshot_failed";
     }
     if (!strcmp(op, "root")) {
         if (w->store->root || node || commands)
             return "invalid_root";
-        if (!snapshot(pool, doc, out, want_state))
+        if (!snapshot(pool, doc, out, want_state, false))
             return "snapshot_failed";
         return publish(pool, 0, true, doc, out) ? NULL : "capture_failed";
     }
@@ -256,7 +275,7 @@ static const char *dispatch(pool_t *pool, yyjson_val *req, yyjson_mut_doc *doc,
             break;
         }
     }
-    if (!error && !sampled && !snapshot(pool, doc, out, want_state))
+    if (!error && !sampled && !snapshot(pool, doc, out, want_state, omit_bodies))
         error = "snapshot_failed";
     if (!error && advance && !publish(pool, serial, true, doc, out))
         error = "capture_failed";

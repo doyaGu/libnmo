@@ -4,6 +4,17 @@
 #include "nmo_run_pool.h"
 
 #ifdef NMO_HAS_CHECKPOINT_PROBE
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L && !defined(__STDC_NO_ATOMICS__)
+#include <stdatomic.h>
+typedef atomic_bool run_pool_atomic_bool_t;
+#define run_pool_atomic_load_bool(p) atomic_load_explicit((p), memory_order_relaxed)
+#define run_pool_atomic_store_bool(p, v) atomic_store_explicit((p), (v), memory_order_relaxed)
+#else
+typedef volatile bool run_pool_atomic_bool_t;
+#define run_pool_atomic_load_bool(p) (*(p))
+#define run_pool_atomic_store_bool(p, v) (*(p) = (v))
+#endif
+
 /* Lossless encoding of the canonical full observation, local to this pool process.
  * Free a returned observation with free(). Accounting includes its allocation. */
 typedef struct run_pool_observation run_pool_observation_t;
@@ -19,6 +30,9 @@ typedef struct run_logical_node {
     const char *const *commands;
     size_t count;
     const run_pool_observation_t *observation;
+    /* Set monotonically by the scheduler once a non-root node has no public
+     * handles and only one remaining reference (linear intermediate edge). */
+    run_pool_atomic_bool_t ephemeral;
 } run_logical_node_t;
 
 typedef struct run_pool_local run_pool_local_t;
@@ -60,6 +74,14 @@ const char *run_pool_local_execute(run_pool_local_t *local, const char *action,
                                    const char *const *commands, size_t count, bool observe,
                                    yyjson_mut_doc *doc, yyjson_mut_val *out,
                                    run_pool_observation_t **observation);
+/* Extended execute allowing wire omission of "bodies" while preserving the full
+ * canonical replay-proof observation for advance operations. */
+const char *run_pool_local_execute_ex(run_pool_local_t *local, const char *action,
+                                      const run_logical_node_t *source,
+                                      const run_logical_node_t *child,
+                                      const char *const *commands, size_t count, bool observe,
+                                      bool omit_bodies, yyjson_mut_doc *doc, yyjson_mut_val *out,
+                                      run_pool_observation_t **observation);
 /* Materialize and verify a published node, then capture it as this worker's only
  * full root. Cached children are dropped with the old full root. keep_previous keeps
  * each earlier root restorable, re-encoded against the new one; otherwise the previous

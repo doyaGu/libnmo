@@ -1576,13 +1576,21 @@ static bool run_control_snapshot(nmo_engine_t *engine, const run_args_t *args, c
 /* A line of stdin without its end, however long; NULL at the end of the input or on OOM */
 char *run_control_line(size_t *size)
 {
-    size_t length = 0, capacity = 64;
+    size_t length = 0, capacity = 256;
     char *line = (char *)malloc(capacity);
     int c = EOF;
+#if defined(__APPLE__) || (defined(_POSIX_C_SOURCE) && _POSIX_C_SOURCE >= 199506L)
+    flockfile(stdin);
+    while (line != NULL && (c = getc_unlocked(stdin)) != EOF && c != '\n') {
+#else
     while (line != NULL && (c = fgetc(stdin)) != EOF && c != '\n') {
+#endif
         if (length + 2 > capacity) {
             char *grown = capacity <= SIZE_MAX / 2 ? (char *)realloc(line, capacity * 2) : NULL;
             if (grown == NULL) {
+#if defined(__APPLE__) || (defined(_POSIX_C_SOURCE) && _POSIX_C_SOURCE >= 199506L)
+                funlockfile(stdin);
+#endif
                 free(line);
                 return NULL;
             }
@@ -1591,6 +1599,9 @@ char *run_control_line(size_t *size)
         }
         line[length++] = (char)c;
     }
+#if defined(__APPLE__) || (defined(_POSIX_C_SOURCE) && _POSIX_C_SOURCE >= 199506L)
+    funlockfile(stdin);
+#endif
     if (line == NULL || (c == EOF && (length == 0 || ferror(stdin)))) {
         free(line);
         return NULL;
@@ -2006,6 +2017,21 @@ static bool run_pool_full_snapshot(void *context, const run_node_world_t *world,
     run_node_world_t view = *world;
     view.control = &control;
     return run_pool_snapshot(context, &view, doc, out);
+}
+
+static bool run_pool_strip_to_request(void *context, const run_node_world_t *world,
+                                      yyjson_mut_val *full_state)
+{
+    (void)context;
+    (void)full_state;
+    const run_control_t *control = world->control;
+    if (control->bodies != 2) return false;
+#ifdef NMO_HAS_PHYSICS_IVP
+    if (control->report_ivp == 0u) {
+        (void)yyjson_mut_obj_remove_key(full_state, "ivp");
+    }
+#endif
+    return true;
 }
 #endif
 
@@ -2626,7 +2652,8 @@ static int run_world(nmo_cmd_ctx_t *ctx, const run_args_t *args,
             .world = {engine, &files, &control, &steer, &state.progress, camera,
                       nmo_engine_camera_view(engine, camera) == NMO_OK},
             .context = &context, .command = run_pool_command, .snapshot = run_pool_snapshot,
-            .lookahead = run_pool_lookahead, .full_snapshot = run_pool_full_snapshot
+            .lookahead = run_pool_lookahead, .full_snapshot = run_pool_full_snapshot,
+            .strip_to_request = run_pool_strip_to_request
         };
         if (!state.ok || !(lane ? run_pool_lane_serve(lane, &worker) : run_pool_serve(&worker)))
             status = NMO_ERR_INTERNAL;

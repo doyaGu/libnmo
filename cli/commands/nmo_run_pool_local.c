@@ -15,6 +15,20 @@ struct run_pool_observation {
 run_pool_observation_t *run_pool_observation_create(const char *json, size_t length) {
     if (!json || length > SIZE_MAX - sizeof(run_pool_observation_t))
         return NULL;
+    /* Compress typical observations on the stack so allocation is exact in one
+     * malloc without a subsequent realloc shrink. */
+    char stacked[16384];
+    if (length >= 64 && length <= sizeof(stacked) && length <= LZ4_MAX_INPUT_SIZE) {
+        int packed = LZ4_compress_default(json, stacked, (int)length, (int)length - 1);
+        size_t stored = packed > 0 ? (size_t)packed : length;
+        run_pool_observation_t *value = malloc(sizeof(*value) + stored);
+        if (!value)
+            return NULL;
+        value->full_size = length;
+        value->stored_size = stored;
+        memcpy(value->bytes, packed > 0 ? stacked : json, stored);
+        return value;
+    }
     run_pool_observation_t *value = malloc(sizeof(*value) + length);
     if (!value)
         return NULL;
@@ -182,7 +196,8 @@ static const char *restore(run_pool_local_t *local, uint32_t serial, bool rollba
 }
 
 static const char *build_state(run_pool_local_t *local, yyjson_mut_doc *doc, yyjson_mut_val *out,
-                               bool observe, run_pool_observation_t **observation) {
+                               bool observe, bool omit_bodies,
+                               run_pool_observation_t **observation) {
     if (!observe && !observation)
         return NULL;
     yyjson_mut_val *state = yyjson_mut_obj(doc);
@@ -190,20 +205,35 @@ static const char *build_state(run_pool_local_t *local, yyjson_mut_doc *doc, yyj
     bool matches_request = true;
     if (!state)
         return "allocation_failed";
-    bool ok = observation && w->full_snapshot
-                  ? w->full_snapshot(w->context, &w->world, doc, state, &matches_request)
-                  : w->snapshot(w->context, &w->world, doc, state);
+    bool ok;
+    if (observation && w->full_snapshot) {
+        ok = w->full_snapshot(w->context, &w->world, doc, state, &matches_request);
+    } else if (omit_bodies && w->world.control && w->world.control->bodies) {
+        uint8_t saved_bodies = w->world.control->bodies;
+        w->world.control->bodies = 0;
+        ok = w->snapshot(w->context, &w->world, doc, state);
+        w->world.control->bodies = saved_bodies;
+    } else {
+        ok = w->snapshot(w->context, &w->world, doc, state);
+    }
     if (!ok)
         return "snapshot_failed";
-    yyjson_mut_val *requested = state;
-    if (observe) {
-        if (!matches_request) {
-            requested = yyjson_mut_obj(doc);
-            if (!requested || !w->snapshot(w->context, &w->world, doc, requested))
-                return "snapshot_failed";
+    /* When a full replay-proof observation is stripped in-place for the client
+     * reply (keeping "bodies"), pre-serialize "bodies" once so floats are not
+     * formatted twice. When omit_bodies is true, "bodies" is removed in O(1). */
+    bool can_strip = observe && observation && !matches_request && w->strip_to_request != NULL;
+    if (can_strip && !omit_bodies) {
+        yyjson_mut_val *bodies = yyjson_mut_obj_get(state, "bodies");
+        if (bodies && yyjson_mut_is_arr(bodies)) {
+            size_t blen = 0;
+            char *bjson = yyjson_mut_val_write(bodies, 0, &blen);
+            if (bjson) {
+                yyjson_mut_val *raw = yyjson_mut_rawncpy(doc, bjson, blen);
+                free(bjson);
+                if (!raw || !yyjson_mut_obj_replace(state, yyjson_mut_str(doc, "bodies"), raw))
+                    return "allocation_failed";
+            }
         }
-        if (!yyjson_mut_obj_add_val(doc, out, "state", requested))
-            return "allocation_failed";
     }
     if (observation) {
         size_t length;
@@ -215,26 +245,54 @@ static const char *build_state(run_pool_local_t *local, yyjson_mut_doc *doc, yyj
         if (!*observation)
             return "allocation_failed";
     }
+    if (observe) {
+        yyjson_mut_val *requested = state;
+        if (!matches_request) {
+            if (can_strip && w->strip_to_request(w->context, &w->world, state)) {
+                requested = state;
+            } else {
+                requested = yyjson_mut_obj(doc);
+                bool snap_ok = false;
+                if (requested) {
+                    if (omit_bodies && w->world.control && w->world.control->bodies) {
+                        uint8_t saved_bodies = w->world.control->bodies;
+                        w->world.control->bodies = 0;
+                        snap_ok = w->snapshot(w->context, &w->world, doc, requested);
+                        w->world.control->bodies = saved_bodies;
+                    } else {
+                        snap_ok = w->snapshot(w->context, &w->world, doc, requested);
+                    }
+                }
+                if (!snap_ok)
+                    return "snapshot_failed";
+            }
+        }
+        if (omit_bodies)
+            (void)yyjson_mut_obj_remove_key(requested, "bodies");
+        if (!yyjson_mut_obj_add_val(doc, out, "state", requested))
+            return "allocation_failed";
+    }
     return NULL;
 }
 
 static const char *observe_state(run_pool_local_t *local, yyjson_mut_doc *doc, yyjson_mut_val *out,
-                                 bool observe, run_pool_observation_t **observation) {
+                                 bool observe, bool omit_bodies,
+                                 run_pool_observation_t **observation) {
     if (observe || !observation)
-        return build_state(local, doc, out, observe, observation);
+        return build_state(local, doc, out, observe, omit_bodies, observation);
     /* A completed asynchronous job may retain its reply until collection. Keep
      * the full temporary observation out of that reply when only its proof is needed. */
     yyjson_mut_doc *temporary = yyjson_mut_doc_new(NULL);
     if (!temporary)
         return "allocation_failed";
-    const char *error = build_state(local, temporary, NULL, false, observation);
+    const char *error = build_state(local, temporary, NULL, false, false, observation);
     yyjson_mut_doc_free(temporary);
     return error;
 }
 
 static const char *verify_state(run_pool_local_t *local, const run_pool_observation_t *expected) {
     run_pool_observation_t *observed = NULL;
-    const char *error = observe_state(local, NULL, NULL, false, &observed);
+    const char *error = observe_state(local, NULL, NULL, false, false, &observed);
     if (!error && !run_pool_observation_equal(observed, expected)) {
         local->retired = true;
         error = "replay_mismatch";
@@ -278,7 +336,7 @@ const char *run_pool_local_setup(run_pool_local_t *local, const char *command, b
         if (status <= 0)
             return "command_failed";
     }
-    return observe_state(local, doc, out, observe, NULL);
+    return observe_state(local, doc, out, observe, false, NULL);
 }
 
 const char *run_pool_local_root(run_pool_local_t *local, uint32_t serial, bool observe,
@@ -290,7 +348,7 @@ const char *run_pool_local_root(run_pool_local_t *local, uint32_t serial, bool o
     if (local->root_count)
         return "invalid_root";
     run_pool_observation_t *observed = NULL;
-    const char *error = observe_state(local, doc, out, observe, &observed);
+    const char *error = observe_state(local, doc, out, observe, false, &observed);
     if (error)
         return error;
     size_t length = sizeof(*observed) + observed->stored_size;
@@ -357,24 +415,25 @@ static const char *execute_commands(run_pool_local_t *local, const char *const *
     return NULL;
 }
 
-static const char *replay_edge(run_pool_local_t *local, const run_logical_node_t *node) {
+static const char *replay_edge(run_pool_local_t *local, const run_logical_node_t *node,
+                               bool cache_node, uint32_t rollback_serial) {
     const nmo_engine_t *engine = local->worker->world.engine;
     uint64_t before = nmo_engine_frame(engine);
     bool mutated = false;
     const char *error = execute_commands(local, node->commands, node->count, &mutated);
     local->stats.replayed_frames += nmo_engine_frame(engine) - before;
-    if (!error)
+    if (!error && cache_node)
         error = verify_state(local, node->observation);
-    if (!error)
+    if (!error && cache_node)
         error = save_child(local, node, NULL, NULL);
     if (error && mutated) {
-        const char *rollback = restore(local, node->parent->serial, true);
+        const char *rollback = restore(local, rollback_serial, true);
         if (rollback)
             return rollback;
     }
     if (!error) {
         ++local->stats.replayed_edges;
-        if (!trim_cache(local))
+        if (cache_node && !trim_cache(local))
             return "release_failed";
     }
     return error;
@@ -421,8 +480,13 @@ static const char *materialize(run_pool_local_t *local, const run_logical_node_t
             local->recent = entry;
         }
     }
-    for (size_t i = 0; i < depth && !error; ++i)
-        error = replay_edge(local, path[i]);
+    uint32_t last_saved = ancestor->serial;
+    for (size_t i = 0; i < depth && !error; ++i) {
+        bool cache_node = (i + 1u == depth) || !run_pool_atomic_load_bool(&path[i]->ephemeral);
+        error = replay_edge(local, path[i], cache_node, last_saved);
+        if (!error && cache_node)
+            last_saved = path[i]->serial;
+    }
     free(path);
     return error;
 }
@@ -543,12 +607,12 @@ static const char *elapsed(yyjson_mut_doc *doc, yyjson_mut_val *out, const char 
     return yyjson_mut_obj_add_uint(doc, out, key, end - start) ? NULL : "allocation_failed";
 }
 
-const char *run_pool_local_execute(run_pool_local_t *local, const char *action,
-                                   const run_logical_node_t *source,
-                                   const run_logical_node_t *child,
-                                   const char *const *commands, size_t count, bool observe,
-                                   yyjson_mut_doc *doc, yyjson_mut_val *out,
-                                   run_pool_observation_t **observation) {
+const char *run_pool_local_execute_ex(run_pool_local_t *local, const char *action,
+                                      const run_logical_node_t *source,
+                                      const run_logical_node_t *child,
+                                      const char *const *commands, size_t count, bool observe,
+                                      bool omit_bodies, yyjson_mut_doc *doc, yyjson_mut_val *out,
+                                      run_pool_observation_t **observation) {
     *observation = NULL;
     if (local->retired)
         return "worker_retired";
@@ -583,7 +647,8 @@ const char *run_pool_local_execute(run_pool_local_t *local, const char *action,
     } else {
         error = execute_commands(local, commands, count, &mutated);
         if (!error)
-            error = observe_state(local, doc, out, observe, advance ? &observed : NULL);
+            error = observe_state(local, doc, out, observe, omit_bodies,
+                                  advance ? &observed : NULL);
     }
     if (!error && advance)
         error = save_child(local, child, doc, out);
@@ -603,5 +668,15 @@ const char *run_pool_local_execute(run_pool_local_t *local, const char *action,
     else
         *observation = observed;
     return error;
+}
+
+const char *run_pool_local_execute(run_pool_local_t *local, const char *action,
+                                   const run_logical_node_t *source,
+                                   const run_logical_node_t *child,
+                                   const char *const *commands, size_t count, bool observe,
+                                   yyjson_mut_doc *doc, yyjson_mut_val *out,
+                                   run_pool_observation_t **observation) {
+    return run_pool_local_execute_ex(local, action, source, child, commands, count, observe, false,
+                                     doc, out, observation);
 }
 #endif
