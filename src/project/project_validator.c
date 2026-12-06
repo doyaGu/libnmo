@@ -559,12 +559,23 @@ static nmo_status_t project_validation_check_objects(
         }
         if ((object.has_position ||
              object.has_rotation_euler_deg ||
-             object.has_scale) &&
+             object.has_scale ||
+             object.has_world_matrix) &&
             !project_validation_class_is_entity(object.class_id)) {
             NMO_RETURN_IF_ERROR(project_validation_add_issue(
                 report,
                 "invalid_transform_target",
                 "Project object transform requires a 3D entity-compatible class"));
+        }
+        if (object.has_world_matrix &&
+            (object.has_position ||
+             object.has_rotation_euler_deg ||
+             object.has_scale)) {
+            NMO_RETURN_IF_ERROR(project_validation_add_issue_ex(
+                report,
+                "conflicting_transform",
+                "Project object world matrix cannot be combined with position, rotation, or scale",
+                "object", object.name, object.source_path));
         }
         if ((object.flags & NMO_PROJECT_OBJECT_FLAG_HIDDEN) != 0u &&
             !project_validation_class_is_entity(object.class_id)) {

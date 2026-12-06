@@ -18,6 +18,7 @@ void project_plan_free_material_specs(
         for (size_t slot = 0u; slot < 4u; ++slot) {
             free((void *)specs[j].texture_paths[slot]);
             free((void *)specs[j].texture_source_paths[slot]);
+            free((void *)specs[j].texture_names[slot]);
         }
     }
     free(specs);
@@ -39,6 +40,7 @@ void project_plan_free_assets(
         for (size_t slot = 0u; slot < 4u; ++slot) {
             free(assets[i].material_texture_paths[slot]);
             free(assets[i].material_texture_source_paths[slot]);
+            free(assets[i].material_texture_names[slot]);
         }
         project_plan_free_material_specs(
             assets[i].obj_materials,
@@ -107,6 +109,7 @@ nmo_status_t project_plan_clone_material_spec(
     for (size_t slot = 0u; slot < 4u; ++slot) {
         dst->texture_paths[slot] = NULL;
         dst->texture_source_paths[slot] = NULL;
+        dst->texture_names[slot] = NULL;
     }
 
     NMO_RETURN_IF_ERROR(project_plan_dup_opt_string(
@@ -129,6 +132,10 @@ nmo_status_t project_plan_clone_material_spec(
             src->texture_source_paths[slot],
             (char **)&dst->texture_source_paths[slot],
             "failed to clone project OBJ material texture slot source path"));
+        NMO_RETURN_IF_ERROR(project_plan_dup_opt_string(
+            src->texture_names[slot],
+            (char **)&dst->texture_names[slot],
+            "failed to clone project OBJ material texture slot name"));
     }
     NMO_RETURN_OK();
 }
@@ -383,6 +390,27 @@ nmo_status_t nmo_project_plan_set_material_texture_slot(
     return project_plan_set_asset_texture_slot(plan, object_handle, slot, path);
 }
 
+nmo_status_t nmo_project_plan_set_material_texture_slot_name(
+    nmo_project_plan_t *plan,
+    uint32_t object_handle,
+    uint32_t slot,
+    const char *name)
+{
+    if (slot >= 4u) {
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
+                         "material texture slot must be in range 0..3");
+    }
+    if (name && name[0] == '\0') {
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
+                         "material texture name must not be empty");
+    }
+    project_asset_record_t *asset = NULL;
+    NMO_RETURN_IF_ERROR(project_plan_find_or_add_asset(plan, object_handle, &asset));
+    return project_plan_replace_string(
+        &asset->material_texture_names[slot], name,
+        "failed to allocate material texture name");
+}
+
 nmo_status_t nmo_project_plan_set_material_texture_external(
     nmo_project_plan_t *plan,
     uint32_t object_handle,
@@ -540,6 +568,7 @@ nmo_status_t project_plan_append_material_spec(
     char *source_copy = NULL;
     char *texture_source_copy = NULL;
     char *texture_source_slot_copies[4] = {0};
+    char *texture_name_slot_copies[4] = {0};
 
     nmo_status_t status = NMO_OK;
     if (has_slots[0]) {
@@ -570,6 +599,12 @@ nmo_status_t project_plan_append_material_spec(
             &texture_source_slot_copies[slot],
             "failed to allocate project OBJ material texture slot source path");
     }
+    for (size_t slot = 0u; status == NMO_OK && slot < 4u; ++slot) {
+        status = project_plan_dup_opt_string(
+            spec->texture_names[slot],
+            &texture_name_slot_copies[slot],
+            "failed to allocate project OBJ material texture slot name");
+    }
 
     if (status != NMO_OK) {
         free(name_copy);
@@ -579,6 +614,7 @@ nmo_status_t project_plan_append_material_spec(
         for (size_t slot = 0u; slot < 4u; ++slot) {
             free(texture_slot_copies[slot]);
             free(texture_source_slot_copies[slot]);
+            free(texture_name_slot_copies[slot]);
         }
         return status;
     }
@@ -598,6 +634,7 @@ nmo_status_t project_plan_append_material_spec(
         dst->has_texture_slots[slot] = has_slots[slot];
         dst->texture_paths[slot] = texture_slot_copies[slot];
         dst->texture_source_paths[slot] = texture_source_slot_copies[slot];
+        dst->texture_names[slot] = texture_name_slot_copies[slot];
     }
     NMO_RETURN_OK();
 }
@@ -655,11 +692,16 @@ nmo_status_t nmo_project_plan_get_shared_material(
     NMO_RETURN_OK();
 }
 
-nmo_status_t nmo_project_plan_set_shared_material_texture(
+nmo_status_t nmo_project_plan_set_shared_material_texture_slot(
     nmo_project_plan_t *plan,
     size_t index,
+    uint32_t slot,
     const char *path)
 {
+    if (slot >= 4u) {
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
+                         "shared material texture slot must be in range 0..3");
+    }
     if (!plan || !path || path[0] == '\0') {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
                          "plan and shared material texture path are required");
@@ -670,20 +712,31 @@ nmo_status_t nmo_project_plan_set_shared_material_texture(
     }
     nmo_project_material_spec_t *spec = &plan->shared_materials[index];
     char *path_copy = project_plan_strdup(path);
-    char *alias_copy = project_plan_strdup(path);
-    if (!path_copy || !alias_copy) {
+    char *alias_copy = slot == 0u ? project_plan_strdup(path) : NULL;
+    if (!path_copy || (slot == 0u && !alias_copy)) {
         free(path_copy);
         free(alias_copy);
         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                          "failed to allocate shared material texture path");
     }
-    free((void *)spec->texture_paths[0]);
-    free((void *)spec->texture_path);
-    spec->texture_paths[0] = path_copy;
-    spec->texture_path = alias_copy;
-    spec->has_texture_slots[0] = true;
-    spec->has_texture = true;
+    free((void *)spec->texture_paths[slot]);
+    spec->texture_paths[slot] = path_copy;
+    spec->has_texture_slots[slot] = true;
+    if (slot == 0u) {
+        free((void *)spec->texture_path);
+        spec->texture_path = alias_copy;
+        spec->has_texture = true;
+    }
     NMO_RETURN_OK();
+}
+
+nmo_status_t nmo_project_plan_set_shared_material_texture(
+    nmo_project_plan_t *plan,
+    size_t index,
+    const char *path)
+{
+    return nmo_project_plan_set_shared_material_texture_slot(
+        plan, index, 0u, path);
 }
 
 size_t nmo_project_plan_obj_material_count(
@@ -885,6 +938,9 @@ nmo_status_t nmo_project_plan_get_asset(
     memcpy((void *)out_asset->material_texture_source_paths,
            asset->material_texture_source_paths,
            sizeof(out_asset->material_texture_source_paths));
+    memcpy((void *)out_asset->material_texture_names,
+           asset->material_texture_names,
+           sizeof(out_asset->material_texture_names));
     out_asset->material_texture_external = asset->material_texture_external;
     out_asset->has_material_texture_format = asset->has_material_texture_format;
     out_asset->material_texture_format = asset->material_texture_format;

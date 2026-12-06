@@ -1526,6 +1526,111 @@ TEST(project_manifest_json, parses_document_kind)
     ASSERT_NULL(plan);
 }
 
+TEST(project_manifest_json, parses_transform_matrix_and_rejects_conflicts)
+{
+    const char *json =
+        "{"
+        "\"version\":1,"
+        "\"document\":{\"name\":\"MatTest\",\"kind\":\"objects\"},"
+        "\"scenes\":[{\"name\":\"Level\",\"objects\":[{"
+            "\"name\":\"Skewed\",\"class\":\"CK3dObject\","
+            "\"transform\":{\"matrix\":[-1,0.25,0,0, 0,2,0,0, 0,0,1,0, 10,20,30,1]}"
+        "}]}]"
+        "}";
+    nmo_project_plan_t *plan = NULL;
+    ASSERT_EQ(NMO_OK, nmo_project_manifest_json_read(json, strlen(json), &plan));
+    ASSERT_NOT_NULL(plan);
+
+    nmo_project_object_desc_t obj = {0};
+    ASSERT_EQ(NMO_OK, nmo_project_plan_get_object(plan, 0u, &obj));
+    ASSERT_TRUE(obj.has_world_matrix);
+    ASSERT_FALSE(obj.has_position);
+    ASSERT_FALSE(obj.has_rotation_euler_deg);
+    ASSERT_FALSE(obj.has_scale);
+    ASSERT_FLOAT_EQ(-1.0f, obj.world_matrix[0], 0.0001f);
+    ASSERT_FLOAT_EQ(0.25f, obj.world_matrix[1], 0.0001f);
+    ASSERT_FLOAT_EQ(2.0f, obj.world_matrix[5], 0.0001f);
+    ASSERT_FLOAT_EQ(10.0f, obj.world_matrix[12], 0.0001f);
+    ASSERT_FLOAT_EQ(30.0f, obj.world_matrix[14], 0.0001f);
+
+    nmo_project_plan_t *cloned = NULL;
+    ASSERT_EQ(NMO_OK, nmo_project_plan_clone(plan, &cloned));
+    nmo_project_object_desc_t cobj = {0};
+    ASSERT_EQ(NMO_OK, nmo_project_plan_get_object(cloned, 0u, &cobj));
+    ASSERT_TRUE(cobj.has_world_matrix);
+    ASSERT_FLOAT_EQ(0.25f, cobj.world_matrix[1], 0.0001f);
+    nmo_project_plan_destroy(cloned);
+    nmo_project_plan_destroy(plan);
+
+    const char *conflict =
+        "{\"version\":1,\"document\":{\"name\":\"Bad\"},\"scenes\":[{\"name\":\"S\",\"objects\":[{"
+        "\"name\":\"X\",\"class\":\"CK3dObject\","
+        "\"transform\":{\"position\":[1,2,3],\"matrix\":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]}"
+        "}]}]}";
+    ASSERT_EQ(NMO_ERR_INVALID_FORMAT,
+              nmo_project_manifest_json_read(conflict, strlen(conflict), &plan));
+    ASSERT_NULL(plan);
+
+    const char *short_mat =
+        "{\"version\":1,\"document\":{\"name\":\"Bad\"},\"scenes\":[{\"name\":\"S\",\"objects\":[{"
+        "\"name\":\"X\",\"class\":\"CK3dObject\","
+        "\"transform\":{\"matrix\":[1,0,0,0]}"
+        "}]}]}";
+    ASSERT_EQ(NMO_ERR_INVALID_FORMAT,
+              nmo_project_manifest_json_read(short_mat, strlen(short_mat), &plan));
+    ASSERT_NULL(plan);
+}
+
+TEST(project_manifest_json, parses_material_texture_names)
+{
+    const char *json =
+        "{"
+        "\"version\":1,"
+        "\"document\":{\"name\":\"TexName\",\"kind\":\"objects\"},"
+        "\"materials\":["
+            "{\"name\":\"Wood\",\"texture\":\"textures/wood.png\",\"texture_name\":\"CustomWood\","
+             "\"textures\":[{\"slot\":1,\"path\":\"textures/detail.png\",\"name\":\"DetailTex\"}]}"
+        "],"
+        "\"scenes\":[{\"name\":\"Level\",\"objects\":[{"
+            "\"name\":\"Box\",\"class\":\"CK3dObject\","
+            "\"mesh\":{\"primitive\":\"cube\"},"
+            "\"material\":{\"texture\":\"textures/box.png\",\"texture_name\":\"BoxTex\"}"
+        "}]}]"
+        "}";
+    nmo_project_plan_t *plan = NULL;
+    ASSERT_EQ(NMO_OK, nmo_project_manifest_json_read(json, strlen(json), &plan));
+    ASSERT_NOT_NULL(plan);
+
+    nmo_project_material_spec_t mat = {0};
+    ASSERT_EQ(NMO_OK, nmo_project_plan_get_shared_material(plan, 0u, &mat));
+    ASSERT_STR_EQ("CustomWood", mat.texture_names[0]);
+    ASSERT_STR_EQ("DetailTex", mat.texture_names[1]);
+
+    nmo_project_asset_desc_t asset = {0};
+    ASSERT_EQ(NMO_OK, nmo_project_plan_get_asset(plan, 0u, &asset));
+    ASSERT_STR_EQ("BoxTex", asset.material_texture_names[0]);
+
+    nmo_project_plan_t *cloned = NULL;
+    ASSERT_EQ(NMO_OK, nmo_project_plan_clone(plan, &cloned));
+    nmo_project_material_spec_t cmat = {0};
+    ASSERT_EQ(NMO_OK, nmo_project_plan_get_shared_material(cloned, 0u, &cmat));
+    ASSERT_STR_EQ("CustomWood", cmat.texture_names[0]);
+    ASSERT_STR_EQ("DetailTex", cmat.texture_names[1]);
+    nmo_project_asset_desc_t casset = {0};
+    ASSERT_EQ(NMO_OK, nmo_project_plan_get_asset(cloned, 0u, &casset));
+    ASSERT_STR_EQ("BoxTex", casset.material_texture_names[0]);
+    nmo_project_plan_destroy(cloned);
+    nmo_project_plan_destroy(plan);
+
+    const char *orphan_name =
+        "{\"version\":1,\"document\":{\"name\":\"Bad\"},"
+        "\"materials\":[{\"name\":\"M\",\"color\":[1,1,1,1],\"texture_name\":\"Orphan\"}],"
+        "\"scenes\":[]}";
+    ASSERT_EQ(NMO_ERR_INVALID_FORMAT,
+              nmo_project_manifest_json_read(orphan_name, strlen(orphan_name), &plan));
+    ASSERT_NULL(plan);
+}
+
 TEST_MAIN_BEGIN()
 REGISTER_TEST(project_manifest_json, parses_minimal_visible_scene);
 REGISTER_TEST(project_manifest_json, parses_named_obj_materials);
@@ -1568,4 +1673,6 @@ REGISTER_TEST(project_manifest_json, rejects_bad_texture_format_and_alpha_ref);
 REGISTER_TEST(project_manifest_json, parses_hidden_objects);
 REGISTER_TEST(project_manifest_json, parses_script_active_flag);
 REGISTER_TEST(project_manifest_json, parses_document_kind);
+REGISTER_TEST(project_manifest_json, parses_transform_matrix_and_rejects_conflicts);
+REGISTER_TEST(project_manifest_json, parses_material_texture_names);
 TEST_MAIN_END()

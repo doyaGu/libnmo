@@ -13,6 +13,8 @@
 #include "project/nmo_asset_plan.h"
 #include "project/nmo_project_plan.h"
 #include "project/nmo_scene_authoring.h"
+#include "type/nmo_object_guids.h"
+#include "type/nmo_type_query.h"
 
 TEST(asset_authoring, stores_primitive_mesh_and_material_specs) {
     nmo_project_plan_t *plan = NULL;
@@ -780,6 +782,132 @@ TEST(asset_authoring, executor_binds_shared_materials) {
     remove(obj_path);
 }
 
+static void write_minimal_1x1_bmp(const char *path) {
+    /* 1x1 24-bit BGR BMP (58 bytes) */
+    static const uint8_t bmp[58] = {
+        'B', 'M', 58, 0, 0, 0, 0, 0, 0, 0, 54, 0, 0, 0,
+        40, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 24, 0,
+        0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0,
+        0x20, 0x80, 0xE0, 0x00,
+    };
+    FILE *fp = fopen(path, "wb");
+    ASSERT_NOT_NULL(fp);
+    ASSERT_EQ(sizeof(bmp), fwrite(bmp, 1u, sizeof(bmp), fp));
+    fclose(fp);
+}
+
+TEST(asset_authoring, executor_applies_world_matrix_and_shares_embedded_textures) {
+    const char *output_path = "test_asset_authoring_matrix_and_embedded.nmo";
+    const char *bmp_path = "test_asset_authoring_shared.bmp";
+    remove(output_path);
+    remove(bmp_path);
+    write_minimal_1x1_bmp(bmp_path);
+
+    nmo_project_plan_t *plan = NULL;
+    ASSERT_EQ(NMO_OK, nmo_project_plan_create(&plan));
+    ASSERT_EQ(NMO_OK, nmo_project_plan_set_document_name(plan, "MatrixAndEmbedded"));
+    ASSERT_EQ(NMO_OK, nmo_project_plan_set_document_kind(plan, NMO_PROJECT_DOCUMENT_OBJECTS));
+
+    ASSERT_EQ(NMO_OK, nmo_project_plan_add_shared_material(
+        plan, &(nmo_project_material_spec_t){
+            .obj_material_name = "MatA",
+            .has_diffuse = true,
+            .diffuse = {1.0f, 1.0f, 1.0f, 1.0f},
+            .has_texture = true,
+            .texture_path = bmp_path,
+            .texture_names = {"SharedTex", NULL, NULL, NULL},
+        }));
+    ASSERT_EQ(NMO_OK, nmo_project_plan_add_shared_material(
+        plan, &(nmo_project_material_spec_t){
+            .obj_material_name = "MatB",
+            .has_diffuse = true,
+            .diffuse = {0.5f, 0.5f, 0.5f, 1.0f},
+            .has_texture = true,
+            .texture_path = bmp_path,
+            .texture_names = {"SharedTex", NULL, NULL, NULL},
+        }));
+    ASSERT_EQ(NMO_OK, nmo_project_plan_add_shared_material(
+        plan, &(nmo_project_material_spec_t){
+            .obj_material_name = "MatC",
+            .has_diffuse = true,
+            .diffuse = {0.8f, 0.2f, 0.2f, 1.0f},
+            .has_texture = true,
+            .texture_path = bmp_path,
+            .texture_names = {"SeparateTex", NULL, NULL, NULL},
+        }));
+
+    uint32_t obj = 0u;
+    const float expected_matrix[16] = {
+        -1.0f, 0.25f, 0.0f, 0.0f,
+         0.0f, 1.5f,  0.0f, 0.0f,
+         0.0f, 0.0f,  2.0f, 0.0f,
+        12.5f, -3.0f, 7.25f, 1.0f,
+    };
+    ASSERT_EQ(NMO_OK, nmo_project_plan_add_object(
+        plan, &(nmo_project_object_spec_t){
+            .class_id = NMO_CID_3DOBJECT,
+            .name = "SkewedCube",
+        }, &obj));
+    ASSERT_EQ(NMO_OK, nmo_project_plan_set_object_world_matrix(plan, obj, expected_matrix));
+    ASSERT_EQ(NMO_OK, nmo_project_plan_set_primitive_mesh(plan, obj, NMO_PRIMITIVE_CUBE));
+    ASSERT_EQ(NMO_OK, nmo_project_plan_set_object_shared_material(plan, obj, "MatA"));
+
+    nmo_project_report_t report;
+    nmo_project_report_init(&report);
+    ASSERT_EQ(NMO_OK, nmo_project_executor_execute_to_file(plan, output_path, &report));
+    ASSERT_TRUE(report.ok);
+    ASSERT_TRUE(nmo_project_report_diff_has_created_asset(&report, "SharedTex"));
+    ASSERT_TRUE(nmo_project_report_diff_has_created_asset(&report, "SeparateTex"));
+
+    nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
+    ASSERT_NOT_NULL(ctx);
+    nmo_document_t *doc = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, &doc));
+    ASSERT_NOT_NULL(doc);
+
+    /* SharedTex reused by MatA and MatB; SeparateTex distinct for MatC => 2 textures total */
+    size_t tex_count = 0u;
+    ASSERT_EQ(NMO_OK, nmo_object_query_count(
+        doc, &(nmo_object_query_t){.class_id = NMO_CID_TEXTURE}, &tex_count));
+    ASSERT_EQ(2u, tex_count);
+
+    nmo_object_t *shared_tex = find_named(doc, NMO_CID_TEXTURE, "SharedTex");
+    nmo_object_t *sep_tex = find_named(doc, NMO_CID_TEXTURE, "SeparateTex");
+    ASSERT_NOT_NULL(shared_tex);
+    ASSERT_NOT_NULL(sep_tex);
+
+    nmo_object_t *mat_a = find_named(doc, NMO_CID_MATERIAL, "MatA");
+    nmo_object_t *mat_b = find_named(doc, NMO_CID_MATERIAL, "MatB");
+    nmo_object_t *mat_c = find_named(doc, NMO_CID_MATERIAL, "MatC");
+    ASSERT_NOT_NULL(mat_a);
+    ASSERT_NOT_NULL(mat_b);
+    ASSERT_NOT_NULL(mat_c);
+    ASSERT_EQ(nmo_object_get_id(shared_tex),
+              nmo_ref_runtime_id(&((const nmo_material_state_t *)nmo_object_get_state(mat_a))->textures[0]));
+    ASSERT_EQ(nmo_object_get_id(shared_tex),
+              nmo_ref_runtime_id(&((const nmo_material_state_t *)nmo_object_get_state(mat_b))->textures[0]));
+    ASSERT_EQ(nmo_object_get_id(sep_tex),
+              nmo_ref_runtime_id(&((const nmo_material_state_t *)nmo_object_get_state(mat_c))->textures[0]));
+
+    nmo_object_t *cube = find_named(doc, NMO_CID_3DOBJECT, "SkewedCube");
+    ASSERT_NOT_NULL(cube);
+    const nmo_3dentity_state_t *ent =
+        (const nmo_3dentity_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(
+            nmo_context_get_type_registry(ctx), cube, CKPGUID_3DENTITY);
+    ASSERT_NOT_NULL(ent);
+    for (size_t i = 0u; i < 16u; ++i) {
+        ASSERT_FLOAT_EQ(expected_matrix[i], ent->world_matrix[i], 0.0001f);
+    }
+
+    nmo_document_release(doc);
+    nmo_context_release(ctx);
+    nmo_project_report_dispose(&report);
+    nmo_project_plan_destroy(plan);
+    remove(output_path);
+    remove(bmp_path);
+}
+
 TEST_MAIN_BEGIN()
 REGISTER_TEST(asset_authoring, stores_primitive_mesh_and_material_specs);
 REGISTER_TEST(asset_authoring, stores_material_texture_slots);
@@ -791,4 +919,5 @@ REGISTER_TEST(asset_authoring, stores_camera_and_light_specs);
 REGISTER_TEST(asset_authoring, executor_shares_external_textures);
 REGISTER_TEST(asset_authoring, executor_shares_a_mesh_between_objects);
 REGISTER_TEST(asset_authoring, executor_binds_shared_materials);
+REGISTER_TEST(asset_authoring, executor_applies_world_matrix_and_shares_embedded_textures);
 TEST_MAIN_END()

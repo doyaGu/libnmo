@@ -1129,9 +1129,103 @@ static nmo_status_t project_report_add_animation_binding_evidence(
     NMO_RETURN_OK();
 }
 
+typedef struct project_report_embedded_textures {
+    const char **paths;
+    char **names;
+    bool *has_explicit_name;
+    size_t count;
+    size_t capacity;
+} project_report_embedded_textures_t;
+
+static void project_report_embedded_textures_dispose(
+    project_report_embedded_textures_t *cache)
+{
+    if (!cache) {
+        return;
+    }
+    for (size_t i = 0u; i < cache->count; ++i) {
+        free(cache->names[i]);
+    }
+    free(cache->paths);
+    free(cache->names);
+    free(cache->has_explicit_name);
+}
+
+static nmo_status_t project_report_resolve_embedded_texture_name(
+    project_report_embedded_textures_t *cache,
+    const char *texture_path,
+    const char *explicit_name,
+    const char *default_name,
+    char *out_name,
+    size_t out_size)
+{
+    const bool has_explicit = explicit_name && explicit_name[0] != '\0';
+    const char *target = has_explicit ? explicit_name : default_name;
+    for (size_t i = 0u; cache && i < cache->count; ++i) {
+        if (strcmp(cache->paths[i], texture_path) != 0) {
+            continue;
+        }
+        bool match = has_explicit
+            ? (strcmp(cache->names[i], target) == 0)
+            : !cache->has_explicit_name[i];
+        if (match) {
+            int len = snprintf(out_name, out_size, "%s", cache->names[i]);
+            if (len < 0 || (size_t)len >= out_size) {
+                NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
+                                 "generated texture evidence name is too long");
+            }
+            NMO_RETURN_OK();
+        }
+    }
+    if (cache) {
+        if (cache->count == cache->capacity) {
+            size_t cap = cache->capacity ? cache->capacity * 2u : 8u;
+            const char **paths = (const char **)realloc(
+                (void *)cache->paths, cap * sizeof(*paths));
+            if (!paths) {
+                NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
+                                 "failed to allocate embedded texture report cache");
+            }
+            cache->paths = paths;
+            char **names = (char **)realloc(cache->names, cap * sizeof(*names));
+            if (!names) {
+                NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
+                                 "failed to allocate embedded texture report cache");
+            }
+            cache->names = names;
+            bool *has_exp = (bool *)realloc(
+                cache->has_explicit_name, cap * sizeof(*has_exp));
+            if (!has_exp) {
+                NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
+                                 "failed to allocate embedded texture report cache");
+            }
+            cache->has_explicit_name = has_exp;
+            cache->capacity = cap;
+        }
+        size_t tlen = strlen(target);
+        char *copy = (char *)malloc(tlen + 1u);
+        if (!copy) {
+            NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
+                             "failed to allocate embedded texture report name");
+        }
+        memcpy(copy, target, tlen + 1u);
+        cache->paths[cache->count] = texture_path;
+        cache->names[cache->count] = copy;
+        cache->has_explicit_name[cache->count] = has_explicit;
+        cache->count++;
+    }
+    int len = snprintf(out_name, out_size, "%s", target);
+    if (len < 0 || (size_t)len >= out_size) {
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
+                         "generated texture evidence name is too long");
+    }
+    NMO_RETURN_OK();
+}
+
 static nmo_status_t project_report_record_texture_slots(
     nmo_allocator_t *alloc,
     nmo_project_report_t *report,
+    project_report_embedded_textures_t *embedded_cache,
     const char *owner_name,
     const char *material_name,
     const char *texture_base,
@@ -1139,6 +1233,7 @@ static nmo_status_t project_report_record_texture_slots(
     const bool has_slots[4],
     const char *const slot_paths[4],
     const char *const slot_source_paths[4],
+    const char *const slot_names[4],
     const char *fallback_path,
     const char *fallback_source_path,
     const char *binding_kind)
@@ -1146,6 +1241,7 @@ static nmo_status_t project_report_record_texture_slots(
     for (uint32_t slot = 0u; slot < 4u; ++slot) {
         const char *texture_path = has_slots[slot] ? slot_paths[slot] : NULL;
         const char *source_path = has_slots[slot] ? slot_source_paths[slot] : NULL;
+        const char *explicit_name = slot_names ? slot_names[slot] : NULL;
         if (!texture_path && slot == 0u && fallback_path) {
             texture_path = fallback_path;
             source_path = fallback_source_path;
@@ -1155,11 +1251,23 @@ static nmo_status_t project_report_record_texture_slots(
         }
         char texture_name[256];
         if (texture_external) {
-            NMO_RETURN_IF_ERROR(project_report_format_external_texture_name(
-                texture_path, texture_name, sizeof(texture_name)));
+            if (explicit_name && explicit_name[0] != '\0') {
+                int len = snprintf(texture_name, sizeof(texture_name), "%s", explicit_name);
+                if (len < 0 || (size_t)len >= sizeof(texture_name)) {
+                    NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
+                                     "external texture evidence name is too long");
+                }
+            } else {
+                NMO_RETURN_IF_ERROR(project_report_format_external_texture_name(
+                    texture_path, texture_name, sizeof(texture_name)));
+            }
         } else {
+            char default_name[256];
             NMO_RETURN_IF_ERROR(project_report_format_texture_name(
-                texture_base, slot, texture_name, sizeof(texture_name)));
+                texture_base, slot, default_name, sizeof(default_name)));
+            NMO_RETURN_IF_ERROR(project_report_resolve_embedded_texture_name(
+                embedded_cache, texture_path, explicit_name, default_name,
+                texture_name, sizeof(texture_name)));
         }
         if (!project_report_created_contains(&report->asset_diff, texture_name)) {
             NMO_RETURN_IF_ERROR(project_report_add_created(
@@ -1179,6 +1287,7 @@ static nmo_status_t project_report_record_texture_slots(
 static nmo_status_t project_report_populate_object_asset(
     nmo_allocator_t *alloc,
     nmo_project_report_t *report,
+    project_report_embedded_textures_t *embedded_cache,
     const nmo_project_plan_t *plan,
     const nmo_project_asset_desc_t *asset,
     const nmo_project_object_desc_t *object)
@@ -1220,11 +1329,12 @@ static nmo_status_t project_report_populate_object_asset(
         NMO_RETURN_IF_ERROR(project_report_format_asset_name(
             object->name, "Material", material_name, sizeof(material_name)));
         NMO_RETURN_IF_ERROR(project_report_record_texture_slots(
-            alloc, report, object->name, material_name, object->name,
+            alloc, report, embedded_cache, object->name, material_name, object->name,
             asset->material_texture_external,
             asset->has_material_texture_slots,
             asset->material_texture_paths,
             asset->material_texture_source_paths,
+            asset->material_texture_names,
             asset->material_texture_path,
             asset->material_texture_source_path,
             "texture"));
@@ -1267,11 +1377,12 @@ static nmo_status_t project_report_populate_object_asset(
                                  "generated OBJ texture evidence base name is too long");
             }
             NMO_RETURN_IF_ERROR(project_report_record_texture_slots(
-                alloc, report, object->name, asset_name, texture_base,
+                alloc, report, embedded_cache, object->name, asset_name, texture_base,
                 material.texture_external,
                 material.has_texture_slots,
                 material.texture_paths,
                 material.texture_source_paths,
+                material.texture_names,
                 material.texture_path,
                 material.texture_source_path,
                 "obj_material_texture"));
@@ -1337,39 +1448,53 @@ nmo_status_t project_report_populate_diff(
         }
     }
 
-    for (size_t i = 0u; i < nmo_project_plan_shared_material_count(plan); ++i) {
+    project_report_embedded_textures_t embedded_cache = {0};
+    nmo_status_t tex_status = NMO_OK;
+    for (size_t i = 0u; tex_status == NMO_OK && i < nmo_project_plan_shared_material_count(plan); ++i) {
         nmo_project_material_spec_t material = {0};
-        NMO_RETURN_IF_ERROR(nmo_project_plan_get_shared_material(plan, i, &material));
-        NMO_RETURN_IF_ERROR(project_report_add_created(
-            alloc, &report->asset_diff, material.obj_material_name));
-        NMO_RETURN_IF_ERROR(project_report_add_material_channel_evidence(
-            alloc, &report->evidence, material.obj_material_name,
-            material.has_color || material.has_diffuse,
-            material.has_ambient,
-            material.has_specular,
-            material.has_emissive,
-            material.has_specular_power));
-        NMO_RETURN_IF_ERROR(project_report_record_texture_slots(
-            alloc, report, NULL, material.obj_material_name,
-            material.obj_material_name, material.texture_external,
-            material.has_texture_slots, material.texture_paths,
-            material.texture_source_paths, material.texture_path,
-            material.texture_source_path, NULL));
+        tex_status = nmo_project_plan_get_shared_material(plan, i, &material);
+        if (tex_status == NMO_OK) {
+            tex_status = project_report_add_created(
+                alloc, &report->asset_diff, material.obj_material_name);
+        }
+        if (tex_status == NMO_OK) {
+            tex_status = project_report_add_material_channel_evidence(
+                alloc, &report->evidence, material.obj_material_name,
+                material.has_color || material.has_diffuse,
+                material.has_ambient,
+                material.has_specular,
+                material.has_emissive,
+                material.has_specular_power);
+        }
+        if (tex_status == NMO_OK) {
+            tex_status = project_report_record_texture_slots(
+                alloc, report, &embedded_cache, NULL, material.obj_material_name,
+                material.obj_material_name, material.texture_external,
+                material.has_texture_slots, material.texture_paths,
+                material.texture_source_paths, material.texture_names,
+                material.texture_path, material.texture_source_path, NULL);
+        }
     }
 
-    for (size_t i = 0u; i < nmo_project_plan_asset_count(plan); ++i) {
+    for (size_t i = 0u; tex_status == NMO_OK && i < nmo_project_plan_asset_count(plan); ++i) {
         nmo_project_asset_desc_t asset = {0};
-        NMO_RETURN_IF_ERROR(nmo_project_plan_get_asset(plan, i, &asset));
+        tex_status = nmo_project_plan_get_asset(plan, i, &asset);
+        if (tex_status != NMO_OK) {
+            break;
+        }
         nmo_project_object_desc_t object = {0};
         if (!project_report_get_object_by_handle(
                 plan, asset.object_handle, &object) ||
             !object.name) {
+            project_report_embedded_textures_dispose(&embedded_cache);
             NMO_RETURN_ERROR(NMO_ERR_NOT_FOUND, NMO_SEVERITY_ERROR,
                              "asset target object handle not found");
         }
-        NMO_RETURN_IF_ERROR(project_report_populate_object_asset(
-            alloc, report, plan, &asset, &object));
+        tex_status = project_report_populate_object_asset(
+            alloc, report, &embedded_cache, plan, &asset, &object);
     }
+    project_report_embedded_textures_dispose(&embedded_cache);
+    NMO_RETURN_IF_ERROR(tex_status);
 
     for (size_t i = 0u; i < nmo_project_plan_script_count(plan); ++i) {
         nmo_project_script_desc_t script = {0};

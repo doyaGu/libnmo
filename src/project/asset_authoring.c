@@ -265,108 +265,187 @@ void nmo_project_texture_file_stem(
     *out_length = length;
 }
 
-/* The external textures made so far, by path. */
-typedef struct project_external_textures {
+/* Textures authored so far (deduplicated within external or embedded pool). */
+typedef struct project_authored_textures {
     const char **paths;
+    char **names;
+    bool *has_explicit_name;
     nmo_object_id_t *ids;
     VX_PIXELFORMAT *formats;
     size_t count;
     size_t capacity;
-} project_external_textures_t;
+} project_authored_textures_t;
 
-static void project_external_textures_dispose(project_external_textures_t *textures)
+static void project_authored_textures_dispose(project_authored_textures_t *textures)
 {
+    if (!textures) {
+        return;
+    }
+    for (size_t i = 0u; i < textures->count; ++i) {
+        free(textures->names[i]);
+    }
     free(textures->paths);
+    free(textures->names);
+    free(textures->has_explicit_name);
     free(textures->ids);
     free(textures->formats);
 }
 
-static nmo_status_t project_authoring_external_texture(
+static nmo_status_t project_authored_textures_reserve(
+    project_authored_textures_t *textures)
+{
+    if (textures->count < textures->capacity) {
+        NMO_RETURN_OK();
+    }
+    size_t capacity = textures->capacity ? textures->capacity * 2u : 8u;
+    const char **paths =
+        (const char **)realloc((void *)textures->paths, capacity * sizeof(*paths));
+    if (!paths) {
+        NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
+                         "failed to allocate texture cache");
+    }
+    textures->paths = paths;
+    char **names =
+        (char **)realloc(textures->names, capacity * sizeof(*names));
+    if (!names) {
+        NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
+                         "failed to allocate texture cache");
+    }
+    textures->names = names;
+    bool *has_explicit =
+        (bool *)realloc(textures->has_explicit_name, capacity * sizeof(*has_explicit));
+    if (!has_explicit) {
+        NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
+                         "failed to allocate texture cache");
+    }
+    textures->has_explicit_name = has_explicit;
+    nmo_object_id_t *ids =
+        (nmo_object_id_t *)realloc(textures->ids, capacity * sizeof(*ids));
+    if (!ids) {
+        NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
+                         "failed to allocate texture cache");
+    }
+    textures->ids = ids;
+    VX_PIXELFORMAT *formats =
+        (VX_PIXELFORMAT *)realloc(textures->formats, capacity * sizeof(*formats));
+    if (!formats) {
+        NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
+                         "failed to allocate texture cache");
+    }
+    textures->formats = formats;
+    textures->capacity = capacity;
+    NMO_RETURN_OK();
+}
+
+static nmo_status_t project_authoring_cached_texture(
     nmo_document_edit_t *edit,
-    project_external_textures_t *textures,
+    project_authored_textures_t *textures,
+    bool is_external,
     const char *texture_path,
+    const char *explicit_name,
+    const char *default_name,
     VX_PIXELFORMAT format,
     nmo_object_id_t *out_texture_id)
 {
+    char *target_name = NULL;
+    if (explicit_name && explicit_name[0] != '\0') {
+        size_t len = strlen(explicit_name);
+        target_name = (char *)malloc(len + 1u);
+        if (!target_name) {
+            NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
+                             "failed to allocate texture name");
+        }
+        memcpy(target_name, explicit_name, len + 1u);
+    } else if (is_external) {
+        const char *stem = NULL;
+        size_t stem_length = 0u;
+        nmo_project_texture_file_stem(texture_path, &stem, &stem_length);
+        target_name = (char *)malloc(stem_length + 1u);
+        if (!target_name) {
+            NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
+                             "failed to allocate external texture name");
+        }
+        memcpy(target_name, stem, stem_length);
+        target_name[stem_length] = '\0';
+    } else {
+        size_t len = strlen(default_name);
+        target_name = (char *)malloc(len + 1u);
+        if (!target_name) {
+            NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
+                             "failed to allocate texture name");
+        }
+        memcpy(target_name, default_name, len + 1u);
+    }
+
+    const bool has_explicit = explicit_name && explicit_name[0] != '\0';
     for (size_t i = 0u; i < textures->count; ++i) {
         if (strcmp(textures->paths[i], texture_path) != 0) {
             continue;
         }
-        /* One texture per file, so its materials have to agree on a format. */
+        bool name_matches = is_external || has_explicit
+            ? (strcmp(textures->names[i], target_name) == 0)
+            : !textures->has_explicit_name[i];
+        if (!name_matches) {
+            continue;
+        }
+        /* One texture per shared entry, so its materials have to agree on a format. */
         if (format != UNKNOWN_PF && textures->formats[i] != format) {
             if (textures->formats[i] != UNKNOWN_PF) {
-                NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
-                                 "external texture '%s' is given two texture formats",
-                                 texture_path);
+                free(target_name);
+                NMO_RETURN_ERROR(
+                    NMO_ERR_INVALID_ARGUMENT,
+                    NMO_SEVERITY_ERROR,
+                    "%s texture '%s' is given two texture formats",
+                    is_external ? "external" : "embedded",
+                    texture_path);
             }
-            NMO_RETURN_IF_ERROR(nmo_asset_edit_set_texture_video_format(
+            nmo_status_t fmt_status = nmo_asset_edit_set_texture_video_format(
                 edit,
                 textures->ids[i],
-                format));
+                format);
+            if (fmt_status != NMO_OK) {
+                free(target_name);
+                return fmt_status;
+            }
             textures->formats[i] = format;
         }
+        free(target_name);
         *out_texture_id = textures->ids[i];
         NMO_RETURN_OK();
     }
-    if (textures->count == textures->capacity) {
-        size_t capacity = textures->capacity ? textures->capacity * 2u : 8u;
-        const char **paths =
-            (const char **)realloc((void *)textures->paths, capacity * sizeof(*paths));
-        if (!paths) {
-            NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
-                             "failed to allocate external texture list");
-        }
-        textures->paths = paths;
-        nmo_object_id_t *ids =
-            (nmo_object_id_t *)realloc(textures->ids, capacity * sizeof(*ids));
-        if (!ids) {
-            NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
-                             "failed to allocate external texture list");
-        }
-        textures->ids = ids;
-        VX_PIXELFORMAT *formats =
-            (VX_PIXELFORMAT *)realloc(textures->formats, capacity * sizeof(*formats));
-        if (!formats) {
-            NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
-                             "failed to allocate external texture list");
-        }
-        textures->formats = formats;
-        textures->capacity = capacity;
-    }
 
-    const char *stem = NULL;
-    size_t stem_length = 0u;
-    nmo_project_texture_file_stem(texture_path, &stem, &stem_length);
-    char *name = (char *)malloc(stem_length + 1u);
-    if (!name) {
-        NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
-                         "failed to allocate external texture name");
+    nmo_status_t status = project_authored_textures_reserve(textures);
+    if (status != NMO_OK) {
+        free(target_name);
+        return status;
     }
-    memcpy(name, stem, stem_length);
-    name[stem_length] = '\0';
 
     nmo_object_id_t texture_id = 0;
-    nmo_status_t status = nmo_object_edit_create(
+    status = nmo_object_edit_create(
         edit,
         &(nmo_object_create_desc_t){
             .class_id = NMO_CID_TEXTURE,
-            .name = name,
+            .name = target_name,
             .type_guid = NMO_GUID_NULL,
         },
         &texture_id);
-    free(name);
-    NMO_RETURN_IF_ERROR(status);
-    NMO_RETURN_IF_ERROR(nmo_asset_edit_set_texture_external(
-        edit,
-        texture_id,
-        texture_path));
-    if (format != UNKNOWN_PF) {
-        NMO_RETURN_IF_ERROR(nmo_asset_edit_set_texture_video_format(
-            edit,
-            texture_id,
-            format));
+    if (status != NMO_OK) {
+        free(target_name);
+        return status;
+    }
+    status = is_external
+        ? nmo_asset_edit_set_texture_external(edit, texture_id, texture_path)
+        : nmo_asset_edit_set_texture_from_file(edit, texture_id, texture_path);
+    if (status == NMO_OK && format != UNKNOWN_PF) {
+        status = nmo_asset_edit_set_texture_video_format(edit, texture_id, format);
+    }
+    if (status != NMO_OK) {
+        free(target_name);
+        return status;
     }
     textures->paths[textures->count] = texture_path;
+    textures->names[textures->count] = target_name;
+    textures->has_explicit_name[textures->count] = has_explicit;
     textures->ids[textures->count] = texture_id;
     textures->formats[textures->count] = format;
     textures->count++;
@@ -377,45 +456,30 @@ static nmo_status_t project_authoring_external_texture(
 static nmo_status_t project_authoring_bind_texture_slot(
     nmo_document_edit_t *edit,
     nmo_object_id_t material_id,
-    const char *texture_name,
+    const char *default_texture_name,
+    const char *explicit_texture_name,
     const char *texture_path,
-    project_external_textures_t *external_textures,
+    bool is_external,
+    project_authored_textures_t *external_textures,
+    project_authored_textures_t *embedded_textures,
     VX_PIXELFORMAT format,
     uint32_t slot)
 {
-    if (!edit || material_id == 0u || !texture_name || !texture_path) {
+    if (!edit || material_id == 0u || !default_texture_name || !texture_path) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
                          "texture slot authoring arguments are required");
     }
 
     nmo_object_id_t texture_id = 0;
-    if (external_textures) {
-        NMO_RETURN_IF_ERROR(project_authoring_external_texture(
-            edit,
-            external_textures,
-            texture_path,
-            format,
-            &texture_id));
-    } else {
-        NMO_RETURN_IF_ERROR(nmo_object_edit_create(
-            edit,
-            &(nmo_object_create_desc_t){
-                .class_id = NMO_CID_TEXTURE,
-                .name = texture_name,
-                .type_guid = NMO_GUID_NULL,
-            },
-            &texture_id));
-        NMO_RETURN_IF_ERROR(nmo_asset_edit_set_texture_from_file(
-            edit,
-            texture_id,
-            texture_path));
-        if (format != UNKNOWN_PF) {
-            NMO_RETURN_IF_ERROR(nmo_asset_edit_set_texture_video_format(
-                edit,
-                texture_id,
-                format));
-        }
-    }
+    NMO_RETURN_IF_ERROR(project_authoring_cached_texture(
+        edit,
+        is_external ? external_textures : embedded_textures,
+        is_external,
+        texture_path,
+        explicit_texture_name,
+        default_texture_name,
+        format,
+        &texture_id));
     NMO_RETURN_IF_ERROR(nmo_asset_edit_bind_material_texture(
         edit,
         material_id,
@@ -429,7 +493,8 @@ static nmo_status_t project_authoring_bind_texture_slot(
 static nmo_status_t project_authoring_shared_materials(
     nmo_document_edit_t *edit,
     const nmo_project_plan_t *plan,
-    project_external_textures_t *external_textures,
+    project_authored_textures_t *external_textures,
+    project_authored_textures_t *embedded_textures,
     nmo_asset_mesh_material_binding_t *out_materials)
 {
     size_t count = nmo_project_plan_shared_material_count(plan);
@@ -463,8 +528,11 @@ static nmo_status_t project_authoring_shared_materials(
                 edit,
                 material_id,
                 texture_name,
+                spec.texture_names[slot],
                 texture_path,
-                spec.texture_external ? external_textures : NULL,
+                spec.texture_external,
+                external_textures,
+                embedded_textures,
                 spec.has_texture_format ? spec.texture_format : UNKNOWN_PF,
                 slot));
         }
@@ -492,7 +560,8 @@ static nmo_status_t project_authoring_asset(
     const nmo_project_plan_t *plan,
     const nmo_project_runtime_object_t *objects,
     size_t object_count,
-    project_external_textures_t *external_textures,
+    project_authored_textures_t *external_textures,
+    project_authored_textures_t *embedded_textures,
     const nmo_asset_mesh_material_binding_t *shared_materials,
     size_t shared_material_count,
     size_t i,
@@ -548,7 +617,8 @@ static nmo_status_t project_authoring_assets(
     const nmo_project_plan_t *plan,
     const nmo_project_runtime_object_t *objects,
     size_t object_count,
-    project_external_textures_t *external_textures,
+    project_authored_textures_t *external_textures,
+    project_authored_textures_t *embedded_textures,
     const nmo_asset_mesh_material_binding_t *shared_materials,
     size_t shared_material_count)
 {
@@ -572,7 +642,8 @@ static nmo_status_t project_authoring_assets(
         status = nmo_project_plan_get_asset(plan, i, &asset);
         if (status == NMO_OK && asset.mesh_of_handle == 0u) {
             status = project_authoring_asset(
-                edit, plan, objects, object_count, external_textures, shared_materials,
+                edit, plan, objects, object_count, external_textures,
+                embedded_textures, shared_materials,
                 shared_material_count, i, &mesh_ids[i]);
         }
     }
@@ -596,7 +667,8 @@ static nmo_status_t project_authoring_asset(
     const nmo_project_plan_t *plan,
     const nmo_project_runtime_object_t *objects,
     size_t object_count,
-    project_external_textures_t *external_textures,
+    project_authored_textures_t *external_textures,
+    project_authored_textures_t *embedded_textures,
     const nmo_asset_mesh_material_binding_t *shared_materials,
     size_t shared_material_count,
     size_t i,
@@ -669,8 +741,11 @@ static nmo_status_t project_authoring_asset(
                 edit,
                 material_id,
                 texture_name,
+                asset.material_texture_names[slot],
                 texture_path,
-                asset.material_texture_external ? external_textures : NULL,
+                asset.material_texture_external,
+                external_textures,
+                embedded_textures,
                 asset.has_material_texture_format
                     ? asset.material_texture_format
                     : UNKNOWN_PF,
@@ -780,8 +855,11 @@ static nmo_status_t project_authoring_asset(
                     edit,
                     obj_material_id,
                     obj_texture_name,
+                    obj_material.texture_names[slot],
                     texture_path,
-                    obj_material.texture_external ? external_textures : NULL,
+                    obj_material.texture_external,
+                    external_textures,
+                    embedded_textures,
                     obj_material.has_texture_format
                         ? obj_material.texture_format
                         : UNKNOWN_PF,
@@ -878,7 +956,8 @@ nmo_status_t nmo_project_author_assets(
     const nmo_project_runtime_object_t *objects,
     size_t object_count)
 {
-    project_external_textures_t external_textures = {0};
+    project_authored_textures_t external_textures = {0};
+    project_authored_textures_t embedded_textures = {0};
     size_t shared_count = nmo_project_plan_shared_material_count(plan);
     nmo_asset_mesh_material_binding_t *shared_materials = NULL;
     if (shared_count > 0u) {
@@ -894,6 +973,7 @@ nmo_status_t nmo_project_author_assets(
         edit,
         plan,
         &external_textures,
+        &embedded_textures,
         shared_materials);
     if (status == NMO_OK) {
         status = project_authoring_assets(
@@ -902,10 +982,12 @@ nmo_status_t nmo_project_author_assets(
             objects,
             object_count,
             &external_textures,
+            &embedded_textures,
             shared_materials,
             shared_count);
     }
     free(shared_materials);
-    project_external_textures_dispose(&external_textures);
+    project_authored_textures_dispose(&external_textures);
+    project_authored_textures_dispose(&embedded_textures);
     return status;
 }

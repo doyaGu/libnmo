@@ -312,6 +312,19 @@ static nmo_status_t manifest_parse_material_textures(
         }
     }
 
+    yyjson_val *texture_name = yyjson_obj_get(material, "texture_name");
+    if (texture_name) {
+        if (!yyjson_is_str(texture_name) || yyjson_get_str(texture_name)[0] == '\0') {
+            NMO_RETURN_ERROR(NMO_ERR_INVALID_FORMAT, NMO_SEVERITY_ERROR,
+                             "manifest %s.texture_name must be a non-empty string", context);
+        }
+        if (!texture) {
+            NMO_RETURN_ERROR(NMO_ERR_INVALID_FORMAT, NMO_SEVERITY_ERROR,
+                             "manifest %s.texture_name requires %s.texture", context, context);
+        }
+        out_spec->texture_names[0] = yyjson_get_str(texture_name);
+    }
+
     yyjson_val *textures = yyjson_obj_get(material, "textures");
     if (!textures) {
         return NMO_OK;
@@ -326,10 +339,11 @@ static nmo_status_t manifest_parse_material_textures(
     size_t max = 0u;
     yyjson_val *item = NULL;
     yyjson_arr_foreach(textures, idx, max, item) {
-        static const char *const texture_allowed[] = {"slot", "path", NULL};
+        static const char *const texture_allowed[] = {"slot", "path", "name", NULL};
         NMO_RETURN_IF_ERROR(manifest_reject_unknown_fields(item, field_buf, texture_allowed));
         yyjson_val *slot_value = yyjson_obj_get(item, "slot");
         yyjson_val *path_value = yyjson_obj_get(item, "path");
+        yyjson_val *name_value = yyjson_obj_get(item, "name");
         if (!yyjson_is_uint(slot_value) || yyjson_get_uint(slot_value) >= 4u) {
             NMO_RETURN_ERROR(NMO_ERR_INVALID_FORMAT, NMO_SEVERITY_ERROR,
                              "manifest %s.textures[].slot must be 0..3", context);
@@ -337,6 +351,11 @@ static nmo_status_t manifest_parse_material_textures(
         if (!yyjson_is_str(path_value) || yyjson_get_str(path_value)[0] == '\0') {
             NMO_RETURN_ERROR(NMO_ERR_INVALID_FORMAT, NMO_SEVERITY_ERROR,
                              "manifest %s.textures[].path must be a non-empty string",
+                             context);
+        }
+        if (name_value && (!yyjson_is_str(name_value) || yyjson_get_str(name_value)[0] == '\0')) {
+            NMO_RETURN_ERROR(NMO_ERR_INVALID_FORMAT, NMO_SEVERITY_ERROR,
+                             "manifest %s.textures[].name must be a non-empty string",
                              context);
         }
         uint32_t slot = (uint32_t)yyjson_get_uint(slot_value);
@@ -347,6 +366,9 @@ static nmo_status_t manifest_parse_material_textures(
         }
         out_spec->has_texture_slots[slot] = true;
         out_spec->texture_paths[slot] = yyjson_get_str(path_value);
+        if (name_value) {
+            out_spec->texture_names[slot] = yyjson_get_str(name_value);
+        }
         if (out_texture_indices) {
             out_texture_indices[slot] = idx;
         }
@@ -369,7 +391,7 @@ nmo_status_t manifest_parse_material_spec(
     static const char *const obj_allowed[] = {
         "name",
         "color", "diffuse", "ambient", "specular", "emissive", "specular_power",
-        "texture", "textures", "texture_save", "texture_format",
+        "texture", "texture_name", "textures", "texture_save", "texture_format",
         "blend", "filter", "wrap", "alpha", "two_sided", "z_write", NULL};
     const char *const *allowed = require_name ? obj_allowed : (obj_allowed + 1);
     if (!out_spec) {

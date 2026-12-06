@@ -842,14 +842,22 @@ static nmo_status_t patch_resolve_project_manifest_paths(
         }
         /* An external texture keeps the name the engine resolves. */
         if (asset.has_material_texture && !asset.material_texture_external) {
-            char *resolved = NULL;
-            NMO_RETURN_IF_ERROR(patch_resolve_rel_path(
-                base_dir, asset.material_texture_path, &resolved));
-            if (resolved) {
-                nmo_status_t st = nmo_project_plan_set_material_texture(
-                    manifest->plan, asset.object_handle, resolved);
-                free(resolved);
-                NMO_RETURN_IF_ERROR(st);
+            for (uint32_t slot = 0u; slot < 4u; ++slot) {
+                const char *tex_path = asset.has_material_texture_slots[slot]
+                    ? asset.material_texture_paths[slot]
+                    : (slot == 0u ? asset.material_texture_path : NULL);
+                if (!tex_path) {
+                    continue;
+                }
+                char *resolved = NULL;
+                NMO_RETURN_IF_ERROR(patch_resolve_rel_path(
+                    base_dir, tex_path, &resolved));
+                if (resolved) {
+                    nmo_status_t st = nmo_project_plan_set_material_texture_slot(
+                        manifest->plan, asset.object_handle, slot, resolved);
+                    free(resolved);
+                    NMO_RETURN_IF_ERROR(st);
+                }
             }
         }
         size_t obj_material_count =
@@ -858,15 +866,23 @@ static nmo_status_t patch_resolve_project_manifest_paths(
             nmo_project_material_spec_t material = {0};
             NMO_RETURN_IF_ERROR(nmo_project_plan_get_obj_material(
                 manifest->plan, asset.object_handle, m, &material));
-            if (material.has_texture && !material.texture_external) {
-                char *resolved = NULL;
-                NMO_RETURN_IF_ERROR(patch_resolve_rel_path(
-                    base_dir, material.texture_path, &resolved));
-                if (resolved) {
-                    nmo_status_t st = nmo_project_plan_set_obj_material_texture(
-                        manifest->plan, asset.object_handle, m, resolved);
-                    free(resolved);
-                    NMO_RETURN_IF_ERROR(st);
+            if (!material.texture_external) {
+                for (uint32_t slot = 0u; slot < 4u; ++slot) {
+                    const char *tex_path = material.has_texture_slots[slot]
+                        ? material.texture_paths[slot]
+                        : (slot == 0u && material.has_texture ? material.texture_path : NULL);
+                    if (!tex_path) {
+                        continue;
+                    }
+                    char *resolved = NULL;
+                    NMO_RETURN_IF_ERROR(patch_resolve_rel_path(
+                        base_dir, tex_path, &resolved));
+                    if (resolved) {
+                        nmo_status_t st = nmo_project_plan_set_obj_material_texture_slot(
+                            manifest->plan, asset.object_handle, m, slot, resolved);
+                        free(resolved);
+                        NMO_RETURN_IF_ERROR(st);
+                    }
                 }
             }
         }
@@ -875,15 +891,23 @@ static nmo_status_t patch_resolve_project_manifest_paths(
     for (size_t i = 0u; i < shared_count; ++i) {
         nmo_project_material_spec_t material = {0};
         NMO_RETURN_IF_ERROR(nmo_project_plan_get_shared_material(manifest->plan, i, &material));
-        if (material.has_texture && !material.texture_external) {
-            char *resolved = NULL;
-            NMO_RETURN_IF_ERROR(patch_resolve_rel_path(
-                base_dir, material.texture_path, &resolved));
-            if (resolved) {
-                nmo_status_t st = nmo_project_plan_set_shared_material_texture(
-                    manifest->plan, i, resolved);
-                free(resolved);
-                NMO_RETURN_IF_ERROR(st);
+        if (!material.texture_external) {
+            for (uint32_t slot = 0u; slot < 4u; ++slot) {
+                const char *tex_path = material.has_texture_slots[slot]
+                    ? material.texture_paths[slot]
+                    : (slot == 0u && material.has_texture ? material.texture_path : NULL);
+                if (!tex_path) {
+                    continue;
+                }
+                char *resolved = NULL;
+                NMO_RETURN_IF_ERROR(patch_resolve_rel_path(
+                    base_dir, tex_path, &resolved));
+                if (resolved) {
+                    nmo_status_t st = nmo_project_plan_set_shared_material_texture_slot(
+                        manifest->plan, i, slot, resolved);
+                    free(resolved);
+                    NMO_RETURN_IF_ERROR(st);
+                }
             }
         }
     }

@@ -114,6 +114,9 @@ static nmo_status_t project_authoring_set_transform(
     nmo_object_id_t object_id,
     const nmo_project_object_desc_t *object)
 {
+    if (object->has_world_matrix) {
+        return nmo_entity_edit_set_world_matrix(edit, object_id, object->world_matrix);
+    }
     float matrix[16];
     project_authoring_compose_matrix(object, matrix);
     return nmo_entity_edit_set_world_matrix(edit, object_id, matrix);
@@ -467,7 +470,8 @@ nmo_status_t nmo_project_author_scenes(
 
         if (object.has_position ||
             object.has_rotation_euler_deg ||
-            object.has_scale) {
+            object.has_scale ||
+            object.has_world_matrix) {
             status = project_authoring_set_transform(
                 edit,
                 object_id,

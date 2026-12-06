@@ -63,6 +63,10 @@ nmo_status_t manifest_parse_vec4(
     yyjson_val *value,
     const char *field_name,
     float out_values[4]);
+nmo_status_t manifest_parse_mat4(
+    yyjson_val *value,
+    const char *field_name,
+    float out_values[16]);
 
 /* Materials & meshes (project_manifest_json_materials.c) */
 nmo_status_t manifest_parse_material_spec(
@@ -142,7 +146,9 @@ nmo_status_t manifest_parse_transform(
     bool *out_has_rotation,
     float out_rotation[3],
     bool *out_has_scale,
-    float out_scale[3]);
+    float out_scale[3],
+    bool *out_has_matrix,
+    float out_matrix[16]);
 
 /* Objects, scripts & groups (project_manifest_json_objects.c) */
 nmo_status_t manifest_resolve_object_ref(

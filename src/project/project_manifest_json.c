@@ -1,5 +1,6 @@
 #include "project_manifest_json_internal.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -185,6 +186,22 @@ nmo_status_t manifest_parse_vec4(
     float out_values[4])
 {
     return manifest_parse_float_array(value, field_name, 4u, "four", out_values);
+}
+
+nmo_status_t manifest_parse_mat4(
+    yyjson_val *value,
+    const char *field_name,
+    float out_values[16])
+{
+    NMO_RETURN_IF_ERROR(
+        manifest_parse_float_array(value, field_name, 16u, "sixteen", out_values));
+    for (size_t i = 0u; i < 16u; ++i) {
+        if (!isfinite(out_values[i])) {
+            NMO_RETURN_ERROR(NMO_ERR_INVALID_FORMAT, NMO_SEVERITY_ERROR,
+                             "manifest %s values must be finite numbers", field_name);
+        }
+    }
+    NMO_RETURN_OK();
 }
 
 static nmo_status_t manifest_parse_scene(

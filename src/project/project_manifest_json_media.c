@@ -559,28 +559,43 @@ nmo_status_t manifest_parse_transform(
     bool *out_has_rotation,
     float out_rotation[3],
     bool *out_has_scale,
-    float out_scale[3])
+    float out_scale[3],
+    bool *out_has_matrix,
+    float out_matrix[16])
 {
     static const char *const allowed[] = {
-        "position", "rotation_euler_deg", "scale", NULL};
+        "position", "rotation_euler_deg", "scale", "matrix", NULL};
     NMO_RETURN_IF_ERROR(manifest_reject_unknown_fields(transform, "transform", allowed));
 
     if (!out_has_position || !out_position ||
         !out_has_rotation || !out_rotation ||
-        !out_has_scale || !out_scale) {
+        !out_has_scale || !out_scale ||
+        !out_has_matrix || !out_matrix) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
                          "transform output arguments are required");
     }
     *out_has_position = false;
     *out_has_rotation = false;
     *out_has_scale = false;
+    *out_has_matrix = false;
 
     yyjson_val *position = yyjson_obj_get(transform, "position");
     yyjson_val *rotation = yyjson_obj_get(transform, "rotation_euler_deg");
     yyjson_val *scale = yyjson_obj_get(transform, "scale");
-    if (!position && !rotation && !scale) {
+    yyjson_val *matrix = yyjson_obj_get(transform, "matrix");
+    if (!position && !rotation && !scale && !matrix) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_FORMAT, NMO_SEVERITY_ERROR,
-                         "manifest transform requires position, rotation_euler_deg, or scale");
+                         "manifest transform requires position, rotation_euler_deg, scale, or matrix");
+    }
+    if (matrix && (position || rotation || scale)) {
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_FORMAT, NMO_SEVERITY_ERROR,
+                         "manifest transform.matrix cannot be combined with position, rotation_euler_deg, or scale");
+    }
+    if (matrix) {
+        NMO_RETURN_IF_ERROR(manifest_parse_mat4(
+            matrix, "transform.matrix", out_matrix));
+        *out_has_matrix = true;
+        NMO_RETURN_OK();
     }
 
     yyjson_val *values[] = {position, rotation, scale};

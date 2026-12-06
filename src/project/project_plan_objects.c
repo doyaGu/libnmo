@@ -252,6 +252,10 @@ nmo_status_t nmo_project_plan_get_object(
            sizeof(out_object->rotation_euler_deg));
     out_object->has_scale = src->has_scale;
     memcpy(out_object->scale, src->scale, sizeof(out_object->scale));
+    out_object->has_world_matrix = src->has_world_matrix;
+    memcpy(out_object->world_matrix,
+           src->world_matrix,
+           sizeof(out_object->world_matrix));
     out_object->has_camera = src->has_camera;
     out_object->camera_fov = src->camera_fov;
     out_object->camera_near = src->camera_near;
@@ -385,6 +389,10 @@ nmo_status_t nmo_project_plan_add_object(
            sizeof(object->rotation_euler_deg));
     object->has_scale = spec->has_scale;
     memcpy(object->scale, spec->scale, sizeof(object->scale));
+    object->has_world_matrix = spec->has_world_matrix;
+    memcpy(object->world_matrix,
+           spec->world_matrix,
+           sizeof(object->world_matrix));
     object->has_camera = spec->has_camera;
     object->camera_fov = spec->camera_fov;
     object->camera_near = spec->camera_near;
@@ -564,6 +572,29 @@ nmo_status_t nmo_project_plan_set_object_scale(
     object->scale[0] = x;
     object->scale[1] = y;
     object->scale[2] = z;
+    NMO_RETURN_OK();
+}
+
+nmo_status_t nmo_project_plan_set_object_world_matrix(
+    nmo_project_plan_t *plan,
+    uint32_t object_handle,
+    const float matrix[16])
+{
+    if (!matrix) {
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
+                         "world matrix is required");
+    }
+    nmo_status_t status = NMO_OK;
+    project_object_record_t *object =
+        project_plan_require_object(plan, object_handle, &status);
+    if (!object) {
+        NMO_RETURN_ERROR(status, NMO_SEVERITY_ERROR,
+                         status == NMO_ERR_INVALID_ARGUMENT
+                             ? "plan and object handle are required"
+                             : "object handle not found");
+    }
+    object->has_world_matrix = true;
+    memcpy(object->world_matrix, matrix, sizeof(object->world_matrix));
     NMO_RETURN_OK();
 }
 

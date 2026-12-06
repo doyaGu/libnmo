@@ -584,6 +584,11 @@ static nmo_status_t manifest_apply_object_materials(
             NMO_RETURN_IF_ERROR(nmo_project_plan_set_material_texture_slot(
                 ctx->plan, object_handle, (uint32_t)slot,
                 spec.texture_paths[slot]));
+            if (spec.texture_names[slot]) {
+                NMO_RETURN_IF_ERROR(nmo_project_plan_set_material_texture_slot_name(
+                    ctx->plan, object_handle, (uint32_t)slot,
+                    spec.texture_names[slot]));
+            }
             char source_path[144];
             if (slot == 0u && used_singular) {
                 snprintf(source_path, sizeof(source_path),
@@ -668,9 +673,16 @@ static nmo_status_t manifest_apply_object_spatial(
         float rotation[3] = {0.0f, 0.0f, 0.0f};
         bool has_scale = false;
         float scale[3] = {0.0f, 0.0f, 0.0f};
+        bool has_matrix = false;
+        float matrix[16] = {0.0f};
         NMO_RETURN_IF_ERROR(manifest_parse_transform(
             transform, &has_position, position,
-            &has_rotation, rotation, &has_scale, scale));
+            &has_rotation, rotation, &has_scale, scale,
+            &has_matrix, matrix));
+        if (has_matrix) {
+            NMO_RETURN_IF_ERROR(nmo_project_plan_set_object_world_matrix(
+                ctx->plan, object_handle, matrix));
+        }
         if (has_position) {
             NMO_RETURN_IF_ERROR(nmo_project_plan_set_object_position(
                 ctx->plan, object_handle, position[0], position[1], position[2]));

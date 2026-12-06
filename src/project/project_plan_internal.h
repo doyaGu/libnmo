@@ -51,6 +51,8 @@ typedef struct project_object_record {
     float rotation_euler_deg[3];
     bool has_scale;
     float scale[3];
+    bool has_world_matrix;
+    float world_matrix[16];
     bool has_camera;
     float camera_fov;
     float camera_near;
@@ -119,6 +121,7 @@ typedef struct project_asset_record {
     bool has_material_texture_slots[4];
     char *material_texture_paths[4];
     char *material_texture_source_paths[4];
+    char *material_texture_names[4];
     bool material_texture_external;
     bool has_material_texture_format;
     VX_PIXELFORMAT material_texture_format;

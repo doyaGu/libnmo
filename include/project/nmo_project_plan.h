@@ -67,6 +67,8 @@ typedef struct nmo_project_object_spec {
     float rotation_euler_deg[3];
     bool has_scale;
     float scale[3];
+    bool has_world_matrix;
+    float world_matrix[16];
     bool has_camera;
     float camera_fov;   /* full horizontal angle, radians */
     float camera_near;
@@ -126,6 +128,8 @@ typedef struct nmo_project_object_desc {
     float rotation_euler_deg[3];
     bool has_scale;
     float scale[3];
+    bool has_world_matrix;
+    float world_matrix[16];
     bool has_camera;
     float camera_fov;   /* full horizontal angle, radians */
     float camera_near;
@@ -283,6 +287,11 @@ NMO_API nmo_status_t nmo_project_plan_set_object_scale(
     float x,
     float y,
     float z);
+
+NMO_API nmo_status_t nmo_project_plan_set_object_world_matrix(
+    nmo_project_plan_t *plan,
+    uint32_t object_handle,
+    const float matrix[16]);
 
 NMO_API nmo_status_t nmo_project_plan_set_camera_settings(
     nmo_project_plan_t *plan,

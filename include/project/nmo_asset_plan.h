@@ -68,6 +68,7 @@ typedef struct nmo_project_asset_desc {
     bool has_material_texture_slots[4];
     const char *material_texture_paths[4];
     const char *material_texture_source_paths[4];
+    const char *material_texture_names[4];
     /* The textures name their files instead of holding the images. */
     bool material_texture_external;
     bool has_material_texture_format;
@@ -99,6 +100,7 @@ typedef struct nmo_project_material_spec {
     bool has_texture_slots[4];
     const char *texture_paths[4];
     const char *texture_source_paths[4];
+    const char *texture_names[4];
     bool texture_external;
     bool has_texture_format;
     VX_PIXELFORMAT texture_format;
@@ -189,6 +191,12 @@ NMO_API nmo_status_t nmo_project_plan_set_material_texture_slot(
     uint32_t slot,
     const char *path);
 
+NMO_API nmo_status_t nmo_project_plan_set_material_texture_slot_name(
+    nmo_project_plan_t *plan,
+    uint32_t object_handle,
+    uint32_t slot,
+    const char *name);
+
 NMO_API nmo_status_t nmo_project_plan_set_material_texture_external(
     nmo_project_plan_t *plan,
     uint32_t object_handle,
@@ -263,6 +271,12 @@ NMO_API nmo_status_t nmo_project_plan_get_shared_material(
 NMO_API nmo_status_t nmo_project_plan_set_shared_material_texture(
     nmo_project_plan_t *plan,
     size_t index,
+    const char *path);
+
+NMO_API nmo_status_t nmo_project_plan_set_shared_material_texture_slot(
+    nmo_project_plan_t *plan,
+    size_t index,
+    uint32_t slot,
     const char *path);
 
 NMO_API nmo_status_t nmo_project_plan_set_object_shared_material(

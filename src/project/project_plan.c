@@ -194,6 +194,7 @@ static nmo_status_t project_plan_clone_assets(
         for (size_t slot = 0u; slot < 4u; ++slot) {
             d->material_texture_paths[slot] = NULL;
             d->material_texture_source_paths[slot] = NULL;
+            d->material_texture_names[slot] = NULL;
         }
         d->obj_materials = NULL;
         d->obj_material_count = 0u;
@@ -224,6 +225,10 @@ static nmo_status_t project_plan_clone_assets(
                 s->material_texture_source_paths[slot],
                 &d->material_texture_source_paths[slot],
                 "failed to clone project material texture slot source path"));
+            NMO_RETURN_IF_ERROR(project_plan_dup_opt_string(
+                s->material_texture_names[slot],
+                &d->material_texture_names[slot],
+                "failed to clone project material texture slot name"));
         }
         if (s->obj_material_count > 0u) {
             d->obj_materials = (nmo_project_material_spec_t *)calloc(
