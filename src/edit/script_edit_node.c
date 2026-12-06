@@ -334,8 +334,9 @@ NMO_API nmo_status_t nmo_script_edit_add_node_ex(
         return NMO_ERR_NOT_FOUND;
     }
 
+    const bool exact_structure = options != NULL && options->exact_structure;
     proto = nmo_behavior_registry_find(nmo_context_get_bb_registry(tx->ctx), bb_guid);
-    if (!proto) {
+    if (!proto && !exact_structure) {
         return NMO_ERR_NOT_FOUND;
     }
 
@@ -344,10 +345,13 @@ NMO_API nmo_status_t nmo_script_edit_add_node_ex(
         return rc;
     }
 
+    const char *node_name = (name && name[0] != '\0')
+        ? name
+        : (proto != NULL && proto->name != NULL ? proto->name : "Behavior");
     rc = script_edit_create_runtime_object(
         tx,
         NMO_CID_BEHAVIOR,
-        (name && name[0] != '\0') ? name : proto->name,
+        node_name,
         NMO_GUID_NULL,
         &node_id);
     if (rc != NMO_OK) {
@@ -365,14 +369,19 @@ NMO_API nmo_status_t nmo_script_edit_add_node_ex(
 
     node_state->flags |= CKBEHAVIOR_BUILDINGBLOCK | CKBEHAVIOR_USEFUNCTION;
     node_state->flags &= ~CKBEHAVIOR_SCRIPT;
-    node_state->flags |= proto->behavior_flags;
-    node_state->compatible_class_id = proto->compatible_class_id;
-    node_state->block_version = proto->version != 0u ? proto->version : 65536u;
+    if (proto != NULL) {
+        node_state->flags |= proto->behavior_flags;
+        node_state->compatible_class_id = proto->compatible_class_id;
+        node_state->block_version = proto->version != 0u ? proto->version : 65536u;
+    } else {
+        node_state->compatible_class_id = (int32_t)NMO_CID_BEOBJECT;
+        node_state->block_version = 65536u;
+    }
     node_state->block_guid = bb_guid;
     node_state->priority = 0;
     nmo_behavior_set_owner_id(node_state, parent_behavior_id);
 
-    if (!(options != NULL && options->exact_structure)) {
+    if (!exact_structure) {
         for (uint32_t i = 0; i < proto->input_count; ++i) {
             nmo_object_id_t io_id = 0;
             rc = script_edit_create_io_object(tx, proto->inputs[i],

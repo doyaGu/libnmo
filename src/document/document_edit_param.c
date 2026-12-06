@@ -550,6 +550,106 @@ static nmo_status_t document_edit_prepare_parameter_buffer_write(
     return NMO_OK;
 }
 
+static nmo_status_t document_edit_set_object_array_value(
+    nmo_document_edit_t *edit,
+    nmo_parameter_state_t *state,
+    document_edit_checkpoint_t checkpoint,
+    const char *value_str)
+{
+    nmo_object_id_t *ids = NULL;
+    size_t id_count = 0u;
+    size_t id_cap = 0u;
+    const char *p = value_str;
+    while (*p != '\0') {
+        while (*p == ' ' || *p == '\t' || *p == ',' || *p == ';') {
+            ++p;
+        }
+        if (*p == '\0') {
+            break;
+        }
+        const char *start = p;
+        while (*p != '\0' && *p != ',' && *p != ';' && *p != ' ' && *p != '\t') {
+            ++p;
+        }
+        size_t tok_len = (size_t)(p - start);
+        char tok[64];
+        if (tok_len == 0u || tok_len >= sizeof(tok)) {
+            free(ids);
+            return document_edit_abort_arena_status(
+                edit, checkpoint, NMO_ERR_INVALID_ARGUMENT);
+        }
+        memcpy(tok, start, tok_len);
+        tok[tok_len] = '\0';
+        nmo_object_id_t parsed_id = 0u;
+        nmo_status_t parse_rc = parse_object_id_text(tok, &parsed_id);
+        if (parse_rc != NMO_OK) {
+            free(ids);
+            return document_edit_abort_arena_status(edit, checkpoint, parse_rc);
+        }
+        if (id_count == id_cap) {
+            if (id_cap > SIZE_MAX / (2u * sizeof(*ids))) {
+                free(ids);
+                return document_edit_abort_arena_status(edit, checkpoint, NMO_ERR_NOMEM);
+            }
+            size_t new_cap = id_cap != 0u ? id_cap * 2u : 8u;
+            nmo_object_id_t *grown = (nmo_object_id_t *)realloc(
+                ids, new_cap * sizeof(*grown));
+            if (grown == NULL) {
+                free(ids);
+                return document_edit_abort_arena_status(edit, checkpoint, NMO_ERR_NOMEM);
+            }
+            ids = grown;
+            id_cap = new_cap;
+        }
+        ids[id_count++] = parsed_id;
+    }
+
+    /* Snapshot buffer bytes and every scalar field overwritten by parameter_assign_subchunk. */
+    nmo_status_t snap_rc = document_edit_snapshot_parameter_buffer(edit, state, checkpoint);
+    if (snap_rc == NMO_OK) {
+        snap_rc = document_edit_push_bytes_snapshot_or_abort(
+            edit, checkpoint, &state->type_guid, sizeof(state->type_guid));
+    }
+    if (snap_rc == NMO_OK) {
+        snap_rc = document_edit_push_bytes_snapshot_or_abort(
+            edit, checkpoint, &state->mode, sizeof(state->mode));
+    }
+    if (snap_rc == NMO_OK) {
+        snap_rc = document_edit_push_bytes_snapshot_or_abort(
+            edit, checkpoint, &state->has_state, sizeof(state->has_state));
+    }
+    if (snap_rc == NMO_OK) {
+        snap_rc = document_edit_push_bytes_snapshot_or_abort(
+            edit, checkpoint, &state->subchunk, sizeof(state->subchunk));
+    }
+    if (snap_rc == NMO_OK) {
+        snap_rc = document_edit_push_bytes_snapshot_or_abort(
+            edit, checkpoint, &state->object_ref, sizeof(state->object_ref));
+    }
+    if (snap_rc == NMO_OK) {
+        snap_rc = document_edit_push_bytes_snapshot_or_abort(
+            edit, checkpoint, &state->manager_guid, sizeof(state->manager_guid));
+    }
+    if (snap_rc == NMO_OK) {
+        snap_rc = document_edit_push_bytes_snapshot_or_abort(
+            edit, checkpoint, &state->manager_value, sizeof(state->manager_value));
+    }
+    if (snap_rc != NMO_OK) {
+        free(ids);
+        return document_edit_abort_arena_status(edit, checkpoint, snap_rc);
+    }
+
+    nmo_status_t set_rc = nmo_parameter_set_object_array(
+        state, nmo_document_internal_arena(edit->document), ids, id_count);
+    free(ids);
+    if (set_rc != NMO_OK) {
+        return document_edit_abort_arena_status(edit, checkpoint, set_rc);
+    }
+    nmo_document_edit_mark(
+        edit, NMO_DOCUMENT_EDIT_OBJECT_STATE | NMO_DOCUMENT_EDIT_REFERENCES);
+    return document_edit_checkpoint_release_arena(edit, &checkpoint);
+}
+
 nmo_status_t nmo_object_edit_set_parameter_value_ex(
     nmo_document_edit_t *edit,
     nmo_object_id_t parameter_id,
@@ -600,6 +700,10 @@ nmo_status_t nmo_object_edit_set_parameter_value_ex(
         }
         state->mode = CKPARAM_MODE_MANAGER;
         state->has_state = true;
+    }
+
+    if (nmo_guid_equals(state->type_guid, CKPGUID_OBJECTARRAY)) {
+        return document_edit_set_object_array_value(edit, state, checkpoint, value_str);
     }
 
     if (state->mode == CKPARAM_MODE_OBJECT) {

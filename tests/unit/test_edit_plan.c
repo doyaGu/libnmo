@@ -2,6 +2,8 @@
 #include "../../src/core/array_size.h"
 
 #include "edit/nmo_edit_plan.h"
+#include "edit/nmo_edit_plan_json.h"
+#include "edit/nmo_semantic_validator.h"
 #include "edit/nmo_behavior_edit.h"
 #include "extension/nmo_behavior_registry.h"
 #include "edit/nmo_probe_analyzer.h"
@@ -5132,6 +5134,151 @@ TEST(edit_plan, report_preserves_changed_object_capacity_across_appends_and_merg
     nmo_edit_report_dispose(&report);
 }
 
+TEST(edit_plan, executor_exact_structure_custom_bb_target_and_object_array_json) {
+    edit_plan_fixture_t fixture;
+    edit_plan_fixture_init(&fixture);
+
+    nmo_object_id_t host_id = 0u, target_obj_id = 0u, obj_a_id = 0u, obj_b_id = 0u;
+    create_object_or_fail(fixture.document, NMO_CID_BEOBJECT, "Dispatcher", &host_id);
+    create_object_or_fail(fixture.document, NMO_CID_3DOBJECT, "Platform", &target_obj_id);
+    create_object_or_fail(fixture.document, NMO_CID_3DOBJECT, "ItemA", &obj_a_id);
+    create_object_or_fail(fixture.document, NMO_CID_3DOBJECT, "ItemB", &obj_b_id);
+
+    char json[4096];
+    snprintf(
+        json,
+        sizeof(json),
+        "{"
+        "\"version\": 2,"
+        "\"operations\": ["
+        "  {\"op\": \"add_graph\", \"behavior_id\": %u, \"name\": \"CustomGraph\"},"
+        "  {\"op\": \"add_node\", \"behavior_operation\": 1, \"behavior_handle\": \"node\","
+        "   \"guid\": \"{11223344-55667788}\", \"name\": \"CustomPluginBB\", \"exact_structure\": true},"
+        "  {\"op\": \"set_attributes\", \"target_operation\": 2, \"target_handle\": \"node\","
+        "   \"kind\": \"behavior\", \"flags\": %u, \"compatible_class\": %u, \"block_version\": 131072},"
+        "  {\"op\": \"add_io\", \"behavior_operation\": 2, \"behavior_handle\": \"node\","
+        "   \"kind\": \"input\", \"name\": \"In\"},"
+        "  {\"op\": \"add_parameter\", \"owner_operation\": 2, \"owner_handle\": \"node\","
+        "   \"kind\": \"target\", \"type_guid\": \"{5B8A05D5-31EA28D4}\", \"name\": \"Target\"},"
+        "  {\"op\": \"add_parameter\", \"owner_operation\": 1, \"owner_handle\": \"node\","
+        "   \"kind\": \"local\", \"type_guid\": \"{5B8A05D5-31EA28D4}\", \"name\": \"TargetRef\"},"
+        "  {\"op\": \"set_parameter_object\", \"parameter_operation\": 6, \"parameter_handle\": \"parameter\","
+        "   \"object_id\": %u},"
+        "  {\"op\": \"connect_parameter\", \"source_operation\": 6, \"source_handle\": \"parameter\","
+        "   \"target_operation\": 5, \"target_handle\": \"parameter\"},"
+        "  {\"op\": \"add_parameter\", \"owner_operation\": 1, \"owner_handle\": \"node\","
+        "   \"kind\": \"local\", \"type_guid\": \"{71DF7142-C437133A}\", \"name\": \"Objects\"},"
+        "  {\"op\": \"set_parameter_value\", \"parameter_operation\": 9, \"parameter_handle\": \"parameter\","
+        "   \"value\": \"%u,%u\"}"
+        "]"
+        "}",
+        (unsigned)host_id,
+        (unsigned)(CKBEHAVIOR_BUILDINGBLOCK | CKBEHAVIOR_USEFUNCTION | CKBEHAVIOR_TARGETABLE),
+        (unsigned)NMO_CID_3DOBJECT,
+        (unsigned)target_obj_id,
+        (unsigned)obj_a_id,
+        (unsigned)obj_b_id);
+
+    nmo_edit_plan_t *plan = NULL;
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_json_read(json, strlen(json), &plan));
+    ASSERT_NOT_NULL(plan);
+
+    /* Semantic validation must accept exact_structure unknown BB GUIDs and target inputs */
+    nmo_behavior_semantic_risk_t *risks = NULL;
+    size_t risk_count = 0u;
+    ASSERT_EQ(NMO_OK, nmo_semantic_validate_edit_plan(fixture.document, plan, &risks, &risk_count));
+    for (size_t i = 0u; i < risk_count; ++i) {
+        ASSERT_NE(NMO_BEHAVIOR_SEMANTIC_RISK_REJECT, risks[i].severity);
+    }
+    nmo_semantic_risks_free(risks);
+
+    nmo_edit_report_t report;
+    ASSERT_EQ(NMO_OK, nmo_edit_report_init(&report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
+
+    /* Check custom BB node created with exact ports & target parameter */
+    ASSERT_EQ(10u, report.operation_count);
+    nmo_object_id_t bb_id = report.operations[1].result_id;
+    nmo_object_id_t arr_param_id = report.operations[8].result_id;
+    ASSERT_NE(0u, bb_id);
+    ASSERT_NE(0u, arr_param_id);
+
+    nmo_object_t *bb_obj = nmo_object_repository_find_by_id(fixture.repo, bb_id);
+    ASSERT_NOT_NULL(bb_obj);
+    const nmo_behavior_state_t *bb = (const nmo_behavior_state_t *)nmo_object_get_state(bb_obj);
+    ASSERT_EQ(1u, bb->inputs.count);
+    ASSERT_EQ(0u, bb->outputs.count);
+    ASSERT_EQ(131072u, bb->block_version);
+    ASSERT_NE(0u, nmo_behavior_target_parameter_id(bb));
+
+    nmo_object_t *arr_obj = nmo_object_repository_find_by_id(fixture.repo, arr_param_id);
+    ASSERT_NOT_NULL(arr_obj);
+    const nmo_parameter_state_t *arr_param = nmo_parameter_get_state(arr_obj);
+    ASSERT_EQ(CKPARAM_MODE_SUBCHUNK, arr_param->mode);
+    ASSERT_NOT_NULL(arr_param->subchunk);
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_read(arr_param->subchunk));
+    ASSERT_EQ(NMO_OK, nmo_chunk_seek_identifier(arr_param->subchunk, CK_PARAM_OBJARRAY_ID));
+    int32_t elem_count = 0;
+    ASSERT_EQ(NMO_OK, nmo_chunk_read_int(arr_param->subchunk, &elem_count));
+    ASSERT_EQ(2, elem_count);
+    nmo_object_id_t first_id = 0u, second_id = 0u;
+    ASSERT_EQ(NMO_OK, nmo_chunk_read_object_id(arr_param->subchunk, &first_id));
+    ASSERT_EQ(NMO_OK, nmo_chunk_read_object_id(arr_param->subchunk, &second_id));
+    ASSERT_EQ(obj_a_id, first_id);
+    ASSERT_EQ(obj_b_id, second_id);
+
+    /* Verify empty OBJECTARRAY, invalid token rejection, and full rollback restoration */
+    nmo_document_edit_t *edit = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(fixture.document, "objarray_rollback", &edit));
+    const nmo_chunk_t *orig_subchunk = arr_param->subchunk;
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT,
+              nmo_object_edit_set_parameter_value_ex(edit, arr_param_id, "not_an_id", NULL));
+    ASSERT_EQ(orig_subchunk, arr_param->subchunk);
+    ASSERT_EQ(NMO_OK, nmo_object_edit_set_parameter_value_ex(edit, arr_param_id, "", NULL));
+    ASSERT_EQ(CKPARAM_MODE_SUBCHUNK, arr_param->mode);
+    ASSERT_NE(orig_subchunk, arr_param->subchunk);
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_read(arr_param->subchunk));
+    ASSERT_EQ(NMO_OK, nmo_chunk_seek_identifier(arr_param->subchunk, CK_PARAM_OBJARRAY_ID));
+    elem_count = -1;
+    ASSERT_EQ(NMO_OK, nmo_chunk_read_int(arr_param->subchunk, &elem_count));
+    ASSERT_EQ(0, elem_count);
+    nmo_document_edit_rollback(edit);
+    ASSERT_EQ(orig_subchunk, arr_param->subchunk);
+    ASSERT_EQ(CKPARAM_MODE_SUBCHUNK, arr_param->mode);
+
+    /* Also verify semantic validator treats shared input params as CKParameterIn */
+    const char *shared_json =
+        "{"
+        "\"version\": 2,"
+        "\"operations\": ["
+        "  {\"op\": \"add_graph\", \"name\": \"SharedRoot\"},"
+        "  {\"op\": \"add_parameter\", \"owner_operation\": 1, \"owner_handle\": \"node\","
+        "   \"kind\": \"in\", \"type_guid\": \"{47884C3F-432C2C20}\", \"name\": \"OuterIn\"},"
+        "  {\"op\": \"add_node\", \"behavior_operation\": 1, \"behavior_handle\": \"node\","
+        "   \"guid\": \"{99887766-55443322}\", \"name\": \"InnerBB\", \"exact_structure\": true},"
+        "  {\"op\": \"add_parameter\", \"owner_operation\": 3, \"owner_handle\": \"node\","
+        "   \"kind\": \"shared\", \"type_guid\": \"{47884C3F-432C2C20}\", \"name\": \"InnerIn\"},"
+        "  {\"op\": \"connect_parameter\", \"source_operation\": 2, \"source_handle\": \"parameter\","
+        "   \"target_operation\": 4, \"target_handle\": \"parameter\"}"
+        "]"
+        "}";
+    nmo_edit_plan_t *shared_plan = NULL;
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_json_read(shared_json, strlen(shared_json), &shared_plan));
+    risks = NULL;
+    risk_count = 0u;
+    ASSERT_EQ(NMO_OK,
+              nmo_semantic_validate_edit_plan(fixture.document, shared_plan, &risks, &risk_count));
+    for (size_t i = 0u; i < risk_count; ++i) {
+        ASSERT_NE(NMO_BEHAVIOR_SEMANTIC_RISK_REJECT, risks[i].severity);
+    }
+    nmo_semantic_risks_free(risks);
+    nmo_edit_plan_destroy(shared_plan);
+
+    nmo_edit_report_dispose(&report);
+    nmo_edit_plan_destroy(plan);
+    edit_plan_fixture_dispose(&fixture);
+}
+
 TEST_MAIN_BEGIN()
 REGISTER_TEST(edit_plan, stores_parameter_value_ops);
 REGISTER_TEST(edit_plan, stores_full_script_edit_ops_and_clones_plan);
@@ -5201,4 +5348,5 @@ REGISTER_TEST(edit_plan, executor_reports_generic_activation_delay_risk);
 REGISTER_TEST(edit_plan, executor_fold_failure_reports_operation_diagnostic);
 REGISTER_TEST(edit_plan, stores_probe_selector_analysis_metadata);
 REGISTER_TEST(edit_plan, report_preserves_changed_object_capacity_across_appends_and_merges);
+REGISTER_TEST(edit_plan, executor_exact_structure_custom_bb_target_and_object_array_json);
 TEST_MAIN_END()

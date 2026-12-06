@@ -24,6 +24,7 @@ static const edit_op_json_enum_name_t PARAMETER_KIND_NAMES[] = {
     {"shared", NMO_SCRIPT_EDIT_PARAM_SHARED},
     {"setting", NMO_SCRIPT_EDIT_PARAM_SETTING},
     {"this", NMO_SCRIPT_EDIT_PARAM_THIS},
+    {"target", NMO_SCRIPT_EDIT_PARAM_TARGET},
     {"input", NMO_SCRIPT_EDIT_PARAM_IN},
     {"output", NMO_SCRIPT_EDIT_PARAM_OUT},
     {NULL, 0},
@@ -252,6 +253,7 @@ static const edit_op_json_field_t ADD_NODE_FIELDS[] = {
               add_node.options.manager_entry, add_node.has_options),
     OP_OPTION("no_defaults", OPT_BOOL, add_node.options.no_defaults, add_node.has_options),
     OP_OPTION("plain_settings", OPT_BOOL, add_node.options.plain_settings, add_node.has_options),
+    OP_OPTION("exact_structure", OPT_BOOL, add_node.options.exact_structure, add_node.has_options),
 };
 
 static nmo_status_t build_add_node(nmo_edit_plan_t *plan,

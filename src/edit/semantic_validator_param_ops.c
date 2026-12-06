@@ -136,6 +136,8 @@ static nmo_class_id_t semantic_parameter_class(const semantic_op_env_t *env,
     if (ref_op->kind == NMO_EDIT_OP_ADD_PARAMETER && strcmp(handle, "parameter") == 0) {
         switch (ref_op->data.add_parameter.kind) {
         case NMO_SCRIPT_EDIT_PARAM_IN:
+        case NMO_SCRIPT_EDIT_PARAM_SHARED:
+        case NMO_SCRIPT_EDIT_PARAM_TARGET:
             return NMO_CID_PARAMETERIN;
         case NMO_SCRIPT_EDIT_PARAM_OUT:
             return NMO_CID_PARAMETEROUT;

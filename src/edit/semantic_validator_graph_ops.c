@@ -57,6 +57,9 @@ static nmo_status_t semantic_validate_add_node(const semantic_op_env_t *env)
     (void)registry;
     NMO_RETURN_IF_ERROR(semantic_check_behavior_parent(
         env, op->data.add_node.parent_behavior_id, &op->data.add_node.parent_ref));
+    if (op->data.add_node.has_options && op->data.add_node.options.exact_structure) {
+        return NMO_OK; /* caller builds every port explicitly; unknown BB GUIDs allowed */
+    }
     NMO_RETURN_IF_ERROR(semantic_add_building_block_risk(
         ctx,
         risks,

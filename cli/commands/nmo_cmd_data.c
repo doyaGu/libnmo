@@ -912,15 +912,32 @@ static nmo_status_t data_fill_set_cell(
 {
     char *cell_text = NULL;
     if (column->type == CKARRAYTYPE_OBJECT) {
-        nmo_object_t *object = text[0] != '\0'
-            ? nmo_object_repository_find_by_name(nmo_tool_owner_repository(c->document), text)
-            : NULL;
-        if (text[0] != '\0' && object == NULL) {
-            fprintf(stderr, "Error: No object named '%s' for column '%s'\n", text,
-                    column->name);
-            return NMO_ERR_NOT_FOUND;
+        nmo_object_id_t resolved_id = 0u;
+        if (strncmp(text, "object:", 7u) == 0) {
+            uint32_t parsed = 0u;
+            if (nmo_parse_u32_range(text + 7u, 0u, UINT32_MAX, &parsed) != NMO_OK) {
+                fprintf(stderr, "Error: Invalid object id '%s' for column '%s'\n", text,
+                        column->name);
+                return NMO_ERR_INVALID_ARGUMENT;
+            }
+            if (parsed != 0u &&
+                nmo_object_repository_find_by_id(nmo_tool_owner_repository(c->document), parsed) == NULL) {
+                fprintf(stderr, "Error: No object with id %u for column '%s'\n", parsed,
+                        column->name);
+                return NMO_ERR_NOT_FOUND;
+            }
+            resolved_id = parsed;
+        } else if (text[0] != '\0') {
+            nmo_object_t *object = nmo_object_repository_find_by_name(
+                nmo_tool_owner_repository(c->document), text);
+            if (object == NULL) {
+                fprintf(stderr, "Error: No object named '%s' for column '%s'\n", text,
+                        column->name);
+                return NMO_ERR_NOT_FOUND;
+            }
+            resolved_id = nmo_object_get_id(object);
         }
-        cell_text = nmo_tool_strdup_fmt("object:%u", object ? nmo_object_get_id(object) : 0u);
+        cell_text = nmo_tool_strdup_fmt("object:%u", resolved_id);
     } else if (column->type == CKARRAYTYPE_PARAMETER) {
         nmo_object_id_t parameter_id = 0;
         nmo_status_t status = nmo_object_edit_create_parameter(

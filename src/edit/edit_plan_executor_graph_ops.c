@@ -181,12 +181,16 @@ static nmo_status_t edit_apply_add_node(const edit_apply_env_t *env)
             op->data.add_node.has_options && op->data.add_node.options.no_defaults,
         .plain_settings =
             op->data.add_node.has_options && op->data.add_node.options.plain_settings,
+        .exact_structure =
+            op->data.add_node.has_options && op->data.add_node.options.exact_structure,
     };
     /* the inputs later steps give a value: their defaults are not looked up */
-    const nmo_behavior_proto_t *proto = nmo_behavior_registry_find(
-        nmo_context_get_bb_registry(
-            nmo_document_get_context(nmo_script_edit_document(tx))),
-        op->data.add_node.bb_guid);
+    const nmo_behavior_proto_t *proto = options.exact_structure
+        ? NULL
+        : nmo_behavior_registry_find(
+              nmo_context_get_bb_registry(
+                  nmo_document_get_context(nmo_script_edit_document(tx))),
+              op->data.add_node.bb_guid);
     bool *given = NULL;
     if (proto != NULL && proto->input_param_count > 0u) {
         given = (bool *)calloc(proto->input_param_count, sizeof(*given));

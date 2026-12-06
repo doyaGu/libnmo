@@ -75,6 +75,8 @@ typedef struct nmo_add_node_options {
     /* Save the prototype's settings as plain locals, without the setting
      * flag (as most blocks of Virtools 2 era files have them) */
     bool plain_settings;
+    /* Create the behavior shell only; caller declares every IO and parameter */
+    bool exact_structure;
 } nmo_add_node_options_t;
 
 typedef struct nmo_edit_handle_ref {
