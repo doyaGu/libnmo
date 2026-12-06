@@ -9,7 +9,12 @@
 #include <mach/mach.h>
 #include <mach/mach_vm.h>
 #include <mach/memory_entry.h>
+#include <stdatomic.h>
 #include <unistd.h>
+
+/* Avoid spawning nested GCD helper threads when multiple pool workers already
+ * have active overlays saturating the CPU cores. Single-world runs keep GCD. */
+static atomic_size_t g_active_overlays = 0;
 
 /* The private page count belongs to a single shadow object. A child entry names
  * a contiguous subrange of that same object. A left count therefore determines
@@ -37,8 +42,13 @@ struct nmo_page_overlay {
     size_t *slots; /* One-based index into packed_root and packed_live, zero for a cold page. */
     unsigned char *packed_root, *packed_live;
     pid_t pid;
-    bool parallel;
+    bool parallel, counted;
 };
+
+static bool use_parallel_dispatch(const nmo_page_overlay_t *o) {
+    return o->parallel &&
+           atomic_load_explicit(&g_active_overlays, memory_order_relaxed) < 4u;
+}
 
 static size_t band_size(const nmo_page_overlay_t *o, size_t index) {
     size_t unit = BAND_PAGES * o->page;
@@ -88,8 +98,11 @@ static nmo_page_overlay_t *create_overlay(const void *root, size_t length, size_
      * aliases keep their offsets as the working set grows. */
     o->packed_root = reserve_packed(length);
     o->packed_live = reserve_packed(length);
-    if (o->bands && o->slots && o->packed_root && o->packed_live)
+    if (o->bands && o->slots && o->packed_root && o->packed_live) {
+        o->counted = true;
+        atomic_fetch_add_explicit(&g_active_overlays, 1u, memory_order_relaxed);
         return o;
+    }
     nmo_platform_forget_overlay(&o, NULL);
     return NULL;
 }
@@ -248,7 +261,7 @@ static bool restore_pages(nmo_page_overlay_t *o, unsigned char *live) {
     if (!o->bands[0].entry) {
         /* Before the first child capture, all pages are COW from the sector root.
          * Range replacement also releases the old mapping's private pages. */
-        if (o->parallel && o->length / o->page >= MIN_PARALLEL_ROOT_PAGES) {
+        if (use_parallel_dispatch(o) && o->length / o->page >= MIN_PARALLEL_ROOT_PAGES) {
             dispatch_apply_f(ROOT_LANES, NULL, &work, map_root_range);
             for (size_t i = 0; i < ROOT_LANES; ++i) {
                 if (work.failed[i])
@@ -273,7 +286,7 @@ static bool restore_pages(nmo_page_overlay_t *o, unsigned char *live) {
         memcpy(o->packed_live, o->packed_root, o->hot_count * o->page);
         return true;
     }
-    if (o->parallel && o->band_count >= 2) {
+    if (use_parallel_dispatch(o) && o->band_count >= 2) {
         work.lanes = o->band_count + 1 < MAX_LANES ? o->band_count + 1 : MAX_LANES;
         /* A null queue inherits the caller's QoS (DISPATCH_APPLY_AUTO). */
         dispatch_apply_f(work.lanes, NULL, &work, restore_lane);
@@ -301,8 +314,10 @@ static bool capture_pages(nmo_page_overlay_t *o, unsigned char *live) {
             size_t private_pages;
             if (!shadow_count(b->entry, pages, &private_pages))
                 return false;
-            if (!private_pages)
+            if (!private_pages) {
+                b->private_pages = 0;
                 continue;
+            }
             memset(candidates, 0, pages);
             if (!visit_private_ranges(b, 1, 0, pages, private_pages, CAPTURE_LEAF_PAGES,
                                       mark_capture_range, candidates))
@@ -389,6 +404,8 @@ void nmo_platform_forget_overlay(nmo_page_overlay_t **state, const void *root) {
     nmo_page_overlay_t *o = *state;
     if (!o || (root && root != o->root))
         return;
+    if (o->counted && o->pid == getpid())
+        atomic_fetch_sub_explicit(&g_active_overlays, 1u, memory_order_relaxed);
     if (o->bands)
         for (size_t i = 0; i < o->band_count; ++i)
             release_band(o, i, &o->bands[i]);

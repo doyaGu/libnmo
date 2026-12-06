@@ -6,7 +6,12 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { LINE = NMO_REGION_PATCH_LINE, TILE = LINE * 64 };
+#if defined(__aarch64__) && defined(__ARM_NEON)
+#include <arm_neon.h>
+#define NMO_PATCH_NEON 1
+#endif
+
+enum { LINE = NMO_REGION_PATCH_LINE, TILE = LINE * 64, STACK_TILES = 256 };
 
 static size_t span_at(size_t size, size_t offset, size_t limit) {
     if (offset >= size)
@@ -40,119 +45,228 @@ static size_t lines_in(uint64_t mask) {
 #endif
 }
 
-static bool save_tile(nmo_region_patch_t *patch, size_t *capacity, size_t index, uint64_t lines) {
-    if (patch->count == *capacity) {
-        size_t next = *capacity ? *capacity * 2 : 16;
-        if (next <= *capacity || next > SIZE_MAX / sizeof(*patch->tiles))
+static bool ensure_buffer(nmo_checkpoint_buffer_t *buf, size_t needed) {
+    if (buf->capacity >= needed)
+        return true;
+    size_t next = buf->capacity ? buf->capacity * 2u : 4096u;
+    if (next < buf->capacity || next < needed)
+        next = needed;
+    unsigned char *grown = realloc(buf->data, next);
+    if (!grown) {
+        if (next == needed)
             return false;
-        nmo_region_tile_t *tiles = realloc(patch->tiles, next * sizeof(*tiles));
-        if (!tiles)
+        grown = realloc(buf->data, needed);
+        if (!grown)
             return false;
-        patch->tiles = tiles;
-        *capacity = next;
+        next = needed;
     }
-    patch->tiles[patch->count++] = (nmo_region_tile_t){lines, (uint32_t)index};
+    buf->data = grown;
+    buf->capacity = next;
     return true;
 }
 
-static bool encode(nmo_region_patch_t *patch, const unsigned char *base, size_t base_size,
-                             const unsigned char *target, size_t size, const size_t *slots,
-                             size_t tracked_bytes, size_t page_size, bool fast) {
-    size_t capacity = 0;
+static bool push_tile(nmo_region_tile_t **tiles, size_t *count, size_t *capacity,
+                      nmo_region_tile_t *stack_buf, size_t index, uint64_t lines) {
+    if (*count == *capacity) {
+        size_t next = *capacity * 2u;
+        if (next <= *capacity || next > SIZE_MAX / sizeof(**tiles))
+            return false;
+        nmo_region_tile_t *grown;
+        if (*tiles == stack_buf) {
+            grown = malloc(next * sizeof(*grown));
+            if (!grown)
+                return false;
+            memcpy(grown, stack_buf, *count * sizeof(*grown));
+        } else {
+            grown = realloc(*tiles, next * sizeof(*grown));
+            if (!grown)
+                return false;
+        }
+        *tiles = grown;
+        *capacity = next;
+    }
+    (*tiles)[(*count)++] = (nmo_region_tile_t){lines, (uint32_t)index};
+    return true;
+}
+
+bool nmo_region_patch_encode_with_scratch(nmo_region_patch_t *patch, const unsigned char *base,
+                                          size_t base_size, const unsigned char *target,
+                                          size_t size, const size_t *slots, size_t tracked_bytes,
+                                          size_t page_size, bool fast,
+                                          nmo_checkpoint_buffer_t *raw_scratch,
+                                          nmo_checkpoint_buffer_t *comp_scratch) {
     if (size && (size - 1) / TILE > UINT32_MAX)
         return false;
     if (tracked_bytes && (!slots || !page_size || page_size % TILE || tracked_bytes % page_size ||
                           tracked_bytes > base_size))
         return false;
+
+    nmo_region_tile_t stack_tiles[STACK_TILES];
+    nmo_region_tile_t *tiles = stack_tiles;
+    size_t tile_count = 0, tile_cap = STACK_TILES;
+    nmo_checkpoint_buffer_t local_raw = {0}, local_comp = {0};
+    nmo_checkpoint_buffer_t *raw_buf = raw_scratch ? raw_scratch : &local_raw;
+    nmo_checkpoint_buffer_t *comp_buf = comp_scratch ? comp_scratch : &local_comp;
+    size_t used = 0;
+    bool ok = false;
+
     for (size_t pos = 0; pos < size;) {
         if (pos < tracked_bytes && !slots[pos / page_size]) {
             pos += span_at(size, pos, page_size - pos % page_size);
             continue;
         }
         size_t n = span_at(size, pos, TILE);
-        if (span_at(base_size, pos, n) < n || memcmp(base + pos, target + pos, n)) {
+        bool full_shared = pos + TILE <= base_size && n == TILE;
+        if (!full_shared || memcmp(base + pos, target + pos, TILE)) {
+            if (!ensure_buffer(raw_buf, used + n))
+                goto done;
+            unsigned char *dst = raw_buf->data + used;
             uint64_t lines = 0;
-            for (size_t off = 0; off < n; off += LINE) {
-                size_t length = span_at(n, off, LINE);
-                if (span_at(base_size, pos + off, length) < length ||
-                    memcmp(base + pos + off, target + pos + off, length)) {
-                    lines |= UINT64_C(1) << (off / LINE);
-                    patch->raw_size += length;
+            if (full_shared) {
+                const unsigned char *b = base + pos;
+                const unsigned char *t = target + pos;
+                for (size_t line = 0; line < 64; ++line, b += LINE, t += LINE) {
+#ifdef NMO_PATCH_NEON
+                    uint8x16_t t0 = vld1q_u8(t);
+                    uint8x16_t t1 = vld1q_u8(t + 16);
+                    uint8x16_t t2 = vld1q_u8(t + 32);
+                    uint8x16_t t3 = vld1q_u8(t + 48);
+                    uint8x16_t d0 = veorq_u8(vld1q_u8(b), t0);
+                    uint8x16_t d1 = veorq_u8(vld1q_u8(b + 16), t1);
+                    uint8x16_t d2 = veorq_u8(vld1q_u8(b + 32), t2);
+                    uint8x16_t d3 = veorq_u8(vld1q_u8(b + 48), t3);
+                    uint8x16_t diff = vorrq_u8(vorrq_u8(d0, d1), vorrq_u8(d2, d3));
+                    if (vmaxvq_u32(vreinterpretq_u32_u8(diff)) != 0) {
+                        lines |= UINT64_C(1) << line;
+                        vst1q_u8(dst, t0);
+                        vst1q_u8(dst + 16, t1);
+                        vst1q_u8(dst + 32, t2);
+                        vst1q_u8(dst + 48, t3);
+                        dst += LINE;
+                    }
+#else
+                    if (memcmp(b, t, LINE)) {
+                        lines |= UINT64_C(1) << line;
+                        memcpy(dst, t, LINE);
+                        dst += LINE;
+                    }
+#endif
+                }
+            } else {
+                for (size_t off = 0; off < n; off += LINE) {
+                    size_t length = span_at(n, off, LINE);
+                    if (span_at(base_size, pos + off, length) < length ||
+                        memcmp(base + pos + off, target + pos + off, length)) {
+                        lines |= UINT64_C(1) << (off / LINE);
+                        memcpy(dst, target + pos + off, length);
+                        dst += length;
+                    }
                 }
             }
-            if (!save_tile(patch, &capacity, pos / TILE, lines))
-                return false;
+            if (lines) {
+                used = (size_t)(dst - raw_buf->data);
+                if (!push_tile(&tiles, &tile_count, &tile_cap, stack_tiles, pos / TILE, lines))
+                    goto done;
+            }
         }
         pos += n;
     }
-    if (!patch->count)
-        return true;
-    nmo_region_tile_t *exact = realloc(patch->tiles, patch->count * sizeof(*exact));
-    if (!exact)
-        return false;
-    patch->tiles = exact;
-    unsigned char *raw = malloc(patch->raw_size);
-    if (!raw)
-        return false;
-    size_t used = 0;
-    for (size_t i = 0; i < patch->count; ++i) {
-        const nmo_region_tile_t *tile = &patch->tiles[i];
-        for (uint64_t m = tile->lines; m; m &= m - 1) {
-            size_t pos = (size_t)tile->index * TILE + line_index(m) * LINE;
-            size_t n = span_at(size, pos, LINE);
-            memcpy(raw + used, target + pos, n);
-            used += n;
-        }
+
+    patch->raw_size = used;
+    if (!tile_count) {
+        ok = true;
+        goto done;
     }
-    patch->data = raw;
-    patch->stored_size = patch->raw_size;
+    patch->tiles = malloc(tile_count * sizeof(*patch->tiles));
+    if (!patch->tiles)
+        goto done;
+    memcpy(patch->tiles, tiles, tile_count * sizeof(*patch->tiles));
+    patch->count = tile_count;
+
+    const unsigned char *raw = raw_buf->data;
     if (used <= LZ4_MAX_INPUT_SIZE) {
-        int bound = LZ4_compressBound((int)used);
-        char *compressed = malloc((size_t)bound);
-        if (!compressed)
-            return false;
-        int bytes = LZ4_compress_default((const char *)raw, compressed, (int)used, bound);
-        if (fast && nmo_checkpoint_words_accelerated() && bytes > 0 && (size_t)bytes < used) {
-            size_t word_size;
-            /* Keep the LZ4 block whenever word coding would add more than 40 KiB. */
-            size_t limit = (size_t)bytes + 40 * 1024;
-            unsigned char *words = nmo_checkpoint_words_encode(raw, used, limit, &word_size);
-            if (words) {
-                free(raw);
-                free(compressed);
+        size_t word_size = 0;
+        bool have_words = false;
+        if (fast && nmo_checkpoint_words_accelerated() && used >= 16) {
+            size_t word_scratch_need = used + 4;
+            if (!ensure_buffer(comp_buf, word_scratch_need))
+                goto done;
+            have_words = nmo_checkpoint_words_encode_into(raw, used, used - 1, comp_buf->data,
+                                                          comp_buf->capacity, &word_size);
+            /* If word coding is already <= 40 KiB, it is guaranteed <= lz4 + 40 KiB
+             * without paying for LZ4 compression at all. */
+            if (have_words && word_size <= 40 * 1024) {
+                unsigned char *words = malloc(word_size);
+                if (!words)
+                    goto done;
+                memcpy(words, comp_buf->data, word_size);
                 patch->data = words;
                 patch->stored_size = word_size;
                 patch->encoding = NMO_REGION_PATCH_WORDS;
-                return true;
+                ok = true;
+                goto done;
             }
         }
+        int bound = LZ4_compressBound((int)used);
+        size_t lz4_offset = have_words ? word_size : 0;
+        if (!ensure_buffer(comp_buf, lz4_offset + (size_t)bound))
+            goto done;
+        char *compressed = (char *)(comp_buf->data + lz4_offset);
+        int bytes = LZ4_compress_default((const char *)raw, compressed, (int)used, bound);
+        if (have_words && bytes > 0 && (size_t)bytes < used &&
+            word_size <= (size_t)bytes + 40 * 1024) {
+            unsigned char *words = malloc(word_size);
+            if (!words)
+                goto done;
+            memcpy(words, comp_buf->data, word_size);
+            patch->data = words;
+            patch->stored_size = word_size;
+            patch->encoding = NMO_REGION_PATCH_WORDS;
+            ok = true;
+            goto done;
+        }
         if (bytes > 0 && (size_t)bytes < used) {
-            unsigned char *data = realloc(compressed, (size_t)bytes);
-            if (!data) {
-                free(compressed);
-                return false;
-            }
-            free(raw);
+            unsigned char *data = malloc((size_t)bytes);
+            if (!data)
+                goto done;
+            memcpy(data, compressed, (size_t)bytes);
             patch->data = data;
             patch->encoding = NMO_REGION_PATCH_LZ4;
             patch->stored_size = (size_t)bytes;
-        } else {
-            free(compressed);
+            ok = true;
+            goto done;
         }
     }
-    return true;
+
+    unsigned char *raw_copy = malloc(used);
+    if (!raw_copy)
+        goto done;
+    memcpy(raw_copy, raw, used);
+    patch->data = raw_copy;
+    patch->stored_size = used;
+    patch->encoding = NMO_REGION_PATCH_RAW;
+    ok = true;
+
+done:
+    if (tiles != stack_tiles)
+        free(tiles);
+    free(local_raw.data);
+    free(local_comp.data);
+    return ok;
 }
 
 bool nmo_region_patch_encode(nmo_region_patch_t *patch, const unsigned char *base, size_t base_size,
                              const unsigned char *target, size_t size, const size_t *slots,
                              size_t tracked_bytes, size_t page_size) {
-    return encode(patch, base, base_size, target, size, slots, tracked_bytes, page_size, false);
+    return nmo_region_patch_encode_with_scratch(patch, base, base_size, target, size, slots,
+                                                tracked_bytes, page_size, false, NULL, NULL);
 }
 
 bool nmo_region_patch_encode_fast(nmo_region_patch_t *patch, const unsigned char *base,
                                   size_t base_size, const unsigned char *target, size_t size,
                                   const size_t *slots, size_t tracked_bytes, size_t page_size) {
-    return encode(patch, base, base_size, target, size, slots, tracked_bytes, page_size, true);
+    return nmo_region_patch_encode_with_scratch(patch, base, base_size, target, size, slots,
+                                                tracked_bytes, page_size, true, NULL, NULL);
 }
 
 nmo_status_t nmo_region_patch_prepare(const nmo_region_patch_t *patch, size_t base_size,

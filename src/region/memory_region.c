@@ -21,7 +21,7 @@ struct nmo_memory_region {
     nmo_allocator_t allocator;
     nmo_page_overlay_t *overlay;
     const nmo_region_image_t *prepared;
-    nmo_checkpoint_buffer_t engine_buffer;
+    nmo_checkpoint_buffer_t engine_buffer, encode_scratch;
 };
 
 struct nmo_region_image {
@@ -181,6 +181,7 @@ void nmo_memory_region_destroy(nmo_memory_region_t *r) {
     if (r->base)
         nmo_platform_release_pages(r->base, r->reserved);
     free(r->engine_buffer.data);
+    free(r->encode_scratch.data);
     r->base = NULL;
     if (--r->refs == 0)
         free(r);
@@ -212,11 +213,18 @@ nmo_region_image_t *nmo_memory_region_capture_relative(nmo_memory_region_t *r,
     image->size = size;
     image->root = root;
     if (root) {
+        if (size < sizeof(region_header_t) || size > r->committed || size > r->capacity ||
+            size % sizeof(size_t)) {
+            free(image);
+            return NULL;
+        }
         size_t tracked_bytes;
         const size_t *slots =
             nmo_platform_capture_page_set(&r->overlay, r->base, root->bytes, &tracked_bytes);
-        if (!nmo_region_patch_encode_fast(&image->patch, root->bytes, root->size, r->base, size,
-                                          slots, tracked_bytes, r->page)) {
+        r->prepared = NULL;
+        if (!nmo_region_patch_encode_with_scratch(&image->patch, root->bytes, root->size, r->base,
+                                                  size, slots, tracked_bytes, r->page, true,
+                                                  &r->engine_buffer, &r->encode_scratch)) {
             nmo_region_patch_free(&image->patch);
             free(image);
             return NULL;
@@ -233,10 +241,8 @@ nmo_region_image_t *nmo_memory_region_capture_relative(nmo_memory_region_t *r,
         memcpy(image->bytes, r->base, size);
     }
     ++r->refs;
-    if (root && nmo_memory_region_prepare(r, image) != NMO_OK) {
-        nmo_region_image_destroy(image);
-        return NULL;
-    }
+    if (root)
+        r->prepared = image;
     return image;
 }
 
@@ -260,7 +266,8 @@ size_t nmo_region_image_size(const nmo_region_image_t *image) {
 
 size_t nmo_memory_region_buffer_bytes(const nmo_memory_region_t *r) {
     return nmo_platform_overlay_bytes(r->overlay) +
-           nmo_platform_heap_bytes(r->engine_buffer.data, r->engine_buffer.capacity);
+           nmo_platform_heap_bytes(r->engine_buffer.data, r->engine_buffer.capacity) +
+           nmo_platform_heap_bytes(r->encode_scratch.data, r->encode_scratch.capacity);
 }
 
 nmo_status_t nmo_memory_region_prepare(nmo_memory_region_t *r, const nmo_region_image_t *image) {

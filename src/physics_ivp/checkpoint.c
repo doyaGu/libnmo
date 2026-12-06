@@ -16,7 +16,7 @@ struct nmo_ivp_workspace {
     uint64_t last_serial, cached_serial, cached_root_serial;
     size_t cached_size, directory_capacity;
     nmo_region_patch_t directory; /* Owns only the previous image's tile directory. */
-    nmo_checkpoint_buffer_t decoded, lines;
+    nmo_checkpoint_buffer_t decoded, lines, encode_scratch;
     ivp_shape_t **outgoing;
     size_t outgoing_capacity;
     const nmo_ivp_image_t *staged_image;
@@ -95,6 +95,7 @@ void nmo_ivp_region_adapter_destroy(nmo_physics_ivp_t *p) {
     free(p->workspace->outgoing);
     free(p->workspace->decoded.data);
     free(p->workspace->lines.data);
+    free(p->workspace->encode_scratch.data);
     free(p->workspace->directory.tiles);
     free(p->workspace);
     ivp_memory_region_destroy(p->region);
@@ -133,6 +134,8 @@ static void remember_image(struct nmo_ivp_workspace *w, const nmo_ivp_image_t *i
 static nmo_ivp_image_t *capture(const nmo_physics_ivp_t *p, const nmo_ivp_image_t *root) {
     if (!p || !p->region || p->workspace->last_serial == UINT64_MAX)
         return NULL;
+    if (root && root->root)
+        return NULL;
     size_t limit = (SIZE_MAX - sizeof(nmo_ivp_image_t)) / sizeof(ivp_shape_t *);
     if (p->shape_count > limit || p->body_count > limit - p->shape_count)
         return NULL;
@@ -143,16 +146,39 @@ static nmo_ivp_image_t *capture(const nmo_physics_ivp_t *p, const nmo_ivp_image_
     image->shape_capacity = capacity;
     image->root = root;
     image->size = ivp_memory_region_used(p->region);
-    image->bytes = malloc(image->size);
-    if (!image->bytes ||
-        ivp_memory_region_export(p->region, image->bytes, image->size, &image->info) != IVP_OK) {
+    struct nmo_ivp_workspace *workspace = p->workspace;
+    unsigned char *export_buf = NULL;
+    if (root) {
+        size_t needed = image->size ? image->size : 1u;
+        if (workspace->decoded.capacity < needed) {
+            unsigned char *next = realloc(workspace->decoded.data, needed);
+            if (!next) {
+                nmo_ivp_image_destroy(image);
+                return NULL;
+            }
+            workspace->decoded.data = next;
+            workspace->decoded.capacity = needed;
+        }
+        workspace->cached_serial = 0;
+        workspace->cached_root_serial = 0;
+        export_buf = workspace->decoded.data;
+    } else {
+        image->bytes = malloc(image->size);
+        if (!image->bytes) {
+            nmo_ivp_image_destroy(image);
+            return NULL;
+        }
+        export_buf = image->bytes;
+    }
+    if (ivp_memory_region_export(p->region, export_buf, image->size, &image->info) != IVP_OK) {
         nmo_ivp_image_destroy(image);
         return NULL;
     }
     if (root &&
-        (root->root || root->info.region_id != image->info.region_id ||
-         !nmo_region_patch_encode(&image->patch, root->bytes, root->size, image->bytes,
-                                  image->size, NULL, 0, 0)))
+        (root->info.region_id != image->info.region_id ||
+         !nmo_region_patch_encode_with_scratch(&image->patch, root->bytes, root->size, export_buf,
+                                               image->size, NULL, 0, 0, false, &workspace->lines,
+                                               &workspace->encode_scratch)))
         goto fail;
     for (size_t i = 0; i < p->shape_count; ++i) {
         if (!pin_shape(image, p->shapes[i]))
@@ -162,14 +188,9 @@ static nmo_ivp_image_t *capture(const nmo_physics_ivp_t *p, const nmo_ivp_image_
         if (!pin_shape(image, p->bodies[i]->shape))
             goto fail;
     }
-    image->serial = ++p->workspace->last_serial;
-    if (root) {
-        struct nmo_ivp_workspace *workspace = p->workspace;
-        free(workspace->decoded.data);
-        workspace->decoded = (nmo_checkpoint_buffer_t){image->size, image->bytes};
+    image->serial = ++workspace->last_serial;
+    if (root)
         remember_image(workspace, image);
-        image->bytes = NULL;
-    }
     return image;
 fail:
     nmo_ivp_image_destroy(image);
@@ -366,7 +387,9 @@ static size_t image_bytes(const void *handle, nmo_engine_checkpoint_stats_t *sta
     stats->physics_raw_bytes += image->size;
     for (size_t i = 0; i < image->shape_count; ++i) {
         const ivp_shape_t *shape = image->shapes[i];
-        if ((image->root && contains_shape(image->root, image->root->shape_count, shape)) ||
+        if ((image->root &&
+             ((i < image->root->shape_count && image->root->shapes[i] == shape) ||
+              contains_shape(image->root, image->root->shape_count, shape))) ||
             contains_shape(image, i, shape))
             continue;
         stats->geometry_bytes +=
@@ -420,6 +443,8 @@ static size_t workspace_bytes(const void *provider) {
     return nmo_platform_heap_bytes(workspace, sizeof(*workspace)) +
            nmo_platform_heap_bytes(workspace->decoded.data, workspace->decoded.capacity) +
            nmo_platform_heap_bytes(workspace->lines.data, workspace->lines.capacity) +
+           nmo_platform_heap_bytes(workspace->encode_scratch.data,
+                                   workspace->encode_scratch.capacity) +
            nmo_platform_heap_bytes(workspace->directory.tiles,
                                    workspace->directory_capacity * sizeof(nmo_region_tile_t)) +
            nmo_platform_heap_bytes(workspace->outgoing,

@@ -42,6 +42,14 @@ bool nmo_region_patch_encode(nmo_region_patch_t *patch, const unsigned char *bas
 bool nmo_region_patch_encode_fast(nmo_region_patch_t *patch, const unsigned char *base,
                                   size_t base_size, const unsigned char *target, size_t size,
                                   const size_t *slots, size_t tracked_bytes, size_t page_size);
+/* Encode using owner-thread scratch buffers. On success raw_scratch (if non-NULL)
+ * holds the unpacked changed lines ready for nmo_region_patch_apply. */
+bool nmo_region_patch_encode_with_scratch(nmo_region_patch_t *patch, const unsigned char *base,
+                                          size_t base_size, const unsigned char *target,
+                                          size_t size, const size_t *slots, size_t tracked_bytes,
+                                          size_t page_size, bool fast,
+                                          nmo_checkpoint_buffer_t *raw_scratch,
+                                          nmo_checkpoint_buffer_t *comp_scratch);
 nmo_status_t nmo_region_patch_prepare(const nmo_region_patch_t *patch, size_t base_size,
                                       size_t size, nmo_checkpoint_buffer_t *buffer);
 void nmo_region_patch_apply(const nmo_region_patch_t *patch, const nmo_checkpoint_buffer_t *buffer,

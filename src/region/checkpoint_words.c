@@ -23,12 +23,57 @@ bool nmo_checkpoint_words_accelerated(void) {
 #endif
 }
 
-static uint32_t word_code(const unsigned char *p) {
-    if (p[3] || p[2])
+static inline uint32_t word_code(const unsigned char *p) {
+    if (p[3] | p[2])
         return 3;
     if (p[1])
         return 2;
     return p[0] != 0;
+}
+
+bool nmo_checkpoint_words_encode_into(const unsigned char *raw, size_t raw_size, size_t limit,
+                                      unsigned char *scratch, size_t scratch_capacity,
+                                      size_t *stored_size) {
+    size_t groups = raw_size / 16, tail = raw_size % 16;
+    size_t fixed = groups + tail;
+    if (!groups || fixed > limit || !scratch)
+        return false;
+    if (limit >= raw_size)
+        limit = raw_size - 1;
+    if (fixed > limit)
+        return false;
+    /* Each 4-byte word writes unconditionally with 4 bytes before advancing by
+     * its encoded length (0, 1, 2 or 4), so require 4 bytes of slack past the
+     * maximum accepted payload plus tail. */
+    size_t max_payload = limit - fixed;
+    if (scratch_capacity < limit + 4)
+        return false;
+    unsigned char *payload_start = scratch + groups;
+    unsigned char *data = payload_start;
+    unsigned char *payload_end = payload_start + max_payload;
+    const unsigned char *src = raw;
+    for (size_t g = 0; g < groups; ++g, src += 16) {
+        uint32_t c0 = word_code(src);
+        uint32_t c1 = word_code(src + 4);
+        uint32_t c2 = word_code(src + 8);
+        uint32_t c3 = word_code(src + 12);
+        size_t n0 = lengths[c0], n1 = lengths[c1], n2 = lengths[c2], n3 = lengths[c3];
+        if ((size_t)(payload_end - data) < n0 + n1 + n2 + n3)
+            return false;
+        scratch[g] = (unsigned char)(c0 | (c1 << 2) | (c2 << 4) | (c3 << 6));
+        memcpy(data, src, 4);
+        data += n0;
+        memcpy(data, src + 4, 4);
+        data += n1;
+        memcpy(data, src + 8, 4);
+        data += n2;
+        memcpy(data, src + 12, 4);
+        data += n3;
+    }
+    if (tail)
+        memcpy(data, raw + groups * 16, tail);
+    *stored_size = (size_t)(data - scratch) + tail;
+    return true;
 }
 
 unsigned char *nmo_checkpoint_words_encode(const unsigned char *raw, size_t raw_size,
@@ -39,31 +84,24 @@ unsigned char *nmo_checkpoint_words_encode(const unsigned char *raw, size_t raw_
         return NULL;
     if (limit >= raw_size)
         limit = raw_size - 1;
-    for (size_t i = 0; i < groups * 16; i += 4) {
-        size_t n = lengths[word_code(raw + i)];
-        if (n > limit - size)
-            return NULL;
-        size += n;
-    }
-    unsigned char *encoded = malloc(size);
-    if (!encoded)
+    if (size > limit)
         return NULL;
-    unsigned char *data = encoded + groups;
-    for (size_t g = 0; g < groups; ++g) {
-        uint32_t control = 0;
-        for (uint32_t j = 0; j < 4; ++j) {
-            const unsigned char *word = raw + g * 16 + j * 4;
-            uint32_t code = word_code(word);
-            control |= code << (2 * j);
-            size_t n = lengths[code];
-            memcpy(data, word, n);
-            data += n;
-        }
-        encoded[g] = (unsigned char)control;
+    size_t scratch_cap = limit + 4;
+    unsigned char *scratch = malloc(scratch_cap);
+    if (!scratch)
+        return NULL;
+    size_t used = 0;
+    if (!nmo_checkpoint_words_encode_into(raw, raw_size, limit, scratch, scratch_cap, &used)) {
+        free(scratch);
+        return NULL;
     }
-    memcpy(data, raw + groups * 16, tail);
-    *stored_size = size;
-    return encoded;
+    unsigned char *exact = realloc(scratch, used);
+    if (!exact) {
+        free(scratch);
+        return NULL;
+    }
+    *stored_size = used;
+    return exact;
 }
 
 #ifdef NMO_WORDS_NEON
