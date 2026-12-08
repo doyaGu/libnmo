@@ -132,7 +132,7 @@ TEST(chunk_id_remap, mesh_writes_the_current_layout) {
 
     nmo_mesh_state_t source;
     ASSERT_EQ(NMO_OK, nmo_mesh_vtable.create(&source, NULL, NULL));
-    source.flags = VXMESH_GENNORMALS | VXMESH_PROCEDURALPOS | VXMESH_PROCEDURALUV;
+    source.flags = VXMESH_VISIBLE | VXMESH_RENDERCHANNELS | VXMESH_PROCEDURALUV;
     nmo_vertex_t vertices[3] = {0};
     vertices[0].normal.z = 1.0f;
     vertices[1].position.x = 1.0f;
@@ -215,6 +215,8 @@ TEST(chunk_id_remap, mesh_writes_the_current_layout) {
     ASSERT_FLOAT_EQ(1.0f, loaded.vertices[1].position.x, 0.0001f);
     ASSERT_FLOAT_EQ(1.0f, loaded.vertices[0].normal.z, 0.0001f);
     ASSERT_FLOAT_EQ(0.25f, loaded.vertices[1].uv.x, 0.0001f);
+    ASSERT_FLOAT_EQ(1.0f, loaded.faces[0].normal.z, 0.0001f);
+    ASSERT_FLOAT_EQ(-1.0f, loaded.faces[1].normal.z, 0.0001f);
 
     /* Face material indices are 16 bits wide. */
     faces[0].material_group_idx = 70000u;
@@ -740,6 +742,113 @@ TEST(chunk_id_remap, mesh_serializer_refuses_indices_the_engine_would_not_check)
     nmo_arena_destroy(arena);
 }
 
+TEST(chunk_id_remap, legacy_mesh_tracks_stored_zero_normals_and_builds_face_normals) {
+    nmo_arena_t *arena = nmo_arena_create(NULL, 65536);
+    ASSERT_NOT_NULL(arena);
+    nmo_serialize_context_t ser = nmo_serialize_context_create(
+        arena, NULL, NMO_SERIALIZE_FLAG_FILE_MODE, 0);
+    nmo_deserialize_context_t deser =
+        nmo_deserialize_context_create(arena, NULL, NULL, NMO_DESER_FLAG_FILE_MODE);
+
+    /* Version 5..8 lit with explicit all-zero normals -> zero_normals_stored = true. */
+    nmo_chunk_t *v6_zero = begin_legacy_mesh_chunk(arena, 6, 0u);
+    ASSERT_NOT_NULL(v6_zero);
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_identifier(v6_zero, CK_STATESAVE_MESHVERTICES));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_int(v6_zero, 3));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_dword(v6_zero, NMO_VERTEX_UV_UNIFORM));
+    const float v6_block[] = {
+        0, 0, 0,  1, 0, 0,  0, 1, 0, /* positions */
+        0, 0, 0,  0, 0, 0,  0, 0, 0, /* explicit zero normals */
+        0, 0                          /* uniform UV */
+    };
+    write_floats(v6_zero, v6_block, sizeof(v6_block) / sizeof(v6_block[0]));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_identifier(v6_zero, CK_STATESAVE_MESHFACES));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_int(v6_zero, 1));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_int(v6_zero, 1));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_object_id(v6_zero, 0u));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_int(v6_zero, 1));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_dword_as_words(v6_zero, 0x00010000u));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_dword_as_words(v6_zero, 0x00000002u));
+    nmo_chunk_close(v6_zero);
+
+    nmo_mesh_state_t s6;
+    ASSERT_EQ(NMO_OK, nmo_mesh_vtable.create(&s6, NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_mesh_deserialize(&s6, v6_zero, NULL, &deser));
+    ASSERT_TRUE(s6.zero_normals_stored);
+    ASSERT_FALSE(nmo_mesh_normals_are_derived(&s6));
+    ASSERT_FLOAT_EQ(1.0f, s6.faces[0].normal.z, 1.0e-6f);
+
+    /* Upgrading to v10 preserves the explicit zero-normals block (0x04 clear). */
+    nmo_chunk_t *upgraded = nmo_chunk_create(arena);
+    ASSERT_NOT_NULL(upgraded);
+    upgraded->class_id = NMO_CID_MESH;
+    upgraded->chunk_options |= NMO_CHUNK_OPTION_FILE;
+    ASSERT_EQ(NMO_OK, nmo_mesh_serialize(&s6, upgraded, NULL, &ser));
+    nmo_chunk_close(upgraded);
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_read(upgraded));
+    ASSERT_EQ(NMO_OK, nmo_chunk_seek_identifier(upgraded, CK_STATESAVE_MESHVERTICES));
+    int32_t up_count = 0;
+    uint32_t up_flags = 0u;
+    ASSERT_EQ(NMO_OK, nmo_chunk_read_int(upgraded, &up_count));
+    ASSERT_EQ(NMO_OK, nmo_chunk_read_dword(upgraded, &up_flags));
+    ASSERT_EQ(3, up_count);
+    ASSERT_TRUE((up_flags & NMO_VERTEX_NORMALS_MISSING) == 0u);
+
+    /* Version 6 lit with 0x04 set -> normals omitted, NOT zero_normals_stored. */
+    nmo_chunk_t *v6_omitted = begin_legacy_mesh_chunk(arena, 6, 0u);
+    ASSERT_NOT_NULL(v6_omitted);
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_identifier(v6_omitted, CK_STATESAVE_MESHVERTICES));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_int(v6_omitted, 1));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_dword(v6_omitted, NMO_VERTEX_NORMALS_MISSING | NMO_VERTEX_UV_UNIFORM));
+    const float v6_omit_block[] = {1, 2, 3, 0, 0};
+    write_floats(v6_omitted, v6_omit_block, sizeof(v6_omit_block) / sizeof(v6_omit_block[0]));
+    nmo_chunk_close(v6_omitted);
+    nmo_mesh_state_t s6_omit;
+    ASSERT_EQ(NMO_OK, nmo_mesh_vtable.create(&s6_omit, NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_mesh_deserialize(&s6_omit, v6_omitted, NULL, &deser));
+    ASSERT_FALSE(s6_omit.zero_normals_stored);
+    ASSERT_TRUE(nmo_mesh_normals_are_derived(&s6_omit));
+
+    /* Version 4 lit record with explicit zero normal -> zero_normals_stored = true. */
+    nmo_chunk_t *v4_zero = begin_legacy_mesh_chunk(arena, 4, 0u);
+    ASSERT_NOT_NULL(v4_zero);
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_identifier(v4_zero, CK_STATESAVE_MESHVERTICES));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_int(v4_zero, 1));
+    const float v4_rec[] = {1, 0, 0, 0, 0, 0, 0.5f, 0.5f};
+    write_floats(v4_zero, v4_rec, 8);
+    nmo_chunk_close(v4_zero);
+    nmo_mesh_state_t s4;
+    ASSERT_EQ(NMO_OK, nmo_mesh_vtable.create(&s4, NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_mesh_deserialize(&s4, v4_zero, NULL, &deser));
+    ASSERT_TRUE(s4.zero_normals_stored);
+
+    /* Version 0 framed record with explicit zero normal -> zero_normals_stored = true. */
+    nmo_chunk_t *v0_zero = begin_legacy_mesh_chunk(arena, 0, 0u);
+    ASSERT_NOT_NULL(v0_zero);
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_identifier(v0_zero, CK_STATESAVE_MESHVERTICES));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_int(v0_zero, 1));
+    const float z3[] = {0, 0, 0};
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_dword(v0_zero, 12u));
+    write_floats(v0_zero, z3, 3);
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_dword(v0_zero, 12u));
+    write_floats(v0_zero, z3, 3);
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_dword(v0_zero, 0xFFFFFFFFu));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_dword(v0_zero, 0u));
+    const float z2[] = {0, 0};
+    write_floats(v0_zero, z2, 2);
+    nmo_chunk_close(v0_zero);
+    nmo_mesh_state_t s0;
+    ASSERT_EQ(NMO_OK, nmo_mesh_vtable.create(&s0, NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_mesh_deserialize(&s0, v0_zero, NULL, &deser));
+    ASSERT_TRUE(s0.zero_normals_stored);
+
+    nmo_mesh_vtable.destroy(&s6, NULL, NULL);
+    nmo_mesh_vtable.destroy(&s6_omit, NULL, NULL);
+    nmo_mesh_vtable.destroy(&s4, NULL, NULL);
+    nmo_mesh_vtable.destroy(&s0, NULL, NULL);
+    nmo_arena_destroy(arena);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(chunk_id_remap, mesh_material_refs_round_trip_without_compaction);
     REGISTER_TEST(chunk_id_remap, mesh_writes_the_current_layout);
@@ -749,4 +858,5 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(chunk_id_remap, legacy_mesh_lines_are_framed_from_version_1);
     REGISTER_TEST(chunk_id_remap, mesh_material_sections_and_failures_are_atomic);
     REGISTER_TEST(chunk_id_remap, mesh_serializer_refuses_indices_the_engine_would_not_check);
+    REGISTER_TEST(chunk_id_remap, legacy_mesh_tracks_stored_zero_normals_and_builds_face_normals);
 TEST_MAIN_END()

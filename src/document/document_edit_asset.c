@@ -980,13 +980,15 @@ static nmo_status_t edit_obj_mesh_build(
     memset(dedup_table, 0, counts.dedup_bytes);
 
     uint32_t unique_count = 0;
+    bool has_explicit_normal = false;
     for (size_t face_index = 0; face_index < obj_data->face_count; ++face_index) {
         const nmo_obj_face_t *obj_face = &obj_data->faces[face_index];
         for (size_t vertex_index = 0; vertex_index < 3u; ++vertex_index) {
+            const nmo_obj_face_vertex_t *fv = &obj_face->verts[vertex_index];
             uint16_t out_index = 0;
             NMO_RETURN_IF_ERROR(edit_obj_mesh_get_or_add_vertex(
                 obj_data,
-                &obj_face->verts[vertex_index],
+                fv,
                 vertices,
                 vertex_colors,
                 vertex_specular,
@@ -994,29 +996,14 @@ static nmo_status_t edit_obj_mesh_build(
                 counts.dedup_capacity,
                 &unique_count,
                 &out_index));
+            if (fv->normal_idx >= 0 && obj_data->normals != NULL &&
+                (size_t)fv->normal_idx < obj_data->normal_count) {
+                has_explicit_normal = true;
+            }
             face_indices[face_index * 3u + vertex_index] = out_index;
         }
 
-        nmo_vertex_t *v0 = &vertices[face_indices[face_index * 3u + 0u]];
-        nmo_vertex_t *v1 = &vertices[face_indices[face_index * 3u + 1u]];
-        nmo_vertex_t *v2 = &vertices[face_indices[face_index * 3u + 2u]];
-        double e1x = (double)v1->position.x - v0->position.x;
-        double e1y = (double)v1->position.y - v0->position.y;
-        double e1z = (double)v1->position.z - v0->position.z;
-        double e2x = (double)v2->position.x - v0->position.x;
-        double e2y = (double)v2->position.y - v0->position.y;
-        double e2z = (double)v2->position.z - v0->position.z;
-        double nx = e1y * e2z - e1z * e2y;
-        double ny = e1z * e2x - e1x * e2z;
-        double nz = e1x * e2y - e1y * e2x;
-        double len = sqrt(nx * nx + ny * ny + nz * nz);
-        if (len > 0.0) {
-            nx /= len;
-            ny /= len;
-            nz /= len;
-        }
-
-        faces[face_index].normal = (nmo_vector_t){(float)nx, (float)ny, (float)nz};
+        faces[face_index].normal = (nmo_vector_t){0.0f, 0.0f, 0.0f};
         faces[face_index].material_group_idx =
             obj_face->material_group == NMO_OBJ_NO_MATERIAL
                 ? 0u
@@ -1027,10 +1014,11 @@ static nmo_status_t edit_obj_mesh_build(
     for (size_t line_index = 0; line_index < obj_data->line_count; ++line_index) {
         const nmo_obj_line_t *obj_line = &obj_data->lines[line_index];
         for (size_t vertex_index = 0; vertex_index < 2u; ++vertex_index) {
+            const nmo_obj_face_vertex_t *fv = &obj_line->verts[vertex_index];
             uint16_t out_index = 0;
             NMO_RETURN_IF_ERROR(edit_obj_mesh_get_or_add_vertex(
                 obj_data,
-                &obj_line->verts[vertex_index],
+                fv,
                 vertices,
                 vertex_colors,
                 vertex_specular,
@@ -1038,7 +1026,20 @@ static nmo_status_t edit_obj_mesh_build(
                 counts.dedup_capacity,
                 &unique_count,
                 &out_index));
+            if (fv->normal_idx >= 0 && obj_data->normals != NULL &&
+                (size_t)fv->normal_idx < obj_data->normal_count) {
+                has_explicit_normal = true;
+            }
             line_indices[line_index * 2u + vertex_index] = out_index;
+        }
+    }
+
+    bool all_normals_zero = unique_count > 0u;
+    for (uint32_t i = 0; i < unique_count; ++i) {
+        const nmo_vector_t *n = &vertices[i].normal;
+        if (n->x != 0.0f || n->y != 0.0f || n->z != 0.0f) {
+            all_normals_zero = false;
+            break;
         }
     }
 
@@ -1055,12 +1056,14 @@ static nmo_status_t edit_obj_mesh_build(
     out_state->vertex_specular = vertex_specular;
     out_state->vertex_weights = NULL;
     out_state->vertex_weight_count = 0u;
+    out_state->zero_normals_stored = has_explicit_normal && all_normals_zero;
     out_state->material_group_count = material_group_count;
     out_state->material_groups = material_groups;
     out_state->material_channel_count = 0u;
     out_state->material_channels = NULL;
     out_state->is_valid = true;
     nmo_mesh_update_bounding_volumes(out_state);
+    nmo_mesh_update_face_normals(out_state);
     return NMO_OK;
 }
 

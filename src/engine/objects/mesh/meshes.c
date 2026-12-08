@@ -561,21 +561,13 @@ void eng_mesh_build_face_normals(nmo_engine_t *engine, eng_mesh_handle_t *copy)
     const nmo_mesh_state_t *state = eng_mesh_state(engine, copy->mesh);
     uint32_t count = state != NULL ? state->vertex_count : 0;
     nmo_face_t *faces = count > 0 && state->face_vertex_indices != NULL ? eng_mesh_faces_mut(engine, copy->mesh) : NULL;
-    for (uint32_t f = 0; faces != NULL && f < state->face_count; f++) {
-        const uint16_t *k = &state->face_vertex_indices[3u * f];
-        if (k[0] >= count || k[1] >= count || k[2] >= count) {
-            continue;
-        }
-        const nmo_vector_t *p0 = &copy->vertices[k[0]].position, *p1 = &copy->vertices[k[1]].position;
-        const nmo_vector_t *p2 = &copy->vertices[k[2]].position;
-        double ax = (double)p1->x - p0->x, ay = (double)p1->y - p0->y, az = (double)p1->z - p0->z;
-        double bx = (double)p2->x - p0->x, by = (double)p2->y - p0->y, bz = (double)p2->z - p0->z;
-        double nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
-        double length = sqrt(nx * nx + ny * ny + nz * nz);
-        if (length > 0.0) {
-            faces[f].normal = (nmo_vector_t){(float)(nx / length), (float)(ny / length), (float)(nz / length)};
-        }
+    if (faces == NULL) {
+        return;
     }
+    nmo_mesh_state_t moved = *state;
+    moved.vertices = copy->vertices;
+    moved.faces = faces;
+    nmo_mesh_update_face_normals(&moved);
 }
 
 /* The mesh's colors or specular colors (`field`), the world's, to change; a file without them gets

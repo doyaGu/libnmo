@@ -429,18 +429,68 @@ void nmo_mesh_update_bounding_volumes(nmo_mesh_state_t *state) {
     state->radius = (float)sqrt(max_dist_sq);
 }
 
-bool nmo_mesh_normals_are_derived(const nmo_mesh_state_t *state) {
-    if (!state || !state->vertices || state->vertex_count == 0 ||
-        state->zero_normals_stored) {
-        return false;
-    }
-    for (uint32_t i = 0; i < state->vertex_count; ++i) {
-        const nmo_vector_t *normal = &state->vertices[i].normal;
+static bool nmo_mesh_normals_all_zero(const nmo_vertex_t *vertices, uint32_t count) {
+    for (uint32_t i = 0; i < count; ++i) {
+        const nmo_vector_t *normal = &vertices[i].normal;
         if (normal->x != 0.0f || normal->y != 0.0f || normal->z != 0.0f) {
             return false;
         }
     }
     return true;
+}
+
+static nmo_vector_t nmo_mesh_face_unit_normal(
+    const nmo_vector_t *p0,
+    const nmo_vector_t *p1,
+    const nmo_vector_t *p2)
+{
+    const double e1x = (double)p1->x - p0->x;
+    const double e1y = (double)p1->y - p0->y;
+    const double e1z = (double)p1->z - p0->z;
+    const double e2x = (double)p2->x - p0->x;
+    const double e2y = (double)p2->y - p0->y;
+    const double e2z = (double)p2->z - p0->z;
+    const double nx = e1y * e2z - e1z * e2y;
+    const double ny = e1z * e2x - e1x * e2z;
+    const double nz = e1x * e2y - e1y * e2x;
+    const double length = sqrt(nx * nx + ny * ny + nz * nz);
+    if (!(length > 0.0) || !isfinite(length)) {
+        return (nmo_vector_t){0.0f, 0.0f, 0.0f};
+    }
+    return (nmo_vector_t){
+        (float)(nx / length), (float)(ny / length), (float)(nz / length)};
+}
+
+void nmo_mesh_update_face_normals(nmo_mesh_state_t *state) {
+    if (!state || !state->faces || state->face_count == 0u) {
+        return;
+    }
+    if (!state->vertices || !state->face_vertex_indices) {
+        for (uint32_t face = 0; face < state->face_count; ++face) {
+            state->faces[face].normal = (nmo_vector_t){0.0f, 0.0f, 0.0f};
+        }
+        return;
+    }
+    for (uint32_t face = 0; face < state->face_count; ++face) {
+        const uint16_t *ids = &state->face_vertex_indices[3u * face];
+        if (ids[0] >= state->vertex_count || ids[1] >= state->vertex_count ||
+            ids[2] >= state->vertex_count) {
+            state->faces[face].normal = (nmo_vector_t){0.0f, 0.0f, 0.0f};
+            continue;
+        }
+        state->faces[face].normal = nmo_mesh_face_unit_normal(
+            &state->vertices[ids[0]].position,
+            &state->vertices[ids[1]].position,
+            &state->vertices[ids[2]].position);
+    }
+}
+
+bool nmo_mesh_normals_are_derived(const nmo_mesh_state_t *state) {
+    if (!state || !state->vertices || state->vertex_count == 0 ||
+        state->zero_normals_stored) {
+        return false;
+    }
+    return nmo_mesh_normals_all_zero(state->vertices, state->vertex_count);
 }
 
 nmo_status_t nmo_mesh_build_vertex_normals(
@@ -462,24 +512,13 @@ nmo_status_t nmo_mesh_build_vertex_normals(
             ids[2] >= state->vertex_count) {
             continue;
         }
-        const nmo_vector_t *p0 = &state->vertices[ids[0]].position;
-        const nmo_vector_t *p1 = &state->vertices[ids[1]].position;
-        const nmo_vector_t *p2 = &state->vertices[ids[2]].position;
-        const double e1x = (double)p1->x - p0->x;
-        const double e1y = (double)p1->y - p0->y;
-        const double e1z = (double)p1->z - p0->z;
-        const double e2x = (double)p2->x - p0->x;
-        const double e2y = (double)p2->y - p0->y;
-        const double e2z = (double)p2->z - p0->z;
-        const double nx = e1y * e2z - e1z * e2y;
-        const double ny = e1z * e2x - e1x * e2z;
-        const double nz = e1x * e2y - e1y * e2x;
-        const double length = sqrt(nx * nx + ny * ny + nz * nz);
-        if (!(length > 0.0)) {
+        const nmo_vector_t face_normal = nmo_mesh_face_unit_normal(
+            &state->vertices[ids[0]].position,
+            &state->vertices[ids[1]].position,
+            &state->vertices[ids[2]].position);
+        if (face_normal.x == 0.0f && face_normal.y == 0.0f && face_normal.z == 0.0f) {
             continue;
         }
-        const nmo_vector_t face_normal = {
-            (float)(nx / length), (float)(ny / length), (float)(nz / length)};
         for (int corner = 0; corner < 3; ++corner) {
             out_normals[ids[corner]].x += face_normal.x;
             out_normals[ids[corner]].y += face_normal.y;
@@ -491,10 +530,12 @@ nmo_status_t nmo_mesh_build_vertex_normals(
         nmo_vector_t *normal = &out_normals[i];
         const double x = normal->x, y = normal->y, z = normal->z;
         const double length = sqrt(x * x + y * y + z * z);
-        if (length > 0.0) {
+        if (length > 0.0 && isfinite(length)) {
             normal->x = (float)(x / length);
             normal->y = (float)(y / length);
             normal->z = (float)(z / length);
+        } else {
+            *normal = (nmo_vector_t){0.0f, 0.0f, 0.0f};
         }
     }
     NMO_RETURN_OK();
@@ -661,14 +702,8 @@ static nmo_status_t nmo_mesh_deserialize_vertices(
         }
         /* CK omits normals that follow the faces, so stored zeros are a
            decision to keep when the mesh is written again. */
-        out_state->zero_normals_stored = true;
-        for (uint32_t i = 0; i < out_state->vertex_count; i++) {
-            const nmo_vector_t *normal = &out_state->vertices[i].normal;
-            if (normal->x != 0.0f || normal->y != 0.0f || normal->z != 0.0f) {
-                out_state->zero_normals_stored = false;
-                break;
-            }
-        }
+        out_state->zero_normals_stored =
+            nmo_mesh_normals_all_zero(out_state->vertices, out_state->vertex_count);
     }
     
     // Read UVs (at least one, then N if not uniform)
@@ -1339,6 +1374,7 @@ static nmo_status_t nmo_mesh_read_legacy_vertices(
     nmo_vertex_t *vertices = state->vertices;
     const uint32_t n = state->vertex_count;
 
+    bool normals_stored = false;
     if (data_version >= 5u) {
         if (!(save_flags & NMO_VERTEX_POS_EXTERNAL)) {
             for (uint32_t i = 0; i < n; ++i) {
@@ -1347,6 +1383,7 @@ static nmo_status_t nmo_mesh_read_legacy_vertices(
         }
         if (lit) {
             if (!(save_flags & NMO_VERTEX_NORMALS_MISSING)) {
+                normals_stored = true;
                 for (uint32_t i = 0; i < n; ++i) {
                     NMO_RETURN_IF_ERROR(nmo_mesh_read_vector(chunk, &vertices[i].normal));
                 }
@@ -1386,6 +1423,7 @@ static nmo_status_t nmo_mesh_read_legacy_vertices(
             }
         }
     } else if (data_version >= 1u) {
+        normals_stored = lit;
         for (uint32_t i = 0; i < n; ++i) {
             NMO_RETURN_IF_ERROR(nmo_mesh_read_vector(chunk, &vertices[i].position));
             if (lit) {
@@ -1398,6 +1436,7 @@ static nmo_status_t nmo_mesh_read_legacy_vertices(
             NMO_RETURN_IF_ERROR(nmo_chunk_read_float(chunk, &vertices[i].uv.y));
         }
     } else {
+        normals_stored = true;
         for (uint32_t i = 0; i < n; ++i) {
             uint32_t size = 0u;
             NMO_RETURN_IF_ERROR(nmo_chunk_read_dword(chunk, &size));
@@ -1411,6 +1450,9 @@ static nmo_status_t nmo_mesh_read_legacy_vertices(
             NMO_RETURN_IF_ERROR(nmo_chunk_read_float(chunk, &vertices[i].uv.x));
             NMO_RETURN_IF_ERROR(nmo_chunk_read_float(chunk, &vertices[i].uv.y));
         }
+    }
+    if (normals_stored) {
+        state->zero_normals_stored = nmo_mesh_normals_all_zero(vertices, n);
     }
     return nmo_mesh_require_identifier_end(chunk);
 }
@@ -1783,6 +1825,7 @@ nmo_status_t nmo_mesh_deserialize(
     }
 
     nmo_mesh_update_bounding_volumes(&decoded);
+    nmo_mesh_update_face_normals(&decoded);
     nmo_mesh_destroy(out_state, NULL, NULL);
     *out_state = decoded;
     return NMO_OK;
@@ -1849,17 +1892,15 @@ static uint32_t nmo_mesh_compute_save_flags(
         }
     }
 
-    if (state->zero_normals_stored) {
+    /* RCKMesh::GetSaveFlags omits normals (0x04) whenever VXMESH_GENNORMALS or
+       VXMESH_PROCEDURALPOS is set, even if in-memory normals were rebuilt. */
+    if ((state->flags & (VXMESH_GENNORMALS | VXMESH_PROCEDURALPOS)) != 0u) {
+        flags |= NMO_VERTEX_NORMALS_MISSING;
+    } else if (state->zero_normals_stored) {
         flags &= ~NMO_VERTEX_NORMALS_MISSING;
-    } else if (state->vertices && vertex_count > 0) {
-        for (uint32_t i = 0; i < vertex_count; ++i) {
-            if (state->vertices[i].normal.x != 0.0f ||
-                state->vertices[i].normal.y != 0.0f ||
-                state->vertices[i].normal.z != 0.0f) {
-                flags &= ~NMO_VERTEX_NORMALS_MISSING;
-                break;
-            }
-        }
+    } else if (state->vertices && vertex_count > 0 &&
+               !nmo_mesh_normals_all_zero(state->vertices, vertex_count)) {
+        flags &= ~NMO_VERTEX_NORMALS_MISSING;
     }
 
     return flags;

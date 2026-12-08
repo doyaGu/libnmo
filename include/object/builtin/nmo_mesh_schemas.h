@@ -118,6 +118,15 @@ NMO_DECLARE_OBJECT_SCHEMA(nmo_mesh_vtable, nmo_register_mesh_type)
 NMO_API void nmo_mesh_update_bounding_volumes(nmo_mesh_state_t *state);
 
 /**
+ * @brief Recompute unit face normals from vertex positions (RCKMesh::BuildFaceNormals).
+ *
+ * Sets each face's normal to normalize(cross(p1 - p0, p2 - p0)) using double
+ * precision so extreme coordinate scales stay finite. Degenerate or
+ * out-of-range faces receive (0, 0, 0). Face normals are derived and not serialized.
+ */
+NMO_API void nmo_mesh_update_face_normals(nmo_mesh_state_t *state);
+
+/**
  * @brief Whether the vertex normals are the ones CK rebuilds on load.
  *
  * A file whose save flags omit the normals (flag 4) stands for normals that

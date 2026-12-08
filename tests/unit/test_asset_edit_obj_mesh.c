@@ -3,6 +3,7 @@
 #include "core/nmo_arena.h"
 #include "core/nmo_error.h"
 #include "document/nmo_document.h"
+#include "format/nmo_chunk_api.h"
 #include "format/nmo_obj_parser.h"
 #include "format/nmo_object.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
@@ -11,6 +12,7 @@
 #include "object/nmo_asset_edit.h"
 #include "object/nmo_class_ids.h"
 #include "object/nmo_object_edit.h"
+#include "object/nmo_statesave_ids.h"
 #include "type/nmo_object_guids.h"
 #include "object/nmo_object_query.h"
 #include "object/nmo_context.h"
@@ -599,6 +601,73 @@ TEST(asset_edit_obj_mesh, rejects_a_mesh_with_no_faces_saying_so)
     destroy_document(ctx, doc);
 }
 
+TEST(asset_edit_obj_mesh, distinguishes_explicit_zero_vn_from_omitted_vn)
+{
+    struct {
+        const char *obj_text;
+        bool expect_zero_stored;
+        bool expect_missing_flag;
+    } cases[] = {
+        {
+            "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n",
+            false,
+            true,
+        },
+        {
+            "v 0 0 0\nv 1 0 0\nv 0 1 0\nvn 0 0 0\nf 1 2 3\n",
+            false,
+            true,
+        },
+        {
+            "v 0 0 0\nv 1 0 0\nv 0 1 0\nvn 0 0 0\nf 1//1 2//1 3//1\n",
+            true,
+            false,
+        },
+        {
+            "v 0 0 0\nv 1 0 0\nv 0 1 0\nvn 0 0 1\nf 1//1 2//1 3//1\n",
+            false,
+            false,
+        },
+    };
+    for (size_t i = 0u; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        nmo_context_t *ctx = NULL;
+        nmo_document_t *doc = NULL;
+        create_document(&ctx, &doc);
+        nmo_document_edit_t *edit = NULL;
+        ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "obj normals", &edit));
+        nmo_object_id_t mesh_id = 0u;
+        ASSERT_EQ(NMO_OK, nmo_object_edit_create(edit,
+            &(nmo_object_create_desc_t){.class_id = NMO_CID_MESH, .name = "NormMesh"}, &mesh_id));
+        nmo_arena_t *arena = nmo_arena_create(NULL, 8192);
+        ASSERT_NOT_NULL(arena);
+        nmo_obj_data_t obj = {0};
+        parse_obj_or_fail(arena, cases[i].obj_text, &obj);
+        ASSERT_EQ(NMO_OK, nmo_asset_edit_set_obj_mesh(edit, mesh_id, &obj, NULL));
+        ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
+
+        const nmo_object_t *object = find_object(doc, mesh_id);
+        ASSERT_NOT_NULL(object);
+        const nmo_mesh_state_t *mesh = nmo_object_get_state(object);
+        ASSERT_NOT_NULL(mesh);
+        ASSERT_EQ(cases[i].expect_zero_stored, mesh->zero_normals_stored);
+        ASSERT_FLOAT_EQ(1.0f, mesh->faces[0].normal.z, 1.0e-6f);
+
+        nmo_chunk_t *chunk = nmo_object_get_chunk((nmo_object_t *)object);
+        ASSERT_NOT_NULL(chunk);
+        ASSERT_EQ(NMO_OK, nmo_chunk_start_read(chunk));
+        ASSERT_EQ(NMO_OK, nmo_chunk_seek_identifier(chunk, CK_STATESAVE_MESHVERTICES));
+        int32_t vcount = 0;
+        uint32_t save_flags = 0u;
+        ASSERT_EQ(NMO_OK, nmo_chunk_read_int(chunk, &vcount));
+        ASSERT_EQ(NMO_OK, nmo_chunk_read_dword(chunk, &save_flags));
+        ASSERT_EQ(3, vcount);
+        ASSERT_EQ(cases[i].expect_missing_flag, (save_flags & NMO_VERTEX_NORMALS_MISSING) != 0u);
+
+        nmo_arena_destroy(arena);
+        destroy_document(ctx, doc);
+    }
+}
+
 TEST_MAIN_BEGIN()
 REGISTER_TEST(asset_edit_obj_mesh, imports_triangle_from_parsed_obj);
 REGISTER_TEST(asset_edit_obj_mesh, rejects_a_mesh_with_no_faces_saying_so);
@@ -614,4 +683,5 @@ REGISTER_TEST(asset_edit_obj_mesh, imports_obj_from_file);
 REGISTER_TEST(asset_edit_obj_mesh, binds_derived_entity_to_explicit_mesh);
 REGISTER_TEST(asset_edit_obj_mesh, reimport_keeps_the_scripts_and_visibility_of_the_mesh);
 REGISTER_TEST(asset_edit_obj_mesh, imported_normals_survive_finite_geometry_scales);
+REGISTER_TEST(asset_edit_obj_mesh, distinguishes_explicit_zero_vn_from_omitted_vn);
 TEST_MAIN_END()
