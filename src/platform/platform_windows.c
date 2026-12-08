@@ -373,6 +373,40 @@ static char *platform_read_console_line(HANDLE console)
     return utf8;
 }
 
+char *nmo_platform_read_protocol_line(FILE *stream, size_t *size)
+{
+    size_t length = 0, capacity = 256;
+    char *line = (char *)malloc(capacity);
+    if (line == NULL) {
+        return NULL;
+    }
+    int ch;
+    while ((ch = fgetc(stream)) != EOF && ch != '\n') {
+        if (length + 2 > capacity) {
+            char *grown = capacity <= SIZE_MAX / 2 ? (char *)realloc(line, capacity * 2) : NULL;
+            if (grown == NULL) {
+                free(line);
+                return NULL;
+            }
+            line = grown;
+            capacity *= 2;
+        }
+        line[length++] = (char)ch;
+    }
+    if (ch == EOF && (length == 0 || ferror(stream))) {
+        free(line);
+        return NULL;
+    }
+    if (length > 0 && line[length - 1] == '\r') {
+        --length;
+    }
+    line[length] = '\0';
+    if (size != NULL) {
+        *size = length;
+    }
+    return line;
+}
+
 char *nmo_platform_read_line(FILE *stream)
 {
     if (stream == NULL) {

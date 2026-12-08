@@ -616,30 +616,6 @@ static uint64_t replay_cost(const logical_t *node, uint32_t lane) {
            edges * EDGE_COST + ephemeral_edges * EPHEMERAL_EDGE_COST;
 }
 
-/* Expected frames a command list runs, plus its own observation/capture overhead.
- * For steer commands the frame argument is a timeout cap (usually longer than
- * actual execution), so price it at ~hold/2 (min 48) for balanced load accounting. */
-static uint64_t command_cost(char *const *commands, size_t count) {
-    uint64_t frames = EDGE_COST;
-    for (size_t i = 0; i < count; ++i) {
-        const char *s = strchr(commands[i], ' ');
-        if (!s)
-            continue;
-        char *end = NULL;
-        unsigned long long hold = strtoull(s + 1, &end, 10), after = 0;
-        if (!strncmp(commands[i], "steer ", 6)) {
-            uint64_t est = (uint64_t)hold / 3u;
-            frames += est < 36u ? 36u : est;
-        } else if (!strncmp(commands[i], "lookahead ", 10) && *end == ' ') {
-            after = strtoull(end + 1, NULL, 10);
-            frames += (uint64_t)hold + (uint64_t)after;
-        } else {
-            frames += (uint64_t)hold;
-        }
-    }
-    return frames;
-}
-
 /* Replaying a deep chain once warms that lane's cache for subsequent descendants.
  * Amortize large replay distances in lane selection so one hot lane cannot hoard
  * an entire deep frontier while idle lanes sit unused, while keeping selection
@@ -752,7 +728,8 @@ static const char *schedule(scheduler_t *p, yyjson_val *req, logical_t *source, 
         free_job(p, job);
         return error;
     }
-    job->estimate = replay + (job->commands ? command_cost(job->commands, job->count) : 0);
+    job->estimate = replay + (job->commands ?
+        EDGE_COST + run_pool_estimate_command_frames(job->commands, job->count) : 0);
     ++lane->load;
     lane->backlog += job->estimate;
     if (async) {
@@ -874,7 +851,8 @@ static const char *submit_batch(scheduler_t *p, yyjson_val *items, yyjson_mut_do
             free_job(p, job);
             break;
         }
-        job->estimate = replay + (job->commands ? command_cost(job->commands, job->count) : 0);
+        job->estimate = replay + (job->commands ?
+            EDGE_COST + run_pool_estimate_command_frames(job->commands, job->count) : 0);
         lane->backlog += job->estimate;
         batch[prepared] = job;
         bool is_held = held && yyjson_get_bool(held);

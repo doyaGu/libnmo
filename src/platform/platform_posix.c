@@ -342,6 +342,29 @@ void nmo_platform_use_utf8_console(void)
 {
 }
 
+char *nmo_platform_read_protocol_line(FILE *stream, size_t *size)
+{
+    char *line = NULL;
+    size_t capacity = 0;
+    ssize_t read_count = getline(&line, &capacity, stream);
+    if (read_count <= 0 || (line[read_count - 1] != '\n' && ferror(stream))) {
+        free(line);
+        return NULL;
+    }
+    size_t length = (size_t)read_count;
+    if (line[length - 1] == '\n') {
+        --length;
+    }
+    if (length > 0 && line[length - 1] == '\r') {
+        --length;
+    }
+    line[length] = '\0';
+    if (size != NULL) {
+        *size = length;
+    }
+    return line;
+}
+
 char *nmo_platform_read_line(FILE *stream)
 {
     if (stream == NULL) {

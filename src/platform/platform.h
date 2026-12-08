@@ -98,6 +98,9 @@ void nmo_platform_use_utf8_console(void);
  * at a Windows console comes as UTF-8, whatever the console's code page.
  */
 char *nmo_platform_read_line(FILE *stream);
+/* A protocol line with its byte length, excluding LF and a final CR.
+ * The caller frees the line. EOF with no bytes or a read failure returns NULL. */
+char *nmo_platform_read_protocol_line(FILE *stream, size_t *size);
 
 /* ---- Errors ---- */
 

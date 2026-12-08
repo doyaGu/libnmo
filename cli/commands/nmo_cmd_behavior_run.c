@@ -17,6 +17,7 @@
 #include "nmo_run_scheduler.h"
 #endif
 #include "nmo_cmd_behavior_run_lua.h"
+#include "nmo_cmd_behavior_run_report.h"
 #include "nmo_cmd_behavior_run_save.h"
 #include "nmo_cmd_behavior_run_uses.h"
 
@@ -752,17 +753,6 @@ typedef struct run_state {
     bool ok;
     run_uses_t *uses; /* --record-uses */
 } run_state_t;
-
-/* "Name#id" from the script model of the file the engine runs it from; NULL on OOM. */
-static char *run_label_dup(const nmo_engine_t *engine, nmo_object_id_t id)
-{
-    size_t length = nmo_engine_label(engine, id, NULL, 0);
-    char *label = (char *)malloc(length + 1u);
-    if (label != NULL) {
-        nmo_engine_label(engine, id, label, length + 1u);
-    }
-    return label;
-}
 
 static bool run_event_shown(const run_args_t *args, const nmo_engine_event_t *event,
                             const nmo_script_node_t *node)
@@ -1573,45 +1563,10 @@ static bool run_control_snapshot(nmo_engine_t *engine, const run_args_t *args, c
     return ok;
 }
 
-/* A line of stdin without its end, however long; NULL at the end of the input or on OOM */
+/* A line of stdin without its end, or NULL at EOF or on failure. */
 char *run_control_line(size_t *size)
 {
-    size_t length = 0, capacity = 256;
-    char *line = (char *)malloc(capacity);
-    int c = EOF;
-#if defined(__APPLE__) || (defined(_POSIX_C_SOURCE) && _POSIX_C_SOURCE >= 199506L)
-    flockfile(stdin);
-    while (line != NULL && (c = getc_unlocked(stdin)) != EOF && c != '\n') {
-#else
-    while (line != NULL && (c = fgetc(stdin)) != EOF && c != '\n') {
-#endif
-        if (length + 2 > capacity) {
-            char *grown = capacity <= SIZE_MAX / 2 ? (char *)realloc(line, capacity * 2) : NULL;
-            if (grown == NULL) {
-#if defined(__APPLE__) || (defined(_POSIX_C_SOURCE) && _POSIX_C_SOURCE >= 199506L)
-                funlockfile(stdin);
-#endif
-                free(line);
-                return NULL;
-            }
-            line = grown;
-            capacity *= 2;
-        }
-        line[length++] = (char)c;
-    }
-#if defined(__APPLE__) || (defined(_POSIX_C_SOURCE) && _POSIX_C_SOURCE >= 199506L)
-    funlockfile(stdin);
-#endif
-    if (line == NULL || (c == EOF && (length == 0 || ferror(stdin)))) {
-        free(line);
-        return NULL;
-    }
-    if (length > 0 && line[length - 1] == '\r') {
-        length--;
-    }
-    line[length] = '\0';
-    if (size) *size = length;
-    return line;
+    return nmo_platform_read_protocol_line(stdin, size);
 }
 
 /* The command form supplies pace separately and implicitly starts the route at frame zero. */
@@ -2091,136 +2046,6 @@ static int run_control_request(nmo_engine_t *engine, const run_args_t *args, run
             return frames;
         }
     }
-}
-
-static bool run_add_failure(nmo_cli_record_t *rec, const nmo_engine_t *engine)
-{
-    nmo_engine_event_t event;
-    bool failed = nmo_engine_failure(engine, &event);
-    if (!nmo_cli_record_bool(rec, "failed", "Failed", failed)) {
-        return false;
-    }
-    if (!failed) {
-        return true;
-    }
-    nmo_cli_record_t *failure = nmo_cli_record_object(rec, "failure");
-    char *behavior = event.behavior_id != 0 ? run_label_dup(engine, event.behavior_id) : NULL;
-    char *object = event.object_id != 0 ? run_label_dup(engine, event.object_id) : NULL;
-    bool ok = failure != NULL && (event.behavior_id == 0 || behavior != NULL) &&
-              (event.object_id == 0 || object != NULL) &&
-              nmo_cli_record_str(failure, "kind", "Failure kind", nmo_engine_event_kind_name(event.kind)) &&
-              nmo_cli_record_uint(failure, "frame", "Failure frame", event.frame) &&
-              nmo_cli_record_real(failure, "time_ms", NULL, event.time, "%.3f") &&
-              nmo_cli_record_uint(failure, "behavior_id", NULL, event.behavior_id) &&
-              nmo_cli_record_uint(failure, "object_id", NULL, event.object_id) &&
-              nmo_cli_record_int(failure, "result", "Failure result", event.result);
-    if (ok && behavior != NULL) {
-        ok = nmo_cli_record_str(failure, "behavior", "Failure behavior", behavior);
-    }
-    if (ok && object != NULL) {
-        ok = nmo_cli_record_str(failure, "object", "Failure object", object);
-    }
-    free(behavior);
-    free(object);
-    return ok;
-}
-
-static bool run_add_unknown(nmo_cli_record_t *rec, const run_state_t *state)
-{
-    nmo_cli_record_array_t *list =
-        nmo_cli_record_array(rec, "unknown_blocks", "Building blocks without a function");
-    if (list == NULL) {
-        return false;
-    }
-    nmo_cli_record_array_omit_empty(list);
-    for (size_t i = 0; i < state->progress.unknown_count; i++) {
-        const run_unknown_t *u = &state->progress.unknown[i];
-        const nmo_script_node_t *node = nmo_engine_script_node(state->engine, u->first_behavior);
-        const char *name = node != NULL && node->prototype_name != NULL ? node->prototype_name
-                                                                         : "?";
-        char guid[NMO_GUID_STRING_SIZE];
-        nmo_guid_format(u->prototype, guid, sizeof(guid));
-        nmo_cli_record_t *item = nmo_cli_record_new();
-        bool ok = item != NULL && nmo_cli_record_str(item, "prototype", NULL, name) &&
-                  nmo_cli_record_guid(item, "guid", NULL, u->prototype) &&
-                  nmo_cli_record_uint(item, "executions", NULL, u->count) &&
-                  nmo_cli_record_set_summary_fmt(item, "  %s %s: %llu execution%s", name, guid,
-                                                 (unsigned long long)u->count,
-                                                 u->count == 1 ? "" : "s");
-        if (!ok || !nmo_cli_record_array_add(list, item)) {
-            if (!ok) {
-                nmo_cli_record_free(item);
-            }
-            return false;
-        }
-    }
-    return true;
-}
-
-/* The operations asked for with no function for their types: their outputs never changed */
-static bool run_add_missing_operations(nmo_cli_record_t *rec, const nmo_engine_t *engine)
-{
-    nmo_cli_record_array_t *list =
-        nmo_cli_record_array(rec, "missing_operations", "Operations without a function");
-    if (list == NULL) {
-        return false;
-    }
-    nmo_cli_record_array_omit_empty(list);
-    size_t count = 0;
-    const nmo_engine_missing_operation_t *missing = nmo_engine_missing_operations(engine, &count);
-    for (size_t i = 0; i < count; i++) {
-        const nmo_engine_missing_operation_t *m = &missing[i];
-        nmo_cli_record_t *item = nmo_cli_record_new();
-        bool ok = item != NULL && nmo_cli_record_str(item, "operation", NULL, m->operation_name) &&
-                  nmo_cli_record_guid(item, "guid", NULL, m->operation) &&
-                  nmo_cli_record_str(item, "result", NULL, m->result_name) &&
-                  (m->input1_name == NULL || nmo_cli_record_str(item, "input1", NULL, m->input1_name)) &&
-                  (m->input2_name == NULL || nmo_cli_record_str(item, "input2", NULL, m->input2_name)) &&
-                  nmo_cli_record_uint(item, "runs", NULL, m->count) &&
-                  nmo_cli_record_set_summary_fmt(item, "  %s: %s <- %s, %s: %u run%s", m->operation_name,
-                                                 m->result_name, m->input1_name != NULL ? m->input1_name : "None",
-                                                 m->input2_name != NULL ? m->input2_name : "None", m->count,
-                                                 m->count == 1u ? "" : "s");
-        if (!ok || !nmo_cli_record_array_add(list, item)) {
-            if (!ok) {
-                nmo_cli_record_free(item);
-            }
-            return false;
-        }
-    }
-    return true;
-}
-
-static bool run_add_active_scripts(nmo_cli_record_t *rec, const nmo_engine_t *engine)
-{
-    nmo_cli_record_array_t *list =
-        nmo_cli_record_array(rec, "active_scripts", "Active scripts");
-    if (list == NULL) {
-        return false;
-    }
-    /* The scripts of every file the engine runs, loaded ones too */
-    int32_t count = nmo_engine_script_count(engine);
-    for (int32_t i = 0; i < count; i++) {
-        nmo_object_id_t id = nmo_engine_script_id(engine, i);
-        if (!nmo_engine_behavior_is_active(engine, id)) {
-            continue;
-        }
-        const char *name = nmo_engine_object_name(engine, id);
-        char *label = run_label_dup(engine, id);
-        nmo_cli_record_t *item = nmo_cli_record_new();
-        bool ok = label != NULL && item != NULL &&
-                  nmo_cli_record_uint(item, "id", NULL, id) &&
-                  nmo_cli_record_str(item, "name", NULL, name != NULL ? name : "") &&
-                  nmo_cli_record_set_summary_fmt(item, "  %s", label);
-        free(label);
-        if (!ok || !nmo_cli_record_array_add(list, item)) {
-            if (!ok) {
-                nmo_cli_record_free(item);
-            }
-            return false;
-        }
-    }
-    return true;
 }
 
 static const char *run_start_name(nmo_engine_start_mode_t mode)
@@ -2775,7 +2600,7 @@ static int run_world(nmo_cmd_ctx_t *ctx, const run_args_t *args,
     ok = ok && nmo_cli_record_bool(rec, "exited", "Exited to system",
                                    nmo_engine_exit_requested(engine));
     ok = ok && run_add_failure(rec, engine);
-    ok = ok && run_add_unknown(rec, &state);
+    ok = ok && run_add_unknown(rec, engine, &state.progress);
     ok = ok && run_add_missing_operations(rec, engine);
     ok = ok && run_add_physics(rec, &state);
     ok = ok && run_add_observed(rec, &state);

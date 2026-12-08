@@ -209,7 +209,7 @@ static const char *build_state(run_pool_local_t *local, yyjson_mut_doc *doc, yyj
     if (observation && w->full_snapshot) {
         ok = w->full_snapshot(w->context, &w->world, doc, state, &matches_request);
     } else if (omit_bodies && w->world.control && w->world.control->bodies) {
-        uint8_t saved_bodies = w->world.control->bodies;
+        uint32_t saved_bodies = w->world.control->bodies;
         w->world.control->bodies = 0;
         ok = w->snapshot(w->context, &w->world, doc, state);
         w->world.control->bodies = saved_bodies;
@@ -255,7 +255,7 @@ static const char *build_state(run_pool_local_t *local, yyjson_mut_doc *doc, yyj
                 bool snap_ok = false;
                 if (requested) {
                     if (omit_bodies && w->world.control && w->world.control->bodies) {
-                        uint8_t saved_bodies = w->world.control->bodies;
+                        uint32_t saved_bodies = w->world.control->bodies;
                         w->world.control->bodies = 0;
                         snap_ok = w->snapshot(w->context, &w->world, doc, requested);
                         w->world.control->bodies = saved_bodies;

@@ -11,6 +11,7 @@ if(TARGET nmo_engine)
         "${CMAKE_CURRENT_SOURCE_DIR}/nmo_run_host.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/nmo_run_file_branch.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_cmd_behavior_run.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_cmd_behavior_run_report.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_run_checkpoint.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_run_pool.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_cmd_behavior_run_lua.c"
@@ -21,6 +22,7 @@ if(TARGET nmo_engine)
         target_sources(nmo_cli_behavior_run INTERFACE
             "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_run_pool_local.c"
             "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_run_scheduler.c"
+            "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_run_scheduler_cost.c"
         )
         target_link_libraries(nmo_cli_behavior_run INTERFACE Threads::Threads)
     endif()

@@ -121,6 +121,7 @@ if(NMO_ENABLE_CHECKPOINTS)
 
         add_executable(test_run_scheduler test_run_scheduler.c
                        "${PROJECT_SOURCE_DIR}/cli/commands/nmo_run_scheduler.c"
+                       "${PROJECT_SOURCE_DIR}/cli/commands/nmo_run_scheduler_cost.c"
                        "${PROJECT_SOURCE_DIR}/cli/commands/nmo_run_pool_local.c"
                        "${PROJECT_SOURCE_DIR}/src/platform/threads.c")
         target_include_directories(test_run_scheduler PRIVATE
@@ -366,6 +367,7 @@ nmo_add_unit_suite(test_suite_edit
         test_script_walker
         test_script_edit_graph
         test_edit_plan
+        test_edit_plan_report
         test_edit_plan_carry
         test_edit_plan_json
         test_semantic_validator
@@ -410,6 +412,7 @@ nmo_add_unit_suite(test_suite_project
         test_project_plan
         test_project_validator
         test_project_manifest_json
+        test_project_manifest_materials
         test_generated_project_validation
         test_project_report_diff
         test_scene_authoring

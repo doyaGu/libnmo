@@ -104,6 +104,41 @@ TEST(platform_console, ends_at_nothing)
     ASSERT_NULL(nmo_platform_read_line(NULL));
 }
 
+TEST(platform_console, reads_protocol_line_lengths)
+{
+    static const char first[] = "a\0b";
+    enum { LONG_LINE = 1000 };
+    char data[sizeof("a\0b\r\n\n") - 1 + LONG_LINE];
+    memcpy(data, "a\0b\r\n\n", sizeof("a\0b\r\n\n") - 1);
+    memset(data + sizeof("a\0b\r\n\n") - 1, 'x', LONG_LINE);
+
+    lines_file_t lines;
+    ASSERT_TRUE(lines_open(&lines, data, sizeof(data)));
+    size_t length = 0;
+    char *line = nmo_platform_read_protocol_line(lines.file, &length);
+    bool first_ok = line != NULL && length == sizeof(first) - 1 &&
+                    memcmp(line, first, sizeof(first)) == 0;
+    free(line);
+
+    line = nmo_platform_read_protocol_line(lines.file, &length);
+    bool empty_ok = line != NULL && length == 0 && line[0] == '\0';
+    free(line);
+
+    line = nmo_platform_read_protocol_line(lines.file, &length);
+    bool last_ok = line != NULL && length == LONG_LINE && line[length] == '\0' &&
+                   memcmp(line, data + sizeof(data) - LONG_LINE, LONG_LINE) == 0;
+    free(line);
+
+    line = nmo_platform_read_protocol_line(lines.file, &length);
+    bool ended = line == NULL && feof(lines.file);
+    free(line);
+    lines_close(&lines);
+    ASSERT_TRUE(first_ok);
+    ASSERT_TRUE(empty_ok);
+    ASSERT_TRUE(last_ok);
+    ASSERT_TRUE(ended);
+}
+
 #ifdef _WIN32
 
 /* A child sharing this console switches it to UTF-8, and it is back as it was once the child ends */
@@ -148,6 +183,7 @@ int main(int argc, char **argv)
     test_framework_init();
     REGISTER_TEST(platform_console, reads_lines);
     REGISTER_TEST(platform_console, ends_at_nothing);
+    REGISTER_TEST(platform_console, reads_protocol_line_lengths);
     REGISTER_TEST(platform_console, switches_to_utf8_and_back);
     return test_framework_run();
 }
