@@ -252,17 +252,19 @@ TEST(mesh_optimize, compacts_materials_sorts_batches_and_handles_degenerate_tris
         .uv_coords = ch_uvs,
     };
 
-    /* Slot 0 unused, slot 1 = mat 10, slot 2 = mat 20, slot 3 = dup of mat 10. */
-    nmo_material_group_t mgroups[4] = {
+    /* Slot 0 null sentinel (reserved by Virtools CKMesh::GetMaterial(i) -> slot i + 1),
+     * slot 1 = mat 10, slot 2 = unused mat 30, slot 3 = mat 20, slot 4 = dup of mat 10. */
+    nmo_material_group_t mgroups[5] = {
         {nmo_ref_from_raw(NMO_OBJECT_ID_NONE), 0},
         {nmo_ref_from_id(10u), 0},
+        {nmo_ref_from_id(30u), 0},
         {nmo_ref_from_id(20u), 0},
         {nmo_ref_from_id(10u), 0},
     };
     /* Interleaved materials + degenerate triangle (2, 2, 1). */
     nmo_face_t faces[5];
     memset(faces, 0, sizeof(faces));
-    uint32_t fm[5] = {2u, 1u, 2u, 3u, 1u};
+    uint32_t fm[5] = {3u, 1u, 3u, 4u, 1u};
     for (int i = 0; i < 5; ++i) {
         faces[i].material_group_idx = fm[i];
         faces[i].channel_mask = 0xFFFFu;
@@ -287,7 +289,7 @@ TEST(mesh_optimize, compacts_materials_sorts_batches_and_handles_degenerate_tris
     mesh.material_channel_count = 1u;
     mesh.material_channels = &ch;
     mesh.has_material_channels = 1u;
-    mesh.material_group_count = 4u;
+    mesh.material_group_count = 5u;
     mesh.material_groups = mgroups;
     mesh.has_material_groups = 1u;
     mesh.face_count = 5u;
@@ -297,18 +299,19 @@ TEST(mesh_optimize, compacts_materials_sorts_batches_and_handles_degenerate_tris
     nmo_mesh_optimize_stats_t stats;
     ASSERT_EQ(NMO_OK, nmo_mesh_optimize(&mesh, arena, NULL, &stats));
     ASSERT_TRUE(stats.modified);
-    ASSERT_EQ(4u, stats.material_groups_before);
-    ASSERT_EQ(2u, stats.material_groups_after);
+    ASSERT_EQ(5u, stats.material_groups_before);
+    ASSERT_EQ(3u, stats.material_groups_after);
     ASSERT_EQ(4u, stats.material_switches_before);
     ASSERT_EQ(1u, stats.material_switches_after);
-    ASSERT_EQ(10u, nmo_ref_runtime_id(&mesh.material_groups[0].material));
-    ASSERT_EQ(20u, nmo_ref_runtime_id(&mesh.material_groups[1].material));
-    /* First 3 faces are slot 0 (mat 10), last 2 are slot 1 (mat 20). */
-    ASSERT_EQ(0u, mesh.faces[0].material_group_idx);
-    ASSERT_EQ(0u, mesh.faces[1].material_group_idx);
-    ASSERT_EQ(0u, mesh.faces[2].material_group_idx);
-    ASSERT_EQ(1u, mesh.faces[3].material_group_idx);
-    ASSERT_EQ(1u, mesh.faces[4].material_group_idx);
+    ASSERT_EQ(NMO_OBJECT_ID_NONE, nmo_ref_runtime_id(&mesh.material_groups[0].material));
+    ASSERT_EQ(10u, nmo_ref_runtime_id(&mesh.material_groups[1].material));
+    ASSERT_EQ(20u, nmo_ref_runtime_id(&mesh.material_groups[2].material));
+    /* First 3 faces are slot 1 (mat 10), last 2 are slot 2 (mat 20). */
+    ASSERT_EQ(1u, mesh.faces[0].material_group_idx);
+    ASSERT_EQ(1u, mesh.faces[1].material_group_idx);
+    ASSERT_EQ(1u, mesh.faces[2].material_group_idx);
+    ASSERT_EQ(2u, mesh.faces[3].material_group_idx);
+    ASSERT_EQ(2u, mesh.faces[4].material_group_idx);
 
     /* Verify channel UV and weight stayed paired with each remapped vertex position. */
     for (uint32_t i = 0u; i < mesh.vertex_count; ++i) {
@@ -321,6 +324,49 @@ TEST(mesh_optimize, compacts_materials_sorts_batches_and_handles_degenerate_tris
         ASSERT_FLOAT_EQ(expected, mesh.vertex_weights[i], 1e-6f);
         ASSERT_FLOAT_EQ(expected, mesh.material_channels[0].uv_coords[i].x, 1e-6f);
     }
+
+    nmo_arena_destroy(arena);
+}
+
+TEST(mesh_optimize, preserves_unused_slot_zero_null_material_sentinel) {
+    nmo_arena_t *arena = nmo_arena_create(NULL, 16 * 1024);
+    ASSERT_NOT_NULL(arena);
+
+    nmo_vertex_t verts[3];
+    memset(verts, 0, sizeof(verts));
+    verts[0].position = (nmo_vector_t){0.0f, 0.0f, 0.0f};
+    verts[1].position = (nmo_vector_t){1.0f, 0.0f, 0.0f};
+    verts[2].position = (nmo_vector_t){0.0f, 1.0f, 0.0f};
+    uint32_t colors[3] = {0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu};
+    uint32_t specs[3] = {0xFF000000u, 0xFF000000u, 0xFF000000u};
+    nmo_material_group_t mgroups[2] = {
+        {nmo_ref_from_raw(0u), 0},
+        {nmo_ref_from_id(42u), 0},
+    };
+    nmo_face_t face = {{0.0f, 0.0f, 1.0f}, 1u, 0xFFFFu};
+    uint16_t fidx[3] = {0u, 1u, 2u};
+
+    nmo_mesh_state_t mesh;
+    memset(&mesh, 0, sizeof(mesh));
+    mesh.flags = VXMESH_VISIBLE | VXMESH_RENDERCHANNELS;
+    mesh.vertex_count = 3u;
+    mesh.vertices = verts;
+    mesh.vertex_colors = colors;
+    mesh.vertex_specular = specs;
+    mesh.material_group_count = 2u;
+    mesh.material_groups = mgroups;
+    mesh.has_material_groups = 1u;
+    mesh.face_count = 1u;
+    mesh.faces = &face;
+    mesh.face_vertex_indices = fidx;
+
+    nmo_mesh_optimize_stats_t stats;
+    ASSERT_EQ(NMO_OK, nmo_mesh_optimize(&mesh, arena, NULL, &stats));
+    ASSERT_FALSE(stats.modified);
+    ASSERT_EQ(2u, stats.material_groups_before);
+    ASSERT_EQ(2u, stats.material_groups_after);
+    ASSERT_EQ(42u, nmo_ref_runtime_id(&mesh.material_groups[1].material));
+    ASSERT_EQ(1u, mesh.faces[0].material_group_idx);
 
     nmo_arena_destroy(arena);
 }
@@ -817,6 +863,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(mesh_optimize, preserves_hard_edges_on_already_derived_normal_mesh);
     REGISTER_TEST(mesh_optimize, preserves_explicit_zero_normals_and_custom_normals);
     REGISTER_TEST(mesh_optimize, compacts_materials_sorts_batches_and_handles_degenerate_tris);
+    REGISTER_TEST(mesh_optimize, preserves_unused_slot_zero_null_material_sentinel);
     REGISTER_TEST(mesh_optimize, skips_progressive_and_procedural_and_oob_meshes);
     REGISTER_TEST(mesh_optimize, document_dedups_non_shadow_keeps_shadow_unique_and_clusters_on_save);
     REGISTER_TEST(mesh_optimize, idempotent_on_mesh_with_script_metadata);

@@ -780,6 +780,13 @@ static nmo_status_t opt_dedup_vertices(
     return NMO_OK;
 }
 
+static inline bool opt_ref_is_null(const nmo_ref_t *r)
+{
+    if (r->state == NMO_REF_NONE) return true;
+    if (r->state == NMO_REF_RESOLVED) return r->id == 0u;
+    return r->raw_id == 0u || r->raw_id == NMO_OBJECT_ID_NONE;
+}
+
 static nmo_status_t opt_compact_materials(nmo_arena_t *scratch, opt_work_mesh_t *w)
 {
     if (w->fc == 0u || w->mgc == 0u || !w->mat_indices_valid) return NMO_OK;
@@ -792,6 +799,13 @@ static nmo_status_t opt_compact_materials(nmo_arena_t *scratch, opt_work_mesh_t 
     if (!slot_used || !slot_map || !nmg) return NMO_ERR_NOMEM;
 
     memset(slot_used, 0, w->mgc);
+    /* Virtools reserves slot 0 as the no-material sentinel when null:
+     * CKMesh::GetMaterial(i) reads material_groups[i + 1] and GetMaterialCount()
+     * returns material_group_count - 1 (e.g. Ballance's init SkyLayer calls
+     * GetMaterial(SkyLayer_Mesh, 0) expecting slot 1). */
+    if (opt_ref_is_null(&w->mgroups[0].material)) {
+        slot_used[0] = 1u;
+    }
     for (uint32_t f = 0u; f < w->fc; ++f) {
         slot_used[w->faces[f].material_group_idx] = 1u;
     }
