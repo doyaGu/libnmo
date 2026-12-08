@@ -29,6 +29,7 @@
 #include "object/nmo_mesh_optimize.h"
 #include "yyjson.h"
 
+#include <inttypes.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -1140,10 +1141,33 @@ static void patch_add_project_evidence_json(
     nmo_cli_json_add_val_safe(doc, data, "evidence", ev);
 }
 
+static void patch_add_optimize_stats_json(
+    yyjson_mut_doc *doc,
+    yyjson_mut_val *data,
+    const nmo_document_optimize_stats_t *stats)
+{
+    yyjson_mut_val *os = yyjson_mut_obj(doc);
+    if (!os) {
+        return;
+    }
+    nmo_cli_json_add_uint_safe(doc, os, "meshes_visited", (uint64_t)stats->meshes_visited);
+    nmo_cli_json_add_uint_safe(doc, os, "meshes_modified", (uint64_t)stats->meshes_modified);
+    nmo_cli_json_add_uint_safe(doc, os, "meshes_normals_omitted", (uint64_t)stats->meshes_normals_omitted);
+    nmo_cli_json_add_uint_safe(doc, os, "meshes_deduplicated", (uint64_t)stats->meshes_deduplicated);
+    nmo_cli_json_add_uint_safe(doc, os, "vertices_before", stats->vertices_before);
+    nmo_cli_json_add_uint_safe(doc, os, "vertices_after", stats->vertices_after);
+    nmo_cli_json_add_uint_safe(doc, os, "material_groups_before", stats->material_groups_before);
+    nmo_cli_json_add_uint_safe(doc, os, "material_groups_after", stats->material_groups_after);
+    nmo_cli_json_add_uint_safe(doc, os, "material_switches_before", stats->material_switches_before);
+    nmo_cli_json_add_uint_safe(doc, os, "material_switches_after", stats->material_switches_after);
+    nmo_cli_json_add_val_safe(doc, data, "optimize_stats", os);
+}
+
 static void patch_add_project_report_json(
     yyjson_mut_doc *doc,
     yyjson_mut_val *data,
     const nmo_project_report_t *report,
+    const nmo_document_optimize_stats_t *optimize_stats,
     bool requested_dry_run,
     const char *manifest_path,
     const char *output_path)
@@ -1178,10 +1202,14 @@ static void patch_add_project_report_json(
 
     patch_add_project_validation_json(doc, data, report ? &report->validation : NULL);
     patch_add_project_evidence_json(doc, data, report ? &report->evidence : NULL);
+    if (optimize_stats != NULL) {
+        patch_add_optimize_stats_json(doc, data, optimize_stats);
+    }
 }
 
 typedef struct patch_project_report_splice {
     const nmo_project_report_t *report;
+    const nmo_document_optimize_stats_t *optimize_stats;
     bool requested_dry_run;
     const char *manifest_path;
     const char *output_path;
@@ -1196,6 +1224,7 @@ static bool patch_project_report_json(yyjson_mut_doc *doc,
     patch_add_project_report_json(doc,
                                   obj,
                                   splice->report,
+                                  splice->optimize_stats,
                                   splice->requested_dry_run,
                                   splice->manifest_path,
                                   splice->output_path);
@@ -1209,6 +1238,7 @@ static bool patch_project_report_json(yyjson_mut_doc *doc,
 static int patch_emit_project_report(
     nmo_cmd_ctx_t *ctx,
     const nmo_project_report_t *report,
+    const nmo_document_optimize_stats_t *optimize_stats,
     bool requested_dry_run,
     const char *manifest_path,
     const char *output_path,
@@ -1216,6 +1246,7 @@ static int patch_emit_project_report(
 {
     patch_project_report_splice_t splice = {
         .report = report,
+        .optimize_stats = optimize_stats,
         .requested_dry_run = requested_dry_run,
         .manifest_path = manifest_path,
         .output_path = output_path,
@@ -1232,6 +1263,21 @@ static int patch_emit_project_report(
                                    output_path);
         } else {
             nmo_cli_record_raw_fmt(rec, "Saved to: %s\n", output_path);
+            if (optimize_stats != NULL) {
+                nmo_cli_record_raw_fmt(
+                    rec,
+                    "Optimized: %zu/%zu mesh(es), verts %" PRIu64 " -> %" PRIu64
+                    ", switches %" PRIu64 " -> %" PRIu64
+                    ", normals omitted %zu, deduplicated %zu\n",
+                    optimize_stats->meshes_modified,
+                    optimize_stats->meshes_visited,
+                    optimize_stats->vertices_before,
+                    optimize_stats->vertices_after,
+                    optimize_stats->material_switches_before,
+                    optimize_stats->material_switches_after,
+                    optimize_stats->meshes_normals_omitted,
+                    optimize_stats->meshes_deduplicated);
+            }
         }
     }
     return nmo_cmd_ctx_emit_record(ctx, rec, "patch.apply", 0, false);
@@ -1396,7 +1442,7 @@ static int patch_apply_project_manifest(
             : NMO_CLI_EXIT_INTERNAL_ERROR;
         if (ctx.is_json) {
             (void)patch_emit_project_report(
-                &ctx, &report, args->dry_run, args->project_path, output_path, false);
+                &ctx, &report, NULL, args->dry_run, args->project_path, output_path, false);
         } else {
             (void)patch_print_status_error(st, rc);
             patch_print_project_validation_issues(stderr, &report.validation);
@@ -1405,7 +1451,13 @@ static int patch_apply_project_manifest(
     }
 
     rc = patch_emit_project_report(
-        &ctx, &report, args->dry_run, args->project_path, output_path, true);
+        &ctx,
+        &report,
+        (args->optimize && !args->dry_run) ? &opt_stats : NULL,
+        args->dry_run,
+        args->project_path,
+        output_path,
+        true);
 
 cleanup:
     nmo_project_report_dispose(&report);
@@ -1465,6 +1517,14 @@ static int patch_parse_apply_args(int argc,
         fprintf(stderr,
                 "Usage: nmo patch apply <patch.json> [--dry-run]\n"
                 "       nmo patch apply --project <manifest.json> -o <output.cmo> [--dry-run] [--compress 0-9] [--optimize] [--fast-save]\n");
+        return NMO_CLI_EXIT_ARG_ERROR;
+    }
+
+    if (!vals[OPT_OPTIMIZE].present &&
+        (vals[OPT_KEEP_UNIQUE].present || vals[OPT_COLLIDER].present ||
+         vals[OPT_NORMAL_TOL].present)) {
+        fprintf(stderr,
+                "Error: --keep-unique-groups, --collider-groups, and --normal-tol require --optimize\n");
         return NMO_CLI_EXIT_ARG_ERROR;
     }
 

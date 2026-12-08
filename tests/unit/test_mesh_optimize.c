@@ -486,6 +486,332 @@ TEST(mesh_optimize, document_dedups_non_shadow_keeps_shadow_unique_and_clusters_
     nmo_context_release(ctx);
 }
 
+TEST(mesh_optimize, idempotent_on_mesh_with_script_metadata) {
+    nmo_arena_t *arena = nmo_arena_create(NULL, 64 * 1024);
+    ASSERT_NOT_NULL(arena);
+
+    nmo_vertex_t verts[3];
+    memset(verts, 0, sizeof(verts));
+    verts[0].position = (nmo_vector_t){0.0f, 0.0f, 0.0f};
+    verts[1].position = (nmo_vector_t){1.0f, 0.0f, 0.0f};
+    verts[2].position = (nmo_vector_t){0.0f, 1.0f, 0.0f};
+    verts[0].normal = (nmo_vector_t){0.0f, 0.0f, 1.0f};
+    verts[1].normal = (nmo_vector_t){0.0f, 0.0f, 1.0f};
+    verts[2].normal = (nmo_vector_t){0.0f, 0.0f, 1.0f};
+    uint32_t colors[3] = {0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu};
+    uint32_t specs[3] = {0xFF000000u, 0xFF000000u, 0xFF000000u};
+    nmo_face_t face = {{0.0f, 0.0f, 1.0f}, 0u, 0xFFFFu};
+    uint16_t fidx[3] = {0, 1, 2};
+    nmo_ref_t dummy_script = nmo_ref_from_id(42u);
+
+    nmo_mesh_state_t mesh;
+    memset(&mesh, 0, sizeof(mesh));
+    mesh.beobject.has_scripts_section = true;
+    mesh.beobject.scripts.data = &dummy_script;
+    mesh.beobject.scripts.count = 1u;
+    mesh.beobject.scripts.capacity = 1u;
+    mesh.beobject.scripts.element_size = sizeof(dummy_script);
+    mesh.flags = VXMESH_VISIBLE | VXMESH_RENDERCHANNELS;
+    mesh.vertex_count = 3u;
+    mesh.vertices = verts;
+    mesh.vertex_colors = colors;
+    mesh.vertex_specular = specs;
+    mesh.face_count = 1u;
+    mesh.faces = &face;
+    mesh.face_vertex_indices = fidx;
+
+    nmo_mesh_optimize_stats_t s1;
+    ASSERT_EQ(NMO_OK, nmo_mesh_optimize(&mesh, arena, NULL, &s1));
+    ASSERT_TRUE(s1.modified);
+    ASSERT_TRUE(s1.normals_omitted);
+    ASSERT_EQ(1u, mesh.beobject.scripts.count);
+
+    const nmo_vertex_t *saved_verts = mesh.vertices;
+    nmo_mesh_optimize_stats_t s2;
+    ASSERT_EQ(NMO_OK, nmo_mesh_optimize(&mesh, arena, NULL, &s2));
+    ASSERT_FALSE(s2.modified);
+    ASSERT_TRUE(mesh.vertices == saved_verts);
+
+    nmo_arena_destroy(arena);
+}
+
+TEST(mesh_optimize, canonical_cyclic_rotation_for_degenerate_triangles) {
+    nmo_arena_t *arena = nmo_arena_create(NULL, 64 * 1024);
+    ASSERT_NOT_NULL(arena);
+
+    const uint16_t inputs[2][3] = {
+        {1u, 2u, 1u},
+        {2u, 1u, 1u},
+    };
+    for (int k = 0; k < 2; ++k) {
+        nmo_vertex_t verts[3];
+        memset(verts, 0, sizeof(verts));
+        verts[0].position = (nmo_vector_t){0.0f, 0.0f, 0.0f};
+        verts[1].position = (nmo_vector_t){1.0f, 0.0f, 0.0f};
+        verts[2].position = (nmo_vector_t){0.0f, 1.0f, 0.0f};
+        uint32_t colors[3] = {0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu};
+        uint32_t specs[3] = {0xFF000000u, 0xFF000000u, 0xFF000000u};
+        nmo_material_group_t mgroups[2] = {
+            {nmo_ref_from_id(10u), 0},
+            {nmo_ref_from_id(20u), 0},
+        };
+        nmo_face_t faces[2];
+        memset(faces, 0, sizeof(faces));
+        faces[0].material_group_idx = 0u;
+        faces[0].channel_mask = 0xFFFFu;
+        faces[1].material_group_idx = 1u;
+        faces[1].channel_mask = 0xFFFFu;
+        uint16_t fidx[6] = {0u, 1u, 2u, inputs[k][0], inputs[k][1], inputs[k][2]};
+
+        nmo_mesh_state_t mesh;
+        memset(&mesh, 0, sizeof(mesh));
+        mesh.flags = VXMESH_VISIBLE | VXMESH_RENDERCHANNELS;
+        mesh.vertex_count = 3u;
+        mesh.vertices = verts;
+        mesh.vertex_colors = colors;
+        mesh.vertex_specular = specs;
+        mesh.material_group_count = 2u;
+        mesh.material_groups = mgroups;
+        mesh.has_material_groups = 1u;
+        mesh.face_count = 2u;
+        mesh.faces = faces;
+        mesh.face_vertex_indices = fidx;
+
+        nmo_mesh_optimize_stats_t s1;
+        ASSERT_EQ(NMO_OK, nmo_mesh_optimize(&mesh, arena, NULL, &s1));
+        ASSERT_EQ(1u, mesh.face_vertex_indices[3]);
+        ASSERT_EQ(1u, mesh.face_vertex_indices[4]);
+        ASSERT_EQ(2u, mesh.face_vertex_indices[5]);
+
+        nmo_mesh_optimize_stats_t s2;
+        ASSERT_EQ(NMO_OK, nmo_mesh_optimize(&mesh, arena, NULL, &s2));
+        ASSERT_FALSE(s2.modified);
+    }
+
+    nmo_arena_destroy(arena);
+}
+
+TEST(mesh_optimize, collider_only_clears_weights_channels_and_channel_mask) {
+    nmo_arena_t *arena = nmo_arena_create(NULL, 64 * 1024);
+    ASSERT_NOT_NULL(arena);
+
+    nmo_vertex_t verts[3];
+    memset(verts, 0, sizeof(verts));
+    verts[0].position = (nmo_vector_t){0.0f, 0.0f, 0.0f};
+    verts[1].position = (nmo_vector_t){1.0f, 0.0f, 0.0f};
+    verts[2].position = (nmo_vector_t){0.0f, 1.0f, 0.0f};
+    verts[0].uv = (nmo_vector2_t){0.25f, 0.75f};
+    uint32_t colors[3] = {0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu};
+    uint32_t specs[3] = {0xFF000000u, 0xFF000000u, 0xFF000000u};
+    float weights[3] = {0.25f, 0.5f, 0.75f};
+    nmo_vector2_t ch_uvs[3] = {{0.1f, 0.2f}, {0.3f, 0.4f}, {0.5f, 0.6f}};
+    nmo_material_channel_t ch = {
+        .material = nmo_ref_from_id(77u),
+        .flags = 1u,
+        .uv_count = 3u,
+        .uv_coords = ch_uvs,
+    };
+    nmo_face_t face = {{0.0f, 0.0f, 1.0f}, 0u, 0x0003u};
+    uint16_t fidx[3] = {0u, 1u, 2u};
+
+    nmo_mesh_state_t mesh;
+    memset(&mesh, 0, sizeof(mesh));
+    mesh.flags = VXMESH_VISIBLE | VXMESH_RENDERCHANNELS;
+    mesh.vertex_count = 3u;
+    mesh.vertices = verts;
+    mesh.vertex_colors = colors;
+    mesh.vertex_specular = specs;
+    mesh.vertex_weights = weights;
+    mesh.vertex_weight_count = 3u;
+    mesh.material_channel_count = 1u;
+    mesh.material_channels = &ch;
+    mesh.has_material_channels = 1u;
+    mesh.face_count = 1u;
+    mesh.faces = &face;
+    mesh.face_vertex_indices = fidx;
+
+    nmo_mesh_optimize_options_t copts = nmo_mesh_optimize_options_default();
+    copts.collider_only = true;
+    nmo_mesh_optimize_stats_t s1;
+    ASSERT_EQ(NMO_OK, nmo_mesh_optimize(&mesh, arena, &copts, &s1));
+    ASSERT_TRUE(s1.modified);
+    ASSERT_TRUE(mesh.vertex_weights == NULL);
+    ASSERT_EQ(0u, mesh.vertex_weight_count);
+    ASSERT_TRUE(mesh.material_channels == NULL);
+    ASSERT_EQ(0u, mesh.material_channel_count);
+    ASSERT_EQ(0u, mesh.has_material_channels);
+    ASSERT_EQ(0xFFFFu, mesh.faces[0].channel_mask);
+    ASSERT_FLOAT_EQ(0.0f, mesh.vertices[0].uv.x, 0.0f);
+    ASSERT_FLOAT_EQ(0.0f, mesh.vertices[0].uv.y, 0.0f);
+
+    nmo_mesh_optimize_stats_t s2;
+    ASSERT_EQ(NMO_OK, nmo_mesh_optimize(&mesh, arena, &copts, &s2));
+    ASSERT_FALSE(s2.modified);
+
+    nmo_arena_destroy(arena);
+}
+
+TEST(mesh_optimize, non_entity_incoming_ref_blocks_dedup_and_collider_mode) {
+    nmo_context_desc_t cdesc = {0};
+    nmo_context_t *ctx = nmo_context_create(&cdesc);
+    ASSERT_NOT_NULL(ctx);
+
+    const nmo_file_info_t finfo = {.file_version = 8u};
+    nmo_document_t *doc = nmo_document_create(ctx, &(nmo_document_desc_t){.file_info = &finfo});
+    ASSERT_NOT_NULL(doc);
+
+    nmo_document_edit_t *edit = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "setup", &edit));
+
+    nmo_object_id_t mat_id = 0u;
+    ASSERT_EQ(NMO_OK, nmo_object_edit_create(
+        edit, &(nmo_object_create_desc_t){.class_id = NMO_CID_MATERIAL, .name = "M"}, &mat_id));
+
+    const char *names[4] = {"PlainPinned", "PlainFree", "ColPinned", "ColFree"};
+    nmo_object_id_t ent_ids[4] = {0};
+    nmo_object_id_t mesh_ids[4] = {0};
+    for (int i = 0; i < 4; ++i) {
+        char mname[32];
+        snprintf(mname, sizeof(mname), "%s_Mesh", names[i]);
+        ASSERT_EQ(NMO_OK, nmo_object_edit_create(
+            edit, &(nmo_object_create_desc_t){.class_id = NMO_CID_3DOBJECT, .name = names[i]},
+            &ent_ids[i]));
+        ASSERT_EQ(NMO_OK, nmo_object_edit_create(
+            edit, &(nmo_object_create_desc_t){.class_id = NMO_CID_MESH, .name = mname},
+            &mesh_ids[i]));
+        ASSERT_EQ(NMO_OK, nmo_asset_edit_set_primitive_mesh(edit, mesh_ids[i], NMO_PRIMITIVE_CUBE, mat_id));
+        ASSERT_EQ(NMO_OK, nmo_asset_edit_bind_entity_mesh(edit, ent_ids[i], mesh_ids[i]));
+    }
+
+    nmo_object_id_t col_gid = 0u, direct_gid = 0u;
+    ASSERT_EQ(NMO_OK, nmo_object_edit_create(
+        edit, &(nmo_object_create_desc_t){.class_id = NMO_CID_GROUP, .name = "Phys_FloorStopper"},
+        &col_gid));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_add_group_member(edit, col_gid, ent_ids[2]));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_add_group_member(edit, col_gid, ent_ids[3]));
+
+    /* Directly place PlainPinned_Mesh and ColPinned_Mesh into a CKGroup (non-CK3dEntity ref). */
+    ASSERT_EQ(NMO_OK, nmo_object_edit_create(
+        edit, &(nmo_object_create_desc_t){.class_id = NMO_CID_GROUP, .name = "DirectMeshes"},
+        &direct_gid));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_add_group_member(edit, direct_gid, mesh_ids[0]));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_add_group_member(edit, direct_gid, mesh_ids[2]));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
+
+    const char *colliders[1] = {"Phys_FloorStopper"};
+    nmo_document_optimize_options_t dopts = nmo_document_optimize_options_default();
+    dopts.collider_groups = colliders;
+    dopts.collider_group_count = 1u;
+
+    nmo_document_optimize_stats_t dstats;
+    ASSERT_EQ(NMO_OK, nmo_document_optimize_meshes(doc, &dopts, &dstats));
+    ASSERT_EQ(0u, dstats.meshes_deduplicated);
+
+    const nmo_object_repository_t *repo = nmo_document_get_repository(doc);
+    nmo_object_t *col_pinned = nmo_object_repository_find_by_id(
+        (nmo_object_repository_t *)repo, mesh_ids[2]);
+    nmo_object_t *col_free = nmo_object_repository_find_by_id(
+        (nmo_object_repository_t *)repo, mesh_ids[3]);
+    ASSERT_NOT_NULL(col_pinned);
+    ASSERT_NOT_NULL(col_free);
+    const nmo_mesh_state_t *cp_state = (const nmo_mesh_state_t *)nmo_object_get_state(col_pinned);
+    const nmo_mesh_state_t *cf_state = (const nmo_mesh_state_t *)nmo_object_get_state(col_free);
+    /* Pinned collider stays visual (24 verts); free collider welds to 8 verts. */
+    ASSERT_EQ(24u, cp_state->vertex_count);
+    ASSERT_EQ(8u, cf_state->vertex_count);
+
+    nmo_document_release(doc);
+    nmo_context_release(ctx);
+}
+
+static long test_file_size(const char *path)
+{
+    FILE *fp = fopen(path, "rb");
+    if (!fp) return -1L;
+    if (fseek(fp, 0L, SEEK_END) != 0) {
+        fclose(fp);
+        return -1L;
+    }
+    long sz = ftell(fp);
+    fclose(fp);
+    return sz;
+}
+
+TEST(mesh_optimize, single_stream_level9_deflate_roundtrips_large_document) {
+    nmo_context_desc_t cdesc = {0};
+    nmo_context_t *ctx = nmo_context_create(&cdesc);
+    ASSERT_NOT_NULL(ctx);
+
+    const nmo_file_info_t finfo = {.file_version = 8u};
+    nmo_document_t *doc = nmo_document_create(ctx, &(nmo_document_desc_t){.file_info = &finfo});
+    ASSERT_NOT_NULL(doc);
+
+    nmo_document_edit_t *edit = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "setup", &edit));
+    nmo_object_id_t mat_id = 0u;
+    ASSERT_EQ(NMO_OK, nmo_object_edit_create(
+        edit, &(nmo_object_create_desc_t){.class_id = NMO_CID_MATERIAL, .name = "M"}, &mat_id));
+
+    /* 160 distinct cube meshes exceed the 128 KiB parallel-deflate threshold. */
+    const int mesh_total = 160;
+    for (int i = 0; i < mesh_total; ++i) {
+        char mname[32];
+        snprintf(mname, sizeof(mname), "Cube_%03d", i);
+        nmo_object_id_t mid = 0u;
+        ASSERT_EQ(NMO_OK, nmo_object_edit_create(
+            edit, &(nmo_object_create_desc_t){.class_id = NMO_CID_MESH, .name = mname}, &mid));
+        ASSERT_EQ(NMO_OK, nmo_asset_edit_set_primitive_mesh(edit, mid, NMO_PRIMITIVE_CUBE, mat_id));
+    }
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
+
+    const char *p6 = "test_mesh_optimize_lvl6.nmo";
+    const char *p9 = "test_mesh_optimize_lvl9.nmo";
+    remove(p6);
+    remove(p9);
+
+    nmo_save_perf_stats_t perf9;
+    nmo_save_perf_stats_reset(&perf9);
+
+    nmo_save_options_t s6 = nmo_save_options_default();
+    s6.flags |= NMO_SAVE_COMPRESSED | NMO_SAVE_CLUSTER_MESHES;
+    s6.compression_level = 6;
+    s6.durability = NMO_SAVE_DURABILITY_FAST;
+    ASSERT_EQ(NMO_OK, nmo_document_save_file(doc, p6, &s6));
+
+    nmo_save_options_t s9 = s6;
+    s9.compression_level = 9;
+    s9.collect_perf_stats = true;
+    s9.perf_stats = &perf9;
+    ASSERT_EQ(NMO_OK, nmo_document_save_file(doc, p9, &s9));
+
+    ASSERT_TRUE(perf9.data_unpacked_bytes > 128u * 1024u);
+    long sz6 = test_file_size(p6);
+    long sz9 = test_file_size(p9);
+    ASSERT_TRUE(sz6 > 0L);
+    ASSERT_TRUE(sz9 > 0L);
+    ASSERT_TRUE(sz9 <= sz6);
+
+    nmo_document_t *loaded = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, p9, NULL, &loaded));
+    ASSERT_NOT_NULL(loaded);
+    const nmo_object_repository_t *lrepo = nmo_document_get_repository(loaded);
+    size_t lcount = 0u;
+    nmo_object_t **lobjs = nmo_object_repository_get_all((nmo_object_repository_t *)lrepo, &lcount);
+    int loaded_meshes = 0;
+    for (size_t i = 0u; i < lcount; ++i) {
+        if (lobjs[i]->class_id == NMO_CID_MESH) {
+            loaded_meshes++;
+        }
+    }
+    ASSERT_EQ(mesh_total, loaded_meshes);
+
+    remove(p6);
+    remove(p9);
+    nmo_document_release(loaded);
+    nmo_document_release(doc);
+    nmo_context_release(ctx);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(mesh_optimize, deduplicates_exact_corners_normalizes_neg_zero_and_is_idempotent);
     REGISTER_TEST(mesh_optimize, preserves_hard_edges_on_already_derived_normal_mesh);
@@ -493,4 +819,9 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(mesh_optimize, compacts_materials_sorts_batches_and_handles_degenerate_tris);
     REGISTER_TEST(mesh_optimize, skips_progressive_and_procedural_and_oob_meshes);
     REGISTER_TEST(mesh_optimize, document_dedups_non_shadow_keeps_shadow_unique_and_clusters_on_save);
+    REGISTER_TEST(mesh_optimize, idempotent_on_mesh_with_script_metadata);
+    REGISTER_TEST(mesh_optimize, canonical_cyclic_rotation_for_degenerate_triangles);
+    REGISTER_TEST(mesh_optimize, collider_only_clears_weights_channels_and_channel_mask);
+    REGISTER_TEST(mesh_optimize, non_entity_incoming_ref_blocks_dedup_and_collider_mode);
+    REGISTER_TEST(mesh_optimize, single_stream_level9_deflate_roundtrips_large_document);
 TEST_MAIN_END()

@@ -177,6 +177,17 @@ int nmo_cmd_convert_copy(int argc, char **argv, const nmo_cli_global_opts_t *glo
         return NMO_CLI_EXIT_ARG_ERROR;
     }
 
+    if (compress_str && !nmo_cli_parse_compress_option(compress_str, NULL)) {
+        return NMO_CLI_EXIT_ARG_ERROR;
+    }
+
+    if (!optimize &&
+        (vals[OPT_KEEP_UNIQUE].present || vals[OPT_COLLIDER].present || has_normal_tol)) {
+        fprintf(stderr,
+                "Error: --keep-unique-groups, --collider-groups, and --normal-tol require --optimize\n");
+        return NMO_CLI_EXIT_ARG_ERROR;
+    }
+
     nmo_cli_group_list_t keep_unique_buf = {0};
     nmo_cli_group_list_t collider_buf = {0};
     nmo_document_optimize_options_t opt_opts;
@@ -260,6 +271,21 @@ int nmo_cmd_convert_copy(int argc, char **argv, const nmo_cli_global_opts_t *glo
         nmo_cli_record_str(rec, "save_durability", NULL,
                            convert_save_durability_name(save_opts.durability));
         convert_add_saved_text(rec, output_path, save_opts.durability);
+        if (optimize) {
+            nmo_cli_record_raw_fmt(
+                rec,
+                "Optimized: %zu/%zu mesh(es), verts %" PRIu64 " -> %" PRIu64
+                ", switches %" PRIu64 " -> %" PRIu64
+                ", normals omitted %zu, deduplicated %zu\n",
+                opt_stats.meshes_modified,
+                opt_stats.meshes_visited,
+                opt_stats.vertices_before,
+                opt_stats.vertices_after,
+                opt_stats.material_switches_before,
+                opt_stats.material_switches_after,
+                opt_stats.meshes_normals_omitted,
+                opt_stats.meshes_deduplicated);
+        }
         convert_add_save_phase_stats(rec, &save_phase_stats);
     }
 
