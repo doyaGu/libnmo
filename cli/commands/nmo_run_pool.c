@@ -137,7 +137,7 @@ static bool snapshot(pool_t *pool, yyjson_mut_doc *doc, yyjson_mut_val *out, boo
     run_pool_worker_t *w = pool->worker;
     bool ok;
     if (omit_bodies && w->world.control && w->world.control->bodies) {
-        uint8_t saved_bodies = w->world.control->bodies;
+        uint32_t saved_bodies = w->world.control->bodies;
         w->world.control->bodies = 0;
         ok = w->snapshot(w->context, &w->world, doc, state);
         w->world.control->bodies = saved_bodies;
