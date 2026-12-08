@@ -320,7 +320,10 @@ int nmo_zlib_compress(uint8_t *dst, size_t *dst_len,
     size_t nblocks = 1;
     parallel_block_plan(src_len, &block_size, &nblocks);
 
-    if (eff_level > 0 && nblocks > 1u && block_size <= (size_t)UINT_MAX) {
+    /* Level 9 explicitly asks for maximum compression: avoid per-block
+     * Z_SYNC_FLUSH Huffman resets and emit a single RFC 1950 stream.
+     * Levels 1-8 keep deterministic fixed-block parallel deflate for speed. */
+    if (eff_level > 0 && eff_level < 9 && nblocks > 1u && block_size <= (size_t)UINT_MAX) {
         int par_status = compress_parallel_blocks(
             dst, dst_len, src, src_len, eff_level, block_size, nblocks);
         if (par_status == Z_OK) {

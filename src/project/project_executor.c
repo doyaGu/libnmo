@@ -6,6 +6,7 @@
 #include "document/nmo_document_save.h"
 #include "object/nmo_class_ids.h"
 #include "object/nmo_context.h"
+#include "object/nmo_mesh_optimize.h"
 #include "object/nmo_object_edit.h"
 
 #include <stdlib.h>
@@ -75,6 +76,22 @@ nmo_status_t nmo_project_executor_execute_to_file_in(
     const char *output_path,
     nmo_project_report_t *report)
 {
+    return nmo_project_executor_execute_to_file_ex(
+        ctx, plan, output_path, NULL, NULL, NULL, report);
+}
+
+nmo_status_t nmo_project_executor_execute_to_file_ex(
+    nmo_context_t *ctx,
+    const nmo_project_plan_t *plan,
+    const char *output_path,
+    const nmo_save_options_t *save_options,
+    const nmo_document_optimize_options_t *optimize_options,
+    nmo_document_optimize_stats_t *out_optimize_stats,
+    nmo_project_report_t *report)
+{
+    if (out_optimize_stats != NULL) {
+        memset(out_optimize_stats, 0, sizeof(*out_optimize_stats));
+    }
     if (!ctx || !plan || !output_path || !report) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
                          "context, plan, output_path, and report are required");
@@ -197,6 +214,10 @@ nmo_status_t nmo_project_executor_execute_to_file_in(
     status = nmo_project_author_scripts(document, plan, objects, object_count);
     free(objects);
     objects = NULL;
+    if (status == NMO_OK && optimize_options != NULL) {
+        status = nmo_document_optimize_meshes(
+            document, optimize_options, out_optimize_stats);
+    }
     if (status != NMO_OK) {
         nmo_last_error_saved_t *error = nmo_last_error_save();
         project_report_clear_rolled_back_results(report);
@@ -225,7 +246,7 @@ nmo_status_t nmo_project_executor_execute_to_file_in(
     memcpy(temp_path + output_len, ".tmp", 5u);
 
     (void)nmo_platform_remove(temp_path);
-    status = nmo_document_save_file(document, temp_path, NULL);
+    status = nmo_document_save_file(document, temp_path, save_options);
     if (status == NMO_OK) {
         nmo_document_t *loaded = NULL;
         status = nmo_document_load_file(ctx, temp_path, NULL, &loaded);

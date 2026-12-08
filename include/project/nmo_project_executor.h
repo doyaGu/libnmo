@@ -217,6 +217,10 @@ NMO_API nmo_status_t nmo_project_executor_execute_to_file(
     const char *output_path,
     nmo_project_report_t *report);
 
+typedef struct nmo_save_options nmo_save_options_t;
+typedef struct nmo_document_optimize_options nmo_document_optimize_options_t;
+typedef struct nmo_document_optimize_stats nmo_document_optimize_stats_t;
+
 /* As nmo_project_executor_execute_to_file(), in context `ctx`: its type, block
  * and operation catalogs, as the caller opened it (with its data directory).
  * nmo_project_executor_execute_to_file() makes a context of its own, which
@@ -225,6 +229,17 @@ NMO_API nmo_status_t nmo_project_executor_execute_to_file_in(
     nmo_context_t *ctx,
     const nmo_project_plan_t *plan,
     const char *output_path,
+    nmo_project_report_t *report);
+
+/* Extended variant accepting optional save options (compression level, durability,
+ * NMO_SAVE_CLUSTER_MESHES, etc.) and optional mesh optimization pass options. */
+NMO_API nmo_status_t nmo_project_executor_execute_to_file_ex(
+    nmo_context_t *ctx,
+    const nmo_project_plan_t *plan,
+    const char *output_path,
+    const nmo_save_options_t *save_options,
+    const nmo_document_optimize_options_t *optimize_options,
+    nmo_document_optimize_stats_t *out_optimize_stats,
     nmo_project_report_t *report);
 
 #ifdef __cplusplus

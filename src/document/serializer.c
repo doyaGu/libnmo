@@ -53,6 +53,7 @@
 #include "object/nmo_class_ids.h"
 #include "object/nmo_object_enum_defs.h"
 #include "object/builtin/nmo_behavior_schemas.h"
+#include "object/nmo_mesh_optimize.h"
 #include "extension/nmo_behavior_registry.h"
 #include <stdlib.h>
 #include <string.h>
@@ -734,6 +735,89 @@ static nmo_status_t save_validate_included_files(nmo_serializer_t *ctx) {
     return NMO_OK;
 }
 
+typedef struct save_mesh_cluster_entry {
+    nmo_object_t *obj;
+    uint32_t vertex_count;
+    uint32_t face_count;
+    uint32_t material_group_count;
+    uint64_t content_hash;
+    size_t original_slot;
+} save_mesh_cluster_entry_t;
+
+static int save_mesh_cluster_cmp(const void *a, const void *b)
+{
+    const save_mesh_cluster_entry_t *ea = (const save_mesh_cluster_entry_t *)a;
+    const save_mesh_cluster_entry_t *eb = (const save_mesh_cluster_entry_t *)b;
+    if (ea->vertex_count != eb->vertex_count) {
+        return ea->vertex_count < eb->vertex_count ? -1 : 1;
+    }
+    if (ea->face_count != eb->face_count) {
+        return ea->face_count < eb->face_count ? -1 : 1;
+    }
+    if (ea->material_group_count != eb->material_group_count) {
+        return ea->material_group_count < eb->material_group_count ? -1 : 1;
+    }
+    if (ea->content_hash != eb->content_hash) {
+        return ea->content_hash < eb->content_hash ? -1 : 1;
+    }
+    return ea->original_slot < eb->original_slot ? -1 :
+           (ea->original_slot > eb->original_slot ? 1 : 0);
+}
+
+/* Permute only CKMesh slots so identical (e.g. unshareable Shadow) and
+ * similar-sized meshes sit adjacent inside zlib's 32 KiB sliding window. */
+static nmo_status_t save_cluster_mesh_objects(nmo_serializer_t *ctx)
+{
+    size_t mesh_count = 0u;
+    for (size_t i = 0u; i < ctx->object_count; ++i) {
+        nmo_object_t *obj = ctx->objects[i];
+        if (obj != NULL && obj->class_id == NMO_CID_MESH &&
+            nmo_object_get_state(obj) != NULL) {
+            mesh_count++;
+        }
+    }
+    if (mesh_count <= 1u) {
+        return NMO_OK;
+    }
+
+    nmo_arena_t *arena = save_scratch(ctx);
+    nmo_object_t **ordered = (nmo_object_t **)nmo_arena_alloc(
+        arena, ctx->object_count * sizeof(*ordered), alignof(nmo_object_t *));
+    size_t *slots = (size_t *)nmo_arena_alloc(
+        arena, mesh_count * sizeof(*slots), alignof(size_t));
+    save_mesh_cluster_entry_t *entries = (save_mesh_cluster_entry_t *)nmo_arena_alloc(
+        arena, mesh_count * sizeof(*entries), alignof(save_mesh_cluster_entry_t));
+    if (!ordered || !slots || !entries) {
+        return SAVE_ERR(NMO_ERR_NOMEM, "Mesh cluster layout allocation failed");
+    }
+
+    memcpy(ordered, ctx->objects, ctx->object_count * sizeof(*ordered));
+    size_t k = 0u;
+    for (size_t i = 0u; i < ctx->object_count; ++i) {
+        nmo_object_t *obj = ordered[i];
+        if (obj != NULL && obj->class_id == NMO_CID_MESH) {
+            const nmo_mesh_state_t *ms = (const nmo_mesh_state_t *)nmo_object_get_state(obj);
+            if (ms != NULL) {
+                slots[k] = i;
+                entries[k].obj = obj;
+                entries[k].vertex_count = ms->vertex_count;
+                entries[k].face_count = ms->face_count;
+                entries[k].material_group_count = ms->material_group_count;
+                entries[k].content_hash = nmo_mesh_content_hash(ms);
+                entries[k].original_slot = i;
+                k++;
+            }
+        }
+    }
+
+    qsort(entries, mesh_count, sizeof(*entries), save_mesh_cluster_cmp);
+    for (size_t i = 0u; i < mesh_count; ++i) {
+        ordered[slots[i]] = entries[i].obj;
+    }
+    ctx->objects = ordered;
+    return NMO_OK;
+}
+
 static nmo_status_t save_validate_session(nmo_serializer_t *ctx) {
     nmo_log(ctx->logger, NMO_LOG_INFO, "Step 1.1: Validating document state");
 
@@ -744,7 +828,8 @@ static nmo_status_t save_validate_session(nmo_serializer_t *ctx) {
     if ((ctx->options.flags & (NMO_SAVE_CHANGED_OBJECTS_ONLY | NMO_SAVE_EDIT_DELTA)) != 0u) {
         const bool delta = (ctx->options.flags & NMO_SAVE_EDIT_DELTA) != 0u;
         const uint32_t incompatible =
-            NMO_SAVE_AS_OBJECTS | NMO_SAVE_SEQUENTIAL_IDS | NMO_SAVE_REQUIRE_SCHEMA;
+            NMO_SAVE_AS_OBJECTS | NMO_SAVE_SEQUENTIAL_IDS |
+            NMO_SAVE_REQUIRE_SCHEMA | NMO_SAVE_CLUSTER_MESHES;
         if ((ctx->options.flags & incompatible) != 0u ||
             (!delta && ctx->options.include_ids != NULL) ||
             (delta && (ctx->options.flags & NMO_SAVE_CHANGED_OBJECTS_ONLY) != 0u)) {
@@ -806,6 +891,10 @@ static nmo_status_t save_validate_session(nmo_serializer_t *ctx) {
     if (ctx->object_count == 0) {
         nmo_log(ctx->logger, NMO_LOG_ERROR, "Cannot save empty document");
         return SAVE_ERR(NMO_ERR_INVALID_ARGUMENT, "Empty document");
+    }
+
+    if ((ctx->options.flags & NMO_SAVE_CLUSTER_MESHES) != 0u && ctx->object_count > 1u) {
+        NMO_RETURN_IF_ERROR(save_cluster_mesh_objects(ctx));
     }
 
     if (ctx->type_reg == NULL) {

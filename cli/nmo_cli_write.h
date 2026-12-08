@@ -8,6 +8,7 @@
 #include "document/nmo_document_edit.h"
 #include "document/nmo_document_save.h"
 #include "edit/nmo_edit_plan.h"
+#include "object/nmo_mesh_optimize.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -101,5 +102,23 @@ nmo_status_t nmo_cli_execute_edit_plan(
     bool dry_run,
     nmo_edit_report_t *out_report,
     bool *out_report_ready);
+
+typedef struct nmo_cli_group_list {
+    char *storage;
+    const char **names;
+    size_t count;
+} nmo_cli_group_list_t;
+
+bool nmo_cli_parse_compress_option(const char *str, nmo_save_options_t *opts);
+bool nmo_cli_parse_group_csv(const char *csv, nmo_cli_group_list_t *out);
+void nmo_cli_group_list_free(nmo_cli_group_list_t *list);
+bool nmo_cli_build_optimize_options(
+    const char *keep_unique_csv,
+    const char *collider_csv,
+    bool has_normal_tol,
+    float normal_tol,
+    nmo_cli_group_list_t *keep_unique_buf,
+    nmo_cli_group_list_t *collider_buf,
+    nmo_document_optimize_options_t *out_opts);
 
 #endif /* NMO_CLI_WRITE_H */

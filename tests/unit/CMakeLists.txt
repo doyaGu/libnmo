@@ -317,6 +317,7 @@ nmo_add_unit_suite(test_suite_document
         test_scene_edit
         test_entity_edit
         test_asset_edit_obj_mesh
+        test_mesh_optimize
         test_asset_edit_texture
         test_animation_edit
         test_sound_edit

@@ -15,6 +15,7 @@
 #include "document/nmo_document_save.h"
 #include "document/nmo_document_file_state.h"
 #include "object/nmo_context.h"
+#include "object/nmo_mesh_optimize.h"
 #include "core/nmo_arena.h"
 #include "core/nmo_parse.h"
 #include "object/nmo_object_repository.h"
@@ -46,16 +47,7 @@ static bool convert_strip_predicate(const nmo_object_t *obj, void *user)
 
 static bool convert_parse_compress(const char *str, nmo_save_options_t *opts)
 {
-    int32_t val = 0;
-    if (nmo_parse_i32_range(str, 0, 9, &val) != NMO_OK) {
-        fprintf(stderr, "Error: Invalid compression level '%s' (must be 0-9)\n", str);
-        return false;
-    }
-    if (opts) {
-        opts->compression_level = (int)val;
-        opts->flags |= NMO_SAVE_COMPRESSED;
-    }
-    return true;
+    return nmo_cli_parse_compress_option(str, opts);
 }
 
 static int convert_save_doc(nmo_document_t *doc, const char *output_path,
@@ -144,14 +136,21 @@ int nmo_cmd_convert_copy(int argc, char **argv, const nmo_cli_global_opts_t *glo
 {
     static const nmo_opt_def_t opts[] = {
         NMO_OPT_DEF_OUTPUT,
-        {"--compress",        NULL, NMO_OPT_STRING, "Compression level (0-9)"},
-        {"--sequential-ids",  NULL, NMO_OPT_FLAG,   "Renumber object IDs sequentially"},
-        {"--no-managers",     NULL, NMO_OPT_FLAG,   "Strip manager data"},
-        {"--strip-resources", NULL, NMO_OPT_FLAG,   "Strip embedded resources"},
-        {"--validate",        NULL, NMO_OPT_FLAG,   "Validate after copy"},
+        {"--compress",           NULL, NMO_OPT_STRING, "Compression level (0-9)"},
+        {"--sequential-ids",     NULL, NMO_OPT_FLAG,   "Renumber object IDs sequentially"},
+        {"--no-managers",        NULL, NMO_OPT_FLAG,   "Strip manager data"},
+        {"--strip-resources",    NULL, NMO_OPT_FLAG,   "Strip embedded resources"},
+        {"--validate",           NULL, NMO_OPT_FLAG,   "Validate after copy"},
+        {"--optimize",           NULL, NMO_OPT_FLAG,   "Optimize meshes, deduplicate identical meshes, and cluster for zlib"},
+        {"--keep-unique-groups", NULL, NMO_OPT_STRING, "Comma-separated CKGroup names whose members keep dedicated meshes"},
+        {"--collider-groups",    NULL, NMO_OPT_STRING, "Comma-separated CKGroup names whose exclusive meshes optimize as colliders"},
+        {"--normal-tol",         NULL, NMO_OPT_FLOAT,  "Max component diff when omitting derivable normals (default: 5e-4)"},
         NMO_OPT_DEF_FAST_SAVE,
     };
-    enum { OPT_OUTPUT, OPT_COMPRESS, OPT_SEQIDS, OPT_NOMGR, OPT_STRIPRES, OPT_VALIDATE, OPT_FAST_SAVE, OPT_COUNT };
+    enum {
+        OPT_OUTPUT, OPT_COMPRESS, OPT_SEQIDS, OPT_NOMGR, OPT_STRIPRES, OPT_VALIDATE,
+        OPT_OPTIMIZE, OPT_KEEP_UNIQUE, OPT_COLLIDER, OPT_NORMAL_TOL, OPT_FAST_SAVE, OPT_COUNT
+    };
     nmo_opt_val_t vals[OPT_COUNT];
     const char *pos[8];
     nmo_opt_result_t r = NMO_OPT_RESULT(vals, pos);
@@ -160,21 +159,51 @@ int nmo_cmd_convert_copy(int argc, char **argv, const nmo_cli_global_opts_t *glo
     int rc = nmo_cmd_ctx_parse(&c, argc, argv, opts, OPT_COUNT, &r);
     if (rc) return rc;
 
-    const char *output_path   = nmo_opt_str(&vals[OPT_OUTPUT]);
-    const char *compress_str  = nmo_opt_str(&vals[OPT_COMPRESS]);
-    bool sequential_ids       = nmo_opt_flag(&vals[OPT_SEQIDS]);
-    bool no_managers          = nmo_opt_flag(&vals[OPT_NOMGR]);
-    bool strip_resources      = nmo_opt_flag(&vals[OPT_STRIPRES]);
-    bool validate             = nmo_opt_flag(&vals[OPT_VALIDATE]);
-    bool fast_save            = nmo_opt_flag(&vals[OPT_FAST_SAVE]);
+    const char *output_path      = nmo_opt_str(&vals[OPT_OUTPUT]);
+    const char *compress_str     = nmo_opt_str(&vals[OPT_COMPRESS]);
+    bool sequential_ids          = nmo_opt_flag(&vals[OPT_SEQIDS]);
+    bool no_managers             = nmo_opt_flag(&vals[OPT_NOMGR]);
+    bool strip_resources         = nmo_opt_flag(&vals[OPT_STRIPRES]);
+    bool validate                = nmo_opt_flag(&vals[OPT_VALIDATE]);
+    bool optimize                = nmo_opt_flag(&vals[OPT_OPTIMIZE]);
+    const char *keep_unique_csv  = nmo_opt_str(&vals[OPT_KEEP_UNIQUE]);
+    const char *collider_csv     = nmo_opt_str(&vals[OPT_COLLIDER]);
+    bool has_normal_tol          = vals[OPT_NORMAL_TOL].present;
+    float normal_tol             = nmo_opt_float_or(&vals[OPT_NORMAL_TOL], NMO_MESH_OPTIMIZE_DEFAULT_NORMAL_TOLERANCE);
+    bool fast_save               = nmo_opt_flag(&vals[OPT_FAST_SAVE]);
 
     if (!output_path) {
         nmo_cli_print_missing_output(c.global, "Output file not specified (use -o or --output)");
         return NMO_CLI_EXIT_ARG_ERROR;
     }
 
+    nmo_cli_group_list_t keep_unique_buf = {0};
+    nmo_cli_group_list_t collider_buf = {0};
+    nmo_document_optimize_options_t opt_opts;
+    if (optimize && !nmo_cli_build_optimize_options(
+            keep_unique_csv, collider_csv, has_normal_tol, normal_tol,
+            &keep_unique_buf, &collider_buf, &opt_opts)) {
+        return NMO_CLI_EXIT_ARG_ERROR;
+    }
+
     rc = nmo_cmd_ctx_open(&c);
-    if (rc) return nmo_cmd_ctx_done(&c, rc);
+    if (rc) {
+        nmo_cli_group_list_free(&keep_unique_buf);
+        nmo_cli_group_list_free(&collider_buf);
+        return nmo_cmd_ctx_done(&c, rc);
+    }
+
+    nmo_document_optimize_stats_t opt_stats;
+    memset(&opt_stats, 0, sizeof(opt_stats));
+    if (optimize) {
+        nmo_status_t ost = nmo_document_optimize_meshes(c.document, &opt_opts, &opt_stats);
+        nmo_cli_group_list_free(&keep_unique_buf);
+        nmo_cli_group_list_free(&collider_buf);
+        if (ost != NMO_OK) {
+            fprintf(stderr, "Error: Mesh optimization failed: %s\n", nmo_error_string(ost));
+            return nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR);
+        }
+    }
 
     /* Build save options */
     nmo_save_options_t save_opts = nmo_tool_owner_save_options_default();
@@ -194,6 +223,9 @@ int nmo_cmd_convert_copy(int argc, char **argv, const nmo_cli_global_opts_t *glo
     if (validate) {
         save_opts.flags |= NMO_SAVE_VALIDATE_BEFORE;
     }
+    if (optimize) {
+        save_opts.flags |= NMO_SAVE_CLUSTER_MESHES;
+    }
 
     /* Save file */
     int result = convert_save_doc(c.document, output_path, fast_save,
@@ -209,6 +241,22 @@ int nmo_cmd_convert_copy(int argc, char **argv, const nmo_cli_global_opts_t *glo
         nmo_cli_record_str(rec, "output_file", NULL, output_path);
         nmo_cli_record_uint(rec, "flags", NULL, save_opts.flags);
         nmo_cli_record_int(rec, "compression_level", NULL, save_opts.compression_level);
+        nmo_cli_record_bool(rec, "optimized", NULL, optimize);
+        if (optimize) {
+            nmo_cli_record_t *os = nmo_cli_record_object(rec, "optimize_stats");
+            if (os) {
+                nmo_cli_record_uint(os, "meshes_visited", NULL, (uint64_t)opt_stats.meshes_visited);
+                nmo_cli_record_uint(os, "meshes_modified", NULL, (uint64_t)opt_stats.meshes_modified);
+                nmo_cli_record_uint(os, "meshes_normals_omitted", NULL, (uint64_t)opt_stats.meshes_normals_omitted);
+                nmo_cli_record_uint(os, "meshes_deduplicated", NULL, (uint64_t)opt_stats.meshes_deduplicated);
+                nmo_cli_record_uint(os, "vertices_before", NULL, opt_stats.vertices_before);
+                nmo_cli_record_uint(os, "vertices_after", NULL, opt_stats.vertices_after);
+                nmo_cli_record_uint(os, "material_groups_before", NULL, opt_stats.material_groups_before);
+                nmo_cli_record_uint(os, "material_groups_after", NULL, opt_stats.material_groups_after);
+                nmo_cli_record_uint(os, "material_switches_before", NULL, opt_stats.material_switches_before);
+                nmo_cli_record_uint(os, "material_switches_after", NULL, opt_stats.material_switches_after);
+            }
+        }
         nmo_cli_record_str(rec, "save_durability", NULL,
                            convert_save_durability_name(save_opts.durability));
         convert_add_saved_text(rec, output_path, save_opts.durability);

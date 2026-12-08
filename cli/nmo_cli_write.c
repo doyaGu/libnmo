@@ -3,8 +3,13 @@
 #include "nmo_cmd_ctx.h"
 
 #include "core/nmo_error.h"
+#include "core/nmo_parse.h"
+#include "document/nmo_save_options.h"
 
+#include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 int nmo_cli_write_init_ctx(
     nmo_cmd_ctx_t *ctx,
@@ -236,4 +241,132 @@ nmo_status_t nmo_cli_execute_edit_plan(
     nmo_edit_executor_options_t options = nmo_edit_executor_options_default();
     options.dry_run = dry_run;
     return nmo_edit_executor_execute(document, plan, &options, out_report);
+}
+
+bool nmo_cli_parse_compress_option(const char *str, nmo_save_options_t *opts)
+{
+    int32_t val = 0;
+    if (str == NULL || nmo_parse_i32_range(str, 0, 9, &val) != NMO_OK) {
+        fprintf(stderr, "Error: Invalid compression level '%s' (must be 0-9)\n",
+                str ? str : "");
+        return false;
+    }
+    if (opts != NULL) {
+        opts->compression_level = (int)val;
+        if (val == 0) {
+            opts->flags &= ~(uint32_t)NMO_SAVE_COMPRESSED;
+            opts->compress_header = false;
+            opts->compress_data = false;
+        } else {
+            opts->flags |= NMO_SAVE_COMPRESSED;
+            opts->compress_header = true;
+            opts->compress_data = true;
+        }
+    }
+    return true;
+}
+
+void nmo_cli_group_list_free(nmo_cli_group_list_t *list)
+{
+    if (list == NULL) {
+        return;
+    }
+    free(list->names);
+    free(list->storage);
+    list->names = NULL;
+    list->storage = NULL;
+    list->count = 0u;
+}
+
+bool nmo_cli_parse_group_csv(const char *csv, nmo_cli_group_list_t *out)
+{
+    if (out == NULL) {
+        return false;
+    }
+    memset(out, 0, sizeof(*out));
+    if (csv == NULL || csv[0] == '\0') {
+        return true;
+    }
+    size_t len = strlen(csv);
+    char *copy = (char *)malloc(len + 1u);
+    if (!copy) {
+        fprintf(stderr, "Error: Out of memory parsing group list\n");
+        return false;
+    }
+    memcpy(copy, csv, len + 1u);
+
+    size_t max_items = 1u;
+    for (size_t i = 0u; i < len; ++i) {
+        if (copy[i] == ',') {
+            max_items++;
+        }
+    }
+    const char **names = (const char **)malloc(max_items * sizeof(*names));
+    if (!names) {
+        free(copy);
+        fprintf(stderr, "Error: Out of memory parsing group list\n");
+        return false;
+    }
+
+    size_t count = 0u;
+    char *p = copy;
+    while (*p != '\0') {
+        char *comma = strchr(p, ',');
+        if (comma != NULL) {
+            *comma = '\0';
+        }
+        while (*p == ' ' || *p == '\t') p++;
+        size_t slen = strlen(p);
+        while (slen > 0u && (p[slen - 1u] == ' ' || p[slen - 1u] == '\t')) {
+            p[--slen] = '\0';
+        }
+        if (slen > 0u) {
+            names[count++] = p;
+        }
+        if (comma == NULL) {
+            break;
+        }
+        p = comma + 1;
+    }
+    out->storage = copy;
+    out->names = names;
+    out->count = count;
+    return true;
+}
+
+bool nmo_cli_build_optimize_options(
+    const char *keep_unique_csv,
+    const char *collider_csv,
+    bool has_normal_tol,
+    float normal_tol,
+    nmo_cli_group_list_t *keep_unique_buf,
+    nmo_cli_group_list_t *collider_buf,
+    nmo_document_optimize_options_t *out_opts)
+{
+    if (!keep_unique_buf || !collider_buf || !out_opts) {
+        return false;
+    }
+    memset(keep_unique_buf, 0, sizeof(*keep_unique_buf));
+    memset(collider_buf, 0, sizeof(*collider_buf));
+    *out_opts = nmo_document_optimize_options_default();
+
+    if (has_normal_tol) {
+        if (!isfinite(normal_tol) || normal_tol < 0.0f) {
+            fprintf(stderr, "Error: Invalid --normal-tol (must be finite and >= 0)\n");
+            return false;
+        }
+        out_opts->mesh.normal_tolerance = normal_tol;
+    }
+    if (!nmo_cli_parse_group_csv(keep_unique_csv, keep_unique_buf)) {
+        return false;
+    }
+    if (!nmo_cli_parse_group_csv(collider_csv, collider_buf)) {
+        nmo_cli_group_list_free(keep_unique_buf);
+        return false;
+    }
+    out_opts->keep_unique_groups = keep_unique_buf->names;
+    out_opts->keep_unique_group_count = keep_unique_buf->count;
+    out_opts->collider_groups = collider_buf->names;
+    out_opts->collider_group_count = collider_buf->count;
+    return true;
 }

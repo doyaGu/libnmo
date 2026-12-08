@@ -464,6 +464,7 @@ set(NMO_RUNTIME_SOURCES
     src/document/document_edit.c
     src/document/document_edit_animation.c
     src/document/document_edit_asset.c
+    src/document/document_mesh_optimize.c
     src/document/document_edit_behavior.c
     src/document/document_edit_common.c
     src/document/document_edit_entity.c

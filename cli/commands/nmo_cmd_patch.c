@@ -24,7 +24,9 @@
 #include "project/nmo_asset_plan.h"
 #include "project/nmo_project_executor.h"
 #include "project/nmo_project_manifest_json.h"
+#include "document/nmo_save_options.h"
 #include "object/nmo_context.h"
+#include "object/nmo_mesh_optimize.h"
 #include "yyjson.h"
 
 #include <stdbool.h>
@@ -45,6 +47,13 @@ typedef struct patch_apply_args {
     const char *patch_path;
     const char *project_path;
     const char *output_path;
+    const char *compress_str;
+    bool fast_save;
+    bool optimize;
+    const char *keep_unique_groups;
+    const char *collider_groups;
+    bool has_normal_tol;
+    float normal_tol;
 } patch_apply_args_t;
 
 static void patch_add_normalized_manifest_json(yyjson_mut_doc *doc,
@@ -1322,17 +1331,60 @@ static int patch_apply_project_manifest(
         goto cleanup;
     }
 
+    nmo_save_options_t save_opts = nmo_save_options_default();
+    save_opts.compress_header = false;
+    save_opts.compress_data = false;
+    bool use_save_opts = false;
+    if (args->fast_save) {
+        save_opts.durability = NMO_SAVE_DURABILITY_FAST;
+        use_save_opts = true;
+    }
+    if (args->compress_str != NULL) {
+        if (!nmo_cli_parse_compress_option(args->compress_str, &save_opts)) {
+            rc = NMO_CLI_EXIT_ARG_ERROR;
+            goto cleanup;
+        }
+        use_save_opts = true;
+    }
+
+    nmo_cli_group_list_t keep_unique_buf = {0};
+    nmo_cli_group_list_t collider_buf = {0};
+    nmo_document_optimize_options_t opt_opts;
+    nmo_document_optimize_stats_t opt_stats;
+    memset(&opt_stats, 0, sizeof(opt_stats));
+    if (args->optimize) {
+        if (!nmo_cli_build_optimize_options(
+                args->keep_unique_groups, args->collider_groups,
+                args->has_normal_tol, args->normal_tol,
+                &keep_unique_buf, &collider_buf, &opt_opts)) {
+            rc = NMO_CLI_EXIT_ARG_ERROR;
+            goto cleanup;
+        }
+        save_opts.flags |= NMO_SAVE_CLUSTER_MESHES;
+        use_save_opts = true;
+    }
+
     /* the catalogs found as every command finds them, not only through $NMO_DATA_DIR */
     nmo_context_t *project_ctx = NULL;
     if (!args->dry_run && !nmo_tool_open_context(&project_ctx, NULL)) {
+        nmo_cli_group_list_free(&keep_unique_buf);
+        nmo_cli_group_list_free(&collider_buf);
         fprintf(stderr, "Error: Failed to create libnmo context\n");
         rc = NMO_CLI_EXIT_INTERNAL_ERROR;
         goto cleanup;
     }
     st = args->dry_run
         ? nmo_project_executor_execute_dry_run(manifest.plan, &report)
-        : nmo_project_executor_execute_to_file_in(
-              project_ctx, manifest.plan, output_path, &report);
+        : nmo_project_executor_execute_to_file_ex(
+              project_ctx,
+              manifest.plan,
+              output_path,
+              use_save_opts ? &save_opts : NULL,
+              args->optimize ? &opt_opts : NULL,
+              args->optimize ? &opt_stats : NULL,
+              &report);
+    nmo_cli_group_list_free(&keep_unique_buf);
+    nmo_cli_group_list_free(&collider_buf);
     if (project_ctx != NULL) {
         nmo_context_release(project_ctx);
     }
@@ -1384,10 +1436,19 @@ static int patch_parse_apply_args(int argc,
                                   patch_apply_args_t *out_args) {
     static const nmo_opt_def_t opts[] = {
         NMO_OPT_DEF_DRY_RUN,
-        {"--project", NULL, NMO_OPT_STRING, "Project manifest to generate"},
-        {"--output", "-o", NMO_OPT_STRING, "Output file for project generation"},
+        {"--project",            NULL, NMO_OPT_STRING, "Project manifest to generate"},
+        {"--output",             "-o", NMO_OPT_STRING, "Output file for project generation"},
+        {"--compress",           NULL, NMO_OPT_STRING, "Compression level for project output (0-9)"},
+        {"--optimize",           NULL, NMO_OPT_FLAG,   "Optimize meshes, deduplicate identical meshes, and cluster for zlib"},
+        {"--keep-unique-groups", NULL, NMO_OPT_STRING, "Comma-separated CKGroup names whose members keep dedicated meshes"},
+        {"--collider-groups",    NULL, NMO_OPT_STRING, "Comma-separated CKGroup names whose exclusive meshes optimize as colliders"},
+        {"--normal-tol",         NULL, NMO_OPT_FLOAT,  "Max component diff when omitting derivable normals (default: 5e-4)"},
+        NMO_OPT_DEF_FAST_SAVE,
     };
-    enum { OPT_DRY_RUN, OPT_PROJECT, OPT_OUTPUT, OPT_COUNT };
+    enum {
+        OPT_DRY_RUN, OPT_PROJECT, OPT_OUTPUT, OPT_COMPRESS,
+        OPT_OPTIMIZE, OPT_KEEP_UNIQUE, OPT_COLLIDER, OPT_NORMAL_TOL, OPT_FAST_SAVE, OPT_COUNT
+    };
 
     nmo_opt_val_t vals[OPT_COUNT];
     const char *pos[4];
@@ -1396,10 +1457,14 @@ static int patch_parse_apply_args(int argc,
             NMO_CLI_EXIT_SUCCESS ||
         ((vals[OPT_PROJECT].present && r.pos_count != 0) ||
          (!vals[OPT_PROJECT].present && r.pos_count != 1)) ||
-        (vals[OPT_OUTPUT].present && !vals[OPT_PROJECT].present)) {
+        (!vals[OPT_PROJECT].present &&
+         (vals[OPT_OUTPUT].present || vals[OPT_COMPRESS].present ||
+          vals[OPT_OPTIMIZE].present || vals[OPT_KEEP_UNIQUE].present ||
+          vals[OPT_COLLIDER].present || vals[OPT_NORMAL_TOL].present ||
+          vals[OPT_FAST_SAVE].present))) {
         fprintf(stderr,
                 "Usage: nmo patch apply <patch.json> [--dry-run]\n"
-                "       nmo patch apply --project <manifest.json> -o <output.cmo> [--dry-run]\n");
+                "       nmo patch apply --project <manifest.json> -o <output.cmo> [--dry-run] [--compress 0-9] [--optimize] [--fast-save]\n");
         return NMO_CLI_EXIT_ARG_ERROR;
     }
 
@@ -1408,6 +1473,13 @@ static int patch_parse_apply_args(int argc,
     out_args->patch_path = r.pos_count == 1 ? r.pos_args[0] : NULL;
     out_args->project_path = nmo_opt_str(&vals[OPT_PROJECT]);
     out_args->output_path = nmo_opt_str(&vals[OPT_OUTPUT]);
+    out_args->compress_str = nmo_opt_str(&vals[OPT_COMPRESS]);
+    out_args->fast_save = nmo_opt_flag(&vals[OPT_FAST_SAVE]);
+    out_args->optimize = nmo_opt_flag(&vals[OPT_OPTIMIZE]);
+    out_args->keep_unique_groups = nmo_opt_str(&vals[OPT_KEEP_UNIQUE]);
+    out_args->collider_groups = nmo_opt_str(&vals[OPT_COLLIDER]);
+    out_args->has_normal_tol = vals[OPT_NORMAL_TOL].present;
+    out_args->normal_tol = nmo_opt_float_or(&vals[OPT_NORMAL_TOL], NMO_MESH_OPTIMIZE_DEFAULT_NORMAL_TOLERANCE);
     return NMO_CLI_EXIT_SUCCESS;
 }
 
