@@ -1237,6 +1237,45 @@ static nmo_object_t *find_doc_object(nmo_document_t *doc, const char *name, nmo_
     return NULL;
 }
 
+TEST(cli_behavior_run, optimized_copy_preserves_script_material_slots)
+{
+    const char *output = NMO_TEST_SCRATCH_FILE("cli_optimized_material_slots.nmo");
+    char args[2048];
+    snprintf(args, sizeof(args), "convert copy --optimize --compress 9 -o \"%s\" \"%s\"",
+             output, NMO_MATERIAL_SLOT_FIXTURE);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, run_cli(args).exit_code);
+
+    engine_fixture_t f = {0};
+    f.ctx = nmo_context_create(&(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
+    ASSERT_NOT_NULL(f.ctx);
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(f.ctx, output, NULL, &f.document));
+    ASSERT_EQ(NMO_OK, nmo_engine_create(f.document, NULL, &f.engine));
+    ASSERT_EQ(NMO_OK, nmo_bb_virtools_register(f.engine));
+
+    /* The only face uses B. The graph reads both A and B through GetMaterial. */
+    nmo_object_t *mesh = find_doc_object(f.document, "ProbeMesh", NMO_CID_MESH);
+    nmo_object_t *input = find_doc_object(f.document, "MeshInput", NMO_CID_PARAMETERLOCAL);
+    ASSERT_NOT_NULL(mesh);
+    ASSERT_NOT_NULL(input);
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, input->id, &mesh->id, sizeof(mesh->id)));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+
+    const char *const reads[] = {"Read0", "Read1"};
+    const char *const materials[] = {"A", "B"};
+    for (size_t i = 0; i < 2; ++i) {
+        nmo_object_t *read = find_doc_object(f.document, reads[i], NMO_CID_PARAMETEROUT);
+        nmo_object_t *expected = find_doc_object(f.document, materials[i], NMO_CID_MATERIAL);
+        ASSERT_NOT_NULL(read);
+        ASSERT_NOT_NULL(expected);
+        nmo_object_id_t actual = 0;
+        read_value(&f, read->id, &actual, sizeof(actual));
+        ASSERT_EQ(expected->id, actual);
+    }
+    fixture_end(&f);
+    remove(output);
+}
+
 TEST(cli_behavior_run, save_exports_post_run_state_subset_deps_and_validates_flags)
 {
     const char *input = NMO_TEST_SCRATCH_FILE("cli_behavior_run_save_in.cmo");
@@ -1398,5 +1437,6 @@ REGISTER_TEST(cli_behavior_run, observe_array_reports_final_cells);
 REGISTER_TEST(cli_behavior_run, lua_script_watches_the_run_and_fails_it);
 REGISTER_TEST(cli_behavior_run, record_uses_match_the_script_model);
 REGISTER_TEST(cli_behavior_run, record_uses_names_activated_scripts);
+REGISTER_TEST(cli_behavior_run, optimized_copy_preserves_script_material_slots);
 REGISTER_TEST(cli_behavior_run, save_exports_post_run_state_subset_deps_and_validates_flags);
 TEST_MAIN_END()
