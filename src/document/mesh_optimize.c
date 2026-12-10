@@ -35,6 +35,11 @@ static inline float opt_canon_f32(float v)
     return (v == 0.0f) ? 0.0f : v;
 }
 
+static inline nmo_vector_t opt_canon_vec3(nmo_vector_t v)
+{
+    return (nmo_vector_t){opt_canon_f32(v.x), opt_canon_f32(v.y), opt_canon_f32(v.z)};
+}
+
 static inline uint32_t opt_f32_bits(float v)
 {
     float c = opt_canon_f32(v);
@@ -456,7 +461,7 @@ static nmo_status_t opt_gather_vertices(
 static nmo_status_t opt_work_init(
     nmo_arena_t *scratch,
     const nmo_mesh_state_t *state,
-    bool collider,
+    const nmo_mesh_optimize_options_t *opts,
     bool can_remap_verts,
     bool mat_indices_valid,
     bool has_weights,
@@ -468,6 +473,8 @@ static nmo_status_t opt_work_init(
     const uint32_t lc = state->line_count;
     const uint32_t mgc = state->material_group_count;
 
+    const bool collider = opts->collider_only;
+    const bool exact_normals = opts->normal_tolerance == 0.0f;
     w->vc = vc;
     w->fc = fc;
     w->lc = lc;
@@ -477,7 +484,7 @@ static nmo_status_t opt_work_init(
     w->is_prelit = (state->flags & VXMESH_PRELITMODE) != 0u;
     w->was_derived = nmo_mesh_normals_are_derived(state);
     w->collider = collider;
-    w->zero_normals_stored = collider ? false : state->zero_normals_stored;
+    w->zero_normals_stored = state->zero_normals_stored && (!collider || exact_normals);
     w->clear_weights = collider && state->vertex_weights != NULL;
     w->weights_had_explicit_count = state->vertex_weight_count > 0u;
 
@@ -519,18 +526,16 @@ static nmo_status_t opt_work_init(
     }
 
     for (uint32_t i = 0u; i < vc; ++i) {
-        w->verts[i].position.x = opt_canon_f32(state->vertices[i].position.x);
-        w->verts[i].position.y = opt_canon_f32(state->vertices[i].position.y);
-        w->verts[i].position.z = opt_canon_f32(state->vertices[i].position.z);
+        /* Positions feed both vertex and face normal reconstruction, including signed zeros. */
+        const nmo_vertex_t *src = &state->vertices[i];
+        w->verts[i].position = exact_normals ? src->position : opt_canon_vec3(src->position);
+        w->verts[i].normal = exact_normals ? src->normal : opt_canon_vec3(src->normal);
         if (collider) {
-            w->verts[i].normal = (nmo_vector_t){0.0f, 0.0f, 0.0f};
+            if (!exact_normals) w->verts[i].normal = (nmo_vector_t){0};
             w->verts[i].uv = (nmo_vector2_t){0.0f, 0.0f};
             w->colors[i] = DEFAULT_VERTEX_COLOR;
             w->specs[i] = DEFAULT_VERTEX_SPECULAR;
         } else {
-            w->verts[i].normal.x = opt_canon_f32(state->vertices[i].normal.x);
-            w->verts[i].normal.y = opt_canon_f32(state->vertices[i].normal.y);
-            w->verts[i].normal.z = opt_canon_f32(state->vertices[i].normal.z);
             w->verts[i].uv.x = opt_canon_f32(state->vertices[i].uv.x);
             w->verts[i].uv.y = opt_canon_f32(state->vertices[i].uv.y);
             w->colors[i] = state->vertex_colors ? state->vertex_colors[i] : DEFAULT_VERTEX_COLOR;
@@ -1194,7 +1199,8 @@ static nmo_status_t opt_try_omit_normals(
     bool *out_omitted)
 {
     *out_omitted = false;
-    if (w->collider) {
+    const bool exact = tol == 0.0f;
+    if (w->collider && !exact) {
         *out_omitted = !w->was_derived;
         return NMO_OK;
     }
@@ -1204,7 +1210,7 @@ static nmo_status_t opt_try_omit_normals(
         opt_normals_all_zero(w->verts, w->vc)) {
         return NMO_OK;
     }
-    if (w->is_prelit) {
+    if (w->is_prelit && !exact) {
         for (uint32_t i = 0u; i < w->vc; ++i) {
             w->verts[i].normal = (nmo_vector_t){0.0f, 0.0f, 0.0f};
         }
@@ -1227,10 +1233,12 @@ static nmo_status_t opt_try_omit_normals(
     for (uint32_t i = 0u; i < w->vc; ++i) {
         const nmo_vector_t *n = &w->verts[i].normal;
         const nmo_vector_t *r = &rebuilt[i];
-        if (!isfinite(n->x) || !isfinite(n->y) || !isfinite(n->z) ||
-            fabsf(n->x - r->x) > tol ||
-            fabsf(n->y - r->y) > tol ||
-            fabsf(n->z - r->z) > tol) {
+        if (exact) {
+            if (!opt_vec3_bits_equal(n, r)) return NMO_OK;
+        } else if (!isfinite(n->x) || !isfinite(n->y) || !isfinite(n->z) ||
+                   fabsf(n->x - r->x) > tol ||
+                   fabsf(n->y - r->y) > tol ||
+                   fabsf(n->z - r->z) > tol) {
             return NMO_OK;
         }
     }
@@ -1421,7 +1429,7 @@ nmo_status_t nmo_mesh_optimize(
 
     opt_work_mesh_t w;
     nmo_status_t status = opt_work_init(
-        scratch, state, opts.collider_only, can_remap_verts, mat_indices_valid, has_weights, &w);
+        scratch, state, &opts, can_remap_verts, mat_indices_valid, has_weights, &w);
 
     if (status == NMO_OK && opts.deduplicate_vertices && w.can_remap_verts) {
         status = opt_dedup_vertices(scratch, state, &w);

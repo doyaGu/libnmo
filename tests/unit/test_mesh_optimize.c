@@ -205,6 +205,12 @@ TEST(mesh_optimize, preserves_explicit_zero_normals_and_custom_normals) {
     ASSERT_TRUE(mesh.zero_normals_stored);
     ASSERT_FALSE(s_vis.normals_omitted);
 
+    nmo_mesh_state_t collider = mesh;
+    nmo_mesh_optimize_options_t exact = {.collider_only = true, .omit_derivable_normals = true};
+    ASSERT_EQ(NMO_OK, nmo_mesh_optimize(&collider, arena, &exact, &s_vis));
+    ASSERT_TRUE(collider.zero_normals_stored);
+    ASSERT_FALSE(s_vis.normals_omitted);
+
     /* Custom tilted normal exceeds tolerance -> preserved. */
     mesh.zero_normals_stored = false;
     verts[0].normal = (nmo_vector_t){0.0f, 0.6f, 0.8f};
@@ -702,7 +708,7 @@ TEST(mesh_optimize, collider_weld_respects_vertex_deduplication_option) {
     ASSERT_NOT_NULL(arena);
     /* Vertex 0 is unused; vertices 1 and 4 coincide but have separate indices. */
     nmo_vertex_t verts[5] = {
-        {.position = {9, 0, 0}}, {.uv = {1, 1}}, {.position = {1, 0, 0}},
+        {.position = {9, -0.0f, 0}}, {.uv = {1, 1}, .normal = {-0.0f, 1, 0}}, {.position = {1, 0, 0}},
         {.position = {0, 1, 0}}, {.position = {0, 0, 0}},
     };
     uint16_t corners[] = {1, 2, 3, 4, 3, 2};
@@ -716,6 +722,8 @@ TEST(mesh_optimize, collider_weld_respects_vertex_deduplication_option) {
     ASSERT_EQ(5u, mesh.vertex_count);
     ASSERT_MEM_EQ(corners, mesh.face_vertex_indices, sizeof(corners));
     ASSERT_FLOAT_EQ(0.0f, mesh.vertices[1].uv.x, 0.0f);
+    ASSERT_EQ(0x80000000u, fbits(mesh.vertices[0].position.y));
+    ASSERT_MEM_EQ(&verts[1].normal, &mesh.vertices[1].normal, sizeof(verts[1].normal));
 
     opts.deduplicate_vertices = true;
     ASSERT_EQ(NMO_OK, nmo_mesh_optimize(&mesh, arena, &opts, NULL));

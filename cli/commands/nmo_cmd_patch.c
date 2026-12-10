@@ -1494,7 +1494,7 @@ static int patch_parse_apply_args(int argc,
         {"--optimize",           NULL, NMO_OPT_FLAG,   "Optimize mesh storage and cluster for zlib while preserving indices and mesh references"},
         {"--keep-unique-groups", NULL, NMO_OPT_STRING, "Comma-separated CKGroup names whose meshes are exempt from collider simplification"},
         {"--collider-groups",    NULL, NMO_OPT_STRING, "Comma-separated CKGroup names whose exclusive meshes optimize as colliders"},
-        {"--normal-tol",         NULL, NMO_OPT_FLOAT,  "Max component diff when omitting derivable normals (default: 5e-4)"},
+        {"--normal-tol",         NULL, NMO_OPT_FLOAT,  "Accepted for compatibility (finite, >= 0). Omitted normals must match bit for bit"},
         NMO_OPT_DEF_FAST_SAVE,
     };
     enum {

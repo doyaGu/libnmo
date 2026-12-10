@@ -352,16 +352,13 @@ bool nmo_cli_build_optimize_options(
     *out_opts = (nmo_document_optimize_options_t){
         .mesh = {
             .omit_derivable_normals = true,
-            .normal_tolerance = NMO_MESH_OPTIMIZE_DEFAULT_NORMAL_TOLERANCE,
+            .normal_tolerance = 0.0f, /* Only omit bitwise-identical normals. */
         },
     };
 
-    if (has_normal_tol) {
-        if (!isfinite(normal_tol) || normal_tol < 0.0f) {
-            fprintf(stderr, "Error: Invalid --normal-tol (must be finite and >= 0)\n");
-            return false;
-        }
-        out_opts->mesh.normal_tolerance = normal_tol;
+    if (has_normal_tol && (!isfinite(normal_tol) || normal_tol < 0.0f)) {
+        fprintf(stderr, "Error: Invalid --normal-tol (must be finite and >= 0)\n");
+        return false;
     }
     if (!nmo_cli_parse_group_csv(keep_unique_csv, keep_unique_buf)) {
         return false;

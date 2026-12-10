@@ -1,5 +1,6 @@
 #include "../unit/engine_fixture.h"
 #include "document/nmo_document_load.h"
+#include "object/builtin/nmo_mesh_schemas.h"
 
 typedef struct mesh_reads {
     uint32_t vertex_count;
@@ -17,11 +18,10 @@ static void read_output(engine_fixture_t *f, const char *name, void *value, size
     read_value(f, param->id, value, size);
 }
 
-static void run_copy(const char *graph, bool optimize, const char *first_material, mesh_reads_t *reads)
+static void start_copy(engine_fixture_t *f, const char *graph, const char *options, char path[1024])
 {
-    char path[1024];
-    snprintf(path, sizeof(path), "%s/mesh-%s-%s.nmo", NMO_TEST_SCRATCH_DIR, graph,
-             optimize ? "optimized" : "ordinary");
+    snprintf(path, 1024, "%s/mesh-%s-%s.nmo", NMO_TEST_SCRATCH_DIR, graph,
+             *options ? "optimized" : "ordinary");
     char cmd[4096];
     snprintf(cmd, sizeof(cmd),
 #ifdef _WIN32
@@ -29,19 +29,24 @@ static void run_copy(const char *graph, bool optimize, const char *first_materia
 #else
              "\"%s\" convert copy %s --compress 9 -o \"%s\" \"%s/%s.nmo\"",
 #endif
-             NMO_CLI_PATH, optimize ? "--optimize" : "", path, NMO_MESH_FIXTURES, graph);
+             NMO_CLI_PATH, options, path, NMO_MESH_FIXTURES, graph);
     ASSERT_EQ(0, system(cmd));
 
-    engine_fixture_t f = {0};
-    f.ctx = nmo_context_create(&(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
-    ASSERT_NOT_NULL(f.ctx);
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(f.ctx, path, NULL, &f.document));
-    f.repo = nmo_document_internal_repository(f.document);
-    ASSERT_EQ(NMO_OK, nmo_engine_create(f.document, NULL, &f.engine));
-    ASSERT_EQ(NMO_OK, nmo_bb_virtools_register(f.engine));
-    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
-    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    f->ctx = nmo_context_create(&(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
+    ASSERT_NOT_NULL(f->ctx);
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(f->ctx, path, NULL, &f->document));
+    f->repo = nmo_document_internal_repository(f->document);
+    ASSERT_EQ(NMO_OK, nmo_engine_create(f->document, NULL, &f->engine));
+    ASSERT_EQ(NMO_OK, nmo_bb_virtools_register(f->engine));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f->engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f->engine, 16.0f));
+}
 
+static void run_copy(const char *graph, bool optimize, const char *first_material, mesh_reads_t *reads)
+{
+    char path[1024];
+    engine_fixture_t f = {0};
+    start_copy(&f, graph, optimize ? "--optimize" : "", path);
     read_output(&f, "Vertices", &reads->vertex_count, sizeof(reads->vertex_count));
     read_output(&f, "Faces", &reads->face_count, sizeof(reads->face_count));
     read_output(&f, "Vertex0", &reads->vertex0, sizeof(reads->vertex0));
@@ -93,7 +98,67 @@ TEST(cli_mesh_optimize, preserves_face_and_fetch_order_with_all_vertices_in_use)
     check_graph("disconnected", "A", 7, 3, 0.0f);
 }
 
+typedef struct normal_reads {
+    uint32_t vertex[3];
+    uint32_t face[3];
+    bool derived;
+} normal_reads_t;
+
+static void read_normals(const char *graph, const char *options, normal_reads_t *reads)
+{
+    engine_fixture_t f = {0};
+    char path[1024];
+    start_copy(&f, graph, options, path);
+    nmo_object_t *mesh = nmo_object_repository_find_by_name(f.repo, "ProbeMesh");
+    ASSERT_NOT_NULL(mesh);
+    reads->derived = nmo_mesh_normals_are_derived(nmo_object_get_state(mesh));
+    read_output(&f, "Vertex0", reads->vertex, sizeof(reads->vertex));
+    read_output(&f, "Face0", reads->face, sizeof(reads->face));
+    fixture_end(&f);
+    remove(path);
+}
+
+static void check_normals(const char *graph, const char *options, uint32_t x, uint32_t z,
+                          bool should_omit)
+{
+    normal_reads_t ordinary = {0}, optimized = {0};
+    read_normals(graph, "", &ordinary);
+    read_normals(graph, options, &optimized);
+    const uint32_t expected_vertex[] = {x, 0, z};
+    const uint32_t expected_face[] = {0, 0, 0x3f800000};
+    ASSERT_MEM_EQ(expected_vertex, ordinary.vertex, sizeof(expected_vertex));
+    ASSERT_MEM_EQ(expected_face, ordinary.face, sizeof(expected_face));
+    ASSERT_MEM_EQ(ordinary.vertex, optimized.vertex, sizeof(ordinary.vertex));
+    ASSERT_MEM_EQ(ordinary.face, optimized.face, sizeof(ordinary.face));
+    ASSERT_FALSE(ordinary.derived);
+    ASSERT_EQ(should_omit, optimized.derived);
+}
+
+TEST(cli_mesh_optimize, preserves_normals_within_tolerance)
+{
+    check_normals("normal-within", "--optimize --normal-tol 0.001", 0x3983126f, 0x3f7fffff, false);
+}
+
+TEST(cli_mesh_optimize, preserves_explicit_prelit_normals)
+{
+    check_normals("normal-prelit", "--optimize", 0x3f19999a, 0x3f4ccccc, false);
+}
+
+TEST(cli_mesh_optimize, preserves_negative_zero_normal_components)
+{
+    check_normals("normal-signed-zero", "--optimize --normal-tol 0", 0x80000000, 0x3f800000, false);
+}
+
+TEST(cli_mesh_optimize, omits_bitwise_reconstructible_normals)
+{
+    check_normals("normal-exact", "--optimize", 0, 0x3f800000, true);
+}
+
 TEST_MAIN_BEGIN()
+REGISTER_TEST(cli_mesh_optimize, preserves_normals_within_tolerance);
+REGISTER_TEST(cli_mesh_optimize, preserves_explicit_prelit_normals);
+REGISTER_TEST(cli_mesh_optimize, preserves_negative_zero_normal_components);
+REGISTER_TEST(cli_mesh_optimize, omits_bitwise_reconstructible_normals);
 REGISTER_TEST(cli_mesh_optimize, preserves_unused_and_duplicate_vertices_and_face_material_order);
 REGISTER_TEST(cli_mesh_optimize, preserves_corner_order_within_a_material);
 REGISTER_TEST(cli_mesh_optimize, preserves_face_and_fetch_order_with_all_vertices_in_use);
