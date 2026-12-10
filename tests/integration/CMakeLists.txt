@@ -156,7 +156,7 @@ if(TARGET nmo_cli)
         add_test(NAME test_cli_behavior_run COMMAND test_cli_behavior_run)
 
         add_integration_test(test_cli_mesh_optimize)
-        target_link_libraries(test_cli_mesh_optimize PRIVATE nmo_engine nmo_bb_virtools)
+        target_link_libraries(test_cli_mesh_optimize PRIVATE nmo_engine nmo_bb_virtools nmo_edit)
         add_dependencies(test_cli_mesh_optimize nmo_cli)
         target_compile_definitions(test_cli_mesh_optimize PRIVATE
             NMO_CLI_PATH="$<TARGET_FILE:nmo_cli>"

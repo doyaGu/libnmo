@@ -23,13 +23,14 @@ static void start_copy(engine_fixture_t *f, const char *graph, const char *optio
     snprintf(path, 1024, "%s/mesh-%s-%s.nmo", NMO_TEST_SCRATCH_DIR, graph,
              *options ? "optimized" : "ordinary");
     char cmd[4096];
-    snprintf(cmd, sizeof(cmd),
 #ifdef _WIN32
-             "\"\"%s\" convert copy %s --compress 9 -o \"%s\" \"%s/%s.nmo\"\"",
+    /* cmd.exe strips the outer quotes when the executable path is quoted. */
+    const char *wrapper = "\"";
 #else
-             "\"%s\" convert copy %s --compress 9 -o \"%s\" \"%s/%s.nmo\"",
+    const char *wrapper = "";
 #endif
-             NMO_CLI_PATH, options, path, NMO_MESH_FIXTURES, graph);
+    snprintf(cmd, sizeof(cmd), "%s\"%s\" convert copy %s --compress 9 -o \"%s\" \"%s/%s.nmo\"%s",
+             wrapper, NMO_CLI_PATH, options, path, NMO_MESH_FIXTURES, graph, wrapper);
     ASSERT_EQ(0, system(cmd));
 
     f->ctx = nmo_context_create(&(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
