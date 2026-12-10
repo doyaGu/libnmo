@@ -348,9 +348,13 @@ bool nmo_cli_build_optimize_options(
     }
     memset(keep_unique_buf, 0, sizeof(*keep_unique_buf));
     memset(collider_buf, 0, sizeof(*collider_buf));
-    *out_opts = nmo_document_optimize_options_default();
-    /* Scripts can address unused and duplicate material slots by index. */
-    out_opts->mesh.compact_materials = false;
+    /* Scripts observe mesh identity and index vertices, faces, corners and materials. */
+    *out_opts = (nmo_document_optimize_options_t){
+        .mesh = {
+            .omit_derivable_normals = true,
+            .normal_tolerance = NMO_MESH_OPTIMIZE_DEFAULT_NORMAL_TOLERANCE,
+        },
+    };
 
     if (has_normal_tol) {
         if (!isfinite(normal_tol) || normal_tol < 0.0f) {

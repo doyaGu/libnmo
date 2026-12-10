@@ -37,7 +37,7 @@ typedef struct nmo_mesh_optimize_options {
     bool optimize_vertex_cache;   /**< Forsyth 32-entry LRU triangle ordering per material group */
     bool optimize_vertex_fetch;   /**< Remap vertices in first-use order and rotate indices cyclically */
     bool omit_derivable_normals;  /**< Clear normals (save flag 0x04) when BuildNormals matches within tolerance */
-    bool collider_only;           /**< Pure non-rendered collider: weld by position, collapse UV/colors, omit normals */
+    bool collider_only;           /**< Collapse UV/colors and omit normals; weld by position if deduplicate_vertices is enabled */
     float normal_tolerance;       /**< Max per-component normal diff against BuildNormals (default: 5e-4f) */
 } nmo_mesh_optimize_options_t;
 

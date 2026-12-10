@@ -697,6 +697,32 @@ TEST(mesh_optimize, collider_only_clears_weights_channels_and_channel_mask) {
     nmo_arena_destroy(arena);
 }
 
+TEST(mesh_optimize, collider_weld_respects_vertex_deduplication_option) {
+    nmo_arena_t *arena = nmo_arena_create(NULL, 0);
+    ASSERT_NOT_NULL(arena);
+    /* Vertex 0 is unused; vertices 1 and 4 coincide but have separate indices. */
+    nmo_vertex_t verts[5] = {
+        {.position = {9, 0, 0}}, {.uv = {1, 1}}, {.position = {1, 0, 0}},
+        {.position = {0, 1, 0}}, {.position = {0, 0, 0}},
+    };
+    uint16_t corners[] = {1, 2, 3, 4, 3, 2};
+    nmo_face_t faces[2] = {0};
+    nmo_mesh_state_t mesh = {
+        .vertex_count = 5, .vertices = verts, .face_count = 2,
+        .faces = faces, .face_vertex_indices = corners,
+    };
+    nmo_mesh_optimize_options_t opts = {.collider_only = true};
+    ASSERT_EQ(NMO_OK, nmo_mesh_optimize(&mesh, arena, &opts, NULL));
+    ASSERT_EQ(5u, mesh.vertex_count);
+    ASSERT_MEM_EQ(corners, mesh.face_vertex_indices, sizeof(corners));
+    ASSERT_FLOAT_EQ(0.0f, mesh.vertices[1].uv.x, 0.0f);
+
+    opts.deduplicate_vertices = true;
+    ASSERT_EQ(NMO_OK, nmo_mesh_optimize(&mesh, arena, &opts, NULL));
+    ASSERT_EQ(3u, mesh.vertex_count);
+    nmo_arena_destroy(arena);
+}
+
 TEST(mesh_optimize, non_entity_incoming_ref_blocks_dedup_and_collider_mode) {
     nmo_context_desc_t cdesc = {0};
     nmo_context_t *ctx = nmo_context_create(&cdesc);
@@ -869,6 +895,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(mesh_optimize, idempotent_on_mesh_with_script_metadata);
     REGISTER_TEST(mesh_optimize, canonical_cyclic_rotation_for_degenerate_triangles);
     REGISTER_TEST(mesh_optimize, collider_only_clears_weights_channels_and_channel_mask);
+    REGISTER_TEST(mesh_optimize, collider_weld_respects_vertex_deduplication_option);
     REGISTER_TEST(mesh_optimize, non_entity_incoming_ref_blocks_dedup_and_collider_mode);
     REGISTER_TEST(mesh_optimize, single_stream_level9_deflate_roundtrips_large_document);
 TEST_MAIN_END()

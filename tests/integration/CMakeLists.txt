@@ -154,6 +154,13 @@ if(TARGET nmo_cli)
             NMO_CLI_PATH="$<TARGET_FILE:nmo_cli>"
             NMO_MATERIAL_SLOT_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/mesh-material-slots.nmo")
         add_test(NAME test_cli_behavior_run COMMAND test_cli_behavior_run)
+
+        add_integration_test(test_cli_mesh_optimize)
+        target_link_libraries(test_cli_mesh_optimize PRIVATE nmo_engine nmo_bb_virtools)
+        add_dependencies(test_cli_mesh_optimize nmo_cli)
+        target_compile_definitions(test_cli_mesh_optimize PRIVATE
+            NMO_CLI_PATH="$<TARGET_FILE:nmo_cli>"
+            NMO_MESH_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/mesh-optimize")
     endif()
 
     add_executable(test_cli_behavior_graph test_cli_behavior_graph.c write_semantic_probe.c)

@@ -1423,7 +1423,7 @@ nmo_status_t nmo_mesh_optimize(
     nmo_status_t status = opt_work_init(
         scratch, state, opts.collider_only, can_remap_verts, mat_indices_valid, has_weights, &w);
 
-    if (status == NMO_OK && (opts.deduplicate_vertices || w.collider) && w.can_remap_verts) {
+    if (status == NMO_OK && opts.deduplicate_vertices && w.can_remap_verts) {
         status = opt_dedup_vertices(scratch, state, &w);
     }
     if (status == NMO_OK && opts.compact_materials) {
