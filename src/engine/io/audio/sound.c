@@ -4,6 +4,7 @@
  */
 
 #include "audio_internal.h"
+#include "../../render/context/context.h"
 
 #include "object/builtin/nmo_sound_schemas.h"
 #include "object/nmo_class_ids.h"

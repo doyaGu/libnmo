@@ -114,6 +114,31 @@ def header_declarations(text: str) -> list[str]:
     return names
 
 
+def audit_engine_includes(source_dir: Path) -> list[str]:
+    """Follow private includes from engine_internal.h through the kernel."""
+    engine = source_dir.resolve() / "src" / "engine"
+    todo = [(engine / "engine_internal.h", ["engine_internal.h"])]
+    seen = set()
+    violations = []
+    while todo:
+        path, chain = todo.pop()
+        if path in seen:
+            continue
+        seen.add(path)
+        text = path.read_text(encoding="utf-8")
+        for include in re.findall(r'^\s*#\s*include\s*"([^"]+)"', text, re.M):
+            target = (path.parent / include).resolve()
+            if not target.is_file() or engine not in target.parents:
+                continue
+            relative = target.relative_to(engine).as_posix()
+            trace = chain + [relative]
+            if target.parent != engine and not relative.startswith("kernel/"):
+                violations.append(" -> ".join(trace))
+            else:
+                todo.append((target, trace))
+    return violations
+
+
 def audit_engine_headers(source_dir: Path, owner: dict[str, str]) -> list[str]:
     """Each header declares only its part's functions (src/engine/engine_internal.h, at the root,
     the kernel's and the composition's), and its guard is ENG_<its path under src/engine>_H."""
@@ -269,6 +294,11 @@ def main() -> int:
                     f"{defining_file} (engine module {defining_module}, later in engine_modules)"
                 )
 
+    include_violations = audit_engine_includes(source_dir)
+    if include_violations:
+        print("Engine-wide header reaches a domain header:")
+        for chain in include_violations:
+            print("  " + chain)
     header_violations = audit_engine_headers(source_dir, owner)
     if header_violations:
         print("Layering audit failed: an engine-wide header declares another part's functions")
@@ -282,7 +312,7 @@ def main() -> int:
         print("Move the function down the stack, or let the higher layer pass it in "
               "(a callback or an interface struct).")
         return 1
-    if header_violations:
+    if header_violations or include_violations:
         return 1
     print(f"Layering calls audit passed ({len(owner)} functions, {len(files)} files)")
     return 0

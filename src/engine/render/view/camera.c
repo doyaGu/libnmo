@@ -4,6 +4,7 @@
  */
 
 #include "../../engine_internal.h"
+#include "../context/context.h"
 #include "format/nmo_chunk_api.h"
 #include "object/nmo_statesave_ids.h"
 #include "object/nmo_class_ids.h"

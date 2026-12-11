@@ -4,6 +4,7 @@
  */
 
 #include "../../engine_internal.h"
+#include "context.h"
 #include "engine/sdk/nmo_engine_overlay.h"
 
 #include "object/nmo_class_ids.h"

@@ -4,6 +4,7 @@
  */
 
 #include "texture_internal.h"
+#include "../../render/context/context.h"
 #include "../../kernel/object/object_kind.h"
 #include "engine/sdk/nmo_engine_bitmap.h"
 

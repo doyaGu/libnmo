@@ -4,6 +4,7 @@
  */
 
 #include "../../engine_internal.h"
+#include "engine/nmo_engine_render.h"
 #include "engine/sdk/nmo_engine_scene.h"
 
 #include "format/nmo_chunk_api.h"

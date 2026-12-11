@@ -1,6 +1,7 @@
 /** @file mesh_shading.c Reflection, refraction, bump, cel and anisotropic mapping. */
 
 #include "mesh_edit.h"
+#include "../../render/context/context.h"
 #include "../../objects/material/material.h"
 #include "core/nmo_color.h"
 #include "engine/sdk/nmo_engine_mesh.h"

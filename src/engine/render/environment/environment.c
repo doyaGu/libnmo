@@ -4,6 +4,7 @@
  */
 
 #include "../../engine_internal.h"
+#include "../context/context.h"
 #include "engine/sdk/nmo_engine_environment.h"
 
 #include "core/nmo_color.h"

@@ -11,7 +11,6 @@
 #include "../entity3d/curve.h"
 #include "../object/module.h"
 #include "../object/object_kind.h"
-#include "../../render/context/context.h"
 #include "object/builtin/nmo_beobject_schemas.h"
 #include "object/builtin/nmo_level_schemas.h"
 #include "object/builtin/nmo_scene_schemas.h"
