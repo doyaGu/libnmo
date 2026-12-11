@@ -311,30 +311,35 @@ static void check_steer_frames(unsigned workers, const char *commands,
     remove(input);
 }
 
-TEST(cli_behavior_run, stall_counts_only_outside_actual_waits)
+TEST(cli_behavior_run, steering_respects_holds_waits_and_stalls)
 {
-    const unsigned frames[] = {0, 1, 4, 7, 15, 27, 28, 31};
+    const unsigned frames[] = {0, 1, 4, 7, 15, 27, 28, 31, 36, 48, 60, 63};
     check_steer_frames(0,
         "step 1 0\nsteer 12 0 stall=2 100,100,,1;200,200\n"
         "steer 12 0 stall=2 100,100,,,Absent,42,48,1;200,200\n"
         "steer 12 0 stall=2 0,0,,5;200,200\n"
         "steer 12 0 stall=2 0,0,,,Absent,42,48,1;200,200\n"
         "steer 12 0 stall=2 miny=1 0,0,,8;200,200\n"
-        "steer 12 0 stall=2 0,0,1,5;200,200\nquit\n", frames, 8);
+        "steer 12 0 stall=2 0,0,1,5;200,200\n"
+        "steer 12 0 stall=2 0,0,,5\n"
+        "steer 12 0 stall=2 0,0,,,Absent,42,48,1\n"
+        "steer 12 0 0,0,1\n"
+        "steer 12 0 0,0;0,0,0,3,Owner,0,0,1\nquit\n", frames, sizeof(frames) / sizeof(frames[0]));
 }
 
 #ifdef NMO_HAS_CHECKPOINT_PROBE
 TEST(cli_behavior_run, steering_probe_restores_parent_before_advance)
 {
-    const unsigned frames[] = {1, 1, 9, 1, 4};
+    const unsigned frames[] = {1, 1, 9, 1, 6, 4};
     for (unsigned workers = 1; workers <= 4; workers *= 4) {
         check_steer_frames(workers,
             "{\"id\":1,\"op\":\"setup\",\"command\":\"step 1 0\"}\n"
             "{\"id\":2,\"op\":\"root\"}\n"
             "{\"id\":3,\"op\":\"probe\",\"node\":1,\"commands\":[\"steer 12 0 stall=2 0,0,,5;200,200\"]}\n"
             "{\"id\":4,\"op\":\"restore\",\"node\":1}\n"
-            "{\"id\":5,\"op\":\"advance\",\"node\":1,\"commands\":[\"steer 12 0 stall=2 100,100,,1;200,200\"]}\n"
-            "{\"id\":6,\"op\":\"close\"}\n", frames, 5);
+            "{\"id\":5,\"op\":\"probe\",\"node\":1,\"commands\":[\"steer 12 0 stall=2 0,0,,5\"]}\n"
+            "{\"id\":6,\"op\":\"advance\",\"node\":1,\"commands\":[\"steer 12 0 stall=2 100,100,,1;200,200\"]}\n"
+            "{\"id\":7,\"op\":\"close\"}\n", frames, 6);
     }
 }
 
@@ -1469,7 +1474,7 @@ TEST(cli_behavior_run, save_exports_post_run_state_subset_deps_and_validates_fla
 }
 
 TEST_MAIN_BEGIN()
-REGISTER_TEST(cli_behavior_run, stall_counts_only_outside_actual_waits);
+REGISTER_TEST(cli_behavior_run, steering_respects_holds_waits_and_stalls);
 #ifdef NMO_HAS_CHECKPOINT_PROBE
 REGISTER_TEST(cli_behavior_run, steering_probe_restores_parent_before_advance);
 REGISTER_TEST(cli_behavior_run, pool_recovers_after_engine_step_failure);

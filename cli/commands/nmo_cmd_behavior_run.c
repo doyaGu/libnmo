@@ -558,7 +558,7 @@ static void run_steer_frame(nmo_engine_t *engine, run_steer_t *steer, uint32_t f
             steer->next++;
             steer->held = 0;
         }
-        while (steer->next + 1 < steer->route.count && run_steer_push(steer, steer->next) == 0 &&
+        while (run_steer_push(steer, steer->next) == 0 &&
                hypotf(steer->route.points[steer->next * 4] - x,
                       steer->route.points[steer->next * 4 + 1] - z) <
                    (run_steer_stops(steer, steer->next) ? STEER_STOP_REACH :
@@ -573,6 +573,9 @@ static void run_steer_frame(nmo_engine_t *engine, run_steer_t *steer, uint32_t f
                 steer->held++;
                 break;
             }
+            /* The control loop checks arrival after the frame. Keep the
+             * final target and its accumulated hold available to it. */
+            if (steer->next + 1 == steer->route.count) break;
             steer->next++;
             steer->held = 0;
         }
@@ -1316,7 +1319,8 @@ static void run_control_track(nmo_engine_t *engine, run_control_t *control, run_
     }
 }
 
-static bool run_control_arrived(const run_control_t *control, const run_steer_t *steer)
+static bool run_control_arrived(const nmo_engine_t *engine, const run_control_t *control,
+                                const run_steer_t *steer)
 {
     if (!control->steering || steer->route.points == NULL) {
         return false;
@@ -1328,14 +1332,14 @@ static bool run_control_arrived(const run_control_t *control, const run_steer_t 
         return false;
     }
     const float *last = &steer->route.points[(steer->route.count - 1) * 4];
-    if (control->ball == 0) {
+    if (control->ball == 0 || control->at[1] < last[2] || (float)steer->held < last[3]) {
         return false;
     }
     float dist = hypotf(last[0] - control->at[0], last[1] - control->at[2]);
-    if (last[3] == -1.0f && !isfinite(last[2]) && steer->route.waits[steer->route.count - 1] == NULL) {
-        return dist < STEER_STOP_REACH;
+    if (dist >= STEER_STOP_REACH || !run_steer_waited(engine, steer, steer->next)) {
+        return false;
     }
-    return dist < STEER_STOP_REACH &&
+    return !run_steer_stops(steer, steer->next) ||
            hypotf(control->at[0] - control->before[0], control->at[2] - control->before[2]) <
                STEER_STOP_SPEED;
 }
@@ -1759,7 +1763,7 @@ static void run_control_end_frame(nmo_engine_t *engine, run_control_t *control, 
     control->remaining--;
     run_control_track(engine, control, steer);
     if (after->deaths != before->deaths || after->checkpoints != before->checkpoints ||
-        after->finished || run_control_arrived(control, steer) ||
+        after->finished || run_control_arrived(engine, control, steer) ||
         run_steer_early_stop(control, steer)) {
         control->remaining = 0;
     }
