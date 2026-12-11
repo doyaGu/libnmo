@@ -3,7 +3,7 @@
  * @brief Generic hash table implementation with linear probing
  */
 
-#include "core/nmo_hash_table.h"
+#include "hash_table_internal.h"
 #include "core/nmo_utils.h"
 #include "core/nmo_error.h"
 #include <string.h>
@@ -396,7 +396,7 @@ void nmo_hash_table_set_lifecycle(nmo_hash_table_t *table,
 static nmo_status_t nmo_hash_table_store(nmo_hash_table_t *table,
                                          const void *key,
                                          const void *value,
-                                         int replace_key) {
+                                         int replace_key, int can_grow) {
     if (table == NULL || key == NULL || value == NULL) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR, "Invalid hash table insert arguments");
     }
@@ -409,7 +409,7 @@ static nmo_status_t nmo_hash_table_store(nmo_hash_table_t *table,
         }
     }
 
-    if (nmo_hash_table_should_grow(table)) {
+    if (can_grow && nmo_hash_table_should_grow(table)) {
         size_t new_capacity = table->capacity;
         if (table->count >= table->capacity / 2u) {
             new_capacity = table->capacity << 1;
@@ -470,11 +470,17 @@ static nmo_status_t nmo_hash_table_store(nmo_hash_table_t *table,
 }
 
 nmo_status_t nmo_hash_table_insert(nmo_hash_table_t *table, const void *key, const void *value) {
-    return nmo_hash_table_store(table, key, value, 0);
+    return nmo_hash_table_store(table, key, value, 0, 1);
 }
 
 nmo_status_t nmo_hash_table_replace(nmo_hash_table_t *table, const void *key, const void *value) {
-    return nmo_hash_table_store(table, key, value, 1);
+    return nmo_hash_table_store(table, key, value, 1, 1);
+}
+
+nmo_status_t nmo_hash_table_restore_entry(
+    nmo_hash_table_t *table, const void *key, const void *value) {
+    if (!table || !table->capacity) return NMO_ERR_INVALID_STATE;
+    return nmo_hash_table_store(table, key, value, 1, 0);
 }
 
 nmo_status_t nmo_hash_table_get(const nmo_hash_table_t *table, const void *key, void *value_out) {
@@ -496,7 +502,7 @@ nmo_status_t nmo_hash_table_get(const nmo_hash_table_t *table, const void *key, 
     NMO_RETURN_OK();
 }
 
-nmo_status_t nmo_hash_table_remove(nmo_hash_table_t *table, const void *key) {
+nmo_status_t nmo_hash_table_take_entry(nmo_hash_table_t *table, const void *key, void *value) {
     if (table == NULL || key == NULL) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR, "Invalid hash table remove arguments");
     }
@@ -507,13 +513,21 @@ nmo_status_t nmo_hash_table_remove(nmo_hash_table_t *table, const void *key) {
         NMO_RETURN_ERROR(NMO_ERR_NOT_FOUND, NMO_SEVERITY_INFO, "Key not found");
     }
 
-    nmo_hash_table_dispose_entry(table, (size_t)slot);
+    if (value != NULL) {
+        memcpy(value, table->values + (size_t)slot * table->value_size, table->value_size);
+    } else {
+        nmo_hash_table_dispose_entry(table, (size_t)slot);
+    }
     table->states[slot] = NMO_HASH_ENTRY_TOMBSTONE;
     table->tombstones++;
     if (table->count > 0) {
         table->count--;
     }
     NMO_RETURN_OK();
+}
+
+nmo_status_t nmo_hash_table_remove(nmo_hash_table_t *table, const void *key) {
+    return nmo_hash_table_take_entry(table, key, NULL);
 }
 
 int nmo_hash_table_lookup(const nmo_hash_table_t *table, const void *key, void *value_out) {

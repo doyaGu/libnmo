@@ -228,26 +228,6 @@ nmo_status_t nmo_document_internal_init_object_query_context(
     return NMO_OK;
 }
 
-nmo_status_t nmo_document_internal_acquire_edit(nmo_document_t *document)
-{
-    if (document == NULL) {
-        return NMO_ERR_INVALID_STATE;
-    }
-
-    if (document->edit_active) {
-        return NMO_ERR_INVALID_STATE;
-    }
-    document->edit_active = true;
-    return NMO_OK;
-}
-
-void nmo_document_internal_release_edit(nmo_document_t *document)
-{
-    if (document != NULL) {
-        document->edit_active = false;
-    }
-}
-
 const nmo_type_registry_t *nmo_document_internal_type_registry(
     const nmo_document_t *document)
 {

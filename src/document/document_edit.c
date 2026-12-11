@@ -12,12 +12,6 @@
 
 #include "document_edit_internal.h"
 
-typedef struct destroy_objects_action {
-    nmo_object_id_t *ids;
-    size_t count;
-    uint32_t flags;
-} destroy_objects_action_t;
-
 typedef struct object_chunk_snapshot {
     nmo_object_id_t id;
     nmo_chunk_t *chunk;
@@ -34,9 +28,8 @@ static void document_edit_free(nmo_document_edit_t *edit)
     if (edit == NULL) {
         return;
     }
-    if (edit->owns_active_edit) {
-        nmo_document_internal_release_edit(edit->document);
-        edit->owns_active_edit = false;
+    if (edit->document->active_edit == edit) {
+        edit->document->active_edit = NULL;
     }
     nmo_document_edit_journal_dispose(&edit->journal);
     free(edit->label);
@@ -66,14 +59,10 @@ static nmo_status_t document_edit_finish_rollback_status(
     nmo_status_t status)
 {
     nmo_document_edit_journal_rollback_all(&edit->journal, edit);
+    if (edit->built_ref_graph) {
+        nmo_document_internal_invalidate_ref_graph(edit->document);
+    }
     return document_edit_finish_status(edit, status);
-}
-
-static nmo_status_t document_edit_run_commit_actions(nmo_document_edit_t *edit)
-{
-    return edit != NULL
-        ? nmo_document_edit_journal_run_commit(&edit->journal, edit)
-        : NMO_ERR_INVALID_ARGUMENT;
 }
 
 static void document_edit_zero_behavior_arrays(nmo_behavior_state_t *state)
@@ -271,19 +260,6 @@ static nmo_status_t cleanup_behavior_state_snapshot(
     return NMO_OK;
 }
 
-static nmo_status_t commit_destroy_objects(
-    nmo_document_edit_t *edit,
-    void *payload)
-{
-    destroy_objects_action_t *action = (destroy_objects_action_t *)payload;
-    if (edit == NULL || action == NULL || action->ids == NULL ||
-        action->count == 0u) {
-        return NMO_ERR_INVALID_ARGUMENT;
-    }
-    return nmo_document_internal_destroy_objects(
-        edit->document, action->ids, action->count, action->flags, NULL);
-}
-
 static nmo_status_t rollback_object_chunk(nmo_document_edit_t *edit, void *payload)
 {
     object_chunk_snapshot_t *snapshot = (object_chunk_snapshot_t *)payload;
@@ -310,7 +286,7 @@ nmo_status_t nmo_document_edit_begin(
         return NMO_ERR_INVALID_ARGUMENT;
     }
     *out_edit = NULL;
-    if (nmo_document_is_partial_load(document)) {
+    if (document->active_edit || nmo_document_is_partial_load(document)) {
         return NMO_ERR_INVALID_STATE;
     }
 
@@ -336,14 +312,7 @@ nmo_status_t nmo_document_edit_begin(
         memcpy(edit->label, label, len + 1u);
     }
 
-    nmo_status_t acquire_result =
-        nmo_document_internal_acquire_edit(document);
-    if (acquire_result != NMO_OK) {
-        document_edit_free(edit);
-        return acquire_result;
-    }
-    edit->owns_active_edit = true;
-
+    document->active_edit = edit;
     *out_edit = edit;
     return NMO_OK;
 }
@@ -359,14 +328,17 @@ nmo_status_t nmo_document_edit_commit(nmo_document_edit_t *edit)
             edit, NMO_ERR_INVALID_ARGUMENT);
     }
 
-    nmo_status_t action_result = document_edit_run_commit_actions(edit);
-    if (action_result != NMO_OK) {
-        return document_edit_finish_rollback_status(edit, action_result);
+    /* Rebuilding the name index can fail. Do it while all objects still
+     * exist. Repository removal updates that index incrementally. */
+    nmo_status_t status = nmo_document_apply_edit_flags(edit->document, edit->flags);
+    if (status == NMO_OK && edit->journal.delete_head != NULL) {
+        status = nmo_document_internal_execute_runtime_request(
+            edit->document, edit->journal.delete_head, NULL);
     }
-
-    nmo_status_t apply_result =
-        nmo_document_apply_edit_flags(edit->document, edit->flags);
-    return document_edit_finish_status(edit, apply_result);
+    if (status != NMO_OK) {
+        return document_edit_finish_rollback_status(edit, status);
+    }
+    return document_edit_finish_status(edit, NMO_OK);
 }
 
 void nmo_document_edit_rollback(nmo_document_edit_t *edit)
@@ -484,23 +456,25 @@ nmo_status_t nmo_document_edit_defer_destroy_objects(
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    destroy_objects_action_t *action =
-        (destroy_objects_action_t *)nmo_document_edit_alloc(
-            edit, sizeof(*action), _Alignof(destroy_objects_action_t));
-    if (action == NULL) {
-        return NMO_ERR_NOMEM;
+    if (object_count > SIZE_MAX / sizeof(*object_ids)) return NMO_ERR_NOMEM;
+    nmo_runtime_request_t *request = nmo_document_edit_alloc(
+        edit, sizeof(*request), _Alignof(nmo_runtime_request_t));
+    nmo_object_id_t *ids = nmo_document_edit_alloc(
+        edit, object_count * sizeof(*ids), _Alignof(nmo_object_id_t));
+    if (request == NULL || ids == NULL) return NMO_ERR_NOMEM;
+    memcpy(ids, object_ids, object_count * sizeof(*ids));
+    *request = (nmo_runtime_request_t){
+        .kind = NMO_RUNTIME_OP_DELETE,
+        .flags = flags,
+        .payload.destroy = {.ids = ids, .count = object_count},
+    };
+    if (edit->journal.delete_tail != NULL) {
+        edit->journal.delete_tail->payload.destroy.next = request;
+    } else {
+        edit->journal.delete_head = request;
     }
-    action->ids = (nmo_object_id_t *)nmo_document_edit_alloc(
-        edit,
-        object_count * sizeof(*action->ids),
-        _Alignof(nmo_object_id_t));
-    if (action->ids == NULL) {
-        return NMO_ERR_NOMEM;
-    }
-    memcpy(action->ids, object_ids, object_count * sizeof(*action->ids));
-    action->count = object_count;
-    action->flags = flags;
-    return document_edit_push_commit(edit, commit_destroy_objects, action);
+    edit->journal.delete_tail = request;
+    return NMO_OK;
 }
 
 nmo_status_t nmo_document_edit_snapshot_object_chunk(
@@ -556,6 +530,10 @@ void nmo_document_edit_mark(nmo_document_edit_t *edit, uint32_t flags)
 {
     if (edit != NULL) {
         edit->flags |= flags;
+        /* A rollback can keep the original graph if nobody read the edit. */
+        if (flags & (NMO_DOCUMENT_EDIT_REFERENCES | NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH)) {
+            edit->ref_graph_dirty = true;
+        }
     }
 }
 

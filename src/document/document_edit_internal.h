@@ -21,7 +21,9 @@ struct nmo_document_edit {
     char *label;
     uint32_t flags;
     bool finished;
-    bool owns_active_edit;
+    bool ref_graph_dirty;       /* References changed since the last read. */
+    bool built_ref_graph;       /* Discard speculative reads on rollback. */
+    bool renamed_since_rebuild; /* Undo records refer to slots in the current index. */
     bool file_state_saved; /* the journal holds a file-state snapshot */
 };
 
@@ -42,10 +44,6 @@ nmo_status_t document_edit_push_action(
     nmo_document_edit_action_fn fn,
     void *payload);
 nmo_status_t document_edit_push_rollback(
-    nmo_document_edit_t *edit,
-    nmo_document_edit_action_fn fn,
-    void *payload);
-nmo_status_t document_edit_push_commit(
     nmo_document_edit_t *edit,
     nmo_document_edit_action_fn fn,
     void *payload);

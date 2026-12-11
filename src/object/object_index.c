@@ -13,6 +13,8 @@
 #include "object/nmo_object_index.h"
 #include "object/nmo_object_repository.h"
 #include "object_scan_internal.h"
+#include "object_rename_internal.h"
+#include "../core/hash_table_internal.h"
 #include "core/nmo_hash_table.h"
 #include "core/nmo_hash.h"
 #include "core/nmo_allocator.h"
@@ -494,6 +496,89 @@ static nmo_status_t object_index_build_visitor(
     (void)object_index;
     object_index_build_ctx_t *ctx = (object_index_build_ctx_t *)user_data;
     return object_index_add_object_to_tables(ctx->index, object, ctx->flags);
+}
+
+/* Save the exact position among duplicate names. The last removal transfers
+ * the whole entry to the journal, including its owned key and capacity. */
+void nmo_index_take_name(nmo_object_index_t *index, nmo_name_change_t *change)
+{
+    const char *name = change->object->name;
+    object_array_t *arr = NULL;
+    if (!index || !name || !*name ||
+        !nmo_hash_table_lookup(index->name_index, &name, &arr)) return;
+    for (size_t i = arr->count; i-- > 0;) {
+        if (arr->objects[i] != change->object) continue;
+        change->index_slot = i;
+        if (arr->count == 1) {
+            nmo_hash_table_take_entry(index->name_index, &name, &change->index_entry);
+        } else {
+            object_index_destroy_table(&arr->pos_map);
+            memmove(arr->objects + i, arr->objects + i + 1,
+                    (arr->count - i - 1) * sizeof(*arr->objects));
+            arr->count--;
+        }
+        return;
+    }
+}
+
+void nmo_index_dispose_name(nmo_object_index_t *index, nmo_name_change_t *change)
+{
+    if (change->index_entry) {
+        object_array_dispose(&change->index_entry, &index->allocator);
+        change->index_entry = NULL;
+    }
+}
+
+void nmo_index_restore_name(nmo_object_index_t *index, nmo_name_change_t *change)
+{
+    nmo_name_change_t current = {.object = change->object};
+    nmo_index_take_name(index, &current);
+    nmo_index_dispose_name(index, &current);
+    if (change->index_slot == SIZE_MAX) return;
+    if (change->index_entry) {
+        nmo_hash_table_restore_entry(index->name_index, &change->index_entry->name,
+                                     &change->index_entry);
+        change->index_entry = NULL;
+    } else {
+        object_array_t *arr = NULL;
+        if (nmo_hash_table_lookup(index->name_index, &change->old_name, &arr)) {
+            size_t i = change->index_slot;
+            object_index_destroy_table(&arr->pos_map);
+            memmove(arr->objects + i + 1, arr->objects + i,
+                    (arr->count - i) * sizeof(*arr->objects));
+            arr->objects[i] = change->object;
+            ++arr->count;
+        }
+    }
+}
+
+/* A commit can rebuild the index before a later delete rejects the batch.
+ * Preserve the incremental table the journal's saved slots belong to. */
+nmo_index_tables_t nmo_index_detach_tables(nmo_object_index_t *index)
+{
+    if (!index) return (nmo_index_tables_t){0};
+    nmo_index_tables_t saved = {
+        index->class_index, index->name_index, index->guid_index, index->active_indexes
+    };
+    index->class_index = index->name_index = index->guid_index = NULL;
+    index->active_indexes = 0;
+    return saved;
+}
+
+void nmo_index_finish_rebuild(
+    nmo_object_index_t *index, nmo_index_tables_t saved, bool commit)
+{
+    if (commit) {
+        nmo_hash_table_destroy(saved.classes);
+        nmo_hash_table_destroy(saved.names);
+        nmo_hash_table_destroy(saved.guids);
+    } else if (index) {
+        object_index_clear_tables(index, NMO_INDEX_BUILD_ALL);
+        index->class_index = saved.classes;
+        index->name_index = saved.names;
+        index->guid_index = saved.guids;
+        index->active_indexes = saved.flags;
+    }
 }
 
 /* ==================== Public API ==================== */

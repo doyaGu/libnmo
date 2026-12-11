@@ -43,18 +43,6 @@ nmo_status_t document_edit_push_rollback(
         payload);
 }
 
-nmo_status_t document_edit_push_commit(
-    nmo_document_edit_t *edit,
-    nmo_document_edit_action_fn fn,
-    void *payload)
-{
-    return document_edit_push_action(
-        edit,
-        NMO_DOCUMENT_EDIT_ACTION_COMMIT,
-        fn,
-        payload);
-}
-
 document_edit_checkpoint_t document_edit_checkpoint(
     const nmo_document_edit_t *edit)
 {
@@ -96,6 +84,9 @@ void document_edit_abort_to(
     }
     nmo_document_edit_journal_abort(
         &edit->journal, edit, checkpoint.journal);
+    if (edit->built_ref_graph) {
+        edit->ref_graph_dirty = true;
+    }
     edit->flags = checkpoint.flags;
 }
 

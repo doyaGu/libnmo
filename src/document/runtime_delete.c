@@ -5,7 +5,7 @@
 #include "core/nmo_arena.h"
 #include "core/nmo_arena_array.h"
 #include "core/nmo_bit_array.h"
-#include "object/nmo_ref_graph.h"
+#include "../object/ref_graph_internal.h"
 #include "format/nmo_object.h"
 #include "object/nmo_object_repository.h"
 #include "object/nmo_ref.h"
@@ -119,15 +119,22 @@ static int runtime_collect_delete_set(
     const nmo_type_runtime_t *type_rt,
     nmo_arena_t *arena,
     const nmo_runtime_request_t *request,
-    runtime_id_set_t *out_set)
+    runtime_id_set_t *out_set,
+    nmo_ref_graph_t **cascade_graph)
 {
     if (repo == NULL || arena == NULL || request == NULL || out_set == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    int init_result = runtime_id_set_init(out_set, arena, request->payload.destroy.count);
-    if (init_result != NMO_OK) {
-        return init_result;
+    /* Each request sees the earlier requests' victims as already absent.
+     * Duplicates within a single request still coalesce. Only expand this
+     * request's new roots, even if earlier requests did not cascade. */
+    size_t worklist_head = ID_SET_COUNT(out_set);
+    if (worklist_head && (request->flags & NMO_RUNTIME_REQUEST_STRICT)) {
+        for (size_t i = 0; i < request->payload.destroy.count; i++) {
+            if (runtime_id_set_contains(out_set, request->payload.destroy.ids[i]))
+                return NMO_ERR_NOT_FOUND;
+        }
     }
 
     const nmo_object_id_t *ids = request->payload.destroy.ids;
@@ -152,49 +159,21 @@ static int runtime_collect_delete_set(
         return NMO_OK;
     }
 
-    /* Worklist-based cascade using reverse reference index.
-     * Build the ref graph once (O(E)), then for each deleted ID,
-     * find all incoming references (objects that depend on it) and
-     * add them to the delete set. Total work: O(E) vs O(rounds * N * E). */
-    nmo_ref_graph_t *cascade_graph = nmo_ref_graph_create(repo, type_rt->types, arena);
-    if (cascade_graph == NULL) {
-        return NMO_ERR_NOMEM;
+    /* The repository stays unchanged throughout planning. Share one reverse
+     * index across cascades, but expand only the roots of this request. */
+    if (*cascade_graph == NULL) {
+        *cascade_graph = nmo_ref_graph_create(repo, type_rt->types, arena);
+        if (*cascade_graph == NULL) return NMO_ERR_NOMEM;
     }
-
-    /* Worklist: index into the id set's array. New IDs appended
-     * by runtime_id_set_add are automatically reached. */
-    size_t worklist_head = 0;
-
     while (worklist_head < ID_SET_COUNT(out_set)) {
         nmo_object_id_t target_id = ID_SET_AT(out_set, worklist_head++);
-
-        nmo_ref_edge_t *in_edges = NULL;
-        size_t in_count = 0;
-        nmo_status_t edge_result = nmo_ref_graph_get_object_edges(
-            cascade_graph, target_id, NMO_REF_DIR_INCOMING,
-            &in_edges, &in_count);
-        if (edge_result != NMO_OK) {
-            nmo_ref_graph_destroy(cascade_graph);
-            return edge_result;
-        }
-
-        for (size_t e = 0; e < in_count; e++) {
-            nmo_object_id_t referrer_id = in_edges[e].from;
-            if (referrer_id == NMO_OBJECT_ID_NONE ||
-                runtime_id_set_contains(out_set, referrer_id)) {
-                continue;
-            }
-
-            int add_result = runtime_id_set_add(out_set, referrer_id);
-            if (add_result != NMO_OK) {
-                nmo_ref_graph_destroy(cascade_graph);
-                return add_result;
-            }
+        nmo_ref_edge_cursor_t cursor;
+        nmo_ref_edge_cursor_init(*cascade_graph, target_id, NMO_REF_DIR_INCOMING, &cursor);
+        const nmo_ref_edge_t *edge;
+        while ((edge = nmo_ref_edge_cursor_next(&cursor)) != NULL) {
+            NMO_RETURN_IF_ERROR(runtime_id_set_add(out_set, edge->from));
         }
     }
-
-    nmo_ref_graph_destroy(cascade_graph);
-
     return NMO_OK;
 }
 
@@ -212,8 +191,9 @@ static int runtime_validate_safe_detach(
     nmo_object_repository_t *repo,
     const nmo_type_runtime_t *type_rt,
     nmo_ref_graph_t *graph,
-    const runtime_id_set_t *delete_set,
-    uint32_t request_flags,
+    const runtime_id_set_t *victims,
+    const runtime_id_set_t *detach,
+    const nmo_bit_array_t *strict,
     nmo_logger_t *logger)
 {
     if (graph == NULL || type_rt == NULL || type_rt->types == NULL) {
@@ -222,15 +202,15 @@ static int runtime_validate_safe_detach(
 
     nmo_ref_edge_t *edges = NULL;
     size_t edge_count = 0;
-    nmo_ref_graph_get_edges(graph, &edges, &edge_count);
+    NMO_RETURN_IF_ERROR(nmo_ref_graph_get_edges(graph, &edges, &edge_count));
 
     int result = NMO_OK;
     for (size_t i = 0; i < edge_count; i++) {
         /* Only care about edges TO a deleted object FROM a surviving object */
-        if (!runtime_id_set_contains(delete_set, edges[i].to)) {
+        if (!runtime_id_set_contains(detach, edges[i].to)) {
             continue;
         }
-        if (runtime_id_set_contains(delete_set, edges[i].from)) {
+        if (runtime_id_set_contains(victims, edges[i].from)) {
             continue;
         }
 
@@ -246,7 +226,7 @@ static int runtime_validate_safe_detach(
         }
 
         /* Surviving object references a deleted object but cannot remap */
-        if (request_flags & NMO_RUNTIME_REQUEST_STRICT) {
+        if (nmo_bit_array_test(strict, edges[i].to)) {
             result = NMO_ERR_VALIDATION_FAILED;
             break;
         }
@@ -796,6 +776,7 @@ static nmo_status_t runtime_delete_detach_atomic_refs(
 static nmo_status_t runtime_detach_deleted_references(
     nmo_object_repository_t *repo,
     const nmo_type_runtime_t *type_rt,
+    const runtime_id_set_t *victims,
     const runtime_id_set_t *delete_set)
 {
     if (type_rt == NULL || type_rt->types == NULL) {
@@ -805,14 +786,13 @@ static nmo_status_t runtime_detach_deleted_references(
     size_t object_count = nmo_object_repository_get_count(repo);
     for (size_t oi = 0; oi < object_count; ++oi) {
         nmo_object_t *obj = nmo_object_repository_get_by_index(repo, oi);
-        if (!obj || !obj->state || runtime_id_set_contains(delete_set, obj->id)) {
+        if (!obj || !obj->state || runtime_id_set_contains(victims, obj->id)) {
             continue;
         }
         NMO_RETURN_IF_ERROR(runtime_delete_validate_atomic_refs(type_rt, obj));
         NMO_RETURN_IF_ERROR(runtime_delete_visit_ref_fields(
             type_rt, obj, delete_set, true));
-        if (!obj || obj->class_id != NMO_CID_BEHAVIOR || !obj->state ||
-            runtime_id_set_contains(delete_set, obj->id)) {
+        if (obj->class_id != NMO_CID_BEHAVIOR) {
             continue;
         }
 
@@ -842,13 +822,12 @@ static nmo_status_t runtime_detach_deleted_references(
 
     for (size_t oi = 0; oi < object_count; ++oi) {
         nmo_object_t *obj = nmo_object_repository_get_by_index(repo, oi);
-        if (!obj || !obj->state || runtime_id_set_contains(delete_set, obj->id)) {
+        if (!obj || !obj->state || runtime_id_set_contains(victims, obj->id)) {
             continue;
         }
         NMO_RETURN_IF_ERROR(runtime_delete_detach_atomic_refs(
             type_rt, obj, delete_set));
-        if (!obj || obj->class_id != NMO_CID_BEHAVIOR || !obj->state ||
-            runtime_id_set_contains(delete_set, obj->id)) {
+        if (obj->class_id != NMO_CID_BEHAVIOR) {
             NMO_RETURN_IF_ERROR(runtime_delete_visit_ref_fields(
                 type_rt, obj, delete_set, false));
             continue;
@@ -925,7 +904,11 @@ nmo_status_t nmo_runtime_preview_delete(
 
     runtime_id_set_t delete_set;
     memset(&delete_set, 0, sizeof(delete_set));
-    nmo_status_t result = runtime_collect_delete_set(repo, type_rt, arena, &request, &delete_set);
+    nmo_status_t result = runtime_id_set_init(&delete_set, arena, object_count);
+    nmo_ref_graph_t *graph = NULL;
+    if (result == NMO_OK)
+        result = runtime_collect_delete_set(repo, type_rt, arena, &request, &delete_set, &graph);
+    nmo_ref_graph_destroy(graph);
     if (result != NMO_OK) {
         nmo_bit_array_dispose(&delete_set.bits);
         return result;
@@ -937,50 +920,97 @@ nmo_status_t nmo_runtime_preview_delete(
     return NMO_OK;
 }
 
-nmo_status_t nmo_runtime_execute_delete(
-    nmo_document_t *document,
-    const nmo_runtime_request_t *request,
-    nmo_runtime_report_t *report)
+static void runtime_remove_orphan_files(
+    nmo_document_t *document, nmo_object_repository_t *repo,
+    nmo_logger_t *logger, nmo_runtime_report_t *report)
 {
-    if (document == NULL || request == NULL) {
-        return NMO_ERR_INVALID_ARGUMENT;
+    uint32_t file_count = 0;
+    nmo_included_file_t *files = nmo_document_get_included_files(document, &file_count);
+    for (uint32_t fi = file_count; fi > 0; fi--) {
+        nmo_included_file_t *f = &files[fi - 1];
+        if (f->owner_ids.count == 0) {
+            continue; /* no owners recorded - not managed */
+        }
+        const nmo_object_id_t *owners =
+            (const nmo_object_id_t *)f->owner_ids.data;
+        bool any_alive = false;
+        for (size_t oi = 0; oi < f->owner_ids.count; oi++) {
+            if (nmo_object_repository_find_by_id(repo, owners[oi]) != NULL) {
+                any_alive = true;
+                break;
+            }
+        }
+        if (!any_alive) {
+            if (logger != NULL) {
+                nmo_log(logger, NMO_LOG_DEBUG,
+                        "Removing orphaned included file %u (%s): all owners deleted",
+                        fi - 1, f->name ? f->name : "<unnamed>");
+            }
+            nmo_document_internal_remove_included_file(document, fi - 1);
+            if (report != NULL) {
+                report->affected_objects++;
+            }
+        }
     }
+}
 
-    if (request->payload.destroy.ids == NULL || request->payload.destroy.count == 0) {
-        return NMO_ERR_INVALID_ARGUMENT;
+typedef struct runtime_delete_plan {
+    nmo_ref_graph_t *graph;
+    runtime_id_set_t victims;
+    runtime_id_set_t detach;
+    nmo_bit_array_t strict;
+    bool safe_detach;
+    bool strict_detach;
+    size_t cascade_end;
+} runtime_delete_plan_t;
+
+static nmo_status_t runtime_prepare_delete(
+    nmo_object_repository_t *repo, const nmo_type_runtime_t *type_rt,
+    nmo_arena_t *arena, const nmo_runtime_request_t *request, runtime_delete_plan_t *plan)
+{
+    NMO_RETURN_IF_ERROR(runtime_id_set_init(&plan->victims, arena, request->payload.destroy.count));
+    NMO_RETURN_IF_ERROR(nmo_bit_array_init(&plan->strict, 0, NULL));
+    NMO_RETURN_IF_ERROR(nmo_bit_array_init(&plan->detach.bits, 0, NULL));
+    plan->cascade_end = SIZE_MAX;
+    for (; request != NULL; request = request->payload.destroy.next) {
+        const size_t first = ID_SET_COUNT(&plan->victims);
+        NMO_RETURN_IF_ERROR(runtime_collect_delete_set(
+            repo, type_rt, arena, request, &plan->victims, &plan->graph));
+        const bool strict = (request->flags & NMO_RUNTIME_REQUEST_STRICT) != 0;
+        const bool detach = (request->flags & NMO_RUNTIME_REQUEST_SAFE_DETACH) != 0;
+        plan->safe_detach |= detach;
+        plan->strict_detach |= strict && detach;
+        if (request->flags & NMO_RUNTIME_REQUEST_CASCADE)
+            plan->cascade_end = ID_SET_COUNT(&plan->victims);
+        for (size_t i = first; i < ID_SET_COUNT(&plan->victims); i++) {
+            nmo_object_id_t id = ID_SET_AT(&plan->victims, i);
+            if (strict) NMO_RETURN_IF_ERROR(nmo_bit_array_set(&plan->strict, id));
+            if (detach) NMO_RETURN_IF_ERROR(nmo_bit_array_set(&plan->detach.bits, id));
+        }
     }
+    return NMO_OK;
+}
 
-    nmo_context_t *ctx = nmo_document_get_context(document);
-    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
-    nmo_arena_t *arena = nmo_document_internal_arena(document);
-    const nmo_type_runtime_t *type_rt = (ctx != NULL) ? nmo_context_get_type_runtime(ctx) : NULL;
-    nmo_logger_t *logger = (ctx != NULL) ? nmo_context_get_logger(ctx) : NULL;
-    if (repo == NULL || arena == NULL) {
-        return NMO_ERR_INVALID_STATE;
-    }
-
-    runtime_id_set_t delete_set;
-    memset(&delete_set, 0, sizeof(delete_set));
-    nmo_status_t collect_result = runtime_collect_delete_set(repo, type_rt, arena, request, &delete_set);
-    if (collect_result != NMO_OK) {
-        nmo_bit_array_dispose(&delete_set.bits);
-        return collect_result;
-    }
-
+static nmo_status_t runtime_apply_delete(
+    nmo_document_t *document, nmo_object_repository_t *repo,
+    const nmo_type_runtime_t *type_rt, nmo_arena_t *arena, nmo_logger_t *logger,
+    const runtime_delete_plan_t *plan, nmo_runtime_report_t *report)
+{
+    const runtime_id_set_t *victims = &plan->victims;
     /* Pre-validate safe-detach: ensure all surviving referrers can remap */
-    if (request->flags & NMO_RUNTIME_REQUEST_SAFE_DETACH) {
-        nmo_ref_graph_t *graph = nmo_document_internal_ref_graph(document);
+    if (plan->safe_detach) {
+        nmo_ref_graph_t *graph = plan->graph ? plan->graph : nmo_document_internal_ref_graph(document);
+        if (graph == NULL && type_rt != NULL && type_rt->types != NULL)
+            return NMO_ERR_NOMEM;
         nmo_status_t validate_result = runtime_validate_safe_detach(
-            repo, type_rt, graph, &delete_set, request->flags, logger);
+            repo, type_rt, graph, victims, &plan->detach, &plan->strict, logger);
         if (validate_result != NMO_OK) {
-            nmo_bit_array_dispose(&delete_set.bits);
             return validate_result;
         }
-        if (request->flags & NMO_RUNTIME_REQUEST_STRICT) {
+        if (plan->strict_detach) {
             validate_result = runtime_check_surviving_dependencies(
-                repo, type_rt, &delete_set);
+                repo, type_rt, victims);
             if (validate_result != NMO_OK) {
-                nmo_bit_array_dispose(&delete_set.bits);
                 return validate_result;
             }
         }
@@ -994,8 +1024,8 @@ nmo_status_t nmo_runtime_execute_delete(
      * Phase 2 runs post_delete hooks and destroys detached objects. */
 
     /* Phase 1a: validate pre_delete hooks (no mutation) */
-    for (size_t i = 0; i < ID_SET_COUNT(&delete_set); i++) {
-        nmo_object_id_t object_id = ID_SET_AT(&delete_set, i);
+    for (size_t i = 0; i < ID_SET_COUNT(victims); i++) {
+        nmo_object_id_t object_id = ID_SET_AT(victims, i);
         nmo_object_t *obj = nmo_object_repository_find_by_id(repo, object_id);
         if (obj == NULL) {
             continue;
@@ -1007,8 +1037,7 @@ nmo_status_t nmo_runtime_execute_delete(
             type->vtable->pre_delete != NULL &&
             obj->state != NULL) {
             nmo_status_t hook_result = type->vtable->pre_delete(obj->state, type, repo);
-            if (hook_result != NMO_OK && (request->flags & NMO_RUNTIME_REQUEST_STRICT)) {
-                nmo_bit_array_dispose(&delete_set.bits);
+            if (hook_result != NMO_OK && nmo_bit_array_test(&plan->strict, object_id)) {
                 return hook_result;
             }
         }
@@ -1016,25 +1045,27 @@ nmo_status_t nmo_runtime_execute_delete(
 
     /* Phase 1b: batch detach from repository (all hooks passed) */
     nmo_object_t **detached_objects = (nmo_object_t **)nmo_arena_alloc(
-        arena, ID_SET_COUNT(&delete_set) * sizeof(nmo_object_t *),
+        arena, ID_SET_COUNT(victims) * sizeof(nmo_object_t *),
         _Alignof(nmo_object_t *));
-    if (detached_objects == NULL && ID_SET_COUNT(&delete_set) > 0) {
-        nmo_bit_array_dispose(&delete_set.bits);
+    if (detached_objects == NULL && ID_SET_COUNT(victims) > 0) {
         return NMO_ERR_NOMEM;
     }
     size_t detached_count = 0;
 
-    if (request->flags & NMO_RUNTIME_REQUEST_SAFE_DETACH) {
+    if (plan->safe_detach) {
         nmo_status_t detach_result =
-            runtime_detach_deleted_references(repo, type_rt, &delete_set);
+            runtime_detach_deleted_references(repo, type_rt, victims, &plan->detach);
         if (detach_result != NMO_OK) {
-            nmo_bit_array_dispose(&delete_set.bits);
             return detach_result;
         }
     }
 
-    for (size_t i = 0; i < ID_SET_COUNT(&delete_set); i++) {
-        nmo_object_id_t object_id = ID_SET_AT(&delete_set, i);
+    /* Later non-cascading requests must not orphan an included file on
+     * behalf of an earlier cascade. Check owners at the last cascade. */
+    if (plan->cascade_end == 0)
+        runtime_remove_orphan_files(document, repo, logger, report);
+    for (size_t i = 0; i < ID_SET_COUNT(victims); i++) {
+        nmo_object_id_t object_id = ID_SET_AT(victims, i);
         nmo_object_t *detached = NULL;
         nmo_status_t remove_result = nmo_object_repository_take(repo, object_id, &detached);
         /* All IDs were validated in Phase 1a and runtime_collect_delete_set.
@@ -1047,9 +1078,9 @@ nmo_status_t nmo_runtime_execute_delete(
             }
             continue;
         }
-        if (remove_result == NMO_OK && detached != NULL) {
-            detached_objects[detached_count++] = detached;
-        }
+        detached_objects[detached_count++] = detached;
+        if (i + 1 == plan->cascade_end)
+            runtime_remove_orphan_files(document, repo, logger, report);
     }
 
     /* Phase 2: post_delete hooks + destroy (all objects already detached) */
@@ -1072,15 +1103,15 @@ nmo_status_t nmo_runtime_execute_delete(
         }
     }
 
-    nmo_bit_array_dispose(&delete_set.bits);
 
     /* The objects are gone, so the delete has happened whatever this finds:
      * reporting a failure now would make callers roll back into freed objects.
      * A STRICT delete already ran these hooks on the survivors before any
      * state changed. */
-    if (request->flags & NMO_RUNTIME_REQUEST_SAFE_DETACH) {
+    if (plan->safe_detach) {
         if (type_rt != NULL && type_rt->types != NULL) {
-            nmo_status_t remap_result = nmo_runtime_remap_all_refs(repo, type_rt, request->flags);
+            nmo_status_t remap_result = nmo_runtime_remap_all_refs(
+                repo, type_rt, plan->strict_detach ? NMO_RUNTIME_REQUEST_STRICT : 0u);
             if (remap_result != NMO_OK && logger != NULL) {
                 nmo_log(logger, NMO_LOG_WARN,
                         "Dependency check failed after delete (status=%d)",
@@ -1089,39 +1120,40 @@ nmo_status_t nmo_runtime_execute_delete(
         }
     }
 
-    /* Clean up included files whose owners are all deleted.
-     * Iterate in reverse so index shifts from remove don't skip entries. */
-    if (request->flags & NMO_RUNTIME_REQUEST_CASCADE) {
-        uint32_t file_count = 0;
-        nmo_included_file_t *files = nmo_document_get_included_files(document, &file_count);
-        for (uint32_t fi = file_count; fi > 0; fi--) {
-            nmo_included_file_t *f = &files[fi - 1];
-            if (f->owner_ids.count == 0) {
-                continue; /* no owners recorded - not managed */
-            }
-            const nmo_object_id_t *owners =
-                (const nmo_object_id_t *)f->owner_ids.data;
-            bool any_alive = false;
-            for (size_t oi = 0; oi < f->owner_ids.count; oi++) {
-                if (nmo_object_repository_find_by_id(repo, owners[oi]) != NULL) {
-                    any_alive = true;
-                    break;
-                }
-            }
-            if (!any_alive) {
-                if (logger != NULL) {
-                    nmo_log(logger, NMO_LOG_DEBUG,
-                            "Removing orphaned included file %u (%s): all owners deleted",
-                            fi - 1, f->name ? f->name : "<unnamed>");
-                }
-                nmo_document_internal_remove_included_file(document, fi - 1);
-                if (report != NULL) {
-                    report->affected_objects++;
-                }
-            }
-        }
-    }
-
     return NMO_OK;
 }
 
+nmo_status_t nmo_runtime_execute_delete(
+    nmo_document_t *document,
+    const nmo_runtime_request_t *request,
+    nmo_runtime_report_t *report)
+{
+    if (document == NULL || request == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+
+    if (request->payload.destroy.ids == NULL || request->payload.destroy.count == 0) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+
+    nmo_context_t *ctx = nmo_document_get_context(document);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
+    const nmo_type_runtime_t *type_rt = (ctx != NULL) ? nmo_context_get_type_runtime(ctx) : NULL;
+    nmo_logger_t *logger = (ctx != NULL) ? nmo_context_get_logger(ctx) : NULL;
+    if (repo == NULL) return NMO_ERR_INVALID_STATE;
+
+    /* No plan storage survives the batch. Keep hook allocations made on the
+     * document arena independent of cleanup, including on rejected plans. */
+    nmo_arena_t *arena = nmo_arena_create(&document->allocator, 4096);
+    if (arena == NULL) return NMO_ERR_NOMEM;
+    runtime_delete_plan_t plan = {0};
+    nmo_status_t status = runtime_prepare_delete(repo, type_rt, arena, request, &plan);
+    if (status == NMO_OK)
+        status = runtime_apply_delete(document, repo, type_rt, arena, logger, &plan, report);
+    nmo_bit_array_dispose(&plan.strict);
+    nmo_bit_array_dispose(&plan.detach.bits);
+    nmo_bit_array_dispose(&plan.victims.bits);
+    nmo_ref_graph_destroy(plan.graph);
+    nmo_arena_destroy(arena);
+    return status;
+}

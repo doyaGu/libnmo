@@ -1,6 +1,14 @@
 #include "test_framework.h"
 #include <string.h>
 #include "object/nmo_context.h"
+#include "object/nmo_object_edit.h"
+#include "object/builtin/nmo_behavior_schemas.h"
+#include "object/builtin/nmo_group_schemas.h"
+#include "document/nmo_behavior_link_edit.h"
+#include "document/nmo_document_save.h"
+#include "document/nmo_document_load.h"
+#include "format/nmo_chunk.h"
+#include "document/nmo_document_edit.h"
 #include "../../src/document/document_internal.h"
 #include "object/nmo_object_repository.h"
 #include "object/nmo_class_ids.h"
@@ -464,7 +472,152 @@ TEST(delete_rollback, survivor_check_failure_after_destroy_keeps_delete) {
     nmo_context_release(ctx);
 }
 
+
+TEST(delete_rollback, deferred_deletes_commit_as_one_batch)
+{
+    nmo_context_t *ctx = nmo_context_create(NULL);
+    nmo_document_t *doc = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(doc);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(doc);
+    nmo_object_id_t a, b;
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
+        doc, NMO_CID_OBJECT, "first", NMO_GUID_NULL, &a, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
+        doc, NMO_CID_OBJECT, "second", NMO_GUID_NULL, &b, NULL));
+    nmo_document_edit_t *edit;
+    const uint32_t strict = NMO_RUNTIME_REQUEST_STRICT;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "duplicate", &edit));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_rename(edit, a, "transient"));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_destroy(edit, &a, 1, strict, NULL));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_destroy(edit, &a, 1, strict, NULL));
+    ASSERT_EQ(NMO_ERR_NOT_FOUND, nmo_document_edit_commit(edit));
+    ASSERT_EQ(2u, nmo_object_repository_get_count(repo));
+    ASSERT_NOT_NULL(nmo_object_repository_find_by_id(repo, a));
+    ASSERT_NOT_NULL(nmo_object_repository_find_by_name(repo, "first"));
+    ASSERT_NULL(nmo_object_repository_find_by_name(repo, "transient"));
+    const char *path = NMO_TEST_SCRATCH_FILE("rollback-deletes.nmo");
+    ASSERT_EQ(NMO_OK, nmo_document_save_file(doc, path, NULL));
+    nmo_document_t *loaded = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, path, NULL, &loaded));
+    ASSERT_NOT_NULL(nmo_object_repository_find_by_name(nmo_document_get_repository(loaded), "first"));
+    nmo_document_release(loaded);
+    remove(path);
+
+    nmo_type_vtable_t *vt = get_mutable_vtable(ctx, NMO_CID_OBJECT);
+    ASSERT_NOT_NULL(vt);
+    nmo_type_pre_delete_fn saved = vt->pre_delete;
+    for (int fail_at = 2; fail_at > 0; --fail_at) {
+        ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "mixed flags", &edit));
+        ASSERT_EQ(NMO_OK, nmo_object_edit_destroy(edit, &a, 1, 0, NULL));
+        ASSERT_EQ(NMO_OK, nmo_object_edit_destroy(edit, &b, 1, strict, NULL));
+        g_pre_delete_call_count = 0;
+        g_pre_delete_fail_at = fail_at;
+        vt->pre_delete = pre_delete_counting_hook;
+        nmo_status_t status = nmo_document_edit_commit(edit);
+        vt->pre_delete = saved;
+        g_pre_delete_fail_at = -1;
+        ASSERT_EQ(2, g_pre_delete_call_count);
+        if (fail_at == 2) {
+            ASSERT_EQ(NMO_ERR_INVALID_STATE, status);
+            ASSERT_NOT_NULL(nmo_object_repository_find_by_id(repo, a));
+            ASSERT_NOT_NULL(nmo_object_repository_find_by_id(repo, b));
+        } else {
+            ASSERT_EQ(NMO_OK, status);
+            ASSERT_EQ(0u, nmo_object_repository_get_count(repo));
+        }
+    }
+    nmo_document_release(doc);
+    nmo_context_release(ctx);
+}
+
+
+TEST(delete_rollback, link_removal_shares_the_delete_batch)
+{
+    nmo_context_t *ctx = nmo_context_create(NULL);
+    nmo_document_t *doc = nmo_document_create(ctx, NULL);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(doc);
+    nmo_object_id_t parent, from, to, link;
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
+        doc, NMO_CID_BEHAVIOR, "parent", NMO_GUID_NULL, &parent, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
+        doc, NMO_CID_BEHAVIORIO, "from", NMO_GUID_NULL, &from, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
+        doc, NMO_CID_BEHAVIORIO, "to", NMO_GUID_NULL, &to, NULL));
+    nmo_document_edit_t *edit;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "create link", &edit));
+    ASSERT_EQ(NMO_OK, nmo_behavior_edit_add_link(edit, parent, from, to, 1, &link));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
+    nmo_behavior_state_t *state = nmo_object_get_state(nmo_object_repository_find_by_id(repo, parent));
+    nmo_array_t *links = &state->sub_behavior_links;
+    uint32_t flags = state->save_flags;
+    nmo_chunk_t *chunk = nmo_chunk_create(nmo_document_internal_arena(doc));
+    ASSERT_NOT_NULL(chunk);
+    NMO_ARRAY_DATA(nmo_behavior_ref_t, links)[0].chunk = chunk;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "remove twice", &edit));
+    ASSERT_EQ(NMO_OK, nmo_behavior_edit_remove_link(edit, parent, link));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_destroy(edit, &link, 1, NMO_RUNTIME_REQUEST_STRICT, NULL));
+    ASSERT_EQ(NMO_ERR_NOT_FOUND, nmo_document_edit_commit(edit));
+    ASSERT_EQ(flags, state->save_flags);
+    ASSERT_TRUE(state->has_save_flags);
+    ASSERT_EQ(1u, links->count);
+    ASSERT_EQ(link, nmo_behavior_ref_array_get_id(links, 0));
+    ASSERT_TRUE(chunk == NMO_ARRAY_DATA(nmo_behavior_ref_t, links)[0].chunk);
+    ASSERT_NOT_NULL(nmo_object_repository_find_by_id(repo, link));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "retry", &edit));
+    ASSERT_EQ(NMO_OK, nmo_behavior_edit_remove_link(edit, parent, link));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
+    ASSERT_EQ(0u, links->count);
+    ASSERT_NULL(nmo_object_repository_find_by_id(repo, link));
+    nmo_document_release(doc);
+    nmo_context_release(ctx);
+}
+
+
+TEST(delete_rollback, cascade_and_safe_detach_keep_request_scope)
+{
+    nmo_context_t *ctx = nmo_context_create(NULL);
+    nmo_document_t *doc = nmo_document_create(ctx, NULL);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(doc);
+    nmo_object_id_t members[2], groups[2];
+    nmo_document_edit_t *edit;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "groups", &edit));
+    for (size_t i = 0; i < 2; i++) {
+        ASSERT_EQ(NMO_OK, nmo_object_edit_create(edit, &(nmo_object_create_desc_t){
+            .class_id = NMO_CID_3DOBJECT, .name = "member"}, &members[i]));
+        ASSERT_EQ(NMO_OK, nmo_object_edit_create(edit, &(nmo_object_create_desc_t){
+            .class_id = NMO_CID_GROUP, .name = "group"}, &groups[i]));
+        ASSERT_EQ(NMO_OK, nmo_object_edit_add_group_member(edit, groups[i], members[i]));
+    }
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
+    nmo_group_state_t *first = nmo_object_get_state(nmo_object_repository_find_by_id(repo, groups[0]));
+    ASSERT_NOT_NULL(nmo_document_internal_ref_graph(doc));
+    const size_t before = nmo_arena_bytes_used(nmo_document_internal_arena(doc));
+    for (int i = 0; i < 8; ++i) {
+        ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "overlap", &edit));
+        ASSERT_EQ(NMO_OK, nmo_object_edit_destroy(edit, members, 1, NMO_RUNTIME_REQUEST_CASCADE, NULL));
+        ASSERT_EQ(NMO_OK, nmo_object_edit_destroy(edit, groups, 1, NMO_RUNTIME_REQUEST_STRICT, NULL));
+        ASSERT_EQ(NMO_ERR_NOT_FOUND, nmo_document_edit_commit(edit));
+        ASSERT_EQ(before, nmo_arena_bytes_used(nmo_document_internal_arena(doc)));
+    }
+    ASSERT_EQ(4u, nmo_object_repository_get_count(repo));
+    ASSERT_EQ(1u, first->object_ids.count);
+    ASSERT_NOT_NULL(nmo_document_internal_ref_graph(doc));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "mixed policies", &edit));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_destroy(edit, members, 1, NMO_RUNTIME_REQUEST_SAFE_DETACH, NULL));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_destroy(edit, members + 1, 1, NMO_RUNTIME_REQUEST_CASCADE, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
+    ASSERT_EQ(1u, nmo_object_repository_get_count(repo));
+    ASSERT_NOT_NULL(nmo_object_repository_find_by_id(repo, groups[0]));
+    ASSERT_EQ(0u, first->object_ids.count);
+    ASSERT_NULL(nmo_object_repository_find_by_id(repo, groups[1]));
+    nmo_document_release(doc);
+    nmo_context_release(ctx);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(delete_rollback, cascade_and_safe_detach_keep_request_scope);
+    REGISTER_TEST(delete_rollback, link_removal_shares_the_delete_batch);
+    REGISTER_TEST(delete_rollback, deferred_deletes_commit_as_one_batch);
     REGISTER_TEST(delete_rollback, pre_delete_failure_strict_no_detach);
     REGISTER_TEST(delete_rollback, pre_delete_failure_non_strict_proceeds);
     REGISTER_TEST(delete_rollback, all_hooks_pass);

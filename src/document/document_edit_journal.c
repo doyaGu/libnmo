@@ -3,7 +3,8 @@
  * @brief Document edit journal Implementation.
  */
 
-#include "document_edit_journal_internal.h"
+#include "document_edit_internal.h"
+#include "nmo_runtime_kernel.h"
 
 #include <stdint.h>
 #include <stdlib.h>
@@ -25,8 +26,6 @@ static nmo_document_edit_action_list_t *journal_action_list(
     switch (phase) {
         case NMO_DOCUMENT_EDIT_ACTION_ROLLBACK:
             return &journal->rollback;
-        case NMO_DOCUMENT_EDIT_ACTION_COMMIT:
-            return &journal->commit;
         case NMO_DOCUMENT_EDIT_ACTION_CLEANUP:
             return &journal->cleanup;
         default:
@@ -71,7 +70,14 @@ static void journal_action_list_run_reverse(
     while (list->count > checkpoint) {
         list->count--;
         nmo_document_edit_action_t action = list->items[list->count];
-        (void)action.fn(edit, action.payload);
+        nmo_status_t status = action.fn(edit, action.payload);
+        if (status != NMO_OK) {
+            /* Run the remaining actions and preserve the original edit error. */
+            nmo_log(nmo_context_get_logger(nmo_document_get_context(edit->document)),
+                    NMO_LOG_ERROR, "Edit %s action %zu failed: %s",
+                    list == &edit->journal.rollback ? "rollback" : "cleanup",
+                    list->count, nmo_error_string(status));
+        }
     }
 }
 
@@ -93,7 +99,6 @@ void nmo_document_edit_journal_dispose(
         return;
     }
     free(journal->rollback.items);
-    free(journal->commit.items);
     free(journal->cleanup.items);
     if (journal->arena != NULL) {
         nmo_arena_destroy(journal->arena);
@@ -149,7 +154,7 @@ nmo_document_edit_journal_checkpoint_t nmo_document_edit_journal_checkpoint(
 {
     return (nmo_document_edit_journal_checkpoint_t){
         .rollback_count = journal != NULL ? journal->rollback.count : 0u,
-        .commit_count = journal != NULL ? journal->commit.count : 0u,
+        .delete_tail = journal != NULL ? journal->delete_tail : NULL,
         .cleanup_count = journal != NULL ? journal->cleanup.count : 0u,
     };
 }
@@ -202,8 +207,11 @@ void nmo_document_edit_journal_abort(
     }
     journal_action_list_run_reverse(
         &journal->rollback, edit, checkpoint.rollback_count);
-    if (journal->commit.count > checkpoint.commit_count) {
-        journal->commit.count = checkpoint.commit_count;
+    journal->delete_tail = checkpoint.delete_tail;
+    if (journal->delete_tail != NULL) {
+        journal->delete_tail->payload.destroy.next = NULL;
+    } else {
+        journal->delete_head = NULL;
     }
     journal_action_list_run_reverse(
         &journal->cleanup, edit, checkpoint.cleanup_count);
@@ -216,23 +224,6 @@ void nmo_document_edit_journal_rollback_all(
     if (journal != NULL) {
         journal_action_list_run_reverse(&journal->rollback, edit, 0u);
     }
-}
-
-nmo_status_t nmo_document_edit_journal_run_commit(
-    nmo_document_edit_journal_t *journal,
-    nmo_document_edit_t *edit)
-{
-    if (journal == NULL) {
-        return NMO_ERR_INVALID_ARGUMENT;
-    }
-    for (size_t i = 0; i < journal->commit.count; i++) {
-        nmo_document_edit_action_t action = journal->commit.items[i];
-        nmo_status_t status = action.fn(edit, action.payload);
-        if (status != NMO_OK) {
-            return status;
-        }
-    }
-    return NMO_OK;
 }
 
 void nmo_document_edit_journal_cleanup_all(

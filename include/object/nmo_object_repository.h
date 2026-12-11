@@ -231,6 +231,11 @@ NMO_API size_t nmo_object_repository_get_count(const nmo_object_repository_t *re
 NMO_API nmo_object_t **nmo_object_repository_get_all(nmo_object_repository_t *repository,
                                                      size_t *out_count);
 
+/** Same borrowed scratch storage as get_all. An empty repository succeeds
+ * with NULL and zero. Allocation failures return an error instead. */
+NMO_API nmo_status_t nmo_object_repository_get_all_checked(
+    nmo_object_repository_t *repository, nmo_object_t ***objects, size_t *count);
+
 /**
  * @brief Get object by index
  * @ownership borrowed (owned by repository)

@@ -6,7 +6,7 @@
  * Refactored to use nmo_ref_enumerate.h visitor pattern.
  */
 
-#include "object/nmo_ref_graph.h"
+#include "ref_graph_internal.h"
 #include "object/nmo_ref_enumerate.h"
 #include "object/nmo_object_repository.h"
 #include "object_scan_internal.h"
@@ -42,17 +42,6 @@ typedef struct nmo_ref_adjacency_entry {
     nmo_object_id_t object_id;
     size_t edge_index;
 } nmo_ref_adjacency_entry_t;
-
-typedef struct nmo_ref_edge_cursor {
-    const nmo_ref_graph_t *graph;
-    const nmo_ref_adjacency_entry_t *entries;
-    size_t count;
-    size_t pos;
-    nmo_object_id_t object_id;
-    nmo_ref_direction_t direction;
-    size_t scan_pos;
-    bool indexed;
-} nmo_ref_edge_cursor_t;
 
 /**
  * @brief Reference graph structure
@@ -289,7 +278,28 @@ static bool ref_graph_adjacency_range(
     return true;
 }
 
-static void ref_graph_edge_cursor_init(
+static size_t ref_graph_count_object_edges(
+    const nmo_ref_graph_t *graph,
+    nmo_object_id_t object_id,
+    nmo_ref_direction_t direction)
+{
+    size_t count = 0;
+    if (ref_graph_adjacency_range(graph, object_id, direction, NULL, &count)) {
+        return count;
+    }
+
+    if (graph == NULL) {
+        return 0;
+    }
+    for (size_t i = 0; i < graph->edge_count; ++i) {
+        if (ref_graph_edge_matches(&graph->edges[i], object_id, direction)) {
+            count++;
+        }
+    }
+    return count;
+}
+
+void nmo_ref_edge_cursor_init(
     const nmo_ref_graph_t *graph,
     nmo_object_id_t object_id,
     nmo_ref_direction_t direction,
@@ -301,9 +311,12 @@ static void ref_graph_edge_cursor_init(
     cursor->direction = direction;
     cursor->indexed = ref_graph_adjacency_range(
         graph, object_id, direction, &cursor->entries, &cursor->count);
+    if (!cursor->indexed) {
+        cursor->count = ref_graph_count_object_edges(graph, object_id, direction);
+    }
 }
 
-static const nmo_ref_edge_t *ref_graph_edge_cursor_next(
+const nmo_ref_edge_t *nmo_ref_edge_cursor_next(
     nmo_ref_edge_cursor_t *cursor)
 {
     if (cursor == NULL || cursor->graph == NULL) {
@@ -326,27 +339,6 @@ static const nmo_ref_edge_t *ref_graph_edge_cursor_next(
         }
     }
     return NULL;
-}
-
-static size_t ref_graph_count_object_edges(
-    const nmo_ref_graph_t *graph,
-    nmo_object_id_t object_id,
-    nmo_ref_direction_t direction)
-{
-    size_t count = 0;
-    if (ref_graph_adjacency_range(graph, object_id, direction, NULL, &count)) {
-        return count;
-    }
-
-    if (graph == NULL) {
-        return 0;
-    }
-    for (size_t i = 0; i < graph->edge_count; ++i) {
-        if (ref_graph_edge_matches(&graph->edges[i], object_id, direction)) {
-            count++;
-        }
-    }
-    return count;
 }
 
 /* ============================================================================
@@ -478,7 +470,9 @@ nmo_status_t nmo_ref_graph_get_object_edges(nmo_ref_graph_t *graph,
                          "invalid argument");
     }
     
-    size_t match_count = ref_graph_count_object_edges(graph, object_id, direction);
+    nmo_ref_edge_cursor_t cursor;
+    nmo_ref_edge_cursor_init(graph, object_id, direction, &cursor);
+    size_t match_count = cursor.count;
     if (match_count == 0) {
         *edges = NULL;
         *count = 0;
@@ -494,12 +488,10 @@ nmo_status_t nmo_ref_graph_get_object_edges(nmo_ref_graph_t *graph,
                          "failed to allocate edge array");
     }
     
-    nmo_ref_edge_cursor_t cursor;
-    ref_graph_edge_cursor_init(graph, object_id, direction, &cursor);
     size_t idx = 0;
     const nmo_ref_edge_t *edge = NULL;
     while (idx < match_count &&
-           (edge = ref_graph_edge_cursor_next(&cursor)) != NULL) {
+           (edge = nmo_ref_edge_cursor_next(&cursor)) != NULL) {
         result[idx++] = *edge;
     }
     
@@ -719,10 +711,10 @@ nmo_status_t nmo_ref_graph_mark_reachable(
 
     for (size_t queue_pos = 0; queue_pos < queue_count; ++queue_pos) {
         nmo_ref_edge_cursor_t cursor;
-        ref_graph_edge_cursor_init(
+        nmo_ref_edge_cursor_init(
             graph, queue[queue_pos], NMO_REF_DIR_OUTGOING, &cursor);
         const nmo_ref_edge_t *edge = NULL;
-        while ((edge = ref_graph_edge_cursor_next(&cursor)) != NULL) {
+        while ((edge = nmo_ref_edge_cursor_next(&cursor)) != NULL) {
             nmo_object_id_t to = edge->to;
             if (to == NMO_OBJECT_ID_NONE) continue;
             int irc = id_set_insert(&marked, &marked_count, &marked_cap,
@@ -1008,13 +1000,13 @@ static void cycle_dfs_visit(cycle_dfs_state_t *st, nmo_object_id_t start_id,
 
     frames[frame_top].id = start_id;
     frames[frame_top].entry_kind = start_kind;
-    ref_graph_edge_cursor_init(
+    nmo_ref_edge_cursor_init(
         st->graph, start_id, NMO_REF_DIR_OUTGOING, &frames[frame_top].edges);
     frame_top++;
 
     while (frame_top > 0) {
         cycle_dfs_frame_t *f = &frames[frame_top - 1];
-        const nmo_ref_edge_t *edge = ref_graph_edge_cursor_next(&f->edges);
+        const nmo_ref_edge_t *edge = nmo_ref_edge_cursor_next(&f->edges);
 
         if (edge == NULL) {
             st->stack_size--;
@@ -1039,7 +1031,7 @@ static void cycle_dfs_visit(cycle_dfs_state_t *st, nmo_object_id_t start_id,
 
             frames[frame_top].id = target;
             frames[frame_top].entry_kind = edge->kind;
-            ref_graph_edge_cursor_init(
+            nmo_ref_edge_cursor_init(
                 st->graph, target, NMO_REF_DIR_OUTGOING, &frames[frame_top].edges);
             frame_top++;
         }

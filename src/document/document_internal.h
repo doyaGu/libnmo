@@ -87,7 +87,7 @@ struct nmo_document {
     /* Object index (Phase 5) */
     nmo_object_index_t *object_index;
     nmo_object_query_index_t *object_query_index;
-    bool edit_active;
+    nmo_document_edit_t *active_edit;
 
     /* Reference resolver (initialised on demand) */
     nmo_reference_resolver_t *reference_resolver;
@@ -377,8 +377,6 @@ nmo_status_t nmo_document_internal_get_objects(
     size_t *out_count);
 nmo_ref_graph_t *nmo_document_internal_ref_graph(nmo_document_t *document);
 
-nmo_status_t nmo_document_internal_acquire_edit(nmo_document_t *document);
-void nmo_document_internal_release_edit(nmo_document_t *document);
 nmo_status_t nmo_document_edit_defer_destroy_objects(
     nmo_document_edit_t *edit,
     const nmo_object_id_t *object_ids,

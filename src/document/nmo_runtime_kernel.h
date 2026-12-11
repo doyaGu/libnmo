@@ -78,6 +78,8 @@ typedef struct nmo_runtime_request {
         struct {
             const nmo_object_id_t *ids;
             size_t count;
+            /* Deferred requests in one atomic edit, in submission order. */
+            struct nmo_runtime_request *next;
         } destroy;
     } payload;
 } nmo_runtime_request_t;

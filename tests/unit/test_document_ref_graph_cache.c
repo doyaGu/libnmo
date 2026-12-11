@@ -4,6 +4,8 @@
 #include "../../src/document/document_internal.h"
 #include "object/nmo_class_ids.h"
 #include "object/nmo_ref_graph.h"
+#include "object/nmo_object_edit.h"
+#include "object/nmo_object_refs.h"
 #include "object/builtin/nmo_group_schemas.h"
 #include "object/nmo_object_repository.h"
 #include "format/nmo_object.h"
@@ -245,7 +247,76 @@ TEST(ref_graph_cache, post_delete_event_sees_invalidated_graph) {
     nmo_context_release(ctx);
 }
 
+TEST(ref_graph_cache, reads_follow_edits_and_rollback) {
+    nmo_context_t *ctx = nmo_context_create(NULL);
+    nmo_document_t *doc = nmo_document_create(ctx, NULL);
+    nmo_object_id_t member, group;
+    nmo_document_edit_t *edit;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "group", &edit));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_create(edit, &(nmo_object_create_desc_t){
+        .class_id = NMO_CID_3DOBJECT}, &member));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_create(edit, &(nmo_object_create_desc_t){
+        .class_id = NMO_CID_GROUP}, &group));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_add_group_member(edit, group, member));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
+
+    /* Start with a cold cache, then repeat with the restored graph cached. */
+    for (int i = 0; i < 2; ++i) {
+        nmo_object_refs_result_t counts;
+        ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "remove", &edit));
+        ASSERT_EQ(NMO_OK, nmo_object_edit_remove_group_member(edit, group, member));
+        ASSERT_EQ(NMO_OK, nmo_object_refs_iterate(
+            doc, member, NMO_OBJECT_REFS_INCOMING, NULL, NULL, &counts));
+        ASSERT_EQ(0u, counts.incoming);
+        nmo_document_edit_rollback(edit);
+        ASSERT_EQ(NMO_OK, nmo_object_refs_iterate(
+            doc, member, NMO_OBJECT_REFS_INCOMING, NULL, NULL, &counts));
+        ASSERT_EQ(1u, counts.incoming);
+    }
+    nmo_document_release(doc);
+    nmo_context_release(ctx);
+}
+
+static bool stop_at_first_edge(const nmo_object_refs_edge_t *edge, void *user)
+{
+    if (edge->peer != NULL && !edge->is_incoming) ++*(size_t *)user;
+    return false;
+}
+
+TEST(ref_graph_cache, repeated_queries_do_not_accumulate_edge_copies) {
+    nmo_context_t *ctx = nmo_context_create(NULL);
+    nmo_document_t *doc = nmo_document_create(ctx, NULL);
+    nmo_document_edit_t *edit;
+    nmo_object_id_t group;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "two members", &edit));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_create(edit, &(nmo_object_create_desc_t){
+        .class_id = NMO_CID_GROUP}, &group));
+    for (int i = 0; i < 2; ++i) {
+        nmo_object_id_t member;
+        ASSERT_EQ(NMO_OK, nmo_object_edit_create(edit, &(nmo_object_create_desc_t){
+            .class_id = NMO_CID_3DOBJECT}, &member));
+        ASSERT_EQ(NMO_OK, nmo_object_edit_add_group_member(edit, group, member));
+    }
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
+    ASSERT_NOT_NULL(nmo_document_internal_ref_graph(doc));
+    const size_t before = nmo_arena_bytes_used(doc->ref_graph_arena);
+    for (int i = 0; i < 64; ++i) {
+        size_t visited = 0;
+        nmo_object_refs_result_t counts;
+        ASSERT_EQ(NMO_OK, nmo_object_refs_iterate(doc, group, NMO_OBJECT_REFS_BOTH,
+            i % 2 ? stop_at_first_edge : NULL, &visited, &counts));
+        ASSERT_EQ(2u, counts.outgoing);
+        ASSERT_EQ(0u, counts.incoming);
+        ASSERT_EQ((size_t)(i % 2), visited);
+    }
+    ASSERT_EQ(before, nmo_arena_bytes_used(doc->ref_graph_arena));
+    nmo_document_release(doc);
+    nmo_context_release(ctx);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(ref_graph_cache, reads_follow_edits_and_rollback);
+    REGISTER_TEST(ref_graph_cache, repeated_queries_do_not_accumulate_edge_copies);
     REGISTER_TEST(ref_graph_cache, cached_same_pointer);
     REGISTER_TEST(ref_graph_cache, invalidated_after_create);
     REGISTER_TEST(ref_graph_cache, invalidated_after_delete);

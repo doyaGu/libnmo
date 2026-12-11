@@ -16,25 +16,20 @@
 #include "type/nmo_reflection.h"
 
 #include "document_edit_internal.h"
+#include "../object/object_rename_internal.h"
 
 #include <string.h>
 
-typedef struct rename_object_action {
-    nmo_object_id_t id;
-    const char *name;
-} rename_object_action_t;
-
 static nmo_status_t rollback_rename_object(nmo_document_edit_t *edit, void *payload)
 {
-    rename_object_action_t *action = (rename_object_action_t *)payload;
-    if (edit == NULL || action == NULL) {
-        return NMO_ERR_INVALID_ARGUMENT;
-    }
-    nmo_object_repository_t *repo = nmo_document_internal_repository(edit->document);
-    if (repo == NULL) {
-        return NMO_ERR_INVALID_STATE;
-    }
-    return nmo_object_repository_rename(repo, action->id, action->name);
+    nmo_repository_undo_name(nmo_document_internal_repository(edit->document), payload);
+    return NMO_OK;
+}
+
+static nmo_status_t cleanup_rename_object(nmo_document_edit_t *edit, void *payload)
+{
+    nmo_repository_dispose_name(nmo_document_internal_repository(edit->document), payload);
+    return NMO_OK;
 }
 
 /* RCKGrid::RCKGrid sets the attribute named "Grid" on a new grid, with no
@@ -711,44 +706,20 @@ nmo_status_t nmo_object_edit_rename(
         return arena_mark_result;
     }
 
-    const char *old_name = nmo_object_get_name(object);
-    const char *old_name_copy = NULL;
-    if (old_name != NULL) {
-        size_t old_name_len = strlen(old_name) + 1u;
-        char *copy = (char *)nmo_document_edit_alloc(edit, old_name_len, 1);
-        if (copy == NULL) {
-            return document_edit_abort_arena_status(
-                edit, checkpoint, NMO_ERR_NOMEM);
-        }
-        memcpy(copy, old_name, old_name_len);
-        old_name_copy = copy;
+    nmo_name_change_t *change = nmo_document_edit_alloc(
+        edit, sizeof(*change), _Alignof(nmo_name_change_t));
+    if (!change) return document_edit_abort_arena_status(edit, checkpoint, NMO_ERR_NOMEM);
+    *change = (nmo_name_change_t){0};
+    nmo_status_t status = nmo_document_edit_journal_push_rollback_cleanup(
+        &edit->journal, edit, rollback_rename_object, cleanup_rename_object, change);
+    if (status == NMO_OK) {
+        status = nmo_repository_change_name(repo, object, new_name, change);
+    }
+    if (status != NMO_OK) {
+        return document_edit_abort_arena_status(edit, checkpoint, status);
     }
 
-    rename_object_action_t *rollback =
-        (rename_object_action_t *)nmo_document_edit_alloc(
-            edit, sizeof(*rollback), _Alignof(rename_object_action_t));
-    if (rollback == NULL) {
-        return document_edit_abort_arena_status(
-            edit, checkpoint, NMO_ERR_NOMEM);
-    }
-    rollback->id = object_id;
-    rollback->name = old_name_copy;
-
-    nmo_status_t push_result =
-        document_edit_push_rollback_or_abort(
-            edit, checkpoint, rollback_rename_object, rollback);
-    if (push_result != NMO_OK) {
-        return document_edit_abort_arena_status(
-            edit, checkpoint, push_result);
-    }
-
-    nmo_status_t rename_result =
-        nmo_object_repository_rename(repo, object_id, new_name);
-    if (rename_result != NMO_OK) {
-        return document_edit_abort_arena_status(
-            edit, checkpoint, rename_result);
-    }
-
+    if (change->object) edit->renamed_since_rebuild = true;
     nmo_document_edit_mark(edit, NMO_DOCUMENT_EDIT_NAMES);
     return document_edit_checkpoint_release_arena(edit, &checkpoint);
 }

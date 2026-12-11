@@ -8,7 +8,8 @@
  * in src/behavior/behavior_acceleration.c.
  */
 
-#include "document_internal.h"
+#include "document_edit_internal.h"
+#include "../object/object_rename_internal.h"
 #include "extension/nmo_behavior_registry.h"
 #include "extension/nmo_extension_registry.h"
 #include "core/nmo_utils.h"
@@ -65,6 +66,9 @@ nmo_object_repository_t *nmo_document_internal_repository(const nmo_document_t *
 
 nmo_ref_graph_t *nmo_document_internal_ref_graph(nmo_document_t *document) {
     if (document == NULL) return NULL;
+    if (document->active_edit && document->active_edit->ref_graph_dirty) {
+        nmo_document_internal_invalidate_ref_graph(document);
+    }
     if (document->cached_ref_graph != NULL) {
         return document->cached_ref_graph;
     }
@@ -88,11 +92,20 @@ nmo_ref_graph_t *nmo_document_internal_ref_graph(nmo_document_t *document) {
 
     document->cached_ref_graph = nmo_ref_graph_create(
         document->repository, type_rt->types, document->ref_graph_arena);
+    if (document->cached_ref_graph == NULL) {
+        nmo_arena_reset(document->ref_graph_arena);
+    } else if (document->active_edit) {
+        document->active_edit->built_ref_graph = true;
+    }
     return document->cached_ref_graph;
 }
 
 void nmo_document_internal_invalidate_ref_graph(nmo_document_t *document) {
     if (document == NULL) return;
+    if (document->active_edit) {
+        document->active_edit->ref_graph_dirty = false;
+        document->active_edit->built_ref_graph = false;
+    }
     if (document->cached_ref_graph != NULL) {
         nmo_ref_graph_destroy(document->cached_ref_graph);
         document->cached_ref_graph = NULL;
@@ -557,8 +570,7 @@ nmo_status_t nmo_document_internal_get_objects(
         return NMO_OK;
     }
 
-    *out_objects = nmo_object_repository_get_all(repo, out_count);
-    return NMO_OK;
+    return nmo_object_repository_get_all_checked(repo, out_objects, out_count);
 }
 
 /**
@@ -579,6 +591,45 @@ void nmo_document_internal_set_object_index(nmo_document_t *document, nmo_object
  */
 nmo_object_index_t *nmo_document_internal_object_index(const nmo_document_t *document) {
     return (document != NULL) ? document->object_index : NULL;
+}
+
+/* Script validation can rebuild indexes between two renames. The undo
+ * records on each side belong to different tables, so journal the swap
+ * exactly where it occurs. Consecutive reads need no extra snapshot. */
+static nmo_status_t rollback_indexes(nmo_document_edit_t *edit, void *payload)
+{
+    nmo_index_tables_t *saved = payload;
+    nmo_index_finish_rebuild(edit->document->object_index, *saved, false);
+    *saved = (nmo_index_tables_t){0};
+    edit->renamed_since_rebuild = true;
+    return NMO_OK;
+}
+
+static nmo_status_t cleanup_indexes(nmo_document_edit_t *edit, void *payload)
+{
+    nmo_index_finish_rebuild(edit->document->object_index, *(nmo_index_tables_t *)payload, true);
+    return NMO_OK;
+}
+
+static nmo_status_t rebuild_edit_indexes(nmo_document_edit_t *edit, uint32_t flags)
+{
+    nmo_object_index_t *index = edit->document->object_index;
+    nmo_document_edit_journal_t *journal = &edit->journal;
+    nmo_document_edit_journal_checkpoint_t checkpoint = nmo_document_edit_journal_checkpoint(journal);
+    nmo_index_tables_t *saved = nmo_document_edit_journal_alloc(
+        journal, sizeof(*saved), _Alignof(nmo_index_tables_t));
+    if (!saved) return NMO_ERR_NOMEM;
+    *saved = (nmo_index_tables_t){0};
+    NMO_RETURN_IF_ERROR(nmo_document_edit_journal_push_rollback_cleanup(
+        journal, edit, rollback_indexes, cleanup_indexes, saved));
+    *saved = nmo_index_detach_tables(index);
+    nmo_status_t result = nmo_object_index_rebuild(index, flags | saved->flags);
+    if (result != NMO_OK) {
+        nmo_document_edit_journal_abort(journal, edit, checkpoint);
+        return result;
+    }
+    edit->renamed_since_rebuild = false;
+    return NMO_OK;
 }
 
 /**
@@ -606,7 +657,10 @@ nmo_status_t nmo_document_internal_rebuild_indexes(nmo_document_t *document, uin
     }
     
     /* Rebuild object index */
-    nmo_status_t result = nmo_object_index_rebuild(document->object_index, flags);
+    nmo_document_edit_t *edit = document->active_edit;
+    nmo_status_t result = edit && edit->renamed_since_rebuild && (flags & NMO_INDEX_BUILD_NAME)
+        ? rebuild_edit_indexes(edit, flags)
+        : nmo_object_index_rebuild(document->object_index, flags);
     if (result != NMO_OK) {
         return result;
     }

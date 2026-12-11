@@ -18,7 +18,6 @@ typedef nmo_status_t (*nmo_document_edit_action_fn)(
 
 typedef enum nmo_document_edit_action_phase {
     NMO_DOCUMENT_EDIT_ACTION_ROLLBACK = 0,
-    NMO_DOCUMENT_EDIT_ACTION_COMMIT,
     NMO_DOCUMENT_EDIT_ACTION_CLEANUP
 } nmo_document_edit_action_phase_t;
 
@@ -36,13 +35,14 @@ typedef struct nmo_document_edit_action_list {
 typedef struct nmo_document_edit_journal {
     nmo_arena_t *arena;
     nmo_document_edit_action_list_t rollback;
-    nmo_document_edit_action_list_t commit;
+    struct nmo_runtime_request *delete_head;
+    struct nmo_runtime_request *delete_tail;
     nmo_document_edit_action_list_t cleanup;
 } nmo_document_edit_journal_t;
 
 typedef struct nmo_document_edit_journal_checkpoint {
     size_t rollback_count;
-    size_t commit_count;
+    struct nmo_runtime_request *delete_tail;
     size_t cleanup_count;
     nmo_arena_mark_t arena_mark;
     bool arena_mark_active;
@@ -86,9 +86,6 @@ void nmo_document_edit_journal_abort(
     nmo_document_edit_t *edit,
     nmo_document_edit_journal_checkpoint_t checkpoint);
 void nmo_document_edit_journal_rollback_all(
-    nmo_document_edit_journal_t *journal,
-    nmo_document_edit_t *edit);
-nmo_status_t nmo_document_edit_journal_run_commit(
     nmo_document_edit_journal_t *journal,
     nmo_document_edit_t *edit);
 void nmo_document_edit_journal_cleanup_all(

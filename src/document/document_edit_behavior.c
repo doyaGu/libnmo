@@ -6,6 +6,7 @@
 #include "document_internal.h"
 #include "document_edit_journal_internal.h"
 #include "object/nmo_class_ids.h"
+#include "format/nmo_chunk.h"
 #include "type/nmo_object_guids.h"
 #include "object/builtin/nmo_behavior_schemas.h"
 #include "object/builtin/nmo_behaviorlink_schemas.h"
@@ -13,30 +14,12 @@
 
 #include "document_edit_internal.h"
 
-static nmo_status_t document_edit_push_commit_or_abort(
-    nmo_document_edit_t *edit,
-    document_edit_checkpoint_t checkpoint,
-    nmo_document_edit_action_fn fn,
-    void *payload)
+static nmo_status_t snapshot_link_flags(nmo_document_edit_t *edit, nmo_behavior_state_t *parent)
 {
-    nmo_status_t status = document_edit_push_commit(edit, fn, payload);
-    if (status != NMO_OK) {
-        return document_edit_abort_status(edit, checkpoint, status);
-    }
-    return NMO_OK;
-}
-
-static nmo_status_t commit_destroy_object(nmo_document_edit_t *edit, void *payload)
-{
-    object_id_action_t *action = (object_id_action_t *)payload;
-    if (edit == NULL || action == NULL) {
-        return NMO_ERR_INVALID_ARGUMENT;
-    }
-    return nmo_document_internal_destroy_objects(
-        edit->document,
-        &action->id,
-        1,
-        NMO_RUNTIME_REQUEST_STRICT | NMO_RUNTIME_REQUEST_DEFER_CACHE_INVALIDATION, NULL);
+    NMO_RETURN_IF_ERROR(document_edit_push_bytes_snapshot(
+        edit, &parent->save_flags, sizeof(parent->save_flags)));
+    return document_edit_push_bytes_snapshot(
+        edit, &parent->has_save_flags, sizeof(parent->has_save_flags));
 }
 
 nmo_status_t nmo_behavior_edit_add_link(
@@ -134,21 +117,13 @@ nmo_status_t nmo_behavior_edit_add_link(
         return document_edit_abort_arena_status(
             edit, checkpoint, NMO_ERR_INTERNAL);
     }
-    nmo_status_t append_result =
-        nmo_behavior_ref_array_append(
-            &parent_state->sub_behavior_links, link_id, NULL);
-    if (append_result != NMO_OK) {
-        return document_edit_abort_arena_status(
-            edit, checkpoint, append_result);
-    }
-
     array_id_action_t *array_action = NULL;
     nmo_status_t array_action_result =
         document_edit_make_array_id_action(
             edit,
             &parent_state->sub_behavior_links,
             link_id,
-            parent_state->sub_behavior_links.count - 1u,
+            parent_state->sub_behavior_links.count,
             &array_action);
     if (array_action_result != NMO_OK) {
         return document_edit_abort_arena_status(
@@ -162,6 +137,15 @@ nmo_status_t nmo_behavior_edit_add_link(
             edit, checkpoint, push_array_result);
     }
 
+    nmo_status_t flags_status = snapshot_link_flags(edit, parent_state);
+    if (flags_status != NMO_OK) {
+        return document_edit_abort_arena_status(edit, checkpoint, flags_status);
+    }
+    nmo_status_t append_result = nmo_behavior_ref_array_append(
+        &parent_state->sub_behavior_links, link_id, NULL);
+    if (append_result != NMO_OK) {
+        return document_edit_abort_arena_status(edit, checkpoint, append_result);
+    }
     parent_state->save_flags |= CK_STATESAVE_BEHAVIORSUBLINKS;
     parent_state->has_save_flags = true;
     nmo_document_edit_mark(edit, NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH | NMO_DOCUMENT_EDIT_REFERENCES);
@@ -171,6 +155,32 @@ nmo_status_t nmo_behavior_edit_add_link(
         *out_link_id = link_id;
     }
     return release_result;
+}
+
+/* A link reference may own an inline chunk. Transfer it to the journal
+ * during removal so a failed batch can restore the complete entry. */
+typedef struct removed_link {
+    nmo_array_t *links;
+    size_t index;
+    nmo_behavior_ref_t value;
+} removed_link_t;
+
+static nmo_status_t restore_link(nmo_document_edit_t *edit, void *payload)
+{
+    (void)edit;
+    removed_link_t *saved = payload;
+    if (saved->links == NULL) return NMO_OK;
+    NMO_RETURN_IF_ERROR(nmo_array_insert(saved->links, saved->index, &saved->value));
+    saved->value.chunk = NULL;
+    return NMO_OK;
+}
+
+static nmo_status_t dispose_link(nmo_document_edit_t *edit, void *payload)
+{
+    (void)edit;
+    removed_link_t *saved = payload;
+    if (saved->value.chunk != NULL) nmo_chunk_destroy(saved->value.chunk);
+    return NMO_OK;
 }
 
 nmo_status_t nmo_behavior_edit_remove_link(
@@ -223,31 +233,31 @@ nmo_status_t nmo_behavior_edit_remove_link(
         return arena_mark_result;
     }
 
-    array_id_action_t *array_action = NULL;
-    nmo_status_t array_action_result =
-        document_edit_make_array_id_action(
-            edit,
-            &parent_state->sub_behavior_links,
-            link_id,
-            index,
-            &array_action);
-    if (array_action_result != NMO_OK) {
-        return document_edit_abort_arena_status(
-            edit, checkpoint, array_action_result);
+    removed_link_t *saved = nmo_document_edit_alloc(edit, sizeof(*saved), _Alignof(removed_link_t));
+    if (!saved) return document_edit_abort_arena_status(edit, checkpoint, NMO_ERR_NOMEM);
+    *saved = (removed_link_t){.links = &parent_state->sub_behavior_links, .index = index};
+    nmo_status_t status = snapshot_link_flags(edit, parent_state);
+    if (status == NMO_OK) {
+        status = nmo_document_edit_defer_destroy_objects(
+            edit, &link_id, 1, NMO_RUNTIME_REQUEST_STRICT);
     }
-    object_id_action_t *object_action = NULL;
-    nmo_status_t object_action_result =
-        document_edit_make_object_id_action(edit, link_id, &object_action);
-    if (object_action_result != NMO_OK) {
-        return document_edit_abort_arena_status(
-            edit, checkpoint, object_action_result);
+    if (status == NMO_OK) {
+        status = nmo_document_edit_journal_push_rollback_cleanup(
+            &edit->journal, edit, restore_link, dispose_link, saved);
+    }
+    if (status != NMO_OK) {
+        return document_edit_abort_arena_status(edit, checkpoint, status);
     }
 
-    nmo_status_t remove_result =
-        nmo_array_remove(&parent_state->sub_behavior_links, index, NULL);
-    if (remove_result != NMO_OK) {
-        return document_edit_abort_arena_status(
-            edit, checkpoint, remove_result);
+    nmo_behavior_ref_t *entry = &NMO_ARRAY_DATA(nmo_behavior_ref_t, saved->links)[index];
+    saved->value = *entry;
+    entry->chunk = NULL;
+    status = nmo_array_remove(saved->links, index, NULL);
+    if (status != NMO_OK) {
+        entry->chunk = saved->value.chunk;
+        saved->value.chunk = NULL;
+        saved->links = NULL;
+        return document_edit_abort_arena_status(edit, checkpoint, status);
     }
     if (parent_state->sub_behavior_links.count == 0) {
         parent_state->save_flags &= ~CK_STATESAVE_BEHAVIORSUBLINKS;
@@ -255,21 +265,6 @@ nmo_status_t nmo_behavior_edit_remove_link(
         parent_state->save_flags |= CK_STATESAVE_BEHAVIORSUBLINKS;
     }
     parent_state->has_save_flags = true;
-
-    nmo_status_t rollback_result =
-        document_edit_push_rollback_or_abort(
-            edit, checkpoint, document_edit_rollback_insert_array_id, array_action);
-    if (rollback_result != NMO_OK) {
-        return document_edit_abort_arena_status(
-            edit, checkpoint, rollback_result);
-    }
-    nmo_status_t commit_result =
-        document_edit_push_commit_or_abort(
-            edit, checkpoint, commit_destroy_object, object_action);
-    if (commit_result != NMO_OK) {
-        return document_edit_abort_arena_status(
-            edit, checkpoint, commit_result);
-    }
 
     nmo_document_edit_mark(edit, NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH | NMO_DOCUMENT_EDIT_REFERENCES);
     return document_edit_checkpoint_release_arena(edit, &checkpoint);
