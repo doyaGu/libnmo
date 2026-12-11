@@ -747,10 +747,11 @@ TEST(mesh_optimize, non_entity_incoming_ref_blocks_dedup_and_collider_mode) {
     ASSERT_EQ(NMO_OK, nmo_object_edit_create(
         edit, &(nmo_object_create_desc_t){.class_id = NMO_CID_MATERIAL, .name = "M"}, &mat_id));
 
-    const char *names[4] = {"PlainPinned", "PlainFree", "ColPinned", "ColFree"};
-    nmo_object_id_t ent_ids[4] = {0};
-    nmo_object_id_t mesh_ids[4] = {0};
-    for (int i = 0; i < 4; ++i) {
+    const char *names[] = {"PlainPinned", "PlainFree", "ColPinned", "ColFree",
+                           "Modern", "Legacy", "Scripted", "Skinned"};
+    nmo_object_id_t ent_ids[8] = {0};
+    nmo_object_id_t mesh_ids[8] = {0};
+    for (int i = 0; i < 8; ++i) {
         char mname[32];
         snprintf(mname, sizeof(mname), "%s_Mesh", names[i]);
         ASSERT_EQ(NMO_OK, nmo_object_edit_create(
@@ -769,6 +770,45 @@ TEST(mesh_optimize, non_entity_incoming_ref_blocks_dedup_and_collider_mode) {
         &col_gid));
     ASSERT_EQ(NMO_OK, nmo_object_edit_add_group_member(edit, col_gid, ent_ids[2]));
     ASSERT_EQ(NMO_OK, nmo_object_edit_add_group_member(edit, col_gid, ent_ids[3]));
+    /* One owner of PlainFree is a collider, the other is visible. */
+    nmo_object_id_t extra_owner, script;
+    ASSERT_EQ(NMO_OK, nmo_object_edit_create(edit, &(nmo_object_create_desc_t){
+        .class_id = NMO_CID_3DOBJECT, .name = "ExtraOwner"}, &extra_owner));
+    ASSERT_EQ(NMO_OK, nmo_asset_edit_bind_entity_mesh(edit, extra_owner, mesh_ids[1]));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_add_group_member(edit, col_gid, extra_owner));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_create(edit, &(nmo_object_create_desc_t){
+        .class_id = NMO_CID_BEHAVIOR, .name = "Script"}, &script));
+    nmo_mesh_state_t *protected_meshes[4];
+    for (int i = 0; i < 4; i++) {
+        ASSERT_EQ(NMO_OK, nmo_object_edit_add_group_member(edit, col_gid, ent_ids[4 + i]));
+        protected_meshes[i] = nmo_object_get_state(nmo_object_repository_find_by_id(
+            nmo_document_get_repository(doc), mesh_ids[4 + i]));
+    }
+    ASSERT_EQ(NMO_OK, nmo_beobject_attribute_array_append(
+        &protected_meshes[0]->beobject.attributes, 0, 1, NULL));
+    ASSERT_EQ(NMO_OK, nmo_array_append(&protected_meshes[1]->beobject.legacy_attributes,
+                                      &(nmo_beobject_legacy_attribute_t){0}));
+    ASSERT_EQ(NMO_OK, nmo_beobject_script_array_append(
+        &protected_meshes[2]->beobject.scripts, script));
+    nmo_3dentity_skin_t skin = {0};
+    nmo_3dentity_state_t *skinned = nmo_object_get_state(nmo_object_repository_find_by_id(
+        nmo_document_get_repository(doc), ent_ids[7]));
+    skinned->skin = &skin;
+    float weights[24] = {0};
+    nmo_vector2_t uvs[24] = {0};
+    for (int i = 0; i < 24; ++i) {
+        weights[i] = 0.25f;
+        uvs[i].x = 0.75f;
+        protected_meshes[0]->vertices[i].uv.x = 0.5f;
+    }
+    nmo_material_channel_t channel = {
+        .material = nmo_ref_from_id(mat_id), .uv_count = 24, .uv_coords = uvs,
+    };
+    protected_meshes[0]->vertex_weights = weights;
+    protected_meshes[0]->vertex_weight_count = 24;
+    protected_meshes[0]->material_channel_count = 1;
+    protected_meshes[0]->has_material_channels = 1;
+    protected_meshes[0]->material_channels = &channel;
 
     /* Directly place PlainPinned_Mesh and ColPinned_Mesh into a CKGroup (non-CK3dEntity ref). */
     ASSERT_EQ(NMO_OK, nmo_object_edit_create(
@@ -799,6 +839,19 @@ TEST(mesh_optimize, non_entity_incoming_ref_blocks_dedup_and_collider_mode) {
     /* Pinned collider stays visual (24 verts); free collider welds to 8 verts. */
     ASSERT_EQ(24u, cp_state->vertex_count);
     ASSERT_EQ(8u, cf_state->vertex_count);
+    nmo_mesh_state_t *mixed = nmo_object_get_state(nmo_object_repository_find_by_id(repo, mesh_ids[1]));
+    ASSERT_EQ(24u, mixed->vertex_count);
+    for (int i = 0; i < 4; i++)
+        ASSERT_EQ(24u, protected_meshes[i]->vertex_count);
+    dopts.mesh.collider_only = true;
+    ASSERT_EQ(NMO_OK, nmo_document_optimize_meshes(doc, &dopts, &dstats));
+    for (int i = 0; i < 4; i++)
+        ASSERT_EQ(24u, protected_meshes[i]->vertex_count);
+    ASSERT_EQ(24u, protected_meshes[0]->vertex_weight_count);
+    ASSERT_EQ(1u, protected_meshes[0]->material_channel_count);
+    ASSERT_FLOAT_EQ(0.25f, protected_meshes[0]->vertex_weights[0], 0.0f);
+    ASSERT_FLOAT_EQ(0.5f, protected_meshes[0]->vertices[0].uv.x, 0.0f);
+    ASSERT_FLOAT_EQ(0.75f, protected_meshes[0]->material_channels[0].uv_coords[0].x, 0.0f);
 
     nmo_document_release(doc);
     nmo_context_release(ctx);

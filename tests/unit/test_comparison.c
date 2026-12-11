@@ -14,6 +14,8 @@
 #include "format/nmo_chunk.h"
 #include "format/nmo_header1.h"
 #include "core/nmo_guid.h"
+#include "object/nmo_class_ids.h"
+#include "object/nmo_mesh_optimize.h"
 #include <string.h>
 
 /* ============================================================================
@@ -589,7 +591,60 @@ TEST(comparison, indexed_matcher_tiers_and_ambiguity) {
  * Test Registration
  * ============================================================================ */
 
+
+typedef struct compare_allocator {
+    nmo_allocator_t base;
+    bool fail_next;
+} compare_allocator_t;
+
+static void *compare_alloc(void *user, size_t size, size_t align)
+{
+    compare_allocator_t *a = user;
+    if (a->fail_next) {
+        a->fail_next = false;
+        return NULL;
+    }
+    return a->base.alloc(a->base.user_data, size, align);
+}
+
+static void compare_free(void *user, void *ptr)
+{
+    compare_allocator_t *a = user;
+    a->base.free(a->base.user_data, ptr);
+}
+
+TEST(comparison, enumeration_failure_is_not_empty)
+{
+    compare_allocator_t a = {.base = nmo_allocator_default()};
+    nmo_allocator_t allocator = {compare_alloc, compare_free, &a};
+    nmo_context_t *ctx = create_test_context();
+    nmo_document_t *empty = nmo_document_create(ctx, NULL);
+    nmo_document_t *one = nmo_document_create(ctx, &(nmo_document_desc_t){.allocator = &allocator});
+    nmo_object_id_t id;
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
+        one, NMO_CID_OBJECT, "present", NMO_GUID_NULL, &id, NULL));
+    nmo_comparison_result_t result;
+    nmo_comparison_result_init(&result);
+    a.fail_next = true;
+    ASSERT_EQ(NMO_ERR_NOMEM, nmo_document_compare(one, empty, NMO_COMPARE_STRUCTURE, &result));
+    ASSERT_FALSE(result.match);
+    nmo_comparison_result_init(&result);
+    a.fail_next = true;
+    ASSERT_FALSE(nmo_document_compare_objects(empty, one, NMO_COMPARE_STRUCTURE, &result));
+    ASSERT_FALSE(result.match);
+    a.fail_next = true;
+    ASSERT_EQ(NMO_ERR_NOMEM, nmo_document_optimize_meshes(one, NULL, NULL));
+    nmo_comparison_result_init(&result);
+    ASSERT_EQ(NMO_OK, nmo_document_compare(one, empty, NMO_COMPARE_STRUCTURE, &result));
+    ASSERT_FALSE(result.match);
+    ASSERT_EQ(1u, result.objects_compared);
+    nmo_document_release(one);
+    nmo_document_release(empty);
+    nmo_context_release(ctx);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(comparison, enumeration_failure_is_not_empty);
     REGISTER_TEST(comparison, chunk_class_metadata_is_compared);
     REGISTER_TEST(comparison, plugin_dependencies_are_compared);
     /* Result initialization */

@@ -613,7 +613,7 @@ static nmo_id_remap_t *build_id_remap_by_file_id(nmo_object_t **objects1,
 
     uint8_t *used1 = (uint8_t *)calloc(count1, sizeof(uint8_t));
     if (used1 == NULL) {
-        return remap;
+        return NULL;
     }
 
     nmo_arena_t *index_arena = nmo_arena_create(NULL, 0);
@@ -639,7 +639,10 @@ static nmo_id_remap_t *build_id_remap_by_file_id(nmo_object_t **objects1,
             continue;
         }
 
-        (void)nmo_id_remap_add(remap, obj2->id, obj1->id);
+        if (nmo_id_remap_add(remap, obj2->id, obj1->id) != NMO_OK) {
+            remap = NULL;
+            break;
+        }
         used1[(size_t)best_index] = 1;
     }
 
@@ -658,7 +661,7 @@ static int compare_chunks_normalized(const nmo_chunk_t *chunk1,
                                      const nmo_object_t *obj1,
                                      const nmo_object_t *obj2,
                                      nmo_object_id_t object_id,
-                                     nmo_comparison_result_t *result) {
+                                     nmo_comparison_result_t *result, nmo_status_t *status) {
     if (chunk1 == NULL && chunk2 == NULL) {
         return 1;
     }
@@ -679,10 +682,10 @@ static int compare_chunks_normalized(const nmo_chunk_t *chunk1,
     if (remap != NULL && chunk_arena != NULL) {
         nmo_arena_reset(chunk_arena);
         clone2 = nmo_chunk_clone(chunk2, chunk_arena);
-        if (clone2 != NULL) {
-            (void)nmo_chunk_remap_object_ids(clone2, remap);
-            compare_chunk2 = clone2;
-        }
+        *status = clone2 != NULL
+            ? nmo_chunk_remap_object_ids(clone2, remap) : NMO_ERR_NOMEM;
+        if (*status != NMO_OK) return 0;
+        compare_chunk2 = clone2;
     }
 
     int match = 1;
@@ -750,7 +753,7 @@ static int compare_objects(const nmo_object_t *obj1,
                            nmo_compare_flags_t flags,
                            const nmo_id_remap_t *remap,
                            nmo_arena_t *arena,
-                           nmo_comparison_result_t *result) {
+                           nmo_comparison_result_t *result, nmo_status_t *status) {
     if (obj1 == NULL || obj2 == NULL) {
         return 0;
     }
@@ -810,7 +813,7 @@ static int compare_objects(const nmo_object_t *obj1,
     /* Compare chunks */
     if (flags & NMO_COMPARE_CHUNKS) {
         if (!(ref1 || ref2)) {
-            if (!compare_chunks_normalized(obj1->chunk, obj2->chunk, remap, arena, obj1, obj2, obj1->id, result)) {
+            if (!compare_chunks_normalized(obj1->chunk, obj2->chunk, remap, arena, obj1, obj2, obj1->id, result, status)) {
                 match = 0;
             }
         }
@@ -819,25 +822,28 @@ static int compare_objects(const nmo_object_t *obj1,
     return match;
 }
 
-int nmo_document_compare_objects(const nmo_document_t *document1,
-                                 const nmo_document_t *document2,
-                                 nmo_compare_flags_t flags,
-                                 nmo_comparison_result_t *result) {
-    if (document1 == NULL || document2 == NULL || result == NULL) {
-        return 0;
-    }
+typedef struct comparison_objects {
+    nmo_object_t **left, **right;
+    size_t left_count, right_count;
+} comparison_objects_t;
 
-    nmo_object_repository_t *repo1 = nmo_document_internal_repository(document1);
-    nmo_object_repository_t *repo2 = nmo_document_internal_repository(document2);
-    
-    if (repo1 == NULL || repo2 == NULL) {
-        return 0;
-    }
-    
-    size_t count1 = 0, count2 = 0;
-    nmo_object_t **objects1 = nmo_object_repository_get_all(repo1, &count1);
-    nmo_object_t **objects2 = nmo_object_repository_get_all(repo2, &count2);
-    
+static nmo_status_t comparison_read_objects(const nmo_document_t *left,
+                                             const nmo_document_t *right,
+                                             comparison_objects_t *objects)
+{
+    NMO_RETURN_IF_ERROR(nmo_object_repository_get_all_checked(
+        nmo_document_internal_repository(left), &objects->left, &objects->left_count));
+    return nmo_object_repository_get_all_checked(
+        nmo_document_internal_repository(right), &objects->right, &objects->right_count);
+}
+
+static nmo_status_t compare_object_sets(const comparison_objects_t *objects,
+                                         nmo_compare_flags_t flags,
+                                         nmo_comparison_result_t *result,
+                                         int *matched) {
+    size_t count1 = objects->left_count, count2 = objects->right_count;
+    nmo_object_t **objects1 = objects->left, **objects2 = objects->right;
+    nmo_status_t status = NMO_OK;
     result->objects_compared = (uint32_t)(count1 > count2 ? count1 : count2);
     
     /* Compare counts */
@@ -854,11 +860,18 @@ int nmo_document_compare_objects(const nmo_document_t *document1,
     const nmo_id_remap_t *active_remap = NULL;
     if ((flags & NMO_COMPARE_CHUNKS) != 0 && count1 > 0 && count2 > 0) {
         arena = nmo_arena_create(NULL, 0);
-        if (arena != NULL) {
-            remap = build_id_remap_by_file_id(objects1, count1, objects2, count2, arena);
-            if (remap != NULL && !nmo_id_remap_is_identity(remap)) {
-                active_remap = remap;
-                chunk_arena = nmo_arena_create(NULL, 0);
+        if (arena == NULL) return NMO_ERR_NOMEM;
+        remap = build_id_remap_by_file_id(objects1, count1, objects2, count2, arena);
+        if (remap == NULL) {
+            nmo_arena_destroy(arena);
+            return NMO_ERR_NOMEM;
+        }
+        if (!nmo_id_remap_is_identity(remap)) {
+            active_remap = remap;
+            chunk_arena = nmo_arena_create(NULL, 0);
+            if (chunk_arena == NULL) {
+                nmo_arena_destroy(arena);
+                return NMO_ERR_NOMEM;
             }
         }
     }
@@ -876,7 +889,7 @@ int nmo_document_compare_objects(const nmo_document_t *document1,
             if (arena) {
                 nmo_arena_destroy(arena);
             }
-            return 0;
+            return NMO_ERR_NOMEM;
         }
     }
 
@@ -924,14 +937,15 @@ int nmo_document_compare_objects(const nmo_document_t *document1,
             all_match = 0;
         }
 
-        if (compare_objects(obj1, objects2[matched_index], flags, active_remap, chunk_arena, result)) {
+        if (compare_objects(obj1, objects2[matched_index], flags, active_remap, chunk_arena, result, &status)) {
             result->objects_matched++;
         } else {
             all_match = 0;
+            if (status != NMO_OK) break;
         }
     }
 
-    for (size_t j = 0; j < count2; j++) {
+    for (size_t j = 0; status == NMO_OK && j < count2; j++) {
         if (used2 != NULL && used2[j]) {
             continue;
         }
@@ -956,14 +970,31 @@ int nmo_document_compare_objects(const nmo_document_t *document1,
 
     if (chunk_arena) nmo_arena_destroy(chunk_arena);
     if (arena) nmo_arena_destroy(arena);
-    return all_match;
+    *matched = all_match;
+    return status;
+}
+
+int nmo_document_compare_objects(const nmo_document_t *document1,
+                                 const nmo_document_t *document2,
+                                 nmo_compare_flags_t flags,
+                                 nmo_comparison_result_t *result) {
+    if (!result) return 0;
+    comparison_objects_t objects;
+    int matched = 0;
+    if (!document1 || !document2 ||
+        comparison_read_objects(document1, document2, &objects) != NMO_OK ||
+        compare_object_sets(&objects, flags, result, &matched) != NMO_OK) {
+        result->match = 0;
+        return 0;
+    }
+    return matched;
 }
 
 static int compare_manager_chunks(const nmo_manager_data_t *mgr1,
                                   const nmo_manager_data_t *mgr2,
                                   const nmo_id_remap_t *remap2to1,
                                   nmo_arena_t *arena,
-                                  nmo_comparison_result_t *result) {
+                                  nmo_comparison_result_t *result, nmo_status_t *status) {
     if (mgr1 == NULL || mgr2 == NULL || result == NULL) {
         return 0;
     }
@@ -993,10 +1024,10 @@ static int compare_manager_chunks(const nmo_manager_data_t *mgr1,
     nmo_chunk_t *remapped_chunk2 = NULL;
     if (remap2to1 != NULL && arena != NULL) {
         remapped_chunk2 = nmo_chunk_clone(chunk2, arena);
-        if (remapped_chunk2 != NULL) {
-            (void)nmo_chunk_remap_object_ids(remapped_chunk2, remap2to1);
-            compare_chunk2 = remapped_chunk2;
-        }
+        *status = remapped_chunk2 != NULL
+            ? nmo_chunk_remap_object_ids(remapped_chunk2, remap2to1) : NMO_ERR_NOMEM;
+        if (*status != NMO_OK) return 0;
+        compare_chunk2 = remapped_chunk2;
     }
 
     if (chunk1->data.count != compare_chunk2->data.count) {
@@ -1033,15 +1064,11 @@ static int compare_manager_chunks(const nmo_manager_data_t *mgr1,
     return 1;
 }
 
-static int nmo_document_compare_managers(const nmo_document_t *document1,
-                                         const nmo_document_t *document2,
-                                         nmo_compare_flags_t flags,
-                                         nmo_comparison_result_t *result) {
-    (void)flags;
-    if (document1 == NULL || document2 == NULL || result == NULL) {
-        return 0;
-    }
-
+static nmo_status_t compare_managers(const nmo_document_t *document1,
+                                     const nmo_document_t *document2,
+                                     const comparison_objects_t *objects,
+                                     nmo_comparison_result_t *result) {
+    nmo_status_t status = NMO_OK;
     uint32_t count1 = 0;
     uint32_t count2 = 0;
     const nmo_file_state_t *mfs1 = nmo_document_get_file_state(document1);
@@ -1068,23 +1095,16 @@ static int nmo_document_compare_managers(const nmo_document_t *document1,
     const nmo_id_remap_t *active_remap2to1 = NULL;
     if (count1 > 0 && count2 > 0) {
         arena = nmo_arena_create(NULL, 0);
-        if (arena != NULL) {
-            nmo_object_repository_t *repo1 = nmo_document_internal_repository(document1);
-            nmo_object_repository_t *repo2 = nmo_document_internal_repository(document2);
-            if (repo1 != NULL && repo2 != NULL) {
-                size_t object_count1 = 0;
-                size_t object_count2 = 0;
-                nmo_object_t **objects1 = nmo_object_repository_get_all(repo1, &object_count1);
-                nmo_object_t **objects2 = nmo_object_repository_get_all(repo2, &object_count2);
-                remap2to1 = build_id_remap_by_file_id(objects1, object_count1, objects2, object_count2, arena);
-                if (remap2to1 != NULL && !nmo_id_remap_is_identity(remap2to1)) {
-                    active_remap2to1 = remap2to1;
-                }
-            }
+        if (arena == NULL) return NMO_ERR_NOMEM;
+        remap2to1 = build_id_remap_by_file_id(objects->left, objects->left_count,
+                                              objects->right, objects->right_count, arena);
+        if (remap2to1 == NULL) {
+            nmo_arena_destroy(arena);
+            return NMO_ERR_NOMEM;
         }
+        if (!nmo_id_remap_is_identity(remap2to1)) active_remap2to1 = remap2to1;
     }
 
-    int all_match = 1;
     uint8_t *used2 = NULL;
     if (count2 > 0) {
         used2 = (uint8_t *)calloc(count2, sizeof(uint8_t));
@@ -1092,7 +1112,7 @@ static int nmo_document_compare_managers(const nmo_document_t *document1,
             if (arena != NULL) {
                 nmo_arena_destroy(arena);
             }
-            return 0;
+            return NMO_ERR_NOMEM;
         }
     }
 
@@ -1130,7 +1150,6 @@ static int nmo_document_compare_managers(const nmo_document_t *document1,
             char ctx[NMO_DIFF_CONTEXT_MAX];
             snprintf(ctx, sizeof(ctx), "ambiguous manager match in session2 guid=%s", guid_ctx);
             nmo_comparison_add_diff(result, NMO_DIFF_MANAGER_GUID, 0, ctx);
-            all_match = 0;
             continue;
         }
 
@@ -1138,7 +1157,6 @@ static int nmo_document_compare_managers(const nmo_document_t *document1,
             char ctx[NMO_DIFF_CONTEXT_MAX];
             snprintf(ctx, sizeof(ctx), "manager missing in session2 guid=%s", guid_ctx);
             nmo_comparison_add_diff(result, NMO_DIFF_MANAGER_MISSING, 0, ctx);
-            all_match = 0;
             continue;
         }
 
@@ -1146,14 +1164,13 @@ static int nmo_document_compare_managers(const nmo_document_t *document1,
             used2[(size_t)match_index] = 1;
         }
 
-        if (compare_manager_chunks(mgr1, &managers2[match_index], active_remap2to1, arena, result)) {
+        if (compare_manager_chunks(mgr1, &managers2[match_index], active_remap2to1, arena, result, &status)) {
             result->managers_matched++;
-        } else {
-            all_match = 0;
         }
+        if (status != NMO_OK) break;
     }
 
-    for (uint32_t j = 0; j < count2; j++) {
+    for (uint32_t j = 0; status == NMO_OK && j < count2; j++) {
         if (used2 != NULL && used2[j]) {
             continue;
         }
@@ -1167,7 +1184,6 @@ static int nmo_document_compare_managers(const nmo_document_t *document1,
         nmo_guid_format(mgr2->guid, guid_ctx, sizeof(guid_ctx));
         snprintf(ctx, sizeof(ctx), "manager missing in session1 guid=%s", guid_ctx);
         nmo_comparison_add_diff(result, NMO_DIFF_MANAGER_MISSING, 0, ctx);
-        all_match = 0;
     }
 
     free(used2);
@@ -1175,14 +1191,13 @@ static int nmo_document_compare_managers(const nmo_document_t *document1,
     if (arena != NULL) {
         nmo_arena_destroy(arena);
     }
-    return all_match;
+    return status;
 }
 
 typedef struct nmo_shadow_compare_iter_ctx {
     const nmo_shadow_storage_t *other;
     const nmo_id_remap_t *key_remap;
     nmo_comparison_result_t *result;
-    int all_match;
     const char *missing_label;
 } nmo_shadow_compare_iter_ctx_t;
 
@@ -1208,7 +1223,6 @@ static bool nmo_shadow_compare_iter(uint32_t chunk_id,
                  mapped_id,
                  size);
         nmo_comparison_add_diff(ctx->result, NMO_DIFF_SHADOW_DATA, chunk_id, diff_ctx);
-        ctx->all_match = 0;
         return true;
     }
 
@@ -1225,7 +1239,6 @@ static bool nmo_shadow_compare_iter(uint32_t chunk_id,
             ctx->result->diffs[ctx->result->diff_count - 1].data.size.expected_size = size;
             ctx->result->diffs[ctx->result->diff_count - 1].data.size.actual_size = other_size;
         }
-        ctx->all_match = 0;
         return true;
     }
 
@@ -1237,33 +1250,27 @@ static bool nmo_shadow_compare_iter(uint32_t chunk_id,
                  mapped_id,
                  size);
         nmo_comparison_add_diff(ctx->result, NMO_DIFF_SHADOW_DATA, chunk_id, diff_ctx);
-        ctx->all_match = 0;
     }
 
     return true;
 }
 
-static int nmo_document_compare_shadow(const nmo_document_t *document1,
-                                       const nmo_document_t *document2,
-                                       nmo_comparison_result_t *result) {
-    if (document1 == NULL || document2 == NULL || result == NULL) {
-        return 0;
-    }
-
+static nmo_status_t compare_shadow(const nmo_document_t *document1,
+                                   const nmo_document_t *document2,
+                                   const comparison_objects_t *objects,
+                                   nmo_comparison_result_t *result) {
     const nmo_shadow_storage_t *shadow1 = nmo_document_internal_shadow_storage(document1);
     const nmo_shadow_storage_t *shadow2 = nmo_document_internal_shadow_storage(document2);
 
     if (shadow1 == NULL && shadow2 == NULL) {
-        return 1;
+        return NMO_OK;
     }
 
     if (shadow1 == NULL || shadow2 == NULL) {
         nmo_comparison_add_diff(result, NMO_DIFF_SHADOW_DATA, 0,
                                 "shadow storage missing in one document");
-        return 0;
+        return NMO_OK;
     }
-
-    int all_match = 1;
 
     size_t included_size1 = 0;
     size_t included_size2 = 0;
@@ -1273,7 +1280,6 @@ static int nmo_document_compare_shadow(const nmo_document_t *document1,
     if ((included1 == NULL) != (included2 == NULL)) {
         nmo_comparison_add_diff(result, NMO_DIFF_SHADOW_DATA, 0,
                                 "included-files shadow presence mismatch");
-        all_match = 0;
     } else if (included1 != NULL) {
         if (included_size1 != included_size2) {
             char ctx[NMO_DIFF_CONTEXT_MAX];
@@ -1286,11 +1292,9 @@ static int nmo_document_compare_shadow(const nmo_document_t *document1,
                 result->diffs[result->diff_count - 1].data.size.expected_size = included_size1;
                 result->diffs[result->diff_count - 1].data.size.actual_size = included_size2;
             }
-            all_match = 0;
         } else if (included_size1 > 0 && memcmp(included1, included2, included_size1) != 0) {
             nmo_comparison_add_diff(result, NMO_DIFF_SHADOW_DATA, 0,
                                     "included-files shadow payload mismatch");
-            all_match = 0;
         }
     }
 
@@ -1300,62 +1304,45 @@ static int nmo_document_compare_shadow(const nmo_document_t *document1,
         char ctx[NMO_DIFF_CONTEXT_MAX];
         snprintf(ctx, sizeof(ctx), "shadow chunk tail count mismatch: %zu vs %zu", tails1, tails2);
         nmo_comparison_add_diff(result, NMO_DIFF_SHADOW_DATA, 0, ctx);
-        all_match = 0;
     }
 
     if (tails1 == 0 && tails2 == 0) {
-        return all_match;
+        return NMO_OK;
     }
 
     nmo_arena_t *arena = nmo_arena_create(NULL, 0);
     const nmo_id_remap_t *remap1to2 = NULL;
     const nmo_id_remap_t *remap2to1 = NULL;
-    if (arena != NULL) {
-        nmo_object_repository_t *repo1 = nmo_document_internal_repository(document1);
-        nmo_object_repository_t *repo2 = nmo_document_internal_repository(document2);
-        if (repo1 != NULL && repo2 != NULL) {
-            size_t object_count1 = 0;
-            size_t object_count2 = 0;
-            nmo_object_t **objects1 = nmo_object_repository_get_all(repo1, &object_count1);
-            nmo_object_t **objects2 = nmo_object_repository_get_all(repo2, &object_count2);
-            if (tails2 > 0) {
-                remap2to1 = build_id_remap_by_file_id(objects1, object_count1, objects2, object_count2, arena);
-            }
-            if (tails1 > 0) {
-                remap1to2 = build_id_remap_by_file_id(objects2, object_count2, objects1, object_count1, arena);
-            }
-        }
+    if (arena == NULL) return NMO_ERR_NOMEM;
+    if (tails2 > 0)
+        remap2to1 = build_id_remap_by_file_id(objects->left, objects->left_count,
+                                              objects->right, objects->right_count, arena);
+    if (tails1 > 0)
+        remap1to2 = build_id_remap_by_file_id(objects->right, objects->right_count,
+                                              objects->left, objects->left_count, arena);
+    if ((tails2 && !remap2to1) || (tails1 && !remap1to2)) {
+        nmo_arena_destroy(arena);
+        return NMO_ERR_NOMEM;
     }
 
     nmo_shadow_compare_iter_ctx_t ctx12 = {
         .other = shadow2,
         .key_remap = remap1to2,
         .result = result,
-        .all_match = 1,
         .missing_label = "session2",
     };
     nmo_shadow_iterate_chunk_tails(shadow1, nmo_shadow_compare_iter, &ctx12);
-    if (!ctx12.all_match) {
-        all_match = 0;
-    }
 
     nmo_shadow_compare_iter_ctx_t ctx21 = {
         .other = shadow1,
         .key_remap = remap2to1,
         .result = result,
-        .all_match = 1,
         .missing_label = "session1",
     };
     nmo_shadow_iterate_chunk_tails(shadow2, nmo_shadow_compare_iter, &ctx21);
-    if (!ctx21.all_match) {
-        all_match = 0;
-    }
 
-    if (arena != NULL) {
-        nmo_arena_destroy(arena);
-    }
-
-    return all_match;
+    nmo_arena_destroy(arena);
+    return NMO_OK;
 }
 
 /* ============================================================================
@@ -1367,11 +1354,13 @@ nmo_status_t nmo_document_compare(const nmo_document_t *document1,
                                   nmo_compare_flags_t flags,
                                   nmo_comparison_result_t *result) {
     if (document1 == NULL || document2 == NULL || result == NULL) {
+        if (result) result->match = 0;
         return NMO_ERR_INVALID_ARGUMENT;
     }
     /* Chunks a load discarded cannot be compared */
     if ((flags & NMO_COMPARE_CHUNKS) != 0 &&
         (!nmo_document_has_source_chunks(document1) || !nmo_document_has_source_chunks(document2))) {
+        result->match = 0;
         return NMO_ERR_INVALID_STATE;
     }
     
@@ -1386,22 +1375,26 @@ nmo_status_t nmo_document_compare(const nmo_document_t *document1,
         nmo_document_compare_file_info(document1, document2, result);
     }
     
-    /* Compare objects */
-    if (flags & (NMO_COMPARE_STRUCTURE | NMO_COMPARE_IDS | NMO_COMPARE_NAMES |
-                 NMO_COMPARE_CLASS_IDS | NMO_COMPARE_CHUNKS)) {
-        nmo_document_compare_objects(document1, document2, flags, result);
+    const nmo_compare_flags_t object_flags = NMO_COMPARE_STRUCTURE | NMO_COMPARE_IDS |
+        NMO_COMPARE_NAMES | NMO_COMPARE_CLASS_IDS | NMO_COMPARE_CHUNKS;
+    comparison_objects_t objects = {0};
+    nmo_status_t status = NMO_OK;
+    if (flags & (object_flags | NMO_COMPARE_MANAGERS | NMO_COMPARE_SHADOW))
+        status = comparison_read_objects(document1, document2, &objects);
+    if (status == NMO_OK && (flags & object_flags)) {
+        int matched;
+        status = compare_object_sets(&objects, flags, result, &matched);
+        if (status == NMO_OK && !matched) result->match = 0;
+    }
+    if (status == NMO_OK && (flags & NMO_COMPARE_MANAGERS))
+        status = compare_managers(document1, document2, &objects, result);
+    if (status == NMO_OK && (flags & NMO_COMPARE_SHADOW))
+        status = compare_shadow(document1, document2, &objects, result);
+    if (status != NMO_OK) {
+        result->match = 0;
+        return status;
     }
 
-    /* Compare manager chunks */
-    if (flags & NMO_COMPARE_MANAGERS) {
-        nmo_document_compare_managers(document1, document2, flags, result);
-    }
-
-    /* Compare shadow preservation data */
-    if (flags & NMO_COMPARE_SHADOW) {
-        nmo_document_compare_shadow(document1, document2, result);
-    }
-    
     /* Generate report if verbose */
     if (flags & NMO_COMPARE_VERBOSE) {
         nmo_comparison_result_format_report(result);

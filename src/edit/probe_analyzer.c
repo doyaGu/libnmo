@@ -967,10 +967,9 @@ static nmo_object_id_t probe_find_parameter_owner_behavior(
     if (repo == NULL || parameter_id == 0u) {
         return 0u;
     }
-    size_t object_count = 0u;
-    nmo_object_t **objects = nmo_object_repository_get_all(repo, &object_count);
-    for (size_t i = 0; objects != NULL && i < object_count; ++i) {
-        nmo_object_t *object = objects[i];
+    size_t object_count = nmo_object_repository_get_count(repo);
+    for (size_t i = 0; i < object_count; ++i) {
+        nmo_object_t *object = nmo_object_repository_get_by_index(repo, i);
         const nmo_behavior_state_t *behavior =
             (const nmo_behavior_state_t *)probe_get_object_state(
                 registry, object, NMO_CID_BEHAVIOR, CKPGUID_BEHAVIOR);

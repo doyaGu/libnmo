@@ -148,6 +148,7 @@ typedef struct opt_mesh_entry {
     bool all_owners_collider;
     bool has_non_entity_ref;
     bool has_skin;
+    bool can_share_or_simplify;
     uint64_t hash;
     nmo_object_id_t canonical_id;
 } opt_mesh_entry_t;
@@ -215,8 +216,9 @@ nmo_status_t nmo_document_optimize_meshes(
     if (!repo || !doc_arena) return NMO_ERR_INVALID_STATE;
 
     size_t obj_count = 0u;
-    nmo_object_t **all_objs = nmo_object_repository_get_all(repo, &obj_count);
-    if (obj_count == 0u || all_objs == NULL) return NMO_OK;
+    nmo_object_t **all_objs = NULL;
+    NMO_RETURN_IF_ERROR(nmo_object_repository_get_all_checked(repo, &all_objs, &obj_count));
+    if (obj_count == 0u) return NMO_OK;
 
     size_t mesh_count = 0u;
     for (size_t i = 0u; i < obj_count; ++i) {
@@ -306,6 +308,11 @@ nmo_status_t nmo_document_optimize_meshes(
         if (rstat != NMO_OK || chk.has_non_entity_ref) {
             entries[i].has_non_entity_ref = true;
         }
+        opt_mesh_entry_t *e = &entries[i];
+        const nmo_beobject_state_t *be = &e->state->beobject;
+        e->can_share_or_simplify = e->owner_count > 0u && !e->keep_unique &&
+            !e->has_non_entity_ref && !e->has_skin && be->scripts.count == 0u &&
+            be->attributes.count == 0u && be->legacy_attributes.count == 0u;
     }
 
     status = nmo_document_edit_begin(document, "optimize meshes", &edit);
@@ -332,11 +339,8 @@ nmo_status_t nmo_document_optimize_meshes(
         }
 
         nmo_mesh_optimize_options_t mopts = opts.mesh;
-        if (e->owner_count > 0u && e->all_owners_collider &&
-            !e->keep_unique && !e->has_non_entity_ref &&
-            e->state->beobject.scripts.count == 0u) {
-            mopts.collider_only = true;
-        }
+        mopts.collider_only = e->can_share_or_simplify &&
+            (e->all_owners_collider || opts.mesh.collider_only);
 
         nmo_mesh_state_t before = *e->state;
         nmo_mesh_optimize_stats_t mstats;
@@ -386,10 +390,7 @@ nmo_status_t nmo_document_optimize_meshes(
         size_t dup_count = 0u;
         for (size_t i = 0u; i < mesh_count; ++i) {
             opt_mesh_entry_t *e = &entries[i];
-            if (e->owner_count == 0u || e->keep_unique || e->has_non_entity_ref || e->has_skin ||
-                e->state->beobject.scripts.count > 0u ||
-                e->state->beobject.attributes.count > 0u ||
-                e->state->beobject.legacy_attributes.count > 0u) {
+            if (!e->can_share_or_simplify) {
                 continue;
             }
             e->hash = nmo_mesh_content_hash(e->state);
