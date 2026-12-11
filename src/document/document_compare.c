@@ -1255,23 +1255,47 @@ static bool nmo_shadow_compare_iter(uint32_t chunk_id,
     return true;
 }
 
-static nmo_status_t compare_shadow(const nmo_document_t *document1,
+/* A normal load retains the files without the original shadow blob. Edits
+ * can also replace their payloads. Ownership of the bytes is immaterial. */
+static void compare_included_files(const nmo_document_t *document1,
                                    const nmo_document_t *document2,
-                                   const comparison_objects_t *objects,
-                                   nmo_comparison_result_t *result) {
-    const nmo_shadow_storage_t *shadow1 = nmo_document_internal_shadow_storage(document1);
-    const nmo_shadow_storage_t *shadow2 = nmo_document_internal_shadow_storage(document2);
-
-    if (shadow1 == NULL && shadow2 == NULL) {
-        return NMO_OK;
+                                   nmo_comparison_result_t *result)
+{
+    uint32_t count1 = 0, count2 = 0;
+    const nmo_included_file_t *left = nmo_document_get_included_files(document1, &count1);
+    const nmo_included_file_t *right = nmo_document_get_included_files(document2, &count2);
+    char context[NMO_DIFF_CONTEXT_MAX];
+    if (count1 != count2) {
+        snprintf(context, sizeof(context), "included file count: %u vs %u", count1, count2);
+        nmo_comparison_add_diff(result, NMO_DIFF_SHADOW_DATA, 0, context);
     }
-
-    if (shadow1 == NULL || shadow2 == NULL) {
-        nmo_comparison_add_diff(result, NMO_DIFF_SHADOW_DATA, 0,
-                                "shadow storage missing in one document");
-        return NMO_OK;
+    for (uint32_t i = 0; i < count1 && i < count2; ++i) {
+        const nmo_included_file_t *a = &left[i], *b = &right[i];
+        if (!a->name || !b->name) {
+            snprintf(context, sizeof(context), "included file %u name unavailable", i);
+        } else if (strcmp(a->name, b->name) != 0) {
+            snprintf(context, sizeof(context), "included file %u name: '%s' vs '%s'",
+                     i, a->name, b->name);
+        } else if (a->size != b->size) {
+            snprintf(context, sizeof(context), "included file %u size: %u vs %u (%s)",
+                     i, a->size, b->size, a->name);
+        } else if (a->size && (!a->data || !b->data)) {
+            snprintf(context, sizeof(context), "included file %u payload unavailable (%s)",
+                     i, a->name);
+        } else if (a->size && memcmp(a->data, b->data, a->size) != 0) {
+            snprintf(context, sizeof(context), "included file %u payload mismatch (%s)",
+                     i, a->name);
+        } else {
+            continue;
+        }
+        nmo_comparison_add_diff(result, NMO_DIFF_SHADOW_DATA, 0, context);
     }
+}
 
+static void compare_included_shadow(const nmo_shadow_storage_t *shadow1,
+                                    const nmo_shadow_storage_t *shadow2,
+                                    nmo_comparison_result_t *result)
+{
     size_t included_size1 = 0;
     size_t included_size2 = 0;
     const void *included1 = nmo_shadow_get_included_files(shadow1, &included_size1);
@@ -1288,7 +1312,7 @@ static nmo_status_t compare_shadow(const nmo_document_t *document1,
                      included_size1,
                      included_size2);
             nmo_comparison_add_diff(result, NMO_DIFF_SHADOW_DATA, 0, ctx);
-            if (result->diff_count > 0) {
+            if (!result->diff_overflow) {
                 result->diffs[result->diff_count - 1].data.size.expected_size = included_size1;
                 result->diffs[result->diff_count - 1].data.size.actual_size = included_size2;
             }
@@ -1296,6 +1320,31 @@ static nmo_status_t compare_shadow(const nmo_document_t *document1,
             nmo_comparison_add_diff(result, NMO_DIFF_SHADOW_DATA, 0,
                                     "included-files shadow payload mismatch");
         }
+    }
+}
+
+static nmo_status_t compare_shadow(const nmo_document_t *document1,
+                                   const nmo_document_t *document2,
+                                   const comparison_objects_t *objects,
+                                   nmo_comparison_result_t *result) {
+    const int before = result->diff_count;
+    compare_included_files(document1, document2, result);
+    const nmo_shadow_storage_t *shadow1 = nmo_document_internal_shadow_storage(document1);
+    const nmo_shadow_storage_t *shadow2 = nmo_document_internal_shadow_storage(document2);
+
+    if (shadow1 == NULL && shadow2 == NULL) {
+        return NMO_OK;
+    }
+
+    if (shadow1 == NULL || shadow2 == NULL) {
+        nmo_comparison_add_diff(result, NMO_DIFF_SHADOW_DATA, 0,
+                                "shadow storage missing in one document");
+        return NMO_OK;
+    }
+
+    /* Check the encoding too, without counting a changed file twice. */
+    if (result->diff_count == before && !result->diff_overflow) {
+        compare_included_shadow(shadow1, shadow2, result);
     }
 
     size_t tails1 = nmo_shadow_chunk_tail_count(shadow1);
@@ -1364,10 +1413,10 @@ nmo_status_t nmo_document_compare(const nmo_document_t *document1,
         return NMO_ERR_INVALID_STATE;
     }
     
-    /* Use STRICT flags if no specific flags provided */
-    if (flags == NMO_COMPARE_DEFAULT) {
-        flags = NMO_COMPARE_FILE_INFO | NMO_COMPARE_STRUCTURE | 
-                NMO_COMPARE_NAMES | NMO_COMPARE_CLASS_IDS;
+    /* Modifiers alone still request the default comparison. */
+    if ((flags & NMO_COMPARE_STRICT) == 0) {
+        flags |= NMO_COMPARE_FILE_INFO | NMO_COMPARE_STRUCTURE |
+                 NMO_COMPARE_NAMES | NMO_COMPARE_CLASS_IDS;
     }
     
     /* Compare file info */

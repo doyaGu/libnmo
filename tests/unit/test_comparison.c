@@ -9,6 +9,7 @@
 #include "../../src/document/nmo_document_pipeline.h"
 #include "object/nmo_context.h"
 #include "object/nmo_object_repository.h"
+#include "object/nmo_shadow_storage.h"
 #include "format/nmo_object.h"
 #include "format/nmo_data.h"
 #include "format/nmo_chunk.h"
@@ -643,7 +644,70 @@ TEST(comparison, enumeration_failure_is_not_empty)
     nmo_context_release(ctx);
 }
 
+TEST(comparison, modifiers_keep_default_checks)
+{
+    nmo_context_t *ctx = create_test_context();
+    nmo_document_t *one = nmo_document_create(ctx, NULL);
+    nmo_document_t *empty = nmo_document_create(ctx, NULL);
+    nmo_object_id_t id;
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
+        one, NMO_CID_OBJECT, "present", NMO_GUID_NULL, &id, NULL));
+    const nmo_compare_flags_t modifiers[] = {
+        NMO_COMPARE_VERBOSE, NMO_COMPARE_IGNORE_ORDER,
+        NMO_COMPARE_VERBOSE | NMO_COMPARE_IGNORE_ORDER
+    };
+    for (size_t i = 0; i < sizeof(modifiers) / sizeof(modifiers[0]); ++i) {
+        nmo_comparison_result_t result;
+        nmo_comparison_result_init(&result);
+        ASSERT_EQ(NMO_OK, nmo_document_compare(one, empty, modifiers[i], &result));
+        ASSERT_FALSE(result.match);
+        ASSERT_EQ(1u, result.objects_compared);
+        if (modifiers[i] & NMO_COMPARE_VERBOSE) ASSERT_TRUE(result.report[0] != '\0');
+    }
+    nmo_document_release(one);
+    nmo_document_release(empty);
+    nmo_context_release(ctx);
+}
+
+TEST(comparison, strict_checks_live_included_files)
+{
+    nmo_context_t *ctx = create_test_context();
+    nmo_document_t *left = nmo_document_create(ctx, NULL);
+    ASSERT_EQ(NMO_OK, nmo_document_internal_add_included_file(left, "data.bin", "abc", 3));
+    const struct {
+        const char *name;
+        const char *data;
+        bool match;
+    } cases[] = {
+        {NULL, NULL, false}, {"other.bin", "abc", false}, {"data.bin", "abcd", false},
+        {"data.bin", "xyz", false}, {"data.bin", "abc", true}
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        nmo_document_t *right = nmo_document_create(ctx, NULL);
+        if (cases[i].name) {
+            ASSERT_EQ(NMO_OK, nmo_document_internal_add_included_file_borrowed(
+                right, cases[i].name, cases[i].data, (uint32_t)strlen(cases[i].data)));
+        }
+        nmo_comparison_result_t result;
+        nmo_comparison_result_init(&result);
+        ASSERT_EQ(NMO_OK, nmo_document_compare(left, right, NMO_COMPARE_STRICT, &result));
+        ASSERT_EQ(cases[i].match, result.match);
+        ASSERT_EQ(!cases[i].match, has_diff_type(&result, NMO_DIFF_SHADOW_DATA));
+        ASSERT_EQ(NMO_OK, nmo_shadow_capture_included_files(
+            nmo_document_internal_shadow_storage(right), "raw", 3));
+        nmo_comparison_result_init(&result);
+        ASSERT_EQ(NMO_OK, nmo_document_compare(left, right, NMO_COMPARE_STRICT, &result));
+        ASSERT_FALSE(result.match);
+        ASSERT_EQ(1, result.diff_count);
+        nmo_document_release(right);
+    }
+    nmo_document_release(left);
+    nmo_context_release(ctx);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(comparison, modifiers_keep_default_checks);
+    REGISTER_TEST(comparison, strict_checks_live_included_files);
     REGISTER_TEST(comparison, enumeration_failure_is_not_empty);
     REGISTER_TEST(comparison, chunk_class_metadata_is_compared);
     REGISTER_TEST(comparison, plugin_dependencies_are_compared);
