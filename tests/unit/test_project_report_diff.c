@@ -1,6 +1,8 @@
 #include "test_framework.h"
 
 #include "object/nmo_class_ids.h"
+#include "object/nmo_context.h"
+#include "document/nmo_save_options.h"
 #include "project/nmo_asset_plan.h"
 #include "project/nmo_project_executor.h"
 #include "project/nmo_project_plan.h"
@@ -8,13 +10,24 @@
 
 #include <stdio.h>
 
+static bool cancel_after_write(void *user, nmo_save_phase_t phase, float progress, const char *text)
+{
+    (void)user;
+    (void)text;
+    return phase != NMO_SAVE_PHASE_POST_HOOKS || progress < 1.0f;
+}
+
 TEST(project_report_diff, reports_created_scene_object_and_asset)
 {
     const char *sound_path = "test_project_report_sound.wav";
     const char *output_path = "test_project_report_diff.cmo";
     remove(sound_path);
     remove(output_path);
-    remove("test_project_report_diff.cmo.tmp");
+    const char *neighbor = "test_project_report_diff.cmo.tmp";
+    FILE *sentinel = fopen(neighbor, "wb");
+    ASSERT_NOT_NULL(sentinel);
+    fputs("independent", sentinel);
+    fclose(sentinel);
     FILE *sound_file = fopen(sound_path, "wb");
     ASSERT_NOT_NULL(sound_file);
     fputs("RIFF", sound_file);
@@ -193,9 +206,37 @@ TEST(project_report_diff, reports_created_scene_object_and_asset)
               report.evidence.animation_bindings[0].morph_keys[0].data_size);
 
     nmo_project_report_init(&write_report);
+    nmo_context_t *ctx = nmo_context_create(NULL);
+    ASSERT_NOT_NULL(ctx);
+    FILE *previous = fopen(output_path, "wb");
+    ASSERT_NOT_NULL(previous);
+    fputs("old", previous);
+    fclose(previous);
+    nmo_save_options_t options = nmo_save_options_default();
+    options.allow_cancel = true;
+    options.progress_fn = cancel_after_write;
+    ASSERT_EQ(NMO_ERR_CANCELLED, nmo_project_executor_execute_to_file_ex(
+        ctx, plan, output_path, &options, NULL, NULL, &write_report));
+    ASSERT_FALSE(write_report.evidence.post_load_checked);
+    previous = fopen(output_path, "rb");
+    ASSERT_NOT_NULL(previous);
+    char old[4] = {0};
+    ASSERT_EQ(3u, fread(old, 1, sizeof(old), previous));
+    ASSERT_STR_EQ("old", old);
+    fclose(previous);
+    nmo_context_release(ctx);
+
     ASSERT_EQ(NMO_OK,
               nmo_project_executor_execute_to_file(plan, output_path, &write_report));
     ASSERT_TRUE(write_report.ok);
+    ASSERT_TRUE(write_report.evidence.post_save_validate_ok);
+    sentinel = fopen(neighbor, "rb");
+    ASSERT_NOT_NULL(sentinel);
+    char bytes[32] = {0};
+    ASSERT_EQ(11u, fread(bytes, 1, sizeof(bytes), sentinel));
+    ASSERT_STR_EQ("independent", bytes);
+    fclose(sentinel);
+    remove(neighbor);
     ASSERT_FALSE(write_report.dry_run);
     ASSERT_EQ(report.document_diff.created.count,
               write_report.document_diff.created.count);

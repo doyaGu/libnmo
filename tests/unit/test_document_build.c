@@ -13,6 +13,7 @@
 #include "document/nmo_document_load.h"
 #include "document/nmo_document_objects.h"
 #include "document/nmo_document_save.h"
+#include "document/nmo_save_options.h"
 #include "document/nmo_object_state_copy.h"
 #include "format/nmo_chunk.h"
 #include "format/nmo_chunk_api.h"
@@ -1429,7 +1430,50 @@ TEST(document_build, behaviormanager_schema_and_builder_state_chunk_file_kept)
     nmo_context_release(ctx);
 }
 
+static bool cancel_on_completion(void *user, nmo_save_phase_t phase, float progress,
+                                 const char *text)
+{
+    (void)text;
+    return phase != *(nmo_save_phase_t *)user || progress < 1.0f;
+}
+
+TEST(document_build, late_save_cancellation_preserves_destination)
+{
+    nmo_context_t *ctx = nmo_context_create(NULL);
+    nmo_document_t *doc = nmo_document_create(ctx, NULL);
+    nmo_object_id_t id;
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
+        doc, NMO_CID_OBJECT, "saved", (nmo_guid_t){0}, &id, NULL));
+    const char *path = NMO_TEST_SCRATCH_FILE("cancel-save.nmo");
+    ASSERT_EQ(NMO_OK, nmo_document_save_file(doc, path, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
+        doc, NMO_CID_OBJECT, "pending", (nmo_guid_t){0}, &id, NULL));
+
+    nmo_save_options_t opts = nmo_save_options_default();
+    opts.progress_fn = cancel_on_completion;
+    opts.allow_cancel = true;
+    nmo_save_phase_t phases[] = {NMO_SAVE_PHASE_CRC, NMO_SAVE_PHASE_WRITE, NMO_SAVE_PHASE_POST_HOOKS};
+    for (size_t i = 0; i < sizeof(phases) / sizeof(phases[0]); ++i) {
+        opts.progress_user_data = &phases[i];
+        ASSERT_EQ(NMO_ERR_CANCELLED, nmo_document_save_file(doc, path, &opts));
+        nmo_document_t *loaded = NULL;
+        ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, path, NULL, &loaded));
+        ASSERT_EQ(1u, nmo_document_object_count(loaded));
+        ASSERT_NOT_NULL(nmo_object_repository_find_by_name(nmo_document_get_repository(loaded), "saved"));
+        nmo_document_release(loaded);
+    }
+    remove(path);
+    ASSERT_EQ(NMO_ERR_CANCELLED, nmo_document_save_file(doc, path, &opts));
+    ASSERT_NULL(fopen(path, "rb"));
+    opts.allow_cancel = false;
+    ASSERT_EQ(NMO_OK, nmo_document_save_file(doc, path, &opts));
+    remove(path);
+    nmo_document_release(doc);
+    nmo_context_release(ctx);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(document_build, late_save_cancellation_preserves_destination);
     REGISTER_TEST(document_build, synthetic_roundtrip_metadata_and_dedup);
     REGISTER_TEST(document_build, copy_detaches_array_allocator_even_with_default_desc);
     REGISTER_TEST(document_build, remaps_trackable_chunks_and_gates_opaque_file_chunks);

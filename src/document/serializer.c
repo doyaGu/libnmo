@@ -125,6 +125,8 @@ struct nmo_serializer {
 
     /* Options */
     nmo_save_options_t options;
+    nmo_txn_check_fn check;
+    void *check_user;
 
     /* Phase 1 outputs: Uncompressed buffers */
     void *header1_buffer;         /**< Serialized Header1 (uncompressed) */
@@ -562,6 +564,26 @@ nmo_status_t nmo_serializer_layout(nmo_serializer_t *ctx) {
     NMO_RETURN_OK();
 }
 
+static nmo_status_t save_finish_write(nmo_serializer_t *ctx)
+{
+    NMO_RETURN_IF_ERROR(save_report_progress(ctx, NMO_SAVE_PHASE_CRC, 1.0f, "CRC complete"));
+    NMO_RETURN_IF_ERROR(save_report_progress(ctx, NMO_SAVE_PHASE_WRITE, 1.0f, "Write complete"));
+    NMO_RETURN_IF_ERROR(save_report_progress(ctx, NMO_SAVE_PHASE_POST_HOOKS, 0.0f,
+                                             "Executing post-save hooks"));
+    uint64_t start = save_perf_begin(ctx);
+    nmo_status_t result = save_execute_post_hooks(ctx);
+    save_perf_end(ctx, NMO_SAVE_PERF_POST_HOOKS, start);
+    if (result != NMO_OK) return result;
+    return save_report_progress(ctx, NMO_SAVE_PHASE_POST_HOOKS, 1.0f, "Post-save hooks complete");
+}
+
+static nmo_status_t save_check_staged(void *user, const char *path)
+{
+    nmo_serializer_t *ctx = user;
+    NMO_RETURN_IF_ERROR(save_finish_write(ctx));
+    return ctx->check ? ctx->check(ctx->check_user, path) : NMO_OK;
+}
+
 nmo_status_t nmo_serializer_commit(nmo_serializer_t *ctx, const char *path) {
     if (ctx == NULL || path == NULL) {
         return SAVE_ERR(NMO_ERR_INVALID_ARGUMENT, "NULL argument");
@@ -595,28 +617,6 @@ nmo_status_t nmo_serializer_commit(nmo_serializer_t *ctx, const char *path) {
     result = save_write_file(ctx, path);
     if (result != NMO_OK) return result;
 
-    result = save_report_progress(ctx, NMO_SAVE_PHASE_CRC, 1.0f,
-                                  "CRC complete");
-    if (result != NMO_OK) return result;
-
-    result = save_report_progress(ctx, NMO_SAVE_PHASE_WRITE, 1.0f,
-                                  "Write complete");
-    if (result != NMO_OK) return result;
-
-    result = save_report_progress(ctx, NMO_SAVE_PHASE_POST_HOOKS, 0.0f,
-                                  "Executing post-save hooks");
-    if (result != NMO_OK) return result;
-
-    /* Step 2.3: Execute post-save hooks */
-    uint64_t post_hooks_start = save_perf_begin(ctx);
-    result = save_execute_post_hooks(ctx);
-    save_perf_end(ctx, NMO_SAVE_PERF_POST_HOOKS, post_hooks_start);
-    if (result != NMO_OK) return result;
-
-    result = save_report_progress(ctx, NMO_SAVE_PHASE_POST_HOOKS, 1.0f,
-                                  "Post-save hooks complete");
-    if (result != NMO_OK) return result;
-
     ctx->phase2_complete = 1;
 
     nmo_log(ctx->logger, NMO_LOG_INFO,
@@ -643,9 +643,14 @@ nmo_save_perf_stats_t nmo_serializer_get_perf_stats(const nmo_serializer_t *ctx)
 }
 
 nmo_status_t nmo_save_file(
-    nmo_document_t *document,
-    const char *path,
-    const nmo_save_options_t *options)
+    nmo_document_t *document, const char *path, const nmo_save_options_t *options)
+{
+    return nmo_document_save_file_checked(document, path, options, NULL, NULL);
+}
+
+nmo_status_t nmo_document_save_file_checked(
+    nmo_document_t *document, const char *path, const nmo_save_options_t *options,
+    nmo_txn_check_fn check, void *user)
 {
     if (document == NULL || path == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
@@ -698,6 +703,8 @@ nmo_status_t nmo_save_file(
         return SAVE_ERR(NMO_ERR_NOMEM, "Failed to create save scratch arena");
     }
     ctx->scratch = scratch;
+    ctx->check = check;
+    ctx->check_user = user;
 
     nmo_status_t result = nmo_serializer_layout(ctx);
     if (result != NMO_OK) {
@@ -786,7 +793,8 @@ static nmo_status_t save_validate_session(nmo_serializer_t *ctx) {
             }
         }
     } else {
-        ctx->objects = nmo_object_repository_get_all(ctx->repo, &ctx->object_count);
+        NMO_RETURN_IF_ERROR(nmo_object_repository_get_all_checked(
+            ctx->repo, &ctx->objects, &ctx->object_count));
     }
 
     if (ctx->object_count == 0) {
@@ -2031,18 +2039,20 @@ static nmo_status_t save_write_file(nmo_serializer_t *ctx, const char *path) {
     save_perf_end(ctx, NMO_SAVE_PERF_TXN_WRITE, txn_write_start);
 
     uint64_t txn_commit_start = save_perf_begin(ctx);
-    write_result = nmo_txn_commit(txn);
+    /* Keep the file staged through the last cancellable progress callback. */
+    const bool finish_staged = ctx->check ||
+        (ctx->options.allow_cancel && ctx->options.progress_fn);
+    write_result = finish_staged
+        ? nmo_txn_commit_checked(txn, save_check_staged, ctx)
+        : nmo_txn_commit(txn);
     save_perf_end(ctx, NMO_SAVE_PERF_TXN_COMMIT, txn_commit_start);
-    if (write_result != NMO_OK) {
-        nmo_txn_rollback(txn);
-        nmo_txn_close(txn);
-        return SAVE_ERR(write_result, "Atomic commit failed");
-    }
     nmo_txn_close(txn);
+    if (write_result != NMO_OK) return write_result;
 
     ctx->stats.total_file_size = file_size;
     nmo_log(ctx->logger, NMO_LOG_INFO, "  Write complete: %zu bytes", file_size);
 
+    if (!finish_staged) return save_finish_write(ctx);
     NMO_RETURN_OK();
 }
 

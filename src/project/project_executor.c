@@ -3,7 +3,7 @@
 #include "document/nmo_document.h"
 #include "document/nmo_document_file_state.h"
 #include "document/nmo_document_load.h"
-#include "document/nmo_document_save.h"
+#include "document/nmo_save_options.h"
 #include "object/nmo_class_ids.h"
 #include "object/nmo_context.h"
 #include "object/nmo_mesh_optimize.h"
@@ -11,7 +11,6 @@
 
 #include <stdlib.h>
 #include <string.h>
-#include "../platform/platform.h"
 
 static nmo_status_t project_report_validate_and_populate(
     const nmo_project_plan_t *plan,
@@ -78,6 +77,24 @@ nmo_status_t nmo_project_executor_execute_to_file_in(
 {
     return nmo_project_executor_execute_to_file_ex(
         ctx, plan, output_path, NULL, NULL, NULL, report);
+}
+
+typedef struct project_output_check {
+    nmo_context_t *context;
+    nmo_project_report_t *report;
+} project_output_check_t;
+
+static nmo_status_t project_check_output(void *user, const char *path)
+{
+    project_output_check_t *check = user;
+    nmo_document_t *loaded = NULL;
+    nmo_status_t status = nmo_document_load_file(check->context, path, NULL, &loaded);
+    nmo_document_release(loaded);
+    check->report->evidence.post_load_checked = true;
+    check->report->evidence.post_load_ok = status == NMO_OK;
+    check->report->evidence.post_save_validate_checked = true;
+    check->report->evidence.post_save_validate_ok = status == NMO_OK;
+    return status;
 }
 
 nmo_status_t nmo_project_executor_execute_to_file_ex(
@@ -227,54 +244,17 @@ nmo_status_t nmo_project_executor_execute_to_file_ex(
         return status;
     }
 
-    nmo_allocator_t fallback;
-    nmo_allocator_t *ctx_alloc = nmo_context_get_allocator(ctx);
-    if (!ctx_alloc) {
-        fallback = nmo_allocator_default();
-        ctx_alloc = &fallback;
-    }
-    size_t output_len = strlen(output_path);
-    char *temp_path = (char *)nmo_alloc(ctx_alloc, output_len + 5u, 0u);
-    if (!temp_path) {
-        project_report_clear_rolled_back_results(report);
-        nmo_document_release(document);
-        nmo_context_release(ctx);
-        NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
-                         "failed to allocate project temp output path");
-    }
-    memcpy(temp_path, output_path, output_len);
-    memcpy(temp_path + output_len, ".tmp", 5u);
-
-    (void)nmo_platform_remove(temp_path);
-    status = nmo_document_save_file(document, temp_path, save_options);
-    if (status == NMO_OK) {
-        nmo_document_t *loaded = NULL;
-        status = nmo_document_load_file(ctx, temp_path, NULL, &loaded);
-        nmo_document_release(loaded);
-    }
-    report->evidence.post_load_checked = true;
-    report->evidence.post_load_ok = status == NMO_OK;
-    report->evidence.post_save_validate_checked = true;
-    report->evidence.post_save_validate_ok = status == NMO_OK;
-    if (status == NMO_OK) {
-        if (nmo_platform_replace(temp_path, output_path, false) != 0) {
-            status = NMO_ERR_CANT_WRITE_FILE;
-            NMO_SET_LAST_ERROR(status, NMO_SEVERITY_ERROR,
-                               "failed to publish generated project output: %s",
-                               output_path);
-        }
-    }
+    project_output_check_t check = {ctx, report};
+    status = nmo_document_save_file_checked(
+        document, output_path, save_options, project_check_output, &check);
     if (status != NMO_OK) {
         nmo_last_error_saved_t *error = nmo_last_error_save();
-        (void)nmo_platform_remove(temp_path);
         project_report_clear_rolled_back_results(report);
-        nmo_free(ctx_alloc, temp_path);
         nmo_document_release(document);
         nmo_context_release(ctx);
         nmo_last_error_restore(error);
         return status;
     }
-    nmo_free(ctx_alloc, temp_path);
     nmo_document_release(document);
     nmo_context_release(ctx);
 

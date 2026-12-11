@@ -12,6 +12,7 @@
 #include "nmo_types.h"
 #include "core/nmo_error.h"
 #include "format/nmo_perf_stats.h"
+#include "io/nmo_txn.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -151,6 +152,13 @@ typedef struct nmo_save_options {
  * @brief Default save options (compression enabled, CRC enabled)
  */
 NMO_API nmo_save_options_t nmo_save_options_default(void);
+
+/** Save with an optional read-only check of the staged file before publication.
+ * The check follows the nmo_txn_commit_checked contract. */
+typedef struct nmo_document nmo_document_t;
+NMO_API nmo_status_t nmo_document_save_file_checked(
+    nmo_document_t *document, const char *path, const nmo_save_options_t *options,
+    nmo_txn_check_fn check, void *user);
 
 NMO_API nmo_save_id_remap_plan_t *nmo_save_id_remap_plan_create(
     const nmo_object_repository_t *repo,

@@ -36,6 +36,9 @@
 #include "nmo_types.h"
 #include "core/nmo_error.h"
 
+#define NMO_TXN_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
+#define NMO_TXN_API_TIER NMO_API_TIER_ADVANCED_C
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -113,9 +116,16 @@ NMO_API nmo_status_t nmo_txn_write(nmo_txn_handle_t *txn, const void *data, size
  * @note After commit, the transaction is in committed state
  * @note Subsequent writes will fail with NMO_ERR_INVALID_STATE
  * @note The temporary file is removed after successful commit
- * @note On failure, temporary file is preserved for debugging
+ * @note A directory-sync failure is reported after the replacement is committed.
  */
 NMO_API nmo_status_t nmo_txn_commit(nmo_txn_handle_t *txn);
+
+/** Inspect the closed, staged file before replacement. The path is borrowed
+ * for the callback only. A failed check leaves the destination untouched.
+ * Close or roll back the transaction to discard the rejected file. */
+typedef nmo_status_t (*nmo_txn_check_fn)(void *user, const char *path);
+NMO_API nmo_status_t nmo_txn_commit_checked(
+    nmo_txn_handle_t *txn, nmo_txn_check_fn check, void *user);
 
 /**
  * @brief Rollback transaction and discard changes

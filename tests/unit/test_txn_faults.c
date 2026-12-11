@@ -620,7 +620,43 @@ TEST(txn_faults, successful_commit_atomically_replaces_existing_file)
     free(dir);
 }
 
+
+static nmo_status_t reject_staged_file(void *user, const char *path)
+{
+    bool *checked = user;
+    assert_file_bytes_equal(path, kPart1, strlen(kPart1));
+    *checked = true;
+    return NMO_ERR_VALIDATION_FAILED;
+}
+
+TEST(txn_faults, rejected_check_discards_only_its_own_file)
+{
+    char *target = NULL, *dir = NULL;
+    setup_case_dir("txn_reject", &dir, &target);
+    reset_faults(FAULT_NONE, 0);
+    nmo_txn_desc_t desc = {.path = target, .durability = NMO_TXN_FSYNC};
+    nmo_txn_handle_t *a = nmo_txn_open(&desc), *b = nmo_txn_open(&desc);
+    ASSERT_EQ(NMO_OK, nmo_txn_write(a, kPart1, strlen(kPart1)));
+    ASSERT_EQ(NMO_OK, nmo_txn_write(b, kPart2, strlen(kPart2)));
+    ASSERT_EQ(2, count_tmp_files(dir));
+    bool checked = false;
+    ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_txn_commit_checked(a, reject_staged_file, &checked));
+    nmo_txn_close(a);
+    ASSERT_TRUE(checked);
+    ASSERT_EQ(0, g_faults.replace_calls);
+    ASSERT_EQ(1, count_tmp_files(dir));
+    assert_file_bytes_equal(target, kSentinel, strlen(kSentinel));
+    ASSERT_EQ(NMO_OK, nmo_txn_commit(b));
+    nmo_txn_close(b);
+    ASSERT_EQ(0, count_tmp_files(dir));
+    assert_file_bytes_equal(target, kPart2, strlen(kPart2));
+    free(target);
+    clean_directory(dir);
+    free(dir);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(txn_faults, rejected_check_discards_only_its_own_file);
     REGISTER_TEST(txn_faults, write_fault_first_chunk_preserves_existing_and_cleans_temp);
     REGISTER_TEST(txn_faults, write_fault_second_chunk_after_partial_write_preserves_existing);
     REGISTER_TEST(txn_faults, sync_fault_preserves_existing_and_cleans_temp);

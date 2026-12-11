@@ -169,6 +169,11 @@ nmo_status_t nmo_txn_write(nmo_txn_handle_t *txn, const void *data, size_t size)
 }
 
 nmo_status_t nmo_txn_commit(nmo_txn_handle_t *txn) {
+    return nmo_txn_commit_checked(txn, NULL, NULL);
+}
+
+nmo_status_t nmo_txn_commit_checked(
+    nmo_txn_handle_t *txn, nmo_txn_check_fn check, void *user) {
     if (txn == NULL) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR, "Transaction handle is NULL");
     }
@@ -186,6 +191,9 @@ nmo_status_t nmo_txn_commit(nmo_txn_handle_t *txn) {
     txn->file = NULL;
     if (closed != 0) {
         NMO_RETURN_ERROR(NMO_ERR_CANT_WRITE_FILE, NMO_SEVERITY_ERROR, "Failed to close temporary file");
+    }
+    if (check != NULL) {
+        NMO_RETURN_IF_ERROR(check(user, txn->temp_path));
     }
     if (nmo_platform_replace(txn->temp_path, txn->final_path, txn->durability != NMO_TXN_NONE) != 0) {
         NMO_RETURN_ERROR(NMO_ERR_CANT_WRITE_FILE, NMO_SEVERITY_ERROR,
