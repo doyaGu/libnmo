@@ -593,15 +593,15 @@ nmo_object_index_t *nmo_document_internal_object_index(const nmo_document_t *doc
     return (document != NULL) ? document->object_index : NULL;
 }
 
-/* Script validation can rebuild indexes between two renames. The undo
- * records on each side belong to different tables, so journal the swap
- * exactly where it occurs. Consecutive reads need no extra snapshot. */
+/* Only the first rebuild after a rename needs a journal entry. On rollback,
+ * discard later name tables and resume slot-by-slot undo at this swap. */
 static nmo_status_t rollback_indexes(nmo_document_edit_t *edit, void *payload)
 {
     nmo_index_tables_t *saved = payload;
     nmo_index_finish_rebuild(edit->document->object_index, *saved, false);
     *saved = (nmo_index_tables_t){0};
     edit->renamed_since_rebuild = true;
+    edit->saved_indexes = false;
     return NMO_OK;
 }
 
@@ -614,6 +614,14 @@ static nmo_status_t cleanup_indexes(nmo_document_edit_t *edit, void *payload)
 static nmo_status_t rebuild_edit_indexes(nmo_document_edit_t *edit, uint32_t flags)
 {
     nmo_object_index_t *index = edit->document->object_index;
+    if (edit->saved_indexes) {
+        /* Keep the current view usable even if a validation runs out of memory. */
+        nmo_index_tables_t previous = nmo_index_detach_tables(index);
+        nmo_status_t result = nmo_object_index_rebuild(index, flags | previous.flags);
+        nmo_index_finish_rebuild(index, previous, result == NMO_OK);
+        if (result == NMO_OK) edit->renamed_since_rebuild = false;
+        return result;
+    }
     nmo_document_edit_journal_t *journal = &edit->journal;
     nmo_document_edit_journal_checkpoint_t checkpoint = nmo_document_edit_journal_checkpoint(journal);
     nmo_index_tables_t *saved = nmo_document_edit_journal_alloc(
@@ -629,6 +637,7 @@ static nmo_status_t rebuild_edit_indexes(nmo_document_edit_t *edit, uint32_t fla
         return result;
     }
     edit->renamed_since_rebuild = false;
+    edit->saved_indexes = true;
     return NMO_OK;
 }
 
@@ -658,7 +667,8 @@ nmo_status_t nmo_document_internal_rebuild_indexes(nmo_document_t *document, uin
     
     /* Rebuild object index */
     nmo_document_edit_t *edit = document->active_edit;
-    nmo_status_t result = edit && edit->renamed_since_rebuild && (flags & NMO_INDEX_BUILD_NAME)
+    nmo_status_t result = edit && (edit->renamed_since_rebuild || edit->saved_indexes) &&
+        (flags & NMO_INDEX_BUILD_NAME)
         ? rebuild_edit_indexes(edit, flags)
         : nmo_object_index_rebuild(document->object_index, flags);
     if (result != NMO_OK) {

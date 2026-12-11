@@ -5,6 +5,7 @@
 
 #include "document_internal.h"
 #include "document_edit_journal_internal.h"
+#include "../core/arena_internal.h"
 #include "object/builtin/nmo_behavior_schemas.h"
 #include "format/nmo_interface_chunk.h"
 
@@ -20,6 +21,7 @@ typedef struct object_chunk_snapshot {
 typedef struct behavior_state_snapshot {
     nmo_behavior_state_t *target;
     nmo_behavior_state_t state;
+    nmo_arena_t *layout;
     bool owns_state;
 } behavior_state_snapshot_t;
 
@@ -58,10 +60,16 @@ static nmo_status_t document_edit_finish_rollback_status(
     nmo_document_edit_t *edit,
     nmo_status_t status)
 {
+    /* Later renames refer to intermediate tables which may already be gone.
+     * The first swap restores the incremental name table at its journal slot. */
+    if (edit->saved_indexes) {
+        nmo_object_index_clear(edit->document->object_index, NMO_INDEX_BUILD_NAME);
+    }
     nmo_document_edit_journal_rollback_all(&edit->journal, edit);
     if (edit->built_ref_graph) {
         nmo_document_internal_invalidate_ref_graph(edit->document);
     }
+    nmo_document_internal_invalidate_behavior_index(edit->document);
     return document_edit_finish_status(edit, status);
 }
 
@@ -150,12 +158,13 @@ static nmo_status_t document_edit_clone_behavior_ref_array(
 static nmo_status_t document_edit_clone_behavior_state(
     nmo_document_edit_t *edit,
     const nmo_behavior_state_t *source,
-    nmo_behavior_state_t *destination)
+    behavior_state_snapshot_t *snapshot)
 {
-    if (edit == NULL || source == NULL || destination == NULL) {
+    if (edit == NULL || source == NULL || snapshot == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
+    nmo_behavior_state_t *destination = &snapshot->state;
     *destination = *source;
     document_edit_zero_behavior_arrays(destination);
 
@@ -191,15 +200,17 @@ static nmo_status_t document_edit_clone_behavior_state(
         }
     }
 
-    /* The editor layout is edited in place by the interface commands and by the
-       canonicalization policy, so the struct copy above (which shares the pointer)
-       would restore the edited data. The copy lives in the journal arena and is
-       copied back to the document arena only if the edit is rolled back. */
+    /* Layout commands edit nested data in place. Keep the copy in transferable
+     * blocks so commit frees it and rollback never needs another allocation. */
     destination->interface_data = NULL;
     if (source->interface_data != NULL) {
-        nmo_status_t status = nmo_interface_data_copy(
-            edit->journal.arena, &destination->interface_data, source->interface_data);
+        snapshot->layout = nmo_arena_create(&edit->document->allocator, 4096);
+        nmo_status_t status = snapshot->layout
+            ? nmo_interface_data_copy(snapshot->layout, &destination->interface_data,
+                                      source->interface_data)
+            : NMO_ERR_NOMEM;
         if (status != NMO_OK) {
+            nmo_arena_destroy(snapshot->layout);
             document_edit_dispose_behavior_arrays(destination);
             return status;
         }
@@ -218,29 +229,15 @@ static nmo_status_t rollback_behavior_state(
         return NMO_ERR_INVALID_STATE;
     }
 
-    /* The snapshot's interface data dies with the journal; the restored state needs a
-       copy that lives as long as the document. Without one the rest is still restored
-       and the interface keeps its edited form. */
-    nmo_status_t status = NMO_OK;
-    nmo_interface_data_t *restored_interface = NULL;
-    nmo_arena_t *document_arena = nmo_document_internal_arena(edit->document);
-    if (snapshot->state.interface_data != NULL) {
-        status = document_arena != NULL
-            ? nmo_interface_data_copy(document_arena, &restored_interface,
-                                      snapshot->state.interface_data)
-            : NMO_ERR_INVALID_STATE;
-        if (status != NMO_OK) {
-            restored_interface = snapshot->target->interface_data;
-        }
+    if (snapshot->layout) {
+        nmo_arena_adopt_blocks(edit->document->arena, snapshot->layout);
     }
 
     document_edit_dispose_behavior_arrays(snapshot->target);
     *snapshot->target = snapshot->state;
-    snapshot->target->interface_data = snapshot->state.interface_data != NULL
-        ? restored_interface : NULL;
     memset(&snapshot->state, 0, sizeof(snapshot->state));
     snapshot->owns_state = false;
-    return status;
+    return NMO_OK;
 }
 
 static nmo_status_t cleanup_behavior_state_snapshot(
@@ -257,6 +254,8 @@ static nmo_status_t cleanup_behavior_state_snapshot(
         document_edit_dispose_behavior_arrays(&snapshot->state);
         snapshot->owns_state = false;
     }
+    nmo_arena_destroy(snapshot->layout);
+    snapshot->layout = NULL;
     return NMO_OK;
 }
 
@@ -394,19 +393,22 @@ nmo_status_t nmo_document_edit_snapshot_behavior_state(
     memset(snapshot, 0, sizeof(*snapshot));
     snapshot->target = state;
 
-    nmo_status_t status = document_edit_clone_behavior_state(
-        edit, state, &snapshot->state);
+    nmo_status_t status = document_edit_clone_behavior_state(edit, state, snapshot);
     if (status != NMO_OK) {
         return status;
     }
     snapshot->owns_state = true;
 
-    return nmo_document_edit_journal_push_rollback_cleanup(
+    status = nmo_document_edit_journal_push_rollback_cleanup(
         &edit->journal,
         edit,
         rollback_behavior_state,
         cleanup_behavior_state_snapshot,
         snapshot);
+    if (status != NMO_OK && snapshot->owns_state) {
+        cleanup_behavior_state_snapshot(edit, snapshot);
+    }
+    return status;
 }
 
 nmo_status_t nmo_document_edit_track_created_object(

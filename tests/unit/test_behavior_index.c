@@ -4,6 +4,8 @@
  */
 
 #include "../test_framework.h"
+#include "script_control_fixture.h"
+#include "edit/nmo_script_edit.h"
 #include "../../src/behavior/behavior_internal.h"
 #include "behavior/nmo_behavior_analyze.h"
 #include "object/nmo_context.h"
@@ -357,7 +359,35 @@ TEST(beh_idx, invalidated_after_delete)
     nmo_context_release(ctx);
 }
 
+TEST(beh_idx, rollback_discards_validated_port_index)
+{
+    nmo_context_t *ctx = nmo_context_create(NULL);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    script_control_fixture_t f;
+    setup_script_control_fixture(document, &f);
+    nmo_script_edit_tx_t *tx = NULL;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_begin(document, "remove port", &tx));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_remove_io(tx, f.target_input_id, false));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_validate(tx, NMO_SCRIPT_EDIT_VALIDATE_BEHAVIOR_INDEX));
+    nmo_script_edit_rollback(tx);
+
+    ASSERT_EQ(NMO_OK, nmo_script_edit_begin(document, "reuse port", &tx));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_rename_io(tx, f.target_input_id, "Restored"));
+    nmo_object_id_t link = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_behavior_link(
+        tx, f.root_behavior_id, f.source_output_id, f.target_input_id, 0, &link));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_validate(tx, NMO_SCRIPT_EDIT_VALIDATE_BEHAVIOR_INDEX));
+    nmo_script_edit_rollback(tx);
+    const nmo_behavior_index_t *index = nmo_document_internal_behavior_index(document);
+    ASSERT_NOT_NULL(index);
+    ASSERT_NOT_NULL(nmo_behavior_index_find(index, f.target_input_id));
+    ASSERT_NULL(nmo_behavior_index_find(index, link));
+    nmo_document_release(document);
+    nmo_context_release(ctx);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(beh_idx, rollback_discards_validated_port_index);
     REGISTER_TEST(beh_idx, create_destroy);
     REGISTER_TEST(beh_idx, find_empty);
     REGISTER_TEST(beh_idx, build_from_file);

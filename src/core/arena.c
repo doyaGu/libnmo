@@ -259,6 +259,31 @@ void *nmo_arena_alloc(nmo_arena_t *arena, size_t size, size_t alignment) {
     return fresh->data + aligned_used;
 }
 
+void nmo_arena_adopt_blocks(nmo_arena_t *arena, nmo_arena_t *donor) {
+    NMO_DEBUG_ASSERT(arena != donor && donor->mark_depth == 0);
+    NMO_DEBUG_ASSERT(arena->allocator.alloc == donor->allocator.alloc &&
+                     arena->allocator.free == donor->allocator.free &&
+                     arena->allocator.user_data == donor->allocator.user_data);
+    if (!donor->first) return;
+
+    /* A subsequent mark must include the entire transfer, including the
+     * donor's dedicated blocks, which may follow its current block. */
+    nmo_arena_chunk_t *tail = donor->first;
+    while (tail->next) tail = tail->next;
+    if (arena->current) {
+        tail->next = arena->current->next;
+        arena->current->next = donor->first;
+    } else {
+        arena->first = donor->first;
+    }
+    arena->current = tail;
+    arena->total_allocated += donor->total_allocated;
+    arena->bytes_used += donor->bytes_used;
+    donor->first = donor->current = NULL;
+    donor->total_allocated = donor->bytes_used = 0;
+    donor->next_chunk_size = donor->initial_chunk_size;
+}
+
 void nmo_arena_reset(nmo_arena_t *arena) {
     if (arena == NULL) {
         return;

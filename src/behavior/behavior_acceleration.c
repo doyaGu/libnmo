@@ -33,31 +33,20 @@ static int nmo_document_internal_build_behavior_index(nmo_document_t *document) 
     if (document == NULL || document->context == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    if (document->behavior_index != NULL) {
-        return NMO_OK;
-    }
-
-    document->behavior_index = nmo_behavior_index_create(document->arena);
-    document->behavior_index_destroy = nmo_behavior_index_destroy;
+    /* Build clears the slots. Reuse the arena-owned header across refreshes. */
     if (document->behavior_index == NULL) {
-        return NMO_ERR_NOMEM;
+        document->behavior_index = nmo_behavior_index_create(document->arena);
+        document->behavior_index_destroy = nmo_behavior_index_destroy;
+        if (document->behavior_index == NULL) {
+            return NMO_ERR_NOMEM;
+        }
     }
-    const int build_result = nmo_behavior_index_build(document->behavior_index, document);
-    if (build_result != NMO_OK) {
-        nmo_behavior_index_destroy(document->behavior_index);
-        document->behavior_index = NULL;
-    }
-    return build_result;
+    return nmo_behavior_index_build(document->behavior_index, document);
 }
 
 static int nmo_document_internal_ensure_behavior_index(nmo_document_t *document) {
     if (document == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
-    }
-
-    if (document->behavior_accel_dirty && document->behavior_index != NULL) {
-        nmo_behavior_index_destroy(document->behavior_index);
-        document->behavior_index = NULL;
     }
 
     if (document->behavior_accel_dirty || document->behavior_index == NULL) {

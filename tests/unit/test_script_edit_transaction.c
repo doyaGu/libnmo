@@ -1,4 +1,5 @@
 #include "test_framework.h"
+#include "script_control_fixture.h"
 
 #include "document/nmo_document.h"
 #include "edit/nmo_behavior_edit.h"
@@ -41,17 +42,6 @@
 
 #include <math.h>
 #include <stdio.h>
-
-static void create_object_or_fail(nmo_document_t *document,
-                                  nmo_class_id_t class_id,
-                                  const char *name,
-                                  nmo_object_id_t *out_id)
-{
-    ASSERT_EQ(NMO_OK,
-              nmo_document_internal_create_object(
-                  document, class_id, name, (nmo_guid_t){0, 0}, out_id, NULL));
-    ASSERT_TRUE(*out_id != 0);
-}
 
 typedef struct test_document_seed_scope {
     nmo_document_t *document;
@@ -189,131 +179,6 @@ static void assert_behavior_owner_checks_green(nmo_object_repository_t *repo,
             }
         }
     }
-}
-
-typedef struct script_control_fixture {
-    nmo_object_id_t root_behavior_id;
-    nmo_object_id_t source_behavior_id;
-    nmo_object_id_t target_behavior_id;
-    nmo_object_id_t root_input_id;
-    nmo_object_id_t root_output_id;
-    nmo_object_id_t source_output_id;
-    nmo_object_id_t target_input_id;
-} script_control_fixture_t;
-
-static void set_io_direction_or_fail(nmo_document_t *document,
-                                     nmo_object_id_t io_id,
-                                     uint32_t flags)
-{
-    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
-    nmo_object_t *io_obj = repo ? nmo_object_repository_find_by_id(repo, io_id) : NULL;
-    nmo_behaviorio_state_t *io_state = io_obj
-        ? (nmo_behaviorio_state_t *)nmo_object_get_state(io_obj)
-        : NULL;
-
-    ASSERT_NOT_NULL(io_state);
-    io_state->old_flags = 0u;
-    if ((flags & CK_BEHAVIORIO_IN) != 0u) {
-        io_state->old_flags |= NMO_BEHAVIORIO_OLD_IN;
-    }
-    if ((flags & CK_BEHAVIORIO_OUT) != 0u) {
-        io_state->old_flags |= NMO_BEHAVIORIO_OLD_OUT;
-    }
-    if ((flags & CK_BEHAVIORIO_ACTIVE) != 0u) {
-        io_state->old_flags |= NMO_BEHAVIORIO_OLD_ACTIVE;
-    }
-    io_state->has_flags = true;
-}
-
-static void setup_script_control_fixture(nmo_document_t *document,
-                                         script_control_fixture_t *fixture)
-{
-    nmo_object_repository_t *repo = NULL;
-    nmo_object_t *owner_obj = NULL;
-    nmo_object_t *root_obj = NULL;
-    nmo_object_t *source_obj = NULL;
-    nmo_object_t *target_obj = NULL;
-    nmo_beobject_state_t *owner_state = NULL;
-    nmo_behavior_state_t *root_state = NULL;
-    nmo_behavior_state_t *source_state = NULL;
-    nmo_behavior_state_t *target_state = NULL;
-
-    ASSERT_NOT_NULL(document);
-    ASSERT_NOT_NULL(fixture);
-    memset(fixture, 0, sizeof(*fixture));
-
-    nmo_object_id_t owner_id = 0;
-
-    create_object_or_fail(document, NMO_CID_3DENTITY, "Owner", &owner_id);
-    create_object_or_fail(document, NMO_CID_BEHAVIOR, "Graph", &fixture->root_behavior_id);
-    create_object_or_fail(document, NMO_CID_BEHAVIOR, "Source", &fixture->source_behavior_id);
-    create_object_or_fail(document, NMO_CID_BEHAVIOR, "Target", &fixture->target_behavior_id);
-    create_object_or_fail(document, NMO_CID_BEHAVIORIO, "Graph In", &fixture->root_input_id);
-    create_object_or_fail(document, NMO_CID_BEHAVIORIO, "Graph Out", &fixture->root_output_id);
-    create_object_or_fail(document, NMO_CID_BEHAVIORIO, "Source Out", &fixture->source_output_id);
-    create_object_or_fail(document, NMO_CID_BEHAVIORIO, "Target In", &fixture->target_input_id);
-
-    repo = nmo_document_internal_repository(document);
-    ASSERT_NOT_NULL(repo);
-    owner_obj = nmo_object_repository_find_by_id(repo, owner_id);
-    root_obj = nmo_object_repository_find_by_id(repo, fixture->root_behavior_id);
-    source_obj = nmo_object_repository_find_by_id(repo, fixture->source_behavior_id);
-    target_obj = nmo_object_repository_find_by_id(repo, fixture->target_behavior_id);
-    ASSERT_NOT_NULL(owner_obj);
-    ASSERT_NOT_NULL(root_obj);
-    ASSERT_NOT_NULL(source_obj);
-    ASSERT_NOT_NULL(target_obj);
-
-    owner_state = (nmo_beobject_state_t *)nmo_object_get_state(owner_obj);
-    root_state = (nmo_behavior_state_t *)nmo_object_get_state(root_obj);
-    source_state = (nmo_behavior_state_t *)nmo_object_get_state(source_obj);
-    target_state = (nmo_behavior_state_t *)nmo_object_get_state(target_obj);
-    ASSERT_NOT_NULL(owner_state);
-    ASSERT_NOT_NULL(root_state);
-    ASSERT_NOT_NULL(source_state);
-    ASSERT_NOT_NULL(target_state);
-
-    ASSERT_EQ(NMO_OK,
-              nmo_beobject_script_array_append(
-                  &owner_state->scripts, fixture->root_behavior_id));
-    ASSERT_EQ(NMO_OK,
-              nmo_behavior_ref_array_append(&root_state->sub_behaviors,
-                                            fixture->source_behavior_id, NULL));
-    ASSERT_EQ(NMO_OK,
-              nmo_behavior_ref_array_append(&root_state->sub_behaviors,
-                                            fixture->target_behavior_id, NULL));
-    ASSERT_EQ(NMO_OK,
-              nmo_behavior_ref_array_append(
-                  &root_state->inputs, fixture->root_input_id, NULL));
-    ASSERT_EQ(NMO_OK,
-              nmo_behavior_ref_array_append(
-                  &root_state->outputs, fixture->root_output_id, NULL));
-    ASSERT_EQ(NMO_OK,
-              nmo_behavior_ref_array_append(
-                  &source_state->outputs, fixture->source_output_id, NULL));
-    ASSERT_EQ(NMO_OK,
-              nmo_behavior_ref_array_append(
-                  &target_state->inputs, fixture->target_input_id, NULL));
-
-    root_state->flags |= 0x00000002u;
-    nmo_behavior_set_owner_id(root_state, owner_id);
-    root_state->has_save_flags = true;
-    root_state->save_flags |= CK_STATESAVE_BEHAVIORSUBBEHAV |
-                              CK_STATESAVE_BEHAVIORINPUTS |
-                              CK_STATESAVE_BEHAVIOROUTPUTS;
-
-    nmo_behavior_set_owner_id(source_state, fixture->root_behavior_id);
-    source_state->has_save_flags = true;
-    source_state->save_flags |= CK_STATESAVE_BEHAVIOROUTPUTS;
-
-    nmo_behavior_set_owner_id(target_state, fixture->root_behavior_id);
-    target_state->has_save_flags = true;
-    target_state->save_flags |= CK_STATESAVE_BEHAVIORINPUTS;
-
-    set_io_direction_or_fail(document, fixture->root_input_id, CK_BEHAVIORIO_IN);
-    set_io_direction_or_fail(document, fixture->root_output_id, CK_BEHAVIORIO_OUT);
-    set_io_direction_or_fail(document, fixture->source_output_id, CK_BEHAVIORIO_OUT);
-    set_io_direction_or_fail(document, fixture->target_input_id, CK_BEHAVIORIO_IN);
 }
 
 static void install_cross_section_manager_or_fail(
@@ -2022,6 +1887,101 @@ static void report_test_free(void *user, void *ptr)
     nmo_free(&heap->base, ptr);
 }
 
+TEST(script_edit_transaction, interface_rollback_survives_allocator_failure)
+{
+    report_test_heap_t heap = {.base = nmo_allocator_default()};
+    nmo_allocator_t allocator = nmo_allocator_custom(report_test_allocate, report_test_free, &heap);
+    nmo_context_t *ctx = nmo_context_create(NULL);
+    nmo_document_t *document = nmo_document_create(
+        ctx, &(nmo_document_desc_t){.allocator = &allocator, .arena_block_size = 4096});
+    nmo_object_id_t id;
+    create_object_or_fail(document, NMO_CID_BEHAVIOR, "script", &id);
+    nmo_object_t *object = nmo_object_repository_find_by_id(
+        nmo_document_internal_repository(document), id);
+    nmo_behavior_state_t *state = nmo_object_get_state(object);
+    nmo_interface_data_t *data = attach_interface_data(object, state, id);
+    ASSERT_NOT_NULL(data);
+    data->script.snapshot_size = 1024u * 1024u;
+    data->script.snapshot_data = nmo_arena_alloc(
+        nmo_object_get_storage_arena(object), data->script.snapshot_size, 1);
+    ASSERT_NOT_NULL(data->script.snapshot_data);
+    memset(data->script.snapshot_data, 42, data->script.snapshot_size);
+    data->script.has_snapshot = true;
+    nmo_script_edit_tx_t *tx = NULL;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_begin(document, "layout", &tx));
+    heap.reject = true;
+    ASSERT_EQ(NMO_ERR_NOMEM, nmo_script_edit_open_interface(tx, id, &data, NULL));
+    ASSERT_NULL(data);
+    heap.reject = false;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_open_interface(tx, id, &data, NULL));
+    data->script.h_pos = 99.0f;
+    ((uint8_t *)data->script.snapshot_data)[0] = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_interface_changed(tx, id));
+    heap.reject = true;
+    nmo_script_edit_rollback(tx);
+    heap.reject = false;
+    /* A subsequent scratch scope must not recycle the restored snapshot. */
+    nmo_arena_t *arena = nmo_document_internal_arena(document);
+    nmo_arena_mark_t mark;
+    ASSERT_EQ(NMO_OK, nmo_arena_mark(arena, &mark));
+    ASSERT_EQ(NMO_OK, nmo_arena_rewind(arena, &mark));
+    void *scratch = nmo_arena_alloc(arena, 4096, 1);
+    ASSERT_NOT_NULL(scratch);
+    memset(scratch, 0, 4096);
+    ASSERT_NOT_NULL(state->interface_data->script.snapshot_data);
+    ASSERT_FLOAT_EQ(4.0f, state->interface_data->script.h_pos, 0);
+    ASSERT_EQ(42, ((uint8_t *)state->interface_data->script.snapshot_data)[0]);
+    nmo_document_release(document);
+    nmo_context_release(ctx);
+    ASSERT_EQ(0u, heap.live);
+}
+
+TEST(script_edit_transaction, repeated_validation_bounds_index_storage)
+{
+    report_test_heap_t heap = {.base = nmo_allocator_default()};
+    nmo_allocator_t allocator = nmo_allocator_custom(report_test_allocate, report_test_free, &heap);
+    nmo_context_t *ctx = nmo_context_create(NULL);
+    nmo_document_t *document = nmo_document_create(
+        ctx, &(nmo_document_desc_t){.allocator = &allocator});
+    nmo_object_id_t id = 0;
+    for (unsigned i = 0; i < 100; ++i) {
+        char name[24];
+        snprintf(name, sizeof(name), "item-%u", i);
+        create_object_or_fail(document, NMO_CID_OBJECT, name, &id);
+    }
+    ASSERT_EQ(NMO_OK, nmo_document_internal_rebuild_indexes(document, NMO_INDEX_BUILD_ALL));
+    nmo_script_edit_tx_t *tx = NULL;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_begin(document, "validate repeatedly", &tx));
+    size_t first = 0;
+    for (unsigned i = 0; i < 20; ++i) {
+        ASSERT_EQ(NMO_OK, nmo_object_edit_rename(
+            nmo_script_edit_document_edit(tx), id, i % 2 ? "a" : "b"));
+        ASSERT_EQ(NMO_OK, nmo_script_edit_validate(tx, NMO_SCRIPT_EDIT_VALIDATE_BEHAVIOR_INDEX));
+        if (i == 0) first = heap.live;
+        /* Each undo retains a name and its entry, never another full index. */
+        ASSERT_TRUE(heap.live <= first + 10 * i);
+    }
+    /* A failed replacement preserves the most recent view until rollback. */
+    heap.reject = true;
+    ASSERT_EQ(NMO_ERR_NOMEM, nmo_document_apply_edit_flags(document, NMO_DOCUMENT_EDIT_NAMES));
+    heap.reject = false;
+    size_t count = 0;
+    nmo_object_t **matches = nmo_object_index_get_by_name_all(
+        nmo_document_internal_object_index(document), "a", 0, &count);
+    ASSERT_EQ(1u, count);
+    ASSERT_EQ(id, nmo_object_get_id(matches[0]));
+    heap.reject = true;
+    nmo_script_edit_rollback(tx);
+    heap.reject = false;
+    matches = nmo_object_index_get_by_name_all(
+        nmo_document_internal_object_index(document), "item-99", 0, &count);
+    ASSERT_EQ(1u, count);
+    ASSERT_EQ(id, nmo_object_get_id(matches[0]));
+    nmo_document_release(document);
+    nmo_context_release(ctx);
+    ASSERT_EQ(0u, heap.live);
+}
+
 TEST(script_edit_transaction, report_lists_survive_failed_growth_and_retry_in_order)
 {
     report_test_heap_t heap = {.base = nmo_allocator_default()};
@@ -2092,6 +2052,8 @@ TEST(script_edit_transaction, report_lists_survive_failed_growth_and_retry_in_or
 }
 
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(script_edit_transaction, interface_rollback_survives_allocator_failure);
+    REGISTER_TEST(script_edit_transaction, repeated_validation_bounds_index_storage);
     REGISTER_TEST(script_edit_transaction, report_lists_survive_failed_growth_and_retry_in_order);
     REGISTER_TEST(script_edit_transaction, add_node_keeps_native_quaternion_constructor_defaults);
     REGISTER_TEST(script_edit_transaction, rename_node_renames_a_behavior_and_rolls_back);

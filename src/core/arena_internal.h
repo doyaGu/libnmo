@@ -3,6 +3,10 @@
 
 #include "core/nmo_arena.h"
 
+/* Transfer all blocks from a private, unmarked arena using the same allocator.
+ * The donor is empty afterwards and still needs to be destroyed. */
+void nmo_arena_adopt_blocks(nmo_arena_t *arena, nmo_arena_t *donor);
+
 /* World documents opt in once at creation. Separately resizable members cloned
  * into them use the destination's storage throughout the vtable copy chain. */
 void nmo_arena_use_destination_allocator_for_copies(nmo_arena_t *arena);

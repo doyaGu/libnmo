@@ -24,6 +24,7 @@ struct nmo_document_edit {
     bool ref_graph_dirty;       /* References changed since the last read. */
     bool built_ref_graph;       /* Discard speculative reads on rollback. */
     bool renamed_since_rebuild; /* Undo records refer to slots in the current index. */
+    bool saved_indexes;        /* The journal owns the first displaced tables. */
     bool file_state_saved; /* the journal holds a file-state snapshot */
 };
 

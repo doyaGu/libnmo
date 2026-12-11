@@ -531,6 +531,9 @@ void nmo_index_dispose_name(nmo_object_index_t *index, nmo_name_change_t *change
 
 void nmo_index_restore_name(nmo_object_index_t *index, nmo_name_change_t *change)
 {
+    /* A full rollback drops temporary tables before undoing their renames.
+     * Cleanup still owns any entries detached from those tables. */
+    if (!index || !index->name_index) return;
     nmo_name_change_t current = {.object = change->object};
     nmo_index_take_name(index, &current);
     nmo_index_dispose_name(index, &current);
