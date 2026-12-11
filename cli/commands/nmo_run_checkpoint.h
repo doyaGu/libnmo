@@ -15,6 +15,7 @@ typedef struct run_route {
 typedef struct run_steer {
     run_route_t route;
     long next;
+    bool waiting; /* this frame reached a hold or an unsatisfied wait */
     long held;  /* frames spent at the next point since reaching it */
     long still; /* frames the object has not moved with keys held */
     bool placed;
@@ -25,6 +26,13 @@ typedef struct run_steer {
     nmo_object_id_t *ids;       /* each name's object once found, or 0 */
     size_t id_count;            /* capacity of the object lookup cache */
     float pace; /* its speeds on the road and through bends, times this; 0: as they are */
+    float min_y; /* optional opt-in Y floor for early stop when has_min_y is true */
+    bool has_min_y;
+    uint32_t stall_limit;  /* optional opt-in stall frame cap (0: disabled) */
+    uint32_t stall_frames; /* consecutive frames within stall radius of anchor */
+    bool stall_placed;
+    long stall_next; /* route waypoint index when the stall anchor was set */
+    float stall_x, stall_y, stall_z;
 } run_steer_t;
 
 typedef struct run_unknown {

@@ -286,7 +286,58 @@ static void write_text_file(const char *path, const char *text)
     fclose(file);
 }
 
+static void check_steer_frames(unsigned workers, const char *commands,
+                               const unsigned *frames, size_t count)
+{
+    const char *input = NMO_TEST_SCRATCH_FILE("steer_stall.txt");
+    write_text_file(input, commands);
+    char args[1024], pool[32] = "";
+    if (workers) snprintf(pool, sizeof(pool), "--pool %u", workers);
+    snprintf(args, sizeof(args), "-f json behavior run --control %s --observe Owner "
+             "--steer-object Owner \"%s\" < \"%s\"", pool, NMO_STEER_FIXTURE, input);
+    run_result_t result = run_cli(args);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    size_t i = 0;
+    for (char *line = strtok(result.output, "\n"); line; line = strtok(NULL, "\n"), ++i) {
+        yyjson_doc *doc = yyjson_read(line, strlen(line), 0);
+        ASSERT_NOT_NULL(doc);
+        yyjson_val *reply = yyjson_doc_get_root(doc);
+        if (workers) ASSERT_TRUE(yyjson_get_bool(yyjson_obj_get(reply, "ok")));
+        yyjson_val *state = workers ? yyjson_obj_get(reply, "state") : reply;
+        if (i < count) ASSERT_EQ(frames[i], yyjson_get_uint(yyjson_obj_get(state, "frame")));
+        yyjson_doc_free(doc);
+    }
+    ASSERT_EQ(count + 1, i); /* quit or close */
+    remove(input);
+}
+
+TEST(cli_behavior_run, stall_counts_only_outside_actual_waits)
+{
+    const unsigned frames[] = {0, 1, 4, 7, 15, 27, 28, 31};
+    check_steer_frames(0,
+        "step 1 0\nsteer 12 0 stall=2 100,100,,1;200,200\n"
+        "steer 12 0 stall=2 100,100,,,Absent,42,48,1;200,200\n"
+        "steer 12 0 stall=2 0,0,,5;200,200\n"
+        "steer 12 0 stall=2 0,0,,,Absent,42,48,1;200,200\n"
+        "steer 12 0 stall=2 miny=1 0,0,,8;200,200\n"
+        "steer 12 0 stall=2 0,0,1,5;200,200\nquit\n", frames, 8);
+}
+
 #ifdef NMO_HAS_CHECKPOINT_PROBE
+TEST(cli_behavior_run, steering_probe_restores_parent_before_advance)
+{
+    const unsigned frames[] = {1, 1, 9, 1, 4};
+    for (unsigned workers = 1; workers <= 4; workers *= 4) {
+        check_steer_frames(workers,
+            "{\"id\":1,\"op\":\"setup\",\"command\":\"step 1 0\"}\n"
+            "{\"id\":2,\"op\":\"root\"}\n"
+            "{\"id\":3,\"op\":\"probe\",\"node\":1,\"commands\":[\"steer 12 0 stall=2 0,0,,5;200,200\"]}\n"
+            "{\"id\":4,\"op\":\"restore\",\"node\":1}\n"
+            "{\"id\":5,\"op\":\"advance\",\"node\":1,\"commands\":[\"steer 12 0 stall=2 100,100,,1;200,200\"]}\n"
+            "{\"id\":6,\"op\":\"close\"}\n", frames, 5);
+    }
+}
+
 static void set_saved_input(engine_fixture_t *f, nmo_object_id_t pin, const void *value, size_t size)
 {
     nmo_object_id_t source = 0;
@@ -1418,7 +1469,9 @@ TEST(cli_behavior_run, save_exports_post_run_state_subset_deps_and_validates_fla
 }
 
 TEST_MAIN_BEGIN()
+REGISTER_TEST(cli_behavior_run, stall_counts_only_outside_actual_waits);
 #ifdef NMO_HAS_CHECKPOINT_PROBE
+REGISTER_TEST(cli_behavior_run, steering_probe_restores_parent_before_advance);
 REGISTER_TEST(cli_behavior_run, pool_recovers_after_engine_step_failure);
 REGISTER_TEST(cli_behavior_run, pool_migrates_jobs_and_pins_released_sources);
 REGISTER_TEST(cli_behavior_run, pool_rebase_keeps_old_roots_while_reachable);

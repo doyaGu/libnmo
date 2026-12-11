@@ -152,6 +152,7 @@ if(TARGET nmo_cli)
         add_dependencies(test_cli_behavior_run nmo_cli)
         target_compile_definitions(test_cli_behavior_run PRIVATE
             NMO_CLI_PATH="$<TARGET_FILE:nmo_cli>"
+            NMO_STEER_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/mesh-optimize/normal-exact.nmo"
             NMO_MATERIAL_SLOT_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/mesh-material-slots.nmo")
         add_test(NAME test_cli_behavior_run COMMAND test_cli_behavior_run)
 

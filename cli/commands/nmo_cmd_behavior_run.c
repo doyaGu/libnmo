@@ -515,6 +515,7 @@ static bool run_steer_waited(const nmo_engine_t *engine, const run_steer_t *stee
 
 static void run_steer_frame(nmo_engine_t *engine, run_steer_t *steer, uint32_t frame, FILE *log)
 {
+    steer->waiting = false;
     if (frame < steer->route.first || frame > steer->route.last) {
         return;
     }
@@ -562,9 +563,13 @@ static void run_steer_frame(nmo_engine_t *engine, run_steer_t *steer, uint32_t f
                       steer->route.points[steer->next * 4 + 1] - z) <
                    (run_steer_stops(steer, steer->next) ? STEER_STOP_REACH :
                     run_steer_precise(steer, steer->next) ? 1.0f : STEER_REACH) &&
-               m[13] >= steer->route.points[steer->next * 4 + 2] &&
-               run_steer_waited(engine, steer, steer->next)) {
+               m[13] >= steer->route.points[steer->next * 4 + 2]) {
+            if (!run_steer_waited(engine, steer, steer->next)) {
+                steer->waiting = true;
+                break;
+            }
             if ((float)steer->held < steer->route.points[steer->next * 4 + 3]) {
+                steer->waiting = true;
                 steer->held++;
                 break;
             }
@@ -1227,13 +1232,15 @@ static bool run_observe_matches(const char *patterns, const char *name)
  * answers each with one JSON line of what the world is then.
  *   step COUNT MASK          run COUNT frames with the arrow keys of MASK held
  *                            (1 up, 2 down, 4 left, 8 right); 0 frames: only hold them
- *   steer COUNT PASS [pace=F] POINTS
+ *   steer COUNT PASS [pace=F] [miny=Y] [stall=N] POINTS
  *                            run up to COUNT frames rolling the --steer-object
  *                            through POINTS, as --steer does (its speeds on the
- *                            road and through bends times F): until it has
- *                            stopped at the last one, or, where PASS is not 0,
- *                            until it heads for one of the last PASS (points
- *                            given only for it to see the road ahead by)
+ *                            road and through bends times F; optionally ending
+ *                            early if the ball drops below Y or stays within
+ *                            0.35 units for N consecutive active frames): until
+ *                            it has stopped at the last one, or, where PASS is
+ *                            not 0, until it heads for one of the last PASS
+ *                            (points given only for it to see the road ahead by)
  *   probe COUNT AFTER KEYS,... POINTS
  *                            for each KEYS, a copy of the game holds them for
  *                            COUNT frames, steers on through POINTS for up to
@@ -1569,18 +1576,52 @@ char *run_control_line(size_t *size)
     return nmo_platform_read_protocol_line(stdin, size);
 }
 
-/* The command form supplies pace separately and implicitly starts the route at frame zero. */
-static bool run_control_route(const char *points, run_route_t *route, float *pace) {
-    *pace = 0.0f;
-    if (!strncmp(points, "pace=", 5)) {
-        const char *value = points + 5;
-        size_t length = strcspn(value, " \t");
-        if (!value[length] || !run_steer_number(value, length, pace) ||
-            *pace < 0.0f || *pace > 4.0f) return false;
-        points = value + length + strspn(value + length, " \t");
+typedef struct run_steer_opts {
+    float pace;
+    float min_y;
+    bool has_min_y;
+    uint32_t stall_limit;
+} run_steer_opts_t;
+
+/* The command form supplies optional pace/miny/stall modifiers separately and
+ * implicitly starts the route at frame zero. */
+static bool run_control_route(const char *points, run_route_t *route, run_steer_opts_t *opts) {
+    *opts = (run_steer_opts_t){0};
+    bool got_pace = false, got_miny = false, got_stall = false;
+    for (;;) {
+        if (!strncmp(points, "pace=", 5)) {
+            if (got_pace) return false;
+            const char *value = points + 5;
+            size_t length = strcspn(value, " \t");
+            if (!value[length] || !run_steer_number(value, length, &opts->pace) ||
+                opts->pace < 0.0f || opts->pace > 4.0f) return false;
+            got_pace = true;
+            points = value + length + strspn(value + length, " \t");
+        } else if (!strncmp(points, "miny=", 5)) {
+            if (got_miny) return false;
+            const char *value = points + 5;
+            size_t length = strcspn(value, " \t");
+            if (!value[length] || !run_steer_number(value, length, &opts->min_y)) return false;
+            opts->has_min_y = true;
+            got_miny = true;
+            points = value + length + strspn(value + length, " \t");
+        } else if (!strncmp(points, "stall=", 6)) {
+            if (got_stall) return false;
+            const char *value = points + 6;
+            size_t length = strcspn(value, " \t");
+            const char *cursor = value;
+            uint32_t limit = 0;
+            if (!value[length] || length == 0 || !nmo_run_frame_number(&cursor, &limit) ||
+                cursor != value + length || limit == 0 || limit > 10000) return false;
+            opts->stall_limit = limit;
+            got_stall = true;
+            points = value + length + strspn(value + length, " \t");
+        } else {
+            break;
+        }
     }
     size_t length = strlen(points);
-    if (length > SIZE_MAX - 3) return false;
+    if (length == 0 || length > SIZE_MAX - 3) return false;
     char *spec = malloc(length + 3);
     if (!spec) return false;
     memcpy(spec, points, length);
@@ -1629,11 +1670,14 @@ static void run_control_keys(nmo_engine_t *engine, const run_control_t *control)
 static bool run_control_start(run_control_t *control, run_steer_t *steer, const char *points,
                               uint32_t pass)
 {
-    float pace;
+    run_steer_opts_t opts;
     run_route_t route = {0};
-    if (!steer->objects || !run_control_route(points, &route, &pace)) return false;
+    if (!steer->objects || !run_control_route(points, &route, &opts)) return false;
     run_control_set_route(steer, route);
-    steer->pace = pace;
+    steer->pace = opts.pace;
+    steer->min_y = opts.min_y;
+    steer->has_min_y = opts.has_min_y;
+    steer->stall_limit = opts.stall_limit;
     /* it starts at its first point, moving as the object does now */
     steer->placed = control->ball != 0;
     steer->x = control->before[0];
@@ -1663,13 +1707,60 @@ static void run_apply_frame_inputs(nmo_engine_t *engine, const run_frame_inputs_
     if (steer->route.points != NULL) run_steer_frame(engine, steer, frame, steer_log);
 }
 
+static bool run_steer_early_stop(const run_control_t *control, run_steer_t *steer)
+{
+    if (!control->steering || steer->route.points == NULL || (!steer->has_min_y && steer->stall_limit == 0)) {
+        return false;
+    }
+    if (control->ball == 0) {
+        steer->stall_frames = 0;
+        steer->stall_placed = false;
+        return false;
+    }
+    if (steer->has_min_y && control->at[1] < steer->min_y) {
+        return true;
+    }
+    if (steer->stall_limit > 0) {
+        long idx = steer->next;
+        if (steer->waiting) {
+            steer->stall_frames = 0;
+            steer->stall_placed = false;
+            return false;
+        }
+        if (!steer->stall_placed || steer->stall_next != idx) {
+            steer->stall_placed = true;
+            steer->stall_next = idx;
+            steer->stall_x = control->at[0];
+            steer->stall_y = control->at[1];
+            steer->stall_z = control->at[2];
+            steer->stall_frames = 0;
+            return false;
+        }
+        float dx = control->at[0] - steer->stall_x;
+        float dy = control->at[1] - steer->stall_y;
+        float dz = control->at[2] - steer->stall_z;
+        if (dx * dx + dy * dy + dz * dz < 0.35f * 0.35f) {
+            if (++steer->stall_frames >= steer->stall_limit) {
+                return true;
+            }
+        } else {
+            steer->stall_x = control->at[0];
+            steer->stall_y = control->at[1];
+            steer->stall_z = control->at[2];
+            steer->stall_frames = 0;
+        }
+    }
+    return false;
+}
+
 static void run_control_end_frame(nmo_engine_t *engine, run_control_t *control, run_steer_t *steer,
                                   const run_gameplay_t *before, const run_gameplay_t *after)
 {
     control->remaining--;
     run_control_track(engine, control, steer);
     if (after->deaths != before->deaths || after->checkpoints != before->checkpoints ||
-        after->finished || run_control_arrived(control, steer)) {
+        after->finished || run_control_arrived(control, steer) ||
+        run_steer_early_stop(control, steer)) {
         control->remaining = 0;
     }
 }
@@ -1775,8 +1866,8 @@ static int run_control_probe(nmo_engine_t *engine, run_control_t *control, run_s
     if (!key_length || !keys[key_length]) return -1;
     const char *points = keys + key_length;
     take_separator(&points);
-    float pace;
-    if (after && (!steer->objects || !run_control_route(points, NULL, &pace))) return -1;
+    run_steer_opts_t opts;
+    if (after && (!steer->objects || !run_control_route(points, NULL, &opts))) return -1;
     size_t copies = 1;
     for (const char *c = keys; c < keys + key_length; c++) {
         copies += *c == ',';
@@ -1936,8 +2027,8 @@ static bool run_pool_lookahead(void *context, run_node_world_t *world, const cha
         !take_separator(&args) || !nmo_run_frame_number(&args, &after) || after > 10000 ||
         !take_separator(&args) || !nmo_run_frame_number(&args, &mask) || mask > 15 ||
         (*args && !take_separator(&args))) return false;
-    float pace;
-    if (after && (!world->steer->objects || !run_control_route(args, NULL, &pace))) return false;
+    run_steer_opts_t opts;
+    if (after && (!world->steer->objects || !run_control_route(args, NULL, &opts))) return false;
 
     run_probe_result_t result;
     ctx->state->nodes.at_saved_boundary = false;
@@ -2038,7 +2129,7 @@ static int run_control_request(nmo_engine_t *engine, const run_args_t *args, run
         free(line);
         if (frames < 0) {
             fprintf(stderr, "Error: control expects step COUNT(0..10000) MASK(0..15), "
-                            "steer COUNT(1..10000) PASS(0..255) [pace=F(0..4)] POINTS, "
+                            "steer COUNT(1..10000) PASS(0..255) [pace=F(0..4)] [miny=Y] [stall=N(1..10000)] POINTS, "
                             "probe COUNT AFTER KEYS,... POINTS, bodies 0|1|2, "
                             "ivp-state 0|1|2 (with IVP), fork IN OUT, or quit\n");
         }
