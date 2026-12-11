@@ -3,6 +3,9 @@
 
 #include "nmo_types.h"
 
+#define NMO_ERROR_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
+#define NMO_ERROR_API_TIER NMO_API_TIER_ADVANCED_C
+
 #ifdef __cplusplus
 extern "C" {
 #endif

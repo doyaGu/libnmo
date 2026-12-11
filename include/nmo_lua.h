@@ -11,6 +11,8 @@
  * own lua.h, which is installed beside them in include/lua/.
  */
 
+#define NMO_LUA_UMBRELLA_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_MIXED_TIER
+
 #include "nmo.h"
 #include "nmo_edit.h"
 

@@ -20,6 +20,9 @@
 #include "type/nmo_type_system.h"
 #include "type/nmo_type_guids.h"
 
+#define NMO_OPERATIONS_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
+#define NMO_OPERATIONS_API_TIER NMO_API_TIER_PUBLIC_PROTOCOL
+
 #ifdef __cplusplus
 extern "C" {
 #endif

@@ -4,6 +4,9 @@
 #include "nmo_chunk.h"
 #include "core/nmo_arena.h"
 
+#define NMO_CHUNK_POOL_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
+#define NMO_CHUNK_POOL_API_TIER NMO_API_TIER_ADVANCED_C
+
 /**
  * @file nmo_chunk_pool.h
  * @brief Chunk memory pool for efficient chunk reuse

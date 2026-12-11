@@ -18,6 +18,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#define NMO_FILE_STATE_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
+#define NMO_FILE_STATE_API_TIER NMO_API_TIER_PUBLIC_PROTOCOL
+
 #ifdef __cplusplus
 extern "C" {
 #endif

@@ -11,6 +11,8 @@
  * libnmo-edit). The Lua and project components build on it.
  */
 
+#define NMO_EDIT_UMBRELLA_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_MIXED_TIER
+
 #include "nmo.h"
 
 #include "edit/nmo_edit_plan.h"

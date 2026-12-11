@@ -19,6 +19,9 @@
 #include "core/nmo_error.h"
 #include "object/nmo_ref_graph.h"  /* For nmo_ref_kind_t */
 
+#define NMO_REF_ENUMERATE_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
+#define NMO_REF_ENUMERATE_API_TIER NMO_API_TIER_ADVANCED_C
+
 #ifdef __cplusplus
 extern "C" {
 #endif

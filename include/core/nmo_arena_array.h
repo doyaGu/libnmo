@@ -18,6 +18,9 @@
 #include "nmo_arena.h"
 #include "nmo_container_lifecycle.h"
 
+#define NMO_ARENA_ARRAY_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
+#define NMO_ARENA_ARRAY_API_TIER NMO_API_TIER_ADVANCED_C
+
 #ifdef __cplusplus
 extern "C" {
 #endif

@@ -130,6 +130,7 @@ if(NMO_ENABLE_CHECKPOINTS)
         target_compile_definitions(test_run_scheduler PRIVATE NMO_HAS_CHECKPOINTS=1 NMO_HAS_CHECKPOINT_PROBE=1)
         target_link_libraries(test_run_scheduler PRIVATE test_framework yyjson nmo_lz4_objects Threads::Threads)
         add_test(NAME test_run_scheduler COMMAND test_run_scheduler)
+        set_tests_properties(test_run_pool_local test_run_scheduler PROPERTIES LABELS "simulation_pool")
     endif()
 endif()
 
@@ -351,12 +352,19 @@ nmo_add_unit_suite(test_suite_document
         test_object_diff
         test_orphan_reachability
 )
+# With local fixtures, a path regression must not silently skip a subtest.
+if(EXISTS "${PROJECT_SOURCE_DIR}/data/Ballance/base.cmo")
+    set_tests_properties(test_orphan_reachability PROPERTIES FAIL_REGULAR_EXPRESSION "[[]SKIP[]]")
+endif()
+if(EXISTS "${PROJECT_SOURCE_DIR}/data/Ballance/P_Box.nmo")
+    set_tests_properties(test_scene_query_raster PROPERTIES FAIL_REGULAR_EXPRESSION "[[]SKIP[]]")
+endif()
 if(NMO_HAS_SYSTEM_ZLIB)
     target_sources(test_suite_document PRIVATE $<TARGET_OBJECTS:nmo_miniz_objects>)
 endif()
 foreach(_nmo_test IN ITEMS
         test_nmo_baseline test_load_options test_document_clone test_document_build
-        test_document_objects test_export_gltf test_orphan_reachability)
+        test_document_objects test_export_gltf)
     set_tests_properties(${_nmo_test} PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 endforeach()
 

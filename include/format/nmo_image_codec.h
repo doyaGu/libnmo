@@ -8,6 +8,9 @@
 #include "core/nmo_arena.h"
 #include "format/nmo_image.h"
 
+#define NMO_IMAGE_CODEC_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
+#define NMO_IMAGE_CODEC_API_TIER NMO_API_TIER_ADVANCED_C
+
 #ifdef __cplusplus
 extern "C" {
 #endif

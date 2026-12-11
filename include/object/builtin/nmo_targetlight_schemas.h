@@ -11,6 +11,9 @@
 #include "object/nmo_ref.h"
 #include "nmo_types.h"
 
+#define NMO_TARGETLIGHT_SCHEMAS_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
+#define NMO_TARGETLIGHT_SCHEMAS_API_TIER NMO_API_TIER_PUBLIC_PROTOCOL
+
 #ifdef __cplusplus
 extern "C" {
 #endif

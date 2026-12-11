@@ -21,6 +21,9 @@
 #include "format/nmo_chunk.h"
 #include "format/nmo_id_remap.h"
 
+#define NMO_CHUNK_RESIDUE_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
+#define NMO_CHUNK_RESIDUE_API_TIER NMO_API_TIER_PUBLIC_PROTOCOL
+
 #ifdef __cplusplus
 extern "C" {
 #endif

@@ -13,6 +13,9 @@
 #include "core/nmo_guid.h"
 #include "type/nmo_param_guids.h"
 
+#define NMO_OBJECT_ENUM_GUIDS_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
+#define NMO_OBJECT_ENUM_GUIDS_API_TIER NMO_API_TIER_PUBLIC_PROTOCOL
+
 #ifdef __cplusplus
 extern "C" {
 #endif

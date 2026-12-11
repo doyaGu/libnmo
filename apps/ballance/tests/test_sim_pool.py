@@ -607,14 +607,16 @@ class SimPoolTests(unittest.TestCase):
         pool.close.assert_called_once()
 
 
+GAME_DIR = os.environ.get('BALLANCE_GAME_DIR') or os.environ.get('BALLANCE')
+
+
 @unittest.skipUnless(
-    os.environ.get('NMO_TEST_PHYSICS') == '1'
-    and all(os.environ.get(key) for key in ('BALLANCE', 'NMO_TEST_CLI')),
+    os.environ.get('NMO_TEST_PHYSICS', '1') == '1' and GAME_DIR and os.environ.get('NMO_TEST_CLI'),
     'requires a checkpoint-enabled CLI and the game assets',
 )
 class NativeSimPoolTests(unittest.TestCase):
     def test_probe_and_parent_continuation_match_fork(self):
-        game = Path(os.environ['BALLANCE'])
+        game = Path(GAME_DIR)
         nmo = Nmo(os.environ['NMO_TEST_CLI'])
         configs = ([('fork', 1)] if os.name == 'posix' else []) + [
             ('pool', 1),

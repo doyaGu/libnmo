@@ -10,6 +10,8 @@
  * (CMake: nmo::engine, pkg-config: libnmo-engine).
  */
 
+#define NMO_ENGINE_UMBRELLA_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_MIXED_TIER
+
 #include "nmo.h"
 
 #include "engine/nmo_engine.h"

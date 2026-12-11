@@ -4,3 +4,5 @@
  */
 
 #include "type/nmo_param_guids.h"
+
+#define NMO_PARAM_GUIDS_FORWARDER_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_EXCLUDED

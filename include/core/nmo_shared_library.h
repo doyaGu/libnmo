@@ -1,6 +1,9 @@
 #ifndef NMO_SHARED_LIBRARY_H
 #define NMO_SHARED_LIBRARY_H
 
+#define NMO_SHARED_LIBRARY_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
+#define NMO_SHARED_LIBRARY_API_TIER NMO_API_TIER_ADVANCED_C
+
 /**
  * @file nmo_shared_library.h
  * @brief Cross-platform shared library loading helpers

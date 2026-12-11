@@ -8,6 +8,9 @@
 
 #include "lua.h"
 
+#define NMO_LUA_FOLD_MAP_PARSER_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
+#define NMO_LUA_FOLD_MAP_PARSER_API_TIER NMO_API_TIER_ADVANCED_C
+
 bool nmo_lua_fold_map_parse(lua_State *state,
                             int options_index,
                             const char *field_name,

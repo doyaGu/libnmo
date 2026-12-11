@@ -10,6 +10,9 @@
 #include "object/nmo_object_enum_defs.h"
 #include "object/nmo_object_enum_guids.h"
 
+#define NMO_OBJECT_ENUMS_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
+#define NMO_OBJECT_ENUMS_API_TIER NMO_API_TIER_PUBLIC_PROTOCOL
+
 #ifdef __cplusplus
 extern "C" {
 #endif

@@ -6,6 +6,9 @@
 #include "object/nmo_primitive_mesh.h"
 #include "document/nmo_document_edit.h"
 
+#define NMO_ASSET_EDIT_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
+#define NMO_ASSET_EDIT_API_TIER NMO_API_TIER_ADVANCED_C
+
 #ifdef __cplusplus
 extern "C" {
 #endif

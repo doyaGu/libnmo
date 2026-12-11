@@ -6,6 +6,11 @@
 #ifndef NMO_HASH_COMMON_H
 #define NMO_HASH_COMMON_H
 
+#include "nmo_types.h"
+
+#define NMO_HASH_COMMON_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
+#define NMO_HASH_COMMON_API_TIER NMO_API_TIER_ADVANCED_C
+
 #include <stddef.h>
 
 #ifdef __cplusplus

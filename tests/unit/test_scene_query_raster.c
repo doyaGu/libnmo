@@ -326,7 +326,7 @@ TEST(scene_raster, perspective_near_clipping_and_inv_depth) {
 }
 
 TEST(scene_query, extract_document_geometry_feeds_bvh_and_raster) {
-    const char *box_path = "data/Ballance/P_Box.nmo";
+    const char *box_path = NMO_TEST_DATA_FILE("Ballance/P_Box.nmo");
     TEST_REQUIRE_FILE(box_path);
 
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){ .data_dir = NMO_TEST_DATA_DIR });

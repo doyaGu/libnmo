@@ -10,6 +10,9 @@
 #include "core/nmo_error.h"
 #include "io/nmo_io.h"
 
+#define NMO_IO_FILE_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
+#define NMO_IO_FILE_API_TIER NMO_API_TIER_ADVANCED_C
+
 #ifdef __cplusplus
 extern "C" {
 #endif

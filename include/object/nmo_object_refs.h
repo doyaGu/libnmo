@@ -6,6 +6,9 @@
 #include "document/nmo_document.h"
 #include "object/nmo_ref_graph.h"
 
+#define NMO_OBJECT_REFS_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
+#define NMO_OBJECT_REFS_API_TIER NMO_API_TIER_ADVANCED_C
+
 typedef struct nmo_object nmo_object_t;
 
 #ifdef __cplusplus

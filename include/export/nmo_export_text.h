@@ -4,6 +4,9 @@
 #include "chunk/nmo_chunk_inspect.h"
 #include "document/nmo_document_stats.h"
 
+#define NMO_EXPORT_TEXT_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
+#define NMO_EXPORT_TEXT_API_TIER NMO_API_TIER_ADVANCED_C
+
 #ifdef __cplusplus
 extern "C" {
 #endif

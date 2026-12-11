@@ -4,3 +4,5 @@
  */
 
 #include "extension/nmo_behavior_registry.h"
+
+#define NMO_BEHAVIOR_REGISTRY_FORWARDER_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_EXCLUDED

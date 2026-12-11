@@ -23,6 +23,9 @@
 #include "object/nmo_object_type_common.h"
 #include "object/nmo_statesave_ids.h"
 
+#define NMO_2DENTITY_SCHEMAS_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
+#define NMO_2DENTITY_SCHEMAS_API_TIER NMO_API_TIER_PUBLIC_PROTOCOL
+
 #ifdef __cplusplus
 extern "C" {
 #endif

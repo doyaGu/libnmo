@@ -9,6 +9,9 @@
 #include "edit/nmo_edit_plan.h"
 #include "core/nmo_error.h"
 
+#define NMO_EDIT_PLAN_JSON_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
+#define NMO_EDIT_PLAN_JSON_API_TIER NMO_API_TIER_ADVANCED_C
+
 #ifdef __cplusplus
 extern "C" {
 #endif

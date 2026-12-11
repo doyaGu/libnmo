@@ -135,6 +135,9 @@ typedef enum nmo_public_header_kind {
     NMO_PUBLIC_HEADER_KIND_EXCLUDED = 3
 } nmo_public_header_kind_t;
 
+#define NMO_TYPES_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
+#define NMO_TYPES_API_TIER NMO_API_TIER_ADVANCED_C
+
 // Visibility macros
 #ifdef _WIN32
 #ifdef NMO_BUILD_SHARED

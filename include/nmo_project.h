@@ -10,6 +10,8 @@
  * to nmo (CMake: nmo::project, pkg-config: libnmo-project).
  */
 
+#define NMO_PROJECT_UMBRELLA_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_MIXED_TIER
+
 #include "nmo.h"
 #include "nmo_edit.h"
 

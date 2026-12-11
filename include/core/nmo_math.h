@@ -3,6 +3,9 @@
 
 #include "nmo_types.h"
 
+#define NMO_MATH_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
+#define NMO_MATH_API_TIER NMO_API_TIER_ADVANCED_C
+
 /**
  * @file nmo_math.h
  * @brief VxMath-compatible mathematical types

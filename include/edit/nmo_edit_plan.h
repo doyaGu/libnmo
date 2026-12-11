@@ -18,6 +18,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#define NMO_EDIT_PLAN_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
+#define NMO_EDIT_PLAN_API_TIER NMO_API_TIER_ADVANCED_C
+
 #ifdef __cplusplus
 extern "C" {
 #endif

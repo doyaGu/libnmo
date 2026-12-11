@@ -101,40 +101,12 @@ static size_t find_level_roots(nmo_object_t **objects, size_t object_count,
 /* ---- all_reachable_from_root ---- */
 
 TEST(orphan_reach, all_reachable_from_root) {
-    TEST_REQUIRE_FILE("data/Balls.nmo");
-    TEST_REQUIRE_FILE("data/base.cmo");
-    /* Try files that might contain CKLevel objects */
-    static const char *candidates[] = {
-        "data/base.cmo",
-        "data/Balls.nmo",
-        NULL
-    };
-
-    nmo_context_desc_t desc;
-    memset(&desc, 0, sizeof(desc));
-    nmo_context_t *ctx = nmo_context_create(&desc);
+    const char *loaded_file = NMO_TEST_DATA_FILE("Ballance/base.cmo");
+    TEST_REQUIRE_FILE(loaded_file);
+    nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-
     nmo_document_t *document = NULL;
-    const char *loaded_file = NULL;
-
-    for (int f = 0; candidates[f]; f++) {
-        document = nmo_document_create(ctx, NULL);
-        ASSERT_NOT_NULL(document);
-        int rc = nmo_load_file(document, candidates[f], NULL);
-        if (rc == NMO_OK) {
-            loaded_file = candidates[f];
-            break;
-        }
-        nmo_document_release(document);
-        document = NULL;
-    }
-
-    if (!document) {
-        printf("  [SKIP] no test data files loadable\n");
-        nmo_context_release(ctx);
-        return;
-    }
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, loaded_file, NULL, &document));
 
     nmo_arena_t *arena = nmo_arena_create(NULL, 1 << 20);
     ASSERT_NOT_NULL(arena);
@@ -153,13 +125,7 @@ TEST(orphan_reach, all_reachable_from_root) {
     size_t root_count = find_level_roots(objects, object_count,
                                           registry, root_ids);
 
-    if (root_count == 0) {
-        printf("  [SKIP] %s has no CKLevel roots\n", loaded_file);
-        nmo_arena_destroy(arena);
-        nmo_document_release(document);
-        nmo_context_release(ctx);
-        return;
-    }
+    ASSERT_TRUE(root_count > 0);
 
     nmo_ref_graph_t *graph = nmo_ref_graph_create(repo, registry, arena);
     ASSERT_NOT_NULL(graph);
@@ -186,34 +152,12 @@ TEST(orphan_reach, all_reachable_from_root) {
 /* ---- reachable_superset_of_zero_incoming ---- */
 
 TEST(orphan_reach, reachable_superset_of_zero_incoming) {
-    TEST_REQUIRE_FILE("data/Balls.nmo");
-    TEST_REQUIRE_FILE("data/base.cmo");
-    static const char *candidates[] = {
-        "data/base.cmo",
-        "data/Balls.nmo",
-        NULL
-    };
-
-    nmo_context_desc_t desc;
-    memset(&desc, 0, sizeof(desc));
-    nmo_context_t *ctx = nmo_context_create(&desc);
+    const char *loaded_file = NMO_TEST_DATA_FILE("Ballance/base.cmo");
+    TEST_REQUIRE_FILE(loaded_file);
+    nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-
     nmo_document_t *document = NULL;
-    for (int f = 0; candidates[f]; f++) {
-        document = nmo_document_create(ctx, NULL);
-        ASSERT_NOT_NULL(document);
-        int rc = nmo_load_file(document, candidates[f], NULL);
-        if (rc == NMO_OK) break;
-        nmo_document_release(document);
-        document = NULL;
-    }
-
-    if (!document) {
-        printf("  [SKIP] no test data files loadable\n");
-        nmo_context_release(ctx);
-        return;
-    }
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, loaded_file, NULL, &document));
 
     nmo_arena_t *arena = nmo_arena_create(NULL, 1 << 20);
     ASSERT_NOT_NULL(arena);
@@ -235,6 +179,8 @@ TEST(orphan_reach, reachable_superset_of_zero_incoming) {
     ASSERT_NOT_NULL(root_ids);
     size_t root_count = find_level_roots(objects, object_count,
                                           registry, root_ids);
+
+    ASSERT_TRUE(root_count > 0);
 
     /* Mark-reachable from roots */
     nmo_object_id_t *reachable_ids = NULL;

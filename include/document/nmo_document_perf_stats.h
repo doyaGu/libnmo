@@ -4,3 +4,5 @@
  */
 
 #include "format/nmo_perf_stats.h"
+
+#define NMO_DOCUMENT_PERF_STATS_FORWARDER_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_EXCLUDED
