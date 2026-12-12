@@ -379,7 +379,8 @@ static nmo_status_t project_validation_check_scripts(
             nmo_project_script_step_desc_t step = {0};
             NMO_RETURN_IF_ERROR(nmo_project_plan_get_script_step(
                 plan, script.handle, step_index, &step));
-            if (step.kind != NMO_PROJECT_SCRIPT_STEP_DEBUG_OUTPUT &&
+            if (step.kind != NMO_PROJECT_SCRIPT_STEP_GRAPH &&
+                step.kind != NMO_PROJECT_SCRIPT_STEP_DEBUG_OUTPUT &&
                 step.kind != NMO_PROJECT_SCRIPT_STEP_ON_START_DEBUG_OUTPUT &&
                 step.kind !=
                     NMO_PROJECT_SCRIPT_STEP_SCENE_ON_START_DEBUG_OUTPUT &&

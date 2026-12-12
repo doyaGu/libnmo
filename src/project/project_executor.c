@@ -1,4 +1,5 @@
 #include "project_executor_internal.h"
+#include "project/nmo_project_manifest_json.h"
 
 #include "document/nmo_document.h"
 #include "document/nmo_document_file_state.h"
@@ -67,6 +68,20 @@ nmo_status_t nmo_project_executor_execute_to_file(
         nmo_project_executor_execute_to_file_in(ctx, plan, output_path, report);
     nmo_context_release(ctx);
     return status;
+}
+
+nmo_status_t nmo_project_generate_json(
+    nmo_context_t *ctx, const char *json, size_t size, const char *output_path)
+{
+    if (!ctx || !json || !output_path) return NMO_ERR_INVALID_ARGUMENT;
+    nmo_project_plan_t *plan = NULL;
+    NMO_RETURN_IF_ERROR(nmo_project_manifest_json_read(json, size, &plan));
+    nmo_project_report_t report;
+    nmo_project_report_init(&report);
+    nmo_status_t rc = nmo_project_executor_execute_to_file_in(ctx, plan, output_path, &report);
+    nmo_project_report_dispose(&report);
+    nmo_project_plan_destroy(plan);
+    return rc;
 }
 
 nmo_status_t nmo_project_executor_execute_to_file_in(

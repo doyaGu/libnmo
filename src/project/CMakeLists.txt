@@ -12,6 +12,7 @@ set(NMO_PROJECT_SOURCES
     scene_authoring.c
     asset_authoring.c
     script_authoring.c
+    script_graph.c
     project_manifest_json.c
     project_manifest_json_materials.c
     project_manifest_json_media.c

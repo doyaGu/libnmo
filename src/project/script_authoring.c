@@ -385,6 +385,9 @@ nmo_status_t nmo_project_author_scripts(
                 j,
                 &step));
             switch (step.kind) {
+            case NMO_PROJECT_SCRIPT_STEP_GRAPH:
+                NMO_RETURN_IF_ERROR(project_script_build_graph(document, behavior_id, step.message));
+                break;
             case NMO_PROJECT_SCRIPT_STEP_DEBUG_OUTPUT:
             case NMO_PROJECT_SCRIPT_STEP_ON_START_DEBUG_OUTPUT:
             case NMO_PROJECT_SCRIPT_STEP_SCENE_ON_START_DEBUG_OUTPUT:

@@ -21,7 +21,8 @@ typedef enum nmo_project_script_step_kind {
     NMO_PROJECT_SCRIPT_STEP_TIMER_DEBUG_OUTPUT = 4,
     NMO_PROJECT_SCRIPT_STEP_INPUT_KEY_DEBUG_OUTPUT = 5,
     NMO_PROJECT_SCRIPT_STEP_OBJECT_TRIGGER_DEBUG_OUTPUT = 6,
-    NMO_PROJECT_SCRIPT_STEP_SCENE_START_THEN_TIMER_DEBUG_OUTPUT = 7
+    NMO_PROJECT_SCRIPT_STEP_SCENE_START_THEN_TIMER_DEBUG_OUTPUT = 7,
+    NMO_PROJECT_SCRIPT_STEP_GRAPH = 8
 } nmo_project_script_step_kind_t;
 
 typedef struct nmo_project_script_desc {
@@ -36,6 +37,13 @@ typedef struct nmo_project_script_step_desc {
     nmo_project_script_step_kind_t kind;
     const char *message;
 } nmo_project_script_step_desc_t;
+
+/** Append a declarative graph. Blocks have a unique id, a guid or nested graph
+ * and optional values. Links connect [id,index] pairs, with "$" for the
+ * enclosing graph. For kind "parameter", [id,index,"local"] addresses a
+ * local value and [id,index] selects an ordinary parameter. */
+NMO_API nmo_status_t nmo_project_plan_script_add_graph(
+    nmo_project_plan_t *plan, uint32_t script_handle, const char *graph_json);
 
 NMO_API nmo_status_t nmo_project_plan_add_object_script(
     nmo_project_plan_t *plan,

@@ -43,6 +43,10 @@ nmo_status_t nmo_project_author_groups(
     const nmo_project_runtime_object_t *objects,
     size_t object_count);
 
+nmo_status_t project_script_check_graph(const char *json);
+nmo_status_t project_script_build_graph(nmo_document_t *document, nmo_object_id_t root,
+                                         const char *json);
+
 nmo_status_t nmo_project_author_scripts(
     nmo_document_t *document,
     const nmo_project_plan_t *plan,

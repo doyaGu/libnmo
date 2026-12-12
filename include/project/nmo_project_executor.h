@@ -225,6 +225,10 @@ typedef struct nmo_document_optimize_stats nmo_document_optimize_stats_t;
  * and operation catalogs, as the caller opened it (with its data directory).
  * nmo_project_executor_execute_to_file() makes a context of its own, which
  * finds the catalogs only through $NMO_DATA_DIR. */
+/** Parse a UTF-8 project manifest and publish the resulting file atomically. */
+NMO_API nmo_status_t nmo_project_generate_json(
+    nmo_context_t *ctx, const char *json, size_t size, const char *output_path);
+
 NMO_API nmo_status_t nmo_project_executor_execute_to_file_in(
     nmo_context_t *ctx,
     const nmo_project_plan_t *plan,

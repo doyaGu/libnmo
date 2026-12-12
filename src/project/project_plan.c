@@ -1,4 +1,5 @@
 #include "project_plan_internal.h"
+#include "project_internal.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -1051,6 +1052,14 @@ static nmo_status_t project_plan_script_add_step(
     step->kind = kind;
     step->message = message_copy;
     NMO_RETURN_OK();
+}
+
+nmo_status_t nmo_project_plan_script_add_graph(
+    nmo_project_plan_t *plan, uint32_t script_handle, const char *graph_json)
+{
+    NMO_RETURN_IF_ERROR(project_script_check_graph(graph_json));
+    return project_plan_script_add_step(plan, script_handle, NMO_PROJECT_SCRIPT_STEP_GRAPH,
+                                        graph_json);
 }
 
 nmo_status_t nmo_project_plan_script_add_debug_output(

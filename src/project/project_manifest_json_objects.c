@@ -201,7 +201,7 @@ static nmo_status_t manifest_parse_scripts(
     yyjson_val *script_obj = NULL;
     yyjson_arr_foreach(scripts, script_index, script_max, script_obj) {
         static const char *const allowed[] = {
-            "name", "active", "debug_output", "template", "message", NULL};
+            "name", "active", "debug_output", "template", "message", "graph", NULL};
         const char *name = NULL;
         uint32_t script_handle = 0u;
         NMO_RETURN_IF_ERROR(
@@ -222,6 +222,10 @@ static nmo_status_t manifest_parse_scripts(
         const char *template_name = NULL;
         NMO_RETURN_IF_ERROR(manifest_optional_string(
             script_obj, "template", &template_name));
+        if (!template_name && yyjson_obj_get(script_obj, "message")) {
+            NMO_RETURN_ERROR(NMO_ERR_INVALID_FORMAT, NMO_SEVERITY_ERROR,
+                             "manifest script.message requires a template");
+        }
         if (template_name) {
             const char *message = NULL;
             int template_kind = 0;
@@ -239,6 +243,18 @@ static nmo_status_t manifest_parse_scripts(
             NMO_RETURN_IF_ERROR(manifest_dispatch_script_template(
                 ctx->plan, script_handle,
                 (nmo_project_script_step_kind_t)template_kind, message));
+        }
+
+        yyjson_val *graph = yyjson_obj_get(script_obj, "graph");
+        if (graph) {
+            if (!yyjson_is_obj(graph))
+                NMO_RETURN_ERROR(NMO_ERR_INVALID_FORMAT, NMO_SEVERITY_ERROR,
+                                 "manifest script.graph must be an object");
+            char *json = yyjson_val_write(graph, 0, NULL);
+            if (!json) return NMO_ERR_NOMEM;
+            nmo_status_t rc = nmo_project_plan_script_add_graph(ctx->plan, script_handle, json);
+            free(json);
+            if (rc != NMO_OK) return rc;
         }
 
         yyjson_val *debug = yyjson_obj_get(script_obj, "debug_output");
