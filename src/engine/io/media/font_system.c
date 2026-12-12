@@ -16,6 +16,9 @@
 #define STB_TRUETYPE_IMPLEMENTATION
 #define STBTT_STATIC
 #include "stb/stb_truetype.h"
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic ignored "-Wmissing-braces"
+#endif
 #include "stb/stb_easy_font.h"
 #if defined(__GNUC__)
 #pragma GCC diagnostic pop

@@ -344,7 +344,7 @@ jobs:
         run: |
           curl -fsSL --retry 3 -o sdl.zip \
             "https://github.com/libsdl-org/SDL/releases/download/release-$SDL3_VERSION/SDL3-devel-$SDL3_VERSION-VC.zip"
-          unzip -q sdl.zip
+          cmake -E tar xf sdl.zip
           echo "SDL3_DIR=$(cygpath -m "$PWD/SDL3-$SDL3_VERSION/cmake")" >> "$GITHUB_ENV"
           cygpath -w "$PWD/SDL3-$SDL3_VERSION/lib/x64" >> "$GITHUB_PATH"
 

@@ -681,7 +681,7 @@ static bool write_trs(gltf_ctx_t *ctx, yyjson_mut_val *node, const float *m)
         scale[0] = -scale[0];
         for (int j = 0; j < 3; j++) r[j][0] = -r[j][0];
     }
-    nmo_quaternion_from_rotation_rows(r, q);
+    nmo_quaternion_from_rotation_rows((const float (*)[3])r, q);
     yyjson_mut_doc *doc = ctx->doc;
     yyjson_mut_obj_add_val(doc, node, "translation", yyjson_mut_arr_with_float(doc, m+12, 3));
     yyjson_mut_obj_add_val(doc, node, "scale", yyjson_mut_arr_with_float(doc, scale, 3));
