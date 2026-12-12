@@ -39,6 +39,12 @@ def read_glb_header(path):
         return struct.unpack("<III", glb.read(12))
 
 
+def read_glb_json(path):
+    data = path.read_bytes()
+    size = struct.unpack_from("<I", data, 12)[0]
+    return json.loads(data[20:20 + size])
+
+
 class NativeLayout(unittest.TestCase):
     def test_structs_match_the_c_defaults(self):
         # A field out of place would put these at the wrong offsets
@@ -275,10 +281,6 @@ class Authoring(unittest.TestCase):
                 self.assertFalse(path.exists())
 
     def test_static_glb_round_trip(self):
-        def read_json(path):
-            data = path.read_bytes()
-            return json.loads(data[20:20 + struct.unpack_from("<I", data, 12)[0]])
-
         with tempfile.TemporaryDirectory() as temp, nmo.Context() as ctx:
             first, second = Path(temp) / "a.glb", Path(temp) / "b.glb"
             with ctx.open(SAMPLE) as doc:
@@ -287,7 +289,7 @@ class Authoring(unittest.TestCase):
                 after = doc.export_gltf(second)
             self.assertEqual(before["triangles"], after["triangles"])
             self.assertEqual(1, after["images_embedded"])
-            a, b = read_json(first), read_json(second)
+            a, b = read_glb_json(first), read_glb_json(second)
             self.assertEqual(a["cameras"], b["cameras"])
             self.assertEqual(a["nodes"], b["nodes"])
             self.assertGreater(b["cameras"][0]["perspective"]["yfov"], 0)
@@ -295,6 +297,55 @@ class Authoring(unittest.TestCase):
             invalid.write_text(json.dumps({"asset": {"version": "2.0"}, "skins": [{}]}))
             with self.assertRaisesRegex(ValueError, "static scene"):
                 ctx.import_gltf(invalid, Path(temp) / "bad.cmo")
+
+    def test_perspective_camera_round_trip(self):
+        aspects = (16 / 9, 9 / 16, 65521 / 32749, 1.4142135623730951, None)
+        cameras = []
+        nodes = []
+        for index, aspect in enumerate(aspects):
+            perspective = {"yfov": 0.73, "znear": 0.125, "zfar": 800.0}
+            if aspect is not None:
+                perspective["aspectRatio"] = aspect
+            cameras.append({"type": "perspective", "perspective": perspective})
+            nodes.append({"name": f"Camera {index}", "camera": index})
+
+        with tempfile.TemporaryDirectory() as temp, nmo.Context() as ctx:
+            directory = Path(temp)
+            source = directory / "cameras.gltf"
+            source.write_text(json.dumps({
+                "asset": {"version": "2.0"},
+                "cameras": cameras,
+                "nodes": nodes,
+                "scenes": [{"nodes": list(range(len(nodes)))}],
+            }))
+            first, second = directory / "first.glb", directory / "second.glb"
+            with ctx.import_gltf(source, directory / "first.cmo") as doc:
+                doc.export_gltf(first)
+            with ctx.import_gltf(first, directory / "second.cmo") as doc:
+                doc.export_gltf(second)
+
+            first_cameras = read_glb_json(first)["cameras"]
+            exported = {camera["name"]: camera["perspective"] for camera in first_cameras}
+            self.assertEqual(len(exported), len(cameras))
+            for node, aspect in zip(nodes, aspects):
+                with self.subTest(aspect=aspect):
+                    perspective = exported[node["name"]]
+                    expected_aspect = 4 / 3 if aspect is None else aspect
+                    self.assertAlmostEqual(perspective["aspectRatio"], expected_aspect, delta=1e-9)
+                    self.assertAlmostEqual(perspective["yfov"], 0.73, delta=1e-7)
+                    self.assertEqual(perspective["znear"], 0.125)
+                    self.assertEqual(perspective["zfar"], 800.0)
+            self.assertEqual(first_cameras, read_glb_json(second)["cameras"])
+
+            output = directory / "invalid.cmo"
+            for aspect in (0, -1, "16:9", 65536, 1 / 65536):
+                with self.subTest(invalid_aspect=aspect):
+                    cameras[0]["perspective"]["aspectRatio"] = aspect
+                    source.write_text(json.dumps({"asset": {"version": "2.0"},
+                                                  "cameras": cameras, "nodes": nodes}))
+                    with self.assertRaisesRegex(ValueError, "aspectRatio"):
+                        ctx.import_gltf(source, output)
+                    self.assertFalse(output.exists())
 
 
 if __name__ == "__main__":

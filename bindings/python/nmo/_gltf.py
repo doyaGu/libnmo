@@ -1,6 +1,7 @@
 """Static glTF 2.0 import through the native project and OBJ authoring APIs."""
 
 import base64
+from fractions import Fraction
 import json
 import math
 from pathlib import Path
@@ -9,6 +10,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import unquote, unquote_to_bytes, urlsplit
 
 _IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+_MAX_CAMERA_ASPECT_COMPONENT = 0xffff
 
 
 def _at(items, index):
@@ -37,6 +39,19 @@ def _matrix(node):
         (2*x*z+2*y*w)*c, (2*y*z-2*x*w)*c, (1-2*x*x-2*y*y)*c, 0,
         tx, ty, tz, 1,
     ]
+
+
+def _camera_aspect(aspect):
+    limit = _MAX_CAMERA_ASPECT_COMPONENT
+    if type(aspect) not in (int, float) or not 1 / limit <= aspect <= limit:
+        raise ValueError(f"Perspective camera aspectRatio must be between 1/{limit} and {limit}")
+    # CKCamera packs width and height into two unsigned 16-bit fields.
+    # Limit the larger component by approximating a ratio no greater than one.
+    ratio = Fraction(aspect)
+    if ratio > 1:
+        height, width = (1 / ratio).limit_denominator(limit).as_integer_ratio()
+        return width, height
+    return ratio.limit_denominator(limit).as_integer_ratio()
 
 
 def _read(path):
@@ -189,9 +204,12 @@ class _Scene:
             if camera["type"] != "perspective" or light:
                 raise ValueError("Expected a perspective camera without a light")
             p = camera["perspective"]
-            fov = 2 * math.atan(math.tan(p["yfov"]/2) * p.get("aspectRatio", 4/3))
-            obj.update({"class": "CKCamera", "camera": {"fov": fov, "near": p["znear"],
-                                                         "far": p.get("zfar", 10000)}})
+            width, height = _camera_aspect(p.get("aspectRatio", 4 / 3))
+            # Convert the vertical FOV using the same aspect the file will store.
+            fov = 2 * math.atan(math.tan(p["yfov"] / 2) * (width / height))
+            obj.update({"class": "CKCamera",
+                        "camera": {"fov": fov, "near": p["znear"], "far": p.get("zfar", 10000)},
+                        "fields": {"aspect_width": str(width), "aspect_height": str(height)}})
         elif light:
             l = _at(self.doc["extensions"]["KHR_lights_punctual"]["lights"], light["light"])
             obj.update({"class": "CKLight", "light": {"type": l["type"], "range": l.get("range", 5000),
