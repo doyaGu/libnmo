@@ -147,25 +147,17 @@ static nmo_status_t register_test_inline_array_type(const nmo_type_descriptor_t 
     nmo_type_descriptor_t desc = {
         .guid = NMO_GUID(0xDEADBEEFu, 0x00000003u),
         .id = NMO_TYPE_ID_INVALID,
-        .class_id = 0,
         .category = NMO_TYPE_CATEGORY_STRUCT,
-        .flags = 0,
         .name = "TestInlineArray",
-        .description = NULL,
         .base_type = NMO_NULL_GUID,
         .base_type_id = NMO_TYPE_ID_INVALID,
         .size = (uint32_t)sizeof(test_inline_array_t),
         .alignment = (uint32_t)alignof(test_inline_array_t),
         .fields = test_inline_array_fields,
         .field_count = sizeof(test_inline_array_fields) / sizeof(test_inline_array_fields[0]),
-        .vtable = NULL,
         .creator_plugin_guid = NMO_NULL_GUID,
-        .saver_manager = 0,
         .specialized_index = NMO_SPECIALIZED_INDEX_INVALID,
         .valid = true,
-        .version = 0,
-        .min_compatible_version = 0,
-        .ext = NULL
     };
 
     nmo_status_t status = nmo_type_registry_register(registry, &desc);
@@ -1564,25 +1556,17 @@ TEST(type_string, type_value_to_string_pointer_array_uses_metadata_count) {
     nmo_type_descriptor_t desc = {
         .guid = NMO_GUID(0xDEADBEEFu, 0x00000002u),
         .id = NMO_TYPE_ID_INVALID,
-        .class_id = 0,
         .category = NMO_TYPE_CATEGORY_STRUCT,
-        .flags = 0,
         .name = "TestWidgetArray",
-        .description = NULL,
         .base_type = NMO_NULL_GUID,
         .base_type_id = NMO_TYPE_ID_INVALID,
         .size = (uint32_t)sizeof(test_widget_array_t),
         .alignment = (uint32_t)alignof(test_widget_array_t),
         .fields = fields,
         .field_count = sizeof(fields) / sizeof(fields[0]),
-        .vtable = NULL,
         .creator_plugin_guid = NMO_NULL_GUID,
-        .saver_manager = 0,
         .specialized_index = NMO_SPECIALIZED_INDEX_INVALID,
         .valid = true,
-        .version = 0,
-        .min_compatible_version = 0,
-        .ext = NULL
     };
 
     ASSERT_EQ(NMO_OK, nmo_type_registry_register(registry, &desc));
@@ -1600,6 +1584,16 @@ TEST(type_string, type_value_to_string_pointer_array_uses_metadata_count) {
     nmo_status_t result = nmo_type_value_to_string(&value, type, registry, buffer, sizeof(buffer));
     ASSERT_EQ(NMO_OK, result);
     ASSERT_STR_EQ("{widget_count=3, widgets=[3 items]}", buffer);
+    nmo_arena_t *storage = nmo_arena_create(NULL, 4096);
+    ASSERT_EQ(NMO_OK, nmo_type_struct_from_string_in_arena(
+        &value, type, registry, "{widget_count=3, widgets=[4, 5, 6]}", storage));
+    ASSERT_EQ(5u, value.widgets[1]);
+    ASSERT_NE(NMO_OK, nmo_type_struct_from_string_in_arena(
+        &value, type, registry, "{widget_count=1, widgets=[7, 8]}", storage));
+    ASSERT_NE(NMO_OK, nmo_type_struct_from_string_in_arena(
+        &value, type, registry, "{widgets=[], widget_count=1}", storage));
+    ASSERT_EQ(6u, value.widgets[2]);
+    nmo_arena_destroy(storage);
 
     teardown();
 }
@@ -1624,6 +1618,12 @@ TEST(type_string, type_value_to_string_nmo_array_uses_array_count) {
     nmo_status_t result = nmo_type_value_to_string(&value, type, registry, buffer, sizeof(buffer));
     ASSERT_EQ(NMO_OK, result);
     ASSERT_STR_EQ("{total=2, values=[2]}", buffer);
+    nmo_arena_t *storage = nmo_arena_create(NULL, 4096);
+    ASSERT_EQ(NMO_OK, nmo_type_struct_from_string_in_arena(
+        &value, type, registry, "{total=3, values=[4, 5, 6]}", storage));
+    ASSERT_EQ(3u, value.values.count);
+    ASSERT_EQ(6u, ((uint32_t *)value.values.data)[2]);
+    nmo_arena_destroy(storage);
 
     teardown();
 }

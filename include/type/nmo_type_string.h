@@ -30,6 +30,7 @@
 
 #include "nmo_types.h"
 #include "core/nmo_math.h"
+#include "core/nmo_arena.h"
 #include "core/nmo_error.h"
 #include "type/nmo_type_system.h"
 
@@ -102,6 +103,13 @@ NMO_API nmo_status_t nmo_type_value_from_string(
     const nmo_type_registry_t *registry,
     const char *string
 );
+
+/** Parse a struct including array literals and pointees owned by arena.
+ * Counted pointer fields require their count earlier in the input. On failure
+ * the destination and arena watermark are unchanged. */
+NMO_API nmo_status_t nmo_type_struct_from_string_in_arena(
+    void *value, const nmo_type_descriptor_t *type, const nmo_type_registry_t *registry,
+    const char *string, nmo_arena_t *arena);
 
 /* ============================================================================
  * Utility Functions

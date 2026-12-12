@@ -402,6 +402,71 @@ static nmo_status_t nmo_copy_trimmed_segment(
     NMO_RETURN_OK();
 }
 
+/* A raw address is never an input value. Scalar pointers and dynamically
+ * sized arrays require an explicit owner, fixed arrays live in the struct. */
+static nmo_status_t parse_elements(
+    void *dest, size_t bytes, const nmo_type_descriptor_t *element,
+    const nmo_type_registry_t *registry, const char *begin, const char *end,
+    bool pointer, bool repeated, size_t count, bool dynamic, nmo_arena_t *arena)
+{
+    begin = nmo_parse_skip_ws(begin);
+    end = nmo_parse_trim_end(begin, end);
+    if (!element || !element->size || (element->category & NMO_TYPE_CATEGORY_POINTER))
+        return NMO_ERR_NOT_SUPPORTED;
+    if (pointer && bytes != sizeof(void *)) return NMO_ERR_INVALID_FORMAT;
+    if (pointer && end - begin == 4 && !memcmp(begin, "null", 4)) {
+        if (repeated && count) return NMO_ERR_INVALID_FORMAT;
+        memset(dest, 0, bytes);
+        return NMO_OK;
+    }
+    if ((dynamic || pointer) && !arena) return NMO_ERR_INVALID_ARGUMENT;
+    if (repeated) {
+        if (end - begin < 2 || *begin != '[' || end[-1] != ']') return NMO_ERR_INVALID_FORMAT;
+        ++begin;
+        --end;
+    }
+    if (count > SIZE_MAX / element->size) return NMO_ERR_LIMIT_EXCEEDED;
+    nmo_array_t array = {0};
+    uint8_t *items = dest;
+    if (dynamic) {
+        nmo_allocator_t allocator;
+        NMO_RETURN_IF_ERROR(nmo_arena_get_allocator(arena, &allocator));
+        NMO_RETURN_IF_ERROR(nmo_array_init(&array, element->size, 0, &allocator));
+    } else if (pointer) {
+        items = count ? nmo_arena_alloc(arena, count * element->size, element->alignment) : NULL;
+        if (count && !items) return NMO_ERR_NOMEM;
+    } else if (bytes != element->size * count) {
+        return NMO_ERR_INVALID_FORMAT;
+    }
+    size_t written = 0;
+    while ((begin = nmo_parse_skip_ws(begin)) < end) {
+        if (!dynamic && written >= count) return NMO_ERR_INVALID_FORMAT;
+        const char *next = nmo_find_struct_field_end(begin);
+        if (next > end) next = end;
+        if (next == begin) return NMO_ERR_INVALID_FORMAT;
+        if (dynamic) {
+            NMO_RETURN_IF_ERROR(nmo_array_resize(&array, written + 1));
+            items = array.data;
+        }
+        char *part = NULL;
+        NMO_RETURN_IF_ERROR(nmo_copy_trimmed_segment(begin, next, &part));
+        void *slot = items + written * element->size;
+        nmo_status_t rc = arena && element->category == NMO_TYPE_CATEGORY_STRUCT
+            ? nmo_type_struct_from_string_in_arena(slot, element, registry, part, arena)
+            : nmo_type_value_from_string(slot, element, registry, part);
+        free(part);
+        if (rc != NMO_OK) return rc;
+        ++written;
+        if (next == end) break;
+        if (*next != ',' || nmo_parse_skip_ws(next + 1) >= end) return NMO_ERR_INVALID_FORMAT;
+        begin = next + 1;
+    }
+    if (!dynamic && written != count) return NMO_ERR_INVALID_FORMAT;
+    if (dynamic) memcpy(dest, &array, sizeof(array));
+    else if (pointer) memcpy(dest, &items, sizeof(items));
+    return NMO_OK;
+}
+
 static nmo_status_t nmo_parse_reflected_struct_field(
     void *value,
     const nmo_type_descriptor_t *type,
@@ -409,7 +474,7 @@ static nmo_status_t nmo_parse_reflected_struct_field(
     const char *name_start,
     const char *name_end,
     const char *value_start,
-    const char *value_end)
+    const char *value_end, nmo_arena_t *arena)
 {
     for (size_t i = 0; i < type->field_count; i++) {
         const nmo_type_field_t *field = &type->fields[i];
@@ -421,8 +486,34 @@ static nmo_status_t nmo_parse_reflected_struct_field(
                              "Struct field extends beyond value size");
         }
         if (field->flags & (NMO_FIELD_POINTER | NMO_FIELD_REPEATED)) {
-            NMO_RETURN_ERROR(NMO_ERR_NOT_IMPLEMENTED, NMO_SEVERITY_ERROR,
-                             "Struct array/pointer field parsing is not implemented");
+            const nmo_type_descriptor_t *element =
+                nmo_to_string_resolve_type(registry, field->type_guid);
+            if (!element || !element->size) return NMO_ERR_NOT_FOUND;
+            bool pointer = (field->flags & NMO_FIELD_POINTER) != 0;
+            bool repeated = (field->flags & NMO_FIELD_REPEATED) != 0;
+            const nmo_struct_descriptor_t *meta = NULL;
+            size_t fields = 0;
+            bool declared = nmo_get_specialized_struct_fields(registry, type, &meta, &fields)
+                && i < fields && meta[i].offset == field->offset && meta[i].array_count;
+            bool dynamic = !pointer && !declared && field->size == sizeof(nmo_array_t);
+            uint32_t count = pointer ? 1 : field->size / element->size;
+            if (pointer && repeated)
+                NMO_RETURN_IF_ERROR(nmo_field_resolve_count(type, field, value, &count));
+            if (field->element_size && field->element_size != element->size)
+                return NMO_ERR_NOT_SUPPORTED;
+            return parse_elements((uint8_t *)value + field->offset, field->size, element,
+                                  registry, value_start, value_end, pointer, repeated,
+                                  count, dynamic, arena);
+        }
+        for (size_t j = 0; j < type->field_count; ++j) {
+            const nmo_type_field_t *array = &type->fields[j];
+            if ((array->flags & NMO_FIELD_POINTER) && (array->flags & NMO_FIELD_REPEATED) &&
+                nmo_field_resolve_count_field(type, array) == field &&
+                (size_t)array->offset + sizeof(void *) <= type->size) {
+                void *stored = NULL;
+                memcpy(&stored, (uint8_t *)value + array->offset, sizeof(stored));
+                if (stored) return NMO_ERR_INVALID_FORMAT;
+            }
         }
 
         const nmo_type_descriptor_t *field_type =
@@ -471,7 +562,7 @@ static nmo_status_t nmo_parse_specialized_struct_field(
     const char *name_start,
     const char *name_end,
     const char *value_start,
-    const char *value_end)
+    const char *value_end, nmo_arena_t *arena)
 {
     for (size_t i = 0; i < field_count; i++) {
         const nmo_struct_descriptor_t *field = &fields[i];
@@ -483,8 +574,14 @@ static nmo_status_t nmo_parse_specialized_struct_field(
                              "Struct metadata field extends beyond value size");
         }
         if (field->array_count > 0 || field->pointer_depth > 0) {
-            NMO_RETURN_ERROR(NMO_ERR_NOT_IMPLEMENTED, NMO_SEVERITY_ERROR,
-                             "Struct array/pointer field parsing is not implemented");
+            if (field->pointer_depth > 1 || (field->pointer_depth && field->array_count))
+                return NMO_ERR_NOT_SUPPORTED;
+            const nmo_type_descriptor_t *element = nmo_to_string_resolve_type(
+                registry, field->pointer_depth ? field->pointee_guid : field->type_guid);
+            return parse_elements((uint8_t *)value + field->offset, field->size, element,
+                                  registry, value_start, value_end, field->pointer_depth != 0,
+                                  field->array_count != 0, field->array_count ? field->array_count : 1,
+                                  false, arena);
         }
 
         const nmo_type_descriptor_t *field_type =
@@ -512,7 +609,7 @@ static nmo_status_t nmo_parse_struct_fields(
     const nmo_type_registry_t *registry,
     const nmo_struct_descriptor_t *specialized_fields,
     size_t specialized_field_count,
-    const char *string)
+    const char *string, nmo_arena_t *arena)
 {
     const char *p = nmo_parse_skip_ws(string);
     if (*p != '{') {
@@ -560,10 +657,10 @@ static nmo_status_t nmo_parse_struct_fields(
         if (specialized_fields && specialized_field_count > 0) {
             NMO_RETURN_IF_ERROR(nmo_parse_specialized_struct_field(
                 value, type, registry, specialized_fields, specialized_field_count,
-                name_start, name_end, value_start, value_end));
+                name_start, name_end, value_start, value_end, arena));
         } else {
             NMO_RETURN_IF_ERROR(nmo_parse_reflected_struct_field(
-                value, type, registry, name_start, name_end, value_start, value_end));
+                value, type, registry, name_start, name_end, value_start, value_end, arena));
         }
 
         p = value_end;
@@ -580,6 +677,49 @@ static nmo_status_t nmo_parse_struct_fields(
     }
 }
 
+nmo_status_t nmo_type_struct_from_string_in_arena(
+    void *value, const nmo_type_descriptor_t *type, const nmo_type_registry_t *registry,
+    const char *string, nmo_arena_t *arena)
+{
+    if (!value || !type || !type->size || !registry || !string || !arena ||
+        type->category != NMO_TYPE_CATEGORY_STRUCT) return NMO_ERR_INVALID_ARGUMENT;
+    nmo_arena_mark_t mark;
+    NMO_RETURN_IF_ERROR(nmo_arena_mark(arena, &mark));
+    void *staged = nmo_arena_alloc(arena, type->size, type->alignment);
+    const nmo_struct_descriptor_t *meta = NULL;
+    size_t count = 0;
+    nmo_get_specialized_struct_fields(registry, type, &meta, &count);
+    if (type->field_count) {
+        bool pointer = false;
+        for (size_t i = 0; i < count; ++i) pointer |= meta[i].pointer_depth != 0;
+        if (!pointer) count = 0;
+    }
+    nmo_status_t rc = staged ? nmo_parse_struct_fields(
+        staged, type, registry, meta, count, string, arena) : NMO_ERR_NOMEM;
+    /* A count can appear after an empty array, or without its array. Check
+     * the final pair before publishing any pointers to the caller. */
+    for (size_t i = 0; rc == NMO_OK && !count && i < type->field_count; ++i) {
+        const nmo_type_field_t *field = &type->fields[i];
+        if (!(field->flags & NMO_FIELD_POINTER) || !(field->flags & NMO_FIELD_REPEATED)) continue;
+        if ((uint64_t)field->offset + sizeof(void *) > type->size) {
+            rc = NMO_ERR_INVALID_FORMAT;
+            break;
+        }
+        uint32_t length = 0;
+        void *ptr = NULL;
+        memcpy(&ptr, (uint8_t *)staged + field->offset, sizeof(ptr));
+        rc = nmo_field_resolve_count(type, field, staged, &length);
+        if (rc == NMO_OK && length && !ptr) rc = NMO_ERR_INVALID_FORMAT;
+    }
+    if (rc != NMO_OK) {
+        NMO_RETURN_IF_ERROR(nmo_arena_rewind(arena, &mark));
+        return rc;
+    }
+    NMO_RETURN_IF_ERROR(nmo_arena_release_mark(arena, &mark));
+    memcpy(value, staged, type->size);
+    return NMO_OK;
+}
+
 static nmo_status_t nmo_struct_like_from_string(
     void *value,
     const nmo_type_descriptor_t *type,
@@ -592,14 +732,14 @@ static nmo_status_t nmo_struct_like_from_string(
     }
 
     if (type->fields && type->field_count > 0) {
-        return nmo_parse_struct_fields(value, type, registry, NULL, 0, string);
+        return nmo_parse_struct_fields(value, type, registry, NULL, 0, string, NULL);
     }
 
     const nmo_struct_descriptor_t *fields = NULL;
     size_t field_count = 0;
     if (nmo_get_specialized_struct_fields(registry, type, &fields, &field_count)) {
         return nmo_parse_struct_fields(
-            value, type, registry, fields, field_count, string);
+            value, type, registry, fields, field_count, string, NULL);
     }
 
     NMO_RETURN_ERROR(NMO_ERR_NOT_IMPLEMENTED, NMO_SEVERITY_ERROR,
