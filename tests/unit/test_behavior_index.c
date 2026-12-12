@@ -19,6 +19,8 @@
 #include "object/builtin/nmo_behavior_schemas.h"
 #include "object/builtin/nmo_parameterin_schemas.h"
 #include "type/nmo_type_guids.h"
+#include "type/nmo_operations.h"
+#include "object/builtin/nmo_parameteroperation_schemas.h"
 #include "core/nmo_allocator.h"
 #include "core/nmo_arena.h"
 
@@ -404,6 +406,15 @@ TEST(beh_idx, shared_inputs_must_terminate)
         tx, graph, NMO_SCRIPT_EDIT_PARAM_IN, CKPGUID_FLOAT, "B", &b));
     ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(
         tx, graph, NMO_SCRIPT_EDIT_PARAM_IN, CKPGUID_FLOAT, "C", &c));
+    nmo_object_id_t op;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_operation(tx, graph, NMO_OP_GUID_ADD, a, b, 0, &op));
+    nmo_parameteroperation_state_t *state =
+        nmo_object_get_state(nmo_object_repository_find_by_id(repo, op));
+    nmo_object_id_t slot = nmo_parameteroperation_in1_id(state);
+    ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_script_edit_rewire_operation(
+        tx, op, NMO_SCRIPT_EDIT_OP_SLOT_IN1, slot, 0, 0));
+    nmo_parameterin_state_t *pin = nmo_object_get_state(nmo_object_repository_find_by_id(repo, slot));
+    ASSERT_EQ(a, nmo_parameterin_source_id(pin));
     ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(tx, a, b));
     ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(tx, b, c));
     ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_script_edit_connect_parameter(tx, b, b));
@@ -418,8 +429,11 @@ TEST(beh_idx, shared_inputs_must_terminate)
 
     /* Simulate a cycle already present when a transaction begins. */
     nmo_parameterin_set_source_id(pa, b);
-    pa->is_shared = 1;
+    pa->is_shared = 0;
     ASSERT_EQ(NMO_OK, nmo_script_edit_begin(doc, "check existing links", &tx));
+    ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_script_edit_validate(
+        tx, NMO_SCRIPT_EDIT_VALIDATE_BEHAVIOR_INDEX));
+    pa->is_shared = 1;
     ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_script_edit_validate(tx, NMO_SCRIPT_EDIT_VALIDATE_BEHAVIOR_INDEX));
     ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_script_edit_connect_parameter(tx, a, c));
     ASSERT_EQ(NMO_OK, nmo_script_edit_disconnect_parameter(tx, a));

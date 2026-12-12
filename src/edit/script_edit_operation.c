@@ -84,6 +84,7 @@ nmo_status_t script_edit_parameterout_append_destination(
 static nmo_status_t script_edit_bind_operation_input(
     nmo_script_edit_tx_t *tx,
     nmo_parameterin_state_t *slot,
+    nmo_object_id_t slot_id,
     nmo_object_id_t source_id)
 {
     nmo_object_repository_t *repo = NULL;
@@ -104,7 +105,10 @@ static nmo_status_t script_edit_bind_operation_input(
         is_shared = script_edit_get_object_state(
             registry, source, NMO_CID_PARAMETERIN,
             CKPGUID_PARAMETERIN) != NULL;
-        if (!is_shared && !script_edit_get_value_parameter_state(
+        if (is_shared) {
+            NMO_RETURN_IF_ERROR(script_edit_check_shared_source(
+                registry, repo, slot_id, source_id, NULL));
+        } else if (!script_edit_get_value_parameter_state(
                               registry, source)) {
             return NMO_ERR_INVALID_ARGUMENT;
         }
@@ -589,9 +593,9 @@ NMO_API nmo_status_t nmo_script_edit_add_operation_ex(
     nmo_array_dispose(&out_slot->base.buffer_data);
     out_slot->base.mode = CKPARAM_MODE_NONE;
     NMO_RETURN_IF_ERROR(script_edit_bind_operation_input(
-        tx, in1_slot, in1_parameter_id));
+        tx, in1_slot, in1_slot_id, in1_parameter_id));
     NMO_RETURN_IF_ERROR(script_edit_bind_operation_input(
-        tx, in2_slot, in2_parameter_id));
+        tx, in2_slot, in2_slot_id, in2_parameter_id));
     NMO_RETURN_IF_ERROR(script_edit_bind_operation_output(
         tx, out_slot, out_parameter_id));
 
@@ -712,8 +716,6 @@ NMO_API nmo_status_t nmo_script_edit_rewire_operation(
         if (!in1_slot) {
             return NMO_ERR_INVALID_STATE;
         }
-        NMO_RETURN_IF_ERROR(script_edit_bind_operation_input(
-            tx, in1_slot, in1_parameter_id));
     }
     if ((slot_flags & NMO_SCRIPT_EDIT_OP_SLOT_IN2) != 0u) {
         in2_slot = script_edit_find_parameterin_state_in_repo(
@@ -723,8 +725,6 @@ NMO_API nmo_status_t nmo_script_edit_rewire_operation(
         if (!in2_slot) {
             return NMO_ERR_INVALID_STATE;
         }
-        NMO_RETURN_IF_ERROR(script_edit_bind_operation_input(
-            tx, in2_slot, in2_parameter_id));
     }
     if ((slot_flags & NMO_SCRIPT_EDIT_OP_SLOT_OUT) != 0u) {
         out_slot = script_edit_find_parameterout_state_in_repo(
@@ -734,8 +734,26 @@ NMO_API nmo_status_t nmo_script_edit_rewire_operation(
         if (!out_slot) {
             return NMO_ERR_INVALID_STATE;
         }
-        NMO_RETURN_IF_ERROR(script_edit_bind_operation_output(
-            tx, out_slot, out_parameter_id));
+    }
+
+    /* Shared-source validation observes the first new edge when checking
+     * the second. Restore both inputs if either edge or the output fails. */
+    nmo_parameterin_state_t old1 = {0}, old2 = {0};
+    nmo_parameterout_state_t old_out = {0};
+    if (in1_slot) old1 = *in1_slot;
+    if (in2_slot) old2 = *in2_slot;
+    if (out_slot) old_out = *out_slot;
+    if (in1_slot) rc = script_edit_bind_operation_input(
+            tx, in1_slot, nmo_parameteroperation_in1_id(state), in1_parameter_id);
+    if (rc == NMO_OK && in2_slot) rc = script_edit_bind_operation_input(
+            tx, in2_slot, nmo_parameteroperation_in2_id(state), in2_parameter_id);
+    if (rc == NMO_OK && out_slot) rc = script_edit_bind_operation_output(
+            tx, out_slot, out_parameter_id);
+    if (rc != NMO_OK) {
+        if (in1_slot) *in1_slot = old1;
+        if (in2_slot) *in2_slot = old2;
+        if (out_slot) *out_slot = old_out;
+        return rc;
     }
 
     nmo_script_edit_mark(tx, NMO_DOCUMENT_EDIT_OBJECT_STATE |

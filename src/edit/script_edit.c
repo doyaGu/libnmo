@@ -841,7 +841,11 @@ static nmo_status_t validate_parameter_links(
         case NMO_CID_PARAMETERIN: {
             const nmo_parameterin_state_t *state =
                 (const nmo_parameterin_state_t *)connection_state;
-            if (!nmo_behavior_index_find(index, nmo_object_get_id(object))) {
+            /* Operation slots are owned by the operation and need not appear
+             * in the behavior index. They use the same input-source rules. */
+            if (!nmo_behavior_index_find(index, nmo_object_get_id(object)) &&
+                !script_edit_find_state_in_repo(registry, repo, nmo_parameterin_owner_id(state),
+                    NMO_CID_PARAMETEROPERATION, CKPGUID_PARAMETEROPERATION, NULL)) {
                 continue;
             }
             const nmo_object_id_t source_id =
@@ -850,7 +854,7 @@ static nmo_status_t validate_parameter_links(
                 if (state->is_shared) {
                     NMO_RETURN_IF_ERROR(script_edit_check_shared_source(
                         registry, repo, nmo_object_get_id(object), source_id, visited));
-                } else if (!script_edit_is_parameter_reference_object(
+                } else if (!script_edit_get_value_parameter_state(
                                registry, nmo_object_repository_find_by_id(repo, source_id))) {
                     return NMO_ERR_VALIDATION_FAILED;
                 }

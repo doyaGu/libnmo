@@ -846,8 +846,13 @@ nmo_status_t script_edit_check_shared_source(
         const nmo_parameterin_state_t *input = script_edit_find_state_in_repo(
             registry, repo, source_id, NMO_CID_PARAMETERIN, CKPGUID_PARAMETERIN, NULL);
         if (!input) return NMO_ERR_VALIDATION_FAILED;
-        if (!input->is_shared) break;
         source_id = nmo_parameterin_source_id(input);
+        if (!input->is_shared) {
+            if (source_id && script_edit_find_state_in_repo(
+                    registry, repo, source_id, NMO_CID_PARAMETERIN, CKPGUID_PARAMETERIN, NULL))
+                return NMO_ERR_VALIDATION_FAILED;
+            break;
+        }
     }
     return NMO_OK;
 }
