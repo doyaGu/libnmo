@@ -8,6 +8,7 @@
 
 #include "edit/nmo_script_edit.h"
 #include "core/nmo_array.h"
+#include "core/nmo_hash_table.h"
 
 #include "behavior/nmo_behavior_analyze.h"
 #include "../document/document_internal.h"
@@ -57,6 +58,10 @@ nmo_status_t script_edit_append_removed_io_ref(
     nmo_object_id_t owner_behavior_id,
     nmo_port_kind_t kind,
     size_t removed_index);
+
+nmo_status_t script_edit_check_shared_source(
+    const nmo_type_registry_t *registry, nmo_object_repository_t *repo,
+    nmo_object_id_t target_id, nmo_object_id_t source_id, nmo_hash_table_t *visited);
 
 void *script_edit_get_object_state(
     const nmo_type_registry_t *registry,

@@ -826,6 +826,32 @@ NMO_API nmo_status_t nmo_script_edit_ensure_input_parameter_source(
     return NMO_OK;
 }
 
+/* A shared input has at most one successor. During validation, tag each visited
+ * input with the walk that reached it. A previous walk has already verified
+ * its entire suffix. A single proposed connection needs no scratch table. */
+nmo_status_t script_edit_check_shared_source(
+    const nmo_type_registry_t *registry, nmo_object_repository_t *repo,
+    nmo_object_id_t target_id, nmo_object_id_t source_id, nmo_hash_table_t *visited)
+{
+    size_t remaining = nmo_object_repository_get_count(repo);
+    while (source_id != 0) {
+        if (source_id == target_id || remaining == 0) return NMO_ERR_VALIDATION_FAILED;
+        --remaining;
+        if (visited) {
+            nmo_object_id_t start;
+            if (nmo_hash_table_lookup(visited, &source_id, &start))
+                return start == target_id ? NMO_ERR_VALIDATION_FAILED : NMO_OK;
+            NMO_RETURN_IF_ERROR(nmo_hash_table_insert(visited, &source_id, &target_id));
+        }
+        const nmo_parameterin_state_t *input = script_edit_find_state_in_repo(
+            registry, repo, source_id, NMO_CID_PARAMETERIN, CKPGUID_PARAMETERIN, NULL);
+        if (!input) return NMO_ERR_VALIDATION_FAILED;
+        if (!input->is_shared) break;
+        source_id = nmo_parameterin_source_id(input);
+    }
+    return NMO_OK;
+}
+
 NMO_API nmo_status_t nmo_script_edit_connect_parameter(
     nmo_script_edit_tx_t *tx,
     nmo_object_id_t source_parameter_id,
@@ -925,6 +951,12 @@ NMO_API nmo_status_t nmo_script_edit_connect_parameter(
                          target_name != NULL ? target_name : "?");
     }
 
+    const bool shared = script_edit_get_object_state(
+        registry, source_object, NMO_CID_PARAMETERIN, CKPGUID_PARAMETERIN) != NULL;
+    if (shared) {
+        NMO_RETURN_IF_ERROR(script_edit_check_shared_source(
+            registry, repo, target_parameter_id, source_parameter_id, NULL));
+    }
     const nmo_object_id_t existing_source_id =
         nmo_parameterin_source_id(target_state);
     if (existing_source_id != 0u &&
@@ -941,11 +973,7 @@ NMO_API nmo_status_t nmo_script_edit_connect_parameter(
         return rc;
     }
     nmo_parameterin_set_source_id(target_state, source_parameter_id);
-    target_state->is_shared = script_edit_get_object_state(
-        registry,
-        source_object,
-        NMO_CID_PARAMETERIN,
-        CKPGUID_PARAMETERIN) != NULL ? 1u : 0u;
+    target_state->is_shared = shared;
 
     (void)common_parent_id;
     nmo_script_edit_mark(tx, NMO_DOCUMENT_EDIT_OBJECT_STATE |

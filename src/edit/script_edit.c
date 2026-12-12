@@ -810,7 +810,8 @@ static nmo_status_t validate_behavior_link_owners(
 static nmo_status_t validate_parameter_links(
     const nmo_script_edit_tx_t *tx,
     nmo_object_repository_t *repo,
-    const nmo_behavior_index_t *index)
+    const nmo_behavior_index_t *index,
+    nmo_hash_table_t *visited)
 {
     const nmo_type_registry_t *registry = NULL;
     size_t object_count = 0;
@@ -840,27 +841,17 @@ static nmo_status_t validate_parameter_links(
         case NMO_CID_PARAMETERIN: {
             const nmo_parameterin_state_t *state =
                 (const nmo_parameterin_state_t *)connection_state;
-            nmo_object_t *source = NULL;
             if (!nmo_behavior_index_find(index, nmo_object_get_id(object))) {
                 continue;
             }
             const nmo_object_id_t source_id =
                 nmo_parameterin_source_id(state);
             if (source_id != 0) {
-                source = nmo_object_repository_find_by_id(repo, source_id);
-                if (!source) {
-                    return NMO_ERR_VALIDATION_FAILED;
-                }
                 if (state->is_shared) {
-                    if (!script_edit_get_object_state(
-                            registry,
-                            source,
-                            NMO_CID_PARAMETERIN,
-                            CKPGUID_PARAMETERIN)) {
-                        return NMO_ERR_VALIDATION_FAILED;
-                    }
+                    NMO_RETURN_IF_ERROR(script_edit_check_shared_source(
+                        registry, repo, nmo_object_get_id(object), source_id, visited));
                 } else if (!script_edit_is_parameter_reference_object(
-                               registry, source)) {
+                               registry, nmo_object_repository_find_by_id(repo, source_id))) {
                     return NMO_ERR_VALIDATION_FAILED;
                 }
             }
@@ -1206,7 +1197,10 @@ NMO_API nmo_status_t nmo_script_edit_validate(nmo_script_edit_tx_t *tx,
             return rc;
         }
 
-        rc = validate_parameter_links(tx, repo, index);
+        nmo_hash_table_t *visited = nmo_hash_table_create(
+            nmo_context_get_allocator(tx->ctx), sizeof(nmo_object_id_t), sizeof(nmo_object_id_t), 32, NULL, NULL);
+        rc = visited ? validate_parameter_links(tx, repo, index, visited) : NMO_ERR_NOMEM;
+        nmo_hash_table_destroy(visited);
         if (rc != NMO_OK) {
             script_edit_note_error(tx);
             return rc;

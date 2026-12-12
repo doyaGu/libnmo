@@ -17,6 +17,8 @@
 #include "format/nmo_chunk_api.h"
 #include "format/nmo_object.h"
 #include "object/builtin/nmo_behavior_schemas.h"
+#include "object/builtin/nmo_parameterin_schemas.h"
+#include "type/nmo_type_guids.h"
 #include "core/nmo_allocator.h"
 #include "core/nmo_arena.h"
 
@@ -386,7 +388,49 @@ TEST(beh_idx, rollback_discards_validated_port_index)
     nmo_context_release(ctx);
 }
 
+TEST(beh_idx, shared_inputs_must_terminate)
+{
+    nmo_context_t *ctx = nmo_context_create(NULL);
+    nmo_document_t *doc = nmo_document_create(ctx, NULL);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(doc);
+    nmo_object_id_t graph, a, b, c;
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
+        doc, NMO_CID_BEHAVIOR, "Graph", NMO_GUID_NULL, &graph, NULL));
+    nmo_script_edit_tx_t *tx = NULL;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_begin(doc, "shared inputs", &tx));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(
+        tx, graph, NMO_SCRIPT_EDIT_PARAM_IN, CKPGUID_FLOAT, "A", &a));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(
+        tx, graph, NMO_SCRIPT_EDIT_PARAM_IN, CKPGUID_FLOAT, "B", &b));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(
+        tx, graph, NMO_SCRIPT_EDIT_PARAM_IN, CKPGUID_FLOAT, "C", &c));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(tx, a, b));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(tx, b, c));
+    ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_script_edit_connect_parameter(tx, b, b));
+    ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_script_edit_connect_parameter(tx, b, a));
+    ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_script_edit_connect_parameter(tx, c, a));
+    nmo_parameterin_state_t *pa = nmo_object_get_state(nmo_object_repository_find_by_id(repo, a));
+    nmo_parameterin_state_t *pb = nmo_object_get_state(nmo_object_repository_find_by_id(repo, b));
+    ASSERT_EQ(0u, nmo_parameterin_source_id(pa));
+    ASSERT_EQ(a, nmo_parameterin_source_id(pb));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_validate(tx, NMO_SCRIPT_EDIT_VALIDATE_REFERENCES));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_commit(tx));
+
+    /* Simulate a cycle already present when a transaction begins. */
+    nmo_parameterin_set_source_id(pa, b);
+    pa->is_shared = 1;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_begin(doc, "check existing links", &tx));
+    ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_script_edit_validate(tx, NMO_SCRIPT_EDIT_VALIDATE_BEHAVIOR_INDEX));
+    ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_script_edit_connect_parameter(tx, a, c));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_disconnect_parameter(tx, a));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_validate(tx, NMO_SCRIPT_EDIT_VALIDATE_REFERENCES));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_commit(tx));
+    nmo_document_release(doc);
+    nmo_context_release(ctx);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(beh_idx, shared_inputs_must_terminate);
     REGISTER_TEST(beh_idx, rollback_discards_validated_port_index);
     REGISTER_TEST(beh_idx, create_destroy);
     REGISTER_TEST(beh_idx, find_empty);
