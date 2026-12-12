@@ -64,8 +64,9 @@ NMO_API nmo_gltf_export_options_t nmo_gltf_export_options_default(void);
  *
  * Virtools is left-handed and glTF right-handed: positions, normals and
  * matrices have their Z negated and triangles their winding reversed.
- * Lights, cameras, animations, skins, extra material channels and lines are
- * not written.
+ * Includes cameras, punctual lights, lines, skin weights and linear object
+ * animation (30 frames/s). Extra material passes are recorded in mesh extras
+ * with their UV sets. Nonlinear controllers and morphs are not converted.
  *
  * @param options NULL for the defaults
  * @param out_stats Optional

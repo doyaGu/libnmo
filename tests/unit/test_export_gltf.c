@@ -100,6 +100,21 @@ static void node_matrix(yyjson_val *node, float out[16])
 {
     static const float identity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
     memcpy(out, identity, sizeof(identity));
+    yyjson_val *rotation = yyjson_obj_get(node, "rotation");
+    if (rotation) {
+        double x = yyjson_get_num(yyjson_arr_get(rotation, 0));
+        double y = yyjson_get_num(yyjson_arr_get(rotation, 1));
+        double z = yyjson_get_num(yyjson_arr_get(rotation, 2));
+        double w = yyjson_get_num(yyjson_arr_get(rotation, 3));
+        double basis[] = {1-2*y*y-2*z*z, 2*x*y+2*w*z, 2*x*z-2*w*y,
+                          2*x*y-2*w*z, 1-2*x*x-2*z*z, 2*y*z+2*w*x,
+                          2*x*z+2*w*y, 2*y*z-2*w*x, 1-2*x*x-2*y*y};
+        for (size_t c = 0; c < 3; ++c) {
+            double scale = yyjson_get_num(yyjson_arr_get(yyjson_obj_get(node, "scale"), c));
+            out[12+c] = (float)yyjson_get_num(yyjson_arr_get(yyjson_obj_get(node, "translation"), c));
+            for (size_t r = 0; r < 3; ++r) out[4*c+r] = (float)(basis[3*c+r] * scale);
+        }
+    }
     yyjson_val *matrix = yyjson_obj_get(node, "matrix");
     for (size_t i = 0; i < 16 && i < yyjson_arr_size(matrix); ++i) {
         out[i] = (float)yyjson_get_num(yyjson_arr_get(matrix, i));
@@ -122,7 +137,7 @@ static bool binary_layout_holds(const glb_t *glb, yyjson_val *root)
         yyjson_val *view = yyjson_arr_get(views, get_uint(item, "bufferView"));
         const char *type = yyjson_get_str(yyjson_obj_get(item, "type"));
         const uint64_t component = get_uint(item, "componentType");
-        const uint64_t components = strcmp(type, "SCALAR") == 0 ? 1 : (uint64_t)(type[3] - '0');
+        const uint64_t components = strcmp(type, "SCALAR") == 0 ? 1 : strcmp(type, "MAT4") == 0 ? 16 : (uint64_t)(type[3] - '0');
         const uint64_t bytes = component == 5126 ? 4u : (component == 5123 ? 2u : 1u);
         if (view == NULL || get_uint(item, "count") * components * bytes > get_uint(view, "byteLength")) {
             return false;
@@ -182,6 +197,18 @@ TEST(export_gltf, writes_the_entities_meshes_and_embedded_textures)
     ASSERT_EQ(stats.materials, arr_size(root, "materials"));
     ASSERT_EQ(stats.images_embedded + stats.images_external, arr_size(root, "images"));
     ASSERT_TRUE(binary_layout_holds(&glb, root));
+    ASSERT_TRUE(arr_size(root, "cameras") > 0);
+    yyjson_val *lights = yyjson_obj_get(yyjson_obj_get(root, "extensions"), "KHR_lights_punctual");
+    ASSERT_TRUE(arr_size(lights, "lights") > 0);
+    ASSERT_TRUE(arr_size(root, "skins") > 0);
+    yyjson_val *skin = yyjson_arr_get(yyjson_obj_get(root, "skins"), 0);
+    yyjson_val *bind = yyjson_arr_get(yyjson_obj_get(root, "accessors"), get_uint(skin, "inverseBindMatrices"));
+    ASSERT_STR_EQ("MAT4", yyjson_get_str(yyjson_obj_get(bind, "type")));
+    ASSERT_EQ(arr_size(skin, "joints"), get_uint(bind, "count"));
+    ASSERT_TRUE(arr_size(root, "animations") > 0);
+    yyjson_val *anim = yyjson_arr_get(yyjson_obj_get(root, "animations"), 0);
+    ASSERT_EQ(arr_size(anim, "channels"), arr_size(anim, "samplers"));
+    ASSERT_TRUE(arr_size(anim, "channels") > 0);
 
     /* Node i is the i-th 3D entity; its matrix composed with its parents'
        is the entity's world matrix with Z negated */

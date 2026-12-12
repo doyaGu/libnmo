@@ -21,6 +21,11 @@
 #include "type/nmo_type_query.h"
 #include "yyjson.h"
 
+#include "core/nmo_rotation.h"
+#include "object/builtin/nmo_animation_schemas.h"
+#include "object/builtin/nmo_camera_schemas.h"
+#include "object/builtin/nmo_light_schemas.h"
+#include <stdio.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -570,8 +575,305 @@ static int32_t export_material(gltf_ctx_t *ctx, nmo_object_id_t material_id)
  * Meshes
  * --------------------------------------------------------------------------- */
 
+/* Optional glTF collections must be absent when empty. */
+static yyjson_mut_val *collection(gltf_ctx_t *ctx, yyjson_mut_val *parent, const char *key)
+{
+    yyjson_mut_val *a = yyjson_mut_obj_get(parent, key);
+    if (!a) a = yyjson_mut_obj_add_arr(ctx->doc, parent, key);
+    if (!a) fail(ctx, NMO_ERR_NOMEM);
+    return a;
+}
+
+static yyjson_mut_val *append_object(gltf_ctx_t *ctx, yyjson_mut_val *array)
+{
+    yyjson_mut_val *obj = yyjson_mut_obj(ctx->doc);
+    if (!yyjson_mut_arr_append(array, obj)) fail(ctx, NMO_ERR_NOMEM);
+    return obj;
+}
+
+static void write_camera_light(gltf_ctx_t *ctx, yyjson_mut_val *root,
+                               yyjson_mut_val *node, nmo_object_t *object)
+{
+    yyjson_mut_doc *doc = ctx->doc;
+    if (nmo_type_query_object_is_derived_from_class(ctx->types, object, NMO_CID_CAMERA)) {
+        const nmo_camera_state_t *c = nmo_type_query_object_get_ancestor_state_by_guid(
+            ctx->types, object, CKPGUID_CAMERA);
+        if (!c) return;
+        yyjson_mut_val *cameras = collection(ctx, root, "cameras");
+        yyjson_mut_obj_add_uint(doc, node, "camera", yyjson_mut_arr_size(cameras));
+        yyjson_mut_val *camera = append_object(ctx, cameras);
+        add_name(ctx, camera, object);
+        const double aspect = c->aspect_width > 0 && c->aspect_height > 0
+            ? (double)c->aspect_width / c->aspect_height : 4.0 / 3.0;
+        const double near = isfinite(c->near_plane) && c->near_plane > 0 ? c->near_plane : 0.1;
+        const bool perspective = (c->projection_type & 1u) != 0;
+        const char *kind = perspective ? "perspective" : "orthographic";
+        yyjson_mut_obj_add_str(doc, camera, "type", kind);
+        yyjson_mut_val *params = yyjson_mut_obj_add_obj(doc, camera, kind);
+        yyjson_mut_obj_add_real(doc, params, "znear", near);
+        yyjson_mut_obj_add_real(doc, params, "zfar", isfinite(c->far_plane) && c->far_plane > near
+                                ? c->far_plane : fmax(1000, 2 * near));
+        if (perspective) {
+            const double fov = c->fov > 0 && c->fov < 3.14159265 ? c->fov : 1.0;
+            yyjson_mut_obj_add_real(doc, params, "aspectRatio", aspect);
+            yyjson_mut_obj_add_real(doc, params, "yfov", 2 * atan(tan(fov / 2) / aspect));
+        } else {
+            const double half = isfinite(c->orthographic_zoom) && c->orthographic_zoom > 0
+                ? 1.0 / c->orthographic_zoom : 1;
+            yyjson_mut_obj_add_real(doc, params, "xmag", half);
+            yyjson_mut_obj_add_real(doc, params, "ymag", half / aspect);
+        }
+    } else if (nmo_type_query_object_is_derived_from_class(ctx->types, object, NMO_CID_LIGHT)) {
+        const nmo_light_state_t *s = nmo_type_query_object_get_ancestor_state_by_guid(
+            ctx->types, object, CKPGUID_LIGHT);
+        if (!s) return;
+        const nmo_light_data_t *l = &s->light_data;
+        const char *kind = l->type == VX_LIGHTDIREC ? "directional" :
+                           l->type == VX_LIGHTSPOT ? "spot" : "point";
+        const char *ext = "KHR_lights_punctual";
+        yyjson_mut_val *extensions = yyjson_mut_obj_get(root, "extensions");
+        if (!extensions) extensions = yyjson_mut_obj_add_obj(doc, root, "extensions");
+        yyjson_mut_val *defs = yyjson_mut_obj_get(extensions, ext);
+        if (!defs) {
+            yyjson_mut_arr_add_str(doc, collection(ctx, root, "extensionsUsed"), ext);
+            defs = yyjson_mut_obj_add_obj(doc, extensions, ext);
+        }
+        yyjson_mut_val *lights = collection(ctx, defs, "lights");
+        yyjson_mut_val *ref = yyjson_mut_obj_add_obj(doc, yyjson_mut_obj_add_obj(doc, node, "extensions"), ext);
+        yyjson_mut_obj_add_uint(doc, ref, "light", yyjson_mut_arr_size(lights));
+        yyjson_mut_val *light = append_object(ctx, lights);
+        add_name(ctx, light, object);
+        yyjson_mut_obj_add_str(doc, light, "type", kind);
+        float rgb[] = {l->diffuse.r, l->diffuse.g, l->diffuse.b};
+        for (int i = 0; i < 3; i++) rgb[i] = fminf(1, fmaxf(0, rgb[i]));
+        yyjson_mut_obj_add_val(doc, light, "color", yyjson_mut_arr_with_float(doc, rgb, 3));
+        yyjson_mut_obj_add_real(doc, light, "intensity", isfinite(s->light_power) ? fmax(0, s->light_power) : 1);
+        if (l->type != VX_LIGHTDIREC && isfinite(l->range) && l->range > 0)
+            yyjson_mut_obj_add_real(doc, light, "range", l->range);
+        if (l->type == VX_LIGHTSPOT) {
+            yyjson_mut_val *spot = yyjson_mut_obj_add_obj(doc, light, "spot");
+            double outer = fmin(1.57079632, fmax(0.0001, l->outer_spot_cone * 0.5));
+            yyjson_mut_obj_add_real(doc, spot, "outerConeAngle", outer);
+            yyjson_mut_obj_add_real(doc, spot, "innerConeAngle",
+                                    fmin(outer - 0.00001, fmax(0, l->inner_spot_cone * 0.5)));
+        }
+    }
+}
+
+/* A glTF animation targets TRS properties. A matrix is forbidden on that node.
+ * VxMath stores basis rows, so use their transpose to extract a glTF quaternion. */
+static bool write_trs(gltf_ctx_t *ctx, yyjson_mut_val *node, const float *m)
+{
+    float r[3][3], scale[3], q[4];
+    for (int i = 0; i < 3; i++) {
+        const float *v = m + 4*i;
+        scale[i] = hypotf(hypotf(v[0], v[1]), v[2]);
+        if (!isfinite(scale[i]) || scale[i] <= 0) return false;
+        for (int j = 0; j < 3; j++) r[j][i] = v[j] / scale[i];
+    }
+    for (int i = 0; i < 3; i++) {
+        int j = (i + 1) % 3;
+        if (fabsf(r[0][i]*r[0][j] + r[1][i]*r[1][j] + r[2][i]*r[2][j]) > 1e-4f) return false;
+    }
+    if (r[0][0]*(r[1][1]*r[2][2]-r[1][2]*r[2][1]) +
+        r[1][0]*(r[2][1]*r[0][2]-r[2][2]*r[0][1]) +
+        r[2][0]*(r[0][1]*r[1][2]-r[0][2]*r[1][1]) < 0) {
+        scale[0] = -scale[0];
+        for (int j = 0; j < 3; j++) r[j][0] = -r[j][0];
+    }
+    nmo_quaternion_from_rotation_rows(r, q);
+    yyjson_mut_doc *doc = ctx->doc;
+    yyjson_mut_obj_add_val(doc, node, "translation", yyjson_mut_arr_with_float(doc, m+12, 3));
+    yyjson_mut_obj_add_val(doc, node, "scale", yyjson_mut_arr_with_float(doc, scale, 3));
+    yyjson_mut_obj_add_val(doc, node, "rotation", yyjson_mut_arr_with_float(doc, q, 4));
+    return true;
+}
+
+static void write_animations(gltf_ctx_t *ctx, yyjson_mut_val *root, yyjson_mut_val *nodes,
+                             const entity_t *entities, size_t count)
+{
+    yyjson_mut_doc *doc = ctx->doc;
+    for (size_t i = 0; i < nmo_object_repository_get_count(ctx->repo); ++i) {
+        nmo_object_t *obj = nmo_object_repository_get_by_index(ctx->repo, i);
+        if (!obj || nmo_object_get_class_id(obj) != NMO_CID_OBJECTANIMATION) continue;
+        const nmo_objectanimation_state_t *state = nmo_object_get_state(obj);
+        if (!state || !state->controllers) continue;
+        size_t target = 0;
+        while (target < count && nmo_object_get_id(entities[target].object) != nmo_ref_runtime_id(&state->entity))
+            ++target;
+        if (target == count) continue;
+        yyjson_mut_val *node = yyjson_mut_arr_get(nodes, target);
+        yyjson_mut_val *channels = NULL, *samplers = NULL;
+        unsigned written = 0;
+        for (uint32_t j = 0; j < state->controller_count; j++) {
+            const nmo_objanim_controller_t *c = &state->controllers[j];
+            const unsigned bit = c->type == 0x637c4301u ? 1 : c->type == 0x49ed4002u ? 2 :
+                                 c->type == 0x654a3a04u ? 4 : 0;
+            const uint32_t dim = bit == 2 ? 4 : 3;
+            const uint32_t n = c->key_count;
+            if (!bit || (bit & written) || !n || !c->data ||
+                (uint64_t)n * (dim+1) * sizeof(float) != c->data_size) continue;
+            float *times = nmo_arena_alloc(ctx->arena, n * sizeof(float), sizeof(float));
+            float *values = nmo_arena_alloc(ctx->arena, n * dim * sizeof(float), sizeof(float));
+            if (!times || !values) { fail(ctx, NMO_ERR_NOMEM); return; }
+            bool valid = true;
+            for (uint32_t k = 0; k < n && valid; ++k) {
+                float key[5];
+                memcpy(key, (const uint8_t *)c->data + k*(dim+1)*sizeof(float), (dim+1)*sizeof(float));
+                /* A standalone object animation has no frame rate. Use CKAnimation's default. */
+                times[k] = key[0] / 30.0f;
+                if (times[k] < 0 || (k && times[k] <= times[k-1])) valid = false;
+                for (unsigned v = 0; v <= dim; v++) if (!isfinite(key[v])) valid = false;
+                float *out = values + k*dim;
+                memcpy(out, key+1, dim*sizeof(float));
+                if (bit == 1) out[2] = -out[2];
+                if (bit == 2) {
+                    float norm = hypotf(hypotf(out[0], out[1]), hypotf(out[2], out[3]));
+                    if (!isfinite(norm) || norm <= 0) { valid = false; break; }
+                    /* Transpose VxMath's rotation, then reflect Z. */
+                    out[2] = -out[2];
+                    for (unsigned v = 0; v < dim; v++) out[v] /= norm;
+                }
+            }
+            if (!valid) continue;
+            if (!channels) {
+                if (yyjson_mut_obj_get(node, "matrix")) {
+                    if (!write_trs(ctx, node, entities[target].local)) break;
+                    yyjson_mut_obj_remove_key(node, "matrix");
+                }
+                yyjson_mut_val *anim = append_object(ctx, collection(ctx, root, "animations"));
+                add_name(ctx, anim, obj);
+                channels = collection(ctx, anim, "channels");
+                samplers = collection(ctx, anim, "samplers");
+            }
+            int32_t input = add_accessor(ctx, times, n*sizeof(float), 0, GLTF_FLOAT, false, n,
+                                         "SCALAR", times, times+n-1, 1);
+            int32_t output = add_accessor(ctx, values, n*dim*sizeof(float), 0, GLTF_FLOAT, false, n,
+                                          dim == 4 ? "VEC4" : "VEC3", NULL, NULL, 0);
+            yyjson_mut_val *channel = append_object(ctx, channels);
+            yyjson_mut_obj_add_uint(doc, channel, "sampler", yyjson_mut_arr_size(samplers));
+            yyjson_mut_val *dest = yyjson_mut_obj_add_obj(doc, channel, "target");
+            yyjson_mut_obj_add_uint(doc, dest, "node", target);
+            yyjson_mut_obj_add_str(doc, dest, "path", bit == 1 ? "translation" : bit == 2 ? "rotation" : "scale");
+            yyjson_mut_val *sampler = append_object(ctx, samplers);
+            yyjson_mut_obj_add_int(doc, sampler, "input", input);
+            yyjson_mut_obj_add_int(doc, sampler, "output", output);
+            written |= bit;
+        }
+    }
+}
+
+static void mesh_attribute(gltf_ctx_t *ctx, yyjson_mut_val *primitives, const char *prefix,
+                           unsigned set, int32_t accessor)
+{
+    char key[40];
+    snprintf(key, sizeof(key), "%s_%u", prefix, set);
+    size_t i, max;
+    yyjson_mut_val *p;
+    yyjson_mut_arr_foreach(primitives, i, max, p) {
+        if (!yyjson_mut_obj_add(yyjson_mut_obj_get(p, "attributes"),
+                                yyjson_mut_strcpy(ctx->doc, key), yyjson_mut_int(ctx->doc, accessor)))
+            fail(ctx, NMO_ERR_NOMEM);
+    }
+}
+
+static void write_material_channels(gltf_ctx_t *ctx, yyjson_mut_val *mesh,
+                                    yyjson_mut_val *primitives, const nmo_mesh_state_t *state)
+{
+    if (!state->material_channels || !state->material_channel_count) return;
+    yyjson_mut_doc *doc = ctx->doc;
+    yyjson_mut_val *extras = yyjson_mut_obj_add_obj(doc, mesh, "extras");
+    yyjson_mut_val *channels = collection(ctx, extras, "virtoolsMaterialChannels");
+    unsigned set = 0;
+    for (uint32_t i = 0; i < state->material_channel_count; ++i) {
+        const nmo_material_channel_t *c = &state->material_channels[i];
+        yyjson_mut_val *channel = append_object(ctx, channels);
+        int32_t material = export_material(ctx, nmo_ref_runtime_id(&c->material));
+        if (material >= 0) yyjson_mut_obj_add_int(doc, channel, "material", material);
+        yyjson_mut_obj_add_uint(doc, channel, "flags", c->flags);
+        yyjson_mut_obj_add_uint(doc, channel, "sourceBlend", c->source_blend);
+        yyjson_mut_obj_add_uint(doc, channel, "destBlend", c->dest_blend);
+        if (c->uv_coords && c->uv_count == state->vertex_count) {
+            int32_t uv = add_accessor(ctx, c->uv_coords, c->uv_count * sizeof(*c->uv_coords),
+                                      GLTF_ARRAY_BUFFER, GLTF_FLOAT, false, c->uv_count, "VEC2", NULL, NULL, 0);
+            mesh_attribute(ctx, primitives, "TEXCOORD", ++set, uv);
+            yyjson_mut_obj_add_uint(doc, channel, "texCoord", set);
+        }
+    }
+}
+
+/* Each skinned instance owns its joint and weight attributes, even when the
+ * source mesh is shared. Preserve all influences in successive sets of four. */
+static void write_skin(gltf_ctx_t *ctx, yyjson_mut_val *root, yyjson_mut_val *node,
+                       int32_t mesh, const nmo_3dentity_skin_t *s, const entity_t *entities, size_t count)
+{
+    if (!s || !s->bones || !s->vertices || !s->bone_count || s->bone_count > 65536) return;
+    yyjson_mut_doc *doc = ctx->doc;
+    yyjson_mut_val *primitives = yyjson_mut_obj_get(yyjson_mut_arr_get(ctx->meshes, mesh), "primitives");
+    yyjson_mut_val *attrs = yyjson_mut_obj_get(yyjson_mut_arr_get(primitives, 0), "attributes");
+    uint64_t pos = yyjson_mut_get_uint(yyjson_mut_obj_get(attrs, "POSITION"));
+    if (s->vertex_count != yyjson_mut_get_uint(yyjson_mut_obj_get(yyjson_mut_arr_get(ctx->accessors, pos), "count")))
+        return;
+    yyjson_mut_val *joints = yyjson_mut_arr(doc);
+    float *matrices = nmo_arena_alloc(ctx->arena, s->bone_count * 16 * sizeof(float), sizeof(float));
+    if (!matrices || !joints) { fail(ctx, NMO_ERR_NOMEM); return; }
+    for (uint32_t b = 0; b < s->bone_count; b++) {
+        nmo_object_id_t id = nmo_ref_runtime_id(&s->bones[b].bone);
+        size_t j = 0;
+        while (j < count && nmo_object_get_id(entities[j].object) != id) ++j;
+        if (j == count) return;
+        yyjson_mut_arr_add_uint(doc, joints, j);
+        float *m = matrices + b*16;
+        mat4_multiply((const float *)&s->bones[b].inverse_bind_matrix,
+                      (const float *)&s->object_init_matrix, m);
+        if (!mat4_is_finite(m)) return;
+        mat4_flip_z(m);
+    }
+    uint32_t max = 0;
+    const size_t n = s->vertex_count;
+    float *sums = nmo_arena_alloc(ctx->arena, n*sizeof(float), sizeof(float));
+    uint16_t *ids = nmo_arena_alloc(ctx->arena, n*4*sizeof(uint16_t), sizeof(uint16_t));
+    float *weights = nmo_arena_alloc(ctx->arena, n*4*sizeof(float), sizeof(float));
+    if (!sums || !ids || !weights) { fail(ctx, NMO_ERR_NOMEM); return; }
+    for (size_t i = 0; i < n; ++i) {
+        const nmo_3dentity_skin_vertex_t *v = &s->vertices[i];
+        if (!v->bone_indices || !v->bone_weights || v->bone_count > s->bone_count) return;
+        sums[i] = 0;
+        for (uint32_t k = 0; k < v->bone_count; ++k) {
+            if (v->bone_indices[k] >= s->bone_count || v->bone_weights[k] < 0) return;
+            sums[i] += v->bone_weights[k];
+        }
+        if (!isfinite(sums[i]) || sums[i] <= 0) return;
+        if (v->bone_count > max) max = v->bone_count;
+    }
+    for (uint32_t start = 0; start < max; start += 4) {
+        for (size_t i = 0; i < n; ++i) {
+            const nmo_3dentity_skin_vertex_t *v = &s->vertices[i];
+            for (uint32_t k = 0; k < 4; ++k) {
+                const uint32_t j = start + k;
+                ids[4*i+k] = j < v->bone_count ? (uint16_t)v->bone_indices[j] : 0;
+                weights[4*i+k] = j < v->bone_count ? v->bone_weights[j] / sums[i] : 0;
+            }
+        }
+        mesh_attribute(ctx, primitives, "JOINTS", start/4,
+            add_accessor(ctx, ids, n*4*sizeof(uint16_t), GLTF_ARRAY_BUFFER, GLTF_UNSIGNED_SHORT,
+                         false, n, "VEC4", NULL, NULL, 0));
+        mesh_attribute(ctx, primitives, "WEIGHTS", start/4,
+            add_accessor(ctx, weights, n*4*sizeof(float), GLTF_ARRAY_BUFFER, GLTF_FLOAT,
+                         false, n, "VEC4", NULL, NULL, 0));
+    }
+    yyjson_mut_val *skins = collection(ctx, root, "skins");
+    yyjson_mut_obj_add_uint(doc, node, "skin", yyjson_mut_arr_size(skins));
+    yyjson_mut_val *skin = append_object(ctx, skins);
+    yyjson_mut_obj_add_val(doc, skin, "joints", joints);
+    yyjson_mut_obj_add_int(doc, skin, "inverseBindMatrices", add_accessor(ctx, matrices,
+        s->bone_count*16*sizeof(float), 0, GLTF_FLOAT, false, s->bone_count, "MAT4", NULL, NULL, 0));
+}
+
+
 static bool face_is_valid(const nmo_mesh_state_t *state, uint32_t face)
 {
+    if (!state->face_vertex_indices) return false;
     const uint16_t *v = &state->face_vertex_indices[(size_t)face * 3u];
     return v[0] < state->vertex_count && v[1] < state->vertex_count && v[2] < state->vertex_count;
 }
@@ -635,7 +937,12 @@ static int32_t write_mesh(gltf_ctx_t *ctx, nmo_object_t *object, const nmo_mesh_
         counts[group < groups ? group : groups]++;
         triangles++;
     }
-    if (triangles == 0) return -1;
+    size_t lines = 0;
+    if (state->line_indices) {
+        for (size_t i = 0; i < state->line_count; ++i)
+            if (state->line_indices[2*i] < vertex_count && state->line_indices[2*i+1] < vertex_count) ++lines;
+    }
+    if (!triangles && !lines) return -1;
 
     const int32_t position = add_accessor(ctx, positions, floats3 * sizeof(float), GLTF_ARRAY_BUFFER,
                                           GLTF_FLOAT, false, vertex_count, "VEC3", min, max, 3);
@@ -670,7 +977,7 @@ static int32_t write_mesh(gltf_ctx_t *ctx, nmo_object_t *object, const nmo_mesh_
     }
     add_name(ctx, json, object);
     yyjson_mut_val *primitives = yyjson_mut_obj_add_arr(ctx->doc, json, "primitives");
-    uint16_t *indices = (uint16_t *)nmo_arena_alloc(ctx->arena, triangles * 3u * sizeof(uint16_t),
+    uint16_t *indices = (uint16_t *)nmo_arena_alloc(ctx->arena, (triangles * 3u > lines * 2u ? triangles * 3u : lines * 2u) * sizeof(uint16_t),
                                                     sizeof(uint16_t));
     if (primitives == NULL || indices == NULL) {
         fail(ctx, NMO_ERR_NOMEM);
@@ -711,6 +1018,26 @@ static int32_t write_mesh(gltf_ctx_t *ctx, nmo_object_t *object, const nmo_mesh_
         if (material >= 0) yyjson_mut_obj_add_int(ctx->doc, primitive, "material", material);
         ctx->stats.primitives++;
     }
+    if (lines) {
+        size_t n = 0;
+        for (size_t i = 0; i < state->line_count; ++i) {
+            const uint16_t *v = state->line_indices + 2*i;
+            if (v[0] >= vertex_count || v[1] >= vertex_count) continue;
+            indices[n++] = v[0];
+            indices[n++] = v[1];
+        }
+        int32_t accessor = add_accessor(ctx, indices, n*sizeof(uint16_t), GLTF_ELEMENT_ARRAY_BUFFER,
+                                        GLTF_UNSIGNED_SHORT, false, n, "SCALAR", NULL, NULL, 0);
+        yyjson_mut_val *primitive = append_object(ctx, primitives);
+        yyjson_mut_val *attrs = yyjson_mut_obj_add_obj(ctx->doc, primitive, "attributes");
+        yyjson_mut_obj_add_int(ctx->doc, attrs, "POSITION", position);
+        yyjson_mut_obj_add_int(ctx->doc, attrs, "TEXCOORD_0", uv);
+        if (color >= 0) yyjson_mut_obj_add_int(ctx->doc, attrs, "COLOR_0", color);
+        yyjson_mut_obj_add_int(ctx->doc, primitive, "indices", accessor);
+        yyjson_mut_obj_add_int(ctx->doc, primitive, "mode", 1);
+        ctx->stats.primitives++;
+    }
+    write_material_channels(ctx, json, primitives, state);
     if (!yyjson_mut_arr_append(ctx->meshes, json)) {
         fail(ctx, NMO_ERR_NOMEM);
         return -1;
@@ -722,10 +1049,10 @@ static int32_t write_mesh(gltf_ctx_t *ctx, nmo_object_t *object, const nmo_mesh_
 }
 
 /* The glTF mesh of a CKMesh, written once; -1 when it draws nothing */
-static int32_t export_mesh(gltf_ctx_t *ctx, nmo_object_id_t mesh_id)
+static int32_t export_mesh(gltf_ctx_t *ctx, nmo_object_id_t mesh_id, bool skinned)
 {
     if (mesh_id == NMO_OBJECT_ID_NONE) return -1;
-    const int32_t known = id_map_get(&ctx->mesh_map, mesh_id);
+    const int32_t known = skinned ? INT32_MIN : id_map_get(&ctx->mesh_map, mesh_id);
     if (known != INT32_MIN) return known;
 
     int32_t index = -1;
@@ -736,10 +1063,10 @@ static int32_t export_mesh(gltf_ctx_t *ctx, nmo_object_id_t mesh_id)
                   ctx->types, object, CKPGUID_MESH)
             : NULL;
     if (state != NULL && state->vertex_count > 0 && state->vertices != NULL &&
-        state->face_count > 0 && state->face_vertex_indices != NULL) {
+        ((state->face_count && state->face_vertex_indices) || (state->line_count && state->line_indices))) {
         index = write_mesh(ctx, object, state);
     }
-    if (!id_map_put(&ctx->mesh_map, mesh_id, index)) fail(ctx, NMO_ERR_NOMEM);
+    if (!skinned && !id_map_put(&ctx->mesh_map, mesh_id, index)) fail(ctx, NMO_ERR_NOMEM);
     return index;
 }
 
@@ -848,11 +1175,15 @@ static nmo_status_t write_nodes(gltf_ctx_t *ctx, yyjson_mut_val *root,
             if (children == NULL) return NMO_ERR_NOMEM;
             yyjson_mut_arr_add_uint(ctx->doc, children, c);
         }
-        const int32_t mesh = export_mesh(ctx, nmo_ref_runtime_id(&e->state->current_mesh));
+        write_camera_light(ctx, root, node, e->object);
+        const int32_t mesh = export_mesh(ctx, nmo_ref_runtime_id(&e->state->current_mesh), e->state->skin != NULL);
+        if (mesh >= 0) write_skin(ctx, root, node, mesh, e->state->skin, entities, count);
         if (ctx->error != NMO_OK) return ctx->error;
         if (mesh >= 0) yyjson_mut_obj_add_int(ctx->doc, node, "mesh", mesh);
         if (e->parent < 0) yyjson_mut_arr_add_uint(ctx->doc, roots, i);
     }
+    write_animations(ctx, root, nodes, entities, count);
+    if (ctx->error != NMO_OK) return ctx->error;
     ctx->stats.nodes = count;
 
     yyjson_mut_obj_add_uint(ctx->doc, root, "scene", 0);
