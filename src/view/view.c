@@ -26,7 +26,18 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#ifdef NMO_HAS_PORTMIDI
+#include <portmidi.h>
+/* SDL event polling and device setup both run on the view thread. */
+static unsigned midi_users;
+#endif
+
 struct nmo_view {
+#ifdef NMO_HAS_PORTMIDI
+    bool midi_ready;
+    int midi_port;
+    PortMidiStream *midi_stream;
+#endif
     nmo_engine_t *engine;
     SDL_Window *window;
     SDL_GLContext context;  /* an OpenGL view's */
@@ -112,8 +123,56 @@ static void view_to_frame(const nmo_view_t *view, float x, float y, float *out_x
     nmo_render_target_to_frame(view->render, x * density, y * density, out_x, out_y);
 }
 
+#ifdef NMO_HAS_PORTMIDI
+static void view_midi_open(nmo_view_t *view)
+{
+    if (!midi_users && Pm_Initialize() != pmNoError) return;
+    ++midi_users;
+    view->midi_ready = true;
+    view->midi_port = -1;
+    int count = 0;
+    for (int i = 0; i < Pm_CountDevices(); ++i) {
+        const PmDeviceInfo *device = Pm_GetDeviceInfo(i);
+        if (device && device->input) ++count;
+    }
+    nmo_engine_set_midi_input_devices(view->engine, count);
+}
+
+static void view_midi_poll(nmo_view_t *view)
+{
+    if (!view->midi_ready) return;
+    int port = nmo_engine_midi_input_port(view->engine);
+    if (port != view->midi_port) {
+        if (view->midi_stream) Pm_Close(view->midi_stream);
+        view->midi_stream = NULL;
+        view->midi_port = port;
+        int index = 0;
+        for (int i = 0; port >= 0 && i < Pm_CountDevices(); ++i) {
+            const PmDeviceInfo *device = Pm_GetDeviceInfo(i);
+            if (device && device->input && index++ == port) {
+                if (Pm_OpenInput(&view->midi_stream, i, NULL, 1024, NULL, NULL) != pmNoError)
+                    view->midi_stream = NULL;
+                break;
+            }
+        }
+    }
+    if (!view->midi_stream) return;
+    PmEvent events[128];
+    int n = Pm_Read(view->midi_stream, events, 128);
+    for (int i = 0; i < n; i++) {
+        uint8_t status = (uint8_t)Pm_MessageStatus(events[i].message);
+        if (status >= 0x80 && status < 0xf0)
+            (void)nmo_engine_midi_input(view->engine, (uint32_t)events[i].message,
+                                        (uint32_t)events[i].timestamp);
+    }
+}
+#endif
+
 bool nmo_view_poll(nmo_view_t *view)
 {
+#ifdef NMO_HAS_PORTMIDI
+    view_midi_poll(view);
+#endif
     SDL_Event event;
     bool open = true;
     bool refresh_gamepads = false;
@@ -491,6 +550,9 @@ nmo_status_t nmo_view_open_with(nmo_engine_t *engine, const char *title, int sca
     nmo_engine_retain_player_view(engine);
     view->player_view_registered = true;
     view->audio = view_audio_open();
+#ifdef NMO_HAS_PORTMIDI
+    view_midi_open(view);
+#endif
     view->gamepads_initialized = SDL_InitSubSystem(SDL_INIT_GAMEPAD);
     if (view->gamepads_initialized) view_gamepads_refresh(&view->gamepads);
     view->start = SDL_GetTicksNS();
@@ -535,6 +597,13 @@ void nmo_view_close(nmo_view_t *view)
     if (view->player_view_registered) nmo_engine_release_player_view(view->engine);
     nmo_render_destroy(view->render); /* with its context current, or its device there */
     view_audio_close(view->audio);
+#ifdef NMO_HAS_PORTMIDI
+    if (view->midi_ready) {
+        if (view->midi_stream) Pm_Close(view->midi_stream);
+        if (!--midi_users) Pm_Terminate();
+        nmo_engine_set_midi_input_devices(view->engine, 0);
+    }
+#endif
     if (view->gamepads_initialized) {
         view_gamepads_close(&view->gamepads, view->engine);
         SDL_QuitSubSystem(SDL_INIT_GAMEPAD);

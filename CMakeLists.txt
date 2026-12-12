@@ -328,6 +328,8 @@ set(NMO_FORMAT_SOURCES
     src/format/nmo_image_codec.c
     src/format/nmo_plane_codec.c
     src/format/nmo_stb_adapter.c
+    src/format/audio_decode.c
+    src/format/audio_midi.c
     src/format/interface_chunk.c
     src/format/interface_chunk_write.c
     src/format/interface_copy.c
@@ -573,6 +575,17 @@ else()
     add_library(nmo STATIC ${NMO_SOURCES})
 endif()
 
+option(NMO_USE_MPG123 "Decode MP3 with system mpg123 when available" ON)
+if(NMO_USE_MPG123 AND NOT EMSCRIPTEN)
+    find_path(NMO_MPG123_INCLUDE_DIR mpg123.h)
+    find_library(NMO_MPG123_LIBRARY mpg123)
+    if(NMO_MPG123_INCLUDE_DIR AND NMO_MPG123_LIBRARY)
+        target_include_directories(nmo PRIVATE ${NMO_MPG123_INCLUDE_DIR})
+        target_link_libraries(nmo PRIVATE ${NMO_MPG123_LIBRARY})
+        target_compile_definitions(nmo PRIVATE NMO_HAS_MPG123=1)
+    endif()
+endif()
+
 target_compile_definitions(nmo PRIVATE NMO_BUILDING_CORE=1)
 if(NOT EMSCRIPTEN)
     target_compile_definitions(nmo PRIVATE NMO_HAS_THREADS=1)
@@ -732,6 +745,9 @@ install(FILES
 # pkg-config: the prefix is derived from the .pc location, so an unpacked
 # release archive works wherever it is extracted.
 set(_nmo_pc_system_libs ${CMAKE_THREAD_LIBS_INIT})
+if(NMO_USE_MPG123 AND NOT EMSCRIPTEN AND NMO_MPG123_INCLUDE_DIR AND NMO_MPG123_LIBRARY)
+    list(APPEND _nmo_pc_system_libs -lmpg123)
+endif()
 if(APPLE)
     list(APPEND _nmo_pc_system_libs "-framework CoreFoundation")
 endif()

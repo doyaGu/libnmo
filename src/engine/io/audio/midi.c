@@ -6,6 +6,7 @@
  */
 
 #include "audio_internal.h"
+#include "format/nmo_audio.h"
 #include "engine/sdk/nmo_engine_midi.h"
 
 #include "object/builtin/nmo_sound_schemas.h"
@@ -268,7 +269,7 @@ void eng_midi_play(nmo_engine_t *engine)
 /* ---- Midi sounds ---- */
 
 /* MidiSound::OpenFile: a standard MIDI file ("MThd") through the sound paths opens */
-static bool midi_file_opens(nmo_engine_t *engine, const char *name)
+static bool midi_file_opens(nmo_engine_t *engine, const char *name, float *duration)
 {
     size_t size = 0;
     unsigned char *bytes =
@@ -276,6 +277,7 @@ static bool midi_file_opens(nmo_engine_t *engine, const char *name)
             ? eng_read_path_file(engine, engine->host_allocator, name, 2, &size)
             : NULL;
     bool ok = bytes != NULL && size >= 4 && memcmp(bytes, "MThd", 4) == 0;
+    if (ok) *duration = nmo_audio_midi_duration(engine->host_allocator, bytes, size);
     eng_storage_free(engine->host_allocator, bytes);
     return ok;
 }
@@ -308,10 +310,12 @@ eng_midi_sound_t *eng_midi_sound(nmo_engine_t *engine, nmo_object_id_t id)
     memset(sound, 0, sizeof(*sound));
     sound->id = id;
     sound->file = file;
-    bool opened = midi_file_opens(engine, file);
+    float duration = 0;
+    bool opened = midi_file_opens(engine, file, &duration);
     sound = nmo_world_get_mut(engine->world, id, midi->sound_cid);
     if (sound != NULL) {
         sound->state = opened ? ENG_MIDI_OPENED : ENG_MIDI_NOFILE;
+        sound->duration = duration;
     }
     return sound;
 }
@@ -393,6 +397,8 @@ static void midi_sounds_begin_frame(nmo_engine_t *engine, void *manager_state)
             eng_midi_sound_t *sound = nmo_world_get_mut(engine->world, it.ids[i], midi->sound_cid);
             if (sound != NULL && sound->id != 0 && sound->state == ENG_MIDI_PLAYING) {
                 sound->position += engine->delta;
+                if (sound->duration > 0 && sound->position >= sound->duration)
+                    eng_midi_sound_stop(sound);
             }
         }
     }

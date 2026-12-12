@@ -1,4 +1,5 @@
 #include "test_framework.h"
+#include "format/nmo_audio.h"
 
 #include "document/nmo_document.h"
 #include "format/nmo_object.h"
@@ -278,7 +279,28 @@ TEST(sound_edit, edits_explicit_sound_types)
     destroy_document(ctx, doc);
 }
 
+TEST(sound_edit, midi_tempo_and_running_status)
+{
+    const uint8_t track[] = {
+        'M','T','h','d', 0,0,0,6, 0,1, 0,2, 0,96,
+        'M','T','r','k', 0,0,0,11, 0,0xff,0x51,3, 0x03,0xd0,0x90, 0,0xff,0x2f,0,
+        'M','T','r','k', 0,0,0,11, 0,0x90,69,100, 96,69,0, 0,0xff,0x2f,0
+    };
+    nmo_allocator_t allocator = nmo_allocator_default();
+    nmo_audio_pcm_t pcm;
+    ASSERT_FALSE(nmo_audio_render_midi(&allocator, track, sizeof(track)-1, &pcm));
+    ASSERT_TRUE(nmo_audio_render_midi(&allocator, track, sizeof(track), &pcm));
+    ASSERT_FLOAT_EQ(250.0f, nmo_audio_midi_duration(&allocator, track, sizeof(track)), 0.0001f);
+    ASSERT_EQ(44100, pcm.rate);
+    ASSERT_EQ(11025, pcm.frames);
+    ASSERT_EQ(1, pcm.channels);
+    ASSERT_TRUE(pcm.samples[128] != 0);
+    nmo_free(&allocator, pcm.samples);
+    ASSERT_FALSE(nmo_audio_decode(&allocator, track, sizeof(track), &pcm));
+}
+
 TEST_MAIN_BEGIN()
+REGISTER_TEST(sound_edit, midi_tempo_and_running_status);
 REGISTER_TEST(sound_edit, sets_sound_file);
 REGISTER_TEST(sound_edit, sets_wavesound_authoring);
 REGISTER_TEST(sound_edit, edits_explicit_sound_types);

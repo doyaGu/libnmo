@@ -78,6 +78,8 @@ function bindApi(module) {
         pause: wrap('pause', null),
         resume: wrap('resume', null),
         setMute: wrap('set_mute', null, [NUMBER]),
+        midiInputs: wrap('midi_inputs', null, [NUMBER]),
+        midiInput: wrap('midi_input', null, [NUMBER, NUMBER, NUMBER]),
         setVolume: wrap('set_volume', null, [NUMBER]),
         setFrameLimit: wrap('set_frame_limit', null, [NUMBER]),
         screenshot: wrap('screenshot', NUMBER, [STRING]),
@@ -236,6 +238,37 @@ function startPage() {
         () => api,
         () => paused
     );
+    let midi = null;
+    let inputs = [];
+    function refreshMidi() {
+        for (const port of inputs) port.onmidimessage = null;
+        inputs = midi ? Array.from(midi.inputs.values()) : [];
+        api?.midiInputs(inputs.length);
+        inputs.forEach((port, index) => {
+            port.onmidimessage = ({ data, timeStamp }) => {
+                if (api?.running() && data.length && data[0] >= 128 && data[0] < 240) {
+                    api.midiInput(index, data[0] | (data[1] << 8) | (data[2] << 16), timeStamp >>> 0);
+                }
+            };
+        });
+    }
+
+    async function configureMidi() {
+        if (midi) midi.onstatechange = null;
+        midi = null;
+        refreshMidi();
+        if (!settings.midi || !navigator.requestMIDIAccess) return;
+        try {
+            const access = await navigator.requestMIDIAccess();
+            if (!settings.midi) return;
+            midi = access;
+            midi.onstatechange = refreshMidi;
+            refreshMidi();
+        } catch (error) {
+            devtools.print('MIDI input unavailable: ' + error.message, 'error');
+        }
+    }
+
     const remapper = new KeyRemapper();
     const gamepads = new Gamepads((slot, state) => {
         if (api?.running() === 1) {
@@ -330,6 +363,7 @@ function startPage() {
     }).then(async (created) => {
         module = created;
         api = bindApi(module);
+        if (settings.midi) await configureMidi();
         module.FS.mkdir(SAVES_FOLDER);
         module.FS.mount(module.IDBFS, {}, SAVES_FOLDER);
         await new Promise((resolve) => module.FS.syncfs(true, () => resolve()));
@@ -729,6 +763,7 @@ function startPage() {
         const profile = profileById(current.profile);
         api.stop();
         devtools.reset();
+        refreshMidi();
         document.body.classList.add('playing');
         const canvas = freshCanvas();
         if (api.start(runArgs(current)) !== 0) {
@@ -975,8 +1010,9 @@ function startPage() {
         settings,
         getLibrary: () => library,
         screenSizes: () => api.screenSizes(),
-        onSave(game, restart) {
+        async onSave(game, restart) {
             saveSettings(settings);
+            if (settings.midi !== Boolean(midi)) await configureMidi();
             gamepads.enabled = settings.gamepad;
             api?.setFrameLimit(settings.frameLimit ? 1 : 0);
             drawOverlay();

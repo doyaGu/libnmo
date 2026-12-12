@@ -281,6 +281,10 @@ static nmo_status_t player_set_size(nmo_engine_t *engine, int32_t width, int32_t
 
 /* The document, its engine with the block packs and physics, and the window or memory it
    draws in */
+#ifdef __EMSCRIPTEN__
+static int midi_inputs;
+#endif
+
 static nmo_status_t player_open(player_t *player)
 {
     const player_args_t *args = &player->args;
@@ -375,6 +379,9 @@ static nmo_status_t player_open(player_t *player)
         }
         nmo_run_parse_keys(args->keys, player->keys);
     }
+#ifdef __EMSCRIPTEN__
+    nmo_engine_set_midi_input_devices(player->engine, midi_inputs);
+#endif
     status = nmo_engine_start(player->engine, NMO_ENGINE_START_SCENE_DEFAULT);
     if (status != NMO_OK) {
         fprintf(stderr, "Error: Could not start %s (%s)\n", args->file, nmo_error_string(status));
@@ -700,6 +707,18 @@ PLAYER_EXPORT void player_pause(void)
 PLAYER_EXPORT void player_resume(void)
 {
     emscripten_resume_main_loop();
+}
+
+PLAYER_EXPORT void player_midi_inputs(int count)
+{
+    midi_inputs = count;
+    if (g_player.engine) nmo_engine_set_midi_input_devices(g_player.engine, count);
+}
+
+PLAYER_EXPORT void player_midi_input(int port, uint32_t message, uint32_t time)
+{
+    if (g_running && g_player.engine && nmo_engine_midi_input_port(g_player.engine) == port)
+        (void)nmo_engine_midi_input(g_player.engine, message, time);
 }
 
 PLAYER_EXPORT void player_set_mute(int muted)

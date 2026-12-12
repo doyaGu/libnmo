@@ -4,6 +4,7 @@
  */
 
 #include "audio_internal.h"
+#include "format/nmo_audio.h"
 #include "../../render/context/context.h"
 
 #include "object/builtin/nmo_sound_schemas.h"
@@ -865,7 +866,9 @@ float eng_wave_length(nmo_engine_t *engine, const char *name)
     uint32_t sample_rate, bytes_per_second, data_size;
     if (!eng_wave_scan(engine, name, &sample_rate, &bytes_per_second, &data_size) ||
         bytes_per_second == 0) {
-        return -1.0f;
+        const eng_wave_t *wave = eng_wave(engine, name);
+        if (!wave || !wave->bytes_per_second) return -1.0f;
+        return (float)((double)wave->size * 1000.0 / wave->bytes_per_second);
     }
     return (float)((double)data_size * 1000.0 / (double)bytes_per_second);
 }
@@ -875,7 +878,16 @@ static bool eng_wave_parse(nmo_allocator_t *allocator, const unsigned char *byte
                            eng_wave_t *wave)
 {
     if (size < 12 || memcmp(bytes, "RIFF", 4) != 0 || memcmp(bytes + 8, "WAVE", 4) != 0) {
-        return false;
+        nmo_audio_pcm_t pcm;
+        if (!nmo_audio_decode(allocator, bytes, size, &pcm)) return false;
+        wave->data = (uint8_t *)pcm.samples;
+        wave->sample_rate = pcm.rate;
+        wave->channels = pcm.channels;
+        wave->bits_per_sample = 16;
+        wave->block_align = pcm.channels * 2;
+        wave->bytes_per_second = wave->sample_rate * wave->block_align;
+        wave->size = pcm.frames * wave->block_align;
+        return true;
     }
     bool has_format = false, has_data = false;
     size_t at = 12;

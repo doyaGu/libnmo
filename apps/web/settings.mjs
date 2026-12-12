@@ -35,6 +35,7 @@ export const DEFAULT_SETTINGS = {
     physics: true,
     frameLimit: true,
     gamepad: true,
+    midi: false,
     pointerLock: false,
     overlay: false,
     volume: 1,
@@ -286,6 +287,7 @@ export function createSettingsDialog({ dialog, settings, getLibrary, screenSizes
             physics: $('opt-physics').checked,
             frameLimit: $('opt-frame-limit').checked,
             gamepad: $('opt-gamepad').checked,
+            midi: $('opt-midi').checked,
             pointerLock: $('opt-pointer-lock').checked,
             overlay: $('opt-overlay').checked,
         });
@@ -326,6 +328,8 @@ export function createSettingsDialog({ dialog, settings, getLibrary, screenSizes
             $('opt-physics').checked = settings.physics;
             $('opt-frame-limit').checked = settings.frameLimit;
             $('opt-gamepad').checked = settings.gamepad;
+            $('opt-midi').disabled = !navigator.requestMIDIAccess;
+            $('opt-midi').checked = settings.midi;
             $('opt-pointer-lock').checked = settings.pointerLock;
             $('opt-overlay').checked = settings.overlay;
             $('settings-restart').hidden = !running;

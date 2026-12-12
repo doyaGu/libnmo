@@ -12,6 +12,8 @@
  */
 
 #include "view_audio.h"
+#include "format/nmo_audio.h"
+#include <limits.h>
 
 #include <SDL3/SDL.h>
 
@@ -117,6 +119,7 @@ void view_audio_set_gain(view_audio_t *audio, float gain)
 /* The wave file `name` as stereo floats, read the first time it is asked for */
 static const audio_wave_t *audio_wave(view_audio_t *audio, nmo_engine_t *engine, const char *name)
 {
+    if (!name) return NULL;
     for (size_t i = 0; i < audio->wave_count; i++) {
         if (strcmp(audio->waves[i]->name, name) == 0) {
             return audio->waves[i];
@@ -141,11 +144,21 @@ static const audio_wave_t *audio_wave(view_audio_t *audio, nmo_engine_t *engine,
 
     size_t size = 0;
     unsigned char *data = nmo_engine_read_sound_file(engine, name, &size);
-    SDL_IOStream *io = data != NULL ? SDL_IOFromConstMem(data, size) : NULL;
+    nmo_allocator_t *allocator = nmo_engine_get_allocator(engine);
+    nmo_audio_pcm_t decoded = {0};
     SDL_AudioSpec spec;
     Uint8 *pcm = NULL;
     Uint32 pcm_size = 0;
-    if (io != NULL && SDL_LoadWAV_IO(io, true, &spec, &pcm, &pcm_size)) {
+    if (nmo_audio_decode(allocator, data, size, &decoded) ||
+        nmo_audio_render_midi(allocator, data, size, &decoded)) {
+        spec = (SDL_AudioSpec){SDL_AUDIO_S16, decoded.channels, (int)decoded.rate};
+        pcm = (Uint8 *)decoded.samples;
+        pcm_size = decoded.frames * decoded.channels * 2u;
+    } else if (data) {
+        SDL_IOStream *io = SDL_IOFromConstMem(data, size);
+        if (io) SDL_LoadWAV_IO(io, true, &spec, &pcm, &pcm_size);
+    }
+    if (pcm && pcm_size <= INT_MAX) {
         const SDL_AudioSpec stereo = {SDL_AUDIO_F32, 2, AUDIO_RATE};
         Uint8 *out = NULL;
         int out_size = 0;
@@ -153,9 +166,10 @@ static const audio_wave_t *audio_wave(view_audio_t *audio, nmo_engine_t *engine,
             wave->samples = (float *)out;
             wave->frames = (size_t)out_size / (2u * sizeof(float));
         }
-        SDL_free(pcm);
     }
-    nmo_free(nmo_engine_get_allocator(engine), data);
+    if (decoded.samples) nmo_free(allocator, decoded.samples);
+    else SDL_free(pcm);
+    nmo_free(allocator, data);
     return wave;
 }
 
@@ -254,8 +268,19 @@ void view_audio_play(view_audio_t *audio, nmo_engine_t *engine)
     }
     size_t count = 0;
     const nmo_engine_voice_t *voices = nmo_engine_voices(engine, &count);
-    for (size_t i = 0; i < count; i++) {
-        const nmo_engine_voice_t *source = &voices[i];
+    size_t midi_count = 0;
+    const nmo_engine_midi_voice_t *midi = nmo_engine_midi_voices(engine, &midi_count);
+    for (size_t i = 0; i < count + midi_count; i++) {
+        nmo_engine_voice_t sequence;
+        const nmo_engine_voice_t *source;
+        if (i < count) {
+            source = &voices[i];
+        } else {
+            const nmo_engine_midi_voice_t *m = &midi[i-count];
+            sequence = (nmo_engine_voice_t){.key = m->sound, .sound = m->sound, .file = m->file,
+                .start = m->start, .position = m->position, .paused = m->paused, .gain = 1, .pitch = 1};
+            source = &sequence;
+        }
         const audio_wave_t *wave = audio_wave(audio, engine, source->file);
         if (wave == NULL || wave->samples == NULL) {
             continue;

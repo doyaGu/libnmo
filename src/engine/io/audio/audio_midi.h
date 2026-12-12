@@ -32,6 +32,7 @@ typedef struct eng_midi_sound {
     char *file;
     eng_midi_state_t state;
     float position; /* ms played since it started */
+    float duration; /* ms, or zero when the host alone knows the timeline */
     uint32_t starts;
 } eng_midi_sound_t;
 
