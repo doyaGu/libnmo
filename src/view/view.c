@@ -37,6 +37,9 @@ struct nmo_view {
     bool midi_ready;
     int midi_port;
     PortMidiStream *midi_stream;
+    PmDeviceID *midi_devices;
+    uint8_t *midi_connections;
+    int midi_count;
 #endif
     nmo_engine_t *engine;
     SDL_Window *window;
@@ -124,18 +127,50 @@ static void view_to_frame(const nmo_view_t *view, float x, float y, float *out_x
 }
 
 #ifdef NMO_HAS_PORTMIDI
+static void view_midi_publish(nmo_view_t *view)
+{
+    if (nmo_engine_set_midi_input_connections(view->engine, view->midi_connections,
+            (size_t)view->midi_count) != NMO_OK) {
+        nmo_engine_set_midi_input_devices(view->engine, 0);
+    }
+}
+
 static void view_midi_open(nmo_view_t *view)
 {
     if (!midi_users && Pm_Initialize() != pmNoError) return;
     ++midi_users;
     view->midi_ready = true;
     view->midi_port = -1;
-    int count = 0;
-    for (int i = 0; i < Pm_CountDevices(); ++i) {
+    nmo_engine_set_midi_input_devices(view->engine, 0);
+    // PortMidi enumerates at initialization. Keep the original input indices
+    // until closing the view so a missing device cannot shift later ports.
+    int count = Pm_CountDevices();
+    if (count <= 0) return;
+    view->midi_devices = calloc((size_t)count, sizeof(*view->midi_devices));
+    view->midi_connections = calloc((size_t)count, sizeof(*view->midi_connections));
+    if (!view->midi_devices || !view->midi_connections) return;
+    for (int i = 0; i < count; ++i) {
         const PmDeviceInfo *device = Pm_GetDeviceInfo(i);
-        if (device && device->input) ++count;
+        if (device && device->input) {
+            view->midi_devices[view->midi_count] = i;
+            view->midi_connections[view->midi_count++] = 1;
+        }
     }
-    nmo_engine_set_midi_input_devices(view->engine, count);
+    view_midi_publish(view);
+}
+
+static void view_midi_close_stream(nmo_view_t *view)
+{
+    if (view->midi_stream) Pm_Close(view->midi_stream);
+    view->midi_stream = NULL;
+}
+
+static void view_midi_disconnect(nmo_view_t *view, int port)
+{
+    view_midi_close_stream(view);
+    view->midi_connections[port] = 0;
+    view->midi_port = -1;
+    view_midi_publish(view);
 }
 
 static void view_midi_poll(nmo_view_t *view)
@@ -143,22 +178,29 @@ static void view_midi_poll(nmo_view_t *view)
     if (!view->midi_ready) return;
     int port = nmo_engine_midi_input_port(view->engine);
     if (port != view->midi_port) {
-        if (view->midi_stream) Pm_Close(view->midi_stream);
-        view->midi_stream = NULL;
+        view_midi_close_stream(view);
         view->midi_port = port;
-        int index = 0;
-        for (int i = 0; port >= 0 && i < Pm_CountDevices(); ++i) {
-            const PmDeviceInfo *device = Pm_GetDeviceInfo(i);
-            if (device && device->input && index++ == port) {
-                if (Pm_OpenInput(&view->midi_stream, i, NULL, 1024, NULL, NULL) != pmNoError)
-                    view->midi_stream = NULL;
-                break;
-            }
+        if (port >= 0 && port < view->midi_count && view->midi_connections[port] &&
+            Pm_OpenInput(&view->midi_stream, view->midi_devices[port], NULL, 1024, NULL, NULL) != pmNoError) {
+            view->midi_stream = NULL;
+            view_midi_disconnect(view, port);
         }
     }
     if (!view->midi_stream) return;
     PmEvent events[128];
     int n = Pm_Read(view->midi_stream, events, 128);
+    if (n < 0) {
+        if (n == pmBufferOverflow) {
+            // The queue lost messages, possibly including Note Off.
+            view->midi_connections[port] = 0;
+            view_midi_publish(view);
+            view->midi_connections[port] = 1;
+            view_midi_publish(view);
+        } else {
+            view_midi_disconnect(view, port);
+        }
+        return;
+    }
     for (int i = 0; i < n; i++) {
         uint8_t status = (uint8_t)Pm_MessageStatus(events[i].message);
         if (status >= 0x80 && status < 0xf0)
@@ -599,7 +641,9 @@ void nmo_view_close(nmo_view_t *view)
     view_audio_close(view->audio);
 #ifdef NMO_HAS_PORTMIDI
     if (view->midi_ready) {
-        if (view->midi_stream) Pm_Close(view->midi_stream);
+        view_midi_close_stream(view);
+        free(view->midi_devices);
+        free(view->midi_connections);
         if (!--midi_users) Pm_Terminate();
         nmo_engine_set_midi_input_devices(view->engine, 0);
     }

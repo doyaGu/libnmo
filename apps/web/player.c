@@ -282,7 +282,8 @@ static nmo_status_t player_set_size(nmo_engine_t *engine, int32_t width, int32_t
 /* The document, its engine with the block packs and physics, and the window or memory it
    draws in */
 #ifdef __EMSCRIPTEN__
-static int midi_inputs;
+static uint8_t *midi_connections;
+static size_t midi_connection_count;
 #endif
 
 static nmo_status_t player_open(player_t *player)
@@ -380,7 +381,8 @@ static nmo_status_t player_open(player_t *player)
         nmo_run_parse_keys(args->keys, player->keys);
     }
 #ifdef __EMSCRIPTEN__
-    nmo_engine_set_midi_input_devices(player->engine, midi_inputs);
+    status = nmo_engine_set_midi_input_connections(player->engine, midi_connections, midi_connection_count);
+    if (status != NMO_OK) return status;
 #endif
     status = nmo_engine_start(player->engine, NMO_ENGINE_START_SCENE_DEFAULT);
     if (status != NMO_OK) {
@@ -709,10 +711,29 @@ PLAYER_EXPORT void player_resume(void)
     emscripten_resume_main_loop();
 }
 
-PLAYER_EXPORT void player_midi_inputs(int count)
+PLAYER_EXPORT int player_midi_connections(const uint8_t *connected, size_t count)
 {
-    midi_inputs = count;
-    if (g_player.engine) nmo_engine_set_midi_input_devices(g_player.engine, count);
+    if (count > INT32_MAX || (count != 0 && !connected)) return NMO_ERR_INVALID_ARGUMENT;
+    if (count == 0) {
+        free(midi_connections);
+        midi_connections = NULL;
+    } else if (count != midi_connection_count) {
+        uint8_t *updated = realloc(midi_connections, count);
+        if (!updated) {
+            free(midi_connections);
+            midi_connections = NULL;
+            midi_connection_count = 0;
+            if (g_player.engine) nmo_engine_set_midi_input_devices(g_player.engine, 0);
+            return NMO_ERR_NOMEM;
+        }
+        midi_connections = updated;
+    }
+    midi_connection_count = count;
+    if (count != 0) memcpy(midi_connections, connected, count);
+    if (!g_player.engine) return NMO_OK;
+    nmo_status_t status = nmo_engine_set_midi_input_connections(g_player.engine, midi_connections, count);
+    if (status != NMO_OK) nmo_engine_set_midi_input_devices(g_player.engine, 0);
+    return status;
 }
 
 PLAYER_EXPORT void player_midi_input(int port, uint32_t message, uint32_t time)

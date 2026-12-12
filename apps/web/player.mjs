@@ -18,6 +18,7 @@ import {
 } from './games.mjs';
 import { Gamepads, KeyRemapper, buildTouchControls } from './input.mjs';
 import { openLibrary } from './library.mjs';
+import { MidiInputs } from './midi.mjs';
 import { PROFILES, loadProfiles, profileById } from './profiles.mjs';
 import { createSavesDialog } from './saves.mjs';
 import {
@@ -64,6 +65,7 @@ function bindApi(module) {
     const paramBytes = wrap('param_bytes', NUMBER);
     const paramType = wrap('param_type', STRING);
     const setJoystick = wrap('set_joystick', null, Array(10).fill(NUMBER));
+    const midiConnections = wrap('midi_connections', NUMBER, ['array', NUMBER]);
     const modeCount = wrap('screen_mode_count', NUMBER);
     const modeWidth = wrap('screen_mode_width', NUMBER, [NUMBER]);
     const modeHeight = wrap('screen_mode_height', NUMBER, [NUMBER]);
@@ -78,7 +80,7 @@ function bindApi(module) {
         pause: wrap('pause', null),
         resume: wrap('resume', null),
         setMute: wrap('set_mute', null, [NUMBER]),
-        midiInputs: wrap('midi_inputs', null, [NUMBER]),
+        midiConnections: (connected) => midiConnections(connected, connected.length),
         midiInput: wrap('midi_input', null, [NUMBER, NUMBER, NUMBER]),
         setVolume: wrap('set_volume', null, [NUMBER]),
         setFrameLimit: wrap('set_frame_limit', null, [NUMBER]),
@@ -238,34 +240,23 @@ function startPage() {
         () => api,
         () => paused
     );
-    let midi = null;
-    let inputs = [];
-    function refreshMidi() {
-        for (const port of inputs) port.onmidimessage = null;
-        inputs = midi ? Array.from(midi.inputs.values()) : [];
-        api?.midiInputs(inputs.length);
-        inputs.forEach((port, index) => {
-            port.onmidimessage = ({ data, timeStamp }) => {
-                if (api?.running() && data.length && data[0] >= 128 && data[0] < 240) {
-                    api.midiInput(index, data[0] | (data[1] << 8) | (data[2] << 16), timeStamp >>> 0);
-                }
-            };
-        });
-    }
+    const midi = new MidiInputs(
+        (connected) => {
+            if (api?.midiConnections(connected)) devtools.print('Could not update MIDI input ports', 'error');
+        },
+        (port, message, time) => api?.midiInput(port, message, time)
+    );
+    let midiRequest = 0;
 
     async function configureMidi() {
-        if (midi) midi.onstatechange = null;
-        midi = null;
-        refreshMidi();
+        const request = ++midiRequest;
+        midi.setAccess(null);
         if (!settings.midi || !navigator.requestMIDIAccess) return;
         try {
             const access = await navigator.requestMIDIAccess();
-            if (!settings.midi) return;
-            midi = access;
-            midi.onstatechange = refreshMidi;
-            refreshMidi();
+            if (settings.midi && request === midiRequest) midi.setAccess(access);
         } catch (error) {
-            devtools.print('MIDI input unavailable: ' + error.message, 'error');
+            if (request === midiRequest) devtools.print('MIDI input unavailable: ' + error.message, 'error');
         }
     }
 
@@ -763,7 +754,7 @@ function startPage() {
         const profile = profileById(current.profile);
         api.stop();
         devtools.reset();
-        refreshMidi();
+        midi.refresh();
         document.body.classList.add('playing');
         const canvas = freshCanvas();
         if (api.start(runArgs(current)) !== 0) {
@@ -1012,7 +1003,7 @@ function startPage() {
         screenSizes: () => api.screenSizes(),
         async onSave(game, restart) {
             saveSettings(settings);
-            if (settings.midi !== Boolean(midi)) await configureMidi();
+            if (settings.midi !== Boolean(midi.access)) await configureMidi();
             gamepads.enabled = settings.gamepad;
             api?.setFrameLimit(settings.frameLimit ? 1 : 0);
             drawOverlay();

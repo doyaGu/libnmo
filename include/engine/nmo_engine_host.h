@@ -274,11 +274,19 @@ NMO_API void nmo_engine_set_picker(nmo_engine_t *engine, nmo_engine_pick_fn pick
 NMO_API bool nmo_engine_pick(nmo_engine_t *engine, int32_t x, int32_t y, nmo_engine_pick_t *out);
 
 /**
- * The MIDI input devices the host has (midiInGetNumDevs); none until it
- * says. The Midi Manager opens its port at the start when a MIDI block is
- * loaded, if the port is one of them.
+ * Set the contiguous range of connected MIDI input ports, starting at 0.
+ * Call on the engine thread outside frame callbacks.
  */
 NMO_API void nmo_engine_set_midi_input_devices(nmo_engine_t *engine, int32_t count);
+/**
+ * Replace the input topology. Each byte says whether its logical port is
+ * connected. Preserve port indices across disconnects and report any gap
+ * before reusing a slot. The engine copies the array. Removing the selected
+ * port clears its held notes and queued messages. Reconnecting it resumes
+ * input while playing. Call on the engine thread outside frame callbacks.
+ */
+NMO_API nmo_status_t nmo_engine_set_midi_input_connections(nmo_engine_t *engine,
+    const uint8_t *connected, size_t count);
 /** The MIDI input port open now; -1 for none. */
 NMO_API int32_t nmo_engine_midi_input_port(const nmo_engine_t *engine);
 /**

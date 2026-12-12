@@ -2713,6 +2713,7 @@ REGISTER_TEST(engine_media, voices_follow_the_sound_settings_and_instances);
     REGISTER_TEST(engine_media, playing_sounds_get_a_velocity_from_their_moves);
     REGISTER_TEST(engine_media, get_sound_spectrum_finds_the_tone_band);
     REGISTER_TEST(engine_media, midi_blocks_read_the_input_port);
+    REGISTER_TEST(engine_media, midi_input_disconnection_discards_notes_and_messages);
     REGISTER_TEST(engine_media, midi_switch_uses_ordered_messages_before_the_requested_port_opens);
     REGISTER_TEST(engine_media, midi_player_follows_midisound_states);
     REGISTER_TEST(engine_media, midi_file_resolver_can_prepare_other_sounds);

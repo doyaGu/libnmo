@@ -50,6 +50,66 @@ TEST(engine_media, midi_blocks_read_the_input_port)
     fixture_end(&f);
 }
 
+TEST(engine_media, midi_input_disconnection_discards_notes_and_messages)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+    f.region_capacity = 1024u * 1024u;
+#endif
+    nmo_object_id_t read = fixture_block(&f, GUID_READ_MIDI, "Read");
+    nmo_object_id_t pressed = fixture_block(&f, GUID_NOP, "Pressed");
+    ASSERT_TRUE(read != 0 && pressed != 0);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, read, 0), 0);
+    fixture_link(&f, BLOCK_OUT(&f, read, 0), BLOCK_IN(&f, pressed, 0), 0);
+    fixture_input_int(&f, BLOCK_PIN(&f, read, 0), 2);
+    fixture_commit(&f, NULL);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(-1, nmo_engine_midi_input_port(f.engine));
+    nmo_engine_set_midi_input_devices(f.engine, 2);
+    ASSERT_EQ(0, nmo_engine_midi_input_port(f.engine));
+    nmo_engine_midi_request_input_port(f.engine, 1);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(1, nmo_engine_midi_input_port(f.engine));
+    ASSERT_EQ(NMO_OK, nmo_engine_set_midi_input_connections(f.engine, (uint8_t[]){1, 1, 0}, 3));
+    ASSERT_EQ(NMO_OK, nmo_engine_midi_input(f.engine, 0x00643c92u, 10));
+    ASSERT_EQ(NMO_OK, nmo_engine_set_midi_input_connections(f.engine, (uint8_t[]){0, 1, 0}, 3));
+    ASSERT_EQ(1, nmo_engine_midi_input_port(f.engine));
+    ASSERT_TRUE(nmo_engine_midi_note_active(f.engine, 60, 2));
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_region_image_t *connected = nmo_region_image_create(f.engine->runtime_region);
+    ASSERT_NOT_NULL(connected);
+#endif
+
+    nmo_engine_set_midi_input_devices(f.engine, 1);
+    ASSERT_EQ(-1, nmo_engine_midi_input_port(f.engine));
+    ASSERT_FALSE(nmo_engine_midi_note_active(f.engine, 60, 2));
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_engine_midi_input(f.engine, 0x00643c92u, 11));
+    ASSERT_EQ(NMO_OK, nmo_engine_set_midi_input_connections(f.engine, (uint8_t[]){1, 0, 1}, 3));
+    ASSERT_EQ(-1, nmo_engine_midi_input_port(f.engine));
+    ASSERT_EQ(NMO_OK, nmo_engine_set_midi_input_connections(f.engine, (uint8_t[]){0, 1, 1}, 3));
+    ASSERT_EQ(1, nmo_engine_midi_input_port(f.engine));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(0u, runs(&f, pressed));
+
+    ASSERT_EQ(NMO_OK, nmo_engine_midi_input(f.engine, 0x00643c92u, 12));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(1u, runs(&f, pressed));
+#ifdef NMO_HAS_CHECKPOINTS
+    ASSERT_EQ(NMO_OK, nmo_memory_region_restore(f.engine->runtime_region, connected));
+    ASSERT_EQ(1, nmo_engine_midi_input_port(f.engine));
+    ASSERT_TRUE(nmo_engine_midi_note_active(f.engine, 60, 2));
+    ASSERT_EQ(0u, runs(&f, pressed));
+    nmo_engine_midi_request_input_port(f.engine, 2);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(1u, runs(&f, pressed));
+    ASSERT_EQ(-1, nmo_engine_midi_input_port(f.engine)); /* Slot 2 was absent in the checkpoint. */
+    nmo_region_image_destroy(connected);
+#endif
+    fixture_end(&f);
+}
+
 typedef struct midi_port_observation {
     const nmo_engine_t *engine;
     nmo_object_id_t request;

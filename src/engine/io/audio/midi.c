@@ -20,8 +20,9 @@ typedef struct eng_midi {
     uint8_t notes[256]; /* a bit a note: 16 channels of 128 */
     nmo_array_t /* eng_midi_message_t */ incoming; /* listFromCallBack */
     nmo_array_t /* eng_midi_message_t */ current;  /* listForBehaviors: this frame's */
+    nmo_array_t /* uint8_t */ connections; /* hosts with sparse, stable port indices */
     int32_t desired_port, current_port, device_count, block_refs;
-    bool open;
+    bool open, input_playing;
     nmo_component_id_t sound_cid;
     nmo_array_t /* nmo_engine_midi_voice_t */ voices;
 } eng_midi_t;
@@ -64,6 +65,7 @@ static void free_midi(nmo_engine_t *engine, void *manager_state)
     if (midi == NULL) return;
     nmo_array_dispose(&midi->incoming);
     nmo_array_dispose(&midi->current);
+    nmo_array_dispose(&midi->connections);
     nmo_array_dispose(&midi->voices);
 }
 
@@ -105,10 +107,17 @@ static void midi_close(eng_midi_t *midi)
     memset(midi->notes, 0, sizeof(midi->notes));
 }
 
+static bool midi_connected(const eng_midi_t *midi, int32_t port)
+{
+    if (port < 0) return false;
+    return port < midi->device_count || ((size_t)port < midi->connections.count &&
+        NMO_ARRAY_DATA(uint8_t, &midi->connections)[port] != 0);
+}
+
 /* OpenMidiIn: false when a port is open already or there is no such device */
 static bool midi_open(eng_midi_t *midi, int32_t port)
 {
-    if (midi->open || port < 0 || port >= midi->device_count) {
+    if (midi->open || !midi_connected(midi, port)) {
         return false;
     }
     midi->open = true;
@@ -117,6 +126,12 @@ static bool midi_open(eng_midi_t *midi, int32_t port)
     midi->incoming.count = 0;
     midi->current.count = 0;
     return true;
+}
+
+static void midi_update_input(eng_midi_t *midi)
+{
+    if (midi->open && !midi_connected(midi, midi->current_port)) midi_close(midi);
+    if (!midi->open && midi->input_playing) midi_open(midi, midi->desired_port);
 }
 
 static void midi_set_note(eng_midi_t *midi, int32_t note, int32_t channel, bool state)
@@ -171,7 +186,27 @@ void nmo_engine_set_midi_input_devices(nmo_engine_t *engine, int32_t count)
     eng_midi_t *midi = midi_state(engine);
     if (midi != NULL) {
         midi->device_count = count > 0 ? count : 0;
+        midi->connections.count = 0;
+        midi_update_input(midi);
     }
+}
+
+nmo_status_t nmo_engine_set_midi_input_connections(nmo_engine_t *engine,
+    const uint8_t *connected, size_t count)
+{
+    if (engine == NULL || count > INT32_MAX || (count != 0 && connected == NULL))
+        return NMO_ERR_INVALID_ARGUMENT;
+    eng_midi_t *midi = midi_state(engine);
+    if (midi == NULL) return NMO_ERR_INVALID_STATE;
+    if (count != 0) {
+        if (!NMO_ARRAY_RESERVE(uint8_t, &midi->connections, count, engine->world_allocator))
+            return NMO_ERR_NOMEM;
+        memcpy(midi->connections.data, connected, count);
+    }
+    midi->connections.count = count;
+    midi->device_count = 0;
+    midi_update_input(midi);
+    return NMO_OK;
 }
 
 int32_t nmo_engine_midi_input_port(const nmo_engine_t *engine)
@@ -247,23 +282,25 @@ static void midi_post_process(nmo_engine_t *engine, void *manager_state)
     midi->current.count = 0;
     if (midi->open && midi->current_port != midi->desired_port) {
         midi_close(midi);
-        midi_open(midi, midi->desired_port);
     }
+    midi_update_input(midi);
 }
 
 void eng_midi_reset(nmo_engine_t *engine)
 {
     eng_midi_t *midi = midi_state(engine);
-    if (midi != NULL) midi_close(midi);
+    if (midi != NULL) {
+        midi->input_playing = false;
+        midi_close(midi);
+    }
 }
 
 void eng_midi_play(nmo_engine_t *engine)
 {
     eng_midi_t *midi = midi_state(engine);
-    if (midi != NULL && midi->block_refs > 0 && !midi_open(midi, midi->desired_port) &&
-        midi->desired_port != 0) {
-        midi_open(midi, 0);
-    }
+    if (midi == NULL) return;
+    midi->input_playing = midi->block_refs > 0;
+    midi_update_input(midi);
 }
 
 /* ---- Midi sounds ---- */
