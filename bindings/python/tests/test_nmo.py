@@ -16,6 +16,7 @@ import json
 import os
 import struct
 import subprocess
+from pathlib import Path
 import tempfile
 import unittest
 
@@ -151,6 +152,17 @@ class Reading(unittest.TestCase):
 
 
 class Writing(unittest.TestCase):
+    def test_object_id_does_not_wrap(self):
+        with nmo.open(SAMPLE) as doc:
+            for invalid in (2**32 + 4, 4 - 2**32, 0):
+                with self.assertRaises(KeyError):
+                    doc[invalid].set(priority=17)
+                with self.assertRaises(KeyError):
+                    nmo.Object(doc, invalid)
+            with self.assertRaises(AttributeError):
+                doc[4].id = 2**32 + 4
+            self.assertEqual(0, doc[4].fields["priority"])
+
     def test_fields_written_are_saved(self):
         with tempfile.TemporaryDirectory() as scratch:
             out = os.path.join(scratch, "box.cmo")
@@ -211,6 +223,78 @@ class Corpus(unittest.TestCase):
             self.assertGreater(stats["nodes"], 0)
             self.assertGreater(stats["images_embedded"], 0)
             self.assertEqual(os.path.getsize(out), read_glb_header(out)[2])
+
+
+class Authoring(unittest.TestCase):
+    def project(self):
+        leaf = {"id": "nop", "guid": "302561c4-0d282980"}
+        nested = {"inputs": ["go"], "blocks": [leaf],
+                  "links": [{"from": ["$", 0], "to": ["nop", 0]}]}
+        graph = {"blocks": [{"id": "inner", "graph": nested}],
+                 "links": [{"from": ["$", 0], "to": ["inner", 0]}]}
+        obj = {"name": "Box", "class": "CK3dObject", "scripts": [{"name": "Script", "graph": graph}]}
+        return {"version": 1, "document": {"name": "Demo"},
+                "scenes": [{"name": "Level", "objects": [obj]}]}
+
+    def test_graph_transaction_compare_and_runtime(self):
+        with tempfile.TemporaryDirectory() as temp, nmo.Context() as ctx:
+            path = Path(temp) / "graph.cmo"
+            with ctx.generate(self.project(), path) as doc, ctx.open(path) as original:
+                node = doc.objects(name="nop")[0].id
+                with self.assertRaisesRegex(RuntimeError, "cancel"):
+                    with doc.edit() as edit:
+                        edit.rename(node, "discard")
+                        with self.assertRaises(RuntimeError):
+                            doc.close()
+                        raise RuntimeError("cancel")
+                self.assertTrue(doc.compare(original)["identical"])
+                with doc.edit() as edit:
+                    edit.rename(node, "saved")
+                changes = doc.compare(original)
+                self.assertFalse(changes["identical"])
+                self.assertEqual(changes["differences"][0]["id"], node)
+                if hasattr(_native.lib, "nmo_engine_create"):
+                    saved = path.with_name("runtime.cmo")
+                    with doc.engine(start="all") as engine:
+                        self.assertEqual(0, engine.frame)
+                        self.assertEqual(1, engine.step(10))
+                        engine.save(saved)
+                    with ctx.open(saved) as runtime:
+                        self.assertEqual(1, len(runtime.objects(name="saved")))
+
+    def test_manifest_rejects_bad_graph_and_unbound_message(self):
+        with tempfile.TemporaryDirectory() as temp, nmo.Context() as ctx:
+            path = Path(temp) / "graph.cmo"
+            for invalid in ({"message": "ignored"}, {"message": 1},
+                            {"graph": {"blocks": [{"id": "no-guid"}]}},
+                            {"graph": {"blocks": [], "links": [{"from": ["$", 0], "to": ["bad", 0]}]}}):
+                plan = self.project()
+                plan["scenes"][0]["objects"][0]["scripts"][0] = {"name": "Test", **invalid}
+                with self.assertRaises(nmo.NmoError):
+                    ctx.generate(plan, path)
+                self.assertFalse(path.exists())
+
+    def test_static_glb_round_trip(self):
+        def read_json(path):
+            data = path.read_bytes()
+            return json.loads(data[20:20 + struct.unpack_from("<I", data, 12)[0]])
+
+        with tempfile.TemporaryDirectory() as temp, nmo.Context() as ctx:
+            first, second = Path(temp) / "a.glb", Path(temp) / "b.glb"
+            with ctx.open(SAMPLE) as doc:
+                before = doc.export_gltf(first)
+            with ctx.import_gltf(first, Path(temp) / "copy.cmo") as doc:
+                after = doc.export_gltf(second)
+            self.assertEqual(before["triangles"], after["triangles"])
+            self.assertEqual(1, after["images_embedded"])
+            a, b = read_json(first), read_json(second)
+            self.assertEqual(a["cameras"], b["cameras"])
+            self.assertEqual(a["nodes"], b["nodes"])
+            self.assertGreater(b["cameras"][0]["perspective"]["yfov"], 0)
+            invalid = Path(temp) / "invalid.gltf"
+            invalid.write_text(json.dumps({"asset": {"version": "2.0"}, "skins": [{}]}))
+            with self.assertRaisesRegex(ValueError, "static scene"):
+                ctx.import_gltf(invalid, Path(temp) / "bad.cmo")
 
 
 if __name__ == "__main__":

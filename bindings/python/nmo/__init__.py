@@ -17,6 +17,7 @@ writes them and are written back through `nmo object import`.
 import ctypes
 import json
 import os
+import operator
 from typing import Any, Dict, Iterator, List, NamedTuple, Optional, Union
 
 from ._native import (
@@ -104,6 +105,23 @@ class Context:
     def __del__(self):
         self.close()
 
+    def import_gltf(self, source, output):
+        """Build a Virtools file from a static glTF/GLB triangle scene and open it.
+
+        Imports hierarchy, transforms, normals, primary UVs, base color and
+        PNG/JPEG textures, perspective cameras and punctual light colors.
+        """
+        from ._gltf import import_gltf
+        return import_gltf(self, source, output)
+
+    def generate(self, manifest, output):
+        """Build a project from a dict or JSON text and open the resulting file."""
+        from ._advanced import generate
+        if not self._handle:
+            raise ValueError("context is closed")
+        generate(self, manifest, output)
+        return self.open(output)
+
     def open(self, path: Union[str, os.PathLike], *, profile: str = "full") -> "Document":
         return Document._load(self, path, profile)
 
@@ -140,6 +158,14 @@ class FileInfo(NamedTuple):
     crc_ok: Optional[bool]  # None when the data section was not read
 
 
+def _object_id(value: int) -> int:
+    """Reject IDs that ctypes would silently truncate to an unrelated object."""
+    number = operator.index(value)
+    if not 0 < number <= 0xFFFFFFFF:
+        raise KeyError(value)
+    return number
+
+
 class Document:
     """A loaded file. Close it, or use it as a context manager."""
 
@@ -151,6 +177,7 @@ class Document:
         if profile not in PROFILES:
             raise ValueError(f"profile must be one of {sorted(PROFILES)}")
         self = object.__new__(cls)
+        self._borrowed = False
         self.context = context
         self.path = os.fspath(path)
         self._handle = None
@@ -164,6 +191,8 @@ class Document:
         return self
 
     def close(self) -> None:
+        if getattr(self, "_borrowed", False):
+            raise RuntimeError("document is in use")
         if getattr(self, "_handle", None):
             lib.nmo_document_release(self._handle)
             self._handle = None
@@ -205,6 +234,7 @@ class Document:
 
     def __getitem__(self, object_id: int) -> "Object":
         """The object with this id; KeyError when there is none."""
+        object_id = _object_id(object_id)
         if not lib.nmo_document_object_class(self._live(), object_id):
             raise KeyError(object_id)
         return Object(self, object_id)
@@ -231,17 +261,38 @@ class Document:
             result.append(obj)
         return result
 
+    def _writable(self):
+        handle = self._live()
+        if self._borrowed:
+            raise RuntimeError("document is in use")
+        return handle
+
+    def compare(self, other, *, ignore_order=False):
+        """Compare live document state using the strict C comparison."""
+        from ._advanced import compare
+        return compare(self, other, ignore_order)
+
+    def edit(self, label="Python edit"):
+        """Open a transactional script editor. Exceptions roll back all edits."""
+        from ._advanced import ScriptEdit
+        return ScriptEdit(self, label)
+
+    def engine(self, *, start="scene"):
+        """Run an engine in a with block. Start modes are scene, all and none."""
+        from ._advanced import Engine
+        return Engine(self, start)
+
     def import_json(self, data: Union[str, Dict[str, Any]]) -> int:
         """Write fields given as `nmo object import` reads them; returns how many were written."""
         text = (data if isinstance(data, str) else json.dumps(data)).encode("utf-8")
         written = ctypes.c_size_t()
-        _check(lib.nmo_document_import_json(self._live(), text, len(text), ctypes.byref(written)),
+        _check(lib.nmo_document_import_json(self._writable(), text, len(text), ctypes.byref(written)),
                "Cannot write the fields")
         return written.value
 
     def save(self, path: Union[str, os.PathLike]) -> None:
         """Save the document as a file (version 8). The file is replaced only once it is complete."""
-        _check(lib.nmo_document_save_file(self._live(), os.fsencode(os.fspath(path)), None),
+        _check(lib.nmo_document_save_file(self._writable(), os.fsencode(os.fspath(path)), None),
                f"Cannot save {os.fspath(path)}")
 
     def export_gltf(self, path: Union[str, os.PathLike], *, embed_textures: bool = True,
@@ -265,11 +316,15 @@ class Document:
 class Object:
     """An object of a document, by id."""
 
-    __slots__ = ("document", "id")
+    __slots__ = ("document", "_id")
 
     def __init__(self, document: Document, object_id: int):
         self.document = document
-        self.id = object_id
+        self._id = _object_id(object_id)
+
+    @property
+    def id(self) -> int:
+        return self._id
 
     def __repr__(self) -> str:
         return f"<nmo.Object {self.id} {self.class_name} {self.name!r}>"
@@ -358,5 +413,5 @@ class Object:
     def load_state(self) -> None:
         """Read the object's state, for a document opened with profile="objects"."""
         self._check_exists()
-        _check(lib.nmo_document_load_object_state(self.document._handle, self.id),
+        _check(lib.nmo_document_load_object_state(self.document._writable(), self.id),
                f"Cannot read the state of object {self.id}")
