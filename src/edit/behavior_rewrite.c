@@ -332,9 +332,7 @@ bool rewrite_fold_report_is_single_anchor_only(
     return report &&
            report->selected_node_count == 1 &&
            report->nodes_to_delete_count == 0 &&
-           report->control_links_to_delete_count == 0 &&
-           report->boundary.parameter_in_count == 0 &&
-           report->boundary.parameter_out_count == 0;
+           report->control_links_to_delete_count == 0;
 }
 
 bool rewrite_fold_report_is_closed_graph_anchor(
@@ -405,20 +403,6 @@ static bool rewrite_fold_report_supports_closed_graph_write(
         (state->sub_behaviors.count == 0 &&
          !rewrite_behavior_state_is_leaf_bb(state))) {
         return false;
-    }
-    for (size_t i = 0; i < report->boundary.parameter_in_count; ++i) {
-        uint32_t new_index = rewrite_fold_mapped_new_index(
-            report->parameter_maps, report->parameter_map_count, (uint32_t)i);
-        if ((size_t)new_index >= state->in_parameters.count) {
-            return false;
-        }
-    }
-    for (size_t i = 0; i < report->boundary.parameter_out_count; ++i) {
-        uint32_t new_index = rewrite_fold_mapped_new_index(
-            report->parameter_maps, report->parameter_map_count, (uint32_t)i);
-        if ((size_t)new_index >= state->out_parameters.count) {
-            return false;
-        }
     }
     if (!rewrite_fold_boundary_targets_are_writable(ctx, repo, report)) {
         return false;
@@ -558,61 +542,39 @@ nmo_status_t rewrite_fold_anchor_parameter_at(
         ctx, repo, anchor_id, true, input, index, out_parameter_id);
 }
 
+/* Parameter maps number the inputs first, then the outputs. Output port
+ * indices, in contrast, start again at zero. */
+uint32_t rewrite_fold_port_index(const nmo_behavior_fold_report_t *report,
+                                 bool parameter, bool input, size_t edge)
+{
+    if (!parameter) return rewrite_fold_mapped_new_index(
+        input ? report->input_maps : report->output_maps,
+        input ? report->input_map_count : report->output_map_count, (uint32_t)edge);
+    uint32_t old = (uint32_t)(edge + (input ? 0 : report->boundary.parameter_in_count));
+    for (size_t i = 0; i < report->parameter_map_count; ++i)
+        if (report->parameter_maps[i].old_index == old) return report->parameter_maps[i].new_index;
+    return (uint32_t)edge;
+}
+
 static bool rewrite_fold_boundary_targets_are_writable(
-    nmo_context_t *ctx,
-    nmo_object_repository_t *repo,
-    const nmo_behavior_fold_report_t *report) {
-    if (!ctx || !repo || !report || !report->preserve_boundary) {
-        return true;
-    }
-
-    for (size_t i = 0; i < report->boundary.control_in_count; ++i) {
-        uint32_t new_index = rewrite_fold_mapped_new_index(
-            report->input_maps, report->input_map_count, (uint32_t)i);
-        nmo_object_id_t io_id = 0;
-        if (rewrite_fold_anchor_io_at(
-                ctx, repo, report->anchor_id, true, new_index, &io_id) !=
-            NMO_OK) {
-            return false;
+    nmo_context_t *ctx, nmo_object_repository_t *repo, const nmo_behavior_fold_report_t *report)
+{
+    if (!ctx || !repo || !report || !report->preserve_boundary) return true;
+    const nmo_behavior_boundary_t *boundary = &report->boundary;
+    const size_t counts[] = {boundary->control_in_count, boundary->control_out_count,
+                              boundary->parameter_in_count, boundary->parameter_out_count};
+    for (unsigned group = 0; group < 4; ++group) {
+        const bool input = !(group & 1), param = group >= 2;
+        for (size_t i = 0; i < counts[group]; ++i) {
+            uint32_t target = rewrite_fold_port_index(report, param, input, i);
+            nmo_object_id_t id = 0;
+            if (rewrite_fold_anchor_ref_at(ctx, repo, report->anchor_id, param, input, target, &id) == NMO_OK)
+                continue;
+            if (!report->expand_ports || target >= counts[group]) return false;
+            if (param && nmo_guid_is_null((input ? boundary->parameter_in : boundary->parameter_out)[i].type_guid))
+                return false;
         }
     }
-
-    for (size_t i = 0; i < report->boundary.control_out_count; ++i) {
-        uint32_t new_index = rewrite_fold_mapped_new_index(
-            report->output_maps, report->output_map_count, (uint32_t)i);
-        nmo_object_id_t io_id = 0;
-        if (rewrite_fold_anchor_io_at(
-                ctx, repo, report->anchor_id, false, new_index, &io_id) !=
-            NMO_OK) {
-            return false;
-        }
-    }
-
-    for (size_t i = 0; i < report->boundary.parameter_in_count; ++i) {
-        uint32_t new_index = rewrite_fold_mapped_new_index(
-            report->parameter_maps, report->parameter_map_count,
-            (uint32_t)i);
-        nmo_object_id_t parameter_id = 0;
-        if (rewrite_fold_anchor_parameter_at(
-                ctx, repo, report->anchor_id, true, new_index,
-                &parameter_id) != NMO_OK) {
-            return false;
-        }
-    }
-
-    for (size_t i = 0; i < report->boundary.parameter_out_count; ++i) {
-        uint32_t old_index = (uint32_t)report->boundary.parameter_in_count +
-                             (uint32_t)i;
-        uint32_t new_index = rewrite_fold_mapped_new_index(
-            report->parameter_maps, report->parameter_map_count, old_index);
-        nmo_object_id_t parameter_id = 0;
-        if (rewrite_fold_anchor_parameter_at(
-                ctx, repo, report->anchor_id, false, new_index,
-                &parameter_id) != NMO_OK) {
-            return false;
-        }
-    }
-
     return true;
 }
 
@@ -701,6 +663,7 @@ nmo_status_t rewrite_fold_analyze_document(
     report->preserve_links = desc->preserve_boundary || desc->preserve_links;
     report->preserve_params = desc->preserve_boundary || desc->preserve_params;
     report->interface_mode = desc->interface_mode;
+    report->expand_ports = desc->expand_ports;
 
     if (rewrite_id_in_set(desc->node_ids, desc->node_count,
                           desc->parent_id)) {
@@ -757,7 +720,7 @@ nmo_status_t rewrite_fold_analyze_document(
 
     rc = rewrite_fold_add_write_blocker(
         report, "analysis_only",
-        "Behavior fold write mode is not implemented yet");
+        "Fold requires a closed selection and mapped ports on the anchor. Use expand_ports for missing ports");
     if (rc != NMO_OK) {
         rewrite_fold_report_reject(report, "out_of_memory",
                                    "Failed to record fold write blocker");

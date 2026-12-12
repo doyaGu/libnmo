@@ -321,60 +321,7 @@ int nmo_cmd_behavior_graph_boundary_in_session(nmo_cmd_ctx_t *ctx,
         "behavior graph-boundary [--depth N] [--id <id> | --name <name> | <id>]");
 }
 
-typedef struct fold_candidates_args {
-    nmo_object_id_t parent_id;
-    uint32_t depth;
-} fold_candidates_args_t;
-
-/*
- * One fold candidate group. Router and component groups own their roots and
- * boundary (owned_* set); the parent and direct-child groups borrow them.
- */
-typedef struct fold_candidate_group {
-    const char *kind;
-    nmo_document_t *document;
-    nmo_object_id_t root_id;
-    const nmo_behavior_state_t *root_state;
-    const nmo_object_id_t *roots;
-    size_t root_count;
-    const nmo_behavior_boundary_t *boundary;
-    nmo_object_id_t *owned_roots;
-    nmo_behavior_boundary_t *owned_boundary;
-} fold_candidate_group_t;
-
-typedef struct fold_candidate_group_list {
-    fold_candidate_group_t *items;
-    size_t count;
-    size_t capacity;
-} fold_candidate_group_list_t;
-
-typedef struct fold_candidate_child {
-    nmo_object_id_t root_id;
-    const nmo_behavior_state_t *root_state;
-    nmo_behavior_boundary_t boundary;
-} fold_candidate_child_t;
-
-typedef struct fold_args {
-    nmo_object_id_t parent_id;
-    nmo_object_id_t nodes[256];
-    size_t node_count;
-    nmo_object_id_t anchor_id;
-    nmo_guid_t block_guid;
-    const char *name;
-    uint32_t block_version;
-    bool preserve_boundary;
-    bool preserve_links;
-    bool preserve_params;
-    nmo_behavior_fold_map_t input_maps[16];
-    size_t input_map_count;
-    nmo_behavior_fold_map_t output_maps[16];
-    size_t output_map_count;
-    nmo_behavior_fold_map_t parameter_maps[16];
-    size_t parameter_map_count;
-    nmo_behavior_fold_interface_mode_t interface_mode;
-    bool dry_run;
-    const char *output_path;
-} fold_args_t;
+#include "nmo_fold_args.h"
 
 static const char *fold_behavior_type(const nmo_behavior_state_t *state) {
     if (!state) {
@@ -1457,6 +1404,8 @@ static bool parse_fold_args(int argc,
         {"--parent",          "-p", NMO_OPT_UINT,   "Parent behavior ID"},
         {"--nodes",           NULL, NMO_OPT_STRING, "Comma-separated node IDs"},
         {"--anchor",          NULL, NMO_OPT_UINT,   "Anchor behavior ID"},
+        {"--expand-ports",    NULL, NMO_OPT_FLAG,   "Create missing mapped anchor ports"},
+        {"--include-children", NULL, NMO_OPT_FLAG,  "Include selected graphs' descendants"},
         {"--bb-guid",         NULL, NMO_OPT_STRING, "Target BB GUID"},
         {"--name",            NULL, NMO_OPT_STRING, "Target BB name"},
         {"--version",         NULL, NMO_OPT_UINT,   "Target BB version"},
@@ -1474,7 +1423,7 @@ static bool parse_fold_args(int argc,
     enum {
         OPT_PARENT,
         OPT_NODES,
-        OPT_ANCHOR,
+        OPT_ANCHOR, OPT_EXPAND_PORTS, OPT_INCLUDE_CHILDREN,
         OPT_GUID,
         OPT_NAME,
         OPT_VERSION,
@@ -1505,6 +1454,8 @@ static bool parse_fold_args(int argc,
     fold_args_t args = {0};
     args.parent_id = vals[OPT_PARENT].val.u;
     args.anchor_id = nmo_opt_uint_or(&vals[OPT_ANCHOR], 0);
+    args.expand_ports = nmo_opt_flag(&vals[OPT_EXPAND_PORTS]);
+    args.include_children = nmo_opt_flag(&vals[OPT_INCLUDE_CHILDREN]);
     args.block_guid = nmo_guid_parse(vals[OPT_GUID].val.str);
     args.name = vals[OPT_NAME].val.str;
     args.block_version = nmo_opt_uint_or(&vals[OPT_VERSION], 65536u);
@@ -1815,7 +1766,28 @@ int nmo_cmd_behavior_fold(int argc,
         goto cleanup;
     }
 
+    if (args.include_children) {
+        for (size_t i = 0; i < args.node_count; ++i) {
+            const nmo_behavior_state_t *state = fold_find_behavior_state(repo, args.nodes[i]);
+            if (!state) {
+                fprintf(stderr, "Error: Behavior %u not found\n", args.nodes[i]);
+                rc = NMO_CLI_EXIT_ARG_ERROR;
+                goto cleanup;
+            }
+            for (size_t j = 0; j < state->sub_behaviors.count; ++j) {
+                nmo_object_id_t child = nmo_behavior_ref_array_get_id(&state->sub_behaviors, j);
+                if (!child || fold_id_in_list(args.nodes, args.node_count, child)) continue;
+                if (args.node_count == sizeof(args.nodes) / sizeof(args.nodes[0])) {
+                    fprintf(stderr, "Error: Expanded selection exceeds 256 nodes\n");
+                    rc = NMO_CLI_EXIT_ARG_ERROR;
+                    goto cleanup;
+                }
+                args.nodes[args.node_count++] = child;
+            }
+        }
+    }
     nmo_behavior_fold_desc_t desc = {
+        .expand_ports = args.expand_ports,
         .parent_id = args.parent_id,
         .node_ids = args.nodes,
         .node_count = args.node_count,

@@ -626,17 +626,25 @@ static void behavior_fold_candidates_usage(FILE *out) {
 
 static void behavior_fold_usage(FILE *out) {
     fprintf(out, "Usage: nmo behavior fold --parent <id> --nodes <ids> --bb-guid <guid> --name <name> [options] <file> -o <output>\n\n");
-    fprintf(out, "Analyze a graph/script subgraph fold into a high-level building block.\n\n");
+    fprintf(out, "Fold a selection into a building block, or preview its boundary and write eligibility.\n\n");
     fprintf(out, "Options:\n");
     fprintf(out, "  -p, --parent <id>       Parent behavior ID\n");
     fprintf(out, "  --nodes <ids>           Comma-separated behavior node IDs\n");
+    fprintf(out, "  --anchor <id>           Selected behavior to replace\n");
+    fprintf(out, "  --preserve-boundary     Preserve all connections (required for writing)\n");
+    fprintf(out, "  --map-input <old:new>   Map a control input\n");
+    fprintf(out, "  --map-output <old:new>  Map a control output\n");
+    fprintf(out, "  --map-param <old:new>   Map parameters, numbering inputs before outputs\n");
+    fprintf(out, "  --interface <mode>      preserve, canonicalize or remove\n");
+    fprintf(out, "  --expand-ports          Append missing mapped ports to the anchor\n");
+    fprintf(out, "  --include-children      Include all descendants of selected graphs\n");
     fprintf(out, "  --bb-guid <guid>        Target building-block GUID\n");
     fprintf(out, "  --name <name>           Target behavior name\n");
     fprintf(out, "  --version <n>           Target building-block version (default: 65536)\n");
     fprintf(out, "  --preserve-links        Require control boundary preservation\n");
     fprintf(out, "  --preserve-params       Require parameter boundary preservation\n");
-    fprintf(out, "  -o, --output <path>     Future output file path\n");
-    fprintf(out, "  --dry-run               Report planned fold without saving (currently required)\n");
+    fprintf(out, "  -o, --output <path>     Output file (required unless --dry-run)\n");
+    fprintf(out, "  --dry-run               Report planned fold without saving\n");
 }
 
 static void behavior_dump_usage(FILE *out) {
@@ -1275,7 +1283,7 @@ static const nmo_cli_action_t behavior_actions[] = {
     ACTION("graph", "g", "Export behavior graph", nmo_cmd_behavior_graph, behavior_graph_usage, NMO_REPL_ACTION_READ_SESSION),
     ACTION("graph-boundary", NULL, "Export behavior graph boundary", nmo_cmd_behavior_graph_boundary, behavior_graph_boundary_usage, NMO_REPL_ACTION_READ_SESSION),
     ACTION("replace-bb", NULL, "Replace a leaf building block", nmo_cmd_behavior_replace_bb, behavior_replace_bb_usage, NMO_REPL_ACTION_MUTATE_FILE_ONLY),
-    ACTION("fold", NULL, "Analyze subgraph fold rewrite", nmo_cmd_behavior_fold, behavior_fold_usage, NMO_REPL_ACTION_MUTATE_FILE_ONLY),
+    ACTION("fold", NULL, "Preview or apply a subgraph fold", nmo_cmd_behavior_fold, behavior_fold_usage, NMO_REPL_ACTION_MUTATE_FILE_ONLY),
     ACTION("fold-candidates", NULL, "Report fold candidate boundaries", nmo_cmd_behavior_fold_candidates, behavior_fold_candidates_usage, NMO_REPL_ACTION_READ_SESSION),
     ACTION("dump", "d", "Dump compact behavior tree overview", nmo_cmd_behavior_dump, behavior_dump_usage, NMO_REPL_ACTION_READ_SESSION),
     ACTION("find", "f", "Search behaviors by name/GUID/type", nmo_cmd_behavior_find, behavior_find_usage, NMO_REPL_ACTION_READ_SESSION),

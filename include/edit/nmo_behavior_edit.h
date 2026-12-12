@@ -88,6 +88,7 @@ typedef struct nmo_behavior_fold_desc {
     bool preserve_boundary;
     bool preserve_links;
     bool preserve_params;
+    bool expand_ports; /**< Append missing ports for dense boundary maps. */
     const nmo_behavior_fold_map_t *input_maps;
     size_t input_map_count;
     const nmo_behavior_fold_map_t *output_maps;
@@ -115,6 +116,7 @@ typedef struct nmo_behavior_fold_report {
     bool preserve_boundary;
     bool preserve_links;
     bool preserve_params;
+    bool expand_ports;
     nmo_behavior_fold_map_t *input_maps;
     size_t input_map_count;
     nmo_behavior_fold_map_t *output_maps;

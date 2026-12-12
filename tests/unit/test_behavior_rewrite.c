@@ -775,7 +775,7 @@ TEST(beh_rewrite, fold_write_rejects_until_supported)
     nmo_document_internal_close_with_context(ctx, document);
 }
 
-TEST(beh_rewrite, fold_apply_rejects_until_supported)
+TEST(beh_rewrite, fold_only_expands_ports_when_requested)
 {
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
     nmo_context_t *ctx = NULL;
@@ -833,7 +833,17 @@ TEST(beh_rewrite, fold_apply_rejects_until_supported)
     ASSERT_STR_EQ("analysis_only", report.write_blockers[0].code);
     ASSERT_STR_EQ("analysis_only", report.diagnostic_code);
     ASSERT_NOT_NULL(report.diagnostic_message);
+    nmo_behavior_edit_fold_report_free(&report);
 
+    desc.expand_ports = true;
+    ASSERT_EQ(NMO_OK, test_behavior_fold_apply(document, &desc, &report));
+    ASSERT_TRUE(report.can_write);
+    ASSERT_EQ(0u, report.write_blocker_count);
+    const nmo_behavior_state_t *anchor = nmo_object_get_state(nmo_object_repository_find_by_id(
+        nmo_document_internal_repository(document), report.anchor_id));
+    ASSERT_NOT_NULL(anchor);
+    ASSERT_TRUE(anchor->inputs.count >= 2);
+    ASSERT_TRUE(anchor->outputs.count >= 2);
     nmo_behavior_edit_fold_report_free(&report);
     nmo_document_internal_close_with_context(ctx, document);
 }
@@ -1323,7 +1333,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(beh_rewrite, fold_analyze_blocks_write_for_missing_control_output_target);
     REGISTER_TEST(beh_rewrite, fold_analyze_reports_selected_boundary_plan);
     REGISTER_TEST(beh_rewrite, fold_write_rejects_until_supported);
-    REGISTER_TEST(beh_rewrite, fold_apply_rejects_until_supported);
+    REGISTER_TEST(beh_rewrite, fold_only_expands_ports_when_requested);
     REGISTER_TEST(beh_rewrite, fold_apply_requires_preserve_boundary);
     REGISTER_TEST(beh_rewrite, fold_analyze_uses_explicit_anchor);
     REGISTER_TEST(beh_rewrite, fold_analyze_preserve_boundary_enables_edges);

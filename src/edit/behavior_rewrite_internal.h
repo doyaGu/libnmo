@@ -39,6 +39,8 @@ bool rewrite_fold_selection_has_unselected_child(
     const nmo_behavior_fold_report_t *report,
     nmo_object_id_t *out_missing_id);
 
+uint32_t rewrite_fold_port_index(const nmo_behavior_fold_report_t *report,
+                                 bool parameter, bool input, size_t edge);
 uint32_t rewrite_fold_mapped_new_index(
     const nmo_behavior_fold_map_t *maps,
     size_t map_count,

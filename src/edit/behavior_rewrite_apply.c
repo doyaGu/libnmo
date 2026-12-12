@@ -7,6 +7,7 @@
 #include "script_edit_internal.h"
 
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -51,6 +52,47 @@ static nmo_status_t rewrite_fold_transform_anchor_in_tx(
             rewrite_fold_report_reject(report, "rename_failed",
                                        "Failed to rename fold anchor");
             return rc;
+        }
+    }
+    if (desc->interface_mode != NMO_BEHAVIOR_FOLD_INTERFACE_PRESERVE) {
+        return nmo_script_edit_apply_interface_policy(tx, report->anchor_id,
+            (nmo_script_edit_interface_mode_t)desc->interface_mode);
+    }
+    return NMO_OK;
+}
+
+static nmo_status_t rewrite_fold_expand_ports(nmo_script_edit_tx_t *tx, nmo_context_t *ctx,
+                                              const nmo_behavior_fold_report_t *report)
+{
+    nmo_object_repository_t *repo = nmo_document_internal_repository(nmo_script_edit_document(tx));
+    const nmo_behavior_boundary_t *boundary = &report->boundary;
+    const size_t counts[] = {boundary->control_in_count, boundary->control_out_count,
+                             boundary->parameter_in_count, boundary->parameter_out_count};
+    for (unsigned group = 0; group < 4; ++group) {
+        const bool input = !(group & 1), param = group >= 2;
+        for (size_t port = 0; port < counts[group]; ++port) {
+            nmo_object_id_t id;
+            nmo_status_t rc = param
+                ? rewrite_fold_anchor_parameter_at(ctx, repo, report->anchor_id, input, (uint32_t)port, &id)
+                : rewrite_fold_anchor_io_at(ctx, repo, report->anchor_id, input, (uint32_t)port, &id);
+            if (rc == NMO_OK) continue;
+            if (rc != NMO_ERR_NOT_FOUND) return rc;
+            size_t edge = 0;
+            while (edge < counts[group] && rewrite_fold_port_index(report, param, input, edge) != port)
+                ++edge;
+            if (edge == counts[group]) return NMO_ERR_INVALID_ARGUMENT;
+            char name[48];
+            snprintf(name, sizeof(name), "%s %zu", input ? "Input" : "Output", port + 1);
+            if (param) {
+                const nmo_behavior_boundary_parameter_edge_t *edges =
+                    input ? boundary->parameter_in : boundary->parameter_out;
+                NMO_RETURN_IF_ERROR(nmo_script_edit_add_parameter(tx, report->anchor_id,
+                    input ? NMO_SCRIPT_EDIT_PARAM_IN : NMO_SCRIPT_EDIT_PARAM_OUT,
+                    edges[edge].type_guid, name, &id));
+            } else {
+                NMO_RETURN_IF_ERROR(nmo_script_edit_add_io(tx, report->anchor_id,
+                    input ? NMO_SCRIPT_EDIT_IO_INPUT : NMO_SCRIPT_EDIT_IO_OUTPUT, name, &id));
+            }
         }
     }
     return NMO_OK;
@@ -200,8 +242,7 @@ static nmo_status_t rewrite_fold_rewire_parameter_boundary_in_tx(
     for (size_t i = 0; i < report->boundary.parameter_in_count; ++i) {
         const nmo_behavior_boundary_parameter_edge_t *edge =
             &report->boundary.parameter_in[i];
-        uint32_t new_index = rewrite_fold_mapped_new_index(
-            report->parameter_maps, report->parameter_map_count, (uint32_t)i);
+        uint32_t new_index = rewrite_fold_port_index(report, true, true, i);
         nmo_object_id_t new_parameter_id = 0;
         rc = rewrite_fold_anchor_parameter_at(
             ctx, repo, report->anchor_id, true, new_index,
@@ -238,8 +279,7 @@ static nmo_status_t rewrite_fold_rewire_parameter_boundary_in_tx(
     for (size_t i = 0; i < report->boundary.parameter_out_count; ++i) {
         const nmo_behavior_boundary_parameter_edge_t *edge =
             &report->boundary.parameter_out[i];
-        uint32_t new_index = rewrite_fold_mapped_new_index(
-            report->parameter_maps, report->parameter_map_count, (uint32_t)i);
+        uint32_t new_index = rewrite_fold_port_index(report, true, false, i);
         nmo_object_id_t new_parameter_id = 0;
         rc = rewrite_fold_anchor_parameter_at(
             ctx, repo, report->anchor_id, false, new_index,
@@ -449,6 +489,8 @@ static nmo_status_t rewrite_fold_apply_script_tx(
     }
     if (rewrite_fold_report_is_closed_graph_anchor(report) &&
         report->can_write) {
+        if (report->expand_ports)
+            NMO_RETURN_IF_ERROR(rewrite_fold_expand_ports(tx, ctx, report));
         rc = rewrite_fold_rewire_control_boundary_in_tx(tx, ctx, report);
         if (rc != NMO_OK) {
             return rc;

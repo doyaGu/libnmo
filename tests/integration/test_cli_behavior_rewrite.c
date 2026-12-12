@@ -1506,7 +1506,7 @@ TEST(cli, behavior_fold_write_rejects_with_analysis_blocker) {
     ASSERT_NOT_NULL(result.output);
     ASSERT_NE(NMO_CLI_EXIT_SUCCESS, result.exit_code);
     ASSERT_STR_CONTAINS(result.output, "analysis_only");
-    ASSERT_STR_CONTAINS(result.output, "write mode is not implemented");
+    ASSERT_STR_CONTAINS(result.output, "mapped ports on the anchor");
     ASSERT_FALSE(file_exists(output));
     free(result.output);
 }

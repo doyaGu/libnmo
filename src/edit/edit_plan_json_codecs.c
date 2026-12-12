@@ -574,6 +574,7 @@ static const edit_op_json_field_t FOLD_FIELDS[] = {
     OP_FIELD("preserve_boundary", OPT_BOOL, fold.desc.preserve_boundary),
     OP_FIELD("preserve_links", OPT_BOOL, fold.desc.preserve_links),
     OP_FIELD("preserve_params", OPT_BOOL, fold.desc.preserve_params),
+    OP_FIELD("expand_ports", OPT_BOOL, fold.desc.expand_ports),
     OP_ENUM("interface", OPT_ENUM, fold.desc.interface_mode,
             FOLD_INTERFACE_MODE_NAMES),
     OP_FOLD_MAPS("inputs", fold.desc.input_maps, fold.desc.input_map_count,
