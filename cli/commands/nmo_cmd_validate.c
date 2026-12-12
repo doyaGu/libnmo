@@ -83,66 +83,7 @@ typedef struct validate_all_data {
     size_t warning_count;
 } validate_all_data_t;
 
-/* One load diagnostic: a structure issue in JSON, a "Parse error" line in text. */
-static nmo_cli_record_t *validate_load_issue_record(const nmo_load_issue_t *issue)
-{
-    nmo_cli_record_t *item = nmo_cli_record_new();
-    if (!item) {
-        return NULL;
-    }
-    nmo_cli_record_str(item, "severity", NULL, "error");
-    nmo_cli_record_uint(item, "id", NULL, issue->object_id);
-    nmo_cli_record_uint(item, "file_id", NULL, issue->file_id);
-    nmo_cli_record_int(item, "class_id", NULL, (int64_t)issue->class_id);
-    nmo_cli_record_str(item, "schema", NULL, issue->schema_name);
-    nmo_cli_record_uint(item, "section", NULL, issue->section_id);
-    nmo_cli_record_uint(item, "dword_offset", NULL, issue->dword_offset);
-    nmo_cli_record_int(item, "status", NULL, issue->status);
-    nmo_cli_record_str(item, "message", NULL, issue->message);
-    nmo_cli_record_set_summary_fmt(
-        item,
-        "Parse error: object=%u file=%u class=%" PRIu32 " schema=%s section=0x%08X "
-        "dword=%zu status=%d: %s",
-        issue->object_id, issue->file_id, (uint32_t)issue->class_id,
-        issue->schema_name[0] ? issue->schema_name : "unknown",
-        issue->section_id, issue->dword_offset, issue->status,
-        issue->message[0] ? issue->message : nmo_error_string(issue->status));
-    return item;
-}
-
-/* A text-only line among the items of an array. */
-static bool validate_add_line(nmo_cli_record_array_t *array, const char *format, ...)
-{
-    nmo_cli_record_t *item = nmo_cli_record_new();
-    if (!item) {
-        return false;
-    }
-    nmo_cli_record_omit_json(item);
-    va_list args;
-    va_start(args, format);
-    char *text = nmo_tool_vstrdup_fmt(format, args);
-    va_end(args);
-    bool ok = text != NULL && nmo_cli_record_set_summary(item, text);
-    free(text);
-    if (!ok) {
-        nmo_cli_record_free(item);
-        return false;
-    }
-    return nmo_cli_record_array_add(array, item);
-}
-
-/* Write `rec` for `c` as the report of `input_file`; keeps `rc` unless the
- * report itself cannot be written. */
-static int validate_emit(const nmo_cmd_ctx_t *c, nmo_cli_record_t *rec,
-                         const char *command, const char *input_file,
-                         int key_width, int rc)
-{
-    nmo_cmd_ctx_t out = *c;
-    out.file_path = input_file;
-    int emit_rc = nmo_cmd_ctx_emit_record(&out, rec, command, key_width,
-                                          c->colorize);
-    return emit_rc != NMO_CLI_EXIT_SUCCESS ? emit_rc : rc;
-}
+#include "nmo_validate_records.h"
 
 /* The same file by the system's identity, or by name when either is not there */
 static bool paths_refer_same_file(const char *a, const char *b)
@@ -299,21 +240,8 @@ static int validate_structure_object(size_t index, nmo_object_t *obj,
  * per-object findings, and the summary to `rec`.
  */
 /* The header checksum differs from the one computed over the file; CK2 refuses such a file. */
-static nmo_cli_record_t *validate_checksum_issue_record(const nmo_file_info_t *info)
-{
-    nmo_cli_record_t *item = nmo_cli_record_new();
-    if (!item) {
-        return NULL;
-    }
-    nmo_cli_record_str(item, "severity", NULL, "error");
-    nmo_cli_record_str(item, "message", NULL, "file checksum mismatch");
-    nmo_cli_record_uint(item, "crc_stored", NULL, info->crc_stored);
-    nmo_cli_record_uint(item, "crc_computed", NULL, info->crc_computed);
-    nmo_cli_record_set_summary_fmt(
-        item, "File checksum mismatch: stored 0x%08" PRIX32 ", computed 0x%08" PRIX32,
-        info->crc_stored, info->crc_computed);
-    return item;
-}
+static int validate_dependencies(nmo_cmd_ctx_t *cmd, validate_all_data_t *data,
+                                 nmo_cli_record_t *rec);
 
 static int validate_all_run(nmo_cmd_ctx_t *cmd,
                             const nmo_cli_global_opts_t *global,
@@ -348,11 +276,13 @@ static int validate_all_run(nmo_cmd_ctx_t *cmd,
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
 
+    int deps = validate_dependencies(cmd, &validate_data, rec);
+    if (deps != NMO_CLI_EXIT_SUCCESS) return deps;
     int exit_code = NMO_CLI_EXIT_SUCCESS;
     if (validate_data.error_count > 0) {
         exit_code = global->strict_mode ? NMO_CLI_EXIT_STRICT_FAILURE : NMO_CLI_EXIT_SUCCESS;
     }
-    if (validate_data.warning_count > 0 && global->fail_on_warning) {
+    if (exit_code == NMO_CLI_EXIT_SUCCESS && validate_data.warning_count > 0 && global->fail_on_warning) {
         exit_code = NMO_CLI_EXIT_WARNING;
     }
 
@@ -1107,6 +1037,10 @@ static bool validate_edge_has_class_mismatch(
     const nmo_object_repository_t *repo,
     const nmo_ref_edge_t *edge)
 {
+    /* CKDataArray object cells can reference any CKObject. The edge kind
+     * describes the container here, not a required target class. */
+    if (edge->kind == NMO_REF_KIND_DATA_ARRAY && edge->field_path &&
+        strcmp(edge->field_path, "rows") == 0) return false;
     const nmo_object_t *target = nmo_object_repository_find_by_id(repo, edge->to);
     if (target == NULL) return false;
     const nmo_type_runtime_t *type_rt = nmo_context_get_type_runtime(command->ctx);
@@ -1208,6 +1142,42 @@ static nmo_cli_record_t *validate_mismatch_edge_record(const nmo_ref_edge_t *edg
     nmo_cli_record_set_summary_fmt(item, "  Source %u %s[%u] -> %u: class_mismatch",
                                    edge->from, field_name, edge->index, edge->to);
     return item;
+}
+
+static int validate_dependencies(nmo_cmd_ctx_t *cmd, validate_all_data_t *data,
+                                 nmo_cli_record_t *rec)
+{
+    nmo_object_repository_t *repo = nmo_tool_owner_repository(cmd->document);
+    nmo_ref_graph_t *graph = nmo_tool_owner_ref_graph(cmd->document);
+    nmo_ref_edge_t *edges = NULL;
+    size_t count = 0, broken = 0;
+    if (!graph || nmo_ref_graph_get_edges(graph, &edges, &count) != NMO_OK)
+        return NMO_CLI_EXIT_INTERNAL_ERROR;
+    nmo_status_t rc = nmo_ref_graph_validate(graph, NULL, &broken);
+    if (rc != NMO_OK && rc != NMO_ERR_VALIDATION_FAILED)
+        return NMO_CLI_EXIT_INTERNAL_ERROR;
+    broken += validate_foreach_typed_ref_issue(cmd, repo, NULL, NULL);
+    broken += validate_count_edge_class_mismatches(cmd, repo, edges, count);
+    nmo_cli_record_uint(rec, "broken_count", NULL, broken);
+    if (broken) {
+        data->error_count += broken;
+        validate_add_line(data->lines, "Error: %zu invalid references (see validate references)",
+                          broken);
+    }
+    const nmo_plugin_diagnostics_t *diag = nmo_document_get_plugin_diagnostics(cmd->document);
+    if (diag) {
+        /* Availability depends on the host. A missing plugin is fatal only
+         * when strict validation was requested. */
+        if (data->global && data->global->strict_mode)
+            data->error_count += diag->missing_count;
+        else
+            data->warning_count += diag->missing_count;
+        data->warning_count += diag->outdated_count + !diag->extension_registry_available;
+        if (diag->missing_count || diag->outdated_count)
+            validate_add_line(data->lines, "Dependencies: %zu missing, %zu outdated",
+                              (size_t)diag->missing_count, (size_t)diag->outdated_count);
+    }
+    return NMO_CLI_EXIT_SUCCESS;
 }
 
 static int nmo_cmd_validate_references_in_session(nmo_cmd_ctx_t *c, int argc, char **argv) {

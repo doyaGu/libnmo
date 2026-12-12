@@ -832,6 +832,16 @@ nmo_status_t nmo_object_system_capture_fidelity(
     return NMO_OK;
 }
 
+nmo_fidelity_outcome_t nmo_object_system_compare_canonical(
+    const nmo_object_t *object, const nmo_chunk_t *current, uint64_t *out_digest)
+{
+    if (!object || !current || !object->fidelity_captured) return NMO_FIDELITY_UNKNOWN;
+    const uint64_t digest = nmo_chunk_digest(current);
+    if (out_digest) *out_digest = digest;
+    return digest == object->fidelity_digest
+        ? NMO_FIDELITY_UNCHANGED : NMO_FIDELITY_CHANGED;
+}
+
 nmo_fidelity_outcome_t nmo_object_system_fidelity_inspect_ex(
     nmo_object_t *obj,
     const nmo_type_runtime_t *type_rt,
@@ -853,11 +863,8 @@ nmo_fidelity_outcome_t nmo_object_system_fidelity_inspect_ex(
     if (current == NULL) {
         return NMO_FIDELITY_UNKNOWN;
     }
-    const uint64_t digest = nmo_chunk_digest(current);
     if (out_current != NULL) *out_current = current;
-    if (out_digest != NULL) *out_digest = digest;
-    return digest == obj->fidelity_digest
-        ? NMO_FIDELITY_UNCHANGED : NMO_FIDELITY_CHANGED;
+    return nmo_object_system_compare_canonical(obj, current, out_digest);
 }
 
 nmo_fidelity_outcome_t nmo_object_system_fidelity_inspect(

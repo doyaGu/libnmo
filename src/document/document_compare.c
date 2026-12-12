@@ -15,6 +15,7 @@
 #include "document_internal.h"
 #include "object/nmo_object_repository.h"
 #include "object/nmo_object_system.h"
+#include "../object/object_system_internal.h"
 #include "object/nmo_shadow_storage.h"
 #include "format/nmo_object.h"
 #include "format/nmo_chunk.h"
@@ -770,16 +771,18 @@ static nmo_status_t comparison_chunks(const comparison_objects_t *objects,
         const nmo_document_t *doc = objects->docs[i];
         nmo_object_t *obj = pair[i];
         chunks[i] = obj->chunk;
-        if (!nmo_object_get_state(obj) || obj->fidelity_unserializable) continue;
+        if (!nmo_object_get_state(obj)) continue;
         nmo_status_t rc = NMO_OK;
         current[i] = nmo_object_system_serialize_object_state(
             obj, nmo_context_get_type_runtime(doc->context), arena, arena,
             doc->repository, NULL, &rc);
         if (!current[i]) {
-            if (rc == NMO_ERR_NOT_SUPPORTED) continue;
+            if (rc == NMO_ERR_NOT_SUPPORTED ||
+                (obj->fidelity_unserializable && rc != NMO_ERR_NOMEM &&
+                 rc != NMO_ERR_LIMIT_EXCEEDED)) continue;
             return rc != NMO_OK ? rc : NMO_ERR_INVALID_STATE;
         }
-        if (!obj->fidelity_captured || nmo_chunk_digest(current[i]) != obj->fidelity_digest)
+        if (nmo_object_system_compare_canonical(obj, current[i], NULL) != NMO_FIDELITY_UNCHANGED)
             changed = true;
     }
     if (!changed) return NMO_OK;

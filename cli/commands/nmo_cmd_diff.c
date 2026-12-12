@@ -890,7 +890,7 @@ int nmo_cmd_diff_summary(int argc, char **argv, const nmo_cli_global_opts_t *glo
         return open_result;
     }
     /* Compare sessions */
-    nmo_compare_flags_t flags = NMO_COMPARE_STRUCTURE | NMO_COMPARE_FILE_INFO | NMO_COMPARE_CHUNKS;
+    nmo_compare_flags_t flags = NMO_COMPARE_STRICT;
     if (ignore_order) {
         flags |= NMO_COMPARE_IGNORE_ORDER;
     }
@@ -1208,7 +1208,7 @@ static int nmo_cmd_diff_summary_in_session(nmo_cmd_ctx_t *ctx, int argc, char **
                                                 &ctx1, &doc1, &owns1,
                                         &ctx2, &doc2, &owns2);
     if (open_result != 0) return open_result;
-    nmo_compare_flags_t flags = NMO_COMPARE_STRUCTURE | NMO_COMPARE_FILE_INFO | NMO_COMPARE_CHUNKS;
+    nmo_compare_flags_t flags = NMO_COMPARE_STRICT;
     if (ignore_order) flags |= NMO_COMPARE_IGNORE_ORDER;
     if (verbose) flags |= NMO_COMPARE_VERBOSE;
 

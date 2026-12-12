@@ -7,6 +7,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* Compare a fresh canonical chunk with its captured state. */
+nmo_fidelity_outcome_t nmo_object_system_compare_canonical(
+    const nmo_object_t *object, const nmo_chunk_t *current, uint64_t *out_digest);
+
 /* Extended fidelity inspect returning the computed canonical digest so the
  * subsequent commit does not hash the same canonical chunk twice. */
 nmo_fidelity_outcome_t nmo_object_system_fidelity_inspect_ex(
