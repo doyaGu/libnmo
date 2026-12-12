@@ -5,6 +5,9 @@
 
 #include "test_framework.h"
 #include "document/nmo_document_compare.h"
+#include "document/nmo_document_load.h"
+#include "object/nmo_object_edit.h"
+#include "object/builtin/nmo_behaviorio_schemas.h"
 #include "../../src/document/document_internal.h"
 #include "../../src/document/nmo_document_pipeline.h"
 #include "object/nmo_context.h"
@@ -705,7 +708,77 @@ TEST(comparison, strict_checks_live_included_files)
     nmo_context_release(ctx);
 }
 
+TEST(comparison, unsaved_io_flags)
+{
+    nmo_context_t *ctx = create_test_context();
+    nmo_document_t *docs[2];
+    nmo_behaviorio_state_t *ports[2];
+    for (int i = 0; i < 2; ++i) {
+        docs[i] = nmo_document_create(ctx, NULL);
+        nmo_object_id_t id;
+        ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
+            docs[i], NMO_CID_BEHAVIORIO, "Port", NMO_GUID_NULL, &id, NULL));
+        nmo_object_t *obj = nmo_object_repository_find_by_id(
+            nmo_document_internal_repository(docs[i]), id);
+        ASSERT_NOT_NULL(obj);
+        ports[i] = nmo_object_get_state(obj);
+        ASSERT_NOT_NULL(ports[i]);
+        ports[i]->has_flags = true;
+        ports[i]->old_flags = i ? NMO_BEHAVIORIO_OLD_OUT : NMO_BEHAVIORIO_OLD_IN;
+    }
+    nmo_comparison_result_t result;
+    nmo_comparison_result_init(&result);
+    ASSERT_FALSE(nmo_document_compare_objects(docs[0], docs[1], NMO_COMPARE_CHUNKS, &result));
+    ASSERT_EQ(1, result.diff_count);
+    ports[0]->old_flags = ports[1]->old_flags;
+    nmo_comparison_result_init(&result);
+    ASSERT_TRUE(nmo_document_compare_objects(docs[0], docs[1], NMO_COMPARE_CHUNKS, &result));
+    nmo_document_release(docs[0]);
+    nmo_document_release(docs[1]);
+    nmo_context_release(ctx);
+}
+
+TEST(comparison, strict_checks_live_parameter_values)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/Gameplay.nmo");
+    nmo_context_t *ctx = create_test_context();
+    nmo_document_t *docs[2] = {NULL, NULL};
+    for (int i = 0; i < 2; ++i) {
+        ASSERT_EQ(NMO_OK, nmo_document_load_file(
+            ctx, NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo"), NULL, &docs[i]));
+    }
+    nmo_comparison_result_t result;
+    const nmo_object_id_t delay = 3;
+    nmo_object_t *obj = nmo_object_repository_find_by_id(
+        nmo_document_internal_repository(docs[0]), delay);
+    ASSERT_NOT_NULL(obj);
+    const nmo_chunk_t *original = obj->chunk;
+    for (int i = 0; i < 2; ++i) {
+        nmo_document_edit_t *edit = NULL;
+        ASSERT_EQ(NMO_OK, nmo_document_edit_begin(docs[i], "change delay", &edit));
+        ASSERT_EQ(NMO_OK, nmo_object_edit_set_parameter_value(edit, delay, "12.5"));
+        ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
+        nmo_comparison_result_init(&result);
+        ASSERT_EQ(NMO_OK, nmo_document_compare(docs[0], docs[1], NMO_COMPARE_STRICT, &result));
+        ASSERT_EQ(i, result.match);
+        ASSERT_EQ(1 - i, result.diff_count);
+        if (i == 0) {
+            ASSERT_EQ(delay, result.diffs[0].object_id);
+            ASSERT_EQ(NMO_DIFF_OBJECT_CHUNK_DATA, result.diffs[0].type);
+            nmo_comparison_result_init(&result);
+            ASSERT_EQ(NMO_OK, nmo_document_compare(docs[0], docs[1], NMO_COMPARE_DEFAULT, &result));
+            ASSERT_TRUE(result.match);
+        }
+        ASSERT_TRUE(original == obj->chunk);
+    }
+    nmo_document_release(docs[0]);
+    nmo_document_release(docs[1]);
+    nmo_context_release(ctx);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(comparison, strict_checks_live_parameter_values);
+    REGISTER_TEST(comparison, unsaved_io_flags);
     REGISTER_TEST(comparison, modifiers_keep_default_checks);
     REGISTER_TEST(comparison, strict_checks_live_included_files);
     REGISTER_TEST(comparison, enumeration_failure_is_not_empty);

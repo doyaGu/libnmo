@@ -14,10 +14,12 @@
 #include "document/nmo_document_compare.h"
 #include "document_internal.h"
 #include "object/nmo_object_repository.h"
+#include "object/nmo_object_system.h"
 #include "object/nmo_shadow_storage.h"
 #include "format/nmo_object.h"
 #include "format/nmo_chunk.h"
 #include "format/nmo_chunk_api.h"
+#include "format/nmo_chunk_residue.h"
 #include "format/nmo_id_remap.h"
 #include "format/nmo_data.h"
 #include "format/nmo_header1.h"
@@ -680,7 +682,6 @@ static int compare_chunks_normalized(const nmo_chunk_t *chunk1,
     const nmo_chunk_t *compare_chunk2 = chunk2;
     nmo_chunk_t *clone2 = NULL;
     if (remap != NULL && chunk_arena != NULL) {
-        nmo_arena_reset(chunk_arena);
         clone2 = nmo_chunk_clone(chunk2, chunk_arena);
         *status = clone2 != NULL
             ? nmo_chunk_remap_object_ids(clone2, remap) : NMO_ERR_NOMEM;
@@ -748,8 +749,52 @@ static int compare_chunks_normalized(const nmo_chunk_t *chunk1,
     return match;
 }
 
-static int compare_objects(const nmo_object_t *obj1,
-                           const nmo_object_t *obj2,
+typedef struct comparison_objects {
+    const nmo_document_t *docs[2];
+    nmo_object_t **left, **right;
+    size_t left_count, right_count;
+} comparison_objects_t;
+
+/* Retain the exact wire comparison for unchanged objects. Once either side
+ * changes, compare both writers in runtime ID space, including any sections
+ * their schemas did not model. Never publish scratch chunks to the document. */
+static nmo_status_t comparison_chunks(const comparison_objects_t *objects,
+                                      nmo_object_t *left, nmo_object_t *right,
+                                      nmo_arena_t *arena, const nmo_chunk_t **chunks)
+{
+    nmo_object_t *pair[] = {left, right};
+    nmo_chunk_t *current[2] = {NULL, NULL};
+    bool changed = false;
+    nmo_arena_reset(arena);
+    for (int i = 0; i < 2; ++i) {
+        const nmo_document_t *doc = objects->docs[i];
+        nmo_object_t *obj = pair[i];
+        chunks[i] = obj->chunk;
+        if (!nmo_object_get_state(obj) || obj->fidelity_unserializable) continue;
+        nmo_status_t rc = NMO_OK;
+        current[i] = nmo_object_system_serialize_object_state(
+            obj, nmo_context_get_type_runtime(doc->context), arena, arena,
+            doc->repository, NULL, &rc);
+        if (!current[i]) {
+            if (rc == NMO_ERR_NOT_SUPPORTED) continue;
+            return rc != NMO_OK ? rc : NMO_ERR_INVALID_STATE;
+        }
+        if (!obj->fidelity_captured || nmo_chunk_digest(current[i]) != obj->fidelity_digest)
+            changed = true;
+    }
+    if (!changed) return NMO_OK;
+    for (int i = 0; i < 2; ++i) {
+        if (!current[i]) continue;
+        if (chunks[i] && pair[i]->fidelity_canonical)
+            NMO_RETURN_IF_ERROR(nmo_chunk_merge_residue(current[i], chunks[i],
+                pair[i]->fidelity_canonical, NULL, arena, NULL));
+        chunks[i] = current[i];
+    }
+    return NMO_OK;
+}
+
+static int compare_objects(const comparison_objects_t *objects,
+                           nmo_object_t *obj1, nmo_object_t *obj2,
                            nmo_compare_flags_t flags,
                            const nmo_id_remap_t *remap,
                            nmo_arena_t *arena,
@@ -811,26 +856,23 @@ static int compare_objects(const nmo_object_t *obj1,
     }
     
     /* Compare chunks */
-    if (flags & NMO_COMPARE_CHUNKS) {
-        if (!(ref1 || ref2)) {
-            if (!compare_chunks_normalized(obj1->chunk, obj2->chunk, remap, arena, obj1, obj2, obj1->id, result, status)) {
-                match = 0;
-            }
-        }
+    if ((flags & NMO_COMPARE_CHUNKS) && !(ref1 || ref2)) {
+        const nmo_chunk_t *chunks[2];
+        *status = comparison_chunks(objects, obj1, obj2, arena, chunks);
+        if (*status != NMO_OK || !compare_chunks_normalized(
+                chunks[0], chunks[1], remap, arena, obj1, obj2, obj1->id, result, status))
+            match = 0;
     }
     
     return match;
 }
 
-typedef struct comparison_objects {
-    nmo_object_t **left, **right;
-    size_t left_count, right_count;
-} comparison_objects_t;
-
 static nmo_status_t comparison_read_objects(const nmo_document_t *left,
                                              const nmo_document_t *right,
                                              comparison_objects_t *objects)
 {
+    objects->docs[0] = left;
+    objects->docs[1] = right;
     NMO_RETURN_IF_ERROR(nmo_object_repository_get_all_checked(
         nmo_document_internal_repository(left), &objects->left, &objects->left_count));
     return nmo_object_repository_get_all_checked(
@@ -866,13 +908,11 @@ static nmo_status_t compare_object_sets(const comparison_objects_t *objects,
             nmo_arena_destroy(arena);
             return NMO_ERR_NOMEM;
         }
-        if (!nmo_id_remap_is_identity(remap)) {
-            active_remap = remap;
-            chunk_arena = nmo_arena_create(NULL, 0);
-            if (chunk_arena == NULL) {
-                nmo_arena_destroy(arena);
-                return NMO_ERR_NOMEM;
-            }
+        if (!nmo_id_remap_is_identity(remap)) active_remap = remap;
+        chunk_arena = nmo_arena_create(NULL, 0);
+        if (chunk_arena == NULL) {
+            nmo_arena_destroy(arena);
+            return NMO_ERR_NOMEM;
         }
     }
 
@@ -937,7 +977,7 @@ static nmo_status_t compare_object_sets(const comparison_objects_t *objects,
             all_match = 0;
         }
 
-        if (compare_objects(obj1, objects2[matched_index], flags, active_remap, chunk_arena, result, &status)) {
+        if (compare_objects(objects, obj1, objects2[matched_index], flags, active_remap, chunk_arena, result, &status)) {
             result->objects_matched++;
         } else {
             all_match = 0;
