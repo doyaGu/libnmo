@@ -669,20 +669,28 @@ nmo_object_id_t nmo_engine_block_local_parameter_id(const nmo_engine_block_t *bl
     return local != NULL ? local->id : 0;
 }
 
+nmo_status_t nmo_engine_block_read_input_fields_checked(
+    nmo_engine_block_t *block, int pos, nmo_guid_t type, int32_t *fields, uint32_t count)
+{
+    if (!block || !fields) return NMO_ERR_INVALID_ARGUMENT;
+    if (pos < 0 || pos >= nmo_engine_block_input_parameter_count(block)) return NMO_ERR_NOT_FOUND;
+    eng_param_t *source = eng_block_read_source(block, pos);
+    if (!source || !eng_param_value(block->engine, source)->data) return NMO_ERR_NOT_FOUND;
+    if (!nmo_guid_is_null(type) && !nmo_guid_equals(type, source->type)) return NMO_ERR_INVALID_ARGUMENT;
+    bool handled;
+    nmo_status_t status = eng_read_struct_words(block->engine, source, fields, count, &handled);
+    if (handled || status != NMO_OK) return status;
+    for (uint32_t i = 0; i < count; ++i) {
+        eng_struct_field(block->engine, source->id, eng_param_value(block->engine, source)->data,
+                         eng_param_value(block->engine, source)->size, i, &fields[i]);
+    }
+    return NMO_OK;
+}
+
 void nmo_engine_block_read_input_fields(nmo_engine_block_t *block, int pos, nmo_guid_t type,
                                        int32_t *fields, uint32_t count)
 {
-    if (block == NULL || fields == NULL) {
-        return;
-    }
-    eng_param_t *source = eng_block_read_source(block, pos);
-    if (source != NULL && eng_param_value(block->engine, source)->data != NULL &&
-        (nmo_guid_is_null(type) || nmo_guid_equals(type, source->type))) {
-        if (eng_read_struct_words(block->engine, source, fields, count)) return;
-        for (uint32_t i = 0; i < count; i++) {
-            eng_struct_field(block->engine, source->id, eng_param_value(block->engine, source)->data, eng_param_value(block->engine, source)->size, i, &fields[i]);
-        }
-    }
+    (void)nmo_engine_block_read_input_fields_checked(block, pos, type, fields, count);
 }
 
 const void *nmo_engine_block_local_data(const nmo_engine_block_t *block, int pos, size_t *size,

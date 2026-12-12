@@ -339,7 +339,7 @@ static nmo_status_t serialize_behavior_ic(
                     }
                 } else if (loc->has_value) {
                     st = eng_export_project_param_value(
-                        engine, loc->type, NULL, loc->data, loc->size, false,
+                        engine, 0, loc->type, NULL, loc->data, loc->size, false,
                         &pstate.base, sctx->exp);
                 }
             }

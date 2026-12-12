@@ -3,6 +3,9 @@
  * so publication, copies and checkpoints use the normal parameter paths. */
 #include "block_util.h"
 #include "format/nmo_chunk.h"
+#include "type/nmo_type_guids.h"
+#include "type/nmo_param_guids.h"
+#include "object/nmo_manager_guids.h"
 #include "object/builtin/nmo_parameter_schemas.h"
 #include "object/nmo_object_enum_defs.h"
 
@@ -47,7 +50,7 @@ static nmo_object_id_t map_member(void *user, nmo_object_id_t id)
     return eng_module_id(user, id);
 }
 
-static nmo_status_t read_tuple(nmo_engine_t *engine, const eng_param_t *param, nmo_arena_t *arena,
+static nmo_status_t read_tuple(const nmo_engine_t *engine, const eng_param_t *param, nmo_arena_t *arena,
                                nmo_parameter_struct_member_t **fields)
 {
     const eng_value_t *value = eng_param_value(engine, param);
@@ -76,47 +79,93 @@ static nmo_status_t read_tuple(nmo_engine_t *engine, const eng_param_t *param, n
     return NMO_OK;
 }
 
-static const void *field_data(const nmo_parameter_struct_member_t *field, size_t *size)
+nmo_guid_t eng_type_value_guid(const nmo_engine_t *engine, const void *data, size_t size)
+{
+    uint32_t id;
+    if (!data || size < sizeof(id)) return NMO_GUID_NULL;
+    memcpy(&id, data, sizeof(id));
+    const nmo_type_descriptor_t *desc = id <= INT32_MAX
+        ? nmo_type_registry_get_by_id(engine->types, (nmo_type_id_t)id) : NULL;
+    return desc ? desc->guid : NMO_GUID_NULL;
+}
+
+static const void *field_data(const nmo_engine_t *engine,
+                              const nmo_parameter_struct_member_t *field,
+                              size_t *size, uint32_t *word)
 {
     *size = sizeof(uint32_t);
     if (field->mode == CKPARAM_MODE_OBJECT) return &field->object_id;
     if (field->mode == CKPARAM_MODE_MANAGER) return &field->manager_value;
+    if (nmo_guid_equals(field->type_guid, CKPGUID_PARAMETERTYPE) &&
+        field->buffer_size == sizeof(nmo_guid_t) && field->buffer_data) {
+        nmo_guid_t guid;
+        memcpy(&guid, field->buffer_data, sizeof(guid));
+        const nmo_type_descriptor_t *desc = nmo_type_registry_find_by_guid(engine->types, guid);
+        *word = desc ? (uint32_t)desc->id : UINT32_MAX;
+        return word;
+    }
     *size = field->buffer_size;
     return field->buffer_data;
 }
 
-bool eng_read_struct_words(nmo_engine_t *engine, const eng_param_t *source,
-                           int32_t *fields, uint32_t count)
+nmo_status_t eng_read_struct_words(nmo_engine_t *engine, const eng_param_t *source,
+                                   int32_t *fields, uint32_t count, bool *handled)
 {
     const size_t members = member_count(source->type_desc);
-    if (!members || has_member_ids(eng_param_value(engine, source), members)) return false;
+    *handled = members && !has_member_ids(eng_param_value(engine, source), members);
+    if (!*handled) return NMO_OK;
     nmo_arena_t *arena = nmo_arena_create(engine->host_allocator, 4096);
-    if (!arena) return true;
+    if (!arena) return NMO_ERR_NOMEM;
     nmo_parameter_struct_member_t *tuple = NULL;
-    if (read_tuple(engine, source, arena, &tuple) == NMO_OK) {
+    nmo_status_t status = read_tuple(engine, source, arena, &tuple);
+    if (status == NMO_OK) {
         for (uint32_t i = 0; i < count && i < members; ++i) {
             size_t size;
-            const void *data = field_data(&tuple[i], &size);
+            uint32_t word;
+            const void *data = field_data(engine, &tuple[i], &size, &word);
             if (data && size >= sizeof(*fields)) memcpy(&fields[i], data, sizeof(*fields));
         }
     }
     nmo_arena_destroy(arena);
-    return true;
+    return status;
 }
 
-static nmo_status_t pack_field(nmo_engine_t *engine, nmo_arena_t *arena,
-                               nmo_parameter_struct_member_t *field, eng_param_t *source)
+static nmo_status_t snapshot_struct(const nmo_engine_t *engine, nmo_object_id_t owner,
+                                    const nmo_type_descriptor_t *type, const uint8_t *data,
+                                    uint32_t size, nmo_arena_t *arena, nmo_chunk_t **chunk,
+                                    unsigned depth);
+
+/* The disk representation of a member is independent of the live value's
+ * storage. Never evaluate an operation while exporting a snapshot. */
+static nmo_status_t snapshot_field(const nmo_engine_t *engine, nmo_arena_t *arena,
+                                   nmo_parameter_struct_member_t *field,
+                                   const eng_param_t *source, unsigned depth)
 {
-    const nmo_type_descriptor_t *type = nmo_type_registry_find_by_guid(engine->types, field->type_guid);
-    const eng_param_t dest = {.type = field->type_guid, .type_desc = type};
-    if (!eng_types_compatible(engine, &dest, source)) return NMO_OK;
-    eng_param_update(engine, source);
+    const nmo_type_descriptor_t *type =
+        nmo_type_registry_find_by_guid(engine->types, field->type_guid);
     const eng_value_t *value = eng_param_value(engine, source);
-    if (eng_is_packed_struct(type, value->data, value->size)) {
+    if (member_count(type)) {
         nmo_chunk_t *nested = NULL;
-        NMO_RETURN_IF_ERROR(nmo_chunk_deserialize(value->data, value->size, arena, &nested));
+        nmo_status_t rc = snapshot_struct(engine, source->id, type, value->data,
+                                           value->size, arena, &nested, depth + 1);
+        if (rc == NMO_ERR_NOT_FOUND) return NMO_OK;
+        if (rc != NMO_OK) return rc;
         field->mode = CKPARAM_MODE_SUBCHUNK;
         field->subchunk = nested;
+    } else if (nmo_guid_equals(field->type_guid, CKPGUID_PARAMETERTYPE)) {
+        nmo_guid_t *guid = nmo_arena_alloc(arena, sizeof(*guid), _Alignof(nmo_guid_t));
+        if (!guid) return NMO_ERR_NOMEM;
+        *guid = eng_type_value_guid(engine, value->data, value->size);
+        field->mode = CKPARAM_MODE_BUFFER;
+        field->buffer_data = guid;
+        field->buffer_size = sizeof(*guid);
+    } else if (value->size == sizeof(uint32_t) &&
+               (nmo_guid_equals(field->type_guid, CKPGUID_MESSAGE) ||
+                nmo_guid_equals(field->type_guid, CKPGUID_ATTRIBUTE))) {
+        field->mode = CKPARAM_MODE_MANAGER;
+        field->manager_guid = nmo_guid_equals(field->type_guid, CKPGUID_MESSAGE)
+            ? NMO_MANAGER_GUID_MESSAGE : NMO_MANAGER_GUID_ATTRIBUTE;
+        memcpy(&field->manager_value, value->data, sizeof(field->manager_value));
     } else if (type && type->object_class_id && value->size == sizeof(field->object_id)) {
         field->mode = CKPARAM_MODE_OBJECT;
         memcpy(&field->object_id, value->data, value->size);
@@ -132,6 +181,57 @@ static nmo_status_t pack_field(nmo_engine_t *engine, nmo_arena_t *arena,
         field->buffer_size = value->size;
     }
     return NMO_OK;
+}
+
+static nmo_status_t snapshot_struct(const nmo_engine_t *engine, nmo_object_id_t owner,
+                                    const nmo_type_descriptor_t *type, const uint8_t *data,
+                                    uint32_t size, nmo_arena_t *arena, nmo_chunk_t **chunk,
+                                    unsigned depth)
+{
+    const size_t count = member_count(type);
+    if (!count) return NMO_ERR_NOT_FOUND;
+    if (depth > 32) return NMO_ERR_LIMIT_EXCEEDED;
+    if (eng_is_packed_struct(type, data, size))
+        return nmo_chunk_deserialize(data, size, arena, chunk);
+
+    const eng_value_t raw = {.data = (uint8_t *)data, .size = size};
+    nmo_parameter_struct_member_t *fields = NULL;
+    if (has_member_ids(&raw, count)) {
+        if (count > SIZE_MAX / sizeof(*fields)) return NMO_ERR_LIMIT_EXCEEDED;
+        fields = nmo_arena_alloc(arena, count * sizeof(*fields),
+                                 _Alignof(nmo_parameter_struct_member_t));
+        if (!fields) return NMO_ERR_NOMEM;
+        const eng_module_t *module = owner ? eng_module_of(engine, owner, NULL) : NULL;
+        for (size_t i = 0; i < count; ++i) {
+            fields[i] = (nmo_parameter_struct_member_t){
+                .type_guid = type->engine.members[i].type, .mode = CKPARAM_MODE_NONE};
+            nmo_object_id_t local;
+            memcpy(&local, data + i * sizeof(local), sizeof(local));
+            if (!local) continue;
+            const eng_param_t *member = eng_live_value_parameter(engine, eng_module_id(module, local));
+            if (!member || !nmo_guid_equals(member->type, fields[i].type_guid))
+                return NMO_ERR_VALIDATION_FAILED;
+            NMO_RETURN_IF_ERROR(snapshot_field(engine, arena, &fields[i], member, depth));
+        }
+    } else {
+        /* Untouched top-level tuples are already projected by the caller.
+         * Attribute snapshots can carry a more specific set of field GUIDs. */
+        if (!depth) return NMO_ERR_NOT_FOUND;
+        const eng_param_t *source = owner ? eng_live_value_parameter(engine, owner) : NULL;
+        if (!source || !nmo_guid_equals(type->guid, source->type)) return NMO_ERR_NOT_FOUND;
+        NMO_RETURN_IF_ERROR(read_tuple(engine, source, arena, &fields));
+    }
+    nmo_parameter_state_t state = {0};
+    NMO_RETURN_IF_ERROR(nmo_parameter_set_struct(&state, arena, type->guid, fields, count));
+    *chunk = state.subchunk;
+    return NMO_OK;
+}
+
+nmo_status_t eng_struct_snapshot(const nmo_engine_t *engine, nmo_object_id_t owner,
+                                 const nmo_type_descriptor_t *type, const uint8_t *data,
+                                 uint32_t size, nmo_arena_t *arena, nmo_chunk_t **chunk)
+{
+    return snapshot_struct(engine, owner, type, data, size, arena, chunk, 0);
 }
 
 static nmo_status_t transfer_tuple(nmo_engine_block_t *block, eng_param_t *param,
@@ -158,13 +258,19 @@ static nmo_status_t transfer_tuple(nmo_engine_block_t *block, eng_param_t *param
             eng_param_t *pin = eng_node_param(engine, node->first_pin, node->pin_count, (int)i);
             eng_param_t *source = eng_param_real_source(engine, pin);
             if (!source) continue;
-            NMO_RETURN_IF_ERROR(pack_field(engine, arena, &fields[i], source));
+            const eng_param_t dest = {.type = fields[i].type_guid,
+                .type_desc = nmo_type_registry_find_by_guid(engine->types, fields[i].type_guid)};
+            if (!eng_types_compatible(engine, &dest, source)) continue;
+            eng_param_update(engine, source);
+            if (engine->failed) return NMO_ERR_INVALID_STATE;
+            NMO_RETURN_IF_ERROR(snapshot_field(engine, arena, &fields[i], source, 0));
             changed = true;
         } else {
             eng_param_t *out = eng_node_param(engine, node->first_pout, node->pout_count, (int)i);
             if (!out || !nmo_guid_equals(out->type, fields[i].type_guid)) continue;
             size_t size;
-            const void *data = field_data(&fields[i], &size);
+            uint32_t word;
+            const void *data = field_data(engine, &fields[i], &size, &word);
             if (fields[i].mode == CKPARAM_MODE_SUBCHUNK && member_count(out->type_desc)) {
                 void *nested = NULL;
                 NMO_RETURN_IF_ERROR(nmo_chunk_serialize(fields[i].subchunk, &nested, &size, arena));
@@ -238,6 +344,8 @@ nmo_status_t nmo_engine_block_pack_struct(nmo_engine_block_t *block, int output)
 nmo_status_t nmo_engine_block_unpack_struct(nmo_engine_block_t *block, int input)
 {
     if (!block) return NMO_ERR_INVALID_ARGUMENT;
+    if (input < 0 || input >= nmo_engine_block_input_parameter_count(block))
+        return NMO_ERR_NOT_FOUND;
     nmo_object_id_t id = nmo_engine_block_read_input_source(block, input);
     return transfer_members(block, eng_live_value_parameter(block->engine, id), false);
 }

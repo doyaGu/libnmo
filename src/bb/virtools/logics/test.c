@@ -139,6 +139,11 @@ static int cb_proximity(nmo_engine_block_t *b, uint32_t message)
         if (!name || strcmp(name, names[bit]) != 0) same = false;
         outputs[count++] = names[bit];
     }
+    if ((mask & 3u) != 3u) {
+        const char *last = nmo_engine_block_io_name(b, true, (int)count);
+        if (!last || strcmp(last, "Else") != 0) same = false;
+        outputs[count++] = "Else";
+    }
     if (same && old == count) return NMO_ENGINE_BR_OK;
     return nmo_engine_block_replace_ports(b, NULL, 0, 0, outputs, count, old, NULL, 0, 0)
         ? NMO_ENGINE_BR_OK : NMO_ENGINE_BR_GENERICERROR;

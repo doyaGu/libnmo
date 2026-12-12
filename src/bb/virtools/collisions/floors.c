@@ -13,7 +13,11 @@ static int bb_declare_floors(nmo_engine_block_t *b)
     nmo_engine_t *engine = nmo_engine_block_engine(b);
     const char *key = bb_input_c_string(b, 0);
     int32_t fields[] = {CKFLOOR_FACES, 1, 0, 0, 1};
-    nmo_engine_block_read_input_fields(b, 1, NMO_GUID_NULL, fields, 5);
+    nmo_status_t status = nmo_engine_block_read_input_fields_checked(b, 1, NMO_GUID_NULL, fields, 5);
+    if (status != NMO_OK && status != NMO_ERR_NOT_FOUND) {
+        bb_deactivate_input(b, 0);
+        return NMO_ENGINE_BR_PARAMETERERROR;
+    }
     nmo_engine_floor_settings_t settings = {fields[0], fields[1], fields[2], fields[3], fields[4]};
     nmo_engine_floor_declare(engine, key, &settings);
     bb_deactivate_input(b, 0);

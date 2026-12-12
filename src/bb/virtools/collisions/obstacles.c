@@ -12,7 +12,11 @@ static int bb_declare_obstacles(nmo_engine_block_t *b)
     const char *key = bb_input_c_string(b, 0);
     bool moving = bb_input_int(b, 1, 0) != 0;
     int32_t fields[] = {CKCOLLISION_BOX, 0};
-    nmo_engine_block_read_input_fields(b, 2, CKPGUID_OBSTACLE, fields, 2);
+    nmo_status_t status = nmo_engine_block_read_input_fields_checked(b, 2, CKPGUID_OBSTACLE, fields, 2);
+    if (status != NMO_OK && status != NMO_ERR_NOT_FOUND) {
+        bb_deactivate_input(b, 0);
+        return NMO_ENGINE_BR_PARAMETERERROR;
+    }
     nmo_engine_collision_declare_obstacles(engine, key, moving, fields[0], fields[1]);
     bb_deactivate_input(b, 0);
     bb_activate_output(b, 0);

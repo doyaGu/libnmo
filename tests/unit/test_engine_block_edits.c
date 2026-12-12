@@ -1,5 +1,6 @@
 /** Runtime edits must preserve retained IOs and the authored graph. */
 #include "engine_fixture.h"
+#include "format/nmo_chunk.h"
 #include "../../src/engine/engine_internal.h"
 #include "engine/nmo_engine_export.h"
 #include "object/builtin/nmo_parameter_schemas.h"
@@ -106,16 +107,25 @@ TEST(block_edits, proximity_replaces_only_changed_outputs)
     nmo_object_id_t original = io_id(&b, true, 0);
     local_int(&b, 1, 1 | 8);
     notify_edit(&b, true);
-    ASSERT_EQ(2, nmo_engine_block_output_count(&b));
+    ASSERT_EQ(3, nmo_engine_block_output_count(&b));
+    ASSERT_STR_EQ("Else", nmo_engine_block_io_name(&b, true, 2));
     ASSERT_STR_EQ("In Range", nmo_engine_block_io_name(&b, true, 0));
     ASSERT_STR_EQ("Exit Range", nmo_engine_block_io_name(&b, true, 1));
     nmo_object_id_t replaced = io_id(&b, true, 0);
     ASSERT_TRUE(original != replaced);
     notify_edit(&b, true);
     ASSERT_EQ(replaced, io_id(&b, true, 0));
-    local_int(&b, 1, 0);
-    notify_edit(&b, true);
-    ASSERT_EQ(0, nmo_engine_block_output_count(&b));
+    for (int mask = 0; mask < 16; ++mask) {
+        local_int(&b, 1, mask);
+        notify_edit(&b, true);
+        int count = 0;
+        for (int bits = mask; bits; bits >>= 1) count += bits & 1;
+        if ((mask & 3) != 3) {
+            ASSERT_STR_EQ("Else", nmo_engine_block_io_name(&b, true, count));
+            ++count;
+        }
+        ASSERT_EQ(count, nmo_engine_block_output_count(&b));
+    }
     fixture_end(&f);
 }
 
@@ -220,7 +230,7 @@ TEST(block_edits, component_layout_and_legacy_setting)
     fixture_end(&f);
 }
 
-enum struct_storage { MEMBER_IDS, EMPTY_TUPLE, SAVED_TUPLE };
+enum struct_storage { MEMBER_IDS, EMPTY_TUPLE, SAVED_TUPLE, TYPE_MEMBER };
 
 static void exercise_struct(enum struct_storage storage)
 {
@@ -231,7 +241,7 @@ static void exercise_struct(enum struct_storage storage)
 #endif
     const nmo_guid_t type = NMO_GUID(0x6dd07027, 0x1f223344);
     const nmo_type_engine_member_t members[] = {
-        {"Distance", 0, CKPGUID_FLOAT}, {"Index", 0, CKPGUID_INT}
+        {"Distance", 0, CKPGUID_FLOAT}, {"Index", 0, storage == TYPE_MEMBER ? CKPGUID_PARAMETERTYPE : CKPGUID_INT}
     };
     nmo_type_registry_t *types = nmo_context_get_type_registry(f.ctx);
     const nmo_type_descriptor_t desc = {
@@ -252,7 +262,9 @@ static void exercise_struct(enum struct_storage storage)
     ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_type(f.tx, out, type));
     ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_type(f.tx, BLOCK_PIN(&f, get, 0), type));
     ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, out, BLOCK_PIN(&f, get, 0)));
-    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_type(f.tx, BLOCK_PIN(&f, set, 1), CKPGUID_INT));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_type(f.tx, BLOCK_PIN(&f, set, 1), members[1].type));
+    const int32_t expected = storage == TYPE_MEMBER
+        ? (int32_t)nmo_type_registry_find_by_guid(types, CKPGUID_FLOAT)->id : 27;
     float distance = 3.25f;
     fixture_input_value(&f, BLOCK_PIN(&f, set, 0), &distance, sizeof(distance));
     if (storage == SAVED_TUPLE) {
@@ -268,7 +280,7 @@ static void exercise_struct(enum struct_storage storage)
             nmo_object_repository_find_by_id(f.repo, out));
         ASSERT_EQ(NMO_OK, nmo_parameter_set_struct(state, nmo_document_internal_arena(f.document), type, saved, 2));
     } else {
-        fixture_input_int(&f, BLOCK_PIN(&f, set, 1), 27);
+        fixture_input_int(&f, BLOCK_PIN(&f, set, 1), expected);
     }
     nmo_object_id_t ids[2];
     if (storage == MEMBER_IDS) {
@@ -285,7 +297,7 @@ static void exercise_struct(enum struct_storage storage)
     notify_edit(&reader, false);
     ASSERT_EQ(2, nmo_engine_block_input_parameter_count(&writer));
     ASSERT_EQ(2, nmo_engine_block_output_parameter_count(&reader));
-    ASSERT_TRUE(nmo_guid_equals(CKPGUID_INT, nmo_engine_block_output_parameter_type(&reader, 1)));
+    ASSERT_TRUE(nmo_guid_equals(members[1].type, nmo_engine_block_output_parameter_type(&reader, 1)));
     if (storage == MEMBER_IDS) ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, out, ids, sizeof(ids)));
     if (storage == SAVED_TUPLE) ASSERT_EQ(0, nmo_engine_block_input_source(&writer, 1));
 #ifdef NMO_HAS_CHECKPOINTS
@@ -305,16 +317,17 @@ static void exercise_struct(enum struct_storage storage)
     ASSERT_EQ(NMO_OK, nmo_engine_block_get_output_value(&reader, 0, &result, sizeof(result)));
     ASSERT_EQ(NMO_OK, nmo_engine_block_get_output_value(&reader, 1, &index, sizeof(index)));
     ASSERT_TRUE(result == distance);
-    ASSERT_EQ(27, index);
+    ASSERT_EQ(expected, index);
     int32_t words[2] = {0};
     nmo_engine_block_read_input_fields(&reader, 0, type, words, 2);
-    ASSERT_EQ(27, words[1]);
+    ASSERT_EQ(expected, words[1]);
     if (storage == MEMBER_IDS) {
         nmo_object_id_t actual[2] = {0};
         ASSERT_EQ(NMO_OK, nmo_engine_block_get_output_value(&writer, 0, actual, sizeof(actual)));
         ASSERT_EQ(ids[0], actual[0]);
         ASSERT_EQ(ids[1], actual[1]);
-    } else {
+    }
+    {
         nmo_document_t *exported = NULL;
         ASSERT_EQ(NMO_OK, nmo_engine_export_document(f.engine, NULL, &exported, NULL));
         nmo_object_repository_t *repo = nmo_document_internal_repository(exported);
@@ -335,12 +348,25 @@ static void exercise_struct(enum struct_storage storage)
         ASSERT_EQ(2u, count);
         ASSERT_EQ(sizeof(distance), got[0].buffer_size);
         ASSERT_EQ(0, memcmp(got[0].buffer_data, &distance, sizeof(distance)));
-        ASSERT_TRUE(nmo_guid_equals(CKPGUID_INT, got[1].type_guid));
-        ASSERT_EQ(sizeof(index), got[1].buffer_size);
-        ASSERT_EQ(0, memcmp(got[1].buffer_data, &index, sizeof(index)));
+        ASSERT_TRUE(nmo_guid_equals(members[1].type, got[1].type_guid));
+        if (storage == TYPE_MEMBER) {
+            nmo_guid_t guid = CKPGUID_FLOAT;
+            ASSERT_EQ(sizeof(guid), got[1].buffer_size);
+            ASSERT_EQ(0, memcmp(got[1].buffer_data, &guid, sizeof(guid)));
+        } else {
+            ASSERT_EQ(sizeof(index), got[1].buffer_size);
+            ASSERT_EQ(0, memcmp(got[1].buffer_data, &index, sizeof(index)));
+        }
         nmo_arena_destroy(scratch);
         nmo_document_release(exported);
     }
+    ASSERT_TRUE(nmo_engine_block_retype_parameter(
+        &reader, NMO_ENGINE_PARAMETER_INPUT, 0, CKPGUID_INT, NULL));
+    notify_edit(&reader, false);
+    ASSERT_EQ(0, nmo_engine_block_output_parameter_count(&reader));
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_engine_block_pack_struct(NULL, 0));
+    ASSERT_EQ(NMO_ERR_NOT_FOUND, nmo_engine_block_pack_struct(&writer, -1));
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_engine_block_unpack_struct(NULL, 0));
     fixture_end(&f);
 }
 
@@ -348,7 +374,92 @@ TEST(block_edits, component_parameter_ids) { exercise_struct(MEMBER_IDS); }
 TEST(block_edits, component_inline_tuple) { exercise_struct(EMPTY_TUPLE); }
 TEST(block_edits, component_retains_unconnected_member) { exercise_struct(SAVED_TUPLE); }
 
+TEST(block_edits, component_parameter_type) { exercise_struct(TYPE_MEMBER); }
+
+TEST(block_edits, nested_component_preserves_members)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+    f.region_capacity = 4u * 1024u * 1024u;
+#endif
+    const nmo_guid_t inner = NMO_GUID(0x6dd07028, 0x1f223345);
+    const nmo_type_engine_member_t inner_members[] = {{"F", 0, CKPGUID_FLOAT}, {"I", 0, CKPGUID_INT}};
+    const nmo_guid_t type = NMO_GUID(0x6dd07027, 0x1f223344);
+    const nmo_type_engine_member_t members[] = {{"Distance", 0, CKPGUID_FLOAT}, {"Index", 0, inner}};
+    nmo_type_registry_t *types = nmo_context_get_type_registry(f.ctx);
+    const nmo_type_descriptor_t desc = {.guid = type,
+                                        .name = "Test Pair",
+                                        .size = 8,
+                                        .alignment = 4,
+                                        .category = NMO_TYPE_CATEGORY_STRUCT,
+                                        .valid = true,
+                                        .engine = {.known = true,
+                                                   .default_size = 8,
+                                                   .parameter_flags = CKPARAMETERTYPE_STRUCT,
+                                                   .members = members,
+                                                   .member_count = 2}};
+    ASSERT_EQ(NMO_OK, nmo_type_registry_begin_update(types));
+    nmo_type_descriptor_t d2 = desc;
+    d2.guid = inner;
+    d2.name = "Inner";
+    d2.engine.members = inner_members;
+    ASSERT_EQ(NMO_OK, nmo_type_registry_register(types, &d2));
+    ASSERT_EQ(NMO_OK, nmo_type_registry_register(types, &desc));
+    ASSERT_EQ(NMO_OK, nmo_type_registry_finalize(types));
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    nmo_object_id_t set = fixture_block(&f, NMO_GUID(0x6e800755, 0x57b64acb), "Set");
+    nmo_object_id_t get = fixture_block(&f, NMO_GUID(0x2689057b, 0x1a1a446a), "Get");
+    ASSERT_TRUE(set && get);
+    nmo_object_id_t out = BLOCK_POUT(&f, set, 0);
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_type(f.tx, out, type));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_type(f.tx, BLOCK_PIN(&f, get, 0), type));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, out, BLOCK_PIN(&f, get, 0)));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_type(f.tx, BLOCK_PIN(&f, set, 1), inner));
+
+    nmo_object_id_t source;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_ensure_input_parameter_source(f.tx, BLOCK_PIN(&f, set, 1), &source));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_type(f.tx, source, inner));
+    const float x = 2.5f;
+    const int32_t y = 42;
+    const nmo_parameter_struct_member_t saved[] = {
+        {.type_guid = CKPGUID_FLOAT, .mode = CKPARAM_MODE_BUFFER, .buffer_data = &x, .buffer_size = 4},
+        {.type_guid = CKPGUID_INT, .mode = CKPARAM_MODE_BUFFER, .buffer_data = &y, .buffer_size = 4}};
+    nmo_parameter_state_t *st = nmo_parameter_get_mutable_state(nmo_object_repository_find_by_id(f.repo, source));
+    ASSERT_EQ(NMO_OK, nmo_parameter_set_struct(st, nmo_document_internal_arena(f.document), inner, saved, 2));
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    nmo_engine_block_t writer = runtime_block(&f, set), reader = runtime_block(&f, get);
+    notify_edit(&writer, false);
+    notify_edit(&reader, false);
+    int32_t words[2] = {0};
+    ASSERT_EQ(NMO_OK, nmo_engine_block_read_input_fields_checked(&writer, 1, inner, words, 2));
+    ASSERT_EQ(0, memcmp(&x, words, sizeof(x)));
+    ASSERT_EQ(y, words[1]);
+    ASSERT_EQ(NMO_OK, nmo_engine_block_pack_struct(&writer, 0));
+    ASSERT_EQ(NMO_OK, nmo_engine_block_unpack_struct(&reader, 0));
+    size_t size = 0;
+    const void *raw = nmo_engine_block_output_data(&reader, 1, &size);
+    ASSERT_NOT_NULL(raw);
+    nmo_parameter_state_t param = {.type_guid = inner, .mode = CKPARAM_MODE_SUBCHUNK};
+    nmo_arena_t *arena = nmo_arena_create(NULL, 4096);
+    ASSERT_EQ(NMO_OK, nmo_chunk_deserialize(raw, size, arena, &param.subchunk));
+    size_t count;
+    nmo_parameter_struct_member_t *fields;
+    ASSERT_EQ(NMO_OK, nmo_parameter_read_struct(&param, arena, &fields, &count));
+    ASSERT_EQ(2, count);
+    ASSERT_EQ(sizeof(x), fields[0].buffer_size);
+    ASSERT_EQ(0, memcmp(fields[0].buffer_data, &x, sizeof(x)));
+    ASSERT_EQ(sizeof(y), fields[1].buffer_size);
+    ASSERT_EQ(0, memcmp(fields[1].buffer_data, &y, sizeof(y)));
+    nmo_arena_destroy(arena);
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(block_edits, component_parameter_type);
+    REGISTER_TEST(block_edits, nested_component_preserves_members);
     REGISTER_TEST(block_edits, key_and_mouse_ports);
     REGISTER_TEST(block_edits, proximity_replaces_only_changed_outputs);
     REGISTER_TEST(block_edits, streaming_callbacks);

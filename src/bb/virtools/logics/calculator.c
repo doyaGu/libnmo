@@ -504,7 +504,7 @@ static int component_callback(nmo_engine_block_t *b, uint32_t message, bool asse
                 !nmo_engine_block_insert_parameter(b, NMO_ENGINE_PARAMETER_LOCAL, 0,
                     NMO_GUID(0x5a6a3bd9, 0x07e2797d), "Rectangle/Box Mode", true))
                 return NMO_ENGINE_BR_GENERICERROR;
-            bb_set_local_int(b, 0, 1);
+            if (bb_set_local_int(b, 0, 1) != NMO_OK) return NMO_ENGINE_BR_GENERICERROR;
         }
         if (assemble) {
             while (nmo_engine_block_local_parameter_count(b) > 1)
@@ -515,10 +515,11 @@ static int component_callback(nmo_engine_block_t *b, uint32_t message, bool asse
     nmo_guid_t type = assemble ? nmo_engine_block_output_parameter_type(b, 0)
                                : nmo_engine_block_input_parameter_type(b, 0);
     /* Quaternion belongs to Modify Component only. */
-    if (nmo_guid_equals(type, CKPGUID_QUATERNION)) return NMO_ENGINE_BR_OK;
+    if (assemble && nmo_guid_equals(type, CKPGUID_QUATERNION)) return NMO_ENGINE_BR_OK;
     const component_kind_t *kind = NULL;
     for (size_t i = 0; i < sizeof(component_kinds) / sizeof(component_kinds[0]); ++i) {
-        if (nmo_guid_equals(component_kinds[i].value_type, type)) kind = &component_kinds[i];
+        if (!nmo_guid_equals(type, CKPGUID_QUATERNION) &&
+            nmo_guid_equals(component_kinds[i].value_type, type)) kind = &component_kinds[i];
     }
     const nmo_engine_block_parameter_role_t role = assemble ? NMO_ENGINE_PARAMETER_INPUT
                                                           : NMO_ENGINE_PARAMETER_OUTPUT;
@@ -545,7 +546,7 @@ static int component_callback(nmo_engine_block_t *b, uint32_t message, bool asse
                 return NMO_ENGINE_BR_GENERICERROR;
         }
     }
-    if (count == 0) return NMO_ENGINE_BR_OK;
+    if (assemble && count == 0) return NMO_ENGINE_BR_OK;
     while (old > count) nmo_engine_block_remove_parameter(b, role, --old);
     return NMO_ENGINE_BR_OK;
 }

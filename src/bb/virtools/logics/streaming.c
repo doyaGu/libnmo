@@ -576,8 +576,8 @@ static int cb_stack(nmo_engine_block_t *b, uint32_t message)
                            : nmo_engine_block_clear_local(b, 0);
     nmo_free(alloc, zeros);
     if (rc != NMO_OK) return NMO_ENGINE_BR_GENERICERROR;
-    bb_set_local_int(b, 1, 0);
-    return NMO_ENGINE_BR_OK;
+    return bb_set_local_int(b, 1, 0) == NMO_OK
+        ? NMO_ENGINE_BR_OK : NMO_ENGINE_BR_GENERICERROR;
 }
 
 /* Stop & Go (StreamingNOT): Out the first frame In is no longer active */

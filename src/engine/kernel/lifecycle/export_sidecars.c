@@ -343,7 +343,7 @@ static nmo_status_t project_dataarray_cell(
                 return st;
             }
             st = eng_export_project_param_value(
-                engine, pguid, tdesc, pdata, psize, false, &pout.base, ctx);
+                engine, src_cell->parameter, pguid, tdesc, pdata, psize, false, &pout.base, ctx);
             if (st == NMO_OK) {
                 st = ctx->serialize_state_chunk(
                     ctx->user, NMO_CID_PARAMETEROUT, &pout,
@@ -549,7 +549,7 @@ nmo_status_t eng_export_project_kernel_sidecars(
             if (p != NULL) {
                 const eng_value_t *val = eng_param_value(engine, p);
                 nmo_status_t st = eng_export_project_param_value(
-                    engine, p->type, p->type_desc, val->data, val->size, true, pstate, ctx);
+                    engine, engine_id, p->type, p->type_desc, val->data, val->size, true, pstate, ctx);
                 if (st != NMO_OK) {
                     return st;
                 }

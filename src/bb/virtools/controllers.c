@@ -339,7 +339,9 @@ enum {
 static int cb_mouse_waiter(nmo_engine_block_t *b, uint32_t message)
 {
     if (message == NMO_ENGINE_MSG_RESET || message == NMO_ENGINE_MSG_RESUME) {
-        for (int i = 2; i <= 4; ++i) bb_set_output_int(b, i, 0);
+        for (int i = 2; i <= 4; ++i) {
+            if (bb_set_output_int(b, i, 0) != NMO_OK) return NMO_ENGINE_BR_GENERICERROR;
+        }
     } else if (message != NMO_ENGINE_MSG_SETTINGSEDITED) {
         return NMO_ENGINE_BR_OK;
     }

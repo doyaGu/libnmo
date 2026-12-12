@@ -380,6 +380,10 @@ NMO_API nmo_object_id_t nmo_engine_block_local_parameter_id(const nmo_engine_blo
  * A null type accepts any source type. Missing fields leave their output words unchanged. */
 NMO_API void nmo_engine_block_read_input_fields(nmo_engine_block_t *block, int pos, nmo_guid_t type,
                                               int32_t *fields, uint32_t count);
+/** Checked variant. A missing input or value returns NMO_ERR_NOT_FOUND.
+ * A mismatched type or invalid serialized tuple returns an error. */
+NMO_API nmo_status_t nmo_engine_block_read_input_fields_checked(
+    nmo_engine_block_t *block, int pos, nmo_guid_t type, int32_t *fields, uint32_t count);
 /** Read the stored Local without triggering a source operation or publication.
  * The returned bytes are borrowed until the block next writes that Local. */
 NMO_API const void *nmo_engine_block_local_data(const nmo_engine_block_t *block, int pos,
@@ -389,6 +393,7 @@ NMO_API const void *nmo_engine_block_local_data(const nmo_engine_block_t *block,
 NMO_API nmo_status_t nmo_engine_block_set_local_bytes(nmo_engine_block_t *block, int pos,
                                                       size_t offset, const void *data,
                                                       size_t size);
+/** Clear the stored local value at the given index. */
 NMO_API nmo_status_t nmo_engine_block_clear_local(nmo_engine_block_t *block, int pos);
 NMO_API nmo_status_t nmo_engine_block_set_local_value(nmo_engine_block_t *block,
                                                       int pos,

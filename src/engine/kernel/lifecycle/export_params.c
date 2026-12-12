@@ -63,6 +63,7 @@ static nmo_status_t project_param_object_array(
 
 nmo_status_t eng_export_project_param_value(
     const nmo_engine_t *engine,
+    nmo_object_id_t owner,
     nmo_guid_t type_guid,
     const nmo_type_descriptor_t *type_desc,
     const uint8_t *data,
@@ -113,10 +114,12 @@ nmo_status_t eng_export_project_param_value(
         return NMO_OK;
     }
 
-    /* A packed CKStructSaver value replaces the authored tuple on export. */
-    if (eng_is_packed_struct(type_desc, data, size)) {
-        nmo_chunk_t *chunk = NULL;
-        NMO_RETURN_IF_ERROR(nmo_chunk_deserialize(data, size, ctx->arena, &chunk));
+    /* Convert live IDs to values before assigning document-local references. */
+    nmo_chunk_t *chunk = NULL;
+    nmo_status_t snapshot = eng_struct_snapshot(engine, owner, type_desc, data, size,
+                                                ctx->arena, &chunk);
+    if (snapshot != NMO_OK && snapshot != NMO_ERR_NOT_FOUND) return snapshot;
+    if (snapshot == NMO_OK) {
         reset_param_non_buffer_lanes(dst);
         nmo_array_clear(&dst->buffer_data);
         dst->mode = CKPARAM_MODE_SUBCHUNK;
@@ -157,11 +160,8 @@ nmo_status_t eng_export_project_param_value(
         if (data != NULL && size >= sizeof(tid)) {
             memcpy(&tid, data, sizeof(tid));
         }
-        const nmo_type_descriptor_t *target = (tid != UINT32_MAX && tid <= (uint32_t)INT32_MAX)
-            ? nmo_type_registry_get_by_id(engine->types, (nmo_type_id_t)tid)
-            : NULL;
-        nmo_guid_t target_guid = target != NULL ? target->guid : NMO_GUID_NULL;
-        if (target == NULL && same_type && dst->mode == CKPARAM_MODE_BUFFER &&
+        nmo_guid_t target_guid = eng_type_value_guid(engine, data, size);
+        if (nmo_guid_is_null(target_guid) && same_type && dst->mode == CKPARAM_MODE_BUFFER &&
             dst->buffer_data.count == sizeof(target_guid) && dst->buffer_data.data != NULL) {
             nmo_guid_t original;
             memcpy(&original, dst->buffer_data.data, sizeof(original));
@@ -230,7 +230,7 @@ nmo_status_t eng_export_synthesize_value_parameter(
         return NMO_ERR_INVALID_STATE;
     }
     st = eng_export_project_param_value(
-        engine, type_guid, type_desc, data, size, false, pstate, ctx);
+        engine, 0, type_guid, type_desc, data, size, false, pstate, ctx);
     if (st != NMO_OK) {
         return st;
     }

@@ -72,9 +72,9 @@ static inline float bb_local_float(const nmo_engine_block_t *block, int pos, flo
     return value;
 }
 
-static inline void bb_set_local_int(nmo_engine_block_t *block, int pos, int32_t value)
+static inline nmo_status_t bb_set_local_int(nmo_engine_block_t *block, int pos, int32_t value)
 {
-    nmo_engine_block_set_local_value(block, pos, &value, sizeof(value));
+    return nmo_engine_block_set_local_value(block, pos, &value, sizeof(value));
 }
 
 static inline int32_t bb_output_int(const nmo_engine_block_t *block, int pos)
@@ -91,9 +91,9 @@ static inline float bb_output_float(const nmo_engine_block_t *block, int pos)
     return value;
 }
 
-static inline void bb_set_output_int(nmo_engine_block_t *block, int pos, int32_t value)
+static inline nmo_status_t bb_set_output_int(nmo_engine_block_t *block, int pos, int32_t value)
 {
-    nmo_engine_block_set_output_value(block, pos, &value, sizeof(value));
+    return nmo_engine_block_set_output_value(block, pos, &value, sizeof(value));
 }
 
 static inline void bb_set_output_float(nmo_engine_block_t *block, int pos, float value)
