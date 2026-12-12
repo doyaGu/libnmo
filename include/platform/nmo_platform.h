@@ -25,6 +25,11 @@
 extern "C" {
 #endif
 
+/** Load a system TrueType face or NULL. Release with nmo_system_font_release. */
+NMO_API unsigned char *nmo_system_font_file(const char *face, bool bold, bool italic);
+/** Release bytes returned by nmo_system_font_file. */
+NMO_API void nmo_system_font_release(unsigned char *data);
+
 NMO_API bool nmo_platform_is_windows(void);
 NMO_API size_t nmo_platform_heap_bytes(const void *ptr, size_t requested);
 NMO_API bool nmo_platform_monotonic_ns(uint64_t *out);

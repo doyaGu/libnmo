@@ -254,6 +254,7 @@ endif()
 
 # Core library sources
 set(NMO_CORE_SOURCES
+    src/platform/font_file.c
     src/core/allocator.c
     src/core/arena.c
     src/core/color.c

@@ -185,6 +185,7 @@ set(NMO_ENGINE_SOURCES
     render/effects/scene_draw_queue.c
     render/effects/stencil_shadows.c
     io/media/font.c
+    io/media/font_system.c
     kernel/lifecycle/run.c
     kernel/lifecycle/scene.c
     kernel/lifecycle/scene_membership.c
@@ -222,6 +223,7 @@ if(NMO_BUILD_SHARED)
     endif()
 else()
     add_library(nmo_engine STATIC ${NMO_ENGINE_SOURCES})
+    target_include_directories(nmo_engine PRIVATE ${PROJECT_SOURCE_DIR}/deps)
     target_link_libraries(nmo_engine PUBLIC nmo)
     set(NMO_ENGINE_PC_LIBS "-lnmo_engine")
     # Public: the engine's module records, which tests read, carry the fingerprint

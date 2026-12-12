@@ -37,8 +37,24 @@ static int bb_create_system_font(nmo_engine_block_t *b)
     if (name == NULL || bb_input_int(b, 1, -1) == -1) {
         return NMO_ENGINE_BR_PARAMETERERROR;
     }
-    int32_t font = nmo_engine_font_create(nmo_engine_block_engine(b), name, NULL);
-    nmo_engine_block_set_output_value(b, 0, &font, sizeof(font));
+    size_t length = 0;
+    const char *face = nmo_engine_block_local_data(b, 4, &length, NULL);
+    if (!face || length < 2 || !memchr(face, 0, length) || (unsigned char)*face < 32)
+        face = "Arial";
+    nmo_engine_system_font_t options = {
+        .face = face, .weight = bb_input_int(b, 2, 400),
+        .italic = bb_input_int(b, 3, 0) != 0, .underline = bb_input_int(b, 4, 0) != 0,
+        .resolution = bb_local_int(b, 0, 4), .full_charset = bb_local_int(b, 1, 0) != 0,
+        .control_chars = bb_local_int(b, 2, 0) != 0, .dynamic = bb_local_int(b, 3, 1) != 0,
+        .size = bb_local_int(b, 5, 0)
+    };
+    nmo_object_id_t texture = 0;
+    int32_t font = nmo_engine_font_create_system(nmo_engine_block_engine(b), name,
+                                                  &options, &texture);
+    if (font < 0) return NMO_ENGINE_BR_PARAMETERERROR;
+    if (nmo_engine_block_set_output_value(b, 0, &font, sizeof(font)) != NMO_OK ||
+        nmo_engine_block_set_output_value(b, 1, &texture, sizeof(texture)) != NMO_OK)
+        return NMO_ENGINE_BR_GENERICERROR;
     bb_activate_output(b, 0);
     return NMO_ENGINE_BR_OK;
 }

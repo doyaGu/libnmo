@@ -104,6 +104,10 @@ TEST(engine_interface, fonts_are_numbered_by_name)
     /* A font is numbered from 1; making a font of the same name replaces it there */
     ASSERT_EQ(1, output_int(&f, a, 0));
     ASSERT_EQ(2, output_int(&f, b, 0));
+    ASSERT_TRUE(nmo_engine_font_is_drawable(f.engine, 1));
+    nmo_engine_image_t image = {0};
+    ASSERT_TRUE(nmo_engine_texture_image(f.engine, (nmo_object_id_t)output_int(&f, b, 1), &image));
+    ASSERT_TRUE(image.width >= 128 && image.height >= 64);
     ASSERT_EQ(1, output_int(&f, again, 0));
     ASSERT_EQ(1u, runs(&f, properties));
     /* Deleting font 1 moves B down */

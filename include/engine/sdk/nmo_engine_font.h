@@ -28,6 +28,17 @@ typedef struct nmo_engine_texture_font {
     float space_percentage;
 } nmo_engine_texture_font_t;
 
+/** Options for a system font rasterized into a CKTexture atlas. */
+typedef struct nmo_engine_system_font {
+    const char *face;
+    int32_t weight, resolution, size;
+    bool italic, underline, full_charset, control_chars, dynamic;
+} nmo_engine_system_font_t;
+
+/** Return a drawable font and its texture, or -1 and no texture on failure. */
+NMO_API int32_t nmo_engine_font_create_system(nmo_engine_t *engine, const char *name,
+    const nmo_engine_system_font_t *options, nmo_object_id_t *texture);
+
 /** Create or replace a font by name. A null texture description reserves a system font. */
 NMO_API int32_t nmo_engine_font_create(nmo_engine_t *engine, const char *name,
     const nmo_engine_texture_font_t *description);
