@@ -132,6 +132,69 @@ void eng_block_remove_io(nmo_engine_block_t *block, bool output, uint32_t pos, b
     engine->lifecycle->destroy_object_now(engine, NMO_ARRAY_DATA(eng_io_t, &engine->ios)[index].id);
 }
 
+static const eng_io_t *block_io(const nmo_engine_block_t *block, bool output, int pos)
+{
+    if (block == NULL) return NULL;
+    const eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &block->engine->nodes)[block->node];
+    return eng_node_io(block->engine, node, output, pos);
+}
+
+const char *nmo_engine_block_io_name(const nmo_engine_block_t *block, bool output, int pos)
+{
+    const eng_io_t *io = block_io(block, output, pos);
+    return io != NULL ? nmo_engine_object_name(block->engine, io->id) : NULL;
+}
+
+bool nmo_engine_block_sync_io_names(nmo_engine_block_t *block,
+    const char *const *inputs, uint32_t input_count, const char *const *outputs, uint32_t output_count)
+{
+    if (!block || (input_count && !inputs) || (output_count && !outputs) ||
+        input_count > INT32_MAX || output_count > INT32_MAX) return false;
+    nmo_engine_t *engine = block->engine;
+    const uint32_t old[] = {(uint32_t)nmo_engine_block_input_count(block),
+                            (uint32_t)nmo_engine_block_output_count(block)};
+    const uint32_t count[] = {input_count, output_count};
+    const char *const *names[] = {inputs, outputs};
+    uint32_t live[] = {old[0], old[1]};
+    nmo_world_staged_name_t *edits = NULL;
+    uint32_t staged = 0;
+    /* Append and stage all renames before deleting an IO or changing a link. */
+    for (int side = 0; side < 2; ++side) {
+        for (uint32_t i = 0; i < count[side]; ++i) {
+            const char *name = names[side][i];
+            if (!name) goto rollback;
+            if (i >= old[side]) {
+                if (!eng_block_append_io(block, side != 0, name)) goto rollback;
+                ++live[side];
+                continue;
+            }
+            const eng_io_t *io = block_io(block, side != 0, (int)i);
+            if (!io) goto rollback;
+            const char *previous = nmo_engine_object_name(engine, io->id);
+            if (previous && strcmp(previous, name) == 0) continue;
+            if (!edits) {
+                edits = eng_storage_calloc(engine->host_allocator, input_count + output_count, sizeof(*edits));
+                if (!edits || !nmo_world_storage_reserve_name_buckets(engine->world, input_count + output_count))
+                    goto rollback;
+            }
+            if (!nmo_world_storage_stage_name(engine->world, io->id, name, &edits[staged])) goto rollback;
+            ++staged;
+        }
+    }
+    for (uint32_t i = 0; i < staged; ++i) nmo_world_storage_commit_name(engine->world, &edits[i]);
+    eng_storage_free(engine->host_allocator, edits);
+    for (int side = 0; side < 2; ++side)
+        while (live[side] > count[side]) eng_block_remove_io(block, side != 0, --live[side], true);
+    return true;
+
+rollback:
+    while (staged) nmo_world_storage_abort_name(engine->world, &edits[--staged]);
+    eng_storage_free(engine->host_allocator, edits);
+    for (int side = 0; side < 2; ++side)
+        while (live[side] > old[side]) eng_block_remove_io(block, side != 0, --live[side], true);
+    return false;
+}
+
 bool nmo_engine_block_append_input(nmo_engine_block_t *block, const char *name)
 {
     return block != NULL && name != NULL && eng_block_append_io(block, false, name);

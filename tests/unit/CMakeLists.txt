@@ -496,6 +496,7 @@ if(TARGET nmo_engine)
         test_engine_interface
         test_engine_strings
         test_engine_logics
+        test_engine_block_edits
         test_engine_lights
         test_engine_materials
         test_engine_camera_orbit

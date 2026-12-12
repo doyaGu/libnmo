@@ -229,6 +229,9 @@ void eng_prune_deleted_parameter_refs(nmo_engine_t *engine);
 void eng_notify_parameter_delete(nmo_engine_t *engine, nmo_object_id_t id);
 nmo_status_t eng_load_parameter_object(nmo_engine_t *engine, nmo_object_id_t id);
 eng_param_t *eng_live_value_parameter(const nmo_engine_t *engine, nmo_object_id_t id);
+bool eng_is_packed_struct(const nmo_type_descriptor_t *type, const uint8_t *data, uint32_t size);
+bool eng_read_struct_words(nmo_engine_t *engine, const eng_param_t *source,
+                           int32_t *fields, uint32_t count);
 void eng_retire_parameter_type(const nmo_type_descriptor_t *type, void *user_data);
 void eng_check_parameter_value(nmo_engine_t *engine, nmo_object_id_t id, nmo_guid_t type,
                                 const nmo_type_descriptor_t *desc, uint8_t *data, size_t size);

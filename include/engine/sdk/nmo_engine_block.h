@@ -186,6 +186,11 @@ NMO_API bool nmo_engine_block_queue_environment_mapping(nmo_engine_block_t *bloc
 
 NMO_API int nmo_engine_block_input_count(const nmo_engine_block_t *block);
 NMO_API int nmo_engine_block_output_count(const nmo_engine_block_t *block);
+/** Borrow an IO's current name, or NULL for a missing or unnamed IO. */
+NMO_API const char *nmo_engine_block_io_name(const nmo_engine_block_t *block, bool output, int pos);
+/** Rename retained IOs in place and resize both tails without losing retained links. */
+NMO_API bool nmo_engine_block_sync_io_names(nmo_engine_block_t *block,
+    const char *const *inputs, uint32_t input_count, const char *const *outputs, uint32_t output_count);
 NMO_API bool nmo_engine_block_is_input_active(const nmo_engine_block_t *block, int pos);
 NMO_API bool nmo_engine_block_is_output_active(const nmo_engine_block_t *block, int pos);
 NMO_API void nmo_engine_block_activate_input(nmo_engine_block_t *block, int pos, bool active);
@@ -207,6 +212,13 @@ NMO_API bool nmo_engine_block_replace_outputs(nmo_engine_block_t *block, uint32_
 NMO_API int nmo_engine_block_input_parameter_count(const nmo_engine_block_t *block);
 NMO_API int nmo_engine_block_output_parameter_count(const nmo_engine_block_t *block);
 NMO_API int nmo_engine_block_local_parameter_count(const nmo_engine_block_t *block);
+/** A registered CK structure member's type, or the null GUID past the last member. */
+NMO_API nmo_guid_t nmo_engine_block_struct_member_type(const nmo_engine_block_t *block,
+    nmo_guid_t type, uint32_t member);
+/** Copy connected inputs into the corresponding members of a structure output. */
+NMO_API nmo_status_t nmo_engine_block_pack_struct(nmo_engine_block_t *block, int output);
+/** Copy a structure input's members into the corresponding outputs. */
+NMO_API nmo_status_t nmo_engine_block_unpack_struct(nmo_engine_block_t *block, int input);
 
 typedef enum nmo_engine_block_parameter_role {
     NMO_ENGINE_PARAMETER_INPUT,
@@ -377,6 +389,7 @@ NMO_API const void *nmo_engine_block_local_data(const nmo_engine_block_t *block,
 NMO_API nmo_status_t nmo_engine_block_set_local_bytes(nmo_engine_block_t *block, int pos,
                                                       size_t offset, const void *data,
                                                       size_t size);
+NMO_API nmo_status_t nmo_engine_block_clear_local(nmo_engine_block_t *block, int pos);
 NMO_API nmo_status_t nmo_engine_block_set_local_value(nmo_engine_block_t *block,
                                                       int pos,
                                                       const void *data,

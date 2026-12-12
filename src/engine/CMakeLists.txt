@@ -57,6 +57,7 @@ set(NMO_ENGINE_SOURCES
     kernel/graph/block.c
     kernel/graph/expression.c
     kernel/graph/block_ports.c
+    kernel/graph/block_struct.c
     kernel/lifecycle/behavior_lifetime.c
     render/view/billboard.c
     render/view/camera.c

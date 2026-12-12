@@ -312,15 +312,19 @@ static int bb_all_but_one(nmo_engine_block_t *b)
     return NMO_ENGINE_BR_OK;
 }
 
-static int cb_all_but_one(nmo_engine_block_t *b, uint32_t message)
+static int cb_match_outputs(nmo_engine_block_t *b, uint32_t message)
 {
     if (message != NMO_ENGINE_MSG_EDITED) return NMO_ENGINE_BR_OK;
     int count = nmo_engine_block_input_count(b);
     int outputs = nmo_engine_block_output_count(b);
+    const int original = outputs;
     while (outputs < count) {
         char name[32];
         snprintf(name, sizeof(name), "Out %d", outputs);
-        if (!nmo_engine_block_append_output(b, name)) return NMO_ENGINE_BR_GENERICERROR;
+        if (!nmo_engine_block_append_output(b, name)) {
+            while (outputs > original) nmo_engine_block_remove_output(b, (uint32_t)--outputs);
+            return NMO_ENGINE_BR_GENERICERROR;
+        }
         outputs++;
     }
     while (outputs > count) nmo_engine_block_remove_output(b, (uint32_t)--outputs);
@@ -556,18 +560,23 @@ static int bb_lifo(nmo_engine_block_t *b) { return stack_step(b, false); }
 /* FIFOCallBack, LIFOCallBack: an empty buffer of Stack Size entries */
 static int cb_stack(nmo_engine_block_t *b, uint32_t message)
 {
-    if (message != NMO_ENGINE_MSG_LOAD) {
+    if (message == NMO_ENGINE_MSG_EDITED) return cb_match_outputs(b, message);
+    if (message != NMO_ENGINE_MSG_LOAD && message != NMO_ENGINE_MSG_CREATE &&
+        message != NMO_ENGINE_MSG_SETTINGSEDITED) {
         return NMO_ENGINE_BR_OK;
     }
     nmo_allocator_t *alloc = nmo_engine_host_allocator(nmo_engine_block_engine(b));
-    bb_set_local_int(b, 1, 0);
     int32_t max_size = bb_local_int(b, 2, 8);
-    size_t size = max_size > 0 ? (size_t)max_size * sizeof(int32_t) : 0u;
-    int32_t *zeros = size > 0 ? (int32_t *)nmo_alloc_zeroed_array(alloc, 1u, size, 0u) : NULL;
-    if (size == 0 || zeros != NULL) {
-        nmo_engine_block_set_local_value(b, 0, zeros, size);
-    }
+    if (max_size < 0 || (uint32_t)max_size > UINT32_MAX / sizeof(int32_t))
+        return NMO_ENGINE_BR_PARAMETERERROR;
+    size_t size = (size_t)max_size * sizeof(int32_t);
+    void *zeros = size > 0 ? nmo_alloc_zeroed_array(alloc, 1u, size, 0u) : NULL;
+    if (size && !zeros) return NMO_ENGINE_BR_GENERICERROR;
+    nmo_status_t rc = size ? nmo_engine_block_set_local_value(b, 0, zeros, size)
+                           : nmo_engine_block_clear_local(b, 0);
     nmo_free(alloc, zeros);
+    if (rc != NMO_OK) return NMO_ENGINE_BR_GENERICERROR;
+    bb_set_local_int(b, 1, 0);
     return NMO_ENGINE_BR_OK;
 }
 
@@ -655,9 +664,9 @@ static const nmo_engine_block_desc_t logics_streaming_blocks[] = {
     {NMO_GUID_INIT(0xc044a999, 0xfdfefaf7), "Wait For All", bb_wait_for_all, NULL, NULL},
     {NMO_GUID_INIT(0x1f0b52bf, 0x4c3342dd), "Streaming Event", bb_streaming_event, cb_streaming_event,
      NULL},
-    {NMO_GUID_INIT(0x7160133a, 0x1f2532fe), "Keep Active", bb_keep_active, NULL, NULL},
+    {NMO_GUID_INIT(0x7160133a, 0x1f2532fe), "Keep Active", bb_keep_active, cb_match_outputs, NULL},
     {NMO_GUID_INIT(0x271b61af, 0x41b44d43), "One At A Time", bb_one_at_a_time, cb_one_at_a_time, NULL},
-    {NMO_GUID_INIT(0x7ebc16ce, 0x75ba1301), "All But One", bb_all_but_one, cb_all_but_one, NULL},
+    {NMO_GUID_INIT(0x7ebc16ce, 0x75ba1301), "All But One", bb_all_but_one, cb_match_outputs, NULL},
     {NMO_GUID_INIT(0x79d72fde, 0x2e9d0912), "Random Switch", bb_random_switch, cb_random_switch, NULL},
     {NMO_GUID_INIT(0x010015a6, 0xef597665), "While", bb_while, NULL, NULL},
     {NMO_GUID_INIT(0xfefefefe, 0xfefefefe), "Bool Event", bb_bool_event, NULL, NULL},

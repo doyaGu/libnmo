@@ -17,6 +17,7 @@
 #include "core/nmo_allocator_util.h"
 #include "engine/sdk/nmo_engine_manager_sdk.h"
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 /* ---- Logics/Calculator ---- */
@@ -87,6 +88,32 @@ static int bb_random(nmo_engine_block_t *b)
         if (res[1] > res[3]) { float t = res[1]; res[1] = res[3]; res[3] = t; }
     }
     nmo_engine_block_set_output_value(b, 0, res, count * sizeof(float));
+    return NMO_ENGINE_BR_OK;
+}
+
+static int cb_per_second(nmo_engine_block_t *b, uint32_t message)
+{
+    if (message != NMO_ENGINE_MSG_EDITED) return NMO_ENGINE_BR_OK;
+    const int outputs = nmo_engine_block_output_parameter_count(b);
+    int inputs = nmo_engine_block_input_parameter_count(b);
+    for (int i = 0; i < outputs; ++i) {
+        /* The editor matches the input to the GUID read before promoting an integer output. */
+        nmo_guid_t type = nmo_engine_block_output_parameter_type(b, i);
+        if (nmo_guid_equals(type, CKPGUID_INT) && !nmo_engine_block_retype_parameter(
+                b, NMO_ENGINE_PARAMETER_OUTPUT, (uint32_t)i, CKPGUID_FLOAT, NULL))
+            return NMO_ENGINE_BR_GENERICERROR;
+        if (i < inputs) {
+            if (!nmo_guid_equals(type, nmo_engine_block_input_parameter_type(b, i)) &&
+                !nmo_engine_block_retype_input_chain(b, (uint32_t)i, type, NULL))
+                return NMO_ENGINE_BR_GENERICERROR;
+        } else {
+            char name[32];
+            snprintf(name, sizeof(name), "pIn %d", i);
+            if (!nmo_engine_block_insert_parameter(b, NMO_ENGINE_PARAMETER_INPUT, (uint32_t)i, type, name, false))
+                return NMO_ENGINE_BR_GENERICERROR;
+        }
+    }
+    while (inputs > outputs) nmo_engine_block_remove_parameter(b, NMO_ENGINE_PARAMETER_INPUT, (uint32_t)--inputs);
     return NMO_ENGINE_BR_OK;
 }
 
@@ -191,6 +218,8 @@ static int bb_get_component(nmo_engine_block_t *b)
     bb_deactivate_input(b, 0);
     bb_activate_output(b, 0);
     nmo_guid_t type = nmo_engine_block_input_parameter_type(b, 0);
+    if (!nmo_guid_is_null(nmo_engine_block_struct_member_type(b, type, 0)))
+        return nmo_engine_block_unpack_struct(b, 0) == NMO_OK ? NMO_ENGINE_BR_OK : NMO_ENGINE_BR_GENERICERROR;
     float v[6] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
     nmo_engine_block_get_input_value(b, 0, v, sizeof(v));
     int components = 0;
@@ -383,10 +412,7 @@ static int bb_threshold(nmo_engine_block_t *b)
 
 /* ---- Logics/Calculator ---- */
 
-/*
- * Set Component: the output (color, vector, 2D vector, rectangle or box) made
- * of the inputs. The struct types it also fills (CKStructHelper) are left out.
- */
+/* Set Component builds a value from the connected inputs in member order. */
 static int bb_set_component(nmo_engine_block_t *b)
 {
     bb_deactivate_input(b, 0);
@@ -428,6 +454,8 @@ static int bb_set_component(nmo_engine_block_t *b)
         memcpy(v, n == 2 ? lo : hi, n * sizeof(float));
         memcpy(v + n, n == 2 ? hi : lo, n * sizeof(float));
         nmo_engine_block_set_output_value(b, 0, v, 2 * n * sizeof(float));
+    } else if (!nmo_guid_is_null(nmo_engine_block_struct_member_type(b, out, 0))) {
+        if (nmo_engine_block_pack_struct(b, 0) != NMO_OK) return NMO_ENGINE_BR_GENERICERROR;
     }
     return NMO_ENGINE_BR_OK;
 }
@@ -467,6 +495,70 @@ static const component_kind_t component_kinds[] = {
     {0x70000000u, 3, CKPGUID_VECTOR_INIT, CKPGUID_FLOAT_INIT, NMO_GUID_INIT(0x741f6152, 0x574d1dc6),
      {{1, 0, 1, "X"}, {4, 1, 1, "Y"}, {16, 2, 1, "Z"}}},
 };
+
+static int component_callback(nmo_engine_block_t *b, uint32_t message, bool assemble)
+{
+    if (message == NMO_ENGINE_MSG_LOAD) {
+        if (nmo_engine_block_version(b) <= 0x10000u) {
+            if (!nmo_engine_block_local_parameter_count(b) &&
+                !nmo_engine_block_insert_parameter(b, NMO_ENGINE_PARAMETER_LOCAL, 0,
+                    NMO_GUID(0x5a6a3bd9, 0x07e2797d), "Rectangle/Box Mode", true))
+                return NMO_ENGINE_BR_GENERICERROR;
+            bb_set_local_int(b, 0, 1);
+        }
+        if (assemble) {
+            while (nmo_engine_block_local_parameter_count(b) > 1)
+                nmo_engine_block_remove_parameter(b, NMO_ENGINE_PARAMETER_LOCAL, 1);
+        }
+    }
+    if (message != NMO_ENGINE_MSG_EDITED) return NMO_ENGINE_BR_OK;
+    nmo_guid_t type = assemble ? nmo_engine_block_output_parameter_type(b, 0)
+                               : nmo_engine_block_input_parameter_type(b, 0);
+    /* Quaternion belongs to Modify Component only. */
+    if (nmo_guid_equals(type, CKPGUID_QUATERNION)) return NMO_ENGINE_BR_OK;
+    const component_kind_t *kind = NULL;
+    for (size_t i = 0; i < sizeof(component_kinds) / sizeof(component_kinds[0]); ++i) {
+        if (nmo_guid_equals(component_kinds[i].value_type, type)) kind = &component_kinds[i];
+    }
+    const nmo_engine_block_parameter_role_t role = assemble ? NMO_ENGINE_PARAMETER_INPUT
+                                                          : NMO_ENGINE_PARAMETER_OUTPUT;
+    uint32_t old = (uint32_t)(assemble ? nmo_engine_block_input_parameter_count(b)
+                                       : nmo_engine_block_output_parameter_count(b));
+    uint32_t count = 0;
+    for (;; ++count) {
+        nmo_guid_t member;
+        if (kind) {
+            if (count >= 4 || !kind->parts[count].name) break;
+            member = kind->part_type;
+        } else {
+            member = nmo_engine_block_struct_member_type(b, type, count);
+            if (nmo_guid_is_null(member)) break;
+        }
+        if (count < old) {
+            bool ok = assemble ? nmo_engine_block_retype_input_chain(b, count, member, NULL)
+                               : nmo_engine_block_retype_parameter(b, role, count, member, NULL);
+            if (!ok) return NMO_ENGINE_BR_GENERICERROR;
+        } else {
+            char name[32];
+            snprintf(name, sizeof(name), "Component %u", count + 1u);
+            if (!nmo_engine_block_insert_parameter(b, role, count, member, name, false))
+                return NMO_ENGINE_BR_GENERICERROR;
+        }
+    }
+    if (count == 0) return NMO_ENGINE_BR_OK;
+    while (old > count) nmo_engine_block_remove_parameter(b, role, --old);
+    return NMO_ENGINE_BR_OK;
+}
+
+static int cb_set_component(nmo_engine_block_t *b, uint32_t message)
+{
+    return component_callback(b, message, true);
+}
+
+static int cb_get_component(nmo_engine_block_t *b, uint32_t message)
+{
+    return component_callback(b, message, false);
+}
 
 static const component_kind_t *component_from_flags(uint32_t flags)
 {
@@ -577,16 +669,16 @@ static const nmo_engine_block_desc_t logics_calculator_blocks[] = {
     {NMO_GUID_INIT(0x2d5d6d01, 0x6a353eb0), "Op", bb_op, NULL, NULL},
     {NMO_GUID_INIT(0x15151652, 0xaeefffd5), "Identity", bb_identity, NULL, NULL},
     {NMO_GUID_INIT(0x0c622386, 0x1c3054f7), "Random", bb_random, NULL, NULL},
-    {NMO_GUID_INIT(0x448e54ce, 0x75a655c5), "Per Second", bb_per_second, NULL, NULL},
+    {NMO_GUID_INIT(0x448e54ce, 0x75a655c5), "Per Second", bb_per_second, cb_per_second, NULL},
     {NMO_GUID_INIT(0x47dc3232, 0x64bf203a), "Get Delta Time", bb_get_delta_time, cb_get_delta_time,
      NULL},
     {NMO_GUID_INIT(0x55bc3115, 0x1dfe1e40), "Mini Calculator", bb_mini_calculator, NULL, NULL},
     {NMO_GUID_INIT(0x4bc209b8, 0x5b3679b0), "Calculator", bb_calculator, NULL, NULL},
-    {NMO_GUID_INIT(0x2689057b, 0x1a1a446a), "Get Component", bb_get_component, NULL, NULL},
+    {NMO_GUID_INIT(0x2689057b, 0x1a1a446a), "Get Component", bb_get_component, cb_get_component, NULL},
     {NMO_GUID_INIT(0x3e7335d9, 0x29687f36), "Variation", bb_variation, NULL, NULL},
     {NMO_GUID_INIT(0x6d433e1b, 0x191954b4), "Bezier Transform", bb_bezier_transform, NULL, NULL},
     {NMO_GUID_INIT(0x655e6af4, 0x08c0596f), "Threshold", bb_threshold, NULL, NULL},
-    {NMO_GUID_INIT(0x6e800755, 0x57b64acb), "Set Component", bb_set_component, NULL, NULL},
+    {NMO_GUID_INIT(0x6e800755, 0x57b64acb), "Set Component", bb_set_component, cb_set_component, NULL},
     {NMO_GUID_INIT(0xe5b234f3, 0x35fbacf7), "Modify Component", bb_modify_component, cb_modify_component, NULL},
 };
 

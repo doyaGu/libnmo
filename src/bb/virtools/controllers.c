@@ -14,7 +14,9 @@
 #include "core/nmo_utils.h"
 #include "engine/sdk/nmo_engine_manager_sdk.h"
 #include "object/nmo_class_ids.h"
+#include "type/nmo_param_guids.h"
 
+#include <stdio.h>
 #include <string.h>
 
 static bool key_down(nmo_engine_block_t *b, uint32_t key)
@@ -303,6 +305,23 @@ static int bb_switch_on_key(nmo_engine_block_t *b)
     return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
 }
 
+static nmo_guid_t describe_key(uint32_t position, char *name, size_t size, const void *data)
+{
+    snprintf(name, size, "Key %u", *(const uint32_t *)data + position);
+    return CKPGUID_KEY;
+}
+
+static int cb_switch_on_key(nmo_engine_block_t *b, uint32_t message)
+{
+    if (message != NMO_ENGINE_MSG_EDITED) return NMO_ENGINE_BR_OK;
+    uint32_t pins = (uint32_t)nmo_engine_block_input_parameter_count(b);
+    const uint32_t outputs = (uint32_t)nmo_engine_block_output_count(b);
+    if (pins < outputs && !nmo_engine_block_replace_input_tail(
+            b, pins, outputs - pins, describe_key, &pins)) return NMO_ENGINE_BR_GENERICERROR;
+    while (pins > outputs) nmo_engine_block_remove_parameter(b, NMO_ENGINE_PARAMETER_INPUT, --pins);
+    return NMO_ENGINE_BR_OK;
+}
+
 /* ---- Controllers/Mouse ---- */
 
 /* The outputs Mouse Waiter has, by its "Outputs" setting, in this order. */
@@ -316,6 +335,29 @@ enum {
     MW_MIDDLE_UP = 64,
     MW_ROLL = 128,
 };
+
+static int cb_mouse_waiter(nmo_engine_block_t *b, uint32_t message)
+{
+    if (message == NMO_ENGINE_MSG_RESET || message == NMO_ENGINE_MSG_RESUME) {
+        for (int i = 2; i <= 4; ++i) bb_set_output_int(b, i, 0);
+    } else if (message != NMO_ENGINE_MSG_SETTINGSEDITED) {
+        return NMO_ENGINE_BR_OK;
+    }
+    static const char *const events[] = {
+        "Move Received", "Left Button Down Received", "Left Button Up Received",
+        "Right Button Down Received", "Right Button Up Received", "Middle Button Down Received",
+        "Middle Button Up Received", "Roll Received"
+    };
+    bool stay = bb_local_int(b, 0, 1) != 0;
+    const char *inputs[] = {stay ? "On" : "In", "Off"};
+    const char *outputs[8];
+    uint32_t mask = (uint32_t)bb_local_int(b, 1, 0xffff);
+    uint32_t count = 0;
+    for (unsigned bit = 0; bit < 8; ++bit)
+        if (mask & (1u << bit)) outputs[count++] = events[bit];
+    return nmo_engine_block_sync_io_names(b, inputs, stay ? 2u : 1u, outputs, count)
+        ? NMO_ENGINE_BR_OK : NMO_ENGINE_BR_GENERICERROR;
+}
 
 static int bb_mouse_waiter(nmo_engine_block_t *b)
 {
@@ -524,8 +566,8 @@ static const nmo_engine_block_desc_t controller_blocks[] = {
     {NMO_GUID_INIT(0x0085ebc1,0x21935422),"Joystick Controller",bb_joystick_controller,cb_controller_messages,NULL},
     {NMO_GUID_INIT(0x1af2274b, 0x6b8c1524), "Key Event", bb_key_event, NULL, NULL},
     {NMO_GUID_INIT(0x016d010b, 0x017d010b), "Key Waiter", bb_key_waiter, cb_key_waiter, NULL},
-    {NMO_GUID_INIT(0x1f49612e, 0x6cd63de0), "Switch On Key", bb_switch_on_key, NULL, NULL},
-    {NMO_GUID_INIT(0x014d010b, 0x015d010b), "Mouse Waiter", bb_mouse_waiter, NULL, NULL},
+    {NMO_GUID_INIT(0x1f49612e, 0x6cd63de0), "Switch On Key", bb_switch_on_key, cb_switch_on_key, NULL},
+    {NMO_GUID_INIT(0x014d010b, 0x015d010b), "Mouse Waiter", bb_mouse_waiter, cb_mouse_waiter, NULL},
     {NMO_GUID_INIT(0x5b1f1381, 0x5c640372), "Get Mouse Position", bb_get_mouse_position, NULL, NULL},
     {NMO_GUID_INIT(0x32d26c84, 0x3c741f89), "Get Mouse Displacement", bb_get_mouse_displacement, NULL,
      NULL},

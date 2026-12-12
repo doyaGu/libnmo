@@ -125,6 +125,25 @@ static int bb_ray_intersection(nmo_engine_block_t *b)
 #define PROXIMITY_WASOUT 0
 #define PROXIMITY_WASIN 1
 
+static int cb_proximity(nmo_engine_block_t *b, uint32_t message)
+{
+    if (message != NMO_ENGINE_MSG_SETTINGSEDITED) return NMO_ENGINE_BR_OK;
+    static const char *const names[] = {"In Range", "Out Range", "Enter Range", "Exit Range"};
+    const char *outputs[4];
+    uint32_t mask = (uint32_t)bb_local_int(b, 1, 15);
+    uint32_t old = (uint32_t)nmo_engine_block_output_count(b), count = 0;
+    bool same = true;
+    for (unsigned bit = 0; bit < 4; ++bit) {
+        if (!(mask & (1u << bit))) continue;
+        const char *name = nmo_engine_block_io_name(b, true, (int)count);
+        if (!name || strcmp(name, names[bit]) != 0) same = false;
+        outputs[count++] = names[bit];
+    }
+    if (same && old == count) return NMO_ENGINE_BR_OK;
+    return nmo_engine_block_replace_ports(b, NULL, 0, 0, outputs, count, old, NULL, 0, 0)
+        ? NMO_ENGINE_BR_OK : NMO_ENGINE_BR_GENERICERROR;
+}
+
 static int bb_proximity(nmo_engine_block_t *b)
 {
     bb_deactivate_input(b, 0);
@@ -256,7 +275,7 @@ static int bb_is_in_view_frustum(nmo_engine_block_t *b)
 static const nmo_engine_block_desc_t logics_test_blocks[] = {
     {NMO_GUID_INIT(0x17d66d26, 0x726b7dec), "Test", bb_test, NULL, NULL},
     {NMO_GUID_INIT(0x671e4a87, 0x383b2912), "Ray Intersection", bb_ray_intersection, NULL, NULL},
-    {NMO_GUID_INIT(0x5321cacb, 0xdcdc5213), "Proximity", bb_proximity, NULL, NULL},
+    {NMO_GUID_INIT(0x5321cacb, 0xdcdc5213), "Proximity", bb_proximity, cb_proximity, NULL},
     {NMO_GUID_INIT(0x671e5a87, 0x383b2372), "Ray Box Intersection", bb_ray_box_intersection, NULL,
      NULL},
     {NMO_GUID_INIT(0x45484b53, 0x08eb1fab), "Object Between", bb_object_between, NULL, NULL},

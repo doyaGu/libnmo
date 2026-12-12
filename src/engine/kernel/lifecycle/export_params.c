@@ -6,6 +6,7 @@
 #include "export_internal.h"
 
 #include "core/nmo_utils.h"
+#include "format/nmo_chunk.h"
 #include "object/builtin/nmo_parameter_schemas.h"
 #include "object/builtin/nmo_parameterout_schemas.h"
 #include "object/nmo_class_ids.h"
@@ -110,6 +111,17 @@ nmo_status_t eng_export_project_param_value(
         dst->object_ref = nmo_ref_from_id(mapped);
         nmo_array_clear(&dst->buffer_data);
         return NMO_OK;
+    }
+
+    /* A packed CKStructSaver value replaces the authored tuple on export. */
+    if (eng_is_packed_struct(type_desc, data, size)) {
+        nmo_chunk_t *chunk = NULL;
+        NMO_RETURN_IF_ERROR(nmo_chunk_deserialize(data, size, ctx->arena, &chunk));
+        reset_param_non_buffer_lanes(dst);
+        nmo_array_clear(&dst->buffer_data);
+        dst->mode = CKPARAM_MODE_SUBCHUNK;
+        dst->subchunk = chunk;
+        return nmo_parameter_remap_subchunk(dst, ctx->arena, ctx->map_id, ctx->user);
     }
 
     /* Preserve unchanged struct/custom plugin sub-chunks left unflattened in world. */

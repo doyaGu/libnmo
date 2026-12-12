@@ -678,6 +678,7 @@ void nmo_engine_block_read_input_fields(nmo_engine_block_t *block, int pos, nmo_
     eng_param_t *source = eng_block_read_source(block, pos);
     if (source != NULL && eng_param_value(block->engine, source)->data != NULL &&
         (nmo_guid_is_null(type) || nmo_guid_equals(type, source->type))) {
+        if (eng_read_struct_words(block->engine, source, fields, count)) return;
         for (uint32_t i = 0; i < count; i++) {
             eng_struct_field(block->engine, source->id, eng_param_value(block->engine, source)->data, eng_param_value(block->engine, source)->size, i, &fields[i]);
         }
@@ -705,6 +706,11 @@ nmo_status_t nmo_engine_block_set_local_bytes(nmo_engine_block_t *block, int pos
         return NMO_ERR_INVALID_ARGUMENT;
     if (size != 0) memmove(eng_param_value(block->engine, param)->data + offset, data, size);
     return NMO_OK;
+}
+
+nmo_status_t nmo_engine_block_clear_local(nmo_engine_block_t *block, int pos)
+{
+    return block ? eng_param_clear(block->engine, eng_block_local(block, pos)) : NMO_ERR_INVALID_ARGUMENT;
 }
 
 nmo_status_t nmo_engine_block_set_local_value(nmo_engine_block_t *block, int pos,
