@@ -52,8 +52,10 @@ static int bb_create_system_font(nmo_engine_block_t *b)
     int32_t font = nmo_engine_font_create_system(nmo_engine_block_engine(b), name,
                                                   &options, &texture);
     if (font < 0) return NMO_ENGINE_BR_PARAMETERERROR;
+    /* Older graphs (including Ballance's debug font) only expose the font. */
     if (nmo_engine_block_set_output_value(b, 0, &font, sizeof(font)) != NMO_OK ||
-        nmo_engine_block_set_output_value(b, 1, &texture, sizeof(texture)) != NMO_OK)
+        (nmo_engine_block_output_parameter_count(b) > 1 &&
+         nmo_engine_block_set_output_value(b, 1, &texture, sizeof(texture)) != NMO_OK))
         return NMO_ENGINE_BR_GENERICERROR;
     bb_activate_output(b, 0);
     return NMO_ENGINE_BR_OK;
