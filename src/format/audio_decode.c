@@ -10,7 +10,8 @@
 #define STB_VORBIS_NO_PUSHDATA_API
 #if defined(_MSC_VER)
 #pragma warning(push)
-#pragma warning(disable: 4244 4456 4457)
+/* The first seek probe initializes mid before the second probe uses it. */
+#pragma warning(disable: 4244 4456 4457 4701)
 #elif defined(__GNUC__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wshadow"

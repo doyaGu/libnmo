@@ -402,6 +402,11 @@ static nmo_status_t nmo_copy_trimmed_segment(
     NMO_RETURN_OK();
 }
 
+static void *struct_array_alloc(void *user_data, size_t size, size_t alignment)
+{
+    return nmo_arena_alloc(user_data, size, alignment);
+}
+
 /* A raw address is never an input value. Scalar pointers and dynamically
  * sized arrays require an explicit owner, fixed arrays live in the struct. */
 static nmo_status_t parse_elements(
@@ -429,8 +434,8 @@ static nmo_status_t parse_elements(
     nmo_array_t array = {0};
     uint8_t *items = dest;
     if (dynamic) {
-        nmo_allocator_t allocator;
-        NMO_RETURN_IF_ERROR(nmo_arena_get_allocator(arena, &allocator));
+        /* The arena reclaims the array storage on rewind or destruction. */
+        nmo_allocator_t allocator = nmo_allocator_custom(struct_array_alloc, NULL, arena);
         NMO_RETURN_IF_ERROR(nmo_array_init(&array, element->size, 0, &allocator));
     } else if (pointer) {
         items = count ? nmo_arena_alloc(arena, count * element->size, element->alignment) : NULL;

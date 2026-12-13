@@ -98,7 +98,7 @@ int32_t nmo_engine_font_create_system(nmo_engine_t *engine, const char *name,
             draw_atlas(engine->host_allocator, image, options);
             const nmo_engine_texture_font_t desc = {
                 .texture = id, .zone = {0, 0, (float)w, (float)h},
-                .grid = {16, options->full_charset ? 16 : 8}, .space_percentage = 0.3f
+                .grid = {16.0f, options->full_charset ? 16.0f : 8.0f}, .space_percentage = 0.3f
             };
             int32_t font = nmo_engine_font_create(engine, name, &desc);
             if (nmo_engine_font_is_drawable(engine, font)) {

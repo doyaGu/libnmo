@@ -1598,35 +1598,7 @@ TEST(type_string, type_value_to_string_pointer_array_uses_metadata_count) {
     teardown();
 }
 
-TEST(type_string, type_value_to_string_nmo_array_uses_array_count) {
-    setup();
-
-    ASSERT_EQ(NMO_OK, nmo_register_builtin_types(registry));
-    const nmo_type_descriptor_t *type = NULL;
-    ASSERT_EQ(NMO_OK, register_test_inline_array_type(&type));
-
-    uint32_t items[] = {11u, 22u};
-    test_inline_array_t value;
-    memset(&value, 0, sizeof(value));
-    value.total = 2;
-    value.values.data = items;
-    value.values.count = 2;
-    value.values.capacity = 2;
-    value.values.element_size = sizeof(items[0]);
-
-    char buffer[128];
-    nmo_status_t result = nmo_type_value_to_string(&value, type, registry, buffer, sizeof(buffer));
-    ASSERT_EQ(NMO_OK, result);
-    ASSERT_STR_EQ("{total=2, values=[2]}", buffer);
-    nmo_arena_t *storage = nmo_arena_create(NULL, 4096);
-    ASSERT_EQ(NMO_OK, nmo_type_struct_from_string_in_arena(
-        &value, type, registry, "{total=3, values=[4, 5, 6]}", storage));
-    ASSERT_EQ(3u, value.values.count);
-    ASSERT_EQ(6u, ((uint32_t *)value.values.data)[2]);
-    nmo_arena_destroy(storage);
-
-    teardown();
-}
+#include "type_string_arena_array_case.h"
 
 TEST(type_string, type_field_to_string_reports_array_count_not_storage_bytes) {
     setup();
