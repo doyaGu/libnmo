@@ -362,6 +362,24 @@ static void nmo_level_locate_scene_ids(
     state->level_scene_id_count = count;
 }
 
+/* The embedded scene retains its file layout (including CKBeObject
+ * priority). Only the reference slots have already become runtime IDs.
+ * Read those without a file mapping, with the same layout as scene_set. */
+static nmo_status_t nmo_level_read_edit_scene(
+    const nmo_chunk_t *sub,
+    nmo_arena_t *arena,
+    nmo_scene_state_t *scene)
+{
+    nmo_chunk_t *runtime = nmo_chunk_clone(sub, arena);
+    if (runtime == NULL) return NMO_ERR_NOMEM;
+    runtime->chunk_options &= ~(uint32_t)NMO_CHUNK_OPTION_FILE;
+    nmo_chunk_set_file_context(runtime, NULL);
+    NMO_RETURN_IF_ERROR(nmo_chunk_start_read(runtime));
+    nmo_deserialize_context_t ctx =
+        nmo_deserialize_context_create(arena, NULL, NULL, NMO_DESER_FLAG_FILE_MODE);
+    return nmo_scene_deserialize(scene, runtime, NULL, &ctx);
+}
+
 nmo_status_t nmo_level_scene_join(
     nmo_level_state_t *state,
     nmo_arena_t *arena,
@@ -380,16 +398,7 @@ nmo_status_t nmo_level_scene_join(
     if (scene == NULL || nmo_scene_vtable.create(scene, NULL, NULL) != NMO_OK) {
         return NMO_ERR_NOMEM;
     }
-    /* the chunk holds runtime ids where its ids are: read as a chunk of no
-       file, which takes them as they are (a file's would read indices) */
-    nmo_chunk_t *runtime = nmo_chunk_clone(sub, arena);
-    nmo_status_t status = runtime != NULL ? NMO_OK : NMO_ERR_NOMEM;
-    if (status == NMO_OK) {
-        runtime->chunk_options &= ~(uint32_t)NMO_CHUNK_OPTION_FILE;
-        nmo_chunk_set_file_context(runtime, NULL);
-        status = nmo_chunk_start_read(runtime);
-    }
-    if (status == NMO_OK) status = nmo_scene_deserialize(scene, runtime, NULL, NULL);
+    nmo_status_t status = nmo_level_read_edit_scene(sub, arena, scene);
     const nmo_scene_object_desc_t *of = NULL;
     nmo_scene_object_desc_t *present = NULL;
     nmo_scene_object_desc_t *descs =
@@ -464,14 +473,7 @@ nmo_status_t nmo_level_scene_set_object_flags(
     if (scene == NULL || nmo_scene_vtable.create(scene, NULL, NULL) != NMO_OK) {
         return NMO_ERR_NOMEM;
     }
-    nmo_chunk_t *runtime = nmo_chunk_clone(sub, arena);
-    nmo_status_t status = runtime != NULL ? NMO_OK : NMO_ERR_NOMEM;
-    if (status == NMO_OK) {
-        runtime->chunk_options &= ~(uint32_t)NMO_CHUNK_OPTION_FILE;
-        nmo_chunk_set_file_context(runtime, NULL);
-        status = nmo_chunk_start_read(runtime);
-    }
-    if (status == NMO_OK) status = nmo_scene_deserialize(scene, runtime, NULL, NULL);
+    nmo_status_t status = nmo_level_read_edit_scene(sub, arena, scene);
     nmo_scene_object_desc_t *present = NULL;
     nmo_scene_object_desc_t *descs =
         status == NMO_OK ? (nmo_scene_object_desc_t *)scene->object_descs.data : NULL;
