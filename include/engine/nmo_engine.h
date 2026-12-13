@@ -368,6 +368,10 @@ NMO_API bool nmo_engine_behavior_is_active(const nmo_engine_t *engine,
 NMO_API bool nmo_engine_parent_script_is_active(const nmo_engine_t *engine,
                                                 nmo_object_id_t behavior_id);
 NMO_API bool nmo_engine_io_is_active(const nmo_engine_t *engine, nmo_object_id_t io_id);
+/** Stage or clear a pulse on an existing IO between calls. This does not run
+ * the owner, change links or schedule scripts. For a graph call, set a graph
+ * input or a child output before nmo_engine_call_behavior(). */
+NMO_API nmo_status_t nmo_engine_set_io_active(nmo_engine_t *engine, nmo_object_id_t io_id, bool active);
 /** Move one outgoing link within an IO. The graph's own link order is unchanged. */
 NMO_API nmo_status_t nmo_engine_move_io_link(nmo_engine_t *engine, nmo_object_id_t io_id,
                                             uint32_t from, uint32_t to);

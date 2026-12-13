@@ -506,6 +506,15 @@ bool nmo_engine_io_is_active(const nmo_engine_t *engine, nmo_object_id_t io_id)
     return index >= 0 && NMO_ARRAY_DATA(eng_io_t, &engine->ios)[index].active;
 }
 
+nmo_status_t nmo_engine_set_io_active(nmo_engine_t *engine, nmo_object_id_t io_id, bool active)
+{
+    if (engine == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    int32_t index = eng_map_get(&engine->io_map, io_id);
+    if (index < 0 || eng_destroyed(engine, io_id)) return NMO_ERR_NOT_FOUND;
+    NMO_ARRAY_DATA(eng_io_t, &engine->ios)[index].active = active;
+    return NMO_OK;
+}
+
 nmo_status_t nmo_engine_move_io_link(nmo_engine_t *engine, nmo_object_id_t io_id,
                                      uint32_t from, uint32_t to)
 {
