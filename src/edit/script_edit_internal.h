@@ -36,10 +36,13 @@ struct nmo_script_edit_tx {
     nmo_array_t changed_object_ids;
     nmo_ref_edge_t *baseline_broken_refs;
     size_t baseline_broken_ref_count;
+    nmo_hash_table_t *baseline_shared_sources;
     nmo_behavior_interface_diagnostics_t baseline_interface_diag;
     nmo_array_t removed_io_refs;
     bool finished;
 };
+
+nmo_status_t script_edit_capture_shared_sources(nmo_script_edit_tx_t *tx);
 
 nmo_status_t script_edit_note_changed_id(
     nmo_script_edit_tx_t *tx,

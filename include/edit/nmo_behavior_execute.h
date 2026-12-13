@@ -20,6 +20,11 @@ typedef struct nmo_behavior_execution nmo_behavior_execution_t;
 
 typedef void (*nmo_behavior_execution_attachment_dispose_fn)(void *data);
 
+/* Optional validation_flags modifier for editing an existing document.
+ * Preserve shared-input loops only when every edge in the loop predates
+ * the action. Wiring operations and new documents remain strict. */
+#define NMO_BEHAVIOR_EXECUTE_PRESERVE_SHARED_CYCLES (1u << 16)
+
 typedef struct nmo_behavior_execute_options {
     const char *label;
     const nmo_load_options_t *load_options;

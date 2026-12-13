@@ -1,4 +1,5 @@
 #include "edit/nmo_behavior_execute.h"
+#include "script_edit_internal.h"
 #include "core/nmo_allocator_util.h"
 #include "document/nmo_document_file_state.h"
 #include "document/nmo_document_load.h"
@@ -523,6 +524,12 @@ static nmo_status_t nmo_behavior_execute_internal(
         return behavior_execute_destroy_preserving_error(execution, status);
     }
 
+    if (resolved_options.validation_flags & NMO_BEHAVIOR_EXECUTE_PRESERVE_SHARED_CYCLES) {
+        status = script_edit_capture_shared_sources(execution->tx);
+        if (status != NMO_OK) {
+            return behavior_execute_destroy_preserving_error(execution, status);
+        }
+    }
     status = action(execution, user_data);
     if (status != NMO_OK) {
         behavior_execute_error_snapshot_t error =

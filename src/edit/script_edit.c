@@ -27,6 +27,7 @@ static void script_edit_tx_destroy(nmo_script_edit_tx_t *tx)
             nmo_document_release(tx->document);
         }
         free(tx->baseline_broken_refs);
+        nmo_hash_table_destroy(tx->baseline_shared_sources);
     }
     free(tx);
 }
@@ -807,6 +808,50 @@ static nmo_status_t validate_behavior_link_owners(
     return NMO_OK;
 }
 
+nmo_status_t script_edit_capture_shared_sources(nmo_script_edit_tx_t *tx)
+{
+    nmo_object_repository_t *repo = nmo_document_internal_repository(tx->document);
+    const nmo_type_registry_t *registry = nmo_document_internal_type_registry(tx->document);
+    if (!repo || !registry || tx->baseline_shared_sources) return NMO_ERR_INVALID_STATE;
+    tx->baseline_shared_sources = nmo_hash_table_create(
+        nmo_context_get_allocator(tx->ctx), sizeof(nmo_object_id_t), sizeof(nmo_object_id_t), 32, NULL, NULL);
+    if (!tx->baseline_shared_sources) return NMO_ERR_NOMEM;
+    size_t count = nmo_object_repository_get_count(repo);
+    for (size_t i = 0; i < count; ++i) {
+        nmo_object_t *object = nmo_object_repository_get_by_index(repo, i);
+        const nmo_parameterin_state_t *input = script_edit_get_object_state(
+            registry, object, NMO_CID_PARAMETERIN, CKPGUID_PARAMETERIN);
+        if (!input || !input->is_shared) continue;
+        nmo_object_id_t id = nmo_object_get_id(object);
+        nmo_object_id_t source = nmo_parameterin_source_id(input);
+        NMO_RETURN_IF_ERROR(nmo_hash_table_insert(tx->baseline_shared_sources, &id, &source));
+    }
+    return NMO_OK;
+}
+
+/* Called only after strict validation rejects a chain. Following more
+ * unchanged, live input edges than the original table contains proves
+ * repetition. Missing inputs, rewiring and non-shared tails fail closed. */
+static bool preserved_shared_cycle(
+    const nmo_script_edit_tx_t *tx, const nmo_type_registry_t *registry,
+    nmo_object_repository_t *repo, nmo_object_id_t id)
+{
+    if (!tx->baseline_shared_sources) return false;
+    size_t limit = nmo_hash_table_size(tx->baseline_shared_sources);
+    const nmo_object_id_t start = id;
+    for (size_t i = 0; i < limit; ++i) {
+        nmo_object_id_t source;
+        if (!nmo_hash_table_lookup(tx->baseline_shared_sources, &id, &source) ||
+            !source || script_edit_is_pending_destroy(tx, id)) return false;
+        const nmo_parameterin_state_t *input = script_edit_find_state_in_repo(
+            registry, repo, id, NMO_CID_PARAMETERIN, CKPGUID_PARAMETERIN, NULL);
+        if (!input || !input->is_shared || source != nmo_parameterin_source_id(input)) return false;
+        id = source;
+        if (id == start) return true;
+    }
+    return nmo_hash_table_lookup(tx->baseline_shared_sources, &id, NULL) != 0;
+}
+
 static nmo_status_t validate_parameter_links(
     const nmo_script_edit_tx_t *tx,
     nmo_object_repository_t *repo,
@@ -852,8 +897,11 @@ static nmo_status_t validate_parameter_links(
                 nmo_parameterin_source_id(state);
             if (source_id != 0) {
                 if (state->is_shared) {
-                    NMO_RETURN_IF_ERROR(script_edit_check_shared_source(
-                        registry, repo, nmo_object_get_id(object), source_id, visited));
+                    nmo_object_id_t id = nmo_object_get_id(object);
+                    nmo_status_t status = script_edit_check_shared_source(
+                        registry, repo, id, source_id, visited);
+                    if (status != NMO_OK && (status != NMO_ERR_VALIDATION_FAILED ||
+                        !preserved_shared_cycle(tx, registry, repo, id))) return status;
                 } else if (!script_edit_get_value_parameter_state(
                                registry, nmo_object_repository_find_by_id(repo, source_id))) {
                     return NMO_ERR_VALIDATION_FAILED;
