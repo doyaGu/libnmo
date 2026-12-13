@@ -5,6 +5,7 @@
 
 #include "nmo.h"
 #include "test_framework.h"
+#include "../../src/core/arena_internal.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -321,6 +322,73 @@ TEST(arena, rewind_to_a_mark_before_the_first_block) {
     nmo_arena_destroy(arena);
 }
 
+TEST(arena, extend_grows_the_latest_allocation_in_place) {
+    nmo_arena_t *arena = nmo_arena_create(NULL, 1024);
+    ASSERT_NOT_NULL(arena);
+    uint8_t *first = (uint8_t *)nmo_arena_alloc(arena, 32, 8);
+    uint8_t *last = (uint8_t *)nmo_arena_alloc(arena, 64, 8);
+    ASSERT_NOT_NULL(first);
+    ASSERT_NOT_NULL(last);
+    memset(last, 0x5A, 64);
+    size_t used = nmo_arena_bytes_used(arena);
+
+    ASSERT_TRUE(nmo_arena_extend(arena, last, 64, 256));
+    ASSERT_EQ(used + 192, nmo_arena_bytes_used(arena));
+    for (size_t i = 0; i < 64; ++i) ASSERT_EQ(0x5A, last[i]);
+    /* The next allocation starts after the extended one. */
+    uint8_t *next = (uint8_t *)nmo_arena_alloc(arena, 8, 8);
+    ASSERT_TRUE(next >= last + 256);
+
+    /* Only the latest allocation, at its exact size, and only within the block. */
+    ASSERT_FALSE(nmo_arena_extend(arena, last, 256, 512));
+    ASSERT_FALSE(nmo_arena_extend(arena, first, 32, 64));
+    ASSERT_FALSE(nmo_arena_extend(arena, next, 4, 16));
+    ASSERT_FALSE(nmo_arena_extend(arena, next, 8, 4096));
+    ASSERT_TRUE(nmo_arena_extend(arena, next, 8, 16));
+
+    nmo_arena_destroy(arena);
+}
+
+TEST(arena, grow_copies_when_it_cannot_extend) {
+    nmo_arena_t *arena = nmo_arena_create(NULL, 1024);
+    ASSERT_NOT_NULL(arena);
+    uint32_t *values = (uint32_t *)nmo_arena_grow(arena, NULL, 0, 0, 4 * sizeof(uint32_t), 4);
+    ASSERT_NOT_NULL(values);
+    for (uint32_t i = 0; i < 4; ++i) values[i] = i + 1;
+
+    uint32_t *same = (uint32_t *)nmo_arena_grow(arena, values, 4 * sizeof(uint32_t),
+                                                4 * sizeof(uint32_t), 8 * sizeof(uint32_t), 4);
+    ASSERT_EQ(values, same);
+
+    void *other = nmo_arena_alloc(arena, 16, 4);
+    ASSERT_NOT_NULL(other);
+    uint32_t *moved = (uint32_t *)nmo_arena_grow(arena, same, 8 * sizeof(uint32_t),
+                                                 3 * sizeof(uint32_t), 16 * sizeof(uint32_t), 4);
+    ASSERT_NOT_NULL(moved);
+    ASSERT_TRUE(moved != same);
+    for (uint32_t i = 0; i < 3; ++i) ASSERT_EQ(i + 1, moved[i]);
+    /* The old buffer is left as it was for anything still pointing at it. */
+    for (uint32_t i = 0; i < 4; ++i) ASSERT_EQ(i + 1, same[i]);
+
+    nmo_arena_destroy(arena);
+}
+
+TEST(arena, array_growth_leaves_no_copies_while_latest) {
+    nmo_arena_t *arena = nmo_arena_create(NULL, 64 * 1024);
+    ASSERT_NOT_NULL(arena);
+    nmo_arena_array_t array;
+    ASSERT_EQ(NMO_OK, nmo_arena_array_init(&array, sizeof(uint32_t), 0, arena));
+    for (uint32_t i = 0; i < 1000; ++i) {
+        ASSERT_EQ(NMO_OK, nmo_arena_array_append(&array, &i));
+    }
+    /* Doubling from 4 to 1024 entries took only the final buffer. */
+    ASSERT_EQ(array.capacity * sizeof(uint32_t), nmo_arena_bytes_used(arena));
+    for (uint32_t i = 0; i < 1000; ++i) {
+        ASSERT_EQ(i, *(uint32_t *)nmo_arena_array_get(&array, i));
+    }
+    nmo_arena_destroy(arena);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(arena, create_destroy);
     REGISTER_TEST(arena, create_with_custom_allocator);
@@ -341,4 +409,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(arena, oversized_allocation_keeps_the_current_block);
     REGISTER_TEST(arena, blocks_grow_past_allocations_larger_than_them);
     REGISTER_TEST(arena, rewind_to_a_mark_before_the_first_block);
+    REGISTER_TEST(arena, extend_grows_the_latest_allocation_in_place);
+    REGISTER_TEST(arena, grow_copies_when_it_cannot_extend);
+    REGISTER_TEST(arena, array_growth_leaves_no_copies_while_latest);
 TEST_MAIN_END()

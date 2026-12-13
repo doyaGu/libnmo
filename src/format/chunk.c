@@ -27,12 +27,12 @@ nmo_status_t nmo_chunk_array_reserve(nmo_chunk_array_t *array,
     if (!nmo_safe_mul_size(capacity, element_size, &bytes)) {
         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR, "Chunk array size overflow");
     }
-    void *data = nmo_arena_alloc(arena, bytes, element_size >= 8 ? 8 : 4);
+    /* Grows in place while the array is the arena's latest allocation. */
+    void *data = nmo_arena_grow(arena, array->data, array->capacity * element_size,
+                                array->count * element_size, bytes,
+                                element_size >= 8 ? 8 : 4);
     if (data == NULL) {
         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR, "Failed to allocate chunk array");
-    }
-    if (array->data != NULL && array->count > 0) {
-        memcpy(data, array->data, array->count * element_size);
     }
     array->data = data;
     array->capacity = capacity;

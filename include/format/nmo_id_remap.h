@@ -55,6 +55,18 @@ typedef struct nmo_id_remap {
 nmo_id_remap_t *nmo_id_remap_create(nmo_arena_t *arena);
 
 /**
+ * @brief Make room for `count` entries with old IDs below `count`
+ *
+ * Sizes the table once for a known number of mappings, so adding them does
+ * not leave outgrown copies in the arena.
+ *
+ * @param remap Remap table
+ * @param count Number of entries, and the bound of the old IDs, to hold
+ * @return NMO_OK on success, NMO_ERR_NOMEM when the arena cannot hold them
+ */
+nmo_status_t nmo_id_remap_reserve(nmo_id_remap_t *remap, size_t count);
+
+/**
  * @brief Destroy an ID remap table
  * 
  * @param remap Remap table to destroy

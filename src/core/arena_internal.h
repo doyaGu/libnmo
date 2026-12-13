@@ -3,6 +3,19 @@
 
 #include "core/nmo_arena.h"
 
+/* Grow `ptr`, the latest allocation (`old_size` bytes) in the arena's current
+ * block, to `new_size` bytes where it is, when the block has room. Returns
+ * false, changing nothing, for any other pointer or when it does not fit. */
+bool nmo_arena_extend(nmo_arena_t *arena, void *ptr, size_t old_size, size_t new_size);
+
+/* `ptr` (an allocation of `old_size` bytes, or NULL) grown to `new_size`
+ * bytes: extended in place when it is the arena's latest allocation and fits,
+ * otherwise a fresh allocation holding a copy of its first `keep` bytes. The
+ * old buffer stays in the arena, since other holders may still point at it.
+ * NULL when out of memory. */
+void *nmo_arena_grow(nmo_arena_t *arena, void *ptr, size_t old_size, size_t keep,
+                     size_t new_size, size_t alignment);
+
 /* Transfer all blocks from a private, unmarked arena using the same allocator.
  * The donor is empty afterwards and still needs to be destroyed. */
 void nmo_arena_adopt_blocks(nmo_arena_t *arena, nmo_arena_t *donor);

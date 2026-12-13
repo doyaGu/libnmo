@@ -259,6 +259,37 @@ void *nmo_arena_alloc(nmo_arena_t *arena, size_t size, size_t alignment) {
     return fresh->data + aligned_used;
 }
 
+bool nmo_arena_extend(nmo_arena_t *arena, void *ptr, size_t old_size, size_t new_size) {
+    if (arena == NULL || ptr == NULL || arena->current == NULL || new_size < old_size) {
+        return false;
+    }
+    nmo_arena_chunk_t *chunk = arena->current;
+    uintptr_t start = (uintptr_t)chunk->data;
+    uintptr_t at = (uintptr_t)ptr;
+    if (at < start || at - start > chunk->used || chunk->used - (at - start) != old_size) {
+        return false;
+    }
+    size_t offset = (size_t)(at - start);
+    if (new_size > chunk->size - offset) {
+        return false;
+    }
+    chunk->used = offset + new_size;
+    arena->bytes_used += new_size - old_size;
+    return true;
+}
+
+void *nmo_arena_grow(nmo_arena_t *arena, void *ptr, size_t old_size, size_t keep,
+                     size_t new_size, size_t alignment) {
+    if (ptr != NULL && nmo_arena_extend(arena, ptr, old_size, new_size)) {
+        return ptr;
+    }
+    void *grown = nmo_arena_alloc(arena, new_size, alignment);
+    if (grown != NULL && ptr != NULL && keep != 0) {
+        memcpy(grown, ptr, keep < new_size ? keep : new_size);
+    }
+    return grown;
+}
+
 void nmo_arena_adopt_blocks(nmo_arena_t *arena, nmo_arena_t *donor) {
     NMO_DEBUG_ASSERT(arena != donor && donor->mark_depth == 0);
     NMO_DEBUG_ASSERT(arena->allocator.alloc == donor->allocator.alloc &&

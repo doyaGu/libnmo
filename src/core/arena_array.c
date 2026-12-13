@@ -8,6 +8,7 @@
 #include "core/nmo_arena_array.h"
 #include "core/nmo_error.h"
 #include "core/nmo_utils.h"
+#include "arena_internal.h"
 #include <stddef.h>
 #include <stdalign.h>
 #include <string.h>
@@ -212,6 +213,15 @@ nmo_status_t nmo_arena_array_reserve(nmo_arena_array_t *array, size_t capacity) 
     size_t new_size = 0;
     if (!nmo_safe_mul_size(capacity, array->element_size, &new_size)) {
         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR, "array byte size overflow");
+    }
+
+    /* While the array is the arena's latest allocation it grows where it is,
+     * leaving no copy behind. */
+    if (array->data != NULL &&
+        nmo_arena_extend(array->arena, array->data, array->capacity * array->element_size,
+                         new_size)) {
+        array->capacity = capacity;
+        NMO_RETURN_OK();
     }
 
     size_t alignment = NMO_ARENA_ARRAY_ALIGN;

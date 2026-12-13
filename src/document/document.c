@@ -135,6 +135,7 @@ nmo_status_t nmo_document_clone(nmo_context_t *ctx, const nmo_document_t *source
     }
     if (count > 0 && status == NMO_OK) {
         nmo_id_remap_t *remap = nmo_id_remap_create(document->arena);
+        if (remap != NULL && nmo_id_remap_reserve(remap, count) != NMO_OK) remap = NULL;
         nmo_chunk_file_context_t *file_ctx = (nmo_chunk_file_context_t *)nmo_arena_alloc(
             document->arena, sizeof(nmo_chunk_file_context_t), _Alignof(nmo_chunk_file_context_t));
         if (remap == NULL || file_ctx == NULL) {

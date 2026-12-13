@@ -180,7 +180,9 @@ nmo_status_t nmo_chunk_check_size(nmo_chunk_t *chunk, size_t needed_bytes) {
             chunk->data.count = state->current_pos;
         }
 
-        if (new_size > chunk->data.capacity) {
+        /* A buffer reserved for the expected size is used as it is: it grows
+         * only when the write does not fit it. */
+        if (required_size > chunk->data.capacity) {
             size_t reserve_cap = new_size;
             if (chunk->data.capacity > 0) {
                 size_t doubled = chunk->data.capacity <= (size_t)UINT32_MAX / 2u

@@ -695,6 +695,9 @@ nmo_status_t nmo_object_system_prepare_loaded_objects(
     nmo_id_remap_t *remap_table = NULL;
     if (created_objects != NULL) {
         remap_table = nmo_id_remap_create(scratch_arena);
+        if (remap_table != NULL && nmo_id_remap_reserve(remap_table, desc_count) != NMO_OK) {
+            remap_table = NULL;
+        }
         if (remap_table == NULL) {
             if (logger) {
                 nmo_log(logger, NMO_LOG_ERROR,

@@ -1889,14 +1889,14 @@ static nmo_status_t nmo_mesh_serialize_internal(
                 "Vertex buffer exceeds serialized limits");
         }
 
-        uint32_t *buffer = (uint32_t *)nmo_arena_alloc(
-            arena, buffer_dwords * sizeof(uint32_t),
-            alignof(uint32_t));
-        if (!buffer) {
-            NMO_RETURN_ERROR(
-                NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
-                "Failed to allocate vertex buffer");
-        }
+        result = nmo_chunk_write_dword(
+            out_chunk, (uint32_t)(buffer_dwords + 1u));
+        if (result != NMO_OK) return result;
+        /* Filled in the chunk itself: a staging buffer would be left in the
+           arena and keep the chunk data from growing where it is. */
+        uint32_t *buffer = NULL;
+        result = nmo_chunk_lock_write_buffer(out_chunk, buffer_dwords, &buffer);
+        if (result != NMO_OK) return result;
 
         size_t offset = 0;
         if (!(vertex_save_flags & NMO_VERTEX_POS_EXTERNAL)) {
@@ -1948,13 +1948,6 @@ static nmo_status_t nmo_mesh_serialize_internal(
             }
         }
 
-        result = nmo_chunk_write_dword(
-            out_chunk, (uint32_t)(buffer_dwords + 1u));
-        if (result != NMO_OK) return result;
-        result = nmo_chunk_write_buffer_no_size(
-            out_chunk, buffer,
-            buffer_dwords * sizeof(uint32_t));
-        if (result != NMO_OK) return result;
     }
 
     if (!skip_geometry &&
@@ -2098,6 +2091,12 @@ nmo_status_t nmo_mesh_serialize_ex(
     staged->chunk_class_id = out_chunk->chunk_class_id;
     staged->chunk_options = out_chunk->chunk_options;
     staged->file_context = out_chunk->file_context;
+    /* Write into the empty buffer the caller reserved, as
+       nmo_object_serialize_staged does, instead of growing a new one. */
+    if (out_chunk->data.count == 0 && out_chunk->data.capacity > 0 && out_chunk->data.data != NULL) {
+        staged->data.data = out_chunk->data.data;
+        staged->data.capacity = out_chunk->data.capacity;
+    }
 
     nmo_status_t result = nmo_mesh_serialize_internal(
         instance, staged, type, context, skip_geometry);
