@@ -150,7 +150,9 @@ static int cb_sequencer(nmo_engine_block_t *b, uint32_t message)
             bb_set_local_int(b, 0, 0);
         }
     } else if (message == NMO_ENGINE_MSG_LOAD) {
-        nmo_engine_block_set_function(b, v2 ? bb_sequencer : bb_sequencer_v1);
+        nmo_engine_block_set_function_intrinsic(b, v2 ? bb_sequencer : bb_sequencer_v1,
+            NMO_ENGINE_BLOCK_NO_GRAPH_STATE_READ,
+            v2 ? NMO_ENGINE_INTRINSIC_SEQUENCER_V2 : NMO_ENGINE_INTRINSIC_SEQUENCER_V1);
     }
     return NMO_ENGINE_BR_OK;
 }
@@ -687,5 +689,14 @@ static const nmo_engine_block_desc_t logics_streaming_blocks[] = {
 
 nmo_status_t bb_virtools_register_logics_streaming(nmo_engine_t *engine)
 {
-    return bb_register_blocks(engine, logics_streaming_blocks, sizeof(logics_streaming_blocks) / sizeof(logics_streaming_blocks[0]));
+    static const bb_intrinsic_t known[] = {
+        {bb_binary_switch, NMO_ENGINE_INTRINSIC_BINARY_SWITCH, NMO_ENGINE_BLOCK_NO_GRAPH_STATE_READ},
+        {bb_nop, NMO_ENGINE_INTRINSIC_NOP, BB_LEAF_CAPS},
+        {bb_parameter_selector, NMO_ENGINE_INTRINSIC_PARAMETER_SELECTOR, NMO_ENGINE_BLOCK_NO_GRAPH_STATE_READ},
+        {bb_switch_on_parameter, NMO_ENGINE_INTRINSIC_SWITCH_ON_PARAMETER, NMO_ENGINE_BLOCK_NO_GRAPH_STATE_READ},
+        {bb_sequencer, NMO_ENGINE_INTRINSIC_SEQUENCER_V2, NMO_ENGINE_BLOCK_NO_GRAPH_STATE_READ},
+        {bb_keep_active, NMO_ENGINE_INTRINSIC_KEEP_ACTIVE, NMO_ENGINE_BLOCK_NO_GRAPH_STATE_READ},
+    };
+    return bb_register_intrinsics(engine, logics_streaming_blocks, sizeof(logics_streaming_blocks) / sizeof(logics_streaming_blocks[0]),
+                                  known, sizeof(known) / sizeof(known[0]));
 }

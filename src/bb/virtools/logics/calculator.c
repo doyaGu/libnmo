@@ -166,9 +166,10 @@ static int bb_get_delta_time_old(nmo_engine_block_t *b)
 static int cb_get_delta_time(nmo_engine_block_t *b, uint32_t message)
 {
     if (message == NMO_ENGINE_MSG_LOAD) {
-        nmo_engine_block_set_function(b, nmo_engine_block_version(b) == 0x00020000u
-                                             ? bb_get_delta_time
-                                             : bb_get_delta_time_old);
+        bool current = nmo_engine_block_version(b) == 0x00020000u;
+        nmo_engine_block_set_function_intrinsic(b, current ? bb_get_delta_time : bb_get_delta_time_old,
+            NMO_ENGINE_BLOCK_NO_GRAPH_STATE_READ,
+            current ? NMO_ENGINE_INTRINSIC_GET_DELTA_TIME_F32 : NMO_ENGINE_INTRINSIC_GET_DELTA_TIME_I32);
     }
     return NMO_ENGINE_BR_OK;
 }
@@ -685,5 +686,12 @@ static const nmo_engine_block_desc_t logics_calculator_blocks[] = {
 
 nmo_status_t bb_virtools_register_logics_calculator(nmo_engine_t *engine)
 {
-    return bb_register_blocks(engine, logics_calculator_blocks, sizeof(logics_calculator_blocks) / sizeof(logics_calculator_blocks[0]));
+    static const bb_intrinsic_t known[] = {
+        {bb_op, NMO_ENGINE_INTRINSIC_OP, NMO_ENGINE_BLOCK_NO_GRAPH_STATE_READ},
+        {bb_identity, NMO_ENGINE_INTRINSIC_IDENTITY, NMO_ENGINE_BLOCK_NO_GRAPH_STATE_READ},
+        {bb_per_second, NMO_ENGINE_INTRINSIC_PER_SECOND, NMO_ENGINE_BLOCK_NO_GRAPH_STATE_READ},
+        {bb_get_delta_time, NMO_ENGINE_INTRINSIC_GET_DELTA_TIME_F32, NMO_ENGINE_BLOCK_NO_GRAPH_STATE_READ},
+    };
+    return bb_register_intrinsics(engine, logics_calculator_blocks, sizeof(logics_calculator_blocks) / sizeof(logics_calculator_blocks[0]),
+                                  known, sizeof(known) / sizeof(known[0]));
 }

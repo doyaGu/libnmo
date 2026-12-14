@@ -290,5 +290,9 @@ static const nmo_engine_block_desc_t logics_test_blocks[] = {
 
 nmo_status_t bb_virtools_register_logics_test(nmo_engine_t *engine)
 {
-    return bb_register_blocks(engine, logics_test_blocks, sizeof(logics_test_blocks) / sizeof(logics_test_blocks[0]));
+    static const bb_intrinsic_t known[] = {
+        {bb_test, NMO_ENGINE_INTRINSIC_TEST, NMO_ENGINE_BLOCK_NO_GRAPH_STATE_READ},
+    };
+    return bb_register_intrinsics(engine, logics_test_blocks, sizeof(logics_test_blocks) / sizeof(logics_test_blocks[0]),
+                                  known, sizeof(known) / sizeof(known[0]));
 }

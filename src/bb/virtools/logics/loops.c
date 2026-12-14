@@ -77,7 +77,9 @@ static int cb_timer(nmo_engine_block_t *b, uint32_t message)
     if (message == NMO_ENGINE_MSG_LOAD) {
         bool old = nmo_engine_block_version(b) < 0x00010005u &&
                    nmo_guid_equals(nmo_engine_block_input_parameter_type(b, 0), CKPGUID_INT);
-        nmo_engine_block_set_function(b, old ? bb_timer_old : bb_timer);
+        nmo_engine_block_set_function_intrinsic(b, old ? bb_timer_old : bb_timer,
+            NMO_ENGINE_BLOCK_NO_GRAPH_STATE_READ,
+            old ? NMO_ENGINE_INTRINSIC_TIMER_I32 : NMO_ENGINE_INTRINSIC_TIMER_F32);
     }
     return NMO_ENGINE_BR_OK;
 }
@@ -132,8 +134,10 @@ static int bb_counter_v1(nmo_engine_block_t *b)
 static int cb_counter(nmo_engine_block_t *b, uint32_t message)
 {
     if (message == NMO_ENGINE_MSG_LOAD) {
-        nmo_engine_block_set_function(
-            b, nmo_engine_block_version(b) == 0x00020000u ? bb_counter : bb_counter_v1);
+        bool v2 = nmo_engine_block_version(b) == 0x00020000u;
+        nmo_engine_block_set_function_intrinsic(b, v2 ? bb_counter : bb_counter_v1,
+            NMO_ENGINE_BLOCK_NO_GRAPH_STATE_READ,
+            v2 ? NMO_ENGINE_INTRINSIC_COUNTER_V2 : NMO_ENGINE_INTRINSIC_COUNTER_V1);
     }
     return NMO_ENGINE_BR_OK;
 }
@@ -697,5 +701,11 @@ static const nmo_engine_block_desc_t loop_blocks[] = {
 
 nmo_status_t bb_virtools_register_logics_loops(nmo_engine_t *engine)
 {
-    return bb_register_blocks(engine, loop_blocks, sizeof(loop_blocks) / sizeof(loop_blocks[0]));
+    static const bb_intrinsic_t known[] = {
+        {bb_delayer, NMO_ENGINE_INTRINSIC_DELAYER, NMO_ENGINE_BLOCK_NO_GRAPH_STATE_READ},
+        {bb_timer, NMO_ENGINE_INTRINSIC_TIMER_F32, NMO_ENGINE_BLOCK_NO_GRAPH_STATE_READ},
+        {bb_counter, NMO_ENGINE_INTRINSIC_COUNTER_V2, NMO_ENGINE_BLOCK_NO_GRAPH_STATE_READ},
+    };
+    return bb_register_intrinsics(engine, loop_blocks, sizeof(loop_blocks) / sizeof(loop_blocks[0]),
+                                  known, sizeof(known) / sizeof(known[0]));
 }

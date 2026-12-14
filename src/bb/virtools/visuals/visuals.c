@@ -272,5 +272,9 @@ nmo_status_t bb_virtools_register_visuals(nmo_engine_t *engine)
     if (status != NMO_OK) {
         return status;
     }
-    return bb_register_blocks(engine, visuals_blocks, sizeof(visuals_blocks) / sizeof(visuals_blocks[0]));
+    static const bb_intrinsic_t known[] = {
+        {visuals_statistics, NMO_ENGINE_INTRINSIC_STATISTICS, BB_LEAF_CAPS},
+    };
+    return bb_register_intrinsics(engine, visuals_blocks, sizeof(visuals_blocks) / sizeof(visuals_blocks[0]),
+                                  known, sizeof(known) / sizeof(known[0]));
 }

@@ -101,6 +101,33 @@ static inline void bb_set_output_float(nmo_engine_block_t *block, int pos, float
     nmo_engine_block_set_output_value(block, pos, &value, sizeof(value));
 }
 
+typedef struct bb_intrinsic {
+    nmo_engine_block_fn function;
+    nmo_engine_block_intrinsic_t kind;
+    uint32_t caps;
+} bb_intrinsic_t;
+
+#define BB_LEAF_CAPS (NMO_ENGINE_BLOCK_NO_TOPOLOGY_MUTATION | NMO_ENGINE_BLOCK_NO_GRAPH_STATE_READ | NMO_ENGINE_BLOCK_NO_REENTRY)
+
+static inline nmo_status_t bb_register_intrinsics(nmo_engine_t *engine,
+                                                  const nmo_engine_block_desc_t *blocks, size_t count,
+                                                  const bb_intrinsic_t *known, size_t known_count)
+{
+    for (size_t i = 0; i < count; ++i) {
+        uint32_t flags = NMO_ENGINE_BLOCK_CHECKPOINT_SAFE;
+        nmo_engine_block_intrinsic_t kind = NMO_ENGINE_INTRINSIC_NONE;
+        for (size_t j = 0; j < known_count; ++j) {
+            if (blocks[i].function != known[j].function) continue;
+            flags |= known[j].caps;
+            kind = known[j].kind;
+            break;
+        }
+        nmo_status_t status = nmo_engine_register_block_intrinsic(engine, &blocks[i], flags, kind);
+        if (status != NMO_OK) return status;
+    }
+    return NMO_OK;
+}
+
 static inline nmo_status_t bb_register_blocks(nmo_engine_t *engine,
                                               const nmo_engine_block_desc_t *blocks,
                                               size_t count)

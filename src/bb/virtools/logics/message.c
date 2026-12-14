@@ -216,5 +216,9 @@ static const nmo_engine_block_desc_t logics_message_blocks[] = {
 
 nmo_status_t bb_virtools_register_logics_message(nmo_engine_t *engine)
 {
-    return bb_register_blocks(engine, logics_message_blocks, sizeof(logics_message_blocks) / sizeof(logics_message_blocks[0]));
+    static const bb_intrinsic_t known[] = {
+        {bb_switch_on_message, NMO_ENGINE_INTRINSIC_SWITCH_ON_MESSAGE, NMO_ENGINE_BLOCK_NO_GRAPH_STATE_READ},
+    };
+    return bb_register_intrinsics(engine, logics_message_blocks, sizeof(logics_message_blocks) / sizeof(logics_message_blocks[0]),
+                                  known, sizeof(known) / sizeof(known[0]));
 }
