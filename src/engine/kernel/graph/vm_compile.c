@@ -429,8 +429,22 @@ static void bind_plan(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *plan)
 {
     eng_vm_host_t *h = e->vm_host;
     const nmo_vm_proto_t *p = &plan->proto;
+    plan->sleepers = 0;
     for (uint32_t i = 0; i < p->child_count; ++i) {
         uint32_t node = p->children[i].node.idx;
+        if (i < 64 && (uint8_t)p->code[p->children[i].pc] == VM_BB_COUNTDOWN) {
+            const eng_node_t *n = &NMO_ARRAY_DATA(eng_node_t, &e->nodes)[node];
+            bool plain = true;
+            for (uint32_t k = 0; k < n->pin_count; ++k) {
+                eng_param_t *pin = parameter(e, *eng_index(e, n->first_pin + k));
+                eng_param_t *src = eng_param_real_source(e, pin);
+                if (!hot(src) || src->operation >= 0) {
+                    plain = false;
+                    break;
+                }
+            }
+            if (plain) plan->sleepers |= UINT64_C(1) << i;
+        }
         eng_vm_slot_t *s = &h->vm_cache[node];
         s->bound = true;
         s->parent = graph;

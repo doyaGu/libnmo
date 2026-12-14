@@ -72,6 +72,7 @@ typedef struct nmo_vm_proto {
 typedef struct eng_vm_plan {
     nmo_vm_proto_t proto;
     uint64_t active, waiting, pulses;
+    uint64_t sleepers; /* single-active integer countdown candidates */
     /* Wide graphs keep the common first 64 bits inline. Counts include only
        the overflow words, so testing an idle graph remains constant-time. */
     uint64_t *extra_active, *extra_pulses;

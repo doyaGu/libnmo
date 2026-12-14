@@ -570,16 +570,26 @@ TEST(engine_vm, countdown_defers_only_without_input_pulses)
         engine_fixture_t *f = &pair[i];
         fixture_begin(f);
         block = fixture_block(f, NMO_GUID(0x2a2a63ca, 0x00826175), "Countdown");
+        for (int pos = 0; pos < 8; ++pos) fixture_input_int(f, BLOCK_PIN(f, block, pos), 0);
         vm_start(f, i ? NMO_ENGINE_EXEC_DISABLE_VM : 0);
         int32_t index = eng_map_get(&f->engine->node_map, block);
         nmo_engine_block_t b = {.engine = f->engine, .node = index};
         delay = nmo_engine_block_local_parameter_id(&b, 1);
-        int32_t initial = 4;
+        int32_t initial = 66;
         ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f->engine, delay, &initial, sizeof(initial)));
         eng_set_node_active(f->engine, index, true);
     }
     vm_pair_step(pair);
     int32_t value = 0;
+    read_value(pair, delay, &value, sizeof(value));
+    ASSERT_EQ(65, value);
+    uint32_t root = (uint32_t)eng_map_get(&pair->engine->node_map, pair->script_id);
+    ASSERT_TRUE(pair->engine->vm_host->vm_cache[root].plan->sleepers != 0);
+    for (int i = 0; i < 2; ++i) {
+        int32_t edit = 4;
+        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(pair[i].engine, delay, &edit, sizeof(edit)));
+    }
+    vm_pair_step(pair);
     read_value(pair, delay, &value, sizeof(value));
     ASSERT_EQ(3, value);
     ASSERT_TRUE(pair->engine->vm_host->inline_calls > 0);

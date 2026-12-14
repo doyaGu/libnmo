@@ -216,6 +216,20 @@ static void fan_out(vm_frame_t *f, uint32_t child)
     }
 }
 
+static inline void count_inline(nmo_engine_t *e, uint32_t child)
+{
+    ++e->vm_host->inline_calls;
+    eng_set_node_exec_last(e, child, true);
+    if (eng_count_executions(e)) {
+        uint64_t *count = eng_paged_mut(e, &e->hot.node_executions_hot, child);
+        if (count) ++*count;
+        ++e->profile.frame.behaviors_executed;
+        ++e->profile.frame.building_blocks_executed;
+    }
+    if ((node_at(e, child)->flags & (CKBEHAVIOR_SCRIPT | CKBEHAVIOR_BUILDINGBLOCK)) ==
+        CKBEHAVIOR_BUILDINGBLOCK) ++e->block_executions;
+}
+
 /* The compiler checks the arity of fixed ports. Missing links still use
    the SDK's negative index sentinel. Keep all writes on the watched path. */
 static inline bool input_pulse(nmo_engine_t *e, uint32_t child, uint32_t pos)
@@ -530,16 +544,7 @@ begin_child:
             goto call_child;
         }
         /* Keep the queue local until an instruction can invoke a callback. */
-        ++host->inline_calls;
-        eng_set_node_exec_last(e, child, true);
-        if (eng_count_executions(e)) {
-            uint64_t *count = eng_paged_mut(e, &e->hot.node_executions_hot, child);
-            if (count) ++*count;
-            ++e->profile.frame.behaviors_executed;
-            ++e->profile.frame.building_blocks_executed;
-        }
-        if ((node_at(e, child)->flags & (CKBEHAVIOR_SCRIPT | CKBEHAVIOR_BUILDINGBLOCK)) ==
-            CKBEHAVIOR_BUILDINGBLOCK) ++e->block_executions;
+        count_inline(e, child);
         NEXT();
     CASE(LD_IMM32)
         R[D].u32 = IMM;
@@ -795,6 +800,40 @@ void eng_vm_prepare_scripts(nmo_engine_t *e)
     }
 }
 
+/* A graph with a single integer deadline needs no queue or register frame.
+   Count graph invocations, never elapsed time. The world word remains the
+   authoritative distance to wakeup, even after a restore or a local edit.
+   Pending pulses, expiry and observable callbacks always use normal dispatch. */
+static inline bool defer_graph(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *plan)
+{
+    uint64_t ready = plan->active;
+    if ((ready & (ready - 1)) || plan->active_count || plan->scan_links ||
+        plan->pulses || plan->pulse_count || e->options.max_iterations < 0 ||
+        e->shutdown_requested || e->failed || e->options.fail_on) return false;
+    eng_node_t *g = node_at(e, graph);
+    if (g->delayed_count || !eng_node_active(e, graph)) return false;
+    if (ready) {
+        const eng_vm_child_t *c = &plan->proto.children[low_bit(ready)];
+        uint64_t inst = plan->proto.code[c->pc];
+        uint32_t child = c->node.idx;
+        if (input_pulse(e, child, 1) || input_pulse(e, child, 0)) return false;
+        uint64_t route = plan->proto.code[c->pc + 1];
+        uint16_t mask = (uint16_t)(route >> 16);
+        uint32_t first = (uint32_t)(route >> 32);
+        if ((uint8_t)route != VM_FIRE_OUT_MULTI || !mask ||
+            ((eng_bitmap_word(&e->hot.io_active_bits, first) >> (first & 63)) & mask)) return false;
+        eng_param_h word = {(uint32_t)(inst >> 32)};
+        uint32_t delay = eng_param_load_u32_fast(e, word);
+        if (delay <= 1 || delay > INT32_MAX) return false;
+        eng_set_node_in_stack(e, child, false);
+        count_inline(e, child);
+        eng_param_store_u32_fast(e, word, delay - 1);
+    } else if (!(plan->waiting || plan->waiting_count)) return false;
+    if (eng_count_executions(e)) e->profile.frame.links_parsed += (int32_t)plan->proto.link_count;
+    g->stack_count = 0;
+    return true;
+}
+
 bool eng_vm_execute(nmo_engine_t *e, int32_t index, int *result)
 {
     if (!e->vm_host || e->trace || e->profile.enabled ||
@@ -813,7 +852,13 @@ bool eng_vm_execute(nmo_engine_t *e, int32_t index, int *result)
     eng_vm_plan_t *plan = (size_t)index < h->slot_count ? h->vm_cache[index].plan : NULL;
     if (ENG_UNLIKELY(!plan || plan->running || !eng_vm_valid(e, &plan->proto)))
         plan = eng_vm_compile(e, (uint32_t)index);
-    if (!plan || !reserve_regs(e, &h->vm_regs, plan->proto.reg_count)) return false;
+    if (!plan) return false;
+    if (!(plan->active & ~plan->sleepers) && defer_graph(e, (uint32_t)index, plan)) {
+        ++h->graphs;
+        *result = e->failed ? NMO_ENGINE_BR_BEHAVIORERROR : NMO_ENGINE_BR_OK;
+        return true;
+    }
+    if (!reserve_regs(e, &h->vm_regs, plan->proto.reg_count)) return false;
     vm_frame_t frame = {.e = e, .graph = (uint32_t)index, .plan = plan};
     uint32_t base = h->vm_regs.sp;
     h->vm_regs.sp += plan->proto.reg_count;
