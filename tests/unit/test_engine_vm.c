@@ -536,6 +536,41 @@ TEST(engine_vm, copied_graph_keeps_a_ready_child_without_a_new_edge)
     fixture_end(&f);
 }
 
+TEST(engine_vm, countdown_defers_only_without_input_pulses)
+{
+    engine_fixture_t pair[2];
+    nmo_object_id_t block = 0, delay = 0;
+    for (int i = 0; i < 2; ++i) {
+        engine_fixture_t *f = &pair[i];
+        fixture_begin(f);
+        block = fixture_block(f, NMO_GUID(0x2a2a63ca, 0x00826175), "Countdown");
+        vm_start(f, i ? NMO_ENGINE_EXEC_DISABLE_VM : 0);
+        int32_t index = eng_map_get(&f->engine->node_map, block);
+        nmo_engine_block_t b = {.engine = f->engine, .node = index};
+        delay = nmo_engine_block_local_parameter_id(&b, 1);
+        int32_t initial = 4;
+        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f->engine, delay, &initial, sizeof(initial)));
+        eng_set_node_active(f->engine, index, true);
+    }
+    vm_pair_step(pair);
+    int32_t value = 0;
+    read_value(pair, delay, &value, sizeof(value));
+    ASSERT_EQ(3, value);
+    ASSERT_TRUE(pair->engine->vm_host->inline_calls > 0);
+    for (int i = 0; i < 2; ++i) {
+        engine_fixture_t *f = &pair[i];
+        ASSERT_EQ(NMO_OK, nmo_engine_set_io_active(f->engine, BLOCK_IN(f, block, 0), true));
+        ASSERT_EQ(NMO_OK, nmo_engine_set_io_active(f->engine, BLOCK_IN(f, block, 1), true));
+    }
+    vm_pair_step(pair);
+    read_value(pair, delay, &value, sizeof(value));
+    ASSERT_EQ(3, value);
+    ASSERT_TRUE(nmo_engine_io_is_active(pair->engine, BLOCK_IN(pair, block, 0)));
+    ASSERT_FALSE(nmo_engine_behavior_is_active(pair->engine, block));
+    fixture_end(pair);
+    fixture_end(pair + 1);
+}
+
 TEST(engine_vm, key_event_preserves_priority_and_transitions)
 {
     engine_fixture_t pair[2];
@@ -629,6 +664,7 @@ TEST(engine_vm, wide_fanout_rearms_above_bit_63_and_delayed_sibling_survives)
 }
 
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_vm, countdown_defers_only_without_input_pulses);
     REGISTER_TEST(engine_vm, wide_fanout_rearms_above_bit_63_and_delayed_sibling_survives);
     REGISTER_TEST(engine_vm, numeric_test_rounds_integers_and_handles_disabled_operator);
     REGISTER_TEST(engine_vm, key_event_preserves_priority_and_transitions);

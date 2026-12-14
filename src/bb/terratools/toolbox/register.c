@@ -108,7 +108,11 @@ nmo_status_t bb_tt_register_toolbox(nmo_engine_t *engine)
     nmo_status_t status = tt_toolbox_register_manager(engine);
     if (status == NMO_OK) status = nmo_engine_stencil_shadows_register(engine);
     if (status == NMO_OK) {
-        status = bb_register_blocks(engine, toolbox_blocks, sizeof(toolbox_blocks) / sizeof(toolbox_blocks[0]));
+        static const bb_intrinsic_t known[] = {
+            {tt_toolbox_scaleable_proximity, NMO_ENGINE_INTRINSIC_COUNTDOWN, 0},
+        };
+        status = bb_register_intrinsics(engine, toolbox_blocks, sizeof(toolbox_blocks) / sizeof(toolbox_blocks[0]),
+                                        known, sizeof(known) / sizeof(known[0]));
     }
     return status == NMO_OK ? bb_tt_register_legacy_toolbox(engine) : status;
 }

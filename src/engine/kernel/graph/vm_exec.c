@@ -604,6 +604,22 @@ begin_child:
         /* Inline table of relative JMP instructions followed by the default. */
         pc += R[D].u32 < IMM ? R[D].u32 : IMM;
         NEXT();
+    CASE(BB_COUNTDOWN) {
+        /* The child prelude has already counted this execution. On expiry or
+           either input pulse invoke the live function with the canonical queue. */
+        if (!nmo_engine_block_is_input_active(&block, 1) && !nmo_engine_block_is_input_active(&block, 0)) {
+            uint32_t delay = eng_param_load_u32_fast(e, PARAM);
+            if (delay > 1 && delay <= INT32_MAX) {
+                eng_param_store_u32_fast(e, PARAM, delay - 1);
+                result = NMO_ENGINE_BR_ACTIVATENEXTFRAME;
+                NEXT();
+            }
+        }
+        flush(f);
+        flushed = true;
+        result = eng_block_call(e, child, node_at(e, child)->fn);
+        NEXT();
+    }
     CASE(BB_KEY_EVENT) {
         if (nmo_engine_block_is_input_active(&block, 1)) {
             nmo_engine_block_activate_input(&block, 1, false);

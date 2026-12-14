@@ -184,6 +184,14 @@ static bool inline_child(eng_vm_ir_t *ir, const eng_node_t *n, uint16_t slot)
     eng_param_t *src = eng_param_real_source(e, in);
     if (!n->input_count || !n->output_count) return false;
     switch (n->intrinsic) {
+    case NMO_ENGINE_INTRINSIC_COUNTDOWN: {
+        if (n->input_count != 2 || n->local_count < 2) return false;
+        eng_param_t *delay = parameter(e, *eng_index(e, n->first_local + 1));
+        if (!hot(delay) || delay->kind != ENG_PARAM_LOCAL || delay->myself ||
+            delay->value.size != 4 || delay->operation >= 0) return false;
+        emit(ir, (eng_ir_inst_t){.op = VM_BB_COUNTDOWN, .imm = handle(delay).idx});
+        return true;
+    }
     case NMO_ENGINE_INTRINSIC_KEY_EVENT:
         /* Only a single plain key and a private state word. Otherwise even
            the initial reset can publish changes before the key is read. */
@@ -427,7 +435,7 @@ static bool refresh_sizes(nmo_engine_t *e, nmo_vm_proto_t *p)
         uint8_t size;
         switch ((uint8_t)ins) {
         case VM_LD_U32: case VM_LD_F32: case VM_LD_BOOL_BYTE:
-        case VM_BB_KEY_EVENT: case VM_ST_U32: case VM_ST_F32: size = 4; break;
+        case VM_BB_COUNTDOWN: case VM_BB_KEY_EVENT: case VM_ST_U32: case VM_ST_F32: size = 4; break;
         case VM_LD_V3: case VM_ST_V3: size = 12; break;
         case VM_LD_V4: case VM_ST_V4: size = 16; break;
         case VM_ST_PARAM_SLOW: size = (uint8_t)(ins >> 16); break;

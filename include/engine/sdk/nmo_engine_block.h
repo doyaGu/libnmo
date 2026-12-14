@@ -88,6 +88,9 @@ typedef enum nmo_engine_block_intrinsic {
     NMO_ENGINE_INTRINSIC_KEEP_ACTIVE,
     NMO_ENGINE_INTRINSIC_STATISTICS,
     NMO_ENGINE_INTRINSIC_KEY_EVENT,
+    /* With both inputs idle and signed local 1 > 1, decrement the local and
+       request the next frame. All other cases execute the registered function. */
+    NMO_ENGINE_INTRINSIC_COUNTDOWN,
 
 } nmo_engine_block_intrinsic_t;
 
