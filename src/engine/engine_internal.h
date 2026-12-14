@@ -28,6 +28,8 @@
 #include "engine/nmo_engine_checkpoint_provider.h"
 #include "core/nmo_allocator_util.h"
 
+#include "kernel/graph/vm.h"
+
 struct nmo_engine {
     /* Must stay at offset 0 for O(1) inline eng_manager_slot_state() reads. */
     void *manager_slots[ENG_MANAGER_MAX_SLOTS];
@@ -43,6 +45,7 @@ struct nmo_engine {
      * host_allocator otherwise). Host/transient/derived caches use host_allocator. */
     nmo_allocator_t *world_allocator;
     nmo_allocator_t *host_allocator;
+    eng_vm_host_t *vm_host;
     nmo_type_retirement_listener_t *type_retirement;
     nmo_operation_registry_t *operations_registry;
     nmo_array_t /* eng_op_lookup_t */ op_lookups;
@@ -261,6 +264,11 @@ static inline uint32_t eng_node_flags(const nmo_engine_t *engine, const eng_node
 static inline bool eng_count_executions(const nmo_engine_t *engine)
 {
     return !(engine->options.exec_flags & NMO_ENGINE_EXEC_SKIP_COUNTERS) || engine->profile.enabled;
+}
+
+static inline void eng_bump_vm_epoch(nmo_engine_t *engine)
+{
+    if (engine && engine->vm_host) ++engine->vm_host->vm_epoch;
 }
 
 static inline bool eng_storage_reserve(nmo_allocator_t *storage, void **data, size_t *capacity,

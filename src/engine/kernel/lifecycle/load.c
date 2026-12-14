@@ -226,6 +226,7 @@ nmo_status_t eng_module_open_host(nmo_engine_t *engine, nmo_document_t *document
 nmo_status_t eng_load_range(nmo_engine_t *engine, int32_t module, nmo_object_id_t first,
                             nmo_object_id_t last)
 {
+    eng_bump_vm_epoch(engine);
     eng_range_t range = eng_module_range(engine, module);
     if (first != 0 || last != 0) {
         range.first = first;

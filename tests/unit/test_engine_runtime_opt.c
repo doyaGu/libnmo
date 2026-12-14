@@ -919,7 +919,67 @@ TEST(engine, search_leaf_rechecks_the_live_function)
     check_search_leaf(false);
 }
 
+TEST(engine_runtime_opt, hot_parameter_transitions_and_function_contract)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t counter = fixture_block(&f, NMO_GUID(0x998f000f, 0xf000f899), "Counter");
+    nmo_object_id_t out = BLOCK_POUT(&f, counter, 0);
+    fixture_input_int(&f, BLOCK_PIN(&f, counter, 0), 3);
+#ifdef NMO_HAS_CHECKPOINTS
+    f.region_capacity = 8u * 1024u * 1024u;
+#endif
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, counter, 0), 0);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    nmo_engine_t *e = f.engine;
+    eng_param_h h = {(uint32_t)eng_map_get(&e->param_map, out)};
+    ASSERT_TRUE(h.idx < e->params.count);
+    eng_param_t *p = &NMO_ARRAY_DATA(eng_param_t, &e->params)[h.idx];
+    ASSERT_TRUE(eng_param_resize(e, p, 4));
+    eng_param_store_u32_fast(e, h, 0x12345678u);
+    ASSERT_EQ(4u, eng_param_size_tag(e, h));
+    ASSERT_EQ(0u, (uintptr_t)eng_param_value_ro(e, h, NULL) % 16u);
+    uint64_t epoch = e->vm_host->vm_epoch;
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_engine_checkpoint_t *cp = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(e, 0, &cp));
+#endif
+    ASSERT_TRUE(eng_param_resize(e, p, 17));
+    ASSERT_TRUE(e->vm_host->vm_epoch > epoch);
+    ASSERT_EQ(ENG_PARAM_TAG_OVERFLOW, eng_param_size_tag(e, h));
+    ASSERT_EQ(0, ((uint8_t *)eng_param_value_mut(e, h, NULL))[16]);
+    ASSERT_TRUE(eng_param_resize(e, p, 16));
+    ASSERT_EQ(16u, eng_param_size_tag(e, h));
+    ASSERT_EQ(0x12345678u, eng_param_load_u32_fast(e, h));
+    ASSERT_TRUE(eng_param_resize(e, p, 0));
+    ASSERT_NULL(eng_param_value_ro(e, h, NULL));
+    ASSERT_EQ(0u, eng_param_size_tag(e, h));
+    int32_t index = eng_map_get(&e->node_map, counter);
+    nmo_engine_block_t block = {.engine = e, .node = index};
+    eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &e->nodes)[index];
+    nmo_engine_block_set_function_intrinsic(&block, search_replacement, NMO_ENGINE_BLOCK_NO_REENTRY,
+                                            NMO_ENGINE_INTRINSIC_NOP);
+    ASSERT_EQ(NMO_ENGINE_BLOCK_NO_REENTRY, node->caps);
+    ASSERT_EQ(NMO_ENGINE_INTRINSIC_NOP, node->intrinsic);
+    nmo_engine_block_set_function(&block, search_replacement);
+    ASSERT_EQ(0u, node->caps);
+    ASSERT_EQ(NMO_ENGINE_INTRINSIC_NONE, node->intrinsic);
+#ifdef NMO_HAS_CHECKPOINTS
+    epoch = e->vm_host->vm_epoch;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(e, cp));
+    ASSERT_TRUE(e->vm_host->vm_epoch > epoch);
+    ASSERT_EQ(4u, eng_param_size_tag(e, h));
+    ASSERT_EQ(0x12345678u, eng_param_load_u32_fast(e, h));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(e, 16.0f));
+    ASSERT_EQ(1u, runs(&f, counter));
+    nmo_engine_checkpoint_destroy(cp);
+#endif
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_runtime_opt, hot_parameter_transitions_and_function_contract);
 #ifdef NMO_HAS_CHECKPOINTS
     REGISTER_TEST(engine_runtime_opt, restore_execution_counter_and_trace_filter);
 #endif

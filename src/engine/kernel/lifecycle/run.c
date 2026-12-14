@@ -698,6 +698,7 @@ void nmo_engine_destroy_object(nmo_engine_t *engine, nmo_object_id_t id)
 
 void eng_destroy_object_now(nmo_engine_t *engine, nmo_object_id_t id)
 {
+    eng_bump_vm_epoch(engine);
     if (engine == NULL || id == 0 || eng_destroyed(engine, id)) {
         return;
     }

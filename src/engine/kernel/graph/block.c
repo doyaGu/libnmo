@@ -87,6 +87,7 @@ nmo_status_t nmo_engine_register_block_intrinsic(nmo_engine_t *engine, const nmo
     entry->search_flow = NULL;
     entry->registration_flags = flags;
     entry->intrinsic = intrinsic;
+    eng_bump_vm_epoch(engine);
     entry->desc = *desc;
     entry->name = name;
     entry->desc.name = name;
@@ -176,6 +177,7 @@ static nmo_status_t notify_edition(nmo_engine_t *engine,
     eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[index];
     if (!engine->started) { node->block = eng_find_block(engine,node->prototype); bind_function(engine, node); }
     if (node->block == NULL) return NMO_ERR_NOT_SUPPORTED;
+    eng_bump_vm_epoch(engine);
     int result = eng_block_callback(engine,index,message);
     if (out_result != NULL) *out_result = result;
     return engine->shutdown_requested ? NMO_ERR_INVALID_STATE : NMO_OK;
@@ -381,6 +383,7 @@ uint32_t nmo_engine_block_version(const nmo_engine_block_t *block)
 void nmo_engine_block_set_version(nmo_engine_block_t *block, uint32_t version)
 {
     if (block != NULL) {
+        eng_bump_vm_epoch(block->engine);
         NMO_ARRAY_DATA(eng_node_t, &block->engine->nodes)[block->node].version = version;
     }
 }
@@ -425,6 +428,7 @@ void nmo_engine_block_set_function_intrinsic(nmo_engine_block_t *block, nmo_engi
     node->caps = fn ? caps & ENG_BLOCK_CAPS : 0;
     if (node->intrinsic == NMO_ENGINE_INTRINSIC_STATISTICS)
         block->engine->options.exec_flags &= ~NMO_ENGINE_EXEC_SKIP_COUNTERS;
+    eng_bump_vm_epoch(block->engine);
 }
 
 void *nmo_engine_block_state(nmo_engine_block_t *block, size_t size)
@@ -575,13 +579,19 @@ bool nmo_engine_block_input_parameter_enabled(const nmo_engine_block_t *block, i
 void nmo_engine_block_enable_input_parameter(nmo_engine_block_t *block, int pos, bool enabled)
 {
     eng_param_t *pin = block != NULL ? eng_block_pin(block, pos) : NULL;
-    if (pin != NULL) pin->disabled = !enabled;
+    if (pin != NULL && pin->disabled == enabled) {
+        pin->disabled = !enabled;
+        eng_bump_vm_epoch(block->engine);
+    }
 }
 
 void nmo_engine_block_enable_output_parameter(nmo_engine_block_t *block, int pos, bool enabled)
 {
     eng_param_t *param = block != NULL ? eng_block_pout(block, pos) : NULL;
-    if (param != NULL) param->disabled = !enabled;
+    if (param != NULL && param->disabled == enabled) {
+        param->disabled = !enabled;
+        eng_bump_vm_epoch(block->engine);
+    }
 }
 
 /* Resolve the source and run its operation, as in GetRealSource followed by GetValue. */

@@ -1,0 +1,118 @@
+#ifndef ENG_KERNEL_GRAPH_VM_H
+#define ENG_KERNEL_GRAPH_VM_H
+
+#include "graph.h"
+
+#define ENG_VM_OPS(X) \
+    X(ENTER_GRAPH) X(DISPATCH_NEXT) X(TAIL_JMP_CHILD) X(FIRE_OUT_ONE) X(FIRE_OUT_MULTI) \
+    X(DELAY_LINK) X(JMP) X(BR_Z) X(EXIT_GRAPH) X(LD_U32) \
+    X(LD_F32) X(LD_BOOL_BYTE) X(LD_V3) X(LD_V4) X(LD_IMM32) \
+    X(ST_U32) X(ST_F32) X(ST_V3) X(ST_V4) X(ST_PARAM_SLOW) \
+    X(LD_PARAM_HOST) X(ALU_I32) X(ALU_F32) X(ALU_V3) X(CVT_I32_F32) \
+    X(CVT_F32_I32) X(CMP_I32) X(CMP_F32) X(CMP_BOOL_BYTE) X(SWITCH_I32_DENSE) \
+    X(BR_NZ) X(OP_EVAL_HOST) X(COPY_SCALAR) X(BB_NOP) X(BB_BINARY_SWITCH) \
+    X(BB_IDENTITY_SCALAR) X(BB_GET_DELTA_TIME) X(BB_DELAYER_STEP) X(BB_TIMER_STEP) X(BB_COUNTER_STEP) \
+    X(BB_SWITCH_ON_MSG) X(CALL_SUBGRAPH) X(CALL_BB_HOST) X(BB_TEST)
+#define VM_ENUM(name) VM_##name,
+typedef enum eng_vm_opcode { ENG_VM_OPS(VM_ENUM) VM_OPCODE_COUNT } eng_vm_opcode_t;
+#undef VM_ENUM
+_Static_assert(VM_CALL_BB_HOST + 1 == 43, "v1 core instruction set");
+
+typedef union eng_vm_reg {
+    uint32_t u32;
+    int32_t i32;
+    float f32;
+    uint64_t u64;
+    _Alignas(16) float v4[4];
+} eng_vm_reg_t;
+
+typedef struct eng_vm_reg_stack {
+    eng_vm_reg_t *data;
+    uint32_t sp, capacity;
+} eng_vm_reg_stack_t;
+
+typedef struct eng_vm_proto_key {
+    uint64_t vm_epoch;
+    uint32_t type_registry_version, op_registry_version;
+} eng_vm_proto_key_t;
+
+enum { VM_MOD = ENG_SC_XOR + 1, VM_NEG, VM_ABS, VM_SQRT, VM_SCALE, VM_DOT, VM_CROSS, VM_LEN };
+typedef struct eng_vm_child {
+    eng_node_h node;
+    uint32_t pc;
+    eng_link_h single;
+    eng_io_h output;
+    int32_t priority;
+    bool inlined, tail_target;
+} eng_vm_child_t;
+
+typedef struct eng_vm_edge {
+    eng_io_h source, target;
+    eng_link_h link;
+    uint32_t next_source; /* one-based, links with the same source in wide graphs */
+    bool delayed;
+} eng_vm_edge_t;
+
+typedef struct nmo_vm_proto {
+    eng_vm_proto_key_t key;
+    uint64_t *code;
+    eng_vm_child_t *children;
+    eng_vm_edge_t *edges;
+    uint32_t child_count, link_count, reg_count, exit_pc;
+    bool distinct;
+} nmo_vm_proto_t;
+
+/* The mutable dispatch indexes live beside the immutable program. */
+typedef struct eng_vm_plan {
+    nmo_vm_proto_t proto;
+    uint64_t active, waiting, pulses;
+    /* Wide graphs keep the common first 64 bits inline. Counts include only
+       the overflow words, so testing an idle graph remains constant-time. */
+    uint64_t *extra_active, *extra_pulses;
+    uint32_t active_count, waiting_count, pulse_count;
+    uint16_t *stack;
+    uint32_t *fired;
+    bool running, scan_links;
+} eng_vm_plan_t;
+
+typedef struct eng_vm_slot {
+    eng_vm_plan_t *plan;
+    uint32_t parent;
+    uint16_t ordinal;
+    bool bound;
+} eng_vm_slot_t;
+
+typedef struct eng_vm_watch {
+    uint64_t links; /* bit mask, or one-based head of a wide graph's edge chain */
+    uint32_t graph;
+    bool bound;
+} eng_vm_watch_t;
+
+typedef struct eng_vm_host {
+    uint64_t vm_epoch, reentries, region_generation;
+    eng_vm_slot_t *vm_cache;
+    eng_vm_watch_t *io_watch;
+    size_t slot_count, io_count;
+    eng_vm_reg_stack_t vm_regs;
+    uint64_t graphs, compiled, osr_exits, inline_calls, tails;
+    void *verification;
+    size_t verification_size, verification_capacity;
+} eng_vm_host_t;
+
+#define ENG_VM_CAPS (NMO_ENGINE_BLOCK_NO_TOPOLOGY_MUTATION | NMO_ENGINE_BLOCK_NO_GRAPH_STATE_READ | NMO_ENGINE_BLOCK_NO_REENTRY)
+
+eng_vm_plan_t *eng_vm_compile(nmo_engine_t *engine, uint32_t graph);
+void eng_vm_prepare_scripts(nmo_engine_t *engine);
+nmo_status_t eng_vm_capture(nmo_engine_t *engine);
+void eng_vm_destroy(nmo_engine_t *engine);
+bool eng_vm_execute(nmo_engine_t *engine, int32_t index, int *result);
+int eng_execute(nmo_engine_t *engine, int32_t index);
+int eng_execute_graph_resume(nmo_engine_t *engine, int32_t index, int32_t iterations, bool io_checked);
+void eng_vm_note_links(eng_vm_plan_t *plan, uint32_t head, bool on);
+void eng_vm_note_extra(eng_vm_plan_t *plan, uint32_t ordinal, bool on, bool waiting);
+void eng_tick_links(nmo_engine_t *engine, int32_t index);
+void eng_check_activity(nmo_engine_t *engine, int32_t index);
+void eng_find_next(nmo_engine_t *engine, int32_t index, int32_t sub_index);
+void eng_delay_link(nmo_engine_t *engine, int32_t graph_index, int32_t link_index);
+
+#endif

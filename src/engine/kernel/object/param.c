@@ -120,6 +120,7 @@ static nmo_engine_param_delete_hooks_t *parameter_delete_hooks(const nmo_engine_
 void eng_retire_parameter_type(const nmo_type_descriptor_t *type, void *user_data)
 {
     nmo_engine_t *engine = user_data;
+    eng_bump_vm_epoch(engine);
     for (size_t i = 0; i < engine->params.count; i++) {
         eng_param_t *param = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[i];
         if (param->type_desc == type) {
@@ -155,6 +156,7 @@ static void call_parameter_hook(nmo_engine_t *engine, nmo_engine_param_delete_fn
 nmo_status_t nmo_engine_register_param_delete_hooks(nmo_engine_t *engine,
                                                     const nmo_engine_param_delete_hooks_t *hooks)
 {
+    eng_bump_vm_epoch(engine);
     if (engine == NULL || hooks == NULL || nmo_guid_is_null(hooks->type) ||
         (hooks->copy_value == NULL && hooks->delete_value == NULL &&
          hooks->check_references == NULL)) return NMO_ERR_INVALID_ARGUMENT;
@@ -247,6 +249,7 @@ void eng_notify_parameter_delete(nmo_engine_t *engine, nmo_object_id_t id)
 
 void eng_prune_deleted_parameter_refs(nmo_engine_t *engine)
 {
+    eng_bump_vm_epoch(engine);
     for (size_t i = 0; i < engine->params.count; i++) {
         eng_param_t *param = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[i];
         if (param->id == 0 || eng_destroyed(engine, param->id)) continue;
@@ -316,6 +319,7 @@ void eng_param_release_data(nmo_engine_t *engine, eng_param_t *param)
     if (param->slot_plus_one) {
         eng_param_h h = {param->slot_plus_one - 1u};
         uint8_t tag = param->array_value || param->deletion_shortcuts ? ENG_PARAM_TAG_OVERFLOW : 0;
+        if (eng_param_size_tag(engine, h) != tag) eng_bump_vm_epoch(engine);
         eng_param_set_tag(engine, h, tag);
     }
 }
@@ -346,6 +350,8 @@ bool eng_param_resize(nmo_engine_t *engine, eng_param_t *param, size_t size)
     param->value = (eng_owned_value_t){hot ? NULL : data, (uint32_t)size};
     if (param->slot_plus_one) {
         uint8_t tag = hot ? (uint8_t)size : ENG_PARAM_TAG_OVERFLOW;
+        /* Exact inline lengths participate in static DataChanged plans as well. */
+        if (eng_param_size_tag(engine, h) != tag) eng_bump_vm_epoch(engine);
         eng_param_set_tag(engine, h, tag);
     }
     return true;

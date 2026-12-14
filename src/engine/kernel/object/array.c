@@ -1035,6 +1035,7 @@ static void publish_column_parameter(nmo_engine_t *engine, column_cell_change_t 
             param->value.data = cell->data;
             if (param->slot_plus_one)
                 eng_param_set_tag(engine, (eng_param_h){param->slot_plus_one - 1u}, ENG_PARAM_TAG_OVERFLOW);
+            eng_bump_vm_epoch(engine);
             param->value.size = cell->size;
             cell->data = NULL;
         }
@@ -1387,6 +1388,7 @@ nmo_status_t eng_prepare_array_shortcuts(nmo_engine_t *engine, const eng_map_t *
             .source = -1, .owner_node = -1, .operation = -1};
         eng_param_t *source = eng_live_value_parameter(engine, copy->source);
         eng_param_bind(engine, (uint32_t)(engine->params.count - 1u));
+        eng_bump_vm_epoch(engine);
         copy->next_for_source = source->deletion_shortcuts;
         source->deletion_shortcuts = copy;
     }

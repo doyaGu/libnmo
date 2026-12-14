@@ -46,6 +46,7 @@ static int set_children_owner(nmo_engine_t *engine, int32_t node, nmo_object_id_
 
 int eng_set_behavior_owner(nmo_engine_t *engine, int32_t node, nmo_object_id_t owner)
 {
+    eng_bump_vm_epoch(engine);
     nmo_object_id_t previous = NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[node].owner;
     if (previous == owner) return set_children_owner(engine, node, owner);
     int result = previous != 0 ? eng_block_callback(engine, node, NMO_ENGINE_MSG_DETACH) : NMO_ENGINE_BR_OK;

@@ -30,6 +30,7 @@ static int32_t remove_position(nmo_engine_t *engine, uint32_t first, uint32_t *c
 
 bool eng_block_append_io(nmo_engine_block_t *block, bool output, const char *name)
 {
+    if (block) eng_bump_vm_epoch(block->engine);
     nmo_engine_t *engine = block->engine;
     eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[block->node];
     uint32_t *first = output ? &node->first_output : &node->first_input;
@@ -77,6 +78,7 @@ static void discard_staged_object(nmo_engine_t *engine, nmo_object_id_t id)
 bool nmo_engine_block_replace_outputs(nmo_engine_block_t *block, uint32_t count,
                                void (*name_at)(uint32_t, char *, size_t))
 {
+    if (block) eng_bump_vm_epoch(block->engine);
     if (block == NULL || (count != 0 && name_at == NULL)) return false;
     nmo_engine_t *engine = block->engine;
     eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[block->node];
@@ -128,6 +130,7 @@ bool nmo_engine_block_replace_outputs(nmo_engine_block_t *block, uint32_t count,
 
 void eng_block_remove_io(nmo_engine_block_t *block, bool output, uint32_t pos, bool destroy)
 {
+    if (block) eng_bump_vm_epoch(block->engine);
     nmo_engine_t *engine = block->engine;
     eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[block->node];
     int32_t index = output ? remove_position(engine, node->first_output, &node->output_count, pos)
@@ -335,6 +338,7 @@ void eng_retire_io_links(nmo_engine_t *engine, int32_t io_index)
 
 void eng_retire_graph_object(nmo_engine_t *engine, nmo_object_id_t id, uint32_t class_id)
 {
+    eng_bump_vm_epoch(engine);
     if (class_id == NMO_CID_PARAMETEROUT || class_id == NMO_CID_PARAMETERLOCAL || class_id == NMO_CID_PARAMETER) {
         int32_t p = eng_map_get(&engine->param_map, id);
         if (p >= 0) {
@@ -393,6 +397,7 @@ static uint32_t parameter_range(eng_node_t *node, eng_param_kind_t kind, uint32_
 bool eng_block_insert_parameter(nmo_engine_block_t *block, eng_param_kind_t kind, uint32_t pos,
                                 nmo_guid_t type, const char *name)
 {
+    if (block) eng_bump_vm_epoch(block->engine);
     nmo_engine_t *engine = block->engine;
     uint32_t *first = NULL, *count = NULL;
     uint32_t class_id = parameter_range(&NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[block->node], kind, &first, &count);
@@ -445,6 +450,7 @@ bool eng_block_append_parameter(nmo_engine_block_t *block, eng_param_kind_t kind
 
 void eng_block_remove_parameter(nmo_engine_block_t *block, eng_param_kind_t kind, uint32_t pos)
 {
+    if (block) eng_bump_vm_epoch(block->engine);
     nmo_engine_t *engine = block->engine;
     uint32_t *first = NULL, *count = NULL;
     if (parameter_range(&NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[block->node], kind, &first, &count) == 0) return;
@@ -492,6 +498,7 @@ bool nmo_engine_block_replace_input_tail(nmo_engine_block_t *block, uint32_t pre
                                  nmo_guid_t (*describe)(uint32_t, char *, size_t, const void *),
                                  const void *data)
 {
+    if (block) eng_bump_vm_epoch(block->engine);
     if (block == NULL || (count != 0 && describe == NULL)) return false;
     nmo_engine_t *engine = block->engine;
     eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[block->node];
@@ -541,6 +548,7 @@ bool nmo_engine_block_replace_input_tail(nmo_engine_block_t *block, uint32_t pre
 static bool retype_parameter(nmo_engine_t *engine, eng_param_t *param,
                              const nmo_type_descriptor_t *desc, const char *name)
 {
+    eng_bump_vm_epoch(engine);
     if (param == NULL || desc == NULL) return false;
     nmo_world_staged_name_t staged = {0};
     if (name != NULL && !nmo_world_storage_stage_name(engine->world, param->id, name, &staged)) {
@@ -726,6 +734,7 @@ bool nmo_engine_block_retype_input_chain(nmo_engine_block_t *block,
 
 void nmo_engine_block_set_local_setting(nmo_engine_block_t *block, int position, bool setting)
 {
+    if (block) eng_bump_vm_epoch(block->engine);
     if (block == NULL) return;
     nmo_engine_t *engine = block->engine;
     const eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[block->node];

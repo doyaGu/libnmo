@@ -66,6 +66,8 @@ static bool provider_ops_valid(const nmo_engine_checkpoint_provider_t *ops) {
 }
 
 static bool has_external_state(const nmo_engine_t *engine) {
+    /* vm_host is exempt. Its epoch, register scratch and compiled programs have
+       no observable state, and a successful import invalidates all programs. */
     const eng_host_t *host = &engine->host;
     const nmo_engine_file_system_t *files = &host->files;
     if (nmo_type_registry_get_plugin_type_count(engine->types) || engine->trace ||
@@ -510,6 +512,8 @@ nmo_status_t nmo_engine_checkpoint_restore_timed(nmo_engine_t *engine,
         providers[i].ops->commit(bindings.entries[i].provider, tokens[i]);
     measured = measured && nmo_platform_monotonic_ns(&imported);
     nmo_memory_region_commit(region, image->engine, source ? source->engine : NULL);
+    eng_bump_vm_epoch(engine);
+    engine->vm_host->region_generation = nmo_memory_region_restore_generation(region);
     release_shares(previous, image->share_count);
     if (tokens != inline_tokens)
         eng_storage_free(engine->host_allocator, tokens);

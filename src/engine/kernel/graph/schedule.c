@@ -204,7 +204,7 @@ bool eng_append_delayed_link(nmo_engine_t *engine, eng_node_t *graph, int32_t li
 }
 
 /* Put a link into its graph's delayed list, starting its countdown. */
-static void eng_delay_link(nmo_engine_t *engine, int32_t graph_index, int32_t link_index)
+void eng_delay_link(nmo_engine_t *engine, int32_t graph_index, int32_t link_index)
 {
     eng_link_t *link = &NMO_ARRAY_DATA(eng_link_t, &engine->links)[link_index];
     if (eng_link_delay(engine, link_index) == 0) {
@@ -307,7 +307,7 @@ static void eng_stack_insert(nmo_engine_t *engine, eng_node_t *graph, int32_t ch
  * just ran deactivate and fire their links. An immediate link activates its
  * target now, so a sub-behavior it enters runs in this frame.
  */
-static void eng_find_next(nmo_engine_t *engine, int32_t index, int32_t sub_index)
+void eng_find_next(nmo_engine_t *engine, int32_t index, int32_t sub_index)
 {
     for (uint32_t o = 0; o < eng_node(engine, sub_index)->output_count; o++) {
         int32_t out = *eng_index(engine, eng_node(engine, sub_index)->first_output + o);
@@ -351,7 +351,7 @@ static void eng_find_next(nmo_engine_t *engine, int32_t index, int32_t sub_index
  * activate their targets; the graph stays active while links wait or a
  * sub-behavior is active or waits for a message.
  */
-static void eng_check_activity(nmo_engine_t *engine, int32_t index)
+void eng_tick_links(nmo_engine_t *engine, int32_t index)
 {
     uint32_t kept = 0;
     uint32_t delayed_count = eng_node(engine, index)->delayed_count;
@@ -378,11 +378,15 @@ static void eng_check_activity(nmo_engine_t *engine, int32_t index)
         }
         eng_emit(engine, NMO_ENGINE_EVENT_LINK_ARRIVED, index, link_id, 0);
     }
-    eng_node_t *graph = eng_node(engine, index);
-    graph->delayed_count = kept;
+    eng_node(engine, index)->delayed_count = kept;
+}
 
+void eng_check_activity(nmo_engine_t *engine, int32_t index)
+{
+    eng_tick_links(engine, index);
+    eng_node_t *graph = eng_node(engine, index);
     eng_set_node_active(engine, index, false);
-    if (kept > 0) {
+    if (graph->delayed_count > 0) {
         eng_set_node_active(engine, index, true);
         return;
     }
@@ -398,7 +402,35 @@ static void eng_check_activity(nmo_engine_t *engine, int32_t index)
     }
 }
 
-static int eng_execute(nmo_engine_t *engine, int32_t index)
+int eng_execute_graph_resume(nmo_engine_t *engine, int32_t index, int32_t iterations, bool io_checked)
+{
+    int result = NMO_ENGINE_BR_OK;
+    eng_node_t *node;
+    /* Not `node`: a sub-behavior that loads a file (Object Load) moves the nodes */
+    while (!engine->failed && !engine->shutdown_requested && eng_node(engine, index)->stack_count > 0) {
+        if (iterations > engine->options.max_iterations) {
+            eng_emit(engine, NMO_ENGINE_EVENT_INFINITE_LOOP, index, 0, iterations);
+            result = NMO_ENGINE_BR_INFINITELOOP;
+            break;
+        }
+        iterations++;
+        node = eng_node(engine, index);
+        int32_t sub = *eng_index(engine, node->first_stack + --node->stack_count);
+        eng_set_node_in_stack(engine, sub, false);
+        eng_execute(engine, sub);
+        if (!engine->failed && !engine->shutdown_requested) {
+            eng_find_next(engine, index, sub);
+        }
+    }
+    if (!engine->failed && !engine->shutdown_requested && io_checked) {
+        eng_check_activity(engine, index);
+    } else if ((engine->failed || engine->shutdown_requested) && result == NMO_ENGINE_BR_OK) {
+        result = NMO_ENGINE_BR_BEHAVIORERROR;
+    }
+    return result;
+}
+
+int eng_execute(nmo_engine_t *engine, int32_t index)
 {
     if (eng_destroyed(engine, eng_node(engine, index)->id)) return NMO_ENGINE_BR_GENERICERROR;
     if (engine->failed) {
@@ -419,29 +451,7 @@ static int eng_execute(nmo_engine_t *engine, int32_t index)
     if (node->uses_function) {
         result = eng_execute_function(engine, index);
     } else {
-        bool io_checked = eng_check_ios_activation(engine, index);
-        int32_t iterations = 0;
-        /* Not `node`: a sub-behavior that loads a file (Object Load) moves the nodes */
-        while (!engine->failed && !engine->shutdown_requested && eng_node(engine, index)->stack_count > 0) {
-            if (iterations > engine->options.max_iterations) {
-                eng_emit(engine, NMO_ENGINE_EVENT_INFINITE_LOOP, index, 0, iterations);
-                result = NMO_ENGINE_BR_INFINITELOOP;
-                break;
-            }
-            iterations++;
-            node = eng_node(engine, index);
-            int32_t sub = *eng_index(engine, node->first_stack + --node->stack_count);
-            eng_set_node_in_stack(engine, sub, false);
-            eng_execute(engine, sub);
-            if (!engine->failed && !engine->shutdown_requested) {
-                eng_find_next(engine, index, sub);
-            }
-        }
-        if (!engine->failed && !engine->shutdown_requested && io_checked) {
-            eng_check_activity(engine, index);
-        } else if ((engine->failed || engine->shutdown_requested) && result == NMO_ENGINE_BR_OK) {
-            result = NMO_ENGINE_BR_BEHAVIORERROR;
-        }
+        result = eng_execute_graph_resume(engine, index, 0, eng_check_ios_activation(engine, index));
     }
     if (ENG_UNLIKELY(engine->trace || engine->options.fail_on))
         eng_emit(engine, NMO_ENGINE_EVENT_EXECUTE, index, 0, result);

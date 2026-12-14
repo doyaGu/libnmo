@@ -131,6 +131,13 @@ static nmo_status_t create_engine(nmo_document_t *document, nmo_context_t *ctx,
     engine->level_scene.objects.allocator = engine->world_allocator;
     engine->dynamic.object_map.allocator = engine->world_allocator;
     engine->dynamic.deleting_map.allocator = engine->world_allocator;
+    engine->vm_host = nmo_alloc_zeroed_array(host_allocator, 1, sizeof(*engine->vm_host),
+                                               _Alignof(eng_vm_host_t));
+    if (!engine->vm_host) {
+        nmo_engine_destroy(engine);
+        return NMO_ERR_NOMEM;
+    }
+    engine->vm_host->vm_epoch = 1;
     engine->type_retirement = nmo_alloc_zeroed_array(engine->host_allocator, 1,
                                                      sizeof(*engine->type_retirement),
                                                      _Alignof(nmo_type_retirement_listener_t));
@@ -303,6 +310,7 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     eng_paged_destroy(engine, &engine->param_tags);
     nmo_array_dispose(&engine->listed);
     nmo_array_dispose(&engine->pending_objects);
+    nmo_free(engine->host_allocator, engine->vm_host);
     nmo_array_dispose(&engine->scratch_io);
     eng_free_messages(engine);
     eng_free_saved_states(engine);
@@ -526,6 +534,7 @@ nmo_status_t nmo_engine_set_io_active(nmo_engine_t *engine, nmo_object_id_t io_i
 nmo_status_t nmo_engine_move_io_link(nmo_engine_t *engine, nmo_object_id_t io_id,
                                      uint32_t from, uint32_t to)
 {
+    eng_bump_vm_epoch(engine);
     if (engine == NULL) return NMO_ERR_INVALID_ARGUMENT;
     int32_t index = eng_map_get(&engine->io_map, io_id);
     if (index < 0 || eng_destroyed(engine, io_id)) return NMO_ERR_NOT_FOUND;

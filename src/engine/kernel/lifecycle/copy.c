@@ -959,6 +959,7 @@ nmo_status_t eng_copy_objects(nmo_engine_t *engine, const nmo_object_id_t *ids, 
                               const eng_dependencies_t *deps, bool activate, bool dynamic,
                               nmo_object_id_t *out_copies)
 {
+    eng_bump_vm_epoch(engine);
     eng_dependencies_t defaults;
     if (deps == NULL) {
         eng_default_copy_dependencies(&defaults);

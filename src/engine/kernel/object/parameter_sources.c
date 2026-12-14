@@ -65,6 +65,7 @@ static void replace_named_sources(nmo_engine_t *engine, int32_t node, const char
 bool nmo_engine_replace_named_input_sources(nmo_engine_t *engine, nmo_object_id_t from_graph,
     const char *from_name, nmo_object_id_t to_graph, const char *to_name)
 {
+    eng_bump_vm_epoch(engine);
     if (engine == NULL || from_name == NULL || from_name[0] == '\0' ||
         to_name == NULL || to_name[0] == '\0') return false;
     int32_t from = eng_map_get(&engine->node_map, from_graph);

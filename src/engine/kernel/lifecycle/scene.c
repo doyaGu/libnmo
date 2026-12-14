@@ -165,6 +165,7 @@ static void apply_custom_local(nmo_engine_t *engine, const eng_saved_local_t *sa
 static void eng_apply_behavior(nmo_engine_t *engine, nmo_object_id_t id,
                                 const eng_behavior_snapshot_t *saved)
 {
+    eng_bump_vm_epoch(engine);
     int32_t node = eng_map_get(&engine->node_map, id);
     if (node < 0 || eng_destroyed(engine, id)) return;
     eng_set_object_visibility(engine, id, saved->visibility);
