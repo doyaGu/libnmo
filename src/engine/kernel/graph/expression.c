@@ -73,7 +73,8 @@ typedef struct calc {
 static const calc_op_t *calc_get_op(const char *str)
 {
     for (size_t i = 0; i < sizeof(calc_ops) / sizeof(calc_ops[0]); i++) {
-        if (strncmp(str, calc_ops[i].tag, calc_ops[i].length) == 0) {
+        if (*str == calc_ops[i].tag[0] &&
+            (calc_ops[i].length == 1 || strncmp(str + 1, calc_ops[i].tag + 1, calc_ops[i].length - 1) == 0)) {
             return &calc_ops[i];
         }
     }
@@ -414,17 +415,27 @@ nmo_status_t nmo_engine_block_evaluate_expression(nmo_engine_block_t *b)
     memset(&c, 0, sizeof(c));
     c.b = b;
     c.cross_fixed = nmo_engine_block_version(b) >= 0x00020000u;
-    char *line = (char *)eng_storage_alloc(b->engine->host_allocator, length + 1u);
-    c.token = (char *)eng_storage_alloc(b->engine->host_allocator, length + 1u);
-    c.nodes = (calc_node_t *)eng_storage_alloc(b->engine->host_allocator,
-                                               (2u * length + 1u) * sizeof(calc_node_t));
-    c.ops = (int *)eng_storage_alloc(b->engine->host_allocator, (length + 1u) * sizeof(int));
-    if (line == NULL || c.token == NULL || c.nodes == NULL || c.ops == NULL) {
-        eng_storage_free(b->engine->host_allocator, line);
-        eng_storage_free(b->engine->host_allocator, c.token);
-        eng_storage_free(b->engine->host_allocator, c.nodes);
-        eng_storage_free(b->engine->host_allocator, c.ops);
-        return NMO_ERR_NOMEM;
+    /* Keep common short expressions local to this evaluation. Operand
+       callbacks can reenter the calculator with a different expression. */
+    enum { SHORT_EXPR = 32 };
+    char text[SHORT_EXPR + 1], token[SHORT_EXPR + 1];
+    calc_node_t nodes[2 * SHORT_EXPR + 1];
+    int ops[SHORT_EXPR + 1];
+    char *line = text;
+    c.token = token;
+    c.nodes = nodes;
+    c.ops = ops;
+    nmo_status_t status = NMO_OK;
+    if (length > SHORT_EXPR) {
+        if (length > (SIZE_MAX / sizeof(*c.nodes) - 1u) / 2u) return NMO_ERR_NOMEM;
+        line = eng_storage_alloc(b->engine->host_allocator, length + 1u);
+        c.token = eng_storage_alloc(b->engine->host_allocator, length + 1u);
+        c.nodes = eng_storage_alloc(b->engine->host_allocator, (2u * length + 1u) * sizeof(*c.nodes));
+        c.ops = eng_storage_alloc(b->engine->host_allocator, (length + 1u) * sizeof(*c.ops));
+        if (!line || !c.token || !c.nodes || !c.ops) {
+            status = NMO_ERR_NOMEM;
+            goto done;
+        }
     }
     size_t n = 0;
     for (size_t i = 0; i < length; i++) {
@@ -440,9 +451,12 @@ nmo_status_t nmo_engine_block_evaluate_expression(nmo_engine_block_t *b)
         bool vector = nmo_guid_equals(nmo_engine_block_output_parameter_type(b, 0), CKPGUID_VECTOR);
         nmo_engine_block_set_output_value(b, 0, x, vector ? sizeof(x) : sizeof(x[0]));
     }
-    eng_storage_free(b->engine->host_allocator, line);
-    eng_storage_free(b->engine->host_allocator, c.token);
-    eng_storage_free(b->engine->host_allocator, c.nodes);
-    eng_storage_free(b->engine->host_allocator, c.ops);
-    return NMO_OK;
+done:
+    if (length > SHORT_EXPR) {
+        eng_storage_free(b->engine->host_allocator, line);
+        eng_storage_free(b->engine->host_allocator, c.token);
+        eng_storage_free(b->engine->host_allocator, c.nodes);
+        eng_storage_free(b->engine->host_allocator, c.ops);
+    }
+    return status;
 }

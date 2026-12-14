@@ -1,4 +1,5 @@
 #include "engine_fixture.h"
+#include "engine/sdk/nmo_engine_block.h"
 
 #include "object/builtin/nmo_parameter_schemas.h"
 #include "object/builtin/nmo_parameterin_schemas.h"
@@ -244,7 +245,31 @@ TEST(engine_calculator, calculator_evaluates_expressions)
     fixture_end(&f);
 }
 
+TEST(engine_calculator, short_expression_boundary)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    const float two = 2.0f;
+    nmo_object_id_t id = calculator(&f, "a", CKPGUID_FLOAT, &two, 1, 1);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    nmo_engine_block_t block = {.engine = f.engine, .node = eng_map_get(&f.engine->node_map, id)};
+    for (int i = 0; i < 3; ++i) {
+        char expression[34];
+        size_t length = i == 1 ? 33 : 32;
+        memset(expression, ' ', length);
+        memcpy(expression, "sqrt(9)+a+", 10);
+        expression[length - 1] = (char)('1' + i);
+        expression[length] = 0;
+        ASSERT_EQ(NMO_OK, nmo_engine_block_set_input_source_value(&block, 0, expression, length + 1));
+        ASSERT_EQ(NMO_OK, nmo_engine_block_evaluate_expression(&block));
+        ASSERT_FLOAT_EQ(6.0f + i, output_float(&f, id, 0), 0.0001f);
+    }
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
+REGISTER_TEST(engine_calculator, short_expression_boundary);
 REGISTER_TEST(engine_calculator, mini_calculator_and_delta_time);
 REGISTER_TEST(engine_calculator, get_component_of_a_vector_and_a_rectangle);
 REGISTER_TEST(engine_calculator, variation_reports_changes);
