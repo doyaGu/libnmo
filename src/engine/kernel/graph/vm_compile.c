@@ -211,11 +211,15 @@ static bool inline_child(eng_vm_ir_t *ir, const eng_node_t *n, uint16_t slot)
     }
     case NMO_ENGINE_INTRINSIC_TEST: {
         if (n->pin_count != 3 || n->output_count != 2) return false;
+        uint32_t saved_regs = ir->proto->reg_count;
         /* Test consumes the operator first, then both arguments even for
            an invalid operator. A BOOL here tests the entire word. */
         emit_call(ir, VM_BB_BINARY_SWITCH, slot, 0);
         if (!hot(src) || src->value.size != 4 || !sample(ir, src, 0, false, 0)) return false;
-        uint8_t bools = 0;
+        uint8_t bools = 0, ints = 0;
+        uint32_t op = handle(src).idx;
+        uint32_t args[2] = {UINT16_MAX, UINT16_MAX};
+        bool direct = src->operation < 0 && op < UINT16_MAX;
         for (uint8_t j = 1; j <= 2; ++j) {
             eng_param_t *pin = parameter(e, *eng_index(e, n->first_pin + j));
             if (!pin) return false;
@@ -230,11 +234,24 @@ static bool inline_child(eng_vm_ir_t *ir, const eng_node_t *n, uint16_t slot)
             }
             eng_param_t *arg = eng_param_real_source(e, pin);
             if (!hot(arg) || arg->value.size != 4 || !sample(ir, arg, j, false, 0)) return false;
+            args[j - 1] = handle(arg).idx;
+            if (arg->operation >= 0 || args[j - 1] >= UINT16_MAX) direct = false;
             if (floating) continue;
             if (nmo_guid_equals(pin->type, CKPGUID_BOOL)) bools |= (uint8_t)(1u << j);
-            else emit(ir, (eng_ir_inst_t){.op = VM_CVT_I32_F32, .d = j, .a = j});
+            else {
+                ints |= (uint8_t)(1u << j);
+                emit(ir, (eng_ir_inst_t){.op = VM_CVT_I32_F32, .d = j, .a = j});
+            }
         }
-        emit_call(ir, VM_BB_TEST, slot, bools);
+        if (direct) {
+            /* Fold the consumer only. The producer's stores and all of its
+               publications must complete before these three live reads. */
+            ir->instructions.count = ir->proto->children[slot].pc;
+            ir->proto->reg_count = saved_regs;
+            emit(ir, (eng_ir_inst_t){.op = VM_BB_TEST_WORDS, .d = (uint8_t)(bools | (ints << 4)),
+                                     .a = (uint8_t)op, .b = (uint8_t)(op >> 8),
+                                     .imm = args[0] | (args[1] << 16)});
+        } else emit_call(ir, VM_BB_TEST, slot, bools);
         return true;
     }
     case NMO_ENGINE_INTRINSIC_NOP:
@@ -329,6 +346,54 @@ static uint16_t output_mask(nmo_engine_t *e, const eng_node_t *n, uint32_t *firs
     return bits;
 }
 
+/* Match a publication followed by a direct numeric consumer. Keep the
+   publication itself and its full write barrier. The route may elide only
+   the transient input and queue entry, after the producer's epoch check. */
+static void bind_consumers(eng_vm_ir_t *ir)
+{
+    nmo_engine_t *e = ir->engine;
+    nmo_vm_proto_t *p = ir->proto;
+    eng_ir_inst_t *code = ir->instructions.data;
+    for (uint32_t j = 0; j < p->child_count; ++j) {
+        eng_vm_child_t *c = &p->children[j];
+        c->consumer = UINT16_MAX;
+        const eng_node_t *n = &NMO_ARRAY_DATA(eng_node_t, &e->nodes)[c->node.idx];
+        if (!n->pout_count || !n->output_count) continue;
+        uint32_t end = j + 1 < p->child_count ? p->children[j + 1].pc : p->exit_pc;
+        eng_ir_inst_t *route = &code[end - 1];
+        if (route->op != VM_FIRE_OUT_ONE &&
+            (route->op != VM_FIRE_OUT_MULTI || !(route->a & 1u))) continue;
+        uint32_t output = (uint32_t)*eng_index(e, n->first_output);
+        if (output >= e->ios.count) continue;
+        const eng_io_t *io = &NMO_ARRAY_DATA(eng_io_t, &e->ios)[output];
+        if (io->link_count != 1) continue;
+        uint32_t link = (uint32_t)*eng_index(e, io->first_link);
+        if (link >= e->links.count) continue;
+        const eng_link_t *l = &NMO_ARRAY_DATA(eng_link_t, &e->links)[link];
+        if ((uint32_t)l->source != output || l->initial_delay || (size_t)l->target >= e->ios.count) continue;
+        const eng_io_t *to = &NMO_ARRAY_DATA(eng_io_t, &e->ios)[l->target];
+        if (to->is_output || to->node < 0) continue;
+        uint16_t target = ordinal(p, to->node);
+        if (target == UINT16_MAX) continue;
+        const eng_ir_inst_t *test = &code[p->children[target].pc];
+        if (test->op != VM_BB_TEST_WORDS) continue;
+        const eng_node_t *dst = &NMO_ARRAY_DATA(eng_node_t, &e->nodes)[to->node];
+        if (dst->input_count != 1 || *eng_index(e, dst->first_input) != l->target) continue;
+        for (uint32_t k = 0; k < n->pout_count; ++k) {
+            eng_param_h out = handle(parameter(e, *eng_index(e, n->first_pout + k)));
+            if (out.idx >= UINT16_MAX ||
+                (out.idx != (uint16_t)test->imm && out.idx != (test->imm >> 16))) continue;
+            c->consumer = target;
+            if (route->op == VM_FIRE_OUT_ONE) {
+                route->op = VM_TAIL_JMP_CHILD;
+                route->a = (uint8_t)target;
+                route->b = (uint8_t)(target >> 8);
+            }
+            break;
+        }
+    }
+}
+
 static bool vm_ir_build(eng_vm_ir_t *ir, uint32_t graph)
 {
     nmo_engine_t *e = ir->engine;
@@ -399,6 +464,7 @@ static bool vm_ir_build(eng_vm_ir_t *ir, uint32_t graph)
                                  .imm = index});
     }
     p->exit_pc = emit(ir, (eng_ir_inst_t){.op = VM_EXIT_GRAPH});
+    if (!ir->failed) bind_consumers(ir);
     return !ir->failed;
 }
 
@@ -515,6 +581,12 @@ static bool refresh_sizes(nmo_engine_t *e, nmo_vm_proto_t *p)
         switch ((uint8_t)ins) {
         case VM_LD_U32: case VM_LD_F32: case VM_LD_BOOL_BYTE:
         case VM_BB_COUNTDOWN: case VM_BB_SWITCH_WORD: case VM_ST_U32: case VM_ST_F32: size = 4; break;
+        case VM_BB_TEST_WORDS:
+            for (unsigned shift = 16; shift <= 48; shift += 16) {
+                eng_param_h arg = {(uint16_t)(ins >> shift)};
+                if (arg.idx != UINT16_MAX && eng_param_size_tag(e, arg) != 4) return false;
+            }
+            continue;
         case VM_BB_KEY_EVENT:
             if (eng_param_size_tag(e, eng_vm_key_slot(ins)) != 4) return false;
             size = 4;

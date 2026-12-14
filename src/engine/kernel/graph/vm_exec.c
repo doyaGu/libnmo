@@ -102,6 +102,19 @@ static void flush(vm_frame_t *f)
     g->stack_count = count;
 }
 
+static inline bool can_tail(const vm_frame_t *f, uint16_t target)
+{
+    const nmo_vm_proto_t *p = &f->plan->proto;
+    if (p->distinct) {
+        if (f->mask && target >= low_bit(f->mask)) return false;
+    } else if (f->count) {
+        /* A new activation wins ties under the scheduler's LIFO rule. */
+        uint16_t top = f->plan->stack[f->count - 1];
+        if (p->children[target].priority < p->children[top].priority) return false;
+    }
+    return !eng_node_in_stack(f->e, p->children[target].node.idx);
+}
+
 static inline void enqueue(vm_frame_t *f, uint16_t slot)
 {
     const nmo_vm_proto_t *p = &f->plan->proto;
@@ -459,6 +472,14 @@ static bool reserve_regs(nmo_engine_t *e, eng_vm_reg_stack_t *r, uint32_t n)
     return true;
 }
 
+static inline float test_operand(nmo_engine_t *e, uint16_t slot, unsigned flags)
+{
+    if (slot == UINT16_MAX) return 0.0f;
+    eng_vm_reg_t word = {.u32 = eng_param_load_u32_fast(e, (eng_param_h){slot})};
+    if (flags & 1u) return (float)(word.u32 != 0);
+    return flags & 16u ? (float)word.i32 : word.f32;
+}
+
 static int run(vm_frame_t *f, uint32_t base)
 {
     nmo_engine_t *e = f->e;
@@ -656,11 +677,21 @@ begin_child:
         result = NMO_ENGINE_BR_ACTIVATENEXTFRAME;
         NEXT();
     }
+    CASE(BB_TEST_WORDS)
     CASE(BB_TEST) {
-        int32_t op = R[0].i32;
+        int32_t op;
+        float a, b;
+        if (OP == VM_BB_TEST_WORDS) {
+            set_pulse(e, node_at(e, child)->first_input, 0, false);
+            op = (int32_t)eng_param_load_u32_fast(e, (eng_param_h){(uint16_t)(ins >> 16)});
+            a = test_operand(e, (uint16_t)IMM, D >> 1);
+            b = test_operand(e, AUX, D >> 2);
+        } else {
+            op = R[0].i32;
+            a = D & 2u ? (float)(R[1].u32 != 0) : R[1].f32;
+            b = D & 4u ? (float)(R[2].u32 != 0) : R[2].f32;
+        }
         if (op > 0) {
-            float a = D & 2u ? (float)(R[1].u32 != 0) : R[1].f32;
-            float b = D & 4u ? (float)(R[2].u32 != 0) : R[2].f32;
             bool match = op == 1 ? a == b : op == 2 ? a != b : op == 3 ? a < b :
                          op == 4 ? a <= b : op == 5 ? a > b : op == 6 && a >= b;
             set_pulse(e, node_at(e, child)->first_output, match ? 0 : 1, true);
@@ -755,20 +786,23 @@ route_child: {
         }
         if (OP == VM_FIRE_OUT_MULTI) {
             uint16_t mask = (uint16_t)(ins >> 16);
-            if (!mask || ((eng_bitmap_word(&e->hot.io_active_bits, IMM) >> (IMM & 63)) & mask))
-                fan_out(f, child);
+            uint16_t live = mask ? (uint16_t)((eng_bitmap_word(&e->hot.io_active_bits, IMM) >>
+                                               (IMM & 63)) & mask) : 0;
+            if (live == 1 && c->consumer != UINT16_MAX && iterations <= e->options.max_iterations &&
+                can_tail(f, c->consumer)) {
+                eng_set_io_active(e, IMM, false);
+                ++host->tails;
+                slot = c->consumer;
+                goto begin_child;
+            }
+            if (!mask || live) fan_out(f, child);
         } else if (eng_io_active(e, c->output.idx)) {
             eng_set_io_active(e, c->output.idx, false);
-            if (OP == VM_TAIL_JMP_CHILD) {
-                uint32_t target = (uint16_t)(ins >> 16);
-                uint64_t bit = UINT64_C(1) << target;
-                if (!(f->mask & bit) && (!f->mask || target <= low_bit(f->mask)) &&
-                    iterations <= e->options.max_iterations &&
-                    !eng_node_in_stack(e, p->children[target].node.idx)) {
-                    ++host->tails;
-                    slot = target;
-                    goto begin_child;
-                }
+            if (OP == VM_TAIL_JMP_CHILD && iterations <= e->options.max_iterations &&
+                can_tail(f, (uint16_t)(ins >> 16))) {
+                ++host->tails;
+                slot = (uint16_t)(ins >> 16);
+                goto begin_child;
             }
             fire(f, IMM);
         }

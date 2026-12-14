@@ -12,7 +12,7 @@
     X(CVT_F32_I32) X(CMP_I32) X(CMP_F32) X(CMP_BOOL_BYTE) X(SWITCH_I32_DENSE) \
     X(BR_NZ) X(OP_EVAL_HOST) X(COPY_SCALAR) X(BB_NOP) X(BB_BINARY_SWITCH) \
     X(BB_IDENTITY_SCALAR) X(BB_GET_DELTA_TIME) X(BB_DELAYER_STEP) X(BB_TIMER_STEP) X(BB_COUNTER_STEP) \
-    X(BB_SWITCH_ON_MSG) X(CALL_SUBGRAPH) X(CALL_BB_HOST) X(BB_TEST) X(BB_KEY_EVENT) X(BB_COUNTDOWN) X(BB_SWITCH_WORD)
+    X(BB_SWITCH_ON_MSG) X(CALL_SUBGRAPH) X(CALL_BB_HOST) X(BB_TEST) X(BB_KEY_EVENT) X(BB_COUNTDOWN) X(BB_SWITCH_WORD) X(BB_TEST_WORDS)
 #define VM_ENUM(name) VM_##name,
 typedef enum eng_vm_opcode { ENG_VM_OPS(VM_ENUM) VM_OPCODE_COUNT } eng_vm_opcode_t;
 #undef VM_ENUM
@@ -50,6 +50,7 @@ typedef struct eng_vm_child {
     eng_io_h output;
     int32_t priority;
     bool inlined, tail_target;
+    uint16_t consumer; /* direct Test on output zero, or UINT16_MAX */
 } eng_vm_child_t;
 
 typedef struct eng_vm_edge {
