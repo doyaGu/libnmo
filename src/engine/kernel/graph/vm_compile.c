@@ -184,6 +184,17 @@ static bool inline_child(eng_vm_ir_t *ir, const eng_node_t *n, uint16_t slot)
     eng_param_t *src = eng_param_real_source(e, in);
     if (!n->input_count || !n->output_count) return false;
     switch (n->intrinsic) {
+    case NMO_ENGINE_INTRINSIC_KEY_EVENT:
+        /* Only a single plain key and a private state word. Otherwise even
+           the initial reset can publish changes before the key is read. */
+        if (!e->vm_host->key_down || n->pin_count != 1 || n->pout_count != 1 ||
+            n->input_count != 2 || n->output_count != 2 ||
+            !hot(src) || !hot(out) || src == out || src->operation >= 0 || src->value.size != 4 ||
+            out->kind != ENG_PARAM_OUTPUT || out->myself || out->destination_count || out->value.size != 4)
+            return false;
+        emit(ir, (eng_ir_inst_t){.op = VM_LD_U32, .imm = handle(src).idx});
+        emit(ir, (eng_ir_inst_t){.op = VM_BB_KEY_EVENT, .imm = handle(out).idx});
+        return true;
     case NMO_ENGINE_INTRINSIC_TEST: {
         if (n->pin_count != 3 || n->output_count != 2) return false;
         /* Test consumes the operator first, then both arguments even for
@@ -416,7 +427,7 @@ static bool refresh_sizes(nmo_engine_t *e, nmo_vm_proto_t *p)
         uint8_t size;
         switch ((uint8_t)ins) {
         case VM_LD_U32: case VM_LD_F32: case VM_LD_BOOL_BYTE:
-        case VM_ST_U32: case VM_ST_F32: size = 4; break;
+        case VM_BB_KEY_EVENT: case VM_ST_U32: case VM_ST_F32: size = 4; break;
         case VM_LD_V3: case VM_ST_V3: size = 12; break;
         case VM_LD_V4: case VM_ST_V4: size = 16; break;
         case VM_ST_PARAM_SLOW: size = (uint8_t)(ins >> 16); break;

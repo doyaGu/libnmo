@@ -12,7 +12,7 @@
     X(CVT_F32_I32) X(CMP_I32) X(CMP_F32) X(CMP_BOOL_BYTE) X(SWITCH_I32_DENSE) \
     X(BR_NZ) X(OP_EVAL_HOST) X(COPY_SCALAR) X(BB_NOP) X(BB_BINARY_SWITCH) \
     X(BB_IDENTITY_SCALAR) X(BB_GET_DELTA_TIME) X(BB_DELAYER_STEP) X(BB_TIMER_STEP) X(BB_COUNTER_STEP) \
-    X(BB_SWITCH_ON_MSG) X(CALL_SUBGRAPH) X(CALL_BB_HOST) X(BB_TEST)
+    X(BB_SWITCH_ON_MSG) X(CALL_SUBGRAPH) X(CALL_BB_HOST) X(BB_TEST) X(BB_KEY_EVENT)
 #define VM_ENUM(name) VM_##name,
 typedef enum eng_vm_opcode { ENG_VM_OPS(VM_ENUM) VM_OPCODE_COUNT } eng_vm_opcode_t;
 #undef VM_ENUM
@@ -98,6 +98,7 @@ typedef struct eng_vm_host {
     eng_vm_reg_stack_t vm_regs;
     uint64_t graphs, compiled, osr_exits, inline_calls, tails;
     uint64_t rebound; /* Dispatch indexes rebuilt without compiling bytecode. */
+    bool (*key_down)(const nmo_engine_t *engine, uint32_t key);
     void *verification;
     size_t verification_size, verification_capacity;
 } eng_vm_host_t;

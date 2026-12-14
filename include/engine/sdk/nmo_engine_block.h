@@ -87,6 +87,7 @@ typedef enum nmo_engine_block_intrinsic {
     NMO_ENGINE_INTRINSIC_SEQUENCER_V2,
     NMO_ENGINE_INTRINSIC_KEEP_ACTIVE,
     NMO_ENGINE_INTRINSIC_STATISTICS,
+    NMO_ENGINE_INTRINSIC_KEY_EVENT,
 
 } nmo_engine_block_intrinsic_t;
 

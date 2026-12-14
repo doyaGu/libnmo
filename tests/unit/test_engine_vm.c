@@ -560,6 +560,7 @@ TEST(engine_vm, key_event_preserves_priority_and_transitions)
         vm_pair_step(pair);
     }
     ASSERT_TRUE(nmo_engine_io_is_active(pair->engine, BLOCK_IN(pair, key, 0)));
+    ASSERT_TRUE(pair->engine->vm_host->inline_calls > 0);
     fixture_end(pair);
     fixture_end(pair + 1);
 }

@@ -578,6 +578,9 @@ static const nmo_engine_block_desc_t controller_blocks[] = {
 
 nmo_status_t bb_virtools_register_controllers(nmo_engine_t *engine)
 {
-    return bb_register_blocks(engine, controller_blocks,
-                              sizeof(controller_blocks) / sizeof(controller_blocks[0]));
+    static const bb_intrinsic_t known[] = {
+        {bb_key_event, NMO_ENGINE_INTRINSIC_KEY_EVENT, NMO_ENGINE_BLOCK_NO_GRAPH_STATE_READ},
+    };
+    return bb_register_intrinsics(engine, controller_blocks, sizeof(controller_blocks) / sizeof(controller_blocks[0]),
+                                  known, sizeof(known) / sizeof(known[0]));
 }

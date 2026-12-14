@@ -589,6 +589,20 @@ begin_child:
         /* Inline table of relative JMP instructions followed by the default. */
         pc += R[D].u32 < IMM ? R[D].u32 : IMM;
         NEXT();
+    CASE(BB_KEY_EVENT) {
+        if (nmo_engine_block_is_input_active(&block, 1)) {
+            nmo_engine_block_activate_input(&block, 1, false);
+            NEXT();
+        }
+        bool reset_key = nmo_engine_block_is_input_active(&block, 0);
+        if (reset_key) nmo_engine_block_activate_input(&block, 0, false);
+        bool previous = !reset_key && eng_param_load_u32_fast(e, PARAM) != 0;
+        bool down = host->key_down(e, R[0].u32);
+        if (previous != down) nmo_engine_block_activate_output(&block, down ? 0 : 1, true);
+        eng_param_store_u32_fast(e, PARAM, down);
+        result = NMO_ENGINE_BR_ACTIVATENEXTFRAME;
+        NEXT();
+    }
     CASE(BB_TEST) {
         int32_t op = R[0].i32;
         if (op > 0) {
