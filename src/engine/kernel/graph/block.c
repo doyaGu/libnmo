@@ -631,12 +631,45 @@ bool nmo_engine_block_try_read_inputs(const nmo_engine_block_t *block, uint32_t 
     const nmo_engine_t *e = block->engine;
     const eng_vm_host_t *h = e->vm_host;
     if (!h || !h->vm_regs.sp || (uint32_t)block->node >= h->slot_count) return false;
-    const eng_vm_inputs_t *map = h->vm_cache[block->node].inputs;
+    eng_vm_inputs_t *map = h->vm_cache[block->node].inputs;
     if (!map || map->topology != h->topology_epoch || first >= map->count ||
         count > map->count - first) return false;
+    /* Resize and restore invalidate these derived masks. The slots themselves
+       are read from the live world on every call, including repeated sources. */
+    _Static_assert(ENG_VM_MAX_BOUND_INPUTS <= 64, "bound input mask capacity");
+    if (ENG_UNLIKELY(map->widths_epoch != h->vm_epoch)) {
+        map->words = map->vectors = 0;
+        for (uint32_t j = 0; j < map->count; ++j) {
+            eng_param_h src = map->source[j];
+            if (src.idx == ENG_HANDLE_NULL) continue;
+            uint8_t size = eng_param_size_tag(e, src);
+            if (size == 4) map->words |= UINT64_C(1) << j;
+            if (size == 16) map->vectors |= UINT64_C(1) << j;
+        }
+        map->widths_epoch = h->vm_epoch;
+    }
+    uint64_t bits = width == 4 ? map->words : map->vectors;
+    uint64_t need = count == 64 ? UINT64_MAX : ((UINT64_C(1) << count) - 1) << first;
+    if ((bits & need) != need) return false;
+    /* Only the gaps after the first pin matter. Split linear spans at page
+       boundaries so no borrow can cross a world allocation. */
+    if (width == 4 && count >= 8 && ((map->contiguous | (UINT64_C(1) << first)) & need) == need) {
+        uint32_t slot = map->source[first].idx;
+        size_t page_size = 1u << ENG_HOT_PAGE_SHIFT;
+        uint8_t *dst = scratch;
+        while (count) {
+            uint32_t n = (uint32_t)(page_size - (slot & (page_size - 1)));
+            if (n > count) n = count;
+            const eng_param_hot_slot_t *page = eng_param_slot_ro(e, slot);
+            for (uint32_t j = 0; j < n; ++j) memcpy(dst + j * 4, &page[j], 4);
+            dst += n * 4;
+            slot += n;
+            count -= n;
+        }
+        return true;
+    }
     for (uint32_t i = 0; i < count; ++i) {
         eng_param_h src = map->source[first + i];
-        if (src.idx == ENG_HANDLE_NULL || eng_param_size_tag(e, src) != width) return false;
         const void *value = eng_param_slot_ro(e, src.idx);
         if (width == 4) memcpy((uint8_t *)scratch + i * 4, value, 4);
         else memcpy((uint8_t *)scratch + i * 16, value, 16);

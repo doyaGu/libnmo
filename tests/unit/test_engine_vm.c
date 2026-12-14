@@ -696,6 +696,64 @@ TEST(engine_vm, bound_inputs_follow_in_call_resize_and_rewire)
     fixture_end(&f);
 }
 
+static int vm_read_full_span(nmo_engine_block_t *b)
+{
+    uint32_t words[64];
+    for (unsigned first = 0; first <= 1; ++first) {
+        if (!nmo_engine_block_try_read_inputs(b, first, 64 - first, 4, words))
+            return NMO_ENGINE_BR_GENERICERROR;
+        for (unsigned i = first; i < 64; ++i)
+            if (words[i - first] != 100 + i) return NMO_ENGINE_BR_GENERICERROR;
+    }
+    uint32_t large[5] = {999};
+    nmo_engine_block_set_input_source_value(b, 63, large, sizeof(large));
+    if (nmo_engine_block_try_read_inputs(b, 0, 64, 4, words) ||
+        !nmo_engine_block_try_read_inputs(b, 0, 63, 4, words)) return NMO_ENGINE_BR_GENERICERROR;
+    nmo_engine_block_set_output_value(b, 0, &words[62], sizeof(words[62]));
+    return NMO_ENGINE_BR_OK;
+}
+
+TEST(engine_vm, bound_inputs_split_full_mask_across_pages)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t block = fixture_block(&f, GUID_NOP, "Read"), src[64], out;
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, block, 0), 0);
+    for (unsigned i = 0; i < (1u << ENG_HOT_PAGE_SHIFT) - 32; ++i) {
+        nmo_object_id_t pad;
+        ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                        CKPGUID_INT, "Pad", &pad));
+    }
+    for (unsigned i = 0; i < 64; ++i)
+        ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                        CKPGUID_INT, "Word", &src[i]));
+    for (unsigned i = 0; i < 64; ++i) {
+        nmo_object_id_t pin;
+        ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, block, NMO_SCRIPT_EDIT_PARAM_IN,
+                                                        CKPGUID_INT, "Value", &pin));
+        ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, src[i], pin));
+    }
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, block, NMO_SCRIPT_EDIT_PARAM_OUT,
+                                                    CKPGUID_INT, "Read", &out));
+    fixture_commit_bare(&f, NULL);
+    const nmo_engine_block_desc_t desc = {.guid = GUID_NOP, .name = "Read", .function = vm_read_full_span};
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block_ex(f.engine, &desc, NMO_ENGINE_BLOCK_CHECKPOINT_SAFE));
+    for (uint32_t i = 0; i < 64; ++i) {
+        uint32_t value = 100 + i;
+        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, src[i], &value, sizeof(value)));
+    }
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    uint32_t value = 0;
+    read_value(&f, out, &value, sizeof(value));
+    ASSERT_EQ(162, value);
+    const eng_vm_inputs_t *map = f.engine->vm_host->vm_cache[eng_map_get(&f.engine->node_map, block)].inputs;
+    ASSERT_NOT_NULL(map);
+    ASSERT_TRUE(map->contiguous == UINT64_MAX - 1);
+    ASSERT_TRUE((map->source[0].idx >> ENG_HOT_PAGE_SHIFT) != (map->source[63].idx >> ENG_HOT_PAGE_SHIFT));
+    fixture_end(&f);
+}
+
 TEST(engine_vm, key_event_preserves_priority_and_transitions)
 {
     engine_fixture_t pair[2];
@@ -876,6 +934,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_vm, fanout_consumes_unconnected_outputs_across_mask_limit);
     REGISTER_TEST(engine_vm, countdown_defers_only_without_input_pulses);
     REGISTER_TEST(engine_vm, bound_inputs_follow_in_call_resize_and_rewire);
+    REGISTER_TEST(engine_vm, bound_inputs_split_full_mask_across_pages);
     REGISTER_TEST(engine_vm, wide_fanout_rearms_above_bit_63_and_delayed_sibling_survives);
     REGISTER_TEST(engine_vm, numeric_test_rounds_integers_and_handles_disabled_operator);
     REGISTER_TEST(engine_vm, key_event_preserves_priority_and_transitions);

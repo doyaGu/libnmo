@@ -85,7 +85,8 @@ typedef struct eng_vm_plan {
 
 enum { ENG_VM_MIN_BOUND_INPUTS = 2, ENG_VM_MAX_BOUND_INPUTS = 64 };
 typedef struct eng_vm_inputs {
-    uint64_t topology;
+    uint64_t topology, widths_epoch;
+    uint64_t words, vectors, contiguous;
     uint32_t count;
     eng_param_h source[];
 } eng_vm_inputs_t;

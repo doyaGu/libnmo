@@ -501,11 +501,15 @@ static void bind_inputs(nmo_engine_t *e, eng_vm_slot_t *slot, const eng_node_t *
     eng_vm_inputs_t *map = slot->inputs;
     if (!map) return;
     map->topology = e->vm_host->topology_epoch;
+    map->widths_epoch = ~e->vm_host->vm_epoch;
     map->count = n->pin_count;
+    map->contiguous = 0;
     for (uint32_t i = 0; i < map->count; ++i) {
         eng_param_t *pin = parameter(e, *eng_index(e, n->first_pin + i));
         eng_param_t *src = pin && pin->kind == ENG_PARAM_INPUT ? parameter(e, pin->source) : NULL;
         map->source[i] = handle(hot(src) && src->kind != ENG_PARAM_INPUT && src->operation < 0 ? src : NULL);
+        if (i && map->source[i].idx == map->source[i - 1].idx + 1u)
+            map->contiguous |= UINT64_C(1) << i;
     }
 }
 
