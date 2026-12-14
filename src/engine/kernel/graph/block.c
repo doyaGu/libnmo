@@ -597,8 +597,17 @@ void nmo_engine_block_enable_output_parameter(nmo_engine_block_t *block, int pos
 /* Resolve the source and run its operation, as in GetRealSource followed by GetValue. */
 static eng_param_t *eng_block_read_source(nmo_engine_block_t *block, int pos)
 {
-    eng_param_t *source = eng_param_real_source(block->engine, eng_block_pin(block, pos));
-    eng_param_update(block->engine, source);
+    nmo_engine_t *engine = block->engine;
+    eng_param_t *source = eng_block_pin(block, pos);
+    /* Most pins are one edge from a stored value. Shared input chains and
+       array cells still need the cycle and liveness checks in the resolver. */
+    if (source && source->kind == ENG_PARAM_INPUT && source->source >= 0) {
+        eng_param_t *direct = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[source->source];
+        if (direct->kind != ENG_PARAM_INPUT && !direct->array_value && direct->operation < 0)
+            return direct;
+    }
+    source = eng_param_real_source(engine, source);
+    eng_param_update(engine, source);
     return source;
 }
 
@@ -607,10 +616,11 @@ static nmo_status_t eng_copy_out(const nmo_engine_t *engine, const eng_param_t *
     if (param == NULL || buffer == NULL) {
         return NMO_ERR_NOT_FOUND;
     }
-    size_t n = eng_param_value(engine, param)->size < size ? eng_param_value(engine, param)->size : size;
-    if (n > 0) {
-        memcpy(buffer, eng_param_value(engine, param)->data, n);
-    }
+    eng_value_t value = eng_param_view(engine, param);
+    size_t n = value.size < size ? value.size : size;
+    if (n == 4) memcpy(buffer, value.data, 4);
+    else if (n == 16) memcpy(buffer, value.data, 16);
+    else if (n) memcpy(buffer, value.data, n);
     return NMO_OK;
 }
 
@@ -804,12 +814,8 @@ nmo_object_id_t nmo_engine_block_target(nmo_engine_block_t *block)
     const eng_param_t *param = &NMO_ARRAY_DATA(eng_param_t, &block->engine->params)[node->target];
     int32_t class_id = param->type_desc != NULL ? (int32_t)param->type_desc->object_class_id : 0;
     if (class_id > 0) {
-        nmo_world_row_t object_row;
-        bool object_found = nmo_world_resolve(block->engine->world, (nmo_object_id_t)id, &object_row);
-        if (!object_found ||
-            !nmo_type_registry_is_class_derived_from(block->engine->types,
-                                                     (uint32_t)object_row.class_id,
-                                                     (uint32_t)class_id)) {
+        nmo_class_id_t actual = nmo_world_class(block->engine->world, (nmo_object_id_t)id);
+        if (!actual || !nmo_type_registry_is_class_derived_from(block->engine->types, actual, (uint32_t)class_id)) {
             return 0;
         }
     }
