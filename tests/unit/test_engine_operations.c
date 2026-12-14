@@ -1103,7 +1103,139 @@ TEST(engine_operations, grids_layer_by_name)
     fixture_end(&f);
 }
 
+static void vm_compare_readers(engine_fixture_t pair[2])
+{
+    nmo_engine_vm_frame_t frame[2];
+    for (int i = 0; i < 2; ++i) {
+        nmo_engine_options_t o = nmo_engine_options_default();
+        o.exec_flags = NMO_ENGINE_EXEC_VERIFY_VM | (i ? NMO_ENGINE_EXEC_DISABLE_VM : 0);
+        fixture_commit(&pair[i], &o);
+        run_frame(&pair[i], 16);
+        ASSERT_TRUE(nmo_engine_vm_frame(pair[i].engine, &frame[i]));
+    }
+    ASSERT_TRUE(frame[0].graphs > 0 && frame[0].inline_calls > 0);
+    ASSERT_EQ(0u, frame[1].graphs);
+    ASSERT_TRUE(frame[0].size > 0);
+    ASSERT_EQ(frame[1].size, frame[0].size);
+    ASSERT_EQ(0, memcmp(frame[0].bytes, frame[1].bytes, frame[0].size));
+}
+
+TEST(engine_operations, vm_order_feedback_short_circuit_and_repeated_demand)
+{
+    engine_fixture_t pair[2];
+    nmo_object_id_t accumulator = 0;
+    for (int i = 0; i < 2; ++i) {
+        engine_fixture_t *f = &pair[i];
+        fixture_begin(f);
+        const nmo_guid_t ops[] = {NMO_OP_GUID_MIN, NMO_OP_GUID_MAX, NMO_OP_GUID_DIVIDE,
+                                   NMO_GUID(0x30547441, 0x611f682c), NMO_OP_GUID_LESS};
+        for (int j = 0; j < 2; ++j) {
+            nmo_guid_t type = j ? CKPGUID_FLOAT : CKPGUID_INT;
+            for (unsigned k = 0; k < 5; ++k) {
+                if (!j && k == 3) continue;
+                nmo_object_id_t a = j ? local_float(f, type, "Left", 3) : local_int(f, "Left", 3);
+                nmo_object_id_t b = j ? local_float(f, type, "Right", 7) : local_int(f, "Right", 7);
+                nmo_object_id_t c = j ? local_float(f, type, "Step", 1) : local_int(f, "Step", 1);
+                nmo_object_id_t left = operation(f, NMO_OP_GUID_ADD, a, c, type);
+                nmo_object_id_t right = operation(f, NMO_OP_GUID_ADD, b, c, type);
+                ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f->tx, left, b));
+                ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f->tx, right, a));
+                nmo_guid_t dest = k == 4 ? CKPGUID_BOOL : type;
+                nmo_object_id_t root = operation(f, ops[k], left, right, dest);
+                ASSERT_TRUE(identity_of(f, root, dest, f->script_in) != 0);
+            }
+        }
+        for (unsigned k = 0; k < 4; ++k) {
+            uint32_t value = 0x100u | (k & 1), truth = 1;
+            nmo_object_id_t a = local_value(f, CKPGUID_BOOL, "Gate", &value, sizeof(value));
+            nmo_object_id_t b = local_value(f, CKPGUID_BOOL, "One", &truth, sizeof(truth));
+            nmo_object_id_t rhs = operation(f, NMO_OP_GUID_EQUAL, b, b, CKPGUID_BOOL);
+            ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f->tx, rhs, a));
+            nmo_object_id_t root = operation(f, k < 2 ? NMO_OP_GUID_AND : NMO_OP_GUID_OR, a, rhs, CKPGUID_BOOL);
+            ASSERT_TRUE(identity_of(f, root, CKPGUID_BOOL, f->script_in) != 0);
+        }
+        accumulator = local_int(f, "Accumulator", 0);
+        nmo_object_id_t one = local_int(f, "One", 1);
+        nmo_object_id_t incr = operation(f, NMO_OP_GUID_ADD, accumulator, one, CKPGUID_INT);
+        ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f->tx, incr, accumulator));
+        nmo_object_id_t twice = operation(f, NMO_OP_GUID_ADD, incr, incr, CKPGUID_INT);
+        ASSERT_TRUE(identity_of(f, twice, CKPGUID_INT, f->script_in) != 0);
+    }
+    vm_compare_readers(pair);
+    int32_t result;
+    read_value(pair, accumulator, &result, sizeof(result));
+    ASSERT_EQ(2, result);
+    fixture_end(pair);
+    fixture_end(pair + 1);
+}
+
+TEST(engine_operations, vm_float_word_equality_includes_nan_payload_and_zero_sign)
+{
+    engine_fixture_t pair[2];
+    nmo_object_id_t results[6];
+    const uint32_t words[] = {0u, 0x80000000u, 0x7fc00001u, 0x7fc00002u};
+    for (int i = 0; i < 2; ++i) {
+        engine_fixture_t *f = &pair[i];
+        fixture_begin(f);
+        nmo_object_id_t ids[4];
+        for (int j = 0; j < 4; ++j)
+            ids[j] = local_value(f, CKPGUID_FLOAT, "Word", &words[j], 4);
+        for (int j = 0; j < 6; ++j) {
+            results[j] = operation(f, j % 2 ? NMO_OP_GUID_NOT_EQUAL : NMO_OP_GUID_EQUAL,
+                                   ids[j < 2 ? 0 : 2], ids[1 + j / 2], CKPGUID_BOOL);
+            ASSERT_TRUE(identity_of(f, results[j], CKPGUID_BOOL, f->script_in) != 0);
+        }
+    }
+    vm_compare_readers(pair);
+    for (int j = 0; j < 6; ++j) {
+        uint32_t result;
+        read_value(pair, results[j], &result, 4);
+        ASSERT_EQ((uint32_t)((j / 2 == 1) != (j % 2 != 0)), result);
+    }
+    fixture_end(pair);
+    fixture_end(pair + 1);
+}
+
+TEST(engine_operations, vm_recursive_input_uses_running_guard)
+{
+    for (int i = 0; i < 2; ++i) {
+        engine_fixture_t f;
+        fixture_begin(&f);
+        nmo_object_id_t one = local_int(&f, "One", 1);
+        nmo_object_id_t op_id = 0;
+        ASSERT_EQ(NMO_OK, nmo_script_edit_add_operation_ex(f.tx, f.script_id, NMO_OP_GUID_ADD,
+                                                           CKPGUID_INT, CKPGUID_INT, CKPGUID_INT,
+                                                           one, one, 0, &op_id));
+        const nmo_parameteroperation_state_t *saved = fixture_state(&f, op_id);
+        nmo_object_id_t sum = nmo_parameteroperation_out_id(saved);
+        nmo_parameterin_state_t *pin = fixture_state(&f, nmo_parameteroperation_in1_id(saved));
+        nmo_parameterin_set_source_id(pin, sum);
+        ASSERT_TRUE(identity_of(&f, sum, CKPGUID_INT, f.script_in) != 0);
+        nmo_engine_options_t o = nmo_engine_options_default();
+        o.fail_on = NMO_ENGINE_FAIL_OPERATION_ERROR;
+        if (i) o.exec_flags = NMO_ENGINE_EXEC_DISABLE_VM;
+        fixture_commit(&f, &o);
+        int32_t idx = eng_map_get(&f.engine->param_map, sum);
+        eng_param_t *params = f.engine->params.data;
+        eng_operation_t *op = &NMO_ARRAY_DATA(eng_operation_t, &f.engine->operations)[params[idx].operation];
+        ASSERT_EQ(idx, params[op->in1].source);
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+        ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_engine_step(f.engine, 16));
+        ASSERT_FALSE(op->running);
+        nmo_engine_event_t event;
+        ASSERT_TRUE(nmo_engine_failure(f.engine, &event));
+        ASSERT_EQ(NMO_ENGINE_EVENT_OPERATION, event.kind);
+        ASSERT_EQ(NMO_ERR_INVALID_STATE, event.result);
+        ASSERT_EQ(0u, f.engine->vm_host->inline_calls);
+        if (!i) ASSERT_TRUE(f.engine->vm_host->graphs > 0);
+        fixture_end(&f);
+    }
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_operations, vm_recursive_input_uses_running_guard);
+    REGISTER_TEST(engine_operations, vm_float_word_equality_includes_nan_payload_and_zero_sign);
+    REGISTER_TEST(engine_operations, vm_order_feedback_short_circuit_and_repeated_demand);
 REGISTER_TEST(engine_operations, op_block_uses_the_same_integer_modulo_as_parameter_operations);
 REGISTER_TEST(engine_operations, matrix_operations_preserve_native_rounding_and_replace_singular_results);
 #ifdef NMO_TEST_X87_EMULATION
