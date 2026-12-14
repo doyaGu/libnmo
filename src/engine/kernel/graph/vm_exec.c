@@ -517,11 +517,11 @@ begin_child:
         R[D].u32 = eng_param_load_u32_fast(e, PARAM);
         NEXT();
     CASE(LD_BOOL_BYTE)
-        R[D].u32 = *(const uint8_t *)eng_paged_ro(&e->param_slots, IMM) != 0;
+        R[D].u32 = *(const uint8_t *)eng_param_slot_ro(e, IMM) != 0;
         NEXT();
     CASE(LD_V3)
     CASE(LD_V4)
-        memcpy(&R[D], eng_paged_ro(&e->param_slots, IMM), OP == VM_LD_V3 ? 12 : 16);
+        memcpy(&R[D], eng_param_slot_ro(e, IMM), OP == VM_LD_V3 ? 12 : 16);
         NEXT();
     CASE(ST_F32)
     CASE(ST_U32)
@@ -529,7 +529,7 @@ begin_child:
         NEXT();
     CASE(ST_V3)
     CASE(ST_V4) {
-        void *dst = eng_paged_mut(e, &e->param_slots, IMM);
+        void *dst = eng_param_slot_mut(e, IMM);
         if (dst) memcpy(dst, &R[D], OP == VM_ST_V3 ? 12 : 16);
         NEXT();
     }

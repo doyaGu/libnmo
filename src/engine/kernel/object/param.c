@@ -298,7 +298,7 @@ const void *eng_param_value_ro(const nmo_engine_t *engine, eng_param_h h, uint32
     if (p->array_value && eng_destroyed(engine, p->id)) return NULL;
     if (out_size) *out_size = p->value.size;
     if (!p->slot_plus_one || p->value.data) return p->value.data;
-    return p->value.size ? eng_paged_ro(&engine->param_slots, h.idx) : NULL;
+    return p->value.size ? eng_param_slot_ro(engine, h.idx) : NULL;
 }
 
 void *eng_param_value_mut(nmo_engine_t *engine, eng_param_h h, uint32_t *out_size)
@@ -309,7 +309,7 @@ void *eng_param_value_mut(nmo_engine_t *engine, eng_param_h h, uint32_t *out_siz
     if (p->array_value && eng_destroyed(engine, p->id)) return NULL;
     if (out_size) *out_size = p->value.size;
     if (!p->slot_plus_one || p->value.data) return p->value.data;
-    return p->value.size ? eng_paged_mut(engine, &engine->param_slots, h.idx) : NULL;
+    return p->value.size ? eng_param_slot_mut(engine, h.idx) : NULL;
 }
 
 void eng_param_release_data(nmo_engine_t *engine, eng_param_t *param)
@@ -335,7 +335,7 @@ bool eng_param_resize(nmo_engine_t *engine, eng_param_t *param, size_t size)
         return true;
     }
     eng_param_h h = {param->slot_plus_one - 1u};
-    uint8_t *data = hot ? eng_paged_mut(engine, &engine->param_slots, h.idx)
+    uint8_t *data = hot ? eng_param_slot_mut(engine, h.idx)
                         : nmo_alloc(engine->world_allocator, size, NMO_MAX_ALIGN);
     if (!data) return false;
     if (size > old_size && param->deletion_shortcuts &&
@@ -507,7 +507,7 @@ nmo_status_t eng_param_write(nmo_engine_t *engine, eng_param_t *param, const voi
         !param->value.data && param->slot_plus_one && !param->array_value && !param->deletion_shortcuts) {
         uint32_t word;
         memcpy(&word, data, sizeof(word));
-        void *dst = eng_paged_mut(engine, &engine->param_slots, param->slot_plus_one - 1u);
+        void *dst = eng_param_slot_mut(engine, param->slot_plus_one - 1u);
         if (!dst) return NMO_ERR_NOMEM;
         memcpy(dst, &word, sizeof(word));
         return eng_param_data_changed(engine, param);

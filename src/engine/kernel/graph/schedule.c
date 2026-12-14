@@ -561,10 +561,16 @@ static nmo_status_t eng_manage_objects(nmo_engine_t *engine)
 nmo_status_t eng_manager_execute(nmo_engine_t *engine)
 {
     eng_paged_table_t *last = &engine->hot.node_exec_last_bits;
-    for (uint32_t i = 0; i < last->count; ++i) {
-        if (*(const uint64_t *)eng_paged_ro(last, i)) {
-            uint64_t *word = eng_paged_mut(engine, last, i);
-            if (word) *word = 0;
+    const uint32_t page_words = 1u << ENG_BITMAP_PAGE_SHIFT;
+    for (uint32_t start = 0; start < last->count; start += page_words) {
+        uint32_t count = last->count - start;
+        if (count > page_words) count = page_words;
+        const uint64_t *words = eng_paged_ro(last, start);
+        for (uint32_t j = 0; j < count; ++j) {
+            if (!words[j]) continue;
+            uint64_t *page = eng_paged_mut(engine, last, start);
+            if (page) memset(page, 0, count * sizeof(*page));
+            break;
         }
     }
     nmo_status_t status = eng_manage_objects(engine);

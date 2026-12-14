@@ -38,11 +38,12 @@ void eng_paged_destroy(nmo_engine_t *engine, eng_paged_table_t *tbl);
 /* A snapshot owns the old page until at least the end of the calling frame. */
 void *eng_paged_cow_clone_page(nmo_engine_t *engine, eng_paged_table_t *tbl, uint32_t page_idx);
 
-static inline const void *eng_paged_ro(const eng_paged_table_t *tbl, uint32_t idx)
+static inline const void *eng_paged_at_ro(const eng_paged_table_t *tbl, uint32_t idx,
+                                          uint16_t shift, uint16_t stride)
 {
-    uint32_t page = idx >> tbl->page_shift;
-    uint32_t off  = idx & ((1u << tbl->page_shift) - 1u);
-    return (const uint8_t *)tbl->pages[page] + (size_t)off * tbl->elem_size;
+    uint32_t page = idx >> shift;
+    uint32_t off  = idx & ((1u << shift) - 1u);
+    return (const uint8_t *)tbl->pages[page] + (size_t)off * stride;
 }
 
 #if defined(__GNUC__) || defined(__clang__)
@@ -51,10 +52,11 @@ static inline const void *eng_paged_ro(const eng_paged_table_t *tbl, uint32_t id
 #  define ENG_UNLIKELY(x) (x)
 #endif
 
-static inline void *eng_paged_mut(nmo_engine_t *engine, eng_paged_table_t *tbl, uint32_t idx)
+static inline void *eng_paged_at_mut(nmo_engine_t *engine, eng_paged_table_t *tbl, uint32_t idx,
+                                     uint16_t shift, uint16_t stride)
 {
-    uint32_t page = idx >> tbl->page_shift;
-    uint32_t off  = idx & ((1u << tbl->page_shift) - 1u);
+    uint32_t page = idx >> shift;
+    uint32_t off  = idx & ((1u << shift) - 1u);
     uint8_t *base = (uint8_t *)tbl->pages[page];
 #if defined(NMO_COW_ENABLED) && NMO_COW_ENABLED
     if (ENG_UNLIKELY(tbl->page_shared != NULL && tbl->page_shared[page] != 0u)) {
@@ -64,7 +66,17 @@ static inline void *eng_paged_mut(nmo_engine_t *engine, eng_paged_table_t *tbl, 
 #else
     (void)engine;
 #endif
-    return base + (size_t)off * tbl->elem_size;
+    return base + (size_t)off * stride;
+}
+
+static inline const void *eng_paged_ro(const eng_paged_table_t *tbl, uint32_t idx)
+{
+    return eng_paged_at_ro(tbl, idx, tbl->page_shift, tbl->elem_size);
+}
+
+static inline void *eng_paged_mut(nmo_engine_t *engine, eng_paged_table_t *tbl, uint32_t idx)
+{
+    return eng_paged_at_mut(engine, tbl, idx, tbl->page_shift, tbl->elem_size);
 }
 
 #endif

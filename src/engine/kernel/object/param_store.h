@@ -10,13 +10,23 @@ typedef struct eng_param_hot_slot {
 
 #define ENG_PARAM_TAG_OVERFLOW 0xffu
 
+static inline const void *eng_param_slot_ro(const nmo_engine_t *engine, uint32_t i)
+{
+    return eng_paged_at_ro(&engine->param_slots, i, ENG_HOT_PAGE_SHIFT, sizeof(eng_param_hot_slot_t));
+}
+
+static inline void *eng_param_slot_mut(nmo_engine_t *engine, uint32_t i)
+{
+    return eng_paged_at_mut(engine, &engine->param_slots, i, ENG_HOT_PAGE_SHIFT, sizeof(eng_param_hot_slot_t));
+}
+
 /* A bound hot parameter has already been resolved to its world slot.
  * Array cells and unbound standalone values always use owned storage. */
 static inline eng_value_t eng_param_view(const nmo_engine_t *engine, const eng_param_t *param)
 {
     const uint8_t *data = param->value.data;
     if (!data && param->value.size && param->slot_plus_one)
-        data = eng_paged_ro(&engine->param_slots, param->slot_plus_one - 1u);
+        data = eng_param_slot_ro(engine, param->slot_plus_one - 1u);
     return (eng_value_t){data, param->value.size};
 }
 
@@ -25,7 +35,7 @@ static inline eng_value_t eng_param_view(const nmo_engine_t *engine, const eng_p
 static inline uint8_t *eng_param_bytes_mut(nmo_engine_t *engine, eng_param_t *param)
 {
     if (param->value.data || !param->value.size || !param->slot_plus_one) return param->value.data;
-    return eng_paged_mut(engine, &engine->param_slots, param->slot_plus_one - 1u);
+    return eng_param_slot_mut(engine, param->slot_plus_one - 1u);
 }
 
 static inline bool eng_param_bool_byte(const nmo_engine_t *engine, const eng_param_t *param)
@@ -60,7 +70,7 @@ static inline void eng_param_bind(nmo_engine_t *engine, uint32_t index)
     if (!p->array_value && !p->deletion_shortcuts && p->value.size <= 16) {
         tag = (uint8_t)p->value.size;
         if (tag) {
-            void *dst = eng_paged_mut(engine, &engine->param_slots, index);
+            void *dst = eng_param_slot_mut(engine, index);
             if (!dst) return;
             memcpy(dst, p->value.data, tag);
             nmo_free(engine->world_allocator, p->value.data);
@@ -73,13 +83,13 @@ static inline void eng_param_bind(nmo_engine_t *engine, uint32_t index)
 static inline uint32_t eng_param_load_u32_fast(const nmo_engine_t *engine, eng_param_h h)
 {
     uint32_t word;
-    memcpy(&word, eng_paged_ro(&engine->param_slots, h.idx), sizeof(word));
+    memcpy(&word, eng_param_slot_ro(engine, h.idx), sizeof(word));
     return word;
 }
 
 static inline void eng_param_store_u32_fast(nmo_engine_t *engine, eng_param_h h, uint32_t word)
 {
-    void *dst = eng_paged_mut(engine, &engine->param_slots, h.idx);
+    void *dst = eng_param_slot_mut(engine, h.idx);
     if (dst) memcpy(dst, &word, sizeof(word));
 }
 
