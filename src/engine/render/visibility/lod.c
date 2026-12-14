@@ -80,9 +80,9 @@ static nmo_engine_lod_options_t *lod_options(nmo_engine_t *engine, nmo_object_id
         if (!eng_param_resize(engine, value, sizeof(nmo_engine_lod_options_t))) {
             return NULL;
         }
-        memcpy(eng_param_value(engine, value)->data, &initial, sizeof(initial));
+        memcpy(eng_param_bytes_mut(engine, value), &initial, sizeof(initial));
     }
-    return (nmo_engine_lod_options_t *)eng_param_value(engine, value)->data;
+    return (nmo_engine_lod_options_t *)eng_param_bytes_mut(engine, value);
 }
 
 /* SetObjectLOD: the mesh of the nearest face count above the proportion (Multiple Meshes),

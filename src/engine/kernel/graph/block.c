@@ -294,13 +294,13 @@ static nmo_status_t call_isolated(nmo_engine_block_t *block, const char *name,
     int32_t target_source =
         target_value ? (int32_t)(target_value - NMO_ARRAY_DATA(eng_param_t, &engine->params)) : -1;
     for (size_t i = 0; i < argc; ++i)
-        memcpy(eng_param_value(engine, storage[i])->data, args[i].value, args[i].size);
+        memcpy(eng_param_bytes_mut(engine, storage[i]), args[i].value, args[i].size);
     if (target_value)
-        memcpy(eng_param_value(engine, target_value)->data, &target_id, sizeof(target_id));
+        memcpy(eng_param_bytes_mut(engine, target_value), &target_id, sizeof(target_id));
     NMO_ARRAY_DATA(eng_io_t, &engine->ios)[in].active = true;
     int result = eng_execute_behavior(engine, selected);
     if (target_source >= 0)
-        memcpy(eng_param_value(engine, &NMO_ARRAY_DATA(eng_param_t, &engine->params)[target_source])->data, &previous, sizeof(previous));
+        memcpy(eng_param_bytes_mut(engine, &NMO_ARRAY_DATA(eng_param_t, &engine->params)[target_source]), &previous, sizeof(previous));
     node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[selected];
     bool completed = result == NMO_ENGINE_BR_OK && NMO_ARRAY_DATA(eng_io_t, &engine->ios)[out].active &&
                      !NMO_ARRAY_DATA(eng_io_t, &engine->ios)[in].active && !(node->flags & activity) && !node->state;
@@ -724,7 +724,7 @@ nmo_status_t nmo_engine_block_set_local_bytes(nmo_engine_block_t *block, int pos
         return NMO_ERR_NOT_FOUND;
     if ((data == NULL && size != 0) || offset > eng_param_value(block->engine, param)->size || size > eng_param_value(block->engine, param)->size - offset)
         return NMO_ERR_INVALID_ARGUMENT;
-    if (size != 0) memmove(eng_param_value(block->engine, param)->data + offset, data, size);
+    if (size != 0) memmove(eng_param_bytes_mut(block->engine, param) + offset, data, size);
     return NMO_OK;
 }
 

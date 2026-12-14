@@ -297,6 +297,8 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     nmo_hash_table_destroy(engine->block_map);
     engine->block_map = NULL;
     nmo_array_dispose(&engine->blocks);
+    eng_paged_destroy(engine, &engine->param_slots);
+    eng_paged_destroy(engine, &engine->param_tags);
     nmo_array_dispose(&engine->listed);
     nmo_array_dispose(&engine->pending_objects);
     nmo_array_dispose(&engine->scratch_io);

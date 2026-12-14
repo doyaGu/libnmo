@@ -153,7 +153,7 @@ static void apply_custom_local(nmo_engine_t *engine, const eng_saved_local_t *sa
         eng_map_get(&engine->param_map, saved->id) == index) {
         eng_param_t *param = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[index];
         if (eng_param_resize(engine, param, type->size)) {
-            memcpy(eng_param_value(engine, param)->data, bytes, type->size);
+            memcpy(eng_param_bytes_mut(engine, param), bytes, type->size);
             param->type = saved->type;
             param->type_desc = type;
         }
@@ -189,7 +189,7 @@ static void eng_apply_behavior(nmo_engine_t *engine, nmo_object_id_t id,
         } else if (entry->has_value && eng_param_resize(engine, param, entry->size)) {
             param->type = entry->type;
             param->type_desc = nmo_type_registry_find_by_guid(engine->types, entry->type);
-            if (entry->size != 0) memcpy(eng_param_value(engine, param)->data, entry->data, entry->size);
+            if (entry->size != 0) memcpy(eng_param_bytes_mut(engine, param), entry->data, entry->size);
         }
     }
     eng_block_callback(engine, node, NMO_ENGINE_MSG_READSTATE);

@@ -123,7 +123,7 @@ eng_cell_t eng_cell_view(const nmo_engine_t *engine, const eng_cell_t *cell)
     if (cell->parameter != 0) {
         const eng_param_t *value = eng_live_value_parameter(engine, cell->parameter);
         if (value != NULL) {
-            view.data = eng_param_value(engine, value)->data;
+            view.data = (uint8_t *)eng_param_value(engine, value)->data;
             view.size = eng_param_value(engine, value)->size;
             view.param_type = value->type;
         }
@@ -685,12 +685,12 @@ bool eng_cell_param(const nmo_engine_t *engine, const eng_cell_t *cell, eng_para
         return false;
     }
     if (view.size > 0) {
-        eng_param_value(engine, out)->data = eng_storage_calloc(engine->world_allocator, 1, view.size);
+        out->value.data = eng_storage_calloc(engine->world_allocator, 1, view.size);
         if (eng_param_value(engine, out)->data == NULL) {
             return false;
         }
-        memcpy(eng_param_value(engine, out)->data, view.data, view.size);
-        eng_param_value(engine, out)->size = view.size;
+        memcpy(out->value.data, view.data, view.size);
+        out->value.size = view.size;
     }
     return true;
 }
@@ -756,7 +756,7 @@ static void set_parameter_cell_text(nmo_engine_t *engine, eng_cell_t *cell, cons
     eng_param_t param;
     if (eng_cell_param(engine, cell, &param) && eng_param_set_text(engine, &param, text) == NMO_OK) {
         eng_storage_free(engine->world_allocator, cell->data);
-        cell->data = eng_param_value(engine, &param)->data;
+        cell->data = param.value.data;
         cell->size = eng_param_value(engine, &param)->size;
         return;
     }
@@ -964,7 +964,7 @@ static nmo_status_t convert_to_parameter(nmo_engine_t *engine, const eng_cell_t 
                (old_type == CKARRAYTYPE_OBJECT && type->object_class_id != 0)) {
         status = eng_param_write(engine, &value, &old->value, sizeof(old->value));
     }
-    next->data = eng_param_value(engine, &value)->data;
+    next->data = value.value.data;
     next->size = eng_param_value(engine, &value)->size;
     next->param_type = type->guid;
     return status;
@@ -985,7 +985,7 @@ static nmo_status_t convert_to_column_value(nmo_engine_t *engine, const eng_cell
             if (engine->failed) return NMO_ERR_VALIDATION_FAILED;
             if (old->parameter != 0) {
                 param = eng_live_value_parameter(engine, old->parameter);
-                view.data = param != NULL ? eng_param_value(engine, param)->data : NULL;
+                view.data = param != NULL ? (uint8_t *)eng_param_value(engine, param)->data : NULL;
                 view.size = param != NULL ? eng_param_value(engine, param)->size : 0;
             }
             if (view.size >= sizeof(next->value))
@@ -1026,13 +1026,16 @@ static void publish_column_parameter(nmo_engine_t *engine, column_cell_change_t 
         param = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[engine->params.count++];
         *param = (eng_param_t){.id = cell->parameter, .kind = ENG_PARAM_OUTPUT, .array_value = true,
                                .source = -1, .owner_node = -1, .operation = -1};
+        eng_param_bind(engine, (uint32_t)(engine->params.count - 1u));
         cell->owns_parameter = true;
     }
     if (param != NULL && (create || (type != NULL && param->type_desc != type))) {
         if (create || change->replace_value) {
             eng_param_release_data(engine, param);
-            eng_param_value(engine, param)->data = cell->data;
-            eng_param_value(engine, param)->size = cell->size;
+            param->value.data = cell->data;
+            if (param->slot_plus_one)
+                eng_param_set_tag(engine, (eng_param_h){param->slot_plus_one - 1u}, ENG_PARAM_TAG_OVERFLOW);
+            param->value.size = cell->size;
             cell->data = NULL;
         }
         param->type = cell->param_type;
@@ -1094,6 +1097,7 @@ nmo_status_t nmo_engine_array_set_column_type(nmo_engine_t *engine, nmo_object_i
 
     if (!eng_reserve_array_retirements(engine, array, -1, column) ||
         (create && (engine->params.count > INT32_MAX || rows > INT32_MAX - engine->params.count ||
+        !eng_param_reserve(engine, engine->params.count + rows) ||
         !NMO_ARRAY_RESERVE(eng_param_t, &engine->params, engine->params.count + rows, engine->world_allocator) ||
         !eng_map_reserve(&engine->param_map, rows)))) {
         status = NMO_ERR_NOMEM;
@@ -1368,6 +1372,7 @@ nmo_status_t eng_prepare_array_shortcuts(nmo_engine_t *engine, const eng_map_t *
     }
     if (engine->params.count > INT32_MAX || count > INT32_MAX - engine->params.count ||
         !eng_map_reserve(&engine->param_map, count)) goto failed;
+    if (count && !eng_param_reserve(engine, engine->params.count + count)) goto failed;
     if (count != 0 && !NMO_ARRAY_RESERVE(eng_param_t, &engine->params, engine->params.count + count, engine->world_allocator)) goto failed;
 
     for (eng_array_shortcut_copy_t *copy = copies; copy != NULL; copy = copy->next) {
@@ -1381,6 +1386,7 @@ nmo_status_t eng_prepare_array_shortcuts(nmo_engine_t *engine, const eng_map_t *
             .id = copy->replacement, .kind = ENG_PARAM_OUTPUT, .array_value = true,
             .source = -1, .owner_node = -1, .operation = -1};
         eng_param_t *source = eng_live_value_parameter(engine, copy->source);
+        eng_param_bind(engine, (uint32_t)(engine->params.count - 1u));
         copy->next_for_source = source->deletion_shortcuts;
         source->deletion_shortcuts = copy;
     }
@@ -1410,12 +1416,12 @@ void eng_apply_array_shortcuts(nmo_engine_t *engine, eng_array_shortcut_copy_t *
             continue;
         }
 
-        eng_param_value(engine, replacement)->data = copy->data;
-        eng_param_value(engine, replacement)->size = eng_param_value(engine, source)->size;
+        replacement->value.data = copy->data;
+        replacement->value.size = eng_param_value(engine, source)->size;
         replacement->type = source->type;
         replacement->type_desc = source->type_desc;
         /* Publish the last value accepted during DETACH or parameter deletion. */
-        eng_param_copy_bytes(engine, replacement->id, eng_param_value(engine, replacement)->data, eng_param_value(engine, replacement)->size,
+        eng_param_copy_bytes(engine, replacement->id, eng_param_bytes_mut(engine, replacement), eng_param_value(engine, replacement)->size,
                              source->id, eng_param_value(engine, source)->data, eng_param_value(engine, source)->size, source->type);
         copy->data = NULL;
         eng_set_hidden(engine, copy->replacement, false);

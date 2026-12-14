@@ -337,7 +337,7 @@ TEST(engine_export_sidecars, kernel_live_params_and_dataarray_columns)
     /* Update midpoint y in PCurve2D buffer */
     eng_param_t *live_crv = eng_live_value_parameter(f.engine, p_crv);
     ASSERT_NOT_NULL(live_crv);
-    eng_value_t *crv_v = eng_param_value(f.engine, live_crv);
+    const eng_value_t *crv_v = eng_param_value(f.engine, live_crv);
     ASSERT_TRUE(crv_v != NULL && crv_v->size >= sizeof(nmo_curve2d_point_t) + 12u);
     const nmo_curve2d_point_t *ro_pts = NULL;
     uint32_t pt_cnt = 0u;

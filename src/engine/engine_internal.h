@@ -64,6 +64,7 @@ struct nmo_engine {
     uint32_t beobject_generation;
     nmo_array_t /* eng_listed_t */ listed; /* objects in the behavior manager's list, by priority */
     int32_t first_executed_last_frame; /* intrusive list head in engine->nodes (-1 = none) */
+    eng_paged_table_t param_slots, param_tags;
     nmo_array_t /* int32_t */ scratch_io; /* CheckIOsActivation's IO lists */
     eng_map_t node_map, io_map, link_map, param_map, operation_map;
     nmo_component_id_t beobject_cid;
@@ -181,6 +182,9 @@ struct nmo_engine {
     size_t manager_inactive_sequence;
     bool manager_changing;
 };
+
+
+#include "kernel/object/param_store.h"
 
 static inline bool eng_storage_reserve(nmo_allocator_t *storage, void **data, size_t *capacity,
                                        size_t needed, size_t item_size)

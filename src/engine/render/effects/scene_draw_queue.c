@@ -120,7 +120,7 @@ static lens_flare_t *flares_of(nmo_engine_t *engine, int32_t node, int32_t *coun
 {
     eng_param_t *param = flare_param(engine, node);
     *count = param != NULL && eng_param_value(engine, param)->data != NULL ? (int32_t)(eng_param_value(engine, param)->size / sizeof(lens_flare_t)) : 0;
-    return *count > 0 ? (lens_flare_t *)eng_param_value(engine, param)->data : NULL;
+    return *count > 0 ? (lens_flare_t *)eng_param_bytes_mut(engine, param) : NULL;
 }
 
 /* The flares from Flare Array: as many as its rows (all back to their defaults when that
@@ -140,7 +140,7 @@ void nmo_engine_block_load_lens_flare(nmo_engine_block_t *b, nmo_object_id_t arr
             return;
         }
         for (int32_t i = 0; i < rows; i++) {
-            memcpy(eng_param_value(engine, param)->data + (size_t)i * sizeof(lens_flare_t), &lens_flare_default, sizeof(lens_flare_t));
+            memcpy(eng_param_bytes_mut(engine, param) + (size_t)i * sizeof(lens_flare_t), &lens_flare_default, sizeof(lens_flare_t));
         }
     }
     lens_flare_t *flares = flares_of(engine, b->node, &count);

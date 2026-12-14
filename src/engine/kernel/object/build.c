@@ -241,8 +241,8 @@ static bool eng_param_load_value(nmo_engine_t *engine, const eng_module_t *modul
         return false;
     }
     eng_param_release_data(engine, param);
-    eng_param_value(engine, param)->data = data;
-    eng_param_value(engine, param)->size = size;
+    param->value = (eng_owned_value_t){data, size};
+    eng_param_bind(engine, (uint32_t)(param - NMO_ARRAY_DATA(eng_param_t, &engine->params)));
     return true;
 }
 
@@ -271,7 +271,8 @@ static int32_t eng_load_param(eng_builder_t *b, nmo_object_id_t id)
     }
 
     eng_param_t *param = NULL;
-    if (!NMO_ARRAY_PUSH(&engine->params, engine->world_allocator, param)) {
+    if (!eng_param_reserve(engine, engine->params.count + 1u) ||
+        !NMO_ARRAY_PUSH(&engine->params, engine->world_allocator, param)) {
         return -2;
     }
     int32_t index = (int32_t)(engine->params.count - 1u);
@@ -285,6 +286,7 @@ static int32_t eng_load_param(eng_builder_t *b, nmo_object_id_t id)
 
     if (class_id == NMO_CID_PARAMETERIN) {
         const nmo_parameterin_state_t *pin = (const nmo_parameterin_state_t *)state;
+        eng_param_bind(engine, (uint32_t)index);
         param->kind = ENG_PARAM_INPUT;
         param->type = pin->type_guid;
         param->type_desc = nmo_type_registry_find_by_guid(engine->types, param->type);

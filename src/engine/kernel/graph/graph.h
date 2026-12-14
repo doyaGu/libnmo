@@ -27,8 +27,13 @@ typedef enum eng_param_kind {
 
 /* A parameter's value as CK keeps it in memory (CKParameter's m_Buffer), owned
    by engine->world_allocator */
-typedef struct eng_value {
+typedef struct eng_owned_value {
     uint8_t *data;
+    uint32_t size;
+} eng_owned_value_t;
+
+typedef struct eng_value {
+    const uint8_t *data;
     uint32_t size;
 } eng_value_t;
 
@@ -37,7 +42,8 @@ typedef struct eng_param {
     eng_param_kind_t kind;
     nmo_guid_t type;
     const nmo_type_descriptor_t *type_desc;
-    eng_value_t value;          /* read and write it through eng_param_value() */
+    eng_owned_value_t value;    /* overflow storage and size, also used by standalone values */
+    uint32_t slot_plus_one;      /* zero for standalone values */
     struct eng_array_shortcut_copy *deletion_shortcuts;
     int32_t source;             /* input: the parameter it reads, an input when shared */
     int32_t owner_node;         /* behavior that owns this input or local */
@@ -213,20 +219,11 @@ void eng_emit(nmo_engine_t *engine, nmo_engine_event_kind_t kind, int32_t node,
               nmo_object_id_t object_id, int32_t result);
 
 /* kernel/object/param.c */
-/* The value of `param`, a graph parameter or a value made for a while */
-static inline eng_value_t *eng_param_value(const nmo_engine_t *engine, const eng_param_t *param)
-{
-    (void)engine;
-    return (eng_value_t *)&param->value;
-}
+/* A read view is a block-scoped value. It never lends a writable pointer. */
+const void *eng_param_value_ro(const nmo_engine_t *engine, eng_param_h h, uint32_t *out_size);
+void *eng_param_value_mut(nmo_engine_t *engine, eng_param_h h, uint32_t *out_size);
 /* The parameter holding the value an input reads (GetRealSource); NULL when none. */
 eng_param_t *eng_param_real_source(nmo_engine_t *engine, eng_param_t *param);
-/* The BOOL parameter operations test the low byte of the stored word. */
-static inline bool eng_param_bool_byte(const nmo_engine_t *engine, const eng_param_t *param)
-{
-    return param != NULL && eng_param_value(engine, param)->size > 0 && eng_param_value(engine, param)->data[0] != 0;
-}
-
 /* Run the operation `param` is the output of, if any (CKParameterOut::Update). */
 void eng_param_update(nmo_engine_t *engine, eng_param_t *param);
 /* CKRemapObjectParameterValue for CKParameterOut and attribute parameters. */

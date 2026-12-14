@@ -161,7 +161,7 @@ static int fallback_calls(nmo_engine_block_t *root, int count, char **masks)
                 return 1;
         } else if (first != words[F_NOT]) return 1;
         uint32_t initial = k_fallback_initial(current_fixture, slot);
-        memcpy(eng_param_value(engine, out)->data, &initial, sizeof(initial));
+        memcpy(eng_param_bytes_mut(engine, out), &initial, sizeof(initial));
     }
     printf("I"); snapshot(engine);
     for (int j = 0; j < count; ++j) {
@@ -207,7 +207,7 @@ static int binary_calls(nmo_engine_t *engine, int count, char **actions)
             eng_param_real_source(engine, probe_param(engine, op->in1)) != (l < 0 ? NULL : words[l]) ||
             eng_param_real_source(engine, probe_param(engine, op->in2)) != (r < 0 ? NULL : words[r])) return 1;
         const uint32_t initial = k_result_seed(current_fixture, first_result + variant);
-        k_write_sample(eng_param_value(engine, out)->data, initial);
+        k_write_sample(eng_param_bytes_mut(engine, out), initial);
     }
     printf("I"); snapshot(engine);
     unsigned pair = 0;
@@ -219,7 +219,7 @@ static int binary_calls(nmo_engine_t *engine, int count, char **actions)
             const uint32_t *bits = k_float_pair(current_fixture, pair++);
             if (!bits) return 2;
             for (int side = 0; side < 2; ++side)
-                k_write_sample(eng_param_value(engine, words[4 + side])->data, bits[side]);
+                k_write_sample(eng_param_bytes_mut(engine, words[4 + side]), bits[side]);
             if (clock_ms) memcpy(clock_ms, &bits[1], 4);
             printf("S %u", visit_no); snapshot(engine);
             continue;

@@ -336,7 +336,7 @@ static lens_flare_t *lens_flares(nmo_engine_block_t *b, int32_t *count)
     const eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &b->engine->nodes)[b->node];
     eng_param_t *param = eng_node_param(b->engine, node->first_local, node->local_count, LENS_FLARES);
     *count = param != NULL && eng_param_value(b->engine, param)->data != NULL ? (int32_t)(eng_param_value(b->engine, param)->size / sizeof(lens_flare_t)) : 0;
-    return *count > 0 ? (lens_flare_t *)eng_param_value(b->engine, param)->data : NULL;
+    return *count > 0 ? (lens_flare_t *)eng_param_bytes_mut(b->engine, param) : NULL;
 }
 
 /* TT_LensFlare's post-render callback: the flares fade by whether the light is in view and not

@@ -66,16 +66,16 @@ static bool attribute_value_init(nmo_engine_t *engine, const eng_module_t *modul
     value->source = -1;
     value->operation = -1;
     if (nmo_guid_equals(type, CKPGUID_2DCURVE)) {
-        return eng_curve_value(engine->world_allocator, state, &eng_param_value(engine, value)->data, &eng_param_value(engine, value)->size);
+        return eng_curve_value(engine->world_allocator, state, &value->value.data, &value->value.size);
     }
     if (state != NULL) {
         return eng_parameter_state_bytes(engine->world_allocator, module, 0, state,
                                          value->type_desc != NULL ? value->type_desc->size : 0u,
-                                         &eng_param_value(engine, value)->data, &eng_param_value(engine, value)->size);
+                                         &value->value.data, &value->value.size);
     }
     size_t size = eng_type_size(engine, type);
-    eng_param_value(engine, value)->data = size > 0 ? eng_storage_calloc(engine->world_allocator, 1, size) : NULL;
-    eng_param_value(engine, value)->size = eng_param_value(engine, value)->data != NULL ? (uint32_t)size : 0u;
+    value->value.data = size > 0 ? eng_storage_calloc(engine->world_allocator, 1, size) : NULL;
+    value->value.size = eng_param_value(engine, value)->data != NULL ? (uint32_t)size : 0u;
     return size == 0 || eng_param_value(engine, value)->data != NULL;
 }
 
@@ -229,7 +229,7 @@ static nmo_status_t apply_legacy_attribute_chunk(nmo_engine_t *engine, const eng
             status = NMO_ERR_NOMEM;
         } else {
             if (state.mode == CKPARAM_MODE_OBJECT && eng_param_value(engine, &replacement)->size == sizeof(target)) {
-                memcpy(eng_param_value(engine, &replacement)->data, &target, sizeof(target));
+                memcpy(eng_param_bytes_mut(engine, &replacement), &target, sizeof(target));
             }
             /* A saved parameter ID can resolve to a live CKParameterOut.
              * Loading that parameter also makes its connected value visible. */
@@ -351,7 +351,7 @@ void eng_notify_attribute_deletions(nmo_engine_t *engine)
     eng_attr_iter_t it = eng_attr_iter_init(engine);
     for (const eng_attribute_t *attr; (attr = eng_attr_iter_next_all(&it)) != NULL;) {
         if (attr->has_value && attr->parameter == 0) {
-            eng_notify_value_delete(engine, attr->value.type, eng_param_value(engine, &attr->value)->data, eng_param_value(engine, &attr->value)->size);
+            eng_notify_value_delete(engine, attr->value.type, attr->value.value.data, eng_param_value(engine, &attr->value)->size);
         }
     }
 }
@@ -628,7 +628,7 @@ static bool remove_attribute(nmo_engine_t *engine, eng_object_attributes_t *hold
     holder->items.count--;
     engine->attributes.version++;
     if (removed.has_value && removed.parameter == 0) {
-        eng_retire_parameter_storage(engine, removed.value.type, eng_param_value(engine, &removed.value)->data, eng_param_value(engine, &removed.value)->size,
+        eng_retire_parameter_storage(engine, removed.value.type, eng_param_bytes_mut(engine, &removed.value), eng_param_value(engine, &removed.value)->size,
                                      false);
     }
     if (check_survivors && removed.parameter != 0 && !queued) {

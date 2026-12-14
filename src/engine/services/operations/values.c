@@ -977,7 +977,7 @@ static nmo_status_t op_curve2d_pos(nmo_engine_t *e, eng_param_t *a, eng_param_t 
 /* ---- Object arrays ---- */
 
 typedef struct id_list {
-    uint32_t *ids;
+    const uint32_t *ids;
     size_t count;
 } id_list_t;
 
@@ -985,7 +985,7 @@ static id_list_t read_ids(const nmo_engine_t *engine, const eng_param_t *param)
 {
     id_list_t list = {NULL, 0};
     if (param != NULL && eng_param_value(engine, param)->data != NULL && eng_param_value(engine, param)->size >= 4u) {
-        list.ids = (uint32_t *)(void *)eng_param_value(engine, param)->data;
+        list.ids = (const uint32_t *)(const void *)eng_param_value(engine, param)->data;
         list.count = eng_param_value(engine, param)->size / 4u;
     }
     return list;

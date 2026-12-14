@@ -406,7 +406,8 @@ bool eng_block_insert_parameter(nmo_engine_block_t *block, eng_param_kind_t kind
     }
     val.id = eng_create_runtime_object(engine, class_id, name);
     eng_param_t *slot = NULL;
-    if (val.id == 0 || !NMO_ARRAY_PUSH(&engine->params, engine->world_allocator, slot)) {
+    if (val.id == 0 || !eng_param_reserve(engine, engine->params.count + 1u) ||
+        !NMO_ARRAY_PUSH(&engine->params, engine->world_allocator, slot)) {
         eng_param_release_data(engine, &val);
         if (val.id != 0) engine->lifecycle->destroy_object_now(engine, val.id);
         eng_free_indexes(engine, next);
@@ -421,6 +422,7 @@ bool eng_block_insert_parameter(nmo_engine_block_t *block, eng_param_kind_t kind
         return false;
     }
     *slot = val;
+    eng_param_bind(engine, (uint32_t)index);
     int32_t *list = &NMO_ARRAY_DATA(int32_t, &engine->indexes)[next];
     memmove(&list[pos + 1], &list[pos], (*count - pos) * sizeof(*list));
     list[pos] = index;
@@ -492,6 +494,7 @@ bool nmo_engine_block_replace_input_tail(nmo_engine_block_t *block, uint32_t pre
     if (prefix > node->pin_count) prefix = node->pin_count;
     size_t base = engine->params.count;
     if (base > (size_t)INT32_MAX + 1u || count > (size_t)INT32_MAX + 1u - base ||
+        !eng_param_reserve(engine, base + count) ||
         !NMO_ARRAY_RESERVE(eng_param_t, &engine->params, base + count, engine->world_allocator) ||
         !eng_map_reserve(&engine->param_map, count)) return false;
     uint32_t first = eng_alloc_indexes(engine, (size_t)prefix + count);
@@ -523,6 +526,7 @@ bool nmo_engine_block_replace_input_tail(nmo_engine_block_t *block, uint32_t pre
         (void)eng_map_put(&engine->param_map, NMO_ARRAY_DATA(eng_param_t, &engine->params)[base + i].id, (int32_t)(base + i));
     }
     engine->params.count = base + count;
+    for (uint32_t i = 0; i < count; ++i) eng_param_bind(engine, (uint32_t)(base + i));
     uint32_t old_first = node->first_pin;
     node->first_pin = first;
     node->pin_count = prefix + count;
@@ -550,7 +554,7 @@ static bool retype_parameter(nmo_engine_t *engine, eng_param_t *param,
             nmo_world_storage_abort_name(engine->world, &staged);
             return false;
         }
-        if (eng_param_value(engine, param)->size != 0) memset(eng_param_value(engine, param)->data, 0, eng_param_value(engine, param)->size);
+        if (param->value.size != 0) memset(eng_param_bytes_mut(engine, param), 0, eng_param_value(engine, param)->size);
     }
     if (name != NULL) {
         nmo_world_storage_commit_name(engine->world, &staged);
@@ -898,8 +902,8 @@ nmo_status_t nmo_engine_block_write_string_slice(nmo_engine_block_t *block, int 
         !eng_param_resize(block->engine, dest, length + 1u)) {
         return NMO_ERR_NOMEM;
     }
-    if (length != 0) memmove(eng_param_value(block->engine, dest)->data, text, length);
-    eng_param_value(block->engine, dest)->data[length] = '\0';
+    if (length != 0) memmove(eng_param_bytes_mut(block->engine, dest), text, length);
+    eng_param_bytes_mut(block->engine, dest)[length] = '\0';
     return eng_param_write(block->engine, dest, NULL, 0);
 }
 
@@ -912,7 +916,7 @@ void nmo_engine_block_reverse_input_string(nmo_engine_block_t *block, int input)
                eng_param_value(block->engine, source)->size) == NULL) {
         return;
     }
-    char *text = (char *)eng_param_value(block->engine, source)->data;
+    char *text = (char *)eng_param_bytes_mut(block->engine, source);
     size_t length = strlen(text);
     for (size_t i = 0; i < length / 2u; i++) {
         char value = text[i];

@@ -242,7 +242,7 @@ void eng_notify_parameter_delete(nmo_engine_t *engine, nmo_object_id_t id)
     const nmo_engine_param_delete_hooks_t *hooks = parameter_delete_hooks(engine, param->type);
     if (hooks == NULL || hooks->delete_value == NULL) return;
     param->delete_notified = true;
-    call_parameter_hook(engine, hooks->delete_value, id, eng_param_value(engine, param)->data, eng_param_value(engine, param)->size, hooks->user_data);
+    call_parameter_hook(engine, hooks->delete_value, id, eng_param_bytes_mut(engine, param), eng_param_value(engine, param)->size, hooks->user_data);
 }
 
 void eng_prune_deleted_parameter_refs(nmo_engine_t *engine)
@@ -263,14 +263,14 @@ void eng_prune_deleted_parameter_refs(nmo_engine_t *engine)
         }
         param->destination_count = kept;
         if (param->kind != ENG_PARAM_INPUT) {
-            eng_check_parameter_value(engine, param->id, param->type, param->type_desc, eng_param_value(engine, param)->data, eng_param_value(engine, param)->size);
+            eng_check_parameter_value(engine, param->id, param->type, param->type_desc, eng_param_bytes_mut(engine, param), eng_param_value(engine, param)->size);
         }
     }
     eng_attr_iter_t it = eng_attr_iter_init(engine);
     for (eng_attribute_t *attr; (attr = eng_attr_iter_next(&it)) != NULL;) {
         if (attr->has_value && attr->parameter == 0 && !eng_destroyed(engine, attr->object)) {
             eng_check_parameter_value(engine, 0, attr->value.type, attr->value.type_desc,
-                                      eng_param_value(engine, &attr->value)->data, eng_param_value(engine, &attr->value)->size);
+                                      eng_param_bytes_mut(engine, &attr->value), eng_param_value(engine, &attr->value)->size);
         }
     }
 }
@@ -287,39 +287,67 @@ bool eng_types_compatible(nmo_engine_t *engine, const eng_param_t *a, const eng_
     return nmo_type_is_compatible(engine->types, a->type_desc->id, b->type_desc->id);
 }
 
+const void *eng_param_value_ro(const nmo_engine_t *engine, eng_param_h h, uint32_t *out_size)
+{
+    if (out_size) *out_size = 0;
+    if (h.idx >= engine->params.count) return NULL;
+    const eng_param_t *p = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[h.idx];
+    if (p->array_value && eng_destroyed(engine, p->id)) return NULL;
+    if (out_size) *out_size = p->value.size;
+    if (!p->slot_plus_one || p->value.data) return p->value.data;
+    return p->value.size ? eng_paged_ro(&engine->param_slots, h.idx) : NULL;
+}
+
+void *eng_param_value_mut(nmo_engine_t *engine, eng_param_h h, uint32_t *out_size)
+{
+    if (out_size) *out_size = 0;
+    if (h.idx >= engine->params.count) return NULL;
+    eng_param_t *p = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[h.idx];
+    if (p->array_value && eng_destroyed(engine, p->id)) return NULL;
+    if (out_size) *out_size = p->value.size;
+    if (!p->slot_plus_one || p->value.data) return p->value.data;
+    return p->value.size ? eng_paged_mut(engine, &engine->param_slots, h.idx) : NULL;
+}
+
 void eng_param_release_data(nmo_engine_t *engine, eng_param_t *param)
 {
-    nmo_free(engine->world_allocator, eng_param_value(engine, param)->data);
-    eng_param_value(engine, param)->data = NULL;
-    eng_param_value(engine, param)->size = 0;
+    nmo_free(engine->world_allocator, param->value.data);
+    param->value = (eng_owned_value_t){0};
+    if (param->slot_plus_one) {
+        eng_param_h h = {param->slot_plus_one - 1u};
+        uint8_t tag = param->array_value || param->deletion_shortcuts ? ENG_PARAM_TAG_OVERFLOW : 0;
+        eng_param_set_tag(engine, h, tag);
+    }
 }
 
 bool eng_param_resize(nmo_engine_t *engine, eng_param_t *param, size_t size)
 {
-    if (size == eng_param_value(engine, param)->size) return true;
     if (size > UINT32_MAX) return false;
-    if (size == 0) {
+    const uint32_t old_size = param->value.size;
+    bool hot = param->slot_plus_one && size <= 16 && !param->array_value && !param->deletion_shortcuts;
+    if (size == old_size && (!size || hot == (param->value.data == NULL))) return true;
+    if (!size) {
         eng_param_release_data(engine, param);
         return true;
     }
-    uint32_t old_size = eng_param_value(engine, param)->size;
-    uint8_t *data = nmo_alloc(engine->world_allocator, size, NMO_MAX_ALIGN);
-    if (data == NULL) return false;
-    /* A callback can grow a source after its array split was prepared.
-     * Keep the old value until every replacement can hold the new size. */
-    if (size > old_size && param->deletion_shortcuts != NULL &&
+    eng_param_h h = {param->slot_plus_one - 1u};
+    uint8_t *data = hot ? eng_paged_mut(engine, &engine->param_slots, h.idx)
+                        : nmo_alloc(engine->world_allocator, size, NMO_MAX_ALIGN);
+    if (!data) return false;
+    if (size > old_size && param->deletion_shortcuts &&
         !eng_reserve_array_shortcut_values(param->deletion_shortcuts, size)) {
         nmo_free(engine->world_allocator, data);
         return false;
     }
-    size_t retained = size < old_size ? size : old_size;
-    if (retained != 0 && eng_param_value(engine, param)->data != NULL) {
-        memcpy(data, eng_param_value(engine, param)->data, retained);
-    }
-    eng_param_release_data(engine, param);
+    const uint8_t *old = eng_param_value(engine, param)->data;
+    if (old && data != old) memcpy(data, old, size < old_size ? size : old_size);
     if (size > old_size) memset(data + old_size, 0, size - old_size);
-    eng_param_value(engine, param)->data = data;
-    eng_param_value(engine, param)->size = (uint32_t)size;
+    nmo_free(engine->world_allocator, param->value.data);
+    param->value = (eng_owned_value_t){hot ? NULL : data, (uint32_t)size};
+    if (param->slot_plus_one) {
+        uint8_t tag = hot ? (uint8_t)size : ENG_PARAM_TAG_OVERFLOW;
+        eng_param_set_tag(engine, h, tag);
+    }
     return true;
 }
 
@@ -353,7 +381,7 @@ nmo_status_t eng_param_copy_value(nmo_engine_t *engine, eng_param_t *dest,
         if (!eng_param_resize(engine, dest, eng_param_value(engine, source)->size)) {
             return NMO_ERR_NOMEM;
         }
-        eng_param_copy_bytes(engine, dest->id, eng_param_value(engine, dest)->data, eng_param_value(engine, dest)->size,
+        eng_param_copy_bytes(engine, dest->id, eng_param_bytes_mut(engine, dest), eng_param_value(engine, dest)->size,
                              source->id, eng_param_value(engine, source)->data, eng_param_value(engine, source)->size, dest->type);
     }
 #ifdef NMO_KERNEL_PROBE_COPIES
@@ -433,7 +461,7 @@ nmo_status_t eng_param_write(nmo_engine_t *engine, eng_param_t *param, const voi
         return NMO_ERR_NOMEM;
     }
     if (size > 0 && data != NULL) {
-        memmove(eng_param_value(engine, param)->data, data, size);
+        memmove(eng_param_bytes_mut(engine, param), data, size);
     }
     return eng_param_data_changed(engine, param);
 }
@@ -669,7 +697,7 @@ nmo_status_t eng_publish_word(nmo_engine_t *engine, eng_param_t *out, uint32_t r
     size_t needed = out->type_desc->size;
     if (needed < sizeof(result)) needed = sizeof(result);
     if (eng_param_value(engine, out)->size < needed && !eng_param_resize(engine, out, needed)) return NMO_ERR_NOMEM;
-    memcpy(eng_param_value(engine, out)->data, &result, sizeof(result));
+    memcpy(eng_param_bytes_mut(engine, out), &result, sizeof(result));
     return eng_param_data_changed(engine, out);
 }
 
@@ -903,7 +931,7 @@ nmo_status_t eng_operation_execute(nmo_engine_t *engine, nmo_guid_t guid, eng_pa
     bool bool_result = false;
     nmo_status_t status = (t1 != NULL && data1 == NULL) || (t2 != NULL && data2 == NULL)
                               ? NMO_ERR_NOMEM
-                              : fn(data1, t1, data2, t2, publish_ckbool ? (void *)&bool_result : eng_param_value(engine, out)->data,
+                              : fn(data1, t1, data2, t2, publish_ckbool ? (void *)&bool_result : eng_param_bytes_mut(engine, out),
                                    out->type_desc, cell->desc.user_data);
     nmo_free(engine->host_allocator, zeros1);
     nmo_free(engine->host_allocator, zeros2);
@@ -938,6 +966,6 @@ bool eng_set_myself(nmo_engine_t *engine, eng_param_t *param, nmo_object_id_t ow
     if (!eng_param_resize(engine, param, sizeof(owner))) return false;
     param->type = type != NULL ? type->guid : CKPGUID_BEOBJECT;
     param->type_desc = type;
-    memcpy(eng_param_value(engine, param)->data, &owner, sizeof(owner));
+    memcpy(eng_param_bytes_mut(engine, param), &owner, sizeof(owner));
     return true;
 }

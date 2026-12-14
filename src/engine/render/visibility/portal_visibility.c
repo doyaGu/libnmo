@@ -284,7 +284,7 @@ nmo_status_t nmo_engine_portal_write_output(nmo_engine_block_t *block, int pos,
         return NMO_ERR_NOMEM;
     }
     if (count != 0) {
-        memcpy(eng_param_value(engine, param)->data, ids, eng_param_value(engine, param)->size);
+        memcpy(eng_param_bytes_mut(engine, param), ids, eng_param_value(engine, param)->size);
     }
     if (notify) {
         return eng_param_copy(engine, param, param, false);

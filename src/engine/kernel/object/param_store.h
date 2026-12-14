@@ -1,0 +1,86 @@
+#ifndef ENG_KERNEL_OBJECT_PARAM_STORE_H
+#define ENG_KERNEL_OBJECT_PARAM_STORE_H
+
+#include "../world/store_abi.h"
+#include <string.h>
+
+typedef struct eng_param_hot_slot {
+    _Alignas(16) uint8_t inline_bytes[16];
+} eng_param_hot_slot_t;
+
+#define ENG_PARAM_TAG_OVERFLOW 0xffu
+
+/* A bound hot parameter has already been resolved to its world slot.
+ * Array cells and unbound standalone values always use owned storage. */
+static inline eng_value_t eng_param_view(const nmo_engine_t *engine, const eng_param_t *param)
+{
+    const uint8_t *data = param->value.data;
+    if (!data && param->value.size && param->slot_plus_one)
+        data = eng_paged_ro(&engine->param_slots, param->slot_plus_one - 1u);
+    return (eng_value_t){data, param->value.size};
+}
+
+#define eng_param_value(engine, param) ((const eng_value_t[]){eng_param_view((engine), (param))})
+
+static inline uint8_t *eng_param_bytes_mut(nmo_engine_t *engine, eng_param_t *param)
+{
+    if (param->value.data || !param->value.size || !param->slot_plus_one) return param->value.data;
+    return eng_paged_mut(engine, &engine->param_slots, param->slot_plus_one - 1u);
+}
+
+static inline bool eng_param_bool_byte(const nmo_engine_t *engine, const eng_param_t *param)
+{
+    return param && param->value.size && eng_param_view(engine, param).data[0] != 0;
+}
+
+static inline bool eng_param_reserve(nmo_engine_t *engine, size_t count)
+{
+    return eng_paged_reserve(engine, &engine->param_slots, count, sizeof(eng_param_hot_slot_t),
+                             ENG_HOT_PAGE_SHIFT) &&
+           eng_paged_reserve(engine, &engine->param_tags, count, 1, ENG_HOT_PAGE_SHIFT);
+}
+
+static inline uint8_t eng_param_size_tag(const nmo_engine_t *engine, eng_param_h h)
+{
+    return *(const uint8_t *)eng_paged_ro(&engine->param_tags, h.idx);
+}
+
+static inline void eng_param_set_tag(nmo_engine_t *engine, eng_param_h h, uint8_t tag)
+{
+    uint8_t *dst = eng_paged_mut(engine, &engine->param_tags, h.idx);
+    if (dst) *dst = tag;
+}
+
+/* Publish only after both tables have been reserved. A temporary transfers ownership. */
+static inline void eng_param_bind(nmo_engine_t *engine, uint32_t index)
+{
+    eng_param_t *p = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[index];
+    p->slot_plus_one = index + 1;
+    uint8_t tag = ENG_PARAM_TAG_OVERFLOW;
+    if (!p->array_value && !p->deletion_shortcuts && p->value.size <= 16) {
+        tag = (uint8_t)p->value.size;
+        if (tag) {
+            void *dst = eng_paged_mut(engine, &engine->param_slots, index);
+            if (!dst) return;
+            memcpy(dst, p->value.data, tag);
+            nmo_free(engine->world_allocator, p->value.data);
+            p->value.data = NULL;
+        }
+    }
+    eng_param_set_tag(engine, (eng_param_h){index}, tag);
+}
+
+static inline uint32_t eng_param_load_u32_fast(const nmo_engine_t *engine, eng_param_h h)
+{
+    uint32_t word;
+    memcpy(&word, eng_paged_ro(&engine->param_slots, h.idx), sizeof(word));
+    return word;
+}
+
+static inline void eng_param_store_u32_fast(nmo_engine_t *engine, eng_param_h h, uint32_t word)
+{
+    void *dst = eng_paged_mut(engine, &engine->param_slots, h.idx);
+    if (dst) memcpy(dst, &word, sizeof(word));
+}
+
+#endif

@@ -586,7 +586,7 @@ static void copy_param_value(nmo_engine_t *engine, const copy_set_t *set,
             nmo_object_id_t id;
             memcpy(&id,eng_param_value(engine, dest)->data+4*i,4);
             nmo_object_id_t mapped = copy_of(set,copies,id);
-            if (mapped != 0) memcpy(eng_param_value(engine, dest)->data+4*i,&mapped,4);
+            if (mapped != 0) memcpy(eng_param_bytes_mut(engine, dest)+4*i,&mapped,4);
         }
     }
     if (dest->type_desc != NULL && dest->type_desc->object_class_id > 0 &&
@@ -596,7 +596,7 @@ static void copy_param_value(nmo_engine_t *engine, const copy_set_t *set,
         nmo_object_id_t mapped = copy_of(set, copies, id);
         if (mapped != 0) {
             id = (uint32_t)mapped;
-            memcpy(eng_param_value(engine, dest)->data, &id, sizeof(id));
+            memcpy(eng_param_bytes_mut(engine, dest), &id, sizeof(id));
         }
     }
 }

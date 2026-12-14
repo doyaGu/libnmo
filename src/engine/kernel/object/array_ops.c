@@ -626,9 +626,9 @@ void eng_array_load_elements(nmo_engine_t *engine, nmo_object_id_t array_id, con
                 if (eng_cell_param(engine, cell, &param)) {
                     if (eng_param_set_text(engine, &param, token) == NMO_OK && eng_param_value(engine, &param)->size > 0) {
                         eng_storage_free(engine->world_allocator, cell->data);
-                        cell->data = eng_param_value(engine, &param)->data;
+                        cell->data = param.value.data;
                         cell->size = eng_param_value(engine, &param)->size;
-                        eng_param_value(engine, &param)->data = NULL;
+                        param.value.data = NULL;
                     }
                 }
                 eng_param_release_data(engine, &param);
