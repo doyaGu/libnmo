@@ -8,6 +8,7 @@ typedef struct eng_ir_inst {
     eng_vm_opcode_t op;
     uint8_t d, a, b, c;
     uint16_t aux;
+    uint16_t regs; /* temporary register demand of a child, on its route only */
     uint32_t imm;
 } eng_ir_inst_t;
 
@@ -275,15 +276,11 @@ static bool inline_child(eng_vm_ir_t *ir, const eng_node_t *n, uint16_t slot)
     }
     case NMO_ENGINE_INTRINSIC_TEST: {
         if (n->pin_count != 3 || n->output_count != 2) return false;
-        uint32_t saved_regs = ir->proto->reg_count;
         /* Test consumes the operator first, then both arguments even for
            an invalid operator. A BOOL here tests the entire word. */
         emit_call(ir, VM_BB_BINARY_SWITCH, slot, 0);
         if (!hot(src) || src->value.size != 4 || !sample(ir, src, 0, false, 0)) return false;
-        uint8_t bools = 0, ints = 0;
-        uint32_t op = handle(src).idx;
-        uint32_t args[2] = {UINT16_MAX, UINT16_MAX};
-        bool direct = src->operation < 0 && op < UINT16_MAX;
+        uint8_t bools = 0;
         for (uint8_t j = 1; j <= 2; ++j) {
             eng_param_t *pin = parameter(e, *eng_index(e, n->first_pin + j));
             if (!pin) return false;
@@ -298,24 +295,11 @@ static bool inline_child(eng_vm_ir_t *ir, const eng_node_t *n, uint16_t slot)
             }
             eng_param_t *arg = eng_param_real_source(e, pin);
             if (!hot(arg) || arg->value.size != 4 || !sample(ir, arg, j, false, 0)) return false;
-            args[j - 1] = handle(arg).idx;
-            if (arg->operation >= 0 || args[j - 1] >= UINT16_MAX) direct = false;
             if (floating) continue;
             if (nmo_guid_equals(pin->type, CKPGUID_BOOL)) bools |= (uint8_t)(1u << j);
-            else {
-                ints |= (uint8_t)(1u << j);
-                emit(ir, (eng_ir_inst_t){.op = VM_CVT_I32_F32, .d = j, .a = j});
-            }
+            else emit(ir, (eng_ir_inst_t){.op = VM_CVT_I32_F32, .d = j, .a = j});
         }
-        if (direct) {
-            /* Fold the consumer only. The producer's stores and all of its
-               publications must complete before these three live reads. */
-            ir->instructions.count = ir->proto->children[slot].pc;
-            ir->proto->reg_count = saved_regs;
-            emit(ir, (eng_ir_inst_t){.op = VM_BB_TEST_WORDS, .d = (uint8_t)(bools | (ints << 4)),
-                                     .a = (uint8_t)op, .b = (uint8_t)(op >> 8),
-                                     .imm = args[0] | (args[1] << 16)});
-        } else emit_call(ir, VM_BB_TEST, slot, bools);
+        emit_call(ir, VM_BB_TEST, slot, bools);
         return true;
     }
     case NMO_ENGINE_INTRINSIC_NOP:
@@ -408,6 +392,65 @@ static uint16_t output_mask(nmo_engine_t *e, const eng_node_t *n, uint32_t *firs
         bits |= (uint16_t)(1u << (io - start));
     }
     return bits;
+}
+
+/* Recognize a complete Test body after demand lowering. Only direct
+   loads, zero defaults and the original INT conversions qualify. Even one
+   nested operation, publication or control transfer defeats the fold. */
+static bool fold_test(eng_ir_inst_t *body, uint32_t count)
+{
+    if (count < 5 || count > 7 || body[count - 1].op != VM_BB_TEST ||
+        body[0].op != VM_BB_BINARY_SWITCH || body[0].d ||
+        body[1].op != VM_LD_U32 || body[1].d || body[1].imm >= UINT16_MAX) return false;
+    uint32_t op = body[1].imm, args = 0, pc = 2;
+    uint8_t flags = body[count - 1].d;
+    for (unsigned reg = 1; reg <= 2; ++reg) {
+        if (pc >= count - 1 || body[pc].d != reg) return false;
+        const eng_ir_inst_t *load = &body[pc++];
+        uint32_t slot;
+        if (load->op == VM_LD_U32 && load->imm < UINT16_MAX) slot = load->imm;
+        else if (load->op == VM_LD_IMM32 && !load->imm) slot = UINT16_MAX;
+        else return false;
+        args |= slot << (16 * (reg - 1));
+        if (body[pc].op == VM_CVT_I32_F32) {
+            if (body[pc].a != reg || body[pc].d != reg) return false;
+            flags |= (uint8_t)(16u << reg);
+            ++pc;
+        }
+    }
+    if (pc != count - 1) return false;
+    body[0] = (eng_ir_inst_t){.op = VM_BB_TEST_WORDS, .d = flags,
+                              .a = (uint8_t)op, .b = (uint8_t)(op >> 8), .imm = args};
+    return true;
+}
+
+/* Compact whole children only. Relative branches inside untouched bodies
+   keep their displacement. Recompute entry PCs and register pressure before
+   any pass binds a successor to a particular entry instruction. */
+static void specialize_children(eng_vm_ir_t *ir)
+{
+    nmo_vm_proto_t *p = ir->proto;
+    eng_ir_inst_t *code = ir->instructions.data;
+    uint32_t dst = p->children[0].pc;
+    p->reg_count = 1;
+    for (uint32_t j = 0; j < p->child_count; ++j) {
+        uint32_t start = p->children[j].pc;
+        uint32_t end = j + 1 < p->child_count ? p->children[j + 1].pc : p->exit_pc;
+        uint32_t count = end - start - 1;
+        eng_ir_inst_t route = code[end - 1];
+        if (fold_test(code + start, count)) {
+            count = 1;
+            route.regs = 1;
+        }
+        if (p->reg_count < route.regs) p->reg_count = route.regs;
+        p->children[j].pc = dst;
+        if (dst != start) memmove(code + dst, code + start, count * sizeof(*code));
+        dst += count;
+        code[dst++] = route;
+    }
+    code[dst] = code[p->exit_pc];
+    p->exit_pc = dst;
+    ir->instructions.count = dst + 1u;
 }
 
 /* Match a publication followed by a direct numeric consumer. Keep the
@@ -505,10 +548,10 @@ static bool vm_ir_build(eng_vm_ir_t *ir, uint32_t graph)
         eng_vm_child_t *c = &p->children[j];
         const eng_node_t *n = &nodes[c->node.idx];
         c->pc = (uint32_t)ir->instructions.count;
-        uint32_t saved_regs = p->reg_count;
+        p->reg_count = 1;
         c->inlined = inline_child(ir, n, (uint16_t)j);
         if (!c->inlined) {
-            p->reg_count = saved_regs;
+            p->reg_count = 1;
             ir->instructions.count = c->pc;
             emit_call(ir, n->uses_function ? VM_CALL_BB_HOST : VM_CALL_SUBGRAPH, (uint16_t)j, (uint8_t)n->caps);
         }
@@ -527,10 +570,9 @@ static bool vm_ir_build(eng_vm_ir_t *ir, uint32_t graph)
         uint32_t index = c->single.idx;
         if (op == VM_FIRE_OUT_MULTI) target = output_mask(e, n, &index);
         emit(ir, (eng_ir_inst_t){.op = op, .a = (uint8_t)target, .b = (uint8_t)(target >> 8),
-                                 .imm = index});
+                                 .imm = index, .regs = (uint16_t)p->reg_count});
     }
     p->exit_pc = emit(ir, (eng_ir_inst_t){.op = VM_EXIT_GRAPH});
-    if (!ir->failed) bind_consumers(ir);
     return !ir->failed;
 }
 
@@ -722,6 +764,8 @@ eng_vm_plan_t *eng_vm_compile(nmo_engine_t *e, uint32_t graph)
         p->edges = nmo_alloc_zeroed_array(a, p->link_count, sizeof(*p->edges), _Alignof(eng_vm_edge_t));
     eng_vm_ir_t ir = {.engine = e, .proto = p};
     if (!p->children || (p->link_count && !p->edges) || !vm_ir_build(&ir, graph)) goto fail;
+    specialize_children(&ir);
+    bind_consumers(&ir);
     p->code = nmo_alloc_zeroed_array(a, ir.instructions.count, sizeof(uint64_t), _Alignof(uint64_t));
     if (!p->code) goto fail;
     if (p->child_count > 64) {

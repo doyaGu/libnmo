@@ -844,6 +844,10 @@ TEST(engine_vm, numeric_defaults_and_word_switch_use_live_slots)
     ASSERT_EQ(1u, runs(pair, yes));
     ASSERT_EQ(0u, runs(pair, no));
     ASSERT_EQ(3u, pair->engine->vm_host->inline_calls);
+    int32_t root = eng_map_get(&pair->engine->node_map, pair->script_id);
+    const nmo_vm_proto_t *proto = &pair->engine->vm_host->vm_cache[root].plan->proto;
+    ASSERT_EQ(1u, proto->reg_count);
+    ASSERT_EQ(2u + 2u * proto->child_count, proto->exit_pc);
     fixture_end(pair);
     fixture_end(pair + 1);
 }
