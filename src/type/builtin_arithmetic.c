@@ -400,6 +400,15 @@ bool nmo_builtin_samples_arithmetic(nmo_operation_fn fn)
            fn == op_add_float || fn == op_subtract_float || fn == op_multiply_float;
 }
 
+nmo_guid_t nmo_builtin_arithmetic_kind(nmo_operation_fn fn, bool *floating)
+{
+    if (floating) *floating = fn == op_add_float || fn == op_subtract_float || fn == op_multiply_float;
+    if (fn == op_add_int || fn == op_add_float) return NMO_OP_GUID_ADD;
+    if (fn == op_subtract_int || fn == op_subtract_float) return NMO_OP_GUID_SUBTRACT;
+    if (fn == op_multiply_int || fn == op_multiply_float) return NMO_OP_GUID_MULTIPLY;
+    return NMO_GUID_NULL;
+}
+
 bool nmo_builtin_is_int_modulo(nmo_operation_fn fn)
 {
     return fn == op_modulo_int;

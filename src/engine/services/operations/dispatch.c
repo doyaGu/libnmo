@@ -65,17 +65,22 @@ static bool describe_fast(const eng_op_lookup_t *b, eng_op_fast_desc_t *desc)
     if (!b->cell || b->builtin || b->swap || !b->t1 || b->t1 != b->t2 || !b->tr ||
         b->t1->size != 4 || b->tr->size < 4) return false;
     nmo_operation_fn fn = b->cell->desc.function;
+    /* The selected function, not the declared pin GUID, determines how
+       CK samples four-byte derived types (e.g. Time inherits Float). */
+    bool floating;
+    nmo_guid_t kind = nmo_builtin_arithmetic_kind(fn, &floating);
+    if (!nmo_guid_is_null(kind)) {
+        if (!nmo_guid_equals(kind, b->guid) || b->tr->size != 4) return false;
+        *desc = (eng_op_fast_desc_t){.order = ENG_OP_ORDER_LR, .floating = floating,
+            .op = nmo_guid_equals(kind, NMO_OP_GUID_ADD) ? ENG_SC_ADD :
+                  nmo_guid_equals(kind, NMO_OP_GUID_SUBTRACT) ? ENG_SC_SUB : ENG_SC_MUL};
+        return true;
+    }
     bool fp = nmo_guid_equals(b->t1->guid, CKPGUID_FLOAT);
     bool boolean = nmo_guid_equals(b->t1->guid, CKPGUID_BOOL);
     if (!fp && !boolean && !nmo_guid_equals(b->t1->guid, CKPGUID_INT)) return false;
     eng_op_fast_desc_t d = {.order = ENG_OP_ORDER_LR, .floating = fp, .boolean = boolean};
-    bool floating;
-    if (nmo_builtin_samples_arithmetic(fn)) {
-        if (nmo_guid_equals(b->guid, NMO_OP_GUID_ADD)) d.op = ENG_SC_ADD;
-        else if (nmo_guid_equals(b->guid, NMO_OP_GUID_SUBTRACT)) d.op = ENG_SC_SUB;
-        else if (nmo_guid_equals(b->guid, NMO_OP_GUID_MULTIPLY)) d.op = ENG_SC_MUL;
-        else return false;
-    } else if (nmo_builtin_is_scalar_extremum(fn, &floating)) {
+    if (nmo_builtin_is_scalar_extremum(fn, &floating)) {
         if (fp != floating) return false;
         d.op = nmo_guid_equals(b->guid, NMO_OP_GUID_MIN) ? ENG_SC_MIN : ENG_SC_MAX;
         d.order = fp ? ENG_OP_ORDER_RL_RELOAD_R : ENG_OP_ORDER_RL_SNAP_R;

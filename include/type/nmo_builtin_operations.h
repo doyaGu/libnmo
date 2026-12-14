@@ -41,6 +41,8 @@ NMO_API nmo_status_t nmo_builtin_dword_not_equal(const void *p1_data, const nmo_
 NMO_API bool nmo_builtin_is_int_order(nmo_operation_fn fn);
 NMO_API bool nmo_builtin_is_float_order(nmo_operation_fn fn);
 NMO_API bool nmo_builtin_samples_arithmetic(nmo_operation_fn fn);
+/** Identify the arithmetic implementation, including inherited bindings. */
+NMO_API nmo_guid_t nmo_builtin_arithmetic_kind(nmo_operation_fn fn, bool *floating);
 NMO_API bool nmo_builtin_is_int_modulo(nmo_operation_fn fn);
 NMO_API nmo_operation_fn nmo_bound_trigonometry(nmo_operation_fn fn);
 NMO_API nmo_operation_fn nmo_bound_inverse(nmo_operation_fn fn);

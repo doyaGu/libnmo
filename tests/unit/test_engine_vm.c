@@ -4,6 +4,8 @@
 #include "engine/nmo_engine_diagnostics.h"
 #include "engine/sdk/nmo_engine_block.h"
 #include "type/nmo_param_guids.h"
+#include "type/nmo_operations.h"
+#include "object/builtin/nmo_parameter_schemas.h"
 #include "type/nmo_type_guids.h"
 
 #include <stdlib.h>
@@ -963,7 +965,51 @@ TEST(engine_vm, calculator_guards_live_text_and_reads_live_operands)
     fixture_end(pair + 1);
 }
 
+TEST(engine_vm, derived_float_subtraction_publishes_before_test)
+{
+    engine_fixture_t pair[2];
+    nmo_object_id_t yes = 0, out = 0;
+    for (int i = 0; i < 2; ++i) {
+        engine_fixture_t *f = &pair[i];
+        fixture_begin(f);
+        nmo_object_id_t op = fixture_block(f, NMO_GUID(0x2d5d6d01, 0x6a353eb0), "Subtract");
+        nmo_object_id_t test = fixture_block(f, NMO_GUID(0x17d66d26, 0x726b7dec), "Compare");
+        yes = fixture_block(f, GUID_NOP, "Match");
+        nmo_behavior_state_t *state = fixture_state(f, op);
+        out = BLOCK_POUT(f, op, 0);
+        ((nmo_parameter_state_t *)fixture_state(f, out))->type_guid = CKPGUID_TIME;
+        const uint32_t guid[] = {NMO_OP_GUID_SUBTRACT.d1, NMO_OP_GUID_SUBTRACT.d2};
+        const float inputs[] = {1.25f, 2.75f};
+        for (unsigned k = 0; k < 2; ++k) {
+            nmo_object_id_t local = nmo_behavior_ref_array_get_id(&state->local_parameters, k + 1);
+            ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_bytes(f->tx, local,
+                       (const uint8_t *)&guid[k], sizeof(guid[k])));
+            nmo_object_id_t pin = BLOCK_PIN(f, op, k);
+            ((nmo_parameterin_state_t *)fixture_state(f, pin))->type_guid = CKPGUID_TIME;
+            fixture_input_value(f, pin, &inputs[k], sizeof(inputs[k]));
+            ((nmo_parameterin_state_t *)fixture_state(f, BLOCK_PIN(f, test, k + 1)))->type_guid = CKPGUID_TIME;
+        }
+        const float expected = -1.5f;
+        fixture_input_int(f, BLOCK_PIN(f, test, 0), 1);
+        fixture_input_value(f, BLOCK_PIN(f, test, 2), &expected, sizeof(expected));
+        ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f->tx, out, BLOCK_PIN(f, test, 1)));
+        fixture_link(f, f->script_in, BLOCK_IN(f, op, 0), 0);
+        fixture_link(f, BLOCK_OUT(f, op, 0), BLOCK_IN(f, test, 0), 0);
+        fixture_link(f, BLOCK_OUT(f, test, 0), BLOCK_IN(f, yes, 0), 0);
+        vm_start(f, i ? NMO_ENGINE_EXEC_DISABLE_VM : 0);
+    }
+    vm_pair_step(pair);
+    float result;
+    read_value(pair, out, &result, sizeof(result));
+    ASSERT_FLOAT_EQ(-1.5f, result, 0.00001f);
+    ASSERT_EQ(1u, runs(pair, yes));
+    ASSERT_EQ(3u, pair->engine->vm_host->inline_calls);
+    fixture_end(pair);
+    fixture_end(pair + 1);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_vm, derived_float_subtraction_publishes_before_test);
     REGISTER_TEST(engine_vm, calculator_guards_live_text_and_reads_live_operands);
     REGISTER_TEST(engine_vm, direct_cell_comparison_preserves_queue_and_pulses);
     REGISTER_TEST(engine_vm, numeric_defaults_and_word_switch_use_live_slots);
