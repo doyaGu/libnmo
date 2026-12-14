@@ -578,9 +578,18 @@ static bool vm_ir_build(eng_vm_ir_t *ir, uint32_t graph)
 
 /* Bind only direct input sources for host blocks with multiple pins, never
    values or borrowed page pointers. Operations remain at their use site. */
+/* A shared input names another input. Collapse the chain to its storage
+   identity, never its contents. An operation must run at every demand and
+   an array parameter needs a live-object check, even if its width matches. */
+static eng_param_h plain_source(nmo_engine_t *e, int32_t index)
+{
+    eng_param_t *src = eng_param_real_source(e, parameter(e, index));
+    return handle(hot(src) && src->operation < 0 ? src : NULL);
+}
+
 static void bind_inputs(nmo_engine_t *e, eng_vm_slot_t *slot, const eng_node_t *n)
 {
-    if (!n->uses_function || n->pin_count < ENG_VM_MIN_BOUND_INPUTS ||
+    if (!n->uses_function || (n->target < 0 && n->pin_count < ENG_VM_MIN_BOUND_INPUTS) ||
         n->pin_count > ENG_VM_MAX_BOUND_INPUTS) return;
     if (slot->inputs && slot->inputs->topology == e->vm_host->topology_epoch) return;
     if (!slot->inputs || slot->inputs->count != n->pin_count) {
@@ -593,11 +602,11 @@ static void bind_inputs(nmo_engine_t *e, eng_vm_slot_t *slot, const eng_node_t *
     map->topology = e->vm_host->topology_epoch;
     map->widths_epoch = ~e->vm_host->vm_epoch;
     map->count = n->pin_count;
+    map->target = plain_source(e, n->target);
+    map->accepted = 0;
     map->contiguous = 0;
     for (uint32_t i = 0; i < map->count; ++i) {
-        eng_param_t *pin = parameter(e, *eng_index(e, n->first_pin + i));
-        eng_param_t *src = pin && pin->kind == ENG_PARAM_INPUT ? parameter(e, pin->source) : NULL;
-        map->source[i] = handle(hot(src) && src->kind != ENG_PARAM_INPUT && src->operation < 0 ? src : NULL);
+        map->source[i] = plain_source(e, *eng_index(e, n->first_pin + i));
         if (i && map->source[i].idx == map->source[i - 1].idx + 1u)
             map->contiguous |= UINT64_C(1) << i;
     }
@@ -627,7 +636,8 @@ static void bind_plan(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *plan)
         s->bound = true;
         s->parent = graph;
         s->ordinal = (uint16_t)i;
-        if (!p->children[i].inlined) bind_inputs(e, s, &NMO_ARRAY_DATA(eng_node_t, &e->nodes)[node]);
+        if (!p->children[i].inlined || (uint8_t)p->code[p->children[i].pc] == VM_BB_GET_CELL)
+            bind_inputs(e, s, &NMO_ARRAY_DATA(eng_node_t, &e->nodes)[node]);
         if (eng_node_active(e, node)) eng_vm_note_child(e, node, true, false);
         if (eng_node_wait_msg(e, node)) eng_vm_note_child(e, node, true, true);
     }

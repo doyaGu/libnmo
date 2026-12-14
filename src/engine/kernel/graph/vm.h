@@ -103,6 +103,9 @@ typedef struct eng_vm_inputs {
     uint64_t topology, widths_epoch;
     uint64_t words, vectors, contiguous;
     uint32_t count;
+    eng_param_h target;
+    uint32_t registry_version;
+    nmo_class_id_t accepted, required;
     eng_param_h source[];
 } eng_vm_inputs_t;
 

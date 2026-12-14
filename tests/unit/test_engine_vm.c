@@ -884,6 +884,50 @@ TEST(engine_vm, wide_fanout_rearms_above_bit_63_and_delayed_sibling_survives)
     fixture_end(pair + 1);
 }
 
+static int vm_read_shared(nmo_engine_block_t *b)
+{
+    int32_t words[2];
+    if (!nmo_engine_block_try_read_inputs(b, 0, 2, 4, words) || words[0] != words[1])
+        return NMO_ENGINE_BR_GENERICERROR;
+    int32_t value = words[0] + 1;
+    nmo_engine_block_set_input_source_value(b, 0, &value, sizeof(value));
+    if (!nmo_engine_block_try_read_inputs(b, 0, 2, 4, words) || words[1] != value)
+        return NMO_ENGINE_BR_GENERICERROR;
+    nmo_engine_block_set_output_value(b, 0, &words[1], sizeof(words[1]));
+    return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
+}
+
+TEST(engine_vm, shared_pin_reads_live_writes_through_direct_alias)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t block = fixture_block(&f, GUID_NOP, "Read"), shared, src, out;
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, block, 0), 0);
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_IN,
+                                                    CKPGUID_INT, "Shared", &shared));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_ensure_input_parameter_source(f.tx, shared, &src));
+    for (int i = 0; i < 2; ++i) {
+        nmo_object_id_t pin;
+        ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, block, NMO_SCRIPT_EDIT_PARAM_IN,
+                                                        CKPGUID_INT, "Value", &pin));
+        ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, i ? shared : src, pin));
+    }
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, block, NMO_SCRIPT_EDIT_PARAM_OUT,
+                                                    CKPGUID_INT, "Read", &out));
+    fixture_commit_bare(&f, NULL);
+    const nmo_engine_block_desc_t desc = {.guid = GUID_NOP, .name = "Read", .function = vm_read_shared};
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block_ex(f.engine, &desc, NMO_ENGINE_BLOCK_CHECKPOINT_SAFE));
+    int32_t value = 7;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, src, &value, sizeof(value)));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    for (int i = 0; i < 2; ++i) {
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+        read_value(&f, out, &value, sizeof(value));
+        ASSERT_EQ(8 + i, value);
+    }
+    fixture_end(&f);
+}
+
 TEST(engine_vm, direct_cell_comparison_preserves_queue_and_pulses)
 {
     for (unsigned mode = 0; mode < 5; ++mode) {
@@ -1015,6 +1059,7 @@ TEST(engine_vm, derived_float_subtraction_publishes_before_test)
 TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_vm, derived_float_subtraction_publishes_before_test);
     REGISTER_TEST(engine_vm, calculator_guards_live_text_and_reads_live_operands);
+    REGISTER_TEST(engine_vm, shared_pin_reads_live_writes_through_direct_alias);
     REGISTER_TEST(engine_vm, direct_cell_comparison_preserves_queue_and_pulses);
     REGISTER_TEST(engine_vm, numeric_defaults_and_word_switch_use_live_slots);
     REGISTER_TEST(engine_vm, fanout_consumes_unconnected_outputs_across_mask_limit);

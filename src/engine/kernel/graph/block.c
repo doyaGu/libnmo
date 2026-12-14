@@ -871,6 +871,29 @@ nmo_object_id_t nmo_engine_block_target(nmo_engine_block_t *block)
     if (node->target < 0) {
         return node->owner;
     }
+    nmo_engine_t *e = block->engine;
+    eng_vm_host_t *h = e->vm_host;
+    eng_vm_inputs_t *map = h && h->vm_regs.sp && (uint32_t)block->node < h->slot_count
+        ? h->vm_cache[block->node].inputs : NULL;
+    if (map && map->topology == h->topology_epoch && map->target.idx != ENG_HANDLE_NULL &&
+        eng_param_size_tag(e, map->target) == sizeof(uint32_t)) {
+        uint32_t id = eng_param_load_u32_fast(e, map->target);
+        const eng_param_t *pin = &NMO_ARRAY_DATA(eng_param_t, &e->params)[node->target];
+        int32_t required = pin->type_desc ? (int32_t)pin->type_desc->object_class_id : 0;
+        if (required <= 0) return id;
+        /* Only cache the subclass relation. Destruction, restore and writes
+           through aliases can change the object without changing the plan. */
+        nmo_class_id_t actual = nmo_world_class(e->world, id);
+        if (!actual) return 0;
+        if (map->accepted != actual || map->required != (nmo_class_id_t)required ||
+            map->registry_version != e->types->registry_version) {
+            if (!nmo_type_registry_is_class_derived_from(e->types, actual, (uint32_t)required)) return 0;
+            map->accepted = actual;
+            map->required = (nmo_class_id_t)required;
+            map->registry_version = e->types->registry_version;
+        }
+        return id;
+    }
     eng_param_t *source =
         eng_param_real_source(block->engine, &NMO_ARRAY_DATA(eng_param_t, &block->engine->params)[node->target]);
     eng_param_update(block->engine, source);
