@@ -15,6 +15,13 @@ enum {
     PROXIMITY_WAS_IN = 1,
 };
 
+static int proximity_defer(nmo_engine_block_t *b, int32_t remaining)
+{
+    --remaining;
+    nmo_engine_block_set_local_value(b, 1, &remaining, sizeof(remaining));
+    return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
+}
+
 /*
  * TT Scaleable Proximity: whether two entities are within Distance (on the
  * checked axes, squared or not), checked again after a number of frames
@@ -24,22 +31,24 @@ enum {
 int tt_toolbox_scaleable_proximity(nmo_engine_block_t *b)
 {
     nmo_engine_t *engine = nmo_engine_block_engine(b);
-    int32_t outputs = bb_local_int(b, 2, 15);
-    int32_t axes = bb_local_int(b, 3, 0);
-    bool squared = bb_local_int(b, 4, 1) != 0;
     if (nmo_engine_block_is_input_active(b, 1)) {
         bb_deactivate_input(b, 1);
         return NMO_ENGINE_BR_OK;
     }
-    if (nmo_engine_block_is_input_active(b, 0)) {
+    /* On can write a local before the countdown. Sample the settings first
+       on that path, even if two local ports refer to the same parameter. */
+    bool start = nmo_engine_block_is_input_active(b, 0);
+    int32_t last_check = start ? 0 : bb_local_int(b, 1, 1);
+    if (last_check > 1) return proximity_defer(b, last_check);
+    int32_t outputs = bb_local_int(b, 2, 15);
+    int32_t axes = bb_local_int(b, 3, 0);
+    bool squared = bb_local_int(b, 4, 1) != 0;
+    if (start) {
         bb_deactivate_input(b, 0);
         int32_t was = PROXIMITY_OUT;
         nmo_engine_block_set_local_value(b, 0, &was, sizeof(was));
-    }
-    int32_t last_check = bb_local_int(b, 1, 1);
-    if (--last_check > 0) {
-        nmo_engine_block_set_local_value(b, 1, &last_check, sizeof(last_check));
-        return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
+        last_check = bb_local_int(b, 1, 1);
+        if (last_check > 1) return proximity_defer(b, last_check);
     }
     float distance = bb_input_float(b, 0, 0.0f);
     bool barycenter = bb_input_int(b, 3, 0) != 0;
