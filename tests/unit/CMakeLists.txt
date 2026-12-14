@@ -476,6 +476,7 @@ if(TARGET nmo_engine)
         test_engine_set_orientation
         test_engine_camera_target
         test_engine_subsystems
+        test_engine_io_pulses
         test_engine_dolly
         test_engine_fov
         test_engine_billboard
