@@ -78,7 +78,52 @@ TEST(engine_particle_evolution, stable_prefix_and_compacted_survivor_keep_cold_f
     fixture_end(&f);
 }
 
+TEST(engine_particle_evolution, size_color_matches_generic_bytes_and_bounds)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t id = fixture_create(&f, NMO_CID_3DOBJECT, "Emitter");
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    const eng_entity_t *entity = eng_entity_at(f.engine, eng_entity_index(f.engine, id));
+    eng_particle_t items[67] = {0}, reference[67];
+    for (int i = 0; i < 67; ++i) {
+        items[i] = (eng_particle_t){
+            .pos = {-0.0f, i * -0.7f, i * 0.31f}, .angle = i * 0.14f,
+            .dir = {0, i * 0.97f, -0.37f}, .dangle = -0.6f,
+            .color = {-0.0f, 0.3f, 1, 0.8f}, .dcolor = {-0.0f, 1.9f, -1.6f, 0.14f},
+            .size = i * 0.3f, .dsize = -0.4f, .life = (i % 9 - 1) * 0.13f,
+            .frame = i, .frame_time = 0.2f, .surface = i * 0.7f,
+        };
+    }
+    uint32_t nan_bits = UINT32_C(0x7fc00042);
+    memcpy(&items[3].pos[1], &nan_bits, sizeof(nan_bits));
+    memcpy(&items[5].color[3], &nan_bits, sizeof(nan_bits));
+    memcpy(reference, items, sizeof(items));
+    eng_emitter_t emitter = {.entity = id, .particles = {.data = items, .count = 67}};
+    eng_emitter_t generic = {.entity = id, .particles = {.data = reference, .count = 67}};
+    nmo_engine_particle_settings_t settings = {
+        .evolutions = NMO_ENGINE_PARTICLE_EVOLVE_SIZE | NMO_ENGINE_PARTICLE_EVOLVE_COLOR,
+        .render_mode = NMO_ENGINE_PARTICLE_DRAW_SPRITE,
+    };
+    /* Zero frame rates make the texture path a scalar reference. */
+    nmo_engine_particle_settings_t animated = settings;
+    animated.evolutions |= NMO_ENGINE_PARTICLE_EVOLVE_TEXTURE;
+    const float steps[] = {0, -0.01f, 0.11f, 0.17f, 0.31f, 1, 1};
+    for (size_t i = 0; i < sizeof(steps) / sizeof(steps[0]); ++i) {
+        eng_particle_evolve(f.engine, &emitter, &settings, steps[i], false);
+        eng_vector_t low = entity->user_min, high = entity->user_max;
+        eng_particle_evolve(f.engine, &generic, &animated, steps[i], false);
+        ASSERT_EQ(generic.particles.count, emitter.particles.count);
+        ASSERT_EQ(0, memcmp(reference, items, sizeof(items)));
+        ASSERT_EQ(0, memcmp(&low, &entity->user_min, sizeof(low)));
+        ASSERT_EQ(0, memcmp(&high, &entity->user_max, sizeof(high)));
+    }
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_particle_evolution, size_color_matches_generic_bytes_and_bounds);
     REGISTER_TEST(engine_particle_evolution, stable_prefix_and_compacted_survivor_keep_cold_fields);
     REGISTER_TEST(engine_particle_evolution, compact_in_order_and_clip_last_step);
 TEST_MAIN_END()

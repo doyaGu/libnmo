@@ -12,24 +12,52 @@ static inline void include_position(eng_vector_t *low, eng_vector_t *high, const
                            high->z < pos[2] ? pos[2] : high->z};
 }
 
-/* ParticleEmitter::UpdateParticles, the interactors first, the deflectors last: then the emitter's
-   box (SetBoundingBox, in the world) is where its living particles were and went, which an emitter
-   whose particles all died leaves inverted. A wave skips rotation and bounds only its initial positions */
-void eng_particle_evolve(nmo_engine_t *engine, eng_emitter_t *e, const nmo_engine_particle_settings_t *in, float delta,
-                             bool wave)
+/* Size and color without texture animation. Integrate position and angle
+   together, retaining CK's ordered comparisons (including ties and NaNs).
+   The fourth bounds lane is local scratch and never enters the box. */
+static size_t evolve_size_color(eng_particle_t *particles, size_t count, float delta,
+                                eng_vector_t *low, eng_vector_t *high)
 {
-    e->impacts.count = 0; /* m_Impacts.Clear() */
-    e->current_impact = 0;
-    if (e->particles.count == 0) {
-        return; /* no particles yet: nothing to do */
-    }
-    if (in->interactors) eng_particle_apply_interactors(engine, e, in->interactors, delta);
-    eng_vector_t low = {100000.0f, 100000.0f, 100000.0f}, high = {-100000.0f, -100000.0f, -100000.0f};
-    eng_particle_t *particles = e->particles.data;
-    const bool animate = (in->evolutions & NMO_ENGINE_PARTICLE_EVOLVE_TEXTURE) &&
-                         in->render_mode != NMO_ENGINE_PARTICLE_DRAW_OBJECT;
+    _Static_assert(offsetof(eng_particle_t, angle) == 3 * sizeof(float), "position and angle");
+    _Static_assert(offsetof(eng_particle_t, dangle) == offsetof(eng_particle_t, dir) + 3 * sizeof(float),
+                   "direction and angular velocity");
+    float lo[4] = {low->x, low->y, low->z, 0}, hi[4] = {high->x, high->y, high->z, 0};
     size_t kept = 0;
-    for (size_t i = 0; i < e->particles.count; i++) {
+    for (size_t i = 0; i < count; ++i) {
+        if (particles[i].life <= 0.0f) continue;
+        eng_particle_t *p = &particles[kept];
+        if (kept != i) *p = particles[i];
+        ++kept;
+        float dt = p->life < delta ? p->life : delta;
+        float pos[4], velocity[4];
+        memcpy(pos, p, sizeof(pos));
+        memcpy(velocity, (const unsigned char *)p + offsetof(eng_particle_t, dir), sizeof(velocity));
+        for (int c = 0; c < 4; ++c) {
+            lo[c] = pos[c] < lo[c] ? pos[c] : lo[c];
+            hi[c] = hi[c] < pos[c] ? pos[c] : hi[c];
+            pos[c] += velocity[c] * dt;
+            lo[c] = pos[c] < lo[c] ? pos[c] : lo[c];
+            hi[c] = hi[c] < pos[c] ? pos[c] : hi[c];
+        }
+        memcpy(p, pos, sizeof(pos));
+        for (int c = 0; c < 4; ++c) {
+            float v = p->color[c] + p->dcolor[c] * dt;
+            p->color[c] = v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
+        }
+        p->size += p->dsize * dt;
+        p->life -= dt;
+        p->dt = dt;
+    }
+    *low = (eng_vector_t){lo[0], lo[1], lo[2]};
+    *high = (eng_vector_t){hi[0], hi[1], hi[2]};
+    return kept;
+}
+
+static size_t evolve_general(eng_particle_t *particles, size_t count, const nmo_engine_particle_settings_t *in,
+                             float delta, bool wave, bool animate, eng_vector_t *low, eng_vector_t *high)
+{
+    size_t kept = 0;
+    for (size_t i = 0; i < count; i++) {
         if (particles[i].life <= 0.0f) {
             continue; /* back to the pool */
         }
@@ -37,11 +65,11 @@ void eng_particle_evolve(nmo_engine_t *engine, eng_emitter_t *e, const nmo_engin
            destination never passes the next unread particle. */
         eng_particle_t next = particles[i];
         float dt = next.life < delta ? next.life : delta;
-        include_position(&low, &high, next.pos);
+        include_position(low, high, next.pos);
         for (int c = 0; c < 3; c++) next.pos[c] += next.dir[c] * dt;
         if (!wave) {
             next.angle += next.dangle * dt;
-            include_position(&low, &high, next.pos);
+            include_position(low, high, next.pos);
         }
         if (in->evolutions & NMO_ENGINE_PARTICLE_EVOLVE_COLOR) {
             for (int c = 0; c < 4; c++) {
@@ -80,7 +108,30 @@ void eng_particle_evolve(nmo_engine_t *engine, eng_emitter_t *e, const nmo_engin
             particles[kept] = next;
         ++kept;
     }
-    e->particles.count = kept;
+    return kept;
+}
+
+/* ParticleEmitter::UpdateParticles, the interactors first, the deflectors last: then the emitter's
+   box (SetBoundingBox, in the world) is where its living particles were and went, which an emitter
+   whose particles all died leaves inverted. A wave skips rotation and bounds only its initial positions */
+void eng_particle_evolve(nmo_engine_t *engine, eng_emitter_t *e, const nmo_engine_particle_settings_t *in, float delta,
+                         bool wave)
+{
+    e->impacts.count = 0; /* m_Impacts.Clear() */
+    e->current_impact = 0;
+    if (e->particles.count == 0) {
+        return; /* no particles yet: nothing to do */
+    }
+    if (in->interactors) eng_particle_apply_interactors(engine, e, in->interactors, delta);
+    eng_vector_t low = {100000.0f, 100000.0f, 100000.0f}, high = {-100000.0f, -100000.0f, -100000.0f};
+    eng_particle_t *particles = e->particles.data;
+    const bool animate = (in->evolutions & NMO_ENGINE_PARTICLE_EVOLVE_TEXTURE) &&
+                         in->render_mode != NMO_ENGINE_PARTICLE_DRAW_OBJECT;
+    const unsigned both = NMO_ENGINE_PARTICLE_EVOLVE_COLOR | NMO_ENGINE_PARTICLE_EVOLVE_SIZE;
+    if (!wave && !animate && (in->evolutions & both) == both)
+        e->particles.count = evolve_size_color(particles, e->particles.count, delta, &low, &high);
+    else
+        e->particles.count = evolve_general(particles, e->particles.count, in, delta, wave, animate, &low, &high);
     eng_entity_set_user_box(engine, eng_entity_index(engine, e->entity), &low, &high, false);
     if (in->deflectors) {
         eng_particle_apply_deflectors(engine, e, in, delta);
