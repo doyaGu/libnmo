@@ -884,6 +884,42 @@ TEST(engine_vm, wide_fanout_rearms_above_bit_63_and_delayed_sibling_survives)
     fixture_end(pair + 1);
 }
 
+TEST(engine_vm, fused_switch_preserves_delays_and_pending_outputs)
+{
+    engine_fixture_t pair[2];
+    nmo_object_id_t sw = 0, sink = 0;
+    for (int i = 0; i < 2; ++i) {
+        engine_fixture_t *f = &pair[i];
+        fixture_begin(f);
+        sw = fixture_block(f, NMO_GUID(0xeb506901, 0x984afccc), "Branch");
+        sink = fixture_block(f, GUID_NOP, "Delayed");
+        fixture_input_int(f, BLOCK_PIN(f, sw, 0), 0);
+        fixture_link(f, f->script_in, BLOCK_IN(f, sw, 0), 0);
+        fixture_link(f, BLOCK_OUT(f, sw, 1), BLOCK_IN(f, sink, 0), 2);
+        vm_start(f, i ? NMO_ENGINE_EXEC_DISABLE_VM : 0);
+    }
+    for (unsigned round = 0; round < 2; ++round) {
+        if (round) {
+            for (int i = 0; i < 2; ++i) {
+                engine_fixture_t *f = &pair[i];
+                ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f->engine, f->script_id, true, true));
+                /* No link subscribes to arm zero. It survives graph entry
+                   and must be cleared alongside the selected delayed arm. */
+                ASSERT_EQ(NMO_OK, nmo_engine_set_io_active(f->engine, BLOCK_OUT(f, sw, 0), true));
+            }
+        }
+        vm_pair_step(pair);
+        ASSERT_FALSE(nmo_engine_io_is_active(pair->engine, BLOCK_OUT(pair, sw, 0)));
+        ASSERT_EQ(round, runs(pair, sink));
+        vm_pair_step(pair);
+        ASSERT_EQ(round, runs(pair, sink));
+        vm_pair_step(pair);
+        ASSERT_EQ(round + 1, runs(pair, sink));
+    }
+    fixture_end(pair);
+    fixture_end(pair + 1);
+}
+
 static int vm_read_shared(nmo_engine_block_t *b)
 {
     int32_t words[2];
@@ -1117,6 +1153,7 @@ TEST(engine_vm, derived_float_subtraction_publishes_before_test)
 TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_vm, derived_float_subtraction_publishes_before_test);
     REGISTER_TEST(engine_vm, calculator_guards_live_text_and_reads_live_operands);
+    REGISTER_TEST(engine_vm, fused_switch_preserves_delays_and_pending_outputs);
     REGISTER_TEST(engine_vm, shared_pin_reads_live_writes_through_direct_alias);
     REGISTER_TEST(engine_vm, object_cell_filters_live_classes_before_both_test_operands);
     REGISTER_TEST(engine_vm, direct_cell_comparison_preserves_queue_and_pulses);

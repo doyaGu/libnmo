@@ -480,6 +480,14 @@ static inline float test_operand(nmo_engine_t *e, uint16_t slot, unsigned flags)
     return flags & 16u ? (float)word.i32 : word.f32;
 }
 
+static inline unsigned test_branch(int32_t op, float a, float b)
+{
+    if (op <= 0) return 2;
+    bool match = op == 1 ? a == b : op == 2 ? a != b : op == 3 ? a < b :
+                 op == 4 ? a <= b : op == 5 ? a > b : op == 6 && a >= b;
+    return match ? 0u : 1u;
+}
+
 static int run(vm_frame_t *f, uint32_t base)
 {
     nmo_engine_t *e = f->e;
@@ -490,6 +498,7 @@ static int run(vm_frame_t *f, uint32_t base)
     const uint64_t reset = node_at(e, graph)->reset_generation, reentries = host->reentries;
     int32_t iterations = 0;
     uint32_t pc, slot = 0, child = 0;
+    unsigned arm;
     int result = NMO_ENGINE_BR_OK;
     bool flushed = false;
     nmo_engine_block_t block = {.engine = e};
@@ -733,11 +742,9 @@ begin_child:
             a = D & 2u ? (float)(R[1].u32 != 0) : R[1].f32;
             b = D & 4u ? (float)(R[2].u32 != 0) : R[2].f32;
         }
-        if (op > 0) {
-            bool match = op == 1 ? a == b : op == 2 ? a != b : op == 3 ? a < b :
-                         op == 4 ? a <= b : op == 5 ? a > b : op == 6 && a >= b;
-            set_pulse(e, node_at(e, child)->first_output, match ? 0 : 1, true);
-        }
+        arm = test_branch(op, a, b);
+        if (OP == VM_BB_TEST_WORDS) goto conditional;
+        if (arm < 2) set_pulse(e, node_at(e, child)->first_output, arm, true);
         NEXT();
     }
     CASE(BB_NOP) {
@@ -754,8 +761,21 @@ begin_child:
     }
     CASE(BB_SWITCH_WORD)
         set_pulse(e, node_at(e, child)->first_input, 0, false);
-        set_pulse(e, node_at(e, child)->first_output, eng_param_load_u32_fast(e, PARAM) ? 0 : 1, true);
-        NEXT();
+        arm = eng_param_load_u32_fast(e, PARAM) ? 0 : 1;
+conditional:
+        /* Only direct loads reach this label. No callback can observe a
+           transient pulse or invalidate the plan. Pending pulses need both
+           outputs processed in canonical order, even with a disabled Test. */
+        ins = p->code[pc];
+        if (D && !e->options.fail_on && !e->failed &&
+            !((eng_bitmap_word(&e->hot.io_active_bits, IMM) >> (IMM & 63)) & (uint16_t)(ins >> 16))) {
+            eng_set_node_active(e, child, false);
+            if (arm < 2 && p->children[slot].branch[arm] != UINT16_MAX)
+                fire(f, p->children[slot].branch[arm]);
+            goto dispatch_next;
+        }
+        if (arm < 2) set_pulse(e, node_at(e, child)->first_output, arm, true);
+        goto route_child;
     CASE(BB_BINARY_SWITCH)
         if (D) set_pulse(e, node_at(e, child)->first_output, R[0].u32 ? 0 : 1, true);
         else set_pulse(e, node_at(e, child)->first_input, 0, false);

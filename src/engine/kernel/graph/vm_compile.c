@@ -506,6 +506,39 @@ static void bind_consumers(eng_vm_ir_t *ir)
     }
 }
 
+/* A pure branch and its routing instruction form a basic block. Keep
+   ordinary fan-out for duplicated, wide or unrepresentable edges. The
+   selected link still goes through the scheduler, including its delay. */
+static void fuse_branches(eng_vm_ir_t *ir)
+{
+    nmo_engine_t *e = ir->engine;
+    nmo_vm_proto_t *p = ir->proto;
+    eng_ir_inst_t *code = ir->instructions.data;
+    for (uint32_t j = 0; j < p->child_count; ++j) {
+        eng_vm_child_t *c = &p->children[j];
+        eng_ir_inst_t *body = &code[c->pc];
+        if (body->op != VM_BB_SWITCH_WORD && body->op != VM_BB_TEST_WORDS) continue;
+        eng_ir_inst_t *route = body + 1;
+        if (route->op != VM_FIRE_OUT_MULTI || !(route->a & 1u)) continue;
+        const eng_node_t *n = &NMO_ARRAY_DATA(eng_node_t, &e->nodes)[c->node.idx];
+        if (n->output_count != 2) continue;
+        unsigned k;
+        for (k = 0; k < 2; ++k) {
+            uint32_t id = (uint32_t)*eng_index(e, n->first_output + k);
+            const eng_io_t *io = &NMO_ARRAY_DATA(eng_io_t, &e->ios)[id];
+            if (io->link_count > 1) break;
+            c->branch[k] = UINT16_MAX;
+            if (!io->link_count) continue;
+            uint32_t index = (uint32_t)*eng_index(e, io->first_link);
+            if (index >= e->links.count || index >= UINT16_MAX) break;
+            const eng_link_t *link = &NMO_ARRAY_DATA(eng_link_t, &e->links)[index];
+            if (link->source != (int32_t)id || (size_t)link->target >= e->ios.count) break;
+            c->branch[k] = (uint16_t)index;
+        }
+        if (k == 2) route->d = 1;
+    }
+}
+
 static bool vm_ir_build(eng_vm_ir_t *ir, uint32_t graph)
 {
     nmo_engine_t *e = ir->engine;
@@ -781,6 +814,7 @@ eng_vm_plan_t *eng_vm_compile(nmo_engine_t *e, uint32_t graph)
     if (!p->children || (p->link_count && !p->edges) || !vm_ir_build(&ir, graph)) goto fail;
     specialize_children(&ir);
     bind_consumers(&ir);
+    fuse_branches(&ir);
     p->code = nmo_alloc_zeroed_array(a, ir.instructions.count, sizeof(uint64_t), _Alignof(uint64_t));
     if (!p->code) goto fail;
     if (p->child_count > 64) {
