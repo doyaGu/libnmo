@@ -507,19 +507,22 @@ begin_child:
         block.node = (int32_t)child;
         flushed = false;
         result = NMO_ENGINE_BR_OK;
-        if (p->children[slot].inlined) {
-            /* Keep the queue local until an instruction can invoke a callback. */
-            ++host->inline_calls;
-            eng_set_node_exec_last(e, child, true);
-            if (eng_count_executions(e)) {
-                uint64_t *count = eng_paged_mut(e, &e->hot.node_executions_hot, child);
-                if (count) ++*count;
-                ++e->profile.frame.behaviors_executed;
-                ++e->profile.frame.building_blocks_executed;
-            }
-            if ((node_at(e, child)->flags & (CKBEHAVIOR_SCRIPT | CKBEHAVIOR_BUILDINGBLOCK)) ==
-                CKBEHAVIOR_BUILDINGBLOCK) ++e->block_executions;
+        if (!p->children[slot].inlined) {
+            /* vm_ir_build emits each non-inlined child as CALL followed by one routing instruction. */
+            ins = p->code[pc++];
+            goto call_child;
         }
+        /* Keep the queue local until an instruction can invoke a callback. */
+        ++host->inline_calls;
+        eng_set_node_exec_last(e, child, true);
+        if (eng_count_executions(e)) {
+            uint64_t *count = eng_paged_mut(e, &e->hot.node_executions_hot, child);
+            if (count) ++*count;
+            ++e->profile.frame.behaviors_executed;
+            ++e->profile.frame.building_blocks_executed;
+        }
+        if ((node_at(e, child)->flags & (CKBEHAVIOR_SCRIPT | CKBEHAVIOR_BUILDINGBLOCK)) ==
+            CKBEHAVIOR_BUILDINGBLOCK) ++e->block_executions;
         NEXT();
     CASE(LD_IMM32)
         R[D].u32 = IMM;
@@ -667,17 +670,20 @@ begin_child:
         NEXT();
     CASE(CALL_SUBGRAPH)
     CASE(CALL_BB_HOST)
+call_child:
         if (OP == VM_CALL_SUBGRAPH || (D & ENG_VM_CAPS) != ENG_VM_CAPS) {
             flush(f);
             flushed = true;
         }
         (void)eng_execute(e, (int32_t)IMM);
         if (ENG_UNLIKELY(e->failed || e->shutdown_requested)) goto failed;
-        NEXT();
+        ins = p->code[pc];
+        goto route_child;
     CASE(TAIL_JMP_CHILD)
     CASE(FIRE_OUT_MULTI)
     CASE(DELAY_LINK)
-    CASE(FIRE_OUT_ONE) {
+    CASE(FIRE_OUT_ONE)
+route_child: {
         const eng_vm_child_t *c = &p->children[slot];
         if (c->inlined) {
             if (!(result & NMO_ENGINE_BR_ACTIVATENEXTFRAME)) eng_set_node_active(e, child, false);
