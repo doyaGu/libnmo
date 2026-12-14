@@ -616,8 +616,8 @@ nmo_status_t eng_manager_execute(nmo_engine_t *engine)
                 if (engine->failed) {
                     return NMO_ERR_VALIDATION_FAILED;
                 }
+                cur = eng_listed_object(engine, k, owner);
             }
-            cur = eng_listed_object(engine, k, owner);
         }
         if (!executed && eng_object_class(engine, owner) != NMO_CID_CHARACTER) {
             eng_object_next_frame(engine, owner, -1);
