@@ -123,6 +123,7 @@ TEST(engine_vm, entry_self_loop_clears_before_it_fires)
 TEST(engine_vm, external_pulse_and_preactivated_child)
 {
     engine_fixture_t pair[2];
+    uint64_t compiled = 0;
     nmo_object_id_t a = 0, b = 0, c = 0;
     for (int i = 0; i < 2; ++i) {
         engine_fixture_t *f = &pair[i];
@@ -130,15 +131,53 @@ TEST(engine_vm, external_pulse_and_preactivated_child)
         a = fixture_block(f, GUID_NOP, "External");
         b = fixture_block(f, GUID_NOP, "Sink");
         c = fixture_block(f, GUID_NOP, "Ready");
+        nmo_object_id_t unused = fixture_block(f, GUID_COUNTER, "Unrelated");
         fixture_link(f, BLOCK_OUT(f, a, 0), BLOCK_IN(f, b, 0), 0);
         vm_start(f, i ? NMO_ENGINE_EXEC_DISABLE_VM : 0);
+        if (!i) {
+            ASSERT_NOT_NULL(eng_vm_compile(f->engine, eng_map_get(&f->engine->node_map, f->script_id)));
+            compiled = f->engine->vm_host->compiled;
+        }
+        /* Pulses between an unrelated resize and the next dispatch must survive. */
+        uint8_t large[17] = {0};
+        uint64_t epoch = f->engine->vm_host->vm_epoch;
+        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f->engine, BLOCK_POUT(f, unused, 0), large, sizeof(large)));
+        ASSERT_TRUE(f->engine->vm_host->vm_epoch > epoch);
         ASSERT_EQ(NMO_OK, nmo_engine_set_io_active(f->engine, BLOCK_OUT(f, a, 0), true));
         eng_set_node_active(f->engine, eng_map_get(&f->engine->node_map, c), true);
     }
     vm_pair_step(pair);
+    ASSERT_EQ(compiled, pair->engine->vm_host->compiled);
     ASSERT_EQ(0u, runs(pair, a));
     ASSERT_EQ(1u, runs(pair, b));
     ASSERT_EQ(1u, runs(pair, c));
+    fixture_end(pair);
+    fixture_end(pair + 1);
+}
+
+TEST(engine_vm, resize_invalidates_expanded_destination)
+{
+    engine_fixture_t pair[2];
+    uint64_t compiled = 0;
+    for (int i = 0; i < 2; ++i) {
+        engine_fixture_t *f = &pair[i];
+        fixture_begin(f);
+        nmo_guid_t delta = NMO_GUID(0x47dc3232, 0x64bf203a);
+        nmo_object_id_t src = fixture_block(f, delta, "Delta");
+        nmo_object_id_t dst = fixture_block(f, delta, "Destination");
+        nmo_object_id_t target = BLOCK_POUT(f, dst, 0);
+        fixture_link(f, f->script_in, BLOCK_IN(f, src, 0), 0);
+        ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f->tx, BLOCK_POUT(f, src, 0), target));
+        vm_start(f, i ? NMO_ENGINE_EXEC_DISABLE_VM : 0);
+        if (!i) {
+            ASSERT_NOT_NULL(eng_vm_compile(f->engine, eng_map_get(&f->engine->node_map, f->script_id)));
+            compiled = f->engine->vm_host->compiled;
+        }
+        uint8_t large[17] = {0};
+        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f->engine, target, large, sizeof(large)));
+    }
+    vm_pair_step(pair);
+    ASSERT_TRUE(pair->engine->vm_host->compiled > compiled);
     fixture_end(pair);
     fixture_end(pair + 1);
 }
@@ -389,6 +428,9 @@ TEST(engine_vm, restore_invalidates_host_cache_and_replays_same_frame)
     uint8_t *snapshot = malloc(first.size);
     ASSERT_NOT_NULL(snapshot);
     memcpy(snapshot, first.bytes, first.size);
+    int32_t child = eng_map_get(&f.engine->node_map, a);
+    eng_set_node_wait_msg(f.engine, child, true);
+    eng_set_node_active(f.engine, child, true);
     uint64_t before = f.engine->vm_host->vm_epoch;
     ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, cp));
     ASSERT_TRUE(before < f.engine->vm_host->vm_epoch);
@@ -396,6 +438,18 @@ TEST(engine_vm, restore_invalidates_host_cache_and_replays_same_frame)
     ASSERT_EQ(0u, second.size);
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
     ASSERT_TRUE(nmo_engine_vm_frame(f.engine, &second));
+    ASSERT_EQ(first.compiled, second.compiled);
+    ASSERT_TRUE(f.engine->vm_host->rebound > 0);
+    ASSERT_EQ(first.size, second.size);
+    ASSERT_EQ(0, memcmp(snapshot, second.bytes, second.size));
+    /* A function edit forbids reusing the program across the same restore. */
+    uint64_t rebound = f.engine->vm_host->rebound;
+    nmo_engine_block_t block = {.engine = f.engine, .node = child};
+    nmo_engine_block_set_function(&block, vm_record);
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, cp));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_TRUE(nmo_engine_vm_frame(f.engine, &second));
+    ASSERT_EQ(rebound, f.engine->vm_host->rebound);
     ASSERT_TRUE(second.compiled > first.compiled);
     ASSERT_EQ(first.size, second.size);
     ASSERT_EQ(0, memcmp(snapshot, second.bytes, second.size));
@@ -582,6 +636,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_vm, equal_priority_fanout_is_lifo);
     REGISTER_TEST(engine_vm, entry_self_loop_clears_before_it_fires);
     REGISTER_TEST(engine_vm, external_pulse_and_preactivated_child);
+    REGISTER_TEST(engine_vm, resize_invalidates_expanded_destination);
     REGISTER_TEST(engine_vm, message_wait_keeps_script_until_stop);
     REGISTER_TEST(engine_vm, tail_jump_requires_single_output_and_inline_target);
     REGISTER_TEST(engine_vm, copy_retains_versioned_functions_and_switch_off_wins);

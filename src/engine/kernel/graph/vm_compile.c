@@ -361,7 +361,7 @@ static void bind_plan(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *plan)
         eng_vm_watch_t *watch = &h->io_watch[src];
         if (watch->bound && watch->graph != graph) {
             eng_vm_plan_t *other = h->vm_cache[watch->graph].plan;
-            if (other && eng_vm_valid(e, &other->proto)) {
+            if (other && other->proto.key.vm_epoch >= h->binding_epoch) {
                 plan->scan_links = true;
                 return;
             }
@@ -392,7 +392,6 @@ static void unbind_plan(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *plan)
         if (src < h->io_count && h->io_watch[src].graph == graph)
             h->io_watch[src] = (eng_vm_watch_t){0};
     }
-    free_plan(e, plan);
 }
 
 static bool grow(nmo_engine_t *e, void **ptr, size_t *capacity, size_t count, size_t size)
@@ -401,6 +400,32 @@ static bool grow(nmo_engine_t *e, void **ptr, size_t *capacity, size_t count, si
     size_t old = *capacity;
     if (!nmo_reserve_items(e->host_allocator, ptr, old, capacity, count, size)) return false;
     memset((uint8_t *)*ptr + old * size, 0, (*capacity - old) * size);
+    return true;
+}
+
+/* A size-only epoch can reuse code if every direct load and store still
+   addresses the expected inline slot. This includes expanded publications. */
+static bool refresh_sizes(nmo_engine_t *e, nmo_vm_proto_t *p)
+{
+    eng_vm_proto_key_t key = current_key(e);
+    if (p->key.vm_epoch < e->vm_host->topology_epoch ||
+        p->key.type_registry_version != key.type_registry_version ||
+        p->key.op_registry_version != key.op_registry_version) return false;
+    for (uint32_t pc = 0; pc < p->exit_pc; ++pc) {
+        uint64_t ins = p->code[pc];
+        uint8_t size;
+        switch ((uint8_t)ins) {
+        case VM_LD_U32: case VM_LD_F32: case VM_LD_BOOL_BYTE:
+        case VM_ST_U32: case VM_ST_F32: size = 4; break;
+        case VM_LD_V3: case VM_ST_V3: size = 12; break;
+        case VM_LD_V4: case VM_ST_V4: size = 16; break;
+        case VM_ST_PARAM_SLOW: size = (uint8_t)(ins >> 16); break;
+        default: continue;
+        }
+        eng_param_h h = {(uint32_t)(ins >> 32)};
+        if (eng_param_size_tag(e, h) != size) return false;
+    }
+    p->key = key;
     return true;
 }
 
@@ -418,8 +443,26 @@ eng_vm_plan_t *eng_vm_compile(nmo_engine_t *e, uint32_t graph)
             ++h->reentries;
             return NULL;
         }
-        if (eng_vm_valid(e, &slot->plan->proto)) return slot->plan;
-        unbind_plan(e, graph, slot->plan);
+        eng_vm_plan_t *cached = slot->plan;
+        if (eng_vm_valid(e, &cached->proto)) return cached;
+        bool rebind = cached->proto.key.vm_epoch < h->binding_epoch;
+        if (refresh_sizes(e, &cached->proto)) {
+            if (rebind) {
+                unbind_plan(e, graph, cached);
+                cached->active = cached->waiting = cached->pulses = 0;
+                cached->active_count = cached->waiting_count = cached->pulse_count = 0;
+                cached->scan_links = false;
+                if (cached->extra_active)
+                    memset(cached->extra_active, 0, (g->child_count - 1u) / 64u * sizeof(uint64_t));
+                if (cached->extra_pulses)
+                    memset(cached->extra_pulses, 0, (g->link_count - 1u) / 64u * sizeof(uint64_t));
+                bind_plan(e, graph, cached);
+                ++h->rebound;
+            }
+            return cached;
+        }
+        unbind_plan(e, graph, cached);
+        free_plan(e, cached);
         slot->plan = NULL;
     }
     nmo_allocator_t *a = e->host_allocator;

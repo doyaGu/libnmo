@@ -90,11 +90,14 @@ typedef struct eng_vm_watch {
 
 typedef struct eng_vm_host {
     uint64_t vm_epoch, reentries, region_generation;
+    /* Epoch of the last change that invalidated graph bindings, including restore. */
+    uint64_t binding_epoch, topology_epoch;
     eng_vm_slot_t *vm_cache;
     eng_vm_watch_t *io_watch;
     size_t slot_count, io_count;
     eng_vm_reg_stack_t vm_regs;
     uint64_t graphs, compiled, osr_exits, inline_calls, tails;
+    uint64_t rebound; /* Dispatch indexes rebuilt without compiling bytecode. */
     void *verification;
     size_t verification_size, verification_capacity;
 } eng_vm_host_t;

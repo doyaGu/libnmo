@@ -36,6 +36,7 @@ struct nmo_engine_checkpoint {
     nmo_allocator_t allocator;
     nmo_engine_checkpoint_t *root;
     uint32_t flags, type_version, operation_version;
+    uint64_t topology_epoch; /* identity only, never imported into the host */
     eng_checkpoint_provider_image_t inline_provider;
     eng_checkpoint_provider_image_t *heap_providers;
     size_t provider_count;
@@ -285,6 +286,8 @@ static nmo_status_t capture(nmo_engine_t *engine, uint32_t flags, nmo_engine_che
     if (root)
         ++root->refs;
     image->flags = flags;
+    if (engine->vm_host->region_generation == nmo_memory_region_restore_generation(engine->runtime_region))
+        image->topology_epoch = engine->vm_host->topology_epoch;
     image->type_version = engine->types->registry_version;
     image->operation_version = engine->operations_registry->registry_version;
     if (bindings.count > 1) {
@@ -511,8 +514,14 @@ nmo_status_t nmo_engine_checkpoint_restore_timed(nmo_engine_t *engine,
     for (size_t i = 0; i < image->provider_count; ++i)
         providers[i].ops->commit(bindings.entries[i].provider, tokens[i]);
     measured = measured && nmo_platform_monotonic_ns(&imported);
+    eng_vm_host_t *host = engine->vm_host;
+    bool same_topology = image->topology_epoch != 0 && image->topology_epoch == host->topology_epoch &&
+                         host->region_generation == nmo_memory_region_restore_generation(region);
     nmo_memory_region_commit(region, image->engine, source ? source->engine : NULL);
-    eng_bump_vm_epoch(engine);
+    /* Always invalidate the live dispatch indexes. A direct region restore or
+       any structural edit also invalidates the immutable program. */
+    if (same_topology) host->binding_epoch = ++host->vm_epoch;
+    else eng_bump_vm_epoch(engine);
     engine->vm_host->verification_size = 0;
     engine->vm_host->region_generation = nmo_memory_region_restore_generation(region);
     release_shares(previous, image->share_count);

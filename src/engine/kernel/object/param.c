@@ -319,7 +319,7 @@ void eng_param_release_data(nmo_engine_t *engine, eng_param_t *param)
     if (param->slot_plus_one) {
         eng_param_h h = {param->slot_plus_one - 1u};
         uint8_t tag = param->array_value || param->deletion_shortcuts ? ENG_PARAM_TAG_OVERFLOW : 0;
-        if (eng_param_size_tag(engine, h) != tag) eng_bump_vm_epoch(engine);
+        if (eng_param_size_tag(engine, h) != tag) eng_bump_param_epoch(engine);
         eng_param_set_tag(engine, h, tag);
     }
 }
@@ -351,7 +351,7 @@ bool eng_param_resize(nmo_engine_t *engine, eng_param_t *param, size_t size)
     if (param->slot_plus_one) {
         uint8_t tag = hot ? (uint8_t)size : ENG_PARAM_TAG_OVERFLOW;
         /* Exact inline lengths participate in static DataChanged plans as well. */
-        if (eng_param_size_tag(engine, h) != tag) eng_bump_vm_epoch(engine);
+        if (eng_param_size_tag(engine, h) != tag) eng_bump_param_epoch(engine);
         eng_param_set_tag(engine, h, tag);
     }
     return true;

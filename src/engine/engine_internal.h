@@ -208,7 +208,7 @@ static inline void eng_vm_note_child(nmo_engine_t *engine, uint32_t i, bool on, 
     eng_vm_slot_t *slot = &host->vm_cache[i];
     if (!slot->bound) return;
     eng_vm_plan_t *plan = host->vm_cache[slot->parent].plan;
-    if (!plan || plan->proto.key.vm_epoch != host->vm_epoch) return;
+    if (!plan || plan->proto.key.vm_epoch < host->binding_epoch) return;
     if (ENG_UNLIKELY(slot->ordinal >= 64)) {
         eng_vm_note_extra(plan, slot->ordinal, on, waiting);
         return;
@@ -273,7 +273,7 @@ static inline void eng_set_io_active(nmo_engine_t *engine, uint32_t i, bool on)
     const eng_vm_watch_t *watch = &host->io_watch[i];
     if (!watch->bound) return;
     eng_vm_plan_t *plan = host->vm_cache[watch->graph].plan;
-    if (!plan || plan->proto.key.vm_epoch != host->vm_epoch) return;
+    if (!plan || plan->proto.key.vm_epoch < host->binding_epoch) return;
     if (ENG_UNLIKELY(plan->extra_pulses)) eng_vm_note_links(plan, (uint32_t)watch->links, on);
     else plan->pulses = on ? plan->pulses | watch->links : plan->pulses & ~watch->links;
 }
@@ -313,7 +313,17 @@ static inline bool eng_count_executions(const nmo_engine_t *engine)
 
 static inline void eng_bump_vm_epoch(nmo_engine_t *engine)
 {
-    if (engine && engine->vm_host) ++engine->vm_host->vm_epoch;
+    if (engine && engine->vm_host) {
+        eng_vm_host_t *host = engine->vm_host;
+        host->topology_epoch = host->binding_epoch = ++host->vm_epoch;
+    }
+}
+
+/* A length change still forces an OSR exit, but child and pulse subscriptions
+   remain live while the program awaits validation of its parameter accesses. */
+static inline void eng_bump_param_epoch(nmo_engine_t *engine)
+{
+    if (engine->vm_host) ++engine->vm_host->vm_epoch;
 }
 
 static inline bool eng_storage_reserve(nmo_allocator_t *storage, void **data, size_t *capacity,
