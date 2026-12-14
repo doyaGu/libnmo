@@ -291,7 +291,7 @@ nmo_status_t eng_register_wait(nmo_engine_t *engine, int32_t type, int32_t node,
     eng_node_t *n = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[node];
     eng_io_t *io = eng_node_io(engine, n, true, output_pos);
     int32_t output = io != NULL ? (int32_t)(io - NMO_ARRAY_DATA(eng_io_t, &engine->ios)) : -1;
-    n->flags |= CKBEHAVIOR_WAITSFORMESSAGE;
+    eng_set_node_wait_msg(engine, node, true);
     for (size_t i = 0; i < engine->messages.waits.count; i++) {
         const eng_wait_t *w = &NMO_ARRAY_DATA(eng_wait_t, &engine->messages.waits)[i];
         if (!w->ticket && w->type == type && w->node == node && w->output == output) {
@@ -343,7 +343,7 @@ void eng_unregister_wait(nmo_engine_t *engine, int32_t type, int32_t node, int o
             return;
         }
     }
-    n->flags &= ~(uint32_t)CKBEHAVIOR_WAITSFORMESSAGE;
+    eng_set_node_wait_msg(engine, node, false);
 }
 
 static void clear_ticketed_waits(nmo_engine_t *engine, int32_t node, uint64_t ticket)
@@ -360,7 +360,7 @@ static void clear_ticketed_waits(nmo_engine_t *engine, int32_t node, uint64_t ti
         }
     }
     if (removed && !has_other)
-        NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[node].flags &= ~(uint32_t)CKBEHAVIOR_WAITSFORMESSAGE;
+        eng_set_node_wait_msg(engine, node, false);
 }
 
 void eng_clear_ticketed_waits(nmo_engine_t *engine, int32_t node)
@@ -391,7 +391,7 @@ nmo_status_t nmo_engine_block_arm_message(nmo_engine_block_t *block, int32_t typ
         return NMO_ERR_NOMEM;
     *slot = (eng_wait_t){.type = type, .node = block->node, .output = -1, .object = object,
                          .ticket = ticket};
-    NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[block->node].flags |= CKBEHAVIOR_WAITSFORMESSAGE;
+    eng_set_node_wait_msg(engine, block->node, true);
     return NMO_OK;
 }
 
@@ -418,7 +418,7 @@ uint64_t nmo_engine_block_take_message(nmo_engine_block_t *block)
     for (size_t i = 0; i < engine->messages.waits.count; ++i)
         if (NMO_ARRAY_DATA(eng_wait_t, &engine->messages.waits)[i].node == block->node)
             return ticket;
-    NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[block->node].flags &= ~(uint32_t)CKBEHAVIOR_WAITSFORMESSAGE;
+    eng_set_node_wait_msg(engine, block->node, false);
     return ticket;
 }
 
@@ -653,21 +653,20 @@ void eng_dispatch_messages(nmo_engine_t *engine)
                 continue;
             }
             eng_add_received(engine, wait.object, payload);
-            eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[wait.node];
             if (wait.ticket) {
                 eng_wait_t *ready = &NMO_ARRAY_DATA(eng_wait_t, &engine->messages.waits)[i++];
                 ready->ready = true;
                 ready->frame = engine->frame;
                 ready->position = position;
-                node->flags |= CKBEHAVIOR_ACTIVE;
+                eng_set_node_active(engine, wait.node, true);
                 eng_emit(engine, NMO_ENGINE_EVENT_MESSAGE_RECEIVED, wait.node, wait.object,
                          message.type);
                 continue;
             }
-            if (wait.output >= 0 && (node->flags & CKBEHAVIOR_WAITSFORMESSAGE) != 0) {
-                NMO_ARRAY_DATA(eng_io_t, &engine->ios)[wait.output].active = true;
+            if (wait.output >= 0 && eng_node_wait_msg(engine, wait.node)) {
+                eng_set_io_active(engine, wait.output, true);
             }
-            node->flags &= ~(uint32_t)CKBEHAVIOR_WAITSFORMESSAGE;
+            eng_set_node_wait_msg(engine, wait.node, false);
             eng_remove_wait(engine, i);
             eng_emit(engine, NMO_ENGINE_EVENT_MESSAGE_RECEIVED, wait.node, wait.object,
                      message.type);

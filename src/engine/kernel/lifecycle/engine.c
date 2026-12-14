@@ -120,7 +120,6 @@ static nmo_status_t create_engine(nmo_document_t *document, nmo_context_t *ctx,
         engine->runtime_region ? nmo_memory_region_get_allocator(engine->runtime_region) :
 #endif
         engine->host_allocator;
-    engine->first_executed_last_frame = -1;
     engine->node_map.allocator = engine->world_allocator;
     engine->io_map.allocator = engine->world_allocator;
     engine->link_map.allocator = engine->world_allocator;
@@ -299,6 +298,7 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     nmo_hash_table_destroy(engine->block_map);
     engine->block_map = NULL;
     nmo_array_dispose(&engine->blocks);
+    eng_hot_destroy(engine, &engine->hot);
     eng_paged_destroy(engine, &engine->param_slots);
     eng_paged_destroy(engine, &engine->param_tags);
     nmo_array_dispose(&engine->listed);
@@ -413,7 +413,7 @@ nmo_object_id_t nmo_engine_behavior_owner(const nmo_engine_t *engine, nmo_object
 uint32_t nmo_engine_behavior_flags(const nmo_engine_t *engine, nmo_object_id_t behavior_id)
 {
     const eng_node_t *node = eng_find_node(engine, behavior_id);
-    return node != NULL && !eng_destroyed(engine, behavior_id) ? node->flags : 0u;
+    return node != NULL && !eng_destroyed(engine, behavior_id) ? eng_node_flags(engine, node) : 0u;
 }
 
 /* Append text to buffer at *length, snprintf-style: *length counts what is needed */
@@ -503,13 +503,15 @@ uint64_t nmo_engine_behavior_execution_count(const nmo_engine_t *engine,
                                              nmo_object_id_t behavior_id)
 {
     const eng_node_t *node = eng_find_node(engine, behavior_id);
-    return node != NULL ? node->executions : 0u;
+    if (!node) return 0;
+    uint32_t i = (uint32_t)(node - NMO_ARRAY_DATA(eng_node_t, &engine->nodes));
+    return *(const uint64_t *)eng_paged_ro(&engine->hot.node_executions_hot, i);
 }
 
 bool nmo_engine_io_is_active(const nmo_engine_t *engine, nmo_object_id_t io_id)
 {
     int32_t index = engine != NULL ? eng_map_get(&engine->io_map, io_id) : -1;
-    return index >= 0 && NMO_ARRAY_DATA(eng_io_t, &engine->ios)[index].active;
+    return index >= 0 && eng_io_active(engine, index);
 }
 
 nmo_status_t nmo_engine_set_io_active(nmo_engine_t *engine, nmo_object_id_t io_id, bool active)
@@ -517,7 +519,7 @@ nmo_status_t nmo_engine_set_io_active(nmo_engine_t *engine, nmo_object_id_t io_i
     if (engine == NULL) return NMO_ERR_INVALID_ARGUMENT;
     int32_t index = eng_map_get(&engine->io_map, io_id);
     if (index < 0 || eng_destroyed(engine, io_id)) return NMO_ERR_NOT_FOUND;
-    NMO_ARRAY_DATA(eng_io_t, &engine->ios)[index].active = active;
+    eng_set_io_active(engine, index, active);
     return NMO_OK;
 }
 
@@ -685,7 +687,7 @@ bool nmo_engine_diagnostic_summary(const nmo_engine_t *engine,
     for (size_t i = 0; i < engine->nodes.count; ++i) {
         const eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[i];
         if (eng_destroyed(engine, node->id)) continue;
-        if ((node->flags & CKBEHAVIOR_ACTIVE) != 0) {
+        if (eng_node_active(engine, (uint32_t)i)) {
             active_behaviors++;
             if ((node->flags & CKBEHAVIOR_SCRIPT) != 0) {
                 active_scripts++;
@@ -698,7 +700,7 @@ bool nmo_engine_diagnostic_summary(const nmo_engine_t *engine,
             delayed_count++;
             delayed_hash = nmo_hash_fnv1a64_u64(delayed_hash, node->id);
             delayed_hash = nmo_hash_fnv1a64_u64(delayed_hash, link->id);
-            delayed_hash = nmo_hash_fnv1a64_u64(delayed_hash, (uint32_t)link->delay);
+            delayed_hash = nmo_hash_fnv1a64_u64(delayed_hash, (uint32_t)eng_link_delay(engine, li));
             delayed_hash = nmo_hash_fnv1a64_u64(delayed_hash, (uint32_t)link->initial_delay);
         }
     }

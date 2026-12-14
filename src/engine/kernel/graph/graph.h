@@ -64,7 +64,6 @@ typedef struct eng_io {
     nmo_object_id_t id;
     int32_t node;
     bool is_output;
-    bool active;
     uint32_t first_link; /* the links leaving it, in engine->indexes */
     uint32_t link_count;
     int32_t first_out_link; /* intrusive list head in engine->links (-1 = none) */
@@ -77,7 +76,6 @@ typedef struct eng_link {
     int32_t graph;
     int32_t source; /* io */
     int32_t target; /* io */
-    int32_t delay;
     int32_t initial_delay;
     bool in_delayed_list;
     int32_t delayed_graph; /* graph whose delayed list holds this link (-1 = none) */
@@ -148,7 +146,6 @@ typedef struct eng_node {
     nmo_object_id_t script_host;           /* BEObject holding this script (0 = none, UINT32_MAX = multi) */
     uint32_t model_module;                 /* index in engine->modules (UINT32_MAX = unset) */
     uint32_t model_node_index;             /* index in module->model nodes array */
-    int32_t next_executed_last_frame;      /* intrusive list in engine->first_executed_last_frame (-1 = none) */
     uint32_t first_pin, pin_count;         /* params */
     uint32_t first_pout, pout_count;       /* params */
     uint32_t first_local, local_count;     /* params */
@@ -159,9 +156,8 @@ typedef struct eng_node {
     /* Graph run state; the storage is in engine->indexes. */
     uint32_t first_delayed, delayed_count, delayed_capacity; /* BehaviorGraphData::m_Links */
     uint32_t first_stack, stack_count;     /* sub-behaviors to execute this frame */
-    bool in_stack;                         /* CKBEHAVIOR_RESERVED0 */
 
-    uint64_t executions, reset_generation;
+    uint64_t reset_generation;
     void *state;            /* nmo_engine_block_state() */
     size_t state_size;
 } eng_node_t;

@@ -748,17 +748,17 @@ TEST(engine_export_graph, runtime_flags_vs_clean_save_and_delayed_links)
         }
     }
     ASSERT_TRUE(delayed_link_idx >= 0);
-    ASSERT_EQ(3, NMO_ARRAY_DATA(eng_link_t, &f.engine->links)[delayed_link_idx].delay);
+    ASSERT_EQ(3, eng_link_delay(f.engine, delayed_link_idx));
 
     /* Simulate live runtime state on FlagBB and its input IO. */
     int32_t flag_idx = eng_map_get(&f.engine->node_map, flag_bb);
     ASSERT_TRUE(flag_idx >= 0);
-    NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[flag_idx].flags |=
-        (uint32_t)(CKBEHAVIOR_ACTIVE | CKBEHAVIOR_WAITSFORMESSAGE);
+    eng_set_node_active(f.engine, flag_idx, true);
+    eng_set_node_wait_msg(f.engine, flag_idx, true);
     int32_t flag_in_idx = *eng_index(
         f.engine, NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[flag_idx].first_input);
     ASSERT_TRUE(flag_in_idx >= 0);
-    NMO_ARRAY_DATA(eng_io_t, &f.engine->ios)[flag_in_idx].active = true;
+    eng_set_io_active(f.engine, flag_in_idx, true);
 
     /* 1. Clean save: runtime flags, active IO, and mid-countdown delay are stripped/reset. */
     nmo_document_t *clean_mem = NULL;
@@ -853,7 +853,7 @@ TEST(engine_export_graph, runtime_flags_vs_clean_save_and_delayed_links)
     for (size_t i = 0u; i < re_rt->links.count; ++i) {
         const eng_link_t *l = &NMO_ARRAY_DATA(eng_link_t, &re_rt->links)[i];
         if (l->initial_delay == 5) {
-            re_rt_delay = l->delay;
+            re_rt_delay = eng_link_delay(re_rt, (uint32_t)i);
             break;
         }
     }

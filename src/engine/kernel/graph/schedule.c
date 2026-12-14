@@ -23,7 +23,7 @@ static inline eng_node_t *eng_node(nmo_engine_t *engine, int32_t index)
 static void eng_io_set(nmo_engine_t *engine, int32_t io, bool active)
 {
     if (io >= 0) {
-        NMO_ARRAY_DATA(eng_io_t, &engine->ios)[io].active = active;
+        eng_set_io_active(engine, io, active);
     }
 }
 
@@ -40,7 +40,7 @@ void eng_behavior_reset(nmo_engine_t *engine, int32_t index)
     if (!node->uses_function) {
         for (uint32_t i = 0; i < node->link_count; i++) {
             eng_link_t *link = &NMO_ARRAY_DATA(eng_link_t, &engine->links)[node->first_link + i];
-            link->delay = link->initial_delay;
+            eng_set_link_delay(engine, node->first_link + i, link->initial_delay);
         }
         for (uint32_t i = 0; i < node->delayed_count; i++) {
             eng_link_t *dlink = &NMO_ARRAY_DATA(eng_link_t, &engine->links)[*eng_index(engine, node->first_delayed + i)];
@@ -50,7 +50,7 @@ void eng_behavior_reset(nmo_engine_t *engine, int32_t index)
         node->delayed_count = 0;
         for (uint32_t i = 0; i < node->child_count; i++) {
             int32_t child = *eng_index(engine, node->first_child + i);
-            eng_node(engine, child)->flags &= ~(uint32_t)CKBEHAVIOR_ACTIVE;
+            eng_set_node_active(engine, child, false);
             eng_behavior_reset(engine, child);
         }
     }
@@ -61,7 +61,8 @@ void eng_behavior_reset(nmo_engine_t *engine, int32_t index)
         eng_io_set(engine, *eng_index(engine, node->first_output + i), false);
     }
     node->flags |= CKBEHAVIOR_LAUNCHEDONCE;
-    node->flags &= ~(uint32_t)(CKBEHAVIOR_WAITSFORMESSAGE | ENG_NEXT_FRAME_FLAGS);
+    eng_set_node_wait_msg(engine, index, false);
+    node->flags &= ~(uint32_t)ENG_NEXT_FRAME_FLAGS;
     if ((node->flags & CKBEHAVIOR_SCRIPT) != 0 && node->input_count > 0) {
         eng_io_set(engine, *eng_index(engine, node->first_input), true);
     }
@@ -71,14 +72,10 @@ void eng_behavior_activate(nmo_engine_t *engine, int32_t index, bool active, boo
 {
     eng_node_t *node = eng_node(engine, index);
     if (eng_destroyed(engine, node->id)) return;
-    if (reset || node->flags == 0) {
+    if (reset || eng_node_flags(engine, node) == 0) {
         eng_behavior_reset(engine, index);
     }
-    if (active) {
-        node->flags |= CKBEHAVIOR_ACTIVE;
-    } else {
-        node->flags &= ~(uint32_t)CKBEHAVIOR_ACTIVE;
-    }
+    eng_set_node_active(engine, index, active);
 }
 
 void eng_object_next_frame(nmo_engine_t *engine, nmo_object_id_t id, int32_t delta)
@@ -150,7 +147,7 @@ static int eng_execute_unknown(nmo_engine_t *engine, int32_t index)
     if (engine->options.unknown_block == NMO_ENGINE_UNKNOWN_BLOCK_PASS && node->output_count > 0) {
         eng_io_set(engine, *eng_index(engine, node->first_output), true);
     }
-    node->flags &= ~(uint32_t)CKBEHAVIOR_ACTIVE;
+    eng_set_node_active(engine, index, false);
     return NMO_ENGINE_BR_OK;
 }
 
@@ -163,7 +160,7 @@ static int eng_execute_function(nmo_engine_t *engine, int32_t index)
         }
         return eng_execute_unknown(engine, index);
     }
-    engine->profile.frame.building_blocks_executed++;
+    if (eng_count_executions(engine)) engine->profile.frame.building_blocks_executed++;
     /* Recheck the live binding on every call. LOAD, ATTACH, scene callbacks
      * and port edits can change it even in the middle of a graph. No decision
      * or node pointer survives such a change. Never prune during a callback. */
@@ -172,9 +169,8 @@ static int eng_execute_function(nmo_engine_t *engine, int32_t index)
         !node->pout_count && !node->child_count && engine->stepping && !engine->callback_depth)
         fn = node->block->search_flow;
     int result = eng_block_call(engine, index, fn);
-    node = eng_node(engine, index);
     if ((result & NMO_ENGINE_BR_ACTIVATENEXTFRAME) == 0) {
-        node->flags &= ~(uint32_t)CKBEHAVIOR_ACTIVE;
+        eng_set_node_active(engine, index, false);
     }
     return result;
 }
@@ -211,13 +207,13 @@ bool eng_append_delayed_link(nmo_engine_t *engine, eng_node_t *graph, int32_t li
 static void eng_delay_link(nmo_engine_t *engine, int32_t graph_index, int32_t link_index)
 {
     eng_link_t *link = &NMO_ARRAY_DATA(eng_link_t, &engine->links)[link_index];
-    if (link->delay == 0) {
-        link->delay = link->initial_delay;
+    if (eng_link_delay(engine, link_index) == 0) {
+        eng_set_link_delay(engine, link_index, link->initial_delay);
     }
     if (!link->in_delayed_list && eng_append_delayed_link(engine, eng_node(engine, graph_index), link_index)) {
         link = &NMO_ARRAY_DATA(eng_link_t, &engine->links)[link_index];
         link->in_delayed_list = true;
-        engine->profile.frame.links_delayed++;
+        if (eng_count_executions(engine)) engine->profile.frame.links_delayed++;
         eng_emit(engine, NMO_ENGINE_EVENT_LINK_DELAYED, graph_index,
                  link->id, link->initial_delay);
     }
@@ -250,8 +246,8 @@ static bool eng_check_ios_activation(nmo_engine_t *engine, int32_t index)
     for (uint32_t i = 0; needed > 0 && i < eng_node(engine, index)->link_count; i++) {
         int32_t link_index = (int32_t)(eng_node(engine, index)->first_link + i);
         const eng_link_t *link = &NMO_ARRAY_DATA(eng_link_t, &engine->links)[link_index];
-        engine->profile.frame.links_parsed++;
-        if (link->source < 0 || !NMO_ARRAY_DATA(eng_io_t, &engine->ios)[link->source].active) {
+        if (eng_count_executions(engine)) engine->profile.frame.links_parsed++;
+        if (link->source < 0 || !eng_io_active(engine, link->source)) {
             continue;
         }
         deactivate[deactivate_count++] = link->source;
@@ -271,9 +267,9 @@ static bool eng_check_ios_activation(nmo_engine_t *engine, int32_t index)
         if (io < 0) {
             continue;
         }
-        NMO_ARRAY_DATA(eng_io_t, &engine->ios)[io].active = true;
+        eng_set_io_active(engine, io, true);
         if (!NMO_ARRAY_DATA(eng_io_t, &engine->ios)[io].is_output && NMO_ARRAY_DATA(eng_io_t, &engine->ios)[io].node >= 0) {
-            eng_node(engine, NMO_ARRAY_DATA(eng_io_t, &engine->ios)[io].node)->flags |= CKBEHAVIOR_ACTIVE;
+            eng_set_node_active(engine, NMO_ARRAY_DATA(eng_io_t, &engine->ios)[io].node, true);
         }
     }
 
@@ -281,9 +277,8 @@ static bool eng_check_ios_activation(nmo_engine_t *engine, int32_t index)
     graph->stack_count = 0;
     for (uint32_t k = graph->child_count; k-- > 0;) {
         int32_t child = *eng_index(engine, graph->first_child + k);
-        eng_node_t *sub = eng_node(engine, child);
-        if (child != index && (sub->flags & CKBEHAVIOR_ACTIVE) != 0) {
-            sub->in_stack = true;
+        if (child != index && eng_node_active(engine, child)) {
+            eng_set_node_in_stack(engine, child, true);
             *eng_index(engine, graph->first_stack + graph->stack_count++) = child;
         }
     }
@@ -316,10 +311,10 @@ static void eng_find_next(nmo_engine_t *engine, int32_t index, int32_t sub_index
 {
     for (uint32_t o = 0; o < eng_node(engine, sub_index)->output_count; o++) {
         int32_t out = *eng_index(engine, eng_node(engine, sub_index)->first_output + o);
-        if (out < 0 || !NMO_ARRAY_DATA(eng_io_t, &engine->ios)[out].active) {
+        if (out < 0 || !eng_io_active(engine, out)) {
             continue;
         }
-        NMO_ARRAY_DATA(eng_io_t, &engine->ios)[out].active = false;
+        eng_set_io_active(engine, out, false);
         uint32_t io_link_count = NMO_ARRAY_DATA(eng_io_t, &engine->ios)[out].link_count;
         for (uint32_t l = 0; l < io_link_count; l++) {
             uint32_t first_link = NMO_ARRAY_DATA(eng_io_t, &engine->ios)[out].first_link;
@@ -332,7 +327,7 @@ static void eng_find_next(nmo_engine_t *engine, int32_t index, int32_t sub_index
             }
             int32_t target_idx = link->target;
             nmo_object_id_t link_id = link->id;
-            NMO_ARRAY_DATA(eng_io_t, &engine->ios)[target_idx].active = true;
+            eng_set_io_active(engine, target_idx, true);
             eng_emit(engine, NMO_ENGINE_EVENT_LINK, index, link_id, 0);
             const eng_io_t *target = &NMO_ARRAY_DATA(eng_io_t, &engine->ios)[target_idx];
             if (target->is_output || target->node < 0 || target->node == index) {
@@ -341,10 +336,10 @@ static void eng_find_next(nmo_engine_t *engine, int32_t index, int32_t sub_index
             int32_t next_idx = target->node;
             eng_node_t *next = eng_node(engine, next_idx);
             eng_node_t *graph = eng_node(engine, index);
-            next->flags |= CKBEHAVIOR_ACTIVE;
-            if (!next->in_stack && next->parent == index &&
+            eng_set_node_active(engine, next_idx, true);
+            if (!eng_node_in_stack(engine, next_idx) && next->parent == index &&
                 graph->stack_count < graph->child_count) {
-                next->in_stack = true;
+                eng_set_node_in_stack(engine, next_idx, true);
                 eng_stack_insert(engine, graph, next_idx);
             }
         }
@@ -364,35 +359,37 @@ static void eng_check_activity(nmo_engine_t *engine, int32_t index)
         uint32_t first_delayed = eng_node(engine, index)->first_delayed;
         int32_t link_index = *eng_index(engine, first_delayed + i);
         eng_link_t *link = &NMO_ARRAY_DATA(eng_link_t, &engine->links)[link_index];
-        if (--link->delay > 0) {
+        int32_t remaining = eng_link_delay(engine, link_index);
+        if (remaining > 1) {
+            eng_set_link_delay(engine, link_index, remaining - 1);
             *eng_index(engine, eng_node(engine, index)->first_delayed + kept++) = link_index;
             continue;
         }
-        link->delay = 0;
+        eng_set_link_delay(engine, link_index, 0);
         link->in_delayed_list = false;
         nmo_object_id_t link_id = link->id;
         int32_t target_idx = link->target;
         if (target_idx >= 0) {
             eng_io_t *target = &NMO_ARRAY_DATA(eng_io_t, &engine->ios)[target_idx];
             if (target->node >= 0) {
-                eng_node(engine, target->node)->flags |= CKBEHAVIOR_ACTIVE;
+                eng_set_node_active(engine, target->node, true);
             }
-            target->active = true;
+            eng_set_io_active(engine, target_idx, true);
         }
         eng_emit(engine, NMO_ENGINE_EVENT_LINK_ARRIVED, index, link_id, 0);
     }
     eng_node_t *graph = eng_node(engine, index);
     graph->delayed_count = kept;
 
-    graph->flags &= ~(uint32_t)CKBEHAVIOR_ACTIVE;
+    eng_set_node_active(engine, index, false);
     if (kept > 0) {
-        graph->flags |= CKBEHAVIOR_ACTIVE;
+        eng_set_node_active(engine, index, true);
         return;
     }
     for (uint32_t i = 0; i < graph->child_count; i++) {
-        const eng_node_t *child = eng_node(engine, *eng_index(engine, graph->first_child + i));
-        if ((child->flags & (CKBEHAVIOR_ACTIVE | CKBEHAVIOR_WAITSFORMESSAGE)) != 0) {
-            graph->flags |= CKBEHAVIOR_ACTIVE;
+        int32_t child = *eng_index(engine, graph->first_child + i);
+        if (eng_node_active(engine, child) || eng_node_wait_msg(engine, child)) {
+            eng_set_node_active(engine, index, true);
             return;
         }
     }
@@ -408,13 +405,12 @@ static int eng_execute(nmo_engine_t *engine, int32_t index)
         return NMO_ENGINE_BR_BEHAVIORERROR;
     }
     eng_node_t *node = eng_node(engine, index);
-    if ((node->flags & CKBEHAVIOR_EXECUTEDLASTFRAME) == 0u) {
-        node->flags |= CKBEHAVIOR_EXECUTEDLASTFRAME;
-        node->next_executed_last_frame = engine->first_executed_last_frame;
-        engine->first_executed_last_frame = index;
+    eng_set_node_exec_last(engine, index, true);
+    if (eng_count_executions(engine)) {
+        uint64_t *count = eng_paged_mut(engine, &engine->hot.node_executions_hot, index);
+        if (count) ++*count;
     }
-    node->executions++;
-    engine->profile.frame.behaviors_executed++;
+    if (eng_count_executions(engine)) engine->profile.frame.behaviors_executed++;
 
     int result = NMO_ENGINE_BR_OK;
     /* Match the model's role, independent of the execution mode. */
@@ -435,7 +431,7 @@ static int eng_execute(nmo_engine_t *engine, int32_t index)
             iterations++;
             node = eng_node(engine, index);
             int32_t sub = *eng_index(engine, node->first_stack + --node->stack_count);
-            eng_node(engine, sub)->in_stack = false;
+            eng_set_node_in_stack(engine, sub, false);
             eng_execute(engine, sub);
             if (!engine->failed && !engine->shutdown_requested) {
                 eng_find_next(engine, index, sub);
@@ -447,7 +443,8 @@ static int eng_execute(nmo_engine_t *engine, int32_t index)
             result = NMO_ENGINE_BR_BEHAVIORERROR;
         }
     }
-    eng_emit(engine, NMO_ENGINE_EVENT_EXECUTE, index, 0, result);
+    if (ENG_UNLIKELY(engine->trace || engine->options.fail_on))
+        eng_emit(engine, NMO_ENGINE_EVENT_EXECUTE, index, 0, result);
     return result;
 }
 
@@ -478,7 +475,7 @@ void nmo_engine_call_behavior(nmo_engine_t *engine, nmo_object_id_t behavior, bo
         }
         int result = eng_execute_behavior(engine, index);
         if (engine->failed || result == NMO_ENGINE_BR_INFINITELOOP) break;
-        if ((NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[index].flags & CKBEHAVIOR_ACTIVE) == 0) return;
+        if (!eng_node_active(engine, index)) return;
     }
     eng_behavior_activate(engine, index, false, false);
 }
@@ -551,15 +548,11 @@ static nmo_status_t eng_manage_objects(nmo_engine_t *engine)
 
 nmo_status_t eng_manager_execute(nmo_engine_t *engine)
 {
-    int32_t ran = engine->first_executed_last_frame;
-    engine->first_executed_last_frame = -1;
-    if (ran >= 0) {
-        eng_node_t *nodes = NMO_ARRAY_DATA(eng_node_t, &engine->nodes);
-        while (ran >= 0 && (size_t)ran < engine->nodes.count) {
-            int32_t next = nodes[ran].next_executed_last_frame;
-            nodes[ran].next_executed_last_frame = -1;
-            nodes[ran].flags &= ~(uint32_t)CKBEHAVIOR_EXECUTEDLASTFRAME;
-            ran = next;
+    eng_paged_table_t *last = &engine->hot.node_exec_last_bits;
+    for (uint32_t i = 0; i < last->count; ++i) {
+        if (*(const uint64_t *)eng_paged_ro(last, i)) {
+            uint64_t *word = eng_paged_mut(engine, last, i);
+            if (word) *word = 0;
         }
     }
     nmo_status_t status = eng_manage_objects(engine);
@@ -604,7 +597,7 @@ nmo_status_t eng_manager_execute(nmo_engine_t *engine)
         cur = eng_listed_object(engine, k, owner);
         for (uint32_t s = 0; cur != NULL && s < cur->script_count; s++) {
             int32_t script = *eng_index(engine, cur->first_script + s);
-            if ((eng_node(engine, script)->flags & CKBEHAVIOR_ACTIVE) != 0) {
+            if (eng_node_active(engine, script)) {
                 executed = true;
                 eng_execute(engine, script);
                 if (engine->shutdown_requested) return NMO_ERR_INVALID_STATE;

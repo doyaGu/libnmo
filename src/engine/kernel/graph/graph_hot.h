@@ -1,0 +1,61 @@
+#ifndef ENG_KERNEL_GRAPH_GRAPH_HOT_H
+#define ENG_KERNEL_GRAPH_GRAPH_HOT_H
+
+#include "../world/store_abi.h"
+#include "object/nmo_object_enum_defs.h"
+
+typedef struct eng_graph_hot_state {
+    eng_paged_table_t node_active_bits;
+    eng_paged_table_t node_wait_msg_bits;
+    eng_paged_table_t node_in_stack_bits;
+    eng_paged_table_t node_exec_last_bits;
+    eng_paged_table_t io_active_bits;
+    eng_paged_table_t link_delay_hot;
+    eng_paged_table_t node_executions_hot;
+} eng_graph_hot_state_t;
+
+/* Each bitmap page holds 4096 flags in 64 words. */
+static inline bool eng_bit_get(const eng_paged_table_t *bits, uint32_t i)
+{
+    return (*(const uint64_t *)eng_paged_ro(bits, i >> 6) >> (i & 63)) & 1u;
+}
+
+static inline bool eng_bit_set(nmo_engine_t *engine, eng_paged_table_t *bits, uint32_t i, bool on)
+{
+    const uint64_t mask = UINT64_C(1) << (i & 63);
+    uint64_t word = *(const uint64_t *)eng_paged_ro(bits, i >> 6);
+    uint64_t next = on ? word | mask : word & ~mask;
+    if (word == next) return false;
+    uint64_t *dst = eng_paged_mut(engine, bits, i >> 6);
+    if (!dst) return false;
+    *dst = next;
+    return true;
+}
+
+static inline bool eng_hot_nodes(nmo_engine_t *engine, eng_graph_hot_state_t *hot, size_t count)
+{
+    size_t words = (count + 63u) >> 6;
+    return eng_paged_reserve(engine, &hot->node_active_bits, words, 8, 6) &&
+           eng_paged_reserve(engine, &hot->node_wait_msg_bits, words, 8, 6) &&
+           eng_paged_reserve(engine, &hot->node_in_stack_bits, words, 8, 6) &&
+           eng_paged_reserve(engine, &hot->node_exec_last_bits, words, 8, 6) &&
+           eng_paged_reserve(engine, &hot->node_executions_hot, count, 8, ENG_HOT_PAGE_SHIFT);
+}
+
+static inline bool eng_hot_ios(nmo_engine_t *engine, eng_graph_hot_state_t *hot, size_t count)
+{
+    return eng_paged_reserve(engine, &hot->io_active_bits, (count + 63u) >> 6, 8, 6);
+}
+
+static inline void eng_hot_destroy(nmo_engine_t *engine, eng_graph_hot_state_t *hot)
+{
+    eng_paged_destroy(engine, &hot->node_active_bits);
+    eng_paged_destroy(engine, &hot->node_wait_msg_bits);
+    eng_paged_destroy(engine, &hot->node_in_stack_bits);
+    eng_paged_destroy(engine, &hot->node_exec_last_bits);
+    eng_paged_destroy(engine, &hot->io_active_bits);
+    eng_paged_destroy(engine, &hot->link_delay_hot);
+    eng_paged_destroy(engine, &hot->node_executions_hot);
+}
+
+#endif

@@ -271,11 +271,11 @@ static nmo_status_t call_isolated(nmo_engine_block_t *block, const char *name,
     if (!node->uses_function || !node->fn || node->version != version ||
         !nmo_guid_equals(node->prototype, prototype) || node->input_count != 1 ||
         node->output_count != 1 || node->pin_count != argc || node->pout_count || node->local_count ||
-        (node->target >= 0) != (target.instance != 0) || node->child_count || node->link_count || node->state || node->in_stack ||
-        (node->flags & activity))
+        (node->target >= 0) != (target.instance != 0) || node->child_count || node->link_count || node->state || eng_node_in_stack(engine, selected) ||
+        (eng_node_flags(engine, node) & activity))
         return NMO_ERR_VALIDATION_FAILED;
     int32_t in = *eng_index(engine, node->first_input), out = *eng_index(engine, node->first_output);
-    if (in < 0 || out < 0 || NMO_ARRAY_DATA(eng_io_t, &engine->ios)[in].active || NMO_ARRAY_DATA(eng_io_t, &engine->ios)[out].active)
+    if (in < 0 || out < 0 || eng_io_active(engine, in) || eng_io_active(engine, out))
         return NMO_ERR_VALIDATION_FAILED;
     if (parent->first_link > engine->links.count ||
         parent->link_count > engine->links.count - parent->first_link)
@@ -311,15 +311,18 @@ static nmo_status_t call_isolated(nmo_engine_block_t *block, const char *name,
         memcpy(eng_param_bytes_mut(engine, storage[i]), args[i].value, args[i].size);
     if (target_value)
         memcpy(eng_param_bytes_mut(engine, target_value), &target_id, sizeof(target_id));
-    NMO_ARRAY_DATA(eng_io_t, &engine->ios)[in].active = true;
+    eng_set_io_active(engine, in, true);
     int result = eng_execute_behavior(engine, selected);
     if (target_source >= 0)
         memcpy(eng_param_bytes_mut(engine, &NMO_ARRAY_DATA(eng_param_t, &engine->params)[target_source]), &previous, sizeof(previous));
     node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[selected];
-    bool completed = result == NMO_ENGINE_BR_OK && NMO_ARRAY_DATA(eng_io_t, &engine->ios)[out].active &&
-                     !NMO_ARRAY_DATA(eng_io_t, &engine->ios)[in].active && !(node->flags & activity) && !node->state;
-    NMO_ARRAY_DATA(eng_io_t, &engine->ios)[in].active = NMO_ARRAY_DATA(eng_io_t, &engine->ios)[out].active = false;
+    bool completed = result == NMO_ENGINE_BR_OK && eng_io_active(engine, out) &&
+                     !eng_io_active(engine, in) && !(eng_node_flags(engine, node) & activity) && !node->state;
+    eng_set_io_active(engine, in, false);
+    eng_set_io_active(engine, out, false);
     node->flags &= ~activity;
+    eng_set_node_active(engine, selected, false);
+    eng_set_node_wait_msg(engine, selected, false);
     return completed ? NMO_OK : NMO_ERR_VALIDATION_FAILED;
 }
 
@@ -474,20 +477,20 @@ int nmo_engine_block_output_count(const nmo_engine_block_t *block)
 bool nmo_engine_block_is_input_active(const nmo_engine_block_t *block, int pos)
 {
     const eng_io_t *io = eng_node_io(block->engine, eng_block_node(block), false, pos);
-    return io != NULL && io->active;
+    return io != NULL && eng_io_active(block->engine, (uint32_t)(io - NMO_ARRAY_DATA(eng_io_t, &block->engine->ios)));
 }
 
 bool nmo_engine_block_is_output_active(const nmo_engine_block_t *block, int pos)
 {
     const eng_io_t *io = eng_node_io(block->engine, eng_block_node(block), true, pos);
-    return io != NULL && io->active;
+    return io != NULL && eng_io_active(block->engine, (uint32_t)(io - NMO_ARRAY_DATA(eng_io_t, &block->engine->ios)));
 }
 
 void nmo_engine_block_activate_input(nmo_engine_block_t *block, int pos, bool active)
 {
     eng_io_t *io = eng_node_io(block->engine, eng_block_node(block), false, pos);
     if (io != NULL) {
-        io->active = active;
+        eng_set_io_active(block->engine, (uint32_t)(io - NMO_ARRAY_DATA(eng_io_t, &block->engine->ios)), active);
     }
 }
 
@@ -495,7 +498,7 @@ void nmo_engine_block_activate_output(nmo_engine_block_t *block, int pos, bool a
 {
     eng_io_t *io = eng_node_io(block->engine, eng_block_node(block), true, pos);
     if (io != NULL) {
-        io->active = active;
+        eng_set_io_active(block->engine, (uint32_t)(io - NMO_ARRAY_DATA(eng_io_t, &block->engine->ios)), active);
     }
 }
 

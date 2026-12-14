@@ -15,6 +15,7 @@
 #include "kernel/object/attributes.h"
 #include "kernel/base/base.h"
 #include "kernel/graph/graph.h"
+#include "kernel/graph/graph_hot.h"
 #include "kernel/object/host.h"
 #include "kernel/object/manager.h"
 #include "kernel/graph/message.h"
@@ -64,7 +65,7 @@ struct nmo_engine {
     nmo_array_t /* nmo_object_id_t */ pending_objects;
     uint32_t beobject_generation;
     nmo_array_t /* eng_listed_t */ listed; /* objects in the behavior manager's list, by priority */
-    int32_t first_executed_last_frame; /* intrusive list head in engine->nodes (-1 = none) */
+    eng_graph_hot_state_t hot;
     eng_paged_table_t param_slots, param_tags;
     nmo_array_t /* int32_t */ scratch_io; /* CheckIOsActivation's IO lists */
     eng_map_t node_map, io_map, link_map, param_map, operation_map;
@@ -186,6 +187,81 @@ struct nmo_engine {
 
 
 #include "kernel/object/param_store.h"
+
+static inline bool eng_node_active(const nmo_engine_t *engine, uint32_t i)
+{
+    return eng_bit_get(&engine->hot.node_active_bits, i);
+}
+
+static inline void eng_set_node_active(nmo_engine_t *engine, uint32_t i, bool on)
+{
+    eng_bit_set(engine, &engine->hot.node_active_bits, i, on);
+}
+
+static inline bool eng_node_wait_msg(const nmo_engine_t *engine, uint32_t i)
+{
+    return eng_bit_get(&engine->hot.node_wait_msg_bits, i);
+}
+
+static inline void eng_set_node_wait_msg(nmo_engine_t *engine, uint32_t i, bool on)
+{
+    eng_bit_set(engine, &engine->hot.node_wait_msg_bits, i, on);
+}
+
+static inline bool eng_node_in_stack(const nmo_engine_t *engine, uint32_t i)
+{
+    return eng_bit_get(&engine->hot.node_in_stack_bits, i);
+}
+
+static inline void eng_set_node_in_stack(nmo_engine_t *engine, uint32_t i, bool on)
+{
+    eng_bit_set(engine, &engine->hot.node_in_stack_bits, i, on);
+}
+
+static inline bool eng_node_exec_last(const nmo_engine_t *engine, uint32_t i)
+{
+    return eng_bit_get(&engine->hot.node_exec_last_bits, i);
+}
+
+static inline void eng_set_node_exec_last(nmo_engine_t *engine, uint32_t i, bool on)
+{
+    eng_bit_set(engine, &engine->hot.node_exec_last_bits, i, on);
+}
+
+static inline bool eng_io_active(const nmo_engine_t *engine, uint32_t i)
+{
+    return eng_bit_get(&engine->hot.io_active_bits, i);
+}
+
+static inline void eng_set_io_active(nmo_engine_t *engine, uint32_t i, bool on)
+{
+    eng_bit_set(engine, &engine->hot.io_active_bits, i, on);
+}
+
+static inline int32_t eng_link_delay(const nmo_engine_t *engine, uint32_t i)
+{
+    return *(const int32_t *)eng_paged_ro(&engine->hot.link_delay_hot, i);
+}
+
+static inline void eng_set_link_delay(nmo_engine_t *engine, uint32_t i, int32_t value)
+{
+    if (eng_link_delay(engine, i) == value) return;
+    int32_t *dst = eng_paged_mut(engine, &engine->hot.link_delay_hot, i);
+    if (dst) *dst = value;
+}
+
+static inline uint32_t eng_node_flags(const nmo_engine_t *engine, const eng_node_t *node)
+{
+    uint32_t i = (uint32_t)(node - NMO_ARRAY_DATA(eng_node_t, &engine->nodes));
+    return node->flags | (eng_node_active(engine, i) ? CKBEHAVIOR_ACTIVE : 0u) |
+           (eng_node_wait_msg(engine, i) ? CKBEHAVIOR_WAITSFORMESSAGE : 0u) |
+           (eng_node_exec_last(engine, i) ? CKBEHAVIOR_EXECUTEDLASTFRAME : 0u);
+}
+
+static inline bool eng_count_executions(const nmo_engine_t *engine)
+{
+    return !(engine->options.exec_flags & NMO_ENGINE_EXEC_SKIP_COUNTERS) || engine->profile.enabled;
+}
 
 static inline bool eng_storage_reserve(nmo_allocator_t *storage, void **data, size_t *capacity,
                                        size_t needed, size_t item_size)

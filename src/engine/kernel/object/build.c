@@ -423,7 +423,8 @@ static nmo_status_t eng_build_nodes(eng_builder_t *b)
         if (!B_IN(b, nodes[i].id)) {
             continue;
         }
-        if (!NMO_ARRAY_PUSH(&engine->nodes, engine->world_allocator, node) ||
+        if (!eng_hot_nodes(engine, &engine->hot, engine->nodes.count + 1u) ||
+            !NMO_ARRAY_PUSH(&engine->nodes, engine->world_allocator, node) ||
             !eng_map_put(&engine->node_map, B_ID(b, nodes[i].id),
                          (int32_t)(engine->nodes.count - 1u))) {
             return NMO_ERR_NOMEM;
@@ -436,7 +437,13 @@ static nmo_status_t eng_build_nodes(eng_builder_t *b)
         node->script_host = 0u;
         node->model_module = module_index;
         node->model_node_index = (uint32_t)i;
-        node->next_executed_last_frame = -1;
+        uint32_t hot = (uint32_t)(engine->nodes.count - 1u);
+        eng_set_node_active(engine, hot, false);
+        eng_set_node_wait_msg(engine, hot, false);
+        eng_set_node_in_stack(engine, hot, false);
+        eng_set_node_exec_last(engine, hot, false);
+        uint64_t *counter = eng_paged_mut(engine, &engine->hot.node_executions_hot, hot);
+        if (counter) *counter = 0;
         node->uses_function = (nodes[i].flags & CKBEHAVIOR_USEFUNCTION) != 0;
         node->prototype = nodes[i].prototype_guid;
         node->op_guid = nodes[i].operation_guid;
@@ -447,7 +454,8 @@ static nmo_status_t eng_build_nodes(eng_builder_t *b)
             continue;
         }
         int32_t io_idx = (int32_t)engine->ios.count;
-        if (!NMO_ARRAY_PUSH(&engine->ios, engine->world_allocator, io) ||
+        if (!eng_hot_ios(engine, &engine->hot, engine->ios.count + 1u) ||
+            !NMO_ARRAY_PUSH(&engine->ios, engine->world_allocator, io) ||
             !eng_map_put(&engine->io_map, B_ID(b, ios[i].id), io_idx)) {
             return NMO_ERR_NOMEM;
         }
@@ -466,7 +474,8 @@ static nmo_status_t eng_build_nodes(eng_builder_t *b)
         const nmo_behaviorio_state_t *state =
             nmo_world_class(engine->world, io->id) == NMO_CID_BEHAVIORIO
                 ? eng_graph_state(engine, io->id, NMO_CID_BEHAVIORIO, &graph) : NULL;
-        io->active = state != NULL && (state->old_flags & NMO_BEHAVIORIO_OLD_ACTIVE) != 0;
+        eng_set_io_active(engine, (uint32_t)(io - NMO_ARRAY_DATA(eng_io_t, &engine->ios)),
+                          state != NULL && (state->old_flags & NMO_BEHAVIORIO_OLD_ACTIVE) != 0);
     }
     /* The engine index of each model link (a graph's links are built together) */
     int32_t *link_index =
@@ -483,7 +492,8 @@ static nmo_status_t eng_build_nodes(eng_builder_t *b)
         }
         int32_t li = (int32_t)engine->links.count;
         nmo_object_id_t lid = B_ID(b, links[i].id);
-        if (!NMO_ARRAY_PUSH(&engine->links, engine->world_allocator, link) ||
+        if (!eng_paged_reserve(engine, &engine->hot.link_delay_hot, engine->links.count + 1u, 4, ENG_HOT_PAGE_SHIFT) ||
+            !NMO_ARRAY_PUSH(&engine->links, engine->world_allocator, link) ||
             !eng_map_put(&engine->link_map, lid, li)) {
             eng_storage_free(engine->host_allocator, link_index);
             return NMO_ERR_NOMEM;
@@ -493,7 +503,7 @@ static nmo_status_t eng_build_nodes(eng_builder_t *b)
         link->graph = eng_map_get(&engine->node_map, B_ID(b, links[i].graph_id));
         link->source = eng_map_get(&engine->io_map, B_ID(b, links[i].source_io_id));
         link->target = eng_map_get(&engine->io_map, B_ID(b, links[i].target_io_id));
-        link->delay = links[i].activation_delay;
+        eng_set_link_delay(engine, (uint32_t)(engine->links.count - 1u), links[i].activation_delay);
         link->initial_delay = links[i].initial_activation_delay;
         link->delayed_graph = -1;
         link->next_out_link = -1;
@@ -551,7 +561,8 @@ static nmo_status_t eng_build_nodes(eng_builder_t *b)
         }
         int32_t index = eng_map_get(&engine->node_map, B_ID(b, mnode->id));
         eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[index];
-        node->flags = state->flags & ~(uint32_t)ENG_RUNTIME_FLAGS;
+        node->flags = state->flags & ~(uint32_t)(ENG_RUNTIME_FLAGS | CKBEHAVIOR_WAITSFORMESSAGE);
+        eng_set_node_wait_msg(engine, index, (state->flags & CKBEHAVIOR_WAITSFORMESSAGE) != 0);
         node->priority = state->priority;
         node->version = state->block_version;
         node->parent = eng_map_get(&engine->node_map, B_ID(b, mnode->parent_id));

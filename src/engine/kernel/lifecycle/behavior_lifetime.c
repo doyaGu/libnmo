@@ -69,7 +69,9 @@ void eng_retire_behavior(nmo_engine_t *engine, int32_t index)
     node->local_count = node->child_count = node->stack_count = node->delayed_count = 0u;
     node->delayed_capacity = 0u;
     node->flags &= ~(uint32_t)(CKBEHAVIOR_ACTIVE | CKBEHAVIOR_WAITSFORMESSAGE | ENG_NEXT_FRAME_FLAGS);
-    node->in_stack = false;
+    eng_set_node_active(engine, index, false);
+    eng_set_node_wait_msg(engine, index, false);
+    eng_set_node_in_stack(engine, index, false);
     node->scene_active = false;
     node->parent = -1;
     eng_remove_from_level_scene(engine, node->id);

@@ -545,13 +545,13 @@ static nmo_status_t project_behavior(
 
     const eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[node_idx];
     if (gctx->keep_runtime_flags) {
-        dst->runtime_flags = node->flags & ENG_EXPORT_BEHAVIOR_SERIALIZED_RUNTIME_FLAGS;
-        dst->flags = node->flags &
+        dst->runtime_flags = eng_node_flags(engine, node) & ENG_EXPORT_BEHAVIOR_SERIALIZED_RUNTIME_FLAGS;
+        dst->flags = eng_node_flags(engine, node) &
             ~(ENG_EXPORT_BEHAVIOR_SERIALIZED_RUNTIME_FLAGS |
               ENG_EXPORT_BEHAVIOR_INTERNAL_FLAGS);
     } else {
         dst->runtime_flags = 0u;
-        dst->flags = node->flags &
+        dst->flags = eng_node_flags(engine, node) &
             ~(ENG_EXPORT_BEHAVIOR_RUNTIME_FLAGS | ENG_EXPORT_BEHAVIOR_INTERNAL_FLAGS);
     }
     dst->priority = node->priority;
@@ -671,7 +671,7 @@ static nmo_status_t project_behaviorio(
     uint32_t flags = dst->old_flags &
         ~(uint32_t)(NMO_BEHAVIORIO_OLD_IN | NMO_BEHAVIORIO_OLD_OUT | NMO_BEHAVIORIO_OLD_ACTIVE);
     flags |= io->is_output ? NMO_BEHAVIORIO_OLD_OUT : NMO_BEHAVIORIO_OLD_IN;
-    if (gctx->keep_runtime_flags && io->active) {
+    if (gctx->keep_runtime_flags && eng_io_active(engine, io_idx)) {
         flags |= NMO_BEHAVIORIO_OLD_ACTIVE;
     }
     dst->old_flags = flags;
@@ -698,7 +698,7 @@ static nmo_status_t project_behaviorlink(
 
     dst->initial_activation_delay = clamp_delay_i16(link->initial_delay);
     dst->activation_delay = gctx->keep_runtime_flags
-        ? clamp_delay_i16(link->delay)
+        ? clamp_delay_i16(eng_link_delay(engine, link_idx))
         : dst->initial_activation_delay;
     dst->has_format = true;
     dst->use_new_format = true;
@@ -976,7 +976,7 @@ uint32_t eng_export_graph_adjust_object_flags(
             const eng_io_t *io = &NMO_ARRAY_DATA(eng_io_t, &engine->ios)[io_idx];
             flags &= ~(uint32_t)(CK_BEHAVIORIO_IN | CK_BEHAVIORIO_OUT | CK_BEHAVIORIO_ACTIVE);
             flags |= io->is_output ? (uint32_t)CK_BEHAVIORIO_OUT : (uint32_t)CK_BEHAVIORIO_IN;
-            if (keep_runtime_flags && io->active) {
+            if (keep_runtime_flags && eng_io_active(engine, io_idx)) {
                 flags |= (uint32_t)CK_BEHAVIORIO_ACTIVE;
             }
         }

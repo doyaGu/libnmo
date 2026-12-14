@@ -36,6 +36,7 @@ bool eng_block_append_io(nmo_engine_block_t *block, bool output, const char *nam
     uint32_t *count = output ? &node->output_count : &node->input_count;
     /* Reserve the side tables before publishing an object into the repository. */
     if (engine->ios.count > INT32_MAX ||
+        !eng_hot_ios(engine, &engine->hot, engine->ios.count + 1u) ||
         !NMO_ARRAY_RESERVE(eng_io_t, &engine->ios, engine->ios.count + 1u, engine->world_allocator) ||
         !eng_map_reserve(&engine->io_map, 1)) return false;
     uint32_t next = append_range(engine, *first, *count);
@@ -46,6 +47,7 @@ bool eng_block_append_io(nmo_engine_block_t *block, bool output, const char *nam
         return false;
     }
     int32_t index = (int32_t)engine->ios.count++;
+    eng_set_io_active(engine, index, false);
     node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[block->node];
     NMO_ARRAY_DATA(eng_io_t, &engine->ios)[index] = (eng_io_t){
         .id = id,
@@ -80,6 +82,7 @@ bool nmo_engine_block_replace_outputs(nmo_engine_block_t *block, uint32_t count,
     eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[block->node];
     size_t base = engine->ios.count;
     if (base > (size_t)INT32_MAX + 1u || count > (size_t)INT32_MAX + 1u - base ||
+        !eng_hot_ios(engine, &engine->hot, base + count) ||
         !NMO_ARRAY_RESERVE(eng_io_t, &engine->ios, base + count, engine->world_allocator) ||
         !eng_map_reserve(&engine->io_map, count)) return false;
     uint32_t first = eng_alloc_indexes(engine, count);
@@ -109,6 +112,7 @@ bool nmo_engine_block_replace_outputs(nmo_engine_block_t *block, uint32_t count,
     node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[block->node];
     for (uint32_t i = 0; i < count; i++) {
         int32_t io_idx = (int32_t)(base + i);
+        eng_set_io_active(engine, io_idx, false);
         eng_io_t *io = &NMO_ARRAY_DATA(eng_io_t, &engine->ios)[io_idx];
         io->next_owned_io = node->first_owned_io;
         node->first_owned_io = io_idx;
@@ -287,7 +291,7 @@ static void retire_link_at(nmo_engine_t *engine, int32_t link_idx)
     int32_t delayed_graph = link->delayed_graph;
     nmo_object_id_t lid = link->id;
     link->source = link->target = -1;
-    link->delay = 0;
+    eng_set_link_delay(engine, link_idx, 0);
     link->in_delayed_list = false;
     link->delayed_graph = -1;
     if (lid != 0u) {
@@ -304,7 +308,7 @@ void eng_retire_io_links(nmo_engine_t *engine, int32_t io_index)
     uint32_t first_link = io->first_link;
     int32_t out_link = io->first_out_link;
     int32_t in_link = io->first_in_link;
-    io->active = false;
+    eng_set_io_active(engine, io_index, false);
     io->node = -1;
     io->first_link = 0u;
     io->link_count = 0u;

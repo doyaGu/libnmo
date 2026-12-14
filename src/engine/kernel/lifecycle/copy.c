@@ -548,6 +548,12 @@ static void copy_behavior_state(nmo_engine_t *engine, const copy_set_t *set,
     if (from >= 0 && to >= 0) {
         const eng_node_t *source = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[from];
         eng_node_t *dest = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[to];
+        /* CKBehavior::Copy preserves ACTIVE and WAITSFORMESSAGE. Only the
+           ready-stack membership and the last-frame marker are transient. */
+        eng_set_node_active(engine, to, eng_node_active(engine, from));
+        eng_set_node_wait_msg(engine, to, eng_node_wait_msg(engine, from));
+        eng_set_node_in_stack(engine, to, false);
+        eng_set_node_exec_last(engine, to, false);
         dest->flags = source->flags & ~(uint32_t)(CKBEHAVIOR_RESERVED0 | CKBEHAVIOR_EXECUTEDLASTFRAME);
         nmo_object_id_t owner = copy_of(set, copies, source->owner);
         dest->owner = owner != 0 ? owner : source->owner;
@@ -562,7 +568,7 @@ static void copy_behavior_state(nmo_engine_t *engine, const copy_set_t *set,
     from = eng_map_get(&engine->io_map, original);
     to = eng_map_get(&engine->io_map, copy);
     if (from >= 0 && to >= 0) {
-        NMO_ARRAY_DATA(eng_io_t, &engine->ios)[to].active = NMO_ARRAY_DATA(eng_io_t, &engine->ios)[from].active;
+        eng_set_io_active(engine, to, eng_io_active(engine, from));
     }
 }
 
@@ -664,7 +670,7 @@ static nmo_status_t copy_links(nmo_engine_t *engine, const copy_set_t *set,
         int32_t copied = eng_map_get(&engine->link_map, copies[i]);
         if (copied >= 0 && (size_t)copied >= first_link) {
             eng_link_t *dst = &NMO_ARRAY_DATA(eng_link_t, &engine->links)[copied];
-            dst->delay = NMO_ARRAY_DATA(eng_link_t, &engine->links)[orig_idx].delay;
+            eng_set_link_delay(engine, copied, eng_link_delay(engine, orig_idx));
             dst->in_delayed_list = false;
             dst->delayed_graph = -1;
         }
@@ -695,7 +701,7 @@ static bool script_active(const nmo_engine_t *engine, nmo_object_id_t id)
     if (node < 0) {
         return false;
     }
-    uint32_t flags = NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[node].flags;
+    uint32_t flags = eng_node_flags(engine, &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[node]);
     return (flags & CKBEHAVIOR_DEACTIVATENEXTFRAME) == 0 &&
            (flags & (CKBEHAVIOR_ACTIVE | CKBEHAVIOR_ACTIVATENEXTFRAME)) != 0;
 }

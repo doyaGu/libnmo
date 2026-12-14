@@ -653,8 +653,7 @@ TEST(engine_runtime_opt, executed_last_frame_and_last_frame_entities_rollback)
 
     /* Frame 1: blk executes (CKBEHAVIOR_EXECUTEDLASTFRAME set), last_frame matrix saves x=5. */
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
-    ASSERT_TRUE((NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[bnode].flags & CKBEHAVIOR_EXECUTEDLASTFRAME) != 0u);
-    ASSERT_TRUE(f.engine->first_executed_last_frame >= 0);
+    ASSERT_TRUE((eng_node_flags(f.engine, &NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[bnode]) & CKBEHAVIOR_EXECUTEDLASTFRAME) != 0u);
     eng_vector_t p12 = {12.0f, 0.0f, 0.0f};
     eng_entity_set_position(f.engine, eidx, &p12, -1, false);
     ASSERT_FLOAT_EQ(5.0f, eng_entity_last_frame_matrix(f.engine, eidx)->m[3][0], 1e-5f);
@@ -669,19 +668,19 @@ TEST(engine_runtime_opt, executed_last_frame_and_last_frame_entities_rollback)
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
     ASSERT_EQ(0u, f.engine->last_frame_entities.count);
     ASSERT_FALSE(eng_entity_at(f.engine, eidx)->in_last_frame_list);
-    ASSERT_EQ(0u, NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[bnode].flags & CKBEHAVIOR_EXECUTEDLASTFRAME);
+    ASSERT_EQ(0u, eng_node_flags(f.engine, &NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[bnode]) & CKBEHAVIOR_EXECUTEDLASTFRAME);
 
     /* Restore: tracking list, EXECUTEDLASTFRAME, and saved x=5 last-frame matrix all return. */
     ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, cp));
     ASSERT_EQ(1u, f.engine->last_frame_entities.count);
     ASSERT_TRUE(eng_entity_at(f.engine, eidx)->in_last_frame_list);
     ASSERT_FLOAT_EQ(5.0f, eng_entity_last_frame_matrix(f.engine, eidx)->m[3][0], 1e-5f);
-    ASSERT_TRUE((NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[bnode].flags & CKBEHAVIOR_EXECUTEDLASTFRAME) != 0u);
+    ASSERT_TRUE((eng_node_flags(f.engine, &NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[bnode]) & CKBEHAVIOR_EXECUTEDLASTFRAME) != 0u);
 
     /* Frame 2 after restore: last_frame matrix updates to x=12, EXECUTEDLASTFRAME clears. */
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
     ASSERT_FLOAT_EQ(12.0f, eng_entity_last_frame_matrix(f.engine, eidx)->m[3][0], 1e-5f);
-    ASSERT_EQ(0u, NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[bnode].flags & CKBEHAVIOR_EXECUTEDLASTFRAME);
+    ASSERT_EQ(0u, eng_node_flags(f.engine, &NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[bnode]) & CKBEHAVIOR_EXECUTEDLASTFRAME);
     nmo_engine_checkpoint_destroy(cp);
 #endif
     fixture_end(&f);

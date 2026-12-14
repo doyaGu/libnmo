@@ -917,7 +917,7 @@ static void execute_delay_graph(engine_fixture_t *f, nmo_object_id_t graph, unsi
     const eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &f->engine->nodes)[index];
     for (uint32_t i = 0; i < node->input_count; i++) {
         if ((inputs & (1u << i)) != 0)
-            NMO_ARRAY_DATA(eng_io_t, &f->engine->ios)[*eng_index(f->engine, node->first_input + i)].active = true;
+            eng_set_io_active(f->engine, *eng_index(f->engine, node->first_input + i), true);
     }
     ASSERT_EQ(NMO_ENGINE_BR_OK, eng_execute_behavior(f->engine, index));
 }
@@ -943,19 +943,19 @@ TEST(engine_copy, copying_a_pending_graph_keeps_the_queue_but_clears_the_link_fl
     ASSERT_TRUE(node >= 0);
     eng_node_t *pending = &NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[node];
     ASSERT_EQ(1u, pending->delayed_count);
-    ASSERT_EQ(2, NMO_ARRAY_DATA(eng_link_t, &f.engine->links)[pending->first_link].delay);
+    ASSERT_EQ(2, eng_link_delay(f.engine, pending->first_link));
     ASSERT_FALSE(NMO_ARRAY_DATA(eng_link_t, &f.engine->links)[pending->first_link].in_delayed_list);
     execute_delay_graph(&f, copy, 1);
-    ASSERT_TRUE(NMO_ARRAY_DATA(eng_io_t, &f.engine->ios)[*eng_index(f.engine, pending->first_output)].active);
-    ASSERT_EQ(0, NMO_ARRAY_DATA(eng_link_t, &f.engine->links)[pending->first_link].delay);
+    ASSERT_TRUE(eng_io_active(f.engine, *eng_index(f.engine, pending->first_output)));
+    ASSERT_EQ(0, eng_link_delay(f.engine, pending->first_link));
 
     int32_t reset = eng_map_get(&f.engine->node_map, reset_copy);
     ASSERT_TRUE(reset >= 0);
     eng_behavior_reset(f.engine, reset);
     ASSERT_EQ(0u, NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[reset].delayed_count);
     execute_delay_graph(&f, reset_copy, 1);
-    ASSERT_EQ(2, NMO_ARRAY_DATA(eng_link_t, &f.engine->links)[NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[reset].first_link].delay);
-    ASSERT_FALSE(NMO_ARRAY_DATA(eng_io_t, &f.engine->ios)[*eng_index(f.engine, NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[reset].first_output)].active);
+    ASSERT_EQ(2, eng_link_delay(f.engine, NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[reset].first_link));
+    ASSERT_FALSE(eng_io_active(f.engine, *eng_index(f.engine, NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[reset].first_output)));
     fixture_end(&f);
 }
 
