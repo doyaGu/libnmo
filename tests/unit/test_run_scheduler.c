@@ -7,10 +7,19 @@
 #include "../../cli/commands/nmo_run_pool_local.h"
 #include "../../src/platform/platform.h"
 
-#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+/* MSVC offers C11 atomics only behind /experimental:c11atomics. */
+#if defined(__STDC_NO_ATOMICS__) && defined(_WIN32)
+#define NMO_TEST_TICK_T volatile LONG64
+#define NMO_TEST_NEXT_TICK(p) ((uint64_t)InterlockedIncrement64(p))
+#else
+#include <stdatomic.h>
+#define NMO_TEST_TICK_T atomic_uint_fast64_t
+#define NMO_TEST_NEXT_TICK(p) ((uint64_t)atomic_fetch_add_explicit((p), 1u, memory_order_relaxed) + 1u)
+#endif
 
 #if defined(_WIN32)
 #include <io.h>
@@ -41,8 +50,8 @@ uint64_t nmo_engine_frame(const nmo_engine_t *engine) {
 }
 
 bool nmo_platform_monotonic_ns(uint64_t *out) {
-    static atomic_uint_fast64_t tick = 0;
-    *out = (uint64_t)atomic_fetch_add_explicit(&tick, 1u, memory_order_relaxed) + 1u;
+    static NMO_TEST_TICK_T tick = 0;
+    *out = NMO_TEST_NEXT_TICK(&tick);
     return true;
 }
 
