@@ -30,7 +30,9 @@ void eng_emit(nmo_engine_t *engine, nmo_engine_event_kind_t kind, int32_t node,
 {
     bool trace = engine->trace && (unsigned)kind < 64 &&
                  (engine->trace_events & (UINT64_C(1) << (unsigned)kind));
-    if (!trace && engine->options.fail_on == 0) {
+    bool observe = engine->activity_observer && (kind == NMO_ENGINE_EVENT_MESSAGE_SENT ||
+                                                  kind == NMO_ENGINE_EVENT_UNKNOWN_BLOCK);
+    if (!trace && !observe && engine->options.fail_on == 0) {
         return;
     }
     nmo_engine_event_t event = {
@@ -67,9 +69,9 @@ void eng_emit(nmo_engine_t *engine, nmo_engine_event_kind_t kind, int32_t node,
         engine->failed = true;
         engine->failure = event;
     }
-    if (trace) {
+    if (trace || observe) {
         eng_enter_callback_scope(engine);
-        engine->trace(&event, engine->trace_user_data);
+        (trace ? engine->trace : engine->activity_observer)(&event, engine->trace_user_data);
         eng_leave_callback_scope(engine);
     }
 }

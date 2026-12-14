@@ -57,6 +57,11 @@ NMO_API void nmo_engine_set_trace(nmo_engine_t *engine, nmo_engine_trace_fn fn, 
  * Calling nmo_engine_set_trace again restores all events. */
 NMO_API void nmo_engine_set_trace_events(nmo_engine_t *engine, uint64_t events);
 
+/** Observe sent messages and unknown blocks without enabling instruction tracing.
+ * Replaces the trace callback. Setting a trace also clears this observer. */
+NMO_API void nmo_engine_set_activity_observer(nmo_engine_t *engine, nmo_engine_trace_fn fn,
+                                               void *user_data);
+
 /** Total building block executions, including unknown blocks. */
 NMO_API uint64_t nmo_engine_block_executions(const nmo_engine_t *engine);
 

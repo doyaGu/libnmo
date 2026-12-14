@@ -350,11 +350,20 @@ const nmo_script_model_t *nmo_engine_script_model(const nmo_engine_t *engine)
     return engine != NULL && engine->modules.count > 0 ? NMO_ARRAY_DATA(eng_module_t, &engine->modules)[0].model : NULL;
 }
 
+void nmo_engine_set_activity_observer(nmo_engine_t *engine, nmo_engine_trace_fn fn, void *user_data)
+{
+    if (!engine || !eng_engine_on_owner_thread(engine)) return;
+    engine->trace = NULL;
+    engine->activity_observer = fn;
+    engine->trace_user_data = user_data;
+}
+
 void nmo_engine_set_trace(nmo_engine_t *engine, nmo_engine_trace_fn fn, void *user_data)
 {
     if (engine != NULL && eng_engine_on_owner_thread(engine)) {
         engine->trace_events = UINT64_MAX;
         engine->trace = fn;
+        engine->activity_observer = NULL;
         engine->trace_user_data = user_data;
     }
 }

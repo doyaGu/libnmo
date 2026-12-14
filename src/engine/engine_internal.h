@@ -144,6 +144,7 @@ struct nmo_engine {
     uint64_t block_executions;
     uint64_t trace_events;
     nmo_engine_trace_fn trace;
+    nmo_engine_trace_fn activity_observer;
     void *trace_user_data;
 
     /* The managers */

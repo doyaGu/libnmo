@@ -1797,16 +1797,15 @@ static void run_print_probe(size_t index, const run_probe_result_t *result)
  * blocks and execution counts, without a model lookup for each execution. */
 static bool run_compact_trace(const run_args_t *args)
 {
-    return (args->pool || args->search) && args->quiet && !args->record_uses && !args->trace;
+    return (args->control || args->pool || args->search) && args->quiet && !args->record_uses && !args->trace;
 }
 
 static void run_install_trace(nmo_engine_t *engine, run_state_t *state)
 {
-    nmo_engine_set_trace(engine, run_trace, state);
-    if (run_compact_trace(state->args)) {
-        nmo_engine_set_trace_events(engine, (UINT64_C(1) << NMO_ENGINE_EVENT_MESSAGE_SENT) |
-                                            (UINT64_C(1) << NMO_ENGINE_EVENT_UNKNOWN_BLOCK));
-    }
+    if (run_compact_trace(state->args))
+        nmo_engine_set_activity_observer(engine, run_trace, state);
+    else
+        nmo_engine_set_trace(engine, run_trace, state);
 }
 
 /* The main route and its progress stay with the parent. Each candidate begins
@@ -1825,8 +1824,7 @@ static bool run_probe_candidate(nmo_engine_t *engine, const run_state_t *state,
         memcpy(steer.ids, parent_steer->ids, bytes);
     }
     run_state_t branch = {.engine = engine, .progress.gameplay = state->progress.gameplay};
-    nmo_engine_set_trace(engine, run_gameplay_trace, &branch);
-    nmo_engine_set_trace_events(engine, UINT64_C(1) << NMO_ENGINE_EVENT_MESSAGE_SENT);
+    nmo_engine_set_activity_observer(engine, run_gameplay_trace, &branch);
     control.steering = false;
     control.keys = mask;
     run_control_keys(engine, &control);
@@ -2365,6 +2363,8 @@ static int run_world(nmo_cmd_ctx_t *ctx, const run_args_t *args,
     (void)lane;
 #endif
     nmo_engine_options_t options = nmo_engine_options_default();
+    if ((args->search || args->pool) && run_compact_trace(args))
+        options.exec_flags |= NMO_ENGINE_EXEC_SKIP_COUNTERS;
     options.unknown_block = args->unknown;
     options.max_iterations = (int32_t)args->max_iterations;
     options.random_seed = args->seed;
