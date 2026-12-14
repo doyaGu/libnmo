@@ -63,6 +63,49 @@ typedef struct nmo_engine_block_desc {
 /** All mutable state that affects later frames is stored by the engine. */
 #define NMO_ENGINE_BLOCK_CHECKPOINT_SAFE 0x00000001u
 
+/* Declared properties of the final function, independent of checkpoint safety. */
+typedef enum nmo_engine_block_intrinsic {
+    NMO_ENGINE_INTRINSIC_NONE = 0,
+
+    NMO_ENGINE_INTRINSIC_NOP,
+    NMO_ENGINE_INTRINSIC_BINARY_SWITCH,
+    NMO_ENGINE_INTRINSIC_PARAMETER_SELECTOR,
+    NMO_ENGINE_INTRINSIC_IDENTITY,
+    NMO_ENGINE_INTRINSIC_OP,
+    NMO_ENGINE_INTRINSIC_TEST,
+    NMO_ENGINE_INTRINSIC_SWITCH_ON_PARAMETER,
+    NMO_ENGINE_INTRINSIC_SWITCH_ON_MESSAGE,
+    NMO_ENGINE_INTRINSIC_GET_DELTA_TIME_F32,
+    NMO_ENGINE_INTRINSIC_GET_DELTA_TIME_I32,
+    NMO_ENGINE_INTRINSIC_PER_SECOND,
+    NMO_ENGINE_INTRINSIC_DELAYER,
+    NMO_ENGINE_INTRINSIC_TIMER_F32,
+    NMO_ENGINE_INTRINSIC_TIMER_I32,
+    NMO_ENGINE_INTRINSIC_COUNTER_V1,
+    NMO_ENGINE_INTRINSIC_COUNTER_V2,
+    NMO_ENGINE_INTRINSIC_SEQUENCER_V1,
+    NMO_ENGINE_INTRINSIC_SEQUENCER_V2,
+    NMO_ENGINE_INTRINSIC_KEEP_ACTIVE,
+    NMO_ENGINE_INTRINSIC_STATISTICS,
+
+} nmo_engine_block_intrinsic_t;
+
+#define NMO_ENGINE_BLOCK_NO_TOPOLOGY_MUTATION  0x00000002u
+#define NMO_ENGINE_BLOCK_NO_GRAPH_STATE_READ   0x00000004u
+#define NMO_ENGINE_BLOCK_NO_REENTRY            0x00000008u
+
+NMO_API nmo_status_t nmo_engine_register_block_intrinsic(
+    nmo_engine_t *engine,
+    const nmo_engine_block_desc_t *desc,
+    uint32_t flags,
+    nmo_engine_block_intrinsic_t intrinsic);
+
+NMO_API void nmo_engine_block_set_function_intrinsic(
+    nmo_engine_block_t *block,
+    nmo_engine_block_fn fn,
+    uint32_t caps_flags,
+    nmo_engine_block_intrinsic_t intrinsic);
+
 /**
  * Register a building block function, replacing a built-in one for the same
  * GUID. Only before nmo_engine_start(). The name is copied.

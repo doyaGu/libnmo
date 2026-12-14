@@ -126,7 +126,12 @@ typedef struct nmo_engine_options {
     uint64_t fail_on;
     /* How the engine keeps the files it loads; zeroed: the defaults */
     nmo_engine_file_options_t files;
+    uint32_t exec_flags;
 } nmo_engine_options_t;
+
+#define NMO_ENGINE_EXEC_SKIP_COUNTERS 0x01u
+#define NMO_ENGINE_EXEC_DISABLE_VM    0x02u
+#define NMO_ENGINE_EXEC_VERIFY_VM     0x04u
 
 NMO_API nmo_engine_options_t nmo_engine_options_default(void);
 

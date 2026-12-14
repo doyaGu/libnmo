@@ -97,6 +97,7 @@ typedef struct eng_block_entry {
     char *name;
     nmo_engine_block_fn search_flow; /* registered only by opted-in presentation packs */
     uint32_t registration_flags;
+    nmo_engine_block_intrinsic_t intrinsic;
     uint32_t callback_mask;
     void *callback_arg;
 } eng_block_entry_t;
@@ -136,6 +137,8 @@ typedef struct eng_node {
     bool changing_owner;    /* the root of a tree receiving ownership callbacks */
     const eng_block_entry_t *block;
     nmo_engine_block_fn fn;
+    nmo_engine_block_intrinsic_t intrinsic;
+    uint32_t caps;
     nmo_guid_t op_guid;     /* an Op building block's operation */
 
     /* Ranges of engine->indexes, by position; a missing item is -1. */

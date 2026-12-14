@@ -554,6 +554,8 @@ static void copy_behavior_state(nmo_engine_t *engine, const copy_set_t *set,
         if (source->block != NULL) {
             dest->block = source->block;
             dest->fn = source->fn;
+            dest->caps = source->caps;
+            dest->intrinsic = source->intrinsic;
         }
         return;
     }

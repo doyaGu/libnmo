@@ -151,6 +151,8 @@ static nmo_status_t create_engine(nmo_document_t *document, nmo_context_t *ctx,
             size = sizeof(engine->options);
         }
         memcpy(&engine->options, options, size);
+        if (size < offsetof(nmo_engine_options_t, exec_flags) + sizeof(options->exec_flags))
+            engine->options.exec_flags = 0;
         engine->options.struct_size = sizeof(engine->options);
     }
     engine->iteration_budget_override = engine->options.max_iterations > 0;

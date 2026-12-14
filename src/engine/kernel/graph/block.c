@@ -43,11 +43,14 @@ static eng_block_entry_t *eng_find_block(const nmo_engine_t *engine, nmo_guid_t 
     return NULL;
 }
 
-static nmo_status_t register_block(nmo_engine_t *engine, const nmo_engine_block_desc_t *desc,
-                                   uint32_t flags)
+#define ENG_BLOCK_CAPS (NMO_ENGINE_BLOCK_NO_TOPOLOGY_MUTATION | NMO_ENGINE_BLOCK_NO_GRAPH_STATE_READ | NMO_ENGINE_BLOCK_NO_REENTRY)
+
+nmo_status_t nmo_engine_register_block_intrinsic(nmo_engine_t *engine, const nmo_engine_block_desc_t *desc,
+                                   uint32_t flags, nmo_engine_block_intrinsic_t intrinsic)
 {
     if (engine == NULL || desc == NULL || (desc->function == NULL && desc->callback == NULL) ||
-        nmo_guid_is_null(desc->guid) || (flags & ~NMO_ENGINE_BLOCK_CHECKPOINT_SAFE)) {
+        nmo_guid_is_null(desc->guid) || (flags & ~(NMO_ENGINE_BLOCK_CHECKPOINT_SAFE | ENG_BLOCK_CAPS)) ||
+        (unsigned)intrinsic > NMO_ENGINE_INTRINSIC_STATISTICS) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     if (engine->started) {
@@ -83,6 +86,7 @@ static nmo_status_t register_block(nmo_engine_t *engine, const nmo_engine_block_
     nmo_free(engine->host_allocator, entry->name);
     entry->search_flow = NULL;
     entry->registration_flags = flags;
+    entry->intrinsic = intrinsic;
     entry->desc = *desc;
     entry->name = name;
     entry->desc.name = name;
@@ -96,14 +100,14 @@ static nmo_status_t register_block(nmo_engine_t *engine, const nmo_engine_block_
 
 nmo_status_t nmo_engine_register_block(nmo_engine_t *engine, const nmo_engine_block_desc_t *desc)
 {
-    return register_block(engine, desc, 0);
+    return nmo_engine_register_block_intrinsic(engine, desc, 0, NMO_ENGINE_INTRINSIC_NONE);
 }
 
 nmo_status_t nmo_engine_register_block_ex(nmo_engine_t *engine,
                                           const nmo_engine_block_desc_t *desc,
                                           uint32_t flags)
 {
-    return register_block(engine, desc, flags);
+    return nmo_engine_register_block_intrinsic(engine, desc, flags, NMO_ENGINE_INTRINSIC_NONE);
 }
 
 nmo_status_t eng_register_builtin_block(nmo_engine_t *engine,
@@ -150,6 +154,16 @@ bool nmo_engine_has_block(const nmo_engine_t *engine, nmo_guid_t guid)
     return engine != NULL && eng_find_block(engine, guid) != NULL;
 }
 
+static void bind_function(nmo_engine_t *engine, eng_node_t *node)
+{
+    const eng_block_entry_t *entry = node->block;
+    node->fn = entry ? entry->desc.function : NULL;
+    node->intrinsic = entry ? entry->intrinsic : NMO_ENGINE_INTRINSIC_NONE;
+    node->caps = entry ? entry->registration_flags & ENG_BLOCK_CAPS : 0;
+    if (node->intrinsic == NMO_ENGINE_INTRINSIC_STATISTICS)
+        engine->options.exec_flags &= ~NMO_ENGINE_EXEC_SKIP_COUNTERS;
+}
+
 static nmo_status_t notify_edition(nmo_engine_t *engine,
     nmo_object_id_t behavior_id, uint32_t message, int32_t *out_result)
 {
@@ -160,7 +174,7 @@ static nmo_status_t notify_edition(nmo_engine_t *engine,
     int32_t index = eng_map_get(&engine->node_map,behavior_id);
     if (index < 0 || !NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[index].uses_function || eng_destroyed(engine, behavior_id)) return NMO_ERR_NOT_FOUND;
     eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[index];
-    if (!engine->started) { node->block = eng_find_block(engine,node->prototype); node->fn = node->block != NULL ? node->block->desc.function : NULL; }
+    if (!engine->started) { node->block = eng_find_block(engine,node->prototype); bind_function(engine, node); }
     if (node->block == NULL) return NMO_ERR_NOT_SUPPORTED;
     int result = eng_block_callback(engine,index,message);
     if (out_result != NULL) *out_result = result;
@@ -188,7 +202,7 @@ void eng_bind_blocks(nmo_engine_t *engine, size_t first_node)
             continue;
         }
         node->block = eng_find_block(engine, node->prototype);
-        node->fn = node->block != NULL ? node->block->desc.function : NULL;
+        bind_function(engine, node);
     }
 }
 
@@ -394,7 +408,20 @@ void *nmo_engine_block_user_data(const nmo_engine_block_t *block)
 
 void nmo_engine_block_set_function(nmo_engine_block_t *block, nmo_engine_block_fn fn)
 {
-    eng_block_node(block)->fn = fn;
+    nmo_engine_block_set_function_intrinsic(block, fn, 0, NMO_ENGINE_INTRINSIC_NONE);
+}
+
+void nmo_engine_block_set_function_intrinsic(nmo_engine_block_t *block, nmo_engine_block_fn fn,
+                                              uint32_t caps, nmo_engine_block_intrinsic_t intrinsic)
+{
+    if (!block) return;
+    eng_node_t *node = eng_block_node(block);
+    node->fn = fn;
+    node->intrinsic = fn && (unsigned)intrinsic <= NMO_ENGINE_INTRINSIC_STATISTICS ?
+                      intrinsic : NMO_ENGINE_INTRINSIC_NONE;
+    node->caps = fn ? caps & ENG_BLOCK_CAPS : 0;
+    if (node->intrinsic == NMO_ENGINE_INTRINSIC_STATISTICS)
+        block->engine->options.exec_flags &= ~NMO_ENGINE_EXEC_SKIP_COUNTERS;
 }
 
 void *nmo_engine_block_state(nmo_engine_block_t *block, size_t size)
