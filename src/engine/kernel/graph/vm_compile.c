@@ -187,6 +187,24 @@ static bool inline_child(eng_vm_ir_t *ir, const eng_node_t *n, uint16_t slot)
     eng_param_t *src = eng_param_real_source(e, in);
     if (!n->input_count || !n->output_count) return false;
     switch (n->intrinsic) {
+    case NMO_ENGINE_INTRINSIC_GET_CELL: {
+        if (n->input_count != 1 || n->output_count != 2 || n->pin_count != 2 || n->pout_count != 1)
+            return false;
+        eng_param_t *col = eng_param_real_source(e, parameter(e, *eng_index(e, n->first_pin + 1)));
+        eng_param_t *target = eng_param_real_source(e, parameter(e, n->target));
+        if (n->target >= 0 && (!hot(target) || target->operation >= 0)) return false;
+        if (!hot(src) || !hot(col) || !hot(out) || src->operation >= 0 || col->operation >= 0 ||
+            src->value.size != 4 || col->value.size != 4 || out->value.size != 4 ||
+            out->kind != ENG_PARAM_OUTPUT || out->destination_count || out->myself) return false;
+        uint32_t row = handle(src).idx, column = handle(col).idx, dst = handle(out).idx;
+        if (row >= UINT16_MAX || column >= UINT16_MAX || dst >= UINT16_MAX) return false;
+        uint8_t type = nmo_guid_equals(out->type, CKPGUID_INT) ? CKARRAYTYPE_INT :
+                       nmo_guid_equals(out->type, CKPGUID_FLOAT) ? CKARRAYTYPE_FLOAT : 0;
+        if (!type) return false;
+        emit(ir, (eng_ir_inst_t){.op = VM_BB_GET_CELL, .d = type, .a = (uint8_t)dst,
+                                 .b = (uint8_t)(dst >> 8), .imm = row | (column << 16)});
+        return true;
+    }
     case NMO_ENGINE_INTRINSIC_COUNTDOWN: {
         if (n->input_count != 2 || n->local_count < 2) return false;
         eng_param_t *delay = parameter(e, *eng_index(e, n->first_local + 1));
@@ -581,6 +599,7 @@ static bool refresh_sizes(nmo_engine_t *e, nmo_vm_proto_t *p)
         switch ((uint8_t)ins) {
         case VM_LD_U32: case VM_LD_F32: case VM_LD_BOOL_BYTE:
         case VM_BB_COUNTDOWN: case VM_BB_SWITCH_WORD: case VM_ST_U32: case VM_ST_F32: size = 4; break;
+        case VM_BB_GET_CELL:
         case VM_BB_TEST_WORDS:
             for (unsigned shift = 16; shift <= 48; shift += 16) {
                 eng_param_h arg = {(uint16_t)(ins >> shift)};

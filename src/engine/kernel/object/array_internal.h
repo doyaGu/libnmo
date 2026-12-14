@@ -30,11 +30,6 @@
 #include <string.h>
 
 
-static inline eng_cell_t *eng_array_cell(const eng_array_t *array, size_t row, size_t column)
-{
-    return &array->cells[row * array->column_count + column];
-}
-
 void eng_cell_retire(nmo_engine_t *engine, const eng_column_t *column, eng_cell_t *cell);
 eng_cell_t eng_cell_view(const nmo_engine_t *engine, const eng_cell_t *cell);
 eng_cell_t *eng_lookup_cell(const nmo_engine_t *engine, nmo_object_id_t array_id,

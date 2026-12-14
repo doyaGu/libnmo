@@ -647,6 +647,25 @@ begin_child:
         /* Inline table of relative JMP instructions followed by the default. */
         pc += R[D].u32 < IMM ? R[D].u32 : IMM;
         NEXT();
+    CASE(BB_GET_CELL) {
+        /* No live cell pointer crosses a callback. On a schema change or
+           invalid target, the original function still sees both inputs. */
+        const eng_array_t *array = eng_find_array(e, nmo_engine_block_target(&block));
+        uint32_t row = eng_param_load_u32_fast(e, (eng_param_h){(uint16_t)IMM});
+        uint32_t column = eng_param_load_u32_fast(e, (eng_param_h){AUX});
+        if (!array || array->row_count > INT32_MAX || row >= array->row_count || column > INT32_MAX ||
+            column >= array->column_count || array->columns[column].type != D) {
+            flush(f);
+            flushed = true;
+            result = eng_block_call(e, child, node_at(e, child)->fn);
+            NEXT();
+        }
+        uint32_t value = eng_array_cell(array, row, column)->value;
+        set_pulse(e, node_at(e, child)->first_input, 0, false);
+        eng_param_store_u32_fast(e, (eng_param_h){(uint16_t)(ins >> 16)}, value);
+        set_pulse(e, node_at(e, child)->first_output, 0, true);
+        NEXT();
+    }
     CASE(BB_COUNTDOWN) {
         /* The child prelude has already counted this execution. On expiry or
            either input pulse invoke the live function with the canonical queue. */

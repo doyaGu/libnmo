@@ -44,6 +44,11 @@ typedef struct eng_array {
     int32_t sort_column;    /* m_ColumnIndex */
 } eng_array_t;
 
+static inline eng_cell_t *eng_array_cell(const eng_array_t *array, size_t row, size_t column)
+{
+    return &array->cells[row * array->column_count + column];
+}
+
 /* A CKGroup: its objects now, by engine ID. */
 typedef struct eng_group {
     nmo_object_id_t id;

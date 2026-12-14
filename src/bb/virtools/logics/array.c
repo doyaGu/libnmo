@@ -834,5 +834,9 @@ static const nmo_engine_block_desc_t logics_array_blocks[] = {
 
 nmo_status_t bb_virtools_register_logics_array(nmo_engine_t *engine)
 {
-    return bb_register_blocks(engine, logics_array_blocks, sizeof(logics_array_blocks) / sizeof(logics_array_blocks[0]));
+    static const bb_intrinsic_t known[] = {
+        {bb_get_cell, NMO_ENGINE_INTRINSIC_GET_CELL, 0},
+    };
+    return bb_register_intrinsics(engine, logics_array_blocks, sizeof(logics_array_blocks) / sizeof(logics_array_blocks[0]),
+                                  known, sizeof(known) / sizeof(known[0]));
 }

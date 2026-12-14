@@ -91,6 +91,8 @@ typedef enum nmo_engine_block_intrinsic {
     /* With both inputs idle and signed local 1 > 1, decrement the local and
        request the next frame. All other cases execute the registered function. */
     NMO_ENGINE_INTRINSIC_COUNTDOWN,
+    /* Get Cell with row/column inputs and success/failure outputs. */
+    NMO_ENGINE_INTRINSIC_GET_CELL,
 
 } nmo_engine_block_intrinsic_t;
 

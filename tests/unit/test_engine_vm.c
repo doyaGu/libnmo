@@ -820,7 +820,58 @@ TEST(engine_vm, wide_fanout_rearms_above_bit_63_and_delayed_sibling_survives)
     fixture_end(pair + 1);
 }
 
+TEST(engine_vm, direct_cell_comparison_preserves_queue_and_pulses)
+{
+    for (unsigned mode = 0; mode < 5; ++mode) {
+        engine_fixture_t pair[2];
+        nmo_object_id_t yes = 0, get = 0;
+        for (int i = 0; i < 2; ++i) {
+            engine_fixture_t *f = &pair[i];
+            fixture_begin(f);
+            nmo_object_id_t table = fixture_create(f, NMO_CID_DATAARRAY, "Table");
+            get = fixture_block(f, NMO_GUID(0x33b99f51, 0x07d95c45), "Get");
+            nmo_object_id_t test = fixture_block(f, NMO_GUID(0x17d66d26, 0x726b7dec), "Compare");
+            yes = fixture_block(f, GUID_NOP, "True");
+            fixture_input_int(f, fixture_target(f, get), (int32_t)table);
+            fixture_input_int(f, BLOCK_PIN(f, get, 0), mode == 4 ? -1 : 0);
+            fixture_input_int(f, BLOCK_PIN(f, get, 1), 0);
+            fixture_input_int(f, BLOCK_PIN(f, test, 0), 1);
+            for (int j = 1; j <= 2; ++j) {
+                nmo_parameterin_state_t *pin = fixture_state(f, BLOCK_PIN(f, test, j));
+                pin->type_guid = CKPGUID_INT;
+            }
+            fixture_input_int(f, BLOCK_PIN(f, test, 2), 17);
+            ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f->tx, BLOCK_POUT(f, get, 0),
+                                                               BLOCK_PIN(f, test, 1)));
+            fixture_link(f, f->script_in, BLOCK_IN(f, get, 0), 0);
+            fixture_link(f, BLOCK_OUT(f, get, 0), BLOCK_IN(f, test, 0), 0);
+            fixture_link(f, BLOCK_OUT(f, test, 0), BLOCK_IN(f, yes, 0), 0);
+            ((nmo_behavior_state_t *)fixture_state(f, get))->priority = 3;
+            if (mode == 3) {
+                nmo_object_id_t other = fixture_block(f, GUID_NOP, "Higher Priority");
+                ((nmo_behavior_state_t *)fixture_state(f, other))->priority = 2;
+                fixture_link(f, f->script_in, BLOCK_IN(f, other, 0), 0);
+            }
+            vm_start(f, i ? NMO_ENGINE_EXEC_DISABLE_VM : 0);
+            ASSERT_EQ(NMO_OK, nmo_engine_array_insert_column(f->engine, table, -1, CKARRAYTYPE_INT, NMO_GUID_NULL));
+            int32_t row = -1;
+            ASSERT_EQ(NMO_OK, nmo_engine_array_insert_row(f->engine, table, -1, &row));
+            nmo_engine_cell_t cell = {.type = CKARRAYTYPE_INT, .value = 17};
+            ASSERT_EQ(NMO_OK, nmo_engine_array_set_cell(f->engine, table, row, 0, &cell));
+            if (mode == 1) ASSERT_EQ(NMO_OK, nmo_engine_set_io_active(f->engine, BLOCK_OUT(f, get, 1), true));
+            if (mode == 2) eng_set_node_active(f->engine, eng_map_get(&f->engine->node_map, test), true);
+        }
+        vm_pair_step(pair);
+        ASSERT_EQ(mode == 4 ? 0u : 1u, runs(pair, yes));
+        ASSERT_EQ(mode == 0 ? 1u : 0u, pair->engine->vm_host->tails);
+        ASSERT_EQ(NMO_ENGINE_INTRINSIC_GET_CELL, vm_node(pair, get)->intrinsic);
+        fixture_end(pair);
+        fixture_end(pair + 1);
+    }
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_vm, direct_cell_comparison_preserves_queue_and_pulses);
     REGISTER_TEST(engine_vm, numeric_defaults_and_word_switch_use_live_slots);
     REGISTER_TEST(engine_vm, fanout_consumes_unconnected_outputs_across_mask_limit);
     REGISTER_TEST(engine_vm, countdown_defers_only_without_input_pulses);
