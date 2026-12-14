@@ -627,6 +627,21 @@ static nmo_status_t eng_copy_out(const nmo_engine_t *engine, const eng_param_t *
 nmo_status_t nmo_engine_block_get_input_value(nmo_engine_block_t *block, int pos, void *buffer,
                                               size_t size)
 {
+    nmo_engine_t *e = block->engine;
+    eng_vm_host_t *h = e->vm_host;
+    /* Direct region restores are reconciled on VM entry. Reads made outside
+       a running program always go through the ordinary source resolver. */
+    if (h && (uint32_t)block->node < h->slot_count) {
+        const eng_vm_inputs_t *map = h->vm_cache[block->node].inputs;
+        if (map && h->vm_regs.sp && (uint32_t)pos < map->count && map->topology == h->topology_epoch && buffer) {
+            eng_param_h src = map->source[pos];
+            if (src.idx != ENG_HANDLE_NULL && (size == 4 || size == 16) && eng_param_size_tag(e, src) == size) {
+                if (size == 4) memcpy(buffer, eng_param_slot_ro(e, src.idx), 4);
+                else memcpy(buffer, eng_param_slot_ro(e, src.idx), 16);
+                return NMO_OK;
+            }
+        }
+    }
     return eng_copy_out(block->engine, eng_block_read_source(block, pos), buffer, size);
 }
 

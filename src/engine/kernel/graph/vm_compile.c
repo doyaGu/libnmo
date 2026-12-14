@@ -43,7 +43,10 @@ void eng_vm_destroy(nmo_engine_t *e)
 {
     eng_vm_host_t *h = e->vm_host;
     if (!h) return;
-    for (size_t i = 0; i < h->slot_count; ++i) free_plan(e, h->vm_cache[i].plan);
+    for (size_t i = 0; i < h->slot_count; ++i) {
+        free_plan(e, h->vm_cache[i].plan);
+        nmo_free(e->host_allocator, h->vm_cache[i].inputs);
+    }
     nmo_free(e->host_allocator, h->vm_cache);
     nmo_free(e->host_allocator, h->io_watch);
     nmo_free(e->host_allocator, h->vm_regs.data);
@@ -381,6 +384,29 @@ static bool vm_ir_build(eng_vm_ir_t *ir, uint32_t graph)
     return !ir->failed;
 }
 
+/* Bind only direct input sources for host blocks with multiple pins, never
+   values or borrowed page pointers. Operations remain at their use site. */
+static void bind_inputs(nmo_engine_t *e, eng_vm_slot_t *slot, const eng_node_t *n)
+{
+    if (!n->uses_function || n->pin_count < ENG_VM_MIN_BOUND_INPUTS ||
+        n->pin_count > ENG_VM_MAX_BOUND_INPUTS) return;
+    if (slot->inputs && slot->inputs->topology == e->vm_host->topology_epoch) return;
+    if (!slot->inputs || slot->inputs->count != n->pin_count) {
+        nmo_free(e->host_allocator, slot->inputs);
+        size_t bytes = sizeof(*slot->inputs) + n->pin_count * sizeof(eng_param_h);
+        slot->inputs = nmo_alloc(e->host_allocator, bytes, _Alignof(eng_vm_inputs_t));
+    }
+    eng_vm_inputs_t *map = slot->inputs;
+    if (!map) return;
+    map->topology = e->vm_host->topology_epoch;
+    map->count = n->pin_count;
+    for (uint32_t i = 0; i < map->count; ++i) {
+        eng_param_t *pin = parameter(e, *eng_index(e, n->first_pin + i));
+        eng_param_t *src = pin && pin->kind == ENG_PARAM_INPUT ? parameter(e, pin->source) : NULL;
+        map->source[i] = handle(hot(src) && src->kind != ENG_PARAM_INPUT && src->operation < 0 ? src : NULL);
+    }
+}
+
 static void bind_plan(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *plan)
 {
     eng_vm_host_t *h = e->vm_host;
@@ -391,6 +417,7 @@ static void bind_plan(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *plan)
         s->bound = true;
         s->parent = graph;
         s->ordinal = (uint16_t)i;
+        if (!p->children[i].inlined) bind_inputs(e, s, &NMO_ARRAY_DATA(eng_node_t, &e->nodes)[node]);
         if (eng_node_active(e, node)) eng_vm_note_child(e, node, true, false);
         if (eng_node_wait_msg(e, node)) eng_vm_note_child(e, node, true, true);
     }

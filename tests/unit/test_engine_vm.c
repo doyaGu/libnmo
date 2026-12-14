@@ -597,6 +597,86 @@ TEST(engine_vm, countdown_defers_only_without_input_pulses)
     fixture_end(pair + 1);
 }
 
+static int vm_read_and_rewire(nmo_engine_block_t *b)
+{
+    nmo_engine_block_activate_input(b, 0, false);
+    int32_t value = 0;
+    nmo_engine_block_get_input_value(b, 0, &value, sizeof(value));
+    if (value == 22) {
+        /* Both changes happen before returning to the VM's epoch check. */
+        uint32_t large[5] = {33};
+        nmo_engine_block_set_input_source_value(b, 0, large, sizeof(large));
+        nmo_engine_block_get_input_value(b, 0, &value, sizeof(value));
+        if (value != 33) return NMO_ENGINE_BR_GENERICERROR;
+        const eng_node_t *nodes = b->engine->nodes.data;
+        nmo_object_id_t graph = nodes[nodes[b->node].parent].id;
+        nmo_engine_replace_named_input_sources(b->engine, graph, "New", graph, "Old");
+        nmo_engine_block_get_input_value(b, 0, &value, sizeof(value));
+    }
+    nmo_engine_block_set_output_value(b, 0, &value, sizeof(value));
+    return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
+}
+
+TEST(engine_vm, bound_inputs_follow_in_call_resize_and_rewire)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+    f.region_capacity = 8u * 1024u * 1024u;
+#endif
+    nmo_object_id_t block = fixture_block(&f, GUID_NOP, "Read"), old, next, out;
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, block, 0), 0);
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                    CKPGUID_INT, "Old", &old));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                    CKPGUID_INT, "New", &next));
+    for (unsigned i = 0; i < ENG_VM_MIN_BOUND_INPUTS; ++i) {
+        nmo_object_id_t pin;
+        ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, block, NMO_SCRIPT_EDIT_PARAM_IN,
+                                                        CKPGUID_INT, "Value", &pin));
+        if (!i) ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, old, pin));
+    }
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, block, NMO_SCRIPT_EDIT_PARAM_OUT,
+                                                    CKPGUID_INT, "Read", &out));
+    fixture_commit_bare(&f, NULL);
+    const nmo_engine_block_desc_t desc = {.guid = GUID_NOP, .name = "Read", .function = vm_read_and_rewire};
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block_ex(f.engine, &desc, NMO_ENGINE_BLOCK_CHECKPOINT_SAFE));
+    int32_t value = 11;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, old, &value, sizeof(value)));
+    value = 44;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, next, &value, sizeof(value)));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    read_value(&f, out, &value, sizeof(value));
+    ASSERT_EQ(11, value);
+    uint32_t index = eng_map_get(&f.engine->node_map, block);
+    ASSERT_NOT_NULL(f.engine->vm_host->vm_cache[index].inputs);
+    ASSERT_EQ((uint32_t)eng_map_get(&f.engine->param_map, old),
+              f.engine->vm_host->vm_cache[index].inputs->source[0].idx);
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_engine_checkpoint_t *cp = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(f.engine, 0, &cp));
+#endif
+    value = 22;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, old, &value, sizeof(value)));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    read_value(&f, out, &value, sizeof(value));
+    ASSERT_EQ(44, value);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ((uint32_t)eng_map_get(&f.engine->param_map, next),
+              f.engine->vm_host->vm_cache[index].inputs->source[0].idx);
+#ifdef NMO_HAS_CHECKPOINTS
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, cp));
+    value = 55;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, old, &value, sizeof(value)));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    read_value(&f, out, &value, sizeof(value));
+    ASSERT_EQ(55, value);
+    nmo_engine_checkpoint_destroy(cp);
+#endif
+    fixture_end(&f);
+}
+
 TEST(engine_vm, key_event_preserves_priority_and_transitions)
 {
     engine_fixture_t pair[2];
@@ -692,6 +772,7 @@ TEST(engine_vm, wide_fanout_rearms_above_bit_63_and_delayed_sibling_survives)
 TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_vm, fanout_consumes_unconnected_outputs_across_mask_limit);
     REGISTER_TEST(engine_vm, countdown_defers_only_without_input_pulses);
+    REGISTER_TEST(engine_vm, bound_inputs_follow_in_call_resize_and_rewire);
     REGISTER_TEST(engine_vm, wide_fanout_rearms_above_bit_63_and_delayed_sibling_survives);
     REGISTER_TEST(engine_vm, numeric_test_rounds_integers_and_handles_disabled_operator);
     REGISTER_TEST(engine_vm, key_event_preserves_priority_and_transitions);

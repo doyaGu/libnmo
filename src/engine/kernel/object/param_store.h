@@ -52,7 +52,7 @@ static inline bool eng_param_reserve(nmo_engine_t *engine, size_t count)
 
 static inline uint8_t eng_param_size_tag(const nmo_engine_t *engine, eng_param_h h)
 {
-    return *(const uint8_t *)eng_paged_ro(&engine->param_tags, h.idx);
+    return *(const uint8_t *)eng_paged_at_ro(&engine->param_tags, h.idx, ENG_HOT_PAGE_SHIFT, sizeof(uint8_t));
 }
 
 static inline void eng_param_set_tag(nmo_engine_t *engine, eng_param_h h, uint8_t tag)

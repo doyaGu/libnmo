@@ -75,8 +75,16 @@ typedef struct eng_vm_plan {
     bool running, scan_links;
 } eng_vm_plan_t;
 
+enum { ENG_VM_MIN_BOUND_INPUTS = 2, ENG_VM_MAX_BOUND_INPUTS = 64 };
+typedef struct eng_vm_inputs {
+    uint64_t topology;
+    uint32_t count;
+    eng_param_h source[];
+} eng_vm_inputs_t;
+
 typedef struct eng_vm_slot {
     eng_vm_plan_t *plan;
+    eng_vm_inputs_t *inputs;
     uint32_t parent;
     uint16_t ordinal;
     bool bound;
