@@ -198,6 +198,32 @@ typedef struct eng_op_lookup {
     bool swap;
 } eng_op_lookup_t;
 
+typedef enum eng_op_eval_order {
+    ENG_OP_ORDER_SLOW, ENG_OP_ORDER_LR, ENG_OP_ORDER_RL_SNAP_R, ENG_OP_ORDER_RL_RELOAD_R,
+    ENG_OP_ORDER_BOOL_AND_SC, ENG_OP_ORDER_BOOL_OR_SC
+} eng_op_eval_order_t;
+
+typedef enum eng_scalar_op {
+    ENG_SC_ADD, ENG_SC_SUB, ENG_SC_MUL, ENG_SC_MIN, ENG_SC_MAX,
+    ENG_SC_EQ_BITS, ENG_SC_NE_BITS, ENG_SC_LT, ENG_SC_LE, ENG_SC_GT, ENG_SC_GE,
+    ENG_SC_AND, ENG_SC_OR, ENG_SC_XOR
+} eng_scalar_op_t;
+
+typedef struct eng_op_fast_desc {
+    eng_op_eval_order_t order;
+    eng_scalar_op_t op;
+    bool floating, boolean;
+} eng_op_fast_desc_t;
+
+typedef struct eng_publish_plan {
+    eng_param_h dest[4];
+    uint32_t count;
+} eng_publish_plan_t;
+bool eng_param_publish_plan(nmo_engine_t *engine, eng_param_h src, eng_publish_plan_t *plan);
+
+bool eng_op_classify(nmo_engine_t *engine, nmo_guid_t guid, const eng_param_t *a,
+                     const eng_param_t *b, const eng_param_t *out, eng_op_fast_desc_t *desc);
+
 /* CKStats: what a frame executed (counted as CK2 counts it), and its length */
 typedef struct eng_stats {
     float frame_time; /* ms */

@@ -390,6 +390,44 @@ nmo_status_t eng_param_copy_value(nmo_engine_t *engine, eng_param_t *dest,
     return NMO_OK;
 }
 
+#ifndef NMO_KERNEL_PROBE_COPIES
+static bool plan_publish(nmo_engine_t *engine, eng_param_h src, eng_publish_plan_t *plan,
+                         uint32_t *path, uint32_t depth)
+{
+    if (src.idx >= engine->params.count) return false;
+    eng_param_t *p = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[src.idx];
+    if (p->myself || p->array_value || p->kind == ENG_PARAM_INPUT || !p->slot_plus_one ||
+        p->deletion_shortcuts || eng_param_size_tag(engine, src) > 16) return false;
+    for (uint32_t i = 0; i < depth; ++i)
+        if (path[i] == src.idx) return false;
+    path[depth] = src.idx;
+    if (p->kind != ENG_PARAM_OUTPUT) return true;
+    for (uint32_t i = 0; i < p->destination_count; ++i) {
+        eng_param_h dst = {(uint32_t)*eng_index(engine, p->first_destination + i)};
+        if (plan->count == 4 || dst.idx >= engine->params.count) return false;
+        eng_param_t *q = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[dst.idx];
+        if (q->value.size != p->value.size || !eng_types_compatible(engine, q, p)) return false;
+        /* Only the active path is excluded. A diamond publishes the join twice. */
+        plan->dest[plan->count++] = dst;
+        if (!plan_publish(engine, dst, plan, path, depth + 1)) return false;
+    }
+    return true;
+}
+#endif
+
+bool eng_param_publish_plan(nmo_engine_t *engine, eng_param_h src, eng_publish_plan_t *plan)
+{
+    plan->count = 0;
+#ifdef NMO_KERNEL_PROBE_COPIES
+    (void)engine;
+    (void)src;
+    return false;
+#else
+    uint32_t path[5];
+    return !engine->param_delete_hooks.count && plan_publish(engine, src, plan, path, 0);
+#endif
+}
+
 typedef struct eng_publish_frame {
     eng_param_t *source;
     uint32_t next;
@@ -656,6 +694,12 @@ static eng_op_lookup_t eng_operation_find(nmo_engine_t *engine, nmo_guid_t guid,
     const nmo_type_descriptor_t *tr = out->type_desc;
     eng_op_lookup_t found = {guid, t1, t2, tr, NULL, NULL, false};
     if (tr == NULL || engine->operations_registry == NULL) return found;
+    if (engine->lookup_type_version != engine->types->registry_version ||
+        engine->lookup_op_version != engine->operations_registry->registry_version) {
+        engine->op_lookups.count = 0;
+        engine->lookup_type_version = engine->types->registry_version;
+        engine->lookup_op_version = engine->operations_registry->registry_version;
+    }
     for (size_t i = 0; i < engine->op_lookups.count; i++) {
         const eng_op_lookup_t *known = &NMO_ARRAY_DATA(eng_op_lookup_t, &engine->op_lookups)[i];
         if (known->t1 == t1 && known->t2 == t2 && known->tr == tr &&
@@ -677,6 +721,15 @@ static eng_op_lookup_t eng_operation_find(nmo_engine_t *engine, nmo_guid_t guid,
     }
     /* A nested operand update can grow the lookup cache. */
     return found;
+}
+
+bool eng_op_classify(nmo_engine_t *engine, nmo_guid_t guid, const eng_param_t *a,
+                     const eng_param_t *b, const eng_param_t *out, eng_op_fast_desc_t *desc)
+{
+    *desc = (eng_op_fast_desc_t){0};
+    if (!engine->builtin_operations || !a || !b || !out) return false;
+    eng_op_lookup_t binding = eng_operation_find(engine, guid, a, b, out);
+    return engine->builtin_operations->describe_fast(&binding, desc);
 }
 
 /* The data a registry function reads for an operand: a source-less one reads zeros, as CK's do */

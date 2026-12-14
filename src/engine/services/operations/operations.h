@@ -36,6 +36,7 @@ bool eng_operation_run_special(nmo_engine_t *engine, const eng_op_lookup_t *bind
 
 /* The functions above, as the parameter code calls them (engine->builtin_operations) */
 struct eng_builtin_operations {
+    bool (*describe_fast)(const eng_op_lookup_t *binding, eng_op_fast_desc_t *desc);
     eng_builtin_op_fn (*find)(nmo_guid_t operation, nmo_guid_t result, nmo_guid_t input1, nmo_guid_t input2);
     eng_builtin_op_fn (*find_text)(nmo_guid_t operation, nmo_guid_t result, nmo_guid_t input1,
                                    nmo_guid_t input2);

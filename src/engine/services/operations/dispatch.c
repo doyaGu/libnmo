@@ -5,6 +5,9 @@
  */
 
 #include "operations_internal.h"
+#include "type/nmo_builtin_operations.h"
+#include "type/nmo_operations.h"
+#include "type/nmo_type_guids.h"
 
 static double eng_numeric_sample(const nmo_engine_t *engine, const eng_param_t *source, bool floating)
 {
@@ -56,7 +59,45 @@ bool eng_operation_run_special(nmo_engine_t *engine, const eng_op_lookup_t *bind
     return false;
 }
 
+/* A registered replacement may use a built-in GUID. Match the actual callee too. */
+static bool describe_fast(const eng_op_lookup_t *b, eng_op_fast_desc_t *desc)
+{
+    if (!b->cell || b->builtin || b->swap || !b->t1 || b->t1 != b->t2 || !b->tr ||
+        b->t1->size != 4 || b->tr->size < 4) return false;
+    nmo_operation_fn fn = b->cell->desc.function;
+    bool fp = nmo_guid_equals(b->t1->guid, CKPGUID_FLOAT);
+    bool boolean = nmo_guid_equals(b->t1->guid, CKPGUID_BOOL);
+    if (!fp && !boolean && !nmo_guid_equals(b->t1->guid, CKPGUID_INT)) return false;
+    eng_op_fast_desc_t d = {.order = ENG_OP_ORDER_LR, .floating = fp, .boolean = boolean};
+    bool floating;
+    if (nmo_builtin_samples_arithmetic(fn)) {
+        if (nmo_guid_equals(b->guid, NMO_OP_GUID_ADD)) d.op = ENG_SC_ADD;
+        else if (nmo_guid_equals(b->guid, NMO_OP_GUID_SUBTRACT)) d.op = ENG_SC_SUB;
+        else if (nmo_guid_equals(b->guid, NMO_OP_GUID_MULTIPLY)) d.op = ENG_SC_MUL;
+        else return false;
+    } else if (nmo_builtin_is_scalar_extremum(fn, &floating)) {
+        if (fp != floating) return false;
+        d.op = nmo_guid_equals(b->guid, NMO_OP_GUID_MIN) ? ENG_SC_MIN : ENG_SC_MAX;
+        d.order = fp ? ENG_OP_ORDER_RL_RELOAD_R : ENG_OP_ORDER_RL_SNAP_R;
+    } else if (nmo_builtin_is_int_order(fn) || nmo_builtin_is_float_order(fn)) {
+        if (nmo_guid_equals(b->guid, NMO_OP_GUID_LESS)) d.op = ENG_SC_LT;
+        else if (nmo_guid_equals(b->guid, NMO_OP_GUID_LESS_EQ)) d.op = ENG_SC_LE;
+        else if (nmo_guid_equals(b->guid, NMO_OP_GUID_GREATER)) d.op = ENG_SC_GT;
+        else if (nmo_guid_equals(b->guid, NMO_OP_GUID_GREATER_EQ)) d.op = ENG_SC_GE;
+        else return false;
+    } else if (fn == nmo_builtin_bool_and || fn == nmo_builtin_bool_or) {
+        d.op = fn == nmo_builtin_bool_and ? ENG_SC_AND : ENG_SC_OR;
+        d.order = d.op == ENG_SC_AND ? ENG_OP_ORDER_BOOL_AND_SC : ENG_OP_ORDER_BOOL_OR_SC;
+    } else if (fn == nmo_builtin_bool_xor) d.op = ENG_SC_XOR;
+    else if (fn == nmo_builtin_bool_equal || fn == nmo_builtin_dword_equal) d.op = ENG_SC_EQ_BITS;
+    else if (fn == nmo_builtin_bool_not_equal || fn == nmo_builtin_dword_not_equal) d.op = ENG_SC_NE_BITS;
+    else return false;
+    *desc = d;
+    return true;
+}
+
 const struct eng_builtin_operations eng_builtin_operations = {
+    .describe_fast = describe_fast,
     .find = eng_operation_builtin,
     .find_text = eng_operation_builtin_text,
     .run_special = eng_operation_run_special,

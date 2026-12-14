@@ -45,6 +45,7 @@ struct nmo_engine {
     nmo_type_retirement_listener_t *type_retirement;
     nmo_operation_registry_t *operations_registry;
     nmo_array_t /* eng_op_lookup_t */ op_lookups;
+    uint32_t lookup_type_version, lookup_op_version;
     nmo_engine_options_t options;
     bool iteration_budget_override;
 
