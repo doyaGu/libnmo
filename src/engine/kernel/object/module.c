@@ -473,6 +473,7 @@ static void beobject_add(void *user, nmo_world_t *world, nmo_object_id_t id, voi
     eng_object_t *object = (eng_object_t *)data;
     object->id = id;
     object->order = engine->next_object_order++;
+    ++engine->beobject_generation;
 }
 
 static void beobject_remove(void *user, nmo_world_t *world, nmo_object_id_t id, void *data)
@@ -481,6 +482,7 @@ static void beobject_remove(void *user, nmo_world_t *world, nmo_object_id_t id, 
     nmo_engine_t *engine = (nmo_engine_t *)user;
     if (engine->ending) return;
     eng_object_t *object = (eng_object_t *)data;
+    ++engine->beobject_generation;
     uint32_t first_script = object->first_script;
     for (uint32_t s = 0; s < object->script_count; s++) {
         int32_t script = NMO_ARRAY_DATA(int32_t, &engine->indexes)[first_script + s];
@@ -493,9 +495,9 @@ static void beobject_remove(void *user, nmo_world_t *world, nmo_object_id_t id, 
     object->script_count = 0u;
     eng_free_indexes(engine, first_script);
     for (size_t k = 0; k < engine->listed.count; k++) {
-        if (NMO_ARRAY_DATA(nmo_object_id_t, &engine->listed)[k] == id) {
-            memmove(&NMO_ARRAY_DATA(nmo_object_id_t, &engine->listed)[k], &NMO_ARRAY_DATA(nmo_object_id_t, &engine->listed)[k + 1],
-                    (engine->listed.count - k - 1u) * sizeof(nmo_object_id_t));
+        if (NMO_ARRAY_DATA(eng_listed_t, &engine->listed)[k].id == id) {
+            memmove(&NMO_ARRAY_DATA(eng_listed_t, &engine->listed)[k], &NMO_ARRAY_DATA(eng_listed_t, &engine->listed)[k + 1],
+                    (engine->listed.count - k - 1u) * sizeof(eng_listed_t));
             engine->listed.count--;
             break;
         }

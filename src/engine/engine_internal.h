@@ -60,7 +60,9 @@ struct nmo_engine {
     nmo_array_t /* eng_block_entry_t */ blocks;
     struct nmo_hash_table *block_map; /* host-allocator GUID -> index in blocks */
     uint32_t unsafe_block_count;      /* blocks lacking CHECKPOINT_SAFE or with callback_arg */
-    nmo_array_t /* nmo_object_id_t */ listed; /* objects in the behavior manager's list, by priority */
+    nmo_array_t /* nmo_object_id_t */ pending_objects;
+    uint32_t beobject_generation;
+    nmo_array_t /* eng_listed_t */ listed; /* objects in the behavior manager's list, by priority */
     int32_t first_executed_last_frame; /* intrusive list head in engine->nodes (-1 = none) */
     nmo_array_t /* int32_t */ scratch_io; /* CheckIOsActivation's IO lists */
     eng_map_t node_map, io_map, link_map, param_map, operation_map;
@@ -301,6 +303,24 @@ static inline eng_object_t *eng_beobjects_slice(const nmo_engine_t *engine, uint
         : 0u;
     if (out_count != NULL) *out_count = count;
     return (eng_object_t *)data;
+}
+
+static inline eng_object_t *eng_listed_object(nmo_engine_t *engine, size_t k, nmo_object_id_t id)
+{
+    /* Callbacks can remove an earlier entry, move the sparse slice or reuse a row. */
+    if (k >= engine->listed.count) return eng_beobject_held(engine, id);
+    eng_listed_t *slot = &NMO_ARRAY_DATA(eng_listed_t, &engine->listed)[k];
+    if (slot->id != id) return eng_beobject_held(engine, id);
+    uint32_t count;
+    eng_object_t *base = eng_beobjects_slice(engine, &count);
+    if (slot->generation == engine->beobject_generation && slot->row < count &&
+        base[slot->row].id == id) return &base[slot->row];
+    eng_object_t *object = eng_beobject_held(engine, id);
+    if (object != NULL) {
+        slot->row = (uint32_t)(object - base);
+        slot->generation = engine->beobject_generation;
+    }
+    return object;
 }
 
 static inline eng_attr_iter_t eng_attr_iter_init(const nmo_engine_t *engine)

@@ -157,6 +157,11 @@ typedef struct eng_node {
     size_t state_size;
 } eng_node_t;
 
+typedef struct eng_listed {
+    nmo_object_id_t id;
+    uint32_t row, generation;
+} eng_listed_t;
+
 typedef struct eng_object {
     nmo_object_id_t id;
     int32_t priority;

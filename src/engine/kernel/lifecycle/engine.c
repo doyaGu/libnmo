@@ -298,6 +298,7 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     engine->block_map = NULL;
     nmo_array_dispose(&engine->blocks);
     nmo_array_dispose(&engine->listed);
+    nmo_array_dispose(&engine->pending_objects);
     nmo_array_dispose(&engine->scratch_io);
     eng_free_messages(engine);
     eng_free_saved_states(engine);

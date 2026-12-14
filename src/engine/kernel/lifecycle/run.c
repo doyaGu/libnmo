@@ -102,11 +102,11 @@ static bool eng_list_object(nmo_engine_t *engine, eng_object_t *entry)
     if (entry->listed) {
         return true;
     }
-    nmo_object_id_t *slot = NULL;
+    eng_listed_t *slot = NULL;
     if (!NMO_ARRAY_PUSH(&engine->listed, engine->world_allocator, slot)) {
         return false;
     }
-    *slot = entry->id;
+    *slot = (eng_listed_t){.id = entry->id};
     entry->listed = true;
     return true;
 }
@@ -124,7 +124,7 @@ nmo_status_t nmo_engine_start(nmo_engine_t *engine, nmo_engine_start_mode_t mode
     }
     uint32_t object_count = 0;
     (void)eng_beobjects_slice(engine, &object_count);
-    if (object_count > 0 && !NMO_ARRAY_RESERVE(nmo_object_id_t, &engine->listed, object_count, engine->world_allocator)) {
+    if (object_count > 0 && !NMO_ARRAY_RESERVE(eng_listed_t, &engine->listed, object_count, engine->world_allocator)) {
         return NMO_ERR_NOMEM;
     }
     eng_enter_callback_scope(engine);
@@ -175,7 +175,7 @@ nmo_status_t nmo_engine_start(nmo_engine_t *engine, nmo_engine_start_mode_t mode
         eng_scene_apply_environment(engine, scene);
     }
     for (size_t i = 0; i < engine->listed.count; i++) {
-        eng_object_t *entry = eng_beobject_held(engine, NMO_ARRAY_DATA(nmo_object_id_t, &engine->listed)[i]);
+        eng_object_t *entry = eng_beobject_held(engine, NMO_ARRAY_DATA(eng_listed_t, &engine->listed)[i].id);
         if (entry != NULL) entry->listed = false;
     }
     engine->listed.count = 0;
@@ -290,7 +290,7 @@ nmo_status_t eng_reset_current_scene(nmo_engine_t *engine)
 {
     uint32_t object_count = 0;
     (void)eng_beobjects_slice(engine, &object_count);
-    if (object_count > 0 && !NMO_ARRAY_RESERVE(nmo_object_id_t, &engine->listed, object_count, engine->world_allocator)) {
+    if (object_count > 0 && !NMO_ARRAY_RESERVE(eng_listed_t, &engine->listed, object_count, engine->world_allocator)) {
         return NMO_ERR_NOMEM;
     }
     engine->scene_launch = false;
@@ -375,7 +375,7 @@ static nmo_status_t eng_launch_pending_scene(nmo_engine_t *engine)
     if (status != NMO_OK) return status;
     uint32_t object_count = 0;
     (void)eng_beobjects_slice(engine, &object_count);
-    if (object_count > 0 && !NMO_ARRAY_RESERVE(nmo_object_id_t, &engine->listed, object_count, engine->world_allocator)) {
+    if (object_count > 0 && !NMO_ARRAY_RESERVE(eng_listed_t, &engine->listed, object_count, engine->world_allocator)) {
         return NMO_ERR_NOMEM;
     }
 
@@ -389,10 +389,11 @@ static nmo_status_t eng_launch_pending_scene(nmo_engine_t *engine)
     bool switching = scene != eng_current_scene(engine);
     engine->current_scene = scene == &engine->level_scene ? 0 : scene->id;
     for (size_t k = 0; k < engine->listed.count; k++) {
-        eng_object_t *entry = eng_beobject_held(engine, NMO_ARRAY_DATA(nmo_object_id_t, &engine->listed)[k]);
+        eng_object_t *entry = eng_beobject_held(engine, NMO_ARRAY_DATA(eng_listed_t, &engine->listed)[k].id);
         if (entry != NULL) entry->listed = false;
     }
     engine->listed.count = 0;
+    engine->pending_objects.count = 0;
     /* CKLevel::LaunchScene clears both the behavior list and pending object requests. */
     eng_object_t *objects = eng_beobjects_slice(engine, &object_count);
     for (uint32_t i = 0; i < object_count; i++) {
