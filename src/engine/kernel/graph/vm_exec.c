@@ -216,9 +216,8 @@ static void fan_out(vm_frame_t *f, uint32_t child)
     }
 }
 
-static inline void count_inline(nmo_engine_t *e, uint32_t child)
+static inline void count_block(nmo_engine_t *e, uint32_t child)
 {
-    ++e->vm_host->inline_calls;
     eng_set_node_exec_last(e, child, true);
     if (eng_count_executions(e)) {
         uint64_t *count = eng_paged_mut(e, &e->hot.node_executions_hot, child);
@@ -544,7 +543,8 @@ begin_child:
             goto call_child;
         }
         /* Keep the queue local until an instruction can invoke a callback. */
-        count_inline(e, child);
+        ++e->vm_host->inline_calls;
+        count_block(e, child);
         NEXT();
     CASE(LD_IMM32)
         R[D].u32 = IMM;
@@ -717,7 +717,19 @@ call_child:
             flush(f);
             flushed = true;
         }
-        (void)eng_execute(e, (int32_t)IMM);
+        /* A live BB can use the current frame's block context. Keep the
+           scheduler for subgraphs, unbound blocks and presentation policy.
+           Resolve the function on each call. No world pointer survives it. */
+        if (OP == VM_CALL_BB_HOST && node_at(e, child)->fn &&
+            !(node_at(e, child)->block && node_at(e, child)->block->search_flow)) {
+            if (!eng_destroyed(e, node_at(e, child)->id) && !e->failed) {
+                count_block(e, child);
+                int rc = node_at(e, child)->fn(&block);
+                if (!(rc & NMO_ENGINE_BR_ACTIVATENEXTFRAME)) eng_set_node_active(e, child, false);
+                if (ENG_UNLIKELY(e->trace || e->options.fail_on))
+                    eng_emit(e, NMO_ENGINE_EVENT_EXECUTE, child, 0, rc);
+            }
+        } else (void)eng_execute(e, (int32_t)IMM);
         if (ENG_UNLIKELY(e->failed || e->shutdown_requested)) goto failed;
         ins = p->code[pc];
         goto route_child;
@@ -826,7 +838,8 @@ static inline bool defer_graph(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *p
         uint32_t delay = eng_param_load_u32_fast(e, word);
         if (delay <= 1 || delay > INT32_MAX) return false;
         eng_set_node_in_stack(e, child, false);
-        count_inline(e, child);
+        ++e->vm_host->inline_calls;
+        count_block(e, child);
         eng_param_store_u32_fast(e, word, delay - 1);
     } else if (!(plan->waiting || plan->waiting_count)) return false;
     if (eng_count_executions(e)) e->profile.frame.links_parsed += (int32_t)plan->proto.link_count;
