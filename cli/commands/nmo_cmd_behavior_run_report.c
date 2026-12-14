@@ -2,6 +2,36 @@
 #include "behavior/nmo_script_model.h"
 
 #include <stdlib.h>
+#include <string.h>
+
+bool run_vm_frame(FILE *stream, bool record, const nmo_engine_t *engine)
+{
+    nmo_engine_vm_frame_t state;
+    if (!nmo_engine_vm_frame(engine, &state) || !state.size) return false;
+    uint64_t size = state.size;
+    if (record) return fwrite(&size, sizeof(size), 1, stream) == 1 &&
+                       fwrite(state.bytes, 1, state.size, stream) == state.size;
+    uint8_t buffer[16384];
+    if (fread(&size, sizeof(size), 1, stream) != 1 || size != state.size) {
+        fprintf(stderr, "VM frame %llu has a missing or different length\n",
+                (unsigned long long)nmo_engine_frame(engine));
+        return false;
+    }
+    for (size_t pos = 0; pos < state.size;) {
+        size_t count = state.size - pos;
+        if (count > sizeof(buffer)) count = sizeof(buffer);
+        size_t got = fread(buffer, 1, count, stream);
+        if (got != count || memcmp(buffer, state.bytes + pos, count)) {
+            size_t i = 0;
+            while (i < got && buffer[i] == state.bytes[pos + i]) ++i;
+            fprintf(stderr, "VM mismatch at frame %llu, byte %zu of %zu\n",
+                    (unsigned long long)nmo_engine_frame(engine), pos + i, state.size);
+            return false;
+        }
+        pos += count;
+    }
+    return true;
+}
 
 /* "Name#id" from the script model of the file the engine runs it from; NULL on OOM. */
 char *run_label_dup(const nmo_engine_t *engine, nmo_object_id_t id)

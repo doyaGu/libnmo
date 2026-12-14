@@ -95,6 +95,8 @@ typedef struct run_args {
     bool mipmaps;         /* --mipmaps: the window mipmaps every texture */
     bool headless;        /* --headless: the --shot frames drawn in memory, without a window */
     run_renderer_t renderer; /* --renderer */
+    const char *vm_record, *vm_verify;
+    bool disable_vm;
     bool search;          /* --headless-search: allow pure presentation leaves to be skipped */
     bool quiet;           /* --quiet, or a window played until it closes: no events listed */
     bool control;         /* stdin step commands; the engine waits between commands */
@@ -2363,6 +2365,8 @@ static int run_world(nmo_cmd_ctx_t *ctx, const run_args_t *args,
     (void)lane;
 #endif
     nmo_engine_options_t options = nmo_engine_options_default();
+    if (args->vm_record || args->vm_verify) options.exec_flags |= NMO_ENGINE_EXEC_VERIFY_VM;
+    if (args->vm_record || args->disable_vm) options.exec_flags |= NMO_ENGINE_EXEC_DISABLE_VM;
     if ((args->search || args->pool) && run_compact_trace(args))
         options.exec_flags |= NMO_ENGINE_EXEC_SKIP_COUNTERS;
     options.unknown_block = args->unknown;
@@ -2511,6 +2515,15 @@ static int run_world(nmo_cmd_ctx_t *ctx, const run_args_t *args,
         steer.id_count = names;
         steer.ids = (nmo_object_id_t *)calloc(names, sizeof(nmo_object_id_t)); /* NULL: looked up each frame */
     }
+    FILE *vm_stream = NULL;
+    if (status == NMO_OK && (args->vm_record || args->vm_verify)) {
+        const char *path = args->vm_record ? args->vm_record : args->vm_verify;
+        vm_stream = fopen(path, args->vm_record ? "wb" : "rb");
+        if (!vm_stream) {
+            fprintf(stderr, "Error opening VM stream %s\n", path);
+            status = NMO_ERR_INVALID_ARGUMENT;
+        }
+    }
     FILE *physics_log = NULL;
     if (status == NMO_OK && args->physics_log != NULL) {
         physics_log = fopen(args->physics_log, "w");
@@ -2602,6 +2615,10 @@ static int run_world(nmo_cmd_ctx_t *ctx, const run_args_t *args,
             /* Release steering keys on the frame after the level finishes. */
             steer.route.last = f;
         }
+        if (status == NMO_OK && vm_stream && !run_vm_frame(vm_stream, args->vm_record != NULL, engine)) {
+            status = NMO_ERR_VALIDATION_FAILED;
+            exit_code = NMO_CLI_EXIT_STRICT_FAILURE;
+        }
         if (status == NMO_OK && physics_log != NULL && !run_log_physics(physics_log, engine)) {
             status = NMO_ERR_INVALID_ARGUMENT;
         }
@@ -2614,6 +2631,19 @@ static int run_world(nmo_cmd_ctx_t *ctx, const run_args_t *args,
         if (status == NMO_OK && lua != NULL && !run_lua_frame(lua, f)) {
             break; /* the script stopped the run, or failed */
         }
+    }
+    if (vm_stream) {
+        nmo_engine_vm_frame_t stats = {0};
+        nmo_engine_vm_frame(engine, &stats);
+        if (args->vm_verify && status == NMO_OK && (!stats.graphs || fgetc(vm_stream) != EOF || ferror(vm_stream))) {
+            fprintf(stderr, "VM comparison incomplete (unused stream data or no VM graph ran)\n");
+            exit_code = NMO_CLI_EXIT_STRICT_FAILURE;
+        }
+        if (fclose(vm_stream)) exit_code = NMO_CLI_EXIT_IO_ERROR;
+        fprintf(stderr, "VM frames=%llu graphs=%llu compiled=%llu inline=%llu tails=%llu exits=%llu\n",
+                (unsigned long long)nmo_engine_frame(engine), (unsigned long long)stats.graphs,
+                (unsigned long long)stats.compiled, (unsigned long long)stats.inline_calls,
+                (unsigned long long)stats.tails, (unsigned long long)stats.osr_exits);
     }
     if (state.uses != NULL) {
         if (!run_uses_write(state.uses, args->record_uses) && exit_code == NMO_CLI_EXIT_SUCCESS) {
@@ -2835,6 +2865,9 @@ static bool run_parse_args(nmo_cmd_ctx_t *c, int argc, char **argv, bool expect_
         {"--window", "-w", NMO_OPT_FLAG,
          "Show the frames in a window and play with its keyboard and mouse, until it closes"},
         {"--shot", NULL, NMO_OPT_STRING, "Save the window at frames: FILE.png@FRAME,..."},
+        {"--disable-vm", NULL, NMO_OPT_FLAG, "Run behavior graphs with the interpreter"},
+        {"--vm-record", NULL, NMO_OPT_STRING, "Write interpreter frame states for --verify-vm"},
+        {"--verify-vm", NULL, NMO_OPT_STRING, "Compare every VM frame with an interpreter stream"},
         {"--headless-strict", NULL, NMO_OPT_FLAG,
          "Run without drawing, keeping all script and media state (default without a view)"},
         {"--headless-search", NULL, NMO_OPT_FLAG,
@@ -2855,7 +2888,7 @@ static bool run_parse_args(nmo_cmd_ctx_t *c, int argc, char **argv, bool expect_
            OPT_KEEP_CHUNKS, OPT_TRACE, OPT_KEYS, OPT_STEER, OPT_STEER_OBJECT, OPT_STEER_LOG,
            OPT_PHYSICS_LOG, OPT_CONTROL, OPT_POOL, OPT_POOL_CACHE, OPT_OBSERVE, OPT_OBSERVE_ARRAY,
            OPT_RECORD_USES, OPT_LUA, OPT_PATH, OPT_WRITE, OPT_MESSAGE, OPT_REGISTRY, OPT_PHYSICS,
-           OPT_WINDOW, OPT_SHOT, OPT_HEADLESS_STRICT, OPT_SEARCH, OPT_HEADLESS, OPT_RENDERER, OPT_MUTE, OPT_MIPMAPS, OPT_QUIET, OPT_COUNT };
+           OPT_WINDOW, OPT_SHOT, OPT_DISABLE_VM, OPT_VM_RECORD, OPT_VM_VERIFY, OPT_HEADLESS_STRICT, OPT_SEARCH, OPT_HEADLESS, OPT_RENDERER, OPT_MUTE, OPT_MIPMAPS, OPT_QUIET, OPT_COUNT };
 
     nmo_opt_val_t vals[OPT_COUNT];
     const char *pos[8];
@@ -3005,6 +3038,14 @@ static bool run_parse_args(nmo_cmd_ctx_t *c, int argc, char **argv, bool expect_
 
     const char *physics = nmo_opt_str(&vals[OPT_PHYSICS]);
     out->pool = nmo_opt_uint_or(&vals[OPT_POOL], 0);
+    out->disable_vm = nmo_opt_flag(&vals[OPT_DISABLE_VM]);
+    out->vm_record = nmo_opt_str(&vals[OPT_VM_RECORD]);
+    out->vm_verify = nmo_opt_str(&vals[OPT_VM_VERIFY]);
+    if ((out->vm_record || out->vm_verify) &&
+        (out->pool || !run_compact_trace(out) || (out->vm_verify && (out->vm_record || out->disable_vm)))) {
+        fprintf(stderr, "Error: VM comparison requires a quiet single stream without tracing\n");
+        return false;
+    }
     out->pool_cache = nmo_opt_uint_or(&vals[OPT_POOL_CACHE], 128);
     if (vals[OPT_POOL_CACHE].present && (out->pool < 2 || !out->pool_cache)) {
         fprintf(stderr, "Error: --pool-cache requires a parallel pool and a positive capacity\n");
