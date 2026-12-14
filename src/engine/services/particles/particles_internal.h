@@ -18,14 +18,16 @@
 
 /* A particle (Particle), in world space */
 typedef struct eng_particle {
+    /* The non-animated integrator only writes this prefix in place. */
     float pos[3], angle;
+    float color[4];
+    float size, life;
+    float dt;             /* the time it last moved by (m_DeltaTime) */
+    float dsize;
     float dir[3], dangle;
-    float color[4], dcolor[4];
-    float size, dsize;
-    float life;
+    float dcolor[4];
     int32_t frame;
     float frame_time, dframe_time;
-    float dt;             /* the time it last moved by (m_DeltaTime) */
     float bounce;         /* m_Bounce: how much a deflector sends it back */
     float weight;         /* m_Weight: how much gravity and tunnels pull it */
     float surface;        /* m_Surface: how much the winds and the atmosphere take it */

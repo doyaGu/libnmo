@@ -74,7 +74,11 @@ void eng_particle_evolve(nmo_engine_t *engine, eng_emitter_t *e, const nmo_engin
         }
         next.life -= dt;
         next.dt = dt;
-        particles[kept++] = next;
+        if (kept == i && !animate)
+            memcpy(&particles[kept], &next, offsetof(eng_particle_t, dir));
+        else
+            particles[kept] = next;
+        ++kept;
     }
     e->particles.count = kept;
     eng_entity_set_user_box(engine, eng_entity_index(engine, e->entity), &low, &high, false);

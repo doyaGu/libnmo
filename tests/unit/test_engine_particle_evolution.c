@@ -45,6 +45,40 @@ TEST(engine_particle_evolution, compact_in_order_and_clip_last_step)
     fixture_end(&f);
 }
 
+TEST(engine_particle_evolution, stable_prefix_and_compacted_survivor_keep_cold_fields)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t id = fixture_create(&f, NMO_CID_3DOBJECT, "Emitter");
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    eng_particle_t items[] = {
+        {.life = 2, .dir = {1, 0, -1}, .color = {0.25f}, .dcolor = {0.5f}, .dsize = 2,
+         .frame = 7, .dframe_time = 0.125f, .bounce = 3, .surface = 4},
+        {.life = 0, .frame = 42},
+        {.life = 1, .dir = {3}, .dangle = 2, .frame = 9, .weight = 5, .surface = 6},
+    };
+    eng_particle_t expected[] = {items[0], items[2]};
+    eng_emitter_t emitter = {.entity = id, .particles = {.data = items, .count = 3}};
+    nmo_engine_particle_settings_t settings = {
+        .evolutions = NMO_ENGINE_PARTICLE_EVOLVE_SIZE | NMO_ENGINE_PARTICLE_EVOLVE_COLOR,
+    };
+    eng_particle_evolve(f.engine, &emitter, &settings, 0.5f, false);
+    ASSERT_EQ(2u, emitter.particles.count);
+    expected[0].pos[0] = 0.5f;
+    expected[0].pos[2] = -0.5f;
+    expected[0].life = 1.5f;
+    expected[0].size = 1;
+    expected[0].color[0] = 0.5f;
+    expected[1].pos[0] = 1.5f;
+    expected[1].angle = 1;
+    expected[1].life = 0.5f;
+    expected[0].dt = expected[1].dt = 0.5f;
+    ASSERT_EQ(0, memcmp(items, expected, sizeof(expected)));
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_particle_evolution, stable_prefix_and_compacted_survivor_keep_cold_fields);
     REGISTER_TEST(engine_particle_evolution, compact_in_order_and_clip_last_step);
 TEST_MAIN_END()
