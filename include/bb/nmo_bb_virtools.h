@@ -21,6 +21,9 @@ extern "C" {
 /** Register the stock building blocks and add their managers to `engine`. */
 NMO_API nmo_status_t nmo_bb_virtools_register(nmo_engine_t *engine);
 
+/** After pack registration and before start, omit draw-only overlay work. */
+NMO_API nmo_status_t nmo_bb_virtools_enable_headless_search(nmo_engine_t *engine);
+
 #ifdef __cplusplus
 }
 #endif

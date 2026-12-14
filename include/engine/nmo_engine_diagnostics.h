@@ -53,6 +53,13 @@ typedef void (*nmo_engine_trace_fn)(const nmo_engine_event_t *event, void *user_
 /** Report what the engine does to `fn`; NULL stops reporting. */
 NMO_API void nmo_engine_set_trace(nmo_engine_t *engine, nmo_engine_trace_fn fn, void *user_data);
 
+/** Select trace events by bit (1 << event kind). Failure checks are independent.
+ * Calling nmo_engine_set_trace again restores all events. */
+NMO_API void nmo_engine_set_trace_events(nmo_engine_t *engine, uint64_t events);
+
+/** Total building block executions, including unknown blocks. */
+NMO_API uint64_t nmo_engine_block_executions(const nmo_engine_t *engine);
+
 /** Copy the first selected failure event; false when none (out_event may be NULL). */
 NMO_API bool nmo_engine_failure(const nmo_engine_t *engine, nmo_engine_event_t *out_event);
 

@@ -116,12 +116,10 @@ static bool snapshot(void *ctx, const run_node_world_t *world, yyjson_mut_doc *d
     return yyjson_mut_obj_add_uint(doc, out, "frame", world->engine->frame);
 }
 
-static bool full_snapshot(void *ctx, const run_node_world_t *world, yyjson_mut_doc *doc,
-                          yyjson_mut_val *out, bool *matches_request) {
-    *matches_request = !world->engine->hidden_physics;
-    return snapshot(ctx, world, doc, out) &&
-           (*matches_request ||
-            yyjson_mut_obj_add_uint(doc, out, "physics", world->engine->hidden_physics));
+static bool digest(void *ctx, const run_node_world_t *world, run_pool_observation_t *out) {
+    (void)ctx;
+    *out = (run_pool_observation_t){world->engine->frame, world->engine->hidden_physics};
+    return true;
 }
 
 typedef struct local_fixture {
@@ -139,7 +137,7 @@ static bool start(local_fixture_t *f, size_t cap) {
                                     .world = {.engine = &f->engine},
                                     .command = command,
                                     .snapshot = snapshot,
-                                    .full_snapshot = full_snapshot};
+                                    .digest = digest};
     f->local = run_pool_local_create(&f->worker, cap);
     f->doc = yyjson_mut_doc_new(NULL);
     if (!f->local || !f->doc ||
@@ -163,8 +161,10 @@ static const char *request(local_fixture_t *f, const char *op, const run_logical
                                   yyjson_mut_obj(f->doc), state);
 }
 
-static run_pool_observation_t *observation(const char *json) {
-    return run_pool_observation_create(json, strlen(json));
+static run_pool_observation_t *observation(uint64_t frame, uint64_t physics) {
+    run_pool_observation_t *obs = malloc(sizeof(*obs));
+    if (obs) *obs = (run_pool_observation_t){frame, physics};
+    return obs;
 }
 
 TEST(pool_local, replays_missing_edges_from_the_closest_verified_ancestor) {
@@ -182,7 +182,7 @@ TEST(pool_local, replays_missing_edges_from_the_closest_verified_ancestor) {
     run_logical_node_t c = {&b, 4, first, 1, NULL, false};
     ASSERT_NULL(request(&f, "advance", &b, &c, first, 1, &c_obs));
     c.observation = c_obs;
-    run_pool_observation_t *seven = observation("{\"frame\":7}");
+    run_pool_observation_t *seven = observation(7, 0);
     ASSERT_TRUE(run_pool_observation_equal(seven, c_obs));
     free(seven);
 
@@ -228,7 +228,7 @@ TEST(pool_local, validates_replayed_observations_and_discards_unpublished_state)
     ASSERT_FALSE(run_pool_local_retired(f.local));
 
     const char *first[] = {"step 2 0"};
-    run_pool_observation_t *three = observation("{\"frame\":3}");
+    run_pool_observation_t *three = observation(3, 0);
     run_logical_node_t missing = {&f.root, 2, first, 1, three, false};
     ASSERT_STR_EQ("replay_mismatch", request(&f, "restore", &missing, NULL, NULL, 0, &state));
     ASSERT_EQ(0u, f.engine.frame);
@@ -265,7 +265,7 @@ TEST(pool_local, returns_the_probe_observation_and_rejects_a_different_root) {
     ASSERT_EQ(3u, yyjson_mut_get_uint(yyjson_mut_obj_get(state, "frame")));
     ASSERT_TRUE(yyjson_mut_is_uint(yyjson_mut_obj_get(out, "rollback_ns")));
     ASSERT_EQ(0u, f.engine.frame);
-    run_pool_observation_t *five = observation("{\"frame\":5}");
+    run_pool_observation_t *five = observation(5, 0);
     run_logical_node_t foreign = {.serial = f.root.serial, .observation = five};
     ASSERT_STR_EQ("root_mismatch", request(&f, "restore", &foreign, NULL, NULL, 0, &saved));
     free(five);
@@ -283,7 +283,7 @@ TEST(pool_local, checks_physics_even_when_clients_hide_it_from_the_response) {
     ASSERT_NULL(run_pool_local_execute(f.local, "advance", &f.root, &source, commands, 1, true,
                                        f.doc, out, &signature));
     source.observation = signature;
-    run_pool_observation_t *expected = observation("{\"frame\":3,\"physics\":7}");
+    run_pool_observation_t *expected = observation(3, 7);
     ASSERT_TRUE(run_pool_observation_equal(expected, signature));
     free(expected);
     ASSERT_NULL(yyjson_mut_obj_get(yyjson_mut_obj_get(out, "state"), "physics"));
@@ -405,7 +405,7 @@ TEST(pool_local, failed_rebase_keeps_the_previous_baseline_or_retires) {
     ASSERT_NULL(request(&f, "restore", &n.c, NULL, NULL, 0, &unused));
     ASSERT_EQ(7u, f.engine.frame);
     /* A replay that does not reproduce the node never becomes a root. */
-    run_pool_observation_t *wrong = observation("{\"frame\":8}");
+    run_pool_observation_t *wrong = observation(8, 0);
     run_logical_node_t bad = {&n.c, 9, chain_first, 1, wrong, false};
     ASSERT_STR_EQ("replay_mismatch",
                   run_pool_local_rebase(f.local, &bad, true, f.doc, yyjson_mut_obj(f.doc)));
@@ -427,23 +427,41 @@ TEST(pool_local, failed_rebase_keeps_the_previous_baseline_or_retires) {
     free_chain(&n);
 }
 
-TEST(pool_local, compressed_observations_distinguish_one_changed_byte) {
-    char text[8192];
-    memset(text, '7', sizeof(text));
-    run_pool_observation_t *first = run_pool_observation_create(text, sizeof(text));
-    run_pool_observation_t *same = run_pool_observation_create(text, sizeof(text));
-    text[sizeof(text) - 1] = '8';
-    run_pool_observation_t *different = run_pool_observation_create(text, sizeof(text));
-    ASSERT_NOT_NULL(first);
-    ASSERT_NOT_NULL(same);
-    ASSERT_NOT_NULL(different);
-    ASSERT_TRUE(run_pool_observation_bytes(first) < sizeof(text));
-    ASSERT_TRUE(run_pool_observation_equal(first, same));
-    ASSERT_FALSE(run_pool_observation_equal(first, different));
-    ASSERT_FALSE(run_pool_observation_equal(first, NULL));
-    free(first);
-    free(same);
-    free(different);
+TEST(pool_local, canonical_digest_distinguishes_bits_and_string_boundaries) {
+    run_digest_t a = {0}, b = {0};
+    run_digest_name(&a, "ab");
+    run_digest_name(&a, "c");
+    run_digest_name(&b, "a");
+    run_digest_name(&b, "bc");
+    run_pool_observation_t first = run_digest_finish(a), other = run_digest_finish(b);
+    ASSERT_EQ(16u, sizeof(first));
+    ASSERT_FALSE(run_pool_observation_equal(&first, &other));
+    b = a;
+    run_digest_f64(&a, -0.0);
+    run_digest_f64(&b, 0.0);
+    first = run_digest_finish(a);
+    other = run_digest_finish(b);
+    ASSERT_FALSE(run_pool_observation_equal(&first, &other));
+    ASSERT_FALSE(run_pool_observation_equal(&first, NULL));
+    ASSERT_TRUE(run_pool_observation_equal(&first, &first));
+}
+
+TEST(pool_local, serial_index_closes_wrapped_clusters) {
+    run_index_t index = {0};
+    uint32_t keys[80];
+    for (unsigned i = 0; i < 80; i++) {
+        keys[i] = UINT32_MAX - 256u * i;
+        ASSERT_TRUE(run_index_reserve(&index));
+        run_index_insert(&index, keys[i], &keys[i]);
+    }
+    for (unsigned i = 0; i < 80; i += 2)
+        run_index_remove(&index, keys[i]);
+    for (unsigned i = 0; i < 80; i++)
+        ASSERT_TRUE(run_index_get(&index, keys[i]) == (i % 2 ? &keys[i] : NULL));
+    ASSERT_TRUE(run_index_reserve(&index));
+    run_index_insert(&index, 0, keys);
+    ASSERT_TRUE(run_index_get(&index, 0) == keys);
+    free(index.slots);
 }
 
 TEST(pool_local, skips_caching_ephemeral_intermediates_during_replay) {
@@ -472,7 +490,8 @@ TEST(pool_local, skips_caching_ephemeral_intermediates_during_replay) {
 }
 
 TEST_MAIN_BEGIN()
-    REGISTER_TEST(pool_local, compressed_observations_distinguish_one_changed_byte);
+    REGISTER_TEST(pool_local, canonical_digest_distinguishes_bits_and_string_boundaries);
+    REGISTER_TEST(pool_local, serial_index_closes_wrapped_clusters);
     REGISTER_TEST(pool_local, replays_missing_edges_from_the_closest_verified_ancestor);
     REGISTER_TEST(pool_local, skips_caching_ephemeral_intermediates_during_replay);
     REGISTER_TEST(pool_local, validates_replayed_observations_and_discards_unpublished_state);

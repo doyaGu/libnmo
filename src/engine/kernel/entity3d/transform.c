@@ -1175,6 +1175,27 @@ nmo_object_id_t nmo_engine_entity_id(const nmo_engine_t *engine, size_t index)
     return eng_entity_const_at(engine, (int32_t)index)->id;
 }
 
+typedef struct entity_match {
+    const nmo_engine_t *engine;
+    nmo_object_id_t first;
+} entity_match_t;
+
+static bool second_live_entity(void *user, nmo_object_id_t id)
+{
+    entity_match_t *match = user;
+    if (eng_entity_index(match->engine, id) < 0) return false;
+    if (match->first) return true;
+    match->first = id;
+    return false;
+}
+
+nmo_object_id_t nmo_engine_unique_entity_named(const nmo_engine_t *engine, const char *name)
+{
+    if (!engine || engine->ending) return 0;
+    entity_match_t match = {engine, 0};
+    return nmo_world_named(engine->world, name, 0, second_live_entity, &match) ? 0 : match.first;
+}
+
 bool nmo_engine_entity_handle(const nmo_engine_t *engine, nmo_object_id_t id,
                               nmo_engine_entity_handle_t *out)
 {

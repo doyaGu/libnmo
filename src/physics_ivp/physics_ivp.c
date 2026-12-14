@@ -47,13 +47,11 @@ size_t nmo_physics_ivp_body_count(const nmo_physics_ivp_t *p)
     return p != NULL ? p->body_count : 0;
 }
 
-bool nmo_physics_ivp_body_state_at(const nmo_physics_ivp_t *p, size_t index,
-                                   nmo_physics_ivp_body_state_t *out)
+static inline void read_body(const ivp_body_t *body, nmo_physics_ivp_body_state_t *out)
 {
-    if (p == NULL || index >= p->body_count || out == NULL) return false;
-    const ivp_body_t *body = p->bodies[index];
     const ivp_object_t *object = body->object;
-    *out = (nmo_physics_ivp_body_state_t){.entity = body->entity, .present = object != NULL};
+    out->entity = body->entity;
+    out->present = object != NULL;
     if (object != NULL) {
         ivp_vec3r_t pos, speed;
         ivp_quatr_t q;
@@ -73,7 +71,25 @@ bool nmo_physics_ivp_body_state_at(const nmo_physics_ivp_t *p, size_t index,
             out->velocity[i] = speed.k[i];
             out->angular_velocity[i] = spin.k[i];
         }
+    } else {
+        *out = (nmo_physics_ivp_body_state_t){.entity = body->entity};
     }
+}
+
+bool nmo_physics_ivp_body_state_at(const nmo_physics_ivp_t *p, size_t index,
+                                   nmo_physics_ivp_body_state_t *out)
+{
+    if (!p || index >= p->body_count || !out) return false;
+    read_body(p->bodies[index], out);
+    return true;
+}
+
+bool nmo_physics_ivp_body_states(const nmo_physics_ivp_t *p, size_t first, size_t count,
+                                 nmo_physics_ivp_body_state_t *out)
+{
+    if (!p || !out || first > p->body_count || count > p->body_count - first) return false;
+    for (size_t i = 0; i < count; ++i)
+        read_body(p->bodies[first + i], &out[i]);
     return true;
 }
 

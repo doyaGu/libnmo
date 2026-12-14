@@ -758,13 +758,14 @@ const nmo_object_layout_share_t *nmo_object_layout_share(const nmo_object_layout
     return previous;
 }
 
-/* Whether the copy shares this member of `src` with it: only a member of the state the policy
-   names, at one of its offsets (a member of a record elsewhere never is), and never one a
-   function counts, whose length the reflected count field may not give */
+/* Only declared immutable payloads may be shared below the top-level offsets. */
 static bool layout_member_shared(const void *src, const nmo_object_state_member_t *member)
 {
     const nmo_object_layout_share_t *share = g_layout_share;
-    if (share == NULL || share->count == 0 || member->count_fn != NULL) return false;
+    if (share == NULL || member->count_fn != NULL) return false;
+    if ((member->flags & NMO_OBJECT_STATE_MEMBER_IMMUTABLE_BYTES) &&
+        member->kind == NMO_OBJECT_STATE_MEMBER_COUNTED && member->size == 1 &&
+        member->record == NULL) return true;
     uintptr_t at = (uintptr_t)src + member->offset, state = (uintptr_t)share->state;
     if (at < state) return false;
     size_t offset = (size_t)(at - state), low = 0, high = share->count;

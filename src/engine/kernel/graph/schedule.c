@@ -156,7 +156,14 @@ static int eng_execute_function(nmo_engine_t *engine, int32_t index)
         return eng_execute_unknown(engine, index);
     }
     engine->profile.frame.building_blocks_executed++;
-    int result = eng_block_call(engine, index, node->fn);
+    /* Recheck the live binding on every call. LOAD, ATTACH, scene callbacks
+     * and port edits can change it even in the middle of a graph. No decision
+     * or node pointer survives such a change. Never prune during a callback. */
+    nmo_engine_block_fn fn = node->fn;
+    if (node->block && node->block->search_flow && fn == node->block->desc.function &&
+        !node->pout_count && !node->child_count && engine->stepping && !engine->callback_depth)
+        fn = node->block->search_flow;
+    int result = eng_block_call(engine, index, fn);
     node = eng_node(engine, index);
     if ((result & NMO_ENGINE_BR_ACTIVATENEXTFRAME) == 0) {
         node->flags &= ~(uint32_t)CKBEHAVIOR_ACTIVE;
@@ -402,6 +409,9 @@ static int eng_execute(nmo_engine_t *engine, int32_t index)
     engine->profile.frame.behaviors_executed++;
 
     int result = NMO_ENGINE_BR_OK;
+    /* Match the model's role, independent of the execution mode. */
+    if ((node->flags & (CKBEHAVIOR_SCRIPT | CKBEHAVIOR_BUILDINGBLOCK)) == CKBEHAVIOR_BUILDINGBLOCK)
+        ++engine->block_executions;
     if (node->uses_function) {
         result = eng_execute_function(engine, index);
     } else {

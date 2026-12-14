@@ -110,6 +110,13 @@ NMO_API bool nmo_engine_has_block(const nmo_engine_t *engine, nmo_guid_t guid);
 NMO_API nmo_status_t nmo_engine_notify_behavior_edited(nmo_engine_t *engine,
     nmo_object_id_t behavior_id, int32_t *out_result);
 
+/** Before start, register a flow-only implementation of a presentation leaf.
+ * The original must not write parameters, consume shared randomness, allocate
+ * object IDs or affect simulation. The replacement preserves control pulses
+ * and activity. Only the exact original function is eligible after loading. */
+NMO_API nmo_status_t nmo_engine_register_search_leaf(nmo_engine_t *engine, nmo_guid_t guid,
+    nmo_engine_block_fn original, nmo_engine_block_fn flow);
+
 /* ---- The block being executed ---- */
 
 /** Invoke an isolated synchronous native sibling with one pulse input and output

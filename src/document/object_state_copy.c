@@ -20,7 +20,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Whether a value of `type` can hold an object reference, nested structs included */
+/* Only share flat buffers here. Nested records (including texture slots)
+   must remain private. Their layouts may explicitly share immutable bytes. */
 static bool holds_refs(const nmo_type_registry_t *types, const nmo_type_descriptor_t *type,
                        int depth)
 {
@@ -142,7 +143,7 @@ nmo_status_t nmo_object_state_copy(const nmo_type_registry_t *types,
         share.offsets = offsets;
     }
     const nmo_object_layout_share_t *previous =
-        nmo_object_layout_share(share.count != 0 ? &share : NULL);
+        nmo_object_layout_share((flags & NMO_OBJECT_STATE_COPY_SHARE) ? &share : NULL);
     nmo_status_t status = type->vtable->copy(source->state, out_state, type, arena);
     (void)nmo_object_layout_share(previous);
     free(offsets);

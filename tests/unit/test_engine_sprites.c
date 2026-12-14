@@ -434,7 +434,41 @@ TEST(engine_sprites, display_progression_bar_draws_the_full_bar_cut_over_the_emp
     fixture_end(&f);
 }
 
+static void count_draw_events(const nmo_engine_event_t *event, void *user)
+{
+    if (event->kind == NMO_ENGINE_EVENT_EFFECT) ++*(unsigned *)user;
+}
+
+TEST(engine_sprites, search_skips_the_overlay_and_preserves_its_control_flow)
+{
+    for (int search = 0; search <= 1; ++search) {
+        engine_fixture_t f;
+        fixture_begin(&f);
+        nmo_object_id_t previous = 0;
+        nmo_object_id_t bar = chain(&f, GUID_DISPLAY_PROGRESSION_BAR, "Bar", &previous);
+        nmo_object_id_t next = chain(&f, NMO_GUID(0x302561c4, 0x0d282980), "Next", &previous);
+        ASSERT_TRUE(bar && next);
+        nmo_object_id_t active = block_local(&f, bar, 2);
+        ASSERT_TRUE(active != 0);
+        fixture_commit(&f, NULL);
+        if (search) ASSERT_EQ(NMO_OK, nmo_bb_virtools_enable_headless_search(f.engine));
+        const int32_t on = 1;
+        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, active, &on, sizeof(on)));
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+        unsigned effects = 0;
+        nmo_engine_set_trace(f.engine, count_draw_events, &effects);
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 10.0f));
+        ASSERT_EQ(search ? 0u : 1u, effects);
+        ASSERT_EQ(1u, runs(&f, next));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 10.0f));
+        ASSERT_EQ(2u, runs(&f, bar));
+        ASSERT_EQ(1u, runs(&f, next));
+        fixture_end(&f);
+    }
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_sprites, search_skips_the_overlay_and_preserves_its_control_flow);
     REGISTER_TEST(engine_sprites, sprite_load_sizes_the_sprite_which_draws_its_keyed_bitmap);
     REGISTER_TEST(engine_sprites, set_rectangles_and_change_sprite_slot_pick_what_the_sprite_shows);
     REGISTER_TEST(engine_sprites, set_2d_parent_and_position_move_children_and_edit_2d_entity_sets_fields);

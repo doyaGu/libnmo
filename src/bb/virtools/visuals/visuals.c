@@ -1,6 +1,7 @@
 /** @file visuals.c Registration and parameter layouts for Visuals.dll. */
 
 #include "visuals.h"
+#include "bb/nmo_bb_virtools.h"
 
 #include "../slot_playback.h"
 
@@ -223,6 +224,47 @@ static const nmo_engine_block_desc_t visuals_blocks[] = {
     {NMO_GUID_INIT(0x0718360b, 0x71e5002f), "ShadowCaster", visuals_shadow_caster, visuals_shadow_caster_callback, NULL},
     {NMO_GUID_INIT(0x37f1163d, 0x35ad3e6b), "Global Blur", visuals_global_blur, visuals_global_blur_callback, NULL},
 };
+
+/* These three leaves only enqueue an overlay and emit the corresponding
+ * control pulse. None evaluates a parameter operation or writes a value.
+ * Keep the off input's priority, including simultaneous on and off. */
+static int overlay_flow(nmo_engine_block_t *block, int running)
+{
+    if (bb_input_active(block, 1)) {
+        bb_deactivate_input(block, 1);
+        bb_activate_output(block, 1);
+        return NMO_ENGINE_BR_OK;
+    }
+    if (bb_input_active(block, 0)) {
+        bb_deactivate_input(block, 0);
+        bb_activate_output(block, 0);
+    }
+    return running;
+}
+
+static int overlay_continuous(nmo_engine_block_t *block)
+{
+    return overlay_flow(block, NMO_ENGINE_BR_ACTIVATENEXTFRAME);
+}
+
+static int overlay_once(nmo_engine_block_t *block)
+{
+    return overlay_flow(block, NMO_ENGINE_BR_OK);
+}
+
+nmo_status_t nmo_bb_virtools_enable_headless_search(nmo_engine_t *engine)
+{
+    for (size_t i = 0; i < sizeof(visuals_blocks) / sizeof(visuals_blocks[0]); ++i) {
+        const nmo_engine_block_desc_t *desc = &visuals_blocks[i];
+        nmo_engine_block_fn fn = desc->function;
+        if (fn != visuals_planar_filter && fn != visuals_display_progression_bar &&
+            fn != visuals_display_score) continue;
+        nmo_status_t status = nmo_engine_register_search_leaf(engine, desc->guid, fn,
+            fn == visuals_display_score ? overlay_once : overlay_continuous);
+        if (status != NMO_OK) return status;
+    }
+    return NMO_OK;
+}
 
 nmo_status_t bb_virtools_register_visuals(nmo_engine_t *engine)
 {

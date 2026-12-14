@@ -3,6 +3,7 @@
 
 #include "../../src/engine/kernel/entity3d/transform.h"
 #include "../../src/engine/motion/collision/collision_internal.h"
+#include "engine/nmo_world.h"
 #include "engine/sdk/nmo_engine_attribute.h"
 #include "engine/sdk/nmo_engine_block.h"
 #include "engine/sdk/nmo_engine_collision.h"
@@ -795,7 +796,136 @@ TEST(engine_runtime_opt, script_node_after_created_module_rebuild)
     fixture_end(&f);
 }
 
+TEST(engine, unique_entity_lookup_follows_renames_and_rejects_duplicates)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t a = fixture_create(&f, NMO_CID_3DOBJECT, "Twin");
+    nmo_object_id_t b = fixture_create(&f, NMO_CID_3DOBJECT, "Twin");
+    fixture_commit_bare(&f, NULL);
+    ASSERT_TRUE(a && b && a != b);
+    ASSERT_EQ(0u, nmo_engine_unique_entity_named(f.engine, "Twin"));
+    ASSERT_EQ(NMO_OK, nmo_world_set_name(nmo_engine_world(f.engine), b, "Other"));
+    ASSERT_EQ(a, nmo_engine_unique_entity_named(f.engine, "Twin"));
+    ASSERT_EQ(b, nmo_engine_unique_entity_named(f.engine, "Other"));
+    ASSERT_EQ(0u, nmo_engine_unique_entity_named(f.engine, "Missing"));
+    fixture_end(&f);
+}
+
+#ifdef NMO_HAS_CHECKPOINTS
+static void count_event(const nmo_engine_event_t *event, void *user)
+{
+    (void)event;
+    ++*(unsigned *)user;
+}
+
+TEST(engine_runtime_opt, restore_execution_counter_and_trace_filter)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t block = fixture_block(&f, GUID_NOP, "Once");
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, block, 0), 0);
+    f.region_capacity = 8u * 1024u * 1024u;
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    unsigned events = 0;
+    nmo_engine_set_trace(f.engine, count_event, &events);
+    nmo_engine_set_trace_events(f.engine, UINT64_C(1) << NMO_ENGINE_EVENT_FRAME_END);
+    nmo_engine_checkpoint_t *cp = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(f.engine, NMO_ENGINE_CHECKPOINT_HOST_MANAGED, &cp));
+    nmo_engine_set_trace_events(f.engine, 0);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_EQ(0u, events);
+    ASSERT_EQ(1u, nmo_engine_block_executions(f.engine));
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, cp));
+    ASSERT_EQ(0u, nmo_engine_block_executions(f.engine));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_EQ(1u, events);
+    ASSERT_EQ(1u, nmo_engine_block_executions(f.engine));
+    nmo_engine_checkpoint_destroy(cp);
+    fixture_end(&f);
+}
+#endif
+
+typedef struct search_log {
+    unsigned calls, redirects;
+} search_log_t;
+
+static int search_test_original(nmo_engine_block_t *block)
+{
+    search_log_t *log = nmo_engine_block_user_data(block);
+    log->calls++;
+    nmo_engine_block_activate_input(block, 0, false);
+    return NMO_ENGINE_BR_OK;
+}
+
+static int search_test_flow(nmo_engine_block_t *block)
+{
+    search_log_t *log = nmo_engine_block_user_data(block);
+    log->redirects++;
+    nmo_engine_block_activate_input(block, 0, false);
+    return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
+}
+
+static int search_replacement(nmo_engine_block_t *block)
+{
+    return search_test_original(block);
+}
+
+static int search_load_rebind(nmo_engine_block_t *block, uint32_t message)
+{
+    if (message == NMO_ENGINE_MSG_LOAD) nmo_engine_block_set_function(block, search_replacement);
+    return NMO_ENGINE_BR_OK;
+}
+
+static int search_test_rebind(nmo_engine_block_t *block, uint32_t message)
+{
+    if (message == NMO_ENGINE_MSG_EDITED) nmo_engine_block_set_function(block, search_replacement);
+    return NMO_ENGINE_BR_OK;
+}
+
+static void check_search_leaf(bool replace_at_load)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t id = fixture_block(&f, GUID_NOP, "Overlay");
+    ASSERT_TRUE(id != 0);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, id, 0), 0);
+    fixture_commit_bare(&f, NULL);
+    search_log_t log = {0};
+    const nmo_engine_block_desc_t desc = {
+        .guid = GUID_NOP, .name = "Overlay", .function = search_test_original,
+        .callback = replace_at_load ? search_load_rebind : search_test_rebind, .user_data = &log,
+    };
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &desc));
+    ASSERT_EQ(NMO_OK, nmo_engine_register_search_leaf(f.engine, GUID_NOP,
+              search_test_original, search_test_flow));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_EQ(1u, nmo_engine_block_executions(f.engine));
+    if (!replace_at_load) {
+        ASSERT_EQ(1u, log.redirects);
+        ASSERT_EQ(0u, log.calls);
+        ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_edited(f.engine, id, NULL));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    }
+    ASSERT_EQ(replace_at_load ? 0u : 1u, log.redirects);
+    ASSERT_EQ(1u, log.calls);
+    fixture_end(&f);
+}
+
+TEST(engine, search_leaf_rechecks_the_live_function)
+{
+    check_search_leaf(true);
+    check_search_leaf(false);
+}
+
 TEST_MAIN_BEGIN()
+#ifdef NMO_HAS_CHECKPOINTS
+    REGISTER_TEST(engine_runtime_opt, restore_execution_counter_and_trace_filter);
+#endif
+    REGISTER_TEST(engine, unique_entity_lookup_follows_renames_and_rejects_duplicates);
+    REGISTER_TEST(engine, search_leaf_rechecks_the_live_function);
     REGISTER_TEST(engine_runtime_opt, block_lookup_after_index_allocation_failure);
     REGISTER_TEST(engine_runtime_opt, script_node_after_created_module_rebuild);
     REGISTER_TEST(engine_runtime_opt, dynamic_objects_compaction_module_bsearch_and_rollback);

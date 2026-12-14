@@ -141,10 +141,10 @@ static bool mock_snapshot(void *ctx, const run_node_world_t *world, yyjson_mut_d
     return bodies != NULL && yyjson_mut_obj_add_uint(doc, out, "frame", world->engine->frame);
 }
 
-static bool mock_full_snapshot(void *ctx, const run_node_world_t *world, yyjson_mut_doc *doc,
-                               yyjson_mut_val *out, bool *matches_request) {
-    *matches_request = true;
-    return mock_snapshot(ctx, world, doc, out);
+static bool mock_digest(void *ctx, const run_node_world_t *world, run_pool_observation_t *out) {
+    (void)ctx;
+    *out = (run_pool_observation_t){world->engine->frame, 0};
+    return true;
 }
 
 static bool mock_launch(void *context, run_pool_lane_t *lane) {
@@ -156,7 +156,7 @@ static bool mock_launch(void *context, run_pool_lane_t *lane) {
         .world = {.engine = &engine},
         .command = mock_command,
         .snapshot = mock_snapshot,
-        .full_snapshot = mock_full_snapshot,
+        .digest = mock_digest,
     };
     bool ok = run_pool_lane_serve(lane, &worker);
     ok &= run_node_store_close(&store);

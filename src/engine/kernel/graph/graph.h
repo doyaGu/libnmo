@@ -88,6 +88,7 @@ typedef struct eng_operation {
 typedef struct eng_block_entry {
     nmo_engine_block_desc_t desc;
     char *name;
+    nmo_engine_block_fn search_flow; /* registered only by opted-in presentation packs */
     uint32_t registration_flags;
     uint32_t callback_mask;
     void *callback_arg;

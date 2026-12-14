@@ -30,7 +30,7 @@ typedef struct run_edge {
 } run_edge_t;
 
 typedef struct run_node {
-    struct run_node *previous;
+    struct run_node *previous, *next;
     run_edge_t *edge;
     nmo_engine_checkpoint_t *image;
     nmo_run_file_branch_t *files;
@@ -122,10 +122,17 @@ static void clear_commands(run_node_store_t *store) {
 }
 
 static run_node_t *lookup(const run_node_store_t *store, uint32_t serial) {
-    for (run_node_t *node = store->latest; node; node = node->previous)
-        if (node->edge->serial == serial)
-            return node;
-    return NULL;
+    return run_index_get(&store->by_serial, serial);
+}
+
+static void unlink_node(run_node_store_t *store, run_node_t *node) {
+    run_index_remove(&store->by_serial, node->edge->serial);
+    if (node->next)
+        node->next->previous = node->previous;
+    else
+        store->latest = node->previous;
+    if (node->previous)
+        node->previous->next = node->next;
 }
 
 static bool dispose(run_node_t *node) {
@@ -151,6 +158,7 @@ bool run_node_store_close(run_node_store_t *store) {
             ok = false;
     }
     clear_commands(store);
+    free(store->by_serial.slots);
     *store = (run_node_store_t){0};
     return ok;
 }
@@ -160,6 +168,9 @@ static bool capture(run_node_store_t *store, run_node_world_t *world, uint32_t s
     const char *commands = store->commands ? store->commands : "";
     uint64_t start, end;
     if (!nmo_platform_monotonic_ns(&start) || lookup(store, serial))
+        return false;
+    size_t old_capacity = store->by_serial.capacity;
+    if (!run_index_reserve(&store->by_serial))
         return false;
     size_t length = strlen(commands) + 1;
     run_edge_t *parent = store->current && !store->external_history ? store->current->edge : NULL;
@@ -194,7 +205,10 @@ static bool capture(run_node_store_t *store, run_node_world_t *world, uint32_t s
     if (!live)
         goto fail;
     node->files = nmo_run_files_exchange_branch(world->files, live);
+    run_index_insert(&store->by_serial, serial, node);
     node->previous = store->latest;
+    if (node->previous)
+        node->previous->next = node;
     store->latest = store->current = node;
     store->at_saved_boundary = true;
     if (root)
@@ -203,6 +217,10 @@ static bool capture(run_node_store_t *store, run_node_world_t *world, uint32_t s
     if (!nmo_platform_monotonic_ns(&end))
         end = start;
     host_bytes += nmo_run_file_branch_bytes(node->files);
+    /* The pool accounts for the live table separately, even after eviction.
+     * The single-stream protocol reports incremental capture bytes. */
+    if (!store->external_history)
+        host_bytes += (store->by_serial.capacity - old_capacity) * sizeof(run_slot_t);
     if (node == store->root)
         host_bytes += sizeof(*store);
     *metrics =
@@ -231,10 +249,7 @@ bool run_node_rebase(run_node_store_t *store, run_node_world_t *world, uint32_t 
     if (!old || !store->external_history)
         return false;
     if (release) {
-        run_node_t **link = &store->latest;
-        while (*link != old)
-            link = &(*link)->previous;
-        *link = old->previous;
+        unlink_node(store, old);
         if (store->current == old) {
             store->current = NULL;
             store->at_saved_boundary = false;
@@ -247,10 +262,7 @@ bool run_node_rebase(run_node_store_t *store, run_node_world_t *world, uint32_t 
 }
 
 bool run_node_drop(run_node_store_t *store, uint32_t serial) {
-    run_node_t **link = &store->latest;
-    while (*link && (*link)->edge->serial != serial)
-        link = &(*link)->previous;
-    run_node_t *node = *link;
+    run_node_t *node = lookup(store, serial);
     if (!node)
         return false;
     if (node == store->root)
@@ -259,7 +271,7 @@ bool run_node_drop(run_node_store_t *store, uint32_t serial) {
         store->current = NULL;
         store->at_saved_boundary = false;
     }
-    *link = node->previous;
+    unlink_node(store, node);
     return dispose(node);
 }
 

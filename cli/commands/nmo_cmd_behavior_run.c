@@ -11,6 +11,7 @@
 #include "../nmo_opt.h"
 #include "../nmo_run_host.h"
 #include "nmo_run_pool.h"
+#include "nmo_run_observation.h"
 #ifdef NMO_HAS_CHECKPOINT_PROBE
 #include "../nmo_run_file_branch.h"
 #include "../../src/platform/threads.h"
@@ -94,6 +95,7 @@ typedef struct run_args {
     bool mipmaps;         /* --mipmaps: the window mipmaps every texture */
     bool headless;        /* --headless: the --shot frames drawn in memory, without a window */
     run_renderer_t renderer; /* --renderer */
+    bool search;          /* --headless-search: allow pure presentation leaves to be skipped */
     bool quiet;           /* --quiet, or a window played until it closes: no events listed */
     bool control;         /* stdin step commands; the engine waits between commands */
     uint32_t pool;        /* number of worker-owned worlds, zero for normal runs */
@@ -1205,28 +1207,6 @@ static bool run_add_observed_arrays(nmo_cli_record_t *rec, const run_state_t *st
     return ok;
 }
 
-static bool run_observe_matches(const char *patterns, const char *name)
-{
-    if (patterns == NULL || name == NULL) {
-        return false;
-    }
-    for (const char *pattern = patterns; *pattern;) {
-        const char *end = strchr(pattern, ',');
-        size_t length = end != NULL ? (size_t)(end - pattern) : strlen(pattern);
-        bool prefix = length > 0 && pattern[length - 1] == '*';
-        size_t match_length = length - (prefix ? 1u : 0u);
-        bool length_matches = prefix ? strlen(name) >= match_length : strlen(name) == match_length;
-        if (length_matches && memcmp(name, pattern, match_length) == 0) {
-            return true;
-        }
-        if (end == NULL) {
-            break;
-        }
-        pattern = end + 1;
-    }
-    return false;
-}
-
 /* Controlled runs emit one JSON line at each pause, then wait without stepping.
  * "step COUNT MASK" holds Up/Down/Left/Right bits 1/2/4/8 for COUNT frames.
  * "step 0 0" inspects the same state; EOF or "quit" releases the engine. */
@@ -1539,8 +1519,10 @@ static bool run_snapshot_fields(yyjson_mut_doc *doc, yyjson_mut_val *root, nmo_e
 #endif
     yyjson_mut_val *entities = yyjson_mut_obj_add_arr(doc, root, "entities");
     ok = ok && entities != NULL;
-    for (size_t i = 0; ok && i < nmo_engine_entity_count(engine); i++) {
-        nmo_object_id_t id = nmo_engine_entity_id(engine, i);
+    nmo_object_id_t match = run_unique_observed(engine, args->observe);
+    size_t slots = match ? 1 : args->observe ? nmo_engine_entity_count(engine) : 0;
+    for (size_t i = 0; ok && i < slots; i++) {
+        nmo_object_id_t id = match ? match : nmo_engine_entity_id(engine, i);
         const char *name = nmo_engine_object_name(engine, id);
         float matrix[16];
         if (!run_observe_matches(args->observe, name) ||
@@ -1811,6 +1793,22 @@ static void run_print_probe(size_t index, const run_probe_result_t *result)
     fflush(stdout);
 }
 
+/* The pool never emits an event listing. Search still reports unknown
+ * blocks and execution counts, without a model lookup for each execution. */
+static bool run_compact_trace(const run_args_t *args)
+{
+    return (args->pool || args->search) && args->quiet && !args->record_uses && !args->trace;
+}
+
+static void run_install_trace(nmo_engine_t *engine, run_state_t *state)
+{
+    nmo_engine_set_trace(engine, run_trace, state);
+    if (run_compact_trace(state->args)) {
+        nmo_engine_set_trace_events(engine, (UINT64_C(1) << NMO_ENGINE_EVENT_MESSAGE_SENT) |
+                                            (UINT64_C(1) << NMO_ENGINE_EVENT_UNKNOWN_BLOCK));
+    }
+}
+
 /* The main route and its progress stay with the parent. Each candidate begins
  * with its own controller and a fresh route, with the same resolved ball IDs. */
 static bool run_probe_candidate(nmo_engine_t *engine, const run_state_t *state,
@@ -1828,6 +1826,7 @@ static bool run_probe_candidate(nmo_engine_t *engine, const run_state_t *state,
     }
     run_state_t branch = {.engine = engine, .progress.gameplay = state->progress.gameplay};
     nmo_engine_set_trace(engine, run_gameplay_trace, &branch);
+    nmo_engine_set_trace_events(engine, UINT64_C(1) << NMO_ENGINE_EVENT_MESSAGE_SENT);
     control.steering = false;
     control.keys = mask;
     run_control_keys(engine, &control);
@@ -2038,7 +2037,7 @@ static bool run_pool_lookahead(void *context, run_node_world_t *world, const cha
     ctx->state->nodes.at_saved_boundary = false;
     bool ok = run_probe_candidate(world->engine, ctx->state, ctx->inputs, world->control,
                                   world->steer, hold, after, args, mask, &result);
-    nmo_engine_set_trace(world->engine, run_trace, ctx->state);
+    run_install_trace(world->engine, ctx->state);
     if (!ok) return false;
     char buffer[768];
     int written = run_format_probe(buffer, sizeof(buffer), 0, &result);
@@ -2054,34 +2053,11 @@ static bool run_pool_snapshot(void *context, const run_node_world_t *world, yyjs
                                world->steer, world->has_camera ? world->camera : NULL);
 }
 
-static bool run_pool_full_snapshot(void *context, const run_node_world_t *world,
-                                   yyjson_mut_doc *doc, yyjson_mut_val *out, bool *matches_request)
+static bool run_pool_digest(void *context, const run_node_world_t *world,
+                            run_pool_observation_t *out)
 {
-    run_control_t control = *world->control;
-    *matches_request = control.bodies == 2;
-    control.bodies = 2;
-#ifdef NMO_HAS_PHYSICS_IVP
-    *matches_request = *matches_request && control.report_ivp != 0u;
-    if (control.report_ivp == 0u) control.report_ivp = 1u;
-#endif
-    run_node_world_t view = *world;
-    view.control = &control;
-    return run_pool_snapshot(context, &view, doc, out);
-}
-
-static bool run_pool_strip_to_request(void *context, const run_node_world_t *world,
-                                      yyjson_mut_val *full_state)
-{
-    (void)context;
-    (void)full_state;
-    const run_control_t *control = world->control;
-    if (control->bodies != 2) return false;
-#ifdef NMO_HAS_PHYSICS_IVP
-    if (control->report_ivp == 0u) {
-        (void)yyjson_mut_obj_remove_key(full_state, "ivp");
-    }
-#endif
-    return true;
+    const run_state_t *state = ((run_pool_context_t *)context)->state;
+    return run_digest_state(world, state->physics, state->args->observe, out);
 }
 #endif
 
@@ -2411,13 +2387,21 @@ static int run_world(nmo_cmd_ctx_t *ctx, const run_args_t *args,
     } else
 #endif
 #ifdef NMO_HAS_CHECKPOINTS
-    if (args->region_physics)
+    if (args->region_physics) {
         status = nmo_engine_create_with_region(ctx->document, &options, 256u * 1024u * 1024u, &engine);
-    else
+        if (status == NMO_OK && !args->window && !args->headless) {
+            /* Keep immutable loaded documents outside the checkpoint image.
+             * The engine and snapshots retain the cache independently. */
+            nmo_engine_module_cache_t *cache = nmo_engine_module_cache_create(ctx->ctx, &options.files);
+            status = cache ? nmo_engine_set_module_cache(engine, cache) : NMO_ERR_NOMEM;
+            nmo_engine_module_cache_destroy(cache);
+        }
+    } else
 #endif
         status = nmo_engine_create(ctx->document, &options, &engine);
     /* The block packs, as a player loads the building block DLLs */
     if (status == NMO_OK) status = nmo_bb_virtools_register(engine);
+    if (status == NMO_OK && args->search) status = nmo_bb_virtools_enable_headless_search(engine);
     if (status == NMO_OK) status = nmo_bb_physics_register(engine);
     if (status == NMO_OK) status = nmo_bb_terratools_register(engine);
     if (status != NMO_OK) {
@@ -2486,7 +2470,7 @@ static int run_world(nmo_cmd_ctx_t *ctx, const run_args_t *args,
     if (state.ok) {
         nmo_cli_record_array_omit_heading(state.events);
     }
-    nmo_engine_set_trace(engine, run_trace, &state);
+    run_install_trace(engine, &state);
 
     int exit_code = NMO_CLI_EXIT_SUCCESS;
     status = nmo_engine_start(engine, args->start);
@@ -2572,8 +2556,7 @@ static int run_world(nmo_cmd_ctx_t *ctx, const run_args_t *args,
             .world = {engine, &files, &control, &steer, &state.progress, camera,
                       nmo_engine_camera_view(engine, camera) == NMO_OK},
             .context = &context, .command = run_pool_command, .snapshot = run_pool_snapshot,
-            .lookahead = run_pool_lookahead, .full_snapshot = run_pool_full_snapshot,
-            .strip_to_request = run_pool_strip_to_request
+            .lookahead = run_pool_lookahead, .digest = run_pool_digest
         };
         if (!state.ok || !(lane ? run_pool_lane_serve(lane, &worker) : run_pool_serve(&worker)))
             status = NMO_ERR_INTERNAL;
@@ -2691,7 +2674,8 @@ static int run_world(nmo_cmd_ctx_t *ctx, const run_args_t *args,
                                                           ? "script"
                                                           : run_start_name(args->start));
     ok = ok && nmo_cli_record_uint(rec, "block_executions", "Building block executions",
-                                   state.progress.executions);
+                                   run_compact_trace(args) ? nmo_engine_block_executions(engine)
+                                                           : state.progress.executions);
     ok = ok && nmo_cli_record_bool(rec, "exited", "Exited to system",
                                    nmo_engine_exit_requested(engine));
     ok = ok && run_add_failure(rec, engine);
@@ -2851,6 +2835,10 @@ static bool run_parse_args(nmo_cmd_ctx_t *c, int argc, char **argv, bool expect_
         {"--window", "-w", NMO_OPT_FLAG,
          "Show the frames in a window and play with its keyboard and mouse, until it closes"},
         {"--shot", NULL, NMO_OPT_STRING, "Save the window at frames: FILE.png@FRAME,..."},
+        {"--headless-strict", NULL, NMO_OPT_FLAG,
+         "Run without drawing, keeping all script and media state (default without a view)"},
+        {"--headless-search", NULL, NMO_OPT_FLAG,
+         "Run without drawing and prune whitelisted presentation leaves"},
         {"--headless", NULL, NMO_OPT_FLAG,
          "Draw the --shot frames in memory with the software renderer, without a window"},
         {"--renderer", NULL, NMO_OPT_STRING,
@@ -2867,7 +2855,7 @@ static bool run_parse_args(nmo_cmd_ctx_t *c, int argc, char **argv, bool expect_
            OPT_KEEP_CHUNKS, OPT_TRACE, OPT_KEYS, OPT_STEER, OPT_STEER_OBJECT, OPT_STEER_LOG,
            OPT_PHYSICS_LOG, OPT_CONTROL, OPT_POOL, OPT_POOL_CACHE, OPT_OBSERVE, OPT_OBSERVE_ARRAY,
            OPT_RECORD_USES, OPT_LUA, OPT_PATH, OPT_WRITE, OPT_MESSAGE, OPT_REGISTRY, OPT_PHYSICS,
-           OPT_WINDOW, OPT_SHOT, OPT_HEADLESS, OPT_RENDERER, OPT_MUTE, OPT_MIPMAPS, OPT_QUIET, OPT_COUNT };
+           OPT_WINDOW, OPT_SHOT, OPT_HEADLESS_STRICT, OPT_SEARCH, OPT_HEADLESS, OPT_RENDERER, OPT_MUTE, OPT_MIPMAPS, OPT_QUIET, OPT_COUNT };
 
     nmo_opt_val_t vals[OPT_COUNT];
     const char *pos[8];
@@ -2894,6 +2882,13 @@ static bool run_parse_args(nmo_cmd_ctx_t *c, int argc, char **argv, bool expect_
     out->mute = nmo_opt_flag(&vals[OPT_MUTE]);
     out->mipmaps = nmo_opt_flag(&vals[OPT_MIPMAPS]);
     out->headless = nmo_opt_flag(&vals[OPT_HEADLESS]);
+    out->search = nmo_opt_flag(&vals[OPT_SEARCH]);
+    bool headless_strict = nmo_opt_flag(&vals[OPT_HEADLESS_STRICT]);
+    if ((out->search && headless_strict) ||
+        ((out->search || headless_strict) && (out->window || out->shots || out->headless))) {
+        fprintf(stderr, "Error: select one headless execution mode without a view or shots\n");
+        return false;
+    }
     const char *renderer = nmo_opt_str(&vals[OPT_RENDERER]);
     out->renderer = RUN_RENDERER_DEFAULT;
     if (renderer != NULL) {

@@ -15,10 +15,7 @@ typedef volatile bool run_pool_atomic_bool_t;
 #define run_pool_atomic_store_bool(p, v) (*(p) = (v))
 #endif
 
-/* Lossless encoding of the canonical full observation, local to this pool process.
- * Free a returned observation with free(). Accounting includes its allocation. */
-typedef struct run_pool_observation run_pool_observation_t;
-run_pool_observation_t *run_pool_observation_create(const char *json, size_t length);
+/* Published proofs are immutable and owned by the scheduler. */
 bool run_pool_observation_equal(const run_pool_observation_t *a, const run_pool_observation_t *b);
 size_t run_pool_observation_bytes(const run_pool_observation_t *observation);
 
@@ -59,7 +56,7 @@ void run_pool_local_stats(const run_pool_local_t *local, run_pool_local_stats_t 
 void run_pool_local_set_presence(run_pool_local_t *local, run_pool_presence_fn presence,
                                  void *context);
 
-/* On success root and advance return a malloc-owned full observation, also for
+/* On success root and advance return a malloc-owned observation digest, also for
  * observe=false. Pass a valid observation output for every root or execute call.
  * The scheduler publishes fields only for a successful request. */
 const char *run_pool_local_setup(run_pool_local_t *local, const char *command, bool observe,

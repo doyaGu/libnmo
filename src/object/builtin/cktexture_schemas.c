@@ -11,6 +11,7 @@
  */
 
 #include "object/builtin/nmo_texture_schemas.h"
+#include "../object_storage_internal.h"
 #include "object/builtin/nmo_bitmap_slots.h"
 #include "object/nmo_deserialize_context.h"
 #include "object/nmo_object_types.h"
@@ -62,17 +63,22 @@ static const nmo_object_state_layout_t nmo_texture_slot_filename_layout = {
         sizeof(nmo_texture_slot_filename_members[0]),
 };
 
+/* The runtime may replace a slot, but never edits the encoded planes in place. */
+#define TEXTURE_PAYLOAD(type, field, count) \
+    {.kind = NMO_OBJECT_STATE_MEMBER_COUNTED, .offset = offsetof(type, field), \
+     .size = sizeof(uint8_t), .size_offset = offsetof(type, count), \
+     .count_size = sizeof(((type *)0)->count), .flags = NMO_OBJECT_STATE_MEMBER_IMMUTABLE_BYTES}
+
 static const nmo_object_state_member_t nmo_texture_reader_slot_members[] = {
     NMO_STATE_VALUE(nmo_texture_reader_slot_t, format_type),
     NMO_STATE_VALUE(nmo_texture_reader_slot_t, extension),
     NMO_STATE_VALUE(nmo_texture_reader_slot_t, reader_guid),
     NMO_STATE_VALUE(nmo_texture_reader_slot_t, data_size),
-    NMO_STATE_COUNTED(nmo_texture_reader_slot_t, data, data_size, uint8_t),
+    TEXTURE_PAYLOAD(nmo_texture_reader_slot_t, data, data_size),
     NMO_STATE_VALUE(nmo_texture_reader_slot_t, alpha_count),
     NMO_STATE_VALUE(nmo_texture_reader_slot_t, alpha_value),
     NMO_STATE_VALUE(nmo_texture_reader_slot_t, alpha_plane_size),
-    NMO_STATE_COUNTED(nmo_texture_reader_slot_t, alpha_plane, alpha_plane_size,
-                      uint8_t)
+    TEXTURE_PAYLOAD(nmo_texture_reader_slot_t, alpha_plane, alpha_plane_size)
 };
 
 static const nmo_object_state_layout_t nmo_texture_reader_slot_layout = {
@@ -92,13 +98,13 @@ static const nmo_object_state_member_t nmo_texture_raw_slot_members[] = {
     NMO_STATE_VALUE(nmo_texture_raw_slot_t, blue_mask),
     NMO_STATE_VALUE(nmo_texture_raw_slot_t, compression),
     NMO_STATE_VALUE(nmo_texture_raw_slot_t, blue_size),
-    NMO_STATE_COUNTED(nmo_texture_raw_slot_t, blue_data, blue_size, uint8_t),
+    TEXTURE_PAYLOAD(nmo_texture_raw_slot_t, blue_data, blue_size),
     NMO_STATE_VALUE(nmo_texture_raw_slot_t, green_size),
-    NMO_STATE_COUNTED(nmo_texture_raw_slot_t, green_data, green_size, uint8_t),
+    TEXTURE_PAYLOAD(nmo_texture_raw_slot_t, green_data, green_size),
     NMO_STATE_VALUE(nmo_texture_raw_slot_t, red_size),
-    NMO_STATE_COUNTED(nmo_texture_raw_slot_t, red_data, red_size, uint8_t),
+    TEXTURE_PAYLOAD(nmo_texture_raw_slot_t, red_data, red_size),
     NMO_STATE_VALUE(nmo_texture_raw_slot_t, alpha_size),
-    NMO_STATE_COUNTED(nmo_texture_raw_slot_t, alpha_data, alpha_size, uint8_t)
+    TEXTURE_PAYLOAD(nmo_texture_raw_slot_t, alpha_data, alpha_size)
 };
 
 static const nmo_object_state_layout_t nmo_texture_raw_slot_layout = {
@@ -111,8 +117,10 @@ static const nmo_object_state_layout_t nmo_texture_raw_slot_layout = {
 static const nmo_object_state_member_t nmo_texture_bitmap2_slot_members[] = {
     NMO_STATE_VALUE(nmo_texture_bitmap2_slot_t, unused_int),
     NMO_STATE_VALUE(nmo_texture_bitmap2_slot_t, buffer_size),
-    NMO_STATE_COUNTED(nmo_texture_bitmap2_slot_t, buffer, buffer_size, uint8_t)
+    TEXTURE_PAYLOAD(nmo_texture_bitmap2_slot_t, buffer, buffer_size)
 };
+
+#undef TEXTURE_PAYLOAD
 
 static const nmo_object_state_layout_t nmo_texture_bitmap2_slot_layout = {
     .size = sizeof(nmo_texture_bitmap2_slot_t),

@@ -81,6 +81,7 @@ static nmo_status_t register_block(nmo_engine_t *engine, const nmo_engine_block_
         }
     }
     nmo_free(engine->host_allocator, entry->name);
+    entry->search_flow = NULL;
     entry->registration_flags = flags;
     entry->desc = *desc;
     entry->name = name;
@@ -131,6 +132,17 @@ void *nmo_engine_block_callback_arg(const nmo_engine_block_t *block)
 {
     const eng_block_entry_t *entry = NMO_ARRAY_DATA(eng_node_t, &block->engine->nodes)[block->node].block;
     return entry != NULL ? entry->callback_arg : NULL;
+}
+
+nmo_status_t nmo_engine_register_search_leaf(nmo_engine_t *engine, nmo_guid_t guid,
+    nmo_engine_block_fn original, nmo_engine_block_fn flow)
+{
+    if (!engine || !original || !flow) return NMO_ERR_INVALID_ARGUMENT;
+    if (engine->started || !eng_engine_on_owner_thread(engine)) return NMO_ERR_INVALID_STATE;
+    eng_block_entry_t *entry = eng_find_block(engine, guid);
+    if (!entry) return NMO_ERR_NOT_FOUND;
+    if (entry->desc.function == original) entry->search_flow = flow;
+    return NMO_OK;
 }
 
 bool nmo_engine_has_block(const nmo_engine_t *engine, nmo_guid_t guid)

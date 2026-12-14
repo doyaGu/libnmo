@@ -15,10 +15,22 @@ void eng_engine_take_thread(nmo_engine_t *engine)
     engine->owner_thread = (uintptr_t)&engine_thread_token;
 }
 
+void nmo_engine_set_trace_events(nmo_engine_t *engine, uint64_t events)
+{
+    if (engine && eng_engine_on_owner_thread(engine)) engine->trace_events = events;
+}
+
+uint64_t nmo_engine_block_executions(const nmo_engine_t *engine)
+{
+    return engine ? engine->block_executions : 0;
+}
+
 void eng_emit(nmo_engine_t *engine, nmo_engine_event_kind_t kind, int32_t node,
               nmo_object_id_t object_id, int32_t result)
 {
-    if (engine->trace == NULL && engine->options.fail_on == 0) {
+    bool trace = engine->trace && (unsigned)kind < 64 &&
+                 (engine->trace_events & (UINT64_C(1) << (unsigned)kind));
+    if (!trace && engine->options.fail_on == 0) {
         return;
     }
     nmo_engine_event_t event = {
@@ -55,7 +67,7 @@ void eng_emit(nmo_engine_t *engine, nmo_engine_event_kind_t kind, int32_t node,
         engine->failed = true;
         engine->failure = event;
     }
-    if (engine->trace != NULL) {
+    if (trace) {
         eng_enter_callback_scope(engine);
         engine->trace(&event, engine->trace_user_data);
         eng_leave_callback_scope(engine);

@@ -78,6 +78,11 @@ size_t nmo_physics_ivp_body_count(const nmo_physics_ivp_t *physics);
 bool nmo_physics_ivp_body_state_at(const nmo_physics_ivp_t *physics, size_t index,
                                    nmo_physics_ivp_body_state_t *out);
 
+/** Copy a contiguous range in the same order as body_state_at. The entire
+ * range is checked before the first write. Returns false on invalid input. */
+bool nmo_physics_ivp_body_states(const nmo_physics_ivp_t *physics, size_t first, size_t count,
+                                 nmo_physics_ivp_body_state_t *out);
+
 /** Address-independent IVP environment timing and controller diagnostics. */
 typedef struct nmo_physics_ivp_diagnostic {
     uint64_t time_bits;              /* IEEE-754 binary64 bits of ivp_environment_get_time(env) */

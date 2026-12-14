@@ -16,6 +16,10 @@ nmo_status_t nmo_object_decode_state(void *state, nmo_chunk_t *chunk,
    without records, byte buffers and strings whose members sit at `offsets` (sorted) from the
    start of `state`, the state being copied. nmo_object_layout_share sets the policy for the
    copies this thread makes next and returns the one it replaces; NULL shares nothing. */
+/* A nested counted field whose payload is immutable for the lifetime of the
+   document. This never shares the record or any of its mutable metadata. */
+#define NMO_OBJECT_STATE_MEMBER_IMMUTABLE_BYTES 0x4u
+
 typedef struct nmo_object_layout_share {
     const void *state;
     const size_t *offsets;

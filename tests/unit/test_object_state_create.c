@@ -14,6 +14,7 @@
 #include "format/nmo_chunk_api.h"
 #include "format/nmo_object.h"
 #include "object/nmo_class_ids.h"
+#include "object/builtin/nmo_texture_schemas.h"
 #include "object/nmo_context.h"
 #include "object/nmo_object_repository.h"
 #include "object/nmo_serialize_context.h"
@@ -117,7 +118,55 @@ TEST(object_state_create, refuses_what_it_cannot_make)
     nmo_context_release(ctx);
 }
 
+static nmo_object_id_t keep_texture_id(void *unused, nmo_object_id_t id) {
+    (void)unused;
+    return id;
+}
+
+TEST(object_state_create, shares_only_immutable_texture_bytes) {
+    nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
+    ASSERT_NOT_NULL(ctx);
+    const nmo_type_registry_t *types = nmo_context_get_type_registry(ctx);
+    nmo_arena_t *arena = nmo_object_state_arena_create(NULL, 8192);
+    ASSERT_NOT_NULL(arena);
+    nmo_texture_state_t source;
+    ASSERT_EQ(NMO_OK, nmo_texture_vtable.create(&source, NULL, NULL));
+    uint8_t bytes[] = {1, 2};
+    nmo_texture_reader_slot_t reader = {.data = bytes, .data_size = 2,
+                                        .alpha_plane = bytes, .alpha_plane_size = 2};
+    nmo_texture_raw_slot_t raw = {.blue_data = bytes, .blue_size = 2};
+    nmo_texture_bitmap2_slot_t bitmap = {.buffer = bytes, .buffer_size = 2};
+    source.slot_count = 1;
+    source.reader_slots = &reader;
+    source.raw_slots = &raw;
+    source.bitmap2_slots = &bitmap;
+    nmo_object_t obj = {.class_id = NMO_CID_TEXTURE, .state = &source, .state_size = sizeof(source)};
+    for (int share = 1; share >= 0; --share) {
+        nmo_texture_state_t copy = {0};
+        ASSERT_EQ(NMO_OK, nmo_object_state_copy(types, &obj, arena, keep_texture_id, NULL,
+                    share ? NMO_OBJECT_STATE_COPY_SHARE : 0, &copy, sizeof(copy)));
+        ASSERT_TRUE(copy.reader_slots != &reader && copy.raw_slots != &raw &&
+                    copy.bitmap2_slots != &bitmap);
+        ASSERT_EQ(share, copy.reader_slots[0].data == bytes);
+        ASSERT_EQ(share, copy.reader_slots[0].alpha_plane == bytes);
+        ASSERT_EQ(share, copy.raw_slots[0].blue_data == bytes);
+        ASSERT_EQ(share, copy.bitmap2_slots[0].buffer == bytes);
+        copy.reader_slots[0].data = NULL;
+        ASSERT_TRUE(reader.data == bytes);
+        nmo_object_t result = obj;
+        result.state = &copy;
+        nmo_object_state_release(types, &result);
+    }
+    source.reader_slots = NULL;
+    source.raw_slots = NULL;
+    source.bitmap2_slots = NULL;
+    nmo_texture_vtable.destroy(&source, NULL, NULL);
+    nmo_arena_destroy(arena);
+    nmo_context_release(ctx);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(object_state_create, shares_only_immutable_texture_bytes);
     REGISTER_TEST(object_state_create, makes_the_state_a_document_makes);
     REGISTER_TEST(object_state_create, refuses_what_it_cannot_make);
 TEST_MAIN_END()

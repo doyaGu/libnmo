@@ -183,7 +183,8 @@ TEST(physics_ivp_order, a_failed_revival_listener_discards_the_world_and_allows_
         ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
     nmo_physics_ivp_body_state_t body;
     ASSERT_TRUE(nmo_physics_ivp_body_state_at(physics, 0, &body));
-    ASSERT_TRUE(body.present && body.position[1] < 3.0);
+    ASSERT_FALSE(nmo_physics_ivp_body_states(physics, 1, SIZE_MAX, &body));
+    ASSERT_TRUE(body.entity == id && body.present && body.position[1] < 3.0);
     float world[16];
     ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, id, world));
     ASSERT_TRUE(world[13] < 3.0f);
@@ -1412,14 +1413,13 @@ static void compare_bodies(branch_world_t *world, nmo_physics_ivp_body_state_t e
     wake_up(world->physics, world->ball);
     for (size_t frame = 0; frame < 90; ++frame) {
         advance_world(world->physics, world->fixture.engine, 1.0f / 60.0f);
+        if (record) {
+            ASSERT_TRUE(nmo_physics_ivp_body_states(world->physics, 0, 2, expected[frame]));
+            continue;
+        }
         for (size_t i = 0; i < 2; ++i) {
-            nmo_physics_ivp_body_state_t actual;
+            nmo_physics_ivp_body_state_t actual, *ref = &expected[frame][i];
             ASSERT_TRUE(nmo_physics_ivp_body_state_at(world->physics, i, &actual));
-            nmo_physics_ivp_body_state_t *ref = &expected[frame][i];
-            if (record) {
-                *ref = actual;
-                continue;
-            }
             ASSERT_EQ(actual.entity, ref->entity);
             ASSERT_EQ(actual.movement, ref->movement);
             ASSERT_EQ(actual.fixed, ref->fixed);

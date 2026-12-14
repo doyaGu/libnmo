@@ -20,6 +20,7 @@ if(TARGET nmo_engine)
     )
     if(NMO_ENABLE_CHECKPOINTS AND TARGET nmo_physics_ivp)
         target_sources(nmo_cli_behavior_run INTERFACE
+            "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_run_observation.c"
             "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_run_pool_local.c"
             "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_run_scheduler.c"
             "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_run_scheduler_cost.c"

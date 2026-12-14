@@ -5,6 +5,7 @@
 
 #ifdef NMO_HAS_CHECKPOINT_PROBE
 #include "yyjson.h"
+#include "nmo_run_digest.h"
 #include <string.h>
 
 /* The serial worker owns its live world and every published handle. Callbacks
@@ -18,15 +19,8 @@ typedef struct run_pool_worker {
                       yyjson_mut_doc *doc, yyjson_mut_val *out);
     bool (*snapshot)(void *context, const run_node_world_t *world, yyjson_mut_doc *doc,
                      yyjson_mut_val *out);
-    /* The multi-worker replay proof always includes all physics observations.
-     * Indicate when it also satisfies the client's current observation settings. */
-    bool (*full_snapshot)(void *context, const run_node_world_t *world, yyjson_mut_doc *doc,
-                          yyjson_mut_val *out, bool *matches_request);
-    /* Optional fast path: mutate a full_snapshot object in-place to match the
-     * client's current observation settings (e.g. removing "ivp"), avoiding a
-     * second full body extraction. Return false to fall back to snapshot(). */
-    bool (*strip_to_request)(void *context, const run_node_world_t *world,
-                             yyjson_mut_val *full_state);
+    /* Full proof, including unrequested physics. Never constructs a JSON reply. */
+    bool (*digest)(void *context, const run_node_world_t *world, run_pool_observation_t *out);
 } run_pool_worker_t;
 
 /* A refiner lookahead is a complete speculative action with its own compact reply. */

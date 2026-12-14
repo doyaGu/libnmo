@@ -84,7 +84,10 @@ typedef struct run_progress {
 char *run_control_line(size_t *size);
 void run_free_route(run_route_t *route);
 #ifdef NMO_HAS_CHECKPOINT_PROBE
+#include "nmo_run_index.h"
+
 typedef struct run_node_store {
+    run_index_t by_serial;
     struct run_node *root, *latest, *current;
     bool at_saved_boundary; /* current also identifies the parent after unsaved input */
     bool external_history; /* The pool scheduler owns logical parent edges and their inputs. */

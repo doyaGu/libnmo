@@ -133,6 +133,8 @@ struct nmo_engine {
     eng_profile_t profile;
     nmo_engine_time_settings_t time_settings; /* CKTimeManager's */
 
+    uint64_t block_executions;
+    uint64_t trace_events;
     nmo_engine_trace_fn trace;
     void *trace_user_data;
 
