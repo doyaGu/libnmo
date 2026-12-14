@@ -756,6 +756,69 @@ TEST(engine_vm, bound_inputs_split_full_mask_across_pages)
     fixture_end(&f);
 }
 
+TEST(engine_vm, idle_polls_observe_live_words_messages_and_pending_outputs)
+{
+    engine_fixture_t pair[2];
+    nmo_object_id_t key = 0, sw = 0, sink = 0;
+    for (int i = 0; i < 2; ++i) {
+        engine_fixture_t *f = &pair[i];
+        fixture_begin_document(f);
+        const char *names[] = {"Wake", "Stop"};
+        fixture_install_messages(f, names, 2);
+        f->script_id = fixture_add_script(f, "Script", &f->script_in);
+        fixture_begin_edit(f);
+        key = fixture_block(f, NMO_GUID(0x1af2274b, 0x6b8c1524), "Key");
+        sw = fixture_block(f, GUID_SWITCH, "Messages");
+        sink = fixture_block(f, GUID_NOP, "Wake");
+        fixture_input_int(f, BLOCK_PIN(f, key, 0), 0x2d);
+        fixture_input_int(f, BLOCK_PIN(f, sw, 0), 0);
+        fixture_input_int(f, BLOCK_PIN(f, sw, 1), 1);
+        fixture_link(f, f->script_in, BLOCK_IN(f, key, 0), 0);
+        fixture_link(f, f->script_in, BLOCK_IN(f, sw, 0), 0);
+        fixture_link(f, BLOCK_OUT(f, sw, 0), BLOCK_IN(f, sink, 0), 0);
+        vm_start(f, i ? NMO_ENGINE_EXEC_DISABLE_VM : 0);
+        nmo_engine_set_key(f->engine, 0x2d, true);
+    }
+    vm_pair_step(pair);
+    vm_pair_step(pair);
+    const eng_vm_host_t *host = pair->engine->vm_host;
+    const nmo_object_id_t ids[] = {key, sw};
+    for (int j = 0; j < 2; ++j) {
+        const eng_vm_slot_t *slot = &host->vm_cache[eng_map_get(&pair->engine->node_map, ids[j])];
+        const eng_vm_plan_t *plan = host->vm_cache[slot->parent].plan;
+        ASSERT_TRUE(plan->proto.children[slot->ordinal].poll.mask != 0);
+        ASSERT_TRUE(plan->proto.polls & (UINT64_C(1) << slot->ordinal));
+    }
+    for (int i = 0; i < 2; ++i) {
+        engine_fixture_t *f = &pair[i];
+        uint32_t noncanonical = 256;
+        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f->engine, BLOCK_POUT(f, key, 0),
+                                                    &noncanonical, sizeof(noncanonical)));
+        ASSERT_EQ(NMO_OK, nmo_engine_set_io_active(f->engine, BLOCK_OUT(f, sw, 1), true));
+        ASSERT_EQ(NMO_OK, nmo_engine_send_message(f->engine, 0, f->owner_id, 0));
+    }
+    vm_pair_step(pair);
+    uint32_t state = 0;
+    read_value(pair, BLOCK_POUT(pair, key, 0), &state, sizeof(state));
+    ASSERT_EQ(1u, state);
+    ASSERT_FALSE(nmo_engine_io_is_active(pair->engine, BLOCK_OUT(pair, sw, 1)));
+    ASSERT_EQ(0u, runs(pair, sink));
+    for (int i = 0; i < 2; ++i) {
+        engine_fixture_t *f = &pair[i];
+        nmo_engine_block_t b = {.engine = f->engine, .node = eng_map_get(&f->engine->node_map, key)};
+        uint32_t other_key = 0x2e;
+        ASSERT_EQ(NMO_OK, nmo_engine_block_set_input_source_value(&b, 0, &other_key, sizeof(other_key)));
+    }
+    vm_pair_step(pair);
+    read_value(pair, BLOCK_POUT(pair, key, 0), &state, sizeof(state));
+    ASSERT_EQ(0u, state);
+    ASSERT_EQ(1u, runs(pair, sink));
+    ASSERT_EQ(4u, runs(pair, sw));
+    ASSERT_EQ(4u, runs(pair, key));
+    fixture_end(pair);
+    fixture_end(pair + 1);
+}
+
 TEST(engine_vm, key_event_preserves_priority_and_transitions)
 {
     engine_fixture_t pair[2];
@@ -1151,6 +1214,7 @@ TEST(engine_vm, derived_float_subtraction_publishes_before_test)
 }
 
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_vm, idle_polls_observe_live_words_messages_and_pending_outputs);
     REGISTER_TEST(engine_vm, derived_float_subtraction_publishes_before_test);
     REGISTER_TEST(engine_vm, calculator_guards_live_text_and_reads_live_operands);
     REGISTER_TEST(engine_vm, fused_switch_preserves_delays_and_pending_outputs);

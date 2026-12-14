@@ -49,6 +49,9 @@ typedef struct eng_vm_child {
     uint32_t pc;
     union {
         nmo_class_id_t cell_class;
+        struct {
+            uint16_t first, mask; /* control inputs and all observable outputs */
+        } poll;
         uint16_t branch[2]; /* selected links, UINT16_MAX for an open output */
     };
     eng_io_h output;
@@ -84,6 +87,7 @@ typedef struct nmo_vm_proto {
     eng_vm_child_t *children;
     eng_vm_edge_t *edges;
     uint32_t child_count, link_count, reg_count, exit_pc;
+    uint64_t polls; /* one-word activation sets eligible for joint validation */
     bool distinct;
 } nmo_vm_proto_t;
 
@@ -91,7 +95,7 @@ typedef struct nmo_vm_proto {
 typedef struct eng_vm_plan {
     nmo_vm_proto_t proto;
     uint64_t active, waiting, pulses;
-    uint64_t sleepers; /* single-active integer countdown candidates */
+    uint64_t sleepers; /* guarded polls or a single integer countdown */
     /* Wide graphs keep the common first 64 bits inline. Counts include only
        the overflow words, so testing an idle graph remains constant-time. */
     uint64_t *extra_active, *extra_pulses;

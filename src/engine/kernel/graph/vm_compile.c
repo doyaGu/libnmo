@@ -539,6 +539,40 @@ static void fuse_branches(eng_vm_ir_t *ir)
     }
 }
 
+/* Prove which effects of a complete, lowered poll can be observed.
+   Only KEY_EVENT with its private word and SWITCH_ON_MSG before any
+   parameter demand may reduce to execution accounting alone. Any control
+   input or pending output (even unlinked) requires the ordinary body and
+   route. A zero mask means there is no proof. Never cache a live value. */
+static void analyze_polls(eng_vm_ir_t *ir)
+{
+    nmo_engine_t *e = ir->engine;
+    nmo_vm_proto_t *p = ir->proto;
+    const eng_ir_inst_t *code = ir->instructions.data;
+    for (uint32_t j = 0; j < p->child_count; ++j) {
+        eng_vm_child_t *c = &p->children[j];
+        uint32_t end = j + 1 < p->child_count ? p->children[j + 1].pc : p->exit_pc;
+        if (end != c->pc + 2 || (code[c->pc].op != VM_BB_KEY_EVENT &&
+                                 code[c->pc].op != VM_BB_SWITCH_ON_MSG)) continue;
+        const eng_node_t *n = &NMO_ARRAY_DATA(eng_node_t, &e->nodes)[c->node.idx];
+        if (n->input_count != 2 || n->output_count > 14) continue;
+        uint32_t first = (uint32_t)*eng_index(e, n->first_input);
+        if (first > UINT16_MAX) continue;
+        uint16_t mask = 0;
+        for (uint32_t i = 0; i < 2 + n->output_count; ++i) {
+            uint32_t io = (uint32_t)*eng_index(e, i < 2 ? n->first_input + i : n->first_output + (i - 2));
+            if (io >= e->ios.count || io - first >= 16 || (io >> 6) != (first >> 6)) {
+                mask = 0;
+                break;
+            }
+            mask |= (uint16_t)(1u << (io - first));
+        }
+        c->poll.first = (uint16_t)first;
+        c->poll.mask = mask;
+        if (mask && j < 64) p->polls |= UINT64_C(1) << j;
+    }
+}
+
 static bool vm_ir_build(eng_vm_ir_t *ir, uint32_t graph)
 {
     nmo_engine_t *e = ir->engine;
@@ -654,7 +688,7 @@ static void bind_plan(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *plan)
 {
     eng_vm_host_t *h = e->vm_host;
     const nmo_vm_proto_t *p = &plan->proto;
-    plan->sleepers = 0;
+    plan->sleepers = p->polls;
     for (uint32_t i = 0; i < p->child_count; ++i) {
         uint32_t node = p->children[i].node.idx;
         if (i < 64 && (uint8_t)p->code[p->children[i].pc] == VM_BB_COUNTDOWN) {
@@ -815,6 +849,7 @@ eng_vm_plan_t *eng_vm_compile(nmo_engine_t *e, uint32_t graph)
     specialize_children(&ir);
     bind_consumers(&ir);
     fuse_branches(&ir);
+    analyze_polls(&ir);
     p->code = nmo_alloc_zeroed_array(a, ir.instructions.count, sizeof(uint64_t), _Alignof(uint64_t));
     if (!p->code) goto fail;
     if (p->child_count > 64) {

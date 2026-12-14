@@ -472,6 +472,13 @@ static bool reserve_regs(nmo_engine_t *e, eng_vm_reg_stack_t *r, uint32_t n)
     return true;
 }
 
+static inline bool poll_idle(nmo_engine_t *e, const eng_vm_child_t *c)
+{
+    uint32_t first = c->poll.first;
+    return c->poll.mask && !e->options.fail_on &&
+           !((eng_bitmap_word(&e->hot.io_active_bits, first) >> (first & 63)) & c->poll.mask);
+}
+
 static inline float test_operand(nmo_engine_t *e, uint16_t slot, unsigned flags)
 {
     if (slot == UINT16_MAX) return 0.0f;
@@ -715,15 +722,18 @@ begin_child:
         NEXT();
     }
     CASE(BB_KEY_EVENT) {
-        if (input_pulse(e, child, 1)) {
+        bool idle = poll_idle(e, &p->children[slot]);
+        if (!idle && input_pulse(e, child, 1)) {
             set_pulse(e, node_at(e, child)->first_input, 1, false);
             NEXT();
         }
-        bool reset_key = input_pulse(e, child, 0);
+        bool reset_key = !idle && input_pulse(e, child, 0);
         if (reset_key) set_pulse(e, node_at(e, child)->first_input, 0, false);
-        bool previous = !reset_key && eng_param_load_u32_fast(e, PARAM) != 0;
+        uint32_t previous = reset_key ? 0 : eng_param_load_u32_fast(e, PARAM);
         bool down = host->key_down(e, eng_param_load_u32_fast(e, eng_vm_key_slot(ins)));
-        if (previous != down) set_pulse(e, node_at(e, child)->first_output, down ? 0 : 1, true);
+        /* A noncanonical true word must still be normalized. */
+        if (idle && previous == (uint32_t)down) goto dispatch_next;
+        if ((previous != 0) != down) set_pulse(e, node_at(e, child)->first_output, down ? 0 : 1, true);
         eng_param_store_u32_fast(e, PARAM, down);
         result = NMO_ENGINE_BR_ACTIVATENEXTFRAME;
         NEXT();
@@ -801,6 +811,7 @@ conditional:
         counter(&block, D);
         NEXT();
     CASE(BB_SWITCH_ON_MSG)
+        if (!e->messages.received.count && poll_idle(e, &p->children[slot])) goto dispatch_next;
         result = switch_message(&block, f, &flushed);
         NEXT();
     CASE(CALL_SUBGRAPH)
@@ -908,24 +919,30 @@ void eng_vm_prepare_scripts(nmo_engine_t *e)
     }
 }
 
-/* A graph with a single integer deadline needs no queue or register frame.
+/* A group of unchanged polls needs no queue or register frame. Validate
+   the entire group before touching any counters or stack flags: even the
+   last key can wake an earlier block. A countdown writes a possibly aliased
+   word, so it still has to be the sole active child.
+
    Count graph invocations, never elapsed time. The world word remains the
    authoritative distance to wakeup, even after a restore or a local edit.
    Pending pulses, expiry and observable callbacks always use normal dispatch. */
 static inline bool defer_graph(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *plan)
 {
     uint64_t ready = plan->active;
-    if ((ready & (ready - 1)) || plan->active_count || plan->scan_links ||
+    if (plan->active_count || plan->scan_links ||
         plan->pulses || plan->pulse_count || e->options.max_iterations < 0 ||
         e->shutdown_requested || e->failed || e->options.fail_on) return false;
     eng_node_t *g = node_at(e, graph);
     if (g->delayed_count || !eng_node_active(e, graph)) return false;
-    if (ready) {
-        const eng_vm_child_t *c = &plan->proto.children[low_bit(ready)];
-        uint64_t inst = plan->proto.code[c->pc];
+    const nmo_vm_proto_t *p = &plan->proto;
+    if (ready & ~p->polls) {
+        if (ready & (ready - 1)) return false;
+        const eng_vm_child_t *c = &p->children[low_bit(ready)];
+        uint64_t inst = p->code[c->pc];
         uint32_t child = c->node.idx;
         if (input_pulse(e, child, 1) || input_pulse(e, child, 0)) return false;
-        uint64_t route = plan->proto.code[c->pc + 1];
+        uint64_t route = p->code[c->pc + 1];
         uint16_t mask = (uint16_t)(route >> 16);
         uint32_t first = (uint32_t)(route >> 32);
         if ((uint8_t)route != VM_FIRE_OUT_MULTI || !mask ||
@@ -937,6 +954,26 @@ static inline bool defer_graph(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *p
         ++e->vm_host->inline_calls;
         count_block(e, child);
         eng_param_store_u32_fast(e, word, delay - 1);
+    } else if (ready) {
+        int32_t iterations = 0;
+        for (uint64_t bits = ready; bits; bits &= bits - 1) {
+            const eng_vm_child_t *c = &p->children[low_bit(bits)];
+            uint64_t ins = p->code[c->pc];
+            if (iterations++ > e->options.max_iterations || !poll_idle(e, c)) return false;
+            if ((uint8_t)ins == VM_BB_SWITCH_ON_MSG) {
+                if (e->messages.received.count) return false;
+            } else {
+                eng_param_h state = {(uint32_t)(ins >> 32)};
+                bool down = e->vm_host->key_down(e, eng_param_load_u32_fast(e, eng_vm_key_slot(ins)));
+                if (eng_param_load_u32_fast(e, state) != (uint32_t)down) return false;
+            }
+        }
+        e->vm_host->inline_calls += (uint32_t)iterations;
+        for (uint64_t bits = ready; bits; bits &= bits - 1) {
+            uint32_t child = p->children[low_bit(bits)].node.idx;
+            eng_set_node_in_stack(e, child, false);
+            count_block(e, child);
+        }
     } else if (!(plan->waiting || plan->waiting_count)) return false;
     if (eng_count_executions(e)) e->profile.frame.links_parsed += (int32_t)plan->proto.link_count;
     g->stack_count = 0;
