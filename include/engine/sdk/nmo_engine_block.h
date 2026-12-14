@@ -358,6 +358,11 @@ NMO_API nmo_status_t nmo_engine_block_get_input_value(nmo_engine_block_t *block,
                                                       int pos,
                                                       void *buffer,
                                                       size_t size);
+/** Copy a run of directly bound input values into caller-owned scratch space.
+ * No operations or callbacks run. On false discard the scratch contents and
+ * read the inputs individually in their original order. Width is 4 or 16. */
+NMO_API bool nmo_engine_block_try_read_inputs(const nmo_engine_block_t *block, uint32_t first,
+                                              uint32_t count, size_t width, void *scratch);
 /** The bytes input `pos` reads (GetInputParameterReadDataPtr); NULL if none. */
 NMO_API const void *nmo_engine_block_input_data(nmo_engine_block_t *block,
                                                 int pos,

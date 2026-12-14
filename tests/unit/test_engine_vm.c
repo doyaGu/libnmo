@@ -602,15 +602,24 @@ static int vm_read_and_rewire(nmo_engine_block_t *b)
     nmo_engine_block_activate_input(b, 0, false);
     int32_t value = 0;
     nmo_engine_block_get_input_value(b, 0, &value, sizeof(value));
+    int32_t scratch[4] = {0};
+    if (!nmo_engine_block_try_read_inputs(b, 0, 1, 4, scratch) || scratch[0] != value ||
+        nmo_engine_block_try_read_inputs(b, 0, 2, 4, scratch) ||
+        nmo_engine_block_try_read_inputs(b, 0, 1, 16, scratch) ||
+        nmo_engine_block_try_read_inputs(b, 0, UINT32_MAX, 4, scratch) ||
+        nmo_engine_block_try_read_inputs(b, UINT32_MAX, 1, 4, scratch))
+        return NMO_ENGINE_BR_GENERICERROR;
     if (value == 22) {
         /* Both changes happen before returning to the VM's epoch check. */
         uint32_t large[5] = {33};
         nmo_engine_block_set_input_source_value(b, 0, large, sizeof(large));
         nmo_engine_block_get_input_value(b, 0, &value, sizeof(value));
-        if (value != 33) return NMO_ENGINE_BR_GENERICERROR;
+        if (value != 33 || nmo_engine_block_try_read_inputs(b, 0, 1, 4, scratch))
+            return NMO_ENGINE_BR_GENERICERROR;
         const eng_node_t *nodes = b->engine->nodes.data;
         nmo_object_id_t graph = nodes[nodes[b->node].parent].id;
         nmo_engine_replace_named_input_sources(b->engine, graph, "New", graph, "Old");
+        if (nmo_engine_block_try_read_inputs(b, 0, 1, 4, scratch)) return NMO_ENGINE_BR_GENERICERROR;
         nmo_engine_block_get_input_value(b, 0, &value, sizeof(value));
     }
     nmo_engine_block_set_output_value(b, 0, &value, sizeof(value));

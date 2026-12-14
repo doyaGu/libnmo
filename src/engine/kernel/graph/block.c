@@ -624,6 +624,26 @@ static nmo_status_t eng_copy_out(const nmo_engine_t *engine, const eng_param_t *
     return NMO_OK;
 }
 
+bool nmo_engine_block_try_read_inputs(const nmo_engine_block_t *block, uint32_t first,
+                                      uint32_t count, size_t width, void *scratch)
+{
+    if (!block || !scratch || (width != 4 && width != 16)) return false;
+    const nmo_engine_t *e = block->engine;
+    const eng_vm_host_t *h = e->vm_host;
+    if (!h || !h->vm_regs.sp || (uint32_t)block->node >= h->slot_count) return false;
+    const eng_vm_inputs_t *map = h->vm_cache[block->node].inputs;
+    if (!map || map->topology != h->topology_epoch || first >= map->count ||
+        count > map->count - first) return false;
+    for (uint32_t i = 0; i < count; ++i) {
+        eng_param_h src = map->source[first + i];
+        if (src.idx == ENG_HANDLE_NULL || eng_param_size_tag(e, src) != width) return false;
+        const void *value = eng_param_slot_ro(e, src.idx);
+        if (width == 4) memcpy((uint8_t *)scratch + i * 4, value, 4);
+        else memcpy((uint8_t *)scratch + i * 16, value, 16);
+    }
+    return true;
+}
+
 nmo_status_t nmo_engine_block_get_input_value(nmo_engine_block_t *block, int pos, void *buffer,
                                               size_t size)
 {
