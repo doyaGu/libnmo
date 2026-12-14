@@ -193,6 +193,7 @@ set(NMO_ENGINE_SOURCES
     kernel/graph/schedule.c
     kernel/graph/vm_compile.c
     kernel/graph/vm_exec.c
+    kernel/lifecycle/verify.c
     kernel/graph/synchro.c
     kernel/graph/time.c
     kernel/entity3d/transform.c

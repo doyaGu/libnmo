@@ -865,6 +865,10 @@ static nmo_status_t step_frame(nmo_engine_t *engine, float raw_ms, float delta_m
     eng_emit(engine, NMO_ENGINE_EVENT_FRAME_END, -1, 0, (int32_t)status);
     engine->frame++;
     engine->frame_start_time = engine->time;
+    if (ENG_UNLIKELY(engine->options.exec_flags & NMO_ENGINE_EXEC_VERIFY_VM)) {
+        engine->vm_host->verification_size = 0;
+        if (status == NMO_OK && !engine->shutdown_requested) status = eng_vm_capture(engine);
+    }
     engine->stepping = false;
     eng_engine_finish_shutdown(engine);
     return engine->shutdown_requested ? NMO_ERR_INVALID_STATE : status;

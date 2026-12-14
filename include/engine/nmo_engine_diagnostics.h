@@ -15,6 +15,17 @@
 extern "C" {
 #endif
 
+/* Same-build differential testing. With EXEC_VERIFY_VM, bytes contains the
+ * canonical state of the last successful step. Borrowed until the next step,
+ * restore or destruction. The cumulative host counters are diagnostic only. */
+typedef struct nmo_engine_vm_frame {
+    const uint8_t *bytes;
+    size_t size;
+    uint64_t graphs, compiled, osr_exits, inline_calls, tails;
+} nmo_engine_vm_frame_t;
+
+NMO_API bool nmo_engine_vm_frame(const nmo_engine_t *engine, nmo_engine_vm_frame_t *out);
+
 typedef enum nmo_engine_event_kind {
     NMO_ENGINE_EVENT_FRAME_BEGIN = 0,  /* frame, time */
     NMO_ENGINE_EVENT_FRAME_END,        /* frame, time */

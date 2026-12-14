@@ -513,6 +513,7 @@ nmo_status_t nmo_engine_checkpoint_restore_timed(nmo_engine_t *engine,
     measured = measured && nmo_platform_monotonic_ns(&imported);
     nmo_memory_region_commit(region, image->engine, source ? source->engine : NULL);
     eng_bump_vm_epoch(engine);
+    engine->vm_host->verification_size = 0;
     engine->vm_host->region_generation = nmo_memory_region_restore_generation(region);
     release_shares(previous, image->share_count);
     if (tokens != inline_tokens)
