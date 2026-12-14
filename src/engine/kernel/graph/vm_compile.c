@@ -15,6 +15,8 @@ typedef struct eng_vm_ir {
     nmo_engine_t *engine;
     nmo_vm_proto_t *proto;
     nmo_array_t instructions;
+    size_t formula_capacity;
+    uint32_t formula_count, calc_node;
     uint32_t path[32];
     bool failed;
 } eng_vm_ir_t;
@@ -29,6 +31,7 @@ static void free_plan(nmo_engine_t *e, eng_vm_plan_t *plan)
 {
     if (!plan) return;
     nmo_allocator_t *a = e->host_allocator;
+    nmo_free(a, plan->proto.formulas);
     nmo_free(a, plan->proto.code);
     nmo_free(a, plan->proto.children);
     nmo_free(a, plan->proto.edges);
@@ -177,6 +180,27 @@ static bool sample(eng_vm_ir_t *ir, eng_param_t *p, uint8_t reg, bool boolean, u
     return true;
 }
 
+static bool emit_calc(void *ctx, uint8_t reg, int pin, float constant, unsigned op)
+{
+    eng_vm_ir_t *ir = ctx;
+    nmo_engine_t *e = ir->engine;
+    if (ir->proto->reg_count <= reg) ir->proto->reg_count = reg + 1u;
+    if (pin < 0) {
+        emit(ir, (eng_ir_inst_t){.op = VM_ALU_F32, .d = reg, .a = reg + 1, .b = reg, .aux = (uint16_t)op});
+    } else if (pin) {
+        const eng_node_t *n = &NMO_ARRAY_DATA(eng_node_t, &e->nodes)[ir->calc_node];
+        eng_param_t *arg = parameter(e, *eng_index(e, n->first_pin + (uint32_t)pin));
+        eng_param_t *src = eng_param_real_source(e, arg);
+        if (!hot(src) || src->value.size != 4 || src->operation >= 0) return false;
+        emit(ir, (eng_ir_inst_t){.op = VM_LD_F32, .d = reg, .imm = handle(src).idx});
+    } else {
+        uint32_t bits;
+        memcpy(&bits, &constant, sizeof(bits));
+        emit(ir, (eng_ir_inst_t){.op = VM_LD_IMM32, .d = reg, .imm = bits});
+    }
+    return !ir->failed;
+}
+
 static bool inline_child(eng_vm_ir_t *ir, const eng_node_t *n, uint16_t slot)
 {
     nmo_engine_t *e = ir->engine;
@@ -187,6 +211,28 @@ static bool inline_child(eng_vm_ir_t *ir, const eng_node_t *n, uint16_t slot)
     eng_param_t *src = eng_param_real_source(e, in);
     if (!n->input_count || !n->output_count) return false;
     switch (n->intrinsic) {
+    case NMO_ENGINE_INTRINSIC_CALCULATOR: {
+        eng_vm_formula_t formula = {0};
+        if (!src || src->array_value || src->operation >= 0 || !src->slot_plus_one ||
+            !nmo_guid_equals(src->type, CKPGUID_STRING) || !src->value.size ||
+            src->value.size > sizeof(formula.text) || !hot(out) || out->value.size != 4 ||
+            !nmo_guid_equals(out->type, CKPGUID_FLOAT)) return false;
+        formula.size = (uint8_t)src->value.size;
+        memcpy(formula.text, eng_param_view(e, src).data, formula.size);
+        uint32_t index = ir->formula_count;
+        uint32_t guard = emit(ir, (eng_ir_inst_t){.op = VM_BB_CALCULATOR, .imm = handle(src).idx,
+                                                  .a = (uint8_t)index, .b = (uint8_t)(index >> 8)});
+        ir->calc_node = ir->proto->children[slot].node.idx;
+        nmo_engine_block_t block = {.engine = e, .node = (int32_t)ir->calc_node};
+        if (!eng_calc_lower(&block, &formula, emit_calc, ir) || !store(ir, out, 0, VM_ST_F32) ||
+            ir->failed || ir->instructions.count - guard - 1u > UINT8_MAX) return false;
+        if (!nmo_reserve_items(e->host_allocator, (void **)&ir->proto->formulas, index,
+                               &ir->formula_capacity, index + 1u, sizeof(formula))) return false;
+        ir->proto->formulas[ir->formula_count++] = formula;
+        NMO_ARRAY_DATA(eng_ir_inst_t, &ir->instructions)[guard].d =
+            (uint8_t)(ir->instructions.count - guard - 1u);
+        return true;
+    }
     case NMO_ENGINE_INTRINSIC_GET_CELL: {
         if (n->input_count != 1 || n->output_count != 2 || n->pin_count != 2 || n->pout_count != 1)
             return false;
@@ -459,8 +505,10 @@ static bool vm_ir_build(eng_vm_ir_t *ir, uint32_t graph)
         eng_vm_child_t *c = &p->children[j];
         const eng_node_t *n = &nodes[c->node.idx];
         c->pc = (uint32_t)ir->instructions.count;
+        uint32_t saved_regs = p->reg_count;
         c->inlined = inline_child(ir, n, (uint16_t)j);
         if (!c->inlined) {
+            p->reg_count = saved_regs;
             ir->instructions.count = c->pc;
             emit_call(ir, n->uses_function ? VM_CALL_BB_HOST : VM_CALL_SUBGRAPH, (uint16_t)j, (uint8_t)n->caps);
         }

@@ -928,7 +928,43 @@ TEST(engine_vm, direct_cell_comparison_preserves_queue_and_pulses)
     }
 }
 
+TEST(engine_vm, calculator_guards_live_text_and_reads_live_operands)
+{
+    engine_fixture_t pair[2];
+    nmo_object_id_t id = 0;
+    const char *expr[] = {"2-(a*3)", "2-(a*3)", "7+(a*4)", "a/(a-a)", "a+$", "2-(a*3)"};
+    const float expected[] = {-1, -4, 19, 0, 0, -16};
+    for (int i = 0; i < 2; ++i) {
+        engine_fixture_t *f = &pair[i];
+        fixture_begin(f);
+        id = fixture_block(f, NMO_GUID(0x4bc209b8, 0x5b3679b0), "Calculate");
+        fixture_input_value(f, BLOCK_PIN(f, id, 0), expr[0], strlen(expr[0]) + 1);
+        const float input = 1;
+        fixture_input_value(f, BLOCK_PIN(f, id, 1), &input, sizeof(input));
+        fixture_link(f, f->script_in, BLOCK_IN(f, id, 0), 0);
+        vm_start(f, i ? NMO_ENGINE_EXEC_DISABLE_VM : 0);
+    }
+    for (unsigned j = 0; j < sizeof(expr) / sizeof(*expr); ++j) {
+        for (int i = 0; j && i < 2; ++i) {
+            engine_fixture_t *f = &pair[i];
+            nmo_engine_block_t b = {.engine = f->engine, .node = eng_map_get(&f->engine->node_map, id)};
+            float input = (float)(j + 1);
+            ASSERT_EQ(NMO_OK, nmo_engine_block_set_input_source_value(&b, 1, &input, sizeof(input)));
+            ASSERT_EQ(NMO_OK, nmo_engine_block_set_input_source_value(&b, 0, expr[j], strlen(expr[j]) + 1));
+            ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f->engine, f->script_id, true, true));
+        }
+        vm_pair_step(pair);
+        if (!j && eng_calc_environment()) ASSERT_EQ(1u, pair->engine->vm_host->inline_calls);
+        float value;
+        read_value(pair, BLOCK_POUT(pair, id, 0), &value, sizeof(value));
+        ASSERT_FLOAT_EQ(expected[j], value, 0.00001f);
+    }
+    fixture_end(pair);
+    fixture_end(pair + 1);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_vm, calculator_guards_live_text_and_reads_live_operands);
     REGISTER_TEST(engine_vm, direct_cell_comparison_preserves_queue_and_pulses);
     REGISTER_TEST(engine_vm, numeric_defaults_and_word_switch_use_live_slots);
     REGISTER_TEST(engine_vm, fanout_consumes_unconnected_outputs_across_mask_limit);

@@ -50,7 +50,7 @@ nmo_status_t nmo_engine_register_block_intrinsic(nmo_engine_t *engine, const nmo
 {
     if (engine == NULL || desc == NULL || (desc->function == NULL && desc->callback == NULL) ||
         nmo_guid_is_null(desc->guid) || (flags & ~(NMO_ENGINE_BLOCK_CHECKPOINT_SAFE | ENG_BLOCK_CAPS)) ||
-        (unsigned)intrinsic > NMO_ENGINE_INTRINSIC_GET_CELL) {
+        (unsigned)intrinsic > NMO_ENGINE_INTRINSIC_CALCULATOR) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     if (engine->started) {
@@ -423,7 +423,7 @@ void nmo_engine_block_set_function_intrinsic(nmo_engine_block_t *block, nmo_engi
     if (!block) return;
     eng_node_t *node = eng_block_node(block);
     node->fn = fn;
-    node->intrinsic = fn && (unsigned)intrinsic <= NMO_ENGINE_INTRINSIC_GET_CELL ?
+    node->intrinsic = fn && (unsigned)intrinsic <= NMO_ENGINE_INTRINSIC_CALCULATOR ?
                       intrinsic : NMO_ENGINE_INTRINSIC_NONE;
     node->caps = fn ? caps & ENG_BLOCK_CAPS : 0;
     if (node->intrinsic == NMO_ENGINE_INTRINSIC_STATISTICS)

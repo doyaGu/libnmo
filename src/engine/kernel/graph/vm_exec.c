@@ -647,6 +647,24 @@ begin_child:
         /* Inline table of relative JMP instructions followed by the default. */
         pc += R[D].u32 < IMM ? R[D].u32 : IMM;
         NEXT();
+    CASE(BB_CALCULATOR) {
+        /* A same-width string edit does not change the epoch. Guard before
+           consuming any pulse or operand, and skip the entire lowered body
+           on a miss, including every expanded DataChanged destination. */
+        const eng_vm_formula_t *formula = &p->formulas[A | (B << 8)];
+        eng_value_t text = eng_param_view(e, &NMO_ARRAY_DATA(eng_param_t, &e->params)[IMM]);
+        if (text.size != formula->size || memcmp(text.data, formula->text, text.size) ||
+            !eng_calc_environment()) {
+            flush(f);
+            flushed = true;
+            result = eng_block_call(e, child, node_at(e, child)->fn);
+            pc += D;
+        } else {
+            set_pulse(e, node_at(e, child)->first_input, 0, false);
+            set_pulse(e, node_at(e, child)->first_output, 0, true);
+        }
+        NEXT();
+    }
     CASE(BB_GET_CELL) {
         /* No live cell pointer crosses a callback. On a schema change or
            invalid target, the original function still sees both inputs. */

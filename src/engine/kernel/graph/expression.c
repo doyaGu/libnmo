@@ -5,6 +5,8 @@
 #include "type/nmo_type_guids.h"
 
 #include <ctype.h>
+#include <errno.h>
+#include <fenv.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -261,6 +263,70 @@ static int calc_parse(calc_t *c, const char *line)
         }
     }
     return CALC_SUCCESS;
+}
+
+/* Visit the same tree as calc_eval, right before left. Emit only total
+   scalar operations. Partial results, vectors and domain errors stay in CK. */
+static bool lower_scalar(calc_t *c, uint8_t reg, eng_calc_emit_fn visit, void *ctx)
+{
+    if (!c->node_count) return false;
+    const calc_node_t *n = &c->nodes[--c->node_count];
+    if (n->type == CALC_FLOAT) return visit(ctx, reg, 0, n->v[0], 0);
+    if (n->type == CALC_PIN_FLOAT) return visit(ctx, reg, n->pin, 0, 0);
+    if (n->type != CALC_NODE_OP) return false;
+    unsigned op;
+    switch (n->op) {
+    case CALC_ADD: op = ENG_SC_ADD; break;
+    case CALC_SUB: op = ENG_SC_SUB; break;
+    case CALC_MULT: op = ENG_SC_MUL; break;
+    default: return false;
+    }
+    return lower_scalar(c, reg, visit, ctx) && lower_scalar(c, reg + 1, visit, ctx) &&
+           visit(ctx, reg, -1, 0, op);
+}
+
+bool eng_calc_environment(void)
+{
+#if defined(FE_TONEAREST) && !NMO_ENABLE_X87_EMULATION
+    /* Probe the parser itself. localeconv may share mutable data across
+       worker threads. This exact value requires no rounding. */
+    char *end;
+    return fegetround() == FE_TONEAREST && strtod("1.5", &end) == 1.5 && !*end;
+#else
+    return false;
+#endif
+}
+
+bool eng_calc_lower(nmo_engine_block_t *b, const eng_vm_formula_t *formula,
+                    eng_calc_emit_fn visit, void *ctx)
+{
+    if (!eng_calc_environment()) return false;
+    char line[17], token[17];
+    calc_node_t nodes[33];
+    int ops[17];
+    calc_t c = {.b = b, .nodes = nodes, .ops = ops, .token = token};
+    size_t len = 0;
+    for (size_t i = 0; i < formula->size && formula->text[i]; ++i) {
+        unsigned char ch = (unsigned char)formula->text[i];
+        if (ch == ' ') continue;
+        /* Restrict normalization to locale-independent ASCII. */
+        if (ch == 'i' || !strchr("0123456789.+-*()ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz", ch))
+            return false;
+        line[len++] = (char)toupper(ch);
+    }
+    line[len] = 0;
+    /* Constant parsing must not set errno or FP flags on a cold branch. */
+    int saved = errno;
+    fenv_t env;
+    if (feholdexcept(&env)) {
+        errno = saved;
+        return false;
+    }
+    errno = 0;
+    bool parsed = calc_parse(&c, line) == CALC_SUCCESS && !errno;
+    fesetenv(&env);
+    errno = saved;
+    return parsed && lower_scalar(&c, 0, visit, ctx) && !c.node_count;
 }
 
 /* EvalNode: the node on top of the stack, popping it and what it operates on */

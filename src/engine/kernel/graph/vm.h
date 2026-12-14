@@ -12,7 +12,8 @@
     X(CVT_F32_I32) X(CMP_I32) X(CMP_F32) X(CMP_BOOL_BYTE) X(SWITCH_I32_DENSE) \
     X(BR_NZ) X(OP_EVAL_HOST) X(COPY_SCALAR) X(BB_NOP) X(BB_BINARY_SWITCH) \
     X(BB_IDENTITY_SCALAR) X(BB_GET_DELTA_TIME) X(BB_DELAYER_STEP) X(BB_TIMER_STEP) X(BB_COUNTER_STEP) \
-    X(BB_SWITCH_ON_MSG) X(CALL_SUBGRAPH) X(CALL_BB_HOST) X(BB_TEST) X(BB_KEY_EVENT) X(BB_COUNTDOWN) X(BB_SWITCH_WORD) X(BB_TEST_WORDS) X(BB_GET_CELL)
+    X(BB_SWITCH_ON_MSG) X(CALL_SUBGRAPH) X(CALL_BB_HOST) X(BB_TEST) X(BB_KEY_EVENT) X(BB_COUNTDOWN) X(BB_SWITCH_WORD) X(BB_TEST_WORDS) X(BB_GET_CELL) \
+    X(BB_CALCULATOR)
 #define VM_ENUM(name) VM_##name,
 typedef enum eng_vm_opcode { ENG_VM_OPS(VM_ENUM) VM_OPCODE_COUNT } eng_vm_opcode_t;
 #undef VM_ENUM
@@ -60,7 +61,21 @@ typedef struct eng_vm_edge {
     bool delayed;
 } eng_vm_edge_t;
 
+/* The bytecode only owns a copy of the guarded text. Input values stay live. */
+typedef struct eng_vm_formula {
+    char text[16];
+    uint8_t size;
+} eng_vm_formula_t;
+
+/* A positive pin loads an operand, zero loads a constant, -1 combines
+   registers reg+1 (left) and reg (right) into reg. */
+typedef bool (*eng_calc_emit_fn)(void *ctx, uint8_t reg, int pin, float constant, unsigned op);
+bool eng_calc_lower(nmo_engine_block_t *b, const eng_vm_formula_t *formula,
+                    eng_calc_emit_fn visit, void *ctx);
+bool eng_calc_environment(void);
+
 typedef struct nmo_vm_proto {
+    eng_vm_formula_t *formulas;
     eng_vm_proto_key_t key;
     uint64_t *code;
     eng_vm_child_t *children;

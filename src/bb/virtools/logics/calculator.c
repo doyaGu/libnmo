@@ -687,6 +687,7 @@ static const nmo_engine_block_desc_t logics_calculator_blocks[] = {
 nmo_status_t bb_virtools_register_logics_calculator(nmo_engine_t *engine)
 {
     static const bb_intrinsic_t known[] = {
+        {bb_calculator, NMO_ENGINE_INTRINSIC_CALCULATOR, 0},
         {bb_op, NMO_ENGINE_INTRINSIC_OP, NMO_ENGINE_BLOCK_NO_GRAPH_STATE_READ},
         {bb_identity, NMO_ENGINE_INTRINSIC_IDENTITY, NMO_ENGINE_BLOCK_NO_GRAPH_STATE_READ},
         {bb_per_second, NMO_ENGINE_INTRINSIC_PER_SECOND, NMO_ENGINE_BLOCK_NO_GRAPH_STATE_READ},

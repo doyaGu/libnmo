@@ -93,6 +93,7 @@ typedef enum nmo_engine_block_intrinsic {
     NMO_ENGINE_INTRINSIC_COUNTDOWN,
     /* Get Cell with row/column inputs and success/failure outputs. */
     NMO_ENGINE_INTRINSIC_GET_CELL,
+    NMO_ENGINE_INTRINSIC_CALCULATOR,
 
 } nmo_engine_block_intrinsic_t;
 
