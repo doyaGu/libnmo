@@ -35,33 +35,53 @@ static void read_inputs(nmo_engine_block_t *b, nmo_engine_particle_settings_t *i
     in->evolutions = bb_local_int(b, PL_EVOLUTIONS, NMO_ENGINE_PARTICLE_EVOLVE_SIZE | NMO_ENGINE_PARTICLE_EVOLVE_COLOR | NMO_ENGINE_PARTICLE_EVOLVE_TEXTURE);
     in->variances = bb_local_int(b, PL_VARIANCES, 0);
     in->render_mode = bb_local_int(b, PL_RENDER, NMO_ENGINE_PARTICLE_DRAW_SPRITE);
-    in->yaw = bb_input_float(b, PI_YAW, 0.0f);
-    in->pitch = bb_input_float(b, PI_PITCH, 0.0f);
-    in->speed = bb_input_float(b, PI_SPEED, 0.005f);
-    in->speed_var = in->variances & NMO_ENGINE_PARTICLE_VARY_SPEED ? bb_input_float(b, PI_SPEED_VAR, 0.0f) : 0.0f;
-    in->ang_speed = bb_input_float(b, PI_ANG_SPEED, 0.0f);
-    in->ang_speed_var = in->variances & NMO_ENGINE_PARTICLE_VARY_ANGULAR_SPEED ? bb_input_float(b, PI_ANG_SPEED_VAR, 0.0f) : 0.0f;
-    in->start_size = bb_input_float(b, PI_START_SIZE, 1.0f);
-    in->start_size_var = in->variances & NMO_ENGINE_PARTICLE_VARY_INITIAL_SIZE ? bb_input_float(b, PI_START_SIZE_VAR, 0.0f) : 0.0f;
-    in->end_size = bb_input_float(b, PI_END_SIZE, 0.1f);
-    in->end_size_var = in->variances & NMO_ENGINE_PARTICLE_VARY_ENDING_SIZE ? bb_input_float(b, PI_END_SIZE_VAR, 0.0f) : 0.0f;
-    in->life = bb_input_float(b, PS_LIFE, 1000.0f);
-    in->life_var = in->variances & NMO_ENGINE_PARTICLE_VARY_LIFESPAN ? bb_input_float(b, PS_LIFE_VARIATION, 0.0f) : 0.0f;
-    in->number = bb_input_int(b, PI_NUMBER, 100);
-    in->emission = bb_input_int(b, PI_EMISSION, 10);
-    in->emission_var = in->variances & NMO_ENGINE_PARTICLE_VARY_EMISSION ? bb_input_int(b, PI_EMISSION_VAR, 0) : 0;
-    nmo_engine_block_get_input_value(b, PI_START_COLOR, in->start_color, sizeof(in->start_color));
-    nmo_engine_block_get_input_value(b, PI_START_COLOR_VAR, in->start_color_var,
-                                     sizeof(in->start_color_var));
-    nmo_engine_block_get_input_value(b, PI_END_COLOR, in->end_color, sizeof(in->end_color));
-    nmo_engine_block_get_input_value(b, PI_END_COLOR_VAR, in->end_color_var,
-                                     sizeof(in->end_color_var));
-    in->start_frame = bb_input_int(b, PI_START_FRAME, 0);
-    in->start_frame_var = bb_input_int(b, PI_START_FRAME_VAR, 0);
-    in->frame_speed = bb_input_int(b, PI_FRAME_SPEED, 100);
-    in->frame_speed_var = bb_input_int(b, PI_FRAME_SPEED_VAR, 0);
-    in->frame_count = bb_input_int(b, PI_FRAME_COUNT, 1);
-    in->frame_loop = bb_input_int(b, PI_FRAME_LOOP, NMO_ENGINE_PARTICLE_FRAMES_NO_LOOP);
+    /* These fields follow the input layout, except for the deflector group
+       and the texture. Only plain stored inputs may bypass the read order. */
+    _Static_assert(offsetof(nmo_engine_particle_settings_t, start_color) == 15 * 4 &&
+                   offsetof(nmo_engine_particle_settings_t, start_frame) == 15 * 4 + 4 * 16 &&
+                   offsetof(nmo_engine_particle_settings_t, evolutions) == 21 * 4 + 4 * 16,
+                   "particle input layout");
+    if (nmo_engine_block_try_read_inputs(b, PI_YAW, 15, 4, in) &&
+        nmo_engine_block_try_read_inputs(b, PI_START_COLOR, 4, 16,
+            (uint8_t *)in + offsetof(nmo_engine_particle_settings_t, start_color)) &&
+        nmo_engine_block_try_read_inputs(b, PI_START_FRAME, 6, 4,
+            (uint8_t *)in + offsetof(nmo_engine_particle_settings_t, start_frame))) {
+        if (!(in->variances & NMO_ENGINE_PARTICLE_VARY_SPEED)) in->speed_var = 0;
+        if (!(in->variances & NMO_ENGINE_PARTICLE_VARY_ANGULAR_SPEED)) in->ang_speed_var = 0;
+        if (!(in->variances & NMO_ENGINE_PARTICLE_VARY_INITIAL_SIZE)) in->start_size_var = 0;
+        if (!(in->variances & NMO_ENGINE_PARTICLE_VARY_ENDING_SIZE)) in->end_size_var = 0;
+        if (!(in->variances & NMO_ENGINE_PARTICLE_VARY_LIFESPAN)) in->life_var = 0;
+        if (!(in->variances & NMO_ENGINE_PARTICLE_VARY_EMISSION)) in->emission_var = 0;
+    } else {
+        memset(in, 0, offsetof(nmo_engine_particle_settings_t, evolutions));
+        in->yaw = bb_input_float(b, PI_YAW, 0.0f);
+        in->pitch = bb_input_float(b, PI_PITCH, 0.0f);
+        in->speed = bb_input_float(b, PI_SPEED, 0.005f);
+        in->speed_var = in->variances & NMO_ENGINE_PARTICLE_VARY_SPEED ? bb_input_float(b, PI_SPEED_VAR, 0.0f) : 0.0f;
+        in->ang_speed = bb_input_float(b, PI_ANG_SPEED, 0.0f);
+        in->ang_speed_var = in->variances & NMO_ENGINE_PARTICLE_VARY_ANGULAR_SPEED ? bb_input_float(b, PI_ANG_SPEED_VAR, 0.0f) : 0.0f;
+        in->start_size = bb_input_float(b, PI_START_SIZE, 1.0f);
+        in->start_size_var = in->variances & NMO_ENGINE_PARTICLE_VARY_INITIAL_SIZE ? bb_input_float(b, PI_START_SIZE_VAR, 0.0f) : 0.0f;
+        in->end_size = bb_input_float(b, PI_END_SIZE, 0.1f);
+        in->end_size_var = in->variances & NMO_ENGINE_PARTICLE_VARY_ENDING_SIZE ? bb_input_float(b, PI_END_SIZE_VAR, 0.0f) : 0.0f;
+        in->life = bb_input_float(b, PS_LIFE, 1000.0f);
+        in->life_var = in->variances & NMO_ENGINE_PARTICLE_VARY_LIFESPAN ? bb_input_float(b, PS_LIFE_VARIATION, 0.0f) : 0.0f;
+        in->number = bb_input_int(b, PI_NUMBER, 100);
+        in->emission = bb_input_int(b, PI_EMISSION, 10);
+        in->emission_var = in->variances & NMO_ENGINE_PARTICLE_VARY_EMISSION ? bb_input_int(b, PI_EMISSION_VAR, 0) : 0;
+        nmo_engine_block_get_input_value(b, PI_START_COLOR, in->start_color, sizeof(in->start_color));
+        nmo_engine_block_get_input_value(b, PI_START_COLOR_VAR, in->start_color_var,
+                                         sizeof(in->start_color_var));
+        nmo_engine_block_get_input_value(b, PI_END_COLOR, in->end_color, sizeof(in->end_color));
+        nmo_engine_block_get_input_value(b, PI_END_COLOR_VAR, in->end_color_var,
+                                         sizeof(in->end_color_var));
+        in->start_frame = bb_input_int(b, PI_START_FRAME, 0);
+        in->start_frame_var = bb_input_int(b, PI_START_FRAME_VAR, 0);
+        in->frame_speed = bb_input_int(b, PI_FRAME_SPEED, 100);
+        in->frame_speed_var = bb_input_int(b, PI_FRAME_SPEED_VAR, 0);
+        in->frame_count = bb_input_int(b, PI_FRAME_COUNT, 1);
+        in->frame_loop = bb_input_int(b, PI_FRAME_LOOP, NMO_ENGINE_PARTICLE_FRAMES_NO_LOOP);
+    }
     /* the settings' defaults name every deflector and interactor */
     in->deflectors = bb_local_int(b, PL_DEFLECTORS, NMO_ENGINE_PARTICLE_DEFLECT_ALL);
     in->message = bb_local_int(b, PL_MESSAGE, -1);
