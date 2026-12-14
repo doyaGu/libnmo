@@ -247,7 +247,12 @@ static bool inline_child(eng_vm_ir_t *ir, const eng_node_t *n, uint16_t slot)
         if (row >= UINT16_MAX || column >= UINT16_MAX || dst >= UINT16_MAX) return false;
         uint8_t type = nmo_guid_equals(out->type, CKPGUID_INT) ? CKARRAYTYPE_INT :
                        nmo_guid_equals(out->type, CKPGUID_FLOAT) ? CKARRAYTYPE_FLOAT : 0;
-        if (!type) return false;
+        if (!type) {
+            const nmo_type_descriptor_t *desc = nmo_type_registry_find_by_guid(e->types, out->type);
+            if (!desc || !desc->object_class_id) return false;
+            ir->proto->children[slot].cell_class = desc->object_class_id;
+            type = CKARRAYTYPE_OBJECT;
+        }
         emit(ir, (eng_ir_inst_t){.op = VM_BB_GET_CELL, .d = type, .a = (uint8_t)dst,
                                  .b = (uint8_t)(dst >> 8), .imm = row | (column << 16)});
         return true;
@@ -520,18 +525,9 @@ static bool vm_ir_build(eng_vm_ir_t *ir, uint32_t graph)
         c->node.idx = index;
         c->priority = n->priority;
         if (j && p->children[j-1].priority <= n->priority) p->distinct = false;
-        c->single.idx = ENG_HANDLE_NULL;
         c->tail_target = n->intrinsic == NMO_ENGINE_INTRINSIC_NOP && n->fn && n->uses_function &&
                          n->input_count == 1 && n->output_count && !e->param_delete_hooks.count &&
                          (!n->block || !n->block->search_flow);
-        if (n->output_count == 1) {
-            c->output.idx = (uint32_t)*eng_index(e, n->first_output);
-            if (c->output.idx < e->ios.count && ios[c->output.idx].link_count == 1) {
-                uint32_t link = (uint32_t)*eng_index(e, ios[c->output.idx].first_link);
-                if (link < e->links.count && links[link].source == (int32_t)c->output.idx &&
-                    (size_t)links[link].target < e->ios.count) c->single.idx = link;
-            }
-        }
     }
     for (uint32_t j = 0; j < p->link_count; ++j) {
         eng_vm_edge_t *edge = &p->edges[j];
@@ -557,8 +553,17 @@ static bool vm_ir_build(eng_vm_ir_t *ir, uint32_t graph)
         }
         eng_vm_opcode_t op = VM_FIRE_OUT_MULTI;
         uint16_t target = UINT16_MAX;
-        if (c->single.idx != ENG_HANDLE_NULL) {
-            const eng_link_t *link = &links[c->single.idx];
+        uint32_t single = ENG_HANDLE_NULL;
+        if (n->output_count == 1) {
+            c->output.idx = (uint32_t)*eng_index(e, n->first_output);
+            if (c->output.idx < e->ios.count && ios[c->output.idx].link_count == 1) {
+                uint32_t link = (uint32_t)*eng_index(e, ios[c->output.idx].first_link);
+                if (link < e->links.count && links[link].source == (int32_t)c->output.idx &&
+                    (size_t)links[link].target < e->ios.count) single = link;
+            }
+        }
+        if (single != ENG_HANDLE_NULL) {
+            const eng_link_t *link = &links[single];
             const eng_io_t *io = &ios[link->target];
             op = link->initial_delay ? VM_DELAY_LINK : VM_FIRE_OUT_ONE;
             if (!link->initial_delay && !io->is_output && io->node != (int32_t)graph)
@@ -567,7 +572,7 @@ static bool vm_ir_build(eng_vm_ir_t *ir, uint32_t graph)
                 *eng_index(e, nodes[io->node].first_input) == link->target)
                 op = VM_TAIL_JMP_CHILD;
         }
-        uint32_t index = c->single.idx;
+        uint32_t index = single;
         if (op == VM_FIRE_OUT_MULTI) target = output_mask(e, n, &index);
         emit(ir, (eng_ir_inst_t){.op = op, .a = (uint8_t)target, .b = (uint8_t)(target >> 8),
                                  .imm = index, .regs = (uint16_t)p->reg_count});

@@ -47,7 +47,7 @@ enum { VM_MOD = ENG_SC_XOR + 1, VM_NEG, VM_ABS, VM_SQRT, VM_SCALE, VM_DOT, VM_CR
 typedef struct eng_vm_child {
     eng_node_h node;
     uint32_t pc;
-    eng_link_h single;
+    nmo_class_id_t cell_class;
     eng_io_h output;
     int32_t priority;
     bool inlined, tail_target;

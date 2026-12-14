@@ -679,6 +679,11 @@ begin_child:
             NEXT();
         }
         uint32_t value = eng_array_cell(array, row, column)->value;
+        /* The output type is guarded by the program key. The cell and the
+           referenced object's class are both live on every execution. */
+        if (D == CKARRAYTYPE_OBJECT &&
+            !eng_is_child_class(e, eng_object_class(e, value), p->children[slot].cell_class))
+            value = 0;
         set_pulse(e, node_at(e, child)->first_input, 0, false);
         eng_param_store_u32_fast(e, (eng_param_h){(uint16_t)(ins >> 16)}, value);
         set_pulse(e, node_at(e, child)->first_output, 0, true);

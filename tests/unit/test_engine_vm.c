@@ -928,6 +928,64 @@ TEST(engine_vm, shared_pin_reads_live_writes_through_direct_alias)
     fixture_end(&f);
 }
 
+TEST(engine_vm, object_cell_filters_live_classes_before_both_test_operands)
+{
+    engine_fixture_t pair[2];
+    nmo_object_id_t get = 0, test = 0, table = 0, target = 0, entity = 0, yes = 0;
+    for (int i = 0; i < 2; ++i) {
+        engine_fixture_t *f = &pair[i];
+        fixture_begin(f);
+        table = fixture_create(f, NMO_CID_DATAARRAY, "Table");
+        entity = fixture_create(f, NMO_CID_3DENTITY, "Entity");
+        get = fixture_block(f, NMO_GUID(0x33b99f51, 0x07d95c45), "Get");
+        test = fixture_block(f, NMO_GUID(0x17d66d26, 0x726b7dec), "Compare");
+        yes = fixture_block(f, GUID_NOP, "True");
+        ASSERT_EQ(NMO_OK, nmo_script_edit_ensure_input_parameter_source(f->tx, fixture_target(f, get), &target));
+        fixture_input_int(f, BLOCK_PIN(f, get, 0), 0);
+        fixture_input_int(f, BLOCK_PIN(f, get, 1), 0);
+        fixture_input_int(f, BLOCK_PIN(f, test, 0), 1);
+        nmo_object_id_t out = BLOCK_POUT(f, get, 0);
+        ((nmo_parameter_state_t *)fixture_state(f, out))->type_guid = CKPGUID_3DENTITY;
+        for (int j = 1; j <= 2; ++j) {
+            nmo_object_id_t pin = BLOCK_PIN(f, test, j);
+            ((nmo_parameterin_state_t *)fixture_state(f, pin))->type_guid = CKPGUID_3DENTITY;
+            ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f->tx, out, pin));
+        }
+        fixture_link(f, f->script_in, BLOCK_IN(f, get, 0), 0);
+        fixture_link(f, BLOCK_OUT(f, get, 0), BLOCK_IN(f, test, 0), 0);
+        fixture_link(f, BLOCK_OUT(f, test, 0), BLOCK_IN(f, yes, 0), 0);
+        vm_start(f, i ? NMO_ENGINE_EXEC_DISABLE_VM : 0);
+        ASSERT_EQ(NMO_OK, nmo_engine_array_insert_column(f->engine, table, -1, CKARRAYTYPE_OBJECT, NMO_GUID_NULL));
+        int32_t row;
+        ASSERT_EQ(NMO_OK, nmo_engine_array_insert_row(f->engine, table, -1, &row));
+    }
+    for (int step = 0; step < 4; ++step) {
+        for (int i = 0; i < 2; ++i) {
+            engine_fixture_t *f = &pair[i];
+            nmo_object_id_t id = step == 2 ? entity : table;
+            ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f->engine, target, &id, sizeof(id)));
+            nmo_engine_cell_t cell = {.type = CKARRAYTYPE_OBJECT, .value = step == 1 ? table : entity};
+            ASSERT_EQ(NMO_OK, nmo_engine_array_set_cell(f->engine, table, 0, 0, &cell));
+            if (step) ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f->engine, f->script_id, true, true));
+        }
+        vm_pair_step(pair);
+        uint32_t word;
+        read_value(pair, BLOCK_POUT(pair, get, 0), &word, sizeof(word));
+        ASSERT_EQ(step == 1 || step == 2 ? 0u : entity, word);
+        if (!step) {
+            const eng_vm_host_t *h = pair->engine->vm_host;
+            const eng_vm_slot_t *s = &h->vm_cache[eng_map_get(&pair->engine->node_map, get)];
+            const nmo_vm_proto_t *p = &h->vm_cache[s->parent].plan->proto;
+            uint64_t ins = p->code[p->children[s->ordinal].pc];
+            ASSERT_EQ(VM_BB_GET_CELL, (uint8_t)ins);
+            ASSERT_EQ(1u, h->tails);
+        }
+    }
+    ASSERT_EQ(3u, runs(pair, yes));
+    fixture_end(pair);
+    fixture_end(pair + 1);
+}
+
 TEST(engine_vm, direct_cell_comparison_preserves_queue_and_pulses)
 {
     for (unsigned mode = 0; mode < 5; ++mode) {
@@ -1060,6 +1118,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_vm, derived_float_subtraction_publishes_before_test);
     REGISTER_TEST(engine_vm, calculator_guards_live_text_and_reads_live_operands);
     REGISTER_TEST(engine_vm, shared_pin_reads_live_writes_through_direct_alias);
+    REGISTER_TEST(engine_vm, object_cell_filters_live_classes_before_both_test_operands);
     REGISTER_TEST(engine_vm, direct_cell_comparison_preserves_queue_and_pulses);
     REGISTER_TEST(engine_vm, numeric_defaults_and_word_switch_use_live_slots);
     REGISTER_TEST(engine_vm, fanout_consumes_unconnected_outputs_across_mask_limit);
