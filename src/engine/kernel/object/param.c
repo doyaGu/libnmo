@@ -499,7 +499,18 @@ nmo_status_t eng_param_write(nmo_engine_t *engine, eng_param_t *param, const voi
     }
     /* CKParameter::SetValue keeps the size unless a size is given */
     if (size == 0) {
-        size = eng_param_value(engine, param)->size;
+        size = param->value.size;
+    }
+    /* A stable inline word needs no resize. Read before taking the write
+       barrier because data can be borrowed from this very page. */
+    if (size == sizeof(uint32_t) && param->value.size == size && data &&
+        !param->value.data && param->slot_plus_one && !param->array_value && !param->deletion_shortcuts) {
+        uint32_t word;
+        memcpy(&word, data, sizeof(word));
+        void *dst = eng_paged_mut(engine, &engine->param_slots, param->slot_plus_one - 1u);
+        if (!dst) return NMO_ERR_NOMEM;
+        memcpy(dst, &word, sizeof(word));
+        return eng_param_data_changed(engine, param);
     }
     if (!eng_param_resize(engine, param, size)) {
         return NMO_ERR_NOMEM;

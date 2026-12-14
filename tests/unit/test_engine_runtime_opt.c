@@ -941,6 +941,10 @@ TEST(engine_runtime_opt, hot_parameter_transitions_and_function_contract)
     ASSERT_EQ(4u, eng_param_size_tag(e, h));
     ASSERT_EQ(0u, (uintptr_t)eng_param_value_ro(e, h, NULL) % 16u);
     uint64_t epoch = e->vm_host->vm_epoch;
+    /* SetValue with no explicit size may borrow the very slot it replaces. */
+    ASSERT_EQ(NMO_OK, eng_param_write(e, p, eng_param_value_ro(e, h, NULL), 0));
+    ASSERT_EQ(0x12345678u, eng_param_load_u32_fast(e, h));
+    ASSERT_EQ(epoch, e->vm_host->vm_epoch);
 #ifdef NMO_HAS_CHECKPOINTS
     nmo_engine_checkpoint_t *cp = NULL;
     ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(e, 0, &cp));
