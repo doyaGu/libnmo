@@ -237,7 +237,7 @@ endif()
 # Curve and pose results are exposed directly to scripts. Keep the same
 # rounding boundaries as NeMo2's Hermite and quaternion calculations.
 # A path that no longer exists would drop the option silently, so check them.
-set(NMO_ENGINE_EXACT_MATH_SOURCES kernel/object/curve2d.c motion/animation/animation.c)
+set(NMO_ENGINE_EXACT_MATH_SOURCES kernel/object/curve2d.c motion/animation/animation.c kernel/graph/vm_exec.c)
 list(TRANSFORM NMO_ENGINE_EXACT_MATH_SOURCES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
 foreach(source IN LISTS NMO_ENGINE_EXACT_MATH_SOURCES)
     if(NOT EXISTS "${source}")
@@ -247,6 +247,17 @@ endforeach()
 set_source_files_properties(${NMO_ENGINE_EXACT_MATH_SOURCES}
     TARGET_DIRECTORY nmo nmo_engine
     PROPERTIES COMPILE_OPTIONS "$<$<C_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off>")
+# A shared build compiles the source in the directory that defined nmo.
+# Set the source properties in both target directories, as for exact math.
+option(NMO_VM_FORCE_SWITCH "Use portable C17 bytecode dispatch" OFF)
+if(NMO_ENABLE_X87_EMULATION)
+    set_property(SOURCE kernel/graph/vm_exec.c TARGET_DIRECTORY nmo nmo_engine
+        APPEND PROPERTY COMPILE_DEFINITIONS NMO_ENABLE_X87_EMULATION=1)
+endif()
+if(NMO_VM_FORCE_SWITCH OR MSVC OR EMSCRIPTEN)
+    set_property(SOURCE kernel/graph/vm_exec.c TARGET_DIRECTORY nmo nmo_engine
+        APPEND PROPERTY COMPILE_DEFINITIONS NMO_VM_FORCE_SWITCH=1)
+endif()
 add_library(nmo::engine ALIAS nmo_engine)
 set_target_properties(nmo_engine PROPERTIES EXPORT_NAME engine)
 

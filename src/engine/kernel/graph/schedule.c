@@ -451,7 +451,8 @@ int eng_execute(nmo_engine_t *engine, int32_t index)
     if (node->uses_function) {
         result = eng_execute_function(engine, index);
     } else {
-        result = eng_execute_graph_resume(engine, index, 0, eng_check_ios_activation(engine, index));
+        if (!eng_vm_execute(engine, index, &result))
+            result = eng_execute_graph_resume(engine, index, 0, eng_check_ios_activation(engine, index));
     }
     if (ENG_UNLIKELY(engine->trace || engine->options.fail_on))
         eng_emit(engine, NMO_ENGINE_EVENT_EXECUTE, index, 0, result);
@@ -460,6 +461,7 @@ int eng_execute(nmo_engine_t *engine, int32_t index)
 
 int eng_execute_behavior(nmo_engine_t *engine, int32_t node)
 {
+    ++engine->vm_host->reentries;
     return eng_execute(engine, node);
 }
 

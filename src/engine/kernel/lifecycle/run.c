@@ -242,6 +242,7 @@ nmo_status_t nmo_engine_start(nmo_engine_t *engine, nmo_engine_start_mode_t mode
     if (engine->has_level_scene) eng_managers_lifecycle(engine, ENG_MANAGER_POST_LAUNCH_SCENE);
     engine->playing = true;
     eng_managers_lifecycle(engine, ENG_MANAGER_PLAY);
+    if (!engine->shutdown_requested) eng_vm_prepare_scripts(engine);
     engine->reset_pending = false;
     eng_leave_callback_scope(engine);
     return engine->shutdown_requested ? NMO_ERR_INVALID_STATE : NMO_OK;

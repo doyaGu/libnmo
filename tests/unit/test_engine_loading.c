@@ -186,6 +186,8 @@ TEST(engine_loading, object_load_adds_the_file_to_the_level)
 
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_TRUE(f.engine->vm_host->graphs > 0);
+    ASSERT_TRUE(f.engine->vm_host->osr_exits > 0);
     ASSERT_EQ(1u, runs(&f, loaded));
     ASSERT_EQ(1u, runs(&f, failed));
     ASSERT_STR_EQ("loaded.nmo", nmo_engine_loaded_file_name(f.engine, 1));
