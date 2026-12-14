@@ -9,6 +9,7 @@
 #define ENG_KERNEL_GRAPH_GRAPH_H
 
 #include "../base/base.h"
+#include "../world/store_abi.h"
 
 #include "type/nmo_operation_system.h"
 #include "type/nmo_type_system.h"

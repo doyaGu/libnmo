@@ -1,0 +1,70 @@
+#ifndef ENG_KERNEL_WORLD_STORE_ABI_H
+#define ENG_KERNEL_WORLD_STORE_ABI_H
+
+#include "engine/nmo_engine.h"
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+typedef struct { uint32_t idx; } eng_node_h;
+typedef struct { uint32_t idx; } eng_io_h;
+typedef struct { uint32_t idx; } eng_link_h;
+typedef struct { uint32_t idx; } eng_param_h;
+typedef struct { uint32_t idx; } eng_op_h;
+typedef struct { uint32_t idx; } eng_entity_h;
+
+#define ENG_HANDLE_NULL UINT32_MAX
+
+#ifndef ENG_HOT_PAGE_SHIFT
+#  define ENG_HOT_PAGE_SHIFT 8u
+#endif
+#define ENG_HOT_PAGE_SIZE (1u << ENG_HOT_PAGE_SHIFT)
+#define ENG_HOT_PAGE_MASK (ENG_HOT_PAGE_SIZE - 1u)
+
+typedef struct eng_paged_table {
+    void **pages;
+    uint8_t *page_shared;
+    uint32_t page_count;
+    uint32_t page_cap;
+    uint32_t count;
+    uint16_t elem_size;
+    uint16_t page_shift;
+} eng_paged_table_t;
+
+bool eng_paged_reserve(nmo_engine_t *engine, eng_paged_table_t *tbl, size_t count,
+                       uint16_t elem_size, uint16_t page_shift);
+void eng_paged_destroy(nmo_engine_t *engine, eng_paged_table_t *tbl);
+
+/* A snapshot owns the old page until at least the end of the calling frame. */
+void *eng_paged_cow_clone_page(nmo_engine_t *engine, eng_paged_table_t *tbl, uint32_t page_idx);
+
+static inline const void *eng_paged_ro(const eng_paged_table_t *tbl, uint32_t idx)
+{
+    uint32_t page = idx >> tbl->page_shift;
+    uint32_t off  = idx & ((1u << tbl->page_shift) - 1u);
+    return (const uint8_t *)tbl->pages[page] + (size_t)off * tbl->elem_size;
+}
+
+#if defined(__GNUC__) || defined(__clang__)
+#  define ENG_UNLIKELY(x) __builtin_expect(!!(x), 0)
+#else
+#  define ENG_UNLIKELY(x) (x)
+#endif
+
+static inline void *eng_paged_mut(nmo_engine_t *engine, eng_paged_table_t *tbl, uint32_t idx)
+{
+    uint32_t page = idx >> tbl->page_shift;
+    uint32_t off  = idx & ((1u << tbl->page_shift) - 1u);
+    uint8_t *base = (uint8_t *)tbl->pages[page];
+#if defined(NMO_COW_ENABLED) && NMO_COW_ENABLED
+    if (ENG_UNLIKELY(tbl->page_shared != NULL && tbl->page_shared[page] != 0u)) {
+        base = (uint8_t *)eng_paged_cow_clone_page(engine, tbl, page);
+        if (!base) return NULL;
+    }
+#else
+    (void)engine;
+#endif
+    return base + (size_t)off * tbl->elem_size;
+}
+
+#endif

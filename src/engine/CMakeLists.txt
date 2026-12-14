@@ -189,6 +189,7 @@ set(NMO_ENGINE_SOURCES
     kernel/lifecycle/run.c
     kernel/lifecycle/scene.c
     kernel/lifecycle/scene_membership.c
+    kernel/world/store_abi.c
     kernel/graph/schedule.c
     kernel/graph/synchro.c
     kernel/graph/time.c
