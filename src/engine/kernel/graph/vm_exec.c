@@ -628,7 +628,7 @@ begin_child:
         bool reset_key = nmo_engine_block_is_input_active(&block, 0);
         if (reset_key) nmo_engine_block_activate_input(&block, 0, false);
         bool previous = !reset_key && eng_param_load_u32_fast(e, PARAM) != 0;
-        bool down = host->key_down(e, R[0].u32);
+        bool down = host->key_down(e, eng_param_load_u32_fast(e, eng_vm_key_slot(ins)));
         if (previous != down) nmo_engine_block_activate_output(&block, down ? 0 : 1, true);
         eng_param_store_u32_fast(e, PARAM, down);
         result = NMO_ENGINE_BR_ACTIVATENEXTFRAME;
@@ -657,6 +657,10 @@ begin_child:
         }
         NEXT();
     }
+    CASE(BB_SWITCH_WORD)
+        nmo_engine_block_activate_input(&block, 0, false);
+        nmo_engine_block_activate_output(&block, eng_param_load_u32_fast(e, PARAM) ? 0 : 1, true);
+        NEXT();
     CASE(BB_BINARY_SWITCH)
         if (D) nmo_engine_block_activate_output(&block, R[0].u32 ? 0 : 1, true);
         else nmo_engine_block_activate_input(&block, 0, false);

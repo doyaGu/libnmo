@@ -12,11 +12,17 @@
     X(CVT_F32_I32) X(CMP_I32) X(CMP_F32) X(CMP_BOOL_BYTE) X(SWITCH_I32_DENSE) \
     X(BR_NZ) X(OP_EVAL_HOST) X(COPY_SCALAR) X(BB_NOP) X(BB_BINARY_SWITCH) \
     X(BB_IDENTITY_SCALAR) X(BB_GET_DELTA_TIME) X(BB_DELAYER_STEP) X(BB_TIMER_STEP) X(BB_COUNTER_STEP) \
-    X(BB_SWITCH_ON_MSG) X(CALL_SUBGRAPH) X(CALL_BB_HOST) X(BB_TEST) X(BB_KEY_EVENT) X(BB_COUNTDOWN)
+    X(BB_SWITCH_ON_MSG) X(CALL_SUBGRAPH) X(CALL_BB_HOST) X(BB_TEST) X(BB_KEY_EVENT) X(BB_COUNTDOWN) X(BB_SWITCH_WORD)
 #define VM_ENUM(name) VM_##name,
 typedef enum eng_vm_opcode { ENG_VM_OPS(VM_ENUM) VM_OPCODE_COUNT } eng_vm_opcode_t;
 #undef VM_ENUM
 _Static_assert(VM_CALL_BB_HOST + 1 == 43, "v1 core instruction set");
+
+/* KEY_EVENT packs the key slot into D:A:B and the private state in IMM. */
+static inline eng_param_h eng_vm_key_slot(uint64_t ins)
+{
+    return (eng_param_h){(uint32_t)(ins >> 8) & 0xffffffu};
+}
 
 typedef union eng_vm_reg {
     uint32_t u32;

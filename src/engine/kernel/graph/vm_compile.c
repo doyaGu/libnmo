@@ -195,7 +195,7 @@ static bool inline_child(eng_vm_ir_t *ir, const eng_node_t *n, uint16_t slot)
         emit(ir, (eng_ir_inst_t){.op = VM_BB_COUNTDOWN, .imm = handle(delay).idx});
         return true;
     }
-    case NMO_ENGINE_INTRINSIC_KEY_EVENT:
+    case NMO_ENGINE_INTRINSIC_KEY_EVENT: {
         /* Only a single plain key and a private state word. Otherwise even
            the initial reset can publish changes before the key is read. */
         if (!e->vm_host->key_down || n->pin_count != 1 || n->pout_count != 1 ||
@@ -203,9 +203,12 @@ static bool inline_child(eng_vm_ir_t *ir, const eng_node_t *n, uint16_t slot)
             !hot(src) || !hot(out) || src == out || src->operation >= 0 || src->value.size != 4 ||
             out->kind != ENG_PARAM_OUTPUT || out->myself || out->destination_count || out->value.size != 4)
             return false;
-        emit(ir, (eng_ir_inst_t){.op = VM_LD_U32, .imm = handle(src).idx});
-        emit(ir, (eng_ir_inst_t){.op = VM_BB_KEY_EVENT, .imm = handle(out).idx});
+        uint32_t key = handle(src).idx;
+        if (key > 0xffffffu) return false;
+        emit(ir, (eng_ir_inst_t){.op = VM_BB_KEY_EVENT, .d = (uint8_t)key, .a = (uint8_t)(key >> 8),
+                                 .b = (uint8_t)(key >> 16), .imm = handle(out).idx});
         return true;
+    }
     case NMO_ENGINE_INTRINSIC_TEST: {
         if (n->pin_count != 3 || n->output_count != 2) return false;
         /* Test consumes the operator first, then both arguments even for
@@ -238,6 +241,10 @@ static bool inline_child(eng_vm_ir_t *ir, const eng_node_t *n, uint16_t slot)
         emit_call(ir, VM_BB_NOP, slot, 0);
         return true;
     case NMO_ENGINE_INTRINSIC_BINARY_SWITCH: {
+        if (hot(src) && src->value.size == 4 && src->operation < 0) {
+            emit(ir, (eng_ir_inst_t){.op = VM_BB_SWITCH_WORD, .imm = handle(src).idx});
+            return true;
+        }
         emit_call(ir, VM_BB_BINARY_SWITCH, slot, 0);
         uint32_t start = (uint32_t)ir->instructions.count;
         if (!sample(ir, src, 0, false, 0)) {
@@ -491,7 +498,11 @@ static bool refresh_sizes(nmo_engine_t *e, nmo_vm_proto_t *p)
         uint8_t size;
         switch ((uint8_t)ins) {
         case VM_LD_U32: case VM_LD_F32: case VM_LD_BOOL_BYTE:
-        case VM_BB_COUNTDOWN: case VM_BB_KEY_EVENT: case VM_ST_U32: case VM_ST_F32: size = 4; break;
+        case VM_BB_COUNTDOWN: case VM_BB_SWITCH_WORD: case VM_ST_U32: case VM_ST_F32: size = 4; break;
+        case VM_BB_KEY_EVENT:
+            if (eng_param_size_tag(e, eng_vm_key_slot(ins)) != 4) return false;
+            size = 4;
+            break;
         case VM_LD_V3: case VM_ST_V3: size = 12; break;
         case VM_LD_V4: case VM_ST_V4: size = 16; break;
         case VM_ST_PARAM_SLOW: size = (uint8_t)(ins >> 16); break;

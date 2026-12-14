@@ -746,6 +746,38 @@ TEST(engine_vm, numeric_test_rounds_integers_and_handles_disabled_operator)
     fixture_end(pair + 1);
 }
 
+TEST(engine_vm, numeric_defaults_and_word_switch_use_live_slots)
+{
+    engine_fixture_t pair[2];
+    nmo_object_id_t yes = 0, no = 0;
+    for (int i = 0; i < 2; ++i) {
+        engine_fixture_t *f = &pair[i];
+        fixture_begin(f);
+        yes = fixture_block(f, GUID_NOP, "True");
+        no = fixture_block(f, GUID_NOP, "False");
+        nmo_object_id_t test = fixture_block(f, NMO_GUID(0x17d66d26, 0x726b7dec), "Equal");
+        nmo_object_id_t sw = fixture_block(f, NMO_GUID(0xeb506901, 0x984afccc), "Switch");
+        fixture_input_int(f, BLOCK_PIN(f, test, 0), 1);
+        nmo_parameterin_state_t *pin = fixture_state(f, BLOCK_PIN(f, test, 1));
+        pin->type_guid = CKPGUID_BOOL;
+        fixture_input_int(f, BLOCK_PIN(f, test, 1), 0);
+        pin = fixture_state(f, BLOCK_PIN(f, test, 2));
+        pin->type_guid = CKPGUID_INT;
+        fixture_input_int(f, BLOCK_PIN(f, sw, 0), 256);
+        fixture_link(f, f->script_in, BLOCK_IN(f, test, 0), 0);
+        fixture_link(f, BLOCK_OUT(f, test, 0), BLOCK_IN(f, sw, 0), 0);
+        fixture_link(f, BLOCK_OUT(f, sw, 0), BLOCK_IN(f, yes, 0), 0);
+        fixture_link(f, BLOCK_OUT(f, sw, 1), BLOCK_IN(f, no, 0), 0);
+        vm_start(f, i ? NMO_ENGINE_EXEC_DISABLE_VM : 0);
+    }
+    vm_pair_step(pair);
+    ASSERT_EQ(1u, runs(pair, yes));
+    ASSERT_EQ(0u, runs(pair, no));
+    ASSERT_EQ(3u, pair->engine->vm_host->inline_calls);
+    fixture_end(pair);
+    fixture_end(pair + 1);
+}
+
 TEST(engine_vm, wide_fanout_rearms_above_bit_63_and_delayed_sibling_survives)
 {
     engine_fixture_t pair[2];
@@ -779,6 +811,7 @@ TEST(engine_vm, wide_fanout_rearms_above_bit_63_and_delayed_sibling_survives)
 }
 
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_vm, numeric_defaults_and_word_switch_use_live_slots);
     REGISTER_TEST(engine_vm, fanout_consumes_unconnected_outputs_across_mask_limit);
     REGISTER_TEST(engine_vm, countdown_defers_only_without_input_pulses);
     REGISTER_TEST(engine_vm, bound_inputs_follow_in_call_resize_and_rewire);
