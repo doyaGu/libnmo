@@ -310,6 +310,7 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     eng_paged_destroy(engine, &engine->param_tags);
     nmo_array_dispose(&engine->listed);
     nmo_array_dispose(&engine->pending_objects);
+    eng_vm_destroy(engine);
     nmo_free(engine->host_allocator, engine->vm_host);
     nmo_array_dispose(&engine->scratch_io);
     eng_free_messages(engine);

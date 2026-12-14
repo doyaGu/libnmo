@@ -1,0 +1,468 @@
+/* CK2 graph analysis and packing. All relocations are world indices. */
+#include "../../engine_internal.h"
+#include "type/nmo_type_guids.h"
+
+#include <string.h>
+
+typedef struct eng_ir_inst {
+    eng_vm_opcode_t op;
+    uint8_t d, a, b, c;
+    uint16_t aux;
+    uint32_t imm;
+} eng_ir_inst_t;
+
+typedef struct eng_vm_ir {
+    nmo_engine_t *engine;
+    nmo_vm_proto_t *proto;
+    nmo_array_t instructions;
+    uint32_t path[32];
+    bool failed;
+} eng_vm_ir_t;
+
+static eng_vm_proto_key_t current_key(const nmo_engine_t *e)
+{
+    return (eng_vm_proto_key_t){e->vm_host->vm_epoch, e->types->registry_version,
+        e->operations_registry ? e->operations_registry->registry_version : 0};
+}
+
+static void free_plan(nmo_engine_t *e, eng_vm_plan_t *plan)
+{
+    if (!plan) return;
+    nmo_allocator_t *a = e->host_allocator;
+    nmo_free(a, plan->proto.code);
+    nmo_free(a, plan->proto.children);
+    nmo_free(a, plan->proto.edges);
+    nmo_free(a, plan->stack);
+    nmo_free(a, plan->extra_active);
+    nmo_free(a, plan->extra_pulses);
+    nmo_free(a, plan->fired);
+    nmo_free(a, plan);
+}
+
+void eng_vm_destroy(nmo_engine_t *e)
+{
+    eng_vm_host_t *h = e->vm_host;
+    if (!h) return;
+    for (size_t i = 0; i < h->slot_count; ++i) free_plan(e, h->vm_cache[i].plan);
+    nmo_free(e->host_allocator, h->vm_cache);
+    nmo_free(e->host_allocator, h->io_watch);
+    nmo_free(e->host_allocator, h->vm_regs.data);
+    nmo_free(e->host_allocator, h->verification);
+}
+
+static uint32_t emit(eng_vm_ir_t *ir, eng_ir_inst_t inst)
+{
+    eng_ir_inst_t *slot;
+    if (ir->instructions.count >= INT32_MAX ||
+        !NMO_ARRAY_PUSH(&ir->instructions, ir->engine->host_allocator, slot)) {
+        ir->failed = true;
+        return UINT32_MAX;
+    }
+    *slot = inst;
+    return (uint32_t)(ir->instructions.count - 1u);
+}
+
+static uint64_t pack(eng_ir_inst_t i)
+{
+    /* R4 uses a fourth register and an extended sub-op. I, S and C use
+       the same high word for an immediate, slot index or node index. */
+    uint64_t lo = i.op | ((uint64_t)i.d << 8) | ((uint64_t)i.a << 16) | ((uint64_t)i.b << 24);
+    uint32_t hi = i.op >= VM_ALU_I32 && i.op <= VM_CMP_BOOL_BYTE ?
+        (uint32_t)i.c | ((uint32_t)i.aux << 16) : i.imm;
+    return lo | ((uint64_t)hi << 32);
+}
+
+static void emit_call(eng_vm_ir_t *ir, eng_vm_opcode_t op, uint16_t slot, uint8_t flags)
+{
+    emit(ir, (eng_ir_inst_t){.op = op, .d = flags, .a = (uint8_t)slot, .b = (uint8_t)(slot >> 8),
+                             .imm = ir->proto->children[slot].node.idx});
+}
+
+static eng_param_t *parameter(nmo_engine_t *e, int32_t idx)
+{
+    return (size_t)idx < e->params.count ? &NMO_ARRAY_DATA(eng_param_t, &e->params)[idx] : NULL;
+}
+
+static eng_param_h handle(const eng_param_t *p)
+{
+    return (eng_param_h){p ? p->slot_plus_one - 1u : ENG_HANDLE_NULL};
+}
+
+static bool hot(const eng_param_t *p)
+{
+    return p && p->slot_plus_one && !p->array_value && !p->deletion_shortcuts &&
+           !p->value.data && p->value.size >= 4 && p->value.size <= 16;
+}
+
+static bool store(eng_vm_ir_t *ir, eng_param_t *p, uint8_t reg, eng_vm_opcode_t op)
+{
+    if (!hot(p) || p->myself || p->kind == ENG_PARAM_INPUT) return false;
+    const uint32_t size = op == VM_ST_V3 ? 12u : op == VM_ST_V4 ? 16u : 4u;
+    eng_publish_plan_t plan;
+    if (!eng_param_publish_plan(ir->engine, handle(p), &plan) ||
+        (size != p->value.size && plan.count)) {
+        if (size != p->value.size) return false;
+        emit(ir, (eng_ir_inst_t){.op = VM_ST_PARAM_SLOW, .d = reg, .a = (uint8_t)size, .imm = handle(p).idx});
+        return true;
+    }
+    emit(ir, (eng_ir_inst_t){.op = op, .d = reg, .imm = handle(p).idx});
+    for (uint32_t i = 0; i < plan.count; ++i)
+        emit(ir, (eng_ir_inst_t){.op = op, .d = reg, .imm = plan.dest[i].idx});
+    return true;
+}
+
+static bool sample(eng_vm_ir_t *, eng_param_t *, uint8_t, bool, unsigned);
+
+/* Lower at the use site. Never memoize a source, even across sibling reads. */
+static bool expression(eng_vm_ir_t *ir, nmo_guid_t guid, eng_param_t *a, eng_param_t *b,
+                       eng_param_t *out, uint8_t reg, unsigned depth)
+{
+    nmo_engine_t *e = ir->engine;
+    eng_op_fast_desc_t d;
+    if (!hot(out) || depth >= 32 || !eng_op_classify(e, guid, a, b, out, &d)) return false;
+    eng_param_t *left = eng_param_real_source(e, a), *right = eng_param_real_source(e, b);
+    if (!hot(left) || !hot(right) || left->value.size != 4 || right->value.size != 4)
+        return false;
+    uint32_t jump = UINT32_MAX;
+    uint8_t r = reg + 1;
+    if (d.order == ENG_OP_ORDER_RL_SNAP_R || d.order == ENG_OP_ORDER_RL_RELOAD_R) {
+        if (!sample(ir, right, reg, false, depth) || !sample(ir, left, r, false, depth)) return false;
+        if (d.order == ENG_OP_ORDER_RL_RELOAD_R)
+            emit(ir, (eng_ir_inst_t){.op = VM_LD_F32, .d = reg, .imm = handle(right).idx});
+        uint8_t temp = reg;
+        reg = r;
+        r = temp;
+    } else {
+        if (!sample(ir, left, reg, d.boolean, depth)) return false;
+        if (d.order == ENG_OP_ORDER_BOOL_AND_SC || d.order == ENG_OP_ORDER_BOOL_OR_SC)
+            jump = emit(ir, (eng_ir_inst_t){.op = d.order == ENG_OP_ORDER_BOOL_AND_SC ?
+                                           VM_BR_Z : VM_BR_NZ, .d = reg});
+        if (!sample(ir, right, r, d.boolean, depth)) return false;
+        /* DWORD equality receives pointers only after both updates, unlike order tests. */
+        if (!d.boolean && (d.op == ENG_SC_EQ_BITS || d.op == ENG_SC_NE_BITS))
+            emit(ir, (eng_ir_inst_t){.op = VM_LD_U32, .d = reg, .imm = handle(left).idx});
+    }
+    bool cmp = d.op >= ENG_SC_EQ_BITS && d.op <= ENG_SC_GE;
+    eng_vm_opcode_t code = cmp ? (d.boolean ? VM_CMP_BOOL_BYTE : d.floating ? VM_CMP_F32 : VM_CMP_I32)
+                              : (d.floating ? VM_ALU_F32 : VM_ALU_I32);
+    uint8_t dst = reg < r ? reg : r;
+    emit(ir, (eng_ir_inst_t){.op = code, .d = dst, .a = reg, .b = r, .aux = d.op});
+    if (jump != UINT32_MAX)
+        NMO_ARRAY_DATA(eng_ir_inst_t, &ir->instructions)[jump].imm =
+            (uint32_t)ir->instructions.count - jump - 1u;
+    return store(ir, out, dst, d.floating && !cmp ? VM_ST_F32 : VM_ST_U32);
+}
+
+static bool sample(eng_vm_ir_t *ir, eng_param_t *p, uint8_t reg, bool boolean, unsigned depth)
+{
+    if (!hot(p) || depth >= 32) return false;
+    if (ir->proto->reg_count <= reg) ir->proto->reg_count = (uint32_t)reg + 1u;
+    if (p->operation >= 0) {
+        nmo_engine_t *e = ir->engine;
+        if ((size_t)p->operation >= e->operations.count) return false;
+        eng_operation_t *op = &NMO_ARRAY_DATA(eng_operation_t, &e->operations)[p->operation];
+        if (op->running || (uint32_t)op->out != handle(p).idx) return false;
+        for (unsigned i = 0; i < depth; ++i)
+            if (ir->path[i] == (uint32_t)p->operation) return false;
+        ir->path[depth] = (uint32_t)p->operation;
+        if (!expression(ir, op->guid, parameter(e, op->in1), parameter(e, op->in2), p, reg, depth + 1))
+            return false;
+        /* A publication can write through the source. Read its final word. */
+    }
+    emit(ir, (eng_ir_inst_t){.op = boolean ? VM_LD_BOOL_BYTE : VM_LD_U32,
+                             .d = reg, .imm = handle(p).idx});
+    return true;
+}
+
+static bool inline_child(eng_vm_ir_t *ir, const eng_node_t *n, uint16_t slot)
+{
+    nmo_engine_t *e = ir->engine;
+    if (!n->fn || !n->uses_function || n->intrinsic == NMO_ENGINE_INTRINSIC_NONE ||
+        e->param_delete_hooks.count || (n->block && n->block->search_flow)) return false;
+    eng_param_t *in = n->pin_count ? parameter(e, *eng_index(e, n->first_pin)) : NULL;
+    eng_param_t *out = n->pout_count ? parameter(e, *eng_index(e, n->first_pout)) : NULL;
+    eng_param_t *src = eng_param_real_source(e, in);
+    if (!n->input_count || !n->output_count) return false;
+    switch (n->intrinsic) {
+    case NMO_ENGINE_INTRINSIC_TEST: {
+        if (n->pin_count != 3 || n->output_count != 2) return false;
+        /* Test consumes the operator first, then both arguments even for
+           an invalid operator. A BOOL here tests the entire word. */
+        emit_call(ir, VM_BB_BINARY_SWITCH, slot, 0);
+        if (!hot(src) || src->value.size != 4 || !sample(ir, src, 0, false, 0)) return false;
+        uint8_t bools = 0;
+        for (uint8_t j = 1; j <= 2; ++j) {
+            eng_param_t *pin = parameter(e, *eng_index(e, n->first_pin + j));
+            eng_param_t *arg = eng_param_real_source(e, pin);
+            if (!hot(arg) || arg->value.size != 4 || !sample(ir, arg, j, false, 0)) return false;
+            if (nmo_guid_equals(pin->type, CKPGUID_INT))
+                emit(ir, (eng_ir_inst_t){.op = VM_CVT_I32_F32, .d = j, .a = j});
+            else if (nmo_guid_equals(pin->type, CKPGUID_BOOL)) bools |= (uint8_t)(1u << j);
+            else if (!nmo_guid_equals(pin->type, CKPGUID_FLOAT)) return false;
+        }
+        emit_call(ir, VM_BB_TEST, slot, bools);
+        return true;
+    }
+    case NMO_ENGINE_INTRINSIC_NOP:
+        emit_call(ir, VM_BB_NOP, slot, 0);
+        return true;
+    case NMO_ENGINE_INTRINSIC_BINARY_SWITCH: {
+        emit_call(ir, VM_BB_BINARY_SWITCH, slot, 0);
+        uint32_t start = (uint32_t)ir->instructions.count;
+        if (!sample(ir, src, 0, false, 0)) {
+            ir->instructions.count = start;
+            if (src && src->operation >= 0)
+                emit(ir, (eng_ir_inst_t){.op = VM_OP_EVAL_HOST, .imm = (uint32_t)src->operation});
+            emit(ir, (eng_ir_inst_t){.op = VM_LD_IMM32, .imm = 1});
+            emit(ir, (eng_ir_inst_t){.op = VM_LD_PARAM_HOST, .imm = handle(in).idx});
+        }
+        emit_call(ir, VM_BB_BINARY_SWITCH, slot, 1);
+        return true;
+    }
+    case NMO_ENGINE_INTRINSIC_IDENTITY:
+        if (n->pin_count != 1 || n->pout_count != 1 || !hot(src) || !hot(out) ||
+            src->value.size != out->value.size || !eng_types_compatible(e, out, src)) return false;
+        if (src->value.size == 4) {
+            if (!sample(ir, src, 0, false, 0) || !store(ir, out, 0, VM_ST_U32)) return false;
+        } else {
+            if (src->operation >= 0 || (src->value.size != 12 && src->value.size != 16)) return false;
+            emit(ir, (eng_ir_inst_t){.op = src->value.size == 12 ? VM_LD_V3 : VM_LD_V4, .imm = handle(src).idx});
+            if (!store(ir, out, 0, src->value.size == 12 ? VM_ST_V3 : VM_ST_V4)) return false;
+        }
+        emit_call(ir, VM_BB_IDENTITY_SCALAR, slot, 0);
+        return true;
+    case NMO_ENGINE_INTRINSIC_OP:
+        if (n->pin_count != 2 || n->pout_count != 1 || !hot(out)) return false;
+        ir->path[0] = UINT32_MAX;
+        if (!expression(ir, n->op_guid, in, parameter(e, *eng_index(e, n->first_pin + 1u)), out, 0, 1))
+            return false;
+        emit_call(ir, VM_BB_IDENTITY_SCALAR, slot, 1);
+        return true;
+    case NMO_ENGINE_INTRINSIC_GET_DELTA_TIME_F32:
+    case NMO_ENGINE_INTRINSIC_GET_DELTA_TIME_I32:
+        if (!hot(out) || out->value.size != 4) return false;
+        emit_call(ir, VM_BB_GET_DELTA_TIME, slot, n->intrinsic == NMO_ENGINE_INTRINSIC_GET_DELTA_TIME_I32);
+        return store(ir, out, 0, VM_ST_U32);
+    case NMO_ENGINE_INTRINSIC_DELAYER:
+        emit_call(ir, VM_BB_DELAYER_STEP, slot, 0);
+        return true;
+    case NMO_ENGINE_INTRINSIC_TIMER_F32:
+    case NMO_ENGINE_INTRINSIC_TIMER_I32:
+        emit_call(ir, VM_BB_TIMER_STEP, slot, n->intrinsic == NMO_ENGINE_INTRINSIC_TIMER_I32);
+        return true;
+    case NMO_ENGINE_INTRINSIC_COUNTER_V1:
+    case NMO_ENGINE_INTRINSIC_COUNTER_V2:
+    case NMO_ENGINE_INTRINSIC_SEQUENCER_V1:
+    case NMO_ENGINE_INTRINSIC_SEQUENCER_V2:
+        emit_call(ir, VM_BB_COUNTER_STEP, slot, (uint8_t)n->intrinsic);
+        return true;
+    case NMO_ENGINE_INTRINSIC_SWITCH_ON_MESSAGE:
+        emit_call(ir, VM_BB_SWITCH_ON_MSG, slot, 0);
+        return true;
+    default:
+        return false;
+    }
+}
+
+static uint16_t ordinal(const nmo_vm_proto_t *p, int32_t node)
+{
+    for (uint32_t j = 0; j < p->child_count; ++j)
+        if (p->children[j].node.idx == (uint32_t)node) return (uint16_t)j;
+    return UINT16_MAX;
+}
+
+static bool vm_ir_build(eng_vm_ir_t *ir, uint32_t graph)
+{
+    nmo_engine_t *e = ir->engine;
+    nmo_vm_proto_t *p = ir->proto;
+    const eng_node_t *nodes = e->nodes.data;
+    const eng_node_t *g = &nodes[graph];
+    const eng_link_t *links = e->links.data;
+    const eng_io_t *ios = e->ios.data;
+    p->reg_count = 1;
+    p->distinct = p->child_count <= 64;
+    for (uint32_t j = 0; j < p->child_count; ++j) {
+        uint32_t index = (uint32_t)*eng_index(e, g->first_child + j);
+        if (index >= e->nodes.count || index == graph || nodes[index].parent != (int32_t)graph ||
+            eng_destroyed(e, nodes[index].id)) return false;
+        const eng_node_t *n = &nodes[index];
+        eng_vm_child_t *c = &p->children[j];
+        c->node.idx = index;
+        c->priority = n->priority;
+        if (j && p->children[j-1].priority <= n->priority) p->distinct = false;
+        c->single.idx = ENG_HANDLE_NULL;
+        c->tail_target = n->intrinsic == NMO_ENGINE_INTRINSIC_NOP && n->fn && n->uses_function &&
+                         n->input_count == 1 && n->output_count && !e->param_delete_hooks.count &&
+                         (!n->block || !n->block->search_flow);
+        if (n->output_count == 1) {
+            c->output.idx = (uint32_t)*eng_index(e, n->first_output);
+            if (c->output.idx < e->ios.count && ios[c->output.idx].link_count == 1) {
+                uint32_t link = (uint32_t)*eng_index(e, ios[c->output.idx].first_link);
+                if (link < e->links.count && links[link].source == (int32_t)c->output.idx &&
+                    (size_t)links[link].target < e->ios.count) c->single.idx = link;
+            }
+        }
+    }
+    for (uint32_t j = 0; j < p->link_count; ++j) {
+        eng_vm_edge_t *edge = &p->edges[j];
+        edge->link.idx = g->first_link + j;
+        const eng_link_t *link = &links[edge->link.idx];
+        edge->source.idx = (uint32_t)link->source;
+        edge->target.idx = (uint32_t)link->target;
+        edge->delayed = link->initial_delay != 0;
+        edge->next_source = 0;
+    }
+    emit(ir, (eng_ir_inst_t){.op = VM_ENTER_GRAPH});
+    emit(ir, (eng_ir_inst_t){.op = VM_DISPATCH_NEXT});
+    for (uint32_t j = 0; j < p->child_count; ++j) {
+        eng_vm_child_t *c = &p->children[j];
+        const eng_node_t *n = &nodes[c->node.idx];
+        c->pc = (uint32_t)ir->instructions.count;
+        c->inlined = inline_child(ir, n, (uint16_t)j);
+        if (!c->inlined) {
+            ir->instructions.count = c->pc;
+            emit_call(ir, n->uses_function ? VM_CALL_BB_HOST : VM_CALL_SUBGRAPH, (uint16_t)j, (uint8_t)n->caps);
+        }
+        eng_vm_opcode_t op = VM_FIRE_OUT_MULTI;
+        uint16_t target = UINT16_MAX;
+        if (c->single.idx != ENG_HANDLE_NULL) {
+            const eng_link_t *link = &links[c->single.idx];
+            const eng_io_t *io = &ios[link->target];
+            op = link->initial_delay ? VM_DELAY_LINK : VM_FIRE_OUT_ONE;
+            if (!link->initial_delay && !io->is_output && io->node != (int32_t)graph)
+                target = ordinal(p, io->node);
+            if (p->distinct && target != UINT16_MAX && p->children[target].tail_target &&
+                *eng_index(e, nodes[io->node].first_input) == link->target)
+                op = VM_TAIL_JMP_CHILD;
+        }
+        emit(ir, (eng_ir_inst_t){.op = op, .a = (uint8_t)target, .b = (uint8_t)(target >> 8),
+                                 .imm = c->single.idx});
+    }
+    p->exit_pc = emit(ir, (eng_ir_inst_t){.op = VM_EXIT_GRAPH});
+    return !ir->failed;
+}
+
+static void bind_plan(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *plan)
+{
+    eng_vm_host_t *h = e->vm_host;
+    const nmo_vm_proto_t *p = &plan->proto;
+    for (uint32_t i = 0; i < p->child_count; ++i) {
+        uint32_t node = p->children[i].node.idx;
+        eng_vm_slot_t *s = &h->vm_cache[node];
+        s->bound = true;
+        s->parent = graph;
+        s->ordinal = (uint16_t)i;
+        if (eng_node_active(e, node)) eng_vm_note_child(e, node, true, false);
+        if (eng_node_wait_msg(e, node)) eng_vm_note_child(e, node, true, true);
+    }
+    for (uint32_t i = 0; i < p->link_count; ++i) {
+        uint32_t src = p->edges[i].source.idx;
+        if (src >= e->ios.count) continue;
+        eng_vm_watch_t *watch = &h->io_watch[src];
+        if (watch->bound && watch->graph != graph) {
+            eng_vm_plan_t *other = h->vm_cache[watch->graph].plan;
+            if (other && eng_vm_valid(e, &other->proto)) {
+                plan->scan_links = true;
+                return;
+            }
+            *watch = (eng_vm_watch_t){0};
+        }
+        watch->bound = true;
+        watch->graph = graph;
+        if (plan->extra_pulses) {
+            p->edges[i].next_source = (uint32_t)watch->links;
+            watch->links = i + 1u;
+            if (eng_io_active(e, src)) eng_vm_note_links(plan, i + 1u, true);
+        } else {
+            watch->links |= UINT64_C(1) << i;
+            if (eng_io_active(e, src)) plan->pulses |= UINT64_C(1) << i;
+        }
+    }
+}
+
+static void unbind_plan(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *plan)
+{
+    eng_vm_host_t *h = e->vm_host;
+    for (uint32_t i = 0; i < plan->proto.child_count; ++i) {
+        eng_vm_slot_t *s = &h->vm_cache[plan->proto.children[i].node.idx];
+        if (s->parent == graph) s->bound = false;
+    }
+    for (uint32_t i = 0; i < plan->proto.link_count; ++i) {
+        uint32_t src = plan->proto.edges[i].source.idx;
+        if (src < h->io_count && h->io_watch[src].graph == graph)
+            h->io_watch[src] = (eng_vm_watch_t){0};
+    }
+    free_plan(e, plan);
+}
+
+static bool grow(nmo_engine_t *e, void **ptr, size_t *capacity, size_t count, size_t size)
+{
+    if (*capacity >= count) return true;
+    size_t old = *capacity;
+    if (!nmo_reserve_items(e->host_allocator, ptr, old, capacity, count, size)) return false;
+    memset((uint8_t *)*ptr + old * size, 0, (*capacity - old) * size);
+    return true;
+}
+
+eng_vm_plan_t *eng_vm_compile(nmo_engine_t *e, uint32_t graph)
+{
+    eng_vm_host_t *h = e->vm_host;
+    const eng_node_t *g = &NMO_ARRAY_DATA(eng_node_t, &e->nodes)[graph];
+    if (g->child_count > UINT16_MAX || !g->child_count) return NULL;
+    if (!grow(e, (void **)&h->vm_cache, &h->slot_count, e->nodes.count, sizeof(*h->vm_cache)) ||
+        !grow(e, (void **)&h->io_watch, &h->io_count, e->ios.count, sizeof(*h->io_watch)))
+        return NULL;
+    eng_vm_slot_t *slot = &h->vm_cache[graph];
+    if (slot->plan) {
+        if (slot->plan->running) {
+            ++h->reentries;
+            return NULL;
+        }
+        if (eng_vm_valid(e, &slot->plan->proto)) return slot->plan;
+        unbind_plan(e, graph, slot->plan);
+        slot->plan = NULL;
+    }
+    nmo_allocator_t *a = e->host_allocator;
+    eng_vm_plan_t *plan = nmo_alloc_zeroed_array(a, 1, sizeof(*plan), _Alignof(eng_vm_plan_t));
+    if (!plan) return NULL;
+    nmo_vm_proto_t *p = &plan->proto;
+    p->key = current_key(e);
+    p->child_count = g->child_count;
+    p->link_count = g->link_count;
+    p->children = nmo_alloc_zeroed_array(a, p->child_count, sizeof(*p->children), _Alignof(eng_vm_child_t));
+    if (p->link_count)
+        p->edges = nmo_alloc_zeroed_array(a, p->link_count, sizeof(*p->edges), _Alignof(eng_vm_edge_t));
+    eng_vm_ir_t ir = {.engine = e, .proto = p};
+    if (!p->children || (p->link_count && !p->edges) || !vm_ir_build(&ir, graph)) goto fail;
+    p->code = nmo_alloc_zeroed_array(a, ir.instructions.count, sizeof(uint64_t), _Alignof(uint64_t));
+    if (!p->code) goto fail;
+    if (p->child_count > 64) {
+        plan->extra_active = nmo_alloc_zeroed_array(a, (p->child_count - 1u) / 64u,
+                                                    sizeof(uint64_t), _Alignof(uint64_t));
+        if (!plan->extra_active) goto fail;
+    }
+    if (p->link_count > 64) {
+        plan->extra_pulses = nmo_alloc_zeroed_array(a, (p->link_count - 1u) / 64u,
+                                                    sizeof(uint64_t), _Alignof(uint64_t));
+        if (!plan->extra_pulses) goto fail;
+    }
+    if (p->link_count) {
+        plan->fired = nmo_alloc_zeroed_array(a, p->link_count, sizeof(uint32_t), _Alignof(uint32_t));
+        if (!plan->fired) goto fail;
+    }
+    if (!p->distinct) {
+        plan->stack = nmo_alloc_zeroed_array(a, p->child_count, sizeof(uint16_t), _Alignof(uint16_t));
+        if (!plan->stack) goto fail;
+    }
+    for (size_t i = 0; i < ir.instructions.count; ++i)
+        p->code[i] = pack(NMO_ARRAY_DATA(eng_ir_inst_t, &ir.instructions)[i]);
+    nmo_array_dispose(&ir.instructions);
+    slot->plan = plan;
+    bind_plan(e, graph, plan);
+    ++h->compiled;
+    return plan;
+fail:
+    nmo_array_dispose(&ir.instructions);
+    free_plan(e, plan);
+    return NULL;
+}

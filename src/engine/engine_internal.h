@@ -191,6 +191,31 @@ struct nmo_engine {
 
 #include "kernel/object/param_store.h"
 
+static inline bool eng_vm_valid(const nmo_engine_t *e, const nmo_vm_proto_t *p)
+{
+    return p->key.vm_epoch == e->vm_host->vm_epoch &&
+           p->key.type_registry_version == e->types->registry_version &&
+           p->key.op_registry_version == (e->operations_registry ? e->operations_registry->registry_version : 0);
+}
+
+/* Cache entries contain indices, never pointers into movable world arrays. */
+static inline void eng_vm_note_child(nmo_engine_t *engine, uint32_t i, bool on, bool waiting)
+{
+    eng_vm_host_t *host = engine->vm_host;
+    if (!host || i >= host->slot_count) return;
+    eng_vm_slot_t *slot = &host->vm_cache[i];
+    if (!slot->bound) return;
+    eng_vm_plan_t *plan = host->vm_cache[slot->parent].plan;
+    if (!plan || plan->proto.key.vm_epoch != host->vm_epoch) return;
+    if (ENG_UNLIKELY(slot->ordinal >= 64)) {
+        eng_vm_note_extra(plan, slot->ordinal, on, waiting);
+        return;
+    }
+    uint64_t mask = UINT64_C(1) << slot->ordinal;
+    uint64_t *set = waiting ? &plan->waiting : &plan->active;
+    *set = on ? *set | mask : *set & ~mask;
+}
+
 static inline bool eng_node_active(const nmo_engine_t *engine, uint32_t i)
 {
     return eng_bit_get(&engine->hot.node_active_bits, i);
@@ -198,7 +223,8 @@ static inline bool eng_node_active(const nmo_engine_t *engine, uint32_t i)
 
 static inline void eng_set_node_active(nmo_engine_t *engine, uint32_t i, bool on)
 {
-    eng_bit_set(engine, &engine->hot.node_active_bits, i, on);
+    if (!eng_bit_set(engine, &engine->hot.node_active_bits, i, on)) return;
+    eng_vm_note_child(engine, i, on, false);
 }
 
 static inline bool eng_node_wait_msg(const nmo_engine_t *engine, uint32_t i)
@@ -208,7 +234,8 @@ static inline bool eng_node_wait_msg(const nmo_engine_t *engine, uint32_t i)
 
 static inline void eng_set_node_wait_msg(nmo_engine_t *engine, uint32_t i, bool on)
 {
-    eng_bit_set(engine, &engine->hot.node_wait_msg_bits, i, on);
+    if (!eng_bit_set(engine, &engine->hot.node_wait_msg_bits, i, on)) return;
+    eng_vm_note_child(engine, i, on, true);
 }
 
 static inline bool eng_node_in_stack(const nmo_engine_t *engine, uint32_t i)
@@ -238,7 +265,15 @@ static inline bool eng_io_active(const nmo_engine_t *engine, uint32_t i)
 
 static inline void eng_set_io_active(nmo_engine_t *engine, uint32_t i, bool on)
 {
-    eng_bit_set(engine, &engine->hot.io_active_bits, i, on);
+    if (!eng_bit_set(engine, &engine->hot.io_active_bits, i, on)) return;
+    eng_vm_host_t *host = engine->vm_host;
+    if (!host || i >= host->io_count) return;
+    const eng_vm_watch_t *watch = &host->io_watch[i];
+    if (!watch->bound) return;
+    eng_vm_plan_t *plan = host->vm_cache[watch->graph].plan;
+    if (!plan || plan->proto.key.vm_epoch != host->vm_epoch) return;
+    if (ENG_UNLIKELY(plan->extra_pulses)) eng_vm_note_links(plan, (uint32_t)watch->links, on);
+    else plan->pulses = on ? plan->pulses | watch->links : plan->pulses & ~watch->links;
 }
 
 static inline int32_t eng_link_delay(const nmo_engine_t *engine, uint32_t i)
