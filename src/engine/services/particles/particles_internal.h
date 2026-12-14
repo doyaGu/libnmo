@@ -18,10 +18,10 @@
 
 /* A particle (Particle), in world space */
 typedef struct eng_particle {
-    float pos[3], dir[3];
+    float pos[3], angle;
+    float dir[3], dangle;
     float color[4], dcolor[4];
     float size, dsize;
-    float angle, dangle;
     float life;
     int32_t frame;
     float frame_time, dframe_time;
