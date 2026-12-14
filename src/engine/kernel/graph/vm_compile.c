@@ -215,12 +215,21 @@ static bool inline_child(eng_vm_ir_t *ir, const eng_node_t *n, uint16_t slot)
         uint8_t bools = 0;
         for (uint8_t j = 1; j <= 2; ++j) {
             eng_param_t *pin = parameter(e, *eng_index(e, n->first_pin + j));
+            if (!pin) return false;
+            bool floating = nmo_engine_parameter_type_is_derived_from(e, pin->type, CKPGUID_FLOAT);
+            if (!floating && nmo_guid_equals(pin->type, CKPGUID_STRING)) return false;
+            /* A disconnected argument defaults to zero. Array cells and
+               shared chains with missing sources still need live resolution. */
+            if (pin->kind == ENG_PARAM_INPUT && pin->source < 0) {
+                emit(ir, (eng_ir_inst_t){.op = VM_LD_IMM32, .d = j});
+                if (ir->proto->reg_count <= j) ir->proto->reg_count = j + 1u;
+                continue;
+            }
             eng_param_t *arg = eng_param_real_source(e, pin);
             if (!hot(arg) || arg->value.size != 4 || !sample(ir, arg, j, false, 0)) return false;
-            if (nmo_guid_equals(pin->type, CKPGUID_INT))
-                emit(ir, (eng_ir_inst_t){.op = VM_CVT_I32_F32, .d = j, .a = j});
-            else if (nmo_guid_equals(pin->type, CKPGUID_BOOL)) bools |= (uint8_t)(1u << j);
-            else if (!nmo_guid_equals(pin->type, CKPGUID_FLOAT)) return false;
+            if (floating) continue;
+            if (nmo_guid_equals(pin->type, CKPGUID_BOOL)) bools |= (uint8_t)(1u << j);
+            else emit(ir, (eng_ir_inst_t){.op = VM_CVT_I32_F32, .d = j, .a = j});
         }
         emit_call(ir, VM_BB_TEST, slot, bools);
         return true;
