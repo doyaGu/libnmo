@@ -1,0 +1,568 @@
+#include "engine_fixture.h"
+#include "object/builtin/nmo_behaviorlink_schemas.h"
+#include "object/builtin/nmo_parameterin_schemas.h"
+#include "engine/nmo_engine_diagnostics.h"
+#include "engine/sdk/nmo_engine_block.h"
+#include "type/nmo_param_guids.h"
+#include "type/nmo_type_guids.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+#define GUID_NOP NMO_GUID(0x302561c4, 0x0d282980)
+#define GUID_COUNTER NMO_GUID(0x998f000f, 0xf000f899)
+#define GUID_SEQUENCER NMO_GUID(0x42530844, 0x257b6053)
+#define GUID_WAIT NMO_GUID(0x4587ffee, 0x4587ffdd)
+#define GUID_SWITCH NMO_GUID(0x1bb23f1d, 0x17ff14b9)
+#define GUID_STATS NMO_GUID(0x5fb70201, 0x65595af3)
+
+static eng_node_t *vm_node(engine_fixture_t *f, nmo_object_id_t id)
+{
+    return &NMO_ARRAY_DATA(eng_node_t, &f->engine->nodes)[eng_map_get(&f->engine->node_map, id)];
+}
+
+static void vm_start(engine_fixture_t *f, uint32_t flags)
+{
+    nmo_engine_options_t options = nmo_engine_options_default();
+    options.exec_flags = flags | NMO_ENGINE_EXEC_VERIFY_VM;
+    fixture_commit(f, &options);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f->engine, NMO_ENGINE_START_ALL));
+}
+
+static void vm_pair_step(engine_fixture_t pair[2])
+{
+    nmo_engine_vm_frame_t frames[2];
+    for (int i = 0; i < 2; ++i) {
+        ASSERT_EQ(NMO_OK, nmo_engine_step(pair[i].engine, 16));
+        ASSERT_TRUE(nmo_engine_vm_frame(pair[i].engine, &frames[i]));
+    }
+    ASSERT_TRUE(frames[0].graphs > 0);
+    ASSERT_EQ(0u, frames[1].graphs);
+    ASSERT_TRUE(frames[0].size > 0);
+    ASSERT_EQ(frames[0].size, frames[1].size);
+    ASSERT_EQ(0, memcmp(frames[0].bytes, frames[1].bytes, frames[0].size));
+}
+
+typedef struct vm_order {
+    nmo_object_id_t ids[8];
+    int count;
+    bool edit, rewired;
+    nmo_object_id_t rewire;
+} vm_order_t;
+
+static int vm_record(nmo_engine_block_t *b)
+{
+    vm_order_t *log = nmo_engine_block_user_data(b);
+    if (log->count < 8) log->ids[log->count++] = nmo_engine_block_id(b);
+    nmo_engine_block_activate_input(b, 0, false);
+    nmo_engine_block_activate_output(b, 0, true);
+    if (log->rewire && log->count == 1)
+        log->rewired = nmo_engine_replace_named_input_sources(b->engine, log->rewire, "New",
+                                                              log->rewire, "Old");
+    if (log->edit && log->count == 1)
+        (void)nmo_engine_notify_behavior_settings_edited(b->engine, log->ids[0], NULL);
+    return NMO_ENGINE_BR_OK;
+}
+
+static void vm_bind_recorder(engine_fixture_t *f, vm_order_t *log)
+{
+    const nmo_engine_block_desc_t desc = {
+        .guid = GUID_NOP, .name = "Record", .function = vm_record, .user_data = log
+    };
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block(f->engine, &desc));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f->engine, NMO_ENGINE_START_ALL));
+}
+
+TEST(engine_vm, equal_priority_fanout_is_lifo)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t a = fixture_block(&f, GUID_NOP, "A");
+    nmo_object_id_t b = fixture_block(&f, GUID_NOP, "B");
+    nmo_object_id_t c = fixture_block(&f, GUID_NOP, "C");
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, a, 0), 0);
+    fixture_link(&f, BLOCK_OUT(&f, a, 0), BLOCK_IN(&f, b, 0), 0);
+    fixture_link(&f, BLOCK_OUT(&f, a, 0), BLOCK_IN(&f, c, 0), 0);
+    fixture_commit_bare(&f, NULL);
+    vm_order_t log = {0};
+    vm_bind_recorder(&f, &log);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_TRUE(f.engine->vm_host->graphs > 0);
+    ASSERT_EQ(3, log.count);
+    ASSERT_EQ(a, log.ids[0]);
+    ASSERT_EQ(c, log.ids[1]);
+    ASSERT_EQ(b, log.ids[2]);
+    fixture_end(&f);
+}
+
+TEST(engine_vm, entry_self_loop_clears_before_it_fires)
+{
+    engine_fixture_t pair[2];
+    for (int i = 0; i < 2; ++i) {
+        engine_fixture_t *f = &pair[i];
+        fixture_begin(f);
+        nmo_object_id_t sink = fixture_block(f, GUID_NOP, "Sink");
+        nmo_object_id_t edge = 0;
+        ASSERT_EQ(NMO_OK, nmo_script_edit_add_behavior_link(f->tx, f->script_id, f->script_in,
+                                                            BLOCK_IN(f, sink, 0), 0, &edge));
+        fixture_link(f, f->script_in, BLOCK_IN(f, sink, 0), 1);
+        /* Only a loaded graph can have its input as the destination. */
+        nmo_behaviorlink_set_out_io_id(fixture_state(f, edge), f->script_in);
+        nmo_engine_options_t options = nmo_engine_options_default();
+        options.exec_flags = NMO_ENGINE_EXEC_VERIFY_VM | (i ? NMO_ENGINE_EXEC_DISABLE_VM : 0);
+        fixture_commit(f, &options);
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f->engine, NMO_ENGINE_START_ALL));
+    }
+    vm_pair_step(pair);
+    for (int i = 0; i < 2; ++i) {
+        ASSERT_TRUE(nmo_engine_io_is_active(pair[i].engine, pair[i].script_in));
+        fixture_end(&pair[i]);
+    }
+}
+
+TEST(engine_vm, external_pulse_and_preactivated_child)
+{
+    engine_fixture_t pair[2];
+    nmo_object_id_t a = 0, b = 0, c = 0;
+    for (int i = 0; i < 2; ++i) {
+        engine_fixture_t *f = &pair[i];
+        fixture_begin(f);
+        a = fixture_block(f, GUID_NOP, "External");
+        b = fixture_block(f, GUID_NOP, "Sink");
+        c = fixture_block(f, GUID_NOP, "Ready");
+        fixture_link(f, BLOCK_OUT(f, a, 0), BLOCK_IN(f, b, 0), 0);
+        vm_start(f, i ? NMO_ENGINE_EXEC_DISABLE_VM : 0);
+        ASSERT_EQ(NMO_OK, nmo_engine_set_io_active(f->engine, BLOCK_OUT(f, a, 0), true));
+        eng_set_node_active(f->engine, eng_map_get(&f->engine->node_map, c), true);
+    }
+    vm_pair_step(pair);
+    ASSERT_EQ(0u, runs(pair, a));
+    ASSERT_EQ(1u, runs(pair, b));
+    ASSERT_EQ(1u, runs(pair, c));
+    fixture_end(pair);
+    fixture_end(pair + 1);
+}
+
+TEST(engine_vm, message_wait_keeps_script_until_stop)
+{
+    engine_fixture_t pair[2];
+    nmo_object_id_t wait = 0;
+    for (int i = 0; i < 2; ++i) {
+        engine_fixture_t *f = &pair[i];
+        fixture_begin_document(f);
+        const char *names[] = {"Wake"};
+        fixture_install_messages(f, names, 1);
+        f->script_id = fixture_add_script(f, "Script", &f->script_in);
+        fixture_begin_edit(f);
+        wait = fixture_block(f, GUID_WAIT, "Wait");
+        fixture_link(f, f->script_in, BLOCK_IN(f, wait, 0), 0);
+        fixture_input_int(f, BLOCK_PIN(f, wait, 0), 0);
+        if (fixture_target(f, wait)) fixture_input_int(f, fixture_target(f, wait), f->owner_id);
+        vm_start(f, i ? NMO_ENGINE_EXEC_DISABLE_VM : 0);
+    }
+    vm_pair_step(pair);
+    vm_pair_step(pair);
+    for (int i = 0; i < 2; ++i) {
+        engine_fixture_t *f = &pair[i];
+        ASSERT_TRUE(eng_node_wait_msg(f->engine, eng_map_get(&f->engine->node_map, wait)));
+        ASSERT_TRUE(nmo_engine_behavior_is_active(f->engine, f->script_id));
+        ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f->engine, f->script_id, false, true));
+    }
+    vm_pair_step(pair);
+    ASSERT_FALSE(nmo_engine_behavior_is_active(pair->engine, pair->script_id));
+    fixture_end(pair);
+    fixture_end(pair + 1);
+}
+
+TEST(engine_vm, tail_jump_requires_single_output_and_inline_target)
+{
+    for (int mode = 0; mode < 3; ++mode) {
+        engine_fixture_t f;
+        fixture_begin(&f);
+        nmo_object_id_t a = fixture_block(&f, mode == 1 ? GUID_COUNTER : GUID_NOP, "A");
+        nmo_object_id_t b = fixture_block(&f, GUID_NOP, "B");
+        fixture_link(&f, f.script_in, BLOCK_IN(&f, a, 0), 0);
+        fixture_link(&f, BLOCK_OUT(&f, a, 0), BLOCK_IN(&f, b, 0), 0);
+        ((nmo_behavior_state_t *)fixture_state(&f, a))->priority = 1;
+        vm_order_t log = {0};
+        if (mode == 2) {
+            fixture_commit_bare(&f, NULL);
+            vm_bind_recorder(&f, &log);
+        } else vm_start(&f, 0);
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+        ASSERT_TRUE(f.engine->vm_host->graphs > 0);
+        ASSERT_EQ(mode == 0 ? 1u : 0u, f.engine->vm_host->tails);
+        if (mode != 1) ASSERT_EQ(1u, runs(&f, b));
+        fixture_end(&f);
+    }
+}
+TEST(engine_vm, copy_retains_versioned_functions_and_switch_off_wins)
+{
+    for (int v2 = 0; v2 < 2; ++v2) {
+        engine_fixture_t f;
+        fixture_begin(&f);
+        nmo_object_id_t ids[] = {
+            fixture_block(&f, GUID_COUNTER, "Count"),
+            fixture_block(&f, GUID_SEQUENCER, "Sequence")
+        };
+        for (unsigned i = 0; i < 2; ++i)
+            ((nmo_behavior_state_t *)fixture_state(&f, ids[i]))->block_version = v2 ? 0x20000u : 0x10000u;
+        nmo_object_id_t sw = fixture_block(&f, GUID_SWITCH, "On or off");
+        fixture_link(&f, f.script_in, BLOCK_IN(&f, sw, 0), 0);
+        fixture_link(&f, f.script_in, BLOCK_IN(&f, sw, 1), 0);
+        vm_start(&f, 0);
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+        ASSERT_TRUE(f.engine->vm_host->inline_calls > 0);
+        ASSERT_TRUE(nmo_engine_io_is_active(f.engine, BLOCK_IN(&f, sw, 0)));
+        ASSERT_FALSE(nmo_engine_io_is_active(f.engine, BLOCK_IN(&f, sw, 1)));
+        ASSERT_FALSE(nmo_engine_behavior_is_active(f.engine, sw));
+        nmo_object_id_t copies[2];
+        ASSERT_EQ(NMO_OK, nmo_engine_copy_objects(f.engine, ids, 2, false, copies));
+        for (unsigned j = 0; j < 2; ++j) {
+            eng_node_t *old = vm_node(&f, ids[j]), *copy = vm_node(&f, copies[j]);
+            ASSERT_EQ(j ? (v2 ? NMO_ENGINE_INTRINSIC_SEQUENCER_V2 : NMO_ENGINE_INTRINSIC_SEQUENCER_V1)
+                        : (v2 ? NMO_ENGINE_INTRINSIC_COUNTER_V2 : NMO_ENGINE_INTRINSIC_COUNTER_V1),
+                      old->intrinsic);
+            ASSERT_EQ(old->intrinsic, copy->intrinsic);
+            ASSERT_EQ(old->caps, copy->caps);
+            ASSERT_TRUE(old->fn == copy->fn);
+        }
+        fixture_end(&f);
+    }
+}
+
+TEST(engine_vm, delayer_and_timer_reset_publish_before_read)
+{
+    engine_fixture_t pair[2];
+    for (int i = 0; i < 2; ++i) {
+        engine_fixture_t *f = &pair[i];
+        fixture_begin(f);
+        nmo_object_id_t ids[] = {
+            fixture_block(f, NMO_GUID(0x15d472a5, 0x3bea409f), "Delayer"),
+            fixture_block(f, NMO_GUID(0xa2a5a63a, 0xe4e7e8e5), "Timer")
+        };
+        for (unsigned j = 0; j < 2; ++j) {
+            nmo_object_id_t out = BLOCK_POUT(f, ids[j], 0);
+            ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f->tx, out, BLOCK_PIN(f, ids[j], 0)));
+            fixture_link(f, f->script_in, BLOCK_IN(f, ids[j], 0), 0);
+        }
+        vm_start(f, i ? NMO_ENGINE_EXEC_DISABLE_VM : 0);
+        float duration = 120;
+        for (unsigned j = 0; j < 2; ++j)
+            ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f->engine, BLOCK_POUT(f, ids[j], 0),
+                                                         &duration, sizeof(duration)));
+    }
+    vm_pair_step(pair);
+    ASSERT_EQ(2u, pair->engine->vm_host->inline_calls);
+    vm_pair_step(pair);
+    fixture_end(pair);
+    fixture_end(pair + 1);
+}
+
+static void vm_copy_hook(const nmo_engine_t *e, nmo_object_id_t dst, void *to, size_t size,
+                         nmo_object_id_t src, const void *from, size_t len, void *data)
+{
+    (void)e;
+    (void)src;
+    (void)dst;
+    ++*(int *)data;
+    if (size == len && size) memcpy(to, from, len);
+}
+
+TEST(engine_vm, publish_diamond_repeats_join_and_hooks_disable_lowering)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t ids[4];
+    for (int i = 0; i < 4; ++i) {
+        nmo_object_id_t block = fixture_block(&f, GUID_COUNTER, "Count");
+        ids[i] = BLOCK_POUT(&f, block, 0);
+    }
+    for (unsigned i = 1; i <= 2; ++i) {
+        ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, ids[0], ids[i]));
+        ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, ids[i], ids[3]));
+    }
+    fixture_commit(&f, NULL);
+    nmo_engine_t *e = f.engine;
+    eng_param_h slots[4];
+    for (int i = 0; i < 4; ++i) slots[i].idx = eng_map_get(&e->param_map, ids[i]);
+    eng_publish_plan_t plan;
+#ifdef NMO_KERNEL_PROBE_COPIES
+    ASSERT_FALSE(eng_param_publish_plan(e, slots[0], &plan));
+#else
+    ASSERT_TRUE(eng_param_publish_plan(e, slots[0], &plan));
+    ASSERT_EQ(4u, plan.count);
+    ASSERT_EQ(slots[1].idx, plan.dest[0].idx);
+    ASSERT_EQ(slots[3].idx, plan.dest[1].idx);
+    ASSERT_EQ(slots[2].idx, plan.dest[2].idx);
+    ASSERT_EQ(slots[3].idx, plan.dest[3].idx);
+#endif
+    const void *borrowed = eng_param_value_ro(e, slots[1], NULL);
+    ASSERT_NOT_NULL(borrowed);
+    eng_param_store_u32_fast(e, slots[0], 123);
+    ASSERT_TRUE(borrowed == eng_param_value_ro(e, slots[1], NULL));
+    int copies = 0;
+    nmo_engine_param_delete_hooks_t hooks = {
+        .type = NMO_ARRAY_DATA(eng_param_t, &e->params)[slots[0].idx].type,
+        .copy_value = vm_copy_hook, .user_data = &copies
+    };
+    ASSERT_EQ(NMO_OK, nmo_engine_register_param_delete_hooks(e, &hooks));
+    ASSERT_FALSE(eng_param_publish_plan(e, slots[0], &plan));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(e, NMO_ENGINE_START_ALL));
+    copies = 0;
+    int value = 42;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(e, ids[0], &value, sizeof(value)));
+    ASSERT_EQ(4, copies);
+    ASSERT_EQ(42u, eng_param_load_u32_fast(e, slots[3]));
+    fixture_end(&f);
+}
+
+TEST(engine_vm, editing_callback_resumes_after_fanout_with_exact_budget)
+{
+    for (int i = 0; i < 2; ++i) {
+        engine_fixture_t f;
+        fixture_begin(&f);
+        nmo_object_id_t a = fixture_block(&f, GUID_NOP, "Edit");
+        nmo_object_id_t b = fixture_block(&f, GUID_NOP, "Loop");
+        fixture_link(&f, f.script_in, BLOCK_IN(&f, a, 0), 0);
+        fixture_link(&f, BLOCK_OUT(&f, a, 0), BLOCK_IN(&f, b, 0), 0);
+        fixture_link(&f, BLOCK_OUT(&f, b, 0), BLOCK_IN(&f, b, 0), 0);
+        nmo_engine_options_t o = nmo_engine_options_default();
+        o.max_iterations = 3;
+        o.fail_on = NMO_ENGINE_FAIL_INFINITE_LOOP;
+        if (i) o.exec_flags = NMO_ENGINE_EXEC_DISABLE_VM;
+        fixture_commit_bare(&f, &o);
+        vm_order_t log = {.edit = true};
+        vm_bind_recorder(&f, &log);
+        ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_engine_step(f.engine, 16));
+        ASSERT_EQ(i ? 0u : 1u, f.engine->vm_host->osr_exits);
+        ASSERT_EQ(4, log.count);
+        ASSERT_EQ(a, log.ids[0]);
+        ASSERT_EQ(b, log.ids[1]);
+        ASSERT_EQ(3u, runs(&f, b));
+        fixture_end(&f);
+    }
+}
+
+#ifdef NMO_HAS_CHECKPOINTS
+TEST(engine_vm, restore_invalidates_host_cache_and_replays_same_frame)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    f.region_capacity = 8u * 1024u * 1024u;
+    nmo_object_id_t a = fixture_block(&f, GUID_NOP, "Pulse");
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, a, 0), 0);
+    vm_start(&f, 0);
+    nmo_engine_checkpoint_t *cp = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(f.engine, 0, &cp));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    nmo_engine_vm_frame_t first, second;
+    ASSERT_TRUE(nmo_engine_vm_frame(f.engine, &first));
+    ASSERT_TRUE(first.size && first.graphs);
+    uint8_t *snapshot = malloc(first.size);
+    ASSERT_NOT_NULL(snapshot);
+    memcpy(snapshot, first.bytes, first.size);
+    uint64_t before = f.engine->vm_host->vm_epoch;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, cp));
+    ASSERT_TRUE(before < f.engine->vm_host->vm_epoch);
+    ASSERT_TRUE(nmo_engine_vm_frame(f.engine, &second));
+    ASSERT_EQ(0u, second.size);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_TRUE(nmo_engine_vm_frame(f.engine, &second));
+    ASSERT_TRUE(second.compiled > first.compiled);
+    ASSERT_EQ(first.size, second.size);
+    ASSERT_EQ(0, memcmp(snapshot, second.bytes, second.size));
+    free(snapshot);
+    nmo_engine_checkpoint_destroy(cp);
+    fixture_end(&f);
+}
+#endif
+
+TEST(engine_vm, statistics_forces_counters_and_strict_failure_stops_dispatch)
+{
+    for (int mode = 0; mode < 3; ++mode) {
+        engine_fixture_t f;
+        fixture_begin(&f);
+        nmo_object_id_t block = fixture_block(&f, GUID_NOP, "Run");
+        nmo_object_id_t sink = fixture_block(&f, GUID_NOP, "Sink");
+        fixture_link(&f, f.script_in, BLOCK_IN(&f, block, 0), 0);
+        fixture_link(&f, BLOCK_OUT(&f, block, 0), BLOCK_IN(&f, sink, 0), 0);
+        if (mode == 1) ASSERT_TRUE(fixture_block(&f, GUID_STATS, "Statistics") != 0);
+        if (mode == 2) {
+            nmo_engine_options_t o = nmo_engine_options_default();
+            o.fail_on = NMO_ENGINE_FAIL_UNKNOWN_BLOCK;
+            fixture_commit_bare(&f, &o);
+            ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+            ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_engine_step(f.engine, 16));
+            ASSERT_EQ(1u, runs(&f, block));
+            ASSERT_EQ(0u, runs(&f, sink));
+        } else {
+            vm_start(&f, NMO_ENGINE_EXEC_SKIP_COUNTERS);
+            ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+            ASSERT_EQ((uint64_t)mode, nmo_engine_behavior_execution_count(f.engine, block));
+            ASSERT_EQ((uint64_t)mode, runs(&f, sink));
+        }
+        ASSERT_TRUE(f.engine->vm_host->graphs > 0);
+        fixture_end(&f);
+    }
+}
+
+TEST(engine_vm, replacing_named_sources_resumes_with_updated_input)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t a = fixture_block(&f, GUID_NOP, "Replace");
+    nmo_object_id_t b = fixture_block(&f, GUID_COUNTER, "Consumer");
+    nmo_object_id_t old = 0, replacement = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                    CKPGUID_INT, "Old", &old));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                    CKPGUID_INT, "New", &replacement));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, old, BLOCK_PIN(&f, b, 0)));
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, a, 0), 0);
+    fixture_link(&f, BLOCK_OUT(&f, a, 0), BLOCK_IN(&f, b, 0), 0);
+    fixture_commit_bare(&f, NULL);
+    vm_order_t log = {.rewire = f.script_id};
+    vm_bind_recorder(&f, &log);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_TRUE(log.rewired);
+    ASSERT_EQ(1u, f.engine->vm_host->osr_exits);
+    ASSERT_EQ(1u, runs(&f, b));
+    nmo_engine_block_t block = {.engine = f.engine, .node = eng_map_get(&f.engine->node_map, b)};
+    ASSERT_EQ(replacement, nmo_engine_block_input_source(&block, 0));
+    fixture_end(&f);
+}
+
+TEST(engine_vm, copied_graph_keeps_a_ready_child_without_a_new_edge)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t graph = 0, copy = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_graph(f.tx, f.script_id, "Ready", &graph));
+    nmo_object_id_t child = fixture_block_in(&f, graph, GUID_NOP, "Ready child");
+    vm_start(&f, 0);
+    eng_set_node_active(f.engine, eng_map_get(&f.engine->node_map, child), true);
+    ASSERT_EQ(NMO_OK, nmo_engine_copy_objects(f.engine, &graph, 1, false, &copy));
+    eng_node_t *node = vm_node(&f, copy);
+    ASSERT_EQ(1u, node->child_count);
+    uint32_t index = *eng_index(f.engine, node->first_child);
+    ASSERT_TRUE(eng_node_active(f.engine, index));
+    nmo_object_id_t copied = NMO_ARRAY_DATA(eng_node_t, &f.engine->nodes)[index].id;
+    nmo_engine_call_behavior(f.engine, copy, false);
+    ASSERT_EQ(1u, runs(&f, copied));
+    ASSERT_EQ(0u, runs(&f, child));
+    ASSERT_TRUE(f.engine->vm_host->inline_calls > 0);
+    fixture_end(&f);
+}
+
+TEST(engine_vm, key_event_preserves_priority_and_transitions)
+{
+    engine_fixture_t pair[2];
+    nmo_object_id_t key = 0;
+    for (int i = 0; i < 2; ++i) {
+        engine_fixture_t *f = &pair[i];
+        fixture_begin(f);
+        key = fixture_block(f, NMO_GUID(0x1af2274b, 0x6b8c1524), "Key");
+        fixture_link(f, f->script_in, BLOCK_IN(f, key, 0), 0);
+        fixture_input_int(f, BLOCK_PIN(f, key, 0), 0x2d);
+        vm_start(f, i ? NMO_ENGINE_EXEC_DISABLE_VM : 0);
+    }
+    for (int step = 0; step < 5; ++step) {
+        for (int i = 0; i < 2; ++i) {
+            engine_fixture_t *f = &pair[i];
+            nmo_engine_set_key(f->engine, 0x2d, step == 1 || step == 2);
+            if (step == 4) {
+                ASSERT_EQ(NMO_OK, nmo_engine_set_io_active(f->engine, BLOCK_IN(f, key, 0), true));
+                ASSERT_EQ(NMO_OK, nmo_engine_set_io_active(f->engine, BLOCK_IN(f, key, 1), true));
+            }
+        }
+        vm_pair_step(pair);
+    }
+    ASSERT_TRUE(nmo_engine_io_is_active(pair->engine, BLOCK_IN(pair, key, 0)));
+    fixture_end(pair);
+    fixture_end(pair + 1);
+}
+
+TEST(engine_vm, numeric_test_rounds_integers_and_handles_disabled_operator)
+{
+    engine_fixture_t pair[2];
+    nmo_object_id_t yes = 0, no = 0;
+    for (int i = 0; i < 2; ++i) {
+        engine_fixture_t *f = &pair[i];
+        fixture_begin(f);
+        yes = fixture_block(f, GUID_NOP, "Match");
+        no = fixture_block(f, GUID_NOP, "Miss");
+        for (int op = 0; op <= 1; ++op) {
+            nmo_object_id_t test = fixture_block(f, NMO_GUID(0x17d66d26, 0x726b7dec), "Test");
+            for (int j = 1; j <= 2; ++j) {
+                nmo_parameterin_state_t *pin = fixture_state(f, BLOCK_PIN(f, test, j));
+                pin->type_guid = CKPGUID_INT;
+                fixture_input_int(f, BLOCK_PIN(f, test, j), 16777215 + j);
+            }
+            fixture_input_int(f, BLOCK_PIN(f, test, 0), op);
+            fixture_link(f, f->script_in, BLOCK_IN(f, test, 0), 0);
+            fixture_link(f, BLOCK_OUT(f, test, 0), BLOCK_IN(f, op ? yes : no, 0), 0);
+            fixture_link(f, BLOCK_OUT(f, test, 1), BLOCK_IN(f, no, 0), 0);
+        }
+        vm_start(f, i ? NMO_ENGINE_EXEC_DISABLE_VM : 0);
+    }
+    vm_pair_step(pair);
+    ASSERT_EQ(1u, runs(pair, yes));
+    ASSERT_EQ(0u, runs(pair, no));
+    ASSERT_EQ(3u, pair->engine->vm_host->inline_calls);
+    fixture_end(pair);
+    fixture_end(pair + 1);
+}
+
+TEST(engine_vm, wide_fanout_rearms_above_bit_63_and_delayed_sibling_survives)
+{
+    engine_fixture_t pair[2];
+    nmo_object_id_t ids[72];
+    for (int i = 0; i < 2; ++i) {
+        engine_fixture_t *f = &pair[i];
+        fixture_begin(f);
+        for (unsigned j = 0; j < 72; ++j) {
+            ids[j] = fixture_block(f, GUID_NOP, "Sibling");
+            fixture_link(f, f->script_in, BLOCK_IN(f, ids[j], 0), j == 71 ? 2 : 0);
+        }
+        vm_start(f, i ? NMO_ENGINE_EXEC_DISABLE_VM : 0);
+    }
+    vm_pair_step(pair);
+    ASSERT_EQ(71u, pair->engine->vm_host->inline_calls);
+    ASSERT_EQ(0u, runs(pair, ids[71]));
+    vm_pair_step(pair);
+    ASSERT_TRUE(nmo_engine_behavior_is_active(pair->engine, pair->script_id));
+    vm_pair_step(pair);
+    ASSERT_EQ(1u, runs(pair, ids[71]));
+    for (int i = 0; i < 2; ++i)
+        ASSERT_EQ(NMO_OK, nmo_engine_activate_script(pair[i].engine, pair[i].script_id, true, true));
+    vm_pair_step(pair);
+    ASSERT_EQ(2u, runs(pair, ids[70]));
+    vm_pair_step(pair);
+    vm_pair_step(pair);
+    ASSERT_EQ(2u, runs(pair, ids[71]));
+    ASSERT_FALSE(nmo_engine_behavior_is_active(pair->engine, pair->script_id));
+    fixture_end(pair);
+    fixture_end(pair + 1);
+}
+
+TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_vm, wide_fanout_rearms_above_bit_63_and_delayed_sibling_survives);
+    REGISTER_TEST(engine_vm, numeric_test_rounds_integers_and_handles_disabled_operator);
+    REGISTER_TEST(engine_vm, key_event_preserves_priority_and_transitions);
+    REGISTER_TEST(engine_vm, copied_graph_keeps_a_ready_child_without_a_new_edge);
+    REGISTER_TEST(engine_vm, replacing_named_sources_resumes_with_updated_input);
+    REGISTER_TEST(engine_vm, equal_priority_fanout_is_lifo);
+    REGISTER_TEST(engine_vm, entry_self_loop_clears_before_it_fires);
+    REGISTER_TEST(engine_vm, external_pulse_and_preactivated_child);
+    REGISTER_TEST(engine_vm, message_wait_keeps_script_until_stop);
+    REGISTER_TEST(engine_vm, tail_jump_requires_single_output_and_inline_target);
+    REGISTER_TEST(engine_vm, copy_retains_versioned_functions_and_switch_off_wins);
+    REGISTER_TEST(engine_vm, delayer_and_timer_reset_publish_before_read);
+    REGISTER_TEST(engine_vm, publish_diamond_repeats_join_and_hooks_disable_lowering);
+    REGISTER_TEST(engine_vm, editing_callback_resumes_after_fanout_with_exact_budget);
+#ifdef NMO_HAS_CHECKPOINTS
+    REGISTER_TEST(engine_vm, restore_invalidates_host_cache_and_replays_same_frame);
+#endif
+    REGISTER_TEST(engine_vm, statistics_forces_counters_and_strict_failure_stops_dispatch);
+TEST_MAIN_END()
