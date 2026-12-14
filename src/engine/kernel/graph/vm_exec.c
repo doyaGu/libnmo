@@ -216,6 +216,20 @@ static void fan_out(vm_frame_t *f, uint32_t child)
     }
 }
 
+/* The compiler checks the arity of fixed ports. Missing links still use
+   the SDK's negative index sentinel. Keep all writes on the watched path. */
+static inline bool input_pulse(nmo_engine_t *e, uint32_t child, uint32_t pos)
+{
+    int32_t io = *eng_index(e, node_at(e, child)->first_input + pos);
+    return io >= 0 && eng_io_active(e, (uint32_t)io);
+}
+
+static inline void set_pulse(nmo_engine_t *e, uint32_t first, uint32_t pos, bool on)
+{
+    int32_t io = *eng_index(e, first + pos);
+    if (io >= 0) eng_set_io_active(e, (uint32_t)io, on);
+}
+
 static int32_t input(nmo_engine_block_t *b, int index, int32_t fallback)
 {
     nmo_engine_block_get_input_value(b, index, &fallback, sizeof(fallback));
@@ -315,12 +329,15 @@ static void counter(nmo_engine_block_t *b, unsigned kind)
 
 static int switch_message(nmo_engine_block_t *b, vm_frame_t *f, bool *flushed)
 {
-    if (nmo_engine_block_is_input_active(b, 1)) {
-        nmo_engine_block_activate_input(b, 1, false);
+    nmo_engine_t *e = b->engine;
+    const eng_node_t *n = node_at(e, (uint32_t)b->node);
+    if (input_pulse(e, b->node, 1)) {
+        set_pulse(e, n->first_input, 1, false);
         return NMO_ENGINE_BR_OK;
     }
-    if (nmo_engine_block_is_input_active(b, 0)) nmo_engine_block_activate_input(b, 0, false);
-    nmo_object_id_t owner = nmo_engine_block_owner(b);
+    if (input_pulse(e, b->node, 0)) set_pulse(e, n->first_input, 0, false);
+    if (!e->messages.received.count) return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
+    nmo_object_id_t owner = n->owner;
     int count = nmo_engine_block_last_frame_message_count(b, owner);
     if (!count) return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
     flush(f);
@@ -607,7 +624,7 @@ begin_child:
     CASE(BB_COUNTDOWN) {
         /* The child prelude has already counted this execution. On expiry or
            either input pulse invoke the live function with the canonical queue. */
-        if (!nmo_engine_block_is_input_active(&block, 1) && !nmo_engine_block_is_input_active(&block, 0)) {
+        if (!input_pulse(e, child, 1) && !input_pulse(e, child, 0)) {
             uint32_t delay = eng_param_load_u32_fast(e, PARAM);
             if (delay > 1 && delay <= INT32_MAX) {
                 eng_param_store_u32_fast(e, PARAM, delay - 1);
@@ -621,15 +638,15 @@ begin_child:
         NEXT();
     }
     CASE(BB_KEY_EVENT) {
-        if (nmo_engine_block_is_input_active(&block, 1)) {
-            nmo_engine_block_activate_input(&block, 1, false);
+        if (input_pulse(e, child, 1)) {
+            set_pulse(e, node_at(e, child)->first_input, 1, false);
             NEXT();
         }
-        bool reset_key = nmo_engine_block_is_input_active(&block, 0);
-        if (reset_key) nmo_engine_block_activate_input(&block, 0, false);
+        bool reset_key = input_pulse(e, child, 0);
+        if (reset_key) set_pulse(e, node_at(e, child)->first_input, 0, false);
         bool previous = !reset_key && eng_param_load_u32_fast(e, PARAM) != 0;
         bool down = host->key_down(e, eng_param_load_u32_fast(e, eng_vm_key_slot(ins)));
-        if (previous != down) nmo_engine_block_activate_output(&block, down ? 0 : 1, true);
+        if (previous != down) set_pulse(e, node_at(e, child)->first_output, down ? 0 : 1, true);
         eng_param_store_u32_fast(e, PARAM, down);
         result = NMO_ENGINE_BR_ACTIVATENEXTFRAME;
         NEXT();
@@ -641,7 +658,7 @@ begin_child:
             float b = D & 4u ? (float)(R[2].u32 != 0) : R[2].f32;
             bool match = op == 1 ? a == b : op == 2 ? a != b : op == 3 ? a < b :
                          op == 4 ? a <= b : op == 5 ? a > b : op == 6 && a >= b;
-            nmo_engine_block_activate_output(&block, match ? 0 : 1, true);
+            set_pulse(e, node_at(e, child)->first_output, match ? 0 : 1, true);
         }
         NEXT();
     }
@@ -658,12 +675,12 @@ begin_child:
         NEXT();
     }
     CASE(BB_SWITCH_WORD)
-        nmo_engine_block_activate_input(&block, 0, false);
-        nmo_engine_block_activate_output(&block, eng_param_load_u32_fast(e, PARAM) ? 0 : 1, true);
+        set_pulse(e, node_at(e, child)->first_input, 0, false);
+        set_pulse(e, node_at(e, child)->first_output, eng_param_load_u32_fast(e, PARAM) ? 0 : 1, true);
         NEXT();
     CASE(BB_BINARY_SWITCH)
-        if (D) nmo_engine_block_activate_output(&block, R[0].u32 ? 0 : 1, true);
-        else nmo_engine_block_activate_input(&block, 0, false);
+        if (D) set_pulse(e, node_at(e, child)->first_output, R[0].u32 ? 0 : 1, true);
+        else set_pulse(e, node_at(e, child)->first_input, 0, false);
         NEXT();
     CASE(BB_IDENTITY_SCALAR)
     CASE(BB_GET_DELTA_TIME)
@@ -671,8 +688,8 @@ begin_child:
             if (D) R[0].i32 = (int32_t)e->delta;
             else R[0].f32 = e->delta;
         } else if (D) eng_emit(e, NMO_ENGINE_EVENT_OPERATION, child, 0, NMO_OK);
-        nmo_engine_block_activate_input(&block, 0, false);
-        nmo_engine_block_activate_output(&block, 0, true);
+        set_pulse(e, node_at(e, child)->first_input, 0, false);
+        set_pulse(e, node_at(e, child)->first_output, 0, true);
         NEXT();
     CASE(BB_DELAYER_STEP)
     CASE(BB_TIMER_STEP)

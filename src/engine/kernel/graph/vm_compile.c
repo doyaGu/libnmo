@@ -241,6 +241,7 @@ static bool inline_child(eng_vm_ir_t *ir, const eng_node_t *n, uint16_t slot)
         emit_call(ir, VM_BB_NOP, slot, 0);
         return true;
     case NMO_ENGINE_INTRINSIC_BINARY_SWITCH: {
+        if (n->output_count < 2) return false;
         if (hot(src) && src->value.size == 4 && src->operation < 0) {
             emit(ir, (eng_ir_inst_t){.op = VM_BB_SWITCH_WORD, .imm = handle(src).idx});
             return true;
@@ -295,6 +296,7 @@ static bool inline_child(eng_vm_ir_t *ir, const eng_node_t *n, uint16_t slot)
         emit_call(ir, VM_BB_COUNTER_STEP, slot, (uint8_t)n->intrinsic);
         return true;
     case NMO_ENGINE_INTRINSIC_SWITCH_ON_MESSAGE:
+        if (n->input_count < 2) return false;
         emit_call(ir, VM_BB_SWITCH_ON_MSG, slot, 0);
         return true;
     default:
