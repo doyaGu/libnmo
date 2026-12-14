@@ -444,7 +444,7 @@ static nmo_status_t eng_launch_pending_scene(nmo_engine_t *engine)
                 reset = false;
                 now_active = nmo_engine_behavior_is_active(engine, id);
             }
-            NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[node].flags &= ~(uint32_t)ENG_NEXT_FRAME_FLAGS;
+            eng_clear_script_request(engine, &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[node]);
             eng_behavior_activate(engine, node, now_active, reset);
             NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[node].scene_active = now_active;
         } else {
@@ -485,6 +485,7 @@ nmo_status_t nmo_engine_activate_script(nmo_engine_t *engine, nmo_object_id_t sc
      * CKScene::ActivateScript in the current scene: its owner joins if active
      * there; the script's blocks hear of it when its activity in the scene changes.
      */
+    if (!(node->flags & ENG_NEXT_FRAME_FLAGS)) ++engine->pending_scripts;
     if (active) {
         if (object != NULL && (object->active ||
                                eng_object_class(engine, node->owner) == NMO_CID_LEVEL) &&

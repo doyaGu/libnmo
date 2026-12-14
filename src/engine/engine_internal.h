@@ -67,6 +67,7 @@ struct nmo_engine {
     uint32_t unsafe_block_count;      /* blocks lacking CHECKPOINT_SAFE or with callback_arg */
     nmo_array_t /* nmo_object_id_t */ pending_objects;
     uint32_t beobject_generation;
+    uint32_t pending_scripts; /* world-owned count of script requests, including unlisted owners */
     nmo_array_t /* eng_listed_t */ listed; /* objects in the behavior manager's list, by priority */
     eng_graph_hot_state_t hot;
     eng_paged_table_t param_slots, param_tags;
@@ -295,6 +296,14 @@ static inline uint32_t eng_node_flags(const nmo_engine_t *engine, const eng_node
     return node->flags | (eng_node_active(engine, i) ? CKBEHAVIOR_ACTIVE : 0u) |
            (eng_node_wait_msg(engine, i) ? CKBEHAVIOR_WAITSFORMESSAGE : 0u) |
            (eng_node_exec_last(engine, i) ? CKBEHAVIOR_EXECUTEDLASTFRAME : 0u);
+}
+
+static inline void eng_clear_script_request(nmo_engine_t *engine, eng_node_t *node)
+{
+    if (node->flags & ENG_NEXT_FRAME_FLAGS) {
+        node->flags &= ~(uint32_t)ENG_NEXT_FRAME_FLAGS;
+        --engine->pending_scripts;
+    }
 }
 
 static inline bool eng_count_executions(const nmo_engine_t *engine)

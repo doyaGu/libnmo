@@ -554,7 +554,9 @@ static void copy_behavior_state(nmo_engine_t *engine, const copy_set_t *set,
         eng_set_node_wait_msg(engine, to, eng_node_wait_msg(engine, from));
         eng_set_node_in_stack(engine, to, false);
         eng_set_node_exec_last(engine, to, false);
+        eng_clear_script_request(engine, dest);
         dest->flags = source->flags & ~(uint32_t)(CKBEHAVIOR_RESERVED0 | CKBEHAVIOR_EXECUTEDLASTFRAME);
+        if (dest->flags & ENG_NEXT_FRAME_FLAGS) ++engine->pending_scripts;
         nmo_object_id_t owner = copy_of(set, copies, source->owner);
         dest->owner = owner != 0 ? owner : source->owner;
         if (source->block != NULL) {

@@ -62,7 +62,7 @@ void eng_behavior_reset(nmo_engine_t *engine, int32_t index)
     }
     node->flags |= CKBEHAVIOR_LAUNCHEDONCE;
     eng_set_node_wait_msg(engine, index, false);
-    node->flags &= ~(uint32_t)ENG_NEXT_FRAME_FLAGS;
+    eng_clear_script_request(engine, node);
     if ((node->flags & CKBEHAVIOR_SCRIPT) != 0 && node->input_count > 0) {
         eng_io_set(engine, *eng_index(engine, node->first_input), true);
     }
@@ -579,7 +579,7 @@ nmo_status_t eng_manager_execute(nmo_engine_t *engine)
     }
 
     /* Scripts asked to (de)activate take the change before anything executes */
-    for (size_t k = 0; k < engine->listed.count; k++) {
+    for (size_t k = 0; engine->pending_scripts && k < engine->listed.count; k++) {
         nmo_object_id_t owner_id = NMO_ARRAY_DATA(eng_listed_t, &engine->listed)[k].id;
         const eng_object_t *object = eng_listed_object(engine, k, owner_id);
         for (uint32_t s = 0; object != NULL && s < object->script_count; s++) {
@@ -592,7 +592,7 @@ nmo_status_t eng_manager_execute(nmo_engine_t *engine)
             bool active = (node->flags & CKBEHAVIOR_ACTIVATENEXTFRAME) != 0;
             bool reset = (node->flags & CKBEHAVIOR_RESETNEXTFRAME) != 0;
             eng_behavior_activate(engine, script, active, reset);
-            eng_node(engine, script)->flags &= ~(uint32_t)ENG_NEXT_FRAME_FLAGS;
+            eng_clear_script_request(engine, eng_node(engine, script));
             eng_emit(engine, NMO_ENGINE_EVENT_ACTIVATE, script, 0, active ? 1 : 0);
             object = eng_listed_object(engine, k, owner_id);
         }
@@ -610,9 +610,8 @@ nmo_status_t eng_manager_execute(nmo_engine_t *engine)
             status = eng_object_kinds_process(engine, owner, engine->delta);
             if (status != NMO_OK) return status;
             executed = true;
+            cur = eng_listed_object(engine, k, owner);
         }
-        /* Not a pointer to the object: a script that loads a file moves the objects */
-        cur = eng_listed_object(engine, k, owner);
         for (uint32_t s = 0; cur != NULL && s < cur->script_count; s++) {
             int32_t script = *eng_index(engine, cur->first_script + s);
             if (eng_node_active(engine, script)) {

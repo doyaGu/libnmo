@@ -68,7 +68,8 @@ void eng_retire_behavior(nmo_engine_t *engine, int32_t index)
     node->input_count = node->output_count = node->pin_count = node->pout_count = 0u;
     node->local_count = node->child_count = node->stack_count = node->delayed_count = 0u;
     node->delayed_capacity = 0u;
-    node->flags &= ~(uint32_t)(CKBEHAVIOR_ACTIVE | CKBEHAVIOR_WAITSFORMESSAGE | ENG_NEXT_FRAME_FLAGS);
+    eng_clear_script_request(engine, node);
+    node->flags &= ~(uint32_t)(CKBEHAVIOR_ACTIVE | CKBEHAVIOR_WAITSFORMESSAGE);
     eng_set_node_active(engine, index, false);
     eng_set_node_wait_msg(engine, index, false);
     eng_set_node_in_stack(engine, index, false);

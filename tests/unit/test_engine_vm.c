@@ -345,6 +345,33 @@ TEST(engine_vm, editing_callback_resumes_after_fanout_with_exact_budget)
 }
 
 #ifdef NMO_HAS_CHECKPOINTS
+TEST(engine_vm, restore_pending_script_request)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    f.region_capacity = 8u * 1024u * 1024u;
+    nmo_object_id_t a = fixture_block(&f, GUID_NOP, "Pulse");
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, a, 0), 0);
+    vm_start(&f, 0);
+    for (int i = 0; i < 2; ++i)
+        ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, f.script_id, false, false));
+    ASSERT_EQ(1u, f.engine->pending_scripts);
+    nmo_engine_checkpoint_t *cp = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(f.engine, 0, &cp));
+    ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, f.script_id, true, true));
+    ASSERT_EQ(1u, f.engine->pending_scripts);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(0u, f.engine->pending_scripts);
+    ASSERT_EQ(1u, runs(&f, a));
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, cp));
+    ASSERT_EQ(1u, f.engine->pending_scripts);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(0u, f.engine->pending_scripts);
+    ASSERT_EQ(0u, runs(&f, a));
+    nmo_engine_checkpoint_destroy(cp);
+    fixture_end(&f);
+}
+
 TEST(engine_vm, restore_invalidates_host_cache_and_replays_same_frame)
 {
     engine_fixture_t f;
@@ -563,6 +590,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_vm, editing_callback_resumes_after_fanout_with_exact_budget);
 #ifdef NMO_HAS_CHECKPOINTS
     REGISTER_TEST(engine_vm, restore_invalidates_host_cache_and_replays_same_frame);
+    REGISTER_TEST(engine_vm, restore_pending_script_request);
 #endif
     REGISTER_TEST(engine_vm, statistics_forces_counters_and_strict_failure_stops_dispatch);
 TEST_MAIN_END()
