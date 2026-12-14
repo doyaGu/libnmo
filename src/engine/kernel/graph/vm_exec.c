@@ -438,7 +438,7 @@ static int run(vm_frame_t *f, uint32_t base)
     const nmo_object_id_t parent_id = node_at(e, graph)->id;
     const uint64_t reset = node_at(e, graph)->reset_generation, reentries = host->reentries;
     int32_t iterations = 0;
-    uint32_t pc = 0, slot = 0, child = 0;
+    uint32_t pc, slot = 0, child = 0;
     int result = NMO_ENGINE_BR_OK;
     bool flushed = false;
     nmo_engine_block_t block = {.engine = e};
@@ -460,6 +460,19 @@ static int run(vm_frame_t *f, uint32_t base)
 #else
 #define CASE(name) case VM_##name:
 #endif
+    /* The first two operations of every program are ENTER and DISPATCH.
+       No callback can observe a sole child's transient push before its pop. */
+    eng_vm_plan_t *plan = f->plan;
+    if (!(plan->pulses | plan->pulse_count) && !plan->scan_links && !plan->active_count &&
+        !(plan->active & (plan->active - 1)) && !e->shutdown_requested && !e->failed &&
+        e->options.max_iterations >= 0) {
+        if (eng_count_executions(e)) e->profile.frame.links_parsed += (int32_t)p->link_count;
+        node_at(e, graph)->stack_count = 0;
+        if (!plan->active) goto leave;
+        slot = low_bit(plan->active);
+        goto pop_child;
+    }
+    goto enter_graph;
 fetch:
     ins = p->code[pc++];
 #if ENG_VM_THREADED
@@ -468,15 +481,13 @@ fetch:
     switch (OP) {
 #endif
     CASE(ENTER_GRAPH)
+enter_graph:
         enter(f);
-        NEXT();
+        goto dispatch_next;
     CASE(DISPATCH_NEXT)
 dispatch_next:
         if (ENG_UNLIKELY(e->failed || e->shutdown_requested)) goto failed;
-        if (!f->mask && !f->count) {
-            pc = p->exit_pc;
-            NEXT();
-        }
+        if (!f->mask && !f->count) goto leave;
         if (ENG_UNLIKELY(iterations > e->options.max_iterations)) {
             flush(f);
             eng_emit(e, NMO_ENGINE_EVENT_INFINITE_LOOP, graph, 0, iterations);
@@ -487,6 +498,7 @@ dispatch_next:
             slot = low_bit(f->mask);
             f->mask &= f->mask - 1;
         } else slot = f->plan->stack[--f->count];
+pop_child:
         eng_set_node_in_stack(e, p->children[slot].node.idx, false);
 begin_child:
         ++iterations;
