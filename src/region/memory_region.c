@@ -18,6 +18,7 @@ typedef struct region_block {
 struct nmo_memory_region {
     unsigned char *base;
     size_t capacity, reserved, committed, page, refs;
+    uint64_t restore_generation;
     nmo_allocator_t allocator;
     nmo_page_overlay_t *overlay;
     const nmo_region_image_t *prepared;
@@ -319,6 +320,10 @@ bool nmo_region_image_matches(nmo_memory_region_t *r, const nmo_region_image_t *
     return equal;
 }
 
+uint64_t nmo_memory_region_restore_generation(const nmo_memory_region_t *r) {
+    return r ? r->restore_generation : 0;
+}
+
 void nmo_memory_region_commit(nmo_memory_region_t *r, const nmo_region_image_t *image,
                               const nmo_region_image_t *source) {
     const nmo_region_image_t *base = image->root ? image->root : image;
@@ -331,6 +336,7 @@ void nmo_memory_region_commit(nmo_memory_region_t *r, const nmo_region_image_t *
     }
     /* prepare verified that the patch covers every byte above the root. */
     nmo_region_patch_apply(&image->patch, &r->engine_buffer, r->base, image->size);
+    ++r->restore_generation;
 }
 
 nmo_status_t nmo_memory_region_restore(nmo_memory_region_t *r, const nmo_region_image_t *image) {

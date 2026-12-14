@@ -20,6 +20,8 @@ NMO_API bool nmo_region_image_belongs(const nmo_region_image_t *image, const nmo
 NMO_API size_t nmo_region_image_bytes(const nmo_region_image_t *image);
 NMO_API size_t nmo_region_image_size(const nmo_region_image_t *image);
 NMO_API bool nmo_region_image_matches(nmo_memory_region_t *region, const nmo_region_image_t *image);
+/** Host generation advanced only by successful image commits. */
+NMO_API uint64_t nmo_memory_region_restore_generation(const nmo_memory_region_t *region);
 NMO_API void nmo_memory_region_commit(nmo_memory_region_t *region, const nmo_region_image_t *image,
                                       const nmo_region_image_t *source);
 NMO_API size_t nmo_memory_region_buffer_bytes(const nmo_memory_region_t *region);
