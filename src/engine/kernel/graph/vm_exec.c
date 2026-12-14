@@ -715,8 +715,11 @@ route_child: {
             eng_find_next(e, graph, child);
             return eng_execute_graph_resume(e, graph, iterations, true);
         }
-        if (OP == VM_FIRE_OUT_MULTI) fan_out(f, child);
-        else if (eng_io_active(e, c->output.idx)) {
+        if (OP == VM_FIRE_OUT_MULTI) {
+            uint16_t mask = (uint16_t)(ins >> 16);
+            if (!mask || ((eng_bitmap_word(&e->hot.io_active_bits, IMM) >> (IMM & 63)) & mask))
+                fan_out(f, child);
+        } else if (eng_io_active(e, c->output.idx)) {
             eng_set_io_active(e, c->output.idx, false);
             if (OP == VM_TAIL_JMP_CHILD) {
                 uint32_t target = (uint16_t)(ins >> 16);

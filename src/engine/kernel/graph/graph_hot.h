@@ -17,15 +17,20 @@ typedef struct eng_graph_hot_state {
 enum { ENG_BITMAP_PAGE_SHIFT = 6 };
 
 /* Each bitmap page holds 4096 flags in 64 words. */
+static inline uint64_t eng_bitmap_word(const eng_paged_table_t *bits, uint32_t i)
+{
+    return *(const uint64_t *)eng_paged_at_ro(bits, i >> 6, ENG_BITMAP_PAGE_SHIFT, sizeof(uint64_t));
+}
+
 static inline bool eng_bit_get(const eng_paged_table_t *bits, uint32_t i)
 {
-    return (*(const uint64_t *)eng_paged_at_ro(bits, i >> 6, ENG_BITMAP_PAGE_SHIFT, sizeof(uint64_t)) >> (i & 63)) & 1u;
+    return (eng_bitmap_word(bits, i) >> (i & 63)) & 1u;
 }
 
 static inline bool eng_bit_set(nmo_engine_t *engine, eng_paged_table_t *bits, uint32_t i, bool on)
 {
     const uint64_t mask = UINT64_C(1) << (i & 63);
-    uint64_t word = *(const uint64_t *)eng_paged_at_ro(bits, i >> 6, ENG_BITMAP_PAGE_SHIFT, sizeof(uint64_t));
+    uint64_t word = eng_bitmap_word(bits, i);
     uint64_t next = on ? word | mask : word & ~mask;
     if (word == next) return false;
     uint64_t *dst = eng_paged_at_mut(engine, bits, i >> 6, ENG_BITMAP_PAGE_SHIFT, sizeof(uint64_t));

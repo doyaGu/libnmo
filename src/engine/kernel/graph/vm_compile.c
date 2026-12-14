@@ -290,6 +290,24 @@ static uint16_t ordinal(const nmo_vm_proto_t *p, int32_t node)
     return UINT16_MAX;
 }
 
+/* FIRE_OUT_MULTI carries a cheap negative test for outputs that fit
+   within one bitmap word. The normal path still processes every live pulse
+   in port order, including unconnected outputs and repeated links. */
+static uint16_t output_mask(nmo_engine_t *e, const eng_node_t *n, uint32_t *first)
+{
+    if (!n->output_count || n->output_count > 16) return 0;
+    uint32_t start = (uint32_t)*eng_index(e, n->first_output);
+    if (start >= e->ios.count) return 0;
+    *first = start;
+    uint16_t bits = 1;
+    for (uint32_t i = 1; i < n->output_count; ++i) {
+        uint32_t io = (uint32_t)*eng_index(e, n->first_output + i);
+        if (io >= e->ios.count || io - start >= 16 || (io >> 6) != (start >> 6)) return 0;
+        bits |= (uint16_t)(1u << (io - start));
+    }
+    return bits;
+}
+
 static bool vm_ir_build(eng_vm_ir_t *ir, uint32_t graph)
 {
     nmo_engine_t *e = ir->engine;
@@ -354,8 +372,10 @@ static bool vm_ir_build(eng_vm_ir_t *ir, uint32_t graph)
                 *eng_index(e, nodes[io->node].first_input) == link->target)
                 op = VM_TAIL_JMP_CHILD;
         }
+        uint32_t index = c->single.idx;
+        if (op == VM_FIRE_OUT_MULTI) target = output_mask(e, n, &index);
         emit(ir, (eng_ir_inst_t){.op = op, .a = (uint8_t)target, .b = (uint8_t)(target >> 8),
-                                 .imm = c->single.idx});
+                                 .imm = index});
     }
     p->exit_pc = emit(ir, (eng_ir_inst_t){.op = VM_EXIT_GRAPH});
     return !ir->failed;

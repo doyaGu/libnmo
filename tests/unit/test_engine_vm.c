@@ -536,6 +536,32 @@ TEST(engine_vm, copied_graph_keeps_a_ready_child_without_a_new_edge)
     fixture_end(&f);
 }
 
+TEST(engine_vm, fanout_consumes_unconnected_outputs_across_mask_limit)
+{
+    for (unsigned width = 16; width <= 17; ++width) {
+        engine_fixture_t pair[2];
+        nmo_object_id_t source = 0, sink = 0;
+        for (int i = 0; i < 2; ++i) {
+            engine_fixture_t *f = &pair[i];
+            fixture_begin(f);
+            source = fixture_block(f, GUID_NOP, "Fanout");
+            nmo_object_id_t last = 0;
+            for (unsigned j = 1; j < width; ++j)
+                ASSERT_EQ(NMO_OK, nmo_script_edit_add_io(f->tx, source, NMO_SCRIPT_EDIT_IO_OUTPUT, "Pulse", &last));
+            sink = fixture_block(f, GUID_NOP, "Last");
+            fixture_link(f, f->script_in, BLOCK_IN(f, source, 0), 0);
+            fixture_link(f, last, BLOCK_IN(f, sink, 0), 0);
+            vm_start(f, i ? NMO_ENGINE_EXEC_DISABLE_VM : 0);
+        }
+        vm_pair_step(pair);
+        ASSERT_EQ(1u, runs(pair, sink));
+        for (unsigned j = 0; j < width; ++j)
+            ASSERT_FALSE(nmo_engine_io_is_active(pair->engine, BLOCK_OUT(pair, source, j)));
+        fixture_end(pair);
+        fixture_end(pair + 1);
+    }
+}
+
 TEST(engine_vm, countdown_defers_only_without_input_pulses)
 {
     engine_fixture_t pair[2];
@@ -664,6 +690,7 @@ TEST(engine_vm, wide_fanout_rearms_above_bit_63_and_delayed_sibling_survives)
 }
 
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_vm, fanout_consumes_unconnected_outputs_across_mask_limit);
     REGISTER_TEST(engine_vm, countdown_defers_only_without_input_pulses);
     REGISTER_TEST(engine_vm, wide_fanout_rearms_above_bit_63_and_delayed_sibling_survives);
     REGISTER_TEST(engine_vm, numeric_test_rounds_integers_and_handles_disabled_operator);
