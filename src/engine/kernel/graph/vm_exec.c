@@ -313,7 +313,7 @@ static void counter(nmo_engine_block_t *b, unsigned kind)
     if (v1 && !done) nmo_engine_block_set_output_value(b, 0, &current, 4);
 }
 
-static int switch_message(nmo_engine_block_t *b)
+static int switch_message(nmo_engine_block_t *b, vm_frame_t *f, bool *flushed)
 {
     if (nmo_engine_block_is_input_active(b, 1)) {
         nmo_engine_block_activate_input(b, 1, false);
@@ -322,7 +322,10 @@ static int switch_message(nmo_engine_block_t *b)
     if (nmo_engine_block_is_input_active(b, 0)) nmo_engine_block_activate_input(b, 0, false);
     nmo_object_id_t owner = nmo_engine_block_owner(b);
     int count = nmo_engine_block_last_frame_message_count(b, owner);
-    for (int i = 0; count && i < nmo_engine_block_input_parameter_count(b); ++i) {
+    if (!count) return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
+    flush(f);
+    *flushed = true;
+    for (int i = 0; i < nmo_engine_block_input_parameter_count(b); ++i) {
         int32_t type = input(b, i, -1);
         for (int j = 0; j < count; ++j)
             if (nmo_engine_block_last_frame_message_type(b, owner, j) == type)
@@ -493,12 +496,7 @@ begin_child:
         flushed = false;
         result = NMO_ENGINE_BR_OK;
         if (p->children[slot].inlined) {
-            /* Dynamic operations and setters may reenter. Preserve the live ready
-               set before any such callback, including slow parameter paths. */
-            if (node_at(e, child)->intrinsic != NMO_ENGINE_INTRINSIC_NOP) {
-                flush(f);
-                flushed = true;
-            }
+            /* Keep the queue local until an instruction can invoke a callback. */
             ++host->inline_calls;
             eng_set_node_exec_last(e, child, true);
             if (eng_count_executions(e)) {
@@ -536,6 +534,8 @@ begin_child:
         NEXT();
     }
     CASE(ST_PARAM_SLOW) {
+        if (!flushed) flush(f);
+        flushed = true;
         eng_vm_reg_t value = R[D];
         eng_param_write(e, &NMO_ARRAY_DATA(eng_param_t, &e->params)[IMM], &value, A);
         NEXT();
@@ -627,13 +627,17 @@ begin_child:
         NEXT();
     CASE(BB_DELAYER_STEP)
     CASE(BB_TIMER_STEP)
+        flush(f);
+        flushed = true;
         result = timer(&block, D != 0, OP == VM_BB_DELAYER_STEP);
         NEXT();
     CASE(BB_COUNTER_STEP)
+        flush(f);
+        flushed = true;
         counter(&block, D);
         NEXT();
     CASE(BB_SWITCH_ON_MSG)
-        result = switch_message(&block);
+        result = switch_message(&block, f, &flushed);
         NEXT();
     CASE(CALL_SUBGRAPH)
     CASE(CALL_BB_HOST)
