@@ -1038,6 +1038,10 @@ eng_vm_plan_t *eng_vm_compile(nmo_engine_t *e, uint32_t graph)
     nmo_array_dispose(&ir.instructions);
     eng_vm_bind_feedback(e, p);
     eng_vm_bind_values(e, p);
+    if (p->child_count == 1 && (uint8_t)p->code[p->children[0].pc] == VM_CALL_BB_HOST) {
+        const eng_node_t *leaf = &NMO_ARRAY_DATA(eng_node_t, &e->nodes)[p->children[0].node.idx];
+        p->host_leaf = leaf->fn && !(leaf->block && leaf->block->search_flow);
+    }
 #ifdef NMO_VM_GRAPH_SSA
     eng_vm_analyze(p);
 #endif

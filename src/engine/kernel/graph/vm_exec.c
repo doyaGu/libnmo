@@ -1484,6 +1484,47 @@ static inline bool defer_graph(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *p
     return true;
 }
 
+/* Fuse graph entry, a single host invocation and a quiet return. The
+   caller owns the register frame exactly as for run(). Publish the empty
+   stack before calling out, then reacquire world state. Any emitted edge
+   or invalidation resumes after the call, never re-executing the block. */
+static int run_host_leaf(nmo_engine_t *e, uint32_t graph, const eng_vm_plan_t *plan)
+{
+    eng_vm_host_t *h = e->vm_host;
+    const nmo_vm_proto_t *p = &plan->proto;
+    uint32_t child = p->children[0].node.idx;
+    nmo_object_id_t parent = node_at(e, graph)->id;
+    uint64_t reset = node_at(e, graph)->reset_generation, reentries = h->reentries;
+    if (eng_count_executions(e)) e->profile.frame.links_parsed += (int32_t)p->link_count;
+    node_at(e, graph)->stack_count = 0;
+    eng_set_node_in_stack(e, child, false);
+    if (e->failed) return NMO_ENGINE_BR_BEHAVIORERROR;
+    count_node(e, child, true);
+    nmo_engine_block_t b = {.engine = e, .node = (int32_t)child};
+    int rc = node_at(e, child)->fn(&b);
+    if (!(rc & NMO_ENGINE_BR_ACTIVATENEXTFRAME)) eng_set_node_active(e, child, false);
+    if (ENG_UNLIKELY(e->trace || e->options.fail_on)) eng_emit(e, NMO_ENGINE_EVENT_EXECUTE, child, 0, rc);
+    if (ENG_UNLIKELY(e->failed || e->shutdown_requested)) return NMO_ENGINE_BR_BEHAVIORERROR;
+    if (ENG_UNLIKELY(!eng_vm_valid(e, p) || h->reentries != reentries ||
+                     node_at(e, graph)->reset_generation != reset || e->trace || e->profile.enabled)) {
+        ++h->osr_exits;
+        if (eng_destroyed(e, parent)) return NMO_ENGINE_BR_GENERICERROR;
+    } else {
+        uint64_t route = p->code[p->children[0].pc + 1];
+        uint32_t first = (uint32_t)(route >> 32);
+        uint16_t mask = (uint16_t)(route >> 16);
+        if (plan->active && !node_at(e, graph)->delayed_count &&
+            (!node_at(e, child)->output_count || ((uint8_t)route == VM_FIRE_OUT_MULTI && mask &&
+             !((eng_bitmap_word(&e->hot.io_active_bits, first) >> (first & 63)) & mask)))) {
+            eng_set_node_active(e, graph, true);
+            node_at(e, graph)->stack_count = 0;
+            return NMO_ENGINE_BR_OK;
+        }
+    }
+    eng_find_next(e, graph, child);
+    return eng_execute_graph_resume(e, graph, 1, true);
+}
+
 bool eng_vm_execute(nmo_engine_t *e, int32_t index, int *result)
 {
     if (!e->vm_host || e->trace || e->profile.enabled ||
@@ -1515,7 +1556,12 @@ bool eng_vm_execute(nmo_engine_t *e, int32_t index, int *result)
     h->vm_regs.sp += plan->proto.reg_count;
     plan->running = true;
     ++h->graphs;
-    *result = run(&frame, base);
+    if (plan->proto.host_leaf && plan->active == 1 && !plan->pulses && !plan->pulse_count &&
+        !plan->scan_links && !e->failed && !e->shutdown_requested && !e->options.fail_on &&
+        e->options.max_iterations >= 0)
+        *result = run_host_leaf(e, (uint32_t)index, plan);
+    else
+        *result = run(&frame, base);
     plan->running = false;
     h->vm_regs.sp = base;
     return true;

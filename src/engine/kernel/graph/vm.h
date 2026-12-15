@@ -89,7 +89,7 @@ typedef struct nmo_vm_proto {
     eng_vm_edge_t *edges;
     uint32_t child_count, link_count, reg_count, exit_pc;
     uint64_t polls; /* one-word activation sets eligible for joint validation */
-    bool distinct;
+    bool distinct, host_leaf;
     uint8_t effects;
     uint32_t exit_word; /* all normal nonempty exits define this word in R0 */
 } nmo_vm_proto_t;

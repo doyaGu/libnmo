@@ -436,4 +436,47 @@ TEST(engine_vm, spring_reads_live_pins_and_honors_stop_after_resume)
     fixture_end(pair + 1);
 }
 
+static int vm_leaf_change(nmo_engine_block_t *block)
+{
+    vm_order_t *log = nmo_engine_block_user_data(block);
+    ++log->count;
+    if (log->count == 2) {
+        nmo_engine_block_set_function(block, vm_record);
+        nmo_engine_block_activate_output(block, 0, true);
+    }
+    return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
+}
+
+TEST(engine_vm, single_host_region_resumes_after_replacement)
+{
+    engine_fixture_t pair[2];
+    vm_order_t log[2] = {0};
+    nmo_object_id_t id = 0;
+    for (int i = 0; i < 2; ++i) {
+        engine_fixture_t *f = pair + i;
+        fixture_begin(f);
+        id = fixture_block(f, GUID_NOP, "Host");
+        nmo_engine_options_t o = nmo_engine_options_default();
+        o.exec_flags = NMO_ENGINE_EXEC_VERIFY_VM | (i ? NMO_ENGINE_EXEC_DISABLE_VM : 0);
+        fixture_commit_bare(f, &o);
+        const nmo_engine_block_desc_t desc = {
+            .guid = GUID_NOP, .name = "Host", .function = vm_leaf_change, .user_data = log + i
+        };
+        ASSERT_EQ(NMO_OK, nmo_engine_register_block(f->engine, &desc));
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f->engine, NMO_ENGINE_START_ALL));
+        eng_set_node_active(f->engine, eng_map_get(&f->engine->node_map, id), true);
+    }
+    vm_pair_step(pair);
+    uint32_t root = (uint32_t)eng_map_get(&pair->engine->node_map, pair->script_id);
+    ASSERT_TRUE(pair->engine->vm_host->vm_cache[root].plan->proto.host_leaf);
+    vm_pair_step(pair);
+    ASSERT_EQ(1u, pair->engine->vm_host->osr_exits);
+    ASSERT_FALSE(nmo_engine_io_is_active(pair->engine, BLOCK_OUT(pair, id, 0)));
+    vm_pair_step(pair);
+    ASSERT_EQ(3, log[0].count);
+    ASSERT_EQ(3, log[1].count);
+    fixture_end(pair);
+    fixture_end(pair + 1);
+}
+
 #endif
