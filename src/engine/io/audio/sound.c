@@ -224,6 +224,18 @@ void eng_wave_cache_release(eng_wave_cache_t *cache)
     }
 }
 
+/* Both frame hooks walk the dense wave column in world order. Filter
+   before resolving a writable component, keeping the selection live across
+   script playback, scene changes and restores. */
+static inline eng_sound_t *playing_sound_mut(nmo_engine_t *engine, const eng_audio_t *audio,
+                                            const nmo_world_iter_t *it, uint32_t i)
+{
+    nmo_world_row_t row = nmo_world_iter_row(it, i);
+    const eng_sound_t *sound = nmo_world_row_get(&row, audio->sound_cid);
+    if (!sound || !sound->id || !sound->playing || sound->paused) return NULL;
+    return nmo_world_get_mut(engine->world, it->ids[i], audio->sound_cid);
+}
+
 /* The sounds move on by the frame time (the sound manager's frame). */
 static void sounds_begin_frame(nmo_engine_t *engine, void *manager_state)
 {
@@ -235,10 +247,8 @@ static void sounds_begin_frame(nmo_engine_t *engine, void *manager_state)
                               &it);
         while (nmo_world_query_next(&it)) {
             for (uint32_t i = 0; i < it.count; i++) {
-                eng_sound_t *sound = nmo_world_get_mut(engine->world, it.ids[i], audio->sound_cid);
-                if (sound == NULL || sound->id == 0 || !sound->playing || sound->paused) {
-                    continue;
-                }
+                eng_sound_t *sound = playing_sound_mut(engine, audio, &it, i);
+                if (!sound) continue;
                 sound->position += engine->delta;
                 if (sound->fade_left > 0.0f) {
                     sound->fade_left -= engine->delta;
@@ -611,10 +621,8 @@ static void sounds_end_frame(nmo_engine_t *engine, void *manager_state)
                           &it);
     while (nmo_world_query_next(&it)) {
         for (uint32_t i = 0; i < it.count; i++) {
-            eng_sound_t *sound = nmo_world_get_mut(engine->world, it.ids[i], audio->sound_cid);
-            if (sound == NULL || sound->id == 0 || !sound->playing || sound->paused) {
-                continue;
-            }
+            eng_sound_t *sound = playing_sound_mut(engine, audio, &it, i);
+            if (!sound) continue;
             const nmo_wavesound_state_t *state = eng_sound_state(engine, sound->id);
             if (state == NULL || (eng_sound_type(state) & 1u) != 0) {
                 continue;

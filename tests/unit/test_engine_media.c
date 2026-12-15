@@ -805,6 +805,10 @@ TEST(engine_media, playing_sounds_get_a_velocity_from_their_moves)
 {
     engine_fixture_t f;
     fixture_begin_document(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+    f.region_capacity = 4u * 1024u * 1024u;
+#endif
+    nmo_object_id_t idle = create_sound(&f, 1000);
     nmo_object_id_t sound = create_sound(&f, 1000);
     ASSERT_TRUE(sound != 0);
     f.script_id = fixture_add_script(&f, "Script", &f.script_in);
@@ -834,6 +838,35 @@ TEST(engine_media, playing_sounds_get_a_velocity_from_their_moves)
     ASSERT_FLOAT_EQ(0.0f, state->velocity[1], 0.0f);
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
     ASSERT_FLOAT_EQ(0.0f, eng_sound(f.engine, sound)->velocity[0], 0.0f);
+
+    ASSERT_TRUE(nmo_engine_sound_pause(f.engine, sound));
+    const float moved[3] = {8, 0, 0};
+    nmo_engine_sound_set_pose(f.engine, sound, moved, (const float[3]){0, 0, 1});
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_region_image_t *paused = nmo_region_image_create(f.engine->runtime_region);
+    ASSERT_NOT_NULL(paused);
+#endif
+    for (int branch = 0; branch < 2; ++branch) {
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        ASSERT_FLOAT_EQ(20.0f, eng_sound(f.engine, sound)->position, 0.0f);
+        ASSERT_FLOAT_EQ(5.0f, eng_sound(f.engine, sound)->old_place[0], 0.0f);
+        ASSERT_TRUE(nmo_engine_sound_resume(f.engine, sound));
+        nmo_engine_sound_stop(f.engine, sound, 40.0f);
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        ASSERT_FLOAT_EQ(150.0f, eng_sound(f.engine, sound)->velocity[0], 0.0001f);
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        ASSERT_FALSE(nmo_engine_sound_is_playing(f.engine, sound));
+        ASSERT_FLOAT_EQ(60.0f, eng_sound(f.engine, sound)->position, 0.0f);
+        ASSERT_FLOAT_EQ(0.0f, eng_sound(f.engine, idle)->position, 0.0f);
+#ifdef NMO_HAS_CHECKPOINTS
+        if (!branch) ASSERT_EQ(NMO_OK, nmo_memory_region_restore(f.engine->runtime_region, paused));
+#else
+        break;
+#endif
+    }
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_region_image_destroy(paused);
+#endif
     fixture_end(&f);
 }
 
