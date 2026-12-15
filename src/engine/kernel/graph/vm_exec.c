@@ -24,6 +24,7 @@ typedef struct vm_frame {
     eng_vm_plan_t *plan;
     uint32_t graph, count;
     uint64_t mask;
+    bool published;
 } vm_frame_t;
 
 static inline eng_node_t *node_at(nmo_engine_t *e, uint32_t id)
@@ -83,21 +84,24 @@ static void flush(vm_frame_t *f)
 {
     eng_node_t *g = node_at(f->e, f->graph);
     const nmo_vm_proto_t *p = &f->plan->proto;
-    if (!f->mask && !f->count) {
-        g->stack_count = 0;
-        return;
-    }
-    int32_t *dst = eng_index(f->e, g->first_stack);
-    uint32_t count = 0;
+    uint32_t count = f->count;
     if (p->distinct) {
         for (uint64_t bits = f->mask; bits; bits &= bits - 1) ++count;
-        uint32_t pos = count;
-        for (uint64_t bits = f->mask; bits; bits &= bits - 1)
-            dst[--pos] = (int32_t)p->children[low_bit(bits)].node.idx;
-    } else {
-        count = f->count;
-        for (uint32_t i = 0; i < count; ++i)
-            dst[i] = (int32_t)p->children[f->plan->stack[i]].node.idx;
+    }
+    /* A sequence of pops only shortens the already visible prefix.
+       New insertions invalidate it. Reentry or graph edits leave the
+       region at the callback boundary before another child can run. */
+    if (count && !f->published) {
+        int32_t *dst = eng_index(f->e, g->first_stack);
+        if (p->distinct) {
+            uint32_t pos = count;
+            for (uint64_t bits = f->mask; bits; bits &= bits - 1)
+                dst[--pos] = (int32_t)p->children[low_bit(bits)].node.idx;
+        } else {
+            for (uint32_t i = 0; i < count; ++i)
+                dst[i] = (int32_t)p->children[f->plan->stack[i]].node.idx;
+        }
+        f->published = true;
     }
     g->stack_count = count;
 }
@@ -120,6 +124,7 @@ static inline void enqueue(vm_frame_t *f, uint16_t slot)
     const nmo_vm_proto_t *p = &f->plan->proto;
     uint32_t child = p->children[slot].node.idx;
     if (eng_node_in_stack(f->e, child)) return;
+    f->published = false;
     eng_set_node_in_stack(f->e, child, true);
     if (p->distinct) {
         f->mask |= UINT64_C(1) << slot;
@@ -131,6 +136,37 @@ static inline void enqueue(vm_frame_t *f, uint16_t slot)
             --pos;
         }
         stack[pos] = slot;
+    }
+}
+
+static inline void prepare_queue(vm_frame_t *f, uint64_t ready)
+{
+    nmo_engine_t *e = f->e;
+    eng_vm_plan_t *plan = f->plan;
+    const nmo_vm_proto_t *p = &plan->proto;
+    if (p->distinct) {
+        f->mask = ready;
+        for (uint64_t bits = f->mask; bits; bits &= bits - 1)
+            eng_set_node_in_stack(e, p->children[low_bit(bits)].node.idx, true);
+    } else {
+        /* Even with equal priorities, initial order is the reverse of the
+           sorted child array. Later activations still use LIFO insertion. */
+        uint64_t bits = ready;
+        uint32_t nready = plan->active_count;
+        for (uint64_t b = bits; b; b &= b - 1) ++nready;
+        f->count = nready;
+        for (; bits; bits &= bits - 1) {
+            uint32_t i = low_bit(bits);
+            eng_set_node_in_stack(e, p->children[i].node.idx, true);
+            plan->stack[--nready] = (uint16_t)i;
+        }
+        for (uint32_t w = 0; nready && w < (p->child_count - 1u) / 64u; ++w) {
+            for (bits = plan->extra_active[w]; bits; bits &= bits - 1) {
+                uint32_t i = 64u * (w + 1u) + low_bit(bits);
+                eng_set_node_in_stack(e, p->children[i].node.idx, true);
+                plan->stack[--nready] = (uint16_t)i;
+            }
+        }
     }
 }
 
@@ -172,30 +208,7 @@ static void enter(vm_frame_t *f)
         if (!io->is_output && io->node >= 0) eng_set_node_active(e, io->node, true);
     }
     node_at(e, f->graph)->stack_count = 0;
-    if (p->distinct) {
-        f->mask = plan->active;
-        for (uint64_t bits = f->mask; bits; bits &= bits - 1)
-            eng_set_node_in_stack(e, p->children[low_bit(bits)].node.idx, true);
-    } else {
-        /* Even with equal priorities, initial order is the reverse of the
-           sorted child array. Later activations still use LIFO insertion. */
-        uint64_t bits = plan->active;
-        uint32_t nready = plan->active_count;
-        for (uint64_t b = bits; b; b &= b - 1) ++nready;
-        f->count = nready;
-        for (; bits; bits &= bits - 1) {
-            uint32_t i = low_bit(bits);
-            eng_set_node_in_stack(e, p->children[i].node.idx, true);
-            plan->stack[--nready] = (uint16_t)i;
-        }
-        for (uint32_t w = 0; nready && w < (p->child_count - 1u) / 64u; ++w) {
-            for (bits = plan->extra_active[w]; bits; bits &= bits - 1) {
-                uint32_t i = 64u * (w + 1u) + low_bit(bits);
-                eng_set_node_in_stack(e, p->children[i].node.idx, true);
-                plan->stack[--nready] = (uint16_t)i;
-            }
-        }
-    }
+    prepare_queue(f, plan->active);
 }
 
 static void fire(vm_frame_t *f, uint32_t link_index)
@@ -544,16 +557,18 @@ static int run(vm_frame_t *f, uint32_t base)
 #else
 #define CASE(name) case VM_##name:
 #endif
-    /* The first two operations of every program are ENTER and DISPATCH.
-       No callback can observe a sole child's transient push before its pop. */
+    /* Fuse entry with the first pop when no pulses can change the
+       ready set. The remaining children are still visible in CK order. */
     eng_vm_plan_t *plan = f->plan;
     if (!(plan->pulses | plan->pulse_count) && !plan->scan_links && !plan->active_count &&
-        !(plan->active & (plan->active - 1)) && !e->shutdown_requested && !e->failed &&
+        !e->shutdown_requested && !e->failed &&
         e->options.max_iterations >= 0) {
         if (eng_count_executions(e)) e->profile.frame.links_parsed += (int32_t)p->link_count;
         node_at(e, graph)->stack_count = 0;
         if (!plan->active) goto leave;
         slot = low_bit(plan->active);
+        uint64_t rest = plan->active & (plan->active - 1);
+        if (rest) prepare_queue(f, rest);
         goto pop_child;
     }
     goto enter_graph;
@@ -908,7 +923,10 @@ route_child: {
                          node_at(e, graph)->reset_generation != reset || e->trace || e->profile.enabled)) {
             ++host->osr_exits;
             if (eng_destroyed(e, parent_id)) return NMO_ENGINE_BR_GENERICERROR;
-            if (!flushed) flush(f);
+            if (!flushed) {
+                f->published = false;
+                flush(f);
+            }
             eng_find_next(e, graph, child);
             return eng_execute_graph_resume(e, graph, iterations, true);
         }
@@ -963,7 +981,10 @@ leave:
     }
 #endif
 failed:
-    if (!flushed && !eng_destroyed(e, parent_id)) flush(f);
+    if (!flushed && !eng_destroyed(e, parent_id)) {
+        f->published = false;
+        flush(f);
+    }
     return NMO_ENGINE_BR_BEHAVIORERROR;
 }
 

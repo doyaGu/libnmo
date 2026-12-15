@@ -1069,7 +1069,71 @@ TEST(engine_runtime_opt, vm_child_visibility_changes_during_host_call)
     fixture_end(&f);
 }
 
+typedef struct queue_observation {
+    nmo_object_id_t trigger;
+    uint32_t used;
+    nmo_object_id_t rows[8][7];
+} queue_observation_t;
+
+static int observe_ready_queue(nmo_engine_block_t *b)
+{
+    queue_observation_t *log = nmo_engine_block_user_data(b);
+    nmo_engine_t *e = b->engine;
+    const eng_node_t *nodes = e->nodes.data;
+    const eng_node_t *graph = &nodes[nodes[b->node].parent];
+    if (log->used >= 8 || graph->stack_count > 5 || eng_node_in_stack(e, b->node))
+        return NMO_ENGINE_BR_GENERICERROR;
+    nmo_object_id_t *row = log->rows[log->used++];
+    row[0] = nodes[b->node].id;
+    row[1] = graph->stack_count;
+    for (uint32_t i = 0; i < graph->stack_count; ++i) {
+        int32_t index = *eng_index(e, graph->first_stack + i);
+        if (!eng_node_in_stack(e, index)) return NMO_ENGINE_BR_GENERICERROR;
+        row[i + 2] = nodes[index].id;
+    }
+    nmo_engine_block_activate_input(b, 0, false);
+    if (log->used <= 3) return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
+    if (row[0] == log->trigger) nmo_engine_block_activate_output(b, 0, true);
+    return NMO_ENGINE_BR_OK;
+}
+
+TEST(engine_runtime_opt, vm_ready_prefix_tracks_pops_and_equal_priority_insertions)
+{
+    queue_observation_t logs[2] = {0};
+    for (unsigned i = 0; i < 2; ++i) {
+        engine_fixture_t f;
+        fixture_begin(&f);
+        nmo_object_id_t ids[5];
+        for (int j = 0; j < 5; ++j) ids[j] = fixture_block(&f, GUID_NOP, "Observe");
+        for (int j = 0; j < 3; ++j) fixture_link(&f, f.script_in, BLOCK_IN(&f, ids[j], 0), 0);
+        for (int j = 3; j < 5; ++j)
+            fixture_link(&f, BLOCK_OUT(&f, ids[1], 0), BLOCK_IN(&f, ids[j], 0), 0);
+        logs[i].trigger = ids[1];
+        nmo_engine_options_t options = nmo_engine_options_default();
+        if (i) options.exec_flags |= NMO_ENGINE_EXEC_DISABLE_VM;
+        fixture_commit_bare(&f, &options);
+        const nmo_engine_block_desc_t desc = {
+            .guid = GUID_NOP, .name = "Observe", .function = observe_ready_queue, .user_data = &logs[i],
+        };
+        ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &desc));
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+        ASSERT_EQ(3u, logs[i].used);
+        /* No entry pulses. The second caller inserts two new siblings
+           ahead of the last surviving member of the original stack. */
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+        ASSERT_EQ(8u, logs[i].used);
+        ASSERT_EQ(ids[4], logs[i].rows[5][0]);
+        ASSERT_EQ(ids[3], logs[i].rows[5][3]);
+        ASSERT_EQ(ids[2], logs[i].rows[5][2]);
+        if (!i) ASSERT_TRUE(f.engine->vm_host->graphs >= 2);
+        fixture_end(&f);
+    }
+    ASSERT_EQ(0, memcmp(logs[0].rows, logs[1].rows, sizeof(logs[0].rows)));
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_runtime_opt, vm_ready_prefix_tracks_pops_and_equal_priority_insertions);
     REGISTER_TEST(engine_runtime_opt, scheduler_refreshes_rows_after_a_callback);
     REGISTER_TEST(engine_runtime_opt, vm_child_visibility_changes_during_host_call);
     REGISTER_TEST(engine_runtime_opt, hot_parameter_transitions_and_function_contract);
