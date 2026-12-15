@@ -960,6 +960,29 @@ nmo_status_t nmo_engine_block_set_local_value(nmo_engine_block_t *block, int pos
                                               const void *data, size_t size)
 {
     eng_param_t *param = eng_block_local(block, pos);
+    /* An ordinary local has no DataChanged fan-out. An identical store
+       must not dirty its readers. Keep output and variable-size writes
+       on the publishing path, even if their source bytes are unchanged. */
+    if (param && param->kind == ENG_PARAM_LOCAL && !param->myself && data &&
+        (size == 4 || size == 12) && param->value.size == size &&
+        param->slot_plus_one && !param->value.data && !param->array_value && !param->deletion_shortcuts) {
+        eng_param_h slot = {param->slot_plus_one - 1u};
+        nmo_engine_t *e = block->engine;
+        if (size == 4) {
+            uint32_t word;
+            memcpy(&word, data, 4);
+            if (eng_param_load_u32_fast(e, slot) == word) return NMO_OK;
+            void *dst = eng_param_slot_mut(e, slot.idx);
+            if (!dst) return NMO_ERR_NOMEM;
+            memcpy(dst, &word, 4);
+        } else {
+            if (!memcmp(data, eng_param_slot_ro(e, slot.idx), 12)) return NMO_OK;
+            void *dst = eng_param_slot_mut(e, slot.idx);
+            if (!dst) return NMO_ERR_NOMEM;
+            memmove(dst, data, 12);
+        }
+        return NMO_OK;
+    }
     return param != NULL ? eng_param_write(block->engine, param, data, size) : NMO_ERR_NOT_FOUND;
 }
 

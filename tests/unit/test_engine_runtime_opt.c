@@ -1198,6 +1198,10 @@ TEST(engine_runtime_opt, parameter_dependencies_track_shared_writes_locals_and_r
     ASSERT_EQ(NMO_OK, nmo_engine_block_set_local_value(&b, 0, &value, 4));
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
     ASSERT_EQ(value, decoded_words[1]);
+    unsigned before = decode_count;
+    ASSERT_EQ(NMO_OK, nmo_engine_block_set_local_value(&b, 0, &value, 4));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(before, decode_count);
     uint32_t wide[5] = {17};
     ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, src, wide, sizeof(wide)));
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
