@@ -229,14 +229,14 @@ static void fan_out(vm_frame_t *f, uint32_t child)
     }
 }
 
-static inline void count_block(nmo_engine_t *e, uint32_t child)
+static inline void count_node(nmo_engine_t *e, uint32_t child, bool block)
 {
     eng_set_node_exec_last(e, child, true);
     if (eng_count_executions(e)) {
         uint64_t *count = eng_paged_mut(e, &e->hot.node_executions_hot, child);
         if (count) ++*count;
         ++e->profile.frame.behaviors_executed;
-        ++e->profile.frame.building_blocks_executed;
+        if (block) ++e->profile.frame.building_blocks_executed;
     }
     if ((node_at(e, child)->flags & (CKBEHAVIOR_SCRIPT | CKBEHAVIOR_BUILDINGBLOCK)) ==
         CKBEHAVIOR_BUILDINGBLOCK) ++e->block_executions;
@@ -495,6 +495,23 @@ static inline unsigned test_branch(int32_t op, float a, float b)
     return match ? 0u : 1u;
 }
 
+static inline bool defer_graph(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *plan);
+
+/* Fold an entire sleeping subgraph into its caller. The validated group
+   can neither observe the parent queue nor invoke a callback. Defer the
+   graph's own accounting until validation succeeds so a waking group
+   still enters through eng_execute exactly once. */
+static inline bool fold_sleeping_graph(nmo_engine_t *e, uint32_t child)
+{
+    eng_vm_host_t *h = e->vm_host;
+    eng_vm_plan_t *sub = h->vm_cache[child].plan;
+    if (!sub || (sub->active & ~sub->sleepers) || sub->running || !eng_vm_valid(e, &sub->proto) ||
+        eng_destroyed(e, node_at(e, child)->id) || !defer_graph(e, child, sub)) return false;
+    count_node(e, child, false);
+    ++h->graphs;
+    return true;
+}
+
 static int run(vm_frame_t *f, uint32_t base)
 {
     nmo_engine_t *e = f->e;
@@ -581,7 +598,7 @@ begin_child:
         }
         /* Keep the queue local until an instruction can invoke a callback. */
         ++e->vm_host->inline_calls;
-        count_block(e, child);
+        count_node(e, child, true);
         NEXT();
     CASE(LD_IMM32)
         R[D].u32 = IMM;
@@ -827,6 +844,10 @@ conditional:
     CASE(CALL_SUBGRAPH)
     CASE(CALL_BB_HOST)
 call_child:
+        if (OP == VM_CALL_SUBGRAPH && fold_sleeping_graph(e, child)) {
+            ins = p->code[pc];
+            goto route_child;
+        }
         if (OP == VM_CALL_SUBGRAPH || (D & ENG_VM_CAPS) != ENG_VM_CAPS) {
             flush(f);
             flushed = true;
@@ -837,7 +858,7 @@ call_child:
         if (OP == VM_CALL_BB_HOST && node_at(e, child)->fn &&
             !(node_at(e, child)->block && node_at(e, child)->block->search_flow)) {
             if (!eng_destroyed(e, node_at(e, child)->id) && !e->failed) {
-                count_block(e, child);
+                count_node(e, child, true);
                 int rc = node_at(e, child)->fn(&block);
                 if (!(rc & NMO_ENGINE_BR_ACTIVATENEXTFRAME)) eng_set_node_active(e, child, false);
                 if (ENG_UNLIKELY(e->trace || e->options.fail_on))
@@ -973,7 +994,7 @@ static inline bool defer_graph(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *p
         if (delay <= 1 || delay > INT32_MAX) return false;
         eng_set_node_in_stack(e, child, false);
         ++e->vm_host->inline_calls;
-        count_block(e, child);
+        count_node(e, child, true);
         eng_param_store_u32_fast(e, word, delay - 1);
     } else if (ready) {
         int32_t iterations = 0;
@@ -1016,7 +1037,7 @@ static inline bool defer_graph(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *p
         for (uint64_t bits = ready; bits; bits &= bits - 1) {
             uint32_t child = p->children[low_bit(bits)].node.idx;
             eng_set_node_in_stack(e, child, false);
-            count_block(e, child);
+            count_node(e, child, true);
         }
     } else if (!(plan->waiting || plan->waiting_count)) return false;
     if (eng_count_executions(e)) e->profile.frame.links_parsed += (int32_t)plan->proto.link_count;

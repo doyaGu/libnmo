@@ -1369,7 +1369,43 @@ TEST(engine_vm, wave_control_region_reads_live_words)
     fixture_end(pair + 1);
 }
 
+TEST(engine_vm, nested_feedback_wakes_and_counts_once)
+{
+    engine_fixture_t pair[2];
+    nmo_object_id_t graph = 0, sw, sink;
+    for (int i = 0; i < 2; ++i) {
+        engine_fixture_t *f = &pair[i];
+        fixture_begin(f);
+        ASSERT_EQ(NMO_OK, nmo_script_edit_add_graph(f->tx, f->script_id, "Poll", &graph));
+        sw = fixture_block_in(f, graph, NMO_GUID(0xeb506901, 0x984afccc), "Check");
+        sink = fixture_block_in(f, graph, GUID_NOP, "Wake");
+        fixture_input_int(f, BLOCK_PIN(f, sw, 0), 0);
+        fixture_link_in(f, graph, BLOCK_OUT(f, sw, 1), BLOCK_IN(f, sw, 0), 1);
+        fixture_link_in(f, graph, BLOCK_OUT(f, sw, 0), BLOCK_IN(f, sink, 0), 0);
+        vm_start(f, i ? NMO_ENGINE_EXEC_DISABLE_VM : 0);
+        eng_set_node_active(f->engine, eng_map_get(&f->engine->node_map, graph), true);
+        eng_set_node_active(f->engine, eng_map_get(&f->engine->node_map, sw), true);
+    }
+    vm_pair_step(pair);
+    vm_pair_step(pair);
+    ASSERT_EQ(2u, runs(pair, graph));
+    ASSERT_EQ(0u, runs(pair, sink));
+    for (int i = 0; i < 2; ++i) {
+        nmo_engine_t *e = pair[i].engine;
+        nmo_engine_block_t b = {.engine = e, .node = eng_map_get(&e->node_map, sw)};
+        int32_t on = 1;
+        ASSERT_EQ(NMO_OK, nmo_engine_block_set_input_source_value(&b, 0, &on, sizeof(on)));
+    }
+    vm_pair_step(pair);
+    ASSERT_EQ(3u, runs(pair, graph));
+    ASSERT_EQ(3u, runs(pair, sw));
+    ASSERT_EQ(1u, runs(pair, sink));
+    fixture_end(pair);
+    fixture_end(pair + 1);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_vm, nested_feedback_wakes_and_counts_once);
     REGISTER_TEST(engine_vm, wave_control_region_reads_live_words);
     REGISTER_TEST(engine_vm, delayed_switch_group_wakes_on_last_dependency);
     REGISTER_TEST(engine_vm, idle_polls_observe_live_words_messages_and_pending_outputs);
