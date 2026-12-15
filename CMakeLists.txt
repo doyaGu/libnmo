@@ -66,6 +66,8 @@ if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
 endif()
 
+include(cmake/NmoProfile.cmake)
+
 # WebAssembly (Emscripten): every program grows its memory as it needs
 # (Ballance's files take a few hundred megabytes) and gets a stack as large as
 # a desktop main thread's instead of Emscripten's 64 KiB.
@@ -815,6 +817,13 @@ endforeach()
 # Build the CLI before tests so they can depend on nmo_cli
 if(NMO_BUILD_TOOLS)
     add_subdirectory(cli)
+endif()
+
+# Tests and examples define their own main and may recompile CLI sources
+# with different feature flags. Link the profiled library without applying
+# its control-flow data to these unrelated translation units.
+if(NMO_PGO_PROFILE)
+    add_compile_options("$<$<CONFIG:Release>:-fno-profile-instr-use>")
 endif()
 
 # Build tests
