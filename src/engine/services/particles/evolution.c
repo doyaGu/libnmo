@@ -12,16 +12,19 @@ static inline void include_position(eng_vector_t *low, eng_vector_t *high, const
                            high->z < pos[2] ? pos[2] : high->z};
 }
 
-/* Size and color without texture animation. Integrate position and angle
-   together, retaining CK's ordered comparisons (including ties and NaNs).
-   The fourth bounds lane is local scratch and never enters the box. */
-static size_t evolve_size_color(eng_particle_t *particles, size_t count, float delta,
-                                eng_vector_t *low, eng_vector_t *high)
+/* Integrate and reduce the whole position/angle tuple. Keeping the
+   four lanes together avoids two partial vector loads and a scalar Z
+   reduction. Only XYZ enter the world box. Preserve ordered FP selects
+   for both endpoints, including ties, negative zero and NaNs. */
+size_t eng_particle_integrate_size_color(eng_particle_t *particles, size_t count, float delta,
+                                         float low[4], float high[4])
 {
     _Static_assert(offsetof(eng_particle_t, angle) == 3 * sizeof(float), "position and angle");
     _Static_assert(offsetof(eng_particle_t, dangle) == offsetof(eng_particle_t, dir) + 3 * sizeof(float),
                    "direction and angular velocity");
-    float lo[4] = {low->x, low->y, low->z, 0}, hi[4] = {high->x, high->y, high->z, 0};
+    float lo[4], hi[4];
+    memcpy(lo, low, sizeof(lo));
+    memcpy(hi, high, sizeof(hi));
     size_t kept = 0;
     for (size_t i = 0; i < count; ++i) {
         if (particles[i].life <= 0.0f) continue;
@@ -33,11 +36,15 @@ static size_t evolve_size_color(eng_particle_t *particles, size_t count, float d
         memcpy(pos, p, sizeof(pos));
         memcpy(velocity, (const unsigned char *)p + offsetof(eng_particle_t, dir), sizeof(velocity));
         for (int c = 0; c < 4; ++c) {
-            lo[c] = pos[c] < lo[c] ? pos[c] : lo[c];
-            hi[c] = hi[c] < pos[c] ? pos[c] : hi[c];
+            /* Reduce this segment before extending the running bounds.
+               Ties retain the start (including signed zero). A NaN end
+               cannot displace it, and a NaN start also yields a NaN end. */
+            float start = pos[c];
             pos[c] += velocity[c] * dt;
-            lo[c] = pos[c] < lo[c] ? pos[c] : lo[c];
-            hi[c] = hi[c] < pos[c] ? pos[c] : hi[c];
+            float left = pos[c] < start ? pos[c] : start;
+            float right = start < pos[c] ? pos[c] : start;
+            lo[c] = left < lo[c] ? left : lo[c];
+            hi[c] = hi[c] < right ? right : hi[c];
         }
         memcpy(p, pos, sizeof(pos));
         for (int c = 0; c < 4; ++c) {
@@ -48,8 +55,8 @@ static size_t evolve_size_color(eng_particle_t *particles, size_t count, float d
         p->life -= dt;
         p->dt = dt;
     }
-    *low = (eng_vector_t){lo[0], lo[1], lo[2]};
-    *high = (eng_vector_t){hi[0], hi[1], hi[2]};
+    memcpy(low, lo, sizeof(lo));
+    memcpy(high, hi, sizeof(hi));
     return kept;
 }
 
@@ -128,9 +135,12 @@ void eng_particle_evolve(nmo_engine_t *engine, eng_emitter_t *e, const nmo_engin
     const bool animate = (in->evolutions & NMO_ENGINE_PARTICLE_EVOLVE_TEXTURE) &&
                          in->render_mode != NMO_ENGINE_PARTICLE_DRAW_OBJECT;
     const unsigned both = NMO_ENGINE_PARTICLE_EVOLVE_COLOR | NMO_ENGINE_PARTICLE_EVOLVE_SIZE;
-    if (!wave && !animate && (in->evolutions & both) == both)
-        e->particles.count = evolve_size_color(particles, e->particles.count, delta, &low, &high);
-    else
+    if (!wave && !animate && (in->evolutions & both) == both) {
+        float lo[4] = {low.x, low.y, low.z, 0}, hi[4] = {high.x, high.y, high.z, 0};
+        e->particles.count = eng_particle_integrate_size_color(particles, e->particles.count, delta, lo, hi);
+        low = (eng_vector_t){lo[0], lo[1], lo[2]};
+        high = (eng_vector_t){hi[0], hi[1], hi[2]};
+    } else
         e->particles.count = evolve_general(particles, e->particles.count, in, delta, wave, animate, &low, &high);
     eng_entity_set_user_box(engine, eng_entity_index(engine, e->entity), &low, &high, false);
     if (in->deflectors) {

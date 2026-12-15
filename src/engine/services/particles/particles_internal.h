@@ -88,6 +88,8 @@ void eng_particle_spawn_trail(nmo_engine_t *engine, eng_emitter_t *emitter,
 void eng_particle_apply_interactors(nmo_engine_t *engine, eng_emitter_t *emitter, int32_t flags, float delta);
 void eng_particle_apply_deflectors(nmo_engine_t *engine, eng_emitter_t *emitter,
     const nmo_engine_particle_settings_t *settings, float delta);
+size_t eng_particle_integrate_size_color(eng_particle_t *particles, size_t count, float delta,
+                                         float low[4], float high[4]);
 void eng_particle_evolve(nmo_engine_t *engine, eng_emitter_t *emitter,
     const nmo_engine_particle_settings_t *settings, float delta, bool wave);
 void eng_particle_draw(nmo_engine_t *engine, const eng_emitter_t *emitter, const float view[16]);

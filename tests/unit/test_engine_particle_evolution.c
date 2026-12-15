@@ -98,6 +98,7 @@ TEST(engine_particle_evolution, size_color_matches_generic_bytes_and_bounds)
     }
     uint32_t nan_bits = UINT32_C(0x7fc00042);
     memcpy(&items[3].pos[1], &nan_bits, sizeof(nan_bits));
+    memcpy(&items[4].dir[1], &nan_bits, sizeof(nan_bits));
     memcpy(&items[5].color[3], &nan_bits, sizeof(nan_bits));
     memcpy(reference, items, sizeof(items));
     eng_emitter_t emitter = {.entity = id, .particles = {.data = items, .count = 67}};
@@ -122,7 +123,24 @@ TEST(engine_particle_evolution, size_color_matches_generic_bytes_and_bounds)
     fixture_end(&f);
 }
 
+TEST(engine_particle_evolution, segment_extrema_keep_first_zero_and_finite_start)
+{
+    eng_particle_t items[] = {
+        {.life = 1, .pos = {-0.0f, 3, 7}, .dir = {0, 0, -4}, .angle = 2, .dangle = -3},
+        {.life = 1, .pos = {0, 5, 4}, .dir = {0, 1, 1}, .angle = 4, .dangle = 1},
+    };
+    uint32_t nan_bits = UINT32_C(0x7fc00042);
+    memcpy(&items[0].dir[1], &nan_bits, sizeof(nan_bits));
+    float lo[4] = {10, 10, 10, 10}, hi[4] = {-10, -10, -10, -10};
+    ASSERT_EQ(2u, eng_particle_integrate_size_color(items, 2, 1, lo, hi));
+    const float expected_lo[4] = {-0.0f, 3, 3, -1};
+    const float expected_hi[4] = {-0.0f, 6, 7, 5};
+    ASSERT_EQ(0, memcmp(lo, expected_lo, sizeof(lo)));
+    ASSERT_EQ(0, memcmp(hi, expected_hi, sizeof(hi)));
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_particle_evolution, segment_extrema_keep_first_zero_and_finite_start);
     REGISTER_TEST(engine_particle_evolution, size_color_matches_generic_bytes_and_bounds);
     REGISTER_TEST(engine_particle_evolution, stable_prefix_and_compacted_survivor_keep_cold_fields);
     REGISTER_TEST(engine_particle_evolution, compact_in_order_and_clip_last_step);
