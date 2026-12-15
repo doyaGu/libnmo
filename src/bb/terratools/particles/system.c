@@ -145,29 +145,69 @@ static void decode_batch(nmo_engine_block_t *b, void *result)
     batch->variance = read_particle_delay_variance(b);
 }
 
-static bool step_bound(nmo_engine_block_t *b, float delta, bool emitting)
-{
+typedef struct particle_tick {
     nmo_engine_particle_batch_t batch;
-    nmo_engine_particle_shape_t shape = tt_particle_shape(nmo_engine_block_prototype(b));
-    /* Trail emitters need the lazy rate reader. Never move delay or texture
-       reads across a target operation or an indirect parameter operation. */
-    const uint64_t inputs = (UINT64_C(1) << (PI_FRAME_LOOP + 1)) - 1;
-    const uint64_t locals = (1u << PS_EMISSION_LIMIT_LOCAL) | (1u << PL_RENDER) |
-        (1u << PL_SRC_BLEND) | (1u << PL_DEST_BLEND) | (1u << PL_EVOLUTIONS) |
-        (1u << PL_VARIANCES) | (1u << PL_DEFLECTORS) | (1u << PL_INTERACTORS) | (1u << PL_MESSAGE);
-    if (shape == NMO_ENGINE_PARTICLE_TIME_POINT ||
-        !nmo_engine_block_try_decode_parameters(b, inputs, locals, decode_batch, &batch, sizeof(batch)))
-        return false;
+    bool continuous;
+} particle_tick_t;
+
+static const uint64_t batch_inputs = (UINT64_C(1) << (PI_FRAME_LOOP + 1)) - 1;
+static const uint64_t batch_locals = (1u << PS_EMISSION_LIMIT_LOCAL) | (1u << PL_RENDER) |
+    (1u << PL_SRC_BLEND) | (1u << PL_DEST_BLEND) | (1u << PL_EVOLUTIONS) |
+    (1u << PL_VARIANCES) | (1u << PL_DEFLECTORS) | (1u << PL_INTERACTORS) | (1u << PL_MESSAGE);
+
+static void decode_tick(nmo_engine_block_t *b, void *result)
+{
+    particle_tick_t *tick = result;
+    memset(tick, 0, sizeof(*tick));
+    decode_batch(b, &tick->batch);
+    size_t size;
+    const void *data = nmo_engine_block_local_data(b, 1, &size, NULL);
+    int32_t activity;
+    if (data && size == sizeof(activity)) {
+        memcpy(&activity, data, sizeof(activity));
+        tick->continuous = activity == PS_ACTIVE && bb_input_int(b, PS_REAL_TIME_MODE, 1);
+    }
+}
+
+static void advance_batch(nmo_engine_block_t *b, nmo_engine_particle_shape_t shape,
+                          const nmo_engine_particle_batch_t *batch, float delta, bool emitting)
+{
     float time = 0;
     nmo_engine_block_get_local_value(b, 2, &time, sizeof(time));
     time += delta;
-    if (nmo_engine_block_step_particle_batch(b, shape, &batch, delta, emitting, &time))
+    if (nmo_engine_block_step_particle_batch(b, shape, batch, delta, emitting, &time))
         nmo_engine_block_set_local_value(b, 2, &time, sizeof(time));
+}
+
+static bool step_bound(nmo_engine_block_t *b, float delta, bool emitting)
+{
+    nmo_engine_particle_shape_t shape = tt_particle_shape(nmo_engine_block_prototype(b));
+    /* Trail emitters need the lazy rate reader. Never move delay or texture
+       reads across a target operation or an indirect parameter operation. */
+    if (shape == NMO_ENGINE_PARTICLE_TIME_POINT) return false;
+    particle_tick_t tick;
+    if (!(nmo_engine_block_output_count(b) <= 3 &&
+          nmo_engine_block_try_decode_parameters(b, batch_inputs | (UINT64_C(1) << PS_REAL_TIME_MODE),
+              batch_locals | (1u << 1), decode_tick, &tick, sizeof(tick))) &&
+        !nmo_engine_block_try_decode_parameters(b, batch_inputs, batch_locals,
+                                               decode_batch, &tick.batch, sizeof(tick.batch)))
+        return false;
+    advance_batch(b, shape, &tick.batch, delta, emitting);
     return true;
 }
 
 int tt_particle_system(nmo_engine_block_t *b)
 {
+    /* A successful prior decode follows emitter creation. With no impact
+       port, no pulse and unchanged real-time activity, the control path
+       has no remaining effect. Time, target, RNG and all particles stay live. */
+    particle_tick_t tick;
+    if (nmo_engine_block_resume_parameters(b, batch_inputs | (UINT64_C(1) << PS_REAL_TIME_MODE),
+            batch_locals | (1u << 1), decode_tick, &tick, sizeof(tick)) && tick.continuous) {
+        advance_batch(b, tt_particle_shape(nmo_engine_block_prototype(b)), &tick.batch,
+                      nmo_engine_block_delta_time(b), true);
+        return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
+    }
     if (!nmo_engine_block_prepare_particles(b)) {
         return NMO_ENGINE_BR_PARAMETERERROR; /* no emitter, as the original returns */
     }

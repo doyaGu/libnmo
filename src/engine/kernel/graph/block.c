@@ -729,6 +729,28 @@ bool nmo_engine_block_try_decode_parameters(nmo_engine_block_t *block, uint64_t 
     return try_decode(block, true, inputs, locals, decode, result, size);
 }
 
+bool nmo_engine_block_resume_parameters(const nmo_engine_block_t *block, uint64_t inputs,
+    uint64_t locals, nmo_engine_block_decode_fn decode, void *result, size_t size)
+{
+    if (!block || !decode || !result) return false;
+    nmo_engine_t *e = block->engine;
+    const eng_vm_host_t *host = e->vm_host;
+    if (!host || !host->vm_regs.sp || (uint32_t)block->node >= host->slot_count) return false;
+    const eng_vm_inputs_t *map = host->vm_cache[block->node].inputs;
+    if (!map || map->topology != host->topology_epoch) return false;
+    const eng_vm_decoded_t *d = map->decoded;
+    if (!d || d->epoch != host->vm_epoch || d->dirty || d->decode != decode ||
+        d->size != size || d->inputs != inputs || d->locals != locals) return false;
+    const eng_node_t *n = eng_block_node(block);
+    if (n->target >= 0 && map->target.idx == ENG_HANDLE_NULL) return false;
+    for (uint32_t i = 0; i < n->input_count; ++i) {
+        uint32_t id = (uint32_t)*eng_index(e, n->first_input + i);
+        if (id >= e->ios.count || eng_io_active(e, id)) return false;
+    }
+    memcpy(result, d->readers + d->count, size);
+    return true;
+}
+
 void nmo_engine_block_decode_parameters(nmo_engine_block_t *block, uint64_t inputs,
     uint64_t locals, nmo_engine_block_decode_fn decode, void *result, size_t size)
 {

@@ -384,6 +384,10 @@ NMO_API void nmo_engine_block_decode_parameters(nmo_engine_block_t *block, uint6
  * failure no decoder runs and the caller must preserve demand order. */
 NMO_API bool nmo_engine_block_try_decode_parameters(nmo_engine_block_t *block, uint64_t inputs,
     uint64_t locals, nmo_engine_block_decode_fn decode, void *result, size_t size);
+/** Copy a still-valid plain parameter decode only when all control inputs
+ * are idle. Never runs the decoder, an operation or a target callback. */
+NMO_API bool nmo_engine_block_resume_parameters(const nmo_engine_block_t *block, uint64_t inputs,
+    uint64_t locals, nmo_engine_block_decode_fn decode, void *result, size_t size);
 /** The bytes input `pos` reads (GetInputParameterReadDataPtr); NULL if none. */
 NMO_API const void *nmo_engine_block_input_data(nmo_engine_block_t *block,
                                                 int pos,

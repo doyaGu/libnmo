@@ -1147,8 +1147,14 @@ static void decode_words(nmo_engine_block_t *b, void *data)
     nmo_engine_block_get_local_value(b, 0, words + 1, 4);
 }
 
+static unsigned resumed_decodes;
+
 static int decode_block(nmo_engine_block_t *b)
 {
+    if (nmo_engine_block_resume_parameters(b, 2, 1, decode_words, decoded_words, sizeof(decoded_words))) {
+        ++resumed_decodes;
+        return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
+    }
     nmo_engine_block_activate_input(b, 0, false);
     nmo_engine_block_decode_parameters(b, 2, 1, decode_words, decoded_words, sizeof(decoded_words));
     return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
@@ -1180,9 +1186,13 @@ TEST(engine_runtime_opt, parameter_dependencies_track_shared_writes_locals_and_r
     ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, src, &value, 4));
     ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, local, &value, 4));
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
-    decode_count = 0;
+    resumed_decodes = decode_count = 0;
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(1u, resumed_decodes);
+    ASSERT_EQ(NMO_OK, nmo_engine_set_io_active(f.engine, BLOCK_IN(&f, id, 0), true));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(1u, resumed_decodes);
     ASSERT_EQ(1u, decode_count);
     ASSERT_EQ(value, decoded_words[0]);
 #ifdef NMO_HAS_CHECKPOINTS
