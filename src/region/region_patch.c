@@ -11,7 +11,12 @@
 #define NMO_PATCH_NEON 1
 #endif
 
-enum { LINE = NMO_REGION_PATCH_LINE, TILE = LINE * 64, STACK_TILES = 256 };
+enum {
+    LINE = NMO_REGION_PATCH_LINE,
+    TILE = LINE * 64,
+    STACK_TILES = 256,
+    FAST_STORAGE_ALLOWANCE = 40 * 1024
+};
 
 static size_t span_at(size_t size, size_t offset, size_t limit) {
     if (offset >= size)
@@ -92,7 +97,7 @@ static bool push_tile(nmo_region_tile_t **tiles, size_t *count, size_t *capacity
 bool nmo_region_patch_encode_with_scratch(nmo_region_patch_t *patch, const unsigned char *base,
                                           size_t base_size, const unsigned char *target,
                                           size_t size, const size_t *slots, size_t tracked_bytes,
-                                          size_t page_size, bool fast,
+                                          size_t page_size, nmo_patch_policy_t policy,
                                           nmo_checkpoint_buffer_t *raw_scratch,
                                           nmo_checkpoint_buffer_t *comp_scratch) {
     if (size && (size - 1) / TILE > UINT32_MAX)
@@ -184,10 +189,14 @@ bool nmo_region_patch_encode_with_scratch(nmo_region_patch_t *patch, const unsig
     patch->count = tile_count;
 
     const unsigned char *raw = raw_buf->data;
-    if (used <= LZ4_MAX_INPUT_SIZE) {
+    /* Short physics branches spend more time compressing their changed lines
+     * than copying them. Keep the packed lines directly up to 40 KiB. Larger
+     * images retain compact storage for wide, long-lived search trees. */
+    bool keep_raw = policy == NMO_PATCH_PREFER_RAW && used <= FAST_STORAGE_ALLOWANCE;
+    if (!keep_raw && used <= LZ4_MAX_INPUT_SIZE) {
         size_t word_size = 0;
         bool have_words = false;
-        if (fast && nmo_checkpoint_words_accelerated() && used >= 16) {
+        if (policy == NMO_PATCH_PREFER_WORDS && nmo_checkpoint_words_accelerated() && used >= 16) {
             size_t word_scratch_need = used + 4;
             if (!ensure_buffer(comp_buf, word_scratch_need))
                 goto done;
@@ -195,7 +204,7 @@ bool nmo_region_patch_encode_with_scratch(nmo_region_patch_t *patch, const unsig
                                                           comp_buf->capacity, &word_size);
             /* If word coding is already <= 40 KiB, it is guaranteed <= lz4 + 40 KiB
              * without paying for LZ4 compression at all. */
-            if (have_words && word_size <= 40 * 1024) {
+            if (have_words && word_size <= FAST_STORAGE_ALLOWANCE) {
                 unsigned char *words = malloc(word_size);
                 if (!words)
                     goto done;
@@ -214,7 +223,7 @@ bool nmo_region_patch_encode_with_scratch(nmo_region_patch_t *patch, const unsig
         char *compressed = (char *)(comp_buf->data + lz4_offset);
         int bytes = LZ4_compress_default((const char *)raw, compressed, (int)used, bound);
         if (have_words && bytes > 0 && (size_t)bytes < used &&
-            word_size <= (size_t)bytes + 40 * 1024) {
+            word_size <= (size_t)bytes + FAST_STORAGE_ALLOWANCE) {
             unsigned char *words = malloc(word_size);
             if (!words)
                 goto done;
@@ -259,14 +268,16 @@ bool nmo_region_patch_encode(nmo_region_patch_t *patch, const unsigned char *bas
                              const unsigned char *target, size_t size, const size_t *slots,
                              size_t tracked_bytes, size_t page_size) {
     return nmo_region_patch_encode_with_scratch(patch, base, base_size, target, size, slots,
-                                                tracked_bytes, page_size, false, NULL, NULL);
+                                                tracked_bytes, page_size, NMO_PATCH_COMPACT,
+                                                NULL, NULL);
 }
 
 bool nmo_region_patch_encode_fast(nmo_region_patch_t *patch, const unsigned char *base,
                                   size_t base_size, const unsigned char *target, size_t size,
                                   const size_t *slots, size_t tracked_bytes, size_t page_size) {
     return nmo_region_patch_encode_with_scratch(patch, base, base_size, target, size, slots,
-                                                tracked_bytes, page_size, true, NULL, NULL);
+                                                tracked_bytes, page_size, NMO_PATCH_PREFER_WORDS,
+                                                NULL, NULL);
 }
 
 nmo_status_t nmo_region_patch_prepare(const nmo_region_patch_t *patch, size_t base_size,

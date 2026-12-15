@@ -224,8 +224,9 @@ nmo_region_image_t *nmo_memory_region_capture_relative(nmo_memory_region_t *r,
             nmo_platform_capture_page_set(&r->overlay, r->base, root->bytes, &tracked_bytes);
         r->prepared = NULL;
         if (!nmo_region_patch_encode_with_scratch(&image->patch, root->bytes, root->size, r->base,
-                                                  size, slots, tracked_bytes, r->page, true,
-                                                  &r->engine_buffer, &r->encode_scratch)) {
+                                                  size, slots, tracked_bytes, r->page,
+                                                  NMO_PATCH_PREFER_WORDS, &r->engine_buffer,
+                                                  &r->encode_scratch)) {
             nmo_region_patch_free(&image->patch);
             free(image);
             return NULL;

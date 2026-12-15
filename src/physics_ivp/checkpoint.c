@@ -177,8 +177,8 @@ static nmo_ivp_image_t *capture(const nmo_physics_ivp_t *p, const nmo_ivp_image_
     if (root &&
         (root->info.region_id != image->info.region_id ||
          !nmo_region_patch_encode_with_scratch(&image->patch, root->bytes, root->size, export_buf,
-                                               image->size, NULL, 0, 0, false, &workspace->lines,
-                                               &workspace->encode_scratch)))
+                                               image->size, NULL, 0, 0, NMO_PATCH_PREFER_RAW,
+                                               &workspace->lines, &workspace->encode_scratch)))
         goto fail;
     for (size_t i = 0; i < p->shape_count; ++i) {
         if (!pin_shape(image, p->shapes[i]))

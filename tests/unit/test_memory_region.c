@@ -106,6 +106,37 @@ TEST(memory_region, patch_handles_empty_images_and_rejects_corrupt_payloads) {
     free(buffer.data);
 }
 
+TEST(memory_region, small_raw_patch_survives_scratch_reuse_and_compression_fallback) {
+    enum { LIMIT = 40 * 1024 };
+    unsigned char base[LIMIT + 1] = {0}, target[sizeof(base)], rebuilt[sizeof(base)];
+    nmo_checkpoint_buffer_t raw = {0}, compressed = {0};
+    nmo_region_patch_t small = {0}, large = {0};
+    memset(target, 17, sizeof(target));
+    ASSERT_TRUE(nmo_region_patch_encode_with_scratch(
+        &small, base, sizeof(base), target, LIMIT, NULL, 0, 0, NMO_PATCH_PREFER_RAW,
+        &raw, &compressed));
+    ASSERT_EQ(NMO_REGION_PATCH_RAW, small.encoding);
+    ASSERT_EQ(LIMIT, small.stored_size);
+    ASSERT_NULL(compressed.data);
+
+    memset(target, 29, sizeof(target));
+    ASSERT_TRUE(nmo_region_patch_encode_with_scratch(
+        &large, base, sizeof(base), target, sizeof(target), NULL, 0, 0, NMO_PATCH_PREFER_RAW,
+        &raw, &compressed));
+    ASSERT_EQ(NMO_REGION_PATCH_LZ4, large.encoding);
+    ASSERT_EQ(NMO_OK, nmo_region_patch_prepare(&large, sizeof(base), sizeof(target), &raw));
+    nmo_region_patch_apply(&large, &raw, rebuilt, sizeof(target));
+    ASSERT_EQ(0, memcmp(rebuilt, target, sizeof(target)));
+    ASSERT_EQ(NMO_OK, nmo_region_patch_prepare(&small, sizeof(base), LIMIT, &raw));
+    nmo_region_patch_apply(&small, &raw, rebuilt, LIMIT);
+    memset(target, 17, LIMIT);
+    ASSERT_EQ(0, memcmp(rebuilt, target, sizeof(target)));
+    nmo_region_patch_free(&large);
+    nmo_region_patch_free(&small);
+    free(raw.data);
+    free(compressed.data);
+}
+
 TEST(memory_region, word_encoding_checks_every_control_and_literal_tail) {
     enum { BLOCK = 256 * 16, CAPACITY = BLOCK + 15 };
     static const size_t length[] = {0, 1, 2, 4};
@@ -450,6 +481,7 @@ REGISTER_TEST(memory_region, restores_allocations_and_free_list);
 REGISTER_TEST(memory_region, first_child_and_sparse_dirty_groups_restore_every_byte);
 REGISTER_TEST(memory_region, tracking_a_small_root_releases_the_previous_overlay);
 REGISTER_TEST(memory_region, patch_handles_empty_images_and_rejects_corrupt_payloads);
+REGISTER_TEST(memory_region, small_raw_patch_survives_scratch_reuse_and_compression_fallback);
 REGISTER_TEST(memory_region, word_encoding_checks_every_control_and_literal_tail);
 REGISTER_TEST(memory_region, sparse_patch_switches_siblings_with_different_watermarks);
 REGISTER_TEST(memory_region, arbitrary_writes_rollback_after_saved_and_unsaved_transitions);
