@@ -19,14 +19,6 @@
 #define ENG_VM_THREADED 0
 #endif
 
-typedef struct vm_frame {
-    nmo_engine_t *e;
-    eng_vm_plan_t *plan;
-    uint32_t graph, count;
-    uint64_t mask;
-    bool published, deferred;
-} vm_frame_t;
-
 static inline eng_node_t *node_at(nmo_engine_t *e, uint32_t id)
 {
     return &NMO_ARRAY_DATA(eng_node_t, &e->nodes)[id];
@@ -80,7 +72,7 @@ void eng_vm_note_links(eng_vm_plan_t *plan, uint32_t head, bool on)
     }
 }
 
-static void flush(vm_frame_t *f)
+static void flush(eng_vm_frame_t *f)
 {
     eng_node_t *g = node_at(f->e, f->graph);
     const nmo_vm_proto_t *p = &f->plan->proto;
@@ -109,7 +101,7 @@ static void flush(vm_frame_t *f)
     g->stack_count = count;
 }
 
-static inline bool can_tail(const vm_frame_t *f, uint16_t target)
+static inline bool can_tail(const eng_vm_frame_t *f, uint16_t target)
 {
     const nmo_vm_proto_t *p = &f->plan->proto;
     if (f->mask || f->count) {
@@ -120,7 +112,7 @@ static inline bool can_tail(const vm_frame_t *f, uint16_t target)
     return !eng_node_in_stack(f->e, p->children[target].node.idx);
 }
 
-static inline void enqueue(vm_frame_t *f, uint16_t slot)
+static inline void enqueue(eng_vm_frame_t *f, uint16_t slot)
 {
     const nmo_vm_proto_t *p = &f->plan->proto;
     uint32_t child = p->children[slot].node.idx;
@@ -153,7 +145,7 @@ static inline void enqueue(vm_frame_t *f, uint16_t slot)
     }
 }
 
-static inline void prepare_queue(vm_frame_t *f, uint64_t ready)
+static inline void prepare_queue(eng_vm_frame_t *f, uint64_t ready)
 {
     nmo_engine_t *e = f->e;
     eng_vm_plan_t *plan = f->plan;
@@ -186,7 +178,7 @@ static inline void prepare_queue(vm_frame_t *f, uint64_t ready)
 
 /* Snapshot all source pulses before deactivating any of them. This preserves
  * link order for repeated sources, self-loops and mixed immediate/delayed fan-out. */
-static void enter(vm_frame_t *f)
+static void enter(eng_vm_frame_t *f)
 {
     nmo_engine_t *e = f->e;
     eng_vm_plan_t *plan = f->plan;
@@ -225,7 +217,7 @@ static void enter(vm_frame_t *f)
     prepare_queue(f, plan->active);
 }
 
-static void fire(vm_frame_t *f, uint32_t link_index)
+static void fire(eng_vm_frame_t *f, uint32_t link_index)
 {
     nmo_engine_t *e = f->e;
     const eng_link_t *link = &NMO_ARRAY_DATA(eng_link_t, &e->links)[link_index];
@@ -242,7 +234,7 @@ static void fire(vm_frame_t *f, uint32_t link_index)
     if (slot->bound && slot->parent == f->graph) enqueue(f, slot->ordinal);
 }
 
-static void fan_out(vm_frame_t *f, uint32_t child)
+static void fan_out(eng_vm_frame_t *f, uint32_t child)
 {
     nmo_engine_t *e = f->e;
     const eng_node_t *n = node_at(e, child);
@@ -380,7 +372,7 @@ static void counter(nmo_engine_block_t *b, unsigned kind)
     if (v1 && !done) nmo_engine_block_set_output_value(b, 0, &current, 4);
 }
 
-static int switch_message(nmo_engine_block_t *b, vm_frame_t *f, bool *flushed)
+static int switch_message(nmo_engine_block_t *b, eng_vm_frame_t *f, bool *flushed)
 {
     nmo_engine_t *e = b->engine;
     const eng_node_t *n = node_at(e, (uint32_t)b->node);
@@ -524,29 +516,15 @@ static inline unsigned test_branch(int32_t op, float a, float b)
 
 static inline bool defer_graph(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *plan);
 
-/* Fold an entire sleeping subgraph into its caller. The validated group
-   can neither observe the parent queue nor invoke a callback. Defer the
-   graph's own accounting until validation succeeds so a waking group
-   still enters through eng_execute exactly once. */
-static inline bool fold_sleeping_graph(nmo_engine_t *e, uint32_t child)
-{
-    eng_vm_host_t *h = e->vm_host;
-    eng_vm_plan_t *sub = h->vm_cache[child].plan;
-    if (!sub || (sub->active & ~sub->sleepers) || sub->running || !eng_vm_valid(e, &sub->proto) ||
-        !defer_graph(e, child, sub)) return false;
-    count_node(e, child, false);
-    ++h->graphs;
-    return true;
-}
-
-static int run(vm_frame_t *f, uint32_t base)
+static int run(eng_vm_frame_t *f, uint32_t base)
 {
     nmo_engine_t *e = f->e;
     eng_vm_host_t *host = e->vm_host;
     const nmo_vm_proto_t *p = &f->plan->proto;
-    const uint32_t graph = f->graph;
-    const nmo_object_id_t parent_id = node_at(e, graph)->id;
-    const uint64_t reset = node_at(e, graph)->reset_generation, reentries = host->reentries;
+    uint32_t graph = f->graph;
+    nmo_object_id_t parent_id = node_at(e, graph)->id;
+    uint64_t reset = node_at(e, graph)->reset_generation;
+    const uint64_t reentries = host->reentries;
     int32_t iterations = 0;
     uint32_t pc, slot = 0, child = 0;
     unsigned arm;
@@ -577,6 +555,7 @@ static int run(vm_frame_t *f, uint32_t base)
     if (!(plan->pulses | plan->pulse_count) && !plan->scan_links && !plan->active_count &&
         !e->shutdown_requested && !e->failed &&
         e->options.max_iterations >= 0) {
+first_ready:
         if (eng_count_executions(e)) e->profile.frame.links_parsed += (int32_t)p->link_count;
         node_at(e, graph)->stack_count = 0;
         if (!plan->active) goto leave;
@@ -899,11 +878,45 @@ conditional:
     CASE(CALL_SUBGRAPH)
     CASE(CALL_BB_HOST)
 call_child:
-        if (OP == VM_CALL_SUBGRAPH && fold_sleeping_graph(e, child)) {
-            if (ENG_UNLIKELY(e->failed || e->shutdown_requested)) goto failed;
-            if (!node_at(e, child)->output_count) goto dispatch_next;
-            ins = p->code[pc];
-            goto route_links;
+        if (OP == VM_CALL_SUBGRAPH) {
+            eng_vm_plan_t *sub = host->vm_cache[child].plan;
+            if (sub && !sub->running && eng_vm_valid(e, &sub->proto)) {
+                if (!(sub->active & ~sub->sleepers) && defer_graph(e, child, sub)) {
+                    count_node(e, child, false);
+                    ++host->graphs;
+                    if (ENG_UNLIKELY(e->failed || e->shutdown_requested)) goto failed;
+                    if (!node_at(e, child)->output_count) goto dispatch_next;
+                    ins = p->code[pc];
+                    goto route_links;
+                }
+                /* Fuse the statically ordered entry with this call. The
+                   first pop has no incoming work to reorder it. Keep the
+                   caller published across any nested host or OSR exit. */
+                if (sub->active && !sub->active_count && !sub->pulses && !sub->pulse_count &&
+                    !sub->scan_links && !e->options.fail_on && !e->failed && !e->shutdown_requested &&
+                    e->options.max_iterations >= 0 &&
+                    sub->proto.reg_count <= host->vm_regs.capacity - host->vm_regs.sp) {
+                    flush(f);
+                    f->slot = slot;
+                    f->iterations = iterations;
+                    f->reset = reset;
+                    f->id = parent_id;
+                    sub->frame = (eng_vm_frame_t){.e = e, .graph = child, .plan = sub, .caller = f};
+                    f = &sub->frame;
+                    graph = child;
+                    plan = sub;
+                    p = &sub->proto;
+                    base = host->vm_regs.sp;
+                    host->vm_regs.sp += p->reg_count;
+                    sub->running = true;
+                    ++host->graphs;
+                    count_node(e, graph, false);
+                    parent_id = node_at(e, graph)->id;
+                    reset = node_at(e, graph)->reset_generation;
+                    iterations = 0;
+                    goto first_ready;
+                }
+            }
         }
         if (OP == VM_CALL_SUBGRAPH || (D & ENG_VM_CAPS) != ENG_VM_CAPS) {
             flush(f);
@@ -947,13 +960,17 @@ check_region:
         if (ENG_UNLIKELY(!eng_vm_valid(e, p) || host->reentries != reentries ||
                          node_at(e, graph)->reset_generation != reset || e->trace || e->profile.enabled)) {
             ++host->osr_exits;
-            if (eng_destroyed(e, parent_id)) return NMO_ENGINE_BR_GENERICERROR;
+            if (eng_destroyed(e, parent_id)) {
+                result = NMO_ENGINE_BR_GENERICERROR;
+                goto finish;
+            }
             if (!flushed) {
                 f->published = false;
                 flush(f);
             }
             eng_find_next(e, graph, child);
-            return eng_execute_graph_resume(e, graph, iterations, true);
+            result = eng_execute_graph_resume(e, graph, iterations, true);
+            goto finish;
         }
 route_links:
         if (OP == VM_FIRE_OUT_MULTI) {
@@ -1003,7 +1020,7 @@ leave:
             if (!active && (g->flags & CKBEHAVIOR_SCRIPT)) eng_scene_script_stopped(e, graph);
             if (result == NMO_ENGINE_BR_OK) node_at(e, graph)->stack_count = 0;
         }
-        return result;
+        goto finish;
 #if !ENG_VM_THREADED
     }
 #endif
@@ -1012,7 +1029,28 @@ failed:
         f->published = false;
         flush(f);
     }
-    return NMO_ENGINE_BR_BEHAVIORERROR;
+    result = NMO_ENGINE_BR_BEHAVIORERROR;
+finish:
+    if (!f->caller) return result;
+    plan->running = false;
+    host->vm_regs.sp = base;
+    child = graph;
+    f = f->caller;
+    plan->frame.caller = NULL;
+    plan = f->plan;
+    p = &plan->proto;
+    base -= p->reg_count;
+    graph = f->graph;
+    parent_id = f->id;
+    reset = f->reset;
+    slot = f->slot;
+    iterations = f->iterations;
+    if (ENG_UNLIKELY(e->trace || e->options.fail_on))
+        eng_emit(e, NMO_ENGINE_EVENT_EXECUTE, child, 0, result);
+    result = NMO_ENGINE_BR_OK;
+    flushed = true;
+    ins = p->code[p->children[slot].pc + 1];
+    goto check_region;
 }
 
 #if ENG_VM_THREADED
@@ -1149,7 +1187,7 @@ bool eng_vm_execute(nmo_engine_t *e, int32_t index, int *result)
     }
     if (!reserve_regs(e, &h->vm_regs, plan->proto.reg_count)) return false;
     count_node(e, (uint32_t)index, false);
-    vm_frame_t frame = {.e = e, .graph = (uint32_t)index, .plan = plan};
+    eng_vm_frame_t frame = {.e = e, .graph = (uint32_t)index, .plan = plan};
     uint32_t base = h->vm_regs.sp;
     h->vm_regs.sp += plan->proto.reg_count;
     plan->running = true;

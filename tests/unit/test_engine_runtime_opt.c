@@ -4,6 +4,7 @@
 #include "../../src/engine/kernel/entity3d/transform.h"
 #include "../../src/engine/motion/collision/collision_internal.h"
 #include "../../src/engine/objects/mesh/mesh.h"
+#include "engine/nmo_engine_diagnostics.h"
 #include "engine/nmo_world.h"
 #include "engine/sdk/nmo_engine_attribute.h"
 #include "engine/sdk/nmo_engine_block.h"
@@ -1279,7 +1280,73 @@ TEST(engine_runtime_opt, uniform_fill_repairs_a_changed_vertex_without_a_new_col
     fixture_end(&f);
 }
 
+typedef struct nested_probe {
+    nmo_object_id_t trigger;
+    unsigned calls, visits;
+    bool fused;
+} nested_probe_t;
+
+static int visit_nested(nmo_engine_block_t *b)
+{
+    nested_probe_t *probe = nmo_engine_block_user_data(b);
+    ++probe->calls;
+    if (nmo_engine_block_id(b) == probe->trigger && ++probe->visits == 2) {
+        eng_vm_host_t *h = b->engine->vm_host;
+        const eng_node_t *n = &NMO_ARRAY_DATA(eng_node_t, &b->engine->nodes)[b->node];
+        if (h && h->vm_regs.sp) {
+            eng_vm_plan_t *sub = h->vm_cache[n->parent].plan;
+            probe->fused = sub && sub->running && sub->frame.caller && sub->frame.caller->caller;
+        }
+        /* Invalidate all three running plans after the innermost call. */
+        nmo_engine_block_set_function(b, visit_nested);
+    }
+    return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
+}
+
+TEST(engine_runtime_opt, nested_static_regions_resume_each_parent_once_on_invalidation)
+{
+    engine_fixture_t pair[2];
+    nested_probe_t probes[2] = {0};
+    for (int i = 0; i < 2; ++i) {
+        engine_fixture_t *f = pair + i;
+        fixture_begin(f);
+        nmo_object_id_t ids[5];
+        ASSERT_EQ(NMO_OK, nmo_script_edit_add_graph(f->tx, f->script_id, "Outer", ids));
+        ASSERT_EQ(NMO_OK, nmo_script_edit_add_graph(f->tx, ids[0], "Inner", ids + 1));
+        probes[i].trigger = ids[2] = fixture_block_in(f, ids[1], GUID_NOP, "Trigger");
+        ids[3] = fixture_block_in(f, ids[0], GUID_NOP, "Outer sibling");
+        ids[4] = fixture_block(f, GUID_NOP, "Root sibling");
+        nmo_engine_options_t options = nmo_engine_options_default();
+        options.exec_flags = NMO_ENGINE_EXEC_VERIFY_VM | (i ? NMO_ENGINE_EXEC_DISABLE_VM : 0);
+        fixture_commit_bare(f, &options);
+        const nmo_engine_block_desc_t desc = {
+            .guid = GUID_NOP, .name = "Visit", .function = visit_nested, .user_data = probes + i,
+        };
+        ASSERT_EQ(NMO_OK, nmo_engine_register_block(f->engine, &desc));
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f->engine, NMO_ENGINE_START_ALL));
+        for (int j = 0; j < 5; ++j)
+            eng_set_node_active(f->engine, eng_map_get(&f->engine->node_map, ids[j]), true);
+    }
+    for (unsigned t = 1; t <= 4; ++t) {
+        nmo_engine_vm_frame_t frames[2];
+        for (int i = 0; i < 2; ++i) {
+            nmo_engine_t *e = pair[i].engine;
+            ASSERT_EQ(NMO_OK, nmo_engine_step(e, 16));
+            ASSERT_EQ(3u * t, probes[i].calls);
+            ASSERT_TRUE(nmo_engine_vm_frame(e, &frames[i]));
+            ASSERT_EQ(0u, e->vm_host->vm_regs.sp);
+        }
+        ASSERT_EQ(frames[0].size, frames[1].size);
+        ASSERT_EQ(0, memcmp(frames[0].bytes, frames[1].bytes, frames[0].size));
+    }
+    ASSERT_TRUE(probes[0].fused);
+    ASSERT_FALSE(probes[1].fused);
+    fixture_end(pair);
+    fixture_end(pair + 1);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_runtime_opt, nested_static_regions_resume_each_parent_once_on_invalidation);
     REGISTER_TEST(engine_runtime_opt, parameter_dependencies_track_shared_writes_locals_and_restore);
     REGISTER_TEST(engine_runtime_opt, listener_group_requires_state_and_wakes_on_pending_output);
     REGISTER_TEST(engine_runtime_opt, uniform_fill_repairs_a_changed_vertex_without_a_new_color_input);

@@ -92,6 +92,20 @@ typedef struct nmo_vm_proto {
     bool distinct;
 } nmo_vm_proto_t;
 
+typedef struct eng_vm_frame {
+    nmo_engine_t *e;
+    struct eng_vm_plan *plan;
+    uint32_t graph, count;
+    uint64_t mask;
+    bool published, deferred;
+    /* Continuation at a CALL_SUBGRAPH boundary. */
+    struct eng_vm_frame *caller;
+    nmo_object_id_t id;
+    uint64_t reset;
+    uint32_t slot;
+    int32_t iterations;
+} eng_vm_frame_t;
+
 /* The mutable dispatch indexes live beside the immutable program. */
 typedef struct eng_vm_plan {
     nmo_vm_proto_t proto;
@@ -104,6 +118,7 @@ typedef struct eng_vm_plan {
     uint16_t *stack;
     uint32_t *fired;
     bool running, scan_links;
+    eng_vm_frame_t frame; /* private while running, never shared with reentry */
 } eng_vm_plan_t;
 
 enum { ENG_VM_MIN_BOUND_INPUTS = 2, ENG_VM_MAX_BOUND_INPUTS = 64 };
