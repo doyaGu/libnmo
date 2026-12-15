@@ -1395,7 +1395,58 @@ TEST(engine_runtime_opt, nested_static_regions_resume_each_parent_once_on_invali
     fixture_end(pair + 1);
 }
 
+static void compare_scalar_exit(bool shared)
+{
+    engine_fixture_t pair[2];
+    nmo_object_id_t graph, output, producer, use;
+    for (int i = 0; i < 2; ++i) {
+        engine_fixture_t *f = pair + i;
+        fixture_begin(f);
+        ASSERT_EQ(NMO_OK, nmo_script_edit_add_graph(f->tx, f->script_id, "Producer", &graph));
+        ASSERT_EQ(NMO_OK, nmo_script_edit_add_io(f->tx, graph, NMO_SCRIPT_EDIT_IO_OUTPUT, "Out", &output));
+        producer = fixture_block_in(f, graph, NMO_GUID(0x47dc3232, 0x64bf203a), "Delta");
+        use = fixture_block(f, NMO_GUID(0x15151652, 0xaeefffd5), "Use");
+        fixture_link_in(f, graph, BLOCK_OUT(f, producer, 0), output, 0);
+        fixture_link(f, output, BLOCK_IN(f, use, 0), 0);
+        if (shared) {
+            ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f->tx, BLOCK_POUT(f, producer, 0),
+                                                                BLOCK_PIN(f, use, 0)));
+        } else {
+            fixture_input_int(f, BLOCK_PIN(f, use, 0), 73);
+        }
+        nmo_engine_options_t options = nmo_engine_options_default();
+        options.exec_flags = NMO_ENGINE_EXEC_VERIFY_VM | (i ? NMO_ENGINE_EXEC_DISABLE_VM : 0);
+        fixture_commit(f, &options);
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f->engine, NMO_ENGINE_START_ALL));
+    }
+    for (int t = 0; t < 3; ++t) {
+        nmo_engine_vm_frame_t frames[2];
+        for (int i = 0; i < 2; ++i) {
+            nmo_engine_t *e = pair[i].engine;
+            eng_set_node_active(e, eng_map_get(&e->node_map, pair[i].script_id), true);
+            eng_set_node_active(e, eng_map_get(&e->node_map, graph), true);
+            eng_set_node_active(e, eng_map_get(&e->node_map, producer), true);
+            ASSERT_EQ(NMO_OK, nmo_engine_step(e, 16 + t));
+            ASSERT_TRUE(nmo_engine_vm_frame(e, &frames[i]));
+        }
+        ASSERT_EQ(frames[0].size, frames[1].size);
+        ASSERT_EQ(0, memcmp(frames[0].bytes, frames[1].bytes, frames[0].size));
+    }
+#ifdef NMO_VM_GRAPH_SSA
+    ASSERT_EQ(shared, pair[0].engine->vm_host->forwarded > 0);
+#endif
+    fixture_end(pair);
+    fixture_end(pair + 1);
+}
+
+TEST(engine_runtime_opt, nested_scalar_exit_forwards_only_the_matching_slot)
+{
+    compare_scalar_exit(true);
+    compare_scalar_exit(false);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_runtime_opt, nested_scalar_exit_forwards_only_the_matching_slot);
     REGISTER_TEST(engine_runtime_opt, nested_static_regions_resume_each_parent_once_on_invalidation);
     REGISTER_TEST(engine_runtime_opt, decoder_invalidates_only_readers_of_the_written_slot);
     REGISTER_TEST(engine_runtime_opt, parameter_dependencies_track_shared_writes_locals_and_restore);

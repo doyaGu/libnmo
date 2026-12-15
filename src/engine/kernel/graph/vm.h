@@ -90,7 +90,12 @@ typedef struct nmo_vm_proto {
     uint32_t child_count, link_count, reg_count, exit_pc;
     uint64_t polls; /* one-word activation sets eligible for joint validation */
     bool distinct;
+    uint8_t effects;
+    uint32_t exit_word; /* all normal nonempty exits define this word in R0 */
 } nmo_vm_proto_t;
+
+enum { VM_READ = 1, VM_WRITE = 2, VM_OBSERVE = 4, VM_NESTED = 8, VM_JOIN = 16 };
+void eng_vm_analyze(nmo_vm_proto_t *p);
 
 typedef struct eng_vm_frame {
     nmo_engine_t *e;
@@ -165,6 +170,7 @@ typedef struct eng_vm_host {
     size_t slot_count, io_count;
     eng_vm_reg_stack_t vm_regs;
     uint64_t graphs, compiled, osr_exits, inline_calls, tails;
+    uint64_t forwarded; /* scalar loads eliminated across graph exits */
     uint64_t rebound; /* Dispatch indexes rebuilt without compiling bytecode. */
     bool (*set_sound_control)(nmo_engine_t *, nmo_object_id_t, nmo_engine_sound_control_t, float);
     bool (*key_down)(const nmo_engine_t *engine, uint32_t key);

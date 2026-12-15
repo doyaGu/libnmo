@@ -944,6 +944,9 @@ eng_vm_plan_t *eng_vm_compile(nmo_engine_t *e, uint32_t graph)
     for (size_t i = 0; i < ir.instructions.count; ++i)
         p->code[i] = pack(NMO_ARRAY_DATA(eng_ir_inst_t, &ir.instructions)[i]);
     nmo_array_dispose(&ir.instructions);
+#ifdef NMO_VM_GRAPH_SSA
+    eng_vm_analyze(p);
+#endif
     slot->plan = plan;
     bind_plan(e, graph, plan);
     ++h->compiled;

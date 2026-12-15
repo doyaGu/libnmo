@@ -896,7 +896,12 @@ call_child:
                     !sub->scan_links && !e->options.fail_on && !e->failed && !e->shutdown_requested &&
                     e->options.max_iterations >= 0 &&
                     sub->proto.reg_count <= host->vm_regs.capacity - host->vm_regs.sp) {
-                    flush(f);
+                    /* A closed leaf cannot observe its caller's queue.
+                       Other calls retain publication for fallback and OSR. */
+#ifdef NMO_VM_GRAPH_SSA
+                    if (sub->proto.effects & (VM_OBSERVE | VM_NESTED))
+#endif
+                        flush(f);
                     f->slot = slot;
                     f->iterations = iterations;
                     f->reset = reset;
@@ -1032,6 +1037,19 @@ failed:
     result = NMO_ENGINE_BR_BEHAVIORERROR;
 finish:
     if (!f->caller) return result;
+#ifdef NMO_VM_GRAPH_SSA
+    /* Fused entries always start with a nonempty ready set. Suppress
+       exports on interruption, including an iteration-limit exit. */
+    /* Keep no borrowed register or plan across a possible event callback. */
+    bool observed = (p->effects & (VM_OBSERVE | VM_NESTED)) != 0;
+    uint32_t exported = ENG_HANDLE_NULL, word = 0;
+    if (p->exit_word != ENG_HANDLE_NULL && iterations && result == NMO_ENGINE_BR_OK &&
+        !e->failed && !e->shutdown_requested && !e->trace && !e->options.fail_on &&
+        eng_vm_valid(e, p) && !(node_at(e, graph)->flags & CKBEHAVIOR_SCRIPT)) {
+        exported = p->exit_word;
+        word = R[0].u32;
+    }
+#endif
     plan->running = false;
     host->vm_regs.sp = base;
     child = graph;
@@ -1048,8 +1066,43 @@ finish:
     if (ENG_UNLIKELY(e->trace || e->options.fail_on))
         eng_emit(e, NMO_ENGINE_EVENT_EXECUTE, child, 0, result);
     result = NMO_ENGINE_BR_OK;
-    flushed = true;
     ins = p->code[p->children[slot].pc + 1];
+#ifdef NMO_VM_GRAPH_SSA
+    flushed = observed;
+    /* Link the callee's exit version to the caller's first scalar use.
+       This is a guarded edge, never a replacement of the shared entry PC.
+       Every scheduler guard must succeed before consuming the pulse. */
+    if (exported != ENG_HANDLE_NULL && OP == VM_FIRE_OUT_ONE && !e->trace &&
+        !e->profile.enabled && !e->options.fail_on && host->reentries == reentries &&
+        eng_vm_valid(e, p) && node_at(e, graph)->reset_generation == reset &&
+        iterations <= e->options.max_iterations && eng_io_active(e, p->children[slot].output.idx)) {
+        uint16_t next = (uint16_t)(ins >> 16);
+        if (next < p->child_count && can_tail(f, next)) {
+            uint32_t entry = p->children[next].pc;
+            uint64_t use = p->code[entry];
+            if (((uint8_t)use == VM_LD_U32 || (uint8_t)use == VM_LD_F32) &&
+                (uint32_t)(use >> 32) == exported) {
+                eng_set_io_active(e, p->children[slot].output.idx, false);
+                eng_set_io_active(e, NMO_ARRAY_DATA(eng_link_t, &e->links)[IMM].target, true);
+                slot = next;
+                child = p->children[slot].node.idx;
+                eng_set_node_active(e, child, true);
+                if (ENG_UNLIKELY(e->failed)) goto failed;
+                ++iterations;
+                block.node = (int32_t)child;
+                flushed = false;
+                ++host->forwarded;
+                ++host->inline_calls;
+                count_node(e, child, true);
+                R[(uint8_t)(use >> 8)].u32 = word;
+                pc = entry + 1;
+                goto fetch;
+            }
+        }
+    }
+#else
+    flushed = true;
+#endif
     goto check_region;
 }
 
