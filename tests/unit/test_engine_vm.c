@@ -1403,6 +1403,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_vm, nested_feedback_wakes_and_counts_once);
     REGISTER_TEST(engine_vm, wave_chain_forwards_only_shared_words);
     REGISTER_TEST(engine_vm, wave_control_region_reads_live_words);
+    REGISTER_TEST(engine_vm, latched_feedback_wakes_on_change_and_pending_output);
     REGISTER_TEST(engine_vm, delayed_switch_group_wakes_on_last_dependency);
     REGISTER_TEST(engine_vm, idle_polls_observe_live_words_messages_and_pending_outputs);
     REGISTER_TEST(engine_vm, derived_float_subtraction_publishes_before_test);

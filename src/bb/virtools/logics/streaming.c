@@ -228,7 +228,7 @@ static int bb_streaming_event_v1(nmo_engine_block_t *b)
 static int cb_streaming_event(nmo_engine_block_t *b, uint32_t message)
 {
     if (message == NMO_ENGINE_MSG_LOAD && nmo_engine_block_version(b) < 0x00020000u) {
-        nmo_engine_block_set_function(b, bb_streaming_event_v1);
+        nmo_engine_block_set_function_intrinsic(b, bb_streaming_event_v1, 0, NMO_ENGINE_INTRINSIC_STREAM_V1);
     }
     if (message == NMO_ENGINE_MSG_LOAD || message == NMO_ENGINE_MSG_RESET) {
         bb_set_output_int(b, 0, -1);
@@ -691,6 +691,7 @@ nmo_status_t bb_virtools_register_logics_streaming(nmo_engine_t *engine)
 {
     static const bb_intrinsic_t known[] = {
         {bb_binary_switch, NMO_ENGINE_INTRINSIC_BINARY_SWITCH, NMO_ENGINE_BLOCK_NO_GRAPH_STATE_READ},
+        {bb_streaming_event, NMO_ENGINE_INTRINSIC_STREAM_V2, 0},
         {bb_nop, NMO_ENGINE_INTRINSIC_NOP, BB_LEAF_CAPS},
         {bb_parameter_selector, NMO_ENGINE_INTRINSIC_PARAMETER_SELECTOR, NMO_ENGINE_BLOCK_NO_GRAPH_STATE_READ},
         {bb_switch_on_parameter, NMO_ENGINE_INTRINSIC_SWITCH_ON_PARAMETER, NMO_ENGINE_BLOCK_NO_GRAPH_STATE_READ},

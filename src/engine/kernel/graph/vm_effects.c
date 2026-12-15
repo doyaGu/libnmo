@@ -91,3 +91,58 @@ void eng_vm_analyze(nmo_vm_proto_t *p)
     }
     p->exit_word = merged;
 }
+
+/* A switch arm may have exactly two effects: re-arm its own input next
+   frame and pulse one input of a streaming latch. No other consumer,
+   including another graph, can be elided. The ordinary branch route stays
+   intact for a changed latch or any other observable work in the graph. */
+void eng_vm_bind_feedback(nmo_engine_t *e, nmo_vm_proto_t *p)
+{
+    const eng_node_t *nodes = e->nodes.data;
+    const eng_io_t *ios = e->ios.data;
+    const eng_link_t *links = e->links.data;
+    for (uint32_t i = 0; i < p->child_count && i < 64; ++i) {
+        eng_vm_child_t *c = &p->children[i];
+        uint64_t *body = p->code + c->pc;
+        if ((uint8_t)*body != VM_BB_SWITCH_WORD || (uint8_t)body[1] != VM_FIRE_OUT_MULTI ||
+            (uint8_t)(body[1] >> 8) || !((body[1] >> 16) & 1u)) continue;
+        const eng_node_t *n = &nodes[c->node.idx];
+        if (n->input_count != 1 || n->output_count != 2) continue;
+        int32_t self = *eng_index(e, n->first_input);
+        if ((size_t)self >= e->ios.count || ios[self].is_output || (uint32_t)ios[self].node != c->node.idx)
+            continue;
+        for (unsigned arm = 0; arm < 2; ++arm) {
+            int32_t src = *eng_index(e, n->first_output + arm);
+            const eng_io_t *out = &ios[src];
+            if (out->link_count != 2) continue;
+            int32_t delay = -1, target = -1;
+            for (unsigned j = 0; j < 2; ++j) {
+                uint32_t k = (uint32_t)*eng_index(e, out->first_link + j);
+                if (k >= e->links.count || links[k].source != src) break;
+                if (!links[k].initial_delay) target = links[k].target;
+                else if (links[k].initial_delay == 1 && links[k].target == self && k < UINT16_MAX)
+                    delay = (int32_t)k;
+            }
+            if (delay < 0 || (size_t)target >= e->ios.count || ios[target].is_output) continue;
+            uint32_t j = 0;
+            while (j < p->child_count && p->children[j].node.idx != (uint32_t)ios[target].node) ++j;
+            if (j == p->child_count) continue;
+            const eng_vm_child_t *dst = &p->children[j];
+            const eng_node_t *latch = &nodes[dst->node.idx];
+            if ((uint8_t)p->code[dst->pc] != VM_CALL_BB_HOST || !dst->poll.mask ||
+                (latch->intrinsic != NMO_ENGINE_INTRINSIC_STREAM_V1 &&
+                 latch->intrinsic != NMO_ENGINE_INTRINSIC_STREAM_V2)) continue;
+            uint32_t pin = 0;
+            while (pin < latch->input_count && *eng_index(e, latch->first_input + pin) != target) ++pin;
+            if (pin == latch->input_count) continue;
+            /* A:B names one latch per switch. D holds eligible arms in
+               bits 0..1 and the corresponding input ordinals in 2..4 and 5..7. */
+            uint16_t bound = (uint16_t)(*body >> 16);
+            if (bound && bound != j + 1u) continue;
+            *body |= ((uint64_t)(j + 1u) << 16) | (UINT64_C(1) << (8 + arm));
+            *body |= (uint64_t)pin << (10 + 3 * arm);
+            c->branch[arm] = (uint16_t)delay;
+            p->polls |= UINT64_C(1) << i;
+        }
+    }
+}

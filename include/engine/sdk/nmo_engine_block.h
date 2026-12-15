@@ -100,6 +100,10 @@ typedef enum nmo_engine_block_intrinsic {
     /* With an allocated word of state and both inputs idle, the only
        effect is to stay active. Pending outputs still require dispatch. */
     NMO_ENGINE_INTRINSIC_LISTENER,
+    /* A repeated single input has no effect when its index (v1 output)
+       or one-hot bit (v2 local) is already latched. */
+    NMO_ENGINE_INTRINSIC_STREAM_V1,
+    NMO_ENGINE_INTRINSIC_STREAM_V2,
 
 } nmo_engine_block_intrinsic_t;
 

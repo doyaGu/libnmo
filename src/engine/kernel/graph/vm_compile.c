@@ -622,22 +622,33 @@ static void analyze_polls(eng_vm_ir_t *ir)
         bool listener = op == VM_CALL_BB_HOST && n->fn &&
                         n->intrinsic == NMO_ENGINE_INTRINSIC_LISTENER &&
                         !(n->block && n->block->search_flow);
-        if (op != VM_BB_KEY_EVENT && op != VM_BB_SWITCH_ON_MSG && !listener) continue;
-        if (n->input_count != 2 || n->output_count > 14) continue;
+        bool stream = op == VM_CALL_BB_HOST && n->fn &&
+                      (n->intrinsic == NMO_ENGINE_INTRINSIC_STREAM_V1 ||
+                       n->intrinsic == NMO_ENGINE_INTRINSIC_STREAM_V2) &&
+                      !(n->block && n->block->search_flow);
+        if (op != VM_BB_KEY_EVENT && op != VM_BB_SWITCH_ON_MSG && !listener && !stream) continue;
+        uint32_t inputs = n->input_count;
+        if (stream ? (inputs < 1 || inputs > 8) : inputs != 2) continue;
+        if (n->output_count > 16 - inputs) continue;
         uint32_t first = (uint32_t)*eng_index(e, n->first_input);
         if (first > UINT16_MAX) continue;
         uint16_t mask = 0;
-        for (uint32_t i = 0; i < 2 + n->output_count; ++i) {
-            uint32_t io = (uint32_t)*eng_index(e, i < 2 ? n->first_input + i : n->first_output + (i - 2));
-            if (io >= e->ios.count || io - first >= 16 || (io >> 6) != (first >> 6)) {
+        for (uint32_t i = 0; i < inputs + n->output_count; ++i) {
+            uint32_t io = (uint32_t)*eng_index(e, i < inputs ? n->first_input + i : n->first_output + (i - inputs));
+            if (io >= e->ios.count || io - first >= 16 || (!stream && (io >> 6) != (first >> 6))) {
                 mask = 0;
                 break;
             }
-            mask |= (uint16_t)(1u << (io - first));
+            uint16_t bit = (uint16_t)(1u << (io - first));
+            if (stream && (mask & bit)) {
+                mask = 0;
+                break;
+            }
+            mask |= bit;
         }
         c->poll.first = (uint16_t)first;
         c->poll.mask = mask;
-        if (mask && j < 64) p->polls |= UINT64_C(1) << j;
+        if (mask && !stream && j < 64) p->polls |= UINT64_C(1) << j;
     }
 }
 
@@ -949,6 +960,7 @@ eng_vm_plan_t *eng_vm_compile(nmo_engine_t *e, uint32_t graph)
     for (size_t i = 0; i < ir.instructions.count; ++i)
         p->code[i] = pack(NMO_ARRAY_DATA(eng_ir_inst_t, &ir.instructions)[i]);
     nmo_array_dispose(&ir.instructions);
+    eng_vm_bind_feedback(e, p);
 #ifdef NMO_VM_GRAPH_SSA
     eng_vm_analyze(p);
 #endif

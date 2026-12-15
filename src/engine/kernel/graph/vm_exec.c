@@ -1157,6 +1157,25 @@ void eng_vm_prepare_scripts(nmo_engine_t *e)
    Count graph invocations, never elapsed time. The world word remains the
    authoritative distance to wakeup, even after a restore or a local edit.
    Pending pulses, expiry and observable callbacks always use normal dispatch. */
+static bool latch_unchanged(nmo_engine_t *e, const eng_vm_child_t *c, unsigned pin)
+{
+    uint32_t child = c->node.idx;
+    if (eng_node_active(e, child) || eng_node_in_stack(e, child)) return false;
+    uint32_t first = c->poll.first, shift = first & 63;
+    uint64_t live = eng_bitmap_word(&e->hot.io_active_bits, first) >> shift;
+    if (shift > 48 && (c->poll.mask >> (64 - shift)))
+        live |= eng_bitmap_word(&e->hot.io_active_bits, first + 64 - shift) << (64 - shift);
+    if (live & c->poll.mask) return false;
+    const eng_node_t *n = node_at(e, child);
+    bool legacy = n->intrinsic == NMO_ENGINE_INTRINSIC_STREAM_V1;
+    if (!(legacy ? n->pout_count : n->local_count)) return false;
+    eng_param_h slot = {(uint32_t)*eng_index(e, legacy ? n->first_pout : n->first_local)};
+    if (slot.idx >= e->params.count || eng_param_size_tag(e, slot) != 4) return false;
+    const eng_param_t *state = &NMO_ARRAY_DATA(eng_param_t, &e->params)[slot.idx];
+    if (state->kind != (legacy ? ENG_PARAM_OUTPUT : ENG_PARAM_LOCAL) || state->myself) return false;
+    return eng_param_load_u32_fast(e, slot) == (legacy ? pin : 1u << pin);
+}
+
 static inline bool defer_graph(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *plan)
 {
     uint64_t ready = plan->active;
@@ -1186,7 +1205,7 @@ static inline bool defer_graph(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *p
         eng_param_store_u32_fast(e, word, delay - 1);
     } else if (ready) {
         int32_t iterations = 0;
-        uint32_t delayed = 0;
+        uint32_t delayed = 0, latch = 0;
         for (uint64_t bits = ready; bits; bits &= bits - 1) {
             const eng_vm_child_t *c = &p->children[low_bit(bits)];
             uint64_t ins = p->code[c->pc];
@@ -1208,6 +1227,15 @@ static inline bool defer_graph(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *p
                 uint32_t first = (uint32_t)(route >> 32);
                 if ((eng_bitmap_word(&e->hot.io_active_bits, first) >> (first & 63)) &
                     (uint16_t)(route >> 16)) return false;
+                uint16_t event = (uint16_t)(ins >> 16);
+                if (event) {
+                    /* At most one synthetic activation. Another pulse could
+                       coalesce with it or change the latch before its turn. */
+                    unsigned pin = (unsigned)(ins >> (10 + 3 * arm)) & 7u;
+                    if (latch || iterations++ > e->options.max_iterations ||
+                        !latch_unchanged(e, &p->children[event - 1u], pin)) return false;
+                    latch = event;
+                }
                 ++delayed;
                 continue;
             }
@@ -1227,6 +1255,7 @@ static inline bool defer_graph(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *p
         }
         if (eng_count_executions(e)) e->profile.frame.links_delayed += (int32_t)delayed;
         e->vm_host->inline_calls += (uint32_t)iterations;
+        if (latch) count_node(e, p->children[latch - 1u].node.idx, true);
         for (uint64_t bits = ready; bits; bits &= bits - 1) {
             uint32_t child = p->children[low_bit(bits)].node.idx;
             eng_set_node_in_stack(e, child, false);
