@@ -374,4 +374,55 @@ TEST(engine_vm, nested_idle_keys_rebuild_the_execution_mask)
     fixture_end(pair + 1);
 }
 
+TEST(engine_vm, spring_reads_live_pins_and_honors_stop_after_resume)
+{
+    engine_fixture_t pair[2];
+    nmo_object_id_t follower = 0, leader = 0, ref = 0, block = 0;
+    for (int i = 0; i < 2; ++i) {
+        engine_fixture_t *f = pair + i;
+        fixture_begin_document(f);
+        follower = fixture_create(f, NMO_CID_3DENTITY, "Follower");
+        leader = fixture_create(f, NMO_CID_3DENTITY, "Leader");
+        ref = fixture_create(f, NMO_CID_3DENTITY, "Frame");
+        f->script_id = fixture_add_script(f, "Script", &f->script_in);
+        fixture_begin_edit(f);
+        block = fixture_block(f, NMO_GUID(0x0fd4755f, 0x7de22dc8), "Spring");
+        fixture_link(f, f->script_in, BLOCK_IN(f, block, 0), 0);
+        fixture_input_int(f, fixture_target(f, block), (int32_t)follower);
+        fixture_input_int(f, BLOCK_PIN(f, block, 0), (int32_t)leader);
+        fixture_input_int(f, BLOCK_PIN(f, block, 10), (int32_t)ref);
+        for (int k = 1; k < 12; ++k) {
+            if (k == 10) continue;
+            const float value = k <= 3 ? 0.5f : 0.0f;
+            fixture_input_value(f, BLOCK_PIN(f, block, k), &value, sizeof(value));
+        }
+        vm_start(f, i ? NMO_ENGINE_EXEC_DISABLE_VM : 0);
+    }
+    for (int step = 0; step < 7; ++step) {
+        for (int i = 0; i < 2; ++i) {
+            nmo_engine_t *e = pair[i].engine;
+            float m[16] = {1,0,0,0, 0,1,0,0, 0,0,1,0, 12,2,-3,1};
+            ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(e, leader, m, false));
+            m[0] = step < 3 ? 2 : -1;
+            m[12] = step < 3 ? 1 : -2;
+            ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(e, ref, m, false));
+            if (step == 4) {
+                const float force = -0.25f;
+                nmo_engine_block_t b = {.engine = e, .node = eng_map_get(&e->node_map, block)};
+                ASSERT_EQ(NMO_OK, nmo_engine_block_set_input_source_value(&b, 1, &force, sizeof(force)));
+            }
+            if (step == 6)
+                ASSERT_EQ(NMO_OK, nmo_engine_set_io_active(e, BLOCK_IN(&pair[i], block, 1), true));
+        }
+        vm_pair_step(pair);
+        float a[16], b[16];
+        ASSERT_TRUE(nmo_engine_entity_world_matrix(pair[0].engine, follower, a));
+        ASSERT_TRUE(nmo_engine_entity_world_matrix(pair[1].engine, follower, b));
+        ASSERT_MEM_EQ(a, b, sizeof(a));
+        ASSERT_EQ(step != 6, nmo_engine_behavior_is_active(pair->engine, block));
+    }
+    fixture_end(pair);
+    fixture_end(pair + 1);
+}
+
 #endif

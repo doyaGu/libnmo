@@ -33,6 +33,23 @@ static void read_spring(nmo_engine_block_t *b, void *result)
     s->max_distance = bb_input_float(b, 11, 0.0f);
 }
 
+/* Only storage values belong in the decode. Object validity, positions
+   and the time step must be read from the live scene on each call. */
+typedef struct spring_tick {
+    spring_settings_t settings;
+    nmo_object_id_t object, frame;
+    int32_t active;
+} spring_tick_t;
+
+static void decode_spring(nmo_engine_block_t *b, void *result)
+{
+    spring_tick_t *tick = result;
+    tick->object = nmo_engine_block_get_input_object(b, 0);
+    tick->frame = nmo_engine_block_get_input_object(b, 10);
+    tick->active = bb_local_int(b, 0, 0);
+    read_spring(b, &tick->settings);
+}
+
 /*
  * TT Set Dynamic Position: each frame the target follows the object like a
  * spring (Force, Damping and Offset per axis, in the coordinate system's
@@ -44,29 +61,38 @@ int tt_toolbox_set_dynamic_position(nmo_engine_block_t *b)
     if (target == 0) {
         return NMO_ENGINE_BR_OWNERERROR;
     }
-    nmo_object_id_t frame = toolbox_input_entity(b, 10);
+    const uint64_t inputs = (1u << 12) - 1u;
+    spring_tick_t tick;
+    nmo_object_id_t frame, object;
     bool status = false;
-    if (nmo_engine_block_is_input_active(b, 1)) {
-        bb_deactivate_input(b, 1);
-        int32_t off = 0;
-        nmo_engine_block_set_local_value(b, 0, &off, sizeof(off));
+    if (nmo_engine_block_resume_parameters(b, inputs, 1, decode_spring, &tick, sizeof(tick))) {
+        frame = toolbox_entity(b, tick.frame);
+        object = tick.object;
+        status = tick.active != 0;
     } else {
-        if (nmo_engine_block_is_input_active(b, 0)) {
-            bb_deactivate_input(b, 0);
-            bb_activate_output(b, 0);
-            int32_t on = 1;
-            nmo_engine_block_set_local_value(b, 0, &on, sizeof(on));
-            nmo_vector_t start = entity_position(b, target, frame);
-            nmo_engine_block_set_local_value(b, 1, &start, sizeof(start));
-            return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
+        frame = toolbox_input_entity(b, 10);
+        if (nmo_engine_block_is_input_active(b, 1)) {
+            bb_deactivate_input(b, 1);
+            int32_t off = 0;
+            nmo_engine_block_set_local_value(b, 0, &off, sizeof(off));
+        } else {
+            if (nmo_engine_block_is_input_active(b, 0)) {
+                bb_deactivate_input(b, 0);
+                bb_activate_output(b, 0);
+                int32_t on = 1;
+                nmo_engine_block_set_local_value(b, 0, &on, sizeof(on));
+                nmo_vector_t start = entity_position(b, target, frame);
+                nmo_engine_block_set_local_value(b, 1, &start, sizeof(start));
+                return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
+            }
+            status = bb_local_int(b, 0, 0) != 0;
         }
-        status = bb_local_int(b, 0, 0) != 0;
+        object = nmo_engine_block_get_input_object(b, 0);
     }
-    nmo_object_id_t object = toolbox_input_entity(b, 0);
-    if (object == 0) {
+    float xyz[3];
+    if (nmo_engine_block_entity_position(b, object, frame, xyz) != NMO_OK)
         return NMO_ENGINE_BR_OWNERERROR;
-    }
-    nmo_vector_t object_position = entity_position(b, object, frame);
+    nmo_vector_t object_position = {xyz[0], xyz[1], xyz[2]};
     nmo_vector_t old_target = {0.0f, 0.0f, 0.0f};
     nmo_engine_block_get_local_value(b, 1, &old_target, sizeof(old_target));
     nmo_vector_t target_position = entity_position(b, target, frame);
@@ -77,16 +103,18 @@ int tt_toolbox_set_dynamic_position(nmo_engine_block_t *b)
                               object_position.y - target_position.y,
                               object_position.z - target_position.z};
     const float factor = nmo_engine_block_delta_time(b) * 0.001f;
-    /* The preceding local write may feed these pins. Gather only live,
-       directly stored words here. Computed pins keep their use order. */
-    spring_settings_t settings;
-    const uint64_t pins = (0x1ffu << 1) | (1u << 11);
-    nmo_engine_block_decode_parameters(b, pins, 0, read_spring, &settings, sizeof(settings));
-    const float *axes = settings.axes;
+    /* The previous position can alias a spring input. Revalidate the
+       dependency set after writing it, even on a resumed tick. Computed
+       sources always use the original order and are never read twice. */
+    if (!nmo_engine_block_try_decode_parameters(b, inputs, 1, decode_spring, &tick, sizeof(tick))) {
+        const uint64_t pins = (0x1ffu << 1) | (1u << 11);
+        nmo_engine_block_decode_parameters(b, pins, 0, read_spring, &tick.settings, sizeof(tick.settings));
+    }
+    const float *axes = tick.settings.axes;
     const float force[3] = {axes[0] * factor, axes[1] * factor, axes[2] * factor};
     const float *damping = axes + 3;
     const float *offset = axes + 6;
-    float max_distance = settings.max_distance;
+    float max_distance = tick.settings.max_distance;
     target_position.x += (offset_to.x - offset[0]) * force[0] + delta.x * damping[0];
     target_position.y += (offset_to.y - offset[1]) * force[1] + delta.y * damping[1];
     target_position.z += (offset_to.z - offset[2]) * force[2] + delta.z * damping[2];
