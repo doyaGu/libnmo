@@ -982,7 +982,44 @@ TEST(engine_runtime_opt, hot_parameter_transitions_and_function_contract)
     fixture_end(&f);
 }
 
+static int grow_behavior_rows(nmo_engine_block_t *b)
+{
+    uint32_t *calls = nmo_engine_block_user_data(b);
+    nmo_engine_block_activate_input(b, 0, false);
+    if ((*calls)++ == 0) {
+        /* Relocate the sparse slice while the manager is walking its owner. */
+        for (unsigned i = 0; i < 64; ++i) {
+            nmo_object_id_t id = nmo_engine_object_create(b->engine, NMO_CID_3DENTITY, "Extra", true);
+            if (!id || !eng_beobject_ensure(b->engine, id)) return NMO_ENGINE_BR_GENERICERROR;
+        }
+    }
+    return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
+}
+
+TEST(engine_runtime_opt, scheduler_refreshes_rows_after_a_callback)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t block = fixture_block(&f, GUID_NOP, "Grow");
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, block, 0), 0);
+    fixture_commit_bare(&f, NULL);
+    uint32_t calls = 0;
+    const nmo_engine_block_desc_t desc = {
+        .guid = GUID_NOP, .name = "Grow", .function = grow_behavior_rows, .user_data = &calls,
+    };
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &desc));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    uint32_t generation = f.engine->beobject_generation;
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_TRUE(f.engine->beobject_generation >= generation + 64u);
+    ASSERT_EQ(1u, calls);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(2u, calls);
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_runtime_opt, scheduler_refreshes_rows_after_a_callback);
     REGISTER_TEST(engine_runtime_opt, hot_parameter_transitions_and_function_contract);
 #ifdef NMO_HAS_CHECKPOINTS
     REGISTER_TEST(engine_runtime_opt, restore_execution_counter_and_trace_filter);

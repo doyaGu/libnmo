@@ -449,24 +449,6 @@ static inline eng_object_t *eng_beobjects_slice(const nmo_engine_t *engine, uint
     return (eng_object_t *)data;
 }
 
-static inline eng_object_t *eng_listed_object(nmo_engine_t *engine, size_t k, nmo_object_id_t id)
-{
-    /* Callbacks can remove an earlier entry, move the sparse slice or reuse a row. */
-    if (k >= engine->listed.count) return eng_beobject_held(engine, id);
-    eng_listed_t *slot = &NMO_ARRAY_DATA(eng_listed_t, &engine->listed)[k];
-    if (slot->id != id) return eng_beobject_held(engine, id);
-    uint32_t count;
-    eng_object_t *base = eng_beobjects_slice(engine, &count);
-    if (slot->generation == engine->beobject_generation && slot->row < count &&
-        base[slot->row].id == id) return &base[slot->row];
-    eng_object_t *object = eng_beobject_held(engine, id);
-    if (object != NULL) {
-        slot->row = (uint32_t)(object - base);
-        slot->generation = engine->beobject_generation;
-    }
-    return object;
-}
-
 static inline eng_attr_iter_t eng_attr_iter_init(const nmo_engine_t *engine)
 {
     void *data = NULL;

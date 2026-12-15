@@ -517,6 +517,35 @@ void eng_sort_listed(nmo_engine_t *engine)
     }
 }
 
+/* Local to one scheduler pass. A sparse grow publishes its add hook
+   before returning, and swap-removal invalidates the view before moving
+   the last row. Never retain the listed array or script indexes here. */
+typedef struct listed_view {
+    eng_object_t *base;
+    uint32_t count, generation;
+} listed_view_t;
+
+static inline eng_object_t *listed_object(nmo_engine_t *engine, listed_view_t *view,
+                                          size_t k, nmo_object_id_t id)
+{
+    /* Callbacks can remove an earlier entry, move the sparse slice or reuse a row. */
+    if (k >= engine->listed.count) return eng_beobject_held(engine, id);
+    eng_listed_t *slot = &NMO_ARRAY_DATA(eng_listed_t, &engine->listed)[k];
+    if (slot->id != id) return eng_beobject_held(engine, id);
+    if (view->generation != engine->beobject_generation || !view->base) {
+        view->base = eng_beobjects_slice(engine, &view->count);
+        view->generation = engine->beobject_generation;
+    }
+    if (slot->generation == view->generation && slot->row < view->count &&
+        view->base[slot->row].id == id) return &view->base[slot->row];
+    eng_object_t *object = eng_beobject_held(engine, id);
+    if (object != NULL) {
+        slot->row = (uint32_t)(object - view->base);
+        slot->generation = engine->beobject_generation;
+    }
+    return object;
+}
+
 /* ManageObjectsActivity: apply the additions and removals asked for last frame. */
 static nmo_status_t eng_manage_objects(nmo_engine_t *engine)
 {
@@ -546,10 +575,11 @@ static nmo_status_t eng_manage_objects(nmo_engine_t *engine)
     }
     engine->pending_objects.count = 0;
     if (removed) {
+        listed_view_t view = {0};
         eng_listed_t *list = engine->listed.data;
         size_t kept = 0;
         for (size_t k = 0; k < engine->listed.count; ++k) {
-            const eng_object_t *object = eng_listed_object(engine, k, list[k].id);
+            const eng_object_t *object = listed_object(engine, &view, k, list[k].id);
             if (object && object->listed) list[kept++] = list[k];
         }
         engine->listed.count = kept;
@@ -578,10 +608,11 @@ nmo_status_t eng_manager_execute(nmo_engine_t *engine)
         return status;
     }
 
+    listed_view_t view = {0};
     /* Scripts asked to (de)activate take the change before anything executes */
     for (size_t k = 0; engine->pending_scripts && k < engine->listed.count; k++) {
         nmo_object_id_t owner_id = NMO_ARRAY_DATA(eng_listed_t, &engine->listed)[k].id;
-        const eng_object_t *object = eng_listed_object(engine, k, owner_id);
+        const eng_object_t *object = listed_object(engine, &view, k, owner_id);
         for (uint32_t s = 0; object != NULL && s < object->script_count; s++) {
             int32_t script = *eng_index(engine, object->first_script + s);
             eng_node_t *node = eng_node(engine, script);
@@ -594,13 +625,13 @@ nmo_status_t eng_manager_execute(nmo_engine_t *engine)
             eng_behavior_activate(engine, script, active, reset);
             eng_clear_script_request(engine, eng_node(engine, script));
             eng_emit(engine, NMO_ENGINE_EVENT_ACTIVATE, script, 0, active ? 1 : 0);
-            object = eng_listed_object(engine, k, owner_id);
+            object = listed_object(engine, &view, k, owner_id);
         }
     }
 
     for (size_t k = 0; k < engine->listed.count; k++) {
         nmo_object_id_t owner = NMO_ARRAY_DATA(eng_listed_t, &engine->listed)[k].id;
-        const eng_object_t *cur = eng_listed_object(engine, k, owner);
+        const eng_object_t *cur = listed_object(engine, &view, k, owner);
         if (cur == NULL || cur->destroyed) continue;
         bool executed = false;
         if (engine->profile.enabled) {
@@ -610,7 +641,7 @@ nmo_status_t eng_manager_execute(nmo_engine_t *engine)
             status = eng_object_kinds_process(engine, owner, engine->delta);
             if (status != NMO_OK) return status;
             executed = true;
-            cur = eng_listed_object(engine, k, owner);
+            cur = listed_object(engine, &view, k, owner);
         }
         for (uint32_t s = 0; cur != NULL && s < cur->script_count; s++) {
             int32_t script = *eng_index(engine, cur->first_script + s);
@@ -621,7 +652,7 @@ nmo_status_t eng_manager_execute(nmo_engine_t *engine)
                 if (engine->failed) {
                     return NMO_ERR_VALIDATION_FAILED;
                 }
-                cur = eng_listed_object(engine, k, owner);
+                cur = listed_object(engine, &view, k, owner);
             }
         }
         if (!executed && eng_object_class(engine, owner) != NMO_CID_CHARACTER) {
