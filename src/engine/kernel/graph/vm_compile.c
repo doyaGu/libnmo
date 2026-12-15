@@ -832,6 +832,7 @@ static void bind_plan(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *plan)
     const nmo_vm_proto_t *p = &plan->proto;
     plan->sleep.ready = 0;
     plan->accounting.ready = 0;
+    plan->tick.ready = 0;
     plan->sleepers = p->polls;
     for (uint32_t i = 0; i < p->child_count; ++i) {
         uint32_t node = p->children[i].node.idx;
@@ -846,7 +847,16 @@ static void bind_plan(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *plan)
                     break;
                 }
             }
-            if (plain) plan->sleepers |= UINT64_C(1) << i;
+            if (plain) {
+                plan->sleepers |= UINT64_C(1) << i;
+                const eng_vm_child_t *c = &p->children[i];
+                if (c->poll.mask && (node >> 6) == (graph >> 6)) {
+                    plan->tick.ready = UINT64_C(1) << i;
+                    plan->tick.first = c->poll.first;
+                    plan->tick.controls = (uint64_t)c->poll.mask << (c->poll.first & 63);
+                    plan->tick.slot.idx = (uint32_t)(p->code[c->pc] >> 32);
+                }
+            }
         }
         eng_vm_slot_t *s = &h->vm_cache[node];
         s->bound = true;

@@ -131,6 +131,12 @@ typedef struct eng_vm_plan {
         uint64_t ready, nodes;
         uint32_t latch, blocks;
     } accounting;
+    /* Fused caller-to-countdown edge. No value or borrowed address. */
+    struct {
+        uint64_t ready, controls;
+        uint32_t first;
+        eng_param_h slot;
+    } tick;
     /* Host-only subscriptions. A successful full poll arms the exact
        ready set until an input, parameter, or control write wakes it. */
     struct {

@@ -1408,6 +1408,7 @@ TEST(engine_vm, wave_chain_forwards_only_shared_words)
 
 TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_vm, single_host_region_resumes_after_replacement);
+    REGISTER_TEST(engine_vm, sibling_countdowns_observe_local_edits_and_stop);
     REGISTER_TEST(engine_vm, spring_reads_live_pins_and_honors_stop_after_resume);
     REGISTER_TEST(engine_vm, nested_idle_keys_rebuild_the_execution_mask);
     REGISTER_TEST(engine_vm, nested_feedback_wakes_and_counts_once);

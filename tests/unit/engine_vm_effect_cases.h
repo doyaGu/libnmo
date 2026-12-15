@@ -479,4 +479,47 @@ TEST(engine_vm, single_host_region_resumes_after_replacement)
     fixture_end(pair + 1);
 }
 
+TEST(engine_vm, sibling_countdowns_observe_local_edits_and_stop)
+{
+    engine_fixture_t pair[2];
+    nmo_object_id_t graph[2], block[2], delay[2];
+    for (int i = 0; i < 2; ++i) {
+        engine_fixture_t *f = pair + i;
+        fixture_begin(f);
+        for (int j = 0; j < 2; ++j) {
+            ASSERT_EQ(NMO_OK, nmo_script_edit_add_graph(f->tx, f->script_id, "Sub", &graph[j]));
+            block[j] = fixture_block_in(f, graph[j], NMO_GUID(0x2a2a63ca, 0x00826175), "Countdown");
+            for (int k = 0; k < 8; ++k) fixture_input_int(f, BLOCK_PIN(f, block[j], k), 0);
+        }
+        vm_start(f, NMO_ENGINE_EXEC_SKIP_COUNTERS | (i ? NMO_ENGINE_EXEC_DISABLE_VM : 0));
+        for (int j = 0; j < 2; ++j) {
+            int32_t idx = eng_map_get(&f->engine->node_map, block[j]);
+            nmo_engine_block_t b = {.engine = f->engine, .node = idx};
+            delay[j] = nmo_engine_block_local_parameter_id(&b, 1);
+            int32_t initial = 24;
+            ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f->engine, delay[j], &initial, 4));
+            eng_set_node_active(f->engine, eng_map_get(&f->engine->node_map, graph[j]), true);
+            eng_set_node_active(f->engine, idx, true);
+        }
+    }
+    for (int step = 0; step < 6; ++step) {
+        for (int i = 0; i < 2; ++i) {
+            engine_fixture_t *f = pair + i;
+            int32_t edit = 8;
+            if (step == 3) ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f->engine, delay[0], &edit, 4));
+            if (step == 4)
+                ASSERT_EQ(NMO_OK, nmo_engine_set_io_active(f->engine, BLOCK_IN(f, block[1], 1), true));
+        }
+        vm_pair_step(pair);
+        ASSERT_EQ(pair[1].engine->block_executions, pair->engine->block_executions);
+    }
+    int32_t left = 0;
+    read_value(pair, delay[0], &left, 4);
+    ASSERT_EQ(5, left);
+    read_value(pair, delay[1], &left, 4);
+    ASSERT_EQ(20, left);
+    fixture_end(pair);
+    fixture_end(pair + 1);
+}
+
 #endif
