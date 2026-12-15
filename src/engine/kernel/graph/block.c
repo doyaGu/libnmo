@@ -633,6 +633,8 @@ typedef struct eng_vm_decoded {
     size_t size;
     uint32_t count;
     bool dirty;
+    uint32_t control;
+    uint64_t pulses;
     eng_vm_reader_t readers[];
 } eng_vm_decoded_t;
 
@@ -708,6 +710,18 @@ static bool try_decode(nmo_engine_block_t *block, bool check_target, uint64_t in
     eng_vm_release_decoder(e, map);
     map->decoded = d;
     *d = (eng_vm_decoded_t){.inputs = inputs, .locals = locals, .epoch = epoch, .size = size, .count = count};
+    /* The control ports share the decoder's topology lifetime. Compile
+       their membership once, but sample the world word on every resume. */
+    const eng_node_t *node = eng_block_node(block);
+    for (uint32_t i = 0; i < node->input_count; ++i) {
+        uint32_t io = (uint32_t)*eng_index(e, node->first_input + i);
+        if (i == 0) d->control = io;
+        if (io >= e->ios.count || (io >> 6) != (d->control >> 6)) {
+            d->pulses = 0;
+            break;
+        }
+        d->pulses |= UINT64_C(1) << (io & 63);
+    }
     for (uint32_t i = 0; i < count; ++i) {
         eng_vm_reader_t **head = &h->watched[slots[i]];
         d->readers[i] = (eng_vm_reader_t){*head, &d->dirty, slots[i]};
@@ -743,9 +757,13 @@ bool nmo_engine_block_resume_parameters(const nmo_engine_block_t *block, uint64_
         d->size != size || d->inputs != inputs || d->locals != locals) return false;
     const eng_node_t *n = eng_block_node(block);
     if (n->target >= 0 && map->target.idx == ENG_HANDLE_NULL) return false;
-    for (uint32_t i = 0; i < n->input_count; ++i) {
-        uint32_t id = (uint32_t)*eng_index(e, n->first_input + i);
-        if (id >= e->ios.count || eng_io_active(e, id)) return false;
+    if (d->pulses) {
+        if (eng_bitmap_word(&e->hot.io_active_bits, d->control) & d->pulses) return false;
+    } else {
+        for (uint32_t i = 0; i < n->input_count; ++i) {
+            uint32_t id = (uint32_t)*eng_index(e, n->first_input + i);
+            if (id >= e->ios.count || eng_io_active(e, id)) return false;
+        }
     }
     memcpy(result, d->readers + d->count, size);
     return true;
