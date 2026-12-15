@@ -30,6 +30,15 @@ TEST(engine_vm, repeated_publication_repairs_an_independently_written_leaf)
         read_value(&f, to, &read, 4);
         ASSERT_EQ(words[j], read);
     }
+    /* Changing the output width also changes the publication plan.
+       Repeating the same vector must still repair a stale leaf. */
+    const uint32_t vector[3] = {0x80000000u, 0x7fc01234u, 0x3f800000u};
+    uint32_t leaf[3] = {0};
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, from, vector, sizeof(vector)));
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, to, leaf, sizeof(leaf)));
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, from, vector, sizeof(vector)));
+    read_value(&f, to, leaf, sizeof(leaf));
+    ASSERT_MEM_EQ(vector, leaf, sizeof(leaf));
     int copies = 0;
     eng_param_t *params = f.engine->params.data;
     nmo_engine_param_delete_hooks_t hooks = {

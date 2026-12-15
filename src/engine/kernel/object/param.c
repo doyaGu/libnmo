@@ -523,6 +523,20 @@ nmo_status_t eng_param_write(nmo_engine_t *engine, eng_param_t *param, const voi
     if (size == 0) {
         size = param->value.size;
     }
+    /* Snapshot all three components before detaching a page. Publishing
+       an unchanged output is still required to repair independent leaves. */
+    if (size == 12 && param->value.size == 12 && data && !param->value.data &&
+        param->slot_plus_one && !param->array_value && !param->deletion_shortcuts) {
+        uint32_t words[3];
+        memcpy(words, data, sizeof(words));
+        uint32_t index = param->slot_plus_one - 1u;
+        if (param->kind != ENG_PARAM_OUTPUT || memcmp(eng_param_slot_ro(engine, index), words, sizeof(words))) {
+            void *dst = eng_param_slot_mut(engine, index);
+            if (!dst) return NMO_ERR_NOMEM;
+            memcpy(dst, words, sizeof(words));
+        }
+        return eng_param_data_changed(engine, param);
+    }
     /* A stable inline word needs no resize. Read before taking the write
        barrier because data can be borrowed from this very page. */
     if (size == sizeof(uint32_t) && param->value.size == size && data &&
