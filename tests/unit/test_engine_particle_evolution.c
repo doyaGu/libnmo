@@ -275,7 +275,40 @@ TEST(engine_particle_evolution, world_bounds_follow_reference_edits_and_restore)
     fixture_end(&f);
 }
 
+TEST(engine_particle_evolution, batch_matches_ordered_single_steps)
+{
+    for (int split = 0; split < 18; ++split) {
+        eng_particle_t batch[18], single[18];
+        float lo[4] = {100, 100, 100, 100}, hi[4] = {-100, -100, -100, -100};
+        float a[4], b[4];
+        memcpy(a, lo, sizeof(a));
+        memcpy(b, hi, sizeof(b));
+        for (int j = 0; j < 18; ++j) {
+            batch[j] = (eng_particle_t){
+                .life = j == split ? 0.25f : j == 15 ? 0 : 1.5f,
+                .pos = {j ? 0.0f : -0.0f, j, -j}, .dir = {0, -2, 3},
+                .color = {0, 0.5f, 1, 0}, .dcolor = {-1, 0.25f, 2, 1},
+                .dsize = 0.25f, .frame = j, .dangle = 1, .bounce = j
+            };
+        }
+        uint32_t nan = UINT32_C(0x7fc00042);
+        memcpy(&batch[3].dir[2], &nan, sizeof(nan));
+        memcpy(single, batch, sizeof(batch));
+        size_t count = eng_particle_integrate_size_color(batch, 18, 1, lo, hi);
+        size_t kept = 0;
+        for (int j = 0; j < 18; ++j) {
+            if (eng_particle_integrate_size_color(single + j, 1, 1, a, b))
+                single[kept++] = single[j];
+        }
+        ASSERT_EQ(kept, count);
+        ASSERT_MEM_EQ(single, batch, kept * sizeof(*single));
+        ASSERT_MEM_EQ(a, lo, sizeof(a));
+        ASSERT_MEM_EQ(b, hi, sizeof(b));
+    }
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_particle_evolution, batch_matches_ordered_single_steps);
     REGISTER_TEST(engine_particle_evolution, world_bounds_follow_reference_edits_and_restore);
     REGISTER_TEST(engine_particle_evolution, cohort_clipping_retirement_and_scalar_fallback);
     REGISTER_TEST(engine_particle_evolution, full_steps_then_clip_before_compaction);

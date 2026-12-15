@@ -60,6 +60,21 @@ size_t eng_particle_integrate_size_color(eng_particle_t *particles, size_t count
        nonpositive/unordered step needs the general compaction loop. */
     eng_particle_t *dst = particles;
 full_steps:
+    /* Test a run before modifying any of its lanes. The bitwise predicate
+       lets the compiler combine the independent comparisons. Keep endpoint
+       reductions in input order for NaNs and signed-zero ties. A partial
+       run stops at the first exception and resumes after a clipped step. */
+    while (count >= 5 && delta > 0.0f &&
+           ((dst[0].life >= delta) & (dst[1].life >= delta) & (dst[2].life >= delta) &
+            (dst[3].life >= delta) & (dst[4].life >= delta))) {
+        integrate_one(dst, dst, delta, lo, hi);
+        integrate_one(dst + 1, dst + 1, delta, lo, hi);
+        integrate_one(dst + 2, dst + 2, delta, lo, hi);
+        integrate_one(dst + 3, dst + 3, delta, lo, hi);
+        integrate_one(dst + 4, dst + 4, delta, lo, hi);
+        dst += 5;
+        count -= 5;
+    }
     while (delta > 0.0f && count && dst->life >= delta) {
         integrate_one(dst, dst, delta, lo, hi);
         ++dst;
