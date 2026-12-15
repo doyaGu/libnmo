@@ -51,8 +51,12 @@ nmo_object_id_t nmo_engine_group_nearest_except(nmo_engine_t *engine, nmo_object
 {
     float nearest = FLT_MAX;
     nmo_object_id_t result = 0;
-    for (int32_t i = 0; engine != NULL && i < count; i++) {
-        nmo_object_id_t id = nmo_engine_group_object(engine, group, i);
+    /* The caller's count can predate a parameter operation. Resolve membership
+       here, once, after that operation. World-space position reads neither
+       reenter the engine nor edit the group. */
+    const eng_group_t *members = count > 0 ? eng_find_group(engine, group) : NULL;
+    for (int32_t i = 0; members && i < count && (size_t)i < members->count; i++) {
+        nmo_object_id_t id = members->objects[i];
         int32_t entity = eng_entity_index(engine, id);
         if (id == except || entity < 0) continue;
         const eng_vector_t p = eng_entity_position(engine, entity, -1);
