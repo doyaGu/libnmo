@@ -6,12 +6,12 @@
 
 int tt_gravity_sky(nmo_engine_block_t *block)
 {
-    nmo_engine_sky_prism_geometry_t geometry = {
-        .sides = bb_local_int(block, 0, 4),
-        .top = bb_local_int(block, 1, 0) != 0,
-        .bottom = bb_local_int(block, 2, 0) != 0,
-    };
     if (bb_input_active(block, 0)) {
+        nmo_engine_sky_prism_geometry_t geometry = {
+            .sides = bb_local_int(block, 0, 4),
+            .top = bb_local_int(block, 1, 0) != 0,
+            .bottom = bb_local_int(block, 2, 0) != 0,
+        };
         bb_deactivate_input(block, 0);
         bb_activate_output(block, 0);
         if (!nmo_engine_block_reserve_sky_prism(block)) {
@@ -32,8 +32,16 @@ int tt_gravity_sky(nmo_engine_block_t *block)
         return NMO_ENGINE_BR_PARAMETERERROR;
     }
     const int32_t material_count = nmo_engine_block_sky_prism_material_count(block);
-    for (int32_t m = 0; m < material_count; m++) {
-        nmo_engine_block_set_sky_prism_material(block, m, nmo_engine_block_get_input_object(block, 7 + m));
+    /* Only direct words can be gathered before the first assignment.
+       An operation on a later pin may inspect an earlier material. */
+    nmo_object_id_t materials[32];
+    if (material_count > 0 && material_count <= (int32_t)(sizeof(materials) / sizeof(materials[0])) &&
+        nmo_engine_block_try_read_inputs(block, 7, (uint32_t)material_count, sizeof(*materials), materials)) {
+        nmo_engine_block_update_sky_prism_materials(block, materials, material_count);
+    } else {
+        for (int32_t m = 0; m < material_count; m++) {
+            nmo_engine_block_set_sky_prism_material(block, m, nmo_engine_block_get_input_object(block, 7 + m));
+        }
     }
     nmo_color_t color = {1.0f, 1.0f, 1.0f, 0.0f};
     nmo_engine_block_get_input_value(block, 1, &color, sizeof(color));

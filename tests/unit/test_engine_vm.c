@@ -1,4 +1,6 @@
 #include "engine_fixture.h"
+#include "engine/nmo_engine_render.h"
+#include "type/nmo_object_guids.h"
 #include "object/builtin/nmo_behaviorlink_schemas.h"
 #include "object/builtin/nmo_parameterin_schemas.h"
 #include "engine/nmo_engine_diagnostics.h"
@@ -562,6 +564,51 @@ TEST(engine_vm, fanout_consumes_unconnected_outputs_across_mask_limit)
         fixture_end(pair);
         fixture_end(pair + 1);
     }
+}
+
+TEST(engine_vm, prism_materials_follow_live_inputs_in_face_order)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t a = fixture_create(&f, NMO_CID_MATERIAL, "East");
+    nmo_object_id_t b = fixture_create(&f, NMO_CID_MATERIAL, "West");
+    nmo_object_id_t sky = fixture_block(&f, NMO_GUID(0x36691920, 0x3b261630), "Sky");
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, sky, 0), 0);
+    /* The base prototype has no variable material pins. */
+    const nmo_behavior_state_t *node = fixture_state(&f, sky);
+    for (size_t i = node->in_parameters.count; i < 11; ++i) {
+        nmo_object_id_t pin;
+        ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, sky, NMO_SCRIPT_EDIT_PARAM_IN,
+                                                       CKPGUID_MATERIAL, "Face", &pin));
+    }
+    const nmo_object_id_t materials[] = {a, 0, b, a};
+    for (int i = 0; i < 4; ++i) {
+        ASSERT_TRUE(BLOCK_PIN(&f, sky, 7 + i) != 0);
+        fixture_input_int(&f, BLOCK_PIN(&f, sky, 7 + i), (int32_t)materials[i]);
+    }
+    fixture_commit(&f, NULL);
+    nmo_engine_block_t block = {.engine = f.engine, .node = eng_map_get(&f.engine->node_map, sky)};
+    nmo_object_id_t sides = nmo_engine_block_local_parameter_id(&block, 0);
+    nmo_object_id_t top = nmo_engine_block_local_parameter_id(&block, 1);
+    nmo_object_id_t bottom = nmo_engine_block_local_parameter_id(&block, 2);
+    const int32_t four = 4, no = 0;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, sides, &four, sizeof(four)));
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, top, &no, sizeof(no)));
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, bottom, &no, sizeof(no)));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    nmo_object_id_t mesh = nmo_engine_object_named(f.engine, "TT_Sky_Mesh", NMO_CID_MESH);
+    ASSERT_TRUE(mesh != 0);
+    const eng_vm_inputs_t *inputs = f.engine->vm_host->vm_cache[block.node].inputs;
+    ASSERT_NOT_NULL(inputs);
+    ASSERT_EQ(15u, (inputs->words >> 7) & 15u);
+    for (int i = 0; i < 4; ++i)
+        ASSERT_EQ(materials[i], nmo_engine_mesh_material(f.engine, mesh, i));
+    ASSERT_EQ(NMO_OK, nmo_engine_block_set_input_source_value(&block, 8, &b, sizeof(b)));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(b, nmo_engine_mesh_material(f.engine, mesh, 1));
+    ASSERT_EQ(a, nmo_engine_mesh_material(f.engine, mesh, 3));
+    fixture_end(&f);
 }
 
 TEST(engine_vm, countdown_defers_only_without_input_pulses)
@@ -1223,6 +1270,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_vm, direct_cell_comparison_preserves_queue_and_pulses);
     REGISTER_TEST(engine_vm, numeric_defaults_and_word_switch_use_live_slots);
     REGISTER_TEST(engine_vm, fanout_consumes_unconnected_outputs_across_mask_limit);
+    REGISTER_TEST(engine_vm, prism_materials_follow_live_inputs_in_face_order);
     REGISTER_TEST(engine_vm, countdown_defers_only_without_input_pulses);
     REGISTER_TEST(engine_vm, bound_inputs_follow_in_call_resize_and_rewire);
     REGISTER_TEST(engine_vm, bound_inputs_split_full_mask_across_pages);

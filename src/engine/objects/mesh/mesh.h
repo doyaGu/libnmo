@@ -37,6 +37,9 @@ uint32_t eng_mesh_next_version(nmo_engine_t *engine);
    sky's); false for no mesh or no such group */
 bool eng_mesh_set_group_material(nmo_engine_t *engine, nmo_object_id_t mesh, int32_t group,
                                  nmo_object_id_t material);
+/* Assign the leading groups in order with one writable world lookup. */
+bool eng_mesh_set_group_materials(nmo_engine_t *engine, nmo_object_id_t mesh,
+                                  const nmo_object_id_t *materials, int32_t count);
 /* Every vertex takes color `argb`, and specular color `*specular` when given; a new version when
    that changed something. False for no mesh or out of memory */
 bool eng_mesh_fill_colors(nmo_engine_t *engine, nmo_object_id_t mesh, uint32_t argb, const uint32_t *specular);

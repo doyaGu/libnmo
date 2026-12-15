@@ -175,19 +175,8 @@ bool nmo_engine_block_set_sky_prism_material(nmo_engine_block_t *block, int32_t 
 bool nmo_engine_block_update_sky_prism_materials(nmo_engine_block_t *block,
     const nmo_object_id_t *materials, int32_t count)
 {
-    nmo_object_id_t mesh = sky_prism_mesh(block);
-    if (mesh == 0) {
-        return false;
-    }
-    const int32_t group_count = (int32_t)eng_mesh_state(block->engine, mesh)->material_group_count;
-    int32_t limit = count < group_count ? count : group_count;
-    if (materials == NULL && limit > 0) {
-        return false;
-    }
-    for (int32_t m = 0; m < limit; m++) {
-        eng_mesh_set_group_material(block->engine, mesh, m, materials[m]);
-    }
-    return true;
+    const scene_prism_t *prism = sky_prism(block);
+    return prism && prism->mesh && eng_mesh_set_group_materials(block->engine, prism->mesh, materials, count);
 }
 
 void nmo_engine_block_color_sky_prism(nmo_engine_block_t *block, uint32_t color)

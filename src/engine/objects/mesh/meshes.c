@@ -1376,15 +1376,37 @@ uint32_t eng_mesh_next_version(nmo_engine_t *engine)
     return meshes != NULL ? ++meshes->version : 0u;
 }
 
+static void assign_material(nmo_engine_t *engine, nmo_object_id_t mesh, nmo_material_group_t *group,
+                            nmo_object_id_t material)
+{
+    nmo_ref_t ref = nmo_ref_from_id(0);
+    group->material = material != 0 && nmo_world_ref_to(engine->world, mesh, material, &ref)
+        ? ref : nmo_ref_from_id(0);
+}
+
 bool eng_mesh_set_group_material(nmo_engine_t *engine, nmo_object_id_t mesh, int32_t group,
                                  nmo_object_id_t material)
 {
     nmo_mesh_state_t *state = eng_mesh_state(engine, mesh) != NULL
         ? nmo_world_get_mut(engine->world, mesh, NMO_CID_MESH) : NULL;
     if (state == NULL || group < 0 || (uint32_t)group >= state->material_group_count) return false;
-    nmo_ref_t ref = nmo_ref_from_id(0);
-    state->material_groups[group].material =
-        material != 0 && nmo_world_ref_to(engine->world, mesh, material, &ref) ? ref : nmo_ref_from_id(0);
+    assign_material(engine, mesh, &state->material_groups[group], material);
+    return true;
+}
+
+bool eng_mesh_set_group_materials(nmo_engine_t *engine, nmo_object_id_t mesh,
+                                  const nmo_object_id_t *materials, int32_t count)
+{
+    const nmo_mesh_state_t *current = eng_mesh_state(engine, mesh);
+    if (!current) return false;
+    if (count <= 0 || !current->material_group_count) return true;
+    if (!materials) return false;
+    uint32_t limit = current->material_group_count;
+    if ((uint32_t)count < limit) limit = (uint32_t)count;
+    nmo_mesh_state_t *state = nmo_world_get_mut(engine->world, mesh, NMO_CID_MESH);
+    if (!state) return false;
+    for (uint32_t i = 0; i < limit; ++i)
+        assign_material(engine, mesh, &state->material_groups[i], materials[i]);
     return true;
 }
 
