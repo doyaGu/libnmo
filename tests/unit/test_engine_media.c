@@ -554,7 +554,8 @@ TEST(engine_media, line_cubic_disc_and_cylinder_emitters_place_their_particles)
         const eng_emitter_t *e = &NMO_ARRAY_DATA(eng_emitter_t, &eng_particles_state(f.engine)->emitters)[0];
         ASSERT_EQ(20u, (uint32_t)e->particles.count);
         for (size_t i = 0; i < e->particles.count; i++) {
-            const eng_particle_t *p = &NMO_ARRAY_DATA(eng_particle_t, &e->particles)[i];
+            eng_particle_t scratch;
+            const eng_particle_t *p = eng_particle_read(e, i, &scratch);
             /* where it came out: back by its 25 ms move */
             const float at[3] = {p->pos[0] - p->dir[0] * 25.0f, p->pos[1] - p->dir[1] * 25.0f,
                                  p->pos[2] - p->dir[2] * 25.0f};
@@ -583,6 +584,48 @@ TEST(engine_media, line_cubic_disc_and_cylinder_emitters_place_their_particles)
         fixture_end(&f);
     }
 }
+
+#if defined(NMO_HAS_CHECKPOINTS) && defined(NMO_PARTICLE_SOA)
+TEST(engine_media, particle_tiles_restore_after_reset_and_replay)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    f.region_capacity = 8u * 1024u * 1024u;
+    f.owner_id = plain_entity(&f, "Emitter");
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    nmo_object_id_t id = shaped_particles(&f, GUID_POINT_PARTICLES);
+    nmo_object_id_t flags = local_of(&f, id, 8);
+    fixture_commit(&f, NULL);
+    int32_t mode = NMO_ENGINE_PARTICLE_EVOLVE_SIZE | NMO_ENGINE_PARTICLE_EVOLVE_COLOR;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, flags, &mode, sizeof(mode)));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 25));
+    const eng_particles_t *state = eng_particles_state(f.engine);
+    const eng_emitter_t *em = state->emitters.data;
+    ASSERT_EQ(20u, em->packed);
+    nmo_region_image_t *image = nmo_region_image_create(f.engine->runtime_region);
+    ASSERT_NOT_NULL(image);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 25));
+    eng_particle_t expected[20];
+    for (size_t i = 0; i < 20; ++i) {
+        eng_particle_t scratch;
+        expected[i] = *eng_particle_read(em, i, &scratch);
+    }
+    nmo_engine_block_t block = {.engine = f.engine, .node = eng_map_get(&f.engine->node_map, id)};
+    nmo_engine_block_reset_particles(&block);
+    ASSERT_EQ(0u, em->packed);
+    ASSERT_EQ(NMO_OK, nmo_memory_region_restore(f.engine->runtime_region, image));
+    ASSERT_EQ(20u, em->packed);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 25));
+    for (size_t i = 0; i < 20; ++i) {
+        eng_particle_t scratch;
+        ASSERT_MEM_EQ(expected + i, eng_particle_read(em, i, &scratch), sizeof(scratch));
+    }
+    nmo_region_image_destroy(image);
+    fixture_end(&f);
+}
+#endif
 
 static void connect_impact_loop(engine_fixture_t *f, nmo_object_id_t block, nmo_object_id_t outputs[4])
 {
@@ -643,7 +686,10 @@ static void observe_particle_frame(engine_fixture_t *f, nmo_object_id_t source, 
         hash = hash_particle_bytes(hash, &e->random, sizeof(e->random));
         hash = hash_particle_bytes(hash, &e->trail_time, sizeof(e->trail_time));
         hash = hash_particle_bytes(hash, e->trail_pos, sizeof(e->trail_pos));
-        hash = hash_particle_bytes(hash, e->particles.data, e->particles.count * sizeof(eng_particle_t));
+        for (size_t j = 0; j < e->particles.count; ++j) {
+            eng_particle_t scratch;
+            hash = hash_particle_bytes(hash, eng_particle_read(e, j, &scratch), sizeof(scratch));
+        }
         hash = hash_particle_bytes(hash, e->impacts.data, e->impacts.count * sizeof(nmo_engine_particle_impact_t));
     }
     const int draws[] = {far_draw, near_draw};
@@ -2782,6 +2828,9 @@ REGISTER_TEST(engine_media, an_infinite_plane_deflector_sends_the_particles_back
 REGISTER_TEST(engine_media, a_sphere_deflector_kills_the_particles_that_hit_it);
 REGISTER_TEST(engine_media, particles_draw_where_their_render_last_emitter_sorts);
 REGISTER_TEST(engine_media, line_cubic_disc_and_cylinder_emitters_place_their_particles);
+#if defined(NMO_HAS_CHECKPOINTS) && defined(NMO_PARTICLE_SOA)
+REGISTER_TEST(engine_media, particle_tiles_restore_after_reset_and_replay);
+#endif
 REGISTER_TEST(engine_media, particle_checkpoint_replays_random_impacts_and_timed_trails);
 REGISTER_TEST(engine_media, movie_player_shows_the_movie_frames_over_its_duration);
 REGISTER_TEST(engine_media, movie_texture_shows_the_decoded_frame_of_its_slot);

@@ -184,7 +184,55 @@ TEST(engine_particle_evolution, full_steps_then_clip_before_compaction)
     ASSERT_EQ(14, items[1].frame);
 }
 
+TEST(engine_particle_evolution, cohort_clipping_retirement_and_scalar_fallback)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t id = fixture_create(&f, NMO_CID_3DOBJECT, "Emitter");
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    const eng_entity_t *entity = eng_entity_at(f.engine, eng_entity_index(f.engine, id));
+    eng_particle_t items[23], reference[23];
+    for (int i = 0; i < 23; ++i) {
+        items[i] = (eng_particle_t){
+            .pos = {-0.0f, i * 0.125f, 3}, .dir = {0, i * -0.1f, 0.13f}, .angle = 1, .dangle = -0.3f,
+            .size = i, .life = i < 4 ? 9.25f : 64, .dsize = 0.3f, .dcolor = {0.02f, 0, 0.3f, -0.05f},
+            .color = {0.5f, -0.0f, 0.25f, 1}, .frame = i, .weight = i, .bounce = -i,
+        };
+    }
+    uint32_t nan = 0x7fc00123u;
+    memcpy(&items[3].dir[1], &nan, sizeof(nan));
+    memcpy(&items[7].color[2], &nan, sizeof(nan));
+    memcpy(reference, items, sizeof(items));
+    eng_emitter_t fast = {.entity = id, .particles = {.data = items, .count = 23}};
+    eng_emitter_t slow = {.entity = id, .particles = {.data = reference, .count = 23}};
+    nmo_engine_particle_settings_t settings = {
+        .evolutions = NMO_ENGINE_PARTICLE_EVOLVE_COLOR | NMO_ENGINE_PARTICLE_EVOLVE_SIZE,
+        .render_mode = NMO_ENGINE_PARTICLE_DRAW_SPRITE,
+    };
+    nmo_engine_particle_settings_t animated = settings;
+    animated.evolutions |= NMO_ENGINE_PARTICLE_EVOLVE_TEXTURE;
+    const float steps[] = {1, 1, 8, 1, 1, -0.25f, 0, 1, 60, 1};
+    for (size_t k = 0; k < sizeof(steps) / sizeof(*steps); ++k) {
+        eng_particle_evolve(f.engine, &fast, &settings, steps[k], false);
+#ifdef NMO_PARTICLE_SOA
+        if (!k) ASSERT_EQ(20u, fast.packed);
+#endif
+        eng_vector_t low = entity->user_min, high = entity->user_max;
+        eng_particle_evolve(f.engine, &slow, &animated, steps[k], false);
+        ASSERT_EQ(slow.particles.count, fast.particles.count);
+        for (size_t j = 0; j < fast.particles.count; ++j) {
+            eng_particle_t tmp;
+            ASSERT_MEM_EQ(reference + j, eng_particle_read(&fast, j, &tmp), sizeof(tmp));
+        }
+        ASSERT_MEM_EQ(&low, &entity->user_min, sizeof(low));
+        ASSERT_MEM_EQ(&high, &entity->user_max, sizeof(high));
+    }
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_particle_evolution, cohort_clipping_retirement_and_scalar_fallback);
     REGISTER_TEST(engine_particle_evolution, full_steps_then_clip_before_compaction);
     REGISTER_TEST(engine_particle_evolution, compact_multiple_holes_without_overwriting_unread_survivors);
     REGISTER_TEST(engine_particle_evolution, segment_extrema_keep_first_zero_and_finite_start);

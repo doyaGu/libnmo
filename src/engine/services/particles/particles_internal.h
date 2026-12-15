@@ -48,6 +48,7 @@ typedef struct eng_emitter {
     float trail_pos[3];
     float trail_time;
     bool trail_started;
+    size_t packed; /* complete four-lane tiles, in particle units */
     nmo_array_t /* eng_particle_t */ particles;
     /* The deflector impacts of its last update (ParticleImpact), and the next one to output */
     nmo_array_t /* nmo_engine_particle_impact_t */ impacts;
@@ -90,6 +91,7 @@ void eng_particle_apply_deflectors(nmo_engine_t *engine, eng_emitter_t *emitter,
     const nmo_engine_particle_settings_t *settings, float delta);
 size_t eng_particle_integrate_size_color(eng_particle_t *particles, size_t count, float delta,
                                          float low[4], float high[4]);
+const eng_particle_t *eng_particle_read(const eng_emitter_t *e, size_t index, eng_particle_t *scratch);
 void eng_particle_evolve(nmo_engine_t *engine, eng_emitter_t *emitter,
     const nmo_engine_particle_settings_t *settings, float delta, bool wave);
 void eng_particle_draw(nmo_engine_t *engine, const eng_emitter_t *emitter, const float view[16]);

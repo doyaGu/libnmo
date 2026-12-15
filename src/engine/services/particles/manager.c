@@ -149,6 +149,7 @@ void nmo_engine_block_reset_particles(nmo_engine_block_t *block)
     eng_emitter_t *emitter = emitter_find(block);
     if (emitter != NULL) {
         emitter->particles.count = 0;
+        emitter->packed = 0;
     }
 }
 

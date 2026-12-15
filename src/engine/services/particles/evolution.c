@@ -77,6 +77,138 @@ size_t eng_particle_integrate_size_color(eng_particle_t *particles, size_t count
     return dst == particles ? 0 : (size_t)(dst - particles);
 }
 
+/* The canonical world allocation contains complete tiles followed by a
+   scalar suffix. A tile occupies exactly four particle records. Copy via
+   bytes so the array never aliases an unrelated struct through a cast. */
+typedef struct particle_tile {
+    float pos[4][4], color[4][4];
+    float size[4], life[4], dt[4], dsize[4];
+    float velocity[4][4], dcolor[4][4];
+    unsigned char cold[4][sizeof(eng_particle_t) - offsetof(eng_particle_t, frame)];
+} particle_tile_t;
+_Static_assert(sizeof(particle_tile_t) == 4 * sizeof(eng_particle_t), "tile stride");
+
+static void pack_tile(particle_tile_t *t, const eng_particle_t *p)
+{
+    for (int i = 0; i < 4; ++i) {
+        memcpy(t->pos[i], p + i, 16);
+        memcpy(t->color[i], p[i].color, 16);
+        t->size[i] = p[i].size;
+        t->life[i] = p[i].life;
+        t->dt[i] = p[i].dt;
+        t->dsize[i] = p[i].dsize;
+        memcpy(t->velocity[i], (const unsigned char *)(p + i) + offsetof(eng_particle_t, dir), 16);
+        memcpy(t->dcolor[i], p[i].dcolor, 16);
+        memcpy(t->cold[i], (const unsigned char *)(p + i) + offsetof(eng_particle_t, frame), sizeof(t->cold[i]));
+    }
+}
+
+static void unpack_lane(const particle_tile_t *t, size_t i, eng_particle_t *p)
+{
+    memcpy(p, t->pos[i], 16);
+    memcpy(p->color, t->color[i], 16);
+    p->size = t->size[i];
+    p->life = t->life[i];
+    p->dt = t->dt[i];
+    p->dsize = t->dsize[i];
+    memcpy((unsigned char *)p + offsetof(eng_particle_t, dir), t->velocity[i], 16);
+    memcpy(p->dcolor, t->dcolor[i], 16);
+    memcpy((unsigned char *)p + offsetof(eng_particle_t, frame), t->cold[i], sizeof(t->cold[i]));
+}
+
+const eng_particle_t *eng_particle_read(const eng_emitter_t *e, size_t index, eng_particle_t *scratch)
+{
+    const eng_particle_t *p = e->particles.data;
+    if (index >= e->packed) return p + index;
+    particle_tile_t tile;
+    memcpy(&tile, p + (index & ~(size_t)3), sizeof(tile));
+    unpack_lane(&tile, index & 3, scratch);
+    return scratch;
+}
+
+static void unpack_from(eng_emitter_t *e, size_t first)
+{
+    eng_particle_t *p = e->particles.data;
+    for (size_t i = first; i < e->packed; i += 4) {
+        particle_tile_t tile;
+        memcpy(&tile, p + i, sizeof(tile));
+        for (int j = 0; j < 4; ++j) unpack_lane(&tile, j, p + i + j);
+    }
+    e->packed = first;
+}
+
+/* Access the packed representation through bytes. Read just the live
+   columns, keeping the cold tail and velocities off the write path. */
+static inline void integrate_tile(unsigned char *restrict base, float life, float dt,
+                                  float *restrict lo, float *restrict hi)
+{
+    float size[4], rate[4], remaining[4], elapsed[4];
+    memcpy(size, base + offsetof(particle_tile_t, size), sizeof(size));
+    memcpy(rate, base + offsetof(particle_tile_t, dsize), sizeof(rate));
+    for (int j = 0; j < 4; ++j) {
+        size[j] += rate[j] * dt;
+        remaining[j] = life - dt;
+        elapsed[j] = dt;
+    }
+    memcpy(base + offsetof(particle_tile_t, size), size, sizeof(size));
+    memcpy(base + offsetof(particle_tile_t, life), remaining, sizeof(remaining));
+    memcpy(base + offsetof(particle_tile_t, dt), elapsed, sizeof(elapsed));
+    /* Preserve the scalar endpoint tie order across particles. */
+    for (int j = 0; j < 4; ++j) {
+        float pos[4], velocity[4], color[4], change[4];
+        unsigned char *lane = base + j * sizeof(pos);
+        memcpy(pos, lane + offsetof(particle_tile_t, pos), sizeof(pos));
+        memcpy(velocity, lane + offsetof(particle_tile_t, velocity), sizeof(velocity));
+        memcpy(color, lane + offsetof(particle_tile_t, color), sizeof(color));
+        memcpy(change, lane + offsetof(particle_tile_t, dcolor), sizeof(change));
+        for (int k = 0; k < 4; ++k) {
+            float start = pos[k];
+            float end = start + velocity[k] * dt;
+            pos[k] = end;
+            float left = end < start ? end : start;
+            float right = start < end ? end : start;
+            lo[k] = left < lo[k] ? left : lo[k];
+            hi[k] = hi[k] < right ? right : hi[k];
+            float v = color[k] + change[k] * dt;
+            color[k] = v < 0 ? 0 : v > 1 ? 1 : v;
+        }
+        memcpy(lane + offsetof(particle_tile_t, pos), pos, sizeof(pos));
+        memcpy(lane + offsetof(particle_tile_t, color), color, sizeof(color));
+    }
+}
+
+static size_t integrate_tiles(eng_emitter_t *e, float delta, float lo[4], float hi[4])
+{
+    eng_particle_t *p = e->particles.data;
+    const size_t count = e->particles.count, packed = e->packed;
+    float low[4], high[4];
+    memcpy(low, lo, sizeof(low));
+    memcpy(high, hi, sizeof(high));
+    size_t i = 0;
+    for (; i + 4 <= count; i += 4) {
+        unsigned char *base = (unsigned char *)p + i * sizeof(*p);
+        float life;
+        if (i < packed) {
+            memcpy(&life, base + offsetof(particle_tile_t, life), sizeof(life));
+            if (!(life > 0)) break;
+        } else {
+            /* Avoid repacking streams of independently expiring particles. */
+            life = p[i].life;
+            if (!(life > 8.0f * delta) || life != p[i + 1].life ||
+                life != p[i + 2].life || life != p[i + 3].life) break;
+            particle_tile_t tile;
+            pack_tile(&tile, p + i);
+            memcpy(base, &tile, sizeof(tile));
+        }
+        integrate_tile(base, life, life < delta ? life : delta, low, high);
+    }
+    memcpy(lo, low, sizeof(low));
+    memcpy(hi, high, sizeof(high));
+    /* A hole invalidates lane alignment for every following tile. */
+    unpack_from(e, i);
+    return i + eng_particle_integrate_size_color(p + i, e->particles.count - i, delta, lo, hi);
+}
+
 static size_t evolve_general(eng_particle_t *particles, size_t count, const nmo_engine_particle_settings_t *in,
                              float delta, bool wave, bool animate, eng_vector_t *low, eng_vector_t *high)
 {
@@ -146,15 +278,24 @@ void eng_particle_evolve(nmo_engine_t *engine, eng_emitter_t *e, const nmo_engin
     if (e->particles.count == 0) {
         return; /* no particles yet: nothing to do */
     }
-    if (in->interactors) eng_particle_apply_interactors(engine, e, in->interactors, delta);
     eng_vector_t low = {100000.0f, 100000.0f, 100000.0f}, high = {-100000.0f, -100000.0f, -100000.0f};
-    eng_particle_t *particles = e->particles.data;
     const bool animate = (in->evolutions & NMO_ENGINE_PARTICLE_EVOLVE_TEXTURE) &&
                          in->render_mode != NMO_ENGINE_PARTICLE_DRAW_OBJECT;
     const unsigned both = NMO_ENGINE_PARTICLE_EVOLVE_COLOR | NMO_ENGINE_PARTICLE_EVOLVE_SIZE;
-    if (!wave && !animate && (in->evolutions & both) == both) {
+    bool simple = !wave && !animate && (in->evolutions & both) == both;
+#ifdef NMO_PARTICLE_SOA
+    bool tiled = simple && !in->interactors && !in->deflectors && delta > 0 &&
+                 !(in->variances & NMO_ENGINE_PARTICLE_VARY_LIFESPAN) && e->particles.count >= 16;
+    if (!tiled && e->packed) unpack_from(e, 0);
+#else
+    const bool tiled = false;
+#endif
+    if (in->interactors) eng_particle_apply_interactors(engine, e, in->interactors, delta);
+    eng_particle_t *particles = e->particles.data;
+    if (simple) {
         float lo[4] = {low.x, low.y, low.z, 0}, hi[4] = {high.x, high.y, high.z, 0};
-        e->particles.count = eng_particle_integrate_size_color(particles, e->particles.count, delta, lo, hi);
+        e->particles.count = tiled ? integrate_tiles(e, delta, lo, hi)
+            : eng_particle_integrate_size_color(particles, e->particles.count, delta, lo, hi);
         low = (eng_vector_t){lo[0], lo[1], lo[2]};
         high = (eng_vector_t){hi[0], hi[1], hi[2]};
     } else
