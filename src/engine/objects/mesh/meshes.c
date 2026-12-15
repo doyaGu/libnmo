@@ -1421,6 +1421,17 @@ bool eng_mesh_fill_colors(nmo_engine_t *engine, nmo_object_id_t mesh, uint32_t a
     const nmo_mesh_state_t *state = eng_mesh_state(engine, mesh);
     eng_mesh_handle_t *copy = state && state->vertex_count ? mesh_handle_for_state(engine, mesh, state) : NULL;
     if (copy) state = eng_mesh_state(engine, mesh);
+    /* Revalidate the live destination as well as the color input. A
+       different modifier (or a restored checkpoint) can change one vertex
+       even if the block's input is unchanged. Preserve the initial detach
+       for borrowed buffers and the ordinary two-channel write order. */
+    if (copy && !specular && state->vertex_colors) {
+        uint32_t changed_bits = 0;
+        for (uint32_t v = 0; v < state->vertex_count; ++v)
+            changed_bits |= state->vertex_colors[v] ^ argb;
+        if (!changed_bits && nmo_arena_owns(nmo_world_arena(engine->world, mesh), state->vertex_colors))
+            return true;
+    }
     uint32_t *colors = copy != NULL ? eng_mesh_colors_mut(engine, copy) : NULL;
     uint32_t *speculars = colors != NULL && specular != NULL ? eng_mesh_speculars_mut(engine, copy) : NULL;
     if (colors == NULL || (specular != NULL && speculars == NULL)) return state != NULL && state->vertex_count == 0;

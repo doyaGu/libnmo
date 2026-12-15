@@ -3,6 +3,7 @@
 
 #include "../../src/engine/kernel/entity3d/transform.h"
 #include "../../src/engine/motion/collision/collision_internal.h"
+#include "../../src/engine/objects/mesh/mesh.h"
 #include "engine/nmo_world.h"
 #include "engine/sdk/nmo_engine_attribute.h"
 #include "engine/sdk/nmo_engine_block.h"
@@ -1254,9 +1255,34 @@ TEST(engine_runtime_opt, listener_group_requires_state_and_wakes_on_pending_outp
     fixture_end(&f);
 }
 
+TEST(engine_runtime_opt, uniform_fill_repairs_a_changed_vertex_without_a_new_color_input)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t mesh = make_box_mesh(&f, "Box", -1, -1, -1, 1, 1, 1);
+    fixture_begin_edit(&f);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    uint32_t color = 0xff123456u;
+    ASSERT_TRUE(eng_mesh_fill_colors(f.engine, mesh, color, NULL));
+    eng_mesh_handle_t *copy = eng_mesh_handle_find(f.engine, mesh);
+    ASSERT_NOT_NULL(copy);
+    uint32_t version = copy->version;
+    ASSERT_TRUE(eng_mesh_fill_colors(f.engine, mesh, color, NULL));
+    ASSERT_EQ(version, copy->version);
+    uint32_t *colors = eng_mesh_colors_mut(f.engine, copy);
+    ASSERT_NOT_NULL(colors);
+    colors[7] ^= 1u;
+    ASSERT_TRUE(eng_mesh_fill_colors(f.engine, mesh, color, NULL));
+    ASSERT_NE(version, copy->version);
+    ASSERT_EQ(color, eng_mesh_state(f.engine, mesh)->vertex_colors[7]);
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_runtime_opt, parameter_dependencies_track_shared_writes_locals_and_restore);
     REGISTER_TEST(engine_runtime_opt, listener_group_requires_state_and_wakes_on_pending_output);
+    REGISTER_TEST(engine_runtime_opt, uniform_fill_repairs_a_changed_vertex_without_a_new_color_input);
     REGISTER_TEST(engine_runtime_opt, vm_ready_prefix_tracks_pops_and_equal_priority_insertions);
     REGISTER_TEST(engine_runtime_opt, scheduler_refreshes_rows_after_a_callback);
     REGISTER_TEST(engine_runtime_opt, vm_child_visibility_changes_during_host_call);
