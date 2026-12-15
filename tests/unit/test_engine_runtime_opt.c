@@ -1190,6 +1190,8 @@ TEST(engine_runtime_opt, parameter_dependencies_track_shared_writes_locals_and_r
     ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(f.engine, 0, &cp));
 #endif
     nmo_engine_block_t b = {.engine = f.engine, .node = eng_map_get(&f.engine->node_map, id)};
+    ASSERT_FALSE(nmo_engine_block_try_decode_parameters(&b, 2, 1, decode_words, decoded_words, sizeof(decoded_words)));
+    ASSERT_EQ(1u, decode_count);
     value = 0x7fc01234u;
     ASSERT_EQ(NMO_OK, nmo_engine_block_set_input_source_value(&b, 0, &value, 4));
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));

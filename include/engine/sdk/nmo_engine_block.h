@@ -380,6 +380,10 @@ NMO_API bool nmo_engine_block_try_read_inputs(const nmo_engine_block_t *block, u
 typedef void (*nmo_engine_block_decode_fn)(nmo_engine_block_t *block, void *result);
 NMO_API void nmo_engine_block_decode_parameters(nmo_engine_block_t *block, uint64_t inputs,
     uint64_t locals, nmo_engine_block_decode_fn decode, void *result, size_t size);
+/** As above, but require plain sources and a non-computed target. On
+ * failure no decoder runs and the caller must preserve demand order. */
+NMO_API bool nmo_engine_block_try_decode_parameters(nmo_engine_block_t *block, uint64_t inputs,
+    uint64_t locals, nmo_engine_block_decode_fn decode, void *result, size_t size);
 /** The bytes input `pos` reads (GetInputParameterReadDataPtr); NULL if none. */
 NMO_API const void *nmo_engine_block_input_data(nmo_engine_block_t *block,
                                                 int pos,

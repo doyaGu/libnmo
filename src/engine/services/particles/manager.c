@@ -197,11 +197,10 @@ bool nmo_engine_block_has_particles(const nmo_engine_block_t *block)
     return emitter != NULL && emitter->particles.count != 0;
 }
 
-bool nmo_engine_block_step_particles(nmo_engine_block_t *block, nmo_engine_particle_shape_t shape,
+static bool step_particles(nmo_engine_block_t *block, eng_emitter_t *emitter, nmo_engine_particle_shape_t shape,
     const nmo_engine_particle_settings_t *settings, const nmo_engine_particle_emission_t *emission,
-    float delta, bool emitting, float *emission_time)
+    float delta, bool emitting, float *emission_time, const nmo_engine_particle_batch_t *batch)
 {
-    eng_emitter_t *emitter = emitter_find(block);
     if (emitter == NULL || settings == NULL || emission == NULL || emission_time == NULL) {
         return false;
     }
@@ -213,10 +212,10 @@ bool nmo_engine_block_step_particles(nmo_engine_block_t *block, nmo_engine_parti
     if (emitting && shape == NMO_ENGINE_PARTICLE_TIME_POINT) {
         eng_particle_spawn_trail(engine, emitter, settings, emission, delta);
     } else if (emitting) {
-        float delay = emission->delay != NULL && emission->delay->read_delay != NULL
+        float delay = batch ? batch->delay : emission->delay != NULL && emission->delay->read_delay != NULL
             ? emission->delay->read_delay(emission->user)
             : 0.0f;
-        float variance = emission->delay != NULL && emission->delay->read_delay_variance != NULL
+        float variance = batch ? batch->variance : emission->delay != NULL && emission->delay->read_delay_variance != NULL
             ? emission->delay->read_delay_variance(emission->user)
             : 0.0f;
         delay += variance * eng_particle_rand(emitter);
@@ -231,4 +230,28 @@ bool nmo_engine_block_step_particles(nmo_engine_block_t *block, nmo_engine_parti
     }
     eng_particle_evolve(engine, emitter, settings, delta, shape == NMO_ENGINE_PARTICLE_WAVE);
     return true;
+}
+
+bool nmo_engine_block_step_particles(nmo_engine_block_t *block, nmo_engine_particle_shape_t shape,
+    const nmo_engine_particle_settings_t *settings, const nmo_engine_particle_emission_t *emission,
+    float delta, bool emitting, float *emission_time)
+{
+    return step_particles(block, emitter_find(block), shape, settings, emission, delta, emitting, emission_time, NULL);
+}
+
+bool nmo_engine_block_step_particle_batch(nmo_engine_block_t *block, nmo_engine_particle_shape_t shape,
+    const nmo_engine_particle_batch_t *batch, float delta, bool emitting, float *emission_time)
+{
+    if (!block || !batch || !emission_time || shape == NMO_ENGINE_PARTICLE_TIME_POINT) return false;
+    nmo_object_id_t target = nmo_engine_block_target(block);
+    eng_emitter_t *e = emitter_find(block);
+    if (!e) return false;
+    e->entity = target;
+    e->texture = batch->texture;
+    e->render_mode = batch->settings.render_mode;
+    e->source_blend = batch->source_blend;
+    e->dest_blend = batch->dest_blend;
+    e->frame_count = batch->settings.frame_count;
+    const nmo_engine_particle_emission_t emission = {.limit = batch->limit};
+    return step_particles(block, e, shape, &batch->settings, &emission, delta, emitting, emission_time, batch);
 }

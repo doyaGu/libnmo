@@ -672,30 +672,31 @@ static bool watch_parameters(const nmo_engine_block_t *b, const eng_vm_inputs_t 
     return true;
 }
 
-void nmo_engine_block_decode_parameters(nmo_engine_block_t *block, uint64_t inputs,
+static bool try_decode(nmo_engine_block_t *block, bool check_target, uint64_t inputs,
     uint64_t locals, nmo_engine_block_decode_fn decode, void *result, size_t size)
 {
-    if (!block || !decode || !result) return;
+    if (!block || !decode || !result) return false;
     nmo_engine_t *e = block->engine;
     eng_vm_host_t *h = e->vm_host;
     eng_vm_inputs_t *map = h && h->vm_regs.sp && (uint32_t)block->node < h->slot_count
         ? h->vm_cache[block->node].inputs : NULL;
-    if (!map || map->topology != h->topology_epoch || size > 256 || !size) goto ordinary;
+    if (!map || map->topology != h->topology_epoch || size > 256 || !size) return false;
+    if (check_target && eng_block_node(block)->target >= 0 && map->target.idx == ENG_HANDLE_NULL) return false;
     eng_vm_decoded_t *d = map->decoded;
     uint64_t epoch = h->vm_epoch;
     if (d && d->epoch == epoch && d->inputs == inputs && d->locals == locals &&
         d->decode == decode && d->size == size) {
         if (ENG_UNLIKELY(d->dirty)) goto refresh;
         memcpy(result, d->readers + d->count, size);
-        return;
+        return true;
     }
     uint32_t slots[128], count = 0; /* two 64-bit masks */
     if (!watch_parameters(block, map, inputs, false, slots, &count) ||
-        !watch_parameters(block, map, locals, true, slots, &count)) goto ordinary;
+        !watch_parameters(block, map, locals, true, slots, &count)) return false;
     if (h->watched_count < e->params.count) {
         eng_vm_reader_t **next = nmo_alloc_zeroed_array(e->host_allocator, e->params.count,
                                                        sizeof(*next), _Alignof(eng_vm_reader_t *));
-        if (!next) goto ordinary;
+        if (!next) return false;
         if (h->watched_count) memcpy(next, h->watched, h->watched_count * sizeof(*next));
         nmo_free(e->host_allocator, h->watched);
         h->watched = next;
@@ -703,7 +704,7 @@ void nmo_engine_block_decode_parameters(nmo_engine_block_t *block, uint64_t inpu
     }
     d = nmo_alloc(e->host_allocator, sizeof(*d) + count * sizeof(*d->readers) + size,
                   _Alignof(eng_vm_decoded_t));
-    if (!d) goto ordinary;
+    if (!d) return false;
     eng_vm_release_decoder(e, map);
     map->decoded = d;
     *d = (eng_vm_decoded_t){.inputs = inputs, .locals = locals, .epoch = epoch, .size = size, .count = count};
@@ -716,12 +717,24 @@ refresh:
     d->decode = NULL;
     d->dirty = false;
     decode(block, result);
-    if (h->vm_epoch != epoch || map->decoded != d) return;
+    if (h->vm_epoch != epoch || map->decoded != d) return true;
     d->decode = decode;
     memcpy(d->readers + d->count, result, size);
-    return;
-ordinary:
-    decode(block, result);
+    return true;
+}
+
+bool nmo_engine_block_try_decode_parameters(nmo_engine_block_t *block, uint64_t inputs,
+    uint64_t locals, nmo_engine_block_decode_fn decode, void *result, size_t size)
+{
+    return try_decode(block, true, inputs, locals, decode, result, size);
+}
+
+void nmo_engine_block_decode_parameters(nmo_engine_block_t *block, uint64_t inputs,
+    uint64_t locals, nmo_engine_block_decode_fn decode, void *result, size_t size)
+{
+    if (block && decode && result &&
+        !try_decode(block, false, inputs, locals, decode, result, size))
+        decode(block, result);
 }
 
 bool nmo_engine_block_try_read_inputs(const nmo_engine_block_t *block, uint32_t first,

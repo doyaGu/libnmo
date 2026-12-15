@@ -141,6 +141,17 @@ NMO_API void nmo_engine_block_set_particle_appearance(nmo_engine_block_t *block,
 NMO_API bool nmo_engine_block_step_particles(nmo_engine_block_t *block, nmo_engine_particle_shape_t shape,
     const nmo_engine_particle_settings_t *settings, const nmo_engine_particle_emission_t *emission,
     float delta, bool emitting, float *emission_time);
+
+/** Fully resolved appearance and emission parameters. Use only for plain
+ * inputs and non-trail shapes. The target is resolved against the live world. */
+typedef struct nmo_engine_particle_batch {
+    nmo_engine_particle_settings_t settings;
+    nmo_object_id_t texture;
+    int32_t source_blend, dest_blend, limit;
+    float delay, variance;
+} nmo_engine_particle_batch_t;
+NMO_API bool nmo_engine_block_step_particle_batch(nmo_engine_block_t *block, nmo_engine_particle_shape_t shape,
+    const nmo_engine_particle_batch_t *batch, float delta, bool emitting, float *emission_time);
 /** Take the next impact in the order collisions recorded them. */
 NMO_API bool nmo_engine_block_next_particle_impact(nmo_engine_block_t *block, nmo_engine_particle_impact_t *impact);
 NMO_API bool nmo_engine_block_has_particles(const nmo_engine_block_t *block);

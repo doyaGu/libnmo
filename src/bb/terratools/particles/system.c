@@ -133,6 +133,39 @@ static const nmo_engine_particle_delay_reader_t particle_delay_reader = {
     .read_delay_variance = read_particle_delay_variance,
 };
 
+static void decode_batch(nmo_engine_block_t *b, void *result)
+{
+    nmo_engine_particle_batch_t *batch = result;
+    decode_settings(b, &batch->settings);
+    batch->texture = nmo_engine_block_get_input_object(b, PI_TEXTURE);
+    batch->source_blend = bb_local_int(b, PL_SRC_BLEND, 5);
+    batch->dest_blend = bb_local_int(b, PL_DEST_BLEND, 2);
+    batch->limit = bb_local_int(b, PS_EMISSION_LIMIT_LOCAL, 100);
+    batch->delay = read_particle_delay(b);
+    batch->variance = read_particle_delay_variance(b);
+}
+
+static bool step_bound(nmo_engine_block_t *b, float delta, bool emitting)
+{
+    nmo_engine_particle_batch_t batch;
+    nmo_engine_particle_shape_t shape = tt_particle_shape(nmo_engine_block_prototype(b));
+    /* Trail emitters need the lazy rate reader. Never move delay or texture
+       reads across a target operation or an indirect parameter operation. */
+    const uint64_t inputs = (UINT64_C(1) << (PI_FRAME_LOOP + 1)) - 1;
+    const uint64_t locals = (1u << PS_EMISSION_LIMIT_LOCAL) | (1u << PL_RENDER) |
+        (1u << PL_SRC_BLEND) | (1u << PL_DEST_BLEND) | (1u << PL_EVOLUTIONS) |
+        (1u << PL_VARIANCES) | (1u << PL_DEFLECTORS) | (1u << PL_INTERACTORS) | (1u << PL_MESSAGE);
+    if (shape == NMO_ENGINE_PARTICLE_TIME_POINT ||
+        !nmo_engine_block_try_decode_parameters(b, inputs, locals, decode_batch, &batch, sizeof(batch)))
+        return false;
+    float time = 0;
+    nmo_engine_block_get_local_value(b, 2, &time, sizeof(time));
+    time += delta;
+    if (nmo_engine_block_step_particle_batch(b, shape, &batch, delta, emitting, &time))
+        nmo_engine_block_set_local_value(b, 2, &time, sizeof(time));
+    return true;
+}
+
 int tt_particle_system(nmo_engine_block_t *b)
 {
     if (!nmo_engine_block_prepare_particles(b)) {
@@ -165,24 +198,26 @@ int tt_particle_system(nmo_engine_block_t *b)
         if (activity & PS_FROZEN) {
             return NMO_ENGINE_BR_OK;
         }
-        nmo_engine_particle_settings_t in;
-        read_inputs(b, &in);
-        nmo_engine_block_set_particle_target(b, nmo_engine_block_target(b));
-        nmo_object_id_t texture = nmo_engine_block_get_input_object(b, PI_TEXTURE);
-        int32_t source_blend = bb_local_int(b, PL_SRC_BLEND, 5);
-        int32_t dest_blend = bb_local_int(b, PL_DEST_BLEND, 2);
-        nmo_engine_block_set_particle_appearance(b, texture, in.render_mode, source_blend, dest_blend, in.frame_count);
-        float emission_time = 0.0f;
-        nmo_engine_block_get_local_value(b, 2, &emission_time, sizeof(emission_time));
-        emission_time += delta;
-        const nmo_engine_particle_emission_t emission = {
-            .delay = &particle_delay_reader,
-            .user = b,
-            .limit = bb_local_int(b, PS_EMISSION_LIMIT_LOCAL, 100),
-        };
-        if (nmo_engine_block_step_particles(b, tt_particle_shape(nmo_engine_block_prototype(b)),
-                                            &in, &emission, delta, activity != 0, &emission_time)) {
-            nmo_engine_block_set_local_value(b, 2, &emission_time, sizeof(emission_time));
+        if (!step_bound(b, delta, activity != 0)) {
+            nmo_engine_particle_settings_t in;
+            read_inputs(b, &in);
+            nmo_engine_block_set_particle_target(b, nmo_engine_block_target(b));
+            nmo_object_id_t texture = nmo_engine_block_get_input_object(b, PI_TEXTURE);
+            int32_t source_blend = bb_local_int(b, PL_SRC_BLEND, 5);
+            int32_t dest_blend = bb_local_int(b, PL_DEST_BLEND, 2);
+            nmo_engine_block_set_particle_appearance(b, texture, in.render_mode, source_blend, dest_blend, in.frame_count);
+            float emission_time = 0.0f;
+            nmo_engine_block_get_local_value(b, 2, &emission_time, sizeof(emission_time));
+            emission_time += delta;
+            const nmo_engine_particle_emission_t emission = {
+                .delay = &particle_delay_reader,
+                .user = b,
+                .limit = bb_local_int(b, PS_EMISSION_LIMIT_LOCAL, 100),
+            };
+            if (nmo_engine_block_step_particles(b, tt_particle_shape(nmo_engine_block_prototype(b)),
+                                                &in, &emission, delta, activity != 0, &emission_time)) {
+                nmo_engine_block_set_local_value(b, 2, &emission_time, sizeof(emission_time));
+            }
         }
     }
     /* Deflector impacts: the next one on the outputs, through Impacts Loop Out */
