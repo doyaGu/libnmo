@@ -108,6 +108,7 @@ typedef struct eng_vm_plan {
 
 enum { ENG_VM_MIN_BOUND_INPUTS = 2, ENG_VM_MAX_BOUND_INPUTS = 64 };
 typedef struct eng_vm_inputs {
+    struct eng_vm_decoded *decoded;
     uint64_t topology, widths_epoch;
     uint64_t words, vectors, contiguous;
     uint32_t count;
@@ -135,6 +136,9 @@ typedef struct eng_vm_host {
     uint64_t vm_epoch, reentries, region_generation;
     /* Epoch of the last change that invalidated graph bindings, including restore. */
     uint64_t binding_epoch, topology_epoch;
+    uint64_t dependency_epoch;
+    size_t watched_count;
+    uint8_t *watched;
     eng_vm_slot_t *vm_cache;
     eng_vm_watch_t *io_watch;
     size_t slot_count, io_count;

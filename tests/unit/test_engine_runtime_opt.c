@@ -1132,6 +1132,87 @@ TEST(engine_runtime_opt, vm_ready_prefix_tracks_pops_and_equal_priority_insertio
     ASSERT_EQ(0, memcmp(logs[0].rows, logs[1].rows, sizeof(logs[0].rows)));
 }
 
+/* Test-only call counters distinguish a cache hit from recomputation. */
+static unsigned decode_count;
+static uint32_t decoded_words[2];
+
+static void decode_words(nmo_engine_block_t *b, void *data)
+{
+    ++decode_count;
+    uint32_t *words = data;
+    words[0] = words[1] = 0;
+    nmo_engine_block_get_input_value(b, 1, words, 4);
+    nmo_engine_block_get_local_value(b, 0, words + 1, 4);
+}
+
+static int decode_block(nmo_engine_block_t *b)
+{
+    nmo_engine_block_activate_input(b, 0, false);
+    nmo_engine_block_decode_parameters(b, 2, 1, decode_words, decoded_words, sizeof(decoded_words));
+    return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
+}
+
+TEST(engine_runtime_opt, parameter_dependencies_track_shared_writes_locals_and_restore)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+    f.region_capacity = 8u * 1024u * 1024u;
+#endif
+    nmo_object_id_t id = fixture_block(&f, GUID_NOP, "Decode"), src, local;
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, id, 0), 0);
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                    CKPGUID_INT, "Source", &src));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                    CKPGUID_INT, "Setting", &local));
+    for (int i = 0; i < 2; ++i) {
+        nmo_object_id_t pin;
+        ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, id, NMO_SCRIPT_EDIT_PARAM_IN,
+                                                        CKPGUID_INT, "Input", &pin));
+        ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, src, pin));
+    }
+    fixture_commit_bare(&f, NULL);
+    const nmo_engine_block_desc_t desc = {.guid = GUID_NOP, .name = "Decode", .function = decode_block};
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block_ex(f.engine, &desc, NMO_ENGINE_BLOCK_CHECKPOINT_SAFE));
+    uint32_t value = 0x80000000u;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, src, &value, 4));
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, local, &value, 4));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    decode_count = 0;
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(1u, decode_count);
+    ASSERT_EQ(value, decoded_words[0]);
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_engine_checkpoint_t *cp = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(f.engine, 0, &cp));
+#endif
+    nmo_engine_block_t b = {.engine = f.engine, .node = eng_map_get(&f.engine->node_map, id)};
+    value = 0x7fc01234u;
+    ASSERT_EQ(NMO_OK, nmo_engine_block_set_input_source_value(&b, 0, &value, 4));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(value, decoded_words[0]);
+    ASSERT_EQ(0x80000000u, decoded_words[1]);
+    ASSERT_EQ(NMO_OK, nmo_engine_block_set_local_value(&b, 0, &value, 4));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(value, decoded_words[1]);
+    uint32_t wide[5] = {17};
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, src, wide, sizeof(wide)));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(17u, decoded_words[0]);
+    unsigned calls = decode_count;
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(calls + 1, decode_count);
+#ifdef NMO_HAS_CHECKPOINTS
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, cp));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(0x80000000u, decoded_words[0]);
+    ASSERT_EQ(0x80000000u, decoded_words[1]);
+    nmo_engine_checkpoint_destroy(cp);
+#endif
+    fixture_end(&f);
+}
+
 static int listener_probe(nmo_engine_block_t *b)
 {
     ++*(unsigned *)nmo_engine_block_user_data(b);
@@ -1174,6 +1255,7 @@ TEST(engine_runtime_opt, listener_group_requires_state_and_wakes_on_pending_outp
 }
 
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_runtime_opt, parameter_dependencies_track_shared_writes_locals_and_restore);
     REGISTER_TEST(engine_runtime_opt, listener_group_requires_state_and_wakes_on_pending_output);
     REGISTER_TEST(engine_runtime_opt, vm_ready_prefix_tracks_pops_and_equal_priority_insertions);
     REGISTER_TEST(engine_runtime_opt, scheduler_refreshes_rows_after_a_callback);

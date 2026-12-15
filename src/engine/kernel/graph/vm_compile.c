@@ -50,10 +50,12 @@ void eng_vm_destroy(nmo_engine_t *e)
     if (!h) return;
     for (size_t i = 0; i < h->slot_count; ++i) {
         free_plan(e, h->vm_cache[i].plan);
+        if (h->vm_cache[i].inputs) nmo_free(e->host_allocator, h->vm_cache[i].inputs->decoded);
         nmo_free(e->host_allocator, h->vm_cache[i].inputs);
     }
     nmo_free(e->host_allocator, h->vm_cache);
     nmo_free(e->host_allocator, h->io_watch);
+    nmo_free(e->host_allocator, h->watched);
     nmo_free(e->host_allocator, h->vm_regs.data);
     nmo_free(e->host_allocator, h->verification);
 }
@@ -724,6 +726,7 @@ static void bind_inputs(nmo_engine_t *e, eng_vm_slot_t *slot, const eng_node_t *
     if (!n->uses_function || (n->target < 0 && n->pin_count < ENG_VM_MIN_BOUND_INPUTS) ||
         n->pin_count > ENG_VM_MAX_BOUND_INPUTS) return;
     if (slot->inputs && slot->inputs->topology == e->vm_host->topology_epoch) return;
+    if (slot->inputs) nmo_free(e->host_allocator, slot->inputs->decoded);
     if (!slot->inputs || slot->inputs->count != n->pin_count) {
         nmo_free(e->host_allocator, slot->inputs);
         size_t bytes = sizeof(*slot->inputs) + n->pin_count * sizeof(eng_param_h);
@@ -731,6 +734,7 @@ static void bind_inputs(nmo_engine_t *e, eng_vm_slot_t *slot, const eng_node_t *
     }
     eng_vm_inputs_t *map = slot->inputs;
     if (!map) return;
+    map->decoded = NULL;
     map->topology = e->vm_host->topology_epoch;
     map->widths_epoch = ~e->vm_host->vm_epoch;
     map->count = n->pin_count;

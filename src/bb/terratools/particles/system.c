@@ -29,8 +29,9 @@ enum { PL_RENDER = 4, PL_SRC_BLEND, PL_DEST_BLEND, PL_EVOLUTIONS = 8, PL_VARIANC
 /* The inputs the deflectors and interactors add (Particle.h BOUNCE..SURFACEVARIATION) */
 enum { PI_BOUNCE = 17, PI_BOUNCE_VAR, PI_WEIGHT, PI_WEIGHT_VAR, PI_SURFACE, PI_SURFACE_VAR };
 
-static void read_inputs(nmo_engine_block_t *b, nmo_engine_particle_settings_t *in)
+static void decode_settings(nmo_engine_block_t *b, void *result)
 {
+    nmo_engine_particle_settings_t *in = result;
     memset(in, 0, sizeof(*in));
     in->evolutions = bb_local_int(b, PL_EVOLUTIONS, NMO_ENGINE_PARTICLE_EVOLVE_SIZE | NMO_ENGINE_PARTICLE_EVOLVE_COLOR | NMO_ENGINE_PARTICLE_EVOLVE_TEXTURE);
     in->variances = bb_local_int(b, PL_VARIANCES, 0);
@@ -104,6 +105,17 @@ static void read_inputs(nmo_engine_block_t *b, nmo_engine_particle_settings_t *i
             in->surface_var = bb_input_float(b, PI_SURFACE_VAR, 0.0f);
         }
     }
+}
+
+static void read_inputs(nmo_engine_block_t *b, nmo_engine_particle_settings_t *in)
+{
+    /* Delay, texture and timing are sampled separately at their original
+       use sites. Include conditional fields even when currently disabled. */
+    const uint64_t inputs = ((UINT64_C(1) << (PI_FRAME_LOOP + 1)) - (UINT64_C(1) << PI_YAW))
+                          & ~(UINT64_C(1) << PI_TEXTURE);
+    const uint64_t locals = (1u << PL_EVOLUTIONS) | (1u << PL_VARIANCES) | (1u << PL_RENDER) |
+                            (1u << PL_DEFLECTORS) | (1u << PL_INTERACTORS) | (1u << PL_MESSAGE);
+    nmo_engine_block_decode_parameters(b, inputs, locals, decode_settings, in, sizeof(*in));
 }
 
 static float read_particle_delay(void *user)

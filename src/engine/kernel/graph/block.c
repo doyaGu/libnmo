@@ -624,6 +624,83 @@ static nmo_status_t eng_copy_out(const nmo_engine_t *engine, const eng_param_t *
     return NMO_OK;
 }
 
+/* Only derived bytes and dependency identities live on the host. Every
+   write to a watched slot invalidates all decoders, including readers of
+   shared pins. A stale subscription can cause an extra decode, never a hit. */
+typedef struct eng_vm_decoded {
+    nmo_engine_block_decode_fn decode;
+    uint64_t inputs, locals, epoch, dependency_epoch;
+    size_t size;
+    uint8_t data[];
+} eng_vm_decoded_t;
+
+static bool watch_parameters(const nmo_engine_block_t *b, const eng_vm_inputs_t *map,
+                             uint64_t bits, bool local)
+{
+    nmo_engine_t *e = b->engine;
+    for (uint32_t i = 0; bits; bits >>= 1, ++i) {
+        if (!(bits & 1)) continue;
+        eng_param_h source;
+        if (local) {
+            const eng_param_t *p = eng_block_local(b, (int)i);
+            if (!p || !p->slot_plus_one || p->value.data) return false;
+            source.idx = p->slot_plus_one - 1;
+        } else {
+            if (i >= map->count) return false;
+            source = map->source[i];
+        }
+        if (source.idx >= e->params.count ||
+            eng_param_size_tag(e, source) > sizeof(eng_param_hot_slot_t)) return false;
+        e->vm_host->watched[source.idx] = 1;
+    }
+    return true;
+}
+
+void nmo_engine_block_decode_parameters(nmo_engine_block_t *block, uint64_t inputs,
+    uint64_t locals, nmo_engine_block_decode_fn decode, void *result, size_t size)
+{
+    if (!block || !decode || !result) return;
+    nmo_engine_t *e = block->engine;
+    eng_vm_host_t *h = e->vm_host;
+    eng_vm_inputs_t *map = h && h->vm_regs.sp && (uint32_t)block->node < h->slot_count
+        ? h->vm_cache[block->node].inputs : NULL;
+    if (!map || map->topology != h->topology_epoch || size > 256 || !size) goto ordinary;
+    eng_vm_decoded_t *d = map->decoded;
+    uint64_t epoch = h->vm_epoch, writes = h->dependency_epoch;
+    if (d && d->epoch == epoch && d->inputs == inputs && d->locals == locals &&
+        d->decode == decode && d->size == size) {
+        if (d->dependency_epoch != writes) goto refresh;
+        memcpy(result, d->data, size);
+        return;
+    }
+    if (h->watched_count < e->params.count) {
+        uint8_t *next = nmo_alloc_zeroed_array(e->host_allocator, e->params.count, 1, 1);
+        if (!next) goto ordinary;
+        if (h->watched_count) memcpy(next, h->watched, h->watched_count);
+        nmo_free(e->host_allocator, h->watched);
+        h->watched = next;
+        h->watched_count = e->params.count;
+    }
+    if (!watch_parameters(block, map, inputs, false) ||
+        !watch_parameters(block, map, locals, true)) goto ordinary;
+    if (!d || d->size != size) {
+        d = nmo_alloc(e->host_allocator, sizeof(*d) + size, _Alignof(eng_vm_decoded_t));
+        if (!d) goto ordinary;
+        nmo_free(e->host_allocator, map->decoded);
+        map->decoded = d;
+        d->size = size;
+    }
+refresh:
+    d->decode = NULL;
+    decode(block, result);
+    if (h->vm_epoch != epoch || h->dependency_epoch != writes || map->decoded != d) return;
+    *d = (eng_vm_decoded_t){decode, inputs, locals, epoch, writes, size};
+    memcpy(d->data, result, size);
+    return;
+ordinary:
+    decode(block, result);
+}
+
 bool nmo_engine_block_try_read_inputs(const nmo_engine_block_t *block, uint32_t first,
                                       uint32_t count, size_t width, void *scratch)
 {

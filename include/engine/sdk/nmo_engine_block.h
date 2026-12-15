@@ -372,6 +372,14 @@ NMO_API nmo_status_t nmo_engine_block_get_input_value(nmo_engine_block_t *block,
  * read the inputs individually in their original order. Width is 4 or 16. */
 NMO_API bool nmo_engine_block_try_read_inputs(const nmo_engine_block_t *block, uint32_t first,
                                               uint32_t count, size_t width, void *scratch);
+/** Decode a value from the indicated input and local positions (bit 0 is
+ * position zero). The decoder must initialize all result bytes and depend
+ * only on those parameter values. It must have no other effects or retain
+ * pointers. When all sources are plain storage the VM may reuse a previous
+ * result. Computed inputs always run through the decoder in demand order. */
+typedef void (*nmo_engine_block_decode_fn)(nmo_engine_block_t *block, void *result);
+NMO_API void nmo_engine_block_decode_parameters(nmo_engine_block_t *block, uint64_t inputs,
+    uint64_t locals, nmo_engine_block_decode_fn decode, void *result, size_t size);
 /** The bytes input `pos` reads (GetInputParameterReadDataPtr); NULL if none. */
 NMO_API const void *nmo_engine_block_input_data(nmo_engine_block_t *block,
                                                 int pos,
