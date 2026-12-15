@@ -318,4 +318,60 @@ TEST(engine_vm, rate_feedback_preserves_signed_zero_and_wakes_on_resize)
     fixture_end(pair + 1);
 }
 
+TEST(engine_vm, nested_idle_keys_rebuild_the_execution_mask)
+{
+    engine_fixture_t pair[2];
+    nmo_object_id_t graph = 0, key[2];
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_engine_checkpoint_t *saved[2] = {NULL, NULL};
+#endif
+    for (int i = 0; i < 2; ++i) {
+        engine_fixture_t *f = &pair[i];
+        fixture_begin(f);
+#ifdef NMO_HAS_CHECKPOINTS
+        f->region_capacity = 8u * 1024u * 1024u;
+#endif
+        ASSERT_EQ(NMO_OK, nmo_script_edit_add_graph(f->tx, f->script_id, "Keys", &graph));
+        for (int j = 0; j < 2; ++j) {
+            key[j] = fixture_block_in(f, graph, NMO_GUID(0x1af2274b, 0x6b8c1524), "Key");
+            fixture_input_int(f, BLOCK_PIN(f, key[j], 0), 0x2d + j);
+        }
+        vm_start(f, NMO_ENGINE_EXEC_SKIP_COUNTERS | (i ? NMO_ENGINE_EXEC_DISABLE_VM : 0));
+        eng_set_node_active(f->engine, eng_map_get(&f->engine->node_map, graph), true);
+        for (int j = 0; j < 2; ++j)
+            eng_set_node_active(f->engine, eng_map_get(&f->engine->node_map, key[j]), true);
+    }
+    nmo_engine_t *e = pair->engine;
+    uint32_t sub = (uint32_t)eng_map_get(&e->node_map, graph);
+    uint32_t first = (uint32_t)eng_map_get(&e->node_map, key[0]);
+    for (int step = 0; step < 7; ++step) {
+        for (int i = 0; i < 2; ++i) {
+            engine_fixture_t *f = &pair[i];
+            if (step == 2) nmo_engine_set_key(f->engine, 0x2e, true);
+            if (step == 3) ASSERT_EQ(NMO_OK, nmo_engine_set_io_active(f->engine, BLOCK_IN(f, key[0], 1), true));
+#ifdef NMO_HAS_CHECKPOINTS
+            if (step == 1) ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(f->engine, 0, &saved[i]));
+            if (step == 5) {
+                /* The host just ran a different active subset. Restore
+                   both keys and exercise the next frame before any edit. */
+                ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f->engine, saved[i]));
+                nmo_engine_checkpoint_destroy(saved[i]);
+            }
+#else
+            if (step == 5) eng_set_node_active(f->engine, eng_map_get(&f->engine->node_map, key[0]), true);
+#endif
+        }
+        vm_pair_step(pair);
+        ASSERT_EQ(pair[1].engine->block_executions, e->block_executions);
+        ASSERT_EQ(step != 4, eng_node_exec_last(e, first));
+        if (step == 1 || step == 4 || step == 6) {
+            const eng_vm_plan_t *plan = e->vm_host->vm_cache[sub].plan;
+            ASSERT_TRUE(plan->accounting.nodes != 0);
+            ASSERT_EQ(plan->active, plan->accounting.ready);
+        }
+    }
+    fixture_end(pair);
+    fixture_end(pair + 1);
+}
+
 #endif

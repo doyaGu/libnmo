@@ -273,6 +273,11 @@ static void fan_out(eng_vm_frame_t *f, uint32_t child)
     }
 }
 
+static inline bool counts_as_block(const eng_node_t *node)
+{
+    return (node->flags & (CKBEHAVIOR_SCRIPT | CKBEHAVIOR_BUILDINGBLOCK)) == CKBEHAVIOR_BUILDINGBLOCK;
+}
+
 static inline void count_node(nmo_engine_t *e, uint32_t child, bool block)
 {
     eng_set_node_exec_last(e, child, true);
@@ -282,8 +287,7 @@ static inline void count_node(nmo_engine_t *e, uint32_t child, bool block)
         ++e->profile.frame.behaviors_executed;
         if (block) ++e->profile.frame.building_blocks_executed;
     }
-    if ((node_at(e, child)->flags & (CKBEHAVIOR_SCRIPT | CKBEHAVIOR_BUILDINGBLOCK)) ==
-        CKBEHAVIOR_BUILDINGBLOCK) ++e->block_executions;
+    if (counts_as_block(node_at(e, child))) ++e->block_executions;
 }
 
 /* The compiler checks the arity of fixed ports. Missing links still use
@@ -1023,7 +1027,6 @@ call_child:
             eng_vm_plan_t *sub = host->vm_cache[child].plan;
             if (sub && !sub->running && eng_vm_valid(e, &sub->proto)) {
                 if (!(sub->active & ~sub->sleepers) && defer_graph(e, child, sub)) {
-                    count_node(e, child, false);
                     ++host->graphs;
                     if (ENG_UNLIKELY(e->failed || e->shutdown_requested)) goto failed;
                     if (!node_at(e, child)->output_count) goto dispatch_next;
@@ -1292,6 +1295,60 @@ static bool latch_unchanged(nmo_engine_t *e, const eng_vm_child_t *c, unsigned p
     return eng_param_load_u32_fast(e, slot) == (legacy ? pin : 1u << pin);
 }
 
+/* Project a proven idle set to a single world word. Reuse only the
+   mapping, never the previous wake decision or the bitmap contents.
+   A synthetic latch was checked outside the stack by latch_unchanged. */
+static uint64_t project_polls(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *plan, uint32_t latch)
+{
+    uint64_t ready = plan->active;
+    if (plan->accounting.ready == ready && plan->accounting.latch == latch)
+        return plan->accounting.nodes;
+    plan->accounting.latch = latch;
+    uint64_t nodes = 0;
+    uint32_t blocks = counts_as_block(node_at(e, graph));
+    for (uint64_t bits = ready;;) {
+        uint32_t id;
+        if (bits) {
+            id = plan->proto.children[low_bit(bits)].node.idx;
+            bits &= bits - 1;
+        } else if (latch) {
+            id = plan->proto.children[latch - 1].node.idx;
+            latch = 0;
+        } else break;
+        if ((id >> 6) != (graph >> 6)) {
+            nodes = 0;
+            break;
+        }
+        nodes |= UINT64_C(1) << (id & 63);
+        blocks += counts_as_block(node_at(e, id));
+    }
+    plan->accounting.nodes = nodes;
+    plan->accounting.blocks = blocks;
+    plan->accounting.ready = ready;
+    return nodes;
+}
+
+static inline void account_polls(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *plan, uint32_t latch)
+{
+    const nmo_vm_proto_t *p = &plan->proto;
+    if (!eng_count_executions(e)) {
+        uint64_t nodes = project_polls(e, graph, plan, latch);
+        if (nodes) {
+            eng_bit_set_mask(e, &e->hot.node_in_stack_bits, graph, nodes, false);
+            eng_bit_set_mask(e, &e->hot.node_exec_last_bits, graph, nodes | (UINT64_C(1) << (graph & 63)), true);
+            e->block_executions += plan->accounting.blocks;
+            return;
+        }
+    }
+    if (latch) count_node(e, p->children[latch - 1].node.idx, true);
+    for (uint64_t bits = plan->active; bits; bits &= bits - 1) {
+        uint32_t child = p->children[low_bit(bits)].node.idx;
+        eng_set_node_in_stack(e, child, false);
+        count_node(e, child, true);
+    }
+    count_node(e, graph, false);
+}
+
 static inline bool defer_graph(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *plan)
 {
     uint64_t ready = plan->active;
@@ -1306,18 +1363,24 @@ static inline bool defer_graph(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *p
         const eng_vm_child_t *c = &p->children[low_bit(ready)];
         uint64_t inst = p->code[c->pc];
         uint32_t child = c->node.idx;
-        if (input_pulse(e, child, 1) || input_pulse(e, child, 0)) return false;
-        uint64_t route = p->code[c->pc + 1];
-        uint16_t mask = (uint16_t)(route >> 16);
-        uint32_t first = (uint32_t)(route >> 32);
-        if ((uint8_t)route != VM_FIRE_OUT_MULTI || !mask ||
-            ((eng_bitmap_word(&e->hot.io_active_bits, first) >> (first & 63)) & mask)) return false;
+        /* A countdown can write through an alias, so it never joins
+           the read-only polls. Its control and route still share one
+           dependency word when all ports fit. */
+        if (c->poll.mask) {
+            if (!poll_idle(e, c)) return false;
+        } else {
+            if (input_pulse(e, child, 1) || input_pulse(e, child, 0)) return false;
+            uint64_t route = p->code[c->pc + 1];
+            uint16_t mask = (uint16_t)(route >> 16);
+            uint32_t first = (uint32_t)(route >> 32);
+            if ((uint8_t)route != VM_FIRE_OUT_MULTI || !mask ||
+                ((eng_bitmap_word(&e->hot.io_active_bits, first) >> (first & 63)) & mask)) return false;
+        }
         eng_param_h word = {(uint32_t)(inst >> 32)};
         uint32_t delay = eng_param_load_u32_fast(e, word);
         if (delay <= 1 || delay > INT32_MAX) return false;
-        eng_set_node_in_stack(e, child, false);
         ++e->vm_host->inline_calls;
-        count_node(e, child, true);
+        account_polls(e, graph, plan, 0);
         eng_param_store_u32_fast(e, word, delay - 1);
     } else if (ready) {
         int32_t iterations = 0;
@@ -1371,13 +1434,11 @@ static inline bool defer_graph(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *p
         }
         if (eng_count_executions(e)) e->profile.frame.links_delayed += (int32_t)delayed;
         e->vm_host->inline_calls += (uint32_t)iterations;
-        if (latch) count_node(e, p->children[latch - 1u].node.idx, true);
-        for (uint64_t bits = ready; bits; bits &= bits - 1) {
-            uint32_t child = p->children[low_bit(bits)].node.idx;
-            eng_set_node_in_stack(e, child, false);
-            count_node(e, child, true);
-        }
-    } else if (!(plan->waiting || plan->waiting_count)) return false;
+        account_polls(e, graph, plan, latch);
+    } else {
+        if (!(plan->waiting || plan->waiting_count)) return false;
+        count_node(e, graph, false);
+    }
     if (eng_count_executions(e)) e->profile.frame.links_parsed += (int32_t)plan->proto.link_count;
     g->stack_count = 0;
     return true;
@@ -1403,7 +1464,6 @@ bool eng_vm_execute(nmo_engine_t *e, int32_t index, int *result)
         plan = eng_vm_compile(e, (uint32_t)index);
     if (!plan) return false;
     if (!(plan->active & ~plan->sleepers) && defer_graph(e, (uint32_t)index, plan)) {
-        count_node(e, (uint32_t)index, false);
         ++h->graphs;
         *result = e->failed ? NMO_ENGINE_BR_BEHAVIORERROR : NMO_ENGINE_BR_OK;
         return true;

@@ -685,7 +685,8 @@ static void analyze_polls(eng_vm_ir_t *ir)
                       (n->intrinsic == NMO_ENGINE_INTRINSIC_STREAM_V1 ||
                        n->intrinsic == NMO_ENGINE_INTRINSIC_STREAM_V2) &&
                       !(n->block && n->block->search_flow);
-        if (op != VM_BB_KEY_EVENT && op != VM_BB_SWITCH_ON_MSG && !listener && !stream) continue;
+        if (op != VM_BB_KEY_EVENT && op != VM_BB_SWITCH_ON_MSG &&
+            op != VM_BB_COUNTDOWN && !listener && !stream) continue;
         uint32_t inputs = n->input_count;
         if (stream ? (inputs < 1 || inputs > 8) : inputs != 2) continue;
         if (n->output_count > 16 - inputs) continue;
@@ -707,7 +708,7 @@ static void analyze_polls(eng_vm_ir_t *ir)
         }
         c->poll.first = (uint16_t)first;
         c->poll.mask = mask;
-        if (mask && !stream && j < 64) p->polls |= UINT64_C(1) << j;
+        if (mask && !stream && op != VM_BB_COUNTDOWN && j < 64) p->polls |= UINT64_C(1) << j;
     }
 }
 
@@ -828,6 +829,7 @@ static void bind_plan(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *plan)
 {
     eng_vm_host_t *h = e->vm_host;
     const nmo_vm_proto_t *p = &plan->proto;
+    plan->accounting.ready = 0;
     plan->sleepers = p->polls;
     for (uint32_t i = 0; i < p->child_count; ++i) {
         uint32_t node = p->children[i].node.idx;

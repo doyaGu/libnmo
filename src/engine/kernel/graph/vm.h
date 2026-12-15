@@ -126,6 +126,11 @@ typedef struct eng_vm_plan {
     uint32_t *fired;
     bool running, scan_links;
     eng_vm_frame_t frame; /* private while running, never shared with reentry */
+    /* Cached ordinal-to-bitmap projection only. No world values. */
+    struct {
+        uint64_t ready, nodes;
+        uint32_t latch, blocks;
+    } accounting;
 } eng_vm_plan_t;
 
 enum { ENG_VM_MIN_BOUND_INPUTS = 2, ENG_VM_MAX_BOUND_INPUTS = 64 };
