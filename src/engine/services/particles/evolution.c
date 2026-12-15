@@ -12,6 +12,36 @@ static inline void include_position(eng_vector_t *low, eng_vector_t *high, const
                            high->z < pos[2] ? pos[2] : high->z};
 }
 
+static inline void integrate_one(eng_particle_t *dst, const eng_particle_t *p, float dt,
+                                 float lo[4], float hi[4])
+{
+    float life = p->life;
+    float pos[4], velocity[4];
+    memcpy(pos, p, sizeof(pos));
+    memcpy(velocity, (const unsigned char *)p + offsetof(eng_particle_t, dir), sizeof(velocity));
+    for (int c = 0; c < 4; ++c) {
+        /* Reduce this segment before extending the running bounds.
+           Ties retain the start (including signed zero). A NaN end
+           cannot displace it, and a NaN start also yields a NaN end. */
+        float start = pos[c];
+        pos[c] += velocity[c] * dt;
+        float left = pos[c] < start ? pos[c] : start;
+        float right = start < pos[c] ? pos[c] : start;
+        lo[c] = left < lo[c] ? left : lo[c];
+        hi[c] = hi[c] < right ? right : hi[c];
+    }
+    float color[4];
+    for (int c = 0; c < 4; ++c) {
+        float v = p->color[c] + p->dcolor[c] * dt;
+        color[c] = v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
+    }
+    memcpy(dst, pos, sizeof(pos));
+    memcpy(dst->color, color, sizeof(color));
+    dst->size = p->size + p->dsize * dt;
+    dst->life = life - dt;
+    dst->dt = dt;
+}
+
 /* Integrate and reduce the whole position/angle tuple. Keeping the
    four lanes together avoids two partial vector loads and a scalar Z
    reduction. Only XYZ enter the world box. Preserve ordered FP selects
@@ -25,41 +55,22 @@ size_t eng_particle_integrate_size_color(eng_particle_t *particles, size_t count
     float lo[4], hi[4];
     memcpy(lo, low, sizeof(lo));
     memcpy(hi, high, sizeof(hi));
+    /* Until a particle needs clipping or removal, every particle uses
+       the full step and stays in place. Unordered life values, nonpositive
+       deltas and the remaining suffix retain the ordered scalar tests. */
     eng_particle_t *dst = particles;
-    for (const eng_particle_t *p = particles; count; --count, ++p) {
+    while (delta > 0.0f && count && dst->life >= delta) {
+        integrate_one(dst, dst, delta, lo, hi);
+        ++dst;
+        --count;
+    }
+    for (const eng_particle_t *p = dst; count; --count, ++p) {
         if (p->life <= 0.0f) continue;
-        float dt = p->life < delta ? p->life : delta;
-        float pos[4], velocity[4];
-        memcpy(pos, p, sizeof(pos));
-        memcpy(velocity, (const unsigned char *)p + offsetof(eng_particle_t, dir), sizeof(velocity));
-        for (int c = 0; c < 4; ++c) {
-            /* Reduce this segment before extending the running bounds.
-               Ties retain the start (including signed zero). A NaN end
-               cannot displace it, and a NaN start also yields a NaN end. */
-            float start = pos[c];
-            pos[c] += velocity[c] * dt;
-            float left = pos[c] < start ? pos[c] : start;
-            float right = start < pos[c] ? pos[c] : start;
-            lo[c] = left < lo[c] ? left : lo[c];
-            hi[c] = hi[c] < right ? right : hi[c];
-        }
-        float color[4];
-        for (int c = 0; c < 4; ++c) {
-            float v = p->color[c] + p->dcolor[c] * dt;
-            color[c] = v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
-        }
-        /* The write cursor never passes the read cursor. Copy only the
-           unchanged suffix on compaction, never the fields replaced below. */
-        if (p != dst) {
+        if (dst != p) {
             const size_t tail = offsetof(eng_particle_t, dsize);
             memcpy((unsigned char *)dst + tail, (const unsigned char *)p + tail, sizeof(*p) - tail);
         }
-        memcpy(dst, pos, sizeof(pos));
-        memcpy(dst->color, color, sizeof(color));
-        dst->size = p->size + p->dsize * dt;
-        dst->life = p->life - dt;
-        dst->dt = dt;
-        ++dst;
+        integrate_one(dst++, p, p->life < delta ? p->life : delta, lo, hi);
     }
     memcpy(low, lo, sizeof(lo));
     memcpy(high, hi, sizeof(hi));

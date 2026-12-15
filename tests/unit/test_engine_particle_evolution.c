@@ -164,7 +164,28 @@ TEST(engine_particle_evolution, compact_multiple_holes_without_overwriting_unrea
     ASSERT_TRUE(lo[0] == 1 && hi[0] == 6);
 }
 
+TEST(engine_particle_evolution, full_steps_then_clip_before_compaction)
+{
+    eng_particle_t items[] = {
+        {.life = 2, .dir = {2}, .frame = 10},
+        {.life = 1, .dir = {-1}, .frame = 11},
+        {.life = 0.25f, .dir = {12}, .frame = 12},
+        {.life = 0, .pos = {99}, .frame = 13},
+        {.life = 3, .dir = {1}, .frame = 14},
+    };
+    float lo[4] = {20, 20, 20, 20}, hi[4] = {-20, -20, -20, -20};
+    ASSERT_EQ(4u, eng_particle_integrate_size_color(items, 5, 1, lo, hi));
+    ASSERT_TRUE(lo[0] == -1 && hi[0] == 3);
+    ASSERT_TRUE(items[1].life == 0 && items[1].dt == 1);
+    ASSERT_TRUE(items[2].life == 0 && items[2].dt == 0.25f);
+    ASSERT_EQ(14, items[3].frame);
+    ASSERT_EQ(2u, eng_particle_integrate_size_color(items, 4, 1, lo, hi));
+    ASSERT_TRUE(items[0].pos[0] == 4 && items[1].pos[0] == 2);
+    ASSERT_EQ(14, items[1].frame);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_particle_evolution, full_steps_then_clip_before_compaction);
     REGISTER_TEST(engine_particle_evolution, compact_multiple_holes_without_overwriting_unread_survivors);
     REGISTER_TEST(engine_particle_evolution, segment_extrema_keep_first_zero_and_finite_start);
     REGISTER_TEST(engine_particle_evolution, size_color_matches_generic_bytes_and_bounds);
