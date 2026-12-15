@@ -432,6 +432,9 @@ int eng_execute_graph_resume(nmo_engine_t *engine, int32_t index, int32_t iterat
 
 int eng_execute(nmo_engine_t *engine, int32_t index)
 {
+    int result = NMO_ENGINE_BR_OK;
+    if (!eng_node(engine, index)->uses_function && !engine->failed &&
+        eng_vm_execute(engine, index, &result)) goto done;
     if (eng_destroyed(engine, eng_node(engine, index)->id)) return NMO_ENGINE_BR_GENERICERROR;
     if (engine->failed) {
         return NMO_ENGINE_BR_BEHAVIORERROR;
@@ -444,16 +447,15 @@ int eng_execute(nmo_engine_t *engine, int32_t index)
     }
     if (eng_count_executions(engine)) engine->profile.frame.behaviors_executed++;
 
-    int result = NMO_ENGINE_BR_OK;
     /* Match the model's role, independent of the execution mode. */
     if ((node->flags & (CKBEHAVIOR_SCRIPT | CKBEHAVIOR_BUILDINGBLOCK)) == CKBEHAVIOR_BUILDINGBLOCK)
         ++engine->block_executions;
     if (node->uses_function) {
         result = eng_execute_function(engine, index);
     } else {
-        if (!eng_vm_execute(engine, index, &result))
-            result = eng_execute_graph_resume(engine, index, 0, eng_check_ios_activation(engine, index));
+        result = eng_execute_graph_resume(engine, index, 0, eng_check_ios_activation(engine, index));
     }
+done:
     if (ENG_UNLIKELY(engine->trace || engine->options.fail_on))
         eng_emit(engine, NMO_ENGINE_EVENT_EXECUTE, index, 0, result);
     return result;

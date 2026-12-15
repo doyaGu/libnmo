@@ -196,6 +196,7 @@ struct nmo_engine {
 static inline bool eng_vm_valid(const nmo_engine_t *e, const nmo_vm_proto_t *p)
 {
     return p->key.vm_epoch == e->vm_host->vm_epoch &&
+           p->key.visibility_version == e->world->visibility_version &&
            p->key.type_registry_version == e->types->registry_version &&
            p->key.op_registry_version == (e->operations_registry ? e->operations_registry->registry_version : 0);
 }

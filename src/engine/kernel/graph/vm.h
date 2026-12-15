@@ -40,7 +40,7 @@ typedef struct eng_vm_reg_stack {
 } eng_vm_reg_stack_t;
 
 typedef struct eng_vm_proto_key {
-    uint64_t vm_epoch;
+    uint64_t vm_epoch, visibility_version;
     uint32_t type_registry_version, op_registry_version;
 } eng_vm_proto_key_t;
 

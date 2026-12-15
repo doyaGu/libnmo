@@ -24,7 +24,8 @@ typedef struct eng_vm_ir {
 
 static eng_vm_proto_key_t current_key(const nmo_engine_t *e)
 {
-    return (eng_vm_proto_key_t){e->vm_host->vm_epoch, e->types->registry_version,
+    return (eng_vm_proto_key_t){e->vm_host->vm_epoch, e->world->visibility_version,
+        e->types->registry_version,
         e->operations_registry ? e->operations_registry->registry_version : 0};
 }
 
@@ -823,6 +824,7 @@ static bool refresh_sizes(nmo_engine_t *e, nmo_vm_proto_t *p)
 {
     eng_vm_proto_key_t key = current_key(e);
     if (p->key.vm_epoch < e->vm_host->topology_epoch ||
+        p->key.visibility_version != key.visibility_version ||
         p->key.type_registry_version != key.type_registry_version ||
         p->key.op_registry_version != key.op_registry_version) return false;
     for (uint32_t pc = 0; pc < p->exit_pc; ++pc) {
@@ -859,7 +861,9 @@ eng_vm_plan_t *eng_vm_compile(nmo_engine_t *e, uint32_t graph)
 {
     eng_vm_host_t *h = e->vm_host;
     const eng_node_t *g = &NMO_ARRAY_DATA(eng_node_t, &e->nodes)[graph];
-    if (g->child_count > UINT16_MAX || !g->child_count) return NULL;
+    /* The program key guards the graph itself and every child checked
+       by vm_ir_build. Any loss of visibility invalidates the whole proof. */
+    if (g->child_count > UINT16_MAX || !g->child_count || eng_destroyed(e, g->id)) return NULL;
     if (!grow(e, (void **)&h->vm_cache, &h->slot_count, e->nodes.count, sizeof(*h->vm_cache)) ||
         !grow(e, (void **)&h->io_watch, &h->io_count, e->ios.count, sizeof(*h->io_watch)))
         return NULL;

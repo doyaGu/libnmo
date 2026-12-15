@@ -22,6 +22,9 @@ typedef bool (*nmo_world_keep_fn)(void *user, nmo_object_id_t id);
 
 struct nmo_world {
     void *impl;
+    /* Region-owned. A proof that an existing ID is live expires on
+       hide or removal. Moving a row never changes its ID. */
+    uint64_t visibility_version;
     const nmo_type_registry_t *types;
     nmo_allocator_t *allocator;
     nmo_allocator_t scratch_storage;

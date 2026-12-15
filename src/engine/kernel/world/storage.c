@@ -798,6 +798,7 @@ nmo_status_t nmo_world_storage_remove(nmo_world_t *world, nmo_object_id_t id)
     drop_name(world, &segment->records[row]);
     segment->records[row] = (ws_record_t){0};
     bit_set(segment->live, row, false);
+    ++world->visibility_version;
     *slot = (ws_slot_t){WS_REMOVED, 0};
     segment->held_count--;
     st->object_count--;

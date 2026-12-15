@@ -506,7 +506,7 @@ static inline bool fold_sleeping_graph(nmo_engine_t *e, uint32_t child)
     eng_vm_host_t *h = e->vm_host;
     eng_vm_plan_t *sub = h->vm_cache[child].plan;
     if (!sub || (sub->active & ~sub->sleepers) || sub->running || !eng_vm_valid(e, &sub->proto) ||
-        eng_destroyed(e, node_at(e, child)->id) || !defer_graph(e, child, sub)) return false;
+        !defer_graph(e, child, sub)) return false;
     count_node(e, child, false);
     ++h->graphs;
     return true;
@@ -881,7 +881,7 @@ call_child:
            Resolve the function on each call. No world pointer survives it. */
         if (OP == VM_CALL_BB_HOST && node_at(e, child)->fn &&
             !(node_at(e, child)->block && node_at(e, child)->block->search_flow)) {
-            if (!eng_destroyed(e, node_at(e, child)->id) && !e->failed) {
+            if (!e->failed) {
                 count_node(e, child, true);
                 int rc = node_at(e, child)->fn(&block);
                 if (!(rc & NMO_ENGINE_BR_ACTIVATENEXTFRAME)) eng_set_node_active(e, child, false);
@@ -1089,11 +1089,13 @@ bool eng_vm_execute(nmo_engine_t *e, int32_t index, int *result)
         plan = eng_vm_compile(e, (uint32_t)index);
     if (!plan) return false;
     if (!(plan->active & ~plan->sleepers) && defer_graph(e, (uint32_t)index, plan)) {
+        count_node(e, (uint32_t)index, false);
         ++h->graphs;
         *result = e->failed ? NMO_ENGINE_BR_BEHAVIORERROR : NMO_ENGINE_BR_OK;
         return true;
     }
     if (!reserve_regs(e, &h->vm_regs, plan->proto.reg_count)) return false;
+    count_node(e, (uint32_t)index, false);
     vm_frame_t frame = {.e = e, .graph = (uint32_t)index, .plan = plan};
     uint32_t base = h->vm_regs.sp;
     h->vm_regs.sp += plan->proto.reg_count;

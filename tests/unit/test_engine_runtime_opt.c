@@ -1018,8 +1018,60 @@ TEST(engine_runtime_opt, scheduler_refreshes_rows_after_a_callback)
     fixture_end(&f);
 }
 
+static int hide_successor(nmo_engine_block_t *b)
+{
+    nmo_object_id_t *target = nmo_engine_block_user_data(b);
+    nmo_engine_block_activate_input(b, 0, false);
+    nmo_engine_block_activate_output(b, 0, true);
+    if (*target && nmo_world_set_hidden(b->engine->world, *target, true) != NMO_OK)
+        return NMO_ENGINE_BR_GENERICERROR;
+    return NMO_ENGINE_BR_OK;
+}
+
+TEST(engine_runtime_opt, vm_child_visibility_changes_during_host_call)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+    f.region_capacity = 8u * 1024u * 1024u;
+#endif
+    nmo_object_id_t first = fixture_block(&f, GUID_NOP, "First");
+    nmo_object_id_t next = fixture_block(&f, GUID_NOP, "Next");
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, first, 0), 0);
+    fixture_link(&f, BLOCK_OUT(&f, first, 0), BLOCK_IN(&f, next, 0), 0);
+    fixture_commit_bare(&f, NULL);
+    nmo_object_id_t target = next;
+    const nmo_engine_block_desc_t desc = {
+        .guid = GUID_NOP, .name = "Hide", .function = hide_successor, .user_data = &target,
+    };
+    nmo_engine_t *e = f.engine;
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block_ex(e, &desc, NMO_ENGINE_BLOCK_CHECKPOINT_SAFE));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(e, NMO_ENGINE_START_ALL));
+    uint64_t version = e->world->visibility_version;
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_engine_checkpoint_t *cp = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(e, NMO_ENGINE_CHECKPOINT_HOST_MANAGED, &cp));
+#endif
+    ASSERT_EQ(NMO_OK, nmo_engine_step(e, 16));
+    ASSERT_TRUE(e->vm_host->osr_exits > 0);
+    ASSERT_TRUE(e->world->visibility_version > version);
+    ASSERT_EQ(1u, nmo_engine_block_executions(e));
+    ASSERT_FALSE(nmo_world_has(e->world, next));
+#ifdef NMO_HAS_CHECKPOINTS
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(e, cp));
+    ASSERT_EQ(version, e->world->visibility_version);
+    target = 0;
+    ASSERT_TRUE(nmo_world_has(e->world, next));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(e, 16));
+    ASSERT_EQ(2u, nmo_engine_block_executions(e));
+    nmo_engine_checkpoint_destroy(cp);
+#endif
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_runtime_opt, scheduler_refreshes_rows_after_a_callback);
+    REGISTER_TEST(engine_runtime_opt, vm_child_visibility_changes_during_host_call);
     REGISTER_TEST(engine_runtime_opt, hot_parameter_transitions_and_function_contract);
 #ifdef NMO_HAS_CHECKPOINTS
     REGISTER_TEST(engine_runtime_opt, restore_execution_counter_and_trace_filter);

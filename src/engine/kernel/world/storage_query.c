@@ -463,6 +463,8 @@ nmo_status_t nmo_world_storage_set_hidden(nmo_world_t *world, nmo_object_id_t id
     ws_storage_t *st = storage_of(world);
     const ws_slot_t *slot = slot_held(st, id);
     if (slot == NULL) return NMO_ERR_NOT_FOUND;
+    if (hidden && bit_get(segment_of(st, slot)->live, slot->row))
+        ++world->visibility_version;
     bit_set(segment_of(st, slot)->live, slot->row, !hidden);
     return NMO_OK;
 }
