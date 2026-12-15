@@ -788,11 +788,14 @@ static nmo_status_t eng_build_objects(eng_builder_t *b)
     /* Objects in the order they first own a script; their scripts follow in order */
     uint32_t first_object = 0;
     (void)eng_beobjects_slice(engine, &first_object);
+    bool contiguous = true;
     for (size_t i = 0; i < views.count; i++) {
+        /* Check excluded runs too. An imported owner could remap onto
+           a later included run and make the forward cursor stop early. */
+        if (!(b->module->flags & ENG_MODULE_WORLD) && !eng_module_has(b->module, list[i].owner_id))
+            contiguous = false;
         nmo_object_id_t owner_id = B_ID(b, list[i].owner_id);
-        if (!B_IN(b, list[i].script_id) || eng_beobject_find(engine, owner_id) != NULL) {
-            continue;
-        }
+        if (!B_IN(b, list[i].script_id) || eng_beobject_find(engine, owner_id) != NULL) continue;
         eng_object_t *object = eng_beobject_ensure(engine, owner_id);
         if (object == NULL) {
             nmo_array_dispose(&views);
@@ -804,10 +807,18 @@ static nmo_status_t eng_build_objects(eng_builder_t *b)
     }
     uint32_t object_count = 0;
     eng_object_t *objects = eng_beobjects_slice(engine, &object_count);
+    size_t cursor = 0;
     for (uint32_t o = first_object; o < object_count; o++) {
         nmo_object_id_t owner_id = objects[o].id;
+        size_t begin = 0, end = views.count;
+        if (contiguous) {
+            while (cursor < views.count && B_ID(b, list[cursor].owner_id) != owner_id) ++cursor;
+            begin = cursor;
+            while (cursor < views.count && B_ID(b, list[cursor].owner_id) == owner_id) ++cursor;
+            end = cursor;
+        }
         uint32_t count = 0;
-        for (size_t i = 0; i < views.count; i++) {
+        for (size_t i = begin; i < end; i++) {
             count += B_IN(b, list[i].script_id) && B_ID(b, list[i].owner_id) == owner_id;
         }
         uint32_t first = eng_alloc_indexes(engine, count);
@@ -818,7 +829,7 @@ static nmo_status_t eng_build_objects(eng_builder_t *b)
         objects = eng_beobjects_slice(engine, &object_count);
         eng_object_t *object = &objects[o];
         object->first_script = first;
-        for (size_t i = 0; i < views.count; i++) {
+        for (size_t i = begin; i < end; i++) {
             if (!B_IN(b, list[i].script_id)) continue;
             int32_t node = eng_map_get(&engine->node_map, B_ID(b, list[i].script_id));
             if (B_ID(b, list[i].owner_id) != owner_id || node < 0) {
