@@ -63,12 +63,15 @@ int tt_toolbox_set_dynamic_position(nmo_engine_block_t *b)
                               object_position.y - target_position.y,
                               object_position.z - target_position.z};
     const float factor = nmo_engine_block_delta_time(b) * 0.001f;
-    const float force[3] = {bb_input_float(b, 1, 1.0f) * factor, bb_input_float(b, 2, 1.0f) * factor,
-                            bb_input_float(b, 3, 1.0f) * factor};
-    const float damping[3] = {bb_input_float(b, 4, 0.0f), bb_input_float(b, 5, 0.0f),
-                              bb_input_float(b, 6, 0.0f)};
-    const float offset[3] = {bb_input_float(b, 7, 0.0f), bb_input_float(b, 8, 0.0f),
-                             bb_input_float(b, 9, 0.0f)};
+    /* The preceding local write may feed these pins. Gather only live,
+       directly stored words here. Computed pins keep their use order. */
+    float axes[9];
+    if (!nmo_engine_block_try_read_inputs(b, 1, 9, sizeof(float), axes)) {
+        for (int i = 0; i < 9; ++i) axes[i] = bb_input_float(b, i + 1, i < 3 ? 1.0f : 0.0f);
+    }
+    const float force[3] = {axes[0] * factor, axes[1] * factor, axes[2] * factor};
+    const float *damping = axes + 3;
+    const float *offset = axes + 6;
     float max_distance = bb_input_float(b, 11, 0.0f);
     target_position.x += (offset_to.x - offset[0]) * force[0] + delta.x * damping[0];
     target_position.y += (offset_to.y - offset[1]) * force[1] + delta.y * damping[1];
