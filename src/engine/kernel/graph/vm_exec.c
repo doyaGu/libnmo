@@ -24,7 +24,7 @@ typedef struct vm_frame {
     eng_vm_plan_t *plan;
     uint32_t graph, count;
     uint64_t mask;
-    bool published;
+    bool published, deferred;
 } vm_frame_t;
 
 static inline eng_node_t *node_at(nmo_engine_t *e, uint32_t id)
@@ -85,36 +85,37 @@ static void flush(vm_frame_t *f)
     eng_node_t *g = node_at(f->e, f->graph);
     const nmo_vm_proto_t *p = &f->plan->proto;
     uint32_t count = f->count;
-    if (p->distinct) {
+    if (f->mask) {
         for (uint64_t bits = f->mask; bits; bits &= bits - 1) ++count;
     }
-    /* A sequence of pops only shortens the already visible prefix.
-       New insertions invalidate it. Reentry or graph edits leave the
-       region at the callback boundary before another child can run. */
+    /* Static order lasts until the first insertion that can reorder ties.
+       Pops only shorten the published prefix. */
     if (count && !f->published) {
         int32_t *dst = eng_index(f->e, g->first_stack);
-        if (p->distinct) {
+        if (f->mask) {
             uint32_t pos = count;
-            for (uint64_t bits = f->mask; bits; bits &= bits - 1)
-                dst[--pos] = (int32_t)p->children[low_bit(bits)].node.idx;
+            for (uint64_t bits = f->mask; bits; bits &= bits - 1) {
+                uint32_t id = p->children[low_bit(bits)].node.idx;
+                if (f->deferred) eng_set_node_in_stack(f->e, id, true);
+                dst[--pos] = (int32_t)id;
+            }
         } else {
             for (uint32_t i = 0; i < count; ++i)
                 dst[i] = (int32_t)p->children[f->plan->stack[i]].node.idx;
         }
         f->published = true;
     }
+    f->deferred = false;
     g->stack_count = count;
 }
 
 static inline bool can_tail(const vm_frame_t *f, uint16_t target)
 {
     const nmo_vm_proto_t *p = &f->plan->proto;
-    if (p->distinct) {
-        if (f->mask && target >= low_bit(f->mask)) return false;
-    } else if (f->count) {
-        /* A new activation wins ties under the scheduler's LIFO rule. */
-        uint16_t top = f->plan->stack[f->count - 1];
+    if (f->mask || f->count) {
+        uint32_t top = f->mask ? low_bit(f->mask) : f->plan->stack[f->count - 1];
         if (p->children[target].priority < p->children[top].priority) return false;
+        if (f->deferred && target < 64 && (f->mask & (UINT64_C(1) << target))) return false;
     }
     return !eng_node_in_stack(f->e, p->children[target].node.idx);
 }
@@ -123,6 +124,7 @@ static inline void enqueue(vm_frame_t *f, uint16_t slot)
 {
     const nmo_vm_proto_t *p = &f->plan->proto;
     uint32_t child = p->children[slot].node.idx;
+    if (f->deferred && slot < 64 && (f->mask & (UINT64_C(1) << slot))) return;
     if (eng_node_in_stack(f->e, child)) return;
     f->published = false;
     eng_set_node_in_stack(f->e, child, true);
@@ -130,6 +132,18 @@ static inline void enqueue(vm_frame_t *f, uint16_t slot)
         f->mask |= UINT64_C(1) << slot;
     } else {
         uint16_t *stack = f->plan->stack;
+        if (f->mask) {
+            /* Expand once, in reverse child order, before a dynamic
+               insertion. Existing membership must now be observable. */
+            for (uint64_t bits = f->mask; bits; bits &= bits - 1) ++f->count;
+            uint32_t pos = f->count;
+            for (; f->mask; f->mask &= f->mask - 1) {
+                uint32_t i = low_bit(f->mask);
+                stack[--pos] = (uint16_t)i;
+                if (f->deferred) eng_set_node_in_stack(f->e, p->children[i].node.idx, true);
+            }
+            f->deferred = false;
+        }
         uint32_t pos = f->count++;
         while (pos && p->children[stack[pos - 1]].priority > p->children[slot].priority) {
             stack[pos] = stack[pos - 1];
@@ -144,13 +158,13 @@ static inline void prepare_queue(vm_frame_t *f, uint64_t ready)
     nmo_engine_t *e = f->e;
     eng_vm_plan_t *plan = f->plan;
     const nmo_vm_proto_t *p = &plan->proto;
-    if (p->distinct) {
+    /* The compiled order is exact for any subset of the first word,
+       including equal priorities. Keep that subset in the frame until
+       a callback needs the CK stack or an edge changes the order. */
+    if (!plan->active_count) {
         f->mask = ready;
-        for (uint64_t bits = f->mask; bits; bits &= bits - 1)
-            eng_set_node_in_stack(e, p->children[low_bit(bits)].node.idx, true);
+        f->deferred = true;
     } else {
-        /* Even with equal priorities, initial order is the reverse of the
-           sorted child array. Later activations still use LIFO insertion. */
         uint64_t bits = ready;
         uint32_t nready = plan->active_count;
         for (uint64_t b = bits; b; b &= b - 1) ++nready;
@@ -593,7 +607,7 @@ dispatch_next:
             result = NMO_ENGINE_BR_INFINITELOOP;
             goto leave;
         }
-        if (p->distinct) {
+        if (f->mask) {
             slot = low_bit(f->mask);
             f->mask &= f->mask - 1;
         } else slot = f->plan->stack[--f->count];
