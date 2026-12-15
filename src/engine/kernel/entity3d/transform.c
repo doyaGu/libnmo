@@ -966,8 +966,8 @@ void eng_entity_set_user_box(nmo_engine_t *engine, int32_t index, const eng_vect
         entity->user_min = *min;
         entity->user_max = *max;
     } else {
-        eng_matrix_t inverse;
-        eng_matrix_inverse(&inverse, &entity->world);
+        /* Inversion leaves its destination unchanged on a singular matrix. */
+        eng_matrix_t inverse = eng_entity_inverse(engine, index);
         eng_box_transform(&inverse, min, max, &entity->user_min, &entity->user_max);
     }
     entity->user_box = true;

@@ -236,7 +236,47 @@ TEST(engine_particle_evolution, cohort_clipping_retirement_and_scalar_fallback)
     fixture_end(&f);
 }
 
+TEST(engine_particle_evolution, world_bounds_follow_reference_edits_and_restore)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+    f.region_capacity = 8u * 1024u * 1024u;
+#endif
+    nmo_object_id_t id = fixture_create(&f, NMO_CID_3DOBJECT, "Emitter");
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    int32_t index = eng_entity_index(f.engine, id);
+    ASSERT_TRUE(index >= 0);
+    float m[16] = {2,0,0,0, 0,1,0,0, 0,0,1,0, 8,0,0,1};
+    ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, id, m, false));
+    eng_vector_t low = {4, 1, -2}, high = {12, 3, 2};
+    eng_entity_set_user_box(f.engine, index, &low, &high, false);
+    ASSERT_TRUE(eng_entity_at(f.engine, index)->user_min.x == -2);
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_engine_checkpoint_t *saved = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(f.engine, 0, &saved));
+#endif
+    m[12] = -4;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, id, m, false));
+    eng_entity_set_user_box(f.engine, index, &low, &high, false);
+    ASSERT_TRUE(eng_entity_at(f.engine, index)->user_min.x == 4);
+    m[0] = 0;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, id, m, false));
+    eng_entity_set_user_box(f.engine, index, &low, &high, false);
+    ASSERT_TRUE(eng_entity_at(f.engine, index)->user_min.x == -4);
+#ifdef NMO_HAS_CHECKPOINTS
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, saved));
+    nmo_engine_checkpoint_destroy(saved);
+    low.x = 6;
+    eng_entity_set_user_box(f.engine, index, &low, &high, false);
+    ASSERT_TRUE(eng_entity_at(f.engine, index)->user_min.x == -1);
+#endif
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_particle_evolution, world_bounds_follow_reference_edits_and_restore);
     REGISTER_TEST(engine_particle_evolution, cohort_clipping_retirement_and_scalar_fallback);
     REGISTER_TEST(engine_particle_evolution, full_steps_then_clip_before_compaction);
     REGISTER_TEST(engine_particle_evolution, compact_multiple_holes_without_overwriting_unread_survivors);
