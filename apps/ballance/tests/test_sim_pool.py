@@ -492,6 +492,28 @@ class SimPoolTests(unittest.TestCase):
         s_sim.close()
         single.close.assert_called_once()
 
+    def test_probe_tree_keeps_the_source_and_pending_replies(self):
+        from ballance.autoplay.pool import _Handle
+
+        pool = SimPool(None, 1)
+        pool.close = Mock()
+        pool.request = Mock(return_value=dict(results=[
+            dict(state=snapshot(n)) for n in (2, 3, 5)
+        ]))
+        sim = PoolSim(pool, snapshot(1), _Handle(5))
+        sim.replies.append(snapshot(1))
+        levels = [['step 1 0'], ['step 1 1', 'step 3 2']]
+        states = sim.probe_tree(iter(levels), replay_last=True)
+        self.assertEqual([s.frame for s in states], [2, 3, 5])
+        pool.request.assert_called_once_with('probe_tree', node=5, levels=levels, replay_last=True)
+        self.assertEqual(sim.handle.node, 5)
+        self.assertEqual(sim.receive().frame, 1)
+        with self.assertRaises(ValueError):
+            sim.probe_tree([[]])
+        sim.close()
+        with self.assertRaises(ValueError):
+            sim.probe_tree(levels)
+
     def test_run_many_advances_in_one_job_and_rebase_ignores_root_limit(self):
         from ballance.autoplay.pool import _Handle
 
@@ -615,6 +637,79 @@ GAME_DIR = os.environ.get('BALLANCE_GAME_DIR') or os.environ.get('BALLANCE')
     'requires a checkpoint-enabled CLI and the game assets',
 )
 class NativeSimPoolTests(unittest.TestCase):
+    def test_retained_frontier_is_atomic_and_children_resume_independently(self):
+        nmo = Nmo(os.environ['NMO_TEST_CLI'])
+        with TemporaryDirectory() as folder, closing(
+            Sim.start(nmo, Path(GAME_DIR), 1, Path(folder), backend='pool', workers=1)
+        ) as world:
+            world.fork().close()
+            request = world.pool.request
+            node = world.handle.node
+            cmds = ['step 1 1', 'step 3 4', 'step 0 2']
+            with self.assertRaisesRegex(ValueError, 'invalid_tree'):
+                request('advance_tree', node=node, levels=[cmds, cmds])
+            with self.assertRaisesRegex(ValueError, 'command_failed'):
+                request('advance_tree', node=node, levels=[[*cmds, 'step -1 0']])
+            with self.assertRaisesRegex(ValueError, 'stale_node'):
+                request('restore', node=node + 1)
+            self.assertEqual(request('restore', node=node)['state'], world.latest)
+            batch = request('advance_tree', node=node, levels=[cmds])['results']
+            self.assertEqual([r['node'] for r in batch], list(range(node + 1, node + 4)))
+            for cmd, child in reversed(list(zip(cmds, batch))):
+                self.assertEqual(child['state'], request('probe', node=node, commands=[cmd])['state'])
+                expected = request('probe', node=node, commands=[cmd, 'step 2 4'])
+                actual = request('probe', node=child['node'], commands=['step 2 4'])
+                self.assertEqual(actual['state'], expected['state'])
+                request('release', node=child['node'])
+            self.assertEqual(request('restore', node=node)['state'], world.latest)
+
+    def test_tree_matches_ordered_probes_and_rolls_back_failed_subtrees(self):
+        nmo = Nmo(os.environ['NMO_TEST_CLI'])
+        with TemporaryDirectory() as folder, ExitStack() as stack:
+            world = stack.enter_context(closing(
+                Sim.start(nmo, Path(GAME_DIR), 1, Path(folder), backend='pool', workers=1)
+            ))
+            source = world.fork()
+            stack.enter_context(closing(source))
+            world.step(1, 4)
+            node = world.handle.node
+            levels = [
+                ['step 1 1', 'step 0 2'],
+                ['step 0 4'],
+                ['step 1 8', 'step 2 5'],
+                ['step 2 2', 'step 1 4', 'step 1 4'],
+            ]
+            paths = []
+
+            def enumerate_paths(path):
+                if len(path) < len(levels):
+                    for command in levels[len(path)]:
+                        child = path + [command]
+                        paths.append((world, child))
+                        enumerate_paths(child)
+
+            enumerate_paths([])
+            expected = world.pool.probe_commands_many(paths)
+            for replay in (False, True):
+                self.assertEqual(world.probe_tree(levels, replay_last=replay), expected)
+                self.assertEqual(world.pool.request('restore', node=node)['state'], world.latest)
+                with self.assertRaisesRegex(ValueError, 'command_failed'):
+                    world.probe_tree([*levels[:-1], ['step 1 2', 'step -1 0']], replay_last=replay)
+                self.assertEqual(world.pool.request('restore', node=node)['state'], world.latest)
+            # A singleton penultimate level may have no checkpoint of its own
+            # parent. Replaying only its command would omit the earlier edge.
+            chain = [['step 3 1'], ['step 2 4'], ['step 1 5', 'step 1 8']]
+            self.assertEqual(world.probe_tree(chain, replay_last=True), world.probe_tree(chain))
+            for bad in ([['step 1 1']] * 33, [['step 1 1', 'step 1 2']] * 9):
+                with self.assertRaisesRegex(ValueError, 'invalid_tree'):
+                    world.probe_tree(bad)
+            with self.assertRaisesRegex(ValueError, 'stale_node'):
+                world.pool.request('probe_tree', node=node + 1, levels=levels)
+            # Internal DFS checkpoints neither leak handles nor consume public IDs.
+            self.assertEqual(world.step(1, 1), expected[0])
+            self.assertEqual(world.handle.node, node + 1)
+            self.assertEqual(source.step(1, 4).frame, world.state.frame - 1)
+
     def test_probe_and_parent_continuation_match_fork(self):
         game = Path(GAME_DIR)
         nmo = Nmo(os.environ['NMO_TEST_CLI'])

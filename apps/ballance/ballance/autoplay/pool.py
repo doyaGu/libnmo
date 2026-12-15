@@ -570,6 +570,27 @@ class PoolSim:
             return []
         return self.pool.probe_many([(self, hold, after, keys, points)])[0]
 
+    def probe_tree(self, levels, *, replay_last=False) -> list[State]:
+        """Return every edge state in DFS preorder without advancing this branch.
+
+        Each level lists alternative step or steer commands in input order.
+        The single-worker protocol accepts up to 32 levels and 512 total edges.
+        For a four-way search, send the last four levels from each frontier node.
+        Set replay_last for cheap penultimate commands to repeat them between
+        leaf siblings and save a checkpoint per leaf group.
+        """
+        if self.closed:
+            raise ValueError('pool branch is closed')
+        if self.pool.workers != 1:
+            raise ValueError('probe_tree requires one worker')
+        choices = [list(level) for level in levels]
+        if not choices or not all(choices):
+            raise ValueError('probe_tree requires non-empty levels')
+        reply = self.pool.request(
+            'probe_tree', node=self._source().node, levels=choices, replay_last=replay_last,
+        )
+        return [_state(entry['state']) for entry in reply['results']]
+
     def run_many(self, commands):
         """Execute a non-empty command sequence in one pool advance job and return final State."""
         cmd_list = list(commands)
