@@ -871,10 +871,21 @@ route_child: {
             if (!mask || live) fan_out(f, child);
         } else if (eng_io_active(e, c->output.idx)) {
             eng_set_io_active(e, c->output.idx, false);
-            if (OP == VM_TAIL_JMP_CHILD && iterations <= e->options.max_iterations &&
-                can_tail(f, (uint16_t)(ins >> 16))) {
-                ++host->tails;
-                slot = (uint16_t)(ins >> 16);
+            /* A single immediate edge already names its successor. Continue
+               the region only if enqueue + pop would select it. Ordinary
+               edges still publish both pulses before any observer can run.
+               Only a proven tail may omit those writes. */
+            uint16_t next = (uint16_t)(ins >> 16);
+            if (next != UINT16_MAX && iterations <= e->options.max_iterations && can_tail(f, next)) {
+                if (OP == VM_TAIL_JMP_CHILD) {
+                    ++host->tails;
+                } else {
+                    const eng_link_t *link = &NMO_ARRAY_DATA(eng_link_t, &e->links)[IMM];
+                    eng_set_io_active(e, link->target, true);
+                    eng_set_node_active(e, p->children[next].node.idx, true);
+                    if (ENG_UNLIKELY(e->failed)) goto failed;
+                }
+                slot = next;
                 goto begin_child;
             }
             fire(f, IMM);
