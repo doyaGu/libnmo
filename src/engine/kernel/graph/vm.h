@@ -147,13 +147,19 @@ typedef struct eng_vm_watch {
     bool bound;
 } eng_vm_watch_t;
 
+/* Host-owned links refer only to decoder storage, never to world pages. */
+typedef struct eng_vm_reader {
+    struct eng_vm_reader *next;
+    bool *dirty;
+    uint32_t slot;
+} eng_vm_reader_t;
+
 typedef struct eng_vm_host {
     uint64_t vm_epoch, reentries, region_generation;
     /* Epoch of the last change that invalidated graph bindings, including restore. */
     uint64_t binding_epoch, topology_epoch;
-    uint64_t dependency_epoch;
     size_t watched_count;
-    uint8_t *watched;
+    eng_vm_reader_t **watched;
     eng_vm_slot_t *vm_cache;
     eng_vm_watch_t *io_watch;
     size_t slot_count, io_count;
@@ -171,6 +177,7 @@ typedef struct eng_vm_host {
 eng_vm_plan_t *eng_vm_compile(nmo_engine_t *engine, uint32_t graph);
 void eng_vm_prepare_scripts(nmo_engine_t *engine);
 nmo_status_t eng_vm_capture(nmo_engine_t *engine);
+void eng_vm_release_decoder(nmo_engine_t *engine, eng_vm_inputs_t *map);
 void eng_vm_destroy(nmo_engine_t *engine);
 bool eng_vm_execute(nmo_engine_t *engine, int32_t index, int *result);
 int eng_execute(nmo_engine_t *engine, int32_t index);

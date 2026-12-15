@@ -1215,6 +1215,50 @@ TEST(engine_runtime_opt, parameter_dependencies_track_shared_writes_locals_and_r
     fixture_end(&f);
 }
 
+TEST(engine_runtime_opt, decoder_invalidates_only_readers_of_the_written_slot)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t src[2], id[3];
+    for (int i = 0; i < 2; ++i)
+        ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                        CKPGUID_INT, "Source", src + i));
+    for (int i = 0; i < 3; ++i) {
+        id[i] = fixture_block(&f, GUID_NOP, "Reader");
+        fixture_link(&f, f.script_in, BLOCK_IN(&f, id[i], 0), 0);
+        nmo_object_id_t local;
+        ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, id[i], NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                        CKPGUID_INT, "Setting", &local));
+        for (int j = 0; j < 2; ++j) {
+            nmo_object_id_t pin;
+            ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, id[i], NMO_SCRIPT_EDIT_PARAM_IN,
+                                                            CKPGUID_INT, "Pin", &pin));
+            ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, src[i / 2], pin));
+        }
+    }
+    fixture_commit_bare(&f, NULL);
+    const nmo_engine_block_desc_t desc = {.guid = GUID_NOP, .name = "Reader", .function = decode_block};
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &desc));
+    uint32_t value = 1;
+    for (int i = 0; i < 2; ++i)
+        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, src[i], &value, 4));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    decode_count = 0;
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(3u, decode_count);
+    nmo_engine_block_t alias = {.engine = f.engine, .node = eng_map_get(&f.engine->node_map, id[0])};
+    value = 2;
+    ASSERT_EQ(NMO_OK, nmo_engine_block_set_input_source_value(&alias, 0, &value, 4));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(5u, decode_count);
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, src[1], &value, 4));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(6u, decode_count);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(6u, decode_count);
+    fixture_end(&f);
+}
+
 static int listener_probe(nmo_engine_block_t *b)
 {
     ++*(unsigned *)nmo_engine_block_user_data(b);
@@ -1347,6 +1391,7 @@ TEST(engine_runtime_opt, nested_static_regions_resume_each_parent_once_on_invali
 
 TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_runtime_opt, nested_static_regions_resume_each_parent_once_on_invalidation);
+    REGISTER_TEST(engine_runtime_opt, decoder_invalidates_only_readers_of_the_written_slot);
     REGISTER_TEST(engine_runtime_opt, parameter_dependencies_track_shared_writes_locals_and_restore);
     REGISTER_TEST(engine_runtime_opt, listener_group_requires_state_and_wakes_on_pending_output);
     REGISTER_TEST(engine_runtime_opt, uniform_fill_repairs_a_changed_vertex_without_a_new_color_input);

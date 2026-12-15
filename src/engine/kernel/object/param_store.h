@@ -18,7 +18,9 @@ static inline const void *eng_param_slot_ro(const nmo_engine_t *engine, uint32_t
 static inline void *eng_param_slot_mut(nmo_engine_t *engine, uint32_t i)
 {
     eng_vm_host_t *h = engine->vm_host;
-    if (ENG_UNLIKELY(h && i < h->watched_count && h->watched[i])) ++h->dependency_epoch;
+    if (ENG_UNLIKELY(h && i < h->watched_count && h->watched[i])) {
+        for (eng_vm_reader_t *r = h->watched[i]; r; r = r->next) *r->dirty = true;
+    }
     return eng_paged_at_mut(engine, &engine->param_slots, i, ENG_HOT_PAGE_SHIFT, sizeof(eng_param_hot_slot_t));
 }
 
