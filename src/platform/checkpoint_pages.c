@@ -23,26 +23,32 @@ enum {
     BAND_PAGES = 512,
     LEAF_PAGES = 4,
     CAPTURE_LEAF_PAGES = 16,
-    INDEX_PORTS = BAND_PAGES / LEAF_PAGES,
+    /* Smaller bands spread cold root probes across more lanes. */
+    ROOT_BAND_PAGES = 256,
+    INDEX_PORTS = ROOT_BAND_PAGES,
     ROOT_LANES = 4,
     MIN_PARALLEL_ROOT_PAGES = 1024,
     MAX_LANES = 6
 };
 
+_Static_assert(INDEX_PORTS >= BAND_PAGES / LEAF_PAGES, "child index must fit root storage");
+_Static_assert(ROOT_BAND_PAGES <= BAND_PAGES, "child bands reuse the root allocation");
+
 typedef struct page_band {
     mach_vm_address_t shadow;
     mach_port_t entry, left[INDEX_PORTS];
     size_t private_pages;
+    uint16_t dirty[ROOT_BAND_PAGES];
 } page_band_t;
 
 struct nmo_page_overlay {
     const unsigned char *root;
-    size_t length, page, band_count, hot_count;
+    size_t length, page, band_count, band_capacity, hot_count;
     page_band_t *bands;
     size_t *slots; /* One-based index into packed_root and packed_live, zero for a cold page. */
     unsigned char *packed_root, *packed_live;
     pid_t pid;
-    bool parallel, counted;
+    bool parallel, counted, probing;
 };
 
 static bool use_parallel_dispatch(const nmo_page_overlay_t *o) {
@@ -50,8 +56,12 @@ static bool use_parallel_dispatch(const nmo_page_overlay_t *o) {
            atomic_load_explicit(&g_active_overlays, memory_order_relaxed) < 4u;
 }
 
+static size_t band_pages(const nmo_page_overlay_t *o) {
+    return o->probing ? ROOT_BAND_PAGES : BAND_PAGES;
+}
+
 static size_t band_size(const nmo_page_overlay_t *o, size_t index) {
-    size_t unit = BAND_PAGES * o->page;
+    size_t unit = band_pages(o) * o->page;
     size_t remaining = o->length - index * unit;
     return remaining < unit ? remaining : unit;
 }
@@ -80,7 +90,8 @@ static unsigned char *reserve_packed(size_t length) {
     return p;
 }
 
-static nmo_page_overlay_t *create_overlay(const void *root, size_t length, size_t page) {
+static nmo_page_overlay_t *create_overlay(const void *root, size_t length, size_t page,
+                                          bool track_root) {
     assert(page && length >= page && length % page == 0 && (uintptr_t)root % page == 0);
     nmo_page_overlay_t *o = calloc(1, sizeof(*o));
     if (!o)
@@ -91,7 +102,9 @@ static nmo_page_overlay_t *create_overlay(const void *root, size_t length, size_
     o->root = root;
     o->pid = getpid();
     o->parallel = nmo_platform_can_dispatch_page_work();
-    o->band_count = (pages - 1) / BAND_PAGES + 1;
+    o->probing = track_root && use_parallel_dispatch(o);
+    o->band_count = (pages - 1) / band_pages(o) + 1;
+    o->band_capacity = o->band_count;
     o->bands = calloc(o->band_count, sizeof(*o->bands));
     o->slots = calloc(pages, sizeof(*o->slots));
     /* Darwin backs these address reservations on first touch. Published live
@@ -115,8 +128,9 @@ static bool map_hot_range(unsigned char *live, const unsigned char *packed, size
                          VM_INHERIT_COPY) == KERN_SUCCESS;
 }
 
-static bool index_range(page_band_t *b, size_t index, size_t first, size_t pages, size_t page) {
-    if (pages <= LEAF_PAGES)
+static bool index_range(page_band_t *b, size_t index, size_t first, size_t pages,
+                        size_t page, size_t leaf) {
+    if (pages <= leaf)
         return true;
     size_t left = pages / 2;
     memory_object_size_t length = left * page;
@@ -125,12 +139,13 @@ static bool index_range(page_band_t *b, size_t index, size_t first, size_t pages
                                   &b->left[index], b->entry) != KERN_SUCCESS ||
         length != left * page)
         return false;
-    return index_range(b, index * 2, first, left, page) &&
-           index_range(b, index * 2 + 1, first + left, pages - left, page);
+    return index_range(b, index * 2, first, left, page, leaf) &&
+           index_range(b, index * 2 + 1, first + left, pages - left, page, leaf);
 }
 
 static bool install_band(nmo_page_overlay_t *o, unsigned char *live, size_t index, page_band_t *b) {
-    size_t first = index * BAND_PAGES, offset = first * o->page, size = band_size(o, index);
+    size_t first = index * band_pages(o);
+    size_t offset = first * o->page, size = band_size(o, index);
     mach_port_t task = mach_task_self();
     mach_vm_address_t address = 0;
     vm_prot_t current, maximum, rw = VM_PROT_READ | VM_PROT_WRITE;
@@ -144,7 +159,7 @@ static bool install_band(nmo_page_overlay_t *o, unsigned char *live, size_t inde
             KERN_SUCCESS ||
         length != size)
         return false;
-    if (!index_range(b, 1, 0, size / o->page, o->page))
+    if (!index_range(b, 1, 0, size / o->page, o->page, o->probing ? 1 : LEAF_PAGES))
         return false;
     address = (uintptr_t)(live + offset);
     if (mach_vm_map(task, &address, size, 0, VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE, b->entry, 0,
@@ -200,6 +215,101 @@ typedef struct restore_work {
     size_t lanes, first_dirty;
     bool failed[MAX_LANES];
 } restore_work_t;
+
+/* Build the single-page index while live still equals the new sector root.
+ * Fault in the read-only view here so the first rollback pays only for writes. */
+static void prepare_band(void *context, size_t lane) {
+    restore_work_t *work = context;
+    nmo_page_overlay_t *o = work->overlay;
+    for (size_t i = lane; i < o->band_count; i += work->lanes) {
+        if (!install_band(o, work->live, i, &o->bands[i])) {
+            work->failed[lane] = true;
+            return;
+        }
+        const volatile unsigned char *view = work->live + i * band_pages(o) * o->page;
+        for (size_t j = 0; j < band_size(o, i); j += o->page)
+            (void)view[j];
+    }
+}
+
+static void remember_pages(void *context, size_t first, size_t pages, size_t count) {
+    page_band_t *b = context;
+    assert(count == pages && b->private_pages + pages <= ROOT_BAND_PAGES);
+    (void)count;
+    for (size_t j = first; j < first + pages; ++j)
+        b->dirty[b->private_pages++] = (uint16_t)j;
+}
+
+/* Until the first child, this non-purgeable shadow is never remapped or
+ * decommitted. Private pages only accumulate, even on same-value writes.
+ * Count resident and compressed pages together. A decrease invalidates the
+ * cache and sends the caller through the full-copy fallback. */
+static bool refresh_root(page_band_t *b, size_t pages) {
+    size_t count;
+    if (!shadow_count(b->entry, pages, &count) || count < b->private_pages)
+        return false;
+    if (count == b->private_pages)
+        return true;
+    b->private_pages = 0;
+    return visit_private_ranges(b, 1, 0, pages, count, 1, remember_pages, b);
+}
+
+static void restore_root(void *context, size_t lane) {
+    restore_work_t *work = context;
+    nmo_page_overlay_t *o = work->overlay;
+    for (size_t i = lane; i < o->band_count; i += work->lanes) {
+        if (!refresh_root(&o->bands[i], band_size(o, i) / o->page)) {
+            work->failed[lane] = true;
+            return;
+        }
+        page_band_t *b = &o->bands[i];
+        for (size_t j = 0; j < b->private_pages;) {
+            size_t start = j, first = b->dirty[j++];
+            while (j < b->private_pages && b->dirty[j] == first + j - start)
+                ++j;
+            size_t off = (i * ROOT_BAND_PAGES + first) * o->page;
+            memcpy(work->live + off, o->root + off, (j - start) * o->page);
+        }
+    }
+}
+
+static bool run_lanes(restore_work_t *work, size_t jobs, void (*fn)(void *, size_t)) {
+    nmo_page_overlay_t *o = work->overlay;
+    if (use_parallel_dispatch(o) && o->band_count >= 2) {
+        work->lanes = jobs < MAX_LANES ? jobs : MAX_LANES;
+        dispatch_apply_f(work->lanes, NULL, work, fn);
+    } else {
+        work->lanes = 1;
+        fn(work, 0);
+    }
+    for (size_t i = 0; i < work->lanes; ++i)
+        if (work->failed[i])
+            return false;
+    return true;
+}
+
+static void pack_page(nmo_page_overlay_t *o, const unsigned char *live, size_t page) {
+    size_t dest = o->hot_count * o->page;
+    memcpy(o->packed_root + dest, o->root + page * o->page, o->page);
+    memcpy(o->packed_live + dest, live + page * o->page, o->page);
+    o->slots[page] = ++o->hot_count;
+}
+
+/* Only a capture pays to create packed aliases. The finer root index supplies
+ * the exact pages, then its storage is reused for the wider child bands. */
+static bool pack_root(nmo_page_overlay_t *o, unsigned char *live) {
+    for (size_t i = 0; i < o->band_count; ++i) {
+        page_band_t *b = &o->bands[i];
+        if (!refresh_root(b, band_size(o, i) / o->page))
+            return false;
+        for (size_t j = 0; j < b->private_pages; ++j)
+            pack_page(o, live, i * ROOT_BAND_PAGES + b->dirty[j]);
+        release_band(o, i, b);
+    }
+    o->probing = false;
+    o->band_count = (o->length / o->page - 1) / BAND_PAGES + 1;
+    return true;
+}
 
 static void restore_private_range(void *context, size_t first, size_t pages, size_t private_pages) {
     restore_work_t *work = context;
@@ -258,8 +368,10 @@ static void map_root_range(void *context, size_t lane) {
 
 static bool restore_pages(nmo_page_overlay_t *o, unsigned char *live) {
     restore_work_t work = {.overlay = o, .live = live, .lanes = 1};
+    if (o->probing)
+        return run_lanes(&work, o->band_count, restore_root);
     if (!o->bands[0].entry) {
-        /* Before the first child capture, all pages are COW from the sector root.
+        /* Without a root index, replace the COW view until the first capture.
          * Range replacement also releases the old mapping's private pages. */
         if (use_parallel_dispatch(o) && o->length / o->page >= MIN_PARALLEL_ROOT_PAGES) {
             dispatch_apply_f(ROOT_LANES, NULL, &work, map_root_range);
@@ -286,18 +398,7 @@ static bool restore_pages(nmo_page_overlay_t *o, unsigned char *live) {
         memcpy(o->packed_live, o->packed_root, o->hot_count * o->page);
         return true;
     }
-    if (use_parallel_dispatch(o) && o->band_count >= 2) {
-        work.lanes = o->band_count + 1 < MAX_LANES ? o->band_count + 1 : MAX_LANES;
-        /* A null queue inherits the caller's QoS (DISPATCH_APPLY_AUTO). */
-        dispatch_apply_f(work.lanes, NULL, &work, restore_lane);
-    } else {
-        restore_lane(&work, 0);
-    }
-    for (size_t i = 0; i < work.lanes; ++i) {
-        if (work.failed[i])
-            return false;
-    }
-    return true;
+    return run_lanes(&work, o->band_count + 1, restore_lane);
 }
 
 static void mark_capture_range(void *context, size_t first, size_t pages, size_t private_pages) {
@@ -305,7 +406,31 @@ static void mark_capture_range(void *context, size_t first, size_t pages, size_t
     memset((unsigned char *)context + first, 1, pages);
 }
 
+static bool replace_band(nmo_page_overlay_t *o, unsigned char *live, size_t i) {
+    page_band_t *b = &o->bands[i];
+    release_band(o, i, b);
+    if (install_band(o, live, i, b))
+        return true;
+    /* The cold view may already be installed. All differing bytes are staged. */
+    size_t first = i * BAND_PAGES, pages = band_size(o, i) / o->page;
+    for (size_t j = 0; j < pages; ++j) {
+        size_t slot = o->slots[first + j];
+        if (slot)
+            memmove(live + (first + j) * o->page, o->packed_live + (slot - 1) * o->page,
+                    o->page);
+    }
+    return false;
+}
+
 static bool capture_pages(nmo_page_overlay_t *o, unsigned char *live) {
+    if (o->probing) {
+        if (!pack_root(o, live))
+            return false;
+        for (size_t i = 0; i < o->band_count; ++i)
+            if (!replace_band(o, live, i))
+                return false;
+        return true;
+    }
     for (size_t i = 0; i < o->band_count; ++i) {
         page_band_t *b = &o->bands[i];
         size_t size = band_size(o, i), first = i * BAND_PAGES, pages = size / o->page;
@@ -338,23 +463,10 @@ static bool capture_pages(nmo_page_overlay_t *o, unsigned char *live) {
             if (!(hints && (disposition[j] & VM_PAGE_QUERY_PAGE_COPIED)) &&
                 !memcmp(live + pos, o->root + pos, o->page))
                 continue;
-            size_t dest = o->hot_count * o->page;
-            memcpy(o->packed_root + dest, o->root + pos, o->page);
-            memcpy(o->packed_live + dest, live + pos, o->page);
-            o->slots[page] = ++o->hot_count;
+            pack_page(o, live, page);
         }
-        release_band(o, i, b);
-        if (!install_band(o, live, i, b)) {
-            /* Installation can fail after replacing the cold view. Every
-             * differing byte is staged and all unmarked pages still equal root. */
-            for (size_t j = 0; j < pages; ++j) {
-                size_t slot = o->slots[first + j];
-                if (slot)
-                    memmove(live + (first + j) * o->page, o->packed_live + (slot - 1) * o->page,
-                            o->page);
-            }
+        if (!replace_band(o, live, i))
             return false;
-        }
     }
     return true;
 }
@@ -370,7 +482,7 @@ void nmo_platform_restore_pages(nmo_page_overlay_t **state, void *to, const void
         o = NULL;
     }
     if (!o && whole >= 1024 * 1024 && page % 4096 == 0)
-        *state = o = create_overlay(from, whole, page);
+        *state = o = create_overlay(from, whole, page, false);
     if (o && restore_pages(o, to)) {
         memcpy((unsigned char *)to + whole, (const unsigned char *)from + whole, size - whole);
         return;
@@ -385,10 +497,18 @@ void nmo_platform_restore_pages(nmo_page_overlay_t **state, void *to, const void
 void nmo_platform_track_root_pages(nmo_page_overlay_t **state, void *live, const void *root,
                                    size_t size, size_t page) {
 #ifdef __APPLE__
-    if (size >= 1024 * 1024) {
-        nmo_platform_restore_pages(state, live, root, size, page);
-    } else {
-        nmo_platform_forget_overlay(state, NULL);
+    nmo_platform_forget_overlay(state, NULL);
+    if (size >= 1024 * 1024 && page % 4096 == 0) {
+        size_t whole = size / page * page;
+        nmo_page_overlay_t *o = *state = create_overlay(root, whole, page, true);
+        restore_work_t work = {.overlay = o, .live = live};
+        if (o && !o->probing) {
+            /* Keep the existing COW path in a fork or a busy worker pool. */
+            nmo_platform_restore_pages(state, live, root, size, page);
+        } else if (o && !run_lanes(&work, o->band_count, prepare_band)) {
+            /* Every installed band still equals root, even on partial success. */
+            nmo_platform_forget_overlay(state, NULL);
+        }
     }
 #else
     (void)state;
@@ -435,7 +555,7 @@ size_t nmo_platform_overlay_bytes(const nmo_page_overlay_t *o) {
             private_pages += count;
         }
         return nmo_platform_heap_bytes(o, sizeof(*o)) +
-               nmo_platform_heap_bytes(o->bands, o->band_count * sizeof(*o->bands)) +
+               nmo_platform_heap_bytes(o->bands, o->band_capacity * sizeof(*o->bands)) +
                nmo_platform_heap_bytes(o->slots, o->length / o->page * sizeof(*o->slots)) +
                (2 * o->hot_count + private_pages) * o->page;
     }

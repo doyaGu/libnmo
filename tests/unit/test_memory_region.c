@@ -330,6 +330,52 @@ TEST(memory_region, sparse_capture_keeps_writes_across_bands_and_repeated_rollba
     free(expected);
 }
 
+TEST(memory_region, root_probes_learn_late_writes_before_first_child) {
+    const size_t page = nmo_platform_page_size();
+    /* Exercise both the untracked small image and several partial index bands. */
+    const size_t sizes[] = {7 * page + 37, 769 * page + 37};
+    for (size_t k = 0; k < 2; ++k) {
+        size_t size = sizes[k];
+        nmo_memory_region_t *region = nmo_memory_region_create(size + 4 * page);
+        ASSERT_NOT_NULL(region);
+        unsigned char *live = nmo_alloc(nmo_memory_region_get_allocator(region), size, page);
+        ASSERT_NOT_NULL(live);
+        memset(live, 7, size);
+        nmo_region_image_t *root = nmo_region_image_create(region);
+        ASSERT_NOT_NULL(root);
+        nmo_region_image_track_root(root);
+        for (size_t i = 0; i < 16; ++i) {
+            volatile unsigned char *same = live + page;
+            *same = *same;
+            live[0] = 1;
+            live[size - 1] = 2;
+            if (i >= 4)
+                live[page] = 3;
+            if (i >= 8)
+                live[(k ? 511 : 3) * page + 19] = 4;
+            ASSERT_EQ(NMO_OK, nmo_memory_region_restore(region, root));
+            ASSERT_TRUE(nmo_region_image_matches(region, root));
+        }
+
+        /* A first capture can add a private page after the last root probe. */
+        live[size - 2 * page] = 5;
+        live[0] = 6;
+        nmo_region_image_t *child = nmo_memory_region_capture_relative(region, root);
+        ASSERT_NOT_NULL(child);
+        ASSERT_TRUE(nmo_region_image_matches(region, child));
+        live[2 * page] = 8;
+        ASSERT_EQ(NMO_OK, nmo_memory_region_restore(region, root));
+        ASSERT_TRUE(nmo_region_image_matches(region, root));
+        ASSERT_EQ(NMO_OK, nmo_memory_region_restore(region, child));
+        ASSERT_EQ(5, live[size - 2 * page]);
+        ASSERT_EQ(6, live[0]);
+        ASSERT_EQ(7, live[2 * page]);
+        nmo_region_image_destroy(child);
+        nmo_region_image_destroy(root);
+        nmo_memory_region_destroy(region);
+    }
+}
+
 TEST(memory_region, first_child_and_sparse_dirty_groups_restore_every_byte) {
     const size_t page = nmo_platform_page_size();
     const size_t pages = 1030;
@@ -478,6 +524,7 @@ TEST(memory_region, large_blocks_start_on_a_patch_line) {
 TEST_MAIN_BEGIN()
 REGISTER_TEST(memory_region, large_blocks_start_on_a_patch_line);
 REGISTER_TEST(memory_region, restores_allocations_and_free_list);
+REGISTER_TEST(memory_region, root_probes_learn_late_writes_before_first_child);
 REGISTER_TEST(memory_region, first_child_and_sparse_dirty_groups_restore_every_byte);
 REGISTER_TEST(memory_region, tracking_a_small_root_releases_the_previous_overlay);
 REGISTER_TEST(memory_region, patch_handles_empty_images_and_rejects_corrupt_payloads);
