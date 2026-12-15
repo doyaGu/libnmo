@@ -730,7 +730,9 @@ begin_child:
                On failure materialize the pulse for the ordinary exit. */
             if (ENG_UNLIKELY(e->failed || e->shutdown_requested || !eng_vm_valid(e, p))) {
                 set_pulse(e, node_at(e, child)->first_output, 0, true);
-                break;
+                eng_set_node_active(e, child, false);
+                ins = p->code[pc];
+                goto check_region;
             }
             eng_set_node_active(e, child, false);
             if (eng_io_active(e, p->children[slot].output.idx))
@@ -884,8 +886,10 @@ conditional:
     CASE(CALL_BB_HOST)
 call_child:
         if (OP == VM_CALL_SUBGRAPH && fold_sleeping_graph(e, child)) {
+            if (ENG_UNLIKELY(e->failed || e->shutdown_requested)) goto failed;
+            if (!node_at(e, child)->output_count) goto dispatch_next;
             ins = p->code[pc];
-            goto route_child;
+            goto route_links;
         }
         if (OP == VM_CALL_SUBGRAPH || (D & ENG_VM_CAPS) != ENG_VM_CAPS) {
             flush(f);
@@ -904,20 +908,27 @@ call_child:
                     eng_emit(e, NMO_ENGINE_EVENT_EXECUTE, child, 0, rc);
             }
         } else (void)eng_execute(e, (int32_t)IMM);
-        if (ENG_UNLIKELY(e->failed || e->shutdown_requested)) goto failed;
         ins = p->code[pc];
-        goto route_child;
+        goto check_region;
     CASE(TAIL_JMP_CHILD)
     CASE(FIRE_OUT_MULTI)
     CASE(DELAY_LINK)
     CASE(FIRE_OUT_ONE)
 route_child: {
-        const eng_vm_child_t *c = &p->children[slot];
-        if (c->inlined) {
+        if (p->children[slot].inlined) {
             if (!(result & NMO_ENGINE_BR_ACTIVATENEXTFRAME)) eng_set_node_active(e, child, false);
             if (ENG_UNLIKELY(e->options.fail_on)) eng_emit(e, NMO_ENGINE_EVENT_EXECUTE, child, 0, result);
             result = NMO_ENGINE_BR_OK;
+            /* Keep callback-free instructions in the region across the
+               routing boundary. Every slow store, operation or BB fallback
+               publishes the queue before entering external code. Host calls
+               always take check_region, including all-capability calls. */
+            if (!flushed) {
+                if (ENG_UNLIKELY(e->failed || e->shutdown_requested)) goto failed;
+                goto route_links;
+            }
         }
+check_region:
         if (ENG_UNLIKELY(e->failed || e->shutdown_requested)) goto failed;
         if (ENG_UNLIKELY(!eng_vm_valid(e, p) || host->reentries != reentries ||
                          node_at(e, graph)->reset_generation != reset || e->trace || e->profile.enabled)) {
@@ -930,7 +941,9 @@ route_child: {
             eng_find_next(e, graph, child);
             return eng_execute_graph_resume(e, graph, iterations, true);
         }
+route_links:
         if (OP == VM_FIRE_OUT_MULTI) {
+            const eng_vm_child_t *c = &p->children[slot];
             uint16_t mask = (uint16_t)(ins >> 16);
             uint16_t live = mask ? (uint16_t)((eng_bitmap_word(&e->hot.io_active_bits, IMM) >>
                                                (IMM & 63)) & mask) : 0;
@@ -942,8 +955,8 @@ route_child: {
                 goto begin_child;
             }
             if (!mask || live) fan_out(f, child);
-        } else if (eng_io_active(e, c->output.idx)) {
-            eng_set_io_active(e, c->output.idx, false);
+        } else if (eng_io_active(e, p->children[slot].output.idx)) {
+            eng_set_io_active(e, p->children[slot].output.idx, false);
             /* A single immediate edge already names its successor. Continue
                the region only if enqueue + pop would select it. Ordinary
                edges still publish both pulses before any observer can run.
